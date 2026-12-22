@@ -258,6 +258,7 @@ const I: Record<string, [string, string]> = {
   PHONE_INVALID: ["เบอร์โทรไม่ครบ (ต้องมีอย่างน้อย 8 หลัก) — แก้หรือเว้นว่าง", "The phone number is too short (at least 8 digits). Fix it or leave it empty."],
   PAID_INVALID: ["ช่อง \"รับแล้ว\" ไม่ใช่จำนวนเงิน (เช่น \"จ่ายแล้ว\" ✓) — ใส่ 0 ถ้ายังไม่ได้รับเงิน ระบบไม่ตีความเป็น 0 ให้", "The \"paid\" cell is not an amount (e.g. a tick or text). Enter 0 if nothing was paid; it is not read as 0."],
   PRIOR_PAYMENT_NOT_SUPPORTED: ["รุ่นนี้ยังนำเข้าการจองที่รับเงินแล้วไม่ได้ — บันทึกหน้าร้านเอง", "Bookings with money already received cannot be imported yet."],
+  SUPPLIER_NOT_WIRED: ["สินค้าของผู้ให้บริการยังขายไม่ได้ — นำเข้าการจองได้เมื่อระบบส่งคำขอจองพร้อม", "Supplier products cannot be sold yet. Bookings can be imported once supplier booking requests are ready."], // S1.1c m1 (S1.2 ถอด)
   CURRENCY_NOT_THB: ["สินค้านี้ขายเป็นเงินต่างประเทศ — รุ่นนี้นำเข้าได้เฉพาะการจองเงินบาท", "This product is priced in a foreign currency; only baht bookings can be imported."],
   DEPARTURE_NOT_FOUND: ["ไม่มีรอบของสินค้าในวันและเวลานี้ — นำเข้ารอบก่อน", "No departure of this product at this date and time. Import the departure first."],
   DEPARTURE_CLOSED: ["รอบนี้ปิดรับหรือยกเลิกแล้ว", "This departure is closed or cancelled."],
@@ -1542,7 +1543,7 @@ function sellIssue(r: unknown, fallback = "SERVICE_ERROR"): TripImportIssue {
   const x = isRec(r) ? r : {};
   const code = typeof x.code === "string" ? x.code : fallback;
   const map: Record<string, string> = { SOLD_OUT: "NOT_ENOUGH_SEATS", INSUFFICIENT_ALLOTMENT: "NOT_ENOUGH_SEATS", CUTOFF_PASSED: "CUTOFF_PASSED", SLOT_CLOSED: "DEPARTURE_CLOSED", IDEMPOTENCY_CONFLICT: "NEEDS_REVIEW" };
-  const c = map[code] ?? code;
+  const c = isRec(x.details) && x.details.reason === "SUPPLIER_NOT_WIRED" ? "SUPPLIER_NOT_WIRED" : (map[code] ?? code); // S1.1c: สินค้าเปลี่ยนเป็นของผู้ให้บริการหลังตรวจ
   const base = I[c];
   const th = typeof x.messageTh === "string" && x.messageTh.trim() ? x.messageTh : typeof x.message === "string" && x.message.trim() ? x.message : null;
   return { code: c, severity: "MUST_FIX", reason: base?.[0] ?? th ?? I.SERVICE_ERROR[0], reasonEn: base?.[1] ?? I.SERVICE_ERROR[1] }; // T1.10d ▸ ไม่มีรหัสดิบในอังกฤษ ◂
@@ -1552,7 +1553,7 @@ type PartyHit = { name: string } | null;
 
 async function planBookings(g: G, b: Batch, p: Parsed, mapping: TripImportMapping, options: TripImportOptions, now: Date, mode: "preview" | "apply"): Promise<Plan> {
   const db = dbOf(g);
-  const products = await db.tripProduct.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, status: { not: "ARCHIVED" } }, select: { id: true, slug: true, title: true, currency: true } });
+  const products = await db.tripProduct.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, status: { not: "ARCHIVED" } }, select: { id: true, slug: true, title: true, currency: true, sourceKind: true } });
   const pids = products.map((x) => x.id);
   const opts = pids.length
     ? await db.tripOption.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, productId: { in: pids }, active: true }, select: { id: true, productId: true, name: true }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }] })
@@ -1641,7 +1642,9 @@ async function planBookings(g: G, b: Batch, p: Parsed, mapping: TripImportMappin
       else if (hits.length > 1) issues.push(issue("PRODUCT_AMBIGUOUS", "MUST_FIX"));
       else {
         productId = hits[0];
-        currency = products.find((x) => x.id === productId)?.currency ?? "THB";
+        const pr = products.find((x) => x.id === productId);
+        currency = pr?.currency ?? "THB";
+        if (pr?.sourceKind === "SUPPLIER") issues.push(issue("SUPPLIER_NOT_WIRED", "MUST_FIX")); // S1.1c m1: ด่านกันขายเดียวกับบริการ บอกตั้งแต่ขั้นตรวจ (S1.2 ถอด)
         if (currency !== "THB") issues.push(issue("CURRENCY_NOT_THB", "MUST_FIX"));
       }
     }

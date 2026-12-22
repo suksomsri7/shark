@@ -11,7 +11,7 @@ export type SupplierViewRow = Pick<SupplierListItem, "id" | "name" | "code" | "s
 /** รหัสที่มีข้อความบนจอ (ทะเบียน · ต้นทุน · ผูกสินค้า) — อื่น ๆ (รวม throw ⇒ UNKNOWN) ใช้ข้อความกลาง */
 export const SUPPLIER_UI_CODES = [
   "INVALID_INPUT", "NOT_FOUND", "FORBIDDEN", "UNIT_NOT_TRIPS", "CODE_TAKEN", "STATE_CONFLICT", "BUSY",
-  "BAD_STATE", "SUPPLIER_ARCHIVED", "CURRENCY_MISMATCH", "COST_OVERLAP", "COST_ROWS_LIMIT",
+  "BAD_STATE", "SUPPLIER_ARCHIVED", "CURRENCY_MISMATCH", "COST_OVERLAP", "COST_ROWS_LIMIT", "COST_YEAR_RANGE",
   "PRODUCT_HAS_BOOKINGS", "SUPPLIER_HAS_COSTS",
   "COST_BAD_STATE", // r1 m5: BAD_STATE ของส่วนต้นทุน (จอแปลงรหัสเอง)
 ] as const;

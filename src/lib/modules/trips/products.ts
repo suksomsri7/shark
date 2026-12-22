@@ -99,7 +99,7 @@ const MSG: Record<TripProductErrorCode, string> = {
   TAX_KIND_MISMATCH: "ชนิดภาษีต้องเป็น \"ไม่มีภาษี\" เมื่อเป็นเงินเก็บแทนเท่านั้น",
   LOCALE_DISABLED: "ภาษานี้ยังไม่ได้เปิดใช้ในหน้าจองของร้าน — เปิดในค่าตั้งภาษาก่อน",
   BUSY: "มีการแก้ไขสินค้านี้พร้อมกันหลายรายการ — ลองอีกครั้งในอีกสักครู่",
-  CURRENCY_LOCKED: "สินค้านี้เคยเปิดขายแล้ว สกุลเงินจึงเปลี่ยนไม่ได้ — สร้างสินค้าใหม่ถ้าต้องการขายในสกุลอื่น",
+  CURRENCY_LOCKED: "สินค้านี้เคยเปิดขาย มีราคา หรือมีราคาทุนตั้งไว้แล้ว สกุลเงินจึงเปลี่ยนไม่ได้ — ล้างราคาทุนก่อน (ถ้าเป็นเหตุเดียว) หรือสร้างสินค้าใหม่ถ้าต้องการขายในสกุลอื่น",
   PRODUCT_ARCHIVED: "สินค้านี้ถูกเก็บแล้ว — กู้คืนสินค้าก่อนสร้างรอบหรือราคาใหม่",
   OPTION_INACTIVE: "ตัวเลือกนี้ปิดใช้อยู่ — เปิดใช้ตัวเลือกก่อนสร้างรอบหรือราคาใหม่",
   // TRIPS S1.1a1 ▸ สินค้าของผู้ให้บริการ ◂
@@ -627,6 +627,10 @@ export async function updateProduct(ctx: Ctx, input: unknown): Res<{ id: string 
             tx.tripPriceRule.findFirst({ where: { tenantId: g.tenantId, unitId: g.unitId, productId: cur.id }, select: { id: true } }),
           ]);
           if (priced.some((x) => x !== null)) return fail("CURRENCY_LOCKED");
+          // TRIPS S1.1c ▸ M1: มีราคาทุนผู้ให้บริการของสินค้านี้ (ทุกผู้ให้บริการ) ⇒ ล็อกด้วย — ใต้ล็อกแถวสินค้าเดียวกับ setSupplierCosts (FOR UPDATE) ◂
+          const costed = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM "TripSupplierCost" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "productId" = ${cur.id} LIMIT 1`;
+          if (costed.length) return fail("CURRENCY_LOCKED");
           // ── /T0.5 pricing ──
           const c = await checkProductCurrency(g, cur.productType, p.currency, { unitId: g.unitId, productId: cur.id });
           if (isFail(c)) return c;
@@ -853,7 +857,7 @@ async function lockSupplierShared(tx: Tx, g: Gate, supplierId: string): Promise<
 
 /**
  * ผูก (OWN→SUPPLIER) · เปลี่ยน · ปลด (SUPPLIER→OWN) ผู้ให้บริการของสินค้า — สิทธิ์ trips.product.edit · เฉพาะฉบับร่าง
- * ห้าม: ไม่ใช่ DRAFT / ผูกเรือ ⇒ BAD_STATE · มีการจอง (ทุกสถานะ) ⇒ PRODUCT_HAS_BOOKINGS · มีต้นทุนของคู่เดิม ⇒ SUPPLIER_HAS_COSTS
+ * ห้าม: ไม่ใช่ DRAFT / ผูกเรือ ⇒ BAD_STATE · มีการจอง (ทุกสถานะ) / ที่ถือ / โควตาเอเจนซี่ที่ยังไม่คืน (เฉพาะเปลี่ยนเป็น SUPPLIER) ⇒ PRODUCT_HAS_BOOKINGS · มีต้นทุนของคู่เดิม ⇒ SUPPLIER_HAS_COSTS
  * ผู้ให้บริการเก็บแล้ว ⇒ SUPPLIER_ARCHIVED · ค่าเดิม ⇒ ok ไม่เขียน/ไม่ audit
  */
 export async function setProductSupplier(ctx: Ctx, input: unknown): Res<{ id: string; sourceKind: SourceKind; supplierId: string | null }> {
@@ -882,11 +886,20 @@ export async function setProductSupplier(ctx: Ctx, input: unknown): Res<{ id: st
     if (cur.vesselId) return fail("BAD_STATE", { message: "สินค้าที่ผูกเรือขายแบบนับที่นั่งของร้านเอง — ปลดเรือก่อนผูกผู้ให้บริการ" });
     const booked = await tx.tripBooking.findFirst({ where: { tenantId: g.tenantId, unitId: g.unitId, productId: cur.id }, select: { id: true } });
     if (booked) return fail("PRODUCT_HAS_BOOKINGS");
-    // r1 ข้อ 3: ที่ถือ ACTIVE บนรอบของสินค้า (ไม่ผูกการจอง · โควตาเอเจนซี่ · ข้อเสนอรายการรอ) นับเป็นการจองด้วย
+    // r1 ข้อ 3: ที่ถือ ACTIVE บนรอบของสินค้า (ไม่ผูกการจอง · ที่ถือจากโควตาเอเจนซี่ · ข้อเสนอรายการรอ) นับเป็นการจองด้วย
     const held = await tx.$queryRaw<{ id: string }[]>`
       SELECT h.id FROM "TripHold" h JOIN "TripDeparture" d ON d.id = h."departureId" AND d."tenantId" = h."tenantId"
       WHERE d."productId" = ${cur.id} AND d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId} AND h."tenantId" = ${g.tenantId} AND h.status = 'ACTIVE' LIMIT 1`;
     if (held.length) return fail("PRODUCT_HAS_BOOKINGS");
+    // TRIPS S1.1c ▸ m3: โควตาเอเจนซี่ที่ยังกันที่ไว้ (ยังไม่คืน · เหลือ > 0) ⇒ เปลี่ยนเป็นของผู้ให้บริการไม่ได้จน S1.2
+    //   agency/allotment.ts ล็อกแถวสินค้า FOR SHARE ก่อนเพิ่มโควตา ⇒ ชนกับ FOR UPDATE ข้างบน (ไม่มีช่องยิงพร้อมกัน) ◂
+    if (want.sourceKind === "SUPPLIER") {
+      const quota = await tx.$queryRaw<{ id: string }[]>`
+        SELECT a.id FROM "AgentAllotment" a JOIN "TripDeparture" d ON d.id = a."slotId" AND d."tenantId" = a."tenantId"
+        WHERE a."tenantId" = ${g.tenantId} AND a."productKind" = 'TRIP' AND d."productId" = ${cur.id} AND d."unitId" = ${g.unitId}
+          AND a."releasedAt" IS NULL AND a.qty - a.used - a.held - a."returnedToPublic" > 0 LIMIT 1`;
+      if (quota.length) return fail("PRODUCT_HAS_BOOKINGS", { message: "สินค้านี้มีโควตาเอเจนซี่ที่ยังไม่คืน — คืนโควตาทุกรอบก่อนเปลี่ยนเป็นสินค้าของผู้ให้บริการ" });
+    }
     if (cur.supplierId !== null) {
       const costs = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "TripSupplierCost"

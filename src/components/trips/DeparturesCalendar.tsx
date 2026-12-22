@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { loadDepartureBerthAction } from "@/lib/modules/trips/liveaboard/trips-actions"; // TRIPS L1.3 b ◂
 import type { DepartureCalendarVM, DepartureCellVM } from "@/lib/modules/trips";
+import { SupplierNotOnSale } from "./ProductsScreenParts";
 import { calHref, cellShape, cellStyle, useCellText, useDepDates, useTitle, UsedBar, type CalQuery } from "./DepartureParts";
 
 type Props = { vm: DepartureCalendarVM; base: string; q: CalQuery };
@@ -14,6 +15,11 @@ type Props = { vm: DepartureCalendarVM; base: string; q: CalQuery };
 // TRIPS L1.3 b ▸ ข้อ 4 / mn-8: รอบเตียง (ผูกผังเรือ) ไม่ขึ้น "เปิดขาย" ในปฏิทิน/รายการรอบ — ตัวอ่านผังรอบตัวเดียวกับแผง (loadDepartureBerthVM)
 //   อ่านเฉพาะรอบของสินค้า Liveaboard ที่อยู่ในช่วงที่ดู (ชุดละ ≤ 200) · ทัวร์ไม่มีคำขอเพิ่ม · ล้ม ⇒ ไม่เปลี่ยนการแสดงผลเดิม ◂
 const BerthIds = createContext<ReadonlySet<string>>(new Set());
+// TRIPS S1.1c ▸ m5: สินค้าของผู้ให้บริการ — ป้ายข้างชื่อ + ช่องรอบไม่ขึ้น "เปิดขาย" (ด่านกันขายจน S1.2) ◂
+const SupplierIds = createContext<ReadonlySet<string>>(new Set());
+function SupplierBadge({ productId }: { productId: string }) {
+  return useContext(SupplierIds).has(productId) ? <SupplierNotOnSale testid="trips-cal-supplier" /> : null;
+}
 const SALE_STATES = new Set(["OPEN", "GUARANTEED", "LOW"]);
 function useBerthSet(vm: DepartureCalendarVM, base: string): ReadonlySet<string> {
   const [set, setSet] = useState<ReadonlySet<string>>(new Set());
@@ -43,17 +49,26 @@ function useBerthSet(vm: DepartureCalendarVM, base: string): ReadonlySet<string>
   }, [key, slug]);
   return set;
 }
-function useBerthLabel() {
-  const ids = useContext(BerthIds);
-  return (id: string, state: string) => ids.has(id) && SALE_STATES.has(state);
+/** ข้อความแทน "เปิดขาย" ของรอบที่ยังขายไม่ได้: ของผู้ให้บริการ (S1.1c) · รอบเตียง (L1.3) · อื่น ⇒ null */
+function useNotOnSale() {
+  const t = useTranslations("trips");
+  const ids = useContext(BerthIds), sup = useContext(SupplierIds);
+  return (c: { departureId: string; productId: string; state: string }): { long: string; short: string | null } | null => {
+    if (!SALE_STATES.has(c.state)) return null;
+    if (sup.has(c.productId)) return { long: t("suppliers.badge.short"), short: null }; // ช่องเดือนแคบเกินข้อความ — บอกด้วยป้ายในรายชื่อสินค้าใต้ตาราง + title
+    return ids.has(c.departureId) ? { long: t("lvb.notOnSale"), short: t("lvb.cal.short") } : null;
+  };
 }
 
 export default function DeparturesCalendar({ vm, base, q }: Props) {
   const berthSet = useBerthSet(vm, base);
+  const supplierSet = new Set(vm.products.filter((p) => p.supplier).map((p) => p.id));
   return (
-    <BerthIds.Provider value={berthSet}>
-      <CalendarInner vm={vm} base={base} q={q} />
-    </BerthIds.Provider>
+    <SupplierIds.Provider value={supplierSet}>
+      <BerthIds.Provider value={berthSet}>
+        <CalendarInner vm={vm} base={base} q={q} />
+      </BerthIds.Provider>
+    </SupplierIds.Provider>
   );
 }
 
@@ -140,8 +155,7 @@ function useHeaderLine() {
 /** ช่องของรอบ (ลิงก์เปิดแผง) */
 function CellLink({ c, base, q, compact, titles }: { c: DepartureCellVM; base: string; q: CalQuery; compact?: boolean; titles: DepartureCalendarVM["reasonTitles"] }) {
   const T = useCellText(titles);
-  const t = useTranslations("trips");
-  const berth = useBerthLabel()(c.departureId, c.state);
+  const closed = useNotOnSale()(c);
   const selected = q.dep === c.departureId;
   return (
     <Link
@@ -150,12 +164,12 @@ function CellLink({ c, base, q, compact, titles }: { c: DepartureCellVM; base: s
       data-testid={`trips-cal-cell-${c.departureId}`}
       data-state={c.state}
       aria-current={selected ? "true" : undefined}
-      title={berth ? `${T.line1(c)} · ${t("lvb.notOnSale")}` : T.full(c)}
+      title={closed ? `${T.line1(c)} · ${closed.long}` : T.full(c)}
       className={`${cellShape(c.state, selected)} min-h-11 hover:bg-[color:var(--color-surface-2)]`}
       style={cellStyle(c.state)}
     >
       <b className={`text-base leading-tight ${c.state === "CANCELLED" ? "text-[color:var(--color-danger)]" : "text-[color:var(--color-ink)]"}`}>{T.line1(c)}</b>
-      <span className={`text-sm leading-snug [overflow-wrap:break-word] ${c.state === "BELOW_MIN" ? "font-bold text-[color:var(--color-danger)]" : c.state === "CANCELLED" ? "text-[color:var(--color-danger)]" : "text-[color:var(--color-ink-soft)]"}`}>{berth ? t("lvb.notOnSale") : T.line2(c)}</span>
+      <span className={`text-sm leading-snug [overflow-wrap:break-word] ${c.state === "BELOW_MIN" ? "font-bold text-[color:var(--color-danger)]" : c.state === "CANCELLED" ? "text-[color:var(--color-danger)]" : "text-[color:var(--color-ink-soft)]"}`}>{closed ? closed.long : T.line2(c)}</span>
       {c.state !== "CANCELLED" && !compact ? <UsedBar used={c.used} capacity={c.capacity} /> : null}
     </Link>
   );
@@ -227,6 +241,7 @@ function WeekTable({ vm, base, q }: Props) {
               <th scope="row" className="rounded-lg border border-[color:var(--color-line)] p-2 text-left align-top">
                 <span className="block text-sm font-bold leading-snug text-[color:var(--color-ink)] [overflow-wrap:break-word]">{TT(p.titleTh, p.titleEn)}</span>
                 <span className="block text-sm font-normal leading-snug text-[color:var(--color-muted)] [overflow-wrap:anywhere]">{headerLine(p)}</span>
+                <SupplierBadge productId={p.id} />
               </th>
               {!p.inRange && vm.emptyDays.every((e) => e.productId !== p.id) ? (
                 <td colSpan={vm.range.days.length} className="align-middle">
@@ -291,6 +306,7 @@ function DayList({ vm, base, q }: Props) {
                 <span className="text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">
                   {titleOf.get(c.productId) ?? ""} · {c.timeText}
                 </span>
+                <SupplierBadge productId={c.productId} />
                 <CellLink c={c} base={base} q={q} titles={vm.reasonTitles} />
               </div>
             ))}
@@ -304,7 +320,7 @@ function DayList({ vm, base, q }: Props) {
       })}
       {withoutCells.map((p) => (
         <p key={p.id} className="rounded-lg border border-dashed border-[color:var(--color-line)] px-3 py-2 text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">
-          <b className="text-[color:var(--color-ink)]">{TT(p.titleTh, p.titleEn)}</b> · {nextText(p)}
+          <b className="text-[color:var(--color-ink)]">{TT(p.titleTh, p.titleEn)}</b> · {nextText(p)} <SupplierBadge productId={p.id} />
         </p>
       ))}
     </div>
@@ -316,13 +332,13 @@ function MonthGrid({ vm, base, q }: Props) {
   const D = useDepDates();
   const T = useCellText(vm.reasonTitles);
   const t = useTranslations("trips");
+  const closedOf = useNotOnSale();
   const month = vm.range.days[Math.floor(vm.range.days.length / 2)]?.slice(0, 7) ?? "";
   const TT = useTitle();
   const titleOf = new Map(vm.products.map((p) => [p.id, TT(p.titleTh, p.titleEn)]));
   // เครื่องหมายสินค้า (จอกว้าง): เลขลำดับแถว + สีวนจากโทเคนของแอป · ชื่อเต็มอยู่ใน title และคำอธิบายใต้ตาราง (ไม่ตัดชื่อไทยกลางคำ)
   const markOf = new Map(vm.products.map((p, i) => [p.id, i + 1]));
   const MAX = 3;
-  const berthOf = useBerthLabel();
   return (
     <div data-testid="trips-cal-month" className="relative flex min-w-0 flex-col gap-2 overflow-x-auto">
       <div className="grid min-w-0 grid-cols-7 gap-1">
@@ -357,22 +373,25 @@ function MonthGrid({ vm, base, q }: Props) {
               ) : null}
               {/* จอกว้าง: ช่องย่อ ใช้แล้ว/ความจุ */}
               <span className="hidden min-w-0 flex-col gap-1 md:flex">
-                {list.slice(0, MAX).map((c) => (
+                {list.slice(0, MAX).map((c) => {
+                  const closed = closedOf(c);
+                  return (
                   <Link
                     key={c.departureId}
                     href={calHref(base, q, { dep: c.departureId, decide: false })}
                     scroll={false}
                     data-testid={`trips-cal-cell-${c.departureId}`}
                     data-state={c.state}
-                    title={`${titleOf.get(c.productId) ?? ""} · ${berthOf(c.departureId, c.state) ? `${T.line1(c)} · ${t("lvb.notOnSale")}` : T.full(c)}`}
+                    title={`${titleOf.get(c.productId) ?? ""} · ${closed ? `${T.line1(c)} · ${closed.long}` : T.full(c)}`}
                     className={`${cellShape(c.state, q.dep === c.departureId)} min-h-7 flex-row items-center gap-1.5 py-0.5 text-sm`}
                     style={cellStyle(c.state)}
                   >
                     <ProductMark n={markOf.get(c.productId) ?? 0} />
-                    <b className={berthOf(c.departureId, c.state) ? "shrink-0" : "min-w-0 truncate"}>{T.line1(c)}</b>
-                    {berthOf(c.departureId, c.state) ? <span className="min-w-0 flex-1 truncate text-xs text-[color:var(--color-ink-soft)]">{t("lvb.cal.short")}</span> : null}
+                    <b className={closed ? "shrink-0" : "min-w-0 truncate"}>{T.line1(c)}</b>
+                    {closed?.short ? <span className="min-w-0 flex-1 truncate text-xs text-[color:var(--color-ink-soft)]">{closed.short}</span> : null}
                   </Link>
-                ))}
+                  );
+                })}
                 {list.length > MAX ? <span className="text-sm text-[color:var(--color-muted)]">{t("departures.cell.more", { n: list.length - MAX })}</span> : null}
               </span>
             </div>
@@ -384,6 +403,7 @@ function MonthGrid({ vm, base, q }: Props) {
           <li key={p.id} className="inline-flex min-w-0 items-center gap-1.5">
             <ProductMark n={markOf.get(p.id) ?? 0} />
             <span className="[overflow-wrap:break-word]">{titleOf.get(p.id) ?? ""}</span>
+            <SupplierBadge productId={p.id} />
           </li>
         ))}
       </ul>
@@ -419,7 +439,7 @@ function dotShape(state: DepartureCellVM["state"]): string {
 function TripsList({ vm, base, q }: Props) {
   const t = useTranslations("trips");
   const D = useDepDates();
-  const berthOf = useBerthLabel();
+  const closedOf = useNotOnSale();
   return (
     <div data-testid="trips-cal-trips" className="flex min-w-0 flex-col gap-2">
       {vm.trips.length === 0 ? <p className="text-sm text-[color:var(--color-muted)]">{t("departures.tripsView.empty")}</p> : null}
@@ -434,10 +454,10 @@ function TripsList({ vm, base, q }: Props) {
           style={cellStyle(x.state)}
         >
           <span className="min-w-0 text-sm [overflow-wrap:anywhere]">
-            <b className="text-[color:var(--color-ink)]">{x.titleTh}</b> · {D.range(x.localDate, x.endDate)}
+            <b className="text-[color:var(--color-ink)]">{x.titleTh}</b> · {D.range(x.localDate, x.endDate)} <SupplierBadge productId={x.productId} />
           </span>
           <span className="text-sm text-[color:var(--color-ink-soft)]">
-            <b className="text-base text-[color:var(--color-ink)]">{t("departures.cell.used", { used: x.sold + x.held, cap: x.capacity })}</b> · {berthOf(x.departureId, x.state) ? t("lvb.notOnSale") : t(`departures.state.${x.state}`)}
+            <b className="text-base text-[color:var(--color-ink)]">{t("departures.cell.used", { used: x.sold + x.held, cap: x.capacity })}</b> · {closedOf(x)?.long ?? t(`departures.state.${x.state}`)}
           </span>
         </Link>
       ))}

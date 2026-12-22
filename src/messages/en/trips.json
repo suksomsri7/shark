@@ -386,7 +386,7 @@
     "archivedNote": "This product is archived and read-only. Press “Restore” to edit it again.",
     "readOnly": "Read-only — editing needs the “edit tour products” permission",
     "currency": "Product currency: {c}",
-    "currencyLocked": "Product currency: {c} (locked: already published or priced)",
+    "currencyLocked": "Product currency: {c} (locked: already published, priced or with supplier costs set)",
     "tabsAria": "Product sections",
     "tabSoon": "Not available yet ({wo})",
     "tabs": {
@@ -759,7 +759,7 @@
     "PUBLISH_INCOMPLETE": "Not ready to sell — it needs a Thai name, an active option and a traveller type that uses a seat",
     "BAD_STATE": "The product’s status has changed — reload and try again",
     "CONFIRM_REQUIRED": "Please confirm and give a reason of at least 10 characters",
-    "CURRENCY_LOCKED": "The currency can no longer change: the product was published or already has prices",
+    "CURRENCY_LOCKED": "The currency can no longer change: the product was published, has prices, or has supplier costs set",
     "AGE_RANGE": "The age range is invalid — the minimum cannot exceed the maximum",
     "AGE_OVERLAP": "The age range overlaps another traveller type — adjust it",
     "LAST_ACTIVE_OPTION": "At least one option must stay on",
@@ -5374,6 +5374,10 @@
     }
   },
   "suppliers": {
+    "badge": {
+      "full": "Supplier · not on sale yet",
+      "short": "Not on sale yet"
+    },
     "crumb": {
       "products": "Products",
       "suppliers": "Suppliers"
@@ -5425,7 +5429,7 @@
       "intro": "Shops or boats whose products the shop resells — for example an aquarium, attraction tickets or another operator's liveaboard",
       "code": "Code",
       "products": "Linked products",
-      "productsVal": "{n} products",
+      "productsVal": "{n, plural, one {# product} other {# products}}",
       "payee": "Payee type",
       "role": "Selling role",
       "channel": "Request channel",
@@ -5446,7 +5450,7 @@
     "archive": {
       "title": "Archive {name}?",
       "confirm": "Archive supplier",
-      "b1": "The {n} linked products stay as they are",
+      "b1": "{n, plural, one {The # linked product stays as it is} other {The # linked products stay as they are}}",
       "b1None": "No products are linked to this supplier yet",
       "b2": "Archived suppliers cannot be linked to new products or given new costs",
       "b3": "You can restore it at any time"
@@ -5566,12 +5570,13 @@
       "save": "Save costs",
       "saved": "Costs saved",
       "clear": "Clear all costs",
+      "currencyMoved": "This product's currency changed after you opened this page, so nothing was saved — reload, then enter the costs in the new currency",
       "conflict": "Someone changed this product's costs first — reload to see the latest, then edit again",
       "rowErr": {
         "INVALID_INPUT": "This row is not valid — enter numbers only, such as 1234.50 or 1,234.50 (no currency symbols or spaces) · percentage 0–100 · up to 2 decimals · an end date needs a start date and cannot be before it",
         "COST_OVERLAP": "This row overlaps another row with the same option and guest type — adjust the dates so they do not overlap",
         "NOT_FOUND": "The option or guest type in this row no longer exists — reload and choose again",
-        "CURRENCY_MISMATCH": "This row's currency does not match the product — remove the row and enter it again"
+        "COST_YEAR_RANGE": "The travel year is too far ahead — use the calendar year (such as 2027), not the Buddhist year (2570)"
       }
     },
     "notFound": {
@@ -5628,13 +5633,17 @@
         "title": "Cost date ranges overlap",
         "next": "Adjust the dates so they do not overlap, then save again"
       },
+      "COST_YEAR_RANGE": {
+        "title": "The travel year is too far ahead",
+        "next": "Use the calendar year (such as 2027), not the Buddhist year (2570)"
+      },
       "COST_ROWS_LIMIT": {
         "title": "Too many cost rows",
         "next": "Merge duplicate rows (up to 200 rows per product)"
       },
       "PRODUCT_HAS_BOOKINGS": {
-        "title": "This product already has bookings",
-        "next": "The supplier of a product with bookings cannot be changed"
+        "title": "This product already has bookings or agent seats",
+        "next": "The supplier of a product with bookings cannot be changed — if it only has agent seats, release them on every departure first"
       },
       "SUPPLIER_HAS_COSTS": {
         "title": "This product still has the previous supplier's costs",

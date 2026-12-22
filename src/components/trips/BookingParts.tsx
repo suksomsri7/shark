@@ -270,6 +270,7 @@ export function useBkFailText() {
   return (r: BkActionOut): string => {
     const reason = r.details?.reason;
     if (typeof reason === "string" && REASON_CODES.includes(reason)) return t(`bookings.reason.${reason}`);
+    if (reason === "SUPPLIER_NOT_WIRED") return t("errors.SUPPLIER_NOT_WIRED"); // TRIPS S1.1c ▸ m2 (S1.2 ถอด) ◂
     if (r.code && ERROR_CODES.includes(r.code)) return t(`errors.${r.code}`);
     if (locale === "th" && r.messageTh) return r.messageTh;
     return t("common.failed");

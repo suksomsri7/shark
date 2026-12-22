@@ -26,7 +26,7 @@ export const QUOTA_LIMITS = {
 export const AGENT_CHANNELS = ["AGENT_PORTAL", "AGENT_LINK", "AGENT_API"] as const;
 export type AgentChannel = (typeof AGENT_CHANNELS)[number];
 /** เหตุ (reason) ของบริการร้าน §5.4 — อยู่ที่ `reason` ของ AgencyFail (H5 · รหัสใช้ชุด AGENCY_ERROR_CODES เท่านั้น) */
-export const QUOTA_REASONS = ["BLOCK_OVERLAP", "ACCOUNT_NOT_ACTIVE", "SCOPE_REQUIRED", "CHANNEL_NOT_AGENT", "BAD_RANGE", "AGENT_NOT_IN_UNIT"] as const;
+export const QUOTA_REASONS = ["BLOCK_OVERLAP", "ACCOUNT_NOT_ACTIVE", "SCOPE_REQUIRED", "CHANNEL_NOT_AGENT", "BAD_RANGE", "AGENT_NOT_IN_UNIT", "SUPPLIER_NOT_WIRED"] as const; // SUPPLIER_NOT_WIRED = S1.1c m3 (S1.2 ถอด)
 export type QuotaReason = (typeof QUOTA_REASONS)[number];
 /** คีย์ค่าตั้งที่ประกอบ AgentSellPolicy (A16 A17 A18 A19 A20 X24) */
 export const SELL_POLICY_KEYS = {

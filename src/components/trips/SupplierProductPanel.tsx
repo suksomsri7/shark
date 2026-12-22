@@ -272,11 +272,16 @@ function CostTable({ unitSlug, view, canEdit, productArchived, reload }: { unitS
         setFail({ ok: false, code: "INVALID_INPUT", row: i });
         return;
       }
-      out.push({ optionId: x.optionId || null, paxTypeId: x.paxTypeId || null, mode: x.mode, ...(x.mode === "NET" ? { valueMinor: v } : { pctToShopBp: v }), travelFrom: x.from || null, travelTo: x.to || null });
+      // S1.1c m4: ปีเกินเพดานของบริการ (พิมพ์ พ.ศ.) ⇒ ชี้แถว ไม่ส่งคำขอ
+      if ([x.from, x.to].some((d) => d && Number(d.split("-")[0]) > base.travelYearMax)) {
+        setFail({ ok: false, code: "COST_YEAR_RANGE", row: i });
+        return;
+      }
+      out.push({ optionId: x.optionId || null, paxTypeId: x.paxTypeId || null, mode: x.mode, currency: base.currency, ...(x.mode === "NET" ? { valueMinor: v } : { pctToShopBp: v }), travelFrom: x.from || null, travelTo: x.to || null });
     }
     setBusy(true);
     try {
-      const r = await setSupplierCostsAction(unitSlug, { productId: view.productId, expectedKey: base.key, rows: out });
+      const r = await setSupplierCostsAction(unitSlug, { productId: view.productId, expectedKey: base.key, currency: base.currency, rows: out }); // S1.1c M1: สกุลที่จอเห็น (ทุกแถว + ระดับคำขอ ครอบชุดว่าง)
       if (isFail(r)) {
         setFail(r as VFail & { row?: number });
         return;
@@ -302,9 +307,10 @@ function CostTable({ unitSlug, view, canEdit, productArchived, reload }: { unitS
       setBusy(false);
     }
   };
-  const conflict = outdated || fail?.code === "STATE_CONFLICT";
+  const currencyMoved = fail?.code === "CURRENCY_MISMATCH" || (outdated && base.currency !== view.currency); // S1.1c M1: สินค้าเปลี่ยนสกุลหลังเปิดจอ
+  const conflict = outdated || currencyMoved || fail?.code === "STATE_CONFLICT";
   const valueLabel = (r: Row) => (r.mode === "NET" ? t("cost.netVal", { v: valueText(r), c: r.currency }) : t("cost.pctVal", { v: valueText(r) }));
-  const badRow = typeof fail?.row === "number" ? fail.row : null;
+  const badRow = typeof fail?.row === "number" && !currencyMoved ? fail.row : null;
 
   const example = (x: Draft, i: number) => {
     const src = x.id ? rowOf.get(x.id) : undefined;
@@ -446,7 +452,7 @@ function CostTable({ unitSlug, view, canEdit, productArchived, reload }: { unitS
             </div>
             {badRow === i ? (
               <p data-testid={`trips-scost-row-error-${i}`} role="alert" className="text-[13px] font-bold text-[color:var(--color-danger)]">
-                {t(`cost.rowErr.${fail?.code === "COST_OVERLAP" || fail?.code === "NOT_FOUND" || fail?.code === "CURRENCY_MISMATCH" ? fail.code : "INVALID_INPUT"}`)}
+                {t(`cost.rowErr.${fail?.code === "COST_OVERLAP" || fail?.code === "NOT_FOUND" || fail?.code === "COST_YEAR_RANGE" ? fail.code : "INVALID_INPUT"}`)}
               </p>
             ) : null}
           </li>
@@ -473,8 +479,8 @@ function CostTable({ unitSlug, view, canEdit, productArchived, reload }: { unitS
         </p>
       ) : null}
       {conflict ? (
-        <div data-testid="trips-scost-conflict" role="alert" className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)]">
-          <span className="min-w-0 [overflow-wrap:anywhere]">{t("cost.conflict")}</span>
+        <div data-testid="trips-scost-conflict" data-reason={currencyMoved ? "currency" : "conflict"} role="alert" className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)]">
+          <span className="min-w-0 [overflow-wrap:anywhere]">{t(currencyMoved ? "cost.currencyMoved" : "cost.conflict")}</span>
           <button type="button" data-testid="trips-scost-reload" className={BTN} disabled={busy} onClick={() => void reloadNow()}>
             {t("common.reload")}
           </button>
