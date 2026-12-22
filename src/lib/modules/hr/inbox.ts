@@ -60,7 +60,7 @@ const memberOf = (v: HrViewer): MembershipCtx =>
 const permOf = (m: MembershipCtx, k: string) => (m.permissions as Record<string, unknown>)[k] === true;
 
 /** ชนิดที่ผู้ดูเห็นได้ (ตามด่านของตัวอ่านแต่ละชนิด — ใช้ตัดสิน "ไม่มีชนิดใดเลย" ก่อนเรียกอะไร) */
-function visibleTypes(v: HrViewer | null | undefined): Set<InboxType> {
+export function visibleTypes(v: HrViewer | null | undefined): Set<InboxType> { // HRAPI-1-FIX ▸ export ให้ API ใช้ตัวเดียวกัน ◂
   const out = new Set<InboxType>();
   if (!v || !str(v.userId)) return out;
   const m = memberOf(v);

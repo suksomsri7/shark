@@ -199,7 +199,8 @@ export async function recordAction(input: {
       approverId: input.approverId,
       module,
       kind: input.kind,
-      summary: maskSummary(input.summary),
+      // HRAPI-24-FIX ▸ การ์ดงานบุคคลมีเนื้อเรื่องส่วนตัว (ข้อความหนังสือเตือน เหตุผลเลิกจ้าง) ที่ออกได้เฉพาะแชทส่วนตัว — ประวัติงานเก็บแค่หัวการ์ด (งาน · ใคร) ◂
+      summary: maskSummary(baseKind.startsWith("hr.") ? (input.summary.split("\n")[0] ?? "") : input.summary),
       payload: payload as Prisma.InputJsonValue,
       proposalId: input.proposalId ?? null,
       entityType: entity?.type ?? null,

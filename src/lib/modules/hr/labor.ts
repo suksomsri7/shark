@@ -566,6 +566,22 @@ export async function laborDay(ctx: Ctx, viewer: LaborViewer, input: { unitId?: 
   return { ok: true, day, unitId: p.view.unitId, basis: "ESTIMATE", ...assembleDay(p.g, L, calcs[0]!, p.view, sales, now) };
 }
 
+/**
+ * HRAPI-24-FIX ▸ จำนวนคนตามกะที่ **ประกาศแล้ว** ของวันที่ขอ — ให้คีย์ API ที่ถือแค่สิทธิ์อ่านตารางกะ: ไม่มีจำนวนที่ต้องการและไม่มีชั่วโมงพีคจากยอดขาย (คิดกลับเป็นยอดขายคาดการณ์ได้) ◂
+ */
+export async function publishedHeadcount(ctx: Ctx, viewer: LaborViewer, input: { unitId?: string | null; days: string[] }, opts?: LaborOpts): Promise<{ ok: true; unitId: string | null; days: { day: string; hours: { hour: number; scheduled: number }[] }[]; truncated: boolean } | LaborNo | LaborFail> {
+  const p = await prepare(ctx, viewer, input?.unitId, opts, false);
+  if (isNo(p)) return p;
+  if (!input.days.length || !input.days.every(isDayKey)) return fail("BAD", textOf(opts).bad);
+  const { L, calcs } = await calcDays(ctx, p.g, p.view, input.days, nowOf(opts), false, false, capperOf(opts));
+  return {
+    ok: true,
+    unitId: p.view.unitId,
+    days: calcs.map((c) => ({ day: c.day, hours: [...new Set(c.demand.map((s) => s.hour))].sort((a, b) => a - b).map((hour) => ({ hour, scheduled: scheduledAt(c.demand, hour) })).filter((h) => h.scheduled > 0) })),
+    truncated: L.truncated,
+  };
+}
+
 /** สัปดาห์ (หน้า 03 · นับร่างด้วย) — หัวคอลัมน์ จัด/ต้องการ ณ ชั่วโมงพีค + แถบท้าย */
 export async function laborWeek(ctx: Ctx, viewer: LaborViewer, input: { unitId?: string | null; week?: unknown }, opts?: LaborOpts): Promise<LaborWeekDto | LaborNo | LaborFail> {
   const p = await prepare(ctx, viewer, input?.unitId, opts, false);

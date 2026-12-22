@@ -151,7 +151,7 @@ function runRegistry(): void {
       access: PROP_TOOLS.every((k) => canon(M.props?.kindAccessOf?.(k)) === canon({ module: "hr", action: "hr.employee.create" })),
       notDestructive: PROP_TOOLS.every((k) => M.props?.DESTRUCTIVE_KINDS?.has?.(k) === false),
       plan: PROP_TOOLS.every((k) => M.plans?.isPlanHumanOnly?.(k) === true),
-      skill: !!hrSkill && [...ALL_TOOLS, "pending_leaves", "hr_decide_leave", "hr_create_employee"].every((n) => hrSkill.tools.includes(n)) && String(hrSkill.summary).includes("proposals need a human to confirm"), // ORACLE-EDIT (HR H4.9 · controller): SK-4.2 (skill summaries English) outranks the H4.3 Thai pin ◂
+      skill: !!hrSkill && [...ALL_TOOLS, "pending_leaves"].every((n) => hrSkill.tools.includes(n)) && !["hr_decide_leave", "hr_create_employee"].some((n) => hrSkill.tools.includes(n)) /* ORACLE-EDIT (HRAPI-24-FIX · F7 F10): retired from the skill, still callable by name ◂ */ && String(hrSkill.summary).includes("proposals need a human to confirm"), // ORACLE-EDIT (HR H4.9 · controller): SK-4.2 (skill summaries English) outranks the H4.3 Thai pin ◂
       complete,
     }, "kinds + plan + skill", `skillTools=${short(hrSkill?.tools, 120)}`);
   }

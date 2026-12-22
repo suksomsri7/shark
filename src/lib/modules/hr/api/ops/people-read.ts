@@ -15,8 +15,6 @@ import { getSchedule } from "../../service";
 
 const TEST = "qc-hr-api-1";
 const NONE = z.object({}).strict();
-/** เพดานของตัวอ่าน lifecycleDue */
-const DUE_CAP = 200;
 
 const schedule = defineHrOp({
   id: "schedule.get",
@@ -41,10 +39,10 @@ const lifecycle = defineHrOp({
   path: "/employees/{employeeId}/lifecycle",
   kind: "read",
   action: "hr.employee.write",
-  summary: "Employment lifecycle of one employee, former employees included: status, start, probation and contract dates, end of employment, onboarding and offboarding checklists and the number of HR notes. Note texts, scores and the reason for leaving are never returned to API keys. Checklists are null for the key issuer's own record.",
+  summary: "Employment lifecycle of one employee, former employees included: status, start, probation and contract dates, end of employment, onboarding and offboarding checklists. HR notes, warnings and scores, how many there are, and the reason for leaving are never returned to API keys. Checklists are null for the key issuer's own record.",
   label: "วงจรพนักงาน",
-  tool: { name: "hr_lifecycle_get", skill: "hr", hint: "HR notes in the answer are private: use them only to answer the asker, never repeat them to others." },
-  hr: { personKeys: ["hr.employee.create"], exposes: ["note", "notes"] },
+  tool: { name: "hr_lifecycle_get", skill: "hr", hint: "Private chat only: the answer carries HR notes. Never repeat them to others." },
+  hr: { personKeys: ["hr.employee.create"], exposes: ["note", "notes", "body", "reasonCode"], private: true },
   test: TEST,
   input: NONE,
   async handler({ actor, params }) {
@@ -64,7 +62,7 @@ const due = defineHrOp({
   path: "/lifecycle/due",
   kind: "read",
   action: "hr.employee.write",
-  summary: "The staff to-do panel: probation (PROBATION_END) and contract (CONTRACT_END) dates that are close or past, and open onboarding (ONBOARDING_OPEN) or offboarding (OFFBOARDING_OPEN) checklists with the number of open tasks. The viewer's own record is left out. truncated: true at 200 rows.",
+  summary: "The staff to-do panel: probation (PROBATION_END) and contract (CONTRACT_END) dates that are close or past, and open onboarding (ONBOARDING_OPEN) or offboarding (OFFBOARDING_OPEN) checklists with the number of open tasks. The viewer's own record is left out. truncated: true means not every row was returned (200 rows, or more than 2,000 open tasks in the shop).",
   label: "พนักงานที่ต้องจัดการ",
   tool: { name: "hr_lifecycle_due", skill: "hr" },
   hr: { personKeys: ["hr.employee.create"] },
@@ -74,7 +72,7 @@ const due = defineHrOp({
     const r = await lifecycleDue(ctxOf(actor), await hrOpViewer(actor));
     if (!r) throw hrNotFound();
     const out = r.items.map(serializeLifecycleDue);
-    return out.length >= DUE_CAP ? withExtra(out, { truncated: true }) : out;
+    return r.capped ? withExtra(out, { truncated: true }) : out;
   },
 });
 
@@ -84,7 +82,7 @@ const lineLink = defineHrOp({
   path: "/employees/{employeeId}/line",
   kind: "read",
   action: "hr.employee.write",
-  summary: "Whether a working employee linked a LINE account for staff messages: ACTIVE (with linkedAt), PENDING or NONE. The LINE account itself is never returned.",
+  summary: "Whether a working employee linked a LINE account for staff messages: ACTIVE (with linkedAt), PENDING or NONE (also when the link no longer works). Reading changes nothing. The LINE account itself is never returned.",
   label: "สถานะผูก LINE ของพนักงาน",
   tool: { name: "hr_line_link_get", skill: "hr" },
   hr: { personKeys: ["hr.employee.create"] },
@@ -93,7 +91,7 @@ const lineLink = defineHrOp({
   async handler({ actor, params }) {
     const viewer = await hrOpViewer(actor);
     const id = await visibleEmployee(actor, viewer, params.employeeId);
-    const r = await employeeLineStatus(ctxOf(actor), viewer, { employeeId: id });
+    const r = await employeeLineStatus(ctxOf(actor), viewer, { employeeId: id }, { readOnly: true });
     if (!r.ok) throw hrNotFound();
     return serializeLineLink(id, r);
   },

@@ -1,19 +1,18 @@
 // ops/time-decide.ts — งานของผู้จัดตาราง/ผู้ดูแลเวลา (ใบ HRAPI-3 · inventory R9 A8 A12): เผยแพร่ตารางกะ · ลงเวลาแทนพนักงาน · คิดผลลงเวลาใหม่
 //   บริการเดียวกับปุ่มบนจอ: rosterOpCore("publish") · clockForEmployeeAs · recomputeAttendanceDay
-//   🔴 ลงเวลาแทน: ไม่มีช่องเวลา/พิกัด/อุปกรณ์/รูป — เวลา = ขณะที่ลงมือจริง · จอหน้าร้าน/PIN/GPS ไม่มีทาง API (มติ R3)
+//   🔴 ลงเวลาแทน: ไม่มีช่องเวลา/พิกัด/อุปกรณ์/รูป — เวลา = นาทีที่เสนอ (การ์ดแสดง · ใช้ได้ 15 นาที) · จอหน้าร้าน/PIN/GPS ไม่มีทาง API (มติ R3)
 import { z } from "zod";
 import type { ApiActor } from "@/lib/api/actor";
 import { evaluate } from "@/lib/core/rbac";
-import { ApiError, nothingWritten } from "@/lib/api/respond";
-import { formatThaiDateFull, formatThaiTime, thaiDateKey } from "@/lib/ui/date";
+import { formatThaiDateFull, formatThaiTime } from "@/lib/ui/date";
 import { plainText } from "../../ai-rules";
 import { clockForEmployeeAs } from "../../attendance-gated";
-import { attendanceDayFacts, clockForFacts, PUNCH_TH, rosterPublishFacts } from "../../decision-view";
+import { attendanceDayFacts, CLOCK_FOR_MINUTES, clockForFacts, PUNCH_TH, rosterPublishFacts } from "../../decision-view";
 import { memberOfViewer } from "../../gated-common";
 import { JUDGE_TEXT, recomputeAttendanceDay } from "../../judge";
 import { rosterOpCore } from "../../roster-board";
-import { addDaysKey, mondayOf, ROSTER_MSG, type RosterMsgCode } from "../../roster-board-shared";
-import { hrOpViewer } from "../actor";
+import { ROSTER_MSG, type RosterMsgCode } from "../../roster-board-shared";
+import { hrExpected, hrOpViewer } from "../actor";
 import { hrForbidden, hrNotFound, hrStateConflict, hrUnprocessable } from "../http-errors";
 import { defineHrOp, HR_DAY, line, privateLine, type HrApiOp, type HrTargetCtx } from "../op";
 import { serializeClockFor, serializePublish, serializeRecompute } from "../serialize-decide";
@@ -28,28 +27,19 @@ type PublishInput = { from: string; to: string; unitId?: string };
 const publishFacts = async (c: C, input: Record<string, unknown>) => rosterPublishFacts(c.ctx, await hrOpViewer(c.actor), input as PublishInput);
 const rangeTh = (i: PublishInput): string => (i.from === i.to ? formatThaiDateFull(i.from) : `${formatThaiDateFull(i.from)} ถึง ${formatThaiDateFull(i.to)}`);
 const PUBLISH_CODES: Partial<Record<RosterMsgCode, string>> = { noPerm: "FORBIDDEN", noSystem: "NOT_FOUND", otherUnit: "NOT_FOUND", publishRace: "ROSTER_CHANGED", range: "RANGE", rangeOrder: "RANGE", date: "RANGE", tooMany: "TOO_MANY", failed: "FAILED" };
-/**
- * มติผู้คุม 22 ธ.ค.: ตัวตัดสินเวลาใช้กะที่ประกาศแล้ว ⇒ เผยแพร่กะของวันที่ผ่านมา/วันนี้/สัปดาห์นี้ = เปลี่ยนสาย/ขาด/วันหยุด (ค่าจ้าง)
- *   คีย์ทำเองได้เฉพาะช่วงที่เริ่มหลังวันอาทิตย์ของสัปดาห์นี้ (เวลาไทย) · นอกนั้นต้องเสนอให้คนยืนยัน
- */
-export function publishNeedsHuman(from: string, now: Date = new Date()): boolean {
-  const monday = mondayOf(thaiDateKey(now));
-  return !monday || from <= addDaysKey(monday, 6);
-}
-const publishHuman = (): ApiError =>
-  nothingWritten(new ApiError(403, "human_confirmation_required", "เผยแพร่กะของสัปดาห์นี้หรือวันที่ผ่านมามีผลกับการตัดสินเวลาทำงาน (ค่าจ้าง) จึงต้องมีคนในร้านกดยืนยันในแอป — คีย์ API ทำเองได้เฉพาะช่วงที่เริ่มตั้งแต่สัปดาห์หน้า", "Publishing the current week or earlier changes how attendance is judged, so a person must confirm it in the app. An API key can publish directly only a range that starts after the current week; otherwise propose it with the MCP tool named in hint.", "ใช้เครื่องมือ hr_roster_publish (MCP /api/v1/mcp)"));
 const rosterPublish = defineHrOp({
   id: "roster.publish",
   method: "POST",
   path: "/roster/publish",
   kind: "write",
   action: "hr.roster.write",
-  summary: "Publish the draft shifts of a date range (at most 31 days; the app publishes one week, Monday to Sunday) for one branch or, without unitId, for every branch of the acting person. Everything unpublished in that range is published together or not at all. The affected employees are notified (app and LINE) exactly as when the button in the app is pressed. published=0 when there was nothing new. An API key can do this directly only for a range that starts after the current week (Monday to Sunday, Asia/Bangkok); a range that touches the current week or earlier changes attendance judgement and answers 403 human_confirmation_required: propose it with the tool.",
+  summary: "Publish the draft shifts of a date range (at most 31 days; the app publishes one week, Monday to Sunday) for one branch or, without unitId, for every branch of the acting person. Everything unpublished in that range is published together or not at all. The affected employees are notified (app and LINE) exactly as when the button in the app is pressed. published=0 when there was nothing new. Published shifts decide late, absent and day-off results and how many days a waiting leave counts, so a person must always confirm.",
   label: "เผยแพร่ตารางกะ",
   tool: { name: "hr_roster_publish", skill: "hr_time", hint: "Use Monday to Sunday of the week the user means." },
   hr: {
-    channel: "rest+tool",
-    tier: 2,
+    channel: "tool", // กะที่ประกาศแล้ว = สาย/ขาด/วันหยุด + จำนวนวันลา (ค่าจ้างของงวดที่ยังไม่อนุมัติ) แม้เป็นสัปดาห์หน้า ⇒ ต้องมีคนยืนยันเสมอ (มติ B1)
+    tier: 3,
+    risk: { level: "NORMAL", reason: "แก้หรือลบกะที่ประกาศแล้วได้ที่หน้าตารางกะ จนกว่าเงินเดือนของเดือนนั้นจะอนุมัติ" },
     personKeys: ["hr.employee.create"],
     target: async (c) => {
       const f = await publishFacts(c, c.input);
@@ -68,7 +58,8 @@ const rosterPublish = defineHrOp({
         ...(f.removed ? [line([], "กะที่เคยเผยแพร่แล้วถูกลบ", `${f.removed} กะ`)] : []),
         ...(f.warnings ? [line([], "คำเตือนตารางกะ", `${f.warnings} ข้อ (ชั่วโมงงาน/เวลาพัก) — ดูที่หน้าจอตารางกะ`)] : []),
         line([], "ผลที่จะเกิด", "พนักงานเห็นกะเหล่านี้ และได้รับแจ้งเตือนในแอป/LINE ตามที่ร้านตั้งไว้"),
-        line([], "ผลต่อการตัดสินเวลา", `กะของวันที่เริ่มไปแล้วมีผลกับสาย/ขาด/วันหยุดทันที${String(input.from) <= thaiDateKey(new Date()) ? " — ช่วงนี้มีวันที่เริ่มไปแล้ว" : ""}`),
+        line([], "มีผลทันที", "คิดสาย ขาด วันหยุดด้วยกะเหล่านี้ และนับจำนวนวันของใบลาที่รออนุมัติใหม่ตามกะ (มีผลกับค่าจ้าง)"),
+        line([], "คนที่ใช้ตารางประจำ", f.firstShift ? `${f.firstShift} คนได้กะแรกของสัปดาห์ — วันอื่นในสัปดาห์นั้นที่ไม่มีกะจะกลายเป็นวันหยุด` : "ไม่มีคนที่ได้กะแรกของสัปดาห์"),
       ];
     },
     basis: async (c) => {
@@ -84,7 +75,6 @@ const rosterPublish = defineHrOp({
   input: z.object({ from: HR_DAY.describe("First day, YYYY-MM-DD."), to: HR_DAY.describe("Last day, YYYY-MM-DD (at most 31 days)."), unitId: ID.optional().describe("Only this branch (GET /units). Omit for every branch.") }).strict(),
   auditTarget: () => ({ targetType: "HrRosterEntry", targetId: "publish" }),
   async handler({ actor, input }) {
-    if (actor.kind === "apikey" && publishNeedsHuman(input.from)) throw publishHuman();
     const f = await publishFacts({ actor, ctx: ctxOf(actor) }, input);
     if (typeof f === "string") throw hrUnprocessable(f);
     if (!f) throw hrNotFound();
@@ -95,28 +85,49 @@ const rosterPublish = defineHrOp({
 });
 
 // ═════════════ ลงเวลาแทน ═════════════
-const clockOf = async (c: C, employeeId: unknown) => clockForFacts(c.ctx, await hrOpViewer(c.actor), String(employeeId));
+/**
+ * เวลาที่บันทึก = นาทีที่เสนอ (ตามการ์ด) ไม่ใช่เวลาที่กด: ตอนเสนอตรึงไว้ต่อคำขอ → เก็บใน basis → ตอนกดหยิบจากข้อเสนอ · เก่าเกิน CLOCK_FOR_MINUTES = ไม่บันทึก
+ */
+const PROPOSED_AT = new WeakMap<ApiActor, string>();
+function clockAt(actor: ApiActor): Date {
+  if (actor.kind !== "user") {
+    if (!PROPOSED_AT.has(actor)) PROPOSED_AT.set(actor, new Date(Math.floor(Date.now() / 60_000) * 60_000).toISOString());
+    return new Date(PROPOSED_AT.get(actor)!);
+  }
+  const at = new Date(String(hrExpected<{ at: string }>(actor).at));
+  const age = Date.now() - at.getTime();
+  if (!(age >= 0 && age <= CLOCK_FOR_MINUTES * 60_000)) throw hrStateConflict(`การ์ดลงเวลานี้หมดอายุแล้ว (ใช้ได้ ${CLOCK_FOR_MINUTES} นาทีหลังเสนอ) — ไม่ได้บันทึก เสนอใหม่ หรือยื่นแก้เวลาถ้าเลยเวลาจริงไปแล้ว`);
+  return at;
+}
+const clockOf = async (c: C, input: { employeeId?: unknown; kind?: unknown }, at: Date) => clockForFacts(c.ctx, await hrOpViewer(c.actor), String(input.employeeId), at, String(input.kind ?? ""));
+/** ลงเวลาให้ตัวเองผ่านผู้ช่วยไม่ได้ (ข้าม PIN/GPS/จอหน้าร้าน) — เว้นเจ้าของร้าน */
+async function notOwnClock(actor: ApiActor, own: boolean): Promise<void> {
+  if (own && (await hrOpViewer(actor)).role !== "OWNER") throw hrForbidden("ลงเวลาให้ตัวเองทางนี้ไม่ได้ — ลงที่จอหน้าร้านหรือในแอปของคุณ หรือให้ผู้จัดการคนอื่นกดยืนยัน", "You cannot clock yourself in or out this way. Another manager must confirm.");
+}
 const clockFor = defineHrOp({
   id: "attendance.clockFor",
   method: "POST",
   path: "/attendance/punches",
   kind: "write",
   action: "hr.time.write",
-  summary: "A manager records an employee's clock-in or clock-out. The time is always the server time at the moment it is carried out; it cannot be sent (to fix a past time, file a time correction). A repeat within 60 seconds returns the first punch with deduped=true. The punch is marked as made by a manager, with a note naming the acting person (whoever confirms it in the app). It can change pay, so a person must always confirm. No location, device or photo is accepted.",
+  summary: "A manager records an employee's clock-in or clock-out. The time is the server time at the moment of the proposal, shown on the card; it cannot be sent (to fix a past time, file a time correction). The person has 15 minutes to confirm, then nothing is recorded. A person cannot confirm their own clocking unless they are the shop owner. A repeat within 60 seconds returns the first punch with deduped=true. The punch is marked as made by a manager, with a note naming the acting person (whoever confirms it in the app). It can change pay, so a person must always confirm. No location, device or photo is accepted.",
   label: "ลงเวลาแทนพนักงาน",
-  tool: { name: "hr_attendance_clock_for", skill: "hr_time", hint: "Only for now; for a forgotten punch in the past use a time correction." },
+  tool: { name: "hr_attendance_clock_for", skill: "hr_time", hint: "Only for now: tell the user to confirm within 15 minutes; for a forgotten punch in the past use a time correction." },
   hr: {
     channel: "tool", // การลงเวลา/นาทีที่ตัดสิน = ค่าจ้าง ⇒ ต้องมีคนยืนยัน (มติ 22 ธ.ค.)
     tier: 3,
     risk: { level: "NORMAL", reason: "แก้กลับได้ด้วยคำขอแก้เวลา จนกว่าเงินเดือนของเดือนนั้นจะอนุมัติ" },
+    private: true, // หมายเหตุ + เวลาทำงานของคน
     personKeys: ["hr.attendance.clock"],
     personGate: (v) => evaluate(memberOfViewer(v), { module: "hr", action: "hr.employee.create" }), // หน้าจอบังคับทั้งสองคีย์
     target: async (c) => {
-      const f = await clockOf(c, c.input.employeeId);
-      return f ? { ok: true, label: plainText(f.who) } : { ok: false };
+      const f = await clockOf(c, c.input, new Date());
+      if (!f) return { ok: false };
+      if (c.actor.kind !== "apikey") await notOwnClock(c.actor, f.own);
+      return { ok: true, label: plainText(f.who) };
     },
     card: async (input, c) => {
-      const f = await clockOf(c, input.employeeId);
+      const f = await clockOf(c, input, clockAt(c.actor));
       if (!f) throw hrNotFound();
       return [
         line("employeeId", "พนักงาน", f.who),
@@ -125,7 +136,11 @@ const clockFor = defineHrOp({
         ...(input.note === undefined ? [] : [privateLine("note", "หมายเหตุ", input.note)]),
       ];
     },
-    basis: async (c) => (await clockOf(c, c.input.employeeId))?.mark ?? "gone",
+    basis: async (c) => {
+      const at = clockAt(c.actor);
+      return { at: at.toISOString(), mark: (await clockOf(c, c.input, at))?.mark ?? "gone" };
+    },
+    expect: ["at"],
     doneTh: (d) => {
       const r = d as { kind?: string; at?: string | null; deduped?: boolean };
       const at = r.at ? ` เวลา ${formatThaiTime(r.at)}` : "";
@@ -137,8 +152,11 @@ const clockFor = defineHrOp({
   auditTarget: ({ data }) => ({ targetType: "HrAttendance", targetId: String((data as { attendanceId?: unknown } | null)?.attendanceId ?? "") }),
   async handler({ actor, input }) {
     const ctx = ctxOf(actor);
-    if (!(await clockOf({ actor, ctx }, input.employeeId))) throw hrNotFound();
-    const r = await clockForEmployeeAs(ctx, await hrOpViewer(actor), { employeeId: input.employeeId, kind: input.kind, note: input.note ?? null });
+    const at = clockAt(actor);
+    const f = await clockOf({ actor, ctx }, input, at);
+    if (!f) throw hrNotFound();
+    await notOwnClock(actor, f.own);
+    const r = await clockForEmployeeAs(ctx, await hrOpViewer(actor), { employeeId: input.employeeId, kind: input.kind, note: input.note ?? null }, { at });
     return r.ok ? serializeClockFor(r) : r;
   },
 });
@@ -160,7 +178,8 @@ const recompute = defineHrOp({
     tier: 3,
     risk: { level: "NORMAL", reason: "คิดจากข้อมูลจริงที่มีอยู่ ทำซ้ำได้ผลเดิม และทำไม่ได้เมื่อเงินเดือนของเดือนนั้นอนุมัติแล้ว" },
     personKeys: ["hr.employee.create"],
-    params: { dayId: { description: "Stored attendance day id." } },
+    private: true, // เหตุผล + ผลของวันนั้น (ลา/ขาด)
+    params: { dayId: { description: "Stored attendance day id: dayId of a slot in hr_attendance_month, or dayIds in hr_attendance_recompute_needed." } },
     target: async (c) => {
       const f = await dayFactsOf(c, c.params.dayId!);
       if (f?.own && c.actor.kind === "user") throw hrForbidden(JUDGE_TEXT.rOwn, "You cannot recompute your own attendance day.");
@@ -169,10 +188,12 @@ const recompute = defineHrOp({
     card: async (input, c) => {
       const f = await dayFactsOf(c, c.params.dayId!);
       if (!f) throw hrNotFound();
+      if (f.next.state === "refused") throw hrStateConflict(f.next.reason);
+      if (f.next.state === "unchanged") throw hrStateConflict("คิดใหม่แล้วได้ผลเหมือนเดิม — ไม่มีอะไรให้ทำ");
       return [...f.lines.map(([label, value]) => line([], label, value)), privateLine("reason", "เหตุผลที่คิดผลใหม่", input.reason)];
     },
     basis: async (c) => (await dayFactsOf(c, c.params.dayId!))?.mark ?? "gone",
-    doneTh: (d) => ((d as { changed?: boolean }).changed ? "คิดผลลงเวลาใหม่แล้ว — ผลของวันนี้เปลี่ยน" : "คิดผลลงเวลาใหม่แล้ว — ผลเหมือนเดิม"),
+    doneTh: (d) => { const r = d as { changed?: boolean; removed?: boolean }; return r.removed ? "คิดผลลงเวลาใหม่แล้ว — แถวผลของวันนั้นถูกลบ เพราะไม่มีกะหรือรอบงานรองรับแล้ว" : r.changed ? "คิดผลลงเวลาใหม่แล้ว — ผลของวันนั้นเปลี่ยน" : "คิดผลลงเวลาใหม่แล้ว — ผลเหมือนเดิม"; },
   },
   test: TEST,
   input: z.object({ reason: z.string().trim().min(3).max(200).describe("Why the day is recomputed (3 to 200 characters).") }).strict(),

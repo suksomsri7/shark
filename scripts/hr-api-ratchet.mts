@@ -6,10 +6,10 @@
 //    งานเขียน: leaves.create ตัวเดียวตลอดไป
 export const LEGACY_SCOPE_OPS: Readonly<Record<string, readonly string[]>> = {
   "hr.employee.read": ["units.list", "employees.list", "employees.get", "reports.get", "schedule.get", "holidays.list"], // HRAPI-1 ▸ ตารางประจำ · วันหยุด ◂
-  "hr.roster.read": ["shifts.list", "roster.list", "attendance.day", "attendance.month", "attendance.recomputeNeeded", "punches.list", "workEntries.days"], // HRAPI-1 ▸ การมาทำงานชนิดเดียวกับ day/month (นาที/เวลา ไม่มีเงิน) ◂
+  "hr.roster.read": ["shifts.list", "roster.list", "attendance.day", "attendance.month", "attendance.recomputeNeeded", "punches.list", "labor.headcount", "leaves.coverage"], // HRAPI-1 ▸ การมาทำงานชนิดเดียวกับ day/month · HRAPI-1-FIX ▸ จำนวนคนต่อกะ (มติผู้คุม N10) · coverage ต้องถือคู่กับ hr.leave.read (F9) · workEntries.days ย้ายไป hr.payrun.read (F3) ◂
   "hr.leave.read": ["leavePolicies.list", "leaves.list", "leaveBalances.list", "leaves.coverage"], // HRAPI-1 ▸ กะที่ใบลากระทบ ◂
-  "hr.leave.request": ["leaves.create"],
-  "hr.leave.decide": ["leaves.create"],
+  "hr.leave.request": ["leaves.create", "leaves.cancel"], // HRAPI-24-FIX ▸ leaves.cancel ถือเป็น `needs` คู่กับ hr.time.write (F3) — คีย์ hr-leave เดิมยังยกเลิกไม่ได้ ◂
+  "hr.leave.decide": ["leaves.create", "leaves.cancel"],
   "hr.payroll.read": ["payslips.history", "payslips.get"],
 };
 export const LEGACY_WRITES: readonly string[] = ["leaves.create"];
@@ -22,7 +22,8 @@ export function legacyScopeProblems(ops: readonly OpLike[]): string[] {
     const now = ops.filter((o) => o.action === scope || o.hr.needs.includes(scope));
     for (const o of now) {
       if (!pinned.includes(o.id)) out.push(`${o.id}: ใช้ ${scope} แต่ไม่อยู่ใน LEGACY_SCOPE_OPS`);
-      if (o.kind !== "read" && !LEGACY_WRITES.includes(o.id)) out.push(`${o.id}: งานเขียนใช้ ${scope} ไม่ได้`);
+      // HRAPI-24-FIX ▸ งานเขียนที่ต้องถือ scope รุ่นใหม่ด้วย = คีย์เก่าทำไม่ได้อยู่แล้ว · ห้ามเฉพาะตัวที่ scope รุ่นเดิมล้วนพอ ◂
+      if (o.kind !== "read" && !LEGACY_WRITES.includes(o.id) && [o.action, ...o.hr.needs].every((s) => s in LEGACY_SCOPE_OPS)) out.push(`${o.id}: งานเขียนใช้ ${scope} ไม่ได้`);
     }
     for (const id of pinned) if (!now.some((o) => o.id === id)) out.push(`${id}: อยู่ใน LEGACY_SCOPE_OPS ของ ${scope} แต่ไม่มี op`);
   }

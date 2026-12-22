@@ -62,6 +62,7 @@ const revoke = defineHrOp({
   hr: {
     channel: "tool",
     tier: 3,
+    private: { none: "เหตุผลของการปิดคีย์ ไม่ใช่เรื่องของพนักงาน" },
     personKeys: ["api.key.revoke"],
     personGate: ownerOnly,
     params: { keyId: { type: "string", description: "Key id (from hr_api_keys_list)." } },
@@ -83,6 +84,7 @@ const revoke = defineHrOp({
         info(`ชุดสิทธิ์: ${bundleText(k.bundle)}${k.pay ? " (ใช้กับข้อมูลเงินเดือนได้)" : ""}`),
         info(`สร้างเมื่อ ${thDay(k.createdAt)} · ใช้ล่าสุด ${thDay(k.lastUsedAt) || "ยังไม่เคยใช้"} · หมดอายุ ${thDay(k.expiresAt) || "ไม่หมดอายุ"}`),
         info("แอปหรือผู้ช่วยที่ต่อด้วยคีย์นี้หยุดทำงานทันที · รายการที่คีย์นี้เสนอค้างไว้จะกดยืนยันไม่ได้ · เปิดคีย์เดิมกลับไม่ได้ ต้องสร้างใหม่"),
+        info(`ต้นคีย์ที่หน้าตั้งค่าลงท้ายด้วย ${k.prefix.split("_").pop() ?? ""}`), // เฉพาะคนกดยืนยัน — คีย์ที่เสนอได้แค่หัวการ์ด (tools.ts `say`) (N2)
         line("reason", "เหตุผล", i.reason),
       ];
     },

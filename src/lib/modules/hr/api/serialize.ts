@@ -110,12 +110,13 @@ export function serializeRosterEntry(raw: unknown) {
   };
 }
 
-// ═════════════ การมาทำงาน (ไม่มีพิกัด/รูป/อุปกรณ์/หมายเหตุ/เหตุผลแก้เวลา · ไม่มี slotKey dayId stored stale) ═════════════
+// ═════════════ การมาทำงาน (ไม่มีพิกัด/รูป/อุปกรณ์/หมายเหตุ/เหตุผลแก้เวลา · ไม่มี slotKey stored stale) ═════════════
 export function serializeSlot(raw: unknown) {
   const r = obj(raw);
   const sh = r.shift && typeof r.shift === "object" ? obj(r.shift) : null;
   const lv = r.leave && typeof r.leave === "object" ? obj(r.leave) : null;
   return {
+    dayId: strOrNull(r.dayId), // HRAPI-24-FIX ▸ แถวที่ปิดผลแล้ว (null = ยังไม่ปิดวัน) — ใช้กับ attendance.recompute ◂
     shift: sh ? { name: String(sh.name ?? ""), startMin: numOrNull(sh.startMin), endMin: numOrNull(sh.endMin), crossesMidnight: boolOf(sh.crossesMidnight) } : null,
     inAt: isoOrNull(r.inAt),
     outAt: isoOrNull(r.outAt),

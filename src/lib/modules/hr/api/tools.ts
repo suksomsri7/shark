@@ -7,6 +7,8 @@
 //   การ์ดยืนยัน = ทุกช่องที่จะเขียน (card.ts) — ช่องไหนไม่มีบรรทัด/ยาวเกิน = เสนอไม่ได้ · ระบุชื่อระบบเมื่อร้านมีระบบงานบุคคลหลายระบบ
 //   ไม่มีสิทธิ์/มองไม่เห็นเป้าหมายตอนกด · คนอื่นกดงานของตัวพนักงานเอง · คีย์ที่เสนอถูกเพิกถอน = ปฏิเสธก่อนจอง (ข้อเสนอคง PENDING) ·
 //   ข้อมูลเปลี่ยนหลังเสนอ / บริการปฏิเสธ (ok:false) = ล้ม ไม่ขึ้นว่าสำเร็จ
+//   ข้อความส่วนตัว (`hr.private` — บันทึก/เหตุผล/คะแนน): กติกาเดียวกัน — ห้องที่มีคนอื่น = ปฏิเสธ หรือตัดช่องแล้วบอกใน `withheld`
+//   ผลที่ส่งไม่ครบบอกใน `cut` เสมอว่ารายการไหน แสดงกี่แถวจากกี่แถว (ไม่มี nextCursor ค้างไว้ให้ข้ามแถวที่ถูกตัด)
 //   ตัวเลขเงิน: คนใช้ได้เฉพาะแชทส่วนตัวของตัวเอง (ห้องเลขามีคนอื่นอ่าน + ส่งแจ้งเตือนให้ทุกคนในห้อง)
 // ผล ≤ 8 KB (HR_AI_CAPS) · ตัดคีย์ต้องห้ามซ้ำอีกชั้น (มติ R3) · ข้อความจากผู้ใช้ตัดอักขระควบคุม + ป้าย "ไม่ใช่คำสั่ง"
 // 🔴 ห้าม import `@/lib/ai/*` (วงกลม) · ห้ามลาก `@/lib/env` (fitness F10) · ห้าม prisma ดิบ
@@ -26,7 +28,7 @@ import { assertHrActor, assertHrSelf, bindHrOp, HR_DENY_TH, hrPersonActor, hrToo
 import { cardProblems, line, renderCard } from "./card";
 import { hrChannelRefusal, hrForbidden, hrNotFound, hrPersonForbidden, hrScopeMissing, hrUnprocessable, RESULT_CODE_HINT } from "./http-errors";
 import { hrRawResult } from "./op";
-import { hasMoneyKey, hasMoneyText, isBlockedKey } from "./output";
+import { hasMoneyKey, hasMoneyText, isBlockedKey, withoutKeys } from "./output";
 import { HR_OPS } from "./registry";
 
 type Obj = Record<string, unknown>;
@@ -124,7 +126,8 @@ export async function isPrivateHrChat(tc: Pick<HrToolCtx, "tenantId" | "conversa
   if (!tc.conversationId || tc.ownChat !== true) return false;
   return !(await tenantDb({ tenantId: tc.tenantId }).aiRoom.findFirst({ where: { conversationId: tc.conversationId }, select: { id: true } }));
 }
-export const HR_PRIVATE_CHAT_TH = "ข้อมูลเงินเดือนและยอดเงินของพนักงานตอบได้เฉพาะในแชทส่วนตัวของคุณกับผู้ช่วย เพราะห้องนี้มีคนอื่นอ่านได้ — เปิดแชทส่วนตัวแล้วถามใหม่อีกครั้ง";
+export const HR_PRIVATE_CHAT_TH = "ข้อมูลเงินเดือน ยอดเงิน และเรื่องส่วนตัวของพนักงานตอบได้เฉพาะในแชทส่วนตัวของคุณกับผู้ช่วย เพราะห้องนี้มีคนอื่นอ่านได้ — เปิดแชทส่วนตัวแล้วถามใหม่อีกครั้ง";
+const HR_WITHHELD_TH = "ตัดข้อความส่วนตัวของพนักงานออกแล้ว เพราะห้องนี้มีคนอื่นอ่านได้ — บอกผู้ใช้ว่ามีข้อความที่ไม่ได้แสดง และให้ถามใหม่ในแชทส่วนตัวถ้าต้องการอ่าน";
 const HR_SELF_ROOM_TH = "งานของตัวพนักงานเองเสนอในห้องเลขาไม่ได้ เพราะเจ้าตัวต้องเป็นคนกดยืนยันเอง — เปิดแชทส่วนตัวแล้วสั่งใหม่อีกครั้ง";
 
 async function hrSystemOf(tenantId: string, asked: unknown, current?: string | null): Promise<string | null> {
@@ -184,8 +187,11 @@ export function hrToolBody(data: unknown, extra: Obj = {}, exposes: readonly str
     // ตัวตัดรู้จักแต่ชื่อ `rows` — ผลที่มี `rows` ของตัวเองอยู่แล้ว (แต่รายการที่ยาวสุดชื่ออื่น) พักชื่อไว้ก่อน ไม่ทับทิ้ง
     const { [key]: long, ...rest } = slim;
     const { rows: other, ...base } = rest;
-    const { rows: kept, otherRows, ...cut } = capHrToolResult({ ...base, ...(other === undefined ? {} : { otherRows: other }), rows: long } as Obj);
-    const out = { ...cut, ...(other === undefined ? {} : { rows: otherRows }), [key]: kept };
+    // หน้าถัดไปนับจากหน้าเต็ม ไม่ใช่จากแถวที่ส่งจริง ⇒ ถูกตัดแล้วต้องไม่มีตัวชี้หน้าถัดไป (ใช้ต่อ = ข้ามแถวเงียบ ๆ)
+    const { nextCursor: _cursor, page, ...keep } = base as Obj;
+    const { hasMore: _more, ...pageLeft } = isObj(page) ? page : {};
+    const { rows: kept, otherRows, cut: at, ...rest2 } = capHrToolResult({ ...keep, ...(isObj(page) ? { page: pageLeft } : {}), ...(other === undefined ? {} : { otherRows: other }), rows: long } as Obj, HR_AI_CAPS.bytes - 40);
+    const out = { ...rest2, ...(other === undefined ? {} : { rows: otherRows }), cut: { ...(at as Obj), list: key }, [key]: kept };
     if (fits(out)) return out;
   }
   return { error: "ผลลัพธ์ยาวเกินกว่าจะส่งให้ผู้ช่วยได้ — ขอช่วงเวลาที่สั้นลง หรือระบุสาขา/พนักงาน" };
@@ -223,7 +229,7 @@ export async function runHrTool(tc: HrToolCtx, name: string, rawArgs: unknown): 
   if (!actor) return fail(T.person);
   try {
     bindHrOp(actor, op.id);
-    if (carriesMoney(op, actor, call) && (await shared())) return fail(HR_PRIVATE_CHAT_TH);
+    if ((carriesMoney(op, actor, call) || isPrivateCall(op, actor, call)) && (await shared())) return fail(HR_PRIVATE_CHAT_TH);
     return op.kind === "read" ? await read(op, actor, call, shared) : await propose(op, actor, call, shared);
   } catch (e) {
     // คำปฏิเสธของเรา (ApiError) = ข้อความให้โมเดล · อย่างอื่น = ของพังจริง ⇒ โยนต่อให้ runTool (MCP เก็บเป็นเรื่องแจ้งทีม)
@@ -232,6 +238,8 @@ export async function runHrTool(tc: HrToolCtx, name: string, rawArgs: unknown): 
   }
 }
 
+/** ห้องที่มีคนอื่น: คำสั่งนี้ต้องปฏิเสธทั้งก้อนเพราะมีเรื่องส่วนตัว (`hr.private: true` / ฟังก์ชัน) */
+const isPrivateCall = (op: HrApiOp, actor: ApiActor, call: Call): boolean => op.hr.private === true || (typeof op.hr.private === "function" && op.hr.private(targetCtx(op, actor, call)));
 const carriesMoney = (op: HrApiOp, actor: ApiActor, call: Call): boolean => (typeof op.hr.money === "function" ? op.hr.money(targetCtx(op, actor, call)) : (op.hr.money ?? isHrPayOp(op)));
 
 async function read(op: HrApiOp, actor: ApiActor, call: Call, shared: () => Promise<boolean>): Promise<HrOpToolOutcome> {
@@ -243,7 +251,21 @@ async function read(op: HrApiOp, actor: ApiActor, call: Call, shared: () => Prom
   const env = await runOpAsActor(op, actor, { input: call.input, params: call.params, requestId: `ai-${Date.now().toString(36)}` });
   // กันลืมประกาศ `money`: เห็นช่องเงินในผล = กติกาเดียวกัน
   if (op.hr.money === undefined && (hasMoneyKey(env.data) || hasMoneyKey(env.extra)) && (await shared())) return fail(HR_PRIVATE_CHAT_TH);
-  return { mode: "read", body: hrToolBody(env.data, { ...(env.page ? { page: env.page } : {}), ...(env.extra ?? {}) }, op.hr.exposes) };
+  const p = op.hr.private;
+  const gone = new Set<string>();
+  const data = typeof p === "object" && "strip" in p && (await shared()) ? withoutKeys(env.data, p.strip, gone) : env.data;
+  // ตัวอ่านชนเพดานของมันเอง (ยังมีแถวนอกคำตอบ แต่ไม่รู้จำนวน) — บอกชื่อรายการ: ตัวผลเอง หรือรายการที่ยาวสุดในผล
+  const capped = (env.extra as Obj | undefined)?.truncated === true;
+  const [list, n] = Array.isArray(data) ? ["rows", data.length] : (Object.entries(isObj(data) ? data : {}).flatMap(([k, v]): [string, number][] => (Array.isArray(v) ? [[k, v.length]] : [])).sort((x, y) => y[1] - x[1])[0] ?? ["rows", 0]);
+  return {
+    mode: "read",
+    body: hrToolBody(data, {
+      ...(env.page ? { page: env.page } : {}),
+      ...(env.extra ?? {}),
+      ...(gone.size ? { withheld: { fields: [...gone].sort(), message: HR_WITHHELD_TH } } : {}),
+      ...(capped ? { cut: { list, shown: n, message: T.cut } } : {}),
+    }, op.hr.exposes),
+  };
 }
 
 const targetCtx = (op: HrApiOp, actor: ApiActor, call: Call) => ({ actor, ctx: { tenantId: actor.tenantId, systemId: actor.systemId }, params: call.params, input: isObj(call.input) ? call.input : {} });

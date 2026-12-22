@@ -17,21 +17,21 @@ type E = "A" | "B" | "L";
 type H = { args: Any; path: string; body: Any; act?: (w: Who) => Promise<Any>; ids: string[]; done: () => Promise<boolean>; spoil?: () => Promise<unknown>; undo?: () => Promise<unknown> };
 type OpT = { id: string; tool: string; rest: boolean; make: (s: Side, e: E, x?: Any) => Promise<H>; keys: Record<string, boolean>; /** ผู้จัดการสาขา A ที่ไม่มีคีย์ชัด */ plainMgr: boolean; alts: (h: H) => Promise<Any> };
 const OP_IDS = ["leaves.decide", "leaves.decideBatch", "leaves.revoke", "corrections.decide", "swaps.decide", "otRequests.decide", "otRequests.revoke", "requests.decideBatch", "roster.publish", "attendance.clockFor", "attendance.recompute"] as const;
-const TOOL_ONLY = OP_IDS.filter((x) => x !== "roster.publish"); // มติผู้คุม 22 ธ.ค.: ทุกอย่างที่กลายเป็นค่าจ้างต้องมีคนยืนยัน
+const TOOL_ONLY = [...OP_IDS]; // มติผู้คุม 22 ธ.ค.: ทุกอย่างที่กลายเป็นค่าจ้างต้องมีคนยืนยัน · ORACLE-EDIT (HRAPI-24-FIX · B1): รวม roster.publish ทุกช่วงวัน ◂
 const REQ_IDS = OP_IDS.filter((x) => !["roster.publish", "attendance.clockFor"].includes(x));
 
 const T = (id: string, t: string): Def => [`API3-${id}`, "HRAPI-3", "CRITICAL", "GREEN", t] as const;
 const CHECKS: Def[] = [
-  T("S1", "registry: 11 ops, tier/channel/scope/risk as declared · everything but roster.publish = tier 3 tool-only with an explicit risk · no op on hr.leave.decide"),
+  T("S1", "registry: 11 ops, tier/channel/scope/risk as declared · all of them tier 3 tool-only with an explicit risk, batches two-step · no op on hr.leave.decide"),
   ...["leaves.decide.APPROVED", "leaves.decide.REJECTED", "leaves.decideBatch", "leaves.revoke", "corrections.decide.APPROVED", "corrections.decide.REJECTED", "swaps.decide.APPROVED", "swaps.decide.REJECTED", "otRequests.decide.APPROVED", "otRequests.decide.REJECTED", "otRequests.revoke", "requests.decideBatch.APPROVED", "requests.decideBatch.REJECTED", "roster.publish", "attendance.clockFor", "attendance.recompute"].map((x) => T(`T.${x}`, `twin: ${x} = the screen action (rows, history, events, notifications)`)),
   ...OP_IDS.map((x) => T(`V.${x}`, `matrix ${x}: OWNER · branch manager own/loaned/other branch · STAFF with the key · without · the person concerned — refused = nothing written, still PENDING`)),
   ...OP_IDS.map((x) => T(`P.${x}`, `proposal ${x}: changed while the card waited = stale, not written · right person = written once · replay = nothing more`)),
   ...OP_IDS.map((x) => T(`G.${x}`, `card ${x}: every input field is on the card and a change shows`)),
   T("K1", "REST: key without the scope = 403 scope_missing on every op · old hr-leave key reaches none of them (REST and tool)"),
   T("K2", "REST by key: every decision, clock and recompute op = 403 human_confirmation_required with the tool name, nothing written"),
-  T("K3", "roster.publish by key: this week / today / past / a range that only touches them = 403, draft kept and today's judgement unchanged · next week = 200 · the same draft confirmed by a person does change the judgement and the card says so"),
+  T("K3", "roster.publish by key: this week / today / past / next week / next month = 403, drafts kept and the judgement unchanged · the same draft confirmed by a person does change the judgement and the card says so"),
   T("N1", "404 same body: random id · row of another HR system · row of another shop · nothing written"),
-  T("I1", "roster.publish REST idempotency: same key twice = same answer, one write · no key = refused"),
+  T("I1", "roster.publish by a key never runs on REST: same Idempotency-Key twice = the same 403, nothing written; the proposal of the key writes once"),
   T("I2", "self: the decider's own leave / correction / swap, and a correction they filed = 409 code=SELF_DECISION, unchanged"),
   T("C1", "approval chain: leave, correction, swap in a chain — screen action, op (409 IN_APPROVAL_CHAIN), batch item and proposal all refuse, unchanged"),
   T("C2", "a leave approved by the chain cannot be revoked (DECIDED_BY_CHAIN), same as the screen action"),
@@ -41,9 +41,9 @@ const CHECKS: Def[] = [
   T("B2", "batch proposal: partial result is said on the card answer, not 'done' · all refused = FAILED"),
   T("B3", "inbox: reject without a reason = 422 · reason kept in history only · OT / ADJUSTMENT / CERT not accepted"),
   T("R1", "recompute is idempotent: stale day changes once, then changed=false and no new version"),
-  T("U1", "publish: card says shifts, people, dates, branch · nothing to publish = refused proposal, REST published=0 · bad range 422 · unknown branch 404"),
+  T("U1", "publish: card says shifts, people, dates, branch · nothing to publish = refused proposal, op published=0 · bad range 422 · unknown branch 404"),
   T("Q1", "clock: no time/location/device/photo accepted · repeat within 60 s = deduped, one row · ended employee 404"),
-  T("H1", "hr_decide_leave stays for persons; hr_leaves_decide is offered to keys only"),
+  T("H1", "hr_leaves_decide serves persons and keys; hr_decide_leave stays refused for keys"),
   T("F1", "no reason / note text and no forbidden field in any answer, card or API history"),
   T("Z1", "no residue"),
 ];
@@ -173,7 +173,9 @@ async function main(): Promise<void> {
       try {
         const person = await ACT.loadHrPerson(W.T, who.id);
         const n = `api3-go-${tag}-${++idem}`;
-        const r = await RUN.runOpAsActor(m.op, ACT.hrPersonActor("user", ctx("W"), person, m.op), { input: v.input, params: m.params, requestId: n, idempotencyKey: n });
+        const actor = ACT.hrPersonActor("user", ctx("W"), person, m.op);
+        if (m.op.id === "attendance.clockFor") ACT.bindHrOp(actor, m.op.id, { at: new Date().toISOString(), mark: "" }); // ORACLE-EDIT (HRAPI-24-FIX · F4): the time comes from the card ◂
+        const r = await RUN.runOpAsActor(m.op, actor, { input: v.input, params: m.params, requestId: n, idempotencyKey: n });
         out = { st: 200, code: "", hint: "", th: "", data: r.data as Any, body: { data: r.data } as Any };
       } catch (e) {
         out = no(RESP.mapError(e));
@@ -303,7 +305,7 @@ async function main(): Promise<void> {
       alts: async () => ({ decision: { value: "REJECTED", $with: { reason: "คนไม่พอ" } }, items: [{ type: "LEAVE", id: await leaveRow("W", emp("W", "B")) }], reason: { value: "คนไม่พอ", $with: { decision: "REJECTED" } } }),
     },
     {
-      id: "roster.publish", tool: "hr_roster_publish", rest: true, keys: { "hr.employee.create": true }, plainMgr: true,
+      id: "roster.publish", tool: "hr_roster_publish", rest: false, keys: { "hr.employee.create": true }, plainMgr: true,
       make: async (s, e) => {
         const monday = addDay("2028-01-03", nth(s, "publish") * 7);
         const unitId = e === "B" ? W.uB : W.uA;
@@ -342,7 +344,7 @@ async function main(): Promise<void> {
       const t3 = TOOL_ONLY.includes(id as never);
       return o && o.tool.skill === "hr_time" && o.hr.tier === (t3 ? 3 : 2) && o.hr.channel === (t3 ? "tool" : "rest+tool") && (!t3 || o.kind === "danger" || o.tool.risk === "DESTRUCTIVE" || o.hr.risk?.level === "NORMAL") && o.hr.basis && o.hr.card && o.hr.target && /^hr\.(time\.(decide|write)|roster\.write)$/.test(o.action) && !o.hr.needs.length ? [] : [id];
     });
-    chk("S1", !bad.length && op("otRequests.revoke").kind === "danger" && op("leaves.revoke").tool.risk === "DESTRUCTIVE" && ["leaves.decide", "leaves.decideBatch", "corrections.decide", "swaps.decide", "requests.decideBatch"].every((x) => op(x).action === "hr.time.decide"), "declared", bad.join(","));
+    chk("S1", !bad.length && op("otRequests.revoke").kind === "danger" && op("leaves.revoke").tool.risk === "DESTRUCTIVE" && op("leaves.decideBatch").tool.risk === "DESTRUCTIVE" && op("requests.decideBatch").tool.risk === "DESTRUCTIVE" && ["leaves.decide", "leaves.decideBatch", "corrections.decide", "swaps.decide", "requests.decideBatch"].every((x) => op(x).action === "hr.time.decide"), "declared", bad.join(","));
   }
 
   // ── คู่แฝด: หน้าจอ (เจ้าของร้าน) = op (คีย์ที่เจ้าของร้านออก / เจ้าของร้านกดยืนยัน) ──
@@ -440,7 +442,7 @@ async function main(): Promise<void> {
   for (const o of OPS) {
     await guard(`G.${o.id}`, async () => {
       const h = await o.make("W", "A");
-      const tc = op(o.id).hr.handTool ? { tenantId: W.T, systemId: W.sys.W, key: { keyId: K.full.id }, person: null } : { tenantId: W.T, systemId: W.sys.W, key: null, person: { userId: owner!.id, role: "OWNER" }, ownChat: true, conversationId: "qc-card-helper" };
+      const tc = { tenantId: W.T, systemId: W.sys.W, key: null, person: { userId: owner!.id, role: "OWNER" }, ownChat: true, conversationId: "qc-card-helper" };
       return cardGaps(BR, tc, op(o.id), h.args, await o.alts(h));
     });
   }
@@ -485,7 +487,7 @@ async function main(): Promise<void> {
       return JSON.stringify(findRow(b, who));
     };
     const before = await judged();
-    const ranges: [string, string][] = [[monday, addDay(monday, 6)], [today, today], [day, day], [addDay(monday, 6), addDay(monday, 12)], [addDay(monday, -7), addDay(monday, -1)]];
+    const ranges: [string, string][] = [[monday, addDay(monday, 6)], [today, today], [day, day], [addDay(monday, 6), addDay(monday, 12)], [addDay(monday, -7), addDay(monday, -1)], [next, addDay(next, 6)], [addDay(next, 28), addDay(next, 34)]]; // ORACLE-EDIT (HRAPI-24-FIX · B1): + next week, next month ◂
     const refused = [];
     for (const [from, to] of ranges) {
       const r = await rest(K.full, "/roster/publish", { from, to, unitId: W.uA });
@@ -493,14 +495,12 @@ async function main(): Promise<void> {
     }
     const all = await rest(K.full, "/roster/publish", { from: monday, to: addDay(monday, 6) });
     const kept = (await P.hrRosterEntry.findUnique({ where: { id: draft } })).published === false && before === (await judged()) && before !== "null";
-    const soon = await entry("W", who, W.uA, next, false);
-    const ok = await rest(K.full, "/roster/publish", { from: next, to: addDay(next, 6), unitId: W.uA });
     // ตัวควบคุม: คนกดยืนยันช่วงเดียวกัน = ประกาศจริง และผลตัดสินเปลี่ยน
     const t = await tool(K.full, "hr_roster_publish", { from: day, to: day, unitId: W.uA });
     const card = (await prop(t.proposalId))?.summary ?? "";
     const r = await confirm(owner!, t.proposalId);
     const after = await judged();
-    return need({ refused: refused.every((x) => x === "403:human_confirmation_required:true") && all.st === 403, kept, next: ok.st === 200 && ok.data.published >= 1 && (await P.hrRosterEntry.findUnique({ where: { id: soon } })).published, card: /สาย\/ขาด\/วันหยุดทันที/.test(card) && /เริ่มไปแล้ว/.test(card), person: r.ok && after !== before }, [refused, all.st, ok.body, card, r, before, after]);
+    return need({ refused: refused.every((x) => x === "403:human_confirmation_required:true") && all.st === 403, kept, card: /มีผลทันที: คิดสาย ขาด วันหยุด/.test(card) && /ใบลาที่รออนุมัติ/.test(card), person: r.ok && after !== before }, [refused, all.st, card, r, before, after]);
   });
 
   // ── N1 ──
@@ -545,19 +545,16 @@ async function main(): Promise<void> {
   });
 
   // ── I1 I2 ──
+  // ORACLE-EDIT (HRAPI-24-FIX · B1): publishing is a proposal now — the REST replay check became "never runs" + one write per proposal ◂
   await guard("I1", async () => {
-    const bad: string[] = [];
-    for (const id of ["roster.publish"] as const) {
-      const h = await opT(id).make("W", "A");
-      const k = `api3-same-${tag}-${id}`;
-      const [a, b] = [await rest(K.full, h.path, h.body, { idem: k }), await rest(K.full, h.path, h.body, { idem: k })];
-      const n = await P.auditLog.count({ where: { tenantId: W.T, action: `hr.api.${id}`, after: { path: ["requestId"], equals: a.body?.requestId ?? a.body?.request_id ?? "" } } }).catch(() => 1);
-      const h2 = await opT(id).make("W", "A");
-      const c = await rest(K.full, h2.path, h2.body, { idem: null });
-      if (a.st !== 200 || canon(a.data) !== canon(b.data) || n > 1 || c.st < 400 || (await h2.done())) bad.push(`${id} ${a.st}/${b.st}/${c.st} n=${n} ${JSON.stringify([a.body, b.body]).slice(0, 200)}`);
-      await h2.spoil?.();
-    }
-    return bad;
+    const h = await opT("roster.publish").make("W", "A");
+    const k = `api3-same-${tag}-publish`;
+    const [a, b] = [await rest(K.full, h.path, h.body, { idem: k }), await rest(K.full, h.path, h.body, { idem: k })];
+    const kept = !(await h.done());
+    const pid = await propose(K.full, opT("roster.publish"), h);
+    const c = [await confirm(owner!, pid), await confirm(owner!, pid)];
+    const ev = await P.outboxEvent.count({ where: { tenantId: W.T, systemId: W.sys.W, type: "hr.roster.published", payload: { path: ["from"], equals: h.body.from } } });
+    return need({ refused: [a, b].every((r) => r.st === 403 && r.code === "human_confirmation_required"), kept, once: c[0]!.ok && !c[1]!.ok && ev === 1 }, [a.body, b.body, c, ev]);
   });
   await guard("I2", async () => {
     const [L, C, S] = [await opT("leaves.decide").make("W", "A"), await opT("corrections.decide").make("W", "A"), await opT("swaps.decide").make("W", "A")];
@@ -697,12 +694,12 @@ async function main(): Promise<void> {
     const h = await o.make("W", "A");
     await entry("W", mate.A.W, W.uA, h.body.from, false);
     const p = await prop(await propose(owner!, o, h));
-    const r = await rest(K.full, h.path, h.body);
+    const r = await go(h.path, h.body);
     const again = await tool(owner!, o.tool, h.args);
-    const zero = await rest(K.full, h.path, h.body);
-    const long = await rest(K.full, "/roster/publish", { from: "2028-01-01", to: "2028-03-01" });
-    const back = await rest(K.full, "/roster/publish", { from: "2028-01-09", to: "2028-01-03" });
-    const ghost = await rest(K.full, "/roster/publish", { ...h.body, unitId: "nope" });
+    const zero = await go(h.path, h.body);
+    const long = await go("/roster/publish", { from: "2028-01-01", to: "2028-03-01" });
+    const back = await go("/roster/publish", { from: "2028-01-09", to: "2028-01-03" });
+    const ghost = await go("/roster/publish", { ...h.body, unitId: "nope" });
     const ev = await P.outboxEvent.count({ where: { tenantId: W.T, systemId: W.sys.W, type: "hr.roster.published", payload: { path: ["from"], equals: h.body.from } } });
     const unit = (await P.businessUnit.findUnique({ where: { id: W.uA } })).name as string;
     return need({ card: /3 กะ ของพนักงาน 2 คน/.test(p.summary) && p.summary.includes(unit) && /2571/.test(p.summary), done: r.data?.published === 3, again: /ไม่มีกะที่ยังไม่เผยแพร่/.test(again.error ?? ""), zero: zero.st === 200 && zero.data.published === 0, range: long.st === 422 && back.st === 422, ghost: ghost.st === 404, once: ev === 1 }, [p.summary, r.body, again, zero.body, long.st, back.st, ghost.st, ev]);
@@ -722,7 +719,7 @@ async function main(): Promise<void> {
   await guard("H1", async () => {
     const L = await leaveRow("W", emp("W", "A"));
     const [p, k, old] = [await tool(owner!, "hr_leaves_decide", { leaveId: L, decision: "APPROVED" }), await tool(K.full, "hr_leaves_decide", { leaveId: L, decision: "APPROVED" }), await tool(K.full, "hr_decide_leave", { leaveId: L, decision: "APPROVED" })];
-    return need({ person: /hr_decide_leave/.test(p.error ?? ""), key: !!k.proposalId, old: typeof old.error === "string" }, [p, k, old]);
+    return need({ person: !!p.proposalId /* ORACLE-EDIT (HRAPI-24-FIX · F10) ◂ */, key: !!k.proposalId, old: typeof old.error === "string" }, [p, k, old]);
   });
 
   // ── F1 ──

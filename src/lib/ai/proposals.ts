@@ -129,7 +129,7 @@ type MemberCreatePayload = { name: string; phone?: string; email?: string };
 type OpenSystemPayload = { type: string; name?: string };
 type CreateItemPayload = { sku: string; name: string; reorderPoint?: number; costSatang?: number };
 type AdjustPayload = { sku: string; newQty: number; note?: string };
-type CreateEmployeePayload = { name: string; position?: string; phone?: string };
+type CreateEmployeePayload = { name: string; position?: string };
 type CouponCreatePayload = {
   code: string;
   type: "PERCENT" | "FIXED";
@@ -925,8 +925,7 @@ async function dispatch(
       {
         name,
         position: p.position ? String(p.position).trim() : null,
-        phone: p.phone ? String(p.phone).trim() : null,
-      },
+      }, // HRAPI-24-FIX ▸ ไม่เขียนเบอร์จากข้อเสนอเก่า: การ์ดไม่เคยบอกคนกด ◂
     );
     return `เพิ่มพนักงาน "${name}" เข้าระบบเรียบร้อยแล้ว`;
   }

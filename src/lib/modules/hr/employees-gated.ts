@@ -123,17 +123,19 @@ export async function removeEmployeeAs(ctx: Ctx, viewer: HrViewer, input: z.inpu
 }
 
 // ── กู้คืน (restoreEmployeeAction) — สถานะยังเป็น ENDED = ไม่กู้คืน (เปลี่ยนสถานะที่โปรไฟล์ก่อน · R12.4) ──
-export async function restoreEmployeeAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof employeeIdInput>): Promise<Gated<{ employeeId: string; pinCleared: boolean }>> {
+/** `clearEndDate` = ล้างวันสิ้นสุดเดิมพร้อมกัน (หน้าจอไม่ส่ง = คงไว้) — เหลือวันเดิมไว้ คนนั้นไม่อยู่ในรอบจ่าย/ไม่ถูกตัดสินเวลา */
+export const restoreEmployeeInput = z.object({ employeeId: ID, clearEndDate: z.boolean().optional() }).strict(); // HRAPI-24-FIX ◂
+export async function restoreEmployeeAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof restoreEmployeeInput>): Promise<Gated<{ employeeId: string; pinCleared: boolean }>> {
   const no = keyGate(viewer);
   if (no) return no;
-  const p = parseInput(employeeIdInput, input);
+  const p = parseInput(restoreEmployeeInput, input);
   if (refusedBy(p)) return p;
   if (!(await hrTargetOwned(ctx))) return deny(GATE_CODE.notFound);
-  const { employeeId } = p.data;
+  const { employeeId, clearEndDate } = p.data;
   const g = await homeGate(ctx, viewer, employeeId);
   if (g) return g;
   if ((await getEmployee(ctx, employeeId))?.employmentStatus === "ENDED") return deny("STATUS_ENDED");
-  const r = await setEmployeeActive(ctx, employeeId, true);
+  const r = await setEmployeeActive(ctx, employeeId, true, { clearEndDate });
   return r.ok ? { ok: true, employeeId, pinCleared: r.pinCleared === true } : serviceFail(r.reason);
 }
 

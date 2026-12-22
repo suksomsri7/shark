@@ -574,7 +574,9 @@ function runStatic(): void {
     "src/lib/outbox-consumers.ts",
   ].filter((p) => existsSync(join(ROOT, p)) && !/^src\/lib\/modules\/hr\/clock(-rules|-actions)?\.ts$/.test(p)); // ORACLE-EDIT H2.4 r2 (controller 12 Nov): first legit writers/purgers of R7 fields — exact paths only (privacy: qc-hr-h2.4 S5/S8/S11)
   const re64 = new RegExp(`\\b(${R7_FIELDS.join("|")})\\b`);
-  const hits64 = files.filter((f) => re64.test(stripComments(rd(f))));
+  // ORACLE-EDIT (HRAPI-1-FIX): the blocked-key tables of the API's output filter NAME these fields in order to strip them — only those two regex constants of that one file are exempt
+  const seen64 = (f: string) => { const s = stripComments(rd(f)); return f === "src/lib/modules/hr/api/output.ts" ? s.replace(/^const (BLOCKED|NEVER) =\s*\/\^\([^\n]*\)\$\/i;$/gm, "") : s; };
+  const hits64 = files.filter((f) => re64.test(seen64(f)));
   chk("S6.4", files.length > 20 && hits64.length === 0, "0 files", `${hits64.join(",") || "0"} of ${files.length} files`);
 
   // S6.5 out-of-HR whole-row leave readers map named fields

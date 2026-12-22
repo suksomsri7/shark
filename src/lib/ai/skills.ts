@@ -458,7 +458,7 @@ const SKILL_TABLE: Skill[] = [
     // HR H4.3 ▸ + 6 เครื่องมือ (อ่าน 4 · เสนอ 2) · ข้อเสนอต้องมีคนยืนยัน ◂
     // HR H4.9 ▸ summary ต้องเป็นอังกฤษล้วน (qc-ai-skills SK-4.2) — "(ข้อเสนอต้องมีคนยืนยัน)" → "(proposals need a human to confirm)" ◂
     summary: "Staff: branches, employee list and profile, probation, contract and onboarding checklists, HR reports, who is on today, lateness report, labour cost % of sales, leave balances, pending leave requests, approve or reject leave, add, edit, restore or end an employee, pass probation, add an HR note, clear a clock-in code or LINE link, draft a roster or a private attendance note (proposals need a human to confirm).",
-    tools: ["pending_leaves", "hr_decide_leave", "hr_create_employee", "hr_who_is_on_today", "hr_late_report", "hr_labor_percent", "hr_leave_balance", "hr_draft_roster", "hr_flag_pattern",
+    tools: ["pending_leaves", "hr_who_is_on_today", "hr_late_report", "hr_labor_percent", "hr_leave_balance", "hr_draft_roster", "hr_flag_pattern",
       // HRAPI-0 ▸ จากทะเบียน op ของ REST HR — รายชื่อต้องตรงกับ `tool.skill` ของ op เป๊ะ (assertSkillRegistryComplete · fitness F13.21) ◂
       "hr_units_list", "hr_employees_list", "hr_employees_get", "hr_reports_get",
       "hr_lifecycle_get", "hr_lifecycle_due", "hr_line_link_get", // HRAPI-1 ◂
@@ -475,7 +475,7 @@ const SKILL_TABLE: Skill[] = [
     tools: [
       "hr_shifts_list", "hr_roster_list", "hr_attendance_day", "hr_attendance_month",
       "hr_leave_policies_list", "hr_leaves_list", "hr_leave_balances_list", "hr_leaves_create",
-      "hr_schedule_get", "hr_attendance_recompute_needed", "hr_corrections_list", "hr_punches_list", "hr_work_entries_days", "hr_labor_get", "hr_swaps_list", "hr_leaves_coverage", "hr_ot_requests_list", "hr_requests_list", // HRAPI-1 ◂
+      "hr_schedule_get", "hr_attendance_recompute_needed", "hr_corrections_list", "hr_punches_list", "hr_work_entries_days", "hr_labor_get", "hr_labor_headcount", "hr_swaps_list", "hr_leaves_coverage", "hr_ot_requests_list", "hr_requests_list", // HRAPI-1 ◂
       // HRAPI-2 ▸ แก้ตารางกะ · ยื่น/ยกเลิกคำขอ ◂
       "hr_roster_generate", "hr_roster_copy_week", "hr_roster_entries_create", "hr_roster_entries_update", "hr_roster_entries_delete",
       "hr_corrections_create", "hr_corrections_cancel", "hr_ot_requests_create", "hr_ot_requests_cancel", "hr_leaves_cancel",
@@ -824,6 +824,8 @@ export function accountSkillBudgetProblems(): string[] {
  * ด่านความครบถ้วน — ทุก tool ในทะเบียนต้องอยู่ในแกนกลางหรือสกิล **พอดี 1 ที่**
  * เรียกตอน boot + ข้อสอบ · โยน error พร้อมชื่อที่ผิด (ไม่ปล่อยผ่านเงียบ ๆ)
  */
+/** HRAPI-24-FIX ▸ เครื่องมือที่เลิกยื่นให้โมเดล แต่ยังเรียกตามชื่อได้ (บทสนทนา/ข้อเสนอเก่าไม่พัง) — ต้องไม่อยู่ในสกิลใด ◂ */
+export const RETIRED_TOOLS: ReadonlySet<string> = new Set(["hr_create_employee", "hr_decide_leave"]);
 export function assertSkillRegistryComplete(): void {
   const all = toolRegistry().map((t) => t.def.name);
   const core = new Set<string>(CORE_TOOLS);
@@ -832,7 +834,9 @@ export function assertSkillRegistryComplete(): void {
   for (const name of all) {
     const inCore = core.has(name);
     const owners = SKILLS.filter((s) => s.tools.includes(name));
-    if (inCore && owners.length > 0) problems.push(`${name}: อยู่ทั้งแกนกลางและสกิล ${owners.map((o) => o.id).join(",")}`);
+    if (RETIRED_TOOLS.has(name)) {
+      if (inCore || owners.length) problems.push(`${name}: เลิกยื่นแล้ว ต้องไม่อยู่ในสกิล`); // HRAPI-24-FIX ◂
+    } else if (inCore && owners.length > 0) problems.push(`${name}: อยู่ทั้งแกนกลางและสกิล ${owners.map((o) => o.id).join(",")}`);
     else if (!inCore && owners.length === 0) problems.push(`${name}: ไม่ได้อยู่ในสกิลใดเลย`);
     else if (owners.length > 1) problems.push(`${name}: อยู่หลายสกิล (${owners.map((o) => o.id).join(",")})`);
   }

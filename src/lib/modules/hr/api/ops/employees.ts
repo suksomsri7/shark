@@ -3,8 +3,8 @@
 //   ผู้ดู = hrReadViewer (คีย์ = ผู้ดูสังเคราะห์ ทุกสาขา ไม่เห็นข้อมูลอ่อนไหว · คน = ตัวเขาเอง) · คำตอบผ่าน serializeEmployee (allow-list R4)
 import { z } from "zod";
 import { paged } from "@/lib/api/respond";
-import { hrReadViewer, isEndedEmployee } from "../actor";
-import { hrNotFound } from "../http-errors";
+import { hrCan, hrReadViewer, isEndedEmployee } from "../actor";
+import { hrNotFound, hrScopeMissing } from "../http-errors";
 import { defineHrOp, type HrApiOp } from "../op";
 import { serializeEmployee, serializeUnit } from "../serialize";
 import { loadEmployeeProfileForViewer } from "../../privacy";
@@ -37,7 +37,7 @@ const unitsList = defineHrOp({
 const listInput = z
   .object({
     unitId: ID.optional().describe("Only employees whose home branch is this unit."),
-    status: z.enum(["PROBATION", "ACTIVE", "ENDED"]).optional().describe("Only employees in this employment status. ENDED lists former employees instead of the working ones."),
+    status: z.enum(["PROBATION", "ACTIVE", "ENDED"]).optional().describe("Only employees in this employment status. ENDED lists former employees instead of the working ones and needs the key scope hr.employee.write."),
     page: z.coerce.number().int().min(1).max(100_000).optional().describe("Page number, from 1. Default 1."),
     pageSize: z.coerce
       .number()
@@ -57,7 +57,7 @@ const employeesList = defineHrOp({
   kind: "read",
   action: "hr.employee.read",
   paged: true,
-  summary: "Employees still working (former employees only with status=ENDED), ordered by name then id, paged with page and pageSize. Sensitive fields (national id, bank, address, phone, e-mail, PIN, photos) are never returned. truncated: true means the shop has more than 500 such employees and only 500 (the first registered; for ENDED the latest changed) were ordered.",
+  summary: "Employees still working (former employees only with status=ENDED, which also needs the key scope hr.employee.write), ordered by name then id, paged with page and pageSize. Sensitive fields (national id, bank, address, phone, e-mail, PIN, photos) are never returned. truncated: true means the shop has more than 500 such employees and only 500 (the first registered; for ENDED the latest changed) were ordered.",
   label: "รายชื่อพนักงาน",
   tool: { name: "hr_employees_list", skill: "hr", hint: "Use it to turn a person's name into an employeeId; page through when hasMore is true." },
   test: TEST,
@@ -65,6 +65,8 @@ const employeesList = defineHrOp({
   async handler({ actor, input }) {
     const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
     const ended = input.status === "ENDED"; // HRAPI-1 ▸ E3: ตัวอ่านเดียวกับ "แสดงที่สิ้นสุด" ของทะเบียน ◂
+    // HRAPI-1-FIX ▸ B3: คีย์ที่ออกไปก่อนมีสิทธิ์นี้ต้องไม่ได้รายชื่อคนพ้นสภาพเพิ่มเอง · คนในแอปใช้ด่านหน้าทะเบียนเหมือนเดิม ◂
+    if (ended && actor.kind === "apikey" && !hrCan(actor, "hr.employee.write")) throw hrScopeMissing("hr.employee.write");
     const rows = await (ended ? listRemovedEmployees : listEmployees)(ctx, EMP_CAP + 1, hrScopeOf(hrReadViewer(actor)));
     const truncated = rows.length > EMP_CAP;
     const kept = rows.slice(0, EMP_CAP).filter((r) => (!input.unitId || r.unitId === input.unitId) && (!input.status || ended || r.employmentStatus === input.status));

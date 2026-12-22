@@ -1,7 +1,7 @@
 # SHARK HR API
 
 Machine readable contract: `/api/v1/hr/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 86 operations.
+Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 84 operations.
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -33,14 +33,14 @@ REST API for the SHARK HR system (staff list, shifts, published roster, attendan
 Conventions that apply to every operation:
 1. Authentication is `Authorization: Bearer <api key>`. Only the shop owner can issue HR keys, from HR > Settings > API keys, and every key is bound to that one HR system. A key not bound to this HR system is refused on every operation, even if it carries hr.* scopes: a shop-wide (unbound) key answers 400 `system_required` without `X-Shark-System` and 403 `scope_missing` with it; a key bound to another system answers 403 `system_mismatch`. If the person who issued the key is no longer the shop owner, every operation answers 403 `forbidden`; ask the owner for a new key.
 2. Bundles: `hr-read` (default: staff list, shifts, roster, attendance, leave - no pay data), `hr-leave` (adds filing a leave request), `hr-operate` (adds day-to-day writes and decisions), `hr-admin` (adds employees and settings), `hr-payroll-read` (adds payslips and pay reports), `hr-payroll-manage` (adds existing pay files and payroll proposals). The two payroll bundles need the owner's explicit consent that pay data will leave SHARK, and always expire. `hr-operate`, `hr-admin` and `hr-payroll-manage` are not offered on the issuing screen yet. A bundle may carry scopes that no operation uses yet; the operations listed here are the whole API. An operation returns 403 `scope_missing` when the key lacks the scope listed as `x-shark-scope` (the missing scope is in `hint`). Reports and filing a leave re-check a second scope inside the operation and answer the same way.
-3. Privacy. The API never returns national id or social security numbers, addresses, bank details, phone numbers or e-mail, PINs, photos, GPS positions, devices, notes, leave reasons or who filed a leave. Reasons and notes of corrections, overtime, swaps, money requests and HR notes are left out too; clock sites say only whether a position is set. Report columns with statutory ids are always left out; money columns appear only for keys with `hr.payroll.read`. Every payslip and payslip history read, and every report answer that carries money columns (pay reports, and the OT report read with a pay key), and every overtime, labour cost or approval inbox answer that carries money, is written to the shop's audit log. Never put names or other personal data in a URL: paths and query strings carry ids, dates and filters only.
-4. Not found and not allowed look the same: an id of another HR system or shop, an id the key may not see and an unknown id all answer 404 `not_found` with identical bodies. Ended (former) employees: `GET /employees` lists them only with `status=ENDED`; their profile, weekly schedule, clock rows, work entries, LINE status, attendance month, payslips and payslip history answer 404 like an unknown id; they are left out of the attendance day board, `GET /leaves` and `GET /leave-balances`; and no new leave can be filed for them (404). They still appear where history needs them: past published roster rows (`GET /roster`), the rows of every report, correction, overtime and swap lists, and `GET /employees/{employeeId}/lifecycle` (offboarding), with the same fields as other employees. Do not guess ids; read them from the list operations.
+3. Privacy. The API never returns national id or social security numbers, addresses, bank details, phone numbers or e-mail, PINs, photos, GPS positions, devices, notes, leave reasons or who filed a leave. Reasons and notes of corrections, overtime, swaps and money requests, and HR notes (even how many there are), are left out too; clock sites say only whether a position is set. Report columns with statutory ids are always left out; money columns appear only for keys with `hr.payroll.read`. Every payslip and payslip history read, and every report answer that carries money columns (pay reports, and the OT report read with a pay key), and every overtime, labour cost or approval inbox answer that carries money or a salary-certificate request, is written to the shop's audit log. Never put names or other personal data in a URL: paths and query strings carry ids, dates and filters only.
+4. Not found and not allowed look the same: an id of another HR system or shop, an id the key may not see and an unknown id all answer 404 `not_found` with identical bodies. Ended (former) employees: `GET /employees` lists them only with `status=ENDED`, which needs the scope `hr.employee.write` on top of `hr.employee.read`; their profile, weekly schedule, clock rows, work entries, LINE status, attendance month, payslips and payslip history answer 404 like an unknown id; they are left out of the attendance day board, `GET /attendance/recompute-needed`, `GET /leaves` and `GET /leave-balances`; and no new leave can be filed for them (404). They still appear where history needs them: past published roster rows (`GET /roster`), the rows of every report, correction, overtime and swap lists, `GET /requests`, `GET /lifecycle/due` (open offboarding), `GET /leaves/{leaveId}/coverage` and `GET /employees/{employeeId}/lifecycle` (offboarding), with the same fields as other employees. Do not guess ids; read them from the list operations.
 5. Dates are `YYYY-MM-DD` and months `YYYY-MM` in the Asia/Bangkok calendar; a date that does not exist (2026-02-31) answers 422 `validation`. Clock in/out times are ISO-8601 strings in UTC. Times of day in shifts and roster entries are minutes after midnight (`startMin`, `endMin`). Leave days and balances are decimal strings (`"1.0"`, `"0.5"`).
 6. Money is an integer number of satang (1 baht = 100 satang) in every field ending in `Satang`. Report cells are display strings, the same as the report screen.
-7. Paging: `GET /employees` pages with `page` and `pageSize` (10, 20 or 50; default 20) ordered by name then id, and answers `page` next to `data`. Lists that reach the limit of the screen they come from answer `truncated: true` at the top level (`GET /leaves` 100 requests, `GET /employees` 500, `GET /corrections` 200, `GET /ot-requests` and `GET /swaps` 500); `GET /requests` pages with `limit` and `cursor`; other lists return the whole set.
+7. Paging: `GET /employees` pages with `page` and `pageSize` (10, 20 or 50; default 20) ordered by name then id, and answers `page` next to `data`. Lists that reach the limit of the screen they come from answer `truncated: true` at the top level (`GET /leaves` 100 requests, `GET /employees` 500, `GET /corrections` 200, `GET /ot-requests` and `GET /swaps` 500, `GET /lifecycle/due` 200, clock rows 5,000, `GET /attendance/recompute-needed` 20,000 stored days); `GET /requests` pages with `limit` and `cursor`; other lists return the whole set.
 8. Filing a leave (`POST /leaves`) requires `Content-Type: application/json` (415 `invalid_json` otherwise) and an `Idempotency-Key` header. The answer carries the stored status of the new request. Retrying with the same key and body replays the stored answer with header `Idempotent-Replayed: true`; the same key with another body fails with 409 `idempotency_conflict`. The body is strict: unknown fields (including `reason`) fail with 422 `validation`. Overlapping leave answers 409 `duplicate`; other refusals of the HR rules answer 422 `unprocessable` with the app's Thai message in `message_th`. Leave of the shop owner cannot be filed through the API (403 `forbidden`).
 9. Success is `{ data, page?, truncated?, requestId }`. Failure is `{ error: { code, message_th, message_en, hint?, details? }, requestId }` - branch on `error.code`; `message_th` is already worded for a Thai shop owner.
-10. Rate limits are per key: 300 reads, 60 writes and 30 report-class reads (reports, payslips, payslip history) per minute (namespace hr, separate from other SHARK modules). A 429 response carries `Retry-After`.
+10. Rate limits are per key: 300 reads, 60 writes and 30 report-class reads (reports, payslips, payslip history, labour, GET /requests, GET /attendance/recompute-needed) per minute (namespace hr, separate from other SHARK modules). A 429 response carries `Retry-After`.
 11. Not available through the API on purpose: approving or rejecting anything, clocking in or out, editing employees, PINs and documents, payroll runs, bank transfer files, tax and social security filings, salary certificates, PDFs and XLSX exports (reports are available as CSV), and the statutory employee register. Those stay in the HR app.
 12. Channels. The same operations are tools for AI assistants over MCP (endpoint `/api/v1/mcp`, same key, after the owner switches MCP on for it): `x-shark-tool` names the tool. A read tool answers at once; every tool that writes only creates a proposal, and nothing changes until a person in the shop confirms it in the app (24 hours). Operations that move money, are statutory or cannot be undone have no REST endpoint: they are listed under `x-shark-tool-only-operations`, and calling their path directly answers 403 `human_confirmation_required` with the tool name in `hint`. Operations that belong to an individual employee answer 403 `person_required` to every key.
 
@@ -81,7 +81,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 48 of the 86 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 49 of the 84 operations.
 
 #### `units.list`
 
@@ -96,12 +96,12 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/units" \
 
 #### `employees.list`
 
-**GET /employees** - Employees still working (former employees only with status=ENDED), ordered by name then id, paged with page and pageSize. Sensitive fields (national id, bank, address, phone, e-mail, PIN, photos) are never returned. truncated: true means the shop has more than 500 such employees and only 500 (the first registered; for ENDED the latest changed) were ordered. · scope: `hr.employee.read` · read · paged · MCP tool: `hr_employees_list`
+**GET /employees** - Employees still working (former employees only with status=ENDED, which also needs the key scope hr.employee.write), ordered by name then id, paged with page and pageSize. Sensitive fields (national id, bank, address, phone, e-mail, PIN, photos) are never returned. truncated: true means the shop has more than 500 such employees and only 500 (the first registered; for ENDED the latest changed) were ordered. · scope: `hr.employee.read` · read · paged · MCP tool: `hr_employees_list`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `unitId` | string | no | Only employees whose home branch is this unit. |
-| `status` | enum("PROBATION", "ACTIVE", "ENDED") | no | Only employees in this employment status. ENDED lists former employees instead of the working ones. |
+| `status` | enum("PROBATION", "ACTIVE", "ENDED") | no | Only employees in this employment status. ENDED lists former employees instead of the working ones and needs the key scope hr.employee.write. |
 | `page` | integer | no | Page number, from 1. Default 1. · min 1 · max 100000 |
 | `pageSize` | integer | no | Employees per page: 10, 20, 50. Default 20. |
 
@@ -276,7 +276,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/schedule" 
 
 #### `lifecycle.get`
 
-**GET /employees/{employeeId}/lifecycle** - Employment lifecycle of one employee, former employees included: status, start, probation and contract dates, end of employment, onboarding and offboarding checklists and the number of HR notes. Note texts, scores and the reason for leaving are never returned to API keys. Checklists are null for the key issuer's own record. · scope: `hr.employee.write` · read · MCP tool: `hr_lifecycle_get`
+**GET /employees/{employeeId}/lifecycle** - Employment lifecycle of one employee, former employees included: status, start, probation and contract dates, end of employment, onboarding and offboarding checklists. HR notes, warnings and scores, how many there are, and the reason for leaving are never returned to API keys. Checklists are null for the key issuer's own record. · scope: `hr.employee.write` · read · MCP tool: `hr_lifecycle_get`
 
 Path parameters: `employeeId` (required).
 
@@ -289,7 +289,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/lifecycle"
 
 #### `lifecycle.due`
 
-**GET /lifecycle/due** - The staff to-do panel: probation (PROBATION_END) and contract (CONTRACT_END) dates that are close or past, and open onboarding (ONBOARDING_OPEN) or offboarding (OFFBOARDING_OPEN) checklists with the number of open tasks. The viewer's own record is left out. truncated: true at 200 rows. · scope: `hr.employee.write` · read · MCP tool: `hr_lifecycle_due`
+**GET /lifecycle/due** - The staff to-do panel: probation (PROBATION_END) and contract (CONTRACT_END) dates that are close or past, and open onboarding (ONBOARDING_OPEN) or offboarding (OFFBOARDING_OPEN) checklists with the number of open tasks. The viewer's own record is left out. truncated: true means not every row was returned (200 rows, or more than 2,000 open tasks in the shop). · scope: `hr.employee.write` · read · MCP tool: `hr_lifecycle_due`
 
 No query parameters.
 
@@ -300,7 +300,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/lifecycle/due" \
 
 #### `lineLink.get`
 
-**GET /employees/{employeeId}/line** - Whether a working employee linked a LINE account for staff messages: ACTIVE (with linkedAt), PENDING or NONE. The LINE account itself is never returned. · scope: `hr.employee.write` · read · MCP tool: `hr_line_link_get`
+**GET /employees/{employeeId}/line** - Whether a working employee linked a LINE account for staff messages: ACTIVE (with linkedAt), PENDING or NONE (also when the link no longer works). Reading changes nothing. The LINE account itself is never returned. · scope: `hr.employee.write` · read · MCP tool: `hr_line_link_get`
 
 Path parameters: `employeeId` (required).
 
@@ -313,7 +313,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/line" \
 
 #### `attendance.recomputeNeeded`
 
-**GET /attendance/recompute-needed** - Attendance days of the last 35 days whose stored result no longer matches the roster (the shift was moved, removed or unpublished after the day was closed) and must be recomputed: count and the days with their employees. · scope: `hr.roster.read` · read · MCP tool: `hr_attendance_recompute_needed`
+**GET /attendance/recompute-needed** - Attendance days of the last 35 days whose stored result no longer matches the roster (the shift was moved, removed or unpublished after the day was closed) and must be recomputed: count and the days with their employees, oldest first; dayIds are the stored results to propose with the tool hr_attendance_recompute (dayId = the first one). Former employees are left out for API keys. truncated: true means the shop has too many attendance rows and the latest days may be missing. · scope: `hr.roster.read` · read · report rate (30/min) · MCP tool: `hr_attendance_recompute_needed`
 
 No query parameters.
 
@@ -338,7 +338,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/corrections" \
 
 #### `punches.list`
 
-**GET /employees/{employeeId}/punches** - Clock rows of one working employee that still count (voided rows left out), between from and to (Thai dates, inclusive, at most 62 days), oldest first: id, IN / OUT / BREAK_START / BREAK_END and time in ISO UTC. No position, photo, device or note. The branch rule uses the employee's branch on the last day. · scope: `hr.roster.read` · read · MCP tool: `hr_punches_list`
+**GET /employees/{employeeId}/punches** - Clock rows of one working employee that still count (voided rows left out), between from and to (Thai dates, inclusive, at most 62 days), oldest first: id, IN / OUT / BREAK_START / BREAK_END and time in ISO UTC. No position, photo, device or note. A person limited to branches gets only the days the employee worked at those branches (a loan counts on its days), and 404 when that is not so on the last day. · scope: `hr.roster.read` · read · MCP tool: `hr_punches_list`
 
 Path parameters: `employeeId` (required).
 
@@ -354,7 +354,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/punches?fr
 
 #### `workEntries.days`
 
-**GET /work-entries** - Work entries of one working employee for one month, as payroll will read them: per day the class, status, minutes by kind (work, overtime, holiday, leave, absent, late), leave days and review flags, plus the state of the month (MISSING, OUTDATED, REVIEW, CURRENT, FROZEN). Empty until the shop pulls the entries. Minutes only, no money. · scope: `hr.roster.read` · read · MCP tool: `hr_work_entries_days`
+**GET /work-entries** - Work entries of one working employee for one month, as payroll will read them: per day the class, status, minutes by kind (work, overtime, holiday, leave, absent, late), leave days and review flags, plus totals of the whole month and its state (MISSING, OUTDATED, REVIEW, CURRENT, FROZEN = payroll of the month is approved). A kind of minutes that is not in minutes is 0. Empty until the shop pulls the entries. Minutes only, no money. · scope: `hr.payrun.read` · read · MCP tool: `hr_work_entries_days`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -363,6 +363,21 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/punches?fr
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/hr/work-entries?employeeId=emp_123&month=2026-12" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `labor.headcount`
+
+**GET /labor/headcount** - How many people the roster (drafts included) has against how many are needed, for one day (hour by hour, hours with nobody and no need left out) or one week (at the busiest hour of each day), like the staffing line of the roster screen. No sales, no labour cost, no names. needed is null, and hours is null, when the shop has no sales target per staff-hour or no sales history. Send day or week. An API key gets the published roster only (publishedOnly: true) and never the need: needed is always null, and peakHour is the hour with most people. · scope: `hr.roster.read` · read · report rate (30/min) · MCP tool: `hr_labor_headcount`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `day` | string | no | One day, YYYY-MM-DD. Send this or week. · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `week` | string | no | Any day of the week (Monday to Sunday) wanted, YYYY-MM-DD. · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `unitId` | string | no | Only this branch. Needed when the shop has more than 20 branches. |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/labor/headcount" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -397,7 +412,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/swaps" \
 
 #### `leaves.coverage`
 
-**GET /leaves/{leaveId}/coverage** - Effect of one leave request on the published roster: each shift the employee would miss, how many others work it, and colleagues of the branch who are free, with their minutes that week. Never the leave type or reason. incomplete: true means the list may miss something. The viewer's own leave answers 404. · scope: `hr.leave.read` · read · MCP tool: `hr_leaves_coverage`
+**GET /leaves/{leaveId}/coverage** - Effect of one leave request on the published roster: each shift the employee would miss, how many others work it, how many colleagues of the branch are free (candidateCount) and the first 5 of them, fewest minutes that week first. Never the leave type or reason. Works for a former employee's leave too. Needs hr.roster.read as well. incomplete: true means the list may miss something. The viewer's own leave answers 404. · scope: `hr.leave.read` · read · MCP tool: `hr_leaves_coverage`
 
 Path parameters: `leaveId` (required).
 
@@ -425,11 +440,11 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/ot-requests" \
 
 #### `requests.list`
 
-**GET /requests** - The approval inbox: every request waiting for a decision, oldest first, with counts per type, its details and its effect. Keys see OT, SWAP and CORRECTION, LEAVE with hr.leave.read, and ADJUSTMENT (money, audited) and CERT with hr.payrun.read. blocker says why the viewer cannot decide it (CHAIN, FILED_BY_YOU, NO_RIGHT). The viewer's own requests are left out. Reasons and notes are never returned to API keys. Page with cursor = nextCursor; partialTypes lists types with over 500 waiting. · scope: `hr.requests.read` · read · MCP tool: `hr_requests_list`
+**GET /requests** - The approval inbox: every request waiting for a decision, oldest first, with counts per type, its details and its effect. Keys see OT, SWAP and CORRECTION, LEAVE with hr.leave.read, and ADJUSTMENT (money) and CERT with hr.payrun.read (such answers are audited). blocker says why the viewer cannot decide it (CHAIN, FILED_BY_YOU, NO_RIGHT). The viewer's own requests are left out. Reasons and notes are never returned to API keys. Page with cursor = nextCursor; partialTypes lists types with over 500 waiting. · scope: `hr.requests.read` · read · report rate (30/min) · MCP tool: `hr_requests_list`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `type` | enum("LEAVE", "OT", "SWAP", "CORRECTION", "ADJUSTMENT", "CERT") | no | Only this type. Counts still cover every type. |
+| `type` | enum("LEAVE", "OT", "SWAP", "CORRECTION", "ADJUSTMENT", "CERT") | no | Only this type. For an API key counts still cover every type of its scopes; for a person asking for a type without money the money types are left out of counts. |
 | `unitId` | string | no | Only this branch. |
 | `minAgeDays` | integer | no | Only requests waiting at least this many days. · min 0 · max 365 |
 | `limit` | integer | no | Requests per page, 1 to 50. Default 50 (10 for tools). · min 1 · max 50 |
@@ -442,7 +457,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/requests" \
 
 #### `settings.get`
 
-**GET /settings** - HR settings of the shop: normal minutes per day, clock-in window and clock sites (whether a position is set, never the coordinates), attendance and overtime rules, late and absence deduction rule, labour cost target, LINE staff messages (staffMessaging) and the employee lifecycle rules. A part the viewer cannot see on the settings screen is null. Shifts, leave types and holidays have their own operations; payroll, bank and filing settings are not included. · scope: `hr.settings.read` · read · MCP tool: `hr_settings_get`
+**GET /settings** - HR settings of the shop: normal minutes per day, clock-in window and clock sites (whether a position is set, never the coordinates), attendance and overtime rules, late and absence deduction rule, labour cost target, LINE messages to staff (lineNotify) and the employee lifecycle rules. A part the viewer cannot see on the settings screen is null. Shifts, leave types and holidays have their own operations; payroll, bank and filing settings are not included. · scope: `hr.settings.read` · read · MCP tool: `hr_settings_get`
 
 No query parameters.
 
@@ -764,7 +779,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/opening-ytd?taxYear=2026"
 
 ### Write operations
 
-`Idempotency-Key` is required and every success is written to the audit log with the key name. 38 of the 86 operations.
+`Idempotency-Key` is required and every success is written to the audit log with the key name. 35 of the 84 operations.
 
 #### `leaves.create`
 
@@ -1148,7 +1163,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/hr/settings/line" \
 
 #### `roster.generate`
 
-**POST /roster/generate** - Fill the roster from each employee's weekly schedule for a date range (at most 31 days). Days that already have an entry, closed holidays, past days and days with no matching shift are skipped and counted in skippedBy. New entries are unpublished: staff see them only after the roster is published. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_generate`
+**POST /roster/generate** - Fill the roster from each employee's weekly schedule for a date range (at most 31 days). Days that already have an entry, closed holidays, past days and days with no matching shift are skipped and counted in skippedBy. New entries are unpublished: staff see them only after the roster is published. entryIds lists the entries created (at most 2,000, else entryIdsTruncated: true), so they can be moved or deleted again. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_generate`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1166,7 +1181,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/roster/generate" \
 
 #### `roster.copyWeek`
 
-**POST /roster/copy-week** - Copy one week of the roster (Monday to Sunday) into another week. Days that already have an entry, past days, closed holidays, ended employees and archived shifts are skipped and counted in skippedBy. The copies are unpublished. warnings lists copies on a holiday or an approved leave. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_copy_week`
+**POST /roster/copy-week** - Copy one week of the roster (Monday to Sunday) into another week. Days that already have an entry, past days, closed holidays, ended employees and archived shifts are skipped and counted in skippedBy. The copies are unpublished. warnings lists copies on a holiday or an approved leave (leaveChecked: false = this key cannot read leave, so leave is not mentioned). entryIds lists the entries created (at most 2,000). · scope: `hr.roster.write` · write · MCP tool: `hr_roster_copy_week`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1204,7 +1219,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/roster/entries" \
 
 #### `rosterEntries.update`
 
-**PATCH /roster/entries/{entryId}** - Move a roster entry to another day or employee, or change its shift. Send at least one field. The entry becomes unpublished until the roster is published again, and open swap requests on it are cancelled. Past entries cannot be moved. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_entries_update`
+**PATCH /roster/entries/{entryId}** - Move a roster entry to another day or employee, or change its shift. Send at least one field. Open swap requests on it are cancelled and clock rows bound to it are released. Past entries cannot be moved. An entry that was never published stays a draft. An entry that was already published (liveNow: true in the answer) changes for the employee and for attendance judgement at once, without a notification, so an API key gets 403 human_confirmation_required and must propose it with the tool. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_entries_update`
 
 Path parameters: `entryId` (required).
 
@@ -1212,7 +1227,7 @@ Path parameters: `entryId` (required).
 | --- | --- | --- | --- |
 | `employeeId` | string | no | Give the shift to this employee. |
 | `date` | string | no | Move to this day, YYYY-MM-DD, today or later. · pattern `^\d{4}-\d{2}-\d{2}$` |
-| `shiftId` | string | no | Change to this shift (its times replace the entry's times). |
+| `shiftId` | string | no | Change to another shift: its times replace the entry's times. The shift the entry already has changes nothing (own times stay). |
 
 ```bash
 curl -sS -X PATCH "https://shark.in.th/api/v1/hr/roster/entries/entry_123" \
@@ -1224,7 +1239,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/hr/roster/entries/entry_123" \
 
 #### `rosterEntries.delete`
 
-**DELETE /roster/entries/{entryId}** - Remove one roster entry (today or later). A published entry disappears from the employee's roster at once, without a notification. Open swap requests on it are cancelled. Send Content-Type: application/json with an empty body {}. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_entries_delete`
+**DELETE /roster/entries/{entryId}** - Remove one roster entry (today or later). A published entry disappears from the employee's roster at once, without a notification. Open swap requests on it are cancelled. Removing a published entry changes attendance judgement at once, so an API key can remove only an entry that was never published; otherwise 403 human_confirmation_required (propose it with the tool). Send Content-Type: application/json with an empty body {}. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_entries_delete`
 
 Path parameters: `entryId` (required).
 
@@ -1313,7 +1328,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/ot-requests/otRequest_123/cancel
 
 #### `leaves.cancel`
 
-**POST /leaves/{leaveId}/cancel** - Cancel a leave request that is still PENDING, together with its approval request. Only a party to the leave can: the employee it belongs to, or the person who filed it for them; anything else answers 404. When the employee has an own SHARK account and the leave waits in an approval chain, only that employee can cancel it (403 for the filer). A decided leave cannot be cancelled here (409). A key acts as the shop owner who issued it; the owner's own approved leave can be cancelled until the day it starts. · scope: `hr.time.write` · write · MCP tool: `hr_leaves_cancel`
+**POST /leaves/{leaveId}/cancel** - Cancel a leave request that is still PENDING, together with its approval request. Only a party to the leave can: the employee it belongs to, or the person who filed it for them; anything else answers 404. When the employee has an own SHARK account and the leave waits in an approval chain, only that employee can cancel it (403 for the filer). A decided leave cannot be cancelled here (409). A key acts as the shop owner who issued it; the owner's own approved leave can be cancelled until the day it starts. A key can do this directly only for a PENDING leave that starts after today; for an approved leave, or one that has started, the days become working days again (absence, pay), so it answers 403 human_confirmation_required: propose it with the tool. · scope: `hr.time.write` · write · MCP tool: `hr_leaves_cancel`
 
 Path parameters: `leaveId` (required).
 
@@ -1371,7 +1386,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/hr/checklist-tasks/task_123" \
 | --- | --- | --- | --- |
 | `name` | string | yes | Full name. |
 | `position` | string | no | Job title. |
-| `unitId` | string | no | Home branch (from GET /units). Leave it out only when the branch is not decided yet. |
+| `unitId` | string | no | Home branch (from GET /units). Leave it out only when the branch is not decided yet. · pattern `^[\w.-]{1,64}$` |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/hr/employees" \
@@ -1383,7 +1398,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/employees" \
 
 #### `employees.update`
 
-**PATCH /employees/{employeeId}** - Change the basic record of an employee: only the fields sent are changed, null clears a field. employmentStatus sets PROBATION or ACTIVE; passing probation has its own operation and ending employment is proposed with the tool hr_employees_offboard. A former employee needs employmentStatus here before POST /employees/{employeeId}/restore. Contact, identity, address and bank details are not accepted (422). · scope: `hr.employee.write` · write · MCP tool: `hr_employees_update`
+**PATCH /employees/{employeeId}** - Change the basic record of an employee: only the fields sent are changed, null clears a field. employmentStatus sets PROBATION or ACTIVE; passing probation has its own operation and ending employment is proposed with the tool hr_employees_offboard. A former employee needs employmentStatus here before the tool hr_employees_restore. Contact, identity, address and bank details are not accepted (422). startDate, unitId and name can change pay of an open period or the payee of the bank file, and PROBATION for a working employee changes their status: an API key gets 403 human_confirmation_required for these (nothing is written) and must propose them with the tool; the other fields are direct. · scope: `hr.employee.write` · write · MCP tool: `hr_employees_update`
 
 Path parameters: `employeeId` (required).
 
@@ -1395,8 +1410,10 @@ Path parameters: `employeeId` (required).
 | `position` | string or null | no | Job title. |
 | `department` | string or null | no | Department. |
 | `employmentType` | enum("FULL_TIME", "PART_TIME", "CONTRACT", "DAILY", "PROBATION") or null | no | Kind of employment. |
-| `startDate` | string or null | no | First working day, YYYY-MM-DD. |
-| `unitId` | string or null | no | Home branch (from GET /units). null = not decided. |
+| `startDate` | string or null | no | First working day, YYYY-MM-DD. Needs a person to confirm. |
+| `probationEndAt` | string or null | no | Day the probation is due, YYYY-MM-DD. |
+| `contractEndAt` | string or null | no | Last day of a fixed-term contract, YYYY-MM-DD. Shifts and leave after it are refused. |
+| `unitId` | string or null | no | Home branch (from GET /units). null = not decided. Needs a person to confirm. |
 | `employmentStatus` | enum("PROBATION", "ACTIVE") | no | PROBATION or ACTIVE. |
 
 ```bash
@@ -1405,41 +1422,6 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/hr/employees/employee_123" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"name":"Morning"}'
-```
-
-#### `employees.restore`
-
-**POST /employees/{employeeId}/restore** - Bring a former employee back to work. Set employmentStatus with PATCH /employees/{employeeId} first (409 while it is still ENDED). The status becomes ACTIVE; dates, app access, leave and shifts removed when the employment ended do not come back. clockCodeCleared: true means the old clock-in code is used by somebody else now and must be set again on screen. · scope: `hr.employee.write` · write · MCP tool: `hr_employees_restore`
-
-Path parameters: `employeeId` (required).
-
-No body fields.
-
-```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/employees/employee_123/restore" \
-  -H "Authorization: Bearer $SHARK_API_KEY" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -H "Content-Type: application/json" \
-  -d '{}'
-```
-
-#### `schedule.put`
-
-**PUT /employees/{employeeId}/schedule** - Replace the fixed weekly schedule of a working employee. Send all 7 weekdays (0 = Sunday), so no day is dropped by accident: set: false leaves a day without a schedule, dayOff: true is a weekly day off, otherwise startMin and endMin are minutes after midnight. graceMin applies to the whole week. Does not touch the dated roster. · scope: `hr.employee.write` · write · MCP tool: `hr_schedule_set`
-
-Path parameters: `employeeId` (required).
-
-| Field | Type | Required | Rules |
-| --- | --- | --- | --- |
-| `graceMin` | integer | yes | Minutes a late arrival is forgiven, for every day of the week. · min 0 · max 120 |
-| `days` | array of object | yes | All 7 weekdays. |
-
-```bash
-curl -sS -X PUT "https://shark.in.th/api/v1/hr/employees/employee_123/schedule" \
-  -H "Authorization: Bearer $SHARK_API_KEY" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -H "Content-Type: application/json" \
-  -d '{"graceMin":1,"days":"example-days"}'
 ```
 
 #### `lineLink.delete`
@@ -1476,7 +1458,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/employees/employee_123/probation
 
 #### `notes.create`
 
-**POST /employees/{employeeId}/notes** - Add an HR note, warning or performance review to an employee's file. Entries can never be changed or deleted. A WRITTEN_WARNING is always visible to the employee; warnings and reviews are visible unless visibleToEmployee is false; a NOTE is private unless it is true. The text is never returned. Refused for the acting person's own record. · scope: `hr.employee.write` · write · MCP tool: `hr_notes_create`
+**POST /employees/{employeeId}/notes** - Add an HR note, warning or performance review to an employee's file. Entries can never be changed or deleted. A WRITTEN_WARNING is always visible to the employee; warnings and reviews are visible unless visibleToEmployee is false; a NOTE is private unless it is true. The text is never returned. Refused for the acting person's own record. An API key can write directly only a NOTE the employee does not see; every warning, review or visible note answers 403 human_confirmation_required and must be proposed with the tool: the person who reads the full text on the card and confirms is its author. Through the tool the text may have at most 1,000 characters. · scope: `hr.employee.write` · write · MCP tool: `hr_notes_create`
 
 Path parameters: `employeeId` (required).
 
@@ -1497,24 +1479,6 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/employees/employee_123/notes" \
   -d '{"kind":"NOTE","title":"example-title","body":"example-body"}'
 ```
 
-#### `roster.publish`
-
-**POST /roster/publish** - Publish the draft shifts of a date range (at most 31 days; the app publishes one week, Monday to Sunday) for one branch or, without unitId, for every branch of the acting person. Everything unpublished in that range is published together or not at all. The affected employees are notified (app and LINE) exactly as when the button in the app is pressed. published=0 when there was nothing new. An API key can do this directly only for a range that starts after the current week (Monday to Sunday, Asia/Bangkok); a range that touches the current week or earlier changes attendance judgement and answers 403 human_confirmation_required: propose it with the tool. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_publish`
-
-| Field | Type | Required | Rules |
-| --- | --- | --- | --- |
-| `from` | string | yes | First day, YYYY-MM-DD. · pattern `^\d{4}-\d{2}-\d{2}$` |
-| `to` | string | yes | Last day, YYYY-MM-DD (at most 31 days). · pattern `^\d{4}-\d{2}-\d{2}$` |
-| `unitId` | string | no | Only this branch (GET /units). Omit for every branch. · pattern `^[\w-]{1,64}$` |
-
-```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/roster/publish" \
-  -H "Authorization: Bearer $SHARK_API_KEY" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -H "Content-Type: application/json" \
-  -d '{"from":"2026-12-01","to":"2026-12-07"}'
-```
-
 ### Tool-only operations (not callable over REST)
 
 These exist only as MCP / assistant tools. A proposal does nothing until a person in the shop confirms it; calling the operation over REST answers 403 `human_confirmation_required` (or `person_required`).
@@ -1524,18 +1488,21 @@ These exist only as MCP / assistant tools. A proposal does nothing until a perso
 | `hr_leave_policies_set_paid` | `leavePolicies.setPaid` | `hr.settings.write` | two steps | Switch a leave type between paid and unpaid. Changes pay for leave in every month whose payroll is not approved yet. Refused when approved leave of this type falls in a month whose payroll is approved. |
 | `hr_ot_policy_update` | `otPolicy.put` | `hr.settings.write` | two steps | Set the shop-wide overtime request rules: how late and how far ahead a request may be filed, and the step paid overtime minutes are rounded down to (changes overtime pay not settled yet). Only the fields sent change. |
 | `hr_normal_minutes_update` | `normalMinutes.put` | `hr.settings.write` | two steps | Set the normal working minutes per day (60 to 720). It is the divisor of hourly pay: overtime, late and absence deductions of periods not approved yet change. Only the shop owner can confirm it. Work hours of open periods must be pulled again afterwards. |
+| `hr_employees_restore` | `employees.restore` | `hr.employee.write` | one step | Bring a former employee back to work. Set employmentStatus with PATCH /employees/{employeeId} first (409 while it is still ENDED). The status becomes ACTIVE; app access, leave and shifts removed when the employment ended do not come back. A person must always confirm, because it decides pay: with clearEndDate true (or no old end date) the employee is back in open pay runs; with clearEndDate false the old end date stays (endDateStillSet: true) and the employee can clock in but is left out of pay runs, attendance judgement, shifts and leave until it is cleared on screen. clockCodeCleared: true means the old clock-in code is used by somebody else now and must be set again on screen. |
+| `hr_schedule_set` | `schedule.put` | `hr.employee.write` | two steps | Replace the fixed weekly schedule of a working employee. Send all 7 weekdays (0 = Sunday), so no day is dropped by accident: set: false leaves a day without a schedule, dayOff: true is a weekly day off, otherwise startMin and endMin are minutes after midnight. graceMin applies to the whole week. It works backwards: every day since the schedule was first set that has no published roster week is judged again with the new times (late, absent, day off, holiday work), closed days can turn STALE and block payroll approval until recomputed. So a person must always confirm; an API key can only propose it. The dated roster itself is not changed. |
 | `hr_pin_clear` | `pin.clear` | `hr.employee.write` | two steps | Clear the clock-in code of a working employee. They cannot clock in or confirm themselves with it until a manager sets a new one on screen; it can never be read or set through the API. |
-| `hr_employees_offboard` | `employees.offboard` | `hr.employee.write` | two steps | End the employment of a working employee (also the way to remove somebody from the staff list: reasonCode OTHER). Clears the clock-in code and the app access as the shop is set, cancels leave, shift swaps and shifts after the last day and starts the offboarding checklist. Pay is worked out up to the last day. |
+| `hr_employees_offboard` | `employees.offboard` | `hr.employee.write` | two steps | End the employment of a working employee (also the way to remove somebody from the staff list: reasonCode OTHER). Clears the clock-in code and the app access as the shop is set, cancels leave, shift swaps and shifts after the last day, ends the LINE link and starts the offboarding checklist. Pending overtime, time corrections, pay adjustments and stock charges are left as they are. How the last month is paid depends on the shop's payroll engine; the card says it. |
 | `hr_api_keys_revoke` | `apiKeys.revoke` | `hr.settings.write` | two steps | Revoke an API key of this HR system. It stops working at once and cannot be turned on again. A key cannot propose its own revocation. |
 | `hr_leaves_decide` | `leaves.decide` | `hr.time.decide` | one step | Approve or reject one PENDING leave request (same rules as the app: branch of the employee on the first leave day, leave balance, approved payroll months). It can change pay, so a person must always confirm it in the app and that person is the decider: nobody decides their own leave. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). Approving a leave whose days have all become holidays cancels it (code=ZERO_DAYS_CANCELLED). |
-| `hr_leaves_decide_batch` | `leaves.decideBatch` | `hr.time.decide` | one step | Approve or reject up to 20 PENDING leave requests with one decision. Not atomic: each leave is decided on its own and results lists every item (ok, status, code, message). partial=true when only some succeeded; when none succeeded the call is an error. It can change pay, so a person must always confirm it in the app and that person is the decider: nobody decides their own leave. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). |
+| `hr_leaves_decide_batch` | `leaves.decideBatch` | `hr.time.decide` | two steps | Approve or reject up to 20 PENDING leave requests with one decision. Not atomic: each leave is decided on its own and results lists every item (ok, status, code, message). partial=true when only some succeeded; when none succeeded the call is an error. It can change pay, so a person must always confirm it in the app and that person is the decider: nobody decides their own leave. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). |
 | `hr_leaves_revoke` | `leaves.revoke` | `hr.time.decide` | two steps | Withdraw the approval of an APPROVED leave: it becomes REJECTED and the leave days go back to the balance. Refused when the month's payroll is already approved (code=PAYROLL_APPROVED) or when the leave was approved by an approval chain (code=DECIDED_BY_CHAIN). It can change pay, so a person must always confirm it in the app and that person is the decider: nobody decides their own leave. |
 | `hr_corrections_decide` | `corrections.decide` | `hr.time.decide` | one step | Approve or reject one PENDING time correction. Approving writes the corrected punch and recomputes the affected attendance days; if it can no longer be applied (payroll month approved, punches changed) the request is cancelled and the answer is an error whose code ends in _CANCELLED. It can change pay, so a person must always confirm it in the app and that person is the decider: a correction of their own time, or one they filed, is refused. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). |
 | `hr_swaps_decide` | `swaps.decide` | `hr.time.decide` | one step | Approve or reject one shift swap that the co-worker has already accepted (status PENDING). Approving moves the shifts in the roster and returns roster rule warnings (rest time, weekly hours). If the roster changed meanwhile the request is cancelled and the answer is an error whose code ends in _CANCELLED. It can change pay, so a person must always confirm it in the app and that person is the decider: a swap in which they take part is refused. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). |
 | `hr_ot_requests_decide` | `otRequests.decide` | `hr.time.decide` | one step | Approve or reject one PENDING overtime request. Approved overtime turns into pay, so a person must always confirm it. The person who confirms is the decider: nobody decides their own overtime, and a non-owner cannot approve overtime they filed for someone else. settled=false means the pay is computed later, when that day's attendance is closed. |
 | `hr_ot_requests_revoke` | `otRequests.revoke` | `hr.time.decide` | two steps | Cancel overtime that was already APPROVED. Unpaid overtime pay is withdrawn; when it is already in a payroll run, the difference is deducted in the next open month. A person must confirm in two steps; the reason is kept. Nobody can cancel their own overtime this way. |
-| `hr_requests_decide_batch` | `requests.decideBatch` | `hr.time.decide` | one step | The manager's request inbox: decide up to 20 waiting requests of mixed types (LEAVE, CORRECTION, SWAP) with one decision. Rejecting needs a reason (3 to 200 characters; kept in the audit log, never returned). Not atomic: results lists every item. Overtime, pay adjustments and salary certificates are not accepted here. It can change pay, so a person must always confirm it in the app and that person is the decider: their own requests, and time corrections they filed, are refused. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). |
-| `hr_attendance_clock_for` | `attendance.clockFor` | `hr.time.write` | one step | A manager records an employee's clock-in or clock-out. The time is always the server time at the moment it is carried out; it cannot be sent (to fix a past time, file a time correction). A repeat within 60 seconds returns the first punch with deduped=true. The punch is marked as made by a manager, with a note naming the acting person (whoever confirms it in the app). It can change pay, so a person must always confirm. No location, device or photo is accepted. |
+| `hr_requests_decide_batch` | `requests.decideBatch` | `hr.time.decide` | two steps | The manager's request inbox: decide up to 20 waiting requests of mixed types (LEAVE, CORRECTION, SWAP) with one decision. Rejecting needs a reason (3 to 200 characters; kept in the audit log, never returned). Not atomic: results lists every item. Overtime, pay adjustments and salary certificates are not accepted here. It can change pay, so a person must always confirm it in the app and that person is the decider: their own requests, and time corrections they filed, are refused. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). |
+| `hr_roster_publish` | `roster.publish` | `hr.roster.write` | one step | Publish the draft shifts of a date range (at most 31 days; the app publishes one week, Monday to Sunday) for one branch or, without unitId, for every branch of the acting person. Everything unpublished in that range is published together or not at all. The affected employees are notified (app and LINE) exactly as when the button in the app is pressed. published=0 when there was nothing new. Published shifts decide late, absent and day-off results and how many days a waiting leave counts, so a person must always confirm. |
+| `hr_attendance_clock_for` | `attendance.clockFor` | `hr.time.write` | one step | A manager records an employee's clock-in or clock-out. The time is the server time at the moment of the proposal, shown on the card; it cannot be sent (to fix a past time, file a time correction). The person has 15 minutes to confirm, then nothing is recorded. A person cannot confirm their own clocking unless they are the shop owner. A repeat within 60 seconds returns the first punch with deduped=true. The punch is marked as made by a manager, with a note naming the acting person (whoever confirms it in the app). It can change pay, so a person must always confirm. No location, device or photo is accepted. |
 | `hr_attendance_recompute` | `attendance.recompute` | `hr.time.decide` | one step | Recompute one stored attendance day from the punches, shifts and leave that exist now. Running it again without new data changes nothing (changed=false). Late, worked and overtime minutes can change, and approved overtime of that day is then re-priced; a day whose shift no longer exists is moved or removed. Refused when that month's payroll is already approved or paid (code=PAYROLL_APPROVED). It can change pay, so a person must always confirm. Needs a reason of 3 to 200 characters, stored and never returned. |
 | `hr_payroll_work_entries_build` | `workEntries.build` | `hr.payroll.write` | one step | Pull the work hours of a payroll period again from the roster, clock-ins, leaves and holidays, for the whole shop or one branch. The stored hours of those employees are replaced; days that did not change stay as they are. Payroll of a period reads these hours, so a draft run must be recalculated afterwards. Refused once payroll of the period is approved. An API key can only propose it; a person who can see pay must confirm. |
 | `hr_payroll_runs_confirm_branch` | `payrollRuns.confirmBranch` | `hr.payroll.write` | one step | Record that the work hours of one branch in a draft payroll run (engine 2) were checked. It does not change hours or pay and does not block approval; recalculating the run clears it. Only the owner or the manager of that branch can confirm. An API key can only propose it. |

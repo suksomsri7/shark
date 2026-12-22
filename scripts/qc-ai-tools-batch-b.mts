@@ -129,7 +129,7 @@ console.log("── W1p: สิทธิ์ (ด่านคีย์) ──");
   const draft = rules.accessFromRows(mods.map((module) => ({ module, level: "DRAFT" })));
   chk("W1p.7", "ระดับเลขา READ = ปฏิเสธทั้ง 26 · DRAFT = ได้ (positive control)", NEW.every((n) => !v(ownerA, n, { access: read })) && NEW.every((n) => v(ownerA, n, { access: draft })), "ตามนั้น", NEW.filter((n) => v(ownerA, n, { access: read })).join(","));
   const kAny = kt.kindAccessKeysOf("booking_set_status").map((q) => q.action).join(",");
-  chk("W1p.8", "kind อื่นทั้งหมดยังคีย์เดียวเดิม (any-of มีเฉพาะ booking_set_status)", Object.keys(kt.KIND_ACCESS_ANY_OF).join() === "booking_set_status" && kAny === "booking.appointment.setStatus,booking.appointment.reschedule,booking.checkin" && kt.kindAccessKeysOf("queue_issue_ticket").length === 1, "ตามนั้น", kAny);
+  chk("W1p.8", "kind อื่นทั้งหมดยังคีย์เดียวเดิม (any-of มีเฉพาะ booking_set_status)", Object.keys(kt.KIND_ACCESS_ANY_OF).filter((k) => k !== "hr.requests.decideBatch" /* ORACLE-EDIT (HRAPI-3) ▸ the request inbox: one key per request type, re-checked per item ◂ */).join() === "booking_set_status" && kAny === "booking.appointment.setStatus,booking.appointment.reschedule,booking.checkin" && kt.kindAccessKeysOf("queue_issue_ticket").length === 1, "ตามนั้น", kAny);
 }
 
 // ─────────────────────────── ตั้งข้อมูล ───────────────────────────

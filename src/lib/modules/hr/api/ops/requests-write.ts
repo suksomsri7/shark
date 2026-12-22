@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { formatThaiDateFull, formatThaiDateTimeFull } from "@/lib/ui/date";
 import { hrOpViewer } from "../actor";
-import { hrForbidden } from "../http-errors";
+import { hrConfirmFirst, hrForbidden } from "../http-errors";
 import { change, defineHrOp, HR_DAY, isRealDay, line, privateLine, type HrApiOp, type HrTargetCtx } from "../op";
 import type { HrTarget, HrViewer } from "../access";
 import { serializeCancelled, serializeOtFiled, serializeRequestFiled } from "../serialize-write";
@@ -78,6 +78,7 @@ const correctionsCreate = defineHrOp({
     channel: "rest+tool",
     tier: 1,
     needs: ["hr.time.decide"],
+    private: true, // เหตุผล (requestNote) เป็นเรื่องของพนักงาน
     personKeys: ["hr.employee.create"], // correction-actions.ts keyGate
     target: async (c) => {
       const e = await employeeLite(c.ctx, String(c.input.employeeId));
@@ -165,9 +166,11 @@ const correctionsCancel = defineHrOp({
 });
 
 // ═════════════ โอที ═════════════
+const OT_HIDDEN_TH = "ยื่นโอทีให้พนักงานคนนี้ในวันนี้ไม่ได้ — ตรวจข้อมูลของพนักงานที่หน้าจองานบุคคล";
 const OT_TABLE: RefusalTable = [
   [O.noPermRequest, "NOT_FOUND"], [O.notFound, "NOT_FOUND"], [O.cancelNo, "ALREADY_DECIDED"], [O.overlap, "OVERLAP"], [O.dayOffOne, "DUPLICATE"],
   [O.range, "RANGE"], [O.tooShort, "TOO_SHORT"], [O.tooLong, "TOO_LONG"], [O.late, "LATE"], [O.tooFar, "TOO_FAR"], [O.outOfEmployment, "OUT_OF_EMPLOYMENT"], [O.ended, "EMPLOYEE_ENDED"], [O.leaveDay, "ON_LEAVE"], [O.noRate, "NO_PAY_RATE"],
+  [OT_HIDDEN_TH, "NOT_ELIGIBLE"],
 ];
 /** ผู้ยื่นแทนของหน้าจอ (ot.ts canRequestFor): เจ้าของร้าน · ผู้จัดการ · คีย์ hr.payadjust.request ที่ให้ไว้ชัด — สาขาตรวจที่แถวพนักงาน */
 const mayRequestOt = (v: HrViewer): boolean => v.role === "OWNER" || v.role === "MANAGER" || v.permissions["hr.payadjust.request"] === true || v.permissions["hr.*"] === true;
@@ -189,6 +192,7 @@ const otCreate = defineHrOp({
     //   ⇒ ใช้ hr.employee.create + ด่านจริง = แคบกว่าหน้าจอสำหรับพนักงานกลุ่มนั้นกลุ่มเดียว (ledger/wo-notes/hrapi-2.md)
     personKeys: ["hr.employee.create"],
     personGate: mayRequestOt,
+    private: true, // เหตุผล (requestNote) เป็นเรื่องของพนักงาน
     target: async (c) => {
       const e = await employeeLite(c.ctx, String(c.input.employeeId));
       if (!e) return { ok: false, gone: true };
@@ -218,7 +222,11 @@ const otCreate = defineHrOp({
   auditTarget: auditAs("HrOtRequest"),
   async handler({ actor, input }) {
     const r = await requestOt(ctxOf(actor), await hrOpViewer(actor), { employeeId: input.employeeId, date: input.date, start: input.start, end: input.end, reason: input.requestNote ?? "" });
-    if (!r.ok) throw writeRefusal(r.reason, OT_TABLE);
+    if (!r.ok) {
+      // NOTE 7: คีย์ที่อ่านค่าจ้าง/ใบลาไม่ได้ ต้องไม่รู้จากคำปฏิเสธว่าคนนี้ไม่มีฐานค่าจ้าง หรือลาอยู่ — สองเหตุนี้ตอบรวมกัน
+      const hidden = actor.kind === "apikey" && ((r.reason === O.noRate && !actor.can("hr.payroll.read") && !actor.can("hr.payrun.read")) || (r.reason === O.leaveDay && !actor.can("hr.leave.read")));
+      throw writeRefusal(hidden ? OT_HIDDEN_TH : r.reason, OT_TABLE);
+    }
     return serializeOtFiled(r);
   },
 });
@@ -267,13 +275,15 @@ const leavesCancel = defineHrOp({
   method: "POST",
   path: "/leaves/{leaveId}/cancel",
   kind: "write",
-  action: SCOPE,
-  summary: "Cancel a leave request that is still PENDING, together with its approval request. Only a party to the leave can: the employee it belongs to, or the person who filed it for them; anything else answers 404. When the employee has an own SHARK account and the leave waits in an approval chain, only that employee can cancel it (403 for the filer). A decided leave cannot be cancelled here (409). A key acts as the shop owner who issued it; the owner's own approved leave can be cancelled until the day it starts.",
+  action: SCOPE, // + scope ใบลาทั้งคู่ใน needs — คีย์ hr-leave ที่ออกไปแล้ว (ไม่มี hr.time.write) ต้องไม่ได้ความสามารถนี้เพิ่มเอง
+  summary: "Cancel a leave request that is still PENDING, together with its approval request. Only a party to the leave can: the employee it belongs to, or the person who filed it for them; anything else answers 404. When the employee has an own SHARK account and the leave waits in an approval chain, only that employee can cancel it (403 for the filer). A decided leave cannot be cancelled here (409). A key acts as the shop owner who issued it; the owner's own approved leave can be cancelled until the day it starts. A key can do this directly only for a PENDING leave that starts after today; for an approved leave, or one that has started, the days become working days again (absence, pay), so it answers 403 human_confirmation_required: propose it with the tool.",
   label: "ยกเลิกใบลา",
   tool: { name: "hr_leaves_cancel", skill: "hr_time" },
   hr: {
     channel: "rest+tool",
     tier: 1,
+    needs: ["hr.leave.request", "hr.leave.decide"], // คู่เดียวกับ leaves.create (F3)
+    private: true, // การ์ดบอกประเภทการลา (ลาป่วย)
     personKeys: ["hr.leave.request"], // ปุ่ม "ยกเลิก" ในคำขอของฉัน = ผู้ยื่น (ยื่นได้ด้วยคีย์นี้)
     params: idParam("leaveId", "hr_leaves_list"),
     target: async (c) => {
@@ -283,9 +293,23 @@ const leavesCancel = defineHrOp({
       // APPROVED ยกเลิกเองได้เฉพาะใบของเจ้าของร้านที่อนุมัติทันที (ไม่มีผู้ตัดสิน) — นอกนั้นบอกเหตุผลตั้งแต่ตอนเสนอ
       if (l.status !== "PENDING" && !(l.status === "APPROVED" && l.linked && !l.decidedById)) return notPossible(c, LM.decided);
       if (l.status === "PENDING" && !l.canCancel) throw hrForbidden(LM.notMine, NOT_FILER_EN);
-      return { ok: true, label: `${l.employee.name} · ${LEAVE_TH[String(l.type)] ?? "ใบลา"} · ${formatThaiDateFull(l.from)}${l.to === l.from ? "" : ` ถึง ${formatThaiDateFull(l.to)}`}` };
+      return { ok: true, label: `${l.employee.name} · ${formatThaiDateFull(l.from)}${l.to === l.from ? "" : ` ถึง ${formatThaiDateFull(l.to)}`}` };
     },
-    card: () => [],
+    basis: async (c) => {
+      const l = await leaveLite(c.ctx, c.params.leaveId ?? "", (await hrOpViewer(c.actor)).userId);
+      return l ? [l.status, l.type, l.from, l.to, String(l.days ?? ""), l.decidedById ?? "", l.from <= bkkDayKey(new Date())].join("|") : "gone";
+    },
+    card: async (_i, c) => {
+      const l = await leaveLite(c.ctx, c.params.leaveId ?? "", (await hrOpViewer(c.actor)).userId);
+      if (!l) return [];
+      const [approved, started] = [l.status === "APPROVED", l.from <= bkkDayKey(new Date())];
+      return [
+        line([], "ประเภท", LEAVE_TH[String(l.type)] ?? "ใบลา"),
+        line([], "สถานะ", approved ? "อนุมัติแล้ว → ยกเลิก" : "รออนุมัติ → ยกเลิก"),
+        line([], "วันลา", `${l.days === null ? "" : `${Number(l.days)} วัน `}${approved ? "คืนเข้าโควตา" : "ที่กันไว้กลับเข้าโควตา"}`),
+        ...(approved || started ? [line([], "ผลต่อค่าจ้าง", `วันเหล่านี้กลับเป็นวันทำงานปกติ${started ? " รวมวันที่เริ่มไปแล้ว — วันที่ไม่ได้ลงเวลาอาจกลายเป็นขาดงาน" : ""} มีผลกับงวดที่ยังไม่อนุมัติ`)] : []),
+      ];
+    },
     doneTh: "ยกเลิกใบลาแล้ว",
   },
   test: TEST,
@@ -294,6 +318,12 @@ const leavesCancel = defineHrOp({
   async handler({ actor, params }) {
     const id = params.leaveId ?? "";
     const uid = (await hrOpViewer(actor)).userId;
+    // F2: ใบที่อนุมัติแล้ว/ลาที่เริ่มแล้ว = วันทำงานและค่าจ้างเปลี่ยน ⇒ คีย์ต้องให้คนกด · ใบที่ยกเลิกทางนี้ไม่ได้อยู่แล้ว (คนอื่นตัดสิน/ปฏิเสธ/ยกเลิก) ให้บริการตอบเหตุจริง
+    if (actor.kind === "apikey") {
+      const l = await leaveLite(ctxOf(actor), id, uid);
+      if (l?.mine && ((l.status === "PENDING" && l.canCancel && l.from <= bkkDayKey(new Date())) || (l.status === "APPROVED" && l.linked && !l.decidedById)))
+        throw hrConfirmFirst("hr_leaves_cancel", "ใบลานี้อนุมัติแล้วหรือเริ่มลาแล้ว การยกเลิกทำให้วันเหล่านั้นกลับเป็นวันทำงาน (ค่าจ้าง)", "This leave is approved or has already started, so cancelling it turns its days back into working days.");
+    }
     const r = await cancelLeave(ctxOf(actor), id, { actorUserId: uid, hideForeign: true });
     // บริการตอบ "ยกเลิกได้เฉพาะใบที่คุณยื่นเอง" กับผู้ยื่นแทนเมื่อใบถูกตัดสินแล้วด้วย — ที่นี่บอกเหตุจริง (ไม่ได้เขียนอะไรทั้งสองกรณี)
     if (!r.ok && r.reason === LM.notMine && (await leaveLite(ctxOf(actor), id, uid))?.status !== "PENDING") throw writeRefusal(LM.decided, LEAVE_TABLE);

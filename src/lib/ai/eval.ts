@@ -186,7 +186,7 @@ const KEYWORD_RULES: { re: RegExp; tool: string }[] = [
   { re: /ค่าใช้จ่าย|ค่าไฟ|ค่าน้ำ|ค่าเช่า|บันทึกค่า|รายจ่าย|ใบเสร็จค่า/, tool: "record_expense" },
   { re: /เปิดระบบ|เปิดใช้ระบบ|เปิดใช้งานระบบ/, tool: "open_system" },
   { re: /(เพิ่ม|สร้าง|ลง)(ลูกค้า|สมาชิก)ใหม่|สมัครสมาชิก/, tool: "member_create" },
-  { re: /(เพิ่ม|สร้าง|จ้าง)พนักงาน/, tool: "hr_create_employee" },
+  { re: /(เพิ่ม|สร้าง|จ้าง)พนักงาน/, tool: "hr_employees_create" },
   { re: /คูปอง|โค้ดส่วนลด/, tool: "coupon_create" },
   { re: /แคมเปญ|ยิงโฆษณา|ส่งโปรโมชั่น/, tool: "marketing_create_campaign" },
   // read — สต็อก/ลูกค้า/ยอดขาย/ความรู้

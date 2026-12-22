@@ -42,7 +42,7 @@ const taskOf = (x: unknown) => {
   return { id: str(r.id), title: str(r.title), dueDate: dayOf(r.dueDate), done: yes(r.done), doneAt: isoOf(r.doneAt), hasCard: yes(r.hasCard) };
 };
 /**
- * วงจรพนักงาน — คีย์ API ได้วันที่ · รายการตรวจ · จำนวนบันทึก (ไม่มีหัวข้อ/เนื้อหา/ชนิด/คะแนนของบันทึก และไม่มีเหตุผลการสิ้นสุด)
+ * วงจรพนักงาน — คีย์ API ได้วันที่ · รายการตรวจ (ไม่มีบันทึกเลยแม้แต่จำนวน และไม่มีเหตุผลการสิ้นสุด)
  * `checklist`/`notes` = null เมื่อหน้าจอซ่อนส่วนนั้นจากผู้ดูคนนี้
  */
 export function serializeLifecycle(employeeId: string, raw: { life: unknown; checklist: unknown; notes: unknown }, see: See) {
@@ -59,9 +59,9 @@ export function serializeLifecycle(employeeId: string, raw: { life: unknown; che
     offboard: off ? { at: isoOf(off.at), endDate: dayOf(off.endDate), ...(see.freeText ? { reasonCode: strOrNull(off.reason), note: strOrNull(off.note) } : {}) } : null,
     onboarding: c ? arr(c.onboarding).map(taskOf) : null,
     offboarding: c ? arr(c.offboarding).map(taskOf) : null,
-    noteCount: notes ? notes.length : null,
     ...(see.freeText
       ? {
+          noteCount: notes ? notes.length : null,
           notes: notes
             ? notes.map((x) => {
                 const n = obj(x);
@@ -83,9 +83,12 @@ export function serializeLineLink(employeeId: string, raw: unknown) {
 }
 
 // ═════════════ เวลา ═════════════
-export function serializeRecomputeNeeded(raw: unknown) {
-  const r = obj(raw);
-  return { count: num(r.count) ?? 0, days: arr(r.days).map((x) => ({ day: str(obj(x).day), employeeId: str(obj(x).employeeId), name: str(obj(x).name) })) };
+/** รหัสต่อวันที่ส่ง (ปกติ 1–3 ช่อง) — ที่เหลือขึ้นใหม่เองหลังคิดผลชุดแรก */
+const DAY_IDS_CAP = 10;
+/** `hidden` = พนักงานที่ผู้รับไม่ควรเห็น (คีย์: พ้นสภาพแล้ว) ⇒ นับใหม่จากแถวที่ส่งจริง */
+export function serializeRecomputeNeeded(raw: unknown, hidden: ReadonlySet<string>) {
+  const days = arr(obj(raw).days).filter((x) => !hidden.has(str(obj(x).employeeId)));
+  return { count: days.length, days: days.map((x) => ({ day: str(obj(x).day), employeeId: str(obj(x).employeeId), name: str(obj(x).name), dayId: strOrNull(obj(x).dayId), dayIds: arr(obj(x).dayIds).slice(0, DAY_IDS_CAP).map(str) })) };
 }
 /** หลักฐานกะ POS ของคำขอแก้เวลา (ไม่มีอุปกรณ์/สาขา) */
 const evidenceOf = (v: unknown) =>
@@ -121,18 +124,23 @@ export function serializePunch(raw: unknown) {
   const r = obj(raw);
   return { id: str(r.id), employeeId: str(r.employeeId), kind: strOrNull(r.kind), at: isoOf(r.at) };
 }
-/** นาทีล้วน ไม่มีเงิน · `leaveNames` false = บอกแค่ว่าลา ไม่บอกประเภท (ผู้ไม่มีสิทธิ์อ่านใบลา) */
+const nonZero = (x: Row): Record<string, number> => Object.fromEntries(WORK_MIN_KEYS.flatMap((k) => (num(x[k]) ? [[k, num(x[k])!]] : [])));
+const tenths = (v: unknown): number => Math.round((Number(v) || 0) * 10);
+/** นาทีล้วน ไม่มีเงิน · นาทีที่เป็น 0 ไม่ส่ง (ทั้งเดือนต้องพอดีผลเครื่องมือ 8 KB) · `totals` = ทั้งเดือนเสมอ แม้ `days` ถูกตัด · `leaveNames` false = บอกแค่ว่าลา ไม่บอกประเภท (ผู้ไม่มีสิทธิ์อ่านใบลา) */
 export function serializeWorkEntryDays(raw: unknown, leaveNames: boolean) {
   const r = obj(raw);
   const e = obj(r.employee);
+  const rows = arr(r.days).map(obj);
+  const sum: Row = Object.fromEntries(WORK_MIN_KEYS.map((k) => [k, rows.reduce((a, d) => a + (num(d[k]) ?? 0), 0)]));
+  const byStatus: Record<string, number> = {};
+  for (const d of rows) byStatus[str(d.dayStatus)] = (byStatus[str(d.dayStatus)] ?? 0) + 1;
   return {
     employee: { id: str(e.id), name: str(e.name) },
     month: str(r.periodKey),
     state: strOrNull(r.state),
-    days: arr(r.days).map((x) => {
-      const d = obj(x);
-      const minutes: Record<string, number> = {};
-      for (const k of WORK_MIN_KEYS) minutes[k] = num(d[k]) ?? 0;
+    totals: { days: rows.length, byStatus, lateDays: rows.filter((d) => (num(d.lateMin) ?? 0) > 0).length, leaveDays: (rows.reduce((a, d) => a + tenths(d.leaveDays), 0) / 10).toFixed(1), minutes: nonZero(sum) },
+    days: rows.map((d) => {
+      const minutes = nonZero(d);
       return { day: str(d.day), dayClass: strOrNull(d.dayClass), dayStatus: strOrNull(d.dayStatus), leaveDays: strOrNull(d.leaveDays), leaveLabel: d.leaveLabel ? (leaveNames ? String(d.leaveLabel) : "ลา") : null, review: arr(d.review).map(String), minutes };
     }),
   };
@@ -187,6 +195,8 @@ export function serializeOtRequest(raw: unknown, see: See) {
   };
 }
 
+/** หน้าจอแสดงผู้แทนคนเดียว — ส่งไม่เกิน 5 คนแรก (ชั่วโมงสัปดาห์น้อยสุดก่อน) พร้อมจำนวนทั้งหมด */
+const COVER_MAX = 5;
 const coverItem = (x: unknown) => {
   const i = obj(x);
   return {
@@ -198,7 +208,8 @@ const coverItem = (x: unknown) => {
     crossesMidnight: yes(i.crossesMidnight),
     part: strOrNull(i.part),
     others: num(i.others) ?? 0,
-    candidates: arr(i.candidates).map((c) => ({ employeeId: str(obj(c).employeeId), name: str(obj(c).name), weekMin: num(obj(c).weekMin), weekMinAfter: num(obj(c).weekMinAfter) })),
+    candidateCount: arr(i.candidates).length,
+    candidates: arr(i.candidates).slice(0, COVER_MAX).map((c) => ({ employeeId: str(obj(c).employeeId), name: str(obj(c).name), weekMin: num(obj(c).weekMin), weekMinAfter: num(obj(c).weekMinAfter) })),
   };
 };
 /** กะที่กระทบเมื่อลา + คนที่แทนได้ (ไม่มีประเภท/เหตุผลการลา) */
@@ -298,6 +309,29 @@ export function serializeLaborDay(raw: unknown, see: See) {
     flags: laborFlags(r.flags, see),
   };
 }
+/** จำนวนคนที่จัด/ต้องการ (แถบหัววัน + แผงความต้องการคนของหน้าตารางกะ) — ไม่มียอดขาย ค่าแรง หรือสถานะยอดขาย */
+export function serializeHeadcount(raw: unknown) {
+  const r = obj(raw);
+  const d = r.demand ? obj(r.demand) : null;
+  const flags = { truncated: yes(obj(r.flags).truncated) };
+  return "week" in r
+    ? { week: str(r.week), unitId: strOrNull(r.unitId), days: arr(r.days).map((x) => ({ day: str(obj(x).day), peakHour: num(obj(x).peak), scheduledAtPeak: num(obj(x).scheduledAtPeak), neededAtPeak: num(obj(x).neededAtPeak) })), ...flags }
+    : { day: str(r.day), unitId: strOrNull(r.unitId), peakHour: d ? num(d.peak) : null, hours: d ? arr(d.hours).map((h) => ({ hour: num(obj(h).hour), scheduled: num(obj(h).scheduled), needed: num(obj(h).needed) })).filter((h) => (h.scheduled ?? 0) > 0 || (h.needed ?? 0) > 0) : null, ...flags };
+}
+/** ของคีย์: กะที่ประกาศแล้วเท่านั้น · `needed` เป็น null เสมอ · ชั่วโมงพีค = ชั่วโมงที่จัดคนมากที่สุด (ไม่ใช่จากยอดขาย) */
+export function serializePublishedHeadcount(raw: unknown, week: string | null) {
+  const r = obj(raw);
+  const days = arr(r.days).map((x) => {
+    const hours = arr(obj(x).hours).map((h) => ({ hour: num(obj(h).hour), scheduled: num(obj(h).scheduled) ?? 0, needed: null }));
+    const top = hours.reduce<(typeof hours)[number] | null>((a, h) => (!a || h.scheduled > a.scheduled ? h : a), null);
+    return { day: str(obj(x).day), top, hours };
+  });
+  const flags = { publishedOnly: true, truncated: yes(r.truncated) };
+  const d = days[0];
+  return week
+    ? { week, unitId: strOrNull(r.unitId), days: days.map((x) => ({ day: x.day, peakHour: x.top?.hour ?? null, scheduledAtPeak: x.top?.scheduled ?? null, neededAtPeak: null })), ...flags }
+    : { day: d?.day ?? "", unitId: strOrNull(r.unitId), peakHour: d?.top?.hour ?? null, hours: d?.hours ?? [], ...flags };
+}
 export function serializeLaborWeek(raw: unknown, see: See) {
   const r = obj(raw);
   const f = obj(r.footer);
@@ -365,7 +399,7 @@ export function serializeSettings(i: SettingsRead) {
     overtime: o ? { afterHours: num(o.afterHours), maxAheadDays: num(o.maxAheadDays), otRoundMin: num(o.otRoundMin) } : null,
     attendancePay: { enabled: yes(p.enabled), late: yes(p.late), earlyOut: yes(p.earlyOut), absent: yes(p.absent), freeMin: num(p.freeMin), stepMin: num(p.stepMin) },
     labor: l ? { targetTenths: num(l.targetTenths), splhSatang: num(l.splhSatang), minStaff: num(l.minStaff) } : null,
-    staffMessaging: { enabled: yes(n.enabled), events: { ROSTER: yes(ev.ROSTER), LEAVE: yes(ev.LEAVE), OT: yes(ev.OT), SWAP: yes(ev.SWAP), SLIP: yes(ev.SLIP) }, mode: strOrNull(n.mode), digestAt: strOrNull(n.digestAt), monthlyCap: num(n.monthlyCap), unitId: strOrNull(n.unitId), sentThisMonth: num(i.lineSentThisMonth) },
+    lineNotify: { enabled: yes(n.enabled), events: { ROSTER: yes(ev.ROSTER), LEAVE: yes(ev.LEAVE), OT: yes(ev.OT), SWAP: yes(ev.SWAP), SLIP: yes(ev.SLIP) }, mode: strOrNull(n.mode), digestAt: strOrNull(n.digestAt), monthlyCap: num(n.monthlyCap), unitId: strOrNull(n.unitId), sentThisMonth: num(i.lineSentThisMonth) },
     lifecycle: f
       ? { probationLeadDays: num(f.probationLeadDays), contractLeadDays: num(f.contractLeadDays), assignTo: strOrNull(f.assignTo), kanban: { enabled: yes(obj(f.kanban).enabled), boardId: strOrNull(obj(f.kanban).boardId) }, autoRevokePin: yes(f.autoRevokePin), revokeAppAccess: yes(f.revokeAppAccess), onboardingTemplate: templateOf(f.onboardingTemplate), offboardingTemplate: templateOf(f.offboardingTemplate) }
       : null,

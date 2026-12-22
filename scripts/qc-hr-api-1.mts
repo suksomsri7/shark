@@ -9,7 +9,7 @@ import { sweepResidue, sweepTenants } from "./qc-hr-h4.3-lib.mjs";
 const SUITE = "qc-hr-api-1";
 const SLUG_PREFIX = "qc-hr-api1-";
 const CHECKS = `
-S1|C|[pure] the 16 ops: GET · read · rest+tool · hr_ tool names · scopes as ruled · ops on the scopes of already issued keys = the pinned 6
+S1|C|[pure] the 16 ops: GET · read · rest+tool · hr_ tool names · scopes as ruled · ops on the scopes of already issued keys = the pinned 5
 E1|C|[rest] employees.list status=ENDED = the "removed" loader (paged) · default list and ACTIVE unchanged (no ended) · profile of an ended employee still 404
 G1|C|[rest+tool] every op: REST with a pay key = the screen loader of the OWNER, field by field · person OWNER tool = same loader incl. the texts the screen shows
 G2|C|[tool] MANAGER of branch 1: every list only branch 1 · an employee / unit / leave of branch 2 answers like an unknown id
@@ -17,8 +17,8 @@ G3|C|[tool] MANAGER without the key: no HR notes, no reason for leaving, clock s
 G4|C|[tool] STAFF without rights (also one holding API-only scopes) refused on all 16
 P1|C|[rest+tool] pay-blind key and MANAGER: no satang anywhere, no ADJUSTMENT/CERT · pay key and branch-1 pay viewer see branch-1 money · 1 audit row per answer with money, none without
 N1|C|[rest] other shop · other system · unknown · ended employee ⇒ identical 404 · unknown unit ⇒ 404 · bad dates, both/no day+week, bad cursor ⇒ 422
-L1|C|[rest] keys issued before this ticket (hr-read, hr-payroll-read) gain only the 6 pinned reads · every other new op ⇒ 403 scope_missing
-H1|C|[tool] shared AiRoom: labour cost, OT list and the full inbox refused to a pay viewer · inbox of one non-money type, corrections and settings answered · all answered in the private chat
+L1|C|[rest] keys issued before this ticket (hr-read, hr-payroll-read) gain only the 5 pinned reads · every other new op ⇒ 403 scope_missing
+H1|C|[tool] shared AiRoom: labour cost, OT list and the full inbox refused to a pay viewer · inbox of one non-money type, corrections and settings answered · all answered in the private chat · HR notes refused · CERT refused · reasons of corrections and swaps withheld and said so
 K1|C|[rest] key without the scope ⇒ 403 scope_missing on all 16 · issuer no longer OWNER ⇒ 403 forbidden · key of another system never sees these rows
 Q1|C|[rest] requests.list: key sees only the types its scopes cover (rows, counts, partialTypes) · type outside the scope ⇒ 403 · cursor walk = the full list once each
 C1|C|[rest] reports CSV = the file of the export button (time, payroll-month) · tax-month without the national id column · pay-blind OT has no money column · formula names neutralised · audited · pay report needs the pay scope
@@ -45,12 +45,12 @@ const CSV = await mod("@/lib/core/csv");
 /** op id → tool · scope */
 const NEW: Record<string, [string, string]> = {
   "schedule.get": ["hr_schedule_get", "hr.employee.read"], "lifecycle.get": ["hr_lifecycle_get", "hr.employee.write"], "lifecycle.due": ["hr_lifecycle_due", "hr.employee.write"], "lineLink.get": ["hr_line_link_get", "hr.employee.write"],
-  "attendance.recomputeNeeded": ["hr_attendance_recompute_needed", "hr.roster.read"], "corrections.list": ["hr_corrections_list", "hr.requests.read"], "punches.list": ["hr_punches_list", "hr.roster.read"], "workEntries.days": ["hr_work_entries_days", "hr.roster.read"],
+  "attendance.recomputeNeeded": ["hr_attendance_recompute_needed", "hr.roster.read"], "corrections.list": ["hr_corrections_list", "hr.requests.read"], "punches.list": ["hr_punches_list", "hr.roster.read"], "workEntries.days": ["hr_work_entries_days", "hr.payrun.read"],
   "labor.get": ["hr_labor_get", "hr.payrun.read"], "swaps.list": ["hr_swaps_list", "hr.requests.read"], "leaves.coverage": ["hr_leaves_coverage", "hr.leave.read"], "otRequests.list": ["hr_ot_requests_list", "hr.requests.read"],
   "requests.list": ["hr_requests_list", "hr.requests.read"], "settings.get": ["hr_settings_get", "hr.settings.read"], "holidays.list": ["hr_holidays_list", "hr.employee.read"], "law.get": ["hr_law_get", "hr.settings.read"],
 };
 /** new ops that keys issued earlier may use (same kind of data as before) */
-const OLD_OK = ["schedule.get", "holidays.list", "attendance.recomputeNeeded", "punches.list", "workEntries.days", "leaves.coverage"];
+const OLD_OK = ["schedule.get", "holidays.list", "attendance.recomputeNeeded", "punches.list", "leaves.coverage"]; // HRAPI-1-FIX F3: workEntries.days left the old scopes
 const ADMIN = [...HR_READ, "hr.requests.read", "hr.settings.read", "hr.employee.write"];
 const FULL = [...ADMIN, "hr.payroll.read", "hr.payrun.read"];
 const tag = tagOf(String(Date.now())) + Math.random().toString(36).slice(2, 5).replace(/\d/g, "q");
@@ -147,7 +147,7 @@ async function db(): Promise<void> {
   type K = Awaited<ReturnType<typeof key>>;
   // pay = everything · read = every new read scope but no pay scope · old / oldPay = the bundles issued before this ticket · miss[x] = everything except x
   const miss = Object.fromEntries(await Promise.all([...new Set(Object.values(NEW).map(([, x]) => x))].map(async (x) => [x, await key(`no${x.replace(/\W/g, "")}`, FULL.filter((y) => y !== x))] as const)));
-  const K = { pay: await key("pay", FULL), read: await key("read", ADMIN), old: await key("old", HR_READ), oldPay: await key("oldpay", HR_PAY), noLv: await key("nolv", ADMIN.filter((x) => x !== "hr.leave.read")), other: await key("other", FULL, sA2) };
+  const K = { pay: await key("pay", FULL), read: await key("read", ADMIN), old: await key("old", HR_READ), oldPay: await key("oldpay", HR_PAY), noLv: await key("nolv", FULL.filter((x) => x !== "hr.leave.read")), other: await key("other", FULL, sA2) };
   // ── doors ──
   const unlimit = () => P.$executeRawUnsafe(`DELETE FROM "ChatRateBucket" WHERE "key" LIKE 'hr:api:%' AND split_part("key", ':', 4) = ANY($1::text[])`, [...Object.values(K), ...Object.values(miss)].map((k) => (k as K).id));
   const rest = async (path: string, k: K, accept = "application/json") => {
@@ -171,7 +171,7 @@ async function db(): Promise<void> {
   const V = async (w: Any) => ({ ...(await mem(w)), userId: w.id });
   const settingsOf = async (v: Any) => {
     const sites = await CLK.listClockSites(cA, v);
-    return { normalMinutesPerDay: await WE.getNormalMinutesPerDay(cA), clock: await CLK.getClockPolicy(cA), clockSites: sites.items, attendance: await CLK.getAttendancePolicy(cA), overtime: await OT.getOtPolicy(cA), attendancePay: await ATP.getAttendancePayPolicy(cA), labor: (await LAB.getLaborSettings(cA, v)).settings, staffMessaging: { ...(await LINE.linePolicyOf(cA)), sentThisMonth: await LN.lineSentThisMonth(cA) }, lifecycle: await LIFE.getLifecyclePolicy(cA) };
+    return { normalMinutesPerDay: await WE.getNormalMinutesPerDay(cA), clock: await CLK.getClockPolicy(cA), clockSites: sites.items, attendance: await CLK.getAttendancePolicy(cA), overtime: await OT.getOtPolicy(cA), attendancePay: await ATP.getAttendancePayPolicy(cA), labor: (await LAB.getLaborSettings(cA, v)).settings, lineNotify: { ...(await LINE.linePolicyOf(cA)), sentThisMonth: await LN.lineSentThisMonth(cA) }, lifecycle: await LIFE.getLifecyclePolicy(cA) };
   };
   const wk = "2026-06-08";
   /** [op, path, tool args, loader(viewer), fields checked by hand] */
@@ -183,18 +183,18 @@ async function db(): Promise<void> {
     ["attendance.recomputeNeeded", "/attendance/recompute-needed", {}, (v) => JUDGE.attendanceNeedsRecompute(cA, v)],
     ["corrections.list", "/corrections", {}, async (v) => (await CORR.listCorrections(cA, v, {})).items],
     ["punches.list", `/employees/${E.e1}/punches?from=2026-06-01&to=2026-06-30`, { employeeId: E.e1, from: "2026-06-01", to: "2026-06-30" }, (v) => CORR.correctablePunches(cA, v, { employeeIds: [E.e1], from: "2026-06-01", to: "2026-06-30" })],
-    ["workEntries.days", `/work-entries?employeeId=${E.e1}&month=2026-06`, { employeeId: E.e1, month: "2026-06" }, async (v) => { const r = await WE.workEntryDays(cA, v, { employeeId: E.e1, periodKey: "2026-06" }); return { ...r, days: r.days.map((d: Any) => ({ ...d, minutes: d })) }; }],
+    ["workEntries.days", `/work-entries?employeeId=${E.e1}&month=2026-06`, { employeeId: E.e1, month: "2026-06" }, async (v) => { const r = await WE.workEntryDays(cA, v, { employeeId: E.e1, periodKey: "2026-06" }); const sum = (k: string) => r.days.reduce((a: number, d: Any) => a + d[k], 0); const n = (s: string) => r.days.filter((d: Any) => d.dayStatus === s).length; return { ...r, totals: { days: r.days.length, byStatus: { WORKED: n("WORKED"), LEAVE: n("LEAVE") }, lateDays: r.days.filter((d: Any) => d.lateMin > 0).length, leaveDays: "1.0", minutes: Object.fromEntries(["plannedMin", "workMin", "lateMin", "paidLeaveMin"].map((k) => [k, sum(k)])) }, days: r.days.map((d: Any) => ({ ...d, minutes: d })) }; }],
     ["labor.get", `/labor?day=2026-06-10&unitId=${u1}`, { day: "2026-06-10", unitId: u1 }, (v) => LAB.laborDay(cA, v, { unitId: u1, day: "2026-06-10" }, { drafts: true })],
     ["labor.get", "/labor?week=2026-06-10", { week: "2026-06-10" }, async (v) => { const r = await LAB.laborWeek(cA, v, { unitId: null, week: wk }); return { ...r, paidMinutes: r.footer.paidMinutes, money: "costSatang" in r.footer ? r.footer : null }; }],
     ["swaps.list", "/swaps", {}, async (v) => (await SWAP.listSwapsForManager(cA, v, {})).items],
-    ["leaves.coverage", `/leaves/${lvE1.id}/coverage`, { leaveId: lvE1.id }, async (v) => ({ leaveId: lvE1.id, incomplete: false, ...(await AVAIL.leaveDutyHints(cA, v, { leaveId: lvE1.id })) })],
+    ["leaves.coverage", `/leaves/${lvE1.id}/coverage`, { leaveId: lvE1.id }, async (v) => { const r = await AVAIL.leaveDutyHints(cA, v, { leaveId: lvE1.id }); return { leaveId: lvE1.id, incomplete: false, ...r, items: r.items.map((i: Any) => ({ ...i, candidateCount: i.candidates.length, candidates: i.candidates.slice(0, 5) })) }; }],
     ["otRequests.list", "/ot-requests?from=2026-06-01&to=2027-12-31", { from: "2026-06-01", to: "2027-12-31" }, async (v) => (await OT.otRequestList(cA, v, { from: "2026-06-01", to: "2027-12-31" })).items],
     ["requests.list", "/requests", { limit: 50 }, async (v) => { const r = await INBOX.listInbox(cA, v, {}); return { ...r, items: r.items.map((x: Any) => ({ ...x, impact: x.impact && { ...x.impact, shiftsAffected: x.impact.duty?.ok ? x.impact.duty.items.length : null } })) }; }],
     ["settings.get", "/settings", {}, settingsOf, ["hasLocation", "pdpaAccepted"]],
     ["holidays.list", "/holidays?year=2026", { year: 2026 }, (v) => SET.listHolidays(cA, { year: 2026, scope: v.role === "OWNER" ? { unitIds: "*" } : { unitIds: v.unitAccess } })],
     ["law.get", "/law", {}, () => LAW.loadLawView(today)],
   ];
-  const strip = (r: Any) => { const { notice: _n, truncated: _t, ...x } = r; return "rows" in x ? x.rows : x; };
+  const strip = (r: Any) => { const { notice: _n, truncated: _t, cut: _c, ...x } = r; return "rows" in x ? x.rows : x; };
 
   // ── S1 ──
   {
@@ -213,6 +213,7 @@ async function db(): Promise<void> {
   {
     const vo = await V(W.owner);
     const bad: string[] = [];
+    const cuts: string[] = [];
     for (const [id, path, args, load, skip] of Q) {
       const raw = await load(vo);
       const r = await rest(path, K.pay);
@@ -220,18 +221,21 @@ async function db(): Promise<void> {
       const t = await tool(W.owner, NEW[id]![0], args);
       const cut = t.truncated === true;
       const d2 = isErr(t) ? [t.error] : diff(strip(t), raw, skip, "", cut);
+      if (cut) cuts.push(`${id}:${t.cut?.list} ${t.cut?.shown}/${t.cut?.of}`);
+      if (cut !== (typeof t.cut?.list === "string" && typeof t.cut?.message === "string")) bad.push(`${id}: cut without saying which list`);
       if (d1.length || d2.length) bad.push(`${id} rest:${d1.slice(0, 2)} tool:${d2.slice(0, 2)}`);
       const n = Array.isArray(r.body.data) ? r.body.data.length : 1;
       if (!n) bad.push(`${id}:empty (vacuous)`);
     }
+    console.log(`   tool answers cut at 8 KB: ${cuts.join(" · ") || "none"}`);
     const [lf, co, sw, otr, rq, st, cv, we, rc] = [await tool(W.owner, "hr_lifecycle_get", { employeeId: E.e1 }), await tool(W.owner, "hr_corrections_list"), await tool(W.owner, "hr_swaps_list"), await tool(W.owner, "hr_ot_requests_list", { from: today, to: today }), await tool(W.owner, "hr_requests_list", { type: "ADJUSTMENT" }), (await rest("/settings", K.pay)).body.data, (await rest(`/leaves/${lvE1.id}/coverage`, K.pay)).body.data, (await rest(`/work-entries?employeeId=${E.e1}&month=2026-06`, K.pay)).body.data, (await rest("/attendance/recompute-needed", K.pay)).body.data];
     const k = (await rest(`/employees/${E.e1}/lifecycle`, K.pay)).body.data;
     const end = await rest(`/employees/${E.eEnd}/lifecycle`, K.pay);
     const weNo = (await rest(`/work-entries?employeeId=${E.e1}&month=2026-06`, K.noLv)).body.data;
     ck("G1", {
       equal: bad.length === 0, texts: lf.notes?.[0]?.body === X.nBody && co.rows[0].reason === X.corr && sw.rows[0].reason === X.swap && otr.rows[0].reason === X.ot && rq.items[0].detail.note === X.adj,
-      key: k.noteCount === 1 && !("notes" in k), ended: end.st === 200 && end.body.data.offboard?.endDate === "2026-05-31" && end.body.data.offboarding.length === 1 && !("reasonCode" in end.body.data.offboard),
-      site: st.clockSites.some((s: Any) => s.unitId === u1 && s.hasLocation && s.pdpaAccepted) && st.clockSites.some((s: Any) => s.unitId === u2 && !s.hasLocation), msg: st.staffMessaging.enabled && st.staffMessaging.monthlyCap === 150,
+      key: !("noteCount" in k) && !("notes" in k), ended: end.st === 200 && end.body.data.offboard?.endDate === "2026-05-31" && end.body.data.offboarding.length === 1 && !("reasonCode" in end.body.data.offboard),
+      site: st.clockSites.some((s: Any) => s.unitId === u1 && s.hasLocation && s.pdpaAccepted) && st.clockSites.some((s: Any) => s.unitId === u2 && !s.hasLocation), msg: st.lineNotify.enabled && st.lineNotify.monthlyCap === 150,
       cover: cv.items.length === 1 && cv.items[0].candidates.some((c: Any) => c.employeeId === E.eS), leaveName: we.days[1].leaveLabel?.includes(tag) && weNo.days[1].leaveLabel === "ลา", orphan: rc.count >= 2,
     }, bad.slice(0, 4).join(" | "));
   }
@@ -329,16 +333,18 @@ async function db(): Promise<void> {
     const actor = AIA.aiMemberActor(TA, W.owner.id, await mem(W.owner));
     const room = (await P.aiConversation.create({ data: { id: CONV.newConversationId({ tenantId: TA, actor }), tenantId: TA, title: "qc room" } })).id;
     await P.aiRoom.create({ data: { tenantId: TA, conversationId: room, startedById: W.owner.id, title: "qc room" } });
-    const calls: [string, Any, boolean][] = [["hr_labor_get", { week: wk }, true], ["hr_ot_requests_list", {}, true], ["hr_requests_list", {}, true], ["hr_requests_list", { type: "ADJUSTMENT" }, true], ["hr_requests_list", { type: "SWAP" }, false], ["hr_corrections_list", {}, false], ["hr_settings_get", {}, false], ["hr_law_get", {}, false], ["hr_work_entries_days", { employeeId: E.e1, month: "2026-06" }, false]];
+    const calls: [string, Any, boolean][] = [["hr_labor_get", { week: wk }, true], ["hr_ot_requests_list", {}, true], ["hr_requests_list", {}, true], ["hr_requests_list", { type: "ADJUSTMENT" }, true], ["hr_requests_list", { type: "CERT" }, true], ["hr_lifecycle_get", { employeeId: E.e1 }, true], ["hr_requests_list", { type: "SWAP" }, false], ["hr_swaps_list", {}, false], ["hr_corrections_list", {}, false], ["hr_settings_get", {}, false], ["hr_law_get", {}, false], ["hr_work_entries_days", { employeeId: E.e1, month: "2026-06" }, false]];
     const off: string[] = [];
     for (const [n, a, refused] of calls) {
       const inRoom = J(await TOOLS.runTool({ tenantId: TA, actor, conversationId: room, systemId: sA }, n, a));
+      if (/corrections|swaps/.test(n) && (canon(inRoom.withheld?.fields) !== canon(["reason"]) || /"reason":/.test(JSON.stringify(inRoom.rows)) || !inRoom.rows.length)) off.push(`${n}: reason in the room`);
       if (isErr(inRoom) !== refused || (refused && !/แชทส่วนตัว/.test(inRoom.error)) || isErr(await tool(W.owner, n, a))) off.push(`${n}:${JSON.stringify(inRoom).slice(0, 80)}`);
     }
     ck("H1", { all: off.length === 0 }, off.slice(0, 3).join(" | "));
   }
   // ── Q1 ──
   {
+    await unlimit();
     const full = (await rest("/requests", K.pay)).body.data;
     const rd = (await rest("/requests", K.read)).body.data;
     const nl = (await rest("/requests", K.noLv)).body.data;

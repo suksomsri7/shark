@@ -9,7 +9,8 @@ const yes = (v: unknown): boolean => v === true;
 
 export const serializeEmployeeCreated = (raw: unknown) => ({ employeeId: str(obj(raw).employeeId), unitId: strOrNull(obj(raw).unitId) });
 export const serializeEmployeeUpdated = (employeeId: string, fields: readonly string[]) => ({ employeeId, updated: [...fields] });
-export const serializeRestored = (raw: unknown) => ({ employeeId: str(obj(raw).employeeId), active: true, clockCodeCleared: yes(obj(raw).pinCleared) });
+/** `endDateStillSet: true` = วันสิ้นสุดเดิมยังอยู่ ⇒ ไม่อยู่ในรอบจ่าย ไม่ถูกตัดสินเวลา จัดกะ/ลาไม่ได้ จนกว่าจะล้าง */
+export const serializeRestored = (raw: unknown, endDateStillSet: boolean) => ({ employeeId: str(obj(raw).employeeId), active: true, clockCodeCleared: yes(obj(raw).pinCleared), endDateStillSet });
 export const serializeScheduleSaved = (employeeId: string, daysSet: number) => ({ employeeId, daysSet });
 export function serializeOffboarded(raw: unknown) {
   const r = obj(raw);

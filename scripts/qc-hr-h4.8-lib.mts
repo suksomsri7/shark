@@ -51,7 +51,8 @@ export const EMP = o("id code name nickname position department unitId unitName 
 export const UNIT = o("id name");
 export const SHIFT = o("id unitId name code startMin endMin breakMin graceMin crossesMidnight colour sortOrder");
 export const ROSTER = o("id employeeId date shiftId unitId startMin endMin breakMin crossesMidnight paidMin");
-export const SLOT = o("inAt outAt method status phase final lateMin earlyOutMin workedMin otMin missingOut", { shift: o("name startMin endMin crossesMidnight"), breaks: [o("from to")], leave: o("label pending") });
+/** ORACLE-EDIT (HRAPI-24-FIX · F1): + dayId (the stored result attendance.recompute takes) ◂ */
+export const SLOT = o("dayId inAt outAt method status phase final lateMin earlyOutMin workedMin otMin missingOut", { shift: o("name startMin endMin crossesMidnight"), breaks: [o("from to")], leave: o("label pending") });
 export const DAY = o("day unitId", { totals: o("workedMin", { counts: "map" }), rows: [o("employeeId name position borrowed", { slots: [SLOT] })] });
 export const MONTH = o("month", { employee: o("id name position"), days: [o("day", { slots: [SLOT] })], summary: o("workDays onTime lateCount lateMin earlyOutCount absentDays leaveDays dayOffDays missingOut otMin workedMin pendingDays") });
 export const POLICY = o("id unitId category name paid quotaDays minServiceDays firstYearProrata carryMaxDays carryExpiresMonthDay allowHalfDay allowHours attachmentAfterDays yearStartMonth sortOrder");
@@ -93,7 +94,7 @@ export const dataBad = (body: Any, s: Sh, list: boolean): string[] => {
   return d && typeof d === "object" && !Array.isArray(d) ? shapeBad(d, s, "data", []).slice(0, 6) : ["data:not-object"];
 };
 // ORACLE-EDIT (H4.8 · merge of session/hr b6f1d0719, controller): H4.5 LINE link / notice surfaces never reach an API response — no key containing "line" or "notice" in any 2xx body (A4) ◂
-export const BAD_KEY = (k: string, extra: string[]) => extra.includes(k) || /^(photo|device|lat$|lng$|accuracy|bank|national|citizen|pin|address|birth|houseReg|emergency|href$)/i.test(k) || /line|notice/i.test(k);
+export const BAD_KEY = (k: string, extra: string[]) => extra.includes(k) || /^(photo|device|lat$|lng$|accuracy|bank|national|citizen|pin|address|birth|houseReg|emergency|href$)/i.test(k) || (/line|notice/i.test(k) && k !== "lineNotify"); // ORACLE-EDIT (HRAPI-1-FIX · N1): the shop setting block that says whether LINE messages go out (settings.get) keeps its real name — nobody's LINE identity ◂
 
 // ═════════════ curl parser (lifted from qc-pos-api-skill, condensed) ═════════════
 export function shellWords(cmd: string): { words: string[]; err: string } {

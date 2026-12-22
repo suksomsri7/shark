@@ -161,7 +161,7 @@ function runStatic(): void {
   };
   // S1.3 readers
   const cl = code(`${H}clock.ts`), jg = code(`${H}judge.ts`), sv = code(`${H}service.ts`), pr = code(`${H}pos-seam-read.ts`);
-  const allowed = new Set([`${H}clock.ts`, `${H}judge.ts`, `${H}service.ts`, `${H}pos-seam-read.ts`, F.corr]);
+  const allowed = new Set([`${H}clock.ts`, `${H}judge.ts`, `${H}service.ts`, `${H}pos-seam-read.ts`, F.corr, `${H}decision-view.ts`]); // ORACLE-EDIT (HRAPI-3) ▸ + the decider's read-only card facts (filters voidedAt: null) ◂
   const readers: string[] = [];
   const writers: string[] = [];
   for (const p of srcFiles("src")) {

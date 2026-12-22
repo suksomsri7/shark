@@ -89,10 +89,11 @@ export async function lineLinkInvalidReason(i: { tenantId: string; systemId: str
 }
 type ActiveRow = { id: string; systemId: string; employeeId: string; issuedForUserId: string; linkedAt: Date | null; chatContactId: string | null };
 /** การผูก ACTIVE ที่ยังใช้ได้จริง — ใช้ไม่ได้ ⇒ ปิด (ACCOUNT/OFFBOARD) แล้วคืน null (การผูกเก่าไม่ฟื้นอีก · D3) */
-async function validActive(tenantId: string, a: ActiveRow | null | undefined): Promise<ActiveRow | null> {
+async function validActive(tenantId: string, a: ActiveRow | null | undefined, readOnly = false /* HRAPI-1-FIX ▸ อ่านอย่างเดียว: ไม่ปิดการผูก ◂ */): Promise<ActiveRow | null> {
   if (!a) return null;
   const why = await lineLinkInvalidReason({ tenantId, systemId: a.systemId, employeeId: a.employeeId, issuedForUserId: a.issuedForUserId });
   if (!why) return a;
+  if (readOnly) return null; // HRAPI-1-FIX ◂
   await endLineLinks({ tenantId, systemId: a.systemId, employeeId: a.employeeId }, why);
   return null;
 }
@@ -254,13 +255,13 @@ export async function completeLineLink(i: { tenantId: string; connectionId: stri
 }
 
 // ═══════════════════════════ ผู้ดูแล ═══════════════════════════
-/** สถานะการผูกของพนักงาน 1 คน (ชิปหน้าโปรไฟล์) — คีย์ตายตัว ok/state/linkedAt · ปฏิเสธไบต์เดียวกันทุกกรณี */
-export async function employeeLineStatus(ctx: Ctx, viewer: LineLinkViewer, input: { employeeId?: unknown }): Promise<{ ok: true; state: "ACTIVE" | "PENDING" | "NONE"; linkedAt: string | null } | { ok: false; reason: string }> {
+/** สถานะการผูกของพนักงาน 1 คน (ชิปหน้าโปรไฟล์) — คีย์ตายตัว ok/state/linkedAt · ปฏิเสธไบต์เดียวกันทุกกรณี · HRAPI-1-FIX ▸ readOnly = ไม่เขียนอะไร (API อ่าน) การผูกที่ใช้ไม่ได้ตอบ NONE ◂ */
+export async function employeeLineStatus(ctx: Ctx, viewer: LineLinkViewer, input: { employeeId?: unknown }, opts: { readOnly?: true } = {}): Promise<{ ok: true; state: "ACTIVE" | "PENDING" | "NONE"; linkedAt: string | null } | { ok: false; reason: string }> {
   try {
     const t = await adminTarget(ctx, viewer, input?.employeeId);
     if (!t) return adminRefusal();
     const rows = await tenantDb(ctx).hrLineLink.findMany({ where: { employeeId: t.employeeId, status: { in: ["ACTIVE", "PENDING"] } }, select: { id: true, systemId: true, employeeId: true, issuedForUserId: true, chatContactId: true, status: true, linkedAt: true, expiresAt: true }, take: 4 });
-    const a = await validActive(ctx.tenantId, rows.find((r) => r.status === "ACTIVE")); // HR H4.5 fix ▸ D2 ◂
+    const a = await validActive(ctx.tenantId, rows.find((r) => r.status === "ACTIVE"), opts.readOnly === true); // HR H4.5 fix ▸ D2 ◂ HRAPI-1-FIX ◂
     if (a) return { ok: true, state: "ACTIVE", linkedAt: a.linkedAt ? a.linkedAt.toISOString() : null };
     const p = rows.find((r) => r.status === "PENDING" && r.expiresAt.getTime() > Date.now());
     return { ok: true, state: p ? "PENDING" : "NONE", linkedAt: null };

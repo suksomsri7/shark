@@ -19,7 +19,7 @@ card|every input field changes the card (person and key)
 const CHECKS = [
   ...IDS.flatMap((id) => GENERIC.map((l) => { const [k, t] = l.split("|"); return [`API2-${id}.${k}`, "HRAPI-2", "CRITICAL" as Sev, "GREEN" as Base, `${id}: ${t}`] as const; })),
   ...`
-S1|C|[pure] 12 ops: tier 1, rest+tool, scope hr.roster.write / hr.time.write only, personKeys declared · corrections.create also needs hr.time.decide · no swaps.create
+S1|C|[pure] 12 ops: tier 1, rest+tool, scope hr.roster.write / hr.time.write only, personKeys declared · corrections.create also needs hr.time.decide · leaves.cancel also needs both leave scopes · no swaps.create
 R1|C|[db] roster state: past day, duplicate, archived shift, half a time pair, 32 days, same week, past week = refused with a stable code, nothing written
 R2|C|[db] move or delete of a published entry: becomes unpublished / disappears, no publish event, no notice · open swap request cancelled and announced on the card
 R3|C|[db] entry changed after proposing = FAILED stale, not written · working-hour warnings come back (REST) and appear after confirming, they do not block
@@ -69,7 +69,7 @@ function statics(): void {
   const mine = IDS.map(op) as Any[];
   ck("S1", {
     all: mine.every(Boolean) && mine.every((o) => o.hr.tier === 1 && o.hr.channel === "rest+tool" && o.kind === "write" && o.hr.personKeys?.length && ["hr.roster.write", "hr.time.write"].includes(o.action)),
-    needs: mine.filter((o) => o.hr.needs.length).map((o) => `${o.id}:${o.hr.needs}`).join() === "corrections.create:hr.time.decide",
+    needs: mine.filter((o) => o.hr.needs.length).map((o) => `${o.id}:${o.hr.needs}`).join() === "corrections.create:hr.time.decide,leaves.cancel:hr.leave.request,hr.leave.decide", // ORACLE-EDIT (HRAPI-24-FIX · F3) ◂
     absent: !op("swaps.create"), ascii: mine.every((o) => /^[\x20-\x7e]+$/.test(o.summary)),
   });
 }
@@ -194,14 +194,14 @@ async function db(): Promise<void> {
       alts: async (m) => ({ employeeId: await emp(), date: addDay(m.b.date, 1), shiftId: sh2, startMin: 545, endMin: 1005 }),
     },
     "rosterEntries.update": {
-      make: async (_f, unit) => { const e = await emp(unit); return { p: { entryId: await entry(e, addDay(monday, 16), { u: unit, pub: true }) }, b: { date: addDay(monday, 17), employeeId: await emp(unit), shiftId: unit === u1 ? sh2 : shU2 } }; },
+      make: async (_f, unit) => { const e = await emp(unit); return { p: { entryId: await entry(e, addDay(monday, 16), { u: unit }) /* ORACLE-EDIT (HRAPI-24-FIX · B1): was published — a key may only touch a draft now; published rows = qc-hr-api-2b ◂ */ }, b: { date: addDay(monday, 17), employeeId: await emp(unit), shiftId: unit === u1 ? sh2 : shU2 } }; },
       foreign: async () => [{ p: { entryId: await entry(E.eX, addDay(monday, 16), { s: sA2, sh: shX }) }, b: { date: addDay(monday, 18) } }, { p: { entryId: await entry(E.eB, addDay(monday, 16), { t: TB, s: sB, sh: shB, u: uB }) }, b: { date: addDay(monday, 18) } }, { p: { entryId: S.RAND }, b: { date: addDay(monday, 18) } }, { p: { entryId: await entry(await emp(), addDay(monday, 16)) }, b: { employeeId: E.eB } }],
       twin: async (m) => must(RB.rosterOpCore(auth, { ...m.b, ...m.p, systemId: sA, kind: "move" })),
       rows: async (m) => { const r = await row("hrRosterEntry", m.p!.entryId!); return { ...strip(r, ["publishedAt"]), kept: r.publishedAt !== null, to: r.employeeId === m.b.employeeId }; },
       alts: async (m) => ({ employeeId: await emp(), date: addDay(m.b.date, 1), shiftId: shLong }),
     },
     "rosterEntries.delete": {
-      make: async (_f, unit) => ({ p: { entryId: await entry(await emp(unit), addDay(monday, 16), { u: unit, pub: true }) } }),
+      make: async (_f, unit) => ({ p: { entryId: await entry(await emp(unit), addDay(monday, 16), { u: unit }) } }), // ORACLE-EDIT (HRAPI-24-FIX · B1): was published ◂
       foreign: async () => [{ p: { entryId: await entry(E.eX, addDay(monday, 19), { s: sA2, sh: shX }) } }, { p: { entryId: await entry(E.eB, addDay(monday, 19), { t: TB, s: sB, sh: shB, u: uB }) } }, { p: { entryId: S.RAND } }],
       twin: async (m) => must(RB.rosterOpCore(auth, { ...m.p, systemId: sA, kind: "remove" })),
       rows: async (m) => ({ gone: (await row("hrRosterEntry", m.p!.entryId!)) === null, audit: ((await P.auditLog.findMany({ where: { tenantId: TA, targetId: m.p!.entryId!, action: "hr.roster.entry.remove" } })) as Any[]).map((a) => [a.actorId, a.after.wasPublished]) }), alts: async () => ({}),
@@ -272,7 +272,10 @@ async function db(): Promise<void> {
       const far = await c.make(M1, u1);
       const s0 = await snap();
       const a = await tool(W.clerk, o.tool.name, args(m));
-      const b = await tool(M1, o.tool.name, args(far), await room(M1, [M2, U.owner]));
+      // ORACLE-EDIT (HRAPI-24-FIX): private ops cannot be proposed in a shared room any more — propose in the own chat, then let the other manager see the card ◂
+      const shared = await room(M1, [M2, U.owner]);
+      const b = await tool(M1, o.tool.name, args(far), o.hr.private === true ? undefined : shared);
+      if (o.hr.private === true) await P.aiProposal.updateMany({ where: { id: b.proposalId ?? "" }, data: { conversationId: shared } });
       await setPerms(W.clerk, {});
       const n1 = await confirm(W.clerk, a.proposalId ?? "");
       await setPerms(W.clerk, W.clerk.permissions);
@@ -334,10 +337,12 @@ async function db(): Promise<void> {
     const notes = () => P.appNotification.count({ where: { tenantId: TA } });
     const [e0, n0] = [await ev(), await notes()];
     const p = await tool(U.owner, "hr_roster_entries_delete", { entryId: b.id });
-    const mv = await rest("PATCH", `/roster/entries/${a.id}`, K, { date: addDay(monday, 24) });
+    // ORACLE-EDIT (HRAPI-24-FIX · B1): the published move goes through a person ◂
+    const mp = await tool(U.owner, "hr_roster_entries_update", { entryId: a.id, date: addDay(monday, 24) });
+    const mv = await confirm(U.owner, mp.proposalId);
     const ok = await confirm(U.owner, p.proposalId);
     const [ra, rb, sa, sb] = [await row("hrRosterEntry", a.id), await row("hrRosterEntry", b.id), await row("hrShiftSwapRequest", a.swap), await row("hrShiftSwapRequest", b.swap)];
-    ck("R2", { move: mv.st === 200 && mv.data.published === false && ra.published === false && ra.publishedAt !== null, swap: sa?.status === "CANCELLED" && (!sb || sb.status === "CANCELLED"), del: ok.ok && rb === null, card: /1 คำขอ จะถูกยกเลิก/.test(p.summary) && /ประกาศแล้ว/.test(p.summary), quiet: (await ev()) === e0 && (await notes()) === n0 }, JSON.stringify([mv, p, ok, sa?.status, sb?.status]).slice(0, 700));
+    ck("R2", { move: mv.ok && ra.published === false && ra.publishedAt !== null, swap: sa?.status === "CANCELLED" && (!sb || sb.status === "CANCELLED"), del: ok.ok && rb === null, card: /1 คำขอ จะถูกยกเลิก/.test(p.summary) && /ประกาศแล้ว/.test(p.summary), quiet: (await ev()) === e0 && (await notes()) === n0 }, JSON.stringify([mv, p, ok, sa?.status, sb?.status]).slice(0, 700));
     await P.hrEmployee.updateMany({ where: { id: { in: [x, y] } }, data: { linkedUserId: null } });
   }
   // ── R3 ──
@@ -409,7 +414,7 @@ async function db(): Promise<void> {
     await setPerms(W.clerk, W.clerk.permissions);
     const s0 = await snap();
     const v = { overlap: await post({ start: "10:00", end: "11:00" }), late: await post({ date: yest(20) }), rate: await post({ employeeId: bare }), out: await post({ employeeId: gone }), short: await post({ start: "21:00", end: "21:05" }) };
-    ck("O1", { key: isErr(noKey) && /สิทธิ์/.test(noKey.error), warn: w.st === 200 && w.data.warnWeek === true && w.data.status === "PENDING", overlap: v.overlap.code === "409:state_conflict" && hint(v.overlap, "OVERLAP"), late: hint(v.late, "LATE"), rate: hint(v.rate, "NO_PAY_RATE"), out: hint(v.out, "OUT_OF_EMPLOYMENT"), short: hint(v.short, "TOO_SHORT"), none: (await snap()) === s0 }, JSON.stringify([w.data ?? w.err, ...Object.entries(v).map(([k, x]) => `${k} ${x.code} ${x.hint}`)]).slice(0, 700));
+    ck("O1", { key: isErr(noKey) && /สิทธิ์/.test(noKey.error), warn: w.st === 200 && w.data.warnWeek === true && w.data.status === "PENDING", overlap: v.overlap.code === "409:state_conflict" && hint(v.overlap, "OVERLAP"), late: hint(v.late, "LATE"), rate: hint(v.rate, "NOT_ELIGIBLE") /* ORACLE-EDIT (HRAPI-24-FIX · NOTE 7): no pay fact to a key without a pay scope ◂ */, out: hint(v.out, "OUT_OF_EMPLOYMENT"), short: hint(v.short, "TOO_SHORT"), none: (await snap()) === s0 }, JSON.stringify([w.data ?? w.err, ...Object.entries(v).map(([k, x]) => `${k} ${x.code} ${x.hint}`)]).slice(0, 700));
   }
   // ── D1 D2 ──
   {

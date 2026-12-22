@@ -338,6 +338,7 @@ export async function setEmployeeActive(
   ctx: Ctx,
   employeeId: string,
   active: boolean,
+  opts: { clearEndDate?: boolean } = {}, // HRAPI-24-FIX ▸ กู้คืนพร้อมล้างวันสิ้นสุดเดิม (คำสั่งเดียวกับสถานะ) — ไม่ส่ง = คงวันไว้เหมือนเดิม ◂
 ): Promise<{ ok: boolean; reason?: string; name?: string; pinCleared?: boolean }> {
   const emp = await tenantDb(ctx).hrEmployee.findFirst({ where: { id: employeeId }, select: { id: true, name: true, endDate: true } });
   if (!emp) return { ok: false, reason: "ไม่พบพนักงาน" };
@@ -354,7 +355,7 @@ export async function setEmployeeActive(
   const r = await activateEmployeeKeepingPinUnique(ctx, employeeId);
   if (r.count !== 1) return { ok: false, reason: "ไม่พบพนักงาน" };
   // HR H1.1 ▸ R7: กลับมาทำงาน = สถานะประจำ (ACTIVE) · วันที่ทั้งหมดคงไว้ ◂
-  await tenantDb(ctx).hrEmployee.updateMany({ where: { id: employeeId }, data: { employmentStatus: "ACTIVE" } });
+  await tenantDb(ctx).hrEmployee.updateMany({ where: { id: employeeId }, data: { employmentStatus: "ACTIVE", ...(opts.clearEndDate ? { endDate: null } : {}) } }); // HRAPI-24-FIX ◂
   return r.pinCleared ? { ok: true, name: emp.name, pinCleared: true } : { ok: true, name: emp.name };
 }
 
@@ -1078,16 +1079,19 @@ export async function setSchedule(ctx: Ctx, employeeId: string, rows: ScheduleRo
     }
   }
   // เขียนผ่าน tenantDb ตามกติกาโมดูล (ห้ามแตะ prisma ตรง — fitness F5.1 คุมไว้)
-  // ไม่ห่อ transaction: เป็นหน้าตั้งค่า ไม่ใช่เส้นทางเงิน · พังกลางคันแค่กดบันทึกใหม่
-  const db = tenantDb(ctx);
+  // HRAPI-24-FIX ▸ ธุรกรรมเดียว: ตารางนี้คิดสาย/ขาด/วันหยุด (ค่าจ้าง) — ล้มกลางทางต้องไม่เหลือตารางครึ่งสัปดาห์ (เดิมลบแล้วเขียนทีละวันนอกธุรกรรม) ◂
+  const at = { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId };
   const keep = rows.map((r) => r.weekday);
-  await db.hrWorkSchedule.deleteMany({ where: { employeeId, weekday: { notIn: keep } } });
-  for (const r of rows) {
-    const data = { dayOff: r.dayOff, startMin: r.startMin, endMin: r.endMin, graceMin: Math.max(0, r.graceMin) };
-    const existing = await db.hrWorkSchedule.findFirst({ where: { employeeId, weekday: r.weekday } });
-    if (existing) await db.hrWorkSchedule.updateMany({ where: { id: existing.id }, data });
-    else await db.hrWorkSchedule.create({ data: { ...ctx, employeeId, weekday: r.weekday, ...data } });
-  }
+  await tenantDb(ctx).$transaction(async (t) => {
+    const tx = t as unknown as Prisma.TransactionClient;
+    await tx.hrWorkSchedule.deleteMany({ where: { ...at, weekday: { notIn: keep } } });
+    for (const r of rows) {
+      const data = { dayOff: r.dayOff, startMin: r.startMin, endMin: r.endMin, graceMin: Math.max(0, r.graceMin) };
+      const existing = await tx.hrWorkSchedule.findFirst({ where: { ...at, weekday: r.weekday } });
+      if (existing) await tx.hrWorkSchedule.updateMany({ where: { id: existing.id }, data });
+      else await tx.hrWorkSchedule.create({ data: { ...at, weekday: r.weekday, ...data } });
+    }
+  });
   return { ok: true };
 }
 

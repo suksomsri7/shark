@@ -13,9 +13,14 @@ export function serializeRosterWarning(raw: unknown): RosterWarningOut {
   const w = obj(raw);
   return { rule: String(w.rule ?? ""), employeeId: String(w.employeeId ?? ""), day: str(w.day), weekStart: str(w.weekStart), valueMin: num(w.valueMin), limitMin: num(w.limitMin) };
 }
-/** เพิ่ม/ย้ายกะ — แถวที่แก้ยังไม่ประกาศเสมอ · warnings null = ตรวจกติกาไม่ได้ (งานเขียนสำเร็จแล้ว) */
-export const serializeEntryWrite = (id: string, warnings: readonly unknown[] | null) => ({ id, published: false, warnings: warnings ? warnings.map(serializeRosterWarning) : null });
-export const serializeEntryRemoved = (id: string) => ({ id, deleted: true });
+/**
+ * เพิ่ม/ย้ายกะ — `published` เป็นเท็จเสมอจนกว่าจะเผยแพร่รอบใหม่ แต่แถวที่เคยประกาศ (`liveNow: true`) พนักงานเห็นค่าใหม่และตัวตัดสินเวลาใช้ค่าใหม่ทันที
+ *   warnings null = ตรวจกติกาไม่ได้ (งานเขียนสำเร็จแล้ว) · leaveChecked false = คีย์นี้ไม่มีสิทธิ์อ่านใบลา จึงไม่มีคำเตือนเรื่องลา (ค่านี้ขึ้นกับ scope ไม่ใช่กับพนักงาน)
+ */
+export const serializeEntryWrite = (id: string, warnings: readonly unknown[] | null, o: { liveNow: boolean; leaveChecked: boolean }) => ({ id, published: false, liveNow: o.liveNow, leaveChecked: o.leaveChecked, warnings: warnings ? warnings.map(serializeRosterWarning) : null });
+export const serializeEntryRemoved = (id: string, wasLive: boolean) => ({ id, deleted: true, wasLive });
+/** เพดานรหัสแถวต่อคำตอบ (สร้าง/คัดลอก) */
+const ID_CAP = 2000;
 
 /** สร้างจากแม่แบบ / คัดลอกสัปดาห์ — จำนวนที่ข้ามแยกตามรหัสเหตุ */
 export function serializeRosterBulk(raw: unknown) {
@@ -25,11 +30,12 @@ export function serializeRosterBulk(raw: unknown) {
     const code = String(obj(s).reason ?? "OTHER");
     skippedBy[code] = (skippedBy[code] ?? 0) + 1;
   }
-  return { created: num(r.created) ?? 0, skipped: arr(r.skipped).length, skippedBy };
+  const ids = arr(r.ids).map(String);
+  return { created: num(r.created) ?? 0, skipped: arr(r.skipped).length, skippedBy, entryIds: ids.slice(0, ID_CAP), entryIdsTruncated: ids.length > ID_CAP };
 }
-export function serializeRosterCopy(raw: unknown) {
+export function serializeRosterCopy(raw: unknown, leaveChecked: boolean) {
   const w = arr(obj(raw).warnings);
-  return { ...serializeRosterBulk(raw), warningCount: w.length, warnings: w.slice(0, WARN_CAP).map(serializeRosterWarning) };
+  return { ...serializeRosterBulk(raw), leaveChecked, warningCount: w.length, warnings: w.slice(0, WARN_CAP).map(serializeRosterWarning) };
 }
 
 export const serializeRequestFiled = (raw: unknown) => ({ id: String(obj(raw).id ?? ""), status: str(obj(raw).status) ?? "PENDING" });
