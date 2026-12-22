@@ -21,7 +21,7 @@ R1|C|[rest] key without hr.settings.write (old read / leave / operate keys) ⇒ 
 R2|C|[rest] money settings over REST ⇒ 403 human_confirmation_required naming the tool, nothing written
 N1|C|[db] row of another system, another shop and an unknown id ⇒ the same 404 bytes on every row op (REST) and the same refusal (tool) · foreign branch ⇒ 404
 C1|C|[db] card: changing any one input field changes the text of the confirmation card (every op, every field)
-C2|C|[db] a change too long for the card is not proposed · the card of a move shows distance, never the stored coordinates
+C2|C|[db] a change too long for the card is not proposed · the card of a move says it moves and shows the proposed place, never the stored coordinates
 F1|C|[db] refusals are errors, never success: duplicate 409 · in-use 409 · out of rules 422 · empty patch / unknown field / legacy fields 422 — nothing written
 F2|C|[db] refused at confirm (somebody added the same thing meanwhile) ⇒ proposal FAILED, not EXECUTED, nothing written
 B1|C|[db] stale: the current value changed after proposing ⇒ FAILED, nothing written — every op that changes or removes something
@@ -418,7 +418,7 @@ async function db(): Promise<void> {
     await P.hrClockSite.create({ data: { tenantId: TA, systemId: A, unitId: null, centerLat: LAT, centerLng: LNG } }).catch(() => P.hrClockSite.updateMany({ where: { systemId: A, unitId: null }, data: { centerLat: LAT, centerLng: LNG } }));
     const mv = await tool(K.admin, "hr_clock_sites_update", { unitId: "all", centerLat: LAT + 0.01, centerLng: LNG });
     const ms = String((await prop(mv.proposalId))?.summary);
-    ck("C2", { long: isErr(l) && /แบ่งเสนอ/.test(l.error), rest: lr.st === 200, move: /ห่างจากเดิม 1112 เมตร/.test(ms) && !ms.includes(String(LAT)) && ms.includes(String(LAT + 0.01)) }, `${JSON.stringify(l)} ${lr.code} ${ms}`);
+    ck("C2", { long: isErr(l) && /แบ่งเสนอ/.test(l.error), rest: lr.st === 200, move: /ย้ายจากตำแหน่งที่ตั้งไว้/.test(ms) && !ms.includes(String(LAT)) && ms.includes(String(LAT + 0.01)) }, `${JSON.stringify(l)} ${lr.code} ${ms}`);
     await wipe(A);
   }
   // ── F1 F2 ──

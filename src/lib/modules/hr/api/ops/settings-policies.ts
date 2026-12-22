@@ -14,7 +14,7 @@ import { hrForbidden, hrUnprocessable } from "../http-errors";
 import { defineHrOp, type HrApiOp, type HrTarget, type HrTargetCtx } from "../op";
 import { serializeAttendancePolicy, serializeClockPolicy, serializeClockSite, serializeLaborSettings, serializeLifecyclePolicy, serializeLinePolicy, serializeOtPolicy } from "../serialize-settings";
 import { allBranches, assertSaved, changeCard, type Field, fingerprint, ID, minutes, NOT_EMPTY, notEmpty, onOff, ownerOnly, refuseTarget, say, SETTINGS_KEYS, SETTINGS_TEST as TEST, unitField, writeUnit } from "./settings-shared";
-import { CLOCK_POLICY_RANGE, distanceM } from "../../clock-rules";
+import { CLOCK_POLICY_RANGE } from "../../clock-rules";
 import { canManageClockSettings, CLOCK_SETTINGS_TEXT, getAttendancePolicy, getClockPolicy, listClockSites, saveAttendancePolicy, saveClockPolicy, saveClockSite, type ClockSiteItem } from "../../clock-settings";
 import { ATTENDANCE_POLICY_RANGE } from "../../judge-rules";
 import { LABOR_BOUNDS, LABOR_TEXT } from "../../labor-rules";
@@ -54,13 +54,14 @@ const SITE_FIELDS: readonly Field[] = [
   ["radiusM", "รัศมี", (v: number) => `${v} เมตร`],
   ["minAccuracyM", "ความแม่นยำขั้นต่ำ", (v: number) => `${v} เมตร`],
 ];
-/** ตำแหน่งใหม่ = ค่าที่ผู้เสนอส่งมาเอง · ตำแหน่งเดิมไม่แสดงพิกัด (มติ R3) บอกระยะห่างแทน */
+/** ตำแหน่งใหม่ = ค่าที่ผู้เสนอส่งมาเอง · ตำแหน่งเดิมไม่แสดงพิกัด (มติ R3) บอกแค่ว่าเหมือนเดิมหรือเปลี่ยน */
 function placeLine(i: { centerLat?: number | null; centerLng?: number | null }, cur: ClockSiteItem | null): string {
   if (i.centerLat === undefined) return "";
-  const had = cur && cur.centerLat !== null && cur.centerLng !== null ? { lat: cur.centerLat, lng: cur.centerLng } : null;
+  const had = !!cur && cur.centerLat !== null && cur.centerLng !== null;
   if (i.centerLat === null || typeof i.centerLng !== "number") return `ตำแหน่งร้าน: ${had ? "ตั้งไว้แล้ว" : "ยังไม่ได้ตั้ง"} → ล้างตำแหน่ง`;
   const next = `ละติจูด ${i.centerLat} ลองจิจูด ${i.centerLng}`;
-  return `ตำแหน่งร้าน: ${had ? "ตำแหน่งเดิม" : "ยังไม่ได้ตั้ง"} → ${next}${had ? ` (ห่างจากเดิม ${distanceM(had, { lat: i.centerLat, lng: i.centerLng })} เมตร)` : ""}`;
+  if (had && cur.centerLat === i.centerLat && cur.centerLng === i.centerLng) return `ตำแหน่งร้าน: ${next} (เท่าเดิม)`;
+  return `ตำแหน่งร้าน: ${had ? "ย้ายจากตำแหน่งที่ตั้งไว้" : "ยังไม่ได้ตั้ง"} → ${next}`;
 }
 const clockSitesPut = defineHrOp({
   id: "clockSites.put",
