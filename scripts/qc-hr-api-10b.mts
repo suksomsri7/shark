@@ -212,7 +212,7 @@ async function run(): Promise<void> {
     const none = await same(s0);
     await P.hrRosterEntry.update({ where: { id: fromE }, data: { startMin: 0, endMin: 1440 - 1 } });
     const c2 = (await prop(await propose(S, "hr_me_swaps_respond", { swapId: sw, accept: true }))).summary as string;
-    return [{ over: /ระวัง: กะที่คุณจะได้เป็นของวันนี้และเลิกไปแล้ว/.test(cy), clocked: /ระวัง: คุณลงเวลาเข้ากะวันนี้/.test(cy), started: /ระวัง: กะที่คุณจะได้เป็นของวันนี้และเริ่มไปแล้ว/.test(c2) && !/ลงเวลาเข้ากะวันนี้/.test(c2), no: !/ระวัง/.test(cn), basis: r.ok === false && none }, [cy, c2, r]];
+    return [{ over: /ระวัง: กะที่คุณจะได้เป็นของวันนี้และเลิกไปแล้ว/.test(cy), clocked: /ระวัง: คุณลงเวลาเข้ากะวันนี้/.test(cy), started: /ระวัง: กะที่คุณจะได้เป็นของวันนี้และเริ่มไปแล้ว/.test(c2) && !/ลงเวลาเข้ากะวันนี้/.test(c2), no: !/ระวัง/.test(cn), basis: r.ok === false && none && (await x.audits({ action: "hr.ai.proposal.stale", targetId: yes })).length === 1 }, [cy, c2, r]];
   });
   await guard("X.claim", async () => {
     const bad: string[] = [];
