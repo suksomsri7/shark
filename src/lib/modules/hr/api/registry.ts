@@ -13,11 +13,13 @@ import { LEAVE_OPS } from "./ops/leave";
 import { PAYSLIPS_OPS } from "./ops/payslips";
 import { REPORTS_OPS } from "./ops/reports";
 import { ROSTER_OPS } from "./ops/roster";
+import { SETTINGS_ROW_OPS } from "./ops/settings";
+import { SETTINGS_POLICY_OPS } from "./ops/settings-policies";
 
 export * from "./op";
 
 /** ทุก op ของ API ระบบงานบุคคล — เรียงตามตาราง brief §4 */
-export const HR_OPS: HrApiOp[] = [...EMPLOYEES_OPS, ...ROSTER_OPS, ...LEAVE_OPS, ...REPORTS_OPS, ...PAYSLIPS_OPS];
+export const HR_OPS: HrApiOp[] = [...EMPLOYEES_OPS, ...ROSTER_OPS, ...LEAVE_OPS, ...REPORTS_OPS, ...PAYSLIPS_OPS, ...SETTINGS_ROW_OPS, ...SETTINGS_POLICY_OPS];
 
 /** หา op ที่ตรงทั้ง method และ path */
 export function matchOp(method: string, segments: string[]): { op: HrApiOp; params: Record<string, string> } | null {
