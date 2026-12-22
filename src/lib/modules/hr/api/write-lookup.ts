@@ -5,6 +5,9 @@
 import { tenantDb } from "@/lib/core/db";
 import { hrScopeOf, unitsForScope } from "../scope";
 import { unitOfDay } from "../roster";
+import { correctablePunches } from "../correction";
+import { CORRECTION_RULES } from "../correction-rules";
+import { addDays, bkkDayKey } from "../time-rules";
 import type { HrViewer } from "./access";
 
 export type LookupCtx = { tenantId: string; systemId: string };
@@ -48,9 +51,18 @@ export async function rosterEntryLite(ctx: LookupCtx, id: string) {
 }
 export type RosterEntryLite = NonNullable<Awaited<ReturnType<typeof rosterEntryLite>>>;
 
-/** การลงเวลาที่ยังมีผลของพนักงานคนนี้ */
-export async function punchLite(ctx: LookupCtx, employeeId: string, id: string) {
-  return id ? tenantDb(ctx).hrAttendance.findFirst({ where: { id, employeeId, voidedAt: null }, select: { id: true, kind: true, at: true } }) : null;
+const PUNCH_BACK_DAYS = CORRECTION_RULES.BACK_DAYS + 5;
+/**
+ * การลงเวลาที่ยังมีผลและผู้กระทำแก้ได้ — ผ่านตัวอ่านของฟอร์มหน้าจอ (correction.ts correctablePunches: ตัดแถวที่ยกเลิก + ตรวจสาขา ณ วันท้ายช่วง) ไม่อ่านตารางลงเวลาเอง
+ *   `day` = วันของเวลาใหม่ (ถ้ามี) ลองก่อน แล้วจึงวันนี้ · เก่ากว่าเพดานของการขอแก้ = ไม่พบ
+ */
+export async function punchFor(ctx: LookupCtx, v: HrViewer, employeeId: string, id: string, day?: string) {
+  const today = bkkDayKey(new Date());
+  for (const to of new Set([...(day ? [day] : []), today])) {
+    const hit = (await correctablePunches(ctx, v, { employeeIds: [employeeId], from: addDays(to, -PUNCH_BACK_DAYS), to })).find((p) => p.id === id);
+    if (hit) return hit;
+  }
+  return null;
 }
 export async function correctionLite(ctx: LookupCtx, id: string) {
   return tenantDb(ctx).hrTimeCorrection.findFirst({

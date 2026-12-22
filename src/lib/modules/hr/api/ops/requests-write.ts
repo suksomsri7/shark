@@ -10,7 +10,7 @@ import { hrForbidden } from "../http-errors";
 import { change, defineHrOp, HR_DAY, isRealDay, line, privateLine, type HrApiOp, type HrTargetCtx } from "../op";
 import type { HrTarget, HrViewer } from "../access";
 import { serializeCancelled, serializeOtFiled, serializeRequestFiled } from "../serialize-write";
-import { correctionLite, coversEmployeeOn, employeeLabel, employeeLite, leaveLite, otRequestLite, punchLite } from "../write-lookup";
+import { correctionLite, coversEmployeeOn, employeeLabel, employeeLite, leaveLite, otRequestLite, punchFor } from "../write-lookup";
 import { notPossible, writeRefusal, type RefusalTable } from "../write-refusal";
 import { cancelCorrection, requestCorrection } from "../../correction";
 import { CORRECTION_ACTIONS, CORRECTION_RULES, CORRECTION_TEXT as C, PUNCH_KINDS } from "../../correction-rules";
@@ -41,6 +41,7 @@ const BKK_AT = z
   .regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/)
   .refine((v) => isRealDay(v.slice(0, 10)), { message: "วันเวลาไม่ถูกต้อง (YYYY-MM-DDTHH:mm)" });
 const bkkAt = (v: string): Date => new Date(`${v}:00+07:00`);
+const dayOfAt = (v: unknown): string | undefined => (typeof v === "string" ? v.slice(0, 10) : undefined);
 const KIND_TH: Readonly<Record<string, string>> = { IN: "เข้างาน", OUT: "ออกงาน", BREAK_START: "เริ่มพัก", BREAK_END: "กลับจากพัก" };
 const ACTION_TH: Readonly<Record<string, string>> = { ADD: "เพิ่มการลงเวลาที่ขาด", CHANGE: "แก้เวลาที่ลงไว้", VOID: "ยกเลิกการลงเวลา" };
 
@@ -81,15 +82,15 @@ const correctionsCreate = defineHrOp({
     target: async (c) => {
       const e = await employeeLite(c.ctx, String(c.input.employeeId));
       if (!e) return { ok: false, gone: true };
-      const punch = c.input.attendanceId ? await punchLite(c.ctx, e.id, String(c.input.attendanceId)) : null;
-      const at = c.input.at ? bkkAt(String(c.input.at)) : (punch?.at ?? new Date());
-      if (!coversEmployeeOn(await hrOpViewer(c.actor), e, bkkDayKey(at))) return { ok: false };
+      const v = await hrOpViewer(c.actor);
+      const punch = c.input.attendanceId ? await punchFor(c.ctx, v, e.id, String(c.input.attendanceId), dayOfAt(c.input.at)) : null;
+      if (!coversEmployeeOn(v, e, dayOfAt(c.input.at) ?? bkkDayKey(punch ? new Date(punch.at) : new Date()))) return { ok: false };
       if (c.input.attendanceId && !punch) return { ok: false, gone: true };
       return { ok: true, label: employeeLabel(e) };
     },
     card: async (i, c) => {
       const e = await employeeLite(c.ctx, String(i.employeeId));
-      const p = i.attendanceId ? await punchLite(c.ctx, String(i.employeeId), String(i.attendanceId)) : null;
+      const p = i.attendanceId ? await punchFor(c.ctx, await hrOpViewer(c.actor), String(i.employeeId), String(i.attendanceId), dayOfAt(i.at)) : null;
       const was = p ? formatThaiDateTimeFull(p.at) : null;
       return [
         line("employeeId", "พนักงาน", employeeLabel(e)),
