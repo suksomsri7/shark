@@ -118,11 +118,23 @@ const SAMPLE: Record<string, unknown> = {
   period: "2026-11",
   taxYear: 2026,
   year: 2026,
+  // HRAPI-5 ▸ ช่องของ op ค่าตั้ง (ตัวอย่างต้องส่งได้จริง)
+  date: "2026-12-31",
+  name: "Morning",
+  startMin: 480,
+  endMin: 1020,
+  digestAt: "17:30",
+  splhSatang: 65000,
+  targetTenths: 280,
+  monthlyCap: 200,
+  unitId: "unit_123",
 };
 function sampleValue(name: string, schema: JsonSchema): unknown {
   if (SAMPLE[name] !== undefined) return SAMPLE[name];
   if (Array.isArray(schema.enum) && schema.enum.length > 0) return schema.enum[0];
   const t = typeof schema.type === "string" ? schema.type : "string";
+  // HRAPI-5 ▸ ช่องที่เป็น object: ใส่ช่องย่อยที่บังคับ ◂
+  if (t === "object" && isRecord(schema.properties)) return Object.fromEntries(Object.entries(schema.properties).map(([k, v]) => [k, sampleValue(k, isRecord(v) ? v : {})]));
   if (t === "integer" || t === "number") return 1;
   if (t === "boolean") return true;
   return `example-${name}`;
@@ -157,6 +169,9 @@ function curlExample(op: HrApiOp, operation: OpenApiOperation): string[] {
     const required = new Set(Array.isArray(body?.required) ? (body!.required as unknown[]).filter((r): r is string => typeof r === "string") : []);
     const sample: Record<string, unknown> = {};
     for (const [name, raw] of Object.entries(isRecord(body?.properties) ? (body!.properties as Record<string, unknown>) : {})) if (required.has(name) || name === "policyId") sample[name] = sampleValue(name, isRecord(raw) ? raw : {});
+    // HRAPI-5 ▸ PATCH ไม่มีช่องบังคับแต่ต้องส่งอย่างน้อย 1 ช่อง ⇒ ตัวอย่าง = ช่องแรก ◂
+    const first = Object.entries(isRecord(body?.properties) ? (body!.properties as Record<string, unknown>) : {})[0];
+    if (op.method === "PATCH" && !Object.keys(sample).length && first) sample[first[0]] = sampleValue(first[0], isRecord(first[1]) ? first[1] : {});
     lines.push(`  -d '${JSON.stringify(sample)}'`);
   }
   return lines;
