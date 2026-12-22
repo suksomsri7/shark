@@ -122,6 +122,8 @@ export default function ChatScreen() {
         );
       } catch (e) {
         setError(apiErrorText(e));
+        // โหลดข้อความพลาด ⇒ ไม่ทิ้งคนไว้กับจอที่พิมพ์ไม่ได้ · ห้องดูอย่างเดียวที่รู้จากรหัส/ลิงก์ยังซ่อนช่องพิมพ์ · ห้องของแอปที่เชื่อม เซิร์ฟเวอร์ปฏิเสธการส่ง (409) อยู่แล้ว
+        setAccessKnown(true);
       } finally {
         setLoading(false);
       }
