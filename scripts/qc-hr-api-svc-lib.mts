@@ -56,7 +56,7 @@ export function norm(v: unknown, labels: Map<string, string>): string {
     if (x instanceof Date) return TIME_KEY.test(key) ? "<t>" : x.toISOString();
     if (typeof x === "bigint") return Number(x);
     if (typeof x === "string") return TIME_KEY.test(key) && /^\d{4}-/.test(x) ? "<t>" : s(x);
-    if (Array.isArray(x)) return x.map((y) => walk(y));
+    if (Array.isArray(x)) { const y = x.map((z) => walk(z)); return key === "leaveIds" ? y.sort() : y; } // ORACLE-EDIT (HRAPI-24-FIX) ▸ hr.employee.offboard after.leaveIds = a set (lifecycle.ts reads it without orderBy) ◂
     if (x && typeof x === "object") {
       if (typeof (x as Any).toFixed === "function") return String(x);
       return Object.fromEntries(Object.entries(x).filter(([k]) => !DROP.has(k)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, y]) => [s(k), walk(y, k)]));

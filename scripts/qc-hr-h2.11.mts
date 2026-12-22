@@ -266,7 +266,7 @@ function runStatic(): void {
     const r = {
       leaveAs: callsOf("decideLeaveAs").join() === [F.inbox, "src/lib/modules/hr/leave-gated.ts"].join(), // ORACLE-EDIT (HRAPI-SVC) ▸ closed list + the API wrapper file (same viewer gate · qc-hr-api-svc) ◂
       adjAs: callsOf("decideAdjustmentAs").join() === F.inbox,
-      inbox: callsOf("decideInbox").filter((f) => f !== F.inbox).join() === F.acts,
+      inbox: callsOf("decideInbox").filter((f) => f !== F.inbox && f !== "src/lib/modules/hr/api/ops/requests-decide.ts").join() === F.acts, // ORACLE-EDIT (HRAPI-3) ▸ allowed list + the API op file (actor = hrOpViewer: the person who confirms · qc-hr-api-3) ◂
       actor: /const\s+(\w+)\s*=\s*hrViewerOf\(auth\)/.test(acts) && new RegExp(`decideInbox\\((?:\\{[^}]*\\}|[^,{]+),\\s*${/const\s+(\w+)\s*=\s*hrViewerOf\(auth\)/.exec(acts)?.[1] ?? "∅"}\\s*,`).test(acts),
     };
     ck("R2.8", r, "inbox-only callers · actor from session", `leaveAs=${callsOf("decideLeaveAs").join(",")} adjAs=${callsOf("decideAdjustmentAs").join(",")} inbox=${callsOf("decideInbox").join(",")}`);
