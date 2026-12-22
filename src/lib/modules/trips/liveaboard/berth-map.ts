@@ -307,7 +307,7 @@ export async function loadBerthMapVM(ctx: unknown, input: unknown, opts?: { canV
 
 export type BerthAvailability = {
   departureId: string;
-  cabins: { cabinId: string; code: string; cabinTypeId: string; cabinTypeName: unknown; sellPerBerth: boolean; berths: { unitId: string; code: string; bedKind: string; available: boolean }[] }[];
+  cabins: { cabinId: string; code: string; cabinTypeId: string; cabinTypeName: unknown; sellPerBerth: boolean; berths: { unitId: string; code: string; bedKind: string; available: boolean; sellable: boolean /* TRIPS L1.5a2 ▸ M8: ผังเปิดขายเตียงนี้ (VesselBerth.sellable) ◂ */ }[] }[];
 };
 /**
  * รูปสาธารณะของที่ว่างระดับเตียง (§3.11) — ว่าง/ไม่ว่าง + ประเภท + sellPerBerth · ไม่มี hold/การจอง/ผู้ถือ · ผู้กระทำ PUBLIC/AGENT เห็นเฉพาะสินค้า ACTIVE
@@ -334,7 +334,7 @@ export async function berthAvailability(ctx: unknown, input: unknown): Promise<{
         cabinTypeId: cb.cabinTypeId,
         cabinTypeName: cb.typeName,
         sellPerBerth: cb.sellPerBerth,
-        berths: (byCabin.get(cb.id) ?? []).map((u) => ({ unitId: u.id, code: u.code, bedKind: u.bedKind, available: u.status === "FREE" })),
+        berths: (byCabin.get(cb.id) ?? []).map((u) => ({ unitId: u.id, code: u.code, bedKind: u.bedKind, available: u.status === "FREE", sellable: u.sellable === true })),
       })),
     },
   };

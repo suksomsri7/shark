@@ -148,6 +148,10 @@ export function bookPublicRef(secret: string, tenantId: string, kind: "product" 
   }
   return out;
 }
+/** TRIPS L1.5a2 ▸ ref เคบินของหน้าเรือ = bookPublicRef ชนิด "cabin" ของ `${departureId}:${cabinId}` (ผูกร้าน + รอบ) — สูตรเดียวของทุกที่ (ถือ · VM · ลิงก์ถือใหม่) ◂ */
+export function bookCabinRef(secret: string, tenantId: string, departureId: string, cabinId: string): string {
+  return bookPublicRef(secret, tenantId, "cabin", `${departureId}:${cabinId}`);
+}
 /** ตัวอ้างรอบ `t` ของรอบ (ไม่มีกุญแจ ⇒ null — รอบนั้นเลือกด้วยลิงก์ไม่ได้) */
 export function bookSlotToken(tenantId: string, departureId: string): string | null {
   const secret = process.env.SESSION_SECRET;
