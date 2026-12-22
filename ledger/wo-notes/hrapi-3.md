@@ -56,7 +56,7 @@ op ทำเหมือนกัน: เครื่องมือ = ไม่
 6. 🟡 `lifecycle.ts` `lvNow` ไม่มี `orderBy` (ทำให้ api-svc แดงเป็นครั้งคราว)
 
 ## 7. ผล
-รอบสุดท้ายหลังมติ (head โค้ดสุดท้าย): <!--FINAL-->
+รอบสุดท้ายหลังมติ (c48dc0b7d = โค้ดสุดท้าย): qc-hr-api-3 69/69 · api-0 27/27 · api-0b 25/25 · fitness 63/63 · typecheck (studio) `head=c48dc0b7d` rc=0 errors=0 (รวม 3 รอบ: รอบแรก 1 error แก้แล้ว · รอบสามตามคำสั่งผู้คุม)
 รอบก่อนมติ (f2f3d7cd3 / e27c572e5) ไม่ได้รันซ้ำตามที่ผู้คุมสั่ง: api-svc 396/396 (3 ข้อ offboard ของรอบฐานหายเอง) · h4.8 48/48 · h4.3 43/43 · fitness:hr 9/9 · qc-ai-skills / qc-ai-proposals exit 0 · h2.1 90/90 · h2.2 60/60 · h2.3 79/79 · h2.5 79/79 · h2.7 94/94 · h2.9 58/58 · h0.3 37/37 · qc-mcp-platform 75/76 แล้ว 76/76 เมื่อรันซ้ำ
 - 🔴 **แดงเพราะใบนี้ 3 ข้อ — static ทั้งหมด ไม่ได้แก้ข้อสอบเอง รอผู้คุม**:
   - `qc-hr-h2.11` R2.8 (69/70): `decideInbox` เรียกได้จาก inbox-actions.ts เท่านั้น → เพิ่ม `hr/api/ops/requests-decide.ts`
