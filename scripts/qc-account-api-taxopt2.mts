@@ -281,6 +281,69 @@ try {
   // N10: test id ของ op
   const gops: Any = await import("@/lib/modules/member/api/ops/giftcards" as string);
   chk("TAXOPT2-M10", "N10: giftcards.preRegVat มี test id ของตัวเอง (M2.6-S20.1 = ข้อ REST ของชุดนี้) ไม่ยืม M2.10-S1.1", (gops.GIFTCARDS_OPS as Any[]).find((o) => o.id === "giftcards.preRegVat")?.test === "M2.6-S20.1", "M2.6-S20.1", (gops.GIFTCARDS_OPS as Any[]).find((o) => o.id === "giftcards.preRegVat")?.test);
+
+  // ═══ INTEGRATION 2 — เครื่องมือ TAXOPT2 ทาง OAuth ของ Leka MCP (/api/v1/mcp) ═══
+  //   คีย์ API: A6 (/api/v1/account/mcp) + M5 (/api/v1/mcp) ข้างบน · ที่นี่ = โทเคน OAuth ของคน: ขอบเขต (leka:read / leka:propose) · ระบบที่เลือกต่อการเชื่อม · เขียน = ข้อเสนอ
+  console.log("\n── O เครื่องมือ TAXOPT2 ทาง OAuth (Leka MCP) ──");
+  const ocfg: Any = await import("@/lib/oauth/config" as string);
+  if (!ocfg.oauthOrigin().ok) process.env.LEKA_OAUTH_ORIGIN = "http://127.0.0.1:3217";
+  const oo = ocfg.oauthOrigin();
+  const otok: Any = await import("@/lib/oauth/tokens" as string);
+  const oskill: Any = await import("@/lib/oauth/skill-choice" as string);
+  const choices = await oskill.skillChoicesFor(owner.id, tid);
+  const allSkills: string[] = (choices?.skills ?? []).map((x: Any) => x.id);
+  const T3 = ["account_set_vat_rounding", "member_giftcards_settings_set", "member_giftcards_prereg_vat"];
+  const connectOAuth = async (scope: string, skills: string[] | null) => {
+    const g = await prisma.mcpOAuthGrant.create({ data: { tenantId: tid, userId: owner.id, clientId: `lkc_qc_taxopt2_${tag}`, clientName: "QC TAXOPT2", redirectHost: "localhost", scope, resource: ocfg.mcpResource(oo.origin), ...(skills ? { skills } : {}) } });
+    const t = await otok.issueTokens(prisma, { grantId: g.id, tenantId: tid, clientId: g.clientId, scope, resource: g.resource, grantCreatedAt: g.createdAt });
+    return { rawKey: t.access_token as string, id: `oauth-${g.id}`, grantId: g.id as string };
+  };
+  const oList = async (k: Any) => new Set<string>(((await mcp(lekaMcp, `${oo.origin}/api/v1/mcp`, k, "tools/list")).json?.result?.tools ?? []).map((t: Any) => t.name));
+  const oCall = (k: Any, name: string, args: Any) => mcp(lekaMcp, `${oo.origin}/api/v1/mcp`, k, "tools/call", { name, arguments: args });
+  const kFull = await connectOAuth(ocfg.SCOPE_FULL, allSkills);
+  const kRead = await connectOAuth(ocfg.SCOPE_READ, allSkills);
+  const memberOnly = allSkills.filter((x) => x === "members" || x.startsWith("members_"));
+  const accountOnly = allSkills.filter((x) => oskill.isAccountSkill(x));
+  const kMemOnly = await connectOAuth(ocfg.SCOPE_FULL, memberOnly);
+  const kAccOnly = await connectOAuth(ocfg.SCOPE_FULL, accountOnly);
+  const [lFull, lRead, lMem, lAcc] = [await oList(kFull), await oList(kRead), await oList(kMemOnly), await oList(kAccOnly)];
+  chk("TAXOPT2-O1", "OAuth (อ่าน + เสนอ · ทุกระบบ): tools/list ของ /api/v1/mcp มีเครื่องมือ TAXOPT2 ครบ 3 ตัว · ขอบเขต leka:read = ไม่มีทั้ง 3 (เป็นเครื่องมือเขียน)", all({
+    origin: oo.ok === true,
+    skills: memberOnly.length > 0 && accountOnly.length > 0,
+    full: T3.every((n) => lFull.has(n)),
+    readOnly: lRead.size > 0 && T3.every((n) => !lRead.has(n)),
+  }), "listed", { o: oo, allSkills, full: T3.map((n) => lFull.has(n)), read: T3.map((n) => lRead.has(n)), nRead: lRead.size });
+  chk("TAXOPT2-O2", "OAuth ระบบที่เลือกต่อการเชื่อม: เลือกเฉพาะสมาชิก = มีเครื่องมือบัตรกำนัล 2 ตัว ไม่มี account_set_vat_rounding · เลือกเฉพาะบัญชี = กลับกัน", all({
+    memOnly: lMem.has("member_giftcards_settings_set") && lMem.has("member_giftcards_prereg_vat") && !lMem.has("account_set_vat_rounding"),
+    accOnly: lAcc.has("account_set_vat_rounding") && !lAcc.has("member_giftcards_settings_set") && !lAcc.has("member_giftcards_prereg_vat"),
+  }), "per-connection systems", { memberOnly, accountOnly, mem: T3.map((n) => lMem.has(n)), acc: T3.map((n) => lAcc.has(n)) });
+  const vrO = await vr();
+  const gsO = await G.getSettings(gctx);
+  await prisma.giftCard.update({ where: { id: cards[2].giftCardId }, data: { preRegUseVat: null, preRegDecidedAt: null, preRegDecidedById: null, preRegDecisionReason: null } });
+  const nProp0 = await prisma.aiProposal.count({ where: { tenantId: tid } });
+  const rdCalls = [await oCall(kRead, "account_set_vat_rounding", { vatRounding: vrO === "LINE" ? "DOCUMENT" : "LINE" }), await oCall(kRead, "member_giftcards_settings_set", { expiryMonths: 30 }), await oCall(kRead, "member_giftcards_prereg_vat", { number: cards[2].number, decision: "NO_VAT", reason: "ผ่าน OAuth อ่านอย่างเดียว" })];
+  const xCalls = [await oCall(kMemOnly, "account_set_vat_rounding", { vatRounding: vrO === "LINE" ? "DOCUMENT" : "LINE" }), await oCall(kAccOnly, "member_giftcards_settings_set", { expiryMonths: 30 })];
+  const nProp1 = await prisma.aiProposal.count({ where: { tenantId: tid } });
+  const refusedO = (r: Any) => r.json?.result?.isError === true || typeof r.json?.error?.code === "number";
+  chk("TAXOPT2-O3", "OAuth: เรียกเขียนด้วยขอบเขต leka:read ⇒ insufficient_scope ทั้ง 3 ตัว · เรียกเครื่องมือของระบบที่การเชื่อมนั้นไม่ได้เลือก ⇒ ปฏิเสธ · ไม่มีข้อเสนอเกิด · ค่าไม่เปลี่ยน", all({
+    readScope: rdCalls.every((r) => r.json?.result?.structuredContent?.error?.code === "insufficient_scope"),
+    notChosen: xCalls.every((r) => refusedO(r)),
+    noProposal: nProp1 === nProp0,
+    same: (await vr()) === vrO && (await G.getSettings(gctx)).expiryMonths === gsO.expiryMonths && (await prisma.giftCard.findUnique({ where: { id: cards[2].giftCardId } }))?.preRegUseVat === null,
+  }), "refused", { rd: rdCalls.map((r) => r.json?.result?.structuredContent?.error?.code ?? r.json?.error), x: xCalls.map((r) => JSON.stringify(r.json).slice(0, 200)), nProp0, nProp1 });
+  const wCalls = [await oCall(kFull, "account_set_vat_rounding", { vatRounding: vrO === "LINE" ? "DOCUMENT" : "LINE" }), await oCall(kFull, "member_giftcards_settings_set", { expiryMonths: 30 }), await oCall(kFull, "member_giftcards_prereg_vat", { number: cards[2].number, decision: "NO_VAT", reason: "ผ่าน OAuth ของเจ้าของ" })];
+  const pids = wCalls.map((r) => r.json?.result?.structuredContent?.proposalId as string | undefined);
+  const props = await prisma.aiProposal.findMany({ where: { id: { in: pids.filter((x): x is string => !!x) } } });
+  const grantFull = await prisma.mcpOAuthGrant.findUnique({ where: { id: kFull.grantId } });
+  const stillSame = (await vr()) === vrO && (await G.getSettings(gctx)).expiryMonths === gsO.expiryMonths && (await prisma.giftCard.findUnique({ where: { id: cards[2].giftCardId } }))?.preRegUseVat === null;
+  const eO = props.length === 3 ? await exec(props.find((x: Any) => x.kind === "member.giftcards.preRegVat" || /preRegVat/.test(x.kind))?.id ?? props[2]!.id) : { ok: false };
+  chk("TAXOPT2-O4", "OAuth (อ่าน + เสนอ): เรียกทั้ง 3 ตัว ⇒ ข้อเสนอ PENDING ในห้องของคนที่เชื่อม (u~<userId>~ · ผูกกับการเชื่อม) · ยังไม่มีอะไรเปลี่ยน · เจ้าของกดยืนยันข้อเสนอการเลือก VAT ⇒ มีผล (ผู้รับผิดชอบ = คนกดยืนยัน)", all({
+    three: props.length === 3 && props.every((x: Any) => x.status === "PENDING" && String(x.conversationId).startsWith(`u~${owner.id}~`)),
+    room: !!grantFull?.conversationId && props.every((x: Any) => x.conversationId === grantFull.conversationId),
+    card: props.some((x: Any) => /ขายเมื่อ \d/.test(x.summary ?? "")) && props.some((x: Any) => /อายุบัตร: \d+ เดือน → 30 เดือน/.test(x.summary ?? "")),
+    notApplied: stillSame,
+    confirmed: eO.ok === true && (await prisma.giftCard.findUnique({ where: { id: cards[2].giftCardId } }))?.preRegUseVat === "NO_VAT" && (await prisma.giftCard.findUnique({ where: { id: cards[2].giftCardId } }))?.preRegDecidedById === owner.id,
+  }), "proposals", { pids, kinds: props.map((x: Any) => [x.kind, x.status, x.summary?.slice(0, 120)]), calls: wCalls.map((r) => JSON.stringify(r.json).slice(0, 220)), eO });
 } catch (e) {
   chk("FATAL", "ชุดทดสอบล้มกลางทาง", false, "no throw", e instanceof Error ? `${e.message}\n${e.stack?.split("\n").slice(0, 6).join("\n")}` : String(e));
 } finally {
