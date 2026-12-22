@@ -43,10 +43,10 @@
       "bundleDesc": {
         "hr-read": "Staff list, roster, attendance, leave (no pay data)",
         "hr-leave": "Read only, plus filing leave for employees (always waits for normal approval)",
-        "hr-operate": "File leave, plus write the roster, file time corrections, overtime and shift swaps, and approve or reject those requests and leave (no pay data)",
-        "hr-admin": "Day-to-day work, plus add and edit employees and change HR settings (no pay data)",
+        "hr-operate": "File leave, plus write the draft roster, file overtime and cancel waiting requests directly. Publishing the roster, correcting time, clocking someone in or out, and approving or rejecting requests are only proposed — a person in the shop must confirm (no pay data)",
+        "hr-admin": "Day-to-day work, plus add employees, edit their basic record and change general HR settings directly. Anything that affects pay or access — leave types, holidays, overtime and lateness rules, fixed schedules, ending employment, clearing a PIN, revoking a key — is only proposed for a person in the shop to confirm (no pay data)",
         "hr-payroll-read": "Read only, plus payslips and pay reports (every read is logged)",
-        "hr-payroll-manage": "Read pay data, plus download files that already exist and propose payroll work — a person in the shop must confirm every proposal before it takes effect"
+        "hr-payroll-manage": "Read pay data, plus payroll runs, additions and deductions, and the lists of files and filings already made (lists only, the files cannot be downloaded yet). Payroll work is only proposed — a person in the shop must confirm every proposal before it takes effect"
       },
       "ttl": "Key lifetime",
       "days": "{n} days",

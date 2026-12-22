@@ -18,7 +18,7 @@ import { useKeyboardTop } from "@/src/lib/keyboard-top";
 import { useT } from "@/src/i18n";
 import { glassStyle, shadow, useTheme } from "@/src/theme/index";
 import { radii, size, spacing, type as T } from "@/src/theme/tokens";
-import { kindLabel, originText } from "./labels";
+import { isNeutralTwoStep, kindLabel, originText } from "./labels";
 import { sysColor, sysShortKey } from "./sys";
 
 export type FullCardState = "loading" | "ready" | "error" | "gone" | "partial";
@@ -151,7 +151,8 @@ export function FullCardSheet({
   const long = state !== "ready" || tight || textNeedsFullCard(text);
   // แผน: ชื่อแผนยาวได้ (ผู้ช่วยภายนอกตั้งเอง) ⇒ อยู่เต็ม ๆ เป็นบรรทัดแรกของเนื้อหา · หัวใบบอกแค่ว่าเป็นแผน
   const title = item.type === "plan" ? (item.steps.length > 0 ? t("sec.room.ap.plan", { n: item.steps.length }) : t("sec.inbox.plan")) : kindLabel(t, item.kind, item.module, item.kindLabel);
-  const lead = mode === "confirm" ? t("sec.room.c2.body") : t("sec.inbox.detail.hint");
+  const neutral = item.type === "proposal" && isNeutralTwoStep(item.kind);
+  const lead = mode === "confirm" ? (neutral ? t("sec.room.c2.bodyNeutral", { job: title }) : t("sec.room.c2.body")) : t("sec.inbox.detail.hint");
   const problem = state === "error" ? t("sec.room.ap.err") : state === "gone" ? t("sec.inbox.detail.gone") : state === "partial" ? t("sec.full.partial") : state === "ready" && !shown ? t("sec.full.partial") : null;
   const off = busy || !item.canApprove || dead || !read;
   const okLabel =

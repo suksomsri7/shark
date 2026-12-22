@@ -541,7 +541,7 @@ const SKILL_TABLE: Skill[] = [
     // HR H4.3 ▸ + 6 เครื่องมือ (อ่าน 4 · เสนอ 2) · ข้อเสนอต้องมีคนยืนยัน ◂
     // HR H4.9 ▸ summary ต้องเป็นอังกฤษล้วน (qc-ai-skills SK-4.2) — "(ข้อเสนอต้องมีคนยืนยัน)" → "(proposals need a human to confirm)" ◂
     // HRAPI-SYNC ▸ สั้นลงตามเพดานสารบัญของ main (1,500 ตัว) — รายละเอียดของแต่ละเครื่องมืออยู่ใน description ◂
-    summary: "Staff: employee list and records (add, edit, end), probation, reports, who is on today, lateness, labour cost, leave balances.",
+    summary: "Staff: employee records, probation, reports, who is on today, lateness, labour cost, leave balances.",
     tools: ["pending_leaves", "hr_who_is_on_today", "hr_late_report", "hr_labor_percent", "hr_leave_balance", "hr_draft_roster", "hr_flag_pattern",
       // HRAPI-0 ▸ จากทะเบียน op ของ REST HR — รายชื่อต้องตรงกับ `tool.skill` ของ op เป๊ะ (assertSkillRegistryComplete · fitness F13.27) ◂
       "hr_units_list", "hr_employees_list", "hr_employees_get", "hr_reports_get",
@@ -571,7 +571,7 @@ const SKILL_TABLE: Skill[] = [
       "hr_roster_publish", "hr_attendance_clock_for", "hr_attendance_recompute",
     ],
     systems: ["HR"],
-    keywords: "shifts, attendance, leave, overtime",
+    keywords: "shifts, attendance, leave, OT",
     listed: false,
   },
   {
@@ -586,7 +586,7 @@ const SKILL_TABLE: Skill[] = [
       "hr_bank_files_list", "hr_filings_list", "hr_tax_certs_summary", "hr_salary_certs_list", "hr_opening_ytd_list",
     ],
     systems: ["HR"],
-    keywords: "payslips, salaries, payroll runs",
+    keywords: "payslips, salaries, runs",
     listed: false,
   },
   {
@@ -603,16 +603,16 @@ const SKILL_TABLE: Skill[] = [
       "hr_api_keys_list", "hr_api_keys_revoke", // HRAPI-4 ◂
     ],
     systems: ["HR"],
-    keywords: "holidays, leave types, policies",
+    keywords: "holidays, leave types, rules",
     listed: false,
   },
   {
     id: "hr_self",
     label: "งานบุคคล: ของฉัน",
-    summary: "HR self-service of the signed-in employee: own shifts, attendance, leave, requests and payslips.",
+    summary: "My HR: self-service of the signed-in employee - own shifts, attendance, leave, requests and payslips.",
     tools: [],
     systems: ["HR"],
-    keywords: "my shifts, my leave, my payslips",
+    keywords: "my shifts, leave, payslips",
     listed: false,
   },
   {

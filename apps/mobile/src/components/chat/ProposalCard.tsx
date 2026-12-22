@@ -7,6 +7,7 @@ import { C, R, S } from "@/src/theme";
 import { useBrand } from "@/src/lib/brand";
 import { useT } from "@/src/i18n";
 import type { Origin } from "@/src/api/secretary";
+import { isNeutralTwoStep } from "@/src/components/secretary/labels";
 
 export type ProposalView = {
   id: string;
@@ -62,7 +63,7 @@ export function ProposalCard({
   return (
     <View style={[styles.card, { borderColor: destructive ? C.danger : brand.accent }]}>
       <Text style={[styles.head, { color: destructive ? C.danger : C.textDim }]}>
-        {destructive ? "ผู้ช่วยขอยืนยันการลบ/ยกเลิกถาวร" : "ผู้ช่วยขอยืนยันก่อนทำ"}
+        {destructive ? (isNeutralTwoStep(proposal.kind) ? `ผู้ช่วยขอยืนยันสองชั้น${proposal.kindLabel ? `: ${proposal.kindLabel}` : ""}` : "ผู้ช่วยขอยืนยันการลบ/ยกเลิกถาวร") : "ผู้ช่วยขอยืนยันก่อนทำ"}
       </Text>
       {long ? (
         <Pressable testID="chat-approval-open" accessibilityRole="button" onPress={onOpen}>

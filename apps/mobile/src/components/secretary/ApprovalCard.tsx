@@ -27,7 +27,7 @@ import { EditSheet, editableFields, fieldLabel, hasFieldLabel } from "./EditShee
 import { RejectSheet, type RejectChoice } from "./RejectSheet";
 import { StepList } from "./StepCard";
 import { CHAT_SIGNATURE_KIND, FullCardSheet, type FullCardState } from "./FullCardSheet";
-import { kindLabel, originText } from "./labels";
+import { isNeutralTwoStep, kindLabel, originText } from "./labels";
 import { sysColor, sysShortKey } from "./sys";
 
 export type ApprovalActions = {
@@ -73,7 +73,7 @@ const errText = (e: unknown, fallback: string) => (e instanceof ApiError && e.de
 /** สถานะที่แปลว่ารายการเปลี่ยนไปแล้ว (ไม่พบ/ไม่ PENDING/หมดอายุ) ⇒ โหลดใหม่ */
 const stale = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 409 || e.status === 410);
 /** ข้อความกลางของ executeProposal ตอนขอยืนยันครั้งที่ 2 — ซ้ำกับหัวชีตแล้ว ไม่ต้องแสดง */
-const GENERIC_2X_NOTE = "ต้องยืนยันอีกครั้งเพื่อดำเนินการที่ลบข้อมูลถาวร";
+const GENERIC_2X_NOTES: ReadonlySet<string> = new Set(["ต้องยืนยันอีกครั้งเพื่อดำเนินการที่ลบข้อมูลถาวร", "ต้องยืนยันอีกครั้งเพื่อดำเนินการ"]);
 
 /** การ์ดยาวในห้อง: ย่อเท่านี้บรรทัด แล้วแตะเพื่อเปิดใบเต็ม (อนุมัติได้จากใบเต็มเท่านั้น) */
 const LONG_PREVIEW_LINES = 8;
@@ -167,7 +167,7 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
         if (!r.ok && r.needsSecondConfirm && !confirm2x) {
           readSeq.current++;
           Keyboard.dismiss();
-          setOpen({ kind: "confirm2x", item, note: r.note && r.note !== GENERIC_2X_NOTE ? r.note : null });
+          setOpen({ kind: "confirm2x", item, note: r.note && !GENERIC_2X_NOTES.has(r.note) ? r.note : null });
           return;
         }
         if (!r.ok && r.needsFullView && !seen) {
@@ -376,7 +376,7 @@ function tagOf(t: ReturnType<typeof useT>, item: ApprovalItem, approver: string 
     if (item.customerFacing) cls.push(t("sec.room.ap.cls.customer"));
     if (item.piiExport) cls.push(t("sec.room.ap.cls.pii"));
   }
-  if (item.destructive) cls.push(t("sec.room.ap.cls.destructive"));
+  if (item.destructive) cls.push(t(item.type === "proposal" && isNeutralTwoStep(item.kind) ? "sec.room.ap.cls.twoStep" : "sec.room.ap.cls.destructive"));
   const parts = [approver ? t("sec.room.ap.pendingBy", { who: approver }) : t("sec.room.ap.pending"), ...(cls.length ? [cls.join(" + ")] : []), ...(item.type === "proposal" && item.edited ? [t("sec.room.ap.edited")] : [])];
   return parts.join(" · ");
 }

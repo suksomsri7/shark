@@ -15,6 +15,9 @@ export function kindLabel(t: ReturnType<typeof useT>, kind: string, module: stri
   return t("sec.kind.fallback", { sys: sysName(t, module) });
 }
 
+/** งานบุคคล (`hr.*`) ที่ยืนยันสองชั้น ไม่ใช่การลบ/ย้อนกลับไม่ได้เสมอ (อนุมัติใบลา เผยแพร่กะ แก้ค่าตั้ง …) ⇒ ใช้ถ้อยคำกลาง + ชื่องาน */
+export const isNeutralTwoStep = (kind: string | null | undefined): boolean => typeof kind === "string" && kind.startsWith("hr.");
+
 /** ป้ายที่มาของรายการ: คีย์ API / แอปที่เชื่อม OAuth = "จากผู้ช่วยภายนอก · <ชื่อ>" (แปลตามภาษา) · ชนิดอื่น = ป้ายของเซิร์ฟเวอร์ · ไม่มี = null */
 export function originText(t: ReturnType<typeof useT>, o: Origin | null | undefined): string | null {
   if (!o) return null;
