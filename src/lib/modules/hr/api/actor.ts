@@ -8,7 +8,8 @@
 // ผู้ดูที่ส่งให้บริการ:
 //   `hrOpViewer(actor)`   สมาชิกภาพจริง: คีย์ = เจ้าของร้านผู้ออก · คน = คนนั้น — **งานเขียนทุกตัว + ตัวอ่านใหม่** (ผลต้องผ่าน serializer แบบ allow-list เสมอ)
 //   `hrOpUserId(actor)`   User.id จริงของคนนั้น (คอลัมน์ …ById ไม่มี FK ในฐาน แต่ห้ามใส่ "apikey:…" — ประวัติต้องชี้คนจริง)
-//   `hrReadViewer(actor)` ตัวอ่าน 10 ตัวของ H4.8 ที่ตัดสินจาก "ผู้ดูที่ส่งมา": คน = คนนั้น (สาขา/เงินเดือนเท่าหน้าจอ) · คีย์ = ผู้ดูสังเคราะห์เดิม
+//   `hrSelfEmployee(actor)` พนักงานที่บัญชีนี้ผูกอยู่ในระบบนี้ (op ของตัวพนักงานเอง) · `hrExpected(actor)` ยอดที่คนเห็นตอนกด (basis แบบ object)
+//   `hrReadViewer(actor)` 🔴 เฉพาะ op ของ H4.8 (H48_READ_OPS — op อื่นเรียก = โยน) · ตัวอ่าน 10 ตัวของ H4.8 ที่ตัดสินจาก "ผู้ดูที่ส่งมา": คน = คนนั้น (สาขา/เงินเดือนเท่าหน้าจอ) · คีย์ = ผู้ดูสังเคราะห์เดิม
 //      `{ role: "STAFF", unitAccess: ["*"], permissions: scope ของคีย์ (ตัด hr.payroll.read), userId: "apikey:<keyId>" }`
 //      (คงไว้เพื่อให้คำตอบ REST เดิมไม่เปลี่ยน และไม่เห็นข้อมูลอ่อนไหวแม้ก่อนถึง serializer) · ห้ามใช้กับงานเขียน
 // 🔴 คีย์ที่ไม่ได้ผูกระบบ HR นี้ (คีย์กลาง · คีย์ของระบบอื่น) ได้ actor ที่ `can()` เป็นเท็จทุกตัว ⇒ แกนตอบ 403 scope_missing
@@ -18,6 +19,7 @@ import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { tenantDb } from "@/lib/core/db";
 import { listRemovedEmployees } from "../service";
 import { hrPersonCan, hrPersonCanOp, type HrApiOp, type HrViewer } from "./access";
+import { hrNotLinked } from "./http-errors";
 
 /** ข้อความไทยเมื่อคีย์ไม่มีสิทธิ์ทำ op ของระบบงานบุคคล */
 export const HR_DENY_TH = "คีย์นี้ไม่มีสิทธิ์ทำรายการนี้ในระบบงานบุคคล";
@@ -31,7 +33,10 @@ const NOT_ON_SYNTHETIC = new Set(["hr.payroll.read"]);
 export type HrWriteVerdict = { badContentType: boolean; poisonKey: string | null } | null;
 type ActorInput = { tenantId: string; systemId: string; keyId: string; keyName: string; scopes: string[]; createdById?: string | null; bound: boolean; write?: HrWriteVerdict; via?: "rest" | "tool" };
 type IssuerRow = { role: string; unitAccess: unknown; permissions: unknown } | null;
-type ActorExtra = { issuerId: string | null; bound: boolean; issuer?: Promise<IssuerRow>; write: HrWriteVerdict; via: "rest" | "tool"; person?: HrViewer };
+type ActorExtra = { issuerId: string | null; bound: boolean; issuer?: Promise<IssuerRow>; write: HrWriteVerdict; via: "rest" | "tool"; person?: HrViewer; opId?: string; expect?: HrExpect; expectRead?: boolean; self?: Promise<HrSelf | null> };
+type HrExpect = Readonly<Record<string, string | number | boolean | null>>;
+/** พนักงานของบัญชีนี้ */
+export type HrSelf = { employeeId: string; name: string; unitId: string | null };
 
 /** ข้อมูลที่แกนไม่มีช่องให้ (ผู้ออกคีย์ · ผูกระบบไหม) — ผูกกับ object ของ actor ต่อคำขอ */
 const EXTRA = new WeakMap<ApiActor, ActorExtra>();
@@ -108,8 +113,52 @@ export const hrPersonOf = (actor: ApiActor): HrViewer | null => EXTRA.get(actor)
 /** ผู้กระทำมีสิทธิ์นี้ไหม (คีย์ = scope ตรงตัวของคีย์ที่ผูกระบบนี้ · คน = ด่านหน้าจอ) — ใช้ตรวจซ้ำใน handler */
 export const hrCan = (actor: ApiActor, scope: string): boolean => actor.can(scope);
 
+/** op ที่กำลังทำ + ยอดที่คนเห็น (จาก payload ของข้อเสนอ) — เรียกจาก op.ts / tools.ts เท่านั้น */
+export function bindHrOp(actor: ApiActor, opId: string, expect?: HrExpect): void {
+  const x = EXTRA.get(actor);
+  if (!x) return;
+  x.opId = opId;
+  if (expect) x.expect = expect;
+}
+/**
+ * ค่าที่คนเห็นบนการ์ดตอนเสนอ (object ที่ `hr.basis` คืน) — ส่งให้บริการเทียบ **ในธุรกรรมเดียวกับการเขียน** (เช่น `expect` ของ approvePayrollRunAs)
+ *   ไม่มี (ไม่ได้มาจากข้อเสนอ) = โยน: งานที่ต้องเทียบยอด ห้ามเดินต่อโดยไม่มียอด
+ */
+export function hrExpected<T extends HrExpect = HrExpect>(actor: ApiActor): T {
+  const x = EXTRA.get(actor);
+  if (!x?.expect) throw new Error("hrExpected: ไม่มียอดจากข้อเสนอ");
+  x.expectRead = true;
+  return x.expect as T;
+}
+export const hrExpectedUnread = (actor: ApiActor): boolean => EXTRA.get(actor)?.expectRead !== true;
+
+/** พนักงานที่ยังทำงานอยู่ในระบบนี้ซึ่งผูกกับบัญชีของคนใน actor (อ่านครั้งเดียวต่อคำขอ) — คีย์/ไม่ผูก = 403 */
+export async function hrSelfEmployee(actor: ApiActor): Promise<HrSelf> {
+  const x = EXTRA.get(actor);
+  const uid = x?.person?.userId;
+  if (!x || !uid) throw hrNotLinked();
+  x.self ??= tenantDb({ tenantId: actor.tenantId, systemId: actor.systemId })
+    .hrEmployee.findMany({ where: { linkedUserId: uid, active: true }, orderBy: { createdAt: "asc" }, take: 5, select: { id: true, name: true, unitId: true, active: true, employmentStatus: true } })
+    .then((rows) => {
+      const e = rows.find((r) => !isEndedEmployee(r));
+      return e ? { employeeId: e.id, name: e.name, unitId: e.unitId } : null;
+    });
+  const self = await x.self;
+  if (!self) throw hrNotLinked();
+  return self;
+}
+/** ด่าน "บัญชีผูกกับพนักงาน" ของ op person (op.ts · tools.ts) */
+export async function assertHrSelf(actor: ApiActor): Promise<void> {
+  await hrSelfEmployee(actor);
+}
+
+/** op ที่ใช้ `hrReadViewer` ได้ (ของเดิม H4.8 — ห้ามเพิ่ม: ผู้ดูสังเคราะห์เห็นทุกสาขา) */
+export const H48_READ_OPS: ReadonlySet<string> = new Set(["units.list", "employees.list", "employees.get", "shifts.list", "roster.list", "attendance.day", "attendance.month", "leavePolicies.list", "leaves.list", "leaveBalances.list", "leaves.create"]);
+
 /** ผู้ดูของตัวอ่าน H4.8 แบบ "ตัดสินจากผู้ดูที่ส่งมา" (ดูหัวไฟล์) — คน = ตัวเขาเอง · คีย์ = ผู้ดูสังเคราะห์ */
 export function hrReadViewer(actor: ApiActor): HrViewer {
+  const opId = EXTRA.get(actor)?.opId;
+  if (!opId || !H48_READ_OPS.has(opId)) throw new Error(`hrReadViewer ใช้ได้เฉพาะ op เดิมของ H4.8 (${opId ?? "ไม่รู้ op"}) — ใช้ hrOpViewer`);
   const person = hrPersonOf(actor);
   if (person) return person;
   const bound = EXTRA.get(actor)?.bound === true;

@@ -3,21 +3,21 @@
 // ApiKeysCard.tsx — การ์ด "คีย์ API ของระบบงานบุคคล" ในหน้าตั้งค่า HR (ใบ H4.8 · brief R3 · มติ Q3 · O1)
 //   แสดงเฉพาะเจ้าของร้าน (หน้าเลือกแสดง · เซิร์ฟเวอร์ตรวจซ้ำทุกครั้งใน api/keys.ts)
 //   รายการคีย์ (ชื่อ · prefix · ชุดสิทธิ์ · ป้ายข้อมูลเงินเดือน · วันที่ · สถานะ · ปุ่มเพิกถอนพร้อมยืนยัน)
-//   ฟอร์มออกคีย์: ชื่อ · ชุดสิทธิ์ 6 แบบ (ค่าปริยาย = อ่านอย่างเดียว ไม่มีเงินเดือน) · อายุ 30/90/365/ไม่หมดอายุ ·
+//   ฟอร์มออกคีย์: ชื่อ · ชุดสิทธิ์ตาม HR_OFFERED_BUNDLES (ค่าปริยาย = อ่านอย่างเดียว ไม่มีเงินเดือน) · อายุ 30/90/365/ไม่หมดอายุ ·
 //     ชุดข้อมูลเงินเดือน ⇒ ช่องยินยอม (O1 "ข้อมูลเงินเดือนจะออกจากระบบ" — ปิดไว้ก่อน) + ห้ามไม่หมดอายุ
 //   สำเร็จ ⇒ คีย์ดิบแสดงครั้งเดียว (state ของการ์ดเท่านั้น · ไม่เก็บ · ไม่ log)
 // 🔴 ข้อความทั้งหมดผ่านคีย์ hr.apiKeys.* · คำปฏิเสธของเซิร์ฟเวอร์แสดงตามรหัส · ปุ่ม ≥ 44px · data-testid ตัวอักษรตรง
 import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { issueHrApiKeyAction, listHrApiKeysAction, revokeHrApiKeyAction } from "@/lib/modules/hr/api-key-actions";
+import { HR_ALL_BUNDLES, HR_OFFERED_BUNDLES, type HrBundleId } from "@/lib/modules/hr/api-bundles"; // HRAPI-0 ▸ N6: ฟอร์มแสดงเฉพาะชุดที่เปิดแล้ว · รายการคีย์รู้จักทุกชุด ◂
 import { formatShortDate } from "@/lib/ui/date";
 
 type ListOk = Extract<Awaited<ReturnType<typeof listHrApiKeysAction>>, { ok: true }>;
 type KeyRow = ListOk["keys"][number];
-const BUNDLES = ["hr-read", "hr-leave", "hr-operate", "hr-admin", "hr-payroll-read", "hr-payroll-manage"] as const; // HRAPI-0 ▸ ลำดับ: งานทั่วไปก่อน · เงินเดือน (ต้องยินยอม) ท้ายสุด ◂
 /** ชุดที่แตะข้อมูลเงินเดือน — ต้องติ๊กยินยอม + มีวันหมดอายุ (เซิร์ฟเวอร์ตรวจซ้ำ: HR_CONSENT_SCOPES) */
 const CONSENT_BUNDLES: readonly string[] = ["hr-payroll-read", "hr-payroll-manage"]; // HRAPI-0 ◂
-type BundleId = (typeof BUNDLES)[number];
+type BundleId = HrBundleId;
 const TTLS = [30, 90, 365, 0] as const;
 const btn = "btn btn-primary min-h-[44px] text-sm";
 const ghost = "btn btn-ghost min-h-[44px] text-sm";
@@ -111,7 +111,7 @@ export function ApiKeysCard({ systemId }: { systemId: string }) {
               <li key={k.id} className="flex flex-wrap items-center gap-2 py-2 text-xs" data-testid="hr-apikeys-row">
                 <b className="text-[13px]">{k.name}</b>
                 <span className="font-mono">{`${k.prefix}…`}</span>
-                <span>{t(`bundle.${BUNDLES.includes(k.bundle as BundleId) ? k.bundle : "custom"}`)}</span>
+                <span>{t(`bundle.${HR_ALL_BUNDLES.includes(k.bundle as BundleId) ? k.bundle : "custom"}`)}</span>
                 {k.pay && <span className="rounded border px-1 text-[color:var(--color-danger)]">{t("payBadge")}</span>}
                 <span className="text-[color:var(--color-muted)]">{t("created", { date: date(k.createdAt) })}</span>
                 <span className="text-[color:var(--color-muted)]">{k.expiresAt ? t("expires", { date: date(k.expiresAt) }) : t("noExpiry")}</span>
@@ -150,7 +150,7 @@ export function ApiKeysCard({ systemId }: { systemId: string }) {
         </label>
         <fieldset className="flex flex-col gap-1 text-xs">
           <legend>{t("bundleLabel")}</legend>
-          {BUNDLES.map((b) => (
+          {HR_OFFERED_BUNDLES.map((b) => (
             <label key={b} className="flex min-h-[44px] items-center gap-2">
               <input type="radio" name="bundle" value={b} checked={bundle === b} onChange={() => setBundle(b)} className="h-5 w-5 shrink-0" data-testid={`hr-apikeys-bundle-${b}`} />{/* HR VIS-5d ▸ ปุ่มเลือก 20 px (เดิม 13) ◂ */}
               <span>

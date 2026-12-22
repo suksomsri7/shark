@@ -609,6 +609,11 @@ const MODULE_DEFS: readonly ModuleDef[] = [
       "hr.settings.write": "คีย์ API: แก้ค่าตั้งของระบบงานบุคคล",
       "hr.payroll.write": "คีย์ API: เสนองานเงินเดือนให้คนยืนยัน (ทำเองไม่ได้)",
       "hr.files.read": "คีย์ API: ดาวน์โหลดไฟล์เงินเดือน ไฟล์โอน และแบบยื่นที่สร้างไว้แล้ว",
+      // HRAPI-0 รอบแก้ (F4) ▸ scope อ่านใหม่ของข้อมูลที่คีย์รุ่นเดิมไม่เคยเห็น · hr.self.use = op ของตัวพนักงานเอง (ไม่มีคีย์ใดถือได้) ◂
+      "hr.requests.read": "คีย์ API: อ่านคำขอแก้เวลา โอที และสลับกะ (ไม่มีเหตุผลที่พนักงานเขียน)",
+      "hr.settings.read": "คีย์ API: อ่านค่าตั้งของระบบงานบุคคล",
+      "hr.payrun.read": "คีย์ API: อ่านรอบเงินเดือน รายการปรับเงิน และค่าจ้างรายคนที่ยังไม่ออกสลิป",
+      "hr.self.use": "ของพนักงานแต่ละคนในแอปเท่านั้น (คีย์ API ใช้ไม่ได้)",
       "hr.attendance.clock": "ลงเวลาเข้า-ออกแทนพนักงาน",
       "hr.leave.request": "ยื่นใบลา",
       "hr.leave.read": "ดูข้อมูลการลาของทั้งร้าน",
@@ -975,6 +980,7 @@ export type PermissionModuleView = {
 export const API_KEY_ONLY_PERMISSIONS: ReadonlySet<string> = new Set([
   "hr.employee.read", "hr.roster.read", // HR H4.8 ◂
   "hr.roster.write", "hr.time.write", "hr.time.decide", "hr.employee.write", "hr.settings.write", "hr.payroll.write", "hr.files.read", // HRAPI-0 ◂
+  "hr.requests.read", "hr.settings.read", "hr.payrun.read", "hr.self.use", // HRAPI-0 รอบแก้ ◂
 ]);
 /** HR H4.8 ▸ คีย์นี้ให้ "คน" ได้ไหม (คีย์ของคีย์ API เท่านั้น = ไม่ได้) ◂ */
 export const isApiKeyOnlyPermission = (key: string): boolean => API_KEY_ONLY_PERMISSIONS.has(key); // HR H4.8 ◂
