@@ -11,7 +11,9 @@
 import { Prisma } from "@prisma/client";
 import { tenantDb } from "@/lib/core/db";
 import { effectiveLinkCommission } from "./agency-link-core";
+import { clawbackSplitOf } from "./close-core"; // TRIPS A2.5a1 ▸ แยกคอมฯ/VAT ของส่วนที่คืน (ตัวเดียวกับปิดทริป) ◂
 import { localToUtc, normalizeTimezone, utcToLocal } from "./departures-core";
+import { mulDivHalfUp } from "./money-math"; // TRIPS A2.5a1 ◂
 import { allotLeftOf } from "./quota"; // TRIPS A2.3a ▸ โควตาที่เหลือ (ตัวเดียวกับทางขาย) ◂
 
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -65,8 +67,20 @@ function periodOf(tz: string, now: Date, period: "MONTH" | "YEAR"): { from: Date
 }
 
 /**
+ * TRIPS A2.5a1 ▸ คอมฯ สุทธิ (ไม่รวม VAT) ของแถว NETTED ที่ไม่ VOID: EARNED ⇒ earnedSatang · อื่น ⇒ C − Cr — clawbackSatang ที่เก็บไว้รวม VAT ของคอมฯ แล้ว (Cr + Vcr)
+ * ห้ามลบออกจาก C ตรง ๆ · แยกไม่ได้ (ข้อมูลเก่าผิดรูป) ⇒ ตามสัดส่วน C / (C + Vc) · ไม่ต่ำกว่า 0 ◂
+ */
+function nettedCommissionOf(c: { status: string | null; C: number; Vc: number; S: number; earned: number | null }, payableSatang: number, passThroughSatang: number): number {
+  if (c.status === null) return 0;
+  if (c.status === "EARNED" && c.earned !== null) return c.earned;
+  const split = clawbackSplitOf({ C: c.C, Vc: c.Vc, S: c.S, base: payableSatang - passThroughSatang, payableSatang, passThroughSatang });
+  const back = split ? split.Cr : c.C + c.Vc > 0 ? mulDivHalfUp(c.S, c.C, c.C + c.Vc) : 0;
+  return Math.max(0, c.C - back);
+}
+
+/**
  * สรุปยอดของบัญชี (OWNER/ADMIN/ACCOUNTING = ทั้งบัญชี · SALES = agentUserId ตัวเอง) ตามวันสร้างการจองในช่วงเดือน/ปีนี้ของร้าน:
- * การจอง/คน/ยอดขาย = การจองที่ขายแล้ว (Σ snapshot.totals.payableSatang) ทั้งทางพอร์ทัลและลิงก์ · คอมฯ หักแล้ว = AgentCommission NETTED ไม่ VOID (คอมฯ − หักคืน) ·
+ * การจอง/คน/ยอดขาย = การจองที่ขายแล้ว (Σ snapshot.totals.payableSatang) ทั้งทางพอร์ทัลและลิงก์ · คอมฯ หักแล้ว = AgentCommission NETTED ไม่ VOID (คอมฯ − ส่วนที่คืน ไม่รวม VAT ทั้งคู่) ·
  * คอมฯ ลิงก์ = effectiveLinkCommission (สองบรรทัดไม่หักกลบ · A1.8 :167) · เดินทางแล้ว = คอมฯ หักแล้วของการจอง TRAVELLED/NO_SHOW (คอมฯ ลิงก์ "ถึงกำหนด" = หนี้ มติรอบ 2 ข้อ 11)
  */
 export async function agentSalesOf(q: AgentPortalReadQuery & { period?: "MONTH" | "YEAR" }): Promise<AgentSalesValue | null> {
@@ -76,20 +90,20 @@ export async function agentSalesOf(q: AgentPortalReadQuery & { period?: "MONTH" 
   const p = periodOf(s.tz, q.now, q.period === "YEAR" ? "YEAR" : "MONTH");
   const sales = s.agentUserId;
   const rows = await tenantDb({ tenantId: s.tenantId }).$queryRaw<{
-    status: string; isLink: boolean; payable: unknown; pt: unknown; clawbackRule: string | null; snapComm: unknown; pax: unknown; netted: unknown; payout: unknown; rcv: unknown; rcvPt: unknown; rfd: unknown; rfdPt: unknown;
+    status: string; isLink: boolean; payable: unknown; pt: unknown; clawbackRule: string | null; snapComm: unknown; pax: unknown; cStatus: string | null; cComm: unknown; cVat: unknown; cBack: unknown; cEarned: unknown; payout: unknown; rcv: unknown; rcvPt: unknown; rfd: unknown; rfdPt: unknown;
   }[]>`
     SELECT b."status", (b."agentAccountId" IS NULL) AS "isLink",
       b."policySnapshot"->'totals'->>'payableSatang' AS "payable", b."policySnapshot"->'totals'->>'passThroughSatang' AS "pt",
       b."policySnapshot"->'commission'->>'clawbackRule' AS "clawbackRule", b."policySnapshot"->'commission'->>'commissionSatang' AS "snapComm",
       (SELECT COALESCE(sum(i."qty"), 0)::int FROM "TripBookingItem" i WHERE i."bookingId" = b."id" AND i."tenantId" = b."tenantId" AND i."kind" = 'SEAT' AND i."active") AS "pax",
-      (SELECT COALESCE(sum(c."commissionSatang" - c."clawbackSatang"), 0)::bigint FROM "AgentCommission" c
-        WHERE c."bookingKind" = 'TRIP' AND c."bookingId" = b."id" AND c."tenantId" = b."tenantId" AND c."agentAccountId" = ${s.agentAccountId} AND c."settleMode" = 'NETTED' AND c."status" <> 'VOID') AS "netted",
+      n."status" AS "cStatus", n."commissionSatang" AS "cComm", n."vatSatang" AS "cVat", n."clawbackSatang" AS "cBack", n."earnedSatang" AS "cEarned",
       (SELECT c."commissionSatang" FROM "AgentCommission" c WHERE c."bookingKind" = 'TRIP' AND c."bookingId" = b."id" AND c."tenantId" = b."tenantId" AND c."settleMode" = 'PAYOUT' ORDER BY c."id" LIMIT 1) AS "payout",
       (SELECT COALESCE(sum(e."amountSatang"), 0)::bigint FROM "TripMoneyEvent" e WHERE e."bookingId" = b."id" AND e."tenantId" = b."tenantId" AND e."kind" = 'RECEIVED') AS "rcv",
       (SELECT COALESCE(sum(e."passThroughSatang"), 0)::bigint FROM "TripMoneyEvent" e WHERE e."bookingId" = b."id" AND e."tenantId" = b."tenantId" AND e."kind" = 'RECEIVED') AS "rcvPt",
       (SELECT COALESCE(sum(e."amountSatang"), 0)::bigint FROM "TripMoneyEvent" e WHERE e."bookingId" = b."id" AND e."tenantId" = b."tenantId" AND e."kind" = 'REFUNDED') AS "rfd",
       (SELECT COALESCE(sum(e."passThroughSatang"), 0)::bigint FROM "TripMoneyEvent" e WHERE e."bookingId" = b."id" AND e."tenantId" = b."tenantId" AND e."kind" = 'REFUNDED') AS "rfdPt"
     FROM "TripBooking" b LEFT JOIN "AgentLink" l ON l."id" = b."linkId" AND l."tenantId" = b."tenantId"
+      LEFT JOIN "AgentCommission" n ON n."bookingKind" = 'TRIP' AND n."bookingId" = b."id" AND n."tenantId" = b."tenantId" AND n."agentAccountId" = ${s.agentAccountId} AND n."settleMode" = 'NETTED' AND n."status" <> 'VOID' /* ≤ 1 แถว: UNIQUE (bookingKind, bookingId, agentAccountId) */
     WHERE b."tenantId" = ${s.tenantId} AND b."createdAt" >= ${p.from} AND b."createdAt" < ${p.to}
       AND (b."agentAccountId" = ${s.agentAccountId} OR (b."agentAccountId" IS NULL AND l."agentAccountId" = ${s.agentAccountId}))
       AND (${sales === null}::boolean OR b."agentUserId" = ${sales ?? ""})
@@ -101,7 +115,7 @@ export async function agentSalesOf(q: AgentPortalReadQuery & { period?: "MONTH" 
       out.pax += num(r.pax);
       out.saleSatang += num(r.payable);
     }
-    const netted = num(r.netted);
+    const netted = nettedCommissionOf({ status: r.cStatus, C: num(r.cComm), Vc: num(r.cVat), S: num(r.cBack), earned: r.cEarned === null ? null : num(r.cEarned) }, num(r.payable), num(r.pt)); // TRIPS A2.5a1 ◂
     out.nettedSatang += netted;
     if (AFTER_TRAVEL.has(r.status)) out.travelledSatang += netted;
     if (AWAITING.has(r.status)) out.awaitingSatang += netted; // TRIPS A2.3a M2 ◂
