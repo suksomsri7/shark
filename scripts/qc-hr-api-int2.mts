@@ -19,7 +19,7 @@ R1|[db] a key with every scope of the registry calls every tool-only op directly
 M1|[db] one bonus through four tickets: filed and approved by tool (8), run created, approved and paid by tool (7), bank file made by tool and downloaded by a key (9), read by the employee (10): run row, card, file and slip agree to the satang
 M2|[db] the bank file of that run holds one line for that person, with that person's account
 L1|[db] leave filed by the employee (10) is decided by another person through hr_leaves_decide (3): the employee sees it approved, the quota is used once
-L2|[db] the person who filed it cannot decide it even with the decide key: not when proposing, not when confirming a card proposed by a key
+L2|[db] the person who filed it cannot decide it even with the decide key: his own card is refused before it is claimed (stays PENDING, ticket 3 rule), and so is a card a key proposed · another person can still press it
 B1|[db] the shared inbox shows the full card only to a person who may approve it, everybody else in the room keeps the masked text · other modules' cards stay masked for everybody
 C1|[db] an HR pay tool that throws inside MCP: neither the support case nor the call log keeps the intent the client typed · an ordinary HR tool keeps it
 Z1|no residue
@@ -148,19 +148,21 @@ async function db(): Promise<void> {
     const dec = await run(W.mgrAll, W.mgrAll, "leaves.decide", { leaveId: lv.id, decision: "APPROVED" });
     const after = (await P.hrLeave.findUnique({ where: { id: lv.id } })) as Any;
     const sees = await tool(emp1, "me.requests.list", {});
-    const bal = await tool(emp1, "me.leaveBalances.list", {});
+    const bal = await tool(emp1, "me.leaveBalances.list", { year: Number(day.slice(0, 4)) });
     const used = (await P.hrLeaveBalanceTxn.findMany({ where: { systemId: X, employeeId: E1 } })) as Any[];
-    ck("L1", { approved: after.status === "APPROVED", card: dec.card.includes("เอกชัย"), once: used.filter((t) => t.leaveId === lv.id).length === 1, seen: JSON.stringify(sees).includes(lv.id) && /"status":"APPROVED"/.test(JSON.stringify(sees)), left: /5(\.0+)?/.test(JSON.stringify(bal)) }, `${after.status} ${JSON.stringify(sees).slice(0, 500)} ${JSON.stringify(bal).slice(0, 300)} txn=${JSON.stringify(used).slice(0, 300)}`);
+    ck("L1", { approved: after.status === "APPROVED", card: dec.card.includes("เอกชัย"), once: used.filter((t) => t.leaveId === lv.id).length === 1, seen: JSON.stringify(sees).includes(lv.id) && /"status":"APPROVED"/.test(JSON.stringify(sees)), left: bal.rows?.length === 1 && bal.rows[0].used === "1.0" && bal.rows[0].balance === "5.0" }, `${after.status} ${JSON.stringify(sees).slice(0, 500)} ${JSON.stringify(bal).slice(0, 300)} txn=${JSON.stringify(used).slice(0, 300)}`);
     const two = await file(addDay(day, 7));
     await w.setMem(emp1, "MANAGER", ["*"], {});
     const own = await tool(emp1, "leaves.decide", { leaveId: two.id, decision: "APPROVED" });
+    const op1 = okId(own, "own decide");
+    const mineRef = await w.confirm(emp1, op1);
     const kp = okId(await tool(K, "leaves.decide", { leaveId: two.id, decision: "APPROVED" }), "key decide");
     // a key's proposal is visible to the shop owner only; the engine must refuse the requester himself whoever shows him the card
     const direct = await BR.hrOpPreClaim({ tenantId: TA, proposalId: kp, userId: emp1.id, role: "MANAGER" }, (await w.prop(kp)).kind, (await w.prop(kp)).payload);
     const conf = await w.confirm(emp1, kp);
     const still = (await P.hrLeave.findUnique({ where: { id: two.id } })).status;
     const other = await w.confirm(W.owner, kp);
-    ck("L2", { propose: typeof own.error === "string" && !own.proposalId, gate: typeof direct === "string", confirm: !conf.ok, pending: still === "PENDING", control: other.ok && (await P.hrLeave.findUnique({ where: { id: two.id } })).status === "APPROVED" }, `${JSON.stringify(own)} ${direct} ${JSON.stringify(conf)} ${still} ${JSON.stringify(other)}`);
+    ck("L2", { own: !mineRef.ok && (await w.prop(op1)).status === "PENDING", gate: typeof direct === "string", confirm: !conf.ok && (await w.prop(kp)).status !== "FAILED", pending: still === "PENDING", control: other.ok && (await P.hrLeave.findUnique({ where: { id: two.id } })).status === "APPROVED" }, `${JSON.stringify(mineRef)} ${direct} ${JSON.stringify(conf)} ${still} ${JSON.stringify(other)}`);
     await w.setMem(emp1, "STAFF", [u1], {});
   }
 
