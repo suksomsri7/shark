@@ -110,7 +110,7 @@ export function BookHidden({ q }: { q: Record<string, string> }) {
 }
 
 /** งวดที่มียอดจริง (ร้านตั้งมัดจำ 0% ⇒ บริการส่งงวดวันนี้ยอด 0 มาด้วย — ไม่แสดง) */
-const realDues = (schedule: BookSummaryVM["schedule"]): BookDueVM[] => (schedule ?? []).filter((d) => d.amountSatang > 0);
+const realDues = (schedule: BookSummaryVM["schedule"]): BookDueVM[] => (schedule ?? []).filter((d) => (d.amountSatang > 0));
 /** งวดที่ต้องจ่ายวันนี้ (ไม่มีวันครบ = จ่ายตอนจอง) — ไม่มี/ยอด 0 ⇒ null */
 const todayDue = (schedule: BookSummaryVM["schedule"]): BookDueVM | null => realDues(schedule).find((d) => d.dueLocal === null) ?? null;
 
