@@ -14,7 +14,7 @@
 //  M6 เชื่อ agentAccountId จาก payload → E-3 E-4                                   M7 ไม่จอง CAS ก่อนส่ง → D-5     M8 สร้าง Event-Id ใหม่ตอนส่งซ้ำ → D-2
 //  M9 ส่ง payload ดิบ / เพิ่ม unitId เงิน → P-1                                    M10 status จากแถว ณ เวลาส่ง → P-3
 //  M11 failCount ไม่รีเซ็ตเมื่อ OK / นับแถวที่ปิด → D-4 D-6                        M12 นับเพดานนอกล็อก → H-5       M13 secret ใน audit/ops/รายการ → H-2
-//  (r1) ไม่มีตัวจับเวลาของตัวเองรอบตัวส่ง → D-14 · ฮุคช้าแต่สำเร็จไม่ถูกพัก → D-15 · ไม่มีอายุสูงสุดของแถว → D-16 · ไม่ตรวจบัญชีซ้ำก่อนส่ง → D-13 · ไม่มีเวลาขั้นต่ำของ CONNECT → N-7
+//  (r1) ไม่มีตัวจับเวลาของตัวเองรอบตัวส่ง → D-17 (เดิม D-14 — เปลี่ยนหลัง OQ288) · ฮุคช้าแต่สำเร็จไม่ถูกพัก → D-15 · ไม่มีอายุสูงสุดของแถว → D-16 · ไม่ตรวจบัญชีซ้ำก่อนส่ง → D-13 · ไม่มีเวลาขั้นต่ำของ CONNECT → N-7
 //  M14 ไม่มีกุญแจแล้วเผาครั้ง → D-8                                               M15 ไม่เคารพ signal/deadline → D-9 D-10     M16 แทน agent-notify → E-8
 //
 // ═══════════════ สัญญาย่อ ═══════════════
@@ -143,11 +143,16 @@ if (ssl.status !== 0) { console.error(`🔴 ${LABEL}: openssl ${ssl.stderr}`); p
 const CERT = readFileSync(join(certDir, "c.pem"), "utf8"), KEY = readFileSync(join(certDir, "k.pem"), "utf8");
 rmSync(certDir, { recursive: true, force: true });
 // เชื่อใบรับรองทดสอบเฉพาะโฮสต์ของชุดนี้ (ไม่ปิดการตรวจ TLS ทั้งโปรเซส — ฐานใช้ TLS อยู่)
+/** D-17: ตัดผู้ฟัง upgrade/close ที่ตัวส่งกลางใส่ (OQ288) ⇒ ปลายทาง 101 ทำให้ promise ของตัวส่งไม่จบจริง — เหลือตัวจับเวลาชั้นนอกของเอเจนซี่ชั้นเดียว */
+let hangSender = false, hangMuted = 0;
 const httpsM = req("node:https") as Record<string, unknown>;
 const realRequest = httpsM.request as (...a: unknown[]) => unknown;
 httpsM.request = (u: unknown, o: unknown, cb: unknown) => {
   const host = u instanceof URL ? u.hostname : typeof u === "string" ? new URL(u).hostname : String(R(u).hostname ?? R(u).host ?? "");
-  return ours(host) && asRec(o) ? realRequest(u, { ...R(o), ca: CERT }, cb) : realRequest(u, o, cb);
+  if (!ours(host) || !asRec(o)) return realRequest(u, o, cb);
+  const rq = realRequest(u, { ...R(o), ca: CERT }, cb) as { on: (ev: string, f: unknown) => unknown };
+  if (hangSender) { const on = rq.on.bind(rq); rq.on = (ev, f) => (ev === "upgrade" || ev === "close" ? (hangMuted++, rq) : on(ev, f)); }
+  return rq;
 };
 syncBuiltinESMExports();
 type Hit = { path: string; host: string; method: string; headers: Record<string, string>; body: string; at: number };
@@ -549,11 +554,20 @@ try {
   await new Promise<void>((r) => rawSrv.listen(0, "127.0.0.1", r)); const RAWPORT = (rawSrv.address() as { port: number }).port;
   /** รอผลไม่เกิน ms · ไม่จบ = null */
   const within = async <V,>(p: Promise<V>, ms: number): Promise<{ v: V | null; ms: number }> => { const t = Date.now(); let tm: NodeJS.Timeout | undefined; const v = await Promise.race([p, new Promise<null>((r) => { tm = setTimeout(() => r(null), ms); })]); clearTimeout(tm); return { v, ms: Date.now() - t }; };
-  await st("D-14", "ปลายทางตอบ 101 Switching Protocols ⇒ งานส่ง · ส่งซ้ำครั้งสุดท้าย · ปุ่มทดสอบ จบ ≤ 8 วิ เป็น TIMEOUT (FAILED นับครั้ง → DEAD นับ failCount) · ฮุคอื่นได้ข่าวในรอบเดียวกัน", async () => {
+  await st("D-14", "ปลายทางตอบ 101 Switching Protocols ⇒ งานส่ง · ส่งซ้ำครั้งสุดท้าย · ปุ่มทดสอบ จบ ≤ 8 วิ เป็น CONNECT (FAILED นับครั้ง → DEAD นับ failCount) · ฮุคอื่นได้ข่าวในรอบเดียวกัน", async () => {
     await reset(); const x = await hook(), y = await hook("yown"); await q(`UPDATE "AgentWebhook" SET url = $2 WHERE id = $1`, [x.id, `https://${x.host}:${RAWPORT}/`]); openPriv(); const e = await mkEvt("trips.booking.confirmed", bookingPayload(X0, "CONFIRMED")); await feed(e); await feed(await mkEvt("trips.booking.confirmed", bookingPayload(Yb, "CONFIRMED")));
-    const one = async (o: Rec = {}) => within(run({ deadline: Date.now() + 12_000, ...o }), 15_000); const a = await one(); ok(a.v !== null && a.ms <= 8_000, `งานส่งไม่จบใน ${a.ms} มิลลิวิ`); let d = R((await rowsOf(e.id))[0]); eq([d.status, num(d.attempts), d.lastError, d.responseCode, hitsOf(y.host).length], ["FAILED", 1, "TIMEOUT", null, 1], "ครั้งแรก");
-    await q(`UPDATE "AgentWebhookDelivery" SET attempts = 4, "nextAttemptAt" = now() - interval '1 minute' WHERE "eventId" = $1`, [e.id]); const b = await one(); ok(b.v !== null && b.ms <= 8_000, `ส่งซ้ำไม่จบใน ${b.ms} มิลลิวิ`); d = R((await rowsOf(e.id))[0]); eq([d.status, num(d.attempts), d.lastError, num((await hookRow(x.id)).failCount)], ["DEAD", 5, "TIMEOUT", 1], "ครั้งสุดท้าย");
-    const t = await within(call("portalTestWebhook", "own", { id: x.id }), 15_000); ok(t.v !== null && t.ms <= 8_000, `ปุ่มทดสอบไม่จบใน ${t.ms} มิลลิวิ`); eq([t.v!.delivered, t.v!.error, t.v!.responseCode], [false, "TIMEOUT", null], "ปุ่มทดสอบ");
+    const one = async (o: Rec = {}) => within(run({ deadline: Date.now() + 12_000, ...o }), 15_000); const a = await one(); ok(a.v !== null && a.ms <= 8_000, `งานส่งไม่จบใน ${a.ms} มิลลิวิ`); let d = R((await rowsOf(e.id))[0]); eq([d.status, num(d.attempts), d.lastError, d.responseCode, hitsOf(y.host).length], ["FAILED", 1, "CONNECT", null, 1], "ครั้งแรก");
+    await q(`UPDATE "AgentWebhookDelivery" SET attempts = 4, "nextAttemptAt" = now() - interval '1 minute' WHERE "eventId" = $1`, [e.id]); const b = await one(); ok(b.v !== null && b.ms <= 8_000, `ส่งซ้ำไม่จบใน ${b.ms} มิลลิวิ`); d = R((await rowsOf(e.id))[0]); eq([d.status, num(d.attempts), d.lastError, num((await hookRow(x.id)).failCount)], ["DEAD", 5, "CONNECT", 1], "ครั้งสุดท้าย");
+    const t = await within(call("portalTestWebhook", "own", { id: x.id }), 15_000); ok(t.v !== null && t.ms <= 8_000, `ปุ่มทดสอบไม่จบใน ${t.ms} มิลลิวิ`); eq([t.v!.delivered, t.v!.error, t.v!.responseCode], [false, "CONNECT", null], "ปุ่มทดสอบ");
+  });
+  await st("D-17", "ตัวส่งกลางไม่จบจริง (ตัดผู้ฟัง upgrade/close + ปลายทาง 101) ⇒ ตัวจับเวลาชั้นนอกของ sendOnce ตัดเอง: งานส่ง · ปุ่มทดสอบ จบ ≤ 8 วิ เป็น TIMEOUT · ตัวควบคุม: ตัวส่งเปล่ายังค้างเกิน 8 วิ", async () => {
+    await reset(); const x = await hook(); const url = `https://${x.host}:${RAWPORT}/`; await q(`UPDATE "AgentWebhook" SET url = $2 WHERE id = $1`, [x.id, url]); openPriv(); const e = await mkEvt("trips.booking.confirmed", bookingPayload(X0, "CONFIRMED")); await feed(e);
+    const W = (await import("@/lib/webhooks/service")) as unknown as Rec; hangSender = true; hangMuted = 0;
+    try {
+      const raw = await within((W.outboundFetch as AnyFn)(url, { method: "POST", body: "x", timeoutMs: 5000 }, { transport: "pinned" }).then(() => "จบ", () => "จบ"), 8_000); eq([raw.v, hangMuted], [null, 2], "ตัวควบคุม: ตัวส่งต้องค้างจริง");
+      const a = await within(run({ deadline: Date.now() + 12_000 }), 15_000); ok(a.v !== null && a.ms <= 8_000, `งานส่งไม่จบใน ${a.ms} มิลลิวิ`); const d = R((await rowsOf(e.id))[0]); eq([d.status, num(d.attempts), d.lastError, d.responseCode], ["FAILED", 1, "TIMEOUT", null], "งานส่ง");
+      const t = await within(call("portalTestWebhook", "own", { id: x.id }), 15_000); ok(t.v !== null && t.ms <= 8_000, `ปุ่มทดสอบไม่จบใน ${t.ms} มิลลิวิ`); eq([t.v!.delivered, t.v!.error, t.v!.responseCode], [false, "TIMEOUT", null], "ปุ่มทดสอบ");
+    } finally { hangSender = false; }
   });
   await st("D-15", "ฮุคช้าแต่สำเร็จ 5 ตัว/3 บัญชี (ตอบ 200 ใน 4.95 วิ · คิวละ 6 แถวเก่า) ⇒ บัญชีที่ 4 ได้ข่าวภายใน 2 รอบ · รอบต่อ ๆ ไปข่าวใหม่ของบัญชีที่ 4 ได้ก่อนแถวพักของฮุคช้า · ฮุคช้ายังได้ส่งต่อเนื่อง", async () => {
     await reset(); const mkAcc = async (tag: string) => { const idn = rid("idn"); await ins("AgentIdentity", { id: idn, displayName: `a21bqc ${tag}`, publicCode: `AG-${Array.from(randomBytes(6)).map((x) => AL[x % AL.length]).join("")}`, status: "ACTIVE" }); const acc = rid(`acc${tag}`); await cloneRow("AgentAccount", accY, { id: acc, identityId: idn, code: `Q${tag}${hex(2)}`.toUpperCase(), partyId: rid("party") }); await ins("AgentBalance", { agentAccountId: acc, tenantId: tA }); await mkUser(tA, acc, idn, `${tag}own`, "OWNER"); await setSwitch(tA, "AGENT", acc, true); return clone(tag.toUpperCase(), { agentAccountId: acc, agentRef: tag }); };
