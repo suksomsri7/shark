@@ -1293,8 +1293,12 @@
         "NAME": "Key name must be 1–80 characters",
         "API_DISABLED": "The shop has turned API access off for this account",
         "GONE": "This key no longer exists — reload the page",
+        "ROLE": "Your role can no longer create or revoke keys — ask an owner or admin of your agency",
+        "ACCOUNT": "Your account with this shop isn't active right now — contact the shop",
         "REPLAYED": "Key “{name}” was already created but can't be shown again — revoke it and create a new one"
       },
+      "creator": "A key stops working when the person who created it leaves the team or changes role.",
+      "copyFail": "Couldn't copy — press and hold the key to copy it yourself",
       "oneTitle": "New key “{name}”",
       "oneWarnTitle": "Shown only once",
       "oneWarn": "Copy it now — once you close this box or leave the page, you can't see this key again.",
@@ -1305,7 +1309,7 @@
       "guideAuth": "Send the key in the Authorization header as a Bearer token · GET only · up to 60 requests per minute per key",
       "guidePaths": "Available paths",
       "guideEx": "Example",
-      "guideNoPii": "Responses never include customer names, phone numbers or emails — see travellers in the portal."
+      "guideNoPii": "Responses never include customer names, phone numbers or emails, except anything you typed in the agency reference field — see travellers in the portal."
     }
   }
 }

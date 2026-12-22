@@ -377,7 +377,7 @@ try {
       ok((await q(`UPDATE "ChatRateBucket" SET count = 100000, "windowStart" = now() WHERE key LIKE $1 RETURNING key`, [like])).length >= 2, "ตั้งถังเต็ม");
       raw = await uiMake(p, "qc bucket");
       await new Promise((r) => setTimeout(r, 4000));
-      eq(await rawOn(p), raw, "กล่องคีย์หลังถังเต็ม"); ok((await rowOfRaw(raw)).id, "แถว");
+      ok((await rawOn(p)) === raw, "กล่องคีย์หายหลังถังเต็ม"); ok((await rowOfRaw(raw)).id, "แถว");
       eq(await p.evaluate(`[...document.querySelectorAll('[data-testid="agent-dev-revoke"]')].map((b) => b.disabled)`), [true], "ปุ่มเพิกถอนระหว่างกล่องเปิด");
       await p.click('[data-testid="agent-dev-fresh-close"]');
       await until(async () => (await p.evaluate(`!document.querySelector('[data-testid="agent-dev-form"]')`)) === true, "ตัวบวก: หน้าโหลดซ้ำล้มหลังปิดกล่อง");
@@ -395,9 +395,9 @@ try {
         const want = devMsg(loc, "copyFail"); ok(want, `ไม่มีข้อความ dev.copyFail (${loc})`);
         await p.evaluate(stub(`{ writeText: () => Promise.reject(new Error("x")) }`)); await press(); eq(await failTx(), want, `${loc} ปฏิเสธ`);
         await inspect(p, `copyfail-${loc}-390`, loc);
-        await p.evaluate(stub(`{ writeText: (x) => { window.__clip = x; return Promise.resolve(); } }`)); await press(); eq([await p.evaluate("window.__clip"), await failTx()], [raw, ""], `${loc} ตัวบวก`);
+        await p.evaluate(stub(`{ writeText: (x) => { window.__clip = x; return Promise.resolve(); } }`)); await press(); eq([(await p.evaluate("window.__clip")) === raw, await failTx()], [true, ""], `${loc} ตัวบวก`);
         await p.evaluate(stub("undefined")); await press(); eq(await failTx(), want, `${loc} ไม่มี API`);
-        eq(await rawOn(p), raw, "คีย์ยังอยู่");
+        ok((await rawOn(p)) === raw, "คีย์หายจากกล่อง");
       } finally { await p.close(); if (raw) await revokeRaw(raw); }
     }
   });

@@ -12,7 +12,7 @@ import { CopyButton, Dialog, useGate, type Res } from "./kit";
 import { failText } from "./portal-fail";
 
 export type ApiKeyView = { id: string; name: string; last4: string; created: string; expires: string; lastUsed: string | null; status: "ACTIVE" | "REVOKED" | "EXPIRED" };
-type Fresh = { rawKey: string; name: string; last4: string };
+type Fresh = { rawKey: string; name: string };
 type CreateRes = Res & { rawKey?: string; name?: string; last4?: string; replayed?: boolean };
 
 const KEY_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -38,15 +38,17 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
   const [ask, setAsk] = useState<ApiKeyView | null>(null);
   const [askErr, setAskErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const active = p.keys.filter((k) => k.status === "ACTIVE").length;
+  // กล่องคีย์เปิดอยู่ = รายการยังไม่โหลดใหม่ (โหลดเมื่อปิดกล่อง) ⇒ นับคีย์ที่เพิ่งสร้างเพิ่มให้ตัวนับตรงกับฐาน
+  const active = p.keys.filter((k) => k.status === "ACTIVE").length + (fresh ? 1 : 0);
   const full = active >= p.max;
 
-  const keyErr = (r: Res): string => {
+  const keyErr = (r: Res, on: "create" | "revoke"): string => {
     const why = r.reason ?? "";
     if (r.code === "BAD_STATE" && why === "KEY_LIMIT") return t("dev.full", { max: p.max });
     if (r.code === "FORBIDDEN" && why === "API_DISABLED") return t("dev.err.API_DISABLED");
     if (r.code === "VALIDATION" && why === "NAME") return t("dev.err.NAME");
-    if (r.code === "NOT_FOUND") return t("dev.err.GONE");
+    if (r.code === "FORBIDDEN" && !why) return t("dev.err.ROLE");
+    if (r.code === "NOT_FOUND") return t(on === "revoke" ? "dev.err.GONE" : "dev.err.ACCOUNT");
     return failText(t, r);
   };
 
@@ -66,19 +68,27 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
       const r = (await agentPortalApiKeyCreateAction({ shop: p.shop, name: nm, ttlDays: ttl === "90" ? 90 : 365, formKey: formKey.current })) as CreateRes;
       if (!r.ok) {
         if (handled(r)) return;
-        setErr(keyErr(r));
+        setErr(keyErr(r, "create"));
         return;
       }
       formKey.current = "";
       setName("");
-      if (typeof r.rawKey === "string" && r.rawKey) setFresh({ rawKey: r.rawKey, name: String(r.name ?? nm), last4: String(r.last4 ?? "") });
-      else setErr(t("dev.err.REPLAYED", { name: String(r.name ?? nm) }));
-      startTransition(() => router.refresh());
+      // 🔴 กล่องคีย์เปิดอยู่ ห้ามโหลดหน้าใหม่ — ถ้าโหลดล้ม (ถังเต็ม · BUSY · สวิตช์ปิด) คอมโพเนนต์นี้ถูกถอดและคีย์หายถาวร ⇒ โหลดตอนปิดกล่อง (closeFresh)
+      if (typeof r.rawKey === "string" && r.rawKey) setFresh({ rawKey: r.rawKey, name: String(r.name ?? nm) });
+      else {
+        setErr(t("dev.err.REPLAYED", { name: String(r.name ?? nm) }));
+        startTransition(() => router.refresh());
+      }
     } catch {
       setErr(t("err.NETWORK"));
     } finally {
       setBusy(false);
     }
+  }
+
+  function closeFresh() {
+    setFresh(null);
+    startTransition(() => router.refresh());
   }
 
   async function revoke() {
@@ -89,7 +99,7 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
       const r = (await agentPortalApiKeyRevokeAction({ shop: p.shop, id: ask.id })) as Res;
       if (!r.ok) {
         if (handled(r)) return;
-        setAskErr(keyErr(r));
+        setAskErr(keyErr(r, "revoke"));
         return;
       }
       setAsk(null);
@@ -120,11 +130,16 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
             <span>{done}</span>
           </div>
         ) : null}
+        <span className="mu2" data-testid="agent-dev-creator">
+          {t("dev.creator")}
+        </span>
         {p.keys.length === 0 ? (
-          <div className="soon" role="status" data-testid="agent-dev-empty">
-            <b>{t("dev.emptyTitle")}</b>
-            <span>{t("dev.emptyBody")}</span>
-          </div>
+          fresh ? null : (
+            <div className="soon" role="status" data-testid="agent-dev-empty">
+              <b>{t("dev.emptyTitle")}</b>
+              <span>{t("dev.emptyBody")}</span>
+            </div>
+          )
         ) : (
           p.keys.map((k) => (
             <section className="mcd" key={k.id} style={{ gap: 6 }} data-testid="agent-dev-key" aria-label={k.name}>
@@ -156,6 +171,7 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
                   className="btn dgr"
                   style={{ alignSelf: "flex-start" }}
                   data-testid="agent-dev-revoke"
+                  disabled={!!fresh}
                   onClick={() => {
                     setAskErr(null);
                     setAsk(k);
@@ -177,13 +193,13 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
           <div className="url mono" data-testid="agent-dev-raw" translate="no" spellCheck={false}>
             {fresh.rawKey}
           </div>
-          <CopyButton text={fresh.rawKey} className="inbtn gh" />
+          <CopyButton text={fresh.rawKey} className="inbtn gh" failText={t("dev.copyFail")} />
           <Note tone="dg" title={t("dev.oneWarnTitle")}>
             {" "}
             {t("dev.oneWarn")}
           </Note>
           <span className="mu2">{t("dev.oneKeep")}</span>
-          <button type="button" className="inbtn" data-testid="agent-dev-fresh-close" onClick={() => setFresh(null)}>
+          <button type="button" className="inbtn" data-testid="agent-dev-fresh-close" onClick={closeFresh}>
             {t("dev.oneClose")}
           </button>
         </section>
