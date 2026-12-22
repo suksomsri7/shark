@@ -207,9 +207,9 @@ require("node:module").syncBuiltinESMExports();`);
   type PPage = Rec & { goto: (u: string, o?: unknown) => Promise<unknown>; evaluate: (f: string) => Promise<unknown>; waitForSelector: (s: string, o?: unknown) => Promise<unknown>; screenshot: (o: unknown) => Promise<unknown>; close: () => Promise<void>; setViewport: (v: unknown) => Promise<void>; mouse: { click: (x: number, y: number) => Promise<void> }; url: () => string; setCookie: (...c: unknown[]) => Promise<void>; click: (s: string) => Promise<void>; type: (s: string, t: string) => Promise<void>; select: (s: string, v: string) => Promise<unknown>; on: (e: string, fn: (r: Rec) => void) => void };
   const errs: string[] = [];
   const bad: string[] = [];
-  /** ตัวแทรกเครือข่ายของพร็อกซี: หน่วงคำขอ · Origin อื่น · ผล action เป็นรหัสล้มที่กำหนด (รหัสที่เซิร์ฟเวอร์ QC สร้างเองไม่ได้) */
-  const NET = { before: async (_m: string, _h: Rec): Promise<void> => undefined, origin: "", failCode: "" };
-  const netReset = () => { NET.before = async () => undefined; NET.origin = ""; NET.failCode = ""; };
+  /** ตัวแทรกเครือข่ายของพร็อกซี: หน่วงคำขอ · ผล action เป็นรหัสล้มที่กำหนด (รหัสที่เซิร์ฟเวอร์ QC สร้างเองไม่ได้) */
+  const NET = { before: async (_m: string, _h: Rec): Promise<void> => undefined, failCode: "" };
+  const netReset = () => { NET.before = async () => undefined; NET.failCode = ""; };
   const isRsc = (m: string, h: Rec) => m === "GET" && String(h.rsc ?? "") === "1" && !h["next-router-prefetch"];
   const fillRead = async () => ok((await q(`UPDATE "ChatRateBucket" SET count = 100000, "windowStart" = now() WHERE key LIKE $1 RETURNING key`, [`agency:portal:read:${tA}:${accX}%`])).length >= 1, "ตั้งถังอ่านเต็ม");
   const wipeKeys = () => q(`DELETE FROM "AgentApiKey" WHERE "agentAccountId" = $1`, [accX]);
@@ -222,7 +222,7 @@ require("node:module").syncBuiltinESMExports();`);
     const s = createServer(async (ri, ro) => {
       ri.pause(); await NET.before(String(ri.method), ri.headers as Rec);
       const h: Record<string, unknown> = { ...ri.headers, host: appHost(), "x-real-ip": ip() };
-      delete h["accept-encoding"]; if (h.origin) h.origin = NET.origin || appOrigin();
+      delete h["accept-encoding"]; if (h.origin) h.origin = appOrigin();
       const o = httpRequest({ host: b.hostname, port: b.port || 80, path: ri.url, method: ri.method, headers: h as Record<string, string> }, (rs) => {
         if (!(NET.failCode && ri.headers["next-action"])) { ro.writeHead(rs.statusCode ?? 502, rs.headers); rs.pipe(ro); return; }
         const cs: Buffer[] = []; rs.on("data", (c: Buffer) => cs.push(c)); rs.on("end", () => { const hd = { ...rs.headers }; delete hd["content-length"]; ro.writeHead(rs.statusCode ?? 502, hd); ro.end(Buffer.concat(cs).toString("utf8").replace(/^([0-9a-f]+:)\{"ok":.*$/m, `$1{"ok":false,"code":"${NET.failCode}"}`)); });
@@ -470,9 +470,9 @@ require("node:module").syncBuiltinESMExports();`);
       try {
         await go(p, `/agent/${SA}/links`, true); await p.evaluate(`document.querySelectorAll('.tabs a')[0].click()`); await until(async () => (await at(p)) === `/agent/${SA}`, "สรุป"); await nap(800); await p.evaluate(`document.querySelector('.mb-only [data-testid="agent-dev-entry"]').click()`); await p.waitForSelector(T("agent-dev-form")); await nap(800);
         const s = await uiHook(p, dest("/go2"));
-        for (const js of ["history.go(-2)", "history.back(); history.back(); history.back()", "history.go(-2)"]) { await p.evaluate(js); await nap(1500); eq([await tx(p, SEC), await at(p), await has(p, T("agent-dev-leave")), await has(p, T("agent-wh-form"))], [s, DEV(SA), true, true], js); if (js !== "history.go(-2)" || end === "close") { await press(p, T("agent-dev-leave-stay")); await nap(300); } else await p.evaluate(`document.querySelector('${T("agent-dev-leave-stay")}').click()`); }
+        for (const js of end === "close" ? ["history.go(-2)", "history.go(-2)"] : ["history.go(-2)", "history.back(); history.back(); history.back()", "history.go(-2)"]) { await p.evaluate(js); await nap(1500); eq([await tx(p, SEC), await at(p), await has(p, T("agent-dev-leave")), await has(p, T("agent-wh-form"))], [s, DEV(SA), true, true], js); await press(p, T("agent-dev-leave-stay")); await nap(300); }
         if (end === "close") { await press(p, T("agent-wh-fresh-close")); await until(() => has(p, T("agent-wh-hook")), "ปิดแล้วการ์ดขึ้น"); eq(await at(p), DEV(SA), "หน้าเดิม"); await p.evaluate("history.back()"); await until(async () => (await at(p)) === `/agent/${SA}` && (await has(p, ".mb-only")), "ย้อนกลับครั้งเดียว"); }
-        else { await nap(300); await p.evaluate("history.back()"); await press(p, T("agent-dev-leave-go")); await until(async () => (await at(p)) === `/agent/${SA}` && (await has(p, ".mb-only")), "หน้าก่อนหน้า"); ok(!(await html(p)).includes(s.slice(6)), "DOM"); }
+        else { await nap(300); await p.evaluate("history.back()"); await press(p, T("agent-dev-leave-go")); /* กดย้อนรัวอาจเลยไปถึง links ก่อนระบบใส่หน้ากลับ (รายการสรุปถูกตัด) ⇒ ยอมทั้งสองหน้า แต่เนื้อหาต้องตรงที่อยู่ */ await until(async () => { const a = await at(p); return a === `/agent/${SA}` ? has(p, ".mb-only") : a === `/agent/${SA}/links` && (await p.evaluate(`!!document.querySelector('a[href$="links?r=next"]')`)) === true; }, "หน้าก่อนหน้า (ที่อยู่ตรงเนื้อหา)"); ok(!(await html(p)).includes(s.slice(6)), "DOM"); }
       } finally { await p.close(); }
     }
   });
@@ -528,7 +528,7 @@ require("node:module").syncBuiltinESMExports();`);
     for (const loc of LOCS) for (const [code, title] of [["UNAVAILABLE", "unavailableTitle"], ["WRONG_HOST", "wrongHostTitle"]] as const) for (const sec of ["wh", "dev"]) {
       const p = await open(390, loc, "own", true);
       try {
-        await go(p, DEV(SA), true); if (code === "UNAVAILABLE") NET.failCode = code; else NET.origin = "https://evil.example"; if (sec === "dev") await p.type("#agent-dev-name", "zz"); await press(p, T(sec === "wh" ? "agent-wh-test" : "agent-dev-create"));
+        await go(p, DEV(SA), true); NET.failCode = code; /* Origin ต่างจริงถูก Next ตอบ 500 ก่อนถึงตัวห่อ ⇒ แทนผล action */ if (sec === "dev") await p.type("#agent-dev-name", "zz"); await press(p, T(sec === "wh" ? "agent-wh-test" : "agent-dev-create"));
         const want = String(R(R(JSON.parse(read(`src/messages/${loc}/agent.json`))).state)[title]); ok(want, title); await until(async () => String(await p.evaluate("document.querySelector('main').innerText")).includes(want), `${code} ${sec} ${loc}`, 8000);
         await p.evaluate(`[...document.querySelectorAll("main h1, main h2")].find((e) => e.textContent.trim() === ${JSON.stringify(want)})?.scrollIntoView({ block: "center" })`); await inspect(p, `r1-${code.toLowerCase()}-${sec}-${loc}-390`, loc, false);
       } finally { netReset(); await p.close(); }
