@@ -169,7 +169,7 @@ export function defineHrOp<S extends ZodType | undefined = undefined>(def: HrOpD
       if (actor.kind === "apikey") {
         for (const s of hr.needs) if (!actor.can(s)) throw hrScopeMissing(s);
       } else if (!hrPersonCanOp(hrPersonOf(actor), gate)) throw hrPersonForbidden();
-      if (hr.person) await assertHrSelf(actor);
+      if (hr.person) await assertHrSelf(actor, { ended: def.kind === "read" });
       bindHrOp(actor, def.id);
       const out = finish(await inner(ctx), hr.exposes ?? []);
       // ประกาศยอดที่คนเห็นไว้แต่ handler ไม่ได้ส่งต่อให้บริการ = บั๊กของผู้สร้าง op — ข้อสอบต้องแดง (production: งานเขียนเสร็จไปแล้ว ห้ามตอบว่าล้ม)

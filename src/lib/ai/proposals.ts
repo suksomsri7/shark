@@ -69,7 +69,7 @@ import {
 // CRM C1.10 ▸ kind `crm.*` เดินผ่านทะเบียน op ของ REST CRM (สะพานอยู่ในโมดูล `crm/api/tools.ts`) ◂
 // POS P3.9 ▸ R1 R3 R4 R5: kind `pos.*` + void_sale (เดิม) + pos_draft_po เดินผ่านสะพานในโมดูล (`pos/api/tools.ts`) · ด่าน R3 ของ pos_create_sale ◂
 import { assertLegacySaleAllowed, dispatchPosKind, isPosKind, posDestructiveKinds, posKindAccess } from "@/lib/modules/pos/api/tools";
-import { dispatchHrOpKind, hrDestructiveKinds, hrKindAccess, hrKindAnyOf, hrOpPreClaim, isHrOpKind, isHrSelfKind } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ▸ kind `hr.*` จากทะเบียน op ของ HR ◂
+import { dispatchHrOpKind, hrActionSummary, hrDestructiveKinds, hrKindAccess, hrKindAnyOf, hrOpPreClaim, isHrOpKind, isHrSelfKind } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ▸ kind `hr.*` จากทะเบียน op ของ HR ◂
 import * as scheduledSvc from "./scheduled";
 import { AVAILABLE_FEATURE, systemDef } from "@/lib/systems";
 import { fenceOf, isFenceAckNeeded, type FenceWarning } from "./account-fence"; // ACC T7.6 ◂
@@ -474,7 +474,7 @@ export async function executeProposal(
     const note = await dispatch(ctx.tenantId, row.id, row.kind as ProposalKind, row.payload, m, opts?.userId ?? null, out, { ackCodes: opts?.ackCodes });
     await tenantDb(ctx).aiProposal.update({ where: { id }, data: { resultNote: note } });
     // SEC S1.8 ▸ บันทึกการกระทำ (ล้ม = log เท่านั้น · ผลข้อเสนอยังสำเร็จ) ◂
-    await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: row.summary, approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
+    await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: hrActionSummary(row.kind, row.summary) /* HRAPI-10 ▸ งานของตัวพนักงานเอง: ไม่เก็บเหตุผล/ยอดเงิน ◂ */, approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
     await secRecordOutcome(ctx.tenantId, { id: row.id, conversationId: row.conversationId, kind: row.kind, summary: row.summary, payload: row.payload }); // SEC S1.15 ◂
     return why ? { ok: true, note, why } : { ok: true, note };
   } catch (e) {

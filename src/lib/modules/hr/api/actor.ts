@@ -17,7 +17,7 @@
 import { actorAuditId, actorAuditType, membershipFromScopes, type ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { tenantDb } from "@/lib/core/db";
-import { listRemovedEmployees } from "../service";
+import { employeeOfUser, listRemovedEmployees } from "../service";
 import { hrPersonCan, hrPersonCanOp, type HrApiOp, type HrViewer } from "./access";
 import { hrNotLinked } from "./http-errors";
 
@@ -147,9 +147,14 @@ export async function hrSelfEmployee(actor: ApiActor): Promise<HrSelf> {
   if (!self) throw hrNotLinked();
   return self;
 }
-/** ด่าน "บัญชีผูกกับพนักงาน" ของ op person (op.ts · tools.ts) */
-export async function assertHrSelf(actor: ApiActor): Promise<void> {
-  await hrSelfEmployee(actor);
+/**
+ * ด่าน "บัญชีผูกกับพนักงาน" ของ op person (op.ts · tools.ts)
+ *   `ended` (การอ่านเท่านั้น · HRAPI-10) = พ้นสภาพแล้วยังอ่านประวัติของตัวเองได้ เท่าหน้า "ของฉัน" (self.ts resolveSelf) · งานเขียน = ต้องยังทำงานอยู่
+ */
+export async function assertHrSelf(actor: ApiActor, o: { ended?: boolean } = {}): Promise<void> {
+  if (!o.ended) return void (await hrSelfEmployee(actor));
+  const uid = hrPersonOf(actor)?.userId;
+  if (!uid || (await employeeOfUser(actor.tenantId, uid))?.systemId !== actor.systemId) throw hrNotLinked();
 }
 
 /** op ที่ใช้ `hrReadViewer` ได้ (ของเดิม H4.8 — ห้ามเพิ่ม: ผู้ดูสังเคราะห์เห็นทุกสาขา) */
