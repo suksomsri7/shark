@@ -3,6 +3,7 @@
 // components/ticket/SessionOrders.tsx — B5 ออเดอร์ของรอบ (ภาพ 26-ticket-shop-sell · listSessionOrders · แบ่งหน้า 20)
 //   รับเงิน = markPaidAs (ปุ่มแสดงตาม row.canMarkPaid = PENDING ∧ สิทธิ์ ∧ อีเวนต์ไม่ยกเลิก · Q12) · ยกเลิก = cancelOrderAs (กล่องยืนยัน)
 //   ยอดเงินแสดงเมื่อ showMoney (MINOR-9) · ยอดมาจากแถว VM ตรงตัว
+//   K1.3 b2a ▸ สลิปรอตรวจ (orders.slipWaiting) ⇒ ธง + ลิงก์ไปคิวสลิปแทนปุ่มรับเงิน (ภาพ 02c Q3)
 // ─────────────────────────────────────────────────────────────
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -24,6 +25,7 @@ export default function SessionOrders({ unitSlug, vm, sessionLabel, orders, day,
   const [done, setDone] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<OrderRow | null>(null);
   const href = (p: number) => `/app/u/${unitSlug}/ticket/event/${vm.event.id}?tab=sell&day=${day}&session=${sessionId}${p > 1 ? `&opage=${p}` : ""}`;
+  const waiting = new Set(orders.slipWaiting ?? []);
   const from = orders.total === 0 ? 0 : (orders.page - 1) * PAGE + 1;
   const to = Math.min(orders.total, (orders.page - 1) * PAGE + orders.rows.length);
   const act = (o: OrderRow, kind: "pay" | "cancel") => {
@@ -82,9 +84,15 @@ export default function SessionOrders({ unitSlug, vm, sessionLabel, orders, day,
             <span className="text-xs text-[color:var(--color-muted)] @2xl:hidden">{t("orders.status")} · </span><Chip tone={tone(o.status)} testId="ticket-order-status" code={o.status}>
               {t(`orderStatus.${o.status}`)}
             </Chip>
+            {waiting.has(o.id) && <span className="ml-1 inline-block @2xl:ml-0 @2xl:mt-1 @4xl:ml-1 @4xl:mt-0"><Chip tone="accent">{t("orders.slipWaiting")}</Chip></span>}
           </span>
           <span className="flex flex-wrap justify-start gap-3 @2xl:justify-end">
-            {o.canMarkPaid && (
+            {waiting.has(o.id) && (
+              <Link data-testid="ticket-order-slip" className={LINK} href={`/app/u/${unitSlug}/ticket/slips`}>
+                {t("orders.goSlip")}
+              </Link>
+            )}
+            {o.canMarkPaid && !waiting.has(o.id) && (
               <button type="button" data-testid="ticket-order-pay" disabled={pending} className={LINK} onClick={() => act(o, "pay")}>
                 {busyId === o.id ? t("common.working") : t("orders.markPaid")}
               </button>

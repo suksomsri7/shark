@@ -44,6 +44,7 @@
   },
   "tabs": {
     "events": "Events",
+    "slips": "Slips",
     "checkin": "Check-in",
     "event": {
       "sessions": "Sessions",
@@ -418,7 +419,9 @@
     "empty": "No orders in this session yet",
     "page": "{from, number}–{to, number} of {total, number}",
     "prev": "‹ Previous",
-    "next": "Next page ›"
+    "next": "Next page ›",
+    "slipWaiting": "Slip waiting",
+    "goSlip": "Check slip"
   },
   "err": {
     "generic": {
@@ -536,7 +539,11 @@
     },
     "STATE_CONFLICT": {
       "title": "This changed in the meantime — reload the page",
-      "hint": "Someone acted on it at the same time · reload and check the latest status"
+      "hint": "Someone acted on it at the same time · reload and check the latest status",
+      "SLIP_WAITING": {
+        "title": "A slip is waiting for this order, so it can't be marked paid",
+        "hint": "Check the slip in the Slips tab first. The payment is then recorded for you."
+      }
     },
     "CAPACITY_BELOW_SOLD": {
       "title": "Capacity is below tickets already sold ({sold, number} sold + {held, number} held = {sum, number})",
@@ -872,6 +879,122 @@
       "UNAVAILABLE": "These tickets are not sold online. Please contact the shop.",
       "phone": "Enter a phone number with 9–15 digits",
       "goOrder": "Open the unpaid order"
+    }
+  },
+  "slips": {
+    "title": "Ticket payment slips",
+    "intro": "{n, number} waiting. Check in your bank app that the money arrived before approving.",
+    "more": "Showing the {shown, number} oldest of {total, number}. The next ones appear as you clear these.",
+    "emptyTitle": "No slips waiting",
+    "emptyText": "Slips customers attach on their order page appear here.",
+    "forbidden": "You don't have permission to check slips. Ask the shop owner for “Review and approve payment slips”.",
+    "status": {
+      "PENDING": "Unpaid",
+      "PAID": "Paid",
+      "CANCELLED": "Cancelled",
+      "NONE": "Order not found"
+    },
+    "expected": "Amount due",
+    "onSlip": "Amount on slip",
+    "notRead": "Not read. Check the picture.",
+    "sentAt": "Sent",
+    "heldUntil": "Seats held until",
+    "phone": "Customer phone",
+    "why": "Why it needs checking",
+    "openImage": "Open slip",
+    "fullImage": "View full size",
+    "imageAlt": "Slip for {code}",
+    "loadingImage": "Opening…",
+    "ref": "Transfer reference on the slip",
+    "refHint": "e.g. 016356140512ABC",
+    "approve": "Approve, take {amount}",
+    "approveOnly": "Confirm money received",
+    "reject": "Reject, let them resend",
+    "rejectOnly": "Reject slip",
+    "rejectCancel": "Reject and cancel order",
+    "ack": {
+      "CANCELLED": "I understand no tickets will be issued and the shop must refund.",
+      "PAID": "I understand no more tickets will be issued."
+    },
+    "warn": {
+      "CANCELLED": "This order is cancelled. Approving won't issue tickets. The customer may have a newer order. Look for a phone ending {last4}.",
+      "CANCELLED_NOPHONE": "This order is cancelled. Approving won't issue tickets. The customer may have a newer order.",
+      "PAID": "This order is already paid, perhaps with the same payment. Approving won't issue more tickets.",
+      "NONE": "The order for this slip isn't in this unit, so it can't be approved.",
+      "SHORT": "The slip is less than the amount due, so it can't be approved. Reject it and talk to the customer."
+    },
+    "confirm": {
+      "rejectTitle": "Reject the slip for {code}?",
+      "cancelTitle": "Reject and cancel {code}?",
+      "reason": "Reason for rejecting (customer can't see this)",
+      "reasonHint": "e.g. No matching transfer",
+      "rejectText": "The order stays open. The customer can resend, up to {max, number} slips.",
+      "rejectHold": "Seats stay held until {time}.",
+      "rejectClosed": "This order is no longer unpaid. Rejecting the slip doesn't change it.",
+      "cancelText": "The tickets are cancelled and the seats go back on sale at once. This can't be undone. Use it only when you're sure no money arrived.",
+      "back": "Go back",
+      "rejectOk": "Reject",
+      "cancelOk": "Reject and cancel",
+      "payTitle": "Mark {code} paid?",
+      "payText": "Do this once you've collected the rest of {amount}. The order is recorded as paid and tickets are issued.",
+      "payOk": "I've collected the rest"
+    },
+    "done": {
+      "APPROVED": "Approved. Issuing tickets for {code}.",
+      "APPROVED_CLOSED": "Slip for {code} approved. No tickets issued. See the list below.",
+      "REJECTED": "Rejected. The customer can resend.",
+      "REJECTED_CLOSED": "Slip for {code} rejected.",
+      "CANCELLED": "Rejected and cancelled. Seats are back on sale.",
+      "NOT_CANCELLED": "Slip rejected, but the order wasn't cancelled. Cancel it from the order list.",
+      "PAID": "{code} marked paid.",
+      "RESOLVED": "{code} marked as handled."
+    },
+    "err": {
+      "FORBIDDEN": "You don't have permission to do this. Ask the shop owner.",
+      "VALIDATION": "Enter the reference on the slip, 6–64 letters or digits.",
+      "REASON": "Enter a reason for rejecting the slip.",
+      "INVALID_STATE": "Someone already decided this slip. The list has been updated.",
+      "DUPLICATE": "This reference is already used by another slip. It may be a duplicate.",
+      "ORDER_CHANGED": "The order is now {status}. Read the warning, then press again.",
+      "NOT_FOUND": "This slip is no longer here. The list has been updated.",
+      "STATE_CONFLICT": "This can't be marked done yet. Check the latest status first.",
+      "IMAGE": "Couldn't open the picture. Try again.",
+      "UNKNOWN": "That didn't work. Try again.",
+      "UNKNOWN_RESULT": "No reply received. The list is reloading. Check the status before pressing again."
+    },
+    "unappliedTitle": "Approved but no tickets issued",
+    "unappliedSub": "Slip {amount} · {when}",
+    "unappliedMore": "Showing the latest {shown, number} of {total, number}.",
+    "pay": "Mark order paid",
+    "resolve": "Done",
+    "unapplied": {
+      "NOT_APPLIED": "Recording the payment. Usually under a minute. If it's still here after a refresh, tell your administrator.",
+      "PAY_FAILED": "<b>Couldn't record the payment</b> · Mark the order paid before the seat hold ends.",
+      "PAY_FAILED_CANCELLED": "<b>Couldn't record the payment, and the order is cancelled</b> · Check your bank before refunding.",
+      "AMOUNT_SHORT": "<b>Amount short</b> · Slip {slip} of {total}. Collect the rest, then mark paid.",
+      "AMOUNT_SHORT_PAID": "<b>Slip was short, but the order is paid</b> · You may have taken the difference, or the full amount again. Check your bank before refunding.",
+      "AMOUNT_SHORT_CANCELLED": "<b>Amount short, and the order is cancelled</b> · Check your bank before refunding.",
+      "ORDER_CANCELLED": "<b>Order was cancelled first</b> · Check your bank before refunding.",
+      "EVENT_CANCELLED": "<b>Event or session cancelled</b> · Check your bank before refunding.",
+      "DUPLICATE_PAYMENT": "<b>Order was already paid</b> · This may be the same payment. Check for two transfers before refunding."
+    },
+    "reason": {
+      "DUPLICATE_IMAGE": "This picture was already sent",
+      "DUPLICATE_TRANSREF": "This transfer reference was already used",
+      "AMOUNT_SHORT": "Transferred less than the amount due",
+      "AMOUNT_OVER": "Transferred more than the amount due",
+      "RECEIVER_MISMATCH": "The receiving account isn't the shop's",
+      "RECEIVER_NOT_SET": "The shop hasn't set a receiving account",
+      "TOO_OLD": "The slip is too old",
+      "FUTURE_TIME": "The transfer time is in the future",
+      "PAYER_NAME_MISMATCH": "The payer's name doesn't match",
+      "DATA_MISSING": "Some details on the slip couldn't be read",
+      "UNVERIFIED": "No automatic slip checker connected",
+      "VERIFIER_DOWN": "The slip checker is down",
+      "VERIFIER_INVALID": "The slip checker says this slip isn't valid",
+      "VERIFIER_DUPLICATE": "The slip checker says this slip was already used",
+      "VERIFIER_UNKNOWN": "The slip checker couldn't confirm it",
+      "TRANSREF_MISMATCH": "The QR reference doesn't match the one the checker read"
     }
   }
 }

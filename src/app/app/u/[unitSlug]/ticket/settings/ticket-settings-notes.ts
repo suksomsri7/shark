@@ -27,6 +27,9 @@ export const ORDER_PREFIX_KEY = "ticket.sell.orderPrefix";
 /** คีย์ VAT ค่าเข้าชม (K7) */
 export const VAT_KEY = "ticket.tax.vatMode";
 
+/** คีย์สวิตช์รับสลิปค่าตั๋วออนไลน์ (K1.3 b2a · มติ Q5) */
+export const SLIP_KEY = "ticket.sell.slipEnabled";
+
 /** กล่องคำเตือนต่อคีย์ (แสดงทั้งบนการ์ดและตอนแก้) */
 export const FIELD_NOTES: Readonly<Record<string, { tone: "legal" | "info"; title: string; body: string }>> = {
   [OPEN_DATED_KEY]: {
@@ -43,6 +46,11 @@ export const FIELD_NOTES: Readonly<Record<string, { tone: "legal" | "info"; titl
     tone: "info",
     title: "ใช้กับออเดอร์จากหน้าเว็บ/ช่องทางออนไลน์",
     body: "ขายหน้าร้านในหน้าอีเวนต์ขึ้นต้น TO เสมอ · ใช้ตัวอักษรภาษาอังกฤษพิมพ์ใหญ่ 1–4 ตัว ห้ามใช้ TR LB ST CR TO (ใช้กับเอกสารชนิดอื่นแล้ว)",
+  },
+  [SLIP_KEY]: {
+    tone: "info",
+    title: "พนักงานต้องตรวจสลิปเองทุกใบ",
+    body: "ระบบไม่ได้ตรวจกับธนาคารให้ · ต้องมีคนที่มีสิทธิ์ “ตรวจ/อนุมัติสลิปโอนเงิน” คอยดูแท็บสลิปสม่ำเสมอ · ที่นั่งถูกกันให้ลูกค้าไม่เกิน 120 นาทีหลังส่งสลิป ถ้าไม่มีใครตรวจทันออเดอร์จะถูกยกเลิก และร้านต้องคืนเงินเอง",
   },
 };
 

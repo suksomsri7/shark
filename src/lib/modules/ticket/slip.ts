@@ -14,10 +14,11 @@ import { createHash } from "node:crypto";
 import { tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
 import { emitOutboxOutsideTx } from "@/lib/core/outbox";
+import { evaluate } from "@/lib/core/rbac";
 import { resolveSettings } from "@/lib/core/settings";
 import { storageEnabled } from "@/lib/storage/service";
 import { submitSlip, type SubmitSlipDeps } from "@/lib/payment/slip-verify";
-import type { SlipStatus } from "@/lib/payment/slip-shared";
+import { SLIP_REVIEW_KEY, type SlipStatus } from "@/lib/payment/slip-shared";
 import * as pos from "@/lib/modules/pos/service";
 import { systemForUnit } from "@/lib/modules/system/service";
 import { formatBaht } from "@/lib/ui/money";
@@ -61,9 +62,10 @@ async function slipsOf(g: Gate, orderId: string): Promise<SlipLite[]> {
 
 /**
  * K1.3 c2 ▸ สถานะสลิปของออเดอร์ให้จอลูกค้า · ไม่ throw · ไม่พบ/ต้นทาง STAFF ⇒ NOT_FOUND (เท่าทางส่ง)
- *   enabled = สวิตช์เปิด ∧ ที่เก็บไฟล์พร้อม (ตัวตรวจเดียวกับ submitSlip: storageEnabled หรือ deps.put ฝั่งเซิร์ฟเวอร์ · r1 m8) · canSubmit = enabled ∧ PENDING ∧ ยอด > 0 ∧ ไม่มีสลิปที่ยังไม่ถูกปฏิเสธ ∧ ไม่ครบ TICKET_SLIP_LIMIT — เงื่อนไขเดียวกับ submitTicketSlip (ซึ่งตรวจซ้ำเองเสมอ) ◂
+ *   enabled = สวิตช์เปิด ∧ ที่เก็บไฟล์พร้อม (ตัวตรวจเดียวกับ submitSlip: storageEnabled หรือ deps.put ฝั่งเซิร์ฟเวอร์ · r1 m8) · canSubmit = enabled ∧ PENDING ∧ ยอด > 0 ∧ ไม่มีสลิปที่ยังไม่ถูกปฏิเสธ ∧ ไม่ครบ TICKET_SLIP_LIMIT — เงื่อนไขเดียวกับ submitTicketSlip (ซึ่งตรวจซ้ำเองเสมอ) ·
+ *   remaining = ส่งได้อีกกี่ใบ (เพดาน − ทุกใบที่ส่งแล้ว รวมใบที่ถูกปฏิเสธ · b2a) ◂
  */
-export async function ticketSlipStateOf(gIn: unknown, token: unknown, opts: Pick<TicketSlipOpts, "deps"> = {}): Promise<{ ok: true; enabled: boolean; canSubmit: boolean; slip: PublicSlipView | null } | TicketSlipFail> {
+export async function ticketSlipStateOf(gIn: unknown, token: unknown, opts: Pick<TicketSlipOpts, "deps"> = {}): Promise<{ ok: true; enabled: boolean; canSubmit: boolean; remaining: number; slip: PublicSlipView | null } | TicketSlipFail> {
   try {
     const g = gateOf(gIn);
     const o = g && tokenOk(token) ? await orderByToken(g, token) : null;
@@ -75,6 +77,7 @@ export async function ticketSlipStateOf(gIn: unknown, token: unknown, opts: Pick
       ok: true,
       enabled,
       canSubmit: enabled && o.status === "PENDING" && o.totalSatang > 0 && rows.length < TICKET_SLIP_LIMIT && rows.every((s) => s.status === "REJECTED"),
+      remaining: Math.max(0, TICKET_SLIP_LIMIT - rows.length),
       slip: last ? { status: last.status, at: last.createdAt.toISOString() } : null,
     };
   } catch (e) {
@@ -136,6 +139,7 @@ export async function submitTicketSlip(gIn: unknown, token: unknown, file: Ticke
     }
     if (!slip) return nope("BUSY");
     await extendHoldOnce(g, o.id);
+    if (slip.status === "PENDING" || slip.status === "NEEDS_REVIEW") await notifySlipWaiting(g, o.id, slip.id);
     if (slip.status === "AUTO_APPROVED") {
       // ลงเงินทันที (ลูกค้าเห็นผลเลย) · event ในคิวเป็นตัวสำรอง (idempotent ต่อสลิป) + ปลุกคิว ไม่รอ cron
       try {
@@ -160,6 +164,40 @@ async function wakeQueue(): Promise<void> {
     (await import("@/lib/outbox-consumers")).scheduleDrain(); // โหลดตอนใช้ — ไฟล์นั้นโหลดโมดูลนี้ (วงโหลด)
   } catch (e) {
     console.error("[ticket.slip] wake", errName(e));
+  }
+}
+
+const WAITING_NOTIFIED_AUDIT = "ticket.slip.waiting.notified";
+/**
+ * K1.3 b2a (มติ Q4) ▸ สลิปเข้าคิว ⇒ แจ้งเตือนในแอปถึงผู้มีสิทธิ์ตรวจสลิปของหน่วยนี้ ครั้งเดียวต่อสลิป (ล็อกต่อสลิป + audit ในธุรกรรมเดียว แบบ onTicketPaidAfterCancel)
+ *   ไม่มีเลขออเดอร์/ชื่อ/เบอร์ — รายละเอียดอยู่ในคิว · ล้ม ⇒ log ไม่ทำให้การส่งสลิปพลาด (ส่งซ้ำแล้วแจ้งได้อีก) ◂
+ */
+async function notifySlipWaiting(g: Gate, orderId: string, slipId: string): Promise<void> {
+  try {
+    const none = await tenantDb(g).$transaction(async (t): Promise<boolean> => {
+      const tx = t as unknown as Tx;
+      await tx.$queryRaw`SELECT count(*)::int AS n FROM (SELECT pg_advisory_xact_lock(hashtextextended(${`${WAITING_NOTIFIED_AUDIT}:${g.tenantId}:${slipId}`}::text, 0))) q`;
+      const [o] = await tx.$queryRaw<{ unitName: string; totalSatang: number; until: Date | null; done: boolean }[]>`
+        SELECT u."name" AS "unitName", o."totalSatang", h."expiresAt" AS "until",
+               EXISTS (SELECT 1 FROM "AuditLog" a WHERE a."tenantId" = o."tenantId" AND a."action" = ${WAITING_NOTIFIED_AUDIT} AND a."targetId" = ${slipId}) AS "done"
+          FROM "TicketOrder" o JOIN "BusinessUnit" u ON u."id" = o."unitId" AND u."tenantId" = o."tenantId"
+          LEFT JOIN "TicketHold" h ON h."id" = o."holdId" AND h."tenantId" = o."tenantId" AND h."status" = 'ACTIVE'
+         WHERE o."id" = ${orderId} AND o."tenantId" = ${g.tenantId} AND o."unitId" = ${g.unitId}`;
+      if (!o || o.done) return false;
+      const members = await tx.membership.findMany({ where: { tenantId: g.tenantId, acceptedAt: { not: null } }, select: { userId: true, role: true, unitAccess: true, permissions: true } });
+      const can = (m: (typeof members)[number]) =>
+        evaluate({ role: m.role, unitAccess: Array.isArray(m.unitAccess) ? m.unitAccess.filter((x): x is string => typeof x === "string") : [], permissions: isRec(m.permissions) ? m.permissions : {} }, { module: "payments", action: SLIP_REVIEW_KEY, unitId: g.unitId });
+      const ids = [...new Set(members.filter(can).map((m) => m.userId))];
+      if (!ids.length) return true; // ไม่มีผู้รับ ⇒ ไม่จดว่าแจ้งแล้ว
+      const hold = o.until ? ` · กันที่นั่งไว้ถึง ${new Date(o.until.getTime() + 7 * 3_600_000).toISOString().slice(11, 16)} น.` : "";
+      const body = `${o.unitName} · ยอดออเดอร์ ${formatBaht(Number(o.totalSatang), { decimals: true })}${hold} · เปิดเมนูตั๋ว › สลิป เพื่อตรวจ`;
+      await tx.appNotification.createMany({ data: ids.map((recipientUserId) => ({ tenantId: g.tenantId, recipientUserId, title: "มีสลิปค่าตั๋วรอตรวจ", body })) });
+      await tx.auditLog.create({ data: { tenantId: g.tenantId, unitId: g.unitId, actorType: "SYSTEM", action: WAITING_NOTIFIED_AUDIT, targetType: "PaymentSlip", targetId: slipId, after: { orderId, slipId } } });
+      return false;
+    });
+    if (none) await logOps("WARN", "ticket.slip", "มีสลิปค่าตั๋วรอตรวจ แต่หน่วยนี้ไม่มีผู้มีสิทธิ์ตรวจสลิปให้แจ้งเตือน", { tenantId: g.tenantId, detail: `slip=${slipId}` });
+  } catch (e) {
+    await logOps("WARN", "ticket.slip", "แจ้งเตือนสลิปรอตรวจไม่สำเร็จ — สลิปยังอยู่ในคิว", { tenantId: g.tenantId, detail: `slip=${slipId} ${errName(e)}` }).catch(() => undefined);
   }
 }
 

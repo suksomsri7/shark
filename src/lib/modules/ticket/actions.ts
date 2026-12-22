@@ -15,7 +15,6 @@ import {
   cancelOrderAs,
   checkInAs,
   createEventAs,
-  markPaidAs,
   sellAtCounterAs,
   setEventStatusAs,
   updateEventAs,
@@ -23,6 +22,7 @@ import {
   type CheckInAsResult,
 } from "./service";
 import { createSessions, setChannelQuotaAs, setSessionCapacity, setSessionStatus, setTypeDefaultQuota, setTypeQuota, updateSession } from "./sessions";
+import { decideTicketSlipAs, markPaidNoSlipAs, resolveTicketSlipUnapplied, ticketSlipImageAs } from "./slip-review";
 import { previewTypeDefaultQuota } from "./screens"; // ออเดอร์ของรอบโหลดฝั่งหน้า server แล้วตัดช่อง (redact.ts) — ไม่มี action อ่านออเดอร์ (MAJOR-3)
 
 type Body = Record<string, unknown>;
@@ -117,11 +117,45 @@ export async function previewTypeDefaultQuotaAction(unitSlug: string, input: unk
 export async function sellAtCounterAction(unitSlug: string, input: unknown) {
   return write(unitSlug, input, sellAtCounterAs);
 }
+/** K1.3 b2a (มติ Q7) ▸ ออเดอร์ที่มีสลิปรอตรวจ ⇒ STATE_CONFLICT/SLIP_WAITING (ต้องตัดสินสลิปก่อน) · ไม่มี ⇒ markPaidAs เดิม ◂ */
 export async function markPaidAction(unitSlug: string, input: unknown) {
-  return write(unitSlug, input, markPaidAs);
+  return write(unitSlug, input, markPaidNoSlipAs);
 }
 export async function cancelOrderAction(unitSlug: string, input: unknown) {
   return write(unitSlug, input, cancelOrderAs);
+}
+
+// ─────────────────────────── คิวสลิป (K1.3 b2a · จอ /ticket/slips) ───────────────────────────
+/**
+ * ทางเข้าของสลิป (J-5): ไม่ใช้ด่านหยาบ enter() เพราะผู้มีแค่ payments.slip.review (ไม่มีสิทธิ์ ticket.* เลย) ต้องตรวจสลิปได้
+ *   ด่าน = requireUnit (หน่วยของร้านที่เข้าได้) → บริการตัดสินสิทธิ์จากสมาชิกภาพสด (payments.slip.review · + ticket.order.cancel เมื่อยกเลิกด้วย)
+ */
+async function enterSlip(unitSlug: string, input: unknown) {
+  const { auth, unit } = await requireUnit(unitSlug);
+  const body: Body = isRec(input) ? { ...input } : {};
+  delete body.actorUserId;
+  delete body.tenantId;
+  body.unitId = unit.id;
+  return { ctx: { tenantId: auth.active.tenantId, actorUserId: auth.user.id }, input: body };
+}
+/** ตัดสินสลิป · สำเร็จ ⇒ ปลุกคิวทันที (ลงเงิน/ออกตั๋วไม่รอ cron) */
+export async function decideSlipAction(unitSlug: string, input: unknown) {
+  const e = await enterSlip(unitSlug, input);
+  const r = await decideTicketSlipAs(e.ctx, e.input);
+  if (r.ok) (await import("@/lib/outbox-consumers")).scheduleDrain();
+  refresh(unitSlug);
+  return r;
+}
+export async function resolveUnappliedAction(unitSlug: string, input: unknown) {
+  const e = await enterSlip(unitSlug, input);
+  const r = await resolveTicketSlipUnapplied(e.ctx, e.input);
+  refresh(unitSlug);
+  return r;
+}
+/** ลิงก์รูปสลิป ≤ 300 วิ — ออกตอนกดดูเท่านั้น (ไม่ revalidate) */
+export async function slipImageAction(unitSlug: string, input: unknown) {
+  const e = await enterSlip(unitSlug, input);
+  return ticketSlipImageAs(e.ctx, e.input);
 }
 
 // ─────────────────────────── เช็กอิน (B8 · K1.2 b1b) ───────────────────────────

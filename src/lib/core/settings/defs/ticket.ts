@@ -177,9 +177,9 @@ const DEFS: SettingDef[] = [
   row({ key: "ticket.sell.orderPrefix", type: "text", labelTh: "อักษรนำเลขออเดอร์ตั๋ว", helpTh: "เช่น TK → TK-6911-0318", chain: U, schema: PREFIX_SCHEMA, d: all("TK") }),
   // K1.2 a3-1 ▸ ⚖️ OQ261 สวิตช์ขายตั๋วไม่ระบุวัน (ค่าเริ่มปิดทุกแม่แบบ) ◂
   row({ key: "ticket.sell.openDatedEnabled", type: "bool", labelTh: "ขายตั๋วแบบไม่ระบุวัน", helpTh: "ข้อกฎหมายยังไม่ยืนยัน: บัตรหมดอายุแล้วไม่คืนเงิน และนับวันจากวันซื้อ (OQ261)", chain: U, schema: BOOL, d: all(false) }),
-  // K1.3 a1 ▸ สวิตช์ขายตั๋วออนไลน์ให้ลูกค้าถือที่/ยืนยันเอง + ตรวจสลิปอัตโนมัติ (ค่าเริ่มปิดทุกแม่แบบ · OQ279 Q7) ◂
+  // K1.3 a1 ▸ สวิตช์ขายตั๋วออนไลน์ให้ลูกค้าถือที่/ยืนยันเอง + รับสลิปที่พนักงานตรวจ (ค่าเริ่มปิดทุกแม่แบบ · OQ279 Q7) ◂
   row({ key: "ticket.sell.onlineEnabled", type: "bool", labelTh: "เปิดให้ลูกค้าซื้อตั๋วออนไลน์เอง", helpTh: "ลูกค้าเลือกรอบ ถือที่ แล้วจ่ายด้วย QR พร้อมเพย์ยอดล็อก · ร้านกดยืนยันเมื่อได้รับเงิน", chain: U_P, schema: BOOL, d: all(false) }),
-  row({ key: "ticket.sell.slipEnabled", type: "bool", labelTh: "ตรวจสลิปค่าตั๋วออนไลน์อัตโนมัติ", chain: U, schema: BOOL, d: all(false) }),
+  row({ key: "ticket.sell.slipEnabled", type: "bool", labelTh: "รับสลิปค่าตั๋วออนไลน์ (พนักงานตรวจ)", chain: U, schema: BOOL, d: all(false) }),
 ];
 
 const TEMPLATES: TemplateDef[] = [
