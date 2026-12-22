@@ -34,7 +34,6 @@ import {
   isDenied,
   isThaiTaxId,
   patchBusiness,
-  quotaNumbers,
   requestBusinessDeletion,
   secGet,
   serverNote,
@@ -62,9 +61,9 @@ type Edit = "basic" | "docs" | "hours" | null;
 /** ชีตที่สอง: รูปโปรไฟล์ร้าน · ยืนยันลบกิจการ · ยืนยันยกเลิกการลบ */
 type Action = "photo" | "delete" | "undelete" | null;
 const AVATAR = 96;
-type Summary = { access: number | null; rules: number | null; afterHours: boolean | null; pct: number | null };
+type Summary = { access: number | null; rules: number | null; afterHours: boolean | null };
 type DayForm = { on: boolean; open: string; close: string };
-const EMPTY_SUMMARY: Summary = { access: null, rules: null, afterHours: null, pct: null };
+const EMPTY_SUMMARY: Summary = { access: null, rules: null, afterHours: null };
 
 /** 22 ธ.ค. (เจ้าของสั่ง "รวม ⚙ 2 จุด"): หน้าตั้งค่ารวม (/secretary/settings) ฝังจอนี้ทั้งชุดใต้กลุ่ม "ของฉัน"
  *  header = ส่วนบนของหน้ารวม (แทนแถบ ‹ + ชื่อกิจการ) · เส้นทาง /business/<id>/settings เดิมยังเปิดตรงได้ */
@@ -132,14 +131,12 @@ export default function BusinessSettingsScreen({ embed }: { embed?: BusinessSett
         secGet("secretary/access", undefined, opts).catch(() => null),
         secGet("secretary/rules", undefined, opts).catch(() => null),
         secGet("secretary/after-hours", undefined, opts).catch(() => null),
-        secGet("secretary/quota", undefined, opts).catch(() => null),
-      ]).then(([acc, rules, ah, q]) => {
+      ]).then(([acc, rules, ah]) => {
         if (!live) return;
         setSummary({
           access: acc ? (acc.items ?? []).filter((i) => i.level !== "OFF").length : null,
           rules: rules ? Object.values(rules.rules ?? {}).filter((r) => r?.enabled).length : null,
           afterHours: ah ? !!ah.reply : null,
-          pct: q ? quotaNumbers(q).pct : null,
         });
       });
       return () => {
@@ -305,8 +302,6 @@ export default function BusinessSettingsScreen({ embed }: { embed?: BusinessSett
     if (!isActive) await switchTenant(tenantId);
     router.push(path);
   };
-  // ระบบของร้าน = หน้าเว็บ /app/settings/systems ในแดชบอร์ด (WebView ใช้กิจการ active ⇒ สลับก่อน)
-  const openSystems = () => void goActive({ pathname: "/", params: { open: "/app/settings/systems", t: String(Date.now()) } });
 
   // ── อันตราย (OWNER) ──
   const deletion = profile?.deletion ?? null;
@@ -372,7 +367,7 @@ export default function BusinessSettingsScreen({ embed }: { embed?: BusinessSett
     { key: "rules", icon: "shield", title: "bizset.sec.rules", path: "/secretary/settings/rules", value: summary.rules === null ? undefined : t("bizset.sec.rulesN", { n: summary.rules }) },
     { key: "knowledge", icon: "book-open", title: "bizset.sec.knowledge", path: "/secretary/settings/knowledge" },
     { key: "customers", icon: "message-square", title: "bizset.sec.customers", path: "/secretary/settings/customers", value: summary.afterHours === null ? undefined : t(summary.afterHours ? "bizset.on" : "bizset.off") },
-    { key: "quota", icon: "pie-chart", title: "bizset.row.quota", path: "/secretary/settings/quota", value: summary.pct === null ? undefined : t("bizset.quotaPct", { n: summary.pct }) },
+    // 22 ธ.ค. (เจ้าของสั่งเอาออก): "โควตางาน · แพ็กเกจ" (/secretary/settings/quota ยังอยู่) · "ระบบของร้าน" (ใช้ปุ่ม ⊞ บนราง / ท้ายแผ่นเลือกกิจการแทน)
     { key: "log", icon: "list", title: "sec.title.settingsLog", path: "/secretary/settings/log" },
   ];
   const initials = bizInitials(name0);
@@ -454,14 +449,6 @@ export default function BusinessSettingsScreen({ embed }: { embed?: BusinessSett
 
             <SectionLabel>{t("bizset.group.sec")}</SectionLabel>
             {!isActive ? <Text style={[styles.hint, { color: c.textMuted }]}>{t("bizset.switchHint")}</Text> : null}
-            <SettingRow
-              testID="biz-set-row-systems"
-              icon="grid"
-              title={t("bizset.sys.title")}
-              sub={t("bizset.sys.sub")}
-              value={typeof profile.systemCount === "number" ? t("bizset.sec.accessN", { n: profile.systemCount }) : undefined}
-              onPress={openSystems}
-            />
             {secRows.map((r) => (
               <SettingRow key={r.key} testID={`biz-set-row-${r.key}`} icon={r.icon} title={t(r.title)} value={r.value} onPress={() => void goActive(r.path)} />
             ))}
