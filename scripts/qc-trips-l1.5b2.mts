@@ -607,13 +607,15 @@ try {
   // ═══════════════ ภาพ (--shots) ═══════════════
   if (SHOTS && BASE) {
     mkdirSync(SHOTS, { recursive: true }); console.log(`\n── ภาพ → ${SHOTS} ──`);
-    const a = await pHold(await kidDep(), ["D1"], { ADULT: 2 }), b = await pHold(await kidDep(), ["D1", "D3"], { ADULT: 4 }), c = await pHold(await mkDep(KID, inDays(26)), ["D1"], { ADULT: 2 }), x = await pHold(await kidDep(), ["D1"], { ADULT: 2 }), r1d = await kidDep(), r1 = await booked(r1d, ["D1"], { ADULT: 2 }), r2d = await kidDep(), r2 = await booked(r2d, ["D1"], { ADULT: 2 }), r3d = await kidDep(), r3 = await booked(r3d, ["D1"], { ADULT: 2 });
+    // ORACLE-EDIT r1 (ผู้คุมอนุมัติ 23 ธ.ค.): สินค้าของก้อนภาพเอง — รอบของ KID จากข้อก่อนหน้าไม่ชนวัน (เดิมล้ม unique productId+optionId+startsAt เมื่อรันเต็มพร้อม --shots)
+    const SP = await mkProd(V03, { infant: true }), spDep = () => kidDep(SP);
+    const a = await pHold(await spDep(), ["D1"], { ADULT: 2 }), b = await pHold(await spDep(), ["D1", "D3"], { ADULT: 4 }), c = await pHold(await mkDep(SP, inDays(26)), ["D1"], { ADULT: 2 }), x = await pHold(await spDep(), ["D1"], { ADULT: 2 }), r1d = await spDep(), r1 = await booked(r1d, ["D1"], { ADULT: 2 }), r2d = await spDep(), r2 = await booked(r2d, ["D1"], { ADULT: 2 }), r3d = await spDep(), r3 = await booked(r3d, ["D1"], { ADULT: 2 });
     await pay(r2d, num(asArr((await pRes(r2d, r2.token)).dues)[0]?.amountSatang)); for (const i of [x.d.id, r3d.id]) await pool.query(`UPDATE "TripHold" SET "expiresAt" = now() - interval '1 minute' WHERE "departureId" = $1`, [i]); await call(TR, "runExpireHolds", new Date(), { tenantIds: [tA] });
     const tk = await mkDep(await ownVessel(), inDays(190)), t = await pHold(tk, ["Q1"], { ADULT: 2 }); await repoint(tk);
     const shot = async (name: string, u: (l: string) => string) => { for (const lang of ["th", "en"]) for (const w of [390, 1440]) try { await withPage(u(lang), async (p) => { await sleep(250); await p.screenshot({ path: join(SHOTS, `${name}-${lang}-${w}.png`), fullPage: true }); }, { w, lang }); } catch (e) { console.log(`  ⚠️ ${name}: ${errMsg(e)}`); } };
     await shot("c1-normal", (l) => cUrl(a, l)); await shot("c2-multi", (l) => cUrl(b, l)); await shot("c3-full", (l) => cUrl(c, l)); await shot("c5-expired", (l) => cUrl(x, l)); await shot("c8-taken", (l) => cUrl(t, l)); await shot("m1-pay", (l) => mUrl(r1d, r1.token, l)); await shot("m2-balance", (l) => mUrl(r2d, r2.token, l)); await shot("m3-expired", (l) => mUrl(r3d, r3.token, l));
     await tidy(tA, uA, oA, { "trips.pay.balanceDueDaysBefore": 50 }, { "trips.pay.balanceDueDaysBefore": 60 }, () => shot("c6-due", (l) => cUrl(a, l)));
-    await tidy(tA, uA, oA, { "trips.pay.depositPct": 0 }, { "trips.pay.depositPct": 30 }, async () => { const z = await pHold(await kidDep(), ["D1"], { ADULT: 2 }); await shot("c4-deposit0", (l) => cUrl(z, l)); });
+    await tidy(tA, uA, oA, { "trips.pay.depositPct": 0 }, { "trips.pay.depositPct": 30 }, async () => { const z = await pHold(await spDep(), ["D1"], { ADULT: 2 }); await shot("c4-deposit0", (l) => cUrl(z, l)); });
   }
 
   // ═══════════════ Z ═══════════════
