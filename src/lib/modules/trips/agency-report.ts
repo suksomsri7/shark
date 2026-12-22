@@ -77,7 +77,9 @@ const IN = z.strictObject({
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const OPS_SOURCE = "trips.agency_report";
 const AGENT_NOT_FOUND = "ไม่พบเอเจนซี่นี้ในหน่วยที่เลือก";
-const isFail = (x: object): x is AgencyReportFail => "ok" in x && x.ok === false;
+const isFail = (x: object): x is TripsFail => "ok" in x && x.ok === false;
+/** ผลผิดของตัวตรวจ/ตัวอ่าน T1.7 — ช่อง channel/group ไม่ถูกส่งเข้าไป จึงไม่มีวันเป็น field ของผลนี้ */
+const failOf = (x: TripsFail & { field?: string; today?: string }): AgencyReportFail => x as AgencyReportFail;
 const opt = (v: unknown) => v === undefined || v === null || v === "";
 const isTab = (v: unknown): v is AgencyReportTab => typeof v === "string" && (AGENCY_REPORT_TABS as readonly string[]).includes(v);
 const int = (v: unknown): number => {
@@ -202,21 +204,21 @@ export async function loadAgencyReportVM(ctx: TripsScreenCtx, input: unknown, op
   if (!p.success) return tripsFail("INVALID_INPUT");
   const d = p.data;
   const e = await enter(ctx, d.unitId);
-  if (isFail(e)) return e;
+  if (isFail(e)) return failOf(e);
   const { g, costView } = e;
   const agencyCan = (action: string) => evaluate(g.member, { module: "agency", action });
   if (!agencyCan("agency.account.view")) return tripsFail("FORBIDDEN");
   const ledgerView = agencyCan("agency.ledger.view");
   // ตัวกรองร่วมตรวจด้วยตัวตรวจของ T1.7 (tab เป็นชุดของรายงานนี้ ⇒ ตรวจเอง)
   const f = filtersOf({ from: d.from, to: d.to, basis: d.basis, productId: d.productId, page: d.page });
-  if (isFail(f)) return f;
+  if (isFail(f)) return failOf(f);
   if (!opt(d.tab) && !isTab(d.tab)) return { ...tripsFail("INVALID_INPUT"), field: "tab" };
   if (!opt(d.agentId) && !(typeof d.agentId === "string" && ID_RE.test(d.agentId))) return { ...tripsFail("INVALID_INPUT"), field: "agent" };
   const tab: AgencyReportTab = isTab(d.tab) ? d.tab : "agents";
   const agentId = typeof d.agentId === "string" && d.agentId ? d.agentId : null;
 
   const b = await build(e, f, opts);
-  if (isFail(b)) return b;
+  if (isFail(b)) return failOf(b);
   const bookings = await bookingsOf(g, b);
   const withLedger = tab === "agents" && ledgerView;
   const withPayable = tab === "commission" && costView;
