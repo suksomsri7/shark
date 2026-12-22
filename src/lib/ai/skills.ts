@@ -479,8 +479,12 @@ const SKILL_TABLE: Skill[] = [
   {
     id: "hr_payroll",
     label: "งานบุคคล: เงินเดือน",
-    summary: "HR payroll: payslips and yearly payslip history of an employee (pay viewers only, every read is logged).",
-    tools: ["hr_payslips_history", "hr_payslips_get"],
+    summary: "HR payroll: payslips and yearly payslip history of an employee; file, approve, turn down, delete, move or give back pay additions and deductions, charge employees for goods or damage, opening year-to-date figures (pay viewers only, every read is logged, a human confirms every change).",
+    tools: [
+      "hr_payslips_history", "hr_payslips_get",
+      "hr_pay_adjustments_create", "hr_pay_adjustments_approve", "hr_pay_adjustments_reject", "hr_pay_adjustments_delete", "hr_pay_adjustments_move", "hr_pay_adjustments_give_back", "hr_pay_adjustments_give_back_period", // HRAPI-8 ◂
+      "hr_stock_charges_create", "hr_stock_charges_withdraw", "hr_stock_charges_withdraw_mine", "hr_stock_charges_mark_repaid", "hr_stock_charges_mine", "hr_opening_ytd_update", "hr_opening_ytd_none", "hr_opening_ytd_bulk_update", // HRAPI-8 ◂
+    ],
     systems: ["HR"],
   },
   {
