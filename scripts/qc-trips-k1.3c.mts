@@ -365,6 +365,13 @@ try {
   };
   const others = [["จองคิว", BKD.mod?.onDepositSlipApproved], ["หอ", DRP.mod?.onDormSlipApproved], ["โรงแรม", HTW.mod?.onHotelSlipApproved]] as const;
 
+  // r1 ▸ ตัวช่วยจากสคริปต์ผู้ตรวจโค้ด (proof.mts) ◂
+  const notifs = async (orderId: string) => { const code = (await q<{ c: string }>(`SELECT COALESCE(code, "orderNo") c FROM "TicketOrder" WHERE id = $1`, [orderId]))[0].c; return (await q<{ body: string }>(`SELECT body FROM "AppNotification" WHERE "tenantId" = $1 AND body LIKE $2 ORDER BY "createdAt"`, [tA, `%${code}%`])).map((x) => x.body); };
+  const evtOf = async (sid: string) => (await q<{ id: string; status: string; attempts: number }>(`SELECT id, status::text AS status, attempts FROM "OutboxEvent" WHERE type = $1 AND payload->>'slipId' = $2`, [EV_APPROVED, sid]))[0];
+  const drainAll = async () => (OC.mod?.drainAll as AnyFn)();
+  const sentSlip = async (unitId: string, o: { token: string; orderId: string }) => { ok((await submitT(unitId, o.token)).ok === true, "ส่ง"); return (await slipsOf(o.orderId)).at(-1)!; };
+  const approve = async (id: string) => { const d = await decide(id, { decision: "APPROVE", reason: "ตรวจแล้ว", transRef: newRef() }); ok(d.ok === true, `อนุมัติ ${fmt(d)}`); };
+
   // ═══════════════ PC (ต่อ) ═══════════════
   await st("PC-2", "ออเดอร์ PUBLIC (ถือ+ยืนยันผ่าน si) = PENDING + hold ACTIVE + token เปิดอ่านได้ · slip ยังเป็น null", async () => {
     needSetup(); const ev = await mkEvent("PC2"); const o = await pubOrder(ev, 2); const v = await pb("publicOrderOf", C(), o.token);
@@ -508,6 +515,18 @@ try {
     const more = [await submitT(uA, o.token), ...(await Promise.all([1, 2, 3].map(() => submitT(uA, o.token))))]; eq([more.map((r) => [r.code, asRec(r.details)?.reason]), (await slipsOf(o.orderId)).length, puts.length], [Array(4).fill(["STATE_CONFLICT", "SLIP_LIMIT"]), 5, f], "เกินเพดาน");
   });
   // ◂ ORACLE-EDIT
+  await st("U-16", "ออเดอร์ถูกยกเลิกระหว่างอัปรูป (ก หมดเวลา · ข ลูกค้ากดยกเลิก) ⇒ ไม่ตอบ ok: STATE_CONFLICT {status CANCELLED, slipReceived true} · สลิปที่อนุมัติทีหลัง ⇒ ORDER_CANCELLED (r1 MAJOR-2)", async () => {
+    needSetup(); await slipOn(uA); const ev = await mkEvent("U16"); const a = await pubOrder(ev, 1), b = await pubOrder(ev, 1); let c: Rec = {};
+    const ra = await submitT(uA, a.token, { deps: { put: async () => { await expireHold(a.holdId); await expire(); }, del: async () => 200 } }), rb = await submitT(uA, b.token, { deps: { put: async () => { c = await pb("cancelPublicOrder", C(), { token: b.token }); }, del: async () => 200 } });
+    const want = { ok: false, code: "STATE_CONFLICT", details: { status: "CANCELLED", slipReceived: true } }; eq([c.ok, ra, rb, (await ordRow(a.orderId)).status, (await ordRow(b.orderId)).status], [true, want, want, "CANCELLED", "CANCELLED"], "ผล");
+    const s = (await slipsOf(b.orderId))[0]; await approve(s.id); await deliver(s.id); await expectNotApplied(b.orderId, "CANCELLED", "ORDER_CANCELLED", "อนุมัติทีหลัง"); await bal(ev);
+  });
+  await st("U-17", "ลูกค้ายกเลิกขณะสลิปอนุมัติแล้วรอคิวลงเงิน (APPROVED · AUTO_APPROVED · อนุมัติบางส่วน) ⇒ SLIP_PENDING ออเดอร์คง · แล้วคิวลงเงินได้ (r1 MAJOR-3)", async () => {
+    needSetup(); const ev = await mkEvent("U17"); const os = [await pubOrder(ev, 1), await pubOrder(ev, 1), await pubOrder(ev, 1)]; needBuilt();
+    const s1 = await mkSlip({ orderId: os[0].orderId, expected: 35_000 }), s2 = await mkSlip({ orderId: os[1].orderId, expected: 35_000, status: "AUTO_APPROVED" }); await mkSlip({ orderId: os[2].orderId, expected: 35_000, amount: 10_000, partial: true });
+    for (const o of os) { const r = await pb("cancelPublicOrder", C(), { token: o.token }); eq([r.ok, r.code, asRec(r.details)?.reason, (await ordRow(o.orderId)).status, (await holdRow(o.holdId)).status], [false, "STATE_CONFLICT", "SLIP_PENDING", "PENDING", "ACTIVE"], "ยกเลิก"); }
+    await deliver(s1); await deliver(s2); eq([(await ordRow(os[0].orderId)).status, (await ordRow(os[1].orderId)).status, await pacReasons(os[0].orderId), await pacReasons(os[1].orderId)], ["PAID", "PAID", [], []], "ลงเงิน"); await bal(ev);
+  });
   groupLine("U");
 
   console.log("\n── A: สลิปอนุมัติ ⇒ จ่าย + ออกตั๋ว ──");
@@ -545,6 +564,10 @@ try {
     const rs = [await deliver(s1), await deliver(s1, { unitId: uA }), await deliver(s2), await deliver(s2, {}, tA), await deliver(s3, {}, tB)]; eq([rs.map((r) => r.ok), (await ordRow(o.orderId)).status, await paidNet(o.orderId), await pacReasons(o.orderId)], [Array(5).fill("VOID"), "PENDING", 0, []], "ผล");
     await deliver(s3, { domain: undefined, refId: "x", amountSatang: 1 }); eq((await ordRow(o.orderId)).status, "PAID", "payload มั่วแต่แถวถูก ⇒ ตัดสินจากฐาน");
   });
+  await st("A-9", "ทั้งเส้นผ่านคิวจริง (drainAll): ส่ง → อนุมัติ → ระบายคิว ⇒ event DONE · PAID บิลเดียว · ไม่มีแจ้งเตือน", async () => {
+    needSetup(); await slipOn(uPos); const ev = await mkEvent("A9", { unitId: uPos }); const o = await pubOrder(ev, 1); const s = await sentSlip(uPos, o); await approve(s.id);
+    for (let i = 0; i < 6 && (await evtOf(s.id)).status !== "DONE"; i++) await drainAll(); eq((await evtOf(s.id)).status, "DONE", "event"); await expectPaid(ev, o, 1, ["PROMPTPAY:-"], "ผล"); eq([await pacReasons(o.orderId), await notifs(o.orderId)], [[], []], "แจ้ง"); await bal(ev);
+  });
   groupLine("A");
 
   console.log("\n── M: เงินผิดปกติ ──");
@@ -579,9 +602,23 @@ try {
     await pool.query(`UPDATE "TicketSession" SET status = 'CANCELLED' WHERE id = $1`, [e1.s]); await pool.query(`UPDATE "TicketSession" SET status = 'CLOSED' WHERE id = $1`, [e2.s]); needBuilt(); await deliver(s1); await deliver(s2); await expectNotApplied(a.orderId, "PENDING", "EVENT_CANCELLED", "รอบยกเลิก"); await expectPaid(e2, b, 1, [], "รอบปิดขาย");
   });
   await st("M-8", "paidAfterCancel: คีย์ผูกสลิป · payload {orderId, unitId, slipId, reason, amountSatang} พอดี · เจ้าของร้านได้แจ้งเตือน 1 ใบมีเลขออเดอร์ ไม่มีชื่อ/เบอร์ (Q4)", async () => {
-    needSetup(); const ev = await mkEvent("M8"); const o = await pubOrder(ev, 1); const sid = await mkSlip({ orderId: o.orderId, expected: 35_000 }); await svc("cancelOrderAs", as(), { unitId: uA, orderId: o.orderId }); needBuilt(); await deliver(sid); await deliver(sid); const [p] = await pacOf(o.orderId); ok(p && p.idempotencyKey.includes(sid), "คีย์");
+    needSetup(); const ev = await mkEvent("M8"); const o = await pubOrder(ev, 1); const sid = await mkSlip({ orderId: o.orderId, expected: 35_000 }); await svc("cancelOrderAs", as(), { unitId: uA, orderId: o.orderId }); needBuilt(); await deliver(sid); await deliver(sid); const pacs = await pacOf(o.orderId); eq(pacs.length, 1, "จำนวนแถว paidAfterCancel"); const [p] = pacs; ok(p && p.idempotencyKey.includes(sid), "คีย์");
     eq(p.payload, { orderId: o.orderId, unitId: uA, slipId: sid, reason: "ORDER_CANCELLED", amountSatang: 35_000 }, "payload"); await call(consumer(EV_PAC), { id: rid("e"), tenantId: tA, type: EV_PAC, payload: p.payload, systemId: null, unitId: uA }); const code = (await q<{ c: string }>(`SELECT COALESCE(code, "orderNo") c FROM "TicketOrder" WHERE id = $1`, [o.orderId]))[0].c;
     const n = await q<{ title: string; body: string | null; recipientUserId: string | null }>(`SELECT title, body, "recipientUserId" FROM "AppNotification" WHERE "tenantId" = $1 AND (title || ' ' || COALESCE(body, '')) LIKE $2`, [tA, `%${code}%`]); eq(n.map((x) => x.recipientUserId), [U.oa], "แจ้งเตือน"); ok(![PHONE, BUYER, PAYER_MASK].some((x) => JSON.stringify(n).includes(x)), "ข้อมูลบุคคลในแจ้งเตือน");
+  });
+  await st("M-9", "งานถูกยกเลิก (commit) ระหว่างสลิปรอ claim แถวออเดอร์ ⇒ ไม่ลงเงิน ไม่มีบิล · EVENT_CANCELLED 1 · ไม่มี audit จ่าย (r1 m1)", async () => {
+    needSetup(); const ev = await mkEvent("M9", { unitId: uPos }); const o = await pubOrder(ev, 1); const sid = await mkSlip({ unitId: uPos, orderId: o.orderId, expected: 35_000 }); needBuilt();
+    const cl = await pool.connect(); let p: Promise<Rec> | null = null; let n = 0;
+    try {
+      await cl.query("BEGIN"); const root = (await cl.query<{ p: number }>(`SELECT pg_backend_pid() AS p`)).rows[0].p; await cl.query(`SELECT id FROM "TicketOrder" WHERE id = $1 FOR UPDATE`, [o.orderId]); p = deliver(sid);
+      for (let i = 0; i < 300 && !n; i++) { n = (await q<{ n: number }>(`SELECT count(*)::int n FROM pg_stat_activity a WHERE $1 = ANY(pg_blocking_pids(a.pid))`, [root]))[0].n; if (!n) await sleep(60); }
+      await cancelEvent(ev); await cl.query("COMMIT");
+    } finally { await cl.query("ROLLBACK").catch(() => undefined); cl.release(); await Promise.allSettled([p]); }
+    ok(n > 0, "สลิปไม่ได้มารอแถวออเดอร์"); eq((await p!).ok, "VOID", "consumer"); await expectNotApplied(o.orderId, "PENDING", "EVENT_CANCELLED", "ผล"); eq([await paidEvents(o.orderId), (await auditsOf(o.orderId, AU_PAID)).length], [0, 0], "ย้อนทั้งธุรกรรม");
+  });
+  await st("M-10", "แจ้งเตือนเหตุเดียวกันพร้อมกัน 5 ⇒ เจ้าของร้านได้ 1 ใบ", async () => {
+    needSetup(); needBuilt(); const ev = await mkEvent("M10"); const o = await pubOrder(ev, 1); const payload = { orderId: o.orderId, unitId: uA, slipId: rid("s"), reason: "ORDER_CANCELLED", amountSatang: 35_000 };
+    const rs = await Promise.all([1, 2, 3, 4, 5].map(() => call(consumer(EV_PAC), { id: rid("e"), tenantId: tA, type: EV_PAC, payload, systemId: null, unitId: uA }))); eq([rs.map((r) => r.ok), (await notifs(o.orderId)).length], [Array(5).fill("VOID"), 1], "ผล");
   });
   groupLine("M");
 
@@ -609,6 +646,26 @@ try {
   await st("R-6", "ร้านกดรับเงินแทนระหว่างรอคิวลองใหม่ (หลัง POS ล้มของสลิป) ⇒ ผู้จ่าย = ร้าน · สลิปลองใหม่ ⇒ DUPLICATE_PAYMENT (audit ที่ถอยแล้วไม่นับ)", async () => {
     needSetup(); const ev = await mkEvent("R6", { unitId: uPos }); const o = await pubOrder(ev, 1); const sid = await mkSlip({ unitId: uPos, orderId: o.orderId, expected: 35_000 }); needBuilt(); const off = await insFault("r6", "PosSale", `NEW."sourceId" = '${o.orderId}'`); try { await deliver(sid); } finally { await off(); }
     ok((await markPaidAs(uPos, o.orderId)).ok === true, "ร้านกด"); await deliver(sid); eq([(await liveBills(o.orderId)).length, await paidNet(o.orderId), await pacReasons(o.orderId)], [1, 0, ["DUPLICATE_PAYMENT"]], "ผล");
+  });
+  await st("R-7", "บิล POS ล้มจนคิวตายครบ 5 ครั้ง ⇒ PAY_FAILED 1 ใบ + เจ้าของร้านได้แจ้ง 1 ครั้ง (ครั้งที่ 1–4 ยังไม่แจ้ง) · ออเดอร์ถูกกวาดแล้วสลิปส่งซ้ำ ⇒ เหตุ ORDER_CANCELLED ยังแจ้งได้ (r1 MAJOR-1)", async () => {
+    needSetup(); await slipOn(uPos); const ev = await mkEvent("R7", { unitId: uPos }); const o = await pubOrder(ev, 1); const s = await sentSlip(uPos, o); await approve(s.id); let early = -1;
+    const off = await insFault("r7", "PosSale", `NEW."sourceId" = '${o.orderId}'`);
+    try { for (let i = 0; i < 14 && (await evtOf(s.id)).status === "PENDING"; i++) { const e = await evtOf(s.id); if (e.attempts === 4) early = (await pacOf(o.orderId)).length; await q(`UPDATE "OutboxEvent" SET "availableAt" = "createdAt" WHERE id = $1 AND status = 'PENDING'`, [e.id]); await drainAll(); } } finally { await off(); }
+    const e = await evtOf(s.id); eq([e.status, e.attempts, early, (await ordRow(o.orderId)).status, await pacReasons(o.orderId)], ["FAILED", 5, 0, "PENDING", ["PAY_FAILED"]], "คิวตาย"); for (let i = 0; i < 4 && !(await notifs(o.orderId)).length; i++) await drainAll();
+    const [p] = await pacOf(o.orderId); eq(p.payload, { orderId: o.orderId, unitId: uPos, slipId: s.id, reason: "PAY_FAILED", amountSatang: 35_000 }, "payload"); await call(consumer(EV_PAC), { id: rid("e"), tenantId: tA, type: EV_PAC, payload: p.payload, systemId: null, unitId: uPos });
+    const n = await notifs(o.orderId); eq(n.length, 1, "แจ้งเตือน"); ok(/ลงเงินไม่สำเร็จ/.test(n[0]) && /กดรับเงิน/.test(n[0]), n[0]); await expireHold(o.holdId); await expire(); await deliver(s.id); eq([(await ordRow(o.orderId)).status, await pacReasons(o.orderId)], ["CANCELLED", ["PAY_FAILED", "ORDER_CANCELLED"]], "หลังกวาด");
+    await call(consumer(EV_PAC), { id: rid("e"), tenantId: tA, type: EV_PAC, payload: (await pacOf(o.orderId))[1].payload, systemId: null, unitId: uPos }); eq((await notifs(o.orderId)).length, 2, "เหตุที่สองไม่ถูกบัง"); await bal(ev);
+  });
+  await st("R-8", "โปรเซสตายหลัง claim ก่อนออกบิล ⇒ ใน 60 วิ โยนให้คิวลองใหม่ ไม่ฟ้องจ่ายซ้ำ · โยนครั้งสุดท้ายของคิว ⇒ PAY_FAILED · เกิน 60 วิ ⇒ จบ", async () => {
+    needSetup(); const ev = await mkEvent("R8", { unitId: uPos }); const o = await pubOrder(ev, 1); const sid = await mkSlip({ unitId: uPos, orderId: o.orderId, expected: 35_000 }); needBuilt();
+    await q(`UPDATE "TicketOrder" SET status = 'PAID', "paidAt" = $2 WHERE id = $1`, [o.orderId, new Date()]); await insertRow("AuditLog", { tenantId: tA, unitId: uPos, actorType: "SYSTEM", action: AU_PAID, targetType: "TicketOrder", targetId: o.orderId, after: { orderId: o.orderId, slipId: sid } });
+    const payload = { slipId: sid, domain: "TICKET", refType: "TICKET_ORDER", refId: o.orderId, amountSatang: 35_000, status: "APPROVED" }; const got: unknown[] = [];
+    for (const attempts of [3, 4]) { const id = await insertRow("OutboxEvent", { tenantId: tA, unitId: uPos, type: EV_APPROVED, idempotencyKey: `qck13c-${hex(8)}`, payload, status: "DONE", attempts }); await q(`UPDATE "TicketOrder" SET "paidAt" = $2 WHERE id = $1`, [o.orderId, new Date()]); got.push((await call(consumer(EV_APPROVED), { id, tenantId: tA, type: EV_APPROVED, payload, systemId: null, unitId: uPos })).ok, await pacReasons(o.orderId)); }
+    eq(got, ["THROW", [], "THROW", ["PAY_FAILED"]], "ใน 60 วิ"); await q(`UPDATE "TicketOrder" SET "paidAt" = $2 WHERE id = $1`, [o.orderId, addMin(new Date(), -2)]); eq([(await deliver(sid)).ok, await pacReasons(o.orderId)], ["VOID", ["PAY_FAILED"]], "เกิน 60 วิ");
+  });
+  await st("R-9", "หน่วยผูก POS: บิลล้ม → หมดเวลา ตัวกวาดยกเลิก → คิวลองใหม่ ⇒ ไม่ฟื้น · ORDER_CANCELLED 1 · ตัวนับตรง", async () => {
+    needSetup(); const ev = await mkEvent("R9", { unitId: uPos }); const o = await pubOrder(ev, 1); const sid = await mkSlip({ unitId: uPos, orderId: o.orderId, expected: 35_000 }); needBuilt(); const off = await insFault("r9", "PosSale", `NEW."sourceId" = '${o.orderId}'`); let r: Rec = {}; try { r = await deliver(sid); } finally { await off(); }
+    eq(r.ok, "THROW", "บิลล้ม"); await expireHold(o.holdId); await expire(); await deliver(sid); await expectNotApplied(o.orderId, "CANCELLED", "ORDER_CANCELLED", "ผล"); eq([await admSt(o.orderId), await star(ev.s, ev.types[0])], [["VOID"], { sold: 0, held: 0 }], "ตั๋ว/ตัวนับ"); await bal(ev);
   });
   groupLine("R");
 
