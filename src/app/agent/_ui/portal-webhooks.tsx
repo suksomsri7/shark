@@ -469,18 +469,33 @@ function EventPick(p: { id: string; all: string[]; value: string[]; disabled?: b
 }
 
 const VERIFY = `// Node.js · crypto = built-in module
-const ts = req.headers["x-shark-timestamp"];
-const got = String(req.headers["x-shark-signature-v2"]);
-const want = crypto.createHmac("sha256", SECRET)
-  .update(\`\${ts}.\${rawBody}\`).digest("hex");
+const h = req.headers;
+const ts = h["x-shark-timestamp"];
+const got = Buffer.from(
+  String(h["x-shark-signature-v2"]));
+const want = Buffer.from(crypto
+  .createHmac("sha256", SECRET)
+  .update(ts + "." + rawBody)
+  .digest("hex"));
+const age = Date.now() / 1000 - ts;
 const ok = got.length === want.length
-  && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want))
-  && Math.abs(Date.now() / 1000 - Number(ts)) < 300;`;
-const BODY = `{ "v": 1, "id": "…", "type": "trips.booking.confirmed",
-  "shop": "…", "occurredAt": "2026-01-31T03:00:00.000Z",
-  "data": { "bookingCode": "…", "agentRef": "…",
-    "status": "CONFIRMED", "travelDate": "2026-02-14",
-    "productId": "…", "pax": 2 } }`;
+  && crypto.timingSafeEqual(got, want)
+  && Math.abs(age) < 300;`;
+const BODY = `{
+  "v": 1,
+  "id": "…",
+  "type": "trips.booking.confirmed",
+  "shop": "…",
+  "occurredAt": "2026-01-31T03:00:00Z",
+  "data": {
+    "bookingCode": "…",
+    "agentRef": "…",
+    "status": "CONFIRMED",
+    "travelDate": "2026-02-14",
+    "productId": "…",
+    "pax": 2
+  }
+}`;
 const CODE = { margin: 0, whiteSpace: "pre-wrap", fontSize: 12 } as const;
 
 /** คู่มือสั้น: ตรวจลายเซ็น · กฎการส่ง · ข้อมูลที่ออกไป */

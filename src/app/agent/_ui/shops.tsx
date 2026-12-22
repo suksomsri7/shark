@@ -127,7 +127,7 @@ export function ShopsScreen(p: { items: ShopItem[]; publicCode: string; canApply
         ) : (
           <span className="help">{t("shops.orCode")}</span>
         )}
-        <div className="code">
+        <div className="code" style={{ flexWrap: "wrap" }}>
           <b>{p.publicCode}</b>
           <CopyButton text={p.publicCode} />
         </div>

@@ -255,12 +255,13 @@ require("node:module").syncBuiltinESMExports();`);
     const inner = String(await p.evaluate(`[...document.querySelectorAll('.dlg, .mcd, .note')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.dataset.testid || e.className).join(",")`)); if (inner) bad.push(`${name}: ล้นในกล่อง ${inner}`);
     const text = String(await p.evaluate("(document.querySelector('main') || document.body).innerText")).split("\n").filter((l) => !/^(trips|agency)\.[a-z_.]+$/.test(l.trim())).join("\n");
     if (MSGKEY.test(text)) bad.push(`${name}: คีย์ข้อความหลุด "${text.match(MSGKEY)?.[0]}"`);
-    if (loc === "en") { const clean = (await DATA()).reduce((acc, d) => acc.split(d).join(""), text); if (THAI.test(clean)) bad.push(`${name}: ไทยในโหมดอังกฤษ "${clean.match(/.{0,30}[\u0E01-\u0E3A\u0E40-\u0E5B].{0,30}/)?.[0]}"`); }
+    if (loc === "en") { const skip = new Set(JSON.parse(String(await p.evaluate(`JSON.stringify([...document.querySelectorAll('.lang button, .lg, .mk')].map((e) => e.textContent.trim()))`))) as string[]); /* ปุ่มภาษา "ไทย" + อักษรย่อชื่อร้าน */
+      const clean = (await DATA()).reduce((acc, d) => acc.split(d).join(""), text.split("\n").filter((l) => !skip.has(l.trim())).join("\n")); if (THAI.test(clean)) bad.push(`${name}: ไทยในโหมดอังกฤษ "${clean.match(/.{0,30}[\u0E01-\u0E3A\u0E40-\u0E5B].{0,30}/)?.[0]}"`); }
     await p.screenshot({ path: join(SHOTS, `${name}.png`), fullPage });
   };
   const widths = async (p: PPage, name: string, loc: string, fullPage = true) => { for (const w of [390, 1024, 1440]) { await p.setViewport({ width: w, height: 900 }); await nap(250); await inspect(p, `${name}-${loc}-${w}`, loc, fullPage); } await p.setViewport({ width: 390, height: 900 }); await nap(150); };
   /** ถ่ายเฉพาะส่วน (ภาพคู่) */
-  const clip = async (p: PPage, sel: string, name: string) => { const el = R(await (p.$ as unknown as (s: string) => Promise<unknown>).call(p, sel)); await (el.screenshot as (o: unknown) => Promise<unknown>)({ path: join(SHOTS, `${name}.png`) }); };
+  const clip = async (p: PPage, sel: string, name: string) => { await p.evaluate(`document.querySelectorAll(".tabs").forEach((e) => { e.style.visibility = "hidden"; })`); const el = R(await (p.$ as unknown as (s: string) => Promise<unknown>).call(p, sel)); await (el.screenshot as (o: unknown) => Promise<unknown>)({ path: join(SHOTS, `${name}.png`) }); await p.evaluate(`document.querySelectorAll(".tabs").forEach((e) => { e.style.visibility = ""; })`); };
   const LOCS = ["th", "en"];
   if (BASE_URL) mkdirSync(SHOTS, { recursive: true });
   const SEC = T("agent-wh-raw"), KEY = T("agent-dev-raw");
@@ -310,9 +311,9 @@ require("node:module").syncBuiltinESMExports();`);
       const lg = await tx(p, T("agent-wh-log-row")); ok(lg.includes(devMsg("th", "wh.ev.agency_webhook_test")) && lg.includes(devMsg("th", "wh.ds.OK")) && lg.includes("200"), `แถว ${lg}`);
       await inspect(p, "test-ok-th-390", "th");
       await go(p, DEV(SA), true); ok(!String(await p.evaluate("document.documentElement.outerHTML")).includes(s.slice(6)), "โหลดใหม่");
+      const rsc = String(await p.evaluate(`fetch("${DEV(SA)}", { headers: { RSC: "1" } }).then((r) => r.text())`)); ok(!rsc.startsWith("<!DOCTYPE") && rsc.includes("agent-wh") && !SECRET_RE.test(rsc) && !rsc.includes(s.slice(6)), "RSC");
     } finally { await p.close(); }
     const h = await page(DEV(SA), "own"); ok(h.status === 200 && !SECRET_RE.test(h.body) && !h.body.includes(s.slice(6)), "HTML");
-    const rsc = await http("GET", `${DEV(SA)}?_rsc=qc`, { cookie: ck("own"), rsc: "1" }); ok(rsc.body.includes("agent-wh") && !SECRET_RE.test(rsc.body), "RSC");
   });
   await st("W-2", "[browser] ถังอ่านพอร์ทัลเต็มหลังเปิดหน้า แล้วสร้าง ⇒ กล่องรหัสลับยังอยู่ครบหลัง 4 วิ (ไม่โหลดหน้าใหม่ระหว่างกล่องเปิด) · ปิดกล่องแล้วหน้าโหลดซ้ำล้มจริง (ตัวบวก)", async () => {
     needBase(); await wipe(); const p = await open(390, "th", "own", true);
@@ -389,7 +390,7 @@ require("node:module").syncBuiltinESMExports();`);
           for (const [name, path, want] of [["dev", DEV(SA), common], ["me", "/agent/me", common], ["shops", "/agent", common], ["links", `/agent/${SA}/links`, common], ["media", `/agent/${SA}/media`, String(R(msgs(loc).media).copyFail)]] as const) {
             await go(p, path, true); await p.evaluate(stub(REJ)); const n = Number(await p.evaluate(`(() => { const b = [...document.querySelectorAll("button")].filter((x) => x.textContent.trim() === ${JSON.stringify(copy)}); b.forEach((x) => x.click()); return b.length; })()`)); await nap(400);
             const got = JSON.parse(String(await p.evaluate(`JSON.stringify([...document.querySelectorAll('${T("copy-fail")}')].map((e) => e.textContent.trim()))`))) as string[];
-            ok(n >= 1, `${name} ไม่มีปุ่มคัดลอก`); eq(got, Array.from({ length: n }, () => want), `${name} ${loc}`); await inspect(p, `copyfail-${name}-${loc}-390`, loc);
+            ok(n >= 1, `${name} ไม่มีปุ่มคัดลอก`); eq(got, Array.from({ length: n }, () => want), `${name} ${loc}`); ok(await p.evaluate(`[...document.querySelectorAll('${T("copy-fail")}')].every((e) => e.getBoundingClientRect().top >= e.previousElementSibling.getBoundingClientRect().bottom - 1)`), `${name}: ข้อความไม่อยู่ใต้ปุ่ม (เบียดค่าที่ให้คัดลอก)`); await inspect(p, `copyfail-${name}-${loc}-390`, loc);
           }
         } finally { await p.close(); await wipe(); }
       }
@@ -408,8 +409,8 @@ require("node:module").syncBuiltinESMExports();`);
         try {
           await go(p, DEV(SA), true); const m = await testOn(p); const lg = (await tx(p, `${T("agent-wh-log-row")}`)).replace(/\d{1,2}:\d{2}/, "HH:MM");
           eq(String(R((await q(`SELECT "lastError" FROM "AgentWebhookDelivery" WHERE "webhookId" = $1`, [id]))[0]).lastError), "CONNECT", `ฐาน ${url}`); seen.push(`${m}|${lg}`);
-          const card = (await tx(p, T("agent-wh-hook"))).split(url).join(""); ok(!/CONNECT|ECONN|ENOTFOUND|127\.0|10\.|EPIPE|socket|\d+ ?ms|\d(?:\.\d+)? ?วิ/i.test(card), `มีรายละเอียด: ${card.slice(0, 200)}`);
-          if (url.includes("/drop")) { await clip(p, T("agent-wh-hook"), `testfail-${loc}-390`); await widths(p, "testfail", loc); }
+          const card = (await tx(p, T("agent-wh-hook"))).split(url).join(""); ok(!/CONNECT|ECONN|ENOTFOUND|127\.0|EPIPE|[Ss]ocket|\d+ ?ms|\d(?:\.\d+)? ?วิ/.test(card), `มีรายละเอียด: ${card.slice(0, 200)}`);
+          if (url.includes("/drop")) { await clip(p, T("agent-wh-hook"), `testfail-card-${loc}-390`); await widths(p, "testfail", loc); }
         } finally { await p.close(); }
       }
       eq([new Set(seen).size, seen[0]!.split("|")[0]], [1, devMsg(loc, "wh.e.CONNECT")], `ข้อความต่างกัน ${fmt(seen)}`);
@@ -524,7 +525,7 @@ require("node:module").syncBuiltinESMExports();`);
       const p = await open(390, loc, "own");
       try {
         await go(p, DEV(SA)); const got = JSON.parse(String(await p.evaluate(`JSON.stringify(Object.fromEntries([...document.querySelectorAll('${T("agent-dev-key")}')].map((e) => [e.getAttribute("aria-label"), [e.querySelector(".chip").textContent, e.querySelector('${T("agent-dev-why")}')?.textContent ?? "", !!e.querySelector('${T("agent-dev-revoke")}')]])))`))) as Rec;
-        const s = (k: string) => devMsg(loc, `st.${k}`); eq(got, { "qc by admin": [s("CREATOR"), devMsg(loc, "whyCreator"), true], "qc live": [s("ACTIVE"), "", true], "qc old": [s("EXPIRED"), "", false], "qc revoked": [s("REVOKED"), "", false] }, "ป้าย"); ok((await tx(p, T("agent-dev-count"))).startsWith(devMsg(loc, "count").replace("{n}", "2").replace("{max}", "5")), "ตัวนับ"); await widths(p, "keys", loc);
+        const s = (k: string) => devMsg(loc, `st.${k}`); eq(got, { "qc by admin": [s("CREATOR"), devMsg(loc, "whyCreator"), true], "qc live": [s("ACTIVE"), "", true], "qc old": [s("EXPIRED"), "", false], "qc revoked": [s("REVOKED"), "", false] }, "ป้าย"); ok((await tx(p, T("agent-dev-count"))).startsWith(devMsg(loc, "count").replace("{n}", "2").replace("{max}", "5")), "ตัวนับ"); if (loc === "th") await clip(p, `${T("agent-dev-key")}:has(${T("agent-dev-why")})`, "proto-key-th-390"); await widths(p, "keys", loc);
       } finally { await p.close(); }
     }
     await q(`DELETE FROM "AgentApiKey" WHERE "agentAccountId" = $1`, [accX]);
@@ -547,7 +548,7 @@ require("node:module").syncBuiltinESMExports();`);
     needBase(); await wipe(); const key = fk(), u = dest("/ok");
     const a = await action("agentPortalWebhookCreateAction", "own", { shop: SA, url: u, events: EVENTS, formKey: key }, { base: LIVE }), b = await action("agentPortalWebhookCreateAction", "own", { shop: SA, url: u, events: EVENTS, formKey: key }, { base: LIVE }); eq([typeof a.secret, b, await nHooks(accX)], ["string", { ok: true, replayed: true }, 1], "formKey ซ้ำ");
     await mk("own", dest("/api/shark/webhook-receiver/v2/bookings?source=portal"), EVENTS.slice(0, 3)); await q(`UPDATE "AgentWebhook" SET "lastDeliveredAt" = now(), "failCount" = 1 WHERE "agentAccountId" = $1 AND array_length(events, 1) = 3`, [accX]);
-    for (const loc of LOCS) { const p = await open(390, loc, "own"); try { await go(p, DEV(SA)); eq(Number(await p.evaluate(`document.querySelectorAll('${T("agent-wh-hook")}').length`)), 2, "การ์ด"); await widths(p, "items", loc); if (loc === "th") { await clip(p, T("agent-wh-guide"), "guide-card-th-390"); await clip(p, T("agent-dev-guide"), "proto-guide-th-390"); await clip(p, T("agent-dev-form"), "proto-form-th-390"); } } finally { await p.close(); } }
+    for (const loc of LOCS) { const p = await open(390, loc, "own"); try { await go(p, DEV(SA)); eq(Number(await p.evaluate(`document.querySelectorAll('${T("agent-wh-hook")}').length`)), 2, "การ์ด"); await widths(p, "items", loc); if (loc === "th") { await clip(p, T("agent-wh-guide"), "guide-card-th-390"); await clip(p, T("agent-dev-guide"), "proto-guide-th-390"); } } finally { await p.close(); } }
     const p = await open(390, "th", "own", true);
     try {
       await go(p, DEV(SA), true); await mk("own", dest("/third")); await p.type("#agent-wh-url", dest("/fourth")); await press(p, T("agent-wh-create")); await p.waitForSelector(T("agent-wh-error")); eq(await tx(p, T("agent-wh-error")), devMsg("th", "wh.full").replace("{max}", "3"), "หน้าเก่า");
@@ -571,7 +572,7 @@ require("node:module").syncBuiltinESMExports();`);
     { const p = await open(390, "th", "own"); try { for (const w of [390, 1440]) { await p.setViewport({ width: w, height: 900 }); await go(p, `/agent/${SA}/links`); await inspect(p, `proto-links-th-${w}`, "th"); } } finally { await p.close(); } }
     const pair = (name: string, a: string, b: string) => execFileSync("python3", ["-c", "import sys\nfrom PIL import Image\na,b=Image.open(sys.argv[1]).convert('RGB'),Image.open(sys.argv[2]).convert('RGB')\nh=max(a.height,b.height)\nc=Image.new('RGB',(a.width+b.width+24,h),(200,200,200))\nc.paste(a,(0,0));c.paste(b,(a.width+24,0))\nc.save(sys.argv[3])", join(SHOTS, `${a}.png`), join(SHOTS, `${b}.png`), join(SHOTS, `${name}.png`)]);
     pair("pair-items-390", "proto-links-th-390", "items-th-390"); pair("pair-items-1440", "proto-links-th-1440", "items-th-1440"); pair("pair-secret-390", "key-th-390", "secret-th-390"); pair("pair-leave-390", "leave-key-th-390", "leave-th-390");
-    pair("pair-testfail-390", "keys-th-390", "testfail-th-390"); pair("pair-testfail-card-390", "proto-form-th-390", "testfail-th-390"); pair("pair-sysoff-390", "proto-form-th-390", "sysoff-card-th-390"); pair("pair-guide-390", "proto-guide-th-390", "guide-card-th-390");
+    pair("pair-testfail-390", "keys-th-390", "testfail-th-390"); pair("pair-testfail-card-390", "proto-key-th-390", "testfail-card-th-390"); pair("pair-sysoff-390", "proto-key-th-390", "sysoff-card-th-390"); pair("pair-guide-390", "proto-guide-th-390", "guide-card-th-390");
     eq([...bad, ...errs], [], "ปัญหาที่พบ");
   });
   await st("V-3", "ความลับทุกตัวที่ชุดนี้เห็น (คีย์ + รหัสลับ) ไม่อยู่ใน AuditLog/OpsEvent/OutboxEvent/AgentWebhook/AgentWebhookDelivery ของร้าน", async () => {

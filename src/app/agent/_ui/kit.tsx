@@ -136,7 +136,7 @@ export function CopyButton(p: { text: string; className?: string; failText?: str
         <span aria-live="polite">{done ? t("copied") : t("copy")}</span>
       </button>
       {failed ? (
-        <span className="errl" role="alert" data-testid="copy-fail">
+        <span className="errl" role="alert" data-testid="copy-fail" style={{ width: "100%", flex: "none" }}>
           {p.failText ?? t("copyFail")}
         </span>
       ) : null}
