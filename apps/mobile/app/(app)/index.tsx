@@ -19,6 +19,8 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { api, apiErrorText, BASE_URL } from "@/src/api/client";
 import { useAuth } from "@/src/lib/auth-context";
 import { C, R, S } from "@/src/theme";
+import { themePalette } from "@/src/theme/index";
+import { activeTheme, useThemeState } from "@/src/lib/custom-theme-store";
 import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitcherSheet";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { refreshZoneBadges, useSecretaryZone, type PageContext } from "@/src/api/secretary";
@@ -63,6 +65,14 @@ export default function DashboardScreen() {
   const [webCtx, setWebCtx] = useState<PageContext | null>(null);
   useLekaaPageContext(webCtx);
   useEffect(() => setWebCtx(null), [activeTenantId]);
+
+  // 22 ธ.ค. (ธีมสี): หน้าเว็บในแอปใช้สีหลักของธีมที่เปิดอยู่ — ตั้งตัวแปร --color-accent ที่ <html> (inline ชนะ ThemeRoot ของเว็บ)
+  //   เว็บเป็นพื้นสว่างเสมอ ⇒ ใช้สีของธีมในโหมดสว่าง · โหลดหน้าใหม่ = injectedJavaScript · เปลี่ยนธีม/สลับระบบ = injectJavaScript
+  const webAccent = themePalette("light", activeTheme(useThemeState())).accent;
+  const accentJs = `try{document.documentElement.style.setProperty("--color-accent",${JSON.stringify(webAccent)});}catch(e){} true;`;
+  useEffect(() => {
+    webRef.current?.injectJavaScript(accentJs);
+  }, [accentJs]);
 
   const [code, setCode] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -186,6 +196,7 @@ export default function DashboardScreen() {
             ref={webRef}
             source={{ uri }}
             applicationNameForUserAgent="SharkApp/1 SharkTopBar/1"
+            injectedJavaScript={accentJs}
             onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
             style={styles.webview}
             onMessage={(ev) => {

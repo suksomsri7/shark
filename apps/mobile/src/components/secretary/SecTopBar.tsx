@@ -33,7 +33,8 @@
 //   ระหว่างจัด: ไอคอนกิจการจาง แตะไม่ได้ · ไม่มี + · ท่าลากแถบลงปิด · "เสร็จ"/แตะพื้นมืด = บันทึก (saveNavOrder · PUT systems/order) · ออกจากจอระหว่างจัด = บันทึกเหมือนกัน
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Image, Pressable, StyleSheet, View, type LayoutChangeEvent } from "react-native";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
+import { setThemeScope } from "@/src/lib/custom-theme-store";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
 import { Text } from "@/src/components/ui/text";
@@ -116,6 +117,13 @@ export function SecTopBar(props: SecTopBarProps) {
           : zone === "calendar"
             ? CAL_KEY
             : null;
+
+  // 22 ธ.ค. (ธีมแยกตามระบบ): จอที่อยู่หน้า = บอกที่เก็บธีมว่าเปิดระบบไหนอยู่ ⇒ สีทั้งจอเป็นธีมของระบบนั้น
+  //   (จอที่ไม่มีแถบบน เช่น ห้องแชทเต็มจอ ใช้ค่าล่าสุดต่อ) · โซนเลขา/ตั้งค่า (activeKey = null) = ธีมหลัก
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (focused) setThemeScope(activeKey);
+  }, [focused, activeKey]);
 
   // ── เปิดแผ่น: แตะไอคอนกิจการ / ลากแถบลง — ส่งตำแหน่งแถบ (วางสำเนาบนแผ่นตรงที่เดิม) + props ของแถบ ──
   const rowRef = useRef<View>(null);

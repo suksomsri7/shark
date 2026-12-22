@@ -136,12 +136,13 @@ try {
         req.continue();
       });
       await page.evaluateOnNewDocument(
-        (mode, nowIso) => {
+        (mode, nowIso, extraLs) => {
           localStorage.clear();
           localStorage.setItem("shark_theme", mode);
           localStorage.setItem("shark_token", "qc-mock");
           localStorage.setItem("shark_tenant", "t1");
           localStorage.setItem("shark_lang", "th");
+          for (const [k, v] of Object.entries(extraLs ?? {})) localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v)); // QC_LS = ค่า localStorage เพิ่ม (เช่น lekaa_themes)
           const RD = Date;
           const delta = RD.parse(nowIso) - RD.now();
           class FD extends RD {
@@ -157,6 +158,7 @@ try {
         },
         dark ? "dark" : "light",
         NOW,
+        JSON.parse(process.env.QC_LS ?? "{}"),
       );
       await page.evaluateOnNewDocument(() => Object.defineProperty(navigator, "language", { get: () => "th-TH" }));
       const errors = [];
