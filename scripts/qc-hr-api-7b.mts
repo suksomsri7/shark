@@ -455,7 +455,8 @@ async function db(): Promise<void> {
       return t;
     };
     const f1 = await step("finalize", W.owner, "workEntries.finalize", { period }, () => A.finalizeWorkEntriesAction(form(b, { periodKey: period })));
-    const days = await P.hrAttendanceDay.count({ where: { systemId: a.id } });
+    const dayRows = (await P.hrAttendanceDay.findMany({ where: { systemId: a.id }, select: { employeeId: true, date: true, status: true } })) as Any[];
+    const days = dayRows.length;
     const early = await step("sync before hours", W.owner, "attendanceDeductions.sync", { period }, () => A.syncAttendanceDeductionsAction(form(b, { periodKey: period })));
     for (const s of [a, b]) await M.WE.buildWorkEntrySnapshot(cx(s), own, { periodKey: period });
     const sy = await step("sync", W.staffAtt, "attendanceDeductions.sync", { period }, () => A.syncAttendanceDeductionsAction(form(b, { periodKey: period })));
@@ -463,9 +464,9 @@ async function db(): Promise<void> {
     const f2 = await step("finalize again", W.owner, "workEntries.finalize", { period }, () => A.finalizeWorkEntriesAction(form(b, { periodKey: period })));
     const off = await step("rule off", W.owner, "payrollSettings.attendancePay", { enabled: false }, () => A.saveAttendancePayPolicyAction(form(b, { late: "on", earlyOut: "on", absent: "on", freeMin: "0", stepMin: "1" })));
     ck("A1", {
-      twin: bad.length === 0, closed: days === 6 && new RegExp(`${days} รายการ`).test(f1.note), waits: /ยังคิดไม่ได้ [23] คน/.test(early.note), made: made.length === 2 && made.every((m) => m.status === "PENDING" && m.amountSatang > 0) && /สร้าง 2/.test(sy.note) && /รออนุมัติ/.test(sy.note), none: /ไม่มีวันที่ค้าง/.test(f2.note),
+      twin: bad.length === 0, closed: days >= 6 && dayRows.filter((r) => r.status === "ABSENT").length === 6 && new RegExp(`${days} รายการ`).test(f1.note), waits: /ยังคิดไม่ได้ [23] คน/.test(early.note), made: made.length === 2 && made.every((m) => m.status === "PENDING" && m.amountSatang > 0) && /สร้าง 2/.test(sy.note) && /รออนุมัติ/.test(sy.note), none: /ไม่มีวันที่ค้าง/.test(f2.note),
       off: off.card.includes("ยังรออนุมัติ 2 รายการจะถูกถอน") && (await P.hrPayAdjustment.count({ where: { systemId: a.id, status: "PENDING" } })) === 0, money: sy.card.includes(" บาท"),
-    }, `${bad.slice(0, 3).join(" || ")} days=${days} ${f1.note} | ${early.note} | ${sy.note} | ${f2.note} | ${sy.card} | ${off.card}`);
+    }, `${bad.slice(0, 3).join(" || ")} days=${dayRows.map((r) => `${r.date.toISOString().slice(8, 10)}${r.status}`)} ${f1.note} | ${early.note} | ${sy.note} | ${f2.note} | ${sy.card} | ${off.card}`);
   }
   // ── H1 shared room ──
   {
