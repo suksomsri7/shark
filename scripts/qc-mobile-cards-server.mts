@@ -60,6 +60,13 @@ const roomConv = `u~${u.id}~${TAG}room`;
 await conv(keyConv, "ห้องของ Claude");
 await conv(deadConv, "ห้องของ ChatGPT");
 await conv(chatConv, "แชทเดิม");
+// ห้องของแอปที่คนเชื่อมเอง (OAuth) — ใช้ได้ 1 · ถูกตัดการเชื่อม 1
+const grantConv = `u~${u.id}~${TAG}grant`;
+const deadGrantConv = `u~${u.id}~${TAG}dgrant`;
+await conv(grantConv, "ห้องของแอปที่เชื่อม");
+await conv(deadGrantConv, "ห้องของแอปที่ตัดแล้ว");
+for (const [c, name, extra] of [[grantConv, "Claude Code", {}], [deadGrantConv, "Cursor", { revokedAt: new Date(), revokeReason: "user" }]] as [string, string, Any][])
+  await P.mcpOAuthGrant.create({ data: { tenantId: tid, userId: u.id, clientId: `${TAG}-${name}`, clientName: name, redirectHost: "qc.invalid", scope: "leka:read leka:propose", resource: "http://qc.invalid/api/v1/mcp", conversationId: c, ...extra } });
 await conv(roomConv, "จ่ายเงินเดือน");
 const room = await P.aiRoom.create({ data: { tenantId: tid, conversationId: roomConv, startedById: u.id, title: "จ่ายเงินเดือนงวดธันวาคม", systems: ["kb", "inventory"] } });
 for (const c of [chatConv, roomConv]) await P.aiMessage.create({ data: { tenantId: tid, conversationId: c, role: "USER", content: "ช่วยเตรียมงวดเงินเดือนธันวาคมให้หน่อย", authorUserId: u.id } });
@@ -93,6 +100,9 @@ const kb = (title: string) => ({ title, body: "QC" });
 const steps = (xs: [string, string, unknown][]) => xs.map(([kind, summary, payload]) => ({ kind, summary, payload, status: "PENDING" }));
 const ids = {
   dead: (await mk(deadConv, "kb_create_article", "เพิ่มบทความ \"วิธีล้างอุปกรณ์\" เข้าคลังความรู้", kb("ล้างอุปกรณ์"))).id,
+  deadGrant: (await mk(deadGrantConv, "kb_create_article", "เพิ่มบทความ \"วิธีจองทริป\" เข้าคลังความรู้", kb("จองทริป"))).id,
+  grantLong: (await mk(grantConv, "kb_create_article", card("ปรับเงินเดือนประจำปี 2570"), kb("ปรับเงินเดือน"))).id,
+  grantPii: (await mk(grantConv, "kb_create_article", "เพิ่มเบอร์ร้าน 081-234-5678 ในบทความติดต่อ", kb("ติดต่อ"))).id,
   short: (await mk(keyConv, "kb_create_article", "เพิ่มบทความ \"เวลาเปิดร้าน\" เข้าคลังความรู้", kb("เวลาเปิดร้าน"))).id,
   long: (await mk(keyConv, "kb_create_article", card("อนุมัติงวดเงินเดือน ธันวาคม 2569"), kb("งวดเงินเดือน"))).id,
   destructive: (await mk(keyConv, "inventory_archive_item", card("เก็บสินค้า \"BCD รุ่นเก่า 1\" ถาวร และปิดงวดที่เกี่ยวข้อง"), { systemId: inv.id, itemId: items[0].id }, "DESTRUCTIVE")).id,
@@ -113,7 +123,7 @@ const ids = {
     })
   ).id,
 };
-const seed = { tenantId: tid, token, roomId: room.id, conversations: { key: keyConv, dead: deadConv, chat: chatConv }, ids };
+const seed = { tenantId: tid, token, roomId: room.id, conversations: { key: keyConv, dead: deadConv, chat: chatConv, grant: grantConv }, ids };
 if (process.env.SEED_OUT) writeFileSync(process.env.SEED_OUT, JSON.stringify(seed));
 
 // ───────── server ─────────

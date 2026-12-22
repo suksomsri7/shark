@@ -528,7 +528,7 @@ try {
   const ibT = (await (await R.inbox.GET(req(owner, "GET", undefined, `http://qc.invalid/api/mobile/secretary/inbox?tenantId=${tid}&take=100`))).json()) as Any;
   const rowT = (id: string) => (ibT.items ?? []).find((x: Any) => x.id === id) as Any;
   const fullT = async (id: string) => ((await (await R.full.GET(req(owner, "GET"), p(id))).json()) as Any).proposal?.summary as string;
-  chk("T1a", "เพิ่มบทความ (สั้น): สรุปมีเนื้อหา + หมวด · ไม่ต้องอ่านเต็ม", /เนื้อหาสั้น QC/.test(rowT(tShort.proposalId)?.summary ?? "") && /หมวด: ทั่วไป/.test(rowT(tShort.proposalId)?.summary ?? "") && rowT(tShort.proposalId)?.requiresFullView === false, "body", JSON.stringify(rowT(tShort.proposalId)).slice(0, 300));
+  chk("T1a", "เพิ่มบทความ (สั้น): สรุปมีเนื้อหา + หมวด · เกิน 2 บรรทัด = ต้องอ่านเต็ม (กติการูปข้อความ)", /เนื้อหาสั้น QC/.test(rowT(tShort.proposalId)?.summary ?? "") && /หมวด: ทั่วไป/.test(rowT(tShort.proposalId)?.summary ?? "") && rowT(tShort.proposalId)?.requiresFullView === true, "body", JSON.stringify(rowT(tShort.proposalId)).slice(0, 300));
   chk("T1b", "เพิ่ม/แก้บทความ (ยาว): requiresFullView=true · หน้าอ่านเต็มมีเนื้อหาจนจบ · อนุมัติแบบไม่อ่าน = ปฏิเสธ", rowT(tLong.proposalId)?.requiresFullView === true && (await fullT(tLong.proposalId)).includes("QC-END-OF-TEXT") && rowT(tUpd.proposalId)?.requiresFullView === true && (await fullT(tUpd.proposalId)).includes("QC-UPD-END") && ((await (await R.approve.POST(req(owner, "POST", {}), p(tLong.proposalId))).json()) as Any).needsFullView === true, "full view", JSON.stringify([rowT(tLong.proposalId), rowT(tUpd.proposalId)]).slice(0, 300));
 
   await resetRate();

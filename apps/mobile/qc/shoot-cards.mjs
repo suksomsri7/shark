@@ -300,11 +300,33 @@ const SCENES = {
       await p.close();
     }
   },
+  /** ห้องของผู้ช่วยภายนอก (คีย์ · แอปที่เชื่อม) = ดูอย่างเดียว: การ์ดแสดงทั้งใบ ไม่มีปุ่มอนุมัติ ชี้ไปกล่องรออนุมัติ */
   async keyroom() {
-    const p = await open(`/chat/${SEED.conversations.key}?ro=1`);
-    await p.wait("chat-approve");
-    await p.shot("27-key-room-view");
-    ok("ห้องคีย์: ปุ่มการ์ดยาว = อ่านและอนุมัติ", /อ่านและอนุมัติ/.test(await p.page.evaluate(() => document.body.innerText)));
+    for (const [n, c, name] of [["27-key-room-view", SEED.conversations.key, "Claude"], ["34-grant-room-view", SEED.conversations.grant, "Claude Code"]]) {
+      const p = await open(`/chat/${encodeURIComponent(c)}`);
+      await p.wait("chat-proposal-open-inbox");
+      const body = await p.page.evaluate(() => document.body.innerText);
+      ok(`${n}: ไม่มีปุ่มอนุมัติ/ช่องพิมพ์ · การ์ดเห็นทั้งใบ · หัวจอบอกที่มา`, !(await p.has("chat-approve")) && !(await p.has("chat-approval-open")) && !(await p.page.$("textarea,input")) && /บรรทัดสุดท้ายของการ์ด/.test(body) && body.includes(`จากผู้ช่วยภายนอก · ${name}`));
+      await p.shot(n);
+      await p.close();
+    }
+  },
+  /** ข้อเสนอจากแอปที่เชื่อม OAuth: ป้ายที่มา · ใบเต็ม · เบอร์ที่แถวปิดไว้เห็นในใบเต็ม */
+  async grant() {
+    const p = await open("/secretary/inbox");
+    await p.wait(CARD);
+    const m = await p.tapIn(CARD, "ปรับเงินเดือนประจำปี", "sec-inbox-approve");
+    ok("แอปที่เชื่อม: แถว = อ่านและอนุมัติ", /อ่านและอนุมัติ/.test(m.label), m.label);
+    await p.wait(`${D}-text`);
+    ok("แอปที่เชื่อม: ใบเต็มมีที่มา + ปุ่มปิด", /จากผู้ช่วยภายนอก · Claude Code/.test(await p.text(`${D}-origin`)) && (await p.off(`${D}-approve`)));
+    await p.shot("35-grant-sheet-top");
+    await p.scroll(`${D}-scroll`, 1);
+    ok("แอปที่เชื่อม: ท้ายใบปุ่มเปิด", !(await p.off(`${D}-approve`)));
+    await p.tap(`${D}-close`);
+    const q = await p.tapIn(CARD, "เพิ่มเบอร์ร้าน", "sec-inbox-approve");
+    await p.wait(`${D}-text`);
+    ok("แอปที่เชื่อม: ข้อความสั้นที่แถวปิดเบอร์ = เปิดใบเต็มเห็นเบอร์จริง · สั้นพอดีจอ = ปุ่มเปิด", /อ่านและอนุมัติ/.test(q.label) && /081-234-5678/.test(await p.text(`${D}-text`)) && !(await p.off(`${D}-approve`)) && (await db(SEED.ids.grantPii)) === "PENDING");
+    await p.shot("36-grant-short-masked");
     await p.close();
   },
   // ── ฉากที่ลงมือจริง ──
@@ -322,6 +344,9 @@ const SCENES = {
     await p.wait(CARD);
     const m = await p.tapIn(CARD, "วิธีล้างอุปกรณ์", "sec-inbox-approve");
     ok("คีย์ถูกยกเลิก: ปุ่มอนุมัติปิด", m.off && (await db(SEED.ids.dead)) === "PENDING");
+    const g = await p.tapIn(CARD, "วิธีจองทริป", "sec-inbox-approve");
+    ok("แอปที่ถูกตัดการเชื่อม: ปุ่มอนุมัติปิด + บอกเหตุ", g.off && (await db(SEED.ids.deadGrant)) === "PENDING" && /จากผู้ช่วยภายนอก · Cursor/.test(await p.page.evaluate(() => document.body.innerText)));
+    await p.shot("40-dead-grant-row");
     await p.close();
   },
   async approve() {
@@ -389,44 +414,49 @@ const SCENES = {
     await p.tapIn(CARD, "อนุมัติใบลา 5 ใบ", "sec-inbox-approve");
     await p.wait(`${D}-problem`);
     ok("เซิร์ฟเวอร์เก่า: แผนอ่านเต็มไม่ได้ = ปุ่มปิด + บอกเหตุ", await p.off(`${D}-approve`), await p.text(`${D}-problem`));
-    await p.shot("36-old-server-plan");
+    await p.shot("41-old-server-plan");
     await p.close();
   },
-  /** แอปเก่า × เซิร์ฟเวอร์ใหม่ (QC_DIST = export ของแอปรุ่น production) */
+  /** แอป production 22 ธ.ค. 07:13Z (= main fd130d54c) × เซิร์ฟเวอร์ใหม่ — QC_DIST = export ของ main */
   async oldApp() {
     const p = await open("/secretary/inbox");
     await p.wait(CARD);
-    await p.tapIn(CARD, "อนุมัติงวดเงินเดือน", "sec-inbox-approve");
-    await sleep(1200);
-    ok("แอปเก่า: การ์ดยาวถูกปฏิเสธ + ข้อความให้อัปเดตบนการ์ด · ยังรออยู่", (await db(SEED.ids.long)) === "PENDING" && /อัปเดตแอปเลขา/.test(await p.page.evaluate(() => document.body.innerText)));
-    await p.shot("37-old-app-long-refused");
     await p.tapIn(CARD, "เวลาเปิดร้าน", "sec-inbox-approve");
+    await sleep(900);
+    ok("แอป production: การ์ดสั้นแตะเดียว", (await db(SEED.ids.short)) === "EXECUTED");
+    await p.tapIn(CARD, "อนุมัติงวดเงินเดือน", "sec-inbox-approve");
+    await p.wait(`${D}-text`);
+    ok("แอป production: การ์ดยาวเปิดใบเต็มแบบเดิม ยังไม่ลงมือ", (await db(SEED.ids.long)) === "PENDING");
+    await p.shot("37-prod-app-sheet");
+    await p.tap(`${D}-approve`);
     await sleep(1200);
-    ok("แอปเก่า: การ์ดสั้นยังอนุมัติได้", (await db(SEED.ids.short)) === "EXECUTED");
+    ok("แอป production: อนุมัติจากใบเต็มได้", (await db(SEED.ids.long)) === "EXECUTED", approvals(p).map((x) => x.body + "→" + x.res.slice(0, 60)).join(" "));
+    const g = await p.tapIn(CARD, "วิธีจองทริป", "sec-inbox-approve");
+    ok("แอป production: ที่มาตาย = ปุ่มปิด", g.off && (await db(SEED.ids.deadGrant)) === "PENDING");
     await p.close();
     const r = await open(`/secretary/room/${SEED.roomId}`);
     await r.wait("sec-room-approval");
     await r.tapIn("sec-room-approval", "จ่ายเงินเดือนงวดธันวาคม 2569", "sec-room-approve");
     await sleep(1200);
-    ok("แอปเก่า ห้องงาน: การ์ดยาวถูกปฏิเสธ + ข้อความ", (await db(SEED.ids.roomLong)) === "PENDING" && /อัปเดตแอปเลขา/.test(await r.page.evaluate(() => document.body.innerText)));
-    await r.shot("38-old-app-room-refused");
+    ok("แอป production ห้องงาน: การ์ดเห็นทั้งใบ แตะเดียวเหมือนเดิม", (await db(SEED.ids.roomLong)) === "EXECUTED", approvals(r).map((x) => x.body).join(" "));
     await r.close();
-    const c = await open(`/chat/${encodeURIComponent(SEED.conversations.key)}`);
+    const c = await open(`/chat/${encodeURIComponent(SEED.conversations.chat)}`);
     await sleep(1500);
     await c.page.evaluate(() => {
-      const b = [...document.querySelectorAll("*")].filter((e) => e.childElementCount === 0 && e.textContent.trim() === "ยืนยัน");
-      const inLong = (e) => {
-        for (let n = e, k = 0; n && k < 4; n = n.parentElement, k++) if (n.innerText.includes("อนุมัติงวดเงินเดือน")) return true;
+      const t = [...document.querySelectorAll("*")].filter((e) => e.childElementCount === 0 && e.textContent.trim() === "ยืนยัน").find((e) => {
+        for (let n = e, k = 0; n && k < 5; n = n.parentElement, k++) if (n.innerText.includes("BCD รุ่นเก่า 3") && !n.innerText.includes("BCD รุ่นเก่า 2")) return true;
         return false;
-      };
-      const t = b.find(inLong);
+      });
       t?.setAttribute("data-qcmark", "1");
       t?.scrollIntoView({ block: "center" });
     });
+    await c.page.click("[data-qcmark]").catch(() => {}); // แอปรุ่นนี้: งานลบถาวรแตะ 2 จังหวะ (arm → ยิง)
+    await sleep(500);
     await c.page.click("[data-qcmark]").catch(() => {});
     await sleep(1500);
-    await c.shot("39-old-app-chat-refused");
-    ok("แอปเก่า แชทเดิม: การ์ดยาวถูกปฏิเสธ + ข้อความ", approvals(c).length === 1 && (await db(SEED.ids.long)) === "PENDING" && /อัปเดตแอปเลขา/.test(await c.page.evaluate(() => document.body.innerText)), approvals(c).map((x) => x.path).join());
+    ok("แอป production แชทเดิม: การ์ดยาวถูกปฏิเสธ + ข้อความชี้กล่องรออนุมัติ · ยังรออยู่", approvals(c).length === 1 && (await db(SEED.ids.chatLong)) === "PENDING" && /กล่องรออนุมัติ/.test(await c.page.evaluate(() => document.body.innerText)), approvals(c).map((x) => x.path + x.body).join());
+    await c.page.evaluate(() => [...document.querySelectorAll("*")].find((e) => e.childElementCount === 0 && /อัปเดตแอปเลขา/.test(e.textContent))?.scrollIntoView({ block: "center" }));
+    await c.shot("39-prod-app-chat-refused");
     await c.close();
   },
   async chat() {
