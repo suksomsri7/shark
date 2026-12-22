@@ -275,8 +275,8 @@ try {
   const bal = async (ev: Ev) => eq(await balance(ev.id), [], "I-1/I-1c");
 
   // ═══════════════ ตัวช่วยของรอบ c ═══════════════
-  /** Q1 (ผู้คุมตัดสิน): null = ตามใบเดิม "ไม่ยืด hold" · ตัวเลข = ส่งสลิปแล้ว hold ACTIVE ยืดเป็นอย่างน้อย N นาทีจากเวลาส่ง ครั้งเดียว (ORACLE-EDIT บรรทัดเดียว) */
-  const SLIP_HOLD_EXTEND_MIN: number | null = null;
+  /** Q1 (OQ286 ผู้คุมตัดสิน): null = ตามใบเดิม "ไม่ยืด hold" · ตัวเลข = ส่งสลิปแล้ว hold ACTIVE ยืดเป็นอย่างน้อย N นาทีจากเวลาส่ง ครั้งเดียว (ORACLE-EDIT บรรทัดเดียว) */
+  const SLIP_HOLD_EXTEND_MIN: number | null = 120;
   const EV_PAC = "ticket.order.paidAfterCancel", AU_PAID = "ticket.order.paidBySlip", EV_APPROVED = "payment.slip.approved";
   const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const png = (n = 96): Uint8Array => Uint8Array.from(Buffer.concat([PNG_SIG, randomBytes(n)]));
@@ -472,6 +472,37 @@ try {
     if (SLIP_HOLD_EXTEND_MIN === null) { eq(after, before, "expiresAt"); return; }
     const d = after - (t0 + SLIP_HOLD_EXTEND_MIN * 60_000); ok(d > -1_000 && d < 30_000, `ห่างจากที่คาด ${d} ms`); await decide((await slipsOf(o.orderId))[0].id, { decision: "REJECT", reason: "ภาพไม่ชัด" }); await submitT(uA, o.token); eq((await holdRow(o.holdId)).expiresAt.getTime(), after, "ใบที่สองไม่ยืดซ้ำ");
   });
+  // ORACLE-EDIT (OQ286 · ผู้คุมอนุมัติ) ▸ U-12…U-15 ข้อเพิ่มของมติ Q1 Q6 Q10
+  await st("U-12", "ยืดเวลาถือไม่เกินเวลาเริ่มรอบ / เวลาปิดขาย · เพดานสั้นกว่าเวลาเดิม ⇒ คงเวลาเดิม (ไม่หด) (Q1)", async () => {
+    needSetup(); await slipOn(uA); const got: unknown[] = [];
+    for (const [name, startMin, cutMin, wantMin] of [["U12a", 60, null, 60], ["U12b", 90, 45, 45], ["U12c", 10, null, null]] as const) {
+      const ev = await mkEvent(name); const o = await pubOrder(ev, 1); const before = (await holdRow(o.holdId)).expiresAt.getTime(); const t = new Date(Math.floor(Date.now() / 1000) * 1000);
+      await pool.query(`UPDATE "TicketEvent" SET "startAt" = $2, "endAt" = $3 WHERE id = $1`, [ev.id, addMin(t, startMin), addMin(t, startMin + 60)]);
+      await pool.query(`UPDATE "TicketSession" SET "startsAt" = $2, "endsAt" = $3, "cutoffAt" = $4 WHERE id = $1`, [ev.s, addMin(t, startMin), addMin(t, startMin + 60), cutMin === null ? null : addMin(t, cutMin)]);
+      needBuilt(); ok((await submitT(uA, o.token)).ok === true, "ส่ง"); got.push((await holdRow(o.holdId)).expiresAt.getTime() - (wantMin === null ? before : addMin(t, wantMin).getTime()));
+    }
+    eq(got, [0, 0, 0], "expiresAt ห่างจากเพดาน (ms)");
+  });
+  await st("U-13", "ตัวกวาดเคารพเวลาที่ยืด: ครบ 30 นาทีเดิม ⇒ ไม่ยกเลิก · ครบเวลาใหม่ ⇒ ยกเลิก + คืนที่ · สลิปที่อนุมัติทีหลัง ⇒ ORDER_CANCELLED (Q1) · สลิปถูกตีซ้ำทันที ⇒ ไม่ยืด", async () => {
+    needSetup(); await slipOn(uA); const ev = await mkEvent("U13"); const o = await pubOrder(ev, 1), d = await pubOrder(ev, 1); const before = (await holdRow(d.holdId)).expiresAt.getTime(); const data = png(); ok((await submitT(uA, o.token, { data })).ok === true, "ส่ง"); await submitT(uA, d.token, { data });
+    eq([(await slipsOf(d.orderId)).map((s) => s.status), (await holdRow(d.holdId)).expiresAt.getTime()], [["REJECTED"], before], "สลิปซ้ำไม่ยืด");
+    await expire(addMin(new Date(), 45)); eq([(await ordRow(o.orderId)).status, (await holdRow(o.holdId)).status, (await ordRow(d.orderId)).status, await star(ev.s, ev.types[0])], ["PENDING", "ACTIVE", "CANCELLED", { sold: 0, held: 1 }], "กวาดที่ 45 นาที"); await bal(ev);
+    await expire(addMin(new Date(), 121)); eq([(await ordRow(o.orderId)).status, (await holdRow(o.holdId)).status, await star(ev.s, ev.types[0])], ["CANCELLED", "EXPIRED", { sold: 0, held: 0 }], "กวาดที่ 121 นาที");
+    const s = (await slipsOf(o.orderId))[0]; const a = await decide(s.id, { decision: "APPROVE", reason: "ตรวจช้า", transRef: newRef() }); eq(a.ok, true, `อนุมัติ ${fmt(a)}`); await deliver(s.id); await deliver(s.id); await expectNotApplied(o.orderId, "CANCELLED", "ORDER_CANCELLED", "อนุมัติหลังยกเลิก"); await bal(ev);
+  });
+  await st("U-14", "ลูกค้ายกเลิกออเดอร์เองขณะมีสลิปรอตรวจ ⇒ STATE_CONFLICT {reason: SLIP_PENDING} ออเดอร์/hold คง · ร้านยังยกเลิกได้ · สลิปถูกปฏิเสธแล้ว ⇒ ลูกค้ายกเลิกได้ (Q6)", async () => {
+    needSetup(); await slipOn(uA); const ev = await mkEvent("U14"); const a = await pubOrder(ev, 1), b = await pubOrder(ev, 1); ok((await submitT(uA, a.token)).ok === true && (await submitT(uA, b.token)).ok === true, "ส่ง");
+    const r = await pb("cancelPublicOrder", C(), { token: a.token }); eq([r.ok, r.code, asRec(r.details)?.reason, (await ordRow(a.orderId)).status, (await holdRow(a.holdId)).status], [false, "STATE_CONFLICT", "SLIP_PENDING", "PENDING", "ACTIVE"], "ลูกค้า");
+    ok((await svc("cancelOrderAs", as(), { unitId: uA, orderId: b.orderId })).ok === true, "ร้านยกเลิก"); eq((await decide((await slipsOf(a.orderId))[0].id, { decision: "REJECT", reason: "ภาพไม่ชัด" })).ok, true, "ปฏิเสธ"); eq([(await pb("cancelPublicOrder", C(), { token: a.token })).ok, (await ordRow(a.orderId)).status], [true, "CANCELLED"], "หลังปฏิเสธ"); await bal(ev);
+  });
+  await st("U-15", "เพดาน 5 สลิปต่อออเดอร์ (นับใบที่ถูกปฏิเสธ): แข่งกันส่งใบที่ 5 ⇒ เพิ่มใบเดียว · ครบแล้วส่งอีก (เดี่ยว/พร้อมกัน) ⇒ STATE_CONFLICT {reason: SLIP_LIMIT} ไม่มีแถว/ไม่อัป (Q10)", async () => {
+    needSetup(); await slipOn(uA); const ev = await mkEvent("U15"); const o = await pubOrder(ev, 1); needBuilt();
+    for (let i = 0; i < 4; i++) { ok((await submitT(uA, o.token)).ok === true, `ใบที่ ${i + 1}`); const s = (await slipsOf(o.orderId)).at(-1); eq((await decide(String(s?.id), { decision: "REJECT", reason: "ภาพไม่ชัด" })).ok, true, "ปฏิเสธ"); }
+    const rs = await Promise.all([1, 2, 3, 4].map(() => submitT(uA, o.token))); const rows = await slipsOf(o.orderId); eq([rs.map((r) => r.ok), rows.map((s) => s.status)], [Array(4).fill(true), [...Array(4).fill("REJECTED"), "NEEDS_REVIEW"]], `แข่งใบที่ 5 ${fmt(rs)}`);
+    ok((await submitT(uA, o.token)).ok === true, "ใบที่ 5 ยังรอตรวจ ⇒ คืนใบเดิม"); eq((await decide(rows[4].id, { decision: "REJECT", reason: "ภาพไม่ชัด" })).ok, true, "ปฏิเสธใบที่ 5"); const f = puts.length;
+    const more = [await submitT(uA, o.token), ...(await Promise.all([1, 2, 3].map(() => submitT(uA, o.token))))]; eq([more.map((r) => [r.code, asRec(r.details)?.reason]), (await slipsOf(o.orderId)).length, puts.length], [Array(4).fill(["STATE_CONFLICT", "SLIP_LIMIT"]), 5, f], "เกินเพดาน");
+  });
+  // ◂ ORACLE-EDIT
   groupLine("U");
 
   console.log("\n── A: สลิปอนุมัติ ⇒ จ่าย + ออกตั๋ว ──");
