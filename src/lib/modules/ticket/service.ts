@@ -1489,6 +1489,15 @@ export async function markPaid(ctx: Ctx, orderId: string, out?: { claimed: boole
       data: { status: "PAID", paidAt: new Date() },
     });
     if (claim.count === 0) return false;
+    // K1.3 c1 r1 (M8) ▸ ทางสลิปเท่านั้น: งาน/รอบถูกยกเลิกระหว่างรอแถวออเดอร์ ⇒ ย้อน claim (ผู้เรียกอ่านซ้ำได้ EVENT_CANCELLED) ·
+    //   อ่านธรรมดาไม่ล็อก — ล็อกรอบหลังแถวออเดอร์สวนลำดับ 1a → 2b ของทางยกเลิก ◂
+    if (opts?.slip) {
+      const [off] = await tx.$queryRaw<{ x: number }[]>`
+        SELECT 1 AS "x" FROM "TicketOrder" o JOIN "TicketEvent" e ON e."id" = o."eventId" AND e."tenantId" = o."tenantId"
+          LEFT JOIN "TicketSession" s ON s."id" = o."sessionId" AND s."tenantId" = o."tenantId"
+         WHERE o."id" = ${orderId} AND o."tenantId" = ${ctx.tenantId} AND (e."status"::text = 'CANCELLED' OR s."status" = 'CANCELLED')`;
+      if (off) throw new Error("TICKET_EVENT_CANCELLED");
+    }
     await emitOutbox(tx, {
       tenantId: ctx.tenantId,
       unitId: ctx.unitId,

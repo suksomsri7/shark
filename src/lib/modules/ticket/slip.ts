@@ -37,7 +37,8 @@ const NOTIFIED_AUDIT = "ticket.order.paidAfterCancel.notified";
 const raw = (g: Gate) => tenantDb(g) as unknown as Tx;
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const errName = (e: unknown) => (e instanceof Error ? e.name : "error");
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 200);
+/** รหัสเหตุสำหรับ log: ข้อความที่เป็นรหัสล้วน (SHIFT_REQUIRED …) หรือชื่อชนิด error — ไม่เขียนข้อความดิบ (อาจมีข้อมูลบุคคล · X8) */
+const errCode = (e: unknown) => (e instanceof Error && /^[A-Z][A-Z0-9_]{2,59}$/.test(e.message) ? e.message : errName(e));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const isUnique = (e: unknown) => isRec(e) && (e as { code?: unknown }).code === "P2002";
 
@@ -112,10 +113,13 @@ export async function submitTicketSlip(gIn: unknown, token: unknown, file: Ticke
       try {
         await onTicketSlipApproved({ tenantId: g.tenantId, payload: { slipId: slip.id } });
       } catch (e) {
-        await logOps("WARN", "ticket.slip", "ลงเงินจากสลิปที่อนุมัติอัตโนมัติไม่สำเร็จ — คิวจะลองใหม่", { tenantId: g.tenantId, detail: `${o.id} ${errText(e)}` }).catch(() => undefined);
+        await logOps("WARN", "ticket.slip", "ลงเงินจากสลิปที่อนุมัติอัตโนมัติไม่สำเร็จ — คิวจะลองใหม่", { tenantId: g.tenantId, detail: `${o.id} ${errCode(e)}` }).catch(() => undefined);
       }
       await wakeQueue();
     }
+    // r1 (MAJOR-2) ▸ อัปรูป + ตัวตรวจใช้หลายวินาที — ออเดอร์ถูกยกเลิก/หมดเวลาระหว่างนั้น ⇒ บอกความจริง ไม่ตอบ ok · slipReceived = ร้านมีสลิปใบนี้ให้ตรวจ ◂
+    const after = await orderByToken(g, token);
+    if (after?.status === "CANCELLED") return nope("STATE_CONFLICT", { status: "CANCELLED", slipReceived: slip.status !== "REJECTED" });
     return { ok: true, slip: { status: slip.status, at: slip.createdAt.toISOString() } };
   } catch (e) {
     console.error("[ticket.slip] submit", errName(e));
@@ -163,7 +167,7 @@ async function extendHoldOnce(g: Gate, orderId: string): Promise<void> {
 }
 
 // ═══════════════════════ consumer: payment.slip.approved ═══════════════════════
-export type PaidAfterCancelReason = "ORDER_CANCELLED" | "DUPLICATE_PAYMENT" | "EVENT_CANCELLED" | "AMOUNT_SHORT";
+export type PaidAfterCancelReason = "ORDER_CANCELLED" | "DUPLICATE_PAYMENT" | "EVENT_CANCELLED" | "AMOUNT_SHORT" | "PAY_FAILED";
 type SlipRow = { id: string; unitId: string; domain: string; refType: string; refId: string; status: string; amountSatang: number | null; checks: unknown };
 
 /** ยอดที่อนุมัติ + ขาดไหมเทียบยอดออเดอร์: บางส่วน/ไม่รู้ยอด ⇒ ขาดเสมอ · อนุมัติอัตโนมัติ ⇒ ยอมขาดไม่เกิน tolerance ที่ใช้ตัดสินตอนนั้น */
@@ -230,8 +234,9 @@ async function judge(g: Gate, slip: SlipRow): Promise<Verdict> {
 /**
  * สลิปตั๋วที่อนุมัติแล้ว ⇒ รับเงินออเดอร์ (§3.7) · ไม่ใช่ของตั๋ว/ยังไม่อนุมัติ/ไม่พบออเดอร์ในร้าน+หน่วยของสลิป ⇒ จบเงียบ ·
  *   ลงเงินไม่ได้เพราะสถานะ ⇒ ticket.order.paidAfterCancel (คีย์ต่อสลิป) · ลงเงินล้มและออเดอร์ยังค้าง ⇒ throw ให้คิวลองใหม่ · ไม่ดูสวิตช์ (Q3)
+ * r1 (MAJOR-1): คิวลองไม่เกิน 5 ครั้งแล้วเลิกถาวร ⇒ ครั้งสุดท้ายแจ้งร้านเหตุ PAY_FAILED ก่อน throw (ไม่งั้นเงินเข้า ไม่มีตั๋ว ไม่มีใครรู้)
  */
-export async function onTicketSlipApproved(evt: { tenantId: string; payload: unknown }): Promise<void> {
+export async function onTicketSlipApproved(evt: { id?: string; tenantId: string; payload: unknown }): Promise<void> {
   const slipId = isRec(evt.payload) ? evt.payload.slipId : null;
   if (typeof evt.tenantId !== "string" || !evt.tenantId || typeof slipId !== "string" || !slipId) return;
   const [slip] = await (tenantDb({ tenantId: evt.tenantId }) as unknown as Tx).$queryRaw<SlipRow[]>`
@@ -239,6 +244,30 @@ export async function onTicketSlipApproved(evt: { tenantId: string; payload: unk
   if (!slip || slip.domain !== "TICKET" || slip.refType !== "TICKET_ORDER" || (slip.status !== "APPROVED" && slip.status !== "AUTO_APPROVED")) return;
   const g: Gate = { tenantId: evt.tenantId, unitId: slip.unitId };
 
+  let v: Verdict;
+  try {
+    v = await applySlip(g, slip);
+  } catch (e) {
+    const last = await lastAttempt(g.tenantId, evt.id);
+    await logOps("ERROR", "ticket.slip", last ? "ลงเงินจากสลิปที่อนุมัติแล้วไม่สำเร็จครบทุกครั้ง — แจ้งร้านให้กดรับเงินเอง" : "ลงเงินจากสลิปที่อนุมัติแล้วไม่สำเร็จ — คิวจะลองใหม่", { tenantId: g.tenantId, detail: `${slip.refId} slip=${slip.id} ${errCode(e)}` }).catch(() => undefined);
+    if (last) {
+      try {
+        await emitUnapplied(g, slip, "PAY_FAILED");
+      } catch (e2) {
+        console.error("[ticket.slip] pay-failed notice", errName(e2));
+      }
+    }
+    throw e;
+  }
+  if (v.kind === "GONE") {
+    await logOps("WARN", "ticket.slip", "สลิปตั๋วที่อนุมัติแล้วไม่พบออเดอร์ในสาขาของสลิป — ไม่ลงเงิน", { tenantId: g.tenantId, detail: `slip=${slip.id}` }).catch(() => undefined);
+    return;
+  }
+  if (v.kind === "REFUSE") await emitUnapplied(g, slip, v.reason);
+}
+
+/** ลงเงินหนึ่งรอบ · throw = ยังไม่จบ ให้คิวลองใหม่ */
+async function applySlip(g: Gate, slip: SlipRow): Promise<Verdict> {
   let v = await judge(g, slip);
   if (v.kind === "PAY") {
     const { amountSatang } = approvedOf(slip, v.order.totalSatang);
@@ -248,19 +277,37 @@ export async function onTicketSlipApproved(evt: { tenantId: string; payload: unk
     } catch (e) {
       err = e;
     }
-    // ผลจริงอ่านจากฐานเสมอ (แพ้แข่งร้านกด/ตัวกวาด · POS โยนแต่มีบิลแล้ว · ถอยเป็น PENDING)
+    // ผลจริงอ่านจากฐานเสมอ (แพ้แข่งร้านกด/ตัวกวาด · งานถูกยกเลิกก่อน claim · POS โยนแต่มีบิลแล้ว · ถอยเป็น PENDING)
     v = await judge(g, slip);
     if (v.kind === "PAY") throw err ?? new Error("TICKET_SLIP_NOT_APPLIED");
   }
   if (v.kind === "IN_FLIGHT") throw new Error("TICKET_SLIP_PAYMENT_IN_FLIGHT");
-  if (v.kind !== "REFUSE") return;
+  return v;
+}
+
+/** = MAX_ATTEMPTS ของ core/outbox.ts (ไม่ export) — attempts ในแถวนับเฉพาะครั้งที่ล้มไปแล้ว ⇒ กำลังทำครั้งสุดท้ายเมื่อ attempts ≥ 4 */
+const OUTBOX_MAX_ATTEMPTS = 5;
+/** คำเรียกนี้เป็นครั้งสุดท้ายของคิวไหม · เรียกตรง (ไม่มีแถว event) ⇒ ไม่ใช่ · อ่านไม่ได้ ⇒ ไม่ใช่ */
+async function lastAttempt(tenantId: string, eventId: string | undefined): Promise<boolean> {
+  if (!eventId) return false;
+  try {
+    const r = await tenantDb({ tenantId }).outboxEvent.findFirst({ where: { id: eventId, tenantId }, select: { attempts: true } });
+    return r !== null && r.attempts >= OUTBOX_MAX_ATTEMPTS - 1;
+  } catch (e) {
+    console.error("[ticket.slip] attempts", errName(e));
+    return false;
+  }
+}
+
+/** event เงินที่ลงออเดอร์ไม่ได้ · คีย์ต่อสลิป · PAY_FAILED คีย์แยก (ออเดอร์อาจถูกยกเลิกตามมา ⇒ ORDER_CANCELLED ต้องแจ้งได้อีก) */
+async function emitUnapplied(g: Gate, slip: SlipRow, reason: PaidAfterCancelReason): Promise<void> {
   try {
     await emitOutboxOutsideTx({
       tenantId: g.tenantId,
       unitId: g.unitId,
       type: PAID_AFTER_CANCEL_EVENT,
-      idempotencyKey: `${PAID_AFTER_CANCEL_EVENT}#${slip.id}`,
-      payload: { orderId: slip.refId, unitId: g.unitId, slipId: slip.id, reason: v.reason, amountSatang: approvedOf(slip, 0).amountSatang },
+      idempotencyKey: `${PAID_AFTER_CANCEL_EVENT}#${slip.id}${reason === "PAY_FAILED" ? "#PAY_FAILED" : ""}`,
+      payload: { orderId: slip.refId, unitId: g.unitId, slipId: slip.id, reason, amountSatang: approvedOf(slip, 0).amountSatang },
     });
   } catch (e) {
     if (!isUnique(e)) throw e; // เขียนพร้อมกันด้วยคีย์เดียวกัน = มีแล้ว
@@ -274,29 +321,34 @@ function noticeBody(reason: PaidAfterCancelReason, code: string, amountSatang: n
   if (reason === "DUPLICATE_PAYMENT") return `${head} · ออเดอร์นี้บันทึกรับเงินไปแล้ว อาจเป็นเงินก้อนเดียวกัน — ตรวจว่าโอนสองครั้งจริงก่อนคืนเงิน`;
   if (reason === "AMOUNT_SHORT") return `${head} น้อยกว่ายอดออเดอร์ ${formatBaht(totalSatang, { decimals: true })} · ยังไม่ออกตั๋ว — ติดต่อลูกค้า และตรวจยอดกับบัญชีก่อนคืนเงิน`;
   if (reason === "EVENT_CANCELLED") return `${head} · งานหรือรอบนี้ถูกยกเลิก จึงไม่ออกตั๋ว — ตรวจยอดกับบัญชีก่อนคืนเงินให้ลูกค้า`;
+  if (reason === "PAY_FAILED") return `${head} · อนุมัติสลิปแล้วแต่ลงเงินไม่สำเร็จ กดรับเงินที่ออเดอร์นี้ก่อนหมดเวลาถือที่ (ถ้าขึ้นว่าชำระแล้ว ให้ตรวจบิล)`;
   return `${head} · ออเดอร์ถูกยกเลิกไปก่อนแล้ว จึงไม่ออกตั๋ว — ตรวจยอดกับบัญชีก่อนคืนเงินให้ลูกค้า`;
 }
-const REASONS: readonly PaidAfterCancelReason[] = ["ORDER_CANCELLED", "DUPLICATE_PAYMENT", "EVENT_CANCELLED", "AMOUNT_SHORT"];
+const REASONS: readonly PaidAfterCancelReason[] = ["ORDER_CANCELLED", "DUPLICATE_PAYMENT", "EVENT_CANCELLED", "AMOUNT_SHORT", "PAY_FAILED"];
 
-/** แจ้งเตือนในแอปถึงเจ้าของร้านทุกคน ครั้งเดียวต่อสลิป (OQ286 Q4 · ล็อกต่อสลิป + audit ในธุรกรรมเดียว) · เลขออเดอร์ + ยอด + เหตุ ไม่มีชื่อ/เบอร์ */
+/** แจ้งเตือนในแอปถึงเจ้าของร้านทุกคน ครั้งเดียวต่อสลิป (PAY_FAILED นับแยกอีกหนึ่งครั้ง) (OQ286 Q4 · ล็อกต่อสลิป + audit ในธุรกรรมเดียว) · เลขออเดอร์ + ยอด + เหตุ ไม่มีชื่อ/เบอร์ */
 export async function onTicketPaidAfterCancel(evt: { tenantId: string; payload: unknown }): Promise<void> {
   const p = isRec(evt.payload) ? evt.payload : {};
   const { orderId, unitId, slipId, amountSatang } = p;
   const reason = REASONS.find((x) => x === p.reason);
   if (!reason || typeof orderId !== "string" || typeof unitId !== "string" || typeof slipId !== "string" || typeof amountSatang !== "number") return;
   const tenantId = evt.tenantId;
-  await tenantDb({ tenantId, unitId }).$transaction(async (t) => {
+  const noOwner = await tenantDb({ tenantId, unitId }).$transaction(async (t): Promise<boolean> => {
     const tx = t as unknown as Tx;
     await tx.$queryRaw`SELECT count(*)::int AS n FROM (SELECT pg_advisory_xact_lock(hashtextextended(${`${NOTIFIED_AUDIT}:${tenantId}:${slipId}`}::text, 0))) q`;
     const [o] = await tx.$queryRaw<{ code: string; totalSatang: number; done: boolean }[]>`
       SELECT COALESCE(o."code", o."orderNo") AS "code", o."totalSatang",
-             EXISTS (SELECT 1 FROM "AuditLog" a WHERE a."tenantId" = o."tenantId" AND a."action" = ${NOTIFIED_AUDIT} AND a."targetId" = o."id" AND a."after" ->> 'slipId' = ${slipId}) AS "done"
+             EXISTS (SELECT 1 FROM "AuditLog" a WHERE a."tenantId" = o."tenantId" AND a."action" = ${NOTIFIED_AUDIT} AND a."targetId" = o."id" AND a."after" ->> 'slipId' = ${slipId}
+                        AND (a."after" ->> 'reason' = 'PAY_FAILED') = ${reason === "PAY_FAILED"}) AS "done"
         FROM "TicketOrder" o WHERE o."id" = ${orderId} AND o."tenantId" = ${tenantId} AND o."unitId" = ${unitId}`;
-    if (!o || o.done) return;
+    if (!o || o.done) return false;
     const owners = await tx.membership.findMany({ where: { tenantId, role: "OWNER", acceptedAt: { not: null } }, select: { userId: true }, orderBy: { userId: "asc" } });
     const ids = [...new Set(owners.map((m) => m.userId))];
     const body = noticeBody(reason, o.code, amountSatang, Number(o.totalSatang));
-    if (ids.length) await tx.appNotification.createMany({ data: ids.map((recipientUserId) => ({ tenantId, recipientUserId, title: NOTICE_TITLE, body })) });
+    if (!ids.length) return true; // ไม่มีผู้รับ ⇒ ไม่จดว่าแจ้งแล้ว
+    await tx.appNotification.createMany({ data: ids.map((recipientUserId) => ({ tenantId, recipientUserId, title: NOTICE_TITLE, body })) });
     await tx.auditLog.create({ data: { tenantId, unitId, actorType: "SYSTEM", action: NOTIFIED_AUDIT, targetType: "TicketOrder", targetId: orderId, after: { orderId, slipId, reason, amountSatang } } });
+    return false;
   });
+  if (noOwner) await logOps("ERROR", "ticket.slip", "มีเงินค่าตั๋วที่ลงออเดอร์ไม่ได้ แต่ร้านไม่มีเจ้าของให้แจ้งเตือน", { tenantId, detail: `${orderId} slip=${slipId} ${reason}` }).catch(() => undefined);
 }

@@ -355,7 +355,7 @@ export async function releasePublicHold(gIn: unknown, input: { holdId: string; c
 }
 
 // ═══════════════════════ cancelPublicOrder (M5) ═══════════════════════
-/** ลูกค้ายกเลิกออเดอร์ค้างจ่ายของตัวเอง (ต้นทาง PUBLIC เท่านั้น · อื่น ⇒ NOT_FOUND): PENDING ⇒ แกนยกเลิกเดิม onlyPending (เหตุ SELF) · PAID/ยกเลิกแล้ว ⇒ STATE_CONFLICT{status} · สลิปล่าสุดรอตรวจ ⇒ STATE_CONFLICT{reason:"SLIP_PENDING"} · ไม่พบ ⇒ NOT_FOUND */
+/** ลูกค้ายกเลิกออเดอร์ค้างจ่ายของตัวเอง (ต้นทาง PUBLIC เท่านั้น · อื่น ⇒ NOT_FOUND): PENDING ⇒ แกนยกเลิกเดิม onlyPending (เหตุ SELF) · PAID/ยกเลิกแล้ว ⇒ STATE_CONFLICT{status} · มีสลิปที่ไม่ถูกปฏิเสธ (รอตรวจ/อนุมัติแล้วรอลงเงิน) ⇒ STATE_CONFLICT{reason:"SLIP_PENDING"} · ไม่พบ ⇒ NOT_FOUND */
 export async function cancelPublicOrder(gIn: unknown, input: { token: string }): Promise<{ ok: true } | PublicBuyFail> {
   try {
     const g = gateOf(gIn);
@@ -364,9 +364,9 @@ export async function cancelPublicOrder(gIn: unknown, input: { token: string }):
     const o = await orderByToken(g, token);
     if (!o || sourceOf(o) === "STAFF") return NOT_FOUND; // r1 m-10 ▸ ลูกค้ายกเลิกได้เฉพาะออเดอร์ที่ตัวเองถือ/ยืนยันผ่านหน้าซื้อ ◂
     if (o.status !== "PENDING") return nope("STATE_CONFLICT", { status: o.status });
-    // K1.3 c1 (OQ286 Q6) ▸ มีสลิปรอร้านตรวจ = เงินอาจโอนแล้ว ⇒ ยกเลิกเองไม่ได้ ติดต่อร้าน (สลิปที่ส่งแทรกหลังจุดนี้ ⇒ consumer แจ้ง ORDER_CANCELLED) ◂
+    // K1.3 c1 (OQ286 Q6) ▸ มีสลิปที่ไม่ถูกปฏิเสธ (รอตรวจ · อนุมัติแล้วรอคิวลงเงิน · อนุมัติบางส่วน) = เงินโอนแล้ว ⇒ ยกเลิกเองไม่ได้ ติดต่อร้าน (สลิปที่ส่งแทรกหลังจุดนี้ ⇒ ผู้ส่งได้ CANCELLED + consumer แจ้ง ORDER_CANCELLED) ◂
     const waiting = (await latestSlipOf(g, o.id))?.status;
-    if (waiting === "PENDING" || waiting === "NEEDS_REVIEW") return nope("STATE_CONFLICT", { status: o.status, reason: "SLIP_PENDING" });
+    if (waiting && waiting !== "REJECTED") return nope("STATE_CONFLICT", { status: o.status, reason: "SLIP_PENDING" });
     try {
       const r = await cancelPendingOrderByBuyer(g, o.id);
       if (r.cancelled) return { ok: true };
