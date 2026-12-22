@@ -40,6 +40,7 @@ const X = await boot(P, coreHash, SUITE, "qc-hr-api7b-");
 const { M, W, TA, TB, SEC, OUT, u1 } = X;
 const RUN = (await import("@/lib/api/run")) as Any;
 const ACT = (await import("@/lib/modules/hr/api/actor")) as Any;
+const AC = (await import("@/lib/modules/hr/api/access")) as Any;
 const MINE: Any[] = M.REG.HR_OPS.filter((o: Any) => OP_IDS.includes(o.id));
 const op = (id: string) => MINE.find((o) => o.id === id);
 const nameOf = (id: string) => op(id).tool.name as string;
@@ -157,6 +158,9 @@ async function db(): Promise<void> {
       const p = await X.prop(id);
       const pre = await M.BR.hrOpPreClaim({ tenantId: TA, proposalId: id, userId: co.id, role: w.role }, p.kind, p.payload);
       if ((pre === null) !== ok.includes(o.id)) bad.push(`${who}/${o.id}: pre=${pre}`);
+      // the declared gate alone (personKeys + personGate) must already decide — the target reader behind it is a second layer
+      const gate = AC.hrPersonCanOp(await ACT.loadHrPerson(TA, co.id, w.role), o);
+      if (gate !== ok.includes(o.id)) bad.push(`${who}/${o.id}: gate=${gate}`);
       if (!ok.includes(o.id)) {
         no++;
         const r = await X.confirm1(co, id, true);
@@ -212,9 +216,9 @@ async function db(): Promise<void> {
       () => one(V2.s, "payrollRuns.recalculatePayYear", ARGS["payrollRuns.recalculatePayYear"], v2Old, mode), () => one(V2.s, "payrollRuns.reverse", ARGS["payrollRuns.reverse"], v2Ap, mode), () => one(NB.s, "payrollRuns.pay", { runId: nbAp }, nbAp, mode),
     ];
     const ARGS2 = (runId: string) => ({ runId, reason: "ทดสอบกลับรายการ" });
-    for (const f of cases("before")) await f();
-    await one(V1.s, "payrollRuns.recompute", { runId: V1.id }, V1.id, "before");
-    await one(V2.s, "payrollRuns.recompute", { runId: V2.id }, V2.id, "before");
+    for (const f of cases("before")) await f().catch((e) => bad.push(`before: ${errText(e)}`));
+    await one(V1.s, "payrollRuns.recompute", { runId: V1.id }, V1.id, "before").catch((e) => bad.push(errText(e)));
+    await one(V2.s, "payrollRuns.recompute", { runId: V2.id }, V2.id, "before").catch((e) => bad.push(errText(e)));
     const sp = await propose(W.owner, V1.s, "salaryProfiles.put", { employeeId: V1.s.emp.E1, baseSalarySatang: 7_000_000 });
     await P.hrSalaryProfile.updateMany({ where: { employeeId: V1.s.emp.E1 }, data: { baseSalarySatang: 3_050_000 } });
     const sr = await X.confirm(W.owner, sp);
@@ -229,7 +233,7 @@ async function db(): Promise<void> {
     const rr = await X.confirm(W.owner, rp);
     ck("B1", { runs: bad.length === 0, salary: !sr.ok && kept, create: !crr.ok && !(await X.runRow(V1.s, "2026-08")), recomputed: !rr.ok && (await st(rp)) === "FAILED" }, `${bad.slice(0, 5).join(" | ")} ${sr.note} ${crr.note} ${rr.note}`);
     bad.length = 0;
-    for (const f of cases("between")) await f();
+    for (const f of cases("between")) await f().catch((e) => bad.push(`between: ${errText(e)}`));
     chk("B2", bad.length === 0, "all refused", bad.slice(0, 5).join(" | "));
   }
   // ── B3 B4 inside the service ──
@@ -252,7 +256,7 @@ async function db(): Promise<void> {
       ["recompute v2", V2.s, V2.id, (e) => M.PG.recomputePayrollRunAs(cx(V2.s), own, { runId: V2.id }, { expect: e }), "payrollRuns.recompute", { runId: V2.id }],
     ];
     const b4: string[] = [];
-    for (const [n, s, runId, call, opId, args] of cases) {
+    for (const [n, s, runId, call, opId, args] of cases) try {
       const f = await M.PG.payrollRunFactsAs(cx(s), own, { runId });
       const e = { status: f.status, totalNetSatang: f.netSatang, itemCount: f.count, itemsDigest: f.digest };
       const p = await X.prop(await propose(W.owner, s, opId, args));
@@ -268,6 +272,8 @@ async function db(): Promise<void> {
       await swapLines(runId);
       for (const [k, v] of [["totalNetSatang", 1], ["itemCount", 1], ["status", "REVERSED"]] as const) if (!n.startsWith("approve")) { const y = await call({ ...e, [k]: v }); if (y.ok || y.code !== "STALE") bad.push(`${n}.${k}: ${JSON.stringify(y).slice(0, 120)}`); }
       if ((await X.raw(s)) === r0) bad.push(`${n}: control (swap back) failed`);
+    } catch (e) {
+      (bad.push(`${n}: ${errText(e)}`), b4.push(`${n}: ${errText(e)}`)); // an earlier case went through although it was stale
     }
     chk("B3", bad.length === 0, "STALE ×", bad.slice(0, 6).join(" | "));
     chk("B4", b4.length === 0, "STALE ×", b4.slice(0, 6).join(" | "));

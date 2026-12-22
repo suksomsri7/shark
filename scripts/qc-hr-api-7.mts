@@ -136,7 +136,7 @@ async function db(): Promise<void> {
       if (!rs.every((y: Any) => y.ok) || r.baseSalarySatang !== 2_500_000 + i || r.personalDeductionJson.children !== 4 || r.personalDeductionJson.spouse !== true || r.ssoEligible !== false) bad.push(JSON.stringify([r.baseSalarySatang, r.personalDeductionJson, r.ssoEligible]));
     }
     // first profile of a person created twice at once: one row, no error
-    const two = await Promise.all([M.PG.setSalaryProfileAs(cx, own, { employeeId: a.emp.E3, baseSalarySatang: 1_000_000 }), M.PG.setSalaryProfileAs(cx, own, { employeeId: a.emp.E3, baseSalarySatang: 1_100_000, children: 1 })]);
+    const two = await Promise.all([M.PG.setSalaryProfileAs(cx, own, { employeeId: a.emp.E3, baseSalarySatang: 1_000_000 }), M.PG.setSalaryProfileAs(cx, own, { employeeId: a.emp.E3, baseSalarySatang: 1_100_000, children: 1 })].map((q: Promise<Any>) => q.catch((e) => ({ ok: false, note: errText(e) }))));
     const st = await M.PG.setSalaryProfileAs(cx, own, { employeeId: a.emp.E2, children: 9 }, { expect: { version: "2020-01-01T00:00:00.000Z" } });
     ck("P2", { both: bad.length === 0, create: two.every((y: Any) => y.ok) && (await P.hrSalaryProfile.count({ where: { employeeId: a.emp.E3 } })) === 1, stale: st.code === "STALE" && (await P.hrSalaryProfile.findFirst({ where: { employeeId: a.emp.E2 } })).personalDeductionJson.children === 4 }, `${bad[0] ?? ""} ${JSON.stringify(two)} ${JSON.stringify(st)}`);
     const n0 = await P.aiProposal.count({ where: { tenantId: TA } });
