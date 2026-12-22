@@ -28,7 +28,7 @@ G1|C|[db] (g)(B5) self write: linked STAFF without any key confirms own card in 
 H1|C|[db] (h)(F2) payslips, OT report with money and labour percent refused in an AiRoom (even alone), in another room kind and in a legacy conversation · allowed in the private chat · non-money report allowed · key callers unaffected · no pay-read audit for a refusal
 H2|C|[db] (F2) undeclared money keys and cards with amounts are refused in an AiRoom too
 I1|C|[db] (i) tampered payload (foreign systemId, other opId, changed figures, both/no proposer) ⇒ refused, PENDING, handler never runs
-J1|C|[db] (j)(F8) proposing key revoked / expired / scope removed / issuer demoted ⇒ refused, PENDING · restored ⇒ executes · ORACLE-EDIT (HRAPI-SYNC): revoked / expired are refused by the platform (dead origin, before the HR check, no second refusal row), scope / issuer by HR
+J1|C|[db] (j)(F8) proposing key revoked / expired / scope removed / issuer demoted ⇒ refused, PENDING · restored ⇒ executes · ORACLE-EDIT (HRAPI-SYNC): revoked / expired are refused by the platform (dead origin, before the HR check, no second refusal row), scope / issuer by HR · ORACLE-EDIT (HRAPI-FINAL-FIX): each refusal names its own reason, and HR's own check (asked directly, as if the platform had not answered) refuses a revoked, expired, narrowed, moved or missing key and a demoted issuer
 K1|C|[db] (k) key whose issuer owns another shop only ⇒ refused on REST and tools
 L1|C|[pure] (l)(F4) legacy scopes = pinned op ids, control catches a new op and a write · ungated writer names control
 M1|C|[db] (m)(F3) free-text reason of a non-danger op absent from card, AuditLog, AiActionLog and McpCallLog · danger reason present in card and audit · hr_payroll tool args and intent not logged
@@ -341,15 +341,33 @@ async function db(): Promise<void> {
     await set({ revokedAt: new Date() });
     const r1 = await tryIt(a);
     await set({ revokedAt: null, expiresAt: new Date(Date.now() - 1000) });
-    await tryIt(b);
+    const r2 = await tryIt(b);
     await set({ expiresAt: null, scopesJson: HR_READ });
     await tryIt(c);
     await set({ scopesJson: ADMIN });
     await P.membership.updateMany({ where: { tenantId: TA, userId: U.owner.id }, data: { role: "MANAGER" } });
     await tryIt(d, owner2);
     await P.membership.updateMany({ where: { tenantId: TA, userId: U.owner.id }, data: { role: "OWNER" } });
+    // HR's own check, without the platform's in front of it: every branch of the key check
+    const row = await prop(a);
+    const ask = async (payload: Any = row.payload) => BR.hrOpPreClaim({ tenantId: TA, proposalId: a, userId: owner2.id, role: "OWNER" }, row.kind, payload) as Promise<string | null>;
+    const KEYNOTE = /^คีย์ API ที่เสนอรายการนี้ถูกเพิกถอน หมดอายุ หรือหมดสิทธิ์แล้ว/;
+    const own: Record<string, string | null> = {};
+    const under = async (k: string, data: Any, undo: Any) => { await set(data); own[k] = await ask(); await set(undo); };
+    const sysOf = (await P.apiKey.findUnique({ where: { id: K.admin.id } })).systemId as string;
+    const otherSys = (await P.appSystem.findFirst({ where: { tenantId: TA, type: "HR", id: { not: sysOf } } }))?.id ?? null;
+    own.fine = await ask();
+    await under("revoked", { revokedAt: new Date() }, { revokedAt: null });
+    await under("expired", { expiresAt: new Date(Date.now() - 1000) }, { expiresAt: null });
+    await under("narrowed", { scopesJson: HR_READ }, { scopesJson: ADMIN });
+    await under("moved", { systemId: otherSys }, { systemId: sysOf });
+    own.missing = await ask({ ...row.payload, proposedByKeyId: "cqcnokey0001" });
+    await P.membership.updateMany({ where: { tenantId: TA, userId: U.owner.id }, data: { role: "MANAGER" } });
+    own.issuer = await ask();
+    await P.membership.updateMany({ where: { tenantId: TA, userId: U.owner.id }, data: { role: "OWNER" } });
+    const codes = ((await P.auditLog.findMany({ where: { tenantId: TA, action: "hr.ai.proposal.refused", targetId: a } })) as Any[]).map((x) => x.after?.code);
     const back = await confirm(owner2, d);
-    ck("J1", { all: res.length === 4 && res.join() === "false:PENDING:undefined,false:PENDING:undefined,false:PENDING:KEY,false:PENDING:KEY", text: /คีย์ API/.test(r1.note), back: back.ok }, `${res.join()} ${back.note}`);
+    ck("J1", { named: /ถูกเพิกถอนแล้ว/.test(r1.note) && !/หมดอายุ/.test(r1.note) && /หมดอายุแล้ว/.test(r2.note) && !/เพิกถอน/.test(r2.note), direct: own.fine === null && ["revoked", "expired", "narrowed", "moved", "missing", "issuer"].every((k) => KEYNOTE.test(String(own[k]))) && codes.length === 6 && codes.every((c) => c === "KEY"), all: res.length === 4 && res.join() === "false:PENDING:undefined,false:PENDING:undefined,false:PENDING:KEY,false:PENDING:KEY", text: /คีย์ API/.test(r1.note), back: back.ok }, `${res.join()} ${back.note} ${JSON.stringify([r1.note, r2.note, own, codes])}`);
     const [fr, ft] = [await rest("GET", "/units", K.foreign), await tool(K.foreign, "hr_units_list")];
     ck("K1", { rest: fr.code === "403:forbidden", tool: isErr(ft) }, `${fr.code} ${JSON.stringify(ft).slice(0, 80)}`);
   }

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { type Any, type Base, type Sev, addDay, canon, errText, failedKeys, makeRegistry, qc4Env, rd } from "./qc-hr-lib.mjs";
 import { HR_PAY } from "./qc-hr-h4.8-lib.mjs";
 import { isErr, J, openDoors } from "./qc-hr-api-fix-lib.mjs";
+import { blockRevoke, twinClient } from "./qc-hr-api-connect-lib.mjs";
 
 const SUITE = "qc-hr-api-sync";
 const CHECKS = `
@@ -22,7 +23,13 @@ R1|read-only connection: no writing HR tool in the list, call refused at the doo
 S1|self-service seam: an app reads and proposes for the person it is connected to · the owner cannot confirm it · the person can and it runs as that person · person ops never open to a key
 L1|call log: HR pay, private and own-record tools keep neither arguments nor what the user typed, on the connection path and the key path · a plain HR tool keeps both · an internal error of a secret tool opens a case without what the user typed
 D1|dead origin: proposal of a disconnected app and of a revoked key are refused once with the platform's text, stay PENDING, and HR writes no second refusal · a key that only lost its scope is refused by HR's own check
-O1|ending employment cuts the person's connected apps after the write (token refused at once) and the card says so · keeping the app access keeps them and the card says nothing · the cut runs after the write and cannot turn a finished write into a failure
+O1|ORACLE-EDIT (HRAPI-FINAL-FIX · F5): ending employment cuts the person's connected apps in the same transaction (token refused at once) and the card says so · keeping the app access keeps them and the card says nothing · when the cut fails nothing is written: the person still works here, the access is still there, nothing is half done · the same for removing a member on the staff page
+O2|coming back: after the end of employment and after a removal the access is given back — the old connection stays dead (token, refresh, inside HR code), also one that an earlier silent failure had left open · a new connection works
+O3|an account's connections are cut one by one: a row the database refuses is counted and does not stop the next one
+G1|a connection row of another shop, of another person, and one that was cut: refused inside HR code
+G2|same app connected again with less HR consent (a topic less · no HR topic · read-only instead of proposing): the older connection dies with it, token and refresh · the same or more consent, another client, another person: untouched
+G3|the person loses the pay right after connecting: refused on the next call · removed from the shop: token refused
+L3|a made-up HR tool name (key path and connection path): the call log keeps neither the arguments nor the typed request · a made-up name of another module keeps both
 T1|sending an HR card back: a training row (and the note) is kept only when the work has no pay and nothing private (ORACLE-EDIT (HRAPI-INT-2B): pay/private = no row at all) · "remember as a rule" for pay or private work stores no shop memory and no lesson
 I1|digits that start with 0 on a short HR card: the row is masked but asks for the whole card, and the person who may approve reads them there · another module's short masked card keeps main's rule
 U1|names shown to people: server label for hr.* kinds · mobile two-step wording is neutral for hr.* and unchanged for others · web button is below the whole text, not sticky
@@ -56,9 +63,11 @@ for (const o of fake) {
   s.tools.push(o.tool.name);
 }
 const [TOOLS, AIA, AUTHZ, TOK, DCR, CFG, CHOICE, GRANTS, INBOX, TEACH, DTO, CON, KRP] = [await imp("@/lib/ai/tools"), await imp("@/lib/ai/actor"), await imp("@/lib/oauth/authorize"), await imp("@/app/api/oauth/token/route"), await imp("@/app/api/oauth/register/route"), await imp("@/lib/oauth/config"), await imp("@/lib/oauth/skill-choice"), await imp("@/lib/oauth/grants"), await imp("@/lib/ai/secretary/inbox"), await imp("@/lib/ai/secretary/teach"), await imp("@/lib/ai/secretary/dto"), await imp("@/lib/modules/hr/api/consent"), await imp("@/lib/ai/key-room-pending")];
+const STAFF = await imp("@/lib/staff/service");
 const MARK = CON.HR_CONSENT_MARK as string;
 const IP = "198.51.100.77";
 let clientId = "";
+let twins = 0;
 
 async function db(): Promise<void> {
   const W = await D.world();
@@ -70,14 +79,15 @@ async function db(): Promise<void> {
   const CB = "https://claude.ai/api/mcp/auth_callback";
   clientId = J(await (await DCR.POST(new Request("http://x/api/oauth/register", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": IP }, body: JSON.stringify({ client_name: "Claude", redirect_uris: [CB] }) }))).text()).client_id;
   const origin = CFG.oauthOrigin().origin as string;
-  type G = { id: string; token: string; userId: string; skills: string[] };
-  const connect = async (who: Any, skills: string[] | null, o: { readOnly?: boolean } = {}): Promise<G> => {
+  type G = { id: string; token: string; refresh: string; userId: string; skills: string[]; clientId: string };
+  const connect = async (who: Any, skills: string[] | null, o: { readOnly?: boolean; client?: string } = {}): Promise<G> => {
     const verifier = randomBytes(32).toString("base64url");
-    const r = await AUTHZ.decideAuthorization({ response_type: "code", client_id: clientId, redirect_uri: CB, state: "s", code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" }, { userId: who.id, tenantId: TA, allow: true, readOnly: o.readOnly === true, skills, ip: IP });
+    const mine = o.client ?? (await twinClient(P, clientId, ++twins)); // ORACLE-EDIT (HRAPI-FINAL-FIX): a client of its own per connection — asking the same client again with less HR consent now cuts the earlier connection (F4)
+    const r = await AUTHZ.decideAuthorization({ response_type: "code", client_id: mine, redirect_uri: CB, state: "s", code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" }, { userId: who.id, tenantId: TA, allow: true, readOnly: o.readOnly === true, skills, ip: IP });
     const code = new URL(r.url).searchParams.get("code")!;
-    const t = J(await (await TOK.POST(new Request("http://x/api/oauth/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": IP }, body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: clientId, redirect_uri: CB, code_verifier: verifier }).toString() }))).text());
+    const t = J(await (await TOK.POST(new Request("http://x/api/oauth/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": IP }, body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: mine, redirect_uri: CB, code_verifier: verifier }).toString() }))).text());
     const g = await P.mcpOAuthGrant.findFirst({ where: { tenantId: TA, userId: who.id }, orderBy: { createdAt: "desc" } });
-    return { id: g.id, token: t.access_token, userId: who.id, skills: g.skills };
+    return { id: g.id, token: t.access_token, refresh: t.refresh_token, userId: who.id, skills: g.skills, clientId: mine };
   };
   let n = 0;
   const rpc = async (bearer: string, method: string, params: Any) => {
@@ -234,7 +244,7 @@ async function db(): Promise<void> {
     const caseOf = (t: string) => JSON.stringify(cases.find((c) => c.subject.includes(t)) ?? null);
     const slipLog = of("hr_payslips_get", true);
     ck("L1", {
-      pay: hush(slipLog, "hr_payroll"), who: slipLog?.oauthGrantId === gPay.id && slipLog?.userId === payer.id && slipLog?.oauthClientId === clientId, priv: hush(of("hr_leaves_create", true), "hr_private"), self: hush(of("hr_me_qs_get", true), "hr_payroll") /* ORACLE-EDIT (HRAPI-INT-2B): self-service counts as pay (ticket 10) — nothing kept, only the marker text differs */, key: hush(of("hr_leaves_create", false), "hr_private"),
+      pay: hush(slipLog, "hr_payroll"), who: slipLog?.oauthGrantId === gPay.id && slipLog?.userId === payer.id && slipLog?.oauthClientId === gPay.clientId, priv: hush(of("hr_leaves_create", true), "hr_private"), self: hush(of("hr_me_qs_get", true), "hr_payroll") /* ORACLE-EDIT (HRAPI-INT-2B): self-service counts as pay (ticket 10) — nothing kept, only the marker text differs */, key: hush(of("hr_leaves_create", false), "hr_private"),
       plain: String(of("hr_shifts_list", true)?.intent).includes(say) && JSON.stringify(of("hr_shifts_list", true)?.argsJson).includes("hrSystemId"), boom: boom.every((x) => x.err === "internal_error"), secretCase: caseOf("hr_qs_boom_secret") !== "null" && !caseOf("hr_qs_boom_secret").includes(say), plainCase: caseOf("hr_qs_boom_plain").includes(say),
     }, JSON.stringify([logs.map((x) => [x.tool, x.apiKeyId ? "key" : "app", x.argsJson, x.intent]), boom.map((x) => x.err), cases.map((c) => c.subject)]).slice(0, 1200));
   }
@@ -274,13 +284,109 @@ async function db(): Promise<void> {
     const [a, b] = [await off(cut.id, true), await off(keep.id, false)];
     const gr = (id: string) => P.mcpOAuthGrant.findUnique({ where: { id } }) as Promise<Any>;
     const [ga, gb] = [await gr(cut.g.id), await gr(keep.g.id)];
-    const life = rd("src/lib/modules/hr/lifecycle.ts");
-    const body = life.slice(life.indexOf("export async function offboardEmployee("), life.indexOf("/** ประวัติวงจรของพนักงาน"));
+    // the cut fails inside the write (the database refuses this one row)
+    const stuck = await person("sostuck");
+    let undo = await blockRevoke(P, stuck.g.id, tag);
+    let held: Any, staffHeld: Any;
+    const accepted = async (id: string) => !!(await P.membership.findFirst({ where: { tenantId: TA, userId: id } })).acceptedAt;
+    const mid = async (id: string) => (await P.membership.findFirst({ where: { tenantId: TA, userId: id }, select: { id: true } })).id as string;
+    try {
+      const o = await off(stuck.id, true);
+      held = { r: o.r, active: (await P.hrEmployee.findUnique({ where: { id: stuck.id } })).active, accepted: await accepted(stuck.who.id), revoked: !!(await gr(stuck.g.id)).revokedAt, alive: await alive(stuck.g) };
+      const threw = await STAFF.revokeStaffAccess({ tenantId: TA, actorUserId: U.owner.id, membershipId: await mid(stuck.who.id) }).then((r: Any) => !r.ok, () => true);
+      staffHeld = { threw, accepted: await accepted(stuck.who.id), revoked: !!(await gr(stuck.g.id)).revokedAt };
+    } finally { await undo(); }
     ck("O1", {
       before: before.join() === "200,200", cut: a.r.ok && !!ga.revokedAt && ga.revokeReason === "membership_removed" && (await alive(cut.g)) === 401, card: a.card?.includes(LINE) && !a.card.includes(`${LINE}แล้ว`), kept: b.r.ok && !gb.revokedAt && (await alive(keep.g)) === 200 && !b.card?.includes(LINE),
-      // [static] the module is loaded outside the transaction's try, in a try of its own (the ESM loader caches it, so a failing load cannot be staged here)
-      after: body.indexOf("cutExternalApps(ctx.tenantId") > body.indexOf("return refuse(reasonOf(e));") && !body.slice(0, body.indexOf("return refuse(reasonOf(e));")).includes("oauth/grants") && /async function cutExternalApps[^]*?\{\s*try \{\s*await \(await import\("@\/lib\/oauth\/grants"\)\)/.test(body),
-    }, JSON.stringify([before, a, ga?.revokeReason, b.r, gb?.revokedAt]).slice(0, 1100));
+      atomic: held.r.ok === false && held.active && held.accepted && !held.revoked && held.alive === 200 && staffHeld.threw && staffHeld.accepted && !staffHeld.revoked,
+    }, JSON.stringify([before, a, ga?.revokeReason, b.r, gb?.revokedAt, held, staffHeld]).slice(0, 1100));
+  }
+  // ── O2 O3 G1 G2 G3 L3 (HRAPI-FINAL-FIX) ──
+  {
+    const st = async (g: G) => (await rpc(g.token, "ping", {})).st;
+    const refreshed = async (g: G) => (await TOK.POST(new Request("http://x/api/oauth/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": IP }, body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: g.refresh, client_id: g.clientId }).toString() }))).status as number;
+    const row = (g: G) => P.mcpOAuthGrant.findUnique({ where: { id: g.id } }) as Promise<Any>;
+    const who = async (t: string) => { const w = await W.mk(t, "STAFF", [], { "ai.chat.send": true }); return { w, e: await emp({ linkedUserId: w.id }), g: await connect(w, ["hr_self"]) }; };
+    const member = async (id: string) => (await P.membership.findFirst({ where: { tenantId: TA, userId: id }, select: { id: true } })).id as string;
+    const back = async (id: string) => STAFF.restoreStaffAccess({ tenantId: TA, actorUserId: U.owner.id, membershipId: await member(id) });
+    const link = (e: string, id: string) => P.hrEmployee.update({ where: { id: e }, data: { linkedUserId: id, active: true, employmentStatus: "ACTIVE" } });
+    const [x, y] = [await who("so2off"), await who("so2staff")];
+    const p = await tool(U.owner, "hr_employees_offboard", { employeeId: x.e, reasonCode: "RESIGNED", revokeAccess: true });
+    const offed = await confirm(U.owner, p.proposalId);
+    const removed = await STAFF.revokeStaffAccess({ tenantId: TA, actorUserId: U.owner.id, membershipId: await member(y.w.id) });
+    const cut = [await row(x.g), await row(y.g)].map((r) => r.revokeReason);
+    const aud = await P.auditLog.count({ where: { tenantId: TA, action: "mcp.oauth.revoke", targetId: { in: [x.g.id, y.g.id] } } });
+    const restored = [await back(x.w.id), await back(y.w.id)];
+    for (const z of [x, y]) await link(z.e, z.w.id);
+    const old = [await st(x.g), await st(y.g), await refreshed(x.g), await refreshed(y.g)];
+    const old2 = [await inside(x.g, "hr_me_get", {}), await inside(y.g, "hr_me_get", {})];
+    // as an earlier release could leave it: the person was removed, the row was not cut
+    const reopen = async (g: G) => { await P.$executeRawUnsafe(`UPDATE "McpOAuthGrant" SET "revokedAt" = NULL, "createdAt" = now() - interval '2 days' WHERE "id" = $1`, g.id); await P.$executeRawUnsafe(`UPDATE "McpOAuthToken" SET "revokedAt" = NULL WHERE "grantId" = $1`, g.id); };
+    await reopen(x.g); await reopen(y.g);
+    const ghost = [await st(x.g), await refreshed(y.g)];
+    const buried = [await row(x.g), await row(y.g)].every((r) => !!r.revokedAt);
+    const fresh = await connect(x.w, ["hr_self"]);
+    const again = await call(fresh, "hr_me_get", {});
+    ck("O2", { off: offed.ok && removed.ok, cut: canon(cut) === canon(["membership_removed", "membership_removed"]), aud: aud === 2, restored: restored.every((r: Any) => r.ok), old: canon(old) === canon([401, 401, 400, 400]), inner: old2.every((r) => r.error === CON.HR_GRANT_SKILL_TH), ghost: canon(ghost) === canon([401, 400]) && buried, fresh: !again.err }, JSON.stringify([offed, removed, cut, aud, restored, old, old2, ghost, buried, again.msg]).slice(0, 1200));
+
+    const z = await W.mk("so3", "STAFF", [], { "ai.chat.send": true });
+    const zs = [await connect(z, ["hr_self"]), await connect(z, ["hr_self"]), await connect(z, ["hr_self"])];
+    const undo = await blockRevoke(P, zs[1]!.id, tag);
+    let n3: Any;
+    try { n3 = await GRANTS.revokeUserGrants(null, z.id, { actorId: z.id, reason: "account_deleted" }); } finally { await undo(); }
+    const live = (await Promise.all(zs.map(row))).map((r) => !r.revokedAt);
+    ck("O3", { count: canon(n3) === canon({ revoked: 2, failed: 1 }), rows: canon(live) === canon([false, true, false]) }, JSON.stringify([n3, live]));
+    await P.$executeRawUnsafe(`DELETE FROM "OpsEvent" WHERE "source" = 'oauth' AND "detail" LIKE $1`, `%${zs[1]!.id}%`);
+
+    // G1
+    await P.membership.updateMany({ where: { tenantId: W.TB, userId: U.ownerB.id }, data: { permissions: {} } });
+    const foreign = await P.mcpOAuthGrant.create({ data: { ...(await row(gPay)), id: undefined, tenantId: W.TB, userId: payer.id, conversationId: null, skills: gPay.skills } });
+    const others = await connect(U.owner, HRS);
+    const dead = await connect(payer, HRS);
+    await GRANTS.revokeConnection(TA, dead.id, { userId: payer.id, role: "MANAGER" });
+    const try1 = async (id: string) => [await inside({ ...gPay, id }, "hr_payslips_get", slipArgs), await inside({ ...gPay, id }, "hr_who_is_on_today", {}), await inside({ ...gPay, id }, "hr_leaves_create", { employeeId: E.e1, policyId: polP, fromDate: addDay(today, 9), toDate: addDay(today, 9) }, await W.chat(payer))];
+    const r1 = { foreign: await try1(foreign.id), others: await try1(others.id), dead: await try1(dead.id), none: await try1("cqcnotreal0001") };
+    ck("G1", { all: Object.values(r1).every((l) => l.every((r) => r.error === CON.HR_GRANT_SKILL_TH)), control: !isErr(await inside(gPay, "hr_payslips_get", slipArgs)) }, JSON.stringify(r1).slice(0, 900));
+
+    // G2
+    const c = (await connect(payer, HRS)).clientId;
+    const res: Record<string, Any> = {};
+    const step = async (k: string, skills: string[], o: Any, wantCut: boolean) => {
+      const a = await connect(payer, ["hr", "hr_payroll", "knowledge"], { client: c });
+      const b = await connect(o.who ?? payer, skills, { client: o.client ?? c, readOnly: o.readOnly });
+      const [ra, rb] = [await row(a), await row(b)];
+      const tok = [await st(a), await refreshed(a)];
+      const audited = await P.auditLog.count({ where: { tenantId: TA, action: "mcp.oauth.revoke", targetId: a.id } });
+      res[k] = wantCut ? ra.revokeReason === "hr_consent_narrowed" && canon(tok) === canon([401, 400]) && !rb.revokedAt && audited === 1 : !ra.revokedAt && tok[0] === 200 && !rb.revokedAt;
+      await P.mcpOAuthGrant.updateMany({ where: { id: { in: [a.id, b.id] } }, data: { revokedAt: new Date() } });
+    };
+    await step("less", ["hr", "knowledge"], {}, true);
+    await step("none", ["knowledge"], {}, true);
+    await step("readOnly", ["hr", "hr_payroll", "knowledge"], { readOnly: true }, true);
+    await step("same", ["hr", "hr_payroll"], {}, false);
+    await step("more", ["hr", "hr_payroll", "hr_time"], {}, false);
+    await step("otherClient", ["knowledge"], { client: (await connect(payer, ["knowledge"])).clientId }, false);
+    await step("otherPerson", ["knowledge"], { who: U.owner }, false);
+    ck("G2", res, JSON.stringify(res));
+
+    // G3
+    const v = await W.mk("sg3", "MANAGER", ["*"], { "hr.payroll.read": true });
+    const gv = await connect(v, HRS);
+    const ok1 = await call(gv, "hr_payslips_get", slip);
+    await P.membership.updateMany({ where: { tenantId: TA, userId: v.id }, data: { permissions: {} } });
+    const [no1, in1] = [await call(gv, "hr_payslips_get", slip), await inside(gv, "hr_payslips_get", slipArgs)];
+    const demoted = await STAFF.revokeStaffAccess({ tenantId: TA, actorUserId: U.owner.id, membershipId: await member(v.id) });
+    const gone = await call(gv, "hr_payslips_get", slip);
+    ck("G3", { before: !ok1.err, right: !!no1.err && isErr(in1) && !no1.text.includes("netSatang"), removed: demoted.ok && gone.st === 401 }, JSON.stringify([ok1.msg, no1.err, in1, gone.st]));
+
+    // L3
+    await P.mcpCallLog.deleteMany({ where: { tenantId: TA } });
+    const said = `qcMADEUP${tag}`;
+    const k = await key("l3");
+    for (const name of ["hr_salary_update", "HR-Pay-Set", "hrSalaryUpdate", "zz_salary_update"]) for (const g of [gPay, k]) await call(g, name, { employeeId: E.e1, baseSalarySatang: 3_500_000, intent: said });
+    const logs = (await P.mcpCallLog.findMany({ where: { tenantId: TA } })) as Any[];
+    const keeps = (n: string) => logs.filter((l) => l.tool === n).map((l) => JSON.stringify([l.argsJson, l.intent]));
+    ck("L3", { all: logs.length === 8 && logs.every((l) => l.errorCode === "unknown_tool"), hidden: ["hr_salary_update", "HR-Pay-Set", "hrSalaryUpdate"].every((n) => keeps(n).length === 2 && keeps(n).every((t) => !t.includes("3500000") && !t.includes(said) && !t.includes(E.e1))), control: keeps("zz_salary_update").every((t) => t.includes("3500000") && t.includes(said)) }, JSON.stringify(logs.map((l) => [l.tool, l.errorCode, l.argsJson, l.intent])).slice(0, 900));
   }
   // ── T1 ──
   {
@@ -318,10 +424,10 @@ function statics(): void {
 let crashed = "";
 try { statics(); await db(); } catch (e) { crashed = `${errText(e)} ${e instanceof Error ? (e.stack ?? "").split("\n").slice(1, 5).join(" ") : ""}`; console.log(`💥 ${crashed}`); }
 for (const t of D.fx.tenants) for (const x of ["SupportMessage", "SupportCase", "AiTrainingSample", "AiLesson", "AiMemory", "McpOAuthToken", "McpOAuthCode", "McpOAuthGrant", "McpCallLog"]) await D.fx.rawRows(`DELETE FROM "${x}" WHERE "tenantId" = $1`, t).catch(() => null);
-if (clientId) await P.mcpOAuthClient.deleteMany({ where: { clientId } });
+if (clientId) await P.mcpOAuthClient.deleteMany({ where: { clientId: { startsWith: clientId } } });
 await P.$executeRawUnsafe(`DELETE FROM "ChatRateBucket" WHERE "key" LIKE $1 OR "key" LIKE $2`, "oauth:%198.51.100.77%", `oauth:%${clientId || "∅"}%`);
 const left = await D.close();
-const cl = await P.mcpOAuthClient.count({ where: { clientId } });
+const cl = await P.mcpOAuthClient.count({ where: { clientId: { startsWith: clientId || "∅" } } });
 if (cl) left.push(`McpOAuthClient=${cl}`);
 chk("Z1", left.length === 0, "none", left.join(",") || "none");
 process.exitCode = finish({ forced: true, crashed, missing: [] });

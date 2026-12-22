@@ -6,7 +6,7 @@
 //      (platform/kanban-bridges.ts `hrleave:` · platform/hr-lifecycle-bridges.ts `hrlife:` `hrtask:`)
 // แอปแบบนั้น: ไม่เห็นลิงก์ · การ์ดแบบ 2 หายจากรายการ · เปิดตรง ๆ = ปฏิเสธ · ชื่อการ์ดที่ยังโผล่ในข้อความอื่น = แทนด้วยคำกลาง
 //   การ์ดที่คนเขียนเอง (แม้ผูกใบลาไว้) = ยังเห็นชื่อการ์ดตามสิทธิ์บอร์ด · คนในแอปและคีย์ API ไม่ผ่านไฟล์นี้ (kanban ตรวจสิทธิ์เดิม)
-import { tenantDb } from "@/lib/core/db";
+import { prisma } from "@/lib/core/db";
 import { likeStartsWith } from "@/lib/core/ci-equals";
 
 export type HrOnBoardHide = { leave: boolean; people: boolean };
@@ -29,8 +29,8 @@ export async function hrCardsIn(tenantId: string, hide: HrOnBoardHide, values: u
   const strings = [...stringsOf(values)].filter((s) => s.length > 0 && s.length <= 300);
   if (!strings.length || (!hide.leave && !hide.people)) return { ids: new Set(), titles: [] };
   const src = [...(hide.leave ? ["hrleave:"] : []), ...(hide.people ? ["hrlife:", "hrtask:"] : [])];
-  const rows = await tenantDb({ tenantId }).kanbanCard.findMany({
-    where: { AND: [{ OR: src.map((p) => ({ sourceKey: likeStartsWith(p) })) }, { OR: [{ id: { in: strings } }, { title: { in: strings } }] }] },
+  const rows = await prisma.kanbanCard.findMany({
+    where: { tenantId, AND: [{ OR: src.map((p) => ({ sourceKey: likeStartsWith(p) })) }, { OR: [{ id: { in: strings } }, { title: { in: strings } }] }] },
     select: { id: true, title: true },
   });
   return { ids: new Set(rows.map((r) => r.id)), titles: [...new Set(rows.map((r) => r.title))].sort((a, b) => b.length - a.length) };

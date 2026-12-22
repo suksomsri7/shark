@@ -5,6 +5,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { type Any, type Base, type Sev, addDay, canon, dbDate, errText, failedKeys, makeRegistry, qc4Env, rd } from "./qc-hr-lib.mjs";
 import { isErr, J, openDoors } from "./qc-hr-api-fix-lib.mjs";
+import { twinClient } from "./qc-hr-api-connect-lib.mjs";
 
 const SUITE = "qc-hr-api-int2b";
 const CHECKS = `
@@ -36,6 +37,7 @@ const nm = (id: string): string => op(id).tool.name;
 const MARK = CON.HR_CONSENT_MARK as string;
 const IP = "198.51.100.78";
 let clientId = "";
+let twins = 0;
 /** secret by declaration — written here on its own, not with the function under test */
 const secretOp = (o: Any): boolean => {
   const p = o.hr.private;
@@ -92,9 +94,10 @@ async function db(): Promise<void> {
   type G = { id: string; token: string; userId: string };
   const connect = async (who: Any, skills: string[] | null): Promise<G> => {
     const verifier = randomBytes(32).toString("base64url");
-    const r = await AUTHZ.decideAuthorization({ response_type: "code", client_id: clientId, redirect_uri: CB, state: "s", code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" }, { userId: who.id, tenantId: TA, allow: true, readOnly: false, skills, ip: IP });
+    const mine = await twinClient(P, clientId, ++twins); // ORACLE-EDIT (HRAPI-FINAL-FIX): a client of its own per connection — asking the same client again with less HR consent now cuts the earlier connection (F4)
+    const r = await AUTHZ.decideAuthorization({ response_type: "code", client_id: mine, redirect_uri: CB, state: "s", code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" }, { userId: who.id, tenantId: TA, allow: true, readOnly: false, skills, ip: IP });
     const code = new URL(r.url).searchParams.get("code")!;
-    const t = J(await (await TOK.POST(new Request("http://x/api/oauth/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": IP }, body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: clientId, redirect_uri: CB, code_verifier: verifier }).toString() }))).text());
+    const t = J(await (await TOK.POST(new Request("http://x/api/oauth/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": IP }, body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: mine, redirect_uri: CB, code_verifier: verifier }).toString() }))).text());
     const g = await P.mcpOAuthGrant.findFirst({ where: { tenantId: TA, userId: who.id }, orderBy: { createdAt: "desc" } });
     return { id: g.id, token: t.access_token, userId: who.id };
   };
@@ -258,7 +261,7 @@ async function db(): Promise<void> {
 let crashed = "";
 try { statics(); await db(); } catch (e) { crashed = `${errText(e)} ${e instanceof Error ? (e.stack ?? "").split("\n").slice(1, 5).join(" ") : ""}`; console.log(`💥 ${crashed}`); }
 for (const t of D.fx.tenants) for (const x of ["SupportMessage", "SupportCase", "AiTrainingSample", "AiLesson", "AiMemory", "ApprovalDecision", "ApprovalRequest", "ApprovalStep", "ApprovalPolicy", "McpOAuthToken", "McpOAuthCode", "McpOAuthGrant", "McpCallLog"]) await D.fx.rawRows(`DELETE FROM "${x}" WHERE "tenantId" = $1`, t).catch(() => null);
-if (clientId) await P.mcpOAuthClient.deleteMany({ where: { clientId } });
+if (clientId) await P.mcpOAuthClient.deleteMany({ where: { clientId: { startsWith: clientId } } });
 await P.$executeRawUnsafe(`DELETE FROM "ChatRateBucket" WHERE "key" LIKE $1 OR "key" LIKE $2`, `oauth:%${IP}%`, `oauth:%${clientId || "∅"}%`);
 const left = await D.close();
 chk("Z1", left.length === 0, "none", left.join(",") || "none");
