@@ -5126,9 +5126,21 @@
         "generic": "Could not complete — try again"
       }
     },
-    "notOnSale": "Not on sale yet · waiting for berth booking",
-    "notOnSaleLong": "Liveaboard trips cannot go on sale until berth booking is ready",
-    "notOnSaleBody": "Set up trips, cabin prices and mandatory fees now · \"Publish\" turns on by itself when ready",
+    "online": {
+      "title": "Online booking page",
+      "closed": "Online booking page not open",
+      "send": "Send this link so customers can pick a date and cabin themselves",
+      "open": "Open booking page",
+      "holdNote": "After you unpublish or turn off online booking, cabins customers are holding stay taken until the hold expires · confirmed bookings do not change",
+      "why": {
+        "DRAFT": "This trip is still a draft — press \"Publish\" when the deck plan, cabin prices and departures are ready",
+        "ARCHIVED": "This trip is archived — restore and publish it first",
+        "CURRENCY": "The online page only sells trips priced in THB — this trip is priced in {currency}, so it sells at the counter only",
+        "NO_TRIP": "No upcoming departure for customers to pick — add one in the departures calendar before sending the link",
+        "BOOKING_OFF": "Online booking is off for this shop — turn on the online booking button in settings before sending the link",
+        "SHOP_CONFIRMS": "This trip needs shop confirmation, so customers cannot book it themselves — switch booking confirmation to automatic before sending the link"
+      }
+    },
     "loading": "Loading vessel…",
     "loadFailed": "Could not load the vessel — reload the page",
     "vessel": {
@@ -5166,8 +5178,8 @@
       "priceBody": "Further down this tab",
       "clash": "This vessel can't be on two overlapping trips",
       "clashBody": "Every new trip books this boat for you",
-      "sale": "Not on sale yet",
-      "saleBody": "Linked trips go on sale when berth booking is ready — set up trips and prices now"
+      "online": "Customers can book cabins themselves",
+      "onlineBody": "Once the trip is published and priced in THB"
     },
     "warn": {
       "NO_PUBLISHED_PLAN": "This vessel has no published deck plan — trips cannot be created until one is published",
@@ -5235,7 +5247,7 @@
     "err": {
       "NO_DECKPLAN": "No deck plan applies on this date — pick a later date or publish a plan.",
       "BERTH_MODE": "This trip's capacity comes from the deck plan.",
-      "SLOT_CLOSED": "This trip sells berths — not bookable yet.",
+      "SLOT_CLOSED": "This trip sells berths — book or hold from its berth map. Waitlist and allotments are not available yet.",
       "VESSEL_ARCHIVED": "This vessel is archived.",
       "VESSEL_NO_RESOURCE": "This vessel is not linked to a boat in Boats/vehicles/guides.",
       "PRODUCT_HAS_DEPARTURES": "This product has {n} upcoming trips — cancel them first.",
@@ -5302,10 +5314,6 @@
         "DUPLICATE_DEPARTURE": "A trip already exists then",
         "RESOURCE_INACTIVE": "Boat/vehicle/guide inactive"
       }
-    },
-    "cal": {
-      "short": "Waiting for berth booking",
-      "legend": "W. = waiting for berth booking (not on sale yet)"
     },
     "sched": {
       "capFromPlan": "From the deck plan · uses the plan in use ({n} sellable berths) — each trip uses the plan in effect that day",

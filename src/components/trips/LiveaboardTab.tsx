@@ -12,14 +12,16 @@ import type { LiveaboardProductVM, LvbPrice, LvbVessel } from "@/lib/modules/tri
 import { applyCabinBasePricesAction, loadLiveaboardProductAction, setProductVesselAction } from "@/lib/modules/trips/liveaboard/trips-actions";
 import { removePriceAction, setPriceAction } from "@/lib/modules/trips/pricing-actions";
 import { BTN, BTN_PRIMARY, CARD, TD, TH, useYmd } from "./ProductsScreenParts";
+import { CopyButton, ManualCopyNote, useCopy } from "./TripsChannelsParts"; // TRIPS L1.5a1c ◂
 import { DANGER_BOX, NOTE, SOFT_BOX, fmtMoney, inputToMinor, lvbErrorText, minorToInput, useNarrow, type LvbFail } from "./LiveaboardParts";
 
 type T = ReturnType<typeof useTranslations>;
 type Res = { ok: boolean } & Partial<LvbFail> & Record<string, unknown>;
-export type LvbState = { linked: boolean; failed?: boolean } | null;
+/** online = ลูกค้าจองเองได้แล้ว (vm.online.reason ว่าง) */
+export type LvbState = { linked: boolean; online: boolean; failed?: boolean } | null;
 const NAME = (n: { th: string; en: string }, locale: string) => (locale === "en" ? n.en || n.th : n.th || n.en);
 
-export default function LiveaboardTab({ unitSlug, productId, onState }: { unitSlug: string; productId: string; onState: (s: LvbState) => void }) {
+export default function LiveaboardTab({ unitSlug, productId, syncKey, onState }: { unitSlug: string; productId: string; syncKey: string; onState: (s: LvbState) => void }) {
   const t = useTranslations("trips");
   const locale = useLocale();
   const [vm, setVm] = useState<LiveaboardProductVM | null>(null);
@@ -30,15 +32,15 @@ export default function LiveaboardTab({ unitSlug, productId, onState }: { unitSl
       const v = r as unknown as LiveaboardProductVM;
       setVm(v);
       setLoadErr(null);
-      onState({ linked: v.product.vesselId !== null });
+      onState({ linked: v.product.vesselId !== null, online: v.online !== null && v.online.reason === null });
     } else {
       setLoadErr(r as LvbFail);
-      onState({ linked: false, failed: true });
+      onState({ linked: false, online: false, failed: true });
     }
   }, [unitSlug, productId, onState]);
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, syncKey]); // syncKey: เผยแพร่/ถอน/เปลี่ยนสกุลจากหัวหน้า ⇒ โหลดสถานะและลิงก์ใหม่
 
   return (
     <section id="vessel" data-testid="trips-lvb" data-linked={vm ? (vm.product.vesselId ? "1" : "0") : undefined} className="flex min-w-0 flex-col gap-4">
@@ -77,6 +79,40 @@ function verLines(t: T, ymd: (d: string, w?: boolean) => string, v: LvbVessel) {
     cur: v.current ? t("lvb.vessel.planInUse", { v: v.current.version, cabins: v.current.cabinCount, n: v.current.sellableBerthCount }) : null,
     next: v.next ? t("lvb.vessel.planNext", { v: v.next.version, date: ymd(v.next.effectiveFrom, false), cabins: v.next.cabinCount, berths: v.next.berthCount }) : null,
   };
+}
+
+/** TRIPS L1.5a1c ▸ หน้าจองออนไลน์ของเรือ (มติ Q3): ลิงก์ให้ร้านส่งลูกค้า + เหตุที่ลูกค้ายังจองเองไม่ได้ · เปิดหน้าเรือด้วย <a> (ห้ามลิงก์ฝั่งลูกค้า) ◂ */
+function OnlineBox({ vm }: { vm: LiveaboardProductVM }) {
+  const t = useTranslations("trips");
+  const copier = useCopy();
+  const urlRef = useRef<HTMLElement | null>(null);
+  const o = vm.online;
+  if (!o) return null;
+  return (
+    <section data-testid="trips-lvb-online" data-reason={o.reason ?? ""} aria-label={t("lvb.online.title")} className={CARD}>
+      <h3 className="text-base font-bold">{o.reason ? t("lvb.online.closed") : t("lvb.online.title")}</h3>
+      <p className="text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">{o.reason ? t(`lvb.online.why.${o.reason}`, { currency: vm.product.currency }) : t("lvb.online.send")}</p>
+      {o.url ? (
+        <>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <code ref={urlRef} data-testid="trips-lvb-online-url" className="min-w-0 flex-1 basis-64 select-all rounded-lg bg-[color:var(--color-surface-2)] px-3 py-2.5 font-mono text-[12.5px] leading-snug text-[color:var(--color-ink)] [overflow-wrap:anywhere]">
+              {o.url}
+            </code>
+            <CopyButton id="lvb-online" text={o.url} testid="trips-lvb-online-copy" target={() => urlRef.current} copier={copier} />
+            <a data-testid="trips-lvb-online-open" href={o.url} target="_blank" rel="noreferrer" className={`${BTN} shrink-0`}>
+              {t("lvb.online.open")}
+            </a>
+          </div>
+          <ManualCopyNote show={copier.copied("lvb-online") === "manual"} />
+        </>
+      ) : null}
+      {vm.product.status === "ACTIVE" ? (
+        <p data-testid="trips-lvb-online-hold" className="text-sm text-[color:var(--color-muted)] [overflow-wrap:anywhere]">
+          {t("lvb.online.holdNote")}
+        </p>
+      ) : null}
+    </section>
+  );
 }
 
 function VesselBlock({ unitSlug, vm, reload }: { unitSlug: string; vm: LiveaboardProductVM; reload: () => Promise<void> }) {
@@ -202,16 +238,12 @@ function VesselBlock({ unitSlug, vm, reload }: { unitSlug: string; vm: Liveaboar
     <section className={`${CARD} ${wideBox ? "w-80 shrink-0" : ""}`} aria-label={t("lvb.what.title")}>
       <h3 className="text-base font-bold">{t("lvb.what.title")}</h3>
       <ul className="flex min-w-0 flex-col text-sm">
-        {(["cap", "price", "clash"] as const).map((k, i) => (
+        {(["cap", "price", "clash", "online"] as const).map((k, i) => (
           <li key={k} className={`flex min-w-0 flex-col py-2 ${i ? "border-t border-[color:var(--color-line)]" : ""}`}>
             <b className="text-[color:var(--color-ink)]">{t(`lvb.what.${k}`)}</b>
             <span className="text-[color:var(--color-ink-soft)]">{t(`lvb.what.${k}Body`)}</span>
           </li>
         ))}
-        <li className="flex min-w-0 flex-col border-t border-[color:var(--color-line)] py-2">
-          <b className="text-[color:var(--color-danger)]">{t("lvb.what.sale")}</b>
-          <span className="text-[color:var(--color-ink-soft)]">{t("lvb.what.saleBody")}</span>
-        </li>
       </ul>
     </section>
   );
@@ -219,10 +251,7 @@ function VesselBlock({ unitSlug, vm, reload }: { unitSlug: string; vm: Liveaboar
   return (
     <>
       {v ? (
-        <div role="note" className="flex min-w-0 flex-col gap-0.5 rounded-xl border-2 border-[color:var(--color-ink)] px-4 py-3 text-sm">
-          <b className="text-[color:var(--color-ink)]">{t("lvb.notOnSaleLong")}</b>
-          <span className="text-[color:var(--color-ink-soft)]">{t("lvb.notOnSaleBody")}</span>
-        </div>
+        <OnlineBox vm={vm} />
       ) : null}
       {toast ? (
         <p role="status" className="rounded-xl bg-[color:var(--color-ink)] px-4 py-3 text-sm text-[color:var(--color-surface)]">

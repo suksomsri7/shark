@@ -48,7 +48,7 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
   const lv = useLvbDeparture(unitSlug, d.departureId, isLvb);
   const berthMode = isLvb && !!lv.berth;
   const lvPending = isLvb && (lv.loading || lv.failed); // โหลดล้ม = ยังไม่รู้โหมด ⇒ ปุ่มที่ต่างกันสองโหมดปิดไว้ (mn-8)
-  // ข้อ 4: รอบเตียงไม่ขึ้น "เปิดขาย" — ป้ายสถานะขาย (เปิดขาย/ยืนยันออก/เหลือน้อย) แทนด้วย "ยังเปิดขายไม่ได้ · รอระบบจองเตียง" · ระหว่างโหลดไม่แสดงป้ายขาย
+  // L1.5a1c: รอบเตียงใช้ป้ายสถานะเดียวกับรอบทัวร์ · สินค้ายังไม่เผยแพร่/ไม่ใช่บาท ⇒ บอกเพิ่มว่าขายได้ที่หน้าร้านเท่านั้น
   const saleState = d.state === "OPEN" || d.state === "GUARANTEED" || d.state === "LOW";
 
   // กดรายการ "ต้องตัดสินใจ" ของรอบที่เปิดแผงอยู่แล้ว (URL ไม่เปลี่ยน) ⇒ เปิดกล่องตัดสิน
@@ -107,22 +107,19 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
           {D.short(d.localDate)} · {title}
         </h2>
         <div className="flex shrink-0 items-center gap-2">
-          {(berthMode || (isLvb && lvPending)) && saleState ? null : (
-            <span data-testid="trips-dep-status" data-status={d.state} data-shape={pillShape} className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-sm ${PILL[pillShape]}`} style={pillShape === "stripes" ? CANCEL_STRIPES : undefined}>
-              {t(`departures.state.${d.state}`)}
-            </span>
-          )}
+          <span data-testid="trips-dep-status" data-status={d.state} data-shape={pillShape} className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-sm ${PILL[pillShape]}`} style={pillShape === "stripes" ? CANCEL_STRIPES : undefined}>
+            {t(`departures.state.${d.state}`)}
+          </span>
           <Link data-testid="trips-dep-panel-close" href={closeHref} scroll={false} aria-label={t("common.close")} className={`${BTN} px-2.5`}>
             ✕
           </Link>
         </div>
       </div>
-      {/* รอบเตียง: ป้ายยังเปิดขายไม่ได้อยู่บรรทัดของตัวเองใต้ชื่อ (ไม่บีบชื่อรอบ) */}
-      {/* TRIPS L1.4 b2 ▸ B7: ปลดป้าย OQ259 — รอบเตียงขายได้ที่หน้าร้าน (หน้าจองลูกค้ารอ L1.5) + ปุ่มเปิดผังเตียง ◂ */}
-      {berthMode && saleState ? (
-        <span data-testid="trips-dep-status" data-status={d.state} data-berth="1" className="inline-flex w-fit max-w-full items-center rounded-md border-2 border-[color:var(--color-ink)] px-2 py-0.5 text-sm font-bold text-[color:var(--color-ink)] [overflow-wrap:anywhere]">
-          <span data-testid="trips-dep-notonsale">{t("lvb.dep.counterSale")}</span>
-        </span>
+      {/* TRIPS L1.4 b2 ▸ B7: รอบเตียงขายได้ที่หน้าร้าน + ปุ่มเปิดผังเตียง · L1.5a1c: ข้อความนี้เฉพาะเมื่อสินค้ายังไม่เปิดหน้าจองออนไลน์ ◂ */}
+      {berthMode && saleState && !lv.berth?.published ? (
+        <p data-testid="trips-dep-notonsale" className="text-sm font-bold text-[color:var(--color-ink)] [overflow-wrap:anywhere]">
+          {t("lvb.dep.counterSale")}
+        </p>
       ) : null}
       {berthMode ? (
         <Link data-testid="trips-dep-openmap" href={`/app/u/${unitSlug}/trips/departures/${encodeURIComponent(d.departureId)}/berths`} className={`${BTN_PRIMARY} w-full`}>

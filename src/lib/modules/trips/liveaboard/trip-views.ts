@@ -11,6 +11,7 @@ import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import { canAccessUnit, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { resolveSettings } from "@/lib/core/settings";
+import { bookShopUrl } from "@/components/trips/trips-shared";
 import { failOf, normalizeTimezone, type DepartureFail } from "../departures-core";
 import { PRICING_POLICY_KEYS, resolveTripPrice, type TripPricingInput } from "../pricing-core";
 import { loadPricingInput } from "../pricing";
@@ -78,6 +79,35 @@ function withRate(policy: Record<string, unknown>, currency: string): Record<str
   return { ...policy, "trips.fx.rates": [...rates, { currency, rateMicros: PLACEHOLDER_RATE }] };
 }
 
+// TRIPS L1.5a1c ▸ หน้าจองออนไลน์ของเรือ (F7 · มติ Q3)
+const ONLINE_KEYS = ["trips.public.bookingEnabled", "trips.sell.confirmMode"] as const; // ด่านเดียวกับ bookSaleState ของหน้าลูกค้า
+export type LvbOnlineReason = "DRAFT" | "ARCHIVED" | "CURRENCY" | "NO_TRIP" | "BOOKING_OFF" | "SHOP_CONFIRMS";
+/** url = ลิงก์ให้ร้านส่งลูกค้า (ไม่มีวัน/เดือน) เมื่อเผยแพร่ + ผูกเรือ + THB · reason = เหตุที่ลูกค้ายังจองเองไม่ได้ (null = จองได้) */
+export type LvbOnline = { url: string | null; reason: LvbOnlineReason | null };
+/** origin ของแอป — ตรรกะเดียวกับ channels.ts (APP_URL → NEXT_PUBLIC_APP_URL · ไม่อ่าน Host ของคำขอ) */
+function appOrigin(): string {
+  for (const raw of [process.env.APP_URL, process.env.NEXT_PUBLIC_APP_URL]) {
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    try {
+      const u = new URL(raw.trim());
+      if (u.protocol === "https:" || u.protocol === "http:") return u.origin;
+    } catch {
+      /* ค่าเพี้ยน — ลองตัวถัดไป */
+    }
+  }
+  return "";
+}
+function onlineOf(p: { status: string; currency: string; vesselId: string | null; slug: string; shopSlug: string | null; hasTrip: boolean }, value: (key: string) => unknown): LvbOnline | null {
+  if (!p.vesselId) return null;
+  if (p.status !== "ACTIVE") return { url: null, reason: p.status === "ARCHIVED" ? "ARCHIVED" : "DRAFT" };
+  if (p.currency !== "THB") return { url: null, reason: "CURRENCY" };
+  const origin = appOrigin();
+  const url = origin && p.shopSlug ? `${bookShopUrl(origin, p.shopSlug)}/l/${encodeURIComponent(p.slug)}` : null;
+  const reason = value(ONLINE_KEYS[0]) !== true ? "BOOKING_OFF" : value(ONLINE_KEYS[1]) !== "AUTO" ? "SHOP_CONFIRMS" : p.hasTrip ? null : "NO_TRIP";
+  return { url, reason };
+}
+// ◂
+
 // ═══════════════════════ SN-1 loadLiveaboardProductVM ═══════════════════════
 export type LvbVersion = { versionId: string; version: number; effectiveFrom: string; cabinCount: number; berthCount: number; sellableBerthCount: number };
 export type LvbVessel = { id: string; code: string; name: { th: string; en: string }; status: string; hasResource: boolean; resourceId: string | null; current: LvbVersion | null; next: LvbVersion | null; published: LvbVersion[] };
@@ -113,6 +143,8 @@ export type LiveaboardProductVM = {
   warnings: LvbWarning[];
   vesselChoices: LvbVessel[];
   today: string;
+  /** L1.5a1c: หน้าจองออนไลน์ของเรือ · null = ยังไม่ผูกเรือ */
+  online: LvbOnline | null;
   flags: { canEditPrice: boolean; canEditProduct: boolean };
 };
 export type LiveaboardProductVMResult = ({ ok: true } & LiveaboardProductVM) | DepartureFail;
@@ -147,9 +179,12 @@ export async function loadLiveaboardProductVM(ctx: TripCtx, input: unknown, opts
   const T = g.tenantId,
     U = g.unitId;
   const db = unitDb(g);
-  const prods = await db.$queryRaw<{ id: string; productType: string; status: string; currency: string; sourceKind: string; vesselId: string | null }[]>`
-    SELECT "id", "productType", "status", "currency", "sourceKind", "vesselId" FROM "TripProduct"
-    WHERE "id" = ${p.data.productId} AND "tenantId" = ${T} AND "unitId" = ${U}`;
+  const prods = await db.$queryRaw<{ id: string; productType: string; status: string; currency: string; sourceKind: string; vesselId: string | null; slug: string; shopSlug: string | null; hasTrip: boolean }[]>`
+    SELECT p."id", p."productType", p."status", p."currency", p."sourceKind", p."vesselId", p."slug",
+      (SELECT t."slug" FROM "Tenant" t WHERE t."id" = p."tenantId") AS "shopSlug",
+      EXISTS (SELECT 1 FROM "TripDeparture" d WHERE d."productId" = p."id" AND d."tenantId" = p."tenantId" AND d."unitId" = p."unitId"
+        AND d."deckPlanVersionId" IS NOT NULL AND d."status" <> 'CANCELLED' AND d."startsAt" > ${now.toISOString()}::timestamp) AS "hasTrip"
+    FROM "TripProduct" p WHERE p."id" = ${p.data.productId} AND p."tenantId" = ${T} AND p."unitId" = ${U}`;
   const prod = prods[0];
   if (!prod) return failOf("NOT_FOUND", "ไม่พบสินค้าในหน่วยนี้");
   if (prod.productType !== "LIVEABOARD") return failOf("BAD_STATE", "แท็บเรือและเคบินใช้ได้เฉพาะสินค้า Liveaboard");
@@ -173,7 +208,7 @@ export async function loadLiveaboardProductVM(ctx: TripCtx, input: unknown, opts
       WHERE "productId" = ${prod.id} AND "tenantId" = ${T} AND "unitId" = ${U} ORDER BY "id"`,
     db.$queryRaw<{ id: string; name: string; dateStart: Date; dateEnd: Date; priority: number }[]>`
       SELECT "id", "name", "dateStart", "dateEnd", "priority" FROM "TripSeason" WHERE "tenantId" = ${T} AND "unitId" = ${U} AND "status" = 'ACTIVE' ORDER BY "dateStart", "id"`,
-    resolveSettings({ tenantId: T }, [...PRICING_POLICY_KEYS], { unitId: U, productId: prod.id }, now),
+    resolveSettings({ tenantId: T }, [...PRICING_POLICY_KEYS, ...ONLINE_KEYS], { unitId: U, productId: prod.id }, now),
   ]);
   const verBy = new Map<string, VerRowQ[]>();
   for (const v of vers) verBy.set(v.vesselId, [...(verBy.get(v.vesselId) ?? []), v]);
@@ -258,6 +293,7 @@ export async function loadLiveaboardProductVM(ctx: TripCtx, input: unknown, opts
     warnings,
     vesselChoices,
     today,
+    online: onlineOf(prod, (k) => settings[k]?.value),
     flags: { canEditPrice: g.canEditPrice, canEditProduct: g.canEditProduct },
   };
 }
@@ -411,6 +447,8 @@ export type DepartureBerthItem = {
   vesselId: string | null;
   deckPlanVersionId: string;
   version: number;
+  /** L1.5a1c: สินค้าเผยแพร่ + THB (หน้าจองออนไลน์ของเรือเปิดให้เห็น) */
+  published: boolean;
   berths: { total: number; sellable: number; blocked: number };
   byType: { cabinTypeId: string; code: string; name: { th: string; en: string }; cabins: number; berths: number; blocked: number }[];
 };
@@ -429,8 +467,10 @@ export async function loadDepartureBerthVM(ctx: TripCtx, input: unknown, opts?: 
   const ids = [...new Set(p.data.departureIds)];
   const db = unitDb(g);
   const [deps, agg] = await Promise.all([
-    db.$queryRaw<{ id: string; vesselId: string | null; deckPlanVersionId: string; version: number }[]>`
-      SELECT d."id", d."vesselId", d."deckPlanVersionId", v."version" FROM "TripDeparture" d
+    db.$queryRaw<{ id: string; vesselId: string | null; deckPlanVersionId: string; version: number; published: boolean }[]>`
+      SELECT d."id", d."vesselId", d."deckPlanVersionId", v."version",
+        EXISTS (SELECT 1 FROM "TripProduct" p WHERE p."id" = d."productId" AND p."tenantId" = d."tenantId" AND p."unitId" = d."unitId" AND p."status" = 'ACTIVE' AND p."vesselId" IS NOT NULL AND p."currency" = 'THB') AS "published"
+      FROM "TripDeparture" d
       JOIN "VesselDeckPlanVersion" v ON v."id" = d."deckPlanVersionId" AND v."tenantId" = d."tenantId" AND v."unitId" = d."unitId"
       WHERE d."id" = ANY(${ids}::text[]) AND d."tenantId" = ${T} AND d."unitId" = ${U}`,
     db.$queryRaw<{ departureId: string; cabinTypeId: string; code: string; name: unknown; sortOrder: number; cabins: number; berths: number; blocked: number }[]>`
@@ -449,7 +489,7 @@ export async function loadDepartureBerthVM(ctx: TripCtx, input: unknown, opts?: 
       .map((a) => ({ cabinTypeId: a.cabinTypeId, code: a.code, name: textOf(a.name), cabins: Number(a.cabins), berths: Number(a.berths), blocked: Number(a.blocked) }));
     const total = byType.reduce((s, x) => s + x.berths, 0);
     const blocked = byType.reduce((s, x) => s + x.blocked, 0);
-    return { departureId: d.id, vesselId: d.vesselId, deckPlanVersionId: d.deckPlanVersionId, version: Number(d.version), berths: { total, sellable: total - blocked, blocked }, byType };
+    return { departureId: d.id, vesselId: d.vesselId, deckPlanVersionId: d.deckPlanVersionId, version: Number(d.version), published: d.published === true, berths: { total, sellable: total - blocked, blocked }, byType };
   });
   return { ok: true, items };
 }
