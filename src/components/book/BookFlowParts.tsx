@@ -5,7 +5,7 @@ import type { BookLocale } from "@/lib/platform/trips-public-core";
 import { shopLang } from "./BookContent";
 import { bookMoney } from "./BookPrices";
 import { formatYmd } from "@/components/trips/trips-shared";
-import { bookDateNames, bookNights, bookRangeText, bookT } from "./book-i18n";
+import { bookDateNames, bookNights, bookT } from "./book-i18n";
 
 export const BOOK_STEP_KEYS = ["select", "details", "pay", "done"] as const;
 export type BookStepKey = (typeof BOOK_STEP_KEYS)[number];
@@ -173,29 +173,6 @@ export function BookCabinLine({ cabins, locale, testId, className }: { cabins: B
     <p data-testid={testId} lang={shopLang(first.typeName, locale)} className={`break-words ${className}`}>
       {t("la.cabinLine", { codes: cabins.map((c) => c.code).join(", "), type: first.typeName.text ?? "" })}
     </p>
-  );
-}
-
-/** การ์ด "เคบินที่ถือไว้ให้คุณ" ของหน้ายืนยัน + ปุ่มเปลี่ยน — ฟอร์มแยกจากฟอร์มผู้จอง: ปล่อยที่ถือก่อนแล้วกลับหน้าเลือกเคบิน (ใช้ได้เมื่อปิด JS) */
-export function BookHeldCabin({ cabins, date, endDate, locale, change }: { cabins: BookCabinLineVM[]; date: string; endDate: string | null; locale: BookLocale; change: (formData: FormData) => void | Promise<void> }) {
-  const t = bookT(locale);
-  return (
-    <section data-testid="book-held" className="flex flex-col gap-3 rounded-2xl border bg-[color:var(--color-surface)] p-5">
-      <h2 className="text-base font-semibold">{t("la.heldTitle")}</h2>
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
-        <div className="min-w-0">
-          <BookCabinLine cabins={cabins} locale={locale} className="text-lg font-semibold" />
-          <p className="text-sm text-[color:var(--color-ink-soft)]">{bookRangeText(date, endDate, locale, true)}</p>
-        </div>
-        <form action={change}>
-          <BookHidden q={{ lang: locale }} />
-          <button data-testid="book-change-cabin" type="submit" aria-describedby="book-change-note" className="inline-flex min-h-12 w-full items-center justify-center rounded-xl border bg-[color:var(--color-surface)] px-5 text-base font-semibold">
-            {t("la.change")}
-          </button>
-        </form>
-      </div>
-      <p id="book-change-note" className="text-sm text-[color:var(--color-muted)]">{t("la.changeNote")}</p>
-    </section>
   );
 }
 

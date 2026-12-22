@@ -7,7 +7,7 @@ import { formatYmd } from "@/components/trips/trips-shared";
 import { BOOK_TERMS_VERSION, type BookCheckoutVM, type BookDueVM, type BookErrorCode, type BookFormField } from "@/lib/platform/trips-book-core";
 import type { BookBrandVM, BookLocale } from "@/lib/platform/trips-public-core";
 import { BookUntranslated } from "./BookContent";
-import { BookCabinLine, BookError, BookHeldCabin, BookHidden, BookLaCancel, BookLines, BookPayNow, BookSchedule, BookShopBox, BookSteps, bookLaTimes, bookPaysToday, bookReachText } from "./BookFlowParts";
+import { BookCabinLine, BookError, BookHidden, BookLaCancel, BookLines, BookPayNow, BookSchedule, BookShopBox, BookSteps, bookLaTimes, bookPaysToday, bookReachText } from "./BookFlowParts";
 import { bookMoney } from "./BookPrices";
 import { BookShell } from "./BookShell";
 import { bookDateNames, bookRangeText, bookT } from "./book-i18n";
@@ -243,6 +243,29 @@ export function BookCheckoutStop({
         )}
       </div>
     </BookShell>
+  );
+}
+
+/** TRIPS L1.5b2 ▸ การ์ด "เคบินที่ถือไว้ให้คุณ" ของหน้ายืนยัน + ปุ่มเปลี่ยน — ฟอร์มแยกจากฟอร์มผู้จอง: ปล่อยที่ถือก่อนแล้วกลับหน้าเลือกเคบิน (ใช้ได้เมื่อปิด JS) ◂ */
+function BookHeldCabin({ cabins, date, endDate, locale, change }: { cabins: NonNullable<BookCheckoutVM["summary"]["cabins"]>; date: string; endDate: string | null; locale: BookLocale; change: (formData: FormData) => void | Promise<void> }) {
+  const t = bookT(locale);
+  return (
+    <section data-testid="book-held" className="flex flex-col gap-3 rounded-2xl border bg-[color:var(--color-surface)] p-5">
+      <h2 className="text-base font-semibold">{t("la.heldTitle")}</h2>
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
+        <div className="min-w-0">
+          <BookCabinLine cabins={cabins} locale={locale} className="text-lg font-semibold" />
+          <p className="text-sm text-[color:var(--color-ink-soft)]">{bookRangeText(date, endDate, locale, true)}</p>
+        </div>
+        <form action={change}>
+          <BookHidden q={{ lang: locale }} />
+          <button data-testid="book-change-cabin" type="submit" aria-describedby="book-change-note" className="inline-flex min-h-12 w-full items-center justify-center rounded-xl border bg-[color:var(--color-surface)] px-5 text-base font-semibold">
+            {t("la.change")}
+          </button>
+        </form>
+      </div>
+      <p id="book-change-note" className="text-sm text-[color:var(--color-muted)]">{t("la.changeNote")}</p>
+    </section>
   );
 }
 
