@@ -94,6 +94,9 @@ const INBOX = (await import("@/lib/ai/secretary/inbox")) as Any;
 const BR = (await import("@/lib/modules/hr/api/tools")) as Any;
 const GATE = (await import("@/lib/modules/hr/api/access")) as Any;
 const RUN = (await import("@/lib/api/run")) as Any;
+// MCP offers only tools of a skill the shop has: add the fakes to the shipped skills of this process
+const SK = (await import("@/lib/ai/skills")) as Any;
+for (const o of fake) (SK.SKILLS as Any[]).find((x) => x.id === (o.tool.skill === "hr_payroll" ? "hr_payroll" : "hr_time"))?.tools.push(o.tool.name);
 const KEYS = (await import("@/lib/modules/hr/api/keys")) as Any;
 const BUN = (await import("@/lib/modules/hr/api-bundles")) as Any;
 const AK = (await import("@/lib/api-keys/service")) as Any;
@@ -206,7 +209,7 @@ async function db(): Promise<void> {
   const audits = (where: Any) => P.auditLog.findMany({ where: { tenantId: TA, ...where }, orderBy: { createdAt: "desc" } }) as Promise<Any[]>;
   const refusedCode = async (id: string) => (await audits({ action: "hr.ai.proposal.refused", targetId: id }))[0]?.after?.code;
   const isErr = (r: Any) => typeof r?.error === "string";
-  const tcOf = (who: Any) => (who.raw ? { tenantId: TA, systemId: sA, key: { keyId: who.id }, person: null } : { tenantId: TA, systemId: sA, key: null, person: { userId: who.id, role: who.role }, privateChat: async () => true });
+  const tcOf = (who: Any) => (who.raw ? { tenantId: TA, systemId: sA, key: { keyId: who.id }, person: null } : { tenantId: TA, systemId: sA, key: null, person: { userId: who.id, role: who.role }, ownChat: true, conversationId: "qc-card-helper" });
 
   // ── C1–C4 cards ──
   {
@@ -253,7 +256,7 @@ async function db(): Promise<void> {
     const a = await tool(U.owner, "hr_qb_refuse");
     const r = await confirm(U.owner, a.proposalId);
     const row = await prop(a.proposalId);
-    ck("E1", { codes: res.map((x) => x.code).join() === "409:state_conflict,422:unprocessable,404:not_found,403:forbidden", detail: res[0].body.error.details?.[0]?.message === "ALREADY_PAID" && res[0].body.error.message_th === "รอบนี้จ่ายไปแล้ว", ran: ran.refuse.length === 5, audit: (await audits({ action: "hr.api.qb.refuse" })).length === n0, prop: !r.ok && row.status === "FAILED" && r.note.includes("รอบนี้จ่ายไปแล้ว") }, JSON.stringify([res.map((x) => x.body), r, row?.status]).slice(0, 500));
+    ck("E1", { codes: res.map((x) => x.code).join() === "409:state_conflict,422:unprocessable,404:not_found,403:forbidden", detail: res[0].body.error.hint === "code=ALREADY_PAID" && res[0].body.error.message_th === "รอบนี้จ่ายไปแล้ว", ran: ran.refuse.length === 5, audit: (await audits({ action: "hr.api.qb.refuse" })).length === n0, prop: !r.ok && row.status === "FAILED" && r.note === "รอบนี้จ่ายไปแล้ว" }, JSON.stringify([res.map((x) => x.body), r, row?.status]).slice(0, 500));
     const b = await tool(U.owner, "hr_qb_save", { name: "ใหม่" });
     const rb = await confirm(U.owner, b.proposalId);
     const direct = await rest("POST", "/qb/save", K.admin, { name: "ตรง" });

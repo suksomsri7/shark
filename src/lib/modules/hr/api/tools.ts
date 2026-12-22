@@ -24,7 +24,7 @@ import { capHrToolResult, HR_AI_CAPS, HR_AI_TEXT } from "../ai-rules";
 import { hrPersonCanOp, hrPersonKeysOf, isHrPayOp, type HrApiOp, type HrBasis, type HrViewer } from "./access";
 import { assertHrActor, assertHrSelf, bindHrOp, HR_DENY_TH, hrPersonActor, hrToolKeyActor, loadHrPerson } from "./actor";
 import { cardProblems, line, renderCard } from "./card";
-import { hrChannelRefusal, hrForbidden, hrNotFound, hrPersonForbidden, hrScopeMissing, hrUnprocessable } from "./http-errors";
+import { hrChannelRefusal, hrForbidden, hrNotFound, hrPersonForbidden, hrScopeMissing, hrUnprocessable, RESULT_CODE_HINT } from "./http-errors";
 import { hrRawResult } from "./op";
 import { hasMoneyKey, hasMoneyText, isBlockedKey } from "./output";
 import { HR_OPS } from "./registry";
@@ -112,10 +112,18 @@ export type HrToolCtx = {
   systemId?: string | null;
   person?: { userId: string; role: string } | null;
   key?: { keyId: string } | null;
-  /** บทสนทนาของคำขอนี้ + เป็นแชทส่วนตัวของผู้ถามไหม (ห้องเลขาทุกห้อง = ไม่ใช่ · ai/tools-hr.ts) — ไม่ส่ง = ไม่ใช่ */
+  /** บทสนทนาของคำขอนี้ + ผู้ถามเป็นคนสร้างเองไหม (ai/tools-hr.ts อ่านจากรหัสบทสนทนา) — ไม่ส่ง = ไม่ใช่แชทส่วนตัว */
   conversationId?: string | null;
-  privateChat?: () => Promise<boolean>;
+  ownChat?: boolean;
 };
+/**
+ * แชทส่วนตัวของผู้ถามเอง (F2): เขาเป็นผู้สร้าง และ **ไม่มีแถว AiRoom**
+ *   ห้องเลขา = ไม่ใช่ทุกกรณี แม้ยังมีคนเดียว (เพิ่มสมาชิกพร้อมประวัติทีหลังได้ · เจ้าของร้านเห็นห้อง) · แชทเดิมไม่มีทางกลายเป็นห้อง (AiRoom เกิดพร้อมบทสนทนาเท่านั้น — rooms.ts)
+ */
+export async function isPrivateHrChat(tc: Pick<HrToolCtx, "tenantId" | "conversationId" | "ownChat">): Promise<boolean> {
+  if (!tc.conversationId || tc.ownChat !== true) return false;
+  return !(await tenantDb({ tenantId: tc.tenantId }).aiRoom.findFirst({ where: { conversationId: tc.conversationId }, select: { id: true } }));
+}
 export const HR_PRIVATE_CHAT_TH = "ข้อมูลเงินเดือนและยอดเงินของพนักงานตอบได้เฉพาะในแชทส่วนตัวของคุณกับผู้ช่วย เพราะห้องนี้มีคนอื่นอ่านได้ — เปิดแชทส่วนตัวแล้วถามใหม่อีกครั้ง";
 const HR_SELF_ROOM_TH = "งานของตัวพนักงานเองเสนอในห้องเลขาไม่ได้ เพราะเจ้าตัวต้องเป็นคนกดยืนยันเอง — เปิดแชทส่วนตัวแล้วสั่งใหม่อีกครั้ง";
 
@@ -144,9 +152,9 @@ function callOf(op: HrApiOp, raw: unknown): Call | { error: string } {
 }
 /** เหตุผลที่คัดลอกลงการ์ด/บันทึก = ของ op danger เท่านั้น (op อื่น ช่อง reason อาจเป็นเรื่องสุขภาพ — มติ R3) */
 const reasonOf = (op: HrApiOp, input: unknown): string => (op.kind === "danger" && isObj(input) && typeof input.reason === "string" ? input.reason.trim() : "");
-const messageOf = (e: unknown): string => {
+const messageOf = (e: unknown, human = false): string => {
   const m = mapError(e);
-  return m.hint ? `${m.message_th} (${m.hint})` : m.message_th;
+  return m.hint && !(human && m.hint.startsWith(RESULT_CODE_HINT)) ? `${m.message_th} (${m.hint})` : m.message_th;
 };
 
 // ═════════════ 3. ผลให้โมเดล ═════════════
@@ -211,7 +219,7 @@ export async function runHrTool(tc: HrToolCtx, name: string, rawArgs: unknown): 
   }
   // คน: ตัวเลขเงินออกได้เฉพาะแชทส่วนตัว (คีย์ = ไม่มีห้อง) · ถามฐานครั้งเดียวต่อการเรียก
   let priv: Promise<boolean> | null = null;
-  const shared = async (): Promise<boolean> => !tc.key && !(await (priv ??= tc.privateChat?.() ?? Promise.resolve(false)));
+  const shared = async (): Promise<boolean> => !tc.key && !(await (priv ??= isPrivateHrChat(tc)));
   if (!actor) return fail(T.person);
   try {
     bindHrOp(actor, op.id);
@@ -415,6 +423,6 @@ export async function dispatchHrOpKind(c: HrConfirmCtx, kind: string, payload: u
     });
     return doneText(op, env.data);
   } catch (e) {
-    throw new Error(messageOf(e));
+    throw new Error(messageOf(e, true));
   }
 }

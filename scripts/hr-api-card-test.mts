@@ -1,6 +1,7 @@
 // hr-api-card-test.mts — ตัวช่วยข้อสอบของทุกใบ HRAPI: "เปลี่ยนช่องไหนของ input การ์ดยืนยันต้องเปลี่ยนตาม" (HRAPI-0 รอบแก้ · B3)
 //   เรียกทางจริง (`runHrTool` — ยังไม่เขียนแถวข้อเสนอ) ด้วยผู้กระทำจริงบนฐาน QC
 //   ใช้: chk("Cx", (await cardGaps(BR, tc, op, base, alts)).length === 0, …)
+//     tc = { tenantId, systemId, person: { userId, role }, ownChat: true, conversationId: "x" } (คน · แชทส่วนตัว) หรือ { …, key: { keyId } }
 //     base = args ที่เสนอได้ · alts = ค่าอื่นที่ถูกต้องของ **ทุกช่อง** ใน input (id ต้องมีจริง) · ช่องที่ไม่มีใน alts = ฟ้อง
 //     ค่าเป็น object = ชุดช่องที่ต้องเปลี่ยนพร้อมกัน ({ $with: { toDate: "…" }, value: "…" })
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

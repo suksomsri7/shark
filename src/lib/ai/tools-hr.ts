@@ -7,8 +7,7 @@
 
 import { capHrToolResult, HR_AI_TEXT } from "@/lib/modules/hr/ai-rules";
 import type { HrToolOut } from "@/lib/modules/hr/ai";
-import { HR_PRIVATE_CHAT_TH, hrToolInfos, runHrTool, type HrToolCtx } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
-import { tenantDb } from "@/lib/core/db";
+import { HR_PRIVATE_CHAT_TH, hrToolInfos, isPrivateHrChat, runHrTool, type HrToolCtx } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
 import { conversationCreatorOf } from "./conversation-owner";
 import { createProposal, type ProposalKind } from "./proposals";
 import type { AiTool, ToolCtx } from "./tools";
@@ -49,17 +48,13 @@ function registryCtx(ctx: ToolCtx): HrToolCtx {
     key: a.kind === "apiKey" ? { keyId: a.keyId } : null,
     person: a.kind === "member" ? { userId: a.userId, role: a.membership.role } : null,
     conversationId: ctx.conversationId ?? null,
-    privateChat: () => isPrivateChat(ctx),
+    ownChat: ownChat(ctx),
   };
 }
-/**
- * HRAPI-0 รอบแก้ (F2) ▸ แชทส่วนตัวของผู้ถามเอง: เขาเป็นผู้สร้าง (รหัสบทสนทนา) และ **ไม่มีแถว AiRoom**
- *   ห้องเลขา = ไม่ใช่ทุกกรณี แม้ยังมีคนเดียว (เพิ่มสมาชิกพร้อมประวัติทีหลังได้ · เจ้าของ/ผู้จัดการเห็นห้อง) · แชทเดิมไม่มีทางกลายเป็นห้อง (AiRoom เกิดพร้อมบทสนทนาเท่านั้น) ◂
- */
-async function isPrivateChat(ctx: ToolCtx): Promise<boolean> {
+/** HRAPI-0 รอบแก้ (F2) ▸ บทสนทนานี้ผู้ถามเป็นคนสร้างเอง (จากรหัส) — เป็นห้องเลขาไหม hr/api/tools.ts ถามฐานเอง (ไฟล์นี้ไม่แตะฐานข้อมูล) ◂ */
+function ownChat(ctx: ToolCtx): boolean {
   const by = conversationCreatorOf(ctx.conversationId);
-  if (ctx.actor.kind !== "member" || by?.kind !== "member" || by.id !== ctx.actor.userId) return false;
-  return !(await tenantDb({ tenantId: ctx.tenantId }).aiRoom.findFirst({ where: { conversationId: ctx.conversationId }, select: { id: true } }));
+  return ctx.actor.kind === "member" && by?.kind === "member" && by.id === ctx.actor.userId;
 }
 export function hrRegistryTools(): AiTool[] {
   return hrToolInfos().map((info): AiTool => ({
@@ -120,7 +115,7 @@ export function hrTools(): AiTool[] {
         },
       },
       // HRAPI-0 รอบแก้ (F2) ▸ ค่าแรง/ยอดขายเป็นตัวเลขเงิน = แชทส่วนตัวเท่านั้น (ไม่มีบทสนทนา = คำตอบกลับถึงผู้เรียกคนเดียว) ◂
-      async (ctx, args) => (ctx.conversationId && !(await isPrivateChat(ctx)) ? { mode: "json", body: { error: HR_PRIVATE_CHAT_TH } } : run((m) => m.hrLaborPercent)(ctx, args)),
+      async (ctx, args) => (ctx.conversationId && !(await isPrivateHrChat(registryCtx(ctx))) ? { mode: "json", body: { error: HR_PRIVATE_CHAT_TH } } : run((m) => m.hrLaborPercent)(ctx, args)),
     ),
     hrTool(
       {
