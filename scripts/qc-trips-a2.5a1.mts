@@ -16,6 +16,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { AGENCY_BALANCE_DRIFT_SQL } from "./trips-agency-invariants.mjs";
 import { PRODUCT_RACHA, TRIPS_AS_OF } from "./trips-fixture.mjs";
 
 const LABEL = "qc-trips-a2.5a1";
@@ -58,7 +59,7 @@ const record = (id: string, name: string, res: Res, why: string) => {
 const tick = () => new Promise((r) => setImmediate(r));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let INV_TIDS: string[] = [];
-let invGuard: ((tids: string[]) => Promise<string[]>) | null = null;
+let invGuard = null as ((tids: string[]) => Promise<string[]>) | null; // ORACLE-EDIT 1 (มติ r1): ชนิด + ต่อตัวเฝ้าจริงที่ invGuard = ledgerViol
 let GATE: string | null = null; // ≠ null ⇒ กลุ่มนี้ยังไม่สร้าง: ทุก st แดง NB โดยไม่รัน
 const st = async (id: string, name: string, fn: () => unknown | Promise<unknown>) => {
   if (GATE !== null) { record(id, name, "FAIL", `${NB}: ${GATE}`); return; }
@@ -171,6 +172,13 @@ async function cleanupUsers() {
   try { await pool.query(`DELETE FROM "AgentUser" WHERE "identityId" IN (SELECT id FROM "AgentIdentity" WHERE "displayName" LIKE $1)`, [`${IDN_MARK}%`]); } catch { /* */ }
   try { await pool.query(`DELETE FROM "AgentIdentity" WHERE "displayName" LIKE $1`, [`${IDN_MARK}%`]); } catch (e) { console.log(`  ⚠️ ลบตัวตนเอเจนซี่: ${errMsg(e)}`); }
 }
+/** ORACLE-EDIT 1: ค่าคงที่สมุด (หัวสมุด = Σ แถว · แถวข้ามร้าน) แบบเดียวกับ qc-trips-a1.8a — ทุกข้อห้ามทิ้งค่าผิดใหม่ไว้ */
+async function ledgerViol(tids: string[]): Promise<string[]> {
+  const out = ((await pool.query(AGENCY_BALANCE_DRIFT_SQL, [tids])).rows as Rec[]).map((r) => `${String(r.rule)} ${String(r.agentAccountId)} b${String(r.balanceSatang)} Σ${String(r.ledgerSatang)}`);
+  for (const r of await q<{ id: string }>(`SELECT e.id FROM "AgentLedgerEntry" e JOIN "AgentAccount" a ON a.id = e."agentAccountId" WHERE (a."tenantId" = ANY($1::text[]) OR e."tenantId" = ANY($1::text[])) AND a."tenantId" <> e."tenantId"`, [tids])) out.push(`L11a ${r.id}`);
+  return out;
+}
+invGuard = ledgerViol;
 const ADULT = PRODUCT_RACHA.adultSatang, PARK = PRODUCT_RACHA.parkAdultSatang;
 const NOW = new Date(TRIPS_AS_OF);
 const BKK = (ymd: string, hm: string) => new Date(`${ymd}T${hm}:00+07:00`);
@@ -398,6 +406,7 @@ try {
     // ── เขตเวลา (Auckland = UTC+13 ในเดือน ธ.ค.) ──
     { const z = await mkDep("Z1", "Z", "2026-12-15"); const one = (iso: string): Raw => ({ status: "CONFIRMED", channel: "WEB", pax: 1, gross: 410_000, pt: 60_000, vat: 22_897, C: 0, createdAt: new Date(iso) }); await raws(uZ, z, ["2026-11-30T10:59:59Z", "2026-11-30T11:00:00Z", "2026-12-31T10:59:59Z", "2026-12-31T11:00:00Z"].map(one)); }
   } catch (e) { setupErr = errMsg(e); console.log(`  ⚠️ ฟิกซ์เจอร์ล้ม: ${setupErr}`); }
+  INV_TIDS = [tA, tB];
   const needFx = () => ok(!setupErr, `ฟิกซ์เจอร์ล้ม: ${setupErr}`);
 
   // ═══════════════ ตัวเรียก ═══════════════
@@ -461,6 +470,9 @@ try {
     });
   });
 
+  await group("PCG", "ORACLE-EDIT 1: ตัวเฝ้าสมุดทำงานจริง", () => null, async () => {
+    await st("PCG-1", "[db] ฟิกซ์เจอร์ไม่มีค่าคงที่สมุดผิด · หัวสมุดเพี้ยน 1 สตางค์ ⇒ ตัวเฝ้าเห็น (ตัวควบคุมบวก) · คืนค่าแล้วสะอาด", async () => { needFx(); eq(await ledgerViol(INV_TIDS), [], "ฟิกซ์เจอร์"); const bump = (n: number) => q(`UPDATE "AgentBalance" SET "balanceSatang" = "balanceSatang" + $2 WHERE "agentAccountId" = $1`, [ACC.PTD, n]); await bump(1); try { ok((await ledgerViol(INV_TIDS)).some((v) => v.includes(ACC.PTD!)), "ตัวเฝ้าไม่เห็น"); } finally { await bump(-1); } eq(await ledgerViol(INV_TIDS), [], "คืนค่า"); });
+  });
   // ═══════════════ E ═══════════════
   await group("E", "แท็บเอเจนซี่ + สมการ", () => null, async () => {
     await st("E-1", "[service] เลขคิดมือ §5 ต่อเอเจนซี่ (PTD BPT KTH) · รวม · ไม่ผ่านเอเจนซี่ · ค่าเริ่ม = เดือนนี้ตามวันเดินทาง แท็บเอเจนซี่", async () => {
