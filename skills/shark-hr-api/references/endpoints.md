@@ -23,8 +23,8 @@ Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and 
 | `reports.get` | `GET /reports/{report}` | `hr.employee.read` | `hr_reports_get` | report rate, audited when it carries pay data · second scope per report |
 | `payslips.history` | `GET /employees/{employeeId}/payslips` | `hr.payroll.read` | `hr_payslips_history` | report rate, audited when it carries pay data |
 | `payslips.get` | `GET /payslips/{runId}/{employeeId}` | `hr.payroll.read` | `hr_payslips_get` | report rate, audited when it carries pay data |
-| `leavePresets.list` | `GET /leave-policies/presets` | `hr.settings.write` | `hr_leave_presets_list` | - |
-| `lifecycleBoards.list` | `GET /settings/lifecycle/boards` | `hr.settings.write` | `hr_lifecycle_boards_list` | - |
+| `leavePresets.list` | `GET /leave-policies/presets` | `hr.settings.read` | `hr_leave_presets_list` | - |
+| `lifecycleBoards.list` | `GET /settings/lifecycle/boards` | `hr.settings.read` | `hr_lifecycle_boards_list` | - |
 
 ## Write operations
 

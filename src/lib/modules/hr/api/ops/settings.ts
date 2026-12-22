@@ -7,10 +7,10 @@ import { tenantDb } from "@/lib/core/db";
 import { formatThaiDateFull } from "@/lib/ui/date";
 import { hrOpViewer } from "../actor";
 import { hrNotFound } from "../http-errors";
-import { defineHrOp, HR_DAY, type HrApiOp, type HrTarget, type HrTargetCtx } from "../op";
+import { allBranches, defineHrOp, HR_DAY, line, type HrApiOp, type HrTargetCtx } from "../op";
 import { serializeLeavePolicy, serializeShift } from "../serialize";
 import { serializeLeavePreset, serializeSettingsHoliday } from "../serialize-settings";
-import { allBranches, assertSaved, changeCard, type Field, fingerprint, hm, ID, minutes, newCard, NOT_EMPTY, notEmpty, onOff, rowRefusal, say, SETTINGS_KEYS, SETTINGS_TEST as TEST, UNIT, unitField, unitName, writeUnit } from "./settings-shared";
+import { assertSaved, assertWriteUnit, changeLines, type Field, fingerprint, hm, ID, minutes, newLines, NOT_EMPTY, note, notEmpty, onOff, rowTarget, SETTINGS_KEYS, SETTINGS_TEST as TEST, text, UNIT, unitField } from "./settings-shared";
 import { applyHolidayPreset, holidayPreset, HOLIDAY_PRESET_YEARS } from "../../holidays";
 import { LEAVE_PRESET_KEYS, LEAVE_PRESET_TEXT, leavePolicyWarnings, leavePresetOf, leavePresetRows, type StatKind } from "../../leave-presets";
 import { addLeavePreset } from "../../leave-presets-service";
@@ -27,6 +27,7 @@ const auditOf = (targetType: string) => ({ data }: { data: unknown }) => {
   const id = data && typeof data === "object" ? (data as { id?: unknown }).id : null;
   return typeof id === "string" ? { targetType, targetId: id } : null;
 };
+const ARCHIVE = (active: boolean): string => (active ? "ใช้อยู่ → ปิดใช้ (เปิดกลับไม่ได้)" : "ปิดใช้อยู่แล้ว ไม่มีอะไรเปลี่ยน");
 const days = (v: unknown): string => (v === null || v === undefined ? "ไม่จำกัด" : `${Number(String(v))} วัน`);
 
 // ═════════════ กะ (S2–S4) ═════════════
@@ -60,12 +61,13 @@ const shiftsCreate = defineHrOp({
   tool: { name: "hr_shifts_create", skill: SKILL, hint: "Read hr_shifts_list first to avoid a duplicate." },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     target: async (c) => {
-      const u = await writeUnit(c, c.input.unitId);
-      if ("refused" in u) return u.refused;
-      return { ok: true, label: newCard(c, [...SHIFT_FIELDS, await unitField(c, null)], { breakMin: 0, graceMin: 15, unitId: null }) };
+      await assertWriteUnit(c, c.input.unitId);
+      return { ok: true, label: String(c.input.name) };
     },
+    card: async (_i, c) => newLines(c, [...SHIFT_FIELDS, await unitField(c, null)], { breakMin: 0, graceMin: 15, unitId: null }),
     doneTh: "เพิ่มกะแล้ว",
   },
   test: TEST,
@@ -79,22 +81,25 @@ const shiftsCreate = defineHrOp({
 });
 
 const SHIFT_FIELDS: readonly Field[] = [
-  ["name", "ชื่อ", say],
+  ["name", "ชื่อ", text],
   ["startMin", "เริ่ม", hm],
   ["endMin", "เลิก", hm],
   ["crossesMidnight", "ข้ามคืน", (v: boolean) => (v ? "ใช่" : "ไม่ใช่")],
   ["breakMin", "พัก", minutes],
   ["graceMin", "ผ่อนผันสาย", minutes],
-  ["code", "รหัส", say],
-  ["colour", "สี", say],
+  ["code", "รหัส", text],
+  ["colour", "สี", text],
   ["sortOrder", "ลำดับ", String],
 ];
 const shiftParam = { shiftId: { description: "Shift id (from hr_shifts_list / GET /shifts)." } };
-async function shiftTarget(c: HrTargetCtx, label: (r: NonNullable<Awaited<ReturnType<typeof shiftRow>>>) => Promise<string>): Promise<HrTarget> {
+async function shiftTarget(c: HrTargetCtx) {
   const r = await shiftRow(c.ctx, c.params.shiftId!);
-  if (!r) return { ok: false, gone: true };
-  return (await rowRefusal(c, r.unitId)) ?? { ok: true, label: await label(r) };
+  return rowTarget(c, r, (at) => (r ? `${r.name} (${at})` : ""));
 }
+const shiftChanges = async (c: HrTargetCtx) => {
+  const r = await shiftRow(c.ctx, c.params.shiftId!);
+  return changeLines(c, [...SHIFT_FIELDS, await unitField(c, r?.unitId ?? null)], r);
+};
 const shiftBasis = async (c: HrTargetCtx) => fingerprint(await shiftRow(c.ctx, c.params.shiftId!));
 
 const shiftsUpdate = defineHrOp({
@@ -108,15 +113,11 @@ const shiftsUpdate = defineHrOp({
   tool: { name: "hr_shifts_update", skill: SKILL },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     params: shiftParam,
-    target: async (c) => {
-      if (c.input.unitId !== undefined) {
-        const u = await writeUnit(c, c.input.unitId);
-        if ("refused" in u) return u.refused;
-      }
-      return shiftTarget(c, async (r) => changeCard(c, say(r.name), [...SHIFT_FIELDS, await unitField(c, r.unitId)], r));
-    },
+    target: shiftTarget,
+    card: (_i, c) => shiftChanges(c),
     basis: shiftBasis,
     doneTh: "แก้ไขกะแล้ว",
   },
@@ -141,9 +142,14 @@ const shiftsArchive = defineHrOp({
   tool: { name: "hr_shifts_archive", skill: SKILL, risk: "DESTRUCTIVE" },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     params: shiftParam,
-    target: (c) => shiftTarget(c, async (r) => [say(r.name), `${hm(r.startMin)}–${hm(r.endMin)}`, await unitName(c, r.unitId), r.active ? "ใช้อยู่ → ปิดใช้ (เปิดกลับไม่ได้)" : "ปิดใช้อยู่แล้ว ไม่มีอะไรเปลี่ยน"].join(" · ")),
+    target: shiftTarget,
+    card: async (_i, c) => {
+      const r = await shiftRow(c.ctx, c.params.shiftId!);
+      return r ? [note(`เวลา: ${hm(r.startMin)}–${hm(r.endMin)}`), note(ARCHIVE(r.active))] : [];
+    },
     basis: shiftBasis,
     doneTh: "ปิดใช้กะแล้ว",
   },
@@ -199,12 +205,13 @@ const policiesCreate = defineHrOp({
   tool: { name: "hr_leave_policies_create", skill: SKILL, hint: "For a leave type set by law use hr_leave_policies_add_preset instead." },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     target: async (c) => {
-      const u = await writeUnit(c, c.input.unitId);
-      if ("refused" in u) return u.refused;
-      return { ok: true, label: newCard(c, [...POLICY_FIELDS, await unitField(c, null)], { quotaDays: null, paid: true, unitId: null }) };
+      await assertWriteUnit(c, c.input.unitId);
+      return { ok: true, label: String(c.input.name) };
     },
+    card: async (_i, c) => newLines(c, [...POLICY_FIELDS, await unitField(c, null)], { quotaDays: null, paid: true, unitId: null }),
     doneTh: "เพิ่มประเภทการลาแล้ว",
   },
   test: TEST,
@@ -218,7 +225,7 @@ const policiesCreate = defineHrOp({
 });
 
 const POLICY_FIELDS: readonly Field[] = [
-  ["name", "ชื่อ", say],
+  ["name", "ชื่อ", text],
   ["category", "หมวด", (v: keyof typeof CATEGORY_TH) => CATEGORY_TH[v]],
   ["quotaDays", "โควตาต่อปี", days],
   ["paid", "ค่าจ้าง", paidTh],
@@ -231,11 +238,14 @@ const POLICY_FIELDS: readonly Field[] = [
   ["yearStartMonth", "เดือนเริ่มปีการลา", String],
 ];
 const policyParam = { policyId: { description: "Leave type id (from hr_leave_policies_list / GET /leave-policies)." } };
-async function policyTarget(c: HrTargetCtx, label: (r: NonNullable<Awaited<ReturnType<typeof policyRow>>>) => Promise<string>): Promise<HrTarget> {
+async function policyTarget(c: HrTargetCtx) {
   const r = await policyRow(c.ctx, c.params.policyId!);
-  if (!r) return { ok: false, gone: true };
-  return (await rowRefusal(c, r.unitId)) ?? { ok: true, label: await label(r) };
+  return rowTarget(c, r, (at) => (r ? `${r.name} (${at})` : ""));
 }
+const policyChanges = async (c: HrTargetCtx) => {
+  const r = await policyRow(c.ctx, c.params.policyId!);
+  return changeLines(c, [...POLICY_FIELDS, await unitField(c, r?.unitId ?? null)], r);
+};
 const policyBasis = async (c: HrTargetCtx) => fingerprint(await policyRow(c.ctx, c.params.policyId!));
 
 const policiesUpdate = defineHrOp({
@@ -249,15 +259,11 @@ const policiesUpdate = defineHrOp({
   tool: { name: "hr_leave_policies_update", skill: SKILL, hint: "Paid or unpaid is changed with hr_leave_policies_set_paid." },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     params: policyParam,
-    target: async (c) => {
-      if (c.input.unitId !== undefined) {
-        const u = await writeUnit(c, c.input.unitId);
-        if ("refused" in u) return u.refused;
-      }
-      return policyTarget(c, async (r) => changeCard(c, say(r.name), [...POLICY_FIELDS, await unitField(c, r.unitId)], r));
-    },
+    target: policyTarget,
+    card: (_i, c) => policyChanges(c),
     basis: policyBasis,
     doneTh: "แก้ไขประเภทการลาแล้ว",
   },
@@ -282,9 +288,11 @@ const policiesSetPaid = defineHrOp({
   tool: { name: "hr_leave_policies_set_paid", skill: SKILL, risk: "DESTRUCTIVE" },
   hr: {
     channel: "tool",
+    tier: 3,
     personKeys: SETTINGS_KEYS,
     params: policyParam,
-    target: (c) => policyTarget(c, async (r) => changeCard(c, say(r.name), POLICY_FIELDS, r, ["มีผลกับค่าจ้างของใบลาในเดือนที่ยังไม่อนุมัติเงินเดือน"])),
+    target: policyTarget,
+    card: async (_i, c) => [...(await policyChanges(c)), note("มีผลกับค่าจ้างของใบลาในเดือนที่ยังไม่อนุมัติเงินเดือน")],
     basis: policyBasis,
     doneTh: "เปลี่ยนการได้รับค่าจ้างของประเภทการลาแล้ว",
   },
@@ -309,9 +317,14 @@ const policiesArchive = defineHrOp({
   tool: { name: "hr_leave_policies_archive", skill: SKILL, risk: "DESTRUCTIVE" },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     params: policyParam,
-    target: (c) => policyTarget(c, async (r) => [say(r.name), `โควตา ${days(r.quotaDays)}`, await unitName(c, r.unitId), r.active ? "ใช้อยู่ → ปิดใช้ (เปิดกลับไม่ได้)" : "ปิดใช้อยู่แล้ว ไม่มีอะไรเปลี่ยน"].join(" · ")),
+    target: policyTarget,
+    card: async (_i, c) => {
+      const r = await policyRow(c.ctx, c.params.policyId!);
+      return r ? [note(`โควตาต่อปี: ${days(r.quotaDays)}`), note(ARCHIVE(r.active))] : [];
+    },
     basis: policyBasis,
     doneTh: "ปิดใช้ประเภทการลาแล้ว",
   },
@@ -335,7 +348,7 @@ const presetsList = defineHrOp({
   method: "GET",
   path: "/leave-policies/presets",
   kind: "read",
-  action: ACTION,
+  action: "hr.settings.read",
   summary: "Leave types set by Thai labour law that the shop can add: suggested name and values, the section of the Act, and existingPolicyId when the shop already has one. supported=false cannot be added yet.",
   label: "ประเภทการลาตามกฎหมาย",
   tool: { name: "hr_leave_presets_list", skill: SKILL },
@@ -359,14 +372,18 @@ const policiesAddPreset = defineHrOp({
   tool: { name: "hr_leave_policies_add_preset", skill: SKILL, hint: "Read hr_leave_presets_list first." },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     personGate: allBranches,
     target: async (c) => {
       const pr = leavePresetOf(c.input.key)!;
       if (!pr.supported) assertSaved({ ok: false, reason: LEAVE_PRESET_TEXT.unsupported });
       if (leavePresetRows(await listLeavePolicies(c.ctx, { scope: HR_ALL_BRANCHES })).find((r) => r.key === pr.key)?.existing && c.actor.kind !== "user") assertSaved({ ok: false, reason: LEAVE_PRESET_TEXT.exists });
-      const { quotaDays, paid, minServiceDays, attachmentAfterDays, category } = pr;
-      return { ok: true, label: newCard(c, POLICY_FIELDS, { name: PRESET_NAME_TH[pr.key], category, quotaDays, paid, minServiceDays, attachmentAfterDays }, ["ใช้ทั้งร้าน"]) };
+      return { ok: true, label: `${String(c.input.name ?? PRESET_NAME_TH[pr.key])} (ทั้งร้าน)` };
+    },
+    card: (_i, c) => {
+      const { key, quotaDays, paid, minServiceDays, attachmentAfterDays, category } = leavePresetOf(c.input.key)!;
+      return newLines(c, [["key", "ชุดตามกฎหมาย", (k: StatKind) => PRESET_NAME_TH[k]], ...POLICY_FIELDS], { key, name: PRESET_NAME_TH[key], category, quotaDays, paid, minServiceDays, attachmentAfterDays });
     },
     doneTh: "เพิ่มประเภทลาตามกฎหมายแล้ว",
   },
@@ -417,12 +434,13 @@ const holidaysCreate = defineHrOp({
   tool: { name: "hr_holidays_create", skill: SKILL },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     target: async (c) => {
-      const u = await writeUnit(c, c.input.unitId);
-      if ("refused" in u) return u.refused;
-      return { ok: true, label: newCard(c, [...HOLIDAY_FIELDS, await unitField(c, null)], { kind: "SHOP", shopOpen: false, unitId: null }) };
+      await assertWriteUnit(c, c.input.unitId);
+      return { ok: true, label: String(c.input.name) };
     },
+    card: async (_i, c) => newLines(c, [...HOLIDAY_FIELDS, await unitField(c, null)], { kind: "SHOP", shopOpen: false, unitId: null }),
     doneTh: "เพิ่มวันหยุดแล้ว",
   },
   test: TEST,
@@ -437,16 +455,19 @@ const holidaysCreate = defineHrOp({
 
 const HOLIDAY_FIELDS: readonly Field[] = [
   ["date", "วันที่", dayTh],
-  ["name", "ชื่อ", say],
+  ["name", "ชื่อ", text],
   ["kind", "ชนิด", kindTh],
   ["shopOpen", "ร้านเปิดหรือปิด", openTh],
 ];
 const holidayParam = { holidayId: { description: "Holiday id (from the holiday list)." } };
-async function holidayTarget(c: HrTargetCtx, label: (r: NonNullable<Awaited<ReturnType<typeof holidayRow>>>) => Promise<string>): Promise<HrTarget> {
+async function holidayTarget(c: HrTargetCtx) {
   const r = await holidayRow(c.ctx, c.params.holidayId!);
-  if (!r) return { ok: false, gone: true };
-  return (await rowRefusal(c, r.unitId)) ?? { ok: true, label: await label(r) };
+  return rowTarget(c, r, (at) => (r ? `${dayTh(r.date)} ${r.name} (${at})` : ""));
 }
+const holidayChanges = async (c: HrTargetCtx) => {
+  const r = await holidayRow(c.ctx, c.params.holidayId!);
+  return changeLines(c, [...HOLIDAY_FIELDS, await unitField(c, r?.unitId ?? null)], r);
+};
 const holidayBasis = async (c: HrTargetCtx) => fingerprint(await holidayRow(c.ctx, c.params.holidayId!));
 
 const holidaysUpdate = defineHrOp({
@@ -460,15 +481,11 @@ const holidaysUpdate = defineHrOp({
   tool: { name: "hr_holidays_update", skill: SKILL },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     params: holidayParam,
-    target: async (c) => {
-      if (c.input.unitId !== undefined) {
-        const u = await writeUnit(c, c.input.unitId);
-        if ("refused" in u) return u.refused;
-      }
-      return holidayTarget(c, async (r) => changeCard(c, `${dayTh(r.date)} ${say(r.name)}`, [...HOLIDAY_FIELDS, await unitField(c, r.unitId)], r));
-    },
+    target: holidayTarget,
+    card: (_i, c) => holidayChanges(c),
     basis: holidayBasis,
     doneTh: "แก้ไขวันหยุดแล้ว",
   },
@@ -494,9 +511,14 @@ const holidaysDelete = defineHrOp({
   tool: { name: "hr_holidays_delete", skill: SKILL },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     params: holidayParam,
-    target: (c) => holidayTarget(c, async (r) => [dayTh(r.date), say(r.name), kindTh(r.kind), await unitName(c, r.unitId), "วันหยุด → วันทำงานปกติ"].join(" · ")),
+    target: holidayTarget,
+    card: async (_i, c) => {
+      const r = await holidayRow(c.ctx, c.params.holidayId!);
+      return r ? [note(`ชนิด: ${kindTh(r.kind)}`), note("วันหยุด → วันทำงานปกติ")] : [];
+    },
     basis: holidayBasis,
     doneTh: "ลบวันหยุดแล้ว",
   },
@@ -528,12 +550,17 @@ const holidaysPreset = defineHrOp({
   tool: { name: "hr_holidays_apply_preset", skill: SKILL },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     personGate: allBranches,
     target: async (c) => {
       const m = await presetMissing(c);
       if (!m.year) assertSaved({ ok: false, reason: LEAVE_TEXT.presetNone });
-      return { ok: true, label: `ปี พ.ศ. ${m.year + 543} · เพิ่ม ${m.missing.length} วัน (มีอยู่แล้ว ${m.total - m.missing.length} วัน) · ทั้งร้าน · ไม่รวมวันจันทรคติและวันหยุดชดเชย` };
+      return { ok: true, label: `ปี พ.ศ. ${m.year + 543} (ทั้งร้าน)` };
+    },
+    card: async (_i, c) => {
+      const m = await presetMissing(c);
+      return [line("year", "ปี", `พ.ศ. ${m.year + 543} (ค.ศ. ${m.year})`), note(`เพิ่ม ${m.missing.length} วัน · มีอยู่แล้ว ${m.total - m.missing.length} วัน`), ...(m.missing.length ? [note(`วันที่เพิ่ม: ${m.missing.map(dayTh).join(", ")}`)] : []), note("ไม่รวมวันจันทรคติและวันหยุดชดเชย")];
     },
     basis: async (c) => fingerprint(await presetMissing(c)),
     doneTh: "ใส่ชุดวันหยุดราชการแล้ว",

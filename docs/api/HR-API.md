@@ -263,7 +263,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payslips/run_123/employee_123" \
 
 #### `leavePresets.list`
 
-**GET /leave-policies/presets** - Leave types set by Thai labour law that the shop can add: suggested name and values, the section of the Act, and existingPolicyId when the shop already has one. supported=false cannot be added yet. · scope: `hr.settings.write` · read · MCP tool: `hr_leave_presets_list`
+**GET /leave-policies/presets** - Leave types set by Thai labour law that the shop can add: suggested name and values, the section of the Act, and existingPolicyId when the shop already has one. supported=false cannot be added yet. · scope: `hr.settings.read` · read · MCP tool: `hr_leave_presets_list`
 
 No query parameters.
 
@@ -274,7 +274,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/leave-policies/presets" \
 
 #### `lifecycleBoards.list`
 
-**GET /settings/lifecycle/boards** - Active task boards of the shop that the lifecycle rules can create cards on (id and name). Use id as kanban.boardId. · scope: `hr.settings.write` · read · MCP tool: `hr_lifecycle_boards_list`
+**GET /settings/lifecycle/boards** - Active task boards of the shop that the lifecycle rules can create cards on (id and name). Use id as kanban.boardId. · scope: `hr.settings.read` · read · MCP tool: `hr_lifecycle_boards_list`
 
 No query parameters.
 

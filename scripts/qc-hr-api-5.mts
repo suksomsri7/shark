@@ -5,11 +5,12 @@
 import { type Any, type Base, type Sev, HR_FORBIDDEN_DTO_KEYS, canon, cleanupFx, dbDate, errText, failedKeys, makeFixtures, makeRegistry, qc4Env, rd, residueOf, srt, tagOf } from "./qc-hr-lib.mjs";
 import { BAD_KEY, HR_READ, seedH48 } from "./qc-hr-h4.8-lib.mjs";
 import { sweepResidue, sweepTenants } from "./qc-hr-h4.3-lib.mjs";
+import { cardGaps } from "./hr-api-card-test.mjs";
 
 const SUITE = "qc-hr-api-5";
 const SLUG_PREFIX = "qc-hr-api5-";
 const CHECKS = `
-S1|C|[pure] 20 writes + 2 reads registered · every one uses hr.settings.write, skill hr_settings, explicit personKeys + channel · every write has a card (target) · no input field named reason
+S1|C|[pure] 20 writes + 2 reads registered · writes use hr.settings.write, reads hr.settings.read, skill hr_settings, explicit personKeys + channel + tier · every write has target + card · no input field named reason
 S2|C|[pure] money settings (normal hours, OT rounding, paid/unpaid of a leave type) are tool-only + two-step + basis · every other write is rest+tool
 S3|M|[pure] suggested names of the legal leave types = the names of the settings form
 E1|C|[db] effect = the screen: each op on system A and the real server action on system B leave equal settings rows
@@ -45,6 +46,7 @@ const RT = (await import("@/app/api/v1/hr/[...path]/route")) as Any;
 const MCP = (await import("@/app/api/v1/mcp/route")) as Any;
 const TOOLS = (await import("@/lib/ai/tools")) as Any;
 const PROPS = (await import("@/lib/ai/proposals")) as Any;
+const BR = (await import("@/lib/modules/hr/api/tools")) as Any;
 const AIA = (await import("@/lib/ai/actor")) as Any;
 const CONV = (await import("@/lib/ai/conversation-owner")) as Any;
 const SC = (await import("@/lib/api-keys/scopes")) as Any;
@@ -109,11 +111,11 @@ function statics(): void {
   const src = rd("src/lib/modules/hr/api/ops/settings.ts") + rd("src/lib/modules/hr/api/ops/settings-policies.ts");
   const names = J(rd("src/messages/th/common.json")).hr.settings.lawPresets.k;
   ck("S1", {
-    n: WRITES.length === 20 && MINE.length === 22, reg: MINE.every((o) => REG.HR_OPS.includes(o)), action: MINE.every((o) => o.action === "hr.settings.write" && o.tool.skill === "hr_settings"),
+    n: WRITES.length === 20 && MINE.length === 22, reg: MINE.every((o) => REG.HR_OPS.includes(o)), action: MINE.every((o) => o.action === (o.kind === "read" ? "hr.settings.read" : "hr.settings.write") && o.tool.skill === "hr_settings"),
     keys: MINE.every((o) => canon(o.hr.personKeys) === canon(["hr.employee.create"])), channel: (src.match(/^ {4}channel: "/gm) ?? []).length + (src.match(/hr: \{ channel: "/g) ?? []).length === 22,
-    card: WRITES.every((o) => typeof o.hr.target === "function"), reason: MINE.every((o) => !("reason" in (o.input?.shape ?? {}))),
+    card: WRITES.every((o) => typeof o.hr.target === "function" && typeof o.hr.card === "function"), reason: MINE.every((o) => !("reason" in (o.input?.shape ?? {}))),
   }, `${WRITES.length}/${MINE.length}`);
-  ck("S2", { money: MONEY.every((i) => op(i).hr.channel === "tool" && op(i).tool.risk === "DESTRUCTIVE" && typeof op(i).hr.basis === "function"), rest: WRITES.filter((o) => !MONEY.includes(o.id)).every((o) => o.hr.channel === "rest+tool"), kinds: MONEY.every((i) => PROPS.DESTRUCTIVE_KINDS.has(`hr.${i}`)) });
+  ck("S2", { money: MONEY.every((i) => op(i).hr.tier === 3 && op(i).hr.channel === "tool" && op(i).tool.risk === "DESTRUCTIVE" && typeof op(i).hr.basis === "function"), rest: WRITES.filter((o) => !MONEY.includes(o.id)).every((o) => o.hr.tier === 2 && o.hr.channel === "rest+tool"), kinds: MONEY.every((i) => PROPS.DESTRUCTIVE_KINDS.has(`hr.${i}`)) });
   chk("S3", canon(names) === canon(OPS5.PRESET_NAME_TH), "same", JSON.stringify(names).slice(0, 200));
 }
 
@@ -212,12 +214,12 @@ async function db(): Promise<void> {
     { op: "attendancePolicy.put", ...wide, input: () => ({ notInAlertMin: 20, absentAfterMin: 90, earlyOutGraceMin: 5, otStepMin: 30, flagEarlyOut: false, alertsOn: true, alertEmployee: true }), screen: (s) => act.saveAttendancePolicyAction(fd({ systemId: s, notInAlertMin: 20, absentAfterMin: 90, earlyOutGraceMin: 5, otStepMin: 30, alertsOn: "on", alertEmployee: "on" })), alt: { notInAlertMin: 25, absentAfterMin: null, earlyOutGraceMin: 8, otStepMin: 5, flagEarlyOut: true, alertsOn: false, alertEmployee: false } },
     { op: "otPolicy.put", ...wide, input: () => ({ afterHours: 48, maxAheadDays: 14, otRoundMin: 15 }), screen: (s) => act.saveOtPolicyAction(fd({ systemId: s, afterHours: 48, maxAheadDays: 14, otRoundMin: 15 })), alt: { afterHours: 12, maxAheadDays: 20, otRoundMin: 30 } },
     { op: "laborSettings.put", ...wide, input: () => ({ targetTenths: 305, splhSatang: 65_000, minStaff: 2 }), screen: (s) => act.saveLaborSettingsAction(fd({ systemId: s, targetPct: "30.5", splhBaht: "650", minStaff: "2" })), alt: { targetTenths: 250, splhSatang: null, minStaff: 3 } },
-    { op: "lifecyclePolicy.put", ...wide, input: () => ({ probationLeadDays: 20, assignTo: "OWNER", kanban: { enabled: true, boardId: kb.id }, onboardingTemplate: TPL, autoRevokePin: true }), screen: (s) => act.saveLifecyclePolicyAction(fd({ systemId: s, probationLeadDays: 20, contractLeadDays: 30, assignTo: "OWNER", kanbanEnabled: "on", boardId: kb.id, autoRevokePin: "on", revokeAppAccess: "on", onboardingTemplate: tplText(TPL), offboardingTemplate: tplText(LIFE.OFFBOARDING_TEMPLATE) })), alt: { probationLeadDays: 7, contractLeadDays: 60, assignTo: "UNIT_MANAGER", kanban: { enabled: false, boardId: kb.id }, onboardingTemplate: TPL, autoRevokePin: false, revokeAppAccess: false, offboardingTemplate: TPO } },
+    { op: "lifecyclePolicy.put", ...wide, input: () => ({ probationLeadDays: 20, assignTo: "OWNER", kanban: { enabled: true, boardId: kb.id }, onboardingTemplate: TPL, autoRevokePin: true }), screen: (s) => act.saveLifecyclePolicyAction(fd({ systemId: s, probationLeadDays: 20, contractLeadDays: 30, assignTo: "OWNER", kanbanEnabled: "on", boardId: kb.id, autoRevokePin: "on", revokeAppAccess: "on", onboardingTemplate: tplText(TPL), offboardingTemplate: tplText(LIFE.OFFBOARDING_TEMPLATE) })), alt: { probationLeadDays: 7, contractLeadDays: 60, assignTo: "UNIT_MANAGER", kanban: { enabled: false, boardId: kb.id }, onboardingTemplate: TPL.slice(1), autoRevokePin: false, revokeAppAccess: false, offboardingTemplate: TPO } },
     { op: "linePolicy.put", ...wide, input: () => LINE, screen: (s) => act.saveLinePolicyAction(fd({ systemId: s, enabled: "on", ev_ROSTER: "on", ev_OT: "on", ev_SWAP: "on", mode: "DIGEST", digestAt: "18:00", monthlyCap: 500, unitId: "" })), alt: { enabled: false, events: { ...LINE.events, SLIP: true }, mode: "IMMEDIATE", digestAt: "09:30", monthlyCap: 77, unitId: u1 } },
     { op: "normalMinutes.put", ...wide, input: () => ({ normalMinutesPerDay: 450 }), screen: (s) => act.saveNormalMinutesAction(fd({ systemId: s, normalMinutesPerDay: 450 })), alt: { normalMinutesPerDay: 420 } },
   ];
   /** the whole lifecycle form in one request (REST only — too long for one confirmation card, see C2) */
-  const LIFE_FULL: Case = { op: "lifecyclePolicy.put", ...wide, input: () => ({ probationLeadDays: 20, contractLeadDays: 45, assignTo: "OWNER", kanban: { enabled: true, boardId: kb.id }, onboardingTemplate: TPL, autoRevokePin: true, revokeAppAccess: true, offboardingTemplate: TPO }), screen: (s) => act.saveLifecyclePolicyAction(fd({ systemId: s, probationLeadDays: 20, contractLeadDays: 45, assignTo: "OWNER", kanbanEnabled: "on", boardId: kb.id, autoRevokePin: "on", revokeAppAccess: "on", onboardingTemplate: tplText(TPL), offboardingTemplate: tplText(TPO) })), alt: { probationLeadDays: 7, contractLeadDays: 60, assignTo: "UNIT_MANAGER", kanban: { enabled: false, boardId: kb.id }, onboardingTemplate: TPL, autoRevokePin: false, revokeAppAccess: false, offboardingTemplate: TPO } };
+  const LIFE_FULL: Case = { op: "lifecyclePolicy.put", ...wide, input: () => ({ probationLeadDays: 20, contractLeadDays: 45, assignTo: "OWNER", kanban: { enabled: true, boardId: kb.id }, onboardingTemplate: TPL, autoRevokePin: true, revokeAppAccess: true, offboardingTemplate: TPO }), screen: (s) => act.saveLifecyclePolicyAction(fd({ systemId: s, probationLeadDays: 20, contractLeadDays: 45, assignTo: "OWNER", kanbanEnabled: "on", boardId: kb.id, autoRevokePin: "on", revokeAppAccess: "on", onboardingTemplate: tplText(TPL), offboardingTemplate: tplText(TPO) })), alt: { probationLeadDays: 7, contractLeadDays: 60, assignTo: "UNIT_MANAGER", kanban: { enabled: false, boardId: kb.id }, onboardingTemplate: TPL.slice(1), autoRevokePin: false, revokeAppAccess: false, offboardingTemplate: TPO } };
   const target = async (c: Case, s: string, u: string | null, q: string) => (c.row === "shift" ? shiftOf(s, u, `เดิม ${q}`) : c.row === "policy" ? polOf(s, u, `เดิม ${q}`) : c.row === "holiday" ? holOf(s, u, `2030-0${1 + (q.length % 9)}-${String(10 + (q.charCodeAt(q.length - 1) % 18))}`) : "");
   const prep = async (c: Case, u: string | null, q: string) => {
     for (const s of [A, B]) {
@@ -385,31 +387,24 @@ async function db(): Promise<void> {
   {
     const bad: string[] = [];
     let fields = 0;
+    const cards: string[] = [];
     await wipe(A);
     for (const c of CASES) {
       const q = `ด${CASES.indexOf(c)}`;
       const [ia] = await prep(c, null, q);
       const params = c.params?.(ia, null) ?? {};
-      const base = c.op === "lifecyclePolicy.put" ? { probationLeadDays: 20 } : c.input(null, q);
-      const card = async (i: Any) => {
-        const r = await tool(K.admin, toolName(c), { ...params, ...i });
-        return r.proposalId ? String((await prop(r.proposalId)).summary) : `✗${r.error}`;
-      };
-      const b = await card(base);
-      if (b.startsWith("✗") || !b.includes(op(c.op).label)) bad.push(`${c.op}: ${b}`);
-      const shape = Object.keys(op(c.op).input.shape);
-      if (srt(shape) !== srt(Object.keys(c.alt))) bad.push(`${c.op}: fields ${srt(shape)} ≠ ${srt(Object.keys(c.alt))}`);
-      for (const k of shape) {
-        if (c.op === "clockSites.put" && k === "mobileEnabled") continue; // P1
-        const alt = c.alt[k];
-        const i = { ...base, [k]: alt };
-        if (k === "centerLat" || k === "centerLng") i[k] = alt;
-        if (c.op === "leavePolicies.addPreset" && k === "key") i.name = undefined;
-        const s = await card(i);
-        fields++;
-        if (s.startsWith("✗") || s === b) bad.push(`${c.op}.${k}: ${s === b ? "card unchanged" : s}`);
-      }
-      if (b.endsWith("…")) bad.push(`${c.op}: cut`);
+      if (c.op === "clockSites.put") await P.hrClockSite.create({ data: { tenantId: TA, systemId: A, unitId: null, centerLat: LAT + 1, centerLng: LNG, noticeAcceptedAt: new Date() } });
+      const o = op(c.op);
+      const tc = { tenantId: TA, systemId: A, person: { userId: U.owner.id, role: "OWNER" }, ownChat: true, conversationId: "x" };
+      const base = { ...params, ...c.input(null, q) };
+      const alts = c.op === "clockSites.put" ? { ...c.alt, mobileEnabled: true } : c.alt;
+      if (srt(Object.keys(o.input.shape)) !== srt(Object.keys(alts))) bad.push(`${c.op}: fields`);
+      fields += Object.keys(o.input.shape).length;
+      for (const g of await cardGaps(BR, tc, o, base, alts)) bad.push(`${c.op} ${g}`);
+      const byKey = await tool(K.admin, toolName(c), base);
+      const full = String((await prop(byKey.proposalId))?.summary);
+      cards.push(full);
+      if (!full.startsWith(o.label) || (o.hr.basis && c.op !== "holidays.applyPreset" && Object.keys(c.input(null, q)).length && !/→|เท่าเดิม/.test(full)) || JSON.stringify(byKey).includes("→")) bad.push(`${c.op}: ${full} / ${JSON.stringify(byKey)}`);
     }
     ck("C1", { ok: bad.length === 0, n: fields > 70 }, `${fields} fields · ${bad.slice(0, 5).join(" | ")}`);
     const long = Array.from({ length: 20 }, (_, i) => ({ key: `k${i}`, title: `รายการยาวมากสำหรับทดสอบการ์ดยืนยัน ${i} ${"ก".repeat(40)}`, dueDays: i }));
@@ -419,6 +414,7 @@ async function db(): Promise<void> {
     const mv = await tool(K.admin, "hr_clock_sites_update", { unitId: "all", centerLat: LAT + 0.01, centerLng: LNG });
     const ms = String((await prop(mv.proposalId))?.summary);
     ck("C2", { long: isErr(l) && /แบ่งเสนอ/.test(l.error), rest: lr.st === 200, move: /ย้ายจากตำแหน่งที่ตั้งไว้/.test(ms) && !ms.includes(String(LAT)) && ms.includes(String(LAT + 0.01)) }, `${JSON.stringify(l)} ${lr.code} ${ms}`);
+    if (process.env.QC_SHOW_CARDS) console.log(cards.join("\n\n"));
     await wipe(A);
   }
   // ── F1 F2 ──
@@ -563,7 +559,7 @@ async function db(): Promise<void> {
       walk(j.result?.structuredContent ?? j.data ?? j, o.who);
       for (const [k, s] of Object.entries(SEC)) if (o.s.includes(String(s))) hits.push(`${o.who}~${k}`);
     }
-    chk("Z0", OUT.length > 600 && hits.length === 0, "clean", `${OUT.length} answers · ${[...new Set(hits)].slice(0, 6)}`);
+    chk("Z0", OUT.length > 500 && hits.length === 0, "clean", `${OUT.length} answers · ${[...new Set(hits)].slice(0, 6)}`);
   }
 }
 

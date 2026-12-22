@@ -8,12 +8,11 @@
 import { z } from "zod";
 import type { ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
-import type { HrViewer } from "../access";
 import { hrOpViewer } from "../actor";
 import { hrForbidden, hrUnprocessable } from "../http-errors";
-import { defineHrOp, type HrApiOp, type HrTarget, type HrTargetCtx } from "../op";
+import { allBranches, bahtTh, defineHrOp, gates, type HrApiOp, type HrCardLine, line, change, ownerOnly } from "../op";
 import { serializeAttendancePolicy, serializeClockPolicy, serializeClockSite, serializeLaborSettings, serializeLifecyclePolicy, serializeLinePolicy, serializeOtPolicy } from "../serialize-settings";
-import { allBranches, assertSaved, changeCard, type Field, fingerprint, ID, minutes, NOT_EMPTY, notEmpty, onOff, ownerOnly, refuseTarget, say, SETTINGS_KEYS, SETTINGS_TEST as TEST, unitField, writeUnit } from "./settings-shared";
+import { assertSaved, assertWriteUnit, changeLines, type Field, fingerprint, ID, minutes, noRight, NOT_EMPTY, note, notEmpty, onOff, SETTINGS_KEYS, SETTINGS_TEST as TEST, unitField } from "./settings-shared";
 import { CLOCK_POLICY_RANGE } from "../../clock-rules";
 import { canManageClockSettings, CLOCK_SETTINGS_TEXT, getAttendancePolicy, getClockPolicy, listClockSites, saveAttendancePolicy, saveClockPolicy, saveClockSite, type ClockSiteItem } from "../../clock-settings";
 import { ATTENDANCE_POLICY_RANGE } from "../../judge-rules";
@@ -28,10 +27,9 @@ const ctxOf = (actor: ApiActor) => ({ tenantId: actor.tenantId, systemId: actor.
 const int = (r: { min: number; max: number }) => z.number().int().min(r.min).max(r.max);
 const oneOf = (list: readonly number[]) => z.union(list.map((n) => z.literal(n)) as unknown as [z.ZodLiteral<number>, z.ZodLiteral<number>]);
 /** ผู้ตั้งค่าการลงเวลา/วงจรพนักงานที่ดูแลทุกสาขา (canManageClockSettings = เงื่อนไขเดียวกับ lifecycle canSeeLifecycle) */
-const keyHolderAllBranches = (v: HrViewer): boolean => canManageClockSettings(v) && allBranches(v);
-const WIDE = "ใช้ทั้งร้าน";
-/** การ์ดของค่าตั้งทั้งชุด */
-const wideCard = (c: HrTargetCtx, fields: readonly Field[], before: object, notes: readonly string[] = []): HrTarget => ({ ok: true, label: changeCard(c, "", fields, before as Record<string, unknown>, [...notes, WIDE]) });
+const keyHolderAllBranches = gates(canManageClockSettings, allBranches);
+/** ค่าตั้งทั้งชุดของระบบ */
+const WIDE = async () => ({ ok: true as const, label: "ใช้ทั้งร้าน" });
 
 // ═════════════ S12 จุดลงเวลาด้วยมือถือ ═════════════
 const siteUnit = (param: string): string | null => (param === "all" ? null : param);
@@ -55,14 +53,16 @@ const SITE_FIELDS: readonly Field[] = [
   ["minAccuracyM", "ความแม่นยำขั้นต่ำ", (v: number) => `${v} เมตร`],
 ];
 /** ตำแหน่งใหม่ = ค่าที่ผู้เสนอส่งมาเอง · ตำแหน่งเดิมไม่แสดงพิกัด (มติ R3) บอกแค่ว่าเหมือนเดิมหรือเปลี่ยน */
-function placeLine(i: { centerLat?: number | null; centerLng?: number | null }, cur: ClockSiteItem | null): string {
-  if (i.centerLat === undefined) return "";
+function placeLines(i: { centerLat?: number | null; centerLng?: number | null }, cur: ClockSiteItem | null): HrCardLine[] {
+  if (i.centerLat === undefined) return [];
+  const f = ["centerLat", "centerLng"] as const;
   const had = !!cur && cur.centerLat !== null && cur.centerLng !== null;
-  if (i.centerLat === null || typeof i.centerLng !== "number") return `ตำแหน่งร้าน: ${had ? "ตั้งไว้แล้ว" : "ยังไม่ได้ตั้ง"} → ล้างตำแหน่ง`;
+  if (i.centerLat === null || typeof i.centerLng !== "number") return [change(f, "ตำแหน่งร้าน", had ? "ตั้งไว้แล้ว" : "ยังไม่ได้ตั้ง", "ล้างตำแหน่ง")];
   const next = `ละติจูด ${i.centerLat} ลองจิจูด ${i.centerLng}`;
-  if (had && cur.centerLat === i.centerLat && cur.centerLng === i.centerLng) return `ตำแหน่งร้าน: ${next} (เท่าเดิม)`;
-  return `ตำแหน่งร้าน: ${had ? "ย้ายจากตำแหน่งที่ตั้งไว้" : "ยังไม่ได้ตั้ง"} → ${next}`;
+  if (had && cur.centerLat === i.centerLat && cur.centerLng === i.centerLng) return [line(f, "ตำแหน่งร้าน", `${next} (เท่าเดิม)`)];
+  return [change(f, "ตำแหน่งร้าน", had ? "ย้ายจากตำแหน่งที่ตั้งไว้" : "ยังไม่ได้ตั้ง", next)];
 }
+const NEW_SITE = { mobileEnabled: false, gpsRequired: true, radiusM: 150, minAccuracyM: 100 };
 const clockSitesPut = defineHrOp({
   id: "clockSites.put",
   method: "PATCH",
@@ -74,18 +74,21 @@ const clockSitesPut = defineHrOp({
   tool: { name: "hr_clock_sites_update", skill: SKILL, hint: "Never guess coordinates; ask the user for the shop location." },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     personGate: canManageClockSettings,
     params: { unitId: { description: "Branch id (from hr_units_list), or the word all for the shop-wide point." } },
     target: async (c) => {
-      const u = await writeUnit(c, siteUnit(c.params.unitId!));
-      if ("refused" in u) return u.refused;
+      const at = await assertWriteUnit(c, siteUnit(c.params.unitId!));
       const cur = await siteOf(c.actor, c.params.unitId!);
       if (c.input.mobileEnabled === true && !cur?.noticeAcceptedAt) throw noticeNeeded();
       const next = { mobileEnabled: c.input.mobileEnabled ?? cur?.mobileEnabled ?? false, gps: c.input.gpsRequired ?? cur?.gpsRequired ?? true, place: c.input.centerLat === undefined ? (cur?.centerLat ?? null) : c.input.centerLat };
       if (next.mobileEnabled && next.gps && next.place === null && c.actor.kind !== "user") throw hrUnprocessable(CLOCK_SETTINGS_TEXT.sCenter);
-      const before = cur ?? { mobileEnabled: false, gpsRequired: true, radiusM: 150, minAccuracyM: 100 };
-      return { ok: true, label: changeCard(c, u.name, SITE_FIELDS, before as unknown as Record<string, unknown>, [placeLine(c.input, cur)]) };
+      return { ok: true, label: at };
+    },
+    card: async (i, c) => {
+      const cur = await siteOf(c.actor, c.params.unitId!);
+      return [...changeLines(c, SITE_FIELDS, cur ?? NEW_SITE), ...placeLines(i, cur)];
     },
     basis: async (c) => fingerprint(await siteOf(c.actor, c.params.unitId!)),
     doneTh: "บันทึกจุดลงเวลาด้วยมือถือแล้ว",
@@ -131,9 +134,11 @@ const clockPolicyPut = defineHrOp({
   tool: { name: "hr_clock_policy_update", skill: SKILL },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     personGate: keyHolderAllBranches,
-    target: async (c) => wideCard(c, CLOCK_FIELDS, await getClockPolicy(c.ctx)),
+    target: WIDE,
+    card: async (_i, c) => changeLines(c, CLOCK_FIELDS, await getClockPolicy(c.ctx)),
     basis: async (c) => fingerprint(await getClockPolicy(c.ctx)),
     doneTh: "บันทึกรอบลงเวลาแล้ว",
   },
@@ -167,9 +172,11 @@ const attendancePolicyPut = defineHrOp({
   tool: { name: "hr_attendance_policy_update", skill: SKILL },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     personGate: keyHolderAllBranches,
-    target: async (c) => wideCard(c, ATT_FIELDS, await getAttendancePolicy(c.ctx)),
+    target: WIDE,
+    card: async (_i, c) => changeLines(c, ATT_FIELDS, await getAttendancePolicy(c.ctx)),
     basis: async (c) => fingerprint(await getAttendancePolicy(c.ctx)),
     doneTh: "บันทึกการตัดสินผลการลงเวลาแล้ว",
   },
@@ -211,9 +218,11 @@ const otPolicyPut = defineHrOp({
   tool: { name: "hr_ot_policy_update", skill: SKILL, risk: "DESTRUCTIVE" },
   hr: {
     channel: "tool",
+    tier: 3,
     personKeys: SETTINGS_KEYS,
     personGate: allBranches,
-    target: async (c) => wideCard(c, OT_FIELDS, await otPolicyNow(c.ctx), c.input.otRoundMin === undefined ? [] : ["มีผลกับค่า OT ที่ยังไม่ได้คิดเงิน"]),
+    target: WIDE,
+    card: async (i, c) => [...changeLines(c, OT_FIELDS, await otPolicyNow(c.ctx)), ...(i.otRoundMin === undefined ? [] : [note("มีผลกับค่า OT ที่ยังไม่ได้คิดเงิน")])],
     basis: async (c) => fingerprint(await otPolicyNow(c.ctx)),
     doneTh: "บันทึกกฎคำขอ OT แล้ว",
   },
@@ -233,7 +242,7 @@ const otPolicyPut = defineHrOp({
 const pct = (v: number): string => `${v / 10}%`;
 const LABOR_FIELDS: readonly Field[] = [
   ["targetTenths", "เป้าค่าแรงต่อยอดขาย", pct],
-  ["splhSatang", "ยอดขายต่อคนต่อชั่วโมง", (v: number | null) => (v === null ? "ไม่ตั้ง" : `${(v / 100).toLocaleString("en-US")} บาท`)],
+  ["splhSatang", "ยอดขายต่อคนต่อชั่วโมง", (v: number | null) => (v === null ? "ไม่ตั้ง" : bahtTh(v))],
   ["minStaff", "คนขั้นต่ำต่อชั่วโมง", (v: number) => `${v} คน`],
 ];
 async function laborNow(actor: ApiActor) {
@@ -252,9 +261,12 @@ const laborSettingsPut = defineHrOp({
   tool: { name: "hr_labor_settings_update", skill: SKILL },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     personGate: allBranches,
-    target: async (c) => wideCard(c, LABOR_FIELDS, await laborNow(c.actor)),
+    money: true,
+    target: WIDE,
+    card: async (_i, c) => changeLines(c, LABOR_FIELDS, await laborNow(c.actor)),
     basis: async (c) => fingerprint(await laborNow(c.actor)),
     doneTh: "บันทึกเป้าค่าแรงต่อยอดขายแล้ว",
   },
@@ -274,23 +286,24 @@ const laborSettingsPut = defineHrOp({
 });
 
 // ═════════════ S17 วงจรพนักงาน ═════════════
+type KanbanIn = { enabled: boolean; boardId: string | null };
 type TemplateRow = { key: string; title: string; dueDays: number };
 const lifeNow = async (ctx: { tenantId: string; systemId: string }) => (await import("../../lifecycle")).getLifecyclePolicy(ctx);
 /** แม่แบบ: ข้อที่เพิ่ม/ตัด/แก้ ทุกข้อ (ลำดับเปลี่ยนอย่างเดียวก็บอก) */
-function templateLine(label: string, before: TemplateRow[], after: TemplateRow[] | undefined): string {
-  if (!after) return "";
+function templateLines(field: string, label: string, before: TemplateRow[], after: TemplateRow[] | undefined): HrCardLine[] {
+  if (!after) return [];
   const was = new Map(before.map((r) => [r.key, r]));
   const now = new Set(after.map((r) => r.key));
-  const row = (r: TemplateRow) => `${say(r.title)} (ภายใน ${r.dueDays} วัน)`;
+  const row = (r: TemplateRow) => `${r.title} (ภายใน ${r.dueDays} วัน)`;
   const added = after.filter((r) => !was.has(r.key)).map(row);
-  const gone = before.filter((r) => !now.has(r.key)).map((r) => say(r.title));
+  const gone = before.filter((r) => !now.has(r.key)).map((r) => r.title);
   const edited = after.flatMap((r) => {
     const b = was.get(r.key);
     return b && (b.title !== r.title || b.dueDays !== r.dueDays) ? [`${row(b)} → ${row(r)}`] : [];
   });
   const moved = !added.length && !gone.length && before.map((r) => r.key).join() !== after.map((r) => r.key).join();
   const parts = [added.length ? `เพิ่ม ${added.join(", ")}` : "", gone.length ? `ตัด ${gone.join(", ")}` : "", edited.length ? `แก้ ${edited.join(", ")}` : "", moved ? "เรียงลำดับใหม่" : ""].filter(Boolean);
-  return `${label}: ${before.length} → ${after.length} ข้อ ${parts.length ? parts.join(" / ") : "(เท่าเดิม)"}`;
+  return [line(field, label, `${before.length} → ${after.length} ข้อ ${parts.length ? parts.join(" / ") : "(เท่าเดิม)"}`)];
 }
 const LIFE_FIELDS: readonly Field[] = [
   ["probationLeadDays", "แจ้งก่อนครบทดลองงาน", (v: number) => `${v} วัน`],
@@ -315,25 +328,29 @@ const lifecyclePolicyPut = defineHrOp({
   tool: { name: "hr_lifecycle_policy_update", skill: SKILL, hint: "Read the current checklists first; a checklist is replaced as a whole." },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     personGate: keyHolderAllBranches,
     target: async (c) => {
       const L = await import("../../lifecycle");
+      const [cur, v] = [await L.getLifecyclePolicy(c.ctx), await hrOpViewer(c.actor)];
+      if ((["autoRevokePin", "revokeAppAccess"] as const).some((k) => c.input[k] === false && cur[k]) && v.role !== "OWNER") return noRight(L.LIFE_TEXT.ownerSwitch);
+      const kb = c.input.kanban as KanbanIn | undefined;
+      if (kb && c.actor.kind !== "user" && ((kb.enabled && !kb.boardId) || (kb.boardId && !(await L.lifecycleBoards(c.ctx, v)).some((b) => b.id === kb.boardId)))) throw hrUnprocessable(L.LIFE_TEXT.board);
+      return WIDE();
+    },
+    card: async (i, c) => {
+      const L = await import("../../lifecycle");
       const cur = await L.getLifecyclePolicy(c.ctx);
-      const v = await hrOpViewer(c.actor);
-      if ((["autoRevokePin", "revokeAppAccess"] as const).some((k) => c.input[k] === false && cur[k]) && v.role !== "OWNER") return refuseTarget(c, L.LIFE_TEXT.ownerSwitch);
-      const kb = c.input.kanban as { enabled: boolean; boardId: string | null } | undefined;
-      let board = "";
-      if (kb) {
-        const names = new Map((await L.lifecycleBoards(c.ctx, v)).map((b) => [b.id, b.name]));
-        if ((kb.enabled && !kb.boardId) || (kb.boardId && !names.has(kb.boardId))) {
-          if (c.actor.kind === "user") return { ok: false, gone: true };
-          throw hrUnprocessable(L.LIFE_TEXT.board);
-        }
-        const one = (k: { enabled: boolean; boardId: string | null }) => `${onOff(k.enabled)}${k.boardId ? ` (บอร์ด ${say(names.get(k.boardId) ?? "ที่ไม่พบแล้ว")})` : ""}`;
-        board = `สร้างการ์ดในบอร์ดงาน: ${one(cur.kanban)} → ${one(kb)}`;
-      }
-      return wideCard(c, LIFE_FIELDS, cur, [board, templateLine("รายการรับพนักงานใหม่", cur.onboardingTemplate, c.input.onboardingTemplate as TemplateRow[] | undefined), templateLine("รายการออกจากงาน", cur.offboardingTemplate, c.input.offboardingTemplate as TemplateRow[] | undefined)]);
+      const kb = i.kanban as KanbanIn | undefined;
+      const names = new Map(kb ? (await L.lifecycleBoards(c.ctx, await hrOpViewer(c.actor))).map((b) => [b.id, b.name]) : []);
+      const board = (k: KanbanIn) => `${onOff(k.enabled)}${k.boardId ? ` (บอร์ด ${names.get(k.boardId) ?? "ที่ไม่พบแล้ว"})` : ""}`;
+      return [
+        ...changeLines(c, LIFE_FIELDS, cur),
+        ...(kb ? [change("kanban", "สร้างการ์ดในบอร์ดงาน", board(cur.kanban), board(kb))] : []),
+        ...templateLines("onboardingTemplate", "รายการรับพนักงานใหม่", cur.onboardingTemplate, i.onboardingTemplate as TemplateRow[] | undefined),
+        ...templateLines("offboardingTemplate", "รายการออกจากงาน", cur.offboardingTemplate, i.offboardingTemplate as TemplateRow[] | undefined),
+      ];
     },
     basis: async (c) => fingerprint(await lifeNow(c.ctx)),
     doneTh: "บันทึกค่าตั้งวงจรพนักงานแล้ว",
@@ -364,7 +381,7 @@ const lifecycleBoardsList = defineHrOp({
   method: "GET",
   path: "/settings/lifecycle/boards",
   kind: "read",
-  action: ACTION,
+  action: "hr.settings.read",
   summary: "Active task boards of the shop that the lifecycle rules can create cards on (id and name). Use id as kanban.boardId.",
   label: "บอร์ดงานสำหรับวงจรพนักงาน",
   tool: { name: "hr_lifecycle_boards_list", skill: SKILL },
@@ -400,19 +417,19 @@ const linePolicyPut = defineHrOp({
   tool: { name: "hr_line_policy_update", skill: SKILL },
   hr: {
     channel: "rest+tool",
+    tier: 2,
     personKeys: SETTINGS_KEYS,
     personGate: allBranches,
     target: async (c) => {
+      if (c.input.unitId !== null) await assertWriteUnit(c, c.input.unitId);
+      return WIDE();
+    },
+    card: async (_i, c) => {
       const cur = await lineNow(c.ctx);
-      const i = c.input as { enabled: boolean; events: Record<string, boolean>; mode: string; unitId: string | null };
-      if (i.unitId !== null) {
-        const u = await writeUnit(c, i.unitId);
-        if ("refused" in u) return u.refused;
-      }
+      const i = c.input as { enabled: boolean; events: Record<string, boolean>; mode: string };
       const [, , unitText] = await unitField(c, cur.unitId);
-      const none = (v: string | null) => (v === null ? "ไม่ใช้" : unitText(v as never));
       const drops = (cur.enabled && !i.enabled) || Object.keys(EVENT_TH).some((k) => cur.events[k as keyof typeof EVENT_TH] && !i.events[k]) || (cur.mode === "DIGEST" && i.mode !== "DIGEST");
-      return wideCard(c, [...LINE_FIELDS, ["unitId", "OA สำรอง", none]], cur, drops ? ["ข้อความที่รอส่งของส่วนที่ปิดจะถูกยกเลิก"] : []);
+      return [...changeLines(c, [...LINE_FIELDS, ["unitId", "OA สำรอง", (v: string | null) => (v === null ? "ไม่ใช้" : unitText(v as never))]], cur), ...(drops ? [note("ข้อความที่รอส่งของส่วนที่ปิดจะถูกยกเลิก")] : [])];
     },
     basis: async (c) => fingerprint(await lineNow(c.ctx)),
     doneTh: "บันทึกการแจ้งเตือนพนักงานทาง LINE แล้ว",
@@ -450,9 +467,11 @@ const normalMinutesPut = defineHrOp({
   tool: { name: "hr_normal_minutes_update", skill: SKILL, risk: "DESTRUCTIVE" },
   hr: {
     channel: "tool",
+    tier: 3,
     personKeys: SETTINGS_KEYS,
     personGate: ownerOnly,
-    target: async (c) => wideCard(c, [["normalMinutesPerDay", "ชั่วโมงทำงานปกติต่อวัน", hoursTh]], await normalNow(c.ctx), ["เปลี่ยนค่าจ้างต่อชั่วโมง OT และรายการหักของงวดที่ยังไม่อนุมัติ"]),
+    target: WIDE,
+    card: async (_i, c) => [...changeLines(c, [["normalMinutesPerDay", "ชั่วโมงทำงานปกติต่อวัน", hoursTh]], await normalNow(c.ctx)), note("เปลี่ยนค่าจ้างต่อชั่วโมง OT และรายการหักของงวดที่ยังไม่อนุมัติ")],
     basis: async (c) => fingerprint(await normalNow(c.ctx)),
     doneTh: "บันทึกชั่วโมงทำงานปกติต่อวันแล้ว — กด 'ดึงชั่วโมงทำงาน' ใหม่ในงวดที่ยังไม่อนุมัติ",
   },
