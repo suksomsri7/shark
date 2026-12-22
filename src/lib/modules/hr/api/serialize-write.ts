@@ -1,0 +1,39 @@
+// serialize-write.ts — คำตอบของ op เขียนงานประจำวัน (ใบ HRAPI-2) · กติกาเดียวกับ serialize.ts: สร้างทีละช่องจากรายชื่อที่อนุญาต ไม่ส่งแถวดิบ
+//   ไม่มีเหตุผล/หมายเหตุที่ส่งเข้ามา (R3) · คำเตือนตารางกะ = รหัสกติกา + วัน/นาที + รหัสพนักงาน ไม่มีชื่อ
+type Row = Record<string, unknown>;
+const obj = (v: unknown): Row => (v && typeof v === "object" && !Array.isArray(v) ? (v as Row) : {});
+const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+/** เพดานคำเตือนต่อคำตอบ (คัดลอกทั้งสัปดาห์) — จำนวนเต็มอยู่ที่ warningCount */
+const WARN_CAP = 100;
+
+export type RosterWarningOut = { rule: string; employeeId: string; day: string | null; weekStart: string | null; valueMin: number | null; limitMin: number | null };
+export function serializeRosterWarning(raw: unknown): RosterWarningOut {
+  const w = obj(raw);
+  return { rule: String(w.rule ?? ""), employeeId: String(w.employeeId ?? ""), day: str(w.day), weekStart: str(w.weekStart), valueMin: num(w.valueMin), limitMin: num(w.limitMin) };
+}
+/** เพิ่ม/ย้ายกะ — แถวที่แก้ยังไม่ประกาศเสมอ · warnings null = ตรวจกติกาไม่ได้ (งานเขียนสำเร็จแล้ว) */
+export const serializeEntryWrite = (id: string, warnings: readonly unknown[] | null) => ({ id, published: false, warnings: warnings ? warnings.map(serializeRosterWarning) : null });
+export const serializeEntryRemoved = (id: string) => ({ id, deleted: true });
+
+/** สร้างจากแม่แบบ / คัดลอกสัปดาห์ — จำนวนที่ข้ามแยกตามรหัสเหตุ */
+export function serializeRosterBulk(raw: unknown) {
+  const r = obj(raw);
+  const skippedBy: Record<string, number> = {};
+  for (const s of arr(r.skipped)) {
+    const code = String(obj(s).reason ?? "OTHER");
+    skippedBy[code] = (skippedBy[code] ?? 0) + 1;
+  }
+  return { created: num(r.created) ?? 0, skipped: arr(r.skipped).length, skippedBy };
+}
+export function serializeRosterCopy(raw: unknown) {
+  const w = arr(obj(raw).warnings);
+  return { ...serializeRosterBulk(raw), warningCount: w.length, warnings: w.slice(0, WARN_CAP).map(serializeRosterWarning) };
+}
+
+export const serializeRequestFiled = (raw: unknown) => ({ id: String(obj(raw).id ?? ""), status: str(obj(raw).status) ?? "PENDING" });
+export const serializeOtFiled = (raw: unknown) => ({ id: String(obj(raw).id ?? ""), status: "PENDING", timing: str(obj(raw).timing), warnWeek: obj(raw).warnWeek === true });
+export const serializeCancelled = (id: string) => ({ id, status: "CANCELLED" });
+export const serializeTaskSet = (id: string, employeeId: unknown, done: boolean) => ({ id, employeeId: String(employeeId ?? ""), done });
+export const serializeChecklistStarted = (raw: unknown, kind: string) => ({ employeeId: String(obj(raw).employeeId ?? ""), kind, created: num(obj(raw).created) ?? 0 });

@@ -457,20 +457,25 @@ const SKILL_TABLE: Skill[] = [
     label: "พนักงานและการลา",
     // HR H4.3 ▸ + 6 เครื่องมือ (อ่าน 4 · เสนอ 2) · ข้อเสนอต้องมีคนยืนยัน ◂
     // HR H4.9 ▸ summary ต้องเป็นอังกฤษล้วน (qc-ai-skills SK-4.2) — "(ข้อเสนอต้องมีคนยืนยัน)" → "(proposals need a human to confirm)" ◂
-    summary: "Staff: branches, employee list and profile, HR reports, who is on today, lateness report, labour cost % of sales, leave balances, pending leave requests, approve or reject leave, add an employee, draft a roster or a private attendance note (proposals need a human to confirm).",
+    summary: "Staff: branches, employee list and profile, HR reports, who is on today, lateness report, labour cost % of sales, leave balances, pending leave requests, approve or reject leave, add an employee, draft a roster or a private attendance note, start or tick an onboarding or offboarding checklist (proposals need a human to confirm).",
     tools: ["pending_leaves", "hr_decide_leave", "hr_create_employee", "hr_who_is_on_today", "hr_late_report", "hr_labor_percent", "hr_leave_balance", "hr_draft_roster", "hr_flag_pattern",
       // HRAPI-0 ▸ จากทะเบียน op ของ REST HR — รายชื่อต้องตรงกับ `tool.skill` ของ op เป๊ะ (assertSkillRegistryComplete · fitness F13.21) ◂
-      "hr_units_list", "hr_employees_list", "hr_employees_get", "hr_reports_get"],
+      "hr_units_list", "hr_employees_list", "hr_employees_get", "hr_reports_get",
+      "hr_checklists_start", "hr_checklist_tasks_update", // HRAPI-2 ◂
+    ],
     systems: ["HR"],
   },
   // HRAPI-0 ▸ งานบุคคลแบ่งตามหมวด (มติ R5) — คีย์/ผู้ถามไม่ต้องแบกเครื่องมือทั้ง ~170 ตัวพร้อมกัน ◂
   {
     id: "hr_time",
     label: "งานบุคคล: กะ เวลา และการลา",
-    summary: "HR time: shifts, published roster, daily and monthly attendance, leave types, leave requests and balances, file a leave for an employee (a human confirms).",
+    summary: "HR time: shifts, published roster, daily and monthly attendance, leave types, leave requests and balances, file or cancel a leave, fill, copy and edit the roster, file or cancel time corrections and overtime requests (a human confirms).",
     tools: [
       "hr_shifts_list", "hr_roster_list", "hr_attendance_day", "hr_attendance_month",
       "hr_leave_policies_list", "hr_leaves_list", "hr_leave_balances_list", "hr_leaves_create",
+      // HRAPI-2 ▸ แก้ตารางกะ · ยื่น/ยกเลิกคำขอ ◂
+      "hr_roster_generate", "hr_roster_copy_week", "hr_roster_entries_create", "hr_roster_entries_update", "hr_roster_entries_delete",
+      "hr_corrections_create", "hr_corrections_cancel", "hr_ot_requests_create", "hr_ot_requests_cancel", "hr_leaves_cancel",
     ],
     systems: ["HR"],
   },
