@@ -17,11 +17,13 @@ import {
   portalBook,
   portalCancelRequest,
   portalConfirm,
+  portalCreateApiKey,
   portalHold,
   portalPaxPrepare,
   portalPaxSave,
   portalQuote,
   portalRelease,
+  portalRevokeApiKey,
   portalSetLogo,
   requestAgentLoginCode,
   selectAgentAccount,
@@ -479,5 +481,35 @@ export const agentPortalSetLogoAction = agentAction(async (req, input) => {
   // MINOR-8: เบราว์เซอร์ไม่บอกชนิด ⇒ ประกาศเป็นรูปภาพ (ชนิดจริงตัดสินจากลายเซ็นไฟล์ที่บริการ)
   const contentType = typeof file.type === "string" && file.type ? file.type.slice(0, 100) : "image/*";
   const r = await withAgentToken(req, (t) => portalSetLogo(t, { shopSlug: shop, file: { contentType, data } }));
+  return r.ok ? { ok: true as const } : pass(r as Fail);
+});
+
+// ═══════════════ TRIPS A2.4 รอบ b-จอ ▸ คีย์ API ของเอเจนซี่ (/agent/[shop]/developers) ═══════════════
+// 🔴 ไม่เชื่อจอ: บทบาท OWNER/ADMIN · สวิตช์ agency.api.enabled · บัญชี ACTIVE · เพดาน 5 คีย์ · คีย์เป็นของบัญชีนี้ — บริการตรวจซ้ำทุกครั้ง (ประตู portalCall)
+// 🔴 ผลสร้าง = คีย์ดิบครั้งเดียว + ชื่อ/last4 เท่านั้น (ไม่มี id/แฮช/วันที่) · ผลล้มผ่าน pass() (ไม่มีข้อความดิบ) · ไม่ log อะไรเลย
+const API_KEY_NAME_MAX = 200; // ตัดอินพุตยาวผิดปกติก่อนถึงบริการ (บริการตัดสิน ≤ 80 หลัง trim)
+export const agentPortalApiKeyCreateAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop);
+  const name = str(i.name, API_KEY_NAME_MAX);
+  const ttlDays = i.ttlDays === 90 ? 90 : i.ttlDays === 365 ? 365 : null;
+  const formKey = typeof i.formKey === "string" && FORM_KEY_RE.test(i.formKey) ? i.formKey : "";
+  if (!shop || !name || !ttlDays || !formKey) return { ...BAD };
+  const r = await withAgentToken(req, (t) => portalCreateApiKey(t, { shopSlug: shop, name, ttlDays, formKey }));
+  if (!r.ok) return pass(r as Fail);
+  const o = r as { rawKey?: unknown; name?: unknown; last4?: unknown };
+  return {
+    ok: true as const,
+    name: typeof o.name === "string" ? o.name : "",
+    last4: typeof o.last4 === "string" ? o.last4 : "",
+    ...(typeof o.rawKey === "string" ? { rawKey: o.rawKey } : { replayed: true as const }),
+  };
+});
+export const agentPortalApiKeyRevokeAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop);
+  const id = idIn(i.id);
+  if (!shop || !id) return { ...BAD };
+  const r = await withAgentToken(req, (t) => portalRevokeApiKey(t, { shopSlug: shop, id }));
   return r.ok ? { ok: true as const } : pass(r as Fail);
 });

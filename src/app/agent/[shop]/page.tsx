@@ -6,7 +6,7 @@
 // 🔴 สถานะมาจาก myAgentAccounts ของตัวเองเท่านั้น (ไม่บอกอะไรเกี่ยวกับร้านที่ไม่มีบัญชี) · หน้า GET ไม่เขียน
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { AGENT_AUTH_LIMITS, myAgentAccounts, portalAlerts, portalDesk, portalLogo, portalTable } from "@/lib/platform/agent-auth";
+import { AGENT_AUTH_LIMITS, myAgentAccounts, portalAlerts, portalApiKeys, portalDesk, portalLogo, portalTable } from "@/lib/platform/agent-auth";
 import { agentPage, requireAgentShop, withAgentToken } from "@/lib/platform/agent-web";
 import { AGENT_METADATA } from "../_lib/meta";
 import { needAgent, portalLoginHref, shopSlugOf } from "../_lib/need";
@@ -102,11 +102,15 @@ export default agentPage(
         ...(query.q ? { q: query.q } : {}),
         ...(cursor ? { cursor } : {}),
       };
-      const [desk, tbl, logo] = await Promise.all([
+      // TRIPS A2.4 b-จอ: ทางเข้า "นักพัฒนา" เฉพาะ OWNER/ADMIN + สวิตช์ API ของบัญชีเปิด (บทบาทอื่นไม่เรียก · ผลล้ม = ไม่แสดง)
+      const devCall = g.scope.role === "OWNER" || g.scope.role === "ADMIN" ? withAgentToken(req, (t) => portalApiKeys(t, { shopSlug: slug })) : null;
+      const [desk, tbl, logo, devKeys] = await Promise.all([
         withAgentToken(req, (t) => portalDesk(t, { shopSlug: slug, period })),
         withAgentToken(req, (t) => portalTable(t, tin)),
         withAgentToken(req, (t) => portalLogo(t, { shopSlug: slug })),
+        devCall,
       ]);
+      const dev = !!devKeys && devKeys.ok === true && devKeys.enabled === true;
       if (!desk.ok && desk.code === "NOT_FOUND") notFound();
       const role = g.scope.role;
       const logoUrl = logo.ok ? logo.url : null;
@@ -200,10 +204,10 @@ export default agentPage(
           <PortalDeskTop shop={slug} role={role} agentName={d.head.agentName} shopName={d.head.shopName} logoUrl={logoUrl} me={req.me} on="home" />
           <main>
             <div className="pg pp mb-only">
-              <PortalHome shop={slug} shopName={g.shop.name} role={role} data={homeDataOfDesk(d, role)} alerts={card} quota={<DeskQuota shop={slug} rows={d.quota} tz={d.tz} />} />
+              <PortalHome shop={slug} shopName={g.shop.name} role={role} data={homeDataOfDesk(d, role)} alerts={card} quota={<DeskQuota shop={slug} rows={d.quota} tz={d.tz} />} dev={dev} />
             </div>
             <div className="pg wd dk-only">
-              <PortalDesk shop={slug} role={role} d={d} table={table} />
+              <PortalDesk shop={slug} role={role} d={d} table={table} dev={dev} />
             </div>
           </main>
           <PortalTabs shop={slug} on="home" />

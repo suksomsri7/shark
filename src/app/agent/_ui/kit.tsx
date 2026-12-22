@@ -111,25 +111,36 @@ export function OtpInput(p: { value: string; onChange: (v: string) => void; onCo
   );
 }
 
-export function CopyButton(p: { text: string; className?: string }) {
+/** ปุ่มคัดลอก · failText = ข้อความใต้ปุ่มเมื่อคัดลอกไม่ได้ (clipboard ล้ม/ไม่มี เช่น เบราว์เซอร์ในแอปแชท) — ไม่ส่ง = เงียบแบบเดิม */
+export function CopyButton(p: { text: string; className?: string; failText?: string }) {
   const t = useTranslations("agent.common");
   const [done, setDone] = useState(false);
+  const [failed, setFailed] = useState(false);
   return (
-    <button
-      type="button"
-      className={p.className ?? "btn sm"}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(p.text);
-          setDone(true);
-          setTimeout(() => setDone(false), 1600);
-        } catch {
-          setDone(false);
-        }
-      }}
-    >
-      <span aria-live="polite">{done ? t("copied") : t("copy")}</span>
-    </button>
+    <>
+      <button
+        type="button"
+        className={p.className ?? "btn sm"}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(p.text);
+            setFailed(false);
+            setDone(true);
+            setTimeout(() => setDone(false), 1600);
+          } catch {
+            setDone(false);
+            setFailed(true);
+          }
+        }}
+      >
+        <span aria-live="polite">{done ? t("copied") : t("copy")}</span>
+      </button>
+      {failed && p.failText ? (
+        <span className="errl" role="alert" data-testid="copy-fail">
+          {p.failText}
+        </span>
+      ) : null}
+    </>
   );
 }
 

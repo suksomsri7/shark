@@ -1180,10 +1180,13 @@ try {
     const a = await qcount(() => pin("portalTable", "KA", RANGE)), b = await qcount(() => pin("portalTable", "KA", { ...RANGE, status: "CANCELLED" })); if (a.n !== b.n) bad.push(`ตาราง 20 แถว ${a.n} ≠ น้อยแถว ${b.n}`);
     INFO.push(`R-3: ${got.join(" · ")}`); eq(bad, [], "งบคิวรี");
   });
-  await st("R-4", "[service] portalDesk งบคิวรีคงที่: KBIG (20,000 การจอง) = KQ (1 การจอง) ทุกคิวรี · p95 ของ KA 5 ครั้ง ≤ 900 มิลลิวิ [ชั่วคราว: เครื่อง QC]", async () => {
+  await st("R-4", "[service] portalDesk งบคิวรีคงที่: KBIG (20,000 การจอง) = KQ (1 การจอง) ทุกคิวรี · ค่าสูงสุดของ KA 5 ครั้ง ≤ 900 มิลลิวิ (อุ่น 1 · ไม่เกิน 2 ชุด) [ชั่วคราว: เครื่อง QC]", async () => {
     needP("portalDesk"); needFx(); const big = await qcount(() => pin("portalDesk", "KBIG")), small = await qcount(() => pin("portalDesk", "KQ")); ok(big.r.ok === true && small.r.ok === true, "desk");
-    const ms: number[] = []; for (let i = 0; i < 5; i++) { const t0 = performance.now(); await pin("portalDesk", "KA"); ms.push(performance.now() - t0); } ms.sort((x, y) => x - y);
-    INFO.push(`R-4: desk คิวรี KBIG ${big.n} · KQ ${small.n} · KA เวลา ${ms.map((x) => Math.round(x)).join("/")} มิลลิวิ`); eq([big.n, ms[4]! <= 900], [small.n, true], "คงที่/เวลา");
+    // ORACLE-EDIT A2.4 b-จอ r1 (ผู้คุมอนุมัติ 22 ธ.ค.): อุ่น 1 ครั้งก่อนวัด · วัดชุดละ 5 ครั้ง ไม่เกิน 2 ชุด ผ่านเมื่อมีชุดใดค่าสูงสุด ≤ 900 (เกณฑ์เดิม) — เดิมวัดชุดเดียวไม่อุ่น แดงตามโหลดเครื่อง
+    await pin("portalDesk", "KA"); const sets: number[][] = [];
+    while (sets.length < 2 && !sets.some((m) => m[4]! <= 900)) { const ms: number[] = []; for (let i = 0; i < 5; i++) { const t0 = performance.now(); await pin("portalDesk", "KA"); ms.push(performance.now() - t0); } sets.push(ms.sort((x, y) => x - y)); }
+    const times = sets.map((m) => m.map((x) => Math.round(x)).join("/")).join(" | ");
+    INFO.push(`R-4: desk คิวรี KBIG ${big.n} · KQ ${small.n} · KA เวลา ${times} มิลลิวิ`); eq([big.n, sets.some((m) => m[4]! <= 900)], [small.n, true], `คงที่/เวลา (${sets.length} ชุด: ${times})`);
   });
   await st("R-5", "[service] ตัวอ่านไม่เขียนฐาน: desk/table/statements/statement/pay(ทั้งสองแบบ)/quota × 4 บทบาท ⇒ ลายนิ้วมือ TripBooking · AgentStatement · AgentLedgerEntry · AgentBalance · AgentAllotment · TripHold · AuditLog · OutboxEvent ไม่เปลี่ยน · ตัวควบคุม: ส่งออก 1 ครั้งเปลี่ยน (audit)", async () => {
     needP(...NEW_FNS); needFx(); const f0 = await fingerprint();
