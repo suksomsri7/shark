@@ -274,6 +274,7 @@ export async function pinnedFetch(url: string, init: OutboundInit): Promise<Resp
   const mod = u.protocol === "https:" ? await import("node:https") : await import("node:http");
   const maxBytes = init.maxBytes ?? 1_048_576;
   return new Promise<Response>((resolve, reject) => {
+    let answered = false;
     const req = mod.request(
       u,
       {
@@ -284,6 +285,7 @@ export async function pinnedFetch(url: string, init: OutboundInit): Promise<Resp
         signal: AbortSignal.timeout(init.timeoutMs),
       },
       (res) => {
+        answered = true;
         const chunks: Buffer[] = [];
         let size = 0;
         res.on("data", (c: Buffer) => {
@@ -308,6 +310,15 @@ export async function pinnedFetch(url: string, init: OutboundInit): Promise<Resp
       },
     );
     req.on("error", (e) => reject((e as { code?: string }).code === "EPRIVATETARGET" ? new OutboundBlockedError(PRIVATE_HOST_TH) : e));
+    // OQ288: ปลายทางตอบ 101 ⇒ Node ไม่ยิงทั้ง response และ error (ยิงแค่ close) และตัวจับเวลาไม่ช่วยเพราะคำขอปิดไปแล้ว ⇒ ต้องปฏิเสธเอง
+    req.on("upgrade", (_res, socket) => {
+      socket.destroy();
+      reject(Object.assign(new Error("ปลายทางตอบ 101 (ขอเปลี่ยนโปรโตคอล) ซึ่งระบบไม่รองรับ"), { code: "ECONNRESET" }));
+    });
+    // ชั้นกันสุดท้าย: ปิดโดยยังไม่ได้หัวคำตอบ · ได้หัวแล้วห้ามปฏิเสธที่นี่ — คำตอบแบบไม่บอกความยาว close มาก่อน end
+    req.on("close", () => {
+      if (!answered) reject(Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }));
+    });
     if (init.body !== undefined) req.write(init.body);
     req.end();
   });
