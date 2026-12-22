@@ -7,7 +7,7 @@ import { sweepResidue, sweepTenants } from "./qc-hr-h4.3-lib.mjs";
 import { cardGaps } from "./hr-api-card-test.mjs";
 import { ACCT, NID, PAYER, world } from "./qc-hr-api-9-lib.mjs";
 
-const SUITE = "qc-hr-api-9";
+const SUITE = "qc-hr-api-9"; // ORACLE-EDIT (HRAPI-INT-2B): C2 M2 F1 — text people typed stands in «…» on every card
 const SLUG_PREFIX = "qc-hr-api9-";
 const CHECKS = `
 S1|C|[pure] 19 ops: 13 writes tier 3 + tool only + basis + expect + card + screen gate · 2 reads on hr.payrun.read · 4 downloads rest only on hr.files.read without a tool · two-step on file, issue, void, column preset and the two profiles
@@ -247,7 +247,7 @@ async function db(): Promise<void> {
     const sso = (await w.BR.runHrTool(tc, name("filings.create"), { kind: "SSO110", runId: SA.dec })).summary as string;
     ck("C2", {
       bank: kb.includes(`อยู่ในไฟล์ ${pv.itemCount} คน`) && kb.includes(money(pv.totalSatang)) && kb.includes(money(pv.runNetSatang)) && kb.includes(`ไม่อยู่ในไฟล์ ${pv.notIncluded.length} คน`) && pv.notIncluded.length === 3,
-      why: /ไม่มีเลขบัญชีในทะเบียนพนักงาน 1 คน [\d,.]+ บาท \(ชัยวัฒน์/.test(kb) && /ธนาคาร/.test(kb) && /ยังไม่ทดสอบกับธนาคารจริง/.test(kb), warn: /BANK|ระบบไม่รู้จักชื่อธนาคาร/.test(cards["bankFiles.create"]!), earlier: /ยังใช้ได้อยู่แล้ว 3 ไฟล์/.test(kb),
+      why: /ไม่มีเลขบัญชีในทะเบียนพนักงาน 1 คน [\d,.]+ บาท \(«ชัยวัฒน์/.test(kb) && /ธนาคาร/.test(kb) && /ยังไม่ทดสอบกับธนาคารจริง/.test(kb), warn: /BANK|ระบบไม่รู้จักชื่อธนาคาร/.test(cards["bankFiles.create"]!), earlier: /ยังใช้ได้อยู่แล้ว 3 ไฟล์/.test(kb),
       filing: /ในไฟล์ \d+ รายการ เงินได้รวม [\d,.]+ บาท ภาษีรวม [\d,.]+ บาท/.test(cards["filings.create"]!) && /ไม่อยู่ในไฟล์ 1 รายการ: ข้อมูลไม่ครบ \(เลขประจำตัวประชาชน/.test(cards["filings.create"]!) && /ชัยวัฒน์/.test(cards["filings.create"]!), sso: /เงินสมทบรวม/.test(sso) && /ยังไม่ทดสอบกับ e-Service จริง/.test(sso),
       cert: cards["taxCerts.create"]!.includes(money(cert.contentJson.totalSatang)) && cards["taxCerts.create"]!.includes(money(cert.contentJson.totalTaxSatang)), sal: cards["salaryCerts.create"]!.includes(money(2_000_000)) && /ใช้ทั่วไป/.test(cards["salaryCerts.create"]!),
       noNumbers: ![ACCT.e1, ACCT.e2, ACCT.e4, ACCT.e5, ...Object.values(NID)].some((x) => all.includes(x)), reason: Object.entries(cards).every(([k, v]) => v.includes("เหตุผลลับมาก หนึ่ง") === /Certs\.void$/.test(k)),
@@ -426,7 +426,7 @@ async function db(): Promise<void> {
     }, JSON.stringify([g1.note, ex, v1.note, v2, re.note, seqs, early, notLeft, bulk, again, rj.note, rj2, s1.note, s2.note, s2.card]).slice(0, 1200));
     const S = (await import("@/lib/modules/hr/api/serialize-statutory")) as Any;
     const partial = op("taxCerts.createBulk").hr.doneTh(S.serializeBulk({ ok: true, issued: [{ employeeId: "a", certId: "b", docNo: "c" }], skipped: [], notPaid: [], stopped: { code: "PROFILE", reason: "ข้อมูลผู้จ่ายเงินยังไม่ครบ" } }));
-    ck("M2", { card: /จะออก 1 ใบ/.test(bulkCard) && /ข้อมูลไม่ครบ \(เลขประจำตัวประชาชน[^)]*\) 1 คน \(ชัยวัฒน์/.test(bulkCard) && /มีใบที่ใช้ได้อยู่แล้ว 3 คน/.test(bulkCard) && /ทีละคน/.test(bulkCard), result: /ออกหนังสือรับรองแล้ว 1 ใบ · ข้าม 4 คน/.test(bulk.note) && /ข้อมูลไม่ครบ 1/.test(bulk.note), partial: /^ทำได้บางส่วน/.test(partial) && /หยุดกลางทาง/.test(partial) && !/แล้ว 1 ใบ$/.test(partial) }, `${bulkCard} · ${bulk.note} · ${partial}`);
+    ck("M2", { card: /จะออก 1 ใบ/.test(bulkCard) && /ข้อมูลไม่ครบ \(เลขประจำตัวประชาชน[^)]*\) 1 คน \(«ชัยวัฒน์/.test(bulkCard) && /มีใบที่ใช้ได้อยู่แล้ว 3 คน/.test(bulkCard) && /ทีละคน/.test(bulkCard), result: /ออกหนังสือรับรองแล้ว 1 ใบ · ข้าม 4 คน/.test(bulk.note) && /ข้อมูลไม่ครบ 1/.test(bulk.note), partial: /^ทำได้บางส่วน/.test(partial) && /หยุดกลางทาง/.test(partial) && !/แล้ว 1 ใบ$/.test(partial) }, `${bulkCard} · ${bulk.note} · ${partial}`);
   }
   // ── L1 ──
   {
@@ -481,7 +481,7 @@ async function db(): Promise<void> {
     const r2 = await rowOf();
     await P.hrFilingPerson.updateMany({ where: { employeeId: SA.E.e4 }, data: { title: r0.title, firstName: r0.firstName, lastName: r0.lastName, houseNo: r0.houseNo } });
     const same = ["firstName", "ssoPrefix", "building", "room", "floor", "village", "houseNo", "moo", "soi", "street"].every((k) => r0[k] === r1[k]) && r0.houseNo === "99/1";
-    ck("F1", { shape: srt(Object.keys(fp.input.shape)) === srt(["title", "firstName", "lastName", "ssoPrefix"]) && fp.hr.private === true, strange: strange.every(isErr), empty: isErr(empty), card: /นามสกุล: สี่ทิศ → สี่ทิศใหม่/.test(done.card) && /คำนำหน้าชื่อ: นาย → ไม่มี/.test(done.card), done: done.ok && r1.title === null && r1.lastName === "สี่ทิศใหม่", merged: same, fresh: fresh.ok && r2?.firstName === "ดำรง" && r2.lastName === null, idCount: HR_OPS.filter((o) => /filingPerson|filing-(person|people)/.test(`${o.id} ${o.path}`)).length === 1, mine: MINE.filter((o) => o.tool).every((o) => list.some((t) => t.name === o.tool.name)) }, `${list.length} tools ${JSON.stringify([done, r1, fresh.note, strange.map((x) => x.error)]).slice(0, 700)}`);
+    ck("F1", { shape: srt(Object.keys(fp.input.shape)) === srt(["title", "firstName", "lastName", "ssoPrefix"]) && fp.hr.private === true, strange: strange.every(isErr), empty: isErr(empty), card: /นามสกุล: «สี่ทิศ» → «สี่ทิศใหม่»/.test(done.card) && /คำนำหน้าชื่อ: «นาย» → ไม่มี/.test(done.card), done: done.ok && r1.title === null && r1.lastName === "สี่ทิศใหม่", merged: same, fresh: fresh.ok && r2?.firstName === "ดำรง" && r2.lastName === null, idCount: HR_OPS.filter((o) => /filingPerson|filing-(person|people)/.test(`${o.id} ${o.path}`)).length === 1, mine: MINE.filter((o) => o.tool).every((o) => list.some((t) => t.name === o.tool.name)) }, `${list.length} tools ${JSON.stringify([done, r1, fresh.note, strange.map((x) => x.error)]).slice(0, 700)}`);
   }
   // ── D1 ──
   {

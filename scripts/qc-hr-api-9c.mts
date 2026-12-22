@@ -7,7 +7,7 @@ import { type Any, type Base, type Sev, canon, cleanupFx, errText, failedKeys, m
 import { sweepResidue, sweepTenants } from "./qc-hr-h4.3-lib.mjs";
 import { ACCT, NID, PAYER, world } from "./qc-hr-api-9-lib.mjs";
 
-const SUITE = "qc-hr-api-9c";
+const SUITE = "qc-hr-api-9c"; // ORACLE-EDIT (HRAPI-INT-2B): P1 P2 — column titles and constants stand in «…» instead of "…" (one mark for typed text on every card)
 const SLUG_PREFIX = "qc-hr-api9c-";
 const CHECKS = `
 P1|C|[db] column preset with a constant in the account column, without an amount column, or with the employee code under an account header: two-step, and the card lists every column, the amount unit and a money warning
@@ -90,7 +90,7 @@ async function db(): Promise<void> {
     const n1 = await P.hrBankExportPreset.count({ where: { systemId: A, name: "SCB" } });
     const r2 = await confirm1(W.pay, p.proposalId, true);
     ck("P1", {
-      cols: /1\. "No" = ลำดับ/.test(c1) && /3\. "เลขที่บัญชี" = ค่าคงที่ "987-654-3210"/.test(c1) && /4\. "Amount" = /.test(c1), acct: /ไม่มีคอลัมน์เลขบัญชี/.test(c1) && /ดูเหมือนเลขบัญชี/.test(c1) && c1.includes("987-654-3210"), noAmount: /ไม่มีคอลัมน์จำนวนเงิน/.test(c2) && !/ไม่มีคอลัมน์เลขบัญชี/.test(c2),
+      cols: /1\. «No» = ลำดับ/.test(c1) && /3\. «เลขที่บัญชี» = ค่าคงที่ «987-654-3210»/.test(c1) && /4\. «Amount» = /.test(c1), acct: /ไม่มีคอลัมน์เลขบัญชี/.test(c1) && /ดูเหมือนเลขบัญชี/.test(c1) && c1.includes("987-654-3210"), noAmount: /ไม่มีคอลัมน์จำนวนเงิน/.test(c2) && !/ไม่มีคอลัมน์เลขบัญชี/.test(c2),
       unit: /หน่วยสตางค์/.test(c2) && /หน่วยบาท/.test(c1), code: /ไม่มีคอลัมน์เลขบัญชี/.test(c3), clean: !/คำเตือนเรื่องเงิน/.test(c4) && !c4.startsWith("!"), two: PROPS.DESTRUCTIVE_KINDS.has("hr.bankPresets.create") && !r1.ok && r1.needsSecondConfirm === true && n1 === 0 && r2.ok,
     }, `${c1}\n${c2}\n${c3}\n${c4} ${JSON.stringify([r1, r2])}`);
 
@@ -107,8 +107,8 @@ async function db(): Promise<void> {
     const wideId = await save("สิบห้าช่อง", BANK_PRESETS.KTB_BUSINESS.columns);
     const f5 = await card("bankFiles.create", { runId: SA.dec, format: "CSV", presetId: wideId });
     ck("P2", {
-      evil: /3\. "เลขที่บัญชี" = ค่าคงที่ "987-654-3210"/.test(f1) && /ดูเหมือนเลขบัญชี/.test(f1) && /ไม่มีคอลัมน์เลขบัญชี/.test(f1) && /หน่วยบาท/.test(f1), sat: /หน่วยสตางค์/.test(f2) && /ไม่มีคอลัมน์จำนวนเงิน/.test(f2), refuse: isErr(f3) && /ยาวเกิน/.test(f3.error) && n0 === (await P.aiProposal.count({ where: { tenantId: TA } })),
-      builtin: !/คอลัมน์ในไฟล์/.test(f4) && !f4.startsWith("!"), wide: /คอลัมน์ในไฟล์ 15 ช่อง/.test(f5) && /15\. "Amount"/.test(f5) && /ไม่อยู่ในไฟล์ \d+ คน/.test(f5) && Array.from(f5).length <= 1500,
+      evil: /3\. «เลขที่บัญชี» = ค่าคงที่ «987-654-3210»/.test(f1) && /ดูเหมือนเลขบัญชี/.test(f1) && /ไม่มีคอลัมน์เลขบัญชี/.test(f1) && /หน่วยบาท/.test(f1), sat: /หน่วยสตางค์/.test(f2) && /ไม่มีคอลัมน์จำนวนเงิน/.test(f2), refuse: isErr(f3) && /ยาวเกิน/.test(f3.error) && n0 === (await P.aiProposal.count({ where: { tenantId: TA } })),
+      builtin: !/คอลัมน์ในไฟล์/.test(f4) && !f4.startsWith("!"), wide: /คอลัมน์ในไฟล์ 15 ช่อง/.test(f5) && /15\. «Amount»/.test(f5) && /ไม่อยู่ในไฟล์ \d+ คน/.test(f5) && Array.from(f5).length <= 1500,
     }, `${f1}\n${f2}\n${JSON.stringify(f3)}\n${f5} len=${Array.from(f5).length}`);
 
     const refused: string[] = [];
