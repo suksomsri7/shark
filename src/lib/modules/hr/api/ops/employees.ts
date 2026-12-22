@@ -9,7 +9,7 @@ import { defineHrOp, type HrApiOp } from "../op";
 import { serializeEmployee, serializeUnit } from "../serialize";
 import { loadEmployeeProfileForViewer } from "../../privacy";
 import { hrScopeOf, unitNamesOf, unitsForScope } from "../../scope";
-import { listEmployees } from "../../service";
+import { listEmployees, listRemovedEmployees } from "../../service";
 
 const TEST = "qc-hr-h4.8";
 /** เพดานของตัวอ่าน listEmployees ที่ API ใช้ (อ่าน +1 แถวเพื่อรู้ว่าเกิน) — เกิน = truncated */
@@ -37,7 +37,7 @@ const unitsList = defineHrOp({
 const listInput = z
   .object({
     unitId: ID.optional().describe("Only employees whose home branch is this unit."),
-    status: z.enum(["PROBATION", "ACTIVE"]).optional().describe("Only employees in this employment status."),
+    status: z.enum(["PROBATION", "ACTIVE", "ENDED"]).optional().describe("Only employees in this employment status. ENDED lists former employees instead of the working ones."),
     page: z.coerce.number().int().min(1).max(100_000).optional().describe("Page number, from 1. Default 1."),
     pageSize: z.coerce
       .number()
@@ -57,16 +57,17 @@ const employeesList = defineHrOp({
   kind: "read",
   action: "hr.employee.read",
   paged: true,
-  summary: "Employees still working (no ended staff), ordered by name then id, paged with page and pageSize. Sensitive fields (national id, bank, address, phone, e-mail, PIN, photos) are never returned. truncated: true means the shop has more than 500 working employees and only the first 500 (by registration) were ordered.",
+  summary: "Employees still working (former employees only with status=ENDED), ordered by name then id, paged with page and pageSize. Sensitive fields (national id, bank, address, phone, e-mail, PIN, photos) are never returned. truncated: true means the shop has more than 500 such employees and only 500 (the first registered; for ENDED the latest changed) were ordered.",
   label: "รายชื่อพนักงาน",
   tool: { name: "hr_employees_list", skill: "hr", hint: "Use it to turn a person's name into an employeeId; page through when hasMore is true." },
   test: TEST,
   input: listInput,
   async handler({ actor, input }) {
     const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
-    const rows = await listEmployees(ctx, EMP_CAP + 1, hrScopeOf(hrReadViewer(actor)));
+    const ended = input.status === "ENDED"; // HRAPI-1 ▸ E3: ตัวอ่านเดียวกับ "แสดงที่สิ้นสุด" ของทะเบียน ◂
+    const rows = await (ended ? listRemovedEmployees : listEmployees)(ctx, EMP_CAP + 1, hrScopeOf(hrReadViewer(actor)));
     const truncated = rows.length > EMP_CAP;
-    const kept = rows.slice(0, EMP_CAP).filter((r) => (!input.unitId || r.unitId === input.unitId) && (!input.status || r.employmentStatus === input.status));
+    const kept = rows.slice(0, EMP_CAP).filter((r) => (!input.unitId || r.unitId === input.unitId) && (!input.status || ended || r.employmentStatus === input.status));
     kept.sort(byNameId);
     const pageSize = input.pageSize ?? 20;
     const page = input.page ?? 1;

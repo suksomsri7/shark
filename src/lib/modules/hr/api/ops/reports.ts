@@ -2,12 +2,13 @@
 //   ตัวอ่านเดียวกับหน้าจอ: reports.ts loadReport — อ่านสมาชิกภาพจริงจากฐาน ⇒ ผู้ดู = hrOpViewer (ผู้ออกคีย์ = เจ้าของร้าน · คน = ตัวเขาเอง)
 //   แล้วตัดคอลัมน์ตาม scope ของคีย์ด้วย serializeReport (allow-list: ชั้น P เสมอ · ชั้น $ เมื่อถือ hr.payroll.read · ชั้น I ไม่เคย)
 //   scope ต่อรายงาน (ตรวจซ้ำใน handler): time/ot = hr.roster.read · leave = hr.leave.read · เงินเดือน/ค่าจ้าง/ภาษี = hr.payroll.read
-//   ทะเบียนลูกจ้าง (register) ไม่เปิดทาง API = 404 · ไม่มี CSV/XLSX · ถังเพดาน report · รายงานเงินเดือนลงประวัติทุกครั้ง (R8)
+//   ทะเบียนลูกจ้าง (register) ไม่เปิดทาง API = 404 · CSV ด้วย Accept: text/csv (HRAPI-1 · ข้อมูลชุดเดียวกับ JSON) ไม่มี XLSX · ถังเพดาน report · รายงานเงินเดือนลงประวัติทุกครั้ง (R8)
 import { z } from "zod";
 import { auditPayRead, hrCan, hrOpViewer } from "../actor";
 import { hrNotFound, hrScopeMissing, hrUnprocessable } from "../http-errors";
 import { defineHrOp, HR_PERIOD, type HrApiOp } from "../op";
 import { reportCarriesMoney, serializeReport } from "../serialize";
+import { reportCsvOf } from "../serialize-read"; // HRAPI-1 ◂
 import { loadReport } from "../../reports";
 
 const TEST = "qc-hr-h4.8";
@@ -24,7 +25,7 @@ const reportsGet = defineHrOp({
   kind: "read",
   rate: "report",
   action: "hr.employee.read",
-  summary: "One HR report as JSON: time, ot, leave, payroll-month, payroll-year, wages, tax-month or tax-year. period is YYYY-MM for monthly reports and YYYY for yearly ones (leave, payroll-year, tax-year). time and ot also need hr.roster.read, leave needs hr.leave.read, the pay reports need hr.payroll.read. Money columns appear only for keys with hr.payroll.read; statutory id columns never. Every answer that carries money columns is audited.",
+  summary: "One HR report as JSON: time, ot, leave, payroll-month, payroll-year, wages, tax-month or tax-year. period is YYYY-MM for monthly reports and YYYY for yearly ones (leave, payroll-year, tax-year). time and ot also need hr.roster.read, leave needs hr.leave.read, the pay reports need hr.payroll.read. Money columns appear only for keys with hr.payroll.read; statutory id columns never. Every answer that carries money columns is audited. CSV with Accept: text/csv (same columns and rows).",
   label: "รายงานงานบุคคล",
   tool: { name: "hr_reports_get", skill: "hr", hint: "Narrow with unitId when the answer says truncated." },
   hr: { params: { report: { enum: [...HR_API_REPORTS], description: "Which report." } } },
@@ -35,6 +36,12 @@ const reportsGet = defineHrOp({
       unitId: z.string().min(1).max(64).optional().describe("Only this branch."),
     })
     .strict(),
+  // HRAPI-1 ▸ RP3: ไฟล์จากคำตอบ JSON ที่ตัดคอลัมน์แล้ว · ลงประวัติการส่งออกทุกครั้ง (หน้าจอก็ลง hr.report.export ทุกไฟล์) ◂
+  async csv({ actor }, data) {
+    const d = data as ReturnType<typeof serializeReport>;
+    await auditPayRead(actor, "hr.api.report.export", "HrReport", d.report ?? "", { report: d.report, period: d.period, unitId: d.unitId, format: "CSV", rowCount: d.rows.length });
+    return reportCsvOf(d);
+  },
   async handler({ actor, params, input }) {
     const report = params.report;
     if (!isApiReport(report)) throw hrNotFound();

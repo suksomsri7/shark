@@ -2,7 +2,7 @@
 
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts` (`--check` covers this file too). Do not edit by hand.
 
-Base URL: `https://shark.in.th/api/v1/hr`. 14 operations. Full prose, field tables and curl examples: `docs/api/HR-API.md` (also served at `https://shark.in.th/developers/hr.md`). Machine readable contract: `/api/v1/hr/openapi.json`.
+Base URL: `https://shark.in.th/api/v1/hr`. 30 operations. Full prose, field tables and curl examples: `docs/api/HR-API.md` (also served at `https://shark.in.th/developers/hr.md`). Machine readable contract: `/api/v1/hr/openapi.json`.
 
 ## Read operations
 
@@ -23,6 +23,22 @@ Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and 
 | `reports.get` | `GET /reports/{report}` | `hr.employee.read` | `hr_reports_get` | report rate, audited when it carries pay data · second scope per report |
 | `payslips.history` | `GET /employees/{employeeId}/payslips` | `hr.payroll.read` | `hr_payslips_history` | report rate, audited when it carries pay data |
 | `payslips.get` | `GET /payslips/{runId}/{employeeId}` | `hr.payroll.read` | `hr_payslips_get` | report rate, audited when it carries pay data |
+| `schedule.get` | `GET /employees/{employeeId}/schedule` | `hr.employee.read` | `hr_schedule_get` | - |
+| `lifecycle.get` | `GET /employees/{employeeId}/lifecycle` | `hr.employee.read` | `hr_lifecycle_get` | - |
+| `lifecycle.due` | `GET /lifecycle/due` | `hr.employee.read` | `hr_lifecycle_due` | - |
+| `lineLink.get` | `GET /employees/{employeeId}/line` | `hr.employee.read` | `hr_line_link_get` | - |
+| `attendance.recomputeNeeded` | `GET /attendance/recompute-needed` | `hr.roster.read` | `hr_attendance_recompute_needed` | - |
+| `corrections.list` | `GET /corrections` | `hr.roster.read` | `hr_corrections_list` | - |
+| `punches.list` | `GET /employees/{employeeId}/punches` | `hr.roster.read` | `hr_punches_list` | - |
+| `workEntries.days` | `GET /work-entries` | `hr.roster.read` | `hr_work_entries_days` | - |
+| `labor.get` | `GET /labor` | `hr.roster.read` | `hr_labor_get` | report rate, audited when it carries pay data |
+| `swaps.list` | `GET /swaps` | `hr.roster.read` | `hr_swaps_list` | - |
+| `leaves.coverage` | `GET /leaves/{leaveId}/coverage` | `hr.leave.read` | `hr_leaves_coverage` | - |
+| `otRequests.list` | `GET /ot-requests` | `hr.roster.read` | `hr_ot_requests_list` | - |
+| `requests.list` | `GET /requests` | `hr.employee.read` | `hr_requests_list` | - |
+| `settings.get` | `GET /settings` | `hr.employee.read` | `hr_settings_get` | - |
+| `holidays.list` | `GET /holidays` | `hr.employee.read` | `hr_holidays_list` | - |
+| `law.get` | `GET /law` | `hr.employee.read` | `hr_law_get` | - |
 
 ## Write operations
 

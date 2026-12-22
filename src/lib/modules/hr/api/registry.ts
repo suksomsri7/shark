@@ -11,13 +11,20 @@ import type { HrApiOp } from "./op";
 import { EMPLOYEES_OPS } from "./ops/employees";
 import { LEAVE_OPS } from "./ops/leave";
 import { PAYSLIPS_OPS } from "./ops/payslips";
+import { PEOPLE_READ_OPS } from "./ops/people-read"; // HRAPI-1 ◂
 import { REPORTS_OPS } from "./ops/reports";
+import { REQUESTS_READ_OPS } from "./ops/requests-read"; // HRAPI-1 ◂
 import { ROSTER_OPS } from "./ops/roster";
+import { SETTINGS_READ_OPS } from "./ops/settings-read"; // HRAPI-1 ◂
+import { TIME_READ_OPS } from "./ops/time-read"; // HRAPI-1 ◂
 
 export * from "./op";
 
 /** ทุก op ของ API ระบบงานบุคคล — เรียงตามตาราง brief §4 */
-export const HR_OPS: HrApiOp[] = [...EMPLOYEES_OPS, ...ROSTER_OPS, ...LEAVE_OPS, ...REPORTS_OPS, ...PAYSLIPS_OPS];
+export const HR_OPS: HrApiOp[] = [
+  ...EMPLOYEES_OPS, ...ROSTER_OPS, ...LEAVE_OPS, ...REPORTS_OPS, ...PAYSLIPS_OPS,
+  ...PEOPLE_READ_OPS, ...TIME_READ_OPS, ...REQUESTS_READ_OPS, ...SETTINGS_READ_OPS, // HRAPI-1 ◂
+];
 
 /** หา op ที่ตรงทั้ง method และ path */
 export function matchOp(method: string, segments: string[]): { op: HrApiOp; params: Record<string, string> } | null {
