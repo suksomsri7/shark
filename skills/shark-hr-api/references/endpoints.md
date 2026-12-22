@@ -2,7 +2,7 @@
 
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts` (`--check` covers this file too). Do not edit by hand.
 
-Base URL: `https://shark.in.th/api/v1/hr`. 49 operations. Full prose, field tables and curl examples: `docs/api/HR-API.md` (also served at `https://shark.in.th/developers/hr.md`). Machine readable contract: `/api/v1/hr/openapi.json`.
+Base URL: `https://shark.in.th/api/v1/hr`. 61 operations. Full prose, field tables and curl examples: `docs/api/HR-API.md` (also served at `https://shark.in.th/developers/hr.md`). Machine readable contract: `/api/v1/hr/openapi.json`.
 
 ## Read operations
 
@@ -66,6 +66,18 @@ Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and 
 | `laborSettings.put` | `PUT /settings/labor` | `hr.settings.write` | `hr_labor_settings_update` | - |
 | `lifecyclePolicy.put` | `PATCH /settings/lifecycle` | `hr.settings.write` | `hr_lifecycle_policy_update` | - |
 | `linePolicy.put` | `PUT /settings/line` | `hr.settings.write` | `hr_line_policy_update` | - |
+| `roster.generate` | `POST /roster/generate` | `hr.roster.write` | `hr_roster_generate` | - |
+| `roster.copyWeek` | `POST /roster/copy-week` | `hr.roster.write` | `hr_roster_copy_week` | - |
+| `rosterEntries.create` | `POST /roster/entries` | `hr.roster.write` | `hr_roster_entries_create` | - |
+| `rosterEntries.update` | `PATCH /roster/entries/{entryId}` | `hr.roster.write` | `hr_roster_entries_update` | - |
+| `rosterEntries.delete` | `DELETE /roster/entries/{entryId}` | `hr.roster.write` | `hr_roster_entries_delete` | - |
+| `corrections.create` | `POST /corrections` | `hr.time.write` | `hr_corrections_create` | also needs hr.time.decide |
+| `corrections.cancel` | `POST /corrections/{correctionId}/cancel` | `hr.time.write` | `hr_corrections_cancel` | - |
+| `otRequests.create` | `POST /ot-requests` | `hr.time.write` | `hr_ot_requests_create` | - |
+| `otRequests.cancel` | `POST /ot-requests/{otRequestId}/cancel` | `hr.time.write` | `hr_ot_requests_cancel` | - |
+| `leaves.cancel` | `POST /leaves/{leaveId}/cancel` | `hr.time.write` | `hr_leaves_cancel` | - |
+| `checklists.start` | `POST /employees/{employeeId}/checklists` | `hr.time.write` | `hr_checklists_start` | - |
+| `checklistTasks.update` | `PATCH /checklist-tasks/{taskId}` | `hr.time.write` | `hr_checklist_tasks_update` | - |
 
 ## Tool-only operations (not callable over REST)
 

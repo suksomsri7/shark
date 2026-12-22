@@ -1,7 +1,7 @@
 # SHARK HR API
 
 Machine readable contract: `/api/v1/hr/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 49 operations.
+Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 61 operations.
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -81,7 +81,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 31 of the 49 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 31 of the 61 operations.
 
 #### `units.list`
 
@@ -499,7 +499,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/settings/lifecycle/boards" \
 
 ### Write operations
 
-`Idempotency-Key` is required and every success is written to the audit log with the key name. 18 of the 49 operations.
+`Idempotency-Key` is required and every success is written to the audit log with the key name. 30 of the 61 operations.
 
 #### `leaves.create`
 
@@ -879,6 +879,223 @@ curl -sS -X PUT "https://shark.in.th/api/v1/hr/settings/line" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"enabled":true,"events":{"ROSTER":true,"LEAVE":true,"OT":true,"SWAP":true,"SLIP":true},"mode":"IMMEDIATE","digestAt":"17:30","monthlyCap":200,"unitId":"unit_123"}'
+```
+
+#### `roster.generate`
+
+**POST /roster/generate** - Fill the roster from each employee's weekly schedule for a date range (at most 31 days). Days that already have an entry, closed holidays, past days and days with no matching shift are skipped and counted in skippedBy. New entries are unpublished: staff see them only after the roster is published. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_generate`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `from` | string | yes | First day, YYYY-MM-DD (Asia/Bangkok). · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `to` | string | yes | Last day, at most 31 days from the first. · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `unitId` | string | no | Only this branch (id from units.list). Default: every branch the actor manages. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/roster/generate" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"from":"2026-12-01","to":"2026-12-07"}'
+```
+
+#### `roster.copyWeek`
+
+**POST /roster/copy-week** - Copy one week of the roster (Monday to Sunday) into another week. Days that already have an entry, past days, closed holidays, ended employees and archived shifts are skipped and counted in skippedBy. The copies are unpublished. warnings lists copies on a holiday or an approved leave. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_copy_week`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `fromWeek` | string | yes | Any day of the week to copy from (Monday to Sunday weeks). · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `toWeek` | string | yes | Any day of the week to copy into. · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `unitId` | string | no | Only this branch (id from units.list). Default: every branch the actor manages. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/roster/copy-week" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"fromWeek":"example-fromWeek","toWeek":"example-toWeek"}'
+```
+
+#### `rosterEntries.create`
+
+**POST /roster/entries** - Add one shift for one employee on one day. The entry is unpublished until the roster is published. Working-hour rules only warn (warnings), they do not block. The same shift twice on one day is refused. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_entries_create`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `employeeId` | string | yes | Employee id. |
+| `date` | string | yes | Work day, YYYY-MM-DD (Asia/Bangkok), today or later. · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `shiftId` | string | yes | Shift id (from shifts.list): a shop-wide shift or one of the employee's branch on that day. |
+| `startMin` | integer | no | Own start time in minutes after midnight. Send with endMin; default: the shift's times. · min 0 · max 1440 |
+| `endMin` | integer | no | Own end time in minutes after midnight. Smaller than startMin means the next day. · min 0 · max 1440 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/roster/entries" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"employeeId":"emp_123","date":"2026-12-31","shiftId":"example-shiftId"}'
+```
+
+#### `rosterEntries.update`
+
+**PATCH /roster/entries/{entryId}** - Move a roster entry to another day or employee, or change its shift. Send at least one field. The entry becomes unpublished until the roster is published again, and open swap requests on it are cancelled. Past entries cannot be moved. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_entries_update`
+
+Path parameters: `entryId` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `employeeId` | string | no | Give the shift to this employee. |
+| `date` | string | no | Move to this day, YYYY-MM-DD, today or later. · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `shiftId` | string | no | Change to this shift (its times replace the entry's times). |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/hr/roster/entries/entry_123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"employeeId":"emp_123"}'
+```
+
+#### `rosterEntries.delete`
+
+**DELETE /roster/entries/{entryId}** - Remove one roster entry (today or later). A published entry disappears from the employee's roster at once, without a notification. Open swap requests on it are cancelled. Send Content-Type: application/json with an empty body {}. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_entries_delete`
+
+Path parameters: `entryId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/hr/roster/entries/entry_123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `corrections.create`
+
+**POST /corrections** - File a time correction for an employee: ADD, CHANGE or VOID one punch. When the acting person is the shop owner the correction takes effect at once (status APPROVED), exactly as in the app; an API key acts as the owner who issued it, so a key always corrects the time directly and therefore also needs hr.time.decide. Filed by a manager it stays PENDING for approval. Months with an approved payroll are refused. · scope: `hr.time.write` · write · MCP tool: `hr_corrections_create`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `employeeId` | string | yes | Employee id. |
+| `action` | enum("ADD", "CHANGE", "VOID") | yes | ADD a missing punch, CHANGE the time of a punch, or VOID a punch. |
+| `kind` | enum("IN", "OUT", "BREAK_START", "BREAK_END") | no | ADD only: IN, OUT, BREAK_START or BREAK_END. |
+| `attendanceId` | string | no | CHANGE and VOID only: id of the punch. |
+| `at` | string | no | ADD and CHANGE only: the right time, YYYY-MM-DDTHH:mm in Asia/Bangkok, not in the future, at most 35 days back. · pattern `^\d{4}-\d{2}-\d{2}T([01]\d/2[0-3]):[0-5]\d$` |
+| `requestNote` | string | yes | Why the time is wrong (3 to 200 characters). Stored for the approver; never returned by the API. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/corrections" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"employeeId":"emp_123","action":"ADD","requestNote":"example-requestNote"}'
+```
+
+#### `corrections.cancel`
+
+**POST /corrections/{correctionId}/cancel** - Cancel a time correction that is still PENDING. Only the person who filed it, or the employee it belongs to, can cancel; anything else answers 404. An API key acts as the shop owner who issued it, and the owner's own corrections are applied at once, so for a key this only covers a correction someone else filed for the owner. · scope: `hr.time.write` · write · MCP tool: `hr_corrections_cancel`
+
+Path parameters: `correctionId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/corrections/correction_123/cancel" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `otRequests.create`
+
+**POST /ot-requests** - File an overtime request for an employee. It is always created PENDING and pays nothing until someone approves it. end not later than start means the next day. The shop's own limits apply (how late after the work, how far ahead, 15 minutes to 16 hours). warnWeek true = more than 36 hours of overtime that week. A key files as the shop owner who issued it. · scope: `hr.time.write` · write · MCP tool: `hr_ot_requests_create`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `employeeId` | string | yes | Employee id. |
+| `date` | string | yes | Day the overtime starts, YYYY-MM-DD (Asia/Bangkok). · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `start` | string | yes | Start time HH:mm (Asia/Bangkok). · pattern `^([01]\d/2[0-3]):[0-5]\d$` |
+| `end` | string | yes | End time HH:mm. Not later than start = the next day. · pattern `^([01]\d/2[0-3]):[0-5]\d$` |
+| `requestNote` | string | no | Why (optional, at most 200 characters). Stored for the approver; never returned by the API. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/ot-requests" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"employeeId":"emp_123","date":"2026-12-31","start":"example-start","end":"example-end"}'
+```
+
+#### `otRequests.cancel`
+
+**POST /ot-requests/{otRequestId}/cancel** - Cancel an overtime request that is still PENDING. Only the person who filed it, or the employee it belongs to, can cancel; anything else answers 404. A key acts as the shop owner who issued it, so it can cancel what it filed itself. · scope: `hr.time.write` · write · MCP tool: `hr_ot_requests_cancel`
+
+Path parameters: `otRequestId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/ot-requests/otRequest_123/cancel" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `leaves.cancel`
+
+**POST /leaves/{leaveId}/cancel** - Cancel a leave request that is still PENDING, together with its approval request. Only a party to the leave can: the employee it belongs to, or the person who filed it for them; anything else answers 404. When the employee has an own SHARK account and the leave waits in an approval chain, only that employee can cancel it (403 for the filer). A decided leave cannot be cancelled here (409). A key acts as the shop owner who issued it; the owner's own approved leave can be cancelled until the day it starts. · scope: `hr.time.write` · write · MCP tool: `hr_leaves_cancel`
+
+Path parameters: `leaveId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/leaves/leave_123/cancel" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `checklists.start`
+
+**POST /employees/{employeeId}/checklists** - Start the onboarding or offboarding checklist of an employee from the shop's template. Tasks that already exist are left alone (created 0 = it was started before). OFFBOARDING only after the employment has ended. Nobody can start their own. When the shop linked a task board in its HR settings, cards for the tasks are created there. · scope: `hr.time.write` · write · MCP tool: `hr_checklists_start`
+
+Path parameters: `employeeId` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `kind` | enum("ONBOARDING", "OFFBOARDING") | yes | Which checklist. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/employees/employee_123/checklists" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"ONBOARDING"}'
+```
+
+#### `checklistTasks.update`
+
+**PATCH /checklist-tasks/{taskId}** - Tick or untick one onboarding or offboarding checklist task of an employee. Nobody can tick their own checklist. A linked task-board card is not moved. · scope: `hr.time.write` · write · MCP tool: `hr_checklist_tasks_update`
+
+Path parameters: `taskId` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `done` | boolean | yes | true = done, false = not done. |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/hr/checklist-tasks/task_123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"done":true}'
 ```
 
 ### Tool-only operations (not callable over REST)
