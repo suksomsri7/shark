@@ -317,9 +317,11 @@ const HR_LEAVE_SCOPES = [...HR_READ_SCOPES, "hr.leave.request", "hr.leave.decide
 const HR_PAYROLL_READ_SCOPES = [...HR_READ_SCOPES, "hr.payroll.read"] as const; // HR H4.8 ◂
 // HRAPI-0 ▸ ชุดงานเขียน — 🔴 op ที่ "ตัดสินใบลา" ต้องใช้ hr.time.decide ห้ามใช้ hr.leave.decide (คีย์ hr-leave รุ่นเดิมถือ hr.leave.decide
 //   ไว้แค่ยื่นใบลาแทน ⇒ ถ้าใช้คีย์นั้น คีย์เก่าทุกใบจะอนุมัติใบลาได้เอง) · งานเงินเดือน/ไฟล์ = เฉพาะ hr-payroll-manage (ยินยอม + มีวันหมดอายุ) ◂
-const HR_OPERATE_SCOPES = [...HR_LEAVE_SCOPES, "hr.roster.write", "hr.time.write", "hr.time.decide"] as const;
-const HR_ADMIN_SCOPES = [...HR_OPERATE_SCOPES, "hr.employee.write", "hr.settings.write"] as const;
-const HR_PAYROLL_MANAGE_SCOPES = [...HR_PAYROLL_READ_SCOPES, "hr.files.read", "hr.payroll.write", "hr.payroll.pay"] as const;
+const HR_OPERATE_SCOPES = [...HR_LEAVE_SCOPES, "hr.requests.read", "hr.roster.write", "hr.time.write", "hr.time.decide"] as const;
+const HR_ADMIN_SCOPES = [...HR_OPERATE_SCOPES, "hr.settings.read", "hr.employee.write", "hr.settings.write"] as const;
+const HR_PAYROLL_MANAGE_SCOPES = [...HR_PAYROLL_READ_SCOPES, "hr.payrun.read", "hr.files.read", "hr.payroll.write", "hr.payroll.pay"] as const;
+
+//   รอบแก้ (F4): ข้อมูลอ่านชนิดใหม่ใช้ scope ใหม่ (hr.requests.read · hr.settings.read · hr.payrun.read) — ห้ามเติมเข้า hr-read / hr-leave / hr-payroll-read (คีย์ที่ออกไปแล้วจะอ่านได้มากขึ้นเงียบ ๆ) ◂
 
 /**
  * ชุดสำเร็จรูป 5 ชุด — ซ้อนกันเป็นชั้น: read-only ⊂ issue-and-collect ⊂ accountant

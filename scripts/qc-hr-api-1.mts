@@ -9,7 +9,7 @@ import { sweepResidue, sweepTenants } from "./qc-hr-h4.3-lib.mjs";
 const SUITE = "qc-hr-api-1";
 const SLUG_PREFIX = "qc-hr-api1-";
 const CHECKS = `
-S1|C|[pure] the 16 ops: GET · read · rest+tool · hr_ tool names · scope is one of the 3 non-pay read scopes
+S1|C|[pure] the 16 ops: GET · read · rest+tool · hr_ tool names · scopes as ruled · ops on the scopes of already issued keys = the pinned 6
 E1|C|[rest] employees.list status=ENDED = the "removed" loader (paged) · default list and ACTIVE unchanged (no ended) · profile of an ended employee still 404
 G1|C|[rest+tool] every op: REST with a pay key = the screen loader of the OWNER, field by field · person OWNER tool = same loader incl. the texts the screen shows
 G2|C|[tool] MANAGER of branch 1: every list only branch 1 · an employee / unit / leave of branch 2 answers like an unknown id
@@ -17,6 +17,8 @@ G3|C|[tool] MANAGER without the key: no HR notes, no reason for leaving, clock s
 G4|C|[tool] STAFF without rights (also one holding API-only scopes) refused on all 16
 P1|C|[rest+tool] pay-blind key and MANAGER: no satang anywhere, no ADJUSTMENT/CERT · pay key and branch-1 pay viewer see branch-1 money · 1 audit row per answer with money, none without
 N1|C|[rest] other shop · other system · unknown · ended employee ⇒ identical 404 · unknown unit ⇒ 404 · bad dates, both/no day+week, bad cursor ⇒ 422
+L1|C|[rest] keys issued before this ticket (hr-read, hr-payroll-read) gain only the 6 pinned reads · every other new op ⇒ 403 scope_missing
+H1|C|[tool] shared AiRoom: labour cost, OT list and the full inbox refused to a pay viewer · inbox of one non-money type, corrections and settings answered · all answered in the private chat
 K1|C|[rest] key without the scope ⇒ 403 scope_missing on all 16 · issuer no longer OWNER ⇒ 403 forbidden · key of another system never sees these rows
 Q1|C|[rest] requests.list: key sees only the types its scopes cover (rows, counts, partialTypes) · type outside the scope ⇒ 403 · cursor walk = the full list once each
 C1|C|[rest] reports CSV = the file of the export button (time, payroll-month) · tax-month without the national id column · pay-blind OT has no money column · formula names neutralised · audited · pay report needs the pay scope
@@ -42,11 +44,15 @@ const CSV = await mod("@/lib/core/csv");
 
 /** op id → tool · scope */
 const NEW: Record<string, [string, string]> = {
-  "schedule.get": ["hr_schedule_get", "hr.employee.read"], "lifecycle.get": ["hr_lifecycle_get", "hr.employee.read"], "lifecycle.due": ["hr_lifecycle_due", "hr.employee.read"], "lineLink.get": ["hr_line_link_get", "hr.employee.read"],
-  "attendance.recomputeNeeded": ["hr_attendance_recompute_needed", "hr.roster.read"], "corrections.list": ["hr_corrections_list", "hr.roster.read"], "punches.list": ["hr_punches_list", "hr.roster.read"], "workEntries.days": ["hr_work_entries_days", "hr.roster.read"],
-  "labor.get": ["hr_labor_get", "hr.roster.read"], "swaps.list": ["hr_swaps_list", "hr.roster.read"], "leaves.coverage": ["hr_leaves_coverage", "hr.leave.read"], "otRequests.list": ["hr_ot_requests_list", "hr.roster.read"],
-  "requests.list": ["hr_requests_list", "hr.employee.read"], "settings.get": ["hr_settings_get", "hr.employee.read"], "holidays.list": ["hr_holidays_list", "hr.employee.read"], "law.get": ["hr_law_get", "hr.employee.read"],
+  "schedule.get": ["hr_schedule_get", "hr.employee.read"], "lifecycle.get": ["hr_lifecycle_get", "hr.employee.write"], "lifecycle.due": ["hr_lifecycle_due", "hr.employee.write"], "lineLink.get": ["hr_line_link_get", "hr.employee.write"],
+  "attendance.recomputeNeeded": ["hr_attendance_recompute_needed", "hr.roster.read"], "corrections.list": ["hr_corrections_list", "hr.requests.read"], "punches.list": ["hr_punches_list", "hr.roster.read"], "workEntries.days": ["hr_work_entries_days", "hr.roster.read"],
+  "labor.get": ["hr_labor_get", "hr.payrun.read"], "swaps.list": ["hr_swaps_list", "hr.requests.read"], "leaves.coverage": ["hr_leaves_coverage", "hr.leave.read"], "otRequests.list": ["hr_ot_requests_list", "hr.requests.read"],
+  "requests.list": ["hr_requests_list", "hr.requests.read"], "settings.get": ["hr_settings_get", "hr.settings.read"], "holidays.list": ["hr_holidays_list", "hr.employee.read"], "law.get": ["hr_law_get", "hr.settings.read"],
 };
+/** new ops that keys issued earlier may use (same kind of data as before) */
+const OLD_OK = ["schedule.get", "holidays.list", "attendance.recomputeNeeded", "punches.list", "workEntries.days", "leaves.coverage"];
+const ADMIN = [...HR_READ, "hr.requests.read", "hr.settings.read", "hr.employee.write"];
+const FULL = [...ADMIN, "hr.payroll.read", "hr.payrun.read"];
 const tag = tagOf(String(Date.now())) + Math.random().toString(36).slice(2, 5).replace(/\d/g, "q");
 const SLUG = `${SLUG_PREFIX}${Date.now()}${tag}`;
 const fx = makeFixtures(P, coreHash, SLUG);
@@ -139,9 +145,11 @@ async function db(): Promise<void> {
     return { id: k.id as string, raw: k.rawKey as string, scopes, sys };
   };
   type K = Awaited<ReturnType<typeof key>>;
-  const K = { pay: await key("pay", HR_PAY), read: await key("read", HR_READ), emp: await key("emp", ["hr.employee.read"]), ros: await key("ros", ["hr.roster.read"]), lv: await key("lv", ["hr.leave.read"]), noLv: await key("nolv", ["hr.employee.read", "hr.roster.read"]), other: await key("other", HR_PAY, sA2) };
+  // pay = everything · read = every new read scope but no pay scope · old / oldPay = the bundles issued before this ticket · miss[x] = everything except x
+  const miss = Object.fromEntries(await Promise.all([...new Set(Object.values(NEW).map(([, x]) => x))].map(async (x) => [x, await key(`no${x.replace(/\W/g, "")}`, FULL.filter((y) => y !== x))] as const)));
+  const K = { pay: await key("pay", FULL), read: await key("read", ADMIN), old: await key("old", HR_READ), oldPay: await key("oldpay", HR_PAY), noLv: await key("nolv", ADMIN.filter((x) => x !== "hr.leave.read")), other: await key("other", FULL, sA2) };
   // ── doors ──
-  const unlimit = () => P.$executeRawUnsafe(`DELETE FROM "ChatRateBucket" WHERE "key" LIKE 'hr:api:%' AND split_part("key", ':', 4) = ANY($1::text[])`, Object.values(K).map((k) => k.id));
+  const unlimit = () => P.$executeRawUnsafe(`DELETE FROM "ChatRateBucket" WHERE "key" LIKE 'hr:api:%' AND split_part("key", ':', 4) = ANY($1::text[])`, [...Object.values(K), ...Object.values(miss)].map((k) => (k as K).id));
   const rest = async (path: string, k: K, accept = "application/json") => {
     const r: Response = await RT.GET(new Request(`http://x/api/v1/hr${path}`, { headers: { authorization: `Bearer ${k.raw}`, accept } }), { params: Promise.resolve({ path: path.split("?")[0]!.split("/").filter(Boolean) }) });
     const text = await r.text();
@@ -191,7 +199,7 @@ async function db(): Promise<void> {
   // ── S1 ──
   {
     const ops = Object.keys(NEW).map((id) => (REG.HR_OPS as Any[]).find((o) => o.id === id));
-    ck("S1", { all: ops.every(Boolean), shape: ops.every((o) => o.method === "GET" && o.kind === "read" && o.hr.channel === "rest+tool" && !o.hr.person && o.test === SUITE), names: ops.every((o) => o.tool.name === NEW[o.id]![0] && o.action === NEW[o.id]![1]), covered: Object.keys(NEW).every((id) => Q.some(([q]) => q === id)) });
+    ck("S1", { all: ops.every(Boolean), shape: ops.every((o) => o.method === "GET" && o.kind === "read" && o.hr.channel === "rest+tool" && !o.hr.person && o.test === SUITE), names: ops.every((o) => o.tool.name === NEW[o.id]![0] && o.action === NEW[o.id]![1]), pinned: srt(Object.keys(NEW).filter((id) => HR_PAY.includes(NEW[id]![1]))) === srt(OLD_OK), covered: Object.keys(NEW).every((id) => Q.some(([q]) => q === id)) });
   }
   // ── E1 ──
   {
@@ -236,14 +244,15 @@ async function db(): Promise<void> {
     const seen = await all(W.mgrA);
     const has = (id: string) => JSON.stringify(seen[id]).includes(E.e1);
     const hol = seen["holidays.list"].rows as Any[];
-    const e2: [string, Any][] = [["hr_schedule_get", { employeeId: E.e2 }], ["hr_lifecycle_get", { employeeId: E.e2 }], ["hr_line_link_get", { employeeId: E.e2 }], ["hr_punches_list", { employeeId: E.e2, from: "2026-06-01", to: "2026-06-02" }], ["hr_work_entries_days", { employeeId: E.e2, month: "2026-06" }], ["hr_leaves_coverage", { leaveId: lv2 }], ["hr_labor_get", { day: "2026-06-10", unitId: u2 }], ["hr_swaps_list", { unitId: u2 }], ["hr_requests_list", { unitId: u2 }]];
+    const e2: [string, Any][] = [["hr_schedule_get", { employeeId: E.e2 }], ["hr_lifecycle_get", { employeeId: E.e2 }], ["hr_line_link_get", { employeeId: E.e2 }], ["hr_punches_list", { employeeId: E.e2, from: "2026-06-01", to: "2026-06-02" }], ["hr_work_entries_days", { employeeId: E.e2, month: "2026-06" }], ["hr_leaves_coverage", { leaveId: lv2 }], ["hr_swaps_list", { unitId: u2 }], ["hr_requests_list", { unitId: u2 }]];
     const wrong: string[] = [];
     for (const [n, a] of e2) {
       const r = await tool(W.mgrA, n, a);
       const x = await tool(W.mgrA, n, Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v === E.e2 || v === lv2 || v === u2 ? RAND : v])));
       if (!isErr(r) || canon(r) !== canon(x)) wrong.push(`${n}:${JSON.stringify(r).slice(0, 60)}`);
     }
-    ck("G2", { leak: leak.length === 0, own: ["lifecycle.due", "attendance.recomputeNeeded", "corrections.list", "swaps.list", "otRequests.list", "requests.list"].every(has), hol: hol.length === 1 && hol[0].unitId === null, e2: wrong.length === 0, e1: !isErr(await tool(W.mgrA, "hr_punches_list", { employeeId: E.e1, from: "2026-06-01", to: "2026-06-30" })) && !isErr(await tool(W.mgrA, "hr_labor_get", { week: wk })) }, `${leak.slice(0, 3)} ${wrong.slice(0, 3)} ${canon(hol).slice(0, 100)}`);
+    const [lb, lbx] = [await tool(W.payA, "hr_labor_get", { day: "2026-06-10", unitId: u2 }), await tool(W.payA, "hr_labor_get", { day: "2026-06-10", unitId: RAND })];
+    ck("G2", { labor: isErr(lb) && canon(lb) === canon(lbx) && !isErr(await tool(W.payA, "hr_labor_get", { week: wk })) && isErr(await tool(W.mgrA, "hr_labor_get", { week: wk })), leak: leak.length === 0, own: ["lifecycle.due", "attendance.recomputeNeeded", "corrections.list", "swaps.list", "otRequests.list", "requests.list"].every(has), hol: hol.length === 1 && hol[0].unitId === null, e2: wrong.length === 0, e1: !isErr(await tool(W.mgrA, "hr_punches_list", { employeeId: E.e1, from: "2026-06-01", to: "2026-06-30" })) }, `${leak.slice(0, 3)} ${wrong.slice(0, 3)} ${canon(hol).slice(0, 100)}`);
     const [a, b, end, sA_, sH, swm, swh] = [await tool(W.mgrA, "hr_lifecycle_get", { employeeId: E.e1 }), await tool(W.hrA, "hr_lifecycle_get", { employeeId: E.e1 }), await tool(W.mgrA, "hr_lifecycle_get", { employeeId: E.eEnd }), await tool(W.mgrA, "hr_settings_get"), await tool(W.hrA, "hr_settings_get"), await tool(W.mgrA, "hr_swaps_list"), await tool(W.hrA, "hr_swaps_list")];
     ck("G3", { mgr: a.notes === null && a.noteCount === null && a.onboarding?.length === 2, hr: b.notes?.[0]?.title === X.nTitle, off: end.offboard && end.offboard.note === null && end.offboard.reasonCode === null, set: sA_.clockSites === null && sA_.lifecycle === null && sA_.overtime === null && sA_.normalMinutesPerDay > 0, setHr: sH.clockSites?.length === 1 && sH.clock === null && sH.lifecycle !== null, swap: !("reason" in swm.rows[0]) && swh.rows[0].reason === X.swap }, JSON.stringify([a, end, sA_]).slice(0, 300));
     const no: string[] = [];
@@ -259,8 +268,9 @@ async function db(): Promise<void> {
     const n = async () => (await Promise.all(acts.map(audits))).map((x) => x.length);
     const n0 = await n();
     const blind = [];
-    for (const p of paths) blind.push(await rest(p, K.read));
-    const mgr = [await tool(W.mgrA, "hr_ot_requests_list", { from: "2026-06-01", to: "2026-06-30" }), await tool(W.mgrA, "hr_labor_get", { week: wk }), await tool(W.mgrA, "hr_labor_get", { day: "2026-06-10" }), await tool(W.mgrA, "hr_requests_list", { limit: 50 })];
+    for (const p of paths.filter((x) => !x.startsWith("/labor"))) blind.push(await rest(p, K.read));
+    const lab = await rest("/labor?week=2026-06-08", K.read);
+    const mgr = [await tool(W.mgrA, "hr_ot_requests_list", { from: "2026-06-01", to: "2026-06-30" }), await tool(W.mgrA, "hr_requests_list", { limit: 50 })];
     const n1 = await n();
     const see = [];
     for (const p of paths) see.push(await rest(p, K.pay));
@@ -268,7 +278,7 @@ async function db(): Promise<void> {
     const [po, pr] = [await tool(W.payA, "hr_ot_requests_list", { from: "2026-06-01", to: "2026-06-30" }), await tool(W.payA, "hr_requests_list", { type: "ADJUSTMENT" })];
     const last = (await audits("hr.api.ot.read"))[0];
     ck("P1", {
-      key: blind.every((r) => r.st === 200 && !money.test(r.text) && !/ADJUSTMENT|CERT/.test(r.text)), mgr: mgr.every((r) => !isErr(r) && !money.test(JSON.stringify(r)) && !(r.items ?? []).some((x: Any) => ["ADJUSTMENT", "CERT"].includes(x.type))), quiet: canon(n1) === canon(n0),
+      labor: lab.code === "403:scope_missing", key: blind.every((r) => r.st === 200 && !money.test(r.text) && !/ADJUSTMENT|CERT/.test(r.text)), mgr: mgr.every((r) => !isErr(r) && !money.test(JSON.stringify(r)) && !(r.items ?? []).some((x: Any) => ["ADJUSTMENT", "CERT"].includes(x.type))), quiet: canon(n1) === canon(n0),
       pay: see.every((r) => r.st === 200 && money.test(r.text)) && see[3]!.body.data.items.some((x: Any) => x.type === "CERT"), audit: canon(n2) === canon([n1[0]! + 1, n1[1]! + 2, n1[2]! + 1]),
       payA: po.rows.length === 1 && po.rows[0].amountSatang === 37_500 && pr.items.length === 1 && pr.items[0].detail.amountSatang === 123_400, who: last.actorType === "USER" && last.actorId === W.payA.id && !JSON.stringify(last.after).includes("37500"),
     }, `${n0} ${n1} ${n2} ${blind.map((r) => r.code)} ${see.map((r) => `${r.code}${money.test(r.text)}`)} ${JSON.stringify([po, pr]).slice(0, 200)}`);
@@ -294,7 +304,7 @@ async function db(): Promise<void> {
     const scope: string[] = [];
     for (const [id, path] of Q) {
       const need = NEW[id]![1];
-      const k = need === "hr.employee.read" ? K.ros : K.emp;
+      const k = miss[need] as K;
       const r = await rest(path, k);
       const t = await tool(k, NEW[id]![0], Q.find(([q]) => q === id)![2]);
       if (r.code !== "403:scope_missing" || !isErr(t)) scope.push(`${id}=${r.code}`);
@@ -306,6 +316,26 @@ async function db(): Promise<void> {
     for (const [id, path] of Q) { const r = await rest(path, K.pay); if (r.code !== "403:forbidden") dem.push(`${id}=${r.code}`); }
     await P.membership.updateMany({ where: { tenantId: TA, userId: U.owner.id }, data: { role: "OWNER" } });
     ck("K1", { scope: scope.length === 0, other: oth.length === 0, demoted: dem.length === 0 }, `${scope.slice(0, 4)} | ${oth.slice(0, 4)} | ${dem.slice(0, 4)}`);
+  }
+  // ── L1 H1 ──
+  {
+    await unlimit();
+    const bad: string[] = [];
+    for (const [id, path] of Q) for (const k of [K.old, K.oldPay]) {
+      const r = await rest(path, k);
+      if (r.code !== (OLD_OK.includes(id) ? "200" : "403:scope_missing")) bad.push(`${id}=${r.code}`);
+    }
+    ck("L1", { all: bad.length === 0 }, bad.slice(0, 5).join(" "));
+    const actor = AIA.aiMemberActor(TA, W.owner.id, await mem(W.owner));
+    const room = (await P.aiConversation.create({ data: { id: CONV.newConversationId({ tenantId: TA, actor }), tenantId: TA, title: "qc room" } })).id;
+    await P.aiRoom.create({ data: { tenantId: TA, conversationId: room, startedById: W.owner.id, title: "qc room" } });
+    const calls: [string, Any, boolean][] = [["hr_labor_get", { week: wk }, true], ["hr_ot_requests_list", {}, true], ["hr_requests_list", {}, true], ["hr_requests_list", { type: "ADJUSTMENT" }, true], ["hr_requests_list", { type: "SWAP" }, false], ["hr_corrections_list", {}, false], ["hr_settings_get", {}, false], ["hr_law_get", {}, false], ["hr_work_entries_days", { employeeId: E.e1, month: "2026-06" }, false]];
+    const off: string[] = [];
+    for (const [n, a, refused] of calls) {
+      const inRoom = J(await TOOLS.runTool({ tenantId: TA, actor, conversationId: room, systemId: sA }, n, a));
+      if (isErr(inRoom) !== refused || (refused && !/แชทส่วนตัว/.test(inRoom.error)) || isErr(await tool(W.owner, n, a))) off.push(`${n}:${JSON.stringify(inRoom).slice(0, 80)}`);
+    }
+    ck("H1", { all: off.length === 0 }, off.slice(0, 3).join(" | "));
   }
   // ── Q1 ──
   {
@@ -320,7 +350,7 @@ async function db(): Promise<void> {
       if (!(cur = d.nextCursor)) break;
     }
     const kinds = (d: Any) => [...new Set((d.items as Any[]).map((x) => x.type))];
-    const codes = [await rest("/requests", K.emp), await rest("/requests?type=ADJUSTMENT", K.read), await rest("/requests?type=LEAVE", K.noLv)].map((r) => r.code);
+    const codes = [await rest("/requests", K.old), await rest("/requests?type=ADJUSTMENT", K.read), await rest("/requests?type=LEAVE", K.noLv)].map((r) => r.code);
     ck("Q1", {
       full: srt(kinds(full)) === srt(["LEAVE", "OT", "SWAP", "CORRECTION", "ADJUSTMENT", "CERT"]), read: srt(kinds(rd)) === srt(["LEAVE", "OT", "SWAP", "CORRECTION"]) && rd.counts.total === rd.items.length && !("ADJUSTMENT" in rd.counts) && !("CERT" in rd.counts), noLeave: !kinds(nl).includes("LEAVE") && !("LEAVE" in nl.counts),
       walk: walk.length === rd.items.length && canon(walk) === canon(rd.items.map((x: Any) => x.id)), codes: codes.every((c) => c === "403:scope_missing"), own: !full.items.some((x: Any) => x.employeeId === E.eOwn), one: (await rest("/requests?type=OT", K.read)).body.data.items.every((x: Any) => x.type === "OT"),

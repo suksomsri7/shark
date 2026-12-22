@@ -30,14 +30,38 @@ export const hrPersonForbidden = (): ApiError =>
  * HRAPI-0 · มติ R1 — ด่านช่องทางที่เดียวของทุก op (dispatch.ts เรียกก่อนอ่านเนื้อคำขอ · defineHrOp เรียกซ้ำก่อน handler) · null = ผ่าน
  *   คีย์ + ของตัวพนักงานเอง = person_required · คีย์ยิง REST ตรงกับ op ที่ต้องมีคนยืนยัน / คีย์เขียนผ่านเครื่องมือเอง = human_confirmation_required
  */
-export function hrChannelRefusal(op: { kind: string; tool?: { name: string }; hr: Pick<HrOpMeta, "channel" | "person"> }, who: { key: boolean; via: "rest" | "tool" }): ApiError | null {
+export function hrChannelRefusal(op: { kind: string; tool?: { name: string }; hr: Pick<HrOpMeta, "channel" | "person"> }, who: { key: boolean; assistant?: boolean; via: "rest" | "tool" }): ApiError | null {
+  if (who.assistant && op.kind !== "read") return needsHuman(op.tool); // รอบแก้ F1: ผู้ช่วยอ่านได้อย่างเดียว ไม่ว่าเข้ามาทางไหน
   if (!who.key) return null;
   if (op.hr.person) return nothingWritten(new ApiError(403, "person_required", "รายการนี้เป็นของพนักงานแต่ละคน ต้องทำด้วยบัญชีของตัวเองในแอป คีย์ API ทำแทนไม่ได้", "This belongs to an individual employee and needs that person's own account. API keys cannot do it."));
-  if (op.hr.channel === "tool" || (who.via === "tool" && op.kind !== "read"))
-    return nothingWritten(
-      new ApiError(403, "human_confirmation_required", "รายการนี้ต้องมีคนในร้านกดยืนยันในแอปก่อนเสมอ — คีย์ API สั่งตรงไม่ได้ ให้เสนอผ่านเครื่องมือ MCP แทน", "A person in the shop must confirm this in the app. API keys cannot run it directly; propose it with the MCP tool named in hint.", op.tool ? `ใช้เครื่องมือ ${op.tool.name} (MCP /api/v1/mcp)` : undefined),
-    );
+  if (op.hr.channel === "tool" || (who.via === "tool" && op.kind !== "read")) return needsHuman(op.tool);
   return null;
+}
+const needsHuman = (tool?: { name: string }): ApiError =>
+  nothingWritten(
+    new ApiError(403, "human_confirmation_required", "รายการนี้ต้องมีคนในร้านกดยืนยันในแอปก่อนเสมอ — คีย์ API สั่งตรงไม่ได้ ให้เสนอผ่านเครื่องมือ MCP แทน", "A person in the shop must confirm this in the app. API keys cannot run it directly; propose it with the MCP tool named in hint.", tool ? `ใช้เครื่องมือ ${tool.name} (MCP /api/v1/mcp)` : undefined),
+  );
+
+/** บัญชีนี้ไม่ได้ผูกกับพนักงานที่ยังทำงานอยู่ในระบบนี้ (op ของตัวพนักงานเอง) */
+export const hrNotLinked = (): ApiError => hrForbidden("บัญชีนี้ยังไม่ได้ผูกกับพนักงานในระบบงานบุคคลนี้ — ให้ผู้ดูแลผูกบัญชีก่อน", "This account is not linked to a working employee of this HR system.");
+
+/** ขึ้นต้นของ hint ที่เป็นรหัสให้โปรแกรมอ่าน (ไม่ขึ้นการ์ดของคน) */
+export const RESULT_CODE_HINT = "code=";
+const CONFLICT = /(STALE|ALREADY|DUPLICATE|OVERLAP|LOCKED|CLOSED|CHANGED|CONFLICT|POSTED|NOT_DRAFT|NOT_APPROVED|NOT_FINAL|BAD_STATUS|IN_RUN|IN_APPROVAL|DECIDED|BOUND|LATER_RUN|SELF_DECISION|SAME_PERSON|OWN_PAY|RECOMPUTE)/;
+/**
+ * รอบแก้ B4 — บริการคืน `{ ok: false, code?, reason?/note?/message? }` แทนการโยน ⇒ คำปฏิเสธ ไม่ใช่สำเร็จ:
+ *   สถานะ/ชนกัน = 409 state_conflict · อื่น ๆ = 422 unprocessable · NOT_FOUND = 404 เดียวกับ id ที่ไม่มี · FORBIDDEN = 403
+ *   รหัสของบริการอยู่ใน `hint` = "code=<CODE>" (แกนไม่ส่ง details ของงานเขียนออกทาง REST) · **ไม่ติดธง nothingWritten** (บริการบางตัวเขียนบางส่วนก่อนปฏิเสธ) — รู้แน่ว่าไม่ได้เขียน ให้ op โยนเอง
+ */
+export function hrResultRefusal(r: Readonly<Record<string, unknown>>): ApiError {
+  const code = typeof r.code === "string" && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(r.code) ? r.code : "REFUSED";
+  if (/^NOT_FOUND/.test(code)) return hrNotFound();
+  const th = [r.reason, r.note, r.message].find((x): x is string => typeof x === "string" && /[\u0e00-\u0e7f]/.test(x))?.slice(0, 500) ?? "ระบบงานบุคคลไม่รับรายการนี้ — เปิดหน้าจอของงานนี้เพื่อดูสาเหตุ";
+  const hint = `${RESULT_CODE_HINT}${code}`;
+  if (/^(FORBIDDEN|PERMISSION_DENIED)$/.test(code)) return new ApiError(403, "forbidden", th, "The HR system does not allow this for the acting person. See hint.", hint);
+  return CONFLICT.test(code.toUpperCase())
+    ? new ApiError(409, "state_conflict", th, "The record is not in a state that allows this. See message_th and hint.", hint)
+    : new ApiError(422, "unprocessable", th, "The HR system refused this. See message_th and hint.", hint);
 }
 
 /** ค่าที่ส่งมาใช้ไม่ได้ (ตรวจใน handler — คู่กับ 422 validation ของ zod) */

@@ -69,7 +69,7 @@ import {
 // CRM C1.10 ▸ kind `crm.*` เดินผ่านทะเบียน op ของ REST CRM (สะพานอยู่ในโมดูล `crm/api/tools.ts`) ◂
 // POS P3.9 ▸ R1 R3 R4 R5: kind `pos.*` + void_sale (เดิม) + pos_draft_po เดินผ่านสะพานในโมดูล (`pos/api/tools.ts`) · ด่าน R3 ของ pos_create_sale ◂
 import { assertLegacySaleAllowed, dispatchPosKind, isPosKind, posDestructiveKinds, posKindAccess } from "@/lib/modules/pos/api/tools";
-import { dispatchHrOpKind, hrDestructiveKinds, hrKindAccess, hrKindAnyOf, hrOpPreClaim, isHrOpKind } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ▸ kind `hr.*` จากทะเบียน op ของ HR ◂
+import { dispatchHrOpKind, hrDestructiveKinds, hrKindAccess, hrKindAnyOf, hrOpPreClaim, isHrOpKind, isHrSelfKind } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ▸ kind `hr.*` จากทะเบียน op ของ HR ◂
 import * as scheduledSvc from "./scheduled";
 import { AVAILABLE_FEATURE, systemDef } from "@/lib/systems";
 import { fenceOf, isFenceAckNeeded, type FenceWarning } from "./account-fence"; // ACC T7.6 ◂
@@ -637,6 +637,8 @@ export async function runKind(
  *   kind อื่น = `assertCan(m, access)` เดิมทุกไบต์ · ไม่ผ่าน = ForbiddenError ของคีย์แรก ◂
  */
 function assertKindAccess(m: MembershipCtx, kind: string, access: { module: string; action: string }): void {
+  // HRAPI-0 รอบแก้ (B5) ▸ งานของตัวพนักงานเองไม่มีคีย์ RBAC — ด่านจริง (ผู้ขอคนเดิม + บัญชีผูกกับพนักงาน) = hrOpPreClaim/dispatchHrOpKind ◂
+  if (isHrSelfKind(kind)) return;
   const keys = kindAccessKeysOf(kind);
   if (keys.length > 1 && keys.some((q) => evaluate(m, q))) return;
   assertCan(m, access);

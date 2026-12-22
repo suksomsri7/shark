@@ -9,7 +9,7 @@ import { askedUnit, ctxOf, seeOf } from "../read-scope";
 import { serializeRequest, serializeRequestCounts } from "../serialize-read";
 import { INBOX_PAGE_MAX, INBOX_TYPES, type InboxType } from "../../inbox-shared";
 
-const TYPE_SCOPE: Record<InboxType, string> = { LEAVE: "hr.leave.read", OT: "hr.roster.read", SWAP: "hr.roster.read", CORRECTION: "hr.roster.read", ADJUSTMENT: "hr.payroll.read", CERT: "hr.payroll.read" };
+const TYPE_SCOPE: Record<InboxType, string> = { LEAVE: "hr.leave.read", OT: "hr.requests.read", SWAP: "hr.requests.read", CORRECTION: "hr.requests.read", ADJUSTMENT: "hr.payrun.read", CERT: "hr.payrun.read" };
 /** ผลของเครื่องมือจำกัด 8 KB — หน้าเล็กพอที่ปกติไม่ถูกตัดท้าย (ถูกตัดแล้วใช้ nextCursor = ข้ามรายการ) */
 const TOOL_PAGE = 10;
 
@@ -18,11 +18,11 @@ const list = defineHrOp({
   method: "GET",
   path: "/requests",
   kind: "read",
-  action: "hr.employee.read",
-  summary: "The approval inbox: every request waiting for a decision, oldest first, with counts per type, its details and its effect. Keys see LEAVE with hr.leave.read, OT, SWAP and CORRECTION with hr.roster.read, ADJUSTMENT (money, audited) and CERT with hr.payroll.read. blocker says why the viewer cannot decide it (CHAIN, FILED_BY_YOU, NO_RIGHT). The viewer's own requests are left out. Reasons and notes are never returned to API keys. Page with cursor = nextCursor; partialTypes lists types with over 500 waiting.",
+  action: "hr.requests.read",
+  summary: "The approval inbox: every request waiting for a decision, oldest first, with counts per type, its details and its effect. Keys see OT, SWAP and CORRECTION, LEAVE with hr.leave.read, and ADJUSTMENT (money, audited) and CERT with hr.payrun.read. blocker says why the viewer cannot decide it (CHAIN, FILED_BY_YOU, NO_RIGHT). The viewer's own requests are left out. Reasons and notes are never returned to API keys. Page with cursor = nextCursor; partialTypes lists types with over 500 waiting.",
   label: "คำขอรออนุมัติ",
-  tool: { name: "hr_requests_list", skill: "hr_time", hint: "Returns 10 per call by default. When the answer says truncated: true, ask again with a smaller limit instead of using nextCursor." },
-  hr: { personKeys: ["hr.leave.read", "hr.leave.decide", "hr.payadjust.approve", "hr.employee.create", "hr.payroll.read"] },
+  tool: { name: "hr_requests_list", skill: "hr_time", hint: "Returns 10 per call by default. When the answer says truncated: true, ask again with a smaller limit instead of using nextCursor. In a shared chat room send type (not ADJUSTMENT)." },
+  hr: { personKeys: ["hr.leave.read", "hr.leave.decide", "hr.payadjust.approve", "hr.employee.create", "hr.payroll.read"], money: ({ actor, input }) => hrCan(actor, "hr.payrun.read") && (input.type === undefined || input.type === "ADJUSTMENT"), exposes: ["reason", "note"] },
   test: "qc-hr-api-1",
   input: z
     .object({
@@ -37,14 +37,13 @@ const list = defineHrOp({
     const viewer = await hrOpViewer(actor);
     const key = actor.kind === "apikey";
     const types = key ? INBOX_TYPES.filter((t) => hrCan(actor, TYPE_SCOPE[t])) : [...INBOX_TYPES];
-    if (!types.length) throw hrScopeMissing(TYPE_SCOPE.LEAVE);
     if (input.type && !types.includes(input.type)) throw hrScopeMissing(TYPE_SCOPE[input.type]);
     const unitId = await askedUnit(actor, viewer, input.unitId);
     // โหลดตอนเรียก: inbox.ts ลาก payslip.ts → `@/lib/env` (fitness F10)
     const { listInbox } = await import("../../inbox");
     const r = await listInbox(ctxOf(actor), viewer, { type: input.type, unitId, minAgeDays: input.minAgeDays, take: input.limit ?? (hrActorVia(actor) === "tool" ? TOOL_PAGE : INBOX_PAGE_MAX), cursor: input.cursor, ...(key ? { types } : {}) });
     if (!r) throw hrNotFound();
-    const see = seeOf(actor);
+    const see = { ...seeOf(actor), pay: hrCan(actor, "hr.payrun.read") };
     const items = r.items.map((x) => serializeRequest(x, see));
     const money = r.items.filter((x) => x.type === "ADJUSTMENT").length;
     if (money) await auditPayRead(actor, "hr.api.requests.read", "HrPayAdjustment", "inbox", { count: money, unitId });

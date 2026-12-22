@@ -51,10 +51,11 @@ const corrections = defineHrOp({
   method: "GET",
   path: "/corrections",
   kind: "read",
-  action: "hr.roster.read",
+  action: "hr.requests.read",
   summary: "Time correction requests, newest first (at most 200, then truncated: true): which clock row to ADD, CHANGE or VOID, old and proposed time (ISO UTC), status, POS shifts of that day as evidence and how often the employee asked this month. Reasons are never returned to API keys.",
   label: "คำขอแก้เวลา",
   tool: { name: "hr_corrections_list", skill: "hr_time", hint: "Send status PENDING for the ones waiting for a decision." },
+  hr: { personKeys: ["hr.employee.create"], exposes: ["reason"] },
   test: TEST,
   input: z.object({ status: DECISION.optional().describe("Only this status. Default all."), employeeId: ID.optional().describe("Only this employee.") }).strict(),
   async handler({ actor, input }) {
@@ -103,7 +104,7 @@ const workEntries = defineHrOp({
   summary: "Work entries of one working employee for one month, as payroll will read them: per day the class, status, minutes by kind (work, overtime, holiday, leave, absent, late), leave days and review flags, plus the state of the month (MISSING, OUTDATED, REVIEW, CURRENT, FROZEN). Empty until the shop pulls the entries. Minutes only, no money.",
   label: "ชั่วโมงทำงานรายเดือน",
   tool: { name: "hr_work_entries_days", skill: "hr_time" },
-  hr: { personKeys: ["hr.roster.read", "hr.payroll.read"] },
+  hr: { personKeys: ["hr.roster.read", "hr.payroll.read"], money: false },
   test: TEST,
   input: z.object({ employeeId: ID.describe("Employee id (from GET /employees)."), month: HR_MONTH.describe("YYYY-MM (Asia/Bangkok).") }).strict(),
   async handler({ actor, input }) {
@@ -123,11 +124,11 @@ const labor = defineHrOp({
   path: "/labor",
   kind: "read",
   rate: "report",
-  action: "hr.roster.read",
-  summary: "Staffing and labour cost of the roster, drafts included, for one day (hour by hour) or one week (per day): people scheduled against people needed from the sales forecast and, only with hr.payroll.read, estimated labour cost, sales and percent of sales (tenths of a percent, target too). Send day or week. No pay per person. Answers with money are audited.",
+  action: "hr.payrun.read",
+  summary: "Staffing and labour cost of the roster, drafts included, for one day (hour by hour) or one week (per day): people scheduled against people needed from the sales forecast, estimated labour cost, sales and percent of sales (tenths of a percent, target too). Send day or week. No pay per person. Every answer is audited.",
   label: "ค่าแรงและความต้องการคนของตารางกะ",
   tool: { name: "hr_labor_get", skill: "hr_time", hint: "For a plain labour percent of a day or month a person can use hr_labor_percent." },
-  hr: { personKeys: ["hr.roster.read", "hr.payroll.read"] },
+  hr: { money: true },
   test: TEST,
   input: z
     .object({
@@ -140,7 +141,7 @@ const labor = defineHrOp({
   async handler({ actor, input }) {
     const ctx = ctxOf(actor);
     const viewer = await hrOpViewer(actor);
-    const see = seeOf(actor);
+    const see = { ...seeOf(actor), pay: true }; // scope/ด่านของ op นี้ = ผู้ดูเงินเดือนอยู่แล้ว · ค่าจ้างนอกขอบเขตของคนถูกตัดที่ labor.ts
     const unitId = await askedUnit(actor, viewer, input.unitId);
     const r = input.day ? await laborDay(ctx, viewer, { unitId, day: input.day }, { drafts: true }) : await laborWeek(ctx, viewer, { unitId, week: mondayOf(input.week) });
     if (!r.ok) {
@@ -148,7 +149,7 @@ const labor = defineHrOp({
       throw hrUnprocessable(r.reason);
     }
     const out = "week" in r ? serializeLaborWeek(r, see) : serializeLaborDay(r, see);
-    if (out.money) await auditPayRead(actor, "hr.api.labor.read", "HrLabor", unitId ?? "all", { day: input.day ?? null, week: "week" in r ? r.week : null, unitId });
+    await auditPayRead(actor, "hr.api.labor.read", "HrLabor", unitId ?? "all", { day: input.day ?? null, week: "week" in r ? r.week : null, unitId });
     return out;
   },
 });
@@ -158,10 +159,11 @@ const swaps = defineHrOp({
   method: "GET",
   path: "/swaps",
   kind: "read",
-  action: "hr.roster.read",
+  action: "hr.requests.read",
   summary: "Shift swap requests, open ones first, then newest (at most 500, then truncated: true): who asks whom, the shifts on both sides and the status (AWAITING_PEER, PENDING, APPROVED, REJECTED, CANCELLED). Reasons are never returned to API keys.",
   label: "คำขอสลับกะ",
   tool: { name: "hr_swaps_list", skill: "hr_time", hint: "PENDING means a manager must decide; AWAITING_PEER means the other employee has not answered yet." },
+  hr: { personKeys: ["hr.employee.create"], exposes: ["reason"] },
   test: TEST,
   input: z.object({ status: z.enum(["AWAITING_PEER", "PENDING", "APPROVED", "REJECTED", "CANCELLED"]).optional().describe("Only this status. Default all."), unitId: ID.optional().describe("Only swaps of a shift of this branch.") }).strict(),
   async handler({ actor, input }) {
@@ -199,11 +201,12 @@ const otRequests = defineHrOp({
   method: "GET",
   path: "/ot-requests",
   kind: "read",
-  action: "hr.roster.read",
+  action: "hr.requests.read",
   summary: "Overtime requests by work date, newest first (at most 500, then truncated: true): time, minutes asked and paid, multiplier (basis points), day class, weekly-limit warning and status. Default dates: 35 days back to 31 days ahead. Money (satang) only with hr.payroll.read, and such answers are audited. Reasons are never returned to API keys.",
   label: "คำขอ OT",
   tool: { name: "hr_ot_requests_list", skill: "hr_time" },
-  hr: { personKeys: ["hr.payadjust.approve", "hr.payroll.read"] },
+  // ผู้จัดการผ่านทาง hr.employee.create (ตัวอ่านตัดสินซ้ำ) · ยอดเงินออกเฉพาะผู้ดูเงินเดือน ⇒ คนนั้นใช้ได้เฉพาะแชทส่วนตัว
+  hr: { personKeys: ["hr.employee.create", "hr.payadjust.approve", "hr.payroll.read"], money: ({ actor }) => hrCan(actor, "hr.payroll.read"), exposes: ["reason"] },
   test: TEST,
   input: z
     .object({

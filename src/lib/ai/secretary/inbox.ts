@@ -46,7 +46,7 @@ const SUMMARY_MAX = 200;
 const SIGHT_BATCH = 8; // ตรวจการมองเห็นทีละ 8 ห้อง (ไม่แย่ง pool)
 
 /** ปิดเบอร์/อีเมลในข้อความ (ตัวปิดล้ม = ปิดแบบหยาบไว้ก่อน) */
-function maskSummary(raw: unknown): string {
+function maskSummary(raw: unknown, max = SUMMARY_MAX): string {
   const s = String(raw ?? "");
   let out = s;
   try {
@@ -55,8 +55,10 @@ function maskSummary(raw: unknown): string {
   } catch {
     out = s.replace(/\S+@\S+/g, "***").replace(/\+?\d[\d\s.-]{7,}\d/g, "***");
   }
-  return out.slice(0, SUMMARY_MAX);
+  return out.slice(0, max);
 }
+/** HRAPI-0 รอบแก้ (B3) ▸ การ์ดของ kind `hr.*` = ทุกช่องที่จะเขียน (≤ 1,500 ตัว · hr/api/card.ts) — กล่องนี้กดอนุมัติได้เลย จึงห้ามตัดเงียบ · kind อื่นคงเดิม ◂ */
+const summaryMaxOf = (kind: string): number => (kind.startsWith("hr.") ? 2000 : SUMMARY_MAX);
 
 type Tenancy = { tenantId: string; tenantName: string; m: MembershipCtx };
 
@@ -143,7 +145,7 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
       id: p.id,
       roomId,
       conversationId: p.conversationId,
-      summary: maskSummary(p.summary),
+      summary: maskSummary(p.summary, summaryMaxOf(p.kind)),
       kind: p.kind,
       risk: p.risk,
       createdAt: p.createdAt,

@@ -32,6 +32,8 @@ API at all: tell the user to do them in the SHARK HR app.
   `hr-payroll-manage` (payroll proposals). The payroll bundles need the
   owner's consent that pay data will leave SHARK. `references/endpoints.md`
   lists what exists today; a bundle may be wider than the current operations.
+  `hr-operate`, `hr-admin` and `hr-payroll-manage` are not offered on the
+  issuing screen yet.
 - Every HR key is bound to one HR system, so you never need `X-Shark-System`.
   The HR API accepts no other key, whatever scopes it carries: a shop-wide key
   gets 400 `system_required` without `X-Shark-System` and 403 `scope_missing`

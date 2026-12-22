@@ -1,5 +1,6 @@
 // ops/people-read.ts — ตารางประจำ · วงจรพนักงาน · แผง "ต้องจัดการ" · สถานะผูก LINE (HRAPI-1 · แถว E6 E7 E8 E9)
 //   ตัวอ่านเดียวกับหน้าโปรไฟล์/ทะเบียน · ผู้ดู = hrOpViewer (คีย์ = เจ้าของร้านผู้ออก) ⇒ คำตอบต้องผ่าน serialize-read.ts เสมอ
+//   วงจรพนักงาน + LINE ใช้ scope ผู้ดูแลทะเบียน (hr.employee.write): หน้าจอเปิดให้ผู้ถือ hr.employee.create เท่านั้น และคีย์รุ่นเดิมต้องไม่ได้ข้อมูลชนิดใหม่
 //   บันทึก/เหตุผลสิ้นสุดการจ้างเป็นข้อมูลลับ: คีย์ได้แค่จำนวน · คนได้เท่าที่หน้าจอแสดง (ผู้จัดการที่ไม่มีคีย์ไม่เห็น — lifecycle.ts ตัดสิน)
 import { z } from "zod";
 import { withExtra } from "@/lib/api/respond";
@@ -39,11 +40,11 @@ const lifecycle = defineHrOp({
   method: "GET",
   path: "/employees/{employeeId}/lifecycle",
   kind: "read",
-  action: "hr.employee.read",
+  action: "hr.employee.write",
   summary: "Employment lifecycle of one employee, former employees included: status, start, probation and contract dates, end of employment, onboarding and offboarding checklists and the number of HR notes. Note texts, scores and the reason for leaving are never returned to API keys. Checklists are null for the key issuer's own record.",
   label: "วงจรพนักงาน",
   tool: { name: "hr_lifecycle_get", skill: "hr", hint: "HR notes in the answer are private: use them only to answer the asker, never repeat them to others." },
-  hr: { personKeys: ["hr.employee.create"] },
+  hr: { personKeys: ["hr.employee.create"], exposes: ["note", "notes"] },
   test: TEST,
   input: NONE,
   async handler({ actor, params }) {
@@ -62,7 +63,7 @@ const due = defineHrOp({
   method: "GET",
   path: "/lifecycle/due",
   kind: "read",
-  action: "hr.employee.read",
+  action: "hr.employee.write",
   summary: "The staff to-do panel: probation (PROBATION_END) and contract (CONTRACT_END) dates that are close or past, and open onboarding (ONBOARDING_OPEN) or offboarding (OFFBOARDING_OPEN) checklists with the number of open tasks. The viewer's own record is left out. truncated: true at 200 rows.",
   label: "พนักงานที่ต้องจัดการ",
   tool: { name: "hr_lifecycle_due", skill: "hr" },
@@ -82,7 +83,7 @@ const lineLink = defineHrOp({
   method: "GET",
   path: "/employees/{employeeId}/line",
   kind: "read",
-  action: "hr.employee.read",
+  action: "hr.employee.write",
   summary: "Whether a working employee linked a LINE account for staff messages: ACTIVE (with linkedAt), PENDING or NONE. The LINE account itself is never returned.",
   label: "สถานะผูก LINE ของพนักงาน",
   tool: { name: "hr_line_link_get", skill: "hr" },

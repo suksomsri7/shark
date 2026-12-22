@@ -20,14 +20,15 @@ import { listHolidays } from "../../settings";
 import { getNormalMinutesPerDay } from "../../work-entries";
 
 const TEST = "qc-hr-api-1";
-const PAGE = { personKeys: ["hr.employee.create"] };
+/** money: false = ช่อง …Satang ที่นี่เป็นเป้ายอดขายต่อชั่วโมงแรงงานและค่าคงที่ของกฎหมาย ไม่ใช่ค่าจ้างของใคร */
+const PAGE = { personKeys: ["hr.employee.create"], money: false };
 
 const settings = defineHrOp({
   id: "settings.get",
   method: "GET",
   path: "/settings",
   kind: "read",
-  action: "hr.employee.read",
+  action: "hr.settings.read",
   summary: "HR settings of the shop: normal minutes per day, clock-in window and clock sites (whether a position is set, never the coordinates), attendance and overtime rules, late and absence deduction rule, labour cost target, LINE staff messages (staffMessaging) and the employee lifecycle rules. A part the viewer cannot see on the settings screen is null. Shifts, leave types and holidays have their own operations; payroll, bank and filing settings are not included.",
   label: "ค่าตั้งงานบุคคล",
   tool: { name: "hr_settings_get", skill: "hr_settings" },
@@ -78,7 +79,7 @@ const law = defineHrOp({
   method: "GET",
   path: "/law",
   kind: "read",
-  action: "hr.employee.read",
+  action: "hr.settings.read",
   summary: "The statutory tables payroll uses, kept by SHARK for every shop: social security, income tax brackets, tax deductions, overtime and minimum wage, with effective date, status and which row is in force today. Rates are basis points, amounts satang. pendingSignOff: true means a needed table has no approved row yet.",
   label: "ตารางกฎหมายเงินเดือน",
   tool: { name: "hr_law_get", skill: "hr_settings", hint: "Read-only reference, not legal advice." },

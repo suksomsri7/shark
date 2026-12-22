@@ -46,8 +46,10 @@ export function isPersonalKey(k: string): boolean {
 export const FREE_TEXT_KEYS = new Set(
   ["q", "query", "search", "keyword", "keywords", "body", "bodyHtml", "content", "contentContains", "message", "text", "details", "detail", "summary", "title", "subject", "description", "memo", "comment", "question", "instruction"].map((k) => k.toLowerCase()),
 );
+/** HRAPI-0 รอบแก้ (F3) ▸ เหตุผล/หมายเหตุ/อาการ (ใบลา · แก้เวลา · โอที · พ้นสภาพ …) อาจเป็นเรื่องสุขภาพ — เก็บแค่ความยาว ◂ */
+const REASON_RE = /(reason|remarks?|symptoms?|comments?)$/i;
 export function isFreeTextKey(k: string): boolean {
-  return FREE_TEXT_KEYS.has(String(k ?? "").toLowerCase());
+  return FREE_TEXT_KEYS.has(String(k ?? "").toLowerCase()) || REASON_RE.test(String(k ?? "")); // HRAPI-0 รอบแก้ (F3) ◂
 }
 /** ป้ายแทนเนื้อข้อความอิสระ */
 export const textMarker = (s: string) => `[ข้อความ ${[...s].length} ตัว]`;
