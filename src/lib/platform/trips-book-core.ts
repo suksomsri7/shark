@@ -443,6 +443,13 @@ export type BookLaSlotState = "OPEN" | "FULL" | "CLOSED";
 export type BookLaDepartureVM = { token: string | null; date: string; endDate: string; timeText: string; optionName: BookText; state: BookLaSlotState; freeCabins: number };
 export type BookLiveaboardVM = {
   shop: BookShopInfo;
+  /** TRIPS L1.5b1 ▸ ช่องแสดงผลอ่านอย่างเดียว: ตราสินค้า · ภาษา · เนื้อหาที่เผยแพร่ (ชุดเดียวกับหน้าทัวร์) · เขตเวลาของร้าน (ส่วนต่างคิด ณ เวลาออกของรอบที่เลือก) ◂ */
+  brand: BookBrandVM;
+  locale: BookLocale;
+  product: { slug: string; title: BookText; summary: BookText; itinerary: BookText; includes: BookText; meeting: BookText };
+  tz: { name: string; offsetMin: number };
+  /** เงื่อนไขยกเลิกของรอบที่เลือก (จากใบเสนอที่คิดราคาในผัง) · ยังไม่เลือกรอบ/คิดใบเสนอไม่ได้ ⇒ [] (จอซ่อนทั้งส่วน) */
+  cancelRows: BookCancelRow[];
   month: string;
   departures: BookLaDepartureVM[];
   /** รอบที่เลือก (`d` + `t` · กติกาเดียวกับ quoteBookSelection) — ไม่มี `d` ⇒ null · state CLOSED ⇒ ทุกเคบิน UNAVAILABLE (ใช้ตัวนี้ ไม่ใช่หาในรายการรอบ: `m` อาจคนละเดือนกับ `d`) */

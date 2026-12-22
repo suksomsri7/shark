@@ -54,8 +54,9 @@ import {
   type BookDepartureRow,
   type BookReservationRow,
 } from "@/lib/modules/trips/public";
-import { bookBrandOf, bookCabinRef, bookFullOf, bookLinkOf, bookMiss, bookPublicRef, bookSaleState, bookSlotToken, bookVisibleLiveaboard, bookVisibleProduct, resolveBookShop, resolveBookStaff, type BookShop } from "./trips-public";
-import { BOOK_CODE_RE, BOOK_LIMITER_DOWN_RETRY_SEC, BOOK_READ_LIMIT, BOOK_SLOT_TOKEN_RE, bookLocaleOf, cancelRowsOf, isBookYmd, type BookBrandVM, type BookLocale, type BookText } from "./trips-public-core";
+import { localize, type I18nText } from "@/lib/modules/trips/products-core"; // TRIPS L1.5b1 ▸ ไฟล์บริสุทธิ์ (ตัวเลือกภาษาเดียวกับหน้าทัวร์) ◂
+import { bookBrandOf, bookCabinRef, bookFullOf, bookLinkOf, bookMiss, bookPublicRef, bookSaleState, bookSlotToken, bookVisibleLiveaboard, bookVisibleProduct, offsetMinOf, resolveBookShop, resolveBookStaff, type BookShop } from "./trips-public";
+import { BOOK_CODE_RE, BOOK_LIMITER_DOWN_RETRY_SEC, BOOK_READ_LIMIT, BOOK_SLOT_TOKEN_RE, bookLocaleOf, cancelRowsOf, isBookYmd, type BookBrandVM, type BookCancelRow, type BookLocale, type BookText } from "./trips-public-core";
 import {
   BOOK_BASKET_TOKEN_RE,
   BOOK_CABIN_MAX, // TRIPS L1.5a1b ◂
@@ -809,7 +810,7 @@ async function laCabinsOf(o: Opened, unitId: string, departureId: string, refs: 
 }
 
 // ═══════════════ TRIPS L1.5a2 ▸ ผังเคบินที่ลูกค้าเห็น + ราคาต่อประเภทเคบิน (ใบ L1.5 §2.6 · Q2 · §5) ◂ ═══════════════
-type LaMap = { cabins: BookCabinVM[]; cabinTypes: BookCabinTypeVM[]; left: number; rows: BookCabinRow[] };
+type LaMap = { cabins: BookCabinVM[]; cabinTypes: BookCabinTypeVM[]; left: number; rows: BookCabinRow[]; cancelRows: BookCancelRow[] };
 /** เคบินว่างที่ลูกค้าเห็น (นิยามเดียวของผัง · ตรงกับ freeCabins ของ loadBookBerthRange): มีเตียงหลัก + ไม่มีเตียงหลักที่ร้านปิด + เตียงหลักทุกเตียง FREE */
 const laFree = (r: BookCabinRow): boolean => r.main > 0 && !r.closed && !r.busy;
 const laLine = (r: BookCabinRow): BookCabinLineVM => ({ code: r.code, deck: r.deck, typeName: r.typeName });
@@ -853,6 +854,7 @@ async function laMapOf(o: Opened, ctx: QuoteCtx, base: { unitId: string; product
   };
   const types: BookCabinTypeVM[] = [];
   const cabinPrice = new Map<string, number | null>();
+  let ladder: Priced["cancelLadder"] = []; // L1.5b1: เงื่อนไขยกเลิกของใบเสนอแรกที่คิดได้ (ตารางผูกสินค้า/รอบ ไม่ผูกประเภทเคบิน)
   for (const t of typeIds) {
     const own = rows.filter((r) => r.cabinTypeId === t);
     const rates: BookCabinRateVM[] = [];
@@ -865,6 +867,7 @@ async function laMapOf(o: Opened, ctx: QuoteCtx, base: { unitId: string; product
       }
       const lead = active.find((p) => p.code === "ADULT" && full.has(p.id)) ?? active.find((p) => full.has(p.id)) ?? null; // r1 m-5: ผู้ใหญ่ก่อนเสมอ
       const leadQuote = lead ? (full.get(lead.id) ?? null) : null;
+      if (leadQuote && !ladder.length) ladder = leadQuote.cancelLadder;
       const pax: BookOptionsVM["pax"] = [];
       for (const p of active) {
         const v = p.seat ? (full.get(p.id) ?? null) : lead ? await q(t, [{ paxTypeId: lead.id, qty: n }, { paxTypeId: p.id, qty: 1 }]) : null;
@@ -890,7 +893,7 @@ async function laMapOf(o: Opened, ctx: QuoteCtx, base: { unitId: string; product
     state: free(r) ? "FREE" : "UNAVAILABLE",
     cabinSatang: cabinPrice.get(`${r.cabinTypeId}:${r.main}`) ?? null,
   }));
-  return { cabins, cabinTypes: types, left: cabins.filter((c) => c.state === "FREE").length, rows };
+  return { cabins, cabinTypes: types, left: cabins.filter((c) => c.state === "FREE").length, rows, cancelRows: cancelRowsOf(ladder) };
 }
 /** r1 m-1: สถานะของรอบที่เลือก (นิยามเดียวกับ laDeparturesOf) */
 const laSlotState = (slot: BookDaySlot, left: number): BookLaSlotState => (slot.saleBlock !== null ? "CLOSED" : left > 0 ? "OPEN" : "FULL");
@@ -923,6 +926,20 @@ async function laQuoteOf(o: OpenedProduct, ctx: QuoteCtx, q: unknown, at: { date
  * + ผังเคบินของรอบที่เลือก (`d` + `t` · กติกาเลือกรอบเดียวกับ quoteBookSelection) — ด่านเดียวกับ quoteBookSelection ทางเรือ (ร้าน/สินค้า/ถังอ่าน/ปุ่มจอง/เวลาถือ)
  * ไม่มี id ภายใน · ไม่มีจำนวนเตียง/เหตุไม่ว่าง/ผู้ถือ/เวลา · ทัวร์/สินค้าที่มองไม่เห็น ⇒ NOT_FOUND รูปเดียว (ตัวหาเรือ)
  */
+/**
+ * TRIPS L1.5b1 ▸ เนื้อหาที่เผยแพร่ของสินค้าเรือ — ช่อง/ตัวเลือกภาษาชุดเดียวกับหน้าทัวร์ (loadPublicProduct: title · body.summary/itinerary/includes · meetingPoint.text)
+ * อ่านด้วยเงื่อนไขมองเห็นชุดเดิม (ACTIVE + LIVEABOARD + ร้าน/หน่วยนี้) อีกครั้ง · ไม่พบ ⇒ null · คำสั่งเดียว ◂
+ */
+async function laContentOf(o: OpenedProduct, locale: BookLocale): Promise<BookLiveaboardVM["product"] | null> {
+  const p = await prisma.tripProduct.findFirst({ where: { id: o.productId, tenantId: o.shop.tenantId, unitId: o.unit.id, status: "ACTIVE", productType: "LIVEABOARD" }, select: { slug: true, title: true, body: true, meetingPoint: true } });
+  if (!p) return null;
+  const text = (v: unknown): BookText => {
+    const l = localize(isRec(v) ? (v as I18nText) : null, locale);
+    return { text: l.text, fallback: l.fallback };
+  };
+  const part = (v: unknown, k: string): BookText => text(isRec(v) ? v[k] : null);
+  return { slug: p.slug, title: text(p.title), summary: part(p.body, "summary"), itinerary: part(p.body, "itinerary"), includes: part(p.body, "includes"), meeting: part(p.meetingPoint, "text") };
+}
 export type BookLiveaboardResult = { ok: true; vm: BookLiveaboardVM } | BookFail;
 export async function loadBookLiveaboardVM(input: { shop: unknown; productSlug: unknown; query?: unknown; acceptLanguage?: unknown; clientKey: unknown }, opts?: BookFlowOpts): Promise<BookLiveaboardResult> {
   try {
@@ -940,8 +957,9 @@ export async function loadBookLiveaboardVM(input: { shop: unknown; productSlug: 
     const ref = { tenantId: o.shop.tenantId, unitId: o.unit.id, productId: o.productId, tz: o.unit.tz };
     const range = await loadBookBerthRange(ref, `${month}-01`, laMonthEnd(month), { now: o.now, locale });
     if (!range) return fail("UNAVAILABLE");
-    const { info } = await shopInfoOf(o.shop, o.unit.id, o.now);
-    const vm: BookLiveaboardVM = { shop: info, month, departures: laDeparturesOf(o.shop.tenantId, range), slot: null, cabins: [], cabinTypes: [], left: 0, maxSeats: BOOK_MAX_SEATS };
+    const [{ info }, brand, product] = await Promise.all([shopInfoOf(o.shop, o.unit.id, o.now), bookBrandOf(o.shop), laContentOf(o, locale)]);
+    if (!product) return NOT_FOUND();
+    const vm: BookLiveaboardVM = { shop: info, brand, locale, product, tz: { name: o.unit.tz, offsetMin: offsetMinOf(o.unit.tz, o.now) }, cancelRows: [], month, departures: laDeparturesOf(o.shop.tenantId, range), slot: null, cabins: [], cabinTypes: [], left: 0, maxSeats: BOOK_MAX_SEATS };
     if (d === null) return { ok: true, vm };
     const day = await loadBookDay(ref, d, { now: o.now, locale, berthOnly: true, freeCabins: true });
     if (!day) return fail("UNAVAILABLE");
@@ -949,7 +967,7 @@ export async function loadBookLiveaboardVM(input: { shop: unknown; productSlug: 
     if (!chosen) return fail("INVALID", { fields: ["d"] });
     const cat = await loadBookCatalog({ tenantId: o.shop.tenantId, unitId: o.unit.id, productId: o.productId }, locale);
     const map = await laMapOf(o, ctxOf(o, o.unit.id, locale), { unitId: o.unit.id, productId: o.productId, slot: chosen.slot }, cat, locale);
-    return { ok: true, vm: { ...vm, slot: { date: d, token: chosen.token, timeText: chosen.slot.timeText, state: laSlotState(chosen.slot, map.left) }, cabins: map.cabins, cabinTypes: map.cabinTypes, left: map.left } };
+    return { ok: true, vm: { ...vm, slot: { date: d, token: chosen.token, timeText: chosen.slot.timeText, state: laSlotState(chosen.slot, map.left) }, cabins: map.cabins, cabinTypes: map.cabinTypes, left: map.left, cancelRows: map.cancelRows, tz: { name: o.unit.tz, offsetMin: offsetMinOf(o.unit.tz, new Date(chosen.slot.startsAt)) } } };
   } catch {
     return fail("BUSY");
   }
