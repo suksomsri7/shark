@@ -55,7 +55,7 @@ import {
   type BookReservationRow,
 } from "@/lib/modules/trips/public";
 import { bookBrandOf, bookCabinRef, bookFullOf, bookLinkOf, bookMiss, bookPublicRef, bookSaleState, bookSlotToken, bookVisibleLiveaboard, bookVisibleProduct, resolveBookShop, resolveBookStaff, type BookShop } from "./trips-public";
-import { BOOK_CODE_RE, BOOK_LIMITER_DOWN_RETRY_SEC, BOOK_READ_LIMIT, BOOK_SLOT_TOKEN_RE, bookLocaleOf, cancelRowsOf, isBookYmd, type BookLocale, type BookText } from "./trips-public-core";
+import { BOOK_CODE_RE, BOOK_LIMITER_DOWN_RETRY_SEC, BOOK_READ_LIMIT, BOOK_SLOT_TOKEN_RE, bookLocaleOf, cancelRowsOf, isBookYmd, type BookBrandVM, type BookLocale, type BookText } from "./trips-public-core";
 import {
   BOOK_BASKET_TOKEN_RE,
   BOOK_CABIN_MAX, // TRIPS L1.5a1b ◂
@@ -138,6 +138,8 @@ export type BookFail = {
   holdLimited?: true;
   /** (หน้าการจอง · UNAVAILABLE reason PENDING) รหัสการจอง + ผู้ขาย ให้ข้อความ "ติดต่อร้าน … พร้อมรหัสการจอง" (มติ Y6) */
   pending?: { bookingCode: string; shop: BookShopInfo };
+  /** (หน้ายืนยัน · PRICE_CHANGED) ตราสินค้าของร้านสำหรับหัวหน้า "ราคาเปลี่ยน" — จอไม่แก้ร้านเอง */
+  brand?: BookBrandVM;
 };
 /**
  * `nonce` = nonce ของฟอร์มถือที่ (โดเมน hold ผูกร้าน · มติ W5) — มีเมื่อมีสรุปยอด · ไม่มีกุญแจ ⇒ null
@@ -1194,12 +1196,15 @@ export async function loadBookCheckout(input: { shop: unknown; basketToken: unkn
     const payable = qt.value.totals.payable.satang;
     // TRIPS A1.8b ▸ ตะกร้าผูกลิงก์แต่ใบเสนอราคาไม่มีชั้นเอเจนซี่แล้ว (ลิงก์เพิกถอน/หมดอายุ/เอเจนซี่ระงับ) ⇒ เหตุ "LINK" ให้หน้าบอกว่าส่วนลดจากลิงก์ใช้ไม่ได้แล้ว ◂
     const linkGone = linkId !== null && !qt.value.agent;
-    const changed = (): BookFail => fail("PRICE_CHANGED", { heldTotalSatang: h.payload.t, totalSatang: payable, rehold: h.rehold, shopSlug: o.shop.slug, ...(linkGone ? { reason: "LINK" } : {}) });
-    if (qt.value.quoteId !== h.payload.q) return changed();
+    const changed = async (): Promise<BookFail> => {
+      const brand = await bookBrandOf(o.shop).catch(() => null); // อ่านตราสินค้าไม่ได้ ⇒ ยังบอกราคาเปลี่ยนได้
+      return fail("PRICE_CHANGED", { ...(brand ? { brand } : {}), heldTotalSatang: h.payload.t, totalSatang: payable, rehold: h.rehold, shopSlug: o.shop.slug, ...(linkGone ? { reason: "LINK" } : {}) });
+    };
+    if (qt.value.quoteId !== h.payload.q) return await changed();
     const s0 = await summaryOf(ctx, l.line, l.cat, { date: h.dep.localDate, token: h.payload.s, timeText: h.dep.timeText, tenantId: o.shop.tenantId, ...(h.la ? { tz: h.unit.tz } : {}) }, linkId, h.la);
     if (!s0.ok) return s0.code === "NOT_FOUND" ? NOT_FOUND() : { ...s0, shopSlug: o.shop.slug };
     const s = l.cabins ? { ...s0, s: { ...s0.s, cabins: l.cabins } } : s0; // TRIPS L1.5a2 ▸ หน้าเรือ: เคบินของสรุป ◂
-    if (s.s.totalSatang !== payable) return changed();
+    if (s.s.totalSatang !== payable) return await changed();
     const bar = linkId && !linkGone ? await linkBrandOf(o.shop.tenantId, linkId) : null; // TRIPS A1.8b ▸ แถบจากตะกร้า (ไม่ใช่ URL · L2) ◂
     const nonce = issueBookFormNonce({ now: o.now, scope: { tenantId: o.shop.tenantId, purpose: "confirm" } });
     if (!nonce) return fail("UNAVAILABLE");
