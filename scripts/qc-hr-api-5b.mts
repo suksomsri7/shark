@@ -9,7 +9,7 @@ import { punchServiceUse } from "./hr-api-ratchet.mjs";
 const SUITE = "qc-hr-api-5b";
 const SLUG_PREFIX = "qc-hr-api5b-";
 const CHECKS = `
-T1a|[money] holiday: the draft payroll run of an open month keeps its total after the key was refused (403) and after it proposed; the owner confirms ⇒ recomputed run pays holiday work / holiday pay; delete through the same path takes it away again
+T1a|[money] holiday: the draft payroll run of an open month keeps its total after the key was refused (403) and after it proposed; the owner confirms ⇒ the recomputed run pays holiday work; delete through the same path takes it away again
 T1b|[money] sick-leave quota: refused key ⇒ a 3-day sick leave approved afterwards is fully paid; owner confirms quota 1 ⇒ the twin employee's same leave is paid 1 day, the run pays him less
 T1c|[money] late grace: refused key ⇒ the late deduction of the open month is unchanged; owner confirms (card says how many closed days must be recomputed) ⇒ after recomputing the deduction is gone
 T2|[money] side doors for a key: archive, create the same name unpaid, create an unpaid type for one branch, legal preset with other values ⇒ 403 human_confirmation_required, leave types unchanged · the preset as it is ⇒ 200
@@ -74,6 +74,7 @@ async function db(): Promise<void> {
   const S = await seedH48(P, fx, sysSvc, tag);
   const { TA, u1, u2, uB, U } = S;
   const A = (await sysSvc.createSystem(TA, "HR", `ตั้งค่า ${tag}`)).id as string;
+  await P.approvalPolicy.updateMany({ where: { tenantId: TA }, data: { active: false } }); // leave is decided directly in this suite
   const own = { userId: U.owner.id, role: "OWNER", unitAccess: [], permissions: {} };
   const mgr1 = await fx.mkUser(TA, "mgr1", `QC API5B mgr1 ${tag}`, "MANAGER", [u1], { "hr.employee.create": true });
   const bundle = (i: string) => (SC.API_SCOPE_BUNDLES as Any[]).find((x) => x.id === i).scopes as string[];
@@ -145,11 +146,10 @@ async function db(): Promise<void> {
       const r = (await P.hrRosterEntry.create({ data: { ...cM, employeeId: e, date: dbDate(d), shiftId: sid, unitId: u1, startMin: 480, endMin: 960, breakMin: 0, crossesMidnight: false, published: true, publishedAt: now, source: "MANUAL" } })).id;
       for (const [kind, at] of [["IN", i], ["OUT", o]]) await P.hrAttendance.create({ data: { ...cM, employeeId: e, kind, at: bk(d, at!), rosterEntryId: r, source: "KIOSK" } });
     };
-    const daily = await emp(M, "รายวัน");
+    const worker = await emp(M, "ทำวันหยุด"); // engine 2 takes monthly staff only: work on a public holiday adds one day of pay (ม.62)
     const [sick1, sick2, late] = [await emp(M, "ป่วยหนึ่ง"), await emp(M, "ป่วยสอง"), await emp(M, "มาสาย")];
-    await P.hrSalaryProfile.create({ data: { ...cM, employeeId: daily, payType: "DAILY", dailyRateSatang: 50_000, baseSalarySatang: 0, ssoEligible: false, personalDeductionJson: { spouse: false, children: 0 } } });
-    for (const e of [sick1, sick2, late]) await P.hrSalaryProfile.create({ data: { ...cM, employeeId: e, baseSalarySatang: 3_000_000, ssoEligible: false, personalDeductionJson: { spouse: false, children: 0 } } });
-    for (const d of [5, 6, 7]) await work(daily, D(d), "08:00", "16:00");
+    for (const e of [worker, sick1, sick2, late]) await P.hrSalaryProfile.create({ data: { ...cM, employeeId: e, baseSalarySatang: 3_000_000, ssoEligible: false, personalDeductionJson: { spouse: false, children: 0 } } });
+    for (const d of [5, 6, 7]) await work(worker, D(d), "08:00", "16:00");
     for (const d of [5, 6]) await work(late, D(d), "08:40", "16:00");
     const sick = await policy(null, "ลาป่วย", { category: "SICK", quotaDays: "30" }, M);
     const days = await WE.finalizeWorkEntryDays(cM, own, { periodKey: MONTH }, { now });
@@ -161,7 +161,7 @@ async function db(): Promise<void> {
       return { ok: r.ok, note: r.reason ?? r.note, g: await gross() };
     };
     const g0 = await gross();
-    // a) holiday on a day the daily employee worked + one he did not
+    // a) a public holiday on a day the employee worked
     const HOL = { date: D(6), name: "วันหยุดทดสอบ", kind: "PUBLIC" };
     const a1 = await rest(kM, "POST", "/holidays", HOL);
     const a2 = await rest(kM, "POST", "/holidays/preset", { year: 2026 });
@@ -178,9 +178,9 @@ async function db(): Promise<void> {
     const w4 = await recalc();
     const all = [w1, w2, w3, w4].every((x) => x.ok);
     ck("T1a", {
-      run: run.ok && g0[daily] === 150_000, refused: [a1, a2, d1, d2].every((x) => x.code === HUMAN), sameAfterKey: all && canon(w1.g) === canon(g0), card: /งวดเงินเดือนที่ยังไม่อนุมัติ/.test(await card(p)),
-      paidAfterOwner: y.ok && w2.g[daily]! > g0[daily]!, keyCannotRemove: canon(w3.g) === canon(w2.g), removed: yd.ok && canon(w4.g) === canon(g0),
-    }, `${JSON.stringify([days, run, a1.code, d1.code, y, yd])} gross ${g0[daily]} → ${w1.g[daily]} → ${w2.g[daily]} → ${w3.g[daily]} → ${w4.g[daily]} ${[w1, w2, w3, w4].map((x) => (x.ok ? "" : x.note)).join()}`);
+      run: run.ok && g0[worker] === 3_000_000, refused: [a1, a2, d1, d2].every((x) => x.code === HUMAN), sameAfterKey: all && canon(w1.g) === canon(g0), card: /งวดเงินเดือนที่ยังไม่อนุมัติ/.test(await card(p)),
+      paidAfterOwner: y.ok && w2.g[worker] === 3_100_000, keyCannotRemove: canon(w3.g) === canon(w2.g), removed: yd.ok && canon(w4.g) === canon(g0),
+    }, `${JSON.stringify([days, run, a1.code, d1.code, y, yd])} gross ${g0[worker]} → ${w1.g[worker]} → ${w2.g[worker]} → ${w3.g[worker]} → ${w4.g[worker]} ${[w1, w2, w3, w4].map((x) => (x.ok ? "" : x.note)).join()}`);
     // b) sick quota
     const leave = async (e: string) => {
       const l = await SVC.requestLeave(cM, { employeeId: e, type: "SICK", policyId: sick, fromDate: D(12), toDate: D(14), actorUserId: U.owner.id });
