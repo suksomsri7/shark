@@ -11,7 +11,7 @@ const SLUG_PREFIX = "qc-hr-api1b-";
 const CHECKS = `
 D1|C|[pure] (B1) free text in hr.exposes or in a write input (by name, nested, or longer than 100) without hr.private refuses to load, naming the op and the field · strip on a write, incomplete strip, short reason refused · control: declared ones load
 D2|C|[pure] (N1) second layer drops body, reasonCode, lineNotify unless exposed by name · lines, linkedAt, status stay
-D3|C|[pure] (F4 F7) a cut result names the list, shown and of, and has no nextCursor / hasMore · a small result keeps them
+D3|C|[pure] (F4 F7) a cut result names the list, shown and of, and has no nextCursor / hasMore · a small result keeps them · (F8) the two heavy readers are in the report rate bucket
 T1|C|[tool] (B1) shared AiRoom: HR notes refused to the OWNER · reasons of corrections, swaps, OT and the inbox withheld from a MANAGER and said so · private chat shows them
 S1|C|[tool] (B1) card with free text: private op refused in the room and not proposed, proposed in the private chat without the text · {none} op and the real lifecycle settings proposed in the room
 T2|C|[tool] (B2) room: CERT refused · SWAP counts have no money types and total = sum of the types shown · CORRECTION has monthClosed null · control: pay key sees it closed
@@ -73,7 +73,7 @@ function statics(): void {
   const thrown = (() => { try { w({ id: "qp.bad", path: "/qp/bad", tool: T, input: textInput, hr: { card: textCard } }); return ""; } catch (e) { return errText(e); } })();
   const none = { none: "ข้อความของร้าน ไม่ใช่เรื่องของคน" };
   ck("D1", {
-    name: says(wr(z.object({ reviewNote: z.string().nullable().optional() })), /reviewNote/), nested: says(wr(z.object({ rows: z.array(z.object({ title: z.string().max(20) })) })), /title/), long: says(wr(z.object({ why: z.string().max(500) })), /why/),
+    name: says(wr(z.object({ reviewNote: z.string().nullable().optional() })), /reviewNote/), nested: says(wr(z.object({ rows: z.array(z.object({ title: z.string().max(20) })) })), /title/), long: says(wr(z.object({ why: z.string().max(500) })), /why/), code: says(wr(z.object({ reasonCode: z.enum(["TERMINATED"]) })), /reasonCode/),
     exposes: says(rd({ exposes: ["note"] }), /note/) && says(rd({ exposes: ["reasonCode"] }), /reasonCode/), op: /qp\.bad/.test(thrown) && /hr\.private/.test(thrown) && /reason/.test(thrown),
     stripWrite: says(wr(textInput, { private: { strip: ["reason"] } }), /strip/), stripMiss: says(rd({ exposes: ["note", "reason"], private: { strip: ["note"] } }), /reason/), short: says(rd({ exposes: ["note"], private: { none: "x" } }), /none/), junk: says(rd({ exposes: ["note"], private: {} }), /strip/),
     ok: wr(textInput, { private: true }) === null && wr(textInput, { private: none }) === null && wr(textInput, { private: () => true }) === null && rd({ exposes: ["note"], private: { strip: ["note"] } }) === null && rd({ exposes: ["lineNotify"] }) === null,
@@ -84,7 +84,7 @@ function statics(): void {
   const items = Array.from({ length: 60 }, (_, i) => ({ id: `i${i}`, text: "ก".repeat(100) }));
   const big = BR.hrToolBody({ items, counts: { total: 60 }, nextCursor: "c1" }, { page: { total: 60, hasMore: true } });
   const small = BR.hrToolBody({ items: items.slice(0, 2), nextCursor: "c1" }, { page: { total: 60, hasMore: true } });
-  ck("D3", { list: big.cut?.list === "items" && big.cut.shown === big.items.length && big.cut.of === 60 && big.items.length < 60 && /ไม่ครบ/.test(big.cut.message), cursor: !("nextCursor" in big) && !("hasMore" in big.page) && big.page.total === 60 && big.truncated === true, size: Buffer.byteLength(JSON.stringify(big)) <= 8000, small: small.nextCursor === "c1" && small.page.hasMore === true && !("cut" in small) }, JSON.stringify(big.cut));
+  ck("D3", { list: big.cut?.list === "items" && big.cut.shown === big.items.length && big.cut.of === 60 && big.items.length < 60 && /ไม่ครบ/.test(big.cut.message), cursor: !("nextCursor" in big) && !("hasMore" in big.page) && big.page.total === 60 && big.truncated === true, size: Buffer.byteLength(JSON.stringify(big)) <= 8000,  rate: ["requests.list", "attendance.recomputeNeeded", "labor.get", "labor.headcount"].every((id) => REG.HR_OPS.find((o: Any) => o.id === id)?.rate === "report"), small: small.nextCursor === "c1" && small.page.hasMore === true && !("cut" in small) }, JSON.stringify(big.cut));
 }
 
 async function db(): Promise<void> {

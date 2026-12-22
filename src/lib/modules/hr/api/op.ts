@@ -52,7 +52,8 @@ function freeTextInputs(input: ZodType | undefined): string[] {
     if (!s || typeof s !== "object") return;
     const n = s as Record<string, unknown>;
     const types = [n.type].flat();
-    if (key && types.includes("string") && !n.enum && n.const === undefined && !n.pattern && !n.format && (isPrivateContentKey(key) || (typeof n.maxLength === "number" && n.maxLength > FREE_TEXT_OVER))) out.add(key);
+    if (/reasonCode$/i.test(key)) out.add(key); // รหัสเหตุผลเลิกจ้างเป็นตัวเลือกตายตัว แต่การ์ดบอกเรื่องส่วนตัวเหมือนกัน
+    else if (key && types.includes("string") && !n.enum && n.const === undefined && !n.pattern && !n.format && (isPrivateContentKey(key) || (typeof n.maxLength === "number" && n.maxLength > FREE_TEXT_OVER))) out.add(key);
     for (const [k, x] of Object.entries((n.properties ?? {}) as Record<string, unknown>)) walk(x, k);
     for (const x of [n.items, n.additionalProperties, ...[n.anyOf, n.oneOf, n.allOf, n.prefixItems].flat()]) walk(x, key);
   };
