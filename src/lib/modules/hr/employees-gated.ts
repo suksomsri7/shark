@@ -8,13 +8,14 @@ import { hrHomeTarget, hrTarget, keptEndDate } from "./action-gates";
 import { actorRefusal, branchGate, canHr, codeFromPrefix, codeFromTable, deny, GATE_CODE, gateAuthOf, memberOfViewer, parseInput, refusedBy, type Gated, type GatedFail } from "./gated-common";
 import { hrTargetOwned } from "./hr-target";
 import { LIFE_TEXT, offboardEmployee } from "./lifecycle";
-import type { HrViewer } from "./privacy";
+import { hrAccessOf, type HrViewer } from "./privacy";
 import { HR_NAME_BAD, HR_NAME_BAD_TEXT } from "./privacy-shared";
-import { employeeIdOfDoc } from "./scope";
+import { employeeIdOfDoc, employeeInScope, hrScopeOf } from "./scope";
 import {
   addEmployeeDoc,
   createEmployee,
   getEmployee,
+  getSchedule,
   removeEmployeeDoc,
   saveEmployeeProfile,
   SENSITIVE_EMPLOYEE_FIELDS,
@@ -285,4 +286,20 @@ export async function setWorkScheduleAs(ctx: Ctx, viewer: HrViewer, input: z.inp
   if (g) return g;
   const r = await setSchedule(ctx, employeeId, days.map((d) => ({ ...d, graceMin })));
   return r.ok ? { ok: true, employeeId, days: days.length } : serviceFail(r.reason);
+}
+
+/**
+ * อ่านตารางเวลาทำงานประจำสัปดาห์ (getSchedule — บริการไม่ตรวจอะไรเลย) — ด่านของแท็บ "ตารางงาน" ในโปรไฟล์ (loadEmployeeProfileForViewer):
+ * เปิดโปรไฟล์ได้ (คีย์แก้ทะเบียน/อ่านใบลา/ผู้ดูเงินเดือน) + พนักงานอยู่ในสาขาวันนี้ (บ้านหรือยืมตัว) · ไม่ผ่าน = NOT_FOUND คำตอบเดียวกัน (หน้าตอบ 404)
+ */
+export async function getWorkScheduleAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof employeeIdInput>): Promise<Gated<{ employeeId: string; graceMin: number | null; days: { weekday: number; dayOff: boolean; startMin: number; endMin: number }[] }>> {
+  const no = actorRefusal(viewer);
+  if (no) return no;
+  if (!hrAccessOf(viewer).openProfile) return deny(GATE_CODE.forbidden);
+  const p = parseInput(employeeIdInput, input);
+  if (refusedBy(p)) return p;
+  const { employeeId } = p.data;
+  if (!(await hrTargetOwned(ctx, { employeeId })) || !(await employeeInScope(ctx, hrScopeOf(viewer), employeeId))) return deny(GATE_CODE.notFound);
+  const rows = (await getSchedule(ctx, employeeId)).filter((r): r is NonNullable<typeof r> => !!r);
+  return { ok: true, employeeId, graceMin: rows[0]?.graceMin ?? null, days: rows.map((r) => ({ weekday: r.weekday, dayOff: r.dayOff, startMin: r.startMin, endMin: r.endMin })) };
 }

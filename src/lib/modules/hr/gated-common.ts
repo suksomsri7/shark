@@ -6,6 +6,7 @@
 //   • ปฏิเสธ = คืน { ok:false, code, reason? } ไม่โยน · `code` คงที่ (UPPER_SNAKE) · `reason` = ข้อความไทยคงที่ของด่าน/บริการเดิม (มีเมื่อส่งถึงผู้ใช้ได้)
 //   • ข้อผิดพลาดที่ไม่คาดคิด (ฐานข้อมูลล่ม ฯลฯ) ยังโยนตามเดิม — ผู้เรียกแปลงเป็น 500
 import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
+import { tenantDb } from "@/lib/core/db";
 import type { ZodType } from "zod";
 import { branchText, RUN_ALL_BRANCHES_TH, type GateAuth } from "./action-gates";
 import type { HrViewer } from "./privacy";
@@ -57,6 +58,17 @@ export const canHr = (v: HrViewer, action: string, unitId?: string): boolean => 
 export function actorRefusal(v: HrViewer | null | undefined): GatedFail | null {
   const uid = v && typeof v.userId === "string" ? v.userId.trim() : "";
   return !v || typeof v.role !== "string" || !uid || uid.startsWith("apikey:") ? deny(GATE_CODE.actor) : null;
+}
+/**
+ * สัญญา "viewer เป็นสมาชิกจริงของร้านใน ctx" — ตรวจกับฐาน (1 คำสั่ง): มีแถว Membership ที่ยอมรับแล้วของ ctx.tenantId และบทบาทตรงกับที่ส่งมา · null = ผ่าน
+ *   ไม่ต้องเรียกเมื่อ viewer มาจาก `hrOpViewer(actor)` (hr/api/actor.ts) และ ctx = { actor.tenantId, actor.systemId } ของ actor ตัวเดียวกัน — ตัวนั้นอ่านแถวเดียวกันมาแล้ว
+ *   ผู้เรียกอื่น (cron · สะพานโมดูล · งานที่ประกอบ viewer เอง) ต้องเรียกก่อนตัวห่อ
+ */
+export async function assertViewerOfTenant(ctx: { tenantId: string }, v: HrViewer | null | undefined): Promise<GatedFail | null> {
+  const no = actorRefusal(v);
+  if (no) return no;
+  const m = ctx?.tenantId ? await tenantDb({ tenantId: ctx.tenantId }).membership.findFirst({ where: { tenantId: ctx.tenantId, userId: v!.userId, acceptedAt: { not: null } }, select: { role: true } }) : null;
+  return m && m.role === v!.role ? null : deny(GATE_CODE.actor);
 }
 /** รันด่านที่โยน HrBranchError (action-gates) → ค่า หรือคำปฏิเสธพร้อมรหัส · ข้อผิดพลาดอื่นโยนต่อ */
 export async function branchGate<T>(fn: () => T | Promise<T>): Promise<{ value: T } | GatedFail> {

@@ -4,6 +4,7 @@
 //   ด่านรอบจ่าย: คีย์ของงาน + ผู้ดูเงินเดือน (OWNER/hr.payroll.read) + ผู้ดูแลทุกสาขา · ด่านรายการเงิน: คีย์ + ผู้ดูเงินเดือน + ขอบเขตค่าจ้าง (สาขาประจำ)
 //   เครื่องรุ่น 1/2: หน้าจอมี action คนละตัว — ที่นี่เลือกตามรุ่นของรอบ (runEngineVersion) แล้วทำตาม action ของรุ่นนั้น
 import { z } from "zod";
+import { tenantDb } from "@/lib/core/db";
 import { canViewPayroll } from "@/lib/core/rbac";
 import { writeAudit } from "@/lib/modules/account";
 import { assertRunAllBranches, payTarget } from "./action-gates";
@@ -18,13 +19,19 @@ import {
   createPayrollRunV2,
   decideAdjustment,
   deleteDraftRun,
+  getPayrollAccounting,
   getPayrollEngine,
+  giveBackPeriodOf,
   h37PageText,
+  listAdjustments,
+  listRuns,
+  listSalaryProfiles,
   markPaidRun,
   MONEY2_TEXT,
   moveStrandedAdjustment,
   PAY_TYPE_NOT_SUPPORTED_TH,
   PAY_YEAR_CHOICES,
+  payAccountsOfRun,
   PayrollInputError,
   PERIOD_RE,
   recomputeDraftRun,
@@ -32,13 +39,17 @@ import {
   reverseRun,
   RUN2_TEXT,
   runEngineVersion,
+  runExclusions,
   setSalaryProfile,
+  strandedAdjustments,
   type PayrollActor,
   type RecomputeV2Opts,
 } from "./payroll";
 import { adjustmentReplyForViewer, adjustmentReplyOutOfPayScope, screenOtHoursForViewer, type HrViewer } from "./privacy";
-import { employeeIdOfAdjustment, employeeUnitsOf, hrScopeOf, inPayScope, isAllBranches } from "./scope";
+import { payrollItemsDigest } from "./payroll-digest";
+import { employeeIdOfAdjustment, employeeUnitsOf, hrScopeOf, inPayScope, isAllBranches, payScopeEmployeeIds, payScopeWhere } from "./scope";
 import type { Ctx } from "./service";
+import { canManageHrSettings } from "./settings";
 
 const ID = z.string().trim().min(1);
 const INT4_MAX = 2_147_483_647; // ช่องเงินเป็น int4 — เกินนี้หน้าจอได้ข้อผิดพลาดฐานข้อมูล ที่นี่ได้ INVALID_INPUT
@@ -84,16 +95,17 @@ const RUN_CODES = [
 const runFail = (reason: string, code?: unknown): GatedFail => deny(typeof code === "string" && code ? code : codeFromPrefix(RUN_CODES, reason), reason);
 
 // ═══ โปรไฟล์เงินเดือน (setSalaryProfileAction) ═══
-//   บริการเขียน "ทับทั้งโปรไฟล์" ⇒ ช่องที่หน้าจอส่งครบเสมอเป็นช่องบังคับที่นี่ (ไม่ให้ค่าลดหย่อนถูกล้างเงียบ ๆ เพราะผู้เรียกลืมส่ง)
-//   ⚠️ taxId ไม่ส่ง = ถูกล้างเป็น null — เหมือน action (ฟอร์มของหน้าจอไม่มีช่องนี้ ⇒ ทุกการบันทึกล้างค่าเดิม · ดู ledger/wo-notes/hrapi-svc.md)
+//   🔴 ต่างจากหน้าจอโดยตั้งใจ (มติผู้คุม HRAPI-SVC รอบ 2 ข้อ 1): ช่องที่ไม่ส่ง = คงค่าที่เก็บไว้ · `ssoEligible: false` = ปิดจริง · ล้าง taxId ต้องส่ง null ชัด ๆ
+//      หน้าจอ: ทุกการบันทึกล้าง taxId และ checkbox ประกันสังคมที่ไม่ติ๊กกลายเป็น true (รายงานเจ้าของแล้ว — action ไม่ถูกแก้)
+//   โปรไฟล์ที่ยังไม่มี: ต้องส่ง baseSalarySatang · ช่องอื่นที่ไม่ส่ง = ค่าเริ่มต้นของบริการ (ไม่มีคู่สมรส · บุตร 0 · หักประกันสังคม)
 export const setSalaryProfileInput = z.object({
   employeeId: ID,
-  baseSalarySatang: SATANG,
-  spouse: z.boolean(),
-  children: z.number().int().min(0).max(99),
-  ssoEligible: z.boolean(),
+  baseSalarySatang: SATANG.optional(),
+  spouse: z.boolean().optional(),
+  children: z.number().int().min(0).max(99).optional(),
+  ssoEligible: z.boolean().optional(),
   taxId: z.string().nullable().optional(),
-  /** ไม่ส่ง = คงเดิม · null = ล้าง (คิดจากค่าจ้าง) · ต่ำกว่า 1.5 เท่าตามกฎหมาย = บริการปฏิเสธ */
+  /** null = ล้าง (คิดจากค่าจ้าง) · ต่ำกว่า 1.5 เท่าตามกฎหมาย = บริการปฏิเสธ */
   otHourlyRateSatang: z.number().int().min(1).max(INT4_MAX).nullable().optional(),
 }).strict();
 const PROFILE_CODES = [
@@ -108,18 +120,22 @@ export async function setSalaryProfileAs(ctx: Ctx, viewer: HrViewer, input: z.in
   if (!payCan(viewer, "hr.payroll.create")) return deny(GATE_CODE.forbidden);
   const p = parseInput(setSalaryProfileInput, input);
   if (refusedBy(p)) return p;
-  const { employeeId, baseSalarySatang, spouse, children, ssoEligible, taxId, otHourlyRateSatang } = p.data;
+  const { employeeId, otHourlyRateSatang, ...sent } = p.data;
   if (!(await hrTargetOwned(ctx, { employeeId }))) return deny(GATE_CODE.notFound);
   const t = await branchGate(() => payTarget(gateAuthOf(viewer), ctx, employeeId)); // สาขาประจำ (ยืมตัวไม่นับ)
   if (refusedBy(t)) return t;
   if (!payCan(viewer, "hr.payroll.create", t.value.unitId)) return deny(GATE_CODE.forbidden);
+  const cur = await tenantDb(ctx).hrSalaryProfile.findFirst({ where: { employeeId }, select: { baseSalarySatang: true, ssoEligible: true, taxId: true, personalDeductionJson: true } });
+  const baseSalarySatang = sent.baseSalarySatang ?? cur?.baseSalarySatang;
+  if (baseSalarySatang === undefined) return deny("BASE_SALARY_REQUIRED");
+  const kept = (cur?.personalDeductionJson && typeof cur.personalDeductionJson === "object" && !Array.isArray(cur.personalDeductionJson) ? cur.personalDeductionJson : {}) as { spouse?: unknown; children?: unknown };
   try {
     const r = await setSalaryProfile(ctx, {
       employeeId,
       baseSalarySatang,
-      ssoEligible,
-      taxId: taxId?.trim() || null,
-      deductions: { spouse, children },
+      ssoEligible: sent.ssoEligible ?? cur?.ssoEligible ?? true,
+      taxId: sent.taxId !== undefined ? sent.taxId?.trim() || null : (cur?.taxId ?? null),
+      deductions: { spouse: sent.spouse ?? kept.spouse === true, children: sent.children ?? (typeof kept.children === "number" ? kept.children : 0) },
       ...(otHourlyRateSatang !== undefined ? { otHourlyRateSatang } : {}),
     });
     return { ok: true, profileId: r.id, employeeId };
@@ -396,4 +412,138 @@ export async function moveStrandedPayAdjustmentAs(ctx: Ctx, viewer: HrViewer, in
   if (g) return g;
   const r = await moveStrandedAdjustment(ctx, adjustmentId, actorOf(viewer));
   return r.ok ? { ok: true, adjustmentId, movedFrom: r.movedFrom, movedTo: r.movedTo } : adjFail(r.reason);
+}
+
+// ═══ ตัวอ่าน (ด่านของหน้า /hr/payroll — PayrollSection ใน payroll-ui.tsx) ═══
+//   ผู้ดูเงินเดือน (canViewPayroll) + ขอบเขตค่าจ้าง (สาขาประจำ · ยืมตัวไม่นับ) · บริการข้างล่างไม่มี viewer และบางตัวคืนทุกคน ⇒ ห้าม op เรียกตรง
+//   ผลสร้างทีละช่อง (ไม่ spread แถว) · ไม่มีเลขผู้เสียภาษี/ชื่อ — มีแค่ hasTaxId
+/** ด่านร่วมของตัวอ่าน + รหัสพนักงานในขอบเขตค่าจ้าง (null = ทุกคน) */
+async function payRead(ctx: Ctx, v: HrViewer): Promise<GatedFail | { ids: Set<string> | null }> {
+  const no = actorRefusal(v);
+  if (no) return no;
+  if (!canViewPayroll(memberOfViewer(v))) return deny(GATE_CODE.forbidden);
+  if (!(await hrTargetOwned(ctx))) return deny(GATE_CODE.notFound);
+  const ids = await payScopeEmployeeIds(ctx, hrScopeOf(v));
+  return { ids: ids && new Set(ids) };
+}
+const TAKE = (max: number, def: number) => z.number().int().min(1).max(max).default(def);
+
+/** โปรไฟล์เงินเดือน (listSalaryProfiles · payroll-ui.tsx) — เฉพาะพนักงานที่ยังทำงานในขอบเขตค่าจ้าง (รายชื่อเดียวกับฟอร์มบนหน้า) */
+export const listSalaryProfilesInput = z.object({ employeeId: ID.optional() }).strict();
+export type SalaryProfileItem = { employeeId: string; baseSalarySatang: number; payType: string; dailyRateSatang: number | null; hourlyRateSatang: number | null; otHourlyRateSatang: number | null; ssoEligible: boolean; spouse: boolean; children: number; hasTaxId: boolean };
+export async function listSalaryProfilesAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof listSalaryProfilesInput> = {}): Promise<Gated<{ items: SalaryProfileItem[] }>> {
+  const g = await payRead(ctx, viewer);
+  if (refusedBy(g)) return g;
+  const p = parseInput(listSalaryProfilesInput, input);
+  if (refusedBy(p)) return p;
+  const live = new Set((await tenantDb(ctx).hrEmployee.findMany({ where: { active: true, ...payScopeWhere(hrScopeOf(viewer)), ...(p.data.employeeId ? { id: p.data.employeeId } : {}) }, select: { id: true }, take: 5000 })).map((e) => e.id));
+  const items = (await listSalaryProfiles(ctx)).filter((r) => live.has(r.employeeId)).map((r) => {
+    const d = (r.personalDeductionJson && typeof r.personalDeductionJson === "object" ? r.personalDeductionJson : {}) as { spouse?: unknown; children?: unknown };
+    return { employeeId: r.employeeId, baseSalarySatang: r.baseSalarySatang, payType: String(r.payType), dailyRateSatang: r.dailyRateSatang, hourlyRateSatang: r.hourlyRateSatang, otHourlyRateSatang: r.otHourlyRateSatang, ssoEligible: r.ssoEligible, spouse: d.spouse === true, children: typeof d.children === "number" ? d.children : 0, hasTaxId: !!r.taxId };
+  });
+  return { ok: true, items };
+}
+
+/** รายการเพิ่ม/หัก (listAdjustments) ล่าสุดก่อน */
+export const listPayAdjustmentsInput = z.object({ periodKey: PERIOD.optional(), take: TAKE(200, 200) }).strict();
+export type PayAdjustmentItem = { id: string; employeeId: string; periodKey: string; kind: string; status: string; amountSatang: number; hours: number | null; runId: string | null; sourceType: string | null; hasConsent: boolean };
+export async function listPayAdjustmentsAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof listPayAdjustmentsInput> = {}): Promise<Gated<{ items: PayAdjustmentItem[] }>> {
+  const g = await payRead(ctx, viewer);
+  if (refusedBy(g)) return g;
+  const p = parseInput(listPayAdjustmentsInput, input);
+  if (refusedBy(p)) return p;
+  const rows = await listAdjustments(ctx, p.data.periodKey, p.data.take, hrScopeOf(viewer));
+  return { ok: true, items: rows.map((a) => ({ id: a.id, employeeId: a.employeeId, periodKey: a.periodKey, kind: String(a.kind), status: String(a.status), amountSatang: a.amountSatang, hours: a.hours === null ? null : Number(a.hours), runId: a.runId, sourceType: a.sourceType === null ? null : String(a.sourceType), hasConsent: !!a.consentAt })) };
+}
+
+/** รายการค้างในงวดที่มีรอบแล้ว (strandedAdjustments — บริการคืนทุกคน · หน้ากรองขอบเขตค่าจ้างเอง) */
+export type StrandedPayAdjustmentItem = { id: string; employeeId: string; periodKey: string; kind: string; status: string; amountSatang: number; fromCrm: boolean; reason?: "REFUND_BEHIND" };
+export async function strandedPayAdjustmentsAs(ctx: Ctx, viewer: HrViewer): Promise<Gated<{ items: StrandedPayAdjustmentItem[] }>> {
+  const g = await payRead(ctx, viewer);
+  if (refusedBy(g)) return g;
+  const rows = (await strandedAdjustments(ctx)).filter((a) => !g.ids || g.ids.has(a.employeeId));
+  return { ok: true, items: rows.map((a) => ({ id: a.id, employeeId: a.employeeId, periodKey: a.periodKey, kind: a.kind, status: a.status, amountSatang: a.amountSatang, fromCrm: !!a.crmCommissionId, ...(a.reason ? { reason: a.reason } : {}) })) };
+}
+
+/** คนที่ตั้งเงินเดือนแล้วแต่ไม่อยู่ในรอบของงวด + เหตุผล (runExclusions — กรองแบบหน้า) */
+export const payrollRunExclusionsInput = z.object({ periodKey: PERIOD }).strict();
+export async function payrollRunExclusionsAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof payrollRunExclusionsInput>): Promise<Gated<{ items: { employeeId: string; reason: string }[] }>> {
+  const g = await payRead(ctx, viewer);
+  if (refusedBy(g)) return g;
+  const p = parseInput(payrollRunExclusionsInput, input);
+  if (refusedBy(p)) return p;
+  return { ok: true, items: (await runExclusions(ctx, p.data.periodKey)).filter((x) => !g.ids || g.ids.has(x.employeeId)).map((x) => ({ employeeId: x.employeeId, reason: x.reason })) };
+}
+
+/**
+ * รอบจ่าย (listRuns) งวดล่าสุดก่อน — ผู้ดูทุกสาขา: ยอดของรอบ + itemsDigest (ส่งเป็น expect ตอนอนุมัติ) ·
+ * ผู้จำกัดสาขา: เฉพาะแถวในขอบเขต · ยอด = ผลรวมของแถวที่เห็น · `excluded` = จำนวนคนที่ไม่รวม (เหมือนหน้าจอ — ไม่มียอดทั้งรอบ)
+ */
+export const listPayrollRunsInput = z.object({ take: TAKE(50, 50) }).strict();
+export type PayrollRunRow = { employeeId: string; grossSatang: number; addSatang: number; deductSatang: number; ssoEmployeeSatang: number; whtSatang: number; netSatang: number; flags: string[] };
+export type PayrollRunItem = { runId: string; periodKey: string; payDate: string; status: string; engineVersion: number; netSatang: number; grossSatang: number; ssoEmployeeSatang: number; whtSatang: number; items: PayrollRunRow[]; excluded: number; itemsDigest?: string };
+export async function listPayrollRunsAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof listPayrollRunsInput> = {}): Promise<Gated<{ runs: PayrollRunItem[] }>> {
+  const g = await payRead(ctx, viewer);
+  if (refusedBy(g)) return g;
+  const p = parseInput(listPayrollRunsInput, input);
+  if (refusedBy(p)) return p;
+  const all = isAllBranches(hrScopeOf(viewer));
+  const runs = (await listRuns(ctx, p.data.take)).map((r): PayrollRunItem => {
+    const shown = all ? r.items : r.items.filter((it) => g.ids?.has(it.employeeId));
+    const sum = (k: "netSatang" | "grossSatang" | "ssoEmployeeSatang" | "whtSatang") => shown.reduce((x, it) => x + it[k], 0);
+    const flags = (j: unknown): string[] => { const f = (j as { flags?: unknown } | null)?.flags; return Array.isArray(f) ? f.filter((x): x is string => typeof x === "string") : []; };
+    return {
+      runId: r.id,
+      periodKey: r.periodKey,
+      payDate: r.payDate.toISOString().slice(0, 10),
+      status: String(r.status),
+      engineVersion: r.engineVersion,
+      netSatang: all ? r.totalNetSatang : sum("netSatang"),
+      grossSatang: all ? r.totalGrossSatang : sum("grossSatang"),
+      ssoEmployeeSatang: all ? r.totalSsoEmployeeSatang : sum("ssoEmployeeSatang"),
+      whtSatang: all ? r.totalWhtSatang : sum("whtSatang"),
+      items: shown.map((it) => ({ employeeId: it.employeeId, grossSatang: it.grossSatang, addSatang: it.addSatang, deductSatang: it.deductSatang, ssoEmployeeSatang: it.ssoEmployeeSatang, whtSatang: it.whtSatang, netSatang: it.netSatang, flags: flags(it.snapshotJson) })),
+      excluded: r.items.length - shown.length,
+      ...(all ? { itemsDigest: payrollItemsDigest(r.items) } : {}),
+    };
+  });
+  return { ok: true, runs };
+}
+
+/** บัญชีเงินที่เลือกจ่ายรอบนี้ได้ (payAccountsOfRun — PayFields: ผู้ดูเงินเดือน + ทุกสาขา) · รอบที่ไม่ได้ลงบัญชี = [] */
+export const payrollRunPayAccountsInput = runIdInput;
+export async function payrollRunPayAccountsAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof runIdInput>): Promise<Gated<{ accounts: { id: string; name: string; type: string }[] }>> {
+  const g = await payRead(ctx, viewer);
+  if (refusedBy(g)) return g;
+  const all = await branchGate(() => assertRunAllBranches(gateAuthOf(viewer)));
+  if (refusedBy(all)) return all;
+  const p = parseInput(runIdInput, input);
+  if (refusedBy(p)) return p;
+  if (!(await hrTargetOwned(ctx, { runId: p.data.runId }))) return deny(GATE_CODE.notFound);
+  return { ok: true, accounts: (await payAccountsOfRun(ctx, p.data.runId)).map((a) => ({ id: a.id, name: a.name, type: a.type })) };
+}
+
+/** งวดที่คืนเงินรายการหักได้ (giveBackPeriodOf) · null = คืนในระบบเงินเดือนไม่ได้แล้ว */
+export const giveBackPeriodInput = adjustmentIdInput;
+export async function giveBackPeriodAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof adjustmentIdInput>): Promise<Gated<{ periodKey: string | null }>> {
+  const g = await payRead(ctx, viewer);
+  if (refusedBy(g)) return g;
+  const p = parseInput(adjustmentIdInput, input);
+  if (refusedBy(p)) return p;
+  const owner = await employeeIdOfAdjustment(ctx, p.data.adjustmentId);
+  if (!owner || (g.ids && !g.ids.has(owner))) return deny(GATE_CODE.notFound);
+  return { ok: true, periodKey: await giveBackPeriodOf(ctx, p.data.adjustmentId) };
+}
+
+/**
+ * ค่าตั้งเงินเดือน: เครื่องคิด + เพดานหัก + สมุดบัญชี/บัญชีจ่าย (getPayrollEngine · getPayrollAccounting)
+ * ด่าน = หน้าตั้งค่า (canManageHrSettings) หรือหน้าเงินเดือน (ผู้ดูเงินเดือน) · ไม่มียอดเงิน · ไม่คืนชื่อคนที่ยกเลิกการเชื่อม
+ */
+export async function payrollSettingsAs(ctx: Ctx, viewer: HrViewer): Promise<Gated<{ engineVersion: 1 | 2; catCapBp: number; totalCapBp: number; link: string; books: { id: string; name: string }[]; bookId: string | null; linkedBookId: string | null; payAccounts: { id: string; name: string; type: string }[]; payFinanceAccountId: string | null }>> {
+  const no = actorRefusal(viewer);
+  if (no) return no;
+  if (!canManageHrSettings(viewer) && !canViewPayroll(memberOfViewer(viewer))) return deny(GATE_CODE.forbidden);
+  if (!(await hrTargetOwned(ctx))) return deny(GATE_CODE.notFound);
+  const [e, a] = await Promise.all([getPayrollEngine(ctx), getPayrollAccounting(ctx)]);
+  return { ok: true, engineVersion: e.engineVersion, catCapBp: e.catCapBp, totalCapBp: e.totalCapBp, link: a.link, books: a.books.map((b) => ({ id: b.id, name: b.name })), bookId: a.bookId, linkedBookId: a.linkedBookId, payAccounts: a.payAccounts.map((x) => ({ id: x.id, name: x.name, type: x.type })), payFinanceAccountId: a.payFinanceAccountId };
 }
