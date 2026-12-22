@@ -571,7 +571,9 @@ try {
     chk("W8.6", "กดยืนยันข้อเสนอเดียวพร้อมกัน 2 ครั้ง = สำเร็จ 1 ครั้ง · ข้อความถูกโพสต์ 1 ข้อความ", [r1, r2].filter((x) => x.ok).length === 1 && (await prisma.meetingMessage.count({ where: { channelId: A.pub, body: "RACE-ONCE" } })) === 1, "1", `${JSON.stringify(r1).slice(0, 80)} | ${JSON.stringify(r2).slice(0, 80)}`);
 
     // คีย์ API: คีย์กลาง = เท่าเครื่องมือเสนอเขียนมือเดิม (นอก meeting) · คีย์มี scope = ปฏิเสธทั้ง 26 · meeting = ปฏิเสธคีย์ทุกแบบ
-    const gk = actorMod.aiApiKeyActor({ tenantId: T, keyId: "k-gen-w8", scopes: [], systemId: null });
+    //   คีย์กลางต้องมีแถวจริง: ตั้งแต่รอบแก้ 21 ธ.ค. ข้อเสนอของคีย์ที่ไม่มีแถว (= ถูกลบ) ยืนยันไม่ได้ (key-room-pending.originRevokedNote)
+    const gkRow = await prisma.apiKey.create({ data: { tenantId: T, name: "qc-b w8", keyHash: `qc-b-w8-${stamp}`, prefix: "sk_qc_w8" } });
+    const gk = actorMod.aiApiKeyActor({ tenantId: T, keyId: gkRow.id, scopes: [], systemId: null });
     const sk = actorMod.aiApiKeyActor({ tenantId: T, keyId: "k-scoped-w8", scopes: ["member.customer.read"], systemId: null });
     const gConv = owner.newConversationId({ tenantId: T, actor: gk });
     const sConv = owner.newConversationId({ tenantId: T, actor: sk });
@@ -590,6 +592,7 @@ try {
       await run(gk, "chat_tag_conversation", { conversationId: A.conv2, tag: "GKTAG" }, gConv),
     ];
     const gkX = await exec(OWNER_M, A.ownerId, P(gOuts[0]!));
+    await prisma.apiKey.delete({ where: { id: gkRow.id } });
     chk("W8.7", "คีย์กลาง: ด่านเครื่องมือ = เท่า kb_create_article (เขียนมือเดิม) นอก meeting · meeting = ปฏิเสธ · ข้อเสนอจริง 4 ระบบสร้างได้และเจ้าของกดได้ · คีย์มี scope = ปฏิเสธทั้ง 26 ไม่มีข้อเสนอ",
       hand && vMismatch.length === 0 && sOuts.every(isErr) && (await prisma.aiProposal.count({ where: { tenantId: T, conversationId: sConv } })) === sBefore && mOuts.every(isErr) && gOuts.every((o) => P(o) !== "") && gkX.ok && (await prisma.coupon.findUnique({ where: { id: cpG.id } }))?.active === false,
       "ตามนั้น", `${vMismatch.join(",")} | ${sOuts.filter((o) => !isErr(o)).length} | ${mOuts.filter((o) => !isErr(o)).length} | ${gOuts.map((o) => o.slice(0, 60)).join(" ; ")} | ${JSON.stringify(gkX).slice(0, 80)}`);

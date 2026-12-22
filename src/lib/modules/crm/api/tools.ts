@@ -288,11 +288,16 @@ function summarize(p: Prepared): string {
   if (typeof b.type === "string") parts.push(`ชนิด ${b.type}`);
   if (typeof b.stageId === "string") parts.push("ไปขั้นที่เลือก");
   if (typeof b.expectedCloseAt === "string") parts.push(`คาดว่าปิด ${b.expectedCloseAt}`);
-  if (typeof b.nextStep === "string" && b.nextStep) parts.push(`ขั้นถัดไป: ${b.nextStep.length > 60 ? `${b.nextStep.slice(0, 60)}…` : b.nextStep}`);
+  if (typeof b.nextStep === "string" && b.nextStep) parts.push(`ขั้นถัดไป: ${b.nextStep}`);
   if (isRecord(b.deal) && typeof b.deal.title === "string") parts.push(`เปิดดีล "${b.deal.title}"`);
   if (isRecord(b.company) && isRecord(b.company.new) && typeof b.company.new.name === "string") parts.push(`สร้างบริษัท "${b.company.new.name}"`);
   // CRM C2.11 ▸ ข้อเสนอของชุดที่สอง: หัวข้อจดหมาย · ลำดับที่จะใส่ · ผู้ดูแลที่จะมอบให้ (การ์ดยืนยันต้องบอกว่ากำลังจะทำอะไรกับใคร) ◂
-  if (typeof b.subject === "string" && b.subject) parts.push(`หัวข้อ "${b.subject.length > 60 ? `${b.subject.slice(0, 60)}…` : b.subject}"`);
+  if (typeof b.subject === "string" && b.subject) parts.push(`หัวข้อ "${b.subject}"`);
+  // ข้อความที่จะถูกบันทึกแสดงทั้งหมด (ไม่ตัด) — คนอนุมัติต้องอ่านได้ครบ
+  for (const [k, label] of [["body", "เนื้อหา"], ["note", "หมายเหตุ"], ["description", "รายละเอียด"]] as const) {
+    const v = b[k];
+    if (typeof v === "string" && v.trim()) parts.push(`${label}: ${v.trim()}`);
+  }
   if (typeof b.sequenceId === "string" && b.sequenceId) parts.push("เข้าลำดับการติดตามที่เลือก");
   if (typeof b.userId === "string" && b.userId) parts.push("มอบให้ผู้ดูแลที่เลือก");
   if (b.userId === null) parts.push("เอาผู้ดูแลออก");

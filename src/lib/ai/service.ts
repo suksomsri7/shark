@@ -103,8 +103,8 @@ function withDefaultCustomerConversation(args: unknown, conversationId: string):
  * บทสนทนาล่าสุด **ที่ผู้ดูเห็น** (ไม่มี = null)
  * CRM C5.5-G2 ▸ เดิม = ห้องล่าสุดของทั้งร้าน (ของใครก็ได้) · ตอนนี้ = ของผู้ดูเอง (+ เจ้าของร้าน: ห้องที่ไม่ได้สร้างโดยคนในร้าน) ◂
  */
-export async function latestConversation(ctx: ConvCtx) {
-  return latestVisibleConversation(ctx);
+export async function latestConversation(ctx: ConvCtx, exceptIds: readonly string[] = []) {
+  return latestVisibleConversation(ctx, exceptIds);
 }
 
 /**

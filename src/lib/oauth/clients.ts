@@ -225,7 +225,7 @@ export async function fetchCimd(clientId: string, deps?: ClientDeps): Promise<{ 
  *   A6 ▸ การดึงเอกสาร CIMD จริง (แคชไม่มี/หมดอายุ) นับเพดานต่อ IP (นาที/วัน) · แถวที่บันทึกแล้วแต่ไม่เคยออกรหัส ถูกล้างหลังสำเนาหมดอายุ (sweepUnusedClients)
  *   เลือก "บันทึกแล้วล้าง" แทน "ไม่บันทึกจนกว่าคำขอจะผ่าน": หน้าอนุญาตต้องมีสำเนาไว้ตรวจซ้ำตอนกด (server action) โดยไม่ดึงซ้ำ
  */
-export async function resolveClient(clientId: unknown, deps?: ClientDeps, opts: { ip?: string | null } = {}): Promise<{ ok: true; client: OAuthClient } | { ok: false; reason: string }> {
+export async function resolveClient(clientId: unknown, deps?: ClientDeps, opts: { ip?: string | null } = {}): Promise<{ ok: true; client: OAuthClient } | { ok: false; reason: string; /** ชั่วคราว (ถี่เกินไป) — reason เป็นประโยคที่แสดงให้คนทั่วไปได้ */ busy?: true }> {
   if (typeof clientId !== "string" || !clientId || clientId.length > LIMITS.uriMax) return { ok: false, reason: "ไม่มี client_id" };
   const row = await prisma.mcpOAuthClient.findUnique({ where: { clientId } });
   const now = Date.now();
@@ -236,7 +236,7 @@ export async function resolveClient(clientId: unknown, deps?: ClientDeps, opts: 
     const iph = ipKey(opts.ip);
     const m = await checkRateLimitDb(`oauth:cimd:min:${iph}`, { limit: LIMITS.cimdFetchPerIpPerMin, windowMs: 60_000 });
     const d = m.ok ? await checkRateLimitDb(`oauth:cimd:day:${iph}`, { limit: LIMITS.cimdFetchPerIpPerDay, windowMs: 24 * 3600_000 }) : m;
-    if (!d.ok) return { ok: false, reason: "มีการดึงเอกสารของแอปถี่เกินไป — รอสักครู่แล้วเริ่มเชื่อมจากแอปอีกครั้ง" };
+    if (!d.ok) return { ok: false, reason: "มีการขอเชื่อมแอปถี่เกินไป — รอสักครู่แล้วเริ่มเชื่อมจากแอปอีกครั้ง", busy: true };
     const f = await fetchCimd(clientId, deps);
     if (!f.ok) return { ok: false, reason: f.reason };
     const data = { name: f.name, redirectUris: f.redirectUris, metadataJson: f.snapshot as never, fetchedAt: new Date(now), cacheUntil: new Date(now + f.ttlMs) };

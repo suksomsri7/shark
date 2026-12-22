@@ -130,6 +130,6 @@ export async function originRevokedNote(tenantId: string, conversationId: string
   }
   return null;
 }
-const ORIGIN_GONE_NOTE = (why: string) => `${why} — ยืนยันรายการนี้ไม่ได้ (กดปฏิเสธเพื่อปิดรายการได้)`;
+const ORIGIN_GONE_NOTE = (why: string) => `${why} — รายการนี้จึงยืนยันไม่ได้แล้ว ปิดทิ้งได้เลย ไม่มีอะไรเปลี่ยนในร้าน`;
 
 export const NON_MEMBER_ROOM_NOTE ="ห้องนี้เป็นของผู้ช่วยภายนอกหรืองานอัตโนมัติ — ดูได้อย่างเดียว ส่งข้อความต่อในห้องนี้ไม่ได้ (เริ่มแชทใหม่แทน)";

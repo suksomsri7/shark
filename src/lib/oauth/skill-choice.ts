@@ -68,6 +68,12 @@ const DESC_TH: Record<string, string> = {
   memory: "สิ่งที่ผู้ช่วยจำไว้",
 };
 
+/**
+ * สกิลที่ทะเบียนเปิดให้ร้านที่ไม่มีระบบหลักของมันด้วย — `sales` เปิดเมื่อมี POS "หรือ" บัญชี (บันทึกค่าใช้จ่าย/สรุปการเงินใช้กับบัญชีได้ในแอป)
+ *   บนหน้าความยินยอม "ขายหน้าร้านและการเงิน" ของร้านที่ไม่มี POS ทำให้เข้าใจผิด ⇒ ไม่แสดง/ไม่ติ๊ก (งานเงินของร้านนั้นอยู่ในหมวดบัญชี)
+ */
+const NEEDS_SYSTEM: Record<string, string> = { sales: "POS" };
+
 export type SkillChoice = {
   id: string;
   label: string;
@@ -121,6 +127,7 @@ export async function skillChoicesFor(userId: string, tenantId: string): Promise
   const base = { tools: core.tools + FEEDBACK_TOOLS.length, readTools: core.readTools + FEEDBACK_TOOLS.length, tokens: core.tokens + fbTokens, readTokens: core.readTokens + fbTokens };
   const skills: SkillChoice[] = [];
   for (const s of skillsForTenant(pc.openedSystemTypes) as Skill[]) {
+    if (NEEDS_SYSTEM[s.id] && !pc.openedSystemTypes.includes(NEEDS_SYSTEM[s.id]!)) continue;
     const m = measure(s.tools);
     if (m.tools === 0) continue;
     skills.push({ id: s.id, label: s.label, desc: DESC_TH[s.id] ?? s.label, ...m, inAccountGroup: isAccountSkill(s.id), alsoLoads: [...(s.alsoLoads ?? [])], defaultOn: false });

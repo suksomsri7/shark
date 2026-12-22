@@ -1,6 +1,7 @@
 "use server";
 
 import { requireTenant } from "@/lib/core/context";
+import { tenantDb } from "@/lib/core/db";
 import { assertCan, type MembershipCtx } from "@/lib/core/rbac";
 import { aiEnabled, latestConversation, listMessages, sendMessage, type Clarify } from "./service";
 import { aiMemberActor } from "./actor";
@@ -13,11 +14,11 @@ import { ensureWallet } from "./credit";
 import { formatUsd } from "./pricing";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db"; // SEC S3a.1-S1 R-Z9
 import { isSecretaryRoomConversation } from "./secretary/rooms"; // SEC S3a.1-S1 R-Z9
-import { isNonMemberConversation, NON_MEMBER_ROOM_NOTE } from "./key-room-pending"; // MCP มือถือ รอบ 2
+import { NON_MEMBER_ROOM_NOTE } from "./key-room-pending"; // MCP มือถือ รอบ 2
 // CRM C3.4 ▸ ประตูข้อเสนอของ CRM (ยกเลิกได้เฉพาะคนที่ยืนยันได้) ผ่าน facade ◂
 import { aiBridges, wakeOutbox } from "@/lib/modules/crm";
 import { keyRoomOriginLabel, keyRoomPendingProposals } from "./key-room-pending"; // รอบแก้ MCP (A1) ◂
-import { grantRoomOrigins } from "./grant-room-origins"; // Leka MCP phase 2 (B5) ◂
+import { grantRoomOrigins, isReadOnlyRoom } from "./grant-room-origins"; // Leka MCP phase 2 (B5) ◂
 
 // convention action = "ai.<entity>.<verb>" — OWNER/MANAGER ผ่าน · STAFF ต้องมี ai.chat.send หรือ ai.*
 function assertAiCan(auth: Awaited<ReturnType<typeof requireTenant>>, action: string) {
@@ -146,7 +147,9 @@ export async function loadAiChatAction(): Promise<AiChatState> {
   const auth = await requireTenant();
   assertAiCan(auth, "ai.chat.send");
   const ctx = convCtxOf(auth);
-  const conv = await latestConversation(ctx);
+  // ห้องของแอปที่เชื่อม OAuth = ดูอย่างเดียว ⇒ แชทเปิดห้องล่าสุดที่คนคุยเอง (การ์ดของแอปอยู่ใน keyRoomProposals พร้อมป้ายที่มา)
+  const grantRooms = await grantRoomOrigins(ctx.tenantId, auth.user.id).catch(() => new Map<string, { label: string }>());
+  const conv = await latestConversation(ctx, [...grantRooms.keys()]);
   // โหลด messages + proposals + plans พร้อมกัน (ลด round-trip)
   const [messages, pending, plans] = conv
     ? await Promise.all([listMessages(ctx, conv.id), listPendingProposals(ctx, conv.id), listPendingPlans(ctx, conv.id)])
@@ -155,10 +158,8 @@ export async function loadAiChatAction(): Promise<AiChatState> {
   // รอบแก้ MCP (A1) ▸ ข้อเสนอจากห้องของคีย์ API — กติกาเดียวกับกล่องงานเข้าของแอป (canConfirmerSeeConversation) · อ่านล้ม = ไม่แสดง (แชทไม่พัง) ◂
   const keyRoom = await keyRoomPendingProposals(ctx.tenantId, auth.user.id, membershipOf(auth)).catch(() => []);
   // Leka MCP phase 2 ▸ ข้อเสนอจากแอปที่ "ผู้ใช้นี้" เชื่อมด้วย OAuth — อยู่ในห้องผู้ช่วยของเขาเอง (u~<userId>~…) ⇒ listPendingProposals ด่านเดิม · ป้าย "จากผู้ช่วยภายนอก · <ชื่อแอป>" ◂
-  const grantRooms = await grantRoomOrigins(ctx.tenantId, auth.user.id).catch(() => new Map<string, { label: string }>());
   const oauthPending: PendingProposal[] = [];
   for (const [roomId, o] of grantRooms) {
-    if (roomId === conv?.id) continue; // ห้องที่เปิดอยู่แสดงในรายการหลักแล้ว
     const rows = await listPendingProposals(ctx, roomId).catch(() => []);
     for (const p of rows) oauthPending.push({ ...toPending(p), origin: o.label });
   }
@@ -169,8 +170,7 @@ export async function loadAiChatAction(): Promise<AiChatState> {
     ...(external.length ? { keyRoomProposals: external } : {}),
     conversationId: conv?.id ?? null,
     messages: messages.map((m) => ({ id: m.id, role: m.role, content: m.content })),
-    // Leka MCP phase 2 ▸ ห้องที่เปิดอยู่เป็นห้องของแอปที่เชื่อม (ห้องล่าสุดของผู้ใช้) ⇒ การ์ดมีป้ายที่มาเหมือนกัน ◂
-    pendingProposals: pending.map((p) => (conv && grantRooms.has(conv.id) ? { ...toPending(p), origin: grantRooms.get(conv.id)!.label } : toPending(p))),
+    pendingProposals: pending.map(toPending),
     pendingPlans: plans.map((p) => ({ id: p.id, title: p.title, hasDestructive: p.hasDestructive, steps: toPlanSteps(p.stepsJson) })),
   };
 }
@@ -191,7 +191,8 @@ export async function listPendingProposalsAction(conversationId: string): Promis
   return pending.map(toPending);
 }
 
-export type ProposalResult = { ok: boolean; note: string; needsSecondConfirm?: boolean; needsAck?: boolean; warnings?: PendingFence["warnings"] };
+/** `closed` = ไม่สำเร็จและใบ/แผนไม่ได้รออยู่แล้ว (ทำไปแล้ว · หมดอายุ · ล้มเหลว) ⇒ หน้าจอเอาการ์ดออก · ไม่มีช่องนี้ = ยังรออยู่ */
+export type ProposalResult = { ok: boolean; note: string; closed?: true; needsSecondConfirm?: boolean; needsAck?: boolean; warnings?: PendingFence["warnings"] };
 
 /**
  * ยืนยันข้อเสนอ → ลงมือทำจริง (ตรวจสิทธิ์คนกด ภายใน executeProposal)
@@ -207,6 +208,10 @@ export async function confirmProposalAction(
     // K3.5 — id ของคนกด: ประวัติ/บันทึกของโมดูลปลายทางต้องชี้ไปที่คนจริง (บางคำสั่งต้องมีตัวตนถึงทำได้)
     const res = await executeProposal(membershipOf(auth), ctx, proposalId, { ...opts, userId: auth.user.id });
     if (res.ok) wakeOutbox(); // CRM C5.5-fix13 ▸ P-it5-2 sweep: งานของข้อเสนอ (CRM ฯลฯ) commit แล้ว ⇒ ปลุกคิว outbox ◂
+    if (!res.ok && !res.needsSecondConfirm && !res.needsAck) {
+      const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id: proposalId }, select: { status: true } });
+      if (row && row.status !== "PENDING") return { ...res, closed: true };
+    }
     return res;
   } catch {
     return { ok: false, note: "ทำรายการไม่สำเร็จชั่วคราว ลองใหม่อีกครั้ง" };
@@ -244,7 +249,7 @@ export async function rejectProposalAction(proposalId: string): Promise<Proposal
   return { ok, note: ok ? "ยกเลิกข้อเสนอแล้ว" : "ข้อเสนอนี้ถูกดำเนินการไปแล้ว" };
 }
 
-export type PlanResult = { ok: boolean; note: string; needsSecondConfirm?: boolean; doneCount?: number };
+export type PlanResult = { ok: boolean; note: string; closed?: true; needsSecondConfirm?: boolean; doneCount?: number };
 
 /**
  * ยืนยันแผน → ลงมือทำทุกขั้นต่อเนื่อง (ตรวจสิทธิ์คนกดต่อ step ภายใน executePlan)
@@ -265,17 +270,19 @@ export async function confirmPlanAction(
     if (res.ok) {
       return { ok: true, doneCount: res.doneCount, note: `ทำครบทั้ง ${res.doneCount} ขั้นเรียบร้อยแล้ว` };
     }
+    const planRow = await tenantDb(ctx).aiPlan.findFirst({ where: { id: planId }, select: { status: true } });
+    const closed = planRow && planRow.status !== "PENDING" ? { closed: true as const } : {};
     // SEC S1.7 ▸ R-S1.7a: ด่านผู้อนุมัติห้องเลขาไม่ยอม (แผนคง PENDING) — แสดงเหตุจริง ไม่ใช่ "ปิดไปแล้ว" ◂
-    if (res.note) return { ok: false, doneCount: 0, note: res.note };
+    if (res.note) return { ok: false, doneCount: 0, note: res.note, ...closed };
     // ล้ม/ปิดไปแล้ว — สร้างข้อความไทยจากผลลัพธ์ที่มี
     if (res.results.length === 0) {
-      return { ok: false, doneCount: 0, note: "แผนนี้ถูกดำเนินการหรือปิดไปแล้ว" };
+      return { ok: false, doneCount: 0, note: "แผนนี้ถูกดำเนินการหรือปิดไปแล้ว", ...closed };
     }
     const failedStep = res.results.find((r) => !r.ok);
     const note = failedStep
       ? `ทำได้ ${res.doneCount} ขั้น แล้วติดที่ "${failedStep.summary}": ${failedStep.note}`
       : "ทำแผนไม่สำเร็จ";
-    return { ok: false, doneCount: res.doneCount, note };
+    return { ok: false, doneCount: res.doneCount, note, ...closed };
   } catch {
     return { ok: false, note: "ทำแผนไม่สำเร็จชั่วคราว ลองใหม่อีกครั้ง" };
   }
@@ -307,7 +314,7 @@ export async function sendAiMessageAction(input: {
     if (await isSecretaryRoomConversation(auth.active.tenantId, input.conversationId)) {
       return { ok: false, message: "ห้องนี้เป็นห้องงานของเลขา — ส่งข้อความจากหน้าห้องงานแทน" };
     }
-    if (isNonMemberConversation(input.conversationId)) return { ok: false, message: NON_MEMBER_ROOM_NOTE }; // MCP มือถือ รอบ 2: ห้องคีย์/งานภายใน = ดูอย่างเดียว
+    if (await isReadOnlyRoom(auth.active.tenantId, auth.user.id, input.conversationId)) return { ok: false, message: NON_MEMBER_ROOM_NOTE }; // MCP มือถือ รอบ 2: ห้องคีย์/งานภายใน = ดูอย่างเดียว
     // CRM C5.5-G1 ▸ ผู้กระทำ = คนที่ล็อกอิน (Membership จาก session ของคำขอนี้) — เครื่องมือทุกตัวรันด้วยสิทธิ์ของเขา ◂
     const res = await sendMessage(convCtxOf(auth), input);
     if (res.ok) return res;

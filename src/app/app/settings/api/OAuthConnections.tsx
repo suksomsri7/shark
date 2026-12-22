@@ -23,8 +23,9 @@ export function OAuthConnections({ rows, owner, revoke, tenantId }: { rows: Conn
               ส่งกลับไปที่ {c.redirectHost} · เชื่อมเมื่อ {formatThaiDateTime(c.createdAt)} · {c.lastUsedAt ? `ใช้ล่าสุด ${formatThaiDateTime(c.lastUsedAt)}` : "ยังไม่เคยใช้"}
             </div>
             <div className={muted} data-testid="oauth-connection-systems">
-              ระบบที่ใช้ได้: {c.systems === null ? "ทุกระบบที่บัญชีนั้นใช้ได้ (เชื่อมก่อนมีตัวเลือก)" : c.systems.length ? c.systems.join(" · ") : "พื้นฐานเท่านั้น"} · เปลี่ยนระบบ = ตัดแล้วเชื่อมใหม่
+              ระบบที่ใช้ได้: {c.systems === null ? "ทุกระบบที่บัญชีนั้นใช้ได้ (เชื่อมก่อนมีตัวเลือก)" : c.systems.length ? c.systems.join(" · ") : "พื้นฐานเท่านั้น"}
             </div>
+            <div className={muted}>ถ้าต้องการเปลี่ยนระบบที่แอปนี้ใช้ได้ ให้ตัดการเชื่อมก่อน แล้วเชื่อมใหม่จากแอปนั้น</div>
             {owner && <div className={muted}>{c.mine ? "ของคุณ" : `ของ ${c.userLabel || "คนในร้าน"}`}</div>}
           </div>
           <div className="flex shrink-0 items-center gap-2">

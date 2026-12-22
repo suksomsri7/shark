@@ -445,12 +445,16 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   // M3.10 — ชุดสาม: แคมเปญ/รีวิว/แจ้งเตือน ต้องบอกช่องทางและข้อความที่จะออกไปให้เห็นก่อนกดยืนยัน
   if (Array.isArray(body.channels) && body.channels.length > 0) parts.push(`ช่องทาง ${body.channels.join(", ")}`);
   const content = isRecord(body.content) ? body.content : null;
-  const draft = typeof content?.line === "string" ? content.line : typeof content?.sms === "string" ? content.sms : null;
-  if (draft) parts.push(`ข้อความ "${draft.length > 80 ? `${draft.slice(0, 80)}…` : draft}"`);
-  if (typeof body.body === "string" && body.body.trim()) {
-    const t = body.body.trim();
-    parts.push(`ข้อความ "${t.length > 80 ? `${t.slice(0, 80)}…` : t}"`);
+  //   ข้อความที่จะถูกเขียน/ส่งแสดงทั้งหมด (ไม่ตัด) — คนอนุมัติต้องอ่านได้ครบ
+  for (const [c, tag] of [[content, ""], [isRecord(body.variantB) ? body.variantB : null, " (แบบ B)"]] as const) {
+    if (!c) continue;
+    if (typeof c.line === "string") parts.push(`ข้อความ LINE${tag} "${c.line}"`);
+    if (typeof c.sms === "string") parts.push(`ข้อความ SMS${tag} "${c.sms}"`);
+    if (isRecord(c.email)) parts.push(`อีเมล${tag} "${String(c.email.subject ?? "")}": ${String(c.email.body ?? "")}`);
+    if (isRecord(c.push)) parts.push(`แจ้งเตือนในแอป${tag} "${String(c.push.title ?? "")}": ${String(c.push.body ?? "")}`);
   }
+  if (typeof body.body === "string" && body.body.trim()) parts.push(`ข้อความ "${body.body.trim()}"`);
+  if (typeof body.description === "string" && body.description.trim()) parts.push(`รายละเอียด: ${body.description.trim()}`);
   if (typeof params.key === "string" && params.key) parts.push(`เหตุการณ์ ${params.key}`);
   // M3.10 — การ์ดยืนยันของ "ออก voucher" ต้องบอกต้นทุนสูงสุด (กล่องข้อเสนอภาพ 27 ซ้าย: การกระทำ + ต้นทุนรวม)
   //   คิดได้เฉพาะ voucher ลดเป็นจำนวนเงิน (FIXED) = มูลค่าต่อใบ × จำนวนคน · แบบเปอร์เซ็นต์ขึ้นกับบิล จึงไม่เดาตัวเลข

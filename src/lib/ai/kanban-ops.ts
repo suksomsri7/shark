@@ -12,6 +12,7 @@
 //
 // ไฟล์นี้ห้าม import `./proposals` (proposals ต้อง import ที่นี่เพื่อ derive KIND_ACCESS — จะเป็นวงกลม)
 
+import { htmlToText } from "@/lib/core/sanitize";
 import { z } from "zod";
 import { prisma, tenantDb } from "@/lib/core/db";
 import type { MembershipCtx } from "@/lib/core/rbac";
@@ -490,7 +491,10 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
 
   if (typeof body.title === "string") parts.push(`"${body.title}"`);
   if (typeof body.name === "string") parts.push(`"${body.name}"`);
-  if (typeof body.body === "string") parts.push(`ข้อความ "${body.body.slice(0, 60)}"`);
+  // การ์ดยืนยันแสดงข้อความที่จะถูกเขียนทั้งหมด (ไม่ตัด) — คำอธิบายเป็น HTML ได้ ⇒ แสดงแบบไม่มีแท็ก
+  if (typeof body.body === "string") parts.push(`ข้อความ "${body.body}"`);
+  if (typeof body.text === "string") parts.push(`"${body.text}"`);
+  if (typeof body.description === "string" && body.description.trim()) parts.push(`รายละเอียด: ${htmlToText(body.description)}`);
   if (typeof body.toColumnId === "string") {
     const col = await tenantDb({ tenantId, systemId }).kanbanColumn.findFirst({
       where: { id: body.toColumnId },

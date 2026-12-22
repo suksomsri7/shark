@@ -621,7 +621,7 @@ export type ApprovalItem = ProposalItem | PlanItem;
 
 /**
  * MCP มือถือ (20 ธ.ค.) ▸ ที่มาของรายการจากเซิร์ฟเวอร์ `{kind, label, name}` — `external_key` = ห้องของคีย์ API (แอปแปลเองพร้อมชื่อคีย์) ·
- *   ชนิดอื่น (เช่น `external_app` ของแอปที่เชื่อม OAuth) = แสดง `label` ของเซิร์ฟเวอร์ตรง ๆ
+ *   `external_app` = แอปที่เชื่อม OAuth (แอปแปลเองพร้อมชื่อแอป) · ชนิดที่ไม่รู้จัก = แสดง `label` ของเซิร์ฟเวอร์ตรง ๆ
  */
 export type Origin = { kind: string; label: string; name: string };
 export function originOf(v: unknown): Origin | null {
@@ -631,6 +631,8 @@ export function originOf(v: unknown): Origin | null {
   if (!kind || !label) return null;
   return { kind, label, name: str(o.name) };
 }
+/** ที่มาเป็นผู้ช่วยภายนอก (คีย์ API · แอปที่เชื่อม OAuth) ⇒ ห้องของรายการนี้ดูได้อย่างเดียว */
+export const isExternalOrigin = (o: Origin | null | undefined): boolean => o?.kind === "external_key" || o?.kind === "external_app";
 /**
  * รอบแก้ 21 ธ.ค. (b) ▸ ห้องที่คนในร้านพิมพ์ต่อไม่ได้ (ดูอย่างเดียว) = ห้องของคีย์ API `k~` + ห้องงานอัตโนมัติ `s~` —
  *   ตรงกับเซิร์ฟเวอร์ `isNonMemberConversation` (key-room-pending.ts) ที่ตอบ 409 ให้ทั้งสองแบบ

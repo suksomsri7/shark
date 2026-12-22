@@ -24,6 +24,16 @@ function Shell({ children }: { children: React.ReactNode }) {
   return <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-6 px-5 py-12">{children}</main>;
 }
 
+/** รายละเอียดทางเทคนิค (ตัวเล็ก) — ให้คนทำแอปใช้แก้ปัญหา ไม่ปนกับประโยคหลัก */
+function TechLine({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <p className="break-words text-xs text-[color:var(--color-muted)]" data-testid="oauth-error-tech">
+      สำหรับนักพัฒนาแอป: <code>{text}</code>
+    </p>
+  );
+}
+
 export default async function AuthorizePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   // เพดานต่อ IP (กันยิงหน้าอนุญาตถี่ ๆ — ทุกครั้งอาจดึงเอกสาร CIMD) · ตัวจำกัดล่ม = ปล่อยผ่าน
@@ -55,6 +65,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
         <a href={chk.url} rel="noreferrer noopener" className="btn btn-ghost min-h-[44px]" data-testid="oauth-error-back">
           กลับไปที่แอป
         </a>
+        <TechLine text={chk.tech} />
       </Shell>
     );
   }
@@ -63,7 +74,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
       <Shell>
         <h1 className="text-2xl font-semibold" data-testid="oauth-error-title">{chk.title}</h1>
         <p className={muted} data-testid="oauth-error-detail">{chk.detail}</p>
-        <p className={muted}>ปิดหน้านี้แล้วลองเริ่มเชื่อมใหม่จากแอปผู้ช่วยของคุณ</p>
+        <TechLine text={chk.tech} />
       </Shell>
     );
   }
@@ -124,7 +135,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
         <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
           <li>ทำงานในนามของคุณ ด้วยสิทธิ์เท่าที่คุณมีในร้านที่เลือกเท่านั้น — ไม่มากกว่าที่คุณทำได้เองในแอปเลขา</li>
           <li>อ่านข้อมูลที่คุณเห็นได้ในร้านนั้น</li>
-          <li>เสนอการเปลี่ยนแปลง — ทุกอย่างเป็นแค่ข้อเสนอ คุณต้องกดยืนยันเองในเลขา (แผงผู้ช่วยบนเว็บ หรือกล่องงานเข้าในแอป) จึงจะเกิดขึ้นจริง</li>
+          <li>เสนอการเปลี่ยนแปลง — ทุกอย่างเป็นแค่ข้อเสนอ คุณต้องเปิดแอปเลขาในมือถือ ไปที่กล่องรออนุมัติ แล้วกดอนุมัติเอง จึงจะเกิดขึ้นจริง</li>
           <li>แจ้งปัญหาหรือขอฟีเจอร์กับทีมเลขาแทนคุณ — ทำได้แม้เลือก &ldquo;อ่านอย่างเดียว&rdquo;</li>
           <li>ใช้ได้นานสุด 1 ปี แล้วต้องกดอนุญาตใหม่</li>
         </ul>

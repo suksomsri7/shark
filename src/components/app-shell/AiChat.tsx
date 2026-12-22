@@ -237,7 +237,8 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
         setBusyId(null);
         return;
       }
-      updateProposals((ps) => ps.filter((p) => p.id !== id));
+      // รอบแก้ 22 ธ.ค. ▸ ถูกปฏิเสธ (เช่น ตัดการเชื่อมแล้ว) แต่ใบยังรออยู่ ⇒ การ์ดคงไว้ให้กดยกเลิกได้ · ปิดไปแล้วเท่านั้นจึงเอาออก ◂
+      if (res.ok || res.closed) updateProposals((ps) => ps.filter((p) => p.id !== id));
       setArmedId((a) => (a === id ? null : a));
       if (res.ok) {
         setNotice(res.note);
@@ -318,7 +319,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
         setBusyId(null);
         return;
       }
-      setPlans((ps) => ps.filter((p) => p.id !== id));
+      if (res.ok || res.closed) setPlans((ps) => ps.filter((p) => p.id !== id)); // แผนที่ยังรออยู่คงการ์ดไว้ (แบบเดียวกับข้อเสนอ)
       setArmedId((a) => (a === id ? null : a));
       if (res.ok) setNotice(res.note);
       else setError(res.note);

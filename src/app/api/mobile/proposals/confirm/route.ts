@@ -1,15 +1,17 @@
 // POST ยืนยันข้อเสนอ → ลงมือทำจริง (executeProposal เดิม · ตรวจสิทธิ์คนกดข้างใน)
 // DESTRUCTIVE ไม่ส่ง confirm2x → คืน needsSecondConfirm (server บังคับเสมอ) (ledger/MOBILE_PLAN.md M-11)
+// รอบแก้ 22 ธ.ค. ▸ ข้อเสนอจากผู้ช่วยภายนอกที่ข้อความยาว ต้องมี `seenFull: true` แบบเดียวกับ `secretary/proposals/[id]/approve` · ข้อเสนอในแชทปกติ = เหมือนเดิม ◂
 import { requireMobile, mobileError } from "@/lib/mobile/auth";
 import { executeProposal } from "@/lib/ai/proposals";
+import { externalNeedsFullView, NEEDS_FULL_VIEW_NOTE } from "@/lib/ai/secretary/inbox";
 import { wakeOutbox } from "@/lib/modules/crm";
 
 export async function POST(req: Request) {
   const g = await requireMobile(req);
   if (!g.ok) return mobileError(g);
-  let body: { id?: string; confirm2x?: boolean; ackCodes?: unknown };
+  let body: { id?: string; confirm2x?: boolean; seenFull?: boolean; ackCodes?: unknown };
   try {
-    body = (await req.json()) as { id?: string; confirm2x?: boolean; ackCodes?: unknown };
+    body = (await req.json()) as { id?: string; confirm2x?: boolean; seenFull?: boolean; ackCodes?: unknown };
   } catch {
     return Response.json({ error: "bad_json" }, { status: 400 });
   }
@@ -21,6 +23,9 @@ export async function POST(req: Request) {
     unitAccess: g.membership.unitAccess as string[],
     permissions: g.membership.permissions as Record<string, unknown>,
   };
+  if (body.seenFull !== true && (await externalNeedsFullView(g.ctx.tenantId, m, g.user.id, id))) {
+    return Response.json({ ok: false, note: NEEDS_FULL_VIEW_NOTE, needsFullView: true });
+  }
   // K3.5 — ส่ง userId ของคนกดต่อไปด้วย (ประวัติของโมดูลปลายทางต้องชี้ไปที่คนจริง ไม่ใช่ "ระบบ")
   // ACC T7.6 ▸ รหัสคำเตือนที่คนกดติ๊กรับทราบ (ข้อเสนอบัญชี) — แอปส่งมากับการยืนยันเท่านั้น ◂
   const ackCodes = Array.isArray(body.ackCodes) ? body.ackCodes.filter((c): c is string => typeof c === "string").slice(0, 20) : undefined;

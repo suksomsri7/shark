@@ -1,5 +1,6 @@
 // จอแชท (id = conversationId) — bubble USER/ASSISTANT + การ์ด proposal + แนบรูป + SSE
 // ส่งผ่าน sendChat() (SSE) · ระหว่างรอโชว์ "กำลังคิด…" · error = bubble แดง + ปุ่มส่งใหม่
+// รอบแก้ 22 ธ.ค.: ห้องของแอปที่เชื่อม OAuth (`u~…` — ดูจากรหัสไม่รู้) = แบบเดียวกัน: กล่องรออนุมัติส่ง ?ro=1 · ทางอื่นรู้จาก `readOnly`/`origin` ของเซิร์ฟเวอร์
 // MCP มือถือ (20 ธ.ค.): ห้องของคีย์ API (ผู้ช่วยภายนอก · รหัส `k~<keyId>~…` หรือ ?ro=1 จากกล่องรออนุมัติ) = อ่านอย่างเดียว —
 //   ไม่มีช่องพิมพ์/แนบ/ปุ่มชวนเริ่ม · หัวจอ = ป้ายที่มา (?title= หรือ origin ของข้อเสนอ) · ย้อนกลับ = จอก่อนหน้า
 //   ยืนยันแล้วเซิร์ฟเวอร์ตอบไม่ผ่าน (ok:false เช่น ข้อมูลเปลี่ยนหลังเสนอ) ⇒ การ์ดยังรออยู่ + แสดงเหตุผล แล้วโหลดรายการใหม่ (ไม่ทำเป็นว่าเสร็จ)
@@ -12,7 +13,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
 import { ChatStreamError, api, apiErrorText, sendChat } from "@/src/api/client";
 import { useT } from "@/src/i18n";
-import { isNonMemberConversation, originOf } from "@/src/api/secretary";
+import { isExternalOrigin, isNonMemberConversation, originOf } from "@/src/api/secretary";
 import { originText } from "@/src/components/secretary/ApprovalCard";
 import { ChatBubble } from "@/src/components/chat/ChatBubble";
 import { ProposalCard, type ProposalView } from "@/src/components/chat/ProposalCard";
@@ -40,7 +41,8 @@ export default function ChatScreen() {
   const brand = useBrand();
   const params = useLocalSearchParams<{ id: string; title?: string; chips?: string; ro?: string }>();
   const conversationId = params.id;
-  const readOnly = params.ro === "1" || isNonMemberConversation(conversationId); // (b) k~ + s~ ตรงกับเซิร์ฟเวอร์
+  const [serverReadOnly, setServerReadOnly] = useState(false);
+  const readOnly = params.ro === "1" || serverReadOnly || isNonMemberConversation(conversationId); // (b) k~ + s~ ตรงกับเซิร์ฟเวอร์
   const [originLabel, setOriginLabel] = useState<string | null>(null);
   const headerTitle =
     params.title && params.title.trim() ? params.title : readOnly ? (originLabel ?? tr("sec.origin.keyUnknown")) : "แชท";
@@ -80,7 +82,10 @@ export default function ChatScreen() {
         "/api/mobile/proposals?conversationId=" + encodeURIComponent(conversationId),
       );
       const o = res.proposals.map((p) => originOf(p.origin)).find((x) => !!x);
-      if (o) setOriginLabel(originText(tr, o));
+      if (o) {
+        setOriginLabel(originText(tr, o));
+        if (isExternalOrigin(o)) setServerReadOnly(true);
+      }
       setProposals((prev) => {
         // คงสถานะ resolved/note ของการ์ดเดิมไว้ (server ส่งเฉพาะ PENDING) · การ์ดที่ยังรออยู่คงเหตุผลล่าสุด (note) ไว้
         const done = prev.filter((p) => p.resolved);
@@ -96,9 +101,12 @@ export default function ChatScreen() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await api<{ messages: ServerMessage[] }>(
+        const res = await api<{ messages: ServerMessage[]; readOnly?: boolean; origin?: unknown }>(
           "/api/mobile/conversations/" + conversationId + "/messages",
         );
+        if (res.readOnly === true) setServerReadOnly(true);
+        const from = originOf(res.origin);
+        if (from) setOriginLabel(originText(tr, from));
         setMessages(
           res.messages.map((m, i) => ({
             key: m.id ?? "s-" + i,

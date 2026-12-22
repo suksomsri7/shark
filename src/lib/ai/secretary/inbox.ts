@@ -20,7 +20,7 @@ import { actorCanConfirmKind } from "../tool-access";
 import { getAccess, kindAllowedByAccess } from "./access";
 import { approvalGate, planApprovalGate } from "./approval-gate";
 import { visibleSinceForUser, withinSight } from "./members";
-import { grantRoomOrigins, roomOriginOf, type ExternalOrigin } from "../grant-room-origins"; // Leka MCP phase 2 ▸ ที่มาของข้อเสนอจากแอปที่เชื่อม OAuth (B5 · รูปเดียวกับสาขามือถือ) ◂
+import { grantRoomOrigins, isExternalRoom, roomOriginOf, type ExternalOrigin } from "../grant-room-origins"; // Leka MCP phase 2 ▸ ที่มาของข้อเสนอจากแอปที่เชื่อม OAuth (B5 · รูปเดียวกับสาขามือถือ) ◂
 
 export type InboxItem = {
   tenantId: string;
@@ -81,7 +81,7 @@ export function inboxSummaryOf(raw: unknown): { text: string; truncated: boolean
  *   แอปรุ่นใหม่เปิดหน้าอ่านเต็มให้เองเมื่อได้ `needsFullView` (ผู้ใช้แทบไม่เห็นข้อความนี้) · แอปรุ่นเก่าแสดงข้อความนี้บนการ์ด
  */
 export const NEEDS_FULL_VIEW_NOTE =
-  "รายการนี้ต้องเปิดอ่านรายละเอียดทั้งหมดก่อนอนุมัติ — อัปเดตแอปเลขาให้เป็นรุ่นล่าสุด หรือเปิดอนุมัติจากหน้าเว็บ";
+  "รายการนี้ต้องเปิดอ่านรายละเอียดทั้งหมดก่อนอนุมัติ — อัปเดตแอปเลขาให้เป็นรุ่นล่าสุด แล้วเปิดอ่านและอนุมัติที่กล่องรออนุมัติ";
 
 /**
  * ผู้อนุมัติ (Membership + userId) เห็นรายการของบทสนทนานี้ที่สร้างเมื่อ createdAt ไหม — ด่านเดียวกับกล่องรวม/executeProposal/executePlan
@@ -100,6 +100,16 @@ export async function needsFullView(tenantId: string, m: Pick<MembershipCtx, "ro
   const row = await tenantDb({ tenantId }).aiProposal.findFirst({ where: { id: proposalId }, select: { summary: true, status: true, conversationId: true, createdAt: true } });
   if (!row || row.status !== "PENDING" || !inboxSummaryOf(row.summary).truncated) return false;
   return approverSees(tenantId, m, userId, row.conversationId, row.createdAt);
+}
+
+/**
+ * รอบแก้ 22 ธ.ค. ▸ ด่านเดียวกันสำหรับประตูรุ่นเดิม `proposals/confirm` — เฉพาะข้อเสนอจากผู้ช่วยภายนอก (ห้องของคีย์ API · แอปที่เชื่อม OAuth) ·
+ *   ข้อเสนอในแชทปกติ = false (การ์ดในแชทแสดงข้อความเต็มอยู่แล้ว · แอปรุ่นเก่ายืนยันได้เหมือนเดิม) ◂
+ */
+export async function externalNeedsFullView(tenantId: string, m: Pick<MembershipCtx, "role">, userId: string, proposalId: string): Promise<boolean> {
+  const row = await tenantDb({ tenantId }).aiProposal.findFirst({ where: { id: proposalId }, select: { conversationId: true } });
+  if (!row || !(await isExternalRoom(tenantId, userId, row.conversationId))) return false;
+  return needsFullView(tenantId, m, userId, proposalId);
 }
 
 /**

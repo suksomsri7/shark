@@ -15,7 +15,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/src/components/ui/text";
 import { Icon, Sheet, SysBadge } from "@/src/components/airy";
 import { ApiError } from "@/src/api/client";
-import type { ApprovalItem, ApproveRes, Origin, ProposalItem, RejectBody } from "@/src/api/secretary";
+import { isExternalOrigin, type ApprovalItem, type ApproveRes, type Origin, type ProposalItem, type RejectBody } from "@/src/api/secretary";
 import { getLang, useT, type I18nKey } from "@/src/i18n";
 import th from "@/src/i18n/th";
 import { glassStyle, shadow, useTheme } from "@/src/theme/index";
@@ -295,10 +295,10 @@ export function kindLabel(t: ReturnType<typeof useT>, kind: string, module: stri
   return t("sec.kind.fallback", { sys: sysName(t, module) });
 }
 
-/** ป้ายที่มาของรายการ: ห้องของคีย์ API = "จากผู้ช่วยภายนอก · <ชื่อคีย์>" (แปลตามภาษา) · ชนิดอื่น = ป้ายของเซิร์ฟเวอร์ · ไม่มี = null */
+/** ป้ายที่มาของรายการ: คีย์ API / แอปที่เชื่อม OAuth = "จากผู้ช่วยภายนอก · <ชื่อ>" (แปลตามภาษา) · ชนิดอื่น = ป้ายของเซิร์ฟเวอร์ · ไม่มี = null */
 export function originText(t: ReturnType<typeof useT>, o: Origin | null | undefined): string | null {
   if (!o) return null;
-  if (o.kind === "external_key") return o.name ? t("sec.origin.key", { name: o.name }) : t("sec.origin.keyUnknown");
+  if (isExternalOrigin(o)) return o.name ? t("sec.origin.key", { name: o.name }) : t("sec.origin.keyUnknown");
   return o.label || null;
 }
 

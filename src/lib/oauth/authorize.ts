@@ -42,10 +42,13 @@ export type AuthorizeRequest = {
 
 export type AuthorizeCheck =
   | { ok: true; req: AuthorizeRequest }
-  | { ok: false; kind: "display"; title: string; detail: string }
+  | { ok: false; kind: "display"; title: string; detail: string; /** รายละเอียดสำหรับนักพัฒนา (บรรทัดเล็ก) */ tech?: string }
   | { ok: false; kind: "redirect"; url: string }
   /** A1 ▸ ลูกข่ายที่ไม่รู้จัก: แสดงบนหน้า + โฮสต์ + ปุ่มให้คนกดเองไป url (ไม่เด้งอัตโนมัติ) */
-  | { ok: false; kind: "confirm_redirect"; url: string; host: string; title: string; detail: string };
+  | { ok: false; kind: "confirm_redirect"; url: string; host: string; title: string; detail: string; tech: string };
+
+/** ประโยคหลักบนหน้าเมื่อคำขอผิดรูป — ภาษาคนทั่วไป · ศัพท์เทคนิคอยู่ในช่อง `tech` เท่านั้น */
+export const BAD_REQUEST_TH = "แอปที่ขอเชื่อมต่อส่งคำขอมาไม่ถูกต้อง ลองเชื่อมใหม่จากแอปนั้นอีกครั้ง";
 
 const first = (v: unknown): string | undefined => (typeof v === "string" ? v : Array.isArray(v) && typeof v[0] === "string" ? v[0] : undefined);
 
@@ -78,16 +81,16 @@ export function errorRedirect(redirectUri: string, error: string, description: s
 
 export async function checkAuthorizeRequest(raw: AuthorizeParams | { duplicate: string }, deps?: ClientDeps, opts: { ip?: string | null } = {}): Promise<AuthorizeCheck> {
   const o = oauthOrigin();
-  if (!o.ok) return { ok: false, kind: "display", title: "ยังเชื่อมผู้ช่วยภายนอกไม่ได้", detail: "ระบบยังไม่ได้ตั้งที่อยู่หลักของเว็บสำหรับการเชื่อมต่อ — แจ้งทีมเลขา" };
+  if (!o.ok) return { ok: false, kind: "display", title: "ยังเชื่อมผู้ช่วยภายนอกไม่ได้", detail: "ระบบยังไม่พร้อมให้เชื่อมแอปภายนอก — แจ้งทีมเลขาให้ช่วยดูได้เลย", tech: "server origin is not configured" };
   const issuer = o.origin;
-  if ("duplicate" in raw) return { ok: false, kind: "display", title: "คำขอไม่ถูกต้อง", detail: `พารามิเตอร์ ${raw.duplicate} ถูกส่งมาซ้ำ` };
+  if ("duplicate" in raw) return { ok: false, kind: "display", title: "คำขอไม่ถูกต้อง", detail: BAD_REQUEST_TH, tech: `duplicate parameter: ${raw.duplicate}` };
   const p = raw;
-  if (!p.client_id) return { ok: false, kind: "display", title: "คำขอไม่ถูกต้อง", detail: "ไม่ได้ระบุแอปที่ขอเชื่อม (client_id)" };
+  if (!p.client_id) return { ok: false, kind: "display", title: "คำขอไม่ถูกต้อง", detail: BAD_REQUEST_TH, tech: "missing client_id" };
   const c = await resolveClient(p.client_id, deps, { ip: opts.ip });
-  if (!c.ok) return { ok: false, kind: "display", title: "ไม่รู้จักแอปนี้", detail: c.reason };
-  if (!p.redirect_uri) return { ok: false, kind: "display", title: "คำขอไม่ถูกต้อง", detail: "ไม่ได้ระบุที่อยู่ที่จะส่งกลับ (redirect_uri)" };
+  if (!c.ok) return { ok: false, kind: "display", title: "ไม่รู้จักแอปนี้", detail: c.busy ? c.reason : "ระบบตรวจสอบแอปที่ขอเชื่อมต่อไม่ได้ ลองเชื่อมใหม่จากแอปนั้นอีกครั้ง", tech: c.busy ? undefined : `invalid client_id: ${c.reason}` };
+  if (!p.redirect_uri) return { ok: false, kind: "display", title: "คำขอไม่ถูกต้อง", detail: BAD_REQUEST_TH, tech: "missing redirect_uri" };
   if (!redirectMatches(p.redirect_uri, c.client.redirectUris)) {
-    return { ok: false, kind: "display", title: "ที่อยู่ส่งกลับไม่ตรงกับที่แอปลงทะเบียนไว้", detail: "เพื่อความปลอดภัย ระบบจะไม่ส่งคุณไปยังที่อยู่นี้ — ปิดหน้านี้แล้วเริ่มเชื่อมจากแอปอีกครั้ง" };
+    return { ok: false, kind: "display", title: "ที่อยู่ส่งกลับไม่ตรงกับที่แอปลงทะเบียนไว้", detail: "เพื่อความปลอดภัย ระบบจะไม่ส่งคุณไปยังที่อยู่นี้ — ปิดหน้านี้แล้วเริ่มเชื่อมจากแอปอีกครั้ง", tech: "redirect_uri is not registered for this client" };
   }
   const redirectUri = p.redirect_uri;
   const state = p.state ?? null;
@@ -95,7 +98,7 @@ export async function checkAuthorizeRequest(raw: AuthorizeParams | { duplicate: 
   const bad = (error: string, d: string): AuthorizeCheck => {
     const url = errorRedirect(redirectUri, error, d, state, issuer);
     if (vendor) return { ok: false, kind: "redirect", url };
-    return { ok: false, kind: "confirm_redirect", url, host: redirectHostOf(redirectUri), title: "คำขอเชื่อมต่อไม่ถูกต้อง", detail: ERROR_TH[error] ?? "แอปส่งคำขอที่ระบบรับไม่ได้" };
+    return { ok: false, kind: "confirm_redirect", url, host: redirectHostOf(redirectUri), title: "คำขอเชื่อมต่อไม่ถูกต้อง", detail: ERROR_TH[error] ?? BAD_REQUEST_TH, tech: `${error}: ${d}` };
   };
   if (p.response_type !== "code") return bad("unsupported_response_type", "only response_type=code is supported");
   if (!p.code_challenge) return bad("invalid_request", "PKCE is required: send code_challenge with code_challenge_method=S256");
@@ -130,10 +133,10 @@ export async function checkAuthorizeRequest(raw: AuthorizeParams | { duplicate: 
 
 /** ข้อความไทยของ error ที่หน้าแสดงเมื่อไม่ส่งกลับอัตโนมัติ (A1) */
 const ERROR_TH: Record<string, string> = {
-  unsupported_response_type: "แอปขอรูปแบบการเชื่อมที่ระบบไม่รองรับ",
-  invalid_request: "คำขอของแอปไม่มีการป้องกันที่จำเป็น (PKCE) หรือส่งค่ามาไม่ครบ",
-  invalid_target: "แอปขอเชื่อมกับปลายทางที่ไม่ใช่ของเลขา",
-  consent_required: "แอปขอเชื่อมโดยไม่ให้คุณกดอนุญาต ซึ่งระบบไม่ยอม",
+  unsupported_response_type: BAD_REQUEST_TH,
+  invalid_request: BAD_REQUEST_TH,
+  invalid_target: "แอปนี้ขอเชื่อมกับระบบอื่นที่ไม่ใช่เลขา ลองเชื่อมใหม่จากแอปนั้นอีกครั้ง",
+  consent_required: "แอปนี้ขอเชื่อมโดยไม่ให้คุณกดอนุญาตเอง ระบบจึงไม่เชื่อมให้",
 };
 
 // ── การตัดสินของคน ─────────────────────────────────────────────────────────────

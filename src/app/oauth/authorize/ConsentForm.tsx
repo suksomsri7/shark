@@ -48,7 +48,7 @@ export function ConsentForm({
   const accounting = choices?.skills.filter((s) => s.inAccountGroup) ?? [];
   // ยอดรวม: แกนกลาง + ระบบที่เลือก (รวมสกิลที่ติดมา เช่น account_* → account) — แต่ละเครื่องมืออยู่ในสกิลเดียว ⇒ บวกกันได้ตรง
   const totals = useMemo(() => {
-    if (!choices) return { tools: 0, tokens: 0 };
+    if (!choices) return { tools: 0 };
     const byId = new Map(choices.skills.map((s) => [s.id, s]));
     const eff = new Set<string>();
     for (const id of picked) {
@@ -58,13 +58,11 @@ export function ConsentForm({
       for (const d of s.alsoLoads) if (byId.has(d)) eff.add(d);
     }
     let tools = readOnly ? choices.base.readTools : choices.base.tools;
-    let tokens = readOnly ? choices.base.readTokens : choices.base.tokens;
     for (const id of eff) {
       const s = byId.get(id)!;
       tools += readOnly ? s.readTools : s.tools;
-      tokens += readOnly ? s.readTokens : s.tokens;
     }
-    return { tools, tokens };
+    return { tools };
   }, [choices, picked, readOnly]);
 
   const toggle = (id: string, on: boolean) =>
@@ -175,7 +173,7 @@ export function ConsentForm({
               </div>
             )}
             <p className="mt-2 text-sm" data-testid="oauth-consent-total">
-              รวม <span className="font-semibold" data-testid="oauth-consent-total-tools">{totals.tools}</span> เครื่องมือ (ประมาณ {totals.tokens.toLocaleString("th-TH")} token)
+              รวม <span className="font-semibold" data-testid="oauth-consent-total-tools">{totals.tools}</span> เครื่องมือ
             </p>
             {totals.tools > SOFT_WARN_TOOLS && (
               <p className="text-sm text-[color:var(--color-danger)]" data-testid="oauth-consent-too-many">

@@ -355,6 +355,8 @@ try {
   ];
   const dRes = await Promise.all(dCases.map(async ([n, p]) => [n, await disp(p)] as const));
   chk("A1", `client/redirect ผิด (${dCases.map((c) => c[0]).join(" · ")}) → แสดงบนหน้า (kind display) ไม่ redirect`, dRes.every(([, r]) => !r.ok && r.kind === "display" && !("url" in r)), "display", JSON.stringify(dRes.map(([n, r]) => [n, r.kind])));
+  const JARGON = /PKCE|client_id|redirect_uri|พารามิเตอร์|JSON/;
+  chk("A1w", "ข้อความหลักของหน้าข้อผิดพลาดเป็นภาษาคนทั่วไป (ไม่มีศัพท์เทคนิค) · รายละเอียดเทคนิคอยู่ในช่อง tech", dRes.every(([, r]) => !r.ok && r.kind === "display" && !JARGON.test(`${r.title} ${r.detail}`) && !!r.tech), "ภาษาคน", JSON.stringify(dRes.map(([n, r]) => [n, r.ok ? null : r.kind === "display" ? [r.detail, r.tech] : null])), "MAJOR");
   const rCases: [string, Any, string][] = [
     ["response_type=token", { ...base, response_type: "token" }, "unsupported_response_type"],
     ["ไม่มี response_type", { ...base, response_type: undefined }, "unsupported_response_type"],
@@ -521,7 +523,8 @@ try {
     const acc = await secAccess.getAccess(tid);
     const types = (await prisma.appSystem.findMany({ where: { tenantId: tid, active: true }, select: { type: true } })).map((s) => s.type);
     // ชุดที่แผงผู้ช่วยในแอปยื่น (ห้องเลขา): แกนกลาง + สกิลที่เห็น (มีเครื่องมือให้คนนี้อย่างน้อย 1) — service.sendMessage
-    const visible = skills.skillsForTenant(types).filter((s: Any) => access.toolsOfferedTo(actor, s.tools, acc).length > 0);
+    //   รอบแก้ 22 ธ.ค. ▸ การเชื่อม = ติ๊กทุกระบบที่หน้าความยินยอมแสดง ⇒ ร้านที่ไม่มี POS ไม่มีสกิล sales (ไม่แสดงบนหน้า · B1.8)
+    const visible = skills.skillsForTenant(types).filter((s: Any) => s.id !== "sales" || types.includes("POS")).filter((s: Any) => access.toolsOfferedTo(actor, s.tools, acc).length > 0);
     const offered = new Set<string>([...access.toolsOfferedTo(actor, skills.CORE_TOOLS, acc), ...visible.flatMap((s: Any) => access.toolsOfferedTo(actor, s.tools, acc))]);
     return [...offered].filter((n) => reg.has(n) && !mcpTools.MCP_EXCLUDED_TOOLS.has(n) && !writesNowAll.includes(n) && (propose || mcpTools.annotationsOf(n).readOnlyHint)).sort();
   };
@@ -576,6 +579,8 @@ try {
   const inboxOwner = await inboxForUser(owner.id, { tenantId: A.tid });
   const inboxStaff = await inboxForUser(staffMeet.id, { tenantId: A.tid });
   as(owner, A.tid);
+  const sentW = await aiActions.sendAiMessageAction({ conversationId: propW!.conversationId, text: "พิมพ์ต่อในห้องของแอป" });
+  chk("P6b", "เว็บ: ส่งข้อความเข้าห้องของแอปที่เชื่อม = ปฏิเสธ (ดูได้อย่างเดียว) · แชทของแผงไม่เปิดห้องของแอปเป็นห้องคุย", sentW.ok === false && /ดูได้อย่างเดียว/.test(sentW.message ?? "") && panel.conversationId !== propW!.conversationId, "ปฏิเสธ", JSON.stringify({ sentW, conv: panel.conversationId }));
   const kb0 = await prisma.kbArticle.count({ where: { tenantId: A.tid } });
   const conf = await aiActions.confirmProposalAction(pidW);
   const kb1 = await prisma.kbArticle.count({ where: { tenantId: A.tid } });
@@ -1005,6 +1010,10 @@ try {
   const viaActionBad = await consent.skillChoicesAction(`not-${RUN}`);
   chk("B1.5", "เปลี่ยนร้านบนหน้า → server action ส่งรายการระบบของร้านนั้น (ร้าน B มี CRM ไม่มีนัดหมาย) · ร้านที่ไม่ได้เป็นสมาชิก = null", !!viaAction && viaAction.skills.some((x: Any) => x.id === "crm") && !viaAction.skills.some((x: Any) => x.id === "booking") && viaActionBad === null, "ตามร้าน", JSON.stringify({ ids: viaAction?.skills?.map((x: Any) => x.id) }), "MAJOR");
   const conns = await grantsMod.listConnections(A.tid, { userId: owner.id, role: "OWNER" });
+  const NP = await mkShop("NP", ["ACCOUNT"]);
+  await member(owner.id, NP.tid, "OWNER");
+  const npCh = await skillChoice.skillChoicesFor(owner.id, NP.tid);
+  chk("B1.8", "ร้านที่มีบัญชีแต่ไม่มี POS: หน้าความยินยอมไม่แสดง/ไม่ติ๊ก \"ขายหน้าร้านและการเงิน\" · ร้านที่มี POS แสดง", !!npCh && !npCh.skills.some((x: Any) => x.id === "sales") && !npCh.defaults.includes("sales") && npCh.skills.some((x: Any) => x.id === "account"), "ไม่มี sales", JSON.stringify(npCh?.skills.map((x: Any) => x.id)), "MAJOR");
   const oneGrantId = await grantOfTok(one.access_token);
   const oneConn = conns.find((c: Any) => c.id === oneGrantId);
   chk("B1.6", "รายการการเชื่อมต่อบอกระบบที่แต่ละการเชื่อมใช้ได้ (ชื่อไทย)", !!oneConn && oneConn.systems[0] === skills.skillById(kbSkill)?.label, "มีชื่อระบบ", JSON.stringify(oneConn), "MAJOR");

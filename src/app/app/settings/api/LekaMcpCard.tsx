@@ -90,12 +90,12 @@ export function LekaMcpCard({
             <li>ใน Claude (เว็บ claude.ai แอปมือถือ หรือแอปบนคอมพิวเตอร์) ไปที่ ตั้งค่า › Connectors (ตัวเชื่อมต่อ) แล้วกด เพิ่ม › Add custom connector</li>
             <li>ตั้งชื่อว่า เลขา แล้ววางที่อยู่ด้านบน กด Add — ไม่ต้องใส่คีย์หรือรหัสใด ๆ</li>
             <li>กด Connect แล้ว Claude จะเปิดหน้าเลขาให้เข้าสู่ระบบ เลือกร้าน เลือกระบบที่ให้ใช้ แล้วกด อนุญาต</li>
-            <li>Claude Code: รันคำสั่ง <code>claude mcp add --transport http leka {oauthEndpoint}</code> แล้วพิมพ์ <code>/mcp</code> เพื่อเข้าสู่ระบบ</li>
+            <li>Claude Code: รันคำสั่ง <code className="break-all">claude mcp add --transport http leka {oauthEndpoint}</code> แล้วพิมพ์ <code>/mcp</code> เพื่อเข้าสู่ระบบ</li>
           </ol>
           <p className={helpCls}>
-            ตอนกดอนุญาต คุณเลือกได้ว่าให้แอปเข้าถึงระบบไหน (ค่าเริ่มต้นไม่รวมบัญชี เพราะเครื่องมือเยอะ) — เปลี่ยนภายหลัง = ตัดการเชื่อมแล้วเชื่อมใหม่ · หรือวางที่อยู่แบบกรองเพิ่ม เช่น <code>{oauthEndpoint}?skills=booking,chat</code>
+            ตอนกดอนุญาต คุณเลือกได้ว่าให้แอปเข้าถึงระบบไหน (ค่าเริ่มต้นไม่รวมบัญชี เพราะเครื่องมือเยอะ) — ถ้าต้องการเปลี่ยนภายหลัง ให้ตัดการเชื่อมก่อน แล้วเชื่อมใหม่ · หรือวางที่อยู่แบบกรองเพิ่ม เช่น <code>{oauthEndpoint}?skills=booking,chat</code>
           </p>
-          <p className={helpCls}>ตัดการเชื่อมได้ทุกเมื่อในหัวข้อ แอปที่เชื่อมไว้ ด้านล่าง (หรือจากเบราว์เซอร์ที่ /oauth/connections) · ข้อเสนอจากแอปที่คุณเชื่อมเป็นของคุณ — กดยืนยันเองที่แผงผู้ช่วยหรือกล่องงานเข้า</p>
+          <p className={helpCls}>ตัดการเชื่อมได้ทุกเมื่อในหัวข้อ แอปที่เชื่อมไว้ ด้านล่าง (หรือจากเบราว์เซอร์ที่ /oauth/connections) · ข้อเสนอจากแอปที่คุณเชื่อมเป็นของคุณ — เปิดแอปเลขา ไปที่กล่องรออนุมัติ แล้วกดอนุมัติเอง</p>
         </div>
       )}
       <div className="flex flex-col gap-2">
@@ -168,16 +168,16 @@ export function LekaMcpCard({
             {copied === "cli" ? "คัดลอกแล้ว" : "คัดลอกคำสั่ง"}
           </button>
         </div>
-        <pre className="overflow-x-auto rounded-lg bg-[color:var(--color-surface-2)] p-3 text-xs" data-testid="leka-mcp-cli">
+        <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-[color:var(--color-surface-2)] p-3 text-xs" data-testid="leka-mcp-cli">
           {cli}
         </pre>
         <p className={helpCls}>ผู้ช่วยอื่นที่รองรับ MCP แบบ HTTP: ใช้ค่าตั้งนี้</p>
-        <pre className="overflow-x-auto rounded-lg bg-[color:var(--color-surface-2)] p-3 text-xs" data-testid="leka-mcp-config">
+        <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-[color:var(--color-surface-2)] p-3 text-xs" data-testid="leka-mcp-config">
           {config}
         </pre>
       </div>
       <ul className={`${helpCls} flex list-disc flex-col gap-1 pl-4`}>
-        <li>ข้อเสนอจากผู้ช่วยภายนอก: เจ้าของร้านกดยืนยันหรือยกเลิกได้บนเว็บที่แผง ผู้ช่วย AI (ปุ่มเลขามุมขวาบน — การ์ดมีป้าย &quot;จากผู้ช่วยภายนอก · ชื่อคีย์&quot;) หรือในแอปเลขาที่กล่องงานเข้า · ข้อเสนอหมดอายุใน 24 ชั่วโมง</li>
+        <li>ข้อเสนอจากผู้ช่วยภายนอก: เจ้าของร้านเปิดแอปเลขา ไปที่กล่องรออนุมัติ แล้วกดอนุมัติหรือตีกลับ (รายการมีป้าย &quot;จากผู้ช่วยภายนอก · ชื่อคีย์&quot;) · ข้อเสนอหมดอายุใน 24 ชั่วโมง</li>
         <li>อยากให้ผู้ช่วยเห็นเครื่องมือน้อยลง: ต่อท้ายที่อยู่ด้วย <code>?skills=booking,chat</code> (เฉพาะบางระบบ) หรือ <code>?mode=read</code> (อ่านอย่างเดียว) — เป็นความสะดวกให้ AI เห็นน้อยลงเท่านั้น ไม่ใช่การจำกัดสิทธิ์ (คนที่ถือคีย์ละตัวกรองได้) · จะจำกัดจริงให้ใช้สิทธิ์ของคีย์และระดับผู้ช่วยต่อระบบ</li>
         <li>ถ้าผู้ช่วยทำไม่ได้หรือเจอปัญหา ผู้ช่วยจะแจ้งทีมเลขาให้เองพร้อมเลขเรื่อง — ระบบบันทึกการเรียกแต่ละครั้งไว้ (ปิดบังชื่อคน ที่อยู่ เบอร์ อีเมล และเลขบัตรก่อนเก็บ · ข้อความค้นหา/เนื้อความเก็บแค่ความยาว)</li>
         {!oauthEndpoint && <li>ตอนนี้ยังเชื่อมแบบเข้าสู่ระบบ (ไม่ใช้คีย์) ไม่ได้ เพราะระบบยังไม่ได้ตั้งที่อยู่หลักของเว็บ — ใช้คีย์ API ไปก่อน</li>}

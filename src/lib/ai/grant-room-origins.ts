@@ -5,7 +5,9 @@
 //     • external_app = ห้องของแอปที่เชื่อม OAuth (ไฟล์นี้) — label "จากผู้ช่วยภายนอก · <ชื่อแอป>" · name = ชื่อแอป ณ ตอนเชื่อม
 //   แยกไฟล์ (ไม่แก้บรรทัดเดียวกับสาขามือถือ) — ตอนรวม: origins = keyRoomOrigins ∪ grantRoomOrigins (ห้องไม่ทับกัน: k~ กับ u~)
 //   ห้องของการเชื่อมเป็นห้องส่วนตัวของคนที่เชื่อม (u~<userId>~…) ⇒ หาเฉพาะการเชื่อมของ userId นั้น
+import { prisma } from "@/lib/core/db";
 import { grantRoomsOf } from "@/lib/oauth/grants";
+import { isKeyRoomConversation, isNonMemberConversation } from "./key-room-pending";
 
 export type ExternalOrigin = { kind: "external_key" | "external_app"; label: string; name: string };
 
@@ -34,4 +36,24 @@ export async function roomOriginOf(tenantId: string, userId: string, conversatio
   const k = (await keyRoomOrigins(tenantId, [conversationId])).get(conversationId);
   if (k) return k;
   return (await grantRoomOrigins(tenantId, userId, [conversationId])).get(conversationId);
+}
+
+/** ห้องนี้เป็นห้องของแอปที่ "ผู้ใช้นี้" เชื่อมด้วย OAuth ไหม (รวมการเชื่อมที่ถูกตัดแล้ว) · ห้องของคนอื่น = false (ประตูเดิมตอบแบบไม่มีห้อง) */
+export async function isGrantRoom(tenantId: string, userId: string, conversationId: string | null | undefined): Promise<boolean> {
+  const id = typeof conversationId === "string" ? conversationId.trim() : "";
+  if (!tenantId || !userId || !id.startsWith(`u~${userId}~`)) return false;
+  return !!(await prisma.mcpOAuthGrant.findFirst({ where: { tenantId, userId, conversationId: id }, select: { id: true } }));
+}
+
+/**
+ * รอบแก้ 22 ธ.ค. ▸ ห้องที่คนพิมพ์ต่อไม่ได้ (ดูอย่างเดียว): ห้องของคีย์ API `k~` · งานภายใน `s~` · ห้องของแอปที่เชื่อม OAuth —
+ *   ประตูส่งแชทของคนทุกประตูใช้ตัวนี้ (แอป `chat/send` · เว็บ `sendAiMessageAction` · ผู้ช่วยหน้าสมาชิก)
+ */
+export async function isReadOnlyRoom(tenantId: string, userId: string, conversationId: string | null | undefined): Promise<boolean> {
+  return isNonMemberConversation(conversationId) || (await isGrantRoom(tenantId, userId, conversationId));
+}
+
+/** ห้องของผู้ช่วยภายนอก (คีย์ API หรือแอปที่เชื่อม OAuth) — ข้อเสนอในห้องนี้ต้องผ่านด่าน "อ่านเต็มก่อน" ทุกประตูของแอป */
+export async function isExternalRoom(tenantId: string, userId: string, conversationId: string | null | undefined): Promise<boolean> {
+  return isKeyRoomConversation(conversationId) || (await isGrantRoom(tenantId, userId, conversationId));
 }

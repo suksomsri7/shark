@@ -442,6 +442,9 @@ async function propose(
   return JSON.stringify({ proposalId: p.id, summary, waiting: "user_confirm" });
 }
 
+/** การ์ดยืนยันต้องแสดงเนื้อหาบทความทั้งหมดที่จะถูกเขียน (ไม่ตัด) — ยาวเกินที่กล่องรออนุมัติแสดง ⇒ ด่าน "อ่านเต็มก่อนอนุมัติ" ทำงานเอง */
+const kbArticleSummary = (head: string, body: string, category: string | null) => `${head}${category ? `\nหมวด: ${category}` : ""}\nเนื้อหา:\n${body}`;
+
 // ── 6) inventory_receive — เสนอรับสินค้าเข้าคลัง ──
 const inventoryReceive: AiTool = {
   action: true,
@@ -640,7 +643,7 @@ const openSystem: AiTool = {
     const name = String(a.name ?? "").trim();
     const payload: Record<string, unknown> = { type };
     if (name) payload.name = name;
-    const summary = `เปิดระบบ${def.label}ให้ร้านคุณ`;
+    const summary = `เปิดระบบ${def.label}ให้ร้านคุณ${name ? ` (ชื่อ: ${name})` : ""}`;
     return propose(ctx, "open_system", summary, payload);
   },
 };
@@ -969,7 +972,7 @@ const automationCreateRule: AiTool = {
     if (hasMin) payload.minAmountSatang = Math.round(minBaht * 100);
     if (notifyTitle) payload.notifyTitle = notifyTitle;
     const summary =
-      `ตั้งกฎ: แจ้งเตือนเมื่อ${eventLabel(event)}` + (hasMin ? ` ยอด ≥ ${minBaht.toLocaleString("th-TH")} บาท` : "");
+      `ตั้งกฎ: แจ้งเตือนเมื่อ${eventLabel(event)}` + (hasMin ? ` ยอด ≥ ${minBaht.toLocaleString("th-TH")} บาท` : "") + `\nชื่อกฎ: ${name}` + (notifyTitle ? `\nหัวข้อแจ้งเตือน: ${notifyTitle}` : "");
     return propose(ctx, "automation_create_rule", summary, payload);
   },
 };
@@ -1635,7 +1638,7 @@ const kbCreateArticle: AiTool = {
     const payload: Record<string, unknown> = { title, body };
     const category = String(a.category ?? "").trim();
     if (category) payload.category = category;
-    return propose(ctx, "kb_create_article", `เพิ่มบทความ "${title}" เข้าคลังความรู้`, payload);
+    return propose(ctx, "kb_create_article", kbArticleSummary(`เพิ่มบทความ "${title}" เข้าคลังความรู้`, body, category), payload);
   },
 };
 
@@ -1739,7 +1742,7 @@ const clinicCreatePatient: AiTool = {
     if (allergies) payload.allergies = allergies;
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
-    return propose(ctx, "clinic_create_patient", `เพิ่มผู้ป่วย "${name}" (${phone})`, payload);
+    return propose(ctx, "clinic_create_patient", `เพิ่มผู้ป่วย "${name}" (${phone})${allergies ? `\nประวัติแพ้ยา: ${allergies}` : ""}`, payload);
   },
 };
 
@@ -1834,7 +1837,7 @@ const approvalDecide: AiTool = {
     if (note) payload.note = note;
     const verb = decision === "APPROVED" ? "อนุมัติ" : "ปฏิเสธ";
     const which = requestId ? `รหัส ${requestId}` : resolved || `"${requestSummary}"`; // HR LEAVE-3 ▸ W10 ◂
-    return propose(ctx, "approval_decide", `${verb}คำขอ ${which}`, payload);
+    return propose(ctx, "approval_decide", `${verb}คำขอ ${which}${note ? `\nหมายเหตุ: ${note}` : ""}`, payload);
   },
 };
 
@@ -2629,7 +2632,7 @@ const kbAutoSave: AiTool = {
     const contactKinds = findContactData(`${title}\n${content}\n${category ?? ""}`);
     if (contactKinds.length > 0) return JSON.stringify({ error: contactDataRefusal(contactKinds, "ลงคลังความรู้") });
     // SEC S3a.1-S2 ▸ R-Z22 (L5 M1): ในห้องเลขา = ข้อเสนอ `kb.save` (คลังความรู้ทุกคนในร้านอ่าน — ข้อความลูกค้าในห้องห้ามเขียนลงเองได้) ◂
-    if ((await secRoomOf(ctx)).room) return propose(ctx, "kb.save", `บันทึกลงคลังความรู้: ${title}`.slice(0, 300), { title, body: content, category });
+    if ((await secRoomOf(ctx)).room) return propose(ctx, "kb.save", kbArticleSummary(`บันทึกลงคลังความรู้: ${title}`.slice(0, 300), content, category), { title, body: content, category });
     // ใช้ service เดิม (ห้าม fork) — content → body ของบทความ
     await kbCreateArticleSvc({ tenantId: ctx.tenantId }, { title, body: content, category });
     return JSON.stringify({ ตอบผู้ใช้: `บันทึกลงคลังความรู้แล้ว: ${title}` });
