@@ -78,7 +78,7 @@ const advanceCreate = defineHrOp({
       if ((await openAdvances(await mineForWrite(actor))) > 0) return cannotNow(actor, hrStateConflict((await selfSvc()).SELF_TEXT.advOpen));
       return { ok: true, label: "ของฉัน" };
     },
-    basis: async ({ actor }) => ({ open: await openAdvances(await mineForWrite(actor)) }),
+    basis: async ({ actor }) => { const m = await mineForWrite(actor); return { employee: m.employeeId, open: await openAdvances(m) }; },
     card: (i) => [
       line("amountBaht", "ยอดที่ขอเบิก", bahtTh(Number(i.amountBaht) * 100)),
       line("note", "หมายเหตุของคุณ", i.note),
@@ -134,6 +134,7 @@ const certRequest = defineHrOp({
   hr: {
     person: true, channel: "tool", tier: 1, private: true,
     target: async ({ actor }) => ((await hasOpenCert((await mineForWrite(actor)).sa)) ? cannotNow(actor, hrStateConflict(SLIP_TEXT.certReqOpen)) : { ok: true, label: "ของฉัน" }),
+    basis: async ({ actor }) => (await mineForWrite(actor)).employeeId,
     card: (i) => [line("purpose", "วัตถุประสงค์", PURPOSE_TH[String(i.purpose)] ?? i.purpose), line([], "เมื่อยืนยัน", "ส่งคำขอให้ผู้ดูแลเงินเดือนออกให้ ยังไม่มีหนังสือออกตอนนี้ · ออกแล้วดาวน์โหลดได้ที่หน้า เงินเดือนของฉัน")],
     doneTh: "ส่งคำขอหนังสือรับรองแล้ว — รอผู้ดูแลเงินเดือนออกให้",
   },

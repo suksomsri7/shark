@@ -43,18 +43,20 @@ export async function mineForWrite(actor: ApiActor): Promise<Mine> {
 export const isOwnerSelf = (me: Mine): Promise<boolean> => isShopOwner(me.ctx.tenantId, me.userId);
 
 /** ผลของ hr/self.ts: ไม่พบ/ไม่ใช่ของตัวเอง = 404 เดียว · ไม่ผูก = 403 · อื่น ๆ คืนตามเดิม (ตัวห่อแปลง ok:false เป็นคำปฏิเสธ) */
-export async function selfResult<T extends { ok: true }>(r: T | { ok: false; reason: string; code?: string }, code = "REFUSED"): Promise<T | { ok: false; code: string; reason: string }> {
-  if (r.ok) return r;
+type Outcome = { ok: true } | { ok: false; reason: string; code?: string };
+type Done<R> = Extract<R, { ok: true }>;
+export async function selfResult<R extends Outcome>(r: R, code = "REFUSED"): Promise<Done<R> | { ok: false; code: string; reason: string }> {
+  if (r.ok) return r as Done<R>;
   const { SELF_TEXT } = await selfSvc();
   if (r.reason === SELF_TEXT.notFound || r.code === "NO") throw hrNotFound();
   if (r.reason === SELF_TEXT.noEmployee) throw hrNotLinked();
   return { ok: false, code: r.code ?? code, reason: r.reason };
 }
 /** ตัวอ่านของ hr/self.ts — ปฏิเสธ = โยน */
-export async function selfRead<T extends { ok: true }>(r: T | { ok: false; reason: string; code?: string }): Promise<T> {
+export async function selfRead<R extends Outcome>(r: R): Promise<Done<R>> {
   const x = await selfResult(r);
   if (!x.ok) throw hrNotFound();
-  return x as T;
+  return x as Done<R>;
 }
 
 /**

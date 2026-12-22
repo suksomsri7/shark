@@ -1,6 +1,6 @@
 // ops/me-requests.ts — พนักงานยื่น/ถอน/ตอบคำขอของตัวเอง (HRAPI-11 · แถว M9–M17 M20 M24) — ตัวเขียนเดียวกับปุ่มของหน้า /app/me/hr (hr/self.ts)
 //
-// ทุกตัว: คนเท่านั้น · เจ้าตัวเสนอ เจ้าตัวกดยืนยัน (สะพานบังคับ) · id ต้องเป็นของตัวเอง (self-actor.ts) · basis = สถานะที่เห็นตอนเสนอ
+// ทุกตัว: คนเท่านั้น · เจ้าตัวเสนอ เจ้าตัวกดยืนยัน (สะพานบังคับ) · id ต้องเป็นของตัวเอง (self-actor.ts) · basis = สถานะที่เห็นตอนเสนอ + พนักงานที่บัญชีผูกอยู่ (ถูกย้ายไปผูกคนอื่นระหว่างรอ = ข้อเสนอเก่าใช้ไม่ได้)
 // 🔴 ส่วนใหญ่แค่ "ส่งคำขอ" ให้คนอื่นตัดสิน แต่บางทางมีผลทันที — การ์ดต้องบอกตรง ๆ:
 //    ใบลาของเจ้าของร้าน = อนุมัติเอง · แก้เวลาของเจ้าของร้าน = ใช้ผลเลย · ตอบรับกะเมื่อฝ่ายใดเป็นเจ้าของร้าน = กะย้ายเลย ·
 //    ยกเลิกใบลาที่อนุมัติแล้ว (เจ้าของร้าน) = คืนวันลา · รับทราบใบเตือน = หลักฐานถาวร · ยกเลิก LINE = หยุดแจ้งเตือน
@@ -66,7 +66,7 @@ const leaveCreate = defineHrOp({
     basis: async ({ actor, input }) => {
       const m = await mineForWrite(actor);
       const p = await leavePlan(m, input as LeaveIn).catch((e: unknown) => { if (e instanceof ApiError) return null; throw e; });
-      return JSON.stringify([await isOwnerSelf(m), p]);
+      return JSON.stringify([m.employeeId, await isOwnerSelf(m), p]);
     },
     card: async (raw, { actor }) => {
       const i = raw as LeaveIn & { reason?: string };
@@ -144,6 +144,7 @@ const otCreate = defineHrOp({
   hr: {
     ...ME, tier: 1, private: (c) => !!c.input.reason,
     target: async ({ actor }) => { await mineForWrite(actor); return { ok: true, label: "ของฉัน" }; },
+    basis: async ({ actor }) => (await mineForWrite(actor)).employeeId,
     card: (i) => [
       line("date", "วันที่", dayTh(String(i.date))),
       line(["start", "end"], "เวลา", `${i.start} ถึง ${i.end} น.${String(i.end) <= String(i.start) ? " (เลิกวันถัดไป)" : ""}`),
@@ -323,7 +324,7 @@ const corrCreate = defineHrOp({
       if (i.attendanceId && !(await ownPunch(m, i.attendanceId))) return GONE;
       return { ok: true, label: ACTION_TH[i.action] ?? i.action };
     },
-    basis: async ({ actor, input }) => { const m = await mineForWrite(actor); const p = (input as CorrIn).attendanceId ? await ownPunch(m, (input as CorrIn).attendanceId) : "new"; return JSON.stringify([m.role === "OWNER", p]); },
+    basis: async ({ actor, input }) => { const m = await mineForWrite(actor); const p = (input as CorrIn).attendanceId ? await ownPunch(m, (input as CorrIn).attendanceId) : "new"; return JSON.stringify([m.employeeId, m.role === "OWNER", p]); },
     card: async (raw, { actor }) => {
       const i = raw as CorrIn;
       const m = await mineForWrite(actor);

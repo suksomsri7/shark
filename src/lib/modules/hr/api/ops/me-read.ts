@@ -147,7 +147,7 @@ const requests = defineHrOp({
     const r = await selfRead(await (await selfSvc()).myRequests((await mineOf(actor)).sa));
     const [page, pageSize] = [input.page ?? 1, input.pageSize ?? (input.type ? 15 : 5)];
     const start = (page - 1) * pageSize;
-    const asked = input.type ? [input.type] : TYPES;
+    const asked: readonly (typeof TYPES)[number][] = input.type ? [input.type] : TYPES;
     const found = <T extends { status: string }>(xs: readonly T[]): T[] => xs.filter((x) => !input.status || WAITING.has(x.status) === (input.status === "WAITING"));
     const lists = { leaves: found(r.leaves), ot: found(r.ot), swaps: found(r.swaps), corrections: found(r.corrections), advances: found(r.advances) };
     const cut = <T, U>(k: (typeof TYPES)[number], xs: readonly T[], f: (x: T) => U) => (asked.includes(k) ? { [k]: xs.slice(start, start + pageSize).map(f) } : {});

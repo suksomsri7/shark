@@ -19,7 +19,7 @@ R6|C|[db] me.payslips.list / get / certs = the screen's loaders · no bank · ea
 K1|C|[db] API key with every scope: all 29 ops answer 403 person_required over REST, and the same refusal as tools · nothing written · MCP tools/list hides them
 U1|C|[db] person without an employee link: every op refuses (never empty data)
 I1|C|[db] other people's run, shift entry ids = same answer as unknown ids · another shop's system refused
-I2|C|[db] linked in two HR systems: works on the screen's system only, the other is refused · linked only in the second system: works there without naming it
+I2|C|[db] two HR systems: the database refuses a second link of the account · works on the linked system only, naming the other is refused · linked only in the second system: works there without naming it
 I3|C|[db] same account linked in two shops: each shop shows its own employee only
 E1|C|[db] ended employee: reads give the history the screen shows · every write refused, nothing proposed
 P1|C|[db] room with other people: leave, notes, requests, money refused · shifts and day allowed · no pay-read audit for a refusal
@@ -63,7 +63,7 @@ async function run(): Promise<void> {
   }
   // ── data of S (and of others, to prove they stay out) ──
   const [today0, d3, d5, d9] = [x.today, day(3), day(5), day(9)];
-  const ent = { t: await x.entry(e.S, today0), a: await x.entry(e.S, d3), b: await x.entry(e.S, d5), pT: await x.entry(e.P, today0), p5: await x.entry(e.P, d5), m9: await x.entry(e.M, d9), draft: await x.entry(e.S, day(6), { published: false, publishedAt: null }) };
+  const ent = { t: await x.entry(e.S, today0), a: await x.entry(e.S, d3), b: await x.entry(e.S, d5), pT: await x.entry(e.P, today0), p5: await x.entry(e.P, d5, x.EVE), m9: await x.entry(e.M, d9), draft: await x.entry(e.S, day(6), { published: false, publishedAt: null }) };
   const pIn = await x.punch(e.S, "IN", at(day(-1), "08:03"));
   await x.punch(e.S, "OUT", at(day(-1), "17:01"));
   await x.punch(e.P, "IN", at(day(-1), "08:11"));
@@ -72,7 +72,7 @@ async function run(): Promise<void> {
   await leave(e.S);
   await leave(e.S, { fromDate: dbDate(day(-20)), toDate: dbDate(day(-20)), status: "APPROVED", policyId: x.polQ, type: "VACATION" });
   const lvP = await leave(e.P);
-  const ot = (employeeId: string, o: Any = {}) => P.hrOtRequest.create({ data: { ...base, employeeId, date: dbDate(day(-2)), startAt: at(day(-2), "18:00"), endAt: at(day(-2), "20:00"), minutes: 120, timing: "POST", status: "APPROVED", amountSatang: 37_500, paidMinutes: 120, reason: REASON, ...o } });
+  const ot = (employeeId: string, o: Any = {}) => P.hrOtRequest.create({ data: { ...base, employeeId, date: dbDate(day(-2)), startAt: at(day(-2), "18:00"), endAt: at(day(-2), "20:00"), minutes: 120, timing: "BEFORE", status: "APPROVED", amountSatang: 37_500, paidMinutes: 120, reason: REASON, ...o } });
   await ot(e.S); await ot(e.P);
   const swap = (from: string, a: string, b: string, o: Any = {}) => P.hrShiftSwapRequest.create({ data: { ...base, requesterEmployeeId: a, fromEntryId: from, targetEmployeeId: b, status: "AWAITING_PEER", reason: REASON, ...o } });
   await swap(ent.m9, e.M, e.S);
@@ -145,7 +145,7 @@ async function run(): Promise<void> {
     const t = await tool(S, "hr_me_swaps_targets", { fromEntryId: ent.b });
     const lt = await M.SELF.mySwapTargets(me, { fromEntryId: ent.b });
     const ad = await P.hrPayAdjustment.create({ data: { ...base, employeeId: e.S, periodKey: today0.slice(0, 7), kind: "DEDUCTION", amountSatang: 45_000, status: "APPROVED", note: "เสื้อ" } });
-    await P.hrStockCharge.create({ data: { ...base, employeeId: e.S, unitId: x.u1, kind: "DAMAGE", adjustmentId: ad.id, itemName: "แก้ว", description: `คำอธิบายลับ${tag}`, qty: 2, amountSatang: 45_000, consentAt: dbDate(today0), requestedById: W.O.id, claimOpen: false } }).catch((err: unknown) => console.log("  ⚠ stock fixture:", errText(err)));
+    await P.hrStockCharge.create({ data: { ...base, employeeId: e.S, kind: "DAMAGE", requestKey: `qc${tag}`, consentRef: "qc", consentRecordedById: W.O.id, adjustmentId: ad.id, itemName: "แก้ว", description: `คำอธิบายลับ${tag}`, qty: 2, amountSatang: 45_000, consentAt: dbDate(today0), requestedById: W.O.id, claimOpen: false } }).catch((err: unknown) => console.log("  ⚠ stock fixture:", errText(err)));
     const [st, ls] = [await tool(S, "hr_me_stock_charges_list"), await M.SELF.myStockRequests(me)];
     const [n, ln] = [await tool(S, "hr_me_notes_list"), (await M.SELF.myDocuments(me)).notes];
     const noteOk = n.rows.length === 2 && n.rows.every((y: Any, i: number) => y.id === ln[i].id && y.title === ln[i].title && y.score === ln[i].score) && n.rows.find((y: Any) => y.id === nS)?.body.includes("มาสาย") && n.rows.find((y: Any) => y.kind === "REVIEW")?.bodyCut === true && !JSON.stringify(n).includes(nHidden);
@@ -162,7 +162,7 @@ async function run(): Promise<void> {
     ck("R6", {
       list: l.year.taxYear === y.taxYear && l.year.netSatang === y.netSatang && l.year.count === y.count && cj(l.year.slips) === cj(y.slips.map((s: Any) => ({ runId: s.runId, periodKey: s.periodKey, payDate: s.payDate, netSatang: s.netSatang, unpaid: s.unpaid }))) && l.year.slips.some((s: Any) => s.unpaid) && l.otherYears.length === 1 && l.otherYears[0].taxYear === 2025,
       y25: l25.year.slips.length === 1 && l25.year.slips[0].runId === R.old, get: g.netSatang === s1.netSatang && g.earningsSatang === s1.earningsSatang && g.deductions.length === s1.deductions.length && g.employee.name === s1.employee.name, bank: s1.bankMasked && !/bank/i.test(JSON.stringify(g)),
-      certs: c.salary.length === 1 && c.salary[0].id === sc.items[0].id && c.salary[0].purpose === "VISA" && c.tax.length === tc.items.length, audit: rows.length === 4 && (await audits({ action: { startsWith: "hr.api.me." } })).length >= n0.length + 4 && rows.every((r) => r.actorId === S.id && !/satang|300|net/i.test(JSON.stringify(r.after))), none: isErr(none),
+      certs: c.salary.length === 1 && c.salary[0].id === sc.items[0].id && c.salary[0].purpose === "VISA" && c.tax.length === tc.items.length, audit: rows.length === 4 && (await audits({ action: { startsWith: "hr.api.me." } })).length >= n0.length + 4 && rows.every((r: Any) => r.actorId === S.id && !/satang|300|net/i.test(JSON.stringify(r.after))), none: isErr(none),
     }, JSON.stringify([l, g, c, none, rows.length]).slice(0, 900));
   }
   // ── K1 ──
@@ -217,10 +217,11 @@ async function run(): Promise<void> {
     const lv = (employeeId: string, systemId: string, policyId: string) => P.hrLeave.create({ data: { tenantId: TA, systemId, employeeId, policyId, type: "OTHER", fromDate: dbDate(d9), toDate: dbDate(d9), status: "PENDING", days: 1 } });
     const [l1, l2, lz] = [await lv(e.D, sA, x.polP), await lv(e.D2, sA2, pol2.id), await lv(e.Z, sA2, pol2.id)];
     const [d, dA, d2] = [await tool(W.D, "hr_me_requests_list"), await tool(W.D, "hr_me_requests_list", { hrSystemId: sA }), await tool(W.D, "hr_me_requests_list", { hrSystemId: sA2 })];
+    const twice = await P.hrEmployee.update({ where: { id: e.D2 }, data: { linkedUserId: W.D.id } }).then(() => "linked", (err: Any) => String(err?.code));
     const w2 = await tool(W.D, "hr_me_leaves_cancel", { hrSystemId: sA2, leaveId: l2.id });
     const w2b = await tool(W.D, "hr_me_leaves_cancel", { leaveId: l2.id });
     const [z, zA] = [await tool(W.Z, "hr_me_requests_list"), await tool(W.Z, "hr_me_requests_list", { hrSystemId: sA })];
-    ck("I2", { first: d.leaves?.length === 1 && d.leaves[0].id === l1.id && canon(d) === canon(dA), second: isErr(d2) && /อีกระบบหนึ่ง/.test(d2.error), write: isErr(w2) && isErr(w2b), only2: z.leaves?.length === 1 && z.leaves[0].id === lz.id, wrong: isErr(zA) }, JSON.stringify([d, d2, w2, w2b, z, zA]).slice(0, 700));
+    ck("I2", { first: d.leaves?.length === 1 && d.leaves[0].id === l1.id && canon(d) === canon(dA), second: isErr(d2) && twice === "P2002", write: isErr(w2) && isErr(w2b), only2: z.leaves?.length === 1 && z.leaves[0].id === lz.id, wrong: isErr(zA) }, JSON.stringify([d, d2, w2, w2b, z, zA]).slice(0, 700));
   }
   // ── I3 ──
   {
@@ -273,7 +274,7 @@ async function run(): Promise<void> {
 }
 
 let crashed = "";
-try { await run(); } catch (err) { crashed = `${errText(err)} ${err instanceof Error ? (err.stack ?? "").split("\n").slice(1, 4).join(" ") : ""}`; console.log(`💥 ${crashed}`); }
+try { await run(); } catch (err) { console.log(String(err).slice(-600)); crashed = `${errText(err)} ${err instanceof Error ? (err.stack ?? "").split("\n").slice(1, 4).join(" ") : ""}`; console.log(`💥 ${crashed}`); }
 const keyIds = ((await fx.rawRows(`SELECT "id" FROM "ApiKey" WHERE "tenantId" = ANY($1::text[])`, fx.tenants)) ?? []).map((r: Any) => String(r.id));
 for (const id of keyIds) await fx.rawRows(`DELETE FROM "ChatRateBucket" WHERE "key" LIKE $1`, `%:${id}`);
 await sweepTenants(P, fx.tenants);
