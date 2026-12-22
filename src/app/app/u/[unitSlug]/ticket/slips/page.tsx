@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { requireUnit } from "@/lib/core/context";
-import { TICKET_SLIP_LIMIT, listTicketSlipQueue, listTicketSlipUnapplied, ticketUnitGate } from "@/lib/modules/ticket";
+import { TICKET_SLIP_LIMIT, listTicketSlipQueue, listTicketSlipUnapplied, ticketSlipOrderFlags, ticketUnitGate } from "@/lib/modules/ticket";
 import { PageHeader } from "@/components/ui/PageHeader";
 import SlipQueue from "@/components/ticket/SlipQueue";
 import TicketTabs from "@/components/ticket/TicketTabs";
@@ -18,12 +18,14 @@ export default async function TicketSlipsPage({ params }: { params: Promise<{ un
   if ("ok" in gate) notFound();
   const t = await getTranslations("ticket");
   const [queue, unapplied] = await Promise.all([listTicketSlipQueue(ctx, { unitId: unit.id }), listTicketSlipUnapplied(ctx, { unitId: unit.id })]);
+  // r1 m4 ▸ งาน/รอบถูกยกเลิกแต่ออเดอร์ยังค้างจ่าย ⇒ คำเตือนบนการ์ด (อนุมัติแล้วไม่ออกตั๋ว) ◂
+  const flags = queue.ok ? await ticketSlipOrderFlags(ctx, { unitId: unit.id, orderIds: queue.items.map((i) => i.orderId) }) : null;
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <PageHeader title={t("slips.title")} back={{ href: `/app/u/${unitSlug}`, label: unit.name }} />
       <TicketTabs unitSlug={unitSlug} slips={queue.ok ? queue.total : undefined} />
       {queue.ok && unapplied.ok ? (
-        <SlipQueue unitSlug={unitSlug} queue={queue} unapplied={unapplied} slipLimit={TICKET_SLIP_LIMIT} canCancel={gate.can("ticket.order.cancel")} canMarkPaid={gate.can("ticket.order.markPaid")} />
+        <SlipQueue unitSlug={unitSlug} queue={queue} unapplied={unapplied} eventClosed={flags?.ok ? flags.eventClosed : []} slipLimit={TICKET_SLIP_LIMIT} canCancel={gate.can("ticket.order.cancel")} canMarkPaid={gate.can("ticket.order.markPaid")} />
       ) : (
         <ReadonlyBar testId="ticket-slips-forbidden">{t("slips.forbidden")}</ReadonlyBar>
       )}

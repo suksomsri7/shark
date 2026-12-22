@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { requireUnit } from "@/lib/core/context";
 import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
-import { listSessionOrders, loadTicketEventVM, ticketSlipFlags } from "@/lib/modules/ticket";
+import { listSessionOrders, loadTicketEventVM, ticketSlipOrderFlags } from "@/lib/modules/ticket";
 import { PageHeader } from "@/components/ui/PageHeader";
 import EventScreen from "@/components/ticket/EventScreen";
 import { ReadonlyBar } from "@/components/ticket/ui";
@@ -65,9 +65,11 @@ export default async function TicketEventPage({ params, searchParams }: { params
     const page = Math.max(1, Math.min(100_000, Number.parseInt(one(sp.opage) ?? "1", 10) || 1));
     const r = await listSessionOrders(ctx, { unitId: unit.id, sessionId: selected, page, pageSize: 20 });
     if (r.ok) {
-      // K1.3 b2a ▸ ออเดอร์ที่มีสลิปรอตรวจ ⇒ ธง + ลิงก์ไปคิวแทนปุ่มรับเงิน (บริการกันซ้ำที่ markPaidNoSlipAs) ◂
-      const flags = await ticketSlipFlags(ctx, { unitId: unit.id, orderIds: r.rows.map((o) => o.id) });
-      orders = { ...redactOrders(r as RawOrdersVM, showMoney), slipWaiting: flags.ok ? flags.waiting : [] };
+      orders = redactOrders(r as RawOrdersVM, showMoney);
+      // K1.3 b2a ▸ ออเดอร์ที่มีสลิปรอตรวจ/รอคิวลงเงิน ⇒ ธง + ลิงก์ไปคิวแทนปุ่มรับเงิน (บริการกันซ้ำที่ markPaidNoSlipAs) ◂
+      const flags = await ticketSlipOrderFlags(ctx, { unitId: unit.id, orderIds: orders.rows.map((o) => o.id) });
+      orders.slipWaiting = flags.ok ? flags.waiting : [];
+      orders.slipApplying = flags.ok ? flags.applying : [];
     }
   }
 

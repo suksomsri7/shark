@@ -2,8 +2,9 @@
 // ─────────────────────────────────────────────────────────────
 // components/ticket/SlipQueue.tsx — คิวตรวจสลิปค่าตั๋ว + รายการ "อนุมัติแล้ว แต่ยังไม่ออกตั๋ว" (K1.3 b2a · ภาพ 02c Q1 Q2 Q4–Q8)
 //   ตัดสิน = decideSlipAction (ส่งสถานะออเดอร์ที่พนักงานเห็นกลับไปด้วย · J-6) · รูป = slipImageAction ตอนกด (≤ 300 วิ) · รับเงิน = markPaidAction · จัดการแล้ว = resolveUnappliedAction
+// 🔴 (r1) งานถูกยกเลิกแต่ออเดอร์ยังค้างจ่าย (eventClosed) ⇒ เตือนและต้องรับทราบเหมือนออเดอร์ที่ไม่ได้ค้างจ่าย
 // 🔴 ยอดเงินทุกตัวมาจากตัวอ่านตรงตัว · ออเดอร์ที่ไม่ได้ค้างจ่าย ⇒ คำเตือน + ต้องติ๊กรับทราบก่อนอนุมัติ · ไม่มีอนุมัติบางส่วน (มติ Q8)
-//   ผลของทุกคำสั่งขึ้นที่แถบเดียวบนสุด (sticky) เพราะแถวที่ตัดสินแล้วหายไปจากรายการ
+//   ผลของทุกคำสั่งขึ้นที่แถบบนสุด (sticky) เพราะแถวที่ตัดสินแล้วหายไปจากรายการ
 // ─────────────────────────────────────────────────────────────
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -17,6 +18,8 @@ import { BTN_GHOST, BTN_PRIMARY, Chip, Field, INPUT, Icon, LINK, Modal, Note } f
 type Page<T> = { items: T[]; total: number; hasMore: boolean };
 type Decision = "APPROVE" | "REJECT" | "REJECT_CANCEL";
 type Notice = { tone: "accent"; text: string } | { tone: "danger"; code: string; text: string } | { tone: "pay"; fail: Fail };
+/** ผลผูกกับสลิป: คำสั่งใหม่ล้างเฉพาะผลสำเร็จเดิม + ผลของสลิปใบเดียวกัน — ข้อความผิดของใบอื่นอยู่จนปิดเอง (r1 m6) */
+type SlipNotice = Notice & { slipId: string; orderCode: string };
 type Dialog = { kind: "REJECT" | "REJECT_CANCEL"; item: TicketSlipQueueItem } | { kind: "PAY"; item: TicketSlipUnappliedItem };
 const DANGER = `${BTN_GHOST} border-[color:var(--color-danger)] text-[color:var(--color-danger)]`;
 /** ลิงก์รูปอายุ 300 วิ — ขอใหม่ก่อนหมดเล็กน้อย */
@@ -25,16 +28,17 @@ const STATUS = ["PENDING", "PAID", "CANCELLED"] as const;
 const statusOf = (s: string | null) => STATUS.find((x) => x === s) ?? "NONE";
 const statusTone = (s: string) => (s === "PAID" ? "strong" : s === "CANCELLED" || s === "NONE" ? "danger" : "muted");
 
-export default function SlipQueue({ unitSlug, queue, unapplied, slipLimit, canCancel, canMarkPaid }: { unitSlug: string; queue: Page<TicketSlipQueueItem>; unapplied: Page<TicketSlipUnappliedItem>; slipLimit: number; canCancel: boolean; canMarkPaid: boolean }) {
+export default function SlipQueue({ unitSlug, queue, unapplied, eventClosed, slipLimit, canCancel, canMarkPaid }: { unitSlug: string; queue: Page<TicketSlipQueueItem>; unapplied: Page<TicketSlipUnappliedItem>; eventClosed: string[]; slipLimit: number; canCancel: boolean; canMarkPaid: boolean }) {
   const t = useTranslations("ticket");
   const cal = useCal();
   const router = useRouter();
   const [busy, setBusy] = useState<string[]>([]);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notices, setNotices] = useState<SlipNotice[]>([]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [reason, setReason] = useState("");
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const closed = new Set(eventClosed);
   const when = (iso: string) => `${dayLabel(ymdOf(iso), cal, { year: false })} · ${hm(iso)}`;
 
   const errText = (r: Fail) => {
@@ -43,32 +47,41 @@ export default function SlipQueue({ unitSlug, queue, unapplied, slipLimit, canCa
     if (r.code === "VALIDATION") return fields.includes("reason") ? t("slips.err.REASON") : fields.includes("amountSatang") ? t("slips.warn.SHORT") : fields.includes("transRef") ? t("slips.err.VALIDATION") : t("slips.err.UNKNOWN");
     return t.has(`slips.err.${r.code}`) ? t(`slips.err.${r.code}`) : t("slips.err.UNKNOWN");
   };
+  type Ref = { slipId: string; orderCode: string | null };
+  const clear = (slipId: string) => setNotices((l) => l.filter((x) => x.slipId !== slipId && x.tone !== "accent"));
+  const notify = (it: Ref, x: Notice) => setNotices((l) => [{ ...x, slipId: it.slipId, orderCode: it.orderCode ?? "" }, ...l.filter((y) => y.slipId !== it.slipId && y.tone !== "accent")]);
   /** หนึ่งคำสั่งต่อสลิป (แถวอื่นยังกดได้) · ไม่ได้คำตอบ ⇒ โหลดสถานะล่าสุด (action อื่น revalidate ให้แล้ว) */
-  const run = async (slipId: string, fn: () => Promise<unknown>, done: (r: Record<string, unknown>) => Notice, failed: (r: Fail) => Notice = (r) => ({ tone: "danger", code: r.code, text: errText(r) })) => {
+  const run = async (it: Ref, fn: () => Promise<unknown>, done: (r: Record<string, unknown>) => Notice, failed: (r: Fail) => Notice = (r) => ({ tone: "danger", code: r.code, text: errText(r) })) => {
+    const { slipId } = it;
     if (busy.includes(slipId)) return;
     setBusy((b) => [...b, slipId]);
-    setNotice(null);
+    clear(slipId);
     const r = await callSafe(fn);
     setBusy((b) => b.filter((x) => x !== slipId));
-    setNotice(isFail(r) ? failed(r) : done(r as Record<string, unknown>));
+    notify(it, isFail(r) ? failed(r) : done(r as Record<string, unknown>));
     if (isFail(r) && r.code === "UNKNOWN_RESULT") router.refresh();
   };
   const decide = (item: TicketSlipQueueItem, decision: Decision, x: { transRef?: string; reason?: string }) => {
     const code = item.orderCode ?? "";
-    const open = item.orderStatus === "PENDING";
-    void run(item.slipId, () => decideSlipAction(unitSlug, { slipId: item.slipId, decision, ...x, ...(decision === "APPROVE" ? { seenOrderStatus: item.orderStatus } : {}) }), (r) => {
+    const open = item.orderStatus === "PENDING" && !closed.has(item.orderId);
+    void run(item, () => decideSlipAction(unitSlug, { slipId: item.slipId, decision, ...x, ...(decision === "APPROVE" ? { seenOrderStatus: item.orderStatus } : {}) }), (r) => {
       if (decision === "APPROVE") {
         // คิวลงเงินทำงานหลังตอบ ⇒ โหลดซ้ำให้รายการด้านล่างตรงกับผลจริง
         timers.current.push(...[4_000, 12_000].map((ms) => setTimeout(() => router.refresh(), ms)));
         return { tone: "accent", text: t(open ? "slips.done.APPROVED" : "slips.done.APPROVED_CLOSED", { code }) };
       }
-      if (decision === "REJECT") return { tone: "accent", text: t(open ? "slips.done.REJECTED" : "slips.done.REJECTED_CLOSED", { code }) };
+      if (decision === "REJECT") {
+        // สถานะจริงหลังตัดสินจากบริการ (r1 m5) — ไม่ใช่สถานะที่จอเคยเห็น
+        const now = statusOf(typeof r.orderStatus === "string" ? r.orderStatus : null);
+        if (now === "NONE") return { tone: "accent", text: t("slips.done.REJECTED_CLOSED", { code }) };
+        return { tone: "accent", text: now === "PENDING" ? t("slips.done.REJECTED") : t("slips.done.REJECTED_STATUS", { code, status: t(`slips.status.${now}`).toLowerCase() }) };
+      }
       return r.orderCancelled === true ? { tone: "accent", text: t("slips.done.CANCELLED") } : { tone: "danger", code: "NOT_CANCELLED", text: t("slips.done.NOT_CANCELLED") };
     });
   };
   const pay = (item: TicketSlipUnappliedItem) =>
-    void run(item.slipId, () => markPaidAction(unitSlug, { orderId: item.orderId }), () => ({ tone: "accent", text: t("slips.done.PAID", { code: item.orderCode ?? "" }) }), (fail) => ({ tone: "pay", fail: fail.code === "UNKNOWN_RESULT" ? { ...fail, reason: "ORDERS" } : fail }));
-  const resolve = (item: TicketSlipUnappliedItem) => void run(item.slipId, () => resolveUnappliedAction(unitSlug, { slipId: item.slipId }), () => ({ tone: "accent", text: t("slips.done.RESOLVED", { code: item.orderCode ?? "" }) }));
+    void run(item, () => markPaidAction(unitSlug, { orderId: item.orderId }), () => ({ tone: "accent", text: t("slips.done.PAID", { code: item.orderCode ?? "" }) }), (fail) => ({ tone: "pay", fail: fail.code === "UNKNOWN_RESULT" ? { ...fail, reason: "ORDERS" } : fail }));
+  const resolve = (item: TicketSlipUnappliedItem) => void run(item, () => resolveUnappliedAction(unitSlug, { slipId: item.slipId }), () => ({ tone: "accent", text: t("slips.done.RESOLVED", { code: item.orderCode ?? "" }) }));
   const ask = (d: Dialog) => {
     setReason("");
     setDialog(d);
@@ -83,10 +96,22 @@ export default function SlipQueue({ unitSlug, queue, unapplied, slipLimit, canCa
 
   return (
     <div data-testid="ticket-slips" data-waiting={queue.total} className="flex min-w-0 flex-col gap-5">
-      <div aria-live="polite" className={notice ? "sticky top-16 z-20 rounded-xl bg-[color:var(--color-surface)] shadow-sm" : "-mb-5"}>
-        {notice?.tone === "accent" && <Note tone="accent" icon={<Icon.Check />} testId="ticket-slip-done" title={notice.text} />}
-        {notice?.tone === "danger" && <Note tone="danger" icon={<Icon.Warn />} testId="ticket-slip-error" code={notice.code} title={notice.text} />}
-        {notice?.tone === "pay" && <ErrorNotice error={notice.fail} testId="ticket-slip-error" />}
+      <div aria-live="polite" className={notices.length ? "sticky top-16 z-20 flex max-h-[40vh] flex-col gap-2 overflow-y-auto rounded-xl bg-[color:var(--color-surface)] shadow-sm" : "-mb-5"}>
+        {notices.map((x) => {
+          const which = notices.length > 1 && x.orderCode ? x.orderCode : null;
+          return (
+            <div key={x.slipId} className={`relative shrink-0 ${x.tone === "accent" ? "" : "[&>div]:pr-12"}`}>
+              {x.tone === "accent" && <Note tone="accent" icon={<Icon.Check />} testId="ticket-slip-done" title={x.text} />}
+              {x.tone === "danger" && <Note tone="danger" icon={<Icon.Warn />} testId="ticket-slip-error" code={x.code} title={which ? `${which} · ${x.text}` : x.text} />}
+              {x.tone === "pay" && <ErrorNotice error={x.fail} testId="ticket-slip-error" />}
+              {x.tone !== "accent" && (
+                <button type="button" data-testid="ticket-slip-notice-close" aria-label={t("slips.dismiss")} className="absolute right-1.5 top-1 flex size-9 items-center justify-center rounded-lg text-[color:var(--color-danger)] hover:bg-[color:var(--color-surface-2)]" onClick={() => setNotices((l) => l.filter((y) => y.slipId !== x.slipId))}>
+                  <Icon.X />
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       {queue.items.length === 0 ? (
@@ -98,7 +123,7 @@ export default function SlipQueue({ unitSlug, queue, unapplied, slipLimit, canCa
         <>
           <p className="text-sm">{t("slips.intro", { n: queue.total })}</p>
           {queue.items.map((x) => (
-            <SlipRow key={x.slipId} unitSlug={unitSlug} x={x} busy={busy.includes(x.slipId)} canCancel={canCancel} when={when} onApprove={(transRef) => decide(x, "APPROVE", { transRef })} onAsk={(kind) => ask({ kind, item: x })} onError={(code, text) => setNotice({ tone: "danger", code, text })} />
+            <SlipRow key={x.slipId} unitSlug={unitSlug} x={x} busy={busy.includes(x.slipId)} eventClosed={closed.has(x.orderId)} canCancel={canCancel} when={when} onApprove={(transRef) => decide(x, "APPROVE", { transRef })} onAsk={(kind) => ask({ kind, item: x })} onError={(code, text) => notify(x, { tone: "danger", code, text })} />
           ))}
           {queue.hasMore && <p className="rounded-xl bg-[color:var(--color-surface-2)] px-4 py-3 text-sm">{t("slips.more", { shown: queue.items.length, total: queue.total })}</p>}
         </>
@@ -182,14 +207,16 @@ export default function SlipQueue({ unitSlug, queue, unapplied, slipLimit, canCa
   );
 }
 
-function SlipRow({ unitSlug, x, busy, canCancel, when, onApprove, onAsk, onError }: { unitSlug: string; x: TicketSlipQueueItem; busy: boolean; canCancel: boolean; when: (iso: string) => string; onApprove: (transRef: string) => void; onAsk: (kind: "REJECT" | "REJECT_CANCEL") => void; onError: (code: string, text: string) => void }) {
+function SlipRow({ unitSlug, x, busy, eventClosed, canCancel, when, onApprove, onAsk, onError }: { unitSlug: string; x: TicketSlipQueueItem; busy: boolean; eventClosed: boolean; canCancel: boolean; when: (iso: string) => string; onApprove: (transRef: string) => void; onAsk: (kind: "REJECT" | "REJECT_CANCEL") => void; onError: (code: string, text: string) => void }) {
   const t = useTranslations("ticket");
   const [ref, setRef] = useState("");
   const [ack, setAck] = useState<string | null>(null);
   const st = statusOf(x.orderStatus);
+  /** อนุมัติแล้วไม่ออกตั๋ว ⇒ ต้องรับทราบก่อน · ค่าที่ติ๊กผูกกับสภาพที่เห็น */
+  const caution = st !== "PENDING" ? st : eventClosed ? "EVENT_CLOSED" : null;
   const short = x.amountSatang !== null && x.amountSatang < x.expectedSatang;
   const last4 = x.phoneMasked?.slice(-4);
-  const warn = st === "PENDING" ? null : st === "CANCELLED" && last4 ? t("slips.warn.CANCELLED", { last4 }) : t(st === "CANCELLED" ? "slips.warn.CANCELLED_NOPHONE" : `slips.warn.${st}`);
+  const warn = caution === null ? null : caution === "EVENT_CLOSED" ? t("slips.warn.EVENT_CLOSED") : st === "CANCELLED" && last4 ? t("slips.warn.CANCELLED", { last4 }) : t(st === "CANCELLED" ? "slips.warn.CANCELLED_NOPHONE" : `slips.warn.${st}`);
   const rows: [string, React.ReactNode][] = [
     [t("slips.expected"), <b key="e">{baht(x.expectedSatang)}</b>],
     [t("slips.onSlip"), x.amountSatang === null ? t("slips.notRead") : baht(x.amountSatang)],
@@ -209,7 +236,7 @@ function SlipRow({ unitSlug, x, busy, canCancel, when, onApprove, onAsk, onError
           </div>
           {(warn || short) && (
             <div className="mt-2.5 flex flex-col gap-2">
-              {warn && <Warning status={st}>{warn}</Warning>}
+              {warn && <Warning status={caution ?? st}>{warn}</Warning>}
               {short && <Warning status="SHORT">{t("slips.warn.SHORT")}</Warning>}
             </div>
           )}
@@ -228,15 +255,15 @@ function SlipRow({ unitSlug, x, busy, canCancel, when, onApprove, onAsk, onError
               <Field label={t("slips.ref")}>
                 <input data-testid="ticket-slip-ref" className={INPUT} value={ref} maxLength={100} autoComplete="off" placeholder={t("slips.refHint")} disabled={busy} onChange={(e) => setRef(e.target.value)} />
               </Field>
-              {st !== "PENDING" && (
+              {caution && (
                 <label className="flex items-start gap-2.5 text-sm">
                   {/* รับทราบผูกกับสถานะที่เห็น — สถานะเปลี่ยนอีก ⇒ ต้องติ๊กใหม่ */}
-                  <input type="checkbox" data-testid="ticket-slip-ack" className="mt-1 size-4 shrink-0" checked={ack === st} disabled={busy} onChange={(e) => setAck(e.target.checked ? st : null)} />
-                  <span>{t(`slips.ack.${st}`)}</span>
+                  <input type="checkbox" data-testid="ticket-slip-ack" className="mt-1 size-4 shrink-0" checked={ack === caution} disabled={busy} onChange={(e) => setAck(e.target.checked ? caution : null)} />
+                  <span>{t(`slips.ack.${st === "PAID" ? "PAID" : "CANCELLED"}`)}</span>
                 </label>
               )}
-              <button type="button" data-testid="ticket-slip-approve" disabled={busy || (st !== "PENDING" && ack !== st)} className={`${BTN_PRIMARY} w-full`} onClick={() => (ref.trim() ? onApprove(ref) : onError("VALIDATION", t("slips.err.VALIDATION")))}>
-                {busy ? t("common.working") : st === "PENDING" ? t("slips.approve", { amount: baht(x.expectedSatang) }) : t("slips.approveOnly")}
+              <button type="button" data-testid="ticket-slip-approve" disabled={busy || (caution !== null && ack !== caution)} className={`${BTN_PRIMARY} w-full`} onClick={() => (ref.trim() ? onApprove(ref) : onError("VALIDATION", t("slips.err.VALIDATION")))}>
+                {busy ? t("common.working") : caution === null ? t("slips.approve", { amount: baht(x.expectedSatang) }) : t("slips.approveOnly")}
               </button>
             </>
           )}

@@ -2,6 +2,7 @@
 // ticket/slip-review.ts — สลิปของออเดอร์ตั๋วฝั่งร้าน: ตัวอ่าน (RUN TRIPS K1.3 c2) + คำสั่ง (b2a · จอ /ticket/slips) · มติ OQ286
 //   listTicketSlipQueue       สลิปรอตรวจของหน่วย (เก่าสุดก่อน — ที่นั่งใกล้หมดเวลาถือกว่า) + เลขออเดอร์/สถานะ/เบอร์ปิดบัง
 //   ticketSlipFlags           ออเดอร์ไหนมีสลิปรอตรวจ (ปุ่มรับเงินต้องพาไปอนุมัติสลิป · J-3)
+//   ticketSlipOrderFlags      ธงของจอร้าน (รอตรวจ · รอคิวลงเงิน · งานถูกยกเลิก) · ticketSlipBlocksPay = ตัวตัดสินของทางรับเงินที่ไม่ผ่านจอ (ผู้ช่วย AI)
 //   listTicketSlipUnapplied   อนุมัติแล้วเงินไม่ลงออเดอร์ (รอคิว · ลงไม่สำเร็จ · ยอดขาด · ยกเลิก · จ่ายซ้ำ) — ใหม่สุดก่อน
 //   ticketSlipWaitingCount    จำนวนสลิปรอตรวจ (ตัวเลขบนแท็บ)
 //   ticketSlipImageAs         ลิงก์รูปสลิปชั่วคราว ≤ 300 วิ ผูกผู้ดู (payment/slip-verify.slipFileUrl) — ออกตอนกดเท่านั้น
@@ -34,17 +35,22 @@ const UNIT_IN = z.object({ unitId: ID }).strict();
 const FLAGS_IN = z.object({ unitId: ID, orderIds: z.array(ID).max(LIST_MAX) }).strict();
 const canReview = (g: TicketUnitGate) => evaluate(g.member, { module: "payments", action: SLIP_REVIEW_KEY, unitId: g.unitId });
 
-async function open<T>(ctx: unknown, input: unknown, schema: z.ZodType<T>, allow: (g: TicketUnitGate) => boolean): Promise<{ g: TicketUnitGate; p: T } | Fail> {
+/** ธง: ผู้ตรวจสลิป หรือผู้มีสิทธิ์ออเดอร์ข้อใดข้อหนึ่ง (พนักงานรับเงินต้องรู้ว่าห้ามกดรับซ้ำ) */
+const canSeeFlags = (g: TicketUnitGate) => canReview(g) || g.canAny(["ticket.order.create", "ticket.order.markPaid", "ticket.order.cancel"]);
+
+async function open<T>(ctx: unknown, input: unknown, schema: z.ZodType<T>, allow: (g: TicketUnitGate) => boolean | string): Promise<{ g: TicketUnitGate; p: T } | Fail> {
   const g = await ticketUnitGate(ctx, { unitId: (input as { unitId?: unknown } | null | undefined)?.unitId });
   if (isGateFail(g)) return { ok: false, code: "NOT_FOUND", reason: "NOT_FOUND" };
-  if (!allow(g)) return { ok: false, code: "FORBIDDEN", reason: "FORBIDDEN", details: { action: SLIP_REVIEW_KEY } };
+  const can = allow(g); // string = คีย์สิทธิ์ที่ขาด (ไม่ใช่สิทธิ์ตรวจสลิป)
+  if (can !== true) return { ok: false, code: "FORBIDDEN", reason: "FORBIDDEN", details: { action: can || SLIP_REVIEW_KEY } };
   const p = schema.safeParse(input);
   if (!p.success) return { ok: false, code: "VALIDATION", reason: "INVALID", details: { fields: [...new Set(p.error.issues.map((i) => i.path.join(".") || "(root)"))].slice(0, 10) } };
   return { g, p: p.data };
 }
-const dbOf = (g: TicketUnitGate) => tenantDb({ tenantId: g.tenantId, unitId: g.unitId }) as unknown as Tx;
+type SlipScope = Pick<TicketUnitGate, "tenantId" | "unitId">;
+const dbOf = (g: SlipScope) => tenantDb({ tenantId: g.tenantId, unitId: g.unitId }) as unknown as Tx;
 /** สลิปตั๋วของหน่วยนี้ (alias p) */
-const mine = (g: TicketUnitGate) => Prisma.sql`p."tenantId" = ${g.tenantId} AND p."unitId" = ${g.unitId} AND p."domain" = 'TICKET' AND p."refType" = 'TICKET_ORDER'`;
+const mine = (g: SlipScope) => Prisma.sql`p."tenantId" = ${g.tenantId} AND p."unitId" = ${g.unitId} AND p."domain" = 'TICKET' AND p."refType" = 'TICKET_ORDER'`;
 const ORDER_JOIN = Prisma.sql`LEFT JOIN "TicketOrder" o ON o."id" = p."refId" AND o."tenantId" = p."tenantId" AND o."unitId" = p."unitId"`;
 const WAITING = Prisma.sql`p."status" IN ('PENDING', 'NEEDS_REVIEW')`;
 
@@ -100,11 +106,44 @@ export async function listTicketSlipQueue(ctx: TicketScreenCtx, input: unknown):
 
 /** ธง "มีสลิปรอตรวจ": id ออเดอร์ (จากที่ถาม ≤ 200) ที่มีสลิปรอตรวจในหน่วยนี้ · เห็นได้ทั้งผู้ตรวจสลิปและผู้มีสิทธิ์ออเดอร์ (พนักงานรับเงินต้องรู้ว่าห้ามกดรับซ้ำ) */
 export async function ticketSlipFlags(ctx: TicketScreenCtx, input: unknown): Promise<{ ok: true; waiting: string[] } | Fail> {
-  const x = await open(ctx, input, FLAGS_IN, (g) => canReview(g) || g.canAny(["ticket.order.create", "ticket.order.markPaid", "ticket.order.cancel"]));
+  const x = await open(ctx, input, FLAGS_IN, canSeeFlags);
   if ("ok" in x) return x;
   if (!x.p.orderIds.length) return { ok: true, waiting: [] };
   const rows = await dbOf(x.g).$queryRaw<{ refId: string }[]>`SELECT DISTINCT p."refId" FROM "PaymentSlip" p WHERE ${mine(x.g)} AND ${WAITING} AND p."refId" = ANY(${x.p.orderIds}::text[])`;
   return { ok: true, waiting: rows.map((r) => r.refId) };
+}
+
+/** ธงของออเดอร์ (เฉพาะที่ถาม) · ไม่ตรวจสิทธิ์ — ผู้เรียกผ่านด่านของตัวเองแล้ว */
+async function orderFlags(g: SlipScope, orderIds: string[]) {
+  const rows = orderIds.length
+    ? await dbOf(g).$queryRaw<{ id: string; waiting: boolean; applying: boolean; eventClosed: boolean }[]>`
+      SELECT p."refId" AS "id", bool_or(${WAITING}) AS "waiting",
+             bool_or(o."status" = 'PENDING' AND p."status" IN ('APPROVED', 'AUTO_APPROVED') AND n."id" IS NULL AND f."id" IS NULL) AS "applying",
+             bool_or(o."status" = 'PENDING' AND (e."status"::text = 'CANCELLED' OR COALESCE(s."status", '') = 'CANCELLED')) AS "eventClosed"
+        FROM "PaymentSlip" p ${ORDER_JOIN} ${REASON_JOIN}
+        LEFT JOIN "TicketEvent" e ON e."id" = o."eventId" AND e."tenantId" = o."tenantId"
+        LEFT JOIN "TicketSession" s ON s."id" = o."sessionId" AND s."tenantId" = o."tenantId"
+       WHERE ${mine(g)} AND p."refId" = ANY(${orderIds}::text[]) GROUP BY p."refId"`
+    : [];
+  const pick = (k: "waiting" | "applying" | "eventClosed") => orderIds.filter((id) => rows.some((r) => r.id === id && r[k] === true));
+  return { waiting: pick("waiting"), applying: pick("applying"), eventClosed: pick("eventClosed") };
+}
+/**
+ * K1.3 b2a r1 ▸ ธงของออเดอร์สำหรับจอร้าน (≤ 200 · สิทธิ์เท่า ticketSlipFlags):
+ *   waiting = มีสลิปรอตรวจ · applying = อนุมัติแล้วรอคิวลงเงิน ยังไม่มีเหตุ (PAY_FAILED/AMOUNT_SHORT ไม่นับ — ร้านต้องกดรับเงินได้) ·
+ *   eventClosed = ออเดอร์ยังค้างจ่ายแต่งาน/รอบถูกยกเลิกแล้ว (อนุมัติแล้วไม่ออกตั๋ว) ◂
+ */
+export async function ticketSlipOrderFlags(ctx: TicketScreenCtx, input: unknown): Promise<{ ok: true; waiting: string[]; applying: string[]; eventClosed: string[] } | Fail> {
+  const x = await open(ctx, input, FLAGS_IN, canSeeFlags);
+  return "ok" in x ? x : { ok: true, ...(await orderFlags(x.g, x.p.orderIds)) };
+}
+/**
+ * ห้ามรับเงินออเดอร์นี้ตอนนี้ไหม: สลิปรอตรวจ หรืออนุมัติแล้วรอคิวลงเงิน — ตัวตัดสินเดียวของทุกทางรับเงินที่คน/ผู้ช่วย AI สั่ง (มติ Q7 · r1 M1 m1)
+ * 🔴 ไม่ตรวจสิทธิ์ — ผู้เรียกฝั่งเซิร์ฟเวอร์ตรวจเอง · ห้ามรับ tenantId/unitId จากคำขอ
+ */
+export async function ticketSlipBlocksPay(g: SlipScope, orderId: string): Promise<boolean> {
+  const f = await orderFlags(g, [orderId]);
+  return f.waiting.length > 0 || f.applying.length > 0;
 }
 
 /** จำนวนสลิปรอตรวจของหน่วย (แท็บ "สลิป") — ผู้ไม่มีสิทธิ์ตรวจสลิป ⇒ FORBIDDEN (จอไม่แสดงตัวเลข) */
@@ -206,10 +245,10 @@ async function slipAndOrder(g: TicketUnitGate, slipId: string) {
  *     เงินเข้าแทรกระหว่างสองขั้น ⇒ ไม่ยกเลิก ตอบ orderCancelled:false (สลิปถูกปฏิเสธไปแล้วจริง)
  *   ข้อความไทยของชั้นสลิปกลางไม่ส่งถึงจอ (จอแปลจากรหัส)
  */
-export async function decideTicketSlipAs(ctx: TicketScreenCtx, input: unknown): Promise<{ ok: true; status: "APPROVED" | "REJECTED"; orderCancelled?: boolean } | TicketSlipCmdFail> {
+export async function decideTicketSlipAs(ctx: TicketScreenCtx, input: unknown): Promise<{ ok: true; status: "APPROVED" | "REJECTED"; orderStatus?: string | null; orderCancelled?: boolean } | TicketSlipCmdFail> {
   try {
     const cancelToo = (input as { decision?: unknown } | null | undefined)?.decision === "REJECT_CANCEL";
-    const x = await open(ctx, input, DECIDE_IN, (g) => canReview(g) && (!cancelToo || g.can("ticket.order.cancel")));
+    const x = await open(ctx, input, DECIDE_IN, (g) => canReview(g) && (!cancelToo || g.can("ticket.order.cancel") || "ticket.order.cancel"));
     if ("ok" in x) return x;
     const { g, p } = x;
     const approve = p.decision === "APPROVE";
@@ -230,8 +269,11 @@ export async function decideTicketSlipAs(ctx: TicketScreenCtx, input: unknown): 
       if (r.code === "VALIDATION") return no("VALIDATION", { fields: [approve ? "transRef" : "reason"] });
       return no(r.code === "NOT_FOUND" || r.code === "INVALID_STATE" || r.code === "DUPLICATE" ? r.code : "UNKNOWN");
     }
-    if (!cancelToo) return { ok: true, status: approve ? "APPROVED" : "REJECTED" };
-    return { ok: true, status: "REJECTED", orderCancelled: await cancelPending(ctx, g, p.slipId, s.orderId) };
+    if (approve) return { ok: true, status: "APPROVED" };
+    const orderCancelled = cancelToo ? await cancelPending(ctx, g, p.slipId, s.orderId) : undefined;
+    // สถานะออเดอร์หลังตัดสิน (จอบอก "ลูกค้าส่งใหม่ได้" เฉพาะเมื่อยังค้างจ่ายจริง) · อ่านไม่ได้ ⇒ ไม่ส่ง
+    const orderStatus = await slipAndOrder(g, p.slipId).then((n) => n?.orderStatus, () => undefined);
+    return { ok: true, status: "REJECTED", ...(orderStatus !== undefined ? { orderStatus } : {}), ...(orderCancelled !== undefined ? { orderCancelled } : {}) };
   } catch (e) {
     console.error("[ticket.slip] decide", errName(e));
     return no("UNKNOWN");
@@ -297,12 +339,12 @@ export async function ticketSlipImageAs(ctx: TicketScreenCtx, input: unknown): P
 }
 
 /**
- * รับเงินจากจอร้าน (มติ Q7 · J-4): ออเดอร์มีสลิปรอตรวจ ⇒ STATE_CONFLICT reason SLIP_WAITING — กันจอเก่าที่เปิดค้างก่อนสลิปเข้ากดรับซ้อน
+ * รับเงินจากจอร้าน (มติ Q7 · J-4): ออเดอร์มีสลิปรอตรวจ หรืออนุมัติแล้วรอคิวลงเงิน (เงื่อนไขเดียวกับ ticketSlipBlocksPay) ⇒ STATE_CONFLICT reason SLIP_WAITING — กันจอเก่าที่เปิดค้างก่อนสลิปเข้ากดรับซ้อน
  *   อ่านธงไม่ผ่าน (สิทธิ์/อินพุต) ⇒ ให้ markPaidAs ปฏิเสธเอง (ด่านเดียวกัน เข้มกว่า) · สลิปที่เข้าในเสี้ยววินาทีหลังอ่านธง ⇒ อนุมัติทีหลังได้เหตุ DUPLICATE_PAYMENT ที่แจ้งร้าน (ไม่เงียบ)
  */
 export async function markPaidNoSlipAs(ctx: TicketScreenCtx, input: unknown): ReturnType<typeof markPaidAs> {
   const { unitId, orderId } = (input ?? {}) as { unitId?: unknown; orderId?: unknown };
-  const f = await ticketSlipFlags(ctx, { unitId, orderIds: [orderId] });
-  if (f.ok && f.waiting.length) return { ok: false, code: "STATE_CONFLICT", reason: "SLIP_WAITING", details: { orderId, reason: "SLIP_WAITING" } };
+  const f = await ticketSlipOrderFlags(ctx, { unitId, orderIds: [orderId] });
+  if (f.ok && (f.waiting.length || f.applying.length)) return { ok: false, code: "STATE_CONFLICT", reason: "SLIP_WAITING", details: { orderId, reason: "SLIP_WAITING" } };
   return markPaidAs(ctx, input);
 }

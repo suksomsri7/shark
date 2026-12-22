@@ -421,7 +421,9 @@
     "prev": "‹ Previous",
     "next": "Next page ›",
     "slipWaiting": "Slip waiting",
-    "goSlip": "Check slip"
+    "goSlip": "Check slip",
+    "slipApplying": "Recording payment",
+    "seeSlip": "See slip status"
   },
   "err": {
     "generic": {
@@ -541,8 +543,8 @@
       "title": "This changed in the meantime — reload the page",
       "hint": "Someone acted on it at the same time · reload and check the latest status",
       "SLIP_WAITING": {
-        "title": "A slip is waiting for this order, so it can't be marked paid",
-        "hint": "Check the slip in the Slips tab first. The payment is then recorded for you."
+        "title": "This order has a slip waiting or a payment being recorded, so it can't be marked paid",
+        "hint": "Look in the Slips tab first. Approved slips are recorded for you."
       }
     },
     "CAPACITY_BELOW_SOLD": {
@@ -921,7 +923,8 @@
       "CANCELLED_NOPHONE": "This order is cancelled. Approving won't issue tickets. The customer may have a newer order.",
       "PAID": "This order is already paid, perhaps with the same payment. Approving won't issue more tickets.",
       "NONE": "The order for this slip isn't in this unit, so it can't be approved.",
-      "SHORT": "The slip is less than the amount due, so it can't be approved. Reject it and talk to the customer."
+      "SHORT": "The slip is less than the amount due, so it can't be approved. Reject it and talk to the customer.",
+      "EVENT_CLOSED": "This event or session is cancelled. Approving won't issue tickets and the shop must refund."
     },
     "confirm": {
       "rejectTitle": "Reject the slip for {code}?",
@@ -947,7 +950,8 @@
       "CANCELLED": "Rejected and cancelled. Seats are back on sale.",
       "NOT_CANCELLED": "Slip rejected, but the order wasn't cancelled. Cancel it from the order list.",
       "PAID": "{code} marked paid.",
-      "RESOLVED": "{code} marked as handled."
+      "RESOLVED": "{code} marked as handled.",
+      "REJECTED_STATUS": "Slip for {code} rejected. The order is {status}."
     },
     "err": {
       "FORBIDDEN": "You don't have permission to do this. Ask the shop owner.",
@@ -976,7 +980,8 @@
       "AMOUNT_SHORT_CANCELLED": "<b>Amount short, and the order is cancelled</b> · Check your bank before refunding.",
       "ORDER_CANCELLED": "<b>Order was cancelled first</b> · Check your bank before refunding.",
       "EVENT_CANCELLED": "<b>Event or session cancelled</b> · Check your bank before refunding.",
-      "DUPLICATE_PAYMENT": "<b>Order was already paid</b> · This may be the same payment. Check for two transfers before refunding."
+      "DUPLICATE_PAYMENT": "<b>Order was already paid</b> · This may be the same payment. Check for two transfers before refunding.",
+      "EVENT_CANCELLED_PENDING": "<b>Event or session cancelled</b> · Waiting for the system to cancel the order. Check your bank before refunding."
     },
     "reason": {
       "DUPLICATE_IMAGE": "This picture was already sent",
@@ -995,6 +1000,7 @@
       "VERIFIER_DUPLICATE": "The slip checker says this slip was already used",
       "VERIFIER_UNKNOWN": "The slip checker couldn't confirm it",
       "TRANSREF_MISMATCH": "The QR reference doesn't match the one the checker read"
-    }
+    },
+    "dismiss": "Dismiss"
   }
 }

@@ -176,6 +176,7 @@ async function notifySlipWaiting(g: Gate, orderId: string, slipId: string): Prom
   try {
     const none = await tenantDb(g).$transaction(async (t): Promise<boolean> => {
       const tx = t as unknown as Tx;
+      await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`; // อยู่ในคำขอของลูกค้า — ห้ามรอล็อกยาว (เกิน ⇒ log ข้างล่าง ส่งสลิปยังสำเร็จ)
       await tx.$queryRaw`SELECT count(*)::int AS n FROM (SELECT pg_advisory_xact_lock(hashtextextended(${`${WAITING_NOTIFIED_AUDIT}:${g.tenantId}:${slipId}`}::text, 0))) q`;
       const [o] = await tx.$queryRaw<{ unitName: string; totalSatang: number; until: Date | null; done: boolean }[]>`
         SELECT u."name" AS "unitName", o."totalSatang", h."expiresAt" AS "until",

@@ -32,6 +32,7 @@ import * as approvalSvc from "@/lib/modules/approval/service";
 import * as rewardSvc from "@/lib/modules/reward/service";
 import * as pointSvc from "@/lib/modules/point/service";
 import * as ticketSvc from "@/lib/modules/ticket/service";
+import { ticketSlipBlocksPay } from "@/lib/modules/ticket/slip-review"; // TRIPS K1.3 b2a r1 ◂
 import * as restaurantSvc from "@/lib/modules/restaurant/order";
 import * as accountFacade from "@/lib/modules/account";
 import * as automationSvc from "@/lib/automation/service";
@@ -1373,6 +1374,8 @@ async function dispatch(
       throw new Error(`มีหลายออเดอร์ที่ตรง กรุณาระบุเลขที่ออเดอร์ให้ชัด — ${list}`);
     }
     const order = rows[0];
+    // TRIPS K1.3 b2a r1 ▸ มีสลิปรอตรวจ/รอคิวลงเงิน ⇒ ไม่รับเงินซ้อน (ตัวตัดสินเดียวกับจอร้าน markPaidNoSlipAs) ◂
+    if (await ticketSlipBlocksPay({ tenantId, unitId: order.unitId }, order.id)) throw new Error("มีสลิปรอตรวจ ให้ตัดสินที่แท็บสลิปก่อน");
     // markPaid: PENDING→PAID + post เส้นเงินถ้าผูก POS (idempotent — PAID แล้วไม่ post ซ้ำ)
     await ticketSvc.markPaid({ tenantId, unitId: order.unitId }, order.id);
     const baht = (order.totalSatang / 100).toLocaleString("th-TH");
