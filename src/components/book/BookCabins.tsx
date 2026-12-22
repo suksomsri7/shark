@@ -3,7 +3,7 @@
 // 🔴 ลูกค้าเห็นแค่ ว่าง/เลือกแล้ว/ไม่ว่าง (ปิด/ถือ/ขาย = รูปเดียว) · ยอดทุกตัวจาก VM/ใบเสนอ — ไฟล์นี้ไม่คิดเงิน (งวดจ่ายอยู่ที่ BookFlowParts)
 import { bookHref, type BookText } from "@/lib/platform/trips-public-core";
 import { bookSelectHref, selectionQuery, selectionWithPax, type BookCabinVM, type BookErrorCode, type BookFormField, type BookLaDepartureVM, type BookLiveaboardVM, type BookSummaryVM } from "@/lib/platform/trips-book-core";
-import { cabinQuery, cabinToggle, shiftMonth, type BookCabinPick } from "./BookCabinPick";
+import { cabinOpen, cabinQuery, cabinToggle, type BookCabinPick } from "./BookCabinPick";
 import { BookSection, BookUntranslated, shopLang } from "./BookContent";
 import { BookError, BookHidden, BookLaCancel, BookLines, BookPayNow, BookSchedule, bookContactText, bookReachText } from "./BookFlowParts";
 import { bookMoney } from "./BookPrices";
@@ -19,6 +19,10 @@ export type BookCabinsData = {
   summary: BookSummaryVM | null;
   nonce: string | null;
   error: { code: BookErrorCode; fields: BookFormField[]; holdLimited?: true; wait?: number } | null;
+  /** เคบินไม่ว่างเพราะการกดถือเมื่อครู่ไม่สำเร็จ (`e=CABIN_TAKEN`) — ไม่ใช่แค่เปิดลิงก์ (ลูกค้าอาจกำลังถือเคบินนี้เองอยู่) */
+  holdFailed: boolean;
+  /** เดือนก่อน/ถัดไปที่ยังอยู่ในช่วงที่ดูได้ (สุดช่วง ⇒ null) */
+  months: { prev: string | null; next: string | null };
   /** วันที่ในลิงก์ไม่มีรอบ ⇒ แสดงรอบอื่นแทน */
   badDate: boolean;
   holdAction: (formData: FormData) => void | Promise<void>;
@@ -40,6 +44,7 @@ const HOLD_FORM = "book-cabin-hold";
 const nameOf = (v: BookText): string => v.text ?? "";
 /** ปุ่ม "รอบอื่น" ที่ยังเลือกได้ในเดือนนี้ */
 const otherOpen = (vm: BookLiveaboardVM): boolean => vm.departures.some((d) => d.state === "OPEN" && d.token !== null);
+const noPriceOf = (vm: BookLiveaboardVM): boolean => vm.slot?.state === "OPEN" && !vm.cabins.some((c) => cabinOpen(vm, c));
 const beds = (t: BookT, n: number): string => t("la.beds", { n });
 
 export function BookCabins(p: BookCabinsData) {
@@ -62,6 +67,8 @@ export function BookCabins(p: BookCabinsData) {
   const canHold = summary !== null && p.nonce !== null && slot?.token !== null;
   const next = t(otherOpen(vm) ? "la.nextRound" : "la.nextMonth");
   const pinned = !slot || slot.state === "OPEN" ? null : t(slot.state === "FULL" ? "la.pinnedFull" : "la.pinnedClosed", { range, next });
+  /** รอบยังว่างแต่ไม่มีห้องที่มีราคาให้กดเลย */
+  const noPrice = noPriceOf(vm);
   const cancelRows = summary?.cancelRows ?? vm.cancelRows;
 
   return (
@@ -83,7 +90,7 @@ export function BookCabins(p: BookCabinsData) {
           <Rounds {...p} href={(q) => href({ ...keep, ...q })} />
           <Plan {...p} href={(q) => href({ ...at, ...q })} />
           {slot ? <Types vm={vm} selected={first?.type ?? null} /> : null}
-          <Travellers {...p} formQuery={formQuery} path={`${href({})}#travellers`} codes={codes} />
+          {noPrice ? null : <Travellers {...p} formQuery={formQuery} path={`${href({})}#travellers`} codes={codes} />}
         </div>
 
         <aside className="min-w-0 xl:sticky xl:top-6 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:self-start">
@@ -107,7 +114,7 @@ export function BookCabins(p: BookCabinsData) {
             ) : null}
             {summary ? (
               <>
-                <BookLines lines={summary.lines} locale={loc} />
+                <BookLines lines={summary.lines} locale={loc} la />
                 <div className="flex items-baseline justify-between gap-3 border-t pt-3">
                   <span className="text-base font-semibold">{t("summary.total")}</span>
                   <span data-testid="book-total" className="text-2xl font-semibold tabular-nums">
@@ -118,7 +125,7 @@ export function BookCabins(p: BookCabinsData) {
                 <BookSchedule schedule={summary.schedule} locale={loc} />
               </>
             ) : pinned || (first && !pick.problem) ? null : (
-              <p data-testid="book-summary-empty" className="text-sm text-[color:var(--color-ink-soft)]">{t(!slot ? "la.barChoose" : first ? "la.choosePax" : "la.chooseCabin")}</p>
+              <p data-testid="book-summary-empty" className="text-sm text-[color:var(--color-ink-soft)]">{t(noPrice ? "price.unavailable" : !slot ? "la.barChoose" : first ? "la.choosePax" : "la.chooseCabin")}</p>
             )}
             {summary && canHold ? (
               <form id={HOLD_FORM} action={p.holdAction}>
@@ -151,7 +158,7 @@ export function BookCabins(p: BookCabinsData) {
 
       <div data-testid="book-bottom-bar" data-book-bottombar className="fixed inset-x-0 bottom-0 z-10 border-t bg-[color:var(--color-surface)] px-4 py-3 xl:hidden">
         <div className="mx-auto flex w-full max-w-[1360px] items-center justify-between gap-3">
-          <div className="min-w-0">{summary ? <BookPayNow summary={summary} locale={loc} /> : <span className="text-sm text-[color:var(--color-ink-soft)]">{pinned ?? t(first ? "la.choosePax" : "la.barChoose")}</span>}</div>
+          <div className="min-w-0">{summary ? <BookPayNow summary={summary} locale={loc} /> : <span className="text-sm text-[color:var(--color-ink-soft)]">{pinned ?? t(noPrice ? "price.unavailable" : first ? "la.choosePax" : "la.barChoose")}</span>}</div>
           {canHold ? (
             <button data-testid="book-bar-continue" type="submit" form={HOLD_FORM} className={`${CTA} shrink-0`}>
               {t("la.holdShort")}
@@ -167,8 +174,22 @@ export function BookCabins(p: BookCabinsData) {
   );
 }
 
+/** ปุ่มเดือน: สุดช่วงที่ดูได้ ⇒ ปุ่มจาง กดไม่ได้ */
+function MonthLink({ id, to, label, sign }: { id: "prev" | "next"; to: string | null; label: string; sign: string }) {
+  const mark = <span aria-hidden="true">{sign}</span>;
+  return to ? (
+    <a data-testid={`book-month-${id}`} href={to} aria-label={label} className={NAV}>
+      {mark}
+    </a>
+  ) : (
+    <span data-testid={`book-month-${id}`} aria-disabled="true" className={`${NAV} cursor-not-allowed opacity-40`}>
+      {mark}
+    </span>
+  );
+}
+
 /** การ์ดรอบของเดือน (ช่วงวัน · คืน · ว่าง n เคบิน / เต็ม / ปิด) — ลิงก์ไปผังของรอบนั้น */
-function Rounds({ vm, badDate, href }: BookCabinsData & { href: (q: Record<string, string>) => string }) {
+function Rounds({ vm, badDate, months, href }: BookCabinsData & { href: (q: Record<string, string>) => string }) {
   const t = bookT(vm.locale);
   const stateOf = (d: BookLaDepartureVM): string => (d.state === "OPEN" ? t("la.free", { n: d.freeCabins }) : t(d.state === "FULL" ? "slotState.FULL" : "slotState.CLOSED"));
   return (
@@ -181,15 +202,11 @@ function Rounds({ vm, badDate, href }: BookCabinsData & { href: (q: Record<strin
         </p>
       ) : null}
       <div className="mt-3 flex items-center justify-between gap-2">
-        <a data-testid="book-month-prev" href={href({ m: shiftMonth(vm.month, -1) })} aria-label={t("product.prevMonth")} className={NAV}>
-          <span aria-hidden="true">‹</span>
-        </a>
+        <MonthLink id="prev" to={months.prev && href({ m: months.prev })} label={t("product.prevMonth")} sign="‹" />
         <span data-testid="book-month" className="text-base font-semibold">
           {bookMonthTitle(vm.month, vm.locale)}
         </span>
-        <a data-testid="book-month-next" href={href({ m: shiftMonth(vm.month, 1) })} aria-label={t("product.nextMonth")} className={NAV}>
-          <span aria-hidden="true">›</span>
-        </a>
+        <MonthLink id="next" to={months.next && href({ m: months.next })} label={t("product.nextMonth")} sign="›" />
       </div>
       {vm.departures.length ? (
         <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
@@ -245,11 +262,11 @@ function Plan(p: BookCabinsData & { href: (q: Record<string, string>) => string 
   return (
     <section data-testid="book-plan" id="cabins" className={CARD}>
       <h2 className="text-lg font-semibold">{t("la.cabins")}</h2>
-      <p className={HINT}>{t(vm.slot ? "la.cabinsHint" : "la.chooseRound")}</p>
+      <p className={HINT}>{t(noPriceOf(vm) ? "price.unavailable" : vm.slot ? "la.cabinsHint" : "la.chooseRound")}</p>
       {gone ? (
         <div data-testid="book-error" data-code="CABIN_TAKEN" role="alert" className={box}>
-          <p className="font-medium">{t("err.CABIN_TAKEN")}</p>
-          <p className="mt-1 text-[color:var(--color-ink-soft)]">{t("la.takenNote")}</p>
+          <p className="font-medium">{t(p.holdFailed ? "err.CABIN_TAKEN" : "la.takenLink")}</p>
+          <p className="mt-1 text-[color:var(--color-ink-soft)]">{t(p.holdFailed ? "la.takenNote" : "la.takenLinkNote")}</p>
         </div>
       ) : error && limited ? (
         <div data-testid="book-error" data-code="RATE_LIMITED" data-hold-limited={error.holdLimited ? "true" : "false"} role="alert" className={box}>
@@ -349,6 +366,7 @@ function Types({ vm, selected }: { vm: BookLiveaboardVM; selected: number | null
       <ul className="mt-1 divide-y">
         {vm.cabinTypes.flatMap((ty, i) =>
           ty.rates.map((r) => {
+            const priced = r.pax.some((x) => x.seat);
             const free = vm.cabins.filter((c) => c.type === i && c.nMain === r.nMain && c.state === "FREE").length;
             return (
               <li key={`${i}-${r.nMain}`} data-testid={`book-type-${i}-${r.nMain}`} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-2.5">
@@ -356,9 +374,9 @@ function Types({ vm, selected }: { vm: BookLiveaboardVM; selected: number | null
                   <div lang={shopLang(ty.name, vm.locale)} className={`break-words text-base font-semibold ${selected === i ? INK : ""}`}>
                     {ty.name.text}
                   </div>
-                  <div className="text-sm text-[color:var(--color-ink-soft)]">{t(free ? "la.typeLine" : "la.typeNone", { beds: beds(t, r.nMain), n: free })}</div>
+                  <div className="text-sm text-[color:var(--color-ink-soft)]">{priced ? t(free ? "la.typeLine" : "la.typeNone", { beds: beds(t, r.nMain), n: free }) : beds(t, r.nMain)}</div>
                 </div>
-                {r.pax.some((x) => x.seat) ? (
+                {priced ? (
                   <dl className="ml-auto flex flex-wrap justify-end gap-x-4 gap-y-1 text-right">
                     {r.pax.map((x) => (
                       <div key={x.code} className="flex flex-col-reverse">

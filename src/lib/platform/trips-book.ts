@@ -922,11 +922,6 @@ async function laQuoteOf(o: OpenedProduct, ctx: QuoteCtx, q: unknown, at: { date
 }
 
 /**
- * TRIPS L1.5a2 ▸ หน้าเรือ (GET · อ่านอย่างเดียว · ใบ L1.5 §2.6): รอบที่มีผังของเดือน `m` (YYYY-MM · ไม่ส่ง ⇒ เดือนของ `d` · ไม่งั้นเดือนปัจจุบันตามเวลาร้าน)
- * + ผังเคบินของรอบที่เลือก (`d` + `t` · กติกาเลือกรอบเดียวกับ quoteBookSelection) — ด่านเดียวกับ quoteBookSelection ทางเรือ (ร้าน/สินค้า/ถังอ่าน/ปุ่มจอง/เวลาถือ)
- * ไม่มี id ภายใน · ไม่มีจำนวนเตียง/เหตุไม่ว่าง/ผู้ถือ/เวลา · ทัวร์/สินค้าที่มองไม่เห็น ⇒ NOT_FOUND รูปเดียว (ตัวหาเรือ)
- */
-/**
  * TRIPS L1.5b1 ▸ เนื้อหาที่เผยแพร่ของสินค้าเรือ — ช่อง/ตัวเลือกภาษาชุดเดียวกับหน้าทัวร์ (loadPublicProduct: title · body.summary/itinerary/includes · meetingPoint.text)
  * อ่านด้วยเงื่อนไขมองเห็นชุดเดิม (ACTIVE + LIVEABOARD + ร้าน/หน่วยนี้) อีกครั้ง · ไม่พบ ⇒ null · คำสั่งเดียว ◂
  */
@@ -940,6 +935,11 @@ async function laContentOf(o: OpenedProduct, locale: BookLocale): Promise<BookLi
   const part = (v: unknown, k: string): BookText => text(isRec(v) ? v[k] : null);
   return { title: text(p.title), summary: part(p.body, "summary"), itinerary: part(p.body, "itinerary"), includes: part(p.body, "includes"), meeting: part(p.meetingPoint, "text") };
 }
+/**
+ * TRIPS L1.5a2 ▸ หน้าเรือ (GET · อ่านอย่างเดียว · ใบ L1.5 §2.6): รอบที่มีผังของเดือน `m` (YYYY-MM · ไม่ส่ง ⇒ เดือนของ `d` · ไม่งั้นเดือนปัจจุบันตามเวลาร้าน)
+ * + ผังเคบินของรอบที่เลือก (`d` + `t` · กติกาเลือกรอบเดียวกับ quoteBookSelection) — ด่านเดียวกับ quoteBookSelection ทางเรือ (ร้าน/สินค้า/ถังอ่าน/ปุ่มจอง/เวลาถือ)
+ * ไม่มี id ภายใน · ไม่มีจำนวนเตียง/เหตุไม่ว่าง/ผู้ถือ/เวลา · ทัวร์/สินค้าที่มองไม่เห็น ⇒ NOT_FOUND รูปเดียว (ตัวหาเรือ)
+ */
 export type BookLiveaboardResult = { ok: true; vm: BookLiveaboardVM } | BookFail;
 export async function loadBookLiveaboardVM(input: { shop: unknown; productSlug: unknown; query?: unknown; acceptLanguage?: unknown; clientKey: unknown }, opts?: BookFlowOpts): Promise<BookLiveaboardResult> {
   try {

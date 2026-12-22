@@ -83,9 +83,3 @@ export function cabinToggle(vm: BookLiveaboardVM, pick: BookCabinPick, c: BookCa
 export function cabinQuery(cabins: readonly BookCabinVM[], sel: BookSelection): Record<string, string> {
   return cabins.length ? { c: cabins.map((c) => c.ref).join(","), ...selectionQuery(sel) } : {};
 }
-
-/** เดือนก่อน/ถัดไป "YYYY-MM" (ข้อความล้วน) */
-export function shiftMonth(month: string, by: 1 | -1): string {
-  const i = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + by;
-  return `${String(Math.floor(i / 12)).padStart(4, "0")}-${String((i % 12) + 1).padStart(2, "0")}`;
-}

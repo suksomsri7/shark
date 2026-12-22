@@ -53,7 +53,7 @@ export function bookContactText(shop: BookShopInfo): string {
 }
 
 /** บรรทัดราคา (ใบเสนอราคา/snapshot) — บรรทัด VAT ใช้ป้ายจากไฟล์ภาษา · เงินเก็บแทนมีป้ายกำกับ */
-export function BookLines({ lines, locale }: { lines: BookLineVM[]; locale: BookLocale }) {
+export function BookLines({ lines, locale, la }: { lines: BookLineVM[]; locale: BookLocale; /** หน้าเรือ: มัดจำอาจไม่รวมเงินเก็บแทน ⇒ ป้ายไม่บอกเวลาจ่าย */ la?: boolean }) {
   const t = bookT(locale);
   return (
     <ul className="flex flex-col divide-y">
@@ -73,7 +73,7 @@ export function BookLines({ lines, locale }: { lines: BookLineVM[]; locale: Book
               {l.kind === "VAT" ? t("summary.vat") : (l.label.text ?? "")}
             </span>
             {l.kind !== "VAT" && l.qty > 1 ? <span className="ml-1 text-[color:var(--color-muted)] tabular-nums">{t("summary.lineQty", { qty: l.qty, unit: bookMoney(t, l.unitSatang) })}</span> : null}
-            {l.passThrough ? <div className="text-sm text-[color:var(--color-muted)]">{t("price.passThrough")}</div> : null}
+            {l.passThrough ? <div className="text-sm text-[color:var(--color-muted)]">{t(la ? "la.passThrough" : "price.passThrough")}</div> : null}
           </div>
           <span className="shrink-0 font-medium tabular-nums">{l.amountSatang === 0 ? t("pax.free") : bookMoney(t, l.amountSatang)}</span>
         </li>
@@ -109,19 +109,22 @@ export function BookHidden({ q }: { q: Record<string, string> }) {
   );
 }
 
-/** งวดที่ต้องจ่ายวันนี้ (ไม่มีวันครบ = จ่ายตอนจอง) — ไม่มี ⇒ null */
-const todayDue = (schedule: BookSummaryVM["schedule"]): BookDueVM | null => schedule?.find((d) => d.dueLocal === null) ?? null;
+/** งวดที่มียอดจริง (ร้านตั้งมัดจำ 0% ⇒ บริการส่งงวดวันนี้ยอด 0 มาด้วย — ไม่แสดง) */
+const realDues = (schedule: BookSummaryVM["schedule"]): BookDueVM[] => (schedule ?? []).filter((d) => d.amountSatang > 0);
+/** งวดที่ต้องจ่ายวันนี้ (ไม่มีวันครบ = จ่ายตอนจอง) — ไม่มี/ยอด 0 ⇒ null */
+const todayDue = (schedule: BookSummaryVM["schedule"]): BookDueVM | null => realDues(schedule).find((d) => d.dueLocal === null) ?? null;
 
 /** กำหนดจ่ายของหน้าเรือ (งวดจากใบเสนอของบริการตรงตัว · งวดเดียว = จ่ายเต็มวันนี้) */
 export function BookSchedule({ schedule, locale }: { schedule: BookSummaryVM["schedule"]; locale: BookLocale }) {
   const t = bookT(locale);
   const names = bookDateNames(locale);
-  if (!schedule?.length) return null;
+  const dues = realDues(schedule);
+  if (!dues.length) return null;
   return (
     <section data-testid="book-schedule" className="flex flex-col gap-2 rounded-xl bg-[color:var(--color-surface-2)] px-3 py-2.5">
       <h3 className="text-sm font-semibold">{t("la.schedule")}</h3>
       <ul className="flex flex-col gap-2">
-        {schedule.map((d, i) => (
+        {dues.map((d, i) => (
           <li key={i} data-testid={`book-due-${i}`} data-kind={d.kind} className="flex items-baseline justify-between gap-3 text-sm">
             <div className="min-w-0">
               <div className={d.dueLocal === null ? "font-semibold" : undefined}>{d.dueLocal !== null ? t("la.balance") : t(d.kind === "DEPOSIT" ? "la.depositToday" : "la.fullToday")}</div>

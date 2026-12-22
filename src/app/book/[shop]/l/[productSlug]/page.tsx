@@ -14,7 +14,7 @@ import { BookNoticeFrame } from "@/components/book/BookShell";
 import { loadBookLiveaboardVM, quoteBookSelection } from "@/lib/platform/trips-book";
 import { bookErrorParam } from "@/lib/platform/trips-book-core";
 import { bookRequestFromHeaders, EMBED_HEADER, embedOriginShape } from "@/lib/platform/trips-public";
-import { bookLocaleOf, parseBookQuery, parseBookSlot } from "@/lib/platform/trips-public-core";
+import { bookLocaleOf, clampMonth, monthNeighbours, parseBookQuery, parseBookSlot } from "@/lib/platform/trips-public-core";
 import { startBookCabinHoldAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -29,16 +29,26 @@ const openOnce = cache(async (shop: string, productSlug: string, lang: string | 
   const req = bookRequestFromHeaders((name) => h.get(name));
   const at = (q: { m?: string | null; d?: string | null; t?: string | null }) =>
     loadBookLiveaboardVM({ shop, productSlug, query: Object.fromEntries(Object.entries({ lang, ...q }).filter(([, v]) => v)), acceptLanguage: req.acceptLanguage, clientKey: req.clientKey });
-  let r = await at(d ? { d, t } : { m });
-  // วันในลิงก์ไม่มีรอบ ⇒ เปิดเดือนนั้นแทน + บอกลูกค้า
+  // เดือนปัจจุบันตามเวลาร้าน = เดือนที่ตัวโหลดใช้เมื่อไม่ระบุอะไร (หน้าไม่อ่านนาฬิกาเอง) — อ่านคู่กันเพื่อรู้ขอบเขตของปุ่มเดือน
+  const base = at({});
+  const [first0, cur] = await Promise.all([d ? at({ d, t }) : m ? at({ m }) : base, base]);
+  const today = cur.ok ? `${cur.vm.month}-01` : null;
+  const inRange = (x: string): boolean => today === null || clampMonth(x, today) === x;
+  let r = first0;
+  // วันในลิงก์ไม่มีรอบ ⇒ บอกลูกค้า แล้วเปิดเดือนของวันนั้นถ้ายังมีรอบ ไม่งั้นเดือนปัจจุบัน · เดือนนอกช่วง ⇒ เดือนปัจจุบัน
   const badDate = !r.ok && r.code === "INVALID" && d !== null;
-  if (badDate) r = await at({ m: d.slice(0, 7) });
+  if (badDate) {
+    const month = d.slice(0, 7);
+    r = inRange(month) ? await at({ m: month }) : cur;
+    if (r.ok && !r.vm.departures.length) r = cur;
+  } else if (!d && m && !inRange(m)) r = cur;
   // ยังไม่เลือกรอบ ⇒ รอบแรกของเดือนที่มีเคบินว่าง (แบบเดียวกับหน้าทัวร์ที่เลือกวันแรกที่ขายได้)
   if (r.ok && r.vm.slot === null) {
     const first = r.vm.departures.find((x) => x.state === "OPEN" && x.token !== null);
     if (first) r = await at({ d: first.date, t: first.token });
   }
-  return { r, req, badDate };
+  const months = r.ok ? monthNeighbours(r.vm.month, today ?? `${r.vm.month}-01`) : { prev: null, next: null };
+  return { r, req, badDate, months };
 });
 async function opened(props: Props) {
   const { shop, productSlug } = await props.params;
@@ -73,6 +83,7 @@ export default async function BookLiveaboardPage(props: Props) {
   let vm = o.r.vm;
   let pick = cabinPickOf(vm, sp);
   let error: BookCabinsData["error"] = bookErrorParam(sp);
+  const holdFailed = error?.code === "CABIN_TAKEN";
   let summary: BookCabinsData["summary"] = null;
   let nonce: string | null = null;
   if (vm.slot?.state === "OPEN" && pick.cabins.length && !pick.problem) {
@@ -103,5 +114,5 @@ export default async function BookLiveaboardPage(props: Props) {
   else if (pick.problem === "BAD") error = { code: "INVALID", fields: ["c"] };
   // กลับมาจากการถือพร้อม "เคบินไม่ว่าง" แต่ผังตอนนี้ว่าง (เพิ่งหลุดมา) ⇒ ไม่อ้างว่ามีผู้จองแล้ว
   else if (error?.code === "CABIN_TAKEN") error = pick.cabins.length ? { code: "BUSY", fields: [] } : null;
-  return <BookCabins vm={vm} productSlug={productSlug} carry={{ lang, s }} pick={pick} summary={summary} nonce={nonce} error={error} badDate={o.badDate} holdAction={startBookCabinHoldAction.bind(null, shop, productSlug)} />;
+  return <BookCabins vm={vm} productSlug={productSlug} carry={{ lang, s }} pick={pick} summary={summary} nonce={nonce} error={error} holdFailed={holdFailed} months={o.months} badDate={o.badDate} holdAction={startBookCabinHoldAction.bind(null, shop, productSlug)} />;
 }
