@@ -332,7 +332,6 @@ try {
   const sImport = await sumOf("crm_import_contacts", { rows: [{ ชื่อ: "ก" }, { ชื่อ: "ข" }, { ชื่อ: "ค" }], mapping: { ชื่อ: "firstName" } });
   const sQuota = await sumOf("crm_set_quota", { ownerType: "USER", ownerId: ownerA.id, periodKey: "2027-01", targetSatang: 12_345_600 });
   const commId = (await P.crmCommission.create({ data: { tenantId: A.tid, systemId: A.crm, dealId: deal2, ruleId: `qc-rule-${TAG}`, userId: ownerA.id, amountSatang: 98_700, basisSatang: 987_000, basis: "WON", periodKey: "2027-01" } }).catch(() => null))?.id as string | undefined;
-  if (commId) cleanup.push(() => P.crmCommission.deleteMany({ where: { id: commId } }));
   const sComm = commId ? await sumOf("crm_approve_commission", { commissionId: commId }) : "NOROW";
   chk("AICC-RF.S2", "การ์ดยืนยัน: opt-out true/false ถ้อยคำต่างกัน · นำเข้าบอกจำนวนแถว · โควตาบอกยอดเป้า · อนุมัติคอมบอกยอดเงิน",
     /ไม่รับข่าวสาร/.test(sOptTrue) && /กลับมารับ/.test(sOptFalse) && sOptTrue !== sOptFalse && /3 แถว/.test(sImport) && /123,456/.test(sQuota) && /987/.test(sComm), "มีค่า", JSON.stringify({ sOptTrue, sOptFalse, sImport, sQuota, sComm }));

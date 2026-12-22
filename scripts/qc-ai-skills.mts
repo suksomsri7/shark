@@ -81,7 +81,7 @@ console.log("── ต้นทุน: ชุดแกนกลางต้อ�
   // REVIEW-FIX S7: หมวดย่อยใหม่ 9 ตัวมีคำนำทาง 3–6 คำ · สารบัญร้านที่มีทั้งสมาชิก+CRM ยังไม่เกินเพดาน · หมวดย่อยที่แม่ถูกกรองออกไม่หาย
   const idxCrm = sk.skillIndexPrompt(sk.skillsForTenant(["POS", "INVENTORY", "MEMBER", "CRM"]));
   const subs = sk.SKILLS.filter((x) => x.listed === false && /^(members|crm)_/.test(x.id));
-  const kwOk = subs.length === 9 && subs.every((x) => { const n = String(x.keywords ?? "").split(",").filter((w: string) => w.trim()).length; return n >= 3 && n <= 6 && /^[\x20-\x7E]+$/.test(x.keywords) && idxCrm.includes(`${x.id} (${x.keywords})`); });
+  const kwOk = subs.length === 9 && subs.every((x) => { const n = String(x.keywords ?? "").split(",").filter((w: string) => w.trim()).length; return n >= 3 && n <= 6 && /^[\x20-\x7E]+$/.test(String(x.keywords)) && idxCrm.includes(`${x.id} (${x.keywords})`); });
   const orphanIdx = sk.skillIndexPrompt(sk.skillsForTenant(["POS", "INVENTORY", "MEMBER", "CRM"]).filter((x) => x.id !== "members" && x.id !== "crm"));
   chk("SK-3.4", "สารบัญ: หมวดย่อย 9 ตัวมี keyword 3–6 คำ (ASCII) ในสารบัญ · ร้านสมาชิก+CRM+POS+คลัง < 1,500 ตัวอักษร · เมื่อสกิลแม่ถูกกรองออก หมวดย่อยขึ้นบรรทัดของตัวเอง ไม่หาย",
     kwOk && idxCrm.length < 1500 && subs.every((x) => orphanIdx.includes(`- ${x.id} (`)), "ครบ", `subs=${subs.length} crmIdx=${idxCrm.length}`);

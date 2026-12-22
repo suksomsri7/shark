@@ -10,7 +10,7 @@ import { z } from "zod";
 import * as activities from "../../activities";
 import * as deals from "../../deals";
 import * as pipelines from "../../pipelines";
-import { tenantDb } from "@/lib/core/db";
+import { crmKeyCreatorHoldsAccountRight } from "../key-guard";
 import { ApiError } from "@/lib/api/respond";
 import { crmActorOf, crmCtxOf } from "../actor";
 import { defineCrmOp, type ApiOp } from "../op";
@@ -56,8 +56,7 @@ const invoice = defineCrmOp({
       if (!issuer) {
         throw new ApiError(403, "scope_missing", "คีย์นี้ไม่ระบุผู้ออกคีย์ จึงตรวจสิทธิ์สร้างเอกสารบัญชีไม่ได้ — ให้เจ้าของร้านออกคีย์ใหม่ (ผู้ออกคีย์ต้องมีสิทธิ์สร้างเอกสารบัญชี)", "This API key has no issuer on record, so the accounting right account.doc.create cannot be checked. Create a new key.", "ต้องมีผู้ออกคีย์ที่มีสิทธิ์ account.doc.create");
       }
-      const m = await tenantDb({ tenantId: actor.tenantId }).membership.findFirst({ where: { userId: issuer, tenantId: actor.tenantId, acceptedAt: { not: null } }, select: { role: true, unitAccess: true, permissions: true } });
-      mayCreateDoc = !!m && accountCanMember({ role: m.role, unitAccess: Array.isArray(m.unitAccess) ? (m.unitAccess as string[]) : [], permissions: (m.permissions && typeof m.permissions === "object" && !Array.isArray(m.permissions) ? m.permissions : {}) as Record<string, unknown> }, "account.doc.create");
+      mayCreateDoc = await crmKeyCreatorHoldsAccountRight(actor.tenantId, issuer, "account.doc.create");
     } else {
       mayCreateDoc = accountCanMember(actor.membership, "account.doc.create");
     }
