@@ -272,14 +272,15 @@ function BookDepCancel({ dc, vm }: { dc: BookDepCancelVM; vm: BookReservationVM 
 
 /** สภาพงวด → ข้อความ (คีย์ตรงตัว · สภาพที่ไม่รู้จัก ⇒ ไม่แสดง) */
 const DUE_STATE_KEY: Record<string, string> = { PAID: "la.duePaid", OPEN: "la.dueOpen", PARTLY_PAID: "la.duePart", OVERDUE: "la.dueOverdue", WAIVED: "la.dueWaived" };
+const DUE_OWING = new Set(["OPEN", "PARTLY_PAID", "OVERDUE"]);
 /** TRIPS L1.5b2 ▸ กำหนดจ่ายของการจองเรือ: งวดจริงของการจอง (ยอด · จ่ายแล้ว · สภาพ จาก VM) · งวดยอด 0 ไม่แสดง · ยังไม่มีปุ่ม/QR จ่ายงวดถัดไป (L1.6) ⇒ บอกให้จ่ายกับร้าน ◂ */
 function BookResDues({ dues, vm }: { dues: BookResDueVM[]; vm: BookReservationVM }) {
   const t = bookT(vm.locale);
   const names = bookDateNames(vm.locale);
   const full = !dues.some((d) => d.kind === "DEPOSIT"); // ดูจากข้อมูลดิบ (มัดจำ 0% ยังมีแถว DEPOSIT ⇒ ยอดนี้คือ "ส่วนที่เหลือ" ไม่ใช่จ่ายเต็ม)
-  const shown = dues.filter((d) => d.amountSatang > 0);
+  const shown = dues.filter((d) => (d.amountSatang > 0));
   if (!shown.length) return null;
-  const owing = shown.some((d) => d.state === "OPEN" || d.state === "PARTLY_PAID" || d.state === "OVERDUE");
+  const owing = shown.some((d) => DUE_OWING.has(d.state));
   const reach = bookReachText(vm.shop);
   return (
     <section data-testid="book-res-dues" className={BOX}>

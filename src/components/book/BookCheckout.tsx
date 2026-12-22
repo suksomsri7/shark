@@ -182,7 +182,7 @@ export function BookCheckoutStop({
       <div data-testid="book-checkout" className="mx-auto flex w-full max-w-[640px] flex-col gap-5">
         <BookSteps current="details" locale={frame.locale} la={la} />
         {la && priced ? (
-          <BookLaChanged locale={frame.locale} held={heldTotalSatang ?? 0} now={totalSatang ?? 0} due={reason === "DUE" ? (schedule ?? []) : null} again={again(t("la.again"), "book-rehold")} />
+          <BookLaChanged locale={frame.locale} totals={heldTotalSatang !== totalSatang ? [bookMoney(t, heldTotalSatang ?? 0), bookMoney(t, totalSatang ?? 0)] : null} due={reason === "DUE" ? (schedule ?? []) : null} again={again(t("la.again"), "book-rehold")} />
         ) : priced && heldTotalSatang !== totalSatang ? (
           <section data-testid="book-price-changed" role="alert" className="flex flex-col gap-3 rounded-2xl border border-[color:var(--color-danger)] bg-[color:var(--color-surface)] p-5">
             <h1 className="text-lg font-semibold">{t("priceChanged.title")}</h1>
@@ -269,21 +269,20 @@ function BookHeldCabin({ cabins, date, endDate, locale, change }: { cabins: NonN
   );
 }
 
-/** TRIPS L1.5b2 ▸ ทางเรือ: ราคา / กำหนดจ่าย (`due` = งวดใหม่) / เงื่อนไขอื่นเปลี่ยนตั้งแต่ถือเคบิน (ภาพ 03ข ข.6 ข.7) — ยอดเท่าเดิม ⇒ ไม่โชว์ยอดเดิม/ใหม่ ◂ */
-function BookLaChanged({ locale, held, now, due, again }: { locale: BookLocale; held: number; now: number; due: BookDueVM[] | null; again: ReactNode }) {
+/** TRIPS L1.5b2 ▸ ทางเรือ: ราคา / กำหนดจ่าย (`due` = งวดใหม่) / เงื่อนไขอื่นเปลี่ยนตั้งแต่ถือเคบิน (ภาพ 03ข ข.6 ข.7) · `totals` = [ยอดตอนถือ, ยอดตอนนี้] ที่จัดรูปแล้ว · ยอดเท่าเดิม ⇒ null ไม่โชว์ ◂ */
+function BookLaChanged({ locale, totals, due, again }: { locale: BookLocale; totals: [string, string] | null; due: BookDueVM[] | null; again: ReactNode }) {
   const t = bookT(locale);
-  const same = held === now;
-  const news = same ? due : null;
+  const news = totals ? null : due;
   return (
-    <section data-testid="book-price-changed" data-same-total={same ? "true" : undefined} data-reason={news ? "DUE" : undefined} role="alert" className="flex flex-col gap-3 rounded-2xl border border-[color:var(--color-danger)] bg-[color:var(--color-surface)] p-5">
-      <h1 className="text-lg font-semibold">{t(!same ? "la.priceTitle" : news ? "la.dueTitle" : "la.termsTitle")}</h1>
-      {same ? (
-        <p className="text-base">{t(news ? "la.dueBody" : "la.termsBody")}</p>
-      ) : (
+    <section data-testid="book-price-changed" data-same-total={totals ? undefined : "true"} data-reason={news ? "DUE" : undefined} role="alert" className="flex flex-col gap-3 rounded-2xl border border-[color:var(--color-danger)] bg-[color:var(--color-surface)] p-5">
+      <h1 className="text-lg font-semibold">{t(totals ? "la.priceTitle" : news ? "la.dueTitle" : "la.termsTitle")}</h1>
+      {totals ? (
         <>
-          <p className="text-base tabular-nums">{t("la.priceOld", { amount: bookMoney(t, held) })}</p>
-          <p className="text-base font-semibold tabular-nums">{t("priceChanged.new", { amount: bookMoney(t, now) })}</p>
+          <p className="text-base tabular-nums">{t("la.priceOld", { amount: totals[0] })}</p>
+          <p className="text-base font-semibold tabular-nums">{t("priceChanged.new", { amount: totals[1] })}</p>
         </>
+      ) : (
+        <p className="text-base">{t(news ? "la.dueBody" : "la.termsBody")}</p>
       )}
       {news ? <BookSchedule schedule={news} locale={locale} /> : null}
       {again}
