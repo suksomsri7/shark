@@ -823,10 +823,26 @@ async function laMapOf(o: Opened, ctx: QuoteCtx, base: { unitId: string; product
   for (const r of rows) if (!typeIds.includes(r.cabinTypeId)) typeIds.push(r.cabinTypeId);
   const free = (r: BookCabinRow): boolean => base.slot.saleBlock === null && laFree(r); // r1 m-1: รอบขายไม่ได้ ⇒ ไม่มีเคบินว่าง
   let input: ReturnType<typeof loadPricingInput> | null = null;
-  const q = async (cabinTypeId: string, pax: { paxTypeId: string; qty: number }[]): Promise<Priced | null> => {
-    const b = await (input ??= loadPricingInput(ctx, lineOf(base.unitId, base.productId, base.slot.departureId, base.slot.optionId, { pax, extras: [], zoneId: null })));
+  type PaxQty = { paxTypeId: string; qty: number }[];
+  const load = (pax: PaxQty) => (input ??= loadPricingInput(ctx, lineOf(base.unitId, base.productId, base.slot.departureId, base.slot.optionId, { pax, extras: [], zoneId: null })));
+  const q = async (cabinTypeId: string, pax: PaxQty): Promise<Priced | null> => {
+    const b = await load(pax);
     const r = b.ok ? resolveTripPrice({ ...b.value, pax, requestedExtras: [], cabinTypeId }) : b;
     return r.ok && r.value.currency === "THB" ? r.value : null;
+  };
+  /**
+   * r1b (มติ X12): ราคาต่อคนที่ลูกค้าเห็นรวม VAT เสมอ — ตัวคิดเดียวกับหน้าทัวร์ (unitShown ของบรรทัดจำนวน 1 จากแกนราคา · ไม่มีสูตร VAT/การปัดที่นี่)
+   * ร้านภาษีเพิ่ม: ให้แกนคิดภาษีของ "หนึ่งคนที่ราคาหลังกฎแล้ว" (แถวราคาเดียว = ราคาต่อหน่วยของบรรทัดเต็มเตียง · ไม่มีกฎ/รายการเสริม เพราะราคานั้นผ่านกฎมาแล้ว) · ร้านอื่น ⇒ ราคาต่อหน่วยเดิม
+   */
+  const shownOf = async (cabinTypeId: string, it: Priced["items"][number], v: Priced): Promise<number | null> => {
+    if (!addedOf(v) || it.paxTypeId === null) return unitShown(it, false);
+    const pax = [{ paxTypeId: it.paxTypeId, qty: 1 }];
+    const b = await load(pax);
+    if (!b.ok) return null;
+    const price = { id: "book-shown-unit", optionId: null, paxTypeId: it.paxTypeId, cabinTypeId, seasonId: null, departureId: null, currency: "THB", amountMinor: it.unitMinor, weekdayMask: null, bookFrom: null, bookTo: null, travelFrom: null, travelTo: null, priority: 0 };
+    const r = resolveTripPrice({ ...b.value, pax, requestedExtras: [], cabinTypeId, prices: [price], rules: [], extras: [] });
+    const one = r.ok ? seatOf(r.value, it.paxTypeId) : null;
+    return r.ok && one && one.qty === 1 && one.unitMinor === it.unitMinor ? unitShown(one, addedOf(r.value)) : null;
   };
   const active = cat.paxTypes.filter((p) => p.active);
   const seatOf = (v: Priced | null, paxTypeId: string): Priced["items"][number] | null => {
@@ -851,11 +867,13 @@ async function laMapOf(o: Opened, ctx: QuoteCtx, base: { unitId: string; product
       for (const p of active) {
         const v = p.seat ? (full.get(p.id) ?? null) : lead ? await q(t, [{ paxTypeId: lead.id, qty: n }, { paxTypeId: p.id, qty: 1 }]) : null;
         const it = seatOf(v, p.id);
-        // ราคาต่อคน = unitSatang ของบรรทัดใบเสนอ (lineVMs) · ต้องเท่ายอดบรรทัด ÷ จำนวนพอดี (ส่วนลดระดับบรรทัดมีเฉพาะโค้ด/ลิงก์/แก้มือ ซึ่งทางเรือไม่มี) — ไม่เท่า ⇒ ไม่แสดงแถว ไม่ปัดเอง
+        // ราคาต่อคน = ราคาต่อหน่วยของบรรทัดใบเสนอเต็มเตียง → shownOf (รวม VAT · X12) · ราคาต่อหน่วยต้องเท่ายอดบรรทัด ÷ จำนวนพอดี (ส่วนลดระดับบรรทัดมีเฉพาะโค้ด/ลิงก์/แก้มือ ซึ่งทางเรือไม่มี) — ไม่เท่า ⇒ ไม่แสดงแถว ไม่ปัดเอง
         if (!it || it.unitMinor * it.qty !== it.amountSatang) continue;
-        pax.push({ code: p.code, label: p.label, ageMin: p.ageMin, ageMax: p.ageMax, seat: p.seat, unitSatang: it.unitMinor });
+        const shown = v ? await shownOf(t, it, v) : null;
+        if (shown === null) continue;
+        pax.push({ code: p.code, label: p.label, ageMin: p.ageMin, ageMax: p.ageMax, seat: p.seat, unitSatang: shown });
       }
-      rates.push({ nMain: n, vatNote: !leadQuote || leadQuote.totals.vatSatang === 0 ? "NONE" : addedOf(leadQuote) ? "ADDED" : "INCLUDED", pax });
+      rates.push({ nMain: n, pax });
       cabinPrice.set(`${t}:${n}`, leadQuote ? leadQuote.totals.payableSatang : null);
     }
     types.push({ name: own[0] ? own[0].typeName : { text: null, fallback: false }, rates, free: own.filter(free).length });

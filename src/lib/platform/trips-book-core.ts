@@ -427,10 +427,11 @@ export type BookOptionsVM = {
  */
 export type BookCabinVM = { ref: string; code: string; deck: BookText; type: number; typeName: BookText; nMain: number; state: "FREE" | "UNAVAILABLE"; cabinSatang: number | null };
 /**
- * TRIPS L1.5a2 r1 ▸ ราคาต่อคนของเคบิน nMain เตียงหลัก**เมื่อเต็มเตียง** (M-1 · คนน้อยกว่าเตียงจองไม่ได้ Q4): unitSatang = unitSatang ของบรรทัดใบเสนอเดียวกัน (= ยอดบรรทัด ÷ จำนวน พอดีสตางค์
- * · บรรทัดที่จ่ายจริง ไม่ใช่บรรทัดฟรี) · ร้านภาษีเพิ่ม (vatNote ADDED) ⇒ ยังไม่รวม VAT เหมือนบรรทัดใบเสนอ — จอต้องกำกับ "ยังไม่รวม VAT" · ทารก (seat false) = คิดพ่วงห้องที่ผู้ใหญ่เต็มเตียง
+ * TRIPS L1.5a2 r1 ▸ ราคาต่อคนของเคบิน nMain เตียงหลัก**เมื่อเต็มเตียง** (M-1 · คนน้อยกว่าเตียงจองไม่ได้ Q4 · กฎตามจำนวนคนมีผลแล้ว) — unitSatang **รวม VAT เสมอ** เหมือนหน้าทัวร์ (มติ X12):
+ * ร้านภาษีรวม/ไม่จด = ราคาต่อหน่วยของบรรทัดใบเสนอที่จ่ายจริง (ไม่ใช่บรรทัดฟรี) · ร้านภาษีเพิ่ม = ราคานั้น + VAT ของหนึ่งคน (unitShown) · ทารก (seat false) = คิดพ่วงห้องที่ผู้ใหญ่เต็มเตียง
+ * 🔴 ห้ามคูณ unitSatang × คน เพื่อให้ได้ยอด (การปัด VAT ต่อคนกับต่อใบต่างกันได้) — ยอดมาจาก cabinSatang (ห้องเดียว) หรือ quoteBookSelection
  */
-export type BookCabinRateVM = { nMain: number; vatNote: BookVatNoteVM; pax: BookOptionsVM["pax"] };
+export type BookCabinRateVM = { nMain: number; pax: BookOptionsVM["pax"] };
 /** ประเภทเคบิน: rates = ราคาต่อคนแยกตามจำนวนเตียงหลัก (หนึ่งแถวต่อ nMain ที่มีจริง · น้อย → มาก · จับคู่ด้วย cabin.type + cabin.nMain) · free = จำนวนเคบิน FREE ของประเภทนี้ */
 export type BookCabinTypeVM = { name: BookText; rates: BookCabinRateVM[]; free: number };
 /** สถานะรอบของหน้าเรือ: OPEN มีเคบินว่าง ≥ 1 · FULL ไม่มีเคบินว่าง · CLOSED ขายไม่ได้ (ปิด/ยกเลิก/หยุดขาย/เลยเวลา — ไม่แยกเหตุ) */
