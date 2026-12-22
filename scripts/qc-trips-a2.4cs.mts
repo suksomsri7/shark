@@ -311,7 +311,7 @@ require("node:module").syncBuiltinESMExports();`);
       const lg = await tx(p, T("agent-wh-log-row")); ok(lg.includes(devMsg("th", "wh.ev.agency_webhook_test")) && lg.includes(devMsg("th", "wh.ds.OK")) && lg.includes("200"), `แถว ${lg}`);
       await inspect(p, "test-ok-th-390", "th");
       await go(p, DEV(SA), true); ok(!String(await p.evaluate("document.documentElement.outerHTML")).includes(s.slice(6)), "โหลดใหม่");
-      const rsc = String(await p.evaluate(`fetch("${DEV(SA)}", { headers: { RSC: "1" } }).then((r) => r.text())`)); ok(!rsc.startsWith("<!DOCTYPE") && rsc.includes("agent-wh") && !SECRET_RE.test(rsc) && !rsc.includes(s.slice(6)), "RSC");
+      const rsc = String(await p.evaluate(`fetch("${DEV(SA)}", { headers: { RSC: "1" } }).then((r) => r.text())`)); ok(!rsc.startsWith("<!DOCTYPE") && rsc.includes(DOMAIN) && !SECRET_RE.test(rsc) && !rsc.includes(s.slice(6)), "RSC");
     } finally { await p.close(); }
     const h = await page(DEV(SA), "own"); ok(h.status === 200 && !SECRET_RE.test(h.body) && !h.body.includes(s.slice(6)), "HTML");
   });
