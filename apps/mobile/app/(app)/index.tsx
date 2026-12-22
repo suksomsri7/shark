@@ -19,7 +19,9 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { api, apiErrorText, BASE_URL } from "@/src/api/client";
 import { useAuth } from "@/src/lib/auth-context";
 import { C, R, S } from "@/src/theme";
-import { themePalette } from "@/src/theme/index";
+import { themePalette, useTheme } from "@/src/theme/index";
+import { useWideScreen } from "@/src/components/ui/page";
+import { RAIL_W, RailCtx } from "@/src/components/ui/rail";
 import { activeTheme, useThemeState } from "@/src/lib/custom-theme-store";
 import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitcherSheet";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
@@ -68,6 +70,8 @@ export default function DashboardScreen() {
 
   // 22 ธ.ค. (ธีมสี): หน้าเว็บในแอปใช้สีหลักของธีมที่เปิดอยู่ — ตั้งตัวแปร --color-accent ที่ <html> (inline ชนะ ThemeRoot ของเว็บ)
   //   เว็บเป็นพื้นสว่างเสมอ ⇒ ใช้สีของธีมในโหมดสว่าง · โหลดหน้าใหม่ = injectedJavaScript · เปลี่ยนธีม/สลับระบบ = injectJavaScript
+  const { c: th } = useTheme();
+  const wide = useWideScreen();
   const webAccent = themePalette("light", activeTheme(useThemeState())).accent;
   const accentJs = `try{document.documentElement.style.setProperty("--color-accent",${JSON.stringify(webAccent)});}catch(e){} true;`;
   useEffect(() => {
@@ -184,13 +188,22 @@ export default function DashboardScreen() {
 
   return (
     <BusinessSwitcherHost>
-    <SafeAreaView style={styles.screen} edges={["top", "left", "right"]}>
-      {hideOrb ? null : (
-        <View style={styles.bar}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: th.bg.base }]} edges={["top", "left", "right"]}>
+      {hideOrb || wide ? null : (
+        <View style={[styles.bar, { backgroundColor: th.bg.base }]}>
           <SecTopBar zone="systems" center="none" activePath={webCtx?.path ?? "/app"} />
         </View>
       )}
-      <View style={styles.flex}>
+      {/* 22 ธ.ค. จอกว้าง: รางไอคอนซ้าย + หน้าระบบเป็นแผ่นขาวมุมมนบนพื้นธีม (ภาพร่าง rail2) */}
+      <View style={wide ? styles.wideRow : styles.flex}>
+      {wide && !hideOrb ? (
+        <RailCtx.Provider value={true}>
+          <View style={styles.rail}>
+            <SecTopBar zone="systems" center="none" activePath={webCtx?.path ?? "/app"} />
+          </View>
+        </RailCtx.Provider>
+      ) : null}
+      <View style={wide ? styles.sheet : styles.flex}>
         {uri && (
           <WebView
             ref={webRef}
@@ -269,6 +282,7 @@ export default function DashboardScreen() {
         )}
 
       </View>
+      </View>
     </SafeAreaView>
     </BusinessSwitcherHost>
   );
@@ -279,6 +293,9 @@ const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: C.bg },
   bar: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 4, backgroundColor: C.bg },
   webview: { flex: 1, backgroundColor: C.bg },
+  wideRow: { flex: 1, flexDirection: "row" },
+  rail: { width: RAIL_W, paddingTop: 6, paddingBottom: 10 },
+  sheet: { flex: 1, backgroundColor: C.bg, borderRadius: 22, overflow: "hidden", marginRight: 10, marginBottom: 10, marginTop: 4 },
   overlay: {
     position: "absolute",
     top: 0,

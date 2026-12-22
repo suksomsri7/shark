@@ -1,10 +1,13 @@
 // ที่เก็บธีมสีของผู้ใช้ (22 ธ.ค. 2026): คลังธีมของฉัน · ธีมหลักของแอป · ธีมแยกตามระบบ · ระบบที่เปิดอยู่ (scope)
-//   เก็บในเครื่อง (เว็บ = localStorage · มือถือ = expo-secure-store) คีย์ "lekaa_themes" — ยังไม่ผูกกับบัญชี (รุ่นแรก)
+//   ผูกกับบัญชี (22 ธ.ค. เจ้าของสั่ง): GET/PUT /api/mobile/secretary/theme (User.prefs.appTheme) — เข้าระบบแล้วดึงของบัญชีมาใช้ (ของบัญชีชนะ)
+//     แก้ธีม = เก็บในเครื่องทันที แล้วส่งขึ้นบัญชีแบบหน่วง 0.8 วิ · ออฟไลน์ = ใช้ของในเครื่องไปก่อน ส่งรอบถัดไปที่มีการแก้
+//   สำเนาในเครื่อง (เว็บ = localStorage · มือถือ = expo-secure-store) คีย์ "lekaa_themes" (+ uid เจ้าของสำเนา)
 //   scope = คีย์ช่องของแถบบน (NavTile.key: "team" "calendar" "home" หรือ key ของระบบ) — SecTopBar ตั้งตอนจออยู่หน้า
 //   จอที่ไม่มีแถบบน (ห้องแชทเต็มจอ ฯลฯ) ใช้ scope ล่าสุดต่อ ⇒ สีไม่กระโดดตอนเข้าหน้าย่อยของระบบเดียวกัน
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
+import { api } from "@/src/api/client";
 import { MONO_ID, MONO_THEME, isHex, isTone, type CustomTheme } from "@/src/theme/custom";
 
 export type ThemeState = {
@@ -31,17 +34,32 @@ function parse(raw: string | null): Partial<ThemeState> | null {
     const ids = new Set([MONO_ID, ...themes.map((x) => x.id)]);
     const bySystem: Record<string, string> = {};
     if (v.bySystem && typeof v.bySystem === "object") for (const [k, id] of Object.entries(v.bySystem as Record<string, unknown>)) if (typeof id === "string" && ids.has(id)) bySystem[k] = id;
+    if (typeof v.uid === "string") uid = v.uid;
     return { themes, mainId: typeof v.mainId === "string" && ids.has(v.mainId) ? v.mainId : MONO_ID, perSystem: v.perSystem === true, bySystem };
   } catch {
     return null;
   }
 }
 
-function set(next: Partial<ThemeState>, persist = true) {
+/** บัญชีที่เป็นเจ้าของสำเนาในเครื่อง (null = ยังไม่รู้/ยังไม่เข้าระบบ) */
+let uid: string | null = null;
+let pushTimer: ReturnType<typeof setTimeout> | null = null;
+const payload = () => ({ themes: state.themes, mainId: state.mainId, perSystem: state.perSystem, bySystem: state.bySystem });
+function pushSoon() {
+  if (!uid) return;
+  if (pushTimer) clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => {
+    pushTimer = null;
+    void api("/api/mobile/secretary/theme", { method: "PUT", body: payload(), tenant: false }).catch(() => {});
+  }, 800);
+}
+
+function set(next: Partial<ThemeState>, persist = true, push = true) {
   state = { ...state, ...next };
   listeners.forEach((l) => l());
   if (!persist) return;
-  const raw = JSON.stringify({ themes: state.themes, mainId: state.mainId, perSystem: state.perSystem, bySystem: state.bySystem });
+  if (push) pushSoon();
+  const raw = JSON.stringify({ ...payload(), uid });
   try {
     if (Platform.OS === "web") {
       if (typeof localStorage !== "undefined") localStorage.setItem(KEY, raw);
@@ -64,9 +82,34 @@ if (Platform.OS === "web") {
   SecureStore.getItemAsync(KEY)
     .then((raw) => {
       const p = parse(raw);
-      if (p) set(p, false);
+      if (p && !synced) set(p, false);
     })
     .catch(() => {});
+}
+
+/** ดึงธีมของบัญชีมาแล้วในรอบนี้ (ค่าที่อ่านจากเครื่องทีหลังต้องไม่ทับ) */
+let synced = false;
+/** เข้าระบบ/เปลี่ยนบัญชี: ดึงธีมของบัญชีมาใช้ · บัญชียังไม่เคยบันทึก = ส่งของในเครื่องขึ้นไป (เฉพาะเมื่อสำเนาเป็นของบัญชีนี้หรือยังไม่มีเจ้าของ)
+ *  สำเนาในเครื่องเป็นของอีกบัญชี = ไม่เอามาปน (เริ่มจากค่าเริ่มต้น) */
+export async function syncAccountThemes(userId: string | null | undefined): Promise<void> {
+  if (!userId) return;
+  const foreign = uid !== null && uid !== userId;
+  try {
+    const r = await api<{ theme: unknown }>("/api/mobile/secretary/theme", { tenant: false });
+    const remote = r.theme ? parse(JSON.stringify(r.theme)) : null;
+    uid = userId;
+    synced = true;
+    if (remote) return set(remote, true, false);
+    if (foreign) return set({ themes: [], mainId: MONO_ID, perSystem: false, bySystem: {} }, true, false);
+    if (state.themes.length > 0 || state.mainId !== MONO_ID || state.perSystem) set({}, true, true);
+    else set({}, true, false);
+  } catch {
+    // ออฟไลน์/เซิร์ฟเวอร์รุ่นเก่า: ใช้ของในเครื่องต่อ (ของอีกบัญชี = กลับค่าเริ่มต้น ไม่ส่งขึ้น)
+    if (foreign) {
+      uid = userId;
+      set({ themes: [], mainId: MONO_ID, perSystem: false, bySystem: {} }, true, false);
+    }
+  }
 }
 
 export const getThemeState = () => state;

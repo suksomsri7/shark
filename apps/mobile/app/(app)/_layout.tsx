@@ -19,6 +19,7 @@ import { AppState } from "react-native";
 import { crmRouteFromLink } from "@/src/lib/crm-link";
 import { C, R, S } from "@/src/theme";
 // Lekaa FAB (15 พ.ย. เจ้าของอนุมัติแบบ fab6) ▸ ปุ่มลอย Lekaa + แผ่น Lekaa ครอบทุกจอในกิจการ (ติดตั้งครั้งเดียวที่นี่ · ฮุกต่อจอใน src/components/lekaa/core.tsx) ◂
+import { syncAccountThemes } from "@/src/lib/custom-theme-store";
 import { LekaaFabHost } from "@/src/components/lekaa/LekaaFab";
 
 // type ของ props ระหว่าง expo-router/drawer กับ @react-navigation/drawer ชนกัน (identity ซ้ำสองแพ็กเกจ)
@@ -27,6 +28,10 @@ type DrawerNav = { closeDrawer: () => void; navigate: (name: string) => void };
 function DrawerBody(props: { navigation: DrawerNav }) {
   const { navigation } = props;
   const { tenants, activeTenantId, user, switchTenant, signOut } = useAuth();
+  // 22 ธ.ค.: ธีมสีผูกกับบัญชี — เข้าระบบ/เปลี่ยนบัญชีแล้วดึงธีมของบัญชีมาใช้
+  useEffect(() => {
+    void syncAccountThemes(user?.id);
+  }, [user?.id]);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [expanded, setExpanded] = useState(false);

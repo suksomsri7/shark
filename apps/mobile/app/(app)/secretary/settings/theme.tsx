@@ -1,7 +1,7 @@
 // ตั้งค่า → ธีมสี (22 ธ.ค. 2026 · ภาพร่าง /root/mockups/lekaa-rail rail4 + rail5)
 //   คลังธีมของฉัน: ปัดซ้าย–ขวาเลือกธีม (ใบแรก = "ขาวดำ" ค่าเริ่มต้น ลบ/แก้ไม่ได้) → ใช้เป็นธีมหลัก · แก้ไข · ทำสำเนา · ลบ · สร้างใหม่
 //   ธีมแยกตามระบบ: เปิดสวิตช์แล้วแต่ละระบบ (ช่องของแถบบน) เลือกธีมจากคลัง หรือ "ตามธีมหลัก"
-//   เก็บในเครื่อง (src/lib/custom-theme-store) · ชุดสี/การคำนวณอยู่ src/theme/custom.ts
+//   ที่เก็บ = src/lib/custom-theme-store · ชุดสี/การคำนวณอยู่ src/theme/custom.ts · ผูกกับบัญชี (เซิร์ฟเวอร์เก็บ User.prefs.appTheme)
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useRouter } from "expo-router";

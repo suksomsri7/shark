@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { screenBg, useTheme } from "@/src/theme/index";
 import { ThemedStatusBar } from "./ThemedStatusBar";
 import { PageColumn } from "@/src/components/ui/page";
+import { RAIL_W, RailCtx } from "@/src/components/ui/rail";
 
 /** ขอบบนขั้นต่ำเมื่อเครื่องไม่รายงาน safe area (เว็บ) = แถบสถานะของ iPhone 390×844 */
 const MIN_TOP = 47;
@@ -19,8 +20,17 @@ export function AiryScreen({ children, testID, topBar }: { children?: ReactNode;
   return (
     <View testID={testID} style={[styles.root, screenBg(c), { paddingTop: Math.max(insets.top, MIN_TOP), paddingBottom: insets.bottom }]}>
       <ThemedStatusBar />
-      {topBar ? <View style={styles.topBar}>{topBar}</View> : null}
-      <PageColumn>{children}</PageColumn>
+      {topBar ? (
+        // 22 ธ.ค.: จอกว้าง = รางไอคอนด้านซ้าย (SecTopBar วาดแนวตั้งเมื่ออยู่ใต้ RailCtx) + เนื้อหาทางขวา
+        <View style={styles.row}>
+          <RailCtx.Provider value={true}>
+            <View style={styles.rail}>{topBar}</View>
+          </RailCtx.Provider>
+          <PageColumn style={styles.col}>{children}</PageColumn>
+        </View>
+      ) : (
+        <PageColumn>{children}</PageColumn>
+      )}
     </View>
   );
 }
@@ -28,5 +38,8 @@ export function AiryScreen({ children, testID, topBar }: { children?: ReactNode;
 const styles = StyleSheet.create({
   root: { flex: 1, overflow: "hidden" },
   // ตรงกับแถบบนของหน้าแดชบอร์ด (app/(app)/index.tsx styles.bar)
-  topBar: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 4 },
+  row: { flex: 1, flexDirection: "row" },
+  // ในแถว: alignSelf center ของ PageColumn = จัดกลางแนวตั้ง (เนื้อหาถูกดันขึ้น) ⇒ ยืดเต็มความสูงแทน
+  col: { alignSelf: "stretch", width: "auto" },
+  rail: { width: RAIL_W, paddingTop: 6, paddingBottom: 10 },
 });
