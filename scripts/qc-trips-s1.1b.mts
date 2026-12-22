@@ -52,7 +52,7 @@ const BASE = argOf("--base").replace(/\/$/, "");
 if (BASE && !/^http:\/\/127\.0\.0\.1:\d+$/.test(BASE)) { console.error(`🔴 ${LABEL}: --base ต้องเป็น http://127.0.0.1:<port>`); process.exit(2); }
 const SHOTS = argOf("--shots");
 const sha256hex = (s: string) => createHash("sha256").update(s).digest("hex");
-const THAI = /[฀-๿]/;
+const THAI = /[\u0E01-\u0E3A\u0E40-\u0E5B]/; // อักษรไทย (ไม่นับ ฿ U+0E3F ซึ่งเป็นสัญลักษณ์สกุลเงิน)
 // ตัวเลขทุนที่ตั้งไว้ใน PV (ต้องไม่โผล่ให้ผู้ไม่มี trips.cost.view): NET เด็ก 7,777.31 · ร้านได้ผู้ใหญ่ 12.34% (ทุน = 876,600 จากบริการ)
 const COST_TOKENS = ["777731", "7,777.31", "7777.31", "12.34", "876600", "8,766"];
 const ADULT = 1_000_000, CHILD = 700_000;
