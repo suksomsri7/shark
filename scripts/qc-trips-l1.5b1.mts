@@ -539,7 +539,7 @@ try {
   });
   await st("B-22", "server action ถือเคบินเรียกตรงด้วยข้อมูลปลอม (ยอดผิด): ยิงฟอร์มที่แก้ seen ⇒ PRICE_CHANGED กลับหน้าเรือพร้อมยอดจริง · ไม่มี hold", async () => {
     const d = await kidDep(), s = await sel(d, ["D1"], { ADULT: 2 });
-    await withPage(url(KID, s), async (p) => { await p.evaluate(() => document.querySelectorAll('input[name="seen"]').forEach((e) => { (e as HTMLInputElement).value = "100"; })); await sleep(1300); await Promise.all([p.waitForURL(/e=PRICE_CHANGED/), p.locator(tid("book-continue")).click()]); await p.waitForSelector(tid("book-error")); ok((await txt(p, "book-error")).includes("ราคาเปลี่ยน"), "ข้อความ"); await p.waitForLoadState("load"); await sameMoney(p, await sumOf(KID, s), "ยอดจริง"); eq((await liveHolds(d)).length, 0, "hold"); });
+    await withPage(url(KID, s), async (p) => { await p.waitForLoadState("networkidle"); await sleep(1300); await p.evaluate(() => document.querySelectorAll('input[name="seen"]').forEach((e) => { (e as HTMLInputElement).value = "100"; })); /* หลัง hydrate — ก่อนนั้น React คืนค่าเดิมของช่องซ่อน */ await Promise.all([p.waitForURL(/e=PRICE_CHANGED/), p.locator(tid("book-continue")).click()]); await p.waitForSelector(tid("book-error")); ok((await txt(p, "book-error")).includes("ราคาเปลี่ยน"), "ข้อความ"); await p.waitForLoadState("load"); await sameMoney(p, await sumOf(KID, s), "ยอดจริง"); eq((await liveHolds(d)).length, 0, "hold"); });
   });
 
   // ═══════════════ ภาพ (--shots) ═══════════════
