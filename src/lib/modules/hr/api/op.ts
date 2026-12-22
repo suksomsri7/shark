@@ -86,6 +86,7 @@ export function hrDeclarationProblem(def: Declared): string | null {
   // ── ชนิด ↔ method ──
   if (write && (def.method === "GET" || hr.preview)) return "GET / preview ต้องเป็น kind read";
   if (!write && def.method !== "GET" && hr.preview !== true) return `kind read ใช้กับ GET เท่านั้น (${def.method} ที่ไม่เขียนอะไรเลย ต้องประกาศ hr.preview: true)`;
+  if (!write && hr.escalate) return "hr.escalate ใช้กับงานเขียนเท่านั้น";
   if (hr.preview && def.method === "GET") return "hr.preview ใช้กับ POST เท่านั้น";
   // ── ของแกนที่ห้ามใช้ ──
   if (def.altActions?.length && !CORE_OPTION_ALLOW.altActions.includes(def.id)) return "ห้ามใช้ altActions — ใช้ hr.needs / hr.personKeys";
@@ -124,6 +125,11 @@ export function hrDeclarationProblem(def: Declared): string | null {
   if (channel !== "rest" && !hr.card) return "งานเขียนที่เสนอได้ต้องมี hr.card (บรรทัดของทุกช่องใน input)";
   if (hr.risk && (hr.risk.level !== "NORMAL" || !longEnough(hr.risk.reason))) return `hr.risk ต้องเป็น { level: "NORMAL", reason ≥ ${REASON_MIN} ตัวอักษร }`;
   if (hr.risk && (def.kind === "danger" || def.tool?.risk === "DESTRUCTIVE")) return "ประกาศ hr.risk NORMAL พร้อม danger/DESTRUCTIVE ไม่ได้";
+  if (hr.escalate) {
+    if (channel === "rest") return "hr.escalate ใช้กับงานที่เสนอได้เท่านั้น";
+    if (!hr.basis) return "hr.escalate ต้องมี hr.basis (สิ่งที่ใช้ตัดสินเปลี่ยนระหว่างรอ = ข้อเสนอเก่าใช้ไม่ได้)";
+    if (def.kind === "danger" || def.tool?.risk === "DESTRUCTIVE") return "hr.escalate ซ้ำกับ danger/DESTRUCTIVE ที่ยืนยันสองชั้นทุกใบอยู่แล้ว";
+  }
   if (hr.tier === 3) {
     if (channel !== "tool") return 'tier 3 ต้องเป็น channel "tool" (คีย์เรียก REST ตรงไม่ได้)';
     if (!hr.basis) return "tier 3 ต้องมี hr.basis";

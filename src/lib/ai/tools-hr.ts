@@ -67,7 +67,7 @@ export function hrRegistryTools(): AiTool[] {
       if (out.mode === "error") return JSON.stringify({ error: out.error });
       if (out.mode === "read") return JSON.stringify(out.body);
       if (!ctx.conversationId) return JSON.stringify({ error: HR_AI_TEXT.th.conversation });
-      const p = await createProposal({ tenantId: ctx.tenantId }, { conversationId: ctx.conversationId, kind: out.kind as ProposalKind, summary: out.summary, payload: out.payload });
+      const p = await createProposal({ tenantId: ctx.tenantId }, { conversationId: ctx.conversationId, kind: out.kind as ProposalKind, summary: out.summary, payload: out.payload, ...(out.risk ? { risk: out.risk } : {}) });
       return JSON.stringify({ proposalId: p.id, summary: out.say, waiting: "user_confirm" });
     },
   }));

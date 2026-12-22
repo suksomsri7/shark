@@ -201,8 +201,8 @@ export function hrToolBody(data: unknown, extra: Obj = {}, exposes: readonly str
 }
 
 // ═════════════ 4. ผู้ช่วยเรียกเครื่องมือ ═════════════
-/** `summary` = ข้อความบนการ์ดยืนยัน (คนเห็น) · `say` = ข้อความที่คืนผู้เรียก (คีย์ที่ไม่มีสิทธิ์อ่านรายชื่อไม่เห็นชื่อคน) */
-export type HrOpToolOutcome = { mode: "error"; error: string } | { mode: "read"; body: Obj } | { mode: "propose"; kind: string; summary: string; say: string; payload: Obj };
+/** `risk` = ใบนี้ต้องยืนยันสองชั้นแม้ kind เป็น NORMAL (`hr.escalate`) · `summary` = ข้อความบนการ์ดยืนยัน (คนเห็น) · `say` = ข้อความที่คืนผู้เรียก (คีย์ที่ไม่มีสิทธิ์อ่านรายชื่อไม่เห็นชื่อคน) */
+export type HrOpToolOutcome = { mode: "error"; error: string } | { mode: "read"; body: Obj } | { mode: "propose"; kind: string; summary: string; say: string; payload: Obj; risk?: "DESTRUCTIVE" };
 const fail = (error: string): HrOpToolOutcome => ({ mode: "error", error });
 
 export async function runHrTool(tc: HrToolCtx, name: string, rawArgs: unknown): Promise<HrOpToolOutcome> {
@@ -320,12 +320,14 @@ async function propose(op: HrApiOp, actor: ApiActor, call: Call, shared: () => P
   const t = await op.hr.target(targetCtx(op, actor, call));
   if (!t.ok) throw hrNotFound();
   const summary = await cardOf(op, actor, call, t);
+  const twoStep = op.hr.escalate ? await op.hr.escalate(targetCtx(op, actor, call)) : false;
   // การ์ดกับ basis อ่านคนละคำสั่ง — ข้อมูลขยับระหว่างนั้น = คนจะเห็นค่าเก่าแต่ผ่านด่านด้วยค่าใหม่ ⇒ ไม่เสนอ
   if (basis && (await basisOf(op, actor, call))?.hash !== basis.hash) throw hrForbidden(T.stale, "The data changed while this was being prepared. Propose it again.");
   if (hasMoneyText(summary) && (await shared())) return fail(HR_PRIVATE_CHAT_TH);
   return {
     mode: "propose",
     kind: hrKindOf(op.id),
+    ...(twoStep ? { risk: "DESTRUCTIVE" as const } : {}),
     summary,
     // คีย์: ไม่เห็นค่าเดิมบนการ์ด (scope เขียนไม่ได้แปลว่าอ่านได้) · ไม่มีสิทธิ์อ่านรายชื่อ = ไม่เห็นชื่อคนด้วย
     say: actor.kind !== "apikey" ? summary : actor.can("hr.employee.read") ? (renderCard([op.label, t.label], []) ?? op.label) : op.label,
