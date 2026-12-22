@@ -7,7 +7,7 @@
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { request as httpRequest } from "node:http";
-import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
@@ -339,7 +339,7 @@ try {
   // ═══════════════ B ═══════════════
   section("B", `เซิร์ฟเวอร์จริง + เบราว์เซอร์ ${BASE || "(ไม่มี --base)"}`);
   const need = () => { if (!BASE) throw new SkipErr("ไม่มี --base"); };
-  const exe = (() => { const d = join(process.env.HOME ?? "/root", ".cache/ms-playwright"); try { return readdirSync(d).filter((x) => x.startsWith("chromium-")).map((x) => join(d, x, "chrome-linux/chrome")).find((p) => existsSync(p)) ?? "/usr/bin/chromium-browser"; } catch { return "/usr/bin/chromium-browser"; } })();
+  const exe = existsSync("/usr/bin/google-chrome") ? "/usr/bin/google-chrome" : "/usr/bin/chromium-browser";
   let ipN = Number.parseInt(hex(1), 16);
   const ip = () => { ipN++; return `100.${64 + (process.pid % 60)}.${(ipN >> 8) & 255}.${ipN & 255}`; };
   const open = async (url: string, o: { w?: number; js?: boolean; lang?: string } = {}): Promise<Any> => {
@@ -492,13 +492,13 @@ try {
   // ── HTML/RSC ดิบ ──
   const raw = (path: string, h: Record<string, string> = {}): Promise<{ s: number; b: string; h: Record<string, unknown> }> => new Promise((res, rej) => { const u = new URL(BASE); const r = httpRequest({ host: u.hostname, port: u.port, path, headers: { "x-forwarded-for": ip(), "accept-language": "th", ...h } }, (m) => { const c: Buffer[] = []; m.on("data", (x: Buffer) => c.push(x)); m.on("end", () => res({ s: m.statusCode ?? 0, b: Buffer.concat(c).toString("utf8"), h: m.headers })); }); r.on("error", rej); r.end(); });
   const path = (p: Prod, qy: Rec) => url(p, qy).slice(BASE.length);
-  await st("B-16", "ร้านปิดเตียง ≡ มีคนถือ ≡ ขายแล้ว: HTML และ RSC ดิบทั้งหน้าเหมือนกันทุกไบต์ (ตัดเฉพาะ slug/ref) ทั้งตอนเปิดผังและตอนลิงก์พาห้องนั้นมา · ตัวควบคุม: ห้องว่างไม่เหมือน", async () => {
+  await st("B-16", "ร้านปิดเตียง ≡ มีคนถือ ≡ ขายแล้ว: HTML และ RSC ดิบทั้งหน้าเหมือนกันทุกไบต์ (ตัดเฉพาะ slug · ref · เลขคำขอสุ่มของ Next) ทั้งตอนเปิดผังและตอนลิงก์พาห้องนั้นมา · ตัวควบคุม: ห้องว่างไม่เหมือน", async () => {
     need(); const date = inDays(150), spec = (closed: boolean) => [cb("Z1", 1, "D", 2, closed), cb("Z2", 1, "D")];
     const mk = async (closed: boolean, how?: "HOLD" | "SOLD") => { const p = await mkProd(await mkVes(spec(closed))), d = await mkDep(p, date); if (how) await occupy(d, ["Z1"], how); return d; };
     const all = [await mk(true), await mk(false, "HOLD"), await mk(false, "SOLD"), await mk(false)];
     for (const rsc of [false, true]) for (const pick of [[], ["Z1"]] as string[][]) {
       const out: string[] = [];
-      for (const d of all) { const r = await raw(path(d.p, await sel(d, pick, pick.length ? { ADULT: 2 } : {})), rsc ? { RSC: "1" } : {}); eq(r.s, 200, "สถานะ"); ok(r.b.includes("Z1"), "มีผัง"); out.push(r.b.split(d.p.slug).join("SLUG").replace(/\b[a-z2-7]{12}\b/g, "REF")); }
+      for (const d of all) { const r = await raw(path(d.p, await sel(d, pick, pick.length ? { ADULT: 2 } : {})), rsc ? { RSC: "1" } : {}); eq(r.s, 200, "สถานะ"); ok(r.b.includes("Z1"), "มีผัง"); out.push(r.b.split(d.p.slug).join("SLUG").replace(/\b[a-z2-7]{12}\b/g, "REF").replace(/"[A-Za-z0-9_-]{21}[a-z]?"/g, '"REQ"')); }
       const at = (a: string, b: string) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return `${a.slice(Math.max(0, i - 60), i + 80)} ⟷ ${b.slice(Math.max(0, i - 60), i + 80)}`; };
       for (const i of [1, 2]) ok(out[0] === out[i], `${rsc ? "RSC" : "HTML"} ${pick.length ? "ลิงก์" : "ผัง"} ปิด ≠ ${i === 1 ? "ถือ" : "ขาย"}: ${at(out[0] ?? "", out[i] ?? "")}`);
       ok(out[0] !== out[3], "ตัวควบคุม: ห้องว่างต้องต่าง");
@@ -539,7 +539,7 @@ try {
   });
   await st("B-22", "server action ถือเคบินเรียกตรงด้วยข้อมูลปลอม (ยอดผิด): ยิงฟอร์มที่แก้ seen ⇒ PRICE_CHANGED กลับหน้าเรือพร้อมยอดจริง · ไม่มี hold", async () => {
     const d = await kidDep(), s = await sel(d, ["D1"], { ADULT: 2 });
-    await withPage(url(KID, s), async (p) => { await p.evaluate(() => document.querySelectorAll('input[name="seen"]').forEach((e) => e.setAttribute("value", "100"))); await sleep(1300); await Promise.all([p.waitForURL(/e=PRICE_CHANGED/), p.locator(tid("book-continue")).click()]); await p.waitForSelector(tid("book-error")); ok((await txt(p, "book-error")).includes("ราคาเปลี่ยน"), "ข้อความ"); await p.waitForLoadState("load"); await sameMoney(p, await sumOf(KID, s), "ยอดจริง"); eq((await liveHolds(d)).length, 0, "hold"); });
+    await withPage(url(KID, s), async (p) => { await p.evaluate(() => document.querySelectorAll('input[name="seen"]').forEach((e) => { (e as HTMLInputElement).value = "100"; })); await sleep(1300); await Promise.all([p.waitForURL(/e=PRICE_CHANGED/), p.locator(tid("book-continue")).click()]); await p.waitForSelector(tid("book-error")); ok((await txt(p, "book-error")).includes("ราคาเปลี่ยน"), "ข้อความ"); await p.waitForLoadState("load"); await sameMoney(p, await sumOf(KID, s), "ยอดจริง"); eq((await liveHolds(d)).length, 0, "hold"); });
   });
 
   // ═══════════════ ภาพ (--shots) ═══════════════
