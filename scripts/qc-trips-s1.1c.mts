@@ -401,9 +401,11 @@ try {
 
   // ═══════════════ G เหตุผลของด่านกันขาย (m2 · ต่อจาก G-2/G-3 ของ a1) ═══════════════
   console.log("\n── G: เหตุผลของด่านกันขาย (m2) ──");
-  await st("G-1", "พนักงาน: holdTrips · bookTripsNow · placeHold บนสินค้าผู้ให้บริการ ⇒ SLOT_CLOSED + details.reason SUPPLIER_NOT_WIRED + ข้อความบอกเรื่องผู้ให้บริการ · ตัวนับไม่ขยับ", async () => {
+  await st("G-1", "พนักงาน: holdTrips · bookTripsNow · placeHold · joinWaitlist บนสินค้าผู้ให้บริการ ⇒ SLOT_CLOSED + details.reason SUPPLIER_NOT_WIRED + ข้อความบอกเรื่องผู้ให้บริการ · ตัวนับไม่ขยับ", async () => {
     const w = world(), p = await sellable(w, { sup: w.S.A }), out: [string, Rec][] = [["holdTrips", await sell(SC(w), w, p, "hold")], ["bookTripsNow", await sell(SC(w), w, p, "book")], ["placeHold", await tr("placeHold", SC(w), { departureId: p.dep, qty: 2, idempotencyKey: `ph${hex(6)}` })]];
     for (const [n, r] of out) { failR(r, "SLOT_CLOSED", n); eq(r.details, { reason: NOT_WIRED }, `${n} details`); ok(GATE_TH.test(String(r.messageTh)), `${n} ข้อความ ${fmt(r.messageTh)}`); }
+    const full = await newDep(w, p.id, p.opt, 2); await pool.query(`UPDATE "TripDeparture" SET sold = 2 WHERE id = $1`, [full]); const pty = await ins(pool, "Party", { id: rid("pty"), tenantId: w.tA, kind: "PERSON", name: "ลูกค้ารอ", updatedAt: new Date() });
+    eq(failR(await tr("joinWaitlist", SC(w), { departureId: full, qty: 1, partyId: pty, idempotencyKey: `jw${hex(6)}` }), "SLOT_CLOSED", "joinWaitlist").details, { reason: NOT_WIRED }, "joinWaitlist details");
     eq(await depRow(p.dep), [0, 0, 0], "ตัวนับ"); const bp = readFileSync(join(ROOT, "src/components/trips/BookingParts.tsx"), "utf8"); ok(/SUPPLIER_NOT_WIRED/.test(bp), "จอร้านไม่แปลเหตุนี้");
   });
   await st("G-2", "ตัวควบคุมบวก: ตัวเลือกปิด (สินค้าของร้าน) ⇒ พนักงานได้ SLOT_CLOSED แบบเดิม ไม่มีเหตุผู้ให้บริการ", async () => {
