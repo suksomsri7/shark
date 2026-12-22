@@ -58,6 +58,7 @@ model TripSupplierCost {
 
 // คำขอไปผู้ให้บริการ (แกน unit · CC §G.2) · SQL มือ: TripSupplierRequest_channel_check · _status_check · _attempts_check
 //   TRIPS S1.2a1 ▸ SQL มือ (migration trips_s12_supplier_request): _version_check · _round_check · _tokenSeq_check · _payHours_check · _respondedVia_check · _cancelNotice_check · _declineReason_check ◂
+//   r1 (migration trips_s12_supplier_request_guards): _declined_reason_check · _reason_declined_check · _answered_at_check · _notice_cancelled_check (ขัดกันเองข้ามคอลัมน์)
 //   1 การจอง = 1 แถว (idempotencyKey = sr:<bookingId>) · เขียนผ่าน supplier/requests.ts เท่านั้น
 model TripSupplierRequest {
   id                String    @id @default(cuid())
@@ -97,6 +98,7 @@ model TripSupplierRequest {
 
   @@unique([responseTokenHash])
   @@unique([tenantId, idempotencyKey])
+  @@unique([tenantId, bookingId]) // S1.2a1 r1: 1 การจอง = 1 แถว (รอบใหม่ใช้แถวเดิม)
   @@index([status, respondBy])
   @@index([bookingId])
   @@index([tenantId, unitId, status, respondBy])
