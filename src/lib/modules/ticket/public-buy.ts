@@ -12,6 +12,7 @@ import { tenantDb } from "@/lib/core/db";
 import { Prisma } from "@prisma/client";
 import { resolveSettingsMany } from "@/lib/core/settings";
 import { promptpayQrFor } from "@/lib/payment/receiver";
+import type { SlipStatus } from "@/lib/payment/slip-shared";
 import {
   CapacityAbort,
   OPEN_DATED_KEY,
@@ -45,18 +46,18 @@ const NOT_FOUND: PublicBuyFail = Object.freeze({ ok: false, code: "NOT_FOUND" })
 
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
-const gateOf = (g: unknown): Gate | null => {
+export const gateOf = (g: unknown): Gate | null => {
   const x = g as { tenantId?: unknown; unitId?: unknown } | null;
   return x && typeof x.tenantId === "string" && typeof x.unitId === "string" && ID_RE.test(x.tenantId) && ID_RE.test(x.unitId) ? { tenantId: x.tenantId, unitId: x.unitId } : null;
 };
 const raw = (g: Gate) => tenantDb(g) as unknown as Tx;
-const tokenOk = (t: unknown): t is string => typeof t === "string" && t.length >= 8 && t.length <= 256;
+export const tokenOk = (t: unknown): t is string => typeof t === "string" && t.length >= 8 && t.length <= 256;
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 const thaiYmd = (d: Date) => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
 /** ระยะเผื่อก่อน hold หมด — QR หยุดออกก่อนหมด 180 วิ (Q2 · K1.3.md §5) */
 export const PAY_MARGIN_MS = 180_000;
-const K2_KEY = "ticket.sell.cutoffMinutes";
+export const K2_KEY = "ticket.sell.cutoffMinutes";
 
 async function unitIsTicket(g: Gate): Promise<boolean> {
   const rows = await raw(g).$queryRaw<{ type: string }[]>`SELECT "type"::text AS "type" FROM "BusinessUnit" WHERE "id" = ${g.unitId} AND "tenantId" = ${g.tenantId}`;
@@ -165,7 +166,7 @@ type OrderRow = {
   releasedReason: string | null;
 };
 /** หาออเดอร์ของร้าน+หน่วยนี้จาก token: publicTokenHash = sha256(token) (si) หรือทางสำรอง publicToken = token (หน้าเดิม) */
-async function orderByToken(g: Gate, token: string): Promise<OrderRow | null> {
+export async function orderByToken(g: Gate, token: string): Promise<OrderRow | null> {
   const hash = sha256(token);
   const rows = await raw(g).$queryRaw<OrderRow[]>`
     SELECT o."id", o."code", o."orderNo", o."status"::text AS "status", o."totalSatang", o."buyerPhone", o."policySnapshot",
@@ -192,7 +193,7 @@ function cancelReasonOf(o: OrderRow): PublicCancelReason | null {
 }
 export type PublicOrderSource = "WEB" | "LIFF" | "EMBED" | "STAFF";
 /** ต้นทาง: hold ช่องทาง WEB/LIFF/EMBED ที่ลูกค้าถือเอง (คีย์ pu:) ⇒ ช่องทางนั้น · อื่น/ไม่มี hold ⇒ STAFF */
-function sourceOf(o: OrderRow): PublicOrderSource {
+export function sourceOf(o: OrderRow): PublicOrderSource {
   const ch = o.holdChannel;
   return ch && (PUBLIC_SELL_CHANNELS as readonly string[]).includes(ch) && o.holdKey?.startsWith("pu:") ? (ch as PublicOrderSource) : "STAFF";
 }
@@ -200,6 +201,16 @@ function maskPhone(phone: string | null): string | null {
   const d = (phone ?? "").replace(/\D/g, "");
   if (d.length < 4) return null;
   return `${"•".repeat(Math.max(0, d.length - 4))}${d.slice(-4)}`;
+}
+
+/** K1.3 c1 ▸ สลิปของออเดอร์ในสายตาลูกค้า: สถานะ + เวลาที่ส่ง เท่านั้น (ไม่มี id/เหตุ/ยอด/ชื่อผู้โอน) ◂ */
+export type PublicSlipView = { status: SlipStatus; at: string };
+async function latestSlipOf(g: Gate, orderId: string): Promise<PublicSlipView | null> {
+  const [s] = await raw(g).$queryRaw<{ status: SlipStatus; createdAt: Date }[]>`
+    SELECT "status", "createdAt" FROM "PaymentSlip"
+     WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "domain" = 'TICKET' AND "refType" = 'TICKET_ORDER' AND "refId" = ${orderId}
+     ORDER BY "createdAt" DESC, "id" DESC LIMIT 1`;
+  return s ? { status: s.status, at: s.createdAt.toISOString() } : null;
 }
 
 export type PublicOrderView = {
@@ -215,10 +226,10 @@ export type PublicOrderView = {
   holdExpiresAt: string | null;
   phoneMasked: string | null;
   policy: { changeSession: unknown; refund: string };
-  slip: null;
+  slip: PublicSlipView | null;
   tickets: { code: string; typeName: string; status: string }[];
 };
-/** สถานะออเดอร์สำหรับลูกค้า (token ดิบจากคุกกี้/ลิงก์) · ไม่พบ/ร้านอื่น ⇒ NOT_FOUND รูปเดียว · tickets เฉพาะ PAID · slip = null ในรอบนี้ */
+/** สถานะออเดอร์สำหรับลูกค้า (token ดิบจากคุกกี้/ลิงก์) · ไม่พบ/ร้านอื่น ⇒ NOT_FOUND รูปเดียว · tickets เฉพาะ PAID · slip = สลิปล่าสุด (K1.3 c1) */
 export async function publicOrderOf(gIn: unknown, token: unknown): Promise<{ ok: true; order: PublicOrderView } | PublicBuyFail> {
   try {
     const g = gateOf(gIn);
@@ -252,7 +263,7 @@ export async function publicOrderOf(gIn: unknown, token: unknown): Promise<{ ok:
       holdExpiresAt: o.status === "PENDING" && o.holdStatus === "ACTIVE" ? iso(o.holdExpiresAt) : null, // r1 m-5 ▸ เฉพาะค้างจ่าย ◂
       phoneMasked: maskPhone(o.buyerPhone),
       policy: { changeSession: snap?.policy?.ticket?.values?.["ticket.change.session"] ?? null, refund: refundModeOf(o.policySnapshot) },
-      slip: null,
+      slip: await latestSlipOf(g, o.id),
       tickets: o.status === "PAID" ? adm.map((a) => ({ code: a.code, typeName: a.typeName, status: a.status })) : [],
     };
     return { ok: true, order };
@@ -344,7 +355,7 @@ export async function releasePublicHold(gIn: unknown, input: { holdId: string; c
 }
 
 // ═══════════════════════ cancelPublicOrder (M5) ═══════════════════════
-/** ลูกค้ายกเลิกออเดอร์ค้างจ่ายของตัวเอง (ต้นทาง PUBLIC เท่านั้น · อื่น ⇒ NOT_FOUND): PENDING ⇒ แกนยกเลิกเดิม onlyPending (เหตุ SELF) · PAID/ยกเลิกแล้ว ⇒ STATE_CONFLICT{status} · ไม่พบ ⇒ NOT_FOUND */
+/** ลูกค้ายกเลิกออเดอร์ค้างจ่ายของตัวเอง (ต้นทาง PUBLIC เท่านั้น · อื่น ⇒ NOT_FOUND): PENDING ⇒ แกนยกเลิกเดิม onlyPending (เหตุ SELF) · PAID/ยกเลิกแล้ว ⇒ STATE_CONFLICT{status} · มีสลิปที่ไม่ถูกปฏิเสธ (รอตรวจ/อนุมัติแล้วรอลงเงิน) ⇒ STATE_CONFLICT{reason:"SLIP_PENDING"} · ไม่พบ ⇒ NOT_FOUND */
 export async function cancelPublicOrder(gIn: unknown, input: { token: string }): Promise<{ ok: true } | PublicBuyFail> {
   try {
     const g = gateOf(gIn);
@@ -353,6 +364,9 @@ export async function cancelPublicOrder(gIn: unknown, input: { token: string }):
     const o = await orderByToken(g, token);
     if (!o || sourceOf(o) === "STAFF") return NOT_FOUND; // r1 m-10 ▸ ลูกค้ายกเลิกได้เฉพาะออเดอร์ที่ตัวเองถือ/ยืนยันผ่านหน้าซื้อ ◂
     if (o.status !== "PENDING") return nope("STATE_CONFLICT", { status: o.status });
+    // K1.3 c1 (OQ286 Q6) ▸ มีสลิปที่ไม่ถูกปฏิเสธ (รอตรวจ · อนุมัติแล้วรอคิวลงเงิน · อนุมัติบางส่วน) = เงินโอนแล้ว ⇒ ยกเลิกเองไม่ได้ ติดต่อร้าน (สลิปที่ส่งแทรกหลังจุดนี้ ⇒ ผู้ส่งได้ CANCELLED + consumer แจ้ง ORDER_CANCELLED) ◂
+    const waiting = (await latestSlipOf(g, o.id))?.status;
+    if (waiting && waiting !== "REJECTED") return nope("STATE_CONFLICT", { status: o.status, reason: "SLIP_PENDING" });
     try {
       const r = await cancelPendingOrderByBuyer(g, o.id);
       if (r.cancelled) return { ok: true };

@@ -243,6 +243,8 @@ export const AUTOMATION_EVENTS: AutomationEventDef[] = [
   //      เว็บฮุคได้จาก spread ใน `webhooks/labels.ts` (ห้ามประกาศซ้ำที่นั่น) · ไม่เข้า `CRM_RULE_TRIGGERS` (ไม่ใช่ event `crm.*`)
   //   (`booking.completed` / `shop.order.paid` = อีกสองระบบของ "8 × 3" ประกาศไว้ข้างบนแล้วตั้งแต่ M3.7 — ไม่ประกาศซ้ำ)
   { value: "ticket.order.paid", label: "เมื่อออเดอร์บัตรเข้างานชำระเงินแล้ว" },
+  // TRIPS K1.3 c1 ▸ ตัวยิง `ticket/slip.ts` (ครั้งเดียวต่อสลิป) · payload { orderId, unitId, slipId, reason, amountSatang } พอดี · เว็บฮุคได้จาก spread ◂
+  { value: "ticket.order.paidAfterCancel", label: "เมื่อมีเงินค่าบัตรเข้างานที่ลงออเดอร์ไม่ได้ (ยกเลิกแล้ว จ่ายซ้ำ ยอดขาด หรือลงเงินไม่สำเร็จ)" },
   { value: "rental.returned", label: "เมื่อลูกค้าคืนของที่เช่าแล้ว" },
   { value: "school.enrolled", label: "เมื่อผู้เรียนชำระค่าเรียนของรอบเรียนแล้ว" },
   { value: "hotel.checked_out", label: "เมื่อผู้เข้าพักเช็คเอาท์แล้ว" },

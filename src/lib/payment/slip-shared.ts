@@ -39,8 +39,8 @@ export type SlipRefusalCode =
 /** คืนเสมอ ไม่ throw · ข้อความไทย ไม่โทษผู้ใช้ */
 export type SlipRefusal = { ok: false; code: SlipRefusalCode; message: string };
 export type SlipPolicy = { autoApprove: boolean; toleranceSatang: number; payerNameMatch: "OFF" | "WARN" | "BLOCK"; maxAgeHours: number };
-export type SlipDomain = "BOOKING" | "DORM" | "HOTEL";
-export type SlipRefType = "APPT_DEPOSIT" | "DORM_BILL" | "HOTEL_DEPOSIT";
+export type SlipDomain = "BOOKING" | "DORM" | "HOTEL" | "TICKET"; // TRIPS K1.3 c1 ▸ + TICKET (ออเดอร์ตั๋วออนไลน์) ◂
+export type SlipRefType = "APPT_DEPOSIT" | "DORM_BILL" | "HOTEL_DEPOSIT" | "TICKET_ORDER";
 export type SlipCheckState = "OK" | "FAIL" | "UNKNOWN" | "SKIP";
 export type SlipCheckKey = "amount" | "transRef" | "receiver" | "age" | "payerName";
 export type SlipCheckItem = { state: SlipCheckState; reason?: SlipReason; warnOnly?: true };
@@ -73,7 +73,7 @@ export const SLIP_VERIFY_TIMEOUT_MS = 8000;
 export const SLIP_FUTURE_SKEW_MS = 10 * 60_000;
 export const SLIP_REVIEW_KEY = "payments.slip.review";
 export const SLIP_EVENTS = { submitted: "payment.slip.submitted", approved: "payment.slip.approved", rejected: "payment.slip.rejected" } as const;
-export const SLIP_DOMAIN_REF: Readonly<Record<SlipDomain, SlipRefType>> = Object.freeze({ BOOKING: "APPT_DEPOSIT", DORM: "DORM_BILL", HOTEL: "HOTEL_DEPOSIT" });
+export const SLIP_DOMAIN_REF: Readonly<Record<SlipDomain, SlipRefType>> = Object.freeze({ BOOKING: "APPT_DEPOSIT", DORM: "DORM_BILL", HOTEL: "HOTEL_DEPOSIT", TICKET: "TICKET_ORDER" });
 export const SLIP_STATUSES: readonly SlipStatus[] = ["PENDING", "AUTO_APPROVED", "NEEDS_REVIEW", "APPROVED", "REJECTED"];
 export const SLIP_ACCEPT_TYPES: readonly string[] = ["image/jpeg", "image/png", "image/webp"];
 
@@ -100,7 +100,7 @@ export const SLIP_REASON_TH: Readonly<Record<SlipReason, string>> = Object.freez
 const REASONS = Object.keys(SLIP_REASON_TH) as SlipReason[];
 export const isSlipReason = (x: unknown): x is SlipReason => typeof x === "string" && (REASONS as string[]).includes(x);
 export const isSlipStatus = (x: unknown): x is SlipStatus => typeof x === "string" && (SLIP_STATUSES as readonly string[]).includes(x);
-export const isSlipDomain = (x: unknown): x is SlipDomain => x === "BOOKING" || x === "DORM" || x === "HOTEL";
+export const isSlipDomain = (x: unknown): x is SlipDomain => x === "BOOKING" || x === "DORM" || x === "HOTEL" || x === "TICKET";
 
 // ═══════════════ เลขอ้างอิง (fix 5) ═══════════════
 /**
