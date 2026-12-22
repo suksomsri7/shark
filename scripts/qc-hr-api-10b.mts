@@ -29,7 +29,7 @@ const CHECKS: [string, string, string][] = [
   ["X.claim", "C", "[db] every write: another STAFF member is refused with code REQUESTER at the pre-claim gate; with requestedByUserId rewritten to them, confirming writes nothing"],
   ["X.gone", "C", "[db] shop owner became staff while waiting ⇒ old immediate-effect cards do not run · membership withdrawn while waiting ⇒ refused, nothing written"],
   ["X.say", "C", "[db] what the caller of the tool gets back for private/money cards is the card head only (no reason, amount, balance or note text); the full card stays on the proposal"],
-  ["X.room", "C", "[db] manager in a shared room: swap targets, answers and withdrawals refused also without a reason; LINE unlink can be proposed"],
+  ["X.room", "C", "[db] manager in a shared room: swap targets, answers and withdrawals refused also without a reason; LINE unlink can be proposed · ORACLE-EDIT (HRAPI-INT-2 · ruling of INT-1, api-0b G1): by STAFF too, and only that person can press it"],
   ...(INTEGRATED ? ([
     ["X.teach", "C", "[db] [integration] own me.* card sent back with a reason (JOB and RULE, staff and owner): no reason or amount in AiTrainingSample, AiLesson, AiMemory"],
     ["X.sample", "C", "[db] [integration] SHARK_AI_COLLECT=1: a turn that used hr_me_* is not sampled; an ordinary turn is"],
@@ -262,7 +262,10 @@ async function run(): Promise<void> {
     const no = [await tool(Mg, "hr_me_swaps_targets", { fromEntryId: en }, rm), await tool(Mg, "hr_me_swaps_respond", { swapId: s1.id, accept: true }, rm), await tool(Mg, "hr_me_swaps_cancel", { swapId: s2.id }, rm), await tool(Mg, "hr_me_swaps_create", { fromEntryId: en, targetEmployeeId: e.P }, rm)];
     const yes = await tool(Mg, "hr_me_line_delete", {}, rm);
     const staff = await tool(S, "hr_me_line_delete", {}, await x.room(S, [Mg]));
-    return [{ no: no.every((r) => isErr(r) && /แชทส่วนตัว/.test(r.error)), names: !JSON.stringify(no).includes("สมชาย") && !JSON.stringify(no).includes("ปรีดา"), yes: !!yes.proposalId, staff: isErr(staff) && /ห้องเลขา/.test(staff.error) }, [no, yes, staff]];
+    const others = staff.proposalId ? [await confirm(Mg, staff.proposalId), await confirm(O, staff.proposalId)] : [];
+    const kept = staff.proposalId ? (await x.prop(staff.proposalId)).status : "";
+    const self = staff.proposalId ? await confirm(S, staff.proposalId) : {};
+    return [{ no: no.every((r) => isErr(r) && /แชทส่วนตัว/.test(r.error)), names: !JSON.stringify(no).includes("สมชาย") && !JSON.stringify(no).includes("ปรีดา"), yes: !!yes.proposalId, staff: !!staff.proposalId && others.length === 2 && others.every((r) => !r.ok) && kept === "PENDING" && self.ok === true }, [no, yes, staff, others, kept, self]];
   });
   if (INTEGRATED) await guard("X.teach", async () => {
     const TEACH = (await import("@/lib/ai/secretary/teach")) as Any;

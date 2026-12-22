@@ -62,7 +62,8 @@ async function run(): Promise<void> {
     ck("S1", {
       n: ids.length === 29, person: x.mine.every((o: Any) => o.hr.person && o.hr.channel === "tool" && o.action === "hr.self.use" && o.tool?.skill === "hr_self"),
       empId: x.mine.every((o: Any) => !shape(o).some((k: string) => /employeeId|userId|systemId|tenantId/i.test(k) && !(o.id === "me.swaps.create" && k === "targetEmployeeId")) && !/employee/i.test(o.path)),
-      never: !(M.REG.HR_OPS as Any[]).some((o) => /clock-in|line-code|pdf|\/pin$|line\/code/i.test(o.path)) && !ids.some((i) => /clock|pin|pdf|code/i.test(i)),
+      // ORACLE-EDIT (HRAPI-INT-2): the merged registry holds two approved neighbours — clearing a PIN (ticket 4: DELETE, tool only, never sets or shows one) and the PDF downloads (ticket 9: hr.files.read, REST only, no tool); anything else on such a path is still refused ◂
+      never: !(M.REG.HR_OPS as Any[]).some((o) => /clock-in|line-code|line\/code/i.test(o.path) || (/\/pin$/i.test(o.path) && !(o.method === "DELETE" && o.hr.channel === "tool")) || (/pdf/i.test(o.path) && !(o.action === "hr.files.read" && o.hr.channel === "rest" && !o.tool))) && !ids.some((i) => /clock|pin|pdf|code/i.test(i)),
     }, `${ids.length}`);
   }
   // ── data of S (and of others, to prove they stay out) ──
