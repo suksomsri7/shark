@@ -43,6 +43,9 @@ const ACT = (await import("@/lib/modules/hr/api/actor")) as Any;
 const MINE: Any[] = M.REG.HR_OPS.filter((o: Any) => OP_IDS.includes(o.id));
 const op = (id: string) => MINE.find((o) => o.id === id);
 const nameOf = (id: string) => op(id).tool.name as string;
+/** API7B_ONLY=G3,B1 runs only those sections (used when guards are broken on purpose) — the rest is reported as not reached */
+const ONLY = (process.env.API7B_ONLY ?? "").split(",").filter(Boolean);
+const on = (k: string): boolean => !ONLY.length || ONLY.includes(k);
 const own = { role: "OWNER", unitAccess: [], permissions: {}, userId: W.owner.id };
 const cx = (s: Sys) => ({ tenantId: s.tenant, systemId: s.id });
 const form = (s: Sys, o: Record<string, unknown>) => fd({ systemId: s.id, ...o });
@@ -108,7 +111,7 @@ async function db(): Promise<void> {
     return [o.method, path, rest] as const;
   };
   // ── G1 G2 ──
-  {
+  if (on("G1")) {
     const full = await X.key("full", PAY_SCOPES, V2.s.id);
     const r0 = await X.raw(V2.s);
     const bad: string[] = [];
@@ -133,7 +136,7 @@ async function db(): Promise<void> {
     ck("G2", { all: b2.length === 0, split: only.every((t) => t.error && !t.proposalId), same: (await X.raw(V2.s)) === r0 }, `${b2.slice(0, 4).join(" ")} ${JSON.stringify(only).slice(0, 400)}`);
   }
   // ── G3 G4 matrix: the proposer (an owner) is turned into each person before pressing confirm ──
-  {
+  if (on("G3")) {
     const OWNERS = ["payrollSettings.engine", "payrollSettings.book", "payrollSettings.payAccount", "payrollSettings.posting", "payrollSettings.attendancePay"];
     const MAKE = ["payrollRuns.create", "payrollRuns.recompute", "payrollRuns.delete"];
     const RUNS = [...MAKE, "payrollRuns.approve", "payrollRuns.pay", "payrollRuns.payAsCalculated", "payrollRuns.recalculatePayYear", "payrollRuns.reverse"];
@@ -192,7 +195,7 @@ async function db(): Promise<void> {
     ck("G4", { refused: b4.length === 0, same: (await X.raw(s)) === q0, many: (seen.no ?? 0) > 60 }, `${JSON.stringify(seen)} ${b4.slice(0, 5).join(" | ")}`);
   }
   // ── B1 B2 stale ──
-  {
+  if (on("B1")) {
     const bad: string[] = [];
     const one = async (s: Sys, id: string, args: Any, runId: string, mode: "before" | "between") => {
       const p = await propose(W.owner, s, id, args);
@@ -230,7 +233,7 @@ async function db(): Promise<void> {
     chk("B2", bad.length === 0, "all refused", bad.slice(0, 5).join(" | "));
   }
   // ── B3 B4 inside the service ──
-  {
+  if (on("B3")) {
     const bad: string[] = [];
     const cases: [string, Sys, string, (e: Any) => Promise<Any>, string, Any][] = [
       ["approve v1", V1.s, V1.id, (e) => M.PG.approvePayrollRunAs(cx(V1.s), own, { runId: V1.id, expect: { totalNetSatang: e.totalNetSatang, itemCount: e.itemCount, itemsDigest: e.itemsDigest } }), "payrollRuns.approve", { runId: V1.id }],
@@ -270,7 +273,7 @@ async function db(): Promise<void> {
     chk("B4", b4.length === 0, "STALE ×", b4.slice(0, 6).join(" | "));
   }
   // ── B5 default account / book link change after proposing ──
-  {
+  if (on("B5")) {
     const { s } = V2;
     await M.PAY.setPayrollPayAccount(cx(s), own, { financeAccountId: s.fin });
     const fin2 = await X.finance(TA, s.book!, "เงินสด");
@@ -288,7 +291,7 @@ async function db(): Promise<void> {
     ck("B5", { account: !r.ok && (await P.hrPayrollRun.findUnique({ where: { id: v2Ap } })).status === "APPROVED", link: !r2.ok && (await P.hrPayrollRun.findUnique({ where: { id: V2.id } })).status === "DRAFT", engine: !r3.ok && !(await X.runRow(V1.s, "2026-08")) }, `${r.note} | ${r2.note} | ${r3.note}`);
   }
   // ── T1 T2 T3 state machine ──
-  {
+  if (on("T1")) {
     const { s, id } = await withRun("สถานะ", 2, true, "2026-10", "APPROVED");
     const h1 = await withRun("สถานะหนึ่ง", 1, true, "2026-10", "APPROVED");
     const bad: string[] = [];
@@ -329,7 +332,7 @@ async function db(): Promise<void> {
     ck("T3", { one: two.filter((r) => r.ok).length === 1, paid: (await P.hrPayrollRun.findUnique({ where: { id: d.id } })).status === "PAID", entry: ent === 1, event: (await P.outboxEvent.count({ where: { idempotencyKey: `hr.payroll.paid#${d.id}` } })) === 1 }, JSON.stringify(two));
   }
   // ── F1 posting fails ──
-  {
+  if (on("F1")) {
     const out: Record<string, boolean> = {};
     const notes: string[] = [];
     for (const e of [1, 2] as const) {
@@ -351,7 +354,7 @@ async function db(): Promise<void> {
     ck("F1", out, notes.join(" | "));
   }
   // ── D1 self-dealing ──
-  {
+  if (on("D1")) {
     const { s, id } = await withRun("ตัวเอง", 2, false, "2026-10", "DRAFT");
     const w = W.staffAll;
     await P.hrPayrollRun.update({ where: { id }, data: { createdById: w.id, stepsJson: { makers: [w.id] } } });
@@ -374,7 +377,7 @@ async function db(): Promise<void> {
     ck("D1", { maker: /คนสร้างรอบ/.test(mk.error ?? "") && !scr.ok && /คนสร้างรอบ/.test(scr.note), own: /เงินเดือนของคุณเอง/.test(op1.error ?? "") && !scr2.ok && /เงินเดือนของคุณเอง/.test(scr2.note), salary: sal.ok && sal.card.includes("เงินเดือนของผู้สั่งเอง"), late: !late.ok && (await st(p)) === "PENDING", v1: own1.ok && own1.card.includes("เงินเดือนของผู้สั่งเอง") }, `${mk.error} | ${scr.note} | ${op1.error} | ${scr2.note} | ${sal.note} | ${late.note} | ${own1.note}`);
   }
   // ── N1 foreign ids ──
-  {
+  if (on("N1")) {
     const F = await X.system("ร้านอื่น", 2, true, TB);
     await X.profile(F, "E1", 3_000_000);
     const fr = (await P.hrPayrollRun.create({ data: { tenantId: TB, systemId: F.id, periodKey: "2026-10", payDate: new Date(), status: "APPROVED" } })).id as string;
@@ -396,7 +399,7 @@ async function db(): Promise<void> {
     ck("N1", { all: bad.length === 0, none: (await P.aiProposal.count({ where: { tenantId: TA } })) === n0 }, bad.slice(0, 5).join(" | "));
   }
   // ── S1 S2 settings ──
-  {
+  if (on("S1")) {
     const [a, b] = [await X.system("ตั้งเอ", 1, false), await X.system("ตั้งบี", 1, false)];
     const bk = async (n: string) => { const id = (await M.SYS.createSystem(TA, "ACCOUNT", `สมุด ${n} ${X.tag}`)).id as string; X.labels.set(id, "BOOK2"); return id; };
     const [ba, bb] = [await bk("ตั้งเอ"), await bk("ตั้งบี")];
@@ -434,7 +437,7 @@ async function db(): Promise<void> {
     ck("S2", { refused: no.every((y) => y.error && !y.proposalId), draft: /รอบจ่ายร่างของเครื่องรุ่นใหม่/.test(no[0].error), late: !r.ok && (await M.PAY.getPayrollEngine(cx(e2.s))).engineVersion === 2 && (await st(p)) === "FAILED" }, `${JSON.stringify(no).slice(0, 700)} ${r.note}`);
   }
   // ── A1 period prep (finalize → pull hours → sync) ──
-  {
+  if (on("A1")) {
     const [a, b] = [await X.system("เวลาเอ", 1, false), await X.system("เวลาบี", 1, false)];
     const period = "2026-09";
     for (const s of [a, b]) {
@@ -469,7 +472,7 @@ async function db(): Promise<void> {
     }, `${bad.slice(0, 3).join(" || ")} days=${dayRows.map((r) => `${r.date.toISOString().slice(8, 10)}${r.status}`)} ${f1.note} | ${early.note} | ${sy.note} | ${f2.note} | ${sy.card} | ${off.card}`);
   }
   // ── H1 shared room ──
-  {
+  if (on("H1")) {
     const actor = M.AIA.aiMemberActor(TA, W.owner.id, await X.mem(W.owner));
     const id = (await P.aiConversation.create({ data: { id: M.CONV.newConversationId({ tenantId: TA, actor }), tenantId: TA, title: "qc room" } })).id as string;
     await P.aiRoom.create({ data: { tenantId: TA, conversationId: id, startedById: W.owner.id, title: "qc room" } });
@@ -481,7 +484,7 @@ async function db(): Promise<void> {
     ck("H1", { all: bad.length === 0, none: (await P.aiProposal.count({ where: { conversationId: id } })) === 0 }, bad.slice(0, 4).join(" | "));
   }
   // ── M1 MCP ──
-  {
+  if (on("M1")) {
     const k = await X.key("mcp", ["hr.payroll.write", "hr.payroll.pay"], V2.s.id);
     let n = 0;
     const mcp = async (method: string, params: Any) => {
