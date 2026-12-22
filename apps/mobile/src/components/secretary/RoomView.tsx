@@ -986,7 +986,7 @@ function FailedNotice({ title, body, canRetry, busy, note, retryLabel, onRetry }
 function TypingRow({ testID, label }: { testID: string; label: string }) {
   const { c } = useTheme();
   return (
-    <AssistantRow testID={testID}>
+    <AssistantRow testID={testID} working>
       <View style={[glassStyle(c, 18), styles.dots]}>
         {[0.9, 0.6, 0.35].map((o, i) => (
           <View key={i} style={[styles.dot, { backgroundColor: c.textMuted, opacity: o }]} />

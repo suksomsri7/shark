@@ -1,12 +1,12 @@
 // จอเปิดแอป (เจ้าของสั่ง 15 พ.ย.: "เปิดแอปให้โชว์แอนิเมชันโลโก้ใหญ่")
 //   splash ของเครื่อง = โลโก้นิ่ง Lekaa กว้าง SPLASH_LOGO (146 dp · app.json expo-splash-screen imageWidth) กลางจอ บนขาว (มืด = พื้นมืดของธีม)
 //   ทับด้วยจอนี้ตำแหน่ง/ขนาดเดียวกัน แล้วซ่อน splash (ต่อเนื่องไม่กระพริบ) → โลโก้นิ่งค่อย ๆ จางเป็น LekaaLoader ขยายเป็น BIG (200) ·
-//   อยู่จนกว่า ฟอนต์ + auth พร้อม และวิ่งครบอย่างน้อย 1 รอบ (1.6 วิ) → จางออก 350 ms แล้วถอดออก
+//   อยู่จนกว่า ฟอนต์ + auth พร้อม และวิ่งครบอย่างน้อย 1 รอบ (2.2 วิ) → จางออก 350 ms แล้วถอดออก
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, useColorScheme } from "react-native";
 import * as SplashScreen from "expo-splash-screen";
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
-import { LekaaLoader, LekaaLogo, LEKAA_PERIOD_MS } from "./LekaaLoader";
+import { LekaaLoader, LekaaLogo, LOADER_MS } from "./LekaaLoader";
 import { dark, light } from "@/src/theme/index";
 import { useThemeMode } from "@/src/lib/theme-store";
 
@@ -32,7 +32,7 @@ export function LaunchOverlay({ ready }: { ready: boolean }) {
     grow.value = withDelay(120, withTiming(1, { duration: 450, easing: Easing.out(Easing.cubic) }));
   };
   useEffect(() => {
-    const id = setTimeout(() => setMinDone(true), LEKAA_PERIOD_MS + 450);
+    const id = setTimeout(() => setMinDone(true), LOADER_MS.spin + 450);
     return () => clearTimeout(id);
   }, []);
   useEffect(() => {
@@ -61,7 +61,7 @@ export function LaunchOverlay({ ready }: { ready: boolean }) {
         <LekaaLogo size={SPLASH_LOGO} testID="launch-logo" />
       </Animated.View>
       <Animated.View style={[styles.abs, loaderStyle]}>
-        <LekaaLoader size={BIG_LOADER} testID="launch-loader" />
+        <LekaaLoader kind="spin" size={BIG_LOADER} testID="launch-loader" />
       </Animated.View>
     </Animated.View>
   );

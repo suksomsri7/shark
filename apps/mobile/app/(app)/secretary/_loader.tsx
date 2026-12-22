@@ -9,14 +9,14 @@ import { light } from "@/src/theme/index";
 const ENABLED = __DEV__ || process.env.EXPO_PUBLIC_QC === "1";
 
 export default function LoaderQc() {
-  const q = useLocalSearchParams<{ p?: string; size?: string; anim?: string; launch?: string }>();
+  const q = useLocalSearchParams<{ p?: string; size?: string; anim?: string; launch?: string; kind?: string }>();
   if (!ENABLED) return <Redirect href="/secretary" />;
   if (q.launch === "1") return <LaunchOverlay ready={false} />;
   const size = Number(q.size) || 240;
   const p = q.anim === "1" ? undefined : Number(q.p ?? 0);
   return (
     <View testID="loader-qc" style={[styles.root, { backgroundColor: light.surface }]}>
-      <LekaaLoader size={size} progress={p} />
+      <LekaaLoader kind={q.kind === "spin" ? "spin" : "chase"} size={size} progress={p} />
     </View>
   );
 }

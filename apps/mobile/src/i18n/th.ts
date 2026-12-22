@@ -266,6 +266,8 @@ const th = {
   "sec.sys.calendar": "ปฏิทิน",
   // S2.7 / S2.8 / S2.9 (ตั้งค่า)
   "sec.set.back": "กลับ",
+  "sec.set.group.me": "ของฉัน",
+  "sec.set.group.biz": "กิจการที่ใช้อยู่",
   "sec.set.sub": "{name} ทำงานตามที่ตั้งไว้ที่นี่ · แยกตามกิจการ",
   "sec.set.pct": "{n}%",
   "sec.set.ownerOnly": "เจ้าของเท่านั้น · ดูได้อย่างเดียว",
