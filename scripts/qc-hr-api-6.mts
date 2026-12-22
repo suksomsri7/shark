@@ -380,7 +380,7 @@ async function db(): Promise<void> {
     const rows = (await P.auditLog.findMany({ where: { tenantId: TA, action: { startsWith: "hr.api." } } })) as Any[];
     const keys = new Set(rows.flatMap((r) => Object.keys(r.after ?? {})));
     const text = JSON.stringify(rows.map((r) => r.after));
-    ck("A1", { person: !aud.length, key: !rAud.length, shape: [...keys].every((k) => ["period", "count", "employeeId", "kind", "status", "taxYear", "engineVersion"].includes(k)), clean: ![...names.values()].some((n) => text.includes(String(n))) && !/satang/i.test(text) && rows.length > 80 }, `${aud.slice(0, 5)} ${rAud.slice(0, 5)} ${[...keys]}`);
+    ck("A1", { person: !aud.length, key: !rAud.length, shape: [...keys].every((k) => ["period", "count", "employeeId", "kind", "status", "taxYear", "engineVersion", "unitId", "needsReview", "missing", "state"] /* ORACLE-EDIT (HRAPI-INT · N9): the filters used */.includes(k)), clean: ![...names.values()].some((n) => text.includes(String(n))) && !/satang/i.test(text) && rows.length > 80 }, `${aud.slice(0, 5)} ${rAud.slice(0, 5)} ${[...keys]}`);
   }
   // ── V2 ──
   {
