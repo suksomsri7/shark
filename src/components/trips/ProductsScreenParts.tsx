@@ -194,6 +194,8 @@ const ERROR_CODES = new Set([
   "COST_ROWS_LIMIT",
   "COST_AMOUNT_INVALID",
   "COST_AMOUNT_FORMAT",
+  // TRIPS S1.1 b2 ▸ สร้างสินค้าผูกผู้ให้บริการที่เพิ่งถูกเก็บ ◂
+  "SUPPLIER_ARCHIVED",
 ]);
 
 /** เรียก server action ทีละครั้ง: สำเร็จ ⇒ รีเฟรชข้อมูลจอจากเซิร์ฟเวอร์ · ไม่สำเร็จ ⇒ ข้อความไทยของบริการ */

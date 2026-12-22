@@ -23,6 +23,7 @@ import { EXTRA_BASIS_CODES, EXTRA_KIND_CODES, formatBahtShort } from "./trips-sh
 import { BTN, BTN_PRIMARY, CARD, Dialog, ErrorLine, Field, INPUT, Pill, TD, TH, bahtToSatang, intOrNull, statusShape, useRunner, useYmd } from "./ProductsScreenParts";
 import LiveaboardTab, { type LvbState } from "./LiveaboardTab"; // TRIPS L1.3 b ◂
 import { NotOnSalePill } from "./LiveaboardParts"; // TRIPS L1.3 b ◂
+import SupplierProductPanel, { type SupplierPanelState } from "./SupplierProductPanel"; // TRIPS S1.1 b2 ◂
 
 type VM = ProductEditorVM;
 /** หัวคอลัมน์ธง (คิดคอมฯ · ลดได้ · เก็บแทน) — แคบ ตัดบรรทัดได้ ให้คอลัมน์ชื่อรายการได้ที่ที่เหลือ */
@@ -40,7 +41,7 @@ function resourcesText(t: T, r: VM["options"][number]["resources"]): string {
 const money = (s: number | null | undefined) => (typeof s === "number" ? formatBahtShort(s) : "—");
 const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 
-export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: string; vm: VM }) {
+export default function ProductsScreenEditor({ unitSlug, vm, sourceKind = null }: { unitSlug: string; vm: VM; sourceKind?: string | null }) {
   const t = useTranslations("trips");
   const ymd = useYmd();
   const { busy, error, run } = useRunner(t("common.failed"));
@@ -56,6 +57,11 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
   const isLvb = p.productType === "LIVEABOARD";
   const [lvb, setLvb] = useState<LvbState>(null);
   const lvbLocked = isLvb && (lvb === null || lvb.linked); // mn-11: ปิดเฉพาะระหว่างโหลดและเมื่อผูกเรือ (โหลดล้ม ⇒ แท็บแสดงข้อความ · บริการยังกันเอง)
+  // TRIPS S1.1 b2 ▸ สินค้าของผู้ให้บริการ: ป้าย "ยังเปิดขายไม่ได้ (รอระบบส่งคำขอจอง)" + ปุ่มเผยแพร่ปิด (บริการปฏิเสธ BAD_STATE อยู่แล้ว · S1.2 ถอด) ◂
+  const [sup, setSup] = useState<SupplierPanelState>(null);
+  const supLocked = sup ? sup.supplier : sourceKind === "SUPPLIER"; // r1 m8: ก่อนแผงตอบใช้ค่าจากหน้า (ProductDTO) — ปุ่มเผยแพร่ไม่เปิดชั่วครู่
+  // r1 m4: สิ่งที่แผงต้นทุนอ้างจากหน้า (ตัวเลือก · ประเภทคน · ราคา · สกุล · สถานะ) เปลี่ยน ⇒ แผงโหลดใหม่
+  const supSync = JSON.stringify([p.status, p.currency, vm.options.map((o) => [o.id, o.nameTh, o.active]), vm.paxRows]);
   const lvbPrices = isLvb && !!lvb?.linked; // B-31/Q5: สินค้าผูกเรือตั้งราคาเป็นราคาเคบินเท่านั้น
 
   // ── ช่วงอายุที่แก้ค้าง (บันทึกด้วยปุ่มบน) ──
@@ -94,13 +100,14 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
               </Pill>
             </span>
             {isLvb && lvb?.linked ? <NotOnSalePill testid="trips-lvb-notonsale" text={t("lvb.notOnSale")} /> : null}
+            {supLocked ? <NotOnSalePill testid="trips-product-supplier-notonsale" text={t("suppliers.panel.notOnSale")} /> : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" data-testid="trips-product-preview" className={BTN} disabled aria-disabled="true" title={t("editor.previewSoon")}>
               {t("editor.preview")}
             </button>
             {f.canPublish && p.status === "DRAFT" ? (
-              <button type="button" data-testid="trips-product-publish" className={BTN} disabled={busy || lvbLocked} title={lvbLocked ? t("lvb.notOnSaleLong") : undefined} onClick={() => void run(() => publishProductAction(unitSlug, { productId: p.id }))}>
+              <button type="button" data-testid="trips-product-publish" className={BTN} disabled={busy || lvbLocked || supLocked} title={supLocked ? t("suppliers.panel.notOnSaleLong") : lvbLocked ? t("lvb.notOnSaleLong") : undefined} onClick={() => void run(() => publishProductAction(unitSlug, { productId: p.id }))}>
                 {t("editor.publish")}
               </button>
             ) : null}
@@ -156,6 +163,9 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
 
       {/* ── เรือและเคบิน (TRIPS L1.3 b · เฉพาะ Liveaboard) ── */}
       {isLvb ? <LiveaboardTab unitSlug={unitSlug} productId={p.id} onState={setLvb} /> : null}
+
+      {/* ── ผู้ให้บริการและต้นทุน (TRIPS S1.1 b2 · แผงโหลดเอง · ไม่มีสิทธิ์ดูต้นทุน ⇒ ไม่มีส่วนต้นทุน) ── */}
+      <SupplierProductPanel key={p.id} unitSlug={unitSlug} productId={p.id} syncKey={supSync} onState={setSup} />
 
       {/* ── ตัวเลือก ── */}
       <section id="options" className={CARD}>
