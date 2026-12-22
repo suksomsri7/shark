@@ -107,3 +107,6 @@ export {
   portalRevokeApiKeyOf,
 } from "./api-keys";
 export type { AgentApiKeyPass, AgentApiKeyRow, AgentApiKeyList, AgentApiKeyCreated, AgentApiKeyReplay, AgentApiOk, AgentApiProduct, AgentApiSlot, AgentApiBooking, AgentApiBookingDetail, AgentApiMedia } from "./api-keys";
+// TRIPS A2.4c ▸ webhook ขาออกของเอเจนซี่ (บริการพอร์ทัล · ตัวรับเหตุ/งานส่งอยู่ที่ facade agency) — ผู้เรียก = platform/agent-auth.ts ◂
+export { AGENT_WEBHOOK_EVENTS, AGENT_WEBHOOK_MAX, portalCreateWebhookOf, portalDeleteWebhookOf, portalTestWebhookOf, portalUpdateWebhookOf, portalWebhookDeliveriesOf, portalWebhooksOf } from "./agent-webhooks";
+export type { AgentWebhookCreated, AgentWebhookDeliveryRow, AgentWebhookError, AgentWebhookEventType, AgentWebhookList, AgentWebhookReplay, AgentWebhookRow, AgentWebhookTestResult } from "./agent-webhooks";

@@ -51,6 +51,7 @@ import {
   type PortalRowMoney,
 } from "./portal-core";
 import { identityPublicByIds } from "./entry";
+import { agentDevAccountOf, agentDevSwitchesOf } from "./entry"; // TRIPS A2.4c ◂
 import { agentMediaListOf, type AgentMediaItem } from "./media"; // TRIPS A2.4a ◂
 import {
   PORTAL_ALERTS_MAX,
@@ -92,8 +93,8 @@ const REMIT = z.number().int().min(0).max(2_147_483_647);
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 // ═══════════════ ตัวช่วย ═══════════════
-/** ถังอ่าน: สมาชิกก่อน (พนักงานคนเดียวไม่ปิดพอร์ทัลทั้งบัญชี) แล้วบัญชี */
-async function readGate(s: PortalScope, now: Date): Promise<void> {
+/** ถังอ่าน: สมาชิกก่อน (พนักงานคนเดียวไม่ปิดพอร์ทัลทั้งบัญชี) แล้วบัญชี · TRIPS A2.4c ▸ export อย่างเดียว (agent-webhooks ใช้ถังชุดนี้ · รวม writeGate) ◂ */
+export async function readGate(s: PortalScope, now: Date): Promise<void> {
   for (const [key, limit] of [
     [`agency:portal:read:${s.tenantId}:${s.agentAccountId}:${s.memberId}`, PORTAL_READ_LIMITS.perMemberPerHour],
     [`agency:portal:read:${s.tenantId}:${s.agentAccountId}`, PORTAL_READ_LIMITS.perAccountPerHour],
@@ -106,7 +107,7 @@ async function readGate(s: PortalScope, now: Date): Promise<void> {
  * ถังเขียน (มติรอบ 3 ข้อ 1 · M1): ตัวห่อเขียนทั้ง 5 เรียกหลังตรวจบทบาท ก่อนแตะ id/ก่อนคิดราคา — สมาชิกก่อน แล้วบัญชี ·
  * คำขอที่ถูกปฏิเสธใช้แค่คิวรีของถัง (ไม่แตะตารางสินค้า/รอบ/ราคา/การจอง/สมุด)
  */
-async function writeGate(s: PortalScope, now: Date): Promise<void> {
+export async function writeGate(s: PortalScope, now: Date): Promise<void> {
   for (const [key, limit] of [
     [`agency:portal:write:${s.tenantId}:${s.agentAccountId}:${s.memberId}`, PORTAL_WRITE_LIMITS.perMemberPerHour],
     [`agency:portal:write:${s.tenantId}:${s.agentAccountId}`, PORTAL_WRITE_LIMITS.perAccountPerHour],
@@ -1024,9 +1025,18 @@ export async function portalDeskOf(s: PortalScope, input: unknown, opts?: Portal
     }
     let alerts: PortalDeskAlert[] | null = null;
     if (s.role !== "ACCOUNTING") alerts = (await alertsCoreOf(s, now)).items.map(portalDeskAlertOf);
+    // TRIPS A2.4c ▸ ทางเข้าหน้านักพัฒนา: OWNER/ADMIN เท่านั้น (อื่น = null) · สองสวิตช์ resolve ครั้งเดียว ◂
+    let dev: { api: boolean; webhook: boolean } | null = null;
+    if (s.role === "OWNER" || s.role === "ADMIN") {
+      const da = await agentDevAccountOf(s.tenantId, s.agentAccountId);
+      if (!da) return halt("NOT_FOUND");
+      const sw = await agentDevSwitchesOf(s.tenantId, s.agentAccountId, da, ["agency.api.enabled", "agency.webhook.enabled"], new Date());
+      dev = { api: sw["agency.api.enabled"], webhook: sw["agency.webhook.enabled"] };
+    }
     return {
       ok: true as const,
       tz: z0.tz,
+      dev,
       period: h.home.period,
       sales: h.home.sales,
       commission: { ...h.home.commission, awaitingSatang: h.sum.awaitingSatang },

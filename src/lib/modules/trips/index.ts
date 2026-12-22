@@ -826,3 +826,6 @@ export type { BerthMapVM, BerthAvailability, BerthSale } from "./liveaboard/bert
 // TRIPS A2.3c ▸ ข้อเท็จจริงของอีเมลแจ้งเอเจนซี่ (ผู้เรียก = agency/agent-notify.ts เท่านั้น · fitness F18.5) ◂
 export { agentNotifyFactsOf } from "./agency-portal-read";
 export type { AgentNotifyFacts } from "./agency-portal-read";
+// TRIPS A2.4c ▸ ข้อเท็จจริงของ webhook ขาออกของเอเจนซี่ (ผู้เรียก = agency/agent-webhooks.ts เท่านั้น · fitness F18.5) ◂
+export { agentWebhookFactsOf } from "./agency-portal-read";
+export type { AgentWebhookFacts, AgentWebhookRef } from "./agency-portal-read";

@@ -482,6 +482,9 @@ const compose =
     if (errors.length) throw errors[0];
   };
 
+/** TRIPS A2.4c ▸ webhook ขาออกของเอเจนซี่ (ใบ A2.4 §4.3) — ของแถมใต้ compose ชั้นนอกของ 9 เหตุ · จองแถวอย่างเดียว ไม่ยิงเครือข่าย ไม่ throw ◂ */
+const onAgentWebhookEvent: OutboxHandler = async (evt) => (await import("@/lib/modules/agency")).onAgentWebhookEvent(evt);
+
 /**
  * เรียกสะพานบอร์ดงานแบบ **dynamic import**
  * 🔴 ตั้งใจไม่ import ที่หัวไฟล์: `kanban-bridges` → `kanban/links` → … → `kanban/comments` ซึ่ง import
@@ -1550,7 +1553,7 @@ const baseConsumers: Record<string, OutboxHandler> = {
   "trips.departure.status_changed": withAutomation(async () => {}),
   "trips.departure.below_min": withAutomation(async () => {}),
   "trips.departure.cancelled": withAutomation(async () => {}),
-  "trips.booking.cancel_choice_offered": withAutomation(compose(async () => {}, async (evt) => (await import("@/lib/modules/agency")).onAgencyNotifyEvent(evt))), // TRIPS T1.6a1 ▸ ร้านยกเลิกรอบ: เสนอทางเลือกต่อการจอง (ข้อความจริง = T1.8) ◂ · TRIPS A2.3c ▸ + อีเมลแจ้งเอเจนซี่ (ของแถม · ไม่ throw) ◂
+  "trips.booking.cancel_choice_offered": withAutomation(compose(compose(async () => {}, async (evt) => (await import("@/lib/modules/agency")).onAgencyNotifyEvent(evt)), onAgentWebhookEvent)), // TRIPS T1.6a1 ▸ ร้านยกเลิกรอบ: เสนอทางเลือกต่อการจอง (ข้อความจริง = T1.8) ◂ · TRIPS A2.3c ▸ + อีเมลแจ้งเอเจนซี่ (ของแถม · ไม่ throw) ◂
   "trips.booking.cancel_choice_made": withAutomation(async () => {}), // TRIPS T1.6a1 ▸ บันทึกทางเลือกแล้ว (คืนเต็ม/ปิดไม่มีเงิน) ◂
   "trips.booking.paid_after_expiry": withAutomation(async () => {}), // TRIPS W1.4b ▸ ร้านรับเงินที่โอนหลังหมดเวลา {outcome REVIVED|REFUND} · ข้อความลูกค้า = T1.8 หลัง b2 (P11) ◂
   // ◂ TRIPS T0.3
@@ -1565,21 +1568,21 @@ const baseConsumers: Record<string, OutboxHandler> = {
   // ── T0.4 capacity ── TRIPS T0.4 ▸ ที่นั่งทัวร์ (ใบสั่ง T0.4 §7) — ยิงจาก `trips/capacity.ts` ใน tx เดียวกับ CAS/ตัวนับ · payload id/จำนวน/ช่องทาง/สตางค์ล้วน (X8)
   //   hold.expired ⇒ เสนอที่ให้รายการรอ (onWaitlistTrigger · ใต้ล็อกรอบ · ซ้ำ = ผลเดียว X4) · ที่เหลือ no-op (กฎอัตโนมัติ/เว็บฮุค)
   "trips.hold.created": withAutomation(async () => {}),
-  "trips.hold.expired": withAutomation(async (evt) => (await import("@/lib/modules/trips")).onWaitlistTrigger(evt)),
+  "trips.hold.expired": withAutomation(compose(async (evt) => (await import("@/lib/modules/trips")).onWaitlistTrigger(evt), onAgentWebhookEvent)),
   "trips.waitlist.offered": withAutomation(async () => {}),
-  "trips.booking.expired": withAutomation(async (evt) => {
+  "trips.booking.expired": withAutomation(compose(async (evt) => {
     // ── T0.6 booking ── คืนสิทธิ์โค้ดส่วนลดของการจองที่หมดเวลา (ตัวกวาด T0.4 ไม่ปล่อยโค้ด · ใบสั่ง T0.6 §11 ข้อ 6 · ซ้ำ = ไม่ลดอีก)
     const r = await (await import("@/lib/modules/trips")).onTripBookingExpired(evt);
     // BUSY (รวม reason UNEXPECTED) ⇒ throw ให้ outbox ลองใหม่ — จำกัดด้วย MAX_ATTEMPTS = 5 ของ core/outbox.ts (backoff 2–32 นาที แล้ว FAILED · S8)
     if (!r.ok && r.retryable) throw new Error(`trips.booking.expired: ${r.code}${typeof r.details?.reason === "string" ? `/${r.details.reason}` : ""}`);
-  }),
+  }, onAgentWebhookEvent)),
   // ── /T0.4 capacity ──
   // ── T0.6 booking ── TRIPS T0.6 ▸ การจองทัวร์ (ใบสั่ง T0.6 §8) — ยิงจาก `trips/booking.ts` ในธุรกรรมเดียวกับการเขียน · payload id/สถานะ/ช่องทาง/สตางค์ล้วน (X8)
   //   งานหลัก no-op (เขียนครบในบริการแล้ว) + กฎอัตโนมัติ/เว็บฮุค ◂
   "trips.booking.created": withAutomation(async () => {}),
-  "trips.booking.confirmed": withAutomation(compose(async () => {}, async (evt) => (await import("@/lib/modules/trips")).onTripsNotifyEvent(evt))), // T1.8a ▸ onTripsNotifyEvent (ของแถม · ไม่ throw) ◂
-  "trips.booking.cancelled": withAutomation(compose(async () => {}, async (evt) => (await import("@/lib/modules/agency")).onAgencyNotifyEvent(evt))), // TRIPS A2.3c ▸ อีเมลแจ้งเอเจนซี่ (ของแถม · ไม่ throw) ◂
-  "trips.booking.changed": withAutomation(async () => {}),
+  "trips.booking.confirmed": withAutomation(compose(compose(async () => {}, async (evt) => (await import("@/lib/modules/trips")).onTripsNotifyEvent(evt)), onAgentWebhookEvent)), // T1.8a ▸ onTripsNotifyEvent (ของแถม · ไม่ throw) ◂
+  "trips.booking.cancelled": withAutomation(compose(compose(async () => {}, async (evt) => (await import("@/lib/modules/agency")).onAgencyNotifyEvent(evt)), onAgentWebhookEvent)), // TRIPS A2.3c ▸ อีเมลแจ้งเอเจนซี่ (ของแถม · ไม่ throw) ◂
+  "trips.booking.changed": withAutomation(compose(async () => {}, onAgentWebhookEvent)),
   // ── /T0.6 booking ──
   // ── T0.7 money ── TRIPS T0.7 ▸ เงินฝั่ง trips (ใบสั่ง T0.7 §12) — ยิงจาก `trips/money.ts` · `trips/refund.ts` ในธุรกรรมเดียวกับการเขียน ·
   //   payload id/จำนวน/สตางค์ล้วน (ไม่มีชื่อ/เบอร์/เลขอ้างอิงโอน) · งานหลัก no-op (ลงบัญชี = T0.7b จากแถว UNPOSTED) + กฎอัตโนมัติ/เว็บฮุค ◂
@@ -1588,7 +1591,7 @@ const baseConsumers: Record<string, OutboxHandler> = {
   "trips.payment.overdue": withAutomation(async () => {}),
   "trips.booking.part_paid": withAutomation(async () => {}),
   "trips.booking.paid": withAutomation(async () => {}),
-  "trips.booking.travelled": withAutomation(async () => {}), // TRIPS T1.5a2 ▸ ปิดทริป/แก้ไม่มา/ปิดรายการทีหลัง — ครั้งเดียวต่อการจอง · payload id/สถานะ/ช่องทาง/สตางค์ (+ agentAccountId) · แต้มจริง = X.2 (OQ187) ◂
+  "trips.booking.travelled": withAutomation(compose(async () => {}, onAgentWebhookEvent)), // TRIPS T1.5a2 ▸ ปิดทริป/แก้ไม่มา/ปิดรายการทีหลัง — ครั้งเดียวต่อการจอง · payload id/สถานะ/ช่องทาง/สตางค์ (+ agentAccountId) · แต้มจริง = X.2 (OQ187) ◂
   "trips.refund.requested": withAutomation(async () => {}),
   "trips.refund.approved": withAutomation(async () => {}),
   "trips.refund.requoted": withAutomation(async () => {}), // TRIPS T0.7 ▸ มติ r2 W2: คำนวณใหม่หลังอนุมัติ (คีย์ …:<requestId>:g<รุ่น>) ◂
@@ -1605,8 +1608,8 @@ const baseConsumers: Record<string, OutboxHandler> = {
   "agency.account.suspended": withAutomation(async () => {}),
   "agency.allotment.released": withAutomation(async () => {}), // TRIPS A1.4a1 ▸ trips/quota.ts ยิงใน tx เดียวกับการคืนโควตา · payload {allotmentId, slotId, qty, agentAccountId} ◂
   "agency.request.created": withAutomation(async () => {}), // TRIPS A1.4a2 ▸ trips/quota.ts ยิงใน tx เดียวกับ hold/การตัดสิน · payload id + จำนวน/สถานะ ◂
-  "agency.request.decided": withAutomation(async () => {}),
-  "agency.request.expired": withAutomation(async () => {}),
+  "agency.request.decided": withAutomation(compose(async () => {}, onAgentWebhookEvent)),
+  "agency.request.expired": withAutomation(compose(async () => {}, onAgentWebhookEvent)),
   "agency.credit.exceeded": withAutomation(async () => {}), // TRIPS A1.5a3 ▸ trips/agency-booking.ts ยิงใน tx ยืนยัน (WARN_ONLY เกินวงเงิน) · payload {agentAccountId, bookingId, exposureSatang, limitSatang} ◂
 };
 

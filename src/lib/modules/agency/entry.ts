@@ -13,6 +13,7 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
+import { resolveSettings } from "@/lib/core/settings"; // TRIPS A2.4c ◂
 import { INTEGRATIONS_CREDENTIALS_ENV, INTEGRATIONS_CREDENTIALS_KEY_MIN } from "@/lib/core/integrations/secret-box";
 import { AGENT_ROLES, isAgentPublicCode, makeAgentPublicCode, normalizeAgentLogin, normalizeJuristicTaxId, type AgentRole } from "./identity-core";
 
@@ -803,3 +804,62 @@ export async function agentNotifyPendingOf(q: { tenantIds?: readonly string[] | 
     LIMIT ${Math.max(1, Math.min(q.limit, 1000))}`;
 }
 // ◂ TRIPS A2.3c
+// TRIPS A2.4c ▸ ตัวอ่านร่วมของคีย์ API + webhook ของเอเจนซี่ (ใบ A2.4 §4.4 §4.5 · เพิ่มอย่างเดียว)
+//   agentDevAccountOf / agentDevSwitchesOf: บัญชี + ตัวตน + หน่วยอ้างอิง (ย้ายมาจาก api-keys.ts) → ค่าสวิตช์ชุดเดียวในการ resolve ครั้งเดียว
+//   agentDevCreatorsOf: ผู้สร้างคีย์ที่ยังผ่านประตูคีย์ (สมาชิก active OWNER/ADMIN ของบัญชี ∧ ผู้ใช้ ACTIVE ∧ ตัวตนเดียวกับบัญชีและ ACTIVE)
+//   agentWebhookDueOf / purgeAgentWebhookDeliveries: คิวส่ง/ล้างประวัติ ข้ามร้าน (งานรายนาที agency.webhookDeliver เท่านั้น)
+export type AgentDevAccount = { status: string; tierId: string | null; identityId: string | null; identityStatus: string | null; unitIds: string[]; refUnitId: string | null; shopSlug: string };
+/** หน่วยอ้างอิงใช้เลือกแม่แบบของค่าตั้งเท่านั้น (chain ของสวิตช์ไม่มีชั้นหน่วย · ค่าเริ่มทุกแม่แบบ = false) */
+export async function agentDevAccountOf(tenantId: string, agentAccountId: string): Promise<AgentDevAccount | null> {
+  const rows = await prisma.$queryRaw<AgentDevAccount[]>`
+    SELECT a."status"::text AS "status", a."tierId", a."identityId", i."status"::text AS "identityStatus", a."unitIds", u."id" AS "refUnitId", t."slug" AS "shopSlug" FROM "AgentAccount" a
+      JOIN "Tenant" t ON t."id" = a."tenantId"
+      LEFT JOIN "AgentIdentity" i ON i."id" = a."identityId"
+      LEFT JOIN LATERAL (SELECT bu."id" FROM "BusinessUnit" bu WHERE bu."tenantId" = a."tenantId" AND (bu."id" = ANY(a."unitIds") OR bu."type"::text IN ('TRIPS', 'TICKET'))
+        ORDER BY (bu."id" = ANY(a."unitIds")) DESC, bu."id" ASC LIMIT 1) u ON true
+    WHERE a."id" = ${agentAccountId} AND a."tenantId" = ${tenantId}`;
+  return rows[0] ?? null;
+}
+/** สวิตช์ของบัญชี (เปิด = true เท่านั้น · ไม่มีหน่วยอ้างอิง/ค่าเสีย ⇒ ปิด) — คีย์หลายตัวในการ resolve ครั้งเดียว */
+export async function agentDevSwitchesOf<K extends string>(tenantId: string, agentAccountId: string, acc: AgentDevAccount, keys: readonly K[], now: Date): Promise<Record<K, boolean>> {
+  const r = acc.refUnitId ? await resolveSettings({ tenantId }, [...keys], { unitId: acc.refUnitId, agentId: agentAccountId, ...(acc.tierId ? { agentTierId: acc.tierId } : {}) }, now) : {};
+  return Object.fromEntries(keys.map((k) => [k, r[k]?.value === true])) as Record<K, boolean>;
+}
+export async function agentDevCreatorsOf(tenantId: string, agentAccountId: string, agentUserIds: readonly string[]): Promise<Set<string>> {
+  const ids = [...new Set(agentUserIds)].slice(0, 500);
+  if (!ids.length) return new Set();
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT u."id" FROM "AgentAccountMember" m
+      JOIN "AgentAccount" a ON a."id" = m."agentAccountId" AND a."tenantId" = m."tenantId"
+      JOIN "AgentUser" u ON u."id" = m."agentUserId" AND u."status" = 'ACTIVE' AND u."identityId" = a."identityId"
+      JOIN "AgentIdentity" i ON i."id" = u."identityId" AND i."status" = 'ACTIVE'
+    WHERE m."tenantId" = ${tenantId} AND m."agentAccountId" = ${agentAccountId} AND m."active" = true AND m."role" IN ('OWNER', 'ADMIN') AND m."agentUserId" = ANY(${ids}::text[])`;
+  return new Set(rows.map((r) => r.id));
+}
+export type AgentWebhookDueRow = { id: string; tenantId: string; webhookId: string; agentAccountId: string | null; eventId: string; eventType: string; status: string; attempts: number; lastError: string | null; total: number };
+/**
+ * แถวที่ถึงเวลาส่ง (PENDING/FAILED ∧ nextAttemptAt ≤ now) ≤ perHook ต่อฮุค · ≤ limit รวม · total = จำนวนที่ถึงเวลาทั้งหมด
+ * ลำดับ: ฮุคที่ไม่มีแถวล้มค้างก่อน → แถวที่ n ของทุกฮุคก่อนแถวที่ n+1 → เก่าก่อน (ฮุคที่ล่มอยู่กี่ตัวก็ไม่กันฮุคอื่นออกจากรอบ)
+ */
+export async function agentWebhookDueOf(q: { now: Date; tenantIds?: readonly string[] | null; perHook: number; limit: number }): Promise<AgentWebhookDueRow[]> {
+  const tf = q.tenantIds ? Prisma.sql`AND d."tenantId" = ANY(${[...q.tenantIds]}::text[])` : Prisma.empty;
+  return prisma.$queryRaw<AgentWebhookDueRow[]>`
+    WITH due AS (
+      SELECT d."id", d."tenantId", d."webhookId", w."agentAccountId", d."eventId", d."eventType", d."status", d."attempts", d."lastError", d."nextAttemptAt",
+        row_number() OVER (PARTITION BY d."webhookId" ORDER BY d."nextAttemptAt", d."id") AS "rn", (count(*) OVER ())::int AS "total"
+      FROM "AgentWebhookDelivery" d LEFT JOIN "AgentWebhook" w ON w."id" = d."webhookId" AND w."tenantId" = d."tenantId"
+      WHERE d."status" IN ('PENDING', 'FAILED') AND d."nextAttemptAt" <= ${q.now} ${tf}
+    )
+    SELECT x."id", x."tenantId", x."webhookId", x."agentAccountId", x."eventId", x."eventType", x."status", x."attempts", x."lastError", x."total" FROM due x
+    WHERE x."rn" <= ${q.perHook}
+    ORDER BY EXISTS (SELECT 1 FROM "AgentWebhookDelivery" f WHERE f."webhookId" = x."webhookId" AND f."status" = 'FAILED' AND f."nextAttemptAt" IS NOT NULL), x."rn", x."nextAttemptAt", x."id"
+    LIMIT ${q.limit}`;
+}
+/** ลบประวัติที่จบแล้ว (OK/DEAD · แถวทดสอบซึ่งไม่มี nextAttemptAt) ที่สร้างก่อน `before` — แถวที่ยังรอส่งไม่ถูกลบ */
+export async function purgeAgentWebhookDeliveries(q: { before: Date; tenantIds?: readonly string[] | null; limit: number }): Promise<number> {
+  const tf = q.tenantIds ? Prisma.sql`AND "tenantId" = ANY(${[...q.tenantIds]}::text[])` : Prisma.empty;
+  return prisma.$executeRaw`
+    DELETE FROM "AgentWebhookDelivery" WHERE "id" IN (
+      SELECT "id" FROM "AgentWebhookDelivery" WHERE "createdAt" < ${q.before} AND ("status" IN ('OK', 'DEAD') OR "nextAttemptAt" IS NULL) ${tf} LIMIT ${q.limit})`;
+}
+// ◂ TRIPS A2.4c
