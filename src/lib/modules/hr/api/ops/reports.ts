@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { auditPayRead, hrCan, hrOpViewer } from "../actor";
 import { hrNotFound, hrScopeMissing, hrUnprocessable } from "../http-errors";
-import { defineHrOp, HR_PERIOD, type HrApiOp } from "../op";
+import { defineHrOp, HR_ID, HR_PERIOD, type HrApiOp } from "../op";
 import { reportCarriesMoney, serializeReport } from "../serialize";
 import { reportCsvOf } from "../serialize-read"; // HRAPI-1 ◂
 import { loadReport } from "../../reports";
@@ -34,7 +34,7 @@ const reportsGet = defineHrOp({
   input: z
     .object({
       period: HR_PERIOD.describe("YYYY-MM (monthly reports) or YYYY (leave, payroll-year, tax-year)."),
-      unitId: z.string().min(1).max(64).optional().describe("Only this branch."),
+      unitId: HR_ID.optional().describe("Only this branch."),
     })
     .strict(),
   // HRAPI-1 ▸ RP3: ไฟล์จากคำตอบ JSON ที่ตัดคอลัมน์แล้ว · ลงประวัติการส่งออกทุกครั้ง (หน้าจอก็ลง hr.report.export ทุกไฟล์) ◂

@@ -1351,7 +1351,7 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
   chk("F13.21", `เครื่องมือของ op งานบุคคล (${hrTools.length} ตัว) อยู่ในสกิลที่ op ประกาศ · ชื่อไม่ซ้ำ`, hrTools.length > 0 && !orphans.length && !dup.length, [...orphans, ...dup.map((n) => `ซ้ำ ${n}`)].join(", ") || "ครบ");
   // 🔴 ตั้ง PIN · ลงเวลาที่จอ/GPS/POS · ออกคีย์ · รหัสผูก LINE · ไฟล์แนบใบลา · เลขบัตรเต็ม ไม่มีวันเป็น op ·
   //    op ที่ "ตัดสิน" ห้ามใช้ hr.leave.decide เป็น scope (คีย์ hr-leave รุ่นเดิมถือไว้แค่ยื่นแทน) · danger ต้องรับ reason
-  const never = [/^(POST|PUT|PATCH) .*\bpins?\b/i, /kiosk|\bgps\b/i, /\/(clock|punch)(\/|\b)/i, /^(POST|PUT|PATCH) \S*api-?keys?(\s|$)/i, /link-?code/i, /attachment/i, /full-?id|national/i];
+  const never = [/^(POST|PUT|PATCH) .*\bpins?\b/i, /kiosk|\bgps\b/i, /^(POST|PUT|PATCH) \S*api-?keys?(\s|$)/i, /link-?code/i, /attachment/i, /full-?id|national/i];
   const wrong = HR_OPS.flatMap((o) => {
     const at = `${o.method} ${o.path} ${o.id} ${o.tool?.name ?? ""}`;
     const pathArgs = [...o.path.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!);
@@ -1365,11 +1365,16 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
   });
   chk("F13.22", "op งานบุคคลไม่มีของต้องห้าม · scope ตัดสินใบลาถูกตัว · danger มี reason", wrong.length === 0, wrong.join(" · ") || "ผ่าน");
   // HRAPI-0 รอบแก้ ▸ F13.23 คีย์ที่ออกไปแล้วไม่ได้อำนาจเพิ่มเงียบ ๆ (F4) · F13.24 ไฟล์ op ไม่เรียกบริการเขียนที่ไม่มีด่าน (R4) ◂
-  const { legacyScopeProblems, ungatedWriters } = await import("./hr-api-ratchet.mjs");
+  const { legacyScopeProblems, punchServiceUse, ungatedWriters } = await import("./hr-api-ratchet.mjs");
   const grown = legacyScopeProblems(HR_OPS);
   chk("F13.23", "scope รุ่นเดิมของงานบุคคล = op ตามรายการตรึง (scripts/hr-api-ratchet.mts) · งานเขียนใช้ไม่ได้นอกจาก leaves.create", grown.length === 0, grown.join(" · ") || "ตรง");
   const noComment = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1");
-  const raw = walk(join(ROOT, "src", "lib", "modules", "hr", "api", "ops"), (f) => f.endsWith(".ts")).flatMap((f) => ungatedWriters(f, noComment(readFileSync(f, "utf8"))));
+  const opFiles = walk(join(ROOT, "src", "lib", "modules", "hr", "api"), (f) => f.endsWith(".ts"));
+  // ORACLE-EDIT (HRAPI-5-FIX) ▸ F13.25 แทนคำว่า clock/punch ในรายการห้ามของ F13.22: ห้ามเรียกบริการที่สร้างแถวลงเวลา ไม่ใช่ห้ามคำใน path ◂
+  const punched = opFiles.flatMap((f) => punchServiceUse(f, readFileSync(f, "utf8")));
+  const control = punchServiceUse("x.ts", 'import { mobileClock } from "../../clock";').length === 2;
+  chk("F13.25", "โค้ด API งานบุคคลไม่เรียกบริการที่สร้างแถวลงเวลา (hr/clock.ts · pos-seam.ts — R3)", control && punched.length === 0, punched.join(" · ") || (control ? "ผ่าน" : "ตัวตรวจเสีย"));
+  const raw = opFiles.filter((f) => /[\\/]ops[\\/]/.test(f)).flatMap((f) => ungatedWriters(f, noComment(readFileSync(f, "utf8"))));
   chk("F13.24", "ไฟล์ op ของงานบุคคลไม่เรียกบริการเขียนที่ไม่มีด่านในตัว", raw.length === 0, raw.join(" · ") || "ผ่าน");
 }
 // ◂ HRAPI-0

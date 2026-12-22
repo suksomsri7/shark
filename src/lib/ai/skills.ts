@@ -494,10 +494,10 @@ const SKILL_TABLE: Skill[] = [
     summary: "HR settings: read the HR settings, holidays and payroll law tables; change shifts, leave types, holidays, attendance and payroll settings (a human confirms).",
     tools: [
       "hr_settings_get", "hr_holidays_list", "hr_law_get", // HRAPI-1 ◂
-      "hr_shifts_create", "hr_shifts_update", "hr_shifts_archive",
+      "hr_shifts_create", "hr_shifts_update", "hr_shifts_set_times", "hr_shifts_archive",
       "hr_leave_presets_list", "hr_leave_policies_create", "hr_leave_policies_update", "hr_leave_policies_set_paid", "hr_leave_policies_archive", "hr_leave_policies_add_preset",
       "hr_holidays_create", "hr_holidays_update", "hr_holidays_delete", "hr_holidays_apply_preset",
-      "hr_clock_sites_update", "hr_clock_policy_update", "hr_attendance_policy_update", "hr_ot_policy_update", "hr_labor_settings_update",
+      "hr_clock_sites_update", "hr_clock_policy_update", "hr_attendance_policy_update", "hr_attendance_alerts_update", "hr_ot_policy_update", "hr_labor_settings_update",
       "hr_lifecycle_boards_list", "hr_lifecycle_policy_update", "hr_line_policy_update", "hr_normal_minutes_update",
     ],
     systems: ["HR"],

@@ -27,6 +27,8 @@ export function maskLongDigits(v: string): string {
  *   ชื่อที่ไม่แน่ใจ (name เปล่า · accountName/payAccountName = ชื่อเจ้าของบัญชีธนาคาร · vendorName/legalName = อาจเป็นบุคคลธรรมดา) = ปิดบังไว้ก่อน
  */
 const PERSONAL_SUFFIX_RE = /(name|address|addr|addressline|notes?|ชื่อ|ที่อยู่|วันเกิด|หมายเหตุ)$/i;
+/** HRAPI-5-FIX (F3) ▸ พิกัด (ตำแหน่งร้าน/คน) — ชื่อช่องตรงตัว ไม่สนตัวพิมพ์ ◂ */
+const COORDINATE_RE = /^(center|shop|site)?_?(lat|lng|lon|long|latitude|longitude)$/i;
 const PERSONAL_PREFIX_RE = /^(birth|dob)/i;
 const PERSONAL_EXACT = new Set(["customer", "buyer", "payer", "recipient", "contactperson", "guest", "student", "allergies", "dob"]);
 export const NON_PERSONAL_NAME_KEYS = new Set(
@@ -37,7 +39,7 @@ export const NON_PERSONAL_NAME_KEYS = new Set(
   ].map((k) => k.toLowerCase()),
 );
 export function isPersonalKey(k: string): boolean {
-  if (isPiiKey(k)) return true;
+  if (isPiiKey(k) || COORDINATE_RE.test(k)) return true;
   const low = String(k ?? "").toLowerCase();
   if (NON_PERSONAL_NAME_KEYS.has(low)) return false;
   return PERSONAL_EXACT.has(low) || PERSONAL_PREFIX_RE.test(k) || PERSONAL_SUFFIX_RE.test(k);

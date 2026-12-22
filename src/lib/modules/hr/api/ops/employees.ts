@@ -5,7 +5,7 @@ import { z } from "zod";
 import { paged } from "@/lib/api/respond";
 import { hrReadViewer, isEndedEmployee } from "../actor";
 import { hrNotFound } from "../http-errors";
-import { defineHrOp, type HrApiOp } from "../op";
+import { defineHrOp, HR_ID, type HrApiOp } from "../op";
 import { serializeEmployee, serializeUnit } from "../serialize";
 import { loadEmployeeProfileForViewer } from "../../privacy";
 import { hrScopeOf, unitNamesOf, unitsForScope } from "../../scope";
@@ -15,7 +15,7 @@ const TEST = "qc-hr-h4.8";
 /** เพดานของตัวอ่าน listEmployees ที่ API ใช้ (อ่าน +1 แถวเพื่อรู้ว่าเกิน) — เกิน = truncated */
 const EMP_CAP = 500;
 export const HR_PAGE_SIZES = [10, 20, 50] as const;
-const ID = z.string().min(1).max(64);
+const ID = HR_ID;
 
 const unitsList = defineHrOp({
   id: "units.list",

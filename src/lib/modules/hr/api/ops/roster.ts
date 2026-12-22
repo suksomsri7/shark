@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { endedEmployeeIds, hrReadViewer } from "../actor";
 import { hrNotFound, hrUnprocessable } from "../http-errors";
-import { defineHrOp, HR_DAY, HR_MONTH, type HrApiOp } from "../op";
+import { defineHrOp, HR_DAY, HR_ID, HR_MONTH, type HrApiOp } from "../op";
 import { serializeAttendanceDay, serializeAttendanceMonth, serializeRosterEntry, serializeShift } from "../serialize";
 import { loadAttendanceBoard, loadAttendanceMonth } from "../../judge";
 import { listRoster } from "../../roster";
@@ -12,7 +12,7 @@ import { hrScopeOf } from "../../scope";
 import { listShifts } from "../../settings";
 
 const TEST = "qc-hr-h4.8";
-const ID = z.string().min(1).max(64);
+const ID = HR_ID;
 const DAY = HR_DAY;
 
 const shiftsList = defineHrOp({

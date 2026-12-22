@@ -5,7 +5,7 @@ import { z } from "zod";
 import { withExtra } from "@/lib/api/respond";
 import { auditPayRead, endedEmployeeIds, hrCan, hrOpViewer } from "../actor";
 import { hrNotFound, hrUnprocessable, hrValidation } from "../http-errors";
-import { defineHrOp, HR_DAY, HR_MONTH, type HrApiOp } from "../op";
+import { defineHrOp, HR_DAY, HR_ID, HR_MONTH, type HrApiOp } from "../op";
 import { askedUnit, ctxOf, seeOf } from "../read-scope";
 import { serializeCorrection, serializeCoverage, serializeLaborDay, serializeLaborWeek, serializeOtRequest, serializePunch, serializeRecomputeNeeded, serializeSwap, serializeWorkEntryDays } from "../serialize-read";
 import { leaveDutyHints } from "../../availability";
@@ -19,7 +19,7 @@ import { listSwapsForManager } from "../../swap";
 import { workEntryDays } from "../../work-entries";
 
 const TEST = "qc-hr-api-1";
-const ID = z.string().min(1).max(64);
+const ID = HR_ID;
 const DECISION = z.enum(["PENDING", "APPROVED", "REJECTED", "CANCELLED"]);
 /** เพดานของตัวอ่าน correctablePunches / listSwapsForManager */
 const PUNCH_CAP = 5_000;

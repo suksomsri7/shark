@@ -18,6 +18,14 @@ const MARKUP = /[<>[\]{}`*_#|~\\]/g;
 export const cardText = (s: unknown): string => String(s ?? "").replace(UNSAFE, " ").replace(MARKUP, " ").replace(/ {2,}/g, " ").trim();
 
 const show = (v: unknown): string => (v === null || v === undefined || v === "" ? "ไม่มี" : v === true ? "ใช่" : v === false ? "ไม่ใช่" : cardText(v));
+/**
+ * ค่าที่คนพิมพ์เอง (ชื่อ หัวข้อ รหัส) → «ค่า» — เนื้อถูกตัดเครื่องหมาย « » ออก ⇒ ข้อความที่แต่งให้เหมือนบรรทัดอื่น ("เช้า (เท่าเดิม) · ผ่อนผันสาย: 15 → 5") อยู่ในเครื่องหมายเสมอ
+ *   ทุกบรรทัด/ชื่อของที่มาจากคนต้องผ่านตัวนี้ (HRAPI-5-FIX · F4) · ว่าง = null (การ์ดขึ้นว่า "ไม่มี" ไม่มีเครื่องหมาย)
+ */
+export const typed = (v: unknown): string | null => {
+  const s = cardText(String(v ?? "").replace(/[«»]/g, " "));
+  return s ? `«${s}»` : null;
+};
 /** ช่องใหม่: "ป้าย: ค่า" */
 export const line = (f: HrCardLine["f"], label: string, value: unknown): HrCardLine => ({ f, th: `${label}: ${show(value)}` });
 /** ช่องที่แก้: "ป้าย: เดิม → ใหม่" */

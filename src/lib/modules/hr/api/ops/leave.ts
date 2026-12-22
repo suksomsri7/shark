@@ -9,7 +9,7 @@ import { evaluate } from "@/lib/core/rbac";
 import { formatThaiDateFull } from "@/lib/ui/date";
 import { endedEmployeeIds, hrOpUserId, hrPersonOf, hrReadViewer, isEndedEmployee, isShopOwner } from "../actor";
 import { hrForbidden, hrNotFound, hrValidation, leaveRefusalHttp } from "../http-errors";
-import { defineHrOp, HR_DAY, line, type HrApiOp, type HrTargetCtx } from "../op";
+import { defineHrOp, HR_DAY, HR_ID, line, type HrApiOp, type HrTargetCtx } from "../op";
 import { serializeLeave, serializeLeavePolicy, serializeLeaveBalances } from "../serialize";
 import { leaveDetailsMany, teamLeaveBalances, LEAVE_TEXT } from "../../leave";
 import { plainText } from "../../ai-rules";
@@ -19,7 +19,7 @@ import { getEmployee, HrLeaveRequestError, requestLeave } from "../../service";
 import { listLeavePolicies } from "../../settings";
 
 const TEST = "qc-hr-h4.8";
-const ID = z.string().min(1).max(64);
+const ID = HR_ID;
 const DAY = HR_DAY;
 /** เพดานของตัวอ่าน leaveItemsForViewer (pendingLeaves/listLeaves take 100) — เต็มเพดาน = อาจมีมากกว่านี้ */
 const LEAVE_CAP = 100;

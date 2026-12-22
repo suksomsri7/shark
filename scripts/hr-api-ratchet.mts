@@ -52,3 +52,17 @@ export function ungatedWriters(file: string, source: string): string[] {
     new RegExp(`(?<![\\w$])${name}${name === "clock" ? "\\s*\\(" : "(?![\\w$])(?!\\s*:)"}`).test(code) && !WRITER_ALLOW[base]?.includes(name) ? [`${base}→${name} (ใช้ ${use})`] : [],
   );
 }
+
+// 3) PUNCH_SERVICES — บริการที่สร้างแถวลงเวลาเอง (R3: จอลงเวลา/PIN/GPS/POS) ⇒ ไฟล์ op ห้าม import โมดูลนั้นและห้ามเรียกชื่อเหล่านี้ (รวมที่ service.ts re-export)
+//    ORACLE-EDIT (HRAPI-5-FIX · มติผู้คุม): แทนกติกาเดิมที่ห้ามคำว่า clock/punch ใน path — คำใน path ไม่ได้บอกว่า op ทำอะไร (ค่าตั้งการลงเวลาต้องใช้ชื่อตรง ๆ ได้) ส่วน `/time-clock/in` กลับลอดได้
+const PUNCH_MODULE = /(^|\/)(clock|pos-seam)$/;
+const PUNCH_CALLS = ["clockWithPin", "kioskClock", "mobileClock", "clockSelf"];
+export function punchServiceUse(file: string, source: string): string[] {
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1");
+  const base = file.split("/").pop() ?? file;
+  const mods = [...code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`]([^"'`]+)["'`]/g)].map((m) => m[1]!.replace(/\.(ts|js|mjs)$/, "")).filter((m) => PUNCH_MODULE.test(m));
+  const bare = code.replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""');
+  const calls = PUNCH_CALLS.filter((n) => new RegExp(`(?<![\\w$])${n}(?![\\w$])`).test(bare));
+  if (/(?<![\w$])clock\s*\(/.test(bare) || /\bimport\b[^;]*\{[^}]*(?<![\w$])clock(?![\w$])[^}]*\}\s*from/.test(bare)) calls.push("clock");
+  return [...mods.map((m) => `${base} → ${m}`), ...calls.map((n) => `${base} → ${n}()`)];
+}

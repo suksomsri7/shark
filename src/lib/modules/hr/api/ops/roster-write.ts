@@ -7,7 +7,7 @@ import { z } from "zod";
 import { formatThaiDateFull } from "@/lib/ui/date";
 import { hrOpViewer } from "../actor";
 import { hrNotFound } from "../http-errors";
-import { change, defineHrOp, HR_DAY, line, type HrApiOp, type HrTargetCtx } from "../op";
+import { change, defineHrOp, HR_DAY, HR_ID, line, type HrApiOp, type HrTargetCtx } from "../op";
 import { serializeEntryRemoved, serializeEntryWrite, serializeRosterBulk, serializeRosterCopy } from "../serialize-write";
 import { coversUnit, employeeLabel, employeeLite, rosterEntryLite, shiftLite, unitNameFor, type RosterEntryLite } from "../write-lookup";
 import { notPossible, writeRefusal, type RefusalTable } from "../write-refusal";
@@ -19,7 +19,7 @@ import { SETTINGS_TEXT } from "../../settings";
 import { addDays, bkkDayKey } from "../../time-rules";
 
 const TEST = "qc-hr-api-2";
-const ID = z.string().min(1).max(64);
+const ID = HR_ID;
 const SCOPE = "hr.roster.write";
 const KEYS = ["hr.employee.create"] as const; // ปุ่มของบอร์ด (roster-board.ts rosterOpCore)
 const ctxOf = (a: HrTargetCtx["actor"]) => ({ tenantId: a.tenantId, systemId: a.systemId });

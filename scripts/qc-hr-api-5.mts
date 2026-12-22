@@ -10,25 +10,25 @@ import { cardGaps } from "./hr-api-card-test.mjs";
 const SUITE = "qc-hr-api-5";
 const SLUG_PREFIX = "qc-hr-api5-";
 const CHECKS = `
-S1|C|[pure] 20 writes + 2 reads registered · writes use hr.settings.write, reads hr.settings.read, skill hr_settings, explicit personKeys + channel + tier · every write has target + card · no input field named reason
-S2|C|[pure] money settings (normal hours, OT rounding, paid/unpaid of a leave type) are tool-only + two-step + basis · every other write is rest+tool
+S1|C|[pure] 22 writes + 2 reads registered · writes use hr.settings.write, reads hr.settings.read, skill hr_settings, explicit personKeys + channel + tier · every write has target + card · no input field named reason
+S2|C|[pure] ORACLE-EDIT (HRAPI-5-FIX · B1 B2 N9) every setting that changes how pay is calculated (holidays, leave types, shift times and grace, how a day is judged, clock-in window, OT rounding, normal hours) is tier 3, tool-only, two-step, with basis · every other write is rest+tool, tier 2
 S3|M|[pure] suggested names of the legal leave types = the names of the settings form
 E1|C|[db] effect = the screen: each op on system A and the real server action on system B leave equal settings rows
 E2|C|[db] answers carry the stored values; replay with the same Idempotency-Key = same answer, marked, no second write
 G1|C|[db] viewer matrix OWNER / MANAGER all / MANAGER one branch / STAFF+key all / STAFF+key one branch / STAFF: the tool + confirm path agrees with the real action on every op and row scope
 G2|C|[db] a person without the right cannot confirm: refused, nothing written, proposal stays PENDING · the owner then confirms once · second confirm refused
 G3|C|[db] OWNER-only: normal hours and switching the automatic revocations off are refused for a MANAGER at propose and at confirm
-R1|C|[rest] key without hr.settings.write (old read / leave / operate keys) ⇒ 403 scope_missing on all 22 ops · key of another HR system ⇒ 403/404 · nothing written
-R2|C|[rest] money settings over REST ⇒ 403 human_confirmation_required naming the tool, nothing written
+R1|C|[rest] key without hr.settings.write (old read / leave / operate keys) ⇒ 403 scope_missing on all 24 ops · key of another HR system ⇒ 403/404 · nothing written
+R2|C|[rest] every money setting over REST ⇒ 403 human_confirmation_required naming the tool, nothing written
 N1|C|[db] row of another system, another shop and an unknown id ⇒ the same 404 bytes on every row op (REST) and the same refusal (tool) · foreign branch ⇒ 404
 C1|C|[db] card: changing any one input field changes the text of the confirmation card (every op, every field)
-C2|C|[db] a change too long for the card is not proposed · the card of a move says it moves and shows the proposed place, never the stored coordinates
+C2|C|[db] a change too long for the card is not proposed · the card of a move says a place was already set and shows the proposed place, never the stored coordinates
 F1|C|[db] refusals are errors, never success: duplicate 409 · in-use 409 · out of rules 422 · empty patch / unknown field / legacy fields 422 — nothing written
-F2|C|[db] refused at confirm (somebody added the same thing meanwhile) ⇒ proposal FAILED, not EXECUTED, nothing written
+F2|C|[db] refused at confirm (somebody added the same thing meanwhile: duplicate, or stale when the op has a basis) ⇒ proposal FAILED, not EXECUTED, nothing written
 B1|C|[db] stale: the current value changed after proposing ⇒ FAILED, nothing written — every op that changes or removes something
 P1|C|[db] PDPA: first switch-on of mobile clock-in is refused on REST and tool (a person ticks it on the screen); after that the op can switch it
 A1|C|[db] audit: one service row by the real user + one API row (key / confirmer with proposalId), no names, no coordinates
-M1|C|[db] MCP: hr-admin key lists the 22 tools, reads run, a write returns pendingConfirmation and is applied when the owner confirms · hr-read key sees none
+M1|C|[db] MCP: hr-admin key lists the 24 tools, reads run, a write returns pendingConfirmation and is applied when the owner confirms · hr-read key sees none
 Z0|C|[db] forbidden-field scan of every answer (keys + stored coordinates + seeded secrets)
 Z1|C|no residue
 `.trim().split("\n").map((l) => {
@@ -54,6 +54,7 @@ const AK = (await import("@/lib/api-keys/service")) as Any;
 const OPS5 = (await import("@/lib/modules/hr/api/ops/settings")) as Any;
 const POL5 = (await import("@/lib/modules/hr/api/ops/settings-policies")) as Any;
 const T = ((await import("@/lib/modules/hr/ai-rules")) as Any).HR_AI_TEXT.th;
+const CLK = (await import("@/lib/modules/hr/clock-settings")) as Any;
 const sysSvc = (await import("@/lib/modules/system/service")) as Any;
 const act = {
   ...((await import("@/lib/modules/hr/settings-actions")) as Any),
@@ -103,7 +104,7 @@ const OUT: { who: string; s: string }[] = [];
 const MINE: Any[] = [...OPS5.SETTINGS_ROW_OPS, ...POL5.SETTINGS_POLICY_OPS];
 const WRITES = MINE.filter((o) => o.kind !== "read");
 const op = (id: string) => MINE.find((o) => o.id === id);
-const MONEY = ["leavePolicies.setPaid", "otPolicy.put", "normalMinutes.put"];
+const MONEY = ["shifts.setTimes", "leavePolicies.create", "leavePolicies.update", "leavePolicies.setPaid", "leavePolicies.archive", "holidays.create", "holidays.update", "holidays.delete", "holidays.applyPreset", "clockPolicy.put", "attendancePolicy.put", "otPolicy.put", "normalMinutes.put"];
 const LAT = 13.456789;
 const LNG = 100.987654;
 
@@ -111,8 +112,8 @@ function statics(): void {
   const src = rd("src/lib/modules/hr/api/ops/settings.ts") + rd("src/lib/modules/hr/api/ops/settings-policies.ts");
   const names = J(rd("src/messages/th/common.json")).hr.settings.lawPresets.k;
   ck("S1", {
-    n: WRITES.length === 20 && MINE.length === 22, reg: MINE.every((o) => REG.HR_OPS.includes(o)), action: MINE.every((o) => o.action === (o.kind === "read" ? "hr.settings.read" : "hr.settings.write") && o.tool.skill === "hr_settings"),
-    keys: MINE.every((o) => canon(o.hr.personKeys) === canon(["hr.employee.create"])), channel: (src.match(/^ {4}channel: "/gm) ?? []).length + (src.match(/hr: \{ channel: "/g) ?? []).length === 22,
+    n: WRITES.length === 22 && MINE.length === 24, reg: MINE.every((o) => REG.HR_OPS.includes(o)), action: MINE.every((o) => o.action === (o.kind === "read" ? "hr.settings.read" : "hr.settings.write") && o.tool.skill === "hr_settings"),
+    keys: MINE.every((o) => canon(o.hr.personKeys) === canon(["hr.employee.create"])), channel: (src.match(/^ {4}channel: "/gm) ?? []).length + (src.match(/hr: \{ channel: "/g) ?? []).length === 24,
     card: WRITES.every((o) => typeof o.hr.target === "function" && typeof o.hr.card === "function"), reason: MINE.every((o) => !("reason" in (o.input?.shape ?? {}))),
   }, `${WRITES.length}/${MINE.length}`);
   ck("S2", { money: MONEY.every((i) => op(i).hr.tier === 3 && op(i).hr.channel === "tool" && op(i).tool.risk === "DESTRUCTIVE" && typeof op(i).hr.basis === "function"), rest: WRITES.filter((o) => !MONEY.includes(o.id)).every((o) => o.hr.tier === 2 && o.hr.channel === "rest+tool"), kinds: MONEY.every((i) => PROPS.DESTRUCTIVE_KINDS.has(`hr.${i}`)) });
@@ -196,12 +197,18 @@ async function db(): Promise<void> {
   const tplText = (t: Any[]) => t.map((r) => `${r.key} | ${r.title} | ${r.dueDays}`).join("\n");
   const wide = { wideOnly: true };
   const uf = (u: string | null) => (u ? { unitId: u } : {});
+  /** the screen has one form for judging + alerts: the person changes some boxes, the rest is submitted as shown */
+  const attForm = async (s: string, patch: Any) => {
+    const v = { ...((await CLK.getAttendancePolicy({ tenantId: TA, systemId: s })) as Any), ...patch };
+    return act.saveAttendancePolicyAction(fd({ systemId: s, ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === true ? "on" : x === false ? undefined : (x ?? "")])) }));
+  };
   const CASES: Case[] = [
-    { op: "shifts.create", input: (u, q) => ({ name: `ค่ำ ${q}`, startMin: 960, endMin: 0, breakMin: 30, graceMin: 5, code: "N1", colour: "shift-3", sortOrder: 4, ...uf(u) }), screen: (s, _i, u, q) => act.createShiftAction(fd({ systemId: s, name: `ค่ำ ${q}`, start: "16:00", end: "00:00", breakMin: 30, graceMin: 5, code: "N1", colour: "shift-3", sortOrder: 4, ...uf(u) })), alt: { name: "อื่น", startMin: 600, endMin: 1200, breakMin: 45, graceMin: 9, code: "Z", colour: "shift-9", sortOrder: 8, unitId: u1, crossesMidnight: true } },
-    { op: "shifts.update", row: "shift", params: (id) => ({ shiftId: id }), input: (_u, q) => ({ name: `แก้ ${q}`, endMin: 1080, graceMin: 0, code: null }), screen: (s, id, _u, q) => act.updateShiftAction(fd({ systemId: s, id, name: `แก้ ${q}`, endMin: 1080, graceMin: 0, code: "" })), alt: { name: "อื่น", startMin: 600, endMin: 1200, breakMin: 45, graceMin: 9, code: "Z", colour: "shift-9", sortOrder: 8, unitId: u1, crossesMidnight: true } },
+    { op: "shifts.create", input: (u, q) => ({ name: `ค่ำ ${q}`, startMin: 960, endMin: 0, breakMin: 30, graceMin: 5, code: "N1", colour: "shift-3", sortOrder: 4, ...uf(u) }), screen: (s, _i, u, q) => act.createShiftAction(fd({ systemId: s, name: `ค่ำ ${q}`, start: "16:00", end: "00:00", breakMin: 30, graceMin: 5, code: "N1", colour: "shift-3", sortOrder: 4, ...uf(u) })), alt: { name: "อื่น", startMin: 600, endMin: 1200, breakMin: 45, graceMin: 9, code: "Z", colour: "shift-9", sortOrder: 8, unitId: u1, crossesMidnight: { value: true, $with: { endMin: 60 } } } },
+    { op: "shifts.update", row: "shift", params: (id) => ({ shiftId: id }), input: (_u, q) => ({ name: `แก้ ${q}`, colour: "shift-2", sortOrder: 3, code: null }), screen: (s, id, _u, q) => act.updateShiftAction(fd({ systemId: s, id, name: `แก้ ${q}`, colour: "shift-2", sortOrder: 3, code: "" })), alt: { name: "อื่น", code: "Z", colour: "shift-9", sortOrder: 8 } },
+    { op: "shifts.setTimes", row: "shift", params: (id) => ({ shiftId: id }), input: () => ({ endMin: 1080, graceMin: 0 }), screen: (s, id) => act.updateShiftAction(fd({ systemId: s, id, endMin: 1080, graceMin: 0 })), alt: { startMin: 600, endMin: 1200, breakMin: 45, graceMin: 9, crossesMidnight: { value: true, $with: { endMin: 60 } } } },
     { op: "shifts.archive", row: "shift", params: (id) => ({ shiftId: id }), input: () => ({}), screen: (s, id) => act.archiveShiftAction(fd({ systemId: s, id })), alt: {} },
     { op: "leavePolicies.create", input: (u, q) => ({ name: `ลาบวช ${q}`, category: "OTHER", paid: false, quotaDays: 15.5, carryMaxDays: 2, carryExpiresMonthDay: "03-31", minServiceDays: 90, allowHalfDay: false, firstYearProrata: true, attachmentAfterDays: 2, yearStartMonth: 4, ...uf(u) }), screen: (s, _i, u, q) => act.createLeavePolicyAction(fd({ systemId: s, name: `ลาบวช ${q}`, category: "OTHER", paid: "false", quotaDays: "15.5", carryMaxDays: "2", carryExpiresMonthDay: "03-31", minServiceDays: "90", allowHalfDay: "false", firstYearProrata: "on", attachmentAfterDays: "2", yearStartMonth: "4", ...uf(u) })), alt: { name: "อื่น", category: "SICK", paid: true, quotaDays: 20, carryMaxDays: 1, carryExpiresMonthDay: "06-30", minServiceDays: 30, allowHalfDay: true, firstYearProrata: false, attachmentAfterDays: 7, yearStartMonth: 9, unitId: u1 } },
-    { op: "leavePolicies.update", row: "policy", params: (id) => ({ policyId: id }), input: (_u, q) => ({ name: `ลาแก้ ${q}`, quotaDays: 12, carryMaxDays: 3.5, attachmentAfterDays: null }), screen: (s, id, _u, q) => act.updateLeavePolicyAction(fd({ systemId: s, id, name: `ลาแก้ ${q}`, quotaDays: "12", carryMaxDays: "3.5", attachmentAfterDays: "" })), alt: { name: "อื่น", category: "SICK", quotaDays: 20, carryMaxDays: 1, carryExpiresMonthDay: "06-30", minServiceDays: 30, allowHalfDay: false, firstYearProrata: true, attachmentAfterDays: 7, yearStartMonth: 9, unitId: u1 } },
+    { op: "leavePolicies.update", row: "policy", params: (id) => ({ policyId: id }), input: (_u, q) => ({ name: `ลาแก้ ${q}`, quotaDays: 12, carryMaxDays: 3.5, attachmentAfterDays: null }), screen: (s, id, _u, q) => act.updateLeavePolicyAction(fd({ systemId: s, id, name: `ลาแก้ ${q}`, quotaDays: "12", carryMaxDays: "3.5", attachmentAfterDays: "" })), alt: { name: "อื่น", category: "SICK", quotaDays: 20, carryMaxDays: 1, carryExpiresMonthDay: "06-30", minServiceDays: 30, allowHalfDay: false, firstYearProrata: true, attachmentAfterDays: 7, yearStartMonth: 9 } },
     { op: "leavePolicies.setPaid", row: "policy", params: (id) => ({ policyId: id }), input: () => ({ paid: false }), screen: (s, id) => act.updateLeavePolicyAction(fd({ systemId: s, id, paid: "false" })), alt: { paid: true } },
     { op: "leavePolicies.archive", row: "policy", params: (id) => ({ policyId: id }), input: () => ({}), screen: (s, id) => act.archiveLeavePolicyAction(fd({ systemId: s, id })), alt: {} },
     { op: "leavePolicies.addPreset", ...wide, before: (s) => P.hrLeavePolicy.deleteMany({ where: { systemId: s, name: { contains: "ทหาร" } } }), input: () => ({ key: "military", quotaDays: 45, minServiceDays: 10, attachmentAfterDays: 1 }), screen: (s) => act.addLeavePresetAction(fd({ systemId: s, preset: "military", name: "ลารับราชการทหาร", quotaDays: "45", paid: "true", minServiceDays: "10", attachmentAfterDays: "1" })), alt: { key: "paternity", name: "ลาทหารเกณฑ์", quotaDays: null, paid: false, minServiceDays: 3, attachmentAfterDays: null } },
@@ -209,9 +216,10 @@ async function db(): Promise<void> {
     { op: "holidays.update", row: "holiday", params: (id) => ({ holidayId: id }), input: (_u, q) => ({ name: `เลื่อน ${q}`, kind: "PUBLIC", shopOpen: true }), screen: (s, id, _u, q) => act.upsertHolidayAction(fd({ systemId: s, id, name: `เลื่อน ${q}`, kind: "PUBLIC", shopOpen: "on" })), alt: { date: "2031-12-25", name: "อื่น", kind: "SHOP", shopOpen: false, unitId: u1 } },
     { op: "holidays.delete", row: "holiday", params: (id) => ({ holidayId: id }), input: () => ({}), screen: (s, id) => act.deleteHolidayAction(fd({ systemId: s, id })), alt: {} },
     { op: "holidays.applyPreset", ...wide, input: () => ({ year: 2569 }), screen: (s) => act.applyHolidayPresetAction(fd({ systemId: s, year: 2569 })), alt: { year: 2570 } },
-    { op: "clockSites.put", params: (_i, u) => ({ unitId: u ?? "all" }), input: () => ({ mobileEnabled: false, gpsRequired: true, centerLat: LAT, centerLng: LNG, radiusM: 200, minAccuracyM: 80 }), screen: (s, _i, u) => act.saveClockSiteAction(fd({ systemId: s, gpsRequired: "on", centerLat: LAT, centerLng: LNG, radiusM: 200, minAccuracyM: 80, ...uf(u) })), alt: { mobileEnabled: null, gpsRequired: false, centerLat: 14.1, centerLng: 101.2, radiusM: 300, minAccuracyM: 90 } },
+    { op: "clockSites.put", params: (_i, u) => ({ unitId: u ?? "all" }), input: () => ({ mobileEnabled: false, gpsRequired: true, centerLat: LAT, centerLng: LNG, radiusM: 120, minAccuracyM: 80 }), screen: (s, _i, u) => act.saveClockSiteAction(fd({ systemId: s, gpsRequired: "on", centerLat: LAT, centerLng: LNG, radiusM: 120, minAccuracyM: 80, ...uf(u) })), alt: { mobileEnabled: null, gpsRequired: false, centerLat: 14.1, centerLng: 101.2, radiusM: 300, minAccuracyM: 90 } },
     { op: "clockPolicy.put", ...wide, input: () => ({ earlyInMin: 60, closeGraceMin: 300 }), screen: (s) => act.saveClockPolicyAction(fd({ systemId: s, earlyInMin: 60, closeGraceMin: 300 })), alt: { earlyInMin: 90, closeGraceMin: 120 } },
-    { op: "attendancePolicy.put", ...wide, input: () => ({ notInAlertMin: 20, absentAfterMin: 90, earlyOutGraceMin: 5, otStepMin: 30, flagEarlyOut: false, alertsOn: true, alertEmployee: true }), screen: (s) => act.saveAttendancePolicyAction(fd({ systemId: s, notInAlertMin: 20, absentAfterMin: 90, earlyOutGraceMin: 5, otStepMin: 30, alertsOn: "on", alertEmployee: "on" })), alt: { notInAlertMin: 25, absentAfterMin: null, earlyOutGraceMin: 8, otStepMin: 5, flagEarlyOut: true, alertsOn: false, alertEmployee: false } },
+    { op: "attendancePolicy.put", ...wide, input: () => ({ absentAfterMin: 90, earlyOutGraceMin: 5, otStepMin: 30, flagEarlyOut: false }), screen: (s) => attForm(s, { absentAfterMin: 90, earlyOutGraceMin: 5, otStepMin: 30, flagEarlyOut: false }), alt: { absentAfterMin: null, earlyOutGraceMin: 8, otStepMin: 5, flagEarlyOut: true } },
+    { op: "attendanceAlerts.put", ...wide, input: () => ({ notInAlertMin: 20, alertsOn: true, alertEmployee: true }), screen: (s) => attForm(s, { notInAlertMin: 20, alertsOn: true, alertEmployee: true }), alt: { notInAlertMin: 25, alertsOn: false, alertEmployee: false } },
     { op: "otPolicy.put", ...wide, input: () => ({ afterHours: 48, maxAheadDays: 14, otRoundMin: 15 }), screen: (s) => act.saveOtPolicyAction(fd({ systemId: s, afterHours: 48, maxAheadDays: 14, otRoundMin: 15 })), alt: { afterHours: 12, maxAheadDays: 20, otRoundMin: 30 } },
     { op: "laborSettings.put", ...wide, input: () => ({ targetTenths: 305, splhSatang: 65_000, minStaff: 2 }), screen: (s) => act.saveLaborSettingsAction(fd({ systemId: s, targetPct: "30.5", splhBaht: "650", minStaff: "2" })), alt: { targetTenths: 250, splhSatang: null, minStaff: 3 } },
     { op: "lifecyclePolicy.put", ...wide, input: () => ({ probationLeadDays: 20, assignTo: "OWNER", kanban: { enabled: true, boardId: kb.id }, onboardingTemplate: TPL, autoRevokePin: true }), screen: (s) => act.saveLifecyclePolicyAction(fd({ systemId: s, probationLeadDays: 20, contractLeadDays: 30, assignTo: "OWNER", kanbanEnabled: "on", boardId: kb.id, autoRevokePin: "on", revokeAppAccess: "on", onboardingTemplate: tplText(TPL), offboardingTemplate: tplText(LIFE.OFFBOARDING_TEMPLATE) })), alt: { probationLeadDays: 7, contractLeadDays: 60, assignTo: "UNIT_MANAGER", kanban: { enabled: false, boardId: kb.id }, onboardingTemplate: TPL.slice(1), autoRevokePin: false, revokeAppAccess: false, offboardingTemplate: TPO } },
@@ -358,11 +366,16 @@ async function db(): Promise<void> {
     const o1 = await rest(K.other, "PATCH", `/shifts/${own}`, { name: "แย่ง" });
     await P.hrShift.delete({ where: { id: own } });
     ck("R1", { scope: bad.length === 0, other: o1.code === "404:not_found", none: s0 === canon(await state(A)) && x0 === canon(await state(X)) }, `${o1.code} ${bad.slice(0, 5).join(" ")}`);
-    const pol = await polOf(A, null, `เงิน ${tag}`);
+    const rows: Record<string, string> = { shift: await shiftOf(A, null, `เงิน ${tag}`), policy: await polOf(A, null, `เงิน ${tag}`), holiday: await holOf(A, null, "2030-09-09") };
     const s1 = canon(await state(A));
-    const rs = [await rest(K.admin, "PUT", `/leave-policies/${pol}/paid`, { paid: false }), await rest(K.admin, "PATCH", "/settings/ot", { otRoundMin: 30 }), await rest(K.admin, "PUT", "/settings/normal-minutes", { normalMinutesPerDay: 400 })];
-    const viaUpdate = await rest(K.admin, "PATCH", `/leave-policies/${pol}`, { paid: false });
-    ck("R2", { code: rs.every((r) => r.code === "403:human_confirmation_required"), hint: rs.every((r, i) => String(r.body.error.hint).includes(op(MONEY[i]!).tool.name)), noPaid: viaUpdate.code === "422:validation", none: s1 === canon(await state(A)) }, rs.map((r) => r.code).join());
+    const rs = [] as Any[];
+    for (const id of MONEY) {
+      const c = CASES.find((y) => y.op === id)!;
+      rs.push({ id, r: await rest(K.admin, op(id).method, pathOf(op(id), c.params?.(rows[c.row ?? ""] ?? "", null) ?? {}), c.input(null, "ง")) });
+    }
+    // the same fields through the direct twin of the op are unknown fields, not a side door
+    const side = [await rest(K.admin, "PATCH", `/shifts/${rows.shift}`, { graceMin: 240 }), await rest(K.admin, "PATCH", `/shifts/${rows.shift}`, { endMin: 1080 }), await rest(K.admin, "PATCH", "/settings/attendance/alerts", { flagEarlyOut: false })];
+    ck("R2", { code: rs.every((x) => x.r.code === "403:human_confirmation_required"), hint: rs.every((x) => String(x.r.body.error.hint).includes(op(x.id).tool.name)), side: side.every((r) => r.code === "422:validation"), none: s1 === canon(await state(A)) }, `${rs.map((x) => `${x.id} ${x.r.code}`).join()} ${side.map((r) => r.code)}`);
   }
   // ── N1 ──
   {
@@ -379,9 +392,9 @@ async function db(): Promise<void> {
       if (new Set(rs).size > 1 || (rs[0] && !rs[0].includes('"not_found"'))) bad.push(`${c.op}:rest ${rs[0]}`);
       if (new Set(ts).size !== 1 || !isErr(J(ts[0]))) bad.push(`${c.op}:tool ${ts[0]}`);
     }
-    const f = [await rest(K.admin, "POST", "/shifts", { name: "ก", startMin: 1, endMin: 9, unitId: uB }), await rest(K.admin, "POST", "/shifts", { name: "ก", startMin: 1, endMin: 9, unitId: RAND }), await rest(K.admin, "PATCH", `/settings/mobile-clock-sites/${uB}`, { radiusM: 100 }), await rest(K.admin, "PUT", "/settings/line", { ...LINE, unitId: uB })];
+    const f = [await rest(K.admin, "POST", "/shifts", { name: "ก", startMin: 1, endMin: 9, unitId: uB }), await rest(K.admin, "POST", "/shifts", { name: "ก", startMin: 1, endMin: 9, unitId: RAND }), await rest(K.admin, "PATCH", `/settings/clock-sites/${uB}`, { radiusM: 100 }), await rest(K.admin, "PUT", "/settings/line", { ...LINE, unitId: uB })];
     const ft = await tool(W.owner, "hr_shifts_create", { name: "ก", startMin: 1, endMin: 9, unitId: uB });
-    ck("N1", { rows: bad.length === 0, unit: f.slice(0, 3).every((r) => r.code === "404:not_found") && f[3]!.st >= 400, bytes: canon(f[0]!.body.error) === canon(f[1]!.body.error), tool: isErr(ft) }, `${f.map((r) => r.code)} ${bad.slice(0, 3).join(" | ")}`);
+    ck("N1", { rows: bad.length === 0, unit: f.every((r) => r.code === "404:not_found"), bytes: canon(f[0]!.body.error) === canon(f[1]!.body.error), tool: isErr(ft) }, `${f.map((r) => r.code)} ${bad.slice(0, 3).join(" | ")}`);
   }
   // ── C1 C2 ──
   {
@@ -404,7 +417,7 @@ async function db(): Promise<void> {
       const byKey = await tool(K.admin, toolName(c), base);
       const full = String((await prop(byKey.proposalId))?.summary);
       cards.push(full);
-      if (!full.startsWith(o.label) || (o.hr.basis && c.op !== "holidays.applyPreset" && Object.keys(c.input(null, q)).length && !/→|เท่าเดิม/.test(full)) || JSON.stringify(byKey).includes("→")) bad.push(`${c.op}: ${full} / ${JSON.stringify(byKey)}`);
+      if (!full.startsWith(o.label) || (o.hr.basis && !/^(holidays\.applyPreset|\w+\.create)$/.test(c.op) && Object.keys(c.input(null, q)).length && !/→|เท่าเดิม/.test(full)) || JSON.stringify(byKey).includes("→")) bad.push(`${c.op}: ${full} / ${JSON.stringify(byKey)}`);
     }
     ck("C1", { ok: bad.length === 0, n: fields > 70 }, `${fields} fields · ${bad.slice(0, 5).join(" | ")}`);
     const long = Array.from({ length: 20 }, (_, i) => ({ key: `k${i}`, title: `รายการยาวมากสำหรับทดสอบการ์ดยืนยัน ${i} ${"ก".repeat(40)}`, dueDays: i }));
@@ -413,7 +426,7 @@ async function db(): Promise<void> {
     await P.hrClockSite.create({ data: { tenantId: TA, systemId: A, unitId: null, centerLat: LAT, centerLng: LNG } }).catch(() => P.hrClockSite.updateMany({ where: { systemId: A, unitId: null }, data: { centerLat: LAT, centerLng: LNG } }));
     const mv = await tool(K.admin, "hr_clock_sites_update", { unitId: "all", centerLat: LAT + 0.01, centerLng: LNG });
     const ms = String((await prop(mv.proposalId))?.summary);
-    ck("C2", { long: isErr(l) && /แบ่งเสนอ/.test(l.error), rest: lr.st === 200, move: /ย้ายจากตำแหน่งที่ตั้งไว้/.test(ms) && !ms.includes(String(LAT)) && ms.includes(String(LAT + 0.01)) }, `${JSON.stringify(l)} ${lr.code} ${ms}`);
+    ck("C2", { long: isErr(l) && /แบ่งเสนอ/.test(l.error), rest: lr.st === 200, move: /ตำแหน่งที่ตั้งไว้แล้ว → /.test(ms) && !ms.includes(String(LAT)) && ms.includes(String(LAT + 0.01)) }, `${JSON.stringify(l)} ${lr.code} ${ms}`);
     if (process.env.QC_SHOW_CARDS) console.log(cards.join("\n\n"));
     await wipe(A);
   }
@@ -430,18 +443,10 @@ async function db(): Promise<void> {
       ["POST", "/shifts", { name: "ผิด", startMin: 480, endMin: 480 }, "422:unprocessable"],
       ["PATCH", `/shifts/${s}`, {}, "422:validation"],
       ["PATCH", `/shifts/${s}`, { name: "x", tenantId: TB }, "422:validation"],
-      ["POST", "/leave-policies", { name: "ลากิจ", category: "OTHER" }, "409:duplicate"],
-      ["POST", "/leave-policies", { name: "ลาอื่น", category: "OTHER", allowHours: true }, "422:validation"],
-      ["PATCH", `/leave-policies/${pol}`, { quotaDays: 2, carryMaxDays: 5 }, "422:unprocessable"],
-      ["PATCH", `/leave-policies/${pol}`, { yearStartMonth: 5 }, "409:state_conflict"],
       ["POST", "/leave-policies/presets", { key: "personal" }, "409:duplicate"],
       ["POST", "/leave-policies/presets", { key: "childcare" }, "422:unprocessable"],
-      ["POST", "/holidays", { date: "2030-05-05", name: "ซ้ำ" }, "409:duplicate"],
-      ["POST", "/holidays", { date: "2030-02-30", name: "ไม่มีวัน" }, "422:validation"],
-      ["POST", "/holidays/preset", { year: 2040 }, "422:unprocessable"],
-      ["PATCH", "/settings/mobile-clock-sites/all", { centerLat: 13 }, "422:validation"],
-      ["PATCH", "/settings/time-clock", { earlyInMin: 999 }, "422:validation"],
-      ["PUT", "/settings/labor", { targetTenths: 280, splhSatang: 10_050, minStaff: 1 }, "422:validation"],
+      ["PATCH", "/settings/clock-sites/all", { centerLat: 13 }, "422:validation"],
+            ["PUT", "/settings/labor", { targetTenths: 280, splhSatang: 10_050, minStaff: 1 }, "422:validation"],
       ["PUT", "/settings/line", { enabled: true }, "422:validation"],
       ["PATCH", "/settings/lifecycle", { kanban: { enabled: true, boardId: RAND } }, "422:unprocessable"],
       ["PATCH", "/settings/lifecycle", { onboardingTemplate: [TPL[0], TPL[0]] }, "422:validation"],
@@ -450,6 +455,26 @@ async function db(): Promise<void> {
     for (const [m, p, b, w] of want) {
       const r = await rest(K.admin, m, p, b);
       if (r.code !== w || !/[ก-๙]/.test(String(r.body.error?.message_th))) bad.push(`${m} ${p} ${JSON.stringify(b).slice(0, 60)}: ${r.code} ${r.body.error?.message_th ?? JSON.stringify(r.body).slice(0, 80)}`);
+    }
+    // tool-only ops: refused while proposing, or by the service at confirm (FAILED) — with the reason, never written
+    const X5 = ((await import("@/lib/modules/hr/settings")) as Any).SETTINGS_TEXT;
+    const viaTool: [string, Any, string | null][] = [
+      ["hr_leave_policies_create", { name: "ลากิจ", category: "OTHER" }, X5.policyDup],
+      ["hr_leave_policies_create", { name: "ลาอื่น", category: "OTHER", allowHours: true }, null],
+      ["hr_leave_policies_update", { policyId: pol, quotaDays: 2, carryMaxDays: 5 }, X5.carryMaxDays],
+      ["hr_leave_policies_update", { policyId: pol, yearStartMonth: 5 }, X5.yearStartLocked],
+      ["hr_holidays_create", { date: "2030-05-05", name: "ซ้ำ" }, X5.holidayDup],
+      ["hr_holidays_create", { date: "2030-02-30", name: "ไม่มีวัน" }, null],
+      ["hr_holidays_apply_preset", { year: 2040 }, ""],
+      ["hr_clock_policy_update", { earlyInMin: 999 }, null],
+      ["hr_shifts_set_times", { shiftId: s, startMin: 600, endMin: 600 }, ""],
+    ];
+    for (const [t, a, th] of viaTool) {
+      const p = await tool(W.owner, t, a);
+      const c = p.proposalId ? await confirm(W.owner, p.proposalId) : null;
+      const said = c ? String(c.note) : String(p.error);
+      const good = c ? !c.ok && (await prop(p.proposalId)).status === "FAILED" : isErr(p);
+      if (!good || (th === null && c) || (th && !said.includes(th)) || !/[ก-๙]/.test(said)) bad.push(`${t} ${JSON.stringify(a).slice(0, 60)}: ${JSON.stringify(c ?? p).slice(0, 160)}`);
     }
     ck("F1", { codes: bad.length === 0, none: s0 === canon(await state(A)) }, bad.slice(0, 5).join(" | "));
     const ps = [await tool(W.owner, "hr_shifts_create", { name: "บ่าย", startMin: 720, endMin: 1200 }), await tool(W.owner, "hr_leave_policies_create", { name: "ลาบวช", category: "OTHER" }), await tool(W.owner, "hr_holidays_create", { date: "2030-06-06", name: "หยุด" }), await tool(W.owner, "hr_leave_policies_add_preset", { key: "sick" })];
@@ -460,7 +485,7 @@ async function db(): Promise<void> {
     const s1 = canon(await state(A));
     const rs = [] as Any[];
     for (const p of ps) rs.push({ ...(await confirm(W.owner, p.proposalId)), st: (await prop(p.proposalId)).status });
-    ck("F2", { failed: rs.every((r) => !r.ok && r.st === "FAILED"), text: rs.every((r) => /อยู่แล้ว/.test(r.note)), none: s1 === canon(await state(A)) }, JSON.stringify(rs).slice(0, 500));
+    ck("F2", { failed: rs.every((r) => !r.ok && r.st === "FAILED"), text: rs.every((r, i) => (i === 1 || i === 2 ? String(r.note).includes(T.stale) : /อยู่แล้ว/.test(r.note))), none: s1 === canon(await state(A)) }, JSON.stringify(rs).slice(0, 500));
     await P.hrLeave.deleteMany({ where: { systemId: A } });
     await P.hrEmployee.deleteMany({ where: { systemId: A } });
     await wipe(A);
@@ -474,7 +499,9 @@ async function db(): Promise<void> {
       await wipe(A);
       const [ia] = await prep(c, null, q);
       const p = await tool(K.admin, toolName(c), { ...(c.params?.(ia, null) ?? {}), ...c.input(null, q) });
-      if (c.row === "shift") await P.hrShift.update({ where: { id: ia }, data: { breakMin: 11 } });
+      if (c.op === "leavePolicies.create") await polOf(A, u1, "บวชของสาขา").then((id) => P.hrLeavePolicy.update({ where: { id }, data: { category: "OTHER" } }));
+      else if (c.op === "holidays.create") await holOf(A, u1, c.input(null, q).date);
+      else if (c.row === "shift") await P.hrShift.update({ where: { id: ia }, data: { breakMin: 11 } });
       else if (c.row === "policy") await P.hrLeavePolicy.update({ where: { id: ia }, data: { minServiceDays: 11 } });
       else if (c.row === "holiday") await P.hrHoliday.update({ where: { id: ia }, data: { name: "เปลี่ยนแล้ว" } });
       else if (c.op === "holidays.applyPreset") await holOf(A, null, "2026-01-01");
@@ -491,12 +518,12 @@ async function db(): Promise<void> {
     const p = await tool(W.owner, "hr_holidays_delete", { holidayId: h });
     await P.hrHoliday.delete({ where: { id: h } });
     const g = await confirm(W.owner, p.proposalId);
-    ck("B1", { stale: bad.length === 0, n: cnt === WRITES.length - 4, gone: !g.ok && (await prop(p.proposalId)).status === "FAILED" }, `${cnt} ${bad.slice(0, 4).join(" | ")} ${g.note}`);
+    ck("B1", { stale: bad.length === 0, n: cnt === WRITES.length - 2, gone: !g.ok && (await prop(p.proposalId)).status === "FAILED" }, `${cnt} ${bad.slice(0, 4).join(" | ")} ${g.note}`);
     await wipe(A);
   }
   // ── P1 A1 ──
   {
-    const path = `/settings/mobile-clock-sites/${u1}`;
+    const path = `/settings/clock-sites/${u1}`;
     const place = { centerLat: LAT, centerLng: LNG };
     const r1 = await rest(K.admin, "PATCH", path, { mobileEnabled: true, ...place });
     const t1 = await tool(W.owner, "hr_clock_sites_update", { unitId: u1, mobileEnabled: true, ...place });
@@ -513,13 +540,14 @@ async function db(): Promise<void> {
     const a = await rest(K.admin, "POST", "/shifts", { name: `ตรวจประวัติ ${tag}`, startMin: 60, endMin: 120 });
     const p = await tool(W.keyAll, "hr_shifts_archive", { shiftId: a.body.data.id });
     const arch = await confirm(W.keyAll, p.proposalId);
-    const c = await rest(K.admin, "PATCH", path, { centerLat: LAT + 0.02, centerLng: LNG });
+    const c0 = await rest(K.admin, "PATCH", path, { centerLat: LAT + 0.02, centerLng: LNG }); // moving a place already set = a person confirms
+    const c = await rest(K.admin, "PATCH", path, { radiusM: 90 });
     const au = (await P.auditLog.findMany({ where: { tenantId: TA, createdAt: { gt: t0 } } })) as Any[];
     const by = (x: string) => au.filter((r) => r.action === x);
     ck("A1", {
       svc: by("hr.settings.shift.create").length === 1 && by("hr.settings.shift.create")[0].actorId === U.owner.id && by("hr.settings.shift.archive")[0]?.actorId === W.keyAll.id,
       api: by("hr.api.shifts.create")[0]?.actorType === "API_KEY" && by("hr.api.shifts.create")[0]?.targetId === a.body.data.id && by("hr.api.shifts.archive")[0]?.actorId === W.keyAll.id && by("hr.api.shifts.archive")[0]?.after?.proposalId === p.proposalId,
-      site: c.st === 200 && by("hr.api.clockSites.put").length === 1, clean: !JSON.stringify(au).includes("ตรวจประวัติ") && !JSON.stringify(au).includes("13.47"),
+      site: c0.code === "403:human_confirmation_required" && c.st === 200 && by("hr.api.clockSites.put").length === 1, clean: !JSON.stringify(au).includes("ตรวจประวัติ") && !JSON.stringify(au).includes("13.47"),
     }, `${JSON.stringify([p, arch])} ${JSON.stringify(au.map((r) => [r.action, r.actorType, r.targetType]))}`.slice(0, 700));
     await wipe(A);
   }
@@ -544,7 +572,7 @@ async function db(): Promise<void> {
     const before = canon((await P.appSystem.findFirst({ where: { id: A } })).settings);
     const ok = await confirm(W.owner, w.structuredContent?.proposalId);
     const after = (await P.appSystem.findFirst({ where: { id: A } })).settings as Any;
-    ck("M1", { all: mine.length === 22, ro: ro === srt(["hr_leave_presets_list", "hr_lifecycle_boards_list"]), none: !l2.some((t) => names.includes(t.name)), presets: pr.structuredContent?.rows?.length === 9 && pr.structuredContent.rows[0].name === "ลาป่วย", boards: bo.structuredContent?.rows?.some((r: Any) => r.id === kb.id), pending: w.structuredContent?.pendingConfirmation === true && before === "{}", applied: ok.ok && after.hrClock?.earlyInMin === 45 }, `${mine.length} ${ro} ${JSON.stringify([pr.isError, bo, w]).slice(0, 400)}`);
+    ck("M1", { all: mine.length === 24, ro: ro === srt(["hr_leave_presets_list", "hr_lifecycle_boards_list"]), none: !l2.some((t) => names.includes(t.name)), presets: pr.structuredContent?.rows?.length === 9 && pr.structuredContent.rows[0].name === "ลาป่วย", boards: bo.structuredContent?.rows?.some((r: Any) => r.id === kb.id), pending: w.structuredContent?.pendingConfirmation === true && before === "{}", applied: ok.ok && after.hrClock?.earlyInMin === 45 }, `${mine.length} ${ro} ${JSON.stringify([pr.isError, bo, w]).slice(0, 400)}`);
   }
   // ── Z0 ──
   {
