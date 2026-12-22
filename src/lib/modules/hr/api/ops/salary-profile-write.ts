@@ -26,6 +26,7 @@ function profileLines(i: Record<string, unknown>, p: SalaryProfileNow): HrCardLi
     row("otHourlyRateSatang", "อัตรา OT", otTh(p.otHourlyRateSatang), otTh(i.otHourlyRateSatang as number | null)),
     ...pay,
     ...(p.draftPeriods.length ? [info(`รอบร่างงวด ${p.draftPeriods.join(", ")} มีคนนี้อยู่ — ต้องคำนวณใหม่จึงใช้ค่านี้`)] : []),
+    ...(i.baseSalarySatang === 0 ? [info("ระวัง: เงินเดือนฐาน 0 บาท — รอบของเครื่องคิดรุ่น 2 จะสร้างไม่ได้ทั้งร้านจนกว่าจะตั้งเงินเดือนคนนี้")] : []),
     info("รอบที่อนุมัติหรือจ่ายแล้วไม่เปลี่ยน"),
   ];
 }
@@ -45,6 +46,7 @@ const salaryProfilePut = defineHrOp({
     personKeys: ["hr.payroll.create"],
     personGate: payView,
     params: { employeeId: { description: "Employee id (from hr_employees_list)." } },
+    ownTh: async (c) => { const p = await now(c); return p.ok && p.isViewer ? "นี่คือเงินเดือนของผู้กดยืนยันเอง" : null; },
     target: async (c) => {
       const p = await now(c);
       if (p.ok && p.ended && c.actor.kind === "user") return { ok: false, gone: true }; // พ้นสภาพหลังเสนอ = ล้มครั้งเดียว · ตอนเสนอ = card บอกเหตุผล
@@ -65,6 +67,9 @@ const salaryProfilePut = defineHrOp({
     expect: ["version"],
     doneTh: (d) => ((d as { created?: boolean }).created ? "ตั้งเงินเดือนแล้ว" : "แก้เงินเดือนแล้ว — รอบที่ยังเป็นร่างต้องคำนวณใหม่"),
   },
+  // ประวัติของพนักงานคนนั้นต้องบอกว่าใครแก้เงินเดือนและแก้ช่องไหน (ไม่มียอดเงิน) — FIX-4
+  auditTarget: ({ params }) => ({ targetType: "HrEmployee", targetId: params.employeeId ?? "" }),
+  auditExtra: ({ data }) => ({ changed: (data as { changed?: string[] } | null)?.changed ?? [] }),
   test: "qc-hr-api-7",
   input: z
     .object({
@@ -79,9 +84,14 @@ const salaryProfilePut = defineHrOp({
   async handler({ actor, params, input }) {
     const e = hrExpected<{ version: string; exists: boolean }>(actor);
     const employeeId = params.employeeId ?? "";
-    const r = await setSalaryProfileAs(ctxOf(actor), await hrOpViewer(actor), { employeeId, ...input }, { expect: { version: e.version } });
+    const viewer = await hrOpViewer(actor);
+    // ค่าเดิมอ่านก่อนเขียน · บริการเทียบ version ใต้ล็อก ⇒ ถ้าเขียนผ่าน ค่านี้คือค่าเดิมจริง
+    const was = await salaryProfileNowAs(ctxOf(actor), viewer, { employeeId });
+    must(was);
+    const r = await setSalaryProfileAs(ctxOf(actor), viewer, { employeeId, ...input }, { expect: { version: e.version } });
     must(r); // ทุกคำปฏิเสธของตัวห่อนี้เกิดก่อนเขียน/ย้อนทั้งธุรกรรม
-    return serializeSalarySaved(r.employeeId, e.exists);
+    const sent = input as Record<string, unknown>;
+    return serializeSalarySaved(r.employeeId, e.exists, Object.keys(sent).filter((k) => sent[k] !== undefined && (!e.exists || sent[k] !== (was as unknown as Record<string, unknown>)[k])));
   },
 });
 

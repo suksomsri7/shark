@@ -61,6 +61,8 @@ export type HrOpMeta = {
   card?: (input: Record<string, unknown>, c: HrTargetCtx) => readonly HrCardLine[] | Promise<readonly HrCardLine[]>;
   /** ข้อเสนอ (บังคับใน Tier 3): ข้อมูลที่ใช้ตัดสินใจ — ตอนยืนยันไม่ตรงกับตอนเสนอ = ข้อมูลเปลี่ยน ไม่เขียนอะไร */
   basis?: (c: HrTargetCtx) => Promise<HrBasis>;
+  /** เรื่องเงินของ **คนกดยืนยัน** เอง (มีเงินเดือนในรอบ/เป็นเงินเดือนตัวเอง) — การ์ดทำตอนเสนอในสายตาผู้เสนอ (คีย์/คนอื่น) จึงไม่รู้ · คืนบรรทัดไทย หรือ null (HRAPI-78 · NOTE 5) */
+  ownTh?: (c: HrTargetCtx) => Promise<string | null>;
   /** ชื่อค่าใน `basis` ที่ handler ต้องหยิบด้วย `hrExpected(actor)` ส่งให้บริการเทียบในธุรกรรมเดียวกับการเขียน (บังคับกับอนุมัติ/จ่าย/กลับรายการ) */
   expect?: readonly string[];
   /** ข้อความไทยเมื่อยืนยันแล้วทำสำเร็จ (ไม่ระบุ = "<label>เรียบร้อยแล้ว") — ฟังก์ชัน = จากผลดิบของ handler (เช่น "อนุมัติแล้ว แต่ยังไม่ลงบัญชี") */

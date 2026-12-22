@@ -12,14 +12,14 @@ import { hrForbidden, hrNotFound, hrResultRefusal } from "../http-errors";
 import { allBranches, assertNearPeriod, bahtTh, defineHrOp, gates, HR_DAY, HR_MONTH, line, payView, type HrApiOp, type HrTargetCtx } from "../op";
 import {
   approvePostingLine, assertPostable, assertYear, dayTh, engineTh, factsAfter, hoursLines, info, isPerson, must, NOT_A_TRANSFER, payBasis, payLines, payPlan, periodTh, refuse, RUN_EXPECT, runBasis, runExpect, runFactsOf, runLines, runTarget,
-  runWarnings, some, targetOf, TAX_YEAR_FIELD, totalsTh, v1YearLines, yearTh,
+  ownRunTh, runWarnings, some, targetOf, TAX_YEAR_FIELD, totalsTh, v1YearLines, yearTh,
 } from "../payroll-card";
 import { ctxOf } from "../read-scope";
 import { serializeAttSync, serializeFinalized, serializeRunResult, type RunResult } from "../serialize-payroll-write";
 import { attendanceDeductionPreview, canSyncAttendancePay, syncAttendanceDeductions } from "../../attendance-pay";
 import { ATT_TEXT } from "../../attendance-pay-rules";
 import { LAW_MSG, lawDayOf, loadLawSet } from "../../law";
-import { approveNegativeNetText, PAY_TYPE_NOT_SUPPORTED_TH, PAY_YEAR_TEXT, previewPayrollRunV2, RUN2_REVERSE_TEXT, RUN2_TEXT } from "../../payroll";
+import { approveNegativeNetText, PAY_TYPE_NOT_SUPPORTED_TH, PAY_YEAR_TEXT, payrollCreateRefusal, previewPayrollRunV2, RUN2_REVERSE_TEXT, RUN2_TEXT } from "../../payroll";
 import {
   approvePayrollRunAs, createPayrollRunAs, deleteDraftPayrollRunAs, payPayrollRunAs, payrollHoursFactsAs, payrollPeriodFactsAs, recomputePayrollRunAs, reversePayrollRunAs, type PayrollPeriodFacts, type PayrollRunFacts,
 } from "../../payroll-gated";
@@ -37,6 +37,8 @@ const ID = z.string().min(1).max(64);
 const EMPTY = z.object({}).strict();
 const D = { kind: "write", tier: 3 } as const;
 const done = (d: unknown): RunResult => d as RunResult;
+/** แถวประวัติของ op ชี้ที่รอบ — เปิดประวัติของรอบแล้วเห็นคนกดที่มาทางผู้ช่วยด้วย */
+const RUN_AUDIT = ({ params }: { params: Record<string, string> }) => ({ targetType: "HrPayrollRun", targetId: params.runId ?? "" });
 const noteTh = (d: unknown, fallback: string): string => `${done(d).note ?? fallback}`;
 const sumTh = (d: unknown): string => (done(d).employeeCount === null ? "" : totalsTh({ count: done(d).employeeCount!, netSatang: done(d).netSatang! }));
 
@@ -76,7 +78,10 @@ const runsCreate = defineHrOp({
       if (f.liveRun) refuse("DUPLICATE", `มีรอบจ่ายงวด ${String(i.period)} อยู่แล้ว — ลบหรือเลือกงวดอื่น`);
       if (!f.people) refuse("NO_MEMBERS", "ไม่มีพนักงานที่ตั้งเงินเดือนไว้และทำงานในงวดนี้ — ตั้งเงินเดือนก่อนสร้างรอบ");
       if (f.nonMonthly) refuse("VARIABLE_PAY", f.engine === 1 ? PAY_TYPE_NOT_SUPPORTED_TH : RUN2_TEXT.variablePay);
+      if (f.engine === 2 && f.zeroBase) refuse("VARIABLE_PAY", `${RUN2_TEXT.variablePay} (มี ${f.zeroBase} คนที่เงินเดือนฐานเป็น 0)`);
       const day = String(i.payDate);
+      const no = await payrollCreateRefusal(c.ctx, String(i.period), day);
+      if (no) refuse(no.code, no.reason);
       if (f.engine === 2) {
         const law = await loadLawSet(lawDayOf(new Date(`${day}T12:00:00+07:00`)));
         if (!law.ok) refuse(law.code, LAW_MSG[law.code]);
@@ -101,14 +106,23 @@ const runsCreate = defineHrOp({
     },
     doneTh: (d) => `สร้างร่างรอบจ่ายแล้ว${fullTh(d)} — ตรวจยอดก่อนอนุมัติ ยังไม่จ่ายและยังไม่ลงบัญชี`,
   },
+  auditTarget: ({ data }) => { const id = done(data)?.runId; return id ? { targetType: "HrPayrollRun", targetId: id } : null; },
   test: TEST,
   input: z.object({ period: HR_MONTH.describe("Payroll period, YYYY-MM."), payDate: HR_DAY.describe("Planned pay date, YYYY-MM-DD (within one year of the period). Its year is the tax year.") }).strict(),
   async handler({ actor, input }) {
     const r = await createPayrollRunAs(ctxOf(actor), await hrOpViewer(actor), { periodKey: input.period, payDate: input.payDate });
-    must(r); // ปฏิเสธ = ไม่มีแถวรอบ/ไม่ผูกรายการ (รุ่น 2: ชั่วโมงทำงานที่ดึงก่อนคิดคงอยู่ — เหมือนหน้าจอ)
+    refusedAfterPull(r, "ยังไม่ได้สร้างรอบ แต่ระบบดึงชั่วโมงทำงานของงวดใหม่ไปแล้ว");
+    must(r); // ปฏิเสธ = ไม่มีแถวรอบ/ไม่ผูกรายการ
     return serializeRunResult(r.runId, await factsAfter(actor, r.runId), { totals: true });
   },
 });
+
+/** คำปฏิเสธที่เกิดก่อนดึงชั่วโมงทำงาน (รุ่น 2) — นอกนี้ชั่วโมงทำงานถูกเขียนไปแล้ว ⇒ ห้ามบอกว่า "ยังไม่ได้เขียนอะไร" (NOTE 7) */
+const BEFORE_PULL: ReadonlySet<string> = new Set(["NO", "PERIOD", "PAYDATE", "ENGINE_V1", "FORBIDDEN", "ACTOR_REQUIRED", "ALL_BRANCHES_REQUIRED", "NOT_FOUND", "NOT_FOUND_OR_PAY_SCOPE", "OTHER_BRANCH", "BRANCH_UNASSIGNED", "INVALID_INPUT", "REFUSED"]);
+function refusedAfterPull(r: { ok: boolean; code?: string; reason?: string }, tail: string): void {
+  if (r.ok || !r.code || BEFORE_PULL.has(r.code)) return;
+  throw hrResultRefusal({ ok: false, code: r.code, reason: `${r.reason ?? "ทำรายการไม่ได้"} · ${tail}` });
+}
 
 // ═════════════ คำนวณใหม่ · ลบร่าง (P12 · P17) ═════════════
 const mustDraft = (f: PayrollRunFacts, th: string): void => {
@@ -131,6 +145,7 @@ const runsRecompute = defineHrOp({
     personKeys: ["hr.payroll.create"],
     personGate: RUN_GATE,
     params: RUN_ID,
+    ownTh: ownRunTh,
     target: (c) => runTarget(c),
     card: async (_i, c) => {
       const f = await runFactsOf(c);
@@ -147,12 +162,14 @@ const runsRecompute = defineHrOp({
     expect: RUN_EXPECT,
     doneTh: (d) => `คำนวณรอบจ่ายใหม่แล้ว${fullTh(d)} — ยังเป็นร่าง`,
   },
+  auditTarget: RUN_AUDIT,
   test: TEST,
   input: EMPTY,
   async handler({ actor, params }) {
-    const { expect } = runExpect(actor);
+    const { expect, seen } = runExpect(actor);
     const runId = params.runId ?? "";
     const r = await recomputePayrollRunAs(ctxOf(actor), await hrOpViewer(actor), { runId }, { expect });
+    if (seen.engine === 2) refusedAfterPull(r, "ร่างไม่เปลี่ยน แต่ระบบดึงชั่วโมงทำงานของงวดใหม่ไปแล้ว");
     must(r);
     return serializeRunResult(runId, await factsAfter(actor, runId), { totals: true });
   },
@@ -183,6 +200,7 @@ const runsDelete = defineHrOp({
     expect: RUN_EXPECT,
     doneTh: "ลบร่างรอบจ่ายแล้ว",
   },
+  auditTarget: RUN_AUDIT,
   test: TEST,
   input: EMPTY,
   async handler({ actor, params }) {
@@ -225,6 +243,7 @@ const runsApprove = defineHrOp({
     personKeys: ["hr.payroll.approve"],
     personGate: RUN_GATE,
     params: RUN_ID,
+    ownTh: ownRunTh,
     target: async (c) => {
       const viewer = await hrOpViewer(c.actor);
       return runTarget(c, (f) => assertApprover(c.actor, viewer, f));
@@ -240,6 +259,7 @@ const runsApprove = defineHrOp({
         approvePostingLine(f),
         ...(f.engine === 2 ? await hoursLines(c, f.periodKey) : []),
         ...(await reviewLines(c, f)),
+        ...(f.carry.people ? [info(`หักไม่หมดเพราะติดเพดาน ${f.carry.people} คน รวม ${bahtTh(f.carry.satang)} — อนุมัติแล้วระบบเขียนเป็นรายการหักที่อนุมัติแล้วของงวดถัดไปทันที`)] : []),
         // รุ่นเดิม (และเจ้าของร้านทุกรุ่น) สร้างเองอนุมัติเองได้ — คนกดต้องเห็นว่าไม่มีคนที่สองตรวจ (มติผู้คุม HRAPI-78) · ข้อเสนอจากคีย์ไม่รู้ว่าใครจะกด จึงบอกชื่อผู้สร้างเสมอ
         info(`ผู้สร้างรอบนี้: ${f.makerName ?? "ไม่ทราบ (เครื่องคิดรุ่นเดิมไม่บันทึกชื่อเมื่อสร้างจากหน้าจอ)"}${isPerson(c.actor) && f.madeByViewer ? " — คุณเป็นคนสร้างรอบนี้เองด้วย ไม่มีคนที่สองตรวจ" : ""}`),
         ...runWarnings(f, { person: isPerson(c.actor) }),
@@ -253,6 +273,7 @@ const runsApprove = defineHrOp({
     expect: RUN_EXPECT,
     doneTh: (d) => `${noteTh(d, "อนุมัติแล้ว")}${sumTh(d)}`,
   },
+  auditTarget: RUN_AUDIT,
   test: TEST,
   input: EMPTY,
   async handler({ actor, params }) {
@@ -285,7 +306,7 @@ const payHandler = (yearChoice?: "recalculate" | "pay_as_calculated") => async (
   // recalculate: กลับรอบเดิมสำเร็จแต่สร้างใหม่ไม่ได้ (PAY_YEAR_RECALC_CREATE) = เขียนไปครึ่งหนึ่งแล้ว ⇒ ล้มพร้อมบอกว่าอะไรเกิดขึ้น และไม่ติดธง "ยังไม่ได้เขียน"
   if (!r.ok && r.code === "PAY_YEAR_RECALC_CREATE") throw hrResultRefusal(r);
   must(r);
-  return serializeRunResult(runId, await factsAfter(actor, runId), { note: r.note, ...(r.newRunId ? { newRunId: r.newRunId } : {}), ...(r.code ? { code: r.code } : {}) });
+  return serializeRunResult(runId, await factsAfter(actor, runId), { note: r.note, ...(r.newRunId ? { newRun: await factsAfter(actor, r.newRunId) } : {}), ...(r.newRunId ? { newRunId: r.newRunId } : {}), ...(r.code ? { code: r.code } : {}) });
 };
 const runsPay = defineHrOp({
   id: "payrollRuns.pay",
@@ -302,6 +323,7 @@ const runsPay = defineHrOp({
     personKeys: ["hr.payroll.pay"],
     personGate: RUN_GATE,
     params: RUN_ID,
+    ownTh: ownRunTh,
     target: (c) => runTarget(c),
     card: async (i, c) => {
       const p = await payPlan(c);
@@ -316,6 +338,7 @@ const runsPay = defineHrOp({
     expect: RUN_EXPECT,
     doneTh: (d) => `${noteTh(d, "บันทึกจ่ายเงินเดือนแล้ว")}${sumTh(d)}${done(d).accounting === "NOT_POSTED" ? " · รอบนี้ไม่ได้ลงบัญชี" : ""}`,
   },
+  auditTarget: RUN_AUDIT,
   test: TEST,
   input: z.object({ ...PAY_INPUT, acknowledgeOtherTaxYear: z.boolean().optional().describe("Engine 1 runs only. Send true only after the user said they know the salaries are paid in another tax year than the period or plan and the tax is not calculated again.") }).strict(),
   handler: payHandler(),
@@ -337,9 +360,10 @@ const runsPayKeep = defineHrOp({
     personKeys: ["hr.payroll.pay"],
     personGate: RUN_GATE,
     params: RUN_ID,
+    ownTh: ownRunTh,
     target: (c) => runTarget(c),
     card: async (_i, c) => {
-      const p = await payPlan(c);
+      const p = await payPlan(c, "keep");
       assertYear(p, true);
       return [
         ...runLines(p.f), ...payLines(p),
@@ -349,13 +373,14 @@ const runsPayKeep = defineHrOp({
       ];
     },
     basis: async (c) => {
-      const p = await payPlan(c);
+      const p = await payPlan(c, "keep");
       assertYear(p, true);
       return payBasis(p);
     },
     expect: RUN_EXPECT,
     doneTh: (d) => `${noteTh(d, "บันทึกจ่ายเงินเดือนแล้ว")} (จ่ายข้ามปีภาษีตามที่คำนวณไว้)${sumTh(d)}${done(d).accounting === "NOT_POSTED" ? " · รอบนี้ไม่ได้ลงบัญชี" : ""}`,
   },
+  auditTarget: RUN_AUDIT,
   test: TEST,
   input: z.object({ ...PAY_INPUT, reason: z.string().trim().min(5).max(500).describe("Why the tax is not calculated again (at least 5 characters). Ask the user.") }).strict(),
   handler: payHandler("pay_as_calculated"),
@@ -378,9 +403,10 @@ const runsRecalcYear = defineHrOp({
     personKeys: ["hr.payroll.pay"],
     personGate: gates(payView, allBranches, canRecalcYear),
     params: RUN_ID,
+    ownTh: ownRunTh,
     target: (c) => runTarget(c),
     card: async (_i, c) => {
-      const p = await payPlan(c, true);
+      const p = await payPlan(c, "recalc");
       assertYear(p, true);
       return [
         ...runLines(p.f),
@@ -388,17 +414,20 @@ const runsRecalcYear = defineHrOp({
         info(`ข้ามปีภาษี: แผน ${yearTh(p.f.payDate)} จ่ายจริง ${yearTh(p.paidOn!)} — กลับรายการรอบนี้ แล้วสร้างร่างใหม่ของงวดเดิม คิดภาษีเป็นของปีที่จ่าย`),
         info(p.f.booked ? `กลับรายการบัญชีของรอบนี้ในสมุด ${p.f.booked.name ?? "เดิม"} · รอบใหม่ตั้งค้างจ่ายเมื่ออนุมัติ` : "รอบนี้ไม่ได้ลงบัญชีไว้ จึงไม่มีรายการบัญชีให้กลับ"),
         info("ยังไม่จ่าย — ต้องตรวจ อนุมัติ และบันทึกจ่ายรอบใหม่อีกครั้ง"),
+        info("รอบใหม่ดึงข้อมูลล่าสุดทั้งหมด รวมรายการเพิ่ม/หักที่อนุมัติหลังรอบเดิม ยอดจึงอาจต่างจากเดิมมากกว่าภาษี — ระบบจะบอกยอดใหม่หลังทำ"),
+        info("ผู้กดยืนยันจะนับเป็นผู้สร้างรอบใหม่ จึงอนุมัติรอบใหม่เองไม่ได้ (เว้นเจ้าของร้าน)"),
         ...runWarnings(p.f, { person: isPerson(c.actor) }),
       ];
     },
     basis: async (c) => {
-      const p = await payPlan(c, true);
+      const p = await payPlan(c, "recalc");
       assertYear(p, true);
       return payBasis(p);
     },
     expect: RUN_EXPECT,
-    doneTh: (d) => noteTh(d, PAY_YEAR_TEXT.recalcDone),
+    doneTh: (d) => { const r = done(d) as RunResult & { newRunEmployeeCount?: number | null; newRunNetSatang?: number | null }; return `${noteTh(d, PAY_YEAR_TEXT.recalcDone)}${typeof r.newRunNetSatang === "number" ? ` · รอบใหม่${totalsTh({ count: r.newRunEmployeeCount ?? 0, netSatang: r.newRunNetSatang })}` : ""}`; },
   },
+  auditTarget: RUN_AUDIT,
   test: TEST,
   input: z.object({ paidOn: HR_DAY.optional().describe("Real pay date, YYYY-MM-DD, not after today. Omit = today.") }).strict(),
   handler: payHandler("recalculate"),
@@ -421,6 +450,7 @@ const runsReverse = defineHrOp({
     personKeys: ["hr.payroll.reverse"],
     personGate: RUN_GATE,
     params: RUN_ID,
+    ownTh: ownRunTh,
     target: (c) => runTarget(c),
     card: async (_i, c) => {
       const f = await runFactsOf(c);
@@ -430,6 +460,9 @@ const runsReverse = defineHrOp({
         ...runLines(f),
         info(f.booked ? `กลับรายการบัญชีในสมุด ${f.booked.name ?? "ของรอบนี้"}: ${f.status === "PAID" ? "รายการจ่ายและรายการตั้งค้างจ่าย" : "รายการตั้งค้างจ่าย"}` : f.hasEntry ? "กลับรายการบัญชีที่ลงไว้ตอนอนุมัติ" : "รอบนี้ไม่ได้ลงบัญชีไว้ จึงไม่มีรายการบัญชีให้กลับ"),
         info(`รายการเพิ่ม/หัก ${f.adjustments} รายการกลับไปรอเข้ารอบใหม่ · สลิปของรอบนี้ถูกถอน`),
+        ...(f.hasEntry || f.booked ? [info("รายการกลับลงวันที่วันนี้ — ถ้างวดบัญชีของวันนี้ปิดแล้ว ลงวันแรกของงวดถัดไปที่ยังเปิด")] : []),
+        ...(f.refunds.open ? [info(`คำขอคืนเงินที่อ้างรายการหักของรอบนี้ ${f.refunds.open} รายการจะถูกยกเลิกด้วย`)] : []),
+        ...(f.refunds.bound ? [info(`ระวัง: คำขอคืนเงินของรอบนี้ ${f.refunds.bound} รายการอยู่ในรอบจ่ายงวดหลังแล้ว — ต้องลบร่างหรือกลับรายการรอบนั้นก่อน`)] : []),
         ...(f.status === "PAID" ? [info("ระวัง: รอบนี้บันทึกจ่ายไปแล้ว — เงินที่โอนไปแล้วไม่ย้อนกลับเอง")] : []),
         ...runWarnings(f, { person: isPerson(c.actor) }),
       ];
@@ -438,6 +471,7 @@ const runsReverse = defineHrOp({
     expect: RUN_EXPECT,
     doneTh: (d) => noteTh(d, "กลับรายการเงินเดือนแล้ว"),
   },
+  auditTarget: RUN_AUDIT,
   test: TEST,
   input: z.object({ reason: z.string().trim().min(5).max(500).describe("Why the run is reversed (at least 5 characters). Shown on the run and stored in the audit log. Ask the user.") }).strict(),
   async handler({ actor, params, input }) {
@@ -449,6 +483,8 @@ const runsReverse = defineHrOp({
   },
 });
 
+/** งานที่ทำทีละหน้า (หน้าละหนึ่งธุรกรรม) ล้มกลางทาง — หน้าแรก ๆ บันทึกไปแล้ว (NOTE 8) */
+const PARTLY_TH = "พนักงานบางส่วนอาจทำเสร็จไปแล้ว — สั่งซ้ำได้ รายการที่ทำแล้วไม่ถูกทำซ้ำ";
 /** ลายนิ้วมือของตารางหลายแถว */
 const stateKey = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 // ═════════════ A17 คำนวณรายการหักสาย/ขาดของงวด ═════════════
@@ -481,16 +517,20 @@ const attSync = defineHrOp({
     card: async (i, c) => {
       assertNearPeriod(String(i.period));
       const { p, from } = await attState(c);
-      const sum = (k: "lateSatang" | "absentSatang" | "pendingSatang" | "approvedSatang") => p.rows.reduce((n, r) => n + (r[k] ?? 0), 0);
-      const stuck = p.rows.filter((r) => r.code !== null).length;
+      // บริการทำเรียงตามรหัสพนักงาน (> after) ⇒ การ์ดของรอบต่อนับเฉพาะคนที่เหลือ (FIX-5)
+      const rows = i.after === undefined ? p.rows : p.rows.filter((r) => r.employeeId > String(i.after));
+      const ids = new Set(rows.flatMap((r) => r.adjustmentIds));
+      const stale = p.staleIds.filter((x) => i.after === undefined || ids.has(x)).length;
+      const sum = (k: "lateSatang" | "absentSatang" | "pendingSatang" | "approvedSatang") => rows.reduce((n, r) => n + (r[k] ?? 0), 0);
+      const stuck = rows.filter((r) => r.code !== null).length;
       return [
         line("period", "งวดที่ทำงาน", periodTh(String(i.period))),
         ...(i.after !== undefined ? [line("after", "ทำต่อจากพนักงาน", from?.name)] : []),
-        info(`พนักงานในสาขาที่คุณดูแล ${p.rows.length} คน — คนที่กดยืนยันทำได้เฉพาะสาขาของตัวเอง`),
+        info(`พนักงานในสาขาที่คุณดูแล${i.after === undefined ? "" : "ที่ยังเหลือ"} ${rows.length} คน — คนที่กดยืนยันทำได้เฉพาะสาขาของตัวเอง`),
         info(`ควรหักตามกฎ: สาย/ออกก่อน ${bahtTh(sum("lateSatang"))} · ขาดงาน ${bahtTh(sum("absentSatang"))}`),
         info(`มีรายการอยู่แล้ว: รออนุมัติ ${bahtTh(sum("pendingSatang"))} · อนุมัติแล้ว ${bahtTh(sum("approvedSatang"))}`),
         ...(stuck ? [info(`ระวัง: ${stuck} คนยังคิดไม่ได้ (ชั่วโมงทำงานยังไม่พร้อมหรือไม่มีฐานเงินเดือน) จะถูกข้าม`)] : []),
-        ...(p.staleIds.length ? [info(`รายการที่อนุมัติแล้ว ${p.staleIds.length} รายการไม่ตรงข้อมูลล่าสุด จะถูกถอนและแทนที่`)] : []),
+        ...(stale ? [info(`รายการที่อนุมัติแล้ว ${stale} รายการไม่ตรงข้อมูลล่าสุด จะถูกถอนและแทนที่`)] : []),
         ...(p.enabled ? [] : [info("กฎหักสาย/ขาดปิดอยู่ — จะถอนหรือคืนเงินเท่านั้น ไม่สร้างรายการหักใหม่")]),
         info("รายการหักใหม่ทุกรายการยังต้องมีคนอนุมัติแยกต่างหาก"),
       ];
@@ -502,14 +542,15 @@ const attSync = defineHrOp({
     doneTh: (d) => {
       const r = d as ReturnType<typeof serializeAttSync>;
       const wait = Object.values(r.waiting).reduce((a, b) => a + b, 0);
-      return `คำนวณรายการหักสาย/ขาดแล้ว ${r.employees} คน: สร้าง ${r.created} · ถอน ${r.withdrawn} · คืนเงิน ${r.givenBack}${wait ? ` · ยังคิดไม่ได้ ${wait} คน (ชั่วโมงทำงานยังไม่พร้อม)` : ""}${r.next ? " · ยังไม่ครบทุกคน ต้องสั่งทำต่อ" : ""}${r.created ? " · รายการใหม่รออนุมัติ" : ""}`;
+      return `คำนวณรายการหักสาย/ขาดแล้ว ${r.employees} คน: สร้าง ${r.created} · ถอน ${r.withdrawn} · คืนเงิน ${r.givenBack}${wait ? ` · ยังคิดไม่ได้ ${wait} คน (ชั่วโมงทำงานยังไม่พร้อม)` : ""}${r.next ? ` · ยังไม่ครบทุกคน — สั่งคำนวณงวด ${r.period} ต่อด้วย after=${r.next}` : ""}${r.created ? " · รายการใหม่รออนุมัติ" : ""}`;
     },
   },
+  auditTarget: ({ systemId }) => ({ targetType: "AppSystem", targetId: systemId }),
   test: TEST,
   input: z.object({ period: HR_MONTH.describe("Month worked, YYYY-MM."), after: ID.optional().describe("Continue after this employee id (the next value of the previous result).") }).strict(),
   async handler({ actor, input }) {
     const r = await syncAttendanceDeductions(ctxOf(actor), await hrOpViewer(actor), { periodKey: input.period, ...(input.after ? { after: input.after } : {}) });
-    if (!r.ok) throw hrResultRefusal({ ok: false, code: r.reason === ATT_TEXT.off ? "RULE_OFF" : r.reason === ATT_TEXT.syncNo ? "FORBIDDEN" : "FAILED", reason: r.reason }); // FAILED: หน้าก่อนหน้าอาจเขียนไปแล้ว — ไม่ติดธง
+    if (!r.ok) throw hrResultRefusal({ ok: false, code: r.reason === ATT_TEXT.off ? "RULE_OFF" : r.reason === ATT_TEXT.syncNo ? "FORBIDDEN" : "FAILED", reason: r.reason === ATT_TEXT.off || r.reason === ATT_TEXT.syncNo ? r.reason : `${r.reason} · ${PARTLY_TH}` }); // FAILED: หน้าก่อนหน้าอาจเขียนไปแล้ว — ไม่ติดธง
     return serializeAttSync(r);
   },
 });
@@ -557,12 +598,13 @@ const finalizeDays = defineHrOp({
       return n ? `ปิดผลวันที่ค้างแล้ว ${n} รายการ — ดึงชั่วโมงทำงานใหม่ต่อ` : "ตรวจแล้ว ไม่มีวันที่ค้างให้ปิด";
     },
   },
+  auditTarget: ({ systemId }) => ({ targetType: "AppSystem", targetId: systemId }),
   test: TEST,
   input: z.object({ period: HR_MONTH.describe("Payroll period, YYYY-MM.") }).strict(),
   async handler({ actor, input }) {
     const r = await finalizeWorkEntryDays(ctxOf(actor), await hrOpViewer(actor), { periodKey: input.period });
     if (!r.ok) {
-      const e = hrResultRefusal({ ok: false, code: r.reason === WE_TEXT.frozen ? "FROZEN_CLOSED" : r.reason === WE_TEXT.buildNo ? "FORBIDDEN" : "TOO_MUCH", reason: r.reason });
+      const e = hrResultRefusal({ ok: false, code: r.reason === WE_TEXT.frozen ? "FROZEN_CLOSED" : r.reason === WE_TEXT.buildNo ? "FORBIDDEN" : "TOO_MUCH", reason: r.reason === WE_TEXT.tooMuch ? `${r.reason} · ${PARTLY_TH}` : r.reason });
       throw r.reason === WE_TEXT.tooMuch ? e : nothingWritten(e); // มากเกินไป = บางหน้าอาจปิดไปแล้ว
     }
     return serializeFinalized(input.period, r.finalized);

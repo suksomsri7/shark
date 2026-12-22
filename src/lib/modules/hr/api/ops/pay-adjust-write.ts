@@ -189,6 +189,7 @@ const approve = defineHrOp({
     personGate: payView,
     params: ADJ_ID,
     target: rowTarget("APPROVE"),
+    ownTh: async (c) => { const r = await readRow(c, KEY_OF.APPROVE); return r.ok && r.ownRow ? "เป็นเงินเดือนของผู้กดยืนยันเอง" : null; },
     card: async (_i, c) => {
       const f = await rowOf(c, KEY_OF.APPROVE);
       const lands = await landing(c, "APPROVE", f);

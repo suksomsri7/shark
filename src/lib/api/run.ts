@@ -113,7 +113,7 @@ export async function runOpAsActor(op: ApiOp, actor: ApiActor, args: RunOpArgs):
   if (op.kind !== "read") {
     // เป้าหมายของแถว audit — op ที่ประกาศ `auditTarget` ชี้ไปที่ "ของชิ้นนั้น" (สมาชิก/เอกสาร)
     // เพื่อให้เปิดประวัติของชิ้นนั้นแล้วเห็นการแก้ที่มาทาง REST ด้วย · ไม่ประกาศ = ApiOp เหมือนเดิม
-    const target = op.auditTarget?.({ params: args.params ?? {}, input: args.input, data: env.data }) ?? null;
+    const target = op.auditTarget?.({ params: args.params ?? {}, input: args.input, data: env.data, systemId: actor.systemId }) ?? null;
     await writeAudit({
       tenantId: actor.tenantId,
       actorType: actorAuditType(actor),
@@ -123,6 +123,7 @@ export async function runOpAsActor(op: ApiOp, actor: ApiActor, args: RunOpArgs):
       targetType: target?.targetType ?? "ApiOp",
       targetId: target?.targetId ?? op.id,
       after: {
+        ...(op.auditExtra?.({ params: args.params ?? {}, input: args.input, data: env.data }) ?? {}),
         ...(args.audit ?? {}),
         opId: op.id,
         requestId: args.requestId,

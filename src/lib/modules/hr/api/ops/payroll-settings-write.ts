@@ -22,7 +22,7 @@ const TEST = "qc-hr-api-7";
 const ID = z.string().min(1).max(64);
 /** หน้าตั้งค่า HR (canManageHrSettings) + เจ้าของร้านเท่านั้น — เจ้าของร้านเห็นเงินเดือนเสมอ */
 const OWNER = { channel: "tool", tier: 3, personKeys: ["hr.employee.create"], personGate: gates(payView, ownerOnly) } as const;
-const BASE = { kind: "write", action: "hr.payroll.write", test: TEST } as const;
+const BASE = { kind: "write", action: "hr.payroll.write", test: TEST, auditTarget: ({ systemId }: { systemId: string }) => ({ targetType: "AppSystem", targetId: systemId }) } as const;
 const TOOL = { skill: "hr_payroll", risk: "DESTRUCTIVE" } as const;
 const WIDE = async () => ({ ok: true as const, label: "ใช้ทั้งระบบงานบุคคลนี้" });
 const pct = (bp: number): string => `${bp / 100}%`;
@@ -55,7 +55,16 @@ async function openRuns(c: HrTargetCtx) {
   return { drafts: rows.filter((r) => r.status === "DRAFT"), draftsV2: rows.filter((r) => r.status === "DRAFT" && v2(r)), unpaid: rows.filter((r) => r.status === "APPROVED") };
 }
 const periods = (rows: { periodKey: string }[]): string => rows.map((r) => r.periodKey).join(", ");
-const refreshed = async (actor: ApiActor) => serializeBookState(await booksOf({ actor, ctx: ctxOf(actor) }));
+type BookState = ReturnType<typeof serializeBookState>;
+/** อ่านค่าหลังบันทึก — บันทึกไปแล้ว ⇒ อ่านไม่ได้ก็ห้ามตอบว่าล้ม: ตอบจากค่าก่อนบันทึก + ช่องที่เพิ่งเขียน (FIX-6 · แบบเดียวกับ factsAfter) */
+async function refreshed(actor: ApiActor, before: BookState, wrote: Partial<BookState>): Promise<BookState> {
+  try {
+    return serializeBookState(await booksOf({ actor, ctx: ctxOf(actor) }));
+  } catch {
+    return { ...before, ...wrote };
+  }
+}
+const stateOf = async (actor: ApiActor): Promise<BookState> => serializeBookState(await booksOf({ actor, ctx: ctxOf(actor) }));
 
 // ═════════════ P35 รุ่นเครื่องคิด + เพดานหัก ═════════════
 const engine = defineHrOp({
@@ -94,10 +103,12 @@ const engine = defineHrOp({
           ),
           info(o.drafts.length ? `รอบร่างที่ค้างอยู่ (งวด ${periods(o.drafts)}) ยังใช้รุ่นเดิมของมัน — ลบแล้วสร้างใหม่ถ้าต้องการรุ่นที่ตั้งใหม่` : "ไม่มีรอบร่างค้างอยู่ · รอบที่อนุมัติหรือจ่ายแล้วไม่เปลี่ยน"),
         );
+      const late = o.unpaid.filter((r) => r.engineVersion === 2 && !!r.inputDigest);
+      if (to === 1 && late.length) out.push(info(`ระวัง: รอบรุ่น 2 ที่อนุมัติแล้วยังไม่จ่าย (งวด ${periods(late)}) ยังจ่ายได้ แต่ถ้าจ่ายข้ามปีภาษีจะเลือกคำนวณภาษีใหม่ไม่ได้จนกว่าจะกลับมาใช้รุ่น 2`));
       if (cat > 1000 || total > 2000) out.push(info(`ระวัง: ${RUN2_WARN.capRaised}`));
       return out;
     },
-    basis: async (c) => ({ ...(await getPayrollEngine(c.ctx)), drafts: periods((await openRuns(c)).drafts) }),
+    basis: async (c) => ({ ...(await getPayrollEngine(c.ctx)), ...(await (async () => { const o = await openRuns(c); return { drafts: periods(o.drafts), unpaid: periods(o.unpaid) }; })()) }),
     doneTh: (d) => {
       const r = d as ReturnType<typeof serializeEngine>;
       return `บันทึกแล้ว: เครื่องคิดเงินเดือน${r.engineVersion === 2 ? "รุ่นใหม่ (2)" : "รุ่นเดิม (1)"} · เพดานหัก ${pct(r.catCapBp)} ต่อประเภท ${pct(r.totalCapBp)} รวม${r.warnings.length ? ` · ${r.warnings.join(" · ")}` : ""}`;
@@ -147,8 +158,9 @@ const book = defineHrOp({
   },
   input: z.object({ bookId: ID.nullable().describe("Accounting system id of this shop, null = do not post payroll.") }).strict(),
   async handler({ actor, input }) {
+    const was = await stateOf(actor);
     saved(await setPayrollBook(ctxOf(actor), await hrOpViewer(actor), { accountSystemId: input.bookId }));
-    return refreshed(actor);
+    return refreshed(actor, was, { bookId: input.bookId, link: input.bookId ? "ONE" : "NONE", ...(was.bookId === input.bookId ? {} : { payFinanceAccountId: null }) });
   },
 });
 
@@ -175,8 +187,9 @@ const payAccount = defineHrOp({
   },
   input: z.object({ financeAccountId: ID.nullable().describe("Money account id of the linked book, null = clear.") }).strict(),
   async handler({ actor, input }) {
+    const was = await stateOf(actor);
     saved(await setPayrollPayAccount(ctxOf(actor), await hrOpViewer(actor), { financeAccountId: input.financeAccountId }));
-    return refreshed(actor);
+    return refreshed(actor, was, { payFinanceAccountId: input.financeAccountId });
   },
 });
 
@@ -207,8 +220,9 @@ const posting = defineHrOp({
   },
   input: z.object({ on: z.boolean().describe("true = post, false = do not post.") }).strict(),
   async handler({ actor, input }) {
+    const was = await stateOf(actor);
     saved(await setPayrollPosting(ctxOf(actor), await hrOpViewer(actor), { on: input.on }));
-    return refreshed(actor);
+    return refreshed(actor, was, { link: input.on ? "ONE" : "OFF" });
   },
 });
 
@@ -223,6 +237,9 @@ const ATT_FIELDS: readonly Field[] = [
   ["freeMin", "นาทีที่ไม่หักต่อวัน", minutesOf],
   ["stepMin", "ปัดนาทีลงทีละ", minutesOf],
 ];
+/** ปิดกฎ = ถอนรายการหักของกฎที่ยังรออนุมัติ — กี่รายการ */
+const toWithdraw = async (c: HrTargetCtx, cur: AttendancePayPolicy, next: AttendancePayPolicy): Promise<number> =>
+  cur.enabled && !next.enabled ? tenantDb(c.ctx).hrPayAdjustment.count({ where: { systemId: c.ctx.systemId, sourceType: { in: ["LATE_RULE", "ABSENT_RULE"] }, status: "PENDING", runId: null } }) : 0;
 const attendancePay = defineHrOp({
   id: "payrollSettings.attendancePay",
   method: "PATCH",
@@ -237,7 +254,7 @@ const attendancePay = defineHrOp({
     card: async (i, c) => {
       const cur = await getAttendancePayPolicy(c.ctx);
       const next: AttendancePayPolicy = { ...cur, ...(i as Partial<AttendancePayPolicy>) };
-      const waiting = cur.enabled && !next.enabled ? await tenantDb(c.ctx).hrPayAdjustment.count({ where: { systemId: c.ctx.systemId, sourceType: { in: ["LATE_RULE", "ABSENT_RULE"] }, status: "PENDING", runId: null } }) : 0;
+      const waiting = await toWithdraw(c, cur, next);
       return [
         ...changeLines(c, ATT_FIELDS, cur),
         ...(cur.enabled && !next.enabled ? [info(`ปิดกฎ: รายการหักที่ยังรออนุมัติ ${waiting} รายการจะถูกถอนทันที · รายการที่อนุมัติแล้วคงอยู่`)] : []),
@@ -245,7 +262,8 @@ const attendancePay = defineHrOp({
         info("หักตามเวลาที่ไม่ได้ทำงานจริงเท่านั้น ไม่มีค่าปรับ (ม.76 พ.ร.บ.คุ้มครองแรงงาน) · รายการที่คำนวณไว้แล้วของงวดที่ยังไม่อนุมัติอาจต้องคำนวณใหม่"),
       ];
     },
-    basis: async (c) => ({ ...(await getAttendancePayPolicy(c.ctx)) }),
+    // จำนวนรายการที่จะถูกถอนอยู่บนการ์ด ⇒ ต้องอยู่ใน basis (NOTE 12)
+    basis: async (c) => { const cur = await getAttendancePayPolicy(c.ctx); return { ...cur, waiting: await toWithdraw(c, cur, { ...cur, ...(c.input as Partial<AttendancePayPolicy>) }) }; },
     doneTh: (d) => `บันทึกกฎหักสาย/ขาดแล้ว: ${onOff((d as { enabled: boolean }).enabled)}อยู่`,
   },
   input: z
@@ -260,9 +278,11 @@ const attendancePay = defineHrOp({
     .strict()
     .refine((v) => Object.values(v).some((x) => x !== undefined), { message: "ต้องส่งอย่างน้อย 1 ช่องที่ต้องการเปลี่ยน" }),
   async handler({ actor, input }) {
+    const was = await getAttendancePayPolicy(ctxOf(actor));
     const r = await saveAttendancePayPolicy(ctxOf(actor), await hrOpViewer(actor), input);
     saved(r.ok ? r : { ok: false, code: r.reason === ATT_TEXT.policyNo ? "FORBIDDEN" : r.reason === ATT_TEXT.failed ? "FAILED" : "INVALID_INPUT", reason: r.reason });
-    return serializeAttendancePay(await getAttendancePayPolicy(ctxOf(actor)));
+    const now = await getAttendancePayPolicy(ctxOf(actor)).catch(() => ({ ...was, ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) }) as AttendancePayPolicy); // บันทึกแล้ว อ่านซ้ำไม่ได้ ≠ ล้ม
+    return serializeAttendancePay(now);
   },
 });
 

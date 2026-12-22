@@ -159,7 +159,7 @@ async function otRateData(ctx: Ctx, input: SetSalaryProfileInput, db: Prisma.Tra
     otHourlyRateSatang: null,
   };
   const today = bkkParts(new Date()).dateStr;
-  const law = otLawOf(await loadOtLawRows(today), today);
+  const law = otLawOf(await loadOtLawRows(today, db), today) /* HRAPI-78 ▸ N11: อ่านใน connection เดียวกับล็อก ◂ */;
   const floor = otLegalRateFloor(profile, law.ok ? law.law : OT_LAW_DEFAULT);
   if (floor === null) throw new PayrollInputError(OT_TEXT.rateNoBase);
   if (rate < floor) throw new PayrollInputError(given ? OT_TEXT.rateBelowLaw : OT_TEXT.rateRecheck);
@@ -2573,6 +2573,16 @@ function v2PeriodRefusal(periodKey: string, payDate: unknown): { code: Run2Code;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < win.from || day > win.to) return { code: "PAYDATE", reason: PAYDATE_WINDOW_TH };
   return null;
 }
+/** HRAPI-78 ▸ N9: เหตุที่สร้างรอบของงวดนี้ไม่ได้ซึ่งรู้ได้ก่อนลงมือ (ทั้งสองรุ่น): วันจ่ายนอกช่วง · รอบที่กลับไว้ยังผูกรายการอยู่ — ใช้ทำการ์ด · ตัวสร้างตรวจซ้ำเองใต้ล็อก ◂ */
+export async function payrollCreateRefusal(ctx: Ctx, periodKey: string, payDay: string): Promise<{ code: Run2Code; reason: string } | null> {
+  return v2PeriodRefusal(periodKey, new Date(`${payDay}T12:00:00+07:00`)) ?? ((await legacyBoundIn(tenantDb(ctx) as unknown as Prisma.TransactionClient, ctx, periodKey)) ? { code: "LEGACY", reason: LEGACY_REVERSED_BOUND_TH } : null);
+}
+async function legacyBoundIn(db: Pick<Prisma.TransactionClient, "$queryRaw">, ctx: Ctx, periodKey: string): Promise<boolean> {
+  return (await db.$queryRaw<{ n: number }[]>`
+    SELECT 1 AS "n" FROM "HrPayAdjustment" a JOIN "HrPayrollRun" r ON r."id" = a."runId"
+    WHERE r."tenantId" = ${ctx.tenantId} AND r."systemId" = ${ctx.systemId} AND r."periodKey" = ${periodKey} AND r."status" = 'REVERSED'::"PayrollRunStatus"
+      AND a."tenantId" = ${ctx.tenantId} AND a."systemId" = ${ctx.systemId} LIMIT 1`).length > 0;
+}
 /** ดึงชั่วโมงทำงานจนครบทุกหน้า (`next` = null) — ≤ 100 หน้า · ปฏิเสธส่งต่อ */
 async function buildAllWorkEntries(ctx: Ctx, viewer: PayrollEngineViewer & { unitAccess?: unknown; permissions?: unknown }, periodKey: string, now: Date): Promise<{ ok: true } | { ok: false; reason: string }> {
   let after: string | null = null;
@@ -3781,26 +3791,66 @@ async function payYearGate(ctx: Ctx, id: string, periodKey: string, paidOn: stri
   return { keep: { plannedYear, paidYear, reason } };
 }
 
+/**
+ * HRAPI-78 ▸ FIX-1: คำนวณใหม่ข้ามปี = กลับรอบเดิม (commit) แล้วค่อยสร้างรอบใหม่ คนละธุรกรรม ⇒ เหตุที่ createPayrollRunV2 จะปฏิเสธแน่ ๆ ต้องตรวจ **ก่อนกลับ**
+ *   ไม่งั้นงวดเหลือแต่รอบที่กลับแล้ว (สลิปถูกถอน JV ถูกกลับ) · อ่านอย่างเดียว · การ์ดของ op เรียกตัวเดียวกัน · เหตุที่ขึ้นกับเวลา/การแข่งกันยังล้มทีหลังได้ (PAY_YEAR_RECALC_CREATE)
+ */
+export async function payYearRecalcRefusal(ctx: Ctx, viewer: Run2Viewer, input: { runId: string; periodKey: string; paidOn: string }): Promise<{ code: string; reason: string } | null> {
+  const { runId, periodKey, paidOn } = input;
+  if (!canRunV2(viewer)) return { code: "NO", reason: RUN2_TEXT.no };
+  const payDate = new Date(`${paidOn}T12:00:00+07:00`);
+  const bad = v2PeriodRefusal(periodKey, payDate);
+  if (bad) return bad;
+  if ((await getPayrollEngine(ctx)).engineVersion !== 2) return { code: "ENGINE_V1", reason: RUN2_TEXT.engineV1 };
+  const law = await loadLawSet(lawDayOf(payDate), undefined, { ssoDay: ssoLawDayOf(periodKey) });
+  if (!law.ok) return { code: law.code, reason: LAW_MSG[law.code] };
+  // TAXOPT-REVIEW ข้อ 9 ▸ รอบใหม่ของงวดเดิมตั้งค้างจ่ายในงวดเดิม (วันตั้งค้าง = payrollAccrualDay) — งวดบัญชีปิด/ล็อก ⇒ บอกตอนนี้ ก่อนกลับอะไร ◂
+  const run = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id: runId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { accountSystemId: true } });
+  if (run?.accountSystemId) {
+    const day = payrollAccrualDay(periodKey, paidOn);
+    if (day && !(await bookDayOpen(ctx.tenantId, run.accountSystemId, day)).ok) return { code: "PERIOD_CLOSED", reason: PAY_YEAR_TEXT.recalcPeriodClosed };
+  }
+  return tenantDb(ctx).$transaction(async (t): Promise<{ code: Run2Code; reason: string } | null> => {
+    const tx = t as unknown as Prisma.TransactionClient;
+    const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId };
+    if (await legacyBoundIn(tx, ctx, periodKey)) return { code: "LEGACY", reason: LEGACY_REVERSED_BOUND_TH };
+    const profiles = await tx.hrSalaryProfile.findMany({ where: scope, select: { employeeId: true, payType: true, baseSalarySatang: true } });
+    const member = await periodMembership(tx, ctx, periodKey, profiles.map((p) => p.employeeId));
+    const mine = profiles.filter((p) => member.included.has(p.employeeId));
+    if (!mine.length) return { code: "NO_PROFILE", reason: noMembersText(periodKey) };
+    if (!V2_VARIABLE_PAY && mine.some((p) => p.payType !== "MONTHLY" || p.baseSalarySatang <= 0)) return { code: "VARIABLE_PAY", reason: RUN2_TEXT.variablePay };
+    const ids = mine.map((p) => p.employeeId);
+    if (await otOpenInTx(tx, ctx, periodKey, ids)) return { code: "OT_OPEN", reason: RUN2_TEXT.otOpen };
+    if (await ytdDraftInTx(tx, ctx, runId, payDate)) return { code: "YTD_DRAFT", reason: RUN2_TEXT.ytdDraft };
+    if (ytdOverlap(await ytdOpeningsInTx(tx, ctx, paidOn, ids), paidOn)) return { code: "OPENING_OVERLAP", reason: OPENING_TEXT.OPENING_OVERLAP };
+    // รายการหักสาย/ขาดที่อนุมัติแล้วแต่ยังไม่เข้ารอบ และข้อมูลเวลาเปลี่ยนไป ⇒ รอบใหม่ของงวดนี้จะถูกปฏิเสธ
+    const loose = await tx.hrPayAdjustment.findMany({ where: { ...scope, periodKey, runId: null, status: "APPROVED", kind: "DEDUCTION", sourceType: { in: [...ATT_SOURCES] } }, select: { id: true } });
+    if (loose.length && (await (await import("./attendance-pay")).attendanceStaleIdsInTx(tx as never, ctx, loose.map((r) => r.id))).size) return { code: "ATTENDANCE_STALE", reason: ATT_TEXT.stale };
+    return null;
+  }, H34_TX);
+}
 async function recalcRunForPayYear(ctx: Ctx, id: string, periodKey: string, paidOn: string, plannedYear: number, paidYear: number, opts: MarkPaidRunOpts): Promise<{ ok: boolean; note: string; code?: string; newRunId?: string }> {
   if (!opts.viewer || !opts.actor?.userId) return { ok: false, note: PAY_YEAR_TEXT.recalcNoViewer, code: "PAY_YEAR_CHANGED" };
-  const cur = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { status: true, accountSystemId: true } });
+  const cur = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { status: true } });
   if (cur?.status === "PAID") return { ok: false, note: PAY_YEAR_TEXT.recalcPaid, code: "ALREADY_PAID" }; // TAXOPT-REVIEW ข้อ 8 (ด่านเร็ว · ด่านจริงอยู่ใต้ล็อกใน reverseRun) ◂
-  // TAXOPT-REVIEW ข้อ 9 ▸ รอบใหม่ของงวดเดิมตั้งค้างจ่ายในงวดเดิม (วันตั้งค้าง = payrollAccrualDay) — งวดบัญชีปิด/ล็อก ⇒ บอกตอนนี้ ก่อนกลับอะไร ◂
-  if (cur?.accountSystemId) {
-    const day = payrollAccrualDay(periodKey, paidOn);
-    if (day && !(await bookDayOpen(ctx.tenantId, cur.accountSystemId, day)).ok) return { ok: false, note: PAY_YEAR_TEXT.recalcPeriodClosed, code: "PERIOD_CLOSED" };
-  }
+  // HRAPI-78 ▸ FIX-1: เหตุที่สร้างรอบใหม่ไม่ได้แน่ ๆ ⇒ ปฏิเสธก่อนกลับรอบเดิม (รวมงวดบัญชีปิด — ข้อ 9 เดิม) ◂
+  const pre = await payYearRecalcRefusal(ctx, opts.viewer, { runId: id, periodKey, paidOn });
+  if (pre) return { ok: false, note: pre.code === "PERIOD_CLOSED" ? pre.reason : `${pre.reason} — ยังไม่มีอะไรถูกกลับรายการ`, code: pre.code };
   const why = `ปีภาษีที่จ่ายจริง (${paidYear}) ต่างจากแผน (${plannedYear}) — คำนวณใหม่เป็นงวดของปี ${paidYear}`;
   const rv = await reverseRun(ctx, id, why, opts.actor, { onlyApproved: true, ...(opts.expect ? { expect: opts.expect } : {}) }); // HRAPI-7 ▸ + expect ◂ // TAXOPT-REVIEW ข้อ 8 ▸ PAID (อีกแท็บจ่ายก่อน) = ไม่กลับ ◂
   if (!rv.ok && rv.code === "BAD_STATUS") return { ok: false, note: PAY_YEAR_TEXT.recalcPaid, code: "ALREADY_PAID" };
   if (!rv.ok) return { ok: false, note: rv.note, code: rv.code };
-  const created = await createPayrollRunV2(ctx, opts.viewer, { periodKey, payDate: new Date(`${paidOn}T12:00:00+07:00`) }, { actor: opts.actor });
+  // HRAPI-78 ▸ FIX-2: รอบเดิมถูกกลับและ commit แล้ว ⇒ การสร้างที่ "โยน" (ธุรกรรมหมดเวลา · ฐานสะดุด) ต้องไม่กลายเป็น "ลองใหม่อีกครั้ง" — เดินทางล้มเดิม พร้อมประวัติ ◂
+  const created: { ok: true; id: string } | { ok: false; code: string; reason: string } = await createPayrollRunV2(ctx, opts.viewer, { periodKey, payDate: new Date(`${paidOn}T12:00:00+07:00`) }, { actor: opts.actor }).catch((e: unknown) => {
+    console.error("[hr.payroll.pay.yearRecalc] create threw after the reversal", id, reverseErrorCode(e));
+    return { ok: false as const, code: "FAILED", reason: "ระบบขัดข้องระหว่างสร้างรอบใหม่" };
+  });
   const newRunId = created.ok ? created.id : null;
   const db = tenantDb(ctx);
   await db.hrPayrollRun.updateMany({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId }, data: { note: `กลับรายการแล้ว: ${why}${newRunId ? ` · รอบใหม่ ${newRunId}` : ""}` } });
   if (newRunId) await db.hrPayrollRun.updateMany({ where: { id: newRunId, tenantId: ctx.tenantId, systemId: ctx.systemId }, data: { note: `คำนวณใหม่แทนรอบ ${id} (จ่ายจริง ${paidOn} · ปีภาษี ${paidYear})` } });
   await writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: opts.actor.userId, action: "hr.payroll.pay.yearRecalc", targetType: "HrPayrollRun", targetId: id, after: { fromRunId: id, toRunId: newRunId, periodKey, paidOn, plannedYear, paidYear, createCode: created.ok ? null : created.code } });
-  if (!created.ok) return { ok: false, note: PAY_YEAR_TEXT.recalcCreateFailed, code: "PAY_YEAR_RECALC_CREATE" };
+  if (!created.ok) return { ok: false, note: `${PAY_YEAR_TEXT.recalcCreateFailed} · เหตุ: ${created.reason}` /* HRAPI-78 ◂ */, code: "PAY_YEAR_RECALC_CREATE" };
   return { ok: true, note: PAY_YEAR_TEXT.recalcDone, code: "PAY_YEAR_RECALC", newRunId: created.id };
 }
 /**

@@ -395,20 +395,30 @@ async function confirmOf(c: HrConfirmCtx, kind: string, raw: unknown): Promise<C
   return { op, actor, call: { input: parsed.input, params }, basis };
 }
 
+/** การ์ดที่คนอื่นเสนอไม่บอกว่าเป็นเงินของคนกด ⇒ เพิ่มบรรทัดบนการ์ดแล้วให้กดอีกครั้ง (ครั้งต่อไปเห็นบรรทัดแล้ว = ผ่าน) */
+async function ownNote(c: HrConfirmCtx, own: string): Promise<string | null> {
+  const db = tenantDb({ tenantId: c.tenantId });
+  const row = await db.aiProposal.findFirst({ where: { id: c.proposalId }, select: { summary: true } });
+  if (!row || row.summary.includes(own)) return null;
+  await db.aiProposal.updateMany({ where: { id: c.proposalId, status: "PENDING" }, data: { summary: `${row.summary}\n- ระวัง: ${own}` } });
+  return `${own} — เพิ่มไว้บนการ์ดแล้ว ยังไม่ได้ทำอะไร · ตรวจแล้วกดยืนยันอีกครั้งถ้าต้องการทำต่อ`;
+}
 /** ด่านก่อนจองข้อเสนอ: คนกดไม่มีสิทธิ์ของปุ่มนี้/มองไม่เห็นเป้าหมาย/ไม่ใช่เจ้าตัว/คีย์ที่เสนอใช้ไม่ได้แล้ว ⇒ ข้อความคงที่ + audit · ข้อเสนอคง PENDING · null = ผ่าน */
 export async function hrOpPreClaim(c: HrConfirmCtx, kind: string, payload: unknown): Promise<string | null> {
   let code: string | null = null;
+  let own: string | null = null;
   try {
     const x = await confirmOf(c, kind, payload);
     if ("code" in x) code = x.code;
     else if (x.op.hr.target) {
       const t = await x.op.hr.target(targetCtx(x.op, x.actor, x.call));
+      if (t.ok && x.op.hr.ownTh) own = await x.op.hr.ownTh(targetCtx(x.op, x.actor, x.call));
       if (!t.ok && !t.gone) code = "SCOPE"; // gone = ข้อมูลหายหลังเสนอ ⇒ ปล่อยให้ลงมือแล้วล้มครั้งเดียว
     }
   } catch (e) {
     code = e instanceof ApiError ? "SCOPE" : "ERROR"; // คำปฏิเสธของ target = ไม่มีสิทธิ์ · อย่างอื่น = ฐานข้อมูล/ระบบสะดุด (ไม่ใช่เรื่องสิทธิ์)
   }
-  if (!code) return null;
+  if (!code) return own && (isObj(payload) ? payload.requestedByUserId : null) !== c.userId ? ownNote(c, own) : null;
   await writeAudit({ tenantId: c.tenantId, actorType: "USER", actorId: c.userId, action: "hr.ai.proposal.refused", targetType: "AiProposal", targetId: c.proposalId, after: { kind, code } });
   return REFUSED_TH[code] ?? T.no;
 }

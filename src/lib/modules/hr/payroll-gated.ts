@@ -56,6 +56,7 @@ import { payrollItemsDigest } from "./payroll-digest";
 import { employeeIdOfAdjustment, employeeUnitsOf, hrScopeOf, inPayScope, isAllBranches, payScopeEmployeeIds, payScopeWhere } from "./scope";
 import type { Ctx } from "./service";
 import { canManageHrSettings } from "./settings";
+import { REFUND_OF_PREFIX, refundClaimIdOf } from "./payroll-journal-rules"; // HRAPI-78 ◂
 import { workEntryPreview } from "./work-entries"; // HRAPI-7 ◂
 
 const ID = z.string().trim().min(1);
@@ -629,6 +630,8 @@ export type PayrollRunFacts = {
   ownPay: boolean; madeByViewer: boolean;
   /** HRAPI-78 ▸ ชื่อผู้สร้าง/คำนวณล่าสุด — ข้อเสนอจากคีย์ไม่รู้ว่าใครจะกด ⇒ การ์ดบอกชื่อเสมอ ◂ */
   makerName: string | null;
+  /** HRAPI-78 ▸ N3: ยอดหักที่ติดเพดานและจะถูกเขียนเป็นรายการหักของงวดหน้าเมื่ออนุมัติ (รุ่น 2) · N4: คำขอคืนเงินที่อ้างรายการหักของรอบนี้ (กลับรายการ = ถูกยกเลิก) · อยู่ในรอบอื่นแล้ว ◂ */
+  carry: { people: number; satang: number }; refunds: { open: number; bound: number };
 };
 export async function payrollRunFactsAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof runIdInput>): Promise<Gated<PayrollRunFacts>> {
   const g = await payRead(ctx, viewer);
@@ -646,6 +649,10 @@ export async function payrollRunFactsAs(ctx: Ctx, viewer: HrViewer, input: z.inp
     db.hrPayAdjustment.count({ where: { runId: r.id } }),
     postingOf(ctx, engine),
   ]);
+  // HRAPI-78 ▸ N3 N4 ◂
+  const carried = engine === 2 ? r.items.flatMap((i) => { const c = (i.snapshotJson as { carry?: { amountSatang?: number }[] } | null)?.carry; const n = (Array.isArray(c) ? c : []).reduce((s, x) => s + Number(x?.amountSatang ?? 0), 0); return n > 0 ? [n] : []; }) : [];
+  const claimIds = new Set((await db.hrPayAdjustment.findMany({ where: { runId: r.id, kind: "DEDUCTION" }, select: { id: true } })).map((a) => a.id));
+  const refunds = claimIds.size ? (await db.hrPayAdjustment.findMany({ where: { kind: "REFUND", status: { in: ["PENDING", "APPROVED"] }, sourceRef: { startsWith: REFUND_OF_PREFIX } }, select: { sourceRef: true, runId: true } })).filter((a) => claimIds.has(refundClaimIdOf(a.sourceRef) ?? "")) : [];
   const unitIds = [...new Set(emps.map((e) => e.unitId).filter((u): u is string => !!u))];
   const tdb = tenantDb({ tenantId: ctx.tenantId });
   // HRAPI-78 ▸ รุ่นเดิมไม่บันทึกผู้สร้างไว้กับรอบ (createdById ว่างเสมอ) ⇒ ใช้ประวัติของรอบ: สร้าง/คำนวณใหม่ผ่านผู้ช่วย · คำนวณใหม่จากหน้าจอ (สร้างจากหน้าจอไม่มีประวัติเลย = ไม่ทราบ) ◂
@@ -668,11 +675,12 @@ export async function payrollRunFactsAs(ctx: Ctx, viewer: HrViewer, input: z.inp
     units: [...byUnit].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1)),
     booked: r.accountSystemId ? { id: r.accountSystemId, name: book?.name ?? null } : null, hasEntry: !!r.journalEntryId, posting,
     ownPay: emps.some((e) => e.linkedUserId === viewer.userId), madeByViewer: makers.includes(viewer.userId) || (Array.isArray(steps.makers) && steps.makers.includes(viewer.userId)), makerName: maker?.name ?? null,
+    carry: { people: carried.length, satang: carried.reduce((s, n) => s + n, 0) }, refunds: { open: refunds.filter((x) => !x.runId).length, bound: refunds.filter((x) => !!x.runId).length },
   };
 }
 
 /** สิ่งที่จะเข้ารอบของงวดนี้ถ้าสร้างตอนนี้ (ยังไม่คิดภาษี/ประกันสังคม/สุทธิ — บริการคิดตอนสร้างเท่านั้น) */
-export type PayrollPeriodFacts = { engine: 1 | 2; liveRun: { status: string } | null; people: number; baseSatang: number; addSatang: number; deductSatang: number; pendingAdjustments: number; noProfile: string[]; excluded: { name: string; reason: string }[]; draftPeriods: string[]; nonMonthly: number; version: string };
+export type PayrollPeriodFacts = { engine: 1 | 2; liveRun: { status: string } | null; people: number; baseSatang: number; addSatang: number; deductSatang: number; pendingAdjustments: number; noProfile: string[]; excluded: { name: string; reason: string }[]; draftPeriods: string[]; nonMonthly: number; /** HRAPI-78 ▸ N9: เงินเดือนฐาน 0 (รุ่น 2 สร้างรอบไม่ได้) ◂ */ zeroBase: number; version: string };
 export async function payrollPeriodFactsAs(ctx: Ctx, viewer: HrViewer, input: { periodKey: string }): Promise<Gated<PayrollPeriodFacts>> {
   const g = await payRead(ctx, viewer);
   if (refusedBy(g)) return g;
@@ -699,7 +707,7 @@ export async function payrollPeriodFactsAs(ctx: Ctx, viewer: HrViewer, input: { 
   const sum = (minus: boolean) => mine.filter((a) => ["DEDUCTION", "ADVANCE"].includes(String(a.kind)) === minus).reduce((s, a) => s + a.amountSatang, 0);
   return {
     ok: true, engine: engine.engineVersion, liveRun: live ? { status: String(live.status) } : null, people: inRun.length, baseSatang: inRun.reduce((s, x) => s + x.baseSalarySatang, 0), addSatang: sum(false), deductSatang: sum(true),
-    pendingAdjustments: adjs.filter((a) => a.status === "PENDING" && ids.has(a.employeeId)).length, noProfile: actives.filter((e) => !has.has(e.id)).map((e) => e.name), excluded: exclusions.map((x) => ({ name: x.name, reason: x.reason })), draftPeriods: drafts.map((d) => d.periodKey), nonMonthly: inRun.filter((x) => x.payType !== "MONTHLY").length,
+    pendingAdjustments: adjs.filter((a) => a.status === "PENDING" && ids.has(a.employeeId)).length, noProfile: actives.filter((e) => !has.has(e.id)).map((e) => e.name), excluded: exclusions.map((x) => ({ name: x.name, reason: x.reason })), draftPeriods: drafts.map((d) => d.periodKey), nonMonthly: inRun.filter((x) => x.payType !== "MONTHLY").length, zeroBase: inRun.filter((x) => x.baseSalarySatang <= 0).length,
     version: shortHash(JSON.stringify([inRun.map((x) => [x.employeeId, x.updatedAt.toISOString()]), adjs.map((a) => [a.id, a.status, a.amountSatang])])),
   };
 }
