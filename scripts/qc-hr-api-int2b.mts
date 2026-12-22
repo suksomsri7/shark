@@ -239,7 +239,7 @@ async function db(): Promise<void> {
     const held = [await st(hr), await st(other2), await st(other)];
     const appDecide = await prop((await inApp(U.owner, "approval_decide", { decision: "APPROVED", requestId: hr }, await chat(U.owner))).proposalId ?? "");
     ck("P2", {
-      id: !!byId.s?.proposalId && shape(byId, hr) === shape(noId, "cqcnotreal0001"), word: !!byWord.s?.proposalId && shape(byWord, "HrLeave") === shape(noWord, "NoSuchThing") && !byWord.text.includes(leave), kept: !c1.ok && !c2.ok && held[0] === "PENDING", plain: c3.ok && held[1] === "APPROVED" && held[2] === "PENDING",
+      id: !!byId.s?.proposalId && shape(byId, hr) === shape(noId, "cqcnotreal0001"), word: !!byWord.s?.proposalId && shape(byWord, "HrLeave") === shape(noWord, "NoSuchThing") && !byWord.text.includes(leave), kept: !c1.ok && !c2.ok && /ไม่พบคำขอที่รออนุมัติ/.test(c2.note) && held[0] === "PENDING", plain: c3.ok && held[1] === "APPROVED" && held[2] === "PENDING",
       seen: seen.text.includes(leave), app: appDecide?.payload?.notHr === undefined && appDecide?.payload?.expectedStep === 1,
     }, JSON.stringify([byId.s, noId.s, byWord.s, noWord.s, c1, c2, c3, held, seen.s, appDecide?.payload]).slice(0, 1500));
   }
