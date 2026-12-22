@@ -54,7 +54,7 @@ S4|R1|C|R|[static] scopes.ts HR_SCOPE_KEYS ∋ every op.action · bundles hr-rea
 S5|R1|C|G|[static] [control] every non-HR bundle byte-identical to base (golden digest)
 S6|R1 Q1|C|R|[static] permissions.ts: hr.employee.read / hr.roster.read, module hr, the brief's Thai labels
 S7|D2|M|R|[static] HR_API_CONFIG {module hr · systemType HR · scopePrefix hr. · rateNs hr} + Thai messages
-S8|A1 R2 Q2|C|R|[static] ORACLE-EDIT (HRAPI-0) hr/api/**: no prisma. / $transaction · ops import services, never *-actions / pin / clock, and never the env-loading payslip/self/ai at the top · the synthetic reader (hrReadViewer) only in the H4.8 op files · serialize.ts never spreads an object
+S8|A1 R2 Q2|C|R|[static] ORACLE-EDIT (HRAPI-0) hr/api/**: no prisma. / $transaction · ops import services, never *-actions / pin / clock and never an ungated writer by name (scripts/hr-api-ratchet.mts), and never the env-loading payslip/self/ai at the top · the synthetic reader (hrReadViewer) only in the H4.8 op files · serialize.ts never spreads an object
 S9|§5|C|G|[static] [control] frozen files unchanged vs base (core api, api-keys service/route-auth, ai, other modules' api, payroll*/payslip*/reports*/filings/bank-files/service/leave/judge/settings/scope, prisma, package.json, sync-skills) · payroll-rules sha
 S10|§5|M|R|[static] marked hunks "HR H4.8 ▸ … ◂" in the 8 code files · messages th/en change only hr.apiKeys.* (th = en) · inventory adds only rows wo H4.8
 S11|Q1 R1|C|R|[static] gate hunks = one OR-term each: roster.ts canRead + roster-board.ts canReadRoster add hr.roster.read · privacy.ts openProfile adds hr.employee.read · nothing else in the 3 files
@@ -216,10 +216,14 @@ function runStatic(): void {
   }
   {
     const files = exists(A) ? srcFiles(A.slice(0, -1)) : [];
+    const p0: string[] = [];
     const BANNED = /-actions$|^(pin|clock|payslip|self|ai)$/; // ORACLE-EDIT (HRAPI-0): was an allow-list of 12 reader files ◂
-    const p: string[] = [];
+    const RATCHET = await import("./hr-api-ratchet.mjs"); // ORACLE-EDIT (HRAPI-0 fix round): + deny-list of ungated writer NAMES (ops must go through hr/*-gated.ts) ◂
+    if (RATCHET.ungatedWriters("ops/x.ts", "const p = await import('../../payroll'); await p.approveRun(ctx, id)").length !== 1) p0.push("ungated-writer control"); // positive control ◂
+    const p: string[] = [...p0];
     for (const f of files) {
       const s = stripComments(rd(f));
+      if (f.includes("/ops/")) p.push(...RATCHET.ungatedWriters(f, s));
       if (/\bprisma\./.test(s) || /\$transaction/.test(s)) p.push(`${f.slice(A.length)}:db`);
       for (const i of importsOf(s)) {
         const m = /^(?:@\/lib\/modules\/hr\/|\.\.\/\.\.\/|\.\.\/)([\w-]+)$/.exec(i.spec);
