@@ -27,8 +27,13 @@ export function cabinRates(vm: Pick<BookLiveaboardVM, "cabinTypes">, c: BookCabi
 /** กดเลือกได้ = ว่าง และมีราคาของคนที่นับเตียง */
 export const cabinOpen = (vm: Pick<BookLiveaboardVM, "cabinTypes">, c: BookCabinVM): boolean => c.state === "FREE" && cabinRates(vm, c).some((p) => p.seat);
 
-const bedsOf = (cs: readonly BookCabinVM[]): number => cs.reduce((n, c) => n + c.nMain, 0);
-const seatedOf = (sel: BookSelection, pax: BookCabinRateVM["pax"]): number => sel.pax.reduce((n, p) => n + (pax.some((x) => x.code === p.code && x.seat) ? p.qty : 0), 0);
+const count = (xs: readonly number[]): number => {
+  let n = 0;
+  for (const x of xs) n += x;
+  return n;
+};
+const bedsOf = (cs: readonly BookCabinVM[]): number => count(cs.map((c) => c.nMain));
+const seatedOf = (sel: BookSelection, pax: BookCabinRateVM["pax"]): number => count(sel.pax.filter((p) => pax.some((x) => x.code === p.code && x.seat)).map((p) => p.qty));
 
 export function cabinPickOf(vm: BookLiveaboardVM, sp: Record<string, unknown>): BookCabinPick {
   const params = Object.fromEntries(Object.entries(selectionParamsOf(sp)).filter(([k]) => k.startsWith("n.")));
@@ -57,7 +62,7 @@ function fitPax(sel: BookSelection, pax: BookCabinRateVM["pax"], beds: number, m
   const kept = sel.pax.filter((p) => pax.some((x) => x.code === p.code));
   const seats = kept.filter((p) => pax.some((x) => x.code === p.code && x.seat));
   const rest = kept.filter((p) => !seats.includes(p));
-  const seated = seats.reduce((n, p) => n + p.qty, 0);
+  const seated = count(seats.map((p) => p.qty));
   let next = seats;
   if (seated > beds) next = [{ code: lead.code, qty: beds }];
   else if (seated < beds) next = [...seats.filter((p) => p.code !== lead.code), { code: lead.code, qty: beds - seated + (seats.find((p) => p.code === lead.code)?.qty ?? 0) }];
