@@ -277,7 +277,7 @@ const requestsDecideBatch = defineHrOp({
   hr: {
     channel: "tool",
     tier: 3,
-    private: ({ input }) => input.reason !== undefined || inboxItems(input).some((i) => i.type === "LEAVE"), // เหตุผลที่ไม่อนุมัติ · ประเภทการลาบนการ์ด
+    private: true, // เหตุผลที่ไม่อนุมัติ · ประเภทการลาบนการ์ด
     // ตัวใดตัวหนึ่งเปิดกล่องได้ — แต่ละชนิดตรวจคีย์ของตัวเองต่อรายการ (facts + บริการ)
     personKeys: ["hr.leave.decide", "hr.employee.create"],
     target: (c) => batchTarget(c, inboxItems(c.input)),

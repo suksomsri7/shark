@@ -180,7 +180,7 @@ async function db(): Promise<void> {
     for (const [entityType, entityId] of [["HrLeave", l], ["HrTimeCorrection", c], ["HrShiftSwapRequest", s]]) await P.approvalRequest.create({ data: { tenantId: TA, policyId: policy, entityType, entityId, idempotencyKey: `approval-${entityType}-${entityId}`, systemId: sA, status: "PENDING", requestedById: U.mgr.id } });
     const r = [];
     for (const x of t) r.push(await confirm(U.owner, x.proposalId));
-    ck("Q1", { proposed: t.every((x) => !!x.proposalId), refused: r.every((x) => !x.ok), rows: [(await row("hrLeave", l)).status, (await row("hrTimeCorrection", c)).status, (await row("hrShiftSwapRequest", s)).status].join() === "PENDING,PENDING,PENDING" && (await row("hrRosterEntry", ea)).employeeId === a }, JSON.stringify([t.map((x) => x.error ?? "ok"), r]));
+    ck("Q1", { proposed: t.every((x) => !!x.proposalId), refused: r.every((x) => !x.ok && /ข้อมูลเปลี่ยนไปหลังผู้ช่วยเสนอ/.test(x.note)), rows: [(await row("hrLeave", l)).status, (await row("hrTimeCorrection", c)).status, (await row("hrShiftSwapRequest", s)).status].join() === "PENDING,PENDING,PENDING" && (await row("hrRosterEntry", ea)).employeeId === a }, JSON.stringify([t.map((x) => x.error ?? "ok"), r]));
   }
   // ── V1 ──
   {
