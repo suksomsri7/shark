@@ -467,6 +467,7 @@ export async function offboardEmployee(ctx: Ctx, viewer: LifeViewer, employeeId:
   const actor = viewer.userId ?? null;
   const isOwner = viewer.role === "OWNER";
   let revokedUserId = null as string | null; // Leka MCP phase 2 (A9) ◂
+  let result: OffboardResult;
   try {
     const out = await tenantDb(ctx).$transaction(async (t) => {
       const tx = t as unknown as Tx;

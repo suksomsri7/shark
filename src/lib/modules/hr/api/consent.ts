@@ -24,8 +24,8 @@ export const HR_CONSENT_TEXT: Readonly<Record<HrSkillId, { th: string; en: strin
     en: "Staff list, employment history, probation, why someone left, leave balances, HR reports and total labour cost, as far as you may see them",
   },
   hr_time: {
-    th: "ตารางกะ เวลาเข้าออก ใบลาพร้อมเหตุผล โอที คำขอแก้เวลาและสลับกะ ของพนักงานที่คุณดูแล",
-    en: "Shifts, clock-in and clock-out times, leave requests with their reasons, overtime, time corrections and shift swaps of the staff you manage",
+    th: "ตารางกะ เวลาเข้าออก ใบลาและประเภทการลา (รวมลาป่วย) โอที คำขอแก้เวลาและสลับกะพร้อมเหตุผล ของพนักงานที่คุณดูแล",
+    en: "Shifts, clock-in and clock-out times, leave and its type (including sick leave), overtime, time corrections and shift swaps with their reasons, of the staff you manage",
   },
   hr_payroll: {
     th: "เงินเดือน สลิป รอบเงินเดือน เงินเพิ่มและเงินหัก ของพนักงานที่คุณมีสิทธิ์ดู",

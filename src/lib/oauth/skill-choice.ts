@@ -142,13 +142,14 @@ export async function skillChoicesFor(userId: string, tenantId: string): Promise
  *   (ระบบเล็ก ๆ ที่ร้านใช้ประจำยังอยู่ — คนติ๊กเพิ่มเองได้ เห็นยอดรวมสด)
  */
 export function defaultChoice(skills: Pick<SkillChoice, "id" | "tools" | "inAccountGroup">[], baseTools = 0): string[] {
-  const on = skills.filter((s) => !s.inAccountGroup && !isHrSkillId(s.id)).sort((a, b) => b.tools - a.tools);
+  const on = skills.filter((s) => !s.inAccountGroup).sort((a, b) => b.tools - a.tools);
   let total = baseTools + on.reduce((n, s) => n + s.tools, 0);
   while (total > DEFAULT_TARGET_TOOLS && on.length > 1) {
     const big = on.shift()!;
     total -= big.tools;
   }
-  return on.map((s) => s.id);
+  // HRAPI-SYNC ▸ งานบุคคลนับในเป้าขนาดด้วย (คนที่ร้านมีงานบุคคลมักติ๊กเพิ่ม — เหลือที่ไว้) แต่ไม่เคยติ๊กไว้ให้ ◂
+  return on.map((s) => s.id).filter((id) => !isHrSkillId(id));
 }
 
 /**

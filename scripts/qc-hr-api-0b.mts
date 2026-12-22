@@ -20,7 +20,7 @@ B4|C|[pure] (B3 B5 F7) tool write needs target + card · person ⇔ hr.self.use,
 C1|C|[db] (f)(B3) leaves.create card: employee, leave type, dates, half day / hours — every input field changes the card (person and key)
 C2|C|[db] (B3) card missing a field ⇒ nothing proposed · private text on the card ⇒ nothing proposed · too long ⇒ refused, not cut · old → new shown · key callers do not get the old value
 C3|C|[db] (N1) card names the HR system when the shop has more than one, not when it has one
-C4|M|[db] (B3) the approval inbox gives the whole hr.* card (> 200 characters) and still cuts other kinds
+C4|M|[db] (B3) ORACLE-EDIT (HRAPI-SYNC · main's full-card rule): the row of the approval inbox is cut at 200 characters for every kind, a long hr.* card asks for the whole card (requiresFullView + server gate) and the full reader gives all of it
 D1|C|[db] (d)(F1) assistant actor cannot run any write handler (runOpAsActor direct)
 E1|C|[db] (e)(B4) handler returning ok:false ⇒ REST 409/422/404 with the service code, no success audit · proposal FAILED with the service text, not EXECUTED
 E2|C|[db] (B4) doneTh function gets the raw result: partial-success note reaches the card
@@ -28,7 +28,7 @@ G1|C|[db] (g)(B5) self write: linked STAFF without any key confirms own card in 
 H1|C|[db] (h)(F2) payslips, OT report with money and labour percent refused in an AiRoom (even alone), in another room kind and in a legacy conversation · allowed in the private chat · non-money report allowed · key callers unaffected · no pay-read audit for a refusal
 H2|C|[db] (F2) undeclared money keys and cards with amounts are refused in an AiRoom too
 I1|C|[db] (i) tampered payload (foreign systemId, other opId, changed figures, both/no proposer) ⇒ refused, PENDING, handler never runs
-J1|C|[db] (j)(F8) proposing key revoked / expired / scope removed / issuer demoted ⇒ refused, PENDING · restored ⇒ executes
+J1|C|[db] (j)(F8) proposing key revoked / expired / scope removed / issuer demoted ⇒ refused, PENDING · restored ⇒ executes · ORACLE-EDIT (HRAPI-SYNC): revoked / expired are refused by the platform (dead origin, before the HR check, no second refusal row), scope / issuer by HR
 K1|C|[db] (k) key whose issuer owns another shop only ⇒ refused on REST and tools
 L1|C|[pure] (l)(F4) legacy scopes = pinned op ids, control catches a new op and a write · ungated writer names control
 M1|C|[db] (m)(F3) free-text reason of a non-danger op absent from card, AuditLog, AiActionLog and McpCallLog · danger reason present in card and audit · hr_payroll tool args and intent not logged
@@ -234,7 +234,9 @@ async function db(): Promise<void> {
     const long2 = await tool(U.owner, "hr_qb_save", { name: `${"ข".repeat(400)}จบ` });
     const other = await P.aiProposal.create({ data: { tenantId: TA, conversationId: await chat(U.owner), kind: "kanban_create_card", summary: "ค".repeat(400), payload: {}, expiresAt: new Date(Date.now() + 3_600_000) } });
     const box = (await INBOX.inboxForUser(U.owner.id, { tenantId: TA, take: 100 })) as Any[];
-    ck("C4", { hr: box.find((x) => x.id === long2.proposalId)?.summary.includes("จบ"), other: box.find((x) => x.id === other.id)?.summary.length === 200 }, `${box.length}`);
+    const hrRow = box.find((x) => x.id === long2.proposalId);
+    const whole = await INBOX.inboxProposalFull(TA, await mem(U.owner), U.owner.id, long2.proposalId);
+    ck("C4", { hr: hrRow?.summary.length === 200 && hrRow.requiresFullView === true && hrRow.summaryTruncated === true, gate: (await INBOX.needsFullView(TA, await mem(U.owner), U.owner.id, long2.proposalId)) === true, whole: whole?.summary.includes("จบ") && whole.summary === (await prop(long2.proposalId)).summary, other: box.find((x) => x.id === other.id)?.summary.length === 200 }, `${box.length}`);
   }
   // ── D1 ──
   {
@@ -347,7 +349,7 @@ async function db(): Promise<void> {
     await tryIt(d, owner2);
     await P.membership.updateMany({ where: { tenantId: TA, userId: U.owner.id }, data: { role: "OWNER" } });
     const back = await confirm(owner2, d);
-    ck("J1", { all: res.length === 4 && res.every((x) => x === "false:PENDING:KEY"), text: /คีย์ API/.test(r1.note), back: back.ok }, `${res.join()} ${back.note}`);
+    ck("J1", { all: res.length === 4 && res.join() === "false:PENDING:undefined,false:PENDING:undefined,false:PENDING:KEY,false:PENDING:KEY", text: /คีย์ API/.test(r1.note), back: back.ok }, `${res.join()} ${back.note}`);
     const [fr, ft] = [await rest("GET", "/units", K.foreign), await tool(K.foreign, "hr_units_list")];
     ck("K1", { rest: fr.code === "403:forbidden", tool: isErr(ft) }, `${fr.code} ${JSON.stringify(ft).slice(0, 80)}`);
   }
@@ -370,7 +372,7 @@ async function db(): Promise<void> {
     const adj = logs.find((l) => l.tool === "hr_qb_adjust");
     ck("M1", {
       ran: r.ok && ran.sick.at(-1)?.reason === secret, card: !has((await prop(pid))?.summary, secret) && /มีข้อความ \d+ ตัวอักษร/.test((await prop(pid))?.summary), audit: aud.length > 0 && !has(aud, secret), act: act.length > 0 && !has(act, secret),
-      log: !!sick && !has(logs, secret) && has(sick.argsJson, "2033-05-01"), pay: !!adj && canon(adj.argsJson) === canon({ _masked: "hr_payroll" }) && !has(adj, "45678") && !has(adj, "4567800"), adj: rAdj.ok,
+      log: !!sick && !has(logs, secret) && canon(sick.argsJson) === canon({ _masked: "hr_private" }) /* ORACLE-EDIT (HRAPI-SYNC): private tools keep no arguments at all */, pay: !!adj && canon(adj.argsJson) === canon({ _masked: "hr_payroll" }) && !has(adj, "45678") && !has(adj, "4567800"), adj: rAdj.ok,
       danger: rg.ok && has((await prop(g.proposalId)).summary, "จ่ายตามรอบเดือนนี้") && has(await audits({ action: "hr.api.qb.pay" }), "จ่ายตามรอบเดือนนี้"),
     }, JSON.stringify([a, r, b, rAdj, sick?.argsJson, adj?.argsJson, adj?.intent, rg]).slice(0, 600));
   }
