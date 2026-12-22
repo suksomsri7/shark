@@ -137,7 +137,7 @@ export function McpCard({
           <ul className="flex flex-col gap-2" data-testid="mcp-pending">
             {pending.map((p) => (
               <li key={p.id} className="rounded-lg border p-2 text-sm" data-testid="mcp-pending-item" style={p.destructive ? { borderColor: "var(--color-danger)" } : undefined}>
-                <div>{p.summary}</div>
+                <div className="whitespace-pre-wrap break-words">{p.summary}</div>
                 <div className={helpCls}>
                   ผ่านผู้ช่วยภายนอก {p.keyName} · {p.createdAt}
                 </div>

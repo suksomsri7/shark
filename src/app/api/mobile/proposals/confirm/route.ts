@@ -1,6 +1,6 @@
 // POST ยืนยันข้อเสนอ → ลงมือทำจริง (executeProposal เดิม · ตรวจสิทธิ์คนกดข้างใน)
 // DESTRUCTIVE ไม่ส่ง confirm2x → คืน needsSecondConfirm (server บังคับเสมอ) (ledger/MOBILE_PLAN.md M-11)
-// รอบแก้ 22 ธ.ค. ▸ ข้อเสนอจากผู้ช่วยภายนอกที่กล่องรวมแสดงไม่ครบ ต้องมี `seenFull: true` แบบเดียวกับ `secretary/proposals/[id]/approve` · ข้อเสนอในแชทปกติ = เหมือนเดิม ◂
+// รอบแก้ 22 ธ.ค. ▸ ข้อเสนอหลายบรรทัด/ยาว (lib/ai/full-view.ts · ทุกที่มา) หรือจากผู้ช่วยภายนอกที่กล่องรวมแสดงไม่ครบ ต้องมี `seenFull: true` แบบเดียวกับ `secretary/proposals/[id]/approve` · ข้อเสนอสั้นในแชทปกติ = เหมือนเดิม ◂
 import { requireMobile, mobileError } from "@/lib/mobile/auth";
 import { executeProposal } from "@/lib/ai/proposals";
 import { needsFullView, NEEDS_FULL_VIEW_NOTE } from "@/lib/ai/secretary/inbox";

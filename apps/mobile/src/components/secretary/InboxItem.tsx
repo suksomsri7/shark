@@ -4,6 +4,8 @@
 // testID ทุกตัวมาจากจอ (spec s2.5 ตรวจในไฟล์จอ) · สีจากธีมเท่านั้น
 // MCP มือถือ (20 ธ.ค. · รอบ 2: แผนเปิดชีตเสมอ) ▸ ข้อความไม่ครบบนการ์ด (เซิร์ฟเวอร์ตัด `summaryTruncated` หรือจอตัดบรรทัด) ⇒ ปุ่มอนุมัติ/แตะการ์ด = `onReadFull`
 //   (จอเปิดหน้าอ่านเต็มที่มีปุ่มอนุมัติ/ตีกลับ) ไม่ลงมือทันที · ข้อความเห็นครบ = อนุมัติแตะเดียวเหมือนเดิม ·
+//   MOBILE-CARDS (22 ธ.ค.): หลายบรรทัด/ยาว (requiresFullView) = "ไม่ครบ" เสมอ · ยังวัดความสูงไม่เสร็จ = ถือว่าไม่ครบ · ป้ายปุ่ม "อ่านและอนุมัติ" ·
+//     คีย์ผู้ช่วยภายนอกใช้ไม่ได้แล้ว (origin.inactive) = อนุมัติปิด + บอกเหตุ · ตีกลับได้ ·
 //   วัด "จอตัดบรรทัดไหม" ด้วยสำเนาข้อความแบบไม่จำกัดบรรทัดที่มองไม่เห็นซ้อนอยู่ (onTextLayout ใช้บนเว็บไม่ได้) · ป้ายที่มา (ผู้ช่วยภายนอก) ใต้หัว
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -13,7 +15,7 @@ import type { InboxRow } from "@/src/api/secretary";
 import { useT } from "@/src/i18n";
 import { glassStyle, shadow, useTheme } from "@/src/theme/index";
 import { radii, size, type as T } from "@/src/theme/tokens";
-import { kindLabel, originText } from "./ApprovalCard";
+import { kindLabel, originText } from "./labels";
 import { sysColor, sysShortKey } from "./sys";
 
 export type InboxItemIds = { item: string; open: string; reject: string; approve: string; why: string; cannot: string; note: string };
@@ -63,9 +65,13 @@ export function InboxItem({
   const [hShown, setHShown] = useState(0);
   const [hFull, setHFull] = useState(0);
   const clamped = hFull > hShown + 2 && hShown > 0;
-  // แผน: แถวมีแค่ชื่อแผน (ไม่มีขั้น) ⇒ เปิดชีตอ่านเต็มเสมอ (ประตู approve ขอ seenFull กับแผนจากผู้ช่วยภายนอก)
-  const partial = !!onReadFull && (row.type === "plan" || row.summaryTruncated || row.requiresFullView || clamped);
-  const off = !canApprove || busy;
+  // แผน: แถวมีแค่ชื่อแผน (ไม่มีขั้น) ⇒ เปิดชีตอ่านเต็มเสมอ (ประตู approve ของแผนขอ seenFull ทุกครั้ง)
+  const partial = !!onReadFull && (row.requiresFullView || row.summaryTruncated || clamped);
+  /** วัดเสร็จแล้วและเห็นครบ = แตะเดียวได้ */
+  const oneTap = !partial && hShown > 0 && hFull > 0;
+  const dead = row.origin?.inactive === true;
+  const off = !canApprove || dead || busy;
+  const rejectOff = busy || !(canApprove || dead);
   const { title, desc } = splitSummary(row.summary);
   const texts = (lines: boolean) => (
     <>
@@ -79,7 +85,7 @@ export function InboxItem({
       ) : null}
     </>
   );
-  const approveLabel = row.cls.customer ? t("sec.inbox.approveSend") : t("sec.inbox.approve");
+  const approveLabel = partial ? t("sec.full.readApprove") : row.cls.customer ? t("sec.inbox.approveSend") : t("sec.inbox.approve");
   return (
     <View style={[glassStyle(c, radii.card), styles.card]}>
       <Pressable testID={ids.item} accessibilityRole="button" onPress={partial ? onReadFull : onOpen} style={styles.body}>
@@ -109,14 +115,14 @@ export function InboxItem({
             {row.type === "plan" ? t("sec.inbox.planMore") : row.summaryTruncated ? t("sec.inbox.moreChars", { n: row.summaryLength }) : t("sec.inbox.readFull")}
           </Text>
         ) : null}
-        {canApprove && row.why ? (
+        {canApprove && !dead && row.why ? (
           <Text testID={ids.why} style={[styles.box, { color: c.warn.fg, backgroundColor: c.warn.bg }]}>
             {t("sec.inbox.why", { why: row.why })}
           </Text>
         ) : null}
-        {!canApprove ? (
+        {!canApprove || dead ? (
           <Text testID={ids.cannot} style={[styles.box, { color: c.textDim, backgroundColor: c.chip.bg }]}>
-            {t("sec.inbox.cannot")}
+            {dead ? t("sec.full.keyInactive") : t("sec.inbox.cannot")}
           </Text>
         ) : null}
         {note ? (
@@ -132,20 +138,20 @@ export function InboxItem({
         <Pressable
           testID={ids.reject}
           accessibilityRole="button"
-          accessibilityState={{ disabled: off }}
-          disabled={off}
+          accessibilityState={{ disabled: rejectOff }}
+          disabled={rejectOff}
           onPress={onReject}
           hitSlop={6}
           style={styles.link}
         >
-          <Text style={[styles.linkT, { color: off ? c.btnOff.fg : c.textDim }]}>{t("sec.inbox.reject")}</Text>
+          <Text style={[styles.linkT, { color: rejectOff ? c.btnOff.fg : c.textDim }]}>{t("sec.inbox.reject")}</Text>
         </Pressable>
         <Pressable
           testID={ids.approve}
           accessibilityRole="button"
           accessibilityState={{ disabled: off, busy: mine }}
           disabled={off}
-          onPress={partial ? onReadFull : onApprove}
+          onPress={oneTap || !onReadFull ? onApprove : onReadFull}
           style={[styles.main, off ? { backgroundColor: c.btnOff.bg } : [{ backgroundColor: c.accent }, shadow(c.accentShadow)]]}
         >
           <Text style={[styles.mainT, { color: off ? c.btnOff.fg : c.onAccent }]} numberOfLines={1}>

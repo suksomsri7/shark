@@ -67,7 +67,7 @@ export const keyRoomOriginLabel = (keyName: string) => `จากผู้ช่
  *   `external_key` = ห้องของคีย์ API (label = ป้ายเดียวกับการ์ดเว็บ · name = ชื่อคีย์ "" = คีย์ถูกลบ) ·
  *   ชนิดอื่น (เช่น `external_app` ของแอปที่เชื่อมผ่าน OAuth) เพิ่มทีหลังได้ — แอปแสดง `label` ของชนิดที่ไม่รู้จักตรง ๆ
  */
-export type ProposalOrigin = { kind: "external_key" | (string & {}); label: string; name: string };
+export type ProposalOrigin = { kind: "external_key" | (string & {}); label: string; name: string; /** ที่มาถูกเพิกถอน/หมดอายุแล้ว (ใส่ที่ grant-room-origins.ts `liveOriginOf`) */ inactive?: true };
 
 /** บทสนทนานี้เป็นห้องของคีย์ API ไหม (ดูจากรหัสอย่างเดียว) */
 export const isKeyRoomConversation = (conversationId: string | null | undefined): boolean =>

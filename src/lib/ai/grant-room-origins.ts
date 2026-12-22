@@ -7,9 +7,9 @@
 //   ห้องของการเชื่อมเป็นห้องส่วนตัวของคนที่เชื่อม (u~<userId>~…) ⇒ หาเฉพาะการเชื่อมของ userId นั้น
 import { prisma } from "@/lib/core/db";
 import { grantRoomsOf } from "@/lib/oauth/grants";
-import { isKeyRoomConversation, isNonMemberConversation } from "./key-room-pending";
+import { isKeyRoomConversation, isNonMemberConversation, originRevokedNote, type ProposalOrigin } from "./key-room-pending";
 
-export type ExternalOrigin = { kind: "external_key" | "external_app"; label: string; name: string };
+export type ExternalOrigin = { kind: "external_key" | "external_app"; label: string; name: string; /** ที่มาถูกเพิกถอน/หมดอายุแล้ว ⇒ อนุมัติไม่ได้ (ตีกลับได้) */ inactive?: true };
 
 /** ป้ายที่มาบนการ์ด (เว็บ: สตริงนี้ · แอป: ช่อง label) */
 export const grantRoomOriginLabel = (clientName: string) => `จากผู้ช่วยภายนอก · ${clientName || "แอปภายนอก"}`;
@@ -31,7 +31,7 @@ export async function grantRoomOrigins(tenantId: string, userId: string, convers
  * รวมสองสาขา (21 ธ.ค.) ▸ ที่มาของบทสนทนาเดียว — ห้องของคีย์ API (`k~`) หรือห้องของแอปที่เชื่อม OAuth (`u~` ของผู้ดูเอง) · ไม่ใช่ทั้งคู่ = undefined
  *   ห้องสองแบบไม่ซ้อนกัน (คำนำหน้ารหัสต่างกัน) จึงดูทีละแบบได้
  */
-export async function roomOriginOf(tenantId: string, userId: string, conversationId: string): Promise<ExternalOrigin | { kind: string; label: string; name: string } | undefined> {
+export async function roomOriginOf(tenantId: string, userId: string, conversationId: string): Promise<ExternalOrigin | ProposalOrigin | undefined> {
   const { keyRoomOrigins } = await import("./key-room-pending");
   const k = (await keyRoomOrigins(tenantId, [conversationId])).get(conversationId);
   if (k) return k;
@@ -56,4 +56,28 @@ export async function isReadOnlyRoom(tenantId: string, userId: string, conversat
 /** ห้องของผู้ช่วยภายนอก (คีย์ API หรือแอปที่เชื่อม OAuth) — ข้อเสนอในห้องนี้ต้องผ่านด่าน "อ่านเต็มก่อน" ทุกประตูของแอป */
 export async function isExternalRoom(tenantId: string, userId: string, conversationId: string | null | undefined): Promise<boolean> {
   return isKeyRoomConversation(conversationId) || (await isGrantRoom(tenantId, userId, conversationId));
+}
+
+/**
+ * MOBILE-CARDS (22 ธ.ค.) ▸ ห้องไหนในรายการนี้ที่ "ที่มาตายแล้ว" (คีย์ถูกลบ/เพิกถอน/หมดอายุ/ปิด MCP · การเชื่อม OAuth ถูกตัด/เกินอายุ) —
+ *   ใช้แสดงบนแอปว่าอนุมัติไม่ได้ก่อนคนกด · กติกาตัวจริงอยู่ที่ `originRevokedNote` (executeProposal/executePlan) ที่เดียว ·
+ *   อ่านล้ม = ไม่ทำเครื่องหมาย (ประตูจริงยังปฏิเสธเอง) · ต้นทุน: 1 query หาห้องของการเชื่อม + ต่อห้องภายนอก 1–2 query
+ */
+export async function deadOriginRooms(tenantId: string, conversationIds: readonly string[]): Promise<Set<string>> {
+  const ids = [...new Set(conversationIds)];
+  const member = ids.filter((c) => c.startsWith("u~"));
+  const grants = member.length
+    ? await prisma.mcpOAuthGrant.findMany({ where: { tenantId, conversationId: { in: member } }, select: { conversationId: true } }).catch(() => [])
+    : [];
+  const out = new Set<string>();
+  for (const c of new Set([...ids.filter(isKeyRoomConversation), ...grants.map((g) => g.conversationId).filter((x): x is string => !!x)])) {
+    if (await originRevokedNote(tenantId, c).catch(() => null)) out.add(c);
+  }
+  return out;
+}
+
+/** `roomOriginOf` + `inactive` เมื่อที่มาตายแล้ว (การ์ดของแอป: หน้าอ่านเต็ม · รายการข้อเสนอของห้อง) */
+export async function liveOriginOf(tenantId: string, userId: string, conversationId: string): Promise<ExternalOrigin | ProposalOrigin | undefined> {
+  const o = await roomOriginOf(tenantId, userId, conversationId);
+  return o && (await deadOriginRooms(tenantId, [conversationId])).has(conversationId) ? { ...o, inactive: true } : o;
 }

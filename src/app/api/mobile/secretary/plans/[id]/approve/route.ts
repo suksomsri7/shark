@@ -1,5 +1,5 @@
 // POST /api/mobile/secretary/plans/[id]/approve {confirm2x?, seenFull?} — อนุมัติแผน = `executePlan` (ด่านต่อขั้น · ห้องเลขา `planApprovalGate` ก่อน claim · R-S1.7a)
-//   MCP มือถือ (20 ธ.ค. รอบ 2) ▸ `seenFull: true` จำเป็นสำหรับแผนจากผู้ช่วยภายนอก (แผนในห้องปกติ = ไม่บังคับ · แอปส่งเมื่อผู้ใช้เห็นทุกขั้นแล้ว: ชีตอ่านเต็มของกล่องรวม · การ์ดแผนในห้องงาน) ·
+//   MCP มือถือ (20 ธ.ค. รอบ 2) ▸ `seenFull: true` จำเป็นเสมอ (ทุกที่มา · 22 ธ.ค. MOBILE-CARDS · แอปส่งเมื่อผู้ใช้เห็นทุกขั้นแล้ว: ชีตอ่านเต็มของกล่องรวม · การ์ดแผนในห้องงาน) ·
 //     ไม่ส่ง ⇒ `{ok:false, results:[], doneCount:0, note, needsFullView:true}` ไม่ลงมือ · ตรวจหลังด่านมองเห็น (มองไม่เห็น/ไม่ PENDING = executePlan ตอบตามเดิม) ◂
 import { z } from "zod";
 import { executePlan } from "@/lib/ai/plans";

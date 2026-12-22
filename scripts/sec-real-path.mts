@@ -155,11 +155,11 @@ try {
       }
       for (const it of items) {
         if (it.type === "plan") {
-          const a = await call("plans/[id]/approve", "POST", { confirm2x: true }, { id: String(it.id) });
+          const a = await call("plans/[id]/approve", "POST", { confirm2x: true, seenFull: true }, { id: String(it.id) });
           rep.plans.push({ title: String(it.title), approved: a.body.ok === true, note: String(a.body.note ?? (a.body.results ? JSON.stringify(a.body.results).slice(0, 160) : "")) });
           for (const s of (it.steps ?? []) as AnyMod[]) rep.matched.push(String(s.kind));
         } else {
-          const a = await call("proposals/[id]/approve", "POST", { confirm2x: true }, { id: String(it.id) });
+          const a = await call("proposals/[id]/approve", "POST", { confirm2x: true, seenFull: true }, { id: String(it.id) });
           rep.proposals.push({ kind: String(it.kind), summary: String(it.summary).slice(0, 120), approved: a.body.ok === true, note: String(a.body.note ?? a.body.message ?? "").slice(0, 160) });
           rep.matched.push(String(it.kind));
         }

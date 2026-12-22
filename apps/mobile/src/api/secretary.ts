@@ -12,6 +12,7 @@ import { getTenantId, getToken } from "@/src/lib/session";
 import { useAuth } from "@/src/lib/auth-context";
 import { langFrom, setLang } from "@/src/i18n";
 import { resetInboxState } from "@/src/api/inbox";
+import { needsFullCard, textNeedsFullCard } from "./full-card";
 import type { CalItemDto } from "@/src/api/calendar";
 
 // ───────── ตารางเส้น (ชื่อที่จอใช้ → path จริง) ─────────
@@ -388,13 +389,94 @@ export function normalizeFullPlan(v: unknown): FullPlan | null {
   return { id, title: str(o.title), status, destructive: o.hasDestructive === true || steps.some((s) => s.destructive), steps, origin: originOf(o.origin) };
 }
 
+// ───────── MOBILE-CARDS (22 ธ.ค.) ▸ "ต้องเห็นทั้งใบก่อนอนุมัติ" ─────────
+// กติกาอยู่ใน ./full-card.ts (ไฟล์ล้วน — ข้อสอบเทียบกับเซิร์ฟเวอร์)
+export { needsFullCard, textNeedsFullCard };
+
+/** ข้อความที่เซิร์ฟเวอร์รุ่นก่อน 22 ธ.ค. ตอบเมื่อ body มีช่องที่ไม่รู้จัก (secretary/_shared.ts readBody · zod strict) */
+const STRICT_BODY_DETAIL = "ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง";
+/**
+ * อนุมัติข้อเสนอ/แผน — `seen` = ผู้ใช้เห็นทั้งใบแล้ว ⇒ ส่ง `seenFull: true`
+ *   เซิร์ฟเวอร์รุ่นเก่าไม่รู้จัก seenFull (400 invalid ก่อนลงมือ) ⇒ ส่งซ้ำแบบเดิมครั้งเดียว · เซิร์ฟเวอร์รุ่นใหม่ไม่ตอบแบบนี้กับ seenFull
+ */
+export async function secApprove(type: "proposal" | "plan", id: string, o: { confirm2x: boolean; seen: boolean }, opts?: { tenantId?: string }): Promise<ApproveRes> {
+  const path = type === "plan" ? "secretary/plans/[id]/approve" : "secretary/proposals/[id]/approve";
+  const base = o.confirm2x ? { confirm2x: true } : {};
+  if (!o.seen) return secPostId(path, id, base, opts);
+  try {
+    return await secPostId(path, id, { ...base, seenFull: true }, opts);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 400 && e.code === "invalid" && e.detail === STRICT_BODY_DETAIL) return secPostId(path, id, base, opts);
+    throw e;
+  }
+}
+
+/** ผลโหลดใบเต็ม: ok = รายการพร้อมข้อความครบ · gone = ถูกจัดการแล้ว/หมดอายุ · partial = เซิร์ฟเวอร์ให้ข้อความครบไม่ได้ (รุ่นเก่า + ไม่มีห้องให้อ่าน) */
+export type LoadedFull = { status: "ok"; item: ApprovalItem } | { status: "gone" } | { status: "partial" };
+
+/**
+ * โหลดใบเต็มของแถวกล่องรวมในนามกิจการของแถว (ทุกครั้งที่เปิด — ไม่ใช้ข้อความที่ตัดของแถว)
+ *   เซิร์ฟเวอร์ใหม่: GET secretary/proposals|plans/[id] ·
+ *   เซิร์ฟเวอร์เก่า (ไม่มีเส้นนี้ = 404 ที่ไม่ใช่ JSON ของเรา): อ่านจากรายการของห้อง (`rooms/[id]/proposals` · `/api/mobile/proposals`) ซึ่งมีข้อความเต็มอยู่แล้ว ·
+ *     หาไม่ได้: แถวที่ไม่ถูกตัด = ใช้ข้อความของแถว · ถูกตัด/แผน = partial (จอไม่เปิดปุ่มอนุมัติ)
+ */
+export async function loadFullApproval(r: InboxRow): Promise<LoadedFull> {
+  const opts = { tenantId: r.tenantId };
+  try {
+    if (r.type === "plan") {
+      const plan = normalizeFullPlan(await secGetId("secretary/plans/[id]", r.id, undefined, opts));
+      if (!plan) return { status: "partial" };
+      return plan.status !== "PENDING" ? { status: "gone" } : { status: "ok", item: fullPlanToApproval(r, plan) };
+    }
+    const full = normalizeFullProposal(await secGetId("secretary/proposals/[id]", r.id, undefined, opts));
+    if (!full) return { status: "partial" };
+    return full.status !== "PENDING" ? { status: "gone" } : { status: "ok", item: { ...(inboxToApproval(r) as ProposalItem), summary: full.summary, origin: full.origin ?? r.origin } };
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 404) throw e;
+    if (e.code === "not_found" && e.detail) return { status: "gone" }; // เส้นมีอยู่ แต่ไม่พบรายการ (ถูกจัดการ/มองไม่เห็นแล้ว)
+  }
+  const found = await loadFromRoom(r).catch(() => null);
+  if (found) return { status: "ok", item: found };
+  return r.type === "proposal" && !r.summaryTruncated ? { status: "ok", item: inboxToApproval(r) } : { status: "partial" };
+}
+/**
+ * ใบเต็มของแผนที่เปิดจากห้องงาน — อ่านแผนฉบับเต็มเหมือนกล่องรวม (รายการของห้องไม่มีว่าขั้นไหนย้อนไม่ได้)
+ *   เซิร์ฟเวอร์รุ่นก่อนที่ไม่มีเส้นนี้ = ใช้ขั้นของห้อง (ขั้นที่ไม่มีข้อความ ⇒ ใบเต็มไม่เปิดปุ่มอนุมัติ)
+ */
+export async function loadFullPlan(item: PlanItem): Promise<LoadedFull> {
+  try {
+    const p = normalizeFullPlan(await secGetId("secretary/plans/[id]", item.id));
+    if (!p) return { status: "partial" };
+    if (p.status !== "PENDING") return { status: "gone" };
+    return { status: "ok", item: { ...item, title: p.title || item.title, steps: fullSteps(p), destructive: p.destructive || item.destructive, origin: p.origin ?? item.origin } };
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 404) throw e;
+    if (e.code === "not_found" && e.detail) return { status: "gone" };
+    return { status: "ok", item };
+  }
+}
+async function loadFromRoom(r: InboxRow): Promise<ApprovalItem | null> {
+  const opts = { tenantId: r.tenantId };
+  if (r.roomId && r.canOpenRoom) {
+    const it = normalizeApprovals(await secGetId("secretary/rooms/[id]/proposals", r.roomId, undefined, opts)).find((x) => x.id === r.id);
+    return it ? { ...it, canApprove: r.canApprove, why: r.why ?? it.why } : null;
+  }
+  if (r.type === "plan" || !r.conversationId) return null;
+  const res = await api<{ proposals?: unknown[] }>(`/api/mobile/proposals?conversationId=${encodeURIComponent(r.conversationId)}`, opts);
+  const p = (res.proposals ?? []).map((x) => rec(x)).find((x) => x.id === r.id);
+  return p && typeof p.summary === "string" ? { ...(inboxToApproval(r) as ProposalItem), summary: p.summary.trim() } : null;
+}
+// ◂ MOBILE-CARDS
+
+const fullSteps = (p: FullPlan): StepRow[] => p.steps.map((s) => ({ kind: s.kind, module: s.module, summary: s.summary, status: "wait" as const, kindLabel: s.kindLabel, destructive: s.destructive }));
 /** ชีตอ่านเต็มของแผน → รูปการ์ดอนุมัติ (ขั้นครบ · ใช้กับยืนยัน 2 ชั้นเดิม) */
 export function fullPlanToApproval(r: InboxRow, p: FullPlan): PlanItem {
   return {
     type: "plan",
     id: r.id,
     title: p.title || r.summary,
-    steps: p.steps.map((s) => ({ kind: s.kind, module: s.module, summary: s.summary, status: "wait" as const })),
+    origin: p.origin ?? r.origin,
+    steps: fullSteps(p),
     destructive: p.destructive || r.cls.destructive,
     why: r.why,
     pending: true,
@@ -581,7 +663,7 @@ export function normalizeMessages(v: unknown): MsgRow[] {
 
 /** สถานะขั้น (S1.14: PENDING|RUNNING|DONE|FAILED|SKIPPED) → done ✓ · run ● · wait ⏸ · fail ✕ · skip – */
 export type StepStatus = "done" | "run" | "wait" | "fail" | "skip";
-export type StepRow = { kind: string; module: string; summary: string; status: StepStatus };
+export type StepRow = { kind: string; module: string; summary: string; status: StepStatus; kindLabel?: string | null; destructive?: boolean };
 function stepStatus(v: unknown, fallback: StepStatus): StepStatus {
   const s = String(v ?? "").toUpperCase();
   if (s === "DONE" || s === "OK" || s === "EXECUTED") return "done";
@@ -616,20 +698,21 @@ export type ProposalItem = {
   /** MCP มือถือ ▸ ที่มา (ผู้ช่วยภายนอก ฯลฯ) · ไม่ส่ง = null */
   origin?: Origin | null;
 };
-export type PlanItem = { type: "plan"; id: string; title: string; steps: StepRow[]; destructive: boolean; why: string | null; pending: boolean; canApprove: boolean; at: string };
+export type PlanItem = { type: "plan"; id: string; title: string; steps: StepRow[]; destructive: boolean; why: string | null; pending: boolean; canApprove: boolean; at: string; origin?: Origin | null };
 export type ApprovalItem = ProposalItem | PlanItem;
 
 /**
  * MCP มือถือ (20 ธ.ค.) ▸ ที่มาของรายการจากเซิร์ฟเวอร์ `{kind, label, name}` — `external_key` = ห้องของคีย์ API (แอปแปลเองพร้อมชื่อคีย์) ·
  *   `external_app` = แอปที่เชื่อม OAuth (แอปแปลเองพร้อมชื่อแอป) · ชนิดที่ไม่รู้จัก = แสดง `label` ของเซิร์ฟเวอร์ตรง ๆ
  */
-export type Origin = { kind: string; label: string; name: string };
+/** inactive = การเชื่อมต่อถูกยกเลิก/หมดอายุแล้ว (อนุมัติไม่ได้ · ตีกลับได้) */
+export type Origin = { kind: string; label: string; name: string; inactive?: boolean };
 export function originOf(v: unknown): Origin | null {
   const o = rec(v);
   const kind = str(o.kind);
   const label = str(o.label);
   if (!kind || !label) return null;
-  return { kind, label, name: str(o.name) };
+  return { kind, label, name: str(o.name), ...(o.inactive === true ? { inactive: true } : {}) };
 }
 /** ที่มาเป็นผู้ช่วยภายนอก (คีย์ API · แอปที่เชื่อม OAuth) ⇒ ห้องของรายการนี้ดูได้อย่างเดียว */
 export const isExternalOrigin = (o: Origin | null | undefined): boolean => o?.kind === "external_key" || o?.kind === "external_app";
@@ -645,9 +728,9 @@ const whyOf = (v: unknown): string | null => (typeof v === "string" && v.trim() 
 function planOf(o: Record<string, unknown>, pending: boolean): PlanItem {
   const steps = (Array.isArray(o.steps) ? o.steps : [])
     .map((x) => rec(x))
-    .filter((x) => typeof x.summary === "string")
     .map((x) => {
       const kind = str(x.kind);
+      // ขั้นที่ไม่มีข้อความยังแสดง (การ์ดใช้ชื่อชนิดงานแทน) — ห้ามทิ้งเงียบ ๆ แล้วแผนดูสั้นกว่าของจริง
       return { kind, module: str(x.module) || moduleOfKind(kind), summary: str(x.summary), status: stepStatus(x.status, "wait") };
     });
   return { type: "plan", id: str(o.id), title: str(o.title), steps, destructive: o.hasDestructive === true, why: whyOf(o.why), pending, canApprove: o.canApprove !== false, at: isoOf(o.createdAt) };
@@ -1178,7 +1261,7 @@ export type InboxRow = {
    */
   summaryTruncated: boolean;
   summaryLength: number;
-  /** เซิร์ฟเวอร์บอกว่าข้อความบนแถวไม่ใช่ทั้งหมด (ยาวเกิน · เบอร์/อีเมลถูกปิดของรายการจากผู้ช่วยภายนอก) ⇒ เปิดหน้าอ่านเต็มก่อนอนุมัติ */
+  /** MOBILE-CARDS ▸ ต้องเปิดใบเต็มก่อนอนุมัติ (เซิร์ฟเวอร์บอก: หลายบรรทัด/ยาว/เบอร์-อีเมลถูกปิดของผู้ช่วยภายนอก · หรือกติกาเดียวกันของแอป · แผน = เสมอ) */
   requiresFullView: boolean;
   /** ชื่อไทยของชนิดงาน/ระบบจากเซิร์ฟเวอร์ (ใช้เมื่อแอปไม่มีคำของตัวเอง) */
   kindLabel: string | null;
@@ -1217,6 +1300,7 @@ export function normalizeInbox(v: unknown): InboxRow[] {
       if (!id || !tenantId) return null;
       const kind = str(o.kind);
       const risk = str(o.risk).toUpperCase();
+      const truncated = typeof o.summaryTruncated === "boolean" ? o.summaryTruncated : str(o.summary).length >= INBOX_SUMMARY_CUT;
       return {
         tenantId,
         tenantName: str(o.tenantName),
@@ -1233,9 +1317,9 @@ export function normalizeInbox(v: unknown): InboxRow[] {
         cls: inboxClassOf(kind, risk, o.class ?? o.classes),
         createdAt: isoOf(o.createdAt),
         expiresAt: isoOrNull(o.expiresAt),
-        summaryTruncated: typeof o.summaryTruncated === "boolean" ? o.summaryTruncated : str(o.summary).length >= INBOX_SUMMARY_CUT,
+        summaryTruncated: truncated,
+        requiresFullView: o.type === "plan" || o.requiresFullView === true || truncated || textNeedsFullCard(str(o.summary)),
         summaryLength: Math.max(Number(o.summaryLength) || 0, str(o.summary).length),
-        requiresFullView: o.requiresFullView === true,
         kindLabel: strOrNull(o.kindLabel),
         moduleLabel: strOrNull(o.moduleLabel),
         origin: originOf(o.origin),
@@ -1246,7 +1330,7 @@ export function normalizeInbox(v: unknown): InboxRow[] {
 
 /** แถวกล่องรวม → รูปของการ์ดอนุมัติ (ใช้ useApprovalFlow เดิม: ยืนยัน 2 ชั้น · ชีตตีกลับ C4) — ไม่มี payload ⇒ แก้ไม่ได้ (แก้ในห้อง) */
 export function inboxToApproval(r: InboxRow): ApprovalItem {
-  if (r.type === "plan") return { type: "plan", id: r.id, title: r.summary, steps: [], destructive: r.cls.destructive, why: r.why, pending: true, canApprove: r.canApprove, at: r.createdAt };
+  if (r.type === "plan") return { type: "plan", id: r.id, title: r.summary, steps: [], destructive: r.cls.destructive, why: r.why, pending: true, canApprove: r.canApprove, at: r.createdAt, origin: r.origin };
   return {
     type: "proposal",
     id: r.id,
