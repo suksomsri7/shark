@@ -18,7 +18,8 @@ type Row = { key: string; icon: IconName; title: I18nKey; sub: I18nKey; path?: H
 //   (/business/<id>/settings · ⚙ ในตัวสลับกิจการ) — หน้านี้เหลือของส่วนตัว: เลขาของฉัน · บัญชีของฉัน · ประวัติงานเลขา (+ แถวสลับกิจการ = ทางไป ⚙)
 //   เส้นทางเดิม /secretary/settings/{quota,access,rules,knowledge,customers} ยังอยู่ครบ (ลิงก์ช่วยเหลือ/การแจ้งเตือนยังเปิดได้)
 const ROWS: Row[] = [
-  { key: "secretary", icon: "user", title: "sec.title.settingsSecretary", sub: "sec.set.row.secretary", path: "/secretary/settings/secretary" },
+  // 22 ธ.ค. (เจ้าของสั่ง "เอาออกก่อน"): แถว "เลขาของฉัน" ซ่อนไว้ — หน้า /secretary/settings/secretary ยังอยู่ (เข้าจาก บัญชีของฉัน → ภาษา) · เปิดคืน = ใส่แถวนี้กลับ
+  // { key: "secretary", icon: "user", title: "sec.title.settingsSecretary", sub: "sec.set.row.secretary", path: "/secretary/settings/secretary" },
   { key: "account", icon: "user-check", title: "sec.title.settingsAccount", sub: "sec.set.row.account", path: "/secretary/settings/account" },
   { key: "theme", icon: "droplet", title: "theme.title", sub: "theme.row.sub", path: "/secretary/settings/theme" },
   { key: "log", icon: "list", title: "sec.title.settingsLog", sub: "sec.set.row.log", path: "/secretary/settings/log" },
