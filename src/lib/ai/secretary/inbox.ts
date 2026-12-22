@@ -45,7 +45,7 @@ export type InboxItem = {
   summaryTruncated: boolean;
   summaryLength: number;
   /**
-   * แอปต้องเปิดใบเต็มก่อนอนุมัติไหม = ประตู approve ขอ `seenFull: true` (กติกาเดียวกัน · `needsFull` ในไฟล์นี้) — แผน = เสมอ (แถวไม่มีขั้น) ·
+   * แอปต้องเปิดใบเต็มก่อนอนุมัติไหม = ประตู approve ขอ `seenFull: true` (กติกาเดียวกัน · `needsFullView` ในไฟล์นี้) — แผน = เสมอ (แถวไม่มีขั้น) ·
    *   ข้อเสนอ = หลายบรรทัด/ยาว (full-view.ts · ทุกที่มา · 22 ธ.ค.) หรือ (จากผู้ช่วยภายนอก และเบอร์/อีเมลบนแถวถูกปิดไว้) ◂
    */
   requiresFullView: boolean;
@@ -108,8 +108,9 @@ async function approverSees(tenantId: string, m: Pick<MembershipCtx, "role">, us
  *   ไม่พบ/มองไม่เห็น/ไม่ PENDING = false (ให้ประตูเดิมตอบข้อความของมันเอง เช่น "ไม่พบข้อเสนอนี้" — ไม่บอกว่ารหัสนี้มีอยู่/ยาว) ◂
  */
 export async function needsFullView(tenantId: string, m: Pick<MembershipCtx, "role">, userId: string, proposalId: string): Promise<boolean> {
-  const row = await tenantDb({ tenantId }).aiProposal.findFirst({ where: { id: proposalId }, select: { summary: true, status: true, conversationId: true, createdAt: true } });
+  const row = await tenantDb({ tenantId }).aiProposal.findFirst({ where: { id: proposalId }, select: { summary: true, status: true, conversationId: true, createdAt: true, expiresAt: true } });
   if (!row || row.status !== "PENDING") return false;
+  if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) return false; // หมดอายุ = executeProposal ตอบ/ปิด EXPIRED เอง (แบบเดียวกับแผน)
   const sum = inboxSummaryOf(row.summary);
   if (!sum.long && !(sum.masked && (await isExternalRoom(tenantId, userId, row.conversationId)))) return false;
   return approverSees(tenantId, m, userId, row.conversationId, row.createdAt);

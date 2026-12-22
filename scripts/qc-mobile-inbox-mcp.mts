@@ -30,7 +30,7 @@
 //   C2  ห้องของแอปที่เชื่อม OAuth: ส่งข้อความ = 409 (รวมการเชื่อมที่ถูกตัด) · messages ตอบ readOnly + origin · ห้องปกติไม่มี
 //   LC2 ประตูเดิม proposals/confirm: ข้อเสนอยาวจากห้องคีย์/แอป OAuth ไม่มี seenFull = needsFullView · มี = ลงมือ · ห้องปกติ (ยาว) = กติกาเดียวกัน
 //   T1  เครื่องมือ kb_create_article/kb_update_article จริง: สรุปมีเนื้อหา · ยาว = requiresFullView ในกล่อง
-//   E1  แผนหมดอายุ: ประตูอนุมัติไม่ตอบ needsFullView (ไม่มีอะไรให้อนุมัติ) · แผนเป็น EXPIRED
+//   E1/E2  แผน/ข้อเสนอยาวหมดอายุ: ประตูอนุมัติไม่ตอบ needsFullView (ไม่มีอะไรให้อนุมัติ) · แผนเป็น EXPIRED
 //   MOBILE-CARDS (22 ธ.ค.): Y1 หลายบรรทัด/ยาว >120 = ต้องมี seenFull (ทุกที่มา) · Y2 ใบ 40 บรรทัด + ปิดเบอร์ทีละบรรทัด · Y3–Y4 เส้นเก่า proposals|plans/confirm ·
 //     Y5 แก้ก่อนอนุมัติไม่ตัดท้ายการ์ด · Z1–Z2 ที่มาตาย (คีย์/การเชื่อม OAuth) = origin.inactive + canApprove=false ก่อนคนกด
 // ฐาน QC เท่านั้น (acc-v2-env loadQcEnv ก่อน import db) · ร้านของตัวเอง `qc-mimcp-<rand>` · ลบหมดท้ายรอบ
@@ -554,6 +554,9 @@ try {
   const planOld = await P.aiPlan.create({ data: { tenantId: tid, conversationId: ownConv, title: "QC แผนหมดอายุ", stepsJson: stepsOf([{ kind: "kb_create_article", summary: "QC", payload: { title: "QC หมดอายุ", body: "x" } }]), hasDestructive: false, expiresAt: new Date(Date.now() - 60_000) } });
   const e1 = (await (await R.planApprove.POST(req(owner, "POST", {}), p(planOld.id))).json()) as Any;
   chk("E1", "แผนหมดอายุ: อนุมัติ ({}) ไม่ตอบ needsFullView · ok:false · แผนเป็น EXPIRED", e1.ok === false && !e1.needsFullView && (await planStatus(planOld.id)) === "EXPIRED", "EXPIRED", JSON.stringify(e1).slice(0, 200), "MAJOR");
+  const pOldLong = await P.aiProposal.create({ data: { tenantId: tid, conversationId: ownConv, kind: "kb_create_article", summary: longSummary, payload: { title: "QC หมดอายุ", body: "x" }, risk: "NORMAL", expiresAt: new Date(Date.now() - 60_000) } });
+  const e2 = (await (await R.approve.POST(req(owner, "POST", {}), p(pOldLong.id))).json()) as Any;
+  chk("E2", "ข้อเสนอยาวที่หมดอายุ: อนุมัติ ({}) ไม่ตอบ needsFullView · ok:false · เป็น EXPIRED", e2.ok === false && !e2.needsFullView && (await status(pOldLong.id)) === "EXPIRED", "EXPIRED", JSON.stringify(e2).slice(0, 200), "MAJOR");
 } catch (e) {
   chk("ERR", "script error", false, "no error", String((e as Error).stack ?? e).slice(0, 600));
 } finally {
