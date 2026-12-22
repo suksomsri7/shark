@@ -5,10 +5,10 @@ import { z } from "zod";
 import { withExtra } from "@/lib/api/respond";
 import { tenantDb } from "@/lib/core/db";
 import { auditPayRead, hrOpViewer } from "../actor";
-import { bahtTh, defineHrOp, line, privateLine, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
+import { bahtTh, defineHrOp, line, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeBulk, serializeTaxCertRow } from "../serialize-statutory";
-import { assertDone, assertSeen, dayTh, employeeName, fingerprint, groupedTh, note, OWNER_WRITER, periodTh, refuse, seenDigest, STATUTORY_TEST, STATUTORY_WRITER, TH, yearTh } from "../statutory-card";
+import { assertDone, assertSeen, dayTh, employeeName, fingerprint, groupedTh, note, OWNER_WRITER, periodTh, refuse, seenDigest, seesNames, STATUTORY_TEST, STATUTORY_WRITER, TH, yearTh } from "../statutory-card";
 import { FILING_TEXT, fieldLabelOf } from "../../filings/texts";
 import { SLIP_PURPOSES, SLIP_TEXT } from "../../payslip-rules";
 import type { BulkQuote, CertQuote } from "../../filings/service";
@@ -24,6 +24,10 @@ const TAX_YEAR = z.number().int().min(2000).max(2400).describe("Tax year (Gregor
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 const VOID_REASON = z.string().trim().min(1).max(200).refine((v) => !CONTROL.test(v), { message: "มีอักขระที่ใช้ไม่ได้" }).describe("Why the certificate is voided, 1-200 characters. Kept with the certificate.");
 const KIND_TH = { ANNUAL: TH.filing.certKind_ANNUAL, LEAVER: TH.filing.certKind_LEAVER } as const;
+/** FIX-7: เหตุผลยกเลิกขึ้นการ์ดเต็ม — เจ้าของร้านเป็นผู้กด ชื่อเขาอยู่คู่เหตุผลนี้ถาวร จึงต้องได้อ่านก่อน (แชทส่วนตัวเท่านั้น · ≤ 200 ตัว · ไม่ลงประวัติเหมือนเดิม) */
+const VOID_CARD = { private: true, cardShows: ["voidReason"] } as const;
+/** ออกทั้งชุดผ่าน API: จำนวนใบสูงสุดต่อการยืนยันหนึ่งครั้ง (คนละธุรกรรมในคำขอเดียว — ร้านใหญ่ต้องไม่เกินเวลาของเซิร์ฟเวอร์) · หน้าจอไม่จำกัด */
+export const BULK_MAX = 200;
 const NUMBER_KEPT = "เลขที่ของใบที่ยกเลิกไม่ถูกนำกลับมาใช้";
 
 // ═════════════ 50 ทวิ ═════════════
@@ -81,15 +85,15 @@ const issueTax = defineHrOp({
 
 const SKIP_TH: Record<string, string> = { ALREADY: "มีใบที่ใช้ได้อยู่แล้ว", NO_INCOME: "ไม่มีเงินได้ในปีนี้", NOT_PAID: "มีแต่รอบที่ยังไม่จ่าย", GONE: "ไม่พบพนักงานแล้ว", INCOMPLETE: "ข้อมูลไม่ครบ" };
 async function quoteAll(c: HrTargetCtx): Promise<BulkQuote> {
-  const q = await (await tax()).quoteTaxCertificatesBulk(c.ctx, await hrOpViewer(c.actor), { taxYear: Number(c.input.taxYear) });
+  const q = await (await tax()).quoteTaxCertificatesBulk(c.ctx, await hrOpViewer(c.actor), { taxYear: Number(c.input.taxYear) }, { max: BULK_MAX });
   assertDone(q);
-  if (!q.issue.length) refuse("NOTHING_TO_ISSUE", `ไม่มีพนักงานที่ออกใบให้ได้ในปีนี้${q.skip.length ? ` — ${skipTh(q.skip)}` : ""}`);
+  if (!q.issue.length) refuse("NOTHING_TO_ISSUE", `ไม่มีพนักงานที่ออกใบให้ได้ในปีนี้${q.skip.length ? ` — ${skipTh(q.skip, 420, seesNames(c.actor))}` : ""}`);
   return q;
 }
-const skipTh = (rows: BulkQuote["skip"], max = 420): string => {
+const skipTh = (rows: BulkQuote["skip"], max = 420, names = true): string => {
   const already = rows.filter((x) => x.cause === "ALREADY").length;
   const rest = rows.filter((x) => x.cause !== "ALREADY").map((x) => ({ name: x.name, cause: `${SKIP_TH[x.cause]}${x.fields.length ? ` (${x.fields.map((f) => fieldLabelOf(f)).join(", ")})` : ""}` }));
-  return [...(already ? [`${SKIP_TH.ALREADY} ${already} คน`] : []), ...(rest.length ? [groupedTh(rest, max)] : [])].join(" · ");
+  return [...(already ? [`${SKIP_TH.ALREADY} ${already} คน`] : []), ...(rest.length ? [groupedTh(rest, max, { names })] : [])].join(" · ");
 };
 const issueTaxBulk = defineHrOp({
   id: "taxCerts.createBulk",
@@ -97,7 +101,7 @@ const issueTaxBulk = defineHrOp({
   path: "/payroll/tax-certs/bulk",
   kind: "write",
   action: WRITE,
-  summary: "Issue the year-end 50 Tawi certificate for every employee with income in a finished tax year. People who already have a valid certificate, lack data or have only unpaid runs are skipped. Certificates are issued one person at a time, not all or nothing: if it stops midway the ones already issued stay, and proposing it again continues with the rest.",
+  summary: "Issue the year-end 50 Tawi certificate for every employee with income in a finished tax year. People who already have a valid certificate, lack data or have only unpaid runs are skipped. Certificates are issued one person at a time, not all or nothing: if it stops midway the ones already issued stay, and proposing it again continues with the rest. At most 200 certificates per confirmation; propose again for the rest.",
   label: "ออกหนังสือรับรองสิ้นปี (50 ทวิ) ให้ทุกคน",
   tool: { name: "hr_tax_certs_create_bulk", skill: "hr_payroll", risk: "DESTRUCTIVE", hint: "Tell the user how many were issued and who was skipped; read hr_tax_certs_list afterwards." },
   test: STATUTORY_TEST,
@@ -111,14 +115,14 @@ const issueTaxBulk = defineHrOp({
     basis: async (c) => {
       const q = await quoteAll(c);
       const sum = (f: (x: BulkQuote["issue"][number]) => number) => q.issue.reduce((a, x) => a + f(x), 0);
-      return { count: q.issue.length, incomeSatang: sum((x) => x.incomeSatang), taxSatang: sum((x) => x.taxSatang), skipped: q.skip.length, digest: q.digest };
+      return { count: q.issue.length, later: q.later, incomeSatang: sum((x) => x.incomeSatang), taxSatang: sum((x) => x.taxSatang), skipped: q.skip.length, digest: q.digest };
     },
     card: async (_raw, c) => {
       const q = await quoteAll(c);
       const sum = (f: (x: BulkQuote["issue"][number]) => number) => q.issue.reduce((a, x) => a + f(x), 0);
       const unpaid = q.issue.filter((x) => x.notPaid);
       return [
-        note(`จะออก ${q.issue.length} ใบ: ${groupedTh(q.issue.map((x) => ({ name: x.name, cause: "พนักงาน" })), 300)}`),
+        note(`จะออก ${q.issue.length} ใบ${q.later ? ` จากทั้งหมด ${q.issue.length + q.later} คน (ครั้งละไม่เกิน ${BULK_MAX} ใบ — ต้องเสนออีกครั้งเพื่อออกอีก ${q.later} คน)` : ""}: ${groupedTh(q.issue.map((x) => ({ name: x.name, cause: "พนักงาน" })), 300)}`),
         note(`เงินได้รวม ${bahtTh(sum((x) => x.incomeSatang))} · ภาษีที่หักรวม ${bahtTh(sum((x) => x.taxSatang))}`),
         note(`ข้าม ${q.skip.length} คน${q.skip.length ? `: ${skipTh(q.skip)}` : ""}`),
         ...(unpaid.length ? [note(`คำเตือน: ${unpaid.length} คนยังมีรอบที่อนุมัติแล้วแต่ไม่จ่าย รอบนั้นไม่อยู่ในใบ`)] : []),
@@ -131,11 +135,13 @@ const issueTaxBulk = defineHrOp({
       const by = new Map<string, number>();
       for (const s of r.skipped) by.set(s.cause, (by.get(s.cause) ?? 0) + 1);
       const skipped = r.skipped.length ? ` · ข้าม ${r.skipped.length} คน (${[...by].map(([k, n]) => `${SKIP_TH[k] ?? k} ${n}`).join(", ")})` : "";
-      return r.stopped ? `ทำได้บางส่วน — ออกไปแล้ว ${r.issued.length} ใบ${skipped} แล้วหยุดกลางทาง: ${r.stopped.message} · เสนอใหม่เพื่อออกคนที่เหลือ` : `ออกหนังสือรับรองแล้ว ${r.issued.length} ใบ${skipped}`;
+      const left = r.notIssued.length;
+      if (r.stopped) return `ทำได้บางส่วน — ออกไปแล้ว ${r.issued.length} ใบ${skipped} แล้วหยุดกลางทาง: ${r.stopped.message}${left ? ` · ยังไม่ได้ออก ${left} คน` : ""} · เสนอใหม่เพื่อออกคนที่เหลือ`;
+      return `ออกหนังสือรับรองแล้ว ${r.issued.length} ใบ${skipped}${left ? ` · ยังเหลืออีก ${left} คน (ครั้งละไม่เกิน ${BULK_MAX} ใบ) — เสนอรายการเดิมอีกครั้งเพื่อออกต่อ` : ""}`;
     },
   },
   async handler({ actor, input }) {
-    const r = await (await tax()).issueTaxCertificatesBulk(ctxOf(actor), await hrOpViewer(actor), input, { expectDigest: seenDigest(actor) });
+    const r = await (await tax()).issueTaxCertificatesBulk(ctxOf(actor), await hrOpViewer(actor), input, { expectDigest: seenDigest(actor), max: BULK_MAX });
     assertDone(r);
     // ไม่ได้ออกสักใบ = ไม่สำเร็จ (ข้อเสนอเป็น FAILED) — ไม่ขึ้นว่าเรียบร้อย
     if (!r.issued.length) refuse(r.stopped?.code ?? "NOTHING_TO_ISSUE", r.stopped?.reason ?? "ไม่มีพนักงานที่ออกใบให้ได้ในปีนี้");
@@ -159,7 +165,7 @@ const voidTax = defineHrOp({
   hr: {
     channel: "tool",
     tier: 3,
-    private: true,
+    ...VOID_CARD,
     ...OWNER_WRITER,
     params: { certId: { description: "certId from hr_tax_certs_list." } },
     expect: ["digest"],
@@ -176,7 +182,7 @@ const voidTax = defineHrOp({
       const r = await taxRow(c);
       return [
         ...(r ? [note(`ปีภาษี ${yearTh(r.taxYear)} · แบบ${KIND_TH[r.kind as "ANNUAL"] ?? r.kind} · ออกเมื่อ ${dayTh(r.issuedAt)}`)] : []),
-        privateLine("voidReason", TH.filing.voidReason, raw.voidReason),
+        line("voidReason", TH.filing.voidReason, raw.voidReason),
         note(`ยกเลิกแล้วกู้คืนไม่ได้ · ${NUMBER_KEPT} · ถ้าส่งใบให้พนักงานไปแล้วต้องแจ้งเขาเอง`),
       ];
     },
@@ -355,7 +361,7 @@ const voidSalary = defineHrOp({
   hr: {
     channel: "tool",
     tier: 3,
-    private: true,
+    ...VOID_CARD,
     ...OWNER_WRITER,
     params: { certId: { description: "Id of an ISSUED row from hr_salary_certs_list." } },
     expect: ["digest"],
@@ -372,7 +378,7 @@ const voidSalary = defineHrOp({
       const r = await salaryRow(c, c.params.certId ?? "");
       return [
         ...(r ? [note(`${TH.cert.purpose}: ${PURPOSE_TH[r.purpose] ?? r.purpose} · ออกเมื่อ ${r.issuedAt ? dayTh(r.issuedAt) : "ไม่ทราบ"}`)] : []),
-        privateLine("voidReason", TH.cert.voidReason, raw.voidReason),
+        line("voidReason", TH.cert.voidReason, raw.voidReason),
         note(`ยกเลิกแล้วกู้คืนไม่ได้ · ${NUMBER_KEPT} · ผู้ที่ได้รับเอกสารไปแล้วยังถือสำเนาอยู่`),
       ];
     },

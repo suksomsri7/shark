@@ -2435,6 +2435,7 @@
       "pnd1FileNote": "The RD file from this screen holds payroll lines only — add the document lines from accounting before filing.",
       "contribTotal": "Total contribution (employee + employer) ฿{amount}",
       "stopped": "Stopped part-way — {issued} issued · {skipped} skipped: {reason}",
+      "stoppedError": "The system failed while issuing — certificates already issued are kept; press again to continue with the rest",
       "periodMonth": "Pay month",
       "periodYear": "Tax year",
       "taxYearBE": "Tax year"

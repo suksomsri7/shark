@@ -3,13 +3,15 @@
 //   🔴 เลขบัญชีต้นทางขึ้นการ์ดของเจ้าของร้านเท่านั้น (เป็นค่าที่กำลังแก้) — ไม่อยู่ใน label (ข้อความที่คืนคีย์) คำตอบ ผลหลังทำ หรือบันทึก MCP
 import { z } from "zod";
 import { auditPayRead, hrExpected, hrOpViewer } from "../actor";
+import { cardText, renderCard } from "../card";
 import { bahtTh, change, defineHrOp, HR_DAY, line, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeBankMade, serializeBankSettings } from "../serialize-statutory";
-import { assertDone, assertSeen, dayTh, fingerprint, groupedTh, note, OWNER_WRITER, periodTh, PERSONAL_FILE, refuse, runRow, seenDigest, STATUTORY_TEST, STATUTORY_WRITER, TH } from "../statutory-card";
+import { assertDone, assertSeen, byWeight, dayTh, fingerprint, groupedTh, liveFiles, note, OWNER_WRITER, periodTh, PERSONAL_FILE, refuse, runRow, seenDigest, seesNames, STATUTORY_TEST, STATUTORY_WRITER, TH } from "../statutory-card";
+import { refusalText } from "../../bank-files/build";
 import { BANK_TEXT } from "../../bank-files/codes";
 import { AMOUNT_STYLES, columnProblem, CSV_ENCODINGS, DATE_STYLES, GENERIC_CONST_MAX, GENERIC_FIELDS, GENERIC_HEADER_MAX, GENERIC_MAX_COLUMNS } from "../../bank-files/generic";
-import { deleteBankPreset, generateBankFile, getBankProfile, listBankFiles, listBankPresets, quoteBankFile, saveBankPreset, saveBankProfile, type BankFileRequest, type BankPresetDto, type BankQuote } from "../../bank-files/service";
+import { deleteBankPreset, generateBankFile, getBankProfile, listBankFiles, listBankPresets, patchBankProfile, quoteBankFile, saveBankPreset, type BankFileRequest, type BankPresetDto, type BankProfileFull, type BankQuote } from "../../bank-files/service";
 
 const T = TH.bank;
 /** scope ของคีย์: ไฟล์โอน/บัญชีต้นทาง = สิทธิ์ฝั่งจ่ายเงิน (hr-payroll-manage — ยินยอม + มีวันหมดอายุ) */
@@ -36,11 +38,40 @@ async function quoteOf(c: HrTargetCtx): Promise<{ q: BankQuote; before: number }
   const viewer = await hrOpViewer(c.actor);
   const runId = c.params.runId ?? "";
   const q = await quoteBankFile(c.ctx, viewer, reqOf(runId, i));
+  // FIX-6: คำปฏิเสธที่ระบุชื่อพนักงาน (ชื่อเข้ารหัสไม่ได้ · คล้ายสูตร · ยอดเกินช่อง) — คีย์ที่ไม่มีสิทธิ์อ่านรายชื่อได้แค่จำนวนคน
+  if (!q.ok && q.employees?.length && !seesNames(c.actor)) assertDone({ ...q, reason: refusalText(q.code as "ENCODING" | "FORMULA" | "AMOUNT", [`${q.employees.length} คน`]) });
   assertDone(q);
   const files = await listBankFiles(c.ctx, viewer, { runId });
   assertDone(files);
-  return { q, before: files.items.length };
+  return { q, before: liveFiles(files.items) };
 }
+// ── เนื้อชุดคอลัมน์บนการ์ด (FIX-1): ชุดของร้านกำหนดว่าเงินไปบัญชีไหน ⇒ ทั้งใบบันทึกชุดและใบสร้างไฟล์ต้องบอกคอลัมน์ครบ ──
+const FIELD_TH: Record<string, string> = { seq: T.fSeq, employeeCode: T.fEmployeeCode, employeeName: T.fEmployeeName, payeeName: T.fPayeeName, bankName: T.fBankName, bankCode: T.fBankCode, accountNo: T.fAccountNo, amount: T.fAmount, effectiveDate: T.fEffectiveDate, paymentRef: T.fPaymentRef, blank: T.fBlank };
+const AMOUNT_TH: Record<string, string> = { BAHT_2DP: "หน่วยบาท ทศนิยม 2 ตำแหน่ง (15000.00)", SATANG: "หน่วยสตางค์ ไม่มีจุดทศนิยม (1500000 = 15,000.00)" };
+const DATE_TH: Record<string, string> = { ISO_CE: T.dateIso, DMY_CE: T.dateDmyCe, DMY_BE: T.dateDmyBe };
+const ENC_TH: Record<string, string> = { UTF8_BOM: T.encUtf8, TIS620: T.encTis620 };
+/** การ์ดแสดงข้อความนี้ได้ตรงตัวไหม (card.ts ตัด _ | * # < > [ ] { } ` ~ \\ และช่องว่างซ้ำ/หัวท้าย · เครื่องหมาย " คือกรอบของค่าบนการ์ด) */
+const showable = (s: string): boolean => cardText(s) === s && !s.includes('"');
+/** `1. "หัวคอลัมน์" = ข้อมูล` (หัวและค่าคงที่อยู่ในเครื่องหมายคำพูดเสมอ — ข้อความที่แต่งมาเลียนแบบบรรทัดอื่นไม่ได้) · อักขระที่การ์ดแสดงไม่ได้ (ชุดที่บันทึกจากหน้าจอ) = บอกว่ามี ไม่ตัดเงียบ */
+const colTh = ([field, header]: readonly [string, string], n: number): string => {
+  const isConst = field.startsWith("const:");
+  const shown = !showable(header) || (isConst && !showable(field.slice(6)));
+  return `${n + 1}. ${header ? `"${header}"` : "(ไม่มีหัว)"} = ${isConst ? `${T.fConst} "${field.slice(6)}"` : FIELD_TH[field]}${shown ? " (มีอักขระที่การ์ดแสดงไม่ได้ ดูที่หน้าตั้งค่า)" : ""}`;
+};
+/** ค่าคงที่ที่หน้าตาเป็นเลขบัญชี (มีตัวเลขรวม ≥ 9 ตัว ไม่ว่าคั่นด้วยอะไร · รวมเลขไทย) */
+const likeAccount = (v: string): boolean => v.replace(/\P{Nd}/gu, "").length >= 9;
+/** ชุดนี้ทำให้เงินไปผิดที่ได้ไหม — คำเตือนบนการ์ด ไม่ใช่ข้อห้าม (แม่แบบบางธนาคารมีช่องคงที่จริง) */
+const presetRisks = (columns: readonly (readonly [string, string])[]): HrCardLine[] => {
+  const has = (f: string) => columns.some(([x]) => x === f);
+  const fixed = columns.filter(([x]) => x.startsWith("const:") && likeAccount(x.slice(6)));
+  return [
+    ...(has("accountNo") ? [] : [note("คำเตือนเรื่องเงิน: ชุดนี้ไม่มีคอลัมน์เลขบัญชีของพนักงาน — ไฟล์จะไม่บอกว่าโอนเข้าบัญชีใคร")]),
+    ...(has("amount") ? [] : [note("คำเตือนเรื่องเงิน: ชุดนี้ไม่มีคอลัมน์จำนวนเงิน")]),
+    ...(fixed.length ? [note(`คำเตือนเรื่องเงิน: คอลัมน์ ${fixed.map(([x, h]) => `${h || "(ไม่มีหัว)"} = ${x.slice(6)}`).join(", ")} เป็นค่าคงที่ที่ดูเหมือนเลขบัญชี — ทุกแถวจะเป็นเลขเดียวกัน เงินทั้งหมดอาจเข้าบัญชีเดียว`)] : []),
+  ];
+};
+/** ลำดับคำเตือน (N10): เรื่องเงินก่อน */
+const WARN_ORDER = ["DUP_ACCOUNT", "OVER_LIMIT", "EFFECTIVE_PAST", "BANK_UNKNOWN", "NAME_CUT", "NAME_FROM_PROFILE"];
 const formatTh = (i: GenIn, presets: readonly BankPresetDto[]): string => {
   if (i.format === "KBANK_PCT") return T.fmtKbank;
   if (i.format === "KTB_IPAY") return T.fmtKtb;
@@ -90,32 +121,53 @@ const generate = defineHrOp({
     },
     basis: async (c) => {
       const { q, before } = await quoteOf(c);
-      return { runStatus: q.runStatus, itemCount: q.itemCount, totalSatang: q.totalSatang, leftOut: q.notIncluded.length, filesBefore: before, digest: q.digest };
+      // N4: คำเตือนอยู่ในสิ่งที่คนเห็น — เช่น เสนอก่อนเที่ยงคืน กดหลังเที่ยงคืน วันที่โอนกลายเป็นอดีต = ต้องเสนอใหม่
+      return { runStatus: q.runStatus, itemCount: q.itemCount, totalSatang: q.totalSatang, leftOut: q.notIncluded.length, filesBefore: before, warnings: fingerprint(q.warnings), digest: q.digest };
     },
     card: async (raw, c) => {
       const i = raw as GenIn;
       const { q, before } = await quoteOf(c);
-      const presets = i.presetId ? await listBankPresets(c.ctx, await hrOpViewer(c.actor)) : null;
-      const opt = (k: keyof GenIn, label: string, th: Record<string, string>): HrCardLine[] => (i[k] === undefined ? [] : [line(k, label, th[String(i[k])])]);
-      const out: HrCardLine[] = [
-        line(["format", "presetId"], T.format, formatTh(i, presets?.ok ? presets.items : [])),
-        note(`สถานะรอบ: ${q.runStatus === "PAID" ? T.statusPaid : T.statusApproved}`),
+      const list = i.presetId ? await listBankPresets(c.ctx, await hrOpViewer(c.actor)) : null;
+      const presets = list?.ok ? list.items : [];
+      const own = presets.find((p) => p.id === i.presetId);
+      // N3: ค่าที่ลงไฟล์จริงขึ้นการ์ดเสมอ — ไม่ได้ส่งมา = บอกว่าเป็นค่าตั้งต้นของระบบ
+      const opt = (k: "encoding" | "ktbMode" | "ktbDateEra" | "ktbReceivingBranch", label: string, th: Record<string, string>): HrCardLine[] => {
+        const v = q.resolved[k];
+        return v === undefined ? [] : [i[k] === undefined ? note(`${label}: ${th[v] ?? v} (ค่าตั้งต้นของระบบ)`) : line(k, label, th[v] ?? v)];
+      };
+      const paid = q.runStatus === "PAID";
+      const head: HrCardLine[] = [
+        line(["format", "presetId"], T.format, formatTh(i, presets)),
+        ...(own ? [note(`คอลัมน์ในไฟล์ ${own.columns.length} ช่อง: ${own.columns.map(colTh).join(" · ")}`), note(`${T.amountStyle}: ${AMOUNT_TH[own.amountStyle]}`), ...presetRisks(own.columns)] : []),
+        note(`สถานะรอบ: ${paid ? T.statusPaid : T.statusApproved}`),
+        ...(paid ? [note("คำเตือนเรื่องเงิน: รอบนี้บันทึกว่าจ่ายแล้ว เงินอาจโอนไปแล้วด้วยไฟล์ก่อนหน้าหรือทางอื่น — ส่งไฟล์นี้ให้ธนาคารอีกจะโอนซ้ำ")] : []),
         note(`อยู่ในไฟล์ ${q.itemCount} คน รวม ${bahtTh(q.totalSatang)} จากยอดสุทธิของรอบ ${bahtTh(q.runNetSatang)}`),
         line("effectiveDate", T.effective, dayTh(q.effectiveDate)),
+        ...(q.resolved.payerMasked ? [note(`บัญชีต้นทางของร้าน: ${q.resolved.payerMasked}`)] : []),
         ...opt("encoding", "การเข้ารหัส", { TIS620: T.encTis, ASCII: T.encAscii }),
         ...opt("ktbMode", T.ktbMode, { STANDARD: T.ktbStd, DIRECT: T.ktbDirect }),
         ...opt("ktbDateEra", T.ktbEra, { CE: T.eraCe, BE: T.eraBe }),
         ...opt("ktbReceivingBranch", T.ktbBranch, { SPACES: T.branchSpaces, ZEROS: T.branchZeros }),
       ];
-      const left = q.notIncluded.map((x) => ({ name: x.name, cause: (BANK_TEXT.reasons as Record<string, string>)[x.cause] ?? x.cause }));
-      if (left.length) out.push(note(`ไม่อยู่ในไฟล์ ${left.length} คน ต้องจ่ายทางอื่น: ${groupedTh(left, 320)}`));
-      const warn = q.warnings.map((w) => ({ name: w.employeeId ? w.name : null, cause: (BANK_TEXT.warnings as Record<string, string>)[w.warning] ?? w.warning }));
-      if (warn.length) out.push(note(`${T.warnings}: ${groupedTh(warn, 260)}`));
-      if (before) out.push(note(`รอบนี้มีไฟล์โอนที่สร้างไว้แล้ว ${before} ไฟล์ — ระวังอัปโหลดซ้ำ จะโอนเงินสองครั้ง`));
-      if (isFixed(i.format)) out.push(line("acknowledgeUntested", "ผู้กดยืนยันรับทราบ", BANK_TEXT.untestedLong));
-      else if (i.acknowledgeUntested !== undefined) out.push(line("acknowledgeUntested", "รับทราบเรื่องรูปแบบที่ยังไม่ทดสอบ", i.acknowledgeUntested));
-      out.push(note(BANK_TEXT.legal), note("ไฟล์มีชื่อและเลขบัญชีของพนักงาน เก็บ 7 วัน · การสร้างไฟล์ไม่ได้โอนเงินและไม่ได้เปลี่ยนรอบเป็น จ่ายแล้ว"));
-      return out;
+      // คนที่เงินไม่อยู่ในไฟล์: จำนวน + ยอด ทั้งก้อนและรายเหตุ (FIX-2) — ทุกเหตุอยู่ครบเสมอ ลดได้แค่จำนวนชื่อ
+      const left = [...q.notIncluded].sort((a, b) => b.netSatang - a.netSatang).map((x) => ({ name: x.name, satang: x.netSatang, cause: (BANK_TEXT.reasons as Record<string, string>)[x.cause] ?? x.cause }));
+      const leftSum = left.reduce((a, x) => a + x.satang, 0);
+      const warn = byWeight(q.warnings, (w) => w.warning, WARN_ORDER).map((w) => ({ name: w.employeeId ? w.name : null, cause: (BANK_TEXT.warnings as Record<string, string>)[w.warning] ?? w.warning }));
+      const tail: HrCardLine[] = [
+        ...(before ? [note(`รอบนี้มีไฟล์โอนที่ยังใช้ได้อยู่แล้ว ${before} ไฟล์ — ระวังอัปโหลดซ้ำ จะโอนเงินสองครั้ง`)] : []),
+        ...(isFixed(i.format) ? [line("acknowledgeUntested", "ผู้กดยืนยันรับทราบ", BANK_TEXT.untestedLong)] : i.acknowledgeUntested !== undefined ? [line("acknowledgeUntested", "รับทราบเรื่องรูปแบบที่ยังไม่ทดสอบ", i.acknowledgeUntested)] : []),
+        note(BANK_TEXT.legal),
+        note("ไฟล์มีชื่อและเลขบัญชีของพนักงาน เก็บ 7 วัน · การสร้างไฟล์ไม่ได้โอนเงินและไม่ได้เปลี่ยนรอบเป็น จ่ายแล้ว"),
+      ];
+      const lines = (forLeft: number, forWarn: number): HrCardLine[] => [
+        ...head,
+        ...(left.length ? [note(`ไม่อยู่ในไฟล์ ${left.length} คน รวม ${bahtTh(leftSum)} ต้องจ่ายทางอื่น: ${groupedTh(left, forLeft, { keepAll: true })}`)] : []),
+        ...(warn.length ? [note(`${T.warnings}: ${groupedTh(warn, forWarn, { keepAll: true })}`)] : []),
+        ...tail,
+      ];
+      // ชุดคอลัมน์ยาว: ลดจำนวนชื่อคนก่อน · ยังไม่พอ = สะพานปฏิเสธทั้งการ์ด (ไม่ตัดคอลัมน์) · HEAD = ที่ว่างของบรรทัดแรก (ชื่องาน · งวด · ชื่อระบบ)
+      const HEAD = ["x".repeat(150)];
+      return [[320, 260], [160, 120]].map(([a, b]) => lines(a!, b!)).find((x) => renderCard(HEAD, x) !== null) ?? lines(0, 0);
     },
     doneTh: (d) => {
       const r = d as { itemCount: number; leftOut: number };
@@ -145,20 +197,20 @@ const PROFILE_INPUT = z
   .strict()
   .refine((v) => Object.entries(v).some(([k, x]) => k !== "acknowledgeUntested" && x !== undefined), { message: "ต้องส่งอย่างน้อย 1 ช่องที่ต้องการเปลี่ยน" });
 type ProfileIn = z.infer<typeof PROFILE_INPUT>;
-type ProfileFull = { debitBankCode: string | null; debitAccountNo: string | null; debitBranchCode: string | null; companyNameEn: string | null; ktbCompanyId: string | null; formatsEnabled: string[] };
+type ProfileFull = BankProfileFull;
 async function profileNow(c: Pick<HrTargetCtx, "actor" | "ctx">): Promise<ProfileFull> {
   const r = await getBankProfile(c.ctx, await hrOpViewer(c.actor));
   assertDone(r);
   const p = r.profile;
   return { debitBankCode: p?.debitBankCode ?? null, debitAccountNo: p?.debitAccountNo ?? null, debitBranchCode: p?.debitBranchCode ?? null, companyNameEn: p?.companyNameEn ?? null, ktbCompanyId: p?.ktbCompanyId ?? null, formatsEnabled: [...(p?.formatsEnabled ?? [])] };
 }
-/** ค่าที่จะบันทึก = ค่าเดิม + ช่องที่ส่งมา (บริการเขียนทับทั้งแถว) · ตรวจสิ่งที่บริการจะปฏิเสธ ก่อนสร้างข้อเสนอ */
-function profileNext(cur: ProfileFull, i: ProfileIn): ProfileFull {
-  const sent = Object.fromEntries(Object.entries(i).filter(([k, v]) => v !== undefined && k !== "acknowledgeUntested"));
-  const next = { ...cur, ...sent } as ProfileFull;
+/** ช่องที่ส่งมา · ตรวจสิ่งที่บริการจะปฏิเสธ ก่อนสร้างข้อเสนอ (ค่ารวม = ค่าเดิม + ช่องที่ส่งมา) */
+function profileSet(cur: ProfileFull, i: ProfileIn): Partial<ProfileFull> {
+  const sent = Object.fromEntries(Object.entries(i).filter(([k, v]) => v !== undefined && k !== "acknowledgeUntested")) as Partial<ProfileFull>;
+  const next = { ...cur, ...sent };
   if (!next.debitBankCode || !next.debitAccountNo) refuse("PROFILE_INPUT", "ร้านยังไม่เคยตั้งบัญชีต้นทาง — ต้องส่งธนาคาร (debitBankCode) และเลขบัญชี 10 หลัก (debitAccountNo) มาด้วย");
   if (next.formatsEnabled.some((f) => !cur.formatsEnabled.includes(f)) && i.acknowledgeUntested !== true) refuse("ACK_UNTESTED", BANK_TEXT.ackUntested);
-  return next;
+  return sent;
 }
 const bankTh = (code: unknown): string | null => (code ? ((T as Record<string, string>)[`bank${String(code)}`] ?? String(code)) : null);
 const fmtsTh = (f: unknown): string => [...(f as string[])].sort().map((x) => (x === "KBANK_PCT" ? "KBank PCT" : "Krungthai iPay")).join(" + ") || "ปิดทั้งหมด";
@@ -182,7 +234,7 @@ const profile = defineHrOp({
     target: async () => ({ ok: true, label: "บัญชีของร้านที่ใช้จ่ายเงินเดือน" }),
     basis: async (c) => {
       const cur = await profileNow(c);
-      profileNext(cur, c.input as ProfileIn);
+      profileSet(cur, c.input as ProfileIn);
       return { digest: fingerprint(cur) };
     },
     card: async (raw, c) => {
@@ -204,22 +256,21 @@ const profile = defineHrOp({
   },
   async handler({ actor, input }) {
     const ctx = ctxOf(actor);
-    const cur = await profileNow({ actor, ctx });
-    assertSeen(actor, fingerprint(cur));
-    const r = await saveBankProfile(ctx, await hrOpViewer(actor), { ...profileNext(cur, input), acknowledgeUntested: input.acknowledgeUntested === true });
+    // N6: เทียบกับที่คนเห็น + เขียนเฉพาะช่องที่ส่ง ในธุรกรรมเดียวของบริการ
+    const seen = seenDigest(actor);
+    const set = profileSet(await profileNow({ actor, ctx }), input);
+    const r = await patchBankProfile(ctx, await hrOpViewer(actor), set, { acknowledgeUntested: input.acknowledgeUntested === true, same: (now) => fingerprint(now) === seen });
     assertDone(r);
     return { ok: true };
   },
 });
 
 // ═════════════ ชุดคอลัมน์ของร้าน (B3 B4) ═════════════
-const FIELD_TH: Record<string, string> = { seq: T.fSeq, employeeCode: T.fEmployeeCode, employeeName: T.fEmployeeName, payeeName: T.fPayeeName, bankName: T.fBankName, bankCode: T.fBankCode, accountNo: T.fAccountNo, amount: T.fAmount, effectiveDate: T.fEffectiveDate, paymentRef: T.fPaymentRef, blank: T.fBlank };
-const AMOUNT_TH: Record<string, string> = { BAHT_2DP: "ทศนิยม 2 ตำแหน่ง (15000.00)", SATANG: "หน่วยย่อย ไม่มีจุดทศนิยม (1500000)" };
-const DATE_TH: Record<string, string> = { ISO_CE: T.dateIso, DMY_CE: T.dateDmyCe, DMY_BE: T.dateDmyBe };
-const ENC_TH: Record<string, string> = { UTF8_BOM: T.encUtf8, TIS620: T.encTis620 };
 const COLUMN = z.object({ field: z.enum([...GENERIC_FIELDS, "const"]), header: z.string().max(GENERIC_HEADER_MAX), value: z.string().min(1).max(GENERIC_CONST_MAX).optional().describe("Only for field const: the fixed text.") }).strict();
 type Column = z.infer<typeof COLUMN>;
 const tuple = (c: Column): [string, string] => [c.field === "const" ? `const:${c.value ?? ""}` : c.field, c.header];
+/** N11: การ์ดต้องเท่ากับสิ่งที่บันทึก — อักขระที่การ์ดตัดทิ้งจึงไม่รับทาง API (บันทึกที่หน้าจอได้) */
+const UNSHOWABLE = 'มีอักขระที่การ์ดยืนยันแสดงไม่ได้ (_ | * # < > [ ] { } ` ~ \\ " หรือช่องว่างซ้ำ/หัวท้าย) — เอาออก หรือบันทึกชุดนี้ที่หน้าตั้งค่า';
 const PRESET_INPUT = z
   .object({
     name: z.string().trim().min(1).max(60),
@@ -232,18 +283,20 @@ const PRESET_INPUT = z
     encoding: z.enum(CSV_ENCODINGS).default("UTF8_BOM").describe("Used for CSV."),
   })
   .strict()
-  .superRefine((v, ctx) => v.columns.forEach((c, n) => {
-    if ((c.field === "const") !== (c.value !== undefined)) ctx.addIssue({ code: "custom", path: ["columns", n, "value"], message: "ใส่ value เฉพาะเมื่อ field = const" });
-    else if (columnProblem(tuple(c), v.encoding)) ctx.addIssue({ code: "custom", path: ["columns", n], message: BANK_TEXT.presetColumns });
-  }));
+  .superRefine((v, ctx) => {
+    if (!showable(v.name)) ctx.addIssue({ code: "custom", path: ["name"], message: UNSHOWABLE });
+    v.columns.forEach((c, n) => {
+      if (![c.header, c.value ?? ""].every(showable)) ctx.addIssue({ code: "custom", path: ["columns", n], message: UNSHOWABLE });
+      else if ((c.field === "const") !== (c.value !== undefined)) ctx.addIssue({ code: "custom", path: ["columns", n, "value"], message: "ใส่ value เฉพาะเมื่อ field = const" });
+      else if (columnProblem(tuple(c), v.encoding)) ctx.addIssue({ code: "custom", path: ["columns", n], message: BANK_TEXT.presetColumns });
+    });
+  });
 type PresetIn = z.infer<typeof PRESET_INPUT>;
 async function presetsNow(c: Pick<HrTargetCtx, "actor" | "ctx">): Promise<BankPresetDto[]> {
   const r = await listBankPresets(c.ctx, await hrOpViewer(c.actor));
   assertDone(r);
   return r.items;
 }
-const colTh = (c: Column, n: number): string => `${n + 1}. ${c.field === "const" ? `${T.fConst} ${c.value}` : FIELD_TH[c.field]}${c.header ? ` (${c.header})` : ""}`;
-const PRESET_NORMAL = { level: "NORMAL", reason: "แม่แบบคอลัมน์ของไฟล์ ไม่แตะเงิน ไม่เปลี่ยนไฟล์ที่สร้างแล้ว และสร้างใหม่ได้เสมอ" } as const;
 
 const presetCreate = defineHrOp({
   id: "bankPresets.create",
@@ -253,13 +306,12 @@ const presetCreate = defineHrOp({
   action: PAY,
   summary: "Save a column preset for CSV or XLSX salary transfer files, to match the template of the shop's bank. The name must be new in this HR system. There is no edit: delete it and create it again.",
   label: "บันทึกชุดคอลัมน์ไฟล์โอนเงินเดือน",
-  tool: { name: "hr_bank_presets_create", skill: "hr_payroll" },
+  tool: { name: "hr_bank_presets_create", skill: "hr_payroll", risk: "DESTRUCTIVE", hint: "The columns decide which account every salary goes to: map accountNo and amount to real fields, never to a const. Headers and const values cannot contain _ | * # < > [ ] { } ` ~ a backslash or a double quote." },
   test: STATUTORY_TEST,
   input: PRESET_INPUT,
   hr: {
     channel: "tool",
     tier: 3,
-    risk: PRESET_NORMAL,
     ...STATUTORY_WRITER,
     expect: ["nameFree"],
     target: async (c) => ({ ok: true, label: String(c.input.name), covers: ["name"] }),
@@ -271,7 +323,8 @@ const presetCreate = defineHrOp({
       const i = raw as PresetIn;
       return [
         line("kind", T.presetKind, i.kind === "CSV" ? T.kindCsv : T.kindXlsx),
-        line("columns", `คอลัมน์ ${i.columns.length} ช่อง`, i.columns.map(colTh).join(" · ")),
+        line("columns", `คอลัมน์ ${i.columns.length} ช่อง`, i.columns.map(tuple).map(colTh).join(" · ")),
+        ...presetRisks(i.columns.map(tuple)),
         line("includeHeader", T.includeHeader, i.includeHeader),
         line("includeSummary", T.includeSummary, i.includeSummary),
         line("amountStyle", T.amountStyle, AMOUNT_TH[i.amountStyle]),
@@ -302,7 +355,7 @@ const presetDelete = defineHrOp({
   hr: {
     channel: "tool",
     tier: 3,
-    risk: PRESET_NORMAL,
+    risk: { level: "NORMAL", reason: "ลบแม่แบบคอลัมน์ ไม่แตะเงิน ไฟล์ที่สร้างแล้วไม่เปลี่ยน และใบสร้างไฟล์แสดงคอลัมน์ครบทุกครั้ง" },
     ...STATUTORY_WRITER,
     params: { presetId: { description: "presetId from hr_bank_settings_get." } },
     expect: ["digest"],

@@ -10,25 +10,25 @@ import { ACCT, NID, PAYER, world } from "./qc-hr-api-9-lib.mjs";
 const SUITE = "qc-hr-api-9";
 const SLUG_PREFIX = "qc-hr-api9-";
 const CHECKS = `
-S1|C|[pure] 18 ops: 12 writes tier 3 + tool only + basis + expect + card + screen gate · 2 reads on hr.payrun.read · 4 downloads rest only on hr.files.read without a tool · two-step on file, issue, void and the two profiles
+S1|C|[pure] 19 ops: 13 writes tier 3 + tool only + basis + expect + card + screen gate · 2 reads on hr.payrun.read · 4 downloads rest only on hr.files.read without a tool · two-step on file, issue, void, column preset and the two profiles
 S2|C|[pure] long lists still fit the card with every reason counted · person gate truth table: OWNER · explicit read+pay with all branches · nobody else · void and profiles = OWNER
 E1|C|[db] effect = the screen: every write on A (tool → confirm) and the real server action on B leave equal rows: file sha256, counts, totals, frozen certificate content, document numbers
-R1|C|[rest] a key with every payroll + files scope gets 403 human_confirmation_required on all 12 writes, nothing written
+R1|C|[rest] a key with every payroll + files scope gets 403 human_confirmation_required on all 13 writes, nothing written
 G1|C|[db] MANAGER with pay view but no explicit pay, pay holder of one branch, read-only holder, plain MANAGER: cannot propose; as confirmer (demoted after proposing) refused before claim, proposal stays PENDING, nothing written · pay holder refused on void and profiles
 G2|C|[db] two-step: the first press on a DESTRUCTIVE proposal does nothing · second press runs once · a third press has no second effect
 G3|C|[db] own certificate: a pay holder cannot propose or confirm his own salary certificate, nor reject his own request
 B1|C|[db] stale: the figures/rows on the card changed after proposing ⇒ FAILED, nothing written, no number used — every write
 B2|C|[db] in the transaction: each service refuses a wrong expected digest with STALE and writes nothing
-A1|C|[db] untested bank format: no acknowledgement ⇒ refused at propose; the tick removed from a stored proposal ⇒ refused at confirm; CSV needs none (as the screen)
-P1|C|[db] shared room ⇒ private-chat refusal on all 14 tools, no proposal row
+A1|C|[db] untested bank format: no acknowledgement ⇒ refused at propose; the tick removed from a stored proposal ⇒ refused at confirm; the handler itself refuses without it and runs with it (same actor, same expected figures); CSV needs none (as the screen)
+P1|C|[db] shared room ⇒ private-chat refusal on all 15 tools, no proposal row
 C1|C|[db] card: changing any one input field changes the card (every write, every field)
-C2|C|[db] bank card tells people, total, left-out people and reasons, warnings, earlier files; filing card counts, totals, who lacks what; certificate card figures; no employee account number or national id on any card · the key gets a label without money or numbers
+C2|C|[db] bank card tells people, total, left-out people and reasons, warnings, earlier files; filing card counts, totals, who lacks what; certificate card figures; the void reason is on the card in full; no employee account number or national id on any card · the key gets a label without money or numbers
 C3|C|[db] payer account: the owner's card shows old → new number; key answer, MCP call log and audit do not
 M1|C|[db] state machine as the screen: file twice = two files · certificate exists ⇒ refused with its number · void twice ⇒ refused · void then issue again = next number · bulk again ⇒ nothing to issue · decided request ⇒ refused · draft/reversed run ⇒ refused
 M2|C|[db] bulk: incomplete person skipped by name and reason, result text counts them; a stopped batch says partial, never done
 L1|C|[db] taxCerts.list and bankSettings.get: rows equal the database, filters, no names/amounts/numbers, account number never in the answer, wrong scope 403
 N1|C|[db] run / employee / certificate / preset of another system, another shop, unknown id ⇒ same refusal, nothing written
-F1|C|[db] deferred filing-person form: no op, no path, no tool
+F1|C|[db] filing-person op: exactly title, first name, last name and SSO title code — national id, address or any other field refused; only sent fields change, the address stays
 D1|C|[db] audit rows: service row by the real user + op row with proposalId; no account number, national id, name or void reason in any audit or call log row · the assistant's action log keeps the first card line only (no amounts, no numbers)
 Z1|C|no residue
 `.trim().split("\n").map((l) => {
@@ -52,8 +52,8 @@ const fx = makeFixtures(P, coreHash, SLUG);
 const MINE = HR_OPS.filter((o) => o.test === SUITE);
 const op = (id: string): Any => MINE.find((o) => o.id === id);
 const WRITES = MINE.filter((o) => o.kind !== "read");
-const TWO = ["bankFiles.create", "bankProfile.update", "filings.create", "filingProfile.update", "taxCerts.create", "taxCerts.createBulk", "taxCerts.void", "salaryCerts.create", "salaryCerts.void"];
-const ONE = ["bankPresets.create", "bankPresets.delete", "salaryCerts.reject"];
+const TWO = ["bankFiles.create", "bankProfile.update", "filings.create", "filingProfile.update", "taxCerts.create", "taxCerts.createBulk", "taxCerts.void", "salaryCerts.create", "salaryCerts.void", "bankPresets.create"];
+const ONE = ["bankPresets.delete", "salaryCerts.reject", "filingPerson.update"];
 const OWNER_ONLY = ["bankProfile.update", "filingProfile.update", "taxCerts.void", "salaryCerts.void"];
 const VOIDED = (id: string) => ({ voidedAt: new Date(), voidedById: id, voidReason: "qc" });
 const NOT_VOIDED = { voidedAt: null, voidedById: null, voidReason: null };
@@ -130,6 +130,8 @@ async function db(): Promise<void> {
     await step("xlsx", W.owner, "bankFiles.create", () => ({ runId: SA.dec, format: "XLSX", presetId: "KTB_BUSINESS" }), () => act.generateBankFileAction(S(B, { runId: SB.dec, format: "XLSX", pick: "x", presetId: "KTB_BUSINESS" })));
     await step("kbank", W.owner, "bankFiles.create", () => ({ runId: SA.dec, format: "KBANK_PCT", effectiveDate: "2027-01-04", encoding: "ASCII", acknowledgeUntested: true }), () => act.generateBankFileAction(S(B, { runId: SB.dec, format: "KBANK_PCT", pick: "KBANK_PCT", effectiveDate: "2027-01-04", encoding: "ASCII", ack: "on" })));
     await step("filingProfile", W.owner, "filingProfile.update", () => ({ signerName: "นางสาวผู้ลงนาม ใหม่", rdFormFlag: 2 }), () => act.saveFilingProfileAction(S(B, { ...PAYER, lto: null, signerName: "นางสาวผู้ลงนาม ใหม่", rdFormFlag: "2" })));
+    // หน้าจอส่งทั้งฟอร์ม (12 ช่อง) · op ส่งแค่ช่องที่แก้ ⇒ แถวต้องเท่ากัน = บ้านเลขที่เดิมยังอยู่
+    await step("person", W.pay, "filingPerson.update", () => ({ employeeId: SA.E.e2, lastName: "สองใจดี", ssoPrefix: "004" }), () => act.saveFilingPersonAction(S(B, { employeeId: SB.E.e2, title: "นางสาว", firstName: "บุษบา", lastName: "สองใจดี", ssoPrefix: "004", houseNo: "99/1" })));
     await step("pnd1", W.pay, "filings.create", () => ({ kind: "PND1", period: "2026-11" }), () => act.generateFilingAction(S(B, { fk: "PND1", fp: "2026-11" })));
     await step("sso", W.pay, "filings.create", () => ({ kind: "SSO110", runId: SA.dec, encoding: "UTF8", wageMode: "ACTUAL" }), () => act.generateFilingAction(S(B, { fk: "SSO110", frun: SB.dec, encoding: "UTF8", wageMode: "ACTUAL" })));
     await step("leaver", W.pay, "taxCerts.create", () => ({ employeeId: SA.E.e5, taxYear: 2026, kind: "LEAVER" }), () => act.issueTaxCertAction(S(B, { employeeId: SB.E.e5, ty: "2026", kind: "LEAVER" })));
@@ -174,6 +176,7 @@ async function db(): Promise<void> {
     { op: "bankPresets.delete", args: async () => ({ presetId: await freshPreset("รอลบ") }), shake: async () => { const id = await freshPreset("รอลบ"); await P.hrBankExportPreset.update({ where: { id }, data: { includeSummary: false } }); return () => P.hrBankExportPreset.update({ where: { id }, data: { includeSummary: true } }); }, alt: async () => ({}) },
     { op: "filings.create", args: async () => ({ kind: "PND1", period: "2026-11" }), shake: emp("e1", { nationalId: NID.e4 }, { nationalId: NID.e1 }), alt: async () => ({ kind: { value: "PND1A", $with: { period: "2025" } }, period: "2025-12", runId: { value: SA.nov, $with: { kind: "SSO110", period: undefined } }, slashMode: "EXCLUDE", encoding: { value: "UTF8", $with: { kind: "SSO110", runId: SA.nov, period: undefined } }, wageMode: { value: "ACTUAL", $with: { kind: "SSO110", runId: SA.nov, period: undefined } } }) },
     { op: "filingProfile.update", args: async () => ({ deptName: "สาขาทดสอบ" }), shake: signer("คนอื่น"), alt: async () => ({ taxId: "0105555000021", branchNo: "000001", employerName: "บริษัท อื่น จำกัด", employerAddress: "2 ถนนอื่น", deptName: "แผนกอื่น", rdUserId: "ABC123", ssoAccountNo: "1234509876", ssoBranchNo: "000002", signerName: "นายอื่น", certPrefix: "WT", rdFormFlag: 1, rdSlashMode: "EXCLUDE", ssoEncoding: "UTF8", ssoWageMode: "ACTUAL", branchType: "V", lto: true }) },
+    { op: "filingPerson.update", args: async () => ({ employeeId: SA.E.e1, lastName: "หนึ่งดีมาก" }), shake: async () => { await P.hrFilingPerson.updateMany({ where: { employeeId: SA.E.e1 }, data: { houseNo: "100" } }); return () => P.hrFilingPerson.updateMany({ where: { employeeId: SA.E.e1 }, data: { houseNo: "99" } }); }, alt: async () => ({ title: "ดร.", firstName: "เอก", lastName: "อื่น", ssoPrefix: "003" }) },
     { op: "taxCerts.create", args: async () => ({ employeeId: SA.E.e5, taxYear: 2025, kind: "ANNUAL" }), shake: signer("ผู้ลงนามอื่น"), alt: async () => ({ employeeId: SA.E.e2, taxYear: { value: 2026, $with: { kind: "LEAVER" } }, kind: { value: "LEAVER", $with: { taxYear: 2026 } } }) },
     { op: "taxCerts.createBulk", args: async () => ({ taxYear: 2025 }), shake: signer("ผู้ลงนามอื่น"), alt: async () => ({ taxYear: 2024 }) },
     { op: "taxCerts.void", args: async () => ({ certId: await taxId(A, SA.E.e1!, 2025), voidReason: "เหตุผลลับมาก หนึ่ง" }), shake: async () => { const id = await taxId(A, SA.E.e1!, 2025); await P.hrTaxCertificate.update({ where: { id }, data: VOIDED(W.owner.id) }); return () => P.hrTaxCertificate.update({ where: { id }, data: NOT_VOIDED }); }, alt: async () => ({ voidReason: "เหตุผลลับมาก สอง" }) },
@@ -244,10 +247,10 @@ async function db(): Promise<void> {
     const sso = (await w.BR.runHrTool(tc, name("filings.create"), { kind: "SSO110", runId: SA.dec })).summary as string;
     ck("C2", {
       bank: kb.includes(`อยู่ในไฟล์ ${pv.itemCount} คน`) && kb.includes(money(pv.totalSatang)) && kb.includes(money(pv.runNetSatang)) && kb.includes(`ไม่อยู่ในไฟล์ ${pv.notIncluded.length} คน`) && pv.notIncluded.length === 3,
-      why: /ไม่มีเลขบัญชีในทะเบียนพนักงาน 1 คน \(ชัยวัฒน์/.test(kb) && /ธนาคาร/.test(kb) && /ยังไม่ทดสอบกับธนาคารจริง/.test(kb), warn: /BANK|ระบบไม่รู้จักชื่อธนาคาร/.test(cards["bankFiles.create"]!), earlier: /สร้างไว้แล้ว 3 ไฟล์/.test(kb),
+      why: /ไม่มีเลขบัญชีในทะเบียนพนักงาน 1 คน [\d,.]+ บาท \(ชัยวัฒน์/.test(kb) && /ธนาคาร/.test(kb) && /ยังไม่ทดสอบกับธนาคารจริง/.test(kb), warn: /BANK|ระบบไม่รู้จักชื่อธนาคาร/.test(cards["bankFiles.create"]!), earlier: /ยังใช้ได้อยู่แล้ว 3 ไฟล์/.test(kb),
       filing: /ในไฟล์ \d+ รายการ เงินได้รวม [\d,.]+ บาท ภาษีรวม [\d,.]+ บาท/.test(cards["filings.create"]!) && /ไม่อยู่ในไฟล์ 1 รายการ: ข้อมูลไม่ครบ \(เลขประจำตัวประชาชน/.test(cards["filings.create"]!) && /ชัยวัฒน์/.test(cards["filings.create"]!), sso: /เงินสมทบรวม/.test(sso) && /ยังไม่ทดสอบกับ e-Service จริง/.test(sso),
       cert: cards["taxCerts.create"]!.includes(money(cert.contentJson.totalSatang)) && cards["taxCerts.create"]!.includes(money(cert.contentJson.totalTaxSatang)), sal: cards["salaryCerts.create"]!.includes(money(2_000_000)) && /ใช้ทั่วไป/.test(cards["salaryCerts.create"]!),
-      noNumbers: ![ACCT.e1, ACCT.e2, ACCT.e4, ACCT.e5, ...Object.values(NID)].some((x) => all.includes(x)), noReason: !all.includes("ลับมาก"),
+      noNumbers: ![ACCT.e1, ACCT.e2, ACCT.e4, ACCT.e5, ...Object.values(NID)].some((x) => all.includes(x)), reason: Object.entries(cards).every(([k, v]) => v.includes("เหตุผลลับมาก หนึ่ง") === /Certs\.void$/.test(k)),
       key: typeof byKey.proposalId === "string" && !/บาท|\d{6,}\b.*คน/.test(JSON.stringify(byKey.message ?? byKey.say ?? byKey)), len: [...Object.values(cards), kb].every((x) => Array.from(x).length <= 1500),
     }, `${kb}\n${cards["filings.create"]}\n${JSON.stringify(byKey).slice(0, 300)} max=${Math.max(...[...Object.values(cards), kb].map((x) => Array.from(x).length))}`);
   }
@@ -264,9 +267,20 @@ async function db(): Promise<void> {
     await P.aiProposal.update({ where: { id: row.id }, data: { payload: { ...pay, input } } });
     const r = await confirm(W.owner, p.proposalId);
     const scr = await screen(W.owner, () => act.generateBankFileAction(fd({ systemId: A, runId: SA.dec, format: "KBANK_PCT", pick: "KBANK_PCT" })));
-    const h = op("bankFiles.create").handler;
-    const direct = await (async () => { try { await h({ actor: { kind: "user" }, params: {}, input: {} }); return "ran"; } catch { return "refused"; } })();
-    ck("A1", { none: isErr(no) && /ติ๊กรับทราบ/.test(no.error), no2: isErr(no2), enable: isErr(newFmt) && /ยังไม่ทดสอบ/.test(newFmt.error), tampered: !r.ok && /ติ๊กรับทราบ/.test(r.note), screen: /bmsg=ack/.test(String(scr.err)), direct: direct === "refused", nothing: (await frozen(A)) === s0 }, JSON.stringify([no, newFmt, r, scr.err]).slice(0, 700));
+    const s1 = await frozen(A);
+    // ตัว handler เอง: ผู้กระทำจริง + ยอดที่คนเห็นถูกต้อง ต่างกันแค่ช่องรับทราบ — ไม่มี = ปฏิเสธด้วยข้อความรับทราบ (ไม่ใช่โยนเพราะเหตุอื่น) · มี = สร้างไฟล์ได้
+    const ACT = (await import("@/lib/modules/hr/api/actor")) as Any;
+    const direct = async (acknowledgeUntested: boolean | undefined): Promise<string> => {
+      const o = op("bankFiles.create");
+      const inp = { format: "KBANK_PCT", ...(acknowledgeUntested === undefined ? {} : { acknowledgeUntested }) };
+      const a = ACT.hrPersonActor("user", SA.ctx, await ACT.loadHrPerson(TA, W.owner.id), o);
+      ACT.bindHrOp(a, o.id, await o.hr.basis({ actor: a, ctx: SA.ctx, params: { runId: SA.dec }, input: { format: "KBANK_PCT", acknowledgeUntested: true } }));
+      try { return (await o.handler({ actor: a, params: { runId: SA.dec }, input: inp })).fileId ? "ran" : "?"; } catch (e) { return String((e as Any).message_th ?? errText(e)); }
+    };
+    const [hNone, hFalse] = [await direct(undefined), await direct(false)];
+    const s2 = await frozen(A);
+    const hYes = await direct(true);
+    ck("A1", { none: isErr(no) && /ติ๊กรับทราบ/.test(no.error), no2: isErr(no2), enable: isErr(newFmt) && /ยังไม่ทดสอบ/.test(newFmt.error), tampered: !r.ok && /ติ๊กรับทราบ/.test(r.note), screen: /bmsg=ack/.test(String(scr.err)), direct: /ติ๊กรับทราบ/.test(hNone) && /ติ๊กรับทราบ/.test(hFalse), control: hYes === "ran", nothing: s1 === s0 && s2 === s0 }, JSON.stringify([hNone, hFalse, hYes, no, newFmt, r, scr.err]).slice(0, 700));
   }
   // ── P1 ──
   {
@@ -446,7 +460,7 @@ async function db(): Promise<void> {
       far.push({ run: f.run, emp: f.E.e1, cert, sal, preset });
     }
     far.push({ run: "nope123", emp: "nope123", cert: "nope123", sal: "nope123", preset: "nope123" });
-    const mkArgs: [string, (f: Any) => Any][] = [["bankFiles.create", (f) => ({ runId: f.run, format: "CSV" })], ["bankFiles.create", (f) => ({ runId: SA.nov, format: "CSV", presetId: f.preset })], ["bankPresets.delete", (f) => ({ presetId: f.preset })], ["filings.create", (f) => ({ kind: "SSO110", runId: f.run })], ["taxCerts.create", (f) => ({ employeeId: f.emp, taxYear: 2025, kind: "ANNUAL" })], ["taxCerts.void", (f) => ({ certId: f.cert, voidReason: "ไม่ใช่ของเรา" })], ["salaryCerts.create", (f) => ({ employeeId: f.emp, purpose: "BANK" })], ["salaryCerts.create", (f) => ({ requestId: f.sal })], ["salaryCerts.reject", (f) => ({ certId: f.sal })], ["salaryCerts.void", (f) => ({ certId: f.sal, voidReason: "ไม่ใช่ของเรา" })]];
+    const mkArgs: [string, (f: Any) => Any][] = [["bankFiles.create", (f) => ({ runId: f.run, format: "CSV" })], ["bankFiles.create", (f) => ({ runId: SA.nov, format: "CSV", presetId: f.preset })], ["bankPresets.delete", (f) => ({ presetId: f.preset })], ["filings.create", (f) => ({ kind: "SSO110", runId: f.run })], ["filingPerson.update", (f) => ({ employeeId: f.emp, lastName: "ไม่ใช่ของเรา" })], ["taxCerts.create", (f) => ({ employeeId: f.emp, taxYear: 2025, kind: "ANNUAL" })], ["taxCerts.void", (f) => ({ certId: f.cert, voidReason: "ไม่ใช่ของเรา" })], ["salaryCerts.create", (f) => ({ employeeId: f.emp, purpose: "BANK" })], ["salaryCerts.create", (f) => ({ requestId: f.sal })], ["salaryCerts.reject", (f) => ({ certId: f.sal })], ["salaryCerts.void", (f) => ({ certId: f.sal, voidReason: "ไม่ใช่ของเรา" })]];
     for (const [o, a] of mkArgs) {
       const rs = [] as string[];
       for (const f of far) rs.push(canon(await tool(W.owner, name(o), a(f))));
@@ -454,16 +468,29 @@ async function db(): Promise<void> {
     }
     ck("N1", { all: bad.length === 0, none: s0 === (await frozen(A)) }, bad.slice(0, 4).join(" | "));
     const list = ((await w.mcp(K.full, "tools/list")).tools ?? []) as Any[];
-    ck("F1", { op: !HR_OPS.some((o) => /filingPerson|filing-person/.test(`${o.id} ${o.path}`)), tool: !list.some((t) => /person/.test(t.name)), mine: MINE.filter((o) => o.tool).every((o) => list.some((t) => t.name === o.tool.name)) }, `${list.length} tools`);
+    const fp = op("filingPerson.update");
+    const rowOf = () => P.hrFilingPerson.findFirst({ where: { employeeId: SA.E.e4 } }) as Promise<Any>;
+    const strange = [];
+    for (const x of [{ nationalId: NID.e2 }, { houseNo: "1" }, { building: "ก" }, { street: "ถนน" }, { postcode: "10400" }, { address: "x" }]) strange.push(await tool(W.owner, name("filingPerson.update"), { employeeId: SA.E.e4, lastName: "ใหม่", ...x }));
+    const empty = await tool(W.owner, name("filingPerson.update"), { employeeId: SA.E.e4 });
+    const r0 = await rowOf();
+    const done = await run(W.pay, "filingPerson.update", { employeeId: SA.E.e4, title: null, lastName: "สี่ทิศใหม่" });
+    const r1 = await rowOf();
+    await P.hrFilingPerson.deleteMany({ where: { employeeId: SA.E.e4 } });
+    const fresh = await run(W.pay, "filingPerson.update", { employeeId: SA.E.e4, firstName: "ดำรง" });
+    const r2 = await rowOf();
+    await P.hrFilingPerson.updateMany({ where: { employeeId: SA.E.e4 }, data: { title: r0.title, firstName: r0.firstName, lastName: r0.lastName, houseNo: r0.houseNo } });
+    const same = ["firstName", "ssoPrefix", "building", "room", "floor", "village", "houseNo", "moo", "soi", "street"].every((k) => r0[k] === r1[k]) && r0.houseNo === "99/1";
+    ck("F1", { shape: srt(Object.keys(fp.input.shape)) === srt(["title", "firstName", "lastName", "ssoPrefix"]) && fp.hr.private === true, strange: strange.every(isErr), empty: isErr(empty), card: /นามสกุล: สี่ทิศ → สี่ทิศใหม่/.test(done.card) && /คำนำหน้าชื่อ: นาย → ไม่มี/.test(done.card), done: done.ok && r1.title === null && r1.lastName === "สี่ทิศใหม่", merged: same, fresh: fresh.ok && r2?.firstName === "ดำรง" && r2.lastName === null, idCount: HR_OPS.filter((o) => /filingPerson|filing-(person|people)/.test(`${o.id} ${o.path}`)).length === 1, mine: MINE.filter((o) => o.tool).every((o) => list.some((t) => t.name === o.tool.name)) }, `${list.length} tools ${JSON.stringify([done, r1, fresh.note, strange.map((x) => x.error)]).slice(0, 700)}`);
   }
   // ── D1 ──
   {
     const au = (await P.auditLog.findMany({ where: { tenantId: TA } })) as Any[];
     const by = (a: string) => au.filter((r) => r.action === a);
-    const pairs: [string, string][] = [["hr.bankfile.generate", "bankFiles.create"], ["hr.bankfile.profile", "bankProfile.update"], ["hr.bankfile.preset", "bankPresets.create"], ["hr.filing.generate", "filings.create"], ["hr.filing.profile", "filingProfile.update"], ["hr.taxcert.issue", "taxCerts.create"], ["hr.taxcert.void", "taxCerts.void"], ["hr.salarycert.issue", "salaryCerts.create"], ["hr.salarycert.reject", "salaryCerts.reject"], ["hr.salarycert.void", "salaryCerts.void"]];
+    const pairs: [string, string][] = [["hr.bankfile.generate", "bankFiles.create"], ["hr.bankfile.profile", "bankProfile.update"], ["hr.bankfile.preset", "bankPresets.create"], ["hr.filing.generate", "filings.create"], ["hr.filing.profile", "filingProfile.update"], ["hr.filing.person", "filingPerson.update"], ["hr.taxcert.issue", "taxCerts.create"], ["hr.taxcert.void", "taxCerts.void"], ["hr.salarycert.issue", "salaryCerts.create"], ["hr.salarycert.reject", "salaryCerts.reject"], ["hr.salarycert.void", "salaryCerts.void"]];
     const miss = pairs.filter(([s, o]) => !by(s).some((r) => r.actorType === "USER" && !String(r.actorId).startsWith("apikey")) || !by(`hr.api.${o}`).some((r) => r.after?.proposalId && r.actorType === "USER"));
     const text = JSON.stringify(au) + JSON.stringify(await P.mcpCallLog.findMany({ where: { tenantId: TA } }));
-    const secrets = [...Object.values(ACCT), ...Object.values(NID), PAYER.taxId, PAYER.ssoAccountNo, "EKACHAI", "ลับมาก", "ยอดผิด ออกใหม่", "พนักงานไม่ใช้แล้ว", `เอกชัย ${tag}`];
+    const secrets = [...Object.values(ACCT), ...Object.values(NID), PAYER.taxId, PAYER.ssoAccountNo, "EKACHAI", "ลับมาก", "ยอดผิด ออกใหม่", "พนักงานไม่ใช้แล้ว", "สองใจดี", `เอกชัย ${tag}`];
     const done = (await P.aiActionLog.findMany({ where: { tenantId: TA } })) as Any[];
     ck("D1", { action: done.length > 15 && done.every((r) => !/บาท|\d{10,}|\n/.test(r.summary)) && done.some((r) => r.kind === "hr.bankProfile.update"), pairs: miss.length === 0, clean: !secrets.some((s) => text.includes(s)), thirteen: !/(?<![\d-])\d{13}(?!\d)/.test(text.replace(/"\d{4}-\d{2}-\d{2}T[^"]*"/g, "")) }, `${miss.join()} ${secrets.filter((s) => text.includes(s))} ${text.match(/.{40}(?<![\d-])\d{13}(?!\d).{20}/)?.[0] ?? ""}`);
   }

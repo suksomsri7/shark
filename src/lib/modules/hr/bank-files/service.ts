@@ -126,12 +126,9 @@ export async function getBankProfile(ctx: Ctx, viewer: BankViewer): Promise<{ ok
 }
 
 export type SaveProfileInput = { debitBankCode: unknown; debitAccountNo: unknown; debitBranchCode?: unknown; companyNameEn?: unknown; ktbCompanyId?: unknown; formatsEnabled: unknown; acknowledgeUntested?: unknown };
-export async function saveBankProfile(ctx: Ctx, viewer: BankViewer, input: SaveProfileInput, opts?: Opts): Promise<{ ok: true } | BankFail> {
-  void opts;
-  const m = await memberOf(ctx, viewer);
-  if (!m) return NO();
-  if (m.role !== "OWNER" || viewer.role !== "OWNER") return failOf("PROFILE_OWNER", "profileOwner");
-  const i = obj(input);
+type ProfileData = { debitBankCode: string; debitAccountNo: string; debitBranchCode: string | null; companyNameEn: string | null; ktbCompanyId: string | null; formatsEnabled: FixedFormat[] };
+// HRAPI-9-FIX ▸ ตัวตรวจของ saveBankProfile (ย้ายมาทั้งท่อน) — ใช้ร่วมกับ patchBankProfile ◂
+function validProfile(i: Record<string, unknown>): ProfileData | null {
   const bank = str(i.debitBankCode).trim();
   const acct = str(i.debitAccountNo).replace(/[\s-]/g, "");
   const optional = (v: unknown) => (v === null || v === undefined ? null : typeof v === "string" ? v.trim() || null : undefined);
@@ -150,13 +147,24 @@ export async function saveBankProfile(ctx: Ctx, viewer: BankViewer, input: SaveP
     (ktbId === null || (ktbId.length <= 16 && printableAscii(ktbId))) &&
     !!fmts &&
     fmts.every((f) => FIXED.includes(f as FixedFormat));
-  if (!valid) return failOf("PROFILE_INPUT", "profileInput");
-  const formatsEnabled = formatsOf(fmts);
+  return valid ? { debitBankCode: bank, debitAccountNo: acct, debitBranchCode: branch as string | null, companyNameEn: company as string | null, ktbCompanyId: ktbId as string | null, formatsEnabled: formatsOf(fmts) } : null;
+}
+const profileAudit = (ctx: Ctx, userId: string, formatsEnabled: FixedFormat[]) =>
+  writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: userId, action: "hr.bankfile.profile", targetType: "AppSystem", targetId: ctx.systemId, after: { formatsEnabled } });
+export async function saveBankProfile(ctx: Ctx, viewer: BankViewer, input: SaveProfileInput, opts?: Opts): Promise<{ ok: true } | BankFail> {
+  void opts;
+  const m = await memberOf(ctx, viewer);
+  if (!m) return NO();
+  if (m.role !== "OWNER" || viewer.role !== "OWNER") return failOf("PROFILE_OWNER", "profileOwner");
+  const i = obj(input);
+  const v = validProfile(i);
+  if (!v) return failOf("PROFILE_INPUT", "profileInput");
+  const { formatsEnabled } = v;
   const db = tenantDb(ctx) as unknown as Db;
   const cur = await profileRow(db, ctx);
   const before = formatsOf(cur?.formatsEnabled);
   if (formatsEnabled.some((f) => !before.includes(f)) && i.acknowledgeUntested !== true) return failOf("ACK_UNTESTED", "ackUntested");
-  const data = { debitBankCode: bank, debitAccountNo: acct, debitBranchCode: branch, companyNameEn: company, ktbCompanyId: ktbId, formatsEnabled, updatedById: m.userId };
+  const data = { ...v, updatedById: m.userId };
   const write = async () => {
     const ex = await profileRow(db, ctx);
     if (ex) await db.hrBankProfile.updateMany({ where: { id: ex.id, tenantId: ctx.tenantId, systemId: ctx.systemId }, data });
@@ -168,7 +176,42 @@ export async function saveBankProfile(ctx: Ctx, viewer: BankViewer, input: SaveP
     if ((e as { code?: string })?.code !== "P2002") throw e;
     await write(); // แถวของระบบนี้ถูกสร้างพร้อมกัน — ครั้งที่สองเป็น update
   }
-  await writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: m.userId, action: "hr.bankfile.profile", targetType: "AppSystem", targetId: ctx.systemId, after: { formatsEnabled } });
+  await profileAudit(ctx, m.userId, formatsEnabled);
+  return { ok: true };
+}
+/** ค่าทั้งแถวในรูปที่คนเห็นบนการ์ด (ไม่มีแถว = ว่างทุกช่อง) */
+export type BankProfileFull = { debitBankCode: string | null; debitAccountNo: string | null; debitBranchCode: string | null; companyNameEn: string | null; ktbCompanyId: string | null; formatsEnabled: string[] };
+const fullProfile = (row: Awaited<ReturnType<typeof profileRow>>): BankProfileFull => ({ debitBankCode: row?.debitBankCode ?? null, debitAccountNo: row?.debitAccountNo ?? null, debitBranchCode: row?.debitBranchCode ?? null, companyNameEn: row?.companyNameEn ?? null, ktbCompanyId: row?.ktbCompanyId ?? null, formatsEnabled: formatsOf(row?.formatsEnabled) });
+/**
+ * HRAPI-9-FIX (N6) ▸ แก้เฉพาะช่องที่ส่งมา (API เท่านั้น — หน้าจอส่งทั้งใบผ่าน saveBankProfile)
+ *   ล็อกแถว → เทียบว่ายังเป็นค่าที่คนเห็นบนการ์ด (`same`) → ตรวจค่ารวม → เขียนเฉพาะช่องที่ส่ง ในธุรกรรมเดียว · ไม่ตรง = STALE ไม่เขียนอะไร ◂
+ */
+export async function patchBankProfile(ctx: Ctx, viewer: BankViewer, set: Partial<BankProfileFull>, o: { acknowledgeUntested: boolean; same: (now: BankProfileFull) => boolean }): Promise<{ ok: true } | BankFail> {
+  const m = await memberOf(ctx, viewer);
+  if (!m) return NO();
+  if (m.role !== "OWNER" || viewer.role !== "OWNER") return failOf("PROFILE_OWNER", "profileOwner");
+  const STALE_FAIL: BankFail = { ok: false, code: "STALE", reason: STALE_TH };
+  type Out = { formatsEnabled: FixedFormat[] } | BankFail;
+  const out = await (tenantDb(ctx) as unknown as { $transaction: <T>(fn: (tx: Db) => Promise<T>, o: typeof TX_OPTS) => Promise<T> })
+    .$transaction(async (tx): Promise<Out> => {
+      await tx.$queryRaw`SELECT "id" FROM "HrBankProfile" WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} FOR UPDATE`;
+      const row = await profileRow(tx, ctx);
+      const now = fullProfile(row);
+      if (!o.same(now)) return STALE_FAIL;
+      const v = validProfile({ ...now, ...set });
+      if (!v) return failOf("PROFILE_INPUT", "profileInput");
+      if (v.formatsEnabled.some((f) => !now.formatsEnabled.includes(f)) && !o.acknowledgeUntested) return failOf("ACK_UNTESTED", "ackUntested");
+      const sent = Object.fromEntries(Object.entries(v).filter(([k]) => k in set)) as Partial<ProfileData>;
+      if (row) await tx.hrBankProfile.updateMany({ where: { id: row.id, tenantId: ctx.tenantId, systemId: ctx.systemId }, data: { ...sent, updatedById: m.userId } });
+      else await tx.hrBankProfile.create({ data: { tenantId: ctx.tenantId, systemId: ctx.systemId, ...v, updatedById: m.userId } });
+      return { formatsEnabled: v.formatsEnabled };
+    }, TX_OPTS)
+    .catch((e: unknown): Out => {
+      if ((e as { code?: string })?.code === "P2002") return STALE_FAIL; // แถวแรกของระบบถูกสร้างพร้อมกัน = ค่าที่คนเห็น (ยังไม่เคยตั้ง) เปลี่ยนไปแล้ว
+      throw e;
+    });
+  if ("ok" in out) return out;
+  await profileAudit(ctx, m.userId, out.formatsEnabled);
   return { ok: true };
 }
 
@@ -394,13 +437,15 @@ export async function previewBankFile(ctx: Ctx, viewer: BankViewer, req: BankFil
 // HRAPI-9 ▸ ตัวอย่าง (แยกจาก previewBankFile — เนื้อเดิม) + ข้อมูลรอบ + ลายนิ้วมือของทุกอย่างที่ลงไฟล์ (รอบ · ยอด · เลขบัญชีเต็ม · บัญชีต้นทาง · ตัวเลือก) ให้การ์ดยืนยันของ API ◂
 type Ready = Extract<Prepared, { kind: "ok" }>;
 const digestOf = ({ L, o }: Ready): string => createHash("sha256").update(JSON.stringify([L.run, L.payees, [...L.missing].sort(), L.profile, L.formatsEnabled, o])).digest("hex");
-export type BankQuote = PreviewDto & { periodKey: string; runStatus: string; effectiveDate: string; digest: string };
+/** ตัวเลือกหลังเติมค่าตั้งต้น + บัญชีต้นทางที่ลงไฟล์ (4 ตัวท้าย · เฉพาะรูปแบบธนาคาร) — ค่าที่ระบบเติมเองต้องขึ้นการ์ดด้วย (HRAPI-9-FIX N3) */
+export type BankResolved = { encoding?: string; ktbMode?: string; ktbDateEra?: string; ktbReceivingBranch?: string; payerMasked?: string };
+export type BankQuote = PreviewDto & { periodKey: string; runStatus: string; effectiveDate: string; resolved: BankResolved; digest: string };
 export async function quoteBankFile(ctx: Ctx, viewer: BankViewer, req: BankFileRequest, opts?: Opts): Promise<BankQuote | BankFail> {
   if (!(await gate(ctx, viewer))) return NO();
   const p = await prepare(ctx, req, nowOf(opts));
   if (p.kind === "no") return NO();
   if (p.kind === "fail") return p.fail;
-  return { ...previewOf(p), periodKey: p.L.run.periodKey, runStatus: p.L.run.status, effectiveDate: String(p.o.effectiveDate), digest: digestOf(p) };
+  return { ...previewOf(p), periodKey: p.L.run.periodKey, runStatus: p.L.run.status, effectiveDate: String(p.o.effectiveDate), resolved: isFixedFormat(p.o.format) ? { encoding: str(p.o.encoding), ...(p.o.format === "KTB_IPAY" ? { ktbMode: str(p.o.ktbMode), ktbDateEra: str(p.o.ktbDateEra), ktbReceivingBranch: str(p.o.ktbReceivingBranch) } : {}), payerMasked: maskAccount(p.L.profile?.debitAccountNo) } : {}, digest: digestOf(p) };
 }
 function previewOf({ L, r, o }: Ready): PreviewDto {
   return {

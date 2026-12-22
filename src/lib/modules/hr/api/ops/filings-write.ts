@@ -1,14 +1,14 @@
 // ops/filings-write.ts — แบบยื่นภาษี/ประกันสังคม (ใบ HRAPI-9 · F2 F4): ข้อมูลผู้จ่ายเงินของร้าน · สร้างไฟล์ ภ.ง.ด.1 / ภ.ง.ด.1ก / สปส.1-10 — เสนอให้คนยืนยันเท่านั้น (tier 3)
-//   ข้อมูลยื่นรายพนักงาน (F3 — ชื่อ/ที่อยู่แยกช่อง ใช้คู่กับเลขบัตร) ไม่มี op (มติผู้คุม) — การ์ดบอกว่าใครขาดช่องไหน ให้ไปแก้ที่หน้าจอ
+//   ข้อมูลยื่นรายพนักงาน (F3): แก้ได้เฉพาะชื่อแยกช่อง + รหัสคำนำหน้า ปสส. (มติผู้คุม) — เลขบัตรและที่อยู่แก้ที่หน้าจอเท่านั้น
 //   🔴 เลขผู้เสียภาษีของร้าน (เจ้าของกิจการบุคคลธรรมดา = เลขบัตรของเขา) ขึ้นการ์ดของเจ้าของร้านเท่านั้น — ไม่อยู่ใน label/คำตอบ
 import { z } from "zod";
 import { hrOpViewer } from "../actor";
 import { bahtTh, change, defineHrOp, HR_MONTH, line, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeFilingMade } from "../serialize-statutory";
-import { assertDone, assertSeen, fingerprint, groupedTh, note, OWNER_WRITER, periodTh, PERSONAL_FILE, runRow, seenDigest, STATUTORY_TEST, STATUTORY_WRITER, TH } from "../statutory-card";
+import { assertDone, byWeight, employeeName, fingerprint, groupedTh, liveFiles, note, OWNER_WRITER, periodTh, PERSONAL_FILE, refuse, runRow, seenDigest, seesNames, STATUTORY_TEST, STATUTORY_WRITER, TH } from "../statutory-card";
 import { FIELD_LABEL, FILING_TEXT, fieldLabelOf } from "../../filings/texts";
-import type { FilingRequest, PreviewDto, ProfileDto } from "../../filings/service";
+import type { FilingRequest, PersonDto, PreviewDto, ProfileDto } from "../../filings/service";
 
 // โหลดตอนเรียก: filings/service ลาก self.ts → `@/lib/env` (fitness F10)
 const svc = () => import("../../filings/service");
@@ -19,18 +19,20 @@ const KIND_TH = { PND1: T.kind_PND1, PND1A: T.kind_PND1A, SSO110: T.kind_SSO110 
 // ═════════════ สร้างไฟล์แบบยื่น (F4) ═════════════
 type GenIn = { kind: "PND1" | "PND1A" | "SSO110"; period?: string; runId?: string; slashMode?: "DASH" | "EXCLUDE"; encoding?: "TIS620" | "UTF8"; wageMode?: "CLAMPED" | "ACTUAL" };
 const reqOf = (i: GenIn): FilingRequest => ({ kind: i.kind, period: i.period, runId: i.runId, options: { slashMode: i.slashMode, encoding: i.encoding, wageMode: i.wageMode } });
-async function quoteOf(c: HrTargetCtx): Promise<{ q: PreviewDto & { digest: string }; before: number }> {
+async function quoteOf(c: HrTargetCtx): Promise<{ q: PreviewDto & { digest: string; resolved: Record<string, unknown> }; before: number }> {
   const S = await svc();
   const viewer = await hrOpViewer(c.actor);
   const q = await S.quoteFiling(c.ctx, viewer, reqOf(c.input as GenIn));
-  if (!q.ok && q.notIncluded?.length) assertDone({ ...q, reason: `${q.reason} — ${leftTh(q.notIncluded, 160)}` }); // ไฟล์ว่าง: บอกเลยว่าใครขาดอะไร
+  if (!q.ok && q.notIncluded?.length) assertDone({ ...q, reason: `${q.reason} — ${leftTh(q.notIncluded, 160, seesNames(c.actor))}` }); // ไฟล์ว่าง: บอกเลยว่าขาดอะไร (FIX-6: ชื่อคนเฉพาะผู้ที่อ่านรายชื่อได้)
   assertDone(q);
   const files = await S.listFilingFiles(c.ctx, viewer, { kind: q.kind, period: q.period });
   assertDone(files);
-  return { q, before: files.items.length };
+  return { q, before: liveFiles(files.items) };
 }
-const leftTh = (rows: PreviewDto["notIncluded"], max = 300): string =>
-  groupedTh(rows.map((x) => ({ name: x.name, cause: `${(T as Record<string, string>)[`cause_${x.cause}`] ?? x.cause}${x.fields.length ? ` (${x.fields.map((f) => fieldLabelOf(f)).join(", ")})` : ""}` })), max);
+const leftTh = (rows: PreviewDto["notIncluded"], max = 300, names = true): string =>
+  groupedTh(rows.map((x) => ({ name: x.name, cause: `${(T as Record<string, string>)[`cause_${x.cause}`] ?? x.cause}${x.fields.length ? ` (${x.fields.map((f) => fieldLabelOf(f)).join(", ")})` : ""}` })), max, { names });
+/** ลำดับคำเตือน (N10): เรื่องที่ทำให้ยอดขาด/ผิดก่อน */
+const WARN_ORDER = ["NOT_PAID", "NOT_FINAL", "V1_RUN", "CERT_SEQ", "SLASH_DASH", "NAME_CUT"];
 /** คำเตือนชุดเดียวกับหน้าจอ (filings/ui.tsx warnText) */
 const warnTh = (w: { warning: string; fields: string[] }): string =>
   w.warning === "NOT_FINAL" ? `${FILING_TEXT.notFinal} (${w.fields.join(", ")})`
@@ -89,15 +91,19 @@ const generate = defineHrOp({
       const i = raw as GenIn;
       const { q, before } = await quoteOf(c);
       const sso = q.kind === "SSO110";
+      // N3: ค่าที่ลงไฟล์จริงขึ้นการ์ดเสมอ — ไม่ได้ส่งมา = ค่าตั้งของร้าน
+      const opt = (k: "slashMode" | "encoding" | "wageMode", label: string, th: (v: unknown) => string): HrCardLine => (i[k] === undefined ? note(`${label}: ${th(q.resolved[k])} (ค่าตั้งของร้าน)`) : line(k, label, th(i[k])));
       const out: HrCardLine[] = [
         note(sso ? `ในไฟล์ ${q.lineCount} คน ค่าจ้างรวม ${bahtTh(q.totalSatang)} เงินสมทบรวม (ลูกจ้างและนายจ้าง) ${bahtTh(q.taxSatang)}` : `ในไฟล์ ${q.lineCount} รายการ เงินได้รวม ${bahtTh(q.totalSatang)} ภาษีรวม ${bahtTh(q.taxSatang)}`),
-        ...(i.slashMode ? [line("slashMode", T.slashMode, i.slashMode === "DASH" ? T.slashDash : T.slashExclude)] : []),
-        ...(i.encoding ? [line("encoding", T.encoding, i.encoding === "UTF8" ? "UTF-8" : "TIS-620")] : []),
-        ...(i.wageMode ? [line("wageMode", T.wageMode, i.wageMode === "ACTUAL" ? T.wageActual : T.wageClamped)] : []),
+        ...(sso ? [opt("encoding", T.encoding, (v) => (v === "UTF8" ? "UTF-8" : "TIS-620")), opt("wageMode", T.wageMode, (v) => (v === "ACTUAL" ? T.wageActual : T.wageClamped))] : [opt("slashMode", T.slashMode, (v) => (v === "EXCLUDE" ? T.slashExclude : T.slashDash))]),
       ];
       if (q.notIncluded.length) out.push(note(`ไม่อยู่ในไฟล์ ${q.notIncluded.length} รายการ: ${leftTh(q.notIncluded)}`));
-      if (q.warnings.length) out.push(note(`คำเตือน: ${groupedTh(q.warnings.map((w) => ({ name: w.employeeId ? w.name : null, cause: warnTh(w) })), 400)}`));
-      if (before) out.push(note(`งวดนี้มีไฟล์ที่สร้างไว้แล้ว ${before} ไฟล์`));
+      // FIX-2: ยอดในไฟล์ไม่รวมคนที่ข้อมูลไม่ครบ — บอกเงินที่ขาดไปตรง ๆ
+      const short = q.notIncluded.filter((x) => x.cause === "INCOMPLETE");
+      const sum = (f: (x: PreviewDto["notIncluded"][number]) => number) => short.reduce((a, x) => a + f(x), 0);
+      if (short.length) out.push(note(`เงินของ ${short.length} คนที่ถูกตัดออกเพราะข้อมูลไม่ครบ (ไม่รวมในยอดข้างบน): ${sso ? "ค่าจ้าง" : "เงินได้"} ${bahtTh(sum((x) => x.amountSatang))} ${sso ? "เงินสมทบ (ลูกจ้างและนายจ้าง)" : "ภาษีที่หักไว้"} ${bahtTh(sum((x) => x.taxSatang))} — ยังต้องยื่นให้ครบ`));
+      if (q.warnings.length) out.push(note(`คำเตือน: ${groupedTh(byWeight(q.warnings, (w) => w.warning, WARN_ORDER).map((w) => ({ name: w.employeeId ? w.name : null, cause: warnTh(w) })), 400)}`));
+      if (before) out.push(note(`งวดนี้มีไฟล์ที่ยังใช้ได้อยู่แล้ว ${before} ไฟล์`));
       if (q.kind === "PND1") out.push(note(T.pnd1FileNote));
       out.push(note(sso ? `${FILING_TEXT.untestedSso} · ${FILING_TEXT.ssoDue}` : `${T.untestedRd} · ${q.kind === "PND1" ? FILING_TEXT.pnd1Due : FILING_TEXT.pnd1aDue}`), note("ไฟล์มีชื่อ เลขประจำตัวประชาชน และรายได้ของพนักงาน เก็บ 7 วัน · ระบบไม่ได้ยื่นแบบให้"));
       return out;
@@ -140,13 +146,13 @@ const PROFILE_INPUT = z
   .strict()
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: "ต้องส่งอย่างน้อย 1 ช่องที่ต้องการเปลี่ยน" });
 type ProfileIn = z.infer<typeof PROFILE_INPUT>;
-/** ค่าตั้งต้นของแถวที่ยังไม่เคยบันทึก (ค่าเดียวกับที่ฟอร์มแสดง) */
-const EMPTY: ProfileDto = { taxId: null, branchNo: "000000", employerName: null, employerAddress: null, deptName: "สำนักงานใหญ่", lto: false, branchType: "", rdUserId: null, rdFormFlag: 2, ssoAccountNo: null, ssoBranchNo: "000000", ssoEncoding: "TIS620", ssoWageMode: "CLAMPED", rdSlashMode: "DASH", signerName: null, certPrefix: "HR50" };
 async function profileNow(c: Pick<HrTargetCtx, "actor" | "ctx">): Promise<ProfileDto> {
-  const r = await (await svc()).getFilingProfile(c.ctx, await hrOpViewer(c.actor));
+  const S = await svc();
+  const r = await S.getFilingProfile(c.ctx, await hrOpViewer(c.actor));
   assertDone(r);
-  return r.profile ?? EMPTY;
+  return r.profile ?? S.EMPTY_FILING_PROFILE;
 }
+const sentOf = <T extends object>(input: T): Partial<T> => Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) as Partial<T>;
 const FIELDS: readonly [keyof ProfileIn, string, ((v: unknown) => string)?][] = [
   ["taxId", L.taxId!], ["branchNo", L.branchNo!], ["employerName", L.employerName!], ["employerAddress", L.employerAddress!], ["deptName", L.deptName!], ["rdUserId", L.rdUserId!],
   ["ssoAccountNo", L.ssoAccountNo!], ["ssoBranchNo", L.ssoBranchNo!], ["signerName", L.signerName!], ["certPrefix", L.certPrefix!],
@@ -176,7 +182,13 @@ const profile = defineHrOp({
     ...OWNER_WRITER,
     expect: ["digest"],
     target: async () => ({ ok: true, label: "แบบยื่นภาษีและประกันสังคมของร้าน" }),
-    basis: async (c) => ({ digest: fingerprint(await profileNow(c)) }),
+    basis: async (c) => {
+      const cur = await profileNow(c);
+      // N7: สิ่งที่บริการจะปฏิเสธ (หลักตรวจสอบของเลขภาษี ฯลฯ) บอกตั้งแต่ตอนเสนอ ไม่ใช่หลังยืนยันสองชั้น
+      const bad = (await svc()).filingProfileProblems({ ...cur, ...sentOf(c.input) });
+      if (bad.length) refuse("PROFILE_INPUT", `ค่าที่ส่งมาใช้ไม่ได้: ${bad.map((f) => fieldLabelOf(f)).join(", ")}${bad.includes("taxId") ? " (เลข 13 หลักไม่ผ่านหลักตรวจสอบ)" : ""}`);
+      return { digest: fingerprint(cur) };
+    },
     card: async (raw, c) => {
       const cur = await profileNow(c);
       const i = raw as Record<string, unknown>;
@@ -187,14 +199,76 @@ const profile = defineHrOp({
     },
   },
   async handler({ actor, input }) {
-    const ctx = ctxOf(actor);
-    const cur = await profileNow({ actor, ctx });
-    assertSeen(actor, fingerprint(cur));
-    const sent = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined));
-    const r = await (await svc()).saveFilingProfile(ctx, await hrOpViewer(actor), { ...cur, ...sent });
+    // N6: เทียบกับที่คนเห็น + เขียนเฉพาะช่องที่ส่ง ในธุรกรรมเดียวของบริการ
+    const seen = seenDigest(actor);
+    const r = await (await svc()).patchFilingProfile(ctxOf(actor), await hrOpViewer(actor), sentOf(input), (now) => fingerprint(now) === seen);
     assertDone(r);
     return { ok: true };
   },
 });
 
-export const FILING_WRITE_OPS: HrApiOp[] = [generate, profile];
+// ═════════════ ชื่อแยกช่องของพนักงานในแบบยื่น (F3 บางส่วน · มติผู้คุม) ═════════════
+const PERSON_INPUT = z
+  .object({
+    title: z.string().trim().min(1).max(100).nullable().optional().describe("Title before the name, e.g. นาย, นางสาว, นาง. null clears it."),
+    firstName: z.string().trim().min(1).max(100).nullable().optional(),
+    lastName: z.string().trim().min(1).max(80).nullable().optional(),
+    ssoPrefix: z.string().regex(/^\d{3}$/).nullable().optional().describe("Title code of the Social Security Office, 3 digits: 003 นาย, 004 นางสาว, 005 นาง. Needed only for other titles."),
+  })
+  .strict()
+  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: "ต้องส่งอย่างน้อย 1 ช่องที่ต้องการเปลี่ยน" });
+type PersonIn = z.infer<typeof PERSON_INPUT>;
+async function personNow(c: HrTargetCtx): Promise<PersonDto | null> {
+  const r = await (await svc()).getFilingPerson(c.ctx, await hrOpViewer(c.actor), { employeeId: c.params.employeeId ?? "" });
+  assertDone(r);
+  return r.person;
+}
+const PERSON_FIELDS = [["title", L.title!], ["firstName", L.firstName!], ["lastName", L.lastName!], ["ssoPrefix", L.ssoPrefix!]] as const;
+const person = defineHrOp({
+  id: "filingPerson.update",
+  method: "PATCH",
+  path: "/payroll/filing-people/{employeeId}",
+  kind: "write",
+  action: WRITE,
+  summary: "Change the split name of one employee used in statutory filings and 50 Tawi certificates: title, first name, last name and the social security title code. Only the fields sent change. The national id and the address cannot be changed here: use the payroll screen. Certificates already issued keep the old name; filing files already made with the old name can no longer be downloaded.",
+  label: "แก้ชื่อพนักงานสำหรับแบบยื่น",
+  tool: { name: "hr_filing_person_update", skill: "hr_payroll", hint: "Use it when hr_filings_create or hr_tax_certs_create says first name, last name or title code is missing. Ask the user for the exact name on the id card." },
+  test: STATUTORY_TEST,
+  input: PERSON_INPUT,
+  hr: {
+    channel: "tool",
+    tier: 3,
+    private: true,
+    risk: { level: "NORMAL", reason: "ไม่แตะเงินและไม่ออกเอกสาร แก้กลับได้ และมีผลเมื่อสร้างไฟล์/ออกใบ ซึ่งยืนยันสองชั้นอีกครั้ง" },
+    ...STATUTORY_WRITER,
+    params: { employeeId: { description: "Employee id from hr_employees_list." } },
+    expect: ["digest"],
+    target: async (c) => {
+      const name = await employeeName(c, c.params.employeeId ?? "");
+      return name === null ? { ok: false } : { ok: true, label: name };
+    },
+    basis: async (c) => {
+      const cur = await personNow(c);
+      const bad = (await svc()).filingPersonProblem(sentOf(c.input as PersonIn));
+      if (bad) refuse(bad.code, bad.reason);
+      return { digest: fingerprint(cur) };
+    },
+    card: async (raw, c) => {
+      const cur = await personNow(c);
+      const i = raw as PersonIn;
+      return [
+        ...PERSON_FIELDS.filter(([k]) => i[k] !== undefined).map(([k, label]) => change(k, label, cur?.[k], i[k])),
+        note("ใช้ในแบบ ภ.ง.ด.1 / 1ก / สปส.1-10 และ 50 ทวิ ที่สร้างหลังจากนี้ — ต้องตรงกับบัตรประชาชน"),
+        note("ไม่เปลี่ยนชื่อในทะเบียนพนักงาน เลขบัตร หรือที่อยู่ · ไฟล์แบบยื่นที่สร้างไว้ด้วยชื่อเดิมต้องสร้างใหม่"),
+      ];
+    },
+  },
+  async handler({ actor, params, input }) {
+    const seen = seenDigest(actor);
+    const r = await (await svc()).patchFilingPerson(ctxOf(actor), await hrOpViewer(actor), { employeeId: params.employeeId ?? "", set: sentOf(input) }, (now) => fingerprint(now) === seen);
+    assertDone(r);
+    return { ok: true };
+  },
+});
+
+export const FILING_WRITE_OPS: HrApiOp[] = [generate, profile, person];

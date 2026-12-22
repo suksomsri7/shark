@@ -13,6 +13,7 @@ export const serializeBulk = (r: BulkOk) => ({
   issued: r.issued.map((x) => ({ employeeId: x.employeeId, certId: x.certId, docNo: x.docNo })),
   skipped: r.skipped.map((x) => ({ employeeId: x.employeeId, cause: x.cause, missingFields: [...x.fields] })),
   hasUnpaidRun: [...r.notPaid],
+  notIssued: [...(r.notIssued ?? [])],
   ...(r.stopped ? { stopped: { code: r.stopped.code, message: r.stopped.reason } } : {}),
 });
 
@@ -45,10 +46,14 @@ export const serializeBankSettings = (p: BankProfileDto | null, presets: readonl
   presets: presets.map(serializePreset),
 });
 
-export const serializeFile = (fileName: string, contentType: string, bytes: Uint8Array) => ({
+/** ความเป็นปัจจุบันของไฟล์/ใบที่ดาวน์โหลด (N12 N14) — ช่องที่ไม่เกี่ยวกับชนิดนั้นไม่ส่ง */
+export type FileFlags = { latest?: boolean; outdated?: boolean };
+export const serializeFile = (fileName: string, contentType: string, bytes: Uint8Array, flags: FileFlags) => ({
   filename: fileName.replace(/[^A-Za-z0-9_.-]/g, "_"),
   contentType,
   contentBase64: Buffer.from(bytes).toString("base64"),
   sha256: createHash("sha256").update(bytes).digest("hex"),
   bytes: bytes.length,
+  ...(flags.latest === undefined ? {} : { latest: flags.latest }),
+  ...(flags.outdated === undefined ? {} : { outdated: flags.outdated }),
 });

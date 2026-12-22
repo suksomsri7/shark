@@ -9,6 +9,7 @@
 // 🔴 ตรวจคีย์ที่นี่แค่ "อ่านว่าผูกระบบไหน" — การยืนยันตัวตน/หมดอายุ/เพิกถอนยังเป็นของแกน (คำตอบ 401 มาจากแกนเท่านั้น)
 import { dispatch as coreDispatch, matchOpIn } from "@/lib/api/dispatch";
 import type { ApiMethod } from "@/lib/api/op";
+import { fail, newRequestId } from "@/lib/api/respond";
 import type { ApiModuleConfig } from "@/lib/api/require";
 import { verifyApiKeyDetailed } from "@/lib/api-keys/service";
 import { hrApiKeyActor, type HrWriteVerdict } from "./actor";
@@ -42,8 +43,7 @@ function hasPoisonKey(v: unknown, depth = 0): string | null {
  * อ่านเนื้อคำขอเขียนล่วงหน้า (ไม่ตัดสินที่นี่ — มติรอบแก้ 2 ข้อ 3): ผลไปกับ actor แล้ว op.ts ปฏิเสธหลังด่านของแกน
  *   Content-Type ไม่ใช่ application/json ⇒ 415 invalid_json · ช่อง __proto__/constructor/prototype ⇒ 422 validation
  */
-async function writeVerdict(method: ApiMethod, req: Request, segments: string[]): Promise<HrWriteVerdict> {
-  const hit = matchOpIn(HR_OPS, method, segments);
+async function writeVerdict(hit: ReturnType<typeof matchOpIn>, req: Request): Promise<HrWriteVerdict> {
   if (!hit || hit.op.kind === "read") return null;
   const ct = (req.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
   let body: unknown = null;
@@ -57,8 +57,15 @@ async function writeVerdict(method: ApiMethod, req: Request, segments: string[])
 }
 
 export async function dispatch(method: ApiMethod, req: Request, params: { path?: string[] }): Promise<Response> {
+  // HRAPI-9-FIX (N2) ▸ ส่วนของ path ที่ถอดรหัส % ไม่ได้ (decodeURIComponent โยน) = 400 ซองปกติ — เดิมหลุดเป็น 500 ดิบ เพราะที่นี่จับคู่ path นอก try ของแกน ◂
+  let hit: ReturnType<typeof matchOpIn>;
+  try {
+    hit = matchOpIn(HR_OPS, method, params.path ?? []);
+  } catch {
+    return fail(400, "validation", "ที่อยู่ของคำขอมีรหัส % ที่อ่านไม่ได้", "The request path has a malformed percent-encoding.", newRequestId());
+  }
   const key = await keyOf(req);
-  const write = key.ok ? await writeVerdict(method, req, params.path ?? []) : null;
+  const write = key.ok ? await writeVerdict(hit, req) : null;
   const bound = key.systemId;
   const cfg: ApiModuleConfig = {
     ...HR_API_CONFIG,
@@ -66,7 +73,7 @@ export async function dispatch(method: ApiMethod, req: Request, params: { path?:
     makeActor: (input) => {
       const actor = hrApiKeyActor({ ...input, bound: bound !== null && bound === input.systemId, write });
       // HRAPI-0 มติ R1: op ที่คีย์เรียกตรงไม่ได้ ตอบก่อน confirm/schema — ขาด scope ยังได้ scope_missing ของแกนตามเดิม
-      const op = matchOpIn(HR_OPS, method, params.path ?? [])?.op as HrApiOp | undefined;
+      const op = hit?.op as HrApiOp | undefined;
       const no = op && (op.hr.person || actor.can(op.action)) ? hrChannelRefusal(op, { key: true, via: "rest" }) : null;
       if (no) throw no;
       return actor;
@@ -74,7 +81,7 @@ export async function dispatch(method: ApiMethod, req: Request, params: { path?:
   };
   const res = await coreDispatch(HR_OPS, method, req, params, cfg);
   // HRAPI-9 ▸ คำตอบที่เป็นเนื้อไฟล์ (เลขบัญชี/เลขบัตร) ห้ามค้างในแคชตัวกลางใด ๆ — ทั้งสำเร็จและปฏิเสธ (แบบเดียวกับ route ดาวน์โหลดของหน้าจอ) ◂
-  if (matchOpIn(HR_OPS, method, params.path ?? [])?.op.action === "hr.files.read") {
+  if (hit?.op.action === "hr.files.read") {
     res.headers.set("Cache-Control", "no-store");
     res.headers.set("X-Content-Type-Options", "nosniff");
   }

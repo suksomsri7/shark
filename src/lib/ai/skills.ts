@@ -483,7 +483,7 @@ const SKILL_TABLE: Skill[] = [
     tools: ["hr_payslips_history", "hr_payslips_get",
       // HRAPI-9 ▸ ไฟล์โอน · แบบยื่น · 50 ทวิ · หนังสือรับรองเงินเดือน (เสนอให้คนยืนยัน — ดาวน์โหลดไฟล์ไม่มีเครื่องมือ) ◂
       "hr_bank_settings_get", "hr_bank_files_create", "hr_bank_profile_update", "hr_bank_presets_create", "hr_bank_presets_delete",
-      "hr_filings_create", "hr_filing_profile_update", "hr_tax_certs_list", "hr_tax_certs_create", "hr_tax_certs_create_bulk", "hr_tax_certs_void",
+      "hr_filings_create", "hr_filing_profile_update", "hr_filing_person_update", "hr_tax_certs_list", "hr_tax_certs_create", "hr_tax_certs_create_bulk", "hr_tax_certs_void",
       "hr_salary_certs_create", "hr_salary_certs_reject", "hr_salary_certs_void",
     ],
     systems: ["HR"],

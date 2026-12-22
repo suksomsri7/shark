@@ -72,6 +72,8 @@ async function flashOf(sp: FilingParams): Promise<{ text: string; ok: boolean } 
   if (code === "issued") return { text: `${t("done_issued")}${np}`, ok: true }; // audit 1214 POST2 ◂
   if (code === "saved" || code === "voided" || code === "made") return { text: t(`done_${code}`), ok: true };
   // fix r1 F4: ออกทั้งปีแล้วหยุดกลางทาง — แสดงจำนวนที่ออกไปแล้ว + เหตุที่หยุด (ไม่ใช่ "ไม่สำเร็จ" เปล่า)
+  // HRAPI-9-FIX ▸ ERROR = ฐานข้อมูลสะดุดกลางชุด (ใบที่ออกแล้วยังอยู่) — ไม่ขึ้นว่าเสร็จ ◂
+  if (code === "bulk" && sp.fstop === "ERROR") return { text: t("stopped", { issued: Number(/^\d{1,4}$/.test(sp.fbi ?? "") ? sp.fbi : 0), skipped: Number(/^\d{1,4}$/.test(sp.fbs ?? "") ? sp.fbs : 0), reason: t("stoppedError") }), ok: false };
   if (code === "bulk" && MSG_KEY[sp.fstop ?? ""]) return { text: t("stopped", { issued: Number(/^\d{1,4}$/.test(sp.fbi ?? "") ? sp.fbi : 0), skipped: Number(/^\d{1,4}$/.test(sp.fbs ?? "") ? sp.fbs : 0), reason: tx[MSG_KEY[sp.fstop!]!].replace("{fields}", "").replace("{docNo}", "").replace("{runs}", "") }), ok: false };
   if (code === "bulk") return { text: `${t("done_bulk", { issued: Number(/^\d{1,4}$/.test(sp.fbi ?? "") ? sp.fbi : 0), skipped: Number(/^\d{1,4}$/.test(sp.fbs ?? "") ? sp.fbs : 0) })}${np}`, ok: true }; // audit 1214 POST2 ▸ + np ◂
   const key = MSG_KEY[code];

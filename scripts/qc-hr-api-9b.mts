@@ -9,14 +9,14 @@ import { ACCT, NID, PAYER, world } from "./qc-hr-api-9-lib.mjs";
 const SUITE = "qc-hr-api-9b";
 const SLUG_PREFIX = "qc-hr-api9b-";
 const CHECKS = `
-D1|C|[rest] key with hr.files.read: bytes, content type and file name equal the screen's route handler for CSV, XLSX, KBANK, PND1, PND1A, SSO110, 50 Tawi, salary certificate; sha256 and bytes fields are true; the stored sha256 matches; no field was cut
+D1|C|[rest] key with hr.files.read: bytes, content type and file name equal the screen's route handler for CSV, XLSX, KBANK, PND1, PND1A, SSO110, 50 Tawi, salary certificate; sha256 and bytes fields are true; the stored sha256 matches; no field was cut; latest = false on the older of two files, outdated = true once the figures behind a certificate changed
 D2|C|[rest] every other scope together (incl. hr.payrun.read, hr.payroll.read/write/pay) without hr.files.read ⇒ 403 scope_missing on all 4 · the 5 other HR bundles ⇒ 403 · hr.files.read alone is enough and reaches nothing else
 D3|C|[rest] issuing: hr.files.read needs the owner's consent and an expiry date · expired, revoked and demoted-issuer keys get no file
 D4|C|[db] not a tool: MCP tools/list and the assistant's tools never carry a download; calling the op id or a guessed name fails; an owner as person actor (assistant or confirmer) is refused
 D5|C|[rest] another HR system, another shop, unknown id, id of another kind ⇒ the same 404 bytes on all 4; key of the other system cannot read this one's files
 D6|C|[rest] expired ⇒ 409 code=EXPIRED · bank account or name changed ⇒ CHANGED · run reversed ⇒ STATUS · format off ⇒ FORMAT_OFF · voided certificate ⇒ VOIDED · tampered content ⇒ CERT_CHANGED — no content, not counted, same decision as the screen
 D7|C|[db] each download: one op audit row (key, kind, id) + the service's row, count +1 as on the screen; no file name, account, id number, name or base64 in audit or logs; a refused one leaves neither
-D8|C|[rest] Cache-Control: no-store on success and refusal of the 4 paths, untouched elsewhere · over the size cap ⇒ 422 FILE_TOO_LARGE before the service runs, not counted
+D8|C|[rest] Cache-Control: no-store on success and refusal of the 4 paths, untouched elsewhere · a malformed % code in the path ⇒ 400 in the normal envelope, with or without a key · over the size cap ⇒ 422 FILE_TOO_LARGE before the service runs, not counted
 D9|M|[pure] published API description names the scope and response fields and shows no tool for the 4 ops
 Z1|C|no residue
 `.trim().split("\n").map((l) => {
@@ -78,11 +78,32 @@ async function db(): Promise<void> {
       const name = /filename="([^"]+)"/.exec(s.headers.get("content-disposition") ?? "")?.[1];
       const row = k === "bank" ? await P.hrBankFile.findFirst({ where: { id } }) : k === "fil" ? await P.hrFilingFile.findFirst({ where: { id } }) : null;
       const okBytes = pdf ? got.subarray(0, 5).toString() === "%PDF-" && still(got).length > 5_000 && still(got) === still(want) : got.equals(want) && row.sha256 === d.sha256;
-      if (s.status !== 200 || r.st !== 200 || !okBytes || d.contentType !== s.headers.get("content-type") || d.filename !== name || d.sha256 !== sha(got) || d.bytes !== got.length || got.length < 50 || srt(Object.keys(d)) !== srt(["filename", "contentType", "contentBase64", "sha256", "bytes"])) bad.push(`${n}: ${s.status}/${r.code} ${got.length}/${want.length} ${d.contentType} ${d.filename}/${name} ${pdf ? firstDiff(still(got), still(want)) : ""}`);
+      if (s.status !== 200 || r.st !== 200 || !okBytes || d.contentType !== s.headers.get("content-type") || d.filename !== name || d.sha256 !== sha(got) || d.bytes !== got.length || got.length < 50 || srt(Object.keys(d)) !== srt(["filename", "contentType", "contentBase64", "sha256", "bytes", ...(k === "tax" ? ["outdated"] : k === "sal" ? ["latest", "outdated"] : ["latest"])]) || (k !== "tax" && d.latest !== (n !== "csv" && n !== "xlsx")) || (k !== "bank" && k !== "fil" && d.outdated !== false)) bad.push(`${n}: ${s.status}/${r.code} ${got.length}/${want.length} ${d.contentType} ${d.filename}/${name} ${pdf ? firstDiff(still(got), still(want)) : ""}`);
       const text = got.toString("latin1");
       if ((n === "csv" && text.includes(ACCT.e1)) || (n === "kbank" && text.includes(ACCT.debit)) || (n === "pnd1" && text.includes(NID.e1))) personal++;
     }
-    ck("D1", { all: bad.length === 0, whole: personal === 3 }, `${personal} ${bad.join(" | ")}`);
+    // ความเป็นปัจจุบัน: แบบยื่นซ้ำงวดเดิม ⇒ ใบเก่าไม่ใช่ใบล่าสุด · ยอดของปีเปลี่ยน/รอบต้นทางถูกกลับ/มีใบใหม่กว่า ⇒ ใบรับรองบอก
+    const again = await filing({ kind: "PND1", period: "2026-11" });
+    const fl = async (k: Kind, id: string) => { const d = (await get(k, id)).body.data ?? {}; return `${d.latest}/${d.outdated}`; };
+    const flags = [await fl("fil", F.pnd1), await fl("fil", again)];
+    await P.hrFilingFile.deleteMany({ where: { id: again } });
+    const it = await P.hrPayrollItem.findFirst({ where: { runId: SA.dec25, employeeId: SA.E.e1 } });
+    await P.hrPayrollItem.update({ where: { id: it.id }, data: { whtSatang: it.whtSatang + 100 } });
+    flags.push(await fl("tax", F.tax));
+    await P.hrPayrollItem.update({ where: { id: it.id }, data: { whtSatang: it.whtSatang } });
+    flags.push(await fl("tax", F.tax));
+    const sal = await P.hrSalaryCertificate.findFirst({ where: { id: F.sal } });
+    const src = sal.contentJson.salary.runId as string;
+    const was = (await P.hrPayrollRun.findFirst({ where: { id: src } })).status;
+    await P.hrPayrollRun.update({ where: { id: src }, data: { status: "REVERSED" } });
+    flags.push(await fl("sal", F.sal));
+    await P.hrPayrollRun.update({ where: { id: src }, data: { status: was } });
+    const { id: _i, createdAt: _c, updatedAt: _u, ...copy } = sal;
+    const newer = await P.hrSalaryCertificate.create({ data: { ...copy, docNo: `${sal.docNo}X`, issuedAt: new Date(sal.issuedAt.getTime() + 1000) } });
+    flags.push(await fl("sal", F.sal));
+    await P.hrSalaryCertificate.delete({ where: { id: newer.id } });
+    flags.push(await fl("sal", F.sal));
+    ck("D1", { all: bad.length === 0, flags: canon(flags) === canon(["false/undefined", "true/undefined", "undefined/true", "undefined/false", "true/true", "false/false", "true/false"]), whole: personal === 3 }, `${personal} ${flags} ${bad.join(" | ")}`);
   }
   // ── D2 ──
   {
@@ -121,7 +142,13 @@ async function db(): Promise<void> {
     const names = ((await w.mcp(w.K.full, "tools/list")).tools ?? []) as Any[];
     const onlyFiles = ((await w.mcp(files, "tools/list")).tools ?? []) as Any[];
     const TOOLS = (await import("@/lib/ai/tools")) as Any;
-    const list = JSON.stringify(names) + JSON.stringify(Object.keys(TOOLS));
+    // รายชื่อเครื่องมือจริงของผู้ช่วย: ทะเบียนที่ runTool ใช้ + ชุดที่ยื่นให้เจ้าของร้านคนนี้ + ทุกสกิล (มีตัวควบคุมว่าอ่านรายการถูกตัว)
+    const SK = (await import("@/lib/ai/skills")) as Any;
+    const all = TOOLS.toolRegistry() as Any[];
+    const real = [...all.map((t) => String(t.def.name)), ...(SK.SKILLS as Any[]).flatMap((s) => s.tools as string[])];
+    const control = real.includes("hr_bank_files_create") && real.includes("hr_tax_certs_list") && real.length > 50;
+    const list = JSON.stringify(names) + JSON.stringify(all);
+    const leaky = real.filter((n) => /download|_pdf$|files?_get$|file_content/i.test(n) && /^hr_/.test(n));
     const bad: string[] = [];
     for (const n of ["bankFiles.download", "hr_bank_files_download", "hr_bank_files_get", "hr_filings_download", "hr_tax_certs_download", "hr_tax_certs_pdf", "hr_salary_certs_download"]) {
       const r = await w.mcp(w.K.full, "tools/call", { name: n, arguments: { fileId: F.csv, certId: F.tax, intent: "qc" } });
@@ -141,7 +168,7 @@ async function db(): Promise<void> {
       }
     }
     const key = await ACT.hrToolKeyActor(TA, w.K.full.id);
-    ck("D4", { list: names.length > 5 && !names.some((t) => /download|pdf|file_get|files_get/i.test(t.name) || /contentBase64|hr\.files\.read/.test(JSON.stringify(t))) && !/contentBase64/.test(list), files: !onlyFiles.some((t) => /^hr_/.test(t.name)), call: bad.length === 0, person: got.length === 0, all4: w.REG.HR_OPS.filter((x: Any) => x.action === "hr.files.read").every((o: Any) => !o.tool && o.hr.channel === "rest"), key: !!key }, `${names.length} ${bad} ${got}`);
+    ck("D4", { control, leaky: leaky.length === 0, list: names.length > 5 && !names.some((t) => /download|pdf|file_get|files_get/i.test(t.name) || /contentBase64|hr\.files\.read/.test(JSON.stringify(t))) && !/contentBase64/.test(list), files: !onlyFiles.some((t) => /^hr_/.test(t.name)), call: bad.length === 0, person: got.length === 0, all4: w.REG.HR_OPS.filter((x: Any) => x.action === "hr.files.read").every((o: Any) => !o.tool && o.hr.channel === "rest"), key: !!key }, `${names.length} real=${real.length} ${leaky} ${bad} ${got}`);
   }
   // ── D5 ──
   {
@@ -226,6 +253,13 @@ async function db(): Promise<void> {
   {
     const bad: string[] = [];
     for (const [k, id] of ONE) for (const r of [await get(k, id), await get(k, "cnope123"), await get(k, id, w.K.full.scopes.length ? await mkKey(`n${k}`, ["hr.employee.read"]) : files)]) if (r.headers.get("cache-control") !== "no-store" || r.headers.get("x-content-type-options") !== "nosniff") bad.push(`${k}:${r.code}:${r.headers.get("cache-control")}`);
+    const RT = (await import("@/app/api/v1/hr/[...path]/route")) as Any;
+    const malformed = [];
+    for (const [m, path] of [["GET", ["payroll", "bank-files", "%E0%A4%A", "content"]], ["GET", ["employees", "%"]], ["POST", ["payroll", "runs", "%zz", "bank-files"]]] as [string, string[]][]) for (const h of [{ authorization: `Bearer ${files.raw}` }, {}] as Record<string, string>[]) {
+      const r = (await RT[m](new Request("http://x/api/v1/hr/x", { method: m, headers: { ...h, "content-type": "application/json" }, ...(m === "GET" ? {} : { body: "{}" }) }), { params: Promise.resolve({ path }) })) as Response;
+      const b = await r.json().catch(() => ({}));
+      malformed.push(`${r.status}:${b.error?.code}:${!!b.requestId}`);
+    }
     const plain = await rest(w.K.full, "GET", "/payroll/bank-settings");
     const M = (await import("@/lib/modules/hr/api/ops/files-download")) as Any;
     const n0 = [await count("bank", F.csv), await count("fil", F.pnd1)];
@@ -233,13 +267,13 @@ async function db(): Promise<void> {
     await P.hrFilingFile.updateMany({ where: { id: F.pnd1 }, data: { byteLength: M.FILE_MAX_BYTES + 1 } });
     const big = [await get("bank", F.csv), await get("fil", F.pnd1)];
     const edge = [M.FILE_MAX_BYTES, M.FILE_MAX_BYTES + 1].map((n) => { try { M.assertFileSize(n); return "ok"; } catch (e) { return `${(e as Any).status}`; } });
-    ck("D8", { store: bad.length === 0, plain: plain.st === 200 && plain.headers.get("cache-control") === null, big: big.every((r) => r.code === "422:unprocessable" && r.hint === "code=FILE_TOO_LARGE"), edge: canon(edge) === canon(["ok", "422"]), fits: M.FILE_MAX_BYTES * 4 / 3 < 4_500_000, count: canon(n0) === canon([await count("bank", F.csv), await count("fil", F.pnd1)]) }, `${bad.slice(0, 4)} ${big.map((r) => `${r.code} ${r.hint}`)} ${edge}`);
+    ck("D8", { malformed: malformed.length === 6 && malformed.every((x) => x === "400:validation:true"), store: bad.length === 0, plain: plain.st === 200 && plain.headers.get("cache-control") === null, big: big.every((r) => r.code === "422:unprocessable" && r.hint === "code=FILE_TOO_LARGE"), edge: canon(edge) === canon(["ok", "422"]), fits: M.FILE_MAX_BYTES * 4 / 3 < 4_500_000, count: canon(n0) === canon([await count("bank", F.csv), await count("fil", F.pnd1)]) }, `${bad.slice(0, 4)} ${big.map((r) => `${r.code} ${r.hint}`)} ${edge} ${malformed}`);
   }
   // ── D9 ──
   {
     const spec = ((await (await ((await import("@/app/api/v1/hr/openapi.json/route")) as Any).GET(new Request("http://x/api/v1/hr/openapi.json"))).json()) as Any).paths as Any;
     const at = Object.entries(spec).filter(([p]) => /\/(content|pdf)$/.test(p) && /payroll/.test(p)).map(([p, o]) => [p, (o as Any).get] as const);
-    ck("D9", { four: at.length === 4, scope: at.every(([, g]) => g?.["x-shark-scope"] === "hr.files.read"), noTool: at.every(([, g]) => !g?.["x-shark-tool"]), text: at.every(([, g]) => /contentBase64, sha256, bytes/.test(`${g?.summary} ${g?.description}`)) }, JSON.stringify(at).slice(0, 500));
+    ck("D9", { four: at.length === 4, scope: at.every(([, g]) => g?.["x-shark-scope"] === "hr.files.read"), noTool: at.every(([, g]) => !g?.["x-shark-tool"]), text: at.every(([, g]) => /contentBase64, sha256, bytes, (latest|outdated)/.test(`${g?.summary} ${g?.description}`)) }, JSON.stringify(at).slice(0, 500));
   }
 }
 

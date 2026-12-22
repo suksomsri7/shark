@@ -633,6 +633,20 @@ export async function downloadSalaryCertificate(ctx: Ctx, viewer: PayslipViewer,
   return { ok: true, fileName: r.fileName, contentType: r.contentType, bytes: r.bytes };
 }
 
+/** HRAPI-9-FIX (N12) ▸ ใบนี้ยังเป็นปัจจุบันไหม: latest = ไม่มีใบใหม่กว่าของวัตถุประสงค์เดียวกัน · outdated = รอบต้นทางถูกกลับรายการ (= ป้าย sourceWithdrawn บนหน้าจอ) ◂ */
+export async function salaryCertFlags(ctx: Ctx, viewer: PayslipViewer, certId: string): Promise<{ latest: boolean; outdated: boolean }> {
+  if (!(await certGate(ctx, viewer)) || !ID_RE.test(certId)) return { latest: false, outdated: false };
+  const db = tenantDb(ctx) as unknown as Db;
+  const one = async (id: string) => (await db.hrSalaryCertificate.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: CERT_SELECT })) as CertRow | null;
+  let c = await one(certId);
+  if (c && fulfilledBy(c)) c = await one(fulfilledBy(c)); // id ของคำขอที่ได้ใบเดิม = ใบนั้น (แบบเดียวกับ certPdf)
+  if (!c?.issuedAt) return { latest: false, outdated: false };
+  const newer = await db.hrSalaryCertificate.count({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId: c.employeeId, purpose: c.purpose, status: "ISSUED", voidedAt: null, issuedAt: { gt: c.issuedAt } } });
+  const src = str(obj(obj(c.contentJson).salary).runId);
+  const live = src ? await db.hrPayrollRun.count({ where: { id: src, tenantId: ctx.tenantId, systemId: ctx.systemId, status: { in: ["APPROVED", "PAID"] } } }) : 0;
+  return { latest: newer === 0, outdated: live === 0 };
+}
+
 // ═════════════ ตัวเอง (R6 · R11) — พนักงานจากเซสชันเท่านั้น (resolveSelf) ═════════════
 const mySlipHref = (runId: string) => `/app/me/hr/pay/${runId}`;
 const P2002 = (e: unknown) => (e as { code?: string })?.code === "P2002";

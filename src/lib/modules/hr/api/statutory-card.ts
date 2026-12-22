@@ -9,7 +9,7 @@ import { bankGateOf } from "../bank-files/service";
 import { dayLabel, periodLabel } from "../period-label";
 import type { HrOpMeta, HrTargetCtx, HrViewer } from "./access";
 import { hrExpected } from "./actor";
-import type { HrCardLine } from "./card";
+import { bahtTh, type HrCardLine } from "./card";
 import { hrForbidden, hrNotFound, hrResultRefusal, RESULT_CODE_HINT } from "./http-errors";
 
 export const STATUTORY_TEST = "qc-hr-api-9";
@@ -44,6 +44,16 @@ export function assertSeen(actor: ApiActor, digestNow: string): void {
 export const seenDigest = (actor: ApiActor): string => String(hrExpected(actor).digest);
 export const fingerprint = (v: unknown): string => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 
+/** ข้อความที่คืนผู้กระทำคนนี้มีชื่อพนักงานได้ไหม — คีย์ต้องถือสิทธิ์อ่านรายชื่อ (กติกาเดียวกับ `say` ของสะพาน) · คน = ผ่านด่านหน้าจอมาแล้ว */
+export const seesNames = (actor: ApiActor): boolean => actor.kind !== "apikey" || actor.can("hr.employee.read");
+/** เรียงตามลำดับสำคัญของรหัส (ไม่อยู่ในรายการ = ท้าย) — ข้อความยาวถูกตัดจากท้าย จึงต้องเอาเรื่องเงินขึ้นก่อน */
+export const byWeight = <X,>(rows: readonly X[], code: (x: X) => string, order: readonly string[]): X[] => {
+  const at = (x: X) => (order.includes(code(x)) ? order.indexOf(code(x)) : order.length);
+  return [...rows].sort((a, b) => at(a) - at(b));
+};
+/** ไฟล์ที่ยังดาวน์โหลดได้ (ยังไม่หมดอายุ) · บริการคืนไม่เกิน 50 แถวล่าสุด */
+export const liveFiles = (items: readonly { expiresAt: string }[]): number => items.filter((f) => Date.parse(f.expiresAt) > Date.now()).length;
+
 // ── แถวที่การ์ดต้องรู้ ──
 const dbOf = (c: HrTargetCtx) => tenantDb(c.ctx);
 export const runRow = (c: HrTargetCtx, runId: string) => dbOf(c).hrPayrollRun.findFirst({ where: { id: runId }, select: { id: true, periodKey: true, status: true, payDate: true } });
@@ -60,14 +70,21 @@ export const note = (th: string): HrCardLine => ({ f: [], th });
 const MORE = "… (ดูครบที่หน้าเงินเดือน)";
 /**
  * จัดกลุ่มตามเหตุ → "เหตุ n คน (ชื่อ, ชื่อ และอีก k คน) · …" ไม่เกิน `max` ตัว — การ์ดยาวได้ 1,500 ตัว ร้านที่ขาดข้อมูลหลายคนต้องยังเสนอได้
- *   ยาวเกิน = ลดจำนวนชื่อก่อน (6 → 3 → 1 → 0) จำนวนคนของทุกเหตุยังอยู่ · ยังเกินอีก = ตัดท้ายพร้อมบอก · name null = เรื่องของทั้งไฟล์
+ *   ยาวเกิน = ลดจำนวนชื่อก่อน (6 → 3 → 1 → 0) จำนวนคนของทุกเหตุยังอยู่ · ยังเกินอีก = ตัดท้ายพร้อมบอก (ผู้เรียกเรียงเรื่องเงินไว้ก่อน) · name null = เรื่องของทั้งไฟล์
+ *   `satang` = เงินของคนนั้น ⇒ ทุกเหตุบอกยอดรวมด้วย · `names: false` = ไม่บอกชื่อเลย (ผู้เรียกไม่มีสิทธิ์อ่านรายชื่อ) · `keepAll` = ไม่ตัดท้าย (เหตุมีจำนวนจำกัด)
  */
-export function groupedTh(rows: readonly { cause: string; name: string | null }[], max: number): string {
+export type GroupRow = { cause: string; name: string | null; satang?: number };
+export function groupedTh(rows: readonly GroupRow[], max: number, o: { names?: boolean; keepAll?: boolean } = {}): string {
   const by = new Map<string, string[]>();
-  for (const r of rows) by.set(r.cause, [...(by.get(r.cause) ?? []), ...(r.name === null ? [] : [r.name || "ไม่ทราบชื่อ"])]);
+  const sum = new Map<string, number>();
+  for (const r of rows) {
+    by.set(r.cause, [...(by.get(r.cause) ?? []), ...(r.name === null ? [] : [r.name || "ไม่ทราบชื่อ"])]);
+    if (r.satang !== undefined) sum.set(r.cause, (sum.get(r.cause) ?? 0) + r.satang);
+  }
   const text = (shown: number): string =>
-    [...by].map(([cause, names]) => (names.length ? `${cause} ${names.length} คน${shown ? ` (${names.slice(0, shown).join(", ")}${names.length > shown ? ` และอีก ${names.length - shown} คน` : ""})` : ""}` : cause)).join(" · ");
-  for (const n of [6, 3, 1, 0]) if (Array.from(text(n)).length <= max) return text(n);
+    [...by].map(([cause, names]) => (names.length ? `${cause} ${names.length} คน${sum.has(cause) ? ` ${bahtTh(sum.get(cause))}` : ""}${shown ? ` (${names.slice(0, shown).join(", ")}${names.length > shown ? ` และอีก ${names.length - shown} คน` : ""})` : ""}` : cause)).join(" · ");
+  for (const n of o.names === false ? [0] : [6, 3, 1, 0]) if (Array.from(text(n)).length <= max) return text(n);
+  if (o.keepAll) return text(0);
   return `${Array.from(text(0)).slice(0, max - Array.from(MORE).length).join("")}${MORE}`;
 }
 export const PERSONAL_FILE = "ไฟล์มีข้อมูลส่วนบุคคลของพนักงาน — ดาวน์โหลดได้ที่หน้าเงินเดือน หรือด้วยคีย์ที่เจ้าของร้านอนุญาตให้อ่านไฟล์";
