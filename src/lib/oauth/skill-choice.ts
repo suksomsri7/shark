@@ -138,8 +138,9 @@ export async function skillChoicesFor(userId: string, tenantId: string): Promise
  * ชุดเริ่มต้น: ทุกระบบยกเว้นบัญชี · ถ้ายังเกินเป้า (≈120 เครื่องมือ) ตัดระบบที่ใหญ่ที่สุดออกทีละระบบจนไม่เกิน
  *   (ระบบเล็ก ๆ ที่ร้านใช้ประจำยังอยู่ — คนติ๊กเพิ่มเองได้ เห็นยอดรวมสด)
  */
-export function defaultChoice(skills: Pick<SkillChoice, "id" | "tools" | "inAccountGroup">[], baseTools = 0): string[] {
-  const on = skills.filter((s) => !s.inAccountGroup).sort((a, b) => b.tools - a.tools);
+export function defaultChoice(skills: (Pick<SkillChoice, "id" | "tools" | "inAccountGroup"> & { alsoLoads?: string[] })[], baseTools = 0): string[] {
+  // หมวดย่อย (alsoLoads แม่ เช่น members_* · crm_*) ไม่อยู่ในชุดเริ่มต้น: ตอนเก็บจะขยายแม่กลับเข้ามา ⇒ ชุดเริ่มต้นบวมเกินเป้า — คนติ๊กเพิ่มเองได้
+  const on = skills.filter((s) => !s.inAccountGroup && !(s.alsoLoads?.length)).sort((a, b) => b.tools - a.tools);
   let total = baseTools + on.reduce((n, s) => n + s.tools, 0);
   while (total > DEFAULT_TARGET_TOOLS && on.length > 1) {
     const big = on.shift()!;
