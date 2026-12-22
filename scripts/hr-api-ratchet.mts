@@ -6,7 +6,7 @@
 //    งานเขียน: leaves.create ตัวเดียวตลอดไป
 export const LEGACY_SCOPE_OPS: Readonly<Record<string, readonly string[]>> = {
   "hr.employee.read": ["units.list", "employees.list", "employees.get", "reports.get", "schedule.get", "holidays.list"], // HRAPI-1 ▸ ตารางประจำ · วันหยุด ◂
-  "hr.roster.read": ["shifts.list", "roster.list", "attendance.day", "attendance.month", "attendance.recomputeNeeded", "punches.list", "workEntries.days"], // HRAPI-1 ▸ การมาทำงานชนิดเดียวกับ day/month (นาที/เวลา ไม่มีเงิน) ◂
+  "hr.roster.read": ["shifts.list", "roster.list", "attendance.day", "attendance.month", "attendance.recomputeNeeded", "punches.list", "labor.headcount", "leaves.coverage"], // HRAPI-1 ▸ การมาทำงานชนิดเดียวกับ day/month · HRAPI-1-FIX ▸ จำนวนคนต่อกะ (มติผู้คุม N10) · coverage ต้องถือคู่กับ hr.leave.read (F9) · workEntries.days ย้ายไป hr.payrun.read (F3) ◂
   "hr.leave.read": ["leavePolicies.list", "leaves.list", "leaveBalances.list", "leaves.coverage"], // HRAPI-1 ▸ กะที่ใบลากระทบ ◂
   "hr.leave.request": ["leaves.create"],
   "hr.leave.decide": ["leaves.create"],

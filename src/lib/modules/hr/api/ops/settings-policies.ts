@@ -329,6 +329,7 @@ const lifecyclePolicyPut = defineHrOp({
   hr: {
     channel: "rest+tool",
     tier: 2,
+    private: { none: "หัวข้อรายการตรวจเป็นแม่แบบของทั้งร้าน ไม่ใช่เรื่องของพนักงานคนใด" },
     personKeys: SETTINGS_KEYS,
     personGate: keyHolderAllBranches,
     target: async (c) => {

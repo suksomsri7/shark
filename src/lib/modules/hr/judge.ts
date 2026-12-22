@@ -797,15 +797,17 @@ const NEEDS_DAYS = 35;
  * วันของพนักงานที่มีแถวกำพร้า (กะของแถวถูกย้าย/ลบ/ถอนประกาศหลังปิดวัน — ตัวปิดวันข้ามวันนั้นไว้) ในช่วง 35 วันล่าสุด ·
  * เฉพาะแถวที่สาขาอยู่ในขอบเขตผู้ดู · null = ไม่ใช่ผู้อ่านตารางกะ — ใช้ทำแถบ "ต้องคิดผลใหม่" บนบอร์ด
  */
-export async function attendanceNeedsRecompute(ctx: Ctx, viewer: JudgeViewer, opts: { now?: Date } = {}): Promise<{ count: number; days: { day: string; employeeId: string; name: string }[] } | null> {
+export async function attendanceNeedsRecompute(ctx: Ctx, viewer: JudgeViewer, opts: { now?: Date } = {}): Promise<{ count: number; days: { day: string; employeeId: string; name: string }[]; capped?: true } | null> { // HRAPI-1-FIX ▸ capped = อ่านถึงเพดานแถว วันท้าย ๆ อาจขาด ◂
   if (!canReadRoster(viewer)) return null;
   const now = nowOf(opts);
   const D = bkkDayKey(now);
   const from = addDays(D, -NEEDS_DAYS);
   const scope = scopeOfViewer(viewer);
   const db = dbOf(ctx);
-  const rows = (await db.hrAttendanceDay.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, date: { gte: dbDate(from), lte: dbDate(D) } }, select: { employeeId: true, date: true, slotKey: true, unitId: true }, orderBy: [{ date: "asc" }, { id: "asc" }], take: 20_000 })).filter((r) => covers(scope, r.unitId));
-  if (!rows.length) return { count: 0, days: [] };
+  const all = await db.hrAttendanceDay.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, date: { gte: dbDate(from), lte: dbDate(D) } }, select: { employeeId: true, date: true, slotKey: true, unitId: true }, orderBy: [{ date: "asc" }, { id: "asc" }], take: 20_000 });
+  const capped = all.length >= 20_000 ? { capped: true as const } : {}; // HRAPI-1-FIX ◂
+  const rows = all.filter((r) => covers(scope, r.unitId));
+  if (!rows.length) return { count: 0, days: [], ...capped };
   const empIds = [...new Set(rows.map((r) => r.employeeId))];
   const out: { day: string; employeeId: string; name: string }[] = [];
   for (let i = 0; i < empIds.length; i += PAGE_SIZE) {
@@ -820,7 +822,7 @@ export async function attendanceNeedsRecompute(ctx: Ctx, viewer: JudgeViewer, op
     }
   }
   out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.name.localeCompare(b.name)));
-  return { count: out.length, days: out };
+  return { count: out.length, days: out, ...capped };
 }
 
 // ═══════════════════════════ คิดผลใหม่ (R5) ═══════════════════════════

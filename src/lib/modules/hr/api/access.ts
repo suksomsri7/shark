@@ -47,6 +47,8 @@ export type HrOpMeta = {
   risk?: { level: "NORMAL"; reason: string };
   /** คำตอบ/การ์ดมีตัวเลขเงิน ⇒ คนใช้ได้เฉพาะแชทส่วนตัว · ไม่ระบุ = op ที่แตะ scope เงินเดือน/ไฟล์ (สะพานสแกนผลซ้ำอีกชั้น) */
   money?: boolean | ((c: HrTargetCtx) => boolean);
+  /** ข้อความส่วนตัวที่ไม่ใช่เงิน (บันทึก/ใบเตือน/คะแนน/เหตุผล) ในคำตอบหรือบนการ์ด — บังคับเมื่อ `exposes` หรือ input มีช่องข้อความอิสระ (op.ts) */
+  private?: HrPrivate;
   /** ชื่อช่องในรายการต้องห้าม (output.ts) ที่ op นี้ตั้งใจส่งออก */
   exposes?: readonly string[];
   /** เครื่องมือเขียนมือของเดิมที่ครอบ op นี้ให้ "คน" แล้ว ⇒ เครื่องมือของทะเบียนยื่นให้คีย์ API เท่านั้น (คนไม่เห็นของซ้ำ) */
@@ -64,6 +66,13 @@ export type HrOpMeta = {
   /** ข้อความไทยเมื่อยืนยันแล้วทำสำเร็จ (ไม่ระบุ = "<label>เรียบร้อยแล้ว") — ฟังก์ชัน = จากผลดิบของ handler (เช่น "อนุมัติแล้ว แต่ยังไม่ลงบัญชี") */
   doneTh?: string | ((data: unknown) => string);
 };
+/**
+ * ข้อความส่วนตัวออกให้คนได้เฉพาะแชทส่วนตัว (HRAPI-1-FIX · B1) — คีย์ API ไม่เกี่ยว (ไม่มีห้อง):
+ *   `true` / ฟังก์ชัน = ห้องที่มีคนอื่น → ปฏิเสธทั้งคำสั่ง (ข้อความเดียวกับเรื่องเงิน)
+ *   `{ strip }` = การอ่านเท่านั้น: ห้องที่มีคนอื่น → ตัดช่องชื่อเหล่านี้ทุกชั้น แล้วบอกว่า `withheld`
+ *   `{ none }`  = ช่องที่ดูเหมือนข้อความอิสระ แต่ไม่ใช่เรื่องของคน — บอกเหตุผล ≥ 10 ตัวอักษร
+ */
+export type HrPrivate = true | ((c: HrTargetCtx) => boolean) | { strip: readonly string[] } | { none: string };
 export type HrTargetCtx = { actor: import("@/lib/api/actor").ApiActor; ctx: { tenantId: string; systemId: string }; params: Record<string, string>; input: Record<string, unknown> };
 export type HrApiOp = ApiOp & { readonly hr: HrOpMeta };
 

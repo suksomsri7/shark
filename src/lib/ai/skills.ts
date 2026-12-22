@@ -472,7 +472,7 @@ const SKILL_TABLE: Skill[] = [
     tools: [
       "hr_shifts_list", "hr_roster_list", "hr_attendance_day", "hr_attendance_month",
       "hr_leave_policies_list", "hr_leaves_list", "hr_leave_balances_list", "hr_leaves_create",
-      "hr_schedule_get", "hr_attendance_recompute_needed", "hr_corrections_list", "hr_punches_list", "hr_work_entries_days", "hr_labor_get", "hr_swaps_list", "hr_leaves_coverage", "hr_ot_requests_list", "hr_requests_list", // HRAPI-1 ◂
+      "hr_schedule_get", "hr_attendance_recompute_needed", "hr_corrections_list", "hr_punches_list", "hr_work_entries_days", "hr_labor_get", "hr_labor_headcount", "hr_swaps_list", "hr_leaves_coverage", "hr_ot_requests_list", "hr_requests_list", // HRAPI-1 ◂
     ],
     systems: ["HR"],
   },

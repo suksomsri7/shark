@@ -216,6 +216,13 @@ const ENDED_CAP = 10_000;
 export async function endedEmployeeIds(ctx: { tenantId: string; systemId: string }): Promise<Set<string>> {
   return new Set((await listRemovedEmployees(ctx, ENDED_CAP)).map((e) => e.id));
 }
+/** ในชุดนี้ใครพ้นสภาพแล้วบ้าง (อ่านเฉพาะ id ที่ถาม — ไม่โหลดทั้งทะเบียน) */
+export async function endedAmong(ctx: { tenantId: string; systemId: string }, ids: readonly string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  const uniq = [...new Set(ids)];
+  for (let i = 0; i < uniq.length; i += 1_000) for (const e of await tenantDb(ctx).hrEmployee.findMany({ where: { id: { in: uniq.slice(i, i + 1_000) }, OR: [{ active: false }, { employmentStatus: "ENDED" }] }, select: { id: true } })) out.add(e.id);
+  return out;
+}
 /** แถวพนักงาน (รูปใดก็ได้) พ้นสภาพแล้วไหม */
 export const isEndedEmployee = (e: { active?: unknown; employmentStatus?: unknown } | null | undefined): boolean => !e || e.active === false || e.employmentStatus === "ENDED";
 

@@ -31,6 +31,8 @@ export const bahtTh = (satang: number | null | undefined): string => (typeof sat
 
 /** ช่องข้อความอิสระที่อาจเป็นเรื่องสุขภาพ/ส่วนตัว — เนื้อไม่ขึ้นการ์ด/บันทึก (มติ R3) เว้น `reason` ของ op danger */
 export const isPrivateTextField = (k: string): boolean => /(reason|notes?|remarks?|comment|symptoms?|memo)$/i.test(k);
+/** ชื่อช่องที่ถือเป็นข้อความอิสระ/ส่วนตัวของกติกา `hr.private` (กว้างกว่ารายการบนการ์ด: รวมหัวข้อ/เนื้อบันทึกและรหัสเหตุผล) */
+export const isPrivateContentKey = (k: string): boolean => isPrivateTextField(k) || /(reasons|reasonCode|comments|title|body|message|content|details?|description|purpose)$/i.test(k);
 /** ช่องข้อความอิสระ: บอกว่ามีและยาวเท่าไร + รหัสสั้นของเนื้อ (เนื้อเปลี่ยน = การ์ดเปลี่ยน) — ผู้อนุมัติอ่านเนื้อเต็มที่หน้าจอของงานนั้น */
 export const privateLine = (f: string, label: string, text: unknown): HrCardLine => {
   const s = String(text ?? "");
