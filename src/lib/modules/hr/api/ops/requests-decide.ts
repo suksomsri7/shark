@@ -291,7 +291,7 @@ const requestsDecideBatch = defineHrOp({
     const { decideInbox } = await import("../../inbox"); // ลาก payslip → env (fitness F10) ⇒ โหลดตอนใช้
     const r = await decideInbox(ctx, await hrOpViewer(actor), { batchKey, items: mine, decision: input.decision, ...(input.reason === undefined ? {} : { reason: input.reason }) });
     if (!r.ok) return { ok: false, code: inTable(INBOX_CODES, r.reason) ?? "REFUSED", reason: r.reason };
-    const got = new Map(r.results.map((x) => [`${x.type}:${x.id}`, x] as const));
+    const got = new Map<string, (typeof r.results)[number]>(r.results.map((x) => [`${x.type}:${x.id}`, x]));
     return batchResult(input.decision, input.items.map((i, k) => {
       const x = got.get(keyOf(i));
       if (!x) return missing(i, k + 1);
