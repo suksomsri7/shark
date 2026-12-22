@@ -11,7 +11,8 @@ import { agentPage, agentPlatformOrigin, requireAgentShop, withAgentToken } from
 import { ymdOfIso, timeOf } from "@/components/agent/portal-format";
 import { Note } from "@/components/agent/ui";
 import { AGENT_METADATA } from "../../_lib/meta";
-import { needAgent, shopSlugOf } from "../../_lib/need";
+import { needAgent, portalLoginHref, shopSlugOf } from "../../_lib/need";
+import { DevLockProvider } from "../../_ui/dev-lock";
 import { PortalHead, PortalTabs } from "../../_ui/portal-nav";
 import { PortalLoadFail } from "../../_ui/portal-states";
 import { dateY } from "../../_ui/portal-desk";
@@ -70,21 +71,21 @@ export default agentPage(
           {fail || !k.ok || !w.ok ? (
             <PortalLoadFail code={fail?.code ?? ""} retryAfterSec={fail?.retryAfterSec} href={here} backHref={`/agent/${slug}`} backLabel={tr("dev.backHome")} />
           ) : (
-            <>
+            <DevLockProvider>
               {k.enabled ? (
                 <>
                   <Note>{tr("dev.about", { shop: g.shop.name })}</Note>
-                  <PortalApiKeys shop={slug} keys={keys} max={typeof k.max === "number" ? k.max : 5} />
+                  <PortalApiKeys shop={slug} keys={keys} max={typeof k.max === "number" ? k.max : 5} portalHref={portalLoginHref()} />
                   <ApiGuide base={base} />
                 </>
               ) : null}
               {w.enabled ? (
                 <>
-                  <PortalWebhooks shop={slug} hooks={hooks} events={[...w.events]} max={w.max} />
+                  <PortalWebhooks shop={slug} hooks={hooks} events={[...w.events]} max={w.max} portalHref={portalLoginHref()} />
                   <WebhookGuide />
                 </>
               ) : null}
-            </>
+            </DevLockProvider>
           )}
         </main>
         <PortalTabs shop={slug} on={null} />

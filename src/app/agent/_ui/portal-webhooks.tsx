@@ -1,11 +1,10 @@
 "use client";
 // webhook ของเอเจนซี่ในหน้า "นักพัฒนา" (RUN TRIPS A2.4 c2 · ไม่มีภาพออกแบบ · ต้นแบบ = ส่วนคีย์ API ของหน้าเดียวกัน)
-// 🔴 รหัสลับ: มาจากผลสร้างครั้งเดียว · แสดงใน OneTimeBox · ล้างเมื่อปิดกล่อง · ไม่โหลดหน้าใหม่ระหว่างกล่องเปิด
+// 🔴 รหัสลับ: มาจากผลสร้างครั้งเดียว · ส่งเข้ากล่อง (OneTimeHost ในเปลือก) ทันที ไม่เก็บในสถานะของหน้านี้ · โหลดหน้าใหม่ตอนปิดกล่อง
 // 🔴 ผลส่ง = ข้อความตามรหัสชุดปิด (errKey) เท่านั้น — CONNECT ไม่แยกสาเหตุ · ไม่แสดงเวลาที่ใช้ · รหัสที่ไม่รู้จัก = ข้อความกลาง ไม่โชว์ดิบ
 //    (สาเหตุ/เวลาที่ละเอียดกว่านี้ = ใช้ปุ่มทดสอบสแกนเครือข่ายภายในได้)
 // 🔴 จอไม่ตัดสินสิทธิ์ — บริการตรวจบทบาท/สวิตช์/บัญชี/เพดาน/ปลายทางซ้ำทุกครั้ง
-import { useRef, useState, useTransition, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRef, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Note } from "@/components/agent/ui";
 import { dateShort, timeOf, ymdOfIso } from "@/components/agent/portal-format";
@@ -16,9 +15,9 @@ import {
   agentPortalWebhookTestAction,
   agentPortalWebhookUpdateAction,
 } from "../actions";
+import { useDevLock } from "./dev-lock";
 import { newFormKey } from "./form-key";
-import { CopyButton, Dialog, useGate, type Res } from "./kit";
-import { OneTimeBox } from "./one-time-box";
+import { CopyButton, Dialog, GateBody, useGate, type Res } from "./kit";
 import { failText } from "./portal-fail";
 
 /** SYSTEM = ระบบปิดให้เพราะส่งไม่สำเร็จ (disabledAt มีค่า) · OFF = เอเจนซี่ปิดเอง */
@@ -41,23 +40,19 @@ function errText(t: T, code: string | null): string {
 }
 const CHIP: Record<WebhookView["status"], string> = { ACTIVE: "chip ink", OFF: "chip", SYSTEM: "chip dg" };
 
-export function PortalWebhooks(p: { shop: string; hooks: WebhookView[]; events: string[]; max: number }) {
+export function PortalWebhooks(p: { shop: string; hooks: WebhookView[]; events: string[]; max: number; portalHref: string }) {
   const t = useTranslations("agent.portal.dev.wh");
   const tp = useTranslations("agent.portal");
-  const router = useRouter();
-  const { handled } = useGate();
-  const [, startTransition] = useTransition();
+  const { gate, handled } = useGate();
+  const lock = useDevLock();
   const formKey = useRef("");
   const [url, setUrl] = useState("");
   const [events, setEvents] = useState<string[]>(p.events);
   const [err, setErr] = useState<string | null>(null);
-  const [fresh, setFresh] = useState<{ secret: string; host: string } | null>(null);
+  const [fresh, setFresh] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [ask, setAsk] = useState<WebhookView | null>(null);
   const [askErr, setAskErr] = useState<string | null>(null);
-  /** งานที่กำลังทำ (ทีละงานทั้งส่วน — ถังทดสอบนับต่อบัญชี) · ref กันกดซ้ำก่อนจอวาดใหม่ */
-  const [busy, setBusy] = useState<string | null>(null);
-  const lock = useRef(false);
   // กล่องรหัสลับเปิดอยู่ = รายการยังไม่โหลดใหม่ ⇒ นับฮุคที่เพิ่งสร้างเพิ่ม
   const count = p.hooks.length + (fresh ? 1 : 0);
   const full = count >= p.max;
@@ -75,9 +70,7 @@ export function PortalWebhooks(p: { shop: string; hooks: WebhookView[]; events: 
   };
   /** ทำงานหนึ่งอย่าง: กันซ้อน · ข้อความล้ม · คืนผลเมื่อสำเร็จ */
   async function run<R extends Res>(what: string, call: () => Promise<R>, on: "create" | "hook" | "test", fail: (m: string) => void): Promise<R | null> {
-    if (lock.current || fresh) return null;
-    lock.current = true;
-    setBusy(what);
+    if (!lock.start(what)) return null;
     setDone(null);
     try {
       const r = await call();
@@ -88,11 +81,9 @@ export function PortalWebhooks(p: { shop: string; hooks: WebhookView[]; events: 
       fail(tp("err.NETWORK"));
       return null;
     } finally {
-      lock.current = false;
-      setBusy(null);
+      lock.end();
     }
   }
-  const reload = () => startTransition(() => router.refresh());
 
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -105,16 +96,26 @@ export function PortalWebhooks(p: { shop: string; hooks: WebhookView[]; events: 
     if (!r) return;
     formKey.current = "";
     setUrl("");
-    // 🔴 ห้ามโหลดหน้าใหม่ตรงนี้ — รหัสลับอยู่ในสถานะของคอมโพเนนต์นี้ (โหลดล้ม = หายถาวร) ⇒ โหลดตอนปิดกล่อง
-    if (r.secret) setFresh({ secret: r.secret, host: hostOf(u) });
-    else {
+    // 🔴 ไม่โหลดหน้าใหม่ระหว่างกล่องเปิด — โหลดตอนปิดกล่อง (lock.show)
+    if (r.secret) {
+      setFresh(true);
+      lock.show({
+        testId: "agent-wh-fresh",
+        rawTestId: "agent-wh-raw",
+        title: t("oneTitle", { host: hostOf(u) }),
+        value: r.secret,
+        failText: t("copyFail"),
+        warn: t("oneWarn"),
+        keep: t("oneKeep"),
+        closeLabel: tp("dev.oneClose"),
+        leaveTitle: t("leaveTitle"),
+        leaveBody: t("leaveBody"),
+        onClose: () => setFresh(false),
+      });
+    } else {
       setErr(t("err.REPLAYED"));
-      reload();
+      lock.reload();
     }
-  }
-  function closeFresh() {
-    setFresh(null);
-    reload();
   }
   async function remove() {
     if (!ask) return;
@@ -124,9 +125,10 @@ export function PortalWebhooks(p: { shop: string; hooks: WebhookView[]; events: 
     if (!r) return;
     setAsk(null);
     setDone(t("deleted"));
-    reload();
+    lock.reload();
   }
 
+  if (gate) return <GateBody kind={gate} portalHref={p.portalHref} onRetry={() => window.location.reload()} />;
   return (
     <>
       <section className="stack" style={{ gap: 10 }} aria-labelledby="dev-wh-h" data-testid="agent-wh">
@@ -159,11 +161,12 @@ export function PortalWebhooks(p: { shop: string; hooks: WebhookView[]; events: 
             shop={p.shop}
             h={h}
             all={p.events}
-            busy={busy}
+            busy={lock.busy}
+            blocked={lock.blocked}
             run={run}
             onDone={(m) => {
               setDone(m);
-              reload();
+              lock.reload();
             }}
             onDelete={() => {
               setAskErr(null);
@@ -194,7 +197,6 @@ export function PortalWebhooks(p: { shop: string; hooks: WebhookView[]; events: 
             inputMode="url"
             autoCapitalize="none"
             spellCheck={false}
-            maxLength={500}
             value={url}
             placeholder={t("urlPh")}
             disabled={full}
@@ -214,26 +216,11 @@ export function PortalWebhooks(p: { shop: string; hooks: WebhookView[]; events: 
             {err}
           </div>
         ) : null}
-        <button className="inbtn" type="submit" disabled={busy !== null || full} aria-busy={busy === "create"} data-testid="agent-wh-create">
-          {busy === "create" ? t("creating") : t("create")}
+        <button className="inbtn" type="submit" disabled={lock.blocked || full} aria-busy={lock.busy === "create"} data-testid="agent-wh-create">
+          {lock.busy === "create" ? t("creating") : t("create")}
         </button>
       </form>
 
-      {fresh ? (
-        <OneTimeBox
-          testId="agent-wh-fresh"
-          rawTestId="agent-wh-raw"
-          title={t("oneTitle", { host: fresh.host })}
-          value={fresh.secret}
-          failText={t("copyFail")}
-          warn={t("oneWarn")}
-          keep={t("oneKeep")}
-          closeLabel={tp("dev.oneClose")}
-          leaveTitle={t("leaveTitle")}
-          leaveBody={t("leaveBody")}
-          onClose={closeFresh}
-        />
-      ) : null}
       {ask ? (
         <Dialog title={t("deleteTitle", { host: hostOf(ask.url) })} onClose={() => setAsk(null)}>
           <ul>
@@ -249,8 +236,8 @@ export function PortalWebhooks(p: { shop: string; hooks: WebhookView[]; events: 
             <button type="button" className="inbtn gh" onClick={() => setAsk(null)}>
               {tp("dev.cancel")}
             </button>
-            <button type="button" className="inbtn dgf" disabled={busy !== null} data-testid="agent-wh-delete-confirm" onClick={() => void remove()}>
-              {busy?.startsWith("del:") ? tp("dev.working") : t("deleteBtn")}
+            <button type="button" className="inbtn dgf" disabled={lock.blocked} data-testid="agent-wh-delete-confirm" onClick={() => void remove()}>
+              {lock.busy?.startsWith("del:") ? tp("dev.working") : t("deleteBtn")}
             </button>
           </div>
         </Dialog>
@@ -269,7 +256,7 @@ function hostOf(url: string): string {
 
 type Run = <R extends Res>(what: string, call: () => Promise<R>, on: "create" | "hook" | "test", fail: (m: string) => void) => Promise<R | null>;
 
-function HookCard(p: { shop: string; h: WebhookView; all: string[]; busy: string | null; run: Run; onDone: (m: string) => void; onDelete: () => void }) {
+function HookCard(p: { shop: string; h: WebhookView; all: string[]; busy: string | null; blocked: boolean; run: Run; onDone: (m: string) => void; onDelete: () => void }) {
   const t = useTranslations("agent.portal.dev.wh");
   const tp = useTranslations("agent.portal");
   const { h } = p;
@@ -277,7 +264,7 @@ function HookCard(p: { shop: string; h: WebhookView; all: string[]; busy: string
   const [edit, setEdit] = useState<string[] | null>(null);
   const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
   const [rows, setRows] = useState<Delivery[] | null>(null);
-  const off = p.busy !== null;
+  const off = p.blocked;
 
   async function update(change: { events?: string[]; active?: boolean }, msg: string) {
     setErr(null);
@@ -321,7 +308,7 @@ function HookCard(p: { shop: string; h: WebhookView; all: string[]; busy: string
           {t("sysBody")}
         </Note>
       ) : null}
-      {h.status !== "SYSTEM" && h.failCount > 0 ? <span className="mu2 dg">{t("fails", { n: h.failCount })}</span> : null}
+      {h.status === "ACTIVE" && h.failCount > 0 ? <span className="mu2 dg">{t("fails", { n: h.failCount })}</span> : null}
       <div className="ln">
         <span className="k">{tp("dev.created")}</span>
         <span className="sp" />
@@ -527,6 +514,7 @@ export function WebhookGuide() {
         {BODY}
       </pre>
       <span className="mu2">{t("body")}</span>
+      <span className="mu2">{t("test")}</span>
       <b>{t("rulesTitle")}</b>
       <ul className="why" style={{ paddingLeft: 18, fontSize: 13.5, display: "flex", flexDirection: "column", gap: 4 }}>
         {(["fast", "dup", "retry", "off", "port", "skip", "owner"] as const).map((k) => (

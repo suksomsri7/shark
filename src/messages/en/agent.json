@@ -1400,12 +1400,12 @@
           "REDIRECT": "Delivered, but the server redirected. Use the final URL instead.",
           "TIMEOUT": "No response within 5 seconds.",
           "CONNECT": "Could not connect. Check the domain, the HTTPS certificate, and keep the response under 64 KB.",
-          "CLOSED": "Not sent: the webhook was turned off, or the event is over 3 days old.",
+          "CLOSED": "Not sent: the webhook was turned off, the shop turned webhooks off, or the event is over 3 days old.",
           "EVENT_GONE": "Not sent: the source record no longer exists.",
           "OTHER": "Delivery failed."
         },
         "err": {
-          "URL": "This address can't be used — it must start with https://, use port 443, contain no username or password, and be reachable from the internet (not an internal machine).",
+          "URL": "This address can't be used — it must start with https://, be 500 characters or fewer, use port 443, contain no username or password, and be reachable from the internet (not an internal machine).",
           "EVENTS": "Select at least one event",
           "WEBHOOK_DISABLED": "The shop has turned webhooks off for this account",
           "SECRET_KEY": "The system can't store secrets yet, so webhooks can't be added — ask the shop to contact the system administrator",
@@ -1430,7 +1430,8 @@
           "off": "After 3 failed events in a row we turn the webhook off — fix your endpoint and turn it back on yourself.",
           "port": "We send only to https on port 443 and don't follow redirects.",
           "skip": "Liveaboard events and bookings made through sales links are not sent.",
-          "owner": "If the shop turns this feature off or suspends your account, sending stops immediately."
+          "owner": "If the shop turns this feature off or suspends your account, sending stops immediately.",
+          "test": "Messages from the Send test button have type agency.webhook.test and empty data. Events that involve held seats also include holdExpiresAt (when the hold ends)."
         }
       }
     }

@@ -4,9 +4,15 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "@/components/agent/agent.css";
 import { AGENT_METADATA } from "./_lib/meta";
+import { OneTimeHost } from "./_ui/one-time-box";
 
 export const metadata: Metadata = AGENT_METADATA;
 
 export default function AgentLayout({ children }: { children: ReactNode }) {
-  return <div className="agp">{children}</div>;
+  // OneTimeHost: กล่องความลับแสดงครั้งเดียวต้องอยู่นอกหน้า (หน้าโหลดซ้ำล้ม/ถูกถอด กล่องต้องไม่หาย)
+  return (
+    <div className="agp">
+      <OneTimeHost>{children}</OneTimeHost>
+    </div>
+  );
 }

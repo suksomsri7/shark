@@ -86,7 +86,7 @@ async function ins(table: string, vals: Rec): Promise<string> {
 let fx: PortalFixture | null = null;
 let exitCode = 1;
 let browser = null as Rec | null; let proxy = null as Server | null;
-let live: ChildProcess | null = null; let sink = null as ReturnType<typeof createTls> | null; let tmp = "";
+let PROFILE = ""; let live: ChildProcess | null = null; let sink = null as ReturnType<typeof createTls> | null; let tmp = "";
 const secrets: string[] = []; // ความลับทุกตัวที่ชุดนี้เห็น (สแกนว่าไม่รั่ว)
 
 try {
@@ -207,13 +207,26 @@ require("node:module").syncBuiltinESMExports();`);
   type PPage = Rec & { goto: (u: string, o?: unknown) => Promise<unknown>; evaluate: (f: string) => Promise<unknown>; waitForSelector: (s: string, o?: unknown) => Promise<unknown>; screenshot: (o: unknown) => Promise<unknown>; close: () => Promise<void>; setViewport: (v: unknown) => Promise<void>; mouse: { click: (x: number, y: number) => Promise<void> }; url: () => string; setCookie: (...c: unknown[]) => Promise<void>; click: (s: string) => Promise<void>; type: (s: string, t: string) => Promise<void>; select: (s: string, v: string) => Promise<unknown>; on: (e: string, fn: (r: Rec) => void) => void };
   const errs: string[] = [];
   const bad: string[] = [];
+  /** ตัวแทรกเครือข่ายของพร็อกซี: หน่วงคำขอ · Origin อื่น · ผล action เป็นรหัสล้มที่กำหนด (รหัสที่เซิร์ฟเวอร์ QC สร้างเองไม่ได้) */
+  const NET = { before: async (_m: string, _h: Rec): Promise<void> => undefined, origin: "", failCode: "" };
+  const netReset = () => { NET.before = async () => undefined; NET.origin = ""; NET.failCode = ""; };
+  const isRsc = (m: string, h: Rec) => m === "GET" && String(h.rsc ?? "") === "1" && !h["next-router-prefetch"];
+  const fillRead = async () => ok((await q(`UPDATE "ChatRateBucket" SET count = 100000, "windowStart" = now() WHERE key LIKE $1 RETURNING key`, [`agency:portal:read:${tA}:${accX}%`])).length >= 1, "ตั้งถังอ่านเต็ม");
+  const wipeKeys = () => q(`DELETE FROM "AgentApiKey" WHERE "agentAccountId" = $1`, [accX]);
+  const nKeys = async () => Number(R((await q(`SELECT count(*)::int AS n FROM "AgentApiKey" WHERE "agentAccountId" = $1`, [accX]))[0]).n);
+  const at = async (p: PPage) => String(await p.evaluate("location.pathname"));
+  const html = async (p: PPage) => String(await p.evaluate("document.documentElement.outerHTML"));
   const proxies: Server[] = [];
   const proxyTo = async (base: string, port: number) => {
     const b = new URL(base);
-    const s = createServer((ri, ro) => {
+    const s = createServer(async (ri, ro) => {
+      ri.pause(); await NET.before(String(ri.method), ri.headers as Rec);
       const h: Record<string, unknown> = { ...ri.headers, host: appHost(), "x-real-ip": ip() };
-      delete h["accept-encoding"]; if (h.origin) h.origin = appOrigin();
-      const o = httpRequest({ host: b.hostname, port: b.port || 80, path: ri.url, method: ri.method, headers: h as Record<string, string> }, (rs) => { ro.writeHead(rs.statusCode ?? 502, rs.headers); rs.pipe(ro); });
+      delete h["accept-encoding"]; if (h.origin) h.origin = NET.origin || appOrigin();
+      const o = httpRequest({ host: b.hostname, port: b.port || 80, path: ri.url, method: ri.method, headers: h as Record<string, string> }, (rs) => {
+        if (!(NET.failCode && ri.headers["next-action"])) { ro.writeHead(rs.statusCode ?? 502, rs.headers); rs.pipe(ro); return; }
+        const cs: Buffer[] = []; rs.on("data", (c: Buffer) => cs.push(c)); rs.on("end", () => { const hd = { ...rs.headers }; delete hd["content-length"]; ro.writeHead(rs.statusCode ?? 502, hd); ro.end(Buffer.concat(cs).toString("utf8").replace(/^([0-9a-f]+:)\{"ok":.*$/m, `$1{"ok":false,"code":"${NET.failCode}"}`)); });
+      });
       o.on("error", () => { ro.writeHead(502); ro.end(); }); ri.pipe(o);
     });
     await new Promise<void>((r) => s.listen(port, "127.0.0.1", r)); proxies.push(s);
@@ -224,7 +237,7 @@ require("node:module").syncBuiltinESMExports();`);
     needBase();
     if (!browser) {
       await proxyTo(BASE_URL, PROXY_PORT); await proxyTo(LIVE, PROXY_PORT + 1);
-      const PROFILE = `/root/snap/chromium/common/a24cs-prof-${process.pid}`; mkdirSync(PROFILE, { recursive: true });
+      PROFILE = `/root/snap/chromium/common/a24cs-prof-${process.pid}`; mkdirSync(PROFILE, { recursive: true });
       const pp = R(R(await import("/root/dive3d/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js" as string)).default);
       browser = R(await (pp.launch as AnyFn)({ executablePath: "/usr/bin/chromium-browser", headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", `--user-data-dir=${PROFILE}`] }));
     }
@@ -276,14 +289,14 @@ require("node:module").syncBuiltinESMExports();`);
     const keys = (o: unknown, p = ""): string[] => Object.entries(R(o)).flatMap(([k, v]) => (typeof v === "object" && v !== null ? keys(v, `${p}${k}.`) : [`${p}${k}`])).sort();
     const vals = (o: unknown): string[] => Object.values(R(o)).flatMap((v) => (typeof v === "object" && v !== null ? vals(v) : [String(v)]));
     eq(keys(msgs("th").dev), keys(msgs("en").dev), "dev"); eq(vals(msgs("en").dev).filter((v) => THAI.test(v)), [], "ไทยในอังกฤษ");
-    for (const l of LOCS) { const wh = R(R(msgs(l).dev).wh); for (const e of [...EVENTS, "agency.webhook.test"]) ok(R(wh.ev)[e.replace(/\./g, "_")], `ev ${e} ${l}`); for (const e of ["HTTP", "REDIRECT", "TIMEOUT", "CONNECT", "CLOSED", "EVENT_GONE", "OTHER"]) ok(R(wh.e)[e], `e ${e} ${l}`); ok(/64 KB/.test(String(R(wh.e).CONNECT)), "CONNECT ต้องเอ่ย 64 KB"); }
+    for (const l of LOCS) { const wh = R(R(msgs(l).dev).wh); for (const e of [...EVENTS, "agency.webhook.test"]) ok(R(wh.ev)[e.replace(/\./g, "_")], `ev ${e} ${l}`); for (const e of ["HTTP", "REDIRECT", "TIMEOUT", "CONNECT", "CLOSED", "EVENT_GONE", "OTHER"]) ok(R(wh.e)[e], `e ${e} ${l}`); ok(/64 KB/.test(String(R(wh.e).CONNECT)), "CONNECT ต้องเอ่ย 64 KB"); ok((l === "th" ? /ร้านปิด/ : /shop turned/).test(String(R(wh.e).CLOSED)), "CLOSED ต้องเอ่ยร้านปิดการใช้"); ok(/500/.test(String(R(wh.err).URL)), "URL ต้องบอกเพดาน 500"); }
     ok(!/portalApiKeys/.test(read("src/app/agent/[shop]/page.tsx")), "หน้าสรุปยังเรียก portalApiKeys");
   });
-  await st("C-2", "ไฟล์จอใหม่ไม่มีที่เก็บของเบราว์เซอร์/console/HTML ดิบ/คุกกี้ · หน้าไม่แตะ secret · รหัสดิบไม่ถูกส่งลงจอ (error/lastError ผ่าน errText เท่านั้น) · ไม่แตะ src/lib prisma portal-pay-client จากฐาน session/trips", () => {
-    const ui = ["one-time-box.tsx", "portal-webhooks.tsx", "portal-api-keys.tsx", "form-key.ts"].map((x) => read(`src/app/agent/_ui/${x}`)).join("\n"), pg0 = read("src/app/agent/[shop]/developers/page.tsx");
+  await st("C-2", "ไฟล์จอใหม่ไม่มีที่เก็บของเบราว์เซอร์/console/HTML ดิบ/คุกกี้ · หน้าไม่แตะ secret · รหัสดิบไม่ถูกส่งลงจอ (error/lastError ผ่าน errText เท่านั้น) · ไม่แตะ src/lib prisma portal-pay-client จากฐาน af4955326", () => {
+    const ui = ["one-time-box.tsx", "dev-lock.tsx", "portal-webhooks.tsx", "portal-api-keys.tsx", "form-key.ts"].map((x) => read(`src/app/agent/_ui/${x}`)).join("\n"), pg0 = read("src/app/agent/[shop]/developers/page.tsx");
     ok(!/localStorage|sessionStorage|indexedDB|document\.cookie|console\.|dangerouslySetInnerHTML/.test(ui + pg0), "ที่เก็บ/console"); ok(!/\.secret|secretBox/.test(pg0), "หน้าถือ secret");
     ok(!/\{\s*(?:d|r)\.error\s*\}/.test(ui), "แสดงรหัสดิบ");
-    let diff: string | null = null; try { diff = execFileSync("git", ["diff", "--name-only", "session/trips...HEAD", "--", "src/lib", "prisma", "src/app/agent/_ui/portal-pay-client.tsx"], { cwd: ROOT, encoding: "utf8" }).trim(); } catch { /* ไม่มีกิ่ง */ }
+    let diff: string | null = null; try { diff = execFileSync("git", ["diff", "--name-only", "af4955326", "HEAD", "--", "src/lib", "prisma", "src/app/agent/_ui/portal-pay-client.tsx"], { cwd: ROOT, encoding: "utf8" }).trim(); } catch { /* คลังตื้น ไม่มี hash ฐาน */ }
     if (diff !== null) eq(diff, "", "ไฟล์ต้องห้าม");
   });
 
@@ -308,6 +321,11 @@ require("node:module").syncBuiltinESMExports();`);
       await until(() => has(p, T("agent-wh-log-row")), "ผลทดสอบ");
       eq([await tx(p, `${T("agent-wh-test-result")} .note > span:last-child`), HITS.length], [devMsg("th", "wh.testOk").replace("{code}", "200"), 1], "ผล/จำนวนคำขอ");
       const h = HITS[0]!; eq([h.headers["x-shark-event"], h.headers["x-shark-signature-v2"]], ["agency.webhook.test", createHmac("sha256", s).update(`${h.headers["x-shark-timestamp"]}.${h.body}`).digest("hex")], "ลายเซ็น");
+      // R5: โค้ดตัวอย่างที่ปุ่มคัดลอกให้ (= ที่แสดง) ตรวจลายเซ็นจริงได้ และไม่รับของปลอม
+      await p.evaluate(`Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (x) => { window.__c = x; return Promise.resolve(); } } })`); await p.evaluate(`document.querySelector('${T("agent-wh-guide")} button').click()`); await nap(200);
+      const code = String(await p.evaluate("window.__c")); eq(code, String(await p.evaluate(`document.querySelector('${T("agent-wh-guide")} pre').textContent`)), "คัดลอก = แสดง"); const f0 = new Function("req", "crypto", "SECRET", "rawBody", `${code}\nreturn ok;`) as (...a: unknown[]) => boolean, cr = await import("node:crypto");
+      const chk = (hd: Rec, body: unknown = h.body, sec = s) => { try { return f0({ headers: { ...h.headers, ...hd } }, cr, sec, body); } catch (e) { return `throw ${errMsg(e)}`; } };
+      eq([chk({}), chk({}, Buffer.from(h.body)), chk({}, `${h.body} `), chk({}, h.body, s.slice(6)), chk({ "x-shark-signature-v2": undefined }), chk({ "x-shark-timestamp": "1" }), chk({ "x-shark-signature-v2": "é".repeat(32) })], [true, true, false, false, false, false, false], "โค้ดตัวอย่าง"); eq(R(JSON.parse(h.body)).data, {}, "ข้อความทดสอบ data ว่าง");
       const lg = await tx(p, T("agent-wh-log-row")); ok(lg.includes(devMsg("th", "wh.ev.agency_webhook_test")) && lg.includes(devMsg("th", "wh.ds.OK")) && lg.includes("200"), `แถว ${lg}`);
       await inspect(p, "test-ok-th-390", "th");
       await go(p, DEV(SA), true); ok(!String(await p.evaluate("document.documentElement.outerHTML")).includes(s.slice(6)), "โหลดใหม่");
@@ -360,18 +378,21 @@ require("node:module").syncBuiltinESMExports();`);
     needBase(); const p = await open(390, "th", "own");
     try { await go(p, `/agent/${SA}`); await go(p, DEV(SA)); const k = await uiKey(p, "qc guard"); await inspect(p, "key-th-390", "th", false); await guard(p, k, KEY, T("agent-dev-fresh-close"), "leave-key-th-390"); } finally { await p.close(); }
   });
-  await st("G-3", "[browser] ยืนยันออก: ลิงก์ ⇒ ไปหน้านั้น · ย้อนกลับ ⇒ หน้าก่อนหน้า · กลับมาหน้าเดิมไม่มีคีย์ใน DOM", async () => {
+  await st("G-3", "[browser] ยืนยันออก: ลิงก์ ⇒ ไปหน้านั้น แล้ว history.back() · ย้อนกลับ ⇒ หน้าก่อนหน้า แล้ว history.forward() (ทั้งเข้าแบบในแอปและโหลดเต็ม) ⇒ กลับมาหน้านักพัฒนาโดยไม่มีคีย์/รหัสลับใน DOM และไม่มีกล่อง", async () => {
     needBase();
-    for (const kind of ["link", "back"]) {
-      const p = await open(390, "th", "own");
+    for (const [kind, soft] of [["link", true], ["back", true], ["back", false]] as const) {
+      await wipe(); await wipeKeys(); const p = await open(390, "th", "own", true);
       try {
-        await go(p, `/agent/${SA}`); await p.evaluate(`document.querySelector('.mb-only [data-testid="agent-dev-entry"]').click()`); await p.waitForSelector(T("agent-dev-form")); await nap(500);
-        const k = await uiKey(p, `qc ${kind}`); const href = String(await p.evaluate(`document.querySelectorAll('.tabs a')[1].getAttribute("href")`));
+        await go(p, `/agent/${SA}`, true);
+        if (soft) { await p.evaluate(`document.querySelector('.mb-only [data-testid="agent-dev-entry"]').click()`); await p.waitForSelector(T("agent-dev-form")); await nap(500); } else await go(p, DEV(SA), true);
+        const k = soft ? await uiKey(p, `qc ${kind}`) : await uiHook(p, dest("/ok")); const tail = k.slice(9), href = String(await p.evaluate(`document.querySelectorAll('.tabs a')[1].getAttribute("href")`));
         await p.evaluate(kind === "link" ? `document.querySelectorAll('.tabs a')[1].click()` : "history.back()"); await press(p, T("agent-dev-leave-go"));
-        await until(async () => String(await p.evaluate("location.pathname")) === (kind === "link" ? href : `/agent/${SA}`), `ไปหน้า ${kind}`);
-        await nap(1500); await go(p, DEV(SA)); ok(!String(await p.evaluate("document.documentElement.outerHTML")).includes(k.slice(9)), "คีย์ใน DOM");
-      } finally { await p.close(); await q(`UPDATE "AgentApiKey" SET "revokedAt" = now() WHERE "agentAccountId" = $1`, [accX]); }
+        await until(async () => (await at(p)) === (kind === "link" ? href : `/agent/${SA}`), `ไปหน้า ${kind}`); await nap(1500); ok(!(await html(p)).includes(tail), `${kind}: DOM หน้าปลายทาง`); ok(!(await has(p, "[inert]")), "inert ค้าง");
+        await p.evaluate(kind === "link" ? "history.back()" : "history.forward()"); await until(async () => (await at(p).catch(() => "")) === DEV(SA), "กลับหน้านักพัฒนา");
+        for (let i = 0; i < 5; i++) { await nap(400); ok(!(await html(p)).includes(tail) && !(await has(p, `${KEY}, ${SEC}`)), `${kind} soft=${soft}: ความลับกลับมาใน DOM`); }
+      } finally { await p.close(); }
     }
+    await wipeKeys();
   });
   await st("G-4", "[browser] คัดลอกล้ม (ปฏิเสธ · ไม่มี API) ⇒ มีข้อความ: กล่องรหัสลับ · curl/โค้ดตัวอย่าง · /agent/me · /agent · links · media · ตัวบวก: คัดลอกได้ ⇒ ค่าตรง ไม่มีข้อความ · ไม่ล้นที่ 390 · ไทย+อังกฤษ", async () => {
     needBase(); await wipe();
@@ -397,6 +418,65 @@ require("node:module").syncBuiltinESMExports();`);
     } finally { await q(`DELETE FROM "AgentMediaAsset" WHERE id = $1`, [mediaId]); await q(`DELETE FROM "FileAsset" WHERE id = $1`, [fileId]); }
   });
 
+  // ── ข้อสอบรอบแก้ r1 (แดงบน build @a2ba9c010) ──
+  /** ทุก 0.3 วิ: กล่องไหนอยู่บนจอ */
+  const watch = async (p: PPage, sel: string, n: number) => { const out: boolean[] = []; for (let i = 0; i < n; i++) { await nap(300); out.push(await has(p, sel)); } return out; };
+  await st("G-5", "[browser] R1 กล่องรหัสลับไม่หายเอง: (ก) ปิดฮุค → โหลดซ้ำหน่วง 3 วิ + ถังเต็ม → กดเพิ่มทันที ⇒ ไม่มีฮุคที่สร้างแล้วแต่ไม่เห็นรหัส (ข) กล่องเปิดอยู่แล้วหน้าโหลดซ้ำล้ม/ถูกถอดจริง ⇒ กล่อง+รหัสเดิมอยู่ครบ ปิดเองได้ ค่าถูกล้าง — ทั้งคีย์และรหัสลับ", async () => {
+    needBase(); await wipe(); await wipeKeys(); await mk("own", dest("/ok")); const p = await open(390, "th", "own", true); const why: string[] = [];
+    try {
+      await go(p, DEV(SA), true); await p.type("#agent-wh-url", dest("/new")); await fillRead(); let n = 0; NET.before = async (m, h) => { if (isRsc(m, h)) { n++; await nap(3000); } };
+      await press(p, T("agent-wh-off")); await until(async () => n > 0, "โหลดซ้ำเริ่ม"); await p.evaluate(`document.querySelector('${T("agent-wh-create")}').click()`);
+      await watch(p, SEC, 20); const made = (await nHooks(accX)) - 1; if ((made > 0) !== (await has(p, SEC))) why.push(`(ก) สร้าง ${made} แต่กล่อง=${await has(p, SEC)}`);
+    } finally { netReset(); await p.close(); }
+    for (const [sel, make, form] of [[SEC, (x: PPage) => uiHook(x, dest("/b")), "agent-wh-form"], [KEY, (x: PPage) => uiKey(x, "qc b"), "agent-dev-form"]] as const) {
+      await wipe(); await beforeEach(); const b = await open(390, "th", "own", true);
+      try {
+        await go(b, DEV(SA), true); const v = await make(b); await fillRead(); await b.evaluate("void window.next.router.refresh()"); await until(async () => !(await has(b, T(form))), "ตัวบวก: หน้าข้างหลังถูกถอดจริง"); await nap(1000);
+        if ((await tx(b, sel)) !== v) { why.push(`(ข) ${form}: กล่องหายเมื่อหน้าถูกถอด`); continue; }
+        await b.screenshot({ path: join(SHOTS, `r1-survive-${form}-390.png`) }); await beforeEach(); await press(b, `${sel} ~ [data-testid$="-close"]`); await until(async () => !(await has(b, sel)), "ปิด"); await until(() => has(b, T(form)), "ปิดแล้วหน้าโหลดกลับ"); ok(!(await html(b)).includes(v.slice(9)), "ค่าไม่ถูกล้าง"); eq(await at(b), DEV(SA), "หน้า");
+      } finally { await b.close(); }
+    }
+    eq(why, [], "กล่อง"); await wipeKeys();
+  });
+  await st("G-6", "[browser] R2 ข้ามส่วน: ปิดฮุค (ผลช้า 1.2 วิ) แล้วกดสร้างคีย์ก่อนผลกลับ + ถังอ่านเต็ม ⇒ ทุกคีย์ที่ถูกสร้างต้องยังเห็นบนกล่อง · ระหว่างงานฮุคปุ่มสร้างคีย์ปิด · เสร็จแล้วปุ่มกลับมา (ตัวบวก ถังว่าง)", async () => {
+    needBase();
+    for (const full of [true, false]) {
+      await wipe(); await wipeKeys(); await beforeEach(); await mk("own", dest("/ok")); const p = await open(390, "th", "own", true);
+      try {
+        await go(p, DEV(SA), true); await p.type("#agent-dev-name", "qc race"); if (full) await fillRead(); NET.before = async (m, h) => { if (m === "POST" && h["next-action"]) await nap(1200); };
+        await press(p, T("agent-wh-off")); await nap(200); await p.evaluate(`document.querySelector('${T("agent-dev-create")}').click()`); await watch(p, KEY, 18);
+        if (full) eq((await nKeys()) > 0, await has(p, KEY), "คีย์ถูกสร้าง = เห็นกล่อง"); else { eq(await nKeys(), 0, "ตัวล็อก: สร้างคีย์ระหว่างงานฮุคได้"); eq(await p.evaluate(`document.querySelector('${T("agent-dev-create")}').disabled`), false, "ปุ่มไม่กลับมา"); }
+      } finally { netReset(); await p.close(); }
+    }
+    await wipeKeys();
+  });
+  await st("G-7", "[browser] R3 กดสร้างคีย์+เพิ่มฮุคติดกัน ⇒ ไม่มีสองกล่องซ้อน · ความลับที่ถูกสร้างเห็นครบ · คิวของ host: เปิดสองกล่องพร้อมกัน ⇒ ทีละกล่อง ปิดอันแรกแล้วอันที่สองขึ้นครบ ทางออกยังถูกกัน ปิดหมดแล้วไม่ค้าง", async () => {
+    needBase(); await wipe(); await wipeKeys(); const p = await open(390, "th", "own", true);
+    try {
+      await go(p, DEV(SA), true); await p.type("#agent-dev-name", "qc two"); await p.type("#agent-wh-url", dest("/two")); NET.before = async (m, h) => { if (m === "POST" && h["next-action"]) await nap(1000); };
+      await p.evaluate(`(() => { document.querySelector('${T("agent-dev-create")}').click(); document.querySelector('${T("agent-wh-create")}').click(); })()`); let max = 0, shown = 0;
+      for (let i = 0; i < 25; i++) { await nap(300); max = Math.max(max, Number(await p.evaluate(`document.querySelectorAll('${KEY}, ${SEC}').length`))); } eq(max, 1, "กล่องพร้อมกัน"); netReset();
+      while (await has(p, `${KEY}, ${SEC}`)) { shown++; ok(shown < 4, "กล่องไม่หมด"); await press(p, '[data-testid$="-fresh-close"]'); await nap(1500); } eq(shown, (await nKeys()) + (await nHooks(accX)), "กล่องที่เห็น = ความลับที่สร้าง");
+      // คิวของ host โดยตรง (ตัวล็อกทั้งหน้ากันไม่ให้จอปกติถึงกรณีนี้) — เรียก open() ที่ host ส่งลงมาผ่าน React
+      const q2 = await p.evaluate(`(() => { const el = document.querySelector('main'); let f = el[Object.keys(el).find((k) => k.startsWith('__reactFiber$'))]; while (f && typeof f.memoizedProps?.value !== 'function') f = f.return; if (!f) return "ไม่พบ host"; window.__closed = []; for (const [i, n] of ['wh', 'dev'].entries()) f.memoizedProps.value({ title: 'qc กล่อง ' + (i + 1), value: 'qc-queued-' + (i + 1), failText: 'x', warn: 'x', keep: 'x', closeLabel: 'ปิด', leaveTitle: 'ออก?', leaveBody: 'x', testId: 'agent-' + n + '-fresh', rawTestId: 'agent-' + n + '-raw', onClose: () => window.__closed.push(i + 1) }); return ""; })()`); eq(q2, "", "host"); await nap(500);
+      eq([await tx(p, SEC), await has(p, KEY)], ["qc-queued-1", false], "กล่องแรก"); await p.screenshot({ path: join(SHOTS, "r1-queue-1-390.png") }); await press(p, T("agent-wh-fresh-close")); await until(async () => (await tx(p, KEY)) === "qc-queued-2", "กล่องที่สอง"); ok(!(await has(p, SEC)), "กล่องแรกค้าง"); await p.screenshot({ path: join(SHOTS, "r1-queue-2-390.png") });
+      await p.evaluate("history.back()"); await p.waitForSelector(T("agent-dev-leave")); eq([await tx(p, KEY), await at(p)], ["qc-queued-2", DEV(SA)], "กันย้อนกลับของกล่องที่สอง"); await press(p, T("agent-dev-leave-stay")); await press(p, T("agent-dev-fresh-close")); await until(async () => !(await has(p, KEY)), "ปิดหมด"); eq([await p.evaluate("window.__closed.join()"), await has(p, "[inert]"), await at(p)], ["1,2", false, DEV(SA)], "จบ");
+    } finally { netReset(); await p.close(); await wipeKeys(); }
+  });
+  await st("G-8", "[browser] S2/S8 ย้อนหลายขั้น: go(-2) · back×3 รัว · go(-2) ซ้ำหลังอยู่ต่อ ⇒ กล่อง+รหัสอยู่ครบ ที่อยู่ยังเป็นหน้านักพัฒนา มีคำถาม · แล้วปิดปกติ ⇒ อยู่หน้าเดิม · ยืนยันออก ⇒ หน้าก่อนหน้า", async () => {
+    needBase();
+    for (const end of ["close", "leave"]) {
+      await wipe(); const p = await open(390, "th", "own", true);
+      try {
+        await go(p, `/agent/${SA}/links`, true); await p.evaluate(`document.querySelectorAll('.tabs a')[0].click()`); await until(async () => (await at(p)) === `/agent/${SA}`, "สรุป"); await nap(800); await p.evaluate(`document.querySelector('.mb-only [data-testid="agent-dev-entry"]').click()`); await p.waitForSelector(T("agent-dev-form")); await nap(800);
+        const s = await uiHook(p, dest("/go2"));
+        for (const js of ["history.go(-2)", "history.back(); history.back(); history.back()", "history.go(-2)"]) { await p.evaluate(js); await nap(1500); eq([await tx(p, SEC), await at(p), await has(p, T("agent-dev-leave")), await has(p, T("agent-wh-form"))], [s, DEV(SA), true, true], js); if (js !== "history.go(-2)" || end === "close") { await press(p, T("agent-dev-leave-stay")); await nap(300); } else await p.evaluate(`document.querySelector('${T("agent-dev-leave-stay")}').click()`); }
+        if (end === "close") { await press(p, T("agent-wh-fresh-close")); await until(() => has(p, T("agent-wh-hook")), "ปิดแล้วการ์ดขึ้น"); eq(await at(p), DEV(SA), "หน้าเดิม"); await p.evaluate("history.back()"); await until(async () => (await at(p)) === `/agent/${SA}` && (await has(p, ".mb-only")), "ย้อนกลับครั้งเดียว"); }
+        else { await nap(300); await p.evaluate("history.back()"); await press(p, T("agent-dev-leave-go")); await until(async () => (await at(p)) === `/agent/${SA}` && (await has(p, ".mb-only")), "หน้าก่อนหน้า"); ok(!(await html(p)).includes(s.slice(6)), "DOM"); }
+      } finally { await p.close(); }
+    }
+  });
+
   // ═══════════════ T ═══════════════
   section("T", "ผลของปุ่มทดสอบ");
   const testOn = async (p: PPage) => { await press(p, T("agent-wh-test")); await until(() => has(p, T("agent-wh-test-result")), "ผล"); await until(() => has(p, T("agent-wh-log-row")), "แถว"); return tx(p, `${T("agent-wh-test-result")} .note > span:last-child`); };
@@ -407,7 +487,7 @@ require("node:module").syncBuiltinESMExports();`);
       for (const url of [dest("/ok", CLOSED_PORT), dest("/drop"), dest("/big"), `https://nx-${hex(4)}.invalid/x`]) {
         await wipe(); await beforeEach(); const { id } = await mk("own", url); const p = await open(390, loc, "own", true);
         try {
-          await go(p, DEV(SA), true); const m = await testOn(p); const lg = (await tx(p, `${T("agent-wh-log-row")}`)).replace(/\d{1,2}:\d{2}/, "HH:MM");
+          await go(p, DEV(SA), true); const t0 = Date.now(); await press(p, T("agent-wh-test")); await until(() => has(p, T("agent-wh-test-result")), "ผล"); ok(Date.now() - t0 >= 2000, `เร็วกว่าพื้น 2 วิ (${Date.now() - t0} ms) — แยกสาเหตุจากเวลาได้`); await until(() => has(p, T("agent-wh-log-row")), "แถว"); const m = await tx(p, `${T("agent-wh-test-result")} .note > span:last-child`); const lg = (await tx(p, `${T("agent-wh-log-row")}`)).replace(/\d{1,2}:\d{2}/, "HH:MM");
           eq(String(R((await q(`SELECT "lastError" FROM "AgentWebhookDelivery" WHERE "webhookId" = $1`, [id]))[0]).lastError), "CONNECT", `ฐาน ${url}`); seen.push(`${m}|${lg}`);
           const card = (await tx(p, T("agent-wh-hook"))).split(url).join(""); ok(!/CONNECT|ECONN|ENOTFOUND|127\.0|EPIPE|[Ss]ocket|\d+ ?ms|\d(?:\.\d+)? ?วิ/.test(card), `มีรายละเอียด: ${card.slice(0, 200)}`);
           if (url.includes("/drop")) { await clip(p, T("agent-wh-hook"), `testfail-card-${loc}-390`); await widths(p, "testfail", loc); }
@@ -443,6 +523,18 @@ require("node:module").syncBuiltinESMExports();`);
     }
   });
 
+  await st("T-4", "[browser] ผลล้มระดับพอร์ทัล (UNAVAILABLE · WRONG_HOST) ทั้งส่วน webhook และคีย์ ⇒ จอบอกเหตุ ไม่เงียบ · ไทย+อังกฤษ (ภาพ)", async () => {
+    needBase(); await wipe(); await mk("own", dest("/ok"));
+    for (const loc of LOCS) for (const [code, title] of [["UNAVAILABLE", "unavailableTitle"], ["WRONG_HOST", "wrongHostTitle"]] as const) for (const sec of ["wh", "dev"]) {
+      const p = await open(390, loc, "own", true);
+      try {
+        await go(p, DEV(SA), true); if (code === "UNAVAILABLE") NET.failCode = code; else NET.origin = "https://evil.example"; if (sec === "dev") await p.type("#agent-dev-name", "zz"); await press(p, T(sec === "wh" ? "agent-wh-test" : "agent-dev-create"));
+        const want = String(R(R(JSON.parse(read(`src/messages/${loc}/agent.json`))).state)[title]); ok(want, title); await until(async () => String(await p.evaluate("document.querySelector('main').innerText")).includes(want), `${code} ${sec} ${loc}`, 8000);
+        await p.evaluate(`[...document.querySelectorAll("main h1, main h2")].find((e) => e.textContent.trim() === ${JSON.stringify(want)})?.scrollIntoView({ block: "center" })`); await inspect(p, `r1-${code.toLowerCase()}-${sec}-${loc}-390`, loc, false);
+      } finally { netReset(); await p.close(); }
+    }
+  });
+
   // ═══════════════ E ═══════════════
   section("E", "แก้ · เปิด/ปิด · ลบ");
   await st("E-1", "[browser] ฮุคที่ระบบปิด: ป้าย + เหตุ ≠ ปิดเอง · กดเปิด ⇒ ฐานล้าง failCount/disabledAt + ป้ายใช้งาน · ภาพ 390/1024/1440 th+en", async () => {
@@ -454,6 +546,7 @@ require("node:module").syncBuiltinESMExports();`);
       const status = async () => String(await p.evaluate(`document.querySelector('${T("agent-wh-hook")}')?.dataset.status`));
       await afterRefresh(p, async () => (await status()) === "ACTIVE", "ป้ายใช้งาน");
       await press(p, T("agent-wh-off")); await until(async () => (await row(id)).active === false, "ปิดเอง"); await afterRefresh(p, async () => (await status()) === "OFF", "ป้ายปิดเอง"); ok(!(await tx(p, T("agent-wh-hook"))).includes(devMsg("th", "wh.sysTitle")), "ปิดเองไม่ใช่ระบบปิด"); await inspect(p, "off-th-390", "th");
+      await q(`UPDATE "AgentWebhook" SET "failCount" = 2 WHERE id = $1`, [id]); const fails = devMsg("th", "wh.fails").replace("{n}", "2"); await go(p, DEV(SA), true); ok(!(await tx(p, T("agent-wh-hook"))).includes(fails), "ฮุคที่ปิดเองยังขึ้น 'ครบ 3 ระบบจะปิดให้'"); await q(`UPDATE "AgentWebhook" SET active = true WHERE id = $1`, [id]); await go(p, DEV(SA), true); ok((await tx(p, T("agent-wh-hook"))).includes(fails), "ตัวบวก: ฮุคใช้งาน");
     } finally { await p.close(); }
   });
   await st("E-2", "[browser] แก้เหตุการณ์: เอาออกหมด ⇒ บันทึกไม่ได้ · เหลือ 1 ⇒ ฐาน+การ์ดตรง · ลบ: ยกเลิกได้ · ยืนยัน ⇒ แถว+ประวัติหาย จอว่าง (ภาพ)", async () => {
@@ -544,6 +637,18 @@ require("node:module").syncBuiltinESMExports();`);
     }
     for (const u of urls) { const r = await action("agentPortalWebhookCreateAction", "own", { shop: SA, url: u, events: EVENTS, formKey: fk() }); eq([r.ok, r.code, r.reason], [false, "VALIDATION", "URL"], u); } eq(await nHooks(accX), 0, "แถว");
   });
+  await st("U-3", "[browser] วาง URL 620 ตัว ⇒ ช่องไม่ตัดเงียบ · ข้อความ URL (บอกเพดาน 500) · 0 แถว · URL 500 ตัวพอดี ⇒ บันทึกครบทุกตัว (ตัวบวก) · ไม่ล้น · ไทย+อังกฤษ", async () => {
+    needBase();
+    for (const loc of LOCS) {
+      await wipe(); const p = await open(390, loc, "own", true);
+      const paste = async (u: string) => { await p.evaluate(`(() => { const e = document.querySelector('#agent-wh-url'); e.focus(); e.select(); })()`); const c = R(await (p.createCDPSession as unknown as () => Promise<unknown>).call(p)); await (c.send as AnyFn).call(c, "Input.insertText", { text: u }); return String(await p.evaluate(`document.querySelector('#agent-wh-url').value`)); };
+      try {
+        await go(p, DEV(SA), true); const base = dest("/"), long = base + "a".repeat(620 - base.length), max = base + "b".repeat(500 - base.length);
+        eq((await paste(long)).length, 620, "ช่องตัดเงียบ"); await press(p, T("agent-wh-create")); await p.waitForSelector(T("agent-wh-error")); const m = await tx(p, T("agent-wh-error")); eq([m, /500/.test(m), await nHooks(accX)], [devMsg(loc, "wh.err.URL"), true, 0], "620"); await inspect(p, `r1-longurl-${loc}-390`, loc);
+        eq(await paste(max), max, "500"); await press(p, T("agent-wh-create")); await p.waitForSelector(SEC); secrets.push(await tx(p, SEC)); eq(R((await q(`SELECT url FROM "AgentWebhook" WHERE "agentAccountId" = $1`, [accX]))[0]).url, max, "บันทึก 500"); await press(p, T("agent-wh-fresh-close")); await until(() => has(p, T("agent-wh-hook")), "การ์ด"); await inspect(p, `r1-longurl-card-${loc}-390`, loc);
+      } finally { await p.close(); }
+    }
+  });
   await st("U-2", "[browser] 2 ฮุค (ภาพรายการ) → 3 ฮุค ⇒ ป้ายครบ + ฟอร์มปิด · หน้าเก่าที่ยังเปิดอยู่กดสร้าง ⇒ ข้อความครบ · action ⇒ HOOK_LIMIT ไม่มีแถว · formKey ซ้ำ ⇒ ไม่มีรหัสลับ", async () => {
     needBase(); await wipe(); const key = fk(), u = dest("/ok");
     const a = await action("agentPortalWebhookCreateAction", "own", { shop: SA, url: u, events: EVENTS, formKey: key }, { base: LIVE }), b = await action("agentPortalWebhookCreateAction", "own", { shop: SA, url: u, events: EVENTS, formKey: key }, { base: LIVE }); eq([typeof a.secret, b, await nHooks(accX)], ["string", { ok: true, replayed: true }, 1], "formKey ซ้ำ");
@@ -564,7 +669,7 @@ require("node:module").syncBuiltinESMExports();`);
     for (const loc of LOCS) {
       const g = R(R(R(msgs(loc).dev).wh).g), b = (await page(DEV(SA), "own", loc)).body.replace(/&#x27;/g, "'"); for (const [k, v] of Object.entries(g)) ok(b.includes(String(v)), `${loc} ขาด g.${k}`); ok(b.includes(devMsg(loc, "wh.owner")), "CQ1");
       for (const h of ["X-Shark-Signature-V2", "X-Shark-Timestamp", "X-Shark-Event", "X-Shark-Event-Id"]) ok(b.includes(`<li>${h}</li>`), h);
-      for (const [k, re] of [["dup", /X-Shark-Event-Id/], ["fast", /2xx.*2 .*72/], ["retry", /5 .*82/], ["off", /3/], ["port", /443/], ["skip", /Liveaboard/], ["pii", /agentRef/], ["body", /requestStatus/]] as const) ok(re.test(String(g[k])), `${loc} g.${k}: ${g[k]}`);
+      for (const [k, re] of [["dup", /X-Shark-Event-Id/], ["fast", /2xx.*2 .*72/], ["retry", /5 .*82/], ["off", /3/], ["port", /443/], ["skip", /Liveaboard/], ["test", /data.*holdExpiresAt/], ["pii", /agentRef/], ["body", /requestStatus/]] as const) ok(re.test(String(g[k])), `${loc} g.${k}: ${g[k]}`);
     }
   });
   await st("V-2", "ทุกภาพ: ไม่ล้น · อังกฤษไม่มีไทย · ไม่มีคีย์ข้อความหลุด · ไม่มี console/page error · ภาพคู่ ต้นแบบ|RENDER", async () => {
@@ -587,6 +692,7 @@ require("node:module").syncBuiltinESMExports();`);
   try { await (browser?.close as (() => Promise<void>) | undefined)?.call(browser); } catch { /* */ }
   try { proxy?.close(); sink?.close(); live?.kill("SIGTERM"); } catch { /* */ }
   if (tmp) rmSync(tmp, { recursive: true, force: true });
+  try { if (PROFILE) rmSync(PROFILE, { recursive: true, force: true }); } catch { /* */ }
   try { if (pool && fx) await pool.query(`UPDATE "AgentApiKey" SET "revokedAt" = now() WHERE "tenantId" = ANY($1::text[]) AND "revokedAt" IS NULL`, [[fx.tA, fx.tB]]); } catch { /* */ }
   try { if (pool && fx) for (const t of ["AgentWebhookDelivery", "AgentWebhook"]) await pool.query(`DELETE FROM "${t}" WHERE "tenantId" = ANY($1::text[])`, [[fx.tA, fx.tB]]); } catch { /* */ }
   if (fx) await dropPortalFixture().catch(() => undefined);
