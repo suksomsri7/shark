@@ -279,18 +279,22 @@ export async function publicOrderOf(gIn: unknown, token: unknown): Promise<{ ok:
 }
 
 // ═══════════════════════ publicNamesOf (K1.3 c2 · หนี้ b1) ═══════════════════════
-/** ชื่ออังกฤษของงาน + ประเภทตั๋ว จาก token ของออเดอร์ หรือ eventId ของ hold (ผู้เรียกได้จากคุกกี้ที่เข้ารหัสเท่านั้น) · จับคู่ด้วยชื่อไทยที่จอแสดง · ชื่อไทยซ้ำแต่อังกฤษต่าง ⇒ ไม่คืน (จอใช้ชื่อไทย) */
-export async function publicNamesOf(gIn: unknown, by: { token?: unknown; eventId?: unknown }): Promise<{ ok: true; eventNameEn: string | null; types: { typeName: string; nameEn: string }[] } | PublicBuyFail> {
+/** ชื่ออังกฤษของงาน + ประเภทตั๋ว จาก token ของออเดอร์ หรือ eventId ของ hold (ผู้เรียกได้จากคุกกี้ที่เข้ารหัสเท่านั้น) · จับคู่ด้วยชื่อไทยที่จอแสดง · ชื่อไทยซ้ำแต่อังกฤษต่าง ⇒ ไม่คืน (จอใช้ชื่อไทย) ·
+ *  r1 (m1) ▸ เฉพาะประเภทที่ยังขาย หรืออยู่ในออเดอร์/hold นี้ (typeIds = บรรทัดของ hold) — ประเภทที่ปิดขายไม่ใช่ข้อมูลสาธารณะ ◂ */
+export async function publicNamesOf(gIn: unknown, by: { token?: unknown; eventId?: unknown; typeIds?: readonly string[] }): Promise<{ ok: true; eventNameEn: string | null; types: { typeName: string; nameEn: string }[] } | PublicBuyFail> {
   try {
     const g = gateOf(gIn);
     const hash = tokenOk(by.token) ? sha256(by.token) : null;
     const eventId = typeof by.eventId === "string" && ID_RE.test(by.eventId) ? by.eventId : null;
     if (!g || (!hash && !eventId)) return NOT_FOUND;
+    const held = eventId ? (by.typeIds ?? []).filter((x) => ID_RE.test(x)) : [];
     const rows = await raw(g).$queryRaw<{ eventNameEn: string | null; name: string | null; nameEn: string | null }[]>`
+      WITH o AS (SELECT o."id", o."eventId" FROM "TicketOrder" o WHERE ${eventId}::text IS NULL AND o."tenantId" = ${g.tenantId} AND o."unitId" = ${g.unitId} AND (o."publicTokenHash" = ${hash} OR o."publicToken" = ${hash ? String(by.token) : null}) LIMIT 1)
       SELECT e."nameEn" AS "eventNameEn", t."name", t."nameEn"
         FROM "TicketEvent" e LEFT JOIN "TicketType" t ON t."eventId" = e."id" AND t."tenantId" = e."tenantId" AND t."unitId" = e."unitId"
+             AND (t."active" OR t."id" = ANY(${held}::text[]) OR EXISTS (SELECT 1 FROM "TicketAdmission" a JOIN o ON o."id" = a."orderId" WHERE a."ticketTypeId" = t."id" AND a."tenantId" = ${g.tenantId}))
        WHERE e."tenantId" = ${g.tenantId} AND e."unitId" = ${g.unitId}
-         AND e."id" = COALESCE(${eventId}::text, (SELECT o."eventId" FROM "TicketOrder" o WHERE o."tenantId" = ${g.tenantId} AND o."unitId" = ${g.unitId} AND (o."publicTokenHash" = ${hash} OR o."publicToken" = ${hash ? String(by.token) : null}) LIMIT 1))
+         AND e."id" = COALESCE(${eventId}::text, (SELECT o."eventId" FROM o))
        ORDER BY t."sortOrder", t."createdAt", t."id"`;
     if (!rows.length) return NOT_FOUND;
     const names = new Map<string, Set<string | null>>();
@@ -397,7 +401,9 @@ export async function cancelPublicOrder(gIn: unknown, input: { token: string }):
     const o = await orderByToken(g, token);
     if (!o || sourceOf(o) === "STAFF") return NOT_FOUND; // r1 m-10 ▸ ลูกค้ายกเลิกได้เฉพาะออเดอร์ที่ตัวเองถือ/ยืนยันผ่านหน้าซื้อ ◂
     if (o.status !== "PENDING") return nope("STATE_CONFLICT", { status: o.status });
-    // K1.3 c1 (OQ286 Q6) ▸ มีสลิปที่ไม่ถูกปฏิเสธ (รอตรวจ · อนุมัติแล้วรอคิวลงเงิน · อนุมัติบางส่วน) = เงินโอนแล้ว ⇒ ยกเลิกเองไม่ได้ ติดต่อร้าน (สลิปที่ส่งแทรกหลังจุดนี้ ⇒ ผู้ส่งได้ CANCELLED + consumer แจ้ง ORDER_CANCELLED) ◂
+    // K1.3 c1 (OQ286 Q6) ▸ มีสลิปที่ไม่ถูกปฏิเสธ (รอตรวจ · อนุมัติแล้วรอคิวลงเงิน · อนุมัติบางส่วน) = เงินโอนแล้ว ⇒ ยกเลิกเองไม่ได้ ติดต่อร้าน ◂
+    //   ช่องที่เหลือ (c2 r1 m5): ตรวจนอกธุรกรรมยกเลิก และชั้นสลิปกลางไม่เขียนสลิปใต้ล็อกแถวออเดอร์ ⇒ สลิปที่แทรกหลังจุดนี้ไม่ถูกเห็น — ผู้ส่งได้ CANCELLED + slipReceived
+    //   หรือ (อ่านซ้ำก่อนยกเลิก commit) ได้ ok ทั้งคู่ · เงินไม่เงียบ: สลิปยังอยู่ในคิวร้าน และถ้าอนุมัติ consumer แจ้ง ORDER_CANCELLED
     const waiting = (await latestSlipOf(g, o.id))?.status;
     if (waiting && waiting !== "REJECTED") return nope("STATE_CONFLICT", { status: o.status, reason: "SLIP_PENDING" });
     try {

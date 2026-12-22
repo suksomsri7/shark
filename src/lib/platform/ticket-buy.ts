@@ -86,7 +86,8 @@ export type TicketConfirmResult = Ok<{ code: string }> | TicketBuyFail;
 export type TicketOrderResult = Ok<{ order: PublicOrderView }> | TicketBuyFail;
 export type TicketPayResult = Ok<{ amountSatang: number; qrSvgDataUrl: string; receiverName: string; payBy: string; serverNow: string }> | TicketBuyFail;
 /** K1.3 c2 ▸ ok = ร้านรับสลิปไว้แล้ว (ไม่ใช่ "จ่ายสำเร็จ" — ดูจาก order.status = PAID เท่านั้น) ◂ */
-export type TicketSlipSendResult = Ok<{ slip: PublicSlipView }> | TicketBuyFail;
+/** existing = ร้านมีสลิปใบก่อนรอตรวจอยู่ ⇒ รูปที่ส่งครั้งนี้ไม่ถูกเก็บ (at = เวลาของใบเดิม) ◂ */
+export type TicketSlipSendResult = Ok<{ slip: PublicSlipView; existing?: true }> | TicketBuyFail;
 export type TicketSlipStateResult = Ok<{ enabled: boolean; canSubmit: boolean; slip: PublicSlipView | null }> | TicketBuyFail;
 export type TicketNamesResult = Ok<{ eventNameEn: string | null; types: { typeName: string; nameEn: string }[] }> | TicketBuyFail;
 export type TicketDoneResult = Ok<Record<never, never>> | TicketBuyFail;
@@ -725,20 +726,21 @@ export async function submitTicketSlip(input: Base & { code: unknown; file: unkn
     const { put, del } = opts?.deps ?? {};
     const r = await submitSlipOfOrder(gOf(a.o), token, file, { ...(qrPayload ? { qrPayload } : {}), deps: { ...(put ? { put } : {}), ...(del ? { del } : {}) } });
     if (!r.ok) return fromService(r, a.dev.set);
-    // APPROVED = คนของร้านตัดสินใบก่อนหน้าแล้ว (ใบที่เพิ่งส่งไม่มีทางเป็นสถานะนี้) ⇒ รูปใหม่ไม่ถูกเก็บ ห้ามบอกว่ารับแล้ว
+    // APPROVED = พนักงานอนุมัติไปแล้ว: เกือบทุกครั้งคือใบก่อนหน้า (อนุมัติบางส่วน หรืออนุมัติเต็มแล้วคิวยังไม่ลงเงิน) ⇒ รูปที่ส่งครั้งนี้ไม่ถูกเก็บ ·
+    //   ใบที่เพิ่งส่งก็เป็นได้ถ้าพนักงานอนุมัติก่อนบริการอ่านกลับ · แยกความหมายให้จอไม่ได้ที่นี่ ⇒ ไม่ตอบว่ารับแล้ว จออ่าน loadTicketSlip/order ต่อ (r1 m4)
     if (r.slip.status === "REJECTED" || r.slip.status === "APPROVED") return fail("SLIP_CONTACT_SHOP", a.dev.set);
-    return { ok: true as const, slip: { status: r.slip.status, at: r.slip.at }, setCookies: a.dev.set };
+    return { ok: true as const, slip: { status: r.slip.status, at: r.slip.at }, ...(r.existing ? { existing: true as const } : {}), setCookies: a.dev.set };
   });
 }
 
-/** สถานะสลิปของออเดอร์สำหรับจอ: ร้านเปิดรับไหม · ส่งได้ตอนนี้ไหม · สลิปล่าสุด (ไม่มี id/รูป/เหตุ) */
+/** สถานะสลิปของออเดอร์สำหรับจอ: รับสลิปได้ไหม (สวิตช์ + ที่เก็บไฟล์) · ส่งได้ตอนนี้ไหม · สลิปล่าสุด (ไม่มี id/รูป/เหตุ) */
 export async function loadTicketSlip(input: Base & { code: unknown }, opts?: TicketBuyOpts): Promise<TicketSlipStateResult> {
   return safe("loadTicketSlip", async () => {
     const a = await openAfter(input, opts);
     if (isFail(a)) return a;
     const token = tokenFor(a, input);
     if (!token) return fail("NOT_FOUND", a.dev.set);
-    const r = await ticketSlipStateOf(gOf(a.o), token);
+    const r = await ticketSlipStateOf(gOf(a.o), token, { deps: opts?.deps });
     if (!r.ok) return fromService(r, a.dev.set);
     return { ok: true as const, enabled: r.enabled, canSubmit: r.canSubmit, slip: r.slip, setCookies: a.dev.set };
   });
@@ -753,7 +755,7 @@ export async function loadTicketNames(input: Base & { code?: unknown }, opts?: T
     const token = byCode ? tokenFor(a, input) : null;
     const hk = byCode ? null : readHoldCk(a.secret, a.o, a.cookies, a.dev);
     if (!token && !hk) return fail(byCode ? "NOT_FOUND" : "HOLD_EXPIRED", a.dev.set);
-    const r = await publicNamesOf(gOf(a.o), hk ? { eventId: hk.e } : { token });
+    const r = await publicNamesOf(gOf(a.o), hk ? { eventId: hk.e, typeIds: hk.p.map(([id]) => id) } : { token });
     if (!r.ok) return fromService(r, a.dev.set);
     return { ok: true as const, eventNameEn: r.eventNameEn, types: r.types, setCookies: a.dev.set };
   });

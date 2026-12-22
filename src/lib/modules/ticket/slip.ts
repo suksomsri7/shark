@@ -15,6 +15,7 @@ import { tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
 import { emitOutboxOutsideTx } from "@/lib/core/outbox";
 import { resolveSettings } from "@/lib/core/settings";
+import { storageEnabled } from "@/lib/storage/service";
 import { submitSlip, type SubmitSlipDeps } from "@/lib/payment/slip-verify";
 import type { SlipStatus } from "@/lib/payment/slip-shared";
 import * as pos from "@/lib/modules/pos/service";
@@ -60,15 +61,15 @@ async function slipsOf(g: Gate, orderId: string): Promise<SlipLite[]> {
 
 /**
  * K1.3 c2 ▸ สถานะสลิปของออเดอร์ให้จอลูกค้า · ไม่ throw · ไม่พบ/ต้นทาง STAFF ⇒ NOT_FOUND (เท่าทางส่ง)
- *   canSubmit = PENDING ∧ ยอด > 0 ∧ สวิตช์เปิด ∧ ไม่มีสลิปที่ยังไม่ถูกปฏิเสธ ∧ ไม่ครบ TICKET_SLIP_LIMIT — เงื่อนไขเดียวกับ submitTicketSlip (ซึ่งตรวจซ้ำเองเสมอ) ◂
+ *   enabled = สวิตช์เปิด ∧ ที่เก็บไฟล์พร้อม (ตัวตรวจเดียวกับ submitSlip: storageEnabled หรือ deps.put ฝั่งเซิร์ฟเวอร์ · r1 m8) · canSubmit = enabled ∧ PENDING ∧ ยอด > 0 ∧ ไม่มีสลิปที่ยังไม่ถูกปฏิเสธ ∧ ไม่ครบ TICKET_SLIP_LIMIT — เงื่อนไขเดียวกับ submitTicketSlip (ซึ่งตรวจซ้ำเองเสมอ) ◂
  */
-export async function ticketSlipStateOf(gIn: unknown, token: unknown): Promise<{ ok: true; enabled: boolean; canSubmit: boolean; slip: PublicSlipView | null } | TicketSlipFail> {
+export async function ticketSlipStateOf(gIn: unknown, token: unknown, opts: Pick<TicketSlipOpts, "deps"> = {}): Promise<{ ok: true; enabled: boolean; canSubmit: boolean; slip: PublicSlipView | null } | TicketSlipFail> {
   try {
     const g = gateOf(gIn);
     const o = g && tokenOk(token) ? await orderByToken(g, token) : null;
     if (!g || !o || sourceOf(o) === "STAFF") return nope("NOT_FOUND");
     const [sw, rows] = await Promise.all([resolveSettings({ tenantId: g.tenantId }, [SLIP_KEY], { unitId: g.unitId }), slipsOf(g, o.id)]);
-    const enabled = sw[SLIP_KEY]?.value === true;
+    const enabled = sw[SLIP_KEY]?.value === true && (typeof opts.deps?.put === "function" || storageEnabled());
     const last = rows.at(-1);
     return {
       ok: true,
@@ -86,9 +87,10 @@ export async function ticketSlipStateOf(gIn: unknown, token: unknown): Promise<{
  * ลูกค้าส่งสลิปของออเดอร์ค้างจ่ายของตัวเอง · ไม่ throw · ผลไม่มี id ภายใน
  *   token ไม่พบ/ต้นทาง STAFF ⇒ NOT_FOUND · สวิตช์ปิด ⇒ FORBIDDEN · ไม่ PENDING ⇒ STATE_CONFLICT{status} · ยอด 0 ⇒ NO_PAYMENT_NEEDED · ไฟล์เสีย ⇒ VALIDATION ·
  *   ครบ 5 ใบ ⇒ STATE_CONFLICT{reason:"SLIP_LIMIT"}
+ * existing: true = คำตอบมาจากใบเดิมที่ยังไม่ถูกปฏิเสธ — ไฟล์ที่ส่งครั้งนี้ไม่ถูกเก็บ (c2 r1 m3)
  * สลิปที่ยังไม่ถูกปฏิเสธมีได้ใบเดียวต่อออเดอร์: กุญแจกันซ้ำ = ช่องที่ (จำนวนใบที่ถูกปฏิเสธ) — ส่งซ้ำ/พร้อมกัน ⇒ คืนใบเดิม · ช่อง 0–4 ⇒ เพดาน 5 กันแข่งด้วยดัชนี unique ของกุญแจ
  */
-export async function submitTicketSlip(gIn: unknown, token: unknown, file: TicketSlipFile, opts: TicketSlipOpts = {}): Promise<{ ok: true; slip: PublicSlipView } | TicketSlipFail> {
+export async function submitTicketSlip(gIn: unknown, token: unknown, file: TicketSlipFile, opts: TicketSlipOpts = {}): Promise<{ ok: true; slip: PublicSlipView; existing?: true } | TicketSlipFail> {
   try {
     const g = gateOf(gIn);
     if (!g || !tokenOk(token)) return nope("NOT_FOUND");
@@ -101,11 +103,13 @@ export async function submitTicketSlip(gIn: unknown, token: unknown, file: Ticke
     const deps = isRec(opts.deps) ? opts.deps : {};
 
     let slip: SlipLite | null = null;
+    let existing = false;
     for (let i = 0; i < TICKET_SLIP_LIMIT && !slip; i++) {
       const rows = await slipsOf(g, o.id);
       const live = rows.find((s) => s.status !== "REJECTED");
       if (live) {
         slip = live;
+        existing = true;
         break;
       }
       if (rows.length >= TICKET_SLIP_LIMIT) return nope("STATE_CONFLICT", { reason: "SLIP_LIMIT" });
@@ -144,7 +148,7 @@ export async function submitTicketSlip(gIn: unknown, token: unknown, file: Ticke
     // r1 (MAJOR-2) ▸ อัปรูป + ตัวตรวจใช้หลายวินาที — ออเดอร์ถูกยกเลิก/หมดเวลาระหว่างนั้น ⇒ บอกความจริง ไม่ตอบ ok · slipReceived = ร้านมีสลิปใบนี้ให้ตรวจ ◂
     const after = await orderByToken(g, token);
     if (after?.status === "CANCELLED") return nope("STATE_CONFLICT", { status: "CANCELLED", slipReceived: slip.status !== "REJECTED" });
-    return { ok: true, slip: { status: slip.status, at: slip.createdAt.toISOString() } };
+    return { ok: true, slip: { status: slip.status, at: slip.createdAt.toISOString() }, ...(existing ? { existing: true as const } : {}) };
   } catch (e) {
     console.error("[ticket.slip] submit", errName(e));
     return nope("UNKNOWN");
