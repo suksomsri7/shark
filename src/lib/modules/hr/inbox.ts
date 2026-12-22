@@ -329,7 +329,7 @@ function parseCursor(c: unknown): { at: number; id: string } | null {
   return i > 0 && Number.isFinite(at) ? { at, id: s.slice(i + 1) } : null;
 }
 
-export type InboxFilter = { type?: unknown; unitId?: unknown; minAgeDays?: unknown; take?: unknown; cursor?: unknown };
+export type InboxFilter = { type?: unknown; unitId?: unknown; minAgeDays?: unknown; take?: unknown; cursor?: unknown; /** HRAPI-1 ▸ ผู้เรียกที่เห็นได้น้อยกว่าผู้ดู (คีย์ API ขาด scope): จำกัดชนิดทั้งรายการ ตัวนับ และหน้า — แคบลงอย่างเดียว ◂ */ types?: readonly InboxType[] };
 /** กล่องคำขอรวม (R4) — null = ผู้ดูไม่เห็นชนิดใดเลย · ตัวนับ = ตัวกรองสาขา/อายุเดียวกัน ไม่สนชนิด · เรียงเก่าสุดก่อน */
 export async function listInbox(ctx: Ctx, v: HrViewer, filter: InboxFilter = {}, opts: Opts = {}): Promise<InboxList | null> {
   const now = nowOf(opts);
@@ -339,14 +339,15 @@ export async function listInbox(ctx: Ctx, v: HrViewer, filter: InboxFilter = {},
   const unitId = str(filter?.unitId);
   const outOfScope = !!unitId && scope.unitIds !== "*" && !scope.unitIds.includes(unitId);
   const age = Number.isInteger(filter?.minAgeDays) && (filter.minAgeDays as number) > 0 ? (filter.minAgeDays as number) : 0;
-  const base = outOfScope ? [] : all.items.filter((x) => (!unitId || x.unitId === unitId) && x.ageDays >= age);
+  const only = filter?.types; // HRAPI-1 ◂
+  const base = outOfScope ? [] : all.items.filter((x) => (!unitId || x.unitId === unitId) && x.ageDays >= age && (!only || only.includes(x.type)));
   const type = INBOX_TYPES.find((t) => t === filter?.type) ?? null;
   const typed = type ? base.filter((x) => x.type === type) : base;
   const take = Number.isInteger(filter?.take) ? Math.min(Math.max(filter.take as number, 1), INBOX_PAGE_MAX) : INBOX_PAGE_MAX;
   const cur = parseCursor(filter?.cursor);
   const rest = cur ? typed.filter((x) => x._at > cur.at || (x._at === cur.at && x.id > cur.id)) : typed;
   const page = rest.slice(0, take);
-  return { items: page.map(strip), counts: countsOf(base), nextCursor: rest.length > take ? cursorOf(page[page.length - 1]!) : null, truncated: all.truncated };
+  return { items: page.map(strip), counts: countsOf(base), nextCursor: rest.length > take ? cursorOf(page[page.length - 1]!) : null, truncated: only ? all.truncated.filter((t) => only.includes(t)) : all.truncated };
 }
 
 /** ตัวนับของกล่อง (ไม่กรอง) — null = ไม่เห็นชนิดใด · ป้ายบนแท็บ = decidable */
