@@ -936,7 +936,7 @@
       "rejectOk": "Reject",
       "cancelOk": "Reject and cancel",
       "payTitle": "Mark {code} paid?",
-      "payText": "Do this once you've collected the rest of {amount}. The order is recorded as paid and tickets are issued.",
+      "payText": "Do this once you have the full {amount} (the slip plus the rest). The order is recorded as paid and tickets are issued.",
       "payOk": "I've collected the rest"
     },
     "done": {

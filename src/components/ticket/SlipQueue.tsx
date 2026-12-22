@@ -83,7 +83,7 @@ export default function SlipQueue({ unitSlug, queue, unapplied, slipLimit, canCa
 
   return (
     <div data-testid="ticket-slips" data-waiting={queue.total} className="flex min-w-0 flex-col gap-5">
-      <div aria-live="polite" className={notice ? "sticky top-16 z-20" : undefined}>
+      <div aria-live="polite" className={notice ? "sticky top-16 z-20 rounded-xl bg-[color:var(--color-surface)] shadow-sm" : "-mb-5"}>
         {notice?.tone === "accent" && <Note tone="accent" icon={<Icon.Check />} testId="ticket-slip-done" title={notice.text} />}
         {notice?.tone === "danger" && <Note tone="danger" icon={<Icon.Warn />} testId="ticket-slip-error" code={notice.code} title={notice.text} />}
         {notice?.tone === "pay" && <ErrorNotice error={notice.fail} testId="ticket-slip-error" />}
@@ -116,7 +116,7 @@ export default function SlipQueue({ unitSlug, queue, unapplied, slipLimit, canCa
             const canResolve = u.reason !== "NOT_APPLIED" && (st === "PAID" || st === "CANCELLED");
             const working = busy.includes(u.slipId);
             return (
-              <div key={u.slipId} data-testid="ticket-unapplied-row" data-slip={u.slipId} data-reason={u.reason} data-order-status={u.orderStatus ?? ""} className="grid gap-2 border-t px-5 py-4 text-sm first-of-type:border-t-0 @3xl:grid-cols-[minmax(0,1.1fr)_minmax(0,2.4fr)_minmax(0,auto)] @3xl:items-center @3xl:gap-5">
+              <div key={u.slipId} data-testid="ticket-unapplied-row" data-slip={u.slipId} data-reason={u.reason} data-order-status={u.orderStatus ?? ""} className="grid gap-2 border-t px-5 py-4 text-sm first-of-type:border-t-0 @3xl:grid-cols-[minmax(0,1.1fr)_minmax(0,2.4fr)_11rem] @3xl:items-center @3xl:gap-5">
                 <div className="min-w-0">
                   <span className="flex flex-wrap items-center gap-2">
                     <b className="[overflow-wrap:anywhere]">{u.orderCode ?? t("slips.status.NONE")}</b>

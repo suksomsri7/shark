@@ -80,11 +80,11 @@ export default function SessionOrders({ unitSlug, vm, sessionLabel, orders, day,
               <span className="text-xs text-[color:var(--color-muted)] @2xl:hidden">{t("orders.amount")} · </span>{baht(o.totalSatang ?? 0)}
             </span>
           )}
-          <span>
+          <span className="flex flex-wrap items-center gap-1">
             <span className="text-xs text-[color:var(--color-muted)] @2xl:hidden">{t("orders.status")} · </span><Chip tone={tone(o.status)} testId="ticket-order-status" code={o.status}>
               {t(`orderStatus.${o.status}`)}
             </Chip>
-            {waiting.has(o.id) && <span className="ml-1 inline-block @2xl:ml-0 @2xl:mt-1 @4xl:ml-1 @4xl:mt-0"><Chip tone="accent">{t("orders.slipWaiting")}</Chip></span>}
+            {waiting.has(o.id) && <Chip tone="accent">{t("orders.slipWaiting")}</Chip>}
           </span>
           <span className="flex flex-wrap justify-start gap-3 @2xl:justify-end">
             {waiting.has(o.id) && (
@@ -147,5 +147,5 @@ export default function SessionOrders({ unitSlug, vm, sessionLabel, orders, day,
   );
 }
 
-const COLS = "@2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)_4.5rem_7rem_6.5rem_8rem]";
-const COLS_NM = "@2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)_4.5rem_6.5rem_8rem]";
+const COLS = "@2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)_4.5rem_7rem_6.5rem_8rem] @4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)_4.5rem_7rem_11.5rem_9rem]";
+const COLS_NM = "@2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)_4.5rem_6.5rem_8rem] @4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.2fr)_4.5rem_11.5rem_9rem]";
