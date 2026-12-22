@@ -7,6 +7,8 @@ import { cardGaps } from "./hr-api-card-test.mjs";
 import { bahtOf, boot, fd, leaks, nextP, NORMAL_RISK, NOW, READS, type Sys, WRITES, YEAR } from "./qc-hr-api-8-lib.mjs";
 
 const SUITE = "qc-hr-api-8";
+/** n months from now — ORACLE-EDIT (HRAPI-78): periods more than 12 months away are refused (F5) */
+const Q = (n: number): string => nextP(NOW.slice(0, 7), n);
 const CHECKS = `
 S1|C|[pure] 13 writes: tier 3 · channel tool · skill hr_payroll · scope hr.payroll.write · explicit personKeys + gate · target + card + basis + expect · two-step except the four that only file / close a request (reason stated) · 2 reads on hr.payrun.read
 P1|C|[db] file: tool = screen row for row (bonus with note, deduction, advance, overtime by hours priced from the wage) and the card shows employee, sign, baht, period, one-off
@@ -78,7 +80,7 @@ function statics(): void {
 async function adjustments(): Promise<void> {
   const [a, b] = [await X.system("เอ"), await X.system("บี")];
   for (const s of [a, b]) for (const [k, v] of [["E1", 1_500_000], ["E2", 1_400_050], ["E3", 1_250_000]] as const) await X.profile(s, k, v);
-  const P1 = "2032-03";
+  const P1 = Q(2);
   const file = (s: Sys, k: string, o: Any) => A.requestAdjustmentAction(s.id, null, fd({ employeeId: s.emp[k], periodKey: P1, ...o }));
   const x = newStep();
   await step(x, "bonus", a, b, () => go(W.owner, a, "payAdjustments.create", { employeeId: a.emp.E1, period: P1, kind: "BONUS", amountSatang: 123_456, note: NOTE }), () => file(b, "E1", { kind: "BONUS", amountBaht: "1,234.56", note: NOTE }));
@@ -122,9 +124,9 @@ async function adjustments(): Promise<void> {
   await step(z, "del bound", a, b, () => go(W.owner, a, "payAdjustments.delete", { adjustmentId: da }), () => A.cancelAdjustmentAction(form(b, { id: dbb })));
   const net2 = await X.netOf(a, "E2", P1);
   ck("P3", { twin: z.bad.length === 0, down: net0 !== null && net1 === net0 - 77_777 - 50_001, up: net2 === net1! + 77_777, card: has(z.cards["del bound"], bahtOf(net1!), "คำนวณรอบร่าง") }, `${net0} ${net1} ${net2} ${z.bad.join("|")} ${z.cards["del bound"]}`);
-  const rej = { a: await X.adjust(a, "E3", "2032-05", "BONUS", 5_000), b: await X.adjust(b, "E3", "2032-05", "BONUS", 5_000) };
+  const rej = { a: await X.adjust(a, "E3", Q(4), "BONUS", 5_000), b: await X.adjust(b, "E3", Q(4), "BONUS", 5_000) };
   await step(z, "reject", a, b, () => go(W.owner, a, "payAdjustments.reject", { adjustmentId: rej.a }), () => dec(b, rej.b, "REJECTED"));
-  const free = { a: await X.adjust(a, "E3", "2032-05", "BONUS", 6_000, { status: "APPROVED" }), b: await X.adjust(b, "E3", "2032-05", "BONUS", 6_000, { status: "APPROVED" }) };
+  const free = { a: await X.adjust(a, "E3", Q(4), "BONUS", 6_000, { status: "APPROVED" }), b: await X.adjust(b, "E3", Q(4), "BONUS", 6_000, { status: "APPROVED" }) };
   await step(z, "del free", a, b, () => go(W.owner, a, "payAdjustments.delete", { adjustmentId: free.a }), () => A.cancelAdjustmentAction(form(b, { id: free.b })));
   ck("P4", { twin: z.bad.length === 0, rejected: (await P.hrPayAdjustment.findUnique({ where: { id: rej.a } })).status === "REJECTED", gone: (await P.hrPayAdjustment.count({ where: { id: { in: [free.a, da] } } })) === 0, card: has(z.cards.reject, `+${bahtOf(5_000)}`) && has(z.cards["del free"], "ลบถาวร", bahtOf(6_000)) }, z.bad.join(" || "));
   const st = { a: await X.adjust(a, "E1", P1, "BONUS", 7_070, { status: "APPROVED" }), b: await X.adjust(b, "E1", P1, "BONUS", 7_070, { status: "APPROVED" }) };
@@ -136,8 +138,8 @@ async function adjustments(): Promise<void> {
   const tc = { tenantId: TA, systemId: a.id, person: { userId: W.owner.id, role: "OWNER" }, ownChat: true, conversationId: await X.convOf(W.owner) };
   const gaps: string[] = [];
   const gap = async (id: string, base: Any, alts: Any) => { for (const g of await cardGaps(M.BR, { ...tc, systemId: base.__sys ?? a.id }, op(id), Object.fromEntries(Object.entries(base).filter(([k]) => k !== "__sys")), alts)) gaps.push(`${id}.${g}`); };
-  await gap("payAdjustments.create", { employeeId: a.emp.E1, period: "2032-08", kind: "BONUS", amountSatang: 100 }, { employeeId: a.emp.E2, period: "2032-09", kind: "ALLOWANCE", amountSatang: 200, hours: { value: 3, $with: { kind: "OT", amountSatang: undefined } }, note: "ก" });
-  const pend = await X.adjust(a, "E1", "2032-08", "BONUS", 100);
+  await gap("payAdjustments.create", { employeeId: a.emp.E1, period: Q(7), kind: "BONUS", amountSatang: 100 }, { employeeId: a.emp.E2, period: Q(8), kind: "ALLOWANCE", amountSatang: 200, hours: { value: 3, $with: { kind: "OT", amountSatang: undefined } }, note: "ก" });
+  const pend = await X.adjust(a, "E1", Q(7), "BONUS", 100);
   for (const id of ["payAdjustments.approve", "payAdjustments.reject", "payAdjustments.delete"]) await gap(id, { adjustmentId: pend }, {});
   await gap("payAdjustments.move", { adjustmentId: await X.adjust(a, "E1", P1, "BONUS", 100) }, {});
 
@@ -146,16 +148,16 @@ async function adjustments(): Promise<void> {
   const q = newStep();
   const claim: Record<string, string> = {};
   for (const s of [g, h]) {
-    const run = await X.rawRun(s, "2032-02", "PAID", 2);
+    const run = await X.rawRun(s, Q(1), "PAID", 2);
     await P.hrPayrollItem.create({ data: { tenantId: TA, systemId: s.id, runId: run, employeeId: s.emp.E1, addSatang: 0, deductSatang: 30_030, grossSatang: 1_000_000, ssoBaseSatang: 0, ssoEmployeeSatang: 0, ssoEmployerSatang: 0, whtSatang: 0, netSatang: 969_970, snapshotJson: {} } });
-    claim[s.id] = await X.adjust(s, "E1", "2032-02", "DEDUCTION", 30_030, { status: "APPROVED", runId: run });
+    claim[s.id] = await X.adjust(s, "E1", Q(1), "DEDUCTION", 30_030, { status: "APPROVED", runId: run });
   }
   const per = await X.tool(W.owner, nameOf("payAdjustments.giveBackPeriod"), { adjustmentId: claim[g.id] }, g.id);
   const want = await M.PAY.giveBackPeriodOf({ tenantId: TA, systemId: g.id }, claim[g.id]);
   await step(q, "give", g, h, () => go(W.owner, g, "payAdjustments.giveBack", { adjustmentId: claim[g.id], amountSatang: 10_010, period: per.period }), () => A.giveBackClaimAction(form(h, { claimId: claim[h.id], amount: "100.10", periodKey: want })));
   const over = await X.tool(W.owner, nameOf("payAdjustments.giveBack"), { adjustmentId: claim[g.id], amountSatang: 20_021, period: per.period }, g.id);
-  ck("P6", { twin: q.bad.length === 0, period: per.period === want && want === "2032-03", card: has(q.cards.give, bahtOf(10_010), `ไม่เกิน ${bahtOf(30_030)}`, "2032-03"), over: !over.proposalId && /AMOUNT|จำนวนเงินที่คืน/.test(String(over.error)) }, `${q.bad.join("|")} ${JSON.stringify(per)} ${JSON.stringify(over)} ${q.cards.give}`);
-  await gap("payAdjustments.giveBack", { __sys: g.id, adjustmentId: claim[g.id], amountSatang: 100, period: "2032-03" }, { amountSatang: 200, period: "2032-04" });
+  ck("P6", { twin: q.bad.length === 0, period: per.period === want && want === Q(2), card: has(q.cards.give, bahtOf(10_010), `ไม่เกิน ${bahtOf(30_030)}`, Q(2)), over: !over.proposalId && /AMOUNT|จำนวนเงินที่คืน/.test(String(over.error)) }, `${q.bad.join("|")} ${JSON.stringify(per)} ${JSON.stringify(over)} ${q.cards.give}`);
+  await gap("payAdjustments.giveBack", { __sys: g.id, adjustmentId: claim[g.id], amountSatang: 100, period: Q(2) }, { amountSatang: 200, period: Q(3) });
   gapsAll.push(...gaps);
 }
 const gapsAll: string[] = [];

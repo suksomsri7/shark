@@ -124,10 +124,28 @@ export async function hoursLines(c: Pick<HrTargetCtx, "actor" | "ctx">, periodKe
 
 // ═════════════ จ่าย ═════════════
 /** ทางที่รอบนี้จะถูกบันทึกจ่าย — ค่าที่บริการจะใช้จริง (บัญชีเริ่มต้น/วันนี้ถูกแปลงเป็นค่าชัด ๆ ตั้งแต่ตอนเสนอ) */
-export type PayPlan = { f: PayrollRunFacts; way: "V1" | "NO_BOOK" | "BOOKED"; paidOn: string | null; accountId: string | null; accountName: string | null; crossYear: boolean };
+export type PayPlan = { f: PayrollRunFacts; way: "V1" | "NO_BOOK" | "BOOKED"; paidOn: string | null; accountId: string | null; accountName: string | null; crossYear: boolean; /** HRAPI-78 ▸ รุ่นเดิมเท่านั้น: วันจ่ายไม่ได้อยู่ปีภาษีเดียวกับงวด/แผน (ข้อความอธิบาย) ◂ */ v1YearTh: string | null };
 const PAY_FIELDS_V1_TH = "รอบนี้ใช้เครื่องคิดรุ่นเดิม — บันทึกจ่ายได้อย่างเดียว เลือกบัญชีจ่ายหรือวันที่จ่ายไม่ได้ (ลงบัญชีไปแล้วตอนอนุมัติ) · เอาช่องนั้นออกแล้วเสนอใหม่";
 const PAY_ACCOUNT_NO_BOOK_TH = "รอบนี้ไม่ได้ลงบัญชีไว้ จึงไม่มีบัญชีจ่ายให้เลือก — เอาช่องบัญชีออกแล้วเสนอใหม่";
 const PAY_DATE_NO_BOOK_TH = "รอบนี้ไม่ได้ลงบัญชีไว้ ระบบจึงไม่บันทึกวันที่จ่ายจริง (เว้นแต่จ่ายช้าข้ามปีภาษี) — เอาช่องวันที่ออกแล้วเสนอใหม่";
+/**
+ * รุ่นเดิมไม่มีด่าน PAY_YEAR_CHANGED (หน้าจอก็ไม่มี): ภาษีคงตามที่คำนวณไว้ แม้เงินออกคนละปีภาษี (HRAPI-78 · มติผู้คุม) ⇒ การ์ดเตือนเด่นและต้องส่ง acknowledgeOtherTaxYear
+ * เทียบสามปี: งวด · วันจ่ายตามแผน · วันนี้ (= วันที่บันทึกว่าจ่าย) — ต่างกันแม้คู่เดียว = ต้องรับทราบ
+ */
+function v1YearGap(f: PayrollRunFacts, today: string): string | null {
+  const years = [f.periodKey, f.payDate, today].map((d) => d.slice(0, 4));
+  if (new Set(years).size === 1) return null;
+  return `ระวังข้ามปีภาษี: งวด ${f.periodKey} (ปี ${Number(years[0]) + 543}) · วันจ่ายตามแผน ${dayTh(f.payDate)} (${yearTh(f.payDate)}) · บันทึกจ่ายวันนี้ ${dayTh(today)} (${yearTh(today)}) — เครื่องคิดรุ่นเดิมไม่คำนวณภาษีใหม่ให้ตรงปีที่จ่าย ภาษีคงตามที่คำนวณไว้ ${bahtTh(f.whtSatang)} · ตรวจกับนักบัญชีก่อนยืนยัน`;
+}
+export const TAX_YEAR_FIELD = "acknowledgeOtherTaxYear";
+/** บรรทัดเตือน + การรับทราบ — ยังไม่รับทราบ = ไม่ให้เสนอ พร้อมบอกว่าทำไม */
+export function v1YearLines(p: PayPlan, ack: unknown): HrCardLine[] {
+  if (p.v1YearTh && ack !== true) refuse("TAX_YEAR_ACK_REQUIRED", `${p.v1YearTh} · ถามผู้ใช้ก่อน ถ้ารับทราบแล้วส่ง ${TAX_YEAR_FIELD}: true`);
+  return [
+    ...(p.v1YearTh ? [info(p.v1YearTh)] : []),
+    ...(ack === undefined ? [] : [line(TAX_YEAR_FIELD, "รับทราบว่าจ่ายคนละปีภาษี", p.v1YearTh ? "รับทราบแล้ว — ผู้กดยืนยันเป็นผู้รับผิดชอบ" : ack === true ? "ส่งมา แต่รอบนี้ไม่ข้ามปีภาษี" : "ไม่")]),
+  ];
+}
 export async function payPlan(c: Pick<HrTargetCtx, "actor" | "ctx" | "params" | "input">, recalc = false): Promise<PayPlan> {
   const f = await runFactsOf(c);
   const asked = typeof c.input.financeAccountId === "string" ? c.input.financeAccountId : null;
@@ -137,7 +155,7 @@ export async function payPlan(c: Pick<HrTargetCtx, "actor" | "ctx" | "params" | 
   const today = todayBkk();
   if (f.engine === 1) {
     if (asked || askedDay) refuse("PAY_FIELDS", PAY_FIELDS_V1_TH);
-    return { f, way: "V1", paidOn: null, accountId: null, accountName: null, crossYear: false };
+    return { f, way: "V1", paidOn: null, accountId: null, accountName: null, crossYear: false, v1YearTh: v1YearGap(f, today) };
   }
   if (!f.finalized) refuse("POSTING", RUN2_TEXT.posting);
   const paidOn = askedDay ?? today;
@@ -147,7 +165,7 @@ export async function payPlan(c: Pick<HrTargetCtx, "actor" | "ctx" | "params" | 
     if (asked) refuse("PAY_FIELDS", PAY_ACCOUNT_NO_BOOK_TH);
     const crossYear = year > plannedYear; // จ่ายก่อนวันตามแผน = วันจ่ายของรอบคงตามแผน (กติกาเดียวกับ markPaidRun)
     if (askedDay && !crossYear) refuse("PAY_FIELDS", PAY_DATE_NO_BOOK_TH);
-    return { f, way: "NO_BOOK", paidOn: crossYear ? paidOn : null, accountId: null, accountName: null, crossYear };
+    return { f, way: "NO_BOOK", paidOn: crossYear ? paidOn : null, accountId: null, accountName: null, crossYear, v1YearTh: null };
   }
   const viewer = await hrOpViewer(c.actor);
   const [accs, set] = [await payrollRunPayAccountsAs(c.ctx, viewer, { runId: f.runId }), await payrollSettingsAs(c.ctx, viewer)];
@@ -157,9 +175,9 @@ export async function payPlan(c: Pick<HrTargetCtx, "actor" | "ctx" | "params" | 
   const id = asked ?? (accs.accounts.some((a) => a.id === set.payFinanceAccountId) || !recalc ? set.payFinanceAccountId : (accs.accounts[0]?.id ?? null));
   const acc = accs.accounts.find((a) => a.id === id);
   if (!acc) refuse("PAY_ACCOUNT", `${H37_TEXT.payAccount}${isPerson(c.actor) && accs.accounts.length ? ` — ที่เลือกได้: ${accs.accounts.slice(0, 8).map((a) => `${maskDigits(a.name)} (id ${a.id})`).join(" · ")}` : ""}`);
-  return { f, way: "BOOKED", paidOn, accountId: acc!.id, accountName: maskDigits(acc!.name), crossYear: year !== plannedYear };
+  return { f, way: "BOOKED", paidOn, accountId: acc!.id, accountName: maskDigits(acc!.name), crossYear: year !== plannedYear, v1YearTh: null };
 }
-export const payBasis = (p: PayPlan): RunBasis => runBasis(p.f, { way: p.way, paidOn: p.paidOn, financeAccountId: p.accountId, crossYear: p.crossYear });
+export const payBasis = (p: PayPlan): RunBasis => runBasis(p.f, { way: p.way, paidOn: p.paidOn, financeAccountId: p.accountId, crossYear: p.crossYear, v1Year: p.v1YearTh ?? "" });
 export const YEAR_TOOLS_TH = "ใช้เครื่องมือ hr_payroll_runs_recalculate_pay_year (คำนวณใหม่) หรือ hr_payroll_runs_pay_as_calculated (จ่ายตามเดิม พร้อมเหตุผล)";
 export const assertYear = (p: PayPlan, cross: boolean): void => {
   if (cross && !p.crossYear) refuse("SAME_YEAR", "วันจ่ายจริงอยู่ปีภาษีเดียวกับแผน — ใช้การบันทึกจ่ายปกติ (hr_payroll_runs_pay)");
@@ -177,7 +195,6 @@ export function payLines(p: PayPlan): HrCardLine[] {
   return [
     ...(p.paidOn ? [line("paidOn", "วันที่จ่ายจริง", `${dayTh(p.paidOn)} · ${yearTh(p.paidOn)}`)] : []),
     info(booked ? "ไม่มีรายการบัญชีเพิ่ม: รุ่นเดิมตัดเงินฝากในบัญชีไปแล้วตอนอนุมัติ" : "ไม่ลงบัญชี: รอบนี้ไม่ได้ลงบัญชีไว้ตอนอนุมัติ — บันทึกการจ่ายในระบบบัญชีเอง"),
-    ...(p.way === "V1" && todayBkk().slice(0, 4) !== f.payDate.slice(0, 4) ? [info(`ระวัง: วันนี้อยู่คนละปีภาษีกับวันจ่ายตามแผน (${f.payDate}) — รุ่นเดิมไม่มีขั้นเลือกปีภาษี ภาษีคงตามที่คำนวณไว้ ตรวจกับนักบัญชีก่อน`)] : []),
   ];
 }
 export const NOT_A_TRANSFER = info("ระบบแค่บันทึกว่าจ่ายแล้ว ไม่ได้โอนเงินให้ — โอนเงินจริงที่ธนาคารเอง");

@@ -219,6 +219,8 @@ export async function requestAdjustment(
   // CRM C3.3 ▸ `tx` = ผู้เรียก (คอมมิชชัน CRM) ถือล็อกแถวคอมมิชชันอยู่ ⇒ เขียนใน tx เดียวกัน (ห้ามเปิด connection ที่สองใต้ล็อก) ◂
   opts: { tx?: Prisma.TransactionClient } & AdjustDry & { expectAmountSatang?: number } = {}, // HRAPI-8 ▸ + dryRun · expectAmountSatang ◂
 ): Promise<{ ok: boolean; reason?: string; id?: string; amountSatang?: number; code?: string }> {
+  // HRAPI-78 ▸ F7: ทางแยก REFUND / CRM / tx ของผู้เรียก ไม่มีจุดหยุดของ dryRun และไม่เทียบยอด ⇒ ส่งมาด้วยกัน = โยน (ห้ามเขียนแถวเงียบ ๆ จากคำสั่ง "ตรวจอย่างเดียว") ◂
+  if ((opts.dryRun || opts.expectAmountSatang !== undefined) && ((input.kind as string) === "REFUND" || !!opts.tx || !!input.crmCommissionId)) throw new Error("requestAdjustment: dryRun/expectAmountSatang ใช้กับ REFUND, CRM หรือ tx ของผู้เรียกไม่ได้");
   if ((input.kind as string) === "REFUND") return requestRefundAdjustment(ctx, input); // HR H3.4 ▸ R12: REFUND (คืนเงินรายการหัก — ไม่ใช่เงินได้ 40(1)/ค่าจ้าง ปสส.) ทางแยกของตัวเอง · ร้านรุ่น 1 = refundV1 ◂
   if (!ADJUST_KINDS.includes(input.kind)) return { ok: false, reason: "ชนิดรายการไม่ถูกต้อง" };
   if (!PERIOD_RE.test(input.periodKey.trim())) return { ok: false, reason: "งวดต้องเป็นรูปแบบ YYYY-MM" };
@@ -4111,6 +4113,82 @@ export async function giveBackClaim(ctx: Ctx, viewer: { userId?: string | null }
   return out;
 }
 // ◂ HR H3.7
+
+// ═══════════════════ HRAPI-78 ▸ F1: เส้นทางเงินของรายการหักหนึ่งแถว (อ่านอย่างเดียว · ผู้เรียก = ทาง op/ตัวห่อเท่านั้น หน้าจอไม่เรียก) ═══════════════════
+//   รอบรุ่น 2 หักได้ไม่เกินเพดาน ⇒ ส่วนที่เหลือกลายเป็นแถว CARRY_FORWARD "cf:<รอบ>:<พนักงาน>:DAMAGES" ของงวดหลัง ซึ่งถูกหักต่อและอาจยกต่อไปอีก
+//   ⇒ เงินของรายการหักค่าของหนึ่งใบอาจอยู่หลายแถว การคืนซ้ำต้องตรวจทุกแถว
+type ClaimDb = Pick<Prisma.TransactionClient, "$queryRaw">;
+type ClaimRow = { id: string; employeeId: string; amountSatang: number; runId: string | null; status: string; sourceType: string | null; sourceRef: string | null; periodKey: string };
+const CLAIM_CHAIN_MAX = 60;
+const claimRowsOf = (db: ClaimDb, ctx: Ctx, by: Prisma.Sql): Promise<ClaimRow[]> => db.$queryRaw<ClaimRow[]>`
+  SELECT "id", "employeeId", "amountSatang", "runId", "status"::text AS "status", "sourceType"::text AS "sourceType", "sourceRef", "periodKey" FROM "HrPayAdjustment"
+  WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "kind"::text = 'DEDUCTION' AND ${by} ORDER BY "id"`;
+/** ยอดที่รอบหักจริงของแต่ละแถว (รุ่น 2 = บรรทัดในสลิป · รุ่น 1 = เต็มยอด) */
+async function takenInRun(db: ClaimDb, ctx: Ctx, runId: string, employeeId: string): Promise<(row: { id: string; amountSatang: number }) => number> {
+  const run = (await db.$queryRaw<{ v: number; d: string | null; j: unknown }[]>`
+    SELECT r."engineVersion" AS "v", r."inputDigest" AS "d", i."snapshotJson" AS "j" FROM "HrPayrollRun" r
+    LEFT JOIN "HrPayrollItem" i ON i."runId" = r."id" AND i."employeeId" = ${employeeId} AND i."tenantId" = r."tenantId" AND i."systemId" = r."systemId"
+    WHERE r."id" = ${runId} AND r."tenantId" = ${ctx.tenantId} AND r."systemId" = ${ctx.systemId}`)[0];
+  if (!run || Number(run.v) !== 2 || !run.d) return (row) => row.amountSatang;
+  const lines = (h37Obj(run.j).lines as { code?: string; ref?: string; amountSatang?: number }[] | undefined) ?? [];
+  return (row) => -lines.filter((l) => l?.code === "DEDUCTION" && l?.ref === row.id).reduce((sum, l) => sum + Number(l.amountSatang ?? 0), 0);
+}
+export type ClaimTrail = {
+  /** หักจริงในรอบของแถวนี้ · ส่วนที่ยังไม่ได้หัก · แถวยกยอดที่รับช่วงส่วนนั้น (ไม่มี = งวดสุดท้ายของคนที่ออก) */
+  takenSatang: number; restSatang: number; carry: { periodKey: string; runStatus: string | null } | null;
+  /** แถวนี้และแถวยกยอดทุกทอด */
+  rowIds: string[];
+};
+/** แถวหักที่ผูกรอบแล้ว → หักจริงเท่าไร และส่วนที่เหลือไปอยู่แถวไหน */
+export async function claimTrailOf(db: ClaimDb, ctx: Ctx, adjustmentId: string): Promise<ClaimTrail | null> {
+  let row: ClaimRow | undefined = (await claimRowsOf(db, ctx, Prisma.sql`"id" = ${adjustmentId}`))[0];
+  if (!row?.runId) return null;
+  const rowIds = [row.id];
+  let first: Pick<ClaimTrail, "takenSatang" | "restSatang" | "carry"> | null = null;
+  for (let i = 0; row?.runId && i < CLAIM_CHAIN_MAX; i += 1) {
+    const cur: ClaimRow = row;
+    const taken = (await takenInRun(db, ctx, cur.runId!, cur.employeeId))(cur);
+    const rest = cur.amountSatang - taken;
+    const next: ClaimRow | undefined = rest > 0 ? (await claimRowsOf(db, ctx, Prisma.sql`"sourceType"::text = 'CARRY_FORWARD' AND "sourceRef" = ${`cf:${cur.runId}:${cur.employeeId}:DAMAGES`} AND "status"::text <> 'REJECTED'`))[0] : undefined;
+    if (!first) {
+      const st: string | null = next?.runId ? ((await db.$queryRaw<{ s: string }[]>`SELECT "status"::text AS "s" FROM "HrPayrollRun" WHERE "id" = ${next.runId} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId}`)[0]?.s ?? null) : null;
+      first = { takenSatang: taken, restSatang: rest, carry: next ? { periodKey: next.periodKey, runStatus: st } : null };
+    }
+    if (next && !rowIds.includes(next.id)) rowIds.push(next.id);
+    row = next;
+  }
+  return { ...first!, rowIds };
+}
+/** มีเงินคืนผ่านเงินเดือน (REFUND ที่ไม่ถูกปฏิเสธ) อ้างแถวใดแถวหนึ่งไหม · `lock` = ล็อกแถวหักก่อนนับ (การยื่นคืนเงินถือแถวเดียวกัน FOR UPDATE จนบันทึกเสร็จ ⇒ ไม่หลุดกัน) */
+export async function claimRefundFiled(db: ClaimDb, ctx: Ctx, rowIds: readonly string[], lock = false): Promise<boolean> {
+  if (!rowIds.length) return false;
+  if (lock) await db.$queryRaw`SELECT "id" FROM "HrPayAdjustment" WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "id" IN (${Prisma.join([...rowIds])}) ORDER BY "id" FOR UPDATE`;
+  for (const id of rowIds) {
+    const hit = await db.$queryRaw<{ n: number }[]>`
+      SELECT 1 AS "n" FROM "HrPayAdjustment" WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "kind"::text = 'REFUND' AND "status"::text <> 'REJECTED'
+        AND ("sourceRef" = ${`${REFUND_OF_PREFIX}${id}`} OR "sourceRef" LIKE ${`${REFUND_OF_PREFIX}${id}#%`}) LIMIT 1`;
+    if (hit.length) return true;
+  }
+  return false;
+}
+/** แถวหักนี้คือเงินของรายการหักค่าของ (ตัวแถวเอง หรือแถวยกยอดที่มีส่วนที่หักไม่หมดของรายการหักค่าของรวมอยู่) — คืนเงินได้ทางเดียว = ถอนรายการหักค่าของ */
+export async function claimFromStock(db: ClaimDb, ctx: Ctx, adjustmentId: string): Promise<boolean> {
+  const queue: string[] = [adjustmentId];
+  const seen = new Set<string>();
+  while (queue.length && seen.size < CLAIM_CHAIN_MAX) {
+    const id = queue.shift()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const row = (await claimRowsOf(db, ctx, Prisma.sql`"id" = ${id}`))[0];
+    if (row?.sourceType === "INVENTORY_ISSUE") return true;
+    const ref = row?.sourceType === "CARRY_FORWARD" ? /^cf:([^:]+):([^:]+):DAMAGES$/.exec(row.sourceRef ?? "") : null;
+    if (!ref) continue;
+    const taken = await takenInRun(db, ctx, ref[1]!, ref[2]!);
+    for (const b of await claimRowsOf(db, ctx, Prisma.sql`"runId" = ${ref[1]!} AND "employeeId" = ${ref[2]!}`)) if (b.amountSatang > taken(b)) queue.push(b.id);
+  }
+  return false;
+}
+// ◂ HRAPI-78
 
 // ═══════════════════ HR MONEY-2 ▸ แก้เงินจากการล่า H5.2 (M1 คืนเงินที่รายการหักไม่ได้หักจริงแล้ว · m3 ยอดเกิน int4) ═══════════════════
 //   brief ledger/hr-briefs/hr-brief-MONEY-2.md · สัญญา scripts/qc-hr-money-2.mts · ข้อความคงที่ไทยทุกไบต์ (ไม่มีชื่อ/ยอด/id)

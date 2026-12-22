@@ -7,12 +7,12 @@
 import { z } from "zod";
 import { auditPayRead, hrExpected, hrOpViewer } from "../actor";
 import {
-  ADJUST_EXPECT, adjustmentBasis, adjustmentLines, type AdjustBasis, assertNotSelf, CONSENT_LAW_TH, info, isPerson, isPlus, KIND_TH, must, ONE_OFF, periodTh, personTh, refuse, signedBaht, signTh, targetOf, toExpect,
+  ADJUST_EXPECT, adjustmentBasis, adjustmentLines, type AdjustBasis, assertNotSelf, CONSENT_LAW_TH, DRAFT_V2_TH, info, isPerson, isPlus, KIND_TH, must, oldPeriodLines, ONE_OFF, ownMoneyLines, periodTh, personTh, refuse, signedBaht, signTh, targetOf, toExpect,
 } from "../adjust-card";
-import { bahtTh, defineHrOp, HR_MONTH, line, payView, privateLine, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
+import { assertNearPeriod, bahtTh, defineHrOp, HR_MONTH, line, payView, privateLine, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeDecided, serializeMoved, serializeRequested } from "../serialize-adjust";
-import { adjustPersonAs, draftOfPeriod, offGridHoursText, payAdjustmentFactsAs, type AdjustmentFacts, type AdjustPersonFacts } from "../../adjustment-facts-gated";
+import { adjustPersonAs, draftOfPeriod, latestRunPeriodOf, offGridHoursText, payAdjustmentFactsAs, type AdjustmentFacts, type AdjustPersonFacts } from "../../adjustment-facts-gated";
 import { giveBackClaim } from "../../payroll";
 import { ADJUST_KINDS_INPUT, cancelPayAdjustmentAs, decidePayAdjustmentAs, giveBackPeriodAs, moveStrandedPayAdjustmentAs, payrollSettingsAs, requestPayAdjustmentAs } from "../../payroll-gated";
 
@@ -67,6 +67,7 @@ const create = defineHrOp({
     },
     card: async (_i, c) => {
       const i = asked(c);
+      assertNearPeriod(i.period);
       const p = await personOf(c);
       const off = offGridHoursText(p.payView, i.kind, i.hours);
       if (off) refuse("NOT_AVAILABLE", off);
@@ -77,6 +78,8 @@ const create = defineHrOp({
         line("kind", "รายการ", `${signTh(i.kind)} · ${KIND_TH[i.kind]} · ${ONE_OFF}`),
         ...(i.hours === undefined ? [line("amountSatang", "จำนวนเงิน", money)] : [line("hours", "ชั่วโมงโอที", `${i.hours} ชั่วโมง`), info(`จำนวนเงิน: ${money}`)]),
         line("period", "เข้างวด", `${periodTh(i.period)} — ยังไม่มีรอบจ่ายของงวดนี้`),
+        ...oldPeriodLines(i.period, await latestRunPeriodOf(c.ctx, i.employeeId)),
+        ...ownMoneyLines(isPerson(c.actor) && p.self),
         ...(i.note === undefined ? [] : [privateLine("note", "หมายเหตุ", i.note)]),
         info("หลังยืนยันยังเป็น รออนุมัติ — ยังไม่กระทบยอดเงินเดือน"),
         ...(i.kind === "DEDUCTION" ? [info(CONSENT_LAW_TH)] : []),
@@ -158,12 +161,17 @@ async function effectLines(c: HrTargetCtx, f: AdjustmentFacts, lands: string): P
   const e = isPlus(f.kind) ? null : await payrollSettingsAs(c.ctx, await hrOpViewer(c.actor));
   if (e) must(e);
   // เครื่องคิดรุ่น 2 หักได้ไม่เกินเพดาน/ยอดที่จ่ายได้ — ส่วนที่เหลือยกไปงวดถัดไป ⇒ ห้ามบอกว่าหักเต็มแน่นอน (payroll-run-rules.ts ▸ เพดาน ม.76)
-  const cap = e && e.engineVersion === 2 ? (f.kind === "ADVANCE" ? " (ไม่เกินยอดที่เหลือจ่ายของงวด ส่วนที่เกินยกไปงวดถัดไป)" : ` (งวดละไม่เกินเพดานหัก ${(f.consent ? e.catCapBp : Math.min(e.catCapBp, 1_000)) / 100}% ของค่าจ้างงวดนั้น ส่วนที่เกินยกไปงวดถัดไป)`) : "";
+  const v2 = e?.engineVersion === 2;
+  const pct = (bp: number, law: number): string => `${(f.consent ? bp : Math.min(bp, law)) / 100}%`;
+  const cap = e && v2 ? (f.kind === "ADVANCE" ? " (ไม่เกินยอดที่เหลือจ่ายของงวด ส่วนที่เกินยกไปงวดถัดไป)" : ` (งวดละไม่เกินเพดานหัก ${pct(e.catCapBp, 1_000)} ของค่าจ้างงวดนั้นต่อประเภท และรวมทุกประเภทไม่เกิน ${pct(e.totalCapBp, 2_000)} ส่วนที่เกินยกไปงวดถัดไป)`) : "";
+  const lift = e && v2 && f.kind === "DEDUCTION" ? [info(f.consent ? `มีบันทึกหนังสือยินยอม จึงใช้เพดานของร้าน ${e.catCapBp / 100}% / ${e.totalCapBp / 100}% แทน 10% / 20% ตามกฎหมาย` : "ไม่มีบันทึกหนังสือยินยอม จึงหักได้ไม่เกิน 10% ต่อประเภท และรวม 20%")] : [];
   const run = await draftOfPeriod(c.ctx, f.employeeId, f.periodKey);
   const net = run?.netSatang === null || run?.netSatang === undefined ? "" : ` · ยอดสุทธิของคนนี้ในรอบนั้นตอนนี้ ${bahtTh(run.netSatang)}`;
   return [
     ...(moved ? [info(`งวด ${f.periodKey} มีรอบจ่ายแล้ว${run?.status === "DRAFT" ? " (ร่าง)" : ""} รอบนั้นไม่เปลี่ยน${net}`)] : run ? [info(`มีรอบร่างของงวดนี้แล้ว ต้องคำนวณใหม่จึงจะมีรายการนี้${net}`)] : []),
-    info(`หลังอนุมัติ: เข้ารอบจ่ายงวด ${periodTh(lands)} · ${isPlus(f.kind) ? `เงินได้ของงวดนั้นเพิ่ม ${bahtTh(f.amountSatang)}${f.kind === "REFUND" ? "" : " (ภาษีและประกันสังคมคิดตอนสร้างรอบ)"}` : `ยอดสุทธิของงวดนั้นลด ${bahtTh(f.amountSatang)}${cap}`}`),
+    info(`หลังอนุมัติ: เข้ารอบจ่ายงวด ${periodTh(lands)} · ${isPlus(f.kind) ? f.kind === "REFUND" ? `ยอดจ่ายของงวดนั้นเพิ่ม ${bahtTh(f.amountSatang)} (เงินคืน ไม่ใช่เงินได้ ไม่คิดภาษีและประกันสังคม)` : `เงินได้ของงวดนั้นเพิ่ม ${bahtTh(f.amountSatang)} (ภาษีและประกันสังคมคิดตอนสร้างรอบ)` : `ยอดสุทธิของงวดนั้นลด ${bahtTh(f.amountSatang)}${cap}`}`),
+    ...lift,
+    ...oldPeriodLines(lands, await latestRunPeriodOf(c.ctx, f.employeeId)),
   ];
 }
 const approve = defineHrOp({
@@ -256,6 +264,7 @@ const cancel = defineHrOp({
         f.runId
           ? info(`หลังยืนยัน: ลบถาวร และคำนวณรอบร่างงวด ${f.runPeriodKey} ใหม่ทันที · ยอดสุทธิของคนนี้ในรอบร่างตอนนี้ ${bahtTh(f.draftNetSatang)} จะ${isPlus(f.kind) ? "ลดลง" : "เพิ่มขึ้น"}ตามรายการที่ลบ`)
           : info("หลังยืนยัน: ลบถาวร ไม่เข้ารอบจ่ายใด"),
+        ...(f.draftV2 ? [info(DRAFT_V2_TH)] : []),
         ...(f.kind === "DEDUCTION" ? [info("การคืนเงินที่อ้างรายการหักนี้และยังไม่เข้ารอบ จะถูกยกเลิกด้วย")] : []),
       ];
     },
@@ -312,6 +321,9 @@ const move = defineHrOp({
 // ═════════════ คืนเงินที่หักไปแล้ว (P23) ═════════════
 const GIVE_CODE: Readonly<Record<string, string>> = { NO: "NOT_DEDUCTED", ENGINE: "ENGINE_V1", AMOUNT: "AMOUNT", PERIOD: "PERIOD", STALE: "STALE" };
 type GiveInput = { amountSatang: number; period: string };
+/** เงินของรายการหักค่าของคืนได้ทางเดียว (HRAPI-78 · F1) — สองทางพร้อมกัน = พนักงานได้เงินก้อนเดียวกันสองครั้ง */
+const FROM_STOCK_TH = "รายการนี้มาจากการหักค่าของ/ค่าเสียหาย — คืนเงินด้วยการถอนรายการหักค่าของ (hr_stock_charges_withdraw) แล้วบันทึกว่าคืนแล้ว ไม่คืนผ่านเงินเดือน";
+const assertNotStock = (f: AdjustmentFacts): void => { if (f.fromStock) refuse("STOCK_CHARGE", FROM_STOCK_TH); };
 async function giveBackPlan(c: HrTargetCtx): Promise<number> {
   const i = c.input as unknown as GiveInput;
   const r = await giveBackClaim(c.ctx, { userId: (await hrOpViewer(c.actor)).userId }, { claimId: c.params.adjustmentId ?? "", amountSatang: i.amountSatang, periodKey: i.period }, { dryRun: true });
@@ -323,7 +335,7 @@ const giveBack = defineHrOp({
   id: "payAdjustments.giveBack",
   method: "POST",
   path: "/payroll/adjustments/{adjustmentId}/give-back",
-  summary: `Give money back for a DEDUCTION already taken in an approved or paid run: files a REFUND in a later period, up to the amount not given back yet. It waits for an approver. Payroll engine 2 only. ${HOW_CONFIRMED}`,
+  summary: `Give money back for a DEDUCTION already taken in an approved or paid run: files a REFUND in a later period, up to the amount not given back yet. Stock charges are refused (withdraw them instead). It waits for an approver. Payroll engine 2 only. ${HOW_CONFIRMED}`,
   label: "คืนเงินรายการที่หักไปแล้ว",
   tool: { name: "hr_pay_adjustments_give_back", skill: SKILL, hint: "Get the period from hr_pay_adjustments_give_back_period." },
   hr: {
@@ -339,6 +351,8 @@ const giveBack = defineHrOp({
     },
     card: async (_i, c) => {
       const f = await rowOf(c, "hr.payadjust.request");
+      assertNotStock(f);
+      assertNearPeriod(String(c.input.period));
       const left = await giveBackPlan(c);
       const i = c.input as unknown as GiveInput;
       return [
@@ -348,7 +362,11 @@ const giveBack = defineHrOp({
         info("หลังยืนยันยังเป็น รออนุมัติ — อนุมัติแล้วจึงเข้ารอบจ่ายของงวดนั้น"),
       ];
     },
-    basis: async (c) => ({ ...adjustmentBasis(await rowOf(c, "hr.payadjust.request"), ""), remainingSatang: await giveBackPlan(c) }),
+    basis: async (c) => {
+      const f = await rowOf(c, "hr.payadjust.request");
+      assertNotStock(f);
+      return { ...adjustmentBasis(f, ""), remainingSatang: await giveBackPlan(c) };
+    },
     expect: ["remainingSatang"],
     doneTh: "บันทึกการคืนเงินแล้ว — รออนุมัติ",
   },
@@ -356,7 +374,9 @@ const giveBack = defineHrOp({
   async handler({ actor, params, input }) {
     const e = hrExpected<{ remainingSatang: number }>(actor);
     const viewer = await hrOpViewer(actor);
-    must(await payAdjustmentFactsAs(ctxOf(actor), viewer, { adjustmentId: params.adjustmentId ?? "", action: "hr.payadjust.request" }));
+    const f = await payAdjustmentFactsAs(ctxOf(actor), viewer, { adjustmentId: params.adjustmentId ?? "", action: "hr.payadjust.request" });
+    must(f);
+    assertNotStock(f);
     const r = await giveBackClaim(ctxOf(actor), { userId: viewer.userId }, { claimId: params.adjustmentId ?? "", amountSatang: input.amountSatang, periodKey: input.period }, { expect: { remainingSatang: e.remainingSatang } });
     if (!r.ok) refuse(GIVE_CODE[r.code] ?? r.code, r.reason);
     return { ...serializeRequested({ adjustmentId: r.id, status: "PENDING", amountSatang: input.amountSatang }, input.period), refundOf: params.adjustmentId ?? "" };

@@ -274,12 +274,12 @@ async function db(): Promise<void> {
     const fin2 = await X.finance(TA, g2.book!, "เงินสดหน้าร้าน");
     for (const [k, v] of [["E1", 3_000_000], ["E2", 2_000_000]] as const) await X.profile(g2, k, v);
     await g(g2, "salaryProfiles.put", { employeeId: g2.emp.E1, baseSalarySatang: 3_100_000 }, { baseSalarySatang: 3_200_000, ssoEligible: false, spouse: true, children: 3, otHourlyRateSatang: 45_000 });
-    await g(g2, "payrollRuns.create", { period: "2025-12", payDate: "2025-12-25" }, { period: "2025-11", payDate: "2025-12-30" });
+    await g(g2, "payrollRuns.create", { period: "2025-12", payDate: "2025-12-25" }, { period: "2026-01", payDate: "2026-01-30" });
     await go(W.owner, g2, "payrollRuns.create", { period: "2025-12", payDate: "2025-12-25" });
     const r = await X.runRow(g2, "2025-12");
     for (const id of ["payrollRuns.recompute", "payrollRuns.delete", "payrollRuns.approve"]) await g(g2, id, { runId: r.id }, {});
     await go(W.owner, g2, "payrollRuns.approve", { runId: r.id });
-    await g(g2, "payrollRuns.pay", { runId: r.id, financeAccountId: g2.fin, paidOn: "2025-12-25" }, { financeAccountId: fin2, paidOn: "2025-12-26" });
+    await g(g2, "payrollRuns.pay", { runId: r.id, financeAccountId: g2.fin, paidOn: "2025-12-25" }, { financeAccountId: fin2, paidOn: "2025-12-26", acknowledgeOtherTaxYear: true });
     await g(g2, "payrollRuns.payAsCalculated", { runId: r.id, financeAccountId: g2.fin, paidOn: "2026-01-05", reason: "จ่ายช้าเพราะวันหยุด" }, { financeAccountId: fin2, paidOn: "2026-01-06", reason: "จ่ายช้าเพราะธนาคารปิด" });
     await g(g2, "payrollRuns.recalculatePayYear", { runId: r.id, paidOn: "2026-01-05" }, { paidOn: "2026-01-06" });
     await g(g2, "payrollRuns.reverse", { runId: r.id, reason: "ทดสอบกลับรายการ" }, { reason: "เหตุผลอื่นที่ต่างไป" });
@@ -288,8 +288,8 @@ async function db(): Promise<void> {
     await g(g2, "payrollSettings.payAccount", { financeAccountId: g2.fin }, { financeAccountId: fin2 });
     await g(g2, "payrollSettings.posting", { on: false }, { on: true });
     await g(g2, "payrollSettings.attendancePay", { enabled: true, freeMin: 5 }, { enabled: false, late: false, earlyOut: false, absent: false, freeMin: 10, stepMin: 15 });
-    await g(g2, "attendanceDeductions.sync", { period: "2025-11", after: g2.emp.E1 }, { period: "2025-10", after: g2.emp.E2 });
-    await g(g2, "workEntries.finalize", { period: "2025-10" }, { period: "2025-11" });
+    await g(g2, "attendanceDeductions.sync", { period: "2026-02", after: g2.emp.E1 }, { period: "2026-03", after: g2.emp.E2 });
+    await g(g2, "workEntries.finalize", { period: "2026-02" }, { period: "2026-03" });
     ck("C3", { gaps: gaps.length === 0, all: done.size === 16 }, `${done.size} ${gaps.join(" | ")}`);
   }
   // ── C4 the seeded QC shop (read only: the proposal is deleted, nothing confirmed) ──

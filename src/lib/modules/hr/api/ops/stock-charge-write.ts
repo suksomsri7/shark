@@ -10,7 +10,7 @@ import { ApiError, nothingWritten, withExtra } from "@/lib/api/respond";
 import { canReadInventory } from "@/lib/core/rbac";
 import { auditPayRead, hrExpected, hrOpViewer } from "../actor";
 import type { HrViewer } from "../access";
-import { CONSENT_LAW_TH, dayTh, info, isPerson, must, ONE_OFF, periodTh, personTh, refuse, targetOf } from "../adjust-card";
+import { CARD_EXACT_MSG, cardExact, CONSENT_LAW_TH, dayTh, DRAFT_V2_TH, info, isPerson, must, ONE_OFF, periodTh, personTh, refuse, targetOf } from "../adjust-card";
 import { hrForbidden, hrNotFound } from "../http-errors";
 import { bahtTh, defineHrOp, HR_DAY, line, payView, privateLine, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
@@ -31,11 +31,15 @@ const HOW_CONFIRMED = "Proposal only: a person confirms it in the app.";
 const KIND_TH = { ISSUE: "เบิกของ", DAMAGE: "ค่าเสียหาย" } as const;
 
 /** คำปฏิเสธของบริการ (ข้อความคงที่ STOCK_TEXT) → รหัส · มองไม่เห็น/ไม่มีสิทธิ์ = ไม่พบ */
-const CODES: Readonly<Record<string, string>> = { NO_ACCESS: "NOT_FOUND", SELF: "SELF_DECISION", CONSENT: "CONSENT_REQUIRED", WITHDRAWN: "ALREADY_WITHDRAWN", CHANGED: "STALE", DRAFT_REFUSED: "STALE", INV_ACCESS: "FORBIDDEN", WITHDRAW_PERM: "FORBIDDEN", REPAY_PERM: "FORBIDDEN", ENDED: "EMPLOYEE_ENDED", STOCK: "NOT_ENOUGH_STOCK" };
-function stockRefused(r: { reason: string; code?: string }): never {
+const CODES: Readonly<Record<string, string>> = { NO_ACCESS: "NOT_FOUND", SELF: "SELF_DECISION", CONSENT: "CONSENT_REQUIRED", WITHDRAWN: "ALREADY_WITHDRAWN", CHANGED: "STALE", DRAFT_REFUSED: "STALE", INV_ACCESS: "FORBIDDEN", WITHDRAW_PERM: "FORBIDDEN", REPAY_PERM: "FORBIDDEN", ENDED: "EMPLOYEE_ENDED", STOCK: "NOT_ENOUGH_STOCK", REFUND_FILED: "REFUND_FILED" };
+/** ล้มกลางทาง: แถวค้างขึ้นที่หน้าเงินเดือนหลัง 10 นาที (openStockClaims) — เปิดดูทันทีจะไม่เห็น ⇒ ต้องบอกเวลาและห้ามยื่นซ้ำ (ข้อเสนอใหม่ = คีย์ใหม่ = ตัดสต็อกอีกครั้ง) */
+const STUCK_TH = "รายการที่ค้างจะขึ้นที่หน้าเงินเดือน หัวข้อหักค่าของ หลังผ่านไป 10 นาที — อย่ายื่นซ้ำ ให้ผู้ดูแลเงินเดือนตรวจรายการนั้นก่อน";
+const LEFT_TH = { STOCK: "ตัดสต็อกออกจากคลังแล้ว แต่สร้างรายการหักเงินไม่สำเร็จ", MAYBE_STOCK: "ล้มระหว่างตัดสต็อก ของอาจถูกตัดออกจากคลังไปแล้ว", CLAIM: "บันทึกไม่สำเร็จกลางทาง (ยังไม่ได้ตัดสต็อก)" } as const;
+function stockRefused(r: { reason: string; code?: string; left?: keyof typeof LEFT_TH }): never {
   const k = codeFromTable(STOCK_TEXT, r.reason);
-  // ล้มกลางทาง (ตัดสต็อกแล้ว/จองแล้ว) = ไม่บอกว่า "ยังไม่ได้เขียนอะไร"
-  if (r.reason === STOCK_TEXT.failed) throw new ApiError(503, "upstream_unavailable", "บันทึกไม่สำเร็จกลางทาง — เปิดหน้าเงินเดือน หัวข้อหักค่าของ ดูรายการที่ต้องตรวจก่อนยื่นซ้ำ", "The charge stopped halfway. Check the stock charge section of the payroll page before sending it again.", `code=${r.code ?? "FAILED"}`);
+  // ล้มกลางทาง (ตัดสต็อกแล้ว/จองแล้ว) = ไม่บอกว่า "ยังไม่ได้เขียนอะไร" — รวมคำปฏิเสธที่มีเหตุผล (งวดหาย · พนักงานพ้นสภาพ) ซึ่งเกิดหลังตัดสต็อก
+  if (r.left || r.reason === STOCK_TEXT.failed)
+    throw new ApiError(503, "upstream_unavailable", `${LEFT_TH[r.left ?? "MAYBE_STOCK"]}${r.reason === STOCK_TEXT.failed ? "" : ` (${r.reason})`} · ${STUCK_TH}`, "The charge stopped halfway and stock may already be taken. The open row appears in the stock charge section of the payroll page after 10 minutes. Do not file it again.", `code=${r.left === "STOCK" ? "STOCK_TAKEN" : (r.code ?? "FAILED")}`);
   return refuse((k && (CODES[k] ?? k)) || r.code || "REFUSED", r.reason);
 }
 /** คำปฏิเสธที่เป็นเรื่องสิทธิ์ของคนนี้ (ไม่ใช่สถานะของข้อมูล) — คนอื่นกดได้ ⇒ ข้อเสนอคงอยู่ */
@@ -50,10 +54,27 @@ const argsOf = (i: AskInput, requestKey: string): StockChargeInput => ({
   consent: { confirmed: i.signedConsentOnFile === true, ref: i.consentRef, at: i.consentSignedOn },
 });
 const dry = async (c: HrTargetCtx, v: HrViewer) => requestStockCharge(c.ctx, v, argsOf(asked(c), `dry-${randomUUID()}`), { dryRun: true });
+/** สิทธิ์ของผู้กระทำ — ต้องมาก่อนอ่านสินค้า: สะพานรัน basis ก่อน target ⇒ ถ้าอยู่แค่ใน target คนที่อ่านคลังไม่ได้จะลองรหัส/จำนวนแล้วรู้ว่ามีสินค้าและต้นทุนเท่าไร (HRAPI-78 · F3) */
+function assertMayAsk(c: HrTargetCtx, v: HrViewer, p: AdjustPersonFacts): void {
+  if (!isPerson(c.actor)) return;
+  if (p.self) noRight(STOCK_TEXT.self);
+  // หน้าจอแสดงคลัง/สินค้าเฉพาะผู้อ่านคลังได้ ⇒ ชื่อสินค้าไม่หลุดจากการลอง id
+  if (asked(c).itemId && !canReadInventory(memberOfViewer(v))) noRight(STOCK_TEXT.invAccess);
+  if (asked(c).takeStock && !canTakeStock(v)) noRight(STOCK_TEXT.invAccess);
+}
+/** ผู้กระทำเห็นยอดที่คิดจากต้นทุนไหม (ระบุยอดเอง = ไม่ใช่ความลับ) */
+const seesAmount = (c: HrTargetCtx, v: HrViewer, p: AdjustPersonFacts): boolean => asked(c).amountSatang !== undefined || (canSeeStockCharges(v) && p.payView);
+const COST_BASED: ReadonlySet<string> = new Set([STOCK_TEXT.amount, STOCK_TEXT.noCost]);
+const HIDDEN_COST_TH = "ใช้ต้นทุนของสินค้านี้เป็นยอดหักไม่ได้ — ระบุยอดหักเอง หรือให้ผู้ดูแลเงินเดือนยื่นแทน";
 async function planOf(c: HrTargetCtx, v: HrViewer) {
+  const p = await adjustPersonAs(c.ctx, v, asked(c).employeeId);
+  must(p);
+  assertMayAsk(c, v, p);
   const r = await dry(c, v);
+  // เหตุที่มาจากต้นทุน (ไม่มีต้นทุน · เกินเพดาน) = ข้อความเดียวสำหรับคนที่ไม่เห็นยอด
+  if (!r.ok && COST_BASED.has(r.reason) && !seesAmount(c, v, p)) refuse("NOT_AVAILABLE", HIDDEN_COST_TH);
   if (!r.ok) stockRefused(r);
-  return r;
+  return { ...r, person: p };
 }
 /** ผู้ยื่นที่ไม่เห็นเงินเดือนต้องไม่รู้ยอดที่คิดจากต้นทุน — ไม่อยู่บนการ์ดและไม่อยู่ในข้อมูลของข้อเสนอ */
 const HIDDEN_AMOUNT = -1;
@@ -75,10 +96,7 @@ const create = defineHrOp({
       const v = await hrOpViewer(c.actor);
       const p = await adjustPersonAs(c.ctx, v, asked(c).employeeId);
       if (p.ok && isPerson(c.actor)) {
-        if (p.self) noRight(STOCK_TEXT.self);
-        // หน้าจอแสดงคลัง/สินค้าเฉพาะผู้อ่านคลังได้ ⇒ ชื่อสินค้าไม่หลุดจากการลอง id
-        if (asked(c).itemId && !canReadInventory(memberOfViewer(v))) noRight(STOCK_TEXT.invAccess);
-        if (asked(c).takeStock && !canTakeStock(v)) noRight(STOCK_TEXT.invAccess);
+        assertMayAsk(c, v, p);
         const r = await dry(c, v);
         if (!r.ok && NO_RIGHT.has(r.reason)) noRight(r.reason);
         if (!r.ok && r.reason === STOCK_TEXT.noAccess) return { ok: false };
@@ -88,10 +106,9 @@ const create = defineHrOp({
     card: async (_i, c) => {
       const i = asked(c);
       const v = await hrOpViewer(c.actor);
-      const p = await adjustPersonAs(c.ctx, v, i.employeeId);
-      must(p);
       const plan = await planOf(c, v);
-      const sees = canSeeStockCharges(v) && p.payView;
+      const p = plan.person;
+      const sees = seesAmount(c, v, p);
       const amount = i.amountSatang !== undefined ? bahtTh(i.amountSatang) : sees ? `${bahtTh(plan.amountSatang)} (${i.qty} × ต้นทุน ${bahtTh(plan.unitCostSatang)})` : "จำนวน × ต้นทุนสินค้า — ผู้ดูแลเงินเดือนจะเห็นยอด";
       const lines: HrCardLine[] = [
         line("employeeId", "พนักงาน", personTh(p)),
@@ -105,17 +122,17 @@ const create = defineHrOp({
         info("ผู้กดยืนยันเป็นผู้รับรองว่ามีหนังสือยินยอมฉบับนี้จริง — ถ้ายังไม่ได้เซ็น อย่ายืนยัน"),
         info("หลังยืนยันยังเป็น รออนุมัติ — ยังไม่หักเงินจนกว่าผู้อนุมัติรายการเงินเดือนจะอนุมัติ"),
         info(CONSENT_LAW_TH),
+        info("หนังสือยินยอมที่บันทึกนี้ปลดเพดานตามกฎหมาย 10% ต่อประเภท และ 20% รวม — ระบบจะใช้เพดานของร้านแทน (เครื่องคิดรุ่น 1 ไม่มีเพดาน)"),
       ];
       return lines;
     },
     basis: async (c) => {
       const v = await hrOpViewer(c.actor);
-      const [p, plan] = [await adjustPersonAs(c.ctx, v, asked(c).employeeId), await planOf(c, v)];
-      const shown = asked(c).amountSatang !== undefined || (canSeeStockCharges(v) && p.ok && p.payView);
-      return { amountSatang: shown ? plan.amountSatang : HIDDEN_AMOUNT, periodKey: plan.periodKey };
+      const plan = await planOf(c, v);
+      return { amountSatang: seesAmount(c, v, plan.person) ? plan.amountSatang : HIDDEN_AMOUNT, periodKey: plan.periodKey };
     },
     expect: ["amountSatang", "periodKey"],
-    doneTh: "ยื่นรายการหักแล้ว — รอผู้อนุมัติรายการเงินเดือน",
+    doneTh: (d) => { const p = (d as { period?: string }).period; return `ยื่นรายการหักแล้ว${p ? ` — เข้างวด ${p}` : ""} · รอผู้อนุมัติรายการเงินเดือน`; }, // งวดจริงที่เขียน (รอบใหม่แทรกหลังตัดสต็อก = ต่างจากการ์ดได้)
   },
   input: z
     .object({
@@ -128,7 +145,7 @@ const create = defineHrOp({
       amountSatang: z.number().int().min(1).max(STOCK_MAX_SATANG).optional().describe("Amount to take from pay, in satang (max 50,000 baht). Leave out to use qty x item cost."),
       description: z.string().trim().min(1).max(120).optional().describe("What happened. Required without itemId."),
       signedConsentOnFile: z.boolean().describe("true only when the user told you the employee has signed the consent letter. false is refused."),
-      consentRef: z.string().trim().max(80).describe("Number or place of the signed consent letter."),
+      consentRef: z.string().trim().max(80).refine(cardExact, CARD_EXACT_MSG).describe("Number or place of the signed consent letter."),
       consentSignedOn: HR_DAY.describe("Day the employee signed it, YYYY-MM-DD."),
     })
     .strict()
@@ -138,8 +155,13 @@ const create = defineHrOp({
   auditTarget: ({ data }) => chargeTarget(data),
   async handler({ actor, input, idempotencyKey }) {
     const e = hrExpected<{ amountSatang: number; periodKey: string }>(actor);
-    const r = await requestStockCharge(ctxOf(actor), await hrOpViewer(actor), argsOf(input, `api-${idempotencyKey ?? randomUUID()}`), { expect: { periodKey: e.periodKey, ...(e.amountSatang === HIDDEN_AMOUNT ? {} : { amountSatang: e.amountSatang }) } });
-    if (!r.ok) stockRefused(r);
+    const viewer = await hrOpViewer(actor);
+    const args = argsOf(input, `api-${idempotencyKey ?? randomUUID()}`);
+    const file = () => requestStockCharge(ctxOf(actor), viewer, args, { expect: { periodKey: e.periodKey, ...(e.amountSatang === HIDDEN_AMOUNT ? {} : { amountSatang: e.amountSatang }) } });
+    const first = await file();
+    // ข้อเสนอกดซ้ำไม่ได้ และคีย์นี้ไม่มีใครส่งได้อีก ⇒ ล้มกลางทาง = ลองต่อด้วยคีย์เดิมหนึ่งครั้ง (บริการทำต่อจากแถวจอง ไม่ตัดสต็อกซ้ำ)
+    const r = !first.ok && first.reason === STOCK_TEXT.failed ? await file() : first;
+    if (!r.ok) stockRefused({ ...r, left: r.left ?? (first.ok ? undefined : first.left) });
     return serializeStockRequested(r);
   },
 });
@@ -175,15 +197,26 @@ const EFFECT_TH: Readonly<Record<StockWithdrawEffect, (f: StockChargeFacts) => s
   REJECTED: () => "ปิดคำขอที่ยังรออนุมัติ — ไม่หักเงิน",
   CANCELLED: () => "ยกเลิกรายการที่อนุมัติแล้วแต่ยังไม่เข้ารอบ — ไม่หักเงิน",
   DRAFT_BOUND: (f) => `เอาออกจากรอบร่างงวด ${f.runPeriodKey} และคำนวณรอบร่างใหม่ทันที — ยอดสุทธิของคนนี้เพิ่มตามยอดหัก`,
+  // ยอดเต็ม = ที่บริการบันทึก · หักจริงกับส่วนที่ยกไปแยกบอกใน trailLines
   RUN_LOCKED: (f) => `รอบงวด ${f.runPeriodKey} อนุมัติหรือจ่ายแล้ว จึงไม่แก้เงินเดือน — บันทึกว่าร้านค้างคืนพนักงาน ${bahtTh(f.amountSatang)} ให้คืนนอกเงินเดือน แล้วบันทึกว่าคืนแล้ว`,
   RESUME: () => "การถอนก่อนหน้านี้ค้างกลางทาง — ทำต่อให้จบ",
 };
+/** รอบรุ่น 2 หักได้ไม่ครบเพราะติดเพดาน ⇒ ยอดค้างคืนที่บันทึกคือยอดเต็ม ทั้งที่หักจริงแค่บางส่วน (HRAPI-78 · F1) */
+function trailLines(f: StockChargeFacts): HrCardLine[] {
+  const t = f.trail;
+  if (!t || t.restSatang <= 0) return [];
+  const rest = t.carry
+    ? `อีก ${bahtTh(t.restSatang)} ยกไปงวด ${t.carry.periodKey} (${t.carry.runStatus === "PAID" || t.carry.runStatus === "APPROVED" ? "เข้ารอบแล้ว" : "รอหัก"}) — การถอนนี้ไม่หยุดส่วนที่ยกไป พนักงานยังถูกหักต่อ ยอดค้างคืนจึงเป็นยอดเต็ม`
+    : `อีก ${bahtTh(t.restSatang)} ไม่ได้หักและไม่มีงวดถัดไปให้หัก — ยอดค้างคืนที่ระบบบันทึกเกินที่หักจริง คืนจริงไม่ควรเกิน ${bahtTh(t.takenSatang)}`;
+  return [info(`หักจริงในรอบนั้น ${bahtTh(t.takenSatang)} จาก ${bahtTh(f.amountSatang)} (ติดเพดานหัก) · ${rest}`)];
+}
+const trailBasis = (f: StockChargeFacts) => ({ taken: f.trail?.takenSatang ?? -1, carry: f.trail?.carry ? `${f.trail.carry.periodKey}|${f.trail.carry.runStatus ?? ""}` : "" });
 const DONE_TH: Readonly<Record<string, string>> = { REJECTED: "ถอนคำขอแล้ว — ไม่หักเงิน", CANCELLED: "ยกเลิกรายการหักแล้ว — ไม่หักเงิน", REFUND_OWED: "บันทึกยอดค้างคืนพนักงานแล้ว — คืนนอกเงินเดือน แล้วบันทึกว่าคืนแล้ว", NOOP: "บันทึกว่าถอนแล้ว — รายการหักถูกปิดไปก่อนหน้านี้" };
 const withdrawDone = (d: unknown): string => DONE_TH[(d as { outcome?: string }).outcome ?? ""] ?? "ถอนรายการแล้ว";
-const assertWithdrawable = (f: StockChargeFacts): StockWithdrawEffect => f.effect ?? (f.status === "CANCELLING" ? refuse("IN_PROGRESS", "รายการนี้กำลังถูกถอนอยู่ — รอสักครู่แล้วลองใหม่") : refuse("ALREADY_WITHDRAWN", STOCK_TEXT.withdrawn));
+const assertWithdrawable = (f: StockChargeFacts): StockWithdrawEffect => (f.effect === "RUN_LOCKED" && f.refundFiled ? refuse("REFUND_FILED", STOCK_TEXT.refundFiled) : f.effect) ?? (f.status === "CANCELLING" ? refuse("IN_PROGRESS", "รายการนี้กำลังถูกถอนอยู่ — รอสักครู่แล้วลองใหม่") : refuse("ALREADY_WITHDRAWN", STOCK_TEXT.withdrawn));
 const withdrawBasis = async (c: HrTargetCtx) => {
   const f = await chargeOf(c);
-  return { amountSatang: f.amountSatang, effect: assertWithdrawable(f), status: f.status, run: f.runPeriodKey ?? "" };
+  return { amountSatang: f.amountSatang, effect: assertWithdrawable(f), status: f.status, run: f.runPeriodKey ?? "", draftV2: f.draftV2, ...trailBasis(f) };
 };
 const WITHDRAW_INPUT = z.object({ reason: z.string().trim().max(120).optional().describe("Optional reason, kept with the charge.") }).strict();
 async function doWithdraw(actor: Parameters<typeof hrExpected>[0], chargeId: string, reason: string | undefined, money: boolean) {
@@ -211,7 +244,7 @@ const withdraw = defineHrOp({
     card: async (i, c) => {
       const f = await chargeOf(c);
       const effect = assertWithdrawable(f);
-      return [...chargeLines(f, true), info(`หลังยืนยัน: ${EFFECT_TH[effect](f)}`), ...(f.takeStock ? [info("ของที่ตัดสต็อกไปแล้วไม่ถูกคืนเข้าคลัง")] : []), ...(i.reason === undefined ? [] : [privateLine("reason", "เหตุผล", i.reason)])];
+      return [...chargeLines(f, true), info(`หลังยืนยัน: ${EFFECT_TH[effect](f)}`), ...(effect === "RUN_LOCKED" ? trailLines(f) : []), ...(effect === "DRAFT_BOUND" && f.draftV2 ? [info(DRAFT_V2_TH)] : []), ...(f.takeStock ? [info("ของที่ตัดสต็อกไปแล้วไม่ถูกคืนเข้าคลัง")] : []), ...(i.reason === undefined ? [] : [privateLine("reason", "เหตุผล", i.reason)])];
     },
     basis: withdrawBasis,
     expect: ["amountSatang", "effect"],
@@ -283,15 +316,19 @@ const repaid = defineHrOp({
       return [
         ...chargeLines(f, false),
         info(`ยอดที่บันทึกว่าคืนแล้ว: ${bahtTh(owed)} (คืนนอกเงินเดือน ไม่ใช่เงินได้)`),
+        // หน้าจอมีป้ายแดงเรื่องนี้ (stock-charge-ui returnedAfterReversal)
+        ...(f.returnedAfterReversal ? [info(`ระวัง: รอบที่หักเงินก้อนนี้ถูกกลับรายการแล้ว และรายการหัก${f.runPeriodKey ? `เข้ารอบงวด ${f.runPeriodKey} อีกครั้ง` : "กลับไปรอเข้ารอบจ่ายถัดไป"} — พนักงานจะถูกหักอีก ตรวจก่อนบันทึกว่าคืนแล้ว`)] : []),
+        ...(f.refundFiled ? [info("ระวัง: มีการคืนเงินรายการนี้ผ่านเงินเดือนด้วย — ตรวจว่าไม่ได้คืนเงินก้อนเดียวกันสองครั้ง")] : []),
+        ...trailLines(f),
         line("proofRef", "หลักฐานการคืนเงิน", i.proofRef),
         info("ระบบไม่ได้โอนเงินให้ — ยืนยันเมื่อคืนเงินพนักงานจริงแล้วเท่านั้น · แก้กลับไม่ได้"),
       ];
     },
-    basis: async (c) => { const f = await chargeOf(c); return { owedSatang: owedOf(f), status: f.status }; },
+    basis: async (c) => { const f = await chargeOf(c); return { owedSatang: owedOf(f), status: f.status, returned: f.returnedAfterReversal, run: f.runPeriodKey ?? "", refundFiled: f.refundFiled, ...trailBasis(f) }; },
     expect: ["owedSatang"],
     doneTh: "บันทึกการคืนเงินแล้ว",
   },
-  input: z.object({ proofRef: z.string().trim().min(1).max(80).describe("Number or place of the proof of payment, e.g. a transfer slip number.") }).strict(),
+  input: z.object({ proofRef: z.string().trim().min(1).max(80).refine(cardExact, CARD_EXACT_MSG).describe("Number or place of the proof of payment, e.g. a transfer slip number.") }).strict(),
   async handler({ actor, params, input }) {
     const e = hrExpected<{ owedSatang: number }>(actor);
     const chargeId = params.chargeId ?? "";

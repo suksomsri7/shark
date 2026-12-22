@@ -14,7 +14,7 @@ import { ctxOf } from "../read-scope";
 import { serializeOpeningBulk, serializeOpeningSaved } from "../serialize-adjust";
 import type { OpeningFail, OpeningRowDto } from "../../payroll-opening";
 import { OPENING_TEXT, type OpeningInput } from "../../payroll-opening-rules";
-import { selfEmployeeIdOf } from "../../adjustment-facts-gated";
+import { annualFilingMadeAs, selfEmployeeIdOf } from "../../adjustment-facts-gated";
 
 // โหลดตอนเรียก: payroll-opening.ts ลาก filings → `@/lib/env` (ทะเบียนนี้ถูกทะเบียน AI โหลดในโหมดไร้ env — fitness F10)
 const svc = () => import("../../payroll-opening");
@@ -55,6 +55,12 @@ const downstream = (taxYear: number): HrCardLine[] => [
   info(`มีผลกับปีภาษี ${taxYear + 543}: ภาษีหัก ณ ที่จ่ายของรอบที่ยังไม่อนุมัติ (เครื่องคิดรุ่น 2) · ภ.ง.ด.1ก และหนังสือรับรอง 50 ทวิ ทั้งปี · ยอดสะสมในสลิปรายปี`),
   info("รอบที่อนุมัติหรือจ่ายแล้วไม่เปลี่ยน · รอบร่างของปีนี้ต้องคำนวณใหม่ก่อนอนุมัติ"),
 ];
+/** สร้างไฟล์ ภ.ง.ด.1ก ของปีนั้นไปแล้ว — ไฟล์เดิมไม่เปลี่ยนตาม ต้องสร้างและยื่นเพิ่มเติมเอง (HRAPI-78 · N8) */
+const filedLines = async (c: HrTargetCtx, taxYear: number): Promise<HrCardLine[]> =>
+  (await annualFilingMadeAs(c.ctx, await hrOpViewer(c.actor), taxYear)) ? [info(`ระวัง: สร้างไฟล์ ภ.ง.ด.1ก ปีภาษี ${taxYear + 543} ไปแล้ว — ไฟล์นั้นไม่เปลี่ยนตาม ถ้ายื่นไปแล้วต้องสร้างไฟล์ใหม่และยื่นเพิ่มเติม`)] : [];
+const SAME_TH = "เท่ากับยอดที่บันทึกไว้แล้ว — ไม่มีอะไรต้องบันทึก";
+/** ค่าเท่าเดิมทุกช่อง = ไม่สร้างรุ่นใหม่ (กติกาเดียวกับหลายคน · N9) */
+const assertChanged = (row: OpeningRowDto, next: OpeningInput): void => { if (same(row, next)) throw hrUnprocessable(SAME_TH); };
 /** ผู้กดที่ไม่ใช่เจ้าของร้าน แก้ยอดของแถวตัวเองไม่ได้ — ตรวจก่อนจอง ⇒ ข้อเสนอคงอยู่ให้คนอื่นกด */
 async function assertNotOwn(c: HrTargetCtx, v: HrViewer, ids: readonly string[]): Promise<void> {
   if (!isPerson(c.actor) || v.role === "OWNER") return;
@@ -105,7 +111,8 @@ const put = defineHrOp({
     card: async (i, c) => {
       const row = rowOf(await rowsOf(c, Number(i.taxYear)), c.params.employeeId ?? "");
       const next = figuresOf(i);
-      return [...oneLines(row, next, true), ...warnLine(await dryOne(c, next, REV(row))), ...downstream(Number(i.taxYear))];
+      assertChanged(row, next);
+      return [...oneLines(row, next, true), ...warnLine(await dryOne(c, next, REV(row))), ...(await filedLines(c, Number(i.taxYear))), ...downstream(Number(i.taxYear))];
     },
     basis: oneBasis((c) => figuresOf(c.input)),
     expect: ["rev"],
@@ -137,8 +144,9 @@ const none = defineHrOp({
       const taxYear = Number(i.taxYear);
       const row = rowOf(await rowsOf(c, taxYear), c.params.employeeId ?? "");
       const next = zeroOf(taxYear, row.startDay);
+      assertChanged(row, next);
       await dryOne(c, next, REV(row));
-      return [info("บันทึกยอดศูนย์: พนักงานคนนี้ไม่มีรายได้จากร้านนี้ในปีนี้ก่อนใช้ระบบ"), ...oneLines(row, next, false), ...downstream(taxYear)];
+      return [info("บันทึกยอดศูนย์: พนักงานคนนี้ไม่มีรายได้จากร้านนี้ในปีนี้ก่อนใช้ระบบ"), ...oneLines(row, next, false), ...(await filedLines(c, taxYear)), ...downstream(taxYear)];
     },
     basis: oneBasis((c, row) => zeroOf(Number(c.input.taxYear), row.startDay)),
     expect: ["rev", "asOfDay"],
@@ -213,6 +221,7 @@ const putBulk = defineHrOp({
           if (same(row, r)) return line("rows", row.name, `${figTh(r)} (เท่าเดิม ไม่บันทึกซ้ำ)`);
           return line("rows", row.name, `${row.opening ? `${figTh(row.opening)} → ` : "ใหม่ "}${figTh(r)}${high.has(r.employeeId) ? " (ระวัง ปสส. เกินเพดาน)" : ""}`);
         }),
+        ...(await filedLines(c, Number(i.taxYear))),
         ...downstream(Number(i.taxYear)),
       ];
     },

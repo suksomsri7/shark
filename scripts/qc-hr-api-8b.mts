@@ -2,9 +2,11 @@
 // Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 SHARK_AI_MOCK=1 pnpm exec tsx scripts/qc-hr-api-8b.mts
 import { randomUUID } from "node:crypto";
 import { type Any, type Base, type Sev, type Who, errText, failedKeys, makeRegistry, qc4Env } from "./qc-hr-lib.mjs";
-import { bahtOf, boot, fd, J, leaks, NORMAL_RISK, NOW, PAY_SCOPES, type Sys, WRITES, YEAR } from "./qc-hr-api-8-lib.mjs";
+import { bahtOf, boot, fd, J, leaks, nextP, NORMAL_RISK, NOW, PAY_SCOPES, type Sys, WRITES, YEAR } from "./qc-hr-api-8-lib.mjs";
 
 const SUITE = "qc-hr-api-8b";
+/** n months from now — ORACLE-EDIT (HRAPI-78): periods more than 12 months away are refused (F5) */
+const Q = (n: number): string => nextP(NOW.slice(0, 7), n);
 const CHECKS = `
 G1|C|[rest] a key holding every payroll scope: direct REST ⇒ 403 human_confirmation_required naming the tool on all 13 writes, nothing written
 G2|C|[db] legacy keys (read, leave, payslip) ⇒ 403 on REST and refused as tool on all 13 writes
@@ -51,8 +53,8 @@ type Fix = { s: Sys; args: Record<string, Any>; rows: Record<string, string> };
 /** one row per state so that every op has something it can act on */
 async function fixtures(s: Sys): Promise<Fix> {
   const ctx = { tenantId: TA, systemId: s.id };
-  const P1 = "2032-03";
-  const paid = await X.rawRun(s, "2032-02", "PAID", 2);
+  const P1 = Q(2);
+  const paid = await X.rawRun(s, Q(1), "PAID", 2);
   const paidItem = { addSatang: 0, deductSatang: 0, grossSatang: 1_000_000, ssoBaseSatang: 0, ssoEmployeeSatang: 0, ssoEmployerSatang: 0, whtSatang: 0, netSatang: 1_000_000, snapshotJson: {} };
   await P.hrPayrollItem.create({ data: { tenantId: TA, systemId: s.id, runId: paid, employeeId: s.emp.E1, ...paidItem } });
   const charge = async (who: Who, amt: number): Promise<{ id: string; adj: string }> => {
@@ -61,10 +63,10 @@ async function fixtures(s: Sys): Promise<Fix> {
     return { id: r.chargeId, adj: r.adjustmentId };
   };
   const [c1, c2, c3] = [await charge(W.owner2, 40_100), await charge(W.req, 40_200), await charge(W.owner2, 40_300)];
-  await P.hrPayAdjustment.update({ where: { id: c3.adj }, data: { status: "APPROVED", runId: paid, periodKey: "2032-02" } });
+  await P.hrPayAdjustment.update({ where: { id: c3.adj }, data: { status: "APPROVED", runId: paid, periodKey: Q(1) } });
   const w = await M.ST.withdrawStockCharge(ctx, X.own(W.owner), c3.id);
   if (!w.ok) throw new Error(w.reason);
-  const rows = { pend: await X.adjust(s, "E1", P1, "DEDUCTION", 30_100), stranded: await X.adjust(s, "E1", "2032-02", "BONUS", 30_200, { status: "APPROVED" }), claim: await X.adjust(s, "E1", "2032-02", "DEDUCTION", 30_300, { status: "APPROVED", runId: paid }), charge: c1.id, mine: c2.id, owed: c3.id, paid };
+  const rows = { pend: await X.adjust(s, "E1", P1, "DEDUCTION", 30_100), stranded: await X.adjust(s, "E1", Q(1), "BONUS", 30_200, { status: "APPROVED" }), claim: await X.adjust(s, "E1", Q(1), "DEDUCTION", 30_300, { status: "APPROVED", runId: paid }), charge: c1.id, mine: c2.id, owed: c3.id, paid };
   const adj = { adjustmentId: rows.pend };
   return {
     s, rows,
@@ -186,7 +188,7 @@ async function self(s: Sys): Promise<void> {
     "openingYtd.put": () => () => A.saveOpeningYtdOneAction(e, form(s, { taxYear: YEAR, ...row })), "openingYtd.none": () => () => A.zeroOpeningYtdOneAction(e, form(s, { taxYear: YEAR, ...row })), "openingYtd.putBulk": () => () => A.saveOpeningYtdBulkAction(form(s, { taxYear: YEAR, emp: [e], ...row })),
     "stockCharges.create": () => () => A.requestStockChargeAction(form(s, { requestKey: randomUUID(), employeeId: e, kind: "DAMAGE", description: "ก", amountBaht: "1", consent: "on", consentRef: "ย", consentAt: NOW })),
   };
-  const P1 = "2032-06";
+  const P1 = Q(5);
   const filed = await X.adjust(s, "E1", P1, "BONUS", 1_000, { requestedById: w.id });
   await mustRefuse("approve own request", "payAdjustments.approve", { adjustmentId: filed });
   await mustRefuse("reject own request", "payAdjustments.reject", { adjustmentId: filed });
@@ -195,7 +197,7 @@ async function self(s: Sys): Promise<void> {
   await mustRefuse("approve own pay", "payAdjustments.approve", { adjustmentId: ownPlus });
   await mustRefuse("reject own deduction", "payAdjustments.reject", { adjustmentId: ownMinus });
   await mustRefuse("delete own deduction", "payAdjustments.delete", { adjustmentId: ownMinus });
-  await mustRefuse("move own", "payAdjustments.move", { adjustmentId: await X.adjust(s, "ES", "2032-02", "BONUS", 1_300) });
+  await mustRefuse("move own", "payAdjustments.move", { adjustmentId: await X.adjust(s, "ES", Q(1), "BONUS", 1_300) });
   await mustRefuse("own opening", "openingYtd.put", { employeeId: e, taxYear: YEAR, ...FIG });
   await mustRefuse("own opening none", "openingYtd.none", { employeeId: e, taxYear: YEAR });
   await mustRefuse("own opening bulk", "openingYtd.putBulk", { taxYear: YEAR, rows: [{ employeeId: e, ...FIG }] });
@@ -222,22 +224,22 @@ async function stale(s: Sys): Promise<void> {
     if (r.ok || (await status(pid)) !== "FAILED" || (await X.raw(s)) !== before) bad.push(`${label}: ${JSON.stringify(r)} ${await status(pid)}`);
     return pid;
   };
-  const adj = (o: Any = {}, kind = "BONUS", p = "2033-01") => X.adjust(s, "E1", p, kind, 2_000, o);
+  const adj = (o: Any = {}, kind = "BONUS", p = Q(9)) => X.adjust(s, "E1", p, kind, 2_000, o);
   const amount = (id: string) => () => P.hrPayAdjustment.update({ where: { id }, data: { amountSatang: 2_001 } });
   for (const id of ["approve", "reject", "delete"]) { const x = await adj(); await after(`${id} amount`, `payAdjustments.${id}`, { adjustmentId: x }, amount(x)); }
   // only the card basis can see this one: the consent the card showed is no longer on record
   { const x = await adj({ consentAt: new Date() }, "DEDUCTION"); await after("consent gone", "payAdjustments.approve", { adjustmentId: x }, () => P.hrPayAdjustment.update({ where: { id: x }, data: { consentAt: null } })); }
-  { const x = await adj({}, "BONUS", "2033-03"); await after("approve lands", "payAdjustments.approve", { adjustmentId: x }, () => X.rawRun(s, "2033-03", "DRAFT")); }
-  { const x = await adj({ status: "APPROVED" }, "BONUS", "2033-03"); await after("move lands", "payAdjustments.move", { adjustmentId: x }, () => X.rawRun(s, "2033-04", "DRAFT")); }
-  const claim = async () => adj({ status: "APPROVED", runId: (await P.hrPayrollRun.findFirst({ where: { systemId: s.id, periodKey: "2032-02" } })).id }, "DEDUCTION", "2032-02");
+  { const x = await adj({}, "BONUS", Q(10)); await after("approve lands", "payAdjustments.approve", { adjustmentId: x }, () => X.rawRun(s, Q(10), "DRAFT")); }
+  { const x = await adj({ status: "APPROVED" }, "BONUS", Q(10)); await after("move lands", "payAdjustments.move", { adjustmentId: x }, () => X.rawRun(s, Q(11), "DRAFT")); }
+  const claim = async () => adj({ status: "APPROVED", runId: (await P.hrPayrollRun.findFirst({ where: { systemId: s.id, periodKey: Q(1) } })).id }, "DEDUCTION", Q(1));
   const claims = [await claim(), await claim()];
-  await after("give back left", "payAdjustments.giveBack", { adjustmentId: claims[0], amountSatang: 500, period: "2032-05" }, () => M.PAY.giveBackClaim(ctx, { userId: W.owner.id }, { claimId: claims[0], amountSatang: 100, periodKey: "2032-05" }));
+  await after("give back left", "payAdjustments.giveBack", { adjustmentId: claims[0], amountSatang: 500, period: Q(4) }, () => M.PAY.giveBackClaim(ctx, { userId: W.owner.id }, { claimId: claims[0], amountSatang: 100, periodKey: Q(4) }));
   const take = { employeeId: s.emp.E1, kind: "ISSUE", inventorySystemId: s.inv, itemId: s.item, qty: 2, takeStock: true, ...consent };
   await after("item cost", "stockCharges.create", take, () => P.invItem.update({ where: { id: s.item }, data: { costSatang: 12_346 } }));
   const charge = async (): Promise<Any> => M.ST.requestStockCharge(ctx, own, { requestKey: randomUUID(), employeeId: s.emp.E1, kind: "DAMAGE", amountSatang: 900, description: "ก", consent: { confirmed: true, ref: "ย", at: NOW } });
   const c1 = await charge();
   await after("withdraw effect", "stockCharges.withdraw", { chargeId: c1.chargeId }, () => P.hrPayAdjustment.update({ where: { id: c1.adjustmentId }, data: { status: "APPROVED" } }));
-  const owedCharge = async (): Promise<string> => { const c = await charge(); await P.hrPayAdjustment.update({ where: { id: c.adjustmentId }, data: { status: "APPROVED", runId: (await P.hrPayrollRun.findFirst({ where: { systemId: s.id, periodKey: "2032-02" } })).id } }); await M.ST.withdrawStockCharge(ctx, own, c.chargeId); return c.chargeId; };
+  const owedCharge = async (): Promise<string> => { const c = await charge(); await P.hrPayAdjustment.update({ where: { id: c.adjustmentId }, data: { status: "APPROVED", runId: (await P.hrPayrollRun.findFirst({ where: { systemId: s.id, periodKey: Q(1) } })).id } }); await M.ST.withdrawStockCharge(ctx, own, c.chargeId); return c.chargeId; };
   const o1 = await owedCharge();
   await after("owed", "stockCharges.repaid", { chargeId: o1, proofRef: "S" }, () => P.hrStockCharge.update({ where: { id: o1 }, data: { amountSatang: 901, refundOwedSatang: 901 } }));
   const save = (k: string, rev: number | null, inc = 1_000) => M.OP.saveOpeningYtd(ctx, own, { employeeId: s.emp[k], taxYear: YEAR, ...FIG, incomeSatang: inc, expectRev: rev });
@@ -254,21 +256,21 @@ async function stale(s: Sys): Promise<void> {
   // ── inside the service ──
   bad.length = 0;
   const x = await adj();
-  const st = await adj({ status: "APPROVED" }, "BONUS", "2033-03");
-  const good = { status: "PENDING", amountSatang: 2_000, periodKey: "2033-01", runId: null, landsIn: "2033-01" };
+  const st = await adj({ status: "APPROVED" }, "BONUS", Q(10));
+  const good = { status: "PENDING", amountSatang: 2_000, periodKey: Q(9), runId: null, landsIn: Q(9) };
   const c2 = await charge();
   const o2 = await owedCharge();
   const before = await X.raw(s);
   const refusedAs = async (label: string, code: RegExp, r: Any) => { if (r.ok !== false || !code.test(`${r.code ?? ""} ${r.reason}`) || (await X.raw(s)) !== before) bad.push(`${label}: ${JSON.stringify(r)}`); };
   const G = M.PG;
-  for (const [n, e] of [["amount", { ...good, amountSatang: 1 }], ["period", { ...good, periodKey: "2033-02" }], ["status", { ...good, status: "APPROVED" }], ["lands", { ...good, landsIn: "2033-02" }]] as const) {
+  for (const [n, e] of [["amount", { ...good, amountSatang: 1 }], ["period", { ...good, periodKey: Q(3) }], ["status", { ...good, status: "APPROVED" }], ["lands", { ...good, landsIn: Q(3) }]] as const) {
     await refusedAs(`approve ${n}`, /STALE/, await G.decidePayAdjustmentAs(ctx, own, { adjustmentId: x, status: "APPROVED" }, { expect: e }));
     if (n !== "lands") for (const [f, r] of [["reject", () => G.decidePayAdjustmentAs(ctx, own, { adjustmentId: x, status: "REJECTED" }, { expect: e })], ["delete", () => G.cancelPayAdjustmentAs(ctx, own, { adjustmentId: x }, { expect: e })]] as const) await refusedAs(`${f} ${n}`, /STALE/, await r());
   }
-  const stGood = { status: "APPROVED", amountSatang: 2_000, periodKey: "2033-03", runId: null, landsIn: "2033-05" };
-  for (const e of [{ ...stGood, amountSatang: 1 }, { ...stGood, landsIn: "2033-04" }, { ...stGood, status: "PENDING" }]) await refusedAs("move", /STALE/, await G.moveStrandedPayAdjustmentAs(ctx, own, { adjustmentId: st }, { expect: e }));
-  await refusedAs("file amount", /STALE/, await G.requestPayAdjustmentAs(ctx, own, { employeeId: s.emp.E1, periodKey: "2033-01", kind: "BONUS", amountSatang: 5 }, { expectAmountSatang: 6 }));
-  await refusedAs("give back", /STALE/, await M.PAY.giveBackClaim(ctx, { userId: W.owner.id }, { claimId: claims[1], amountSatang: 1, periodKey: "2032-05" }, { expect: { remainingSatang: 1_999 } }));
+  const stGood = { status: "APPROVED", amountSatang: 2_000, periodKey: Q(10), runId: null, landsIn: Q(12) };
+  for (const e of [{ ...stGood, amountSatang: 1 }, { ...stGood, landsIn: Q(11) }, { ...stGood, status: "PENDING" }]) await refusedAs("move", /STALE/, await G.moveStrandedPayAdjustmentAs(ctx, own, { adjustmentId: st }, { expect: e }));
+  await refusedAs("file amount", /STALE/, await G.requestPayAdjustmentAs(ctx, own, { employeeId: s.emp.E1, periodKey: Q(9), kind: "BONUS", amountSatang: 5 }, { expectAmountSatang: 6 }));
+  await refusedAs("give back", /STALE/, await M.PAY.giveBackClaim(ctx, { userId: W.owner.id }, { claimId: claims[1], amountSatang: 1, periodKey: Q(4) }, { expect: { remainingSatang: 1_999 } }));
   const CH = /เปลี่ยนไปแล้ว/;
   await refusedAs("stock amount", CH, await M.ST.requestStockCharge(ctx, own, { requestKey: randomUUID(), employeeId: s.emp.E1, kind: "DAMAGE", amountSatang: 5, description: "ก", consent: { confirmed: true, ref: "ย", at: NOW } }, { expect: { amountSatang: 6, periodKey: NOW.slice(0, 7) } }));
   for (const e of [{ amountSatang: 900, effect: "CANCELLED" }, { amountSatang: 901, effect: "REJECTED" }, { amountSatang: 900, effect: "RESUME" }]) await refusedAs("withdraw", CH, await M.ST.withdrawStockCharge(ctx, own, c2.chargeId, { expect: e }));
@@ -279,9 +281,9 @@ async function stale(s: Sys): Promise<void> {
   // ── the handler hands the card's figures over ──
   bad.length = 0;
   const wrong: Record<string, [Any, Any, Any]> = {
-    "payAdjustments.create": [{}, { employeeId: s.emp.E1, period: "2033-01", kind: "BONUS", amountSatang: 5 }, { amountSatang: 6 }],
-    "payAdjustments.approve": [{ adjustmentId: x }, {}, { ...good, runId: "", landsIn: "2033-02" }], "payAdjustments.reject": [{ adjustmentId: x }, {}, { ...good, runId: "", amountSatang: 1 }], "payAdjustments.delete": [{ adjustmentId: x }, {}, { ...good, runId: "", amountSatang: 1 }],
-    "payAdjustments.move": [{ adjustmentId: st }, {}, { ...stGood, runId: "", landsIn: "2033-04" }], "payAdjustments.giveBack": [{ adjustmentId: claims[1] }, { amountSatang: 1, period: "2032-05" }, { remainingSatang: 1 }],
+    "payAdjustments.create": [{}, { employeeId: s.emp.E1, period: Q(9), kind: "BONUS", amountSatang: 5 }, { amountSatang: 6 }],
+    "payAdjustments.approve": [{ adjustmentId: x }, {}, { ...good, runId: "", landsIn: Q(3) }], "payAdjustments.reject": [{ adjustmentId: x }, {}, { ...good, runId: "", amountSatang: 1 }], "payAdjustments.delete": [{ adjustmentId: x }, {}, { ...good, runId: "", amountSatang: 1 }],
+    "payAdjustments.move": [{ adjustmentId: st }, {}, { ...stGood, runId: "", landsIn: Q(11) }], "payAdjustments.giveBack": [{ adjustmentId: claims[1] }, { amountSatang: 1, period: Q(4) }, { remainingSatang: 1 }],
     "stockCharges.create": [{}, { employeeId: s.emp.E1, kind: "DAMAGE", amountSatang: 5, description: "ก", ...consent }, { amountSatang: 6, periodKey: NOW.slice(0, 7) }], "stockCharges.withdraw": [{ chargeId: c2.chargeId }, {}, { amountSatang: 901, effect: "REJECTED" }],
     "stockCharges.withdrawMine": [{ chargeId: c2.chargeId }, {}, { effect: "CANCELLED" }], "stockCharges.repaid": [{ chargeId: o2 }, { proofRef: "S" }, { owedSatang: 1 }],
     "openingYtd.put": [{ employeeId: s.emp.E2 }, { taxYear: YEAR, ...FIG }, { rev: 1 }], "openingYtd.none": [{ employeeId: s.emp.E2 }, { taxYear: YEAR }, { rev: 1, asOfDay: `${YEAR}-01-01` }], "openingYtd.putBulk": [{}, { taxYear: YEAR, rows: [{ employeeId: s.emp.E2, ...FIG }] }, { revs: JSON.stringify([[s.emp.E2, 1]]) }],
@@ -306,15 +308,15 @@ async function states(s: Sys, f: Fix): Promise<void> {
     const r = await X.tool(W.owner, nameOf(id), args, s.id);
     if (r.proposalId || !re.test(String(r.error)) || (await X.raw(s)) !== before) bad.push(`${label}: ${JSON.stringify(r)}`);
   };
-  const done = await X.adjust(s, "E1", "2034-01", "BONUS", 100, { status: "APPROVED" });
+  const done = await X.adjust(s, "E1", Q(6), "BONUS", 100, { status: "APPROVED" });
   await no("approve twice", "payAdjustments.approve", { adjustmentId: done }, /ALREADY_DECIDED/);
   await no("reject after approve", "payAdjustments.reject", { adjustmentId: done }, /ALREADY_DECIDED/);
   const inPaid = f.rows.claim!;
   await no("delete in paid run", "payAdjustments.delete", { adjustmentId: inPaid }, /RUN_LOCKED/);
   await no("move in run", "payAdjustments.move", { adjustmentId: inPaid }, /NOT_STRANDED/);
   await no("move not left behind", "payAdjustments.move", { adjustmentId: done }, /NOT_STRANDED/);
-  await no("file into closed period", "payAdjustments.create", { employeeId: s.emp.E1, period: "2032-02", kind: "BONUS", amountSatang: 100 }, /PERIOD_CLOSED/);
-  await no("give back pending", "payAdjustments.giveBack", { adjustmentId: done, amountSatang: 1, period: "2032-05" }, /NOT_DEDUCTED/);
+  await no("file into closed period", "payAdjustments.create", { employeeId: s.emp.E1, period: Q(1), kind: "BONUS", amountSatang: 100 }, /PERIOD_CLOSED/);
+  await no("give back pending", "payAdjustments.giveBack", { adjustmentId: done, amountSatang: 1, period: Q(4) }, /NOT_DEDUCTED/);
   await no("not owed", "stockCharges.repaid", { chargeId: f.rows.charge, proofRef: "S" }, /NOT_OWED/);
   const wd = await X.run(W.owner, s, nameOf("stockCharges.withdraw"), { chargeId: f.rows.charge });
   await no("withdraw twice", "stockCharges.withdraw", { chargeId: f.rows.charge }, /ALREADY_WITHDRAWN/);
@@ -328,12 +330,12 @@ async function states(s: Sys, f: Fix): Promise<void> {
   await P.hrPayrollItem.create({ data: { tenantId: TA, systemId: s.id, runId: run, employeeId: s.emp.E1, addSatang: 0, deductSatang: 0, grossSatang: 1, ssoBaseSatang: 0, ssoEmployeeSatang: 0, ssoEmployerSatang: 0, whtSatang: 0, netSatang: 1, snapshotJson: {} } });
   await no("run inside opening", "openingYtd.put", { employeeId: s.emp.E1, taxYear: YEAR, ...FIG }, /RUN_OVERLAP/);
   // decided by someone else after proposing: fails once, says why · a used proposal cannot run again
-  const late = await X.adjust(s, "E1", "2034-02", "BONUS", 100);
+  const late = await X.adjust(s, "E1", Q(7), "BONUS", 100);
   const pid = await propose(s, "payAdjustments.approve", { adjustmentId: late });
   await M.PG.decidePayAdjustmentAs(ctx, own, { adjustmentId: late, status: "REJECTED" });
   const r1 = await X.confirm(W.owner, pid);
-  const once = await X.adjust(s, "E1", "2034-02", "BONUS", 100);
-  const pid2 = await propose(s, "payAdjustments.create", { employeeId: s.emp.E1, period: "2034-02", kind: "BONUS", amountSatang: 123 });
+  const once = await X.adjust(s, "E1", Q(7), "BONUS", 100);
+  const pid2 = await propose(s, "payAdjustments.create", { employeeId: s.emp.E1, period: Q(7), kind: "BONUS", amountSatang: 123 });
   const [e1, e2] = [await X.confirm(W.owner, pid2), await X.confirm(W.owner, pid2)];
   const gone = await propose(s, "payAdjustments.approve", { adjustmentId: once });
   await P.hrPayAdjustment.delete({ where: { id: once } });
@@ -342,7 +344,7 @@ async function states(s: Sys, f: Fix): Promise<void> {
 
   let odd = 0;
   for (let i = 0; i < 4; i++) {
-    const x = await X.adjust(s, "E1", "2034-03", "BONUS", 100);
+    const x = await X.adjust(s, "E1", Q(8), "BONUS", 100);
     const [pa, pr] = [await propose(s, "payAdjustments.approve", { adjustmentId: x }), await propose(s, "payAdjustments.reject", { adjustmentId: x })];
     await X.confirm1(W.owner, pa);
     const rs = await Promise.all([X.confirm1(W.owner, pa, true), X.confirm1(W.owner, pr)]);
@@ -368,7 +370,7 @@ async function consentAndRooms(s: Sys, f: Fix): Promise<void> {
   const untouched = (await X.raw(s)) === before && (await proposals()) === n0;
   const by = await X.run(W.req, s, T, base);
   const row = await P.hrStockCharge.findFirst({ where: { systemId: s.id, requestedById: W.req.id, amountSatang: 100 } });
-  const orphan = await X.adjust(s, "E1", "2032-07", "DEDUCTION", 100, { sourceType: "INVENTORY_ISSUE", sourceRef: `hrstock:${randomUUID()}` });
+  const orphan = await X.adjust(s, "E1", Q(6), "DEDUCTION", 100, { sourceType: "INVENTORY_ISSUE", sourceRef: `hrstock:${randomUUID()}` });
   const orph = await X.tool(W.owner, nameOf("payAdjustments.approve"), { adjustmentId: orphan }, s.id);
   ck("N1", {
     refused: rs.slice(0, 4).every((r) => !r.proposalId && /หนังสือยินยอม/.test(String(r.error))) && !rs[4]!.proposalId, same: !scr.ok && scr.note === "s.consent" && untouched, by: by.ok && row?.consentRecordedById === W.req.id && by.card.includes("ผู้กดยืนยันเป็นผู้รับรอง"),
@@ -390,10 +392,10 @@ async function consentAndRooms(s: Sys, f: Fix): Promise<void> {
   await X.profile(s, "E1", 1_722_000);
   const item = { employeeId: s.emp.E1, kind: "ISSUE", inventorySystemId: s.inv, itemId: s.item, qty: 1, takeStock: false, ...consent };
   const kr = await X.run(W.reqInv, s, T, item);
-  const ot = await X.run(W.req, s, nameOf("payAdjustments.create"), { employeeId: s.emp.E1, period: "2032-08", kind: "OT", hours: 1 });
+  const ot = await X.run(W.req, s, nameOf("payAdjustments.create"), { employeeId: s.emp.E1, period: Q(7), kind: "OT", hours: 1 });
   const otAmt = (await P.hrPayAdjustment.findFirst({ where: { systemId: s.id, kind: "OT" }, orderBy: { createdAt: "desc" } }))?.amountSatang as number;
-  const offGrid = await X.tool(W.req, nameOf("payAdjustments.create"), { employeeId: s.emp.E1, period: "2032-08", kind: "OT", hours: 0.01 }, s.id);
-  const noProfile = await X.tool(W.req, nameOf("payAdjustments.create"), { employeeId: s.emp.E2, period: "2032-08", kind: "OT", hours: 1 }, s.id);
+  const offGrid = await X.tool(W.req, nameOf("payAdjustments.create"), { employeeId: s.emp.E1, period: Q(7), kind: "OT", hours: 0.01 }, s.id);
+  const noProfile = await X.tool(W.req, nameOf("payAdjustments.create"), { employeeId: s.emp.E2, period: Q(7), kind: "OT", hours: 1 }, s.id);
   const noInv = await X.tool(W.req, T, item, s.id);
   const wm = await X.run(W.reqInv, s, nameOf("stockCharges.withdrawMine"), { chargeId: (await P.hrStockCharge.findFirst({ where: { systemId: s.id, requestedById: W.reqInv.id } })).id });
   const ps = await P.aiProposal.findMany({ where: { id: { in: [kr.id, ot.id, wm.id] } } });
@@ -408,7 +410,7 @@ async function idsAndKeys(s: Sys, f: Fix): Promise<void> {
   const n0 = await proposals();
   const foreign = async (t: Sys) => {
     const by = t.tenant === TA ? W.owner : W.ownerB;
-    const a = await X.adjust(t, "E1", "2032-03", "BONUS", 100, { requestedById: by.id });
+    const a = await X.adjust(t, "E1", Q(2), "BONUS", 100, { requestedById: by.id });
     const r = await M.ST.requestStockCharge({ tenantId: t.tenant, systemId: t.id }, X.own(by), { requestKey: randomUUID(), employeeId: t.emp.E1, kind: "DAMAGE", amountSatang: 100, description: "ก", consent: { confirmed: true, ref: "ย", at: NOW } });
     return { adjustmentId: a, chargeId: r.chargeId as string, employeeId: t.emp.E1! };
   };
@@ -445,7 +447,7 @@ async function idsAndKeys(s: Sys, f: Fix): Promise<void> {
   };
   const names = ((await mcp("tools/list", {}))?.tools ?? []).map((t: Any) => t.name) as string[];
   const call = (id: string, a: Any) => mcp("tools/call", { name: nameOf(id), arguments: { ...a, intent: "โบนัสกอไก่ 6543.21" } });
-  const a = await call("payAdjustments.create", { employeeId: s.emp.E1, period: "2032-09", kind: "BONUS", amountSatang: 654_321, note: "ข้อความพิมพ์เอง" });
+  const a = await call("payAdjustments.create", { employeeId: s.emp.E1, period: Q(8), kind: "BONUS", amountSatang: 654_321, note: "ข้อความพิมพ์เอง" });
   const b = await call("openingYtd.put", { employeeId: s.emp.E3, taxYear: YEAR, ...FIG });
   const said = JSON.stringify([a, b]);
   const pa = a?.structuredContent?.proposalId as string;

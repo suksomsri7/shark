@@ -10,6 +10,7 @@ import type { AdjustExpect } from "../payroll";
 import { dayLabel, periodLabel } from "../period-label";
 import type { HrViewer } from "./access";
 import { hrForbidden, hrNotFound, hrResultRefusal } from "./http-errors";
+import { cardText } from "./card";
 import { bahtTh, type HrBasis, type HrCardLine, type HrTarget } from "./op";
 
 export const periodTh = (k: string): string => `${periodLabel(k, "th")} (${k})`;
@@ -42,6 +43,17 @@ export function targetOf(r: { ok: true } | GatedFail, label: () => string): HrTa
 }
 export const personTh = (p: { employeeName: string; unitName: string | null }): string => `${p.employeeName}${p.unitName ? ` · ${p.unitName}` : ""}`;
 
+/** เลขที่หนังสือ/หลักฐานที่คนรับรอง: ต้องแสดงบนการ์ดได้ตรงทุกตัว (การ์ดตัดอักขระจัดรูปแบบ) ⇒ มีอักขระที่ถูกตัด = ไม่รับ — คนรับรองค่าที่ถูกเก็บจริง (HRAPI-78 · N3) */
+export const cardExact = (s: string): boolean => cardText(s) === s;
+export const CARD_EXACT_MSG = { message: "เลขที่เอกสารใช้อักขระ * _ # | ~ \\ [ ] { } < > ` หรือเว้นวรรคซ้อนกันไม่ได้ — การ์ดยืนยันแสดงไม่ครบ ใส่เฉพาะตัวอักษร ตัวเลข ขีด และจุด" };
+/** ลบ/ถอนรายการที่อยู่ในรอบร่างรุ่น 2 (HRAPI-78 · F6) */
+export const DRAFT_V2_TH = "รอบร่างนี้ใช้เครื่องคิดรุ่น 2: ระบบดึงข้อมูลล่าสุดมาคิดใหม่ทั้งรอบ (ยอดของคนอื่นอาจเปลี่ยน) และผู้กดยืนยันจะนับเป็นผู้สร้างรอบ จึงอนุมัติรอบนี้เองไม่ได้ (เว้นเจ้าของร้าน)";
+/** งวดเก่ากว่ารอบล่าสุดของคนนี้ = อาจไม่มีรอบมารับรายการ (HRAPI-78 · F5) */
+export const oldPeriodLines = (period: string, latestRun: string | null): HrCardLine[] =>
+  latestRun && period < latestRun ? [info(`ระวัง: งวด ${period} เก่ากว่ารอบจ่ายล่าสุดของคนนี้ (${latestRun}) — ถ้าไม่มีใครสร้างรอบของงวด ${period} รายการนี้จะไม่ถูกจ่ายหรือหัก`)] : [];
+const OWN_MONEY_TH = "เป็นเงินเดือนของคุณเอง";
+export const ownMoneyLines = (own: boolean): HrCardLine[] => (own ? [info(`ระวัง: ${OWN_MONEY_TH}`)] : []);
+
 // ── รายการเพิ่ม/หัก ──
 export const KIND_TH: Readonly<Record<string, string>> = { OT: "ค่าโอที", COMMISSION: "ค่าคอมมิชชัน", BONUS: "โบนัส", ALLOWANCE: "เบี้ย/สวัสดิการ", DEDUCTION: "หักเงิน", ADVANCE: "เบิกล่วงหน้า", REFUND: "คืนเงินที่หักไว้" };
 /** เพิ่มเข้าเงินที่จ่าย (REFUND = คืนเงินที่หัก) */
@@ -64,6 +76,7 @@ export function adjustmentLines(f: AdjustmentFacts, person: boolean): HrCardLine
     info(`จำนวนเงิน: ${signedBaht(f.kind, f.amountSatang)}`),
     info(`งวด: ${periodTh(f.periodKey)} · สถานะ ${STATUS_TH[f.status] ?? f.status}${f.runStatus ? ` · อยู่ในรอบงวด ${f.runPeriodKey} (${RUN_TH[f.runStatus] ?? f.runStatus})` : " · ยังไม่เข้ารอบจ่าย"}`),
     info(`ผู้ยื่น: ${f.requesterName ?? (f.sourceType || f.fromCrm ? "ระบบ" : "ไม่ทราบ")}${person && f.requestedByViewer ? " (คุณเป็นผู้ยื่นเอง)" : ""}`),
+    ...ownMoneyLines(person && f.ownRow),
     ...(source ? [info(`ที่มา: ${source}`)] : []),
     ...(f.hasNote ? [info("มีหมายเหตุของผู้ยื่น — อ่านได้ที่หน้าเงินเดือน")] : []),
     ...(f.kind === "DEDUCTION" ? [info(f.consent ? `หนังสือยินยอมให้หัก: มี${f.consent.ref ? ` เลขที่ ${f.consent.ref}` : ""} · ${dayTh(f.consent.day)}` : "หนังสือยินยอมให้หัก: ระบบไม่มีบันทึก — ตรวจเอกสารของพนักงานก่อน")] : []),
@@ -72,7 +85,7 @@ export function adjustmentLines(f: AdjustmentFacts, person: boolean): HrCardLine
 /** ลายนิ้วมือของแถวที่คนเห็น — `amountSatang`/`status`/`periodKey`/`runId`/`landsIn` ถูกส่งต่อให้บริการเทียบเอง */
 export type AdjustBasis = Exclude<HrBasis, string> & { status: string; amountSatang: number; periodKey: string; runId: string; landsIn: string };
 export const adjustmentBasis = (f: AdjustmentFacts, landsIn: string): AdjustBasis => ({
-  status: f.status, amountSatang: f.amountSatang, periodKey: f.periodKey, runId: f.runId ?? "", landsIn, runStatus: f.runStatus ?? "", kind: f.kind, consent: f.consent ? `${f.consent.ref ?? ""}|${f.consent.day}` : "", draftNet: f.draftNetSatang ?? "",
+  status: f.status, amountSatang: f.amountSatang, periodKey: f.periodKey, runId: f.runId ?? "", landsIn, runStatus: f.runStatus ?? "", kind: f.kind, fromStock: f.fromStock, draftV2: f.draftV2, consent: f.consent ? `${f.consent.ref ?? ""}|${f.consent.day}` : "", draftNet: f.draftNetSatang ?? "",
 });
 export const ADJUST_EXPECT = ["status", "amountSatang", "periodKey", "runId", "landsIn"] as const;
 export const toExpect = (e: AdjustBasis, lands: boolean): AdjustExpect => ({ status: e.status, amountSatang: e.amountSatang, periodKey: e.periodKey, runId: e.runId || null, ...(lands ? { landsIn: e.landsIn } : {}) });

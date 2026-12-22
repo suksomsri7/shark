@@ -627,6 +627,8 @@ export type PayrollRunFacts = {
   posting: PayrollPosting;
   /** ผู้กระทำอยู่ในรอบนี้เอง / เคยสร้างหรือคำนวณรอบนี้ */
   ownPay: boolean; madeByViewer: boolean;
+  /** HRAPI-78 ▸ ชื่อผู้สร้าง/คำนวณล่าสุด — ข้อเสนอจากคีย์ไม่รู้ว่าใครจะกด ⇒ การ์ดบอกชื่อเสมอ ◂ */
+  makerName: string | null;
 };
 export async function payrollRunFactsAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof runIdInput>): Promise<Gated<PayrollRunFacts>> {
   const g = await payRead(ctx, viewer);
@@ -646,9 +648,12 @@ export async function payrollRunFactsAs(ctx: Ctx, viewer: HrViewer, input: z.inp
   ]);
   const unitIds = [...new Set(emps.map((e) => e.unitId).filter((u): u is string => !!u))];
   const tdb = tenantDb({ tenantId: ctx.tenantId });
-  const [names, book] = await Promise.all([
+  // HRAPI-78 ▸ รุ่นเดิมไม่บันทึกผู้สร้างไว้กับรอบ (createdById ว่างเสมอ) ⇒ ใช้ประวัติของรอบ: สร้าง/คำนวณใหม่ผ่านผู้ช่วย · คำนวณใหม่จากหน้าจอ (สร้างจากหน้าจอไม่มีประวัติเลย = ไม่ทราบ) ◂
+  const makers = r.createdById ? [r.createdById] : (await tdb.auditLog.findMany({ where: { tenantId: ctx.tenantId, targetType: "HrPayrollRun", targetId: r.id, action: { in: ["hr.api.payrollRuns.create", "hr.api.payrollRuns.recompute", "hr.payroll.recompute"] }, actorId: { not: null } }, orderBy: { createdAt: "asc" }, select: { actorId: true }, take: 50 })).map((a) => a.actorId!);
+  const [names, book, maker] = await Promise.all([
     tdb.businessUnit.findMany({ where: { tenantId: ctx.tenantId, id: { in: unitIds } }, select: { id: true, name: true } }),
     r.accountSystemId ? tdb.appSystem.findFirst({ where: { id: r.accountSystemId, type: "ACCOUNT" }, select: { name: true } }) : null,
+    makers.length ? tdb.user.findFirst({ where: { id: makers[makers.length - 1]! }, select: { name: true } }) : null, // HRAPI-78 ◂
   ]);
   const byUnit = new Map<string, number>();
   for (const e of emps) { const n = names.find((u) => u.id === e.unitId)?.name ?? "ยังไม่ระบุสาขา"; byUnit.set(n, (byUnit.get(n) ?? 0) + 1); }
@@ -662,7 +667,7 @@ export async function payrollRunFactsAs(ctx: Ctx, viewer: HrViewer, input: z.inp
     count: r.items.length, digest: payrollItemsDigest(r.items), negative: r.items.filter((i) => i.netSatang < 0).length, partial: flagged("PARTIAL_MONTH"), adjustments,
     units: [...byUnit].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1)),
     booked: r.accountSystemId ? { id: r.accountSystemId, name: book?.name ?? null } : null, hasEntry: !!r.journalEntryId, posting,
-    ownPay: emps.some((e) => e.linkedUserId === viewer.userId), madeByViewer: r.createdById === viewer.userId || (Array.isArray(steps.makers) && steps.makers.includes(viewer.userId)),
+    ownPay: emps.some((e) => e.linkedUserId === viewer.userId), madeByViewer: makers.includes(viewer.userId) || (Array.isArray(steps.makers) && steps.makers.includes(viewer.userId)), makerName: maker?.name ?? null,
   };
 }
 

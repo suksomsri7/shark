@@ -3,7 +3,7 @@
 import type { PayrollRunFacts } from "../payroll-gated";
 
 /** ผลของงานบนรอบจ่าย — `run` = สถานะหลังลงมือ (null = ลบแล้ว หรืออ่านซ้ำไม่ได้ ทั้งที่งานสำเร็จ) · `accounting` = ลงบัญชีจริงไหม */
-export function serializeRunResult(runId: string, f: PayrollRunFacts | null, more: { note?: string; newRunId?: string; code?: string } = {}) {
+export function serializeRunResult(runId: string, f: PayrollRunFacts | null, more: { note?: string; newRunId?: string; code?: string; totals?: boolean } = {}) {
   return {
     runId,
     period: f?.periodKey ?? null,
@@ -11,6 +11,8 @@ export function serializeRunResult(runId: string, f: PayrollRunFacts | null, mor
     engineVersion: f?.engine ?? null,
     employeeCount: f?.count ?? null,
     netSatang: f?.netSatang ?? null,
+    // ยอดทุกช่องของร่างที่เพิ่งคิด (สร้าง/คำนวณใหม่) — ก่อนสร้างการ์ดบอกยอดไม่ได้ คนจึงเห็นยอดครั้งแรกในข้อความหลังทำ (HRAPI-78)
+    ...(more.totals && f ? { grossSatang: f.grossSatang, addSatang: f.addSatang, deductSatang: f.deductSatang, ssoEmployeeSatang: f.ssoEmployeeSatang, ssoEmployerSatang: f.ssoEmployerSatang, whtSatang: f.whtSatang } : {}),
     accounting: f ? (f.hasEntry ? "POSTED" : "NOT_POSTED") : null,
     ...(more.newRunId ? { newRunId: more.newRunId } : {}),
     ...(more.code ? { code: more.code } : {}),

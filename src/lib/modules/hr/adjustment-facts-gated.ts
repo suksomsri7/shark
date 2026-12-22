@@ -6,6 +6,7 @@ import { canViewPayroll } from "@/lib/core/rbac";
 import { payTarget } from "./action-gates";
 import { actorRefusal, branchGate, canHr, deny, GATE_CODE, gateAuthOf, memberOfViewer, refusedBy, type Gated, type GatedFail } from "./gated-common";
 import { hrTargetOwned } from "./hr-target";
+import { claimFromStock } from "./payroll"; // HRAPI-78 ◂
 import { adjustmentGate, payCan } from "./payroll-gated";
 import { screenOtHoursForViewer, type HrViewer } from "./privacy";
 import { employeeUnitsOf, hrScopeOf, inPayScope, isAllBranches, unitNamesOf } from "./scope";
@@ -21,6 +22,8 @@ export type AdjustmentFacts = {
   consent: { ref: string | null; day: string } | null;
   /** ยอดสุทธิของคนนี้ในรอบร่างที่รายการผูกอยู่ (ไม่ผูกรอบร่าง = null) */
   draftNetSatang: number | null;
+  /** HRAPI-78 ▸ รอบร่างที่ผูกอยู่เป็นเครื่องคิดรุ่น 2 (แก้แล้วดึงข้อมูลใหม่ทั้งรอบ · ผู้กดกลายเป็นผู้สร้าง) · เงินของรายการหักค่าของ (รวมส่วนที่ยกยอดมา) ◂ */
+  draftV2: boolean; fromStock: boolean;
 };
 export async function payAdjustmentFactsAs(ctx: Ctx, viewer: HrViewer, input: { adjustmentId: string; action: "hr.payadjust.approve" | "hr.payadjust.reject" | "hr.payadjust.request" }): Promise<Gated<AdjustmentFacts>> {
   const no = actorRefusal(viewer);
@@ -36,7 +39,7 @@ export async function payAdjustmentFactsAs(ctx: Ctx, viewer: HrViewer, input: { 
   if (!a) return deny(GATE_CODE.notFound);
   const [e, run, asker, stock] = await Promise.all([
     db.hrEmployee.findFirst({ where: { id: a.employeeId }, select: { name: true, unitId: true, linkedUserId: true, active: true, employmentStatus: true } }),
-    a.runId ? db.hrPayrollRun.findFirst({ where: { id: a.runId, systemId: ctx.systemId }, select: { status: true, periodKey: true } }) : null,
+    a.runId ? db.hrPayrollRun.findFirst({ where: { id: a.runId, systemId: ctx.systemId }, select: { status: true, periodKey: true, engineVersion: true, inputDigest: true } }) : null,
     a.requestedById ? tenantDb({ tenantId: ctx.tenantId }).user.findFirst({ where: { id: a.requestedById }, select: { name: true } }) : null,
     a.sourceType === "INVENTORY_ISSUE" ? stockConsentByAdjustment(ctx, viewer, [a.id]) : null,
   ]);
@@ -50,6 +53,7 @@ export async function payAdjustmentFactsAs(ctx: Ctx, viewer: HrViewer, input: { 
     runId: a.runId, runStatus: run ? String(run.status) : null, runPeriodKey: run?.periodKey ?? null, requestedByViewer: a.requestedById === viewer.userId, ownRow: e.linkedUserId === viewer.userId,
     consent: paper ? { ref: paper.ref, day: paper.at } : a.consentAt ? { ref: null, day: a.consentAt.toISOString().slice(0, 10) } : null,
     draftNetSatang: item?.netSatang ?? null,
+    draftV2: String(run?.status) === "DRAFT" && run?.engineVersion === 2 && !!run.inputDigest, fromStock: String(a.kind) === "DEDUCTION" && (await claimFromStock(db, ctx, a.id)), // HRAPI-78 ◂
   };
 }
 
@@ -82,7 +86,16 @@ export async function draftOfPeriod(ctx: Ctx, employeeId: string, periodKey: str
   const item = await db.hrPayrollItem.findFirst({ where: { runId: run.id, employeeId }, select: { netSatang: true } });
   return { status: String(run.status), netSatang: item?.netSatang ?? null };
 }
+/** HRAPI-78 ▸ F5: งวดของรอบล่าสุดที่มีผลซึ่งมีพนักงานคนนี้ (ไม่มียอดเงิน) ◂ */
+export async function latestRunPeriodOf(ctx: Ctx, employeeId: string): Promise<string | null> {
+  return (await tenantDb(ctx).hrPayrollRun.findFirst({ where: { systemId: ctx.systemId, status: { not: "REVERSED" }, items: { some: { employeeId } } }, select: { periodKey: true }, orderBy: { periodKey: "desc" } }))?.periodKey ?? null;
+}
 /** แถวพนักงานในระบบนี้ที่ผูกกับบัญชีของผู้ดูเอง (รวมที่พ้นสภาพ — กติกา "ของตัวเอง" ของยอดยกมาเทียบ linkedUserId ตรง ๆ) */
 export async function selfEmployeeIdOf(ctx: Ctx, viewer: HrViewer): Promise<string[]> {
   return actorRefusal(viewer) ? [] : (await tenantDb(ctx).hrEmployee.findMany({ where: { systemId: ctx.systemId, linkedUserId: viewer.userId }, select: { id: true }, take: 50 })).map((e) => e.id);
+}
+/** HRAPI-78 ▸ N8: ร้านนี้สร้างไฟล์ ภ.ง.ด.1ก ของปีภาษีนี้ไปแล้วไหม — ผู้ดูเงินเดือนเท่านั้น (อื่น = false) ◂ */
+export async function annualFilingMadeAs(ctx: Ctx, viewer: HrViewer, taxYear: number): Promise<boolean> {
+  if (actorRefusal(viewer) || !payCan(viewer, "hr.payroll.pay")) return false;
+  return !!(await tenantDb(ctx).hrFilingFile.findFirst({ where: { systemId: ctx.systemId, kind: "PND1A", period: String(taxYear) }, select: { id: true } }));
 }
