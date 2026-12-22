@@ -5,7 +5,7 @@
 import { Stack } from "expo-router";
 import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitcherSheet";
 import { useSecretaryZone } from "@/src/api/secretary";
-import { useTheme } from "@/src/theme/index";
+import { CustomersThemeProvider, useTheme } from "@/src/theme/index";
 import { ThemedStatusBar } from "@/src/components/airy/ThemedStatusBar";
 
 // R-S2.1a: เปิดจาก deep link/push แล้วกดกลับ = รากโซน (ไม่ใช่หน้าแรก 1.0)
@@ -17,7 +17,9 @@ export default function CustomersLayout() {
   return (
     <BusinessSwitcherHost>
       <ThemedStatusBar />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg.base }, animation: "slide_from_right" }} />
+      <CustomersThemeProvider>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg.base }, animation: "slide_from_right" }} />
+      </CustomersThemeProvider>
     </BusinessSwitcherHost>
   );
 }

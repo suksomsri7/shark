@@ -31,9 +31,11 @@
 // 12 ธ.ค. (เจ้าของเลือกแบบ A · /root/mockups/biz-switch-v2/reorder.png): จัดลำดับบนแถบนี้เลย (แผ่นระบบของร้านถูกตัดออก)
 //   กดค้างไอคอน ~0.4 วิ = โหมดจัดลำดับ + ลากต่อได้ทันที (./SysStrip) · Host วาดแถบดำ "ลากไอคอนเพื่อจัดลำดับ · เสร็จ" + พื้นมืดใต้แถบ (switcher.edit)
 //   ระหว่างจัด: ไอคอนกิจการจาง แตะไม่ได้ · ไม่มี + · ท่าลากแถบลงปิด · "เสร็จ"/แตะพื้นมืด = บันทึก (saveNavOrder · PUT systems/order) · ออกจากจอระหว่างจัด = บันทึกเหมือนกัน
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Image, Pressable, StyleSheet, View, type LayoutChangeEvent } from "react-native";
-import { useRouter } from "expo-router";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Image, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { RailCtx } from "@/src/components/ui/rail";
+import { useIsFocused, useRouter } from "expo-router";
+import { setThemeScope } from "@/src/lib/custom-theme-store";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
 import { Text } from "@/src/components/ui/text";
@@ -96,6 +98,7 @@ export type SecTopBarProps = {
 export function SecTopBar(props: SecTopBarProps) {
   const { zone, badges, testID = "sec-top", showPlus = true, helpOn = false, onPlus, plusLabel, activePath, inPanel = false } = props;
   const { c } = useTheme();
+  const rail = useContext(RailCtx);
   const t = useT();
   const router = useRouter();
   const switcher = useBusinessSwitcher();
@@ -116,6 +119,13 @@ export function SecTopBar(props: SecTopBarProps) {
           : zone === "calendar"
             ? CAL_KEY
             : null;
+
+  // 22 ธ.ค. (ธีมแยกตามระบบ): จอที่อยู่หน้า = บอกที่เก็บธีมว่าเปิดระบบไหนอยู่ ⇒ สีทั้งจอเป็นธีมของระบบนั้น
+  //   (จอที่ไม่มีแถบบน เช่น ห้องแชทเต็มจอ ใช้ค่าล่าสุดต่อ) · โซนเลขา/ตั้งค่า (activeKey = null) = ธีมหลัก
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (focused) setThemeScope(activeKey);
+  }, [focused, activeKey]);
 
   // ── เปิดแผ่น: แตะไอคอนกิจการ / ลากแถบลง — ส่งตำแหน่งแถบ (วางสำเนาบนแผ่นตรงที่เดิม) + props ของแถบ ──
   const rowRef = useRef<View>(null);
@@ -180,6 +190,59 @@ export function SecTopBar(props: SecTopBarProps) {
   const onContentW = useCallback((w: number) => setBox((b) => ({ ...b, cw: w })), []);
   const fadeL = box.x > 1;
   const fadeR = box.cw > box.w + 1 && box.x < box.cw - box.w - 1;
+
+  // 22 ธ.ค. (จอกว้าง · ภาพร่าง rail2/rail3): รางไอคอนแนวตั้งด้านซ้าย — [กิจการ] · ระบบที่เปิดใช้ (เลื่อนขึ้นลง) · [+ ของโซน] · [ตั้งค่า]
+  //   แตะไอคอนกิจการ = แผ่นกิจการ · ไม่มีท่าลากแถบลง/กดค้างจัดลำดับ (จัดลำดับทำบนโทรศัพท์ หรือจอแคบ)
+  if (rail && !inPanel) {
+    return (
+      <View ref={rowRef} testID={testID} style={styles.rail} collapsable={false}>
+        <BizIcon testID="sec-top-biz" onPress={() => switcher.open()} />
+        <ScrollView testID="sec-top-strip" style={styles.railScroll} contentContainerStyle={styles.railStrip} showsVerticalScrollIndicator={false}>
+          {tiles.map((x) => {
+            const on = x.key === activeKey;
+            const id = LEGACY_ID[x.key] ?? `sec-top-sys-${x.key}`;
+            const badge = badgeText(x.badge);
+            return (
+              <View key={x.key}>
+                <Pressable
+                  testID={id}
+                  accessibilityRole="button"
+                  accessibilityLabel={badge ? `${x.label} · ${t("sec.sheet.unread", { n: x.badge })}` : x.label}
+                  accessibilityState={{ selected: on }}
+                  hitSlop={3}
+                  onPress={() => openSystem(x.href, x.code)}
+                  style={[styles.btn, on && { backgroundColor: c.accent }]}
+                >
+                  <Icon name={x.icon} color={on ? c.onAccent : x.fg} />
+                </Pressable>
+                {badge ? (
+                  <View testID={`${id}-badge`} pointerEvents="none" style={[styles.railBadge, { backgroundColor: c.danger.bg, borderColor: c.bg.base }]}>
+                    <Text style={[styles.railBadgeT, { color: c.danger.fg }]}>{badge}</Text>
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </ScrollView>
+        {plus ? (
+          <IconBtn
+            testID="sec-top-new"
+            icon="plus"
+            label={t(plus.label)}
+            onPress={() => {
+              if (onPlus) onPlus();
+              else if (calSheet && zone === "secretary") calSheet.openPlus();
+              else if (calSheet && zone === "calendar") calSheet.openAdd();
+              else if (zone !== "calendar") router.push(plus.path);
+            }}
+          />
+        ) : null}
+        <Pressable testID="sec-rail-settings" accessibilityRole="button" accessibilityLabel={t("sec.title.settings")} hitSlop={3} onPress={() => router.push("/secretary/settings")} style={styles.btn}>
+          <Icon name="settings" color={c.tab.fg} />
+        </Pressable>
+      </View>
+    );
+  }
 
   return (
     <GestureDetector gesture={pan}>
@@ -321,6 +384,11 @@ export function TenantTitle({ onPress, big = false, testID }: { onPress?: () => 
 const styles = StyleSheet.create({
   // topbar2: [กิจการ] + แถบเลื่อน (ปุ่มกลม 44 ห่าง 6 · แบบ .btn/.in gap 6) + [+] · ขอบจาง 34
   bar: { height: 52, flexDirection: "row", alignItems: "center", gap: 6 },
+  rail: { flex: 1, alignItems: "center", gap: 8 },
+  railScroll: { flex: 1, alignSelf: "stretch" },
+  railStrip: { alignItems: "center", gap: 4, paddingVertical: 6 },
+  railBadge: { position: "absolute", top: -2, right: -4, minWidth: 18, height: 18, borderRadius: 9, borderWidth: 1.5, paddingHorizontal: 4, alignItems: "center", justifyContent: "center" },
+  railBadgeT: { fontSize: 10.5, fontWeight: "700", lineHeight: 13 },
   stripBox: { flex: 1, minWidth: 0, alignSelf: "stretch", justifyContent: "center", marginVertical: -8 },
   strip: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 12, paddingRight: 4, paddingLeft: 2 },
   faded: { opacity: 0.35 },

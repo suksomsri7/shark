@@ -134,3 +134,59 @@ export async function setSystemOrder(userId: string, tenantId: string, keys: rea
     WHERE "id" = ${userId}`;
   return JSON.parse(list) as string[];
 }
+
+// ─────────────────────────────────────────────────────────────
+// ธีมสีของแอป Lekaa (22 ธ.ค. · เจ้าของสั่ง "ธีมผูกกับบัญชี") — คลังธีมของฉัน · ธีมหลัก · ธีมแยกตามระบบ
+//   เก็บที่ prefs.appTheme (ต่อคน ข้ามร้าน/ข้ามเครื่อง · ไม่มีไมเกรชัน ใช้ User.prefs เดิม) · เขียนด้วย jsonb_set คีย์เดียว
+//   รูปเดียวกับ apps/mobile/src/lib/custom-theme-store.ts · ค่าพังรูป = null (แอปใช้ค่าในเครื่อง/ค่าเริ่มต้น)
+// ─────────────────────────────────────────────────────────────
+export const APP_THEME_MAX = 24;
+export const APP_THEME_TONES = ["gray", "white", "cream", "mist"] as const;
+export type AppThemeItem = { id: string; name: string; accent: string; tone: (typeof APP_THEME_TONES)[number] };
+export type AppThemePrefs = { themes: AppThemeItem[]; mainId: string; perSystem: boolean; bySystem: Record<string, string> };
+const THEME_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+const THEME_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+
+/** ธีมของผู้ใช้จาก prefs ดิบ (pure) — ไม่มี/พังรูป = null · รายการที่พัง = ตัดทิ้ง · การอ้างถึงธีมที่ไม่มี = ตัดทิ้ง */
+export function parseAppTheme(raw: unknown): AppThemePrefs | null {
+  const src = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const v = src.appTheme;
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const themes: AppThemeItem[] = [];
+  for (const x of Array.isArray(o.themes) ? o.themes : []) {
+    if (x === null || typeof x !== "object") continue;
+    const t = x as Record<string, unknown>;
+    if (typeof t.id !== "string" || !THEME_ID_RE.test(t.id) || t.id === "mono" || themes.some((y) => y.id === t.id)) continue;
+    if (typeof t.accent !== "string" || !THEME_HEX_RE.test(t.accent)) continue;
+    if (!(APP_THEME_TONES as readonly string[]).includes(t.tone as string)) continue;
+    themes.push({ id: t.id, name: typeof t.name === "string" ? t.name.slice(0, 24) : "", accent: t.accent.toLowerCase(), tone: t.tone as AppThemeItem["tone"] });
+    if (themes.length >= APP_THEME_MAX) break;
+  }
+  const ids = new Set(["mono", ...themes.map((x) => x.id)]);
+  const bySystem: Record<string, string> = {};
+  if (o.bySystem !== null && typeof o.bySystem === "object" && !Array.isArray(o.bySystem)) {
+    for (const [k, id] of Object.entries(o.bySystem as Record<string, unknown>)) {
+      if (ORDER_KEY_RE.test(k) && typeof id === "string" && ids.has(id) && Object.keys(bySystem).length < SYSTEM_ORDER_MAX) bySystem[k] = id;
+    }
+  }
+  return { themes, mainId: typeof o.mainId === "string" && ids.has(o.mainId) ? o.mainId : "mono", perSystem: o.perSystem === true, bySystem };
+}
+
+export async function getAppTheme(userId: string): Promise<AppThemePrefs | null> {
+  if (!userId) return null;
+  const row = await prisma.user.findUnique({ where: { id: userId }, select: { prefs: true } });
+  return parseAppTheme(row?.prefs ?? null);
+}
+
+/** บันทึกธีมของผู้ใช้ (แทนที่ทั้งก้อน appTheme เท่านั้น — คีย์อื่นใน prefs ไม่แตะ) · คืนค่าที่เก็บจริงหลังกรอง */
+export async function setAppTheme(userId: string, value: unknown): Promise<AppThemePrefs> {
+  const clean = parseAppTheme({ appTheme: value }) ?? { themes: [], mainId: "mono", perSystem: false, bySystem: {} };
+  const json = JSON.stringify(clean);
+  await prisma.$executeRaw`
+    UPDATE "User" SET
+      "prefs" = jsonb_set(CASE WHEN jsonb_typeof("prefs") = 'object' THEN "prefs" ELSE '{}'::jsonb END, '{appTheme}', ${json}::jsonb, true),
+      "updatedAt" = NOW()
+    WHERE "id" = ${userId}`;
+  return clean;
+}
