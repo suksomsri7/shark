@@ -168,7 +168,7 @@ function runStatic(): void {
     const copies: string[] = [];
     for (const f of srcCh.filter((x) => x !== `${H}scope.ts`)) for (const h of diffHunks(BASE, f) ?? []) for (const l of h.added) if (/unitIds\s*(===\s*"\*"|\.includes\()|function\s+inPayScope|const\s+inPayScope/.test(l)) copies.push(f.split("/").pop()!);
     const r = {
-      payTarget: uses(pa, "payTarget"), decideAs: uses(py, "decideAdjustmentAs"), consent: uses(py, "setAdjustmentConsent"), giveBack: uses(py, "giveBackClaim"), chargeGate: uses(sc, "chargeGate"),
+      payTarget: uses(code(`${H}action-gates.ts`), "payTarget") && /import\s*\{[^}]*\bpayTarget\b[^}]*\}\s*from\s*"\.\/action-gates"/.test(pa) && !/function\s+payTarget\b/.test(pa) /* ORACLE-EDIT (HRAPI-SVC) ▸ payTarget moved verbatim to action-gates.ts (shared with payroll-gated.ts) — judged there · payroll-actions.ts must import it and hold no second copy ◂ */, decideAs: uses(py, "decideAdjustmentAs"), consent: uses(py, "setAdjustmentConsent"), giveBack: uses(py, "giveBackClaim"), chargeGate: uses(sc, "chargeGate"),
       oneDef: !HR_ALL.some((f) => f !== `${H}scope.ts` && /(?:function|const)\s+(inPayScope|payScopeWhere)\b/.test(code(f))), noCopy: copies.length === 0,
     };
     ck("ST6", r, "one predicate", copies.join(","));
