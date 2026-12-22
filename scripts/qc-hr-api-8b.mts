@@ -465,7 +465,7 @@ async function idsAndKeys(s: Sys, f: Fix): Promise<void> {
 
 async function tail(): Promise<void> {
   const w = { where: { tenantId: { in: [TA, TB] } } };
-  const text = [...OUT.map((o) => o.s), JSON.stringify(await P.aiProposal.findMany(w)), JSON.stringify(await P.auditLog.findMany(w)), JSON.stringify(await P.mcpCallLog.findMany(w))].join("\n");
+  const text = [/* ORACLE-EDIT (HRAPI-INT-2): tools/list now carries the INPUT schema of hr_filing_profile_update (ticket 9) with a field named taxId — the name inside that schema is not data; values are still searched there */ ...OUT.map((o) => (o.who === "mcp:tools/list" ? o.s.replaceAll('"taxId":{', '"input field":{') : o.s)), JSON.stringify(await P.aiProposal.findMany(w)), JSON.stringify(await P.auditLog.findMany(w)), JSON.stringify(await P.mcpCallLog.findMany(w))].join("\n");
   chk("Z0", leaks(text, SEC).length === 0 && text.length > 100_000, "clean", `${text.length} ${leaks(text, SEC)}`);
 }
 
