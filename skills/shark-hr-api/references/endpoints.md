@@ -2,7 +2,7 @@
 
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts` (`--check` covers this file too). Do not edit by hand.
 
-Base URL: `https://shark.in.th/api/v1/hr`. 30 operations. Full prose, field tables and curl examples: `docs/api/HR-API.md` (also served at `https://shark.in.th/developers/hr.md`). Machine readable contract: `/api/v1/hr/openapi.json`.
+Base URL: `https://shark.in.th/api/v1/hr`. 38 operations. Full prose, field tables and curl examples: `docs/api/HR-API.md` (also served at `https://shark.in.th/developers/hr.md`). Machine readable contract: `/api/v1/hr/openapi.json`.
 
 ## Read operations
 
@@ -39,6 +39,7 @@ Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and 
 | `settings.get` | `GET /settings` | `hr.settings.read` | `hr_settings_get` | - |
 | `holidays.list` | `GET /holidays` | `hr.employee.read` | `hr_holidays_list` | - |
 | `law.get` | `GET /law` | `hr.settings.read` | `hr_law_get` | - |
+| `apiKeys.list` | `GET /api-keys` | `hr.settings.read` | `hr_api_keys_list` | - |
 
 ## Write operations
 
@@ -47,3 +48,20 @@ Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and 
 | Operation id | Method + path | Scope | MCP tool | Notes |
 | --- | --- | --- | --- | --- |
 | `leaves.create` | `POST /leaves` | `hr.leave.request` | `hr_leaves_create` | also needs hr.leave.decide |
+| `employees.create` | `POST /employees` | `hr.employee.write` | `hr_employees_create` | - |
+| `employees.update` | `PATCH /employees/{employeeId}` | `hr.employee.write` | `hr_employees_update` | - |
+| `employees.restore` | `POST /employees/{employeeId}/restore` | `hr.employee.write` | `hr_employees_restore` | - |
+| `schedule.put` | `PUT /employees/{employeeId}/schedule` | `hr.employee.write` | `hr_schedule_set` | - |
+| `lineLink.delete` | `DELETE /employees/{employeeId}/line` | `hr.employee.write` | `hr_line_link_delete` | - |
+| `employees.confirmProbation` | `POST /employees/{employeeId}/probation/confirm` | `hr.employee.write` | `hr_employees_confirm_probation` | - |
+| `notes.create` | `POST /employees/{employeeId}/notes` | `hr.employee.write` | `hr_notes_create` | - |
+
+## Tool-only operations (not callable over REST)
+
+These exist only as MCP / assistant tools. A proposal does nothing until a person in the shop confirms it; calling the operation over REST answers 403 `human_confirmation_required` (or `person_required`).
+
+| Tool | Operation id | Scope | Confirmation | What it does |
+| --- | --- | --- | --- | --- |
+| `hr_pin_clear` | `pin.clear` | `hr.employee.write` | two steps | Clear the clock-in code of a working employee. They cannot clock in or confirm themselves with it until a manager sets a new one on screen; it can never be read or set through the API. |
+| `hr_employees_offboard` | `employees.offboard` | `hr.employee.write` | two steps | End the employment of a working employee (also the way to remove somebody from the staff list: reasonCode OTHER). Clears the clock-in code and the app access as the shop is set, cancels leave, shift swaps and shifts after the last day and starts the offboarding checklist. Pay is worked out up to the last day. |
+| `hr_api_keys_revoke` | `apiKeys.revoke` | `hr.settings.write` | two steps | Revoke an API key of this HR system. It stops working at once and cannot be turned on again. A key cannot propose its own revocation. |

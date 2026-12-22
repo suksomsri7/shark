@@ -457,22 +457,24 @@ const SKILL_TABLE: Skill[] = [
     label: "พนักงานและการลา",
     // HR H4.3 ▸ + 6 เครื่องมือ (อ่าน 4 · เสนอ 2) · ข้อเสนอต้องมีคนยืนยัน ◂
     // HR H4.9 ▸ summary ต้องเป็นอังกฤษล้วน (qc-ai-skills SK-4.2) — "(ข้อเสนอต้องมีคนยืนยัน)" → "(proposals need a human to confirm)" ◂
-    summary: "Staff: branches, employee list and profile, probation, contract and onboarding checklists, HR reports, who is on today, lateness report, labour cost % of sales, leave balances, pending leave requests, approve or reject leave, add an employee, draft a roster or a private attendance note (proposals need a human to confirm).",
+    summary: "Staff: branches, employee list and profile, probation, contract and onboarding checklists, HR reports, who is on today, lateness report, labour cost % of sales, leave balances, pending leave requests, approve or reject leave, add, edit, restore or end an employee, pass probation, add an HR note, clear a clock-in code or LINE link, draft a roster or a private attendance note (proposals need a human to confirm).",
     tools: ["pending_leaves", "hr_decide_leave", "hr_create_employee", "hr_who_is_on_today", "hr_late_report", "hr_labor_percent", "hr_leave_balance", "hr_draft_roster", "hr_flag_pattern",
       // HRAPI-0 ▸ จากทะเบียน op ของ REST HR — รายชื่อต้องตรงกับ `tool.skill` ของ op เป๊ะ (assertSkillRegistryComplete · fitness F13.21) ◂
       "hr_units_list", "hr_employees_list", "hr_employees_get", "hr_reports_get",
-      "hr_lifecycle_get", "hr_lifecycle_due", "hr_line_link_get"], // HRAPI-1 ◂
+      "hr_lifecycle_get", "hr_lifecycle_due", "hr_line_link_get", // HRAPI-1 ◂
+      "hr_employees_create", "hr_employees_update", "hr_employees_restore", "hr_employees_offboard", "hr_employees_confirm_probation", "hr_notes_create", "hr_pin_clear", "hr_line_link_delete"], // HRAPI-4 ◂
     systems: ["HR"],
   },
   // HRAPI-0 ▸ งานบุคคลแบ่งตามหมวด (มติ R5) — คีย์/ผู้ถามไม่ต้องแบกเครื่องมือทั้ง ~170 ตัวพร้อมกัน ◂
   {
     id: "hr_time",
     label: "งานบุคคล: กะ เวลา และการลา",
-    summary: "HR time: shifts, published roster, daily and monthly attendance, leave types, leave requests and balances, requests waiting for approval (leave, overtime, swaps, time corrections), clock rows, work entries, labour cost and staffing, file a leave for an employee (a human confirms).",
+    summary: "HR time: shifts, published roster, daily and monthly attendance, leave types, leave requests and balances, requests waiting for approval (leave, overtime, swaps, time corrections), clock rows, work entries, labour cost and staffing, file a leave for an employee, set the fixed weekly schedule (a human confirms).",
     tools: [
       "hr_shifts_list", "hr_roster_list", "hr_attendance_day", "hr_attendance_month",
       "hr_leave_policies_list", "hr_leaves_list", "hr_leave_balances_list", "hr_leaves_create",
       "hr_schedule_get", "hr_attendance_recompute_needed", "hr_corrections_list", "hr_punches_list", "hr_work_entries_days", "hr_labor_get", "hr_swaps_list", "hr_leaves_coverage", "hr_ot_requests_list", "hr_requests_list", // HRAPI-1 ◂
+      "hr_schedule_set", // HRAPI-4 ◂
     ],
     systems: ["HR"],
   },
@@ -486,8 +488,9 @@ const SKILL_TABLE: Skill[] = [
   {
     id: "hr_settings",
     label: "งานบุคคล: ตั้งค่า",
-    summary: "HR settings: read the HR settings, holidays and payroll law tables; change shifts, leave types, holidays, attendance and payroll settings (a human confirms).",
-    tools: ["hr_settings_get", "hr_holidays_list", "hr_law_get"], // HRAPI-1 ◂
+    summary: "HR settings: read the HR settings, holidays, payroll law tables and API keys; revoke a key; change shifts, leave types, holidays, attendance and payroll settings (a human confirms).",
+    tools: ["hr_settings_get", "hr_holidays_list", "hr_law_get", // HRAPI-1 ◂
+      "hr_api_keys_list", "hr_api_keys_revoke"], // HRAPI-4 ◂
     systems: ["HR"],
   },
   {
