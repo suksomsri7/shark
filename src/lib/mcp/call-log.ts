@@ -3,7 +3,8 @@
 // 1 แถวต่อ tools/call (รวมที่ถูกปฏิเสธ/ล้ม) · อาร์กิวเมนต์และ intent ถูกปิดบังก่อนเก็บ (mask.ts)
 // 🔴 การบันทึกห้ามทำให้คำขอพังหรือช้าลงจนรู้สึก: เขียนคำสั่งเดียว · กลืน error ทุกชนิด (แบบ writeAudit ของ core)
 import { tenantDb } from "@/lib/core/db";
-import { maskArgsForLog, maskShort } from "./mask";
+import { isHrPayTool } from "@/lib/modules/hr/api/tools"; // HRAPI-0 รอบแก้ (F3) ◂
+import { maskArgsForLog, maskShort, REDACTED } from "./mask";
 
 export type McpEndpoint = "leka" | "account";
 
@@ -57,8 +58,9 @@ export async function logMcpCall(r: McpCallRecord): Promise<boolean> {
         userAgent: r.userAgent ?? null,
         clientName: r.clientName ?? null,
         clientVersion: r.clientVersion ?? null,
-        intent: maskShort(r.intent, INTENT_MAX),
-        argsJson: maskArgsForLog(r.args) as never,
+        // HRAPI-0 รอบแก้ (F3) ▸ เครื่องมือเงินเดือน: ไม่เก็บอาร์กิวเมนต์/เจตนาเลย (ตัวเลขเงินเดือน < 1e8 ไม่ถูกปิดบังด้วยกติกาทั่วไป) ◂
+        intent: isHrPayTool(r.tool) ? (r.intent ? REDACTED : null) : maskShort(r.intent, INTENT_MAX),
+        argsJson: (isHrPayTool(r.tool) ? { _masked: "hr_payroll" } : maskArgsForLog(r.args)) as never,
       },
     });
     return true;

@@ -28,7 +28,7 @@ import { canReadMember, hasMemberPerm, isUnitScoped, toMemberActor } from "@/lib
 import { membershipCanAccount } from "@/lib/modules/account/api/actor";
 import { memberToolInfos, memberToolScope } from "@/lib/modules/member/api/tools";
 import { posToolInfos, posToolScope } from "@/lib/modules/pos/api/tools"; // POS P3.9 ▸ R1 ◂
-import { hrPersonToolRefusal, hrToolInfos, hrToolScope } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
+import { hrPersonToolRefusal, hrToolInfos, hrToolScope, isHrSelfKind } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
 import { hrViewerFrom } from "@/lib/modules/hr/api/access"; // HRAPI-0 ◂
 import { accountToolInfos, accountToolScope } from "./account-ops";
 import { kanbanMembershipCan, kanbanToolInfos, kanbanToolScope } from "./kanban-ops";
@@ -460,6 +460,7 @@ export function kindNeedsPerson(kind: string): boolean {
 
 /** MCP batch B ▸ คน/งานภายในถือคีย์ของ kind นี้ไหม (คีย์ใดคีย์หนึ่งของ KIND_ACCESS_ANY_OF · ไม่มีชุด = คีย์เดียวเดิม) — ตัวตัดสินของโมดูลเดิม (membershipCan) ◂ */
 export function membershipCanKind(m: MembershipCtx, kind: string, userId = ""): boolean {
+  if (isHrSelfKind(kind)) return userId !== ""; // HRAPI-0 รอบแก้ (B5) ▸ งานของตัวพนักงานเอง: คนจริงทุกคน — ใครกดได้ตัดสินที่ hrOpPreClaim ◂
   return kindAccessKeysOf(kind).some((q) => membershipCan(m, q, userId));
 }
 
