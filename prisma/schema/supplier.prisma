@@ -57,6 +57,8 @@ model TripSupplierCost {
 }
 
 // คำขอไปผู้ให้บริการ (แกน unit · CC §G.2) · SQL มือ: TripSupplierRequest_channel_check · _status_check · _attempts_check
+//   TRIPS S1.2a1 ▸ SQL มือ (migration trips_s12_supplier_request): _version_check · _round_check · _tokenSeq_check · _payHours_check · _respondedVia_check · _cancelNotice_check · _declineReason_check ◂
+//   1 การจอง = 1 แถว (idempotencyKey = sr:<bookingId>) · เขียนผ่าน supplier/requests.ts เท่านั้น
 model TripSupplierRequest {
   id                String    @id @default(cuid())
   tenantId          String
@@ -74,6 +76,22 @@ model TripSupplierRequest {
   attempts          Int       @default(0)
   requestSnapshot   Json
   idempotencyKey    String
+  // TRIPS S1.2a1 ▸ เครื่องสถานะ (version = CAS ของสิทธิ์ตอบ — ส่งแล้ว/เปิดอ่าน/ผลอีเมลไม่ขยับ · B2) ◂
+  version           Int       @default(0)
+  round             Int       @default(1) // 1–5
+  tokenSeq          Int       @default(1) // รุ่นของลิงก์ (ฐานเก็บแฮชเท่านั้น)
+  payHours          Int? // 1–168 · จดจากค่าตั้งตอนสร้าง/เปิดรอบใหม่
+  lastSentAt        DateTime?
+  viewedAt          DateTime?
+  expiredAt         DateTime?
+  cancelledAt       DateTime?
+  sendError         String? // รหัส (ไม่มีที่อยู่/ข้อมูลบุคคล)
+  respondedVia      String? // LINK | STAFF
+  respondedById     String?
+  respondedName     String? // ข้อมูลบุคคล — ห้ามลง audit/log
+  responseNote      String? // ข้อความอิสระ — ห้ามลง audit/log
+  cancelNotice      String? // PENDING | SENT | FAILED | MANUAL | NONE
+  // ◂ TRIPS S1.2a1
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -81,6 +99,7 @@ model TripSupplierRequest {
   @@unique([tenantId, idempotencyKey])
   @@index([status, respondBy])
   @@index([bookingId])
+  @@index([tenantId, unitId, status, respondBy])
 }
 
 // เจ้าหนี้ผู้ให้บริการ (แกน unit) · SQL มือ: TripSupplierPayable_status_check · _amountSatang_check · _paidSatang_check · TripSupplierPayable_paid_check
