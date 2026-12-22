@@ -29,7 +29,7 @@ M2|C|[db] bulk: incomplete person skipped by name and reason, result text counts
 L1|C|[db] taxCerts.list and bankSettings.get: rows equal the database, filters, no names/amounts/numbers, account number never in the answer, wrong scope 403
 N1|C|[db] run / employee / certificate / preset of another system, another shop, unknown id ⇒ same refusal, nothing written
 F1|C|[db] deferred filing-person form: no op, no path, no tool
-D1|C|[db] audit rows: service row by the real user + op row with proposalId; no account number, national id, name or void reason in any audit or call log row
+D1|C|[db] audit rows: service row by the real user + op row with proposalId; no account number, national id, name or void reason in any audit or call log row · the assistant's action log keeps the first card line only (no amounts, no numbers)
 Z1|C|no residue
 `.trim().split("\n").map((l) => {
   const [id, sv, t] = l.split("|");
@@ -464,7 +464,8 @@ async function db(): Promise<void> {
     const miss = pairs.filter(([s, o]) => !by(s).some((r) => r.actorType === "USER" && !String(r.actorId).startsWith("apikey")) || !by(`hr.api.${o}`).some((r) => r.after?.proposalId && r.actorType === "USER"));
     const text = JSON.stringify(au) + JSON.stringify(await P.mcpCallLog.findMany({ where: { tenantId: TA } }));
     const secrets = [...Object.values(ACCT), ...Object.values(NID), PAYER.taxId, PAYER.ssoAccountNo, "EKACHAI", "ลับมาก", "ยอดผิด ออกใหม่", "พนักงานไม่ใช้แล้ว", `เอกชัย ${tag}`];
-    ck("D1", { pairs: miss.length === 0, clean: !secrets.some((s) => text.includes(s)), thirteen: !/(?<![\d-])\d{13}(?!\d)/.test(text.replace(/"\d{4}-\d{2}-\d{2}T[^"]*"/g, "")) }, `${miss.join()} ${secrets.filter((s) => text.includes(s))} ${text.match(/.{40}(?<![\d-])\d{13}(?!\d).{20}/)?.[0] ?? ""}`);
+    const done = (await P.aiActionLog.findMany({ where: { tenantId: TA } })) as Any[];
+    ck("D1", { action: done.length > 15 && done.every((r) => !/บาท|\d{10,}|\n/.test(r.summary)) && done.some((r) => r.kind === "hr.bankProfile.update"), pairs: miss.length === 0, clean: !secrets.some((s) => text.includes(s)), thirteen: !/(?<![\d-])\d{13}(?!\d)/.test(text.replace(/"\d{4}-\d{2}-\d{2}T[^"]*"/g, "")) }, `${miss.join()} ${secrets.filter((s) => text.includes(s))} ${text.match(/.{40}(?<![\d-])\d{13}(?!\d).{20}/)?.[0] ?? ""}`);
   }
 }
 

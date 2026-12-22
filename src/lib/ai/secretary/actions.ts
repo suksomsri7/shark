@@ -230,7 +230,8 @@ export async function recordFromDispatch(input: {
     tenantId: input.tenantId,
     conversationId: input.conversationId,
     kind: input.kind,
-    summary: input.summary,
+    // HRAPI-9 ▸ การ์ดงานบุคคลมีหลายบรรทัด (ยอดเงิน · เลขบัญชีต้นทาง · เลขผู้เสียภาษี) — บันทึกเก็บบรรทัดแรก (ชื่องาน + ของที่แตะ) เท่านั้น ◂
+    summary: input.kind.startsWith("hr.") ? (input.summary.split("\n")[0] ?? "") : input.summary,
     approverId: input.approverId,
     proposalId: input.proposalId ?? null,
     planId: input.planId ?? null,

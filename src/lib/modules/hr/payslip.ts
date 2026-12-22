@@ -439,7 +439,7 @@ async function certAsk(db: Db, ctx: Ctx, input: unknown): Promise<CertAsk | Refu
   if (!isSlipPurpose(q.purpose)) return refuse("PURPOSE", "purpose");
   return { requestId, employeeId, purpose: q.purpose };
 }
-type EmpForCert = { id: string; name: string; position: string | null; startDate: Date | null; endDate: Date | null; active: boolean; employmentStatus: string; linkedUserId: string | null };
+type EmpForCert = { id: string; name: string; position: string | null; startDate: Date | null; endDate: Date | null; active: boolean; employmentStatus: string | null; linkedUserId: string | null };
 type CertReady = { ok: true; emp: EmpForCert; open: { id: string; status: string; requestedById: string | null } | null; src: NonNullable<Awaited<ReturnType<typeof latestIssued>>>; base: SlipLine; dup: { id: string; docNo: string } | undefined; prof: { employerName: string; employerAddress: string | null; signerName: string } | null };
 /** ในธุรกรรมที่ถือล็อกพนักงานแล้ว (lockEmp) — ใบเดิมที่ใช้ได้ = `dup` (ไม่ตรวจข้อมูลผู้จ่ายเงิน เหมือนเดิม) */
 async function certReadyInTx(tx: Db, ctx: Ctx, m: Member, { requestId, employeeId, purpose }: CertAsk, now: Date): Promise<CertReady | Refusal> {
