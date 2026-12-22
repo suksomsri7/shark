@@ -73,7 +73,7 @@ export default function SlipQueue({ unitSlug, queue, unapplied, eventClosed, sli
       if (decision === "REJECT") {
         // สถานะจริงหลังตัดสินจากบริการ (r1 m5) — ไม่ใช่สถานะที่จอเคยเห็น
         const now = statusOf(typeof r.orderStatus === "string" ? r.orderStatus : null);
-        if (now === "NONE") return { tone: "accent", text: t("slips.done.REJECTED_CLOSED", { code }) };
+        if (now === "NONE" || (now === "PENDING" && !open)) return { tone: "accent", text: t("slips.done.REJECTED_CLOSED", { code }) };
         return { tone: "accent", text: now === "PENDING" ? t("slips.done.REJECTED") : t("slips.done.REJECTED_STATUS", { code, status: t(`slips.status.${now}`).toLowerCase() }) };
       }
       return r.orderCancelled === true ? { tone: "accent", text: t("slips.done.CANCELLED") } : { tone: "danger", code: "NOT_CANCELLED", text: t("slips.done.NOT_CANCELLED") };
@@ -197,6 +197,8 @@ export default function SlipQueue({ unitSlug, queue, unapplied, eventClosed, sli
                   ? t("slips.confirm.cancelText")
                   : dialog.item.orderStatus !== "PENDING"
                     ? t("slips.confirm.rejectClosed")
+                    : closed.has(dialog.item.orderId)
+                      ? t("slips.confirm.rejectEventClosed")
                     : `${t("slips.confirm.rejectText", { max: slipLimit })}${dialog.item.holdExpiresAt ? ` ${t("slips.confirm.rejectHold", { time: hm(dialog.item.holdExpiresAt) })}` : ""}`}
               </p>
             </div>
@@ -268,7 +270,7 @@ function SlipRow({ unitSlug, x, busy, eventClosed, canCancel, when, onApprove, o
             </>
           )}
           <button type="button" data-testid="ticket-slip-reject" disabled={busy} className={`${BTN_GHOST} w-full`} onClick={() => onAsk("REJECT")}>
-            {t(st === "PENDING" ? "slips.reject" : "slips.rejectOnly")}
+            {t(caution === null ? "slips.reject" : "slips.rejectOnly")}
           </button>
           {st === "PENDING" && canCancel && (
             <button type="button" data-testid="ticket-slip-reject-cancel" disabled={busy} className={`${DANGER} w-full`} onClick={() => onAsk("REJECT_CANCEL")}>

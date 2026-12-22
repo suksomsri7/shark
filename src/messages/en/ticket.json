@@ -940,7 +940,8 @@
       "cancelOk": "Reject and cancel",
       "payTitle": "Mark {code} paid?",
       "payText": "Do this once you have the full {amount} (the slip plus the rest). The order is recorded as paid and tickets are issued.",
-      "payOk": "I've collected the rest"
+      "payOk": "I've collected the rest",
+      "rejectEventClosed": "This event or session is cancelled. The system cancels the order when the seat hold ends."
     },
     "done": {
       "APPROVED": "Approved. Issuing tickets for {code}.",
