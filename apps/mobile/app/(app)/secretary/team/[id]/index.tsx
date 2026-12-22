@@ -9,7 +9,7 @@
 //   ส่ง: ข้อความ/รูป/ไฟล์ (+ หน้าช่องพิมพ์ = AttachSheet · POST team/attachments · ส่วนตัว) · ฟองชั่วคราวระหว่างส่ง · clientMessageId กันซ้ำ
 //   กดค้างข้อความของเรา = ลบ (soft) · ไม่ใช่สมาชิก/ไม่มีห้อง = 404 ⇒ จอ "ไม่พบห้องแชทนี้"
 //   ปุ่ม Lekaa = โหมด inline-with-composer ของโฮสต์กลาง (เลน b27-fab) — ช่องพิมพ์สูง 52 เว้นขวา 82 จากขอบ (TEAM_COMPOSER · <LekaaFabSlot/>)
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Text } from "@/src/components/ui/text";
@@ -46,13 +46,25 @@ import { cardGap, radii, size, spacing, type as T } from "@/src/theme/tokens";
 const POLL_MS = 5_000;
 const HEAD_AV = 44;
 
-export default function TeamRoomScreen() {
+/** จอกว้าง: ฝังในคอลัมน์ขวาของหน้ารายการทีม (SplitView) — id มาจาก prop · ไม่มีปุ่มย้อน · ไม่ห่อ AiryScreen ซ้ำ */
+export type TeamRoomEmbed = { id: string; onClose: () => void };
+
+function RoomFrame({ embedded, testID, children }: { embedded: boolean; testID: string; children: ReactNode }) {
+  if (!embedded) return <AiryScreen testID={testID}>{children}</AiryScreen>;
+  return (
+    <View testID={testID} style={styles.flex}>
+      {children}
+    </View>
+  );
+}
+
+export default function TeamRoomScreen({ embed }: { embed?: TeamRoomEmbed } = {}) {
   const { c } = useTheme();
   const t = useT();
   const lang = useLang();
   const router = useRouter();
   const { id: rawId } = useLocalSearchParams<{ id: string }>();
-  const id = typeof rawId === "string" ? rawId : "";
+  const id = embed ? embed.id : typeof rawId === "string" ? rawId : "";
   const { user } = useAuth();
   const myRole = useActiveRole();
   const manager = myRole === "OWNER" || myRole === "MANAGER";
@@ -151,7 +163,7 @@ export default function TeamRoomScreen() {
     }
   };
 
-  const back = () => (router.canGoBack() ? router.back() : router.navigate("/secretary/staff"));
+  const back = () => (embed ? embed.onClose() : router.canGoBack() ? router.back() : router.navigate("/secretary/staff"));
 
   const send = async () => {
     if (!att.ready || busy.current || !thread) return;
@@ -243,10 +255,10 @@ export default function TeamRoomScreen() {
   const lastReadMine = !group ? [...msgs].reverse().find((m) => m.mine && !m.pending && readCountOf(m, reads) > 0)?.id : undefined;
 
   return (
-    <AiryScreen testID="team-room">
+    <RoomFrame embedded={!!embed} testID="team-room">
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={styles.bar}>
-          <IconBtn testID="team-room-back" icon="chevron-left" label={t("team.room.back")} onPress={back} />
+          {embed ? null : <IconBtn testID="team-room-back" icon="chevron-left" label={t("team.room.back")} onPress={back} />}
           <Pressable testID="team-room-head" accessibilityRole="button" accessibilityLabel={t("team.room.menu")} onPress={() => thread && setMenu(true)} style={styles.head}>
             {group ? <GroupAvatar size={HEAD_AV} threadId={thread?.id} photoFileId={thread?.photoFileId} /> : <Avatar name={thread?.name ?? ""} seed={thread?.peer?.userId ?? id} size={HEAD_AV} />}
             <View style={styles.headX}>
@@ -266,7 +278,7 @@ export default function TeamRoomScreen() {
           <Glass testID="team-room-gone" style={styles.gone}>
             <Icon name="search" size={22} color={c.textMuted} />
             <Text style={[styles.goneT, { color: c.text }]}>{t("team.room.gone")}</Text>
-            <Pressable testID="team-room-gone-back" accessibilityRole="button" onPress={() => router.navigate("/secretary/staff")} style={[styles.goneBtn, { backgroundColor: c.accent }]}>
+            <Pressable testID="team-room-gone-back" accessibilityRole="button" onPress={() => (embed ? embed.onClose() : router.navigate("/secretary/staff"))} style={[styles.goneBtn, { backgroundColor: c.accent }]}>
               <Text style={[styles.goneBtnT, { color: c.onAccent }]}>{t("team.room.toList")}</Text>
             </Pressable>
           </Glass>
@@ -355,7 +367,7 @@ export default function TeamRoomScreen() {
           <Text style={[styles.menuT, { color: c.bad.fg }]}>{t("team.room.delete")}</Text>
         </Pressable>
       </Sheet>
-    </AiryScreen>
+    </RoomFrame>
   );
 }
 

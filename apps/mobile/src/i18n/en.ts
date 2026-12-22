@@ -834,6 +834,7 @@ const en: Record<I18nKey, string> = {
   "cust.ch.TIKTOK": "TikTok",
   "cust.ch.APP": "App",
   "cust.offline": "Can't connect, retrying…",
+  "split.pick": "Pick a chat on the left to open it",
   "cust.empty": "No customer chats here yet",
   "cust.empty.search": "No chats match your search",
   "cust.noName": "Customer",

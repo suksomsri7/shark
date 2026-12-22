@@ -17,7 +17,7 @@
 //     ok:false ⇒ reason ไทยของ server ในแถบแจ้งของห้อง · การ์ดร่างขึ้นเองเมื่อห้องมีร่างค้าง (aiDraft) เหมือนเดิม ·
 //     ชิป ✨ + "แปลแล้วส่ง" อยู่แถบเล็กเหนือปุ่มส่ง (ชิดขวา) · แถวช่องพิมพ์ = ＋ 🔒 ช่องพิมพ์ ส่ง + Lekaa (ช่องพิมพ์ได้ที่เต็ม)
 //   poll 5 วิ ขณะจออยู่และแอปอยู่หน้า (ออฟไลน์ถอยห่าง) · ไม่มี SSE · 403 ⇒ setCustomersAccess(false) · หน้าต่างตอบ 24 ชม. ของ Facebook/Instagram หมด ⇒ แถบเตือน + ตอบลูกค้าไม่ได้ (บันทึกภายในได้)
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, AppState, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -85,16 +85,28 @@ const PUSH_REASON_KEY: Record<CustomerPushReason, "cust.push.helper" | "cust.pus
   assigned: "cust.push.assigned",
 };
 
-export default function CustomerRoomScreen() {
+/** จอกว้าง: ฝังในคอลัมน์ขวาของหน้ารายการ (SplitView) — id มาจาก prop ไม่ใช่ route · ไม่มีปุ่มย้อน · ไม่ห่อ AiryScreen ซ้ำ */
+export type CustomerRoomEmbed = { id: string; systemId?: string | null; onClose: () => void };
+
+function RoomFrame({ embedded, testID, children }: { embedded: boolean; testID: string; children: ReactNode }) {
+  if (!embedded) return <AiryScreen testID={testID}>{children}</AiryScreen>;
+  return (
+    <View testID={testID} style={styles.flex}>
+      {children}
+    </View>
+  );
+}
+
+export default function CustomerRoomScreen({ embed }: { embed?: CustomerRoomEmbed } = {}) {
   const { c } = useTheme();
   const t = useT();
   const router = useRouter();
   const chLabel = useChannelLabel();
   const params = useLocalSearchParams<{ id?: string; s?: string; e?: string }>();
   // S2.20 เปิดจากแจ้งเตือน: ?e=helper|handoff|sla|assigned ⇒ ข้อความบอกเหตุ (ครั้งเดียวต่อการเปิด)
-  const pushReason = customerPushReason(params.e);
-  const id = typeof params.id === "string" ? params.id : "";
-  const systemId = (typeof params.s === "string" && params.s) || getCurrentSystem() || undefined;
+  const pushReason = customerPushReason(embed ? undefined : params.e);
+  const id = embed ? embed.id : typeof params.id === "string" ? params.id : "";
+  const systemId = (embed ? embed.systemId : typeof params.s === "string" && params.s) || getCurrentSystem() || undefined;
   const { activeTenantId, user } = useAuth();
   const myId = user?.id ?? null;
 
@@ -356,7 +368,7 @@ export default function CustomerRoomScreen() {
     }
   };
 
-  const back = () => (router.canGoBack() ? router.back() : router.navigate("/customers"));
+  const back = () => (embed ? embed.onClose() : router.canGoBack() ? router.back() : router.navigate("/customers"));
   const openInfo = (open?: string) => router.push(`/customers/${encodeURIComponent(id)}/info${systemId ? `?s=${encodeURIComponent(systemId)}` : ""}${open ? `${systemId ? "&" : "?"}open=${open}` : ""}`);
 
   const conv = thread?.conversation ?? null;
@@ -376,25 +388,25 @@ export default function CustomerRoomScreen() {
 
   if (gone) {
     return (
-      <AiryScreen testID="cust-room">
+      <RoomFrame embedded={!!embed} testID="cust-room">
         <View style={styles.pad}>
           <View style={styles.bar}>
-            <IconBtn testID="cust-room-back" icon="chevron-left" label={t("cust.back")} onPress={back} />
+            {embed ? null : <IconBtn testID="cust-room-back" icon="chevron-left" label={t("cust.back")} onPress={back} />}
           </View>
           <Glass testID="cust-room-gone" style={styles.gone}>
             <Text style={[styles.goneT, { color: c.text }]}>{t(gone === "denied" ? "cust.denied.title" : "cust.room.notFound")}</Text>
           </Glass>
         </View>
-      </AiryScreen>
+      </RoomFrame>
     );
   }
 
   return (
-    <AiryScreen testID="cust-room">
+    <RoomFrame embedded={!!embed} testID="cust-room">
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={styles.pad}>
           <View style={styles.bar}>
-            <IconBtn testID="cust-room-back" icon="chevron-left" label={t("cust.back")} onPress={back} />
+            {embed ? null : <IconBtn testID="cust-room-back" icon="chevron-left" label={t("cust.back")} onPress={back} />}
             <View style={styles.center}>
               <Text style={[styles.name, { color: c.text }]} numberOfLines={1}>
                 {name}
@@ -610,7 +622,7 @@ export default function CustomerRoomScreen() {
           </Pressable>
         </View>
       ) : null}
-    </AiryScreen>
+    </RoomFrame>
   );
 }
 

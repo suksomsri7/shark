@@ -17,6 +17,8 @@ import { Text, TextInput } from "@/src/components/ui/text";
 import { AiryScreen, Chip, Glass, Icon, Loading, Note, Sheet, Tabs, type TabItem } from "@/src/components/airy";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
+import { SplitView } from "@/src/components/ui/split";
+import CustomerRoomScreen from "./[id]/index";
 import { Avatar, ChannelBadge, firstName, useChannelLabel, useListTime } from "@/src/components/customers/parts";
 import { SwipeRow } from "@/src/components/customers/SwipeRow";
 import { refreshZoneBadges, setCustomersAccess } from "@/src/api/secretary";
@@ -263,6 +265,7 @@ export default function CustomersScreen() {
     openRow.current = null;
     const at = items.findIndex((r) => r.id === x.id);
     removed.current.add(x.id);
+    setSel((cur) => (cur === x.id ? null : cur));
     setItems((cur) => cur.filter((r) => r.id !== x.id));
     try {
       await inboxDeleteId("inbox/conversations/[id]", x.id, { systemId: systemId ?? undefined });
@@ -287,7 +290,12 @@ export default function CustomersScreen() {
     closeOpenRow();
   };
 
-  const open = (x: ConvItem) => router.push(`/customers/${encodeURIComponent(x.id)}${systemId ? `?s=${encodeURIComponent(systemId)}` : ""}`);
+  // จอกว้าง = 2 คอลัมน์: แตะแถว = เปิดห้องในคอลัมน์ขวา (ไม่เปลี่ยนหน้า) · จอโทรศัพท์ = เข้าห้องเต็มจอเหมือนเดิม
+  const [sel, setSel] = useState<string | null>(null);
+  const open = (x: ConvItem) => (wide ? setSel(x.id) : openFull(x));
+  // เปลี่ยนระบบแชท = ห้องที่เปิดค้างเป็นของระบบเดิม ⇒ ปิด
+  useEffect(() => setSel(null), [systemId]);
+  const openFull = (x: ConvItem) => router.push(`/customers/${encodeURIComponent(x.id)}${systemId ? `?s=${encodeURIComponent(systemId)}` : ""}`);
 
   // จอกว้าง: แถบบนกว้างเต็มจอ (นอกคอลัมน์เนื้อหา) เหมือนหน้าแดชบอร์ด/ทีม
   const topBar = <SecTopBar zone="customers" center="none" />;
@@ -306,8 +314,7 @@ export default function CustomersScreen() {
     );
   }
 
-  return (
-    <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined}>
+  const list = (
       <ScrollView
         contentContainerStyle={styles.page}
         keyboardShouldPersistTaps="handled"
@@ -398,7 +405,7 @@ export default function CustomersScreen() {
                 onAccessibilityAction={(e) => {
                   if (e.nativeEvent.actionName === "delete") setDeleting(x);
                 }}
-                style={[glassStyle(c, radii.card), styles.row]}
+                style={[glassStyle(c, radii.card), styles.row, wide && sel === x.id && { borderColor: c.accent }]}
               >
                 <Avatar name={name} seed={x.contact.id} size={38} />
                 <View style={styles.rowBody}>
@@ -455,6 +462,18 @@ export default function CustomersScreen() {
           </Pressable>
         ) : null}
       </ScrollView>
+  );
+  return (
+    <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined}>
+      {wide ? (
+        <SplitView
+          testID="cust-split"
+          list={list}
+          detail={sel ? <CustomerRoomScreen key={`${systemId ?? ""}:${sel}`} embed={{ id: sel, systemId, onClose: () => setSel(null) }} /> : null}
+        />
+      ) : (
+        list
+      )}
 
       <Sheet visible={!!deleting} onClose={cancelDelete} testID="cust-del-sheet" top={480}>
         <Text style={[styles.sh, { color: c.text }]}>{t("cust.del.title")}</Text>

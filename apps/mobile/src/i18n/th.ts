@@ -835,6 +835,7 @@ const th = {
   "cust.ch.TIKTOK": "TikTok",
   "cust.ch.APP": "แอป",
   "cust.offline": "เชื่อมต่อไม่ได้ กำลังลองใหม่…",
+  "split.pick": "เลือกห้องแชททางซ้ายเพื่อเปิดอ่าน",
   "cust.empty": "ยังไม่มีแชทลูกค้าในส่วนนี้",
   "cust.empty.search": "ไม่พบแชทที่ตรงกับคำค้น",
   "cust.noName": "ลูกค้า",
