@@ -313,7 +313,7 @@ export async function pinnedFetch(url: string, init: OutboundInit): Promise<Resp
     // OQ288: ปลายทางตอบ 101 ⇒ Node ไม่ยิงทั้ง response และ error (ยิงแค่ close) และตัวจับเวลาไม่ช่วยเพราะคำขอปิดไปแล้ว ⇒ ต้องปฏิเสธเอง
     req.on("upgrade", (_res, socket) => {
       socket.destroy();
-      reject(Object.assign(new Error("ปลายทางตอบ 101 (ขอเปลี่ยนโปรโตคอล) ซึ่งระบบไม่รองรับ"), { code: "ECONNRESET" }));
+      if (!answered) reject(Object.assign(new Error("ปลายทางตอบ 101 (ขอเปลี่ยนโปรโตคอล) ซึ่งระบบไม่รองรับ"), { code: "ECONNRESET" }));
     });
     // ชั้นกันสุดท้าย: ปิดโดยยังไม่ได้หัวคำตอบ · ได้หัวแล้วให้ผู้ฟังของ res ตัดสินตามเดิม (close ของคำขอมาก่อน error/end ของ res ได้)
     req.on("close", () => {
