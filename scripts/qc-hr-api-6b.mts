@@ -16,7 +16,7 @@ S1|stranded adjustments: a branch-limited viewer sees every row of their branch 
 W1|workEntries.build card says how many confirmed branches must confirm again · recompute then really clears the confirmation
 W2|payroll approved while hours are being pulled: the answer says part of the data was replaced and why · refused before anything was written = refused, FAILED
 C1|two people confirm the hours of one branch at the same moment: one wins, the other is refused, the recorded name is the winner
-C2|confirmBranch: hours changed without a recompute = stale · run recomputed from the same data = still confirmable · card proposed by a key and confirmed by the owner records the owner · MANAGER ["*"] may, MANAGER [] may not
+C2|confirmBranch: hours changed without a recompute = stale · run recomputed from the same data = still confirmable · card proposed by a key and confirmed by the owner records the owner · MANAGER ["*"] and MANAGER [] are refused before a card is made, exactly like the service behind the button
 V1|statutory group: STAFF with read+pay limited to a branch and MANAGER with only pay read are refused on bank files, filings, tax certificates, salary certificates and opening YTD
 Z1|no residue
 `.trim().split("\n").map((l) => { const [id, t] = l.split("|"); return [`API6B-${id}`, "HRAPI-INT", "CRITICAL" as Sev, "GREEN" as Base, t!] as const; });
@@ -177,9 +177,9 @@ async function db(): Promise<void> {
     const kc = await confirm(U.owner, viaKey.proposalId);
     const s4 = await S.steps();
     const star = await S.ask(MG.mgrStar, u2);
-    const sc = await confirm(MG.mgrStar, star.proposalId);
+    const svc = await D.PAY.confirmBranchHours(S.ctx, vOf(MG.mgrStar), { runId: S.runId, unitId: u2 });
     const nobody = await S.ask(MG.mgrNone, u2);
-    ck("C2", { same: again.ok && same.ok && s1[u1].userId === U.owner.id, stale: !stale.ok && (await status(p.proposalId)) === "FAILED" && !s3[u1], key: kc.ok && s4[u1]?.userId === U.owner.id, star: sc.ok && (await S.steps())[u2]?.userId === MG.mgrStar.id, none: isErr(nobody) }, JSON.stringify([again, same, stale, viaKey, kc, star, sc, nobody]));
+    ck("C2", { same: again.ok && same.ok && s1[u1].userId === U.owner.id, stale: !stale.ok && (await status(p.proposalId)) === "FAILED" && !s3[u1], key: kc.ok && s4[u1]?.userId === U.owner.id, star: isErr(star) && !svc.ok && !(await S.steps())[u2], none: isErr(nobody) }, JSON.stringify([again, same, stale, viaKey, kc, star, svc, nobody]));
   }
   // ── C1 ──
   {

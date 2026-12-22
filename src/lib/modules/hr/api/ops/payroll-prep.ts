@@ -240,9 +240,9 @@ const workEntriesBuild = defineHrOp({
 });
 
 // ═════════════ P18 ยืนยันชั่วโมงของสาขาในรอบร่าง ═════════════
-/** ด่านของ confirmBranchHours (บทบาท — ไม่ใช่คีย์ RBAC): เจ้าของร้าน หรือผู้จัดการที่ระบุสาขาไว้ */
-const confirmGate = (v: HrViewer): boolean => v.role === "OWNER" || (v.role === "MANAGER" && Array.isArray(v.unitAccess) && v.unitAccess.length > 0);
-const mayConfirm = (v: HrViewer, unitId: string): boolean => v.role === "OWNER" || (confirmGate(v) && (v.unitAccess.includes("*") || v.unitAccess.includes(unitId)));
+/** ด่านของ confirmBranchHours (บทบาท — ไม่ใช่คีย์ RBAC): เจ้าของร้าน หรือผู้จัดการที่ระบุสาขาไว้ — บริการปฏิเสธผู้จัดการ "ทุกสาขา" (["*"] / []) เหมือนกัน (HRAPI-INT) */
+const confirmGate = (v: HrViewer): boolean => v.role === "OWNER" || (v.role === "MANAGER" && Array.isArray(v.unitAccess) && !v.unitAccess.includes("*") && v.unitAccess.length > 0);
+const mayConfirm = (v: HrViewer, unitId: string): boolean => v.role === "OWNER" || (confirmGate(v) && v.unitAccess.includes(unitId));
 const HOUR_KEYS = ["workMin", "holidayWorkMin", "paidLeaveMin", "unpaidLeaveMin"] as const;
 const hm = (min: number): string => `${Math.floor(min / 60)} ชม.${min % 60 ? ` ${min % 60} นาที` : ""}`;
 
