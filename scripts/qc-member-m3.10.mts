@@ -81,7 +81,12 @@ try {
   const toolNames = new Set(toolOps.map((o) => o.tool?.name ?? o.tool)); // ORACLE-EDIT M3.10-S2.1: op.tool เป็น { name, … } (แบบ M1.11)
   const TN = ["member_search", "member_summary", "member_recommend_offer", "campaign_draft_message", "segment_count", "review_summary", "report_overview", "journey_stats", "referral_leaderboard", "notification_test_send"];
   const man = await http("GET", "/ai/skills/members", kAdmin);
-  const manTools: Any[] = man.body?.tools ?? [];
+  // ORACLE-EDIT AI-COVERAGE (20 ธ.ค. · wip/ai-coverage) M3.10-S2.1: เครื่องมือของทะเบียนสมาชิกแบ่งเป็นสกิล `members` + หมวด `members_*` (เพดาน ≤25 ต่อหมวดแบบบัญชี T7.9)
+  //   ⇒ "จำนวน = memberToolOps" นับรวม manifest ของสกิลตระกูล members ทั้งหมด (สกิล members ยังต้องตอบ 200 id 'members' เหมือนเดิม)
+  const famIds = ["members_loyalty", "members_offers", "members_marketing", "members_setup", "members_records"];
+  const famTools: Any[] = [];
+  for (const fid of famIds) { const r = await http("GET", `/ai/skills/${fid}`, kAdmin); if (r.status === 200) famTools.push(...(r.body?.tools ?? [])); }
+  const manTools: Any[] = [...(man.body?.tools ?? []), ...famTools];
   chk("M3.10-S2.1", `tools: memberToolOps ≥ 38 · ชื่อ 10 ตัวหลักครบ (${TN.join(" ")}) · manifest GET /api/v1/ai/skills/members → 200 {id 'members', tools[] รูป OpenAI {type 'function', function{name, description, parameters}, write}} จำนวน = memberToolOps · write ของ member_search false · ของ campaign/segment write op = true`, up === 200 && toolOps.length >= 38 && TN.every((n) => toolNames.has(n)) && man.status === 200 && man.body?.id === "members" && manTools.length === toolOps.length && manTools.every((t) => t.type === "function" && t.function?.name && t.function?.parameters && typeof t.write === "boolean") && manTools.find((t) => t.function.name === "member_search")?.write === false, "manifest ครบ", `up=${up} tools=${toolOps.length} missing=${TN.filter((n) => !toolNames.has(n)).join(",") || "-"} man=${man.status}/${manTools.length}`);
   const tRead = await http("POST", "/ai/tools/member_search", kAdmin, { args: { q: m(1).firstName ?? m(1).memberCode } });
   const tWrite = await http("POST", "/ai/tools/member_set_tags", kAdmin, { args: { customerId: m(2).id, add: ["qc310"] } });

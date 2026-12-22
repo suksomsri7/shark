@@ -272,3 +272,13 @@ html[data-in-app] { --fab-gutter: 88px; --fab-zone: 88px; }
 html[data-in-app] [data-fab-bar] { padding-right: var(--fab-gutter); }
 html[data-in-app] [data-fab-bar="base"] { min-height: calc(var(--fab-zone) + env(safe-area-inset-bottom)); }
 html[data-in-app] [data-fab-pad] { padding-bottom: calc(var(--fab-zone) + env(safe-area-inset-bottom)); }
+/* ในแอป Lekaa (แถบบน native · ไม่มีแถบเมนูซ้าย) — 22 ธ.ค. เจ้าของ: แท็บเล็ตแนวนอนเนื้อหากว้างแค่ ~670px ชิดซ้าย "ไม่เต็มจอ"
+   ⇒ ปลดเพดานความกว้างของกล่องหน้า (max-w-2xl…7xl) ให้เต็มจอ · โทรศัพท์ไม่กระทบ (แคบกว่าเพดานอยู่แล้ว)
+   🔴 ไม่แตะกล่องลอย (dialog/sheet/popover = อยู่ใต้ .fixed/.absolute) และกล่องเล็ก max-w-md/lg/xl (ใบสลิป ฯลฯ)
+   เว็บปกติ (ไม่มี .app-fluid) ไม่เปลี่ยน */
+main.app-fluid :is(.max-w-2xl, .max-w-3xl, .max-w-4xl, .max-w-5xl, .max-w-6xl, .max-w-7xl):not(.fixed, .absolute, .fixed *, .absolute *) {
+  max-width: none;
+}
+/* 22 ธ.ค.: ปุ่มลอย Lekaa ถูกซ่อนชั่วคราว (แอป: LEKAA_FLOATING_FAB = false) ⇒ ไม่ต้องเว้นที่ให้ปุ่ม
+   🔴 เปิดปุ่มคืนเมื่อไร ลบบรรทัดนี้พร้อมกัน */
+html[data-in-app] { --fab-gutter: 0px; --fab-zone: 0px; }

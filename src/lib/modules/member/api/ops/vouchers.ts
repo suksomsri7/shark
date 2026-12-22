@@ -61,6 +61,7 @@ const templatesList = defineMemberOp({
   action: "member.promo.manage",
   summary: "The voucher templates the shop has set up, with how many were issued from each.",
   label: "แบบ voucher",
+  tool: { name: "member_voucher_templates", hint: "Read the voucher templates (ids, rules, how many issued) before issuing or changing one." },
   test: "M2.10-S1.1",
   async handler({ actor }) {
     const items = await voucher.listTemplates(memberScopedCtx(memberCtxOf(actor)));
@@ -86,6 +87,7 @@ const templatesCreate = defineMemberOp({
   action: "member.promo.manage",
   summary: "Create a voucher template so the same offer can be issued again and again without retyping the rules.",
   label: "สร้างแบบ voucher",
+  tool: { name: "member_voucher_template_create", hint: "Use to set up a reusable voucher offer. Fixed amounts are in satang. Needs a human to confirm." },
   input: z.object(templateFields).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, input }) {
@@ -101,6 +103,7 @@ const templatesUpdate = defineMemberOp({
   action: "member.promo.manage",
   summary: "Change a voucher template. Vouchers already issued keep the rules they were issued with.",
   label: "แก้ไขแบบ voucher",
+  tool: { name: "member_voucher_template_update", hint: "Use to change a voucher template by its id; vouchers already issued keep their rules. Needs a human to confirm." },
   input: z
     .object({
       name: templateFields.name.optional(),
@@ -128,6 +131,7 @@ const templatesToggle = defineMemberOp({
   action: "member.promo.manage",
   summary: "Turn a template on or off. Vouchers already in members' hands are untouched.",
   label: "เปิด/ปิดแบบ voucher",
+  tool: { name: "member_voucher_template_toggle", hint: "Use to switch a voucher template on or off by its id. Needs a human to confirm." },
   input: z.object({ active: z.boolean() }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
@@ -146,6 +150,7 @@ const list = defineMemberOp({
   action: "member.promo.read",
   summary: "Issued vouchers across the shop with the headline numbers: how many are live, what they are worth and how many were used this month.",
   label: "รายการ voucher",
+  tool: { name: "member_vouchers_list", hint: "Use to answer how many vouchers are live, what they are worth and how many were used." },
   input: z
     .object({
       status: z.enum(["ACTIVE", "USED", "EXPIRED", "CANCELLED"]).optional(),
@@ -176,6 +181,7 @@ const forMember = defineMemberOp({
   action: "member.promo.read",
   summary: "The vouchers one member is holding.",
   label: "voucher ของสมาชิก",
+  tool: { name: "member_vouchers_of_member", hint: "Use to list the vouchers one member holds (find the member with member_search first)." },
   input: z.object({ status: z.enum(["ACTIVE", "USED", "EXPIRED", "CANCELLED"]).optional() }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
@@ -324,6 +330,7 @@ const cancel = defineMemberOp({
   action: "member.promo.manage",
   summary: "Void a voucher that should never have been issued. The member loses it, so say why.",
   label: "ยกเลิก voucher",
+  tool: { name: "member_voucher_cancel", hint: "Use to void a voucher issued by mistake; the member loses it, so give a reason. Needs a human to confirm." },
   input: z.object({ reason: z.string().trim().min(1).max(300) }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {

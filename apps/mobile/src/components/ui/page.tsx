@@ -1,9 +1,10 @@
-// คอลัมน์เนื้อหาบนจอกว้าง (iPad) — iPhone: กว้างเต็มจอเหมือนเดิม · iPad: จำกัด 720 แล้ววางกลาง
+// คอลัมน์เนื้อหาบนจอกว้าง (iPad/แท็บเล็ต) — โทรศัพท์: กว้างเต็มจอเหมือนเดิม
+// 22 ธ.ค. (เจ้าของ · แท็บเล็ต Android แนวนอน): 720 เหลือที่ว่างสองข้าง "ไม่เต็มจอ" ⇒ ขยายเต็มจอ เพดาน 1280 (กันจอใหญ่มากยืดเกิน)
 // ใช้ครอบ "เนื้อหา" ของจอ native (login / dna / sessions / chat) — WebView dashboard ไม่ต้อง เว็บ responsive เอง
 import type { ReactNode } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 
-export const PAGE_MAX_WIDTH = 720;
+export const PAGE_MAX_WIDTH = 1280;
 
 export function useWideScreen(): boolean {
   const { width } = useWindowDimensions();

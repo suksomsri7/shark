@@ -55,6 +55,7 @@ export function TeamRow({
   unread = 0,
   pending = false,
   muted = false,
+  selected = false,
   onPress,
 }: {
   testID: string;
@@ -70,6 +71,8 @@ export function TeamRow({
   unread?: number;
   pending?: boolean;
   muted?: boolean;
+  /** จอกว้าง 2 คอลัมน์: ห้องที่เปิดอยู่ทางขวา */
+  selected?: boolean;
   onPress?: () => void;
 }) {
   const { c } = useTheme();
@@ -108,7 +111,7 @@ export function TeamRow({
       </View>
     </>
   );
-  const style = [glassStyle(c, radii.sugg), styles.row, pending && { opacity: c.team.pendingAlpha }];
+  const style = [glassStyle(c, radii.sugg), styles.row, pending && { opacity: c.team.pendingAlpha }, selected && { borderColor: c.accent }];
   return onPress ? (
     <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={style}>
       {body}

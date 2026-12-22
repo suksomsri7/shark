@@ -1278,6 +1278,60 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
   );
 }
 
+// AI-COVERAGE (20 ธ.ค.) ▸ F13.19–F13.22: เลขา/MCP ครอบคลุมคำสั่ง REST ของระบบสมาชิกและ CRM — กลไกเดียวกับบัญชี F13.16/F13.17
+//   F13.19/F13.21 ทุก op มีสถานะ (tool · ผ่านเครื่องมืออื่น · ไม่เปิด+เหตุผล) + tool มีบ้านในหมวดสกิลของโมดูลพอดี 1 ที่ + หมวด `members_*`/`crm_*` ไม่เกินเพดาน
+//   F13.20/F13.22 ตาราง ledger/wo-notes/{MEMBER,CRM}-AI-coverage.md ตรงกับตัวสร้าง (ห้ามแก้มือ) ◂
+{
+  for (const [mod, idA, idB, th] of [["member", "F13.19", "F13.20", "ระบบสมาชิก"], ["crm", "F13.21", "F13.22", "CRM"]] as const) {
+    let problems: string[] = [];
+    let docOk = true;
+    try {
+      const { moduleCoverageProblems, renderModuleCoverage, MODULE_COVERAGE_DOC } = await import("./gen-module-ai-coverage.mjs");
+      problems = await moduleCoverageProblems(mod);
+      const docPath = join(ROOT, MODULE_COVERAGE_DOC[mod]);
+      docOk = existsSync(docPath) && readFileSync(docPath, "utf8") === (await renderModuleCoverage(mod));
+    } catch (e) {
+      problems = [e instanceof Error ? e.message.slice(0, 300) : String(e)];
+      docOk = false; // REVIEW-FIX N6: ตัวสร้างพัง/นำเข้าไม่ได้ = ตารางตรวจไม่ได้ ⇒ ต้องแดงทั้งสองข้อ (เดิม docOk ค้างเป็น true)
+    }
+    chk(idA, `ทุก op ของ${th}มีสถานะของเลขา (tool · ผ่านเครื่องมืออื่น · ไม่เปิด+เหตุผล) และ tool มีบ้านในสกิล`, problems.length === 0, problems.length ? `${problems.length} ข้อ: ${problems.slice(0, 5).join(" | ")}` : "ครบ");
+    chk(idB, `ตารางความครอบคลุมของเลขา (${th}) ตรงกับทะเบียน (ไม่ stale)`, docOk, docOk ? "ตรง" : "ไม่ตรง — รัน: pnpm exec tsx scripts/gen-module-ai-coverage.mts --write");
+  }
+}
+
+// REVIEW-FIX (AI-COVERAGE) ▸ F13.23 / F13.24
+//   F13.23 เครื่องมืออ่านของผู้ช่วยสมาชิกทุกตัวมี action อยู่ใน ASSISTANT_READ_SCOPES (ไม่งั้นเครื่องมือตายเงียบ — ผู้ช่วยตัดสินสิทธิ์ด้วยรายชื่อพอดี)
+//   F13.24 หมวดต้องห้าม (คีย์ API · webhook · PDPA · ส่งออก · ส่งหลายคน/ส่งแคมเปญ · ทีม/สิทธิ์ · เงินเดือน) ไม่มีเครื่องมือ: op ในรายการต้องคงอยู่ใน "ไม่เปิด" และไม่มี tool · ชื่อ tool ไม่เข้าแนวต้องห้าม
+{
+  let readProblems: string[] = [];
+  let banProblems: string[] = [];
+  try {
+    const { MEMBER_OPS } = await import("@/lib/modules/member/api/registry");
+    const { CRM_OPS } = await import("@/lib/modules/crm/api/registry");
+    const { MEMBER_COVERAGE } = await import("@/lib/modules/member/api/assistant-coverage");
+    const { CRM_COVERAGE } = await import("@/lib/modules/crm/api/assistant-coverage");
+    const { ASSISTANT_READ_SCOPES } = await import("@/lib/modules/member/api/tools");
+    const listed = new Set<string>(ASSISTANT_READ_SCOPES as readonly string[]);
+    readProblems = MEMBER_OPS.filter((o) => o.tool && o.kind === "read" && !listed.has(o.action) && !(o.action.endsWith(".read") && listed.has(`${o.action.slice(0, -5)}.manage`))).map((o) => `${o.tool!.name}(${o.action})`);
+    const MEMBER_BAN = ["apikeys.create", "apikeys.revoke", "apikeys.list", "webhooks.create", "webhooks.update", "webhooks.delete", "webhooks.test", "privacy.erase", "privacy.export", "privacy.sensitive.set", "privacy.policies.publish", "members.export", "campaigns.send"];
+    const CRM_BAN = ["contacts.export", "records.export", "reports.export.start", "emails.sendBulk", "sequences.bulkEnroll", "portal.revoke", "emails.inbound.rotate", "teams.create", "teams.members.set", "settings.set"];
+    const NAME_BAN = /(api_?key|webhook|pdpa|erase|export|bulk|payroll|permission|team_(create|members)|send_campaign|campaign_send)/i;
+    for (const [mod, ops, cov, ban] of [["member", MEMBER_OPS, MEMBER_COVERAGE.notExposed, MEMBER_BAN], ["crm", CRM_OPS, CRM_COVERAGE.notExposed, CRM_BAN]] as const) {
+      for (const id of ban) {
+        const op = ops.find((o) => o.id === id);
+        if (op?.tool) banProblems.push(`${mod}:${id} มี tool`);
+        if ((cov as Record<string, unknown>)[id] === undefined) banProblems.push(`${mod}:${id} ไม่อยู่ในรายการไม่เปิด`);
+      }
+      for (const o of ops) if (o.tool && NAME_BAN.test(o.tool.name)) banProblems.push(`${mod}:${o.tool.name} ชื่อเข้าแนวต้องห้าม`);
+    }
+  } catch (e) {
+    readProblems = [e instanceof Error ? e.message.slice(0, 300) : String(e)];
+    banProblems = ["ตรวจไม่ได้ (นำเข้าทะเบียนล้ม)"];
+  }
+  chk("F13.23", "เครื่องมืออ่านของผู้ช่วยสมาชิกทุกตัวมี action อยู่ใน ASSISTANT_READ_SCOPES (รายชื่อพอดี + อ่านโดยนัยจาก .manage)", readProblems.length === 0, readProblems.length ? readProblems.slice(0, 6).join(", ") : "ครบ");
+  chk("F13.24", "หมวดต้องห้ามของเลขา (คีย์ API · webhook · PDPA · ส่งออก · ส่งหลายคน/ส่งแคมเปญ · ทีม/สิทธิ์ · เงินเดือน) ไม่มีเครื่องมือและยังอยู่ในรายการไม่เปิด", banProblems.length === 0, banProblems.length ? banProblems.slice(0, 6).join(", ") : "ครบ");
+}
+
 // POS P2.13 ▸ F13 (ต่อ): ทะเบียน API ของระบบขายหน้าร้าน — เงื่อนไขเดียวกับบัญชี/บอร์ดงาน/สมาชิก/CRM
 //   F13.13 ทุก op มี test id ที่อ้างถึงจริงใน scripts/qc-pos-*.mts · F13.14 docs/api/POS-API.md ตรงกับ generator (gen-pos-api-docs · import ฟังก์ชันบริสุทธิ์)
 //   F13.15 op ที่ประกาศ tool = ชื่อในสกิล `sales` (ORACLE-EDIT ผู้คุม POS 17 ต.ค. (P3.9 F13.15) — สลับ tool แล้ว: 11 op · เดิม "ไม่มี op ไหนประกาศ tool" มติ 7 P2.13)

@@ -31,6 +31,7 @@ const list = defineCrmOp({
   action: "crm.assignment.manage",
   summary: "The shop's lead assignment rules in the order they are tried: mode, the people or team they hand to, their conditions and the open-work cap.",
   label: "รายการกฎแจกลีด",
+  tool: { name: "crm_assignment_rules", hint: "Read the lead assignment rules in order before proposing a new rule." },
   input: z.object({ take, cursor }).strict(),
   rate: "read",
   test: "C2.11-S2.8",
@@ -52,6 +53,7 @@ const create = defineCrmOp({
     "Add a lead assignment rule at the end of the order. mode FIXED (always these people), ROUND_ROBIN (take turns), " +
     "TEAM_LEAD (the team's lead) or LEAST_OPEN (whoever has the fewest open deals). Conditions decide which leads the rule catches.",
   label: "เพิ่มกฎแจกลีด",
+  tool: { name: "crm_create_assignment_rule", hint: "Use to add a lead assignment rule (who gets which new leads). Needs a human to confirm." },
   input: z
     .object({
       name: text(120).min(1),
@@ -91,6 +93,7 @@ const simulate = defineCrmOp({
     "Dry run: for each draft lead in rows[], answer who would get it, through which rule and why. Writes nothing at all - no contact, " +
     "no move of the round-robin cursor - so it is safe to call before importing a list. At most 200 rows per call.",
   label: "ทดลองแจกลีด",
+  tool: { name: "crm_assignment_simulate", hint: "Use to answer \"who would get this lead\" under the current rules. Writes nothing." },
   input: z
     .object({
       rows: z

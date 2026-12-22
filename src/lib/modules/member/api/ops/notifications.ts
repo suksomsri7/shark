@@ -35,6 +35,7 @@ const templatesList = defineMemberOp({
   action: "member.customer.read",
   summary: "The 8 member notifications (welcome, points earned, points expiring, tier up, tier at risk, new voucher, stamp card complete, review request) with their per-channel text, timing and switch, the variables each may use, plus quiet hours, the consent switches and whether SMS is available.",
   label: "เทมเพลตแจ้งเตือนสมาชิก",
+  tool: { name: "notification_templates", hint: "Read the member notification texts (keys, current text, channels) before proposing a change." },
   test: TEST,
   async handler({ actor }) {
     const s = await notifications.getNotificationSettings(memberCtxOf(actor));
@@ -65,6 +66,7 @@ const templatesSet = defineMemberOp({
   action: "member.settings.manage",
   summary: "Change one notification: its switch, timing (IMMEDIATE or DAILY_DIGEST at `digestHour`), lead days (POINTS_EXPIRING) and the text per channel. Only the variables listed for that notification are accepted; anything else answers 400 with the allowed list.",
   label: "แก้เทมเพลตแจ้งเตือน",
+  tool: { name: "notification_template_set", hint: "Use to change the text of one member notification by its key. Needs a human to confirm; the card shows the new text." },
   input: z
     .object({
       enabled: z.boolean().optional(),
@@ -96,6 +98,7 @@ const settingsSet = defineMemberOp({
   action: "member.settings.manage",
   summary: "Change the notification switches: quiet hours (messages inside the window wait until it ends), respect consent per channel, and let transactional notifications through without marketing consent.",
   label: "ตั้งค่าการแจ้งเตือน",
+  tool: { name: "notification_settings_set", hint: "Use to change quiet hours or which notification channels are on. Needs a human to confirm." },
   input: z
     .object({
       quietHours: z
@@ -125,6 +128,7 @@ const stats = defineMemberOp({
   rate: "report",
   summary: "Notifications of a Thai calendar month: sent, failed, skipped (no consent, switched off, no channel) and still queued, with sent counts per channel and per notification.",
   label: "สถิติการแจ้งเตือน",
+  tool: { name: "notification_stats", hint: "Use to report how many member notifications were sent, delivered or failed." },
   input: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/).optional().describe("`YYYY-MM` (default: this Thai month).") }).strict(),
   test: TEST,
   async handler({ actor, input }) {

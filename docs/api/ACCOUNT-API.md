@@ -1,7 +1,7 @@
 # Lekaa Accounting API
 
 Machine readable contract: `/api/v1/account/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/account` - contract version 1.0.0 - 362 operations.
+Base URL: `https://shark.in.th/api/v1/account` - contract version 1.0.0 - 368 operations.
 Generated from the operation registry by `scripts/gen-account-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -653,6 +653,34 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/account/documents/123/payments" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `documents.pdf`
+
+**GET /documents/{id}/pdf** - The document as a PDF file (base64), laid out like the printed document. A plain GET always returns a COPY and is recorded in the document's print history (channel PDF); it never uses up the original of a tax invoice. Only tax invoices carry a copy mark. To take or reprint the original use POST /documents/{id}/pdf (with an Idempotency-Key). Drafts and voided documents come back watermarked and are not recorded. · scope: `account.doc.view` · read
+
+Path parameters: `id` (required).
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `request` | string | no | Only COPY (default) is accepted here. Originals are taken with POST /documents/{id}/pdf. · max length 20 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/documents/123/pdf" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `documents.print-link`
+
+**GET /documents/{id}/print-link** - A link to the printable page of the document (open it, then print or save as PDF). The link always opens as a COPY (copy=1), so following it never uses up the original of a tax invoice, even if the document was a draft when the link was made. Asking for the link writes nothing; the print is recorded when somebody opens the page. The link opens for signed-in staff who may see the document. · scope: `account.doc.view` · read · AI tool: `account_document_print_link`
+
+Path parameters: `id` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/documents/123/print-link" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -1398,6 +1426,19 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/pos/shift-variances" \
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/account/pos/unposted-bills" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `postings.list`
+
+**GET /postings** - Postings from other systems (POS sales, refunds and voids, gift card sales, deposit slips, online orders, CRM) that failed or are stuck before reaching this book, newest first: state (FAILED, RETRYING, STUCK or ACKED), attempts, the last error with a Thai hint, whether the row blocks closing its month, and a reference. Also lists approved payroll runs that were never posted to this book (net amount only for callers who may see payroll). · scope: `account.report.view` · read · AI tool: `account_posting_issues`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `limit` | integer | no | Most recent rows to return (default 200). · min 1 · max 500 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/account/postings" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -3278,6 +3319,25 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/issue" \
   -d '{}'
 ```
 
+#### `documents.pdf.original`
+
+**POST /documents/{id}/pdf** - Take or reprint the ORIGINAL of a document as a PDF file (base64). request=PRINT takes the original when none was printed yet (otherwise you get a copy); request=REPRINT_ORIGINAL reprints the original and needs the legal warning acknowledged (409 legal_ack_required lists the codes to send back in ack). Needs an Idempotency-Key: a retry with the same key returns the same printId and file, so a lost response never uses up the original twice. The file is built before the print is recorded, so a failure leaves no print behind. · scope: `account.doc.view` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `request` | enum("PRINT", "REPRINT_ORIGINAL") | yes | PRINT = the original if none was printed yet; REPRINT_ORIGINAL = reprint the original (acknowledge the warning). |
+| `ack` | array of enum("SHOP_DIFFERS_FROM_DEFAULT", "UNVERIFIED_DEFAULT", "NO_ROW_FOR_DATE", "NO_ROW", "EWHT_NOT_IN_EFFECT", "ENTITY_KIND_UNSET", "RECIPIENT_ASSUMED", "TAX_INVOICE_NOT_VAT_REGISTERED", "TAX_INVOICE_SELLER_TAX_ID_MISSING", "ADJUST_NOTE_REASON_MISSING", "BUYER_TAX_ID_MISSING", "GIFTCARD_EXPIRY_BELOW_DEFAULT", "TAX_REPORT_ORG_NAME_MISSING", "TAX_REPORT_TAX_ID_MISSING", "PP30_EXCESS_REFUND", "PP30_CREDIT_CARRY_OVERRIDDEN", "PP30_FILED_DIFFERS", "PP30_ADDITIONAL_SURCHARGE", "PP30_DECLARED_DIFFERS", "PP30_LEGACY_FILING", "OUTPUT_VAT_PARKED_PAST_MONTH", "TAX_INVOICE_LATE_DATE_CHOICE", "GOODS_TAX_INVOICE_DEFERRED", "FILED_PERIOD_VAT_CHANGE", "FILED_PERIOD_PND_CHANGE", "SALE_WITHOUT_VAT_REGISTERED", "MANUAL_JV_VAT_ACCOUNT", "INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "INPUT_VAT_CLAIM_PROHIBITED_CATEGORY", "INPUT_VAT_NONCLAIM_REASON_DEFAULTED", "EXPENSE_PAYEE_MISSING", "INPUT_VAT_LATE_CLAIM", "INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW", "INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH", "INPUT_VAT_PENDING_PAST_WINDOW", "VAT_COLLECTED_ON_BEHALF", "TAX_INVOICE_ORIGINAL_REPRINT", "ADJUST_NOTE_ORIGINAL_MISSING", "ADJUST_NOTE_REASON_GROUP_MISMATCH", "TAX_INVOICE_SECTION_TEXT_FORCED", "PAYMENT_TAX_INVOICE_EARLIER_MONTH", "RECEIPT_SELLER_TAX_ID_MISSING", "TAX_INVOICE_REPLACE", "TAX_INVOICE_BUYER_NAME_MISSING", "TAX_INVOICE_BUYER_ADDRESS_MISSING", "RECEIPT_AUTO_OFF", "DEPOSIT_REFUND_CREDIT_NOTE", "DEPOSIT_FORFEIT_VAT", "WHT_RATE_DIFFERS_FROM_TABLE", "WHT_TABLE_NO_DUTY", "WHT_PROGRESSIVE_MANUAL", "WHT_FOREIGN_NO_WITHHOLD", "WHT_AGENT_VENDOR", "WHT_BELOW_MINIMUM", "WHT_MINIMUM_CUMULATIVE", "WHT_AMOUNT_DIFFERS", "WHT_GROSS_UP", "WHT_EWHT_CHANNEL", "WHT_ON_FEE", "WHT_FILING_DUE", "WHT_FORM_UNVERIFIED", "WHT_PAID_WITHOUT_CERT", "WHT_CERT_REPLACE", "WHT_ADDITIONAL_FILING", "WHT_CREDIT_CERT_OWED", "SHOP_RECORDS_RETENTION_DUTY", "SHOP_DELETE_WITHIN_RETENTION", "PAPER_ORIGINALS_KEEP", "POS_TIP_REVENUE_VAT", "POS_TIP_LIABILITY_REVIEW", "POS_TIP_STAFF_DIRECT", "POS_SHIFT_CASH_VARIANCE", "POS_CASH_REGISTER_APPROVAL", "POS_BILLS_NOT_POSTED", "STOCK_ISSUE_GIVEAWAY", "STOCK_ISSUE_SAMPLE", "STOCK_ISSUE_STAFF_MEAL", "STOCK_ISSUE_PERSONAL_USE", "STOCK_ISSUE_WASTE", "STOCK_ISSUE_SHORTAGE", "STOCK_ISSUE_APPROVER_SAME", "DORM_DEPOSIT_OVER_MULTIPLE", "DORM_DEPOSIT_LONG_CONTRACT", "DORM_DEPOSIT_UNVERIFIED_CASE", "LOYALTY_POINTS_OUTSTANDING", "GOODS_REPORT_FORMAT", "GOODS_REPORT_UNTRACKED", "STOCK_WASTE_EVIDENCE_MISSING", "STOCK_DEEMED_SALE_VAT", "STOCK_DEEMED_SALE_OFF", "DEFERRED_REVENUE_TAX_POINT", "DEPOSIT_SERVICE_VAT_EXPECTED", "DEPOSIT_REAL_ESTATE_EXEMPT", "DEPOSIT_HOTEL_DAMAGE_REVIEW", "PLATFORM_DISCOUNT_FUNDER", "BRANCH_COMBINED_FILING", "BRANCH_REPORT_PER_PLACE", "BRANCH_UNKNOWN_CODE", "JV_DESCRIPTION_MISSING", "JV_LATE_ENTRY", "JV_LATE_ENTRY_ASSUMED", "JV_UNAPPROVED", "JV_NO_SUPPORTING_DOC", "BOOK_REPORT_ORG_NAME_MISSING", "ASSET_LAND_NOT_DEPRECIATED", "ASSET_TAX_RATE_ABOVE_CEILING", "ASSET_PASSENGER_CAR_COST_CAP", "STATEMENT_DRAFT_FOR_ACCOUNTANT", "FISCAL_YEAR_CHANGE", "FIRST_PERIOD_SHORT", "TAX_CALENDAR_DUE", "CASH_BOOK_DUTY", "CASH_BOOK_FORMAT_UNVERIFIED", "VAT_REG_THRESHOLD_NEAR", "VAT_REG_THRESHOLD_EXCEEDED", "VAT_REG_MEASURE_DEFAULT", "TAX_ADD_BACK_FLAGGED", "ENTERTAINMENT_CAP_EXCEEDED", "ENTERTAINMENT_GIFT_CHECK", "INPUT_VAT_APPORTIONMENT", "PP36_FOREIGN_SERVICE", "STAMP_DUTY_INSTRUMENT", "BAD_DEBT_TAX_CONDITIONS", "BAD_DEBT_ALLOWANCE_ADD_BACK", "BAD_DEBT_RECOVERY_INCOME", "BAD_DEBT_RECOVERY_VAT", "DONATION_CAP_ESTIMATE", "CAR_RENT_CAP_EXCEEDED", "ETAX_TS_NOT_DECLARED", "ETAX_TS_NOT_VAT_REGISTERED", "ETAX_TS_NO_BUYER_EMAIL", "ETAX_TS_FILE_TOO_LARGE", "ETAX_TS_PDFA_NOT_VALIDATED", "ETAX_TS_REPLACE_DATE", "ETAX_TS_CANCELLED", "FX_RATE_SOURCE_INCONSISTENT", "FX_RATE_SOURCE_NOT_ACCEPTED", "FX_RATE_DATE_MISMATCH", "FX_TAX_BASE_MONTH_END", "FX_UNREALISED_NOT_POSTED", "GR_INPUT_VAT_FROM_VENDOR_INVOICE", "GR_OVER_RECEIPT", "GR_UNDER_RECEIPT", "THREE_WAY_QTY_MISMATCH", "THREE_WAY_PRICE_MISMATCH", "PRINT_EN_NOT_FROZEN", "MKT_GROSS_SALES_BASE", "MKT_FEE_INPUT_VAT_NEEDS_INVOICE", "MKT_WHT_ON_PLATFORM_FEE", "MKT_VOUCHER_FUNDER", "MKT_PAYOUT_DIFFERENCE", "MKT_PRESET_NOT_VERIFIED", "DBD_EXPORT_NOT_FILING", "DBD_EXPORT_ENTITY_UNCONFIRMED", "PAYFILE_CUSTOM_FORMAT", "PAYFILE_DUPLICATE", "PAYFILE_PAYEE_INCOMPLETE") | no | Warning codes the user has read and accepted (after a 409 legal_ack_required). |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/pdf" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"request":"PRINT"}'
+```
+
 #### `documents.print-template`
 
 **PUT /documents/{id}/print-template** - Choose the print template and/or language of ONE document (null = follow the document type / book default). Works on issued documents too: it changes the layout only, never the frozen legal content. · scope: `account.doc.create` · write · AI tool: `account_set_document_print_template`
@@ -4575,6 +4635,39 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/pos/shift-variances/post" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{}'
+```
+
+#### `postings.acknowledge`
+
+**POST /postings/acknowledge** - Acknowledge postings that failed for good and will never be posted, so they stop blocking the month close (they stay in the list, marked acknowledged). Only rows in state FAILED can be acknowledged. A reason of at least 5 characters is required and is kept with who acknowledged it. · scope: `account.period.close` · write · AI tool: `account_acknowledge_postings`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `eventIds` | array of string | yes | Ids of the queue events (the `id` of rows from postings.list). |
+| `reason` | string | yes | Why these postings will never be posted (kept in the history). · min length 5 · max length 300 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/postings/acknowledge" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"eventIds":[],"reason":"reason for the audit log"}'
+```
+
+#### `postings.retry`
+
+**POST /postings/retry** - Retry failed or stuck postings now, after the cause is fixed (for example a closed month reopened). Same path as the screen's retry button: rows already posted, being processed or waiting for their next automatic try are skipped, and a retry never posts twice. Answers which rows were reset and the result per row. · scope: `account.journal.adjust` · write · AI tool: `account_retry_postings`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `eventIds` | array of string | yes | Ids of the queue events (the `id` of rows from postings.list). |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/postings/retry" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"eventIds":[]}'
 ```
 
 #### `print.images.update`
@@ -6164,7 +6257,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/account/wht/filings/123/123" \
 
 ## AI tools
 
-299 of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the `account` skill; the others are split by area into `account_accountant`, `account_advanced`, `account_approvals`, `account_close`, `account_daily`, `account_documents`, `account_ledger`, `account_marketplace`, `account_money`, `account_payments`, `account_reconcile`, `account_records`, `account_sending`, `account_settings`, `account_stock`, `account_tax`, `account_vat`, `account_wht` so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).
+303 of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the `account` skill; the others are split by area into `account_accountant`, `account_advanced`, `account_approvals`, `account_close`, `account_daily`, `account_documents`, `account_ledger`, `account_marketplace`, `account_money`, `account_payments`, `account_reconcile`, `account_records`, `account_sending`, `account_settings`, `account_stock`, `account_tax`, `account_vat`, `account_wht` so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).
 Read tools run straight away. Write and danger tools never run by themselves: they create a proposal that the shop owner confirms in the app, and only then the very same operation below is executed, with the confirming person's permissions and their name in the audit log. Danger tools need a second confirmation.
 
 `account_report` covers all seven reporting operations through its `kind` argument (`trial-balance`, `profit-loss`, `balance-sheet`, `cash-flow`, `vat-pp30`, `aging`, `general-ledger`).
@@ -6173,6 +6266,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | --- | --- | --- | --- | --- |
 | `account_accept_match_proposal` | `account_reconcile` | `reconcile.accept-proposal` | write | `account.reconcile` |
 | `account_accountants` | `account_accountant` | `accountants.list` | read | `account.settings.manage` |
+| `account_acknowledge_postings` | `account_close` | `postings.acknowledge` | write | `account.period.close` |
 | `account_add_bank_alias` | `account_reconcile` | `reconcile.aliases.add` | write | `account.reconcile` |
 | `account_add_opening_stock` | `account_stock` | `products.add-opening-lot` | write | `account.product.manage` |
 | `account_add_review_note` | `account_accountant` | `review.add` | write | `account.journal.view` |
@@ -6248,6 +6342,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_document_deposits` | `account_payments` | `documents.deposits` | read | `account.doc.view` |
 | `account_document_files` | `account_documents` | `documents.attachments` | read | `account.doc.view` |
 | `account_document_legal_warnings` | `account_documents` | `documents.legal-warnings` | read | `account.doc.view` |
+| `account_document_print_link` | `account_documents` | `documents.print-link` | read | `account.doc.view` |
 | `account_document_send_status` | `account_sending` | `documents.send-status` | read | `account.doc.view` |
 | `account_document_settings` | `account_settings` | `settings.documents` | read | `account.settings.manage` |
 | `account_dorm_deposit_check` | `account_tax` | `dorm.deposit-check` | read | `account.report.view` |
@@ -6336,6 +6431,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_post_journal` | `account_ledger` | `journal.create` | write | `account.journal.adjust` |
 | `account_post_marketplace_import` | `account_marketplace` | `marketplace.post` | write | `account.import` |
 | `account_post_shift_variances` | `account_daily` | `pos.shift-variances.post` | write | `account.journal.adjust` |
+| `account_posting_issues` | `account_close` | `postings.list` | read | `account.report.view` |
 | `account_prepare_payment_file` | `account_payments` | `payment-files.prepare` | write | `account.payment.record` |
 | `account_preview_document_message` | `account_sending` | `documents.send-preview` | read | `account.doc.view` |
 | `account_preview_marketplace_file` | `account_marketplace` | `marketplace.preview` | read | `account.import` |
@@ -6367,6 +6463,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_resolve_review_note` | `account_accountant` | `review.resolve` | write | `account.journal.view` |
 | `account_respond_quotation` | `account_documents` | `documents.respond` | write | `account.doc.create` |
 | `account_restore_contact` | `account_records` | `contacts.restore` | write | `account.contact.manage` |
+| `account_retry_postings` | `account_close` | `postings.retry` | write | `account.journal.adjust` |
 | `account_revenue_without_vat` | `account_vat` | `reports.revenue-without-vat` | read | `account.tax.view` |
 | `account_reverse_journal` | `account_ledger` | `journal.reverse` | danger | `account.journal.adjust` |
 | `account_review_queue` | `account_accountant` | `review.queue` | read | `account.journal.view` |
@@ -6484,7 +6581,7 @@ curl -sS "https://shark.in.th/api/v1/ai/skills/account" -H "Authorization: Beare
 
 `GET https://shark.in.th/api/v1/ai/skills` lists the skills this shop can use. The accounting skill is listed only when the shop has an active accounting book and the key is allowed to call at least one of its tools: a key created with an explicit scope list needs at least one `account.*` scope, a key created without any scope list (the older, unrestricted kind) sees them all. A shop without accounting, or a key without the scopes, gets 404 from `https://shark.in.th/api/v1/ai/skills/account` - the same answer as a skill that does not exist.
 
-`GET https://shark.in.th/api/v1/ai/skills/account` returns the 14 core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (`account_accountant`, `account_advanced`, `account_approvals`, `account_close`, `account_daily`, `account_documents`, `account_ledger`, `account_marketplace`, `account_money`, `account_payments`, `account_reconcile`, `account_records`, `account_sending`, `account_settings`, `account_stock`, `account_tax`, `account_vat`, `account_wht`) are served the same way at `https://shark.in.th/api/v1/ai/skills/<id>`. Across all of them there are 299 tools (128 read, 171 write or danger):
+`GET https://shark.in.th/api/v1/ai/skills/account` returns the 14 core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (`account_accountant`, `account_advanced`, `account_approvals`, `account_close`, `account_daily`, `account_documents`, `account_ledger`, `account_marketplace`, `account_money`, `account_payments`, `account_reconcile`, `account_records`, `account_sending`, `account_settings`, `account_stock`, `account_tax`, `account_vat`, `account_wht`) are served the same way at `https://shark.in.th/api/v1/ai/skills/<id>`. Across all of them there are 303 tools (130 read, 173 write or danger):
 
 ```text
 { "id": "account", "label": "บัญชี", "summary": "...", "tools": [
@@ -6555,7 +6652,7 @@ Model Context Protocol server over the same registry: `POST https://shark.in.th/
 
 Authentication, book selection, scopes and rate limits are the REST ones: `Authorization: Bearer <API key>`, `X-Shark-System` for keys not bound to a book, one call of `tools/call` counts once in the read/write/report bucket of its operation. In addition the shop owner must switch the key on for MCP (Settings > Connections > External apps/API); a key that is not switched on answers 403 `mcp_not_enabled`.
 
-Methods: `initialize`, `ping`, `tools/list`, `tools/call`. `tools/list` returns the tools of this registry that the key's scopes allow (up to 299 tools) with `inputSchema` = the operation's input schema and `annotations.readOnlyHint`. Read tools run at once. **Write and danger tools only create a proposal** that a person in the shop confirms inside SHARK, with the same assistant safety fence (asker's permission, per-role amount limit, two-step confirmation for irreversible work, legal warnings acknowledged only by the person). An `acknowledge` field sent by the client is dropped. The audit log and the change report show "via external assistant <key name>". Not implemented: resources, prompts, sampling, elicitation, server-initiated messages, sessions, OAuth (API keys only).
+Methods: `initialize`, `ping`, `tools/list`, `tools/call`. `tools/list` returns the tools of this registry that the key's scopes allow (up to 303 tools) with `inputSchema` = the operation's input schema and `annotations.readOnlyHint`. Read tools run at once. **Write and danger tools only create a proposal** that a person in the shop confirms inside SHARK, with the same assistant safety fence (asker's permission, per-role amount limit, two-step confirmation for irreversible work, legal warnings acknowledged only by the person). An `acknowledge` field sent by the client is dropped. The audit log and the change report show "via external assistant <key name>". Not implemented: resources, prompts, sampling, elicitation, server-initiated messages, sessions, OAuth (API keys only).
 
 ```json
 {

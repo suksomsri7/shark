@@ -77,6 +77,7 @@ const IRREVERSIBLE_OPS: Record<string, IrreversibleCategory> = {
   "reminders.settings.update": "SHOP_SETTINGS",
   "reconcile.statement-mapping.update": "SHOP_SETTINGS",
   "marketplace.mapping.update": "SHOP_SETTINGS",
+  "postings.acknowledge": "PERIOD", // AI-COVERAGE ▸ รับทราบรายการที่ลงไม่ได้ = เลิกกันปิดงวด (ยืนยันสองชั้น) ◂
   "periods.signoff": "PERIOD",
   "periods.signoff-revoke": "PERIOD",
   "marketplace.void": "VOID",

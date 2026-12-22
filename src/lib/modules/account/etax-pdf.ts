@@ -22,6 +22,8 @@ export type EtaxPdfInput = {
   createdAt: Date;
   /** บรรทัดท้ายไฟล์ เช่น "ส่งทางระบบประทับรับรองเวลา (Time Stamp)" */
   footer?: string | null;
+  /** AI-COVERAGE (20 ธ.ค.) ▸ ป้ายใต้ชื่อเอกสาร เช่น "สำเนาใบกำกับภาษี · เอกสารออกเป็นชุด" (op documents.pdf) — ไม่ส่ง = ไฟล์เหมือนเดิมทุกไบต์ (e-Tax) ◂ */
+  mark?: string | null;
 };
 
 export type EtaxPdfResult = { bytes: Uint8Array; sha256: string; pages: number };
@@ -144,6 +146,7 @@ export const pdfkitEtaxGenerator: EtaxPdfGenerator = {
     ly = block(doc, `เลขประจำตัวผู้เสียภาษี ${v.seller.taxId ?? "-"}${v.seller.branch ? ` · ${v.seller.branch}` : ""}`, M, ly, leftW, { size: 9 });
     if (v.seller.phone) ly = block(doc, `โทร ${v.seller.phone}`, M, ly, leftW, { size: 9 });
     let ry = block(doc, v.docTitle, rightX, y, rightW, { size: 15, bold: true, align: "right" });
+    if (input.mark) ry = block(doc, input.mark, rightX, ry, rightW, { size: 10, bold: true, align: "right" });
     ry = block(doc, `เลขที่ ${v.docNo ?? "-"}`, rightX, ry, rightW, { size: 10, align: "right" });
     ry = block(doc, `วันที่ ${v.issueDateText}`, rightX, ry, rightW, { size: 10, align: "right" });
     if (v.reference) ry = block(doc, `อ้างอิง ${v.reference}`, rightX, ry, rightW, { size: 9, align: "right" });

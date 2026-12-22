@@ -31,6 +31,8 @@ export const NOT_EXPOSED_REASON_TH = {
   // audit 1214 S2-A ▸ เพิกถอนลิงก์สาธารณะ = งานกู้สถานการณ์ (ลิงก์หลุด) ที่คนทำเองบนจอ/ผ่าน API ◂
   link_revoke: "เพิกถอนลิงก์สาธารณะของเอกสาร (ลิงก์ที่ส่งให้ลูกค้าแล้วหลุด) — คนกดเองที่เมนูส่งของหน้าเอกสาร",
   file_download: "ดาวน์โหลดเนื้อไฟล์รายการโอนที่สร้างแล้ว (คนเอาไปอัปโหลดที่ธนาคารเอง) — เลขาดูรายการ/ยอดได้จาก account_payment_files",
+  // AI-COVERAGE (20 ธ.ค.) ▸ ไฟล์ PDF ของเอกสาร (ไบต์ base64) — เลขาให้ "ลิงก์หน้าพิมพ์" แทน (account_document_print_link · สำเนาเสมอ) ◂
+  binary_pdf: "ไฟล์ PDF ของเอกสาร (ไบต์) สำหรับระบบภายนอก — เลขาให้ลิงก์หน้าพิมพ์ด้วย account_document_print_link แทน (สำเนาเสมอ ไม่กินต้นฉบับ)",
 } as const;
 export type NotExposedReason = keyof typeof NOT_EXPOSED_REASON_TH;
 
@@ -91,6 +93,8 @@ export const ACCOUNT_OPS_NOT_EXPOSED: Readonly<Record<string, NotExposedReason>>
   "payment-files.templates": "bank_layout",
   "payment-files.templates.update": "bank_layout",
   "payment-files.content": "file_download",
+  "documents.pdf": "binary_pdf", // AI-COVERAGE ◂
+  "documents.pdf.original": "binary_pdf", // REVIEW-FIX S4 ◂
 };
 
 /** op ที่เลขาใช้ผ่านเครื่องมือของ op อื่น → ชื่อเครื่องมือนั้น (เครื่องมือต้องมีจริงในทะเบียน) */

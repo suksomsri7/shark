@@ -16,6 +16,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { AiryScreen, Icon, LoadError, Loading, Sheet } from "@/src/components/airy";
 import { useWideScreen } from "@/src/components/ui/page";
+import { SplitView, splitListWidth } from "@/src/components/ui/split";
+import TeamRoomScreen from "../team/[id]/index";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { ReceivedInvites } from "@/src/components/secretary/InviteRow";
 import { TeamRow } from "@/src/components/team/TeamRow";
@@ -109,10 +111,15 @@ export default function TeamListScreen() {
     for (const inv of data.pending) if (hit(inv.name)) rows.push({ kind: "pending", key: `i-${inv.inviteId}`, inv });
   }
 
+  // จอกว้าง = 2 คอลัมน์: แตะแถว = เปิดห้องในคอลัมน์ขวา · จอโทรศัพท์ = เข้าห้องเต็มจอเหมือนเดิม
+  const [sel, setSel] = useState<string | null>(null);
+  /** ซ่อนรายการ = ห้องเต็มจอ (ปุ่มในหัวห้อง) */
+  const [listHidden, setListHidden] = useState(false);
+  const openThread = (threadId: string) => (wide ? setSel(threadId) : router.push(`/secretary/team/${threadId}`));
   const openPerson = async (p: TeamPerson) => {
     if (busyRef.current) return;
     if (p.directThreadId) {
-      router.push(`/secretary/team/${p.directThreadId}`);
+      openThread(p.directThreadId);
       return;
     }
     busyRef.current = true;
@@ -120,7 +127,7 @@ export default function TeamListScreen() {
     setNote(null);
     try {
       const r = await openDirect(p.userId);
-      router.push(`/secretary/team/${r.threadId}`);
+      openThread(r.threadId);
     } catch (e) {
       setNote(serverNote(e) ?? t("team.openErr"));
     } finally {
@@ -167,8 +174,7 @@ export default function TeamListScreen() {
   const tag = (th: TeamThread) => (th.kind === "GROUP" ? "GROUP" : (th.peer?.tag ?? null));
 
   const topBar = <SecTopBar zone="team" center="none" showPlus={false} />;
-  return (
-    <AiryScreen testID="team" topBar={wide ? topBar : undefined}>
+  const list = (
       <ScrollView
         contentContainerStyle={[styles.page, { paddingBottom: TEAM_LIST_FAB_CLEARANCE + insets.bottom }]}
         showsVerticalScrollIndicator={false}
@@ -231,7 +237,8 @@ export default function TeamListScreen() {
                   time={r.th.last ? listTimeOf(r.th.last.at, now, lang) : ""}
                   unread={r.th.muted ? 0 : r.th.unread}
                   muted={r.th.muted}
-                  onPress={() => router.push(`/secretary/team/${r.th.id}`)}
+                  selected={wide && sel === r.th.id}
+                  onPress={() => openThread(r.th.id)}
                 />
               ) : r.kind === "person" ? (
                 <TeamRow
@@ -266,11 +273,22 @@ export default function TeamListScreen() {
           </>
         )}
       </ScrollView>
+  );
+  return (
+    <AiryScreen testID="team" topBar={wide ? topBar : undefined}>
+      {wide ? (
+        <SplitView
+          testID="team-split"
+          list={list}
+          listHidden={listHidden && !!sel}
+          detail={sel ? <TeamRoomScreen key={sel} embed={{ id: sel, onClose: () => setSel(null), listHidden, onToggleList: () => setListHidden((v) => !v) }} /> : null}
+        />
+      ) : list}
 
       {plusMenu ? (
         <View testID="team-plus-menu" style={StyleSheet.absoluteFill}>
           <Pressable testID="team-plus-menu-dim" accessibilityRole="button" accessibilityLabel={t("team.menu.close")} onPress={() => setPlusMenu(false)} style={[StyleSheet.absoluteFill, styles.dimFull, { backgroundColor: c.dim }]} />
-          <View style={[styles.menu, { top: menuTop, backgroundColor: c.surface }, shadow(c.tabShadow)]}>
+          <View style={[styles.menu, wide && { right: undefined, left: Math.max(spacing.page, splitListWidth() - spacing.page - MENU_W) }, { top: menuTop, backgroundColor: c.surface }, shadow(c.tabShadow)]}>
             <Pressable testID="team-menu-add" accessibilityRole="button" onPress={() => go("/secretary/team/add")} style={styles.mi}>
               <Icon name="user-plus" size={20} color={c.zone.team} />
               <View style={styles.miX}>

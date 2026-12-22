@@ -13,6 +13,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Text } from "@/src/components/ui/text";
 import { AiryScreen, Glass, Icon, LoadError, Loading, Note, PrimaryButton, Sheet } from "@/src/components/airy";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
+import { useWideScreen } from "@/src/components/ui/page";
 import { CaseRow } from "@/src/components/secretary/CaseRow";
 import { AttachSheet, AttachTray, useSecAttach } from "@/src/components/secretary/SecAttach";
 import { ApiError } from "@/src/api/client";
@@ -45,6 +46,7 @@ const FILTERS: { key: HelpFilter; label: I18nKey }[] = [
 
 export default function SecretaryHelpScreen() {
   const { c } = useTheme();
+  const wide = useWideScreen();
   const t = useT();
   const router = useRouter();
   const params = useLocalSearchParams<{ roomId?: string; new?: string }>();
@@ -150,8 +152,9 @@ export default function SecretaryHelpScreen() {
 
   const canSend = (!!draft.trim() || attach.items.length > 0) && attach.ready && !sending;
 
+  const topBar = <SecTopBar zone="secretary" center="none" helpOn onPlus={() => setSheet(true)} plusLabel="help.top.new" />;
   return (
-    <AiryScreen testID="help-home">
+    <AiryScreen testID="help-home" topBar={wide ? topBar : undefined}>
       <ScrollView
         testID="help-list"
         style={styles.flex}
@@ -160,7 +163,7 @@ export default function SecretaryHelpScreen() {
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        <SecTopBar zone="secretary" center="none" helpOn onPlus={() => setSheet(true)} plusLabel="help.top.new" />
+        {wide ? null : topBar}
 
         <View style={[styles.search, { backgroundColor: c.surface }]}>
           <Icon name="search" size={16} color={c.textMuted} />

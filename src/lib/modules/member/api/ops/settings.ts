@@ -52,6 +52,7 @@ const settingsGet = defineMemberOp({
   action: "member.settings.manage",
   summary: "Settings of this member system in one call: reviews, the referral programme, member notifications (templates, quiet hours, consent switches), gift cards and the scheduled report email.",
   label: "ตั้งค่าระบบสมาชิก",
+  tool: { name: "member_settings", hint: "Read the member system settings (reviews, referrals, notifications, scheduled report email) in one call." },
   test: TEST,
   async handler({ actor }) {
     return jsonSafe(await allSettings(actor));

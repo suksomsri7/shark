@@ -56,6 +56,7 @@ const create = defineMemberOp({
   action: "member.tier.manage",
   summary: "Add a tier to the ladder. It starts with no rules, so nobody moves into it until you set them.",
   label: "เพิ่มระดับสมาชิก",
+  tool: { name: "member_tier_create", hint: "Use to add a membership tier. It has no rules until member_tier_rules_set. Needs a human to confirm." },
   input: z
     .object({
       key: z.string().trim().min(1).max(40).describe("Stable reference, lowercase letters, digits and underscore, for example `gold`."),
@@ -82,6 +83,7 @@ const update = defineMemberOp({
   action: "member.tier.manage",
   summary: "Rename a tier, change its colour or icon, or move the default to it.",
   label: "แก้ไขระดับสมาชิก",
+  tool: { name: "member_tier_update", hint: "Use to rename a tier or change its look by its id (from member_tier_list). Needs a human to confirm." },
   input: z
     .object({
       name: z.string().trim().min(1).max(60).optional(),
@@ -125,6 +127,7 @@ const archive = defineMemberOp({
   action: "member.tier.manage",
   summary: "Retire a tier. Members sitting in it have to go somewhere, so name the tier they move to.",
   label: "เก็บระดับสมาชิกเข้าคลัง",
+  tool: { name: "member_tier_archive", hint: "Use to retire a tier; you must name the tier its members move to. Needs a human to confirm." },
   input: z
     .object({ moveToTierId: z.string().trim().max(40).nullish().describe("Tier the current members are moved to. Required when the tier is not empty.") })
     .strict(),
@@ -146,6 +149,7 @@ const benefitsSet = defineMemberOp({
   summary:
     "Replace the whole benefit list of a tier. Whatever you send is what the tier grants from then on, so read the tier first if you only mean to add one.",
   label: "ตั้งสิทธิประโยชน์ของระดับ",
+  tool: { name: "member_tier_benefits_set", hint: "Replaces the whole benefit list of a tier, so read member_tier_list first and send the full list. Needs a human to confirm." },
   input: z
     .object({
       benefits: z
@@ -176,6 +180,7 @@ const rulesGet = defineMemberOp({
   action: "member.tier.manage",
   summary: "The upgrade rule and the keep rule of one tier, plus when the review runs, the grace period and the warning lead time.",
   label: "กฎของระดับสมาชิก",
+  tool: { name: "member_tier_rules", hint: "Read a tier's upgrade and keep rules before proposing a change." },
   test: "M1.11-S1.2",
   async handler({ actor, params }) {
     return jsonSafe(await tiers.getTierRules(memberCtxOf(actor), requiredId(params.id)));
@@ -191,6 +196,7 @@ const rulesSet = defineMemberOp({
   summary:
     "Set how members reach this tier and how they keep it. Send `null` for a rule to remove it. Nothing moves until the next review, so run the dry run first.",
   label: "ตั้งกฎของระดับสมาชิก",
+  tool: { name: "member_tier_rules_set", hint: "Use to change how members reach or keep a tier. Run member_tier_simulate first to show who would move. Spend amounts are in satang. Needs a human to confirm." },
   input: z
     .object({
       upgrade: ruleInput.nullish().describe("What a member must reach to move up into this tier."),
@@ -308,6 +314,7 @@ const reviewNow = defineMemberOp({
   summary:
     "Run the tier review for the whole shop right now instead of waiting for the schedule. Members move up, fall or get their warning, exactly as the nightly job would do it.",
   label: "ทบทวนระดับทั้งร้านตอนนี้",
+  tool: { name: "member_tier_review_now", hint: "Runs the tier review for the whole shop now (members move up or down as the nightly job would). Suggest member_tier_simulate first. Needs a human to confirm." },
   input: z
     .object({ customerIds: z.array(z.string().trim().min(1).max(40)).max(500).optional().describe("Review only these members. Omit for the whole shop.") })
     .strict(),

@@ -26,6 +26,7 @@ const accessList = defineCrmOp({
     "Who can sign in to the customer portal of one company: each contact's portal role, sign-in methods, invite/accept/last-login times and status " +
     "(ACTIVE, INVITED, EXPIRED, REVOKED), plus whether the shop's portal is switched on. No tokens or hashes.",
   label: "สิทธิ์พอร์ทัลของบริษัท",
+  tool: { name: "crm_portal_access", hint: "Use to see which customer contacts can sign in to the company portal." },
   input: z.object({}).strict(),
   test: "C3.8-S1.1",
   async handler({ actor, params }) {
@@ -43,6 +44,7 @@ const invite = defineCrmOp({
     "Invite one contact of the company to the customer portal (role VIEW, PAY, APPROVE or ADMIN; sign-in EMAIL_OTP and/or LINE). A one-time link valid 7 days is " +
     "e-mailed to the contact and returned once as inviteUrl (a replay with the same Idempotency-Key returns inviteUrl: null). Inviting again renews the link.",
   label: "เชิญเข้าพอร์ทัลลูกค้า",
+  tool: { name: "crm_portal_invite", hint: "Invites a customer contact to the company portal (sends them an invitation). It reaches a customer: two-step confirmation.", risk: "DESTRUCTIVE" },
   input: z
     .object({
       contactId: idStr,

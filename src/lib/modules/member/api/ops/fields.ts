@@ -68,6 +68,7 @@ const sectionsCreate = defineMemberOp({
   action: "member.settings.manage",
   summary: "Add a section to the member profile. A sensitive section hides every field inside it from read and operate keys.",
   label: "เพิ่มส่วนของฟิลด์",
+  tool: { name: "member_field_section_create", hint: "Use to add a section that groups member fields. Needs a human to confirm." },
   input: z
     .object({
       key: z.string().trim().min(1).max(40).describe("Stable reference, lowercase letters, digits and underscore."),
@@ -92,6 +93,7 @@ const sectionsUpdate = defineMemberOp({
   action: "member.settings.manage",
   summary: "Rename a section, change its layout, or turn its sensitivity on or off.",
   label: "แก้ไขส่วนของฟิลด์",
+  tool: { name: "member_field_section_update", hint: "Use to rename a field section by its id. Needs a human to confirm." },
   input: z
     .object({
       label: z.string().trim().min(1).max(60).optional(),
@@ -169,6 +171,7 @@ const fieldsUpdate = defineMemberOp({
   summary:
     "Change a field. A system field (the ones backed by a real column such as phone or first name) only accepts label, description, order and the display or privacy switches.",
   label: "แก้ไขฟิลด์",
+  tool: { name: "member_field_update", hint: "Use to change a member field's label, help text or rules by its id (from member_field_layout). Needs a human to confirm." },
   input: z
     .object({
       sectionId: z.string().trim().min(1).max(40).optional(),
@@ -213,6 +216,7 @@ const fieldsArchive = defineMemberOp({
   action: "member.settings.manage",
   summary: "Hide a field from every form and list. Values already stored are kept, so archiving can be undone without losing data.",
   label: "ซ่อนฟิลด์",
+  tool: { name: "member_field_archive", hint: "Use to retire a member field by its id; values already stored are kept. Needs a human to confirm." },
   test: "M1.11-S1.2",
   async handler({ actor, params }) {
     return jsonSafe(await fields.archiveField(fieldCtx(actor), requiredId(params.id)));
@@ -249,6 +253,7 @@ const templatesApply = defineMemberOp({
   summary:
     "Apply an industry template to the member profile: it adds the sections and fields that are missing and never overwrites what the shop already changed, so running it twice does nothing the second time.",
   label: "ใช้เทมเพลตกิจการ",
+  tool: { name: "member_field_template_apply", hint: "Use to add a ready-made set of member fields for a business type. Needs a human to confirm." },
   input: z
     .object({
       onlyFieldKeys: z.array(z.string().trim().min(1).max(40)).max(100).optional().describe("Add only these field keys from the template."),

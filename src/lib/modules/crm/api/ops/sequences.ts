@@ -53,6 +53,7 @@ const list = defineCrmOp({
   action: "crm.sequence.manage",
   summary: "List the shop's follow-up sequences: name, live version, whether they accept new people, how many steps and how many contacts are in each state.",
   label: "รายการลำดับการติดตาม",
+  tool: { name: "crm_sequences", hint: "Read the follow-up sequences (ids, steps, active) before enrolling somebody." },
   input: z.object({ take, cursor }).strict(),
   rate: "read",
   test: "C2.11-S2.5",
@@ -72,6 +73,7 @@ const get = defineCrmOp({
   action: "crm.sequence.manage",
   summary: "One sequence with its steps in order (e-mail, LINE, SMS, task and wait steps) and its sending rules.",
   label: "ลำดับการติดตาม",
+  tool: { name: "crm_sequence_get", hint: "Read one follow-up sequence in full by its id." },
   input: z.object({}).strict(),
   rate: "read",
   test: "C2.11-S2.5",
@@ -90,6 +92,7 @@ const create = defineCrmOp({
     "Create a follow-up sequence (version 1) with its steps: EMAIL, LINE, SMS, TASK and WAIT. " +
     "Sending rules: business days only, a send window in Thai time, a cap on how many contacts may walk it at once, and which outcomes stop it.",
   label: "สร้างลำดับการติดตาม",
+  tool: { name: "crm_create_sequence", hint: "Use to set up a new follow-up sequence (steps with delays). Needs a human to confirm." },
   input: z.object({ ...head, steps: z.array(step).min(1).max(50) }).strict(),
   test: "C2.11-S2.5",
   async handler({ actor, input }) {
@@ -175,6 +178,7 @@ const stats = defineCrmOp({
   action: "crm.sequence.manage",
   summary: "Per-step counters of one sequence version: sent, skipped, failed and how many contacts sit on each step, plus totals per state.",
   label: "สถิติลำดับการติดตาม",
+  tool: { name: "crm_sequence_stats", hint: "Use to report how a sequence performs (enrolled, replied, finished)." },
   input: z.object({ version: z.coerce.number().int().min(1).max(1000).optional() }).strict(),
   rate: "report",
   test: "C2.11-S2.6",

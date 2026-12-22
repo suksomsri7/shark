@@ -44,7 +44,20 @@ export type ApiOpCtx<TInput> = {
  * `batch` — (ACC T7.6) op อ่านที่คืน `proposals: [{ tool, args, title }]` (+ `batchTitle`) = "ชุดข้อเสนอ" — ชั้นเครื่องมือของเลขา
  *   สร้างข้อเสนอทีละใบผ่านเครื่องมือนั้น (รั้วเดียวกันทุกข้อ) แล้วผูกเป็นชุดให้ยืนยันทีละใบหรือทั้งชุด · ไม่ประกาศ = อ่านธรรมดา
  */
-export type ApiOpTool = { name: string; hint?: string; risk?: "DESTRUCTIVE"; skill?: string; batch?: boolean };
+export type ApiOpTool = {
+  name: string;
+  hint?: string;
+  risk?: "DESTRUCTIVE";
+  skill?: string;
+  batch?: boolean;
+  /**
+   * (AI-COVERAGE REVIEW-FIX) ฟิลด์ของ input ที่ **ทางเครื่องมือ (ผู้ช่วย/MCP) ห้ามส่ง** — ถูกตัดออกจากสคีมาของ tool และ
+   * ถ้าผู้เรียกส่งมาจะตอบ error ภาษาไทย · REST ตรง ๆ ไม่กระทบ (ใช้กับสิ่งที่ต้องทำบนหน้าจอเท่านั้น เช่น ตั้งเวลาส่งแคมเปญ)
+   */
+  omit?: readonly string[];
+  /** (REVIEW-FIX) ค่าที่ทางเครื่องมือ **บังคับ** ทับ input เสมอ (เช่น journey ที่สร้างผ่านผู้ช่วยต้องปิดไว้ก่อน) · REST ไม่กระทบ */
+  force?: Readonly<Record<string, unknown>>;
+};
 
 export type ApiOp = {
   id: string;
