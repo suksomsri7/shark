@@ -11,6 +11,7 @@
 // ═══ สัญญา data-testid ═══
 // ลูกค้า: tb-slip[data-state=NONE|REJECTED|WAITING|APPROVED|LIMIT|CLOSED data-left] · tb-slip-form · tb-slip-file (input type=file) · tb-slip-submit · tb-slip-note[data-code] (รหัสผล · EXISTING) · tb-slip-until[data-until] · tb-cancelled[data-slip=received] · ผลส่งกลับทาง query serr=<รหัส>
 // ร้าน: ticket-slips[data-waiting] · ticket-slips-forbidden · ticket-slip-row[data-slip data-order-status] · ticket-slip-image-open/-image/-image-close · ticket-slip-ref · ticket-slip-approve/-reject/-reject-cancel · ticket-slip-warn[data-status] · ticket-slip-ack · ticket-slip-confirm/-reason/-confirm-ok · ticket-slip-error[data-code]
+//       ticket-slip-warn[data-status=EVENT_CLOSED] · ticket-slip-notice-close (r1)
 //       ticket-unapplied-row[data-slip data-reason] · ticket-unapplied-pay/-resolve · ticket-order-slip (ลิงก์ในรายการออเดอร์)
 //
 // ═══ ตัวกลายพันธุ์ที่ต้องจับ ═══
@@ -446,6 +447,27 @@ try {
     eq(bad, [], "ผิด"); await counters(P.id);
   });
 
+  // ── รอบแก้ r1 (ผลผู้ตรวจโค้ดอิสระ 23 ธ.ค. · reviews-K1.3b2a-code.md) ──
+  const evtRow = (w: World, b: { orderId: string; total: number }, slipId: string, reason: string) => ins("OutboxEvent", { id: rid("ev"), tenantId: w.tA, unitId: w.uA, type: "ticket.order.paidAfterCancel", idempotencyKey: `${EVENT_KEY(slipId)}${reason === "PAY_FAILED" ? "#PAY_FAILED" : ""}`, payload: { orderId: b.orderId, unitId: w.uA, slipId, reason, amountSatang: b.total }, status: "DONE" });
+  await st("A-17", "ผู้ช่วย AI ticket_mark_paid ขณะสลิปรอตรวจ / อนุมัติแล้วรอคิวลงเงิน ⇒ throw ข้อความไทย ออเดอร์ยัง PENDING · ปฏิเสธสลิปแล้ว ⇒ รับได้ (M1)", async () => {
+    const w = world(); const AI = R(await import("@/lib/ai/proposals")); const run = async (b: Buy) => { const no = String(R((await q(`SELECT "orderNo" FROM "TicketOrder" WHERE id = $1`, [b.orderId]))[0]).orderNo); try { return `ok ${String(await (AI.runKind as AnyFn)({ role: "STAFF", unitAccess: [w.uA], permissions: { "ticket.order.markPaid": true } }, w.tA, "ticket_mark_paid", { orderNo: no }, `qc-${hex()}`, U.mk))}`; } catch (e) { return `throw ${errMsg(e)}`; } };
+    const x = await withSlip(w), y = await withSlip(w); svcMiss("decideTicketSlipAs"); ok((await dec(w, y.id, "APPROVE")).ok === true, "อนุมัติ"); const a = await run(x.b), b = await run(y.b); eq([/^throw มีสลิปรอตรวจ ให้ตัดสินที่แท็บสลิปก่อน/.test(a), await stOf(x.b), b.startsWith("throw "), await stOf(y.b)], [true, "PENDING", true, "PENDING"], fmt([a, b]));
+    ok((await dec(w, x.id, "REJECT")).ok === true, "ปฏิเสธ"); const c = await run(x.b); eq([c.startsWith("ok "), await stOf(x.b)], [true, "PAID"], `ตัวควบคุมบวก ${c}`);
+  });
+  await st("A-18", "อนุมัติแล้วรอคิวลงเงิน (ยังไม่มีเหตุ) ⇒ รับเงินซ้อนไม่ได้ · PAY_FAILED / AMOUNT_SHORT ⇒ ร้านกดรับเงินได้ (m1)", async () => {
+    const w = world(); const x = await withSlip(w); svcMiss("markPaidNoSlipAs"); const pay = (b: { orderId: string }) => call(FAC.markPaidNoSlipAs, ctxA(w, "mk"), { unitId: w.uA, orderId: b.orderId }); ok((await dec(w, x.id, "APPROVE")).ok === true, "อนุมัติ"); const r = await pay(x.b); eq([r.code, r.reason, await stOf(x.b)], ["STATE_CONFLICT", "SLIP_WAITING", "PENDING"], fmt(r)); await deliver(w, x.id); eq([await stOf(x.b), await paidAudits(x.b)], ["PAID", 1], "คิวลงเงินเอง");
+    const f = await buy(w), s = await buy(w); await evtRow(w, f, await mkSlip(w, f, { status: "APPROVED" }), "PAY_FAILED"); const ss = await mkSlip(w, s, { status: "APPROVED", amount: 100, partial: true }); await deliver(w, ss); eq((await unapplied(w, ss))?.reason, "AMOUNT_SHORT", "ฟิกซ์เจอร์"); eq([(await pay(f)).ok, (await pay(s)).ok, await stOf(f), await stOf(s)], [true, true, "PAID", "PAID"], "ตัวควบคุมบวก");
+  });
+  await st("A-19", "ล็อกของตัวแจ้งเตือนค้าง 10 วิ ⇒ ส่งสลิปยังสำเร็จ และตอบภายใน ~4 วิ (m3)", async () => {
+    const w = world(); const x = await withSlip(w); await pool.query(`DELETE FROM "AuditLog" WHERE action = 'ticket.slip.waiting.notified' AND "targetId" = $1`, [x.id]); const c = await pool.connect(); let timer: ReturnType<typeof setTimeout> | null = null;
+    try { await c.query("BEGIN"); await c.query(`SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, [`ticket.slip.waiting.notified:${w.tA}:${x.id}`]); timer = setTimeout(() => void c.query("ROLLBACK").catch(() => undefined), 10_000); const t0 = Date.now(); const s = await sendSlip(w, x.b); const ms = Date.now() - t0; eq([s.ok, s.existing], [true, true], fmt(s)); ok(ms > 2_500 && ms < 5_500, `ใช้ ${ms} ms`); } finally { if (timer) clearTimeout(timer); await c.query("ROLLBACK").catch(() => undefined); c.release(); }
+  });
+  await st("A-20", "รายละเอียดผล: ปฏิเสธ+ยกเลิกที่ขาดสิทธิ์ยกเลิก ⇒ details.action ticket.order.cancel · ขาดสิทธิ์ตรวจสลิป ⇒ payments.slip.review (m7) · ปฏิเสธ ok ⇒ orderStatus จริง: PENDING / CANCELLED (m5) · ธงงานถูกยกเลิก (m4)", async () => {
+    const w = world(); const x = await withSlip(w), y = await withSlip(w); svcMiss("decideTicketSlipAs"); const act = async (d: string, who: string) => R((await dec(w, x.id, d, {}, who)).details).action; eq([await act("REJECT_CANCEL", "rv"), await act("REJECT_CANCEL", "mk"), await act("REJECT", "mk")], ["ticket.order.cancel", "payments.slip.review", "payments.slip.review"], "สิทธิ์ที่ขาด");
+    await call(FAC.cancelOrderAs, ctxA(w), { unitId: w.uA, orderId: y.b.orderId }); eq([(await dec(w, x.id, "REJECT")).orderStatus, (await dec(w, y.id, "REJECT")).orderStatus], ["PENDING", "CANCELLED"], "orderStatus");
+    svcMiss("ticketSlipOrderFlags"); const ev = await extraEvent(w); const e = await withSlip(w, { ev }), n = await withSlip(w); try { await pool.query(`UPDATE "TicketEvent" SET status = 'CANCELLED' WHERE id = $1`, [ev.id]); eq(await call(FAC.ticketSlipOrderFlags, ctxA(w, "rv"), { unitId: w.uA, orderIds: [e.b.orderId, n.b.orderId, x.b.orderId] }), { ok: true, waiting: [e.b.orderId, n.b.orderId], applying: [], eventClosed: [e.b.orderId] }, "ธง"); } finally { await pool.query(`UPDATE "TicketEvent" SET status = 'PUBLISHED' WHERE id = $1`, [ev.id]); }
+  });
+
   // ═══════════════ B จอร้าน (b2a) ═══════════════
   console.log("\n── B: จอคิวสลิปของร้าน ──");
   const openRow = async (w: World, id: string, who = "own", o: { width?: number; lang?: string } = {}) => { const z = await shopPage(w, who, SL(w), o); await z.p.waitForSelector(rowSel(id)); return z; };
@@ -501,6 +523,17 @@ try {
       eq(got.map((t) => /"ok":true|sig=/.test(t)), got.map(() => false), "ต้องถูกปฏิเสธทุกคำขอ"); eq([(await slips(y.b.orderId))[0].status, await stOf(y.b)], ["NEEDS_REVIEW", "PENDING"], "ไม่ถูกแตะ");
       ok(/"ok":true/.test(await fire(rv.p, cap.decide, [w.uSlug, D("APPROVE")])), "ตัวควบคุมบวก"); await until(() => stOf(y.b), (s) => s === "PAID", "PAID ผ่านคิวของเซิร์ฟเวอร์", 40_000); eq(await paidAudits(y.b), 1, "ลงเงินครั้งเดียว");
     } finally { for (const v of others) await done(v.x, v.p); await done(o.x, o.p); }
+  });
+
+  await st("B-9", "งานถูกยกเลิกแต่ออเดอร์ยังค้าง: การ์ดมีคำเตือน + ต้องรับทราบก่อนอนุมัติ · หลังอนุมัติรายการเงินไม่ลงบอกให้รอระบบยกเลิก ไม่มีปุ่ม (m4) · ปฏิเสธขณะออเดอร์ถูกยกเลิกแล้ว ⇒ ไม่บอกว่าลูกค้าส่งใหม่ได้ (m5) · ข้อความผิดของสลิปอื่นไม่หายเมื่อทำใบถัดไป และปิดเองได้ (m6)", async () => {
+    const w = needB(); const ev = await extraEvent(w); const e = await withSlip(w, { ev }), a = await withSlip(w), b = await withSlip(w), c = await withSlip(w); shopMiss(); await pool.query(`UPDATE "TicketEvent" SET status = 'CANCELLED' WHERE id = $1`, [ev.id]); const { p, x } = await openRow(w, e.id); const done1 = () => txt(p, tid("ticket-slip-done")).catch(() => "");
+    try {
+      eq([await count(p, `${rowSel(e.id)} ${tid("ticket-slip-warn")}[data-status="EVENT_CLOSED"]`), await p.$eval(`${rowSel(e.id)} ${tid("ticket-slip-approve")}`, (z: Any) => z.disabled), await count(p, `${rowSel(a.id)} ${tid("ticket-slip-warn")}`)], [1, true, 0], "คำเตือนงานถูกยกเลิก");
+      await decideRaw(w, a.id, "REJECT"); await act(p, a.id, "approve", { ref: REF() }); await until(async () => count(p, `${tid("ticket-slip-error")}[data-code="INVALID_STATE"]`), (n) => n === 1, "ข้อความผิดของ a");
+      await call(FAC.cancelOrderAs, ctxA(w), { unitId: w.uA, orderId: b.b.orderId }); await act(p, b.id, "reject", { reason: "x" }); const t = await until(done1, (s) => s !== "", "ผลปฏิเสธ"); ok(t.includes(b.b.code) && !t.includes("ส่งใหม่"), t); eq(await count(p, `${tid("ticket-slip-error")}[data-code="INVALID_STATE"]`), 1, "ข้อความผิดของ a ยังอยู่");
+      await act(p, c.id, "reject", { reason: "x" }); await until(done1, (s) => s.includes("ส่งใหม่"), "ออเดอร์ยังค้าง ⇒ ส่งใหม่ได้"); await click(p, `${tid("ticket-slip-error")}[data-code="INVALID_STATE"] ~ ${tid("ticket-slip-notice-close")}`); await until(async () => count(p, tid("ticket-slip-error")), (n) => n === 0, "ปิดเอง");
+      await act(p, e.id, "approve", { ref: REF(), ack: true }); await until(async () => (await unapplied(w, e.id))?.reason, (r) => r === "EVENT_CANCELLED", "เหตุ", 40_000); await go(p, SL(w)); const ur = `${tid("ticket-unapplied-row")}[data-slip="${e.id}"]`; await p.waitForSelector(ur); ok((await txt(p, ur)).includes("รอระบบยกเลิกออเดอร์"), await txt(p, ur)); eq([await count(p, `${ur} button`), await paidAudits(e.b)], [0, 0], "ไม่มีปุ่ม/ไม่ลงเงิน");
+    } finally { await pool.query(`UPDATE "TicketEvent" SET status = 'PUBLISHED' WHERE id = $1`, [ev.id]); await done(x, p); }
   });
 
   // ═══════════════ C จอลูกค้า (b2b) ═══════════════
