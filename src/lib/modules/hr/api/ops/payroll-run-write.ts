@@ -6,10 +6,10 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { nothingWritten } from "@/lib/api/respond";
-import { hrPersonCan } from "../access";
+import { hrPersonCan, type HrViewer } from "../access";
 import { hrOpViewer } from "../actor";
 import { hrForbidden, hrNotFound, hrResultRefusal } from "../http-errors";
-import { allBranches, bahtTh, defineHrOp, gates, HR_DAY, HR_MONTH, line, payView, type HrApiOp, type HrTargetCtx, type HrViewer } from "../op";
+import { allBranches, bahtTh, defineHrOp, gates, HR_DAY, HR_MONTH, line, payView, type HrApiOp, type HrTargetCtx } from "../op";
 import {
   approvePostingLine, assertPostable, assertYear, dayTh, engineTh, factsAfter, hoursLines, info, isPerson, must, NOT_A_TRANSFER, payBasis, payLines, payPlan, periodTh, refuse, RUN_EXPECT, runBasis, runExpect, runFactsOf, runLines, runTarget,
   runWarnings, some, targetOf, totalsTh, yearTh,
@@ -201,6 +201,7 @@ async function reviewLines(c: HrTargetCtx, f: PayrollRunFacts) {
   for (const r of pv.review) n.set(r.code, (n.get(r.code) ?? 0) + 1);
   return n.size ? [info(`รายการที่จอให้ตรวจ: ${[...n].map(([k, v]) => `${RV_TH[k] ?? k} ${v}`).join(" · ")}`)] : [];
 }
+const POST_FAILED_TH = "ลงบัญชีไม่สำเร็จ รอบนี้ยังเป็นร่าง — ลองอนุมัติอีกครั้ง หรือให้ผู้ดูแลบัญชีตรวจสอบ";
 const runsApprove = defineHrOp({
   id: "payrollRuns.approve",
   method: "POST",
@@ -247,8 +248,10 @@ const runsApprove = defineHrOp({
   async handler({ actor, params }) {
     const { expect: e } = runExpect(actor);
     const runId = params.runId ?? "";
-    const r = await approvePayrollRunAs(ctxOf(actor), await hrOpViewer(actor), { runId, expect: { totalNetSatang: e.totalNetSatang, itemCount: e.itemCount, itemsDigest: e.itemsDigest } });
-    must(r); // ลงบัญชีล้ม = บริการคืนรอบเป็นร่าง (POST_FAILED) ⇒ ไม่ใช่สำเร็จ
+    const res = await approvePayrollRunAs(ctxOf(actor), await hrOpViewer(actor), { runId, expect: { totalNetSatang: e.totalNetSatang, itemCount: e.itemCount, itemsDigest: e.itemsDigest } });
+    // ลงบัญชีล้ม = บริการคืนรอบเป็นร่าง ⇒ ไม่ใช่สำเร็จ (รุ่น 1 ไม่ส่งข้อความดิบมา — บอกข้อความเดียวกับหน้าจอ)
+    const r = !res.ok && res.code === "POST_FAILED" && !res.reason ? { ...res, reason: POST_FAILED_TH } : res;
+    must(r);
     return serializeRunResult(runId, await factsAfter(actor, runId), { note: r.note });
   },
 });

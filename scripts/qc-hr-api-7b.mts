@@ -17,6 +17,7 @@ B5|C|[db] pay: changing the default pay account, the book link or the run engine
 T1|C|[db] state machine: pay a PAID run, approve an APPROVED run, reverse a REVERSED run, recompute / delete a non-draft, second run of a period ⇒ refused with a code at proposal and by the wrapper
 T2|C|[db] replay: the same proposal again ⇒ no second effect · handler called twice (crash after commit) ⇒ one effect
 T3|C|[db] two people confirm two pay proposals of one run at once ⇒ one PAID, one journal entry, one event
+F1|C|[db] accounting refuses (closed period): approve of engine 1 and 2 ⇒ proposal FAILED, run back to DRAFT, no journal entry, the text says so · pay ⇒ FAILED, still APPROVED, no entry
 D1|C|[db] self-dealing as on the screen: engine 2 maker / own pay cannot approve (op and action) and the proposal waits for the owner · engine 1 has no such rule · own salary can be set
 N1|C|[db] run, employee, book, account of another system or shop and unknown ids ⇒ same refusal, nothing proposed
 S1|C|[db] settings: engine + caps, book, pay account, attendance rule = the screen's actions row for row (settings, links, audit)
@@ -327,6 +328,28 @@ async function db(): Promise<void> {
     const ent = await P.accountJournalEntry.count({ where: { idempotencyKey: `hr-payroll#${d.id}#pay` } });
     ck("T3", { one: two.filter((r) => r.ok).length === 1, paid: (await P.hrPayrollRun.findUnique({ where: { id: d.id } })).status === "PAID", entry: ent === 1, event: (await P.outboxEvent.count({ where: { idempotencyKey: `hr.payroll.paid#${d.id}` } })) === 1 }, JSON.stringify(two));
   }
+  // ── F1 posting fails ──
+  {
+    const out: Record<string, boolean> = {};
+    const notes: string[] = [];
+    for (const e of [1, 2] as const) {
+      const { s, id } = await withRun(`งวดปิด${e}`, e, true, "2026-07", "DRAFT");
+      await P.accountPeriod.create({ data: { tenantId: TA, systemId: s.book!, periodKey: "2026-07", status: "CLOSED", closedAt: new Date() } });
+      const p = await propose(W.owner, s, "payrollRuns.approve", { runId: id });
+      const r = await X.confirm(W.owner, p);
+      notes.push(r.note);
+      out[`approve${e}`] = !r.ok && (await st(p)) === "FAILED" && (await P.hrPayrollRun.findUnique({ where: { id } })).status === "DRAFT" && (await X.journalOf(s)).length === 0 && (e === 1 ? /ยังเป็นร่าง/ : /งวดบัญชี|ปิด/).test(r.note) && !/เรียบร้อยแล้ว/.test(r.note);
+      if (e === 1) continue;
+      await P.accountPeriod.updateMany({ where: { systemId: s.book! }, data: { status: "OPEN" } });
+      const r2 = await X.confirm(W.owner, await propose(W.owner, s, "payrollRuns.approve", { runId: id }));
+      await P.accountPeriod.create({ data: { tenantId: TA, systemId: s.book!, periodKey: "2026-08", status: "CLOSED", closedAt: new Date() } });
+      const q = await propose(W.owner, s, "payrollRuns.pay", { runId: id, financeAccountId: s.fin, paidOn: "2026-08-03" });
+      const r3 = await X.confirm(W.owner, q);
+      notes.push(r2.note, r3.note);
+      out.pay = r2.ok && !r3.ok && (await st(q)) === "FAILED" && (await P.hrPayrollRun.findUnique({ where: { id } })).status === "APPROVED" && (await X.journalOf(s)).length === 1;
+    }
+    ck("F1", out, notes.join(" | "));
+  }
   // ── D1 self-dealing ──
   {
     const { s, id } = await withRun("ตัวเอง", 2, false, "2026-10", "DRAFT");
@@ -413,12 +436,12 @@ async function db(): Promise<void> {
   // ── A1 period prep (finalize → pull hours → sync) ──
   {
     const [a, b] = [await X.system("เวลาเอ", 1, false), await X.system("เวลาบี", 1, false)];
-    const SVC = (await import("@/lib/modules/hr/service")) as Any;
     const period = "2026-09";
     for (const s of [a, b]) {
       await X.profile(s, "E1", 3_000_000);
       await X.profile(s, "E2", 2_400_000);
-      for (const k of ["E1", "E2"]) await SVC.setSchedule(cx(s), s.emp[k], [1, 2, 3, 4, 5].map((weekday) => ({ weekday, dayOff: false, startMin: 540, endMin: 1080, graceMin: 0 })));
+      const shift = (await P.hrShift.create({ data: { tenantId: TA, systemId: s.id, unitId: null, name: "เช้า", startMin: 540, endMin: 1080, breakMin: 60 } })).id;
+      for (const k of ["E1", "E2"]) for (const day of ["02", "03", "04"]) await P.hrRosterEntry.create({ data: { tenantId: TA, systemId: s.id, employeeId: s.emp[k], date: new Date(`${period}-${day}T00:00:00Z`), shiftId: shift, unitId: u1, startMin: 540, endMin: 1080, breakMin: 60, crossesMidnight: false, published: true, publishedAt: new Date("2026-09-01T00:00:00Z") } });
       await P.appSystem.update({ where: { id: s.id }, data: { settings: { hrAttendancePay: { enabled: true, late: true, earlyOut: true, absent: true, freeMin: 0, stepMin: 1 }, hrAttendancePayInForce: [{ from: "2026-01", to: null }] } } });
     }
     const bad: string[] = [];
@@ -440,7 +463,7 @@ async function db(): Promise<void> {
     const f2 = await step("finalize again", W.owner, "workEntries.finalize", { period }, () => A.finalizeWorkEntriesAction(form(b, { periodKey: period })));
     const off = await step("rule off", W.owner, "payrollSettings.attendancePay", { enabled: false }, () => A.saveAttendancePayPolicyAction(form(b, { late: "on", earlyOut: "on", absent: "on", freeMin: "0", stepMin: "1" })));
     ck("A1", {
-      twin: bad.length === 0, closed: days > 30 && new RegExp(`${days} รายการ`).test(f1.note), waits: /ยังคิดไม่ได้ [23] คน/.test(early.note), made: made.length === 2 && made.every((m) => m.status === "PENDING" && m.amountSatang > 0) && /สร้าง 2/.test(sy.note) && /รออนุมัติ/.test(sy.note), none: /ไม่มีวันที่ค้าง/.test(f2.note),
+      twin: bad.length === 0, closed: days === 6 && new RegExp(`${days} รายการ`).test(f1.note), waits: /ยังคิดไม่ได้ [23] คน/.test(early.note), made: made.length === 2 && made.every((m) => m.status === "PENDING" && m.amountSatang > 0) && /สร้าง 2/.test(sy.note) && /รออนุมัติ/.test(sy.note), none: /ไม่มีวันที่ค้าง/.test(f2.note),
       off: off.card.includes("ยังรออนุมัติ 2 รายการจะถูกถอน") && (await P.hrPayAdjustment.count({ where: { systemId: a.id, status: "PENDING" } })) === 0, money: sy.card.includes(" บาท"),
     }, `${bad.slice(0, 3).join(" || ")} days=${days} ${f1.note} | ${early.note} | ${sy.note} | ${f2.note} | ${sy.card} | ${off.card}`);
   }
@@ -490,7 +513,6 @@ async function db(): Promise<void> {
     chk("Z0", hits.length === 0 && text.length > 100_000, "clean", `${text.length} ${hits}`);
   }
   void cardHas;
-  void u1;
 }
 
 let crashed = "";
