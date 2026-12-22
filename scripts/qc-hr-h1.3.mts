@@ -862,6 +862,8 @@ function runStatic(): void {
     const OT_OK = /^sourceRef$/;
     // ORACLE-EDIT (H3.7 builder · brief H3.7 §3): hr/payroll-journal-rules.ts (pure) classifies the bound adjustment rows of a run (carry suffix of sourceRef — the hoisted H3.4 rule) — only sourceRef is ignored there
     const JR_FILE = "src/lib/modules/hr/payroll-journal-rules.ts";
+    // ORACLE-EDIT (HRAPI-INT) 22 Dec ▸ S6.1: two files of the HR API run each mention HrOnboardingTask once: write-lookup.ts selects id · kind · title · doneAt + the employee name of ONE task for the confirmation card, checklist-write.ts names the table as the audit target type — exactly one token each, any further one counts ◂
+    const API_ONE: Record<string, string> = { "src/lib/modules/hr/api/write-lookup.ts": "hrOnboardingTask", "src/lib/modules/hr/api/ops/checklist-write.ts": "HrOnboardingTask" };
     const cntOf = (f: string, s: string) =>
       (stripComments(s).match(S61_RE) ?? []).filter(
         (t) => !(f === "src/lib/modules/hr/lifecycle.ts" && LIFE_OK.test(t)) && !(f === "src/lib/modules/hr/ot.ts" && OT_OK.test(t)) && !(f === "src/lib/modules/hr/stock-charge.ts" && STOCK_OK.test(t)) && !(WE_FILES.has(f) && WE_OK.test(t)) && !(f === RUN_RULES_FILE && RUN_RULES_OK.test(t)) && !(f === JR_FILE && t === "sourceRef"), // ORACLE-EDIT (H3.7 builder): JR_FILE
@@ -909,7 +911,7 @@ function runStatic(): void {
       const got = (stripComments(payNow.inside[tag] ?? "").match(S61_RE) ?? []).length;
       return n + (got === want ? 0 : got);
     }, 0);
-    const newOf = (f: string) => (f === PAY_FILE ? cntOf(f, payNow.outside) - cntOf(f, payBase.outside) + payExtra : cntOf(f, rd(f)) - cntOf(f, atBase(f)));
+    const newOf = (f: string) => (API_ONE[f] && (stripComments(rd(f)).match(S61_RE) ?? []).join() === API_ONE[f] ? 0 : f === PAY_FILE ? cntOf(f, payNow.outside) - cntOf(f, payBase.outside) + payExtra : cntOf(f, rd(f)) - cntOf(f, atBase(f)));
     const hits = files.map((f) => [f, newOf(f)] as const).filter(([, n]) => n > 0).map(([f, n]) => `${f}+${n}`);
     chk("S6.1", files.length > 20 && hits.length === 0, "0 new reads", `${hits.join(",") || "0"} of ${files.length} files (base ${baseRef().slice(0, 8)})`);
   }
@@ -941,7 +943,10 @@ function runStatic(): void {
     // ORACLE-EDIT (builder H2.11 · brief H2.11 R3 names listAdjustments(pendingUnbound) + listRuns as the inbox readers): hr/inbox.ts (server-only,
     //   no directive) maps named fields only (adjustment DTO · run periodKey/status) — still no spread / stringify / client prop ◂
     const INBOX = "src/lib/modules/hr/inbox.ts";
-    const allowed: Record<string, string[]> = { listRuns: [PAY_UI, INBOX], listAdjustments: [PAY_UI, INBOX], payslipData: [PRIVACY], loadPayslipForViewer: [SLIP_PAGE] };
+    // ORACLE-EDIT (HRAPI-INT) 22 Dec ▸ S6.3: payroll-gated.ts (HRAPI-SVC — the viewer-gated wrappers) maps both readers to named fields; a spread, stringify or return of a whole row there is refused below ◂
+    const PAY_GATED = "src/lib/modules/hr/payroll-gated.ts";
+    if (/\.\.\.\s*(r|a|run|row|adj|it)\b|JSON\.stringify\(|(?:items|runs):\s*(rows|runs|all)\s*[,}]/.test(stripComments(rd(PAY_GATED)))) bad.push("payroll-gated forwards a row");
+    const allowed: Record<string, string[]> = { listRuns: [PAY_UI, INBOX, PAY_GATED], listAdjustments: [PAY_UI, INBOX, PAY_GATED], payslipData: [PRIVACY], loadPayslipForViewer: [SLIP_PAGE] };
     for (const [name, ok] of Object.entries(allowed)) {
       const cs = callers(name).filter((f) => !f.endsWith("/hr/index.ts"));
       const extra = cs.filter((f) => !ok.includes(f));

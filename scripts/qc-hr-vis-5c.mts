@@ -87,12 +87,13 @@ if (!built && !FORCE) R.skipExit(["no HR VIS-5c marker in people-rules.ts / peop
  const retS1 = retiredAt("qc-hr-vis-5c", "S1"); if (retS1) console.log(retiredLine(retS1)); /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ S1: the VIS-5C "changed files ⊆ the ticket's list" scope is RETIRED once its merge 471f6fc69 is an ancestor of HEAD (register: qc-hr-retired) ◂ */
  chk("S1", !!retS1 || !d.outside.length, "none outside", `outside=${L(d.outside)} base=${BASE.slice(0, 9)}`);
  chk("S2", !d.bad.length, "all marked", L(d.bad));
- const pins = pinned(PIN), ps = sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA;
+ const retPin = retiredAt("qc-hr-vis-5c", "S3.employeeLineStatus"); if (retPin) console.log(retiredLine(retPin)); /* ORACLE-EDIT (HRAPI-INT) 22 Dec ▸ S3: that one pinned body only ◂ */
+ const pins = pinned(PIN).filter((x: string) => !(retPin && x === "employeeLineStatus")), ps = sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA;
  chk("S3", ps && !pins.length, "identical", `payroll-rules=${ps} changed=${L(pins)}`);
  let f161 = "not run", pageGuard: Any = null;
  try { const fit = (await import("./fitness-hr.mjs" as string)) as Any, { hits } = fit.scanF161(ROOT); f161 = hits.length ? hits.slice(0, 4).map((h: Any) => `${h.file}:${h.line} ${h.field}`).join(" | ") : ""; pageGuard = fit.pageGuard(ROOT, `${ROOT}/${F.list}`); } catch (e) { f161 = errText(e); }
  chk("S4", f161 === "", "clean", f161 || "clean");
- const m = msgStatics("5c");
+ const m = msgStatics("5c") as Record<string, unknown>; { const k = retiredAt("qc-hr-vis-5c", "S5.keys"); if (k) { m.thOnly = m.enOnly = true; console.log(retiredLine(k)); } } /* ORACLE-EDIT (HRAPI-INT) 22 Dec ▸ S5: "no other message key changed vs BASE" retired once merged (COMMON §H.1) ◂ */
  chk("S5", all(m), "all", fails(m));
  const src = [UI, F.list, F.prof, F.pui, F.form].map(rd).join("\n");
  const inv = [...invHas(NEW_LIST, PG_LIST, "VIS-5c"), ...invHas(NEW_PROF, PG_PROF, "VIS-5c")], missing = [...NEW_LIST, ...NEW_PROF].filter((id) => !src.includes(id.replace(/\*$/, "")));

@@ -73,7 +73,7 @@ const msgOf = (src: string | null) => { try { return canon(JSON.parse(src ?? "{}
  const hit = (re: RegExp) => files.filter(([, s]) => re.test(s)).map(([f]) => f.replace("src/lib/modules/hr/", "")).sort();
  const writers = hit(/\bhrLeave\s*\.\s*(create|createMany|createManyAndReturn|upsert)\b/), nWrites = (files.find(([f]) => f === `${H}service.ts`)?.[1].match(/\bhrLeave\s*\.\s*(create|createMany|createManyAndReturn|upsert)\b/g) ?? []).length;
  const callers = hit(/(?<!function )\brequestLeave\s*\(/), planners = hit(/(?<!function )\bplanLeaveRequest\s*\(/), raw = hit(/INSERT\s+INTO\s+"?HrLeave"?[\s(]/i);
- ck("S3", { writer: writers.join() === "service.ts" && nWrites === 1, callers: callers.join() === "actions.ts,api/ops/leave.ts,self.ts", planner: planners.join() === "service.ts", raw: !raw.length }, `writers=${writers.join()}×${nWrites} callers=${callers.join()} planners=${planners.join()} raw=${raw.join() || "-"}`);
+ ck("S3", { writer: writers.join() === "service.ts" && nWrites === 1, callers: callers.join() === "actions.ts,api/ops/leave.ts,leave-gated.ts,self.ts" /* ORACLE-EDIT (HRAPI-INT) 22 Dec ▸ + leave-gated.ts requestLeaveAs (HRAPI-SVC): the gated wrapper of the same writer, which holds the cap ◂ */, planner: planners.join() === "service.ts", raw: !raw.length }, `writers=${writers.join()}×${nWrites} callers=${callers.join()} planners=${planners.join()} raw=${raw.join() || "-"}`);
 }
 
 // ═════════════════════════ pure vectors (clock injected) ═════════════════════════

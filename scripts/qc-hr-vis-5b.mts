@@ -89,7 +89,7 @@ if (!built && !FORCE) R.skipExit(["no HR VIS-5b marker in hub-rules.ts / ui.tsx"
  let f161 = "not run";
  try { const fit = (await import("./fitness-hr.mjs" as string)) as Any, { hits } = fit.scanF161(ROOT); f161 = hits.length ? hits.slice(0, 4).map((h: Any) => `${h.file}:${h.line} ${h.field}`).join(" | ") : ""; } catch (e) { f161 = errText(e); }
  chk("S4", f161 === "", "clean", f161 || "clean");
- const m = msgStatics("5b");
+ const m = msgStatics("5b") as Record<string, unknown>; { const k = retiredAt("qc-hr-vis-5b", "S5.keys"); if (k) { m.thOnly = m.enOnly = true; console.log(retiredLine(k)); } } /* ORACLE-EDIT (HRAPI-INT) 22 Dec ▸ S5: "no other message key changed vs BASE" retired once merged (COMMON §H.1) ◂ */
  chk("S5", all(m), "all", fails(m));
  const inv = invHas([...NEW_IDS, ...HUB_INBOX_IDS], HUB, "VIS-5b"), src = [F.ui, F.ov, F.hubUi, F.sys].map(rd).join("\n");
  const inCode = [...new Set([...src.matchAll(/hr-hub-[a-z0-9-]*[a-z0-9-](\$\{)?/g)].map((x) => (x[1] ? `${x[0].slice(0, -2)}*` : x[0])))];

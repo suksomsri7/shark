@@ -266,6 +266,7 @@ const SV = { th: flat(MSG.th.hr?.setview ?? {}), en: flat(MSG.en.hr?.setview ?? 
  }
  r.parity = Object.keys(SV.th).length > 0 && Object.keys(SV.th).sort().join() === Object.keys(SV.en).sort().join() && [...Object.values(SV.th), ...Object.values(SV.en)].every((v) => typeof v === "string" && v.trim() !== "");
  r.enNoThai = Object.values(SV.en).every((v) => !/[ก-ฺเ-๛]/.test(String(v)));
+ { const k = retiredAt("qc-hr-vis-5d", "I1.keys"); if (k) { r.thOnly = r.enOnly = true; console.log(retiredLine(k)); } } /* ORACLE-EDIT (HRAPI-INT) 22 Dec ▸ I1: "no other message key changed vs BASE" retired once merged (COMMON §H.1) ◂ */
  chk("I1", all(r), "all", fails(r));
  const vals = new Set(Object.values(SV.th).map(String)), miss = MOCK_TH.filter((m) => !vals.has(m));
  chk("I2", !miss.length, "all mockup strings", `missing=${L(miss, 6)}`);

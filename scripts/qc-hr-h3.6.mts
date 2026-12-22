@@ -20,6 +20,7 @@ import {
   vOf, fitnessNoEnv, importsOf, tagOf, HR_FORBIDDEN_DTO_KEYS, msgParity, testidsOf,
 } from "./qc-hr-lib.mjs";
 import { T, TX, gold, runPure, eqBytes, firstDiff, bufOf, pdfPagesText, thNorm, digitsOf, fillText, rdConsistent } from "./qc-hr-h3.6-lib.mjs"; // ORACLE-EDIT (audit 1214 POST · B2): + rdConsistent for S3.18 ◂
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HRAPI-INT) 22 Dec ▸ register of retired scope judges ◂
 
 const SUITE = "qc-hr-h3.6";
 const ARGV = process.argv.slice(2);
@@ -260,7 +261,8 @@ function runStatic(): void {
     const bankChanged = changedVsBase(BASE, [bankDir]);
     const bankFiles = bankChanged.startsWith("changed: ") ? bankChanged.slice(9).split(",") : [];
     const bankUnmarked = bankFiles.filter((f) => !v5eFrozen("h3.6 S1.6", f, BASE) && !(diffHunks(BASE, f) ?? [{ added: [], removed: [] }]).every((h) => h.added.some((l) => /HR H3\.6/.test(l)) || laterMarked(h, /HR H\d+\.\d+/) || (f === `${H}bank-files/actions.ts` && laterMarked(h, /HR PRIV-3/)) || (f === `${H}bank-files/ui.tsx` && laterMarked(h, /HR VIS-5d.*◂/)) /* ORACLE-EDIT (HR VIS-5d · controller) S1.6: BankSettingsCard hunks of VIS-5d (in base only) ◂ */)); // ORACLE-EDIT (HR PRIV-3 · controller r3) S1.6: explicit — bank-files/actions.ts R11 hunks (systemOf → hrTargetOwned) marked "HR PRIV-3" ◂ // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) S1.6 (bank-files) ▸ + a VIS-5e lane-B file NAMED for this check (VIS5E_FROZEN_SRC: payroll-ui.tsx · bank-files/ui.tsx) with every hunk "HR VIS-5e · B … ◂", and the R-B2 oracle edit of qc-hf-hr-privacy.mts (every hunk "ORACLE-EDIT (HR VIS-5e … ◂") — judged by vis5eOk; anything else still fails ◂
-    ck("S1.6", { shaOk, frozen: d === "unchanged", bank: bankChanged === "unchanged" || (bankChanged.startsWith("changed: ") && bankUnmarked.length === 0) }, "unchanged (bank-files: HR H3.6 hunks only)", `${d} · bank ${bankChanged}${bankUnmarked.length ? ` unmarked ${bankUnmarked.join(",")}` : ""}`);
+    const ret16 = retiredAt("qc-hr-h3.6", "S1.6"); if (ret16) console.log(retiredLine(ret16)); /* ORACLE-EDIT (HRAPI-INT) 22 Dec ▸ S1.6: the frozen-file list is retired once H3.6 is merged (COMMON §H.1) ◂ */
+    ck("S1.6", { shaOk, frozen: !!ret16 || d === "unchanged", bank: bankChanged === "unchanged" || (bankChanged.startsWith("changed: ") && bankUnmarked.length === 0) }, "unchanged (bank-files: HR H3.6 hunks only)", `${d} · bank ${bankChanged}${bankUnmarked.length ? ` unmarked ${bankUnmarked.join(",")}` : ""}`);
   }
   {
     const r = IN_BASE ? { inBase: true } : { schema: markedOk(F.schema), scope: markedOk(F.scope), env: markedOk(F.env), payPage: markedOk(F.payPage), setPage: markedOk(F.setPage), mePay: markedOk(F.mePay) };
