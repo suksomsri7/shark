@@ -261,7 +261,7 @@ try {
   const fileOf = (data: Uint8Array = png(), o: { type?: string; size?: number; boom?: boolean } = {}) => ({ size: o.size ?? data.length, type: o.type ?? "image/png", name: "slip.png", arrayBuffer: async () => { reads++; if (o.boom) throw new Error("อ่านไม่ได้"); return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength); } });
   const sOpts = (extra: Rec = {}, deps: Rec = {}) => ({ ...extra, deps: { put: async (p: string) => { puts.push(p); }, del: async () => 200, ...deps } });
   const send = (unitId: string, jar: Jar, ip: string, code: unknown, file: unknown = fileOf(), extra: Rec = {}, opts: Rec = sOpts()) => tb("submitTicketSlip", inp(unitId, jar, ip, { code, file, ...extra }), opts);
-  const state = (unitId: string, jar: Jar, code: unknown, ip = newIp()) => tb("loadTicketSlip", inp(unitId, jar, ip, { code }));
+  const state = (unitId: string, jar: Jar, code: unknown, ip = newIp()) => tb("loadTicketSlip", inp(unitId, jar, ip, { code }), sOpts());
   type SlipRow = { id: string; tenantId: string; unitId: string; status: string; expectedSatang: number; checks: Rec; createdAt: Date };
   const slipsOf = async (orderId: string) => q<SlipRow>(`SELECT * FROM "PaymentSlip" WHERE "refId" = $1 ORDER BY "createdAt", id`, [orderId]);
   const slipCount = async () => (await q<{ n: number }>(`SELECT count(*)::int n FROM "PaymentSlip" WHERE "tenantId" = ANY($1::text[])`, [[tA, tB]]))[0].n;
@@ -300,6 +300,7 @@ try {
     const r0 = reads, p0 = puts.length; const x = await send(uA, o.jar, ip, o.code, fileOf(), {}, sOpts({ now })); failShapeOk(x, "ครั้งที่ 11");
     eq([x.code, x.reason, Number(x.retryAfterSec) >= 1 && Number(x.retryAfterSec) <= 3600, reads - r0, puts.length - p0, (await slipsOf(o.orderId)).length], ["RATE_LIMITED", "LIMIT", true, 0, 0, 0], "เกินถัง");
     const other = await send(uB, new Jar(), ip, "ไม่มี", fileOf(), {}, sOpts({ now })), y = await send(uA, o.jar, newIp(), o.code, fileOf(), {}, sOpts({ now })); eq([other.code, y.ok, reads - r0, puts.length - p0], ["NOT_FOUND", true, 1, 1], `ร้านอื่น/IP อื่น ${fmt(y)}`);
+    const at = async (min: number, unitId = uA) => (await send(unitId, new Jar(), ip, "ไม่มี", fileOf(), {}, sOpts({ now: new Date(now.getTime() + min * 60_000) }))).code; eq([await at(0, uN1), await at(59), await at(61)], ["RATE_LIMITED", "RATE_LIMITED", "NOT_FOUND"], "หน่วยอื่นร้านเดียวกันใช้ถังเดียวกัน · หน้าต่าง 60 นาที");
   });
   await st("U-2", "ตัวจำกัดล่ม ⇒ LIMITER_DOWN · อ่าน IP ไม่ได้ ⇒ NO_CLIENT · ทั้งคู่ไม่อ่านไฟล์ ไม่มีแถว (ปิดไว้ก่อน · MU-2)", async () => {
     needSetup(); const o = await bought("U2"); needBuilt(); const r0 = reads, p0 = puts.length;
@@ -327,9 +328,9 @@ try {
     const deep = [fileOf(png(MB5), { size: 100 }), fileOf(Uint8Array.from(randomBytes(64))), fileOf(png(), { boom: true }), fileOf(png(), { type: "image/jpeg" })]; const g2: unknown[] = []; for (const f of deep) { const r = await send(uA, o.jar, newIp(), o.code, f); g2.push([r.code, r.fields]); }
     eq([g2, puts.length - p0, (await slipsOf(o.orderId)).length], [deep.map(() => ["INVALID", ["file"]]), 0, 0], "หลังอ่าน"); const y = await send(uA, o.jar, newIp(), o.code, fileOf(png(MB5 - 8))); eq([y.ok, puts.length - p0], [true, 1], `5 MB พอดี ${fmt(y)}`);
   });
-  await st("U-6", "ส่งได้ ⇒ {ok, slip{status, at}, setCookies} เท่านั้น · รอตรวจอยู่ส่งซ้ำ ⇒ ใบเดิม แถวเดียว · ยกเลิกขณะรอ ⇒ SLIP_PENDING ออเดอร์คง · ร้านปฏิเสธแล้ว ⇒ ยกเลิกได้ · ผลไม่มี id ภายใน/token", async () => {
-    needSetup(); const o = await bought("U6"); needBuilt(); const a = await send(uA, o.jar, o.ip, o.code); keysEq(a, ["ok", "slip", "setCookies"], "ผล"); keysEq(a.slip, ["status", "at"], "slip");
-    const b = await send(uA, o.jar, o.ip, o.code); const rows = await slipsOf(o.orderId); eq([asRec(a.slip)?.status, a.slip, rows.length], ["NEEDS_REVIEW", b.slip, 1], "ส่งซ้ำ");
+  await st("U-6", "ส่งได้ (File จริง) ⇒ {ok, slip{status, at}, setCookies} เท่านั้น · รอตรวจอยู่ส่งซ้ำ ⇒ ใบเดิม แถวเดียว + existing true (รูปใหม่ไม่ถูกเก็บ) · ยกเลิกขณะรอ ⇒ SLIP_PENDING ออเดอร์คง · ร้านปฏิเสธแล้ว ⇒ ยกเลิกได้ · ผลไม่มี id ภายใน/token", async () => {
+    needSetup(); const o = await bought("U6"); needBuilt(); const a = await send(uA, o.jar, o.ip, o.code, new File([png() as BlobPart], "s.png", { type: "image/png" })); keysEq(a, ["ok", "slip", "setCookies"], "ผล"); keysEq(a.slip, ["status", "at"], "slip");
+    const b = await send(uA, o.jar, o.ip, o.code); keysEq(b, ["ok", "slip", "existing", "setCookies"], "ส่งซ้ำ"); eq(b.existing, true, "ธงใบเดิม"); const rows = await slipsOf(o.orderId); eq([asRec(a.slip)?.status, a.slip, rows.length], ["NEEDS_REVIEW", b.slip, 1], "ส่งซ้ำ");
     const c = await tb("cancelTicketOrder", inp(uA, o.jar, o.ip, { code: o.code })); failShapeOk(c, "ยกเลิก"); eq([c.code, (await oidOf(o.code)).status], ["SLIP_PENDING", "PENDING"], "ขณะรอ");
     const s = await state(uA, o.jar, o.code); const j = JSON.stringify([body(a), body(b), body(c), body(s)]); const file = (await q<{ f: string }>(`SELECT "fileId" f FROM "PaymentSlip" WHERE id = $1`, [rows[0].id]))[0].f;
     eq([tA, uA, o.ev.id, o.orderId, o.holdId, rows[0].id, file, FULL, "http", "private:"].filter((x) => j.includes(x)), [], "หลุด");
@@ -363,7 +364,7 @@ try {
   });
   await st("U-12", "ยิงพร้อมกัน 6: รูปใหม่ ⇒ แถวเดียว · รูปที่ระบบตีซ้ำทุกใบ ⇒ ไม่เกิน 5 แถว ไม่มี ok ปลอม · หลังครบ ⇒ SLIP_LIMIT", async () => {
     needSetup(); const a = await bought("U12a"), b = await bought("U12b"); needBuilt(); const img = png();
-    const ra = await Promise.all(Array.from({ length: 6 }, (_, i) => send(uA, a.jar, a.ip, a.code, fileOf(i ? png() : img)))); const ro = await slipsOf(a.orderId); eq([ra.map((r) => r.ok), ro.length], [Array(6).fill(true), 1], `รูปใหม่ ${fmt(ra.map(body))}`);
+    const ra = await Promise.all(Array.from({ length: 6 }, (_, i) => send(uA, a.jar, a.ip, a.code, fileOf(i ? png() : img)))); const ro = await slipsOf(a.orderId); eq([ra.map((r) => r.ok), ro.length], [Array(6).fill(true), 1], `รูปใหม่ ${fmt(ra.map(body))}`); eq(ra.filter((r) => r.existing !== true).length, 1, "ใบที่ถูกเก็บจริงมีใบเดียว ที่เหลือบอกว่าเป็นใบเดิม");
     const dup = png(); await pool.query(`UPDATE "PaymentSlip" SET "imageHash" = $2 WHERE id = $1`, [ro[0].id, sha256Bytes(dup)]);
     const rb = await Promise.all(Array.from({ length: 6 }, () => send(uA, b.jar, b.ip, b.code, fileOf(dup)))); const rows = await slipsOf(b.orderId);
     ok(rb.every((r) => r.ok === false && ["SLIP_CONTACT_SHOP", "SLIP_LIMIT", "BUSY"].includes(String(r.code))), `คำตอบ ${fmt(rb.map(body))}`); ok(rows.length >= 1 && rows.length <= 5 && rows.every((s) => s.status === "REJECTED"), `แถว ${rows.length}`);
@@ -373,17 +374,29 @@ try {
 
   // ═══════════════ L ตัวอ่านสถานะ ═══════════════
   console.log("\n── L: loadTicketSlip ──");
-  await st("L-1", "canSubmit ตารางความจริง: สถานะออเดอร์ × สวิตช์ × สลิปล่าสุด (ไม่มี/5 สถานะ) × ครบเพดาน — จริงเฉพาะ PENDING ∧ เปิด ∧ (ไม่มี|REJECTED) ∧ < 5 · ชุดคีย์เคร่ง (MU-7)", async () => {
+  await st("L-1", "canSubmit ตารางความจริง: สถานะออเดอร์ × สวิตช์ × สลิปล่าสุด (ไม่มี/5 สถานะ) × ครบเพดาน — จริงเฉพาะ PENDING ∧ เปิด ∧ (ไม่มี|REJECTED) ∧ < 5 · ทุกแถวเทียบผลส่งจริง (canSubmit ⇔ ส่งได้และมีแถวเพิ่ม) · ยอด 0 ⇒ ส่งไม่ได้ · ชุดคีย์เคร่ง (MU-7)", async () => {
     needSetup(); const o = await bought("L1"); needBuilt(); const bad: string[] = []; let n = 0, yes = 0;
+    /** ส่งจริงแล้วเทียบ canSubmit · ลบแถวที่เพิ่ม */
+    const tryReal = async (x: { jar: Jar; code: string; orderId: string }, s: Rec): Promise<string> => { const b = (await slipsOf(x.orderId)).map((y) => y.id); const r = await send(uA, x.jar, newIp(), x.code); const add = (await slipsOf(x.orderId)).filter((y) => !b.includes(y.id)); if (add.length) await pool.query(`DELETE FROM "PaymentSlip" WHERE id = ANY($1::text[])`, [add.map((y) => y.id)]); return (s.canSubmit === true) === (r.ok === true && add.length === 1) ? "" : `can=${fmt(s.canSubmit)} ส่งจริง ${fmt(body(r))} แถวเพิ่ม ${add.length}`; };
     try { for (const on of [true, false]) { await slipOn(uA, on); for (const last of [null, "REJECTED", "PENDING", "NEEDS_REVIEW", "APPROVED", "AUTO_APPROVED", "FULL"] as const) {
-      const cnt = last === null ? 0 : last === "FULL" ? 5 : 2; const real = last === "FULL" ? "REJECTED" : last; for (let i = 0; i < cnt; i++) await mkSlip({ orderId: o.orderId, status: i === cnt - 1 ? String(real) : "REJECTED", at: new Date(Date.now() - 60_000 + i * 1000) });
+      const cnt = last === null ? 0 : last === "FULL" ? 5 : 2; const real = last === "FULL" ? "REJECTED" : last; for (let i = 0; i < cnt; i++) await mkSlip({ orderId: o.orderId, status: i === cnt - 1 ? String(real) : "REJECTED", at: new Date(Date.now() - 60_000 + i * 1000), amount: 1 }); // ยอด 1 สต. ⇒ ใบ AUTO_APPROVED ไม่ลงเงินตอนส่งจริง
       for (const status of ["PENDING", "PAID", "CANCELLED"]) {
         await pool.query(`UPDATE "TicketOrder" SET status = $2::"TicketOrderStatus" WHERE id = $1`, [o.orderId, status]); const r = await state(uA, o.jar, o.code); n++; const want = status === "PENDING" && on && (last === null || last === "REJECTED"); if (want) yes++;
         keysEq(r, ["ok", "enabled", "canSubmit", "slip", "setCookies"], "ผล"); if (r.slip !== null) keysEq(r.slip, ["status", "at"], "slip"); if (r.canSubmit !== want || r.enabled !== on || (asRec(r.slip)?.status ?? null) !== real) bad.push(`${status}/${on}/${last} ⇒ ${fmt(body(r))}`);
+        const t = await tryReal(o, r); if (t) bad.push(`${status}/${on}/${last} ${t}`);
       }
       await pool.query(`DELETE FROM "PaymentSlip" WHERE "refId" = $1`, [o.orderId]);
     } } } finally { await slipOn(uA, true); await pool.query(`UPDATE "TicketOrder" SET status = 'PENDING' WHERE id = $1`, [o.orderId]); }
     eq([bad, n, yes], [[], 42, 2], "ตาราง"); await bal(o.ev);
+    const z = await bought("L1z"); await pool.query(`UPDATE "TicketOrder" SET "totalSatang" = 0 WHERE id = $1`, [z.orderId]); const sz = await state(uA, z.jar, z.code); eq([sz.canSubmit, await tryReal(z, sz), (await send(uA, z.jar, z.ip, z.code)).code], [false, "", "NO_PAYMENT_NEEDED"], "ยอด 0");
+  });
+  await st("L-2", "ออเดอร์ต้นทาง STAFF (hold ที่พนักงานถือ) ⇒ NOT_FOUND ทั้งอ่านสถานะและส่ง · ไม่มีแถว", async () => {
+    needSetup(); const o = await bought("L2"); needBuilt(); await pool.query(`UPDATE "TicketHold" SET "idempotencyKey" = 'st:' || id WHERE id = $1`, [o.holdId]); eq([body(await state(uA, o.jar, o.code)), body(await send(uA, o.jar, o.ip, o.code)), (await slipsOf(o.orderId)).length], [{ ok: false, code: "NOT_FOUND" }, { ok: false, code: "NOT_FOUND" }, 0], "ผล");
+  });
+  await st("L-3", "ที่เก็บไฟล์ยังไม่ตั้ง ⇒ enabled/canSubmit false และส่งจริงได้ UNAVAILABLE · ตั้งครบ ⇒ ทั้งคู่ true (ตัวตรวจเดียวกับทางส่ง · r1 m8)", async () => {
+    needSetup(); const o = await bought("L3"); needBuilt(); const K = ["SHARK_BUNNY_ZONE", "SHARK_BUNNY_KEY", "SHARK_BUNNY_CDN"]; const old = K.map((k) => process.env[k]); const get = async () => { const s = await tb("loadTicketSlip", inp(uA, o.jar, newIp(), { code: o.code })); return [s.enabled, s.canSubmit]; };
+    let off: unknown, sent: Rec = {}, on: unknown; try { for (const k of K) delete process.env[k]; off = await get(); sent = await tb("submitTicketSlip", inp(uA, o.jar, o.ip, { code: o.code, file: fileOf() })); for (const k of K) process.env[k] = "qc-ไม่ใช้จริง"; on = await get(); } finally { K.forEach((k, i) => { if (old[i] === undefined) delete process.env[k]; else process.env[k] = old[i]; }); }
+    eq([off, sent.code, (await slipsOf(o.orderId)).length, on], [[false, false], "UNAVAILABLE", 0, [true, true]], "ผล");
   });
   groupLine("L");
 
@@ -422,6 +435,21 @@ try {
     keysEq(it[0], ["slipId", "orderId", "orderCode", "reason", "approvedSatang", "totalSatang", "at", "phoneMasked", "orderStatus"], "แถว"); ok(!JSON.stringify(it).includes(FULL), "เบอร์เต็ม");
     const m2 = await call(svcFn("markPaidAs"), as, { unitId: uA, orderId: pf.orderId }); ok(m2.ok === true, fmt(m2)); ok(!(await get()).some((i) => i.slipId === sPf), "ร้านกดรับเงินแล้ว ⇒ PAY_FAILED หายจากรายการ");
   });
+  await st("Q-5", "เกิน 200 แถว: คืน 200 + total 201 + hasMore ทั้งคิว (เก่าสุดอยู่) และเงินไม่ลง (ใหม่สุดอยู่) · 200 พอดี ⇒ hasMore false", async () => {
+    needSetup(); needBuilt(); const t0 = Date.now() - 9_000_000;
+    for (const [status, fn] of [["NEEDS_REVIEW", "listTicketSlipQueue"], ["APPROVED", "listTicketSlipUnapplied"]] as const) {
+      const id = await mkSlip({ orderId: rid("gone"), unitId: uN6, status, at: new Date(t0) }); await pool.query(`INSERT INTO "PaymentSlip" SELECT (jsonb_populate_record(p, jsonb_build_object('id', p.id || '-' || g, 'imageHash', p.id || g, 'transRef', p.id || g, 'createdAt', to_char(p."createdAt" + make_interval(secs => g), 'YYYY-MM-DD"T"HH24:MI:SS.MS'), 'checks', p.checks || jsonb_build_object('idempotencyKey', p.id || g)))).* FROM "PaymentSlip" p, generate_series(1, 200) g WHERE p.id = $1`, [id]);
+      const edge = status === "APPROVED" ? `${id}-200` : id; const a = await rd(fn, "oa", { unitId: uN6 }); await pool.query(`DELETE FROM "PaymentSlip" WHERE id = $1`, [`${id}-100`]); const b = await rd(fn, "oa", { unitId: uN6 });
+      eq([asArr(a.items).length, a.total, a.hasMore, asArr(a.items)[0]?.slipId, asArr(b.items).length, b.total, b.hasMore], [200, 201, true, edge, 200, 200, false], fn);
+    }
+    await pool.query(`DELETE FROM "PaymentSlip" WHERE "unitId" = $1`, [uN6]);
+  });
+  await st("Q-6", "เงินไม่ลง (ขอบ): ไม่พบออเดอร์ ⇒ ยังแสดง · ออเดอร์ยกเลิกแล้วแต่คิวยังไม่ทำ (ไม่มี event) ⇒ NOT_APPLIED · มีทั้ง PAY_FAILED และเหตุหลัก ⇒ ใช้เหตุหลัก", async () => {
+    needSetup(); const c = await bought("Q6c"), b = await bought("Q6b"); needBuilt(); for (const o of [c, b]) { const x = await call(svcFn("cancelOrderAs"), { tenantId: tA, actorUserId: U.oa }, { unitId: uA, orderId: o.orderId }); ok(x.ok === true, fmt(x)); } const t0 = Date.now() + 120_000;
+    const s1 = await mkSlip({ orderId: rid("gone"), status: "APPROVED", at: new Date(t0 + 3000) }), s2 = await mkSlip({ orderId: c.orderId, status: "APPROVED", at: new Date(t0 + 2000) }), s3 = await mkSlip({ orderId: b.orderId, status: "APPROVED", at: new Date(t0 + 1000) });
+    for (const [sfx, reason] of [["#PAY_FAILED", "PAY_FAILED"], ["", "ORDER_CANCELLED"]]) await insertRow("OutboxEvent", { id: rid("ev"), tenantId: tA, unitId: uA, type: "ticket.order.paidAfterCancel", idempotencyKey: `ticket.order.paidAfterCancel#${s3}${sfx}`, payload: { orderId: b.orderId, unitId: uA, slipId: s3, reason, amountSatang: 35_000 }, status: "DONE" });
+    const it = asArr((await rd("listTicketSlipUnapplied", "oa", { unitId: uA })).items).filter((i) => [s1, s2, s3].includes(String(i.slipId))); eq(it.map((i) => [i.slipId, i.reason, i.orderStatus, i.orderCode, i.totalSatang]), [[s1, "NOT_APPLIED", null, null, null], [s2, "NOT_APPLIED", "CANCELLED", c.code, 35_000], [s3, "ORDER_CANCELLED", "CANCELLED", b.code, 35_000]], "ผล");
+  });
   groupLine("Q");
 
   // ═══════════════ E หนี้ b1 ═══════════════
@@ -433,6 +461,12 @@ try {
     needSetup(); const ev = await mkEvent("E2"); await pool.query(`UPDATE "TicketEvent" SET "nameEn" = 'Sunset Show' WHERE id = $1`, [ev.id]); await pool.query(`UPDATE "TicketType" SET "nameEn" = 'Adult' WHERE id = $1`, [ev.types[0]]); const jar = new Jar(), ip = newIp(); await hold(ev, jar, ip, 1); needBuilt();
     const want = { ok: true, eventNameEn: "Sunset Show", types: [{ typeName: `${ev.name} ปกติ`, nameEn: "Adult" }] }; const a = await tb("loadTicketNames", inp(uA, jar, ip)); const c = await confirm(uA, jar, ip); const b = await tb("loadTicketNames", inp(uA, jar, ip, { code: c.r.code }));
     const x = await tb("loadTicketNames", inp(uA, new Jar(), ip)), y = await tb("loadTicketNames", inp(uA, new Jar(), ip, { code: c.r.code })); eq([body(a), body(b), body(x), body(y)], [want, want, { ok: false, code: "HOLD_EXPIRED" }, { ok: false, code: "NOT_FOUND" }], "ผล");
+    const names = (g: Rec) => call(FAC.mod?.publicNamesOf as AnyFn, g, { eventId: ev.id }); eq([(await names(C())).ok, await names(C(uB)), await names(C(uN1))], [true, { ok: false, code: "NOT_FOUND" }, { ok: false, code: "NOT_FOUND" }], "eventId ของร้าน/หน่วยอื่น");
+  });
+  await st("E-3", "ชื่อประเภทที่ปิดขาย: ไม่ได้ซื้อ ⇒ ไม่คืน (ทั้ง tk_hold และออเดอร์) · ซื้อ/ถือไว้แล้วถูกปิดภายหลัง ⇒ ยังคืน (r1 m1)", async () => {
+    needSetup(); const ev = await mkEvent("E3"); const other = String((asRec(await svcFn("addTicketType")(C(), ev.id, { name: "สปอนเซอร์ลับ", priceSatang: 100, quota: 5 })) ?? {}).id); await pool.query(`UPDATE "TicketType" SET "nameEn" = CASE WHEN id = $1 THEN 'Adult' ELSE 'Secret sponsor' END WHERE "eventId" = $2`, [ev.types[0], ev.id]); const jar = new Jar(), ip = newIp(); await hold(ev, jar, ip, 1); needBuilt();
+    const get = async (x: Rec = {}) => asArr((await tb("loadTicketNames", inp(uA, jar, ip, x))).types).map((t) => t.nameEn); const open = await get(); await pool.query(`UPDATE "TicketType" SET active = false WHERE id = $1`, [other]); const h1 = await get(); await pool.query(`UPDATE "TicketType" SET active = false WHERE id = $1`, [ev.types[0]]); const h2 = await get(); await pool.query(`UPDATE "TicketType" SET active = true WHERE id = $1`, [ev.types[0]]);
+    const c = await confirm(uA, jar, ip); ok(c.r.ok === true, fmt(c.r)); const o1 = await get({ code: c.r.code }); await pool.query(`UPDATE "TicketType" SET active = false WHERE id = $1`, [ev.types[0]]); const o2 = await get({ code: c.r.code }); eq([open, h1, h2, o1, o2], [["Adult", "Secret sponsor"], ["Adult"], ["Adult"], ["Adult"], ["Adult"]], "ผล [เปิดหมด · ถือ+ปิดที่ไม่ซื้อ · ถือ+ปิดทั้งคู่ · ออเดอร์ · ออเดอร์+ปิดทั้งคู่]");
   });
   groupLine("E");
 
