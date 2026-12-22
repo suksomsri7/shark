@@ -489,8 +489,14 @@ const SKILL_TABLE: Skill[] = [
   {
     id: "hr_payroll",
     label: "งานบุคคล: เงินเดือน",
-    summary: "HR payroll: payslips and yearly payslip history of an employee (pay viewers only, every read is logged).",
-    tools: ["hr_payslips_history", "hr_payslips_get"],
+    summary: "HR payroll: payslips, payroll runs and pay per employee, salaries, pay additions and deductions, stock charges, late and absence deductions, work hours of a period, payroll settings, bank and filing files made, salary certificates, opening year figures; pull work hours or confirm a branch's hours (a human confirms). Pay viewers only, every read is logged.",
+    tools: [
+      "hr_payslips_history", "hr_payslips_get",
+      // HRAPI-6 ▸ อ่านงวดเงินเดือน + เตรียมงวด (เสนอให้คนยืนยัน) ◂
+      "hr_payroll_runs_list", "hr_payroll_runs_get", "hr_payroll_runs_employee_get", "hr_payroll_left_out_list", "hr_salary_profiles_list", "hr_pay_adjustments_list", "hr_payroll_settings_get", "hr_stock_charges_list",
+      "hr_payroll_work_entries_list", "hr_attendance_deductions_list", "hr_attendance_deductions_get", "hr_payroll_work_entries_build", "hr_payroll_runs_confirm_branch",
+      "hr_bank_files_list", "hr_filings_list", "hr_tax_certs_summary", "hr_salary_certs_list", "hr_opening_ytd_list",
+    ],
     systems: ["HR"],
   },
   {

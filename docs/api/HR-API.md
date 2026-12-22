@@ -1,7 +1,7 @@
 # SHARK HR API
 
 Machine readable contract: `/api/v1/hr/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 70 operations.
+Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 86 operations.
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -81,7 +81,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 32 of the 70 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 48 of the 86 operations.
 
 #### `units.list`
 
@@ -508,9 +508,263 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/api-keys" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `payrollRuns.list`
+
+**GET /payroll/runs** - Payroll runs, newest period first: period, pay date, status (DRAFT, APPROVED, PAID, REVERSED), people in the run and totals in satang. A viewer limited to branches gets the sums of their own home-branch employees and excludedHeadcount. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_payroll_runs_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `period` | string | no | Payroll period, YYYY-MM. · pattern `^\d{4}-\d{2}$` |
+| `status` | enum("DRAFT", "APPROVED", "PAID", "REVERSED") | no | Only this status. Default all. |
+| `limit` | integer | no | Rows per page, 1 to 200. Default 50. Tools may return fewer to fit the answer size. · min 1 · max 200 |
+| `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/runs" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `payrollRuns.get`
+
+**GET /payroll/runs/{runId}** - One payroll run as the run screen shows it: totals (satang), how many people are ready or need review and why (reviewCodes), which branches confirmed their hours, and one summary row per employee ordered by employeeId. A viewer limited to branches sees home-branch employees only, with their sums and excludedHeadcount. payAccounts (approved runs, all-branch viewers) are the accounts the run can be paid from. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_payroll_runs_get`
+
+Path parameters: `runId` (required).
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `needsReview` | enum("true", "false") | no | true = only people who need review, false = only the others. |
+| `unitId` | string | no | Only employees whose home branch is this unit. |
+| `limit` | integer | no | Rows per page, 1 to 200. Default 50. Tools may return fewer to fit the answer size. · min 1 · max 200 |
+| `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/runs/run_123" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `payrollRuns.employee`
+
+**GET /payroll/runs/{runId}/employees/{employeeId}** - How one employee's pay in one run was built, drafts included: every earning and deduction with its day, minutes and amount (satang), social security, tax, net, warnings and what needs review. requestedSatang is what was asked for when a legal cap cut a deduction. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_payroll_runs_employee_get`
+
+Path parameters: `runId`, `employeeId` (required).
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `limit` | integer | no | Rows per page, 1 to 200. Default 50. Tools may return fewer to fit the answer size. · min 1 · max 200 |
+| `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/runs/run_123/employees/employee_123" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `payrollRuns.leftOut`
+
+**GET /payroll/left-out** - Employees who have a salary set but do not belong in the run of a period, and why: ENDED_BEFORE, STARTS_AFTER or REMOVED_NO_END_DATE. Computed now, also before the run exists. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_payroll_left_out_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `period` | string | yes | Payroll period, YYYY-MM. · pattern `^\d{4}-\d{2}$` |
+| `limit` | integer | no | Rows per page, 1 to 200. Default 50. Tools may return fewer to fit the answer size. · min 1 · max 200 |
+| `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/left-out?period=2026-11" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `salaryProfiles.list`
+
+**GET /payroll/salary-profiles** - Salary set for each working employee, ordered by employeeId: pay type, base salary or daily / hourly rate, own overtime rate (satang), social security on or off, spouse and children allowances, and whether a tax id is on file (never the number). withoutProfile counts working employees with no salary set; send missing=true to list them. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_salary_profiles_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `employeeId` | string | no | Only this employee. |
+| `missing` | enum("true", "false") | no | true = list the working employees without a salary set instead. |
+| `limit` | integer | no | Rows per page, 1 to 200. Default 50. Tools may return fewer to fit the answer size. · min 1 · max 200 |
+| `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/salary-profiles" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `payAdjustments.list`
+
+**GET /payroll/adjustments** - Additions and deductions of pay (overtime, commission, bonus, allowance, deduction, advance, refund), newest first: period, amount in satang (always positive; the kind gives the sign), status, the run it is in and where it came from, plus totals per kind and status over the whole filter. stranded=true lists instead approved or waiting items whose period already has a run, so they will not be paid unless moved to a later period. Notes are never returned (noteOnFile tells that one exists). truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_pay_adjustments_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `period` | string | no | Payroll period, YYYY-MM. · pattern `^\d{4}-\d{2}$` |
+| `employeeId` | string | no | Only this employee. |
+| `status` | enum("PENDING", "APPROVED", "REJECTED") | no | Only this status. Default all. |
+| `kind` | enum("OT", "COMMISSION", "BONUS", "ALLOWANCE", "DEDUCTION", "ADVANCE", "REFUND") | no | Only this kind. Default all. |
+| `stranded` | enum("true", "false") | no | true = only items left behind by a run that already exists. Send it alone or with employeeId. |
+| `limit` | integer | no | Rows per page, 1 to 200. Default 50. Tools may return fewer to fit the answer size. · min 1 · max 200 |
+| `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/adjustments" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `payrollSettings.get`
+
+**GET /payroll/settings** - Payroll settings: calculation engine (1 or 2), legal caps of deductions in basis points (1000 = 10%), the accounting link (NONE, ONE, MANY, INACTIVE, MISSING, OFF), the books that can be linked and the shop accounts salaries can be paid from (id, name with any long number hidden, type). Late and absence deduction rules are in settings.get. Audited. · scope: `hr.payrun.read` · read · MCP tool: `hr_payroll_settings_get`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/settings" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `stockCharges.list`
+
+**GET /payroll/stock-charges** - Charges to employees for stock taken or damaged, newest first: item, quantity, amount (satang), period, status (PENDING, APPROVED, PAID, REJECTED, WITHDRAWN, CANCELLING, CANCELLED, REFUND_OWED, REPAID, REMOVED), refund owed, and warnings: overCap = more than 10% of the monthly salary, overPeriodCap = all deductions of the period above 20%. attention=true lists instead what needs a person: STUCK, ENDED_PENDING, ENDED_UNBOUNDABLE. Typed descriptions and the consent document reference are never returned. capped: true means older charges exist that this list cannot reach; send employeeId. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_stock_charges_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `employeeId` | string | no | Only this employee. |
+| `period` | string | no | Payroll period, YYYY-MM. · pattern `^\d{4}-\d{2}$` |
+| `attention` | enum("true", "false") | no | true = only charges that need a person to look at them. Send it alone. |
+| `limit` | integer | no | Rows per page, 1 to 200. Default 50. Tools may return fewer to fit the answer size. · min 1 · max 200 |
+| `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/stock-charges" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `workEntries.preview`
+
+**GET /payroll/work-entries** - Work hours of a payroll period as payroll will read them, one row per employee: state MISSING (never pulled), OUTDATED (attendance changed since), REVIEW, CURRENT or FROZEN (payroll approved), days to review, days by kind and minutes by kind. A kind that is not listed is 0. state and stateCounts cover every employee of the viewer's branches. Minutes only, no money. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_payroll_work_entries_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `period` | string | yes | Payroll period, YYYY-MM. · pattern `^\d{4}-\d{2}$` |
+| `unitId` | string | no | Only employees whose home branch is this unit. |
+| `state` | enum("MISSING", "OUTDATED", "REVIEW", "CURRENT", "FROZEN") | no | Only employees in this state. |
+| `limit` | integer | no | Rows per page, 1 to 200. Default 50. Tools may return fewer to fit the answer size. · min 1 · max 200 |
+| `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/work-entries?period=2026-11" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `attendanceDeductions.list`
+
+**GET /payroll/attendance-deductions** - Late and absence deductions of a month by the shop's rule, one row per employee: minutes late and absent that count, days, amount due now (satang) next to what is already waiting or approved as pay adjustments (adjustmentIds). problem tells why a person cannot be computed or must be computed again (for example MISSING, OUTDATED, REVIEW, NO_BASE, RUN_STALE). recalculateIds are approved adjustments that no longer match. enabled: false means the rule is off. A person without pay access sees minutes only. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_attendance_deductions_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `period` | string | yes | Month worked, YYYY-MM. · pattern `^\d{4}-\d{2}$` |
+| `employeeId` | string | no | Only this employee. |
+| `limit` | integer | no | Rows per page, 1 to 200. Default 50. Tools may return fewer to fit the answer size. · min 1 · max 200 |
+| `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/attendance-deductions?period=2026-11" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `attendanceDeductions.get`
+
+**GET /payroll/attendance-deductions/{adjustmentId}** - Day by day detail of one late or absence deduction: rule (LATE_RULE or ABSENT_RULE), month worked, amount due by the rule and the amount of the adjustment (satang), and minutes and amount per day. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · MCP tool: `hr_attendance_deductions_get`
+
+Path parameters: `adjustmentId` (required).
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `limit` | integer | no | Rows per page, 1 to 200. Default 50. Tools may return fewer to fit the answer size. · min 1 · max 200 |
+| `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/attendance-deductions/adjustment_123" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `bankFiles.list`
+
+**GET /payroll/runs/{runId}/bank-files** - Bank transfer files already generated for one payroll run, newest first: bank format, when made, number of payments, total (satang), people left out, downloads, and status AVAILABLE or EXPIRED. No account numbers and no file content. An empty list means none was made. capped: true means the run has 50 or more and older ones are not shown. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_bank_files_list`
+
+Path parameters: `runId` (required).
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `limit` | integer | no | Rows per page, 1 to 200. Default 50. Tools may return fewer to fit the answer size. · min 1 · max 200 |
+| `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/runs/run_123/bank-files" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `filings.list`
+
+**GET /payroll/filings** - Statutory filing files already generated, newest first: kind PND1 (monthly withholding tax), PND1A (yearly) or SSO110 (social security), period, number of people, totals (satang), people left out, and status AVAILABLE or EXPIRED. A generated file does not mean it was submitted to the authority. No row for a kind and period means no file was made. No names or ids of people. capped: true means older files are not shown; send kind or period. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_filings_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `kind` | enum("PND1", "PND1A", "SSO110") | no | Only this form. Default all. |
+| `period` | string | no | YYYY-MM for PND1 and SSO110, YYYY for PND1A. · pattern `^\d{4}(-(0[1-9]/1[0-2]))?$` |
+| `limit` | integer | no | Rows per page, 1 to 200. Default 50. Tools may return fewer to fit the answer size. · min 1 · max 200 |
+| `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/filings" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `taxCerts.summary`
+
+**GET /payroll/tax-certs/summary** - Withholding tax certificates (50 Tawi) of a tax year in numbers: valid, voided and outdated (the pay changed after issue), and employees with income, certified, not certified, leavers not certified yet and with a run that is not paid yet. No names or document numbers. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_tax_certs_summary`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `taxYear` | integer | yes | Tax year (Gregorian), e.g. 2026. · min 2000 · max 2400 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/tax-certs/summary?taxYear=2026" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `salaryCerts.list`
+
+**GET /payroll/salary-certs** - Salary certificates and requests for them, newest first: employee, purpose (GENERAL, BANK, VISA, RENTAL, OTHER), status (REQUESTED, ISSUED, REJECTED, CANCELLED, FULFILLED), document number, dates, voided, and sourceRunWithdrawn = the payroll run it was based on was reversed later. No salary amount. Requests the employee cancelled show only with status=CANCELLED. capped: true means older ones are not shown; send status. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_salary_certs_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `status` | enum("REQUESTED", "ISSUED", "REJECTED", "CANCELLED", "FULFILLED") | no | Only this status. |
+| `limit` | integer | no | Rows per page, 1 to 200. Default 50. Tools may return fewer to fit the answer size. · min 1 · max 200 |
+| `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/salary-certs" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `openingYtd.list`
+
+**GET /payroll/opening-ytd** - Income, tax and social security an employee already had in a tax year before the shop started payroll in SHARK, one row per employee: state SET, MISSING (must be entered, or tax is computed wrong) or NOT_NEEDED, figures (satang), last pay day covered and months, revision, and locked = a tax certificate of that year exists. counts covers all employees of the year. capped: true means the shop has more than 500 employees in that year and the rest cannot be read here. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_opening_ytd_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `taxYear` | integer | yes | Tax year (Gregorian), e.g. 2026. · min 2000 · max 2400 |
+| `state` | enum("SET", "MISSING", "NOT_NEEDED") | no | Only this state. Default all. |
+| `employeeId` | string | no | Only this employee. |
+| `limit` | integer | no | Rows per page, 1 to 200. Default 50. Tools may return fewer to fit the answer size. · min 1 · max 200 |
+| `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/opening-ytd?taxYear=2026" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 ### Write operations
 
-`Idempotency-Key` is required and every success is written to the audit log with the key name. 38 of the 70 operations.
+`Idempotency-Key` is required and every success is written to the audit log with the key name. 38 of the 86 operations.
 
 #### `leaves.create`
 
@@ -1283,6 +1537,8 @@ These exist only as MCP / assistant tools. A proposal does nothing until a perso
 | `hr_requests_decide_batch` | `requests.decideBatch` | `hr.time.decide` | one step | The manager's request inbox: decide up to 20 waiting requests of mixed types (LEAVE, CORRECTION, SWAP) with one decision. Rejecting needs a reason (3 to 200 characters; kept in the audit log, never returned). Not atomic: results lists every item. Overtime, pay adjustments and salary certificates are not accepted here. It can change pay, so a person must always confirm it in the app and that person is the decider: their own requests, and time corrections they filed, are refused. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). |
 | `hr_attendance_clock_for` | `attendance.clockFor` | `hr.time.write` | one step | A manager records an employee's clock-in or clock-out. The time is always the server time at the moment it is carried out; it cannot be sent (to fix a past time, file a time correction). A repeat within 60 seconds returns the first punch with deduped=true. The punch is marked as made by a manager, with a note naming the acting person (whoever confirms it in the app). It can change pay, so a person must always confirm. No location, device or photo is accepted. |
 | `hr_attendance_recompute` | `attendance.recompute` | `hr.time.decide` | one step | Recompute one stored attendance day from the punches, shifts and leave that exist now. Running it again without new data changes nothing (changed=false). Late, worked and overtime minutes can change, and approved overtime of that day is then re-priced; a day whose shift no longer exists is moved or removed. Refused when that month's payroll is already approved or paid (code=PAYROLL_APPROVED). It can change pay, so a person must always confirm. Needs a reason of 3 to 200 characters, stored and never returned. |
+| `hr_payroll_work_entries_build` | `workEntries.build` | `hr.payroll.write` | one step | Pull the work hours of a payroll period again from the roster, clock-ins, leaves and holidays, for the whole shop or one branch. The stored hours of those employees are replaced; days that did not change stay as they are. Payroll of a period reads these hours, so a draft run must be recalculated afterwards. Refused once payroll of the period is approved. An API key can only propose it; a person who can see pay must confirm. |
+| `hr_payroll_runs_confirm_branch` | `payrollRuns.confirmBranch` | `hr.payroll.write` | one step | Record that the work hours of one branch in a draft payroll run (engine 2) were checked. It does not change hours or pay and does not block approval; recalculating the run clears it. Only the owner or the manager of that branch can confirm. An API key can only propose it. |
 
 ## Glossary (Thai <-> English HR terms)
 
