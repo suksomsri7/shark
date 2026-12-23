@@ -80,7 +80,7 @@ const law = defineHrOp({
   path: "/law",
   kind: "read",
   action: "hr.settings.read",
-  summary: "The statutory tables payroll uses, kept by SHARK for every shop: social security, income tax brackets, tax deductions, overtime and minimum wage, with effective date, status and which row is in force today. Rates are basis points, amounts satang. pendingSignOff: true means a needed table has no approved row yet.",
+  summary: "The statutory tables payroll uses, kept by Lekha for every shop: social security, income tax brackets, tax deductions, overtime and minimum wage, with effective date, status and which row is in force today. Rates are basis points, amounts satang. pendingSignOff: true means a needed table has no approved row yet.",
   label: "ตารางกฎหมายเงินเดือน",
   tool: { name: "hr_law_get", skill: "hr_settings", hint: "Read-only reference, not legal advice." },
   hr: PAGE,

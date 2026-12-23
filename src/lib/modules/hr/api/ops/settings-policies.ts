@@ -358,7 +358,7 @@ const LIFE_FIELDS: readonly Field[] = [
   ["contractLeadDays", "แจ้งก่อนสัญญาหมด", (v: number) => `${v} วัน`],
   ["assignTo", "การ์ดไปที่", (v: string) => (v === "OWNER" ? "เจ้าของร้าน" : "ผู้จัดการสาขา")],
   ["autoRevokePin", "ล้าง PIN เมื่อสิ้นสุดการจ้าง", onOff],
-  ["revokeAppAccess", "ถอนสิทธิ์บัญชี SHARK เมื่อสิ้นสุดการจ้าง", onOff],
+  ["revokeAppAccess", "ถอนสิทธิ์บัญชีเลขา เมื่อสิ้นสุดการจ้าง", onOff],
 ];
 const template = z
   .array(z.object({ key: z.string().regex(/^[a-z0-9_]{1,32}$/).describe("Stable key; keep it when renaming a row."), title: oneLine(1, 80, "|"), dueDays: z.number().int().min(0).max(90) }).strict())
@@ -371,7 +371,7 @@ const lifecyclePolicyPut = defineHrOp({
   path: "/settings/lifecycle",
   kind: "write",
   action: ACTION,
-  summary: "Set the shop-wide employee lifecycle rules: reminder days, task-board cards, what happens to the PIN and the SHARK account when employment ends, and the joining and leaving checklists. Only the fields sent change; a checklist sent replaces the whole checklist. Only the shop owner can switch the two automatic revocations off, and an API key cannot do it directly (403 human_confirmation_required; propose it with the MCP tool).",
+  summary: "Set the shop-wide employee lifecycle rules: reminder days, task-board cards, what happens to the PIN and the Lekha account when employment ends, and the joining and leaving checklists. Only the fields sent change; a checklist sent replaces the whole checklist. Only the shop owner can switch the two automatic revocations off, and an API key cannot do it directly (403 human_confirmation_required; propose it with the MCP tool).",
   label: "ตั้งค่าวงจรพนักงาน",
   tool: { name: "hr_lifecycle_policy_update", skill: SKILL, hint: "Read the current checklists first; a checklist is replaced as a whole." },
   hr: {

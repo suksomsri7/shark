@@ -121,7 +121,7 @@ const openingYtd = defineHrOp({
   kind: "read",
   rate: "report",
   action: PAY_SCOPE,
-  summary: `Income, tax and social security an employee already had in a tax year before the shop started payroll in SHARK, one row per employee: state SET, MISSING (must be entered, or tax is computed wrong) or NOT_NEEDED, figures (satang), last pay day covered and months, revision, and locked = a tax certificate of that year exists. counts covers all employees of the year unless capped: true, which means the shop has more than 500 employees in that year: the list, counts and state filter then cover only the first 500 (by employee code), and employeeId of anybody else answers 422. ${PAGED_EN} Audited.`,
+  summary: `Income, tax and social security an employee already had in a tax year before the shop started payroll in Lekha, one row per employee: state SET, MISSING (must be entered, or tax is computed wrong) or NOT_NEEDED, figures (satang), last pay day covered and months, revision, and locked = a tax certificate of that year exists. counts covers all employees of the year unless capped: true, which means the shop has more than 500 employees in that year: the list, counts and state filter then cover only the first 500 (by employee code), and employeeId of anybody else answers 422. ${PAGED_EN} Audited.`,
   label: "ยอดยกมาต้นปีของเงินเดือน",
   tool: { name: "hr_opening_ytd_list", skill: "hr_payroll", hint: "Send state MISSING to see who still has to be entered." },
   hr: STATUTORY_VIEWER,

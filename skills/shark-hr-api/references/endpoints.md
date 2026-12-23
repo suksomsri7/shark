@@ -1,8 +1,9 @@
-# SHARK HR API - endpoint reference
+# Lekha HR API - endpoint reference
 
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts` (`--check` covers this file too). Do not edit by hand.
 
-Base URL: `https://shark.in.th/api/v1/hr`. 83 operations. Full prose, field tables and curl examples: `docs/api/HR-API.md` (also served at `https://shark.in.th/developers/hr.md`). Machine readable contract: `/api/v1/hr/openapi.json`.
+Base URL: `$LEKHA_URL/api/v1/hr`. 83 operations. Full prose, field tables and curl examples: `docs/api/HR-API.md` (also served at `$LEKHA_URL/developers/hr.md`). Machine readable contract: `/api/v1/hr/openapi.json`.
+`LEKHA_URL` is the web address of the Lekha site you sign in to (scheme and host, no trailing slash). The `servers` entry of the contract above shows it in full.
 
 ## Which channel an operation is in
 

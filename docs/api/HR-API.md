@@ -1,13 +1,14 @@
-# SHARK HR API
+# Lekha HR API
 
 Machine readable contract: `/api/v1/hr/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.2.0 - 83 operations.
+Base URL: `$LEKHA_URL/api/v1/hr` - contract version 1.2.0 - 83 operations.
+`LEKHA_URL` is the web address of the Lekha site you sign in to (scheme and host, no trailing slash). The `servers` entry of the contract above shows it in full.
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
 
 - **AI agents** answering a shop owner's questions about staff, rosters, attendance and leave, keeping the draft roster, filing requests for employees, and proposing decisions a person confirms. Read Privacy and Channels first.
-- **Developers** wiring a roster screen, a time-and-attendance dashboard, a hiring tool or an accounting tool (with a pay key) into SHARK HR.
+- **Developers** wiring a roster screen, a time-and-attendance dashboard, a hiring tool or an accounting tool (with a pay key) into Lekha HR.
 
 ## Authentication and scopes
 
@@ -20,7 +21,7 @@ Send `Authorization: Bearer <api key>`. Only the shop owner issues HR keys, in H
 | `hr-payroll-read` | Everything in hr-read plus payslips, the yearly payslip history and the pay reports. Only the shop owner can issue it, after confirming that pay data will leave SHARK. Every pay read is audited. | `hr.employee.read` `hr.roster.read` `hr.leave.read` `hr.payroll.read` |
 | `hr-operate` | Everything in hr-leave plus the day-to-day work: write the draft roster and file overtime for staff directly; time corrections, publishing and deciding leave, corrections, overtime and swaps are proposed and a person confirms. No pay data. | `hr.employee.read` `hr.roster.read` `hr.leave.read` `hr.leave.request` `hr.leave.decide` `hr.requests.read` `hr.roster.write` `hr.time.write` `hr.time.decide` |
 | `hr-admin` | Everything in hr-operate plus adding and editing employees and changing the HR settings; settings that decide pay and ending employment are proposed and a person confirms. No pay data. | `hr.employee.read` `hr.roster.read` `hr.leave.read` `hr.leave.request` `hr.leave.decide` `hr.requests.read` `hr.roster.write` `hr.time.write` `hr.time.decide` `hr.settings.read` `hr.employee.write` `hr.settings.write` |
-| `hr-payroll-manage` | Everything in hr-payroll-read plus reading payroll runs, adjustments and statutory lists, downloading the bank files, filings and certificates that were already made, and proposing payroll work through the MCP / assistant tools. A payroll proposal does nothing until a person in the shop confirms it; a direct REST call is refused. Only the shop owner can issue it, after confirming that pay data will leave SHARK. | `hr.employee.read` `hr.roster.read` `hr.leave.read` `hr.payroll.read` `hr.payrun.read` `hr.files.read` `hr.payroll.write` `hr.payroll.pay` |
+| `hr-payroll-manage` | Everything in hr-payroll-read plus reading payroll runs, adjustments and statutory lists, downloading the bank files, filings and certificates that were already made, and proposing payroll work through the MCP / assistant tools. A payroll proposal does nothing until a person in the shop confirms it; a direct REST call is refused. Only the shop owner can issue it, after confirming that pay data will leave Lekha. | `hr.employee.read` `hr.roster.read` `hr.leave.read` `hr.payroll.read` `hr.payrun.read` `hr.files.read` `hr.payroll.write` `hr.payroll.pay` |
 
 `hr.leave.decide` in `hr-leave` only mirrors the app's rule for filing leave on someone's behalf; it never allows approving leave - decisions need `hr.time.decide`. Keys with a payroll or files scope always expire (30, 90 or 365 days) and need the owner's explicit consent.
 
@@ -28,11 +29,11 @@ Send `Authorization: Bearer <api key>`. Only the shop owner issues HR keys, in H
 
 These are the rules of the module, copied verbatim from the contract description in `/api/v1/hr/openapi.json`:
 
-REST API for the SHARK HR system (staff list, shifts, published roster, attendance, leave, requests, settings and - with a pay key - payslips, pay reports and payroll). One API key works inside one HR system (AppSystem of type HR). Everyday changes that do not touch pay can be written directly; everything that decides pay, ends or restores employment, or cannot be undone is only proposed, and a person in the shop confirms it in the app (see 12).
+REST API for the Lekha HR system (staff list, shifts, published roster, attendance, leave, requests, settings and - with a pay key - payslips, pay reports and payroll). One API key works inside one HR system (AppSystem of type HR). Everyday changes that do not touch pay can be written directly; everything that decides pay, ends or restores employment, or cannot be undone is only proposed, and a person in the shop confirms it in the app (see 12).
 
 Conventions that apply to every operation:
 1. Authentication is `Authorization: Bearer <api key>`. Only the shop owner can issue HR keys, from HR > Settings > API keys, and every key is bound to that one HR system. A key not bound to this HR system is refused on every operation, even if it carries hr.* scopes: a shop-wide (unbound) key answers 400 `system_required` without `X-Shark-System` and 403 `scope_missing` with it; a key bound to another system answers 403 `system_mismatch`. If the person who issued the key is no longer the shop owner, every operation answers 403 `forbidden`; ask the owner for a new key.
-2. Bundles: `hr-read` (default: staff list, shifts, roster, attendance, leave - no pay data), `hr-leave` (adds filing a leave request), `hr-operate` (adds the draft roster, requests on behalf of staff, and proposing decisions), `hr-admin` (adds employees and settings), `hr-payroll-read` (adds payslips and pay reports), `hr-payroll-manage` (adds payroll runs, adjustments and statutory lists to read, payroll proposals, and downloading files that were already made). The two payroll bundles need the owner's explicit consent that pay data will leave SHARK, and always expire. `hr-operate`, `hr-admin` and `hr-payroll-manage` are not offered on the issuing screen yet. A bundle may carry scopes that no operation uses yet; the operations listed here are the whole API. Some operations need a second scope. An operation returns 403 `scope_missing` when the key lacks the scope listed as `x-shark-scope` (the missing scope is in `hint`).
+2. Bundles: `hr-read` (default: staff list, shifts, roster, attendance, leave - no pay data), `hr-leave` (adds filing a leave request), `hr-operate` (adds the draft roster, requests on behalf of staff, and proposing decisions), `hr-admin` (adds employees and settings), `hr-payroll-read` (adds payslips and pay reports), `hr-payroll-manage` (adds payroll runs, adjustments and statutory lists to read, payroll proposals, and downloading files that were already made). The two payroll bundles need the owner's explicit consent that pay data will leave Lekha, and always expire. `hr-operate`, `hr-admin` and `hr-payroll-manage` are not offered on the issuing screen yet. A bundle may carry scopes that no operation uses yet; the operations listed here are the whole API. Some operations need a second scope. An operation returns 403 `scope_missing` when the key lacks the scope listed as `x-shark-scope` (the missing scope is in `hint`).
 3. Privacy. The API never returns national id or social security numbers, addresses, bank details, phone numbers or e-mail, PINs, photos, GPS positions, devices, notes, leave reasons or who filed a leave - with one exception: the four file downloads of 12 (c) hold what the bank or the authority needs (names with bank accounts, national ids, pay) inside `contentBase64`. Reasons and notes of corrections, overtime, swaps and money requests, and HR notes (even how many there are), are left out too; clock sites say only whether a position is set. Report columns with statutory ids are always left out; money columns appear only for keys with `hr.payroll.read`. Payroll lists never carry tax ids, bank account numbers, file names or typed remarks. Every payslip, payslip history and payroll read, and every report answer that carries money columns (pay reports, and the OT report read with a pay key), and every overtime, labour cost or approval inbox answer that carries money or a salary-certificate request, is written to the shop's audit log. Never put names or other personal data in a URL: paths and query strings carry ids, dates and filters only.
 4. Not found and not allowed look the same: an id of another HR system or shop, an id the key may not see and an unknown id all answer 404 `not_found` with identical bodies. Ended (former) employees: `GET /employees` lists them only with `status=ENDED`, which needs the scope `hr.employee.write` on top of `hr.employee.read`; their profile, weekly schedule, clock rows, work entries, LINE status, attendance month, payslips and payslip history answer 404 like an unknown id; they are left out of the attendance day board, `GET /attendance/recompute-needed`, `GET /leaves` and `GET /leave-balances`; and no new leave can be filed for them (404). They still appear where history needs them: past published roster rows (`GET /roster`), the rows of every report, correction, overtime and swap lists, `GET /requests`, `GET /lifecycle/due` (open offboarding), `GET /leaves/{leaveId}/coverage` and `GET /employees/{employeeId}/lifecycle` (offboarding), with the same fields as other employees. Do not guess ids; read them from the list operations.
 5. Dates are `YYYY-MM-DD` and months `YYYY-MM` in the Asia/Bangkok calendar; a date that does not exist (2026-02-31) answers 422 `validation`. Clock in/out times are ISO-8601 strings in UTC. Times of day in shifts and roster entries are minutes after midnight (`startMin`, `endMin`). Leave days and balances are decimal strings (`"1.0"`, `"0.5"`).
@@ -40,7 +41,7 @@ Conventions that apply to every operation:
 7. Paging: `GET /employees` pages with `page` and `pageSize` (10, 20 or 50; default 20) ordered by name then id, and answers `page` next to `data`. Lists that reach the limit of the screen they come from answer `truncated: true` at the top level (`GET /leaves` 100 requests, `GET /employees` 500, `GET /corrections` 200, `GET /ot-requests` and `GET /swaps` 500, `GET /lifecycle/due` 200, clock rows 5,000, `GET /attendance/recompute-needed` 20,000 stored days); `GET /requests` and every list under `/payroll` page with `limit` and `cursor` (`truncated`, `nextCursor`; `capped: true` = older rows exist that the list cannot reach); other lists return the whole set.
 8. Every write requires `Content-Type: application/json` (415 `invalid_json` otherwise; send `{}` when there is nothing to say) and an `Idempotency-Key` header. Retrying with the same key and body replays the stored answer with header `Idempotent-Replayed: true`; the same key with another body fails with 409 `idempotency_conflict`. Bodies are strict: unknown fields fail with 422 `validation`, and `POST /leaves` has no reason field on purpose. A key acts as the shop owner who issued it. A refusal of the HR rules answers 409 `duplicate` or `state_conflict`, or 422 `unprocessable`, with the app's Thai message in `message_th` and often a stable `code=...` in `hint`. A filed leave or overtime request is PENDING and goes through the shop's normal approval. Leave of the shop owner cannot be filed through the API (403 `forbidden`).
 9. Success is `{ data, page?, truncated?, requestId }`. Failure is `{ error: { code, message_th, message_en, hint?, details? }, requestId }` - branch on `error.code`; `message_th` is already worded for a Thai shop owner.
-10. Rate limits are per key: 300 reads, 60 writes and 30 report-class reads (reports, payslips, payslip history, labour, payroll lists, GET /requests, GET /attendance/recompute-needed) per minute (namespace hr, separate from other SHARK modules). A 429 response carries `Retry-After`.
+10. Rate limits are per key: 300 reads, 60 writes and 30 report-class reads (reports, payslips, payslip history, labour, payroll lists, GET /requests, GET /attendance/recompute-needed) per minute (namespace hr, separate from other Lekha modules). A 429 response carries `Retry-After`.
 11. Not in the API at all: clocking in or out as an employee (kiosk, PIN, phone, GPS), setting or reading a PIN, creating API keys, LINE link codes, leave attachments, employee documents and the statutory register with national ids. Those stay in the HR app. Reports are available as CSV; bank, filing and certificate files that were already made can be downloaded, see 12 (c).
 12. Channels. Every operation belongs to one of three. (a) Direct: an operation listed under `paths` is called over REST with the key; the same operation is also an MCP tool (`x-shark-tool`). (b) Tool with human confirmation: operations that decide pay, end or restore employment, or cannot be undone have no REST endpoint. They are listed under `x-shark-tool-only-operations`; calling their path answers 403 `human_confirmation_required` with the tool name in `hint`. The tool creates a proposal, and nothing changes until a person who holds that right confirms it in the app within 24 hours (`twoStepConfirm`: they are asked twice). A key can propose, never confirm, and the tool's answer names only the kind of work and the proposal id; names, amounts and texts are on the card the person reads. (c) REST only (scope `hr.files.read`): bank transfer files, statutory filing files, 50 Tawi and salary certificate PDFs that were already made, as `contentBase64`. No tool returns them, making one is a proposal of (b), and every download is audited.
 13. The same 403 `human_confirmation_required` can come from a direct operation when this row or field decides pay: changing or deleting a roster entry that was already published, cancelling a leave that is approved or has started, `startDate`, `unitId`, `name` or a return to probation of an employee, HR warnings, reviews and notes the employee can see, paid days of a leave preset, loosening a clock-in point, and switching off the automatic access removal. Nothing is written; propose it with the tool in `hint`.
@@ -49,7 +50,7 @@ Conventions that apply to every operation:
 
 ## Error codes
 
-Branch on `error.code`, never on the message text. The list is shared by every SHARK REST module; codes the HR API never returns are marked.
+Branch on `error.code`, never on the message text. The list is shared by every Lekha REST module; codes the HR API never returns are marked.
 
 | Code | HTTP | Meaning | What to do |
 | --- | --- | --- | --- |
@@ -63,20 +64,20 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 | `idempotency_required` | 400 | A write was sent without the `Idempotency-Key` header. | Generate one key per logical attempt (a UUID) and send it. |
 | `idempotency_conflict` | 409 | The same `Idempotency-Key` was reused with a different body. | Use a fresh key for a different request; reuse a key only to retry the identical one. |
 | `idempotency_in_progress` | 409 | A request with this key is still running. | Wait a moment and retry with the same key; you will get the original answer. |
-| `confirm_required` | 409 | Another SHARK module only. The HR API never returns this code. | Nothing to do here. |
-| `customer_session_required` | 401 | Another SHARK module only. The HR API never returns this code. | Nothing to do here. |
-| `customer_scope` | 403 | Another SHARK module only. The HR API never returns this code. | Nothing to do here. |
+| `confirm_required` | 409 | Another Lekha module only. The HR API never returns this code. | Nothing to do here. |
+| `customer_session_required` | 401 | Another Lekha module only. The HR API never returns this code. | Nothing to do here. |
+| `customer_scope` | 403 | Another Lekha module only. The HR API never returns this code. | Nothing to do here. |
 | `not_found` | 404 | No such operation, or the record does not exist in this HR system or is not available to this key. An id of another HR system or shop answers exactly the same. | Read ids from the list operations; never guess ids. |
 | `method_not_allowed` | 405 | The path exists but not with this HTTP method. The `Allow` header lists what works. | Use one of the methods in `Allow`. |
 | `rate_limited` | 429 | Too many calls for this key: 300 reads, 60 writes or 30 report-class reads per minute. | Wait `Retry-After` seconds and retry. |
-| `period_locked` | 409 | Another SHARK module only. The HR API never returns this code. | Nothing to do here. |
+| `period_locked` | 409 | Another Lekha module only. The HR API never returns this code. | Nothing to do here. |
 | `state_conflict` | 409 | The record is not in a state that allows this: already decided or cancelled, changed meanwhile, the month's payroll is approved, or the payslip's pay run is not issued. | Read the record again, show `message_th`, and use `code=` in `hint` when it is there. Do not repeat the same call. |
 | `duplicate` | 409 | The same thing already exists: a pending or approved leave on these days, a shift, leave type or holiday with the same name or date. | Do not send it again; read the matching list to find the existing one. |
 | `forbidden` | 403 | An HR rule refused it: the key's issuer is no longer the shop owner, the record belongs to the shop owner or the key's issuer, or the app does not let that person do it. | Stop and tell the user; do not retry. A new key from the owner fixes the first case. |
 | `unprocessable` | 422 | The HR rules refused the request (for example a closed leave type, a day outside employment or in the past, balance too low, range too long, report too big). | Show `message_th` to the shop owner as is; it is the app's own wording. |
 | `upstream_unavailable` | 503 | Temporarily unavailable. | Retry shortly (with the same `Idempotency-Key` for a write). |
 | `idempotency_outcome_unknown` | 409 | A temporary failure hit the request after it had started, so it is unknown whether it was written. | Read the record or list the write belongs to. If the change is not there, send again with a NEW key. |
-| `legal_ack_required` | 409 | Another SHARK module only. The HR API never returns this code. | Nothing to do here. |
+| `legal_ack_required` | 409 | Another Lekha module only. The HR API never returns this code. | Nothing to do here. |
 | `human_confirmation_required` | 403 | The operation, or this row or field of it, decides pay, is statutory, needs an author or cannot be undone, so a person in the shop must confirm it. Nothing was written. | Call the MCP tool named in `hint`; it creates a proposal that a person confirms in the app within 24 hours. Tell the user it is waiting, not done. |
 | `person_required` | 403 | The operation belongs to an individual employee. No key can do it, whatever its scopes. | Tell the employee to do it in the app. |
 
@@ -105,7 +106,7 @@ Safe to call at any time. No `Idempotency-Key`, nothing is written. Every read t
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/units" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/units" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -121,7 +122,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/units" \
 | `pageSize` | integer | no | Employees per page: 10, 20, 50. Default 20. |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/employees" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/employees" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -134,7 +135,7 @@ Path parameters: `employeeId` (required).
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/employees/employee_123" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -147,7 +148,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123" \
 | `unitId` | string | no | Branch id: its shifts plus the shop-wide ones. · pattern `^[\w.-]{1,64}$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/shifts" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/shifts" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -162,7 +163,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/shifts" \
 | `unitId` | string | no | Only entries of this branch. · pattern `^[\w.-]{1,64}$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/roster?from=2026-12-01&to=2026-12-07" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/roster?from=2026-12-01&to=2026-12-07" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -176,7 +177,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/roster?from=2026-12-01&to=2026-12
 | `unitId` | string | no | Only this branch. · pattern `^[\w.-]{1,64}$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/attendance/day" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/attendance/day" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -190,7 +191,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/attendance/day" \
 | `month` | string | yes | YYYY-MM (Asia/Bangkok). · pattern `^\d{4}-\d{2}$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/attendance/month?employeeId=emp_123&month=2026-12" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/attendance/month?employeeId=emp_123&month=2026-12" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -201,7 +202,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/attendance/month?employeeId=emp_1
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/leave-policies" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/leave-policies" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -214,7 +215,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/leave-policies" \
 | `status` | enum("PENDING", "HISTORY") | no | PENDING (default) or HISTORY. |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/leaves" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/leaves" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -228,7 +229,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/leaves" \
 | `unitId` | string | no | Only employees whose home branch is this unit. · pattern `^[\w.-]{1,64}$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/leave-balances" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/leave-balances" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -244,7 +245,7 @@ Path parameters: `report` (required).
 | `unitId` | string | no | Only this branch. · pattern `^[\w.-]{1,64}$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/reports/time?period=2026-11" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/reports/time?period=2026-11" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -259,7 +260,7 @@ Path parameters: `employeeId` (required).
 | `taxYear` | integer | yes | Tax year (Gregorian), e.g. 2026. · min 2000 · max 2400 |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/payslips?taxYear=2026" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/employees/employee_123/payslips?taxYear=2026" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -272,7 +273,7 @@ Path parameters: `runId`, `employeeId` (required).
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payslips/run_123/employee_123" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payslips/run_123/employee_123" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -285,7 +286,7 @@ Path parameters: `employeeId` (required).
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/schedule" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/employees/employee_123/schedule" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -298,7 +299,7 @@ Path parameters: `employeeId` (required).
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/lifecycle" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/employees/employee_123/lifecycle" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -309,7 +310,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/lifecycle"
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/lifecycle/due" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/lifecycle/due" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -322,7 +323,7 @@ Path parameters: `employeeId` (required).
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/line" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/employees/employee_123/line" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -333,7 +334,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/line" \
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/attendance/recompute-needed" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/attendance/recompute-needed" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -347,7 +348,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/attendance/recompute-needed" \
 | `employeeId` | string | no | Only this employee. · pattern `^[\w.-]{1,64}$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/corrections" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/corrections" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -363,7 +364,7 @@ Path parameters: `employeeId` (required).
 | `to` | string | yes | Last day, YYYY-MM-DD, at most 62 days after from. · pattern `^\d{4}-\d{2}-\d{2}$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/punches?from=2026-12-01&to=2026-12-07" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/employees/employee_123/punches?from=2026-12-01&to=2026-12-07" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -377,7 +378,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/punches?fr
 | `month` | string | yes | YYYY-MM (Asia/Bangkok). · pattern `^\d{4}-\d{2}$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/work-entries?employeeId=emp_123&month=2026-12" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/work-entries?employeeId=emp_123&month=2026-12" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -392,7 +393,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/work-entries?employeeId=emp_123&m
 | `unitId` | string | no | Only this branch. Needed when the shop has more than 20 branches. · pattern `^[\w.-]{1,64}$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/labor/headcount" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/labor/headcount" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -407,7 +408,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/labor/headcount" \
 | `unitId` | string | no | Only this branch. Needed when the shop has more than 20 branches. · pattern `^[\w.-]{1,64}$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/labor" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/labor" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -421,7 +422,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/labor" \
 | `unitId` | string | no | Only swaps of a shift of this branch. · pattern `^[\w.-]{1,64}$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/swaps" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/swaps" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -434,7 +435,7 @@ Path parameters: `leaveId` (required).
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/leaves/leave_123/coverage" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/leaves/leave_123/coverage" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -449,7 +450,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/leaves/leave_123/coverage" \
 | `to` | string | no | Last work date, YYYY-MM-DD. · pattern `^\d{4}-\d{2}-\d{2}$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/ot-requests" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/ot-requests" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -466,7 +467,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/ot-requests" \
 | `cursor` | string | no | nextCursor of the previous page. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/requests" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/requests" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -477,7 +478,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/requests" \
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/settings" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/settings" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -490,18 +491,18 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/settings" \
 | `year` | integer | no | Calendar year, e.g. 2026. Default this year. · min 2000 · max 2600 |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/holidays" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/holidays" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
 #### `law.get`
 
-**GET /law** - The statutory tables payroll uses, kept by SHARK for every shop: social security, income tax brackets, tax deductions, overtime and minimum wage, with effective date, status and which row is in force today. Rates are basis points, amounts satang. pendingSignOff: true means a needed table has no approved row yet. · scope: `hr.settings.read` · read · MCP tool: `hr_law_get`
+**GET /law** - The statutory tables payroll uses, kept by Lekha for every shop: social security, income tax brackets, tax deductions, overtime and minimum wage, with effective date, status and which row is in force today. Rates are basis points, amounts satang. pendingSignOff: true means a needed table has no approved row yet. · scope: `hr.settings.read` · read · MCP tool: `hr_law_get`
 
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/law" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/law" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -512,7 +513,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/law" \
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/leave-policies/presets" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/leave-policies/presets" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -523,7 +524,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/leave-policies/presets" \
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/settings/lifecycle/boards" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/settings/lifecycle/boards" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -534,7 +535,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/settings/lifecycle/boards" \
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/api-keys" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/api-keys" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -550,7 +551,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/api-keys" \
 | `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/runs" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/runs" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -568,7 +569,7 @@ Path parameters: `runId` (required).
 | `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/runs/run_123" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/runs/run_123" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -584,7 +585,7 @@ Path parameters: `runId`, `employeeId` (required).
 | `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/runs/run_123/employees/employee_123" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/runs/run_123/employees/employee_123" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -599,7 +600,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/runs/run_123/employees/em
 | `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/left-out?period=2026-11" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/left-out?period=2026-11" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -615,7 +616,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/left-out?period=2026-11" 
 | `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/salary-profiles" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/salary-profiles" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -634,7 +635,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/salary-profiles" \
 | `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/adjustments" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/adjustments" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -645,7 +646,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/adjustments" \
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/settings" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/settings" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -662,7 +663,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/settings" \
 | `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/stock-charges" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/stock-charges" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -679,7 +680,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/stock-charges" \
 | `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/work-entries?period=2026-11" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/work-entries?period=2026-11" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -695,7 +696,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/work-entries?period=2026-
 | `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/attendance-deductions?period=2026-11" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/attendance-deductions?period=2026-11" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -711,7 +712,7 @@ Path parameters: `adjustmentId` (required).
 | `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/attendance-deductions/adjustment_123" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/attendance-deductions/adjustment_123" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -727,7 +728,7 @@ Path parameters: `runId` (required).
 | `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/runs/run_123/bank-files" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/runs/run_123/bank-files" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -743,7 +744,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/runs/run_123/bank-files" 
 | `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/filings" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/filings" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -756,7 +757,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/filings" \
 | `taxYear` | integer | yes | Tax year (Gregorian), e.g. 2026. · min 2000 · max 2400 |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/tax-certs/summary?taxYear=2026" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/tax-certs/summary?taxYear=2026" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -771,13 +772,13 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/tax-certs/summary?taxYear
 | `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/salary-certs" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/salary-certs" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
 #### `openingYtd.list`
 
-**GET /payroll/opening-ytd** - Income, tax and social security an employee already had in a tax year before the shop started payroll in SHARK, one row per employee: state SET, MISSING (must be entered, or tax is computed wrong) or NOT_NEEDED, figures (satang), last pay day covered and months, revision, and locked = a tax certificate of that year exists. counts covers all employees of the year unless capped: true, which means the shop has more than 500 employees in that year: the list, counts and state filter then cover only the first 500 (by employee code), and employeeId of anybody else answers 422. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_opening_ytd_list`
+**GET /payroll/opening-ytd** - Income, tax and social security an employee already had in a tax year before the shop started payroll in Lekha, one row per employee: state SET, MISSING (must be entered, or tax is computed wrong) or NOT_NEEDED, figures (satang), last pay day covered and months, revision, and locked = a tax certificate of that year exists. counts covers all employees of the year unless capped: true, which means the shop has more than 500 employees in that year: the list, counts and state filter then cover only the first 500 (by employee code), and employeeId of anybody else answers 422. truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_opening_ytd_list`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -788,7 +789,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/salary-certs" \
 | `cursor` | string | no | nextCursor of the previous page, with the same filters. · pattern `^[\w-]+$` |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/opening-ytd?taxYear=2026" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/opening-ytd?taxYear=2026" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -801,7 +802,7 @@ Path parameters: `adjustmentId` (required).
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/adjustments/adjustment_123/give-back-period" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/adjustments/adjustment_123/give-back-period" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -812,7 +813,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/adjustments/adjustment_12
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/stock-charges/mine" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/stock-charges/mine" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -823,7 +824,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/stock-charges/mine" \
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/bank-settings" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/bank-settings" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -839,7 +840,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/bank-settings" \
 | `limit` | integer | no | Default 100, max 500. · min 1 · max 500 |
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/tax-certs?taxYear=2026" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/tax-certs?taxYear=2026" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -852,7 +853,7 @@ Path parameters: `fileId` (required).
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/bank-files/file_123/content" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/bank-files/file_123/content" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -865,7 +866,7 @@ Path parameters: `fileId` (required).
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/filings/file_123/content" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/filings/file_123/content" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -878,7 +879,7 @@ Path parameters: `certId` (required).
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/tax-certs/cert_123/pdf" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/tax-certs/cert_123/pdf" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -891,7 +892,7 @@ Path parameters: `certId` (required).
 No query parameters.
 
 ```bash
-curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/salary-certs/cert_123/pdf" \
+curl -sS -X GET "$LEKHA_URL/api/v1/hr/payroll/salary-certs/cert_123/pdf" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -914,7 +915,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/salary-certs/cert_123/pdf
 | `hours` | integer | no | Hours (1 to 7, one day only, when the leave type allows it). · min 1 · max 7 |
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/leaves" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/leaves" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -939,7 +940,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/leaves" \
 | `sortOrder` | integer | no | Position in lists, lowest first. · min -9999 · max 9999 |
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/shifts" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/shifts" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -960,7 +961,7 @@ Path parameters: `shiftId` (required).
 | `sortOrder` | integer | no | Position in lists, lowest first. · min -9999 · max 9999 |
 
 ```bash
-curl -sS -X PATCH "https://shark.in.th/api/v1/hr/shifts/shift_123" \
+curl -sS -X PATCH "$LEKHA_URL/api/v1/hr/shifts/shift_123" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -976,7 +977,7 @@ Path parameters: `shiftId` (required).
 No body fields.
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/shifts/shift_123/archive" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/shifts/shift_123/archive" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -997,7 +998,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/shifts/shift_123/archive" \
 | `attachmentAfterDays` | integer or null | no | A document is required from this many days, null = never. |
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/leave-policies/presets" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/leave-policies/presets" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1020,7 +1021,7 @@ Path parameters: `unitId` (required).
 | `minAccuracyM` | integer | no | Worst phone accuracy accepted, metres. · min 10 · max 500 |
 
 ```bash
-curl -sS -X PATCH "https://shark.in.th/api/v1/hr/settings/clock-sites/unit_123" \
+curl -sS -X PATCH "$LEKHA_URL/api/v1/hr/settings/clock-sites/unit_123" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1038,7 +1039,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/hr/settings/clock-sites/unit_123" 
 | `alertEmployee` | boolean | no | Alert the employee too. |
 
 ```bash
-curl -sS -X PATCH "https://shark.in.th/api/v1/hr/settings/attendance/alerts" \
+curl -sS -X PATCH "$LEKHA_URL/api/v1/hr/settings/attendance/alerts" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1056,7 +1057,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/hr/settings/attendance/alerts" \
 | `minStaff` | integer | yes | min 0 · max 20 |
 
 ```bash
-curl -sS -X PUT "https://shark.in.th/api/v1/hr/settings/labor" \
+curl -sS -X PUT "$LEKHA_URL/api/v1/hr/settings/labor" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1065,7 +1066,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/hr/settings/labor" \
 
 #### `lifecyclePolicy.put`
 
-**PATCH /settings/lifecycle** - Set the shop-wide employee lifecycle rules: reminder days, task-board cards, what happens to the PIN and the SHARK account when employment ends, and the joining and leaving checklists. Only the fields sent change; a checklist sent replaces the whole checklist. Only the shop owner can switch the two automatic revocations off, and an API key cannot do it directly (403 human_confirmation_required; propose it with the MCP tool). · scope: `hr.settings.write` · write · MCP tool: `hr_lifecycle_policy_update`
+**PATCH /settings/lifecycle** - Set the shop-wide employee lifecycle rules: reminder days, task-board cards, what happens to the PIN and the Lekha account when employment ends, and the joining and leaving checklists. Only the fields sent change; a checklist sent replaces the whole checklist. Only the shop owner can switch the two automatic revocations off, and an API key cannot do it directly (403 human_confirmation_required; propose it with the MCP tool). · scope: `hr.settings.write` · write · MCP tool: `hr_lifecycle_policy_update`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1079,7 +1080,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/hr/settings/labor" \
 | `offboardingTemplate` | array of object | no | - |
 
 ```bash
-curl -sS -X PATCH "https://shark.in.th/api/v1/hr/settings/lifecycle" \
+curl -sS -X PATCH "$LEKHA_URL/api/v1/hr/settings/lifecycle" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1100,7 +1101,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/hr/settings/lifecycle" \
 | `unitId` | string or null | yes | Branch whose LINE account is used when an employee's branch has none, null = none. |
 
 ```bash
-curl -sS -X PUT "https://shark.in.th/api/v1/hr/settings/line" \
+curl -sS -X PUT "$LEKHA_URL/api/v1/hr/settings/line" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1118,7 +1119,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/hr/settings/line" \
 | `unitId` | string | no | Only this branch (id from units.list). Default: every branch the actor manages. · pattern `^[\w.-]{1,64}$` |
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/roster/generate" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/roster/generate" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1136,7 +1137,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/roster/generate" \
 | `unitId` | string | no | Only this branch (id from units.list). Default: every branch the actor manages. · pattern `^[\w.-]{1,64}$` |
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/roster/copy-week" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/roster/copy-week" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1156,7 +1157,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/roster/copy-week" \
 | `endMin` | integer | no | Own end time in minutes after midnight. Smaller than startMin means the next day. · min 0 · max 1440 |
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/roster/entries" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/roster/entries" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1176,7 +1177,7 @@ Path parameters: `entryId` (required).
 | `shiftId` | string | no | Change to another shift: its times replace the entry's times. The shift the entry already has changes nothing (own times stay). · pattern `^[\w.-]{1,64}$` |
 
 ```bash
-curl -sS -X PATCH "https://shark.in.th/api/v1/hr/roster/entries/entry_123" \
+curl -sS -X PATCH "$LEKHA_URL/api/v1/hr/roster/entries/entry_123" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1192,7 +1193,7 @@ Path parameters: `entryId` (required).
 No body fields.
 
 ```bash
-curl -sS -X DELETE "https://shark.in.th/api/v1/hr/roster/entries/entry_123" \
+curl -sS -X DELETE "$LEKHA_URL/api/v1/hr/roster/entries/entry_123" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1208,7 +1209,7 @@ Path parameters: `correctionId` (required).
 No body fields.
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/corrections/correction_123/cancel" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/corrections/correction_123/cancel" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1228,7 +1229,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/corrections/correction_123/cance
 | `requestNote` | string | no | Why (optional, at most 200 characters). Stored for the approver; never returned by the API. |
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/ot-requests" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/ot-requests" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1244,7 +1245,7 @@ Path parameters: `otRequestId` (required).
 No body fields.
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/ot-requests/otRequest_123/cancel" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/ot-requests/otRequest_123/cancel" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1253,14 +1254,14 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/ot-requests/otRequest_123/cancel
 
 #### `leaves.cancel`
 
-**POST /leaves/{leaveId}/cancel** - Cancel a leave request that is still PENDING, together with its approval request. Only a party to the leave can: the employee it belongs to, or the person who filed it for them; anything else answers 404. When the employee has an own SHARK account and the leave waits in an approval chain, only that employee can cancel it (403 for the filer). A decided leave cannot be cancelled here (409). A key acts as the shop owner who issued it; the owner's own approved leave can be cancelled until the day it starts. A key can do this directly only for a PENDING leave that starts after today; for an approved leave, or one that has started, the days become working days again (absence, pay), so it answers 403 human_confirmation_required: propose it with the tool. · scope: `hr.time.write` · write · MCP tool: `hr_leaves_cancel`
+**POST /leaves/{leaveId}/cancel** - Cancel a leave request that is still PENDING, together with its approval request. Only a party to the leave can: the employee it belongs to, or the person who filed it for them; anything else answers 404. When the employee has an own Lekha account and the leave waits in an approval chain, only that employee can cancel it (403 for the filer). A decided leave cannot be cancelled here (409). A key acts as the shop owner who issued it; the owner's own approved leave can be cancelled until the day it starts. A key can do this directly only for a PENDING leave that starts after today; for an approved leave, or one that has started, the days become working days again (absence, pay), so it answers 403 human_confirmation_required: propose it with the tool. · scope: `hr.time.write` · write · MCP tool: `hr_leaves_cancel`
 
 Path parameters: `leaveId` (required).
 
 No body fields.
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/leaves/leave_123/cancel" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/leaves/leave_123/cancel" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1278,7 +1279,7 @@ Path parameters: `employeeId` (required).
 | `kind` | enum("ONBOARDING", "OFFBOARDING") | yes | Which checklist. |
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/employees/employee_123/checklists" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/employees/employee_123/checklists" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1296,7 +1297,7 @@ Path parameters: `taskId` (required).
 | `done` | boolean | yes | true = done, false = not done. |
 
 ```bash
-curl -sS -X PATCH "https://shark.in.th/api/v1/hr/checklist-tasks/task_123" \
+curl -sS -X PATCH "$LEKHA_URL/api/v1/hr/checklist-tasks/task_123" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1314,7 +1315,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/hr/checklist-tasks/task_123" \
 | `unitId` | string | no | Home branch (from GET /units). Leave it out only when the branch is not decided yet. · pattern `^[\w.-]{1,64}$` |
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/employees" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/employees" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1342,7 +1343,7 @@ Path parameters: `employeeId` (required).
 | `employmentStatus` | enum("PROBATION", "ACTIVE") | no | PROBATION or ACTIVE. |
 
 ```bash
-curl -sS -X PATCH "https://shark.in.th/api/v1/hr/employees/employee_123" \
+curl -sS -X PATCH "$LEKHA_URL/api/v1/hr/employees/employee_123" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1358,7 +1359,7 @@ Path parameters: `employeeId` (required).
 No body fields.
 
 ```bash
-curl -sS -X DELETE "https://shark.in.th/api/v1/hr/employees/employee_123/line" \
+curl -sS -X DELETE "$LEKHA_URL/api/v1/hr/employees/employee_123/line" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1374,7 +1375,7 @@ Path parameters: `employeeId` (required).
 No body fields.
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/employees/employee_123/probation/confirm" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/employees/employee_123/probation/confirm" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
@@ -1397,7 +1398,7 @@ Path parameters: `employeeId` (required).
 | `visibleToEmployee` | boolean | no | Whether the employee sees it. false is refused for WRITTEN_WARNING. |
 
 ```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/employees/employee_123/notes" \
+curl -sS -X POST "$LEKHA_URL/api/v1/hr/employees/employee_123/notes" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \

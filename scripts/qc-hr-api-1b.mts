@@ -13,7 +13,7 @@ D1|C|[pure] (B1) free text in hr.exposes or in a write input (by name, nested, o
 D2|C|[pure] (N1) second layer drops body, reasonCode, lineNotify unless exposed by name · lines, linkedAt, status stay
 D3|C|[pure] (F4 F7) a cut result names the list, shown and of, and has no nextCursor / hasMore · a small result keeps them · (F8) the two heavy readers are in the report rate bucket
 T1|C|[tool] (B1) shared AiRoom: HR notes refused to the OWNER · reasons of corrections, swaps, OT and the inbox withheld from a MANAGER and said so · private chat shows them
-S1|C|[tool] (B1) card with free text: private op refused in the room and not proposed, proposed in the private chat without the text · {none} op and the real lifecycle settings proposed in the room
+S1|C|[tool] (B1) card with free text: private op refused in the room and not proposed, proposed in the private chat with the text on the card · {none} op and the real lifecycle settings proposed in the room
 T2|C|[tool] (B2) room: CERT refused · SWAP counts have no money types and total = sum of the types shown · CORRECTION has monthClosed null · control: pay key sees it closed
 T3|C|[rest+mcp] (B3) status=ENDED with old keys ⇒ scope_missing on both doors · with hr.employee.write ⇒ 200 · people unaffected
 T4|C|[tool] (F1) one-day loan: manager gets only that day's rows · loan over on the last day ⇒ not found · OWNER gets all
@@ -171,7 +171,7 @@ async function db(): Promise<void> {
     const c1 = await count();
     const [ok, rule, life2] = [await tool(W.owner, "hr_qp_warn", args), await inRoom(W.owner, "hr_qp_rule", args), await inRoom(W.owner, "hr_lifecycle_policy_update", { onboardingTemplate: [{ key: "card", title: "บัตรพนักงาน", dueDays: 3 }] })];
     const cards = (await P.aiProposal.findMany({ where: { tenantId: TA } })) as Any[];
-    ck("S1", { refused: ROOM_RE.test(refused.error ?? ""), none: c1 === c0, chat: !!ok.proposalId, rule: !!rule.proposalId, settings: !!life2.proposalId, text: cards.length === 3 && cards.every((x) => !x.summary.includes(X.why)) && cards.some((x) => /มีข้อความ \d+/.test(x.summary)) }, JSON.stringify([refused, ok, rule, life2]).slice(0, 500));
+    ck("S1", { refused: ROOM_RE.test(refused.error ?? ""), none: c1 === c0, chat: !!ok.proposalId, rule: !!rule.proposalId, settings: !!life2.proposalId, text: cards.length === 3 && /* ORACLE-EDIT (HRAPI-FINAL-FIX · L3): what will be saved is on the card */ [ok, rule].every((r) => cards.find((x) => x.id === r.proposalId)?.summary.includes(`«${X.why}»`)) && !cards.some((x) => /มีข้อความ \d+/.test(x.summary)) }, JSON.stringify([refused, ok, rule, life2]).slice(0, 500));
   }
   // ── T2 T8 ──
   {

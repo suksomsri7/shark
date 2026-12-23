@@ -725,7 +725,7 @@ async function main(): Promise<void> {
   // ── F1 ──
   {
     // ORACLE-EDIT (HRAPI-FINAL-FIX · L3): a whole card (made in the app, read by the person who proposes and the one who confirms) shows the typed reason; everything else still never does
-    const text = JSON.stringify(said, (k, v) => (k === "summary" && typeof v === "string" && v.includes("รายละเอียด") ? "card" : v));
+    const text = JSON.stringify(said, (_k, v) => (typeof v === "string" && /รายละเอียด \d+ บรรทัด\n- /.test(v) ? "card" : v));
     const api = JSON.stringify(await P.auditLog.findMany({ where: { tenantId: W.T, action: { startsWith: "hr.api." } } }));
     const ai = JSON.stringify([await P.aiProposal.findMany({ where: { tenantId: W.T }, select: { resultNote: true } }), await P.aiActionLog.findMany({ where: { tenantId: W.T } })]);
     const keys = [...keysDeep(said)].filter((k) => [...HR_FORBIDDEN_DTO_KEYS, "lat", "lng", "deviceId", "photoKey", "linkedUserId"].includes(k));

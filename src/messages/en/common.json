@@ -52,7 +52,7 @@
       "days": "{n} days",
       "noExpiry": "Never expires",
       "consent": "Pay data will leave SHARK — I confirm that the outside system using this key can read the payslips, pay totals, withholding tax and social security of employees",
-      "consentManage": "Pay data will leave SHARK — I confirm that the outside system using this key can read payslips, pay totals, tax, social security, and download bank transfer files and filings with employees' account numbers and national ids, and can propose payroll work for a person in the shop to confirm",
+      "consentManage": "Pay data will leave Lekha — I confirm that the outside system using this key can read payslips, pay totals, tax, social security, and download bank transfer files and filings with employees' account numbers and national ids, and can propose payroll work for a person in the shop to confirm",
       "issue": "Create key",
       "rawOnce": "Copy this key now — it will not be shown again",
       "done": "Done",

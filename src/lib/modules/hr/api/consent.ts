@@ -61,7 +61,7 @@ export function hrConsentTextFor(skill: HrSkillId, own: readonly { name: string;
 /** ข้อความรวมเหนือรายการ — `{app}` = ชื่อแอป */
 export const HR_CONSENT_NOTICE = {
   th: "ข้อมูลที่แอปอ่านจะถูกส่งออกจากเลขาไปยัง “{app}” ซึ่งเป็นบริการของผู้อื่น — ติ๊กเฉพาะเรื่องที่คุณยอมให้แอปนี้เห็น · แอปเสนองานในเรื่องที่ติ๊กได้ด้วย แต่จะมีผลเมื่อคุณกดยืนยันในแอปเลขาเท่านั้น",
-  en: "What the app reads leaves Leka and goes to “{app}”, a service run by someone else. Tick only what you want it to see. The app can also propose work in the topics you tick; nothing takes effect until you confirm it in the Leka app.",
+  en: "What the app reads leaves Lekha and goes to “{app}”, a service run by someone else. Tick only what you want it to see. The app can also propose work in the topics you tick; nothing takes effect until you confirm it in the Lekha app.",
 } as const;
 /** เครื่องมือของสกิลที่การเชื่อมนี้ไม่ได้รับอนุญาต */
 export const HR_GRANT_SKILL_TH = "แอปนี้ยังไม่ได้รับอนุญาตให้ใช้ข้อมูลงานบุคคลส่วนนี้ — ตัดการเชื่อมแล้วเชื่อมใหม่ โดยติ๊กหัวข้องานบุคคลที่ต้องการบนหน้าอนุญาต";

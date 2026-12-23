@@ -1,13 +1,13 @@
 ---
 name: shark-hr-api
-description: Work with a SHARK shop's HR system through the REST API at https://shark.in.th/api/v1/hr and its MCP tools - staff list, branches, shifts, roster, attendance, leave, corrections, overtime, HR settings and, with a pay key, payslips, payroll runs and pay reports. Reads and everyday changes (draft roster, filing leave or overtime, employee records) run directly; decisions, publishing, anything that changes pay and ending employment are proposed and a person in the shop confirms them. Use when the user asks who works at a branch, who is on shift, who was late or absent, who is on leave, how many leave days someone has left, to plan shifts, file or decide a request, add or edit an employee, pull a payslip, a payroll run or an HR report, or wire an external system or agent into SHARK HR.
+description: Work with a Lekha shop's HR system through the REST API (/api/v1/hr) and its MCP tools - staff list, branches, shifts, roster, attendance, leave, corrections, overtime, HR settings and, with a pay key, payslips, payroll runs and pay reports. Reads and everyday changes (draft roster, filing leave or overtime, employee records) run directly; decisions, publishing, anything that changes pay and ending employment are proposed and a person in the shop confirms them. Use when the user asks who works at a branch, who is on shift, who was late or absent, who is on leave, how many leave days someone has left, to plan shifts, file or decide a request, add or edit an employee, pull a payslip, a payroll run or an HR report, or wire an external system or agent into Lekha HR.
 ---
 
-# SHARK HR API
+# Lekha HR API
 
 ## When to use
 
-Use this skill whenever a task needs a SHARK HR system (งานบุคคล): branches,
+Use this skill whenever a task needs a Lekha HR system (งานบุคคล): branches,
 the staff list (no sensitive fields), shifts and the roster, attendance, leave,
 requests waiting for a decision, checklists, HR settings, and - only with a pay
 key - payslips, payroll runs, pay adjustments and pay reports.
@@ -37,14 +37,15 @@ paid does not move money: the shop transfers it at the bank. The `/me` operation
 
 ## Setup
 
-- Base URL: `https://shark.in.th/api/v1/hr`
+- Base URL: `/api/v1/hr` on the web address of the Lekha site the shop signs in to
+  (the references write that address as `$LEKHA_URL`)
 - Every request needs `Authorization: Bearer <api key>`. Only the shop owner
   can issue an HR key, in HR > Settings > API keys; it is shown once. Bundles:
   `hr-read` (default - staff, roster, attendance, leave, no pay data),
   `hr-leave` (adds filing leave), `hr-operate` (day-to-day work), `hr-admin`
   (employees and settings), `hr-payroll-read` (adds payslips and pay reports),
   `hr-payroll-manage` (payroll runs and proposals). The payroll bundles need the
-  owner's consent that pay data will leave SHARK. `references/endpoints.md`
+  owner's consent that pay data will leave Lekha. `references/endpoints.md`
   lists what exists today and the channel of each operation.
   `hr-operate`, `hr-admin` and `hr-payroll-manage` are not offered on the
   issuing screen yet.
@@ -53,10 +54,10 @@ paid does not move money: the shop transfers it at the bank. The `/me` operation
   gets 400 `system_required` without `X-Shark-System` and 403 `scope_missing`
   with it; a key of another system gets 403 `system_mismatch`.
 - Machine readable contract (no key needed):
-  `GET https://shark.in.th/api/v1/hr/openapi.json`. Human readable contract with
+  `GET /api/v1/hr/openapi.json`. Human readable contract with
   field tables and a curl example per operation:
-  `GET https://shark.in.th/developers/hr.md`.
-- The same key also works over MCP (`POST https://shark.in.th/api/v1/mcp`) after
+  `GET /developers/hr.md`.
+- The same key also works over MCP (`POST /api/v1/mcp` on the same host) after
   the owner switches MCP on for it. Read tools (`hr_...`) answer at once; every
   tool that writes only creates a proposal that a person in the shop confirms
   in the app within 24 hours. 403 `human_confirmation_required` on a REST call

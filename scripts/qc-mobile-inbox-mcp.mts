@@ -338,7 +338,7 @@ try {
       // ตัดสินจากทะเบียนที่นี่เอง ไม่ใช้ฟังก์ชันที่ทดสอบ
       const pay = [o.action, ...o.hr.needs, ...(o.hr.personKeys ?? [])].some((k: string) => /^hr\.(payroll|payrun|payadjust|files)\./.test(k));
       const money = o.hr.money === undefined ? pay : o.hr.money !== false;
-      const cancels = o.kind === "danger" || o.method === "DELETE" || /ลบ|ยกเลิก|ถอน|เพิกถอน|ปิดใช้|กลับรายการ|สิ้นสุดการจ้าง/.test(o.label);
+      const cancels = o.method === "DELETE" || /ลบ|ยกเลิก|ถอน|เพิกถอน|ปิดใช้|กลับรายการ|สิ้นสุดการจ้าง/.test(o.label);
       const two = DESTRUCTIVE_KINDS.has(kind);
       const row = app.normalizeInbox([inboxItemDto({ type: "proposal", tenantId: "t", tenantName: "t", id: "p", roomId: null, conversationId: "c", summary: "x", summaryTruncated: false, summaryLength: 1, requiresFullView: false, kind, risk: two ? "DESTRUCTIVE" : "NORMAL", createdAt: new Date(), expiresAt: null, canApprove: true, canOpenRoom: true })])[0]?.cls;
       const old = app.inboxClassOf(kind, two ? "DESTRUCTIVE" : "NORMAL"); // เซิร์ฟเวอร์รุ่นเก่าไม่ส่งชั้น
@@ -347,7 +347,7 @@ try {
       if (money) n.money++; if (cancels) n.cancels++; if (two) n.two++;
     }
     const pick = (k: string) => classOfKind(k);
-    chk("HR2", "แท็บเงิน · ลบ/ยกเลิก ของทุกงานบุคคล = ทะเบียน (แอป = เซิร์ฟเวอร์)", wrong.length === 0 && writes.length > 100 && n.money >= 44 && ["hr.bankFiles.create", "hr.openingYtd.put", "hr.taxCerts.create", "hr.salaryProfiles.put"].every((k) => pick(k).money && !pick(k).cancels) && ["hr.otPolicy.put", "hr.me.notes.ack"].every((k) => !pick(k).cancels && !pick(k).money && pick(k).destructive) && pick("void_sale").cancels === true && app.inboxClassOf("void_sale", "DESTRUCTIVE").cancels === true, "0 ผิด", `${JSON.stringify(n)} of ${writes.length} · ${wrong.slice(0, 12).join(" | ")}`);
+    chk("HR2", "แท็บเงิน · ลบ/ยกเลิก ของทุกงานบุคคล = ทะเบียน (แอป = เซิร์ฟเวอร์)", wrong.length === 0 && writes.length > 100 && n.money >= 44 && ["hr.payrollRuns.payAsCalculated", "hr.bankFiles.create", "hr.openingYtd.put", "hr.taxCerts.create", "hr.salaryProfiles.put"].every((k) => pick(k).money && !pick(k).cancels) && ["hr.otPolicy.put", "hr.me.notes.ack"].every((k) => !pick(k).cancels && !pick(k).money && pick(k).destructive) && pick("void_sale").cancels === true && app.inboxClassOf("void_sale", "DESTRUCTIVE").cancels === true, "0 ผิด", `${JSON.stringify(n)} of ${writes.length} · ${wrong.slice(0, 12).join(" | ")}`);
   }
   // V1 · ค่าขอบของกติกา "ต้องเปิดใบเต็ม": แอปกับเซิร์ฟเวอร์ตัดสินเหมือนกันทุกกรณี · แผนทุกใบ (แม้ขั้นเดียวสั้น ๆ) = ใบเต็ม
   {

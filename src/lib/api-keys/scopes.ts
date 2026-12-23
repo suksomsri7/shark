@@ -493,7 +493,7 @@ export const API_SCOPE_BUNDLES: readonly ApiScopeBundle[] = [
     id: "hr-payroll-manage",
     label: "งานบุคคล — เงินเดือน (เสนอให้คนยืนยัน)",
     summary:
-      "Everything in hr-payroll-read plus reading payroll runs, adjustments and statutory lists, downloading the bank files, filings and certificates that were already made, and proposing payroll work through the MCP / assistant tools. A payroll proposal does nothing until a person in the shop confirms it; a direct REST call is refused. Only the shop owner can issue it, after confirming that pay data will leave SHARK.",
+      "Everything in hr-payroll-read plus reading payroll runs, adjustments and statutory lists, downloading the bank files, filings and certificates that were already made, and proposing payroll work through the MCP / assistant tools. A payroll proposal does nothing until a person in the shop confirms it; a direct REST call is refused. Only the shop owner can issue it, after confirming that pay data will leave Lekha.",
     scopes: HR_PAYROLL_MANAGE_SCOPES,
   },
 ];

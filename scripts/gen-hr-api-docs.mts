@@ -22,12 +22,13 @@ import { HR_OPS, type HrApiOp } from "@/lib/modules/hr/api/registry";
 const ROOT = resolve(fileURLToPath(import.meta.url), "..", "..");
 const DOC_PATH = resolve(ROOT, "docs/api/HR-API.md");
 const SKILL_ENDPOINTS_PATH = resolve(ROOT, "skills/shark-hr-api/references/endpoints.md");
-const BASE_URL = "https://shark.in.th/api/v1/hr";
+const BASE_URL = "$LEKHA_URL/api/v1/hr";
+const HOST_LINE = "`LEKHA_URL` is the web address of the Lekha site you sign in to (scheme and host, no trailing slash). The `servers` entry of the contract above shows it in full.";
 const HR_BUNDLES = API_SCOPE_BUNDLES.filter((b) => b.id.startsWith("hr-"));
 
 // ── ตารางรหัสข้อผิดพลาด (Record<ApiErrorCode, …> โดยตั้งใจ: แกนเพิ่มรหัสแล้วลืมอธิบาย = typecheck แดง) ─────────────
 type CodeDoc = { status: number; meaning: string; action: string };
-const NOT_HR = "Another SHARK module only. The HR API never returns this code.";
+const NOT_HR = "Another Lekha module only. The HR API never returns this code.";
 const ERROR_CODE_DOCS: Record<ApiErrorCode, CodeDoc> = {
   unauthorized: { status: 401, meaning: "No `Authorization: Bearer` header, or the key is unknown or revoked.", action: "Check the header; ask the shop owner whether the key was revoked." },
   key_expired: { status: 401, meaning: "The key was valid but its expiry date has passed.", action: "Ask the shop owner for a new key." },
@@ -217,11 +218,12 @@ function channelSection(all: HrApiOp[], level: string): string[] {
 export function renderEndpointsReference(all: HrApiOp[] = HR_OPS): string {
   const ops = hrRestOps(all);
   const out: string[] = [
-    "# SHARK HR API - endpoint reference",
+    "# Lekha HR API - endpoint reference",
     "",
     "Generated from the operation registry by `scripts/gen-hr-api-docs.mts` (`--check` covers this file too). Do not edit by hand.",
     "",
-    `Base URL: \`${BASE_URL}\`. ${ops.length} operations. Full prose, field tables and curl examples: \`docs/api/HR-API.md\` (also served at \`https://shark.in.th/developers/hr.md\`). Machine readable contract: \`/api/v1/hr/openapi.json\`.`,
+    `Base URL: \`${BASE_URL}\`. ${ops.length} operations. Full prose, field tables and curl examples: \`docs/api/HR-API.md\` (also served at \`$LEKHA_URL/developers/hr.md\`). Machine readable contract: \`/api/v1/hr/openapi.json\`.`,
+    HOST_LINE,
     "",
   ];
   out.push(...channelSection(all, "##"));
@@ -250,12 +252,13 @@ export function renderDocs(all: HrApiOp[] = HR_OPS): string {
     "",
     `Machine readable contract: \`/api/v1/hr/openapi.json\` (OpenAPI ${spec.openapi}, no API key needed).`,
     `Base URL: \`${BASE_URL}\` - contract version ${spec.info.version} - ${ops.length} operations.`,
+    HOST_LINE,
     "Generated from the operation registry by `scripts/gen-hr-api-docs.mts`. Do not edit by hand: run the script.",
     "",
     "## Who this is for",
     "",
     "- **AI agents** answering a shop owner's questions about staff, rosters, attendance and leave, keeping the draft roster, filing requests for employees, and proposing decisions a person confirms. Read Privacy and Channels first.",
-    "- **Developers** wiring a roster screen, a time-and-attendance dashboard, a hiring tool or an accounting tool (with a pay key) into SHARK HR.",
+    "- **Developers** wiring a roster screen, a time-and-attendance dashboard, a hiring tool or an accounting tool (with a pay key) into Lekha HR.",
     "",
     "## Authentication and scopes",
     "",
@@ -275,7 +278,7 @@ export function renderDocs(all: HrApiOp[] = HR_OPS): string {
     "",
   );
   for (const line of spec.info.description.split("\n")) push(line);
-  push("", "## Error codes", "", "Branch on `error.code`, never on the message text. The list is shared by every SHARK REST module; codes the HR API never returns are marked.", "", "| Code | HTTP | Meaning | What to do |", "| --- | --- | --- | --- |");
+  push("", "## Error codes", "", "Branch on `error.code`, never on the message text. The list is shared by every Lekha REST module; codes the HR API never returns are marked.", "", "| Code | HTTP | Meaning | What to do |", "| --- | --- | --- | --- |");
   for (const code of API_ERROR_CODES) {
     const d = ERROR_CODE_DOCS[code];
     push(`| \`${code}\` | ${d.status} | ${d.meaning} | ${d.action} |`);

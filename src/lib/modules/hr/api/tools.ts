@@ -119,10 +119,10 @@ export function isHrSecretKind(kind: string): boolean {
 export const hrActionSummary = (kind: string, summary: string): string => (isHrSelfKind(kind) ? opOfKind(kind)!.label : summary);
 /** kind ที่ปุ่มจริงยอมหลายคีย์ (ตัวใดตัวหนึ่ง) */
 export const hrKindAnyOf = (): Record<string, readonly string[]> => Object.fromEntries(writeOps().filter((o) => hrPersonKeysOf(o).length > 1).map((o) => [hrKindOf(o.id), hrPersonKeysOf(o)]));
-/** L2 ▸ ชั้นของงานจากทะเบียน (แท็บของกล่องรออนุมัติ · เหตุผลที่ต้องอนุมัติ): เงิน = ด่านเงินของ op · ยกเลิก/ลบ = op danger, DELETE หรือคำกริยาของรหัส op (ถอน ยกเลิก โมฆะ กลับรายการ ปิดใช้ สิ้นสุด) — ไม่ใช่ "ยืนยันสองชั้น" */
+/** L2 ▸ ชั้นของงานจากทะเบียน (แท็บของกล่องรออนุมัติ · เหตุผลที่ต้องอนุมัติ): เงิน = ด่านเงินของ op · ยกเลิก/ลบ = DELETE หรือคำกริยาของรหัส op (ถอน ยกเลิก โมฆะ กลับรายการ ปิดใช้ สิ้นสุด) — ไม่ใช่ "ยืนยันสองชั้น" */
 const UNDOES = /\.(delete|clear|cancel|void|revoke|reverse|withdraw|withdrawMine|archive|offboard)$/;
 export const hrKindClass = (): Record<string, { money: boolean; cancels: boolean }> =>
-  Object.fromEntries(writeOps().map((o) => [hrKindOf(o.id), { money: o.hr.money === undefined ? isHrPayOp(o) : o.hr.money !== false, cancels: o.kind === "danger" || o.method === "DELETE" || UNDOES.test(o.id) }]));
+  Object.fromEntries(writeOps().map((o) => [hrKindOf(o.id), { money: o.hr.money === undefined ? isHrPayOp(o) : o.hr.money !== false, cancels: o.method === "DELETE" || UNDOES.test(o.id) }]));
 export const hrDestructiveKinds = (): string[] => writeOps().filter(isDestructive).map((o) => hrKindOf(o.id));
 
 /** scope ของเครื่องมือจากทะเบียน HR (= op.action) · เครื่องมือเขียนมือของ HR / นอก HR = null */
