@@ -860,7 +860,8 @@ try {
     const walk = (dir: string): string[] => (existsSync(join(ROOT, dir)) ? readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : /\.(ts|tsx)$/.test(e.name) ? [`${dir}/${e.name}`] : [])) : []);
     // ORACLE-EDIT T1.10 (ผู้เขียนข้อสอบ T1.10a รอบตรวจซ้ำ · มติ T1.10 รอบ 1 M9): ข้อยกเว้นแคบ — เฉพาะไฟล์ trips/import-file.ts และเฉพาะ import "@/lib/modules/dorm/import-parse" (ตัดออกก่อนตรวจ · เป้าอื่นของหอ/ไฟล์อื่นยังแดง · ข้อตรวจคู่ = fitness F2.5)
     // ORACLE-EDIT S1.2 a2a (มติผู้คุม 23 ธ.ค. · CC :101): ข้อยกเว้นแคบ — เฉพาะไฟล์ trips/supplier-sale.ts และเฉพาะ facade "@/lib/modules/supplier" (ไฟล์อื่น · path ลึก · โมดูลอื่นในไฟล์นี้ยังแดง · ข้อตรวจคู่ = s1.2a2a F-1)
-    const SANS: Record<string, RegExp> = { "src/lib/modules/trips/import-file.ts": /from\s+["']@\/lib\/modules\/dorm\/import-parse["']/g, "src/lib/modules/trips/supplier-sale.ts": /from\s+["']@\/lib\/modules\/supplier["']/g };
+    // ORACLE-EDIT S1.2 a2b (ผู้คุมอนุมัติ 23 ธ.ค.): เพิ่มไฟล์เดียว trips/supplier-booking.ts (คำตอบของผู้ให้บริการ) — facade เท่านั้นเหมือนกัน · ข้อตรวจคู่ = s1.2a2b F-2
+    const SANS: Record<string, RegExp> = { "src/lib/modules/trips/import-file.ts": /from\s+["']@\/lib\/modules\/dorm\/import-parse["']/g, "src/lib/modules/trips/supplier-sale.ts": /from\s+["']@\/lib\/modules\/supplier["']/g, "src/lib/modules/trips/supplier-booking.ts": /from\s+["']@\/lib\/modules\/supplier["']/g };
     const sans = (f: string) => (SANS[f] ? read(f).replace(SANS[f], "") : read(f));
     const out = walk("src/lib/modules/trips").filter((f) => /@\/lib\/modules\/(?!trips\/|party["']|approval["'])/.test(sans(f))); // ORACLE-EDIT S-8 รอบ 2 (ผู้คุม 12 พ.ย.): เส้น trips→party · trips→approval อนุมัติในมติ T0.6 §16 ข้อ 4
     ok(out.length === 0, `trips import โมดูลอื่น: ${out.join(", ")}`);
