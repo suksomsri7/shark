@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/core/db";
+import { requireTenant } from "@/lib/core/context";
+import { canAny } from "@/lib/core/page-access";
 import { listCoupons } from "./service";
 import { toggleCouponAction } from "./actions";
 import { CreateCouponForm, CouponTester } from "./forms";
@@ -44,6 +46,11 @@ export async function CouponContent({
     }),
   ]);
   const unitName = new Map(units.map((u) => [u.id, u.name]));
+  // A one-person code (`perMemberCode`) is that customer's own entitlement — whoever reads it can spend it.
+  // Only people who may create coupons see the code text (the AI tool `coupon_list` hides the same rows); everybody else
+  // gets the row with the code masked, so a holder of `coupon.coupon.toggle` can still switch it on/off.
+  const auth = await requireTenant();
+  const canSeePersonalCodes = canAny(auth.active, "coupon", ["coupon.coupon.create"]);
 
   return (
     <Section title={`คูปอง (${coupons.length})`}>
@@ -69,7 +76,7 @@ export async function CouponContent({
             primary: (
               <span className="flex items-center gap-2">
                 <span className="rounded bg-[color:var(--color-surface-2)] px-1.5 py-0.5 font-mono text-xs">
-                  {c.code}
+                  {c.perMemberCode && !canSeePersonalCodes ? "โค้ดเฉพาะคน ••••••" : c.code}
                 </span>
                 <span className="font-medium">{c.name}</span>
                 <StatusChip

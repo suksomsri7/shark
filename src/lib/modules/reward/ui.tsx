@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireTenant } from "@/lib/core/context";
+import { canAny } from "@/lib/core/page-access";
 import { ModuleTabs } from "@/components/module-tabs";
 import { Section } from "@/components/ui/Section";
 import { DataList } from "@/components/ui/DataList";
@@ -40,6 +41,29 @@ export function rewardTabs(systemId: string): { href: string; label: string }[] 
     { href: `${s}/reward/redeem`, label: "แลกรางวัล" },
     { href: `${s}/reward/history`, label: "ประวัติการแลก" },
   ];
+}
+
+// Page keys of the legacy reward pages = the keys the pages' own server actions assert (src/lib/actions/systems.ts):
+//   redeem → redeemRewardAction `reward.redemption.create` (the form lists members with their full phone number)
+//   history → pick-up codes + hand-over / cancel buttons: anyone holding one of the three redemption keys
+//             (create = the person who just redeemed reads the code back · fulfill / cancel = the buttons).
+// The overview and the reward list carry no personal data and stay open to every member of the shop.
+type ActiveMembership = Awaited<ReturnType<typeof requireTenant>>["active"];
+export const REWARD_PAGE_KEYS = {
+  redeem: ["reward.redemption.create"],
+  history: ["reward.redemption.create", "reward.redemption.fulfill", "reward.redemption.cancel"],
+} as const;
+export function canOpenRewardPage(active: ActiveMembership, page: keyof typeof REWARD_PAGE_KEYS): boolean {
+  return canAny(active, "reward", REWARD_PAGE_KEYS[page]);
+}
+/** `rewardTabs` minus the pages this viewer cannot open (those pages answer "not found" for them). */
+export function rewardTabsFor(systemId: string, active: ActiveMembership): { href: string; label: string }[] {
+  const s = `/app/sys/${systemId}`;
+  return rewardTabs(systemId).filter(
+    (t) =>
+      (t.href !== `${s}/reward/redeem` || canOpenRewardPage(active, "redeem")) &&
+      (t.href !== `${s}/reward/history` || canOpenRewardPage(active, "history")),
+  );
 }
 
 // ───────────── รายการรางวัล (list + เพิ่ม) ─────────────
@@ -121,6 +145,9 @@ export async function RewardHistorySection({ systemId }: { systemId: string }) {
   const auth = await requireTenant();
   const tenantId = auth.active.tenantId;
   const redemptions = await listRedemptions(tenantId, systemId, 30);
+  // Each button only for holders of the key its action asserts (the action checks again on submit).
+  const canFulfill = canAny(auth.active, "reward", ["reward.redemption.fulfill"]);
+  const canCancel = canAny(auth.active, "reward", ["reward.redemption.cancel"]);
 
   return (
     <Section title="ประวัติการแลก">
@@ -136,8 +163,9 @@ export async function RewardHistorySection({ systemId }: { systemId: string }) {
                   map={REWARD_REDEMPTION_STATUS_LABEL}
                   tone={statusTone(r.status)}
                 />
-                {r.status === "PENDING" && (
+                {r.status === "PENDING" && (canFulfill || canCancel) && (
                   <span className="flex items-center gap-2">
+                    {canFulfill && (
                     <form action={fulfillRedemptionAction}>
                       <input type="hidden" name="systemId" value={systemId} />
                       <input type="hidden" name="redemptionId" value={r.id} />
@@ -145,6 +173,8 @@ export async function RewardHistorySection({ systemId }: { systemId: string }) {
                         รับแล้ว
                       </SubmitButton>
                     </form>
+                    )}
+                    {canCancel && (
                     <ConfirmDialog
                       triggerLabel="ยกเลิก+คืนแต้ม"
                       triggerClassName="text-xs text-[color:var(--color-danger)] underline"
@@ -155,6 +185,7 @@ export async function RewardHistorySection({ systemId }: { systemId: string }) {
                       action={cancelRedemptionAction}
                       fields={{ systemId, redemptionId: r.id }}
                     />
+                    )}
                   </span>
                 )}
               </span>
@@ -170,6 +201,9 @@ export async function RewardHistorySection({ systemId }: { systemId: string }) {
 // การ์ดสรุปสั้น + ลิงก์เข้าแต่ละฟังก์ชัน (ไม่ dump ทุก section แล้ว — แตกเป็นหน้าย่อยจริง)
 // ⚠️ คง prop เดิม (systemId + tenantId) — dispatch page.tsx ส่ง tenantId มาด้วย
 export async function RewardHub({ systemId, tenantId }: { systemId: string; tenantId: string }) {
+  const auth = await requireTenant();
+  const tabs = rewardTabsFor(systemId, auth.active);
+  const open = new Set(tabs.map((t) => t.href));
   const [allRewards, redemptions] = await Promise.all([
     listRewards(tenantId, systemId),
     listRedemptions(tenantId, systemId, 30),
@@ -194,11 +228,11 @@ export async function RewardHub({ systemId, tenantId }: { systemId: string; tena
       value: `${redemptions.length} รายการ`,
       desc: "รายการแลกล่าสุด + ยืนยันรับของ",
     },
-  ];
+  ].filter((c) => open.has(c.href)); // no card for a page the viewer cannot open
 
   return (
     <div className="flex flex-col gap-5">
-      <ModuleTabs items={rewardTabs(systemId)} />
+      <ModuleTabs items={tabs} />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {cards.map((c) => (
           <Link
