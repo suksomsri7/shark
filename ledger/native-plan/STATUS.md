@@ -3,7 +3,7 @@
 แต่ละ session แก้เฉพาะบล็อกของตัวเอง · บนสุดของบล็อก = ล่าสุด · คำขอรวมเข้า main เขียนที่นี่
 
 ## ฐาน (`session/native-base`)
-- ยังไม่เริ่ม
+- 23 ธ.ค. · ตั้ง worktree `/root/projects/shark-native-base` · commit แรก (เอกสารแผน) push แล้ว · ส่งแบบ B1 + B2 ให้เจ้าของดู: https://claude.ai/artifact/LuSTywzm1YBzXA7EutgNdj · **รอเจ้าของตอบ 4 ข้อ (ใครเปิดทำทันที · คีย์ API ทำทันทีไหม · แจ้งเตือน · แยกตามตำแหน่ง) ก่อนเขียนโค้ด** · ยังไม่มีโค้ด
 
 ## บอร์ดงาน (`session/native-kanban`)
 - ยังไม่เริ่ม
