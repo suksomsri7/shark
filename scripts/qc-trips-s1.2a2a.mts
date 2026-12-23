@@ -560,6 +560,17 @@ try {
     needSetup(); const p = await supProd(); await mkCost(p, { net: 60_000 }); const d = await mkDep(p); const ls = [line({ p, dep: d })]; const q0 = await qv(SC(), ls); const id = String(ref0(await bookNow(SC(), ls, "PAY_LATER", C(), { q0 }), "จอง").bookingId); const { supplier, booker: _b, ...s } = R((await bkRow(id)).policySnapshot); ok(supplier, "ไม่มีก้อน");
     const ql = asArr(q0.lines)[0] ?? {}; const base = R(okR(await tr("buildTripBookingSnapshot", SC(), ls[0], { quotedFingerprint: ql.fingerprint, policyAt: ql.policyAt }, {}), "build").value); eq({ ...s, lines: asArr(s.lines).map(({ costSatang: _c, ...l }) => l) }, JSON.parse(JSON.stringify(base)), "snapshot"); eq(num((await bkRow(id)).grossSatang), 2 * ADULT, "ยอด");
   });
+  // เพิ่มหลังสร้าง (มติผู้คุม 23 ธ.ค.): ทางขายจริงสร้างบรรทัดไร้ paxTypeId ไม่ได้ ⇒ เรียกตัวเตรียมตรงด้วยฐานปลอม (ไม่แตะฐานจริง)
+  await sS("C-5", "บรรทัดที่นั่งไม่มี/ว่าง paxTypeId ⇒ SNAPSHOT_INVALID ก่อนคิดทุน (ไม่ตกไปแถวทุนทั้งสินค้าเงียบ ๆ) · ตัวควบคุม: มีค่า ⇒ ผ่าน", async () => {
+    const f = SALE.mod?.prepareSupplierSaleLine; if (typeof f !== "function") throw new NotBuilt("prepareSupplierSaleLine");
+    const go = async (more: Rec[]) => {
+      let n = 0; const db = { $queryRaw: async () => [[{ supplierId: "s", payeeType: "TH_JURISTIC", sellerRole: "SHOP_PRINCIPAL", vatRegistered: null, status: "ACTIVE" }], [], [{ title: { th: "ก", en: "A" }, endsAt: plus(HOUR), optionName: null, defaultChannel: null, hasEmail: false, zoneName: null, zoneNameEn: null, paxLabels: { p1: { th: "ผู้ใหญ่" } }, extraNames: null }]][n++] ?? [] };
+      const lines = more.map((m, i) => ({ kind: "SEAT", itemRef: `seat:${i}`, qty: 1, paxTypeCode: "ADULT", priceTrace: [], ...m }));
+      const r = R(await (f as AnyFn)(db, { tenantId: "t", unitId: "u", productId: "p", departureId: "d", optionId: null, supplierId: "s", pickupZoneId: null, inTime: true, payHours: 24, seats: lines.length, snapshot: { currency: "THB", travel: { localDate: "2027-05-05", startsAt: iso(NOW), tz: "Asia/Bangkok" }, lines } }));
+      return [r.ok === true ? "OK" : r.reason, n];
+    };
+    eq([await go([{ paxTypeId: "p1" }]), (await go([{}]))[0], (await go([{ paxTypeId: "" }]))[0], (await go([{ paxTypeId: null }]))[0], (await go([{ paxTypeId: "p1" }, {}]))[0]], [["OK", 3], "SNAPSHOT_INVALID", "SNAPSHOT_INVALID", "SNAPSHOT_INVALID", "SNAPSHOT_INVALID"], "ผล");
+  });
   groupLine("C");
 
   // ═══════════════ X แข่งกับการเปลี่ยนผู้ขาย (M5) ═══════════════
