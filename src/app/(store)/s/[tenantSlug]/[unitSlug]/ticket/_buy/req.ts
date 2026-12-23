@@ -10,6 +10,9 @@ import { TICKET_BUY_ERROR_CODES, TICKET_COOKIES, TICKET_ORDER_KEEP, TICKET_ORDER
 /** รหัสผลที่ยอมรับจาก URL (`err` `serr`) = 19 ตัวเดิม + 3 ตัวของสลิป (K1.3 b2b) */
 export const isTicketBuyErrorCode = (v: unknown): v is TicketBuyErrorCode => typeof v === "string" && ([...TICKET_BUY_ERROR_CODES, ...TICKET_SLIP_ERROR_CODES] as readonly string[]).includes(v);
 
+/** รหัสกลุ่มสลิปอธิบายสถานะของส่วนสลิปเท่านั้น ⇒ นอกส่วนนั้น (จ่ายแล้ว · หน้ายืนยัน) ไม่ขึ้นเป็นกล่องข้อผิด แม้ URL มีมา (b2b r1 m3) */
+export const isSlipErrorCode = (v: string): boolean => (TICKET_SLIP_ERROR_CODES as readonly string[]).includes(v);
+
 /**
  * ลายเซ็นสถานะออเดอร์ — หน้าออเดอร์และตัวตรวจทุก 10 วิใช้ตัวเดียวกัน (K1.3 b2b B-2)
  * 🔴 รวมสถานะ + เวลาของสลิปล่าสุด: ร้านปฏิเสธสลิปไม่เปลี่ยนสถานะออเดอร์/เวลาถือ/จำนวนตั๋ว ⇒ ไม่รวม = ลูกค้าไม่มีทางเห็น

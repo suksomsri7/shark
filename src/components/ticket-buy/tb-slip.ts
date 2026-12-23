@@ -5,6 +5,9 @@ export type TbSlip = { status: string; at: string };
 export type TbSlipRead = { ok: true; enabled: boolean; canSubmit: boolean; remaining: number; slip: TbSlip | null } | { ok: false; code: string };
 export type TbSlipState = "NONE" | "REJECTED" | "WAITING" | "APPROVED" | "LIMIT" | "CLOSED";
 
+/** เครื่องหมายของสลิปล่าสุด = เวลาส่ง (มิลลิวินาที · แสดงบนจออยู่แล้ว ไม่ใช่ id) · ไม่มีสลิป ⇒ "0" */
+export const slipMark = (s: TbSlip | null): string => (s ? String(Date.parse(s.at)) : "0");
+
 /** มีสลิปที่ร้านรับไว้ (ทุกสถานะยกเว้นถูกปฏิเสธ — สถานะที่ไม่รู้จักนับด้วย) ⇒ ห้ามแสดง QR/ปุ่มยกเลิก */
 export const slipLive = (s: TbSlip | null): boolean => !!s && s.status !== "REJECTED";
 
@@ -16,8 +19,9 @@ export function slipState(slip: TbSlip | null, read: TbSlipRead | null, payCode:
   return read?.ok && read.enabled && read.remaining === 0 ? "LIMIT" : "REJECTED";
 }
 
-/** `serr` ที่ยังจริงกับสถานะที่อ่านได้ · null = ไม่แสดง */
-export function slipNote(serr: string, state: TbSlipState | null, slip: TbSlip | null, read: TbSlipRead | null): string | null {
+/** `serr` ที่ยังจริงกับสถานะที่อ่านได้ · null = ไม่แสดง · BUSY/EXISTING/SLIP_CONTACT_SHOP พูดถึงสลิปใบหนึ่ง ⇒ ต้องตรงกับใบล่าสุด (`sat` · ไม่มี = "0" ยังไม่เคยมีสลิป) */
+export function slipNote(serr: string, sat: string, state: TbSlipState | null, slip: TbSlip | null, read: TbSlipRead | null): string | null {
+  if ((serr === "BUSY" || serr === "EXISTING" || serr === "SLIP_CONTACT_SHOP") && (sat || "0") !== slipMark(slip)) return null;
   if (slipLive(slip)) return serr === "EXISTING" && state === "WAITING" ? serr : null;
   if (serr === "UNAVAILABLE") return read?.ok && !read.enabled && !slip ? serr : null;
   if (serr !== "SLIP_CONTACT_SHOP" && serr !== "INVALID" && serr !== "BUSY" && serr !== "RATE_LIMITED") return null;

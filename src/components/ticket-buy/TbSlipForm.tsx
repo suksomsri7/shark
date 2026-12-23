@@ -1,9 +1,9 @@
 "use client";
 // components/ticket-buy/TbSlipForm.tsx — ฟอร์มแนบสลิปค่าตั๋ว (ภาพ 02b S1 S2 S4 S13) · RUN TRIPS K1.3 b2b
 // ไม่มี JavaScript ⇒ ฟอร์มธรรมดา POST multipart ไป server action เดียวกัน (ปุ่มเปิดจาก SSR · ช่องไฟล์จริงแสดงผ่าน <noscript>)
-// มี JavaScript ⇒ ย่อเฉพาะไฟล์ > 3 MB (J-7: ไฟล์เล็กส่งไบต์เดิม — ตัวกันรูปซ้ำเทียบแฮชของไบต์) · เครือข่ายหลุดระหว่างส่ง ⇒ โหลดหน้าใหม่พร้อม BUSY ให้เซิร์ฟเวอร์บอกว่าร้านได้สลิปหรือยัง
+// มี JavaScript ⇒ ย่อเฉพาะไฟล์ > 3 MB (J-7: ไฟล์เล็กส่งไบต์เดิม — ตัวกันรูปซ้ำเทียบแฮชของไบต์) · 🔴 เครือข่ายหลุดระหว่างส่ง ⇒ ห้ามนำทาง/รีเฟรช (หน้า + QR หายทั้งหน้าเมื่อออฟไลน์) บอกในฟอร์ม คงไฟล์ไว้ แล้วให้ TbPoll เปลี่ยนหน้าเองถ้าร้านได้สลิปแล้ว
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
-import { unstable_rethrow, useRouter } from "next/navigation";
+import { unstable_rethrow } from "next/navigation";
 import { TbAlert, TB_CTA } from "./TbShell";
 import { tbT, type TbLocale } from "./tb-i18n";
 
@@ -11,6 +11,18 @@ import { tbT, type TbLocale } from "./tb-i18n";
 const SHRINK_OVER_BYTES = 3 * 1024 * 1024;
 const MAX_SIDE = 2400;
 const NOOP = () => () => undefined;
+
+/** ชนิดไฟล์จากไบต์หัว (เบราว์เซอร์เดาจากนามสกุล — แอปแชทมักบันทึก JPEG เป็น .png แล้วเซิร์ฟเวอร์ไม่รับ) · ห่อใหม่เฉพาะชื่อชนิด ไบต์เดิม · ไม่รู้จัก/อ่านไม่ได้ ⇒ ไฟล์เดิม */
+async function retype(file: File): Promise<File> {
+  try {
+    const b = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    const txt = String.fromCharCode(...b);
+    const type = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? "image/jpeg" : txt.startsWith("\x89PNG\r\n\x1a\n") ? "image/png" : txt.startsWith("RIFF") && txt.endsWith("WEBP") ? "image/webp" : "";
+    return type && type !== file.type ? new File([file], file.name, { type }) : file;
+  } catch {
+    return file;
+  }
+}
 
 /** ย่อเป็น JPEG ≤ 3 MB · ไฟล์เล็ก/ชนิดอื่น/ถอดรูปไม่ได้ ⇒ คืนไฟล์เดิม (เซิร์ฟเวอร์ตัดสิน) */
 async function shrink(file: File, accept: string): Promise<File> {
@@ -40,24 +52,23 @@ async function shrink(file: File, accept: string): Promise<File> {
   return file;
 }
 
-export function TbSlipForm({ locale, action, accept, maxBytes, busyHref, left, showUse = true }: { locale: TbLocale; action: (fd: FormData) => void | Promise<void>; accept: string; maxBytes: number; busyHref: string; left: number | null; showUse?: boolean }) {
+export function TbSlipForm({ locale, action, accept, maxBytes, seen, left, showUse = true }: { locale: TbLocale; action: (fd: FormData) => void | Promise<void>; accept: string; maxBytes: number; seen: string; left: number | null; showUse?: boolean }) {
   const t = tbT(locale);
-  const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const job = useRef<{ from: File; out: Promise<File> } | null>(null);
   const sending = useRef(false); // กดซ้ำก่อนจอวาดใหม่ (pending ยังไม่ขึ้น) ⇒ ส่งครั้งเดียว
   const js = useSyncExternalStore(NOOP, () => true, () => false);
   const [name, setName] = useState<string | null>(null);
-  const [bad, setBad] = useState(false);
+  const [bad, setBad] = useState<"INVALID" | "UNCONFIRMED" | null>(null);
   const [pending, start] = useTransition();
 
   /** ไฟล์ที่เลือกอยู่ (อ่านจากช่องจริง — รวมไฟล์ที่เลือกก่อนหน้าโหลดเสร็จ) */
   const pick = () => {
     const f = input.current?.files?.[0] ?? null;
-    if (f && job.current?.from !== f) job.current = { from: f, out: shrink(f, accept) };
+    if (f && job.current?.from !== f) job.current = { from: f, out: retype(f).then((x) => shrink(x, accept)) };
     if (!f) job.current = null;
     setName(f ? f.name : null);
-    setBad(false);
+    setBad(null);
   };
   useEffect(() => {
     const f = input.current?.files?.[0];
@@ -76,19 +87,19 @@ export function TbSlipForm({ locale, action, accept, maxBytes, busyHref, left, s
         if (input.current) input.current.value = "";
         job.current = null;
         setName(null);
-        setBad(true);
+        setBad("INVALID");
         sending.current = false;
         return;
       }
       const fd = new FormData();
       fd.append("lang", locale);
+      fd.append("seen", seen);
       fd.append("slip", file);
       try {
         await action(fd);
       } catch (err) {
         unstable_rethrow(err); // redirect ของ action = ทางปกติ
-        router.replace(busyHref); // คำตอบหาย ⇒ ร้านอาจได้สลิปแล้ว — ให้หน้าอ่านสถานะจริง
-        router.refresh();
+        setBad("UNCONFIRMED"); // คำตอบหาย ⇒ ร้านอาจได้สลิปแล้วหรือยัง — ไม่ฟันธง
       } finally {
         sending.current = false;
       }
@@ -98,9 +109,10 @@ export function TbSlipForm({ locale, action, accept, maxBytes, busyHref, left, s
   return (
     <form data-testid="tb-slip-form" action={action} onSubmit={submit} className="flex flex-col gap-2.5" aria-busy={pending ? "true" : undefined}>
       <input type="hidden" name="lang" value={locale} />
+      <input type="hidden" name="seen" value={seen} />
       {bad ? (
-        <TbAlert testId="tb-slip-note" code="INVALID">
-          {t("slip.err.INVALID")}
+        <TbAlert testId="tb-slip-note" code={bad}>
+          {t(`slip.err.${bad}`)}
         </TbAlert>
       ) : null}
       <label className={`relative flex items-center gap-3 rounded-2xl border-[1.5px] border-dashed border-[color:color-mix(in_srgb,var(--color-muted)_65%,white)] p-4 text-[color:var(--color-ink-soft)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 ${pending ? "pointer-events-none" : "cursor-pointer"}`}>

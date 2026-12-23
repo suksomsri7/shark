@@ -862,15 +862,15 @@
     "slip": {
       "state": {
         "NONE": "Already paid? Attach your slip",
-        "REJECTED": "The shop didn't accept the slip sent at {time}. Check the picture and attach it again. If you've already paid, don't pay again.",
+        "REJECTED": "The slip sent at {time} wasn't accepted. Check the picture and attach it again. If you've already paid, don't pay again.",
         "WAITING": "The shop is checking your slip",
         "APPROVED": "Slip checked, issuing your tickets",
         "LIMIT": "You've sent 5 slips, which is the limit. If you've paid, contact the shop and quote order {code}.",
         "CLOSED": "This event or session is closed. Please don't pay."
       },
-      "rejectedOff": "The shop didn't accept the slip sent at {time} and no longer takes slips here. If you've paid, contact the shop.",
+      "rejectedOff": "The slip sent at {time} wasn't accepted, and the shop no longer takes slips here. If you've paid, contact the shop.",
       "waitingSent": "Sent {time}. Please don't pay again.",
-      "waitingHint": "Your tickets will appear on this page once it's approved.",
+      "waitingHint": "The result will appear on this page.",
       "approvedHint": "This usually takes under a minute. If no tickets appear, for example because the amount was short or the event was cancelled, contact the shop.",
       "existing": "A slip is already being checked. The picture you just sent was not kept.",
       "seatUntil": "Your seats are held until {time}",
@@ -889,10 +889,14 @@
       "closedBody": "Attach your slip for the shop to check, then contact the shop.",
       "cancelled": "This order was cancelled.",
       "received": "The shop has the slip you sent at {time}. Contact the shop about your tickets or a refund.",
+      "failed": "The slip sent at {time} wasn't accepted.",
+      "notReceived": "The shop didn't receive the slip you just sent. If you've paid, contact the shop.",
       "err": {
         "INVALID": "We couldn't open that picture. Use a JPG, PNG or WEBP up to 5 MB.",
         "BUSY": "The shop hasn't received your slip. Try sending it again.",
-        "UNAVAILABLE": "The shop no longer takes slips here. If you've paid, contact the shop."
+        "UNAVAILABLE": "The shop no longer takes slips here. If you've paid, contact the shop.",
+        "RATE_LIMITED": "Too many slips sent. Try again in about an hour. If you've already paid, contact the shop.",
+        "UNCONFIRMED": "We couldn't confirm that the shop received your slip. Reconnect and wait a moment, or send it again."
       }
     },
     "err": {

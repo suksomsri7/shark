@@ -9,7 +9,7 @@ import { TbAutoSubmit, TbTimer } from "@/components/ticket-buy/TbClient";
 import { TbError, TbShell, TB_BTN, TB_CARD, TB_CTA } from "@/components/ticket-buy/TbShell";
 import { bahtFull, bahtShort, nameIn, tbT, whenText, type TbT } from "@/components/ticket-buy/tb-i18n";
 import { confirmTicketAction, releaseTicketAction, syncCheckoutAction } from "../actions";
-import { buyInput, buyLocale, isTicketBuyErrorCode, lastOrder, ticketBase } from "../_buy/req";
+import { buyInput, buyLocale, isSlipErrorCode, isTicketBuyErrorCode, lastOrder, ticketBase } from "../_buy/req";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -46,7 +46,7 @@ export default async function TicketCheckoutPage(props: Props) {
   const shell = { locale, shopName: shop.ok ? shop.shop.name : null, homeHref: `${base}?lang=${locale}`, langHrefs: { th: self("th"), en: self("en") }, title: t("checkout.title") };
   const carry = { lang: locale, ...(e ? { e } : {}) };
   const release = releaseTicketAction.bind(null, tenantSlug, unitSlug);
-  const qErr = isTicketBuyErrorCode(one(sp.err)) ? one(sp.err) : null;
+  const qErr = isTicketBuyErrorCode(one(sp.err)) && !isSlipErrorCode(one(sp.err)) ? one(sp.err) : null;
 
   // ── hold นี้เป็นออเดอร์แล้ว ⇒ ตั้งคุกกี้ผ่าน action แล้วไปหน้าออเดอร์ ──
   if (r.ok && "orderCode" in r) {

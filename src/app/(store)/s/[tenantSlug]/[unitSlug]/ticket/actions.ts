@@ -5,8 +5,9 @@
 // 🔴 ปล่อยที่ / ยกเลิก / ลบออเดอร์จากเครื่อง = server action (POST) เท่านั้น — ไม่มีผลข้างเคียงใน GET (§4.1)
 // อาร์กิวเมนต์ที่ผูกด้วย bind มาจาก URL ของหน้า — ผู้ใช้แก้ได้ · platform ตรวจทุกตัว
 import { notFound, redirect } from "next/navigation";
-import { cancelTicketOrder, confirmTicketHold, loadTicketCheckout, loadTicketOrder, releaseTicketHold, startTicketHold, submitTicketSlip } from "@/lib/platform/ticket-buy";
+import { cancelTicketOrder, confirmTicketHold, loadTicketCheckout, loadTicketOrder, loadTicketSlip, releaseTicketHold, startTicketHold, submitTicketSlip } from "@/lib/platform/ticket-buy";
 import { applyCookies, buyInput, forgetDevice, noteHoldSession, noteOrder, isTicketBuyErrorCode as isCode, orderSig, ticketBase } from "./_buy/req";
+import { slipMark } from "@/components/ticket-buy/tb-slip";
 
 const REF_RE = /^[A-Za-z0-9_-]{22}$/;
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -110,6 +111,7 @@ export async function cancelOrderTicketAction(tenantSlug: unknown, unitSlug: unk
 
 /**
  * ลูกค้าส่งสลิปค่าตั๋ว (K1.3 b2b) ⇒ หน้าออเดอร์เดิม · `serr` = คำอธิบายผลเท่านั้น (รหัส · EXISTING = คำตอบมาจากใบเดิม รูปนี้ไม่ถูกเก็บ)
+ *   `sat` = เวลาของสลิปล่าสุดที่คำอธิบายนั้นพูดถึง (r1 M2) ⇒ จอเลิกแสดงเมื่อมีใบใหม่กว่า: EXISTING ใบที่ตอบ · SLIP_CONTACT_SHOP ใบที่เพิ่งไม่ผ่าน (อ่านใหม่) · อื่น ๆ ใบที่จอเห็นก่อนกดส่ง (ช่อง seen)
  * 🔴 ค่าช่องไฟล์ส่งตรงให้ platform (นับถังกันยิงก่อนอ่านไฟล์) · ไม่มีอาร์กิวเมนต์ที่สอง · จอไม่เชื่อผลนี้ — หน้าออเดอร์อ่านออเดอร์ + สถานะสลิปใหม่ทุกครั้ง
  */
 export async function sendSlipAction(tenantSlug: unknown, unitSlug: unknown, code: unknown, data: unknown): Promise<void> {
@@ -118,7 +120,15 @@ export async function sendSlipAction(tenantSlug: unknown, unitSlug: unknown, cod
   if (!CODE_RE.test(c)) notFound();
   const r = await submitTicketSlip({ ...(await buyInput(t, u)), code: c, file: data instanceof FormData ? data.get("slip") : null });
   await applyCookies(r.setCookies);
-  redirect(`${ticketBase(t, u)}/order/${encodeURIComponent(c)}${qs([!r.ok ? `serr=${r.code}` : r.existing ? "serr=EXISTING" : null, langQ(formOf(data).lang ?? "")])}`);
+  const f = formOf(data);
+  let mark = /^\d{1,16}$/.test(f.seen ?? "") ? f.seen : "0";
+  if (r.ok) mark = slipMark(r.slip);
+  else if (r.code === "SLIP_CONTACT_SHOP") {
+    const now = await loadTicketSlip({ ...(await buyInput(t, u)), code: c });
+    mark = slipMark(now.ok ? now.slip : null);
+  }
+  const serr = !r.ok ? r.code : r.existing ? "EXISTING" : null;
+  redirect(`${ticketBase(t, u)}/order/${encodeURIComponent(c)}${qs([serr && `serr=${serr}`, serr && mark !== "0" && `sat=${mark}`, langQ(f.lang ?? "")])}`);
 }
 
 /** ลบออเดอร์ออกจากเครื่องนี้ (ล้าง tk_ord tk_hold tk_dev tk_last · ไม่ยกเลิกออเดอร์ · §4.1) ⇒ รายการงาน */

@@ -11,10 +11,10 @@ import { SLIP_ACCEPT_TYPES, SLIP_MAX_BYTES } from "@/lib/payment/slip-shared";
 import { TbPoll, TbTimer } from "@/components/ticket-buy/TbClient";
 import { TbAlert, TbError, TbShell, TB_BTN, TB_CARD } from "@/components/ticket-buy/TbShell";
 import { TbSlipForm } from "@/components/ticket-buy/TbSlipForm";
-import { slipLive, slipNote, slipState } from "@/components/ticket-buy/tb-slip";
+import { slipLive, slipMark, slipNote, slipState } from "@/components/ticket-buy/tb-slip";
 import { bahtFull, bahtShort, nameIn, tbT, timeText, whenText, type TbT } from "@/components/ticket-buy/tb-i18n";
 import { cancelOrderTicketAction, forgetOrdersAction, pollOrderAction, sendSlipAction } from "../../actions";
-import { buyInput, buyLocale, isTicketBuyErrorCode, orderSig, ticketBase } from "../../_buy/req";
+import { buyInput, buyLocale, isSlipErrorCode, isTicketBuyErrorCode, orderSig, ticketBase } from "../../_buy/req";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -81,9 +81,8 @@ export default async function TicketOrderPage(props: Props) {
   const canSubmit = !live && !!slipRead?.ok && slipRead.canSubmit;
   const state = pending ? slipState(slip, slipRead, pay && !pay.ok ? pay.code : null) : null;
   const serr = one(sp.serr);
-  const note = pending ? slipNote(serr, state, slip, slipRead) : null;
-  const errIn = isTicketBuyErrorCode(one(sp.err)) ? one(sp.err) : null;
-  const qErr = errIn === "SLIP_PENDING" ? null : errIn; // SLIP_PENDING แสดงในส่วนสลิป เฉพาะตอนยังมีสลิปรอ
+  const note = pending ? slipNote(serr, one(sp.sat), state, slip, slipRead) : null;
+  const qErr = isTicketBuyErrorCode(one(sp.err)) && !isSlipErrorCode(one(sp.err)) ? one(sp.err) : null; // SLIP_PENDING แสดงในส่วนสลิป เฉพาะตอนยังมีสลิปรอ
   const at = slip ? timeText(slip.at, o.serverNow, locale) : "";
   const carry = { lang: locale };
   // QR โหลดไม่ได้ชั่วคราว ⇒ ลายเซ็นไม่ตรงกับสถานะจริง ⇒ ตัวตรวจรอบถัดไปรีเฟรชหน้าให้ QR กลับมาเอง
@@ -126,7 +125,7 @@ export default async function TicketOrderPage(props: Props) {
       action={sendSlipAction.bind(null, tenantSlug, unitSlug, code)}
       accept={SLIP_ACCEPT_TYPES.join(",")}
       maxBytes={SLIP_MAX_BYTES}
-      busyHref={`${self(locale)}&serr=BUSY`}
+      seen={slipMark(slip)}
       left={slip && slipRead?.ok ? slipRead.remaining : null}
       showUse={state !== "CLOSED"}
     />
@@ -176,7 +175,7 @@ export default async function TicketOrderPage(props: Props) {
           {t("slip.seatUntil", { time: timeText(o.holdExpiresAt, o.serverNow, locale) })}
         </p>
       ) : null}
-      {errIn === "SLIP_PENDING" ? (
+      {one(sp.err) === "SLIP_PENDING" ? (
         <TbAlert testId="tb-error" code="SLIP_PENDING">
           {t("err.SLIP_PENDING")}
         </TbAlert>
@@ -254,6 +253,8 @@ export default async function TicketOrderPage(props: Props) {
             <section data-testid="tb-cancelled" data-reason={o.cancelReason ?? ""} data-slip={received ? "received" : undefined} role="status" className={`flex flex-col gap-3 ${TB_CARD}`}>
               <p className="text-base">{received && o.cancelReason !== "EVENT_CANCELLED" ? t("slip.cancelled") : t(`order.cancelled.${o.cancelReason ?? "SHOP"}`) || t("order.cancelled.SHOP")}</p>
               {received ? <p className="text-base font-semibold">{t("slip.received", { time: at })}</p> : null}
+              {o.slip && !received ? <p className="text-base">{t("slip.failed", { time: at })}</p> : null}
+              {serr === "STATE_CHANGED" && !received ? <p data-testid="tb-slip-notreceived" className="text-base font-semibold">{t("slip.notReceived")}</p> : null}
               <a href={`${base}?lang=${locale}`} className="text-sm font-semibold underline">
                 {t("order.buyMore")}
               </a>
