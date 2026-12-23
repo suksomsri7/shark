@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/core/db";
 import { requireTenant } from "@/lib/core/context";
-import { canAny } from "@/lib/core/page-access";
+import { canAny, membershipCtx } from "@/lib/core/page-access";
 import { listCoupons } from "./service";
 import { toggleCouponAction } from "./actions";
 import { CreateCouponForm, CouponTester } from "./forms";
@@ -47,10 +47,15 @@ export async function CouponContent({
   ]);
   const unitName = new Map(units.map((u) => [u.id, u.name]));
   // A one-person code (`perMemberCode`) is that customer's own entitlement — whoever reads it can spend it.
-  // Only people who may create coupons see the code text (the AI tool `coupon_list` hides the same rows); everybody else
-  // gets the row with the code masked, so a holder of `coupon.coupon.toggle` can still switch it on/off.
+  // The code text is shown to people who may create coupons (`coupon.coupon.create`) or who manage the member system's
+  // promotions (`member.promo.manage`) — the latter decided by the same decider the AI tools use for a person
+  // (`canSeePersonalCodes` in ai/tools-coupon.ts → `membershipCan`, module member). Everybody else gets the row with the
+  // code masked, so a holder of `coupon.coupon.toggle` can still switch it on/off.
   const auth = await requireTenant();
-  const canSeePersonalCodes = canAny(auth.active, "coupon", ["coupon.coupon.create"]);
+  const { membershipCan } = await import("@/lib/ai/tool-access"); // lazy, same as calendar/links.ts
+  const canSeePersonalCodes =
+    canAny(auth.active, "coupon", ["coupon.coupon.create"]) ||
+    membershipCan(membershipCtx(auth.active), { module: "member", action: "member.promo.manage" }, auth.user.id);
 
   return (
     <Section title={`คูปอง (${coupons.length})`}>
