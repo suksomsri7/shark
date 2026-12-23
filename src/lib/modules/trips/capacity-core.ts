@@ -72,6 +72,11 @@ export type HoldDurations = {
   agentHoldMinutes?: number; // A16 agency.hold.duration — AGENT_HOLD / PAYMENT ของเอเจนซี่ (A1.x)
   agentRequestHours?: number; // A19 agency.quota.requestResponseHours — AGENT_REQUEST (A1.x)
   supplierHours?: number; // trips.supplier.respondHours (+ shopDecisionHours) — SUPPLIER_REQUEST
+  // TRIPS S1.2a2a ▸ X23 แยกตัว (supplierWindowOf · supplierPayUntilOf) — supplierHours ข้างบนคงไว้ให้ holdExpiresAt ◂
+  supplierRespondHours?: number;
+  supplierDecisionHours?: number;
+  supplierAutoCancel?: boolean;
+  supplierPayHours?: number;
 };
 const positive = (n: number | undefined): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
 
@@ -95,6 +100,39 @@ export function holdExpiresAt(purpose: string, d: HoldDurations, now: Date): Dat
       return null;
   }
 }
+
+// ───────────────────────── TRIPS S1.2a2a ▸ เวลาของคำขอไปผู้ให้บริการ (ใบ S1.2 §2.3 · NQ3) — ที่เดียวที่คิด ─────────────────────────
+/** ลูกค้าเว็บ: ผู้ให้บริการตอบ/ร้านตัดสินได้ถึงกี่นาทีก่อนออก (เหลือเวลาให้ลูกค้าจ่าย) · รับคำขอเมื่อเหลืออย่างน้อยกี่นาที */
+export const SUPPLIER_PUBLIC_TAIL_MINUTES = 60;
+export const SUPPLIER_PUBLIC_MIN_LEAD_MINUTES = 120;
+const hoursOk = (n: number): boolean => Number.isSafeInteger(n) && n > 0;
+/**
+ * respondBy = ผู้ให้บริการตอบได้ถึง · holdUntil = ที่ถือหมด (รวมช่วงร้านตัดสินแทน · autoCancel ⇒ ไม่มีช่วงนั้น) · หนีบด้วยเวลาออก (เว็บ: ก่อนออก 60 นาที)
+ * null = รับคำขอไม่ได้: เว็บเหลือ < 120 นาที · รอบเริ่มแล้ว · ค่าตั้ง/เวลาเสีย
+ */
+export function supplierWindowOf(i: { public: boolean; now: Date; startsAt: Date; respondHours: number; decisionHours: number; autoCancel: boolean }): { respondBy: Date; holdUntil: Date } | null {
+  const now = i.now.getTime();
+  const start = i.startsAt.getTime();
+  if (!Number.isFinite(now) || !Number.isFinite(start) || !hoursOk(i.respondHours) || !hoursOk(i.decisionHours)) return null;
+  if (i.public && start - now < SUPPLIER_PUBLIC_MIN_LEAD_MINUTES * MS_PER_MINUTE) return null;
+  const latest = i.public ? start - SUPPLIER_PUBLIC_TAIL_MINUTES * MS_PER_MINUTE : start;
+  if (latest <= now) return null;
+  const respondBy = Math.min(now + i.respondHours * MS_PER_HOUR, latest);
+  const holdUntil = i.autoCancel ? respondBy : Math.min(respondBy + i.decisionHours * MS_PER_HOUR, latest);
+  return { respondBy: new Date(respondBy), holdUntil: new Date(holdUntil) };
+}
+/** supplierWindowOf จากค่าตั้งของรอบ (ค่าตั้งขาด ⇒ null) */
+export function supplierWindowFor(d: HoldDurations, i: { public: boolean; now: Date; startsAt: Date }): { respondBy: Date; holdUntil: Date } | null {
+  return supplierWindowOf({ ...i, respondHours: d.supplierRespondHours ?? 0, decisionHours: d.supplierDecisionHours ?? 0, autoCancel: d.supplierAutoCancel === true });
+}
+/** เวลาจ่ายหลังผู้ให้บริการยืนยัน (ผู้ใช้จริง = a2b) · รอบเริ่มแล้ว/ค่าเสีย ⇒ null */
+export function supplierPayUntilOf(i: { now: Date; startsAt: Date; payHours: number }): Date | null {
+  const now = i.now.getTime();
+  const start = i.startsAt.getTime();
+  if (!Number.isFinite(now) || !Number.isFinite(start) || !hoursOk(i.payHours) || start <= now) return null;
+  return new Date(Math.min(now + i.payHours * MS_PER_HOUR, start));
+}
+// ◂ TRIPS S1.2a2a
 
 // ───────────────────────── ลำดับล็อกเฟส 1 (CC §D.5) ─────────────────────────
 const LAYER_ORDER: Readonly<Record<string, number>> = { "1a": 0, "1b": 1, "1c": 2 };

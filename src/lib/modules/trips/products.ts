@@ -1544,6 +1544,8 @@ export async function setExtraActive(ctx: Ctx, input: unknown): Res<{ id: string
 
 // ═══════════════ ด่าน "ขายได้" ภายในธุรกรรม (r2 · ให้ T0.3/T0.5 เรียกก่อนสร้างกฎรอบ/รอบ/ราคา) ═══════════════
 export type ProductSellableCode = "NOT_FOUND" | "PRODUCT_ARCHIVED" | "OPTION_INACTIVE" | "SUPPLIER_NOT_WIRED";
+/** TRIPS S1.2a2a ▸ สินค้าผู้ให้บริการที่ธงขายเปิดได้: เดย์ทริปสกุลบาทเท่านั้น (Q9) ◂ */
+export const supplierSaleKindOk = (p: { productType: string; currency: string }): boolean => p.productType === "TOUR" && p.currency === "THB";
 /** สินค้าไม่พร้อมให้ผูกรอบ/ราคาใหม่ — `code` = รหัสใน TRIP_PRODUCT_ERROR_CODES · ข้อความไทย */
 export class TripProductNotSellableError extends Error {
   readonly code: ProductSellableCode;
@@ -1560,21 +1562,23 @@ export class TripProductNotSellableError extends Error {
  * 🔴 tx ใดก็ได้ (prisma.$transaction หรือ tenantDb().$transaction) — SQL ใส่ tenantId/unitId เอง
  * TRIPS S1.1a1 ▸ `opts.forSale` = ผู้เรียกเป็นทางขาย/ถือที่ (booking.ts lockProductsInTx · capacity.ts productGateInTx · late-payment.ts sellableOf)
  *   ⇒ สินค้าของผู้ให้บริการ throw SUPPLIER_NOT_WIRED (Q1 · OQ281 กันทุกช่องทางจน S1.2 — S1.2 ถอด) · ผู้เรียกที่ไม่ใช่ทางขาย (สร้างรอบ/ตั้งราคา) ห้ามส่ง ◂
+ * TRIPS S1.2a2a ▸ `opts.supplierSale` = ผลตัดสินธงขายของเซิร์ฟเวอร์ (trips/supplier-sale.ts) ⇒ ผ่านเฉพาะเดย์ทริป (TOUR) สกุลบาท · ค่าอื่นทั้งหมดยังปิด ·
+ *   คืนผู้ขายที่อ่านใต้ล็อก (sourceKind · supplierId) ให้ผู้เรียกเทียบกับตอนเตรียม ◂
  */
 export async function assertProductSellableInTx(
   tx: Prisma.TransactionClient,
   ref: { tenantId: string; unitId: string; productId: string; optionId?: string | null },
-  opts?: { forSale?: true },
-): Promise<{ id: string; status: "DRAFT" | "ACTIVE"; currency: string; productType: ProductType }> {
-  const rows = await tx.$queryRaw<(LockedProduct & { sourceKind: string })[]>`
-    SELECT id, status, currency, "productType", "sourceKind" FROM "TripProduct"
+  opts?: { forSale?: true; supplierSale?: boolean },
+): Promise<{ id: string; status: "DRAFT" | "ACTIVE"; currency: string; productType: ProductType; sourceKind: string; supplierId: string | null }> {
+  const rows = await tx.$queryRaw<(LockedProduct & { sourceKind: string; supplierId: string | null })[]>`
+    SELECT id, status, currency, "productType", "sourceKind", "supplierId" FROM "TripProduct"
     WHERE id = ${ref.productId} AND "tenantId" = ${ref.tenantId} AND "unitId" = ${ref.unitId}
     FOR SHARE`;
   const p = rows[0];
   if (!p) throw new TripProductNotSellableError("NOT_FOUND");
   const status = p.status === "DRAFT" ? "DRAFT" : p.status === "ACTIVE" ? "ACTIVE" : null;
   if (status === null) throw new TripProductNotSellableError("PRODUCT_ARCHIVED");
-  if (opts?.forSale && p.sourceKind === "SUPPLIER") throw new TripProductNotSellableError("SUPPLIER_NOT_WIRED"); // S1.2 ถอด
+  if (opts?.forSale && p.sourceKind === "SUPPLIER" && !(opts.supplierSale === true && supplierSaleKindOk(p))) throw new TripProductNotSellableError("SUPPLIER_NOT_WIRED");
   if (ref.optionId !== null && ref.optionId !== undefined) {
     // r3 (มติผู้คุม T0.3 r2 ข้อ A) ▸ ตรวจทุกครั้งที่ส่ง optionId มา — สตริงว่าง = ไม่มีตัวเลือกนี้ (NOT_FOUND) ไม่ใช่ "ไม่ส่ง" ◂
     if (!ref.optionId) throw new TripProductNotSellableError("NOT_FOUND");
@@ -1584,5 +1588,5 @@ export async function assertProductSellableInTx(
     if (!opt[0]) throw new TripProductNotSellableError("NOT_FOUND");
     if (!opt[0].active) throw new TripProductNotSellableError("OPTION_INACTIVE");
   }
-  return { id: p.id, status, currency: p.currency, productType: p.productType as ProductType };
+  return { id: p.id, status, currency: p.currency, productType: p.productType as ProductType, sourceKind: p.sourceKind, supplierId: p.supplierId };
 }

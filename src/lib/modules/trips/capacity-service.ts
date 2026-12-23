@@ -86,10 +86,11 @@ const K = {
   SR: "trips.supplier.respondHours",
   SD: "trips.supplier.shopDecisionHours",
   SA: "trips.supplier.autoCancelOnTimeout",
+  SP: "trips.supplier.payHours", // TRIPS S1.2a2a ◂
   T31: "trips.pax.cabinSharing", // TRIPS L1.4a2 ▸ กติกาแชร์เคบิน (U_V_D) ◂
   SBS: "trips.pax.cabinShareBySex", // TRIPS L1.4a2 ▸ สวิตช์ ⚖️ จับคู่เพศ (U_V_D · ค่าเริ่มปิด) ◂
 } as const;
-const DEP_KEYS = [K.T5, K.T6, K.T9, K.X2, K.X6, K.X31, K.SR, K.SD, K.SA, K.T31, K.SBS];
+const DEP_KEYS = [K.T5, K.T6, K.T9, K.X2, K.X6, K.X31, K.SR, K.SD, K.SA, K.SP, K.T31, K.SBS];
 const T31S = z.enum(["SAME_GENDER", "ANY", "SHOP_CONFIRM"]);
 const PCT_1_100 = z.number().int().min(1).max(100);
 const INT = z.number().int().min(0);
@@ -114,11 +115,17 @@ const settingsInvalid = (e: CapacitySettingsInvalid): Failure => sellFail("VALID
 
 type Resolved = Record<string, { value: unknown } | undefined>;
 function departurePolicyFrom(d: { id: string; productId: string; vesselId?: string | null }, r: Resolved): DeparturePolicy {
+  // TRIPS S1.2a2a ▸ X23 แยกตัว (คง supplierHours = ผลรวมเดิม) ◂
+  const respond = settingOf(POS, K.SR, r[K.SR]?.value), decision = settingOf(POS, K.SD, r[K.SD]?.value), auto = settingOf(z.boolean(), K.SA, r[K.SA]?.value);
   const durations: HoldDurations = {
     holdMinutes: settingOf(POS, K.T5, r[K.T5]?.value),
     waitlistHoldMinutes: settingOf(POS, K.T9, r[K.T9]?.value),
     shopConfirmHours: settingOf(POS, K.X2, r[K.X2]?.value),
-    supplierHours: settingOf(POS, K.SR, r[K.SR]?.value) + (settingOf(z.boolean(), K.SA, r[K.SA]?.value) ? 0 : settingOf(POS, K.SD, r[K.SD]?.value)),
+    supplierHours: respond + (auto ? 0 : decision),
+    supplierRespondHours: respond,
+    supplierDecisionHours: decision,
+    supplierAutoCancel: auto,
+    supplierPayHours: settingOf(POS, K.SP, r[K.SP]?.value),
   };
   return { departureId: d.id, productId: d.productId, t6: settingOf(T6S, K.T6, r[K.T6]?.value) as T6Value, durations, showLeftAtOrBelow: settingOf(INT, K.X6, r[K.X6]?.value),
     unpaidHoldMaxPct: settingOf(PCT_1_100, K.X31, r[K.X31]?.value),

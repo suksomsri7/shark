@@ -42,6 +42,7 @@ import {
   publicLeftOf,
   sortCapacityRows,
   splitAgentQty,
+  supplierWindowFor,
   waitlistCapKey,
   waitlistOfferIdemKey,
   type HoldDurations,
@@ -50,6 +51,7 @@ import {
 import { cutoffsFor, normalizeTimezone, saleBlockReason, type SaleBlockReason, type T6Value } from "./departures-core";
 import { departureGuaranteedAtAfterCountersSql, departureStatusAfterCountersSql } from "./departures";
 import { TripProductNotSellableError, assertProductSellableInTx } from "./products";
+import { supplierSaleAllows } from "./supplier-sale"; // TRIPS S1.2a2a ◂
 import { berthChannelOpen, berthLineChannelOpen, type BerthMode } from "./liveaboard/berths"; // TRIPS L1.5a1a ▸ ตัวตัดสินช่องทางตัวเดียว (ฟังก์ชันล้วน · ไม่มีคำสั่ง) ◂
 import { convertAllotTx, lockAllotsOfHoldsTx, releaseHeldSeatsTx, settleRequestsTx } from "./quota"; // TRIPS A1.4a1 ▸ ฝั่งโควตาของปล่อย/กวาด/แปลง (§1.7 · Q-9) ◂
 import { agentGateTx, agentStopSellsTx, allotLeftOf, holdFromAllotTx, insertAgentRequestTx, lockAllotOfAgent, requestIdOfHoldTx } from "./quota"; // TRIPS A1.4a2 ▸ ผู้กระทำ AGENT ◂
@@ -110,6 +112,8 @@ export const REASON_TH: Record<string, string> = {
   // TRIPS S1.1c ▸ m2: เหตุของด่านกันขายสินค้าผู้ให้บริการ (แนบเฉพาะผู้เรียก STAFF · S1.2 ถอด) ◂
   SUPPLIER_NOT_WIRED: "สินค้าของผู้ให้บริการยังขายไม่ได้จนกว่าระบบส่งคำขอจองจะพร้อม",
   // TRIPS S1.2a2a ▸ การจองที่มีคำขอไปผู้ให้บริการ ◂
+  PRODUCT_SOURCE_CHANGED: "ผู้ขายของสินค้านี้เพิ่งเปลี่ยน — โหลดหน้าใหม่แล้วทำรายการอีกครั้ง",
+  SUPPLIER_TOO_LATE: "ใกล้เวลาออกเดินทางเกินกว่าจะรอผู้ให้บริการยืนยัน — ติดต่อร้านโดยตรง",
   SUPPLIER_CHANGE_NOT_READY: "การจองนี้ส่งคำขอไปผู้ให้บริการแล้ว ยังแก้จำนวนหรือเลื่อนวันไม่ได้ — ยกเลิกแล้วจองใหม่แทน",
   // TRIPS L1.3a1 ▸ ด่านโหมดเตียง (มติ M5) ◂
   BERTH_MODE: "ทริปนี้ขายเป็นเตียงตามผังเรือ ยังจองแบบนับที่นั่งไม่ได้",
@@ -1016,10 +1020,11 @@ const publicRule = (c: Ctx) => isPublic(c) || c.actor.kind === "AGENT";
  * สินค้า FOR SHARE (หลังชั้น 0 ก่อน 1a) · สาธารณะ: เฉพาะสินค้า ACTIVE + ตัวเลือกเปิด (อื่น ⇒ NOT_FOUND ข้อความเดียวกับไม่มีจริง)
  * พนักงาน/ระบบ: DRAFT ได้ · ARCHIVED/ตัวเลือกปิด ⇒ SLOT_CLOSED (ไม่มีใครถือบนสินค้า ARCHIVED ได้)
  */
-async function productGateInTx(tx: Tx, g: Gate, c: Ctx, d: { productId: string; optionId: string | null }): Promise<void> {
+async function productGateInTx(tx: Tx, g: Gate, c: Ctx, d: { productId: string; optionId: string | null }, supplierSale = false): Promise<{ supplier: boolean }> {
   try {
-    const p = await assertProductSellableInTx(tx, { tenantId: g.tenantId, unitId: g.unitId, productId: d.productId, optionId: d.optionId }, { forSale: true }); // S1.1a1 ทางถือที่
+    const p = await assertProductSellableInTx(tx, { tenantId: g.tenantId, unitId: g.unitId, productId: d.productId, optionId: d.optionId }, { forSale: true, supplierSale }); // S1.1a1 ทางถือที่ · S1.2a2a ธงเฉพาะเส้นตะกร้า
     if (publicRule(c) && p.status !== "ACTIVE") throw new CapacityAbort("NOT_FOUND");
+    return { supplier: p.sourceKind === "SUPPLIER" };
   } catch (e) {
     if (e instanceof TripProductNotSellableError) throw new CapacityAbort(publicRule(c) || e.code === "NOT_FOUND" ? "NOT_FOUND" : "SLOT_CLOSED", supplierGateDetails(c, e.code));
     throw e;
@@ -1037,6 +1042,8 @@ type Phase1 = {
   dupCheck?: () => Promise<HoldRow | null>;
   /** T0.4d D4: ที่นั่งของตะกร้าเดียวกันบนรอบนี้ที่ก้อนก่อนหน้าใน tx นี้กันไว้แล้ว (ยังไม่มีแถว hold) — นับเข้าเพดาน PUBLIC */
   prior?: number;
+  /** TRIPS S1.2a2a ▸ ผลตัดสินธงขายสินค้าผู้ให้บริการ (เส้นตะกร้าเท่านั้น) ◂ */
+  supplierSale?: boolean;
 };
 /**
  * ชั้น 0 (BLOCK) → สินค้า FOR SHARE → [TRY ชั้น 0] → นับเพดาน → 1a ล็อกรอบ → ตรวจปิดรับ/หยุดขาย/สถานะของ ctx.channel + ที่ว่าง → D.1(1)
@@ -1049,7 +1056,7 @@ async function phase1HoldInTx(tx: Tx, g: Gate, c: Ctx, a: Phase1): Promise<{ dep
   }
   const d0 = await readDepartureTx(tx, g, a.departureId);
   if (!d0) throw new CapacityAbort("NOT_FOUND");
-  await productGateInTx(tx, g, c, d0);
+  const { supplier } = await productGateInTx(tx, g, c, d0, a.supplierSale === true);
   if (a.cap) {
     if (a.cap.lock === "TRY" && !(await tryLockCap(tx, a.cap.hash))) throw new CapacityAbort("BUSY");
     const n = await countCap(tx, g.tenantId, a.cap.hash, c.clock);
@@ -1063,8 +1070,10 @@ async function phase1HoldInTx(tx: Tx, g: Gate, c: Ctx, a: Phase1): Promise<{ dep
   }
   const b = blockOf(d, a.policy, g.tz, c.channel, c.clock.now, false);
   if (b) throw blockAbort(d, b);
+  // TRIPS S1.2a2a ▸ สินค้าผู้ให้บริการ: เวลาเหลือไม่พอให้ถามผู้ให้บริการ ⇒ ปฏิเสธตั้งแต่ถือ (ตรวจซ้ำตอนยืนยัน) ◂
+  if (supplier && !supplierWindowFor(a.policy.durations, { public: isPublic(c), now: c.clock.now, startsAt: new Date(d.startsAt) })) throw new CapacityAbort("CUTOFF_PASSED", { reason: "SUPPLIER_TOO_LATE" });
   if (publicLeftOf(d) < a.qty) throw await soldOutOrBerth(tx, g, d); // L1.3a1 M5
-  if (isPublic(c)) await assertPublicShareInTx(tx, g, c, d, a.qty, a.policy, a.prior ?? 0);
+  if (isPublic(c)) await assertPublicShareInTx(tx, g, c, d, a.qty, a.policy, a.prior ?? 0, supplier);
   return { dep: d, counters: await holdSeatsSql(tx, g, d.id, a.qty, c.clock) };
 }
 
@@ -1072,16 +1081,19 @@ async function phase1HoldInTx(tx: Tx, g: Gate, c: Ctx, a: Phase1): Promise<{ dep
  * T0.4c เพดานที่ถือไม่จ่ายของผู้กระทำ PUBLIC ต่อรอบ (X31) — เรียกใต้ล็อก 1a ของรอบนี้เท่านั้น (SELECT ไม่ล็อก · ทุกเส้นทางที่ INSERT hold PUBLIC
  * ของรอบถือล็อกแถวรอบอยู่ ⇒ นับ+เพิ่มเป็นลำดับเดียว) · hold ที่นับ: ACTIVE · expiresAt > ctx.now · ผู้กระทำ PUBLIC (คำนำหน้าคีย์กันซ้ำ · T0.4d D3) · PAYMENT|SHOP_CONFIRM
  * เพดาน = ceil(ความจุ × % / 100) · ยังไม่มีที่ถือที่นับ ⇒ ถือได้แม้เกิน (ตะกร้าแรก · Q1) · เกิน ⇒ HOLD_LIMIT reason PUBLIC_UNPAID_SHARE + retryAfterSec (ไม่บอกจำนวน)
+ * TRIPS S1.2a2a ▸ นับที่ถือรอผู้ให้บริการ (SUPPLIER_REQUEST) ด้วย · สินค้าผู้ให้บริการ (`supplier`): ไม่มีข้อยกเว้นตะกร้าแรก (NQ1 — ที่ถืออยู่ได้เป็นวัน คนเดียวปิดทั้งรอบไม่ได้)
+ *   และไม่บอก retryAfterSec (Q3) ◂
  */
-async function assertPublicShareInTx(tx: Tx, g: Gate, c: Ctx, d: DepRow, qty: number, pol: DeparturePolicy, prior: number): Promise<void> {
+async function assertPublicShareInTx(tx: Tx, g: Gate, c: Ctx, d: DepRow, qty: number, pol: DeparturePolicy, prior: number, supplier = false): Promise<void> {
   const rows = await tx.$queryRaw<{ seats: number; first: Date | null }[]>`
     SELECT COALESCE(sum("qtyPublic" + "qtyAllot"), 0)::int AS "seats", min("expiresAt") AS "first" FROM "TripHold"
     WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${d.id} AND "status" = 'ACTIVE' AND "expiresAt" > ${c.clock.iso}::timestamp
-      AND left("idempotencyKey", ${PUBLIC_IDEM_PREFIX.length}) = ${PUBLIC_IDEM_PREFIX} AND "purpose" IN ('PAYMENT', 'SHOP_CONFIRM')`;
+      AND left("idempotencyKey", ${PUBLIC_IDEM_PREFIX.length}) = ${PUBLIC_IDEM_PREFIX} AND "purpose" IN ('PAYMENT', 'SHOP_CONFIRM', 'SUPPLIER_REQUEST')`;
   const seats = rows[0]?.seats ?? 0;
   const first = rows[0]?.first ?? null;
   // ตะกร้าแรก = ยังไม่มีแถวที่นับ (ไม่รวมก้อนของตะกร้านี้เอง · ข้อยกเว้นเดิม) · มีแล้ว ⇒ นับก้อนก่อนหน้าของตะกร้านี้ด้วย (D4)
-  if (seats === 0 || seats + prior + qty <= Math.ceil(((d.capacity - d.reserved) * pol.unpaidHoldMaxPct) / 100)) return; // TRIPS A1.4a1 ▸ ฐาน = ความจุ − โควตา (Q-12) ◂
+  if ((seats === 0 && !supplier) || seats + prior + qty <= Math.ceil(((d.capacity - d.reserved) * pol.unpaidHoldMaxPct) / 100)) return; // TRIPS A1.4a1 ▸ ฐาน = ความจุ − โควตา (Q-12) ◂
+  if (supplier) throw new CapacityAbort("HOLD_LIMIT", { reason: "PUBLIC_UNPAID_SHARE" });
   // มติผู้คุม (PH-8): ไม่บอกลูกค้าให้รอนานกว่าเวลาถือรอชำระของร้าน (T5) — ที่ถือแบบรอร้านยืนยัน (X2) อายุเป็นชั่วโมง ไม่ใช่เวลาที่ควรกลับมาลอง
   const untilFirst = Math.max(1, Math.ceil(((first ? new Date(first).getTime() : c.clock.now.getTime()) - c.clock.now.getTime()) / 1000));
   const retryAfterSec = pol.durations.holdMinutes ? Math.min(untilFirst, pol.durations.holdMinutes * 60) : untilFirst;
@@ -1848,7 +1860,9 @@ const ROW = z.object({ layer: z.enum(["1a", "1b", "1c"]), table: z.string().min(
  * intent ของ trips: ReserveIntent + capKey ของตะกร้า (บังคับเมื่อผู้กระทำสาธารณะ — เพดานถือ) + policies (ผล loadCapacityPolicies — ส่งผ่านเรียก Sellable
  * 4 อาร์กิวเมนต์ได้แน่นอน ไม่พึ่งแคช · r3 N1)
  */
-export type TripReserveIntent = ReserveIntent & { capKey?: string; policies?: CapacityPolicies; prior?: number };
+export type TripReserveIntent = ReserveIntent & { capKey?: string; policies?: CapacityPolicies; prior?: number; supplierSale?: unknown };
+/** TRIPS S1.2a2a ▸ ธงขายสินค้าผู้ให้บริการจาก intent ดิบ — ต้องเป็นตัว object ที่ลงทะเบียน (true/รูปธงธรรมดา = ปิด) ◂ */
+const intentSupplierSale = (intent: unknown, c: Ctx): boolean => intent !== null && typeof intent === "object" && supplierSaleAllows((intent as { supplierSale?: unknown }).supplierSale, c);
 function intentPolicies(intent: unknown): CapacityPolicies | undefined {
   const p = intent !== null && typeof intent === "object" ? (intent as { policies?: unknown }).policies : undefined;
   if (p === undefined) return undefined;
@@ -1895,7 +1909,7 @@ export async function reserveInTx(tx: unknown, ctx: unknown, rows: unknown, inte
     if (it.op === "HOLD") {
       const policy = requirePolicy(policies, g, r.id);
       const cap = capHash ? { hash: capHash, limit: requireHoldCap(policies, g), lock: "TRY" as const } : undefined;
-      const res = await phase1HoldInTx(t, g, c, { departureId: r.id, qty: it.qtyPublic, policy, cap, prior: it.prior });
+      const res = await phase1HoldInTx(t, g, c, { departureId: r.id, qty: it.qtyPublic, policy, cap, prior: it.prior, supplierSale: intentSupplierSale(intent, c) });
       if ("dup" in res) throw new CapacityAbort("STATE_CONFLICT");
       slotId = res.dep.id;
     } else {
