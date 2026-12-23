@@ -67,13 +67,14 @@ export function canTransitionBooking(from: string, to: string, actorKind: string
   return BOOKING_TRANSITIONS.some((t) => t.from === from && t.to === to && (t.actors as readonly string[]).includes(actorKind));
 }
 
-export type InitialHoldMode = "KEEP" | "SHOP_CONFIRM" | "CONVERT";
-export type InitialStatusInput = { actorKind: string; payMethod: string; confirmMode: string; dueNowSatang: number };
+export type InitialHoldMode = "KEEP" | "SHOP_CONFIRM" | "CONVERT" | "SUPPLIER_REQUEST";
+export type InitialStatusInput = { actorKind: string; payMethod: string; confirmMode: string; dueNowSatang: number; /** S1.2a2a: สินค้าของผู้ให้บริการ */ supplier?: boolean };
 export type InitialStatusResult = { ok: true; status: BookingStatus; hold: InitialHoldMode } | { ok: false; code: SellErrorCode; reason: string };
 
 /**
  * สถานะแรกของการจองตรง (CC §G.0 · ใบสั่ง §3 ข้อ 1–4):
  * 1. AGENT หรือ WALLET/CREDIT ⇒ FORBIDDEN AGENCY_NOT_ENABLED · 2. PAY_LATER ที่ไม่ใช่ STAFF ⇒ VALIDATION PAY_LATER_STAFF_ONLY
+ * 2ก (S1.2a2a). สินค้าของผู้ให้บริการ ⇒ PENDING/SUPPLIER_REQUEST เสมอ ทุกผู้กระทำ (รวม STAFF PAY_LATER) ทุก confirmMode (NQ7 ถามทางเดียว) — ไม่มีเงินก่อนผู้ให้บริการยืนยัน
  * 3. SHOP_CONFIRMS (ไม่ใช่ STAFF) ⇒ PENDING/SHOP_CONFIRM · STAFF PAY_LATER ⇒ CONFIRMED/CONVERT
  * 4. PAY_NOW: ยอดครบกำหนดตอนจอง > 0 ⇒ HOLD/KEEP · = 0 ⇒ CONFIRMED/CONVERT
  */
@@ -82,6 +83,7 @@ export function initialBookingStatus(i: InitialStatusInput): InitialStatusResult
   if (i.actorKind === "AGENT" || i.payMethod === "WALLET" || i.payMethod === "CREDIT") return { ok: false, code: "FORBIDDEN", reason: "AGENCY_NOT_ENABLED" };
   if (i.payMethod !== "PAY_NOW" && i.payMethod !== "PAY_LATER") return { ok: false, code: "VALIDATION", reason: "PAY_METHOD" };
   if (i.payMethod === "PAY_LATER" && !staff) return { ok: false, code: "VALIDATION", reason: "PAY_LATER_STAFF_ONLY" };
+  if (i.supplier === true) return { ok: true, status: "PENDING", hold: "SUPPLIER_REQUEST" };
   if (i.confirmMode === "SHOP_CONFIRMS" && !staff) return { ok: true, status: "PENDING", hold: "SHOP_CONFIRM" };
   if (i.payMethod === "PAY_LATER") return { ok: true, status: "CONFIRMED", hold: "CONVERT" };
   if (Number.isFinite(i.dueNowSatang) && i.dueNowSatang > 0) return { ok: true, status: "HOLD", hold: "KEEP" };
