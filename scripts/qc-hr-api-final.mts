@@ -354,7 +354,7 @@ async function db(): Promise<void> {
   // ── L6 ──
   {
     const CH = await imp("@/lib/oauth/skill-choice");
-    await P.membership.updateMany({ where: { tenantId: TA, userId: U.staff.id }, data: { permissions: { "ai.chat.send": true } } });
+    await P.membership.updateMany({ where: { tenantId: TA, userId: U.staff.id }, data: { permissions: { "ai.chat.send": true, "hr.leave.request": true } } });
     const of = async (id: string) => Object.fromEntries(((await CH.skillChoicesFor(id, TA)).skills as Any[]).filter((s) => s.inHrGroup).map((s) => [s.id, s])) as Record<string, Any>;
     const [st, mg] = [await of(U.staff.id), await of(boss.id)];
     const t = st.hr_time;
@@ -377,7 +377,7 @@ async function db(): Promise<void> {
 
 let crashed = "";
 try { statics(); await db(); } catch (e) { crashed = `${errText(e)} ${e instanceof Error ? (e.stack ?? "").split("\n").slice(1, 6).join(" ") : ""}`; console.log(`💥 ${crashed}`); }
-const lost = C ? await C.sweep() : [];
+const lost: string[] = C ? await (C as Any).sweep() : [];
 const left = [...lost, ...(await D.close())];
 chk("Z1", left.length === 0, "none", left.join(",") || "none");
 process.exitCode = finish({ forced: true, crashed, missing: [] });

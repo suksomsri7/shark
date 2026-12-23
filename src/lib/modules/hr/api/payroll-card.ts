@@ -141,7 +141,7 @@ const PAY_DATE_NO_BOOK_TH = "รอบนี้ไม่ได้ลงบัญ
 function v1YearGap(f: PayrollRunFacts, today: string): string | null {
   const years = [f.periodKey, f.payDate, today].map((d) => d.slice(0, 4));
   if (new Set(years).size === 1) return null;
-  return `ระวังข้ามปีภาษี: งวด ${periodTh(f.periodKey)} · วันจ่ายตามแผน ${dayTh(f.payDate)} (${yearTh(f.payDate)}) · บันทึกจ่ายวันนี้ ${dayTh(today)} (${yearTh(today)}) — เครื่องคิดรุ่นเดิมไม่คำนวณภาษีใหม่ให้ตรงปีที่จ่าย ภาษีคงตามที่คำนวณไว้ ${bahtTh(f.whtSatang)} · ตรวจกับนักบัญชีก่อนยืนยัน`;
+  return `ระวังข้ามปีภาษี: งวด ${f.periodKey} (ปี ${Number(years[0]) + 543}) · วันจ่ายตามแผน ${dayTh(f.payDate)} (${yearTh(f.payDate)}) · บันทึกจ่ายวันนี้ ${dayTh(today)} (${yearTh(today)}) — เครื่องคิดรุ่นเดิมไม่คำนวณภาษีใหม่ให้ตรงปีที่จ่าย ภาษีคงตามที่คำนวณไว้ ${bahtTh(f.whtSatang)} · ตรวจกับนักบัญชีก่อนยืนยัน`;
 }
 export const TAX_YEAR_FIELD = "acknowledgeOtherTaxYear";
 /** บรรทัดเตือน + การรับทราบ — ยังไม่รับทราบ = ไม่ให้เสนอ พร้อมบอกว่าทำไม */

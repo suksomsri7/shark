@@ -158,9 +158,9 @@ const NOTE_CARD = { chars: 1000, lines: 25 } as const;
 /** เนื้อเต็มทีละบรรทัด — เหมือนที่จะเก็บทุกตัว (card.ts typed) · ยาวเกิน = ปฏิเสธ ไม่ตัด */
 function fullText(f: string, label: string, text: unknown): HrCardLine[] {
   const s = String(text ?? "");
-  const rows = s.split(/\r?\n/).filter((r) => r.trim() !== "");
+  const rows = s.trim() ? s.split(/\r?\n/) : []; // บรรทัดว่างก็ขึ้นการ์ด (จะบันทึกตามนั้น)
   if (Array.from(s).length > NOTE_CARD.chars || rows.length > NOTE_CARD.lines) throw hrUnprocessable(`${label}ยาวเกินกว่าจะแสดงบนการ์ดยืนยันได้ครบ (รับได้ไม่เกิน ${NOTE_CARD.chars.toLocaleString("en-US")} ตัวอักษร ${NOTE_CARD.lines} บรรทัด · ส่งมา ${Array.from(s).length} ตัวอักษร ${rows.length} บรรทัด) — ย่อให้สั้นลง หรือบันทึกที่หน้าจอ`);
-  return rows.map((r, n) => line(f, rows.length > 1 ? `${label} (${n + 1}/${rows.length})` : label, typed(r)));
+  return rows.map((r, n) => line(f, rows.length > 1 ? `${label} (${n + 1}/${rows.length})` : label, typed(r) ?? "(บรรทัดว่าง)"));
 }
 const noteCreate = defineHrOp({
   id: "notes.create",
@@ -181,7 +181,7 @@ const noteCreate = defineHrOp({
     basis: employeeBasis((_c, r) => [r.name, r.active]),
     card: (i) => [
       line("kind", "ชนิด", KIND_TH[String(i.kind)] ?? i.kind),
-      ...fullText("title", "หัวข้อ", i.title),
+      textLine("title", "หัวข้อ", i.title),
       ...fullText("body", "เนื้อความ", i.body),
       ...(i.periodLabel === undefined ? [] : [line("periodLabel", "ไตรมาส", i.periodLabel)]),
       ...(i.score === undefined ? [] : [line("score", "คะแนน", `${String(i.score)} จาก 5`)]),

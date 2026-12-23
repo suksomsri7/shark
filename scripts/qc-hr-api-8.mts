@@ -89,8 +89,9 @@ async function adjustments(): Promise<void> {
   await step(x, "ot", a, b, () => go(W.owner, a, "payAdjustments.create", { employeeId: a.emp.E1, period: P1, kind: "OT", hours: 2.5 }), () => file(b, "E1", { kind: "OT", hours: "2.5", note: "" }));
   const ot = await lastAdj(a, { kind: "OT" });
   await step(x, "blind ot", a, b, () => go(W.req, a, "payAdjustments.create", { employeeId: a.emp.E3, period: P1, kind: "OT", hours: 1 }), () => file(b, "E3", { kind: "OT", hours: "1", note: "" }), W.req);
+  // ORACLE-EDIT (HRAPI-FINAL-FIX · L3): the note is saved, so the person who confirms must read it on the card (it used to be left out)
   ck("P1", {
-    twin: x.bad.length === 0, bonus: has(x.cards.bonus, "กอไก่", "โบนัส", `+${bahtOf(123_456)}`, P1, "ครั้งเดียว", "รออนุมัติ") && !x.cards.bonus!.includes(NOTE), deduct: has(x.cards.deduct, "ขอไข่", `-${bahtOf(77_777)}`, "รายการหัก", "หนังสือยินยอม"),
+    twin: x.bad.length === 0, bonus: has(x.cards.bonus, "กอไก่", "โบนัส", `+${bahtOf(123_456)}`, P1, "ครั้งเดียว", "รออนุมัติ") && x.cards.bonus!.includes(NOTE), deduct: has(x.cards.deduct, "ขอไข่", `-${bahtOf(77_777)}`, "รายการหัก", "หนังสือยินยอม"),
     ot: ot.amountSatang > 0 && has(x.cards.ot, `+${bahtOf(ot.amountSatang)}`, "2.5 ชั่วโมง"), blind: !/\d บาท/.test(x.cards["blind ot"] ?? "") && has(x.cards["blind ot"], "คอควาย"),
   }, `${x.bad.join(" || ")} ${x.cards.bonus} ${x.cards.ot} ${x.cards["blind ot"]}`);
 
@@ -214,7 +215,7 @@ async function stock(): Promise<void> {
   ck("K2", {
     twin: y.bad.length === 0, consent: sees.ok && has(sees.card, CONSENT_NO, "หักค่าของ"), draft: n0 !== null && n1 === n0 + 37_035,
     cards: has(y.cards.waiting, "ปิดคำขอที่ยังรออนุมัติ") && has(y.cards.approved, "ยกเลิกรายการที่อนุมัติแล้ว", bahtOf(11_111)) && has(y.cards.draft, "คำนวณรอบร่างใหม่", "ไม่ถูกคืนเข้าคลัง") && has(y.cards.paid, "ค้างคืนพนักงาน", bahtOf(22_222)),
-    owed: owed?.refundOwedSatang === 22_222, noReason: Object.values(y.cards).every((c) => !c.includes(REASON)),
+    owed: owed?.refundOwedSatang === 22_222, /* ORACLE-EDIT (HRAPI-FINAL-FIX · L3): what is saved is on the card */ reason: Object.values(y.cards).every((c) => c.includes(REASON)),
   }, `${y.bad.join(" || ")} ${n0}/${n1} ${JSON.stringify(y.cards)} ${sees.note} ${sees.card}`);
   const z = newStep();
   const ob = await P.hrStockCharge.findFirst({ where: { systemId: b.id, withdrawOutcome: "REFUND_OWED" } });
@@ -299,7 +300,8 @@ async function tail(): Promise<void> {
   ck("A1", { one: done.length > 20 && done.every((d) => wr.filter((l) => l.after.proposalId === d.id).length === 1), all: WRITES.every((i) => kinds.has(`hr.${i}`)), who: wr.every((l) => l.actorType === "USER" && [W.owner.id, W.req.id].includes(l.actorId)), quiet: !new RegExp(`${NOTE}|${DESC}|${REASON}|${CONSENT_NO}|SLIP-88|satang`, "i").test(JSON.stringify(wr)) }, `${done.length} ${wr.length} ${WRITES.filter((i) => !kinds.has(`hr.${i}`))} ${JSON.stringify(wr[0])}`);
   const text = [...OUT.map((o) => o.s), JSON.stringify(await P.aiProposal.findMany({ where: { tenantId: TA } })), JSON.stringify(await P.auditLog.findMany({ where: { tenantId: TA } }))].join("\n");
   const notes = (await P.aiProposal.findMany({ where: { tenantId: TA }, select: { resultNote: true } })).map((r: Any) => String(r.resultNote ?? "")).join("\n");
-  const say = OUT.filter((o) => !o.who.includes("stock_charges_mine")).map((o) => o.s).join("\n");
+  // ORACLE-EDIT (HRAPI-FINAL-FIX · L3): the card given back to the person in the app shows what they typed; every other answer still never repeats it
+  const say = OUT.filter((o) => !o.who.includes("stock_charges_mine") && !o.s.includes('"proposalId"')).map((o) => o.s).join("\n");
   ck("Z0", { ids: leaks(text, SEC).length === 0 && text.length > 50_000, typed: ![NOTE, REASON].some((t) => say.includes(t)), result: ![NOTE, DESC, REASON, CONSENT_NO].some((t) => notes.includes(t)) }, `${leaks(text, SEC)}`);
 }
 

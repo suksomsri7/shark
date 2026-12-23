@@ -108,8 +108,11 @@ async function attack(d: Door, id: string, args: Any): Promise<void> {
       const card = await d.card(r.proposalId);
       if (card.includes(M)) count.shown++; else count.hidden++;
       rawDate(id, card);
-      if (!card.includes(String(CARD.typed(v)))) badT.push(`${id}.${f.path}: not character for character — ${card.split("\n").find((l) => l.includes(M))?.slice(0, 200) ?? "not on the card"}`);
-      const bad = forged(card, lines);
+      // notes.create.body is a letter: one numbered card line per line of the letter, blank ones said — every line still character for character
+      const letter = id === "notes.create" && f.path === "body" && /\r?\n/.test(v) ? v.split(/\r?\n/) : null;
+      const whole = letter ? letter.every((r, n) => card.includes(`(${n + 1}/${letter.length}): ${CARD.typed(r) ?? "(บรรทัดว่าง)"}`)) : card.includes(String(CARD.typed(v)));
+      if (!whole) badT.push(`${id}.${f.path}: not character for character — ${card.split("\n").find((l) => l.includes(M))?.slice(0, 200) ?? "not on the card"}`);
+      const bad = forged(card, lines === undefined || !letter ? lines : lines + letter.length - 1);
       if (bad.length) badT.push(`${id}.${f.path}: ${bad.join(" · ")}`);
     }
     if (!took) badT.push(`${id}.${f.path}: no variant accepted — ${JSON.stringify(await d.propose(id, setPath(args, f.path, `${M} - ${M}: 0`))).slice(0, 200)}`);

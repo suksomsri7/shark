@@ -729,7 +729,7 @@ async function main(): Promise<void> {
     const api = JSON.stringify(await P.auditLog.findMany({ where: { tenantId: W.T, action: { startsWith: "hr.api." } } }));
     const ai = JSON.stringify([await P.aiProposal.findMany({ where: { tenantId: W.T }, select: { resultNote: true } }), await P.aiActionLog.findMany({ where: { tenantId: W.T } })]);
     const keys = [...keysDeep(said)].filter((k) => [...HR_FORBIDDEN_DTO_KEYS, "lat", "lng", "deviceId", "photoKey", "linkedUserId"].includes(k));
-    chk("F1", said.length > 200 && !text.includes(SECRET) && !api.includes(SECRET) && !ai.includes(SECRET) && !keys.length, "clean", `n=${said.length} answers=${text.includes(SECRET)} history=${api.includes(SECRET)} ai=${ai.includes(SECRET)} keys=${keys.join()}`);
+    chk("F1", said.length > 200 && !text.includes(SECRET) && !api.includes(SECRET) && !ai.includes(SECRET) && !keys.length, "clean", `n=${said.length} answers=${text.includes(SECRET)} history=${api.includes(SECRET)} ai=${ai.includes(SECRET)} keys=${keys.join()} ${text.includes(SECRET) ? text.slice(Math.max(0, text.indexOf(SECRET) - 500), text.indexOf(SECRET) + 60) : ""}`);
   }
 }
 

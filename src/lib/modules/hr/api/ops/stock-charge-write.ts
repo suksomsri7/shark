@@ -206,7 +206,7 @@ function trailLines(f: StockChargeFacts): HrCardLine[] {
   const t = f.trail;
   if (!t || t.restSatang <= 0) return [];
   const rest = t.carry
-    ? `อีก ${bahtTh(t.restSatang)} ยกไปงวด ${periodTh(t.carry.periodKey)} (${t.carry.runStatus === "PAID" || t.carry.runStatus === "APPROVED" ? "เข้ารอบแล้ว" : "รอหัก"}) — การถอนนี้ไม่หยุดส่วนที่ยกไป พนักงานยังถูกหักต่อ ยอดค้างคืนจึงเป็นยอดเต็ม`
+    ? `อีก ${bahtTh(t.restSatang)} ยกไปงวด ${t.carry.periodKey} (${t.carry.runStatus === "PAID" || t.carry.runStatus === "APPROVED" ? "เข้ารอบแล้ว" : "รอหัก"}) — การถอนนี้ไม่หยุดส่วนที่ยกไป พนักงานยังถูกหักต่อ ยอดค้างคืนจึงเป็นยอดเต็ม`
     : `อีก ${bahtTh(t.restSatang)} ไม่ได้หักและไม่มีงวดถัดไปให้หัก — ยอดค้างคืนที่ระบบบันทึกเกินที่หักจริง คืนจริงไม่ควรเกิน ${bahtTh(t.takenSatang)}`;
   return [info(`หักจริงในรอบนั้น ${bahtTh(t.takenSatang)} จาก ${bahtTh(f.amountSatang)} (ติดเพดานหัก) · ${rest}`)];
 }

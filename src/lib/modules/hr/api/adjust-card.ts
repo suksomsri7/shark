@@ -50,7 +50,7 @@ export const CARD_EXACT_MSG = { message: "เลขที่เอกสาร�
 export const DRAFT_V2_TH = "รอบร่างนี้ใช้เครื่องคิดรุ่น 2: ระบบดึงข้อมูลล่าสุดมาคิดใหม่ทั้งรอบ (ยอดของคนอื่นอาจเปลี่ยน) และผู้กดยืนยันจะนับเป็นผู้สร้างรอบ จึงอนุมัติรอบนี้เองไม่ได้ (เว้นเจ้าของร้าน)";
 /** งวดเก่ากว่ารอบล่าสุดของคนนี้ = อาจไม่มีรอบมารับรายการ (HRAPI-78 · F5) */
 export const oldPeriodLines = (period: string, latestRun: string | null): HrCardLine[] =>
-  latestRun && period < latestRun ? [info(`ระวัง: งวด ${periodTh(period)} เก่ากว่ารอบจ่ายล่าสุดของคนนี้ (${periodTh(latestRun)}) — ถ้าไม่มีใครสร้างรอบของงวดนั้น รายการนี้จะไม่ถูกจ่ายหรือหัก`)] : [];
+  latestRun && period < latestRun ? [info(`ระวัง: งวด ${period} เก่ากว่ารอบจ่ายล่าสุดของคนนี้ (${latestRun}) — ถ้าไม่มีใครสร้างรอบของงวด ${period} รายการนี้จะไม่ถูกจ่ายหรือหัก`)] : [];
 const OWN_MONEY_TH = "เป็นเงินเดือนของคุณเอง";
 export const ownMoneyLines = (own: boolean): HrCardLine[] => (own ? [info(`ระวัง: ${OWN_MONEY_TH}`)] : []);
 

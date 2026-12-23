@@ -331,14 +331,16 @@ async function guards(): Promise<void> {
   // N3
   const T = { employeeId: s.emp.E1, kind: "DAMAGE", description: "แก้วแตก", amountSatang: 100, ...consentArgs };
   const odd: string[] = [];
-  for (const ref of ["HR_12#3", "ก*1", "ก|1", "ก~1", "ก\\1", "ก[1]", "ก  1"]) { const x = await ask(W.owner, s, "stockCharges.create", { ...T, consentRef: ref }); if (x.proposalId) odd.push(ref); }
+  // ORACLE-EDIT (HRAPI-FINAL-FIX · L4): marks such as _ # * [ ] and double spaces stand on the card as typed ⇒ accepted; only « » and characters nobody can see are refused in a document number
+  for (const ref of ["HR_12#3", "ก*1", "ก|1", "ก~1", "ก\\1", "ก[1]", "ก  1"]) { const x = await ask(W.owner, s, "stockCharges.create", { ...T, consentRef: ref }); if (!x.proposalId || !(await P.aiProposal.findUnique({ where: { id: x.proposalId } })).summary.includes(`«${ref}»`)) odd.push(ref); }
+  for (const ref of ["ก«1", "ก\u200b1"]) if ((await ask(W.owner, s, "stockCharges.create", { ...T, consentRef: ref })).proposalId) odd.push(`took ${ref}`);
   const fine = okd(await go(W.owner, s, "stockCharges.create", { ...T, consentRef: "HR-12/3 (แฟ้ม ก.)" }), "consent ref");
   const row = await P.hrStockCharge.findFirst({ where: { systemId: s.id }, orderBy: { createdAt: "desc" } });
   const run = await X.rawRun(s, nextP(MONTH, -3), "PAID", 1);
   await P.hrPayAdjustment.update({ where: { id: row.adjustmentId }, data: { status: "APPROVED", runId: run, periodKey: nextP(MONTH, -3) } });
   await M.ST.withdrawStockCharge(cx(s), own, row.id);
   const pr = await ask(W.owner, s, "stockCharges.repaid", { chargeId: row.id, proofRef: "SLIP_1#2" });
-  ck("N3", { all: odd.length === 0, proof: !pr.proposalId, same: row.consentRef === "HR-12/3 (แฟ้ม ก.)" && fine.card.includes(row.consentRef) }, `${odd.join(",")} ${JSON.stringify(pr)} ${row.consentRef}`);
+  ck("N3", { all: odd.length === 0, proof: !!pr.proposalId && pr.summary.includes("«SLIP_1#2»"), same: row.consentRef === "HR-12/3 (แฟ้ม ก.)" && fine.card.includes(row.consentRef) }, `${odd.join(",")} ${JSON.stringify(pr)} ${row.consentRef}`);
 
   // N5 N6 N7
   const card = async (w: Who, id: string, a: Any, sys = s) => { const x = await ask(w, sys, id, a); return String((await X.prop(x.proposalId ?? "∅"))?.summary ?? JSON.stringify(x)); };

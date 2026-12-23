@@ -202,9 +202,10 @@ function callOf(op: HrApiOp, raw: unknown): Call | { error: string } {
 }
 /** เหตุผลที่คัดลอกลงการ์ด/บันทึก = ของ op danger เท่านั้น (op อื่น ช่อง reason อาจเป็นเรื่องสุขภาพ — มติ R3) */
 const reasonOf = (op: HrApiOp, input: unknown): string => (op.kind === "danger" && isObj(input) && typeof input.reason === "string" ? input.reason.trim() : "");
-const messageOf = (e: unknown, human = false): string => {
+/** `person` = ผู้เรียกเป็นคน (คำของคน ไม่ใช่ของคีย์ — L5) · `human` = ข้อความขึ้นจอให้คนกดอ่าน (ไม่มีรหัสสำหรับโปรแกรม) */
+const messageOf = (e: unknown, human = false, person = human): string => {
   const m = mapError(e);
-  const own = human ? hrPersonWording(m.message_th) : null; // L5: ผู้เรียกเป็นคน ไม่ใช่คีย์ — ไม่พูดถึงคีย์/scope
+  const own = person ? hrPersonWording(m.message_th) : null;
   if (own) return own;
   return m.hint && !(human && m.hint.startsWith(RESULT_CODE_HINT)) ? `${m.message_th} (${m.hint})` : m.message_th;
 };
@@ -287,7 +288,7 @@ export async function runHrTool(tc: HrToolCtx, name: string, rawArgs: unknown): 
     return op.kind === "read" ? await read(op, actor, call, shared) : await propose(op, actor, call, shared, caller);
   } catch (e) {
     // คำปฏิเสธของเรา (ApiError) = ข้อความให้โมเดล · อย่างอื่น = ของพังจริง ⇒ โยนต่อให้ runTool (MCP เก็บเป็นเรื่องแจ้งทีม)
-    if (e instanceof ApiError) return fail(messageOf(e, !tc.key));
+    if (e instanceof ApiError) return fail(messageOf(e, false, !tc.key));
     throw e;
   }
 }
