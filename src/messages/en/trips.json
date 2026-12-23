@@ -56,7 +56,7 @@
       "conflict": "Your existing trips would stop getting new departures — the liveaboard template can't be used while you have day trips"
     },
     "liveaboard": {
-      "later": "Liveaboard trips come in a later release — skip for now"
+      "later": "This helper can't create liveaboard trips yet — add the vessel, deck plan and trip under \"Products\", then skip this step"
     },
     "product": {
       "title": "Your first trip",
@@ -192,7 +192,7 @@
       "copied": "Copied",
       "manual": "The link is selected — copy it yourself (Ctrl+C or long-press)",
       "open": "Open booking page",
-      "allUnits": "This link shows all your shop's trips",
+      "allUnits": "This link shows all your shop's tours",
       "slugHint": "You can rename the trip link on the trips page",
       "noQr": "QR not available — the site address is not set up yet; copy the link instead"
     },
@@ -254,7 +254,7 @@
       "TYPE_NOT_AVAILABLE": "This business type isn't available yet",
       "TYPE_CONFLICT": "The liveaboard template can't be used while you have day trips — they would stop getting new departures",
       "CONFIRM_REQUIRED": "Changing the business type changes some settings — please confirm first",
-      "PRODUCT_TYPE_NOT_AVAILABLE": "Liveaboard trips come in a later release — skip this step for now",
+      "PRODUCT_TYPE_NOT_AVAILABLE": "This helper can't create liveaboard trips yet — add them under \"Products\", then skip this step",
       "CAPACITY_BELOW_MIN": "Fewer seats than the minimum to depart ({min}) — the departure could never reach it",
       "SLUG_CONFLICT": "This trip's link name is already used — change the trip name and try again",
       "NOT_RESUMABLE": "This trip can't be finished with the helper — edit it on the trips page",
@@ -2675,7 +2675,9 @@
       "customSetup": "Want your own web address in the link?",
       "customSetupLink": "Shop settings › Domain ›",
       "qrDownload": "Download QR",
-      "allTrips": "The shop link shows every trip on sale · pick \"Link for\" to get one trip's link and QR",
+      "lvb": "Each liveaboard trip has its own link and is not included in this one —",
+      "lvbLink": "find it under Products › Vessel & cabins",
+      "allTrips": "The shop link shows every tour on sale · pick \"Link for\" to get one trip's link and QR",
       "perTrip": "Link per trip",
       "customQr": "This QR opens your own domain",
       "noOriginTitle": "Link and QR not available yet",
@@ -4839,7 +4841,7 @@
     "berth": {
       "noAccess": {"title": "Cannot open the berth map yet", "body": "The berth map needs permission to view departures and availability (selling/booking permission alone is not enough) — ask the shop owner or a manager for \"view departures\""},
       "title": "Berth map · {title}",
-      "chip": "Sold at the counter",
+      "chip": "Book counter sales on this map",
       "back": "Departures",
       "reload": "Reload",
       "when": "{start} – {end}",
@@ -5126,9 +5128,30 @@
         "generic": "Could not complete — try again"
       }
     },
-    "notOnSale": "Not on sale yet · waiting for berth booking",
-    "notOnSaleLong": "Liveaboard trips cannot go on sale until berth booking is ready",
-    "notOnSaleBody": "Set up trips, cabin prices and mandatory fees now · \"Publish\" turns on by itself when ready",
+    "online": {
+      "title": "Online booking page",
+      "closed": "Online booking page not open",
+      "full": "Online booking page · all departures full",
+      "send": "Send this link so customers can pick a date and cabin themselves",
+      "open": "Open booking page",
+      "holdNote": "After you press \"Stop selling\" or turn off online booking, cabins customers are holding stay taken until the hold expires · confirmed bookings do not change",
+      "note": {
+        "NO_RECEIVER": "No payment account (PromptPay) yet — customers will not see a QR to pay. Set it up before sending the link",
+        "NO_CONTACT": "No shop contact yet — customers will not see your phone number or LINE. Add it in settings",
+        "DEPOSIT_ZERO": "Deposit is 0% — a cabin is sold as soon as the customer confirms, before any payment"
+      },
+      "why": {
+        "DRAFT": "This trip is still a draft — press \"Put on sale\" when the deck plan, cabin prices and departures are ready",
+        "ARCHIVED": "This trip is archived — press \"Restore\", then \"Put on sale\"",
+        "CURRENCY": "The online page only sells trips priced in THB — this trip is priced in {currency}, so it sells at the counter only",
+        "NO_TRIP": "No departure is open for booking — add or reopen one under \"Departures\" before sending the link (closed, stopped or past-cutoff departures do not count)",
+        "NO_PRICE": "No cabin prices yet, so customers cannot pick a cabin — set them in the cabin price table below",
+        "FULL": "No free cabins on any open departure — add a departure, or wait for a held cabin to be released",
+        "HOLD_TOO_SHORT": "The hold time while customers pay is too short to finish a booking — set at least {min} minutes in settings",
+        "BOOKING_OFF": "Online booking is off for this shop — turn on the online booking button in settings before sending the link",
+        "SHOP_CONFIRMS": "This trip needs shop confirmation, so customers cannot book it themselves — switch booking confirmation to automatic before sending the link"
+      }
+    },
     "loading": "Loading vessel…",
     "loadFailed": "Could not load the vessel — reload the page",
     "vessel": {
@@ -5166,8 +5189,8 @@
       "priceBody": "Further down this tab",
       "clash": "This vessel can't be on two overlapping trips",
       "clashBody": "Every new trip books this boat for you",
-      "sale": "Not on sale yet",
-      "saleBody": "Linked trips go on sale when berth booking is ready — set up trips and prices now"
+      "online": "Customers can book cabins themselves",
+      "onlineBody": "Once the trip is on sale and priced in THB"
     },
     "warn": {
       "NO_PUBLISHED_PLAN": "This vessel has no published deck plan — trips cannot be created until one is published",
@@ -5235,7 +5258,7 @@
     "err": {
       "NO_DECKPLAN": "No deck plan applies on this date — pick a later date or publish a plan.",
       "BERTH_MODE": "This trip's capacity comes from the deck plan.",
-      "SLOT_CLOSED": "This trip sells berths — not bookable yet.",
+      "SLOT_CLOSED": "This trip sells berths — book or hold from its berth map. Waitlist and allotments are not available yet.",
       "VESSEL_ARCHIVED": "This vessel is archived.",
       "VESSEL_NO_RESOURCE": "This vessel is not linked to a boat in Boats/vehicles/guides.",
       "PRODUCT_HAS_DEPARTURES": "This product has {n} upcoming trips — cancel them first.",
@@ -5302,10 +5325,6 @@
         "DUPLICATE_DEPARTURE": "A trip already exists then",
         "RESOURCE_INACTIVE": "Boat/vehicle/guide inactive"
       }
-    },
-    "cal": {
-      "short": "Waiting for berth booking",
-      "legend": "W. = waiting for berth booking (not on sale yet)"
     },
     "sched": {
       "capFromPlan": "From the deck plan · uses the plan in use ({n} sellable berths) — each trip uses the plan in effect that day",

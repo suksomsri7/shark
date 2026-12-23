@@ -121,7 +121,10 @@ async function placeImpl(actor: unknown, input: unknown, opts?: AgentSellOpts, s
   return guarded("placeAgentHold", undefined, async () => {
     const i = parseIn(PLACE_INPUT, input);
     const now = nowOf(opts);
-    const { seat: s, found: d } = await seatOf(actor, (db, tenantId) => departureFacts(db, tenantId, i.departureId), (x) => x.unitId, scope);
+    const { seat: s, found: d } = await seatOf(actor, async (db, tenantId) => {
+      const f = await departureFacts(db, tenantId, i.departureId);
+      return f?.productType === "LIVEABOARD" ? null : f; // TRIPS L1.5a1c r1 ▸ m-4: สินค้าเรือทุกแบบ = ไม่มีจริงทางเอเจนซี่ (จน L1.12) ◂
+    }, (x) => x.unitId, scope);
     const t = await trips();
     const verdict = await checkRateLimitDb(`agency:hold:${s.tenantId}:${s.agentAccountId}`, { limit: AGENT_SELL_LIMITS.holdsPerHour, windowMs: RATE_WINDOW_MS }, now.getTime());
     if (!verdict.ok) return agencyFail("RATE_LIMITED", verdict.retryAfterSec !== undefined ? { retryAfterSec: verdict.retryAfterSec } : {});

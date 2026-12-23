@@ -360,11 +360,11 @@ try {
       await openEditor(p, w, w.PUNL); eq(await codes(), ["NO_PUBLISHED_PLAN", "VESSEL_NO_RESOURCE"], "คำเตือนหลังโหลดใหม่");
     }, "b1-03");
   });
-  await st("B-3", "B1 #2 ผูกแล้ว (PL1): ป้าย \"ยังเปิดขายไม่ได้ · รอระบบจองเตียง\" · ปุ่มเผยแพร่กดไม่ได้ · ผังใช้อยู่ v2 / รอเริ่ม v3 · กล่องเรือ = AE", async () => {
+  await st("B-3", "B1 #2 ผูกแล้ว (PL1): ป้าย \"หน้าจองออนไลน์ยังไม่เปิด\" (ฉบับร่าง) · ปุ่มเผยแพร่กดได้ · ผังใช้อยู่ v2 / รอเริ่ม v3 · กล่องเรือ = AE", async () => {
     const w = needB();
     await withPage({}, async (p) => {
       await openEditor(p, w, w.PL1);
-      ok((await txt(p, tid("trips-lvb-notonsale"))).includes(MSG.notOnSaleTh), "ป้าย"); ok(await inert(p, tid("trips-product-publish")), "ปุ่มเผยแพร่ต้องกดไม่ได้");
+      await p.waitForSelector(tid("trips-lvb-notonsale")); const pill = await txt(p, tid("trips-lvb-notonsale")); ok(pill.includes("หน้าจองออนไลน์ยังไม่เปิด") && !pill.includes(MSG.notOnSaleTh), `ป้าย ${pill}`); ok(await live(p, tid("trips-product-publish")), "ปุ่มเผยแพร่ต้องกดได้"); // ORACLE-EDIT L1.5 a1c (Q5 · ผู้คุมอนุมัติ 22 ธ.ค.): เดิมตรึงว่ายังขายไม่ได้
       eq([await attr(p, tid("trips-lvb-vessel-current"), "data-vessel"), await attr(p, tid("trips-lvb-plan-current"), "data-version"), await attr(p, tid("trips-lvb-plan-next"), "data-version")], [w.AE.id, "2", "3"], "เรือ/ผัง");
     }, "b1-02");
   });
@@ -592,10 +592,10 @@ try {
     await withPage({}, async (p) => { await openEditor(p, w, w.PL1); eq(await overflowOf(p), 0, "PL1"); await openEditor(p, w, w.PUNL); eq(await overflowOf(p), 0, "PUNL"); await openPanel(p, w, w.dep.d21 ?? ""); eq(await overflowOf(p), 0, "แผง"); });
     await withPage({ w: 1024 }, async (p) => { await openEditor(p, w, w.PL1); eq(await overflowOf(p), 0, "1024"); });
   });
-  await st("B-28", "อังกฤษ: แท็บ \"Vessel & cabins\" · ป้าย \"Not on sale yet · waiting for berth booking\" · วันไม่มีผัง \"No deck plan applies on this date\"", async () => {
+  await st("B-28", "อังกฤษ: แท็บ \"Vessel & cabins\" · ป้าย \"Online booking page not open\" · วันไม่มีผัง \"No deck plan applies on this date\"", async () => {
     const w = needB();
     await withPage({ loc: "en" }, async (p) => {
-      await openEditor(p, w, w.PL1); ok((await txt(p, tid("trips-editor-tab-vessel"))).includes(MSG.tabEn), "แท็บ"); ok((await txt(p, tid("trips-lvb-notonsale"))).includes(MSG.notOnSaleEn), "ป้าย");
+      await openEditor(p, w, w.PL1); ok((await txt(p, tid("trips-editor-tab-vessel"))).includes(MSG.tabEn), "แท็บ"); await p.waitForSelector(tid("trips-lvb-notonsale")); const pill = await txt(p, tid("trips-lvb-notonsale")); ok(pill.includes("Online booking page not open") && !pill.includes(MSG.notOnSaleEn), `ป้าย ${pill}`); // ORACLE-EDIT L1.5 a1c (Q5 · ผู้คุมอนุมัติ 22 ธ.ค.): ถ้อยคำใหม่
       await openCreate(p, w, w.PL1, addD(AE_CUR, -3)); ok((await txt(p, tid("trips-dep-create-noplan"))).includes(MSG.noPlanEn), "ไม่มีผัง");
     }, "en-states");
   });
@@ -698,21 +698,21 @@ try {
     }, "r1-grey");
     eq(bad, [], "จอต่างจากแกน");
   });
-  await st("B-34", "r1 (ง) ปฏิทิน/รายการรอบ (มุมมองทริป · เดือน): รอบเตียงต้องไม่ขึ้นสถานะ \"เปิดขาย\" และต้องขึ้น \"รอระบบจองเตียง\" · ตัวควบคุม: ต้องเจอช่องรอบเตียงจริง", async () => {
+  await st("B-34", "r1 (ง) ปฏิทิน/รายการรอบ (มุมมองทริป · เดือน): รอบเตียงขึ้นสถานะขายเดียวกับรอบทัวร์ (มุมมองทริป: \"เปิดขาย\") ไม่มี \"รอระบบจองเตียง\"/\"ยังเปิดขายไม่ได้\" · ตัวควบคุม: ต้องเจอช่องรอบเตียงจริง", async () => {
     const w = needB(); const bad: string[] = []; let seen = 0;
     await withPage({}, async (p) => {
       for (const view of ["trips", "month"]) {
         await p.goto(`${BASE}/app/u/${w.slug}/trips/departures?view=${view}`, { waitUntil: "networkidle" }); await sleep(500);
         for (const [k, id] of Object.entries(w.dep)) {
           const sel = tid(`trips-cal-cell-${id}`); if (!(await count(p, sel))) continue;
-          const t = (await txt(p, sel)).split(MSG.notOnSaleTh).join("").split("ยังเปิดขายไม่ได้").join("");
+          const t = `${await txt(p, sel)} ${(await attr(p, sel, "title")) ?? ""}`; // ORACLE-EDIT L1.5 a1c (Q5 · ผู้คุมอนุมัติ 22 ธ.ค.): รอบเตียงใช้สถานะเดียวกับทัวร์
           if (k === "tour") continue; seen++;
-          if (/เปิดขาย/.test(t) || !(await txt(p, sel)).includes("รอระบบจองเตียง")) bad.push(`${view}/${k}: ${t.slice(0, 80)}`);
+          if (/รอระบบจองเตียง|ยังเปิดขายไม่ได้/.test(t) || (view === "trips" && (await attr(p, sel, "data-state")) === "OPEN" && !/เปิดขาย/.test(t))) bad.push(`${view}/${k}: ${t.slice(0, 80)}`);
         }
       }
       ok(seen > 0, "ตัวควบคุม: ไม่เจอช่องรอบเตียงในปฏิทินเลย");
     }, "r1-calendar");
-    eq(bad, [], "รอบเตียงขึ้นเปิดขาย");
+    eq(bad, [], "สถานะรอบเตียง");
   });
   await st("B-35", "r1 (จ) Q4 กฎซ้ำของสินค้าผูกเรือ: แถวกฎในกล่องกฎซ้ำต้องไม่แสดง \"{cap} ที่\" (ค่าที่บริการไม่ใช้) — แสดง \"ตามผังเรือ\" หรือไม่แสดงความจุ", async () => {
     const w = needB();
@@ -785,11 +785,11 @@ try {
     eq(R((await q(`SELECT "vesselId" v FROM "TripProduct" WHERE id = $1`, [w.PSUP.id]))[0]).v ?? null, null, "ฐาน");
   });
 
-  await st("B-42", "r1 (ง) แผงรอบเตียง: หัวแผงต้องไม่มีป้ายสถานะ \"เปิดขาย\" ซ้อนกับป้าย \"ยังเปิดขายไม่ได้\" (ภาพ §6 ข้อ 5) · ตัวควบคุม: แผงรอบทัวร์ยังมีป้ายสถานะ", async () => {
+  await st("B-42", "r1 (ง) แผงรอบเตียง: หัวแผงมีป้ายสถานะเดียวแบบรอบทัวร์ (\"เปิดขาย\") ไม่มีป้าย \"ยังเปิดขายไม่ได้\"/\"รอระบบจองเตียง\" · ตัวควบคุม: แผงรอบทัวร์ยังมีป้ายสถานะ", async () => {
     const w = needB();
     await withPage({}, async (p) => {
       await openPanel(p, w, w.dep.d21 ?? ""); const st0 = (await count(p, tid("trips-dep-status"))) ? await txt(p, tid("trips-dep-status")) : "";
-      ok(!/เปิดขาย/.test(st0.split("ยังเปิดขายไม่ได้").join("")), `ป้ายสถานะแผงรอบเตียง: ${st0}`);
+      eq([await count(p, tid("trips-dep-status")), st0.trim()], [1, "เปิดขาย"], "ป้ายสถานะแผงรอบเตียง"); ok(!/รอระบบจองเตียง|ยังเปิดขายไม่ได้/.test(await txt(p, tid("trips-dep-panel"))), "ข้อความเก่า"); // ORACLE-EDIT L1.5 a1c (Q5 · ผู้คุมอนุมัติ 22 ธ.ค.): รอบเตียงใช้ป้ายเดียวกับทัวร์
       await openPanel(p, w, w.dep.tour ?? ""); ok((await count(p, tid("trips-dep-status"))) > 0, "ตัวควบคุม: รอบทัวร์ต้องมีป้ายสถานะ");
     }, "r1-panel-status");
   });

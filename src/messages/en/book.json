@@ -470,7 +470,7 @@
   "agent": { "bar": "Booking via {agent}", "seller": "{shop} is the seller and receives your payment" },
   "la": {
     "rounds": "Choose a departure",
-    "roundsHint": "Only departures you can book by cabin online are shown",
+    "roundsHint": "Departures this month · only those with free cabins can be booked",
     "noRounds": "No departures can be booked by cabin online this month. Try another month.",
     "badDate": "The date in this link has no departure you can book by cabin online. Choose a departure below.",
     "nights": "{n, plural, =1 {1 night} other {{n} nights}}",
@@ -489,6 +489,7 @@
     "unpick": "Remove cabin {code}",
     "oneType": "One cabin type per booking — other types become available when you clear your selection",
     "rule": "Online booking is for whole cabins only. Travellers must equal the beds (infants not counted). Travelling alone or want to share? Contact the shop.",
+    "ruleReach": "Online booking is for whole cabins only. Travellers must equal the beds (infants not counted). Travelling alone or want to share? Contact the shop: {contact}",
     "takenLink": "The cabin you selected is no longer available",
     "takenLinkNote": "If you have just held this cabin, you can go back to your confirmation page",
     "passThrough": "Collected on behalf of others · already included in the total",
