@@ -6,7 +6,6 @@
 //   C5 เครื่องมือใหม่ใช้ได้จริง: อ่าน (ชุดข้อมูล seed) · เขียน = ข้อเสนอ → เจ้าของยืนยัน → เกิดผลจริง (ร้านใหม่ ลบตอนจบ)
 // MockProvider เสมอ (SHARK_AI_MOCK=1) — ไม่เรียกโมเดลจริง · ไม่มีการเรียกออกนอก
 process.env.SHARK_AI_MOCK = "1";
-process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 import { readFileSync } from "node:fs";
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string }; QC: { expectedPath: string }; pinQcAccountClock: () => Promise<Date> };
 accEnv.loadQcEnv();

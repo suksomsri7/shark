@@ -14,7 +14,6 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 process.env.SHARK_AI_MOCK = "1";
-process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 const { prisma } = await import("@/lib/core/db");

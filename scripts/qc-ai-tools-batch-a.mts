@@ -13,7 +13,6 @@
 //
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-ai-tools-batch-a.mts (ฐาน QC เท่านั้น)
 process.env.SHARK_AI_MOCK = "1";
-process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-ai-tools-batch-a"); // 🔴 กัน prod: .env ดิบ = production
 
