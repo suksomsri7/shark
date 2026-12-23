@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import type { LiveaboardProductVM, LvbPrice, LvbVessel } from "@/lib/modules/trips";
+import { BOOK_HOLD_MIN_SEC } from "@/lib/platform/trips-book-core";
 import { applyCabinBasePricesAction, loadLiveaboardProductAction, setProductVesselAction } from "@/lib/modules/trips/liveaboard/trips-actions";
 import { removePriceAction, setPriceAction } from "@/lib/modules/trips/pricing-actions";
 import { BTN, BTN_PRIMARY, CARD, TD, TH, useYmd } from "./ProductsScreenParts";
@@ -17,7 +18,7 @@ import { DANGER_BOX, NOTE, SOFT_BOX, fmtMoney, inputToMinor, lvbErrorText, minor
 
 type T = ReturnType<typeof useTranslations>;
 type Res = { ok: boolean } & Partial<LvbFail> & Record<string, unknown>;
-/** online = ลูกค้าจองเองได้แล้ว (vm.online.reason ว่าง) */
+/** online = หน้าจองเปิดให้ลูกค้าแล้ว (จองได้ หรือเต็มทุกรอบ) */
 export type LvbState = { linked: boolean; online: boolean; failed?: boolean } | null;
 const NAME = (n: { th: string; en: string }, locale: string) => (locale === "en" ? n.en || n.th : n.th || n.en);
 
@@ -32,7 +33,7 @@ export default function LiveaboardTab({ unitSlug, productId, syncKey, onState }:
       const v = r as unknown as LiveaboardProductVM;
       setVm(v);
       setLoadErr(null);
-      onState({ linked: v.product.vesselId !== null, online: v.online !== null && v.online.reason === null });
+      onState({ linked: v.product.vesselId !== null, online: v.online !== null && (v.online.reason === null || v.online.reason === "FULL") });
     } else {
       setLoadErr(r as LvbFail);
       onState({ linked: false, online: false, failed: true });
@@ -90,8 +91,8 @@ function OnlineBox({ vm }: { vm: LiveaboardProductVM }) {
   if (!o) return null;
   return (
     <section data-testid="trips-lvb-online" data-reason={o.reason ?? ""} aria-label={t("lvb.online.title")} className={CARD}>
-      <h3 className="text-base font-bold">{o.reason ? t("lvb.online.closed") : t("lvb.online.title")}</h3>
-      <p className="text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">{o.reason ? t(`lvb.online.why.${o.reason}`, { currency: vm.product.currency }) : t("lvb.online.send")}</p>
+      <h3 className="text-base font-bold">{t(o.reason === "FULL" ? "lvb.online.full" : o.reason ? "lvb.online.closed" : "lvb.online.title")}</h3>
+      <p className="text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">{o.reason ? t(`lvb.online.why.${o.reason}`, { currency: vm.product.currency, min: BOOK_HOLD_MIN_SEC / 60 }) : t("lvb.online.send")}</p>
       {o.url ? (
         <>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -106,6 +107,11 @@ function OnlineBox({ vm }: { vm: LiveaboardProductVM }) {
           <ManualCopyNote show={copier.copied("lvb-online") === "manual"} />
         </>
       ) : null}
+      {o.notes.map((n) => (
+        <p key={n} data-testid="trips-lvb-online-note" data-code={n} role="note" className={DANGER_BOX}>
+          ⚠ {t(`lvb.online.note.${n}`)}
+        </p>
+      ))}
       {vm.product.status === "ACTIVE" ? (
         <p data-testid="trips-lvb-online-hold" className="text-sm text-[color:var(--color-muted)] [overflow-wrap:anywhere]">
           {t("lvb.online.holdNote")}

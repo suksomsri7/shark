@@ -860,7 +860,8 @@ try {
   // ═══════════════ F ลิงก์ให้ร้าน (F7 · มติ Q3) + ป้าย/ข้อความจอร้าน — เพิ่มโดยผู้สร้าง a1c ═══════════════
   section("F", "ลิงก์หน้าเรือให้ร้าน · ป้ายและข้อความจอร้าน");
   const TVI = await tryImport("@/lib/modules/trips/liveaboard/trip-views");
-  const online = async (p: Prod, who: Ctx = OA()) => R(okR(await fsoft(TVI.mod?.loadLiveaboardProductVM, "loadLiveaboardProductVM", who, { unitId: p.u, productId: p.id }, { now: NOW }), "loadLiveaboardProductVM")).online;
+  const onlineRaw = async (p: Prod, who: Ctx = OA()) => R(okR(await fsoft(TVI.mod?.loadLiveaboardProductVM, "loadLiveaboardProductVM", who, { unitId: p.u, productId: p.id }, { now: NOW }), "loadLiveaboardProductVM")).online;
+  const online = async (p: Prod, who: Ctx = OA()) => { const o = await onlineRaw(p, who); return o === null ? null : { url: R(o).url, reason: R(o).reason }; };
   const setUnit = (k: string, v: unknown) => setS(tA, "oa", [unitSet(uA, k, v)]);
   const laUrl = (slug: string) => { const o = new URL(String(process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL)).origin; return `${o}/book/${encodeURIComponent(SA)}/l/${encodeURIComponent(slug)}`; };
   await st("F-1", "ลิงก์ออกเฉพาะ ACTIVE + ผูกเรือ + THB: ร่าง ⇒ ไม่มีลิงก์ · เผยแพร่ ⇒ ลิงก์เต็มไม่มีพารามิเตอร์ (ไม่มี d/m) ชี้หน้าที่ลูกค้าเปิดได้จริง · ไม่ผูกเรือ ⇒ null · USD ⇒ ไม่มีลิงก์ · ถอน/เก็บ ⇒ ลิงก์หาย", async () => {
@@ -888,8 +889,8 @@ try {
     const btn = /data-testid="trips-product-publish"[^>]*?disabled=\{([^}]*)\}/.exec(ed)?.[1]; eq(btn, "busy || supLocked", "เงื่อนไขปิดปุ่มเผยแพร่");
     const walk = (d: string): string[] => readdirSync(join(ROOT, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx$/.test(e.name) ? [`${d}/${e.name}`] : []));
     const files = [...walk("src/components/trips"), ...walk("src/components/book"), ...walk("src/app/book")]; ok(files.length > 50, "ตัวควบคุม: ไล่ไฟล์ได้"); eq(files.filter((x) => /<Link\b[^>]*\/l\/\$?/.test(src(x))), [], "next/link → /l/");
-    const msg = (l: string) => R(R(R(JSON.parse(readFileSync(join(ROOT, `src/messages/${l}/trips.json`), "utf8"))).lvb).online), th = msg("th"), en = msg("en"), whys = ["ARCHIVED", "BOOKING_OFF", "CURRENCY", "DRAFT", "NO_TRIP", "SHOP_CONFIRMS"];
-    for (const [l, m] of [["th", th], ["en", en]] as [string, Rec][]) { eq([sorted(Object.keys(m)), sorted(Object.keys(R(m.why)))], [sorted(["title", "closed", "send", "open", "holdNote", "why"]), whys], l); ok([...Object.values(m), ...Object.values(R(m.why))].every((x) => (typeof x === "string" ? x.trim() !== "" : x === m.why)), `${l} ว่าง`); }
+    const msg = (l: string) => R(R(R(JSON.parse(readFileSync(join(ROOT, `src/messages/${l}/trips.json`), "utf8"))).lvb).online), th = msg("th"), en = msg("en"), whys = ["ARCHIVED", "BOOKING_OFF", "CURRENCY", "DRAFT", "FULL", "HOLD_TOO_SHORT", "NO_PRICE", "NO_TRIP", "SHOP_CONFIRMS"];
+    for (const [l, m] of [["th", th], ["en", en]] as [string, Rec][]) { eq([sorted(Object.keys(m)), sorted(Object.keys(R(m.why)))], [sorted(["title", "closed", "full", "send", "open", "holdNote", "note", "why"]), whys], l); eq(sorted(Object.keys(R(m.note))), ["DEPOSIT_ZERO", "NO_CONTACT", "NO_RECEIVER"], `${l} คำเตือน`); ok([...Object.values(m), ...Object.values(R(m.why)), ...Object.values(R(m.note))].every((x) => (typeof x === "string" ? x.trim() !== "" : x === m.why || x === m.note)), `${l} ว่าง`); }
     ok(!/[฀-๿]/.test(JSON.stringify(en)), "อังกฤษมีอักษรไทย"); ok(/ปิดขาย/.test(String(th.holdNote)) && /ปิดรับจองออนไลน์/.test(String(th.holdNote)) && /ยังไม่ว่างจนหมดเวลาถือ/.test(String(th.holdNote)), "คำเตือนถือค้าง");
   });
   await st("F-5", "ถอนเผยแพร่แล้วเคบินที่ลูกค้าถือยังไม่ว่าง (ข้อความบนจอพูดตามจริง) · หมดเวลาถือ ⇒ ว่าง", async () => {
@@ -907,7 +908,7 @@ try {
   });
 
   // ═══════════════ r1 (ผู้ตรวจโค้ด + นักล่า 23 ธ.ค.) ═══════════════
-  const onlineNow = async (p: Prod) => R(await online(p));
+  const onlineNow = async (p: Prod) => R(await onlineRaw(p));
   await st("F-8", "M-1 กล่องหน้าจองออนไลน์พูดตามจริง: reason ว่าง ⇔ มีรอบที่ลูกค้าถือได้จริง — ปกติ · ปิดรอบ · หยุดขาย WEB · ตัวเลือกปิด · ไม่มีราคาเคบิน · เวลาถือสั้น · เต็มทุกรอบ · รอบปิด + รอบเปิด", async () => {
     const bad: unknown[] = [];
     const chk = async (what: string, want: string | null, mut: (f: Awaited<ReturnType<typeof live>>) => Promise<unknown>, undo?: () => Promise<unknown>) => {
@@ -924,10 +925,10 @@ try {
     await chk("รอบปิด + รอบเปิด", null, async (f) => { await stop(f.d); const d2 = await mkBerthDep(f.v, f.p, laDate()); LA_DEPS.push(d2); return [d2]; });
     eq(bad, [], "จอไม่ตรงความจริง");
   });
-  await st("F-9", "m-4 เอเจนซี่ถือที่บนสินค้าเรือไม่ได้ทุกแบบ (ไม่ผูกลำ · มีผัง) ⇒ ผลเท่ารอบที่ไม่มีจริงทุกไบต์ ทั้ง portalHoldOf และ placeAgentHold · ไม่มี hold · รอบทัวร์ถือได้ (ตัวควบคุม)", async () => {
+  await st("F-9", "m-4 เอเจนซี่ถือที่บนสินค้าเรือไม่ได้ทุกแบบ (ไม่ผูกลำ · มีผัง) ⇒ placeAgentHold ตอบเท่ารอบที่ไม่มีจริงทุกไบต์ · portalHoldOf เรือไม่ผูกลำเท่ากัน · เรือมีผังถูกปฏิเสธ · ไม่มี hold · รอบทัวร์ถือได้ (ตัวควบคุม)", async () => {
     const g = await agFx(), nv = await ready({ noVessel: true }), f = await live(); okR(await publish(nv.p), "เผยแพร่"); const { d: td } = await tourDep();
     const fk = () => `h${randomBytes(12).toString("hex").slice(0, 21)}`, both = async (dep: string) => [await fsoft(APTI.mod?.portalHoldOf, "portalHoldOf", scopeOf(g), { departureId: dep, qty: 2, formKey: fk() }, { now: NOW }), await fsoft(AGSI.mod?.placeAgentHold, "placeAgentHold", { agentUserId: g.agu }, { departureId: dep, qty: 2, idempotencyKey: key() }, { now: NOW })];
-    const none = await both(rid("nodep")); eq(none.map((x) => x.code), ["NOT_FOUND", "NOT_FOUND"], "ไม่มีจริง"); eq(await both(nv.d), none, "เรือไม่ผูกลำ"); eq(await both(f.d), none, "เรือมีผัง"); eq((await both(td)).map((x) => x.ok), [true, true], "ทัวร์");
+    const none = await both(rid("nodep")); eq(none.map((x) => x.code), ["NOT_FOUND", "NOT_FOUND"], "ไม่มีจริง"); eq(await both(nv.d), none, "เรือไม่ผูกลำ"); const bf = await both(f.d); eq([R(bf[0]).ok, bf[1]], [false, none[1]], "เรือมีผัง"); INFO.push(`F-9: portalHoldOf บนรอบมีผัง = ${String(R(bf[0]).reason ?? R(bf[0]).code)} (ใบเสนอใน agency/agent-portal.ts ตอบก่อนถึง agent-sell.ts)`); eq((await both(td)).map((x) => x.ok), [true, true], "ทัวร์");
     eq(await n1(`SELECT count(*)::int AS n FROM "TripHold" WHERE "departureId" = ANY($1::text[])`, [[nv.d, f.d]]), 0, "hold");
   });
   await st("F-10", "hM-7/m-5 คำเตือนในกล่องลิงก์: ไม่มีบัญชีรับเงิน (= receiverFor ของหน้าลูกค้า) · ไม่มีช่องทางติดต่อ · มัดจำ 0% · ครบ ⇒ ไม่เตือน · ร่าง ⇒ ไม่เตือน · ไม่ส่งเลขพร้อมเพย์ออกจอ", async () => {

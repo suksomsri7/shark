@@ -49,6 +49,8 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
   const berthMode = isLvb && !!lv.berth;
   const lvPending = isLvb && (lv.loading || lv.failed); // โหลดล้ม = ยังไม่รู้โหมด ⇒ ปุ่มที่ต่างกันสองโหมดปิดไว้ (mn-8)
   // L1.5a1c: รอบเตียงใช้ป้ายสถานะเดียวกับรอบทัวร์ · สินค้ายังไม่เผยแพร่/ไม่ใช่บาท ⇒ บอกเพิ่มว่าขายได้ที่หน้าร้านเท่านั้น
+  // r1 m-1: รอบเตียงแสดงเวลาปิดรับเมื่อขายออนไลน์แล้ว — เฉพาะช่องทางที่ขายเตียงได้ (หน้าร้าน · เว็บ)
+  const cutoffs = !berthMode ? d.cutoffGroups : lv.berth?.published ? d.cutoffGroups.map((g) => ({ ...g, channels: g.channels.filter((c) => c === "COUNTER" || c === "WEB") })).filter((g) => g.channels.length) : [];
   const saleState = d.state === "OPEN" || d.state === "GUARANTEED" || d.state === "LOW";
 
   // กดรายการ "ต้องตัดสินใจ" ของรอบที่เปิดแผงอยู่แล้ว (URL ไม่เปลี่ยน) ⇒ เปิดกล่องตัดสิน
@@ -172,10 +174,10 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
         ) : null}
       </div>
 
-      {d.cutoffGroups.length && d.state !== "CANCELLED" && d.state !== "PAST" && !(isLvb && (berthMode || lvPending)) ? (
+      {cutoffs.length && d.state !== "CANCELLED" && d.state !== "PAST" && !lvPending ? (
         <div className="flex min-w-0 flex-col gap-1 border-t border-[color:var(--color-line)] pt-2 text-sm">
           <span className="font-medium text-[color:var(--color-ink)]">{t("departures.panel.cutoff")}</span>
-          {d.cutoffGroups.map((g) => (
+          {cutoffs.map((g) => (
             <p key={g.atIso} className="text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">
               <b className="text-[color:var(--color-ink)]">
                 {D.short(g.local.ymd)} {g.local.hm}

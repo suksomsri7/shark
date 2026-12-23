@@ -12,7 +12,9 @@ import { tenantDb } from "@/lib/core/db";
 import { canAccessUnit, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { resolveSettings } from "@/lib/core/settings";
 import { bookShopUrl } from "@/components/trips/trips-shared";
-import { failOf, normalizeTimezone, type DepartureFail } from "../departures-core";
+import { isValidPromptPayId } from "@/lib/payment/promptpay";
+import { bookHoldTooShort } from "@/lib/platform/trips-book-core";
+import { failOf, normalizeTimezone, stopSellBlocks, type DepartureFail } from "../departures-core";
 import { PRICING_POLICY_KEYS, resolveTripPrice, type TripPricingInput } from "../pricing-core";
 import { loadPricingInput } from "../pricing";
 import { ID, isFail, nowOf, unitDb, type Gate, type TripCtx, type TripOpts } from "../resources";
@@ -79,11 +81,18 @@ function withRate(policy: Record<string, unknown>, currency: string): Record<str
   return { ...policy, "trips.fx.rates": [...rates, { currency, rateMicros: PLACEHOLDER_RATE }] };
 }
 
-// TRIPS L1.5a1c ▸ หน้าจองออนไลน์ของเรือ (F7 · มติ Q3)
-const ONLINE_KEYS = ["trips.public.bookingEnabled", "trips.sell.confirmMode"] as const; // ด่านเดียวกับ bookSaleState ของหน้าลูกค้า
-export type LvbOnlineReason = "DRAFT" | "ARCHIVED" | "CURRENCY" | "NO_TRIP" | "BOOKING_OFF" | "SHOP_CONFIRMS";
-/** url = ลิงก์ให้ร้านส่งลูกค้า (ไม่มีวัน/เดือน) เมื่อเผยแพร่ + ผูกเรือ + THB · reason = เหตุที่ลูกค้ายังจองเองไม่ได้ (null = จองได้) */
-export type LvbOnline = { url: string | null; reason: LvbOnlineReason | null };
+// TRIPS L1.5a1c ▸ หน้าจองออนไลน์ของเรือ (F7 · มติ Q3 · r1 M-1 hM-7)
+/** ด่านเดียวกับหน้าลูกค้า (bookSaleState · holdTimeGate) + สิ่งที่ร้านควรตั้งก่อนส่งลิงก์ */
+const ONLINE_KEYS = ["trips.public.bookingEnabled", "trips.sell.confirmMode", "trips.sell.holdMinutes", "trips.public.shopContact", "trips.pay.depositPct", "payments.receiver"] as const;
+export type LvbOnlineReason = "DRAFT" | "ARCHIVED" | "CURRENCY" | "NO_TRIP" | "NO_PRICE" | "FULL" | "HOLD_TOO_SHORT" | "BOOKING_OFF" | "SHOP_CONFIRMS";
+export type LvbOnlineNote = "NO_RECEIVER" | "NO_CONTACT" | "DEPOSIT_ZERO";
+/**
+ * url = ลิงก์ให้ร้านส่งลูกค้า (ไม่มีวัน/เดือน) เมื่อเผยแพร่ + ผูกเรือ + THB · reason ว่าง ⇔ มีอย่างน้อยหนึ่งรอบที่ลูกค้าถือเคบินได้
+ * notes = จองได้แต่ร้านยังตั้งไม่ครบ (ลูกค้าไม่ได้ QR · ไม่มีเบอร์/LINE · เคบินขายทันทีโดยยังไม่จ่าย)
+ */
+export type LvbOnline = { url: string | null; reason: LvbOnlineReason | null; notes: LvbOnlineNote[] };
+/** เพดานรอบที่ไล่หา (เท่า findFirstBerthMonth) */
+const OPEN_TRIP_SCAN = 400;
 /** origin ของแอป — ตรรกะเดียวกับ channels.ts (APP_URL → NEXT_PUBLIC_APP_URL · ไม่อ่าน Host ของคำขอ) */
 function appOrigin(): string {
   for (const raw of [process.env.APP_URL, process.env.NEXT_PUBLIC_APP_URL]) {
@@ -97,14 +106,36 @@ function appOrigin(): string {
   }
   return "";
 }
-function onlineOf(p: { status: string; currency: string; vesselId: string | null; slug: string; shopSlug: string | null; hasTrip: boolean }, value: (key: string) => unknown): LvbOnline | null {
+type OnlineFacts = { status: string; currency: string; vesselId: string | null; slug: string; shopSlug: string | null; openTrips: unknown; profilePromptpay: string | null };
+/** มีผู้รับพร้อมเพย์ไหม — กติกาเดียวกับ payment/receiver.receiverFor (ค่าตั้งของสาขา → โปรไฟล์ของร้าน) · คืนเฉพาะมี/ไม่มี */
+function hasReceiver(setting: unknown, p: OnlineFacts): boolean {
+  const profile = p.profilePromptpay !== null && isValidPromptPayId(p.profilePromptpay);
+  if (!isRec(setting)) return profile;
+  if (typeof setting.paymentProfileId === "string") return profile; // ร้านมีโปรไฟล์เดียว: ชี้โปรไฟล์นั้นหรือไม่ถูกต้อง ⇒ ตกไปโปรไฟล์ของร้านเหมือนกัน
+  return (typeof setting.promptpayId === "string" && isValidPromptPayId(setting.promptpayId.trim())) || profile;
+}
+function onlineOf(p: OnlineFacts, value: (key: (typeof ONLINE_KEYS)[number]) => unknown, hasPrice: boolean, now: Date): LvbOnline | null {
   if (!p.vesselId) return null;
-  if (p.status !== "ACTIVE") return { url: null, reason: p.status === "ARCHIVED" ? "ARCHIVED" : "DRAFT" };
-  if (p.currency !== "THB") return { url: null, reason: "CURRENCY" };
+  if (p.status !== "ACTIVE") return { url: null, reason: p.status === "ARCHIVED" ? "ARCHIVED" : "DRAFT", notes: [] };
+  if (p.currency !== "THB") return { url: null, reason: "CURRENCY", notes: [] };
   const origin = appOrigin();
   const url = origin && p.shopSlug ? `${bookShopUrl(origin, p.shopSlug)}/l/${encodeURIComponent(p.slug)}` : null;
-  const reason = value(ONLINE_KEYS[0]) !== true ? "BOOKING_OFF" : value(ONLINE_KEYS[1]) !== "AUTO" ? "SHOP_CONFIRMS" : p.hasTrip ? null : "NO_TRIP";
-  return { url, reason };
+  const trips = (Array.isArray(p.openTrips) ? p.openTrips : []).filter((x) => isRec(x) && !stopSellBlocks(x.stopSell, "WEB", null, now));
+  const contact = value("trips.public.shopContact");
+  const has = (k: string) => isRec(contact) && typeof contact[k] === "string" && contact[k].trim() !== "";
+  const notes: LvbOnlineNote[] = [];
+  if (!hasReceiver(value("payments.receiver"), p)) notes.push("NO_RECEIVER");
+  if (!has("phone") && !has("line")) notes.push("NO_CONTACT");
+  if (value("trips.pay.depositPct") === 0) notes.push("DEPOSIT_ZERO");
+  const reason: LvbOnlineReason | null =
+    value("trips.public.bookingEnabled") !== true ? "BOOKING_OFF"
+    : value("trips.sell.confirmMode") !== "AUTO" ? "SHOP_CONFIRMS"
+    : bookHoldTooShort(value("trips.sell.holdMinutes")) ? "HOLD_TOO_SHORT"
+    : !trips.length ? "NO_TRIP"
+    : !hasPrice ? "NO_PRICE"
+    : !trips.some((x) => x.free === true) ? "FULL"
+    : null;
+  return { url, reason, notes };
 }
 // ◂
 
@@ -179,11 +210,19 @@ export async function loadLiveaboardProductVM(ctx: TripCtx, input: unknown, opts
   const T = g.tenantId,
     U = g.unitId;
   const db = unitDb(g);
-  const prods = await db.$queryRaw<{ id: string; productType: string; status: string; currency: string; sourceKind: string; vesselId: string | null; slug: string; shopSlug: string | null; hasTrip: boolean }[]>`
+  const prods = await db.$queryRaw<{ id: string; productType: string; status: string; currency: string; sourceKind: string; vesselId: string | null; slug: string; shopSlug: string | null; openTrips: unknown; profilePromptpay: string | null }[]>`
     SELECT p."id", p."productType", p."status", p."currency", p."sourceKind", p."vesselId", p."slug",
       (SELECT t."slug" FROM "Tenant" t WHERE t."id" = p."tenantId") AS "shopSlug",
-      EXISTS (SELECT 1 FROM "TripDeparture" d WHERE d."productId" = p."id" AND d."tenantId" = p."tenantId" AND d."unitId" = p."unitId"
-        AND d."deckPlanVersionId" IS NOT NULL AND d."status" <> 'CANCELLED' AND d."startsAt" > ${now.toISOString()}::timestamp) AS "hasTrip"
+      (SELECT pp."promptpayId" FROM "PaymentProfile" pp WHERE pp."tenantId" = p."tenantId") AS "profilePromptpay",
+      (SELECT json_agg(json_build_object('stopSell', x."stopSell", 'free', x."free")) FROM (
+        SELECT d."stopSell", EXISTS (
+          SELECT 1 FROM "TripUnit" u JOIN "VesselBerth" b ON b."id" = u."berthId" AND b."tenantId" = u."tenantId" AND b."versionId" = d."deckPlanVersionId"
+          WHERE u."departureId" = d."id" AND u."tenantId" = d."tenantId" AND u."unitId" = d."unitId" AND b."bedKind" <> 'EXTRA'
+          GROUP BY b."cabinId" HAVING bool_and(b."sellable" AND u."status" = 'FREE')) AS "free"
+        FROM "TripDeparture" d LEFT JOIN "TripOption" o ON o."id" = d."optionId" AND o."tenantId" = d."tenantId"
+        WHERE d."productId" = p."id" AND d."tenantId" = p."tenantId" AND d."unitId" = p."unitId" AND d."deckPlanVersionId" IS NOT NULL
+          AND d."status" IN ('OPEN', 'GUARANTEED') AND (d."optionId" IS NULL OR o."active") AND d."startsAt" > ${now} AND (d."cutoffAt" IS NULL OR d."cutoffAt" > ${now})
+        ORDER BY d."localDate", d."id" LIMIT ${OPEN_TRIP_SCAN}) x) AS "openTrips"
     FROM "TripProduct" p WHERE p."id" = ${p.data.productId} AND p."tenantId" = ${T} AND p."unitId" = ${U}`;
   const prod = prods[0];
   if (!prod) return failOf("NOT_FOUND", "ไม่พบสินค้าในหน่วยนี้");
@@ -277,6 +316,8 @@ export async function loadLiveaboardProductVM(ctx: TripCtx, input: unknown, opts
     ? effectiveByCore({ product: prod, unitId: U, tz: g.tz, now, today, policy, cabinTypeIds: cabinTypes.map((t) => t.cabinTypeId), paxTypes, prices, seasons })
     : { effective: [], gaps: [], gapError: null };
   const priceGaps = core.gaps;
+  // ราคาเคบินที่ตารางไม่แสดง (มีเงื่อนไข/เฉพาะรอบ) ก็ขายได้ — ไม่นับว่าไม่มีราคา
+  const hasOtherPrice = prices.some((r) => r.cabinTypeId !== null && r.currency === prod.currency && (r.conditional || r.departureId !== null));
 
   return {
     ok: true,
@@ -293,7 +334,7 @@ export async function loadLiveaboardProductVM(ctx: TripCtx, input: unknown, opts
     warnings,
     vesselChoices,
     today,
-    online: onlineOf(prod, (k) => settings[k]?.value),
+    online: onlineOf(prod, (k) => settings[k]?.value, core.effective.length > 0 || hasOtherPrice, now),
     flags: { canEditPrice: g.canEditPrice, canEditProduct: g.canEditProduct },
   };
 }

@@ -10,7 +10,7 @@ import { CH_CARD, CH_H2, CH_LBL, CH_SEG, CH_SEG_OFF, CH_SEG_ON, CH_SELECT, CH_SU
 
 const FULL = /^https?:\/\//;
 
-export default function TripsChannelsLink({ vm }: { vm: TripsChannelsVM }) {
+export default function TripsChannelsLink({ vm, unitSlug }: { vm: TripsChannelsVM; unitSlug: string }) {
   const t = useTranslations("trips");
   const [target, setTarget] = useState<string>("");
   const [host, setHost] = useState<"platform" | "custom">("platform");
@@ -119,6 +119,12 @@ export default function TripsChannelsLink({ vm }: { vm: TripsChannelsVM }) {
               <span>{t("channels.link.noOrigin")}</span>
             </ChNote>
           )}
+          <p data-testid="trips-channels-lvb" className="text-[13px] text-[color:var(--color-ink-soft)]">
+            {t("channels.link.lvb")}{" "}
+            <a href={`/app/u/${unitSlug}/trips/products`} className="text-[color:var(--color-accent)] underline underline-offset-2">
+              {t("channels.link.lvbLink")}
+            </a>
+          </p>
           {!custom ? (
             <p data-testid="trips-channels-custom-setup" className="text-[13px] text-[color:var(--color-ink-soft)]">
               {t("channels.link.customSetup")}{" "}

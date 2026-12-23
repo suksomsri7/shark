@@ -71,7 +71,7 @@ export default function TripsChannels({ vm, unitSlug, actions }: { vm: TripsChan
         <p className="text-sm text-[color:var(--color-muted)]">{t("channels.intro")}</p>
       </div>
       <div className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-2">
-        <TripsChannelsLink vm={vm} />
+        <TripsChannelsLink vm={vm} unitSlug={unitSlug} />
         <ViewsCard vm={vm} unitSlug={unitSlug} />
         <div className="min-w-0 xl:col-span-2">
           <TripsChannelsEmbed vm={vm} />
