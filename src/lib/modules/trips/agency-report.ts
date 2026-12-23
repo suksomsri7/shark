@@ -1,11 +1,12 @@
 // ─────────────────────────────────────────────────────────────
-// trips/agency-report.ts — ตัวอ่านรายงานเอเจนซี่ฝั่งร้าน (แท็บเอเจนซี่ + คอมมิชชัน) · RUN TRIPS A2.5a1 (ใบ ledger/trips-briefs/A2.5.md ร่าง 2 §3 §4.1–4.3 §5 §6 §7)
+// trips/agency-report.ts — ตัวอ่านรายงานเอเจนซี่ฝั่งร้าน (4 แท็บ: เอเจนซี่ · คอมมิชชัน · โควตา · กำไรต่อช่องทาง) · RUN TRIPS A2.5a1/a2 (ใบ ledger/trips-briefs/A2.5.md ร่าง 2 + A2.5-current.md §a2) · ส่งออก CSV = agency-report-export.ts
 // loadAgencyReportVM(ctx{tenantId,actorUserId}, input, opts?{now,caps}) ⇒ { ok:true, vm } | { ok:false, code, message, field?, today? } — ไม่ throw (ยกเว้นฐานล่ม)
 // 🔴 ลำดับด่าน: รูปคำขอ → ด่านรายงาน T1.7 (NOT_FOUND/FORBIDDEN) → agency.account.view → ตัวกรอง → build ของ T1.7
 // 🔴 เงินต่อการจองมาจาก build() ของ reports.ts เท่านั้น (ห้ามอ่านการจองเอง/ห้ามมีสูตรซ้ำ) · เอเจนซี่ของการจอง = attributedAgentsOf
-// 🔴 ไม่มีสิทธิ์ต้นทุน ⇒ ไม่ยิงคิวรีคอมฯ · ไม่มีสิทธิ์สมุด ⇒ ไม่ยิงคิวรีสมุด/ยอดคงเหลือ · ช่องเป็น null
-// 🔴 ทุก SQL ผูก tenantId เอง (tenantDb ไม่กรอง SQL ดิบ) · ค้างจ่ายผูกหน่วยด้วย · ไม่มี await ในลูป · ไม่ใช้นาฬิกาฐาน · คิวรีคงที่ T1.7 + 3
-// 🔴 อ่านอย่างเดียว (เขียนได้แค่ logOps เมื่อสมุดไม่ตรงการจอง) · ไม่คืนชื่อ/เบอร์ผู้จอง เลขภาษี/บัญชี/ผู้ติดต่อของเอเจนซี่ (OQ158)
+// 🔴 ไม่มีสิทธิ์ต้นทุน ⇒ ไม่ยิงคิวรีคอมฯ · ไม่มีสิทธิ์สมุด ⇒ ไม่ยิงคิวรีสมุด/ยอดคงเหลือ · ไม่มีสิทธิ์โควตา ⇒ ไม่ยิงคิวรีโควตา · ช่องเป็น null
+// 🔴 แท็บโควตานับตามวันเดินทางเสมอ (แม้เลือกฐานวันจอง) · แท็บกำไรไม่ใช้ตัวกรองเอเจนซี่ และว่างเมื่อเลือกฐานวันจอง
+// 🔴 ทุก SQL ผูก tenantId เอง (tenantDb ไม่กรอง SQL ดิบ) · ค้างจ่ายผูกหน่วยด้วย · ไม่มี await ในลูป · ไม่ใช้นาฬิกาฐาน · คิวรีคงที่ ≤ T1.7 + 5 (โควตาโหลดซ้ำได้หนึ่งครั้งเฉพาะเมื่อที่กลางติดลบ)
+// 🔴 อ่านอย่างเดียว (เขียนได้แค่ logOps เมื่อสมุด/โควตาไม่ตรงการจอง) · ไม่คืนชื่อ/เบอร์ผู้จอง เลขภาษี/บัญชี/ผู้ติดต่อของเอเจนซี่ (OQ158)
 // ─────────────────────────────────────────────────────────────
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -21,11 +22,17 @@ import {
   agencyCommissionRangeOf,
   agencyIdsWithBookings,
   agencyPayableOf,
+  agencyProfitOf,
+  agencyQuotaDrifted,
+  agencyQuotaOf,
   type AgencyAgentsBlock,
+  type AgencyAllots,
   type AgencyCommissionRange,
   type AgencyLedgerSum,
   type AgencyPayable,
   type AgencyPayableIn,
+  type AgencyProfitBlock,
+  type AgencyQuotaBlock,
   type AgencyReportAccount,
   type AgencyReportBooking,
   type AgencyReportTab,
@@ -59,9 +66,10 @@ export type AgencyReportVM = {
   warnings: TripReportVM["warnings"];
   agents: (AgencyAgentsBlock & { page: number; pageCount: number; total: number }) | null;
   commission: { payable: AgencyPayable; range: AgencyCommissionRange } | null;
-  /** รอบ a2 */
-  quota: null;
-  profit: null;
+  /** โควตาเอเจนซี่ × สินค้า · นับตามวันเดินทางเสมอ */
+  quota: (AgencyQuotaBlock & { page: number; pageCount: number; total: number }) | null;
+  /** กำไรต่อช่องทาง · null เมื่อไม่เห็นต้นทุนหรือเลือกฐานวันจอง */
+  profit: AgencyProfitBlock | null;
 };
 
 const IN = z.strictObject({
@@ -77,9 +85,9 @@ const IN = z.strictObject({
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const OPS_SOURCE = "trips.agency_report";
 const AGENT_NOT_FOUND = "ไม่พบเอเจนซี่นี้ในหน่วยที่เลือก";
-const isFail = (x: object): x is TripsFail => "ok" in x && x.ok === false;
+export const isFail = (x: object): x is TripsFail => "ok" in x && x.ok === false;
 /** ผลผิดของตัวตรวจ/ตัวอ่าน T1.7 — ช่อง channel/group ไม่ถูกส่งเข้าไป จึงไม่มีวันเป็น field ของผลนี้ */
-const failOf = (x: TripsFail & { field?: string; today?: string }): AgencyReportFail => x as AgencyReportFail;
+export const failOf = (x: TripsFail & { field?: string; today?: string }): AgencyReportFail => x as AgencyReportFail;
 const opt = (v: unknown) => v === undefined || v === null || v === "";
 const isTab = (v: unknown): v is AgencyReportTab => typeof v === "string" && (AGENCY_REPORT_TABS as readonly string[]).includes(v);
 const int = (v: unknown): number => {
@@ -93,6 +101,7 @@ async function bookingsOf(g: TripsUnitGate, b: Built): Promise<AgencyReportBooki
   const agentOf = await attributedAgentsOf(g.tenantId, all.map(({ b: r }) => ({ id: r.id, agentAccountId: r.agentAccountId, linkId: r.linkId ?? null })));
   return all.map(({ b: r, m, cancelled }) => ({
     id: r.id,
+    productId: r.productId,
     status: r.status,
     direct: !r.agentAccountId && !r.linkId,
     agentId: agentOf.get(r.id) ?? null,
@@ -129,13 +138,15 @@ async function ledgerOf(g: TripsUnitGate, ids: readonly string[]): Promise<Map<s
 }
 
 /** คอมฯ ของลิงก์ที่ยังไม่จ่าย ของหน่วยนี้ ทุกช่วงเวลา (§4.3 ก) · เกินเพดาน ⇒ null */
-async function payableRowsOf(g: TripsUnitGate, agentId: string | null, cap: number): Promise<AgencyPayableIn[] | null> {
+export async function payableRowsOf(g: TripsUnitGate, agentId: string | null, opts: AgencyReportOpts | undefined): Promise<AgencyPayableIn[] | null> {
+  const c = opts?.caps?.commissions;
+  const cap = typeof c === "number" && Number.isSafeInteger(c) && c > 0 ? c : AGENCY_PAYABLE_CAP;
   const agent = agentId === null ? Prisma.empty : Prisma.sql` AND c."agentAccountId" = ${agentId}`;
   const rows = await g.db.$queryRaw<{
-    bookingId: string; agentId: string; status: string; commissionSatang: number; vatSatang: number; earnedSatang: number | null; earnedVatSatang: number | null;
+    bookingId: string; bookingCode: string; agentId: string; status: string; commissionSatang: number; vatSatang: number; earnedSatang: number | null; earnedVatSatang: number | null;
     bookingStatus: string; travelDate: Date; clawbackRule: string | null; payable: string | null; pt: string | null; rcv: unknown; rcvPt: unknown; rfd: unknown; rfdPt: unknown;
   }[]>`
-    SELECT c."bookingId", c."agentAccountId" AS "agentId", c."status", c."commissionSatang", c."vatSatang", c."earnedSatang", c."earnedVatSatang",
+    SELECT c."bookingId", b."code" AS "bookingCode", c."agentAccountId" AS "agentId", c."status", c."commissionSatang", c."vatSatang", c."earnedSatang", c."earnedVatSatang",
       b."status" AS "bookingStatus", b."travelDate", b."policySnapshot"->'commission'->>'clawbackRule' AS "clawbackRule",
       b."policySnapshot"->'totals'->>'payableSatang' AS "payable", b."policySnapshot"->'totals'->>'passThroughSatang' AS "pt",
       e."rcv", e."rcvPt", e."rfd", e."rfdPt"
@@ -151,6 +162,7 @@ async function payableRowsOf(g: TripsUnitGate, agentId: string | null, cap: numb
   if (rows.length > cap) return null;
   return rows.map((r) => ({
     bookingId: r.bookingId,
+    bookingCode: r.bookingCode,
     agentId: r.agentId,
     status: r.status,
     vatSatang: r.vatSatang,
@@ -174,7 +186,7 @@ async function payableRowsOf(g: TripsUnitGate, agentId: string | null, cap: numb
 /**
  * บัญชีเอเจนซี่ (คิวรีเดียว): รับหน่วยนี้ · ที่มีการจองในช่วง (extra) · ยังค้างจากหน่วยนี้แม้เลิกรับแล้ว (withBalance) · มีคอมฯ ลิงก์ของหน่วยนี้ที่ยังไม่จ่าย (withPayable)
  * owesUnit ไม่รู้ว่าหนี้ก้อนไหนจ่ายแล้ว: บัญชีที่เคยขายหน่วยนี้แล้วค้างใหม่ที่หน่วยอื่น ยังนับ (นับเกินดีกว่าหนี้หาย · มติ r1) · ยอดคงเหลืออ่านเฉพาะเมื่อ withBalance และเห็นทุกหน่วยของบัญชี (seesAll ของ agent-money.ts · OQ113) */
-async function accountsOf(g: TripsUnitGate, extra: readonly string[], withBalance: boolean, withPayable: boolean): Promise<AgencyReportAccount[]> {
+export async function accountsOf(g: TripsUnitGate, extra: readonly string[], withBalance: boolean, withPayable: boolean): Promise<AgencyReportAccount[]> {
   const balCol = withBalance ? Prisma.sql`, COALESCE(h."balanceSatang", 0) AS "balance", COALESCE(u."owes", false) AS "owesUnit"` : Prisma.empty;
   const balJoin = withBalance
     ? Prisma.sql` LEFT JOIN "AgentBalance" h ON h."agentAccountId" = a."id" AND h."tenantId" = ${g.tenantId}
@@ -205,58 +217,171 @@ async function accountsOf(g: TripsUnitGate, extra: readonly string[], withBalanc
   }));
 }
 
-/** สมุดไม่ตรงการจอง ⇒ เหตุ ERROR ครั้งเดียวต่อ (หน่วย, วันของหน่วย) · ไม่มีตัวเลขเงิน */
-async function reportMismatch(g: TripsUnitGate, b: Built): Promise<void> {
-  const message = `รายงานเอเจนซี่: ยอดการจองไม่ตรงสมุดเอเจนซี่ (unit=${g.unitId} day=${b.today})`;
+/**
+ * โควตาของรอบในชุดเดียวกับ build (ไม่รวมรอบยกเลิก · หน่วย/ช่วงวัน/สินค้าจึงตรงกันโดยโครง) · คิวรีเดียว · แถวกลุ่มว่าง = จำนวนรอบไม่ซ้ำ
+ * เหลือ/รอระบบคืน = กติกาเดียวกับ allotLeftOf (ยังไม่คืน ∧ releaseAt > ตอนนี้) · qty 0 ⇒ ตัวนับทุกตัว 0 (CHECK ฐาน) จึงไม่อ่าน
+ */
+async function allotsOf(g: TripsUnitGate, b: Built): Promise<AgencyAllots> {
+  const deps = b.calcs.filter((c) => c.dep.status !== "CANCELLED").map((c) => c.dep);
+  if (!deps.length) return { rows: [], distinctSlots: 0, distinctDepartedSlots: 0 };
+  const gone = deps.filter((d) => d.endsAt.getTime() <= b.now.getTime()).map((d) => d.id);
+  const now = b.now.toISOString();
+  type Row = { all: number; agentId: string | null; productId: string | null } & Record<"slots" | "qty" | "used" | "held" | "returned" | "released" | "dueBack" | "left" | "departedSlots" | "departedQty" | "departedUsed", unknown>;
+  const rows = await g.db.$queryRaw<Row[]>`
+    SELECT GROUPING(x."agentAccountId")::int AS "all", x."agentAccountId" AS "agentId", x."productId",
+      count(DISTINCT x."slotId") AS "slots", sum(x."qty") AS "qty", sum(x."used") AS "used", sum(x."held") AS "held", sum(x."returnedToPublic") AS "returned",
+      sum(x."releasedQty") FILTER (WHERE x."releasedAt" IS NOT NULL) AS "released",
+      sum(x."rest") FILTER (WHERE x."releasedAt" IS NULL AND x."releaseAt" <= ${now}::timestamp) AS "dueBack",
+      sum(x."rest") FILTER (WHERE x."releasedAt" IS NULL AND x."releaseAt" > ${now}::timestamp) AS "left",
+      count(DISTINCT x."slotId") FILTER (WHERE x."gone") AS "departedSlots", sum(x."qty") FILTER (WHERE x."gone") AS "departedQty", sum(x."used") FILTER (WHERE x."gone") AS "departedUsed"
+    FROM (
+      SELECT a.*, a."qty" - a."used" - a."held" - a."returnedToPublic" AS "rest", a."slotId" = ANY(${gone}::text[]) AS "gone"
+      FROM "AgentAllotment" a
+      WHERE a."tenantId" = ${g.tenantId} AND a."unitId" = ${g.unitId} AND a."productKind" = 'TRIP' AND a."qty" > 0 AND a."slotId" = ANY(${deps.map((d) => d.id)}::text[])
+    ) x
+    GROUP BY GROUPING SETS ((x."agentAccountId", x."productId"), ())`;
+  const all = rows.find((r) => r.all === 1);
+  return {
+    rows: rows.flatMap((r) =>
+      r.agentId === null || r.productId === null
+        ? []
+        : [{ agentId: r.agentId, productId: r.productId, slots: int(r.slots), qty: int(r.qty), used: int(r.used), held: int(r.held), returned: int(r.returned), released: int(r.released), dueBack: int(r.dueBack), left: int(r.left), departedSlots: int(r.departedSlots), departedQty: int(r.departedQty), departedUsed: int(r.departedUsed) }],
+    ),
+    distinctSlots: int(all?.slots),
+    distinctDepartedSlots: int(all?.departedSlots),
+  };
+}
+
+/** ไม่ตรงการจอง ⇒ เหตุ ERROR ครั้งเดียวต่อ (เรื่อง, หน่วย, วันของหน่วย) · ไม่มีตัวเลขเงิน/ชื่อเอเจนซี่ */
+async function reportMismatch(g: TripsUnitGate, b: Built, what: "ยอดการจองไม่ตรงสมุดเอเจนซี่" | "ตัวนับโควตาเกินที่นั่งที่ขาย"): Promise<void> {
+  const message = `รายงานเอเจนซี่: ${what} (unit=${g.unitId} day=${b.today})`;
   const seen = await g.db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "OpsEvent" WHERE "source" = ${OPS_SOURCE} AND "tenantId" = ${g.tenantId} AND "message" = ${message} LIMIT 1`;
   if (!seen.length) await logOps("ERROR", OPS_SOURCE, message, { tenantId: g.tenantId, detail: JSON.stringify({ unitId: g.unitId, from: b.range.from, to: b.range.to, basis: b.f.basis }) });
 }
 
-export async function loadAgencyReportVM(ctx: TripsScreenCtx, input: unknown, opts?: AgencyReportOpts): Promise<{ ok: true; vm: AgencyReportVM } | AgencyReportFail> {
-  const p = IN.safeParse(input);
-  if (!p.success) return tripsFail("INVALID_INPUT");
-  const d = p.data;
-  const e = await enter(ctx, d.unitId);
+// ═══════════════ ด่าน + ตัวกรอง + อ่าน (ตัวเดียวของจอและไฟล์) ═══════════════
+type Entered = Exclude<Awaited<ReturnType<typeof enter>>, TripsFail>;
+export type AgencyReportGate = { e: Entered; g: TripsUnitGate; costView: boolean; ledgerView: boolean; quotaView: boolean };
+export async function agencyReportGate(ctx: TripsScreenCtx, unitId: string): Promise<AgencyReportGate | AgencyReportFail> {
+  const e = await enter(ctx, unitId);
   if (isFail(e)) return failOf(e);
-  const { g, costView } = e;
-  const agencyCan = (action: string) => evaluate(g.member, { module: "agency", action });
+  const agencyCan = (action: string) => evaluate(e.g.member, { module: "agency", action });
   if (!agencyCan("agency.account.view")) return tripsFail("FORBIDDEN");
-  const ledgerView = agencyCan("agency.ledger.view");
-  // ตัวกรองร่วมตรวจด้วยตัวตรวจของ T1.7 (tab เป็นชุดของรายงานนี้ ⇒ ตรวจเอง)
+  return { e, g: e.g, costView: e.costView, ledgerView: agencyCan("agency.ledger.view"), quotaView: agencyCan("agency.quota.view") };
+}
+
+type Filters = Exclude<ReturnType<typeof filtersOf>, TripsFail>;
+export type AgencyReportFilter = { f: Filters; tab: AgencyReportTab; agentId: string | null };
+/** ตัวกรองร่วมตรวจด้วยตัวตรวจของ T1.7 (tab เป็นชุดของรายงานนี้ ⇒ ตรวจเอง) */
+export function agencyReportFilter(d: { from?: unknown; to?: unknown; basis?: unknown; productId?: unknown; agentId?: unknown; tab?: unknown; page?: unknown }): AgencyReportFilter | AgencyReportFail {
   const f = filtersOf({ from: d.from, to: d.to, basis: d.basis, productId: d.productId, page: d.page });
   if (isFail(f)) return failOf(f);
   if (!opt(d.tab) && !isTab(d.tab)) return { ...tripsFail("INVALID_INPUT"), field: "tab" };
   if (!opt(d.agentId) && !(typeof d.agentId === "string" && ID_RE.test(d.agentId))) return { ...tripsFail("INVALID_INPUT"), field: "agent" };
   const tab: AgencyReportTab = isTab(d.tab) ? d.tab : "agents";
-  const agentId = typeof d.agentId === "string" && d.agentId ? d.agentId : null;
+  // แท็บกำไรไม่ใช้ตัวกรองเอเจนซี่ (ตรวจแค่รูป)
+  return { f, tab, agentId: tab !== "profit" && typeof d.agentId === "string" && d.agentId ? d.agentId : null };
+}
+/** ผู้ดูเปิดบล็อกของแท็บนี้ได้ไหม (= ส่งออกได้) */
+export function agencyTabAllowed(r: AgencyReportGate, tab: AgencyReportTab): boolean {
+  if (tab === "quota") return r.quotaView;
+  return tab === "agents" || r.costView;
+}
 
-  const b = await build(e, f, opts);
-  if (isFail(b)) return failOf(b);
-  const bookings = await bookingsOf(g, b);
-  const withLedger = tab === "agents" && ledgerView;
-  const withPayable = tab === "commission" && costView;
-  const cap = opts?.caps?.commissions;
+/** ตัวกรองเลือกได้ = ทุกบัญชีที่ accountsOf คืน · อื่นทั้งหมด ⇒ ข้อความเดียว (ไม่บอกว่ามีจริงที่อื่น) */
+export const agentMissing = (accounts: readonly AgencyReportAccount[], agentId: string | null): AgencyReportFail | null =>
+  agentId !== null && !accounts.some((a) => a.id === agentId) ? { ...tripsFail("NOT_FOUND", AGENT_NOT_FOUND), field: "agent" } : null;
+
+export type AgencyReportData = {
+  b: Built;
+  bookings: AgencyReportBooking[];
+  allots: AgencyAllots | null;
+  ledger: Map<string, AgencyLedgerSum> | null;
+  payable: AgencyPayableIn[] | null;
+  accounts: AgencyReportAccount[];
+  /** บัญชีที่มีการจองหรือโควตาในช่วง */
+  active: Set<string>;
+};
+export async function readAgencyReport(r: AgencyReportGate, q: AgencyReportFilter, opts: AgencyReportOpts | undefined): Promise<AgencyReportData | AgencyReportFail> {
+  const { g } = r;
+  const { tab, agentId } = q;
+  const withQuota = tab === "quota" && r.quotaView;
+  const f: Filters = tab === "quota" ? { ...q.f, basis: "travel" } : q.f;
+  const readPair = async () => {
+    const b = await build(r.e, f, opts);
+    if (isFail(b)) return failOf(b);
+    const [bookings, allots] = await Promise.all([bookingsOf(g, b), withQuota ? allotsOf(g, b) : null]);
+    return { b, bookings, allots };
+  };
+  const drifted = (x: { bookings: AgencyReportBooking[]; allots: AgencyAllots | null }) => x.allots !== null && agencyQuotaDrifted(x.bookings, x.allots, agentId);
+  let pair = await readPair();
+  // ติดลบจากการยืนยัน/ยกเลิกแทรกระหว่างสองคิวรี ⇒ โหลดคู่ใหม่ครั้งเดียว · ยังติดลบ = ข้อมูลเพี้ยนจริง
+  if (!("ok" in pair) && drifted(pair)) {
+    pair = await readPair();
+    if (!("ok" in pair) && drifted(pair)) await reportMismatch(g, pair.b, "ตัวนับโควตาเกินที่นั่งที่ขาย");
+  }
+  if ("ok" in pair) return pair;
+  const { b, bookings, allots } = pair;
+  const withLedger = tab === "agents" && r.ledgerView;
+  const withPayable = tab === "commission" && r.costView;
   const [ledger, payable] = await Promise.all([
     withLedger ? ledgerOf(g, bookings.filter((x) => x.agentCollect && (agentId === null || x.agentId === agentId)).map((x) => x.id)) : null,
-    withPayable ? payableRowsOf(g, agentId, typeof cap === "number" && Number.isSafeInteger(cap) && cap > 0 ? cap : AGENCY_PAYABLE_CAP) : null,
+    withPayable ? payableRowsOf(g, agentId, opts) : null,
   ]);
-  const inRange = agencyIdsWithBookings(bookings);
-  const accounts = await accountsOf(g, [...inRange], withLedger, withPayable);
-  // ตัวกรองเลือกได้ = ทุกบัญชีที่ accountsOf คืน · อื่นทั้งหมด ⇒ ข้อความเดียว (ไม่บอกว่ามีจริงที่อื่น) · รายการตัวเลือกตัดบัญชีที่ยังไม่เปิดใช้และไม่มีการจอง (m3)
-  const options = accounts.filter((a) => (a.status !== "INVITED" && a.status !== "PENDING") || inRange.has(a.id) || a.id === agentId);
-  if (agentId !== null && !accounts.some((a) => a.id === agentId)) return { ...tripsFail("NOT_FOUND", AGENT_NOT_FOUND), field: "agent" };
+  const active = agencyIdsWithBookings(bookings);
+  for (const a of allots?.rows ?? []) active.add(a.agentId);
+  const accounts = await accountsOf(g, [...active], withLedger, withPayable);
+  return agentMissing(accounts, agentId) ?? { b, bookings, allots, ledger, payable, accounts, active };
+}
+/** บล็อกโควตา/กำไรจากข้อมูลที่อ่านแล้ว (ยังไม่แบ่งหน้า) — จอและไฟล์ใช้ตัวเดียวกัน */
+export const agencyQuotaBlockOf = (x: AgencyReportData, agentId: string | null): AgencyQuotaBlock | null =>
+  x.allots && agencyQuotaOf({ bookings: x.bookings, allots: x.allots, accounts: x.accounts, products: x.b.products, agentId });
+export const agencyProfitBlockOf = (r: AgencyReportGate, b: Built): AgencyProfitBlock | null =>
+  r.costView && b.f.basis === "travel"
+    ? agencyProfitOf(
+        b.calcs.map((c) => ({
+          cancelled: c.money.state === "CANCELLED",
+          ended: c.money.state === "ENDED",
+          supplier: c.product?.sourceKind === "SUPPLIER",
+          costSatang: c.money.costSatang ?? 0,
+          costRows: c.money.costRows ?? 0,
+          bookings: c.perBooking.map((x) => ({ channel: x.b.channel, viaLink: Boolean(x.b.linkId), m: x.m })),
+        })),
+      )
+    : null;
 
-  let agents: AgencyReportVM["agents"] = null;
-  let balanceComplete: boolean | null = null;
+export async function loadAgencyReportVM(ctx: TripsScreenCtx, input: unknown, opts?: AgencyReportOpts): Promise<{ ok: true; vm: AgencyReportVM } | AgencyReportFail> {
+  const p = IN.safeParse(input);
+  if (!p.success) return tripsFail("INVALID_INPUT");
+  const r = await agencyReportGate(ctx, p.data.unitId);
+  if (isFail(r)) return r;
+  const q = agencyReportFilter(p.data);
+  if (isFail(q)) return q;
+  const { g, costView, ledgerView, quotaView } = r;
+  const { f, tab, agentId } = q;
+  const x = await readAgencyReport(r, q, opts);
+  if (isFail(x)) return x;
+  const { b, bookings, ledger, payable, accounts, active } = x;
+  // รายการตัวเลือกตัดบัญชีที่ยังไม่เปิดใช้และไม่มีการจอง (m3)
+  const options = accounts.filter((a) => (a.status !== "INVITED" && a.status !== "PENDING") || active.has(a.id) || a.id === agentId);
+
   let page = 1;
-  if (tab === "agents") {
-    const { balanceComplete: complete, rows, ...rest } = agencyAgentsOf({ bookings, accounts, agentId, costView, ledger });
-    balanceComplete = complete;
+  const paged = <T>(rows: readonly T[]) => {
     const pageCount = Math.max(1, Math.ceil(rows.length / AGENCY_REPORT_PAGE_SIZE));
     page = Math.min(f.page, pageCount);
-    agents = { ...rest, rows: rows.slice((page - 1) * AGENCY_REPORT_PAGE_SIZE, page * AGENCY_REPORT_PAGE_SIZE), page, pageCount, total: rows.length };
-    if (rest.reconcile && rest.reconcile.diffSatang !== 0) await reportMismatch(g, b);
+    return { rows: rows.slice((page - 1) * AGENCY_REPORT_PAGE_SIZE, page * AGENCY_REPORT_PAGE_SIZE), page, pageCount, total: rows.length };
+  };
+  let agents: AgencyReportVM["agents"] = null;
+  let balanceComplete: boolean | null = null;
+  if (tab === "agents") {
+    const { balanceComplete: complete, ...block } = agencyAgentsOf({ bookings, accounts, agentId, costView, ledger });
+    balanceComplete = complete;
+    agents = { ...block, ...paged(block.rows) };
+    if (block.reconcile && block.reconcile.diffSatang !== 0) await reportMismatch(g, b, "ยอดการจองไม่ตรงสมุดเอเจนซี่");
   }
+  const quotaBlock = agencyQuotaBlockOf(x, agentId);
+  const quota = quotaBlock && { ...quotaBlock, ...paged(quotaBlock.rows) };
+  const profit = tab === "profit" ? agencyProfitBlockOf(r, b) : null;
   return {
     ok: true,
     vm: {
@@ -270,16 +395,16 @@ export async function loadAgencyReportVM(ctx: TripsScreenCtx, input: unknown, op
       flags: {
         costView,
         ledgerView,
-        quotaView: agencyCan("agency.quota.view"),
+        quotaView,
         balanceComplete,
-        exportAvailable: false, // รอบ a2
+        exportAvailable: agencyTabAllowed(r, tab) && !(tab === "profit" && f.basis === "booked"),
         commissionWithVat: costView ? b.calcs.some((c) => c.perBooking.some((x) => x.commissionVatCounted)) : null,
       },
       warnings: warningsOf(b),
       agents,
-      commission: withPayable ? { payable: agencyPayableOf(payable, accounts), range: agencyCommissionRangeOf(bookings, payable, accounts, agentId) } : null,
-      quota: null,
-      profit: null,
+      commission: tab === "commission" && costView ? { payable: agencyPayableOf(payable, accounts), range: agencyCommissionRangeOf(bookings, payable, accounts, agentId) } : null,
+      quota,
+      profit,
     },
   };
 }

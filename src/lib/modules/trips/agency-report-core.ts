@@ -1,14 +1,15 @@
 // ─────────────────────────────────────────────────────────────
-// trips/agency-report-core.ts — แกนบริสุทธิ์ของรายงานเอเจนซี่ฝั่งร้าน · RUN TRIPS A2.5a1 (ใบ ledger/trips-briefs/A2.5.md ร่าง 2 §4.1–§4.3)
-// จัดกลุ่มการจองตามเอเจนซี่ · กระทบยอดกับสมุด (E5) · คอมฯ ค้างจ่าย ณ ตอนนี้ · คอมฯ ของช่วง
+// trips/agency-report-core.ts — แกนบริสุทธิ์ของรายงานเอเจนซี่ฝั่งร้าน · RUN TRIPS A2.5a1/a2 (ใบ ledger/trips-briefs/A2.5.md ร่าง 2 §4 · A2.5-current.md §a2)
+// จัดกลุ่มการจองตามเอเจนซี่ · กระทบยอดกับสมุด (E5) · คอมฯ ค้างจ่าย ณ ตอนนี้ · คอมฯ ของช่วง · โควตา (E9 E12) · กำไรต่อช่องทาง (E2 E3)
 // 🔴 บริสุทธิ์: ไม่มี I/O · ไม่อ่านนาฬิกา · เงินต่อการจองมาจากตัวคิดของ T1.7 (BookingMoney) เท่านั้น — ไฟล์นี้แค่รวม ไม่มีสูตรเงินต่อการจองของตัวเอง
 // 🔴 ช่องที่ผู้ดูไม่มีสิทธิ์ = null (ไม่ใช่ 0)
 // ─────────────────────────────────────────────────────────────
+import { SELL_CHANNELS } from "@/lib/core/sellable";
 import { effectiveLinkCommission, linkCommissionBucket, type LinkEffectiveIn } from "./agency-link-core";
-import { mulDivHalfUp } from "./money-math";
-import { REPORT_LIVE_STATUSES, loadFactorBp, sumMoney, type BookingMoney } from "./report-core";
+import { allocateLastRemainder, mulDivHalfUp } from "./money-math";
+import { REPORT_LIVE_STATUSES, channelGroupOf, loadFactorBp, profitOf, sumMoney, type BookingMoney } from "./report-core";
 
-export const AGENCY_REPORT_TABS = ["agents", "commission"] as const;
+export const AGENCY_REPORT_TABS = ["agents", "commission", "quota", "profit"] as const;
 export type AgencyReportTab = (typeof AGENCY_REPORT_TABS)[number];
 export const AGENCY_REPORT_PAGE_SIZE = 50;
 /** เพดานแถวคอมฯ ค้างจ่าย — เกิน ⇒ complete=false + ยอดรวม null (ไม่ตัดเงียบ) */
@@ -18,6 +19,7 @@ export const AGENCY_PAYABLE_CAP = 20_000;
 /** agentId: รหัสบัญชี · null = มีลิงก์แต่หาบัญชีไม่พบ (ผลรวมต้องครบ) · "DIRECT" แยกด้วย direct */
 export type AgencyReportBooking = {
   id: string;
+  productId: string;
   status: string;
   direct: boolean;
   agentId: string | null;
@@ -200,6 +202,7 @@ export function agencyAgentsOf(i: {
 /** แถว AgentCommission PAYOUT ที่ยังไม่จ่าย (PENDING/EARNED) + ข้อเท็จจริงของการจองที่ตัวคิดคอมฯ มีผลใช้ */
 export type AgencyPayableIn = {
   bookingId: string;
+  bookingCode: string;
   agentId: string;
   status: string;
   vatSatang: number;
@@ -231,8 +234,12 @@ export type AgencyCommissionRange = { rows: AgencyRangeRow[]; totals: AgencyRang
 
 const ZERO_PAY: AgencyPayableSums = { bookings: 0, awaitingBookings: 0, earnedSatang: 0, earnedVatSatang: 0, toCloseSatang: 0, toCloseVatSatang: 0, dueSatang: 0, dueVatSatang: 0, awaitingSatang: 0, awaitingVatSatang: 0, oldestTravelDate: null };
 type PayCell = { bucket: "earned" | "toClose" | "awaiting"; amount: number; vat: number };
-/** ช่องของแถว: EARNED = ยอดที่ปิดทริปตัดสินแล้ว · PENDING = คอมฯ ที่มีผลตอนนี้ (ตัวเดียวกับจอลิงก์/ปิดทริป) · VAT ตามสัดส่วน round½↑ */
+/** ช่องของแถว (null = ไม่มียอดให้จ่าย): EARNED = ยอดที่ปิดทริปตัดสินแล้ว · PENDING = คอมฯ ที่มีผลตอนนี้ (ตัวเดียวกับจอลิงก์/ปิดทริป) · VAT ตามสัดส่วน round½↑ */
 function payCellOf(r: AgencyPayableIn): PayCell | null {
+  const c = payCellRaw(r);
+  return c && (c.amount !== 0 || c.vat !== 0) ? c : null;
+}
+function payCellRaw(r: AgencyPayableIn): PayCell | null {
   if (r.status === "EARNED") return { bucket: "earned", amount: r.earnedSatang, vat: r.earnedVatSatang };
   const eff = effectiveLinkCommission(r.facts);
   const b = linkCommissionBucket(r.facts.status, eff);
@@ -266,7 +273,7 @@ export function agencyPayableOf(input: readonly AgencyPayableIn[] | null, accoun
   const by = new Map<string, AgencyPayableSums>();
   for (const r of input) {
     const c = payCellOf(r);
-    if (!c || (c.amount === 0 && c.vat === 0)) continue;
+    if (!c) continue;
     const t = by.get(r.agentId) ?? { ...ZERO_PAY };
     by.set(r.agentId, t);
     addPay(t, c, r.travelDate);
@@ -304,5 +311,196 @@ export function agencyCommissionRangeOf(bookings: readonly AgencyReportBooking[]
     rows,
     totals,
     linkNoShowDeltaSatang: payable === null ? null : sum(mine, (x) => (!x.agentCollect && x.status === "NO_SHOW" && x.m.counted === "LIVE" ? x.commissionSatang - (effOf.get(x.id) ?? 0) : 0)),
+  };
+}
+/** ใบจ่ายเงิน (CSV): หนึ่งแถวต่อการจองที่ค้างจ่ายตอนนี้ — ชุดเดียวกับ payable.totals.due* (ไม่รวมรอเดินทาง) · วันเดินทางเก่าสุดก่อน แล้วรหัสจอง */
+export type AgencyDueRow = { bookingCode: string; travelDate: string; agentId: string; bucket: "earned" | "toClose"; amountSatang: number; vatSatang: number };
+export function agencyDueRowsOf(input: readonly AgencyPayableIn[]): AgencyDueRow[] {
+  return input
+    .flatMap((r) => {
+      const c = payCellOf(r);
+      return c && c.bucket !== "awaiting" ? [{ bookingCode: r.bookingCode, travelDate: r.travelDate, agentId: r.agentId, bucket: c.bucket, amountSatang: c.amount, vatSatang: c.vat }] : [];
+    })
+    .sort((a, b) => cmp(a.travelDate, b.travelDate) || cmp(a.bookingCode, b.bookingCode));
+}
+
+// ═══════════════ แท็บโควตา (A2.5-current §a2.3) ═══════════════
+/** Σ โควตาต่อ (เอเจนซี่ × สินค้า) ของรอบที่ไม่ยกเลิก · slots = จำนวนรอบ (บัญชีเดียวมีได้แถวเดียวต่อรอบ) · departed* = เฉพาะรอบที่ออกแล้ว */
+export type AgencyAllotIn = {
+  agentId: string;
+  productId: string;
+  slots: number;
+  qty: number;
+  used: number;
+  held: number;
+  returned: number;
+  released: number;
+  dueBack: number;
+  left: number;
+  departedSlots: number;
+  departedQty: number;
+  departedUsed: number;
+};
+/** distinct = จำนวนรอบไม่ซ้ำข้ามเอเจนซี่ (Σ แถวนับซ้ำ) */
+export type AgencyAllots = { rows: AgencyAllotIn[]; distinctSlots: number; distinctDepartedSlots: number };
+export type AgencyQuotaSums = {
+  slots: number;
+  qty: number;
+  used: number;
+  held: number;
+  returned: number;
+  released: number;
+  dueBack: number;
+  left: number;
+  usedBp: number | null;
+  /** ที่นั่งที่เอเจนซี่ขายจากที่กลาง · null = ตัวนับโควตาไม่ตรงการจอง */
+  publicSeats: number | null;
+};
+export type AgencyQuotaRow = AgencyQuotaSums & { agentId: string | null; code: string | null; name: string | null; productId: string; titleTh: string; titleEn: string | null };
+export type AgencyQuotaBlock = { slots: number; departed: { slots: number; qty: number; used: number; usedBp: number | null }; rows: AgencyQuotaRow[]; totals: AgencyQuotaSums };
+
+const ALLOT_KEYS = ["slots", "qty", "used", "held", "returned", "released", "dueBack", "left"] as const;
+type QuotaCell = { agentId: string | null; productId: string; allot: AgencyAllotIn | null; publicSeats: number };
+/** ที่กลางต่อคู่ = ที่นั่ง LIVE ที่เอเจนซี่เก็บเงิน − ใช้ (ติดลบได้ = สองคิวรีเห็นคนละเวลา หรือข้อมูลเพี้ยน) */
+function quotaCellsOf(bookings: readonly AgencyReportBooking[], allots: AgencyAllots, agentId: string | null): QuotaCell[] {
+  const by = new Map<string, QuotaCell>();
+  const at = (a: string | null, p: string): QuotaCell => {
+    const k = JSON.stringify([a, p]);
+    const c = by.get(k) ?? { agentId: a, productId: p, allot: null, publicSeats: 0 };
+    by.set(k, c);
+    return c;
+  };
+  for (const r of allots.rows) {
+    const c = at(r.agentId, r.productId);
+    c.allot = r;
+    c.publicSeats -= r.used;
+  }
+  for (const x of bookings) if (x.agentCollect && x.m.counted === "LIVE" && x.m.seats > 0) at(x.agentId, x.productId).publicSeats += x.m.seats;
+  return [...by.values()].filter((c) => agentId === null || c.agentId === agentId);
+}
+export const agencyQuotaDrifted = (bookings: readonly AgencyReportBooking[], allots: AgencyAllots, agentId: string | null): boolean => quotaCellsOf(bookings, allots, agentId).some((c) => c.publicSeats < 0);
+
+export function agencyQuotaOf(i: {
+  bookings: readonly AgencyReportBooking[];
+  allots: AgencyAllots;
+  accounts: readonly AgencyReportAccount[];
+  products: readonly { id: string; titleTh: string; titleEn: string | null }[];
+  agentId: string | null;
+}): AgencyQuotaBlock {
+  const cells = quotaCellsOf(i.bookings, i.allots, i.agentId);
+  const accOf = new Map(i.accounts.map((a) => [a.id, a]));
+  const prodOf = new Map(i.products.map((p) => [p.id, p]));
+  const allotSum = (k: Exclude<keyof AgencyAllotIn, "agentId" | "productId">) => sum(cells, (c) => c.allot?.[k] ?? 0);
+  const sumsWith = (get: (k: (typeof ALLOT_KEYS)[number]) => number, publicSeats: number | null): AgencyQuotaSums => ({
+    slots: get("slots"), qty: get("qty"), used: get("used"), held: get("held"), returned: get("returned"), released: get("released"), dueBack: get("dueBack"), left: get("left"),
+    usedBp: loadFactorBp(get("used"), get("qty")),
+    publicSeats,
+  });
+  const rows = cells.map((c): AgencyQuotaRow => {
+    const a = c.agentId === null ? undefined : accOf.get(c.agentId);
+    const p = prodOf.get(c.productId);
+    return { agentId: c.agentId, code: a?.code ?? null, name: a?.name ?? null, productId: c.productId, titleTh: p?.titleTh ?? "", titleEn: p?.titleEn ?? null, ...sumsWith((k) => c.allot?.[k] ?? 0, c.publicSeats < 0 ? null : c.publicSeats) };
+  });
+  rows.sort((a, b) => b.qty - a.qty || cmp(a.code, b.code) || a.titleTh.localeCompare(b.titleTh, "th") || cmp(a.agentId, b.agentId) || cmp(a.productId, b.productId));
+  // กรองเอเจนซี่เดียว ⇒ Σ แถว = รอบไม่ซ้ำอยู่แล้ว
+  const slots = i.agentId === null ? i.allots.distinctSlots : allotSum("slots");
+  const departed = { slots: i.agentId === null ? i.allots.distinctDepartedSlots : allotSum("departedSlots"), qty: allotSum("departedQty"), used: allotSum("departedUsed") };
+  return {
+    slots,
+    departed: { ...departed, usedBp: loadFactorBp(departed.used, departed.qty) },
+    rows,
+    totals: sumsWith((k) => (k === "slots" ? slots : allotSum(k)), cells.some((c) => c.publicSeats < 0) ? null : sum(cells, (c) => c.publicSeats)),
+  };
+}
+
+// ═══════════════ แท็บกำไรต่อช่องทาง (A2.5-current §a2.4) ═══════════════
+export const AGENCY_PROFIT_GROUPS = ["DIRECT", "LINK", "AGENT", "OTHER"] as const;
+export type AgencyProfitGroup = (typeof AGENCY_PROFIT_GROUPS)[number];
+/** หนึ่งรอบจาก build() ของ T1.7 · bookings ต้องอยู่ในลำดับที่ readMoneyBookings คืน (createdAt, id) — คนสุดท้ายที่มีที่นั่งรับเศษ */
+export type AgencyProfitDeparture = {
+  cancelled: boolean;
+  ended: boolean;
+  supplier: boolean;
+  costSatang: number;
+  costRows: number;
+  bookings: readonly { channel: string; viaLink: boolean; m: BookingMoney }[];
+};
+export type AgencyProfitSums = {
+  bookings: number;
+  seats: number;
+  salesSatang: number;
+  revenueExVatSatang: number;
+  commissionCostSatang: number;
+  afterCommissionSatang: number;
+  costSatang: number;
+  grossProfitSatang: number | null;
+  marginBp: number | null;
+  /** รอบที่ยังไม่มีแถวต้นทุน · รายกลุ่ม = รอบที่กลุ่มนั้นมีการจองที่นับขาย (รอบเดียวนับได้หลายกลุ่ม) */
+  departuresWithoutCosts: { ended: number; upcoming: number };
+  /** ที่นั่งของสินค้าผู้ให้บริการ — กำไรยังไม่หักต้นทุนผู้ให้บริการ */
+  supplierSeats: number;
+};
+export type AgencyProfitBlock = {
+  groups: ({ group: AgencyProfitGroup; channels: ({ channel: string } & AgencyProfitSums)[] } & AgencyProfitSums)[];
+  unallocated: { departures: number; costSatang: number };
+  totals: AgencyProfitSums & { costRows: number };
+  pendingRefundSeats: number;
+};
+const sellRank = (c: string): number => {
+  const i = (SELL_CHANNELS as readonly string[]).indexOf(c);
+  return i >= 0 ? i : SELL_CHANNELS.length;
+};
+
+/**
+ * ต้นทุนของรอบปันครั้งเดียวต่อรอบตามที่นั่ง LIVE (allocateLastRemainder ⇒ Σ = ต้นทุนรอบทุกสตางค์) แล้วค่อยรวมเป็นช่องทาง/กลุ่ม
+ * 🔴 รอบที่ไม่มีที่นั่ง LIVE ⇒ unallocated · ห้ามเรียกตัวปัน (น้ำหนักรวม 0 มันเทลงบรรทัดสุดท้าย) · ทั้งช่วงไม่มีแถวต้นทุน ⇒ กำไร null ทุกแถว
+ */
+export function agencyProfitOf(deps: readonly AgencyProfitDeparture[]): AgencyProfitBlock {
+  type Line = { group: AgencyProfitGroup; channel: string; m: BookingMoney; costSatang: number; dep: AgencyProfitDeparture };
+  const lines: Line[] = [];
+  const unallocated = { departures: 0, costSatang: 0 };
+  let pendingRefundSeats = 0;
+  for (const dep of deps) {
+    const seats = dep.bookings.map((x) => (x.m.counted === "LIVE" ? x.m.seats : 0));
+    const shares = seats.some((n) => n > 0) ? allocateLastRemainder(dep.costSatang, seats) : null;
+    if (!shares && dep.costSatang > 0) {
+      unallocated.departures += 1;
+      unallocated.costSatang += dep.costSatang;
+    }
+    dep.bookings.forEach((x, k) => {
+      if (x.m.counted === "PENDING_REFUND") pendingRefundSeats += x.m.seats;
+      if (x.m.counted === "LIVE" || x.m.counted === "CANCELLED") lines.push({ group: x.viaLink ? "LINK" : channelGroupOf(x.channel), channel: x.channel, m: x.m, costSatang: shares?.[k] ?? 0, dep });
+    });
+  }
+  const costRows = sum(deps, (d) => d.costRows);
+  const waitOf = (ds: Iterable<AgencyProfitDeparture>) => {
+    const w = { ended: 0, upcoming: 0 };
+    for (const d of ds) if (!d.cancelled && d.costRows === 0) w[d.ended ? "ended" : "upcoming"] += 1;
+    return w;
+  };
+  const sumsWith = (xs: readonly Line[], costSatang: number, ds: Iterable<AgencyProfitDeparture>): AgencyProfitSums => {
+    const t = sumMoney(xs.map((x) => x.m));
+    const base = { revenueExVatSatang: t.revenueExVatSatang, commissionCostSatang: t.commissionCostSatang, costSatang };
+    return {
+      bookings: t.bookings,
+      seats: t.seats,
+      salesSatang: t.salesSatang,
+      ...base,
+      afterCommissionSatang: t.revenueExVatSatang - t.commissionCostSatang,
+      ...(costRows > 0 ? profitOf(base) : { grossProfitSatang: null, marginBp: null }),
+      departuresWithoutCosts: waitOf(ds),
+      supplierSeats: sum(xs, (x) => (x.dep.supplier && x.m.counted === "LIVE" ? x.m.seats : 0)),
+    };
+  };
+  const partOf = (xs: readonly Line[]) => sumsWith(xs, sum(xs, (x) => x.costSatang), new Set(xs.filter((x) => x.m.counted === "LIVE").map((x) => x.dep)));
+  return {
+    groups: AGENCY_PROFIT_GROUPS.map((group) => {
+      const mine = lines.filter((x) => x.group === group);
+      const channels = [...new Set(mine.map((x) => x.channel))].sort((a, b) => sellRank(a) - sellRank(b) || cmp(a, b));
+      return { group, ...partOf(mine), channels: channels.map((channel) => ({ channel, ...partOf(mine.filter((x) => x.channel === channel)) })) };
+    }),
+    unallocated,
+    totals: { ...sumsWith(lines, sum(deps, (d) => d.costSatang), deps), costRows },
+    pendingRefundSeats,
   };
 }
