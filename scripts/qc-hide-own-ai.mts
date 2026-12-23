@@ -1071,7 +1071,7 @@ if (REGRESSION) {
     chk(`HIDEAI-10.${file.replace(/^qc-|\.mts$/g, "")}${sw === undefined ? "" : "@1"}`, `${file} (สวิตช์${sw === undefined ? "ปิด" : "เปิด"}) ผ่าน`, r.status === 0 && reds.length === 0, `exit ${r.status} · ${reds.slice(0, 6).join(" | ")} · ${out.trim().split("\n").slice(-3).join(" / ")}`);
   };
   for (const f of ["qc-mcp-platform.mts", "qc-mcp-oauth.mts", "qc-account-api-mcp.mts", "qc-mobile-inbox-mcp.mts", "qc-ai-proposals.mts", "qc-hf-apiv1-scope.mts", "qc-account-api-taxopt2.mts", "qc-crm-ai-coverage.mts", "qc-member-ai-coverage.mts", "qc-ai-tools-batch-a.mts", "qc-ai-tools-batch-b.mts"]) run(f, undefined);
-  // qc-account-api-ai-external / qc-account-api-ai-coverage แดงอยู่แล้วบน main (รายงานเทียบ main แยก) — ไม่อยู่ในชุดนี้ // qc-mobile-cards-server รันไม่ได้บนฐานนี้ (ชุดนั้นล็อกไว้กับ Postgres ในเครื่องเท่านั้น)
+  // qc-account-api-ai-external / qc-account-api-ai-coverage ต้องมีร้าน seed บัญชี (scripts/seed-acc-v2-qc.mts) ในฐานก่อน — รันแยก (ผ่านทั้งคู่เมื่อปิด) // qc-mobile-cards-server รันไม่ได้บนฐานนี้ (ชุดนั้นล็อกไว้กับ Postgres ในเครื่องเท่านั้น)
   for (const f of ["qc-ai.mts", "qc-mobile-chat.mts", "qc-ai-schedule.mts", "qc-chat-translate.mts"]) run(f, "1");
 }
 
