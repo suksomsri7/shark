@@ -1,0 +1,508 @@
+// พื้นที่บอร์ด: แถบชื่อคอลัมน์ (โทรศัพท์) · คอลัมน์ละหน้า/เรียงข้างกัน (แท็บเล็ต) · ท่าลากการ์ด
+//
+// ท่าลาก = Gesture.Pan().activateAfterLongPress(300) ตัวเดียวคลุมทั้งกระดาน (ไม่ใช่ตัวต่อการ์ด) แล้วหาการ์ดใต้นิ้วเองจาก Geo
+//   UI thread : การ์ดลอยตามนิ้ว · หาช่องวาง · เพื่อนบ้านหลบ · เลื่อนขึ้นลง/ซ้ายขวาอัตโนมัติ · ค้างชิดขอบเปลี่ยนหน้า (useFrameCallback)
+//   JS thread : 3 จังหวะเท่านั้น — ยก (วาดการ์ดลอย) · เปลี่ยนคอลัมน์ (แถบชื่อ/ช่องวาง) · วาง (เปลี่ยนข้อมูล + cards.move)
+// วางแล้วไม่กระตุก: การ์ดลอยยังบังอยู่จนใบจริงวาดในที่ใหม่ (2 เฟรม) แล้วสลับกันในเฟรมเดียวด้วย overlayOn
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ScrollView, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, { scrollTo, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useFrameCallback, useSharedValue, withTiming } from "react-native-reanimated";
+import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
+import { Chip } from "@/src/components/airy";
+import { BoardColumn } from "./BoardColumn";
+import { CardView } from "./CardView";
+import { cardX, COL_PAD, COL_STRIDE, COL_W, CARD_GAP, HOLD_MS, hitCard, listH, listTop, MOVE_MS, PAGE_PAD, slotAt, TAP_SLOP, useDragUi, type DragUi } from "./drag";
+import type { KbCard } from "./model";
+import type { BoardData } from "./useBoard";
+
+/** นิ้วห่างขอบจอไม่เกินนี้ = จะเปลี่ยนคอลัมน์ (โทรศัพท์) / เลื่อนแนวนอน (แท็บเล็ต) */
+const EDGE_X = 44;
+const EDGE_Y = 72;
+/** ค้างชิดขอบนานเท่านี้ก่อนเปลี่ยนหน้า · เปลี่ยนแล้วพักก่อนเปลี่ยนต่อ */
+const DWELL_MS = 380;
+const DWELL_REST_MS = 520;
+/** ความเร็วเลื่อนอัตโนมัติสูงสุด (dp ต่อ ms) */
+const SPEED = 0.95;
+const DROP_MS = 170;
+
+type Drag = { card: KbCard; h: number; src: number; idx: number; over: number };
+
+export type CanvasProps = {
+  data: BoardData;
+  wide: boolean;
+  canEdit: boolean;
+  bottomPad: number;
+  labelColors: Record<string, string>;
+  people: Record<string, string>;
+  refreshing: boolean;
+  onRefresh: () => void;
+  initialPage: number;
+  onPage: (i: number) => void;
+  onDragging: (on: boolean) => void;
+  /** กดค้างแล้วปล่อยโดยไม่ลาก (และคำสั่งของโปรแกรมอ่านจอ) */
+  onHold: (cardId: string) => void;
+  /** วางแล้ว: คอลัมน์ปลายทาง + ลำดับ (นับหลังเอาการ์ดออก) */
+  onDrop: (cardId: string, columnId: string, index: number) => void;
+  setBusy: (on: boolean) => void;
+  /** เฉพาะ __DEV__: ยกการ์ดใบแรกค้างไว้เหนือคอลัมน์นี้ (ถ่ายภาพ) */
+  demoOver: number | null;
+};
+
+export function BoardCanvas(p: CanvasProps) {
+  const { data, wide, canEdit, demoOver } = p;
+  const { columns, epoch, now } = data;
+  const n = columns.length;
+  const ui = useDragUi();
+  const { active, overlayOn, cardId, dragEpoch, src, srcIdx, over, slot, slotY, dist, ox, oy, tx, ty, fx, fy, maxD, lift, dwell, geo, scrolls, scrollReq, hx, w: W, h: H } = ui;
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [page, setPageState] = useState(() => Math.max(0, Math.min(p.initialPage, n - 1)));
+  const [reach, setReach] = useState(page); // คอลัมน์ไกลสุดที่เคยถึง ⇒ วาดล่วงหน้า 1 หน้า วาดแล้วไม่ถอด
+  const [low, setLow] = useState(page);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const heights = useRef(new Map<string, number>()).current;
+  const latest = useRef(p);
+  latest.current = p;
+
+  const setPage = useCallback((i: number) => {
+    setPageState(i);
+    setReach((r) => Math.max(r, i));
+    setLow((r) => Math.min(r, i));
+    latest.current.onPage(i);
+  }, []);
+  useEffect(() => {
+    latest.current.onPage(page);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- บอกหน้าเริ่มต้นครั้งเดียว
+  }, []);
+
+  // ── เลื่อนแนวนอน ──
+  const hRef = useAnimatedRef<Animated.ScrollView>();
+  const pageSv = useSharedValue(page);
+  /** หน้าที่กำลังเลื่อนไปหา (แตะแถบ/ลากชิดขอบ) — ระหว่างทางไม่นับเป็นการเปลี่ยนหน้า */
+  const goal = useSharedValue(-1);
+  const count = useSharedValue(n);
+  useEffect(() => {
+    count.value = n;
+    if (page > n - 1) setPage(Math.max(0, n - 1));
+  }, [n, count, page, setPage]);
+  const onHScroll = useAnimatedScrollHandler({
+    onBeginDrag: () => {
+      goal.value = -1;
+    },
+    onScroll: (e) => {
+      const x = e.contentOffset.x;
+      hx.value = x;
+      if (goal.value >= 0) {
+        if (Math.abs(x - goal.value * W.value) < 2) goal.value = -1;
+        return;
+      }
+      if (W.value <= 0) return;
+      const at = Math.max(0, Math.min(count.value - 1, wide ? Math.floor((x + COL_STRIDE / 2) / COL_STRIDE) : Math.round(x / W.value)));
+      if (at !== pageSv.value) {
+        pageSv.value = at;
+        scheduleOnRN(setPage, at);
+      }
+    },
+  });
+  const goTo = (i: number, animated = true) => {
+    setPage(i);
+    scheduleOnUI(() => {
+      "worklet";
+      pageSv.value = i;
+      goal.value = Math.abs(hx.value - i * W.value) < 2 ? -1 : i;
+      scrollTo(hRef, i * W.value, 0, animated);
+    });
+  };
+  // วัดกรอบเสร็จ/หมุนจอ ⇒ กลับมาตรงหน้าเดิม
+  useEffect(() => {
+    if (!box.w || wide) return;
+    const h = requestAnimationFrame(() => goTo(page, false));
+    return () => cancelAnimationFrame(h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- เฉพาะขนาดเปลี่ยน
+  }, [box.w, wide]);
+
+  // ── จังหวะที่ JS ต้องรู้ ──
+  const onLift = useCallback((id: string, c: number, i: number, height: number) => {
+    const card = latest.current.data.columns[c]?.cards.find((x) => x.id === id);
+    if (!card) return;
+    const d: Drag = { card, h: height, src: c, idx: i, over: c };
+    dragRef.current = d;
+    latest.current.setBusy(true);
+    latest.current.onDragging(true);
+    setDrag(d);
+  }, []);
+  const onOver = useCallback(
+    (c: number) => {
+      const d = dragRef.current;
+      if (!d) return;
+      dragRef.current = { ...d, over: c };
+      setDrag(dragRef.current);
+      if (!latest.current.wide) setPage(c);
+      else setReach((r) => Math.max(r, c));
+    },
+    [setPage],
+  );
+  const setFrame = useRef<(on: boolean) => void>(() => {});
+  const finish = useCallback(() => {
+    setFrame.current(false);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        scheduleOnUI(() => {
+          "worklet";
+          overlayOn.value = 0;
+          cardId.value = "";
+          active.value = 0;
+        });
+        dragRef.current = null;
+        setDrag(null);
+        latest.current.onDragging(false);
+        latest.current.setBusy(false);
+      }),
+    );
+  }, [active, overlayOn, cardId]);
+  const onDropped = useCallback(
+    (c: number, s: number) => {
+      const d = dragRef.current;
+      const col = latest.current.data.columns[c];
+      if (d && col && !(c === d.src && s === d.idx)) latest.current.onDrop(d.card.id, col.id, s);
+      finish();
+    },
+    [finish],
+  );
+  const onReleased = useCallback(
+    (held: boolean) => {
+      const id = dragRef.current?.card.id;
+      finish();
+      if (held && id) latest.current.onHold(id);
+    },
+    [finish],
+  );
+
+  // ── ทุกเฟรมระหว่างยก (UI thread) ──
+  const frame = useFrameCallback(
+    useCallback(
+      (info: { timeSincePreviousFrame: number | null }) => {
+        "worklet";
+        if (active.value !== 1 || maxD.value <= TAP_SLOP) return;
+        const dt = Math.min(48, info.timeSincePreviousFrame ?? 16);
+        const px = fx.value + tx.value;
+        const py = fy.value + ty.value;
+        let c = over.value;
+        if (wide) {
+          const k = px < EDGE_X ? (px - EDGE_X) / EDGE_X : px > W.value - EDGE_X ? (px - W.value + EDGE_X) / EDGE_X : 0;
+          if (k !== 0) {
+            const max = Math.max(0, PAGE_PAD * 2 + count.value * COL_STRIDE - 12 - W.value);
+            const nx = Math.max(0, Math.min(max, hx.value + Math.max(-1, Math.min(1, k)) * SPEED * dt));
+            if (nx !== hx.value) {
+              hx.value = nx;
+              scrollTo(hRef, nx, 0, false);
+            }
+          }
+          c = Math.max(0, Math.min(count.value - 1, Math.floor((px + hx.value - PAGE_PAD) / COL_STRIDE)));
+        } else {
+          const dir = px < EDGE_X ? -1 : px > W.value - EDGE_X ? 1 : 0;
+          if (dir === 0 || c + dir < 0 || c + dir >= count.value) dwell.value = 0;
+          else {
+            dwell.value += dt;
+            if (dwell.value >= DWELL_MS) {
+              dwell.value = -DWELL_REST_MS;
+              c += dir;
+              pageSv.value = c;
+              goal.value = c;
+              scrollTo(hRef, c * W.value, 0, true);
+            }
+          }
+        }
+        if (c !== over.value) {
+          over.value = c;
+          slot.value = -1;
+          scheduleOnRN(onOver, c);
+        }
+        const g = geo.value[c];
+        const top = listTop(wide);
+        const vh = listH(wide, H.value);
+        let sy = scrolls.value[c] ?? 0;
+        const y = py - top;
+        const kv = y < EDGE_Y ? (y - EDGE_Y) / EDGE_Y : y > vh - EDGE_Y ? (y - vh + EDGE_Y) / EDGE_Y : 0;
+        if (g && kv !== 0) {
+          const max = Math.max(0, g.end + g.pad + dist.value - vh);
+          const ny = Math.max(0, Math.min(max, sy + Math.max(-1, Math.min(1, kv)) * SPEED * dt));
+          if (ny !== sy) {
+            sy = ny;
+            scrolls.modify((v) => {
+              "worklet";
+              v[c] = ny;
+              return v;
+            }, false);
+            scrollReq.value = { c, y: ny };
+          }
+        }
+        const s = slotAt(g, src.value === c ? srcIdx.value : -1, dist.value, oy.value + ty.value - top + sy);
+        if (s.slot !== slot.value) {
+          const fresh = slot.value === -1;
+          slot.value = s.slot;
+          slotY.value = fresh ? s.y : withTiming(s.y, { duration: MOVE_MS });
+        }
+      },
+      [wide, active, maxD, fx, fy, tx, ty, over, W, H, hx, hRef, count, dwell, pageSv, goal, slot, slotY, geo, scrolls, scrollReq, dist, src, srcIdx, oy, onOver],
+    ),
+    false,
+  );
+  setFrame.current = frame.setActive;
+  useEffect(() => {
+    if (drag) frame.setActive(true);
+  }, [drag, frame]);
+
+  const begin = useCallback(
+    (c: number, i: number, x: number, y: number) => {
+      "worklet";
+      const g = geo.value[c]!;
+      const top = g.tops[i]!;
+      active.value = 1;
+      overlayOn.value = 0;
+      cardId.value = g.ids[i]!;
+      dragEpoch.value = g.epoch;
+      src.value = c;
+      srcIdx.value = i;
+      over.value = c;
+      slot.value = i;
+      slotY.value = top;
+      dist.value = g.hs[i]! + CARD_GAP;
+      ox.value = cardX(c, wide, hx.value);
+      oy.value = listTop(wide) + top - (scrolls.value[c] ?? 0);
+      tx.value = 0;
+      ty.value = 0;
+      fx.value = x;
+      fy.value = y;
+      maxD.value = 0;
+      dwell.value = 0;
+      lift.value = 0;
+      scheduleOnRN(onLift, g.ids[i]!, c, i, g.hs[i]!);
+    },
+    [wide, geo, active, overlayOn, cardId, dragEpoch, src, srcIdx, over, slot, slotY, dist, ox, oy, hx, scrolls, tx, ty, fx, fy, maxD, dwell, lift, onLift],
+  );
+
+  const x0 = useSharedValue(0);
+  const y0 = useSharedValue(0);
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(canEdit)
+        .maxPointers(1)
+        .activateAfterLongPress(HOLD_MS)
+        .onStart((e) => {
+          "worklet";
+          if (active.value !== 0) return;
+          const hit = hitCard(e.x, e.y, wide, W.value, hx.value, count.value, geo.value, scrolls.value);
+          if (!hit) return;
+          x0.value = e.translationX;
+          y0.value = e.translationY;
+          begin(hit.c, hit.i, e.x, e.y);
+        })
+        .onUpdate((e) => {
+          "worklet";
+          if (active.value !== 1) return;
+          tx.value = e.translationX - x0.value;
+          ty.value = e.translationY - y0.value;
+          maxD.value = Math.max(maxD.value, Math.abs(tx.value), Math.abs(ty.value));
+        })
+        .onFinalize((_e, ok) => {
+          "worklet";
+          if (active.value !== 1) return;
+          active.value = 2;
+          const c = over.value;
+          const held = maxD.value <= TAP_SLOP;
+          lift.value = withTiming(0, { duration: DROP_MS });
+          if (held || !ok) {
+            // ไม่ได้ลาก หรือระบบตัดท่ากลางทาง ⇒ กลับที่เดิม
+            over.value = src.value;
+            slot.value = srcIdx.value;
+            tx.value = withTiming(0, { duration: DROP_MS });
+            ty.value = withTiming(0, { duration: DROP_MS }, () => {
+              scheduleOnRN(onReleased, held && ok);
+            });
+            return;
+          }
+          const s = Math.max(0, slot.value);
+          const yTo = listTop(wide) + slotAtY(geo.value[c], slot.value, slotY.value, src.value === c ? srcIdx.value : -1, dist.value) - (scrolls.value[c] ?? 0);
+          tx.value = withTiming(cardX(c, wide, hx.value) - ox.value, { duration: DROP_MS });
+          ty.value = withTiming(yTo - oy.value, { duration: DROP_MS }, () => {
+            scheduleOnRN(onDropped, c, s);
+          });
+        }),
+    [canEdit, wide, active, W, hx, count, geo, scrolls, x0, y0, begin, tx, ty, maxD, over, src, srcIdx, slot, slotY, dist, ox, oy, lift, onReleased, onDropped],
+  );
+
+  // ── ?demoDrag=1 (เฉพาะ __DEV__): ยกการ์ดใบแรกของหน้าที่เปิด ค้างไว้เหนือช่องที่ 2 ของคอลัมน์ demoOver ──
+  const demoDone = useRef(false);
+  const lifted = n > 0 && box.w > 0;
+  useEffect(() => {
+    if (!__DEV__ || demoOver === null || demoDone.current || !lifted) return;
+    demoDone.current = true;
+    const to = Math.max(0, Math.min(demoOver, n - 1));
+    setReach((r) => Math.max(r, to));
+    setLow((r) => Math.min(r, to));
+    const from = page;
+    setTimeout(() => {
+      scheduleOnUI(() => {
+        "worklet";
+        const g = geo.value[from];
+        if (!g || !g.ids.length) return;
+        begin(from, 0, W.value / 2, oy.value + 40);
+        fy.value = oy.value + 30;
+        maxD.value = TAP_SLOP + 1;
+        const t = geo.value[to];
+        const at = t && t.tops.length > 1 ? t.tops[1]! : (t?.end ?? 0);
+        if (!wide && to !== from) {
+          over.value = to;
+          slot.value = -1;
+          pageSv.value = to;
+          goal.value = to;
+          scrollTo(hRef, to * W.value, 0, false);
+          scheduleOnRN(onOver, to);
+        }
+        tx.value = wide ? cardX(to, true, hx.value) - ox.value + 6 : 0;
+        if (wide) fx.value = ox.value + COL_W / 2;
+        ty.value = listTop(wide) + at - 12 - oy.value;
+      });
+    }, 1200);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ทำครั้งเดียวเมื่อจอพร้อม
+  }, [demoOver, lifted]);
+
+  const perView = wide && box.w ? Math.ceil(box.w / COL_STRIDE) : 1;
+  const cw = wide ? COL_W - COL_PAD * 2 : box.w - PAGE_PAD * 2;
+  // จำนวนบนแถบ: ระหว่างลากข้ามคอลัมน์ ต้นทางลดลง 1 (แบบ BoardDrag: "รอทำ 5" · ปลายทางยังไม่เพิ่ม)
+  const countOf = (i: number) => columns[i]!.cards.length - (drag && drag.src === i && drag.over !== i && columns[i]!.cards.some((x) => x.id === drag.card.id) ? 1 : 0);
+
+  return (
+    <View style={styles.fill}>
+      {wide ? null : <ColumnTabs names={columns.map((x, i) => `${x.name} ${countOf(i)}`)} ids={columns.map((x) => x.id)} page={page} onPick={(i) => (drag ? undefined : goTo(i))} />}
+      <GestureDetector gesture={pan} touchAction="auto">
+        <View
+          testID="kanban.board.canvas"
+          collapsable={false}
+          style={styles.fill}
+          onLayout={(e: LayoutChangeEvent) => {
+            const { width, height } = e.nativeEvent.layout; // อ่านทันที (บทเรียน build 28)
+            W.value = width;
+            H.value = height;
+            setBox((b) => (b.w === width && b.h === height ? b : { w: width, h: height }));
+          }}
+        >
+          {box.w ? (
+            <Animated.ScrollView
+              ref={hRef}
+              horizontal
+              pagingEnabled={!wide}
+              scrollEnabled={!drag}
+              onScroll={onHScroll}
+              scrollEventThrottle={16}
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={wide ? styles.wideRow : undefined}
+            >
+              {columns.map((col, i) => (
+                <BoardColumn
+                  key={col.id}
+                  column={col}
+                  index={i}
+                  epoch={epoch}
+                  wide={wide}
+                  w={box.w}
+                  h={box.h}
+                  bottomPad={p.bottomPad}
+                  mounted={i >= low - 1 && i <= reach + perView}
+                  canEdit={canEdit}
+                  dragH={drag?.h ?? 0}
+                  isOver={drag?.over === i}
+                  shownCount={countOf(i)}
+                  now={now}
+                  labelColors={p.labelColors}
+                  people={p.people}
+                  heights={heights}
+                  ui={ui}
+                  refreshing={p.refreshing && i === page}
+                  onRefresh={p.onRefresh}
+                  onHold={p.onHold}
+                />
+              ))}
+            </Animated.ScrollView>
+          ) : null}
+          {drag ? <LiftedCard key={drag.card.id} ui={ui} card={drag.card} w={cw} h={drag.h} wide={wide} now={now} labelColors={p.labelColors} person={drag.card.assigneeUserId ? p.people[drag.card.assigneeUserId] : undefined} /> : null}
+        </View>
+      </GestureDetector>
+    </View>
+  );
+}
+
+/** ขอบบนของช่องที่จะวาง — คิดจาก Geo ตรง ๆ (slotY อาจยังเล่นแอนิเมชันไม่จบ) */
+function slotAtY(g: { tops: number[]; hs: number[]; first: number } | undefined, slot: number, fallback: number, skip: number, dist: number): number {
+  "worklet";
+  if (!g || slot < 0) return fallback;
+  let at = 0;
+  let end = g.first;
+  for (let i = 0; i < g.tops.length; i++) {
+    if (i === skip) continue;
+    const t = g.tops[i]! - (skip >= 0 && i > skip ? dist : 0);
+    if (at === slot) return t;
+    at++;
+    end = t + g.hs[i]! + CARD_GAP;
+  }
+  return end;
+}
+
+/** การ์ดที่ยกอยู่ — ลอยเหนือทุกคอลัมน์ · แบบ: กว้าง 322 จาก 350 (= ย่อ 0.92) เอียง -2° เงาเข้ม */
+function LiftedCard({ ui, card, w, h, wide, now, labelColors, person }: { ui: DragUi; card: KbCard; w: number; h: number; wide: boolean; now: number; labelColors: Record<string, string>; person?: string }) {
+  const { ox, oy, tx, ty, lift, overlayOn } = ui;
+  const small = wide ? 0.04 : 0.08;
+  useLayoutEffect(() => {
+    // วาดเสร็จแล้วจึงซ่อนใบจริง (สองอย่างเปลี่ยนพร้อมกันบนเธรด UI)
+    scheduleOnUI(() => {
+      "worklet";
+      overlayOn.value = 1;
+      if (ui.active.value === 1) lift.value = withTiming(1, { duration: 140 });
+    });
+  }, [overlayOn, lift, ui]);
+  const st = useAnimatedStyle(() => ({
+    opacity: overlayOn.value,
+    transform: [{ translateX: ox.value + tx.value }, { translateY: oy.value + ty.value }, { rotate: `${-2 * lift.value}deg` }, { scale: 1 - small * lift.value }],
+  }));
+  return (
+    <Animated.View testID="kanban.board.lifted" pointerEvents="none" style={[styles.lifted, { width: w, height: h }, st]}>
+      <CardView card={card} now={now} labelColors={labelColors} person={person} lifted />
+    </Animated.View>
+  );
+}
+
+/** แถบชื่อคอลัมน์พร้อมจำนวน — แตะเพื่อข้ามไปคอลัมน์นั้น · เลื่อนตามคอลัมน์ที่เปิดอยู่ */
+function ColumnTabs({ names, ids, page, onPick }: { names: string[]; ids: string[]; page: number; onPick: (i: number) => void }) {
+  const ref = useRef<ScrollView>(null);
+  const xs = useRef<Record<number, number>>({});
+  useEffect(() => {
+    ref.current?.scrollTo({ x: Math.max(0, (xs.current[page] ?? 0) - 96), animated: true });
+  }, [page]);
+  return (
+    <View>
+      <ScrollView ref={ref} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+        {names.map((label, i) => (
+          <View
+            key={ids[i]}
+            onLayout={(e) => {
+              xs.current[i] = e.nativeEvent.layout.x;
+            }}
+          >
+            {/* ไม่เรียก op — เลื่อนหน้าอย่างเดียว */}
+            <Chip testID={`kanban.board.tab.${i}`} label={label} active={i === page} onPress={() => onPick(i)} />
+          </View>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  tabs: { paddingHorizontal: PAGE_PAD, paddingTop: 14, gap: 8 },
+  wideRow: { paddingLeft: PAGE_PAD, paddingRight: PAGE_PAD - 12 },
+  lifted: { position: "absolute", left: 0, top: 0 },
+});

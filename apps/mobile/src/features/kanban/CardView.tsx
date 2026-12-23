@@ -1,0 +1,78 @@
+// การ์ดบนบอร์ด (kb.css .kc): ชื่อ ≤ 2 บรรทัด · ชิปกำหนดส่ง · ป้ายจุดสี ≤ 2 · อักษรย่อผู้รับผิดชอบ
+// 🔴 ไม่แสดง description (อาจเป็น HTML) · เงาไม่ใส่บน Android (boxShadow ต่อใบแพงตอนเลื่อนรายการยาว) — ใช้เส้นขอบจางแทน
+import { memo } from "react";
+import { Platform, StyleSheet, View } from "react-native";
+import { Text } from "@/src/components/ui/text";
+import { useLang } from "@/src/i18n";
+import { shadow, useTheme } from "@/src/theme/index";
+import { dotColor, lateColors } from "./colors";
+import { dueChip } from "./due";
+import { initialOf, type KbCard } from "./model";
+
+export const CARD_RADIUS = 18;
+const SOFT_SHADOW = Platform.OS !== "android";
+
+export const hasMeta = (k: KbCard) => !!(k.dueAt || k.completedAt || k.assigneeUserId || k.labels.length);
+
+type Props = {
+  card: KbCard;
+  now: number;
+  labelColors: Record<string, string>;
+  /** ชื่อผู้รับผิดชอบ (ยังไม่รู้ = undefined → วงกลมเปล่า) */
+  person?: string;
+  lifted?: boolean;
+};
+
+export const CardView = memo(function CardView({ card, now, labelColors, person, lifted = false }: Props) {
+  const { c } = useTheme();
+  const lang = useLang();
+  const due = dueChip(card.dueAt, card.completedAt, now, lang);
+  const late = lateColors(c);
+  return (
+    <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.glass.border }, lifted ? shadow(c.topPanel.lift) : SOFT_SHADOW ? shadow(c.topPanel.btnShadow) : null]}>
+      <Text style={[styles.title, { color: card.completedAt ? c.textDim : c.text }, card.completedAt ? styles.strike : null]} numberOfLines={2}>
+        {card.title}
+      </Text>
+      {hasMeta(card) ? (
+        <View style={styles.meta}>
+          {due ? (
+            <View style={[styles.chip, due.tone === "late" ? { backgroundColor: late.bg } : due.tone === "done" ? { borderWidth: 1, borderColor: c.divider } : { backgroundColor: c.chip.bg }]}>
+              <Text style={[styles.chipT, { color: due.tone === "late" ? late.fg : due.tone === "done" ? c.textDim : c.text }]} numberOfLines={1}>
+                {due.text}
+              </Text>
+            </View>
+          ) : null}
+          {card.labels.slice(0, 2).map((name) => (
+            <View key={name} style={[styles.chip, styles.label, { borderColor: c.divider }]}>
+              <View style={[styles.dot, { backgroundColor: dotColor(c, labelColors[name]) }]} />
+              <Text style={[styles.chipT, styles.labelT, { color: c.text }]} numberOfLines={1}>
+                {name}
+              </Text>
+            </View>
+          ))}
+          <View style={styles.sp} />
+          {card.assigneeUserId ? (
+            <View style={[styles.av, { backgroundColor: c.chip.bg }]}>
+              <Text style={[styles.avT, { color: c.text }]}>{person ? initialOf(person) : ""}</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+});
+
+const styles = StyleSheet.create({
+  card: { borderRadius: CARD_RADIUS, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 14, paddingHorizontal: 16 },
+  title: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
+  strike: { textDecorationLine: "line-through", fontWeight: "500" },
+  meta: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10, minHeight: 30 },
+  chip: { flexDirection: "row", alignItems: "center", gap: 5, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
+  chipT: { fontSize: 13, lineHeight: 18, fontWeight: "600" },
+  label: { borderWidth: 1, flexShrink: 1, minWidth: 0 },
+  labelT: { flexShrink: 1 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  sp: { flex: 1 },
+  av: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" },
+  avT: { fontSize: 13, lineHeight: 18, fontWeight: "700" },
+});
