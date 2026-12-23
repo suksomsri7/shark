@@ -859,6 +859,42 @@
       },
       "buyMore": "Buy more tickets"
     },
+    "slip": {
+      "state": {
+        "NONE": "Already paid? Attach your slip",
+        "REJECTED": "The shop didn't accept the slip sent at {time}. Check the picture and attach it again. If you've already paid, don't pay again.",
+        "WAITING": "The shop is checking your slip",
+        "APPROVED": "Slip checked, issuing your tickets",
+        "LIMIT": "You've sent 5 slips, which is the limit. If you've paid, contact the shop and quote order {code}.",
+        "CLOSED": "This event or session is closed. Please don't pay."
+      },
+      "rejectedOff": "The shop didn't accept the slip sent at {time} and no longer takes slips here. If you've paid, contact the shop.",
+      "waitingSent": "Sent {time}. Please don't pay again.",
+      "waitingHint": "Your tickets will appear on this page once it's approved.",
+      "approvedHint": "This usually takes under a minute. If no tickets appear, for example because the amount was short or the event was cancelled, contact the shop.",
+      "existing": "A slip is already being checked. The picture you just sent was not kept.",
+      "seatUntil": "Your seats are held until {time}",
+      "noCancel": "You can't cancel while the shop is checking your slip. Contact the shop if you need to.",
+      "file": "Choose the slip picture",
+      "fileHint": "JPG, PNG or WEBP, up to 5 MB",
+      "change": "Tap to change the picture",
+      "send": "Send slip to the shop",
+      "sending": "Sending. Keep this page open.",
+      "left": "{n} tries left",
+      "leftOne": "1 try left",
+      "use": "The shop uses this picture only to check your payment.",
+      "lateTitle": "Payment time is over. Please don't pay now.",
+      "lateBody": "If you've already paid, attach your slip now, before the order is cancelled.",
+      "closedOpen": "I paid before it closed",
+      "closedBody": "Attach your slip for the shop to check, then contact the shop.",
+      "cancelled": "This order was cancelled.",
+      "received": "The shop has the slip you sent at {time}. Contact the shop about your tickets or a refund.",
+      "err": {
+        "INVALID": "We couldn't open that picture. Use a JPG, PNG or WEBP up to 5 MB.",
+        "BUSY": "The shop hasn't received your slip. Try sending it again.",
+        "UNAVAILABLE": "The shop no longer takes slips here. If you've paid, contact the shop."
+      }
+    },
     "err": {
       "NOT_FOUND": "Not found, or the shop has stopped selling online.",
       "RATE_LIMITED": "Too many requests. Please wait a moment and try again.",
@@ -879,6 +915,9 @@
       "NO_PAYMENT_NEEDED": "This order needs no payment.",
       "BUSY": "The system is busy. Please try again.",
       "UNAVAILABLE": "These tickets are not sold online. Please contact the shop.",
+      "SLIP_LIMIT": "You've sent 5 slips, which is the limit. If you've paid, contact the shop.",
+      "SLIP_PENDING": "Not cancelled, because the shop is checking your slip.",
+      "SLIP_CONTACT_SHOP": "This picture wasn't accepted, for example because it was sent before. If you picked the wrong one, attach another. If this is your real payment, contact the shop.",
       "phone": "Enter a phone number with 9–15 digits",
       "goOrder": "Open the unpaid order"
     }

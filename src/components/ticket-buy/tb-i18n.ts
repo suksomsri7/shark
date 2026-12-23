@@ -46,6 +46,16 @@ export const dayText = (ymd: string, locale: TbLocale): string => `${wdName(ymd,
 /** "ศ. 11 ธ.ค. · 13:00" */
 export const whenText = (iso: string, locale: TbLocale): string => `${dayText(ymdTh(iso), locale)} · ${hmTh(iso)}`;
 
+/** เวลาสั้น: วันเดียวกับ now (วันไทย) ⇒ "14:05" · คนละวัน ⇒ "อ. 22 ธ.ค. · 14:05" */
+export const timeText = (iso: string, now: string, locale: TbLocale): string => (ymdTh(iso) === ymdTh(now) ? hmTh(iso) : whenText(iso, locale));
+
+type NamesResult = { ok: true; eventNameEn: string | null; types: { typeName: string; nameEn: string }[] } | { ok: false };
+/** ชื่องาน/ประเภทตั๋วตามผล loadTicketNames (เรียกเฉพาะจออังกฤษ) · ไม่มีชื่ออังกฤษ/อ่านไม่ได้ ⇒ ชื่อไทยของร้าน */
+export const nameIn = (n: NamesResult | null) => ({
+  event: (name: string): string => (n?.ok && n.eventNameEn) || name,
+  type: (name: string): string => (n?.ok && n.types.find((x) => x.typeName === name)?.nameEn) || name,
+});
+
 /** ฿350 (จำนวนเต็มบาท) / ฿350.50 — จัดรูปอย่างเดียว */
 export const bahtShort = (satang: number): string => {
   const whole = satang % 100 === 0;

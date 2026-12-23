@@ -41,6 +41,19 @@ export function TbError({ code, t, field, children }: { code: string; t: TbT; fi
   );
 }
 
+/** กล่องแจ้งผลแบบมีไอคอน (ภาพ 02b) · danger = ต้องทำอะไรต่อ · info = แจ้งให้ทราบ */
+export function TbAlert({ testId, code, tone = "danger", children }: { testId: string; code?: string; tone?: "danger" | "info"; children: ReactNode }) {
+  const bad = tone === "danger";
+  return (
+    <div data-testid={testId} data-code={code} role={bad ? "alert" : "status"} className={`flex gap-2.5 rounded-2xl border px-4 py-3 text-sm ${bad ? "border-[color:var(--color-danger)] bg-[color:var(--color-surface)] text-[color:var(--color-danger)]" : "border-transparent bg-[color:var(--color-accent-soft)] text-[color:var(--color-accent)]"}`}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="mt-0.5 h-[18px] w-[18px] shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        {bad ? <path d="M12 4 3 20h18zM12 10v4M12 17v.4" /> : <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2" />}
+      </svg>
+      <div className="min-w-0 break-words">{children}</div>
+    </div>
+  );
+}
+
 export const TB_CTA = "inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-[color:var(--color-ink)] px-5 text-base font-semibold text-[color:var(--color-surface)] disabled:opacity-40";
 export const TB_BTN = "inline-flex min-h-11 w-full items-center justify-center rounded-xl border bg-[color:var(--color-surface)] px-4 text-sm font-medium";
 export const TB_CARD = "rounded-2xl border bg-[color:var(--color-surface)] p-4 lg:p-5";
