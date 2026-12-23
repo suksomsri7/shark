@@ -37,7 +37,7 @@ branch `wip/hr-api-final-fix` แตกจาก `e353f2f14` · worktree `/root/
 | L4 «» หายจากการ์ด | `H/card.ts:23` ซ้ำเครื่องหมายเป็นสองตัว · ขึ้นบรรทัด = ↵ · ตัวที่มองไม่เห็น = `[U+XXXX]` | final: L3 · cards: T1 N1 |
 | L5 คำต่อชนิดผู้เรียก | `src/lib/mcp/tools.ts:89` (คีย์: บอกสิทธิ์ที่ขาด) · `H/http-errors.ts:21` (คน/แอป: พูดถึงบัญชี) | final: L5 |
 | L6 คำยินยอมตามสิทธิ์ของคนนั้น | `H/consent.ts:55` · `O/skill-choice.ts` | final: L6 |
-| L7 วันที่ดิบบนการ์ด | `H/payroll-card.ts:108` · `opening-ytd-write.ts` | cards: D1 (ทุกการ์ดที่ชุดนี้สร้าง) |
+| L7 วันที่ดิบบนการ์ด | `H/payroll-card.ts:108` · `opening-ytd-write.ts` | cards: D1 · `qc-hr-api-7` L7 |
 | L8 เสนอแก้ที่ไม่มีอะไรเปลี่ยน | `H/card.ts:69` · `H/tools.ts` | cards: N2 (ทุก op แบบ PUT/PATCH) |
 | L9 การ์ดและฟอร์มออกจากงานบอกว่าตัดแอป | `H/ops/lifecycle-write.ts:74` · `messages/{th,en}` offboard.payslips | final: L9 |
 
@@ -59,11 +59,66 @@ branch `wip/hr-api-final-fix` แตกจาก `e353f2f14` · worktree `/root/
 | ข้อมูลส่วนตัวสมาชิก · ผู้รับมอบ CRM ที่ลา · analyst / digest | ไม่มีเครื่องมือเปิดออก | — |
 
 ## 3. ผลชุดสอบ
-@@SUITES@@
+รันทีละชุดบนฐาน QC เลน 3 · คอมมิตหลัง 1d96e00f9 แก้เฉพาะข้อความ/คู่มือ/ข้อสอบ และชั้น "ลบ/ยกเลิก" ของ 1 งาน · คอมมิตสุดท้าย = บันทึกนี้อย่างเดียว
+
+| ชุด | ผล | คอมมิต |
+|---|---|---|
+| docs --check | ผ่าน | 0bfb74b3c |
+| fitness | 72/72 | 0bfb74b3c |
+| fitness:hr | 9/9 | 1d96e00f9 |
+| qc-ai-proposals | 16/16 | 0bfb74b3c |
+| qc-ai-skills | 24/24 | 0bfb74b3c |
+| qc-ai-tools | 18/18 | 1d96e00f9 |
+| qc-ai-tools-batch-b | 98/98 | 1d96e00f9 |
+| qc-hr-api-0 | 27/27 | 1d96e00f9 |
+| qc-hr-api-0b | 25/25 | 0bfb74b3c |
+| qc-hr-api-1 | 16/16 | 1d96e00f9 |
+| qc-hr-api-10 | 21/21 | 1d96e00f9 |
+| qc-hr-api-10b | 41/41 | 1d96e00f9 |
+| qc-hr-api-1b | 20/20 | ca7babdef |
+| qc-hr-api-2 | 74/74 | 0bfb74b3c |
+| qc-hr-api-2b | 18/18 | 0bfb74b3c |
+| qc-hr-api-3 | 69/69 | ca7babdef |
+| qc-hr-api-3b | 21/21 | 0bfb74b3c |
+| qc-hr-api-4 | 24/24 | 1d96e00f9 |
+| qc-hr-api-4b | 20/20 | 0bfb74b3c |
+| qc-hr-api-5 | 21/21 | ca7babdef |
+| qc-hr-api-5b | 17/17 | 1d96e00f9 |
+| qc-hr-api-6 | 18/18 | 1d96e00f9 |
+| qc-hr-api-6b | 13/13 | 1d96e00f9 |
+| qc-hr-api-7 | 23/23 | 0bfb74b3c |
+| qc-hr-api-78 | 22/22 | 0bfb74b3c |
+| qc-hr-api-78b | 15/15 | 0bfb74b3c |
+| qc-hr-api-7b | 22/22 | 1d96e00f9 |
+| qc-hr-api-8 | 19/19 | 0bfb74b3c |
+| qc-hr-api-8b | 19/19 | 0bfb74b3c |
+| qc-hr-api-9 | 21/21 | 0bfb74b3c |
+| qc-hr-api-9-pending | 3/3 | 0bfb74b3c |
+| qc-hr-api-9b | 10/10 | 0bfb74b3c |
+| qc-hr-api-9c | 18/18 | 0bfb74b3c |
+| qc-hr-api-cards | 7/7 | 0bfb74b3c |
+| qc-hr-api-final | 22/22 | 0bfb74b3c |
+| qc-hr-api-int | 11/11 | 0bfb74b3c |
+| qc-hr-api-int2 | 13/13 | 1d96e00f9 |
+| qc-hr-api-int2b | 14/14 | 0bfb74b3c |
+| qc-hr-api-svc | 396/396 | 1d96e00f9 |
+| qc-hr-api-sync | 23/23 | 0bfb74b3c |
+| qc-hr-h4.3 | 43/43 | 1d96e00f9 |
+| qc-hr-h4.8 | 48/48 | ca7babdef |
+| qc-hr-vis-5d | 25/28 แดง S2 S4 I4 (เดิม ดูข้อ 7.4) | 1d96e00f9 |
+| qc-mcp-oauth | 97/97 | 0bfb74b3c |
+| qc-mcp-platform | 77/77 | 1d96e00f9 |
+| qc-mobile-inbox-mcp | 74/74 | ca7babdef |
+
+- typecheck เต็มบนเครื่องสตูดิโอ: rc=0 errors=0 `STUDIO_TYPECHECK_DONE` ที่ ca7babdef และรันซ้ำที่คอมมิตสุดท้าย (ผลอยู่ในรายงานส่งผู้คุม)
+- tsc ของแอปมือถือ: 0 error ที่ 59a6db967 · โฟลเดอร์ apps ไม่เปลี่ยนตั้งแต่นั้น
+- ข้อสอบเดิมที่แก้ความคาดหวังเพราะกติกาใหม่ ติดป้าย `ORACLE-EDIT (HRAPI-FINAL-FIX …)` ทุกจุด — ส่วนใหญ่คือข้อที่เคยสั่งว่า "เหตุผล/หมายเหตุต้องไม่อยู่บนการ์ด" กลับเป็น "ต้องอยู่ครบ" ตาม L3 (คำตอบอื่น ประวัติ API และ log ยังต้องไม่มี)
 
 ## 4. ลองพังทีละตัว
 วิธี: พังตัวกันทีละตัวแล้วรันชุดที่เฝ้า · ตัวที่เฝ้าคนละข้อรวมรอบเดียวกันเพื่อประหยัดเครื่อง (แยกเหตุด้วยชื่อข้อย่อยที่แดงใน log) · สคริปต์ `/root/hr-runs/hrapi-final-fix/mut.py` · log `mut/`
-@@MUT@@
+แดงครบ 66/66 · รอบแรก `l7-date` เขียว (ชุด cards ไม่มีการ์ดอนุมัติรอบที่ลงบัญชี) ⇒ เพิ่มข้อ L7 ใน `qc-hr-api-7` แล้วแดงตามต้องการ
+
+b1-upcoming→B1 · kb-read→B2 · agenda→B3 · acc-flag→B4 · f2-pay→F2 · f6→F6 · n1-list→N1 · n2→N2 · n3-case→N3 · n4-op→N4 · n5-op→N5 · l5-key→L5 · l9-card→L9 · b1-one-rule→B1/B2 · kb-told→B2 · acc-mask→B4 · f2-inbox→F2 · f6-balances→F6 · n1-inbox→N1 · n3-log→N3 · n4-hand→N4 · n5-hand→N5 · kb-mine→B2 · acc-pnd1→B4 · n1-month→N1 · n4-store→N4 · kb-links→B2 · acc-runs→B4 · n1-today→N1 · kb-total→B2 · n1-report→N1 · kb-life→B2 · n1-upcoming→N1 · f1-entity→A1 · f2-skill→F2/F2T/N7 · f2-text→F2T · f3-unknown→L3 · f4-readonly→G2 · f5-hr→O1/O2 · f5-row→O3 · f4-cut→G2 · f4-same→G2 · f5-staff→O1/O2 · f5-tokens→O2 · f5-rejoin→O2 · f5-refresh→O2 · g1-person→G1 · g1-cut→G1/O2 · n6→N6 · n6-unknown→N6 · n7→N7 · n8-caller→N8 · n8-ctx→N8 · j1-any→J1 · j1-moved→J1 · j1-expired→J1 · l1-label→HR1 · l2-money→HR2 · l2-cancels→HR2 · l3-check→K1 · l7-date→L7 · l8-same→N2 · l3-card→L3 · l4-double→L3 · l5-person→L5 · l6-text→L6
 
 ## 5. สิ่งที่ผู้ใช้เห็นต่างไป
 - แอปภายนอกที่คนเชื่อมไว้: ไม่ติ๊กหัวข้องานบุคคล = ปฏิทินรวม บอร์ดงาน ปฏิทินส่วนตัว และบัญชี ไม่พาข้อมูลงานบุคคล/เงินเดือนออก และบอกว่าไม่ได้แสดง
@@ -85,5 +140,5 @@ branch `wip/hr-api-final-fix` แตกจาก `e353f2f14` · worktree `/root/
 1. **ต่างจากคำสั่ง F2**: `hr_ot_requests_list` และ `hr_requests_list` ไม่ได้ย้ายหัวข้อ เพราะเนื้อหลักคือเวลาและคำขอ — คงใน hr_time แต่ตัดยอดเงินเมื่อไม่ได้ติ๊กเงินเดือน (final: F2)
 2. คีย์ API แบบทั่วไป (ไม่ใช่คีย์ HR) ยังเห็นชื่อ+ประเภทการลาใน upcoming_schedule และชื่อการ์ดงานบุคคลในบอร์ด ตาม scope ของระบบนั้น — พฤติกรรมเดิมบน main ใบสั่งพูดถึงการเชื่อมของคน จึงไม่แตะ **ขอมติ**
 3. ป้ายชื่อลาใน work entries ถูกตัดด้วยคำประกาศเดียวกับตัวอื่น แต่ไม่มีข้อมูลจริงในข้อสอบที่พิสูจน์ช่องนี้
-4. `qc-hr-vis-5d` แดง 3 ข้อ (S2 S4 I4) เป็นตัวตัดสินขอบเขตของใบเก่าที่นับโค้ดของสายอื่นบน main ด้วย — แดงอยู่ก่อนแล้วที่ e353f2f14 ไม่ได้แตะ · `seed-hr-qc` D1 แดงเดิมเช่นกัน
+4. `qc-hr-vis-5d` แดง 3 ข้อ (S2 S4 I4) เป็นตัวตัดสินขอบเขตของใบเก่าที่นับโค้ดของสายอื่นบน main ด้วย — แดงอยู่ก่อนใบนี้ (บันทึกไว้แล้วใน `hrapi-5-fix.md`) · `seed-hr-qc` D1 แดงเดิมเช่นกัน
 5. ข้อความ "SHARK"/"ผู้ช่วย AI" บนจอเก่า และขอบปุ่มเว็บ — ไม่ใช่ของใบนี้ตามคำสั่ง
