@@ -429,7 +429,7 @@ export default function CustomerRoomScreen({ embed }: { embed?: CustomerRoomEmbe
           </View>
           <View testID="cust-room-banner" style={[styles.banner, { backgroundColor: c.cust.bannerBg }]}>
             <Text style={[styles.bannerT, { color: c.cust.bannerFg }]} numberOfLines={2}>
-              {t("cust.room.banner")}
+              {t(ownAi ? "cust.room.banner" : "ownai.room.banner")}
             </Text>
           </View>
           {unassigned ? (

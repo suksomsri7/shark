@@ -1575,6 +1575,7 @@ const en: Record<I18nKey, string> = {
   "sec.ctx.ref": "📍 Ref: {label}",
   "sec.ctx.err": "Couldn't send your answer — try again",
   "sec.inbox.notYours": "This task belongs to someone else — approve or send it back from this list",
+  "ownai.room.banner": "The customer sees what you type in this room",
   "ownai.nav.approvals": "Approvals",
   "ownai.ext": "External AI",
   "ownai.set.group": "Systems and external AI",

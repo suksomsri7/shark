@@ -1577,6 +1577,7 @@ const th = {
   "sec.ctx.ref": "📍 อ้างอิง: {label}",
   "sec.ctx.err": "ส่งคำตอบไม่สำเร็จ ลองใหม่อีกครั้ง",
   "sec.inbox.notYours": "งานนี้เป็นของคนอื่น — อนุมัติหรือตีกลับจากรายการนี้ได้เลย",
+  "ownai.room.banner": "ลูกค้าเห็นข้อความที่คุณพิมพ์ในห้องนี้",
   "ownai.nav.approvals": "รออนุมัติ",
   "ownai.ext": "AI ภายนอก",
   "ownai.set.group": "ระบบและ AI ภายนอก",

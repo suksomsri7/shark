@@ -26,15 +26,23 @@ const STUBS = {
     export function addNotificationResponseReceivedListener() { return { remove() {} }; }`,
   "expo-device": "export const isDevice = false;",
   "expo-constants": "export default { expoConfig: { extra: {} } };",
-  "react-native": "export const Platform = { OS: globalThis.__QC_OS ?? 'ios' };",
-  "@/src/api/client": "export async function api() { return {}; }",
+  "react-native": "export const Platform = { OS: globalThis.__QC_OS ?? 'ios' }; export const Linking = { openURL: async () => {} };",
+  "@/src/api/client": "export async function api() { return {}; } export class ApiError extends Error {}",
+  // 23 ธ.ค. (ใบ H3): cal-notify → device-calendar/session/client ลากโมดูล native เข้ามา — แทนด้วยตัวเปล่า (ชุดทดสอบนี้ไม่ใช้)
+  "expo/fetch": "export const fetch = globalThis.fetch;",
+  "expo-secure-store": "export async function getItemAsync() { return null; } export async function setItemAsync() {} export async function deleteItemAsync() {}",
+  "expo-calendar/legacy": "export default {}; export const x = 0;",
 };
 
 const dir = mkdtempSync(join(tmpdir(), "qc-push-link-"));
 const out = join(dir, "bundle.mjs");
 try {
   await esbuild.build({
-    entryPoints: [join(MOBILE, "src/lib/push-register.ts")],
+    stdin: {
+      contents: `export * from "./src/lib/push-register.ts"; export { setOwnAi } from "./src/lib/own-ai-core.ts";`,
+      resolveDir: MOBILE,
+      loader: "ts",
+    },
     bundle: true,
     format: "esm",
     platform: "node",
@@ -44,7 +52,7 @@ try {
       {
         name: "stubs",
         setup(b) {
-          b.onResolve({ filter: /^(expo-notifications|expo-device|expo-constants|react-native|@\/src\/api\/client)$/ }, (a) => ({ path: a.path, namespace: "stub" }));
+          b.onResolve({ filter: /^(expo-notifications|expo-device|expo-constants|react-native|@\/src\/api\/client|expo\/fetch|expo-secure-store|expo-calendar\/legacy)$/ }, (a) => ({ path: a.path, namespace: "stub" }));
           b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({ contents: STUBS[a.path], loader: "js" }));
         },
       },
@@ -52,6 +60,7 @@ try {
   });
   const M = await import(pathToFileURL(out).href);
 
+  M.setOwnAi(true); // P-1…P-11 = AI ของเราเปิด (พฤติกรรมเดิมทุกข้อ) · P-12… = ปิด (ใบ H3)
   const cks = [];
   const chk = (id, name, ok, detail = "") => {
     cks.push({ id, ok });
@@ -181,6 +190,35 @@ try {
     const want = [["switch", "t2"], ["push", "/customers/x1?e=helper"], ["push", "/customers/x2?e=sla"], ["push", "/customers/x3?s=cs2"], ["push", "/customers/x4?e=handoff"], ["push", "/customers/conv1?s=cs1&e=assigned"]];
     chk("P-10", "ห้องลูกค้า: /inbox|/customers/<id>?e= ⇒ /customers/<id>?s=&e= (เหตุที่รู้จักเท่านั้น · systemId รูปแปลก = ไม่ใส่) + สลับร้าน", [a, b, c, d, e].every(Boolean) && JSON.stringify(log) === JSON.stringify(want), JSON.stringify(log));
     chk("P-11", "customerPushReason: รู้จัก 4 เหตุ · อื่น = null", M.customerPushReason("helper") === "helper" && M.customerPushReason("assigned") === "assigned" && M.customerPushReason("x") === null && M.customerPushReason(undefined) === null, "");
+  }
+  // ───── ใบ H3: AI ของเราปิด ⇒ ลิงก์เก่าไปจอที่ซ่อน = "/" · ลิงก์ที่คงไว้ยังไปถูกจอ ─────
+  M.setOwnAi(false);
+  {
+    const { log, deps } = mkDeps("t1");
+    const room = M.handleSecretaryPush(resp({ link: "/secretary/room/r9", conversationId: "c9", tenantId: "t1" }), deps);
+    const sched = M.handleSecretaryPush(resp({ link: "/secretary/scheduled#x" }), deps);
+    await tick();
+    chk("P-12", "ปิด: /secretary/room/<id> และ /secretary/scheduled ⇒ push \"/\" (ไม่ใช่จอที่ซ่อน)", room && sched && JSON.stringify(log) === JSON.stringify([["push", "/"], ["push", "/"]]), JSON.stringify(log));
+  }
+  {
+    const { log, deps } = mkDeps("t1");
+    const a = M.handleSecretaryPush(resp({ link: "/secretary/inbox?e=approval" }), deps);
+    const b = M.handleSecretaryPush(resp({ link: "/customers/c1?e=helper", tenantId: "t1" }), deps);
+    const c = M.handleSecretaryPush(resp({ link: "/secretary/calendar?day=2026-12-24&item=i1" }), deps);
+    const d = M.handleSecretaryPush(resp({ link: "/secretary/help/c8" }), deps);
+    const e = M.handleSecretaryPush(resp({ link: "/secretary/staff" }), deps);
+    const f = M.handleSecretaryPush(resp({ link: "/secretary/team/g1" }), deps);
+    await tick();
+    const want = [["push", "/secretary/inbox"], ["push", "/customers/c1?e=helper"], ["push", "/secretary/calendar?day=2026-12-24&item=i1"], ["push", "/secretary/help/c8"], ["push", "/secretary/staff"], ["push", "/secretary/team/g1"]];
+    chk("P-13", "ปิด: ลิงก์ที่คงไว้ (inbox · ลูกค้า · ปฏิทิน · ช่วยเหลือ · ทีม) ยังไปจอเดิมครบ", [a, b, c, d, e, f].every(Boolean) && JSON.stringify(log) === JSON.stringify(want), JSON.stringify(log));
+  }
+  {
+    // conversationId เปล่า ๆ (ห้องแชท AI เก่า) ไม่มี link = ตัวจัดการเดิมใน (app)/_layout · ฟังก์ชันบริสุทธิ์: ไม่ใช่ลิงก์เลขา ⇒ false
+    const { log, deps } = mkDeps("t1");
+    const r = M.handleSecretaryPush(resp({ conversationId: "c1" }), deps);
+    await tick();
+    chk("P-14", "ปิด: push มีแต่ conversationId (ไม่มี link) ⇒ false ไม่ push (ตัวจัดการใน _layout พาไป \"/\" เอง)", r === false && log.length === 0, JSON.stringify(log));
+    M.setOwnAi(true);
   }
   const failed = cks.filter((c) => !c.ok).map((c) => c.id);
   console.log("RESULT " + JSON.stringify(res));
