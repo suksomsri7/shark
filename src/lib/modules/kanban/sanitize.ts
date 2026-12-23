@@ -110,3 +110,17 @@ export function descriptionFromInput(text: string | null | undefined): string | 
   if (text === null || text === undefined) return null;
   return HTML_TAG.test(text) ? sanitizeDescription(text) : renderDescription(text);
 }
+
+/**
+ * แก้รายละเอียดของการ์ดที่มีค่า `stored` อยู่แล้ว · `undefined` = ไม่ต้องเขียน
+ * 🔴 ผู้เรียกอ่านได้ 3 รูป (ดิบ `cards.list` · ล้างแล้ว `cards.get` · ข้อความล้วน `cards.detail` = `readable`) — ส่งรูปไหนกลับมาก็คือ "ไม่ได้แก้":
+ *    ค่าที่เก็บอาจไม่มีแท็ก (`Tom &amp; Jerry` จากอีเมล · ข้อความเก่า) ถ้าแปลงซ้ำจะถูก escape ซ้อน · แถวเก่าที่ยังมีแท็กถูกล้างไปในตัว
+ */
+export function descriptionForUpdate(text: string | null, stored: string | null, readable: string): string | null | undefined {
+  if (text === null) return null;
+  if (text === "") return stored ? "" : undefined;
+  if (stored && (text === stored || text === sanitizeDescription(stored) || text === readable)) {
+    return HTML_TAG.test(stored) ? sanitizeDescription(stored) : undefined;
+  }
+  return descriptionFromInput(text);
+}

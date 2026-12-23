@@ -142,7 +142,7 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "cards.links.add": { web: "lib/modules/kanban/actions.ts:2085 addCardLinkAction" },
     "cards.links.remove": { web: "lib/modules/kanban/actions.ts:2111 removeCardLinkAction" },
     // ── K2c: op ใหม่ของ K2 (38) ──
-    //   `boards.saveAsTemplate` · `settings.notify.set`: server action ของปุ่มไม่ตรวจคีย์ชั้น 1 เลย ⇒ อ้างหน้าที่ปุ่มอยู่ (ต้องเปิดหน้าได้ก่อน) · ด่านจริงอยู่ใน service (ผู้ดูแลบอร์ด / ของตัวเอง)
+    //   `boards.saveAsTemplate` (`saveBoardAsTemplateAction`) · `settings.notify.set` (`setKanbanNotifyPrefsAction`): server action ของปุ่มไม่ตรวจคีย์ชั้น 1 เลย ⇒ อ้างหน้าที่ปุ่มอยู่ (ต้องเปิดหน้าได้ก่อน) · ด่านจริงอยู่ใน service (ผู้ดูแลบอร์ด / ของตัวเอง)
     //   `boards.email.get`: หน้าตั้งค่าบอร์ดแสดงให้ผู้ดูแลบอร์ดทุกคน แต่ op ขอสิทธิ์จัดการสมาชิกด้วยเท่าปุ่มเปิดที่อยู่ (ซึ่งคืนที่อยู่เดียวกัน)
     "automation.buttons.run": { web: "lib/modules/kanban/automation-actions.ts:128 runButtonAction" },
     "automation.rules.update": { web: "lib/modules/kanban/automation-actions.ts:72 updateRuleAction" },
@@ -177,7 +177,7 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "views.system.create": { web: "lib/modules/kanban/actions.ts:1638 saveViewAction" },
     "settings.notify.get": { web: "app/app/sys/[id]/kanban/settings/page.tsx:42 getUserPreferences" },
     "settings.notify.set": { web: "app/app/sys/[id]/kanban/settings/page.tsx:73 NotifyPrefs" },
-    "settings.integrations.get": { web: "lib/modules/kanban/actions.ts:2203 loadIntegrationsAction" },
+    "settings.integrations.get": { web: "app/app/sys/[id]/kanban/settings/page.tsx:46 getIntegrations" },
     "settings.integrations.set": { web: "lib/modules/kanban/actions.ts:2144 setIntegrationsAction" },
     "settings.apiKeys.list": { web: "app/app/sys/[id]/kanban/settings/page.tsx:81 ApiKeysPanel", can: ["kanban.board.read"], guard: keyManager() },
     "settings.apiKeys.create": { web: "app/app/sys/[id]/kanban/settings/page.tsx:84 createKanbanApiKeyAction", can: ["kanban.board.read"], guard: keyManager("api.key.create") },

@@ -893,7 +893,7 @@ Path parameters: `id` (required).
 | `assigneeUserId` | string or null | no | User id responsible for the card. Must be a member of this shop, otherwise 422 and no card is created. · max length 40 |
 | `dueAt` | string or null | no | Due date and time. · format date-time |
 | `startAt` | string or null | no | Start date and time. · format date-time |
-| `labels` | array of string | no | Label names; labels that do not exist yet are created on the board. · max 10 items |
+| `labels` | array of string | no | Label names. Labels that do not exist yet are created on the board, which needs the permission kanban.label.manage; without it 403 and no card is created. · max 10 items |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/cards" \
@@ -1587,7 +1587,7 @@ Path parameters: `id` (required).
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `title` | string | no | min length 1 · max length 300 |
-| `description` | string or null | no | Same format as in POST /boards/{id}/cards. null clears it. · max length 20000 |
+| `description` | string or null | no | Same format as in POST /boards/{id}/cards. null clears it. Sending back the value you read leaves it unchanged. · max length 20000 |
 | `dueAt` | string or null | no | ISO-8601 timestamp in UTC, for example 2026-10-05T10:00:00.000Z · format date-time |
 | `startAt` | string or null | no | ISO-8601 timestamp in UTC, for example 2026-10-05T10:00:00.000Z · format date-time |
 | `reminderMinutesBefore` | integer or null | no | Remind this many minutes before the due time. · min 0 · max 43200 |
@@ -1896,7 +1896,7 @@ Path parameters: `id` (required).
 | `boardId` | string | yes | Board the inbox item becomes a card on. · min length 1 · max length 40 |
 | `columnId` | string | yes | Column of that board the card starts in. · min length 1 · max length 40 |
 | `dueAt` | string or null | no | Due date and time, ISO-8601 UTC. · format date-time |
-| `assigneeUserIds` | array of string | no | Extra people to assign, on top of the user this key was created by (who owns the inbox item). · max 20 items |
+| `assigneeUserIds` | array of string | no | Extra people to assign, on top of the user this key was created by (who owns the inbox item). Everyone must be a member of this shop, otherwise 422 and the item stays in the inbox. · max 20 items |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox/123/move" \
