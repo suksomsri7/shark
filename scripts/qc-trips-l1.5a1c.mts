@@ -897,6 +897,11 @@ try {
     okR(await tsoft("unpublishProduct", OA(), { unitId: uA, productId: f.p.id }), "ถอน"); eq(await nHeld(), h0, "ถอนแล้วยังถือ"); await sweep(at(3 * HOUR)); eq(await nHeld(), 0, "หมดเวลา"); await binv(f.d, "F-5");
   });
 
+  await st("F-6", "สื่อการขายที่ผูกสินค้าเรือที่เผยแพร่จริง ไม่ถึงเอเจนซี่ (สื่อของทัวร์ที่ตั้งเหมือนกันถึง = ตัวควบคุม)", async () => {
+    const f = await live(), t = await tour1(), mk = async (p: Prod) => { const file = await insertRow(pool, "FileAsset", { id: rid("fa"), tenantId: tA, kind: "ATTACHMENT", cdnUrl: `https://cdn.example.test/${hex(6)}.jpg`, contentType: "image/jpeg", bytes: 10 }); return insertRow(pool, "AgentMediaAsset", { id: rid("am"), tenantId: tA, productKind: "TRIP", productId: p.id, fileId: file, title: JSON.stringify({ th: "ภาพ", en: "Photo" }), active: true, updatedAt: nowD() }); };
+    const ma = await mk(t), mb = await mk(f.p), J = JSON.stringify(await (MED.mod?.agentMediaListOf as AnyFn)({ tenantId: tA, status: "ACTIVE", unitIds: [uA] }, null)); eq([J.includes(ma), J.includes(mb), J.includes(f.p.id)], [true, false, false], "สื่อ");
+  });
+
   // ═══════════════ I ข้อคงที่ ═══════════════
   section("I", "ข้อคงที่ I-1…I-6 ของทุกรอบเตียงที่ชุดนี้ใช้ (หลังทุกกลุ่มที่เขียนฐาน)");
   await st("I-1", "binv ทุกรอบเตียงของชุด (ตัวช่วยเดียวกับ l1.4/l1.5a1a)", async () => {
