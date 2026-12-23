@@ -22,6 +22,7 @@ import { normalizeTimezone } from "./departures-core";
 import { auditMoney, bookingEventPayload, emitMoney, receivedAfterCancelOf, lockMoneyBookingInTx, moneyNsKey, moneyRowId, moneySellCtx, openRefundOf, readMoneyBooking, type MoneyBooking, type MoneyEvt } from "./money";
 import { releasePromoInTx } from "./promo";
 import { fileRefundRequestInTx, withdrawRefundInTx } from "./refund";
+import { closeSupplierRequestsInTx, hasSupplierRequest } from "./supplier-sale"; // TRIPS S1.2a2b ◂
 import { lateReceiptOf } from "./money"; // TRIPS W1.4b ▸ R4-2 ◂
 import { auditTx, lockDeparture, releaseUsesTx, type Gate, type TripCtx, type TripOpts } from "./resources";
 // ── T1.6a2 ▸ ย้ายรอบ (ใบสั่ง §4.2 §5.2 · มติ A1–A10 C1–C7) ◂
@@ -83,6 +84,7 @@ const REASON_TH: Record<string, string> = {
   CONSENT_NOTE_PII: "บันทึกความยินยอมหรือเลขอ้างอิงมีรูปแบบเบอร์โทรหรืออีเมล — ลบออกแล้วลองใหม่",
   BALANCE_DUE_AT_INVALID: "วันครบกำหนดจ่ายต้องห่างจากตอนนี้อย่างน้อย 24 ชั่วโมง (หรือช่วงผ่อนผันถ้ายาวกว่า) และไม่หลังเวลาออกเดินทาง",
   REFUND_IN_PROGRESS: "การจองนี้มีคำขอคืนเงินค้างอยู่ — ถอนคำขอก่อนจึงย้ายได้",
+  SUPPLIER_CHANGE_NOT_READY: "การจองนี้เป็นสินค้าของผู้ให้บริการ ยังย้ายไปรอบอื่นไม่ได้ — ใช้คืนเงินเต็มแทน", // TRIPS S1.2a2b ◂
   CONSENT_AT_INVALID: "เวลาที่ลูกค้ายินยอมต้องอยู่หลังเวลาที่ร้านยกเลิกรอบ และไม่เลยเวลาปัจจุบัน",
 };
 const fail = (code: string, reason?: string, extra?: Record<string, unknown>): CancelFail => ({
@@ -163,7 +165,7 @@ const cancelInput = z.strictObject({
   idempotencyKey: IDEM_KEY,
 });
 export type CancelDepartureValue = { departureId: string; status: "CANCELLED"; kind: string; decideBy: string; outcomes: number; heldSatang: number; replayed: boolean };
-type BookingLockRow = { id: string; status: string; version: number; paidSatang: number; refundedSatang: number; collectMode: string; agentAccountId: string | null; channel: string; payable: number; netToShopSatang: number };
+type BookingLockRow = { id: string; status: string; version: number; paidSatang: number; refundedSatang: number; collectMode: string; agentAccountId: string | null; channel: string; payable: number; netToShopSatang: number; supplier: boolean };
 type OpenReqRow = { id: string; status: string; bookingId: string };
 
 /**
@@ -195,7 +197,7 @@ export async function cancelDepartureWithBookings(ctx: TripCtx, input: unknown, 
   const t22 = (await resolveSettings({ tenantId: g.tenantId }, [K_T22], { unitId: g.unitId, productId: dep0.productId }, now))[K_T22]?.value;
   const days = isRec(t22) ? t22.autoRefundAfterDays : undefined;
   if (!isRec(t22) || typeof days !== "number" || !Number.isSafeInteger(days) || days < 0) return fail("VALIDATION", "SETTINGS_INVALID");
-  const options = cancelOptionsOf(t22 as { options?: unknown[] });
+  const shopOptions = cancelOptionsOf(t22 as { options?: unknown[] });
   const decideBy = decideByOf(now, days, g.tz);
   const iso = now.toISOString();
   const r = await txOf(cg, async (tx): Promise<{ replay: Record<string, unknown> } | { value: CancelDepartureValue }> => {
@@ -225,9 +227,12 @@ export async function cancelDepartureWithBookings(ctx: TripCtx, input: unknown, 
     // 2b การจองทั้งรอบ เรียง id
     const bookings = await tx.$queryRaw<BookingLockRow[]>`
       SELECT "id", "status", "version", "paidSatang", "refundedSatang", "collectMode", "agentAccountId", "channel", "netToShopSatang",
-        COALESCE(("policySnapshot"->'totals'->>'payableSatang')::int, 0) AS "payable"
+        COALESCE(("policySnapshot"->'totals'->>'payableSatang')::int, 0) AS "payable", ("policySnapshot"->'supplier') IS NOT NULL AS "supplier"
       FROM "TripBooking" WHERE "departureId" = ${dep.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}
         AND "status" IN ('HOLD', 'PENDING', 'CONFIRMED', 'PART_PAID', 'PAID') ORDER BY "id" FOR UPDATE`;
+    // TRIPS S1.2a2b ▸ รอบที่มีการจองของผู้ให้บริการ: ไม่เสนอย้ายวัน (ผู้ให้บริการไม่รู้วันใหม่ · ก้อนทุนเป็นของวันเดิม) — คอลัมน์/event/audit ใช้ชุดเดียวกัน ◂
+    const supplierIds = bookings.filter((b) => b.supplier).map((b) => b.id);
+    const options = supplierIds.length ? shopOptions.filter((o) => o !== "MOVE_DATE") : shopOptions;
     const sold = bookings.filter((b) => SOLD.has(b.status));
     if (sold.length !== v.confirmBookings) return abort("STATE_CONFLICT", "BOOKINGS_CHANGED", { bookings: sold.length });
     // 2b′ ถอนคำขอคืนเงินเปิดทุกใบ (N10 · ไม่ว่าเหตุ) — EXECUTING ไม่ค้างในฐาน · FAILED ไม่มีในทางนี้
@@ -246,6 +251,7 @@ export async function cancelDepartureWithBookings(ctx: TripCtx, input: unknown, 
       await releasePromoInTx(tx, sc, { bookingId: b.id });
       evts.push({ type: "trips.booking.cancelled", key: b.id, payload: bookingEventPayload(g, { id: b.id, departureId: dep.id, channel: b.channel }, "CANCELLED", Number(b.payable)) });
     }
+    await closeSupplierRequestsInTx(tx, g, supplierIds, "CANCELLED", now); // TRIPS S1.2a2b ▸ 2g ทุกใบของรอบ รวมที่ขายแล้วรอคืนเงิน (Q4: ผู้ให้บริการต้องรู้ทันทีว่ารอบไม่ไป) ◂
     // รายการรอของรอบ ⇒ ปิด
     await tx.$queryRaw`
       UPDATE "TripWaitlist" SET "status" = 'CANCELLED', "updatedAt" = ${iso}::timestamp
@@ -494,6 +500,7 @@ async function moveSourceOf(db: Tx, g: CGate, b: MoneyBooking): Promise<{ s: Mov
  * ธุรกรรม: moveCancelledBookingInTx (advisory → สินค้า/สองรอบ → การจอง → งวด) → แถวผล FOR UPDATE ยัง PENDING · ไม่มีคำขอเปิด → MOVED + consent → อีเวนต์ → audit
  */
 async function moveChosen(g: Gate, c: Ctx, db: Tx, b: MoneyBooking, mv: MoveIn, h: { keyHash: string; bodyHash: string; expectedVersion: number }, now: Date): Promise<{ ok: true; value: ResolveValue } | CancelFail> {
+  if (hasSupplierRequest(b.policySnapshot)) return fail("STATE_CONFLICT", "SUPPLIER_CHANGE_NOT_READY"); // TRIPS S1.2a2b ▸ m5 (เข็มขัดของรอบที่จดตัวเลือกย้ายไว้ก่อน) ◂
   const cg: CGate = { tenantId: g.tenantId, unitId: g.unitId, tz: g.tz };
   const src = await moveSourceOf(db, cg, b);
   if (!src || !Array.isArray(src.options) || !src.options.includes("MOVE_DATE")) return fail("VALIDATION", "MOVE_NOT_OFFERED");

@@ -58,6 +58,7 @@ import { LATE_PAYMENT_JOB, LATE_PAYMENT_PATH } from "./late-payment-core"; // TR
 import { lateReceiptOf } from "./money"; // TRIPS W1.4b ▸ กฎกลาง P6 ◂
 import { remainingReceiptsOf, type FullRefundPath } from "./money-core"; // TRIPS W1.4b ▸ ส่วนคงเหลือของใบรับ ◂
 import { releasePromoInTx } from "./promo";
+import { closeSupplierRequestsInTx, hasSupplierRequest } from "./supplier-sale"; // TRIPS S1.2a2b ◂
 import { snapshotValue } from "./snapshot";
 import { canTransitionBooking } from "./state";
 import type { CancelReceipt } from "./cancel-departure-core"; // TRIPS T1.6a1 ◂
@@ -891,6 +892,7 @@ export async function executeTripRefund(ctx: unknown, input: unknown): Promise<S
         RETURNING "version"`;
       const nv = cas[0]?.version;
       if (nv === undefined) throw new BookingAbort("STATE_CONFLICT");
+      await closeSupplierRequestsInTx(tx, g, hasSupplierRequest(b.policySnapshot) ? [b.id] : [], "CANCELLED", c.clock.now); // TRIPS S1.2a2b ▸ 2g ◂
       // กฎโค้ด (หลังคืนที่นั่งเสมอ · wo-notes T0.6)
       await releasePromoInTx(tx, moneySellCtx(c), { bookingId: b.id });
       // 2h

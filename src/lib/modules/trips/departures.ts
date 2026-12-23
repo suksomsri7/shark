@@ -1099,7 +1099,10 @@ export async function updateDeparture(ctx: TripCtx, input: unknown, opts?: TripO
   const v = p.data;
   const now = nowOf(opts);
   if (!now) return badNow();
-  const head = await unitDb(g).tripDeparture.findFirst({ where: { id: v.departureId }, select: { productId: true, localDate: true } });
+  // TRIPS S1.2a2b ▸ อ่านแหล่งสินค้าในคำสั่งเดิม (ร้านเอง +0) ◂
+  const head = (await unitDb(g).$queryRaw<{ productId: string; sourceKind: string }[]>`
+    SELECT d."productId", p."sourceKind" FROM "TripDeparture" d JOIN "TripProduct" p ON p."id" = d."productId" AND p."tenantId" = d."tenantId" AND p."unitId" = d."unitId"
+    WHERE d."id" = ${v.departureId} AND d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId}`)[0];
   if (!head) return failOf("NOT_FOUND");
   const pol = await policyAt(g.tenantId, { unitId: g.unitId, productId: head.productId, departureId: v.departureId });
   return inTx(g, async (tx) => {
@@ -1114,6 +1117,13 @@ export async function updateDeparture(ctx: TripCtx, input: unknown, opts?: TripO
     const timeChanged = startsAt.getTime() !== dep.startsAt.getTime() || endsAt.getTime() !== dep.endsAt.getTime();
     const data: Prisma.TripDepartureUpdateManyMutationInput = { version: { increment: 1 }, updatedAt: now };
     if (timeChanged) {
+      // TRIPS S1.2a2b ▸ Q2: ผู้ให้บริการกำลังพิจารณา/เพิ่งยืนยันเวลาเดิม (PENDING · HOLD รอจ่าย) ⇒ เปลี่ยนไม่ได้แม้ confirm — ใต้ล็อก 1a จึงไม่แทรกกับการตอบ/ยืนยัน ◂
+      if (head.sourceKind === "SUPPLIER") {
+        const waiting = await tx.$queryRaw<{ x: number }[]>`
+          SELECT 1 AS "x" FROM "TripBooking" WHERE "departureId" = ${dep.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}
+            AND "status" IN ('PENDING', 'HOLD') AND ("policySnapshot"->'supplier') IS NOT NULL LIMIT 1`;
+        if (waiting.length) return failOf("SUPPLIER_REQUEST_OPEN");
+      }
       if (startsAt.getTime() <= now.getTime()) return failOf("PAST_DEPARTURE", "เวลาใหม่ผ่านไปแล้ว");
       if (dep.sold + dep.held + dep.reserved > 0 && v.confirm !== true) return failOf("CONFIRM_REQUIRED", undefined, { used: dep.sold + dep.held + dep.reserved });
       const moved = await moveUsesTx(tx, g, dep.id, startsAt, endsAt, now);

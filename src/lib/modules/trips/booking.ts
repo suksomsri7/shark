@@ -81,7 +81,7 @@ import { berthChannelOpen, berthLineModeOf, hasBerthFields, resolveLineBerths, s
 import { PricingAbort } from "./pricing-core";
 import { TripProductNotSellableError, assertProductSellableInTx, supplierSaleKindOk } from "./products";
 import { redeemPromosInTx, releasePromoInTx } from "./promo";
-import { insertSupplierRequestInTx, prepareSupplierSaleLine, supplierSaleAllows, type SupplierSaleLine, type SupplierSaleRefusal } from "./supplier-sale"; // TRIPS S1.2a2a ◂
+import { closeSupplierRequestsInTx, hasSupplierRequest, insertSupplierRequestInTx, prepareSupplierSaleLine, supplierSaleAllows, type SupplierSaleLine, type SupplierSaleRefusal } from "./supplier-sale"; // TRIPS S1.2a2a ◂
 import { findSelfReplay } from "./public-booking"; // TRIPS W1.3 ▸ ตัวอ่านผลเดิมของฟอร์มลูกค้า (K5) ◂
 import { recomputeFromSnapshot, type TripsBookingSnapshot } from "./snapshot";
 import { rebaseSnapshotTravel, type RebaseTarget } from "./snapshot"; // TRIPS T1.6a2 ◂
@@ -1280,7 +1280,9 @@ export async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdId
   const nowIso = c.clock.iso;
   const pub = c.actor.kind === "PUBLIC";
   // 1a′ (T0.4c): รอบยังขายได้สำหรับช่องทางของผู้กระทำ — ในธุรกรรมเดียวกับล็อกรอบ (ซ้ำแถวที่ถืออยู่ = ไม่รอ) ก่อนผูก/แปลง hold
-  await assertDeparturesSellableInTx(t, c, P.policies, P.lines.map((l) => l.departureId));
+  const startsAt = await assertDeparturesSellableInTx(t, c, P.policies, P.lines.map((l) => l.departureId));
+  // TRIPS S1.2a2b ▸ m1: เวลาออกใต้ล็อกต้องเป็นเวลาเดียวกับที่ใส่ในคำขอ (ร้านเลื่อนเวลาแทรกหลังเตรียม ⇒ เวลาตอบ/ที่ถือยาวเกินเวลาออกจริง) · เฉพาะบรรทัดผู้ให้บริการ ◂
+  if (P.lines.some((l) => l.supplier && startsAt.get(l.departureId)?.getTime() !== Date.parse(l.snapshot.travel.startsAt))) throw new BookingAbort("STATE_CONFLICT", { reason: "DEPARTURE_TIME_CHANGED" });
   const lines = P.lines.map((l, i) => ({ l, holdId: holdIds[i] ?? "" }));
   const respondBy = new Map<string, Date>(); // TRIPS S1.2a2a ▸ การจอง → เวลาตอบของผู้ให้บริการ ◂
   const berthHolds = new Set<string>(); // TRIPS L1.4a1a ▸ hold เตียงที่แปลงแล้ว (ผูกบรรทัดหลัง insertItems) ◂
@@ -1764,7 +1766,7 @@ export async function transitionBookingInTx(tx: unknown, ctx: unknown, input: un
 
 // ═══════════════════════ ปล่อย hold ของการจอง → ยกเลิก → คืนโค้ด (r2 §d ข้อ 4) ═══════════════════════
 /** คืนที่นั่ง (releaseHoldInTx · ระบุว่าเป็นการจองนี้ — R9) ก่อน CAS การจอง แล้วจึง releasePromoInTx — ลำดับเดียวกับยืนยัน (รอบ → hold → การจอง → กฎโค้ด) */
-async function cancelUnpaidInTx(tx: Tx, sc: SellCtx, b: { id: string; status: string; version: number }, reason: string, policies: CapacityPolicies | undefined): Promise<number> {
+async function cancelUnpaidInTx(tx: Tx, sc: SellCtx, b: { id: string; status: string; version: number; policySnapshot: unknown }, reason: string, policies: CapacityPolicies | undefined): Promise<number> {
   const a = { tenantId: sc.tenantId, unitId: sc.unitId };
   const holds = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "TripHold" WHERE "bookingId" = ${b.id} AND "tenantId" = ${a.tenantId} AND "unitId" = ${a.unitId} AND "status" = 'ACTIVE' ORDER BY "departureId", "id"`;
@@ -1773,6 +1775,7 @@ async function cancelUnpaidInTx(tx: Tx, sc: SellCtx, b: { id: string; status: st
     if (!r.ok) throw new BookingAbort(r.code, r.details);
   }
   const version = await casStatus(tx, a, b.id, b.status, "CANCELLED", b.version, (sc.now ?? new Date()).toISOString(), reason);
+  await closeSupplierRequestsInTx(tx, a, hasSupplierRequest(b.policySnapshot) ? [b.id] : [], "CANCELLED", sc.now ?? new Date()); // TRIPS S1.2a2b ▸ 2g ◂
   await releasePromoInTx(tx, sc, { bookingId: b.id });
   return version;
 }
@@ -1970,6 +1973,8 @@ async function approveImpl(ctx: unknown, input: unknown): Promise<SellResult<{ b
   if (!g) return NF();
   const b = await readBooking(unitDb(g), g, v.bookingId);
   if (!b) return NF();
+  // TRIPS S1.2a2b ▸ การจองที่มีคำขอไปผู้ให้บริการตัดสินด้วยคำตอบของผู้ให้บริการเท่านั้น (trips/supplier-booking.ts) — ทั้งอนุมัติและปฏิเสธ ทุกสถานะ ◂
+  if (hasSupplierRequest(b.policySnapshot)) return sellFail("STATE_CONFLICT", { reason: "SUPPLIER_REQUEST_USE_RESPOND" });
   if (b.status !== "PENDING" || b.version !== v.expectedVersion) return sellFail("STATE_CONFLICT");
   const sc = sellCtxOf(c, ctx);
   const a = { tenantId: g.tenantId, unitId: g.unitId, actor: c.actor };
@@ -2008,7 +2013,7 @@ async function approveImpl(ctx: unknown, input: unknown): Promise<SellResult<{ b
   }
   const policies = await optionalPolicies(sc, b.departureId);
   const r = await runBooking(g, async (tx) => {
-    const version = await cancelUnpaidInTx(tx, sc, { id: b.id, status: "PENDING", version: v.expectedVersion }, v.reason ?? "REJECTED", policies);
+    const version = await cancelUnpaidInTx(tx, sc, { id: b.id, status: "PENDING", version: v.expectedVersion, policySnapshot: b.policySnapshot }, v.reason ?? "REJECTED", policies);
     await emitBooking(tx, g, "trips.booking.cancelled", b.id, { id: b.id, departureId: b.departureId, status: "CANCELLED", channel: b.channel, amountSatang: payableOf(b) });
     await auditBooking(tx, a, "trips.booking.reject", b.id, { status: "CANCELLED", version }, { status: b.status, version: b.version });
     return version;
@@ -2046,7 +2051,7 @@ async function changeImpl(ctx: unknown, input: unknown, opts?: BookingOpts): Pro
   const b = await readBooking(db, g, v.bookingId);
   if (!b) return NF();
   // TRIPS S1.2a2a ▸ การจองที่มีก้อนผู้ให้บริการ (= มีคำขอ) แก้/เลื่อนไม่ได้ทุกสถานะ: snapshot ใหม่ไม่มีก้อนทุน ⇒ ทุนหายเงียบ และผู้ให้บริการไม่รู้จำนวน/วันใหม่ · ก่อนกันซ้ำ/สถานะ (แถวที่อ่านแล้ว +0) ◂
-  if (isRec(b.policySnapshot) && b.policySnapshot.supplier !== undefined) return sellFail("STATE_CONFLICT", { reason: "SUPPLIER_CHANGE_NOT_READY" });
+  if (hasSupplierRequest(b.policySnapshot)) return sellFail("STATE_CONFLICT", { reason: "SUPPLIER_CHANGE_NOT_READY" });
   // TRIPS A1.5a3 ▸ การจองเอเจนซี่แก้/เลื่อนผ่านทางนี้ไม่ได้ (คิดราคาแบบการจองตรง) ◂
   if ((await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripBooking" WHERE "id" = ${b.id} AND "tenantId" = ${g.tenantId} AND ("agentAccountId" IS NOT NULL OR "collectMode" = 'AGENT')`).length) return sellFail("FORBIDDEN", { reason: "AGENCY_NOT_ENABLED" });
   // TRIPS A1.8a ▸ การจองผ่านลิงก์เลื่อน/เปลี่ยนจำนวนไม่ได้ (L3 · OQ153 — คิดราคาใหม่จะทิ้งคอมฯ/ส่วนลด) · ย้ายรอบตอนร้านยกเลิกรอบไม่กัน ◂

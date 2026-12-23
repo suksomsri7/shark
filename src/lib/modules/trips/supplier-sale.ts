@@ -11,6 +11,7 @@
 import type { Prisma } from "@prisma/client";
 import {
   SupplierRequestError,
+  closeRequestsInTx,
   insertRequestInTx,
   supplierBookingCostsOf,
   supplierCostRowsForSale,
@@ -150,4 +151,16 @@ export async function insertSupplierRequestInTx(
     if (e instanceof SupplierRequestError) return e.code;
     throw e;
   }
+}
+
+// ═══════════════ TRIPS S1.2a2b ▸ ปิดคำขอพร้อมการจองที่หลุด (ชั้น 2g) ◂ ═══════════════
+/** ป้ายว่าการจองมีคำขอไปผู้ให้บริการ = ก้อน `supplier` ใน snapshot (เขียนเสมอแม้ไม่รู้ทุน · ไม่มีเส้นใดลบ) */
+export const hasSupplierRequest = (snapshot: unknown): boolean =>
+  typeof snapshot === "object" && snapshot !== null && (snapshot as Record<string, unknown>).supplier !== undefined;
+/**
+ * การจองหลุด (ยกเลิก/หมดเวลา/โอนคืนเสร็จ) ⇒ คำขอปิดในธุรกรรมเดียวกัน · เคยยืนยันแล้ว ⇒ CANCELLED + cancelNotice PENDING (a3 ส่งข่าว)
+ * 🔴 ผู้เรียกถือ 1a ของรอบ + 2b ของการจองแล้ว · ส่งเฉพาะการจองที่มีป้าย (hasSupplierRequest) — ชุดว่าง = ไม่มีคำสั่ง SQL (สินค้าร้านเอง +0)
+ */
+export async function closeSupplierRequestsInTx(tx: Db, ref: { tenantId: string; unitId: string }, bookingIds: readonly string[], cause: "EXPIRED" | "CANCELLED", now: Date): Promise<void> {
+  if (bookingIds.length) await closeRequestsInTx(tx, { tenantId: ref.tenantId, unitId: ref.unitId }, { bookingIds, cause, now });
 }

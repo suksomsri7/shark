@@ -77,6 +77,7 @@ export const TRIP_DEPARTURE_ERROR_CODES = [
   "VESSEL_ARCHIVED",
   "VESSEL_NO_RESOURCE",
   "PRODUCT_HAS_DEPARTURES",
+  "SUPPLIER_REQUEST_OPEN", // TRIPS S1.2a2b ▸ เปลี่ยนเวลารอบขณะมีคำขอไปผู้ให้บริการ/รอลูกค้าจ่าย ◂
 ] as const;
 export type TripDepartureErrorCode = (typeof TRIP_DEPARTURE_ERROR_CODES)[number];
 
@@ -122,6 +123,7 @@ export const DEPARTURE_MESSAGES: Record<TripDepartureErrorCode, string> = {
   VESSEL_ARCHIVED: "เรือลำนี้ถูกเก็บแล้ว ใช้กับทริปไม่ได้",
   VESSEL_NO_RESOURCE: "เรือลำนี้ยังไม่ได้ผูกกับทรัพยากรเรือ — ผูกในหน้าเรือก่อน เพื่อกันเรือลำเดียวออกสองทริปเวลาซ้อนกัน",
   PRODUCT_HAS_DEPARTURES: "สินค้านี้มีทริปที่ยังไม่ถึงอยู่ — ยกเลิกทริปเหล่านั้นก่อนเปลี่ยนหรือปลดเรือ",
+  SUPPLIER_REQUEST_OPEN: "รอบนี้มีการจองที่รอผู้ให้บริการตอบหรือรอลูกค้าจ่าย เปลี่ยนเวลาไม่ได้ — รอให้จบหรือยกเลิกการจองนั้นก่อน",
 };
 
 export function failOf(code: TripDepartureErrorCode, message?: string, extra?: Omit<DepartureFail, "ok" | "code" | "message">): DepartureFail {

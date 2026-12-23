@@ -51,7 +51,7 @@ import {
 import { cutoffsFor, normalizeTimezone, saleBlockReason, type SaleBlockReason, type T6Value } from "./departures-core";
 import { departureGuaranteedAtAfterCountersSql, departureStatusAfterCountersSql } from "./departures";
 import { TripProductNotSellableError, assertProductSellableInTx } from "./products";
-import { supplierSaleAllows } from "./supplier-sale"; // TRIPS S1.2a2a ◂
+import { closeSupplierRequestsInTx, supplierSaleAllows } from "./supplier-sale"; // TRIPS S1.2a2a ◂
 import { berthChannelOpen, berthLineChannelOpen, type BerthMode } from "./liveaboard/berths"; // TRIPS L1.5a1a ▸ ตัวตัดสินช่องทางตัวเดียว (ฟังก์ชันล้วน · ไม่มีคำสั่ง) ◂
 import { convertAllotTx, lockAllotsOfHoldsTx, releaseHeldSeatsTx, settleRequestsTx } from "./quota"; // TRIPS A1.4a1 ▸ ฝั่งโควตาของปล่อย/กวาด/แปลง (§1.7 · Q-9) ◂
 import { agentGateTx, agentStopSellsTx, allotLeftOf, holdFromAllotTx, insertAgentRequestTx, lockAllotOfAgent, requestIdOfHoldTx } from "./quota"; // TRIPS A1.4a2 ▸ ผู้กระทำ AGENT ◂
@@ -116,6 +116,9 @@ export const REASON_TH: Record<string, string> = {
   SUPPLIER_ARCHIVED: "ผู้ให้บริการของสินค้านี้ถูกเก็บแล้ว — คืนผู้ให้บริการก่อนรับจอง",
   COST_OVERFLOW: "ต้นทุนรวมของการจองนี้สูงเกินที่ระบบรับได้ — ตรวจแถวต้นทุนของสินค้า",
   SUPPLIER_TOO_LATE: "ใกล้เวลาออกเดินทางเกินกว่าจะรอผู้ให้บริการยืนยัน — ติดต่อร้านโดยตรง",
+  // TRIPS S1.2a2b ▸ ปุ่มอนุมัติ/ปฏิเสธเดิม · เวลาออกเปลี่ยนระหว่างลูกค้ายืนยัน ◂
+  SUPPLIER_REQUEST_USE_RESPOND: "การจองนี้รอคำตอบจากผู้ให้บริการ — บันทึกคำตอบของผู้ให้บริการแทนการอนุมัติหรือปฏิเสธ",
+  DEPARTURE_TIME_CHANGED: "เวลาออกของรอบนี้เพิ่งเปลี่ยน — โหลดหน้าใหม่แล้วทำรายการอีกครั้ง",
   SUPPLIER_CHANGE_NOT_READY: "การจองนี้ส่งคำขอไปผู้ให้บริการแล้ว ยังแก้จำนวนหรือเลื่อนวันไม่ได้ — ยกเลิกแล้วจองใหม่แทน",
   // TRIPS L1.3a1 ▸ ด่านโหมดเตียง (มติ M5) ◂
   BERTH_MODE: "ทริปนี้ขายเป็นเตียงตามผังเรือ ยังจองแบบนับที่นั่งไม่ได้",
@@ -1106,16 +1109,20 @@ async function assertPublicShareInTx(tx: Tx, g: Gate, c: Ctx, d: DepRow, qty: nu
  * T0.4c จุดตรวจ 1a′ ของการยืนยัน (ต้น finalizeCoreInTx): รอบของทุกบรรทัดยังขายได้สำหรับ ctx.channel ในธุรกรรมเดียวกับล็อกรอบ —
  * lockDeparture เรียง id (แถวที่ tx นี้ถืออยู่แล้ว = ไม่รอ) · blockOf(fullIsOpen) — FULL ขายได้ (ที่ของเราอยู่ใน held แล้ว) · ค่าตั้งจาก policies ที่โหลดก่อน tx
  * STATUS/STOP_SELL ⇒ SLOT_CLOSED · STARTED/CUTOFF ⇒ CUTOFF_PASSED (ตาราง blockAbort) · ไม่ส่งออกทาง index.ts
+ * TRIPS S1.2a2b ▸ คืนเวลาออกจริงของแต่ละรอบใต้ล็อก (ผู้เรียกเทียบกับ snapshot ของบรรทัดผู้ให้บริการ · ไม่มีคำสั่งเพิ่ม) ◂
  */
-export async function assertDeparturesSellableInTx(tx: Tx, c: Ctx, policies: CapacityPolicies, departureIds: readonly string[]): Promise<void> {
+export async function assertDeparturesSellableInTx(tx: Tx, c: Ctx, policies: CapacityPolicies, departureIds: readonly string[]): Promise<Map<string, Date>> {
   const g = await gateOfTx(tx, c);
   if (!g) throw new CapacityAbort("NOT_FOUND");
+  const startsAt = new Map<string, Date>();
   for (const id of [...new Set(departureIds)].sort()) {
     const d = await lockDeparture(tx, g, id);
     if (!d) throw new CapacityAbort("NOT_FOUND");
     const b = blockOf(d, requirePolicy(policies, g, id), g.tz, c.channel, c.clock.now, true);
     if (b) throw blockAbort(d, b);
+    startsAt.set(id, new Date(d.startsAt));
   }
+  return startsAt;
 }
 
 // ═══════════════════════ เฟส 2a: แถว hold (ส่งออกให้ T0.6 · r2 ข้อ 3 / m12) ═══════════════════════
@@ -2028,7 +2035,7 @@ export type SweepGroup = { departureId: string; holdIds: readonly string[] };
  * หลายรอบของหน่วยเดียวในธุรกรรมเดียว (r2 ข้อ 12 · throughput): 1a ล็อกทุกรอบเรียง id (คำสั่งเดียว) → 2a CAS hold ที่ครบกำหนดจริงทั้งหมด
  * (ACTIVE ∧ expiresAt ≤ now — เวลาที่เก็บในแถว · ไม่พึ่งค่าตั้ง · r2 ข้อ 7) → คืนตัวนับ "คำสั่งเดียวต่อรอบ" ด้วยผลรวมของแถวที่ CAS ได้ →
  * 2a′ ข้อเสนอของ hold เหล่านั้น ⇒ EXPIRED → เสนอคนถัดไป (2a/2a′ · เฉพาะรอบที่มีค่าตั้ง · ไม่มีวันทำให้ tx ล้ม) →
- * 2b การจอง HOLD|PENDING ⇒ EXPIRED (CAS · เรียง id) → 2h outbox + audit · ซ้อนกัน = ผลเดียว (X5) · รอบที่ไม่พบ = `missing`
+ * 2b การจอง HOLD|PENDING ⇒ EXPIRED (CAS · เรียง id) → 2g คำขอผู้ให้บริการของการจองเหล่านั้น → 2h outbox + audit · ซ้อนกัน = ผลเดียว (X5) · รอบที่ไม่พบ = `missing`
  */
 export async function sweepDeparturesTx(tx: Tx, g: Gate, groups: readonly SweepGroup[], policies: CapacityPolicies | undefined, clock: Clock): Promise<{ expired: number; offered: number; departures: number; missing: string[]; offerFailures: OfferFailure[] }> {
   const offerFailures: OfferFailure[] = [];
@@ -2078,14 +2085,15 @@ export async function sweepDeparturesTx(tx: Tx, g: Gate, groups: readonly SweepG
   const depOfBooking = new Map(cas.filter((h) => h.bookingId).map((h) => [h.bookingId as string, h.departureId]));
   const bookingIds = [...depOfBooking.keys()].sort();
   if (bookingIds.length) {
-    const bs = await tx.$queryRaw<{ id: string; channel: string; grossSatang: number; payableSatang: number | null; agentAccountId: string | null }[]>`
+    const bs = await tx.$queryRaw<{ id: string; channel: string; grossSatang: number; payableSatang: number | null; agentAccountId: string | null; supplier: boolean }[]>`
       WITH "locked" AS (
         SELECT "id" FROM "TripBooking" WHERE "id" = ANY(${bookingIds}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" IN ('HOLD', 'PENDING')
         ORDER BY "id" FOR UPDATE
       )
       UPDATE "TripBooking" b SET "status" = 'EXPIRED', "version" = b."version" + 1, "updatedAt" = now()
       FROM "locked" WHERE b."id" = "locked"."id" AND b."status" IN ('HOLD', 'PENDING')
-      RETURNING b."id", b."channel", b."grossSatang", (b."policySnapshot"->'totals'->>'payableSatang')::int AS "payableSatang", b."agentAccountId"`; // TRIPS T0.7 ▸ ยอด payable จาก snapshot (§9.4) ◂
+      RETURNING b."id", b."channel", b."grossSatang", (b."policySnapshot"->'totals'->>'payableSatang')::int AS "payableSatang", b."agentAccountId", (b."policySnapshot"->'supplier') IS NOT NULL AS "supplier"`; // TRIPS T0.7 ▸ ยอด payable จาก snapshot (§9.4) ◂
+    await closeSupplierRequestsInTx(tx, g, bs.filter((b) => b.supplier).map((b) => b.id), "EXPIRED", clock.now); // TRIPS S1.2a2b ▸ 2g ครั้งเดียวทั้งชุด ก่อน outbox ◂
     for (const b of bs.sort((x, y) => (x.id < y.id ? -1 : 1))) {
       evts.push({
         type: "trips.booking.expired",
