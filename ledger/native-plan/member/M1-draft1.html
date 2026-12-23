@@ -1,0 +1,416 @@
+<title>ร่างจอสมาชิก Lekha</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+/* แนวจัดวาง: เอกสารทบทวนแบบ — หัวสั้น · ตารางจำนวนแตะ · แผงภาพจอเรียงเป็นแถว (จอย่อ 77%) · คำถามท้ายหน้า */
+:root{
+  --bg:#f6f5f8; --fg:#1d1d24; --dim:#6a6a74; --line:#e2e0e8; --panel:#ffffff; --mem:#c2375d; --mem-soft:#fbe9ee;
+  /* สีในจอ (ธีม Airy ของแอป) */
+  --p-bg:#fbfbfd; --p-s1:#d9f5e6; --p-s2:#fde3ec; --p-s3:#e1ecff; --p-card:rgba(255,255,255,.78); --p-bd:rgba(255,255,255,.95);
+  --p-sh:0 6px 18px rgba(120,120,170,.12); --p-tx:#1d1d24; --p-dim:#6e6e73; --p-faint:#9a9aab; --p-acc:#16161c; --p-on:#fff;
+  --p-fill:rgba(20,20,40,.055); --p-red:#d93a40; --p-ok:#1f8f5a; --p-warn:#a86a00; --p-scrim:rgba(20,20,30,.32); --p-sheet:#ffffff; --p-bezel:#1b1b22;
+  --font:"IBM Plex Sans Thai","Noto Sans Thai","Leelawadee UI",Thonburi,system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --bg:#121218; --fg:#f0f0f5; --dim:#a3a3b0; --line:#2b2b36; --panel:#1a1a22; --mem:#f0708f; --mem-soft:#3a1c26;
+  --p-bg:#0e0e15; --p-s1:rgba(60,170,120,.22); --p-s2:rgba(210,90,140,.20); --p-s3:rgba(80,120,230,.22); --p-card:rgba(255,255,255,.08); --p-bd:rgba(255,255,255,.13);
+  --p-sh:0 6px 18px rgba(0,0,0,.3); --p-tx:#f2f2f7; --p-dim:#a6a6b4; --p-faint:#7c7c8c; --p-acc:#f2f2f7; --p-on:#16161c;
+  --p-fill:rgba(255,255,255,.08); --p-red:#ff6b70; --p-ok:#4fd08f; --p-warn:#ffb84a; --p-scrim:rgba(0,0,0,.55); --p-sheet:#1c1c25; --p-bezel:#000;}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --bg:#121218; --fg:#f0f0f5; --dim:#a3a3b0; --line:#2b2b36; --panel:#1a1a22; --mem:#f0708f; --mem-soft:#3a1c26;
+  --p-bg:#0e0e15; --p-s1:rgba(60,170,120,.22); --p-s2:rgba(210,90,140,.20); --p-s3:rgba(80,120,230,.22); --p-card:rgba(255,255,255,.08); --p-bd:rgba(255,255,255,.13);
+  --p-sh:0 6px 18px rgba(0,0,0,.3); --p-tx:#f2f2f7; --p-dim:#a6a6b4; --p-faint:#7c7c8c; --p-acc:#f2f2f7; --p-on:#16161c;
+  --p-fill:rgba(255,255,255,.08); --p-red:#ff6b70; --p-ok:#4fd08f; --p-warn:#ffb84a; --p-scrim:rgba(0,0,0,.55); --p-sheet:#1c1c25; --p-bezel:#000;}
+/* ปุ่มสลับโหมดของภาพจอ (ทับเฉพาะสีในจอ) */
+.shots.f-light{--p-bg:#fbfbfd; --p-s1:#d9f5e6; --p-s2:#fde3ec; --p-s3:#e1ecff; --p-card:rgba(255,255,255,.78); --p-bd:rgba(255,255,255,.95);
+  --p-sh:0 6px 18px rgba(120,120,170,.12); --p-tx:#1d1d24; --p-dim:#6e6e73; --p-faint:#9a9aab; --p-acc:#16161c; --p-on:#fff;
+  --p-fill:rgba(20,20,40,.055); --p-red:#d93a40; --p-ok:#1f8f5a; --p-warn:#a86a00; --p-scrim:rgba(20,20,30,.32); --p-sheet:#ffffff; --p-bezel:#1b1b22;}
+.shots.f-dark{--p-bg:#0e0e15; --p-s1:rgba(60,170,120,.22); --p-s2:rgba(210,90,140,.20); --p-s3:rgba(80,120,230,.22); --p-card:rgba(255,255,255,.08); --p-bd:rgba(255,255,255,.13);
+  --p-sh:0 6px 18px rgba(0,0,0,.3); --p-tx:#f2f2f7; --p-dim:#a6a6b4; --p-faint:#7c7c8c; --p-acc:#f2f2f7; --p-on:#16161c;
+  --p-fill:rgba(255,255,255,.08); --p-red:#ff6b70; --p-ok:#4fd08f; --p-warn:#ffb84a; --p-scrim:rgba(0,0,0,.55); --p-sheet:#1c1c25; --p-bezel:#000;}
+
+body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:16px;line-height:1.6;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 64px}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:36px}
+h1{font-size:30px;line-height:1.25;margin:0;font-weight:700;text-wrap:balance}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.eyebrow{font-size:13px;font-weight:600;color:var(--mem);letter-spacing:.02em}
+.lead{color:var(--dim)}
+header.top{display:flex;flex-direction:column;gap:10px}
+section{display:flex;flex-direction:column;gap:14px}
+.rules{display:flex;flex-wrap:wrap;gap:8px;padding:0;margin:0;list-style:none}
+.rules li{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 14px;font-size:14px}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;min-width:620px;font-size:15px}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--dim);font-weight:600}
+tr:last-child td{border-bottom:0}
+td.n{font-variant-numeric:tabular-nums;font-weight:700;font-size:18px;white-space:nowrap}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between}
+.tog{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px}
+.tog button{font:inherit;font-size:14px;border:0;background:none;color:var(--dim);padding:6px 16px;border-radius:999px;cursor:pointer}
+.tog button[aria-pressed="true"]{background:var(--fg);color:var(--bg);font-weight:600}
+.tog button:focus-visible{outline:2px solid var(--mem);outline-offset:2px}
+.grid{display:flex;flex-wrap:wrap;gap:28px 22px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px;width:300px;max-width:100%}
+figure.wide{width:660px}
+figcaption{font-size:14px;color:var(--dim);line-height:1.5}
+figcaption b{color:var(--fg);font-weight:600;display:block;font-size:15px}
+figcaption .main{color:var(--mem);font-weight:600}
+.qs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.q{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:15px;min-width:0}
+.q b{display:block;margin-bottom:4px}
+.q span{color:var(--dim)}
+
+/* ── โครงจอ ── */
+.ph{position:relative;width:300px;max-width:100%;min-height:610px;border-radius:38px;border:7px solid var(--p-bezel);overflow:hidden;
+  background:radial-gradient(240px 210px at 95% 4%,var(--p-s1),transparent 70%),radial-gradient(260px 260px at -5% 40%,var(--p-s2),transparent 70%),radial-gradient(260px 220px at 105% 78%,var(--p-s3),transparent 70%),var(--p-bg);
+  color:var(--p-tx);font-size:12.5px;line-height:1.45;display:flex;flex-direction:column}
+.tab{width:660px;max-width:100%;min-height:440px;border-radius:26px;flex-direction:row}
+.tabw{overflow-x:auto}
+.tab .lp{width:236px;flex:none;border-right:1px solid var(--p-fill);display:flex;flex-direction:column}
+.tab .rp{flex:1;min-width:380px;display:flex;flex-direction:column;position:relative}
+.sb{display:flex;justify-content:space-between;padding:9px 20px 2px;font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.tb{display:flex;align-items:center;gap:8px;padding:6px 14px}
+.ib{width:34px;height:34px;border-radius:50%;background:var(--p-card);border:1px solid var(--p-bd);box-shadow:var(--p-sh);display:grid;place-items:center;font-size:16px;flex:none}
+.tb .t{flex:1;font-weight:600;font-size:13.5px;text-align:center}
+.bd{flex:1;padding:4px 15px 14px;display:flex;flex-direction:column;gap:9px}
+.big{font-size:24px;font-weight:700;line-height:1.2;padding:2px 0 2px}
+.sec{font-size:10.5px;color:var(--p-faint);font-weight:600;margin-top:5px}
+.cd{background:var(--p-card);border:1px solid var(--p-bd);border-radius:19px;box-shadow:var(--p-sh);padding:11px 13px}
+.rw{display:flex;align-items:center;gap:10px}
+.rw .m{flex:1;min-width:0}
+.rw .m b{display:block;font-weight:600;font-size:12.5px}
+.rw .m span{color:var(--p-dim);font-size:11px}
+.tg{font-size:10.5px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--p-fill);white-space:nowrap}
+.tg.ok{color:var(--p-ok)} .tg.wn{color:var(--p-warn)} .tg.rd{color:var(--p-red)}
+.go{color:var(--p-faint);font-size:15px}
+.av{width:38px;height:38px;border-radius:50%;background:var(--p-fill);display:grid;place-items:center;font-weight:700;flex:none}
+.inp{background:var(--p-card);border:1px solid var(--p-bd);box-shadow:var(--p-sh);border-radius:24px;height:42px;padding:0 15px;display:flex;align-items:center;gap:8px;color:var(--p-faint)}
+.inp.v{color:var(--p-tx);font-weight:500}
+.lb{font-size:11px;color:var(--p-dim);margin:3px 0 -5px 4px}
+.cta{margin:auto 15px 16px;height:46px;border-radius:24px;background:var(--p-acc);color:var(--p-on);display:grid;place-items:center;font-weight:600;font-size:13.5px;box-shadow:0 10px 22px rgba(20,20,40,.2);flex:none}
+.cta.rd{background:var(--p-red);color:#fff}
+.b2{display:flex;gap:8px}
+.b2 div{flex:1;height:40px;border-radius:20px;background:var(--p-card);border:1px solid var(--p-bd);box-shadow:var(--p-sh);display:grid;place-items:center;font-weight:600;font-size:12px}
+.st{display:flex;gap:8px}
+.st div{flex:1;text-align:center;padding:9px 4px}
+.st b{display:block;font-size:19px;font-variant-numeric:tabular-nums;line-height:1.2}
+.st span{font-size:10.5px;color:var(--p-dim)}
+.sheetwrap{position:absolute;inset:0;background:var(--p-scrim);display:flex;flex-direction:column;justify-content:flex-end}
+.sheet{background:var(--p-sheet);border-radius:30px 30px 0 0;padding:8px 15px 0;display:flex;flex-direction:column;gap:9px}
+.sheet::before{content:"";width:36px;height:4px;border-radius:2px;background:var(--p-fill);align-self:center;margin-bottom:4px}
+.sheet .cta{margin:8px 0 16px}
+.sheet h4{margin:0;font-size:15px;font-weight:700}
+.mi{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--p-fill);font-weight:500}
+.mi:last-of-type{border-bottom:0}
+.mi.rd{color:var(--p-red)}
+.mi .go{margin-left:auto}
+.amt{font-size:34px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums;line-height:1.1}
+.note{font-size:11px;color:var(--p-dim)}
+.steps{display:flex;gap:5px}
+.steps i{flex:1;height:4px;border-radius:2px;background:var(--p-fill)}
+.steps i.on{background:var(--p-acc)}
+.dots{display:flex;gap:6px;flex-wrap:wrap}
+.dots i{width:26px;height:26px;border-radius:50%;border:1.5px dashed var(--p-faint);display:grid;place-items:center;font-style:normal;font-size:11px}
+.dots i.f{background:var(--p-acc);color:var(--p-on);border:0}
+.dots i.nw{border:2px solid var(--p-acc);font-weight:700}
+.sel{outline:2px solid var(--p-acc);outline-offset:-2px}
+@media (prefers-reduced-motion:no-preference){.tog button{transition:background .15s}}
+</style>
+
+<div class="wrap">
+<header class="top">
+  <span class="eyebrow">ใบ M1 · ร่าง 1 · 23 ธ.ค. 2569 · รอเจ้าของตรวจก่อนเขียนจอ</span>
+  <h1>ร่างจอ "สมาชิก" ในแอป Lekha (รวมคูปอง แต้ม รางวัล)</h1>
+  <p class="lead">เว็บมี 45 หน้า 118 ปุ่ม ถ้ายกมาทั้งหมดจอจะรก ร่างนี้จึงแบ่งเป็นสองชั้น: งานหน้าร้านที่ใช้ทุกวันอยู่หน้าแรก ทำจบใน 3 แตะ ส่วนงานหลังบ้านทั้งหมดอยู่หลังปุ่ม "เมนู" ปุ่มเดียว ทุกปุ่มของเว็บยังเข้าถึงได้ครบ</p>
+  <ul class="rules">
+    <li>หนึ่งจอ ปุ่มหลักปุ่มเดียว อยู่ล่างจอ</li><li>ปุ่มรองไม่เกิน 2</li><li>ฟอร์มจอแรกไม่เกิน 5 ช่อง</li><li>หนึ่งแถว ข้อมูลไม่เกิน 3 ชิ้น</li><li>สีเดียว + เทา · แดงเฉพาะของอันตราย</li><li>ถามยืนยันเฉพาะเงินและของที่ย้อนไม่ได้</li>
+  </ul>
+</header>
+
+<section>
+  <h2>งาน 5 อันดับแรก นับจำนวนแตะจากหน้าแรกของระบบ</h2>
+  <div class="tw"><table>
+    <tr><th>งาน</th><th>แตะ</th><th>ลำดับ</th><th>บนเว็บวันนี้</th></tr>
+    <tr><td>ให้แต้มหลังขาย</td><td class="n">3</td><td>สแกนบัตร → ให้แต้ม → พิมพ์ยอดซื้อ แล้วแตะ "ให้ … แต้ม"</td><td>เปิดหน้าปรับแต้ม แล้วต้องค้นหาสมาชิกใหม่อีกรอบ</td></tr>
+    <tr><td>ประทับตราสะสม</td><td class="n">3</td><td>สแกนบัตร → ประทับตรา → แตะ "ประทับ 1 ดวง"</td><td>เว็บไม่มีปุ่มนี้ (มีเฉพาะในแอป)</td></tr>
+    <tr><td>ลูกค้าใช้คูปอง / voucher</td><td class="n">3</td><td>สแกนบัตร → แตะสิทธิ์ที่จะใช้ → แตะ "ใช้เลย"</td><td>หน้าสมาชิกดูได้อย่างเดียว ไม่มีปุ่มใช้</td></tr>
+    <tr><td>ส่งมอบของรางวัล</td><td class="n">3</td><td>แตะ "รอรับของ" → แตะรายการ → แตะ "ส่งมอบแล้ว"</td><td>เปิดหน้ารับของ พิมพ์รหัส กดส่งมอบ</td></tr>
+    <tr><td>สมัครสมาชิกใหม่</td><td class="n">2</td><td>แตะ "+" → กรอกชื่อกับเบอร์ แล้วแตะ "สมัครสมาชิก"</td><td>ฟอร์มยาวทุกช่องในหน้าเดียว</td></tr>
+  </table></div>
+  <p class="lead" style="font-size:14px">ไม่นับการพิมพ์ตัวเลข · ระหว่างที่กล้องสแกนยังไม่มากับแอปรุ่นใหม่ ใช้ช่องค้นหา (ชื่อ เบอร์ รหัสบัตร) แทนได้ จำนวนแตะเท่าเดิม</p>
+</section>
+
+<section class="shots" id="shots">
+  <div class="bar">
+    <h2>ก. งานหน้าร้าน ใช้ทุกวัน</h2>
+    <div class="tog" role="group" aria-label="โหมดของภาพจอ">
+      <button type="button" id="m-auto" aria-pressed="true">ตามเครื่อง</button><button type="button" id="m-light" aria-pressed="false">สว่าง</button><button type="button" id="m-dark" aria-pressed="false">มืด</button>
+    </div>
+  </div>
+  <div class="grid">
+
+  <figure><div class="ph">
+    <div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t"></div><div class="ib">+</div><div class="ib">☰</div></div>
+    <div class="bd">
+      <div class="big">สมาชิก</div>
+      <div class="inp">⌕ ค้นชื่อ เบอร์ หรือรหัสบัตร</div>
+      <div class="sec">ต้องทำวันนี้</div>
+      <div class="cd rw"><div class="m"><b>รอรับของรางวัล</b><span>ลูกค้าแลกแล้ว ยังไม่ได้รับของ</span></div><span class="tg wn">3 รายการ</span><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>รีวิวรอตอบ</b><span>ล่าสุดเมื่อ 2 ชม.ที่แล้ว</span></div><span class="tg">2 รีวิว</span><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>แต้มใกล้หมดอายุ</b><span>ภายใน 7 วัน</span></div><span class="tg">14 คน</span><span class="go">›</span></div>
+      <div class="sec">เปิดล่าสุด</div>
+      <div class="cd rw"><div class="av">ส</div><div class="m"><b>สมหญิง ใจดี</b><span>ระดับทอง · 1,240 แต้ม</span></div><span class="go">›</span></div>
+      <div class="cd rw"><div class="av">ธ</div><div class="m"><b>ธนา วงศ์ทอง</b><span>ทั่วไป · 80 แต้ม</span></div><span class="go">›</span></div>
+    </div>
+    <div class="cta">สแกนบัตรสมาชิก</div>
+  </div><figcaption><b>1 · หน้าแรกของระบบ</b>ค้นหา + งานที่ต้องทำวันนี้ · มุมขวาบน "+" สมัครสมาชิกใหม่ และ "☰" เมนูหลังบ้าน <span class="main">ปุ่มหลัก: สแกนบัตรสมาชิก</span></figcaption></figure>
+
+  <figure><div class="ph">
+    <div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t"></div><div class="ib">⋯</div></div>
+    <div class="bd">
+      <div class="rw"><div class="av" style="width:46px;height:46px;font-size:16px">ส</div><div class="m"><b style="font-size:17px">สมหญิง ใจดี</b><span>ระดับทอง · 08x-xxx-4412</span></div></div>
+      <div class="cd st"><div><b>1,240</b><span>แต้ม</span></div><div><b>7/10</b><span>ตราสะสม</span></div><div><b>฿500</b><span>เงินในบัตร</span></div></div>
+      <div class="sec">สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้</div>
+      <div class="cd rw"><div class="m"><b>ส่วนลด 50 บาท</b><span>Voucher · หมดอายุ 31 ธ.ค.</span></div><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>กาแฟฟรี 1 แก้ว</b><span>ของรางวัล · รอรับของ</span></div><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>ลด 10% วันเกิด</b><span>คูปอง · ใช้ได้ถึง 5 ม.ค.</span></div><span class="go">›</span></div>
+      <div class="note" style="text-align:center">ดูประวัติทั้งหมด ›</div>
+      <div class="b2" style="margin-top:auto"><div>ประทับตรา</div><div>แลกรางวัล</div></div>
+    </div>
+    <div class="cta" style="margin-top:0">ให้แต้ม</div>
+  </div><figcaption><b>2 · สมาชิกรายคน</b>ตัวเลข 3 ตัว + สิทธิ์ที่ใช้ได้ทันที · งานนาน ๆ ใช้ (แก้ข้อมูล หักแต้ม ออก voucher ฯลฯ) อยู่ใน "⋯" <span class="main">ปุ่มหลัก: ให้แต้ม · ปุ่มรอง 2</span></figcaption></figure>
+
+  <figure><div class="ph">
+    <div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t"></div><div class="ib">⋯</div></div>
+    <div class="bd"><div class="rw"><div class="av">ส</div><div class="m"><b style="font-size:17px">สมหญิง ใจดี</b><span>ระดับทอง</span></div></div></div>
+    <div class="sheetwrap"><div class="sheet">
+      <h4>ให้แต้ม สมหญิง</h4>
+      <div class="lb">ยอดซื้อ (บาท)</div>
+      <div class="cd"><div class="amt">1,200</div></div>
+      <div class="cd rw"><div class="m"><b>ได้ 120 แต้ม</b><span>10 บาท = 1 แต้ม · ระดับทองคูณ 1</span></div></div>
+      <div class="note">หลังให้แล้วรวมเป็น 1,360 แต้ม · เพิ่มหมายเหตุ ›</div>
+      <div class="cta">ให้ 120 แต้ม</div>
+    </div></div>
+  </div><figcaption><b>3 · ให้แต้ม</b>พิมพ์ยอดซื้อช่องเดียว จำนวนแต้มคิดจากเซิร์ฟเวอร์ตามกฎของร้าน · เกินเพดานที่ร้านตั้ง จะส่งขออนุมัติแทน <span class="main">ปุ่มหลัก: ให้ … แต้ม</span></figcaption></figure>
+
+  <figure><div class="ph">
+    <div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t"></div><div class="ib">⋯</div></div>
+    <div class="bd"><div class="rw"><div class="av">ส</div><div class="m"><b style="font-size:17px">สมหญิง ใจดี</b><span>ระดับทอง</span></div></div></div>
+    <div class="sheetwrap"><div class="sheet">
+      <h4>ใช้ส่วนลด 50 บาท</h4>
+      <div class="cd rw"><div class="m"><b>Voucher ส่วนลด 50 บาท</b><span>ซื้อขั้นต่ำ 300 บาท · หมดอายุ 31 ธ.ค.</span></div><span class="tg ok">ใช้ได้</span></div>
+      <div class="note">ใช้แล้วสิทธิ์นี้จะหมดไปจากกระเป๋าของลูกค้า</div>
+      <div class="cta">ใช้เลย</div>
+    </div></div>
+  </div><figcaption><b>4 · ใช้สิทธิ์</b>ใช้แผ่นเดียวกันกับ voucher คูปอง ของรางวัล และบัตรของขวัญ (บัตรของขวัญมีช่องยอดที่จะตัดเพิ่ม 1 ช่อง) <span class="main">ปุ่มหลัก: ใช้เลย</span></figcaption></figure>
+
+  <figure><div class="ph">
+    <div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t"></div><div class="ib">⋯</div></div>
+    <div class="bd"><div class="rw"><div class="av">ส</div><div class="m"><b style="font-size:17px">สมหญิง ใจดี</b><span>ระดับทอง</span></div></div></div>
+    <div class="sheetwrap"><div class="sheet">
+      <h4>ประทับตรา</h4>
+      <div class="cd"><div class="rw" style="margin-bottom:9px"><div class="m"><b>บัตรกาแฟ ครบ 10 ฟรี 1</b><span>มีแล้ว 7 ดวง</span></div></div>
+        <div class="dots"><i class="f">✓</i><i class="f">✓</i><i class="f">✓</i><i class="f">✓</i><i class="f">✓</i><i class="f">✓</i><i class="f">✓</i><i class="nw">8</i><i></i><i></i></div></div>
+      <div class="note">ร้านมีบัตรหลายใบ: ปัดซ้ายขวาเพื่อเปลี่ยนใบ · บัตรที่ตั้งรหัสพนักงานจะถามรหัส 4 หลักก่อน</div>
+      <div class="cta">ประทับ 1 ดวง</div>
+    </div></div>
+  </div><figcaption><b>5 · ประทับตรา</b>หลังประทับมีแถบ "ย้อนกลับ" ขึ้น 5 วินาที แทนกล่องถามยืนยัน <span class="main">ปุ่มหลัก: ประทับ 1 ดวง</span></figcaption></figure>
+
+  <figure><div class="ph">
+    <div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t">รอรับของรางวัล</div><div class="ib" style="visibility:hidden"></div></div>
+    <div class="bd">
+      <div class="inp">⌕ พิมพ์หรือสแกนรหัสรับของ</div>
+      <div class="cd rw sel"><div class="m"><b>กาแฟฟรี 1 แก้ว</b><span>สมหญิง ใจดี · แลกเมื่อวาน</span></div><span class="tg wn">รอรับ</span></div>
+      <div class="cd rw"><div class="m"><b>แก้วน้ำร้าน</b><span>ธนา วงศ์ทอง · แลก 20 ธ.ค.</span></div><span class="tg wn">รอรับ</span></div>
+      <div class="cd rw"><div class="m"><b>เค้ก 1 ชิ้น</b><span>มาลี ศรีสุข · แลก 19 ธ.ค.</span></div><span class="tg rd">ใกล้หมดเวลา</span></div>
+      <div class="note" style="text-align:center;margin-top:4px">ประวัติการแลกทั้งหมด ›</div>
+    </div>
+    <div class="cta">ส่งมอบแล้ว</div>
+  </div><figcaption><b>6 · รับของรางวัล</b>แตะรายการเพื่อเลือก แล้วกดส่งมอบ · "ยกเลิกการแลก" (คืนแต้ม) อยู่ในหน้าของรายการ <span class="main">ปุ่มหลัก: ส่งมอบแล้ว</span></figcaption></figure>
+
+  <figure><div class="ph">
+    <div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t">สมาชิกใหม่</div><div class="ib" style="visibility:hidden"></div></div>
+    <div class="bd">
+      <div class="lb">ชื่อ</div><div class="inp v">มาลี ศรีสุข</div>
+      <div class="lb">เบอร์โทร</div><div class="inp v">081 234 5678</div>
+      <div class="cd rw"><div class="m"><b>ยินยอมรับข่าวสารจากร้าน</b><span>ลูกค้าแจ้งด้วยตัวเองแล้ว</span></div><span class="tg">ปิด</span></div>
+      <div class="note">เพิ่มรายละเอียด (วันเกิด อีเมล ที่อยู่ ฯลฯ) ›</div>
+      <div class="note">หรือให้ลูกค้าสมัครเอง: แสดง QR ของร้าน ›</div>
+    </div>
+    <div class="cta">สมัครสมาชิก</div>
+  </div><figcaption><b>7 · สมัครสมาชิกใหม่</b>จอแรก 3 ช่อง ช่องอื่นที่ร้านออกแบบไว้พับอยู่ใต้ "เพิ่มรายละเอียด" · เบอร์ซ้ำจะบอกและพาไปเปิดคนเดิม <span class="main">ปุ่มหลัก: สมัครสมาชิก</span></figcaption></figure>
+
+  <figure><div class="ph">
+    <div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t"></div><div class="ib">⋯</div></div>
+    <div class="bd"><div class="rw"><div class="av">ส</div><div class="m"><b style="font-size:17px">สมหญิง ใจดี</b><span>ระดับทอง</span></div></div></div>
+    <div class="sheetwrap"><div class="sheet" style="gap:0">
+      <div class="mi">แก้ข้อมูล<span class="go">›</span></div>
+      <div class="mi">ออก voucher ให้<span class="go">›</span></div>
+      <div class="mi">ส่งข้อความ<span class="go">›</span></div>
+      <div class="mi">หักแต้ม<span class="go">›</span></div>
+      <div class="mi">ป้าย · ผู้ดูแล · ช่องทางติดต่อ<span class="go">›</span></div>
+      <div class="mi">ตั้งระดับเอง<span class="go">›</span></div>
+      <div class="mi">การยินยอมและข้อมูลส่วนตัว<span class="go">›</span></div>
+      <div class="mi rd" style="padding-bottom:18px">ระงับสมาชิก</div>
+    </div></div>
+  </div><figcaption><b>8 · เมนู "⋯" ของสมาชิก</b>ที่อยู่ของปุ่มที่เว็บยังปิดไว้ (แก้ข้อมูล ออก voucher ส่งข้อความ) และงานนาน ๆ ใช้ · ของอันตรายเป็นสีแดงอยู่ล่างสุด</figcaption></figure>
+
+  </div>
+
+  <h2 style="margin-top:14px">ข. งานหลังบ้าน อยู่หลังปุ่ม "☰ เมนู"</h2>
+  <div class="grid">
+
+  <figure><div class="ph">
+    <div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t">เมนูสมาชิก</div><div class="ib" style="visibility:hidden"></div></div>
+    <div class="bd" style="gap:6px">
+      <div class="sec">ลูกค้า</div>
+      <div class="cd" style="padding:2px 13px"><div class="mi">รายชื่อสมาชิก<span class="go">›</span></div><div class="mi">กลุ่มลูกค้า<span class="go">›</span></div><div class="mi">ระดับสมาชิก<span class="go">›</span></div></div>
+      <div class="sec">ของแจกและส่วนลด</div>
+      <div class="cd" style="padding:2px 13px"><div class="mi">แต้ม<span class="go">›</span></div><div class="mi">ตราสะสม<span class="go">›</span></div><div class="mi">ของรางวัล<span class="go">›</span></div><div class="mi">คูปอง<span class="go">›</span></div><div class="mi">Voucher<span class="go">›</span></div><div class="mi">บัตรของขวัญ<span class="go">›</span></div></div>
+      <div class="sec">สื่อสารกับลูกค้า</div>
+      <div class="cd" style="padding:2px 13px"><div class="mi">แคมเปญ<span class="go">›</span></div><div class="mi">ข้อความอัตโนมัติ<span class="go">›</span></div><div class="mi">รีวิว<span class="go">›</span></div><div class="mi">แนะนำเพื่อน<span class="go">›</span></div></div>
+      <div class="cd" style="padding:2px 13px;margin-top:6px"><div class="mi">รายงาน<span class="go">›</span></div><div class="mi">ตั้งค่า<span class="go">›</span></div></div>
+    </div>
+  </div><figcaption><b>9 · เมนูหลังบ้าน</b>15 รายการ 4 กลุ่ม แทนแท็บ 9 หมวด + หน้าลึกของเว็บ · พนักงานเห็นเฉพาะรายการที่ตัวเองมีสิทธิ์ · "ตั้งค่า" รวมช่องข้อมูลสมาชิก ลิงก์สมัคร ข้อความแจ้งเตือน ความเป็นส่วนตัว และการเชื่อมต่อ</figcaption></figure>
+
+  <figure><div class="ph">
+    <div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t">คูปอง</div><div class="ib">⌕</div></div>
+    <div class="bd">
+      <div class="b2"><div style="background:var(--p-acc);color:var(--p-on)">ใช้อยู่ 3</div><div>ปิดแล้ว 5</div></div>
+      <div class="cd rw"><div class="m"><b>NEWYEAR · ลด 15%</b><span>ใช้แล้ว 42 จาก 200 · ถึง 5 ม.ค.</span></div><span class="tg ok">เปิด</span></div>
+      <div class="cd rw"><div class="m"><b>BDAY10 · ลด 10%</b><span>เฉพาะเดือนเกิด · ไม่จำกัด</span></div><span class="tg ok">เปิด</span></div>
+      <div class="cd rw"><div class="m"><b>FREESHIP · ลด 40 บาท</b><span>ใช้แล้ว 198 จาก 200</span></div><span class="tg wn">ใกล้เต็ม</span></div>
+    </div>
+    <div class="cta">สร้างคูปอง</div>
+  </div><figcaption><b>10 · รายการ (แบบแผนเดียวทุกหมวด)</b>คูปอง voucher ของรางวัล ตราสะสม บัตรของขวัญ กลุ่มลูกค้า แคมเปญ ใช้หน้าตานี้เหมือนกัน: สลับสถานะ 2 ปุ่ม · การ์ด 3 ชิ้น · ปุ่มสร้างล่างจอ <span class="main">ปุ่มหลัก: สร้าง…</span></figcaption></figure>
+
+  <figure><div class="ph">
+    <div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t">สร้างคูปอง</div><div class="ib" style="visibility:hidden"></div></div>
+    <div class="bd">
+      <div class="lb">รหัสคูปอง</div><div class="inp v">NEWYEAR</div>
+      <div class="lb">ส่วนลด</div>
+      <div class="b2"><div style="background:var(--p-acc);color:var(--p-on)">เปอร์เซ็นต์</div><div>บาท</div></div>
+      <div class="inp v">15 %</div>
+      <div class="lb">ใช้ได้ถึง</div><div class="inp v">5 ม.ค. 2570</div>
+      <div class="lb">จำนวนสิทธิ์</div><div class="inp v">200</div>
+      <div class="note">เพิ่มเงื่อนไข (ยอดขั้นต่ำ · ลดสูงสุด · เฉพาะสมาชิก · ต่อคน) ›</div>
+    </div>
+    <div class="cta">สร้างคูปอง</div>
+  </div><figcaption><b>11 · ฟอร์มสร้าง (แบบแผนเดียว)</b>จอแรก 4 ช่อง มีค่าเริ่มต้นให้ · เงื่อนไขขั้นสูงพับเก็บ <span class="main">ปุ่มหลัก: สร้างคูปอง</span></figcaption></figure>
+
+  <figure><div class="ph">
+    <div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t">แคมเปญใหม่</div><div class="ib" style="visibility:hidden"></div></div>
+    <div class="bd">
+      <div class="steps"><i class="on"></i><i class="on"></i><i class="on"></i></div>
+      <div class="note">ขั้น 3 จาก 3 · ตรวจก่อนส่ง</div>
+      <div class="cd rw"><div class="m"><b>ส่งถึง</b><span>กลุ่ม "ไม่มา 60 วัน"</span></div><span class="tg">318 คน</span></div>
+      <div class="cd rw"><div class="m"><b>ช่องทาง</b><span>LINE · สำรองด้วย SMS</span></div></div>
+      <div class="cd"><b>ข้อความ</b><div class="note" style="margin-top:4px">คุณสมหญิง คิดถึงนะคะ รับส่วนลด 15% ใช้ได้ถึง 5 ม.ค. โค้ด NEWYEAR</div></div>
+      <div class="cd rw"><div class="m"><b>เวลาส่ง</b><span>ส่งทันที</span></div><span class="go">›</span></div>
+      <div class="note">บันทึกเป็นร่างไว้ก่อน ›</div>
+    </div>
+    <div class="cta">ส่งถึง 318 คน</div>
+  </div><figcaption><b>12 · ตัวสร้างหลายขั้น</b>แคมเปญ ข้อความอัตโนมัติ กลุ่มลูกค้า แบ่งเป็นขั้น ขั้นละเรื่อง มีแถบบอกขั้น · ส่งจริงย้อนไม่ได้ จึงมีกล่องยืนยันอีก 1 ครั้ง <span class="main">ปุ่มหลัก: ส่งถึง … คน</span></figcaption></figure>
+
+  </div>
+
+  <h2 style="margin-top:14px">ค. แท็บเล็ต รายการซ้าย รายละเอียดขวา</h2>
+  <div class="grid">
+  <figure class="wide"><div class="tabw"><div class="ph tab">
+    <div class="lp">
+      <div class="tb"><div class="ib">‹</div><div class="t" style="text-align:left;font-size:17px;font-weight:700">สมาชิก</div><div class="ib">+</div><div class="ib">☰</div></div>
+      <div class="bd" style="gap:7px;padding-inline:11px">
+        <div class="inp" style="height:36px">⌕ ค้นชื่อ เบอร์ รหัสบัตร</div>
+        <div class="cd rw sel" style="padding:8px 10px"><div class="av" style="width:30px;height:30px">ส</div><div class="m"><b>สมหญิง ใจดี</b><span>ทอง · 1,240 แต้ม</span></div></div>
+        <div class="cd rw" style="padding:8px 10px"><div class="av" style="width:30px;height:30px">ธ</div><div class="m"><b>ธนา วงศ์ทอง</b><span>ทั่วไป · 80 แต้ม</span></div></div>
+        <div class="cd rw" style="padding:8px 10px"><div class="av" style="width:30px;height:30px">ม</div><div class="m"><b>มาลี ศรีสุข</b><span>เงิน · 410 แต้ม</span></div></div>
+        <div class="cd rw" style="padding:8px 10px;margin-top:auto"><div class="m"><b>รอรับของรางวัล</b></div><span class="tg wn">3</span></div>
+        <div class="cta" style="margin:0;height:40px">สแกนบัตรสมาชิก</div>
+      </div>
+    </div>
+    <div class="rp">
+      <div class="tb" style="justify-content:flex-end"><div class="t"></div><div class="ib">⋯</div></div>
+      <div class="bd">
+        <div class="rw"><div class="av" style="width:46px;height:46px;font-size:16px">ส</div><div class="m"><b style="font-size:17px">สมหญิง ใจดี</b><span>ระดับทอง · 08x-xxx-4412</span></div></div>
+        <div class="cd st"><div><b>1,240</b><span>แต้ม</span></div><div><b>7/10</b><span>ตราสะสม</span></div><div><b>฿500</b><span>เงินในบัตร</span></div></div>
+        <div class="sec">สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้</div>
+        <div class="cd rw"><div class="m"><b>ส่วนลด 50 บาท</b><span>Voucher · หมดอายุ 31 ธ.ค.</span></div><span class="go">›</span></div>
+        <div class="cd rw"><div class="m"><b>กาแฟฟรี 1 แก้ว</b><span>ของรางวัล · รอรับของ</span></div><span class="go">›</span></div>
+        <div class="b2" style="margin-top:auto"><div>ประทับตรา</div><div>แลกรางวัล</div><div style="background:var(--p-acc);color:var(--p-on);flex:1.4">ให้แต้ม</div></div>
+      </div>
+    </div>
+  </div></div><figcaption><b>13 · แท็บเล็ต: งานหน้าร้าน</b>ซ้ายคือจอ 1 ขวาคือจอ 2 อยู่พร้อมกัน ไม่ต้องกดไปมา · แผ่นให้แต้ม ใช้สิทธิ์ ประทับตรา เปิดเป็นกล่องกลางฝั่งขวา</figcaption></figure>
+
+  <figure class="wide"><div class="tabw"><div class="ph tab">
+    <div class="lp">
+      <div class="tb"><div class="ib">‹</div><div class="t" style="text-align:left;font-weight:700">เมนูสมาชิก</div></div>
+      <div class="bd" style="gap:4px;padding-inline:11px">
+        <div class="sec">ลูกค้า</div><div class="mi" style="padding:6px 8px">รายชื่อสมาชิก</div><div class="mi" style="padding:6px 8px">กลุ่มลูกค้า</div><div class="mi" style="padding:6px 8px">ระดับสมาชิก</div>
+        <div class="sec">ของแจกและส่วนลด</div><div class="mi" style="padding:6px 8px">แต้ม</div><div class="mi" style="padding:6px 8px">ตราสะสม</div><div class="mi" style="padding:6px 8px">ของรางวัล</div>
+        <div class="mi cd" style="padding:6px 8px;border-radius:12px;font-weight:700">คูปอง</div><div class="mi" style="padding:6px 8px">Voucher</div><div class="mi" style="padding:6px 8px">บัตรของขวัญ</div>
+        <div class="sec">สื่อสารกับลูกค้า ⌄</div>
+      </div>
+    </div>
+    <div class="rp">
+      <div class="tb"><div class="t" style="text-align:left;font-size:17px;font-weight:700;padding-left:4px">คูปอง</div><div class="ib">⌕</div></div>
+      <div class="bd">
+        <div class="b2" style="max-width:240px"><div style="background:var(--p-acc);color:var(--p-on)">ใช้อยู่ 3</div><div>ปิดแล้ว 5</div></div>
+        <div class="cd rw"><div class="m"><b>NEWYEAR · ลด 15%</b><span>ใช้แล้ว 42 จาก 200 · ถึง 5 ม.ค.</span></div><span class="tg ok">เปิด</span></div>
+        <div class="cd rw"><div class="m"><b>BDAY10 · ลด 10%</b><span>เฉพาะเดือนเกิด · ไม่จำกัด</span></div><span class="tg ok">เปิด</span></div>
+        <div class="cd rw"><div class="m"><b>FREESHIP · ลด 40 บาท</b><span>ใช้แล้ว 198 จาก 200</span></div><span class="tg wn">ใกล้เต็ม</span></div>
+        <div class="cta" style="margin:auto 0 0;align-self:flex-end;padding:0 28px">สร้างคูปอง</div>
+      </div>
+    </div>
+  </div></div><figcaption><b>14 · แท็บเล็ต: งานหลังบ้าน</b>เมนูอยู่ซ้ายตลอด เนื้อหาของหมวดอยู่ขวา · ฟอร์มสร้างเปิดเป็นกล่องกลางจอ</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h2>จอที่เหลือใช้แบบแผนข้างบนอย่างไร</h2>
+  <div class="tw"><table>
+    <tr><th>แบบแผน</th><th>ใช้กับ</th></tr>
+    <tr><td>รายการ + ปุ่มสร้าง (จอ 10)</td><td>รายชื่อสมาชิก · กลุ่มลูกค้า · ระดับ · ตราสะสม · ของรางวัล · voucher และแบบ voucher · บัตรของขวัญ · แคมเปญ · ข้อความอัตโนมัติ · ประวัติการแลก · สมุดแต้ม · สมาชิกซ้ำ</td></tr>
+    <tr><td>ฟอร์มสั้น + "เพิ่มรายละเอียด" (จอ 11)</td><td>สร้าง/แก้ของทุกหมวดข้างบน · ตั้งค่าแต้ม · ตั้งค่ารีวิว · โปรแกรมแนะนำเพื่อน · ตั้งค่าบัตรของขวัญ · ข้อความแจ้งเตือน</td></tr>
+    <tr><td>หลายขั้น มีแถบบอกขั้น (จอ 12)</td><td>แคมเปญ 3 ขั้น · ข้อความอัตโนมัติ (เมื่อไร → ถ้า → ทำอะไร) · กลุ่มลูกค้า (เพิ่มเงื่อนไขทีละข้อ เห็นจำนวนคนสด) · กฎเลื่อนระดับ · นำเข้าสมาชิก · ขายบัตรของขวัญ</td></tr>
+    <tr><td>แผ่นล่าง งานเดียว (จอ 3–5)</td><td>ให้/หักแต้ม · ใช้สิทธิ์ · ประทับตรา · แลกรางวัล · ออก voucher · ส่งข้อความ · ตอบรีวิว · ตั้งระดับเอง</td></tr>
+    <tr><td>การ์ดตัวเลข + กราฟเดียวต่อจอ</td><td>รายงาน 7 เรื่อง (เลือกเรื่องจากรายการ ไม่ใช้แท็บ 7 อัน) · ส่งออกไฟล์อยู่ใน "⋯"</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <h2>ขอคำตัดสินจากเจ้าของ 4 ข้อ</h2>
+  <div class="qs">
+    <div class="q"><b>1. โครงสองชั้นนี้ใช้ได้ไหม</b><span>หน้าแรก = ค้นหา + งานวันนี้ + สแกน · หลังบ้านทั้งหมดอยู่หลัง "☰" ผมแนะนำแบบนี้</span></div>
+    <div class="q"><b>2. จอใหญ่ 3 จอ ทำในแอปหรือเปิดเว็บ</b><span>ตัวออกแบบช่องข้อมูลสมาชิก (ลากวาง) · นำเข้าไฟล์สมาชิก · คีย์ API และ webhook ผมแนะนำให้ทำเป็นจอในแอปแบบง่าย (แตะเลื่อนขึ้นลงแทนลาก) เพื่อให้ครบทุกปุ่มตามเป้า แต่ทำท้ายสุด</span></div>
+    <div class="q"><b>3. แพ็กเกจสมาชิกแบบเสียเงิน (รุ่นแรก)</b><span>ยังมีร้านใช้ไหม ถ้าไม่มี ผมแนะนำไม่ทำจอในแอป คงไว้บนเว็บ</span></div>
+    <div class="q"><b>4. ไอคอน แต้ม · รางวัล · คูปอง บนแถบระบบ</b><span>ผมแนะนำให้เปิดจอชุดเดียวกันนี้ โดยเข้าตรงหมวดของเรื่องนั้น ไม่ทำเป็นสามระบบแยก</span></div>
+  </div>
+</section>
+</div>
+
+<script>
+(function(){
+  var box=document.getElementById('shots'),ids={auto:'m-auto',light:'m-light',dark:'m-dark'};
+  function set(m){
+    box.classList.remove('f-light','f-dark');
+    if(m!=='auto')box.classList.add('f-'+m);
+    for(var k in ids)document.getElementById(ids[k]).setAttribute('aria-pressed',k===m?'true':'false');
+  }
+  for(var k in ids)(function(k){document.getElementById(ids[k]).addEventListener('click',function(){set(k)})})(k);
+})();
+</script>
