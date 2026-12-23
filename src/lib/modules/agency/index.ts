@@ -170,3 +170,6 @@ export type { AgentNotifyKind, AgentNotifyOutcome, AgentNotifyRetryResult } from
 // TRIPS A2.4c ▸ webhook ขาออกของเอเจนซี่ (ใบ A2.4 §4.3 §4.4): ตัวรับเหตุ (outbox-consumers ผ่าน compose · จองแถวอย่างเดียว · ไม่ throw) + งานส่งรายนาที ◂
 export { onAgentWebhookEvent, runAgentWebhookDeliveries } from "./agent-webhooks";
 export type { AgentWebhookRunOpts, AgentWebhookRunResult } from "./agent-webhooks";
+// TRIPS A2.5c1 ▸ ร้านดู/เพิกถอนคีย์ API · ปิด webhook · สวิตช์รายเอเจนซี่ (ใบ A2.5-current §c1) ◂
+export { listAgentConnections, revokeAgentApiKeyByShop, disableAgentWebhookByShop, setAgentConnectionSwitch, AGENT_CONNECTION_SWITCHES } from "./shop-connections";
+export type { ShopConnectionsCtx, AgentConnections, AgentConnectionSwitch, ShopAgentKeyRow, ShopAgentHookRow } from "./shop-connections";

@@ -267,9 +267,9 @@ export async function enter(ctx: TripsScreenCtx, unitId: string): Promise<Enter 
   if (!NEEDS.every((k) => g.can(k))) return fail("FORBIDDEN");
   return { g, costView: costAccessOf(g.member, g.unitId).view };
 }
-/** เขตเวลา · ค่าตั้ง VAT (ครั้งเดียวต่อการโหลด) · สินค้าของหน่วย — อ่านพร้อมกัน */
+/** เขตเวลา · ค่าตั้ง VAT (ครั้งเดียวต่อการโหลด) · สินค้าของหน่วย — อ่านพร้อมกัน (agency-report.ts ใช้ตัวนี้ก่อนเปิด snapshot · A2.5c1) */
 type Basics = { tz: string; registered: boolean | null; products: ProductInfo[] };
-async function basicsOf(g: TripsUnitGate, now: Date): Promise<Basics> {
+export async function basicsOf(g: TripsUnitGate, now: Date): Promise<Basics> {
   const [tz, vatSet, rows] = await Promise.all([
     tzOf(g),
     unitVatSettingsOf(g, now),

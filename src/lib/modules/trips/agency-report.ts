@@ -38,10 +38,9 @@ import {
   type AgencyReportTab,
 } from "./agency-report-core";
 import { CHARGE_SET_KINDS } from "./agent-ledger-core";
-import { tzOf, unitVatSettingsOf, vatRegisteredOf } from "./costs";
 import { tripsFail, type TripsFail, type TripsScreenCtx, type TripsUnitGate } from "./pickup";
 import { REPORT_PRODUCTS_MAX, bookingMoneyInOfRow, reportPresetsOf } from "./report-core";
-import { build, enter, filtersOf, warningsOf, type Built, type TripReportVM } from "./reports";
+import { basicsOf, build, enter, filtersOf, warningsOf, type Built, type TripReportVM } from "./reports";
 
 export type AgencyReportField = "range" | "basis" | "product" | "agent" | "tab" | "page";
 export type AgencyReportFail = TripsFail & { field?: AgencyReportField; today?: string };
@@ -329,22 +328,6 @@ async function readQuotaPair(r: AgencyReportGate, f: Filters, opts: AgencyReport
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   );
-}
-/** ของที่ build อ่านนอกตารางรอบ/การจอง/ต้นทุน — ต้องได้ผลเดียวกับ basicsOf ของ reports.ts (ซึ่งยังไม่ส่งออก) รวมลำดับสินค้า */
-async function basicsOf(g: TripsUnitGate, now: Date): Promise<NonNullable<Parameters<typeof build>[3]>> {
-  const [tz, vat, rows] = await Promise.all([
-    tzOf(g),
-    unitVatSettingsOf(g, now),
-    g.db.tripProduct.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId }, select: { id: true, title: true, sourceKind: true } }),
-  ]);
-  const textOf = (v: unknown, k: "th" | "en") => {
-    const s = typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>)[k] : null;
-    return typeof s === "string" ? s : "";
-  };
-  const products = rows
-    .map((p) => ({ id: p.id, titleTh: textOf(p.title, "th"), titleEn: textOf(p.title, "en").trim() ? textOf(p.title, "en") : null, sourceKind: p.sourceKind }))
-    .sort((a, b) => a.titleTh.localeCompare(b.titleTh, "th") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return { tz, registered: vatRegisteredOf(vat), products };
 }
 
 export async function readAgencyReport(r: AgencyReportGate, q: AgencyReportFilter, opts: AgencyReportOpts | undefined): Promise<AgencyReportData | AgencyReportFail> {
