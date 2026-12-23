@@ -279,10 +279,12 @@ try {
   const mkLine = async (tenantId: string, basicId: string, o: Rec = {}) => ins("ChatChannelConnection", { id: rid("cc"), tenantId, systemId: rid("chat"), type: "LINE", displayName: "ช่องลับ", externalAccountId: rid("ext"), credentials: { secret: "SECRET-CRED" }, status: "CONNECTED", meta: { basicId }, updatedAt: new Date(), ...o });
   const setConn = (tenantId: string, own: string, unitId: string, v: unknown) => setKey(tenantId, own, "messaging.lineConnectionId", unitId, v);
   const contact = async (w: World, us: string, tenantSlug = w.tSlug) => call(TB.loadTicketContact, { ...inp(w, new Map(), newIp(), {}, us), tenantSlug });
-  const PHONE = "076-111-2233", LINE = "@aquaqc", SECRET = ["076-999-0000", "@otherqc", "SECRET-CRED", "ช่องลับ"];
-  /** ร้าน A: หน่วย uA มีเบอร์ (สมุดหลัก) + LINE (OA ของหน่วย) · ร้าน B มีของตัวเอง · หน่วย uOff ใช้เบอร์ร้านเดียวกัน แต่ไม่มี LINE */
+  const OTHER_PHONE = "076-999-0000", PHONE = "076-111-2233", LINE = "@aquaqc", BOOK_PHONE = "089-555-0199", SECRET = ["089-555-0199", "0895550199", "076-999-0000", "@otherqc", "SECRET-CRED", "ช่องลับ"];
+  /** ระบบ POS ที่ผูกหน่วย + เบอร์หัวใบเสร็จ */
+  const mkPos = async (tenantId: string, unitId: string, receipt: Rec) => { const id = await mkSys(tenantId, "POS", { settings: JSON.stringify({ pos: { receipt } }) }); await ins("AppSystemUnit", { id: rid("su"), tenantId, systemId: id, unitId, type: "POS" }); return id; };
+  /** ร้าน A: หน่วย uA มีเบอร์หัวใบเสร็จ + LINE (OA ของหน่วย) + เบอร์ในสมุดบัญชีที่ห้ามขึ้นหน้าเว็บ · ร้าน B มีของตัวเอง */
   let bookA = "", lineA = "";
-  const seedContact = async (w: World) => { if (bookA) return; bookA = await mkBook(w.tA, PHONE); lineA = await mkLine(w.tA, LINE, { defaultUnitId: w.uA }); await mkBook(w.tB, SECRET[0]); await mkLine(w.tB, SECRET[1]); };
+  const seedContact = async (w: World) => { if (bookA) return; bookA = await mkBook(w.tA, BOOK_PHONE); await mkPos(w.tA, w.uA, { header: { phone: PHONE } }); lineA = await mkLine(w.tA, LINE, { defaultUnitId: w.uA }); await mkPos(w.tB, w.uB, { header: { phone: OTHER_PHONE } }); await mkLine(w.tB, "@otherqc"); };
   const clearContact = async (w: World) => { for (const t of ["AccountSystemLink", "AppSystemUnit", "AccountSettings", "ChatChannelConnection", "AppSystem"]) await pool.query(`DELETE FROM "${t}" WHERE "tenantId" = ANY($1::text[])`, [[w.tA, w.tB]]); await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = ANY($1::text[]) AND key = 'messaging.lineConnectionId'`, [[w.tA, w.tB]]); bookA = ""; lineA = ""; };
   /** ทุกบล็อกข้อความบนหน้าที่บอกให้ติดต่อร้าน: จำนวนที่ไม่มีช่องทางตามหลัง (ในกล่องเดียวกันหรือกล่องแม่ที่ใกล้สุดภายใน 3 ชั้น) */
   const asks = async (p: Any): Promise<{ n: number; miss: string[] }> => p.evaluate(() => {
@@ -325,15 +327,17 @@ try {
     eq((await contact(w, "no-such-unit")).code, "NOT_FOUND", "ไม่มีจริง");
   });
   await st("S-2", "แยกร้าน: ร้าน B เห็นของ B เท่านั้น · slug ร้าน A คู่หน่วยร้าน B ⇒ NOT_FOUND · ตั้ง LINE ชี้การเชื่อมต่อของร้านอื่น ⇒ ไม่แสดง", async () => {
-    const w = world(); await seedContact(w); eq([R((await contact(w, w.uSlugB, w.tSlugB)).shop).phone, R((await contact(w, w.uSlugB, w.tSlugB)).shop).line], [SECRET[0], SECRET[1]], "ร้าน B"); eq((await contact(w, w.uSlugB)).code, "NOT_FOUND", "สลับ slug");
+    const w = world(); await seedContact(w); eq([R((await contact(w, w.uSlugB, w.tSlugB)).shop).phone, R((await contact(w, w.uSlugB, w.tSlugB)).shop).line], [OTHER_PHONE, "@otherqc"], "ร้าน B"); eq((await contact(w, w.uSlugB)).code, "NOT_FOUND", "สลับ slug");
     const other = String((await q(`SELECT id FROM "ChatChannelConnection" WHERE "tenantId" = $1`, [w.tB]))[0]?.id); await setConn(w.tA, w.own, w.uA, other); try { eq([R((await contact(w, w.uSlug)).shop).line, R((await contact(w, w.uSlug)).shop).phone], [null, PHONE], "ชี้ร้านอื่น"); } finally { await setConn(w.tA, w.own, w.uA, null); }
   });
-  await st("S-3", "ลำดับเบอร์แบบหัวใบเสร็จ: เบอร์สาขา → หัวใบเสร็จ POS → สมุดที่ POS ผูก (ไม่ข้ามไปสมุดหลัก) → สมุดหลัก · ค่าที่ไม่ใช่เบอร์ถูกทิ้ง/ตัดเฉพาะเลข", async () => {
-    const w = world(); await seedContact(w); const pos = await mkSys(w.tA, "POS"); await ins("AppSystemUnit", { id: rid("su"), tenantId: w.tA, systemId: pos, unitId: w.uA, type: "POS" }); const book2 = await mkBook(w.tA, "02-222-0000", { createdAt: new Date(Date.now() + 60_000) });
-    const get = async () => R((await contact(w, w.uSlug)).shop).phone; const rc = (v: Rec) => pool.query(`UPDATE "AppSystem" SET settings = $2 WHERE id = $1`, [pos, JSON.stringify({ pos: { receipt: v } })]);
-    try { eq(await get(), PHONE, "POS ว่าง ไม่ผูกสมุด ⇒ สมุดหลัก"); await ins("AccountSystemLink", { id: rid("al"), tenantId: w.tA, systemId: book2, linkedKind: "POS", linkedId: pos, enabled: true, updatedAt: new Date() }); eq(await get(), "02-222-0000", "สมุดที่ผูก"); await pool.query(`UPDATE "AccountSettings" SET phone = NULL WHERE "systemId" = $1`, [book2]); eq(await get(), null, "สมุดที่ผูกไม่มีเบอร์ ⇒ ไม่ยืมของสมุดอื่น");
-      await rc({ header: { phone: "โทร. 02-333-0000 ต่อ 12" } }); eq(await get(), "02-333-0000", "หัวใบเสร็จ"); await rc({ header: { phone: "02-333-0000" }, byUnit: { [w.uA]: { phone: "+66 81 234 5678" }, [uOff]: { phone: "02-444-0000" } } }); eq([await get(), R((await contact(w, uSlugOff)).shop).phone], ["+66 81 234 5678", PHONE], "สาขา · หน่วยอื่นไม่ได้ผูก POS"); await rc({ byUnit: { [w.uA]: { phone: "<script>ไม่มี</script>" } } }); eq(await get(), null, "ไม่ใช่เบอร์"); }
+  await st("S-3", "ลำดับเบอร์: เบอร์ใบเสร็จของสาขา → หัวใบเสร็จ POS · หน่วยที่ไม่ได้ผูก POS ⇒ ไม่มีเบอร์ · ค่าที่ไม่ใช่เบอร์ถูกทิ้ง/ตัดเฉพาะเลข", async () => {
+    const w = world(); await clearContact(w); const get = async (us = w.uSlug) => R((await contact(w, us)).shop).phone;
+    try { const pos = await mkPos(w.tA, w.uA, {}); const rc = (v: Rec) => pool.query(`UPDATE "AppSystem" SET settings = $2 WHERE id = $1`, [pos, JSON.stringify({ pos: { receipt: v } })]); eq(await get(), null, "POS ว่าง");
+      await rc({ header: { phone: "โทร. 02-333-0000 ต่อ 12" } }); eq(await get(), "02-333-0000", "หัวใบเสร็จ"); await rc({ header: { phone: "02-333-0000" }, byUnit: { [w.uA]: { phone: "+66 81 234 5678" }, [uOff]: { phone: "02-444-0000" } } }); eq([await get(), await get(uSlugOff)], ["+66 81 234 5678", null], "สาขา · หน่วยที่ไม่ได้ผูก"); await rc({ byUnit: { [w.uA]: { phone: "<script>ไม่มี</script>" } } }); eq(await get(), null, "ไม่ใช่เบอร์"); }
     finally { await clearContact(w); }
+  });
+  await st("S-7", "[มติผู้คุม] เบอร์มีเฉพาะในสมุดบัญชี (สมุดหลัก · สมุดที่ POS ผูก) ⇒ ไม่คืนเบอร์ — อาจเป็นเบอร์ส่วนตัวเจ้าของ · ตัวควบคุมบวก: ตั้งหัวใบเสร็จแล้วขึ้น", async () => {
+    const w = world(); await clearContact(w); const get = async () => R(R((await contact(w, w.uSlug)).shop)); try { const book = await mkBook(w.tA, BOOK_PHONE); eq(await get(), { name: "อควาเรียมอันดามัน", phone: null, line: null }, "สมุดหลัก"); const pos = await mkPos(w.tA, w.uA, {}); await ins("AccountSystemLink", { id: rid("al"), tenantId: w.tA, systemId: book, linkedKind: "POS", linkedId: pos, enabled: true, updatedAt: new Date() }); eq((await get()).phone, null, "สมุดที่ POS ผูก"); await pool.query(`UPDATE "AppSystem" SET settings = $2 WHERE id = $1`, [pos, JSON.stringify({ pos: { receipt: { header: { phone: PHONE } } } })]); eq((await get()).phone, PHONE, "ตัวควบคุม"); } finally { await clearContact(w); }
   });
   await st("S-4", "LINE: ที่ตั้งให้สาขาชนะ · OA ของหน่วย · OA เดียวของร้านที่ไม่ติดป้าย · ก้ำกึ่ง/ติดป้ายหน่วยอื่น/ถูกตัดการเชื่อม/รูปผิด ⇒ ไม่แสดง", async () => {
     const w = world(); await clearContact(w); const get = async (us = w.uSlug) => R((await contact(w, us)).shop).line;
@@ -387,6 +391,11 @@ try {
       for (const lang of ["th", "en"]) { eq((await see(`${pick}&lang=${lang}`)).at(-1), want(lang), `เลือก ${lang}`); eq((await asks(p)).miss, [], "เลือก"); await shotC(p, `c-pick-${lang}-390`); eq((await see(`/checkout?err=NO_RECEIVER&lang=${lang}`))[0], want(lang), `ยืนยัน ${lang}`); await shotC(p, `c-checkout-${lang}-390`); } eq([await see("/checkout?err=INVALID&f=phone&lang=th"), await see("/checkout?lang=th")], [[], []], "ไม่เกี่ยว"); await closeP(p); } finally { await closeC(x); }
   });
 
+  await st("C-6", "[มติผู้คุม] ร้านมีเบอร์เฉพาะในสมุดบัญชี ⇒ หน้าออเดอร์/ยืนยัน/เลือก ไม่มีเบอร์และไม่มีบรรทัดลอย (HTML ก็ไม่มี)", async () => {
+    const w = need(); await clearContact(w); await mkBook(w.tA, BOOK_PHONE); const b = await buy(w); const bad: string[] = []; const see = async (p: Any, k: string) => { const html = String(await p.content()); if (/089-555-0199|0895550199/.test(html) || (await count(p, `${tid("tb-contact")}, a[href^="tel:"]`))) bad.push(k); };
+    try { const { p, x } = await custPage(w, b); try { await see(p, "ออเดอร์"); } finally { await done(x, p); } const y = await newCtx(); try { const h = await holdVia(w, y, { plus: [[0, 1]] }); await waitUrl(h.p, /\/checkout/, tid("tb-checkout")); await go(h.p, `${base(w)}/checkout?err=NO_RECEIVER&lang=th`); await see(h.p, "ยืนยัน"); await go(h.p, `${base(w)}/e/${h.ref}?from=${w.day}&d=${w.day}&lang=th`); await see(h.p, "เลือก"); await closeP(h.p); } finally { await closeC(y); } } finally { await clearContact(w); } eq(bad, [], "เบอร์สมุดบัญชีหลุด");
+  });
+
   // ═══════════════ B จอร้าน ═══════════════
   console.log("\n── B: จอร้าน ──");
   await st("B-1", "รายการออเดอร์: ป้ายออนไลน์/หน้าร้าน · ออนไลน์มีเวลาสั่ง + เบอร์ปิดบังไว้จับคู่เงินโอน · จออังกฤษไม่มี \"ผู้ซื้อออนไลน์\" · ไม่มีเบอร์เต็ม · 390 + 1440 ไม่ล้น", async () => {
@@ -416,8 +425,12 @@ try {
   });
   await st("B-5", "คิวสลิปภาษาอังกฤษ: ปุ่ม Mark as handled (ไม่มี Done) · ค่าตั้งตั๋ว: กล่องเตือนบัญชีรับเงินของสวิตช์ขายออนไลน์", async () => {
     const w = need(); const b = await buy(w); await mkSlip(w, b, { status: "APPROVED" }); ok((await call(FAC.cancelOrderAs, ctxA(w), { unitId: w.uA, orderId: b.orderId })).ok === true, "ยกเลิก"); await deliver(w, (await slips(b.orderId))[0].id);
-    for (const width of [390, 1440]) { const { p, x } = await shopPage(w, "own", SL(w), { lang: "en", width }); try { await p.waitForSelector(tid("ticket-unapplied-resolve")); eq((await txt(p, tid("ticket-unapplied-resolve"))).trim(), "Mark as handled", "ปุ่ม"); await shotC(p, `b-unapplied-en-${width}`); } finally { await done(x, p); } }
+    for (const [lang, width, label] of [["en", 390, "Mark as handled"], ["en", 1440, "Mark as handled"], ["th", 390, "จัดการแล้ว"], ["th", 1440, "จัดการแล้ว"]] as const) { const { p, x } = await shopPage(w, "own", SL(w), { lang, width }); try { await p.waitForSelector(tid("ticket-unapplied-resolve")); eq((await txt(p, tid("ticket-unapplied-resolve"))).trim(), label, `ปุ่ม ${lang}`); await shotC(p, `b-unapplied-${lang}-${width}`); } finally { await done(x, p); } }
     const z = await shopPage(w, "own", `/app/u/${w.uSlug}/ticket/settings`); try { const t = (await z.p.$$eval(tid("ticket-settings-note"), (es: Any[]) => es.map((e) => e.innerText))).join(" | "); ok(/เลขพร้อมเพย์รายสาขาที่ตั้งใน POS ไม่ใช้กับตั๋วออนไลน์/.test(t), t.slice(0, 300)); await shotC(z.p, "b-settings-th-1440"); } finally { await done(z.x, z.p); }
+  });
+
+  await st("B-6", "ขายหน้าร้าน + รับเงิน ⇒ กล่องสำเร็จบอกว่าออกตั๋วแล้วและหน้านี้ยังพิมพ์/ส่ง QR ไม่ได้ (ไทย/อังกฤษ)", async () => {
+    const w = need(); const b = await buy(w); const url = await sellPage(w, b.orderId); for (const lang of ["th", "en"] as const) { const { p, x } = await shopPage(w, "own", url, { lang, width: 390 }); try { await p.waitForSelector(tid("ticket-sell-form")); await click(p, tid("ticket-sell-plus")); const h = await p.$(tid("ticket-sell-buyer")); await h.type("คุณซื้อเอง"); await until(() => attr(p, tid("ticket-sell-form"), "data-request"), (v) => !!v, "requestId"); await click(p, tid("ticket-sell-paid")); await p.waitForSelector(tid("ticket-sell-ok")); const t = await txt(p, tid("ticket-sell-ok")); ok(t.includes(MSG[lang]["sell.okPaidSub"]), t); eq(await overflowOf(p), 0, "ล้น"); await p.$eval(tid("ticket-sell-ok"), (e: Any) => e.scrollIntoView({ block: "center" })); if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, `b-sell-ok-${lang}-390.png`) }); } } finally { await done(x, p); } }
   });
 
   // ═══════════════ E ปิดท้าย ═══════════════
