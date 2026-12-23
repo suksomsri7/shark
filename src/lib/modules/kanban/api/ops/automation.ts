@@ -7,7 +7,19 @@
 //    (ข้อความ error ไทยเดิมเป๊ะ ๆ ไม่ต้องเขียนซ้ำที่นี่)
 
 import { z } from "zod";
-import { createRule, dryRun, listRules, toggleRule } from "../../automation";
+import { ApiError } from "@/lib/api/respond";
+import {
+  assertButtonRunnable,
+  createRule,
+  deleteRule,
+  dryRun,
+  listRules,
+  listRunsPage,
+  runButton,
+  toggleRule,
+  updateRule,
+  usageThisMonth,
+} from "../../automation";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import { defineKanbanOp, type ApiOp } from "../op";
 
@@ -109,4 +121,112 @@ const automationRulesDryRun = defineKanbanOp({
   },
 });
 
-export const AUTOMATION_OPS: ApiOp[] = [automationRulesList, automationRulesCreate, automationRulesToggle, automationRulesDryRun];
+// ───────────────────────── K2a: แก้/ลบกฎ · บันทึกการทำงาน · กดปุ่ม ─────────────────────────
+
+const automationRulesUpdateInput = z
+  .object(ruleBodyShape)
+  .partial()
+  .strict()
+  .refine((v) => Object.values(v).some((x) => x !== undefined), "Send at least one field to change.");
+
+const automationRulesUpdate = defineKanbanOp({
+  id: "automation.rules.update",
+  method: "PATCH",
+  path: "/automation/rules/{id}",
+  kind: "write",
+  action: "kanban.automation.manage",
+  summary: "Change an automation rule. Fields that are not sent keep their value, and the whole rule is validated again. Requires the ADMIN role on the board and the automation.manage permission.",
+  label: "แก้ไขกฎอัตโนมัติ",
+  input: automationRulesUpdateInput,
+  test: "NK2A-2.S1",
+  async handler({ actor, params, input }) {
+    const r = await updateRule(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, input);
+    // 🔴 ไม่คืนแถวดิบ (tenantId/systemId) — กติกาข้อ 2 ของ serialize.ts
+    return {
+      id: r.id,
+      boardId: r.boardId,
+      name: r.name,
+      kind: r.kind,
+      event: r.event || null,
+      enabled: r.enabled,
+      conditions: r.conditions,
+      actions: r.actions,
+      scheduleCron: r.scheduleCron,
+      dueOffsetDays: r.dueOffsetDays,
+    };
+  },
+});
+
+const automationRulesDelete = defineKanbanOp({
+  id: "automation.rules.delete",
+  method: "DELETE",
+  path: "/automation/rules/{id}",
+  kind: "danger",
+  action: "kanban.automation.manage",
+  summary: "Delete an automation rule for good. Its past runs stay in the run log. To stop a rule without losing it, turn it off instead.",
+  label: "ลบกฎอัตโนมัติ",
+  input: z.object({ reason: z.string().min(5).describe("Why the rule is being deleted. Stored in the audit log.") }).strict(),
+  test: "NK2A-3.S1",
+  async handler({ actor, params }) {
+    await deleteRule(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!);
+    return { ok: true, ruleId: params.id! };
+  },
+});
+
+const automationRunsList = defineKanbanOp({
+  id: "automation.runs.list",
+  method: "GET",
+  path: "/boards/{id}/automation/runs",
+  kind: "read",
+  action: "kanban.automation.manage",
+  summary: "Run log of a board's automation rules, newest first, with this month's usage against the quota. Requires the ADMIN role on the board.",
+  label: "บันทึกการทำงานของกฎอัตโนมัติ",
+  input: z
+    .object({
+      take: z.coerce.number().int().min(1).max(200).optional().describe("How many runs to return. Default 50."),
+      cursor: z.string().max(200).optional().describe("`nextCursor` of the previous page."),
+    })
+    .strict(),
+  test: "NK2A-4.S1",
+  async handler({ actor, params, input }) {
+    const ctx = kanbanCtxOf(actor);
+    // ด่านสิทธิ์อยู่ใน listRunsPage — ต้องผ่านก่อนจึงอ่านโควตา
+    const page = await listRunsPage(ctx, kanbanActorOf(actor), params.id!, { take: input.take, cursor: input.cursor ?? null });
+    return {
+      items: page.items.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
+      nextCursor: page.nextCursor,
+      usage: await usageThisMonth(ctx, params.id!),
+    };
+  },
+});
+
+const automationButtonsRun = defineKanbanOp({
+  id: "automation.buttons.run",
+  method: "POST",
+  path: "/automation/buttons/{id}/run",
+  kind: "write",
+  action: "kanban.card.update",
+  summary: "Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done.",
+  label: "กดปุ่มอัตโนมัติ",
+  input: z.object({ cardId: z.string().min(1).max(40).optional().describe("Card to act on. Required for CARD_BUTTON, ignored for BOARD_BUTTON.") }).strict(),
+  test: "NK2A-1.S1",
+  async handler({ actor, params, input }) {
+    const ctx = kanbanCtxOf(actor);
+    const self = kanbanActorOf(actor);
+    const { enabled } = await assertButtonRunnable(ctx, self, params.id!);
+    if (!enabled) throw new ApiError(409, "state_conflict", "ปุ่มนี้ถูกปิดใช้งานอยู่", "This button is turned off.");
+    await runButton(ctx, self, params.id!, input.cardId ? { cardId: input.cardId } : {});
+    return { ok: true, ruleId: params.id! };
+  },
+});
+
+export const AUTOMATION_OPS: ApiOp[] = [
+  automationRulesList,
+  automationRulesCreate,
+  automationRulesToggle,
+  automationRulesDryRun,
+  automationRulesUpdate,
+  automationRulesDelete,
+  automationRunsList,
+  automationButtonsRun,
+];

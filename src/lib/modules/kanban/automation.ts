@@ -25,7 +25,7 @@
 //    พร้อม `data.automation = { ruleId }` บอกว่าเพราะกฎใบไหน
 
 import { z } from "zod";
-import type { AutomationRule, Prisma } from "@prisma/client";
+import type { AutomationRule, AutomationRun, Prisma } from "@prisma/client";
 import { KANBAN_AUTOMATION_EVENTS } from "@/lib/automation/labels";
 import { logOps } from "@/lib/core/ops";
 // 🔴 เส้น `kanban→approval` — Fable อนุมัติล่วงหน้าใน ledger/KANBAN-RUN.md (ท้าย §K3.2) สำหรับ K2.9
@@ -33,6 +33,7 @@ import { logOps } from "@/lib/core/ops";
 import { submitForApproval } from "@/lib/modules/approval/service";
 import { outboundFetch, redirectWarning, webhookSaveProblem } from "@/lib/webhooks/service";
 import { KanbanForbiddenError, KanbanNotFoundError } from "./access";
+import { decodeCursor, encodeCursor, olderThan } from "./activity";
 import { logActivity } from "./activity-log";
 import { archiveCard, setCardAssignees, updateCardFields } from "./cards";
 import { addItem as addChecklistItem, createChecklist } from "./checklists";
@@ -662,6 +663,35 @@ export async function listRuns(
     orderBy: { createdAt: "desc" },
     take,
   });
+  return runDtos(runs);
+}
+
+/**
+ * บันทึกการทำงานแบบแบ่งหน้า (K2a · REST/แอป) — ด่านสิทธิ์และรูปแถวเดียวกับ `listRuns` ของหน้าเว็บ
+ * cursor = (เวลา, id) แบบเดียวกับประวัติกิจกรรม ⇒ หลายแถวในมิลลิวินาทีเดียวกันไม่ซ้ำ/ไม่ตกหล่นข้ามหน้า
+ */
+export async function listRunsPage(
+  ctx: KanbanCtx,
+  actor: KanbanActor,
+  boardId: string,
+  opts: { take?: number; cursor?: string | null } = {},
+): Promise<{ items: KanbanRuleRunDto[]; nextCursor: string | null }> {
+  await assertRuleAdmin(ctx, actor, boardId);
+  const take = Math.min(Math.max(opts.take ?? 50, 1), 200);
+  const rows = await prisma.automationRun.findMany({
+    where: { tenantId: ctx.tenantId, boardId, ...olderThan(decodeCursor(opts.cursor)) },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: take + 1,
+  });
+  const runs = rows.slice(0, take);
+  const last = runs[runs.length - 1];
+  return {
+    items: await runDtos(runs),
+    nextCursor: rows.length > take && last ? encodeCursor({ at: last.createdAt, id: last.id }) : null,
+  };
+}
+
+async function runDtos(runs: AutomationRun[]): Promise<KanbanRuleRunDto[]> {
   const ruleIds = [...new Set(runs.map((r) => r.ruleId))];
   const cardIds = [...new Set(runs.map((r) => r.cardId).filter((v): v is string => !!v))];
   const [rules, cards] = await Promise.all([
@@ -1397,6 +1427,16 @@ export async function runButton(
     throw new Error(last?.detail ?? "ทำรายการของปุ่มนี้ไม่สำเร็จ");
   }
   return { ok: true };
+}
+
+/**
+ * ด่านบทบาทของปุ่ม **ก่อน** ดูสถานะปุ่ม (K2a · REST/แอป) — `runButton` ตรวจ "ปิดอยู่/ไม่ใช่ปุ่ม" ก่อนบทบาทบอร์ด
+ * ⇒ คนที่มองไม่เห็นบอร์ดจะได้คำตอบต่างกันตามสถานะปุ่ม (= ยืนยันว่ามีปุ่มนั้นอยู่จริง) · ตัวเดิมไม่แตะ
+ */
+export async function assertButtonRunnable(ctx: KanbanCtx, actor: KanbanActor, ruleId: string): Promise<{ enabled: boolean }> {
+  const rule = await requireRule(ctx, ruleId);
+  await assertBoardRole({ ...ctx, actor }, rule.boardId, "EDITOR");
+  return { enabled: rule.enabled };
 }
 
 /** ปุ่มของบอร์ด/การ์ดที่ควรแสดงบนจอ (VIEWER อ่านได้ แต่กดต้อง EDITOR — ปุ่มโชว์เฉพาะคนที่กดได้) */

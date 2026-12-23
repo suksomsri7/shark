@@ -7,7 +7,7 @@
 //    `assertBoardRole`/`assertColumnRole` ซ้ำที่นี่
 
 import { z } from "zod";
-import { listInbox, moveToBoard, quickAdd } from "../../inbox";
+import { dismiss, listInbox, moveToBoard, quickAdd } from "../../inbox";
 import { kanbanCtxOf } from "../actor";
 import { defineKanbanOp, type ApiOp } from "../op";
 
@@ -80,4 +80,19 @@ const inboxMove = defineKanbanOp({
   },
 });
 
-export const INBOX_OPS: ApiOp[] = [inboxList, inboxQuickAdd, inboxMove];
+const inboxDismiss = defineKanbanOp({
+  id: "inbox.dismiss",
+  method: "POST",
+  path: "/inbox/{id}/dismiss",
+  kind: "write",
+  action: "kanban.board.read",
+  summary: "Close an inbox item without making a card. Only the owner of the inbox can do this, and only while the item is open; anything else is 404.",
+  label: "ไม่เอาแล้ว (ปิดรายการในกล่องงานเข้า)",
+  test: "NK2A-15.S1",
+  async handler({ actor, params }) {
+    await dismiss(kanbanCtxOf(actor), params.id!);
+    return { ok: true, itemId: params.id!, status: "DISMISSED" };
+  },
+});
+
+export const INBOX_OPS: ApiOp[] = [inboxList, inboxQuickAdd, inboxMove, inboxDismiss];

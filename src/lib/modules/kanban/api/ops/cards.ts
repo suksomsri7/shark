@@ -10,17 +10,23 @@
 
 import { z } from "zod";
 import { csvRow } from "@/lib/core/csv";
+import { GENERIC_ACTION_FAILED, isSafeUserMessage } from "@/lib/core/errors";
+import type { ApiActor } from "@/lib/api/actor";
 import { ApiError } from "@/lib/api/respond";
 import { listCardActivity } from "../../activity";
 import { KanbanNotFoundError } from "../../access";
 import {
   archiveCard,
+  assertBulkTargets,
+  bulkUpdate,
   duplicateCard,
   getCardDetail,
   getCardFullDetail,
   restoreCard,
   setCardAssignees,
   updateCardFields,
+  type BulkUpdatePatch,
+  type BulkUpdateResult,
 } from "../../cards";
 import { getCardFieldValues, setCardFieldValue } from "../../fields";
 import { setCardLabels } from "../../labels";
@@ -28,10 +34,12 @@ import { assertBoardRole } from "../../members";
 // K3.7 — การ์ดสะท้อน (mirror)
 import { mirrorCard } from "../../mirror";
 import { moveCard } from "../../moves";
-import { completeCard } from "../../my-tasks";
+import { completeCard, issueArchiveUndoToken, undoDetailed } from "../../my-tasks";
 import { describeRecurrence, setCardRecurrence } from "../../recurrence";
+import { KANBAN_LIMITS } from "../../limits";
 import { createCard, getBoardFor } from "../../service";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
+import { KANBAN_DENY_TH } from "../actor";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { cardRow, type ApiCardRow } from "../serialize";
 
@@ -255,14 +263,19 @@ const cardsArchive = defineKanbanOp({
   path: "/cards/{id}",
   kind: "danger",
   action: "kanban.card.delete",
-  summary: "Archive a card. It leaves the board and lives in the board archive until restored.",
+  summary:
+    "Archive a card. It leaves the board and lives in the board archive until restored. The answer carries `undoToken` for POST /undo (5 minutes, single use; null when the key has no owning user).",
   label: "เก็บการ์ดเข้าคลัง",
   tool: { name: "kanban_archive_card", hint: "Use this when a task should disappear from the board.", risk: "DESTRUCTIVE" },
   input: dangerInput,
   test: "K1.15-S2.12",
   async handler({ actor, params }) {
-    const card = await archiveCard(kanbanCtxOf(actor), params.id!);
-    return cardRow(card);
+    const ctx = kanbanCtxOf(actor);
+    const card = await archiveCard(ctx, params.id!);
+    // K2a: token เลิกทำแบบเดียวกับปุ่มเว็บ (ช่องใหม่ช่องเดียว) · คีย์รุ่นเก่าที่ไม่รู้ผู้ออก = null
+    //   🔴 การ์ดถูกเก็บไปแล้ว ⇒ ออก token ไม่สำเร็จต้องไม่ทำให้คำสั่งดูเหมือนล้ม (กู้ด้วย cards.restore ได้เสมอ)
+    const undoToken = ctx.actorUserId ? await issueArchiveUndoToken(ctx, ctx.actorUserId, card.id).catch(() => null) : null;
+    return { ...cardRow(card), undoToken };
   },
 });
 
@@ -547,6 +560,108 @@ const cardsSetDue = defineKanbanOp({
   },
 });
 
+// ───────────────────────── K2a: เลิกทำ · หลายใบพร้อมกัน ─────────────────────────
+
+const undoOp = defineKanbanOp({
+  id: "undo",
+  method: "POST",
+  path: "/undo",
+  kind: "write",
+  // เท่าปุ่ม "เลิกทำ" บนเว็บ: ชั้น 1 แค่อ่านบอร์ดได้ — ด่านจริงคือเจ้าของ token + บทบาท EDITOR ใน moveCard/restoreCard
+  action: "kanban.board.read",
+  summary:
+    "Undo completing or archiving a card with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`.",
+  label: "เลิกทำ",
+  input: z.object({ token: z.string().min(1).max(100).describe("`undoToken` from POST /cards/{id}/complete or DELETE /cards/{id}.") }).strict(),
+  test: "NK2A-13.S1",
+  async handler({ actor, input }) {
+    const res = await undoDetailed(kanbanCtxOf(actor), input.token);
+    if (res.ok) return res;
+    if (res.code === "MOVE_REJECTED") {
+      throw new ApiError(409, "state_conflict", `เลิกทำไม่ได้ — ${res.message}`, "The card could not be moved back to its previous column. Move it with POST /cards/{id}/move instead.");
+    }
+    throw new ApiError(409, "state_conflict", "เลิกทำไม่ได้แล้ว (อาจใช้ไปแล้วหรือหมดเวลา)", "This undo token is unknown, expired, already used or not yours.");
+  },
+});
+
+const bulkIds = z
+  .array(z.string().min(1).max(40))
+  .min(1)
+  .max(KANBAN_LIMITS.bulkMax)
+  .describe(`Cards to change, all on this board. Up to ${KANBAN_LIMITS.bulkMax}. One id that is not on the board rejects the whole call.`);
+const userIdList = z.array(z.string().min(1).max(40)).min(1).max(20);
+const labelIdList = z.array(z.string().min(1).max(40)).min(1).max(20);
+
+const cardsBulkInput = z
+  .object({
+    cardIds: bulkIds,
+    toColumnId: z.string().min(1).max(40).optional().describe("Move every card to this column of the same board. A key also needs the scope kanban.card.move."),
+    addAssigneeUserIds: userIdList.optional().describe("People to add to every card."),
+    removeAssigneeUserIds: userIdList.optional().describe("People to take off every card."),
+    addLabelIds: labelIdList.optional().describe("Labels of this board to add to every card."),
+    removeLabelIds: labelIdList.optional().describe("Labels to take off every card."),
+    dueAt: isoDate.nullable().optional().describe("Due date and time for every card. null clears it."),
+  })
+  .strict()
+  .refine((v) => Object.entries(v).some(([k, x]) => k !== "cardIds" && x !== undefined), "Send at least one change besides cardIds.");
+
+/**
+ * เว็บใช้คีย์ `kanban.card.update` ตัวเดียวกับทุกการแก้หลายใบ (รวมย้าย/เก็บ) — คนจึงทำได้เท่าเว็บ
+ * แต่คีย์ API ที่เจ้าของร้านจงใจไม่ติ๊ก move/delete ต้องไม่ได้สิทธิ์นั้นคืนมาทางคำสั่งหลายใบ
+ */
+function assertKeyScope(actor: ApiActor, scope: string): void {
+  if (actor.kind !== "apikey" || actor.can(scope)) return;
+  throw new ApiError(403, "scope_missing", KANBAN_DENY_TH, "This API key does not have the scope required for this change.", `ต้องการสิทธิ์ ${scope}`);
+}
+
+/** ตรวจครบก่อน (`assertBulkTargets`) แล้วเรียกตัวเดียวกับหน้าเว็บ · เหตุผลรายใบกรองข้อความเทคนิคออก */
+async function runBulk(actor: ApiActor, boardId: string, cardIds: string[], patch: BulkUpdatePatch): Promise<BulkUpdateResult & { ok: true }> {
+  const ctx = kanbanCtxOf(actor);
+  const ids = [...new Set(cardIds)];
+  await assertBulkTargets(ctx, boardId, ids, patch);
+  const res = await bulkUpdate(ctx, ids, patch);
+  return {
+    ok: true,
+    updated: res.updated,
+    skipped: res.skipped.map((s) => ({ id: s.id, reason: isSafeUserMessage(s.reason) ? s.reason : GENERIC_ACTION_FAILED })),
+  };
+}
+
+const cardsBulk = defineKanbanOp({
+  id: "cards.bulk",
+  method: "POST",
+  path: "/boards/{id}/cards/bulk",
+  kind: "write",
+  action: "kanban.card.update",
+  summary:
+    "Change many cards of one board at once: move, assign, label or set the due date. Every id is checked before anything is written. A card that cannot take the change (for example the target column is at its WIP limit) is listed in `skipped` with the reason, and the others still go through.",
+  label: "แก้ไขการ์ดหลายใบพร้อมกัน",
+  input: cardsBulkInput,
+  test: "NK2A-14.S1",
+  async handler({ actor, params, input }) {
+    if (input.toColumnId) assertKeyScope(actor, "kanban.card.move");
+    const { cardIds, dueAt, ...rest } = input;
+    return runBulk(actor, params.id!, cardIds, { ...rest, ...(dueAt !== undefined ? { dueAt: toDate(dueAt) ?? null } : {}) });
+  },
+});
+
+const cardsBulkArchive = defineKanbanOp({
+  id: "cards.bulkArchive",
+  method: "POST",
+  path: "/boards/{id}/cards/bulk-archive",
+  // แยกจาก `cards.bulk` เพื่อให้ชั้นความเสี่ยงเท่ากับ `cards.archive` (danger) — ไม่ใช่ทางลัดเลี่ยง confirm/reason
+  kind: "danger",
+  action: "kanban.card.update",
+  summary: "Archive many cards of one board at once. Each can be brought back with POST /cards/{id}/restore. A key also needs the scope kanban.card.delete.",
+  label: "เก็บการ์ดหลายใบเข้าคลัง",
+  input: z.object({ cardIds: bulkIds, reason: z.string().min(5).describe("Why the cards are being archived. Stored in the audit log.") }).strict(),
+  test: "NK2A-14.S1c",
+  async handler({ actor, params, input }) {
+    assertKeyScope(actor, "kanban.card.delete");
+    return runBulk(actor, params.id!, input.cardIds, { archive: true });
+  },
+});
+
 export const CARDS_OPS: ApiOp[] = [
   cardsList,
   cardsGet,
@@ -566,4 +681,8 @@ export const CARDS_OPS: ApiOp[] = [
   // K3.5 — เครื่องมือ AI §8.2
   cardsDetail,
   cardsSetDue,
+  // K2a
+  undoOp,
+  cardsBulk,
+  cardsBulkArchive,
 ];

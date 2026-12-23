@@ -1,7 +1,7 @@
 # Lekaa Task Board API
 
 Machine readable contract: `/api/v1/kanban/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 88 operations.
+Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 109 operations.
 Generated from the operation registry by `scripts/gen-kanban-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -102,7 +102,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 31 of the 88 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 33 of the 109 operations.
 
 #### `boards.activity`
 
@@ -169,6 +169,22 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/automation/rules" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `automation.runs.list`
+
+**GET /boards/{id}/automation/runs** - Run log of a board's automation rules, newest first, with this month's usage against the quota. Requires the ADMIN role on the board. · scope: `kanban.automation.manage` · read
+
+Path parameters: `id` (required).
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `take` | integer | no | How many runs to return. Default 50. · min 1 · max 200 |
+| `cursor` | string | no | `nextCursor` of the previous page. · max length 200 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/automation/runs" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -555,9 +571,20 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/templates" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `watching.list`
+
+**GET /watching** - Open cards the calling user watches (directly, or through a column or a board) without being assigned to them, by due date. At most 100. Cards on boards the user can no longer see are left out. · scope: `kanban.board.read` · read
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/watching" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 53 of the 88 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 70 of the 109 operations.
 
 #### `attachments.delete`
 
@@ -571,6 +598,24 @@ No body fields.
 curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/attachments/123" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `automation.buttons.run`
+
+**POST /automation/buttons/{id}/run** - Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done. · scope: `kanban.card.update` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `cardId` | string | no | Card to act on. Required for CARD_BUTTON, ignored for BOARD_BUTTON. · min length 1 · max length 40 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/automation/buttons/123/run" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 #### `automation.rules.toggle`
@@ -589,6 +634,30 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/automation/rules/123/toggle" 
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"enabled":true}'
+```
+
+#### `automation.rules.update`
+
+**PATCH /automation/rules/{id}** - Change an automation rule. Fields that are not sent keep their value, and the whole rule is validated again. Requires the ADMIN role on the board and the automation.manage permission. · scope: `kanban.automation.manage` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | no | Rule name. · min length 1 · max length 120 |
+| `kind` | enum("RULE", "CARD_BUTTON", "BOARD_BUTTON", "SCHEDULED", "DUE_DATE") | no | RULE (fires on an event) · CARD_BUTTON · BOARD_BUTTON · SCHEDULED (Thai-time cron subset) · DUE_DATE (N days before/after a card's due date). |
+| `event` | string | no | Required when kind is RULE — one of the task board events (GET /boards/{id} does not list them; see the app's rule builder or the docs). · max length 80 |
+| `scheduleCron` | string | no | Required when kind is SCHEDULED — subset of cron: 'minute hour * * weekdays', for example '0 8 * * 3' (every Wednesday 08:00 Thai time). · max length 80 |
+| `dueOffsetDays` | integer | no | Required when kind is DUE_DATE — negative = before the due date, positive = after. · min -30 · max 30 |
+| `conditions` | array of object | no | Extra AND conditions on top of the trigger, for example { field: 'label', op: 'has', value: '<labelId>' }. · max 20 items |
+| `actions` | array of object | no | What the rule does, for example [{ type: 'move_column', params: { columnId: '<columnId>' } }]. At least one action. |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/automation/rules/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 #### `automation.rules.create`
@@ -613,6 +682,48 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/automation/rules"
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"name":"Rental gear","kind":"RULE","actions":[]}'
+```
+
+#### `templates.cards.reorder`
+
+**PUT /boards/{id}/card-templates/order** - Set the display order of a board's card templates. Send every template id of the board exactly once; anything else is rejected and nothing changes. Requires the ADMIN role. · scope: `kanban.board.read` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `templateIds` | array of string | yes | All card template ids of the board, in the new order. · max 100 items |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/kanban/boards/123/card-templates/order" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"templateIds":[]}'
+```
+
+#### `cards.bulk`
+
+**POST /boards/{id}/cards/bulk** - Change many cards of one board at once: move, assign, label or set the due date. Every id is checked before anything is written. A card that cannot take the change (for example the target column is at its WIP limit) is listed in `skipped` with the reason, and the others still go through. · scope: `kanban.card.update` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `cardIds` | array of string | yes | Cards to change, all on this board. Up to 200. One id that is not on the board rejects the whole call. · max 200 items |
+| `toColumnId` | string | no | Move every card to this column of the same board. A key also needs the scope kanban.card.move. · min length 1 · max length 40 |
+| `addAssigneeUserIds` | array of string | no | People to add to every card. · max 20 items |
+| `removeAssigneeUserIds` | array of string | no | People to take off every card. · max 20 items |
+| `addLabelIds` | array of string | no | Labels of this board to add to every card. · max 20 items |
+| `removeLabelIds` | array of string | no | Labels to take off every card. · max 20 items |
+| `dueAt` | string or null | no | Due date and time for every card. null clears it. · format date-time |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/cards/bulk" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"cardIds":[]}'
 ```
 
 #### `cards.create`
@@ -655,6 +766,24 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/columns" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"name":"In progress"}'
+```
+
+#### `fields.reorder`
+
+**PUT /boards/{id}/fields/order** - Set the display order of a board's custom fields. Send every field id of the board exactly once; anything else is rejected and nothing changes. Requires the ADMIN role. · scope: `kanban.board.read` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `fieldIds` | array of string | yes | All field ids of the board, in the new order. · max 50 items |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/kanban/boards/123/fields/order" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"fieldIds":[]}'
 ```
 
 #### `fields.create`
@@ -748,6 +877,25 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/restore" \
   -H "Idempotency-Key: $(uuidgen)"
 ```
 
+#### `boards.saveAsTemplate`
+
+**POST /boards/{id}/save-as-template** - Save a board as a new board template of the shop: columns, labels and active cards with their checklists. Assignees, due dates and archived cards are left out. Requires the ADMIN role on the board. · scope: `kanban.board.read` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | yes | Name of the new template. · min length 1 · max length 120 |
+| `description` | string | no | What the template is for. · max length 500 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/save-as-template" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Rental gear"}'
+```
+
 #### `boards.star`
 
 **PUT /boards/{id}/star** - Star or unstar a board. The star belongs to the user who created this API key. · scope: `kanban.board.read` · write
@@ -764,6 +912,24 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/boards/123/star" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"starred":true}'
+```
+
+#### `views.reorder`
+
+**PUT /boards/{id}/views/order** - Set the display order of saved views of a board. Including a team view needs the ADMIN role. An id the caller cannot see on this board rejects the whole call. · scope: `kanban.board.read` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `viewIds` | array of string | yes | View ids in the new order (from GET /boards/{id}/views). · max 200 items |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/kanban/boards/123/views/order" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"viewIds":[]}'
 ```
 
 #### `views.create`
@@ -784,6 +950,34 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/views" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"name":"Rental gear","config":{}}'
+```
+
+#### `boards.unwatch`
+
+**DELETE /boards/{id}/watch** - Stop watching a board. Unwatching a board that was not watched is a no-op. · scope: `kanban.board.read` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/boards/123/watch" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `boards.watch`
+
+**PUT /boards/{id}/watch** - Start watching a board: get notified of activity on every card in it. Watching again is a no-op. · scope: `kanban.board.read` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/kanban/boards/123/watch" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
 ```
 
 #### `boards.update`
@@ -827,6 +1021,61 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"name":"Rental gear"}'
+```
+
+#### `cards.createFromTemplate`
+
+**POST /card-templates/{id}/cards** - Create a card from a card template: description, labels, checklists (nothing ticked) and custom field values come from the template. Requires the EDITOR role on the board. · scope: `kanban.card.create` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `columnId` | string | yes | Column the card starts in. Must be on the same board as the template. · min length 1 · max length 40 |
+| `title` | string | no | Card title. Default: the title stored in the template. · min length 1 · max length 300 |
+| `dueAt` | string or null | no | Due date and time, ISO-8601. Templates never carry a due date. · format date-time |
+| `assigneeUserIds` | array of string | no | People responsible for the card. · max 20 items |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/card-templates/123/cards" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"columnId":"col_123"}'
+```
+
+#### `templates.cards.delete`
+
+**DELETE /card-templates/{id}** - Delete a card template for good. Cards already made from it are not touched. Requires the ADMIN role on the board. · scope: `kanban.board.read` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/card-templates/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `templates.cards.update`
+
+**PATCH /card-templates/{id}** - Change the name, card title or description of a card template. Cards already made from it do not change. Requires the ADMIN role on the board. · scope: `kanban.board.read` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | no | Name of the template. · min length 1 · max length 60 |
+| `title` | string | no | Title that cards made from it start with. · min length 1 · max length 300 |
+| `description` | string or null | no | Description that cards made from it start with. null clears it. · max length 20000 |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/card-templates/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 #### `cards.assignees.set`
@@ -1341,6 +1590,34 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/columns/123/restore" \
   -H "Idempotency-Key: $(uuidgen)"
 ```
 
+#### `columns.unwatch`
+
+**DELETE /columns/{id}/watch** - Stop watching a column. Unwatching a column that was not watched is a no-op. · scope: `kanban.board.read` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/columns/123/watch" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `columns.watch`
+
+**PUT /columns/{id}/watch** - Start watching a column: get notified of activity on every card in it. Watching again is a no-op. · scope: `kanban.board.read` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/kanban/columns/123/watch" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
 #### `columns.update`
 
 **PATCH /columns/{id}** - Rename a column, set its work-in-progress limit, or turn it into the done column. · scope: `kanban.column.create` · write
@@ -1427,6 +1704,20 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/fields/123" \
   -d '{}'
 ```
 
+#### `inbox.dismiss`
+
+**POST /inbox/{id}/dismiss** - Close an inbox item without making a card. Only the owner of the inbox can do this, and only while the item is open; anything else is 404. · scope: `kanban.board.read` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox/123/dismiss" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
 #### `inbox.move`
 
 **POST /inbox/{id}/move** - Turn an inbox item into a real card on a board and close the inbox item. · scope: `kanban.card.create` · write
@@ -1497,6 +1788,22 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/labels/123" \
   -d '{}'
 ```
 
+#### `undo`
+
+**POST /undo** - Undo completing or archiving a card with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. · scope: `kanban.board.read` · write
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `token` | string | yes | `undoToken` from POST /cards/{id}/complete or DELETE /cards/{id}. · min length 1 · max length 100 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/undo" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"token":"example token"}'
+```
+
 #### `views.delete`
 
 **DELETE /views/{id}** - Delete a saved view. A private view may only be deleted by the key it belongs to; a team view needs the ADMIN role on that board. · scope: `kanban.board.read` · write
@@ -1511,9 +1818,67 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/views/123" \
   -H "Idempotency-Key: $(uuidgen)"
 ```
 
+#### `views.update`
+
+**PATCH /views/{id}** - Rename a saved view or replace its configuration. A private view may only be changed by its owner (404 for everyone else); a team view needs the ADMIN role on that board. · scope: `kanban.board.read` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | no | New name. · min length 1 · max length 60 |
+| `config` | object | no | Replaces the whole view configuration (same shape as in POST /boards/{id}/views). |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/views/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
 ### Danger operations
 
-Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 4 of the 88 operations.
+Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 6 of the 109 operations.
+
+#### `automation.rules.delete`
+
+**DELETE /automation/rules/{id}** - Delete an automation rule for good. Its past runs stay in the run log. To stop a rule without losing it, turn it off instead. · scope: `kanban.automation.manage` · danger
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | yes | Why the rule is being deleted. Stored in the audit log. · min length 5 |
+| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/automation/rules/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"reason for the audit log","confirm":true}'
+```
+
+#### `cards.bulkArchive`
+
+**POST /boards/{id}/cards/bulk-archive** - Archive many cards of one board at once. Each can be brought back with POST /cards/{id}/restore. A key also needs the scope kanban.card.delete. · scope: `kanban.card.update` · danger
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `cardIds` | array of string | yes | Cards to change, all on this board. Up to 200. One id that is not on the board rejects the whole call. · max 200 items |
+| `reason` | string | yes | Why the cards are being archived. Stored in the audit log. · min length 5 |
+| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/cards/bulk-archive" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"cardIds":[],"reason":"reason for the audit log","confirm":true}'
+```
 
 #### `boards.members.remove`
 
@@ -1555,7 +1920,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/boards/123" \
 
 #### `cards.archive`
 
-**DELETE /cards/{id}** - Archive a card. It leaves the board and lives in the board archive until restored. · scope: `kanban.card.delete` · danger · AI tool: `kanban_archive_card`
+**DELETE /cards/{id}** - Archive a card. It leaves the board and lives in the board archive until restored. The answer carries `undoToken` for POST /undo (5 minutes, single use; null when the key has no owning user). · scope: `kanban.card.delete` · danger · AI tool: `kanban_archive_card`
 
 Path parameters: `id` (required).
 

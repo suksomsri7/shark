@@ -80,13 +80,12 @@ try {
     const col = (n: string, position: string, extra: Any = {}) => P.kanbanColumn.create({ data: { tenantId, systemId, boardId: b.id, name: n, position, ...extra } });
     const todo = await col("รอทำ", "a0"); const doing = await col("กำลังทำ", "a1"); const full = await col("เต็ม", "a2", { wipLimit: 1 }); const done = await col("เสร็จ", "a3", { isDoneColumn: true });
     const label = await P.kanbanLabel.create({ data: { tenantId, systemId, boardId: b.id, name: "ด่วน", color: "RED" } }).catch(() => P.kanbanLabel.create({ data: { tenantId, systemId, boardId: b.id, name: "ด่วน" } }));
-    let n = 0;
     const card = async (title: string, columnId = todo.id) => {
-      n++; await P.kanbanBoard.update({ where: { id: b.id }, data: { cardNoSeq: n } });
+      const n = (await P.kanbanBoard.update({ where: { id: b.id }, data: { cardNoSeq: { increment: 1 } } })).cardNoSeq as number; // ใช้ตัวนับจริง (service ก็เดินตัวนับนี้)
       return P.kanbanCard.create({ data: { tenantId, systemId, boardId: b.id, columnId, title, position: `a${n.toString().padStart(3, "0")}V`, cardNo: n } });
     };
     const tpl = (name: string, sortOrder: number) => P.kanbanCardTemplate.create({ data: { tenantId, systemId, boardId: b.id, name, title: `งาน ${name}`, labelIds: [label.id], checklists: [{ title: "ขั้นตอน", items: ["ก", "ข"] }], fieldValues: {}, sortOrder } });
-    const field = (name: string, sortOrder: number) => P.kanbanCustomField.create({ data: { tenantId, systemId, boardId: b.id, name, type: "TEXT", sortOrder } });
+    const field = (name: string, sortOrder: number) => P.kanbanCustomField.create({ data: { tenantId, boardId: b.id, name, type: "TEXT", sortOrder } });
     const view = (name: string, vscope: string, ownerUserId: string | null, sortOrder = 0) => P.kanbanBoardView.create({ data: { tenantId, systemId, boardId: b.id, name, scope: vscope, ownerUserId, config: { view: "board" }, sortOrder } });
     const rule = (name: string, kind: string, actions: Any[], extra: Any = {}) => P.automationRule.create({ data: { tenantId, systemId, boardId: b.id, name, kind, event: kind === "RULE" ? "kanban.card.created" : "", conditions: [], actions, actionType: "NOTIFY", actionConfig: {}, enabled: true, ...extra } });
     return { id: b.id as string, todo, doing, full, done, label, card, tpl, field, view, rule };
@@ -107,7 +106,7 @@ try {
   // ═══ 0 ทะเบียน ═══
   const NEW = ["automation.buttons.run", "automation.rules.update", "automation.rules.delete", "automation.runs.list", "boards.watch", "boards.unwatch", "columns.watch", "columns.unwatch", "watching.list", "boards.saveAsTemplate", "cards.createFromTemplate", "templates.cards.update", "templates.cards.delete", "templates.cards.reorder", "undo", "cards.bulk", "cards.bulkArchive", "inbox.dismiss", "fields.reorder", "views.update", "views.reorder"];
   const ids = KANBAN_OPS.map((o) => o.id);
-  const src = readFileSync("scripts/qc-native-kanban-k2a.mts", "utf8");
+  const src = readFileSync("scripts/qc-kanban-native-k2a.mts", "utf8");
   chk("NK2A-0.1", `op ใหม่ครบ ${NEW.length} ตัว · id และ method+path ไม่ซ้ำทั้งทะเบียน`, NEW.every((i) => ids.includes(i)) && new Set(ids).size === ids.length && new Set(KANBAN_OPS.map((o) => `${o.method} ${o.path}`)).size === ids.length, NEW.filter((i) => !ids.includes(i)));
   const noTest = NEW.filter((i) => { const t = KANBAN_OPS.find((o) => o.id === i)?.test; return !t || !src.includes(`"${t}"`); });
   chk("NK2A-0.2", "op ใหม่ทุกตัวชี้ไปข้อสอบที่มีจริงในไฟล์นี้ · ยังไม่ประกาศ tool (เป็นงาน K3)", noTest.length === 0 && NEW.every((i) => !KANBAN_OPS.find((o) => o.id === i)?.tool), noTest);

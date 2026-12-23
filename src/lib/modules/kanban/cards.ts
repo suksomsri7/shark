@@ -756,6 +756,33 @@ export type BulkUpdatePatch = {
 
 export type BulkUpdateResult = { updated: number; skipped: { id: string; reason: string }[] };
 
+/** ทุกคนต้องเป็นพนักงานของร้าน — ให้ผู้เรียกตรวจ **ก่อน** สร้าง/แก้การ์ดใบแรก (K2a) */
+export async function assertAssignable(ctx: KanbanCtx, userIds: readonly string[]): Promise<void> {
+  await assertMembers(ctx.tenantId, [...new Set(userIds)]);
+}
+
+/**
+ * ด่านก่อนทำหลายใบของ REST/แอป (K2a): บอร์ดมาจาก path · การ์ดทุกใบ + คอลัมน์/ป้าย/คนที่อ้างถึงต้องถูกต้องครบ
+ * ไม่ครบ = ปฏิเสธทั้งคำสั่งก่อนเขียนสักแถว (`bulkUpdate` ของหน้าเว็บข้ามเป็นรายใบ — ไม่เปลี่ยน)
+ * 🔴 ข้อความเดียวกันไม่ว่าการ์ดจะไม่มีจริง/อยู่บอร์ดอื่น/ร้านอื่น — ห้ามบอกว่าการ์ดของบอร์ดลับมีอยู่
+ */
+export async function assertBulkTargets(ctx: KanbanCtx, boardId: string, cardIds: readonly string[], patch: BulkUpdatePatch): Promise<void> {
+  await assertBoardRole(ctx, boardId, "EDITOR");
+  const scope = { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId };
+  const cards = [...new Set(cardIds)];
+  if ((await prisma.kanbanCard.count({ where: { id: { in: cards }, ...scope } })) !== cards.length) {
+    throw new KanbanNotFoundError("ไม่พบการ์ดบางใบในบอร์ดนี้ — ยังไม่ได้แก้การ์ดใบไหนเลย");
+  }
+  if (patch.toColumnId && (await prisma.kanbanColumn.count({ where: { id: patch.toColumnId, status: "ACTIVE", ...scope } })) !== 1) {
+    throw new KanbanNotFoundError("ไม่พบคอลัมน์ปลายทางในบอร์ดนี้");
+  }
+  const labels = [...new Set(patch.addLabelIds ?? [])];
+  if (labels.length > 0 && (await prisma.kanbanLabel.count({ where: { id: { in: labels }, ...scope } })) !== labels.length) {
+    throw new KanbanNotFoundError("ไม่พบป้ายกำกับที่เลือกบางใบในบอร์ดนี้");
+  }
+  await assertAssignable(ctx, patch.addAssigneeUserIds ?? []);
+}
+
 /** งานย่อยของการ์ด 1 ใบ — เก็บเข้าคลังแล้วไม่ทำอย่างอื่นต่อ (จะแก้ป้าย/กำหนดส่งของการ์ดที่เก็บไปแล้วก็ไม่มีความหมาย) */
 async function applyBulkPatch(ctx: KanbanCtx, cardId: string, patch: BulkUpdatePatch): Promise<void> {
   if (patch.archive) {

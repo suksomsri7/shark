@@ -31,7 +31,7 @@ import {
   updateBoardFields,
 } from "../../service";
 import { listBoardTable } from "../../table";
-import { createBoardFromTemplate } from "../../templates";
+import { createBoardFromTemplate, saveBoardAsTemplate } from "../../templates";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { boardRow, cardRow, columnRow } from "../serialize";
@@ -499,6 +499,28 @@ const boardsCalendar = defineKanbanOp({
   },
 });
 
+// K2a — เมนู ⋯ ของหัวบอร์ด "บันทึกเป็นเทมเพลต" · คีย์ชั้น 1 เท่าปุ่มเว็บ (เข้าโมดูลได้) · ด่านจริง = ADMIN ของบอร์ดใน service
+const boardsSaveAsTemplate = defineKanbanOp({
+  id: "boards.saveAsTemplate",
+  method: "POST",
+  path: "/boards/{id}/save-as-template",
+  kind: "write",
+  action: "kanban.board.read",
+  summary: "Save a board as a new board template of the shop: columns, labels and active cards with their checklists. Assignees, due dates and archived cards are left out. Requires the ADMIN role on the board.",
+  label: "บันทึกบอร์ดเป็นเทมเพลต",
+  input: z
+    .object({
+      name: z.string().trim().min(1).max(120).describe("Name of the new template."),
+      description: z.string().trim().max(500).optional().describe("What the template is for."),
+    })
+    .strict(),
+  test: "NK2A-8.S1",
+  async handler({ actor, params, input }) {
+    const t = await saveBoardAsTemplate(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, input);
+    return { id: t.id, scope: t.scope, name: t.name, description: t.description, icon: t.icon, structure: t.structure, createdAt: t.createdAt };
+  },
+});
+
 export const BOARDS_OPS: ApiOp[] = [
   boardsList,
   boardsGet,
@@ -516,4 +538,5 @@ export const BOARDS_OPS: ApiOp[] = [
   boardsArchived,
   boardsTable,
   boardsCalendar,
+  boardsSaveAsTemplate,
 ];
