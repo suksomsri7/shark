@@ -673,7 +673,7 @@ try {
   });
   await st("S-10", "[code] P8: late-payment.ts ตัดสินด้วยตัวเดียวกับตัวถือ — assertProductSellableInTx + blockOf(…, \"COUNTER\", …, false) + publicLeftOf (import) + reserveInTx · ไม่มีเพรดิเคตขายได้ของตัวเอง ('ARCHIVED' ตรง) · มี advisory lockMoneyKey(…, \"pay\", …) (ลำดับล็อกจริงตรวจด้วย RC-*) · ไม่ใช้นาฬิกาฐาน", () => {
     const s = stripComments(read(F_SVC)); ok(s, "ยังไม่มี late-payment.ts"); const bad: string[] = [];
-    for (const n of ["assertProductSellableInTx", "publicLeftOf", "reserveInTx", "lockDeparture"]) if (!new RegExp(`${n}\\(`).test(s)) bad.push(`ไม่เรียก ${n}`);
+    for (const n of ["assertProductSellableInTx", "publicLeftOf", "reserveInTx", "lockDeparture(?:WithPlan)?"]) if (!new RegExp(`${n}\\(`).test(s)) bad.push(`ไม่เรียก ${n}`); // ORACLE-EDIT S1.2 a2a (มติผู้คุม 23 ธ.ค.): ล็อกรอบเปลี่ยนเป็น lockDepartureWithPlan ตั้งแต่ L1.4 a1a
     if (!/blockOf\([^)]*["']COUNTER["'][^)]*false\s*\)/.test(s)) bad.push("ไม่เรียก blockOf(…, COUNTER, …, false)");
     if (/["']ARCHIVED["']/.test(s)) bad.push("มีเพรดิเคต ARCHIVED ของตัวเอง");
     if (!/lockMoneyKey\([^;]*["']pay["']/.test(s)) bad.push("ไม่มี advisory pay (ลำดับจริงตรวจด้วย RC-*)");

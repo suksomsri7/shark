@@ -260,6 +260,8 @@ const ALLOWED_EDGES = new Set([
   // TRIPS T1.10a (มติผู้คุม รอบ 1 ข้อ M9 + ข้อ 7 · ledger/trips-briefs/T1.10.md): ตัวแยกไฟล์ Excel/CSV ใช้ตัวอ่านบริสุทธิ์ของหอ
   //   ผ่านไฟล์อะแดปเตอร์เดียว trips/import-file.ts → dorm/import-parse (ไม่ผ่าน facade หอ · ไม่แก้โค้ดหอ) · ตรึงต้นทาง/เป้าที่ข้อ F2.5 · ทิศเดียว
   "trips→dorm",
+  // ORACLE-EDIT S1.2 a2a (CC :101 · อนุมัติล่วงหน้าในใบ S1.2-current §4): ทุน + คำขอจองไปผู้ให้บริการตอนสร้างการจอง — ผ่านไฟล์ trips/supplier-*.ts เท่านั้น (ข้อสอบ s1.2a2a F-1) · supplier ไม่ import trips (CC :106)
+  "trips→supplier",
   "agency→trips", // TRIPS A1.3a (ผู้คุม 13 พ.ย. 2569): agency ลงทะเบียนตัวคิดราคาเอเจนซี่เข้าพอร์ตของ trips (T0.5) + เครื่องลองคิดเรียก facade ของ trips — trips ไม่ import agency
   // chokepoint (K2.9 · ledger/KANBAN-RUN.md ท้าย §K3.2 "เส้น import ข้ามโมดูลที่ Fable อนุมัติ"):
   // การกระทำ `open_approval` ของกฎอัตโนมัติบอร์ดงาน ยื่นคำขอผ่าน `approval.submitForApproval`

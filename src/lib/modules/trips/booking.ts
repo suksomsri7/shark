@@ -73,14 +73,15 @@ import {
   type ShareSex,
   type Tx,
 } from "./capacity";
-import { LOCK_RETRIES, QTY_MAX, holdExpiresAt, idemKeyFor } from "./capacity-core";
+import { LOCK_RETRIES, QTY_MAX, holdExpiresAt, idemKeyFor, supplierWindowFor } from "./capacity-core";
 import { capacityRowsOf, gateOf, loadCapacityPolicies, runTx } from "./capacity-service";
 import { bookingPeriodOf, nextBookingCodeInTx } from "./numbering";
 import { buildTripBookingSnapshot, quoteTripLine, quoteTrips, quoteTripsDetailed, splitNeedsAck, type DetailedQuote, type TripQuoteLine, type TripQuoteOpts } from "./pricing";
 import { berthChannelOpen, berthLineModeOf, hasBerthFields, resolveLineBerths, stripBerthSex } from "./liveaboard/berths"; // TRIPS L1.4a1b ◂ · L1.4a2 stripBerthSex (A2-M2)
 import { PricingAbort } from "./pricing-core";
-import { TripProductNotSellableError, assertProductSellableInTx } from "./products";
+import { TripProductNotSellableError, assertProductSellableInTx, supplierSaleKindOk } from "./products";
 import { redeemPromosInTx, releasePromoInTx } from "./promo";
+import { insertSupplierRequestInTx, prepareSupplierSaleLine, supplierSaleAllows, type SupplierSaleLine, type SupplierSaleRefusal } from "./supplier-sale"; // TRIPS S1.2a2a ◂
 import { findSelfReplay } from "./public-booking"; // TRIPS W1.3 ▸ ตัวอ่านผลเดิมของฟอร์มลูกค้า (K5) ◂
 import { recomputeFromSnapshot, type TripsBookingSnapshot } from "./snapshot";
 import { rebaseSnapshotTravel, type RebaseTarget } from "./snapshot"; // TRIPS T1.6a2 ◂
@@ -92,7 +93,14 @@ import { basketAttributionOf, bindLinkCommissionInTx, holdAttributionOf, usableL
 
 // ── T0.6 booking ──
 /** อาร์กิวเมนต์ที่ 3 ของบริการ — ตั้งได้จาก booking-actions หลัง assertCan("trips.price.override") เท่านั้น */
-export type BookingOpts = { canOverride?: boolean };
+export type BookingOpts = {
+  canOverride?: boolean;
+  /** TRIPS S1.2a2a ▸ ธงขายสินค้าผู้ให้บริการ (supplierSaleGrant ของ trips/supplier-sale.ts) — ต้องส่งทั้งตอนถือและตอนยืนยัน · ค่าอื่นทุกรูป = ปิด · ห้ามมาจากคำขอ ◂ */
+  supplierSale?: unknown;
+};
+/** TRIPS S1.2a2a ▸ ธงมีผลไหม: ธงจริงตรงช่องทาง+ผู้กระทำ และไม่ใช่ลิงก์เอเจนซี่ (Q2 — ไม่เกิดคอมฯ โดยไม่รู้ทุน) / ถือหลายวันหน้าร้าน ◂ */
+const supplierSaleOn = (c: Ctx, opts: BookingOpts | undefined, o: { linkId?: string | null; holdPurpose?: string } = {}): boolean =>
+  supplierSaleAllows(opts?.supplierSale, c) && !o.linkId && o.holdPurpose !== "SHOP_CONFIRM";
 
 /** ผลปฏิเสธในธุรกรรมของการจอง (rollback ทั้งก้อน) — สืบจาก CapacityAbort ⇒ runTx ของ T0.4 แปลงเป็น SellResult ให้ */
 export class BookingAbort extends CapacityAbort {
@@ -374,18 +382,26 @@ async function seatsOfLines(g: Gate, lines: readonly LineInput[]): Promise<numbe
   }
   return out;
 }
-export type ProductRef = { productId: string; optionId: string | null }; // TRIPS A1.5a3 ▸ export ◂
+/** TRIPS S1.2a2a ▸ ผู้ขายของสินค้า ณ ตอนเตรียม (เทียบซ้ำใต้ล็อกเมื่อมีธงขาย) ◂ */
+export type ProductSource = { readonly kind: string; readonly supplierId: string | null };
+export type ProductRef = { productId: string; optionId: string | null; source?: ProductSource & { saleKindOk: boolean } }; // TRIPS A1.5a3 ▸ export ◂
 /** ตัวเลือกของแต่ละบรรทัด = ตัวเลือกของรอบ (หรือของบรรทัดเมื่อรอบไม่ระบุ) — ใช้ตรวจตัวเลือกเปิดในธุรกรรม (R8) */
 async function productRefsOf(g: Gate, lines: readonly { productId: string; slotId: string; optionId?: string }[]): Promise<ProductRef[] | Failure> {
   const ids = [...new Set(lines.map((l) => l.slotId))];
-  const rows = await unitDb(g).$queryRaw<{ id: string; productId: string; optionId: string | null }[]>`
-    SELECT "id", "productId", "optionId" FROM "TripDeparture" WHERE "id" = ANY(${ids}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
+  const rows = await unitDb(g).$queryRaw<{ id: string; productId: string; optionId: string | null; sourceKind: string | null; supplierId: string | null; productType: string | null; currency: string | null }[]>`
+    SELECT d."id", d."productId", d."optionId", p."sourceKind", p."supplierId", p."productType", p."currency"
+    FROM "TripDeparture" d LEFT JOIN "TripProduct" p ON p."id" = d."productId" AND p."tenantId" = d."tenantId" AND p."unitId" = d."unitId"
+    WHERE d."id" = ANY(${ids}::text[]) AND d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId}`;
   const byId = new Map(rows.map((r) => [r.id, r]));
   const out: ProductRef[] = [];
   for (const l of lines) {
     const d = byId.get(l.slotId);
     if (!d || d.productId !== l.productId) return NF();
-    out.push({ productId: l.productId, optionId: d.optionId ?? l.optionId ?? null });
+    out.push({
+      productId: l.productId,
+      optionId: d.optionId ?? l.optionId ?? null,
+      ...(d.sourceKind !== null ? { source: { kind: d.sourceKind, supplierId: d.supplierId, saleKindOk: supplierSaleKindOk({ productType: d.productType ?? "", currency: d.currency ?? "" }) } } : {}),
+    });
   }
   return out;
 }
@@ -452,15 +468,18 @@ async function holdValueOf(g: Gate, b: BasketRow): Promise<Hold> {
 }
 
 // ═══════════════════════ ล็อกชั้นสินค้า/รอบ ═══════════════════════
-/** สินค้า (+ ตัวเลือกของบรรทัด · R8) FOR SHARE เรียง (สินค้า, ตัวเลือก) — หลังชั้น 0 ก่อนแตะรอบ (r2 §d ข้อ 2) */
-export async function lockProductsInTx(tx: Tx, sc: SellCtx, refs: readonly ProductRef[]): Promise<void> {
+/** สินค้า (+ ตัวเลือกของบรรทัด · R8) FOR SHARE เรียง (สินค้า, ตัวเลือก) — หลังชั้น 0 ก่อนแตะรอบ (r2 §d ข้อ 2)
+ *  TRIPS S1.2a2a ▸ `supplierSale` (ผลตัดสินธง · ค่าเริ่มปิด): สินค้าผู้ให้บริการผ่านได้ และผู้ขายใต้ล็อกต้องเป็นรายเดียวกับตอนเตรียม (ทั้ง ร้าน→ผู้ให้บริการ · ก→ข · กลับ)
+ *  ⇒ ไม่งั้น STATE_CONFLICT PRODUCT_SOURCE_CHANGED (ไม่มีการจองไร้คำขอ/คำขอผิดราย) ◂ */
+export async function lockProductsInTx(tx: Tx, sc: SellCtx, refs: readonly ProductRef[], supplierSale = false): Promise<void> {
   const pub = isPublicActor(sc.actor);
   const uniq = new Map<string, ProductRef>();
   for (const r of refs) uniq.set(`${r.productId}\u0001${r.optionId ?? ""}`, r);
   for (const r of [...uniq.values()].sort((a, b) => byStr(a.productId, b.productId) || byStr(a.optionId ?? "", b.optionId ?? ""))) {
     try {
-      const p = await assertProductSellableInTx(tx, { tenantId: sc.tenantId, unitId: sc.unitId, productId: r.productId, optionId: r.optionId }, { forSale: true }); // S1.1a1 ทางขาย
+      const p = await assertProductSellableInTx(tx, { tenantId: sc.tenantId, unitId: sc.unitId, productId: r.productId, optionId: r.optionId }, { forSale: true, supplierSale }); // S1.1a1 ทางขาย
       if (pub && p.status !== "ACTIVE") throw new BookingAbort("NOT_FOUND");
+      if (supplierSale && (!r.source || r.source.kind !== p.sourceKind || r.source.supplierId !== p.supplierId)) throw new BookingAbort("STATE_CONFLICT", { reason: "PRODUCT_SOURCE_CHANGED" });
     } catch (e) {
       if (e instanceof TripProductNotSellableError) throw new BookingAbort(pub || e.code === "NOT_FOUND" ? "NOT_FOUND" : "SLOT_CLOSED", supplierGateDetails(sc, e.code)); // S1.1c m2: เหตุเฉพาะ STAFF
       throw e;
@@ -477,14 +496,14 @@ async function lockDeparturesInTx(tx: Tx, sc: SellCtx, departureIds: readonly st
  * เฟส 1 ถือ: reserveInTx(HOLD) ครั้งเดียวต่อรอบ (เรียง id) ด้วยจำนวนรวมของทุกบรรทัดของรอบนั้น (T0.4c: เพดาน PUBLIC นับตะกร้าหลายบรรทัดรวมกัน)
  * รวมเกิน QTY_MAX ⇒ แบ่งก้อน ≤ QTY_MAX (ขอบเขตของ intent) · insertHoldsInTx คงแถวละบรรทัด ⇒ held = Σ hold ACTIVE
  */
-async function reserveHoldsInTx(tx: Tx, sc: SellCtx, lines: readonly { departureId: string; qty: number }[], policies: CapacityPolicies, capKey: string | null): Promise<void> {
+async function reserveHoldsInTx(tx: Tx, sc: SellCtx, lines: readonly { departureId: string; qty: number }[], policies: CapacityPolicies, capKey: string | null, supplierSale?: unknown): Promise<void> {
   const sum = new Map<string, number>();
   for (const l of lines) sum.set(l.departureId, (sum.get(l.departureId) ?? 0) + l.qty);
   for (const id of [...sum.keys()].sort(byStr)) {
     // T0.4d D4: ก้อนหลังนับก้อนก่อนของตะกร้านี้ (prior) เข้าเพดาน PUBLIC — ล้มก้อนใด ⇒ ทั้งธุรกรรม rollback (ไม่มีที่ถือของตะกร้าเหลือ)
     for (let left = sum.get(id) ?? 0, prior = 0; left > 0; left -= QTY_MAX) {
       const qty = Math.min(left, QTY_MAX);
-      await reserveInTx(tx, sc, [{ layer: "1a", table: "TripDeparture", id, sortKey: id }], { op: "HOLD", qtyPublic: qty, qtyAllot: 0, ...(capKey ? { capKey } : {}), policies, prior });
+      await reserveInTx(tx, sc, [{ layer: "1a", table: "TripDeparture", id, sortKey: id }], { op: "HOLD", qtyPublic: qty, qtyAllot: 0, ...(capKey ? { capKey } : {}), policies, prior, ...(supplierSale ? { supplierSale } : {}) });
       prior += qty;
     }
   }
@@ -561,10 +580,10 @@ function berthOverlap(picks: readonly (BerthPick | undefined)[], lines: readonly
  * ต่อบรรทัดเตียงเรียง (departureId, index): 1c ของเคบินที่แตะ + FREE→HELD + ตัวนับ (holdBerthsForBasketInTx · ประเภทเคบิน ≠ ที่คิดราคา ⇒ PRICE_CHANGED CABIN_CHANGED)
  * ไม่มีบรรทัดเตียง ⇒ reserveHoldsInTx เดิมทุกบิต (a1b-m1) · คืน pre ต่อ index ให้ insertHoldsInTx (2a หลังเฟส 1 ทั้งตะกร้า) ◂
  */
-async function reserveBasketInTx(tx: Tx, sc: SellCtx, lines: readonly { departureId: string; qty: number; berth?: BerthPick }[], policies: CapacityPolicies, capKey: string | null): Promise<Map<number, HoldPre>> {
+async function reserveBasketInTx(tx: Tx, sc: SellCtx, lines: readonly { departureId: string; qty: number; berth?: BerthPick }[], policies: CapacityPolicies, capKey: string | null, supplierSale?: unknown): Promise<Map<number, HoldPre>> {
   const pre = new Map<number, HoldPre>();
   if (!lines.some((l) => l.berth)) {
-    await reserveHoldsInTx(tx, sc, lines, policies, capKey);
+    await reserveHoldsInTx(tx, sc, lines, policies, capKey, supplierSale);
     return pre;
   }
   // TRIPS L1.5a1a ▸ mode ของรอบ = ผลตัวแก้เตียงของทุกบรรทัดเตียงบนรอบนั้น (ทั้งหมด WHOLE ⇒ WHOLE · มี BERTH ⇒ BERTH) ส่งเข้า lockBerthDeparturesInTx ◂
@@ -573,7 +592,7 @@ async function reserveBasketInTx(tx: Tx, sc: SellCtx, lines: readonly { departur
   for (const id of [...new Set(lines.map((l) => l.departureId))].sort(byStr)) {
     const m = depMode.get(id);
     if (m) await lockBerthDeparturesInTx(tx, sc, [id], policies, m);
-    else await reserveHoldsInTx(tx, sc, lines.filter((l) => l.departureId === id), policies, capKey);
+    else await reserveHoldsInTx(tx, sc, lines.filter((l) => l.departureId === id), policies, capKey, supplierSale);
   }
   const order = lines.map((l, i) => ({ l, i })).filter((x) => x.l.berth).sort((a, b) => byStr(a.l.departureId, b.l.departureId) || a.i - b.i);
   // TRIPS L1.5a1a ▸ B1: prior = เตียงของบรรทัดก่อนหน้าบนรอบเดียวกันในตะกร้านี้ (เพดาน PUBLIC นับใต้ 1a · ทางทัวร์ = reserveHoldsInTx เดิม) ◂
@@ -697,6 +716,7 @@ async function holdTripsImpl(ctx: unknown, input: unknown, opts?: BookingOpts): 
   const holdsExpireAt = new Date(Math.min(...exps)).toISOString(); // SN-5: เวลาของ hold (min) ไม่ใช่ของตะกร้า
   const capKey = tokenHash ? `basket:${tokenHash}` : null;
   const basketId = newId("sb_");
+  const sale = supplierSaleOn(c, opts, { linkId: req.quote.attribution?.linkId, holdPurpose: purpose }); // TRIPS S1.2a2a ◂
   const r = await runBooking(g, async (tx): Promise<{ dup: BasketRow } | { value: Hold }> => {
     // ชั้น 0
     if (!(await insertBasket(tx, { id: basketId, tenantId: g.tenantId, channel: c.channel, expiresAt, tokenHash, key, requestHash, unitId: g.unitId, attribution }))) {
@@ -705,8 +725,8 @@ async function holdTripsImpl(ctx: unknown, input: unknown, opts?: BookingOpts): 
       throw new BookingAbort("VALIDATION", { reason: "BASKET_TOKEN_USED" });
     }
     if (capKey) await acquireHoldCapInTx(tx, sc, { capKey, mode: "HOLDS", add: lines.length, limit: policies.holdCap });
-    await lockProductsInTx(tx, sc, refs);
-    const pre = await reserveBasketInTx(tx, sc, lines, policies, capKey);
+    await lockProductsInTx(tx, sc, refs, sale);
+    const pre = await reserveBasketInTx(tx, sc, lines, policies, capKey, sale ? opts?.supplierSale : undefined);
     const holdIds = await insertHoldsInTx(tx, sc, lines.map((l, i) => ({ departureId: l.departureId, qty: l.qty, key: l.key, ...(pre.has(i) ? { pre: pre.get(i) } : {}) })), basketId, policies, capKey, purpose);
     return { value: { holdIds, basketId, expiresAt: holdsExpireAt } };
   });
@@ -733,6 +753,9 @@ export type PreparedLine = {
   readonly pickupZoneId: string | null; // TRIPS T1.4b ▸ โซนที่เลือก (เก็บบนการจองเท่านั้น · ไม่ใช่ข้อมูลราคา) ◂
   /** TRIPS L1.4a1b ▸ บรรทัดเตียง: ชุดเตียง + ประเภทเคบินที่ใบเสนอคิดราคาจริง (A1B-B1 · ตรวจซ้ำใต้ล็อกตอนผูก hold) ◂ */
   readonly berth?: BerthPick;
+  /** TRIPS S1.2a2a ▸ ผู้ขายที่อ่านตอนเตรียม (มีเฉพาะเมื่อธงขายมีผล · เทียบซ้ำใต้ล็อก) + ข้อมูลคำขอของบรรทัดผู้ให้บริการ (ทุนอยู่ใน snapshot) ◂ */
+  readonly source?: ProductRef["source"];
+  readonly supplier?: SupplierSaleLine;
 };
 /** ผลของการเตรียมยืนยัน — ออกโดยโมดูลนี้เท่านั้น (WeakSet · แช่แข็ง · R4) · finalizeTripsInTx ไม่รับก้อนที่สร้างเอง */
 export type PreparedConfirm = {
@@ -759,6 +782,8 @@ export type PreparedConfirm = {
   /** TRIPS A1.8a ▸ ลิงก์ขายของตะกร้า (ตรวจ "ใช้ได้" ตอนเตรียม · ตรวจซ้ำใต้ล็อกตอนยืนยัน) + พนักงานขายจาก ?s (PUBLIC เท่านั้น) ◂ */
   readonly link?: UsableLink | null;
   readonly staffUserId?: string | null;
+  /** TRIPS S1.2a2a ▸ ธงขายสินค้าผู้ให้บริการที่ตัดสินแล้วตอนเตรียม (ตัวธงไม่อยู่ในก้อน — structuredClone ทำให้ไม่ใช่ธง) · finalizeTripsInTx อ่านจากที่นี่เท่านั้น ◂ */
+  readonly supplierSale?: true;
 };
 export type AgencyPrepared = {
   readonly agentAccountId: string;
@@ -795,6 +820,17 @@ type CoreReq = OverrideReq & {
 export type BookerRef = { readonly partyId: string } | { readonly name: string; readonly phone: string | null; readonly email: string | null };
 type CoreOut = { ok: true; lines: Omit<PreparedLine, "holdId">[]; contactKey: string | null; booker: BookerRef; payMethod: "PAY_NOW" | "PAY_LATER" | "WALLET" | "CREDIT" };
 
+/** TRIPS S1.2a2a ▸ เหตุของ prepareSupplierSaleLine → รูปปฏิเสธตามผู้กระทำ (เรื่องของร้าน/ทุนบอกเฉพาะพนักงาน) ◂ */
+function supplierRefusal(reason: SupplierSaleRefusal, staff: boolean): Failure {
+  if (reason === "PRODUCT_SOURCE_CHANGED") return sellFail("STATE_CONFLICT", { reason });
+  if (reason === "SUPPLIER_ARCHIVED") return staff ? sellFail("SLOT_CLOSED", { reason }) : NF();
+  if (reason === "SUPPLIER_TOO_LATE") return sellFail("CUTOFF_PASSED", { reason });
+  return staff ? sellFail("VALIDATION", { reason }) : sellFail("VALIDATION");
+}
+/** TRIPS S1.2a2a ▸ เวลาของคำขอ ณ ctx.now (ค่าตั้งของรอบ · เวลาออกจาก snapshot) — null = รับคำขอไม่ได้ ◂ */
+const supplierWindowOfLine = (c: Ctx, policies: CapacityPolicies, departureId: string, s: TripsBookingSnapshot) =>
+  supplierWindowFor(policies.departures[departureId]?.durations ?? {}, { public: isPublicActor(c.actor), now: c.clock.now, startsAt: new Date(s.travel.startsAt) });
+
 /** ส่วนร่วมของ confirm/bookNow นอก tx: ราคา (quoteId) → คำอนุมัติ → snapshot ต่อบรรทัด → ค่าตั้ง X1/X3 → สถานะแรก → ผู้เดินทาง → ผู้จอง (Party) */
 export async function prepareCore(
   c: Ctx,
@@ -802,7 +838,7 @@ export async function prepareCore(
   g: Gate,
   req: CoreReq,
   opts: BookingOpts | undefined,
-  extra: { quoteExpiresAt?: string; policies: CapacityPolicies; refs: readonly ProductRef[]; agency?: { decide: AgencyDecide }; fresh?: DetailedQuote },
+  extra: { quoteExpiresAt?: string; policies: CapacityPolicies; refs: readonly ProductRef[]; agency?: { decide: AgencyDecide }; fresh?: DetailedQuote; /** S1.2a2a: ผลตัดสินธงขาย (supplierSaleOn) */ supplierSale?: boolean },
 ): Promise<CoreOut | Failure> {
   const lg = linesGate(c, req.quote.lines) ?? overrideGate(req, opts, c.actor.kind);
   if (lg) return lg;
@@ -825,6 +861,7 @@ export async function prepareCore(
   // snapshot ต่อบรรทัด (ยอดที่จด/ตัดโค้ด มาจากที่นี่เท่านั้น)
   const qLines = fresh.value.lines as TripQuoteLine[];
   const snaps: TripsBookingSnapshot[] = [];
+  const supLines = new Map<number, SupplierSaleLine>(); // TRIPS S1.2a2a ◂
   for (let i = 0; i < req.quote.lines.length; i++) {
     const ql = qLines[i];
     if (!ql) return priceChanged(fresh.value);
@@ -832,6 +869,21 @@ export async function prepareCore(
     if (!s.ok) return s.code === "PRICE_CHANGED" ? priceChanged(fresh.value) : s;
     // แต้ม/คูปองของผู้ให้บริการ (X.2) ยังไม่ต่อสาย — ห้ามให้ส่วนลดที่ไม่ได้ตัดจริง (review m13)
     if ((s.value.providers ?? []).length > 0) return sellFail("VALIDATION", { reason: "PROVIDERS_NOT_WIRED" });
+    // TRIPS S1.2a2a ▸ บรรทัดผู้ให้บริการที่ธงขายมีผล: ทุน + ข้อมูลคำขอ (นอก tx) · ไม่ใช่เดย์ทริปบาท ⇒ รูปปฏิเสธเดิม · ของร้าน/ไม่มีธง ⇒ ไม่มีคำสั่งเพิ่ม (ด่านใต้ล็อกปิดให้) ◂
+    const src = extra.supplierSale === true ? extra.refs[i]?.source : undefined;
+    if (src?.kind === "SUPPLIER") {
+      if (!src.saleKindOk) return sellFail(pub ? "NOT_FOUND" : "SLOT_CLOSED", supplierGateDetails(c, "SUPPLIER_NOT_WIRED"));
+      const l = req.quote.lines[i];
+      const p = await prepareSupplierSaleLine(unitDb(g), {
+        tenantId: c.tenantId, unitId: c.unitId, productId: l.productId, departureId: l.slotId, optionId: extra.refs[i].optionId, supplierId: src.supplierId, pickupZoneId: l.pickupZoneId ?? null,
+        inTime: supplierWindowOfLine(c, extra.policies, l.slotId, s.value) !== null, payHours: extra.policies.departures[l.slotId]?.durations.supplierPayHours ?? 0,
+        seats: seatsOfSnapshot(s.value as unknown as SnapshotShape), snapshot: s.value,
+      });
+      if (!p.ok) return supplierRefusal(p.reason, c.actor.kind === "STAFF");
+      supLines.set(i, p.line);
+      snaps.push(p.snapshot);
+      continue;
+    }
     snaps.push(s.value);
   }
   // ค่าตั้ง X1 (ชั้นสินค้า) · X3 (ชั้นหน่วย)
@@ -864,7 +916,7 @@ export async function prepareCore(
     const ad = extra.agency ? extra.agency.decide(s, { confirmMode: set.confirmMode }) : null;
     if (ad && !ad.ok) return ad;
     if (ad) agencyPay = ad.payMethod;
-    const st = ad ? { ok: true as const, status: ad.status as BookingStatus, hold: "AGENCY" as const } : initialBookingStatus({ actorKind: c.actor.kind, payMethod: req.pay.method, confirmMode: set.confirmMode, dueNowSatang: dueNowOfSnapshot(s as unknown as SnapshotShape) });
+    const st = ad ? { ok: true as const, status: ad.status as BookingStatus, hold: "AGENCY" as const } : initialBookingStatus({ actorKind: c.actor.kind, payMethod: req.pay.method, confirmMode: set.confirmMode, dueNowSatang: dueNowOfSnapshot(s as unknown as SnapshotShape), supplier: supLines.has(i) });
     if (!st.ok) return sellFail(st.code, { reason: st.reason });
     lines.push({
       index: i,
@@ -881,6 +933,8 @@ export async function prepareCore(
       promo: s.promo && s.promo.discountSatang > 0 ? { ruleId: s.promo.ruleId, discountSatang: s.promo.discountSatang } : null,
       pickupZoneId: req.quote.lines[i].pickupZoneId ?? null, // TRIPS T1.4b ◂
       ...(picks[i] ? { berth: picks[i] } : {}), // TRIPS L1.4a1b ◂
+      ...(extra.supplierSale === true && extra.refs[i]?.source ? { source: extra.refs[i].source } : {}), // TRIPS S1.2a2a ◂
+      ...(supLines.has(i) ? { supplier: supLines.get(i) } : {}),
     });
   }
   for (const l of lines) if (!extra.policies.departures[l.departureId]) return NF();
@@ -1021,7 +1075,8 @@ async function prepareTripConfirmImpl(ctx: unknown, input: unknown, opts?: Booki
   const sc = sellCtxOf(c, ctx);
   const policies = await loadCapacityPolicies(sc, { departureIds: [...new Set(req.quote.lines.map((l) => l.slotId))] });
   if (!policies.ok) return policies;
-  const core = await prepareCore(c, sc, g, { ...req, quote }, opts, { policies: policies.value, refs });
+  const sale = supplierSaleOn(c, opts, { linkId: link?.linkId ?? req.quote.attribution?.linkId }); // TRIPS S1.2a2a ▸ ต้องมีธงซ้ำตอนยืนยัน (ถือด้วยธงอย่างเดียวไม่พอ) ◂
+  const core = await prepareCore(c, sc, g, { ...req, quote }, opts, { policies: policies.value, refs, supplierSale: sale });
   // TRIPS A1.8a ▸ ลิงก์ถูกเพิกถอน/หมดอายุ/ระงับระหว่างตรวจกับคิดราคา ⇒ เหตุเดียวกัน LINK_INVALID (M5) ◂
   if (!core.ok && link && core.code === "PRICE_CHANGED" && !(await usableLinkOf(db, { tenantId: g.tenantId, unitId: c.unitId, linkId: link.linkId, productIds: req.quote.lines.map((l) => l.productId), now: c.clock.now }))) {
     return sellFail("STATE_CONFLICT", { reason: "LINK_INVALID" });
@@ -1057,11 +1112,14 @@ async function prepareTripConfirmImpl(ctx: unknown, input: unknown, opts?: Booki
     policies: policies.value,
     ...(link ? { link } : {}),
     ...(staffUserId ? { staffUserId } : {}),
+    ...(sale ? { supplierSale: true as const } : {}), // TRIPS S1.2a2a ◂
   });
   return { ok: true, value: { prepared, c, sc, g, quote, qopts: quoteOptsOf(req, opts) } };
 }
 
 // ═══════════════════════ ยืนยัน (ใบสั่ง §5.4) ═══════════════════════
+/** TRIPS S1.2a2a ▸ สินค้าของบรรทัดที่ผนึก (พร้อมผู้ขายตอนเตรียม) สำหรับล็อก/เทียบใต้ล็อก ◂ */
+const refsOfPrepared = (P: PreparedConfirm): ProductRef[] => P.lines.map((l) => ({ productId: l.productId, optionId: l.optionId, ...(l.source ? { source: l.source } : {}) }));
 type TxOut = { replay: true } | { refs: BookingRef[] };
 /** ชั้น 0 ของการยืนยัน: ตะกร้า FOR UPDATE (ไม่ OPEN ⇒ กันซ้ำ §5.5) */
 async function lockOpenBasket(tx: Tx, P: PreparedConfirm): Promise<{ replay: true } | null> {
@@ -1074,10 +1132,11 @@ async function lockOpenBasket(tx: Tx, P: PreparedConfirm): Promise<{ replay: tru
   }
   throw new BookingAbort("STATE_CONFLICT", { reason: "BASKET_CHECKED_OUT" });
 }
-async function confirmTx(tx: Tx, c: Ctx, sc: SellCtx, P: PreparedConfirm, mode: "FAIL" | "REHOLD"): Promise<TxOut> {
+async function confirmTx(tx: Tx, c: Ctx, sc: SellCtx, P: PreparedConfirm, mode: "FAIL" | "REHOLD", supplierSale?: unknown): Promise<TxOut> {
   if (await lockOpenBasket(tx, P)) return { replay: true };
   const pub = isPublicActor(sc.actor);
-  const refs = P.lines.map((l) => ({ productId: l.productId, optionId: l.optionId }));
+  const refs = refsOfPrepared(P);
+  const sale = P.supplierSale === true;
   let holdIds = P.lines.map((l) => l.holdId ?? "");
   if (mode === "FAIL") {
     if (pub) {
@@ -1087,11 +1146,11 @@ async function confirmTx(tx: Tx, c: Ctx, sc: SellCtx, P: PreparedConfirm, mode: 
       //   (review m1 / hunt S1) · ถ้าเกิด runTx ลองใหม่ (ไม่ใช่ข้อมูลเสีย) — ใบที่แก้ลำดับต้องย้าย rekey ไปหลัง 1a พร้อมมติผู้คุม
       await rekeyHoldsToContactInTx(tx, sc, { holdIds, contactKey: `contact:${P.contactKey}` }, P.policies);
     }
-    await lockProductsInTx(tx, sc, refs);
+    await lockProductsInTx(tx, sc, refs, sale);
     await lockDeparturesInTx(tx, sc, P.lines.map((l) => l.departureId));
   } else {
     // REHOLD (ธุรกรรมใหม่ · STAFF): สินค้า → 1a → ปล่อย hold เก่าที่ยัง ACTIVE → reserveInTx(HOLD) → insertHoldInTx (rh_<holdIdเดิม>)
-    await lockProductsInTx(tx, sc, refs);
+    await lockProductsInTx(tx, sc, refs, sale);
     await lockDeparturesInTx(tx, sc, P.lines.map((l) => l.departureId));
     // TRIPS L1.4a1a ▸ MJ-2: บรรทัดเตียงถือ "ชุดเตียงเดิม" ของ hold เก่า (unitIds) — ไม่ครบ ⇒ BERTH_TAKEN ไม่เลือกเตียงใหม่ ◂
     const berthOf = new Map<string, string[]>();
@@ -1101,7 +1160,7 @@ async function confirmTx(tx: Tx, c: Ctx, sc: SellCtx, P: PreparedConfirm, mode: 
       if (cur[0]?.status === "ACTIVE") await releaseHoldInTx(tx, sc, { holdId: l.holdId ?? "", reason: "REHOLD" }, P.policies); // เตียงกลับ FREE (1c หลัง 1a)
     }
     const isBerth = (l: (typeof P.lines)[number]) => berthOf.has(l.holdId ?? "");
-    await reserveHoldsInTx(tx, sc, P.lines.filter((l) => !isBerth(l)).map((l) => ({ departureId: l.departureId, qty: l.seats })), P.policies, null);
+    await reserveHoldsInTx(tx, sc, P.lines.filter((l) => !isBerth(l)).map((l) => ({ departureId: l.departureId, qty: l.seats })), P.policies, null, sale ? supplierSale : undefined);
     const pre = new Map<string, { holdId: string; unitIds: string[]; cabinTypeId: string | null }>();
     for (const l of P.lines.filter(isBerth).sort((a, b) => byStr(a.departureId, b.departureId))) {
       const unitIds = berthOf.get(l.holdId ?? "") ?? [];
@@ -1146,7 +1205,7 @@ export async function confirmTrips(ctx: unknown, input: unknown, opts?: BookingO
     if ("replay" in prep.value) return { ok: true, value: prep.value.replay };
     const { prepared: P, c, sc, g, quote, qopts } = prep.value;
     let r = await runBooking(g, (tx) => confirmTx(tx, c, sc, P, "FAIL"));
-    if (!r.ok && r.code === "HOLD_EXPIRED" && P.onExpired === "REHOLD" && c.actor.kind === "STAFF") r = await runBooking(g, (tx) => confirmTx(tx, c, sc, P, "REHOLD"));
+    if (!r.ok && r.code === "HOLD_EXPIRED" && P.onExpired === "REHOLD" && c.actor.kind === "STAFF") r = await runBooking(g, (tx) => confirmTx(tx, c, sc, P, "REHOLD", opts?.supplierSale));
     return finishConfirm(r, g, P.basketId, sc, quote, qopts);
   });
 }
@@ -1211,7 +1270,7 @@ export async function finalizeTripsInTx(tx: unknown, ctx: unknown, reservations:
   if (holdIds.some((h) => !h)) throw new BookingAbort("VALIDATION", { reason: "PREPARED_REQUIRED" });
   // S5: ผู้เรียกตรงต้องไม่จองบนสินค้า/ตัวเลือกที่ปิดแล้ว — ตรวจ (และล็อก FOR SHARE ซ้ำ ซึ่งไม่รอเมื่อถืออยู่แล้ว) ที่นี่เอง
   const sc: SellCtx = { tenantId: c.tenantId, unitId: c.unitId, channel: c.channel, actor: c.actor, now: c.clock.now };
-  await lockProductsInTx(tx as Tx, sc, prepared.lines.map((l) => ({ productId: l.productId, optionId: l.optionId })));
+  await lockProductsInTx(tx as Tx, sc, refsOfPrepared(prepared), prepared.supplierSale === true); // S1.2a2a: ธงจากก้อนที่ผนึกเท่านั้น
   return { ok: true, value: { bookings: await finalizeCoreInTx(tx as Tx, c, prepared, holdIds), ledger: [] } };
 }
 
@@ -1223,6 +1282,7 @@ export async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdId
   // 1a′ (T0.4c): รอบยังขายได้สำหรับช่องทางของผู้กระทำ — ในธุรกรรมเดียวกับล็อกรอบ (ซ้ำแถวที่ถืออยู่ = ไม่รอ) ก่อนผูก/แปลง hold
   await assertDeparturesSellableInTx(t, c, P.policies, P.lines.map((l) => l.departureId));
   const lines = P.lines.map((l, i) => ({ l, holdId: holdIds[i] ?? "" }));
+  const respondBy = new Map<string, Date>(); // TRIPS S1.2a2a ▸ การจอง → เวลาตอบของผู้ให้บริการ ◂
   const berthHolds = new Set<string>(); // TRIPS L1.4a1a ▸ hold เตียงที่แปลงแล้ว (ผูกบรรทัดหลัง insertItems) ◂
   // 2a: ผูก hold กับการจอง ตามรอบเรียง id
   for (const { l, holdId } of [...lines].sort((a, b) => byStr(a.l.departureId, b.l.departureId) || byStr(a.holdId, b.holdId))) {
@@ -1258,6 +1318,16 @@ export async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdId
         WHERE "id" = ${holdId} AND "tenantId" = ${c.tenantId} AND "unitId" = ${c.unitId} AND "status" = 'ACTIVE' AND "expiresAt" > ${nowIso}::timestamp
         RETURNING "id"`;
       if (s.length !== 1) throw new BookingAbort("HOLD_EXPIRED");
+    } else if (l.holdMode === "SUPPLIER_REQUEST") {
+      // TRIPS S1.2a2a ▸ ที่ถือรอชำระ → รอผู้ให้บริการ (ถึงเวลาตัดสินของร้าน) · เวลาคิด ณ ธุรกรรมนี้ด้วยสูตรเดียวกับตอนเตรียม ◂
+      const w = supplierWindowOfLine(c, P.policies, l.departureId, l.snapshot);
+      if (!w) throw new BookingAbort("CUTOFF_PASSED", { reason: "SUPPLIER_TOO_LATE" });
+      const s = await t.$queryRaw<{ id: string }[]>`
+        UPDATE "TripHold" SET "purpose" = 'SUPPLIER_REQUEST', "expiresAt" = ${w.holdUntil.toISOString()}::timestamp, "updatedAt" = now()
+        WHERE "id" = ${holdId} AND "tenantId" = ${c.tenantId} AND "unitId" = ${c.unitId} AND "status" = 'ACTIVE' AND "purpose" = 'PAYMENT' AND "expiresAt" > ${nowIso}::timestamp
+        RETURNING "id"`;
+      if (s.length !== 1) throw new BookingAbort("HOLD_EXPIRED");
+      respondBy.set(l.bookingId, w.respondBy);
     }
   }
   // คำอนุมัติราคาแก้มือ: ใช้ได้ครั้งเดียว (R1)
@@ -1361,6 +1431,15 @@ export async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdId
   if (redeems.length && !P.contactKey) throw new BookingAbort("VALIDATION", { reason: "CONTACT_REQUIRED" });
   for (const x of redeems.sort((a, b) => byStr(a.ruleId, b.ruleId) || byStr(a.bookingId, b.bookingId))) {
     await redeemPromosInTx(t, sc, { contactKey: P.contactKey ?? "", bookingId: x.bookingId, items: [{ ruleId: x.ruleId, discountSatang: x.discountSatang }] });
+  }
+  // TRIPS S1.2a2a ▸ 2g คำขอไปผู้ให้บริการ (แถวใหม่ ไม่รอใคร · หลังโค้ดส่วนลด ก่อน outbox) — เขียนไม่ได้ ⇒ ไม่มีการจอง ◂
+  for (const d of done) {
+    const sup = d.line.supplier, by = respondBy.get(d.line.bookingId);
+    if ((sup !== undefined) !== (by !== undefined)) throw new BookingAbort("VALIDATION", { reason: "PREPARED_REQUIRED" });
+    if (!sup || !by) continue;
+    const e = await insertSupplierRequestInTx(t, { tenantId: c.tenantId, unitId: c.unitId }, { bookingId: d.line.bookingId, bookingCode: d.code, line: sup, respondBy: by, now: c.clock.now });
+    if (e === "SERVER_KEY_MISSING") throw new BookingAbort("BUSY", { reason: e });
+    if (e) throw new BookingAbort(e === "INVALID" ? "VALIDATION" : "STATE_CONFLICT", { reason: "SUPPLIER_REQUEST_FAILED" });
   }
   // 2h outbox + audit
   const evts: { tenantId: string; unitId: string; type: string; idempotencyKey: string; payload: Record<string, unknown> }[] = [];
@@ -1489,7 +1568,8 @@ async function bookTripsNowImpl(ctx: unknown, input: unknown, opts?: BookingOpts
     const sg = await berthShareGate(g, sc, req.quote.lines.map((l, i) => berthPickOf(fresh?.lines[i], l)), req.quote.lines, policies); // TRIPS L1.4a2 ▸ เหตุแชร์ก่อนเหตุใบเสนอ ◂
     if (sg) return sg;
   }
-  const core = await prepareCore(c, sc, g, req, opts, { quoteExpiresAt: req.quoteExpiresAt, policies, refs, ...(fresh ? { fresh } : {}) });
+  const sale = supplierSaleOn(c, opts); // TRIPS S1.2a2a ◂ (attribution ถูกปฏิเสธข้างบนแล้ว)
+  const core = await prepareCore(c, sc, g, req, opts, { quoteExpiresAt: req.quoteExpiresAt, policies, refs, supplierSale: sale, ...(fresh ? { fresh } : {}) });
   if (!core.ok) return core;
   for (const l of core.lines) if (l.seats !== seats[l.index]) return sellFail("VALIDATION", { fields: ["pax"] });
   const expiresAt = new Date(Math.max(...core.lines.map((l) => holdExpiry(policies, l.departureId, "PAYMENT", c.clock.now).getTime())));
@@ -1512,6 +1592,7 @@ async function bookTripsNowImpl(ctx: unknown, input: unknown, opts?: BookingOpts
     onExpired: "FAIL",
     lines: core.lines.map((l) => ({ ...l, holdId: null })),
     policies,
+    ...(sale ? { supplierSale: true as const } : {}), // TRIPS S1.2a2a ◂
   });
   const r = await runBooking(g, async (tx): Promise<TxOut> => {
     if (!(await insertBasket(tx, { id: basketId, tenantId: g.tenantId, channel: c.channel, expiresAt, tokenHash: null, key, requestHash, unitId: g.unitId }))) {
@@ -1519,8 +1600,8 @@ async function bookTripsNowImpl(ctx: unknown, input: unknown, opts?: BookingOpts
       if (b && b.status === "CHECKED_OUT" && b.requestHash === requestHash) return { replay: true };
       throw new BookingAbort("IDEMPOTENCY_CONFLICT");
     }
-    await lockProductsInTx(tx, sc, refs);
-    const pre = await reserveBasketInTx(tx, sc, P.lines.map((l) => ({ departureId: l.departureId, qty: l.seats, ...(l.berth ? { berth: l.berth } : {}) })), policies, null);
+    await lockProductsInTx(tx, sc, refs, sale);
+    const pre = await reserveBasketInTx(tx, sc, P.lines.map((l) => ({ departureId: l.departureId, qty: l.seats, ...(l.berth ? { berth: l.berth } : {}) })), policies, null, sale ? opts?.supplierSale : undefined);
     const ids = await insertHoldsInTx(tx, sc, P.lines.map((l, i) => ({ departureId: l.departureId, qty: l.seats, key: `${req.idempotencyKey}_${l.index}`, ...(pre.has(i) ? { pre: pre.get(i) } : {}) })), basketId, policies, null);
     return { refs: await finalizeCoreInTx(tx, c, P, ids) };
   });
@@ -1964,6 +2045,8 @@ async function changeImpl(ctx: unknown, input: unknown, opts?: BookingOpts): Pro
   const db = unitDb(g);
   const b = await readBooking(db, g, v.bookingId);
   if (!b) return NF();
+  // TRIPS S1.2a2a ▸ การจองที่มีก้อนผู้ให้บริการ (= มีคำขอ) แก้/เลื่อนไม่ได้ทุกสถานะ: snapshot ใหม่ไม่มีก้อนทุน ⇒ ทุนหายเงียบ และผู้ให้บริการไม่รู้จำนวน/วันใหม่ · ก่อนกันซ้ำ/สถานะ (แถวที่อ่านแล้ว +0) ◂
+  if (isRec(b.policySnapshot) && b.policySnapshot.supplier !== undefined) return sellFail("STATE_CONFLICT", { reason: "SUPPLIER_CHANGE_NOT_READY" });
   // TRIPS A1.5a3 ▸ การจองเอเจนซี่แก้/เลื่อนผ่านทางนี้ไม่ได้ (คิดราคาแบบการจองตรง) ◂
   if ((await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripBooking" WHERE "id" = ${b.id} AND "tenantId" = ${g.tenantId} AND ("agentAccountId" IS NOT NULL OR "collectMode" = 'AGENT')`).length) return sellFail("FORBIDDEN", { reason: "AGENCY_NOT_ENABLED" });
   // TRIPS A1.8a ▸ การจองผ่านลิงก์เลื่อน/เปลี่ยนจำนวนไม่ได้ (L3 · OQ153 — คิดราคาใหม่จะทิ้งคอมฯ/ส่วนลด) · ย้ายรอบตอนร้านยกเลิกรอบไม่กัน ◂

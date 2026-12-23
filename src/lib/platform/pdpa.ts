@@ -36,11 +36,14 @@ const DAY_MS = 86_400_000;
 //   (purge ร้านยังลบตามปกติ · ลบบัญชี = deleteUserTraces) · CalLink/CalExternalEvent เป็นแกน global อยู่แล้ว (ไม่ถูกวน) ◂
 export const PERSONAL_MODELS: readonly string[] = ["CalItem", "CalPref", "CalRoomCard", "CalTravelRule", "CalTravelDismissal"];
 
+// TRIPS S1.2a2a ▸ คอลัมน์ที่ไม่ออกในไฟล์ส่งออก (แถวยังอยู่ครบ): แฮชของลิงก์ตอบคำขอ = ความลับของระบบ ไม่ใช่ข้อมูลของร้าน (ลิงก์ของตารางอื่น = OQ291) ◂
+const EXPORT_OMIT: Readonly<Record<string, Readonly<Record<string, true>>>> = { TripSupplierRequest: { responseTokenHash: true } };
+
 export async function exportTenantData(tenantId: string): Promise<string> {
   const data: Record<string, unknown[]> = {};
   for (const model of tenantScopedModels().filter((m) => !PERSONAL_MODELS.includes(m))) {
     try {
-      const rows = await client[clientKey(model)].findMany({ where: { tenantId } });
+      const rows = await client[clientKey(model)].findMany({ where: { tenantId }, ...(EXPORT_OMIT[model] ? { omit: EXPORT_OMIT[model] } : {}) });
       if (rows.length > 0) data[model] = rows; // เก็บเฉพาะตารางที่มีข้อมูลจริง (export กระชับ)
     } catch {
       // ตารางที่ query ไม่ได้ (เช่นยังไม่ migrate) → ข้าม ไม่ให้ทั้ง export ล้ม

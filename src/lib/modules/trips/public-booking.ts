@@ -204,13 +204,20 @@ export async function findBookBasket(ref: { tenantId: string; unitIds: string[] 
   };
 }
 
-/** การจองจาก sha256(token การจอง) ของร้านนี้ (หน่วย TRIPS ที่ resolve แล้ว) + เวลาถือที่ยัง ACTIVE + จำนวนผู้เดินทางที่มีชื่อ/เซ็นแล้ว — ไม่พบ ⇒ null */
+/** การจองจาก sha256(token การจอง) ของร้านนี้ (หน่วย TRIPS ที่ resolve แล้ว) + เวลาถือที่ยัง ACTIVE + จำนวนผู้เดินทางที่มีชื่อ/เซ็นแล้ว — ไม่พบ ⇒ null
+ *  TRIPS S1.2a2a ▸ 🔴 ก้อนนี้ข้ามไป platform (หน้าลูกค้า): ทุนผู้ให้บริการ (`supplier` + `lines[].costSatang`) ตัดตั้งแต่ SQL · แถวไม่มี `supplier` = นิพจน์เดิม ไบต์เท่าเดิม ◂ */
 export async function findBookReservation(ref: { tenantId: string; unitIds: string[] }, tokenHash: string): Promise<BookReservationRow | null> {
   if (!/^[0-9a-f]{64}$/.test(tokenHash) || !ref.unitIds.length) return null;
   const { tenantId } = ref;
   const db = dbOf(tenantId, ref.unitIds[0] ?? "");
   const rows = await db.$queryRaw<{ id: string; unitId: string; code: string; status: string; departureId: string; paidSatang: number; collectMode: string; policySnapshot: unknown }[]>`
-    SELECT "id", "unitId", "code", "status", "departureId", "paidSatang", "collectMode", "policySnapshot" - 'booker' AS "policySnapshot" FROM "TripBooking"
+    SELECT "id", "unitId", "code", "status", "departureId", "paidSatang", "collectMode",
+      CASE WHEN "policySnapshot"->'supplier' IS NULL THEN "policySnapshot" - 'booker'
+        ELSE jsonb_set("policySnapshot" - 'booker' - 'supplier', '{lines}', COALESCE((
+          SELECT jsonb_agg(CASE WHEN jsonb_typeof(x.l) = 'object' THEN x.l - 'costSatang' ELSE x.l END ORDER BY x.n)
+          FROM jsonb_array_elements(CASE WHEN jsonb_typeof("policySnapshot"->'lines') = 'array' THEN "policySnapshot"->'lines' ELSE '[]'::jsonb END) WITH ORDINALITY AS x(l, n)), '[]'::jsonb))
+      END AS "policySnapshot"
+    FROM "TripBooking"
     WHERE "publicTokenHash" = ${tokenHash} AND "tenantId" = ${tenantId} AND "unitId" = ANY(${ref.unitIds}::text[]) LIMIT 1`;
   const b = rows[0];
   if (!b) return null;
