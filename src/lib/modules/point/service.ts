@@ -564,6 +564,12 @@ export type PointLedgerFilter = {
   /** ค้นชื่อ/รหัสสมาชิก/เบอร์ */
   q?: string;
   take?: number;
+  /** ข้ามกี่แถว (แบ่งหน้าของ REST) — หน้าเว็บไม่ส่ง */
+  skip?: number;
+  /** จำกัดเฉพาะแถวที่เกิดในสาขาเหล่านี้ (พนักงานที่ถูกจำกัดสาขา) — ใช้ร่วมกับ `unitId` แบบ AND */
+  unitIds?: string[];
+  /** ขอบเขตลูกค้าที่ผู้ดูค้นเจอได้ — ใช้กับ `q` เท่านั้น (ไม่ให้ค้นเจอลูกค้าที่ตนไม่มีสิทธิ์เห็น) */
+  customerScope?: Prisma.CustomerWhereInput;
 };
 
 export type PointLedgerRow = {
@@ -603,6 +609,7 @@ export async function listPointLedgerForMemberSystem(
         tenantId,
         memberSystemId,
         OR: [{ name: { contains: q, mode: "insensitive" } }, { memberCode: { contains: q, mode: "insensitive" } }, { phone: { contains: q } }],
+        ...(filter.customerScope ? { AND: [filter.customerScope] } : {}),
       },
       select: { id: true },
       take: 500,
@@ -616,13 +623,15 @@ export async function listPointLedgerForMemberSystem(
     systemId: { in: pointSystemIds },
     ...(filter.type ? { type: filter.type } : {}),
     ...(filter.unitId ? { unitId: filter.unitId } : {}),
+    ...(filter.unitIds ? { AND: [{ unitId: { in: filter.unitIds } }] } : {}),
     ...(customerIds ? { customerId: { in: customerIds } } : {}),
     ...(filter.from || filter.to ? { createdAt: { ...(filter.from ? { gte: filter.from } : {}), ...(filter.to ? { lte: filter.to } : {}) } } : {}),
   };
 
   const take = Math.min(Math.max(filter.take ?? 50, 1), 200);
   const [rows, total] = await Promise.all([
-    prisma.pointLedger.findMany({ where, orderBy: { createdAt: "desc" }, take }),
+    // `id` ตัดสินเมื่อเวลาเท่ากัน — ไม่งั้นแบ่งหน้าแล้วแถวซ้ำ/หายได้
+    prisma.pointLedger.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take, ...(filter.skip ? { skip: filter.skip } : {}) }),
     prisma.pointLedger.count({ where }),
   ]);
   if (rows.length === 0) return { rows: [], total };

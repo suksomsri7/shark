@@ -81,6 +81,22 @@ const summary = defineMemberOp({
   },
 });
 
+// ชั้น 2 (M3) — เขียนแค่แคชสรุปของเดือน · ใช้เครดิต AI ของร้านทุกครั้งที่เรียก
+const summaryRefresh = defineMemberOp({
+  id: "reviews.summary.refresh",
+  method: "POST",
+  path: "/reviews/summary/refresh",
+  kind: "write",
+  action: "member.review.reply",
+  rate: "report",
+  summary: "Write this month's review summary again now instead of waiting for tomorrow's cache. Spends the shop's AI credit on every call.",
+  label: "สรุปรีวิวใหม่",
+  test: "M20.1-S6.5",
+  async handler({ actor }) {
+    return jsonSafe(await reviews.summarize(memberCtxOf(actor), memberActorOf(actor), {}, { force: true }));
+  },
+});
+
 const stats = defineMemberOp({
   id: "reviews.stats",
   method: "GET",
@@ -210,6 +226,38 @@ const hide = defineMemberOp({
   },
 });
 
+// ชั้น 2 (M3) — คู่ย้อนของ reviews.hide
+const unhide = defineMemberOp({
+  id: "reviews.unhide",
+  method: "POST",
+  path: "/reviews/{id}/unhide",
+  kind: "write",
+  action: "member.review.reply",
+  summary: "Show a hidden review again. It goes back to the state it had (replied, escalated or new) and counts in the averages. A review that is not hidden is left as it is.",
+  label: "เลิกซ่อนรีวิว",
+  test: "M20.1-S6.2",
+  async handler({ actor, params }) {
+    return jsonSafe(await reviews.unhide(memberCtxOf(actor), memberActorOf(actor), params.id ?? ""));
+  },
+});
+
+// ชั้น 1 (M3) — คืนร่างอย่างเดียว ไม่บันทึก ไม่ส่ง (ส่งจริง = reviews.reply) · ใช้เครดิต AI ของร้าน
+const draftReply = defineMemberOp({
+  id: "reviews.draftReply",
+  method: "POST",
+  path: "/reviews/{id}/draft-reply",
+  kind: "read",
+  action: "member.review.reply",
+  rate: "report",
+  summary:
+    "Draft a polite Thai reply from the shop's template and the review text. Nothing is saved or sent: edit the text, then use POST /reviews/{id}/reply. `ai` is false when the shop has no AI credit and the template came back as is. POST because every call spends AI credit.",
+  label: "ร่างคำตอบรีวิวด้วย AI",
+  test: "M20.1-S6.1",
+  async handler({ actor, params }) {
+    return jsonSafe(await reviews.draftReply(memberCtxOf(actor), memberActorOf(actor), params.id ?? ""));
+  },
+});
+
 const escalate = defineMemberOp({
   id: "reviews.escalate",
   method: "POST",
@@ -227,4 +275,4 @@ const escalate = defineMemberOp({
   },
 });
 
-export const REVIEWS_OPS: ApiOp[] = [list, summary, stats, settingsGet, settingsSet, get, request, reply, hide, escalate];
+export const REVIEWS_OPS: ApiOp[] = [list, summary, summaryRefresh, stats, settingsGet, settingsSet, get, request, draftReply, reply, hide, unhide, escalate];

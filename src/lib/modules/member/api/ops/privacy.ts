@@ -166,6 +166,23 @@ const sensitiveSet = defineMemberOp({
   },
 });
 
+// ชั้น 4 (M3) — เปลี่ยนว่าใครเห็นข้อมูลอ่อนไหว (PDPA)
+const sensitiveReset = defineMemberOp({
+  id: "privacy.sensitive.reset",
+  method: "DELETE",
+  path: "/privacy/sensitive/{id}",
+  kind: "danger",
+  action: "member.privacy.manage",
+  summary:
+    "Remove the shop's own policy from one sensitive section or field, so the default applies again: owner and managers only, every view logged. `id` is the policy id from GET /privacy/sensitive. This can widen who sees the data, so check the current policy first.",
+  label: "คืนนโยบายข้อมูลอ่อนไหวเป็นค่าปริยาย",
+  input: z.object({ reason: z.string().trim().min(5).max(200).describe("Why. Stored in the audit log.") }).strict(),
+  test: "M20.1-S8.2",
+  async handler({ actor, params }) {
+    return jsonSafe(await privacy.deleteSensitivePolicy(memberCtxOf(actor), memberActorOf(actor), requiredId(params.id)));
+  },
+});
+
 const hrPositions = defineMemberOp({
   id: "privacy.hrPositions",
   method: "GET",
@@ -261,6 +278,29 @@ const eraseOne = defineMemberOp({
   },
 });
 
+// ชั้น 4 (M3) — งานประจำจะลบข้อมูลลูกค้าถาวรตามค่านี้ (PDPA)
+const autoEraseSet = defineMemberOp({
+  id: "privacy.autoErase.set",
+  method: "PUT",
+  path: "/privacy/auto-erase",
+  kind: "danger",
+  action: "member.privacy.manage",
+  summary:
+    "Set after how many years without activity a member's personal data is erased automatically. 0 switches it off. Lowering the number can make many members due for erasure on the next run, and erasure cannot be undone.",
+  label: "ตั้งจำนวนปีก่อนลบข้อมูลลูกค้าที่ไม่เคลื่อนไหว",
+  input: z
+    .object({
+      // 🔴 ไม่ใช้ z.coerce: `null`/"" จะกลายเป็น 0 = ปิดการลบอัตโนมัติเงียบ ๆ
+      years: z.number().int().min(0).max(20).describe("Whole years, 0-20. 0 = never erase automatically."),
+      reason: z.string().trim().min(5).max(200).describe("Why. Stored in the audit log."),
+    })
+    .strict(),
+  test: "M20.1-S8.4",
+  async handler({ actor, input }) {
+    return jsonSafe(await privacy.setAutoEraseYears(memberCtxOf(actor), memberActorOf(actor), input.years));
+  },
+});
+
 export const PRIVACY_OPS: ApiOp[] = [
   consentsGet,
   consentsSet,
@@ -269,9 +309,11 @@ export const PRIVACY_OPS: ApiOp[] = [
   policiesPublish,
   sensitiveList,
   sensitiveSet,
+  sensitiveReset,
   hrPositions,
   accessLog,
   requestsList,
   exportOne,
   eraseOne,
+  autoEraseSet,
 ];

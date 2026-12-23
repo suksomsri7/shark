@@ -1,7 +1,7 @@
 # Lekaa Member API
 
 Machine readable contract: `/api/v1/member/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 213 operations.
+Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 229 operations.
 Generated from the operation registry by `scripts/gen-member-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -130,7 +130,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 98 of the 213 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 104 of the 229 operations.
 
 #### `apikeys.list`
 
@@ -250,6 +250,19 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/fields/layout" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `fields.templates.preview`
+
+**GET /fields/templates/{key}/preview** - What an industry template would add before you apply it: sections, fields, tiers, stamp cards and journeys, each marked as already there or new. An unknown key answers with the list of valid keys. · scope: `member.settings.manage` · read
+
+Path parameters: `key` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/member/fields/templates/WELCOME/preview" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `giftcards.balance`
 
 **GET /giftcards/{number}/balance** - What is left on a card, when it expires and whether it is usable. No PIN needed; a card of another shop answers 404. · scope: `member.customer.read` · read · AI tool: `member_giftcard_balance`
@@ -342,6 +355,23 @@ No query parameters.
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/member/journeys/123" \
   -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `journeys.dryRun`
+
+**POST /journeys/dry-run** - Count who would enter a journey over the last days, per step, without sending or saving anything. Send `journeyId` for a saved journey or `journey` for a draft, not both. · scope: `member.promo.manage` · read
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `journeyId` | string | no | min length 1 · max length 40 |
+| `journey` | object | no | - |
+| `days` | integer | no | Window in days (default 30). · min 1 · max 365 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/journeys/dry-run" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 #### `journeys.presets`
@@ -736,6 +766,19 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/import/123" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `members.joinLink`
+
+**GET /members/join-link** - The shop's own signup link with its QR code as a PNG data URL, to show a customer at the counter. For a link with its own statistics use POST /sources/links. · scope: `member.customer.read` · read
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `src` | string | no | Acquisition code to carry in the link. · max length 60 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/member/members/join-link" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `members.search`
 
 **GET /members/search** - Quick lookup by name, member code, phone or email. Use it to turn something a person typed into a member id. · scope: `member.customer.read` · read · AI tool: `member_search`
@@ -747,6 +790,17 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/import/123" \
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/member/members/search?q=somchai" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `members.views.list`
+
+**GET /members/views** - Saved views of the member list the caller may use: their own private ones and the team ones. Pass an id as `viewId` to GET /members. `teams` lists the teams a team view can be limited to (managers only). · scope: `member.customer.read` · read
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/member/members/views" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -817,6 +871,25 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/ping" \
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/member/points/expiring" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `points.ledger.shop`
+
+**GET /points/ledger** - Point movements of the whole shop, newest first, with the member's name, code and masked phone. Staff limited to some branches only get the movements of those branches; `customer` is null for a member they may not see. · scope: `member.point.read` · read
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `type` | enum("EARN", "BURN", "ADJUST", "REVERSE", "EXPIRE", "TRANSFER") | no | - |
+| `unitId` | string | no | Branch the movement happened at. · max length 40 |
+| `from` | any | no | Only movements at or after this ISO-8601 instant. |
+| `to` | any | no | Only movements at or before this ISO-8601 instant. |
+| `q` | string | no | Member name, member code or phone. · max length 120 |
+| `page` | integer | no | 1 based page number. Default 1. · min 1 · max 10000 |
+| `take` | integer | no | Rows per page, 1-200. Default 50. · min 1 · max 200 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/member/points/ledger" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -1094,6 +1167,19 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/member/reports/tiers" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `reviews.draftReply`
+
+**POST /reviews/{id}/draft-reply** - Draft a polite Thai reply from the shop's template and the review text. Nothing is saved or sent: edit the text, then use POST /reviews/{id}/reply. `ai` is false when the shop has no AI credit and the template came back as is. POST because every call spends AI credit. · scope: `member.review.reply` · read
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/reviews/123/draft-reply" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -1448,7 +1534,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 107 of the 213 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 114 of the 229 operations.
 
 #### `apikeys.create`
 
@@ -1682,6 +1768,20 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/fields/123/choices/replace" 
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"from":"OPEN_WATER","to":"OWD"}'
+```
+
+#### `fields.restore`
+
+**POST /fields/{id}/restore** - Bring an archived field back to forms and lists with the values it had. Find archived ids with GET /fields/layout?includeArchived=true. The shop's field limit applies. · scope: `member.settings.manage` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/fields/123/restore" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
 ```
 
 #### `fields.update`
@@ -2054,6 +2154,20 @@ Path parameters: `tenantSlug` (required).
 curl -sS -X POST "https://shark.in.th/api/v1/member/join/my-shop/verify" \
   -H "Content-Type: application/json" \
   -d '{"otpId":"example otpId","code":"example code"}'
+```
+
+#### `journeys.duplicate`
+
+**POST /journeys/{id}/duplicate** - Copy a journey with its trigger, conditions and steps. The copy is always switched off, so nothing is sent until somebody turns it on. · scope: `member.promo.manage` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/journeys/123/duplicate" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
 ```
 
 #### `journeys.toggle`
@@ -2594,6 +2708,59 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/resolve" \
   -d '{"channel":"LINE","externalId":"Uxxxxxxxxxxxxxxxx"}'
 ```
 
+#### `members.bulkSetTags`
+
+**POST /members/tags** - Add and remove tags on up to 200 members in one call. Ids the caller cannot see (another shop, another branch, unknown) are left untouched and only counted in `skipped`. · scope: `member.customer.update` · write
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `customerIds` | array of string | yes | Member ids, up to 200 per call. · max 200 items |
+| `add` | array of string | no | max 30 items |
+| `remove` | array of string | no | max 30 items |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/members/tags" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"customerIds":[]}'
+```
+
+#### `members.views.delete`
+
+**DELETE /members/views/{id}** - Delete a saved view. Only the person who saved it or the shop owner may; members themselves are not touched. · scope: `member.customer.read` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/member/members/views/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `members.views.create`
+
+**POST /members/views** - Save a set of member list filters, columns and sort under a name. `PRIVATE` is only for the caller; `TEAM` is shared and needs a manager. A view saved by an API key belongs to the person who created the key. · scope: `member.customer.read` · write
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | yes | min length 1 · max length 80 |
+| `scope` | enum("PRIVATE", "TEAM") | no | Default PRIVATE. |
+| `teamId` | string or null | no | TEAM only: limit the view to one team. Leave out for the whole shop. · max length 40 |
+| `filters` | object | no | Same filters as GET /members. |
+| `columns` | array of string | no | max 50 items |
+| `sort` | enum("-lastActivityAt", "name", "-spent12m", "-points", "memberCode", "-createdAt") | no | - |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/members/views" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"สมชาย ใจดี"}'
+```
+
 #### `members.create`
 
 **POST /members** - Register a member. A phone or email that already belongs to somebody in this system returns that person instead of creating a second record (`created: false` plus their card). · scope: `member.customer.create` · write · AI tool: `member_register`
@@ -2936,6 +3103,20 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/reviews/123/reply" \
   -d '{"body":"example body"}'
 ```
 
+#### `reviews.unhide`
+
+**POST /reviews/{id}/unhide** - Show a hidden review again. It goes back to the state it had (replied, escalated or new) and counts in the averages. A review that is not hidden is left as it is. · scope: `member.review.reply` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/reviews/123/unhide" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
 #### `reviews.settings.set`
 
 **PUT /reviews/settings** - Change review settings. Send only what you want to move. · scope: `member.settings.manage` · write · AI tool: `review_settings_set`
@@ -2956,6 +3137,18 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/reviews/settings" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{}'
+```
+
+#### `reviews.summary.refresh`
+
+**POST /reviews/summary/refresh** - Write this month's review summary again now instead of waiting for tomorrow's cache. Spends the shop's AI credit on every call. · scope: `member.review.reply` · write
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/reviews/summary/refresh" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
 ```
 
 #### `rewards.toggle`
@@ -3623,7 +3816,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Danger operations
 
-Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 213 operations.
+Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 11 of the 229 operations.
 
 #### `apikeys.revoke`
 
@@ -3743,6 +3936,62 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/tier" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"tierDefId":"tier_123","reason":"reason for the audit log","confirm":true}'
+```
+
+#### `points.rules.delete`
+
+**DELETE /points/rules/{id}** - Delete an earn rule for good. Points already given stay; only future sales change. To pause a rule, use points.rules.toggle instead. · scope: `member.settings.manage` · danger
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | yes | Why this is being done, at least 5 characters. Stored in the audit log. · min length 5 · max length 300 |
+| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/member/points/rules/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"reason for the audit log","confirm":true}'
+```
+
+#### `privacy.autoErase.set`
+
+**PUT /privacy/auto-erase** - Set after how many years without activity a member's personal data is erased automatically. 0 switches it off. Lowering the number can make many members due for erasure on the next run, and erasure cannot be undone. · scope: `member.privacy.manage` · danger
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `years` | integer | yes | Whole years, 0-20. 0 = never erase automatically. · min 0 · max 20 |
+| `reason` | string | yes | Why. Stored in the audit log. · min length 5 · max length 200 |
+| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/member/privacy/auto-erase" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"years":0,"reason":"reason for the audit log","confirm":true}'
+```
+
+#### `privacy.sensitive.reset`
+
+**DELETE /privacy/sensitive/{id}** - Remove the shop's own policy from one sensitive section or field, so the default applies again: owner and managers only, every view logged. `id` is the policy id from GET /privacy/sensitive. This can widen who sees the data, so check the current policy first. · scope: `member.privacy.manage` · danger
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | yes | Why. Stored in the audit log. · min length 5 · max length 200 |
+| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/member/privacy/sensitive/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"reason for the audit log","confirm":true}'
 ```
 
 #### `segments.delete`

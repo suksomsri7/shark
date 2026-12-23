@@ -190,6 +190,69 @@ const toggle = defineMemberOp({
   },
 });
 
+// ชั้น 2 (M3) — สำเนาปิดไว้เสมอ ไม่มีข้อความถึงลูกค้าจนกว่าจะเปิด
+const duplicate = defineMemberOp({
+  id: "journeys.duplicate",
+  method: "POST",
+  path: "/journeys/{id}/duplicate",
+  kind: "write",
+  action: "member.promo.manage",
+  summary: "Copy a journey with its trigger, conditions and steps. The copy is always switched off, so nothing is sent until somebody turns it on.",
+  label: "ทำสำเนา journey",
+  test: "M20.1-S5.1",
+  async handler({ actor, params }) {
+    return jsonSafe(await journeys.duplicateJourney(memberCtxOf(actor), memberActorOf(actor), params.id ?? ""));
+  },
+});
+
+// ชั้น 1 (M3) — ไม่เขียนอะไรเลย · POST เพราะร่าง journey ซ้อนลึก
+const dryRun = defineMemberOp({
+  id: "journeys.dryRun",
+  method: "POST",
+  path: "/journeys/dry-run",
+  kind: "read",
+  action: "member.promo.manage",
+  rate: "report",
+  summary:
+    "Count who would enter a journey over the last days, per step, without sending or saving anything. Send `journeyId` for a saved journey or `journey` for a draft, not both.",
+  label: "ทดลองรัน journey",
+  input: z
+    .object({
+      journeyId: z.string().trim().min(1).max(40).optional(),
+      journey: z
+        .object({
+          name: z.string().trim().min(1).max(120).optional(),
+          trigger: triggerSchema,
+          conditions: z.unknown().optional().describe("Segment definition (same shape as POST /segments/count). Omit for every member."),
+          actions: z.array(actionSchema).max(20),
+          holdoutPct: z.coerce.number().int().min(0).max(50).optional(),
+          reentryDays: z.coerce.number().int().min(1).max(3650).nullish(),
+        })
+        .strict()
+        .optional(),
+      days: z.coerce.number().int().min(1).max(365).optional().describe("Window in days (default 30)."),
+    })
+    .strict()
+    .refine((v) => (v.journeyId === undefined) !== (v.journey === undefined), { message: "ส่ง journeyId หรือ journey อย่างใดอย่างหนึ่ง", path: ["journeyId"] }),
+  test: "M20.1-S5.3",
+  async handler({ actor, input }) {
+    const ctx = memberCtxOf(actor);
+    const who = memberActorOf(actor);
+    if (input.journey) {
+      const d = input.journey;
+      return jsonSafe(
+        await journeys.dryRunDraft(
+          ctx,
+          who,
+          { name: d.name ?? "ร่าง journey", trigger: d.trigger, conditions: d.conditions ?? { groups: [] }, actions: d.actions, holdoutPct: d.holdoutPct ?? 0, reentryDays: d.reentryDays ?? null, enabled: false },
+          { days: input.days },
+        ),
+      );
+    }
+    return jsonSafe(await journeys.dryRun(ctx, who, input.journeyId ?? "", { days: input.days }));
+  },
+});
+
 const stats = defineMemberOp({
   id: "journeys.stats",
   method: "GET",
@@ -225,4 +288,4 @@ const runs = defineMemberOp({
   },
 });
 
-export const JOURNEYS_OPS: ApiOp[] = [list, presets, get, create, update, toggle, stats, runs];
+export const JOURNEYS_OPS: ApiOp[] = [list, presets, get, create, update, toggle, duplicate, dryRun, stats, runs];

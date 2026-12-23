@@ -11,6 +11,10 @@
 
 import { z } from "zod";
 import * as point from "@/lib/modules/point";
+import { ApiError } from "@/lib/api/respond";
+import { isUnitScoped } from "../../access";
+import { actorScopeWhere } from "../../list";
+import { briefFor } from "../../profile";
 import { quoteApply } from "../../wallet";
 import { memberActorOf, memberCtxOf } from "../actor";
 import { loyaltyCtx, pointCtx } from "../loyalty";
@@ -85,6 +89,62 @@ const ledger = defineMemberOp({
     const ctx = memberCtxOf(actor);
     const items = await point.listCustomerLedger(ctx.tenantId, ctx.systemId, idOf(params.id), input.take ?? 200);
     return jsonSafe({ items, total: items.length });
+  },
+});
+
+/**
+ * สมุดแต้มทั้งร้าน (P6/A026) — บริการตัวเดียวกับหน้า `/member/points` + 2 ด่านที่หน้าเว็บยังไม่มี:
+ * 🔴 พนักงานที่ถูกจำกัดสาขาเห็นเฉพาะแถวที่เกิดในสาขาตน (แถวที่ไม่ระบุสาขา = ไม่เห็น) · ขอสาขาอื่น = ว่าง
+ * 🔴 ตัวตนลูกค้ามาจาก `briefFor` (ขอบเขตสาขา + ปิดเบอร์) — ลูกค้านอกขอบเขต = `customer: null` ไม่มีแม้ id
+ *    และคำค้น `q` ไม่เจอเขา (ไม่งั้นค้นแล้วนับแถวก็รู้ว่ามีคนนี้)
+ */
+const ledgerShop = defineMemberOp({
+  id: "points.ledger.shop",
+  method: "GET",
+  path: "/points/ledger",
+  kind: "read",
+  action: "member.point.read",
+  rate: "report",
+  summary:
+    "Point movements of the whole shop, newest first, with the member's name, code and masked phone. Staff limited to some branches only get the movements of those branches; `customer` is null for a member they may not see.",
+  label: "สมุดแต้มทั้งร้าน",
+  input: z
+    .object({
+      type: z.enum(["EARN", "BURN", "ADJUST", "REVERSE", "EXPIRE", "TRANSFER"]).optional(),
+      unitId: z.string().trim().max(40).optional().describe("Branch the movement happened at."),
+      from: z.coerce.date().optional().describe("Only movements at or after this ISO-8601 instant."),
+      to: z.coerce.date().optional().describe("Only movements at or before this ISO-8601 instant."),
+      q: z.string().trim().max(120).optional().describe("Member name, member code or phone."),
+      page: z.coerce.number().int().min(1).max(10_000).optional().describe("1 based page number. Default 1."),
+      take: z.coerce.number().int().min(1).max(200).optional().describe("Rows per page, 1-200. Default 50."),
+    })
+    .strict(),
+  test: "M20.1-S9.1",
+  async handler({ actor, input }) {
+    const ctx = memberCtxOf(actor);
+    const who = memberActorOf(actor);
+    const take = input.take ?? 50;
+    const page = input.page ?? 1;
+    const res = await point.listPointLedgerForMemberSystem(ctx.tenantId, ctx.systemId, {
+      ...input,
+      take,
+      skip: (page - 1) * take,
+      ...(isUnitScoped(who) ? { unitIds: who.unitAccess, customerScope: actorScopeWhere(who) ?? undefined } : {}),
+    });
+    const briefs = new Map((await briefFor(ctx, who, res.rows.map((r) => r.customerId))).map((b) => [b.id, b]));
+    const items = res.rows.map((r) => {
+      const b = briefs.get(r.customerId);
+      return {
+        id: r.id,
+        type: r.type,
+        delta: r.delta,
+        reason: r.reason,
+        unitId: r.unitId,
+        createdAt: r.createdAt,
+        customer: b ? { id: b.id, name: b.name, memberCode: b.memberCode, phoneMasked: b.phoneMasked } : null,
+      };
+    });
+    return jsonSafe({ items, total: res.total, page, take });
   },
 });
 
@@ -376,6 +436,26 @@ const rulesToggle = defineMemberOp({
   },
 });
 
+// ชั้น 4 (M3) — ลบแล้วย้อนไม่ได้ (หยุดใช้ชั่วคราว = points.rules.toggle)
+const rulesDelete = defineMemberOp({
+  id: "points.rules.delete",
+  method: "DELETE",
+  path: "/points/rules/{id}",
+  kind: "danger",
+  action: "member.settings.manage",
+  summary: "Delete an earn rule for good. Points already given stay; only future sales change. To pause a rule, use points.rules.toggle instead.",
+  label: "ลบกฎการได้แต้ม",
+  input: z.object({ reason: z.string().trim().min(5).max(300) }).strict(),
+  test: "M20.1-S4.1",
+  async handler({ actor, params }) {
+    const b = await loyaltyCtx(actor);
+    const res = await point.deleteRule(pointCtx(b), memberActorOf(actor), idOf(params.id));
+    // บริการตอบ { deleted: false } เมื่อไม่มีกฎนี้ในระบบแต้มของร้าน — REST ต้องพูดว่า "ไม่พบ" (กฎของร้านอื่นตอบเหมือนกันเป๊ะ)
+    if (!res.deleted) throw new ApiError(404, "not_found", "ไม่พบกฎแต้มข้อนี้ — อาจถูกลบไปแล้ว", "The point rule was not found.");
+    return jsonSafe(res);
+  },
+});
+
 const settingsGet = defineMemberOp({
   id: "points.settings.get",
   method: "GET",
@@ -430,6 +510,7 @@ const settingsSet = defineMemberOp({
 export const POINTS_OPS: ApiOp[] = [
   balance,
   ledger,
+  ledgerShop,
   quoteEarn,
   quoteBurn,
   credit,
@@ -440,6 +521,7 @@ export const POINTS_OPS: ApiOp[] = [
   rulesList,
   rulesUpsert,
   rulesToggle,
+  rulesDelete,
   settingsGet,
   settingsSet,
 ];

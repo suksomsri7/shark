@@ -1,3 +1,5 @@
 # คำขอถึง session ฐาน / คำถามถึงเจ้าของ
 
 รูปแบบ: `- [ ] <วันที่> <session> → <ฐาน|เจ้าของ>: ต้องการอะไร · ทำไม · บล็อกงานไหน`
+- [ ] 23 ธ.ค. สมาชิก → ฐาน: เพิ่มชื่อเครื่องมือของคำสั่งใหม่ใบ M2a ใน `src/lib/ai/skills.ts` (ทะเบียนสมาชิกจะใส่ `tool` ให้ในวันเดียวกัน — ใส่ฝั่งเดียวก่อนไม่ได้ `assertSkillRegistryComplete` จะแดง) · `members_records`: `member_set_tags_many` `member_views` `member_view_save` `member_view_delete` `member_join_link` · `members_loyalty`: `member_points_ledger_shop` · `members_marketing`: `journey_duplicate` `journey_dry_run` · `members_setup`: `review_draft_reply` `review_unhide` `review_summary_refresh` `member_field_restore` `member_field_template_preview` (ตรวจเพดาน 25 เครื่องมือ/8,000 token ต่อหมวดด้วย) · ทำไม: `src/lib/ai/**` เป็นเขตของฐาน · บล็อก: คำสั่ง 13 ตัวนี้ยังใช้ผ่านเลขา/MCP ไม่ได้ (REST ใช้ได้แล้ว)
+- [ ] 23 ธ.ค. สมาชิก → ฐาน: กลไกประกาศชั้นความเสี่ยง (CONTRACT 8.6) สำหรับ `points.rules.delete` `privacy.sensitive.reset` `privacy.autoErase.set` = ชั้น 4 · รวมถึงผ่อนด่าน fitness F13.24 / ข้อสอบ AICM-S1.2 ที่ห้ามเครื่องมือแนว PDPA · ทำไม: CONTRACT ข้อ 3 ให้เปิดเป็นข้อเสนอชั้น 4 แต่ด่านเดิมห้าม · บล็อก: ใบ M3

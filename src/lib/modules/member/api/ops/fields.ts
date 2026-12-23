@@ -9,7 +9,9 @@ import { FIELD_TYPE_ORDER } from "../../field-types";
 import * as fields from "../../fields";
 import { replaceChoice } from "../../choices";
 import { TEMPLATES } from "../../templates";
+import { previewTemplate } from "../../templates-service";
 import { memberActorOf, memberCtxOf } from "../actor";
+import { as400 } from "../http-errors";
 import { jsonSafe } from "../serialize";
 import { defineMemberOp, type ApiOp } from "../op";
 
@@ -223,6 +225,21 @@ const fieldsArchive = defineMemberOp({
   },
 });
 
+// ชั้น 2 (M3) — คู่ย้อนของ fields.archive
+const fieldsRestore = defineMemberOp({
+  id: "fields.restore",
+  method: "POST",
+  path: "/fields/{id}/restore",
+  kind: "write",
+  action: "member.settings.manage",
+  summary: "Bring an archived field back to forms and lists with the values it had. Find archived ids with GET /fields/layout?includeArchived=true. The shop's field limit applies.",
+  label: "กู้คืนฟิลด์",
+  test: "M20.1-S7.1",
+  async handler({ actor, params }) {
+    return jsonSafe(await fields.restoreField(fieldCtx(actor), requiredId(params.id)));
+  },
+});
+
 const fieldsChoicesReplace = defineMemberOp({
   id: "fields.choices.replace",
   method: "POST",
@@ -241,6 +258,21 @@ const fieldsChoicesReplace = defineMemberOp({
   test: "M1.11-S1.2",
   async handler({ actor, params, input }) {
     return replaceChoice(fieldCtx(actor), memberActorOf(actor), requiredId(params.id), input);
+  },
+});
+
+// ชั้น 1 (M3)
+const templatesPreview = defineMemberOp({
+  id: "fields.templates.preview",
+  method: "GET",
+  path: "/fields/templates/{key}/preview",
+  kind: "read",
+  action: "member.settings.manage",
+  summary: "What an industry template would add before you apply it: sections, fields, tiers, stamp cards and journeys, each marked as already there or new. An unknown key answers with the list of valid keys.",
+  label: "ดูตัวอย่างเทมเพลตกิจการ",
+  test: "M20.1-S7.3",
+  async handler({ actor, params }) {
+    return jsonSafe(await as400(() => previewTemplate(fieldCtx(actor), requiredId(params.key)), "Unknown template key."));
   },
 });
 
@@ -280,6 +312,8 @@ export const FIELDS_OPS: ApiOp[] = [
   fieldsUpdate,
   fieldsReorder,
   fieldsArchive,
+  fieldsRestore,
   fieldsChoicesReplace,
+  templatesPreview,
   templatesApply,
 ];

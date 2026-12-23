@@ -5,10 +5,10 @@
 
 ## สรุป
 
-- คำสั่งทั้งหมด **213**
+- คำสั่งทั้งหมด **229**
 - เปิดเป็นเครื่องมือของตัวเอง **144** — อ่าน 71 · เขียน (ข้อเสนอ) 68 · ยืนยันสองชั้น 5
 - ใช้ผ่านเครื่องมืออื่น **5**
-- ไม่เปิด (มีเหตุผล) **64** — test 1 · dup_summary 1 · people_export 1 · layout 5 · policy_text 3 · access 3 · pdpa 4 · beacon 1 · customer_only 1 · document_flow 1 · checkout 4 · dup_voucher_issue 2 · giftcard_lane 6 · bulk_send 1 · dup_source_report 1 · dup_report_csv 1 · settings_blob 1 · credentials 3 · developer 6 · public_lane 4 · customer_lane 14
+- ไม่เปิด (มีเหตุผล) **80** — test 1 · dup_summary 1 · await_skill 13 · people_export 1 · layout 5 · policy_text 3 · access 3 · await_m3 3 · pdpa 4 · beacon 1 · customer_only 1 · document_flow 1 · checkout 4 · dup_voucher_issue 2 · giftcard_lane 6 · bulk_send 1 · dup_source_report 1 · dup_report_csv 1 · settings_blob 1 · credentials 3 · developer 6 · public_lane 4 · customer_lane 14
 - ยังไม่ตัดสิน **0**
 - สกิล: `members` 64 · `members_loyalty` 21 · `members_offers` 16 · `members_marketing` 19 · `members_setup` 19 · `members_records` 13
 
@@ -33,6 +33,8 @@
 - `dup_voucher_issue` — ออกโค้ดคูปองเฉพาะคนซ้ำกับ member_vouchers_issue (สิทธิ์เฉพาะคนผ่าน voucher ที่มีบันทึกเจ้าของ)
 - `layout` — จัดลำดับ/ลบหมวด/แทนตัวเลือกทั้งชุดบนหน้าจัดฟอร์ม (ลากวาง) — งานจัดหน้าจอที่ต้องเห็นผลทันที
 - `settings_blob` — ตั้งค่ารวมทั้งระบบในก้อนเดียว (ปนค่าบัตรกำนัลและรอบส่งรายงาน) — แต่ละเรื่องมีเครื่องมือของตัวเอง (review_settings_set · referral_program_set · notification_settings_set · member_point_settings_set)
+- `await_skill` — รอขึ้นทะเบียนชื่อเครื่องมือในสกิลของเลขา (src/lib/ai/skills.ts เป็นของกลาง — คำขออยู่ที่ ledger/native-plan/REQUESTS.md) · REST ใช้ได้แล้ว · ได้รายชื่อเมื่อไรใส่ tool แล้วลบออกจากรายการนี้
+- `await_m3` — รอ M3 (ชั้น 4: ลบ · สิทธิ์ · PDPA) — เปิดเป็นข้อเสนอที่คนมีสิทธิ์ยืนยันบนจอเมื่อกลไกประกาศชั้นความเสี่ยงของ session ฐานเสร็จ
 - `beacon` — ตัวนับการเปิดลิงก์สมัคร (หน้าสมัครเรียกเอง) — ไม่ใช่คำสั่งของคน
 - `giftcard_lane` — บัตรกำนัล (ขายแล้วถือเป็นเงินรับล่วงหน้า · ภาษีตอนขาย/ตอนใช้) — งานตัดยอด/เติม/โอน/ระงับบัตรทำที่หน้าจอหรือจุดขาย (มี PIN · เงินจริง) · ขาย/เช็กยอด + ตั้งค่าบัตร + การเลือกการคิด VAT ของบัตรที่ขายก่อนจด VAT มีเครื่องมือแล้ว (ข้อเสนอให้คนยืนยัน — เลนภาษีบัตรกำนัล TAXOPT2)
 - op ที่ขึ้นต้น `giftcards.` และยังไม่มี tool → `giftcard_lane`
@@ -55,6 +57,11 @@
 | `members.update` | PATCH `/members/{id}` | write | `member_update` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `members.setStatus` | PUT `/members/{id}/status` | write | `member_set_status` (members_records) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `members.setTags` | PUT `/members/{id}/tags` | write | `member_set_tags` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
+| `members.bulkSetTags` | POST `/members/tags` | write | ไม่เปิด · `await_skill` |
+| `members.views.list` | GET `/members/views` | read | ไม่เปิด · `await_skill` |
+| `members.views.create` | POST `/members/views` | write | ไม่เปิด · `await_skill` |
+| `members.views.delete` | DELETE `/members/views/{id}` | write | ไม่เปิด · `await_skill` |
+| `members.joinLink` | GET `/members/join-link` | read | ไม่เปิด · `await_skill` |
 | `members.setOwner` | PUT `/members/{id}/owner` | write | `member_set_owner` (members_records) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `members.duplicates.dismiss` | POST `/members/duplicates/{pairId}/dismiss` | write | `member_duplicate_dismiss` (members_records) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `members.identities.link` | POST `/members/{id}/identities` | write | `member_link_identity` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
@@ -73,7 +80,9 @@
 | `fields.update` | PATCH `/fields/{id}` | write | `member_field_update` (members_setup) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `fields.reorder` | PUT `/fields/order` | write | ไม่เปิด · `layout` |
 | `fields.archive` | POST `/fields/{id}/archive` | write | `member_field_archive` (members_setup) · เขียน — ข้อเสนอให้คนยืนยัน |
+| `fields.restore` | POST `/fields/{id}/restore` | write | ไม่เปิด · `await_skill` |
 | `fields.choices.replace` | POST `/fields/{id}/choices/replace` | write | ไม่เปิด · `layout` |
+| `fields.templates.preview` | GET `/fields/templates/{key}/preview` | read | ไม่เปิด · `await_skill` |
 | `fields.templates.apply` | POST `/fields/templates/{key}/apply` | write | `member_field_template_apply` (members_setup) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `consents.get` | GET `/members/{id}/consents` | read | `member_consents` (members_records) · อ่าน — ทำทันที |
 | `consents.set` | PUT `/members/{id}/consents` | write | `member_consent_set` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
@@ -82,11 +91,13 @@
 | `privacy.policies.publish` | POST `/privacy/policies/{version}/publish` | write | ไม่เปิด · `policy_text` |
 | `privacy.sensitive.list` | GET `/privacy/sensitive` | read | ไม่เปิด · `access` |
 | `privacy.sensitive.set` | PUT `/privacy/sensitive` | write | ไม่เปิด · `access` |
+| `privacy.sensitive.reset` | DELETE `/privacy/sensitive/{id}` | danger | ไม่เปิด · `await_m3` |
 | `privacy.hrPositions` | GET `/privacy/hr-positions` | read | ไม่เปิด · `access` |
 | `privacy.accessLog` | GET `/privacy/access-log` | read | ไม่เปิด · `pdpa` |
 | `privacy.requests.list` | GET `/privacy/requests` | read | ไม่เปิด · `pdpa` |
 | `privacy.export` | POST `/members/{id}/privacy/export` | write | ไม่เปิด · `pdpa` |
 | `privacy.erase` | POST `/members/{id}/privacy/erase` | danger | ไม่เปิด · `pdpa` |
+| `privacy.autoErase.set` | PUT `/privacy/auto-erase` | danger | ไม่เปิด · `await_m3` |
 | `sources.links.list` | GET `/sources/links` | read | `member_source_links` (members_setup) · อ่าน — ทำทันที |
 | `sources.links.create` | POST `/sources/links` | write | `member_source_link_create` (members_setup) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `sources.links.update` | PATCH `/sources/links/{id}` | write | `member_source_link_update` (members_setup) · เขียน — ข้อเสนอให้คนยืนยัน |
@@ -108,6 +119,7 @@
 | `tiers.reviewNow` | POST `/tiers/review` | write | `member_tier_review_now` (members_offers) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `points.balance` | GET `/members/{id}/points` | read | `member_points_balance` (members) · อ่าน — ทำทันที |
 | `points.ledger` | GET `/members/{id}/points/ledger` | read | `member_points_ledger` (members_loyalty) · อ่าน — ทำทันที |
+| `points.ledger.shop` | GET `/points/ledger` | read | ไม่เปิด · `await_skill` |
 | `points.quoteEarn` | POST `/points/quote-earn` | read | `member_points_quote_earn` (members_loyalty) · อ่าน — ทำทันที |
 | `points.quoteBurn` | POST `/points/quote-burn` | read | `member_points_quote_burn` (members_loyalty) · อ่าน — ทำทันที |
 | `points.credit` | POST `/members/{id}/points/credit` | write | `member_points_credit` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
@@ -118,6 +130,7 @@
 | `points.rules.list` | GET `/points/rules` | read | `member_point_rules` (members_loyalty) · อ่าน — ทำทันที |
 | `points.rules.upsert` | POST `/points/rules` | write | `member_point_rule_save` (members_loyalty) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `points.rules.toggle` | POST `/points/rules/{id}/toggle` | write | `member_point_rule_toggle` (members_loyalty) · เขียน — ข้อเสนอให้คนยืนยัน |
+| `points.rules.delete` | DELETE `/points/rules/{id}` | danger | ไม่เปิด · `await_m3` |
 | `points.settings.get` | GET `/points/settings` | read | `member_point_settings` (members_loyalty) · อ่าน — ทำทันที |
 | `points.settings.set` | PUT `/points/settings` | write | `member_point_settings_set` (members_loyalty) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `stamps.cards.list` | GET `/stamps/cards` | read | `member_stamp_cards` (members) · อ่าน — ทำทันที |
@@ -194,17 +207,22 @@
 | `journeys.create` | POST `/journeys` | write | `journey_create` (members_marketing) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `journeys.update` | PATCH `/journeys/{id}` | write | `journey_update` (members_marketing) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `journeys.toggle` | POST `/journeys/{id}/toggle` | write | `journey_toggle` (members_marketing) · ยืนยันสองชั้น |
+| `journeys.duplicate` | POST `/journeys/{id}/duplicate` | write | ไม่เปิด · `await_skill` |
+| `journeys.dryRun` | POST `/journeys/dry-run` | read | ไม่เปิด · `await_skill` |
 | `journeys.stats` | GET `/journeys/{id}/stats` | read | `journey_stats` (members) · อ่าน — ทำทันที |
 | `journeys.runs` | GET `/journeys/{id}/runs` | read | `journey_runs` (members_marketing) · อ่าน — ทำทันที |
 | `reviews.list` | GET `/reviews` | read | `review_list` (members) · อ่าน — ทำทันที |
 | `reviews.summary` | GET `/reviews/summary` | read | `review_summary` (members) · อ่าน — ทำทันที |
+| `reviews.summary.refresh` | POST `/reviews/summary/refresh` | write | ไม่เปิด · `await_skill` |
 | `reviews.stats` | GET `/reviews/stats` | read | `review_stats` (members) · อ่าน — ทำทันที |
 | `reviews.settings.get` | GET `/reviews/settings` | read | `review_settings` (members_setup) · อ่าน — ทำทันที |
 | `reviews.settings.set` | PUT `/reviews/settings` | write | `review_settings_set` (members_setup) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `reviews.get` | GET `/reviews/{id}` | read | `review_get` (members_setup) · อ่าน — ทำทันที |
 | `reviews.request` | POST `/members/{id}/reviews/request` | write | `review_request` (members_setup) · ยืนยันสองชั้น |
+| `reviews.draftReply` | POST `/reviews/{id}/draft-reply` | read | ไม่เปิด · `await_skill` |
 | `reviews.reply` | POST `/reviews/{id}/reply` | write | `review_reply` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `reviews.hide` | POST `/reviews/{id}/hide` | write | `review_hide` (members_setup) · เขียน — ข้อเสนอให้คนยืนยัน |
+| `reviews.unhide` | POST `/reviews/{id}/unhide` | write | ไม่เปิด · `await_skill` |
 | `reviews.escalate` | POST `/reviews/{id}/escalate` | write | `review_escalate` (members_setup) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `referrals.program.get` | GET `/referrals/program` | read | `referral_program` (members_marketing) · อ่าน — ทำทันที |
 | `referrals.program.set` | PUT `/referrals/program` | write | `referral_program_set` (members_marketing) · เขียน — ข้อเสนอให้คนยืนยัน |

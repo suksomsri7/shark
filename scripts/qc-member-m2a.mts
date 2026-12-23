@@ -45,7 +45,9 @@ const chk = (id: string, n: string, ok: unknown, a: unknown, s: Sev = "CRITICAL"
 const TAG = `m2a${Date.now().toString(36)}`;
 const cleanup: (() => Promise<unknown>)[] = [];
 let shopB = "";
-const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** เทียบเนื้อหาโดยไม่สนลำดับคีย์ (คำตอบที่ตอบซ้ำผ่าน jsonb ของฐาน ⇒ ลำดับคีย์เปลี่ยนได้) */
+const canon = (v: Any): Any => (Array.isArray(v) ? v.map(canon) : v && typeof v === "object" && !(v instanceof Date) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
+const eq = (a: unknown, b: unknown) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 
 const purgeTenant = async (tenantId: string) => {
   const rows: { table_name: string }[] = await prisma.$queryRaw`
@@ -122,7 +124,7 @@ try {
   const kAnon = await mkKey(T, SYS, "member-admin", null);
   const kOper = await mkKey(T, SYS, "member-operate", owner.user.id);
   const kRead = await mkKey(T, SYS, "member-read", owner.user.id);
-  const kB = await mkKey(shopB, sysB.MEMBER!, "member-admin", null);
+  const kB = await mkKey(shopB, sysB.MEMBER!, "member-admin", owner.user.id); // ผู้สร้างคนเดียวกับร้านนี้โดยตั้งใจ — ตัวกันข้ามร้านต้องเป็นร้าน/ระบบ ไม่ใช่ตัวคน
 
   let seq = 0;
   /** REST ในโปรเซส: ผ่าน dispatch ตัวจริง (คีย์ → scope → schema → กันซ้ำ → audit) */

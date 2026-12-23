@@ -7,12 +7,15 @@
 
 import { z } from "zod";
 import { csvRow } from "@/lib/core/csv";
-import { ApiError } from "@/lib/api/respond";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
+import type { ApiActor } from "@/lib/api/actor";
+import { apiRoleOf } from "../../access";
 import { listActivity } from "../../activity";
 import * as importer from "../../import";
 import { linkIdentityToMember } from "../../identities";
-import { exportMembers, listMembers, type ListMembersOptions, type MemberSort } from "../../list";
+import { bulkSetTags, exportMembers, listMembers, type ListMembersOptions, type MemberSort } from "../../list";
 import * as profile from "../../profile";
+import * as views from "../../views";
 import { memberActorOf, memberCtxOf } from "../actor";
 import { identityRow, jsonSafe } from "../serialize";
 import { defineMemberOp, type ApiOp } from "../op";
@@ -416,6 +419,141 @@ const membersSetTags = defineMemberOp({
   },
 });
 
+// ── native M2a: แท็กหลายคน · มุมมองที่บันทึก · ลิงก์สมัคร ─────────────────────
+
+// ชั้น 2 (M3) — คู่ย้อน = เรียกซ้ำโดยสลับ add/remove
+const membersBulkSetTags = defineMemberOp({
+  id: "members.bulkSetTags",
+  method: "POST",
+  path: "/members/tags",
+  kind: "write",
+  action: "member.customer.update",
+  summary:
+    "Add and remove tags on up to 200 members in one call. Ids the caller cannot see (another shop, another branch, unknown) are left untouched and only counted in `skipped`.",
+  label: "ตั้งแท็กสมาชิกหลายคน",
+  input: z
+    .object({
+      customerIds: z.array(z.string().trim().min(1).max(40)).min(1).max(200).describe("Member ids, up to 200 per call."),
+      add: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
+      remove: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
+    })
+    .strict()
+    .refine((v) => (v.add?.length ?? 0) + (v.remove?.length ?? 0) > 0, { message: "ต้องระบุแท็กที่จะเพิ่มหรือเอาออกอย่างน้อย 1 แท็ก", path: ["add"] }),
+  test: "M20.1-S2.1",
+  async handler({ actor, input }) {
+    return jsonSafe(await bulkSetTags(memberCtxOf(actor), memberActorOf(actor), input.customerIds, { add: input.add, remove: input.remove }));
+  },
+});
+
+/**
+ * ด่านของการเขียนมุมมอง: ปุ่มเว็บใช้แค่สิทธิ์เข้าโมดูล (`member.customer.read`) เพราะมุมมองเป็นของคนกดเอง
+ * 🔴 คีย์ API ชุดอ่านอย่างเดียวก็ถือ scope นั้น ⇒ ต้องกันแยก (แบบเดียวกับ `rewards.redeem`) ไม่งั้นคีย์อ่านเขียนข้อมูลได้
+ * 🔴 คีย์ที่ไม่รู้ผู้สร้าง ⇒ `ownerUserId` = null: มุมมองส่วนตัวที่ไม่มีใครเห็น และ `null === null` ทำให้ลบมุมมองไร้เจ้าของได้
+ */
+function requireViewWriter(actor: ApiActor): void {
+  if (apiRoleOf(memberActorOf(actor)) === "READONLY") {
+    throw nothingWritten(
+      new ApiError(403, "scope_missing", "คีย์ชุดอ่านอย่างเดียวบันทึกหรือลบมุมมองไม่ได้ — ใช้คีย์ชุดงานหน้าร้านหรือผู้ดูแล", "A read-only key cannot save or delete views. Use an operate or admin key."),
+    );
+  }
+  if (!actor.userId) {
+    throw nothingWritten(
+      new ApiError(403, "forbidden", "มุมมองต้องมีเจ้าของ แต่คีย์นี้ไม่มีข้อมูลผู้สร้าง — ออกคีย์ใหม่แล้วลองอีกครั้ง", "A saved view needs an owner, and this key does not record who created it. Issue a new key."),
+    );
+  }
+}
+
+const membersViewsList = defineMemberOp({
+  id: "members.views.list",
+  method: "GET",
+  path: "/members/views",
+  kind: "read",
+  action: "member.customer.read",
+  summary:
+    "Saved views of the member list the caller may use: their own private ones and the team ones. Pass an id as `viewId` to GET /members. `teams` lists the teams a team view can be limited to (managers only).",
+  label: "มุมมองที่บันทึกไว้",
+  test: "M20.1-S3.3",
+  async handler({ actor }) {
+    const ctx = memberCtxOf(actor);
+    const who = memberActorOf(actor);
+    const [rows, teams] = await Promise.all([views.listSavedViews(ctx, who), views.savedViewTeamOptions(ctx, who)]);
+    const teamIds = await views.savedViewTeamIds(ctx, who, rows.map((r) => r.id));
+    return jsonSafe({ items: rows.map((r) => ({ ...r, teamId: teamIds[r.id] ?? null })), total: rows.length, teams });
+  },
+});
+
+// ชั้น 2 (M3) — คู่ย้อน = members.views.delete
+const membersViewsCreate = defineMemberOp({
+  id: "members.views.create",
+  method: "POST",
+  path: "/members/views",
+  kind: "write",
+  action: "member.customer.read",
+  summary:
+    "Save a set of member list filters, columns and sort under a name. `PRIVATE` is only for the caller; `TEAM` is shared and needs a manager. A view saved by an API key belongs to the person who created the key.",
+  label: "บันทึกมุมมองรายชื่อสมาชิก",
+  input: z
+    .object({
+      name: z.string().trim().min(1).max(80),
+      scope: z.enum(["PRIVATE", "TEAM"]).optional().describe("Default PRIVATE."),
+      teamId: z.string().trim().max(40).nullish().describe("TEAM only: limit the view to one team. Leave out for the whole shop."),
+      filters: z
+        .object({
+          q: z.string().trim().max(120).optional(),
+          tier: z.string().trim().max(40).optional(),
+          unit: z.string().trim().max(40).optional(),
+          tag: z.string().trim().max(40).optional(),
+          source: z.enum(SOURCES).optional(),
+          status: z.enum(STATUSES).optional(),
+          f: z.record(z.string(), z.string()).optional().describe("Custom field filters keyed by field key."),
+        })
+        .strict()
+        .optional()
+        .describe("Same filters as GET /members."),
+      columns: z.array(z.string().trim().min(1).max(60)).max(50).optional(),
+      sort: z.enum(SORTS).optional(),
+    })
+    .strict(),
+  test: "M20.1-S3.1",
+  async handler({ actor, input }) {
+    requireViewWriter(actor);
+    const teamId = input.teamId || null;
+    const row = await views.createSavedView(memberCtxOf(actor), memberActorOf(actor), { ...input, teamId });
+    return jsonSafe({ ...row, teamId: row.scope === "TEAM" ? teamId : null });
+  },
+});
+
+// ชั้น 2 (M3) — ค่าตั้งจอของคนสั่งเอง ไม่ใช่ข้อมูลลูกค้า (ใบงานกำหนด) · คู่ย้อน = members.views.create ด้วยค่าเดิม
+const membersViewsDelete = defineMemberOp({
+  id: "members.views.delete",
+  method: "DELETE",
+  path: "/members/views/{id}",
+  kind: "write",
+  action: "member.customer.read",
+  summary: "Delete a saved view. Only the person who saved it or the shop owner may; members themselves are not touched.",
+  label: "ลบมุมมองรายชื่อสมาชิก",
+  test: "M20.1-S3.5",
+  async handler({ actor, params }) {
+    requireViewWriter(actor);
+    return views.deleteSavedView(memberCtxOf(actor), memberActorOf(actor), idParam(params.id, "มุมมอง"));
+  },
+});
+
+const membersJoinLink = defineMemberOp({
+  id: "members.joinLink",
+  method: "GET",
+  path: "/members/join-link",
+  kind: "read",
+  action: "member.customer.read",
+  summary: "The shop's own signup link with its QR code as a PNG data URL, to show a customer at the counter. For a link with its own statistics use POST /sources/links.",
+  label: "ลิงก์/QR สมัครสมาชิกของร้าน",
+  input: z.object({ src: z.string().trim().max(60).optional().describe("Acquisition code to carry in the link.") }).strict(),
+  test: "M20.1-S10.1",
+  async handler({ actor, input }) {
+    return jsonSafe(await importer.joinLinkFor(memberCtxOf(actor), { src: input.src }));
+  },
+});
+
 const membersSetOwner = defineMemberOp({
   id: "members.setOwner",
   method: "PUT",
@@ -674,6 +812,11 @@ export const MEMBERS_OPS: ApiOp[] = [
   membersUpdate,
   membersSetStatus,
   membersSetTags,
+  membersBulkSetTags,
+  membersViewsList,
+  membersViewsCreate,
+  membersViewsDelete,
+  membersJoinLink,
   membersSetOwner,
   membersDuplicatesDismiss,
   membersIdentitiesLink,

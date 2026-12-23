@@ -27,6 +27,8 @@ export const MEMBER_NOT_EXPOSED_REASON_TH = {
   dup_voucher_issue: "ออกโค้ดคูปองเฉพาะคนซ้ำกับ member_vouchers_issue (สิทธิ์เฉพาะคนผ่าน voucher ที่มีบันทึกเจ้าของ)",
   layout: "จัดลำดับ/ลบหมวด/แทนตัวเลือกทั้งชุดบนหน้าจัดฟอร์ม (ลากวาง) — งานจัดหน้าจอที่ต้องเห็นผลทันที",
   settings_blob: "ตั้งค่ารวมทั้งระบบในก้อนเดียว (ปนค่าบัตรกำนัลและรอบส่งรายงาน) — แต่ละเรื่องมีเครื่องมือของตัวเอง (review_settings_set · referral_program_set · notification_settings_set · member_point_settings_set)",
+  await_skill: "รอขึ้นทะเบียนชื่อเครื่องมือในสกิลของเลขา (src/lib/ai/skills.ts เป็นของกลาง — คำขออยู่ที่ ledger/native-plan/REQUESTS.md) · REST ใช้ได้แล้ว · ได้รายชื่อเมื่อไรใส่ tool แล้วลบออกจากรายการนี้",
+  await_m3: "รอ M3 (ชั้น 4: ลบ · สิทธิ์ · PDPA) — เปิดเป็นข้อเสนอที่คนมีสิทธิ์ยืนยันบนจอเมื่อกลไกประกาศชั้นความเสี่ยงของ session ฐานเสร็จ",
   beacon: "ตัวนับการเปิดลิงก์สมัคร (หน้าสมัครเรียกเอง) — ไม่ใช่คำสั่งของคน",
   // INTEGRATION (TAXOPT2 × AI-COVERAGE) ▸ เลนภาษีบัตรกำนัลตัดสินแล้ว: เปิดเป็นเครื่องมือ **เฉพาะ** ตั้งค่าบัตร (`member_giftcards_settings_set`) + การเลือกการคิด VAT ของบัตรแลกบริการที่ขายก่อนจด VAT
   //   (`member_giftcards_prereg_vat`) — ทั้งคู่เป็นข้อเสนอให้คนยืนยันทุกครั้ง · การ์ดบอก ก่อน → หลัง ของทุกช่อง + คำเตือนเมื่อปิดลงบัญชี/ปิดใช้บัตร (TAXOPT2 REVIEW-FIX S6) · จำนวนบัตร/ข้อมูลตอนขาย (N4 · S2b) ·
@@ -94,6 +96,23 @@ export const MEMBER_OPS_NOT_EXPOSED: Readonly<Record<string, MemberNotExposedRea
   "fields.choices.replace": "layout",
   "settings.set": "settings_blob",
   "sources.touch": "beacon",
+  // native M2a (23 ธ.ค.)
+  "members.bulkSetTags": "await_skill",
+  "members.views.list": "await_skill",
+  "members.views.create": "await_skill",
+  "members.views.delete": "await_skill",
+  "members.joinLink": "await_skill",
+  "points.ledger.shop": "await_skill",
+  "journeys.duplicate": "await_skill",
+  "journeys.dryRun": "await_skill",
+  "reviews.draftReply": "await_skill",
+  "reviews.unhide": "await_skill",
+  "reviews.summary.refresh": "await_skill",
+  "fields.restore": "await_skill",
+  "fields.templates.preview": "await_skill",
+  "points.rules.delete": "await_m3",
+  "privacy.sensitive.reset": "await_m3",
+  "privacy.autoErase.set": "await_m3",
 };
 
 /**
