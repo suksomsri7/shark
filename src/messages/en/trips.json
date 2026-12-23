@@ -5673,5 +5673,55 @@
         "next": "Try again; if it still fails, contact your system administrator"
       }
     }
+  },
+  "agencyReport": {
+    "csv": {
+      "agentCode": "Agent code",
+      "agentName": "Agent name",
+      "soldVia": "Sold via",
+      "bookings": "Bookings",
+      "seats": "Seats",
+      "noShow": "No-show bookings",
+      "cancelled": "Cancelled bookings",
+      "heldBookings": "Bookings to settle (departure cancelled)",
+      "pendingRefund": "Refund-pending bookings",
+      "cancelRatePct": "Cancellation rate (%)",
+      "sales": "Sales (THB)",
+      "vat": "VAT in selling prices, approx. (THB)",
+      "revenueExVat": "Revenue before VAT (THB)",
+      "commission": "Commission (THB)",
+      "afterCommission": "After commission (THB)",
+      "cancelFee": "Cancellation fees in agent ledger (THB)",
+      "balance": "Owed to shop now (THB)",
+      "bookingCode": "Booking code",
+      "travelDate": "Travel date",
+      "payStatus": "Payable status",
+      "commissionDue": "Commission due excl. VAT (THB)",
+      "commissionVat": "Commission VAT (THB)",
+      "product": "Product",
+      "slots": "Departures",
+      "qty": "Allotted (seats)",
+      "used": "Used (seats)",
+      "usedPct": "Used (%)",
+      "holding": "On hold (seats)",
+      "returned": "Returned from cancellations (seats)",
+      "released": "Expired or released by shop (seats)",
+      "dueBack": "Awaiting auto-release (seats)",
+      "left": "Left (seats)",
+      "publicSeats": "Sold from public seats (seats)",
+      "channelGroup": "Channel group",
+      "channel": "Channel",
+      "cost": "Allocated cost (THB)",
+      "grossProfit": "Gross profit (THB)",
+      "marginPct": "Gross margin (%)"
+    },
+    "csvText": {
+      "unknownAgent": "Agent account not found",
+      "viaPortal": "Agent portal/API",
+      "viaLink": "Sales link",
+      "payEarned": "Trip closed",
+      "payToClose": "Awaiting trip outcome",
+      "unallocated": "Costs with no seats to allocate to"
+    }
   }
 }

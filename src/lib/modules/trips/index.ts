@@ -605,8 +605,9 @@ export type { TripReportVM, ReportTotals, ReportPeriodVM, ReportLoadVM, ReportLe
 // ◂ TRIPS T1.7a2
 // TRIPS A2.5a1 ▸ รายงานเอเจนซี่ฝั่งร้าน (แท็บเอเจนซี่ + คอมมิชชัน · ด่านสิทธิ์อยู่ในตัว) ◂
 export { loadAgencyReportVM } from "./agency-report";
+export { exportAgencyReportCsv, type AgencyReportCsvOut } from "./agency-report-export";
 export type { AgencyReportVM, AgencyReportFail, AgencyReportField, AgencyReportOpts } from "./agency-report";
-export type { AgencyAgentRow, AgencyAgentSums, AgencyDirectSums, AgencyReconcile, AgencyPayableRow, AgencyPayableSums, AgencyRangeRow, AgencyRangeSums, AgencyReportTab } from "./agency-report-core";
+export type { AgencyAgentRow, AgencyAgentSums, AgencyDirectSums, AgencyReconcile, AgencyPayableRow, AgencyPayableSums, AgencyRangeRow, AgencyRangeSums, AgencyReportTab, AgencyQuotaRow, AgencyQuotaSums, AgencyProfitBlock, AgencyProfitGroup, AgencyProfitSums } from "./agency-report-core";
 // ── /T1.7a2 reports ──
 
 // ── T1.6a1 cancel-departure ──
