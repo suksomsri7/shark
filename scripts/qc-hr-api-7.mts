@@ -28,6 +28,7 @@ Y2|C|[db] pay date in another tax year, new run cannot be made (daily-paid profi
 Y3|C|[db] paid as calculated in the next year: PND 1, PND 1 Kor, 50 Tawi and payslip year count it in the year paid, not in the planned year; the next run accumulates it and says so
 A1|C|[db] audit of the API: one hr.api row per executed op by the confirming person with the proposal id · no amounts, no reason text of salary
 Z0|C|[db] no tax id, social security number, bank account or national id in any answer, card, payload or audit
+L7|C|[db] (HRAPI-FINAL-FIX) every payroll card says its dates in Thai: no raw 2026-12-23 outside typed values (a Thai date may be followed by it in brackets) · the posting line of engine 1 is among them
 Z1|C|no residue
 `.trim().split("\n").map((l) => {
   const [id, sv, t] = l.split("|");
@@ -343,6 +344,8 @@ async function db(): Promise<void> {
     const miss = props.filter((p) => audits.filter((y) => y.after?.proposalId === p.id && y.actorId === W.owner.id).length !== 1);
     ck("A1", { each: miss.length === 0 && props.length > 40, clean: audits.every((y) => !/satang|baseSalary/i.test(JSON.stringify({ ...y.after, changed: undefined })) && (y.after?.changed ?? []).every((n: Any) => /^[A-Za-z]+$/.test(n))) /* ORACLE-EDIT (HRAPI-78): names of the changed salary fields are recorded, never amounts */ }, `${props.length} ${miss.map((p) => p.kind).slice(0, 5)}`);
     const text = [...OUT.map((o) => o.s), ...cards.map((c) => c.card), JSON.stringify(await P.aiProposal.findMany({ where: { tenantId: TA } })), JSON.stringify(await P.auditLog.findMany({ where: { tenantId: TA } }))].join("\n");
+    const raw = cards.filter((c) => /(?<!\()\b\d{4}-\d{2}-\d{2}\b/.test(String(c.card).replace(/«(?:[^«»]|««|»»)*»(?!»)/g, "")));
+    ck("L7", { none: raw.length === 0, line: cards.some((c) => /ลงบัญชีทันทีใน.*วันที่ \d{1,2} \S+ 25\d\d/.test(String(c.card))) }, `${cards.length} cards · ${raw.slice(0, 2).map((c) => `${c.id} ${/.{0,40}\d{4}-\d{2}-\d{2}/.exec(c.card)?.[0]}`)}`);
     const hits = leaks(text, SEC);
     chk("Z0", hits.length === 0 && text.length > 50_000, "clean", `${text.length} ${hits}`);
   }
