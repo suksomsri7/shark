@@ -8,7 +8,8 @@
 import { revalidatePath } from "next/cache";
 import { requireTenant } from "@/lib/core/context";
 import { assertCan, canViewPayroll, ForbiddenError } from "@/lib/core/rbac";
-import { h37PageText, markPaidRun, PAY_YEAR_CHOICES, RUN2_RESULT_TEXT, RUN2_TEXT, type PayYearChoice } from "./payroll";
+import { isCalendarDay } from "./period-window"; // HR-SCREENFIX-1223 ◂
+import { h37PageText, H37_TEXT, markPaidRun, PAY_YEAR_CHOICES, RUN2_RESULT_TEXT, RUN2_TEXT, type PayYearChoice } from "./payroll";
 import { hrViewerOf } from "./privacy";
 import { HrBranchError, hrScopeOf, isAllBranches } from "./scope";
 import { hrTargetOwned } from "./hr-target";
@@ -37,9 +38,11 @@ export async function payRunV2YearAction(formData: FormData): Promise<{ ok: bool
     const runId = String(formData.get("runId") ?? "");
     if (!systemId || !runId) return { ok: false, reason: RUN2_RESULT_TEXT.payNotApproved };
     if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return { ok: false, reason: RUN2_RESULT_TEXT.payNotApproved };
+    const paidOn = String(formData.get("paidOn") ?? "").trim();
+    if (paidOn && !isCalendarDay(paidOn)) return { ok: false, reason: H37_TEXT.payDate, code: "PAY_DATE" }; // HR-SCREENFIX-1223 ▸ B30 ◂
     const r = await markPaidRun({ tenantId: auth.active.tenantId, systemId }, runId, {
       financeAccountId: String(formData.get("financeAccountId") ?? "").trim() || null,
-      paidOn: String(formData.get("paidOn") ?? "").trim() || null,
+      paidOn: paidOn || null,
       actor: { userId: auth.active.userId, isOwner: auth.active.role === "OWNER" },
       yearChoice,
       yearReason: String(formData.get("yearReason") ?? "").slice(0, 500),

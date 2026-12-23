@@ -153,6 +153,7 @@ async function readAll(ctx: Ctx, v: HrViewer, now: Date): Promise<ReadAll> {
       batchable: rest.blocker === null && rest.type !== "ADJUSTMENT",
       detail: rest.detail,
       impact: rest.impact,
+      ...(rest.only ? { only: rest.only } : {}), // HR-SCREENFIX-1223 ◂
       _at: at.getTime(),
     });
   };
@@ -295,7 +296,9 @@ async function readAll(ctx: Ctx, v: HrViewer, now: Date): Promise<ReadAll> {
         employeeId: a.employeeId,
         employeeName: who(a.employeeId)?.name ?? "",
         unitId: unit,
-        blocker: block(false, !owner && !!uid && a.requestedById === uid, canAt("hr.payadjust.approve", unit) && canViewPayroll(m)),
+        // HR-SCREENFIX-1223 ▸ B14: สองปุ่มสองคีย์ — มีคีย์เดียว = เห็นรายการและกดได้เฉพาะปุ่มนั้น (only) ◂
+        blocker: block(false, !owner && !!uid && a.requestedById === uid, (canAt("hr.payadjust.approve", unit) || canAt("hr.payadjust.reject", unit)) && canViewPayroll(m)),
+        ...(canAt("hr.payadjust.approve", unit) === canAt("hr.payadjust.reject", unit) ? {} : { only: canAt("hr.payadjust.approve", unit) ? ("APPROVED" as const) : ("REJECTED" as const) }),
         detail: { amountSatang: a.amountSatang, consent: cs ? { at: cs.at, employeeEnded: cs.employeeEnded, ref: cs.ref } : null, kind: String(a.kind), note: a.note ?? null, periodKey: a.periodKey, source: src },
         impact: { targetPeriod: periodInfo.get(a.periodKey)?.target ?? null },
         at: a.createdAt,

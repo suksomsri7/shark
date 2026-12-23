@@ -211,7 +211,7 @@ async function db(): Promise<void> {
     const rows = (await P.hrEmployee.findMany({ where: { systemId: sA, name }, orderBy: { createdAt: "asc" } })) as Any[];
     const flat = rows.map((x) => norm({ ...x, party: !!x.partyId }, labels));
     const badUnit = await rest("POST", "/employees", admin, { name: "x", unitId: S.uB });
-    const aud = await P.auditLog.findFirst({ where: { tenantId: TA, action: "hr.api.employees.create" } });
+    const aud = await P.auditLog.findFirst({ where: { tenantId: TA, action: "hr.api.employees.create", targetId: rows[1]?.id ?? "∅" } }); // ORACLE-EDIT (HR-SCREENFIX-1223): the screen's own creation has the same history row now (B7)
     ck("T1", { screen: a.kind === "value", st: r.st === 200, two: rows.length === 2, equal: flat[0] === flat[1], shape: canon(r.body.data) === canon({ employeeId: rows[1]?.id, unitId: u2 }), replay: canon(again.body.data) === canon(r.body.data), badUnit: badUnit.st === 422 && badUnit.hint === "code=BRANCH_NOT_FOUND", audit: aud?.targetId === rows[1]?.id && aud?.actorId === admin.id }, `${JSON.stringify([a, r.body, again.code, badUnit.body]).slice(0, 300)} n=${rows.length} ${cutDiff(flat[0] ?? "", flat[1] ?? "")}`);
   }
   // ── T2 ──
@@ -239,7 +239,7 @@ async function db(): Promise<void> {
   // ── T3 ──
   {
     const [a, w] = await pair({ status: "PROBATION", active: false, endDate: "2026-01-31" });
-    const s = await screen(U.owner, () => ACTS.restoreEmployeeAction(fd({ systemId: sA, employeeId: a })));
+    const s = await screen(U.owner, () => ACTS.restoreEmployeeAction(fd({ systemId: sA, employeeId: a, oldEndDate: "keep" /* ORACLE-EDIT (HR-SCREENFIX-1223): the screen now asks about the old end date (B5) */ })));
     const r = await guarded("restore", () => viaPerson("hr_employees_restore", { employeeId: w, clearEndDate: false })); // ORACLE-EDIT (HRAPI-24-FIX · F2) ◂
     const eq = await twin("restore", a, w);
     const work = await emp({ status: "PROBATION" });

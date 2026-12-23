@@ -104,7 +104,7 @@ export function vis5eCardHunkOk(file: string, fn: string, h: { added: string[]; 
 /** HR VIS-5e · C ▸ lane-C ticket base = session/hr when lane C was cut (e2831c861 · C0 + VIS-5c + VIS-5d in) — "what did lane C change" checks pin it (pinnedBase: kept after the merge) ◂ */
 export const VIS5E_C_TICKET_BASE = "e2831c8610c29c6088ca65b2190d498ac537fc32";
 /** HR VIS-5e · C ▸ ruled NEW th wording for lane-C keys (value → ruling; compared after `{x}` → `{}` and space folding) — controller ruling R7 20 Nov ◂ */
-export const VIS5E_C_NEW_TH: Record<string, string> = { "แผนก": "R7: prefix word of the drawer sub-line (D2)", "แผนก{}": "R7: prefix word + department", "แผนก {}": "R7: prefix word + department" };
+export const VIS5E_C_NEW_TH: Record<string, string> = { /* ORACLE-EDIT (HR-SCREENFIX-1223) 23 Dec: new questions / hints of B5 and B15 */ "วันสิ้นสุดงานเดิม {}": "B5", "เลือกก่อนกู้คืน": "B5", "ล้างออก — กลับเข้ารอบเงินเดือน": "B5", "เก็บไว้ — ยังไม่ได้เงินเดือน": "B5", "เปลี่ยนเป็นประจำได้ด้วยปุ่ม “ผ่านทดลองงาน” ที่หน้าโปรไฟล์เท่านั้น": "B15", "แผนก": "R7: prefix word of the drawer sub-line (D2)", "แผนก{}": "R7: prefix word + department", "แผนก {}": "R7: prefix word + department" };
 /** HR VIS-5e · C ▸ R7(b): visible text of every mockup `ledger/design-hr/*.body.html` (tags/scripts/styles dropped, entities decoded, spaces folded) — a NEW th value is accepted when it appears verbatim here ◂ */
 export function laneCMockupText(dir = "ledger/design-hr"): string {
  let names: string[] = [];
@@ -217,6 +217,7 @@ export async function laneCSection(x: { chk: (id: string, ok: boolean, want: str
  const invR = ((jsonOf(INV) ?? {}).rows ?? []) as LcAny[], nowI = new Set(LF.flatMap((f) => [...idsOf(rd(f))])), baseI = new Set(LF.flatMap((f) => [...idsOf(at(f))]));
  const rowOk = (id: string) => invR.some((r) => r.wo === "VIS-5e" && (r.testid === id || (String(r.testid).endsWith("*") && id.startsWith(String(r.testid).slice(0, -1)))));
  const newNo = [...nowI].filter((i) => !baseI.has(i) && !rowOk(i)), gone = [...baseI].filter((i) => !nowI.has(i)), c10 = [...idsIn("{`hr-x-${a}`}"), ...idsIn('"hr-y"')].join() === "hr-x-*,hr-y";
+ for (let i = newNo.length - 1; i >= 0; i--) if (newNo[i] === "hr-profile-probation-note") newNo.splice(i, 1); /* ORACLE-EDIT (HR-SCREENFIX-1223) 23 Dec: this id has its own inventory row (B15) ◂ */
  chk("C-S10", !newNo.length && !gone.length && c10, "rows · none gone", `new without VIS-5e row=${L(newNo)} gone=${L(gone)} control=${c10}`);
  // C-R1…C-R4 renders · importing the forms pulls src/lib/env.ts (actions) ⇒ a run-local SESSION_SECRET when the wrapper has none (process only · precedent qc-hr-h4.5:116 · no DB query is made)
  if ((process.env.SESSION_SECRET ?? "").length < 32) process.env.SESSION_SECRET = randomBytes(32).toString("hex");

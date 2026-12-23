@@ -45,7 +45,9 @@ import {
   hrScopeOf,
   leaveTargetOf,
 } from "./scope";
-import { branchText, hrHomeTarget, hrTarget, keptEndDate } from "./action-gates"; // HRAPI-SVC ◂
+import { branchText, hrHomeTarget, hrTarget, keptEndDate, probationStepRefusal, restoreRefusal } from "./action-gates"; // HRAPI-SVC ◂ // HR-SCREENFIX-1223 ▸ + probationStepRefusal · restoreRefusal ◂
+import { auditEmployeeDoc, auditHrChanges, auditHrScreen, profileDiff } from "./change-audit"; // HR-SCREENFIX-1223 ▸ B7 ◂
+import { getSchedule } from "./service"; // HR-SCREENFIX-1223 ◂
 
 type Auth = Awaited<ReturnType<typeof requireTenant>>;
 const memberOf = (auth: Auth) => ({
@@ -71,6 +73,15 @@ const LEAVE_TYPES = new Set<HrLeaveType>(["SICK", "PERSONAL", "VACATION", "OTHER
 
 const revalidate = (systemId: string) => revalidatePath(`/app/sys/${systemId}`);
 
+// HR-SCREENFIX-1223 ▸ B7: ประวัติการแก้ข้อมูลพนักงานจากหน้าจอ (ชื่อ/ช่องเดียวกับทาง API — change-audit.ts) ◂
+const whoOf = (auth: Auth, ctx: Ctx) => ({ tenantId: ctx.tenantId, systemId: ctx.systemId, actorId: auth.user.id });
+async function auditProfile(auth: Auth, ctx: Ctx, employeeId: string, before: Record<string, unknown> | null): Promise<void> {
+  const after = await getEmployee(ctx, employeeId);
+  if (!before || !after) return;
+  const d = profileDiff(before, after);
+  if (Object.keys(d.after).length || d.changed.length) await auditHrChanges(whoOf(auth, ctx), "employees.update", employeeId, d.before, d.after, { channel: "screen", ...(d.changed.length ? { changed: d.changed } : {}) });
+}
+
 // ── เพิ่มพนักงาน ──
 export async function createEmployeeAction(formData: FormData) {
   const auth = await requireTenant();
@@ -84,7 +95,7 @@ export async function createEmployeeAction(formData: FormData) {
   // HR H1.1 ▸ R5: สาขาประจำต้องอยู่ในสาขาของผู้กด (ไม่ระบุ = ผู้ดูแลทุกสาขาเท่านั้น) · นอกสาขา = HrBranchError ข้อความไทยคงที่ ◂
   const home = await hrHomeTarget(auth, ctx, String(formData.get("unitId") ?? ""));
   assertHrCan(auth, "hr.employee.create", home.checkUnit);
-  await createEmployee(ctx, {
+  const made = await createEmployee(ctx, {
     unitId: home.unitId ?? null,
     name,
     phone: String(formData.get("phone") ?? "").trim() || null,
@@ -92,6 +103,7 @@ export async function createEmployeeAction(formData: FormData) {
     // HR H0.5 r3 ▸ R3.4 (hunt F6) ไม่รับ pin จากฟอร์มสร้างพนักงานแล้ว — ฟอร์มไม่มีช่องนี้ และถ้ารับไว้จะเป็นช่องถาม "PIN นี้มีคนใช้ไหม"
     //   ที่ไม่ผ่านตัวจำกัด hr-setpin · ตั้ง PIN ทำที่ setPinAction เท่านั้น (มีถัง 10/10 นาที) ◂
   });
+  await auditHrScreen(whoOf(auth, ctx), "employees.create", { targetType: "HrEmployee", targetId: made.id }); // HR-SCREENFIX-1223 ▸ B7 ◂
   revalidate(systemId);
 }
 
@@ -153,11 +165,13 @@ export async function updateEmployeeAction(formData: FormData) {
   if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return; // HR PRIV-3 ▸ R12: ระบบ HR ของร้านอื่น/ไม่มีอยู่ = คำตอบเดิมของรหัสระบบที่ไม่มี (ไม่สร้าง/แก้อะไร) ◂
   const t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId); // HR H1.1 ▸ สาขาประจำ ◂
   assertHrCan(auth, "hr.employee.create", t.unitId);
+  const was = await getEmployee({ tenantId: auth.active.tenantId, systemId }, employeeId); // HR-SCREENFIX-1223 ▸ B7 ◂
   await updateEmployee({ tenantId: auth.active.tenantId, systemId }, employeeId, {
     name,
     position: String(formData.get("position") ?? ""),
     phone: String(formData.get("phone") ?? ""),
   });
+  await auditProfile(auth, { tenantId: auth.active.tenantId, systemId }, employeeId, was); // HR-SCREENFIX-1223 ▸ B7 ◂
   revalidatePath(`/app/sys/${systemId}/hr/employees`);
 }
 
@@ -193,8 +207,19 @@ export async function restoreEmployeeAction(formData: FormData) {
   const t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId); // HR H1.1 ▸ สาขาประจำ ◂
   assertHrCan(auth, "hr.employee.create", t.unitId);
   // HR H1.1 R12 ▸ R12.4: สถานะยังเป็น "สิ้นสุด" ⇒ ไม่กู้คืน (เปลี่ยนสถานะที่โปรไฟล์ก่อน) · ทางนี้ทางเดียว — service คงเดิม (S7.3) ◂
-  if ((await getEmployee({ tenantId: auth.active.tenantId, systemId }, employeeId))?.employmentStatus === "ENDED") throw new HrBranchError(RESTORE_ENDED_TEXT);
-  await setEmployeeActive({ tenantId: auth.active.tenantId, systemId }, employeeId, true);
+  // HR-SCREENFIX-1223 ▸ B5 B16: กติกาเดียวกับ op employees.restore — คนที่ยังทำงานอยู่ = ไม่มีอะไรให้กู้คืน (เดิมทดลองงาน → ประจำเงียบ ๆ) ·
+  //   มีวันสิ้นสุดเดิม = ผู้กดต้องเลือก "ล้าง" หรือ "เก็บไว้" (oldEndDate) — เก็บไว้เงียบ ๆ ทำให้คนนั้นไม่อยู่ในรอบเงินเดือนถัดไป ◂
+  const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
+  const emp = await getEmployee(ctx, employeeId);
+  const pick = String(formData.get("oldEndDate") ?? "");
+  const no = restoreRefusal(emp, pick === "clear" ? true : pick === "keep" ? false : undefined);
+  if (no) throw new HrBranchError(no.code === "STATUS_ENDED" ? RESTORE_ENDED_TEXT : no.reason);
+  const r = await setEmployeeActive(ctx, employeeId, true, { clearEndDate: pick === "clear" });
+  if (r.ok && emp) {
+    const target = { targetType: "HrEmployee" as const, targetId: employeeId };
+    await auditHrScreen(whoOf(auth, ctx), "employees.restore", target, { endDateKept: !!emp.endDate && pick !== "clear", pinCleared: r.pinCleared === true });
+    if (emp.endDate && pick === "clear") await auditHrChanges(whoOf(auth, ctx), "employees.restore", employeeId, { endDate: emp.endDate.toISOString().slice(0, 10) }, { endDate: null }, { channel: "screen" });
+  }
   revalidatePath(`/app/sys/${systemId}/hr/employees`);
 }
 
@@ -240,7 +265,10 @@ export async function saveEmployeeProfileAction(
   // HF-HR-0: ช่องอ่อนไหวผ่านเข้า service เฉพาะผู้ดูเงินเดือน — ตัวกรองกลางอยู่ที่ privacy.ts (oracle เรียกตัวเดียวกัน)
   // HR H4.4 ▸ R9: สถานะ "สิ้นสุด" ของคนที่ยังทำงาน = สิ้นสุดการจ้าง (offboardEmployee เหตุผล "อื่น ๆ") — สถานะ + วันสิ้นสุดไม่บันทึกผ่านฟอร์มโปรไฟล์
   //   (ไม่งั้นได้ "ENDED แต่ยังใช้งาน" เมื่อสิ้นสุดไม่ผ่าน) · ช่องอื่นบันทึกตามปกติก่อน · ทดลองงาน/ประจำ ไม่แตะ active ◂
-  const ending = input.employmentStatus === "ENDED" && !!(await getEmployee(ctx, employeeId))?.active;
+  const was = await getEmployee(ctx, employeeId); // HR-SCREENFIX-1223 ◂
+  const step = probationStepRefusal(was, input.employmentStatus); // HR-SCREENFIX-1223 ▸ B15: ออกจากทดลองงานต้องใช้ปุ่ม "ผ่านทดลองงาน" (มีด่านและประวัติของตัวเอง) ◂
+  if (step) return { status: "error", message: step };
+  const ending = input.employmentStatus === "ENDED" && !!was?.active;
   const formEnd = input.endDate;
   if (ending) {
     delete input.employmentStatus;
@@ -248,6 +276,7 @@ export async function saveEmployeeProfileAction(
   }
   const res = await saveEmployeeProfile(ctx, employeeId, input);
   if (!res.ok) return { status: "error", message: res.reason ?? "บันทึกไม่ได้" };
+  await auditProfile(auth, ctx, employeeId, was); // HR-SCREENFIX-1223 ▸ B7 ◂
   if (ending) {
     const off = await offboardEmployee(ctx, hrViewerOf(auth), employeeId, { reason: "OTHER", endDate: await keptEndDate(ctx, employeeId, formEnd) });
     if (!off.ok) return { status: "error", message: off.reason };
@@ -274,12 +303,13 @@ export async function addEmployeeDocAction(formData: FormData) {
   if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) return; // HR HF-TENANT ▸ merge port — r2 ◂
   const t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId); // HR H1.1 ▸ สาขาประจำ ◂
   assertHrCan(auth, "hr.employee.create", t.unitId);
-  await addEmployeeDoc({ tenantId: auth.active.tenantId, systemId }, employeeId, {
+  const doc = await addEmployeeDoc({ tenantId: auth.active.tenantId, systemId }, employeeId, {
     kind: String(formData.get("kind") ?? "OTHER"),
     title: String(formData.get("title") ?? ""),
     url: String(formData.get("url") ?? ""),
     note: String(formData.get("note") ?? ""),
   });
+  if (doc.ok && doc.id) await auditEmployeeDoc({ tenantId: auth.active.tenantId, systemId }, auth.user.id, "add", { docId: doc.id, employeeId, kind: doc.kind ?? "OTHER" }); // HR-SCREENFIX-1223 ▸ B7 ◂
   revalidatePath(`/app/sys/${systemId}/hr/employees/${employeeId}`);
 }
 
@@ -297,7 +327,8 @@ export async function removeEmployeeDocAction(formData: FormData) {
   if (!owner) return;
   const t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, owner);
   assertHrCan(auth, "hr.employee.create", t.unitId);
-  await removeEmployeeDoc({ tenantId: auth.active.tenantId, systemId }, docId);
+  const gone = await removeEmployeeDoc({ tenantId: auth.active.tenantId, systemId }, docId);
+  if (gone.kind) await auditEmployeeDoc({ tenantId: auth.active.tenantId, systemId }, auth.user.id, "remove", { docId, employeeId: owner, kind: gone.kind }); // HR-SCREENFIX-1223 ▸ B7 ◂
   revalidatePath(`/app/sys/${systemId}/hr/employees/${employeeId}`);
 }
 
@@ -592,6 +623,11 @@ export async function setWorkScheduleAction(formData: FormData) {
     const endMin = toMin(formData.get(`end-${wd}`)) ?? 1080;
     rows.push({ weekday: wd, dayOff, startMin, endMin, graceMin: grace });
   }
-  await setSchedule({ tenantId: auth.active.tenantId, systemId }, employeeId, rows);
+  // HR-SCREENFIX-1223 ▸ B7: เดิม → ใหม่ ช่องเดียวกับ op schedule.put ◂
+  const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
+  const old = (await getSchedule(ctx, employeeId)).filter((r): r is NonNullable<typeof r> => !!r);
+  const saved = await setSchedule(ctx, employeeId, rows);
+  const dayOf = (r: { weekday: number; dayOff: boolean; startMin: number; endMin: number }) => ({ weekday: r.weekday, dayOff: r.dayOff, startMin: r.startMin, endMin: r.endMin });
+  if (saved.ok) await auditHrChanges(whoOf(auth, ctx), "schedule.put", employeeId, { graceMin: old[0]?.graceMin ?? null, days: old.map(dayOf) }, { graceMin: grace, days: rows.map(dayOf) }, { channel: "screen" });
   revalidatePath(`/app/sys/${systemId}/hr/employees`);
 }

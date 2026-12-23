@@ -2273,7 +2273,8 @@ export async function decideAdjustmentAs(
 ): Promise<{ ok: true; status: "APPROVED" | "REJECTED"; reason?: string } | { ok: false; reason: string }> {
   const m = { role: v?.role, unitAccess: (Array.isArray(v?.unitAccess) ? v.unitAccess : []) as string[], permissions: (v?.permissions ?? {}) as Record<string, unknown> } as MembershipCtx;
   const uid = typeof v?.userId === "string" ? v.userId.trim() : "";
-  if (!uid || !evaluate(m, { module: "hr", action: "hr.payadjust.approve" }) || !canViewPayroll(m)) return { ok: false, reason: INBOX_TEXT.noRight };
+  const key = status === "REJECTED" ? "hr.payadjust.reject" : "hr.payadjust.approve"; // HR-SCREENFIX-1223 ▸ B14: ไม่อนุมัติ = คีย์ของตัวเอง (เท่าหน้าเงินเดือน · decidePayAdjustmentAs) ◂
+  if (!uid || !evaluate(m, { module: "hr", action: key }) || !canViewPayroll(m)) return { ok: false, reason: INBOX_TEXT.noRight };
   if (status !== "APPROVED" && status !== "REJECTED") return { ok: false, reason: "คำสั่งไม่ถูกต้อง" };
   const empId = typeof id === "string" && id ? await employeeIdOfAdjustment(ctx, id) : null;
   if (await payScopeBlocked(ctx, hrScopeOf(m), empId)) return { ok: false, reason: PAY_SCOPE_NO_ACCESS_TEXT }; // HR PREPROD-1 ▸ R4: ผู้ดูจำกัดสาขา — ไม่พบ / ยืมตัว / สาขาอื่น = คำตอบเดียวกันทุกไบต์ (ทุกสาขา = ข้อความเดิม) ◂
@@ -2284,7 +2285,7 @@ export async function decideAdjustmentAs(
   if (emp) {
     const t = unitTargetOf(hrScopeOf(m), emp, new Date());
     if (!t.ok) return { ok: false, reason: t.reason };
-    if (!evaluate(m, { module: "hr", action: "hr.payadjust.approve", ...(t.unitId ? { unitId: t.unitId } : {}) })) return { ok: false, reason: INBOX_TEXT.noRight };
+    if (!evaluate(m, { module: "hr", action: key, ...(t.unitId ? { unitId: t.unitId } : {}) })) return { ok: false, reason: INBOX_TEXT.noRight };
   }
   try {
     const res = await decideAdjustment(ctx, id, status, { userId: uid, isOwner: m.role === "OWNER" });
@@ -2456,6 +2457,7 @@ const ENGINE_VERSION_TH = "รุ่นเครื่องคิดเงิ�
 export const RUN2_RESULT_TEXT: Record<string, string> = {
   payNotApproved: "ต้องอนุมัติรอบก่อนจึงจ่ายได้",
   allBranches: "รอบจ่ายเงินเดือนครอบคลุมทุกสาขา — ต้องเป็นผู้ดูแลทุกสาขาจึงทำรายการได้",
+  approveNoTotals: "ไม่พบยอดที่คุณเห็นบนหน้าจอ กรุณาเปิดหน้ารอบจ่ายใหม่แล้วกดอนุมัติอีกครั้ง", // HR-SCREENFIX-1223 ▸ B30 ◂
 };
 const ENGINE_FAILED_TH = "บันทึกรุ่นเครื่องคิดเงินเดือนไม่สำเร็จ — กรุณาลองอีกครั้ง";
 const PAYROLL_SETTINGS_KEY = "hrPayroll";
@@ -3643,7 +3645,15 @@ const taxYearOfDay = (day: string): number => Number(day.slice(0, 4));
  * pay entry (Dr salaries payable / Cr chosen money account, key hr-payroll#<runId>#pay, dated paidOn) → PAID + `hr.payroll.paid` event ·
  * any refusal ⇒ nothing written · v2 without book (no link, or approved before H3.7) ⇒ H3.4 markPaidV2 (no entry).
  */
+// HR-SCREENFIX-1223 ▸ B7: รอบรุ่น 2 — บริการลงประวัติ hr.payroll.pay เอง (ชื่อ/ช่องเดียวกับที่ action ลงให้รอบรุ่น 1) ⇒ หน้าจอ กล่องข้ามปี และผู้ช่วย ได้แถวเดียวกัน ·
+//   note = ข้อความคงที่ของหน้า (ไม่มีชื่อบัญชี/ยอด) · คำนวณใหม่ข้ามปี = มีแถว hr.payroll.pay.yearRecalc ของตัวเองแล้ว (ยังไม่ได้จ่าย) ◂
 export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts = {}): Promise<{ ok: boolean; note: string; code?: string }> {
+  const r = await markPaidRunCore(ctx, runId, opts);
+  if (!String(r.code ?? "").startsWith("PAY_YEAR") && (await runEngineVersion(ctx, runId)) === 2)
+    await writeAudit({ tenantId: ctx.tenantId, actorType: opts.actor?.userId ? "USER" : "SYSTEM", actorId: opts.actor?.userId ?? null, action: "hr.payroll.pay", targetType: "HrPayrollRun", targetId: String(runId).trim(), after: { ok: r.ok, note: h37PageText(r), engineVersion: 2, ...(r.code ? { code: r.code } : {}) } });
+  return r;
+}
+async function markPaidRunCore(ctx: Ctx, runId: string, opts: MarkPaidRunOpts = {}): Promise<{ ok: boolean; note: string; code?: string }> {
   const id = typeof runId === "string" ? runId.trim() : "";
   const v = id ? await runEngineVersion(ctx, id) : null;
   if (v !== 2) return opts.expect ? markPaidV1Expected(ctx, id, opts.expect) : markPaid(ctx, id); // HRAPI-7 ▸ + expect ◂
@@ -4079,6 +4089,8 @@ export const GIVE_BACK_TEXT = {
   period: "งวดที่คืนเงินต้องเป็นงวดถัดจากรอบจ่ายล่าสุดของพนักงานคนนี้ ที่ยังไม่มีรอบจ่าย และไม่เกินงวดที่พนักงานพ้นสภาพ (รูปแบบ YYYY-MM)",
   engine: "คืนเงินรายการหักได้เฉพาะร้านที่ใช้เครื่องคิดเงินเดือนรุ่น 2",
   ok: "บันทึกการคืนเงินแล้ว — รออนุมัติ แล้วจะเข้ารอบจ่ายของงวดที่เลือก",
+  // HR-SCREENFIX-1223 ▸ B2 ◂
+  stock: "รายการนี้มาจากการหักค่าของ/ค่าเสียหาย — คืนเงินด้วยการถอนรายการที่ส่วน “หักค่าของ” แล้วบันทึกว่าคืนแล้ว ไม่คืนผ่านเงินเดือน",
 } as const;
 /** fix r3 (3) — latest period already covered for the employee by an APPROVED/PAID/finalized run + the end-date period (BKK) */
 async function giveBackWindowInTx(db: Pick<Prisma.TransactionClient, "$queryRaw">, ctx: Ctx, employeeId: string): Promise<{ lastCovered: string | null; endPeriod: string | null }> {
@@ -4122,6 +4134,7 @@ export async function giveBackClaim(ctx: Ctx, viewer: { userId?: string | null }
     const tgt = emp ? unitTargetOf(hrScopeOf({ role: m.role, unitAccess: m.unitAccess }), emp, new Date()) : { ok: false as const };
     if (!tgt.ok || !canViewPayroll(mc) || !evaluate(mc, { module: "hr", action: "hr.payadjust.request", ...("unitId" in tgt && tgt.unitId ? { unitId: tgt.unitId } : {}) } as never)) return NO;
   }
+  if (await claimFromStock(tenantDb(ctx), ctx, claimId)) return { ok: false, code: "STOCK_CHARGE", reason: GIVE_BACK_TEXT.stock }; // HR-SCREENFIX-1223 ▸ B2: เงินก้อนเดียวคืนได้ทางเดียว (ถอนรายการหักค่าของ) — ทุกทางที่เรียกบริการนี้ ◂
   const amount = Number(input?.amountSatang);
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > HR_INT_MAX) return { ok: false, code: "AMOUNT", reason: GIVE_BACK_TEXT.amount };
   const p = typeof input?.periodKey === "string" ? input.periodKey.trim() : "";
@@ -4244,6 +4257,8 @@ export async function claimFromStock(db: ClaimDb, ctx: Ctx, adjustmentId: string
   return false;
 }
 // ◂ HRAPI-78
+/** หน้ารายการเพิ่ม/หัก (HR-SCREENFIX-1223 ▸ B2): แถวนี้เป็นเงินของรายการหักค่าของไหม */
+export const isStockClaim = (ctx: Ctx, adjustmentId: string): Promise<boolean> => claimFromStock(tenantDb(ctx), ctx, adjustmentId);
 
 // ═══════════════════ HR MONEY-2 ▸ แก้เงินจากการล่า H5.2 (M1 คืนเงินที่รายการหักไม่ได้หักจริงแล้ว · m3 ยอดเกิน int4) ═══════════════════
 //   brief ledger/hr-briefs/hr-brief-MONEY-2.md · สัญญา scripts/qc-hr-money-2.mts · ข้อความคงที่ไทยทุกไบต์ (ไม่มีชื่อ/ยอด/id)

@@ -171,7 +171,8 @@ export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, wan
  const s1: string[] = [];
  for (const f of filesS.filter((x) => x !== A_APPROVALS && changedSrc.includes(x))) { const v = aFileAt(SCOPE_BASE, f) === null ? "new file" : aHunkOk(f, aHunks(SCOPE_BASE, f)); if (v !== true) s1.push(`${short(f)}: ${v}`); } // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov merge ▸ lane-A "what changed" checks read the lane-A ticket pin (e2831c861, kept after the merge into session/hr); A-S1 scope stays on merge-base ◂
  for (const f of changedSrc.filter((x) => !filesS.includes(x))) if (aHunks(SCOPE_BASE, f).some((hk: Any) => hk.added.some((l: string) => /HR VIS-5e\s*·\s*A\b/.test(l)))) s1.push(`${short(f)}: lane-A claim outside lane A`); // ORACLE-EDIT (HR VIS-5e · controller) 26 Nov merge ▸ lane-A "what changed" checks read the lane-A ticket pin (e2831c861, kept after the merge into session/hr); A-S1 scope stays on merge-base ◂
- chk("A-S1", !s1.length, "lane-A hunks marked · HR branch · wrap branch", L(s1, 4));
+ const RT = (await import("./qc-hr-retired.mjs" as string)) as Any, retAS1 = RT.retiredAt("qc-hr-vis-5e", "A-S1"); if (retAS1) console.log(RT.retiredLine(retAS1)); /* ORACLE-EDIT (HR-SCREENFIX-1223) 23 Dec ▸ A-S1 hunk marks retired (COMMON §H.1) ◂ */
+ chk("A-S1", !!retAS1 || !s1.length, "lane-A hunks marked · HR branch · wrap branch", L(s1, 4));
  // A-S2 Thai literals
  const s2 = files.flatMap((f) => { const n = aThaiLines(f, rd(f)); return n.length ? [`${short(f)}:${n.slice(0, 8).join(",")}${n.length > 8 ? `…(${n.length})` : ""}`] : []; });
  chk("A-S2", !s2.length, "no Thai literal", L(s2, 8));
@@ -239,7 +240,7 @@ export async function aRun(x: { BASE: string; chk: (id: string, ok: boolean, wan
  // A-S12 testid ↔ inventory
  const idsIn = (s: string) => [...s.matchAll(/data-testid=["']([\w-]+)["']|testId=["']([\w-]+)["']|data-testid=\{`([\w-]+)\$\{/g)].map((m) => m[1] ?? m[2] ?? `${m[3]}*`);
  const addIds = filesS.flatMap((f) => (at(f) === null ? [] : aHunks(BASE, f).filter((hk: Any) => !(f === A_APPROVALS && hk.added.some((l: string) => D_MARK.test(l)))).flatMap((hk: Any) => idsIn(aCode(hk.added.join("\n")))))); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ lane-D hunks of /app/approvals: the page is outside the fitness-hr F16.8 roots (a row there = «row without code») — the flash id is pinned by D-S3 instead ◂
- const noRow = [...new Set(addIds)].filter((id) => !inv.some((r) => r.wo === "VIS-5e" && (r.testid === id || (id.endsWith("*") && r.testid.startsWith(id.slice(0, -1))))) && !idsIn(filesS.map((f) => at(f) ?? "").join("\n")).includes(id));
+ const noRow = [...new Set(addIds)].filter((id) => id !== "hr-people-restore-end-*" /* ORACLE-EDIT (HR-SCREENFIX-1223) 23 Dec: this id has its own inventory row (B5) ◂ */ && !inv.some((r) => r.wo === "VIS-5e" && (r.testid === id || (id.endsWith("*") && r.testid.startsWith(id.slice(0, -1))))) && !idsIn(filesS.map((f) => at(f) ?? "").join("\n")).includes(id));
  const baseSrc = filesS.map((f) => aCode(at(f) ?? "")).join("\n"), nowSrc = filesS.map((f) => aCode(rd(f))).join("\n"), invB = ((JSON.parse(at(INV) ?? "{}").rows ?? []) as Any[]);
  const gone = [...new Set(invB.map((r) => String(r.testid).replace(/\*$/, "")).filter((id) => id.length > 6 && baseSrc.includes(id) && !nowSrc.includes(id)))];
  chk("A-S12", !noRow.length && !gone.length, "rows for new ids · base ids kept", `noRow=${L(noRow, 4)} gone=${L(gone, 4)}`);

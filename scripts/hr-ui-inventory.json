@@ -990,6 +990,33 @@
    "note": "สถานะการจ้าง + วันครบทดลองงาน/สิ้นสุดสัญญา (ข้อมูลอย่างเดียว)"
   },
   {
+   "page": "/app/sys/[id]/hr/employees/[employeeId]",
+   "testid": "hr-profile-probation-note",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/EmployeeProfileForm.tsx",
+   "conditional": "โหมดแก้ไข ?edit=1 (ผู้ถือ hr.employee.create) — HR VIS-5c: ฟอร์มโปรไฟล์อยู่ในโหมดแก้ไขเท่านั้น · พนักงานที่ทดลองงานอยู่ (HR-SCREENFIX-1223 B15)",
+   "roles": [
+    "owner",
+    "manager",
+    "payroll",
+    "payrollSelf",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff"
+   ],
+   "expect": {
+    "type": "inline-error",
+    "target": "hr-payroll-create"
+   },
+   "wo": "H1.1",
+   "oracle": "qc-hr-h1.1",
+   "note": "บอกว่าเปลี่ยนเป็นประจำต้องใช้ปุ่มผ่านทดลองงาน"
+  },
+  {
    "page": "/app/sys/[id]/hr/employees",
    "testid": "hr-register-restore-status-*",
    "kind": "link",
@@ -16374,6 +16401,34 @@
    "wo": "VIS-5c",
    "oracle": "qc-hr-vis-5c",
    "note": "กู้คืนคนที่ลบแล้ว (สถานะไม่ใช่สิ้นสุด)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/employees",
+   "testid": "hr-people-restore-end-*",
+   "kind": "select",
+   "interactive": true,
+   "file": "src/lib/modules/hr/ui.tsx",
+   "conditional": "แถวคนที่ลบแล้ว (แท็บสิ้นสุด หรือเปิดแสดงที่สิ้นสุด) · ผู้ถือ hr.employee.create · มีวันสิ้นสุดเดิม (HR-SCREENFIX-1223 B5)",
+   "roles": [
+    "owner",
+    "manager",
+    "manager-branch"
+   ],
+   "hiddenFor": [
+    "payroll",
+    "payrollSelf",
+    "staff",
+    "kiosk",
+    "member"
+   ],
+   "expect": {
+    "type": "mutation",
+    "target": "action:restoreEmployeeAction",
+    "db": "HrEmployee.active → true"
+   },
+   "wo": "VIS-5c",
+   "oracle": "qc-hr-vis-5c",
+   "note": "ต้องเลือกก่อนกู้คืน: ล้างวันสิ้นสุดเดิม หรือเก็บไว้"
   },
   {
    "page": "/app/sys/[id]/hr/employees",

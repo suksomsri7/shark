@@ -77,7 +77,7 @@ export const STOCK_TEXT = {
   failed: "บันทึกไม่สำเร็จ — กรุณาลองอีกครั้ง",
   stock: "สต็อกไม่พอ — ตัดสต็อกได้ไม่เกินยอดคงเหลือ (หรือยื่นแบบไม่ตัดสต็อก)",
   draftRefused: "รอบร่างเปลี่ยนระหว่างถอนรายการ — รายการกลับเป็นสถานะเดิม กรุณาลองอีกครั้ง",
-  // HRAPI-78 ▸ F1 (ทาง op เท่านั้น)
+  // HRAPI-78 ▸ F1 (HR-SCREENFIX-1223 ▸ ทุกทาง รวมหน้าจอ)
   refundFiled: "มีการคืนเงินรายการนี้ผ่านเงินเดือนแล้ว — ถอนซ้ำจะบันทึกค้างคืนเงินก้อนเดิมอีกครั้ง ตรวจรายการคืนเงินที่หน้าเงินเดือนก่อน",
   // ◂ HRAPI-78
   retryOther: "คำขอนี้ยื่นโดยผู้ใช้อื่น — ให้ผู้ยื่นเดิมหรือเจ้าของร้านดำเนินการต่อ",
@@ -528,7 +528,7 @@ export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeI
           return { outcome: "CANCELLING" as const };
         case "RUN_LOCKED":
           // รอบอนุมัติ/จ่าย (หรือกลับรายการ) แล้ว — ค้างคืนนอกเงินเดือน = ยอดที่หักไป
-          if (opts.expect && (await claimRefundFiled(tx, ctx, (await claimTrailOf(tx, ctx, cur.adjustmentId))?.rowIds ?? [cur.adjustmentId], true))) throw new StockRefusal(T.refundFiled); // HRAPI-78 ▸ F1: คืนผ่านเงินเดือนไปแล้ว ⇒ ไม่บันทึกค้างคืนซ้ำ (ล็อกแถวหัก · หน้าจอไม่ส่ง expect = ทางเดิม) ◂
+          if (/* HR-SCREENFIX-1223 ▸ B2: ทุกทาง รวมหน้าจอ (เดิมเฉพาะทาง op) ◂ */ (await claimRefundFiled(tx, ctx, (await claimTrailOf(tx, ctx, cur.adjustmentId))?.rowIds ?? [cur.adjustmentId], true))) throw new StockRefusal(T.refundFiled); // HRAPI-78 ▸ F1: คืนผ่านเงินเดือนไปแล้ว ⇒ ไม่บันทึกค้างคืนซ้ำ (ล็อกแถวหัก) ◂
           await mark("REFUND_OWED", { refundOwedSatang: cur.amountSatang, refundRunId: r.runId ?? null });
           return { outcome: "REFUND_OWED" as const, refund: cur.amountSatang };
         default:
@@ -540,7 +540,7 @@ export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeI
     throw e;
   }
   if (step.outcome === "CANCELLING") {
-    const fin = await finishDraftCancel(ctx, charge.id, charge.adjustmentId, uid, m.role === "OWNER", now, !!opts.expect /* HRAPI-78 ◂ */);
+    const fin = await finishDraftCancel(ctx, charge.id, charge.adjustmentId, uid, m.role === "OWNER", now);
     if (!fin.ok) return fin;
     step = fin.step;
   }
@@ -553,7 +553,7 @@ export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeI
 }
 
 /** รอบร่าง: ลบรายการด้วยทางเดิมของรอบร่าง (payroll.ts → คำนวณรอบร่างใหม่) แล้วปิดสถานะ · รอบเพิ่งอนุมัติระหว่างนั้น = ค้างคืนแทน · ล้ม = คง CANCELLING ให้ลองใหม่ */
-async function finishDraftCancel(ctx: Ctx, chargeId: string, adjustmentId: string, uid: string, isOwner: boolean, now: Date, guardRefund = false /* HRAPI-78 ▸ F1 ◂ */): Promise<{ ok: true; step: { outcome: WithdrawOutcome; refund?: number } } | Fail> {
+async function finishDraftCancel(ctx: Ctx, chargeId: string, adjustmentId: string, uid: string, isOwner: boolean, now: Date): Promise<{ ok: true; step: { outcome: WithdrawOutcome; refund?: number } } | Fail> {
   const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId };
   const del = await cancelStockChargeDraftAdjustment(ctx, adjustmentId, { userId: uid, isOwner });
   return tenantDb(ctx).$transaction(async (t) => {
@@ -569,7 +569,7 @@ async function finishDraftCancel(ctx: Ctx, chargeId: string, adjustmentId: strin
       return { ok: true as const, step: { outcome: "CANCELLED" as const } };
     }
     // HRAPI-78 ▸ F1: ถอนค้างกลางทาง แล้วรอบถูกอนุมัติและมีคนคืนเงินผ่านเงินเดือนไปก่อน ⇒ คืนแถวเป็นสถานะก่อนถอน ไม่บันทึกค้างคืนซ้ำ ◂
-    if (del.runLocked && guardRefund && (await claimRefundFiled(tx, ctx, (await claimTrailOf(tx, ctx, adjustmentId))?.rowIds ?? [adjustmentId], true))) {
+    if (del.runLocked && (await claimRefundFiled(tx, ctx, (await claimTrailOf(tx, ctx, adjustmentId))?.rowIds ?? [adjustmentId], true))) {
       await tx.hrStockCharge.updateMany({ where: { ...scope, id: chargeId, withdrawOutcome: "CANCELLING" }, data: { withdrawOutcome: null, withdrawnAt: null, withdrawnById: null, refundReason: null } });
       return refuse(T.refundFiled);
     }

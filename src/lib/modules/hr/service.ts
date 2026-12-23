@@ -11,6 +11,7 @@ import * as approval from "@/lib/modules/approval/service";
 import { thaiDateKey } from "@/lib/ui/date";
 import { HR_NAME_BAD, HR_NAME_BAD_TEXT } from "./privacy-shared"; // HR PRIV-2 ▸ R5 ชุดอักขระต้องห้ามของชื่อพนักงาน (= ชื่อคีย์ H4.8) ◂
 import { evaluate, type MembershipCtx } from "@/lib/core/rbac"; // HR H0.7 R10 ▸ ขอบเขตแถวใบลา ◂
+import { isCalendarDay } from "./period-window"; // HR-SCREENFIX-1223 ▸ B30 ◂
 import { isAvailable as rulesIsAvailable, workedMinutes } from "./rules";
 // WO 3.1 — Party (INTEGRATION-MAP §F.1): จาก name/phone/email เท่านั้น — **ห้ามส่ง nationalId/PDPA อื่น**
 // เรียกผ่าน facade เท่านั้น (F2.2)
@@ -200,7 +201,7 @@ const dateOrNull = (v: string | null | undefined): Date | null | undefined => {
   if (v === undefined) return undefined;
   const s = v?.trim();
   if (!s) return null;
-  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:00:00Z`) : undefined;
+  return isCalendarDay(s) ? new Date(`${s}T00:00:00Z`) : undefined; // HR-SCREENFIX-1223 ▸ B30: 31 ก.พ. = ไม่ใช่วันที่ (เดิมปัดเป็น 3 มี.ค.) ◂
 };
 const strOrNull = (v: string | null | undefined): string | null | undefined =>
   v === undefined ? undefined : v?.trim() || null;
@@ -305,7 +306,7 @@ export async function addEmployeeDoc(
   ctx: Ctx,
   employeeId: string,
   input: { kind: string; title: string; url: string; note?: string | null },
-): Promise<{ ok: boolean; reason?: string }> {
+): Promise<{ ok: boolean; reason?: string; id?: string; kind?: string }> { // HR-SCREENFIX-1223 ▸ + id · kind (ประวัติ) ◂
   const emp = await tenantDb(ctx).hrEmployee.findFirst({ where: { id: employeeId } });
   if (!emp) return { ok: false, reason: "ไม่พบพนักงาน" };
   const title = input.title.trim();
@@ -317,15 +318,17 @@ export async function addEmployeeDoc(
   }
   const KINDS = ["ID_CARD", "HOUSE_REG", "CONTRACT", "CERTIFICATE", "SSO_FORM", "BANK_BOOK", "OTHER"];
   const kind = (KINDS.includes(input.kind) ? input.kind : "OTHER") as "OTHER";
-  await tenantDb(ctx).hrEmployeeDoc.create({
+  const row = await tenantDb(ctx).hrEmployeeDoc.create({
     data: { ...ctx, employeeId, kind, title, url, note: input.note?.trim() || null },
+    select: { id: true },
   });
-  return { ok: true };
+  return { ok: true, id: row.id, kind };
 }
 
-export async function removeEmployeeDoc(ctx: Ctx, docId: string): Promise<{ ok: boolean }> {
-  await tenantDb(ctx).hrEmployeeDoc.deleteMany({ where: { id: docId } });
-  return { ok: true };
+export async function removeEmployeeDoc(ctx: Ctx, docId: string): Promise<{ ok: boolean; /** HR-SCREENFIX-1223 ▸ ชนิดของแถวที่ลบจริง (ไม่มี = ไม่ได้ลบอะไร) ◂ */ kind?: string }> {
+  const row = await tenantDb(ctx).hrEmployeeDoc.findFirst({ where: { id: docId }, select: { kind: true } });
+  const n = await tenantDb(ctx).hrEmployeeDoc.deleteMany({ where: { id: docId } });
+  return row && n.count > 0 ? { ok: true, kind: String(row.kind) } : { ok: true };
 }
 
 /**

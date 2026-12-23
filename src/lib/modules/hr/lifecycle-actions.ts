@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { requireMembership, requireTenant } from "@/lib/core/context";
 import { hrViewerOf } from "./privacy";
 import { hrTargetOwned } from "./hr-target"; // HR TENANT-V2 ◂
+import { branchText, hrTarget } from "./action-gates"; // HR-SCREENFIX-1223 ▸ B13 ◂
 import {
   acknowledgeReviewNote,
   addReviewNote,
@@ -40,6 +41,13 @@ function templateOf(text: string): unknown {
   });
 }
 
+/** HR-SCREENFIX-1223 ▸ B13: ข้อมูลหลักของคน (สิ้นสุดการจ้าง · ผ่านทดลองงาน · บันทึก · เริ่มรายการ) = สาขาประจำเท่านั้น — สาขาที่ยืมคนมาทำไม่ได้ (ด่านเดียวกับ lifecycle-gated.ts) ·
+ *  ปฏิเสธ = ข้อความคงที่ของด่านสาขา · ติ๊กงานประจำวัน (setTaskDone) ไม่ใช้ด่านนี้ (มติ VIS-1 B1) ◂ */
+async function homeOnly(auth: Awaited<ReturnType<typeof requireTenant>>, systemId: string, employeeId: string): Promise<void> {
+  const why = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId).then(() => null, (e: unknown) => { if (branchText(e)) return branchText(e); throw e; });
+  if (why) back(profilePath(systemId, employeeId), { ok: false, reason: why });
+}
+
 /** สิ้นสุดการจ้าง — ฟอร์ม: systemId · employeeId · endDate · reason · note · revokeAccess (ติ๊ก = ถอนสิทธิ์แอป) */
 export async function offboardEmployeeAction(formData: FormData): Promise<void> {
   const auth = await requireTenant();
@@ -47,6 +55,7 @@ export async function offboardEmployeeAction(formData: FormData): Promise<void> 
   const systemId = field(formData, "systemId");
   const employeeId = field(formData, "employeeId");
   if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) back(profilePath(systemId, employeeId), { ok: false, reason: LIFE_TEXT.noAccess }); // HR TENANT-V2 ▸ ระบบ HR + พนักงานต้องอยู่ในร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
+  await homeOnly(auth, systemId, employeeId); // HR-SCREENFIX-1223 ▸ B13 ◂
   const r = await offboardEmployee({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), employeeId, {
     endDate: field(formData, "endDate") || null,
     reason: field(formData, "reason"),
@@ -65,6 +74,7 @@ export async function addReviewNoteAction(formData: FormData): Promise<void> {
   const employeeId = field(formData, "employeeId");
   if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) back(profilePath(systemId, employeeId), { ok: false, reason: LIFE_TEXT.noAccess }); // HR TENANT-V2 ▸ ระบบ HR + พนักงานต้องอยู่ในร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
   const vis = field(formData, "visibleToEmployee");
+  await homeOnly(auth, systemId, employeeId); // HR-SCREENFIX-1223 ▸ B13 ◂
   const r = await addReviewNote({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), {
     employeeId,
     kind: field(formData, "kind"),
@@ -93,6 +103,7 @@ export async function startChecklistAction(formData: FormData): Promise<void> {
   const systemId = field(formData, "systemId");
   const employeeId = field(formData, "employeeId");
   if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) back(profilePath(systemId, employeeId), { ok: false, reason: LIFE_TEXT.noAccess }); // HR TENANT-V2 ▸ ระบบ HR + พนักงานต้องอยู่ในร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
+  await homeOnly(auth, systemId, employeeId); // HR-SCREENFIX-1223 ▸ B13 ◂
   const r = await startChecklist({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), employeeId, field(formData, "kind"));
   back(profilePath(systemId, employeeId), r);
 }
@@ -114,6 +125,7 @@ export async function confirmProbationAction(formData: FormData): Promise<void> 
   const systemId = field(formData, "systemId");
   const employeeId = field(formData, "employeeId");
   if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) back(profilePath(systemId, employeeId), { ok: false, reason: LIFE_TEXT.noAccess }); // HR TENANT-V2 ▸ ระบบ HR + พนักงานต้องอยู่ในร้านผู้กด (ร้านอื่น/ไม่มีอยู่/ไม่ใช่ HR = คำตอบเดิม · ไม่เขียนอะไร · ก่อนล็อกใด ๆ) ◂
+  await homeOnly(auth, systemId, employeeId); // HR-SCREENFIX-1223 ▸ B13 ◂
   const r = await confirmProbation({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), employeeId);
   back(profilePath(systemId, employeeId), r);
 }

@@ -251,7 +251,7 @@ curl -sS -X GET "$LEKHA_URL/api/v1/hr/reports/time?period=2026-11" \
 
 #### `payslips.history`
 
-**GET /employees/{employeeId}/payslips** - Issued payslips of one employee in one tax year with the yearly totals (satang). Audited. No bank details and no links. An ended employee answers 404 not_found like an unknown id. · scope: `hr.payroll.read` · read · report rate (30/min) · MCP tool: `hr_payslips_history`
+**GET /employees/{employeeId}/payslips** - Issued payslips of one employee in one tax year with the yearly totals (satang). unpaid true = approved but not paid yet: payDate is then only the planned date, and the slip is not in the totals; netSatang null = the payslip data has a problem. opening = figures from before the shop used the system, already included in the yearly income, tax and social security; null = none. Audited. No bank details and no links. An ended employee answers 404 not_found like an unknown id. · scope: `hr.payroll.read` · read · report rate (30/min) · MCP tool: `hr_payslips_history`
 
 Path parameters: `employeeId` (required).
 
@@ -266,7 +266,7 @@ curl -sS -X GET "$LEKHA_URL/api/v1/hr/employees/employee_123/payslips?taxYear=20
 
 #### `payslips.get`
 
-**GET /payslips/{runId}/{employeeId}** - One issued payslip (earnings, deductions, net, SSO, satang). A run that is still a draft, not finished or reversed answers 409 state_conflict. Audited. No bank details. An ended employee answers 404 not_found like an unknown id. · scope: `hr.payroll.read` · read · report rate (30/min) · MCP tool: `hr_payslips_get`
+**GET /payslips/{runId}/{employeeId}** - One issued payslip (earnings, deductions, net, SSO, satang). unpaid true = approved but the money has not been paid yet: payDate is null and plannedPayDate is only the date the shop plans; never say it was paid. A run that is still a draft, not finished or reversed answers 409 state_conflict. Audited. No bank details. An ended employee answers 404 not_found like an unknown id. · scope: `hr.payroll.read` · read · report rate (30/min) · MCP tool: `hr_payslips_get`
 
 Path parameters: `runId`, `employeeId` (required).
 

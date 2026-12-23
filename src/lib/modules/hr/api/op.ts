@@ -17,6 +17,7 @@ import { assertHrActor, assertHrSelf, assertHrWriteBody, bindHrOp, hrActorVia, h
 import { isPrivateContentKey } from "./card";
 import { hrChannelRefusal, hrPersonForbidden, hrResultRefusal, hrScopeMissing, hrValidation } from "./http-errors";
 import { neverExposable, stripBlocked } from "./output";
+import { periodTooFarText } from "../period-window"; // HR-SCREENFIX-1223 ▸ B24 ◂
 
 export type { ApiOp, ApiOpCtx, ApiOpKind, ApiMethod, ApiRateKind } from "@/lib/api/op";
 export { allBranches, gates, HR_SELF_ACTION, ownerOnly, payView } from "./access";
@@ -246,17 +247,8 @@ export const HR_MONTH = z.string().regex(/^\d{4}-\d{2}$/).refine(isRealMonth, { 
  * งวดเงินเดือนที่ข้อเสนอเขียนต้องอยู่ไม่เกิน 12 เดือนจากเดือนนี้ (เวลาไทย) — จับปี พ.ศ. (2569-12) และงวดที่ไม่มีวันมีรอบจ่าย (HRAPI-78 · F5)
  * เรียกในการ์ดเท่านั้น (ตอนเสนอ) ⇒ ข้อเสนอที่ถูกแล้วไม่ล้มเพราะเดือนเปลี่ยนระหว่างรอกด
  */
-export const PERIOD_REACH_MONTHS = 12;
 export function assertNearPeriod(period: string, now = new Date()): void {
-  const [y, m] = period.split("-").map(Number) as [number, number];
-  const today = new Date(now.getTime() + 7 * 3_600_000);
-  const far = Math.abs(y * 12 + m - (today.getUTCFullYear() * 12 + today.getUTCMonth() + 1));
-  if (far <= PERIOD_REACH_MONTHS) return;
-  const ce = `${y - 543}-${String(m).padStart(2, "0")}`;
-  const buddhist = Math.abs(y - 543 - today.getUTCFullYear()) <= 5;
-  throw nothingWritten(hrResultRefusal({
-    ok: false, code: "PERIOD_TOO_FAR",
-    reason: buddhist ? `งวด ${period} เป็นปี พ.ศ. — ส่งงวดเป็นปี ค.ศ. เช่น ${ce}` : `งวด ${period} ห่างจากเดือนนี้เกิน ${PERIOD_REACH_MONTHS} เดือน — ตรวจปีและเดือนอีกครั้ง (ใช้ปี ค.ศ.)`,
-  }));
+  const why = periodTooFarText(period, now); // HR-SCREENFIX-1223 ▸ กติกาย้ายไป ../period-window (หน้าจอใช้ตัวเดียวกัน) ◂
+  if (why) throw nothingWritten(hrResultRefusal({ ok: false, code: "PERIOD_TOO_FAR", reason: why }));
 }
 export const HR_PERIOD = z.string().regex(/^\d{4}(-\d{2}(-\d{2})?)?$/).refine(isRealPeriod, { message: "ช่วงเวลาไม่ถูกต้อง (YYYY หรือ YYYY-MM)" });

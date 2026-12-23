@@ -68,6 +68,8 @@ export type InboxItem = {
   batchable: boolean;
   detail: InboxDetail;
   impact: InboxImpact;
+  /** HR-SCREENFIX-1223 ▸ B14: ผู้ดูมีสิทธิ์ปุ่มเดียว (รายการเพิ่ม/หักเงินเท่านั้น) — ไม่มีช่องนี้ = กดได้ทั้งสองปุ่มเมื่อ canDecide ◂ */
+  only?: InboxDecision;
 };
 export type InboxCounts = { LEAVE: number; OT: number; SWAP: number; CORRECTION: number; ADJUSTMENT: number; CERT: number; total: number; decidable: number }; // HR H3.8 ▸ + CERT ◂
 export type InboxList = { items: InboxItem[]; counts: InboxCounts; nextCursor: string | null; truncated: InboxType[] };

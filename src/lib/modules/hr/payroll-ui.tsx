@@ -18,7 +18,7 @@ import PayAdjustForm from "./PayAdjustForm";
 import { stockConsentByAdjustment } from "./stock-charge"; // HR H4.6 ▸ r2 m8: หนังสือยินยอมที่แถวอนุมัติ ◂
 import PayAdjustRowActions from "./PayAdjustRowActions"; // HF-HR-0 ▸ รอบ 5c (F5): ปุ่มของรายการ + เหตุผลที่ถูกปฏิเสธในแถว ◂
 import ClaimGiveBack from "./ClaimGiveBack"; // HR H3.7 ▸ fix r2 (b): คืนเงินรายการหักที่หักไปแล้ว (อ้างรายการหัก) ◂
-import { giveBackPeriodOf } from "./payroll"; // HR H3.7 ▸ fix r3 (3) ◂
+import { giveBackPeriodOf, isStockClaim } from "./payroll"; // HR H3.7 ▸ fix r3 (3) ◂
 import RunRowActions, { CreateRunForm, StrandedMoveButton } from "./RunRowActions"; // H0.1 ▸ R6 · CR12: "อนุมัติ" / "ดึงข้อมูลใหม่" (คำนวณใหม่) / "ลบร่าง" ของรอบร่าง + เหตุผลที่ถูกปฏิเสธในแถว ◂ · H0.2 ▸ ฟอร์มสร้างรอบ + ปุ่มย้ายรายการค้าง ◂
 import {
   markPaidAction,
@@ -128,7 +128,7 @@ export async function PayrollSection({ systemId, parts, locale = "th", period, o
   ]);
   const draftRunIds = new Set(runs.filter((r) => r.status === "DRAFT").map((r) => r.id));
   // HR H3.7 ▸ fix r3 (3): period offered by "คืนเงิน" = next open period of that employee (null ⇒ no form — e.g. after the end-date period) ◂
-  const giveBackPeriods = new Map(await Promise.all((show("adjust") ? adjustments.slice(0, 30) : []).filter((a) => /* HR VIS-5a ▸ adjust part only ◂ */ a.kind === "DEDUCTION" && a.status === "APPROVED" && !!a.runId && !draftRunIds.has(a.runId)).map(async (a) => [a.id, await giveBackPeriodOf({ tenantId: auth.active.tenantId, systemId }, a.id)] as const)));
+  const giveBackPeriods = new Map(await Promise.all((show("adjust") ? adjustments.slice(0, 30) : []).filter((a) => /* HR VIS-5a ▸ adjust part only ◂ */ a.kind === "DEDUCTION" && a.status === "APPROVED" && !!a.runId && !draftRunIds.has(a.runId)).map(async (a) => [a.id, /* HR-SCREENFIX-1223 ▸ B2: เงินของรายการหักค่าของ (รวมส่วนที่ยกยอดมา) คืนที่ส่วน "หักค่าของ" ทางเดียว ⇒ ไม่มีปุ่มนี้ ◂ */ (await isStockClaim({ tenantId: auth.active.tenantId, systemId }, a.id)) ? null : await giveBackPeriodOf({ tenantId: auth.active.tenantId, systemId }, a.id)] as const)));
 
   return (
     <div className="flex flex-col gap-6">

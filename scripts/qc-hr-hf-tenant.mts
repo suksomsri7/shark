@@ -377,13 +377,13 @@ async function runC(fx: Fx): Promise<void> {
   // E3 remove / E4 restore
   r = await call(fx.OA, path, () => EA.removeEmployeeAction(fd({ systemId: fx.SA, employeeId: eid })));
   ok((await P.hrEmployee.findUnique({ where: { id: eid }, select: { active: true } }))?.active === false, `E3 remove ${r}`);
-  r = await call(fx.AP, path, () => EA.restoreEmployeeAction(fd({ systemId: fx.SA, employeeId: eid })));
+  r = await call(fx.AP, path, () => EA.restoreEmployeeAction(fd({ systemId: fx.SA, employeeId: eid, oldEndDate: "keep" /* ORACLE-EDIT (HR-SCREENFIX-1223): the screen now asks about the old end date (B5) */ })));
   ok((await P.hrEmployee.findUnique({ where: { id: eid }, select: { active: true } }))?.active === true, `E4 restore ${r}`);
   // P1 set profile
   r = await call(fx.AP, path, () => PA.setSalaryProfileAction(fd({ systemId: fx.SA, employeeId: eid, baseSalaryBaht: "25,000", children: "1", spouse: "on", ssoEligible: "on", taxId: "1234567890123" })));
   ok((await P.hrSalaryProfile.findFirst({ where: { tenantId: fx.A, systemId: fx.SA, employeeId: eid }, select: { baseSalarySatang: true } }))?.baseSalarySatang === 2_500_000, `P1 setProfile ${r}`);
   // P6 request (2 แถว) → P7 decide · P8 cancel
-  const PC = "2031-05";
+  const PC = new Date(Date.now() + 100 * 86_400_000).toISOString().slice(0, 7); // ORACLE-EDIT (HR-SCREENFIX-1223): the filing screen takes only periods within 12 months
   const req = (kind: string, amt: string) => call(fx.AP, path, () => PA.requestAdjustmentAction(fx.SA, { status: "idle" }, fd({ employeeId: eid, periodKey: PC, kind, amountBaht: amt, hours: "", note: `QC HFT C1 ${kind}` })));
   const q1 = await req("BONUS", "1000"), q2 = await req("DEDUCTION", "100");
   const adj = await P.hrPayAdjustment.findMany({ where: { tenantId: fx.A, systemId: fx.SA, employeeId: eid, periodKey: PC }, select: { id: true, kind: true, status: true, requestedById: true } });
@@ -489,7 +489,7 @@ async function runT(fx: Fx): Promise<void> {
   const t4resp: string[] = [];
   for (const a of [fx.XO, fx.XP, fx.XM]) for (const [el, eid] of [["fB", fx.fB], ["eA1", fx.eA1]] as const) {
     for (const [fl, form] of [["BONUS", { kind: "BONUS", amountBaht: "5000", hours: "" }], ["OT-hours", { kind: "OT", amountBaht: "", hours: "4" }]] as const) {
-      for (const [sl, s] of sysList(fx)) rec("T4", `requestAdj|${a.label}|${el}|${fl}`, sl, await drive(fx, a, () => PA.requestAdjustmentAction(s, { status: "idle" }, fd({ employeeId: eid, periodKey: "2031-08", ...form, note: "QC HFT โจมตี" }))));
+      for (const [sl, s] of sysList(fx)) rec("T4", `requestAdj|${a.label}|${el}|${fl}`, sl, await drive(fx, a, () => PA.requestAdjustmentAction(s, { status: "idle" }, fd({ employeeId: eid, periodKey: new Date(Date.now() + 200 * 86_400_000).toISOString().slice(0, 7), ...form, note: "QC HFT โจมตี" }))));
     }
   }
   for (const [nm, fn, actor] of [["decideAdj", PA.decideAdjustmentAction, fx.XO], ["cancelAdj", PA.cancelAdjustmentAction, fx.XP]] as const) {
@@ -575,8 +575,8 @@ async function runT(fx: Fx): Promise<void> {
   const OPS: [string, Any][] = [["not", { not: "zzz" }], ["startsWith", { startsWith: "" }]];
   const lvForm = (id: string) => { const f = fd({ status: "REJECTED" }); f.append("leaveIds", id); return f; };
   const T11_CASES: [string, () => () => Promise<unknown>, [string, () => Promise<unknown>][]][] = [
-    ["requestAdj", () => () => PA.requestAdjustmentAction(fx.SA, idle, fd({ employeeId: gh(), periodKey: "2031-08", kind: "BONUS", amountBaht: "5000", hours: "", note: "QC HFT T11" })),
-      OPS.map(([o, v]) => [`sys=${o}`, () => PA.requestAdjustmentAction(v, idle, fd({ employeeId: fx.fB, periodKey: "2031-08", kind: "BONUS", amountBaht: "5000", hours: "", note: "QC HFT T11" }))])],
+    ["requestAdj", () => () => PA.requestAdjustmentAction(fx.SA, idle, fd({ employeeId: gh(), periodKey: new Date(Date.now() + 200 * 86_400_000).toISOString().slice(0, 7), kind: "BONUS", amountBaht: "5000", hours: "", note: "QC HFT T11" })),
+      OPS.map(([o, v]) => [`sys=${o}`, () => PA.requestAdjustmentAction(v, idle, fd({ employeeId: fx.fB, periodKey: new Date(Date.now() + 200 * 86_400_000).toISOString().slice(0, 7), kind: "BONUS", amountBaht: "5000", hours: "", note: "QC HFT T11" }))])],
     ["saveProfile", () => () => EA.saveEmployeeProfileAction(fx.SA, gh(), idle, profileForm("QC HFT T11")),
       OPS.flatMap(([o, v]) => [[`sys=${o}`, () => EA.saveEmployeeProfileAction(v, fx.fB, idle, profileForm("QC HFT T11"))], [`sys=${o},emp=${o}`, () => EA.saveEmployeeProfileAction(v, v, idle, profileForm("QC HFT T11"))], [`emp=${o}`, () => EA.saveEmployeeProfileAction(fx.SA, v, idle, profileForm("QC HFT T11"))]] as [string, () => Promise<unknown>][])],
     ["setPin", () => () => EA.setPinAction(fx.SA, gh(), idle, fd({ pin: "24680" })),

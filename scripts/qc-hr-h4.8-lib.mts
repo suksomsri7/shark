@@ -60,8 +60,9 @@ export const POLICY = o("id unitId category name paid quotaDays minServiceDays f
 export const LEAVE = o("id employeeId employeeName type policyName fromDate toDate halfDay hours days status");
 export const BAL = o("year", { rows: [o("employeeId name unitId", { items: [o("policyId name category unlimited granted carried used adjusted expired balance pending available")] })] });
 export const LINE = o("code amountSatang count qty");
-export const SLIP = o("runId periodKey payDate taxYear status state engineVersion earningsSatang deductionsSatang netSatang ssoBaseSatang employerSsoSatang flags", { employee: o("name position code"), earnings: [LINE], deductions: [LINE] });
-export const HIST = o("employeeId name", { year: o("taxYear count grossSatang incomeSatang taxSatang ssoSatang netSatang", { slips: [o("runId periodKey payDate netSatang")] }) });
+// ORACLE-EDIT (HR-SCREENFIX-1223): + unpaid · plannedPayDate · opening — approved but unpaid is not paid, and whether the year includes opening figures (B32)
+export const SLIP = o("runId periodKey payDate unpaid plannedPayDate taxYear status state engineVersion earningsSatang deductionsSatang netSatang ssoBaseSatang employerSsoSatang flags", { employee: o("name position code"), earnings: [LINE], deductions: [LINE] });
+export const HIST = o("employeeId name", { year: o("taxYear count grossSatang incomeSatang taxSatang ssoSatang netSatang opening", { slips: [o("runId periodKey payDate netSatang unpaid")] }) });
 export const POSTED = o("id status");
 /** report data: value/column keys = class P (+ $ with hr.payroll.read) · class I never · totals ⊆ summed kept columns */
 export function reportShape(cols: { key: string; cls: string; sum: boolean }[], pay: boolean, totals: boolean): Sh {

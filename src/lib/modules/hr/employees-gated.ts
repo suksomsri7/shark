@@ -4,7 +4,8 @@
 import { z } from "zod";
 import { canViewPayroll } from "@/lib/core/rbac";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
-import { hrHomeTarget, hrTarget, keptEndDate } from "./action-gates";
+import { hrHomeTarget, hrTarget, keptEndDate, probationStepRefusal, restoreRefusal } from "./action-gates";
+import { auditEmployeeDoc } from "./change-audit"; // HR-SCREENFIX-1223 ◂
 import { actorRefusal, branchGate, canHr, codeFromPrefix, codeFromTable, deny, GATE_CODE, gateAuthOf, memberOfViewer, parseInput, refusedBy, type Gated, type GatedFail } from "./gated-common";
 import { hrTargetOwned } from "./hr-target";
 import { LIFE_TEXT, offboardEmployee } from "./lifecycle";
@@ -123,7 +124,7 @@ export async function removeEmployeeAs(ctx: Ctx, viewer: HrViewer, input: z.inpu
 }
 
 // ── กู้คืน (restoreEmployeeAction) — สถานะยังเป็น ENDED = ไม่กู้คืน (เปลี่ยนสถานะที่โปรไฟล์ก่อน · R12.4) ──
-/** `clearEndDate` = ล้างวันสิ้นสุดเดิมพร้อมกัน (หน้าจอไม่ส่ง = คงไว้) — เหลือวันเดิมไว้ คนนั้นไม่อยู่ในรอบจ่าย/ไม่ถูกตัดสินเวลา */
+/** `clearEndDate` = ล้างวันสิ้นสุดเดิมพร้อมกัน (มีวันเดิมแล้วไม่ส่ง = END_DATE_CHOICE เท่าหน้าจอ — HR-SCREENFIX-1223) — เหลือวันเดิมไว้ คนนั้นไม่อยู่ในรอบจ่าย/ไม่ถูกตัดสินเวลา */
 export const restoreEmployeeInput = z.object({ employeeId: ID, clearEndDate: z.boolean().optional() }).strict(); // HRAPI-24-FIX ◂
 export async function restoreEmployeeAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof restoreEmployeeInput>): Promise<Gated<{ employeeId: string; pinCleared: boolean }>> {
   const no = keyGate(viewer);
@@ -134,7 +135,8 @@ export async function restoreEmployeeAs(ctx: Ctx, viewer: HrViewer, input: z.inp
   const { employeeId, clearEndDate } = p.data;
   const g = await homeGate(ctx, viewer, employeeId);
   if (g) return g;
-  if ((await getEmployee(ctx, employeeId))?.employmentStatus === "ENDED") return deny("STATUS_ENDED");
+  const refused = restoreRefusal(await getEmployee(ctx, employeeId), clearEndDate); // HR-SCREENFIX-1223 ▸ B5 B16 ◂
+  if (refused) return deny(refused.code, refused.reason || undefined);
   const r = await setEmployeeActive(ctx, employeeId, true, { clearEndDate });
   return r.ok ? { ok: true, employeeId, pinCleared: r.pinCleared === true } : serviceFail(r.reason);
 }
@@ -204,8 +206,11 @@ export async function saveEmployeeProfileAs(
     if (!canHr(viewer, KEY, home.value.checkUnit)) return deny(GATE_CODE.forbidden);
     patch.unitId = home.value.unitId ?? null;
   }
+  const was = await getEmployee(ctx, employeeId);
+  const step = probationStepRefusal(was, patch.employmentStatus); // HR-SCREENFIX-1223 ▸ B15 ◂
+  if (step) return deny("PROBATION_STEP", step);
   // HR H4.4 ▸ R9 สถานะ "สิ้นสุด" ของคนที่ยังทำงาน = สิ้นสุดการจ้าง (ไม่บันทึกสถานะ/วันผ่านโปรไฟล์) — ช่องอื่นบันทึกก่อน
-  const ending = patch.employmentStatus === "ENDED" && !!(await getEmployee(ctx, employeeId))?.active;
+  const ending = patch.employmentStatus === "ENDED" && !!was?.active;
   const formEnd = patch.endDate;
   if (ending) {
     delete patch.employmentStatus;
@@ -235,6 +240,7 @@ export async function addEmployeeDocAs(ctx: Ctx, viewer: HrViewer, input: z.inpu
   const g = await homeGate(ctx, viewer, employeeId);
   if (g) return g;
   const r = await addEmployeeDoc(ctx, employeeId, { kind, title, url, note: note ?? "" });
+  if (r.ok && r.id) await auditEmployeeDoc(ctx, viewer.userId!, "add", { docId: r.id, employeeId, kind: r.kind ?? "OTHER" }); // HR-SCREENFIX-1223 ▸ B7 ◂
   return r.ok ? { ok: true, employeeId } : serviceFail(r.reason);
 }
 export const removeEmployeeDocInput = z.object({ docId: ID }).strict();
@@ -248,7 +254,8 @@ export async function removeEmployeeDocAs(ctx: Ctx, viewer: HrViewer, input: z.i
   if (!employeeId) return deny(GATE_CODE.notFound);
   const g = await homeGate(ctx, viewer, employeeId);
   if (g) return g;
-  await removeEmployeeDoc(ctx, p.data.docId);
+  const gone = await removeEmployeeDoc(ctx, p.data.docId);
+  if (gone.kind) await auditEmployeeDoc(ctx, viewer.userId!, "remove", { docId: p.data.docId, employeeId, kind: gone.kind }); // HR-SCREENFIX-1223 ▸ B7 ◂
   return { ok: true, docId: p.data.docId, employeeId };
 }
 

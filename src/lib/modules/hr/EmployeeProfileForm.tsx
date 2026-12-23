@@ -38,6 +38,7 @@ export default function EmployeeProfileForm({
     { status: "idle" },
   );
   const t = useTranslations("hr.people.form"); // HR VIS-5c ◂
+  const onProbation = emp.active && emp.employmentStatus === "PROBATION"; // HR-SCREENFIX-1223 ▸ B15 ◂
 
   return (
     <form id={profileFormId(emp.id)} action={formAction} className="flex flex-col gap-5">
@@ -111,11 +112,13 @@ export default function EmployeeProfileForm({
           {/* HR H1.1 ▸ R7 สถานะการจ้าง · วันครบทดลองงาน · วันสิ้นสุดสัญญา (ข้อมูลอย่างเดียว — เตือนล่วงหน้า = H2.x) · สาขาประจำอยู่บนหน้า (form=) ◂ */}
           <Field label={t("employmentStatus")}>{/* HR VIS-5c */}
             <select name="employmentStatus" data-testid="hr-profile-employment-status" defaultValue={emp.employmentStatus ?? ""} className="input min-h-11">
-              <option value="">{t("notSet")}</option>{/* HR VIS-5c */}
+              {/* HR-SCREENFIX-1223 ▸ B15: ทดลองงาน → ประจำ = ปุ่ม "ผ่านทดลองงาน" เท่านั้น (action ปฏิเสธซ้ำ) ◂ */}
+              {!onProbation && <option value="">{t("notSet")}</option>}{/* HR VIS-5c */}
               <option value="PROBATION">{t("statusOpt.PROBATION")}</option>
-              <option value="ACTIVE">{t("statusOpt.ACTIVE")}</option>
+              {!onProbation && <option value="ACTIVE">{t("statusOpt.ACTIVE")}</option>}
               <option value="ENDED">{t("statusOpt.ENDED")}</option>
             </select>
+            {onProbation && <small data-testid="hr-profile-probation-note" className="text-xs text-[color:var(--color-muted)]">{t("probationStep")}</small>}
           </Field>
           <Field label={t("probationEnd")}>{/* HR VIS-5c */}
             <HrDateField name="probationEndAt" defaultValue={d(emp.probationEndAt)} className="text-[color:var(--color-ink)]" />{/* HR VIS-5e · C ▸ D11 ◂ */}

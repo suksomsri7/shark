@@ -43,6 +43,21 @@ export async function keptEndDate(ctx: Ctx, employeeId: string, fromForm?: strin
   return day && day <= today ? day : undefined;
 }
 
+// ─────────── HR-SCREENFIX-1223 ▸ กติกาเดียวของหน้าจอและ API (B5 B15 B16) ───────────
+export const PROBATION_STEP_TH = "พนักงานคนนี้อยู่ระหว่างทดลองงาน — เปลี่ยนเป็นประจำได้ด้วยปุ่ม “ผ่านทดลองงาน” เท่านั้น แก้สถานะในฟอร์มนี้ไม่ได้";
+/** คนที่ยังทำงานและทดลองงานอยู่: ฟอร์มโปรไฟล์คงสถานะไว้ หรือสิ้นสุดการจ้างได้เท่านั้น (ว่าง = ก้าวแรกของการข้ามด่าน ⇒ ปฏิเสธด้วย) · ไม่ส่งช่องนี้ = ไม่แตะ */
+export function probationStepRefusal(emp: { active: boolean; employmentStatus: unknown } | null, next: unknown): string | null {
+  return emp?.active && emp.employmentStatus === "PROBATION" && next !== undefined && next !== "PROBATION" && next !== "ENDED" ? PROBATION_STEP_TH : null;
+}
+export const RESTORE_STILL_TH = "พนักงานคนนี้ยังทำงานอยู่ ไม่ต้องกู้คืน";
+export const RESTORE_END_DATE_TH = "พนักงานคนนี้มีวันสิ้นสุดงานเดิมค้างอยู่ — เลือกก่อนว่าจะล้างวันนั้น (กลับเข้ารอบเงินเดือน) หรือเก็บไว้";
+export function restoreRefusal(emp: { active: boolean; employmentStatus: unknown; endDate: Date | null } | null, clearEndDate: boolean | undefined): { code: "STILL_ACTIVE" | "STATUS_ENDED" | "END_DATE_CHOICE"; reason: string } | null {
+  if (!emp) return null; // ไม่พบ = บริการตอบเอง
+  if (emp.active) return { code: "STILL_ACTIVE", reason: RESTORE_STILL_TH };
+  if (emp.employmentStatus === "ENDED") return { code: "STATUS_ENDED", reason: "" };
+  return emp.endDate && clearEndDate === undefined ? { code: "END_DATE_CHOICE", reason: RESTORE_END_DATE_TH } : null;
+}
+
 // ─────────── เงินเดือน (เดิมอยู่ใน payroll-actions.ts) ───────────
 // HR H1.1 R12 ▸ R12.3 (M-2): รอบจ่าย = ทั้งระบบ HR (HQ20 · มติ 8 = รูปร่างของรอบ) ⇒ สร้าง/อนุมัติ/จ่าย/กลับรายการ/ลบร่าง/คำนวณใหม่
 //   ต้องเป็นผู้ดูแลทุกสาขา (OWNER · "*" · []) · ผู้ดูเงินเดือนที่จำกัดสาขาเป็นรายการ ⇒ ข้อความคงที่ ไม่เขียนอะไร ◂

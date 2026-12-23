@@ -819,9 +819,20 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
                                 {t("more.openProfile")}
                               </Link>
                             ) : (
-                              <form action={restoreEmployeeAction}>
+                              <form action={restoreEmployeeAction} className={e.endDate ? "flex flex-col items-start gap-1 md:items-end" : undefined}>
                                 <input type="hidden" name="systemId" value={systemId} />
                                 <input type="hidden" name="employeeId" value={e.id} />
+                                {/* HR-SCREENFIX-1223 ▸ B5: วันสิ้นสุดเดิมค้าง = ผู้กดต้องเลือกก่อน (เก็บไว้ = ไม่อยู่ในรอบเงินเดือน) — คำถามเดียวกับทางผู้ช่วย ◂ */}
+                                {e.endDate && (
+                                  <label className={`flex flex-col gap-1 text-left text-xs ${muted}`}>
+                                    {t("more.restoreEnd", { date: dayMonth(e.endDate, locale) })}
+                                    <select name="oldEndDate" required defaultValue="" data-testid={`hr-people-restore-end-${e.id}`} className="input min-h-11 max-w-[17rem]">
+                                      <option value="" disabled>{t("more.restoreEndPick")}</option>
+                                      <option value="clear">{t("more.restoreEndClear")}</option>
+                                      <option value="keep">{t("more.restoreEndKeep")}</option>
+                                    </select>
+                                  </label>
+                                )}
                                 <SubmitButton variant="ghost" pendingText={t("form.saving")} className="min-h-[44px]" data-testid={`hr-people-restore-${e.id}`}>{t("more.restore")}</SubmitButton>
                               </form>
                             )
