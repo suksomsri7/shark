@@ -2,7 +2,8 @@
 // ticket/shop-contact.ts — ช่องทางติดต่อร้านบนหน้าซื้อตั๋วของลูกค้า (อ่านอย่างเดียว) · RUN TRIPS K1.3 b2c
 //
 // ไม่มีช่องค่าตั้งใหม่ (ทะเบียนค่าตั้งตั๋วไม่มีช่องนี้) — ใช้ของที่ร้านตั้งไว้แล้วและลูกค้าเห็นอยู่แล้วที่อื่น:
-//   เบอร์ = ลำดับเดียวกับหัวใบเสร็จ: เบอร์ของสาขานี้ → เบอร์หัวใบเสร็จของ POS ที่ผูกหน่วย → เบอร์ของสมุดบัญชี (สมุดที่ POS ผูก · ไม่ผูก ⇒ สมุดหลัก = "ตั้งค่ากิจการ")
+//   เบอร์ = เบอร์ใบเสร็จของสาขานี้ → เบอร์หัวใบเสร็จของ POS ที่ผูกหน่วย · ไม่มี ⇒ ไม่แสดง
+//   🔴 ห้ามถอยไปเบอร์ในสมุดบัญชี (AccountSettings.phone) — อาจเป็นเบอร์ส่วนตัวของเจ้าของที่ไม่ได้ตั้งใจให้ลูกค้าเห็น (มติผู้คุม 23 ธ.ค.)
 //   LINE  = OA ที่ตั้งให้สาขา (messaging.lineConnectionId) → OA ที่ติดป้ายหน่วยนี้ → OA เดียวของร้านที่ไม่ได้ติดป้ายหน่วยอื่น · ก้ำกึ่ง (หลาย OA) ⇒ ไม่แสดง
 // 🔴 ทุกแถวผูก tenantId · ไม่คืน id/ชื่อบัญชี/กุญแจของการเชื่อมต่อ · อ่านไม่ได้ ⇒ ว่าง ไม่ throw (หน้าออเดอร์ต้องเปิดได้)
 // ─────────────────────────────────────────────────────────────
@@ -37,22 +38,17 @@ export async function publicShopContactOf(gIn: unknown): Promise<PublicShopConta
     if (!g) return { phone: null, line: null };
     const [set, rows] = await Promise.all([
       resolveSettings({ tenantId: g.tenantId }, [LINE_KEY], { unitId: g.unitId }),
-      (tenantDb(g) as unknown as Tx).$queryRaw<{ unitPhone: string | null; posPhone: string | null; bookPhone: string | null; lines: LineRow[] | null }[]>`
+      (tenantDb(g) as unknown as Tx).$queryRaw<{ unitPhone: string | null; posPhone: string | null; lines: LineRow[] | null }[]>`
         WITH pos AS (
           SELECT s."id", s."settings" #> '{pos,receipt}' AS "rc" FROM "AppSystemUnit" u JOIN "AppSystem" s ON s."id" = u."systemId" AND s."tenantId" = u."tenantId"
-           WHERE u."tenantId" = ${g.tenantId} AND u."unitId" = ${g.unitId} AND u."type"::text = 'POS' LIMIT 1),
-        book AS (
-          SELECT COALESCE(
-            (SELECT l."systemId" FROM "AccountSystemLink" l JOIN pos ON pos."id" = l."linkedId" WHERE l."tenantId" = ${g.tenantId} AND l."linkedKind"::text = 'POS' AND l."archivedAt" IS NULL AND l."enabled" LIMIT 1),
-            (SELECT s."id" FROM "AppSystem" s WHERE s."tenantId" = ${g.tenantId} AND s."type"::text = 'ACCOUNT' AND s."active" ORDER BY s."createdAt", s."id" LIMIT 1)) AS "id")
+           WHERE u."tenantId" = ${g.tenantId} AND u."unitId" = ${g.unitId} AND u."type"::text = 'POS' LIMIT 1)
         SELECT (SELECT "rc" #>> ARRAY['byUnit', ${g.unitId}::text, 'phone'] FROM pos) AS "unitPhone",
                (SELECT "rc" #>> '{header,phone}' FROM pos) AS "posPhone",
-               (SELECT a."phone" FROM "AccountSettings" a JOIN book ON book."id" = a."systemId" WHERE a."tenantId" = ${g.tenantId}) AS "bookPhone",
                (SELECT jsonb_agg(jsonb_build_object('id', c."id", 'basicId', c."meta" -> 'basicId', 'unitId', c."defaultUnitId", 'on', c."status"::text = 'CONNECTED'))
                   FROM "ChatChannelConnection" c WHERE c."tenantId" = ${g.tenantId} AND c."type"::text = 'LINE') AS "lines"`,
     ]);
     const r = rows[0];
-    return { phone: phoneOf(r?.unitPhone) ?? phoneOf(r?.posPhone) ?? phoneOf(r?.bookPhone), line: lineOf(r?.lines ?? [], set[LINE_KEY]?.value, g.unitId) };
+    return { phone: phoneOf(r?.unitPhone) ?? phoneOf(r?.posPhone), line: lineOf(r?.lines ?? [], set[LINE_KEY]?.value, g.unitId) };
   } catch (e) {
     console.error("[ticket.shop-contact]", e instanceof Error ? e.name : "error");
     return { phone: null, line: null };
