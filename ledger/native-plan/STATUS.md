@@ -7,7 +7,7 @@
 
 ## บอร์ดงาน (`session/native-kanban`)
 - 23 ธ.ค. · เปิด session · worktree `/root/projects/shark-native-kanban` (ฐาน `abe5da2e4`)
-  - K1: รอบ 1 (จอใช้ทุกวัน 16 ภาพ) **เจ้าของอนุมัติแล้ว 23 ธ.ค.** (ป้ายกำกับ = จุดสีหน้าคำ) · รอบ 2 (จอนาน ๆ ใช้ 21 ภาพ) ส่งแล้ว **รอความเห็น** → `ledger/native-plan/kanban-mockups/README.md`
+  - K1 ✅ ร่างภาพจอ 48 ภาพ **เจ้าของอนุมัติครบทั้งรอบ 1 และ 2 (23 ธ.ค.)** → `ledger/native-plan/kanban-mockups/README.md` (แบบอ้างอิงของ K4–K7)
   - K0: ตัวแทนกำลังเปิดเว็บจริงเทียบรายการ (รอคิว build) → ผลจะอยู่ที่ `ledger/native-plan/K0-kanban-web-check.md`
   - K2: ยังไม่เริ่ม (ต่อจาก K0 · ทีละสาย) · ขอบเขตเหลือ 38 คำสั่ง
   - มติเจ้าของ 23 ธ.ค.: ตัดปุ่มผู้ช่วย AI ในหลังการ์ด (A074–A076) — ไม่ทำ native · ถอดจากเว็บบนสาขา `wip/kanban-remove-card-ai` (ตัวแทนกำลังทำ) · **รอเจ้าของสั่งก่อน push production**

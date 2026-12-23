@@ -268,6 +268,83 @@
    "w": 390,
    "h": 844,
    "title": "32 ตั้งค่าระบบ"
+  },
+  "RuleStep2.dc.html": {
+   "x": 0,
+   "y": 5696,
+   "w": 390,
+   "h": 844,
+   "title": "33 สร้างกฎ ขั้น 2"
+  },
+  "RuleStep3.dc.html": {
+   "x": 470,
+   "y": 5696,
+   "w": 390,
+   "h": 844,
+   "title": "34 สร้างกฎ ขั้น 3"
+  },
+  "RuleStep4.dc.html": {
+   "x": 940,
+   "y": 5696,
+   "w": 390,
+   "h": 844,
+   "title": "35 สร้างกฎ ขั้น 4"
+  },
+  "PickPeople.dc.html": {
+   "x": 1410,
+   "y": 5696,
+   "w": 390,
+   "h": 844,
+   "title": "36 เลือกผู้รับผิดชอบ"
+  },
+  "PickLabels.dc.html": {
+   "x": 1880,
+   "y": 5696,
+   "w": 390,
+   "h": 844,
+   "title": "37 เลือกป้าย"
+  },
+  "Links.dc.html": {
+   "x": 2350,
+   "y": 5696,
+   "w": 390,
+   "h": 844,
+   "title": "38 เชื่อมข้อมูล"
+  },
+  "CalendarDark.dc.html": {
+   "x": 2820,
+   "y": 5696,
+   "w": 390,
+   "h": 844,
+   "title": "ปฏิทิน · มืด"
+  },
+  "RulesDark.dc.html": {
+   "x": 3290,
+   "y": 5696,
+   "w": 390,
+   "h": 844,
+   "title": "กฎอัตโนมัติ · มืด"
+  },
+  "BoardSettingsDark.dc.html": {
+   "x": 3760,
+   "y": 5696,
+   "w": 390,
+   "h": 844,
+   "title": "ตั้งค่าบอร์ด · มืด"
+  },
+  "TabCalendar.dc.html": {
+   "x": 2520,
+   "y": 2528,
+   "w": 1180,
+   "h": 820,
+   "title": "แท็บเล็ต · ปฏิทิน"
+  },
+  "TabSettings.dc.html": {
+   "x": 3780,
+   "y": 2528,
+   "w": 1180,
+   "h": 820,
+   "title": "แท็บเล็ต · ตั้งค่าบอร์ด"
   }
  },
  "order": [
@@ -307,7 +384,18 @@
   "Rules.dc.html",
   "RuleBuilder.dc.html",
   "NewBoard.dc.html",
-  "SysSettings.dc.html"
+  "SysSettings.dc.html",
+  "RuleStep2.dc.html",
+  "RuleStep3.dc.html",
+  "RuleStep4.dc.html",
+  "PickPeople.dc.html",
+  "PickLabels.dc.html",
+  "Links.dc.html",
+  "CalendarDark.dc.html",
+  "RulesDark.dc.html",
+  "BoardSettingsDark.dc.html",
+  "TabCalendar.dc.html",
+  "TabSettings.dc.html"
  ],
  "notes": {
   "t1": {
@@ -329,7 +417,7 @@
    "y": 2228,
    "text": "แท็บเล็ต",
    "kind": "title1",
-   "maxW": 2440
+   "maxW": 4960
   },
   "taps": {
    "x": -700,
@@ -350,7 +438,7 @@
   "t4": {
    "x": 0,
    "y": 3468,
-   "text": "รอบ 2 · จอที่นาน ๆ ใช้ (อยู่หลังปุ่ม ⋯)",
+   "text": "รอบ 2 · จอที่นาน ๆ ใช้ (เจ้าของอนุมัติ 23 ธ.ค.)",
    "kind": "title1",
    "maxW": 5090
   }
