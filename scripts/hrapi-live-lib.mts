@@ -3,10 +3,10 @@
 //   ร้าน = qc-hr-v2 (seed-hr-qc.mts) · บันทึกคำขอ/คำตอบ = /root/hr-runs/hrapi-live/transcript-<ชื่อ>.jsonl (ปิดคีย์/โทเคน)
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
-export const RUN = "/root/hr-runs/hrapi-live";
+export const RUN = process.env.LIVE_RUN ?? "/root/hr-runs/hrapi-live";
 export const SHOTS = process.env.SHOTS ?? "/root/qc/hr-api-live-1223";
 export const BASE = process.env.QC_BASE ?? "http://127.0.0.1:3247";
-const NM = `${RUN}/client/node_modules`;
+export const NM = "/root/hr-runs/hrapi-live/client/node_modules";
 mkdirSync(SHOTS, { recursive: true });
 if (!/@ep-orange-dust-aotwbyc7/.test(process.env.DATABASE_URL ?? "")) { console.error("lane DB only (qc-hr.sh)"); process.exit(4); }
 export const { prisma: P } = await import("@/lib/core/db" as string);

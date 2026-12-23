@@ -3,7 +3,7 @@
 import { createServer } from "node:http";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { BASE, cardOf, ck, closeBrowser, context, E, finish, HR, lastProposal, launch, logTo, mcp, note, openAi, P, problems, rest, RUN, shot, sleep, T } from "./hrapi-live-lib.mts";
-const NM = `${RUN}/client/node_modules/@modelcontextprotocol/sdk/dist/esm/client`;
+const NM = "/root/hr-runs/hrapi-live/client/node_modules/@modelcontextprotocol/sdk/dist/esm/client";
 const { Client } = await import(`${NM}/index.js`);
 const { StreamableHTTPClientTransport } = await import(`${NM}/streamableHttp.js`);
 const STAGE = process.env.STAGE ?? "connect";

@@ -267,6 +267,18 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "hr.leave.read": "เปิดดูข้อมูลการลา",
   "hr.payroll.approve": "อนุมัติรอบเงินเดือน",
   "hr.payroll.pay": "บันทึกจ่ายเงินเดือน",
+  // HRAPI-INT-3 ▸ แถวที่หน้าจองานบุคคลเริ่มลงประวัติ (HR-SCREENFIX-1223 B7 · hr/change-audit.ts) — ชื่อเดียวกับทาง API/ผู้ช่วย ◂
+  "hr.api.salaryProfiles.put": "ตั้งเงินเดือนพนักงาน",
+  "hr.api.employees.create": "เพิ่มพนักงาน",
+  "hr.api.employees.restore": "กู้คืนพนักงาน",
+  "hr.api.employees.restore.changes": "กู้คืนพนักงาน (ล้างวันสิ้นสุดงาน)",
+  "hr.api.employees.update": "แก้ข้อมูลพนักงาน",
+  "hr.api.employees.update.changes": "แก้ข้อมูลพนักงาน (ค่าเดิม → ค่าใหม่)",
+  "hr.api.schedule.put": "ตั้งตารางงานประจำของพนักงาน",
+  "hr.api.schedule.put.changes": "ตั้งตารางงานประจำ (ค่าเดิม → ค่าใหม่)",
+  "hr.api.payAdjustments.create": "ยื่นรายการเพิ่ม/หักเงินเดือน",
+  "hr.employee.doc.add": "แนบเอกสารพนักงาน",
+  "hr.employee.doc.remove": "ลบเอกสารพนักงาน",
   "hr.payroll.reverse": "กลับรายการเงินเดือน",
   // ขายหน้าร้าน / ร้านอาหาร / อีคอมเมิร์ซ
   "pos.sale.create": "บันทึกการขาย",

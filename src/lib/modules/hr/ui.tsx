@@ -826,7 +826,7 @@ export async function HrEmployeesSection({ systemId, unit, query = {} }: { syste
                                 {e.endDate && (
                                   <label className={`flex flex-col gap-1 text-left text-xs ${muted}`}>
                                     {t("more.restoreEnd", { date: dayMonth(e.endDate, locale) })}
-                                    <select name="oldEndDate" required defaultValue="" data-testid={`hr-people-restore-end-${e.id}`} className="input min-h-11 max-w-[17rem]">
+                                    <select name="oldEndDate" required defaultValue="" data-testid={`hr-people-restore-end-${e.id}`} className="input min-h-11 w-full max-w-[17rem] md:w-[13.5rem]">
                                       <option value="" disabled>{t("more.restoreEndPick")}</option>
                                       <option value="clear">{t("more.restoreEndClear")}</option>
                                       <option value="keep">{t("more.restoreEndKeep")}</option>

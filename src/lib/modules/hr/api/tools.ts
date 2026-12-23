@@ -90,8 +90,13 @@ export const hrKindAccess = (): Record<string, { module: string; action: string 
 export const isHrSelfKind = (kind: string): boolean => opOfKind(kind)?.hr.person === true;
 /** ชื่อเครื่องมือแบบไม่มีคำนำหน้าเซิร์ฟเวอร์ที่ลูกข่ายบางตัวเติม: `mcp__<เซิร์ฟเวอร์>__<ชื่อ>` (HRAPI-INT-3 X7) */
 export const bareToolName = (name: string): string => name.trim().replace(/^mcp__.+?__/i, "");
-/** ชื่องานไทยของเครื่องมือในทะเบียน (null = เขียนมือ/ไม่ใช่ HR) */
-export const hrToolLabel = (name: string): string | null => opOfTool(name)?.label ?? null;
+/** เครื่องมือเขียนมือรุ่นเดิม (ai/tools-hr.ts · ai/tools.ts) ไม่มีแถวในทะเบียน — ชื่อไทยสำหรับหน้ายินยอม (HRAPI-INT-3: เดิมพนักงานเห็น "late report · labor percent") */
+const HAND_LABEL: Readonly<Record<string, string>> = {
+  pending_leaves: "ใบลาที่รออนุมัติ", hr_who_is_on_today: "วันนี้ใครเข้างาน", hr_late_report: "รายงานมาสาย", hr_labor_percent: "ค่าแรงต่อยอดขาย", hr_leave_balance: "วันลาคงเหลือ",
+  hr_draft_roster: "ร่างตารางกะ", hr_flag_pattern: "รูปแบบการมาสายและการลาที่ควรดู", hr_decide_leave: "อนุมัติหรือไม่อนุมัติใบลา", hr_create_employee: "เพิ่มพนักงาน",
+};
+/** ชื่องานไทยของเครื่องมือ (null = ไม่ใช่ HR) */
+export const hrToolLabel = (name: string): string | null => opOfTool(name)?.label ?? HAND_LABEL[name] ?? null;
 /** เครื่องมือที่แตะเงินเดือน หรือเป็นของตัวพนักงานเอง (HRAPI-10 — ยอดเบิก เหตุผลลา) — บันทึกการเรียก MCP ไม่เก็บอาร์กิวเมนต์/เจตนาเลย */
 export function isHrPayTool(name: string): boolean {
   const op = opOfTool(bareToolName(name));
