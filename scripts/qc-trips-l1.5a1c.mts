@@ -906,6 +906,102 @@ try {
     const f = await ready(); await pool.query(`UPDATE "TripProduct" SET "vesselId" = NULL WHERE id = $1`, [f.p.id]); okR(await publish(f.p), "เผยแพร่"); eq([await visible(f.slug), await nfShape(f.slug), await online(f.p)], [false, NF, null], "ไม่ผูกเรือ");
   });
 
+  // ═══════════════ r1 (ผู้ตรวจโค้ด + นักล่า 23 ธ.ค.) ═══════════════
+  const onlineNow = async (p: Prod) => R(await online(p));
+  await st("F-8", "M-1 กล่องหน้าจองออนไลน์พูดตามจริง: reason ว่าง ⇔ มีรอบที่ลูกค้าถือได้จริง — ปกติ · ปิดรอบ · หยุดขาย WEB · ตัวเลือกปิด · ไม่มีราคาเคบิน · เวลาถือสั้น · เต็มทุกรอบ · รอบปิด + รอบเปิด", async () => {
+    const bad: unknown[] = [];
+    const chk = async (what: string, want: string | null, mut: (f: Awaited<ReturnType<typeof live>>) => Promise<unknown>, undo?: () => Promise<unknown>) => {
+      const f = await live(); let more: string[] = [];
+      try { const x = await mut(f); more = Array.isArray(x) ? (x as string[]) : []; const can: boolean[] = []; for (const d of [f.d, ...more]) can.push((await laQuote({ slug: f.slug, dep: d, refs: await crefs(d, ["D1"]) })).ok === true); const got = (await onlineNow(f.p)).reason; if (got !== want || (got === null) !== can.some(Boolean)) bad.push([what, { จอ: got, ต้องเป็น: want, ลูกค้าถือได้: can }]); } finally { await undo?.(); }
+      return f;
+    };
+    await chk("ปกติ", null, async () => null); await chk("ปิดรอบ", "NO_TRIP", (f) => pool.query(`UPDATE "TripDeparture" SET status = 'CLOSED' WHERE id = $1`, [f.d]));
+    const stop = (d: string) => pool.query(`UPDATE "TripDeparture" SET "stopSell" = $2::jsonb WHERE id = $1`, [d, JSON.stringify({ channels: ["WEB"], reason: "x", until: null })]);
+    await chk("หยุดขาย WEB", "NO_TRIP", (f) => stop(f.d)); await chk("ตัวเลือกปิด", "NO_TRIP", (f) => pool.query(`UPDATE "TripOption" SET active = false WHERE "productId" = $1`, [f.p.id]));
+    await chk("ไม่มีราคาเคบิน", "NO_PRICE", (f) => pool.query(`DELETE FROM "TripPrice" WHERE "productId" = $1 AND "cabinTypeId" IS NOT NULL`, [f.p.id])); await chk("ไม่มีราคาเลย", "NO_PRICE", (f) => pool.query(`DELETE FROM "TripPrice" WHERE "productId" = $1`, [f.p.id]));
+    await chk("เวลาถือสั้น", "HOLD_TOO_SHORT", () => setUnit("trips.sell.holdMinutes", 5), () => setUnit("trips.sell.holdMinutes", 15));
+    let full = ""; await chk("เต็มทุกรอบ", "FULL", (f) => { full = f.d; return pool.query(`UPDATE "TripUnit" SET status = 'BLOCKED' WHERE "departureId" = $1 AND status = 'FREE'`, [f.d]); }, () => pool.query(`UPDATE "TripUnit" SET status = 'FREE' WHERE "departureId" = $1 AND status = 'BLOCKED'`, [full]));
+    await chk("รอบปิด + รอบเปิด", null, async (f) => { await stop(f.d); const d2 = await mkBerthDep(f.v, f.p, laDate()); LA_DEPS.push(d2); return [d2]; });
+    eq(bad, [], "จอไม่ตรงความจริง");
+  });
+  await st("F-9", "m-4 เอเจนซี่ถือที่บนสินค้าเรือไม่ได้ทุกแบบ (ไม่ผูกลำ · มีผัง) ⇒ ผลเท่ารอบที่ไม่มีจริงทุกไบต์ ทั้ง portalHoldOf และ placeAgentHold · ไม่มี hold · รอบทัวร์ถือได้ (ตัวควบคุม)", async () => {
+    const g = await agFx(), nv = await ready({ noVessel: true }), f = await live(); okR(await publish(nv.p), "เผยแพร่"); const { d: td } = await tourDep();
+    const fk = () => `h${randomBytes(12).toString("hex").slice(0, 21)}`, both = async (dep: string) => [await fsoft(APTI.mod?.portalHoldOf, "portalHoldOf", scopeOf(g), { departureId: dep, qty: 2, formKey: fk() }, { now: NOW }), await fsoft(AGSI.mod?.placeAgentHold, "placeAgentHold", { agentUserId: g.agu }, { departureId: dep, qty: 2, idempotencyKey: key() }, { now: NOW })];
+    const none = await both(rid("nodep")); eq(none.map((x) => x.code), ["NOT_FOUND", "NOT_FOUND"], "ไม่มีจริง"); eq(await both(nv.d), none, "เรือไม่ผูกลำ"); eq(await both(f.d), none, "เรือมีผัง"); eq((await both(td)).map((x) => x.ok), [true, true], "ทัวร์");
+    eq(await n1(`SELECT count(*)::int AS n FROM "TripHold" WHERE "departureId" = ANY($1::text[])`, [[nv.d, f.d]]), 0, "hold");
+  });
+  await st("F-10", "hM-7/m-5 คำเตือนในกล่องลิงก์: ไม่มีบัญชีรับเงิน (= receiverFor ของหน้าลูกค้า) · ไม่มีช่องทางติดต่อ · มัดจำ 0% · ครบ ⇒ ไม่เตือน · ร่าง ⇒ ไม่เตือน · ไม่ส่งเลขพร้อมเพย์ออกจอ", async () => {
+    await payProfile(); const f = await live(), RCV = await tryImport("@/lib/payment/receiver"), contact = (v: unknown) => setUnit("trips.public.shopContact", v), pp = (id: string | null) => pool.query(`UPDATE "PaymentProfile" SET "promptpayId" = $2 WHERE "tenantId" = $1`, [tA, id]), bad: unknown[] = [];
+    const chk = async (what: string, want: string[]) => { const o = await onlineNow(f.p), rc = await (RCV.mod?.receiverFor as AnyFn)({ tenantId: tA }, uA); const got = Array.isArray(o.notes) ? o.notes : null; if (JSON.stringify(got) !== JSON.stringify(want) || (rc === null) !== want.includes("NO_RECEIVER")) bad.push([what, got, want, rc !== null]); ok(!JSON.stringify(o).includes("08123"), "เลขพร้อมเพย์หลุด"); };
+    try {
+      await contact({ phone: "081-234-5678", line: null, address: null }); await chk("ครบ", []); await contact({ phone: null, line: null, address: "ท่าเรือ" }); await chk("มีแต่ที่อยู่", ["NO_CONTACT"]); await contact({ phone: null, line: "@shop", address: null }); await chk("มีแต่ LINE", []);
+      await pp(null); await chk("ไม่มีพร้อมเพย์", ["NO_RECEIVER"]); await pp("123"); await chk("พร้อมเพย์ผิดรูป", ["NO_RECEIVER"]); await setUnit("payments.receiver", { promptpayId: "0812345679", displayName: "สาขา" }); await chk("พร้อมเพย์ของสาขา", []); await setUnit("payments.receiver", null); await pp("0812345678");
+      await setUnit("trips.pay.depositPct", 0); await chk("มัดจำ 0%", ["DEPOSIT_ZERO"]); await setUnit("trips.pay.depositPct", 30); const dr = await ready(); eq((await onlineNow(dr.p)).notes, [], "ร่าง");
+    } finally { await setUnit("trips.pay.depositPct", 30); await setUnit("payments.receiver", null); await pp("0812345678"); await contact({ phone: null, line: null, address: null }); }
+    eq(bad, [], "คำเตือน");
+  });
+  await st("F-11", "[golden] จำนวน SQL ของตัวอ่านจอร้านไม่เพิ่ม: loadLiveaboardProductVM 12 · loadDepartureBerthVM 4", async () => {
+    const f = await live(); const m = async (n: string, i: Rec) => { await fsoft(TVI.mod?.[n], n, OA(), i, { now: NOW }); const r = await sqlOf(() => fsoft(TVI.mod?.[n], n, OA(), i, { now: NOW })); okR(r.r, n); return r.sql.length; };
+    eq([await m("loadLiveaboardProductVM", { unitId: uA, productId: f.p.id }), await m("loadDepartureBerthVM", { unitId: uA, departureIds: [f.d] })], [12, 4], "SQL");
+  });
+  await st("F-12", "[ตรึง] เรือที่เผยแพร่จริง: รายการรอ (หน้าร้าน/เว็บ) · โควตาเอเจนซี่ · แม่แบบโควตา ⇒ ไม่เกิดแถว · สินค้าผู้ให้บริการเผยแพร่ผ่านบริการไม่ได้ (เรือไม่ผูกลำ · ทัวร์)", async () => {
+    const g = await agFx(), f = await live(), party = await insertRow(pool, "Party", { id: rid("pty"), tenantId: tA, name: "ลูกค้ารอ", updatedAt: nowD() });
+    for (const c of [SC(), PUBC()]) eq((await tsoft("joinWaitlist", c, { departureId: f.d, qty: 2, partyId: party, idempotencyKey: key() })).code, "SLOT_CLOSED", "รายการรอ");
+    const al = R(await inTx((tx) => trf("setAllotmentInTx")(tx, SC(), { departureId: f.d, agentAccountId: g.acc, qty: 4, expectedQty: null, releaseAt: "2027-06-01T00:00:00.000Z" }) as Promise<unknown>)); eq(al.ok, false, `โควตา ${fmt(al)}`);
+    const blk = await insertRow(pool, "AgentAllotmentBlock", { id: rid("abk"), tenantId: tA, agentAccountId: g.acc, productKind: "TRIP", productId: f.p.id, qtyPerSlot: 4, active: true, updatedAt: nowD() }), AL = await tryImport("@/lib/modules/agency/allotment"); await fsoft(AL.mod?.materializeBlockById, "materializeBlockById", tA, blk, NOW, { aheadDays: null, actor: { kind: "SYSTEM", job: "x" } });
+    eq([await n1(`SELECT count(*)::int n FROM "AgentAllotment" WHERE "slotId" = $1`, [f.d]), await n1(`SELECT count(*)::int n FROM "TripWaitlist" WHERE "departureId" = $1`, [f.d])], [0, 0], "แถว");
+    const sup = await insertRow(pool, "TripSupplier", { id: rid("sup"), tenantId: tA, name: "ผู้ให้บริการทดสอบ", status: "ACTIVE", updatedAt: nowD() });
+    for (const p of [(await ready({ noVessel: true, noDep: true })).p, await mkTour("sp")]) { await pool.query(`UPDATE "TripProduct" SET status = 'DRAFT', "publishedAt" = NULL WHERE id = $1`, [p.id]); okR(await tsoft("setProductSupplier", OA(), { unitId: uA, productId: p.id, sourceKind: "SUPPLIER", supplierId: sup }), "ตั้งผู้ให้บริการ"); failR(await publish(p), "BAD_STATE", "ผู้ให้บริการ"); eq((await prodRow(p.id)).status, "DRAFT", "คงร่าง"); }
+  });
+
+  // ═══════════════ H จอ/HTTP จริง (--base http://127.0.0.1:<พอร์ต> · ไม่มี ⇒ ข้ามทั้งกลุ่ม) ═══════════════
+  const BASE = (() => { const i = process.argv.indexOf("--base"); return i > 0 ? String(process.argv[i + 1] ?? "") : ""; })();
+  if (BASE) {
+    if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(BASE)) throw new Error("--base ต้องเป็น http://127.0.0.1:<port>");
+    section("H", "จอ/HTTP จริง"); const { request: hreq } = await import("node:http"); let ipn = 0; const ipx = () => `100.87.${(Date.now() >> 7) & 255}.${(++ipn % 250) + 1}`;
+    type HR = { s: number; b: string; h: Rec }; const http = (path: string, headers: Record<string, string> = {}, o: { method?: string; body?: string } = {}) => new Promise<HR>((res, rej) => { const r = hreq(`${BASE}${path}`, { method: o.method ?? "GET", headers: { "x-forwarded-for": ipx(), "accept-language": "th", ...headers } }, (x) => { const c: Buffer[] = []; x.on("data", (d) => c.push(d as Buffer)); x.on("end", () => res({ s: x.statusCode ?? 0, b: Buffer.concat(c).toString("utf8"), h: x.headers as Rec })); }); r.on("error", rej); if (o.body) r.write(o.body); r.end(); });
+    const html = (b: string) => b.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<!-- -->/g, ""); const seg = (b: string, id: string) => html(b).split(`data-testid="${id}"`)[1] ?? "";
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    type Pw = any; let BRW: Pw = null; const { createRequire } = await import("node:module"); const uSlug = `${SLUG}a-${STAMP}`;
+    const cookieOf = async (k: string, loc = "th") => { const tk = `l15c${randomBytes(24).toString("base64url")}`; await insertRow(pool, "Session", { id: rid("se"), userId: U[k], tokenHash: sha256h(tk), userAgent: "l15c", idleExpiresAt: new Date(Date.now() + 7_200_000), expiresAt: new Date(Date.now() + 7_200_000) }); return `shark_session=${tk}; shark_tenant=${tA}; LOCALE=${loc}`; };
+    const page = async (ck: string): Promise<Pw> => { BRW ??= await (createRequire(import.meta.url)("/tmp/pef/node_modules/playwright-core") as Pw).chromium.launch({ executablePath: "/usr/bin/chromium-browser", args: ["--no-sandbox"] }); const c = await BRW.newContext({ viewport: { width: 1440, height: 1000 } }); await c.addCookies(ck.split("; ").map((kv) => { const [name, ...v] = kv.split("="); return { name, value: v.join("="), domain: "127.0.0.1", path: "/" }; })); const p = await c.newPage(); p.setDefaultTimeout(30_000); return p; };
+    const tid = (k: string) => `[data-testid="${k}"]`, app = `/app/u/${uSlug}/trips`;
+    try {
+      const f0 = await live(), D0 = await depDate(f0.d), lUrl = async (f: { slug: string; d: string }, codes: string[], x = "") => `/book/${SA}/l/${f.slug}?d=${await depDate(f.d)}&t=${slotT(tA, f.d)}${codes.length ? `&c=${(await crefs(f.d, codes)).join(",")}&n.ADULT=${codes.length * 2}` : ""}${x}`;
+      await st("H-1", "[ตรึง] 404 รูปเดียวผ่าน HTTP: ไม่มีจริง · ร่าง · เก็บแล้ว · USD · ไม่ผูกเรือ · ไม่มีรอบ · /t/ ของเรือ 404 · หน้ารวมไม่มีเรือ · /l/ เปิด (ตัวควบคุม)", async () => {
+        const dr = await ready(), ar = await live(), us = await ready({ currency: "USD" }), nv = await ready({ noVessel: true }), nd = await ready({ noDep: true }); for (const x of [us, nv, nd]) okR(await publish(x.p), "เผยแพร่"); await pool.query(`UPDATE "TripProduct" SET status = 'ARCHIVED' WHERE id = $1`, [ar.p.id]);
+        const N = `l15b-${hex(5)}`, norm = (b: string, s: string) => b.split(s).join("SLUG").replace(/nonce="[^"]*"/g, "").replace(/\d{10,}/g, "N").replace(/[a-f0-9]{16,}/g, "H"), base = await http(`/book/${SA}/l/${N}`); eq(base.s, 404, "ไม่มีจริง");
+        for (const [w, x] of [["ร่าง", dr], ["เก็บแล้ว", ar], ["USD", us], ["ไม่ผูกเรือ", nv], ["ไม่มีรอบ", nd]] as [string, { slug: string }][]) { const r = await http(`/book/${SA}/l/${x.slug}`); eq([r.s, norm(r.b, x.slug) === norm(base.b, N)], [404, true], w); }
+        const all = await http(`/book/${SA}`), lp = await http(`/book/${SA}/l/${f0.slug}`); eq([(await http(`/book/${SA}/t/${f0.slug}`)).s, all.s, all.b.includes(f0.slug), lp.s, lp.b.includes("book-cabins")], [404, 200, false, 200, true], "ทางอื่น");
+      });
+      await st("H-2", "[ตรึง] เฟรม: บัตรฝังของร้าน + หน้าเรือใน iframe ⇒ ไม่ส่งผังออก (มี/ไม่มีบัตร) · /embed?p=<เรือ> ไม่พาไปหน้าเรือ · ทัวร์ฝังได้ (ตัวควบคุม)", async () => {
+        const O = "https://qc-embed.example.com", t = await tour1(); await insertRow(pool, "TripEmbedDomain", { id: rid("ed"), tenantId: tA, unitId: uA, host: "qc-embed.example.com", status: "VERIFIED", method: "META", token: randomBytes(16).toString("base64url").slice(0, 22), createdById: U.oa, verifiedAt: nowD(), updatedAt: nowD() });
+        const e = (p: string) => http(`/embed/${SA}?o=${encodeURIComponent(O)}${p}`), e0 = await e(""), e1 = await e(`&p=${f0.slug}`), e2 = await e(`&p=${t.slug}`); eq([/\/book\//.test(String(e2.h.location ?? "")), String(e1.h.location ?? "").includes(f0.slug)], [true, false], "embed"); const ck = String((e0.h["set-cookie"] as string[] | undefined)?.[0] ?? "").split(";")[0] ?? ""; ok(ck !== "", "บัตรฝัง");
+        const shop = await http(`/book/${SA}`, { cookie: ck, "sec-fetch-dest": "iframe" }); eq([shop.s, shop.b.includes(f0.slug), /\/l\//.test(html(shop.b))], [200, false, false], "หน้ารวมในเฟรม"); for (const h of [{ cookie: ck }, {}] as Record<string, string>[]) { const r = await http(`/book/${SA}/l/${f0.slug}`, { ...h, "sec-fetch-dest": "iframe" }); ok(!r.b.includes("book-cabins") || r.h["x-frame-options"] === "DENY", "ผังหลุดในเฟรม"); }
+      });
+      await st("H-3", "hm-6 แย่งเคบินแล้วแพ้ (e=SOLD_OUT · เคบินถูกคนอื่นถือ · ทั้งรอบยังว่างและเต็ม) ⇒ ถ้อยคำเดียวกับ e=CABIN_TAKEN \"ยังไม่ได้ถือ…\" · เปิดลิงก์เฉย ๆ ยังเป็นข้อความกลาง", async () => {
+        const f = await live(); okHold(await laHold({ slug: f.slug, dep: f.d, refs: await crefs(f.d, ["D1"]) }), "คนอื่นถือ"); const at3 = async () => { const o: string[][] = []; for (const x of ["&e=CABIN_TAKEN", "&e=SOLD_OUT", ""]) { const b = seg((await http(await lUrl(f, ["D1"], x))).b, "book-error"); o.push([/data-code="([A-Z_]+)"/.exec(b)?.[1] ?? "-", String(b.slice(0, 900).includes("ยังไม่ได้ถือเคบินหรือเก็บเงินใด")), String(b.slice(0, 900).includes("เพิ่งถือเคบินนี้ไว้"))]); } return o; };
+        const want = [["CABIN_TAKEN", "true", "false"], ["CABIN_TAKEN", "true", "false"], ["CABIN_TAKEN", "false", "true"]]; eq(await at3(), want, "รอบยังว่าง"); try { await pool.query(`UPDATE "TripUnit" SET status = 'BLOCKED' WHERE "departureId" = $1 AND status = 'FREE'`, [f.d]); eq(await at3(), want, "รอบเต็ม"); } finally { await pool.query(`UPDATE "TripUnit" SET status = 'FREE' WHERE "departureId" = $1 AND status = 'BLOCKED'`, [f.d]); }
+      });
+      await st("H-4", "hm-5 กติกาห้องบอกเบอร์/LINE ร้าน (th/en) · ไม่มีช่องทาง ⇒ ข้อความเดิมไม่มีชื่อร้านลอย ๆ · hm-9 คำอธิบายรายการรอบไม่อ้างว่าแสดงเฉพาะรอบที่เลือกได้", async () => {
+        const u = (l: string) => `/book/${SA}/l/${f0.slug}?m=${D0.slice(0, 7)}&lang=${l}`; try { await setUnit("trips.public.shopContact", { phone: "081-234-5678", line: "@qcboat", address: null });
+          for (const [l, re] of [["th", /แชร์ห้อง[^<]*ติดต่อร้าน[^<]*081-234-5678[^<]*@qcboat/], ["en", /want to share[^<]*081-234-5678[^<]*@qcboat/]] as [string, RegExp][]) { const b = html((await http(u(l))).b); ok(re.test(b), `${l}: ไม่มีช่องทางติดต่อในกติกาห้อง`); ok(!/แสดงเฉพาะรอบที่เลือกเคบินออนไลน์ได้|Only departures you can book by cabin online are shown/.test(b), `${l}: roundsHint`); } } finally { await setUnit("trips.public.shopContact", { phone: null, line: null, address: null }); }
+        const b = html((await http(u("th"))).b); ok(/แชร์ห้อง ติดต่อร้าน</.test(b), "ไม่มีช่องทาง");
+      });
+      await st("H-5", "จอร้าน: m-1 แผงรอบเรือที่เปิดขายแสดงเวลาปิดรับ (ร่าง ⇒ ไม่แสดง) · m-2 ป้ายหน้าผังไม่บอกว่าขายหน้าร้านเท่านั้น · คำเตือนกล่องลิงก์ · hM-6 จอช่องทาง/ตัวช่วยบอกว่าเรือใช้ลิงก์แยก + ลิงก์ไปสินค้า", async () => {
+        const ck = await cookieOf("oa"), p = await page(ck), go = async (u: string, sel: string) => { await p.goto(`${BASE}${u}`, { waitUntil: "networkidle" }); await p.waitForSelector(sel); }, body = async (sel: string) => String(await p.locator(sel).first().innerText()).replace(/\s+/g, " ");
+        const panel = async (f: { d: string }) => { await go(`${app}/departures?view=trips&dep=${f.d}`, tid("trips-dep-openmap")); await sleep(500); return body(tid("trips-dep-panel")); }, dr = await ready(); eq([(await panel(f0)).includes("ปิดรับตามช่องทาง"), (await panel(dr)).includes("ปิดรับตามช่องทาง")], [true, false], "เวลาปิดรับ");
+        await go(`${app}/departures/${f0.d}/berths`, tid("berth-chip")); ok((await body(tid("berth-chip"))) !== "ขายได้ที่หน้าร้าน", "ป้ายผัง"); await pool.query(`UPDATE "PaymentProfile" SET "promptpayId" = NULL WHERE "tenantId" = $1`, [tA]); try { await go(`${app}/products?p=${f0.p.id}`, tid("trips-lvb-online-url")); eq(await p.locator(tid("trips-lvb-online-note")).evaluateAll((es: { getAttribute(a: string): string }[]) => es.map((e) => e.getAttribute("data-code"))), ["NO_RECEIVER", "NO_CONTACT"], "คำเตือน"); } finally { await pool.query(`UPDATE "PaymentProfile" SET "promptpayId" = '0812345678' WHERE "tenantId" = $1`, [tA]); }
+        await go(`${app}/channels`, tid("trips-channels-copy")); const ch = p.locator(tid("trips-channels-lvb")); eq([await ch.count(), await ch.locator("a").first().getAttribute("href").catch(() => null)], [1, `${app}/products`], "จอช่องทาง"); ok(!/รวมทุกทริปที่เปิดขาย/.test(await body("main, body")), "รวมทุกทริปที่เปิดขาย");
+      });
+      await st("H-6", "[ตรึง] action เผยแพร่จริงจากเบราว์เซอร์ ยิงซ้ำด้วยสินค้าอื่น: ผู้ให้บริการ/พนักงานไม่มีสิทธิ์ ⇒ คงร่าง · เจ้าของ ⇒ เปิดขาย (ตัวควบคุม)", async () => {
+        const ckO = await cookieOf("oa"), ckS = await cookieOf("st"), g = await ready(), p = await page(ckO), reqs: { h: Record<string, string>; b: string; u: string }[] = []; await p.goto(`${BASE}${app}/products?p=${g.p.id}`, { waitUntil: "networkidle" }); p.on("request", (r: Pw) => { if (r.method() === "POST" && r.headers()["next-action"]) reqs.push({ h: r.headers(), b: String(r.postData() ?? ""), u: r.url() }); }); await p.click(tid("trips-product-publish")); await p.waitForSelector(tid("trips-lvb-online-url")); const pr = reqs[0]; ok(pr?.b.includes(g.p.id), "จับคำขอไม่ได้"); if (!pr) return;
+        const replay = async (ck: string, id: string) => { const h: Record<string, string> = {}; for (const k of ["next-action", "next-router-state-tree", "content-type", "accept"]) if (pr.h[k]) h[k] = pr.h[k] as string; const u = new URL(pr.u); await http(u.pathname + u.search, { ...h, cookie: ck, origin: BASE, host: BASE.slice(7) }, { method: "POST", body: pr.b.split(g.p.id).join(id) }); return (await prodRow(id)).status; };
+        const a = await ready(), s = await ready({ noVessel: true, noDep: true }), c = await ready(), sup = await insertRow(pool, "TripSupplier", { id: rid("sup"), tenantId: tA, name: "ผู้ให้บริการ H", status: "ACTIVE", updatedAt: nowD() }); okR(await tsoft("setProductSupplier", OA(), { unitId: uA, productId: s.p.id, sourceKind: "SUPPLIER", supplierId: sup }), "ผู้ให้บริการ"); eq([await replay(ckS, a.p.id), await replay(ckO, s.p.id), await replay(ckO, c.p.id)], ["DRAFT", "DRAFT", "ACTIVE"], "ผล");
+      });
+    } finally { if (BRW) await BRW.close().catch(() => undefined); }
+  }
+
   // ═══════════════ I ข้อคงที่ ═══════════════
   section("I", "ข้อคงที่ I-1…I-6 ของทุกรอบเตียงที่ชุดนี้ใช้ (หลังทุกกลุ่มที่เขียนฐาน)");
   await st("I-1", "binv ทุกรอบเตียงของชุด (ตัวช่วยเดียวกับ l1.4/l1.5a1a)", async () => {
