@@ -111,9 +111,12 @@ const SCREENS = {
   log: { route: "/secretary/settings/log" },
   help: { route: "/secretary/help" },
   crm: { route: "/crm" },
+  "crm-tasks": { route: "/crm/tasks" },
+  drawer: { route: "/crm", act: async (page) => { await page.mouse.click(30, 25); await new Promise((r) => setTimeout(r, 900)); } },
   redirect: { route: "/secretary/room/r1" }, // ปิด = ต้องพาไป "/" (ไม่ใช่จอเลขา)
 };
 const SETS = {
+  more: ["crm-tasks", "drawer"].flatMap((s) => [{ s, v: "phone", dark: false, lang: "th", on: false }, { s, v: "tabP", dark: false, lang: "th", on: false }, { s, v: "phone", dark: false, lang: "th", on: true }]),
   min: Object.keys(SCREENS).flatMap((s) => ["phone", "tabP"].map((v) => ({ s, v, dark: false, lang: "th", on: false }))),
   extra: ["inbox", "customers", "settings", "calendar", "team", "access"].flatMap((s) => [
     { s, v: "tabL", dark: false, lang: "th", on: false },
@@ -124,7 +127,7 @@ const SETS = {
   ]),
 };
 const want = process.env.SET ?? "all";
-let jobs = want === "min" ? SETS.min : want === "extra" ? SETS.extra : [...SETS.min, ...SETS.extra];
+let jobs = want === "more" ? SETS.more : want === "min" ? SETS.min : want === "extra" ? SETS.extra : [...SETS.min, ...SETS.extra];
 if (process.env.ONLY) {
   const only = new Set(process.env.ONLY.split(","));
   jobs = jobs.filter((j) => only.has(j.s));
