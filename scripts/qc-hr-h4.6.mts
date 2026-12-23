@@ -49,7 +49,7 @@ const T: Record<string, string> = {
 };
 const DECIDE_OWN_REQ = "อนุมัติรายการที่ตัวเองยื่นไม่ได้ — ให้เจ้าของหรือผู้มีสิทธิ์อนุมัติแทน";
 const DECIDE_OWN_ROW = "อนุมัติรายการของตัวเองไม่ได้ — ให้ผู้อนุมัติคนอื่นหรือเจ้าของร้านตัดสิน";
-const LIST_KEYS = "amountSatang,consentAt,consentRef,createdAt,description,employeeId,employeeName,id,itemName,kind,movementId,overCap,periodKey,qty,refund,requestedByName,status,unitCostSatang"; // ORACLE-EDIT (Q8 option 2): refundAdjustmentId → refund
+const LIST_KEYS = "amountSatang,consentAt,consentRef,createdAt,description,employeeId,employeeName,id,itemName,kind,movementId,overCap,periodKey,qty,refund,refundFiled,requestedByName,status,trail,unitCostSatang"; // ORACLE-EDIT (HRAPI-INT-3 X2): + trail (really deducted) · refundFiled (given back through payroll) · ORACLE-EDIT (Q8 option 2): refundAdjustmentId → refund
 const SELF_KEYS = "amountSatang,consentAt,createdAt,description,id,itemName,kind,periodKey,qty,status";
 const UI_IDS = ["form", "kind", "employee", "inventory", "item", "qty", "take", "amount", "desc", "consent", "consent-ref", "consent-at", "submit", "list"].map((s) => `hr-stock-${s}`);
 const UI_DYN = ["hr-stock-row-*", "hr-stock-withdraw-*"];
@@ -237,7 +237,7 @@ function runStatic(): void {
     const rowIds = new Set(rows.map((x) => String(x.testid)));
     const th = flat(jsonOf(F.th)?.hr?.stock ?? {});
     const en = flat(jsonOf(F.en)?.hr?.stock ?? {});
-    ck("S13.3", { rows: [...UI_IDS, ...UI_DYN, "hr-pay-src-stock"].every((t) => rowIds.has(t)), meta: rows.length > 0 && rows.every((x) => x.wo === "H4.6" && x.oracle === "qc-hr-h4.6"), ...msgParity(th, en, []) }, "rows · th=en", `rows=${rows.length} th=${Object.keys(th).length}`);
+    ck("S13.3", { rows: [...UI_IDS, ...UI_DYN, "hr-pay-src-stock"].every((t) => rowIds.has(t)), meta: rows.length > 0 && rows.every((x) => (x.wo === "H4.6" && x.oracle === "qc-hr-h4.6") || (x.wo === "HRAPI-INT-3" && x.oracle === "qc-hr-api-int3" && x.kind === "display") /* ORACLE-EDIT (HRAPI-INT-3 X2): two notes beside the withdraw form */), ...msgParity(th, en, []) }, "rows · th=en", `rows=${rows.length} th=${Object.keys(th).length}`);
   }
   {
     // ORACLE-EDIT (controller 12 Nov · S-20/F1-10 ruling): payroll.ts may change only by marked `HR H4.6` pure-addition hunks (the single writer of

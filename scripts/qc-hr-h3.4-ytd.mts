@@ -528,7 +528,7 @@ async function runDb(): Promise<void> {
     await filingSetup("V", [[E.eV, "วีหนึ่ง"]]);
     // ORACLE-EDIT (audit 1214 POST · B2) ▸ APPROVED v1 run is not in the 1ก yet (opening only) · then paid (markPaidRun ⇒ v1 markPaid) ◂
     const p1aU = ((await FS.previewFiling(c("V"), V.owner, { kind: "PND1A", period: "2031" }))?.rows ?? []) as Any[];
-    const pd = await PAY.markPaidRun(c("V"), r?.id).catch((e: unknown) => ({ ok: false, note: errText(e) }));
+    const pd = await PAY.markPaidRun(c("V"), r?.id, { acknowledgeOtherTaxYear: true /* ORACLE-EDIT (HOTFIX-1223 B4): an engine-1 run planned for 2031 and paid today needs it */ }).catch((e: unknown) => ({ ok: false, note: errText(e) }));
     const is = await issue("V", E.eV);
     const ct = await certOf(is?.certId);
     const p1a = await FS.previewFiling(c("V"), V.owner, { kind: "PND1A", period: "2031" });
