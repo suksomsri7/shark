@@ -25,6 +25,13 @@ function bkkDayKey(ms: number): string {
   return `${y}-${m}-${day}`;
 }
 
+/** ช่วงของเดือน "YYYY-MM" (เวลาไทย) ±6 วัน — สูตรเดียวกับหน้าปฏิทินงาน (`kanban/calendar/page.tsx`) · ไม่ส่ง = เดือนนี้ (K2b) */
+export function calendarMonthWindow(month: string | undefined, now: Date): { from: Date; to: Date } {
+  const [y, m] = (month ?? bkkDayKey(now.getTime()).slice(0, 7)).split("-").map(Number) as [number, number];
+  const pad = 6 * 86_400_000;
+  return { from: new Date(Date.UTC(y, m - 1, 1) - BKK_OFFSET_MS - pad), to: new Date(Date.UTC(y, m, 1) - BKK_OFFSET_MS + pad) };
+}
+
 export type ListSystemCalendarInput = {
   /** ช่วงที่ต้องการ — ปิดทั้งสองฝั่ง (`dueAt >= from && dueAt <= to`) */
   from: Date;

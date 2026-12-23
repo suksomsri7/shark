@@ -4,9 +4,11 @@
 // (`assertBoardRole` เรียกจากในนั้นแล้ว: อ่าน = VIEWER · นิยามฟิลด์ (สร้าง/แก้/ลบ) = ADMIN) ⇒ ไม่ต้องตรวจซ้ำที่นี่
 
 import { z } from "zod";
-import { createField, deleteField, listFields, updateField } from "../../fields";
+import { createField, deleteField, listFields, reorderFields, updateField } from "../../fields";
+import { assertBoardRole } from "../../members";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import { defineKanbanOp, type ApiOp } from "../op";
+import { assertCompleteOrder } from "../order";
 
 const FIELD_TYPES = ["TEXT", "NUMBER", "DATE", "CHECKBOX", "SELECT"] as const;
 
@@ -109,4 +111,25 @@ const fieldsDelete = defineKanbanOp({
   },
 });
 
-export const FIELDS_OPS: ApiOp[] = [fieldsList, fieldsCreate, fieldsUpdate, fieldsDelete];
+const fieldsReorder = defineKanbanOp({
+  id: "fields.reorder",
+  method: "PUT",
+  path: "/boards/{id}/fields/order",
+  kind: "write",
+  action: "kanban.board.read",
+  summary: "Set the display order of a board's custom fields. Send every field id of the board exactly once; anything else is rejected and nothing changes. Requires the ADMIN role.",
+  label: "จัดลำดับฟิลด์กำหนดเอง",
+  input: z.object({ fieldIds: z.array(z.string().min(1).max(40)).min(1).max(50).describe("All field ids of the board, in the new order.") }).strict(),
+  test: "NK2A-16.S1",
+  async handler({ actor, params, input }) {
+    const ctx = kanbanCtxOf(actor);
+    const self = kanbanActorOf(actor);
+    // สิทธิ์ก่อนเสมอ (404/403) แล้วค่อยตรวจรายการ — ไม่งั้น 422 จะบอกคนที่ไม่มีสิทธิ์ว่าบอร์ดมีฟิลด์อะไรบ้าง
+    await assertBoardRole(ctx, params.id!, "ADMIN");
+    assertCompleteOrder("fieldIds", (await listFields(ctx, self, params.id!)).map((f) => f.id), input.fieldIds);
+    await reorderFields(ctx, self, params.id!, input.fieldIds);
+    return { ok: true, boardId: params.id!, fieldIds: input.fieldIds };
+  },
+});
+
+export const FIELDS_OPS: ApiOp[] = [fieldsList, fieldsCreate, fieldsUpdate, fieldsDelete, fieldsReorder];

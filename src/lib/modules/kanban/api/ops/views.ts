@@ -7,9 +7,14 @@
 //   - มุมมอง PRIVATE ของคนอื่น = 404 เสมอ (§6.3 — ไม่บอกว่ามีอยู่จริง)
 
 import { z } from "zod";
-import { deleteView, listViews, saveView } from "../../views";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
+import { KanbanNotFoundError } from "../../access";
+import { assertBoardRole } from "../../members";
+import { deleteView, listViews, reorderViews, saveView, updateView } from "../../views";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
+import { hideNotFound } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
+import { assertNoDuplicates } from "../order";
 
 const viewsList = defineKanbanOp({
   id: "views.list",
@@ -73,4 +78,99 @@ const viewsDelete = defineKanbanOp({
   },
 });
 
-export const VIEWS_OPS: ApiOp[] = [viewsList, viewsCreate, viewsDelete];
+const viewsUpdateInput = z
+  .object({
+    name: z.string().trim().min(1).max(60).optional().describe("New name."),
+    config: z.record(z.string(), z.unknown()).optional().describe("Replaces the whole view configuration (same shape as in POST /boards/{id}/views)."),
+  })
+  .strict()
+  .refine((v) => v.name !== undefined || v.config !== undefined, "Send name or config.");
+
+const viewsUpdate = defineKanbanOp({
+  id: "views.update",
+  method: "PATCH",
+  path: "/views/{id}",
+  kind: "write",
+  action: "kanban.board.read",
+  summary: "Rename a saved view or replace its configuration. A private view may only be changed by its owner (404 for everyone else); a team view needs the ADMIN role on that board.",
+  label: "แก้ไขมุมมองที่บันทึกไว้",
+  input: viewsUpdateInput,
+  test: "NK2A-17.S1",
+  async handler({ actor, params, input }) {
+    const patch = {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.config !== undefined ? { config: input.config } : {}),
+    };
+    return hideNotFound("ไม่พบมุมมองนี้", () => updateView(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, patch));
+  },
+});
+
+const viewsReorder = defineKanbanOp({
+  id: "views.reorder",
+  method: "PUT",
+  path: "/boards/{id}/views/order",
+  kind: "write",
+  action: "kanban.board.read",
+  summary: "Set the display order of saved views of a board. Including a team view needs the ADMIN role. An id the caller cannot see on this board rejects the whole call.",
+  label: "จัดลำดับมุมมองที่บันทึกไว้",
+  input: z.object({ viewIds: z.array(z.string().min(1).max(40)).min(1).max(200).describe("View ids in the new order (from GET /boards/{id}/views).") }).strict(),
+  test: "NK2A-17R.S1",
+  async handler({ actor, params, input }) {
+    const ctx = kanbanCtxOf(actor);
+    const self = kanbanActorOf(actor);
+    // `reorderViews` ข้ามแถวที่แก้ไม่ได้แบบเงียบ ๆ (พอสำหรับหน้าเว็บ) ⇒ ตรวจครบก่อนที่นี่ แล้วค่อยเรียกตัวเดียวกัน
+    const visible = new Map((await listViews(ctx, self, params.id!)).map((v) => [v.id, v.scope]));
+    assertNoDuplicates("viewIds", input.viewIds);
+    if (input.viewIds.some((id) => !visible.has(id))) throw new KanbanNotFoundError("ไม่พบมุมมองนี้");
+    if (input.viewIds.some((id) => visible.get(id) === "BOARD")) await assertBoardRole(ctx, params.id!, "ADMIN");
+    await reorderViews(ctx, self, input.viewIds);
+    return { ok: true, boardId: params.id!, viewIds: input.viewIds };
+  },
+});
+
+// ───────────────────────── K2b: มุมมองระดับระบบ (ข้ามบอร์ด · หน้าภาพรวม · `boardId` = null) ─────────────────────────
+// แก้ชื่อ/ลบ ใช้ `views.update` / `views.delete` ข้างบนได้เลย (service ตรวจมุมมองที่ไม่มีบอร์ดให้แล้ว)
+
+const viewsSystemList = defineKanbanOp({
+  id: "views.system.list",
+  method: "GET",
+  path: "/views",
+  kind: "read",
+  action: "kanban.board.read",
+  summary: "Saved views of the cross-board overview: the whole team's first, then the caller's own private ones. Rename or delete one with PATCH or DELETE /views/{id}.",
+  label: "รายการมุมมองของหน้าภาพรวม",
+  test: "NK2B-6.S1",
+  async handler({ actor }) {
+    return listViews(kanbanCtxOf(actor), kanbanActorOf(actor), null);
+  },
+});
+
+const viewsSystemCreate = defineKanbanOp({
+  id: "views.system.create",
+  method: "POST",
+  path: "/views",
+  kind: "write",
+  action: "kanban.board.read",
+  summary: "Save filters, sorting and grouping of the cross-board overview as a named view. scope BOARD (the whole team) is only for the shop owner in person; API keys can save private views of the user who created the key. Known limit: at most 20 team views and 20 private views per person. This count is not yet kept per shop, so the limit can be reported even when this shop has fewer views.",
+  label: "บันทึกมุมมองของหน้าภาพรวม",
+  input: z
+    .object({
+      name: viewsCreateInput.shape.name,
+      scope: z.enum(["PRIVATE", "BOARD"]).optional().describe("PRIVATE (default, only the caller) or BOARD (the whole team - shop owner only)."),
+      config: z
+        .record(z.string(), z.unknown())
+        .describe("{ view: 'table', filters?: { assignee, label, due, status, q, column, board }, sort?: 'due'|'created'|'updated'|'position', group?: 'board'|'assignee'|'due' }. filters.board is a comma-separated list of board ids."),
+    })
+    .strict(),
+  test: "NK2B-6.S1",
+  async handler({ actor, input }) {
+    const ctx = kanbanCtxOf(actor);
+    // มุมมองส่วนตัวต้องมีเจ้าของเป็นคน — คีย์ที่ไม่รู้ผู้ออกจะกลายเป็น "ของ id คีย์" ที่ไม่มีใครเห็น/ลบได้อีก
+    if (!ctx.actorUserId) {
+      throw nothingWritten(new ApiError(403, "forbidden", "คีย์นี้ไม่ได้ผูกกับผู้ใช้คนใด จึงบันทึกมุมมองไม่ได้", "This key has no owning user, so it cannot save views."));
+    }
+    return saveView(ctx, kanbanActorOf(actor), { boardId: null, name: input.name, ...(input.scope ? { scope: input.scope } : {}), config: input.config });
+  },
+});
+
+export const VIEWS_OPS: ApiOp[] = [viewsList, viewsCreate, viewsDelete, viewsUpdate, viewsReorder, viewsSystemList, viewsSystemCreate];

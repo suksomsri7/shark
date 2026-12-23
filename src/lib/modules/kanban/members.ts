@@ -123,6 +123,20 @@ export async function assertColumnRole(
   return { boardId: col.boardId };
 }
 
+/** เหมือน `assertColumnRole` แต่คอลัมน์ที่เก็บเข้าคลังแล้ว = ไม่พบ (K2a-fix · ปลายทางของการ์ดใหม่จาก REST/แอป) */
+export async function assertActiveColumnRole(ctx: KanbanCtx, columnId: string, need: "VIEWER" | "EDITOR" | "ADMIN"): Promise<{ boardId: string }> {
+  const res = await assertColumnRole(ctx, columnId, need);
+  const active = await prisma.kanbanColumn.count({ where: { id: columnId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" } });
+  if (active !== 1) throw new KanbanNotFoundError("ไม่พบคอลัมน์นี้");
+  return res;
+}
+
+/** บอร์ดของคอลัมน์ที่ยังใช้งานอยู่ในระบบนี้ (K2c ก3) — ไม่ตรวจสิทธิ์ · ไม่มี/ร้านอื่น/เก็บเข้าคลังแล้ว = null */
+export async function boardOfActiveColumn(ctx: KanbanCtx, columnId: string): Promise<string | null> {
+  const col = await prisma.kanbanColumn.findFirst({ where: { id: columnId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" }, select: { boardId: true } });
+  return col?.boardId ?? null;
+}
+
 /**
  * ด่านของ mutation ที่ผู้ใช้ส่ง "ป้ายกำกับ" มา (K1.15 — REST มี `/labels/{id}` ที่ไม่มี boardId ใน path)
  * หาบอร์ดจากตัวป้ายเอง ไม่เชื่อค่าที่ผู้เรียกส่งมา — เหตุผลเดียวกับ `assertColumnRole`/`assertCardRole`

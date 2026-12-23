@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>ค้นหาและกรอง</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./kb.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="ph">
+  <div class="top" style="gap: 8px; padding: 0 20px 0 12px">
+    <button class="ib" aria-label="กลับ"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></button>
+    <label class="field focus" style="flex: 1; min-height: 48px; padding: 8px 14px; background: var(--card)"><svg class="i sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg><span style="font-weight: 600">ถังอากาศ</span></label>
+  </div>
+  <div class="cols" style="flex-wrap: wrap"><span class="a">ของฉัน</span><span>เลยกำหนด</span><span>สัปดาห์นี้</span><span>ยังไม่เสร็จ</span><span>เลือกป้าย</span><span>เลือกคน</span></div>
+  <div class="body">
+    <div class="sec"><b>พบ 3 งาน</b></div>
+    <div class="list">
+      <div class="row pad">
+        <div class="mid"><p class="t">เติมถังอากาศ 12 ใบ</p><p class="s">งานร้าน ป่าตอง · รอทำ</p></div>
+        <span class="chip">วันนี้ 18:00</span>
+      </div>
+      <div class="row pad">
+        <div class="mid"><p class="t">ส่งถังอากาศตรวจสภาพประจำปี</p><p class="s">ซ่อมบำรุงเรือ · กำลังทำ</p></div>
+        <span class="chip">30 ธ.ค.</span>
+      </div>
+      <div class="row pad">
+        <div class="mid"><p class="t">สั่งซื้อถังอากาศเพิ่ม 6 ใบ</p><p class="s">งานร้าน กะตะ · งานเข้า</p></div>
+        <span class="chip line">ไม่กำหนดวัน</span>
+      </div>
+    </div>
+    <p class="note" style="padding-top: 16px">ค้นจากทุกบอร์ดที่คุณเห็นได้ · แตะป้ายด้านบนเพื่อกรอง</p>
+  </div>
+  <button class="btn2" style="position: absolute; left: 20px; right: 20px; bottom: 30px">บันทึกตัวกรองนี้ไว้ใช้อีก</button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

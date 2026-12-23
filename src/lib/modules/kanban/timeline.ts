@@ -41,6 +41,21 @@ function bkkDayKey(ms: number): string {
   return `${y}-${m}-${day}`;
 }
 
+export const TIMELINE_ZOOMS = ["week", "month", "quarter"] as const;
+export type TimelineZoom = (typeof TIMELINE_ZOOMS)[number];
+const TIMELINE_SPAN_DAYS: Record<TimelineZoom, number> = { week: 14, month: 42, quarter: 91 };
+
+/**
+ * ช่วงของไทม์ไลน์จากซูม + วันที่เริ่ม (K2b) — สูตรเดียวกับหน้าบอร์ด (`kanban/b/[boardId]/page.tsx`): ถอยไปวันจันทร์ของสัปดาห์นั้นตามเวลาไทย
+ * `fromDay` = "YYYY-MM-DD" ไทย · ไม่ส่ง = วันนี้
+ */
+export function timelineWindow(zoom: TimelineZoom, now: Date, fromDay?: string): { from: Date; to: Date; fromDay: string } {
+  const dayIndex = fromDay ? Date.parse(`${fromDay}T00:00:00Z`) / DAY_MS : Math.floor((now.getTime() + BKK_OFFSET_MS) / DAY_MS);
+  const monday = dayIndex - ((new Date(dayIndex * DAY_MS).getUTCDay() + 6) % 7);
+  const from = new Date(monday * DAY_MS - BKK_OFFSET_MS);
+  return { from, to: new Date(from.getTime() + TIMELINE_SPAN_DAYS[zoom] * DAY_MS - 1), fromDay: bkkDayKey(from.getTime()) };
+}
+
 /** แถวการ์ดดิบ + สิ่งที่ต้องรู้ก่อนกรอง (แบบเดียวกับ `RawTableCard`/`RawCalCard` ของ K2.1/K2.2) */
 type RawTimelineCard = FilterableCard & {
   cardNo: number | null;

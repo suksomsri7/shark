@@ -1,15 +1,16 @@
 // app-access.ts — op ของบอร์ดงานที่เรียกผ่านประตูแอป `/api/mobile/v1/kanban/*` ได้ (native B1-R1 · ความหมายของช่อง: `lib/api/app-access.ts`)
 //
 // ด่านของปุ่มเว็บมี 2 ชั้นเสมอ: คีย์สิทธิ์ (server action) + บทบาทในบอร์ด (service) — op ส่วนใหญ่เรียก service ตัวเดียวกันจึงได้ชั้นที่สองมาเอง
-// 🔴 3 op ที่ service ไม่ตรวจบทบาทให้และ op ก็ไม่ได้ตรวจ (คีย์ API เห็นทุกบอร์ดอยู่แล้วจึงไม่มีผลที่ REST) ⇒ ต้องมี `guard`:
-//    `cards.assignees.set` · `cards.labels.set` (การ์ดของบอร์ดที่มองไม่เห็น) · `cards.create` (คอลัมน์ของบอร์ดอื่น — op สร้างการ์ดก่อนแล้วค่อยตรวจ)
+// `guard` ของ `cards.assignees.set` · `cards.labels.set` · `cards.create`: ตัว op ตรวจเองแล้วตั้งแต่ K2c (ก1–ก3) — guard คงไว้ซ้ำสองชั้น รอฐานเป็นคนถอด
 
 import { ApiError } from "@/lib/api/respond";
 import type { AppAccessTable, AppGuard } from "@/lib/api/app-access";
+import { evaluate } from "@/lib/core/rbac";
 import { KanbanForbiddenError } from "../access";
 import { canManageAutomation } from "../automation";
-import { assertBoardRole, assertCardRole, assertColumnRole } from "../members";
+import { assertBoardRole, assertColumnRole } from "../members";
 import { kanbanActorOf, kanbanCtxOf } from "./actor";
+import { assertCardEditor, hideNotFound } from "./guards";
 
 const NO_WEB_BUTTON = "เว็บไม่มีปุ่มนี้ — ไม่มีสิทธิ์ของปุ่มให้เทียบ";
 
@@ -17,12 +18,12 @@ const COMMENT = ["kanban.card.comment", "kanban.card.update"] as const;
 const ATTACH = ["kanban.card.attach", "kanban.card.update"] as const;
 
 const cardEditor: AppGuard = async ({ actor, params }) => {
-  await assertCardRole(kanbanCtxOf(actor), params.id ?? "", "EDITOR");
+  await assertCardEditor(actor, params.id ?? "");
 };
 
 /** คอลัมน์ปลายทางต้องแก้ได้จริง และอยู่ในบอร์ดของ path — ตรวจก่อนสร้างการ์ด */
 const columnOfBoard: AppGuard = async ({ actor, params, input }) => {
-  const { boardId } = await assertColumnRole(kanbanCtxOf(actor), String(input.columnId ?? ""), "EDITOR");
+  const { boardId } = await hideNotFound("ไม่พบคอลัมน์ปลายทางในบอร์ดนี้", () => assertColumnRole(kanbanCtxOf(actor), String(input.columnId ?? ""), "EDITOR"));
   if (boardId !== params.id) {
     throw new ApiError(422, "validation", "คอลัมน์ที่ระบุไม่ได้อยู่ในบอร์ดนี้", "The column does not belong to the board in the path.", undefined, [{ path: "columnId", message: "ต้องเป็นคอลัมน์ของบอร์ดใน path" }]);
   }
@@ -37,6 +38,16 @@ const boardAdmin: AppGuard = async ({ actor, params }) => {
 const rulesAdmin: AppGuard = async (ctx) => {
   await boardAdmin(ctx);
   if (!canManageAutomation(kanbanActorOf(ctx.actor))) throw new KanbanForbiddenError("ต้องมีสิทธิ์ “ตั้งกฎอัตโนมัติของบอร์ด” ถึงจะดูกฎได้");
+};
+
+/**
+ * คีย์ API: หน้าตั้งค่าเปิดให้ทุกคนที่เข้าโมดูลได้ แล้วตรวจ 2 ชั้นใน `gate()` ของ settings-actions.ts — ตัวตรวจเดียวกับที่นี่
+ * (ดูรายการไม่ต้องมีสิทธิ์แพลตฟอร์ม แต่เข้มกว่าเว็บ: ต้องจัดการสมาชิกบอร์ดได้ · คำตัดสิน K2b)
+ */
+const keyManager = (platform?: "api.key.create" | "api.key.revoke"): AppGuard => ({ actor }) => {
+  const mc = actor.membership;
+  if (evaluate(mc, { module: "kanban", action: "kanban.board.member.manage" }) && (!platform || evaluate(mc, { module: "api", action: platform }))) return;
+  throw new KanbanForbiddenError("ต้องมีสิทธิ์จัดการสมาชิกบอร์ดและสิทธิ์จัดการคีย์ API จึงจะทำรายการนี้ได้");
 };
 
 /** เว็บมีแต่งานของตัวเอง — op อ่านด้วยบทบาทของฉันแต่ id ของเขา จึงเห็นการ์ดในบอร์ดส่วนตัวของเขาได้ */
@@ -130,6 +141,47 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "cards.links.list": { web: "lib/modules/kanban/actions.ts:507 getCardDetailAction" },
     "cards.links.add": { web: "lib/modules/kanban/actions.ts:2085 addCardLinkAction" },
     "cards.links.remove": { web: "lib/modules/kanban/actions.ts:2111 removeCardLinkAction" },
+    // ── K2c: op ใหม่ของ K2 (38) ──
+    //   `boards.saveAsTemplate` (`saveBoardAsTemplateAction`) · `settings.notify.set` (`setKanbanNotifyPrefsAction`): server action ของปุ่มไม่ตรวจคีย์ชั้น 1 เลย ⇒ อ้างหน้าที่ปุ่มอยู่ (ต้องเปิดหน้าได้ก่อน) · ด่านจริงอยู่ใน service (ผู้ดูแลบอร์ด / ของตัวเอง)
+    //   `boards.email.get`: หน้าตั้งค่าบอร์ดแสดงให้ผู้ดูแลบอร์ดทุกคน แต่ op ขอสิทธิ์จัดการสมาชิกด้วยเท่าปุ่มเปิดที่อยู่ (ซึ่งคืนที่อยู่เดียวกัน)
+    "automation.buttons.run": { web: "lib/modules/kanban/automation-actions.ts:128 runButtonAction" },
+    "automation.rules.update": { web: "lib/modules/kanban/automation-actions.ts:72 updateRuleAction" },
+    "automation.rules.delete": { web: "lib/modules/kanban/automation-actions.ts:102 deleteRuleAction" },
+    "automation.runs.list": { web: "app/app/sys/[id]/kanban/automation/page.tsx:34 canManageAutomation" },
+    "boards.email.get": { web: "lib/modules/kanban/actions.ts:2168 ensureEmailKeyAction" },
+    "boards.email.enable": { web: "lib/modules/kanban/actions.ts:2168 ensureEmailKeyAction" },
+    "boards.email.rotate": { web: "lib/modules/kanban/actions.ts:2185 rotateEmailKeyAction" },
+    "boards.export.csv": { web: "lib/modules/kanban/actions.ts:1419 exportBoardCsvAction" },
+    "boards.saveAsTemplate": { web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:97 getBoardView" },
+    "boards.timeline": { web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:178 listBoardTimeline" },
+    "boards.watch": { web: "lib/modules/kanban/actions.ts:1568 watchAction" },
+    "boards.unwatch": { web: "lib/modules/kanban/actions.ts:1586 unwatchAction" },
+    "columns.watch": { web: "lib/modules/kanban/actions.ts:1568 watchAction" },
+    "columns.unwatch": { web: "lib/modules/kanban/actions.ts:1586 unwatchAction" },
+    "watching.list": { web: "app/app/sys/[id]/kanban/my-tasks/page.tsx:26 myTasksOverview" },
+    "calendar": { web: "app/app/sys/[id]/kanban/calendar/page.tsx:37 canReadKanban" },
+    "overview": { web: "app/app/sys/[id]/kanban/overview/page.tsx:49 canReadKanban" },
+    "cards.bulk": { web: "lib/modules/kanban/actions.ts:1386 bulkUpdateAction" },
+    "cards.bulkArchive": { web: "lib/modules/kanban/actions.ts:1386 bulkUpdateAction" },
+    "cards.createFromTemplate": { web: "lib/modules/kanban/actions.ts:1886 createCardFromTemplateAction" },
+    "templates.cards.update": { web: "lib/modules/kanban/actions.ts:1921 updateCardTemplateAction" },
+    "templates.cards.delete": { web: "lib/modules/kanban/actions.ts:1947 deleteCardTemplateAction" },
+    "templates.cards.reorder": { web: "lib/modules/kanban/actions.ts:1967 reorderCardTemplatesAction" },
+    "fields.reorder": { web: "lib/modules/kanban/actions.ts:1812 reorderFieldsAction" },
+    "inbox.dismiss": { web: "lib/modules/kanban/actions.ts:2057 dismissInboxAction" },
+    "reports.export.csv": { web: "lib/modules/kanban/actions.ts:1444 exportReportCsvAction" },
+    "undo": { web: "lib/modules/kanban/actions.ts:1308 undoAction" },
+    "views.update": { web: "lib/modules/kanban/actions.ts:1666 updateViewAction" },
+    "views.reorder": { web: "lib/modules/kanban/actions.ts:1710 reorderViewsAction" },
+    "views.system.list": { web: "app/app/sys/[id]/kanban/overview/page.tsx:73 listViews" },
+    "views.system.create": { web: "lib/modules/kanban/actions.ts:1638 saveViewAction" },
+    "settings.notify.get": { web: "app/app/sys/[id]/kanban/settings/page.tsx:42 getUserPreferences" },
+    "settings.notify.set": { web: "app/app/sys/[id]/kanban/settings/page.tsx:73 NotifyPrefs" },
+    "settings.integrations.get": { web: "app/app/sys/[id]/kanban/settings/page.tsx:46 getIntegrations" },
+    "settings.integrations.set": { web: "lib/modules/kanban/actions.ts:2144 setIntegrationsAction" },
+    "settings.apiKeys.list": { web: "app/app/sys/[id]/kanban/settings/page.tsx:81 ApiKeysPanel", can: ["kanban.board.read"], guard: keyManager() },
+    "settings.apiKeys.create": { web: "app/app/sys/[id]/kanban/settings/page.tsx:84 createKanbanApiKeyAction", can: ["kanban.board.read"], guard: keyManager("api.key.create") },
+    "settings.apiKeys.revoke": { web: "app/app/sys/[id]/kanban/settings/page.tsx:85 revokeKanbanApiKeyAction", can: ["kanban.board.read"], guard: keyManager("api.key.revoke") },
   },
   closed: {
     "boards.restore": NO_WEB_BUTTON,
