@@ -30,7 +30,7 @@
 
 | ตัวแปร | ค่า | หมายเหตุ |
 |---|---|---|
-| `LEKHA_OWN_AI` | `1` = เปิด AI ของเราเอง · ค่าอื่น/ไม่ตั้ง = **ปิด (ปริยาย)** | มติเจ้าของ 23 ธ.ค. 2026 · อ่านผ่าน `ownAiEnabled()` (`src/lib/core/own-ai.ts`) ที่เดียว · ปิด = `resolveProvider()` คืน null ก่อนทุกกรณี (รวม mock) · MCP ไม่ขึ้นกับค่านี้ · ข้อสอบ `scripts/qc-hide-own-ai.mts` |
+| `LEKHA_OWN_AI` | `1` = เปิด AI ของเราเอง · ค่าอื่น/ไม่ตั้ง = **ปิด (ปริยาย)** | มติเจ้าของ 23 ธ.ค. 2026 · อ่านผ่าน `ownAiEnabled()` (`src/lib/core/own-ai.ts`) ที่เดียว · ปิด = `resolveProvider()` คืน null ก่อนทุกกรณี (รวม mock) · MCP/REST ของ AI ภายนอกไม่ขึ้นกับค่านี้ ยกเว้นเครื่องมือที่มีความหมายเฉพาะกับ AI ของเรา (`OWN_AI_ONLY_TOOLS`) ไม่ถูกยื่น · `chat.send` ที่คนอนุมัติส่งเหมือนพนักงานตอบเอง (ไม่มีลายเซ็นเลขา) · ข้อสอบ `scripts/qc-hide-own-ai.mts` |
 | `SHARK_AI_KEY` | OpenRouter key ชื่อ "shark" | ไม่มี = ปิดชั้น AI อย่างสุภาพ |
 | `SHARK_AI_MODEL` | default `anthropic/claude-haiku-4.5` | เปลี่ยนได้โดยไม่แตะโค้ด |
 | `SHARK_AI_MOCK` | `1` = MockProvider | ใช้ใน oracle/dev |

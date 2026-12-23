@@ -739,6 +739,7 @@ try {
     const qIn = await countSql(() => notify.notifyExternalProposals({ tenantId: tid, conversationId: dConv, proposalIds: [pidOf(wD2)] }));
     await clearWindow(dConv);
     const qNew = await countSql(() => notify.notifyExternalProposals({ tenantId: tid, conversationId: dConv, proposalIds: [pidOf(wD2)] }));
+    if (process.env.QC_SHOW_SQL) console.log(qNew.map((t) => t.replace(/\s+/g, " ").replace(/"public"\./g, "").slice(0, 60) + " … " + (/FROM ("\w+")/.exec(t.replace(/"public"\./g, ""))?.[1] ?? "")).join("\n"));
     console.log(`     (SQL ต่อการแจ้ง: ไม่มีใบค้าง ${qNone.length} · อยู่ในช่วงรวบ ${qIn.length} · ออก push ใหม่ถึง 2 คน ${qNew.length})`);
     chk("HIDEAI-7.16", "ภาระ: อยู่ในช่วงรวบ ≤ 8 คำสั่ง SQL และไม่แตะตารางของด่านสิทธิ์/กล่องรวม (Membership · AiSystemAccess · AiRoom)", qIn.length <= 8 && !qIn.some((t) => /"(Membership|AiSystemAccess|AiRoom|AiRoomMember)"/.test(t)), qIn.map((t) => t.replace(/\s+/g, " ").slice(0, 110)));
     // ค่าตั้ง OFF ระหว่างช่วงรวบ = ใบเดิมไม่ถูกปลุก
@@ -775,9 +776,32 @@ try {
     const onN = await notifyMod.badgeTotalFor(owner.id, tid);
     OFF();
     const nOwner = await appr(owner);
+    // ตัวนับเบาของ badge = กล่องรวมทุกบทบาท: ห้องเลขา (เจ้าของ · สมาชิกเห็นย้อนหลัง · สมาชิกไม่เห็นย้อนหลัง · ผู้เปิดห้อง) · ห้องที่ปัดลบ · ใบที่ยังเตรียมอยู่ · คีย์ถูกเพิกถอน · แผน · chat.send · งานบุคคล
+    const inboxLib: Any = await imp("@/lib/ai/secretary/inbox");
+    const mkSecRoom = async (starter: Who, members: [Who, boolean][], hidden = false) => {
+      const c = await P.aiConversation.create({ data: { id: `u~${starter.id}~${TAG}${Math.random().toString(36).slice(2, 8)}`, tenantId: tid, title: "ห้องร่วม" } });
+      const r = await P.aiRoom.create({ data: { conversationId: c.id, tenantId: tid, startedById: starter.id, title: "ห้องร่วม", ...(hidden ? { hiddenAt: new Date() } : {}) } });
+      for (const [w, seeHistory] of members) await P.aiRoomMember.create({ data: { tenantId: tid, roomId: r.id, userId: w.id, addedById: starter.id, seeHistory, addedAt: new Date(Date.now() - 30 * 60_000) } });
+      const exp = new Date(Date.now() + 3600_000);
+      const mk = (kind: string, minsAgo: number, extra: Any = {}) => P.aiProposal.create({ data: { tenantId: tid, conversationId: c.id, kind, summary: "x", payload: {}, expiresAt: exp, createdAt: new Date(Date.now() - minsAgo * 60_000), ...extra } });
+      await mk("kb_create_article", 60); await mk("kb_create_article", 5); await mk("chat.send", 5); await mk("hr_create_employee", 5); await mk("ai_schedule_task", 5); await mk("kb_create_article", 5, { resultNote: "WORKING#1" });
+      await P.aiPlan.create({ data: { tenantId: tid, conversationId: c.id, title: "แผน", expiresAt: exp, stepsJson: [{ kind: "kb_create_article", summary: "x", payload: {}, status: "PENDING" }] } });
+    };
+    await mkSecRoom(staff, [[manager, true]]);
+    await mkSecRoom(owner2, [[manager, false], [staff, true]]);
+    await mkSecRoom(manager, [], true);
+    await P.apiKey.update({ where: { id: kTwin[1]!.id }, data: { revokedAt: new Date() } });
+    const everyone = [owner, owner2, manager, staff, staffNoAi, ownerB];
+    const light = await inboxLib.approvableIdsFor(tid, everyone.map((u) => u.id));
+    const cmp = await Promise.all(everyone.map(async (u) => ({ u: who.get(u.id), light: [...(light.get(u.id) ?? [])].sort(), inbox: (await inboxMod.inboxForUser(u.id, { tenantId: tid, take: 100 })).filter((i: Any) => i.canApprove).map((i: Any) => i.id).sort() })));
+    console.log(`     (รออนุมัติที่กดได้: ${cmp.map((x) => `${x.u}=${x.light.length}`).join(" · ")})`);
+    chk("HIDEAI-7.20", "ตัวนับเบา = รายการ canApprove ของกล่องรวม ตรงทุกใบ ทุกบทบาท", cmp.every((x) => JSON.stringify(x.light) === JSON.stringify(x.inbox)) && cmp[0]!.light.length > nOwner && cmp[2]!.light.length > 0 && cmp[5]!.light.length === 0, cmp.map((x) => [x.u, x.light.length, x.inbox.length]));
+    await P.aiPlan.updateMany({ where: { tenantId: tid, status: "PENDING" }, data: { status: "REJECTED" } });
+    const offAll = await notifyMod.badgeTotalFor(owner.id, tid);
+    const nAll = await appr(owner);
     await P.aiProposal.updateMany({ where: { tenantId: tid, status: "PENDING" }, data: { status: "REJECTED" } });
     const offZero = await notifyMod.badgeTotalFor(owner.id, tid);
-    chk("HIDEAI-7.8", "badge ไอคอน: รวมรออนุมัติที่คนนั้นกดได้ · สวิตช์ปิดไม่นับห้องเลขา · เปิดนับห้องเลขาด้วย", nOwner > 0 && unreadRooms > 0 && offN - offZero === nOwner && onN - offN === unreadRooms && http.j?.badge === offN, { nOwner, unreadRooms, offN, onN, offZero, http });
+    chk("HIDEAI-7.8", "badge ไอคอน: รวมรออนุมัติที่คนนั้นกดได้ · สวิตช์ปิดไม่นับห้องเลขา · เปิดนับห้องเลขาด้วย", nOwner > 0 && unreadRooms > 0 && offAll - offZero === nAll && offN - offZero === nOwner && onN - offN === unreadRooms && http.j?.badge === offN, { nOwner, unreadRooms, offN, onN, offZero, http });
     chk("HIDEAI-7.9", "push แจ้งข้อเสนอแนบ badge ที่รวมรออนุมัติแล้ว", push2.filter((p) => pushTo([p])[0] === "owner").every((p) => typeof p.badge === "number" && p.badge >= 4), push2.map((p) => p.badge));
   });
 

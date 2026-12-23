@@ -68,7 +68,7 @@ export async function onboardingChecklist(ctx: { tenantId: string }): Promise<On
 
 // drip รายวัน: ร้าน ACTIVE อายุ ≤14 วัน ที่ยังทำเช็กลิสต์ไม่ครบ → AppNotification 1 ฉบับ/วัน BKK
 // ครบทุกข้อ / แก่กว่า 14 วัน → ไม่ส่ง · ร้านไหนพัง catch แล้วไปต่อ · คืนจำนวนที่ส่งจริง
-export async function sweepOnboardingDrip(now: Date = new Date()): Promise<number> {
+export async function sweepOnboardingDrip(now: Date = new Date(), opts: { tenantIds?: string[] } = {}): Promise<number> {
   // ขอบเขต "วันนี้" ตามเวลาไทย เพื่อ idempotent 1 ฉบับ/วัน
   const dayKey = now.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }); // YYYY-MM-DD
   const dayStart = new Date(`${dayKey}T00:00:00+07:00`);
@@ -78,7 +78,7 @@ export async function sweepOnboardingDrip(now: Date = new Date()): Promise<numbe
   let tenants: { id: string }[] = [];
   try {
     tenants = await prisma.tenant.findMany({
-      where: { status: "ACTIVE", createdAt: { gte: ageCutoff } },
+      where: { status: "ACTIVE", createdAt: { gte: ageCutoff }, ...(opts.tenantIds ? { id: { in: opts.tenantIds } } : {}) }, // H1-R1 ▸ tenantIds = เฉพาะร้านเหล่านี้ (ข้อสอบ) ◂
       select: { id: true },
       orderBy: { createdAt: "desc" },
       take: SWEEP_CAP,

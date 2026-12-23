@@ -1,9 +1,10 @@
 // GET/PUT /api/mobile/inbox/ai-settings — สวิตช์ "AI แนะนำคำตอบ" · "การแปลข้อความ" · ภาษาที่ทีมอ่าน ของระบบแชท (17 พ.ย. 2026 · B27)
 //   อ่าน = สิทธิ์ดูแชท (READ) · ผล `{ systemId, aiSuggestEnabled, translateEnabled, staffLang, langs[], canEdit }` (ยังไม่มีแถว = ค่าเริ่มต้น ปิด/ปิด/th)
+//   สวิตช์ AI ของเราเองปิด (H1): GET = 403 `ai_disabled` · PUT = 503 `ai_disabled`
 //   แก้ = คีย์ `chat.setting.setMemberSystem` (ด่านเดียวกับฟอร์มเว็บ `setChatAiSettingsAction`) · ไม่มีคีย์ = 403 ไทย · 30/นาที/ร้าน+ผู้ใช้
 //   body `{ systemId?, aiSuggestEnabled, translateEnabled, staffLang ∈ STAFF_LANGS }` (.strict · ส่งครบทั้งชุด) · ภาษานอกชุด = 422
 //   ตัวเขียน = `writeChatAiSettings` ตัวเดียวกับเว็บ · ระบบแชทของร้านอื่น = 404 (systemOf)
-import { ownAiOff } from "@/lib/mobile/guard"; // H1 ◂
+import { ownAiOff, ownAiOffRead } from "@/lib/mobile/guard"; // H1 ◂
 import { z } from "zod";
 import type { AccessQuery } from "@/lib/core/rbac";
 import { CHAT_SETTING_ACTION } from "@/lib/modules/chat/guard";
@@ -24,7 +25,7 @@ const dto = (c: InboxCtx, systemId: string, v: ChatAiSettings) => ({
 async function GET_(req: Request) {
   const a = await gate(req, [READ]);
   if (!a.ok) return a.res;
-  const off = ownAiOff(); // H1 ◂
+  const off = ownAiOffRead(); // H1 ◂
   if (off) return off;
   const sid = await systemOf(a.c.tenantId, new URL(req.url).searchParams.get("systemId"));
   if (!sid) return notFound("ไม่พบระบบแชทนี้");

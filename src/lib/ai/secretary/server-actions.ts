@@ -346,6 +346,7 @@ export async function secListScheduledAction() {
 }
 export async function secCreateScheduledAction(input: { instruction: string; hourBkk: number; frequency?: Frequency; days?: number[]; channels?: Channel[] }) {
   const w = await webAi();
+  if (!ownAiEnabled()) return { ok: false as const, error: "ai_disabled", message: OWN_AI_OFF_TH }; // H1-R1 ◂
   const lim = await limited(w, "scheduled");
   if (lim) return lim;
   try {

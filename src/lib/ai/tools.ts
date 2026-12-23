@@ -42,7 +42,8 @@ import { bookingWriteTools } from "./tools-write-booking"; // MCP batch B ▸ �
 import { chatWriteTools, meetingWriteTools } from "./tools-write-chat";
 import { miscWriteTools } from "./tools-write-misc";
 import { createProposal, isKnownKind as isKnownKindName, type ProposalKind } from "./proposals";
-import { CHAT_SEND_BODY_MAX } from "./secretary/chat-send"; // SEC S1.12 (pure — ใช้ตอนโหลดโมดูล) ◂
+import { chatSendBodyMax } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 import { createPlan } from "./plans";
 import { dayKeyBangkok } from "./rules";
 import { rememberFact, forgetMemory, listMemories } from "./memory";
@@ -1063,6 +1064,8 @@ const proposePlan: AiTool = {
   },
 };
 
+/** H1-R1 ▸ คำแนะนำในข้อความ error: ask_clarify มีเฉพาะแชทของ AI ของเรา ◂ */
+const ASK_USER = () => (ownAiEnabled() ? "ถามผู้ใช้ด้วย ask_clarify" : "ถามผู้ใช้");
 // ── ask_clarify — ถามกลับพร้อมตัวเลือกให้กด เมื่อคำสั่งกำกวม (feedback เจ้าของ: ถามกลับเมื่อกำกวม) ──
 // def เท่านั้น — ไม่มีผลข้างเคียง · agent loop ใน service.ts ดักชื่อนี้ก่อนถึง execute แล้วจบเทิร์นด้วยคำถาม+ตัวเลือก
 const askClarify: AiTool = {
@@ -1507,19 +1510,25 @@ const sendCustomerMessage: AiTool = {
   action: true,
   def: {
     name: "send_customer_message",
-    description:
-      `Propose a message to a customer in the shop's customer chat (LINE / web chat). Nothing is sent until it is approved by a person with permission (ต้องผ่านการอนุมัติจากผู้มีสิทธิ์); the customer sees it signed "เลขา (ผู้ช่วย AI)" with a fixed signature line added by the system. Only for customers linked to a member/CRM record. conversationId = the customer chat conversation from the room context (ask the user if you do not have it). body = the exact message, at most ${CHAT_SEND_BODY_MAX} characters, no promises about money or discounts the owner did not ask for. kind = reply | followup (service follow-up, not marketing) | quote.`,
-    parameters: {
+    // H1-R1 ▸ อ่านสวิตช์สด (ปิด = ไม่มีลายเซ็น เพดานเต็ม) — ข้อความฝั่งเปิดเดิมทุกตัวอักษร ◂
+    get description() {
+      return ownAiEnabled()
+        ? `Propose a message to a customer in the shop's customer chat (LINE / web chat). Nothing is sent until it is approved by a person with permission (ต้องผ่านการอนุมัติจากผู้มีสิทธิ์); the customer sees it signed "เลขา (ผู้ช่วย AI)" with a fixed signature line added by the system. Only for customers linked to a member/CRM record. conversationId = the customer chat conversation from the room context (ask the user if you do not have it). body = the exact message, at most ${chatSendBodyMax()} characters, no promises about money or discounts the owner did not ask for. kind = reply | followup (service follow-up, not marketing) | quote.`
+        : `Propose a message to a customer in the shop's customer chat (LINE / web chat). Nothing is sent until it is approved by a person with permission (ต้องผ่านการอนุมัติจากผู้มีสิทธิ์). It is then sent as a normal reply from the shop by the person who approved it; nothing is added to your text. Only for customers linked to a member/CRM record. conversationId = the customer chat conversation id (from chat_list_conversations). body = the exact message, at most ${chatSendBodyMax()} characters, no promises about money or discounts the owner did not ask for. kind = reply | followup (service follow-up, not marketing) | quote.`;
+    },
+    get parameters() {
+      return {
       type: "object",
       properties: {
-        conversationId: { type: "string", description: "Customer chat conversation id (from the room context)" },
-        body: { type: "string", description: `Exact message text for the customer (max ${CHAT_SEND_BODY_MAX} characters)` },
+        conversationId: { type: "string", description: ownAiEnabled() ? "Customer chat conversation id (from the room context)" : "Customer chat conversation id (from chat_list_conversations)" },
+        body: { type: "string", description: `Exact message text for the customer (max ${chatSendBodyMax()} characters)` },
         kind: { type: "string", enum: [...CUSTOMER_MESSAGE_KINDS], description: "reply (default) · followup · quote" },
         documentId: { type: "string", description: "Accounting document this message is about (optional)" },
         dealId: { type: "string", description: "CRM deal this message is about (optional)" },
       },
       required: ["conversationId", "body"],
       additionalProperties: false,
+      };
     },
   },
   async execute(ctx, args) {
@@ -1527,10 +1536,10 @@ const sendCustomerMessage: AiTool = {
     const conversationId = String(a.conversationId ?? "").trim();
     const body = String(a.body ?? "").trim();
     if (!conversationId) {
-      return JSON.stringify({ error: "ยังไม่รู้ว่าจะส่งถึงลูกค้าห้องไหน", suggestion: "ถามผู้ใช้ด้วย ask_clarify ว่าลูกค้าคนไหน หรือเปิดงานจากห้องแชทลูกค้า" });
+      return JSON.stringify({ error: "ยังไม่รู้ว่าจะส่งถึงลูกค้าห้องไหน", suggestion: `${ASK_USER()} ว่าลูกค้าคนไหน หรือเปิดงานจากห้องแชทลูกค้า` });
     }
     if (!body) return JSON.stringify({ error: "ข้อความถึงลูกค้าว่างอยู่ — เขียนข้อความที่จะส่งก่อน" });
-    if (body.length > CHAT_SEND_BODY_MAX) return JSON.stringify({ error: `ข้อความถึงลูกค้ายาวเกิน ${CHAT_SEND_BODY_MAX.toLocaleString("th-TH")} ตัวอักษร (สำรองที่ให้บรรทัดลงชื่อของเลขา) — ย่อให้สั้นลงแล้วเสนอใหม่` });
+    if (body.length > chatSendBodyMax()) return JSON.stringify({ error: `ข้อความถึงลูกค้ายาวเกิน ${chatSendBodyMax().toLocaleString("th-TH")} ตัวอักษร${ownAiEnabled() ? " (สำรองที่ให้บรรทัดลงชื่อของเลขา)" : ""} — ย่อให้สั้นลงแล้วเสนอใหม่` });
     const kindRaw = a.kind === undefined || a.kind === null || a.kind === "" ? "reply" : String(a.kind).trim().toLowerCase();
     if (!(CUSTOMER_MESSAGE_KINDS as readonly string[]).includes(kindRaw)) {
       return JSON.stringify({ error: `ไม่รู้จักชนิดข้อความ "${kindRaw}"`, suggestion: "ใช้ reply (ตอบ) followup (ติดตาม) หรือ quote (ส่งใบเสนอราคา)" });
@@ -1591,7 +1600,7 @@ const refundBookingDeposit: AiTool = {
   },
   async execute(ctx, args) {
     const appointmentId = String(asRecord(args).appointmentId ?? "").trim();
-    if (!appointmentId) return JSON.stringify({ error: "ต้องระบุนัดหมายที่จะคืนมัดจำ", suggestion: "ถามผู้ใช้ด้วย ask_clarify ว่านัดของใคร วันไหน" });
+    if (!appointmentId) return JSON.stringify({ error: "ต้องระบุนัดหมายที่จะคืนมัดจำ", suggestion: `${ASK_USER()} ว่านัดของใคร วันไหน` });
     const appt = await prisma.appointment.findFirst({
       where: { tenantId: ctx.tenantId, id: appointmentId, ...unitWhere(ctx.actor) },
       select: { id: true, unitId: true, customerName: true, startAt: true },

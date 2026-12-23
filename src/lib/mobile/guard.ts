@@ -27,6 +27,10 @@ export function mobileDenied(g: MobileAuth, q: AccessQuery): Response | null {
 export function ownAiOff(): Response | null {
   return ownAiEnabled() ? null : Response.json({ error: OWN_AI_OFF_CODE, message: OWN_AI_OFF_TH }, { status: 503 });
 }
+/** H1-R1 ▸ ทาง "อ่าน" ค่าตั้งของฟังก์ชัน AI: 403 ไม่ใช่ 5xx (แอปรุ่นที่ใช้อยู่ซ่อนเฉพาะส่วน AI เมื่อได้ 403 · 5xx = จอตั้งค่าขึ้น error ทั้งจอ) ◂ */
+export function ownAiOffRead(): Response | null {
+  return ownAiEnabled() ? null : Response.json({ error: OWN_AI_OFF_CODE, message: OWN_AI_OFF_TH }, { status: 403 });
+}
 /** H1 ▸ แบบ fail-soft ของเส้นแชทลูกค้า (ร่างคำตอบ/แปล — สัญญาเดิมของเส้น: ปฏิเสธ = 200 `{ ok:false, reason }` แอปซ่อนการ์ด) ◂ */
 export function ownAiOffSoft(): Response | null {
   return ownAiEnabled() ? null : Response.json({ ok: false, error: OWN_AI_OFF_CODE, reason: OWN_AI_OFF_TH });

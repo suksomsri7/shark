@@ -13,7 +13,7 @@ import { kindAccessOf } from "../kind-tables";
 import type { ProposalOrigin } from "../key-room-pending";
 import { isAiModule, MODULE_LABEL_TH } from "./access-rules";
 import { FREE_PACK } from "./pack";
-import { CHAT_SEND_SIGNATURE } from "./chat-send";
+import { chatSendSignature } from "./chat-send";
 import type { RoomCard, RoomFailed, RoomStatus } from "./rooms";
 import type { RoomMemberRow } from "./members";
 import type { InboxItem } from "./inbox";
@@ -153,7 +153,7 @@ export function proposalDto(p: Pick<AiProposal, "id" | "kind" | "risk" | "summar
     /** สัญญาจอ A3/A4 (ผู้คุม S2.4) — ชั้นที่การ์ดแสดงป้าย */
     classes: { money: k.money, customerFacing: k.customerFacing, destructive: k.destructive, cancels: k.cancels },
     /** chat.send: บรรทัดลงชื่อที่ระบบต่อท้ายตอนส่งจริง (R-S1.12c) — การ์ดแสดงให้ผู้อนุมัติเห็นทั้งฉบับ */
-    ...(p.kind === "chat.send" ? { signature: CHAT_SEND_SIGNATURE } : {}),
+    ...(p.kind === "chat.send" && chatSendSignature() ? { signature: chatSendSignature() } : {}), // H1-R1 ▸ สวิตช์ปิด = ไม่มีบรรทัดลงชื่อ ไม่ส่งช่องนี้ ◂
     /** เหตุผลไทยว่าทำไมต้องอนุมัติ (`whyApproval` + กฎของร้าน — ข้อความเดียวกับกล่องรวม) · ไม่ส่ง = ไม่มี */
     ...(why ? { why } : {}),
     /** แก้ก่อนอนุมัติได้ = kind ของทะเบียน op เท่านั้น (Q9) · chat.send / kind เขียนมือ = false */

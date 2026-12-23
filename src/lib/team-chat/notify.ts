@@ -75,13 +75,19 @@ export async function notifyTeamMessage(
   const title = args.kind === "GROUP" ? (args.groupName ?? "กลุ่ม") : args.senderName;
   const body = args.kind === "GROUP" ? `${args.senderName}: ${preview}` : preview;
   const { badgeTotalFor } = await import("@/lib/ai/secretary/notify");
+  // H1-R1 ▸ จำนวนรออนุมัติของผู้รับทุกคน นับครั้งเดียว (นับเมื่อมีคนต้อง push จริง) — ไม่สแกนกล่องต่อคน · นับไม่ได้ = badge ไม่รวมส่วนนี้ ◂
+  let approvals: Promise<Map<string, number>> | null = null;
+  const approvalsOf = async (uid: string) => {
+    approvals ??= import("@/lib/ai/secretary/inbox").then((x) => x.approvableCounts(args.tenantId, args.recipients.slice(0, 300))).catch(() => new Map<string, number>());
+    return (await approvals).get(uid) ?? 0;
+  };
   for (const uid of args.recipients.slice(0, 300)) {
     const unreserve = reserveTeamPush(uid, args.threadId, nowMs);
     if (!unreserve) continue; // ห้องนี้เพิ่งแจ้งคนนี้ไป (กันสแปม)
     try {
       let badge: number | undefined;
       try {
-        badge = await badgeTotalFor(uid, args.tenantId);
+        badge = await badgeTotalFor(uid, args.tenantId, { approvals: await approvalsOf(uid) });
       } catch {
         badge = undefined;
       }

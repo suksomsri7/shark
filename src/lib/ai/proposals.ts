@@ -38,7 +38,8 @@ import * as automationSvc from "@/lib/automation/service";
 import { AUTOMATION_EVENTS, eventLabel } from "@/lib/automation/labels";
 import { createSystemAutoLink } from "@/lib/modules/system/service";
 import type { ConvCtx } from "./conversation-owner";
-import { CHAT_SEND_BODY_MAX, CHAT_SEND_SENDER_NAME, CHAT_SEND_SIGNATURE, chatSendClientMessageId } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
+import { CHAT_SEND_SENDER_NAME, chatSendBodyMax, chatSendClientMessageId, chatSendSignature } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 import type { DispatchOut } from "./secretary/actions"; // SEC S1.8 (type เท่านั้น — ไม่มีวงโหลด) ◂
 import { logOps } from "@/lib/core/ops";
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
@@ -1697,6 +1698,7 @@ async function dispatch(
 // ── SEC S1.12 ▸ chat.send — ข้อความถึงลูกค้าที่คนอนุมัติแล้ว ส่งผ่าน `sendReply` ของโมดูลแชท (ทางเดียวกับทีมพิมพ์ตอบ) ──
 // กติกา (R-K15 · แบบ §5 PDPA · §10 จุดเชื่อม 2):
 //   ผู้ส่ง = คนกดอนุมัติ (ไม่ใช่ผู้สั่ง) · ป้ายผู้ส่งที่ลูกค้าเห็น = "เลขา (ผู้ช่วย AI)" (เดิม "Shark" · 17 พ.ย.) ทับนามแฝงของร้าน (ลูกค้าต้องรู้ว่า AI เขียน)
+//     H1-R1 ▸ สวิตช์ AI ของเราเองปิด: ไม่มีป้าย/ลายเซ็น/meta `ai_*` — ส่งเหมือนพนักงานตอบเอง (senderUserId = คนอนุมัติ · ชื่อที่ลูกค้าเห็น = นามแฝงของร้าน) ◂
 //   เฉพาะผู้ติดต่อที่ผูกสมาชิก/CRM แล้ว (`ChatContact.customerId`) · ห้องต้องยังไม่ปิด · หน้าต่างตอบของช่องทาง (FB/IG/WA) ต้องยังเปิด
 //   ข้อความ ≤ 1,000 ตัวอักษร · ไม่มีไฟล์แนบในรุ่นแรก · `clientMessageId` = id ข้อเสนอ ⇒ ส่งซ้ำ = ไม่ส่งซ้ำ (unique ของแชท)
 //   ป้าย meta คีย์แบน `ai_roomId` `ai_proposalId` `ai_approvedBy` — S1.21 อ่านไปทำป้าย "ส่งโดย Shark · อนุมัติโดย X"
@@ -1723,11 +1725,13 @@ async function dispatchChatSend(
   out?: DispatchOut,
 ): Promise<string> {
   if (!m || !userId) throw new Error("ต้องรู้ตัวผู้กดอนุมัติก่อนจึงจะส่งข้อความถึงลูกค้าได้ — เปิดข้อเสนอจากแอปแล้วกดอนุมัติอีกครั้ง");
+  const ownAi = ownAiEnabled(); // H1-R1 ▸ ปิด = ส่งในนามร้านโดยคนที่อนุมัติ เหมือนพนักงานตอบเอง (ไม่มีชื่อ/ลายเซ็น/ป้ายของเลขา) ◂
+  const again = ownAi ? "สั่งเลขาใหม่อีกครั้ง" : "เสนอรายการใหม่อีกครั้ง";
   const conversationId = typeof payload.conversationId === "string" ? payload.conversationId.trim() : "";
   const body = typeof payload.body === "string" ? payload.body.trim() : "";
-  if (!conversationId) throw new Error("ข้อเสนอนี้ไม่ได้ระบุห้องแชทลูกค้า — สั่งเลขาใหม่อีกครั้ง");
-  if (!body) throw new Error("ข้อความถึงลูกค้าว่างอยู่ — สั่งเลขาเขียนข้อความใหม่");
-  if (body.length > CHAT_SEND_BODY_MAX) throw new Error(`ข้อความถึงลูกค้ายาวเกิน ${CHAT_SEND_BODY_MAX.toLocaleString("th-TH")} ตัวอักษร — ให้เลขาย่อข้อความแล้วเสนอใหม่`);
+  if (!conversationId) throw new Error(`ข้อเสนอนี้ไม่ได้ระบุห้องแชทลูกค้า — ${again}`);
+  if (!body) throw new Error(ownAi ? "ข้อความถึงลูกค้าว่างอยู่ — สั่งเลขาเขียนข้อความใหม่" : `ข้อความถึงลูกค้าว่างอยู่ — ${again}`);
+  if (body.length > chatSendBodyMax()) throw new Error(`ข้อความถึงลูกค้ายาวเกิน ${chatSendBodyMax().toLocaleString("th-TH")} ตัวอักษร — ${ownAi ? "ให้เลขาย่อข้อความแล้วเสนอใหม่" : "ย่อข้อความแล้วเสนอใหม่"}`);
   const conv = await prisma.chatConversation.findFirst({
     where: { id: conversationId, tenantId },
     select: { id: true, systemId: true, contactId: true, channel: true, status: true, replyWindowExpiresAt: true, contact: { select: { customerId: true, displayName: true } } },
@@ -1736,7 +1740,7 @@ async function dispatchChatSend(
     throw new Error("ไม่พบห้องแชทลูกค้านี้ (อาจถูกลบไปแล้ว)");
   }
   if (typeof payload.contactId === "string" && payload.contactId !== "" && payload.contactId !== conv.contactId) {
-    throw new Error("ลูกค้าในข้อเสนอไม่ตรงกับห้องแชท — สั่งเลขาใหม่อีกครั้ง");
+    throw new Error(`ลูกค้าในข้อเสนอไม่ตรงกับห้องแชท — ${again}`);
   }
   if (!conv.contact.customerId) throw new Error("ส่งได้เฉพาะลูกค้าที่ผูกกับสมาชิก/CRM แล้ว — ผูกลูกค้ารายนี้ในห้องแชทก่อน แล้วค่อยสั่งใหม่");
   if (conv.status === "RESOLVED") throw new Error("ห้องแชทนี้ปิดไปแล้ว จึงยังส่งข้อความไม่ได้ — เปิดห้องใหม่จากหน้าแชทลูกค้าก่อน");
@@ -1756,23 +1760,24 @@ async function dispatchChatSend(
     systemId: conv.systemId,
     conversationId: conv.id,
     senderUserId: userId,
-    senderName: CHAT_SEND_SENDER_NAME,
-    body: `${body}${docLine}${CHAT_SEND_SIGNATURE}`, // R-S1.12c ◂
+    ...(ownAi ? { senderName: CHAT_SEND_SENDER_NAME } : {}),
+    body: `${body}${docLine}${chatSendSignature()}`, // R-S1.12c ◂
     unitAccess: m.role === "OWNER" ? ["*"] : m.unitAccess,
-    meta: { ...(room ? { ai_roomId: room.id } : {}), ai_proposalId: proposalId, ai_approvedBy: userId },
+    // H1-R1 ▸ ปิด: คีย์คนละชุดกับ `ai_*` (จอทีมอ่าน `ai_proposalId` เป็น "ส่งโดยเลขา") — ยังตามรอยถึงข้อเสนอและคนอนุมัติได้ ◂
+    meta: ownAi ? { ...(room ? { ai_roomId: room.id } : {}), ai_proposalId: proposalId, ai_approvedBy: userId } : { ext_proposalId: proposalId, ext_approvedBy: userId },
     clientMessageId: chatSendClientMessageId(proposalId), // R-S1.12e ◂
   });
   if (!res.ok) {
     // SEC S3a.5 R-Z62 ▸ ออกใบไปแล้วในการอนุมัตินี้แต่ส่งข้อความล้ม ⇒ บอกให้ชัดว่าใบถูกออกแล้ว (ข้อเสนอใหม่จะไม่ออกซ้ำ) ◂
     const why = res.reason ? `: ${res.reason}` : "";
-    throw new Error(quote?.issuedNo ? `ออกใบ ${quote.issuedNo} แล้ว แต่ส่งข้อความถึงลูกค้าไม่สำเร็จ${why} — สั่งเลขาส่งใหม่ได้ (ใบจะไม่ถูกออกซ้ำ)` : `ส่งข้อความถึงลูกค้าไม่สำเร็จ${why}`);
+    throw new Error(quote?.issuedNo ? `ออกใบ ${quote.issuedNo} แล้ว แต่ส่งข้อความถึงลูกค้าไม่สำเร็จ${why} — ${ownAi ? "สั่งเลขาส่งใหม่ได้" : "เสนอส่งใหม่ได้"} (ใบจะไม่ถูกออกซ้ำ)` : `ส่งข้อความถึงลูกค้าไม่สำเร็จ${why}`);
   }
   // SEC S1.8 (R-S1.8a) ▸ log ชี้แถวข้อความที่ส่งจริง (ซ้ำ = แถวเดิม) · ไม่อยู่ใน UNDOABLE_KINDS ⇒ undoableUntil null ◂
   if (out && res.messageId) out.entity = { type: "chat.message", id: res.messageId };
   const { channelSentenceLabel } = await import("@/lib/modules/chat/channel-icon");
   const who = conv.contact.displayName?.trim() || "ลูกค้า";
   if (res.duplicate) return `ข้อความนี้ส่งถึง ${who} ไปแล้ว — ไม่ส่งซ้ำ`;
-  return `ส่งถึง ${who} ทาง ${channelSentenceLabel(conv.channel)} แล้ว (ลงชื่อ "เลขา (ผู้ช่วย AI)")`;
+  return `ส่งถึง ${who} ทาง ${channelSentenceLabel(conv.channel)} แล้ว${ownAi ? ' (ลงชื่อ "เลขา (ผู้ช่วย AI)")' : ""}`;
 }
 
 /** SEC S3a.1-R2 ▸ R-Z45: documentId ที่ข้อเสนอ chat.send อ้าง (`refs.documentId`) — ไม่มี = null */

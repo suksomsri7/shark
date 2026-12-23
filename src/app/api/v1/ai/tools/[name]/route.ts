@@ -123,6 +123,12 @@ export async function POST(
     name,
     body.args ?? {},
   );
+  // H1-R1 (L5) ▸ ข้อเสนอ/แผนที่เกิดจากประตูนี้แจ้งคนที่กดอนุมัติได้เหมือนทาง MCP (รวบต่อคีย์ 5 นาที · หลังตอบ · ไม่ทำให้คำตอบล้ม) ◂
+  if (conversationId && !thrown.hit) {
+    const { pendingIdsOf, scheduleExternalProposalNotice } = await import("@/lib/ai/external-proposal-notify");
+    const pending = pendingIdsOf(raw);
+    if (pending.proposalIds.length + pending.planIds.length > 0) await scheduleExternalProposalNotice({ tenantId: auth.tenantId, conversationId, ...pending });
+  }
   const internal = thrown.hit && !(thrown.e instanceof Error && isSafeUserMessage(thrown.e.message));
   const reference = `ERR-${crypto.randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase()}`;
   // HRAPI-INT-3 X5 ▸ เครื่องมือลับของงานบุคคล: ข้อความ error ของฐานข้อมูลพิมพ์ค่าในคำสั่งได้ (เงินเดือน) ⇒ log ได้แค่ชนิด error + รหัสอ้างอิง (กติกาเดียวกับทาง MCP — mcp/feedback.ts) ◂

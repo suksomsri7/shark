@@ -143,9 +143,9 @@ export async function sweepExpiredSubscriptions(now: Date = new Date()): Promise
 
 // AiProposal PENDING ที่เลย TTL (expiresAt < now) → EXPIRED ทุกร้าน
 // where จำกัด status=PENDING → idempotent เช่นกัน
-export async function sweepExpiredProposals(now: Date = new Date()): Promise<number> {
+export async function sweepExpiredProposals(now: Date = new Date(), opts: { tenantIds?: string[] } = {}): Promise<number> {
   const res = await prisma.aiProposal.updateMany({
-    where: { status: "PENDING", expiresAt: { lt: now } },
+    where: { status: "PENDING", expiresAt: { lt: now }, ...(opts.tenantIds ? { tenantId: { in: opts.tenantIds } } : {}) }, // H1-R1 ▸ tenantIds = เฉพาะร้านเหล่านี้ (ข้อสอบ) ◂
     data: { status: "EXPIRED" },
   });
   return res.count;

@@ -10,7 +10,7 @@
 //   • tools/list = เครื่องมือบัญชีที่ scope ของคีย์ทำได้ (และระดับต่อระบบของร้านไม่ปิด) · tools/call ผ่าน runTool ทางเดียวกับ /api/v1/ai/tools:
 //     อ่าน = ทำทันที · เขียน/อันตราย = ข้อเสนอ (รั้ว T7.6 ทุกข้อ) ให้คนยืนยันใน SHARK — โมเดลภายนอกเขียนเองไม่ได้ · `acknowledge` จากลูกข่ายถูกตัดทิ้ง
 //     ร่องรอย: `_fence.external` → AuditLog "ผ่านผู้ช่วยภายนอก <ชื่อคีย์>"
-import { ownAiEnabled, OWN_AI_OFF_TH, OWN_MODEL_ONLY_TOOLS } from "@/lib/core/own-ai"; // H1 ◂
+import { ownAiEnabled, OWN_AI_OFF_TH, OWN_AI_ONLY_TOOLS } from "@/lib/core/own-ai"; // H1 ◂
 import { requireApi } from "@/lib/api/require";
 import { newRequestId } from "@/lib/api/respond";
 import type { ApiOp } from "@/lib/api/op";
@@ -111,7 +111,7 @@ export async function handleMcp(req: Request): Promise<Response> {
     const name = typeof params.name === "string" ? params.name : "";
     const op = opOfTool(name);
     if (!op) return rpcError(id, -32602, `ไม่รู้จักเครื่องมือ "${name}"`);
-    if (OWN_MODEL_ONLY_TOOLS.has(name) && !ownAiEnabled()) return rpcResult(id, { content: [{ type: "text", text: OWN_AI_OFF_TH }], isError: true }); // H1 ▸ เหตุจริง ไม่ใช่ "คีย์ไม่มีสิทธิ์" ◂
+    if (OWN_AI_ONLY_TOOLS.has(name) && !ownAiEnabled()) return rpcResult(id, { content: [{ type: "text", text: OWN_AI_OFF_TH }], isError: true }); // H1 ▸ เหตุจริง ไม่ใช่ "คีย์ไม่มีสิทธิ์" ◂
     if (!accountToolAllowedForScopes(name, actor.scopes) || blocked(name)) {
       return rpcResult(id, { content: [{ type: "text", text: `คีย์นี้ไม่มีสิทธิ์ใช้เครื่องมือนี้ (ต้องการ ${op.action})` }], isError: true });
     }

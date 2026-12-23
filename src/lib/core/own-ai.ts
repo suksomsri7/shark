@@ -22,5 +22,11 @@ export const OWN_AI_OFF_CODE = "ai_disabled";
 /** ข้อความถึงผู้ใช้เมื่อสวิตช์ปิด — ไม่อ้างว่าระบบมีผู้ช่วยของตัวเอง */
 export const OWN_AI_OFF_TH = "ส่วนนี้ปิดใช้งานอยู่ — ถ้าต้องการให้ AI ช่วย ให้เชื่อม AI ภายนอกกับร้านนี้ที่ ตั้งค่า › API";
 
-/** เครื่องมือที่มีไว้เรียกโมเดลของเราเท่านั้น (ไม่มีทางอื่นให้ผล) — สวิตช์ปิด = ไม่อยู่ในรายการ และเรียกไม่ได้ทุกประตู (tool-access.ts `toolVerdict`) */
-export const OWN_MODEL_ONLY_TOOLS: ReadonlySet<string> = new Set(["account_read_bill_image"]);
+/**
+ * เครื่องมือที่มีความหมายเฉพาะกับ AI ของเราเอง — สวิตช์ปิด = ไม่อยู่ในรายการ และเรียกไม่ได้ทุกประตู (tool-access.ts `toolVerdict`)
+ *   account_read_bill_image = เรียกโมเดลของเรา · schedule_task = งานประจำที่ AI ของเราเป็นคนทำ · remember_fact/forget_fact/list_memories = ความจำใน prompt ของ AI ของเรา ·
+ *   ask_clarify = ปุ่มตัวเลือกในแผงแชทของ AI ของเรา
+ */
+export const OWN_AI_ONLY_TOOLS: ReadonlySet<string> = new Set(["account_read_bill_image", "schedule_task", "remember_fact", "forget_fact", "list_memories", "ask_clarify"]);
+/** ชนิดข้อเสนอคู่กัน — สวิตช์ปิด = ยืนยันไม่ได้ (คง PENDING ตีกลับได้ · tool-access.ts `kindAllowedByAccess`) */
+export const OWN_AI_ONLY_KINDS: ReadonlySet<string> = new Set(["ai_schedule_task", "account.inbox.read"]);

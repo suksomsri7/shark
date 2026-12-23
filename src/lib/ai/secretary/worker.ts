@@ -90,6 +90,9 @@ const ERR_NOT_IN_ROOM = "ผู้สั่งไม่ได้อยู่ใ�
 const ERR_MISSING = "ไม่พบข้อความหรือห้องของงานนี้แล้ว";
 const ERR_CLOSED = "ห้องงานนี้ปิดไปแล้ว เลขาจึงไม่ได้ทำงานนี้ต่อ";
 const ERR_AI_DISABLED = "ผู้ช่วย AI ยังไม่เปิดใช้งานในตอนนี้ ระบบจะลองใหม่ให้เมื่อพร้อม";
+/** H1-R1 (L2): งานที่ไม่มีใครแตะเกินเวลานี้ (ปิดสวิตช์ AI ไว้) = บริบทเก่าแล้ว ⇒ ไม่ทำย้อนหลัง */
+export const ROOM_JOB_STALE_MS = 24 * 3600_000;
+const ERR_STALE = "งานนี้ค้างไว้นานเกิน 24 ชั่วโมง จึงไม่ได้ทำต่อ — ถ้ายังต้องการ กดลองใหม่ได้";
 const ERR_EMPTY = "ข้อความว่าง ไม่มีงานให้ทำ";
 const ERR_RETRY = "เลขาติดขัดชั่วคราว ระบบจะลองใหม่ให้อัตโนมัติ";
 // 17 พ.ย. ▸ ERR_GAVE_UP / ERR_AI_UNAVAILABLE อยู่ที่ ./job-errors (rooms.ts แปลงเป็น `reason` ให้แอปแปลภาษา) ◂
@@ -422,6 +425,24 @@ async function reapExhausted(now: Date, deps: RoomJobDeps, ids: string[] | null)
 }
 
 /**
+ * H1-R1 (L2) ▸ งาน QUEUED / RUNNING ที่ lease หมด ซึ่งไม่ถูกแตะเกิน 24 ชม. (เช่น ค้างไว้ตอนปิดสวิตช์ AI) ⇒ FAILED + คืนโควตา · ไม่เรียกโมเดล **ไม่ push** (ไม่ปลุกคนด้วยเรื่องเก่าทีละร้อยใบตอนเปิดสวิตช์)
+ *   วัดจาก `updatedAt` (ไม่ใช่ createdAt): กดลองใหม่ = เริ่มนับใหม่ จึงทำได้ · เขียนแบบมีเงื่อนไขที่สถานะ/จำนวนครั้งเดิม ◂
+ */
+async function closeStale(now: Date, ids: string[] | null): Promise<number> {
+  const cut = new Date(now.getTime() - ROOM_JOB_STALE_MS);
+  const where: Prisma.AiRoomJobWhereInput = { updatedAt: { lt: cut }, OR: [{ status: "QUEUED" }, { status: "RUNNING", leaseUntil: { lt: now } }], ...(ids ? { id: { in: ids } } : {}) };
+  const old = await prisma.aiRoomJob.findMany({ where, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: RUN_LIMIT_MAX });
+  let n = 0;
+  for (const j of old) {
+    const got = await prisma.aiRoomJob.updateMany({ where: { id: j.id, tenantId: j.tenantId, status: j.status, attempts: j.attempts, updatedAt: { lt: cut } }, data: { status: "FAILED", error: ERR_STALE, leaseUntil: null, finishedAt: new Date() } });
+    if (got.count === 0) continue;
+    n++;
+    await refundIfFirstJob(j);
+  }
+  return n;
+}
+
+/**
  * รันงานในคิว 1 รอบ — ไม่ throw (ทุกอย่างพลาด = log + นับเท่าที่ทำได้)
  *   (0) reaper (R-Z2) · ไม่มีผู้ให้บริการ = ไม่ claim อะไร (R-Z4)
  *   (1) หางาน QUEUED / RUNNING ที่ lease หมด · attempts < 3 · เรียง createdAt · ≤ limit · `jobIds` = เฉพาะงานเหล่านี้
@@ -432,23 +453,25 @@ async function reapExhausted(now: Date, deps: RoomJobDeps, ids: string[] | null)
  */
 export async function runRoomJobs(deps: RoomJobDeps = {}): Promise<RunRoomJobsResult> {
   const out: RunRoomJobsResult = { claimed: 0, done: 0, failed: 0, requeued: 0 };
-  if (!ownAiEnabled()) return out; // H1 ▸ ปิด = ไม่แตะคิวเลย (รวม reaper ที่ปิดงาน + push) — แถวเดิมคงสถานะ เปิดสวิตช์แล้วทำต่อ ◂
+  if (!ownAiEnabled()) return out; // H1 ▸ ปิด = ไม่แตะคิวเลย (รวม reaper ที่ปิดงาน + push) — แถวเดิมคงสถานะ · เปิดสวิตช์แล้วทำต่อเฉพาะงานที่ค้างไม่เกิน 24 ชม. (closeStale) ◂
   const now = deps.now instanceof Date && !Number.isNaN(deps.now.getTime()) ? deps.now : new Date();
   const limit = Math.min(Math.max(Math.floor(Number(deps.limit) || RUN_LIMIT_DEFAULT), 1), RUN_LIMIT_MAX);
   const ids = deps.jobIds === undefined ? null : cleanIds(deps.jobIds) ?? [];
   if (ids && ids.length === 0) return out;
+  const hasProvider = !!deps.provider || resolveProvider() !== null;
   try {
+    if (hasProvider) out.failed += await closeStale(now, ids); // H1-R1 ▸ ก่อน reaper/หยิบ (ไม่มีผู้ให้บริการ = คงคิวไว้ตาม R-Z4) ◂
     out.failed += await reapExhausted(now, deps, ids);
   } catch (e) {
     await logOps("WARN", "ai", "secretary.roomJobs: reaper สะดุด", { detail: String(e) }).catch(() => {});
   }
   // R-Z4: ไม่มีผู้ให้บริการ (ยังไม่ตั้งคีย์) ⇒ ไม่ claim (งานคง QUEUED · attempts ไม่ถูกเผา) — ตัวเก็บตกรายนาทีหยิบเองเมื่อพร้อม
-  if (!deps.provider && resolveProvider() === null) return out;
+  if (!hasProvider) return out;
   let candidates: AiRoomJob[];
   try {
     // คิวกลางข้ามร้าน (ตัวรันเบื้องหลัง) — ทุกการเขียนต่อจากนี้ผูก tenantId ของแถว
     candidates = await prisma.aiRoomJob.findMany({
-      where: { ...claimableWhere(now, deps.minAgeMs), ...(ids ? { id: { in: ids } } : {}) },
+      where: { ...claimableWhere(now, deps.minAgeMs), updatedAt: { gte: new Date(now.getTime() - ROOM_JOB_STALE_MS) }, ...(ids ? { id: { in: ids } } : {}) }, // H1-R1 ▸ ค้างเกิน 24 ชม. ไม่หยิบ (closeStale ปิดรอบละไม่เกิน RUN_LIMIT_MAX) ◂
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: limit,
     });

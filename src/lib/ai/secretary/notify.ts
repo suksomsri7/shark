@@ -27,7 +27,8 @@ export type NotifyPrefs = Record<NotifyKind, NotifyMode>;
 type PushPost = NonNullable<NonNullable<Parameters<typeof sendPushToUser>[2]>["post"]>;
 export type NotifyMsg = { title: string; body: string; data: Record<string, unknown> & { link: string } };
 /** `dedupeKey` (SEC S3a.1-S1 R-Z12) = ส่วนเพิ่มของกุญแจกันสแปม (เช่น `job:<jobId>`) — เรื่องต่างกันใน link เดิมไม่กันกันเอง */
-export type NotifyDeps = { post?: PushPost; now?: Date; assigneeUserId?: string | null; dedupeKey?: string };
+/** H1-R1 `approvals` = จำนวนรออนุมัติของคนนี้ที่ผู้เรียกนับมาแล้ว (ส่งหลายคนในร้านเดียว นับครั้งเดียว) */
+export type NotifyDeps = { post?: PushPost; now?: Date; assigneeUserId?: string | null; dedupeKey?: string; approvals?: number };
 export type NotifyResult = { sent: number; skipped: "pref" | "spam" | "none" | null };
 
 /** หน้าต่างกันสแปม — link เดิมถึงคนเดิมซ้ำภายในเวลานี้ = ไม่ส่ง */
@@ -134,11 +135,11 @@ export async function setNotifyPref(userId: string, input: { tenantId?: string |
  *   ที่มีคำตอบเลขา (ไม่นับข้อความระบบ R-S1.6b) ใหม่กว่า `lastReadAt` — สมาชิก seeHistory=false นับเฉพาะคำตอบตั้งแต่ addedAt
  *     H1 ▸ สวิตช์ AI ของเราเองปิด = ไม่นับห้องเลขา (จอถูกซ่อน — ตัวเลขที่กดดูไม่ได้) ◂
  *   + (4) B27 ข้อความแชททีมที่ยังไม่อ่าน (`teamUnreadTotal`)
- *   + (5) H1 ▸ รายการรออนุมัติที่ผู้ใช้กดอนุมัติได้ในร้านนี้ (`inboxForUser` · canApprove — ตัวเลขเดียวกับ `secretary/badges.approvals`) ◂
+ *   + (5) H1 ▸ รายการรออนุมัติที่ผู้ใช้กดอนุมัติได้ในร้านนี้ (`approvableCounts` ตัวนับเบา — ตัวเลขเดียวกับ `secretary/badges.approvals`) · `known.approvals` = ผู้เรียกนับมาแล้ว (push หลายคนในร้านเดียว นับครั้งเดียว) ◂
  *   + (2) `unreadCount` ของทุกระบบ CHAT ที่เปิดอยู่ ถ้ามีสิทธิ์ `chat.conversation.read` + (3) `unreadCaseTotalForUser`
  *   ไม่มี Membership ที่รับแล้วในร้านนี้ = 0 · throw ได้ (ผู้เรียกดักเอง — `notifyUser` ดักแล้ว)
  */
-export async function badgeTotalFor(userId: string, tenantId: string): Promise<number> {
+export async function badgeTotalFor(userId: string, tenantId: string, known?: { approvals?: number }): Promise<number> {
   const uid = cleanId(userId);
   const tid = cleanId(tenantId);
   if (!uid || !tid) return 0;
@@ -203,8 +204,7 @@ export async function badgeTotalFor(userId: string, tenantId: string): Promise<n
   const { teamUnreadTotal } = await import("@/lib/team-chat/service");
   const teamUnread = await teamUnreadTotal(tid, uid);
   // (5) H1 ▸ รออนุมัติที่กดได้ — dynamic import (inbox.ts ลากโมดูล CRM/HR) ◂
-  const { inboxForUser } = await import("./inbox");
-  const approvals = (await inboxForUser(uid, { tenantId: tid, take: 100 })).filter((i) => i.canApprove).length;
+  const approvals = known?.approvals ?? (await (await import("./inbox")).approvableCounts(tid, [uid])).get(uid) ?? 0;
   return roomsUnread + chatUnread + helpUnread + teamUnread + approvals;
 }
 
@@ -265,7 +265,7 @@ export async function notifyUser(userId: string, tenantId: string, kind: NotifyK
 
     let badge: number | undefined;
     try {
-      badge = await badgeTotalFor(uid, tenantId);
+      badge = await badgeTotalFor(uid, tenantId, { approvals: deps?.approvals });
     } catch {
       badge = undefined;
     }
