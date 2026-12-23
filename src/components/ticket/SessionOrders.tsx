@@ -17,6 +17,7 @@ import { baht, dayLabel, hm, isFail, useCal, ymdOf, type EventVM, type Fail, typ
 import { BTN_GHOST, BTN_PRIMARY, Chip, LINK, Modal, Note, Icon } from "./ui";
 
 const PAGE = 20;
+type SlipState = "WAITING" | "APPLYING" | null;
 
 export default function SessionOrders({ unitSlug, vm, sessionLabel, orders, day, sessionId, showMoney, canCancel }: { unitSlug: string; vm: EventVM; sessionLabel: string; orders: OrdersVM; day: string; sessionId: string; showMoney: boolean; canCancel: boolean }) {
   const t = useTranslations("ticket");
@@ -26,7 +27,7 @@ export default function SessionOrders({ unitSlug, vm, sessionLabel, orders, day,
   const [busyId, setBusyId] = useState<string | null>(null);
   const [err, setErr] = useState<Fail | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<OrderRow | null>(null);
+  const [confirm, setConfirm] = useState<{ row: OrderRow; slip: SlipState } | null>(null);
   const href = (p: number) => `/app/u/${unitSlug}/ticket/event/${vm.event.id}?tab=sell&day=${day}&session=${sessionId}${p > 1 ? `&opage=${p}` : ""}`;
   const waiting = new Set(orders.slipWaiting ?? []);
   const applying = new Set((orders.slipApplying ?? []).filter((id) => !waiting.has(id)));
@@ -35,10 +36,14 @@ export default function SessionOrders({ unitSlug, vm, sessionLabel, orders, day,
   const slipsHref = `/app/u/${unitSlug}/ticket/slips`;
   /** ออเดอร์ออนไลน์ที่กดรับเงินด้วยมือได้ (ไม่มีสลิปให้ตัดสินแทน) */
   const payOnline = orders.rows.some((o) => o.online && o.canMarkPaid && !slipBusy(o.id));
-  const cur = confirm && (orders.rows.find((o) => o.id === confirm.id) ?? confirm); // แถวล่าสุดของกล่องยืนยัน
-  const slipOfConfirm = cur?.status === "PENDING" ? (waiting.has(cur.id) ? "WAITING" : applying.has(cur.id) ? "APPLYING" : null) : null;
+  const slipOf = (o: OrderRow): SlipState => (o.status !== "PENDING" ? null : waiting.has(o.id) ? "WAITING" : applying.has(o.id) ? "APPLYING" : null);
+  // แถวล่าสุดของกล่องยืนยัน + สถานะสลิปที่เห็นล่าสุด · แถวตกไปหน้าอื่นหลังโหลดซ้ำ (มีออเดอร์ใหม่ดัน) ⇒ ไม่มีธงของออเดอร์นี้แล้ว คงค่าที่จำไว้
+  const seen = confirm ? orders.rows.find((o) => o.id === confirm.row.id) : undefined;
+  if (confirm && seen && (seen !== confirm.row || slipOf(seen) !== confirm.slip)) setConfirm({ row: seen, slip: slipOf(seen) });
+  const cur = confirm?.row ?? null;
+  const slipOfConfirm = confirm?.slip ?? null;
   const askCancel = (o: OrderRow) => {
-    setConfirm(o);
+    setConfirm({ row: o, slip: slipOf(o) });
     router.refresh(); // จอเปิดค้าง: สลิปอาจเพิ่งเข้ามา ⇒ คำเตือนในกล่องขึ้นจากธงใหม่
   };
   const from = orders.total === 0 ? 0 : (orders.page - 1) * PAGE + 1;

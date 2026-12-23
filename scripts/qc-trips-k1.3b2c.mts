@@ -319,7 +319,7 @@ try {
   });
   await st("N-2", "ค่าคงที่ชื่อผู้ซื้อออนไลน์ของจอ = PUBLIC_DEFAULT_NAME ของบริการ · กล่องเตือนค่าตั้งขายออนไลน์พูดเรื่องพร้อมเพย์ POS รายสาขา · ชั้นจอลูกค้าไม่ import modules/ticket", async () => {
     const si = R(await import("@/lib/modules/ticket/sellable-impl")); const bn = R(await import("@/lib/modules/ticket/buyer-name")); eq([(bn.isOnlineBuyerDefault as AnyFn)(si.PUBLIC_DEFAULT_NAME), (bn.isOnlineBuyerDefault as AnyFn)("คุณหน้าร้าน")], [true, false], "ชื่อ");
-    const NT = R(await import("../src/app/app/u/[unitSlug]/ticket/settings/ticket-settings-notes")); const n = R(R(NT.FIELD_NOTES)["ticket.sell.onlineEnabled"]); ok(/พร้อมเพย์/.test(String(n.body)) && /POS/.test(String(n.body)) && /ไม่ใช้กับตั๋วออนไลน์/.test(String(n.body)) && /เบอร์ใบเสร็จ/.test(String(n.body)) && /ไม่ได้ผูก POS.*ไม่เห็นเบอร์/.test(String(n.body)), `กล่องเตือน ${fmt(n)}`);
+    const NT = R(await import("../src/app/app/u/[unitSlug]/ticket/settings/ticket-settings-notes")); const n = R(R(NT.FIELD_NOTES)["ticket.sell.onlineEnabled"]); ok(/พร้อมเพย์/.test(String(n.body)) && /POS/.test(String(n.body)) && /ไม่ใช้กับตั๋วออนไลน์/.test(String(n.body)) && /เบอร์ใบเสร็จ/.test(String(n.body)) && /ไม่ได้ผูก POS.*ไม่เห็นเบอร์ร้าน/.test(String(n.body)), `กล่องเตือน ${fmt(n)}`);
     eq(SCREEN_FILES.filter((f) => /@\/lib\/modules\/ticket|@\/lib\/core\/db/.test(stripComments(read(f)))), [], "import");
   });
 
