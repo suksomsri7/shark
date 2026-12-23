@@ -28,6 +28,9 @@ let tid = "", SYS = "", otherTid = "";
 const keyIds: string[] = [];
 const boardIds: string[] = [];
 const inboxIds: string[] = [];
+/** ถังเพดานอัตราของคีย์ที่ข้อสอบนี้สร้างเท่านั้น — เพดานต่อนาทีไม่ใช่เรื่องที่ชุดนี้ตรวจ */
+const dropBuckets = () => (keyIds.length ? P.chatRateBucket.deleteMany({ where: { OR: keyIds.map((id) => ({ key: { startsWith: "kb:api:", endsWith: `:${id}` } })) } }) : Promise.resolve());
+let calls = 0;
 try {
   const scope = await kq.resolveKanbanScope(prisma);
   if (!scope) throw new Error("ยังไม่ได้ seed");
@@ -49,6 +52,7 @@ try {
     keyIds.push(k.id); return k.rawKey as string;
   };
   const rest = async (method: string, path: string, key: string, body?: unknown, idem?: string) => {
+    if (++calls % 30 === 0) await dropBuckets();
     const headers: Record<string, string> = { authorization: `Bearer ${key}` };
     if (method !== "GET") headers["idempotency-key"] = idem ?? `nk2a-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     if (body !== undefined) headers["content-type"] = "application/json";
@@ -319,8 +323,8 @@ try {
     const ref = await Promise.all([{ toColumnId: X.todo.id }, { addLabelIds: [X.label.id], toColumnId: B.todo.id }, { addAssigneeUserIds: ["not-a-user"], toColumnId: B.todo.id }].map((x) => rest("POST", path, kEdit, { cardIds: [a.id, b.id], ...x })));
     chk("NK2A-14.S5b", "ไม่มีสิ่งที่จะแก้/ว่าง/เกิน 200/ช่อง archive = 422 · คอลัมน์-ป้ายบอร์ดอื่น = 404 · ไม่ใช่พนักงาน = 422 — ปฏิเสธก่อนเขียน", v.every((x) => x.status === 422) && ref[0]!.status === 404 && ref[1]!.status === 404 && ref[2]!.status === 422 && (await st()) === snap, { v: v.map((x) => x.status), ref: ref.map((x) => [x.status, x.msg]) });
     await prisma.kanbanCard.deleteMany({ where: { columnId: B.full.id } });
-    const part = await rest("POST", path, kEdit, { cardIds: [a.id, b.id], toColumnId: B.full.id });
-    chk("NK2A-14.S5c", "คอลัมน์รับได้ 1 ใบ: ใบแรกผ่าน ใบสองอยู่ใน skipped พร้อมเหตุผลไทย (เท่าเว็บ)", part.status === 200 && part.data.updated === 1 && part.data.skipped.length === 1 && part.data.skipped[0].id === b.id && /คอลัมน์เต็ม/.test(part.data.skipped[0].reason), part);
+    const wipSnap = await st(); const part = await rest("POST", path, kEdit, { cardIds: [a.id, b.id], toColumnId: B.full.id }); const wipSame = (await st()) === wipSnap; const one = await rest("POST", path, kEdit, { cardIds: [a.id], toColumnId: B.full.id });
+    chk("NK2A-14.S5c", "คอลัมน์รับได้ 1 ใบ แต่ส่ง 2 = 409 ทั้งคำสั่ง ไม่มีใบไหนขยับ · ส่งใบเดียว = ผ่าน (M3)", part.status === 409 && /คอลัมน์/.test(part.msg ?? "") && wipSame && one.status === 200 && one.data.updated === 1, { part, wipSame, one });
     const kNoDel = await mkKey("nodel", ["kanban.board.read", "kanban.card.update"]); const nd = await rest("POST", `${path}-archive`, kNoDel, { cardIds: [b.id], confirm: true, reason: "ทดสอบเก็บ" }); const nm = await rest("POST", path, kNoDel, { cardIds: [b.id], toColumnId: B.todo.id }); const okDue = await rest("POST", path, kNoDel, { cardIds: [b.id], dueAt: null });
     chk("NK2A-14.S5d", "คีย์ที่ไม่มี card.delete / card.move ใช้คำสั่งหลายใบเลี่ยงด่านไม่ได้ = 403 · แก้กำหนดส่งยังได้", nd.status === 403 && nm.status === 403 && okDue.status === 200 && (await prisma.kanbanCard.findUnique({ where: { id: b.id } }))!.status === "ACTIVE", { nd, nm, okDue });
     const noConf = await rest("POST", `${path}-archive`, kEdit, { cardIds: [a.id, b.id], reason: "ทดสอบเก็บ" }); const arc = await rest("POST", `${path}-archive`, kEdit, { cardIds: [a.id, b.id], confirm: true, reason: "ทดสอบเก็บ" });
@@ -332,10 +336,12 @@ try {
     const mk = async (ownerUserId: string, tenantId = tid, systemId = SYS) => { const i = await P.kanbanInboxItem.create({ data: { tenantId, systemId, ownerUserId, title: `${TAG} จดไว้` } }); inboxIds.push(i.id); return i.id as string; };
     const st = async (id: string) => (await P.kanbanInboxItem.findUnique({ where: { id } })).status;
     const i1 = await mk(uid.owner); const i2 = await mk(uid.ed);
-    const r = await rest("POST", `/inbox/${i1}/dismiss`, kRead); const l = await rest("GET", "/inbox", kRead);
+    const ro = await rest("POST", `/inbox/${i1}/dismiss`, kRead);
+    chk("NK2A-15.S2k", "คีย์อ่านอย่างเดียว = 403 scope_missing · รายการยังเปิด (M1)", ro.status === 403 && ro.code === "scope_missing" && (await st(i1)) === "OPEN", ro);
+    const r = await rest("POST", `/inbox/${i1}/dismiss`, kEdit); const l = await rest("GET", "/inbox", kRead);
     chk("NK2A-15.S1", "ปิดรายการของตัวเอง → DISMISSED · ไม่อยู่ในกล่อง", r.status === 200 && (await st(i1)) === "DISMISSED" && !l.data.some((x: Any) => x.id === i1), r);
     chk("NK2A-15.S2", "ไม่มีสิทธิ์โมดูล = 403", (await as(none, "inbox.dismiss", { id: i2 })).status === 403 && (await st(i2)) === "OPEN");
-    const o = await as(owner, "inbox.dismiss", { id: i2 }); const again = await rest("POST", `/inbox/${i1}/dismiss`, kRead);
+    const o = await as(owner, "inbox.dismiss", { id: i2 }); const again = await rest("POST", `/inbox/${i1}/dismiss`, kEdit);
     chk("NK2A-15.S3", "ของคนอื่น = 404 แม้เป็นเจ้าของร้าน · ปิดซ้ำ = 404", o.status === 404 && (await st(i2)) === "OPEN" && again.status === 404, { o, again });
     const s4 = await rest("POST", `/inbox/${i2}/dismiss`, kOther);
     chk("NK2A-15.S4", "คีย์ร้านอื่น = 404", s4.status === 404 && (await st(i2)) === "OPEN", s4);
@@ -378,6 +384,123 @@ try {
     chk("NK2A-17R.S5", "มีมุมมองส่วนตัวของคนอื่น / ของบอร์ดอื่น = 404 ทั้งคำสั่ง · ซ้ำ = 422 · ลำดับไม่ขยับ", r5.status === 404 && r5b.status === 404 && r5c.status === 422 && (await so(t2v.id, t1.id)) === "0,1", { r5, r5b, r5c });
   }
 
+
+  // ═══ รอบแก้ K2a-fix (คำตัดสินผู้คุมต่อ K2a-review.md) ═══
+  const kUpd = await mkKey("upd", ["kanban.board.read", "kanban.card.update"]);
+  const why = (r: Any) => ({ status: r.status, code: r.code, msg: r.msg });
+
+  // R1 — การ์ดสะท้อน: ต้นฉบับอยู่บอร์ดลับ มีผู้รับผิดชอบ 2 คน + ป้าย 1 ใบ
+  {
+    const src0 = await X.card("ต้นฉบับ"); const mir = await B.card("ตัวสะท้อน"); const plain = await B.card("ใบธรรมดา");
+    await P.kanbanCard.update({ where: { id: mir.id }, data: { mirrorOfId: src0.id } });
+    await P.kanbanCardAssignee.createMany({ data: [uid.ed, uid.vw].map((userId) => ({ tenantId: tid, cardId: src0.id, userId })) });
+    await P.kanbanCardLabel.create({ data: { tenantId: tid, cardId: src0.id, labelId: X.label.id } });
+    const all = [src0.id, mir.id, plain.id];
+    const snapOf = async () => JSON.stringify([await P.kanbanCard.findMany({ where: { id: { in: all } }, orderBy: { id: "asc" }, select: { id: true, columnId: true, dueAt: true, assigneeUserId: true, status: true } }), await P.kanbanCardAssignee.findMany({ where: { cardId: { in: all } }, orderBy: [{ cardId: "asc" }, { userId: "asc" }], select: { cardId: true, userId: true } }), await P.kanbanCardLabel.findMany({ where: { cardId: { in: all } }, orderBy: [{ cardId: "asc" }, { labelId: "asc" }], select: { cardId: true, labelId: true } })]);
+    const snap = await snapOf(); const path = `/boards/${B.id}/cards/bulk`; const bad: Any[] = [];
+    for (const patch of [{ addAssigneeUserIds: [uid.adm] }, { removeAssigneeUserIds: [uid.adm] }, { addLabelIds: [B.label.id] }, { removeLabelIds: [B.label.id] }]) {
+      for (const r of [await rest("POST", path, kEdit, { cardIds: [plain.id, mir.id], toColumnId: B.doing.id, ...patch }), await as(adm, "cards.bulk", { id: B.id }, { cardIds: [plain.id, mir.id], ...patch })]) {
+        if (!(r.status === 409 && r.code === "state_conflict" && /สะท้อน/.test(r.msg ?? "") && (await snapOf()) === snap)) bad.push({ patch, r: why(r) });
+      }
+    }
+    chk("NK2A-F.R1", "ชุดมีตัวสะท้อน + แตะคน/ป้าย (4 แบบ · คีย์และคน) = 409 บอกเหตุ · ต้นฉบับ/ตัวสะท้อน/ใบธรรมดาไม่เปลี่ยนเลย", bad.length === 0, bad);
+    const own = await as(owner, "cards.bulk", { id: X.id }, { cardIds: [src0.id], addAssigneeUserIds: [uid.adm] }); const people = (await P.kanbanCardAssignee.findMany({ where: { cardId: src0.id } })).map((x: Any) => x.userId).sort().join();
+    const mv = await rest("POST", path, kEdit, { cardIds: [mir.id], toColumnId: B.doing.id, dueAt: "2026-10-07T10:00:00.000Z" }); const s1 = await P.kanbanCard.findUnique({ where: { id: src0.id } }); const m1 = await P.kanbanCard.findUnique({ where: { id: mir.id } });
+    chk("NK2A-F.R1b", "ต้นฉบับเองเพิ่มคนได้ คนเดิมอยู่ครบ · ตัวสะท้อนยังย้าย/ตั้งกำหนดส่ง (ลงที่ต้นฉบับ) ได้", own.status === 200 && people === [uid.ed, uid.vw, uid.adm].sort().join() && mv.status === 200 && mv.data.updated === 1 && m1.columnId === B.doing.id && s1.dueAt?.toISOString() === "2026-10-07T10:00:00.000Z" && s1.columnId === X.todo.id, { own: why(own), people, mv });
+    // ปุ่มที่ใช้เส้นทางเดียวกัน (อ่านจากตัวสะท้อนแล้วแทนที่ทั้งชุดที่ต้นฉบับ)
+    const bAssign = await B.rule("ปุ่มมอบหมาย", "CARD_BUTTON", [{ type: "assign", params: { userId: uid.owner } }]); const bLabel = await B.rule("ปุ่มติดป้าย", "CARD_BUTTON", [{ type: "add_label", params: { labelId: B.label.id } }]);
+    const snap2 = await snapOf(); const b1 = await rest("POST", `/automation/buttons/${bAssign.id}/run`, kEdit, { cardId: mir.id }); const b2 = await rest("POST", `/automation/buttons/${bLabel.id}/run`, kEdit, { cardId: mir.id });
+    chk("NK2A-F.R1c", "คีย์กดปุ่มมอบหมาย/ติดป้ายบนตัวสะท้อน = 409 · ต้นฉบับไม่เปลี่ยน", [b1, b2].every((r) => r.status === 409 && /สะท้อน/.test(r.msg ?? "")) && (await snapOf()) === snap2, { b1: why(b1), b2: why(b2) });
+    // M3 — ต้นฉบับถูกเก็บแล้ว: ย้าย + กำหนดส่ง ต้องไม่ย้ายไปครึ่งทาง
+    await P.kanbanCard.update({ where: { id: src0.id }, data: { status: "ARCHIVED" } }); const snap3 = await snapOf();
+    const dead = await rest("POST", path, kEdit, { cardIds: [plain.id, mir.id], toColumnId: B.done.id, dueAt: null });
+    chk("NK2A-F.M3b", "ตัวสะท้อนที่ต้นฉบับถูกเก็บแล้ว: ย้าย + กำหนดส่ง = 409 ทั้งคำสั่ง · ไม่มีใบไหนย้าย", dead.status === 409 && (await snapOf()) === snap3, why(dead));
+  }
+
+  // R2 — ปุ่มอัตโนมัติ + คีย์: scope ต้องครอบทุกการกระทำของกฎ
+  {
+    const au = (await import("@/lib/modules/kanban/api/ops/automation" as string)) as Record<string, Any>;
+    const direct: Record<string, string> = { move_column: "cards.move", add_label: "cards.labels.set", remove_label: "cards.labels.set", assign: "cards.assignees.set", unassign_all: "cards.assignees.set", set_due: "cards.setDue", add_checklist: "checklists.create", archive: "cards.archive", comment: "comments.create", create_card: "cards.create" };
+    const wrong = Object.entries(direct).filter(([t, op]) => au.scopeForAction?.(t) !== KANBAN_OPS.find((o) => o.id === op)?.action);
+    chk("NK2A-F.R2t", "ตารางการกระทำ → สิทธิ์ = สิทธิ์ของ op ตรงในทะเบียน · แจ้งเตือน/อนุมัติ/เว็บฮุค/ชนิดที่ไม่รู้จัก = automation.manage", wrong.length === 0 && ["notify", "open_approval", "webhook", "future_thing", "constructor", "", undefined].every((t) => au.scopeForAction?.(t) === "kanban.automation.manage"), wrong);
+    const lab = { type: "add_label", params: { labelId: B.label.id } }; const arch = { type: "archive", params: {} };
+    const need: [string, Any, string][] = [
+      ["ย้าย", { type: "move_column", params: { columnId: B.doing.id } }, "kanban.card.move"], ["เก็บ", arch, "kanban.card.delete"], ["ความเห็น", { type: "comment", params: { text: "จากปุ่ม" } }, "kanban.card.comment"],
+      ["สร้าง", { type: "create_card", params: { boardId: B.id, columnId: B.todo.id, title: "ห้ามเกิด" } }, "kanban.card.create"], ["แจ้ง", { type: "notify", params: { to: [uid.vw], message: "x" } }, "kanban.automation.manage"],
+      ["อนุมัติ", { type: "open_approval", params: {} }, "kanban.automation.manage"], ["เว็บฮุค", { type: "webhook", params: { url: "https://qc-nk2a.invalid/x" } }, "kanban.automation.manage"], ["ไม่รู้จัก", { type: "future_thing", params: {} }, "kanban.automation.manage"],
+    ];
+    const bad: Any[] = [];
+    for (const [name, action, scope] of need) {
+      const c = await B.card(`R2 ${name}`); const rl = await B.rule(`R2 ${name}`, "CARD_BUTTON", [lab, action]);
+      const clean = async () => { const x = await P.kanbanCard.findUnique({ where: { id: c.id }, include: { cardLabels: true } }); return x.columnId === B.todo.id && x.status === "ACTIVE" && x.cardLabels.length === 0 && (await prisma.automationRun.count({ where: { ruleId: rl.id } })) === 0 && (await P.kanbanComment.count({ where: { cardId: c.id } })) === 0; };
+      for (const [kn, k] of scope === "kanban.automation.manage" ? ([["upd", kUpd], ["edit", kEdit]] as const) : ([["upd", kUpd]] as const)) {
+        const r = await rest("POST", `/automation/buttons/${rl.id}/run`, k, { cardId: c.id });
+        if (!(r.status === 403 && r.code === "scope_missing" && String(r.body?.error?.hint).includes(scope) && (await clean()))) bad.push({ name, kn, r: why(r), hint: r.body?.error?.hint });
+      }
+    }
+    chk("NK2A-F.R2", "คีย์ขาดสิทธิ์ของการกระทำใดในกฎ = 403 บอกสิทธิ์ที่ขาด · ขั้นแรก (ติดป้าย) ก็ไม่รัน · ไม่มีบันทึกการทำงาน (8 ชนิด)", bad.length === 0 && (await prisma.kanbanCard.count({ where: { boardId: B.id, title: "ห้ามเกิด" } })) === 0, bad);
+    const c1 = await B.card("R2 ผ่าน"); const okRule = await B.rule("R2 แก้การ์ด", "CARD_BUTTON", [lab, { type: "assign", params: { userId: uid.ed } }, { type: "set_due", params: { offsetDays: 1 } }, { type: "add_checklist", params: { title: "ก", items: ["ข"] } }]); const archRule = await B.rule("R2 เก็บ", "CARD_BUTTON", [arch]);
+    const p1 = await rest("POST", `/automation/buttons/${okRule.id}/run`, kUpd, { cardId: c1.id }); const kDel = await mkKey("del", ["kanban.board.read", "kanban.card.update", "kanban.card.delete"]); const p2 = await rest("POST", `/automation/buttons/${archRule.id}/run`, kDel, { cardId: c1.id }); const x1 = await P.kanbanCard.findUnique({ where: { id: c1.id }, include: { cardLabels: true, assignees: true, checklists: true } });
+    const c2 = await B.card("R2 คน"); const human = await as(person(uid.ed, "STAFF", { "kanban.card.update": true }), "automation.buttons.run", { id: archRule.id }, { cardId: c2.id });
+    const nRule = await B.rule("R2 แจ้ง", "CARD_BUTTON", [{ type: "notify", params: { to: [uid.vw], message: "ทดสอบ" } }]); const p3 = await rest("POST", `/automation/buttons/${nRule.id}/run`, kAdmin, { cardId: c1.id }); const c3 = await B.card("R2 แจ้งได้"); const p4 = await rest("POST", `/automation/buttons/${nRule.id}/run`, kAdmin, { cardId: c3.id });
+    chk("NK2A-F.R2b", "คีย์สิทธิ์ครบกดได้ · คีย์ที่มี automation.manage กดปุ่มแจ้งเตือนได้ · คน (มีแค่ card.update) กดปุ่มเก็บได้เท่าเว็บ", p1.status === 200 && x1.cardLabels.length === 1 && x1.assignees.length === 1 && x1.checklists.length === 1 && !!x1.dueAt && p2.status === 200 && x1.status === "ARCHIVED" && p3.status === 404 && p4.status === 200 && human.status === 200 && (await prisma.kanbanCard.findUnique({ where: { id: c2.id } }))!.status === "ARCHIVED", { p1: why(p1), p2: why(p2), p3: why(p3), p4: why(p4), human: why(human) });
+
+    // M6 — ปุ่มล้มกลางทาง
+    const hook = await B.rule("M6 เว็บฮุค", "CARD_BUTTON", [lab, { type: "webhook", params: { url: "https://qc-nk2a.invalid/x" } }]); const c4 = await B.card("M6"); const h = await rest("POST", `/automation/buttons/${hook.id}/run`, kAdmin, { cardId: c4.id }); const hRun = await prisma.automationRun.findFirst({ where: { ruleId: hook.id } });
+    chk("NK2A-F.M6", "เว็บฮุคล้ม: บอกว่าล้มที่การกระทำที่ 2 โดยไม่มีข้อความดิบ/ปลายทาง · รายละเอียดเต็มอยู่ในบันทึก", h.status === 422 && /การกระทำที่ 2/.test(h.msg ?? "") && !/fetch|ENOTFOUND|invalid|https?:|getaddrinfo/i.test(JSON.stringify(h.body)) && hRun?.status === "FAILED" && !!hRun.detail && h.msg !== hRun.detail, { h: h.body, d: hRun?.detail });
+    await prisma.kanbanCard.deleteMany({ where: { columnId: B.full.id } }); await B.card("เต็ม M6", B.full.id); const mvRule = await B.rule("M6 ย้าย", "CARD_BUTTON", [{ type: "move_column", params: { columnId: B.full.id } }]); const w = await rest("POST", `/automation/buttons/${mvRule.id}/run`, kEdit, { cardId: c4.id });
+    const raw = au.buttonStepMessage?.("การกระทำที่ 1 (ย้ายไปคอลัมน์): \nInvalid `prisma.kanbanCard.update()` invocation: title: \"ไทย\"", [{ type: "move_column" }]) as string | undefined;
+    chk("NK2A-F.M6b", "เหตุผลที่เป็นข้อความของเรา (คอลัมน์เต็ม) ยังบอกผู้เรียก · ข้อความฐานข้อมูลที่มีไทยปนไม่ออก", w.status === 422 && /คอลัมน์เต็ม/.test(w.msg ?? "") && /การกระทำที่ 1/.test(raw ?? "") && !/prisma|Invalid/i.test(raw ?? "prisma"), { w: why(w), raw });
+  }
+
+  // M2 — เทมเพลต: คีย์ที่เป็น ADMIN บอร์ดแต่ไม่ได้ติ๊ก template.manage
+  {
+    const kNoTpl = await mkKey("notpl", ["kanban.board.read", "kanban.board.member.manage"]); const kTpl = await mkKey("tpl", ["kanban.board.read", "kanban.board.member.manage", "kanban.template.manage"]);
+    const t0 = await B.tpl("M2", 50); const tplIds = (await P.kanbanCardTemplate.findMany({ where: { boardId: B.id }, orderBy: { sortOrder: "asc" } })).map((x: Any) => x.id); const snapT = async () => JSON.stringify([await P.kanbanCardTemplate.findMany({ where: { boardId: B.id }, orderBy: { id: "asc" } }), await prisma.kanbanBoardTemplate.count({ where: { tenantId: tid } })]);
+    const four = (k: string) => [() => rest("PATCH", `/card-templates/${t0.id}`, k, { name: "M2 แก้" }), () => rest("PUT", `/boards/${B.id}/card-templates/order`, k, { templateIds: [...tplIds].reverse() }), () => rest("POST", `/boards/${B.id}/save-as-template`, k, { name: `${TAG} M2` }), () => rest("DELETE", `/card-templates/${t0.id}`, k)];
+    const snap = await snapT(); const no: Any[] = []; for (const f of four(kNoTpl)) no.push(why(await f())); const same = (await snapT()) === snap; const yes: Any[] = []; for (const f of four(kTpl)) yes.push(why(await f()));
+    const t9 = await B.tpl("M2 คน", 51); const human = await as(person(uid.adm, "STAFF", { "kanban.card.update": true }), "templates.cards.update", { id: t9.id }, { name: "คนแก้" });
+    chk("NK2A-F.M2", "แก้/เรียง/บันทึกบอร์ดเป็นเทมเพลต/ลบ: คีย์ไม่มี template.manage = 403 ทั้ง 4 ไม่มีอะไรเปลี่ยน · มี = 200 ทั้ง 4 · คน ADMIN บอร์ดทำได้เท่าเว็บ", no.every((r) => r.status === 403 && r.code === "scope_missing") && same && yes.every((r) => r.status === 200) && human.status === 200, { no, same, yes, human: why(human) });
+    const html = await rest("PATCH", `/card-templates/${t9.id}`, kTpl, { description: '<p>ดี</p><script>alert(1)</script><img src=x onerror=alert(1)>' }); const d = (await P.kanbanCardTemplate.findUnique({ where: { id: t9.id } })).description as string;
+    chk("NK2A-F.O8", "คำอธิบายเทมเพลตผ่านตัวตัด HTML ก่อนเก็บ", html.status === 200 && d.includes("ดี") && !/<script|onerror/i.test(d), d);
+  }
+
+  // M3 — ทุกเงื่อนไขตรวจก่อนเขียน · M4 — คอลัมน์ที่เก็บแล้ว · ข้อสังเกต 1 2
+  {
+    const a = await B.card("M3 ก"); const b = await B.card("M3 ข"); const path = `/boards/${B.id}/cards/bulk`; const col = async () => (await Promise.all([a.id, b.id].map((id) => prisma.kanbanCard.findUnique({ where: { id } })))).map((x) => `${x!.columnId}/${x!.dueAt?.toISOString()}/${x!.status}`).join();
+    await P.kanbanCard.update({ where: { id: b.id }, data: { startAt: new Date("2026-12-20T00:00:00.000Z") } }); let snap = await col();
+    const d = await rest("POST", path, kEdit, { cardIds: [a.id, b.id], toColumnId: B.doing.id, dueAt: "2026-12-01T00:00:00.000Z" });
+    chk("NK2A-F.M3", "ใบหนึ่งวันเริ่มหลังกำหนดส่งใหม่ = 422 ทั้งคำสั่ง · ไม่มีใบไหนย้ายคอลัมน์", d.status === 422 && /วันเริ่ม/.test(d.msg ?? "") && (await col()) === snap, why(d));
+    await P.kanbanCardAssignee.create({ data: { tenantId: tid, cardId: b.id, userId: "nk2a-ex-staff" } }); const ex = await rest("POST", path, kEdit, { cardIds: [a.id, b.id], toColumnId: B.doing.id, addAssigneeUserIds: [uid.ed] }); const exSame = (await col()) === snap && (await P.kanbanCardAssignee.count({ where: { cardId: a.id } })) === 0;
+    const exOk = await rest("POST", path, kEdit, { cardIds: [b.id], addAssigneeUserIds: [uid.ed], removeAssigneeUserIds: ["nk2a-ex-staff"] });
+    chk("NK2A-F.M3c", "การ์ดมีผู้รับผิดชอบที่ไม่ใช่พนักงานแล้ว = 409 ทั้งคำสั่ง ไม่ย้าย · เอาชื่อนั้นออกในคำสั่งเดียวกัน = ผ่าน", ex.status === 409 && exSame && exOk.status === 200 && exOk.data.updated === 1, { ex: why(ex), exSame, exOk });
+    await P.kanbanCard.update({ where: { id: b.id }, data: { status: "ARCHIVED" } }); snap = await col(); const ar = await rest("POST", path, kEdit, { cardIds: [a.id, b.id], toColumnId: B.doing.id });
+    chk("NK2A-F.M3d", "ย้ายชุดที่มีใบในคลัง = 409 ทั้งคำสั่ง · ไม่มีใบไหนย้าย", ar.status === 409 && (await col()) === snap, why(ar));
+    const logs = () => P.kanbanActivity.count({ where: { cardId: b.id, type: "CARD_ARCHIVED" } }); const n0 = await logs(); const arc = await rest("POST", `${path}-archive`, kEdit, { cardIds: [a.id, b.id], confirm: true, reason: "ทดสอบเก็บ" });
+    chk("NK2A-F.O1", "เก็บหลายใบ: ใบที่อยู่ในคลังแล้วอยู่ใน skipped · ไม่เขียนประวัติซ้ำ", arc.status === 200 && arc.data.updated === 1 && arc.data.skipped.length === 1 && arc.data.skipped[0].id === b.id && (await logs()) === n0, arc);
+
+    const dead = await P.kanbanColumn.create({ data: { tenantId: tid, systemId: SYS, boardId: B.id, name: "คอลัมน์เก็บแล้ว", position: "a9", status: "ARCHIVED" } }); const t = await B.tpl("M4", 60);
+    const m4 = await rest("POST", `/card-templates/${t.id}/cards`, kEdit, { columnId: dead.id }); const m4none = await rest("POST", `/card-templates/${t.id}/cards`, kEdit, { columnId: "nk2a-none" });
+    chk("NK2A-F.M4", "สร้างจากเทมเพลตลงคอลัมน์ที่เก็บแล้ว = 404 · ไม่มีการ์ดเกิด", m4.status === 404 && m4none.status === 404 && (await prisma.kanbanCard.count({ where: { columnId: dead.id } })) === 0, { m4: why(m4), m4none: why(m4none) });
+
+    const u = await B.card("O2"); const da = await rest("DELETE", `/cards/${u.id}`, kEdit, { confirm: true, reason: "ทดสอบเก็บ" }); const o2 = await rest("POST", "/undo", kUpd, { token: da.data?.undoToken }); const still = (await prisma.kanbanCard.findUnique({ where: { id: u.id } }))!.status; const o2ok = await rest("POST", "/undo", kEdit, { token: da.data?.undoToken });
+    chk("NK2A-F.O2", "คีย์ที่ไม่มี card.delete เลิกทำการเก็บไม่ได้ = 403 · token ยังไม่ถูกใช้ (คีย์ที่มีสิทธิ์ใช้ต่อได้)", o2.status === 403 && o2.code === "scope_missing" && still === "ARCHIVED" && o2ok.status === 200, { o2: why(o2), still, o2ok: why(o2ok) });
+  }
+
+  // M7 — ของบอร์ดที่มองไม่เห็น กับ id ที่ไม่มีจริง ต้องได้คำตอบเดียวกันทุกตัวอักษร
+  {
+    const xr = await X.rule("M7", "CARD_BUTTON", [{ type: "archive", params: {} }]); const xt = await X.tpl("M7", 9); const xv = await X.view("M7", "BOARD", null, 9); const xc = await X.card("M7"); const bt = await B.tpl("M7", 61); const NONE = "nk2a-no-such-id"; const rs = { reason: "ทดสอบ M7" };
+    const cases: [string, string, (id: string) => Any, ((id: string) => Record<string, string>)?][] = [
+      ["automation.buttons.run", xr.id, () => ({ cardId: xc.id })], ["automation.rules.update", xr.id, () => ({ name: "x" })], ["automation.rules.delete", xr.id, () => rs], ["automation.runs.list", X.id, () => ({})],
+      ["boards.watch", X.id, () => ({})], ["boards.unwatch", X.id, () => ({})], ["columns.watch", X.todo.id, () => ({})], ["columns.unwatch", X.todo.id, () => ({})], ["boards.saveAsTemplate", X.id, () => ({ name: `${TAG} M7` })],
+      ["templates.cards.update", xt.id, () => ({ name: "x" })], ["templates.cards.delete", xt.id, () => ({})], ["templates.cards.reorder", X.id, () => ({ templateIds: [xt.id] })], ["cards.createFromTemplate", X.todo.id, (id) => ({ columnId: id }), () => ({ id: bt.id })],
+      ["fields.reorder", X.id, () => ({ fieldIds: ["f"] })], ["views.update", xv.id, () => ({ name: "x" })], ["views.reorder", X.id, () => ({ viewIds: [xv.id] })], ["cards.bulk", X.id, () => ({ cardIds: [xc.id], dueAt: null })], ["cards.bulkArchive", X.id, () => ({ cardIds: [xc.id], ...rs })],
+    ];
+    const diff: Any[] = [];
+    for (const [op, hidden, input, params] of cases) { const p = params ?? ((id: string) => ({ id })); const h = why(await as(adm, op, p(hidden), input(hidden))); const n = why(await as(adm, op, p(NONE), input(NONE))); if (h.status !== 404 || JSON.stringify(h) !== JSON.stringify(n)) diff.push({ op, h, n }); }
+    chk("NK2A-F.M7", `บอร์ดลับ = id ที่ไม่มีจริง ทุกตัวอักษร (${cases.length} op)`, diff.length === 0, diff);
+  }
+
   // ═══ กันซ้ำ + audit (ของกลาง — ยืนยันว่า op ใหม่เดินทางเดียวกัน) ═══
   const idem = `nk2a-idem-${Date.now()}`; const t = await B.tpl("กันซ้ำ", 9);
   const i1 = await rest("POST", `/card-templates/${t.id}/cards`, kEdit, { columnId: B.todo.id, title: "กันซ้ำ" }, idem); const i2 = await rest("POST", `/card-templates/${t.id}/cards`, kEdit, { columnId: B.todo.id, title: "กันซ้ำ" }, idem);
@@ -397,7 +520,8 @@ try {
   await step("tpl", () => prisma.kanbanBoardTemplate.deleteMany({ where: { tenantId: tid, name: { startsWith: TAG } } }));
   await step("inbox", () => P.kanbanInboxItem.deleteMany({ where: { id: { in: inboxIds } } }));
   await step("board", async () => { await prisma.kanbanCard.deleteMany({ where: { boardId: { in: boardIds } } }); await prisma.kanbanColumn.deleteMany({ where: { boardId: { in: boardIds } } }); await prisma.kanbanBoard.deleteMany({ where: { id: { in: boardIds } } }); });
-  await step("key", async () => { await prisma.apiKey.deleteMany({ where: { id: { in: keyIds } } }); await prisma.apiIdempotency.deleteMany({ where: { idemKey: { startsWith: "nk2a-" } } }); await prisma.$executeRawUnsafe(`DELETE FROM "ChatRateBucket" WHERE key LIKE 'kb:api:%'`); });
+  await step("audit", async () => { await prisma.auditLog.deleteMany({ where: { createdAt: { gte: START }, action: { startsWith: "kanban.api." }, OR: [{ actorId: { in: keyIds } }, { tenantId: tid, after: { path: ["requestId"], equals: "qc-nk2a" } }] } }); });
+  await step("key", async () => { await prisma.apiKey.deleteMany({ where: { id: { in: keyIds } } }); await prisma.apiIdempotency.deleteMany({ where: { idemKey: { startsWith: "nk2a-" } } }); await dropBuckets(); });
   if (otherTid) await step("tenant", async () => { await P.appSystem.deleteMany({ where: { tenantId: otherTid } }); await prisma.tenant.delete({ where: { id: otherTid } }); });
   const left = tid ? await prisma.kanbanBoard.count({ where: { tenantId: tid, name: { startsWith: TAG } } }) : 0;
   chk("NK2A-CLEAN", "ไม่เหลือบอร์ดทดสอบในร้าน QC", left === 0, String(left), "MAJOR");
