@@ -1964,6 +1964,8 @@ async function changeImpl(ctx: unknown, input: unknown, opts?: BookingOpts): Pro
   const db = unitDb(g);
   const b = await readBooking(db, g, v.bookingId);
   if (!b) return NF();
+  // TRIPS S1.2a2a ▸ การจองที่มีก้อนผู้ให้บริการ (= มีคำขอ) แก้/เลื่อนไม่ได้ทุกสถานะ: snapshot ใหม่ไม่มีก้อนทุน ⇒ ทุนหายเงียบ และผู้ให้บริการไม่รู้จำนวน/วันใหม่ · ก่อนกันซ้ำ/สถานะ (แถวที่อ่านแล้ว +0) ◂
+  if (isRec(b.policySnapshot) && b.policySnapshot.supplier !== undefined) return sellFail("STATE_CONFLICT", { reason: "SUPPLIER_CHANGE_NOT_READY" });
   // TRIPS A1.5a3 ▸ การจองเอเจนซี่แก้/เลื่อนผ่านทางนี้ไม่ได้ (คิดราคาแบบการจองตรง) ◂
   if ((await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripBooking" WHERE "id" = ${b.id} AND "tenantId" = ${g.tenantId} AND ("agentAccountId" IS NOT NULL OR "collectMode" = 'AGENT')`).length) return sellFail("FORBIDDEN", { reason: "AGENCY_NOT_ENABLED" });
   // TRIPS A1.8a ▸ การจองผ่านลิงก์เลื่อน/เปลี่ยนจำนวนไม่ได้ (L3 · OQ153 — คิดราคาใหม่จะทิ้งคอมฯ/ส่วนลด) · ย้ายรอบตอนร้านยกเลิกรอบไม่กัน ◂
