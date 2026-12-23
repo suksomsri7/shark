@@ -271,7 +271,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/email" \
 
 #### `boards.export.csv`
 
-**GET /boards/{id}/export** - Every card of a board that matches the filters as a CSV file (Thai headers, UTF-8 with BOM), identical to the Export CSV button of the Table view. Send Accept: text/csv to get the file itself; otherwise the answer is { filename, csv }. Contains the names of the people responsible. · scope: `kanban.board.read` · read · `Accept: text/csv` supported
+**GET /boards/{id}/export** - Every card of a board that matches the filters as a CSV file (Thai headers, UTF-8 with BOM), identical to the Export CSV button of the Table view. Send Accept: text/csv to get the file itself; otherwise the answer is { filename, csv }. There is no row limit, so use the filters on very large boards. Contains the names of the people responsible. · scope: `kanban.board.read` · read · `Accept: text/csv` supported
 
 Path parameters: `id` (required).
 
@@ -562,7 +562,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/my-tasks" \
 | `q` | string | no | Free text on the card title. · max length 200 |
 | `column` | string | no | Column id. · max length 40 |
 | `group` | enum("board", "assignee", "due") | no | Adds `groups` with the card ids of each group, across all pages. |
-| `sort` | enum("due", "created", "updated", "position") | no | Default position (board order, then column, then card). |
+| `sort` | enum("due", "created", "updated", "position") | no | Default position (board order, then column, then card). created currently sorts by last update, as in the app. |
 | `page` | integer | no | Page number. Default 1. · min 1 |
 | `pageSize` | integer | no | Rows per page. Default 50. · min 1 · max 200 |
 
@@ -597,7 +597,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/reports/aging" \
 
 #### `reports.export.csv`
 
-**GET /reports/export** - One report as a CSV file (Thai headers, UTF-8 with BOM), identical to the Export CSV button of the Reports page. Send Accept: text/csv to get the file itself; otherwise the answer is { filename, csv }. Contains staff names. · scope: `kanban.report.view` · read · `Accept: text/csv` supported
+**GET /reports/export** - One report as a CSV file (Thai headers, UTF-8 with BOM), identical to the Export CSV button of the Reports page. Send Accept: text/csv to get the file itself; otherwise the answer is { filename, csv }. kind=overdue holds at most 500 cards, oldest overdue first. Contains staff names. · scope: `kanban.report.view` · read · `Accept: text/csv` supported
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1975,7 +1975,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/settings/api-keys" \
 
 #### `settings.integrations.set`
 
-**PATCH /settings/integrations** - Change the integration switches. Only the fields that are sent change. Everything is checked first: if any target board or column is refused, nothing is saved. Requires the shop owner or the kanban.automation.manage permission, and the ADMIN role on every board chosen as a target. · scope: `kanban.automation.manage` · write
+**PATCH /settings/integrations** - Change the integration switches. Only the fields that are sent change. Everything is checked first: if any target board or column is refused, nothing is saved. Requires the shop owner or the kanban.automation.manage permission, and the ADMIN role on the target board of every switch that is turned on or edited, including a target that was set earlier. Turning a switch off does not need that role. Sending back what GET returned changes nothing: targets the caller cannot see are kept. · scope: `kanban.automation.manage` · write
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2063,7 +2063,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/views/123" \
 
 #### `views.system.create`
 
-**POST /views** - Save filters, sorting and grouping of the cross-board overview as a named view. scope BOARD (the whole team) is only for the shop owner in person; API keys can save private views of the user who created the key. · scope: `kanban.board.read` · write
+**POST /views** - Save filters, sorting and grouping of the cross-board overview as a named view. scope BOARD (the whole team) is only for the shop owner in person; API keys can save private views of the user who created the key. Known limit: at most 20 team views and 20 private views per person. This count is not yet kept per shop, so the limit can be reported even when this shop has fewer views. · scope: `kanban.board.read` · write
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |

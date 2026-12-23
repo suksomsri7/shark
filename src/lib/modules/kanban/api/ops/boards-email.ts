@@ -11,6 +11,7 @@ import { defineKanbanOp, type ApiOp } from "../op";
 
 const ACTION = "kanban.board.member.manage";
 const SECRETS = ["key", "address"] as const;
+const boardTarget = ({ params }: { params: Record<string, string> }) => ({ targetType: "KanbanBoard", targetId: params.id! });
 
 const boardsEmailGet = defineKanbanOp({
   id: "boards.email.get",
@@ -37,6 +38,7 @@ const boardsEmailEnable = defineKanbanOp({
   label: "เปิดที่อยู่อีเมลของบอร์ด",
   test: "NK2B-7.S1",
   replaySecrets: SECRETS,
+  auditTarget: boardTarget,
   async handler({ actor, params }) {
     const r = await ensureEmailKey(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!);
     return { boardId: params.id!, enabled: true, key: r.key, address: r.address };
@@ -55,6 +57,7 @@ const boardsEmailRotate = defineKanbanOp({
   input: z.object({ reason: z.string().min(5).describe("Why the address is being replaced. Stored in the audit log.") }).strict(),
   test: "NK2B-7.S5",
   replaySecrets: SECRETS,
+  auditTarget: boardTarget,
   async handler({ actor, params }) {
     const r = await rotateEmailKey(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!);
     return { boardId: params.id!, enabled: true, key: r.key, address: r.address };

@@ -30,7 +30,9 @@ export async function hideNotFound<T>(messageTh: string, run: () => Promise<T>):
 }
 
 /**
- * ผู้เรียกที่เป็น "คนที่รู้ตัวตน" ล้วน ๆ (K2b) — ใช้กับสิ่งที่คีย์ API ทำแทนไม่ได้ไม่ว่าจะติ๊กสิทธิ์อะไรไว้
+ * ผู้เรียกที่ไม่ใช่คีย์ และรู้ว่าเป็นคนไหน (K2b)
+ * 🔴 ไม่แยก "คนกดเอง" กับ "agent ในนามคน" (`lib/ai/kanban-ops.ts` assistantActor ก็เป็น kind `user`) — ต้องปิดที่ K3 ก่อนประกาศ tool
+ * — ใช้กับสิ่งที่คีย์ API ทำแทนไม่ได้ไม่ว่าจะติ๊กสิทธิ์อะไรไว้
  * ผ่านเฉพาะ kind `user` + มี `userId` + ไม่พ่วง `keyId` · REST สร้างผู้เรียกจาก `kanbanApiKeyActor` ทางเดียว (kind `apikey` เสมอ) จึงถูกปฏิเสธทุกคำขอ
  */
 export function requirePerson(actor: ApiActor, code: "person_required" | "human_confirmation_required", th: string, en: string): string {

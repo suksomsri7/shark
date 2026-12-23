@@ -34,7 +34,7 @@ const overview = defineKanbanOp({
       q: z.string().max(200).optional().describe("Free text on the card title."),
       column: z.string().max(40).optional().describe("Column id."),
       group: z.enum(["board", "assignee", "due"]).optional().describe("Adds `groups` with the card ids of each group, across all pages."),
-      sort: z.enum(["due", "created", "updated", "position"]).optional().describe("Default position (board order, then column, then card)."),
+      sort: z.enum(["due", "created", "updated", "position"]).optional().describe("Default position (board order, then column, then card). created currently sorts by last update, as in the app."),
       page: z.coerce.number().int().min(1).optional().describe("Page number. Default 1."),
       pageSize: z.coerce.number().int().min(1).max(200).optional().describe("Rows per page. Default 50."),
     })

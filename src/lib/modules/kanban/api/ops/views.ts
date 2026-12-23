@@ -151,7 +151,7 @@ const viewsSystemCreate = defineKanbanOp({
   path: "/views",
   kind: "write",
   action: "kanban.board.read",
-  summary: "Save filters, sorting and grouping of the cross-board overview as a named view. scope BOARD (the whole team) is only for the shop owner in person; API keys can save private views of the user who created the key.",
+  summary: "Save filters, sorting and grouping of the cross-board overview as a named view. scope BOARD (the whole team) is only for the shop owner in person; API keys can save private views of the user who created the key. Known limit: at most 20 team views and 20 private views per person. This count is not yet kept per shop, so the limit can be reported even when this shop has fewer views.",
   label: "บันทึกมุมมองของหน้าภาพรวม",
   input: z
     .object({

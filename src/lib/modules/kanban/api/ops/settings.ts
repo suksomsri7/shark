@@ -63,12 +63,14 @@ const settingsNotifySet = defineKanbanOp({
 
 type Target = { enabled?: boolean; boardId?: string | null; columnId?: string | null };
 
+/** บอร์ดที่ผู้เรียกมองเห็น (รวมที่เก็บเข้าคลัง) */
+const visibleBoardIds = async (actor: ApiActor): Promise<Set<string>> => new Set((await listBoardsFor(kanbanCtxOf(actor), kanbanActorOf(actor), true)).map((b) => b.id));
+
 /** ผลที่คืน: ค่าสวิตช์ + บอร์ดที่ผู้เรียกตั้งเป็นปลายทางได้ · ปลายทางที่ผู้เรียกมองไม่เห็น = null + ชื่อสวิตช์ใน `hiddenTargets` */
 async function integrationsView(actor: ApiActor, raw: KanbanIntegrations) {
   const ctx = kanbanCtxOf(actor);
   const self = kanbanActorOf(actor);
-  const [visible, targets] = await Promise.all([listBoardsFor(ctx, self, true), listTaskTargetBoards(ctx, self, "ADMIN")]);
-  const ids = new Set(visible.map((b) => b.id));
+  const [ids, targets] = await Promise.all([visibleBoardIds(actor), listTaskTargetBoards(ctx, self, "ADMIN")]);
   const hiddenTargets: IntegrationKey[] = [];
   const integrations: KanbanIntegrations = { ...raw };
   for (const k of INTEGRATION_KEYS) {
@@ -95,7 +97,7 @@ const settingsIntegrationsGet = defineKanbanOp({
 });
 
 const enabled = z.boolean().optional();
-const boardId = z.string().min(1).max(40).nullable().optional().describe("Target board. The caller must have the ADMIN role on it. null clears it.");
+const boardId = z.string().min(1).max(40).nullable().optional().describe("Target board. The caller must have the ADMIN role on it. null clears it, except for a switch listed in hiddenTargets: there null keeps the current target.");
 const columnId = z.string().min(1).max(40).nullable().optional().describe("Target column on that board; send it together with boardId. Changing boardId without columnId clears the column (cards then go to the first column).");
 const withColumn = { enabled, boardId, columnId };
 const COLUMN_NEEDS_BOARD = { message: "Send boardId together with columnId.", path: ["columnId"] };
@@ -121,24 +123,47 @@ const settingsIntegrationsSet = defineKanbanOp({
   path: "/settings/integrations",
   kind: "write",
   action: "kanban.automation.manage",
-  summary: "Change the integration switches. Only the fields that are sent change. Everything is checked first: if any target board or column is refused, nothing is saved. Requires the shop owner or the kanban.automation.manage permission, and the ADMIN role on every board chosen as a target.",
+  summary: "Change the integration switches. Only the fields that are sent change. Everything is checked first: if any target board or column is refused, nothing is saved. Requires the shop owner or the kanban.automation.manage permission, and the ADMIN role on the target board of every switch that is turned on or edited, including a target that was set earlier. Turning a switch off does not need that role. Sending back what GET returned changes nothing: targets the caller cannot see are kept.",
   label: "ตั้งการเชื่อมต่อของบอร์ดงาน",
   input: integrationsInput,
   test: "NK2B-9.S1",
+  // ค่าที่เปลี่ยนไม่มีประวัติที่อื่น ⇒ จดชื่อสวิตช์ + ที่เปิด/ปิด (ไม่จดยอดเงิน)
+  auditExtra: ({ input }) => {
+    const sent = Object.entries(input as Record<string, Target>);
+    return { switches: sent.map(([k]) => k), enabled: Object.fromEntries(sent.filter(([, t]) => t.enabled !== undefined).map(([k, t]) => [k, t.enabled])) };
+  },
   async handler({ actor, input }) {
     const ctx = kanbanCtxOf(actor);
-    const patch: IntegrationsPatch = { ...input };
-    const boards = new Set<string>();
+    const current = await getIntegrations(actor.tenantId, actor.systemId);
+    const visible = await visibleBoardIds(actor);
+    const patch: Partial<Record<IntegrationKey, Target>> = {};
+    const mustAdmin = new Set<string>();
     for (const k of INTEGRATION_KEYS) {
-      const t: Target | undefined = input[k];
-      if (t?.boardId) boards.add(t.boardId);
+      const sent: Target | undefined = input[k];
+      if (!sent) continue;
+      const was: Target = current[k];
+      const next: Target = { ...sent };
+      // W2: ผู้เรียกอ่านปลายทางที่มองไม่เห็นได้เป็น null ⇒ null ที่ส่งกลับมา = "ไม่ได้แตะ" ไม่ใช่คำสั่งล้าง
+      if (was.boardId && !visible.has(was.boardId) && !next.boardId) {
+        delete next.boardId;
+        delete next.columnId;
+      }
+      // เปลี่ยนบอร์ดโดยไม่บอกคอลัมน์: service merge ทีละช่อง ⇒ คอลัมน์ของบอร์ดเก่าจะค้างอยู่กับบอร์ดใหม่
+      if ("columnId" in was && next.boardId !== undefined && next.columnId === undefined) next.columnId = null;
+      // W1: ผลสุดท้ายยังชี้ไปบอร์ดเดิม ⇒ ต้องเป็นผู้ดูแลบอร์ดนั้นเหมือนเลือกเอง · ยกเว้นปิดสวิตช์ (เท่าเว็บ) และค่าที่เท่าเดิมทุกช่อง
+      const target = next.boardId === undefined ? was.boardId : next.boardId;
+      const edits = Object.entries(next).some(([f, v]) => v !== undefined && v !== (was as Record<string, unknown>)[f] && !(f === "enabled" && v === false));
+      if (target && (next.boardId || edits)) mustAdmin.add(target);
+      // เปิดสวิตช์: ส่งบอร์ด/คอลัมน์เดิมไปด้วยแบบปุ่มเว็บ ⇒ service ตรวจซ้ำว่าทั้งคู่ยังใช้งานอยู่
+      if (target && next.enabled && !was.enabled && next.boardId === undefined) {
+        next.boardId = target;
+        if ("columnId" in was && next.columnId === undefined) next.columnId = was.columnId;
+      }
+      patch[k] = next;
     }
     // service เดิมบอก "ต้องเป็นผู้ดูแลบอร์ด" กับบอร์ดที่ผู้เรียกมองไม่เห็น (= ยืนยันว่ามีบอร์ดนั้น) ⇒ ตรวจบทบาทที่นี่ก่อน: มองไม่เห็น/ร้านอื่น/ไม่มี = 404 เดียวกัน
-    for (const id of boards) await hideNotFound("ไม่พบบอร์ดปลายทาง", () => assertBoardRole(ctx, id, "ADMIN"));
-    // เปลี่ยนบอร์ดโดยไม่บอกคอลัมน์: service merge ทีละช่อง ⇒ คอลัมน์ของบอร์ดเก่าจะค้างอยู่กับบอร์ดใหม่
-    if (input.openTaskFromChat?.boardId !== undefined && input.openTaskFromChat.columnId === undefined) patch.openTaskFromChat = { ...input.openTaskFromChat, columnId: null };
-    if (input.cardFromForm?.boardId !== undefined && input.cardFromForm.columnId === undefined) patch.cardFromForm = { ...input.cardFromForm, columnId: null };
-    return integrationsView(actor, await setIntegrations(ctx, kanbanActorOf(actor), patch));
+    for (const id of mustAdmin) await hideNotFound("ไม่พบบอร์ดปลายทาง", () => assertBoardRole(ctx, id, "ADMIN"));
+    return integrationsView(actor, await setIntegrations(ctx, kanbanActorOf(actor), patch as IntegrationsPatch));
   },
 });
 

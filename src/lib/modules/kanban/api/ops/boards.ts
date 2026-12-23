@@ -548,7 +548,7 @@ const boardsExportCsv = defineKanbanOp({
   // รายงานหนึ่งใบอ่านทั้งบอร์ด ไม่แบ่งหน้า ⇒ ถังเพดานเดียวกับรายงาน
   rate: "report",
   action: "kanban.board.read",
-  summary: "Every card of a board that matches the filters as a CSV file (Thai headers, UTF-8 with BOM), identical to the Export CSV button of the Table view. Send Accept: text/csv to get the file itself; otherwise the answer is { filename, csv }. Contains the names of the people responsible.",
+  summary: "Every card of a board that matches the filters as a CSV file (Thai headers, UTF-8 with BOM), identical to the Export CSV button of the Table view. Send Accept: text/csv to get the file itself; otherwise the answer is { filename, csv }. There is no row limit, so use the filters on very large boards. Contains the names of the people responsible.",
   label: "ส่งออกการ์ดของบอร์ดเป็น CSV",
   input: z.object(boardFiltersInput).strict(),
   test: "NK2B-1.S1",

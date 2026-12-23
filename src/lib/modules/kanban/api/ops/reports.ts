@@ -99,7 +99,7 @@ const reportsExportCsv = defineKanbanOp({
   kind: "read",
   rate: "report",
   action: "kanban.report.view",
-  summary: "One report as a CSV file (Thai headers, UTF-8 with BOM), identical to the Export CSV button of the Reports page. Send Accept: text/csv to get the file itself; otherwise the answer is { filename, csv }. Contains staff names.",
+  summary: "One report as a CSV file (Thai headers, UTF-8 with BOM), identical to the Export CSV button of the Reports page. Send Accept: text/csv to get the file itself; otherwise the answer is { filename, csv }. kind=overdue holds at most 500 cards, oldest overdue first. Contains staff names.",
   label: "ส่งออกรายงานเป็น CSV",
   input: reportBaseInput.extend({ kind: z.enum(["overdue", "workload", "throughput", "aging"]).describe("Which report.") }).strict(),
   test: "NK2B-2.S1",
