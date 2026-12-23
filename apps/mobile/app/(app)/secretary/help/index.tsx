@@ -7,6 +7,7 @@
 //     POST secretary/support/cases { subject = บรรทัดแรก, body = ทั้งข้อความ, files?, roomId?, category? } ⇒ ได้เลขเคส ⇒ เปิดห้องของเคส
 //     `?roomId=` (เมนู ⋯ "แจ้งปัญหาเรื่องงานนี้" ของห้องงาน) ⇒ เปิดแผ่นเอง + การ์ด "แนบห้องงาน" (ถอดได้) + หมวด secretary_wrong · `?new=1` ⇒ เปิดแผ่นเอง
 // ข้อความผ่าน i18n (help.*) · สีจากธีม
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -50,7 +51,8 @@ export default function SecretaryHelpScreen() {
   const t = useT();
   const router = useRouter();
   const params = useLocalSearchParams<{ roomId?: string; new?: string }>();
-  const fromRoom = typeof params.roomId === "string" && ROOM_ID_RE.test(params.roomId) ? params.roomId : null;
+  const ownAi = useOwnAi();
+  const fromRoom = ownAi && typeof params.roomId === "string" && ROOM_ID_RE.test(params.roomId) ? params.roomId : null;
 
   const [items, setItems] = useState<HelpCaseRow[] | null>(null);
   const [offline, setOffline] = useState(false);

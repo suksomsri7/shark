@@ -3,6 +3,7 @@
 //   (เลือกเอง = แถววัน 14 วัน + ปุ่มชั่วโมง/นาที ± · ไม่ใช้ native date picker) · ตั้งค่าเพิ่ม: ทำซ้ำ · ผูกกับ · เตือนล่วงหน้า (+ ถึง ของนัดหมาย)
 //   บันทึก = POST calendar/items (เพิ่ม) / PATCH items/[id] (แก้ · CAL2.7) · **ไม่มี "แจ้งใคร"** (มติ M3)
 //   Host (CalSheetHost) ครอบ Stack ของโซนเลขา — useCalSheet(): openAdd / openEdit / openPlus · นอก Host = null (ปุ่ม + กลับไป /secretary/new ตามเดิม)
+import { getOwnAi } from "@/src/lib/own-ai-core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
@@ -42,7 +43,14 @@ export function CalSheetHost({ children }: { children?: ReactNode }) {
         setPlus(false);
         setOpen({ mode: "edit", item });
       },
-      openPlus: () => setPlus(true),
+      // ใบ H3: AI ของเราปิด = ไม่มี "สั่งงานเลขา" ⇒ ปุ่ม + ไปแผ่นเพิ่มเตือน/นัดตรง
+      openPlus: () => {
+        if (getOwnAi()) setPlus(true);
+        else {
+          setPlus(false);
+          setOpen({ mode: "add" });
+        }
+      },
     }),
     [],
   );
@@ -77,6 +85,7 @@ function PlusSheet({ visible, onClose, onCal }: { visible: boolean; onClose: () 
   return (
     <Sheet testID="cal-plus" visible={visible} onClose={onClose} top={560}>
       <Text style={[styles.h2, { color: c.text }]}>{t("cal.plus.title")}</Text>
+      {getOwnAi() ? (
       <Row
         testID="cal-plus-task"
         icon="message-circle"
@@ -87,6 +96,7 @@ function PlusSheet({ visible, onClose, onCal }: { visible: boolean; onClose: () 
           router.push("/secretary/new");
         }}
       />
+      ) : null}
       <Row testID="cal-plus-cal" icon="bell" title={t("cal.plus.cal")} sub={t("cal.plus.calSub")} onPress={onCal} />
     </Sheet>
   );

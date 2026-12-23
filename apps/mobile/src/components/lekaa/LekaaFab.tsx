@@ -15,6 +15,7 @@ import { useZoneBadgeCounts, type PageContext } from "@/src/api/secretary";
 import { useAuth } from "@/src/lib/auth-context";
 import { FabButton, LEKAA_BOTTOM, LEKAA_FAB_SIZE, LEKAA_FLOATING_FAB, LEKAA_HIDE_ROUTES, LEKAA_RIGHT, LekaaCtx, routeContext, useKeyboardHeight, type HostApi, type ScreenCtx } from "./core";
 import { LekaaSheet } from "./LekaaSheet";
+import { useOwnAi } from "@/src/lib/own-ai";
 
 export { LEKAA_FAB_SIZE, LEKAA_SLOT_GAP, LekaaFabSlot, routeContext, useLekaa, useLekaaFabHidden, useLekaaFabOffset, useLekaaPageContext, useLekaaSuppress } from "./core";
 
@@ -23,6 +24,7 @@ export function LekaaFabHost({ children }: { children?: ReactNode }) {
   const pathname = usePathname();
   const params = useGlobalSearchParams();
   const { activeTenantId } = useAuth();
+  const ownAi = useOwnAi();
   const counts = useZoneBadgeCounts();
   const [visible, setVisible] = useState(false);
   const [offsets, setOffsets] = useState<Record<string, number>>({});
@@ -69,7 +71,7 @@ export function LekaaFabHost({ children }: { children?: ReactNode }) {
   );
 
   const show =
-    LEKAA_FLOATING_FAB && !!activeTenantId && !visible && suppressed === 0 && !hidden[pathname] && !(slots[pathname] > 0) && !LEKAA_HIDE_ROUTES.some((re) => re.test(pathname));
+    LEKAA_FLOATING_FAB && ownAi && !!activeTenantId && !visible && suppressed === 0 && !hidden[pathname] && !(slots[pathname] > 0) && !LEKAA_HIDE_ROUTES.some((re) => re.test(pathname));
   const minRise = LEKAA_BOTTOM + (offsets[pathname] ?? 0);
   const [hostBox, setHostBox] = useState({ w: 0, h: 0 });
 

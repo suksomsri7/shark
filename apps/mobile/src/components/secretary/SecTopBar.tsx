@@ -41,12 +41,13 @@ import { scheduleOnRN } from "react-native-worklets";
 import { Text } from "@/src/components/ui/text";
 import { Icon, IconBtn, type IconName } from "@/src/components/airy";
 import { useAuth } from "@/src/lib/auth-context";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { BIZ_SETTING_ROLES, useZoneBadgeCounts } from "@/src/api/secretary";
 import { useT, type I18nKey } from "@/src/i18n";
 import { F, bgImage, linear, shadow, useTheme, type ZoneKey } from "@/src/theme/index";
 import { size, type as T } from "@/src/theme/tokens";
 import { useBusinessSwitcher } from "./BusinessSwitcherSheet";
-import { CAL_KEY, TEAM_KEY, activeTileKey, loadNavSystems, saveNavOrder, setLiveOrder, useNavTiles } from "./navSystems";
+import { APPROVALS_KEY, CAL_KEY, SETTINGS_KEY, TEAM_KEY, type NavTile, activeTileKey, loadNavSystems, saveNavOrder, setLiveOrder, useNavTiles } from "./navSystems";
 import { SysStrip } from "./SysStrip";
 /** 12 ธ.ค. (เจ้าของสั่ง): ปุ่ม ? (ช่วยเหลือ) ยังไม่เปิดให้บริการ — ซ่อนจากแถบบน · เปิดคืน = true */
 const SHOW_HELP = false;
@@ -104,7 +105,9 @@ export function SecTopBar(props: SecTopBarProps) {
   const rail = useContext(RailCtx);
   const { tenants, activeTenantId } = useAuth();
   const canSystems = BIZ_SETTING_ROLES.includes(tenants.find((x) => x.tenantId === activeTenantId)?.role ?? ""); // ⊞ เปิด/ปิดระบบ = เจ้าของ/ผู้จัดการ
-  const inSettings = usePathname().startsWith("/secretary/settings");
+  const pathname = usePathname();
+  const inSettings = pathname.startsWith("/secretary/settings");
+  const ownAi = useOwnAi();
   const t = useT();
   const router = useRouter();
   const switcher = useBusinessSwitcher();
@@ -112,10 +115,20 @@ export function SecTopBar(props: SecTopBarProps) {
   const shared = useZoneBadgeCounts(); // R-S2.1e: store กลาง (โหลดที่ layout ของโซน) ไม่ยิงต่อ mount
   const counts = badges ?? shared;
   const plus = !showPlus ? null : onPlus ? { path: "", label: plusLabel ?? PLUS[zone]?.label ?? "sec.top.new" } : PLUS[zone];
-  const { tiles, key: navK } = useNavTiles(counts);
+  const { tiles: baseTiles, key: navK } = useNavTiles(counts);
+  // ใบ H3 (AI ของเราปิด): โทรศัพท์ = แถบเลื่อนมี ⚙ ตั้งค่าเป็นช่องท้ายสุด (แท็บเล็ตมี ⚙ ท้ายรางเดิมอยู่แล้ว) · เปิด = แถบเดิมทุกอย่าง
+  const settingsTile = useMemo<NavTile>(
+    () => ({ pinned: true, key: SETTINGS_KEY, label: t("sec.title.settings"), icon: "settings", fg: c.tab.fg, bg: c.surface, badge: 0, href: "/secretary/settings", code: "SETTINGS" }),
+    [t, c],
+  );
+  const tiles = useMemo(() => (ownAi || rail ? baseTiles : [...baseTiles, settingsTile]), [ownAi, rail, baseTiles, settingsTile]);
   const openSystem = useOpenSystem();
   const activeKey = helpOn
     ? null
+    : !ownAi && inSettings
+      ? SETTINGS_KEY
+      : !ownAi && pathname.startsWith("/secretary/inbox")
+        ? APPROVALS_KEY
     : zone === "systems"
       ? activeTileKey(tiles, activePath)
       : zone === "customers"
@@ -130,7 +143,7 @@ export function SecTopBar(props: SecTopBarProps) {
   //   (จอที่ไม่มีแถบบน เช่น ห้องแชทเต็มจอ ใช้ค่าล่าสุดต่อ) · โซนเลขา/ตั้งค่า (activeKey = null) = ธีมหลัก
   const focused = useIsFocused();
   useEffect(() => {
-    if (focused) setThemeScope(activeKey);
+    if (focused) setThemeScope(activeKey === APPROVALS_KEY || activeKey === SETTINGS_KEY ? null : activeKey);
   }, [focused, activeKey]);
   // รางซ้าย: แต่ละจอมีรางของตัวเอง ⇒ จำตำแหน่งเลื่อนร่วมกัน เปลี่ยนหน้าแล้วรางไม่เด้งกลับบนสุด
   const railRef = useRef<ScrollView>(null);
@@ -151,7 +164,7 @@ export function SecTopBar(props: SecTopBarProps) {
   const drag = switcher.drag;
   // ── จัดลำดับบนแถบ (12 ธ.ค. แบบ A) ──
   const [editing, setEditing] = useState(false);
-  const canEdit = !!drag && !inPanel;
+  const canEdit = !!drag && !inPanel && ownAi; // ใบ H3: เมนูใหม่ปักหน้า 4 ช่อง — ยังไม่เปิดลากจัดลำดับ
   const liveRef = useRef<string[] | null>(null);
   const editRef = useRef(false);
   const finishEdit = useCallback(() => {

@@ -15,6 +15,7 @@ import { secGet, secPut, type NavSystemRow } from "@/src/api/secretary";
 import { useAuth } from "@/src/lib/auth-context";
 import { useZoneBadgeCounts, type ZoneCounts } from "@/src/api/secretary";
 import { useT } from "@/src/i18n";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { themePalette, useTheme } from "@/src/theme/index";
 import { MONO_ID } from "@/src/theme/custom";
 import { themeForSystem, useThemeState } from "@/src/lib/custom-theme-store";
@@ -27,7 +28,7 @@ const FRONT_KEYS = [TEAM_KEY, CAL_KEY] as const;
 /** ช่องในตัวของแอป (ไม่ใช่ระบบของร้าน): ทีม ปฏิทิน หน้าหลัก */
 export const BUILTIN_KEYS: readonly string[] = [TEAM_KEY, CAL_KEY, HOME_KEY];
 /** รหัสของช่องที่เปิดจอ native (href = เส้นทางในแอป ไม่ใช่หน้าเว็บ) */
-export const NATIVE_CODES: readonly string[] = ["TEAM", "CALENDAR"];
+export const NATIVE_CODES: readonly string[] = ["TEAM", "CALENDAR", "APPROVALS", "SETTINGS"];
 /** 12 ธ.ค. (เจ้าของสั่ง): ยังไม่เปิดให้บริการ — ไม่แสดงบนแถบบนและแผ่นดึงลง (ลำดับที่บันทึกไว้ไม่ถูกแตะ) · เปิดคืน = ลบคีย์ออกจากชุดนี้
  *  ระบบ "การจัดการ (Page)" ซ่อนที่ทะเบียนเซิร์ฟเวอร์ (src/lib/systems.ts status coming_soon) · ปุ่ม ? ซ่อนที่ SecTopBar (SHOW_HELP) */
 export const HIDDEN_NAV_KEYS: ReadonlySet<string> = new Set([HOME_KEY, CAL_KEY]);
@@ -63,7 +64,10 @@ export const SYS_ICON: Record<string, IconName> = {
   LIVEABOARD: "anchor",
 };
 
-export type NavTile = { key: string; label: string; icon: IconName; fg: string; bg: string; badge: number; href: string; code: string };
+export const APPROVALS_KEY = "approvals";
+export const SETTINGS_KEY = "settings";
+/** รหัสช่องคงที่ของเมนูใหม่ (AI ของเราปิด) — เปิดเป็นจอ native */
+export type NavTile = { pinned?: boolean; key: string; label: string; icon: IconName; fg: string; bg: string; badge: number; href: string; code: string };
 
 type Entry = { items: NavSystemRow[]; order: string[] };
 type State = { cache: Record<string, Entry>; failed: Record<string, boolean>; live: string[] | null; v: number };
@@ -140,6 +144,8 @@ export function useNavTiles(zoneBadges?: Partial<ZoneCounts>): { tiles: NavTile[
   const shared = useZoneBadgeCounts();
   const teamN = (zoneBadges ?? shared).team ?? 0;
   const calN = (zoneBadges ?? shared).calendar ?? 0;
+  const apprN = (zoneBadges ?? shared).secretary ?? 0; // = badges.approvals
+  const ownAi = useOwnAi();
   const t = useT();
   const { user, activeTenantId } = useAuth();
   const key = navKey(user?.id, activeTenantId);
@@ -159,6 +165,25 @@ export function useNavTiles(zoneBadges?: Partial<ZoneCounts>): { tiles: NavTile[
       const th = themeForSystem(themes, tileKey);
       return th.id === MONO_ID ? c.tab.fg : themePalette(scheme, th).accent;
     };
+    // ใบ H3 (AI ของเราปิด): ปักหน้าสุด 4 ช่อง [รออนุมัติ · ปฏิทิน · แชทลูกค้า (ถ้าร้านเปิด) · ทีม] → ระบบของร้าน (ลำดับเดิม) · ช่องในตัวเดิม (ทีม/ปฏิทิน/หน้าหลัก) ไม่อยู่ในลำดับอีก
+    if (!ownAi) {
+      const mk = (key: string, label: string, icon: IconName, code: string, badge: number, href: string): NavTile => ({
+        pinned: true, key, label, icon, fg: fgOf(key), bg: (c.navSys as Record<string, { fg: string; bg: string }>)[code]?.bg ?? c.navSys.other.bg, badge, href, code,
+      });
+      const chat = items.find((x) => x.code === "CHAT");
+      tiles.push(mk(APPROVALS_KEY, t("ownai.nav.approvals"), "check-circle", "APPROVALS", apprN, "/secretary/inbox"));
+      tiles.push(mk(CAL_KEY, t("cal.zone"), "calendar", "CALENDAR", calN, "/secretary/calendar"));
+      if (chat) tiles.push({ pinned: true, key: chat.key, label: chat.label, icon: SYS_ICON.CHAT ?? "message-square", fg: fgOf(chat.key), bg: (c.navSys as Record<string, { fg: string; bg: string }>)[chat.code]?.bg ?? c.navSys.other.bg, badge: chat.badge, href: chat.href, code: chat.code });
+      tiles.push(mk(TEAM_KEY, t("sec.zone.team"), "users", "TEAM", teamN, "/secretary/staff"));
+      for (const k of order) {
+        if (BUILTIN_KEYS.includes(k) || k === chat?.key) continue;
+        const x = byKey.get(k);
+        if (!x) continue;
+        const look = (c.navSys as Record<string, { fg: string; bg: string }>)[x.code] ?? c.navSys.other;
+        tiles.push({ key: x.key, label: x.label, icon: SYS_ICON[x.code] ?? "package", fg: fgOf(x.key), bg: look.bg, badge: x.badge, href: x.href, code: x.code });
+      }
+      return { tiles, loaded: !!entry, failed, order, key };
+    }
     for (const k of order) {
       if (HIDDEN_NAV_KEYS.has(k)) continue;
       if (k === HOME_KEY) {
@@ -182,7 +207,7 @@ export function useNavTiles(zoneBadges?: Partial<ZoneCounts>): { tiles: NavTile[
       tiles.push({ key: x.key, label: x.label, icon: SYS_ICON[x.code] ?? "package", fg: fgOf(x.key), bg: look.bg, badge: x.badge, href: x.href, code: x.code });
     }
     return { tiles, loaded: !!entry, failed, order, key };
-  }, [entry, s.live, failed, c, scheme, themes, t, key, teamN, calN]);
+  }, [entry, s.live, failed, c, scheme, themes, t, key, teamN, calN, apprN, ownAi]);
 }
 
 /** ช่องที่ "เปิดอยู่" ตามพาธเว็บในหน้าระบบ — href ที่ยาวที่สุดที่เป็นต้นพาธ (/app เปล่า = หน้าหลักเท่านั้น) */

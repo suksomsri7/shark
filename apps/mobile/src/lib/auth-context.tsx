@@ -13,6 +13,7 @@ import {
 } from "@/src/lib/session";
 import { currentPushToken, resetPushRegistration } from "@/src/lib/push-register";
 import { clearSignedUp, dropHeldCode, markSignedUp } from "@/src/lib/post-signup";
+import { setOwnAi } from "@/src/lib/own-ai";
 
 // ธีมกิจการต่อ membership — ตรงกับ `branding` ที่ /api/mobile/me ส่งมา (null เมื่อร้านไม่ได้เปิด applyMobile)
 export type Branding = {
@@ -42,7 +43,7 @@ export type TenantRow = {
 // phone: null = บัญชีเดิมยังไม่ผูกเบอร์ → ยามพาไป /phone (R8 · S2.12) · ไม่มีฟิลด์ = ไม่บังคับ
 // email: null = บัญชีที่สมัครด้วยเบอร์ (อีเมล placeholder · R-S1.19a) · pendingEmail = อีเมลที่ยังไม่ยืนยัน
 // appleLinked: true = อีเมลซ่อนของ Apple (S1.14b) · null/ไม่มีฟิลด์ = ไม่ทราบ (ไม่ใช่ false)
-type Me = { user: { id: string; email: string | null; name: string | null; phone?: string | null; pendingEmail?: string | null; appleLinked?: boolean | null }; memberships: TenantRow[] };
+type Me = { features?: { ownAi?: boolean } | null; user: { id: string; email: string | null; name: string | null; phone?: string | null; pendingEmail?: string | null; appleLinked?: boolean | null }; memberships: TenantRow[] };
 
 type AuthState = {
   ready: boolean; // bootstrap จาก SecureStore เสร็จหรือยัง (ก่อน ready อย่าเพิ่ง redirect)
@@ -73,6 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const me = await api<Me>("/api/mobile/me", { tenant: false });
       setUser(me.user);
       setTenants(me.memberships);
+      setOwnAi(me.features?.ownAi); // ไม่มีช่อง/false = ปิด (ใบ H3)
       return me;
     } catch (e) {
       // 28 พ.ย. (เจ้าของเจอ): token หมดอายุ (ครบ 90 วัน/ไม่ใช้ 30 วัน) → /me 401 → tenants ว่าง → Gate เคยพาเข้า /dna
@@ -80,6 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (e instanceof ApiError && e.status === 401) {
         resetPushRegistration();
         await clearSession();
+        setOwnAi(false);
         setTok(null); setUser(null); setTenants([]); setActive(null);
       }
       return null; // ออฟไลน์ — user ยัง null ⇒ Gate ไม่พาเข้า /dna (ดู app/_layout.tsx)
@@ -149,6 +152,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearSignedUp();
     dropHeldCode();
     await clearSession();
+    setOwnAi(false);
     setTok(null); setUser(null); setTenants([]); setActive(null);
   }, []);
 

@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import * as Notifications from "expo-notifications";
 import { useAuth } from "@/src/lib/auth-context";
+import { getOwnAi, useOwnAi } from "@/src/lib/own-ai";
 import { registerPush, conversationIdFromNotification } from "@/src/lib/push-register";
 // S2.6 เลขา AI ▸ แตะแจ้งเตือนของเลขา (data.link /secretary/… · /customers/<id>) → สลับกิจการตาม data.tenantId แล้วเปิดจอ · badge ไอคอนแอป ◂
 import { handleSecretaryPush, openLastSecretaryPush, syncAppBadge, type SecretaryPushDeps } from "@/src/lib/push-register";
@@ -28,6 +29,7 @@ type DrawerNav = { closeDrawer: () => void; navigate: (name: string) => void };
 function DrawerBody(props: { navigation: DrawerNav }) {
   const { navigation } = props;
   const { tenants, activeTenantId, user, switchTenant, signOut } = useAuth();
+  const ownAi = useOwnAi();
   // 22 ธ.ค.: ธีมสีผูกกับบัญชี — เข้าระบบ/เปลี่ยนบัญชีแล้วดึงธีมของบัญชีมาใช้
   useEffect(() => {
     void syncAccountThemes(user?.id);
@@ -103,12 +105,14 @@ function DrawerBody(props: { navigation: DrawerNav }) {
         >
           <Text style={styles.menuText}>ระบบงาน</Text>
         </Pressable>
-        <Pressable
-          onPress={() => navigation.navigate("sessions")}
-          style={({ pressed }) => [styles.menuItem, pressed && styles.rowPressed]}
-        >
-          <Text style={styles.menuText}>ผู้ช่วย AI</Text>
-        </Pressable>
+        {ownAi ? (
+          <Pressable
+            onPress={() => navigation.navigate("sessions")}
+            style={({ pressed }) => [styles.menuItem, pressed && styles.rowPressed]}
+          >
+            <Text style={styles.menuText}>ผู้ช่วย AI</Text>
+          </Pressable>
+        ) : null}
         {/* M3.11 — จอสมาชิกของพนักงาน (ค้น/สแกน QR → สรุป → ประทับสแตมป์) · โซน app/(app)/member */}
         <Pressable
           testID="drawer-member"
@@ -174,7 +178,7 @@ export default function AppLayout() {
       if (handleSecretaryPush(resp, secDeps.current)) return;
       const cid = conversationIdFromNotification(resp);
       if (cid) {
-        router.push(`/chat/${cid}`);
+        router.push(getOwnAi() ? `/chat/${cid}` : "/"); // ใบ H3: AI ของเราปิด = ไม่มีห้องแชท AI → หน้าแรก
         return;
       }
       // CRM C3.7 ▸ ใบแจ้งเตือนของ CRM (push ส่ง data.link = ลิงก์เว็บ) → จอ CRM ในแอป · ลิงก์ที่ไม่ใช่ CRM = ไม่ทำอะไร ◂

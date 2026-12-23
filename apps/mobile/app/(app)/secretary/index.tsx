@@ -12,6 +12,7 @@
 // MCP มือถือ (20 ธ.ค.): มีรายการรออนุมัติ (badge เลขา = รายการที่ฉันอนุมัติได้ของกิจการนี้) ⇒ การ์ด "รอคุณอนุมัติ N รายการ" บนสุด → /secretary/inbox
 //   (งานจากผู้ช่วยภายนอกไม่มีห้อง — เดิมหน้านี้ขึ้น "สั่งงานแรกได้เลย" ทั้งที่มีงานรอ)
 // ข้อความทั้งหมดผ่าน i18n · สเกล R-UI1: ระยะแนวตั้ง = แบบ × 0.73 (F.v) · ตัวอักษรตาม tokens.type
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -55,7 +56,13 @@ const FILTER_OF: Record<RoomStatus, RoomFilterKey> = { OPEN: "working", RUNNING:
 
 type C3Item = { testID: string; system: string; badge: string; title: string; sub: string; instruction: string };
 
-export default function SecretaryHome() {
+/** ใบ H3: AI ของเราปิด = ไม่วาด/ไม่โหลดอะไร (จอนี้เป็นรากของโซน เปิดคู่กับจอลูกในสแตกได้ — Gate พาออกเมื่อพาธตรงเท่านั้น) */
+export default function SecretaryHomeGate() {
+  const ownAi = useOwnAi();
+  return ownAi ? <SecretaryHome /> : null;
+}
+
+function SecretaryHome() {
   const { c } = useTheme();
   const wide = useWideScreen();
   const t = useT();

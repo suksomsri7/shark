@@ -3,6 +3,7 @@
 //   ReceivedInvites   = การ์ด "คุณได้รับคำเชิญจาก <ร้าน>" ของผู้ใช้เดิมที่มีคำเชิญค้างถึงเบอร์ตัวเอง (R-S1.25b · pendingInvitesForUser)
 //                       GET secretary/invites/pending (S1.14 ยังไม่มี ⇒ 404 = ไม่แสดง) · รับ ⇒ POST secretary/invites/accept {inviteId}
 //                       ⇒ refreshMe ⇒ switchTenant(tenantId) ⇒ /secretary · ผู้ใช้ต้องกดรับเอง (ไม่มีการเข้าร่วมอัตโนมัติ)
+import { secretaryHomeNow } from "@/src/lib/own-ai";
 import { useCallback, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -57,7 +58,7 @@ export function ReceivedInvites({ testID }: { testID: string }) {
       if (r.tenantId) await switchTenant(r.tenantId);
       resetSecretaryMe();
       setItems((x) => x.filter((i) => i.inviteId !== inv.inviteId));
-      router.replace("/secretary");
+      router.replace(secretaryHomeNow());
     } catch (e) {
       setNote(serverNote(e) ?? t("inv.recv.fail"));
     } finally {

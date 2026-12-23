@@ -1,10 +1,11 @@
 // Root layout — ยามหน้าประตูของทั้งแอป (บังคับ login → ไม่มีกิจการ → DNA สร้างกิจการแรก)
 // โครง route: /login /dna (นอกกิจการ) · /(app)/* = ใน drawer กิจการ (Builder A/B เติมจอ)
 import { useEffect } from "react";
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Stack, usePathname, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { AuthProvider, useAuth } from "@/src/lib/auth-context";
+import { isHiddenWhenOff, useOwnAi } from "@/src/lib/own-ai";
 import { useAppFonts } from "@/src/lib/fonts";
 import { clearSignedUp, isFreshSignup } from "@/src/lib/post-signup";
 import { C } from "@/src/theme";
@@ -26,6 +27,8 @@ void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function Gate({ children }: { children: React.ReactNode }) {
   const { ready, token, tenants, user } = useAuth();
+  const ownAi = useOwnAi();
+  const pathname = usePathname();
   const segments = useSegments();
   const router = useRouter();
 
@@ -60,13 +63,18 @@ function Gate({ children }: { children: React.ReactNode }) {
     // S2.12: เพิ่งสมัครด้วยเบอร์ (ธงผูก user.id) + มีกิจการ ⇒ C1 ตั้งชื่อเลขา ครั้งเดียว
     if (isFreshSignup(user?.id)) {
       clearSignedUp();
-      router.replace("/secretary/onboarding/name");
+      router.replace(ownAi ? "/secretary/onboarding/name" : "/"); // ปิด AI ของเรา = ไม่มีจอตั้งชื่อเลขา (ใบ H3)
+      return;
+    }
+    // ใบ H3: AI ของเราปิด ⇒ จอเลขา/ห้องแชท AI เข้าตรง (deep link/push เก่า) = พาไปหน้าแรก
+    if (!ownAi && isHiddenWhenOff(pathname)) {
+      router.replace("/");
       return;
     }
     // 15 พ.ย. (เจ้าของสั่ง · Lekaa FAB): เปิดแอป/login เสร็จ ⇒ หน้าหลักร้าน = dashboard "/" (WebView) · เลขาเข้าจากปุ่มลอย Lekaa ทุกจอ
     //   (14 พ.ย. เคยเปลี่ยนเป็น /secretary — ถอยกลับตามแบบ fab6)
     if (atLogin || (!inApp && !atDna)) router.replace("/");
-  }, [ready, token, tenants.length, user?.phone, user?.id, segments, router]);
+  }, [ready, token, tenants.length, user?.phone, user?.id, segments, router, ownAi, pathname]);
 
   return <>{children}</>;
 }

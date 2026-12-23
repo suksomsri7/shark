@@ -40,6 +40,7 @@ import type { I18nKey } from "@/src/i18n";
 import { OwnerOnlyBadge, SettingRow, SettingsTop, Toggle } from "@/src/components/secretary/SettingRow";
 import { DISCLOSURE_MAX, disclosureProblem, isDenied, secGet, secPut, serverNote, useActiveRole, type AfterHours } from "@/src/api/secretary";
 import { useAuth } from "@/src/lib/auth-context";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useT } from "@/src/i18n";
 import th from "@/src/i18n/th";
 import { F, useTheme } from "@/src/theme/index";
@@ -49,6 +50,7 @@ const PROBLEM = { empty: "sec.cust.err.empty", noAi: "sec.cust.err.noAi", long: 
 const same = (a: AfterHours | null, b: AfterHours | null) => !!a && !!b && a.reply === b.reply && a.handoff === b.handoff && a.disclosure.trim() === b.disclosure.trim();
 
 export default function SecretaryCustomersScreen() {
+  const ownAi = useOwnAi();
   const { c } = useTheme();
   const t = useT();
   const router = useRouter();
@@ -70,7 +72,7 @@ export default function SecretaryCustomersScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      if (!activeTenantId || !owner) return;
+      if (!activeTenantId || !owner || !ownAi) return;
       let live = true;
       secGet("secretary/after-hours")
         .then((r) => {
@@ -83,7 +85,7 @@ export default function SecretaryCustomersScreen() {
       return () => {
         live = false;
       };
-    }, [activeTenantId, owner, tick]),
+    }, [activeTenantId, owner, tick, ownAi]),
   );
   const retry = useCallback(() => {
     setLoadErr(null);
@@ -127,8 +129,8 @@ export default function SecretaryCustomersScreen() {
   return (
     <AiryScreen testID="sec-cust">
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <SettingsTop testID="sec-cust-top" title={t("sec.title.settingsCustomers")} subtitle={tenantName} />
-        {!owner ? (
+        <SettingsTop testID="sec-cust-top" title={ownAi ? t("sec.title.settingsCustomers") : t("ownai.set.customers")} subtitle={tenantName} />
+        {ownAi && !owner ? (
           <>
             <OwnerOnlyBadge />
             <Text testID="sec-cust-owner" style={[styles.intro, { color: c.textMuted }]}>
@@ -143,14 +145,14 @@ export default function SecretaryCustomersScreen() {
         ) : null}
 
         {/* S2.14: ก่อนได้ after-hours = Loading · ล้ม = LoadError เดียวกับทุกจอ (R-S2.14h) */}
-        {owner && !form ? (
+        {ownAi && owner && !form ? (
           loadErr ? (
             <LoadError testID="sec-cust-error" denied={loadErr === "denied"} onRetry={retry} />
           ) : (
             <Loading testID="sec-cust-loading" />
           )
         ) : null}
-        {owner && form ? (
+        {ownAi && owner && form ? (
           <>
             <Glass radius={radii.sugg} style={styles.card}>
               <View style={styles.row}>
@@ -210,6 +212,8 @@ export default function SecretaryCustomersScreen() {
 
         <InboxSettings onWeb={openHours} />
 
+        {ownAi ? (
+          <>
         <SectionLabel style={styles.label}>{t("sec.cust.pdpaLabel")}</SectionLabel>
         <Glass radius={radii.sugg} style={styles.card}>
           <Text style={[styles.title, { color: c.text }]}>{t("sec.cust.pdpa1.title")}</Text>
@@ -219,6 +223,8 @@ export default function SecretaryCustomersScreen() {
           <Text style={[styles.title, { color: c.text }]}>{t("sec.cust.pdpa2.title")}</Text>
           <Text style={[styles.sub, { color: c.textMuted }]}>{t("sec.cust.pdpa2.body")}</Text>
         </Glass>
+          </>
+        ) : null}
       </ScrollView>
     </AiryScreen>
   );
@@ -243,6 +249,7 @@ const toDraft = (r: Routing | null): Draft[] =>
     .map((x, i) => ({ channel: x.channel ?? null, mode: x.mode, enabled: x.enabled, order: i }));
 
 function InboxSettings({ onWeb }: { onWeb: () => void }) {
+  const ownAi = useOwnAi();
   const { c } = useTheme();
   const t = useT();
   const chLabel = useChannelLabel();
@@ -296,7 +303,7 @@ function InboxSettings({ onWeb }: { onWeb: () => void }) {
             soft(inboxGet("inbox/quick-replies", { systemId: sid })),
             soft(inboxGet("inbox/routing", { systemId: sid })),
             soft(inboxGet("secretary/notify")),
-            soft(inboxGet("inbox/ai-settings", { systemId: sid })),
+            ownAi ? soft(inboxGet("inbox/ai-settings", { systemId: sid })) : Promise.resolve(null), // AI ของเราปิด = ไม่ขอ (เซิร์ฟเวอร์ตอบ 403) · ใบ H3
           ]);
           if (!live) return;
           if (subFailed) {
@@ -322,7 +329,7 @@ function InboxSettings({ onWeb }: { onWeb: () => void }) {
       return () => {
         live = false;
       };
-    }, [activeTenantId, tick]),
+    }, [activeTenantId, tick, ownAi]),
   );
   const retry = useCallback(() => {
     setFailed(false);

@@ -18,6 +18,7 @@ import { Avatar } from "@/src/components/secretary/MemberBubble";
 import { hhmmBkk } from "@/src/components/secretary/bkk";
 import {
   NOTIFY_KINDS,
+  loadSecretaryMe,
   NOTIFY_MODES,
   isDenied,
   normalizeNotify,
@@ -37,6 +38,7 @@ import { authErrorCode, authErrorKey, emailOtpRequest, keepCodeOnError, smsReque
 import { localThaiMobile, formatThaiMobileInput, maskPhone } from "@/src/lib/phone";
 import th from "@/src/i18n/th";
 import { useT, type I18nKey } from "@/src/i18n";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { F, glassStyle, useTheme } from "@/src/theme/index";
 import { radii, size, spacing, type as T } from "@/src/theme/tokens";
 
@@ -59,6 +61,9 @@ export default function AccountScreen() {
   const insets = useSafeAreaInsets();
   const { user, tenants, activeTenantId, signOut } = useAuth();
   const sec = useSecretaryMe();
+  const ownAi = useOwnAi();
+  const kinds = ownAi ? NOTIFY_KINDS : NOTIFY_KINDS.filter((k) => k !== "room"); // ใบ H3: AI ของเราปิด = ไม่มีห้องเลขาให้แจ้ง
+  const [langBusy, setLangBusy] = useState(false);
 
   const [prefs, setPrefs] = useState<NotifyPrefs | null>(null);
   const [notifyOpen, setNotifyOpen] = useState(false);
@@ -250,10 +255,23 @@ export default function AccountScreen() {
   const apple = user?.appleLinked === true ? t("acct.apple.yes") : user?.appleLinked === false ? t("acct.apple.no") : t("acct.apple.unknown");
   const notifySummary = useMemo(() => {
     if (!prefs) return "";
-    const on = NOTIFY_KINDS.filter((k) => prefs[k] !== "OFF").map((k) => t(KIND_LABEL[k]));
+    const on = kinds.filter((k) => prefs[k] !== "OFF").map((k) => t(KIND_LABEL[k]));
     return on.length ? on.join(" · ") : t("acct.notify.allOff");
   }, [prefs, t]);
   const shiftText = !shift ? "" : !shift.can ? t("acct.shift.cannot") : shift.on ? (shift.at ? t("acct.shift.onAt", { time: hhmmBkk(shift.at) }) : t("acct.shift.on")) : t("acct.shift.off");
+  const saveLang = async (l: string) => {
+    if (langBusy || !sec || l === (sec.languages?.[0] ?? "th")) return;
+    setLangBusy(true);
+    setNote(null);
+    try {
+      await secPut("secretary", { name: sec.name, suffix: sec.suffix, tone: sec.tone ?? "polite", languages: [l] });
+      await loadSecretaryMe(user?.id, true);
+    } catch (e) {
+      setNote({ text: serverNote(e) ?? t("sec.set.saveFail"), warn: true });
+    } finally {
+      setLangBusy(false);
+    }
+  };
   const lang = (sec?.languages?.[0] ?? "th") === "en" ? t("sec.me.lang.en") : t("sec.me.lang.th");
   const typedOk = typed.trim() === CONFIRM_WORD;
   const codeOk = code.replace(/\D/g, "").length === 6;
@@ -281,7 +299,19 @@ export default function AccountScreen() {
         {/* 22 ธ.ค. (เจ้าของสั่ง): ตัวเลือกโหมด สว่าง/มืด/ตามระบบ ย้ายไปหน้า ธีมสี (settings/theme) */}
         <View style={styles.gap} />
         {activeTenantId && !notifyFailed ? <SettingRow testID="acct-notify" title={t("acct.notify")} value={notifySummary} onPress={() => setNotifyOpen(true)} /> : null}
-        <SettingRow testID="acct-lang" title={t("acct.lang")} value={lang} onPress={() => router.push("/secretary/settings/secretary")} />
+        {ownAi ? (
+          <SettingRow testID="acct-lang" title={t("acct.lang")} value={lang} onPress={() => router.push("/secretary/settings/secretary")} />
+        ) : (
+          // ใบ H3: AI ของเราปิด ⇒ ไม่มีจอเลขา — เลือกภาษาในจอนี้ บันทึกผ่านเส้นเดิม PUT secretary {languages}
+          <SettingRow testID="acct-lang" title={t("acct.lang")}>
+            <Segment
+              testID="acct-lang-seg"
+              value={(sec?.languages?.[0] ?? "th") === "en" ? "en" : "th"}
+              onChange={(l) => void saveLang(l)}
+              options={[{ key: "th", label: t("sec.me.lang.th") }, { key: "en", label: t("sec.me.lang.en") }]}
+            />
+          </SettingRow>
+        )}
         {activeTenantId && !shiftFailed ? (
           <SettingRow testID="acct-shift" title={t("acct.shift")} value={shiftText}>
             <Toggle testID="acct-shift-toggle" value={!!shift?.on} disabled={!shift?.can || busy} label={t("acct.shift")} onChange={toggleShift} />
@@ -309,7 +339,7 @@ export default function AccountScreen() {
       <Sheet visible={notifyOpen} onClose={() => setNotifyOpen(false)} testID="acct-notify-sheet" top={300}>
         <Text style={[styles.sh, { color: c.text }]}>{t("acct.notify")}</Text>
         <Text style={[styles.sb, { color: c.textMuted }]}>{t("acct.notify.sub")}</Text>
-        {NOTIFY_KINDS.map((k) => (
+        {kinds.map((k) => (
           <View key={k} style={styles.kind}>
             <Text style={[styles.kindT, { color: c.textDim }]}>{t(KIND_LABEL[k])}</Text>
             <Segment testID={`acct-notify-${k}`} value={prefs?.[k] ?? "ALL"} onChange={(m) => setMode(k, m as NotifyMode)} options={NOTIFY_MODES.map((m) => ({ key: m, label: t(MODE_LABEL[m]) }))} />
