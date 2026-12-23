@@ -22,6 +22,7 @@ import { CrmDealCardsBlock } from "@/components/crm/activity/CrmDealCardsBlock";
 import { CrmClickToCall } from "@/components/crm/call/CrmClickToCall";
 // CRM C3.4 ▸ ผู้ช่วย AI ในหน้า (client · ปุ่มเรียก server action `_actions/ai.ts` → crm.aiBridges.runAssist) ◂
 import { CrmAiPanel } from "@/components/crm/ai/CrmAiPanel";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { callAiStatus } from "@/lib/modules/crm/calls";
 import { CRM_RECORDING_MAX_BYTES } from "@/lib/modules/crm/calls-shared";
 import { ACTIVITY_OUTCOMES_DEFAULT } from "@/lib/modules/crm/activities-shared";
@@ -416,7 +417,7 @@ export default async function Deal360Page({
 
         <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-[300px]" data-testid="deal-360-rail">
           {/* CRM C3.4 ▸ ผู้ช่วย AI: สรุปดีล · ทำไมเสี่ยง · เสนอขั้นถัดไป (ข้อเสนอ) · ร่างอีเมลติดตาม (ร่างเท่านั้น) ◂ */}
-          <CrmAiPanel systemId={id} entity="deal" entityId={d.id} canProposeNextStep={canEdit} />
+          {ownAiEnabled() && <CrmAiPanel systemId={id} entity="deal" entityId={d.id} canProposeNextStep={canEdit} />}
           {/* CRM C1.6 ▸ ไฟล์แนบ */}
           <CrmFilesBlock ctx={ctx} actor={actor} entityType="DEAL" entityId={d.id} />
           {/* ◂ CRM C1.6 */}

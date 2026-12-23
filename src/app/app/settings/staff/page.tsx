@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireTenant } from "@/lib/core/context";
 import { publicEmailOf } from "@/lib/core/phone-auth";
 import { evaluate } from "@/lib/core/rbac";
-import { permissionLabel } from "@/lib/core/permissions";
+import { displayPermissionLabel } from "@/lib/core/permission-display"; // H2 ◂
 import { listGrantableEmployees, listStaffAccess, listTenantUnits, ROLE_LABELS } from "@/lib/staff/service";
 import { STAFF_ADMIN_ACTION, STAFF_READ_ACTION } from "@/lib/staff/service";
 import { revokeStaffAccessAction, restoreStaffAccessAction } from "@/lib/staff/actions";
@@ -70,7 +70,7 @@ export default async function StaffSettingsPage() {
               const perms = Object.entries(r.permissions)
                 .filter(([, v]) => v === true)
                 .slice(0, 3)
-                .map(([k]) => permissionLabel(k));
+                .map(([k]) => displayPermissionLabel(k));
               const units_ = r.unitAccess.includes("*")
                 ? "ทุกสาขา"
                 : r.unitAccess.length === 0

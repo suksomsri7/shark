@@ -1,3 +1,4 @@
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import Link from "next/link";
 import { requireTenant } from "@/lib/core/context";
 import { listArticles, listCategories, searchKb } from "@/lib/modules/kb/service";
@@ -47,7 +48,7 @@ export default async function KbListPage({
     <div className="flex max-w-2xl flex-col gap-6">
       <PageHeader
         title="📚 คลังความรู้"
-        desc="FAQ / นโยบาย / ความรู้ร้าน ให้ทีมค้นหาและผู้ช่วย AI ใช้ตอบลูกค้า"
+        desc={ownAiEnabled() ? "FAQ / นโยบาย / ความรู้ร้าน ให้ทีมค้นหาและผู้ช่วย AI ใช้ตอบลูกค้า" : "FAQ / นโยบาย / ความรู้ร้าน ให้ทีมและ AI ภายนอกที่เชื่อมไว้ค้นหา"}
         actions={
           <Link href="/app/kb/new" className="btn btn-primary text-sm">
             + สร้างบทความ

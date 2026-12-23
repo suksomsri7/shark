@@ -28,6 +28,7 @@ export function NavRail({
   items,
   navTone,
   badges,
+  approvals = 0,
   onExpand,
 }: {
   items: NavItem[];
@@ -35,6 +36,8 @@ export function NavRail({
   navTone: "LIGHT" | "BRAND" | "DARK";
   /** ตัวเลขยังไม่ได้อ่านต่อรายการ (คีย์ = NavItem.key) — บนรางแสดงเป็น "จุดแดง" ไม่ใช่ตัวเลข (ที่ไม่พอ) */
   badges?: Record<string, number>;
+  /** H2 ▸ จำนวนรออนุมัติจาก AI ภายนอก (จุดแดงที่ไอคอน "รออนุมัติ") ◂ */
+  approvals?: number;
   onExpand: () => void;
 }) {
   const pathname = usePathname();
@@ -58,6 +61,10 @@ export function NavRail({
     >
       <Link href="/app" title="หน้าหลัก" aria-label="หน้าหลัก" className={cell(pathname === "/app")}>
         <NavIcon emoji="🏠" />
+      </Link>
+      <Link href="/app/ai-inbox" title="รออนุมัติ" aria-label={approvals > 0 ? `รออนุมัติ ${approvals} รายการ` : "รออนุมัติ"} className={cell(isActive("/app/ai-inbox"))}>
+        <NavIcon emoji="📥" />
+        {approvals > 0 && <span aria-hidden className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-red-500" />}
       </Link>
       {items.map((it) => (
         <Link

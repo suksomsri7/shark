@@ -2873,5 +2873,35 @@
       "recalcDone": "The original run was reversed and a new run for the same period was created on the actual pay date — review and approve the new run before paying",
       "catchUp": "The withholding tax of this run uses the {year} year-to-date figures, which include run {runs} that was actually paid in {year} as originally calculated — this run's tax therefore includes the catch-up that keeps the whole {year} tax right by payment date"
     }
+  },
+  "aiInbox": {
+    "title": "Waiting for approval",
+    "desc": "Work that an external AI connected to this shop wants to do. Nothing changes in the shop until you confirm.",
+    "from": "External AI · {name}",
+    "unknownKey": "Deleted API key",
+    "unknownApp": "Connected app",
+    "until": "Confirm by {time}",
+    "reasonChange": "This changes data in the shop, so a person must confirm it first.",
+    "reasonDanger": "This deletes, cancels or cannot be undone, so you must confirm twice.",
+    "reasonDouble": "This is an important change, so you must confirm twice.",
+    "reasonPlan": "Several jobs in one go. After you confirm, they run in order.",
+    "willHappen": "What will happen: {text}",
+    "cannotUndo": "Cannot be undone: {text}",
+    "law": "Reference: {text}",
+    "ack": "I have read this warning, continue",
+    "confirm": "Confirm",
+    "confirmAgain": "Are you sure? Press again to do it",
+    "working": "Working…",
+    "reject": "Reject",
+    "rejected": "Rejected. Nothing changed in the shop.",
+    "cannotApprove": "Your account cannot confirm this one. Ask the shop owner or someone with permission.",
+    "inactive": "This connection has been removed, so it cannot be confirmed. Reject it to close the item.",
+    "batchCount": "Comes as a set of {count}",
+    "confirmBatch": "Confirm the whole set ({count})",
+    "confirmBatchAgain": "Are you sure? Some cannot be undone. Press again",
+    "stepDanger": "cannot be undone",
+    "empty": "Nothing is waiting. When a connected external AI asks to do something for you, it shows up here.",
+    "emptyAction": "Connect an external AI",
+    "netError": "That did not work. Please try again."
   }
 }

@@ -10,6 +10,7 @@ import { NavRail, isRailPath } from "./NavRail";
 import { SwipeEdge } from "./SwipeEdge";
 import { IssueReportSheet } from "./IssueReportSheet";
 import { useInApp, useNativeTopBar } from "./use-in-app";
+import { useOwnAi } from "@/lib/ui/own-ai-context";
 import { entityFromPath, PAGE_ENTITY_EVENT, systemFromPath, type PageContextMsg, type PageEntity } from "@/lib/ui/page-context";
 import { loadNavBadgesAction } from "@/lib/support/actions";
 import { setNavCollapsedAction } from "@/lib/core/preferences-actions";
@@ -77,6 +78,9 @@ export function AppShell({
   }, [searchParams, pathname, router]);
   // perf A: โหลด badge แชท AI หลังหน้าโผล่ (ไม่บล็อกการเปลี่ยนหน้า)
   const [aiUnread, setAiUnread] = useState(0);
+  // H2 ▸ สวิตช์ AI ของเราเอง (ปิด = ไม่วาดปุ่ม/แผงผู้ช่วย) · จำนวนที่ผู้ใช้กดได้ในหน้า "รออนุมัติ" (ข้อเสนอจาก AI ภายนอก) ◂
+  const ownAi = useOwnAi();
+  const [approvals, setApprovals] = useState(0);
   // badge "ข้อความลูกค้ายังไม่ได้อ่าน" ราย systemId → ใช้เป็น badges ของ NavDrawer (คีย์ `s-<id>`)
   const [navBadges, setNavBadges] = useState<Record<string, number>>({});
   // เปิดจากแอปมือถือ (WebView ส่ง UA "SharkApp") → ซ่อน orb เว็บ (แอปมีปุ่ม AI native ของตัวเอง — กัน orb ซ้อน)
@@ -101,6 +105,7 @@ export function AppShell({
     loadNavBadgesAction(ids)
       .then((b) => {
         setAiUnread(b.aiUnread + (b.aiPending ?? 0)); // รอบแก้ MCP (A1) ▸ + ข้อเสนอจากผู้ช่วยภายนอกที่รอยืนยัน ◂
+        setApprovals(b.approvals);
         // NavItem ของระบบ feature ใช้คีย์ `s-<systemId>` — map ให้ตรงกับ layout
         setNavBadges(
           Object.fromEntries(Object.entries(b.chatUnread).map(([id, n]) => [`s-${id}`, n])),
@@ -183,6 +188,8 @@ export function AppShell({
       <Topbar
         branding={branding}
         aiUnread={aiUnread}
+        ownAi={ownAi}
+        approvals={approvals}
         inApp={inApp}
         onMenu={() => {
           setDrawer(true);
@@ -215,6 +222,8 @@ export function AppShell({
         badges={navBadges}
         branding={branding}
         navTone={navTone}
+        ownAi={ownAi}
+        approvals={approvals}
         onReportIssue={() => setIssueOpen(true)}
         onAddSystem={() => {
           setDrawer(false);
@@ -232,6 +241,7 @@ export function AppShell({
           items={items}
           navTone={navTone}
           badges={navBadges}
+          approvals={approvals}
           onExpand={() => {
             if (boardRail) {
               setDrawer(true);
@@ -254,6 +264,8 @@ export function AppShell({
           badges={navBadges}
           branding={branding}
           navTone={navTone}
+          ownAi={ownAi}
+          approvals={approvals}
           onCollapse={() => applyCollapsed(true)}
           onAddSystem={() => setAddSystemOpen(true)}
           memberships={memberships}
@@ -273,7 +285,7 @@ export function AppShell({
       {/* แผ่นแจ้งปัญหาที่เปิดจากท้ายเมนู (จอเล็ก/แอป) — ปุ่มบนแถบบนมีแผ่นของตัวเองใน Topbar */}
       {issueOpen && <IssueReportSheet onClose={() => setIssueOpen(false)} />}
       {/* แผงผู้ช่วย AI — เปิดจาก orb บนแถบบนผ่าน event `app:ai-open` (ไม่มีปุ่มลอยมุมล่างขวาแล้ว) */}
-      {!inApp && <AiDock />}
+      {ownAi && !inApp && <AiDock />}
     </div>
   );
 }

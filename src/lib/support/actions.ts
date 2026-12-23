@@ -9,6 +9,8 @@ import { requireTenant } from "@/lib/core/context";
 // B9: `unreadCount()` ของโมดูลแชทมีอยู่แล้วแต่ไม่เคยถูกเรียก — badge เมนูใช้ตัวนี้ ห้ามเขียน query ใหม่
 import { unreadCount as chatUnreadCount } from "@/lib/modules/chat/service";
 import { countUnread } from "@/lib/automation/service";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ◂
+import { externalApprovalCount } from "@/lib/ai/external-approvals"; // H2 ◂
 import { keyRoomPendingProposals } from "@/lib/ai/key-room-pending"; // รอบแก้ MCP (A1) ▸ badge ข้อเสนอจากผู้ช่วยภายนอก ◂
 import {
   createCase,
@@ -145,6 +147,8 @@ export async function loadNavBadgesAction(chatSystemIds?: string[]): Promise<{
   aiUnread: number;
   /** รอบแก้ MCP (A1) ▸ ข้อเสนอจากผู้ช่วยภายนอก (ห้องของคีย์ API) ที่ผู้ใช้นี้ยืนยันได้ — orb เลขาบวกเลขนี้ (กดแล้วเห็นการ์ดในแผง) ◂ */
   aiPending: number;
+  /** H2 ▸ ข้อเสนอ/แผนจาก AI ภายนอก (คีย์ + แอปที่เชื่อม) ที่ผู้ใช้นี้กดยืนยันได้ — ตัวเลขของเมนู "รออนุมัติ" (/app/ai-inbox) ◂ */
+  approvals: number;
   chatUnread: Record<string, number>;
 }> {
   const auth = await requireTenant();
@@ -152,20 +156,22 @@ export async function loadNavBadgesAction(chatSystemIds?: string[]): Promise<{
   const ids = Array.from(
     new Set((chatSystemIds ?? []).filter((s): s is string => typeof s === "string" && s.length > 0)),
   ).slice(0, 10);
-  const [helpUnread, aiUnread, counts, aiPending] = await Promise.all([
+  const ownAi = ownAiEnabled(); // H2 ▸ ไม่มีปุ่มเลขา = ไม่ต้องนับเลขของปุ่มนั้น ◂
+  const [helpUnread, aiUnread, counts, aiPending, approvals] = await Promise.all([
     unreadCaseTotal({ tenantId }).catch(() => 0),
     // 🔴 G11: นับด้วย `countUnread` ตัวเดียวกับที่ศูนย์แจ้งเตือนใช้ + ส่ง userId
     //    ถ้านับ tenant-wide เหมือนเดิม ป้ายเลขจะบอก "3 ใหม่" แล้วเปิดเข้าไปเจอ 1
     //    (แจ้งเตือนของกล่องแชทถูกจ่าหน้าถึงคนที่มีสิทธิ์อ่านแชทเท่านั้นแล้ว)
-    countUnread({ tenantId, userId: auth.user.id }).catch(() => 0),
+    ownAi ? countUnread({ tenantId, userId: auth.user.id }).catch(() => 0) : 0,
     Promise.all(ids.map((id) => chatUnreadCount(tenantId, id).catch(() => 0))),
     // รอบแก้ MCP (A1) ▸ 1 query (ข้อเสนอ PENDING ของห้องคีย์) · ไม่มี = 0 · กติกาเดียวกับกล่องงานเข้าของแอป
-    keyRoomPendingProposals(tenantId, auth.user.id, { role: auth.active.role }, 100).then((r) => r.length).catch(() => 0),
+    ownAi ? keyRoomPendingProposals(tenantId, auth.user.id, { role: auth.active.role }, 100).then((r) => r.length).catch(() => 0) : 0,
+    externalApprovalCount(tenantId, auth.user.id).catch(() => 0), // H2 ◂
   ]);
   const chatUnread: Record<string, number> = {};
   ids.forEach((id, i) => {
     const n = counts[i] ?? 0;
     if (n > 0) chatUnread[id] = n;
   });
-  return { helpUnread, aiUnread, aiPending, chatUnread };
+  return { helpUnread, aiUnread, aiPending, approvals, chatUnread };
 }

@@ -4,6 +4,7 @@ import { accountCan, assertAccountCan } from "@/lib/modules/account/access";
 import { currentPeriodKey, defaultWorkPeriodKey, isPeriodKey, listPeriods } from "@/lib/modules/account/period-close";
 import { monthCloseStatus, type StepState } from "@/lib/modules/account/month-close";
 import { MonthClosePack } from "@/components/account-v2/AssistantActions";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 
 // ACC T7.4 — ปิดเดือน: เช็กลิสต์ลำดับขั้น (กระทบยอด · ตรวจสมุด · ค่าเสื่อม · รายได้ล่วงหน้า · เอกสารประจำ · POS · ปรับปรุง · ภ.พ.30 · ภ.ง.ด. · ปิดงวด)
 //   ชุดข้อเสนอให้เลขา (ยืนยันทีละใบ/ทั้งชุด · ปิดงวดสองชั้น) · ต่อจากหน้าเช็กลิสต์ปิดงวดเดิม (/periods) — ตัวตัดสินปิดได้ไหมยังเป็น periodChecklist + gl.closePeriod
@@ -83,7 +84,7 @@ export default async function MonthClosePage({ params, searchParams }: { params:
                     ))}
                   </div>
                 )}
-                {s.proposals.length > 0 && <div className="mt-1 text-xs">เลขาจะเสนอ: {s.proposals.map((p) => p.title).join(" · ")}</div>}
+                {ownAiEnabled() && s.proposals.length > 0 && <div className="mt-1 text-xs">เลขาจะเสนอ: {s.proposals.map((p) => p.title).join(" · ")}</div>}
               </div>
               <div className="flex flex-col items-end gap-1">
                 <span className="whitespace-nowrap text-xs font-semibold" style={{ color: STATE_STYLE[s.state] }}>
@@ -101,7 +102,7 @@ export default async function MonthClosePage({ params, searchParams }: { params:
       </ol>
 
       {mc.periodStatus === "OPEN" ? (
-        <MonthClosePack systemId={systemId} period={period} canClose={canClose} initialBatchId={sp.batch ?? null} />
+        ownAiEnabled() ? <MonthClosePack systemId={systemId} period={period} canClose={canClose} initialBatchId={sp.batch ?? null} /> : null
       ) : (
         <p className="card text-sm" data-testid="month-close-closed">
           งวด {period} ปิดแล้ว — เปิดงวดใหม่ได้ที่หน้างวดบัญชี (ต้องระบุเหตุผล)

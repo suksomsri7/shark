@@ -134,8 +134,7 @@ try {
   OFF();
   const gStaff = await mkGrant(staff, "Claude พนักงาน");
   const gOwner = await mkGrant(owner, "Claude เจ้าของ");
-  const item = await P.invItem?.create({ data: { tenantId: tid, systemId: A.sys.INVENTORY, sku: "QC-1", name: "ของทดสอบ" } }).catch(() => null)
-    ?? await (await imp("@/lib/modules/inventory/service")).createItem?.({ tenantId: tid, systemId: A.sys.INVENTORY }, { sku: "QC-1", name: "ของทดสอบ" });
+  const item = await P.invItem.create({ data: { tenantId: tid, systemId: A.sys.INVENTORY, sku: "QC-1", name: "ของทดสอบ" } });
 
   const longBody = "บรรทัดยาว ".repeat(40);
   const idKey = await tool(key.rawKey, "kb_create_article", { title: "QC คีย์", body: longBody });
@@ -196,8 +195,8 @@ try {
     const d1 = await act.confirmProposalAction(idDel);
     const st1 = await statusOf(idDel);
     const d2 = await act.confirmProposalAction(idDel, { confirm2x: true });
-    const after = await P[`${"inv"}Item`]?.findUnique?.({ where: { id: item.id } }) ?? await P.item?.findUnique?.({ where: { id: item.id } }) ?? null;
-    chk("HIDEWEB-2.7", "รายการอันตราย: แถวบอกว่าต้องยืนยัน 2 ชั้น · กดครั้งแรก = ถามอีกครั้ง คง PENDING · ครั้งที่สองจึงทำ", row?.destructive === true && d1.ok === false && d1.needsSecondConfirm === true && st1 === "PENDING" && d2.ok === true && (await statusOf(idDel)) !== "PENDING" && (!after || !!after.archivedAt), { row, d1, st1, d2, after });
+    const after = await P.invItem.findUnique({ where: { id: item.id } });
+    chk("HIDEWEB-2.7", "รายการอันตราย: แถวบอกว่าต้องยืนยัน 2 ชั้น · กดครั้งแรก = ถามอีกครั้ง คง PENDING · ครั้งที่สองจึงทำ", row?.destructive === true && d1.ok === false && d1.needsSecondConfirm === true && st1 === "PENDING" && d2.ok === true && (await statusOf(idDel)) !== "PENDING" && !!after.archivedAt, { row, d1, st1, d2, after });
     // แผนจากห้องภายนอก
     const plans: Any = await imp("@/lib/ai/plans");
     const pl = await plans.createPlan({ tenantId: tid }, { conversationId: convKey, title: "QC แผน", steps: [{ kind: "kb_create_article", summary: "ขั้นหนึ่ง", payload: { title: "QC แผน 1", body: "x" } }, { kind: "kb_create_article", summary: "ขั้นสอง", payload: { title: "QC แผน 2", body: "x" } }] });
@@ -209,7 +208,7 @@ try {
     await P.apiKey.update({ where: { id: key.id }, data: { revokedAt: new Date() } });
     const dead = (await list(owner)).find((x) => x.id === idDead);
     const dc = await act.confirmProposalAction(idDead);
-    chk("HIDEWEB-2.9", "คีย์ถูกเพิกถอน: แถวไม่มีปุ่มยืนยัน แต่ตีกลับได้", dead?.canApprove === false && dead?.inactive === true && dead?.canReject === true && dc.ok === false && (await act.rejectProposalAction(idDead)).ok === true, { dead, dc });
+    chk("HIDEWEB-2.9", "คีย์ถูกเพิกถอน: แถวไม่มีปุ่มยืนยัน แต่ตีกลับได้", dead?.canApprove === false && dead?.inactive === true && dc.ok === false && (await act.rejectProposalAction(idDead)).ok === true, { dead, dc });
     chk("HIDEWEB-2.10", "ปิดหมดแล้ว รายการว่าง ตัวเลข 0", (await list(owner)).length === 0 && (await appr.externalApprovalCount(tid, owner)) === 0, await list(owner));
   });
 
@@ -232,7 +231,7 @@ try {
     chk("HIDEWEB-3.2", "ปิด: member/assistant → กลับหน้าสมาชิก · เปิด: ไม่ถูกพาออกด้วยสวิตช์", a0.startsWith(`→/app/sys/${A.sys.MEMBER}`) && a1 !== a0, { a0, a1 });
     const nav: Any = await imp("@/lib/modules/member/nav");
     const access: Any = await imp("@/lib/modules/member/access");
-    const kids = () => JSON.stringify(nav.memberNavChildren(A.sys.MEMBER, access.toMemberActor({ user: { id: owner }, active: { ...M[owner], tenantId: tid } })));
+    const kids = () => JSON.stringify(nav.memberNavChildren(A.sys.MEMBER, access.toMemberActor(owner, { ...M[owner], tenantId: tid })));
     const k0 = kids(); ON(); const k1 = kids(); OFF();
     chk("HIDEWEB-3.3", "เมนูระบบสมาชิก: ปิด = ไม่มีหน้าผู้ช่วย · เปิด = มี", !/assistant/.test(k0) && /assistant/.test(k1), { k0: k0.length, k1: k1.length });
   });

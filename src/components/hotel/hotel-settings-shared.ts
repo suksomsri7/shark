@@ -47,6 +47,9 @@ export const HOTEL_SETTINGS_CARDS: HotelSettingsCard[] = [
 /** กลุ่มของทะเบียนที่จอนี้โหลด (domain rooms) */
 export const HOTEL_SETTINGS_GROUPS = ["hotel", "ota", "money", "locale", "legal"];
 
+/** ช่องที่เป็น AI ของเราเอง (H2 — ซ่อนเมื่อสวิตช์ปิด) */
+export const HOTEL_AI_ID_READER_KEY = "rooms.hotel.guest.aiIdReader";
+
 /** ช่องที่จอนี้แสดงอย่างเดียว + เหตุผล (แก้ที่อื่น/ยังไม่เปิด) */
 export const HOTEL_READONLY_KEYS: Record<string, string> = {
   "rooms.legal.mode": "โหมดกฎหมายเปลี่ยนได้ที่หน้าโหมดกฎหมายของกิจการ (เฉพาะเจ้าของ)",

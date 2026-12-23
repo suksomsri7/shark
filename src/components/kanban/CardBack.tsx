@@ -9,6 +9,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { useRouter } from "next/navigation";
 import { KanbanIcon } from "./KanbanIcon";
 import { Avatar, dueBadgeFrom, tagColorVar } from "./Card";
@@ -156,6 +157,7 @@ export function CardBack({
   nowMs: number;
   handlers: CardBackHandlers;
 }) {
+  const ownAi = useOwnAi(); // H2 ◂
   const [fields, setFields] = useState<Fields | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 

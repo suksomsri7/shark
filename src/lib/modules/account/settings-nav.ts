@@ -2,6 +2,8 @@
 //
 // แหล่งเดียวของ "หัวข้อ/หัวข้อย่อย/ลำดับ" — ใช้ทั้งเมนูซ้าย (accordion w-280), breadcrumb tail
 // และ flyout "ตั้งค่า" บนแถบเมนู (nav.ts) เพื่อไม่ให้ 3 ที่หลุดจากกัน
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
+
 export type SettingsSection = {
   key: string;
   label: string;
@@ -80,6 +82,9 @@ export function permissionSubLabel(key: string): string {
   return PERMISSION_SETTINGS_SUBS.find((x) => x.key === key)?.label ?? PERMISSION_SETTINGS_SUBS[0].label;
 }
 
+/** H2 ▸ หัวข้อที่แสดงตอนนี้ — AI ของเราเองปิด = ไม่มี "วงเงินของเลขา" (ค่าที่ตั้งไว้ยังใช้กับข้อเสนอจาก AI ภายนอกตามเดิม) · เรียกฝั่งเซิร์ฟเวอร์เท่านั้น ◂ */
+export const permissionSettingsSubs = () => PERMISSION_SETTINGS_SUBS.filter((x) => x.key !== "assistant" || ownAiEnabled());
+
 /** หัวข้อย่อยของ "การเชื่อมต่อ" (WO 8.3 · §9.5 — เฟรม g14 เมนูซ้าย) */
 export const CONNECTION_SETTINGS_SUBS: { key: string; label: string; soon?: boolean }[] = [
   { key: "shark", label: "ระบบในเลขา" },
@@ -155,7 +160,7 @@ export function settingsGroups(base: string): SettingsGroup[] {
       label: "สิทธิ์ผู้ใช้งาน",
       icon: "users",
       path: `${root}/permissions`,
-      items: PERMISSION_SETTINGS_SUBS.map((x) => ({
+      items: permissionSettingsSubs().map((x) => ({
         key: x.key,
         label: x.label,
         path: `${root}/permissions`,

@@ -2,7 +2,7 @@
 //
 // โครงตามภาพ: หัว (ชื่อบอร์ด + ชิปโควตา + ปุ่มสร้างกฎใหม่) · ซ้าย "ประเภทอัตโนมัติ" ·
 // กลาง ตัวสร้างกฎเป็น "ประโยคไทย" (เมื่อ / และถ้า / ให้ทำ / และ) · ล่างซ้าย ตารางกฎ ·
-// ล่างขวา คำแนะนำจาก AI (K3.6 — `AutomationSuggestions`) + บันทึกการทำงานล่าสุด
+// ล่างขวา คำแนะนำจากสถิติของบอร์ด (K3.6 — `AutomationSuggestions`) + บันทึกการทำงานล่าสุด
 //
 // 🔴 client component — import เฉพาะ actions (`"use server"`) + ชนิดล้วน
 //    ห้าม import `automation.ts` ตรง ๆ (ไฟล์นั้นแตะ prisma → ลาก `pg` เข้าบันเดิลฝั่งเบราว์เซอร์)
@@ -11,6 +11,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { KanbanIcon } from "./KanbanIcon";
@@ -102,6 +103,9 @@ const SOURCE_OPTS: Opt[] = [
   { id: "AUTOMATION", name: "กฎอัตโนมัติ" },
   { id: "AI", name: "ผู้ช่วย AI" },
 ];
+
+// H2 ▸ ปิด AI ของเราเอง: การ์ดที่มาจาก AI = AI ภายนอกที่เชื่อมไว้ (ค่า id เดิม) ◂
+const SOURCE_OPTS_EXTERNAL: Opt[] = SOURCE_OPTS.map((o) => (o.id === "AI" ? { ...o, name: "AI ภายนอก" } : o));
 
 type ActDef = { type: string; label: string; value: ValueKind; extra?: "message" | "checklist" | "createCard" | "amount" };
 
@@ -315,6 +319,7 @@ function draftOfRule(rule: AutomationRuleRow, defaultEvent: string): Draft {
 // ───────────────────────── ตัวหลัก ─────────────────────────
 
 export function AutomationBuilder({ data }: { data: AutomationPageData }) {
+  const ownAi = useOwnAi(); // H2 ◂
   const router = useRouter();
   const defaultEvent = data.events[0]?.value ?? "kanban.card.moved";
   const [draft, setDraft] = useState<Draft>(() => newDraft(defaultEvent));
@@ -492,7 +497,7 @@ export function AutomationBuilder({ data }: { data: AutomationPageData }) {
             style={{ gap: 8, padding: "7px 9px", fontSize: 12.5, color: "var(--color-ink)" }}
           >
             <KanbanIcon name="spark" size="sm" />
-            คำแนะนำจาก AI
+            คำแนะนำจากสถิติของบอร์ด
             <span className="flex-1" />
             {data.suggestions.length > 0 ? (
               <span
@@ -596,7 +601,7 @@ export function AutomationBuilder({ data }: { data: AutomationPageData }) {
                     {def?.value === "column" && <Pick ariaLabel="คอลัมน์" placeholder="เลือกคอลัมน์" value={c.value} onChange={(v) => patchCond(i, { value: v })} options={data.columns} />}
                     {def?.value === "label" && <Pick ariaLabel="ป้ายกำกับ" placeholder="เลือกป้าย" value={c.value} onChange={(v) => patchCond(i, { value: v })} options={data.labels} />}
                     {def?.value === "user" && <Pick ariaLabel="พนักงาน" placeholder="เลือกคน" value={c.value} onChange={(v) => patchCond(i, { value: v })} options={userOpts} />}
-                    {def?.value === "source" && <Pick ariaLabel="ที่มาของการ์ด" placeholder="เลือกที่มา" value={c.value} onChange={(v) => patchCond(i, { value: v })} options={SOURCE_OPTS} />}
+                    {def?.value === "source" && <Pick ariaLabel="ที่มาของการ์ด" placeholder="เลือกที่มา" value={c.value} onChange={(v) => patchCond(i, { value: v })} options={ownAi ? SOURCE_OPTS : SOURCE_OPTS_EXTERNAL} />}
                     {def?.value === "number" && (
                       <input aria-label="จำนวนวัน" inputMode="numeric" className={selCls} style={{ ...selStyle, width: 70 }} value={c.value} onChange={(e) => patchCond(i, { value: e.target.value })} />
                     )}
@@ -841,7 +846,7 @@ export function AutomationBuilder({ data }: { data: AutomationPageData }) {
               </Card>
             </div>
 
-            {/* ── คำแนะนำจาก AI + บันทึกการทำงาน ── */}
+            {/* ── คำแนะนำจากสถิติของบอร์ด + บันทึกการทำงาน ── */}
             <div className="w-full lg:w-[330px] lg:flex-none flex flex-col" style={{ gap: 12 }}>
               <AutomationSuggestions items={data.suggestions} onCreate={loadSuggestion} />
 

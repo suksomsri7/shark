@@ -1,4 +1,4 @@
-// AutomationSuggestions.tsx — แผง "คำแนะนำจาก AI" ในหน้าอัตโนมัติ (K3.6 · ภาพ `ledger/design-kanban/08-automation.png` ฝั่งขวา)
+// AutomationSuggestions.tsx — แผง "คำแนะนำจากสถิติของบอร์ด" ในหน้าอัตโนมัติ (K3.6 · ภาพ `ledger/design-kanban/08-automation.png` ฝั่งขวา)
 //
 // 🔴 กติกา
 //  1) แผงนี้ **ไม่ยิงอะไรเลย** — ข้อเสนอถูกคำนวณฝั่ง server (`automation-suggest.suggestRules`)
@@ -47,7 +47,7 @@ export function AutomationSuggestions({
     >
       <div id="ai-suggestions" className="flex items-center" style={{ gap: 8 }}>
         <KanbanIcon name="spark" size="sm" />
-        <strong style={{ fontSize: 13.5 }}>คำแนะนำจาก AI</strong>
+        <strong style={{ fontSize: 13.5 }}>คำแนะนำจากสถิติของบอร์ด</strong>
       </div>
 
       {items.length === 0 ? (

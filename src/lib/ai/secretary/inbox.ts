@@ -386,7 +386,7 @@ export async function inboxForUser(userId: string, opts?: { tenantId?: string; k
  *   (payload + ด่านของห้อง/งานบุคคล อ่านเพิ่มเฉพาะเมื่อมีรายการชนิดนั้น) · `conv` = เฉพาะบทสนทนาที่ตรง (แจ้งเตือนข้อเสนอ)
  *   ใช้กับ badge ไอคอน (รวม push แชททีมหลายคน) และหาผู้รับแจ้งเตือน · กติกาตรงกับกล่อง: ข้อสอบ HIDEAI-7.8 / 7.20 ◂
  */
-export async function approvableIdsFor(tenantId: string, userIds: readonly string[], conv?: { startsWith: string } | { equals: string }): Promise<Map<string, Set<string>>> {
+export async function approvableIdsFor(tenantId: string, userIds: readonly string[], conv?: { startsWith: string } | { equals: string } | { in: string[] }): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>(userIds.filter(Boolean).map((u) => [u, new Set<string>()]));
   if (!tenantId || out.size === 0) return out;
   const db = tenantDb({ tenantId });

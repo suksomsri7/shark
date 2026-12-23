@@ -35,6 +35,8 @@ export function Topbar({
   inApp = false,
   hideOnMobile = false,
   aiUnread = 0,
+  ownAi = false,
+  approvals = 0,
 }: {
   branding: TopbarBranding;
   onMenu: () => void;
@@ -48,6 +50,10 @@ export function Topbar({
   hideOnMobile?: boolean;
   /** จำนวนแจ้งเตือนของผู้ช่วย AI — ย้ายจาก badge ของ orb มุมล่างขวาเดิมมาไว้ที่ orb แถบบน */
   aiUnread?: number;
+  /** H2 ▸ AI ของเราเองเปิดอยู่ไหม — ปิด = ไม่มีปุ่มเลขาบนแถบบน ◂ */
+  ownAi?: boolean;
+  /** H2 ▸ รายการรออนุมัติจาก AI ภายนอกที่กดได้ — จอเล็กที่ไม่มีปุ่มเลขา แสดงเป็นตัวเลขบน ☰ (เมนู "รออนุมัติ" อยู่ข้างใน) ◂ */
+  approvals?: number;
 }) {
   const [issueOpen, setIssueOpen] = useState(false);
   // จุดสีที่ปุ่มหลังส่งเรื่องสำเร็จ (แบบ §7b "ผู้แจ้งเห็นสถานะที่ปุ่มเดิม") — อยู่จนกว่าจะปิดแผ่น
@@ -75,10 +81,15 @@ export function Topbar({
           <button
             type="button"
             onClick={onMenu}
-            aria-label="เมนูระบบ"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-xl leading-none hover:bg-[color:var(--color-surface-2)] lg:hidden"
+            aria-label={!ownAi && approvals > 0 ? `เมนูระบบ (รออนุมัติ ${approvals} รายการ)` : "เมนูระบบ"}
+            className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-xl leading-none hover:bg-[color:var(--color-surface-2)] lg:hidden"
           >
             ☰
+            {!ownAi && approvals > 0 && (
+              <span aria-hidden data-testid="menu-approvals-badge" className="absolute right-0 top-0 flex min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-[18px] text-white">
+                {approvals > 99 ? "99+" : approvals}
+              </span>
+            )}
           </button>
         )}
 
@@ -126,6 +137,7 @@ export function Topbar({
             )}
           </button>
 
+          {ownAi && (
           <button
             type="button"
             data-testid="ai-orb"
@@ -141,6 +153,7 @@ export function Topbar({
               </span>
             )}
           </button>
+          )}
         </div>
       </div>
 
