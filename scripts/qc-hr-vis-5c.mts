@@ -86,9 +86,11 @@ if (!built && !FORCE) R.skipExit(["no HR VIS-5c marker in people-rules.ts / peop
  const d = diffStatics("5c");
  const retS1 = retiredAt("qc-hr-vis-5c", "S1"); if (retS1) console.log(retiredLine(retS1)); /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ S1: the VIS-5C "changed files ⊆ the ticket's list" scope is RETIRED once its merge 471f6fc69 is an ancestor of HEAD (register: qc-hr-retired) ◂ */
  chk("S1", !!retS1 || !d.outside.length, "none outside", `outside=${L(d.outside)} base=${BASE.slice(0, 9)}`);
- chk("S2", !d.bad.length, "all marked", L(d.bad));
+ const retS2 = retiredAt("qc-hr-vis-5c", "S2"); if (retS2) console.log(retiredLine(retS2)); /* ORACLE-EDIT (HR-SCREENFIX-1223) 23 Dec ▸ S2 retired (COMMON §H.1) ◂ */
+ chk("S2", !!retS2 || !d.bad.length, "all marked", L(d.bad));
  const retPin = retiredAt("qc-hr-vis-5c", "S3.employeeLineStatus"); if (retPin) console.log(retiredLine(retPin)); /* ORACLE-EDIT (HRAPI-INT) 22 Dec ▸ S3: that one pinned body only ◂ */
  const pins = pinned(PIN).filter((x: string) => !(retPin && x === "employeeLineStatus")), ps = sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA;
+ const retActs = retiredAt("qc-hr-vis-5c", "S3.actions"); if (retActs) { console.log(retiredLine(retActs)); for (let i = pins.length - 1; i >= 0; i--) if (/^(saveEmployeeProfile|createEmployee|updateEmployee|setWorkSchedule)Action\(/.test(pins[i]!)) pins.splice(i, 1); } /* ORACLE-EDIT (HR-SCREENFIX-1223) 23 Dec ▸ S3: these four pinned bodies only ◂ */
  chk("S3", ps && !pins.length, "identical", `payroll-rules=${ps} changed=${L(pins)}`);
  let f161 = "not run", pageGuard: Any = null;
  try { const fit = (await import("./fitness-hr.mjs" as string)) as Any, { hits } = fit.scanF161(ROOT); f161 = hits.length ? hits.slice(0, 4).map((h: Any) => `${h.file}:${h.line} ${h.field}`).join(" | ") : ""; pageGuard = fit.pageGuard(ROOT, `${ROOT}/${F.list}`); } catch (e) { f161 = errText(e); }

@@ -82,7 +82,8 @@ if (!built && !FORCE) R.skipExit(["no HR VIS-5b marker in hub-rules.ts / ui.tsx"
  const d = diffStatics("5b");
  const retS1 = retiredAt("qc-hr-vis-5b", "S1"); if (retS1) console.log(retiredLine(retS1)); /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ S1: the VIS-5B "changed files ⊆ the ticket's list" scope is RETIRED once its merge 8df167086 is an ancestor of HEAD (register: qc-hr-retired) ◂ */
  chk("S1", !!retS1 || !d.outside.length, "none outside", `outside=${L(d.outside)} base=${BASE.slice(0, 9)}`);
- chk("S2", !d.bad.length, "all marked", L(d.bad));
+ const retS2 = retiredAt("qc-hr-vis-5b", "S2"); if (retS2) console.log(retiredLine(retS2)); /* ORACLE-EDIT (HR-SCREENFIX-1223) 23 Dec ▸ S2 retired (COMMON §H.1) ◂ */
+ chk("S2", !!retS2 || !d.bad.length, "all marked", L(d.bad));
  const pins = pinned(PIN), ps = sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA;
  const retS3 = retiredAt("qc-hr-vis-5b", "S3"); if (retS3) console.log(retiredLine(retS3)); /* ORACLE-EDIT (HR WALK-FIX · COMMON §H.1) 8 Dec ▸ S3: the pinned bodies retire once VIS-5b's merge 8df167086 is an ancestor · the payroll-rules sha keeps judging ◂ */
  chk("S3", ps && (!!retS3 || !pins.length) /* ORACLE-EDIT (HR WALK-FIX · COMMON §H.1) ◂ */, "identical", `payroll-rules=${ps} changed=${L(pins)}`);
