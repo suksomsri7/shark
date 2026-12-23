@@ -5,6 +5,7 @@
 // testid ใหม่: ลูกค้า tb-contact · tb-contact-phone · tb-contact-line · ร้าน ticket-order-source[data-source=ONLINE|COUNTER|…] · ticket-order-match · ticket-orders-online-note · ticket-cancel-slip[data-state=WAITING|APPLYING] · ticket-cancel-slip-link · ticket-cancel-online
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,10 +31,12 @@ type Rec = Record<string, unknown>;
 type AnyFn = (...a: unknown[]) => unknown;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
-const cks: { id: string; ok: boolean; skip?: boolean; notBuilt?: boolean }[] = [];
+const cks: { id: string; ok: boolean; skip?: boolean; notBuilt?: boolean; knownRed?: boolean }[] = [];
 class AssertFail extends Error {}
 class SkipErr extends Error {}
 class NotBuilt extends Error {}
+/** พฤติกรรมที่รู้ว่ายังไม่ถูก รอมติ (อ้างเลข OQ) — ไม่นับเป็นผ่าน ไม่ทำให้ชุดล้ม · แก้แล้วข้อจะเขียวเอง */
+class KnownRed extends Error {}
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
 const fmt = (v: unknown) => { try { return String(JSON.stringify(v)).slice(0, 400); } catch { return String(v); } };
 const ok = (c: unknown, why: string) => { if (!c) throw new AssertFail(why); };
@@ -50,6 +53,7 @@ const st = async (id: string, name: string, fn: () => unknown) => {
   try { await fn(); cks.push({ id, ok: true }); console.log(`  ✅ [${id}] ${name}`); }
   catch (e) {
     if (e instanceof SkipErr) { cks.push({ id, ok: true, skip: true }); console.log(`  ⏭️  [${id}] ${name} — ข้าม: ${e.message}`); return; }
+    if (e instanceof KnownRed) { cks.push({ id, ok: true, knownRed: true }); console.log(`  🟥 [${id}] ${name} — แดงที่รู้จัก: ${e.message}`); return; }
     if (e instanceof NotBuilt) { cks.push({ id, ok: true, notBuilt: true }); console.log(`  🚧 [${id}] ${name} — ยังไม่สร้าง: ${e.message}`); return; }
     cks.push({ id, ok: false }); console.log(`  ❌ [${id}] ${name} — ${e instanceof AssertFail ? e.message : `throw: ${errMsg(e)} ${e instanceof Error ? String(e.stack).split("\n").slice(1, 3).join(" | ") : ""}`}`);
   }
@@ -276,6 +280,7 @@ try {
   /** ฟิกซ์เจอร์ช่องทางติดต่อ (เขียนฐานตรง — ไม่มีการเขียนผ่านบริการในรอบนี้) */
   const mkSys = async (tenantId: string, type: string, o: Rec = {}) => ins("AppSystem", { id: rid("sys"), tenantId, type, name: `ระบบ ${type}`, settings: "{}", active: true, updatedAt: new Date(), ...o });
   const mkBook = async (tenantId: string, phone: string | null, o: Rec = {}) => { const id = await mkSys(tenantId, "ACCOUNT", o); await ins("AccountSettings", { id: rid("as"), tenantId, systemId: id, orgName: "สมุดทดสอบ", phone, updatedAt: new Date() }); return id; };
+  /** 🔴 ใส่ meta.basicId เอง = ทดสอบตัวเลือก/ตัวแสดงผลเท่านั้น — วันนี้ไม่มีโค้ดใดของระบบเขียนค่านี้ (OQ293) · ทางจริงของร้านอยู่ที่ S-8 */
   const mkLine = async (tenantId: string, basicId: string, o: Rec = {}) => ins("ChatChannelConnection", { id: rid("cc"), tenantId, systemId: rid("chat"), type: "LINE", displayName: "ช่องลับ", externalAccountId: rid("ext"), credentials: { secret: "SECRET-CRED" }, status: "CONNECTED", meta: { basicId }, updatedAt: new Date(), ...o });
   const setConn = (tenantId: string, own: string, unitId: string, v: unknown) => setKey(tenantId, own, "messaging.lineConnectionId", unitId, v);
   const contact = async (w: World, us: string, tenantSlug = w.tSlug) => call(TB.loadTicketContact, { ...inp(w, new Map(), newIp(), {}, us), tenantSlug });
@@ -286,17 +291,17 @@ try {
   let bookA = "", lineA = "";
   const seedContact = async (w: World) => { if (bookA) return; bookA = await mkBook(w.tA, BOOK_PHONE); await mkPos(w.tA, w.uA, { header: { phone: PHONE } }); lineA = await mkLine(w.tA, LINE, { defaultUnitId: w.uA }); await mkPos(w.tB, w.uB, { header: { phone: OTHER_PHONE } }); await mkLine(w.tB, "@otherqc"); };
   const clearContact = async (w: World) => { for (const t of ["AccountSystemLink", "AppSystemUnit", "AccountSettings", "ChatChannelConnection", "AppSystem"]) await pool.query(`DELETE FROM "${t}" WHERE "tenantId" = ANY($1::text[])`, [[w.tA, w.tB]]); await pool.query(`DELETE FROM "SettingValue" WHERE "tenantId" = ANY($1::text[]) AND key = 'messaging.lineConnectionId'`, [[w.tA, w.tB]]); bookA = ""; lineA = ""; };
-  /** ทุกบล็อกข้อความบนหน้าที่บอกให้ติดต่อร้าน: จำนวนที่ไม่มีช่องทางตามหลัง (ในกล่องเดียวกันหรือกล่องแม่ที่ใกล้สุดภายใน 3 ชั้น) */
-  const asks = async (p: Any): Promise<{ n: number; miss: string[] }> => p.evaluate(() => {
+  /** ทุกบล็อกข้อความบนหน้าที่บอกให้ติดต่อร้าน: จำนวนที่ไม่มีช่องทางตามหลัง (ต้องอยู่ในตัวข้อความเองหรือกล่องแม่ชั้นเดียว · หน้าเลือกใช้ up 3: ป้ายอยู่ในแถว ช่องทางอยู่ใต้รายการ) */
+  const asks = async (p: Any, up = 1): Promise<{ n: number; miss: string[] }> => p.evaluate((up_: number) => {
     const out: { n: number; miss: string[] } = { n: 0, miss: [] };
     for (const e of document.querySelectorAll("p, div, span, h2")) {
       const own = [...e.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent ?? "").join(" ");
       if (!/ติดต่อร้าน|contact the shop/i.test(own) || (e as HTMLElement).offsetParent === null) continue;
-      out.n++; let a: Element | null = e, hit = false; for (let i = 0; i < 4 && a; i++, a = a.parentElement) if (a.querySelector('[data-testid="tb-contact"]')) { hit = true; break; }
+      out.n++; let a: Element | null = e, hit = false; for (let i = 0; i <= up_ && a; i++, a = a.parentElement) if (a.querySelector('[data-testid="tb-contact"]')) { hit = true; break; }
       if (!hit) out.miss.push(own.trim().slice(0, 60));
     }
     return out;
-  });
+  }, up);
   const reachOf = async (p: Any) => p.$$eval(tid("tb-contact"), (es: Any[]) => es.map((e) => [...e.querySelectorAll("a")].map((a: Any) => `${a.innerText.trim()}|${a.getAttribute("href")}`)));
   const shotC = async (p: Any, name: string) => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true }); };
   const sellPage = async (w: World, orderId: string) => { const sid = String(R((await q(`SELECT "sessionId" AS s FROM "TicketOrder" WHERE id = $1`, [orderId]))[0]).s); return `/app/u/${w.uSlug}/ticket/event/${w.ev.id}?tab=sell&day=${w.day}&session=${sid}`; };
@@ -314,7 +319,7 @@ try {
   });
   await st("N-2", "ค่าคงที่ชื่อผู้ซื้อออนไลน์ของจอ = PUBLIC_DEFAULT_NAME ของบริการ · กล่องเตือนค่าตั้งขายออนไลน์พูดเรื่องพร้อมเพย์ POS รายสาขา · ชั้นจอลูกค้าไม่ import modules/ticket", async () => {
     const si = R(await import("@/lib/modules/ticket/sellable-impl")); const bn = R(await import("@/lib/modules/ticket/buyer-name")); eq([(bn.isOnlineBuyerDefault as AnyFn)(si.PUBLIC_DEFAULT_NAME), (bn.isOnlineBuyerDefault as AnyFn)("คุณหน้าร้าน")], [true, false], "ชื่อ");
-    const NT = R(await import("../src/app/app/u/[unitSlug]/ticket/settings/ticket-settings-notes")); const n = R(R(NT.FIELD_NOTES)["ticket.sell.onlineEnabled"]); ok(/พร้อมเพย์/.test(String(n.body)) && /POS/.test(String(n.body)) && /ไม่ใช้กับตั๋วออนไลน์/.test(String(n.body)), `กล่องเตือน ${fmt(n)}`);
+    const NT = R(await import("../src/app/app/u/[unitSlug]/ticket/settings/ticket-settings-notes")); const n = R(R(NT.FIELD_NOTES)["ticket.sell.onlineEnabled"]); ok(/พร้อมเพย์/.test(String(n.body)) && /POS/.test(String(n.body)) && /ไม่ใช้กับตั๋วออนไลน์/.test(String(n.body)) && /เบอร์ใบเสร็จ/.test(String(n.body)) && /ไม่ได้ผูก POS.*ไม่เห็นเบอร์/.test(String(n.body)), `กล่องเตือน ${fmt(n)}`);
     eq(SCREEN_FILES.filter((f) => /@\/lib\/modules\/ticket|@\/lib\/core\/db/.test(stripComments(read(f)))), [], "import");
   });
 
@@ -333,7 +338,8 @@ try {
   await st("S-3", "ลำดับเบอร์: เบอร์ใบเสร็จของสาขา → หัวใบเสร็จ POS · หน่วยที่ไม่ได้ผูก POS ⇒ ไม่มีเบอร์ · ค่าที่ไม่ใช่เบอร์ถูกทิ้ง/ตัดเฉพาะเลข", async () => {
     const w = world(); await clearContact(w); const get = async (us = w.uSlug) => R((await contact(w, us)).shop).phone;
     try { const pos = await mkPos(w.tA, w.uA, {}); const rc = (v: Rec) => pool.query(`UPDATE "AppSystem" SET settings = $2 WHERE id = $1`, [pos, JSON.stringify({ pos: { receipt: v } })]); eq(await get(), null, "POS ว่าง");
-      await rc({ header: { phone: "โทร. 02-333-0000 ต่อ 12" } }); eq(await get(), "02-333-0000", "หัวใบเสร็จ"); await rc({ header: { phone: "02-333-0000" }, byUnit: { [w.uA]: { phone: "+66 81 234 5678" }, [uOff]: { phone: "02-444-0000" } } }); eq([await get(), await get(uSlugOff)], ["+66 81 234 5678", null], "สาขา · หน่วยที่ไม่ได้ผูก"); await rc({ byUnit: { [w.uA]: { phone: "<script>ไม่มี</script>" } } }); eq(await get(), null, "ไม่ใช่เบอร์"); }
+      await rc({ header: { phone: "โทร. 02-333-0000 ต่อ 12" } }); eq(await get(), "02-333-0000", "หัวใบเสร็จ"); await rc({ header: { phone: "02-333-0000" }, byUnit: { [w.uA]: { phone: "+66 81 234 5678" }, [uOff]: { phone: "02-444-0000" } } }); eq([await get(), await get(uSlugOff)], ["+66 81 234 5678", null], "สาขา · หน่วยที่ไม่ได้ผูก"); await rc({ byUnit: { [w.uA]: { phone: "<script>ไม่มี</script>" } } }); eq(await get(), null, "ไม่ใช่เบอร์");
+      const got: unknown[] = []; const CASES: [string, string | null][] = [["02-123-4567-9", "02-123-4567"], ["02 123 4567 ถึง 9", "02 123 4567"], ["02-123-4567, 02-999-8888", "02-123-4567"], ["02-123-4567 02-999-8888", "02-123-4567"], ["081-234-5678-9", "081-234-5678"], ["076-123-456", "076-123-456"], ["+66 2 123 4567-9", "+66 2 123 4567"], ["+66 81 234 5678", "+66 81 234 5678"], ["1672", "1672"], ["02-1", null]]; for (const [v] of CASES) { await rc({ header: { phone: v } }); got.push(await get()); } eq(got, CASES.map(([, x]) => x), "[m3] เบอร์แบบช่วง/หลายเบอร์/ไม่ครบหลัก"); }
     finally { await clearContact(w); }
   });
   await st("S-7", "[มติผู้คุม] เบอร์มีเฉพาะในสมุดบัญชี (สมุดหลัก · สมุดที่ POS ผูก) ⇒ ไม่คืนเบอร์ — อาจเป็นเบอร์ส่วนตัวเจ้าของ · ตัวควบคุมบวก: ตั้งหัวใบเสร็จแล้วขึ้น", async () => {
@@ -342,8 +348,16 @@ try {
   await st("S-4", "LINE: ที่ตั้งให้สาขาชนะ · OA ของหน่วย · OA เดียวของร้านที่ไม่ติดป้าย · ก้ำกึ่ง/ติดป้ายหน่วยอื่น/ถูกตัดการเชื่อม/รูปผิด ⇒ ไม่แสดง", async () => {
     const w = world(); await clearContact(w); const get = async (us = w.uSlug) => R((await contact(w, us)).shop).line;
     try { const a = await mkLine(w.tA, "@one"); eq(await get(), "@one", "OA เดียว"); const b = await mkLine(w.tA, "@two"); eq(await get(), null, "ก้ำกึ่ง"); await setConn(w.tA, w.own, w.uA, b); eq([await get(), await get(uSlugOff)], ["@two", null], "ตั้งให้สาขา"); await setConn(w.tA, w.own, w.uA, null); await pool.query(`UPDATE "ChatChannelConnection" SET "defaultUnitId" = $2 WHERE id = $1`, [a, w.uA]); eq(await get(), "@one", "OA ของหน่วย");
-      await pool.query(`DELETE FROM "ChatChannelConnection" WHERE id = $1`, [b]); eq(await get(uSlugOff), null, "ติดป้ายหน่วยอื่น"); await pool.query(`UPDATE "ChatChannelConnection" SET meta = $2 WHERE id = $1`, [a, JSON.stringify({ basicId: "@x\"><script>" })]); eq(await get(), null, "รูปผิด"); const st0 = String((await q(`SELECT unnest(enum_range(NULL::"ChatConnectionStatus"))::text AS s`)).map((r) => r.s).find((s) => s !== "CONNECTED")); await pool.query(`UPDATE "ChatChannelConnection" SET meta = $2, status = $3::"ChatConnectionStatus" WHERE id = $1`, [a, JSON.stringify({ basicId: "@one" }), st0]); eq(await get(), null, `สถานะ ${st0}`); }
+      await pool.query(`DELETE FROM "ChatChannelConnection" WHERE id = $1`, [b]); eq(await get(uSlugOff), null, "ติดป้ายหน่วยอื่น"); await pool.query(`UPDATE "ChatChannelConnection" SET meta = $2 WHERE id = $1`, [a, JSON.stringify({ basicId: "@x\"><script>" })]); eq(await get(), null, "รูปผิด"); const st0 = String((await q(`SELECT unnest(enum_range(NULL::"ChatConnectionStatus"))::text AS s`)).map((r) => r.s).find((s) => s !== "CONNECTED")); await pool.query(`UPDATE "ChatChannelConnection" SET meta = $2, status = $3::"ChatConnectionStatus" WHERE id = $1`, [a, JSON.stringify({ basicId: "@one" }), st0]); eq(await get(), null, `สถานะ ${st0}`);
+      await setConn(w.tA, w.own, w.uA, a); const got: Rec = {}; for (const x of ["CONNECTED", "DISABLED", "EXPIRED"]) { await pool.query(`UPDATE "ChatChannelConnection" SET status = $2::"ChatConnectionStatus" WHERE id = $1`, [a, x]); got[x] = await get(); } eq(got, { CONNECTED: "@one", DISABLED: null, EXPIRED: null }, "[m2] ที่ตั้งให้สาขาแต่ร้านปิด/หมดอายุ"); }
     finally { await clearContact(w); }
+  });
+  await st("S-8", "[OQ293] ร้านเชื่อม LINE OA ด้วยทางจริง (connectLine · LINE จำลองตอบ basicId) ⇒ หน้าลูกค้าควรมี LINE — วันนี้โมดูลแชทไม่เก็บ basicId จึงไม่ขึ้น", async () => {
+    const w = world(); await clearContact(w); ok(process.env.APP_ENV !== "production", "APP_ENV"); let hits = 0; const old = process.env.LINE_API_BASE;
+    const srv = createServer((rq, rs) => { if (rq.url === "/v2/bot/info") hits++; rs.setHeader("content-type", "application/json"); rs.end(JSON.stringify({ userId: `U${hex(16)}`, basicId: "@realoa", displayName: "OA จริง", chatMode: "chat", markAsReadMode: "auto" })); }); await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
+    try { process.env.LINE_API_BASE = `http://127.0.0.1:${(srv.address() as { port: number }).port}`; const CH = R(await import("@/lib/modules/chat/service")); const sys = await mkSys(w.tA, "CHAT"); const r = await call(CH.connectLine, { tenantId: w.tA, systemId: sys, displayName: "OA จริง", channelAccessToken: "qc-token", channelSecret: "qc-secret" }); eq([r.ok, hits], [true, 1], `เชื่อม ${fmt(r)}`);
+      const row_ = R((await q(`SELECT status::text AS status, meta FROM "ChatChannelConnection" WHERE id = $1`, [r.id]))[0]); eq(row_.status, "CONNECTED", "สถานะ"); await setConn(w.tA, w.own, w.uA, r.id); const line = R((await contact(w, w.uSlug)).shop).line; if (line === "@realoa") return; eq([line, R(row_.meta).basicId ?? null], [null, null], "พฤติกรรมที่ตรึงไว้"); throw new KnownRed("OQ293 — chat/service.connectLine ไม่เขียน meta.basicId ⇒ LINE ไม่ขึ้นหน้าลูกค้า (รอเจ้าของ)"); }
+    finally { if (old === undefined) delete process.env.LINE_API_BASE; else process.env.LINE_API_BASE = old; srv.close(); await clearContact(w); }
   });
   await st("S-5", "จำนวน SQL: loadTicketContact (แทน loadTicketShop บนหน้าเลือก/ยืนยัน/ออเดอร์) ใช้น้อยกว่า loadTicketShop และไม่ขึ้นกับจำนวน OA · ถังอ่านนับ 1 · ถังเต็ม ⇒ RATE_LIMITED", async () => {
     const w = world(); await seedContact(w); await contact(w, w.uSlug); const shop = await countSql(() => call(TB.loadTicketShop, inp(w, new Map(), newIp()))), one = await countSql(() => contact(w, w.uSlug)); for (let i = 0; i < 5; i++) await mkLine(w.tA, `@m${i}`); const many = await countSql(() => contact(w, w.uSlug)); console.log(`     ℹ️ SQL ต่อคำขอ: loadTicketShop ${shop} · loadTicketContact ${one} (6 OA: ${many})`); ok(shop > 0 && one > 0 && one < shop, `${one} < ${shop}`); eq(many, one, "คงที่");
@@ -388,7 +402,7 @@ try {
   await st("C-5", "หน้าเลือก (ประเภทราคา 0 \"ติดต่อร้าน\") และหน้ายืนยัน (ร้านไม่มีบัญชีรับเงิน/ปิดขาย) มีช่องทางเมื่อร้านตั้ง · ไม่ตั้ง ⇒ ไม่มี · ข้อความที่ไม่เกี่ยว (ใส่เบอร์ผิด) ไม่มี", async () => {
     const w = need(); await clearContact(w); const x = await newCtx(); try { const { p, ref } = await holdVia(w, x, { plus: [[0, 1]] }); await waitUrl(p, /\/checkout/, tid("tb-checkout")); const see = async (path_: string) => { await go(p, `${base(w)}${path_}`); return reachOf(p); }; const pick = `/e/${ref}?from=${w.day}&d=${w.day}`;
       eq([await see(`${pick}&lang=th`), await see("/checkout?err=NO_RECEIVER&lang=th")], [[], []], "ไม่ตั้ง"); await seedContact(w);
-      for (const lang of ["th", "en"]) { eq((await see(`${pick}&lang=${lang}`)).at(-1), want(lang), `เลือก ${lang}`); eq((await asks(p)).miss, [], "เลือก"); await shotC(p, `c-pick-${lang}-390`); eq((await see(`/checkout?err=NO_RECEIVER&lang=${lang}`))[0], want(lang), `ยืนยัน ${lang}`); await shotC(p, `c-checkout-${lang}-390`); } eq([await see("/checkout?err=INVALID&f=phone&lang=th"), await see("/checkout?lang=th")], [[], []], "ไม่เกี่ยว"); await closeP(p); } finally { await closeC(x); }
+      for (const lang of ["th", "en"]) { eq((await see(`${pick}&lang=${lang}`)).at(-1), want(lang), `เลือก ${lang}`); eq((await asks(p, 3)).miss, [], "เลือก"); await shotC(p, `c-pick-${lang}-390`); eq((await see(`/checkout?err=NO_RECEIVER&lang=${lang}`))[0], want(lang), `ยืนยัน ${lang}`); await shotC(p, `c-checkout-${lang}-390`); } eq([await see("/checkout?err=INVALID&f=phone&lang=th"), await see("/checkout?lang=th")], [[], []], "ไม่เกี่ยว"); await closeP(p); } finally { await closeC(x); }
   });
 
   await st("C-6", "[มติผู้คุม] ร้านมีเบอร์เฉพาะในสมุดบัญชี ⇒ หน้าออเดอร์/ยืนยัน/เลือก ไม่มีเบอร์และไม่มีบรรทัดลอย (HTML ก็ไม่มี)", async () => {
@@ -408,7 +422,9 @@ try {
     const w = need(); const b = await buy(w); const url = await sellPage(w, b.orderId); const NOTE = tid("ticket-orders-online-note");
     for (const lang of ["th", "en"]) { const { p, x } = await shopPage(w, "own", url, { lang }); try { await p.waitForSelector(row(b.orderId)); const t = await txt(p, NOTE); ok(t.includes("อควาเรียมอันดามัน จำกัด") && /POS/.test(t) && (lang === "th" ? /แอปธนาคาร/ : /bank app/).test(t), t); } finally { await done(x, p); } }
     await pool.query(`UPDATE "PaymentProfile" SET "promptpayId" = NULL WHERE "tenantId" = $1`, [w.tA]); try { const { p, x } = await shopPage(w, "own", url); try { await p.waitForSelector(row(b.orderId)); const t = await txt(p, NOTE); ok(/ยังไม่ได้ตั้งพร้อมเพย์/.test(t) && !t.includes("จำกัด"), t); } finally { await done(x, p); } } finally { await pool.query(`UPDATE "PaymentProfile" SET "promptpayId" = '0812345678' WHERE "tenantId" = $1`, [w.tA]); }
-    const so = await shopPage(w, "sell", url); try { await so.p.waitForSelector(row(b.orderId)); const html = String(await so.p.content()); eq([await count(so.p, NOTE), html.includes("อควาเรียมอันดามัน จำกัด"), html.includes("••••••1180")], [0, false, false], "ขายอย่างเดียว"); } finally { await done(so.x, so.p); }
+    const leak = async (p: Any) => { const h = String(await p.content()).normalize("NFKC"); return [h.includes("อควาเรียมอันดามัน จำกัด".normalize("NFKC")), h.includes("••••••1180")]; }; // ชื่อผู้รับจากชั้นรับเงินเป็นรูป NFKC (ำ แยกตัว) ⇒ เทียบดิบไม่เจอเสมอ
+    const ow = await shopPage(w, "own", url); try { await ow.p.waitForSelector(row(b.orderId)); eq(await leak(ow.p), [true, true], "ตัวควบคุมบวก: เจ้าของต้องพบทั้งคู่"); } finally { await done(ow.x, ow.p); }
+    const so = await shopPage(w, "sell", url); try { await so.p.waitForSelector(row(b.orderId)); eq([await count(so.p, NOTE), ...(await leak(so.p))], [0, false, false], "ขายอย่างเดียว"); } finally { await done(so.x, so.p); }
     const { p, x } = await shopPage(w, "own", url); try { await click(p, `${row(b.orderId)} ${tid("ticket-order-pay")}`); await until(() => stOf(b), (s) => s === "PAID", "รับเงิน"); } finally { await done(x, p); }
     const only = await evOf(w, w.uA, "งานหน้าร้านล้วน"); const r = await call(FAC.sellAtCounterAs, ctxA(w), { unitId: w.uA, eventId: only.id, sessionId: only.sessions.at(-1), requestId: crypto.randomUUID(), buyerName: "คุณหน้าร้าน", lines: [{ ticketTypeId: only.types[0], qty: 1 }], paid: false }); ok(r.ok === true, fmt(r)); const z = await shopPage(w, "own", `/app/u/${w.uSlug}/ticket/event/${only.id}?tab=sell&day=${w.day}&session=${only.sessions.at(-1)}`); try { await z.p.waitForSelector(row(String(r.orderId))); eq(await count(z.p, NOTE), 0, "ไม่มีออนไลน์"); } finally { await done(z.x, z.p); }
   });
@@ -433,6 +449,12 @@ try {
     const w = need(); const b = await buy(w); const url = await sellPage(w, b.orderId); for (const lang of ["th", "en"] as const) { const { p, x } = await shopPage(w, "own", url, { lang, width: 390 }); try { await p.waitForSelector(tid("ticket-sell-form")); await click(p, tid("ticket-sell-plus")); const h = await p.$(tid("ticket-sell-buyer")); await h.type("คุณซื้อเอง"); await until(() => attr(p, tid("ticket-sell-form"), "data-request"), (v) => !!v, "requestId"); await click(p, tid("ticket-sell-paid")); await p.waitForSelector(tid("ticket-sell-ok")); const t = await txt(p, tid("ticket-sell-ok")); ok(t.includes(MSG[lang]["sell.okPaidSub"]), t); eq(await overflowOf(p), 0, "ล้น"); await p.$eval(tid("ticket-sell-ok"), (e: Any) => e.scrollIntoView({ block: "center" })); if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, `b-sell-ok-${lang}-390.png`) }); } } finally { await done(x, p); } }
   });
 
+  await st("B-7", "[m1] กล่องยกเลิกเปิดค้าง/จอเก่า: ออเดอร์มีสลิปถูกออเดอร์ใหม่ดันตกไปหน้า 2 ตอนโหลดซ้ำ ⇒ คำเตือนสลิปยังอยู่", async () => {
+    const w = need(); const ev = await evOf(w, w.uA, "งานหลายหน้า"); const b = await buy(w, { ev }); await mkSlip(w, b); const sid = String(ev.sessions.at(-1)); const { p, x } = await shopPage(w, "own", `/app/u/${w.uSlug}/ticket/event/${ev.id}?tab=sell&day=${w.day}&session=${sid}`);
+    try { await p.waitForSelector(row(b.orderId)); for (let i = 0; i < 20; i++) { const r = await call(FAC.sellAtCounterAs, ctxA(w), { unitId: w.uA, eventId: ev.id, sessionId: sid, requestId: crypto.randomUUID(), buyerName: "คุณหน้าร้าน", lines: [{ ticketTypeId: ev.types[0], qty: 1 }], paid: false }); ok(r.ok === true, fmt(r)); }
+      await click(p, `${row(b.orderId)} ${tid("ticket-order-cancel")}`); await p.waitForSelector(tid("ticket-confirm")); await until(() => count(p, row(b.orderId)), (k) => k === 0, "แถวตกหน้า", 20_000); await sleep(500); eq([await count(p, tid("ticket-cancel-slip")), await count(p, tid("ticket-cancel-online"))], [1, 0], "คำเตือนสลิป"); await shotC(p, "b-cancel-pushed-th-1440"); } finally { await done(x, p); }
+  });
+
   // ═══════════════ E ปิดท้าย ═══════════════
   console.log("\n── E: ปิดท้าย ──");
   await st("E-1", "ลบร้านชั่วคราว ⇒ ไม่เหลือร้าน/ผู้ใช้/อีเวนต์/ออเดอร์/hold ของชุด", async () => {
@@ -452,8 +474,8 @@ try {
   await pool.end().catch(() => undefined);
 }
 const notBuilt = cks.filter((c) => c.notBuilt).map((c) => c.id);
-const passed = cks.filter((c) => c.ok && !c.skip && !c.notBuilt).length, failed = cks.filter((c) => !c.ok).map((c) => c.id), skipped = cks.filter((c) => c.skip).map((c) => c.id);
-console.log(`\n${LABEL}: ${passed}/${cks.length} ผ่าน${notBuilt.length ? ` · ยังไม่สร้าง ${notBuilt.length}` : ""}${skipped.length ? ` · ข้าม ${skipped.join(", ")}` : ""}${failed.length ? ` · แดง ${failed.join(", ")}` : ""}`);
-console.log(`JSON_SUMMARY ${JSON.stringify({ suite: LABEL, total: cks.length, passed, failed, notBuilt, skipped })}`);
+const passed = cks.filter((c) => c.ok && !c.skip && !c.notBuilt && !c.knownRed).length, knownRed = cks.filter((c) => c.knownRed).map((c) => c.id), failed = cks.filter((c) => !c.ok).map((c) => c.id), skipped = cks.filter((c) => c.skip).map((c) => c.id);
+console.log(`\n${LABEL}: ${passed}/${cks.length} ผ่าน${notBuilt.length ? ` · ยังไม่สร้าง ${notBuilt.length}` : ""}${skipped.length ? ` · ข้าม ${skipped.join(", ")}` : ""}${knownRed.length ? ` · แดงที่รู้จัก ${knownRed.join(", ")}` : ""}${failed.length ? ` · แดง ${failed.join(", ")}` : ""}`);
+console.log(`JSON_SUMMARY ${JSON.stringify({ suite: LABEL, total: cks.length, passed, failed, knownRed, notBuilt, skipped })}`);
 for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
 process.exit(exit || (failed.length ? 1 : notBuilt.length ? 2 : 0));
