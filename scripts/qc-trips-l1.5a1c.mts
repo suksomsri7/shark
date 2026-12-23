@@ -874,7 +874,7 @@ try {
     const f = await live(); await pool.query(`UPDATE "TripDeparture" SET status = 'CANCELLED' WHERE id = $1`, [f.d]); eq(R(await online(f.p)).reason, "NO_TRIP", "ยกเลิกหมด"); await pool.query(`UPDATE "TripDeparture" SET status = 'OPEN' WHERE id = $1`, [f.d]); eq(R(await online(f.p)).reason, null, "กลับมา");
     const past = okR(await fsoft(TVI.mod?.loadLiveaboardProductVM, "loadLiveaboardProductVM", OA(), { unitId: uA, productId: f.p.id }, { now: new Date("2028-01-01T00:00:00Z") }), "อนาคต"); eq(R(past.online).reason, "NO_TRIP", "ผ่านไปแล้ว");
     for (const [key, val, back, why] of [["trips.public.bookingEnabled", false, true, "BOOKING_OFF"], ["trips.sell.confirmMode", "SHOP_CONFIRMS", "AUTO", "SHOP_CONFIRMS"]] as [string, unknown, unknown, string][]) {
-      try { await setUnit(key, val); eq([await online(f.p), (await laQuote({ slug: f.slug, dep: f.d })).code], [{ url: laUrl(f.slug), reason: why }, why], why); } finally { await setUnit(key, back); }
+      try { await setUnit(key, val); const lq = await laQuote({ slug: f.slug, dep: f.d }); eq([await online(f.p), lq.ok, lq.code, lq.reason], [{ url: laUrl(f.slug), reason: why }, false, "UNAVAILABLE", why], why); } finally { await setUnit(key, back); }
     }
     eq([R(await online(f.p)).reason, (await laQuote({ slug: f.slug, dep: f.d })).ok], [null, true], "ตัวควบคุม: คืนค่าแล้วจองได้"); failR(await fsoft(TVI.mod?.loadLiveaboardProductVM, "loadLiveaboardProductVM", cx("ob"), { unitId: uB, productId: f.p.id }), "NOT_FOUND", "ร้านอื่น");
   });
