@@ -608,15 +608,15 @@ try {
     failR(await spv(cx("ob"), { unitId: uB, productId: p.id, vesselId: v.vessel }), "NOT_FOUND", "ร้าน B");
     okR(await spv(cx("pedit"), { unitId: uA, productId: p.id, vesselId: v.vessel }), "product.edit");
   });
-  await st2("V-8", "publishProduct สินค้าที่ผูกเรือ ⇒ BAD_STATE (BERTH_SALE_NOT_READY · OC-5) · สถานะคง DRAFT", async () => {
+  await st2("V-8", "publishProduct สินค้าที่ผูกเรือครบเนื้อหา ⇒ ACTIVE (L1.5 a1c ถอดด่านผูกเรือ) · กดซ้ำ ⇒ BAD_STATE", async () => {
     needSetup(); const v = await mkVes("V8"); const p = await mkProd({ vesselId: v.vessel }); await addPax(p);
     const r = await tcall("publishProduct", OA(), { unitId: uA, productId: p.id });
-    failR(r, "BAD_STATE", "เผยแพร่"); eq((await prodRow(p.id)).status, "DRAFT", "ยัง DRAFT");
+    okR(r, "เผยแพร่"); eq((await prodRow(p.id)).status, "ACTIVE", "ACTIVE"); failR(await tcall("publishProduct", OA(), { unitId: uA, productId: p.id }), "BAD_STATE", "กดซ้ำ"); // ORACLE-EDIT L1.5 a1c (Q5 · ผู้คุมอนุมัติ 22 ธ.ค.): เดิมตรึงว่ายังขายไม่ได้
     INFO.push(`V-8: publishProduct ผล ${fmt(r).slice(0, 160)}`);
   });
-  await st2("V-9", "r1 มติรอบ 2 ข้อ 1: สินค้าที่ผูกเรือและยังไม่ครบเนื้อหา (ไม่มีประเภทผู้เดินทาง) ⇒ BAD_STATE (ด่านผูกเรือมาก่อน · ไม่ใช่ PUBLISH_INCOMPLETE) · ข้อความไทยบอกเหตุ", async () => {
+  await st2("V-9", "r1 มติรอบ 2 ข้อ 1: สินค้าที่ผูกเรือและยังไม่ครบเนื้อหา (ไม่มีประเภทผู้เดินทาง) ⇒ PUBLISH_INCOMPLETE บอกรายการที่ขาด (ไม่มีด่านผูกเรือแล้ว · L1.5 a1c) · คง DRAFT", async () => {
     needSetup(); const v = await mkVes("V9"); const p = await mkProd({ vesselId: v.vessel });
-    const r = failR(await tcall("publishProduct", OA(), { unitId: uA, productId: p.id }), "BAD_STATE", "ไม่ครบเนื้อหา"); ok(/Liveaboard|เตียง/.test(String(r.message ?? "")), `ข้อความ: ${fmt(r.message)}`);
+    const r = failR(await tcall("publishProduct", OA(), { unitId: uA, productId: p.id }), "PUBLISH_INCOMPLETE", "ไม่ครบเนื้อหา"); eq(asArr(r.missing), ["SEAT_PAX_TYPE"], "รายการ"); eq((await prodRow(p.id)).status, "DRAFT", "คง DRAFT"); // ORACLE-EDIT L1.5 a1c (Q5 · ผู้คุมอนุมัติ 22 ธ.ค.): ด่านผูกเรือถูกถอด
   });
   groupLine("V");
 
