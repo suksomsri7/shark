@@ -179,6 +179,7 @@ try {
     const mir = await mirrorCard({ tenantId: T, systemId: SYS, actorUserId: uid.owner }, { cardId: X.c2, toBoardId: M.id, toColumnId: M.todo });
     const r = await prop("ed", "cards.assignees.set", { id: mir.mirrorId }, { userIds: [uid.ed] });
     chk("K2C-A1.4", "การ์ดสะท้อนบนบอร์ดที่แก้ได้: ผู้แก้ไขยังมอบหมายได้ (เขียนที่ต้นฉบับ) เหมือนปุ่มเว็บ", r.status === 200 && same(await people(X.c2), [uid.ed]), why(r));
+    await P.kanbanCard.delete({ where: { id: mir.mirrorId } }); // ชื่อของต้นฉบับ (บอร์ดลับ) ต้องไม่ค้างบนบอร์ดหลัก — ส่วน ข ใช้ชื่อนั้นตรวจการรั่ว
   }
 
   // ก3 — คอลัมน์ของบอร์ดอื่น
