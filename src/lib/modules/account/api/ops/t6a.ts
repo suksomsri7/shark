@@ -4,7 +4,7 @@ import { docSideAction } from "../../doc-side"; // audit 1214 รอบ 2 (A) �
 import { z } from "zod";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError, legalAckApiError } from "../respond";
-import { actorAuditId, actorAuditType, actorCan, actorHumanId, actorRefId } from "../actor";
+import { actorAuditId, actorAuditType, actorCan, actorHumanId, actorRefId, actorVia } from "../actor";
 import { accountNow } from "../../clock";
 import { LEGAL_WARNING_CODES } from "@/lib/core/settings/legal/warnings";
 import { resolveBookSettings, setSettings } from "@/lib/core/settings";
@@ -474,7 +474,7 @@ const grIssue = defineOp({
   input: z.object({ acknowledge: ackIn }).strict(),
   test: "T611-W2",
   async handler({ actor, input, params }) {
-    const r = await issueGoodsReceipt(ctxOf(actor), params.id ?? "", { ack: { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "rest" : "ai-proposal" }, actorId: actor.userId ?? null });
+    const r = await issueGoodsReceipt(ctxOf(actor), params.id ?? "", { ack: { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actorVia(actor) }, actorId: actor.userId ?? null });
     if (!r.ok) {
       if (r.reason === "LEGAL_ACK_REQUIRED" && r.warnings) throw legalAckApiError(r.warnings);
       throw failed(r.reason);

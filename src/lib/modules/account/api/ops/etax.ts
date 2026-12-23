@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { ETAX_TS_ELIGIBILITY, ETAX_TS_SUBJECT_DATE_FORMATS } from "@/lib/core/settings/legal/th-tax-2569";
 import { ackField } from "../ack-field";
-import { actorAuditId, actorAuditType, actorRefId, type ApiActor } from "../actor";
+import { actorAuditId, actorAuditType, actorRefId, actorVia, type ApiActor } from "../actor";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError, legalAckApiError } from "../respond";
 import { etaxDocState, etaxFile, etaxTsSettings, recordStampedFile, saveEtaxTsSettings, sendEtaxTs, type EtaxAttemptView } from "../../etax-ts";
@@ -164,8 +164,8 @@ const etaxSend = defineOp({
       idempotencyKey: input.idempotencyKey ?? null,
       actorId: actorAuditId(actor),
       actorType: actorAuditType(actor) as "USER" | "API_KEY",
-      via: actor.kind === "apikey" ? "rest" : "ai-proposal",
-      ack: { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "rest" : "ai-proposal" },
+      via: actorVia(actor),
+      ack: { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actorVia(actor) },
     });
     if (!r.ok) {
       if (r.legal) throw legalAckApiError(r.legal.warnings);
@@ -196,7 +196,7 @@ const etaxStamped = defineOp({
   test: "T5.4-API.5",
   async handler({ actor, params, input }) {
     const bytes = new Uint8Array(Buffer.from(input.contentBase64, "base64"));
-    const r = await recordStampedFile(ctxOf(actor), { documentId: params.id ?? "", submissionId: input.submissionId ?? null, fileName: input.fileName, bytes, actorId: actorAuditId(actor), actorType: actorAuditType(actor) as "USER" | "API_KEY", via: actor.kind === "apikey" ? "rest" : "ai-proposal" });
+    const r = await recordStampedFile(ctxOf(actor), { documentId: params.id ?? "", submissionId: input.submissionId ?? null, fileName: input.fileName, bytes, actorId: actorAuditId(actor), actorType: actorAuditType(actor) as "USER" | "API_KEY", via: actorVia(actor) });
     if (!r.ok) throw unprocessable(r.reason, "The stamped file was rejected; see message_th.");
     return { documentId: params.id, submissionId: r.submissionId, fileId: r.fileId, sha256: r.sha256, sizeBytes: r.sizeBytes, sameAsSent: r.sameAsSent, state: "STAMPED" };
   },

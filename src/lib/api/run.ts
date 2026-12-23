@@ -12,7 +12,7 @@
 import type { ZodType } from "zod";
 import { writeAudit } from "@/lib/core/audit";
 import { withLegalAck } from "@/lib/core/legal-ambient";
-import { actorAuditId, actorAuditType, actorCanOp, type ApiActor } from "./actor";
+import { actorAuditId, actorAuditType, actorCanOp, actorVia, type ApiActor } from "./actor";
 import type { ApiOp } from "./op";
 import { ApiError, unwrapEnvelope, type ApiErrorDetail, type PagedInfo } from "./respond";
 
@@ -105,7 +105,7 @@ export async function runOpAsActor(op: ApiOp, actor: ApiActor, args: RunOpArgs):
             codes: Array.isArray(ackRaw) ? ackRaw.filter((c): c is string => typeof c === "string") : [],
             actorId: actorAuditId(actor),
             actorType: actorAuditType(actor),
-            via: actor.via ?? (actor.kind === "apikey" ? "rest" : "ai-proposal"), // native B1 ▸ คนกดเองในแอป = "app" ◂
+            via: actorVia(actor),
           },
           callHandler,
         );

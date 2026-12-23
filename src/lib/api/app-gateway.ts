@@ -3,26 +3,26 @@
 //   REST  `/api/v1/<module>/<path>`         คีย์ API       → dispatch(…, requireApi)
 //   แอป   `/api/mobile/v1/<module>/<path>`  คนที่ล็อกอิน    → dispatch(…, ด่านในไฟล์นี้)
 //
-// 🔴 ที่นี่มีแค่ "ด่านตัวตน": session + Membership สด → ระบบ → เงื่อนไขของโมดูล → เพดานอัตรา → สิทธิ์
+// 🔴 ที่นี่มีแค่ "ด่านตัวตน": session + Membership สด → เพดานอัตรา → ระบบ → สิทธิ์ → เงื่อนไขของโมดูล
 //    ทุกอย่างหลังจากนั้น (ตรวจ input · confirm/reason · กันซ้ำ · handler · audit · ซอง) คือ `dispatch.ts` ตัวเดิม ห้ามเขียนซ้ำ
 // 🔴 ไม่รับคีย์ API (token ถูกค้นในตาราง Session เท่านั้น) และไม่เรียก `cfg.altAuth` — เลนลูกค้า/สาธารณะ/พอร์ทัลไม่มีในประตูนี้
-// 🔴 รายชื่อโมดูลและเงื่อนไขเฉพาะโมดูลอยู่ที่ `app-modules.ts`
+// 🔴 op เปิดเฉพาะที่ตารางของโมดูลตัดสินแล้ว (`app-access.ts`) — นอกนั้น 404 เหมือนไม่มี op
+// 🔴 รายชื่อโมดูลอยู่ที่ `app-modules.ts`
 
 import { requireMobile, type MobileGate } from "@/lib/mobile/auth";
 import { tenantDb } from "@/lib/core/db";
 import type { MembershipCtx } from "@/lib/core/rbac";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { actorCanOp, type ApiActor } from "./actor";
+import { appOpsOf, meetsAppRequirements, type AppAccessTable } from "./app-access";
 import { dispatch, matchOpIn } from "./dispatch";
 import { rateKindOf, type ApiMethod, type ApiOp } from "./op";
 import { API_RATE_LIMITS, HEADER_SYSTEM, requestIpOf, type ApiModuleConfig, type FrontDoor, type RequireResult } from "./require";
-import { fail, newRequestId, type ApiErrorCode } from "./respond";
+import { fail, failBody, mapError, newRequestId, type ApiErrorCode } from "./respond";
 
 /** ชื่อช่องทางที่ลง `AuditLog.after.keyName` (ตัวคนอยู่ที่ actorId) */
 export const APP_ACTOR_NAME = "แอป Lekha";
 export const APP_DENY_TH = "บัญชีของคุณยังไม่มีสิทธิ์ทำรายการนี้ — ขอสิทธิ์จากเจ้าของร้าน";
-
-export type AppRefusalInput = { req: Request; op: ApiOp; actor: ApiActor; requestId: string };
 
 /** โมดูลหนึ่งต่อเข้าประตูแอปอย่างไร */
 export type AppModule = {
@@ -30,23 +30,15 @@ export type AppModule = {
   cfg: ApiModuleConfig;
   /** ผู้กระทำแบบคนของโมดูล (ตัวเดียวกับที่ใช้ตอนคนกดยืนยันข้อเสนอ — ผูก `can()` จาก Membership) */
   personActor: (at: { tenantId: string; systemId: string; userId: string; membership: MembershipCtx }) => ApiActor;
-  /** op ที่ไม่ใช่ของคนในร้าน (เลนลูกค้า/สาธารณะ/พอร์ทัล) ⇒ ประตูนี้ตอบเหมือนไม่มี path นั้น */
-  exclude?: (op: ApiOp) => boolean;
-  /** เงื่อนไขเพิ่มของโมดูลก่อนถึง handler (หลังผ่านสิทธิ์ของ op แล้ว) — คืน Response = ปฏิเสธ */
-  refuse?: (a: AppRefusalInput) => Promise<Response | null> | Response | null;
+  /** ตารางตัดสินราย op (`src/lib/modules/<โมดูล>/api/app-access.ts`) */
+  access: AppAccessTable;
+  /** เงื่อนไขของ "ระบบ" ก่อนถึง handler (หลังผ่านสิทธิ์ของ op แล้ว) — คืน Response = ปฏิเสธ */
+  refuse?: (a: { op: ApiOp; actor: ApiActor; requestId: string }) => Promise<Response | null> | Response | null;
   /** เพดานขนาด body (ไบต์) ของ op — null = ไม่จำกัดเหมือน REST ของโมดูลนั้น */
   bodyCap?: (op: ApiOp | null) => number | null;
   /** หลังงานเขียนสำเร็จ (สถานะ < 400) */
   afterWrite?: () => void;
 };
-
-/**
- * op ที่ประตูนี้เปิด — กันสองชั้น: รายการของโมดูล + op ที่ประกาศ `idempotency: "optional"`
- * (ตามสัญญาใน `op.ts` ค่านี้ใช้กับเลนสาธารณะเท่านั้น ⇒ เลนใหม่ที่ลืมใส่ในรายการก็ยังไม่หลุดออกมา)
- */
-export function appOpsOf(m: AppModule): ApiOp[] {
-  return m.ops.filter((o) => o.idempotency !== "optional" && !m.exclude?.(o));
-}
 
 type Refusal = Extract<RequireResult, { ok: false }>;
 const no = (status: number, code: ApiErrorCode, th: string, en: string, requestId: string, extra?: Parameters<typeof fail>[5]): Refusal => ({
@@ -82,13 +74,19 @@ function requireAppPerson(m: AppModule): FrontDoor {
     const { tenantId } = g.ctx;
     const userId = g.user.id;
 
-    // ── 2. ระบบ: บังคับส่งเสมอ · ของร้านนี้ + ชนิดของโมดูล · ไม่เจอด้วยเหตุใดก็ตอบเหมือนกัน (ไม่บอกว่ามีอยู่ในร้านอื่น) ──
+    // ── 2. เพดานอัตรา ต่อ คน × ร้าน × โมดูล × ชนิดงาน (ตัวเลขของโมดูล) · ก่อนคำตอบปฏิเสธทุกชนิดหลังรู้ตัวคน ──
+    const kind = rateKindOf(op);
+    const spec = (cfg.rateLimits ?? API_RATE_LIMITS)[kind];
+    const rl = await checkRateLimitDb(`${cfg.rateNs}:api:${kind}:u:${userId}:${tenantId}`, spec);
+    if (!rl.ok) return tooMany(requestId, rl.retryAfterSec ?? Math.ceil(spec.windowMs / 1000), "ทำรายการถี่เกินไป", "Too many requests for this user in this shop.");
+
+    // ── 3. ระบบ: บังคับส่งเสมอ · ของร้านนี้ + ชนิดของโมดูล · ไม่เจอด้วยเหตุใดก็ตอบเหมือนกัน (ไม่บอกว่ามีอยู่ในร้านอื่น) ──
     const wanted = req.headers.get(HEADER_SYSTEM)?.trim();
     if (!wanted) return no(400, "system_required", "ยังไม่ได้ระบุว่าจะทำงานกับระบบไหน", "Send the X-Shark-System header with the AppSystem id.", requestId);
     const system = await tenantDb({ tenantId }).appSystem.findFirst({ where: { id: wanted, type: cfg.systemType }, select: { id: true } });
     if (!system) return no(403, "system_mismatch", "ระบบที่ระบุใช้กับร้านนี้ไม่ได้", "The requested system is not available in this shop.", requestId);
 
-    // ── 3. ผู้กระทำ ──
+    // ── 4. ผู้กระทำ + สิทธิ์ (ของปุ่มเว็บ ตามตาราง) ──
     const membership: MembershipCtx = {
       role: g.membership.role,
       unitAccess: Array.isArray(g.membership.unitAccess) ? (g.membership.unitAccess as string[]) : [],
@@ -100,22 +98,12 @@ function requireAppPerson(m: AppModule): FrontDoor {
       keyName: APP_ACTOR_NAME,
       denyMessageTh: APP_DENY_TH,
     };
-    const allowed = actorCanOp(actor, op);
+    if (!actorCanOp(actor, op)) return no(403, "scope_missing", APP_DENY_TH, "Your account does not have the permission required for this operation.", requestId, { hint: `ต้องการสิทธิ์ ${op.action}` });
+    if (!meetsAppRequirements(actor, op)) return no(403, "scope_missing", APP_DENY_TH, "This also needs a shop-level permission.", requestId);
 
-    // ── 4. เงื่อนไขของโมดูล ก่อนเพดาน (ลำดับเดียวกับประตูรุ่นของ CRM ใน REST) · คนไม่มีสิทธิ์ไม่ได้คำตอบของขั้นนี้ ──
-    if (allowed) {
-      const refused = await m.refuse?.({ req, op, actor, requestId });
-      if (refused) return { ok: false, response: refused };
-    }
-
-    // ── 5. เพดานอัตรา ต่อ คน × ร้าน × โมดูล × ชนิดงาน (ตัวเลขของโมดูล) · ก่อนสิทธิ์เหมือน REST ──
-    const kind = rateKindOf(op);
-    const spec = (cfg.rateLimits ?? API_RATE_LIMITS)[kind];
-    const rl = await checkRateLimitDb(`${cfg.rateNs}:api:${kind}:u:${userId}:${tenantId}`, spec);
-    if (!rl.ok) return tooMany(requestId, rl.retryAfterSec ?? Math.ceil(spec.windowMs / 1000), "ทำรายการถี่เกินไป", "Too many requests for this user in this shop.");
-
-    // ── 6. สิทธิ์ ──
-    if (!allowed) return no(403, "scope_missing", APP_DENY_TH, "Your account does not have the permission required for this operation.", requestId, { hint: `ต้องการสิทธิ์ ${op.action}` });
+    // ── 5. เงื่อนไขของระบบ (คนไม่มีสิทธิ์ไม่ได้คำตอบของขั้นนี้) ──
+    const refused = await m.refuse?.({ op, actor, requestId });
+    if (refused) return { ok: false, response: refused };
     return { ok: true, actor, requestId, rateRemaining: Math.max(0, spec.limit - (rl.count ?? 0)), rateLimit: spec.limit };
   };
 }
@@ -140,10 +128,13 @@ async function withinCap(req: Request, cap: number): Promise<Request | null> {
   return new Request(req.url, { method: req.method, headers: req.headers, body: Buffer.concat(chunks) });
 }
 
-export async function dispatchApp(m: AppModule, method: ApiMethod, req: Request, path: string[]): Promise<Response> {
+async function run(m: AppModule, method: ApiMethod, req: Request, path: string[]): Promise<Response> {
   const ops = appOpsOf(m);
+  // จับคู่กับทะเบียนเต็มก่อน: path ของ op ที่ยังไม่เปิด = 404 (ไม่ใช่ 405 และไม่ตกไปเข้า op อื่นที่ path กว้างกว่า)
+  const matched = matchOpIn(m.ops, method, path)?.op ?? null;
+  if (matched && !ops.some((o) => o.id === matched.id)) return fail(404, "not_found", m.cfg.messages.notFoundTh, m.cfg.messages.notFoundEn, newRequestId());
   let r = req;
-  const cap = method === "GET" ? null : (m.bodyCap?.(matchOpIn(ops, method, path)?.op ?? null) ?? null);
+  const cap = method === "GET" ? null : (m.bodyCap?.(matched) ?? null);
   if (cap !== null) {
     const capped = await withinCap(req, cap);
     if (!capped) return fail(413, "payload_too_large" as ApiErrorCode, `ข้อมูลที่ส่งมาใหญ่เกิน ${Math.round(cap / 1024 / 1024)} MB ต่อคำขอ — แบ่งส่งเป็นหลายครั้ง`, `Request body exceeds ${cap} bytes.`, newRequestId());
@@ -152,4 +143,17 @@ export async function dispatchApp(m: AppModule, method: ApiMethod, req: Request,
   const res = await dispatch(ops, method, r, { path }, m.cfg, requireAppPerson(m));
   if (method !== "GET" && res.status < 400) m.afterWrite?.();
   return res;
+}
+
+/** ทางเข้าเดียวของ route — โหลดโมดูลแล้วเดินประตู · error ที่หลุดนอก `dispatch` (โหลดโมดูล · path ถอดรหัสไม่ได้ · body ขาดกลางทาง) ได้ซองเดียวกัน */
+export async function dispatchApp(load: () => Promise<AppModule> | null, method: ApiMethod, req: Request, path: string[]): Promise<Response> {
+  const requestId = newRequestId();
+  try {
+    const m = await load();
+    if (!m) return fail(404, "not_found", "ไม่พบปลายทางนี้", "No operation matches this path.", requestId);
+    return await run(m, method, req, path);
+  } catch (e) {
+    const x = mapError(e);
+    return new Response(JSON.stringify(failBody(x.code, x.message_th, x.message_en, requestId)), { status: x.status, headers: { "content-type": "application/json; charset=utf-8", "X-Request-Id": requestId } });
+  }
 }

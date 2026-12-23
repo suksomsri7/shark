@@ -98,6 +98,14 @@ export function actorHumanId(actor: ApiActor): string | null {
   return null;
 }
 
+/**
+ * ช่องทางของคำสั่งนี้ที่ลงบันทึก (การยืนยันคำเตือนกฎหมาย · audit): คนกดเองในแอป = `app` · คีย์ API = `rest` · คนยืนยันข้อเสนอ = `ai-proposal`
+ *   `names` = ค่าที่จุดเดิมเคยใช้ต่างจากนี้ (ห้ามเปลี่ยนค่าในแถวเก่า) — ช่องทางแอปเป็นค่าเดียวเสมอ
+ */
+export function actorVia(actor: ApiActor, names: { key?: string; proposal?: string } = {}): string {
+  return actor.via ?? (actor.kind === "apikey" ? (names.key ?? "rest") : (names.proposal ?? "ai-proposal"));
+}
+
 /** ชนิดผู้กระทำใน AuditLog — คีย์ API = API_KEY · ที่เหลือคือคนในร้าน (ผู้ช่วยลงมือได้ต่อเมื่อมีคนกดยืนยัน) */
 export function actorAuditType(actor: ApiActor): ActorType {
   return actor.kind === "apikey" ? "API_KEY" : "USER";
