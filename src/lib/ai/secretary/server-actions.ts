@@ -9,6 +9,7 @@
 import { after } from "next/server";
 import { requireTenant } from "@/lib/core/context";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
+import { ownAiEnabled, OWN_AI_OFF_TH } from "@/lib/core/own-ai"; // H1 ◂
 import { assertCan, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { aiMemberActor } from "../actor";
 import { executeProposal } from "../proposals";
@@ -123,6 +124,7 @@ export async function secListRoomsAction(opts?: { status?: RoomStatus; q?: strin
  */
 export async function secStartRoomAction(input: { instruction: string; systems?: string[]; context?: { chatConversationId?: string; contactId?: string }; clientMessageId?: string }) {
   const w = await webAi();
+  if (!ownAiEnabled()) return { ok: false as const, error: "ai_disabled", message: OWN_AI_OFF_TH }; // H1 ▸ ก่อนจองกุญแจ/นับเพดาน ◂
   const lim = await limited(w, "rooms");
   if (lim) return lim;
   const cmid = typeof input?.clientMessageId === "string" ? input.clientMessageId.trim() : "";
@@ -185,6 +187,7 @@ export async function secListRoomMessagesAction(roomId: string, opts?: { before?
 }
 export async function secSendRoomMessageAction(roomId: string, text: string) {
   const w = await webAi();
+  if (!ownAiEnabled()) return { ok: false as const, error: "ai_disabled", message: OWN_AI_OFF_TH }; // H1 ◂
   const lim = await limited(w, "send", 10);
   if (lim) return lim;
   const r = await sendRoomMessage(w.conv, roomId, { text: String(text ?? "") });

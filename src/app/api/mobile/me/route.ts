@@ -5,6 +5,7 @@ import { mobileUser } from "@/lib/mobile/auth";
 import { getBrandingTokens } from "@/lib/branding/service";
 import { phoneOfUser, publicEmailOf } from "@/lib/core/phone-auth";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
+import { appFeatures } from "@/lib/core/own-ai"; // H1 ◂
 
 const APPLE_RELAY = "@privaterelay.appleid.com";
 function appleLinkedOf(email: string | null | undefined): true | null {
@@ -35,6 +36,7 @@ export async function GET(req: Request): Promise<Response> {
   const phone = await phoneOfUser(user.id);
   return Response.json(
     {
+      features: appFeatures(), // H1 ▸ สวิตช์ของระบบที่แอปใช้ซ่อน/แสดงจอ (เพิ่มอย่างเดียว · แอปรุ่นเก่าไม่อ่าน) ◂
       // S1.14b: appleLinked = true เมื่ออีเมลเป็นอีเมลซ่อนของ Apple · อื่น ๆ = null (ไม่รู้ — ยังไม่มีคอลัมน์ identity · หนี้ S3a · ห้ามเดา false)
       user: { id: user.id, ...publicEmailOf(user), name: user.name, phone, appleLinked: appleLinkedOf(user.email) },
       memberships: memberships.map((m, i) => {

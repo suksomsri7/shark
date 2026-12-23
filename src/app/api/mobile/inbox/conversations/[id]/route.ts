@@ -9,6 +9,7 @@
 //   ขาดอย่างใดอย่างหนึ่ง = 403 · หน่วยอื่น = 404 · 30/นาที · ผล `{ ok: true }` (ซ่อนอยู่แล้ว = ok เหมือนกัน)
 import type { AccessQuery } from "@/lib/core/rbac";
 import { tenantDb } from "@/lib/core/db";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1 ◂
 import { getLinkedMember, getThread, hideConversation } from "@/lib/modules/chat/service";
 import { listHelpers } from "@/lib/modules/chat/routing";
 import { normalizeLang } from "@/lib/modules/chat/translate";
@@ -48,10 +49,11 @@ async function GET_(req: Request, ctx: RouteCtx) {
   // S3a.6 ▸ ภาษาทีม/ลูกค้า + สวิตช์แปลของร้าน ◂ · B27 17 พ.ย.: + สวิตช์ AI แนะนำคำตอบ
   const setting = await tenantDb({ tenantId: c.tenantId, systemId: sid }).chatSetting.findFirst({ where: { tenantId: c.tenantId, systemId: sid }, select: { staffLang: true, translateEnabled: true, aiSuggestEnabled: true } });
   const staffLang = normalizeLang(setting?.staffLang) ?? "th";
+  const ownAi = ownAiEnabled(); // H1 ▸ สวิตช์ปิด = can.aiSuggest/can.translate เป็น false เสมอ ◂
   const conversation: InboxConversationDetailDto = {
     ...conversationDto(t.conversation, { now: new Date(), names, aiDraft: x.aiDraft.has(t.conversation.id), helpers: x.helpers.get(t.conversation.id) ?? [] }),
     replyWindowEndsAt: isoOrNull(t.conversation.replyWindowExpiresAt),
-    can: { reply: can(c, REPLY), assign: can(c, ASSIGN), setStatus: can(c, SET_STATUS), linkCustomer: can(c, LINK_CUSTOMER), aiSuggest: !!setting?.aiSuggestEnabled && can(c, AI_SUGGEST), translate: !!setting?.translateEnabled && can(c, TRANSLATE) },
+    can: { reply: can(c, REPLY), assign: can(c, ASSIGN), setStatus: can(c, SET_STATUS), linkCustomer: can(c, LINK_CUSTOMER), aiSuggest: ownAi && !!setting?.aiSuggestEnabled && can(c, AI_SUGGEST), translate: ownAi && !!setting?.translateEnabled && can(c, TRANSLATE) },
     staffLang,
     contactLang: normalizeLang(t.conversation.contact.lang),
   };

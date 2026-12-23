@@ -285,7 +285,7 @@ try {
     const failed = await mkJob("FAILED", { attempts: 3, error: "QC" });
     const queued = await mkJob("QUEUED", { createdAt: new Date(Date.now() - 3600_000) });
     const running = await mkJob("RUNNING", { attempts: 3, leaseUntil: new Date(Date.now() - 600_000) });
-    await P.aiRoom.update({ where: { id: failed.roomId }, data: { pageContext: { state: "ASKED", label: "หน้า QC" } } });
+    await P.aiRoom.update({ where: { id: failed.roomId }, data: { pageContext: { v: 1, system: null, systemId: null, systemName: null, path: "/app/qc", title: "หน้า QC", route: null, entity: null, label: "หน้า QC", state: "ASKED", askId: null, refIds: [] } } });
 
     OFF();
     Object.assign(SESSION, { tenantId: tid, userId: owner.id });
@@ -383,7 +383,7 @@ try {
     const unit = await P.businessUnit.create({ data: { tenantId: C.tid, type: "RESTAURANT", name: "สาขา QC", slug: `${TAG}-u` } });
     await P.appSystemUnit.create({ data: { tenantId: C.tid, systemId: C.sys.POS, unitId: unit.id, type: "POS" } }).catch((e: Any) => console.log("  appSystemUnit:", String(e).slice(0, 200)));
     await P.appSystem.update({ where: { id: C.sys.POS }, data: { settings: { pos: { ai: { enabled: true, brief: { enabled: true, hourBkk: 0 } } } } } });
-    await P.invItem.create({ data: { tenantId: C.tid, systemId: C.sys.INVENTORY, name: "QC ของใกล้หมด", onHand: 0, reorderPoint: 5 } });
+    await P.invItem.create({ data: { tenantId: C.tid, systemId: C.sys.INVENTORY, sku: `${TAG}-low`, name: "QC ของใกล้หมด", onHand: 0, reorderPoint: 5 } });
     await P.paymentProfile.create({ data: { tenantId: C.tid, promptpayId: "0000000000" } }).catch((e: Any) => console.log("  paymentProfile:", String(e).slice(0, 200)));
     await P.dnaProfile.create({ data: { tenantId: C.tid, facts: { industryHint: "OTHER", branchCount: 9, appointment: false, tables: false, rooms: false, walkinQueue: false, sellsGoods: true, membership: true, rewardRedeem: false, staffCount: 0, vatRegistered: true, wantsAccounting: false, usesLineOA: false } } });
     await P.aiSettings.create({ data: { tenantId: C.tid, weeklyReportEnabled: true } });
@@ -512,22 +512,26 @@ try {
     OFF();
     await resetRate();
     await P.aiProposal.updateMany({ where: { tenantId: tid, status: "PENDING" }, data: { status: "REJECTED" } });
+    // กลุ่ม 5/6 สร้างข้อเสนอผ่าน MCP ไปแล้ว (แจ้งเตือน + หน้าต่าง 5 นาทีของห้องเดิม) — เริ่มข้อนี้จากสภาพว่าง
+    await P.appNotification.deleteMany({ where: { tenantId: tid } });
+    await P.$executeRawUnsafe(`delete from "ChatRateBucket" where key like 'approval-notify:%' and (key like $1 or key like $2)`, `%${kGen.id}%`, `%${staff.id}%`);
     const clearWindow = (conv: string) => P.$executeRawUnsafe(`update "ChatRateBucket" set "windowStart" = "windowStart" - interval '6 minutes' where key like $1`, `%${conv}%`);
     const notes = () => P.appNotification.findMany({ where: { tenantId: { in: [tid, B.tid] }, title: { contains: "รออนุมัติ" } }, orderBy: { createdAt: "asc" } });
     const label = (id: string | null) => (id ? (who.get(id) ?? id) : "ทั้งร้าน");
     await P.aiNotifyPref.create({ data: { userId: owner2.id, tenantId: tid, kind: "approval", mode: "ALL" } });
-    // คีย์ชื่อมีเบอร์/อีเมล + เนื้อข้อเสนอมีเบอร์/ยอดเงิน
+    // คีย์ชื่อมีเบอร์/อีเมล + เนื้อข้อเสนอมีชื่อคน/ยอดเงิน (คลังความรู้ไม่รับเบอร์อยู่แล้ว)
     const kPii = await mkKey(tid, "Claude 0812345678 a@b.co");
     const p0 = net.push.length;
-    const w1 = await tool(kPii.rawKey, "kb_create_article", { title: "โทร 0899999999 ยอด 5,000 บาท", body: "คุณสมชาย 0899999999" }, kPii.id);
-    const conv = (await proposalOf(pidOf(w1)))!.conversationId as string;
+    const w1 = await tool(kPii.rawKey, "kb_create_article", { title: "ลดหนี้คุณสมชาย ยอด 5,000 บาท", body: "คุณสมชาย ค้าง 5,000 บาท" }, kPii.id);
+    const conv = ((await proposalOf(pidOf(w1)))?.conversationId ?? "-") as string;
     const can: string[] = [];
     for (const u of [owner, owner2, manager, staff, staffNoAi, ownerB]) if ((await inboxMod.inboxForUser(u.id, { tenantId: tid, take: 100 })).some((i: Any) => i.id === pidOf(w1) && i.canApprove)) can.push(who.get(u.id)!);
     const push1 = net.push.slice(p0);
     const n1 = await notes();
+    chk("HIDEAI-7.0", "ข้อเสนอเกิดจริง", !!pidOf(w1), w1);
     chk("HIDEAI-7.1", "คีย์: push + แจ้งในแอปถึง 'คนที่ inboxForUser ให้ canApprove' ชุดเดียวกันพอดี (มี OWNER ทั้งสองคน) · STAFF/ร้านอื่นไม่ได้", can.includes("owner") && can.includes("owner2") && !can.includes("staff") && !can.includes("ownerB") && JSON.stringify(pushTo(push1)) === JSON.stringify([...can].sort()) && JSON.stringify(n1.map((n: Any) => label(n.recipientUserId)).sort()) === JSON.stringify([...can].sort()) && n1.every((n: Any) => n.tenantId === tid), { can, push: pushTo(push1), notes: n1.map((n: Any) => label(n.recipientUserId)) });
     const text = push1.map((p) => `${p.title}\n${p.body}`).join("\n") + n1.map((n: Any) => `${n.title}\n${n.body}`).join("\n");
-    chk("HIDEAI-7.2", 'ข้อความ "AI ภายนอก <ชื่อ> ส่งรายการรออนุมัติ 1 รายการ" · ไม่มีเบอร์/อีเมล/ยอดเงิน/ชื่อเรื่อง · ลิงก์ /secretary/inbox + tenantId ของร้าน', push1.every((p) => /^AI ภายนอก .+ ส่งรายการรออนุมัติ 1 รายการ$/.test(p.body) && p.data?.link === "/secretary/inbox" && p.data?.tenantId === tid) && push1.length > 0 && !/0812345678|0899999999|a@b\.co|5,000|สมชาย|โทร/.test(text) && !/ผู้ช่วย|Shark/i.test(text), { text, data: push1.map((p) => p.data) });
+    chk("HIDEAI-7.2", 'ข้อความ "AI ภายนอก <ชื่อ> ส่งรายการรออนุมัติ 1 รายการ" · ไม่มีเบอร์/อีเมล/ยอดเงิน/ชื่อเรื่อง · ลิงก์ /secretary/inbox + tenantId ของร้าน', push1.every((p) => /^AI ภายนอก .+ ส่งรายการรออนุมัติ 1 รายการ$/.test(p.body) && p.data?.link === "/secretary/inbox" && p.data?.tenantId === tid) && push1.length > 0 && !/0812345678|678|@|5,000|สมชาย|ลดหนี้/.test(text) && !/ผู้ช่วย|Shark/i.test(text), { text, data: push1.map((p) => p.data) });
     for (let i = 0; i < 2; i++) await tool(kPii.rawKey, "kb_create_article", { title: `ต่อ ${i}`, body: "x" }, kPii.id);
     const n2 = await notes();
     chk("HIDEAI-7.3", "รวบ: อีก 2 รายการใน 5 นาที ⇒ ไม่มี push ใบใหม่ · แจ้งในแอปใบเดิมบอกยอดล่าสุด 3 รายการ (ไม่เพิ่มใบ)", net.push.length === p0 + push1.length && n2.length === n1.length && n2.every((n: Any) => / 3 รายการ$/.test(n.body)), { push: net.push.length - p0, n2: n2.map((n: Any) => n.body) });
@@ -588,7 +592,7 @@ try {
   await group("HIDEAI-8", "เครื่องมือ MCP ที่เคยเรียกโมเดล", async () => {
     await resetRate();
     const cust = await P.customer.create({ data: { tenantId: tid, memberSystemId: A.sys.MEMBER, name: "QC ลูกค้า" } });
-    await P.memberReview.createMany({ data: [5, 2].map((rating) => ({ tenantId: tid, systemId: A.sys.MEMBER, customerId: cust.id, rating, body: rating > 3 ? "บริการดีมาก" : "รอนานไปหน่อย", status: "PUBLISHED", submittedAt: new Date() })) });
+    await P.memberReview.createMany({ data: [5, 2].map((rating) => ({ tenantId: tid, systemId: A.sys.MEMBER, customerId: cust.id, rating, body: rating > 3 ? "บริการดีมาก" : "รอนานไปหน่อย", status: "NEW", submittedAt: new Date() })) });
     const board = await P.kanbanBoard.create({ data: { tenantId: tid, systemId: A.sys.KANBAN, name: "บอร์ด QC" } });
     const col = await P.kanbanColumn.create({ data: { tenantId: tid, systemId: A.sys.KANBAN, boardId: board.id, name: "รอทำ" } });
     await P.appSystem.update({ where: { id: A.sys.KANBAN }, data: { settings: { integrations: { openTaskFromChat: { enabled: true, boardId: board.id, columnId: col.id } } } } });
@@ -598,7 +602,14 @@ try {
     const t0 = await P.aiCreditTxn.count({ where: { tenantId: tid } });
     const rs = await tool(kMem.rawKey, "review_summary", {}, kMem.id);
     chk("HIDEAI-8.1", "review_summary ⇒ สรุปจากข้อมูลจริง (strengths/frequent/trend ไทย)", rs.j?.result?.isError === false && /บริการดีมาก/.test(rs.j.result.content[0].text) && /รอนาน/.test(rs.j.result.content[0].text) && /รีวิว/.test(rs.j.result.content[0].text), rs);
-    const kc = await tool(kKan.rawKey, "kanban_card_from_chat", { conversationId: c.conversationId }, kKan.id);
+    // เครื่องมือนี้อ่านแชทลูกค้าด้วย ⇒ คีย์ของบอร์ดงานเรียกไม่ได้อยู่แล้ว (EXTRA_MODULE_TOOL_NEEDS ใน tool-access.ts — กติกาเดิม) · ทางที่ใช้ได้ = OAuth ในนามคน
+    const kanKey = await tool(kKan.rawKey, "kanban_card_from_chat", { conversationId: c.conversationId }, kKan.id);
+    ON();
+    const kanKeyOn = await tool(kKan.rawKey, "kanban_card_from_chat", { conversationId: c.conversationId }, kKan.id);
+    OFF();
+    chk("HIDEAI-8.2k", "คีย์ของบอร์ดงานเรียก kanban_card_from_chat ⇒ คำตอบเดียวกันทั้งสองค่าของสวิตช์ (กติกาคีย์เดิม ไม่เกี่ยวกับสวิตช์)", JSON.stringify(kanKey.j?.result) === JSON.stringify(kanKeyOn.j?.result) && kanKey.j?.result?.structuredContent?.error?.code === "not_allowed", { kanKey, kanKeyOn });
+    const gKan = await mkGrant(owner, "Claude kanban");
+    const kc = await tool(gKan.token, "kanban_card_from_chat", { conversationId: c.conversationId });
     const kp = await proposalOf(pidOf(kc));
     const ap = kp ? await js(await approveRoute.POST(req(owner, "POST", { seenFull: true }), pr({ id: kp.id }))) : null;
     const card = await P.kanbanCard.findFirst({ where: { tenantId: tid, boardId: board.id } });
@@ -700,14 +711,13 @@ if (REGRESSION) {
   const run = (file: string, sw: string | undefined) => {
     const env: NodeJS.ProcessEnv = { ...process.env, QC_ENV_FILE: ".env.qc" };
     delete env.LEKHA_OWN_AI;
-    delete env.RESEND_API_KEY;
     if (sw !== undefined) env.LEKHA_OWN_AI = sw;
     const r = spawnSync("pnpm", ["exec", "tsx", `scripts/${file}`], { cwd: ROOT, encoding: "utf8", env, timeout: 1_200_000, maxBuffer: 256 * 1024 * 1024 });
     const out = `${r.stdout ?? ""}\n${r.stderr ?? ""}`;
     const reds = out.split("\n").filter((l) => /❌/.test(l)).map((l) => l.trim().slice(0, 300));
     chk(`HIDEAI-10.${file.replace(/^qc-|\.mts$/g, "")}${sw === undefined ? "" : "@1"}`, `${file} (สวิตช์${sw === undefined ? "ปิด" : "เปิด"}) ผ่าน`, r.status === 0 && reds.length === 0, `exit ${r.status} · ${reds.slice(0, 6).join(" | ")} · ${out.trim().split("\n").slice(-3).join(" / ")}`);
   };
-  for (const f of ["qc-mcp-platform.mts", "qc-mcp-oauth.mts", "qc-account-api-mcp.mts", "qc-mobile-inbox-mcp.mts", "qc-mobile-cards-server.mts", "qc-ai-proposals.mts"]) run(f, undefined);
+  for (const f of ["qc-mcp-platform.mts", "qc-mcp-oauth.mts", "qc-account-api-mcp.mts", "qc-mobile-inbox-mcp.mts", "qc-ai-proposals.mts"]) run(f, undefined); // qc-mobile-cards-server รันไม่ได้บนฐานนี้ (ชุดนั้นล็อกไว้กับ Postgres ในเครื่องเท่านั้น)
   for (const f of ["qc-ai.mts", "qc-mobile-chat.mts", "qc-ai-schedule.mts", "qc-chat-translate.mts"]) run(f, "1");
 }
 

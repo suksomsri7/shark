@@ -267,6 +267,8 @@ async function runAndRespond(
     const pending = proposalIds.length > 0;
     await log({ write, ok: true, proposalId: proposalIds[0] ?? null });
     if (!pending) return toolResult(id, { text: raw, structured: parsed, isError: false });
+    // H1 ▸ แจ้งคนที่กดอนุมัติได้ (คีย์ = เจ้าของร้าน · OAuth = คนที่เชื่อม · รวบต่อห้อง 5 นาที) — หลังตอบ ไม่ทำให้คำตอบช้า/ล้ม ◂
+    if (ctx.conversationId) await (await import("@/lib/ai/external-proposal-notify")).scheduleExternalProposalNotice({ tenantId, conversationId: ctx.conversationId, proposalIds });
     // A1 ▸ บอกที่ยืนยัน + เวลาหมดอายุจริงของข้อเสนอ (AiProposal.expiresAt · 24 ชม.)
     const rows = await tenantDb({ tenantId }).aiProposal.findMany({ where: { id: { in: proposalIds } }, select: { expiresAt: true }, orderBy: { expiresAt: "asc" }, take: 1 });
     const expiresAt = bkkDateTime(rows[0]?.expiresAt ?? null);

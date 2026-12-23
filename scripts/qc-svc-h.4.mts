@@ -88,6 +88,7 @@ if (!KEY_FROM_ENV) process.env.INTEGRATIONS_CREDENTIALS_KEY = randomBytes(32).to
 // 🔴 AI: คีย์ปลอม + ปิด Mock + ไม่บังคับโมเดล · ครอบ fetch ทั้งโพรเซส
 const FAKE_AI_KEY = "qc-h4-fake-key";
 process.env.SHARK_AI_KEY = FAKE_AI_KEY;
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 delete process.env.SHARK_AI_MOCK;
 delete process.env.SHARK_AI_MODEL;
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);

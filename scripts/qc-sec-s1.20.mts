@@ -13,6 +13,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ตรวจพฤติกรรมของ AI ของเราเอง ◂
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const LABEL = "qc-sec-s1.20";

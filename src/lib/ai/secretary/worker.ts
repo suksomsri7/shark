@@ -33,6 +33,7 @@
 import { Prisma, type AiRoomJob } from "@prisma/client";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { errDetail, logOps } from "@/lib/core/ops";
+import { ownAiEnabled, OWN_AI_OFF_TH } from "@/lib/core/own-ai"; // H1 ◂
 import { sendPushToUser } from "@/lib/core/push";
 import { registerMinuteJob, SECRETARY_ROOM_JOBS_BUDGET_MS, type MinuteJobControl } from "@/lib/platform/minute-jobs";
 import { actorProblem, aiMemberActor, type AiMemberActor } from "../actor";
@@ -77,7 +78,7 @@ export type RoomJobDeps = { provider?: AiProvider; post?: PushPost; now?: Date; 
 
 export type SendRoomMessageResult =
   | { ok: true; messageId: string; jobId: string }
-  | { ok: false; error: "not_found" | "closed" | "empty"; message: string };
+  | { ok: false; error: "not_found" | "closed" | "empty" | "ai_disabled"; message: string };
 
 export type RunRoomJobsResult = { claimed: number; done: number; failed: number; requeued: number };
 
@@ -171,6 +172,7 @@ export async function sendRoomMessage(
   roomId: string,
   input: { text: string; imageUrls?: string[]; attachments?: SecAttachment[] },
 ): Promise<SendRoomMessageResult> {
+  if (!ownAiEnabled()) return { ok: false, error: "ai_disabled", message: OWN_AI_OFF_TH }; // H1 ▸ ก่อนอ่าน/เขียนอะไร — ไม่มีใครทำงาน ⇒ ไม่ให้ค้าง QUEUED ◂
   const text = typeof input?.text === "string" ? input.text.trim() : "";
   if (!text) return { ok: false, error: "empty", message: MSG_EMPTY };
   const id = typeof roomId === "string" ? roomId.trim() : "";
@@ -198,7 +200,7 @@ export async function sendRoomMessage(
 
 export type RetryRoomJobResult =
   | { ok: true; jobId: string }
-  | { ok: false; error: "not_found" | "forbidden" | "closed" | "not_failed" | "exhausted"; message: string };
+  | { ok: false; error: "not_found" | "forbidden" | "closed" | "not_failed" | "exhausted" | "ai_disabled"; message: string };
 
 const MSG_RETRY_FORBIDDEN = "ลองใหม่ได้เฉพาะงานที่คุณสั่งเอง";
 const MSG_NOT_FAILED = "งานนี้ไม่ได้อยู่ในสถานะไม่สำเร็จแล้ว";
@@ -212,6 +214,7 @@ const MSG_RETRY_EXHAUSTED = "งานนี้ลองใหม่ครบแ
  *   ไม่นับงาน/ไม่คิดโควตาใหม่ (สั่งต่อในห้องเดิมไม่นับอยู่แล้ว — R-K6) · route รัน `runRoomJobs` ต่อใน `after()` ◂
  */
 export async function retryRoomJob(ctx: { tenantId: string; actor: AiMemberActor }, roomId: string, jobId?: string | null): Promise<RetryRoomJobResult> {
+  if (!ownAiEnabled()) return { ok: false, error: "ai_disabled", message: OWN_AI_OFF_TH }; // H1 ◂
   const id = typeof roomId === "string" ? roomId.trim() : "";
   if (!id || actorProblem(ctx) || ctx.actor.kind !== "member") return { ok: false, error: "not_found", message: MSG_NOT_FOUND };
   const tenantId = ctx.tenantId;
@@ -429,6 +432,7 @@ async function reapExhausted(now: Date, deps: RoomJobDeps, ids: string[] | null)
  */
 export async function runRoomJobs(deps: RoomJobDeps = {}): Promise<RunRoomJobsResult> {
   const out: RunRoomJobsResult = { claimed: 0, done: 0, failed: 0, requeued: 0 };
+  if (!ownAiEnabled()) return out; // H1 ▸ ปิด = ไม่แตะคิวเลย (รวม reaper ที่ปิดงาน + push) — แถวเดิมคงสถานะ เปิดสวิตช์แล้วทำต่อ ◂
   const now = deps.now instanceof Date && !Number.isNaN(deps.now.getTime()) ? deps.now : new Date();
   const limit = Math.min(Math.max(Math.floor(Number(deps.limit) || RUN_LIMIT_DEFAULT), 1), RUN_LIMIT_MAX);
   const ids = deps.jobIds === undefined ? null : cleanIds(deps.jobIds) ?? [];

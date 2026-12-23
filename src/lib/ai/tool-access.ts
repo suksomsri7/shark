@@ -22,6 +22,7 @@
 //
 // 🔴 ห้าม import บริการที่ลาก `@/lib/env` (fitness F10 โหลดทะเบียนนี้ในโหมดไร้ env)
 
+import { ownAiEnabled, OWN_AI_OFF_TH, OWN_MODEL_ONLY_TOOLS } from "@/lib/core/own-ai"; // H1 ◂
 import { canReadInventory, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { crmCan, crmApi } from "@/lib/modules/crm";
 import { canReadMember, hasMemberPerm, isUnitScoped, toMemberActor } from "@/lib/modules/member/access";
@@ -401,6 +402,8 @@ export function toolIsMapped(name: string): boolean {
  * `opts.crmLegacyLead` = ร้าน CRM รุ่นเดิม (ผู้เรียกคำนวณ) — `crm_create_lead` เปิดให้คีย์ทุกใบเหมือนก่อน C1.10 (กติกาเดิมของ route)
  */
 export function toolVerdict(actor: AiActor, name: string, opts: { crmLegacyLead?: boolean; access?: AccessMap } = {}): ToolVerdict {
+  // H1 ▸ เครื่องมือที่มีไว้เรียกโมเดลของเราเท่านั้น: สวิตช์ปิด = ไม่ยื่น/ไม่ลงรายการ/เรียกไม่ได้ ทุกประตู (MCP คีย์+OAuth · MCP บัญชี · REST · runTool) ◂
+  if (OWN_MODEL_ONLY_TOOLS.has(name) && !ownAiEnabled()) return { ok: false, reason: OWN_AI_OFF_TH };
   const base = membershipToolVerdict(actor, name, opts);
   // SEC S1.3 ▸ สิทธิ์สุทธิ = membership ∩ ระดับต่อระบบของร้าน — ตรวจ membership ก่อน (เหตุผลเดิม) แล้วค่อยระดับ · ไม่ส่ง access = เดิมทุกไบต์ ◂
   if (!base.ok || !opts.access) return base;

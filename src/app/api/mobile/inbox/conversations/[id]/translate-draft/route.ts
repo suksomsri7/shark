@@ -1,6 +1,7 @@
 // POST /api/mobile/inbox/conversations/[id]/translate-draft {systemId?, body, targetLang?} — แปลร่างคำตอบของทีมก่อนส่ง (S3a.6 สัญญาข้อ 3)
 //   ห่อ `translateDraft` เดิม (**ไม่ส่งเอง** — คืนคำแปลให้ทีมยืนยัน · หัก CHAT_TRANSLATE) · ปลายทางปริยาย = contactLang (ไม่รู้ ⇒ en)
 //   ด่าน: Bearer + x-tenant-id + อ่านแชท · ห้องที่มองไม่เห็น ⇒ 403 · เพดาน 30/นาที/ร้าน+ผู้ใช้ · อื่น ๆ 200 fail-soft `{ok:false, reason}`
+import { ownAiOffSoft } from "@/lib/mobile/guard"; // H1 ◂
 import { z } from "zod";
 import type { AccessQuery } from "@/lib/core/rbac";
 import { isLangCode, translateDraft } from "@/lib/modules/chat/translate";
@@ -12,6 +13,8 @@ const Body = z.object({ systemId: z.string().max(64).optional(), body: z.string(
 async function POST_(req: Request, ctx: RouteCtx) {
   const a = await gate(req, [READ]);
   if (!a.ok) return a.res;
+  const off = ownAiOffSoft(); // H1 ◂
+  if (off) return off;
   const { c } = a;
   const { id } = await ctx.params;
   const b = await readBody(req, Body);

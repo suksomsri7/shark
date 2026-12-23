@@ -581,7 +581,11 @@ try {
   const inboxOwner = await inboxForUser(owner.id, { tenantId: A.tid });
   const inboxStaff = await inboxForUser(staffMeet.id, { tenantId: A.tid });
   as(owner, A.tid);
+  const keepSw = process.env.LEKHA_OWN_AI; // H1 ▸ ข้อนี้ตรวจประตูแชท AI ของเราเอง — เปิดสวิตช์เฉพาะคำขอนี้ (ทั้งชุดรันเมื่อปิด) ◂
+  process.env.LEKHA_OWN_AI = "1";
   const sentW = await aiActions.sendAiMessageAction({ conversationId: propW!.conversationId, text: "พิมพ์ต่อในห้องของแอป" });
+  if (keepSw === undefined) delete process.env.LEKHA_OWN_AI;
+  else process.env.LEKHA_OWN_AI = keepSw;
   chk("P6b", "เว็บ: ส่งข้อความเข้าห้องของแอปที่เชื่อม = ปฏิเสธ (ดูได้อย่างเดียว) · แชทของแผงไม่เปิดห้องของแอปเป็นห้องคุย", sentW.ok === false && /ดูได้อย่างเดียว/.test(sentW.message ?? "") && panel.conversationId !== propW!.conversationId, "ปฏิเสธ", JSON.stringify({ sentW, conv: panel.conversationId }));
   const kb0 = await prisma.kbArticle.count({ where: { tenantId: A.tid } });
   const conf = await aiActions.confirmProposalAction(pidW);

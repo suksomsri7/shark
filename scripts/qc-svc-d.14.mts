@@ -130,6 +130,7 @@ if (process.env.CI) { console.error(`🔴 ${LABEL}: ห้าม export CI (with
 if (process.env.APP_ENV === "production") { console.error(`🔴 ${LABEL}: APP_ENV=production`); process.exit(4); }
 // 🔴 ทับคีย์ AI จากไฟล์ env ด้วยคีย์ปลอม (โพรเซสลูก/ชุด regression ได้คีย์ปลอมด้วย) · ปิดตัวจำลอง MockProvider · ไม่บังคับโมเดล
 process.env.SHARK_AI_KEY = FAKE_KEY;
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 delete process.env.SHARK_AI_MOCK;
 delete process.env.SHARK_AI_MODEL;
 delete process.env.SHARK_AI_PRICE_MARKUP;

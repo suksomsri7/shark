@@ -10,6 +10,7 @@
 // 🔴 กันสแปมอยู่ในหน่วยความจำของโปรเซส (ต่อ instance) — ไม่ใช่การรับประกันข้ามเครื่อง · `now` ฉีดได้ (ทดสอบ)
 // 🔴 `AiNotifyPref` เป็น axis global (scope.ts) ⇒ ใช้ prisma ตรง · ส่วนอื่นผ่าน tenantDb
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1 ◂
 import { Prisma } from "@prisma/client";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { sendPushToUser } from "@/lib/core/push";
@@ -131,7 +132,9 @@ export async function setNotifyPref(userId: string, input: { tenantId?: string |
 /**
  * ตัวเลขบนไอคอนแอปของผู้ใช้ในร้านนี้ = (1) ห้องเลขาที่ผู้ใช้อยู่ (เปิดเอง/เป็นสมาชิก · **ไม่นับ** OWNER-เห็นทุกห้อง)
  *   ที่มีคำตอบเลขา (ไม่นับข้อความระบบ R-S1.6b) ใหม่กว่า `lastReadAt` — สมาชิก seeHistory=false นับเฉพาะคำตอบตั้งแต่ addedAt
+ *     H1 ▸ สวิตช์ AI ของเราเองปิด = ไม่นับห้องเลขา (จอถูกซ่อน — ตัวเลขที่กดดูไม่ได้) ◂
  *   + (4) B27 ข้อความแชททีมที่ยังไม่อ่าน (`teamUnreadTotal`)
+ *   + (5) H1 ▸ รายการรออนุมัติที่ผู้ใช้กดอนุมัติได้ในร้านนี้ (`inboxForUser` · canApprove — ตัวเลขเดียวกับ `secretary/badges.approvals`) ◂
  *   + (2) `unreadCount` ของทุกระบบ CHAT ที่เปิดอยู่ ถ้ามีสิทธิ์ `chat.conversation.read` + (3) `unreadCaseTotalForUser`
  *   ไม่มี Membership ที่รับแล้วในร้านนี้ = 0 · throw ได้ (ผู้เรียกดักเอง — `notifyUser` ดักแล้ว)
  */
@@ -147,7 +150,7 @@ export async function badgeTotalFor(userId: string, tenantId: string): Promise<n
   const db = tenantDb({ tenantId: tid });
 
   // (1) ห้องเลขา
-  const rooms = await db.aiRoom.findMany({
+  const rooms = !ownAiEnabled() ? [] : await db.aiRoom.findMany({
     where: { OR: [{ startedById: uid }, { members: { some: { userId: uid } } }] },
     orderBy: { updatedAt: "desc" },
     take: BADGE_ROOMS_MAX,
@@ -199,7 +202,10 @@ export async function badgeTotalFor(userId: string, tenantId: string): Promise<n
   // (4) B27 แชททีม — ข้อความทีมที่ยังไม่อ่าน (ห้องที่ปิดเสียงไม่นับ) · dynamic import กันวงตอนโหลด ◂
   const { teamUnreadTotal } = await import("@/lib/team-chat/service");
   const teamUnread = await teamUnreadTotal(tid, uid);
-  return roomsUnread + chatUnread + helpUnread + teamUnread;
+  // (5) H1 ▸ รออนุมัติที่กดได้ — dynamic import (inbox.ts ลากโมดูล CRM/HR) ◂
+  const { inboxForUser } = await import("./inbox");
+  const approvals = (await inboxForUser(uid, { tenantId: tid, take: 100 })).filter((i) => i.canApprove).length;
+  return roomsUnread + chatUnread + helpUnread + teamUnread + approvals;
 }
 
 // กันสแปม: `${userId}:${link}` → เวลาที่ส่งล่าสุด (ms) — ต่อโปรเซส

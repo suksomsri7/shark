@@ -36,6 +36,7 @@ const SEC_HOST = "ep-calm-flower-aosbmxhm";
 }
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv(LABEL); // SESSION_SECRET ฯลฯ + คีย์ของผู้รัน (ถ้ามี) จาก QC_ENV_FILE — ไม่พิมพ์ค่า
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้วัด/เรียก AI ของเราเอง ◂
 
 const DRY = process.env.SEC_REAL_DRY === "1";
 const REAL = !DRY && process.env.SEC_REAL_MODEL === "1" && process.env.AI_PROVIDER === "anthropic" && !!(process.env.SHARK_ANTHROPIC_KEY ?? "").trim();

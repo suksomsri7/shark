@@ -58,6 +58,18 @@ const R = {
   legacyPlanConfirm: (await import("../src/app/api/mobile/plans/confirm/route.ts" as string)) as Any,
   edit: (await import("../src/app/api/mobile/secretary/proposals/[id]/edit/route.ts" as string)) as Any,
 };
+// H1 ▸ ข้อที่ตรวจประตูแชท AI ของเราเอง (C1 · C2) รันโดยเปิดสวิตช์เฉพาะคำขอนั้น — ข้ออื่นทั้งชุดรันเมื่อสวิตช์ปิด (ค่าเริ่มต้น) ◂
+const sendOn = async (r: Request): Promise<Response> => {
+  const keep = process.env.LEKHA_OWN_AI;
+  process.env.LEKHA_OWN_AI = "1";
+  try {
+    const res = (await R.send.POST(r)) as Response;
+    return new Response(await res.text(), { status: res.status, headers: res.headers });
+  } finally {
+    if (keep === undefined) delete process.env.LEKHA_OWN_AI;
+    else process.env.LEKHA_OWN_AI = keep;
+  }
+};
 type Sev = "CRITICAL" | "MAJOR" | "MINOR";
 const cks: { id: string; ok: boolean; sev: Sev }[] = [];
 const chk = (id: string, n: string, ok: unknown, e: string, a: string, s: Sev = "CRITICAL") => {
@@ -287,15 +299,15 @@ try {
 
   // C1 · ส่งข้อความเข้าห้องของคีย์ = 409 · ห้องปกติยังส่งได้
   const msgs0 = await P.aiMessage.count({ where: { tenantId: tid, conversationId: keyConv } });
-  const sr = await R.send.POST(req(owner, "POST", { conversationId: keyConv, text: "QC ทดสอบส่งเข้าห้องของคีย์" }));
+  const sr = await sendOn(req(owner, "POST", { conversationId: keyConv, text: "QC ทดสอบส่งเข้าห้องของคีย์" }));
   const sj = (await sr.json().catch(() => ({}))) as Any;
   const msgs1 = await P.aiMessage.count({ where: { tenantId: tid, conversationId: keyConv } });
   const sysConv = `s~qcjob~${TAG}`;
-  const sr2 = await R.send.POST(req(owner, "POST", { conversationId: sysConv, text: "QC งานภายใน" }));
+  const sr2 = await sendOn(req(owner, "POST", { conversationId: sysConv, text: "QC งานภายใน" }));
   await sr2.text().catch(() => "");
   chk("C1a", "เจ้าของส่งเข้าห้องของคีย์ = 409 system_room + ข้อความไทย · ไม่มีข้อความถูกเก็บ · ห้องงานภายใน s~ = 409", sr.status === 409 && sj.error === "system_room" && /ดูได้อย่างเดียว/.test(sj.message ?? "") && msgs0 === msgs1 && sr2.status === 409, "409", `${sr.status} ${JSON.stringify(sj).slice(0, 120)} ${msgs0}->${msgs1} s~=${sr2.status}`);
   const own0 = await P.aiMessage.count({ where: { tenantId: tid, conversationId: ownConv } });
-  const sr3 = await R.send.POST(req(owner, "POST", { conversationId: ownConv, text: "QC ห้องปกติ" }));
+  const sr3 = await sendOn(req(owner, "POST", { conversationId: ownConv, text: "QC ห้องปกติ" }));
   const body3 = await sr3.text();
   const own1 = await P.aiMessage.count({ where: { tenantId: tid, conversationId: ownConv } });
   chk("C1b", "ห้องปกติของตัวเองยังส่งได้ (200 SSE · ข้อความถูกเก็บ)", sr3.status === 200 && own1 > own0 && !/system_room/.test(body3), "200", `${sr3.status} ${own0}->${own1} ${body3.replace(/\s+/g, " ").slice(0, 120)}`, "MAJOR");
@@ -542,7 +554,7 @@ try {
   chk("LC1b", "POST /api/mobile/plans/confirm: แผนในห้องปกติ ไม่มี seenFull = needsFullView ยัง PENDING", lc1o.ok === false && lc1o.needsFullView === true && (await planStatus(planLegacyOwn.id)) === "PENDING", "refused", JSON.stringify(lc1o).slice(0, 200));
 
   // ═══ รอบแก้ 22 ธ.ค. · ห้องของแอปที่เชื่อม OAuth ดูอย่างเดียว ═══
-  const sendTo = (conversationId: string) => R.send.POST(req(owner, "POST", { conversationId, text: "QC ลองพิมพ์ต่อ" }, "http://qc.invalid/api/mobile/chat/send"));
+  const sendTo = (conversationId: string) => sendOn(req(owner, "POST", { conversationId, text: "QC ลองพิมพ์ต่อ" }, "http://qc.invalid/api/mobile/chat/send"));
   const g0 = await P.aiMessage.count({ where: { conversationId: { in: [gOk.conv, gRev.conv] } } });
   const gs1 = await sendTo(gOk.conv);
   const gs1j = (await gs1.json()) as Any;

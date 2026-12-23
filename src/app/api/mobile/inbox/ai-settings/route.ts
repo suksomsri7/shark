@@ -3,6 +3,7 @@
 //   แก้ = คีย์ `chat.setting.setMemberSystem` (ด่านเดียวกับฟอร์มเว็บ `setChatAiSettingsAction`) · ไม่มีคีย์ = 403 ไทย · 30/นาที/ร้าน+ผู้ใช้
 //   body `{ systemId?, aiSuggestEnabled, translateEnabled, staffLang ∈ STAFF_LANGS }` (.strict · ส่งครบทั้งชุด) · ภาษานอกชุด = 422
 //   ตัวเขียน = `writeChatAiSettings` ตัวเดียวกับเว็บ · ระบบแชทของร้านอื่น = 404 (systemOf)
+import { ownAiOff } from "@/lib/mobile/guard"; // H1 ◂
 import { z } from "zod";
 import type { AccessQuery } from "@/lib/core/rbac";
 import { CHAT_SETTING_ACTION } from "@/lib/modules/chat/guard";
@@ -23,6 +24,8 @@ const dto = (c: InboxCtx, systemId: string, v: ChatAiSettings) => ({
 async function GET_(req: Request) {
   const a = await gate(req, [READ]);
   if (!a.ok) return a.res;
+  const off = ownAiOff(); // H1 ◂
+  if (off) return off;
   const sid = await systemOf(a.c.tenantId, new URL(req.url).searchParams.get("systemId"));
   if (!sid) return notFound("ไม่พบระบบแชทนี้");
   return Response.json(dto(a.c, sid, await readChatAiSettings(a.c.tenantId, sid)));
@@ -40,6 +43,8 @@ const Body = z
 async function PUT_(req: Request) {
   const a = await gate(req, [READ]);
   if (!a.ok) return a.res;
+  const off = ownAiOff(); // H1 ◂
+  if (off) return off;
   if (!can(a.c, SETTING)) return fail(403, "forbidden", "ตั้งค่า AI และการแปลได้เฉพาะเจ้าของร้าน หรือคนที่ได้รับสิทธิ์ตั้งค่าแชท");
   const rl = await limited(a.c, "ai-settings", 30);
   if (rl) return rl;

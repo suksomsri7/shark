@@ -10,6 +10,7 @@
 //   • tools/list = เครื่องมือบัญชีที่ scope ของคีย์ทำได้ (และระดับต่อระบบของร้านไม่ปิด) · tools/call ผ่าน runTool ทางเดียวกับ /api/v1/ai/tools:
 //     อ่าน = ทำทันที · เขียน/อันตราย = ข้อเสนอ (รั้ว T7.6 ทุกข้อ) ให้คนยืนยันใน SHARK — โมเดลภายนอกเขียนเองไม่ได้ · `acknowledge` จากลูกข่ายถูกตัดทิ้ง
 //     ร่องรอย: `_fence.external` → AuditLog "ผ่านผู้ช่วยภายนอก <ชื่อคีย์>"
+import { ownAiEnabled, OWN_AI_OFF_TH, OWN_MODEL_ONLY_TOOLS } from "@/lib/core/own-ai"; // H1 ◂
 import { requireApi } from "@/lib/api/require";
 import { newRequestId } from "@/lib/api/respond";
 import type { ApiOp } from "@/lib/api/op";
@@ -110,6 +111,7 @@ export async function handleMcp(req: Request): Promise<Response> {
     const name = typeof params.name === "string" ? params.name : "";
     const op = opOfTool(name);
     if (!op) return rpcError(id, -32602, `ไม่รู้จักเครื่องมือ "${name}"`);
+    if (OWN_MODEL_ONLY_TOOLS.has(name) && !ownAiEnabled()) return rpcResult(id, { content: [{ type: "text", text: OWN_AI_OFF_TH }], isError: true }); // H1 ▸ เหตุจริง ไม่ใช่ "คีย์ไม่มีสิทธิ์" ◂
     if (!accountToolAllowedForScopes(name, actor.scopes) || blocked(name)) {
       return rpcResult(id, { content: [{ type: "text", text: `คีย์นี้ไม่มีสิทธิ์ใช้เครื่องมือนี้ (ต้องการ ${op.action})` }], isError: true });
     }
@@ -128,7 +130,10 @@ export async function handleMcp(req: Request): Promise<Response> {
       parsed = JSON.parse(raw) as Record<string, unknown>;
     } catch {}
     if (typeof parsed.error === "string") return rpcResult(id, { content: [{ type: "text", text: parsed.error }], isError: true });
-    const pending = typeof parsed.proposalId === "string" || (Array.isArray(parsed.proposals) && parsed.proposals.some((p) => p && typeof p === "object" && typeof (p as Record<string, unknown>).proposalId === "string"));
+    const proposalIds = [parsed.proposalId, ...(Array.isArray(parsed.proposals) ? parsed.proposals.map((p) => (p && typeof p === "object" ? (p as Record<string, unknown>).proposalId : null)) : [])].filter((x): x is string => typeof x === "string");
+    const pending = proposalIds.length > 0;
+    // H1 ▸ แจ้งคนที่กดอนุมัติได้ (รวบต่อห้อง 5 นาที) ◂
+    if (pending && conversationId) await (await import("@/lib/ai/external-proposal-notify")).scheduleExternalProposalNotice({ tenantId: actor.tenantId, conversationId, proposalIds });
     const note = pending ? "สร้างข้อเสนอแล้ว — ยังไม่มีอะไรเปลี่ยนในสมุด จนกว่าคนในร้านจะกดยืนยันใน SHARK (A proposal was created; nothing changes until a person confirms it in SHARK.)" : null;
     return rpcResult(id, { content: [{ type: "text", text: note ? `${note}\n${raw}` : raw }], structuredContent: { ...parsed, ...(pending ? { pendingConfirmation: true } : {}) }, isError: false });
   }

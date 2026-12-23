@@ -7,6 +7,7 @@
 // ที่ตั้ง src/lib/ai (เหมือน analyst.ts) → เรียก prisma/tenantDb ตรงได้
 // (system-scoped models ยิงผ่าน tenantDb เสมอ = defense-in-depth; global sweep ใช้ prisma ตรง)
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1 ◂
 import { prisma, tenantDb } from "@/lib/core/db";
 import type { SystemType } from "@prisma/client";
 import { ZDnaFacts } from "@/lib/dna/schema";
@@ -145,6 +146,7 @@ export async function gatherDnaDrift(ctx: DnaReviewCtx): Promise<{ drifts: DnaDr
  * คืนจำนวนร้านที่ส่งแจ้งเตือนใหม่สำเร็จ
  */
 export async function sweepDnaReview(now: Date = new Date()): Promise<number> {
+  if (!ownAiEnabled()) return 0; // H1 ▸ ชวนคุยกับผู้ช่วย — สวิตช์ปิดไม่ส่ง (มติเจ้าของ 23 ธ.ค. ข้อ 6) ◂
   // DnaProfile ไม่มี relation บน Tenant → หา tenantId ที่มี profile ก่อน แล้วกรอง ACTIVE
   // (sweep ข้ามร้าน = อยู่นอกบริบทร้านใดร้านหนึ่ง → ใช้ prisma ตรงได้ ไฟล์อยู่ src/lib/ai)
   const profiles = await prisma.dnaProfile.findMany({ select: { tenantId: true } });

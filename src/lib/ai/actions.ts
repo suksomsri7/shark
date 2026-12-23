@@ -14,6 +14,7 @@ import { hrOpKindLabel } from "@/lib/modules/hr/api/tools"; // HRAPI-INT ◂
 import { ensureWallet } from "./credit";
 import { formatUsd } from "./pricing";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db"; // SEC S3a.1-S1 R-Z9
+import { ownAiEnabled, OWN_AI_OFF_TH } from "@/lib/core/own-ai"; // H1 ◂
 import { isSecretaryRoomConversation } from "./secretary/rooms"; // SEC S3a.1-S1 R-Z9
 import { NON_MEMBER_ROOM_NOTE } from "./key-room-pending"; // MCP มือถือ รอบ 2
 // CRM C3.4 ▸ ประตูข้อเสนอของ CRM (ยกเลิกได้เฉพาะคนที่ยืนยันได้) ผ่าน facade ◂
@@ -311,6 +312,7 @@ export async function sendAiMessageAction(input: {
 }): Promise<SendAiResult> {
   const auth = await requireTenant();
   assertAiCan(auth, "ai.chat.send");
+  if (!ownAiEnabled()) return { ok: false, message: OWN_AI_OFF_TH }; // H1 ◂
   try {
     // SEC S3a.1-S1 ▸ R-Z9: เพดาน 20/นาที (ถังเดียวกับ /api/mobile/chat/send) · ห้องเลขาใช้ได้เฉพาะเส้นห้อง ◂
     const rl = await checkRateLimitDb(`ai-chat:${auth.active.tenantId}:${auth.user.id}`, { limit: 20, windowMs: 60_000 });

@@ -6,6 +6,7 @@
 // ใบงาน: ledger/wo-notes/TAXOPT.md §TAXOPT2 · ร้านทิ้ง "QC TAXOPT2 API" (ลบตอนจบ · KEEP=1 เก็บไว้) · ไม่มีโมเดลจริง · ไม่ออกเครือข่าย (เรียก route ในโปรเซส)
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh <env QC ของเลน> pnpm exec tsx scripts/qc-account-api-taxopt2.mts
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-account-api-taxopt2");
 

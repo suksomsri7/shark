@@ -3,6 +3,7 @@
 // อ่านใช้ seed SIAM DIVE QC · เขียน (proposal) ใช้ tenant ใหม่ · MockProvider
 // ⚠️ standalone-typesafe: dynamic import + wide cast
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 import { readFileSync } from "node:fs";
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string }; QC: { expectedPath: string } };
 const { loadQcEnv, QC } = accEnv;

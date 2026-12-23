@@ -3,6 +3,7 @@
 // 🔴 tenant ใหม่ของตัวเอง · ลบทิ้งใน finally · AI อ่านบิลใช้ MockProvider (SHARK_AI_MOCK=1) ห้ามเผาเงินจริง
 // ⚠️ standalone-typesafe: dynamic import + wide cast
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-account-api-write-ops");
 // ⏭️ WO ยังไม่สร้าง → ข้ามแบบเห็นชัด (exit 0) ไม่ทำ qc:all/CI แดงค้าง (บทเรียน WO 0.7) — ด่านนี้หายไปเองเมื่อ WO ลงจริง

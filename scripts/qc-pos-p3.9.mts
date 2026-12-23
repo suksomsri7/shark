@@ -43,6 +43,7 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 process.env.SHARK_AI_MOCK = "1"; // R12 · AI_LAYER rule 5 — ห้ามเรียกผู้ให้บริการจริง
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";

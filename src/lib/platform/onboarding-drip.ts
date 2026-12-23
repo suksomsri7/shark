@@ -3,6 +3,7 @@
 // - onboardingChecklist(ctx) → 6 ข้อ (ติ๊กอัตโนมัติจาก DB) แสดงบนหน้า /app
 // - sweepOnboardingDrip(now?) → drip 1 ฉบับ/วัน BKK ให้ร้านใหม่ (≤14 วัน) ที่ยังทำไม่ครบ
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1 ◂
 import { prisma } from "@/lib/core/db";
 
 export type OnboardingItem = { key: string; label: string; done: boolean };
@@ -33,6 +34,7 @@ export async function onboardingChecklist(ctx: { tenantId: string }): Promise<On
     }
   };
 
+  const ownAi = ownAiEnabled(); // H1 ▸ สวิตช์ปิด = ไม่มีข้อ "ลองใช้ผู้ช่วย AI" (ไม่นับ ไม่ชวน) ◂
   const [hasSystem, hasUnit, hasProduct, hasPromptpay, hasTeam, triedAi] = await Promise.all([
     safe(async () => (await prisma.appSystem.count({ where: { tenantId } })) >= 1),
     safe(async () => (await prisma.businessUnit.count({ where: { tenantId } })) >= 1),
@@ -57,11 +59,11 @@ export async function onboardingChecklist(ctx: { tenantId: string }): Promise<On
       if ((await prisma.membership.count({ where: { tenantId } })) >= 2) return true;
       return (await prisma.hrEmployee.count({ where: { tenantId } })) >= 1;
     }),
-    safe(async () => (await prisma.aiConversation.count({ where: { tenantId } })) >= 1),
+    safe(async () => ownAi && (await prisma.aiConversation.count({ where: { tenantId } })) >= 1),
   ]);
 
   const doneMap: Record<string, boolean> = { hasSystem, hasUnit, hasProduct, hasPromptpay, hasTeam, triedAi };
-  return ITEMS.map((it) => ({ key: it.key, label: it.label, done: doneMap[it.key] ?? false }));
+  return ITEMS.filter((it) => ownAi || it.key !== "triedAi").map((it) => ({ key: it.key, label: it.label, done: doneMap[it.key] ?? false }));
 }
 
 // drip รายวัน: ร้าน ACTIVE อายุ ≤14 วัน ที่ยังทำเช็กลิสต์ไม่ครบ → AppNotification 1 ฉบับ/วัน BKK
