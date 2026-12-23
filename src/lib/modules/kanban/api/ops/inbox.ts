@@ -9,6 +9,7 @@
 import { z } from "zod";
 import { dismiss, listInbox, moveToBoard, quickAdd } from "../../inbox";
 import { kanbanCtxOf } from "../actor";
+import { assertKeyScope } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 
 const inboxList = defineKanbanOp({
@@ -86,10 +87,11 @@ const inboxDismiss = defineKanbanOp({
   path: "/inbox/{id}/dismiss",
   kind: "write",
   action: "kanban.board.read",
-  summary: "Close an inbox item without making a card. Only the owner of the inbox can do this, and only while the item is open; anything else is 404.",
+  summary: "Close an inbox item without making a card. Only the owner of the inbox can do this, and only while the item is open; anything else is 404. A key also needs the scope kanban.card.create, and there is no command that reopens the item.",
   label: "ไม่เอาแล้ว (ปิดรายการในกล่องงานเข้า)",
   test: "NK2A-15.S1",
   async handler({ actor, params }) {
+    assertKeyScope(actor, inboxQuickAdd.action); // คนเท่าเว็บ · คีย์อ่านอย่างเดียวต้องไม่ปิดงานที่รอทำ
     await dismiss(kanbanCtxOf(actor), params.id!);
     return { ok: true, itemId: params.id!, status: "DISMISSED" };
   },

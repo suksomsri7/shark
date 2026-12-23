@@ -1433,10 +1433,16 @@ export async function runButton(
  * ด่านบทบาทของปุ่ม **ก่อน** ดูสถานะปุ่ม (K2a · REST/แอป) — `runButton` ตรวจ "ปิดอยู่/ไม่ใช่ปุ่ม" ก่อนบทบาทบอร์ด
  * ⇒ คนที่มองไม่เห็นบอร์ดจะได้คำตอบต่างกันตามสถานะปุ่ม (= ยืนยันว่ามีปุ่มนั้นอยู่จริง) · ตัวเดิมไม่แตะ
  */
-export async function assertButtonRunnable(ctx: KanbanCtx, actor: KanbanActor, ruleId: string): Promise<{ enabled: boolean }> {
+export async function assertButtonRunnable(ctx: KanbanCtx, actor: KanbanActor, ruleId: string): Promise<{ enabled: boolean; actions: { type?: string }[] }> {
   const rule = await requireRule(ctx, ruleId);
   await assertBoardRole({ ...ctx, actor }, rule.boardId, "EDITOR");
-  return { enabled: rule.enabled };
+  if (rule.kind !== "CARD_BUTTON" && rule.kind !== "BOARD_BUTTON") throw new KanbanNotFoundError("กฎนี้ไม่ใช่ปุ่มอัตโนมัติ");
+  // ชนิดดิบตามที่เก็บ (ไม่ผ่าน `readActions` ที่ทิ้งของที่อ่านไม่ออก) — ผู้เรียกใช้ตัดสินสิทธิ์ ชนิดที่ไม่รู้จักต้องมองเห็น
+  const actions = (Array.isArray(rule.actions) ? rule.actions : []).map((a) => {
+    const type = a && typeof a === "object" && !Array.isArray(a) ? a.type : undefined;
+    return typeof type === "string" ? { type } : {};
+  });
+  return { enabled: rule.enabled, actions };
 }
 
 /** ปุ่มของบอร์ด/การ์ดที่ควรแสดงบนจอ (VIEWER อ่านได้ แต่กดต้อง EDITOR — ปุ่มโชว์เฉพาะคนที่กดได้) */

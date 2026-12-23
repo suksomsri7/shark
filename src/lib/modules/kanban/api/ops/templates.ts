@@ -16,9 +16,11 @@ import {
   updateCardTemplate,
 } from "../../card-templates";
 import { assertAssignable } from "../../cards";
-import { assertBoardRole, assertColumnRole } from "../../members";
+import { assertActiveColumnRole, assertBoardRole } from "../../members";
+import { sanitizeDescription } from "../../sanitize";
 import { listCardLabelDtos } from "../../service";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
+import { assertKeyScope, hideNotFound } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { assertCompleteOrder } from "../order";
 import { cardRow } from "../serialize";
@@ -60,7 +62,10 @@ const templatesCardsCreate = defineKanbanOp({
 
 // ───────────────────────── K2a: ใช้เทมเพลต · แก้/ลบ/จัดลำดับ ─────────────────────────
 // 🔴 แก้/ลบ/จัดลำดับ ใช้คีย์ชั้น 1 = `kanban.board.read` เหมือนปุ่มบนเว็บ (ด่านจริง = ADMIN ของบอร์ดใน service)
-//    — `templates.cards.create` ข้างบนเข้มกว่าเว็บมาแต่เดิม (`kanban.template.manage`) ไม่แตะ
+//    — คน = เท่าเว็บ · คีย์ API ต้องมี `kanban.template.manage` เหมือน `templates.cards.create` ข้างบน (`TEMPLATE_SCOPE`)
+
+const TEMPLATE_SCOPE = templatesCardsCreate.action;
+const TEMPLATE_NOT_FOUND_TH = "ไม่พบเทมเพลตนี้";
 
 const cardsCreateFromTemplateInput = z
   .object({
@@ -77,7 +82,7 @@ const cardsCreateFromTemplate = defineKanbanOp({
   path: "/card-templates/{id}/cards",
   kind: "write",
   action: "kanban.card.create",
-  summary: "Create a card from a card template: description, labels, checklists (nothing ticked) and custom field values come from the template. Requires the EDITOR role on the board.",
+  summary: "Create a card from a card template: description, labels, checklists (nothing ticked) and custom field values come from the template. Requires the EDITOR role on the board. Unlike POST /boards/{id}/cards, this does not send the kanban.card.created event, so automation rules and webhooks do not run.",
   label: "สร้างการ์ดจากเทมเพลต",
   input: cardsCreateFromTemplateInput,
   test: "NK2A-9.S1",
@@ -85,7 +90,7 @@ const cardsCreateFromTemplate = defineKanbanOp({
     const ctx = kanbanCtxOf(actor);
     const people = [...new Set(input.assigneeUserIds ?? [])];
     // service มอบหมายงาน **หลัง** สร้างการ์ด — คนที่ไม่ใช่พนักงานต้องถูกปฏิเสธก่อน ไม่งั้นได้ error พร้อมการ์ดค้าง
-    await assertColumnRole(ctx, input.columnId, "EDITOR");
+    await hideNotFound("ไม่พบคอลัมน์นี้", () => assertActiveColumnRole(ctx, input.columnId, "EDITOR"));
     await assertAssignable(ctx, people);
     const card = await createCardFromTemplate(ctx, kanbanActorOf(actor), {
       templateId: params.id!,
@@ -115,12 +120,14 @@ const templatesCardsUpdate = defineKanbanOp({
   path: "/card-templates/{id}",
   kind: "write",
   action: "kanban.board.read",
-  summary: "Change the name, card title or description of a card template. Cards already made from it do not change. Requires the ADMIN role on the board.",
+  summary: "Change the name, card title or description of a card template. Cards already made from it do not change. Requires the ADMIN role on the board; a key also needs the scope kanban.template.manage.",
   label: "แก้ไขเทมเพลตการ์ด",
   input: templatesCardsUpdateInput,
   test: "NK2A-10.S1",
   async handler({ actor, params, input }) {
-    return updateCardTemplate(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, input);
+    assertKeyScope(actor, TEMPLATE_SCOPE);
+    const patch = { ...input, ...(input.description ? { description: sanitizeDescription(input.description) } : {}) };
+    return hideNotFound(TEMPLATE_NOT_FOUND_TH, () => updateCardTemplate(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, patch));
   },
 });
 
@@ -131,11 +138,12 @@ const templatesCardsDelete = defineKanbanOp({
   // write ไม่ใช่ danger — เกณฑ์เดียวกับ `fields.delete`/`labels.delete`: ไม่มีงานใบไหนหายไป (แต่กู้เทมเพลตคืนไม่ได้)
   kind: "write",
   action: "kanban.board.read",
-  summary: "Delete a card template for good. Cards already made from it are not touched. Requires the ADMIN role on the board.",
+  summary: "Delete a card template for good. Cards already made from it are not touched. Requires the ADMIN role on the board; a key also needs the scope kanban.template.manage.",
   label: "ลบเทมเพลตการ์ด",
   test: "NK2A-11.S1",
   async handler({ actor, params }) {
-    await deleteCardTemplate(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!);
+    assertKeyScope(actor, TEMPLATE_SCOPE);
+    await hideNotFound(TEMPLATE_NOT_FOUND_TH, () => deleteCardTemplate(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!));
     return { ok: true, templateId: params.id! };
   },
 });
@@ -146,13 +154,14 @@ const templatesCardsReorder = defineKanbanOp({
   path: "/boards/{id}/card-templates/order",
   kind: "write",
   action: "kanban.board.read",
-  summary: "Set the display order of a board's card templates. Send every template id of the board exactly once; anything else is rejected and nothing changes. Requires the ADMIN role.",
+  summary: "Set the display order of a board's card templates. Send every template id of the board exactly once; anything else is rejected and nothing changes. Requires the ADMIN role; a key also needs the scope kanban.template.manage.",
   label: "จัดลำดับเทมเพลตการ์ด",
   input: z.object({ templateIds: z.array(z.string().min(1).max(40)).min(1).max(100).describe("All card template ids of the board, in the new order.") }).strict(),
   test: "NK2A-12.S1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
     const self = kanbanActorOf(actor);
+    assertKeyScope(actor, TEMPLATE_SCOPE);
     await assertBoardRole(ctx, params.id!, "ADMIN");
     assertCompleteOrder("templateIds", (await listCardTemplates(ctx, self, params.id!)).map((t) => t.id), input.templateIds);
     await reorderCardTemplates(ctx, self, params.id!, input.templateIds);

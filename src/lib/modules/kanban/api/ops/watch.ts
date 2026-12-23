@@ -5,6 +5,7 @@
 
 import { myWatched, unwatch, watch } from "../../watch";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
+import { hideNotFound } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 
 const cardsWatch = defineKanbanOp({
@@ -49,7 +50,7 @@ const boardsWatch = defineKanbanOp({
   label: "ติดตามบอร์ด",
   test: "NK2A-5.S1",
   async handler({ actor, params }) {
-    await watch(kanbanCtxOf(actor), kanbanActorOf(actor), { targetType: "BOARD", targetId: params.id! });
+    await hideNotFound("ไม่พบบอร์ดนี้", () => watch(kanbanCtxOf(actor), kanbanActorOf(actor), { targetType: "BOARD", targetId: params.id! }));
     return { ok: true, boardId: params.id!, watching: true };
   },
 });
@@ -64,7 +65,7 @@ const boardsUnwatch = defineKanbanOp({
   label: "เลิกติดตามบอร์ด",
   test: "NK2A-5.S1",
   async handler({ actor, params }) {
-    await unwatch(kanbanCtxOf(actor), kanbanActorOf(actor), { targetType: "BOARD", targetId: params.id! });
+    await hideNotFound("ไม่พบบอร์ดนี้", () => unwatch(kanbanCtxOf(actor), kanbanActorOf(actor), { targetType: "BOARD", targetId: params.id! }));
     return { ok: true, boardId: params.id!, watching: false };
   },
 });
@@ -79,7 +80,7 @@ const columnsWatch = defineKanbanOp({
   label: "ติดตามคอลัมน์",
   test: "NK2A-6.S1",
   async handler({ actor, params }) {
-    await watch(kanbanCtxOf(actor), kanbanActorOf(actor), { targetType: "COLUMN", targetId: params.id! });
+    await hideNotFound("ไม่พบคอลัมน์นี้", () => watch(kanbanCtxOf(actor), kanbanActorOf(actor), { targetType: "COLUMN", targetId: params.id! }));
     return { ok: true, columnId: params.id!, watching: true };
   },
 });
@@ -94,7 +95,7 @@ const columnsUnwatch = defineKanbanOp({
   label: "เลิกติดตามคอลัมน์",
   test: "NK2A-6.S1",
   async handler({ actor, params }) {
-    await unwatch(kanbanCtxOf(actor), kanbanActorOf(actor), { targetType: "COLUMN", targetId: params.id! });
+    await hideNotFound("ไม่พบคอลัมน์นี้", () => unwatch(kanbanCtxOf(actor), kanbanActorOf(actor), { targetType: "COLUMN", targetId: params.id! }));
     return { ok: true, columnId: params.id!, watching: false };
   },
 });

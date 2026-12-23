@@ -12,7 +12,7 @@ import { z } from "zod";
 import { csvRow } from "@/lib/core/csv";
 import { GENERIC_ACTION_FAILED, isSafeUserMessage } from "@/lib/core/errors";
 import type { ApiActor } from "@/lib/api/actor";
-import { ApiError } from "@/lib/api/respond";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { listCardActivity } from "../../activity";
 import { KanbanNotFoundError } from "../../access";
 import {
@@ -20,6 +20,7 @@ import {
   assertBulkTargets,
   bulkUpdate,
   duplicateCard,
+  findBulkProblem,
   getCardDetail,
   getCardFullDetail,
   restoreCard,
@@ -39,7 +40,7 @@ import { describeRecurrence, setCardRecurrence } from "../../recurrence";
 import { KANBAN_LIMITS } from "../../limits";
 import { createCard, getBoardFor } from "../../service";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
-import { KANBAN_DENY_TH } from "../actor";
+import { assertKeyScope } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { cardRow, type ApiCardRow } from "../serialize";
 
@@ -570,12 +571,12 @@ const undoOp = defineKanbanOp({
   // เท่าปุ่ม "เลิกทำ" บนเว็บ: ชั้น 1 แค่อ่านบอร์ดได้ — ด่านจริงคือเจ้าของ token + บทบาท EDITOR ใน moveCard/restoreCard
   action: "kanban.board.read",
   summary:
-    "Undo completing or archiving a card with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`.",
+    "Undo completing or archiving a card with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. A key also needs the scope of the command being undone: kanban.card.move for complete, kanban.card.delete for archive.",
   label: "เลิกทำ",
   input: z.object({ token: z.string().min(1).max(100).describe("`undoToken` from POST /cards/{id}/complete or DELETE /cards/{id}.") }).strict(),
   test: "NK2A-13.S1",
   async handler({ actor, input }) {
-    const res = await undoDetailed(kanbanCtxOf(actor), input.token);
+    const res = await undoDetailed(kanbanCtxOf(actor), input.token, (kind) => assertKeyScope(actor, kind === "card.archive" ? "kanban.card.delete" : "kanban.card.move"));
     if (res.ok) return res;
     if (res.code === "MOVE_REJECTED") {
       throw new ApiError(409, "state_conflict", `เลิกทำไม่ได้ — ${res.message}`, "The card could not be moved back to its previous column. Move it with POST /cards/{id}/move instead.");
@@ -605,25 +606,28 @@ const cardsBulkInput = z
   .strict()
   .refine((v) => Object.entries(v).some(([k, x]) => k !== "cardIds" && x !== undefined), "Send at least one change besides cardIds.");
 
-/**
- * เว็บใช้คีย์ `kanban.card.update` ตัวเดียวกับทุกการแก้หลายใบ (รวมย้าย/เก็บ) — คนจึงทำได้เท่าเว็บ
- * แต่คีย์ API ที่เจ้าของร้านจงใจไม่ติ๊ก move/delete ต้องไม่ได้สิทธิ์นั้นคืนมาทางคำสั่งหลายใบ
- */
-function assertKeyScope(actor: ApiActor, scope: string): void {
-  if (actor.kind !== "apikey" || actor.can(scope)) return;
-  throw new ApiError(403, "scope_missing", KANBAN_DENY_TH, "This API key does not have the scope required for this change.", `ต้องการสิทธิ์ ${scope}`);
-}
-
-/** ตรวจครบก่อน (`assertBulkTargets`) แล้วเรียกตัวเดียวกับหน้าเว็บ · เหตุผลรายใบกรองข้อความเทคนิคออก */
+/** ตรวจครบก่อน (`assertBulkTargets` + `findBulkProblem`) แล้วเรียกตัวเดียวกับหน้าเว็บ · เหตุผลรายใบกรองข้อความเทคนิคออก */
 async function runBulk(actor: ApiActor, boardId: string, cardIds: string[], patch: BulkUpdatePatch): Promise<BulkUpdateResult & { ok: true }> {
   const ctx = kanbanCtxOf(actor);
   const ids = [...new Set(cardIds)];
-  await assertBulkTargets(ctx, boardId, ids, patch);
-  const res = await bulkUpdate(ctx, ids, patch);
+  const cards = await assertBulkTargets(ctx, boardId, ids, patch);
+  const problem = await findBulkProblem(ctx, cards, patch);
+  if (problem) {
+    const details = problem.cardIds.map((id) => ({ path: "cardIds", message: id }));
+    const [status, code] = problem.kind === "invalid" ? ([422, "validation"] as const) : ([409, "state_conflict"] as const);
+    // ยังไม่ได้เขียนอะไร ⇒ แก้เหตุแล้วส่งซ้ำด้วย Idempotency-Key เดิมได้
+    throw nothingWritten(new ApiError(status, code, `${problem.messageTh} · ยังไม่ได้แก้การ์ดใบไหนเลย`, problem.messageEn, undefined, details));
+  }
+  // ใบที่อยู่ในคลังแล้ว: ไม่ส่งเข้า `archiveCard` ซ้ำ (จะได้ประวัติ "เก็บเข้าคลัง" สองแถว)
+  const already = new Set(patch.archive ? cards.filter((c) => c.status === "ARCHIVED").map((c) => c.id) : []);
+  const res = await bulkUpdate(ctx, ids.filter((id) => !already.has(id)), patch);
   return {
     ok: true,
     updated: res.updated,
-    skipped: res.skipped.map((s) => ({ id: s.id, reason: isSafeUserMessage(s.reason) ? s.reason : GENERIC_ACTION_FAILED })),
+    skipped: [
+      ...[...already].map((id) => ({ id, reason: "การ์ดนี้อยู่ในคลังอยู่แล้ว" })),
+      ...res.skipped.map((s) => ({ id: s.id, reason: isSafeUserMessage(s.reason) ? s.reason : GENERIC_ACTION_FAILED })),
+    ],
   };
 }
 
@@ -634,7 +638,7 @@ const cardsBulk = defineKanbanOp({
   kind: "write",
   action: "kanban.card.update",
   summary:
-    "Change many cards of one board at once: move, assign, label or set the due date. Every id is checked before anything is written. A card that cannot take the change (for example the target column is at its WIP limit) is listed in `skipped` with the reason, and the others still go through.",
+    "Change many cards of one board at once: move, assign, label or set the due date. Everything is checked before anything is written: if one card cannot take the change (target column without room under its WIP limit, start date after the new due date, archived card in a move, people or labels of a mirror card), the whole call is rejected, nothing changes and `details` lists the cards. `skipped` is only for cards that someone else changed while the call was running; read such a card again before retrying, because part of the change may already be on it.",
   label: "แก้ไขการ์ดหลายใบพร้อมกัน",
   input: cardsBulkInput,
   test: "NK2A-14.S1",
@@ -652,7 +656,7 @@ const cardsBulkArchive = defineKanbanOp({
   // แยกจาก `cards.bulk` เพื่อให้ชั้นความเสี่ยงเท่ากับ `cards.archive` (danger) — ไม่ใช่ทางลัดเลี่ยง confirm/reason
   kind: "danger",
   action: "kanban.card.update",
-  summary: "Archive many cards of one board at once. Each can be brought back with POST /cards/{id}/restore. A key also needs the scope kanban.card.delete.",
+  summary: "Archive many cards of one board at once. Each can be brought back with POST /cards/{id}/restore. Cards that are already archived are left as they are and listed in `skipped`. A key also needs the scope kanban.card.delete.",
   label: "เก็บการ์ดหลายใบเข้าคลัง",
   input: z.object({ cardIds: bulkIds, reason: z.string().min(5).describe("Why the cards are being archived. Stored in the audit log.") }).strict(),
   test: "NK2A-14.S1c",

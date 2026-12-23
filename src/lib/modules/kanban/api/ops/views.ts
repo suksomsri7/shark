@@ -11,6 +11,7 @@ import { KanbanNotFoundError } from "../../access";
 import { assertBoardRole } from "../../members";
 import { deleteView, listViews, reorderViews, saveView, updateView } from "../../views";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
+import { hideNotFound } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { assertNoDuplicates } from "../order";
 
@@ -95,10 +96,11 @@ const viewsUpdate = defineKanbanOp({
   input: viewsUpdateInput,
   test: "NK2A-17.S1",
   async handler({ actor, params, input }) {
-    return updateView(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, {
+    const patch = {
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.config !== undefined ? { config: input.config } : {}),
-    });
+    };
+    return hideNotFound("ไม่พบมุมมองนี้", () => updateView(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, patch));
   },
 });
 

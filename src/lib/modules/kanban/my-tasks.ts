@@ -247,7 +247,7 @@ export type UndoDetailedResult =
   | { ok: false; code: "MOVE_REJECTED"; message: string };
 
 /** ตัวจริงของ `undo` แต่บอกความจริงเมื่อการ์ดย้ายกลับไม่ได้ (K2a · REST/แอป) — token ถูกใช้ไปแล้วทั้งสองกรณี */
-export async function undoDetailed(ctx: KanbanCtx, token: string): Promise<UndoDetailedResult> {
+export async function undoDetailed(ctx: KanbanCtx, token: string, beforeClaim?: (kind: string) => void): Promise<UndoDetailedResult> {
   const actorUserId = ctx.actorUserId;
   if (!actorUserId) return { ok: false, code: "UNUSABLE" };
 
@@ -257,6 +257,8 @@ export async function undoDetailed(ctx: KanbanCtx, token: string): Promise<UndoD
   if (row.userId !== actorUserId) return { ok: false, code: "UNUSABLE" };
   if (row.usedAt) return { ok: false, code: "UNUSABLE" };
   if (row.expiresAt.getTime() < Date.now()) return { ok: false, code: "UNUSABLE" };
+
+  beforeClaim?.(row.kind); // K2a-fix: ด่านสิทธิ์ของคีย์ — โยนก่อน token ถูกใช้ (หน้าเว็บไม่ส่ง)
 
   // อะตอมมิก: claim ก่อนทำจริง กันกดเลิกทำพร้อมกัน 2 ครั้ง (เช่น 2 แท็บ) แย่งกันย้อนสภาพซ้ำ
   const claim = await prisma.kanbanUndoToken.updateMany({ where: { id: token, usedAt: null }, data: { usedAt: new Date() } });

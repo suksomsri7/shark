@@ -766,11 +766,15 @@ export async function assertAssignable(ctx: KanbanCtx, userIds: readonly string[
  * ไม่ครบ = ปฏิเสธทั้งคำสั่งก่อนเขียนสักแถว (`bulkUpdate` ของหน้าเว็บข้ามเป็นรายใบ — ไม่เปลี่ยน)
  * 🔴 ข้อความเดียวกันไม่ว่าการ์ดจะไม่มีจริง/อยู่บอร์ดอื่น/ร้านอื่น — ห้ามบอกว่าการ์ดของบอร์ดลับมีอยู่
  */
-export async function assertBulkTargets(ctx: KanbanCtx, boardId: string, cardIds: readonly string[], patch: BulkUpdatePatch): Promise<void> {
+export async function assertBulkTargets(ctx: KanbanCtx, boardId: string, cardIds: readonly string[], patch: BulkUpdatePatch): Promise<BulkTargetCard[]> {
   await assertBoardRole(ctx, boardId, "EDITOR");
   const scope = { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId };
   const cards = [...new Set(cardIds)];
-  if ((await prisma.kanbanCard.count({ where: { id: { in: cards }, ...scope } })) !== cards.length) {
+  const rows = await prisma.kanbanCard.findMany({
+    where: { id: { in: cards }, ...scope },
+    select: { id: true, status: true, columnId: true, startAt: true, mirrorOfId: true },
+  });
+  if (rows.length !== cards.length) {
     throw new KanbanNotFoundError("ไม่พบการ์ดบางใบในบอร์ดนี้ — ยังไม่ได้แก้การ์ดใบไหนเลย");
   }
   if (patch.toColumnId && (await prisma.kanbanColumn.count({ where: { id: patch.toColumnId, status: "ACTIVE", ...scope } })) !== 1) {
@@ -781,6 +785,83 @@ export async function assertBulkTargets(ctx: KanbanCtx, boardId: string, cardIds
     throw new KanbanNotFoundError("ไม่พบป้ายกำกับที่เลือกบางใบในบอร์ดนี้");
   }
   await assertAssignable(ctx, patch.addAssigneeUserIds ?? []);
+  return rows;
+}
+
+export type BulkTargetCard = { id: string; status: string; columnId: string; startAt: Date | null; mirrorOfId: string | null };
+export type BulkProblem = { kind: "conflict" | "invalid"; messageTh: string; messageEn: string; cardIds: string[] };
+
+/**
+ * เหตุที่จะทำให้การ์ดใบใดใบหนึ่งล้ม **กลางทาง** ใน `bulkUpdate` (K2a-fix · REST/แอป) — เจอข้อเดียว = ผู้เรียกปฏิเสธทั้งคำสั่งก่อนเขียน
+ * 🔴 `applyBulkPatch` ทำทีละขั้นคนละธุรกรรม (ย้าย → คน → ป้าย → กำหนดส่ง) ⇒ ใบที่ล้มขั้นหลังจะถูกย้ายไปแล้วทั้งที่รายงานว่าข้าม
+ * 🔴 ตัวสะท้อน: `applyBulkPatch` อ่านคน/ป้ายเดิมจาก id ตัวสะท้อน (ว่างเสมอ) แล้วแทนที่ทั้งชุดที่ต้นฉบับ = คน/ป้ายเดิมหายหมด
+ *    ปุ่มเว็บใช้ `bulkUpdate` ตัวเดียวกันและยังเป็นแบบเดิม (รอคำตัดสินแยก) — ที่นี่กันเฉพาะทาง REST/แอป
+ */
+export async function findBulkProblem(ctx: KanbanCtx, cards: readonly BulkTargetCard[], patch: BulkUpdatePatch): Promise<BulkProblem | null> {
+  const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId };
+  const ids = (list: readonly { id: string }[]) => list.map((c) => c.id);
+  const mirrors = cards.filter((c) => c.mirrorOfId);
+  const people = (patch.addAssigneeUserIds?.length ?? 0) + (patch.removeAssigneeUserIds?.length ?? 0) > 0;
+  const labels = (patch.addLabelIds?.length ?? 0) + (patch.removeLabelIds?.length ?? 0) > 0;
+
+  if (mirrors.length > 0 && (people || labels)) {
+    return {
+      kind: "conflict",
+      messageTh: "มีการ์ดสะท้อนอยู่ในชุด — แก้ผู้รับผิดชอบหรือป้ายของการ์ดสะท้อนแบบหลายใบไม่ได้ ให้แก้ที่ต้นฉบับ",
+      messageEn: "Some cards are mirrors. People and labels of a mirror cannot be changed in bulk; change them on the source card. Nothing was changed.",
+      cardIds: ids(mirrors),
+    };
+  }
+
+  if (patch.toColumnId) {
+    const archived = cards.filter((c) => c.status !== "ACTIVE");
+    if (archived.length > 0) {
+      return { kind: "conflict", messageTh: "มีการ์ดที่ถูกเก็บเข้าคลังแล้วอยู่ในชุด — กู้คืนก่อนจึงย้ายได้", messageEn: "Some cards are archived and cannot be moved. Restore them first. Nothing was changed.", cardIds: ids(archived) };
+    }
+    const incoming = cards.filter((c) => c.columnId !== patch.toColumnId);
+    const column = await prisma.kanbanColumn.findFirst({ where: { id: patch.toColumnId, ...scope }, select: { wipLimit: true } });
+    if (incoming.length > 0 && column && column.wipLimit !== null) {
+      const now = await prisma.kanbanCard.count({ where: { columnId: patch.toColumnId, status: "ACTIVE", ...scope } });
+      if (now + incoming.length > column.wipLimit) {
+        return {
+          kind: "conflict",
+          messageTh: `คอลัมน์ปลายทางรับไม่พอ (มี ${now} จากเพดาน ${column.wipLimit} · จะย้ายเข้า ${incoming.length})`,
+          messageEn: `The target column does not have room: ${now} cards, WIP limit ${column.wipLimit}, ${incoming.length} to move in. Nothing was changed.`,
+          cardIds: ids(incoming),
+        };
+      }
+    }
+  }
+
+  if (patch.dueAt !== undefined) {
+    const sources = mirrors.length
+      ? await prisma.kanbanCard.findMany({ where: { id: { in: mirrors.map((c) => c.mirrorOfId!) }, ...scope }, select: { id: true, status: true, startAt: true } })
+      : [];
+    const sourceOf = new Map(sources.map((s) => [s.id, s]));
+    const dead = mirrors.filter((c) => (sourceOf.get(c.mirrorOfId!)?.status ?? "ARCHIVED") === "ARCHIVED");
+    if (dead.length > 0) return { kind: "conflict", messageTh: MIRROR_SOURCE_ARCHIVED_TH, messageEn: "The source of some mirror cards is archived, so their due date cannot change. Nothing was changed.", cardIds: ids(dead) };
+    const due = patch.dueAt;
+    const late = due ? cards.filter((c) => { const start = c.mirrorOfId ? sourceOf.get(c.mirrorOfId)?.startAt : c.startAt; return start ? start.getTime() > due.getTime() : false; }) : [];
+    if (late.length > 0) return { kind: "invalid", messageTh: "วันเริ่มต้องไม่หลังกำหนดส่ง — มีการ์ดในชุดที่วันเริ่มอยู่หลังกำหนดส่งใหม่", messageEn: "Some cards start after the new due date. Nothing was changed.", cardIds: ids(late) };
+  }
+
+  if (people) {
+    // `setCardAssignees` ตรวจทั้งชุดใหม่ ไม่ใช่แค่คนที่เพิ่ม ⇒ คนเดิมที่ออกจากร้านไปแล้วทำให้ใบนั้นล้มหลังย้ายคอลัมน์
+    const removed = patch.removeAssigneeUserIds ?? [];
+    const current = await prisma.kanbanCardAssignee.findMany({ where: { cardId: { in: ids(cards) }, tenantId: ctx.tenantId, userId: { notIn: removed } }, select: { cardId: true, userId: true } });
+    const staff = await prisma.membership.findMany({ where: { tenantId: ctx.tenantId, userId: { in: [...new Set(current.map((r) => r.userId))] }, acceptedAt: { not: null } }, select: { userId: true } });
+    const ok = new Set(staff.map((m) => m.userId));
+    const gone = current.filter((r) => !ok.has(r.userId));
+    if (gone.length > 0) {
+      return {
+        kind: "conflict",
+        messageTh: "มีการ์ดในชุดที่ผู้รับผิดชอบเดิมไม่ใช่พนักงานของร้านแล้ว — เอาคนนั้นออกในคำสั่งเดียวกันก่อน",
+        messageEn: `Some cards are still assigned to people who left the shop. Include them in removeAssigneeUserIds: ${[...new Set(gone.map((r) => r.userId))].join(", ")}. Nothing was changed.`,
+        cardIds: [...new Set(gone.map((r) => r.cardId))],
+      };
+    }
+  }
+  return null;
 }
 
 /** งานย่อยของการ์ด 1 ใบ — เก็บเข้าคลังแล้วไม่ทำอย่างอื่นต่อ (จะแก้ป้าย/กำหนดส่งของการ์ดที่เก็บไปแล้วก็ไม่มีความหมาย) */

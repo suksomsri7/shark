@@ -602,7 +602,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/attachments/123" \
 
 #### `automation.buttons.run`
 
-**POST /automation/buttons/{id}/run** - Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done. · scope: `kanban.card.update` · write
+**POST /automation/buttons/{id}/run** - Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -686,7 +686,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/automation/rules"
 
 #### `templates.cards.reorder`
 
-**PUT /boards/{id}/card-templates/order** - Set the display order of a board's card templates. Send every template id of the board exactly once; anything else is rejected and nothing changes. Requires the ADMIN role. · scope: `kanban.board.read` · write
+**PUT /boards/{id}/card-templates/order** - Set the display order of a board's card templates. Send every template id of the board exactly once; anything else is rejected and nothing changes. Requires the ADMIN role; a key also needs the scope kanban.template.manage. · scope: `kanban.board.read` · write
 
 Path parameters: `id` (required).
 
@@ -704,7 +704,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/boards/123/card-templates/ord
 
 #### `cards.bulk`
 
-**POST /boards/{id}/cards/bulk** - Change many cards of one board at once: move, assign, label or set the due date. Every id is checked before anything is written. A card that cannot take the change (for example the target column is at its WIP limit) is listed in `skipped` with the reason, and the others still go through. · scope: `kanban.card.update` · write
+**POST /boards/{id}/cards/bulk** - Change many cards of one board at once: move, assign, label or set the due date. Everything is checked before anything is written: if one card cannot take the change (target column without room under its WIP limit, start date after the new due date, archived card in a move, people or labels of a mirror card), the whole call is rejected, nothing changes and `details` lists the cards. `skipped` is only for cards that someone else changed while the call was running; read such a card again before retrying, because part of the change may already be on it. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -879,7 +879,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/restore" \
 
 #### `boards.saveAsTemplate`
 
-**POST /boards/{id}/save-as-template** - Save a board as a new board template of the shop: columns, labels and active cards with their checklists. Assignees, due dates and archived cards are left out. Requires the ADMIN role on the board. · scope: `kanban.board.read` · write
+**POST /boards/{id}/save-as-template** - Save a board as a new board template of the shop: columns, labels and active cards with their checklists. Assignees, due dates and archived cards are left out. Requires the ADMIN role on the board; a key also needs the scope kanban.template.manage. · scope: `kanban.board.read` · write
 
 Path parameters: `id` (required).
 
@@ -1025,7 +1025,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards" \
 
 #### `cards.createFromTemplate`
 
-**POST /card-templates/{id}/cards** - Create a card from a card template: description, labels, checklists (nothing ticked) and custom field values come from the template. Requires the EDITOR role on the board. · scope: `kanban.card.create` · write
+**POST /card-templates/{id}/cards** - Create a card from a card template: description, labels, checklists (nothing ticked) and custom field values come from the template. Requires the EDITOR role on the board. Unlike POST /boards/{id}/cards, this does not send the kanban.card.created event, so automation rules and webhooks do not run. · scope: `kanban.card.create` · write
 
 Path parameters: `id` (required).
 
@@ -1046,7 +1046,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/card-templates/123/cards" \
 
 #### `templates.cards.delete`
 
-**DELETE /card-templates/{id}** - Delete a card template for good. Cards already made from it are not touched. Requires the ADMIN role on the board. · scope: `kanban.board.read` · write
+**DELETE /card-templates/{id}** - Delete a card template for good. Cards already made from it are not touched. Requires the ADMIN role on the board; a key also needs the scope kanban.template.manage. · scope: `kanban.board.read` · write
 
 Path parameters: `id` (required).
 
@@ -1060,7 +1060,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/card-templates/123" \
 
 #### `templates.cards.update`
 
-**PATCH /card-templates/{id}** - Change the name, card title or description of a card template. Cards already made from it do not change. Requires the ADMIN role on the board. · scope: `kanban.board.read` · write
+**PATCH /card-templates/{id}** - Change the name, card title or description of a card template. Cards already made from it do not change. Requires the ADMIN role on the board; a key also needs the scope kanban.template.manage. · scope: `kanban.board.read` · write
 
 Path parameters: `id` (required).
 
@@ -1706,7 +1706,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/fields/123" \
 
 #### `inbox.dismiss`
 
-**POST /inbox/{id}/dismiss** - Close an inbox item without making a card. Only the owner of the inbox can do this, and only while the item is open; anything else is 404. · scope: `kanban.board.read` · write
+**POST /inbox/{id}/dismiss** - Close an inbox item without making a card. Only the owner of the inbox can do this, and only while the item is open; anything else is 404. A key also needs the scope kanban.card.create, and there is no command that reopens the item. · scope: `kanban.board.read` · write
 
 Path parameters: `id` (required).
 
@@ -1790,7 +1790,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/labels/123" \
 
 #### `undo`
 
-**POST /undo** - Undo completing or archiving a card with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. · scope: `kanban.board.read` · write
+**POST /undo** - Undo completing or archiving a card with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. A key also needs the scope of the command being undone: kanban.card.move for complete, kanban.card.delete for archive. · scope: `kanban.board.read` · write
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1862,7 +1862,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/automation/rules/123" \
 
 #### `cards.bulkArchive`
 
-**POST /boards/{id}/cards/bulk-archive** - Archive many cards of one board at once. Each can be brought back with POST /cards/{id}/restore. A key also needs the scope kanban.card.delete. · scope: `kanban.card.update` · danger
+**POST /boards/{id}/cards/bulk-archive** - Archive many cards of one board at once. Each can be brought back with POST /cards/{id}/restore. Cards that are already archived are left as they are and listed in `skipped`. A key also needs the scope kanban.card.delete. · scope: `kanban.card.update` · danger
 
 Path parameters: `id` (required).
 
