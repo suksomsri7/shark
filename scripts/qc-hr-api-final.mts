@@ -27,6 +27,10 @@ N5|[db] approval inbox: a manager of another branch who may see the room but wou
 N6|[db] sending back approval_decide on an HR request (known, unknown or by words) stores no shop memory, lesson or training row · on another request it does
 N7|[pure] tools per consent topic are pinned: an added or removed tool, or another consent mark, is reported
 N8|[db] a caller of an unknown kind is refused by every HR tool and gets no HR data from other tools · an internal job is refused too
+L3|[db] (live run) the note of a pay addition is on the card word for word, and what is stored is what the card showed, « » included · an outside caller still gets the name of the work only
+L5|[db] (live run) words per kind of caller: an HR key without the right is told which right is missing, not to use an HR key · a person (in the app and through a connected app) is told about their account, never about a key
+L6|[db] (live run) consent page: a staff member reads only what an app can really do with their rights · a manager reads the whole topic text · the numbers stay those of tools/list
+L9|[db] ending employment: the card and the form both say the person's connected assistant apps are cut
 Z1|no residue
 `.trim().split("\n").map((l) => { const [id, t] = l.split("|"); return [`APFIN-${id}`, "HRAPI-FINAL-FIX", "CRITICAL" as Sev, "GREEN" as Base, t!] as const; });
 const { chk, finish } = makeRegistry(SUITE, "APFIN-", CHECKS);
@@ -326,7 +330,49 @@ async function db(): Promise<void> {
     const none = await CALLER.hrCallerOf({ tenantId: TA }, { skill: "hr", write: false });
     ck("N8", { all: bad.length === 0, up: hits(up).length === 0, board: hits(ap).length === 0, job: isErr(job), none: none.ok === false }, JSON.stringify([bad, up.slice(0, 200), job]).slice(0, 900));
   }
-  void [confirm, grant, polP];
+  // ── L3 ──
+  {
+    const note = `ค่าเดินทาง «พิเศษ» *รอบ 2*  ${tag}`;
+    const a = { employeeId: E.e1, period: addDay(today, 40).slice(0, 7), kind: "BONUS", amountSatang: 123_450, note };
+    const [mine, out] = [await tool(boss, "hr_pay_adjustments_create", a), await call(gs.all!.token, "hr_pay_adjustments_create", { ...a, hrSystemId: sA })];
+    const card = (await prop(mine.proposalId ?? ""))?.summary ?? "";
+    const done = await confirm(boss, mine.proposalId ?? "");
+    const row = await P.hrPayAdjustment.findFirst({ where: { tenantId: TA, note } });
+    ck("L3", { card: card.includes(`- หมายเหตุ: «ค่าเดินทาง ««พิเศษ»» *รอบ 2*  ${tag}»`), saved: done.ok && row?.amountSatang === 123_450, outside: out.s?.summary === "ยื่นรายการเพิ่ม/หักเงินเดือน" && !out.text.includes(tag) }, JSON.stringify([card, mine, done, out.s]).slice(0, 900));
+  }
+  // ── L5 ──
+  {
+    const k = await key("words", ["hr.employee.read", "hr.roster.read", "hr.leave.read"]);
+    const [slip, draft, fine] = [await call(k.raw, "hr_payslips_get", { runId: W.runA, employeeId: E.e1 }), await call(k.raw, "hr_payroll_runs_create", { period: "2033-01", payDate: "2033-01-28" }), await call(k.raw, "hr_units_list", {})];
+    const [gone, door] = [await call(k.raw, "hr_employees_get", { employeeId: "cqcnotreal0001" }), await call(k.raw, "hr_me_get", {})];
+    const plain = await W.mk("fplain", "MANAGER", ["*"], {});
+    const g = await connect(plain, ["hr", "hr_time"]);
+    const people = [await call(g.token, "hr_employees_get", { employeeId: "cqcnotreal0001" }), await call(g.token, "hr_reports_get", { report: "payroll-month", period: "2026-06" })].map((r) => String(r.msg));
+    people.push(String((await app(plain, "hr_employees_get", { employeeId: "cqcnotreal0001" }, await chat(plain))).error), String((await app(plain, "hr_reports_get", { report: "payroll-month", period: "2026-06", hrSystemId: sA }, await chat(plain))).error));
+    ck("L5", { key: slip.err === "scope_missing" && /ยังไม่มีสิทธิ์/.test(slip.msg ?? "") && slip.msg!.includes("hr.payroll.read") && !/ต้องใช้คีย์ของระบบ/.test(slip.msg!), write: draft.err === "scope_missing" && /hr\.payr/.test(draft.msg ?? ""), fine: !fine.err, gone: /คีย์นี้ไม่มีสิทธิ์ดู/.test(gone.msg ?? ""), self: !!door.err && !/ยังไม่มีสิทธิ์ที่เครื่องมือ/.test(door.msg ?? ""), people: people.every((m) => m.length > 10 && m !== "undefined" && !/คีย์/.test(m)) && people.filter((m) => /บัญชีของคุณ|แอปนี้ไม่ได้รับอนุญาต/.test(m)).length === 4 }, JSON.stringify([slip.msg, draft.msg, gone.msg, door.msg, people]).slice(0, 1500));
+  }
+  // ── L6 ──
+  {
+    const CH = await imp("@/lib/oauth/skill-choice");
+    await P.membership.updateMany({ where: { tenantId: TA, userId: U.staff.id }, data: { permissions: { "ai.chat.send": true } } });
+    const of = async (id: string) => Object.fromEntries(((await CH.skillChoicesFor(id, TA)).skills as Any[]).filter((s) => s.inHrGroup).map((s) => [s.id, s])) as Record<string, Any>;
+    const [st, mg] = [await of(U.staff.id), await of(boss.id)];
+    const t = st.hr_time;
+    const g = await connect(U.staff, ["hr_time"]);
+    const real = (await list(g)).map((x: Any) => x.name as string).filter((n) => n.startsWith("hr_") || n === "pending_leaves");
+    const labels = real.map((n) => BR.hrToolLabel(n) as string);
+    ck("L6", { staff: !!t && t.tools === real.length && t.tools <= 6 && /ตามสิทธิ์ของคุณในร้าน/.test(t.desc) && labels.every((l) => t.desc.includes(l)) && !/โอที|เข้าออก|ที่คุณดูแล/.test(t.desc) && /can only/.test(t.descEn) && !/overtime|you manage/.test(t.descEn), manager: mg.hr_time.desc.startsWith(CON.HR_CONSENT_TEXT.hr_time.th) && mg.hr_payroll.descEn.startsWith(CON.HR_CONSENT_TEXT.hr_payroll.en), self: st.hr_self?.desc.startsWith(CON.HR_CONSENT_TEXT.hr_self.th) }, JSON.stringify([t, real, Object.keys(st)]).slice(0, 900));
+  }
+  // ── L9 ──
+  {
+    const w = await W.mk("fleaver", "STAFF", [], { "ai.chat.send": true });
+    const e = await W.emp({ linkedUserId: w.id });
+    const p = await tool(U.owner, "hr_employees_offboard", { employeeId: e, reasonCode: "RESIGNED", revokeAccess: true });
+    const card = (await prop(p.proposalId ?? ""))?.summary ?? "";
+    const form = ["th", "en"].map((l) => String(JSON.parse(rd(`src/messages/${l}/common.json`)).hr?.lifecycle?.offboard?.payslips ?? rd(`src/messages/${l}/common.json`)));
+    ck("L9", { card: card.includes("ตัดการเชื่อมต่อผู้ช่วยภายนอก"), th: /แอปผู้ช่วยภายนอก \(AI\) ที่บัญชีนี้เชื่อมไว้กับร้านจะถูกตัดทันที/.test(form[0]!), en: /assistant \(AI\) apps this account connected to the shop are disconnected at once/.test(form[1]!), shown: rd("src/lib/modules/hr/lifecycle-ui.tsx").includes('t("offboard.payslips")') }, card.slice(0, 500));
+  }
+  void [grant, polP];
 }
 
 let crashed = "";

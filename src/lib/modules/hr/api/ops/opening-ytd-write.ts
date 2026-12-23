@@ -189,7 +189,7 @@ async function bulkCheck(c: HrTargetCtx, rows: Map<string, OpeningRowDto>): Prom
   return high;
 }
 const plain = (satang: number): string => bahtTh(satang).replace(/ บาท$/, "");
-const figTh = (v: OpeningInput): string => `ถึง ${v.asOfDay} ${v.months} ด. ${plain(v.incomeSatang)} / ${plain(v.whtSatang)} / ${plain(v.ssoSatang)}`;
+const figTh = (v: OpeningInput): string => `ถึง ${dayTh(v.asOfDay)} ${v.months} ด. ${plain(v.incomeSatang)} / ${plain(v.whtSatang)} / ${plain(v.ssoSatang)}`;
 const putBulk = defineHrOp({
   ...D,
   id: "openingYtd.putBulk",

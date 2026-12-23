@@ -12,7 +12,7 @@ const SLUG_PREFIX = "qc-hr-api9c-";
 const CHECKS = `
 P1|C|[db] column preset with a constant in the account column, without an amount column, or with the employee code under an account header: two-step, and the card lists every column, the amount unit and a money warning
 P2|C|[db] bank file made with a shop preset: the card shows all columns, the amount unit and the same warnings; columns that do not fit refuse the proposal instead of being cut; built-in presets unchanged
-P3|C|[db] characters the card cannot show are refused in preset name, header and constant; a preset saved on the screen with such a character is marked on the file card
+P3|C|[db] ORACLE-EDIT (HRAPI-FINAL-FIX · L4): characters such as _ * # " and double spaces in preset name, header and constant stand on the card exactly as saved, also for a preset made on the screen
 L1|C|[db] left-out money: bank card total and per-reason baht equal the preview; filing cards (PND1, SSO110) state income/tax and wage/contribution of people dropped for missing fields
 R1|C|[db] resolved values: KTB mode, date era, branch, encoding and the payer account ending are on the card when not sent; filing slash mode, encoding and wage mode too; unpaid run and "/" warnings are on the filing card, money first
 R2|C|[db] paid run ⇒ warning that money may be paid twice, approved run ⇒ none; expired files are not counted
@@ -114,11 +114,12 @@ async function db(): Promise<void> {
     const refused: string[] = [];
     for (const [n, h, v] of [["ชื่อ_ลับ", "A", "B"], ["ok1", "Acc_No", "B"], ["ok2", "A", "x*y"], ["ok3", "A  B", "C"], ["ok4", 'a"b', "C"], ["ok5", "A", "#1"]]) {
       const c = await card("bankPresets.create", { ...PRE, name: n, columns: [...COLS, { field: "const", value: v, header: h }] });
-      if (!/การ์ดยืนยันแสดงไม่ได้/.test(c)) refused.push(`${n}/${h}/${v}: ${c.slice(0, 120)}`);
+      // ORACLE-EDIT (HRAPI-FINAL-FIX · L4): these characters stand on the card exactly as they are saved — nothing to refuse
+      if (![n, h, v].every((x) => c.includes(`«${x}»`))) refused.push(`${n}/${h}/${v}: ${c.slice(0, 220)}`);
     }
     const oldId = await save("จากหน้าจอ", [["accountNo", "Acc_No"], ["amount", "Amt"], ["const:A#1", "K"]]);
     const f6 = await card("bankFiles.create", { runId: SA.dec, format: "CSV", presetId: oldId });
-    ck("P3", { refused: refused.length === 0, marked: (f6.match(/มีอักขระที่การ์ดแสดงไม่ได้/g) ?? []).length === 2 }, `${refused.join(" | ")} ${f6}`);
+    ck("P3", { refused: refused.length === 0, marked: f6.includes("«Acc_No»") && f6.includes("«A#1»") }, `${refused.join(" | ")} ${f6}`);
     await P.hrBankExportPreset.deleteMany({ where: { systemId: A } });
   }
   // ── L1 R1 R2 R3 ──

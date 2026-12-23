@@ -30,10 +30,11 @@ export const typed = (v: unknown): string | null => (String(v ?? "").trim() ? `�
 export const personTh = (e: { name: string; code?: string | null }): string => [typed(e.name) ?? "ไม่มีชื่อ", e.code ? `รหัส ${typed(e.code) ?? ""}` : ""].filter(Boolean).join(" · ");
 /** ช่องใหม่: "ป้าย: ค่า" */
 export const line = (f: HrCardLine["f"], label: string, value: unknown): HrCardLine => ({ f, th: `${label}: ${show(value)}` });
-/** ช่องที่แก้: "ป้าย: เดิม → ใหม่" */
-export const change = (f: HrCardLine["f"], label: string, before: unknown, after: unknown): HrCardLine => {
+/** ช่องที่แก้: "ป้าย: เดิม → ใหม่" · `ids` = รหัสจริงของสองฝั่งเมื่อค่าที่แสดงเป็นชื่อ (สาขา กะ สมุด บัญชี — คนละรายการชื่อเหมือนกันได้ ⇒ ชื่อตรงกันไม่ได้แปลว่าไม่เปลี่ยน) */
+export const change = (f: HrCardLine["f"], label: string, before: unknown, after: unknown, ids?: readonly [unknown, unknown]): HrCardLine => {
   const [a, b] = [show(before), show(after)];
-  return { f, th: a === b ? `${label}: ${b} (เท่าเดิม)` : `${label}: ${a} → ${b}`, same: a === b };
+  const same = ids ? (ids[0] ?? null) === (ids[1] ?? null) : a === b;
+  return { f, th: same ? `${label}: ${b} (เท่าเดิม)` : `${label}: ${a} → ${b}${a === b ? " (คนละรายการ ชื่อเหมือนกัน)" : ""}`, same };
 };
 const fmtBaht = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** สตางค์ → "30,000.00 บาท" — ยอดเงินบนการ์ดต้องใช้ตัวนี้ (สะพานจำการ์ดที่มีเงินจากคำว่า "บาท") */
@@ -53,9 +54,12 @@ export const textLine = (f: string, label: string, text: unknown): HrCardLine =>
 export function cardProblems(input: Readonly<Record<string, unknown>>, lines: readonly HrCardLine[], covers: readonly string[], label = "", texts: readonly { path: string; value: string }[] = []): string[] {
   const seen = new Set<string>([...covers, ...lines.flatMap((l) => (typeof l.f === "string" ? [l.f] : [...l.f]))]);
   const card = [label, ...lines.map((l) => l.th)].map(cardText);
+  const has = (s: string): boolean => !s.trim() || card.some((c) => c.includes(cardText(inner(s))));
+  // เนื้อหลายบรรทัดขึ้นการ์ดเป็นหลายบรรทัดได้ (หนังสือเตือน) — ทุกบรรทัดต้องครบ
+  const shown = (s: string): boolean => has(s) || s.split(/\r?\n/).every(has);
   return [
     ...Object.entries(input).flatMap(([k, v]) => (v !== undefined && !seen.has(k) ? [`${k}: ไม่มีบรรทัดบนการ์ด`] : [])),
-    ...texts.filter((t) => t.value.trim() && !card.some((c) => c.includes(cardText(inner(t.value))))).map((t) => `${t.path}: ข้อความที่จะบันทึกไม่ได้อยู่บนการ์ดครบทุกตัว (ใช้ typed / textLine)`),
+    ...texts.filter((t) => !shown(t.value)).map((t) => `${t.path}: ข้อความที่จะบันทึกไม่ได้อยู่บนการ์ดครบทุกตัว (ใช้ typed / textLine)`),
   ];
 }
 /**

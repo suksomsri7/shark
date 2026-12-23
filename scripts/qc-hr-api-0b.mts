@@ -18,7 +18,7 @@ B2|C|[pure] (c)(B2) POST declared as read refused unless preview · GET write re
 B3|C|[pure] (B2 B6) tier 3 needs target, card, basis and an explicit risk (NORMAL only with a reason) · approve/pay/reverse need hr.expect
 B4|C|[pure] (B3 B5 F7) tool write needs target + card · person ⇔ hr.self.use, no personKeys · never-exposable keys · reserved / path input names
 C1|C|[db] (f)(B3) leaves.create card: employee, leave type, dates, half day / hours — every input field changes the card (person and key)
-C2|C|[db] (B3) card missing a field ⇒ nothing proposed · private text on the card ⇒ nothing proposed · too long ⇒ refused, not cut · old → new shown · key callers do not get the old value
+C2|C|[db] (B3) card missing a field ⇒ nothing proposed · ORACLE-EDIT (HRAPI-FINAL-FIX · L3): a typed text the card does not show in full ⇒ nothing proposed · too long ⇒ refused, not cut · old → new shown · key callers do not get the old value
 C3|C|[db] (N1) card names the HR system when the shop has more than one, not when it has one
 C4|M|[db] (B3) ORACLE-EDIT (HRAPI-SYNC · main's full-card rule): the row of the approval inbox is cut at 200 characters for every kind, a long hr.* card asks for the whole card (requiresFullView + server gate) and the full reader gives all of it
 D1|C|[db] (d)(F1) assistant actor cannot run any write handler (runOpAsActor direct)
@@ -31,7 +31,7 @@ I1|C|[db] (i) tampered payload (foreign systemId, other opId, changed figures, b
 J1|C|[db] (j)(F8) proposing key revoked / expired / scope removed / issuer demoted ⇒ refused, PENDING · restored ⇒ executes · ORACLE-EDIT (HRAPI-SYNC): revoked / expired are refused by the platform (dead origin, before the HR check, no second refusal row), scope / issuer by HR · ORACLE-EDIT (HRAPI-FINAL-FIX): each refusal names its own reason, and HR's own check (asked directly, as if the platform had not answered) refuses a revoked, expired, narrowed, moved or missing key and a demoted issuer
 K1|C|[db] (k) key whose issuer owns another shop only ⇒ refused on REST and tools
 L1|C|[pure] (l)(F4) legacy scopes = pinned op ids, control catches a new op and a write · ungated writer names control
-M1|C|[db] (m)(F3) free-text reason of a non-danger op absent from card, AuditLog, AiActionLog and McpCallLog · danger reason present in card and audit · hr_payroll tool args and intent not logged
+M1|C|[db] (m)(F3) free-text reason of a non-danger op stands on the card for the person who confirms (ORACLE-EDIT (HRAPI-FINAL-FIX · L3): was hidden there while it was saved) and is absent from AuditLog, AiActionLog and McpCallLog · danger reason present in card and audit · hr_payroll tool args and intent not logged
 N1|C|[db] (B6) expected figures seen on the card reach the handler · changed after proposing ⇒ FAILED · moved while the card was built ⇒ not proposed · hrExpected without a proposal throws
 O1|C|[db] (F6 F7) hrReadViewer throws in a new op · blocked keys stripped from REST and tools, exposes opens by name
 P1|C|[db] (N2 N3 N6) longest list not called rows keeps the other rows · database error ⇒ "try again" text, code ERROR, PENDING · issuing screen hides the 3 new bundles, server knows them
@@ -68,7 +68,7 @@ const fake = [
     },
     handler: async (c: Any) => (ran.save.push(c.input), { id: "x1", note: "บันทึกแล้ว แต่ยังไม่ส่งต่อบัญชี" }),
   }),
-  w({ id: "qb.sick", path: "/qb/sick", action: "hr.time.write", tool: { name: "hr_qb_sick", skill: "hr_time" }, input: z.object({ day: z.string(), reason: z.string(), bad: z.boolean().optional() }).strict(), hr: { private: true, card: (i: Any) => [OP.line("day", "วันที่", i.day), i.bad ? OP.line(["reason", "bad"], "เหตุผล", i.reason) : OP.privateLine("reason", "เหตุผล", i.reason)] }, handler: async (c: Any) => (ran.sick.push(c.input), { id: "s1" }) }),
+  w({ id: "qb.sick", path: "/qb/sick", action: "hr.time.write", tool: { name: "hr_qb_sick", skill: "hr_time" }, input: z.object({ day: z.string(), reason: z.string(), bad: z.boolean().optional() }).strict(), hr: { private: true, card: (i: Any) => [OP.line("day", "วันที่", i.day), i.bad ? OP.line(["reason", "bad"], "เหตุผล", "มีข้อความ — ไม่แสดงบนการ์ด") : OP.textLine("reason", "เหตุผล", i.reason)] }, handler: async (c: Any) => (ran.sick.push(c.input), { id: "s1" }) }),
   w({ id: "qb.refuse", path: "/qb/refuse", tool: { name: "hr_qb_refuse", skill: "hr_settings" }, handler: async () => (ran.refuse.push(1), refusal) }),
   w({ id: "qb.adjust", path: "/qb/adjust", action: "hr.payroll.write", tool: { name: "hr_qb_adjust", skill: "hr_payroll" }, input: z.object({ amountSatang: z.number().int() }).strict(), hr: { channel: "tool", tier: 3, personKeys: ["hr.payadjust.approve"], personGate: OP.payView, basis: async () => "b", risk: { level: "NORMAL", reason: "ยกเลิกได้จนกว่ารอบจะอนุมัติ" }, card: (i: Any) => [OP.line("amountSatang", "ยอด", OP.bahtTh(i.amountSatang))] }, handler: async () => ({ id: "a1" }) }),
   w({ id: "qb.money", path: "/qb/money", tool: { name: "hr_qb_money", skill: "hr_settings" }, input: z.object({ amt: z.number().int() }).strict(), hr: { card: (i: Any) => [OP.line("amt", "เพดาน", OP.bahtTh(i.amt))] }, handler: async () => ({ id: "m1" }) }),
@@ -389,7 +389,7 @@ async function db(): Promise<void> {
     const sick = logs.find((l) => l.tool === "hr_qb_sick");
     const adj = logs.find((l) => l.tool === "hr_qb_adjust");
     ck("M1", {
-      ran: r.ok && ran.sick.at(-1)?.reason === secret, card: !has((await prop(pid))?.summary, secret) && /มีข้อความ \d+ ตัวอักษร/.test((await prop(pid))?.summary), audit: aud.length > 0 && !has(aud, secret), act: act.length > 0 && !has(act, secret),
+      ran: r.ok && ran.sick.at(-1)?.reason === secret, card: (await prop(pid))?.summary?.includes(`«${secret}»`) && !has(a, secret), audit: aud.length > 0 && !has(aud, secret), act: act.length > 0 && !has(act, secret),
       log: !!sick && !has(logs, secret) && canon(sick.argsJson) === canon({ _masked: "hr_private" }) /* ORACLE-EDIT (HRAPI-SYNC): private tools keep no arguments at all */, pay: !!adj && canon(adj.argsJson) === canon({ _masked: "hr_payroll" }) && !has(adj, "45678") && !has(adj, "4567800"), adj: rAdj.ok,
       danger: rg.ok && has((await prop(g.proposalId)).summary, "จ่ายตามรอบเดือนนี้") && has(await audits({ action: "hr.api.qb.pay" }), "จ่ายตามรอบเดือนนี้"),
     }, JSON.stringify([a, r, b, rAdj, sick?.argsJson, adj?.argsJson, adj?.intent, rg]).slice(0, 600));

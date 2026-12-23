@@ -335,7 +335,7 @@ async function db(): Promise<void> {
     const dto = [];
     for (const q of x) dto.push(DTO.proposalDto(await prop(q.proposalId)));
     const plain = DTO.proposalDto({ id: "x", kind: "account.documents.create", risk: "NORMAL", summary: "s", payload: { opId: "documents.create", input: { a: 1 } }, createdAt: new Date(), expiresAt: new Date() });
-    ck("X1", { hidden: dto.every((q) => !("input" in q) && q.editable === false && !JSON.stringify(q).includes(secret)), control: plain.editable === true && plain.input?.a === 1 }, JSON.stringify([x.map((q) => q.error ?? "ok"), dto]));
+    ck("X1", { hidden: dto.every((q) => !("input" in q) && q.editable === false && !JSON.stringify({ ...q, summary: 0 }).includes(secret) /* ORACLE-EDIT (HRAPI-FINAL-FIX · L3): the card itself shows the text to the person who confirms */), control: plain.editable === true && plain.input?.a === 1 }, JSON.stringify([x.map((q) => q.error ?? "ok"), dto]));
   }
   void K; void sA;
 }

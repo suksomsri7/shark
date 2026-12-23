@@ -18,7 +18,7 @@ A1|audit row of update and schedule: old and new value of exactly the changed fi
 R1|[pay] restore by a key = 403 · a person keeps the old end date = working but left out of the pay run, card + done text + answer say so · a person clears it = in the run · somebody without an end date = in the run, card says so
 N1|notes by a key: warning, written warning, review and a visible NOTE = 403, nothing written · internal NOTE = 200
 N2|card of a warning shows the whole text line by line; what is stored is what was shown, author = the person who confirmed · a key that proposes never gets the text back
-N3|text over the card limit = refused with the limit named, not cut · characters the card cannot show = refused
+N3|text over the card limit = refused with the limit named, not cut · ORACLE-EDIT (HRAPI-FINAL-FIX · L4): marks such as * [ ] stand on the card as typed
 N4|room with other people: note, offboard and PIN proposals refused · own chat = proposed
 O1|offboard card: engine v1 = full month and only a flag, v2 = pro rata · role of the account, LINE, push device, checklist, open requests by kind, clocked-in days after the last day, clocked in now
 O2|offboard: role of the linked account changes while waiting = FAILED, still employed · shop that keeps PIN and access: card and result say kept · waiting shift swap counted and cancelled
@@ -168,7 +168,7 @@ async function db(): Promise<void> {
     const long = await tool(U.owner, "hr_notes_create", { employeeId: e, kind: "VERBAL_WARNING", title: "ยาว", body: "ก".repeat(1001) });
     const edge = await tool(U.owner, "hr_notes_create", { employeeId: e, kind: "VERBAL_WARNING", title: "พอดี", body: "ก".repeat(1000) });
     const odd = await tool(U.owner, "hr_notes_create", { employeeId: e, kind: "VERBAL_WARNING", title: "อักขระ", body: "ห้าม *ดัง* [นี้]" });
-    ck("N3", { long: isErr(long) && /1,000 ตัวอักษร/.test(long.error) && /1001/.test(long.error), edge: !!edge.proposalId && edge.summary.includes("ก".repeat(1000)), odd: isErr(odd) && /แสดงไม่ได้/.test(odd.error) }, JSON.stringify([long, odd, edge.error]));
+    ck("N3", { long: isErr(long) && /1,000 ตัวอักษร/.test(long.error) && /1001/.test(long.error), edge: !!edge.proposalId && edge.summary.includes("ก".repeat(1000)), odd: !!odd.proposalId && odd.summary.includes("«ห้าม *ดัง* [นี้]»") /* ORACLE-EDIT (HRAPI-FINAL-FIX · L4): the card shows them now, so nothing is refused for them */ }, JSON.stringify([long, odd, edge.error]));
     const r = await W.room(U.owner, [W.U.mgr]);
     const calls: [string, Any][] = [["hr_notes_create", { employeeId: e, kind: "NOTE", ...T }], ["hr_employees_offboard", { employeeId: e, reasonCode: "TERMINATED" }], ["hr_pin_clear", { employeeId: e, reason: "ลืมรหัสผ่าน" }]];
     const no = [], yes = [];

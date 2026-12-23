@@ -146,7 +146,7 @@ const book = defineHrOp({
       if (id !== null && !a.books.some((b) => b.id === id)) refuse("BOOK_NOT_FOUND_IN_SHOP", "ไม่พบสมุดบัญชีนี้ในร้าน");
       const o = await openRuns(c);
       return [
-        change("bookId", "สมุดบัญชีที่ลงเงินเดือน", linkedTh(a), bookTh(a, id)),
+        change("bookId", "สมุดบัญชีที่ลงเงินเดือน", linkedTh(a), bookTh(a, id), id !== null && a.link === "ONE" ? [a.linkedBookId, id] : undefined),
         info(id === null ? "รอบที่อนุมัติหลังจากนี้จะไม่ถูกลงบัญชี" : "รอบที่อนุมัติหลังจากนี้จะลงบัญชีในสมุดนี้ และเปิดการลงบัญชีให้"),
         ...((a.link === "ONE" ? a.linkedBookId : null) !== id && a.payFinanceAccountId ? [info(`บัญชีจ่ายเริ่มต้น (${accountName(a, a.payFinanceAccountId)}) จะถูกล้าง ต้องเลือกใหม่`)] : []),
         ...(o.unpaid.length ? [info(`รอบที่อนุมัติแล้วยังไม่จ่าย (งวด ${periods(o.unpaid)}) จ่ายและกลับรายการในสมุดเดิมของมัน`)] : []),
@@ -180,7 +180,7 @@ const payAccount = defineHrOp({
       const a = await booksOf(c);
       const id = i.financeAccountId as string | null;
       if (id !== null && !a.payAccounts.some((x) => x.id === id)) refuse("PAY_ACCOUNT", H37_TEXT.payAccount);
-      return [change("financeAccountId", "บัญชีเงินที่ใช้จ่ายเงินเดือน", accountName(a, a.payFinanceAccountId), accountName(a, id)), info(`สมุดบัญชี: ${linkedTh(a)}`), info("ใช้กับการบันทึกจ่ายครั้งต่อไปที่ไม่ได้ระบุบัญชี")];
+      return [change("financeAccountId", "บัญชีเงินที่ใช้จ่ายเงินเดือน", accountName(a, a.payFinanceAccountId), accountName(a, id), id !== null && a.payFinanceAccountId ? [a.payFinanceAccountId, id] : undefined), info(`สมุดบัญชี: ${linkedTh(a)}`), info("ใช้กับการบันทึกจ่ายครั้งต่อไปที่ไม่ได้ระบุบัญชี")];
     },
     basis: bookBasis,
     doneTh: (d) => ((d as { payFinanceAccountId: string | null }).payFinanceAccountId ? "ตั้งบัญชีจ่ายเงินเดือนแล้ว" : "ล้างบัญชีจ่ายเงินเดือนเริ่มต้นแล้ว"),

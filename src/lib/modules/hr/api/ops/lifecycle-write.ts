@@ -94,7 +94,7 @@ const offboard = defineHrOp({
     .object({
       reasonCode: z.enum(["RESIGNED", "CONTRACT_END", "PROBATION_FAILED", "TERMINATED", "OTHER"]).describe("Why the employment ends."),
       endDate: HR_DAY.optional().describe("Last day of employment, YYYY-MM-DD, not after today. Default today."),
-      note: z.string().trim().min(1).max(500).optional().describe("Private HR remark. Stored with the record, never shown on the card or returned."),
+      note: z.string().trim().min(1).max(500).optional().describe("Private HR remark. Stored with the record and shown to the person who confirms; never returned."),
       revokeAccess: z.boolean().optional().describe("true = close the linked app account's access to this shop, false = keep it (shop owner only when the shop is set to close it). Default: the shop's setting."),
     })
     .strict(),
@@ -155,13 +155,11 @@ const visibleOf = (i: NoteShape): boolean => (i.kind === "WRITTEN_WARNING" ? tru
 const needsAuthor = (i: NoteShape): boolean => i.kind !== "NOTE" || visibleOf(i);
 /** เนื้อที่เสนอผ่านการ์ดได้ — ยาวกว่านี้การ์ดแสดงไม่ครบ = ไม่เสนอ (ไม่ตัด) */
 const NOTE_CARD = { chars: 1000, lines: 25 } as const;
-const squeeze = (s: string): string => s.replace(/\s+/g, " ").trim();
-/** เนื้อเต็มทีละบรรทัด — ต้องเหมือนที่จะเก็บทุกตัว: ยาวเกิน หรือมีอักขระที่การ์ดตัดทิ้ง = ปฏิเสธ */
+/** เนื้อเต็มทีละบรรทัด — เหมือนที่จะเก็บทุกตัว (card.ts typed) · ยาวเกิน = ปฏิเสธ ไม่ตัด */
 function fullText(f: string, label: string, text: unknown): HrCardLine[] {
   const s = String(text ?? "");
   const rows = s.split(/\r?\n/).filter((r) => r.trim() !== "");
   if (Array.from(s).length > NOTE_CARD.chars || rows.length > NOTE_CARD.lines) throw hrUnprocessable(`${label}ยาวเกินกว่าจะแสดงบนการ์ดยืนยันได้ครบ (รับได้ไม่เกิน ${NOTE_CARD.chars.toLocaleString("en-US")} ตัวอักษร ${NOTE_CARD.lines} บรรทัด · ส่งมา ${Array.from(s).length} ตัวอักษร ${rows.length} บรรทัด) — ย่อให้สั้นลง หรือบันทึกที่หน้าจอ`);
-  if (rows.some((r) => typed(r) !== `«${squeeze(r)}»`)) throw hrUnprocessable(`${label}มีอักขระที่การ์ดยืนยันแสดงไม่ได้ (เช่น < > [ ] { } * _ # | \\ « » หรืออักขระที่มองไม่เห็น) — เอาออกแล้วเสนอใหม่ เพื่อให้คนกดเห็นข้อความตรงกับที่จะบันทึก`);
   return rows.map((r, n) => line(f, rows.length > 1 ? `${label} (${n + 1}/${rows.length})` : label, typed(r)));
 }
 const noteCreate = defineHrOp({

@@ -396,7 +396,7 @@ const lifecyclePolicyPut = defineHrOp({
       const board = (k: KanbanIn) => `${onOff(k.enabled)}${k.boardId ? ` (บอร์ด ${typed(names.get(k.boardId)) ?? "ที่ไม่พบแล้ว"})` : ""}`;
       return [
         ...changeLines(c, LIFE_FIELDS, cur),
-        ...(kb ? [change("kanban", "สร้างการ์ดในบอร์ดงาน", board(cur.kanban), board(kb))] : []),
+        ...(kb ? [change("kanban", "สร้างการ์ดในบอร์ดงาน", board(cur.kanban), board(kb), [`${cur.kanban.enabled}|${cur.kanban.boardId ?? ""}`, `${kb.enabled}|${kb.boardId ?? ""}`])] : []),
         ...templateLines("onboardingTemplate", "รายการรับพนักงานใหม่", cur.onboardingTemplate, i.onboardingTemplate as TemplateRow[] | undefined),
         ...templateLines("offboardingTemplate", "รายการออกจากงาน", cur.offboardingTemplate, i.offboardingTemplate as TemplateRow[] | undefined),
       ];

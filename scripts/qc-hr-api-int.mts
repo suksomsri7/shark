@@ -45,7 +45,7 @@ function statics(): void {
 }
 
 /** what a person reads outside the «…» of typed values */
-const outside = (card: string): string => card.replace(/«[^«»]*»/g, "");
+const outside = (card: string): string => card.replace(/«(?:[^«»]|««|»»)*»(?!»)/g, ""); // ORACLE-EDIT (HRAPI-FINAL-FIX · L4): marks inside a value are doubled, not removed
 
 async function db(): Promise<void> {
   const W = await D.world();
@@ -80,7 +80,7 @@ async function db(): Promise<void> {
     ck("Y1", { cards: !bad.length, control: /กขค/.test(outside(`พนักงาน: ${TRICK}`)), helper: CARD.personTh({ name: "ก", code: "A1" }) === "«ก» · รหัส «A1»" }, bad.join(" | "));
     const note = (body: string) => tool(U.owner, "hr_notes_create", { employeeId: E.e2, kind: "NOTE", title: "หัวข้อ", body });
     const [n1, n2] = [await note("มาสาย «ครั้งที่สาม»"), await note("มาสาย ครั้งที่สาม")];
-    ck("Y2", { refused: isErr(n1) && /แสดงไม่ได้/.test(n1.error), shown: /เนื้อความ: «มาสาย ครั้งที่สาม»/.test((await prop(n2.proposalId))?.summary ?? "") }, JSON.stringify([n1, n2]));
+    ck("Y2", { exact: (await prop(n1.proposalId ?? ""))?.summary?.includes("เนื้อความ: «มาสาย ««ครั้งที่สาม»»»") /* ORACLE-EDIT (HRAPI-FINAL-FIX · L4): shown as typed (marks doubled) instead of refused */, shown: /เนื้อความ: «มาสาย ครั้งที่สาม»/.test((await prop(n2.proposalId))?.summary ?? "") }, JSON.stringify([n1, n2]));
   }
   // ── P1 ──
   {

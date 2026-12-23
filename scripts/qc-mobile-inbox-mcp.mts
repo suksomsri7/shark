@@ -317,6 +317,38 @@ try {
   chk("Y1b", "การ์ดหลายบรรทัด ไม่มี seenFull = needsFullView · ยัง PENDING · ไม่ลงมือ", y1.needsFullView === true && y1x.needsFullView === true && (await status(pMulti.id)) === "PENDING" && (await kbTitled("QC หลายบรรทัด")) === 0, "refused", JSON.stringify(y1).slice(0, 160));
   const y1c = await post(R.approve, owner, { seenFull: true }, pMulti.id);
   chk("Y1c", "+ seenFull = ลงมือ", y1c.ok === true && (await kbTitled("QC หลายบรรทัด")) === 1, "EXECUTED", JSON.stringify(y1c).slice(0, 160));
+  // HR1 HR2 (HRAPI-FINAL-FIX L1 L2) ▸ โค้ดของแอปจริง + ทะเบียน op ของงานบุคคลทั้งชุด: ป้ายระบบ = งานบุคคล/HR (เดิม "CRM") · แท็บเงิน และลบ/ยกเลิก ตรงกับทะเบียน ◂
+  {
+    const { mobileModule } = await import("./mobile-module.mjs");
+    const sys = await mobileModule<{ sysShortKey: (m: string) => string }>("src/components/secretary/sys.ts", [/^src\/i18n\/th/]);
+    const words = await Promise.all(["th", "en"].map((l) => mobileModule<{ default: Record<string, string> }>(`src/i18n/${l}.ts`, [/^src\/i18n\//])));
+    const say = (m: string) => words.map((w) => w.default[sys.sysShortKey(m)]).join("|");
+    chk("HR1", "ป้ายระบบของการ์ดงานบุคคลในแอป", say("hr") === "งานบุคคล|HR" && say("crm") !== say("hr") && say("booking") === "นัด|Bkg", "งานบุคคล|HR", `${say("hr")} · crm ${say("crm")}`);
+    const app = await mobileModule<{ normalizeInbox: (v: unknown) => Any[]; inboxClassOf: (k: string, r: string, s?: unknown) => Any }>("src/api/secretary.ts", [/^src\/api\/full-card/]);
+    await import("@/lib/ai/proposals" as string);
+    const { HR_OPS } = (await import("@/lib/modules/hr/api/registry" as string)) as { HR_OPS: Any[] };
+    const { classOfKind } = (await import("@/lib/ai/secretary/kind-class" as string)) as { classOfKind: (k: string) => Any };
+    const { inboxItemDto } = (await import("@/lib/ai/secretary/dto" as string)) as { inboxItemDto: (i: Any) => Any };
+    const { DESTRUCTIVE_KINDS } = (await import("@/lib/ai/kind-tables" as string)) as { DESTRUCTIVE_KINDS: Set<string> };
+    const writes = HR_OPS.filter((o) => o.tool && o.kind !== "read");
+    const wrong: string[] = [];
+    const n = { money: 0, cancels: 0, two: 0 };
+    for (const o of writes) {
+      const kind = `hr.${o.id}`;
+      // ตัดสินจากทะเบียนที่นี่เอง ไม่ใช้ฟังก์ชันที่ทดสอบ
+      const pay = [o.action, ...o.hr.needs, ...(o.hr.personKeys ?? [])].some((k: string) => /^hr\.(payroll|payrun|payadjust|files)\./.test(k));
+      const money = o.hr.money === undefined ? pay : o.hr.money !== false;
+      const cancels = o.kind === "danger" || o.method === "DELETE" || /ลบ|ยกเลิก|ถอน|เพิกถอน|ปิดใช้|กลับรายการ|สิ้นสุดการจ้าง/.test(o.label);
+      const two = DESTRUCTIVE_KINDS.has(kind);
+      const row = app.normalizeInbox([inboxItemDto({ type: "proposal", tenantId: "t", tenantName: "t", id: "p", roomId: null, conversationId: "c", summary: "x", summaryTruncated: false, summaryLength: 1, requiresFullView: false, kind, risk: two ? "DESTRUCTIVE" : "NORMAL", createdAt: new Date(), expiresAt: null, canApprove: true, canOpenRoom: true })])[0]?.cls;
+      const old = app.inboxClassOf(kind, two ? "DESTRUCTIVE" : "NORMAL"); // เซิร์ฟเวอร์รุ่นเก่าไม่ส่งชั้น
+      const srv = classOfKind(kind);
+      if (!row || row.money !== money || row.cancels !== cancels || row.destructive !== two || srv.money !== money || srv.cancels !== cancels || old.cancels !== cancels) wrong.push(`${o.id} want ${money}/${cancels} app ${row?.money}/${row?.cancels} server ${srv.money}/${srv.cancels} old ${old.cancels}`);
+      if (money) n.money++; if (cancels) n.cancels++; if (two) n.two++;
+    }
+    const pick = (k: string) => classOfKind(k);
+    chk("HR2", "แท็บเงิน · ลบ/ยกเลิก ของทุกงานบุคคล = ทะเบียน (แอป = เซิร์ฟเวอร์)", wrong.length === 0 && writes.length > 100 && n.money >= 44 && ["hr.bankFiles.create", "hr.openingYtd.put", "hr.taxCerts.create", "hr.salaryProfiles.put"].every((k) => pick(k).money && !pick(k).cancels) && ["hr.otPolicy.put", "hr.me.notes.ack"].every((k) => !pick(k).cancels && !pick(k).money && pick(k).destructive) && pick("void_sale").cancels === true && app.inboxClassOf("void_sale", "DESTRUCTIVE").cancels === true, "0 ผิด", `${JSON.stringify(n)} of ${writes.length} · ${wrong.slice(0, 12).join(" | ")}`);
+  }
   // V1 · ค่าขอบของกติกา "ต้องเปิดใบเต็ม": แอปกับเซิร์ฟเวอร์ตัดสินเหมือนกันทุกกรณี · แผนทุกใบ (แม้ขั้นเดียวสั้น ๆ) = ใบเต็ม
   {
     const sv = (await import("@/lib/ai/full-view" as string)) as { summaryNeedsFullView: (s: unknown) => boolean };

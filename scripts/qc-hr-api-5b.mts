@@ -378,7 +378,7 @@ async function db(): Promise<void> {
     const next = [cur[1], cur[0], { key: "uniform", title: "คืนชุด (ภายใน 3 วัน) / ตัด ถอนสิทธิ์บัญชี SHARK", dueDays: 3 }, ...cur.slice(2)].map((r) => ({ ...r }));
     const tpl = await card(await tool(U.owner, "hr_lifecycle_policy_update", { offboardingTemplate: next }));
     ck("T9", {
-      name: c1.includes(`ชื่อ: «ดึก» → «${fake}»`), strip: /ชื่อ: «ดึก» → «ก → 5 นาที ข»$/m.test(c2), refused: ctl.every((x) => x.code === "422:validation"),
+      name: c1.includes(`ชื่อ: «ดึก» → «${fake}»`), strip: c2.includes("ชื่อ: «ดึก» → «ก»» → 5 นาที ««ข[U+202E]»") /* ORACLE-EDIT (HRAPI-FINAL-FIX · L4): marks doubled, the invisible character made visible */, refused: ctl.every((x) => x.code === "422:validation"),
       night: /17:00 → 01:00/.test(night) && /08:00 ถึง 01:00 ของวันถัดไป \(ข้ามคืน\) · รวม 17 ชม\./.test(night), mid: /16:00 ถึง 24:00 \(เที่ยงคืนสิ้นวัน\) · รวม 8 ชม\./.test(mid), same: isErr(same),
       tpl: /เพิ่มเป็นข้อที่ 3: «คืนชุด \(ภายใน 3 วัน\) \/ ตัด ถอนสิทธิ์บัญชี SHARK» ภายใน 3 วัน$/m.test(tpl) && /เรียงข้อเดิมใหม่เป็น/.test(tpl) && !/— ตัด:/.test(tpl),
     }, [c1, c2, ctl.map((x) => x.code).join(), night, mid, JSON.stringify(same), tpl].join(" | "));

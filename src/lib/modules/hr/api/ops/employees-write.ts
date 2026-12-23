@@ -151,7 +151,7 @@ const update = defineHrOp({
       const row = await homeRow(c);
       if (!row) throw hrNotFound();
       const out = FIELDS.filter(([k]) => i[k] !== undefined).map(([k, th, get, show]) => change(k, th, show(get(row)), show(i[k])));
-      if (i.unitId !== undefined) out.push(change("unitId", "สาขาประจำ", await unitText(c.ctx.tenantId, row.unitId), await unitText(c.ctx.tenantId, i.unitId)));
+      if (i.unitId !== undefined) out.push(change("unitId", "สาขาประจำ", await unitText(c.ctx.tenantId, row.unitId), await unitText(c.ctx.tenantId, i.unitId), [row.unitId, i.unitId]));
       out.push(...(await effectLines(c, i)));
       return row.active ? out : [...out, info("พนักงานคนนี้พ้นสภาพแล้ว — แก้ข้อมูลอย่างเดียว ยังไม่ได้กู้คืน")];
     },

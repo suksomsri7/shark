@@ -25,6 +25,7 @@ export async function cardGaps(BR: Any, tc: Any, op: Any, base: Record<string, u
     const a = alts[f] as Any;
     const grouped = a && typeof a === "object" && "$with" in a;
     const next = await cardOf({ ...base, [f]: grouped ? a.value : a, ...(grouped ? a.$with : {}) });
+    if (next.includes("ไม่มีอะไรเปลี่ยน")) continue; // HRAPI-FINAL-FIX L8 ▸ ค่าที่ลองเท่ากับค่าปัจจุบัน ⇒ ปฏิเสธ = การ์ดรู้จักช่องนี้ ◂
     if (next.startsWith("!")) out.push(`${f}${next}`);
     else if (next === first) out.push(`${f}: เปลี่ยนแล้วการ์ดเหมือนเดิม`);
   }

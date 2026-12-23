@@ -325,9 +325,9 @@ const entriesUpdate = defineHrOp({
       const e = await rosterEntryLite(c.ctx, c.params.entryId ?? "");
       const s = i.shiftId ? await shiftLite(c.ctx, String(i.shiftId)) : null;
       return [
-        ...(i.employeeId ? [change("employeeId", "พนักงาน", employeeLabel(e?.employee), employeeLabel(await employeeLite(c.ctx, String(i.employeeId))))] : []),
+        ...(i.employeeId ? [change("employeeId", "พนักงาน", employeeLabel(e?.employee), employeeLabel(await employeeLite(c.ctx, String(i.employeeId))), [e?.employeeId, i.employeeId])] : []),
         ...(i.date ? [change("date", "วันที่", formatThaiDateFull(e?.day ?? ""), formatThaiDateFull(String(i.date)))] : []),
-        ...(i.shiftId ? [change("shiftId", "กะ", typed(e?.shift.name), s ? `${typed(s.name)} (${timeRange(s.startMin, s.endMin)})` : "ไม่พบ")] : []),
+        ...(i.shiftId ? [change("shiftId", "กะ", typed(e?.shift.name), s ? `${typed(s.name)} (${timeRange(s.startMin, s.endMin)})` : "ไม่พบ", [e?.shiftId, i.shiftId])] : []),
         ...(e ? await moveLines(c, e, i) : stateLines(null, { removing: false, unbind: 0, weekMoves: false })),
       ];
     },

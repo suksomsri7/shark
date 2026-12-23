@@ -724,9 +724,10 @@ async function main(): Promise<void> {
 
   // ── F1 ──
   {
-    const text = JSON.stringify(said);
+    // ORACLE-EDIT (HRAPI-FINAL-FIX · L3): a whole card (made in the app, read by the person who proposes and the one who confirms) shows the typed reason; everything else still never does
+    const text = JSON.stringify(said, (k, v) => (k === "summary" && typeof v === "string" && v.includes("รายละเอียด") ? "card" : v));
     const api = JSON.stringify(await P.auditLog.findMany({ where: { tenantId: W.T, action: { startsWith: "hr.api." } } }));
-    const ai = JSON.stringify([await P.aiProposal.findMany({ where: { tenantId: W.T }, select: { summary: true, resultNote: true } }), await P.aiActionLog.findMany({ where: { tenantId: W.T } })]);
+    const ai = JSON.stringify([await P.aiProposal.findMany({ where: { tenantId: W.T }, select: { resultNote: true } }), await P.aiActionLog.findMany({ where: { tenantId: W.T } })]);
     const keys = [...keysDeep(said)].filter((k) => [...HR_FORBIDDEN_DTO_KEYS, "lat", "lng", "deviceId", "photoKey", "linkedUserId"].includes(k));
     chk("F1", said.length > 200 && !text.includes(SECRET) && !api.includes(SECRET) && !ai.includes(SECRET) && !keys.length, "clean", `n=${said.length} answers=${text.includes(SECRET)} history=${api.includes(SECRET)} ai=${ai.includes(SECRET)} keys=${keys.join()}`);
   }

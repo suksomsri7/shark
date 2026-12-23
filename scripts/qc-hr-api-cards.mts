@@ -16,6 +16,7 @@ T1|[db] ORACLE-EDIT (HRAPI-FINAL-FIX · L3 L4): a typed value with a line break,
 N1|[db] stored names that look like card lines stay inside «…» on every card of tickets 7–11
 K1|[db] positive control: a card written without «…» is caught · ORACLE-EDIT (HRAPI-FINAL-FIX · L3): a card that only says a note exists, shortens it or drops characters of it is refused before it is proposed, at any depth of the input
 D1|[db] no raw date (2026-12-23) on any card of this suite: every one stands after its Thai date in brackets
+N2|[db] (HRAPI-FINAL-FIX · L8) every op that changes an existing value (all PUT and PATCH ops of the registry): proposed, confirmed, then proposed again with the same values = refused with words that say nothing would change, and no card is made
 Z1|no residue
 `.trim().split("\n").map((l) => { const [id, t] = l.split("|"); return [`APCARD-${id}`, "HRAPI-INT-2B", "CRITICAL" as Sev, "GREEN" as Base, t!] as const; });
 const { chk, finish } = makeRegistry(SUITE, "APCARD-", CHECKS);
@@ -59,7 +60,7 @@ const M = "ZQ";
 /** what a person reads outside the «…» of typed values */
 const outside = (s: string): string => s.replace(/«(?:[^«»]|««|»»)*»(?!»)/g, "«»"); // ORACLE-EDIT (HRAPI-FINAL-FIX · L4): marks inside a value are doubled
 const rawDates: string[] = [];
-const rawDate = (id: string, card: string): void => { const m = outside(card).split("\n").find((l) => /(?<!\()\b\d{4}-\d{2}-\d{2}\b/.test(l)); if (m) rawDates.push(`${id}: ${m.slice(0, 160)}`); };
+const rawDate = (id: string, card: string): void => { const m = outside(card).split("\n").find((l) => !l.startsWith("- รูปแบบวันที่:") /* a sample of the file format */ && /(?<!\()\b\d{4}-\d{2}-\d{2}\b/.test(l)); if (m) rawDates.push(`${id}: ${m.slice(0, 160)}`); };
 function forged(card: string, lines?: number): string[] {
   const all = card.split("\n");
   const said = Number(/รายละเอียด (\d+) บรรทัด/.exec(outside(all[0]!))?.[1]);
@@ -126,6 +127,19 @@ async function named(d: Door, id: string, args: Any, expect = true): Promise<voi
   if (bad.length) badN.push(`${id}: ${bad.join(" · ")}`);
 }
 
+/** the same change twice: the second time there is nothing to change */
+const twiceDone = new Set<string>();
+const badTwice: string[] = [];
+async function twice(d: Door, id: string, args: Any, press: (id: string) => Promise<Any>): Promise<void> {
+  twiceDone.add(id);
+  const a = await d.propose(id, args);
+  if (!a.proposalId) { badTwice.push(`${id}: first ${JSON.stringify(a).slice(0, 220)}`); return; }
+  const r = await press(a.proposalId);
+  if (!r?.ok) { badTwice.push(`${id}: confirm ${JSON.stringify(r).slice(0, 220)}`); return; }
+  const b = await d.propose(id, args);
+  if (b.proposalId) badTwice.push(`${id}: proposed again — ${(await d.card(b.proposalId)).slice(0, 260)}`);
+  else if (!/ไม่มีอะไรเปลี่ยน|เท่ากับ|เท่าเดิม|เหมือนเดิม|อยู่แล้ว|ไม่ได้เปลี่ยน/.test(String(b.error))) badTwice.push(`${id}: words ${b.error}`);
+}
 const left: string[] = [];
 let crashed = "";
 const world = async (name: string, fn: () => Promise<void>, close: () => Promise<string[]>): Promise<void> => {
@@ -164,6 +178,25 @@ if (on("A")) {
       ["requests.decideBatch", { items: [{ type: "LEAVE", id: lv }], decision: "REJECTED", reason: "คนไม่พอ" }], ["attendance.clockFor", { employeeId: e, kind: "IN" }], ["attendance.recompute", { dayId, reason: "ตรวจใหม่" }],
     ];
     for (const [id, a] of A) await attack(d, id, a);
+    // ── N2 ── (own rows, so the attacks above keep theirs)
+    {
+      const press = (id: string) => W.confirm(U.owner, id);
+      const sh2 = (await P.hrShift.create({ data: { ...base, name: `กะสอง ${t}`, startMin: 600, endMin: 1080, breakMin: 60 } })).id, sh3 = (await P.hrShift.create({ data: { ...base, name: `กะสาม ${t}`, startMin: 500, endMin: 900, breakMin: 30 } })).id;
+      const pol2 = (await P.hrLeavePolicy.create({ data: { ...base, category: "OTHER", name: `ลาสอง ${t}`, quotaDays: null, allowHalfDay: false, allowHours: false } })).id;
+      const hol2 = (await P.hrHoliday.create({ data: { ...base, date: dbDate("2031-05-04"), name: "หยุดสอง", kind: "SHOP" } })).id;
+      const e4 = await emp(), e5 = await emp();
+      const ent2 = (await P.hrRosterEntry.create({ data: { ...base, employeeId: e4, date: dbDate(addDay(today, 9)), shiftId: sh2, unitId: u1, startMin: 600, endMin: 1080, breakMin: 60, crossesMidnight: false, published: false } })).id;
+      await press((await d.propose("checklists.start", { employeeId: e5, kind: "ONBOARDING" })).proposalId);
+      const task = (await P.hrOnboardingTask.findFirst({ where: { tenantId: TA, employeeId: e5, doneAt: null }, orderBy: { id: "asc" } }))?.id;
+      const week = Array.from({ length: 7 }, (_, weekday) => (weekday === 0 ? { weekday, dayOff: true } : { weekday, startMin: 540, endMin: 1080 }));
+      const T: [string, Any][] = [
+        ["shifts.update", { shiftId: sh2, name: "กะ «พิเศษ»", code: "B2" }], ["shifts.setTimes", { shiftId: sh2, graceMin: 9 }], ["leavePolicies.update", { policyId: pol2, name: "ลาใหม่ «ก»" }], ["leavePolicies.setPaid", { policyId: pol2, paid: false }], ["holidays.update", { holidayId: hol2, name: "หยุดแก้สอง" }],
+        ["clockSites.put", { unitId: u1, radiusM: 77 }], ["clockPolicy.put", { earlyInMin: 17 }], ["attendancePolicy.put", { earlyOutGraceMin: 11 }], ["attendanceAlerts.put", { notInAlertMin: 21 }], ["otPolicy.put", { maxAheadDays: 13 }], ["laborSettings.put", { targetTenths: 255, splhSatang: null, minStaff: 1 }],
+        ["lifecyclePolicy.put", { probationLeadDays: 9, onboardingTemplate: row("cc_1") }], ["linePolicy.put", { enabled: false, events: { ROSTER: true, LEAVE: true, OT: false, SWAP: false, SLIP: false }, mode: "DIGEST", digestAt: "18:30", monthlyCap: 33, unitId: null }], ["normalMinutes.put", { normalMinutesPerDay: 450 }],
+        ["rosterEntries.update", { entryId: ent2, shiftId: sh3 }], ["checklistTasks.update", { taskId: task, done: true }], ["employees.update", { employeeId: e5, nickname: "ต้น", position: "พ่อครัว" }], ["schedule.put", { employeeId: e5, graceMin: 6, days: week }],
+      ];
+      for (const [id, a] of T) await twice(d, id, a, press);
+    }
     // ── K1 ── a careless card, through the real door
     const o = op("shifts.create");
     const good = o.hr.card;
@@ -175,7 +208,7 @@ if (on("A")) {
       ck("K1", { careless: forged(card).some((x) => x.startsWith("typed text outside")), careful: ok.length === 0, line: forged("ก · รายละเอียด 1 บรรทัด\n- ข: ค\nยอด: 0").length === 2, count: forged("ก · รายละเอียด 1 บรรทัด\n- ข: ค\n- ยอด: 0").length === 1, more: forged("ก · รายละเอียด 1 บรรทัด\n- ข: ค", 3).length === 1,
         hidden: CARD.cardProblems({ note: "ป่วยหนัก" }, [CARD.line("note", "หมายเหตุ", "มีข้อความ 8 ตัวอักษร — ไม่แสดงบนการ์ด")], [], "", [{ path: "note", value: "ป่วยหนัก" }]).length === 1, cutShort: CARD.cardProblems({ note: "ab «cd» ef" }, [CARD.line("note", "หมายเหตุ", "«ab cd ef»")], [], "", [{ path: "note", value: "ab «cd» ef" }]).length === 1,
         whole: CARD.cardProblems({ note: "ab «cd»\n*ef*  g" }, [CARD.textLine("note", "หมายเหตุ", "ab «cd»\n*ef*  g")], [], "", [{ path: "note", value: "ab «cd»\n*ef*  g" }]).length === 0 && CARD.typed("ab «cd»\n*ef*  g\u200b") === "«ab ««cd»»↵*ef*  g[U+200B]»",
-        door: await (async () => { o.hr.card = async (i: Any, c: Any) => (await good(i, c)).map((l: Any) => (l.f === "name" ? CARD.line("name", "ชื่อ", "มีชื่อ ไม่แสดงบนการ์ด") : l)); const x = await d.propose("shifts.create", { name: "กะซ่อน", startMin: 600, endMin: 1080 }); return !x.proposalId; })() }, [CARD.line("note", "หมายเหตุ", "ป่วยหนัก")], [], false).length === 1 && CARD.cardProblems({ note: "ป่วยเป็นไข้หวัดใหญ่มาสามวันแล้ว" }, [CARD.privateLine("note", "หมายเหตุ", "x"), { f: [], th: "อื่น: ป่วยเป็นไข้หวัดใหญ่มาสามวันแล้ว" }], [], false).length === 1 }, `${JSON.stringify(ok)} ${card.slice(0, 300)}`);
+        door: await (async () => { o.hr.card = async (i: Any, c: Any) => (await good(i, c)).map((l: Any) => (l.f === "code" ? CARD.line("code", "รหัส", "มีรหัส ไม่แสดงบนการ์ด") : l)); const x = await d.propose("shifts.create", { name: "กะซ่อน", code: "ZX9", startMin: 600, endMin: 1080 }); return !x.proposalId; })() }, `${JSON.stringify(ok)} ${card.slice(0, 300)}`);
     } finally { o.hr.card = good; }
   }, D.close);
 }
@@ -203,6 +236,13 @@ if (on("B")) {
     const d: Door = { propose: (id, a) => X.tool(W.owner, op(id).tool.name, a, s.id), card: async (id) => (await X.prop(id)).summary };
     const keep = { runId: old, financeAccountId: s.fin, paidOn: "2026-01-05", reason: "จ่ายตามสลิปเดิม" };
     const back = { runId: ap, reason: "ทดสอบกลับรายการ" };
+    {
+      const press = (id: string) => X.confirm(W.owner, id);
+      const s2 = await X.system("ซ้ำ", 1, true);
+      const d2: Door = { propose: (id, a) => X.tool(W.owner, op(id).tool.name, a, s2.id), card: d.card };
+      const bk3 = (await MM.SYS.createSystem(s2.tenant, "ACCOUNT", `สมุดสาม ${X.tag}`)).id as string;
+      for (const [id, a] of [["salaryProfiles.put", { employeeId: s2.emp.E1, baseSalarySatang: 2_222_200, children: 2 }], ["payrollSettings.attendancePay", { enabled: true, freeMin: 7 }], ["payrollSettings.payAccount", { financeAccountId: s2.fin }], ["payrollSettings.posting", { on: false }], ["payrollSettings.book", { bookId: bk3 }], ["payrollSettings.engine", { engineVersion: 2, catCapBp: 900 }]] as [string, Any][]) await twice(d2, id, a, press);
+    }
     await attack(d, "payrollRuns.payAsCalculated", keep);
     await attack(d, "payrollRuns.reverse", back);
     // ── N1 ──
@@ -247,6 +287,11 @@ if (on("C")) {
     const by = (who: Any): Door => ({ propose: (id, a) => X.tool(who, op(id).tool.name, a, s.id), card: async (id) => (await X.prop(id)).summary });
     const d = by(W.owner);
     const goods = { employeeId: s.emp.E1, kind: "DAMAGE", description: "ของแตก", amountSatang: 7_700, ...consent };
+    {
+      const press = (id: string) => X.confirm(W.owner, id);
+      await twice(d, "openingYtd.put", { employeeId: s.emp.E2, taxYear: YEAR, ...FIG }, press);
+      await twice(d, "openingYtd.putBulk", { taxYear: YEAR, rows: [{ employeeId: s.emp.E3, ...FIG }] }, press);
+    }
     await attack(d, "payAdjustments.create", { employeeId: s.emp.E1, period: Q(2), kind: "BONUS", amountSatang: 5_500 });
     await attack(d, "stockCharges.create", goods);
     await attack(d, "stockCharges.withdraw", { chargeId: c1.chargeId });
@@ -287,6 +332,12 @@ if (on("D")) {
     const cert = (await P.hrTaxCertificate.findFirst({ where: { systemId: A, voidedAt: null } })).id;
     const issue = async (employeeId: string, purpose: string): Promise<string> => { const p = await d.propose("salaryCerts.create", { employeeId, purpose }); const r = await w.confirm(W.owner, p.proposalId); if (!r.ok) throw new Error(`salary cert ${r.note} ${JSON.stringify(p)}`); return (await P.hrSalaryCertificate.findFirst({ where: { systemId: A, employeeId, purpose } })).id; };
     const sal = await issue(SA.E.e1!, "BANK");
+    {
+      const press = (id: string) => w.confirm(W.owner, id);
+      await twice(d, "bankProfile.update", { debitBankCode: "004", debitAccountNo: "5556667779", companyNameEn: "QC TWICE" }, press);
+      await twice(d, "filingProfile.update", { signerName: "ผู้ลงนามสอง", deptName: "แผนกสอง" }, press);
+      await twice(d, "filingPerson.update", { employeeId: SA.E.e2, title: "นางสาว", firstName: "สอง", lastName: "ทดสอบ" }, press);
+    }
     await attack(d, "bankProfile.update", { debitBankCode: "004", debitAccountNo: "5556667778" });
     await attack(d, "bankPresets.create", PRESET);
     await attack(d, "filingProfile.update", { signerName: "ผู้ลงนามใหม่" });
@@ -351,6 +402,11 @@ ck("S1", { all: ONLY.length > 0 || missing.length === 0, many: FIELDS.length >= 
 ck("T1", { clean: badT.length === 0, shown: ONLY.length > 0 || (count.shown > 60 && count.refused > 0), hidden: count.hidden === 0 /* ORACLE-EDIT (HRAPI-FINAL-FIX · L3) */ }, `${JSON.stringify(count)} · ${badT.join(" | ")}`);
 ck("N1", { clean: badN.length === 0, many: ONLY.length > 0 || count.inside >= 38 }, `${JSON.stringify(count)} · ${badN.join(" | ")}`);
 if (!on("A")) ck("K1", { skipped: true });
+{
+  const all = OPS.filter((o) => o.tool && ["PUT", "PATCH"].includes(o.method)).map((o) => o.id as string);
+  const lost = all.filter((x) => !twiceDone.has(x));
+  ck("N2", { all: badTwice.length === 0, covered: ONLY.length > 0 || lost.length === 0, many: all.length >= 27 }, `${twiceDone.size} of ${all.length} · not tried ${lost} · ${badTwice.join(" | ")}`);
+}
 ck("D1", { all: rawDates.length === 0, sees: (() => { const n = rawDates.length; rawDate("x", "ก · รายละเอียด 1 บรรทัด\n- วันที่ 2026-12-23: ข"); const ok = rawDates.length === n + 1; rawDates.length = n; return ok; })() }, rawDates.join(" | "));
 chk("Z1", left.length === 0, "none", left.join(",") || "none");
 console.log(JSON.stringify(count), `${FIELDS.length} fields`);

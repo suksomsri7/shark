@@ -337,7 +337,7 @@ async function db(): Promise<void> {
     ck("T8", {
       screen: /life=ok/.test(s.err ?? ""), propose: !!t.proposalId, done: c.ok === true, eq, row: !e.active && e.employmentStatus === "ENDED" && e.linkedUserId === null && e.offboardReason === "RESIGNED" && e.offboardNote === X.off && e.offboardedById === U.owner.id,
       closed: (await acc(uw)).open === false && isErr(gone), audit: ids.length === 2 && canon(strip(ids[0])) === canon(strip(ids[1])),
-      card: ["ลาออก", "ใบลา 1 ใบ", "กะในตาราง 1 วัน", "คร่อมวันสุดท้าย 1 ใบ", "ถอนทันที", uw.name, "ล้างทันที", "เงินเดือน", "ไม่กลับมา"].every((x) => pr?.summary.includes(x)) && !pr?.summary.includes(X.off), say: !JSON.stringify(t).includes(uw.name),
+      card: ["ลาออก", "ใบลา 1 ใบ", "กะในตาราง 1 วัน", "คร่อมวันสุดท้าย 1 ใบ", "ถอนทันที", uw.name, "ล้างทันที", "เงินเดือน", "ไม่กลับมา"].every((x) => pr?.summary.includes(x)) && pr?.summary.includes(`«${X.off}»`) /* ORACLE-EDIT (HRAPI-FINAL-FIX · L3): the remark that is saved stands on the card */, say: !JSON.stringify(t).includes(uw.name),
     }, `${JSON.stringify([s, t, c, pr?.summary]).slice(0, 900)} ${same.join()}`);
   }
   // ── T9 ──
@@ -554,7 +554,7 @@ async function db(): Promise<void> {
     const other = await mkKey("othersys", HR_READ, { sys: sA2 });
     const foreign = [await tool(U.owner, "hr_api_keys_revoke", { keyId: other.id, reason: "ข้ามระบบ" }), await tool(admin, "hr_api_keys_revoke", { keyId: S.RAND, reason: "ไม่มีจริง" })];
     const okey = await P.apiKey.findUnique({ where: { id: other.id } });
-    ck("K1", { self: isErr(self) && /ตัวเอง/.test(self.error), alive: alive.st === 200, done: c.ok, dead: dead.every((x) => x.st === 401), tool: isErr(deadTool), waiting: !cw.ok && /คีย์/.test(cw.note) && (await prop(waiting.proposalId)).status === "PENDING" && (await row(e)).nickname === "เล่น", again: isErr(again) && /เพิกถอนไปแล้ว/.test(again.error), foreign: foreign.every(isErr) && foreign[0].error === foreign[1].error && okey.revokedAt === null }, JSON.stringify([self, c, dead.map((x) => x.code), deadTool, cw, again, foreign]).slice(0, 700));
+    ck("K1", { self: isErr(self) && /ตัวเอง/.test(self.error), alive: alive.st === 200, done: c.ok, dead: dead.every((x) => x.st === 401), tool: isErr(deadTool), waiting: !cw.ok && /คีย์/.test(cw.note) && (await prop(waiting.proposalId)).status === "PENDING" && (await row(e)).nickname === "เล่น", again: isErr(again) && /เพิกถอนไปแล้ว/.test(again.error), foreign: foreign.every((x) => isErr(x) && /^ไม่พบข้อมูลนี้ในระบบงานบุคคล/.test(x.error)) /* ORACLE-EDIT (HRAPI-FINAL-FIX · L5): a person and a key are told in their own words */ && okey.revokedAt === null }, JSON.stringify([self, c, dead.map((x) => x.code), deadTool, cw, again, foreign]).slice(0, 700));
   }
   ck("B1", { same: !sensBad.length }, sensBad.slice(0, 5).join(" "));
 
@@ -579,9 +579,9 @@ async function db(): Promise<void> {
     const scan = (at: string, s: string) => { for (const [k, v] of vals) if (s.includes(v)) hits.push(`${at}~${k}`); };
         const props = (await P.aiProposal.findMany({ where: { tenantId: TA } })) as Any[];
     // ORACLE-EDIT (HRAPI-24-FIX · B3): the card of a note shows its text to the person who confirms (private chat only) — nowhere else ◂
-    for (const p of props) scan(`card ${p.kind}`, `${p.kind === "hr.notes.create" ? p.summary.replaceAll(X.title, "").replaceAll(X.body, "") : p.summary} ${p.resultNote ?? ""}`);
-    const personOut = OUT.filter((o) => o.at === "tool hr_notes_create" && o.v?.summary);
-    for (const o of personOut) o.s = o.s.replaceAll(X.title, "").replaceAll(X.body, "");
+    for (const p of props) scan(`card ${p.kind}`, `${p.kind === "hr.notes.create" || p.kind === "hr.employees.offboard" /* ORACLE-EDIT (HRAPI-FINAL-FIX · L3): + the remark of ending employment */ ? p.summary.replaceAll(X.title, "").replaceAll(X.body, "").replaceAll(X.off, "") : p.summary} ${p.resultNote ?? ""}`);
+    const personOut = OUT.filter((o) => (o.at === "tool hr_notes_create" || o.at === "tool hr_employees_offboard") && o.v?.summary);
+    for (const o of personOut) o.s = o.s.replaceAll(X.title, "").replaceAll(X.body, "").replaceAll(X.off, "");
     for (const o of OUT) { walk(o.v, o.at); scan(o.at, o.s); }
     const [aud, act, log] = [(await P.auditLog.findMany({ where: { tenantId: TA } })) as Any[], (await P.aiActionLog.findMany({ where: { tenantId: TA } })) as Any[], (await P.mcpCallLog.findMany({ where: { tenantId: TA } })) as Any[]];
     for (const a of aud) scan(`audit ${a.action}`, JSON.stringify([a.before, a.after]));

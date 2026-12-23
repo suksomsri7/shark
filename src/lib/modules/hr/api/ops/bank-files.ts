@@ -50,13 +50,10 @@ const FIELD_TH: Record<string, string> = { seq: T.fSeq, employeeCode: T.fEmploye
 const AMOUNT_TH: Record<string, string> = { BAHT_2DP: "หน่วยบาท ทศนิยม 2 ตำแหน่ง (15000.00)", SATANG: "หน่วยสตางค์ ไม่มีจุดทศนิยม (1500000 = 15,000.00)" };
 const DATE_TH: Record<string, string> = { ISO_CE: T.dateIso, DMY_CE: T.dateDmyCe, DMY_BE: T.dateDmyBe };
 const ENC_TH: Record<string, string> = { UTF8_BOM: T.encUtf8, TIS620: T.encTis620 };
-/** การ์ดแสดงข้อความนี้ได้ตรงตัวไหม (card.ts ตัด _ | * # < > [ ] { } ` ~ \\ และช่องว่างซ้ำ/หัวท้าย · « » คือกรอบของค่าบนการ์ด) */
-const showable = (s: string): boolean => s === "" || (typed(s) === `«${s}»` && !s.includes('"'));
-/** `1. «หัวคอลัมน์» = ข้อมูล` (หัวและค่าคงที่อยู่ใน « » เสมอ — ข้อความที่แต่งมาเลียนแบบบรรทัดอื่นไม่ได้) · อักขระที่การ์ดแสดงไม่ได้ (ชุดที่บันทึกจากหน้าจอ) = บอกว่ามี ไม่ตัดเงียบ */
+/** `1. «หัวคอลัมน์» = ข้อมูล` — หัวและค่าคงที่อยู่ใน « » ตรงทุกตัวอักษร (card.ts typed) ข้อความที่แต่งมาเลียนแบบบรรทัดอื่นไม่ได้ */
 const colTh = ([field, header]: readonly [string, string], n: number): string => {
   const isConst = field.startsWith("const:");
-  const shown = !showable(header) || (isConst && !showable(field.slice(6)));
-  return `${n + 1}. ${typed(header) ?? "(ไม่มีหัว)"} = ${isConst ? `${T.fConst} ${typed(field.slice(6)) ?? ""}` : FIELD_TH[field]}${shown ? " (มีอักขระที่การ์ดแสดงไม่ได้ ดูที่หน้าตั้งค่า)" : ""}`;
+  return `${n + 1}. ${typed(header) ?? "(ไม่มีหัว)"} = ${isConst ? `${T.fConst} ${typed(field.slice(6)) ?? ""}` : FIELD_TH[field]}`;
 };
 /** ค่าคงที่ที่หน้าตาเป็นเลขบัญชี (มีตัวเลขรวม ≥ 9 ตัว ไม่ว่าคั่นด้วยอะไร · รวมเลขไทย) */
 const likeAccount = (v: string): boolean => v.replace(/\P{Nd}/gu, "").length >= 9;
@@ -269,8 +266,6 @@ const profile = defineHrOp({
 const COLUMN = z.object({ field: z.enum([...GENERIC_FIELDS, "const"]), header: z.string().max(GENERIC_HEADER_MAX), value: z.string().min(1).max(GENERIC_CONST_MAX).optional().describe("Only for field const: the fixed text.") }).strict();
 type Column = z.infer<typeof COLUMN>;
 const tuple = (c: Column): [string, string] => [c.field === "const" ? `const:${c.value ?? ""}` : c.field, c.header];
-/** N11: การ์ดต้องเท่ากับสิ่งที่บันทึก — อักขระที่การ์ดตัดทิ้งจึงไม่รับทาง API (บันทึกที่หน้าจอได้) */
-const UNSHOWABLE = 'มีอักขระที่การ์ดยืนยันแสดงไม่ได้ (_ | * # < > [ ] { } ` ~ \\ " « » หรือช่องว่างซ้ำ/หัวท้าย) — เอาออก หรือบันทึกชุดนี้ที่หน้าตั้งค่า';
 const PRESET_INPUT = z
   .object({
     name: z.string().trim().min(1).max(60),
@@ -284,10 +279,8 @@ const PRESET_INPUT = z
   })
   .strict()
   .superRefine((v, ctx) => {
-    if (!showable(v.name)) ctx.addIssue({ code: "custom", path: ["name"], message: UNSHOWABLE });
     v.columns.forEach((c, n) => {
-      if (![c.header, c.value ?? ""].every(showable)) ctx.addIssue({ code: "custom", path: ["columns", n], message: UNSHOWABLE });
-      else if ((c.field === "const") !== (c.value !== undefined)) ctx.addIssue({ code: "custom", path: ["columns", n, "value"], message: "ใส่ value เฉพาะเมื่อ field = const" });
+      if ((c.field === "const") !== (c.value !== undefined)) ctx.addIssue({ code: "custom", path: ["columns", n, "value"], message: "ใส่ value เฉพาะเมื่อ field = const" });
       else if (columnProblem(tuple(c), v.encoding)) ctx.addIssue({ code: "custom", path: ["columns", n], message: BANK_TEXT.presetColumns });
     });
   });

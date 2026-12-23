@@ -10,7 +10,7 @@ import { nothingWritten } from "@/lib/api/respond";
 import { hrPersonCan, type HrViewer } from "../access";
 import { hrOpViewer } from "../actor";
 import { hrForbidden, hrNotFound, hrResultRefusal } from "../http-errors";
-import { allBranches, assertNearPeriod, bahtTh, defineHrOp, gates, HR_DAY, HR_MONTH, line, payView, typed, type HrApiOp, type HrTargetCtx } from "../op";
+import { allBranches, assertNearPeriod, bahtTh, defineHrOp, gates, HR_DAY, HR_ID, HR_MONTH, line, payView, typed, type HrApiOp, type HrTargetCtx } from "../op";
 import {
   approvePostingLine, assertPostable, assertYear, dayTh, engineTh, factsAfter, hoursLines, info, isPerson, must, NOT_A_TRANSFER, payBasis, payLines, payPlan, periodTh, refuse, RUN_EXPECT, runBasis, runExpect, runFactsOf, runLines, runTarget,
   ownRunTh, runWarnings, some, targetOf, TAX_YEAR_FIELD, totalsTh, v1YearLines, yearTh,
@@ -549,7 +549,7 @@ const attSync = defineHrOp({
   },
   auditTarget: ({ systemId }) => ({ targetType: "AppSystem", targetId: systemId }),
   test: TEST,
-  input: z.object({ period: HR_MONTH.describe("Month worked, YYYY-MM."), after: ID.optional().describe("Continue after this employee id (the next value of the previous result).") }).strict(),
+  input: z.object({ period: HR_MONTH.describe("Month worked, YYYY-MM."), after: HR_ID.optional().describe("Continue after this employee id (the next value of the previous result).") }).strict(),
   async handler({ actor, input }) {
     const r = await syncAttendanceDeductions(ctxOf(actor), await hrOpViewer(actor), { periodKey: input.period, ...(input.after ? { after: input.after } : {}) });
     if (!r.ok) throw hrResultRefusal({ ok: false, code: r.reason === ATT_TEXT.off ? "RULE_OFF" : r.reason === ATT_TEXT.syncNo ? "FORBIDDEN" : "FAILED", reason: r.reason === ATT_TEXT.off || r.reason === ATT_TEXT.syncNo ? r.reason : `${r.reason} · ${PARTLY_TH}` }); // FAILED: หน้าก่อนหน้าอาจเขียนไปแล้ว — ไม่ติดธง

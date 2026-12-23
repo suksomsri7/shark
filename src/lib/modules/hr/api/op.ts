@@ -80,7 +80,7 @@ export function typedValues(input: ZodType | undefined, value: unknown): { path:
     const ref = (s0 as Node).$ref;
     const s = (typeof ref === "string" ? defs[ref.split("/").pop()!] : s0) as Node;
     if (!s) return;
-    if (typeof v === "string" && [s.type].flat().includes("string") && !s.enum && s.const === undefined && !s.format && (!s.pattern || freePattern(s.pattern))) out.set(path, v);
+    if (typeof v === "string" && [s.type].flat().includes("string") && !s.enum && s.const === undefined && !s.format && (freePattern(s.pattern) || (!s.pattern && !/Id$/.test(path)))) out.set(path, v); // …Id = รหัสอ้างอิงของแถวที่มีจริง (การ์ดบอกเป็นชื่อ)
     for (const x of [s.anyOf, s.oneOf, s.allOf].flat()) walk(x, v, path);
     if (Array.isArray(v)) v.forEach((x, i) => walk(s.items, x, `${path}[${i}]`));
     else if (typeof v === "object") for (const [k, x] of Object.entries(v)) walk((s.properties as Node | undefined)?.[k] ?? s.additionalProperties, x, path ? `${path}.${k}` : k);
