@@ -9,7 +9,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
-import { type MemberActor } from "./access";
+import { apiRoleOf, type MemberActor } from "./access";
 import type { MemberCtx } from "./privacy";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import type { MemberSort } from "./list";
@@ -85,12 +85,16 @@ async function myTeamIds(tenantId: string, userId: string | null | undefined): P
   return [...new Set([...asMember.map((r) => r.teamId), ...asLead.map((r) => r.id)])];
 }
 
-/** ตัวกรอง "มุมมองที่ actor นี้ใช้ได้" — ใช้ร่วมกับ list.ts (`listMembers({ viewId })`) */
+/**
+ * ตัวกรอง "มุมมองที่ actor นี้ใช้ได้" — ใช้ร่วมกับ list.ts (`listMembers({ viewId })`)
+ * 🔴 native M2a: คีย์ API ไม่ใช่คน — `me` ของคีย์คือผู้สร้างคีย์ ⇒ ห้ามเห็น/ลบ/ใช้มุมมอง PRIVATE ของเขา (เห็นได้เฉพาะ TEAM)
+ */
 export async function savedViewAccessWhere(ctx: MemberCtx, actor: MemberActor): Promise<Prisma.MemberSavedViewWhereInput> {
   const me = ctx.actorUserId ?? actor.userId ?? null;
   const teams = await myTeamIds(ctx.tenantId, me);
   const or: Prisma.MemberSavedViewWhereInput[] = [{ scope: "TEAM", teamId: null }];
-  if (me) or.push({ scope: "PRIVATE", ownerUserId: me }, { scope: "TEAM", ownerUserId: me });
+  if (me && !apiRoleOf(actor)) or.push({ scope: "PRIVATE", ownerUserId: me });
+  if (me) or.push({ scope: "TEAM", ownerUserId: me });
   if (actor.role === "OWNER") or.push({ scope: "TEAM" });
   else if (teams.length) or.push({ scope: "TEAM", teamId: { in: teams } });
   return { tenantId: ctx.tenantId, systemId: ctx.systemId, objectKey: VIEW_OBJECT, OR: or };

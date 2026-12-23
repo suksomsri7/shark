@@ -6,10 +6,12 @@
 //    ⇒ ถ้าไม่ตรวจที่นี่ พนักงานสาขาหนึ่งที่กดยืนยันข้อเสนอของผู้ช่วยจะส่งต่อรีวิวของอีกสาขาได้
 
 import { z } from "zod";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
+import { isUnitScoped } from "../../access";
 import * as reviews from "../../reviews";
 import { REVIEW_ASSIGNEE_ROLES, type ReviewSettings } from "../../reviews-shared";
 import { memberActorOf, memberCtxOf } from "../actor";
-import { defineMemberOp, type ApiOp } from "../op";
+import { audited, defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
 
 const TEST = "M3.10-S3.4";
@@ -89,11 +91,18 @@ const summaryRefresh = defineMemberOp({
   kind: "write",
   action: "member.review.reply",
   rate: "report",
-  summary: "Write this month's review summary again now instead of waiting for tomorrow's cache. Spends the shop's AI credit on every call.",
+  summary: "Write this month's review summary again now instead of waiting for tomorrow's cache. Spends the shop's AI credit on every call. The summary covers the whole shop, so staff limited to some branches are refused (403).",
   label: "สรุปรีวิวใหม่",
   test: "M20.1-S6.5",
   async handler({ actor }) {
-    return jsonSafe(await reviews.summarize(memberCtxOf(actor), memberActorOf(actor), {}, { force: true }));
+    const who = memberActorOf(actor);
+    // สรุปนี้คิดจากรีวิวทุกสาขาและเขียนทับแคชที่ทั้งร้านใช้ร่วมกัน ⇒ เฉพาะคนที่เห็นทั้งร้าน
+    if (isUnitScoped(who)) {
+      throw nothingWritten(
+        new ApiError(403, "forbidden", "สรุปรีวิวเป็นของทั้งร้าน แต่บัญชีนี้ดูแลเฉพาะบางสาขา — ให้เจ้าของร้านหรือคนที่ดูแลทุกสาขาเป็นคนสั่งสรุปใหม่", "The summary covers every branch, and this account is limited to some branches. Ask the owner or someone who manages all branches."),
+      );
+    }
+    return jsonSafe(await reviews.summarize(memberCtxOf(actor), who, {}, { force: true }));
   },
 });
 
@@ -237,24 +246,27 @@ const unhide = defineMemberOp({
   label: "เลิกซ่อนรีวิว",
   test: "M20.1-S6.2",
   async handler({ actor, params }) {
-    return jsonSafe(await reviews.unhide(memberCtxOf(actor), memberActorOf(actor), params.id ?? ""));
+    const id = params.id ?? "";
+    return audited(jsonSafe(await reviews.unhide(memberCtxOf(actor), memberActorOf(actor), id)), "MemberReview", id);
   },
 });
 
-// ชั้น 1 (M3) — คืนร่างอย่างเดียว ไม่บันทึก ไม่ส่ง (ส่งจริง = reviews.reply) · ใช้เครดิต AI ของร้าน
+// ชั้น 2 (M3) — คืนร่างอย่างเดียว ไม่บันทึก ไม่ส่ง (ส่งจริง = reviews.reply)
+// 🔴 kind = write ทั้งที่ไม่แตะรีวิว: ทุกครั้งใช้เครดิต AI ของร้าน ⇒ ต้องมีรหัสกันกดซ้ำ (ยิงซ้ำ = ร่างเดิม ไม่เสียเครดิตอีก) และลง audit
 const draftReply = defineMemberOp({
   id: "reviews.draftReply",
   method: "POST",
   path: "/reviews/{id}/draft-reply",
-  kind: "read",
+  kind: "write",
   action: "member.review.reply",
   rate: "report",
   summary:
-    "Draft a polite Thai reply from the shop's template and the review text. Nothing is saved or sent: edit the text, then use POST /reviews/{id}/reply. `ai` is false when the shop has no AI credit and the template came back as is. POST because every call spends AI credit.",
+    "Draft a polite Thai reply from the shop's template and the review text. Nothing is saved or sent: edit the text, then use POST /reviews/{id}/reply. `ai` is false when the shop has no AI credit and the template came back as is. It is a write operation because every new call spends AI credit: retry with the same `Idempotency-Key` to get the same draft back at no cost.",
   label: "ร่างคำตอบรีวิวด้วย AI",
   test: "M20.1-S6.1",
   async handler({ actor, params }) {
-    return jsonSafe(await reviews.draftReply(memberCtxOf(actor), memberActorOf(actor), params.id ?? ""));
+    const id = params.id ?? "";
+    return audited(jsonSafe(await reviews.draftReply(memberCtxOf(actor), memberActorOf(actor), id)), "MemberReview", id);
   },
 });
 

@@ -13,7 +13,7 @@ import { previewTemplate } from "../../templates-service";
 import { memberActorOf, memberCtxOf } from "../actor";
 import { as400 } from "../http-errors";
 import { jsonSafe } from "../serialize";
-import { defineMemberOp, type ApiOp } from "../op";
+import { audited, defineMemberOp, type ApiOp } from "../op";
 
 const FIELD_TYPES = FIELD_TYPE_ORDER as unknown as [string, ...string[]];
 
@@ -236,7 +236,8 @@ const fieldsRestore = defineMemberOp({
   label: "กู้คืนฟิลด์",
   test: "M20.1-S7.1",
   async handler({ actor, params }) {
-    return jsonSafe(await fields.restoreField(fieldCtx(actor), requiredId(params.id)));
+    const id = requiredId(params.id);
+    return audited(jsonSafe(await fields.restoreField(fieldCtx(actor), id)), "MemberField", id);
   },
 });
 

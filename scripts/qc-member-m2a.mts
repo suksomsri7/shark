@@ -4,6 +4,7 @@
 //   ทุก op: ผลเท่าปุ่มเว็บ (เรียก server action ตัวจริง เทียบแถวในฐาน) · สิทธิ์ถูก/ผิด · ข้ามร้าน = ไม่พบ ·
 //           ยิงซ้ำด้วย Idempotency-Key เดิมไม่เกิดแถวซ้ำ (op เขียน) · ลง audit
 //   S1 ทะเบียน · S2 แท็กหลายคน · S3 มุมมอง · S4 กฎแต้ม · S5 journey · S6 รีวิว · S7 ฟิลด์ · S8 PDPA · S9 สมุดแต้มทั้งร้าน · S10 ลิงก์สมัคร
+//   S11 รอบแก้ตามผู้ตรวจอิสระ: เป้าหมายใน audit · dryRun จำกัดสาขา/ข้อมูลอ่อนไหว · สรุปรีวิวเฉพาะคนเห็นทั้งร้าน · มุมมองส่วนตัวกับคีย์ · ธงตัดคำค้น · ลบกฎชนกัน · ร่างคำตอบกันซ้ำ
 // requires: member-seed (scripts/seed-member-qc.mts) · ฐาน QC เท่านั้น
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-member-m2a.mts
 //
@@ -171,7 +172,7 @@ try {
     ["points.ledger.shop", "GET", "/points/ledger", "read", "member.point.read"],
     ["journeys.duplicate", "POST", "/journeys/{id}/duplicate", "write", "member.promo.manage"],
     ["journeys.dryRun", "POST", "/journeys/dry-run", "read", "member.promo.manage"],
-    ["reviews.draftReply", "POST", "/reviews/{id}/draft-reply", "read", "member.review.reply"],
+    ["reviews.draftReply", "POST", "/reviews/{id}/draft-reply", "write", "member.review.reply"],
     ["reviews.unhide", "POST", "/reviews/{id}/unhide", "write", "member.review.reply"],
     ["reviews.summary.refresh", "POST", "/reviews/summary/refresh", "write", "member.review.reply"],
     ["fields.restore", "POST", "/fields/{id}/restore", "write", "member.settings.manage"],
@@ -188,7 +189,7 @@ try {
   const extra: Record<string, Any> = { "members.bulkSetTags": { customerIds: ["x"], add: ["x"] }, "members.views.create": { name: "x" }, "privacy.autoErase.set": { years: 3 }, "journeys.dryRun": { journeyId: "x" } };
   const leakRead: string[] = [];
   for (const [id, m, p, k] of WANT) {
-    if (k === "read" && !["journeys.dryRun", "reviews.draftReply", "fields.templates.preview"].includes(id)) continue;
+    if (k === "read" && !["journeys.dryRun", "fields.templates.preview"].includes(id)) continue;
     const r = await rest(kRead, m, p.replace("{id}", "x").replace("{key}", "diving"), { ...body(id), ...(extra[id] ?? {}) });
     if (r.status !== 403) leakRead.push(`${id}:${r.status}`);
   }
@@ -435,6 +436,105 @@ try {
   const o11 = await rest(kRead, "GET", "/members/join-link?src=poster%201");
   const b11 = await rest(kB, "GET", "/members/join-link");
   chk("M20.1-S10.1", "ลิงก์ + QR สมัครของร้าน: เท่าปุ่มเว็บ · แต่ละร้านได้ลิงก์ของตัวเอง", w11.ok && o11.status === 200 && eq(w11.data, o11.data) && /\/m\/siam-dive-member-qc\/join\?src=poster%201$/.test(o11.data.url) && /^data:image\/png/.test(o11.data.qrDataUrl) && String(b11.data?.url).includes(`/m/qc-${TAG}/join`), { w: w11.data?.url, o: o11.data?.url, b: b11.data?.url });
+
+  // ═══ S11 รอบแก้ตามผู้ตรวจอิสระ (เขียนก่อนแก้) ═══
+  const auditOf = async (opId: string, targetType: string, targetId?: string) => ((await P.auditLog.findFirst({ where: { tenantId: T, action: `member.api.${opId}`, targetType, targetId: targetId ?? "-" }, orderBy: { createdAt: "desc" } }))?.after ?? null) as Any;
+  const a = {
+    rule: await auditOf("points.rules.delete", "PointRule", ro),
+    field: await auditOf("fields.restore", "MemberField", fo),
+    unhide: await auditOf("reviews.unhide", "MemberReview", h2),
+    dup: await auditOf("journeys.duplicate", "AutomationRule", o5.data?.id),
+    vNew: await auditOf("members.views.create", "MemberSavedView", o3.data?.id),
+    vDel: await auditOf("members.views.delete", "MemberSavedView", o3.data?.id),
+  };
+  chk("M20.1-S11.1", "audit ชี้ชนิด+id ของสิ่งที่ถูกทำ: กฎแต้ม · ฟิลด์ · รีวิว · journey (สำเนา + ต้นแบบ) · มุมมอง (สร้าง/ลบ)", Object.values(a).every(Boolean) && a.dup?.sourceId === j0.id, Object.entries(a).filter(([, v]) => !v).map(([k]) => k));
+  chk("M20.1-S11.2", "ลบกฎแต้ม: audit เก็บชนิดและค่าของกฎก่อนลบ", eq(a.rule?.previous, { kind: "EVENT_BONUS", config: { event: "CHECKIN", points: 1 }, active: false }) && a.rule?.reason === dbody.reason, a.rule);
+  const aYear = await P.auditLog.findFirst({ where: { tenantId: T, action: "member.api.privacy.autoErase.set", targetType: "AppSystem", targetId: SYS }, orderBy: { createdAt: "desc" } });
+  const aPol = await auditOf("privacy.sensitive.reset", "MemberSensitivePolicy", po);
+  chk("M20.1-S11.3", "PDPA: audit เก็บค่าเดิมและค่าใหม่ (ปีลบอัตโนมัติ 4 → 5 · นโยบายเดิม → ค่าปริยาย)", eq(aYear?.after?.previous, { years: 4 }) && eq(aYear?.after?.current, { years: 5 }) && eq(aPol?.previous?.roles, ["OWNER"]) && eq(aPol?.previous?.hrPositions, ["พยาบาล"]) && aPol?.previous?.target === `FIELD:${TAG}-2` && eq(aPol?.current?.roles, ["OWNER", "MANAGER"]), { y: aYear?.after, aPol });
+  const tagAudits = (await P.auditLog.findMany({ where: { tenantId: T, action: "member.api.members.bulkSetTags", targetType: "AppSystem", targetId: SYS }, orderBy: { createdAt: "asc" }, take: 5000 })).map((x: Any) => x.after).filter((x: Any) => (x.changedIds ?? []).some((i: string) => [c1.id, c2.id].includes(i)));
+  const noop = await rest(kAdmin, "POST", "/members/tags", { customerIds: [c2.id], add: [TAG] });
+  const aNoop = (await P.auditLog.findFirst({ where: { tenantId: T, action: "member.api.members.bulkSetTags" }, orderBy: { createdAt: "desc" } }))?.after;
+  chk("M20.1-S11.4", "แท็กหลายคน: audit เก็บ id ที่เปลี่ยนจริง + แท็ก · ไม่มี id ของร้านอื่น/นอกสาขา · คนที่แท็กเดิมอยู่แล้ว = ไม่นับว่าเปลี่ยน", tagAudits.length === 2 && eq(tagAudits[0].changedIds, [c2.id]) && eq(tagAudits[0].add, [TAG]) && eq(tagAudits[0].remove, ["เก่า"]) && eq(tagAudits[1].changedIds, [c1.id]) && noop.data?.updated === 1 && eq(aNoop?.changedIds, []), { tagAudits, aNoop });
+
+  // dryRun: ขอบเขตสาขา + ฟิลด์อ่อนไหว
+  const DR = `ทดลอง${TAG}`;
+  for (const c of [c1, cK]) await P.customer.update({ where: { id: c.id }, data: { birthDate: new Date("1990-05-05T00:00:00Z"), tags: [DR] } });
+  const promo = (x: Any) => withPerm(x, { "member.promo.manage": true });
+  const drJ = { name: `ทดลอง ${TAG}`, trigger: { event: "member.birthday.upcoming", params: { daysBefore: 7 } }, conditions: { groups: [{ conditions: [{ field: "tags", op: "hasAny", value: [DR] }] }] }, actions: [{ type: "ADD_TAG", params: { tag: "ใหม่" } }], holdoutPct: 0 };
+  const drSaved = await jm.createJourney(ctxO, ownerActor, { ...drJ, name: `ทดลองบันทึก ${TAG}`, enabled: false });
+  const dr = async (who: Any, input: Any) => person(who, "journeys.dryRun", { days: 365, ...input });
+  const [drO, drM, drK, drMs] = [await dr(owner, { journey: drJ }), await dr(mgr, { journey: drJ }), await dr(promo(kata), { journey: drJ }), await dr(mgr, { journeyId: drSaved.id })];
+  chk("M20.1-S11.5", "ทดลองรันโดยคนที่จำกัดสาขา: นับเฉพาะสมาชิกในสาขาตน (ร่างและที่บันทึกไว้) · เจ้าของเห็นทั้งร้าน", drO.data?.wouldEnter === 2 && drM.data?.wouldEnter === 1 && drK.data?.wouldEnter === 1 && drM.data.candidates > 0 && drM.data.candidates + drK.data.candidates === drO.data.candidates && eq(drMs.data, drM.data), { drO, drM, drK, drMs });
+  const sSec = await P.memberSection.create({ data: { tenantId: T, systemId: SYS, key: `${TAG}_sec`, label: "ส่วนลับ", sensitive: true } });
+  cleanup.push(() => P.memberSection.deleteMany({ where: { id: sSec.id } }));
+  const sf = await P.memberField.create({ data: { tenantId: T, systemId: SYS, sectionId: sec.id, key: `${TAG}_s`, label: "โรคลับ", type: "TEXT", filterable: true, sensitive: true } });
+  const sf2 = await P.memberField.create({ data: { tenantId: T, systemId: SYS, sectionId: sSec.id, key: `${TAG}_s2`, label: "ในส่วนลับ", type: "TEXT", filterable: true } });
+  cleanup.push(() => P.memberField.deleteMany({ where: { id: { in: [sf.id, sf2.id] } } }));
+  const cond = (field: string, op: string, value: unknown) => ({ ...drJ, conditions: { groups: [{ conditions: [{ field: "tags", op: "hasAny", value: [DR] }] }, { conditions: [{ field, op, value }] }] } });
+  const sJ = cond(`f.${sf.key}`, "eq", "เบาหวาน");
+  const sSaved = await jm.createJourney(ctxO, ownerActor, { ...sJ, name: `ลับ ${TAG}`, enabled: false });
+  const st = promo(thana);
+  const bd = await P.memberField.findFirst({ where: { tenantId: T, systemId: SYS, isSystem: true, systemKey: "birthDate" } });
+  cleanup.push(() => P.memberField.update({ where: { id: bd.id }, data: { sensitive: bd.sensitive } }));
+  const bdBefore = await dr(st, { journey: cond("birthdayMonth", "eq", "5") });
+  await P.memberField.update({ where: { id: bd.id }, data: { sensitive: true } });
+  const deny11 = [await dr(st, { journey: sJ }), await dr(st, { journeyId: sSaved.id }), await dr(st, { journey: cond(`f.${sf2.key}`, "eq", "x") }), await dr(st, { journey: cond("birthdayMonth", "eq", "5") })];
+  const okOwner = [await dr(owner, { journey: sJ }), await dr(mgr, { journeyId: sSaved.id })];
+  const polS = await P.memberSensitivePolicy.create({ data: { tenantId: T, systemId: SYS, targetType: "FIELD", targetId: sf.id, roles: ["OWNER"] } });
+  cleanup.push(() => P.memberSensitivePolicy.deleteMany({ where: { id: polS.id } }));
+  const keyDeny = await rest(kAdmin, "POST", "/journeys/dry-run", { journeyId: sSaved.id });
+  const webSame = await as(st, () => actions.journeys.dryRunJourneyAction(SYS, null, { ...sJ, enabled: false }, 365));
+  chk("M20.1-S11.6", "เงื่อนไขอ้างฟิลด์อ่อนไหวที่คนเรียกไม่มีสิทธิ์เห็น (ฟิลด์ · ทั้งส่วน · ฟิลด์ระบบวันเกิด · journey ที่บันทึกไว้ · คีย์ตามนโยบาย) = 403 บอกวิธีแก้ · คนที่มีสิทธิ์ทำได้ · ปุ่มเว็บเดิมไม่เปลี่ยน", bdBefore.status === 200 && deny11.every((x) => x.status === 403 && /ขอสิทธิ์/.test(String(x.raw)) && /เอาเงื่อนไข/.test(String(x.raw))) && okOwner.every((x) => x.status === 200) && keyDeny.status === 403 && webSame.ok, { bdBefore, deny11, okOwner, keyDeny, webSame });
+
+  const sumOf = async () => (await P.appSystem.findUnique({ where: { id: SYS }, select: { settings: true } })).settings?.member?.reviewSummary;
+  const sum0 = await sumOf();
+  const s11r = await person(mgr, "reviews.summary.refresh");
+  chk("M20.1-S11.7", "สรุปรีวิวใหม่: คนที่จำกัดสาขา = 403 พร้อมเหตุผล · แคชสรุปของร้านไม่ถูกแตะ", s11r.status === 403 && /สาขา/.test(String(s11r.raw)) && !!sum0 && eq(await sumOf(), sum0), s11r);
+
+  // มุมมองส่วนตัวของผู้สร้างคีย์
+  const pv = await as(owner, () => actions.list.saveViewAction({ systemId: SYS, name: `ลับเจ้าของ ${TAG}`, scope: "PRIVATE", filters: { tag: "x" }, columns: [] }));
+  const tv = await rest(kAdmin, "POST", "/members/views", { name: `ทีมจากคีย์ ${TAG}`, scope: "TEAM" });
+  const lists = [await rest(kRead, "GET", "/members/views"), await rest(kAdmin, "GET", "/members/views")];
+  const pvDel = await rest(kAdmin, "DELETE", `/members/views/${pv.data?.id}`);
+  const pvUse = await rest(kAdmin, "GET", `/members?viewId=${pv.data?.id}`);
+  chk("M20.1-S11.8", "คีย์ API ไม่เห็น/ลบ/ใช้มุมมองส่วนตัวของคนสร้างคีย์ (404) · เห็นแบบทีม · ตัวเจ้าของเองยังเห็น", pv.ok && lists.every((l) => l.status === 200 && has(l, tv.data?.id) && !has(l, pv.data?.id) && l.data.items.every((v: Any) => v.scope === "TEAM")) && pvDel.status === 404 && pvUse.status === 404 && !!(await viewRow(pv.data.id)) && has(await person(owner, "members.views.list"), pv.data.id), { pv, lists: lists.map((l) => l.data), pvDel, pvUse: pvUse.status });
+
+  // คำค้นชนเพดาน 500 คน
+  const BIG = `ยาว${TAG}`;
+  cleanup.push(() => P.customer.deleteMany({ where: { tenantId: T, memberCode: { startsWith: `${BIG}-` } } }));
+  await P.customer.createMany({ data: Array.from({ length: 501 }, (_, i) => ({ tenantId: T, memberSystemId: SYS, memberCode: `${BIG}-${i}`, name: "คนจำนวนมาก", homeUnitId: patong.id })) });
+  const big = await P.customer.findMany({ where: { tenantId: T, memberCode: { startsWith: `${BIG}-` } }, orderBy: { id: "asc" }, select: { id: true } });
+  cleanup.push(() => P.pointLedger.deleteMany({ where: { customerId: { in: big.map((x: Any) => x.id) } } }));
+  const lFirst = await led(big[0].id, patong.id, "EARN", 1, "2026-03-01T05:00:00Z");
+  const lLast = await led(big[500].id, patong.id, "EARN", 1, "2026-03-01T06:00:00Z");
+  const b1 = await rest(kAdmin, "GET", `/points/ledger?q=${encodeURIComponent(BIG)}`);
+  const b2 = await rest(kAdmin, "GET", `/points/ledger?q=${encodeURIComponent(BIG)}`);
+  await P.customer.delete({ where: { id: big[250].id } });
+  const b3 = await rest(kAdmin, "GET", `/points/ledger?q=${encodeURIComponent(BIG)}`);
+  chk("M20.1-S11.9", "คำค้นตรงเกิน 500 คน: truncated = true และชุดคงที่ทุกครั้ง · พอดี 500 หรือน้อยกว่า = false", b1.data?.truncated === true && eq(ids(b1), [lFirst]) && eq(b1.data, b2.data) && b3.data?.truncated === false && eq(ids(b3), [lLast, lFirst]) && o10.data?.truncated === false, { b1: b1.data, b3: b3.data, o10: o10.data?.truncated });
+
+  // ลบกฎซ้ำ / ชนกัน
+  const again = await rest(kAdmin, "DELETE", `/points/rules/${ro}`, dbody);
+  const rRace = await mkRule(T, POINT);
+  let raceP: Promise<Any> | null = null;
+  // อีกคนลบไปแล้วแต่ยังไม่ commit ⇒ คำสั่งของเราอ่านเจอแถว แล้วค้างที่ DELETE จน commit = แพ้แน่นอน
+  await prisma.$transaction(async (tx: Any) => {
+    await tx.pointRule.delete({ where: { id: rRace } });
+    raceP = rest(kAdmin, "DELETE", `/points/rules/${rRace}`, dbody);
+    await new Promise((res) => setTimeout(res, 2500));
+  }, { timeout: 20_000 });
+  const race = await raceP!;
+  chk("M20.1-S11.10", "ลบกฎที่ลบไปแล้ว = 404 · สองคนลบพร้อมกัน ตัวแพ้ = 404 (ไม่ใช่ 422)", again.status === 404 && race.status === 404 && race.code === "not_found", { again, race });
+
+  // ร่างคำตอบ = เขียน (ใช้เครดิต)
+  const dNo = await rest(kAdmin, "POST", `/reviews/${rvD}/draft-reply`, {}, "");
+  const d1 = await rest(kAdmin, "POST", `/reviews/${rvD}/draft-reply`, {}, `${TAG}-draft`);
+  const nD = await audits("reviews.draftReply");
+  const d2 = await rest(kAdmin, "POST", `/reviews/${rvD}/draft-reply`, {}, `${TAG}-draft`);
+  chk("M20.1-S11.11", "ร่างคำตอบ: ไม่ส่งรหัสกันซ้ำ = 400 · ยิงซ้ำตอบร่างเดิม ไม่ลง audit/ใช้เครดิตอีก · audit ชี้รีวิว · รีวิวไม่เปลี่ยน", dNo.status === 400 && d1.status === 200 && d2.replay && eq(d1.data, d2.data) && (await audits("reviews.draftReply")) === nD && !!(await auditOf("reviews.draftReply", "MemberReview", rvD)) && eq(await rvRow(rvD), rv0), { dNo, d1, d2 });
+  const sumTxt = String(opById.get("privacy.autoErase.set")?.summary);
+  chk("M20.1-S11.12", "เอกสาร: ลบอัตโนมัติบอกว่าสร้างคำขอผ่านสายอนุมัติ และลบทันทีเฉพาะร้านที่ไม่ตั้งนโยบาย · dryRun ไม่อ้างว่ารับรูปเดียวกับ /segments/count", /approval/.test(sumTxt) && /without/.test(sumTxt) && !/same shape as POST \/segments\/count/.test(JSON.stringify((await import("zod") as Any).z.toJSONSchema(opById.get("journeys.dryRun").input, { unrepresentable: "any", io: "input" }))), sumTxt, "MINOR");
 } catch (e) {
   console.error(e);
   chk("M20.1-FATAL", "ข้อสอบรันจบ", false, e instanceof Error ? `${e.message}` : String(e));

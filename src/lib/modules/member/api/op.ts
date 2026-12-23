@@ -72,12 +72,30 @@ function memberAuditTarget(path: string) {
   };
 }
 
+/**
+ * บันทึกประกอบแถว audit ของ op ที่ทำกับ "ของชิ้นหนึ่งที่ไม่ใช่สมาชิก" (กฎแต้ม · ฟิลด์ · มุมมอง · นโยบาย …)
+ *   `target` = ชนิด+id ของสิ่งที่ถูกทำ · `extra` = ค่าเดิม (`previous`) / ค่าใหม่ (`current`) / รายการ id — ลงใน `AuditLog.after`
+ * 🔴 ผูกกับ object ของคำตอบด้วย WeakMap ไม่ใส่ในคำตอบ: ผู้เรียกต้องได้ผลเท่าปุ่มเว็บทุกช่อง และค่าเดิมเป็นเรื่องของ audit เท่านั้น
+ */
+type MemberAuditNote = { target: { targetType: string; targetId: string }; extra?: Record<string, unknown> };
+const auditNotes = new WeakMap<object, MemberAuditNote>();
+
+const noteOf = (data: unknown): MemberAuditNote | undefined => (typeof data === "object" && data !== null ? auditNotes.get(data) : undefined);
+
+/** handler คืนค่านี้แทนคำตอบเปล่า — คำตอบไม่เปลี่ยน แต่แถว audit รู้ว่าทำกับอะไร */
+export function audited<T>(data: T, targetType: string, targetId: string, extra?: Record<string, unknown>): T {
+  if (typeof data === "object" && data !== null) auditNotes.set(data, { target: { targetType, targetId }, ...(extra ? { extra } : {}) });
+  return data;
+}
+
 /** ประกาศ op ของระบบสมาชิก (ชนิดของ `input` มาจาก zod schema เหมือน `defineOp` ของแกนกลาง) */
 export function defineMemberOp<S extends ZodType | undefined = undefined>(def: MemberOpDefinition<S>): ApiOp {
   const { auth: declaredAuth, ...rest } = def;
   const auth = declaredAuth ?? memberAuthOfPath(def.path);
+  const targetOfPath = memberAuditTarget(def.path);
   const base = defineOp<S>({
-    auditTarget: memberAuditTarget(def.path),
+    auditTarget: (a) => noteOf(a.data)?.target ?? targetOfPath(a),
+    auditExtra: (a) => noteOf(a.data)?.extra ?? null,
     ...rest,
     module: "member",
     auditAction: `member.api.${def.id}`,

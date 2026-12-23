@@ -130,7 +130,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 104 of the 229 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 103 of the 229 operations.
 
 #### `apikeys.list`
 
@@ -359,7 +359,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/journeys/123" \
 
 #### `journeys.dryRun`
 
-**POST /journeys/dry-run** - Count who would enter a journey over the last days, per step, without sending or saving anything. Send `journeyId` for a saved journey or `journey` for a draft, not both. · scope: `member.promo.manage` · read
+**POST /journeys/dry-run** - Count who would enter a journey over the last days, per step, without sending or saving anything. Send `journeyId` for a saved journey or `journey` for a draft, not both. Staff limited to some branches only get the members of those branches. Conditions on a sensitive field the caller may not see are refused (403). · scope: `member.promo.manage` · read
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -795,7 +795,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/search?q=somchai" \
 
 #### `members.views.list`
 
-**GET /members/views** - Saved views of the member list the caller may use: their own private ones and the team ones. Pass an id as `viewId` to GET /members. `teams` lists the teams a team view can be limited to (managers only). · scope: `member.customer.read` · read
+**GET /members/views** - Saved views of the member list the caller may use: their own private ones and the team ones. An API key only gets team views, never the private views of the person who created it. Pass an id as `viewId` to GET /members. `teams` lists the teams a team view can be limited to (managers only). · scope: `member.customer.read` · read
 
 No query parameters.
 
@@ -876,7 +876,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/points/expiring" \
 
 #### `points.ledger.shop`
 
-**GET /points/ledger** - Point movements of the whole shop, newest first, with the member's name, code and masked phone. Staff limited to some branches only get the movements of those branches; `customer` is null for a member they may not see. · scope: `member.point.read` · read
+**GET /points/ledger** - Point movements of the whole shop, newest first, with the member's name, code and masked phone. Staff limited to some branches only get the movements of those branches; `customer` is null for a member they may not see. `truncated` is true when `q` matches more than 500 members: only the first 500 are searched, so use a more specific `q`. · scope: `member.point.read` · read
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1167,19 +1167,6 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/member/reports/tiers" \
-  -H "Authorization: Bearer $SHARK_API_KEY"
-```
-
-#### `reviews.draftReply`
-
-**POST /reviews/{id}/draft-reply** - Draft a polite Thai reply from the shop's template and the review text. Nothing is saved or sent: edit the text, then use POST /reviews/{id}/reply. `ai` is false when the shop has no AI credit and the template came back as is. POST because every call spends AI credit. · scope: `member.review.reply` · read
-
-Path parameters: `id` (required).
-
-No body fields.
-
-```bash
-curl -sS -X POST "https://shark.in.th/api/v1/member/reviews/123/draft-reply" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -1534,7 +1521,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 114 of the 229 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 115 of the 229 operations.
 
 #### `apikeys.create`
 
@@ -2728,7 +2715,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/tags" \
 
 #### `members.views.delete`
 
-**DELETE /members/views/{id}** - Delete a saved view. Only the person who saved it or the shop owner may; members themselves are not touched. · scope: `member.customer.read` · write
+**DELETE /members/views/{id}** - Delete a saved view. Only the person who saved it or the shop owner may, and an API key can only delete team views; members themselves are not touched. · scope: `member.customer.read` · write
 
 Path parameters: `id` (required).
 
@@ -2742,7 +2729,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/members/views/123" \
 
 #### `members.views.create`
 
-**POST /members/views** - Save a set of member list filters, columns and sort under a name. `PRIVATE` is only for the caller; `TEAM` is shared and needs a manager. A view saved by an API key belongs to the person who created the key. · scope: `member.customer.read` · write
+**POST /members/views** - Save a set of member list filters, columns and sort under a name. `PRIVATE` is only for the caller; `TEAM` is shared and needs a manager. A view saved by an API key belongs to the person who created the key; a `PRIVATE` one is then only visible to that person in the app, not to the key. · scope: `member.customer.read` · write
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3053,6 +3040,20 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/referrals/program" \
   -d '{}'
 ```
 
+#### `reviews.draftReply`
+
+**POST /reviews/{id}/draft-reply** - Draft a polite Thai reply from the shop's template and the review text. Nothing is saved or sent: edit the text, then use POST /reviews/{id}/reply. `ai` is false when the shop has no AI credit and the template came back as is. It is a write operation because every new call spends AI credit: retry with the same `Idempotency-Key` to get the same draft back at no cost. · scope: `member.review.reply` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/reviews/123/draft-reply" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
 #### `reviews.escalate`
 
 **POST /reviews/{id}/escalate** - Hand a review to a manager now: opens (or returns) a task card on the configured board, assigns it and notifies. Calling again returns the same card. · scope: `member.review.reply` · write · AI tool: `review_escalate`
@@ -3141,7 +3142,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/reviews/settings" \
 
 #### `reviews.summary.refresh`
 
-**POST /reviews/summary/refresh** - Write this month's review summary again now instead of waiting for tomorrow's cache. Spends the shop's AI credit on every call. · scope: `member.review.reply` · write
+**POST /reviews/summary/refresh** - Write this month's review summary again now instead of waiting for tomorrow's cache. Spends the shop's AI credit on every call. The summary covers the whole shop, so staff limited to some branches are refused (403). · scope: `member.review.reply` · write
 
 No body fields.
 
@@ -3959,11 +3960,11 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/points/rules/123" \
 
 #### `privacy.autoErase.set`
 
-**PUT /privacy/auto-erase** - Set after how many years without activity a member's personal data is erased automatically. 0 switches it off. Lowering the number can make many members due for erasure on the next run, and erasure cannot be undone. · scope: `member.privacy.manage` · danger
+**PUT /privacy/auto-erase** - Set after how many years without activity a daily job files an erasure request for a member. 0 switches it off. Each request goes through the shop's approval flow first and data is erased only once it is approved; in a shop without an approval policy for erasure the job erases the data straight away. Lowering the number can make many members due on the next run, and erasure cannot be undone. · scope: `member.privacy.manage` · danger
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `years` | integer | yes | Whole years, 0-20. 0 = never erase automatically. · min 0 · max 20 |
+| `years` | integer | yes | Whole years, 0-20. 0 = no automatic erasure requests. · min 0 · max 20 |
 | `reason` | string | yes | Why. Stored in the audit log. · min length 5 · max length 200 |
 | `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
 

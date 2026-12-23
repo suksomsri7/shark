@@ -28,7 +28,7 @@ import { prisma } from "./db";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
 import { MEMBER_SOURCE_LABELS } from "./member-source-labels";
-import type { MemberCtx } from "./privacy";
+import { evaluateSensitiveAccess, type MemberCtx } from "./privacy";
 import { briefFor, type MemberBrief } from "./profile";
 // 🔴 ชนิดข้อมูล/ทะเบียนป้ายไทย/ตัวช่วยสร้างประโยค อยู่ที่ `segments-shared.ts` (ไฟล์บริสุทธิ์)
 //    เพื่อให้ client component ใช้ได้โดยไม่ลากไฟล์นี้ (และ prisma) เข้าบันเดิลเบราว์เซอร์
@@ -798,14 +798,60 @@ function requireManage(actor: MemberActor): void {
 }
 
 /** ขอบเขตสาขาของผู้ใช้ (§6.1) — ผสมกับเงื่อนไขของกลุ่มด้วย AND เสมอ */
-function scopeWhere(actor: MemberActor): Prisma.CustomerWhereInput | null {
+export function segmentScopeWhere(actor: MemberActor): Prisma.CustomerWhereInput | null {
   if (!isUnitScoped(actor)) return null;
   return { homeUnitId: { in: actor.unitAccess } };
 }
 
+/** เงื่อนไขที่คิดจากฟิลด์ระบบชื่ออื่น (คีย์ของเงื่อนไข → `systemKey` ของฟิลด์) — ไม่อยู่ในนี้ = ชื่อเดียวกัน */
+const CONDITION_SYSTEM_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  name: ["firstName", "lastName", "nickname"],
+  birthdayMonth: ["birthDate"],
+  unit: ["homeUnitId"],
+};
+
+/**
+ * ผู้เรียกใช้เงื่อนไขชุดนี้ได้ไหม — เงื่อนไขที่อ้างฟิลด์อ่อนไหว (ตัวฟิลด์ หรือทั้งส่วน) ต้องผ่านคำตัดสินเดียวกับการเปิดดูค่า
+ * (`evaluateSensitiveAccess` · แบบเดียวกับ `fields.assertMayFilterSensitive` ของวัตถุ CRM) · ไม่ผ่าน = 403 บอกวิธีแก้
+ * `customerId: ""` = ถามระดับ "ทั้งกลุ่ม" ⇒ นโยบายแบบ "เฉพาะสาขาเดียวกัน" ปฏิเสธคนที่จำกัดสาขาไว้ก่อน
+ */
+export async function assertMayUseConditions(ctx: MemberCtx, actor: MemberActor, definition: SegmentDefinition): Promise<void> {
+  const keys = [...new Set(definition.groups.flatMap((g) => g.conditions.map((c) => c.field)))];
+  if (keys.length === 0) return;
+  const custom = keys.filter((k) => k.startsWith(CUSTOM_PREFIX)).map((k) => k.slice(CUSTOM_PREFIX.length));
+  const system = keys.filter((k) => !k.startsWith(CUSTOM_PREFIX)).flatMap((k) => CONDITION_SYSTEM_FIELDS[k] ?? [k]);
+  const [rows, sections] = await Promise.all([
+    prisma.memberField.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        systemId: ctx.systemId,
+        OR: [
+          { isSystem: false, key: { in: custom } },
+          { isSystem: true, OR: [{ systemKey: { in: system } }, { systemKey: null, key: { in: system } }] },
+        ],
+      },
+      select: { id: true, label: true, sensitive: true, sectionId: true },
+    }),
+    prisma.memberSection.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, sensitive: true }, select: { id: true } }),
+  ]);
+  const secret = new Set(sections.map((s) => s.id));
+  for (const f of rows) {
+    const target = secret.has(f.sectionId)
+      ? { targetType: "SECTION" as const, targetId: f.sectionId }
+      : f.sensitive
+        ? { targetType: "FIELD" as const, targetId: f.id }
+        : null;
+    if (!target) continue;
+    const { allowed } = await evaluateSensitiveAccess(ctx, actor, { ...target, customerId: "" });
+    if (!allowed) {
+      throw new MemberForbiddenError(`ฟิลด์ "${f.label}" เป็นข้อมูลอ่อนไหวที่บัญชีนี้ไม่มีสิทธิ์ดู จึงใช้ตั้งเงื่อนไขไม่ได้ — เอาเงื่อนไขนี้ออก หรือขอสิทธิ์ดูข้อมูลอ่อนไหวจากเจ้าของร้านก่อน`);
+    }
+  }
+}
+
 async function whereForActor(ctx: MemberCtx, actor: MemberActor, definition: unknown): Promise<Prisma.CustomerWhereInput> {
   const where = await evaluateSegment(ctx, definition);
-  const scope = scopeWhere(actor);
+  const scope = segmentScopeWhere(actor);
   return scope ? { AND: [where, scope] } : where;
 }
 

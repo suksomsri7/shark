@@ -8,7 +8,7 @@
 import { z } from "zod";
 import * as journeys from "../../journeys";
 import { memberActorOf, memberCtxOf } from "../actor";
-import { defineMemberOp, type ApiOp } from "../op";
+import { audited, defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
 
 const TEST = "M3.10-S3.3";
@@ -201,11 +201,15 @@ const duplicate = defineMemberOp({
   label: "ทำสำเนา journey",
   test: "M20.1-S5.1",
   async handler({ actor, params }) {
-    return jsonSafe(await journeys.duplicateJourney(memberCtxOf(actor), memberActorOf(actor), params.id ?? ""));
+    const sourceId = params.id ?? "";
+    const copy = await journeys.duplicateJourney(memberCtxOf(actor), memberActorOf(actor), sourceId);
+    return audited(jsonSafe(copy), "AutomationRule", copy.id, { sourceId });
   },
 });
 
 // ชั้น 1 (M3) — ไม่เขียนอะไรเลย · POST เพราะร่าง journey ซ้อนลึก
+// 🔴 `asViewer`: คนที่จำกัดสาขานับได้เฉพาะสมาชิกสาขาตน + ห้ามตั้งเงื่อนไขจากฟิลด์อ่อนไหวที่ตัวเองไม่มีสิทธิ์เห็น
+//    (จำนวนที่นับได้ = คำตอบของคำถาม "ใครเป็นโรคนี้บ้าง") — หน้าเว็บเดิมไม่ส่งธงนี้
 const dryRun = defineMemberOp({
   id: "journeys.dryRun",
   method: "POST",
@@ -214,7 +218,7 @@ const dryRun = defineMemberOp({
   action: "member.promo.manage",
   rate: "report",
   summary:
-    "Count who would enter a journey over the last days, per step, without sending or saving anything. Send `journeyId` for a saved journey or `journey` for a draft, not both.",
+    "Count who would enter a journey over the last days, per step, without sending or saving anything. Send `journeyId` for a saved journey or `journey` for a draft, not both. Staff limited to some branches only get the members of those branches. Conditions on a sensitive field the caller may not see are refused (403).",
   label: "ทดลองรัน journey",
   input: z
     .object({
@@ -223,7 +227,7 @@ const dryRun = defineMemberOp({
         .object({
           name: z.string().trim().min(1).max(120).optional(),
           trigger: triggerSchema,
-          conditions: z.unknown().optional().describe("Segment definition (same shape as POST /segments/count). Omit for every member."),
+          conditions: z.unknown().optional().describe("Only the full form `{ groups: [{ conditions: [{ field, op, value }] }] }`: groups are OR-ed, conditions inside a group are AND-ed. The plain list accepted by POST /segments/count is not accepted here, and choice values must match GET /segments/fields exactly. Omit for every member."),
           actions: z.array(actionSchema).max(20),
           holdoutPct: z.coerce.number().int().min(0).max(50).optional(),
           reentryDays: z.coerce.number().int().min(1).max(3650).nullish(),
@@ -245,11 +249,11 @@ const dryRun = defineMemberOp({
           ctx,
           who,
           { name: d.name ?? "ร่าง journey", trigger: d.trigger, conditions: d.conditions ?? { groups: [] }, actions: d.actions, holdoutPct: d.holdoutPct ?? 0, reentryDays: d.reentryDays ?? null, enabled: false },
-          { days: input.days },
+          { days: input.days, asViewer: true },
         ),
       );
     }
-    return jsonSafe(await journeys.dryRun(ctx, who, input.journeyId ?? "", { days: input.days }));
+    return jsonSafe(await journeys.dryRun(ctx, who, input.journeyId ?? "", { days: input.days, asViewer: true }));
   },
 });
 

@@ -832,12 +832,19 @@ export async function setSensitivePolicy(
   };
 }
 
+/** ค่าเดิม/ค่าใหม่ของการตั้งค่า (native M2a) — ผู้เรียกที่ลง audit เองส่ง object ว่างมารับ · หน้าเว็บไม่ส่ง */
+export type PrivacyTrace = { previous?: Record<string, unknown>; current?: Record<string, unknown> };
+
 /** ลบนโยบายของเป้าหมายหนึ่ง → กลับไปใช้ค่าปริยาย (เจ้าของร้าน + ผู้จัดการ) */
-export async function deleteSensitivePolicy(ctx: MemberCtx, actor: MemberActor, id: string): Promise<{ ok: true }> {
+export async function deleteSensitivePolicy(ctx: MemberCtx, actor: MemberActor, id: string, trace?: PrivacyTrace): Promise<{ ok: true }> {
   requirePrivacy(actor, "ตั้งค่าผู้มีสิทธิ์ดูข้อมูลอ่อนไหว");
   const row = await prisma.memberSensitivePolicy.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId } });
   if (!row) throw new MemberNotFoundError("ไม่พบนโยบายนี้แล้ว — อาจถูกลบไปก่อนหน้านี้");
   await prisma.memberSensitivePolicy.delete({ where: { id: row.id } });
+  if (trace) {
+    trace.previous = { target: `${row.targetType}:${row.targetId}`, roles: row.roles, hrPositions: row.hrPositions, hrDepartments: row.hrDepartments, sameUnitOnly: row.sameUnitOnly, logAccess: row.logAccess };
+    trace.current = { ...DEFAULT_POLICY };
+  }
   await writeAudit({
     tenantId: ctx.tenantId,
     actorId: ctx.actorUserId ?? actor.userId ?? null,
@@ -1689,7 +1696,7 @@ export async function getAutoEraseYears(ctx: MemberCtx): Promise<number> {
  * ตั้ง "ลบข้อมูลลูกค้าที่ไม่เคลื่อนไหวอัตโนมัติหลัง N ปี" (0 = ปิด)
  * 🔴 อ่าน-แก้-เขียน `settings` ทั้งก้อน: เก็บคีย์อื่นของระบบไว้ครบ (settings เป็น Json ก้อนเดียว)
  */
-export async function setAutoEraseYears(ctx: MemberCtx, actor: MemberActor, years: number): Promise<{ years: number }> {
+export async function setAutoEraseYears(ctx: MemberCtx, actor: MemberActor, years: number, trace?: PrivacyTrace): Promise<{ years: number }> {
   requirePrivacy(actor, "ตั้งค่าการลบข้อมูลอัตโนมัติ");
   const n = Number(years);
   if (!Number.isFinite(n) || n < 0 || n > 20) throw new MemberInputError("จำนวนปีต้องอยู่ระหว่าง 0 ถึง 20 (0 = ไม่ลบอัตโนมัติ)");
@@ -1703,6 +1710,10 @@ export async function setAutoEraseYears(ctx: MemberCtx, actor: MemberActor, year
     member: { ...member, privacy: { ...privacy, autoEraseYears: Math.floor(n) } },
   } as Prisma.InputJsonValue;
   await prisma.appSystem.update({ where: { id: ctx.systemId }, data: { settings } });
+  if (trace) {
+    trace.previous = { years: autoEraseYearsOf(sys.settings) };
+    trace.current = { years: Math.floor(n) };
+  }
   await writeAudit({
     tenantId: ctx.tenantId,
     actorId: ctx.actorUserId ?? actor.userId ?? null,

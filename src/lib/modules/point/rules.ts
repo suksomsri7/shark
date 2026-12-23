@@ -213,10 +213,12 @@ export async function toggleRule(ctx: PointCtx, actor: MemberActor, id: string, 
   return toDto(updated);
 }
 
-export async function deleteRule(ctx: PointCtx, actor: MemberActor, id: string): Promise<{ deleted: boolean }> {
+/** `trace.previous` (native M2a) — ผู้เรียกที่ลง audit เองส่งมารับค่าของกฎก่อนลบ · หน้าเว็บไม่ส่ง */
+export async function deleteRule(ctx: PointCtx, actor: MemberActor, id: string, trace?: { previous?: { kind: string; config: unknown; active: boolean } }): Promise<{ deleted: boolean }> {
   assertCanManage(actor);
   const found = await prisma.pointRule.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId } });
   if (!found) return { deleted: false };
+  if (trace) trace.previous = { kind: found.kind, config: found.config, active: found.active };
   await prisma.pointRule.delete({ where: { id: found.id } });
   return { deleted: true };
 }

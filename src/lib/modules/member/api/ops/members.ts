@@ -18,7 +18,7 @@ import * as profile from "../../profile";
 import * as views from "../../views";
 import { memberActorOf, memberCtxOf } from "../actor";
 import { identityRow, jsonSafe } from "../serialize";
-import { defineMemberOp, type ApiOp } from "../op";
+import { audited, defineMemberOp, type ApiOp } from "../op";
 
 // ── ตัวช่วยที่ใช้ร่วมกันในไฟล์นี้ ────────────────────────────────────────────
 const idParam = (v: string | undefined, what = "สมาชิก"): string => {
@@ -441,7 +441,11 @@ const membersBulkSetTags = defineMemberOp({
     .refine((v) => (v.add?.length ?? 0) + (v.remove?.length ?? 0) > 0, { message: "ต้องระบุแท็กที่จะเพิ่มหรือเอาออกอย่างน้อย 1 แท็ก", path: ["add"] }),
   test: "M20.1-S2.1",
   async handler({ actor, input }) {
-    return jsonSafe(await bulkSetTags(memberCtxOf(actor), memberActorOf(actor), input.customerIds, { add: input.add, remove: input.remove }));
+    const ctx = memberCtxOf(actor);
+    const trace = { changedIds: [] as string[] };
+    const res = await bulkSetTags(ctx, memberActorOf(actor), input.customerIds, { add: input.add, remove: input.remove }, trace);
+    // หลายคนในแถวเดียว ⇒ เป้าหมาย = ระบบสมาชิกที่ทำ · รายชื่อคนที่เปลี่ยนจริง (≤ 200) อยู่ใน changedIds
+    return audited(jsonSafe(res), "AppSystem", ctx.systemId, { changedIds: trace.changedIds, add: input.add ?? [], remove: input.remove ?? [] });
   },
 });
 
@@ -470,7 +474,7 @@ const membersViewsList = defineMemberOp({
   kind: "read",
   action: "member.customer.read",
   summary:
-    "Saved views of the member list the caller may use: their own private ones and the team ones. Pass an id as `viewId` to GET /members. `teams` lists the teams a team view can be limited to (managers only).",
+    "Saved views of the member list the caller may use: their own private ones and the team ones. An API key only gets team views, never the private views of the person who created it. Pass an id as `viewId` to GET /members. `teams` lists the teams a team view can be limited to (managers only).",
   label: "มุมมองที่บันทึกไว้",
   test: "M20.1-S3.3",
   async handler({ actor }) {
@@ -490,7 +494,7 @@ const membersViewsCreate = defineMemberOp({
   kind: "write",
   action: "member.customer.read",
   summary:
-    "Save a set of member list filters, columns and sort under a name. `PRIVATE` is only for the caller; `TEAM` is shared and needs a manager. A view saved by an API key belongs to the person who created the key.",
+    "Save a set of member list filters, columns and sort under a name. `PRIVATE` is only for the caller; `TEAM` is shared and needs a manager. A view saved by an API key belongs to the person who created the key; a `PRIVATE` one is then only visible to that person in the app, not to the key.",
   label: "บันทึกมุมมองรายชื่อสมาชิก",
   input: z
     .object({
@@ -519,7 +523,7 @@ const membersViewsCreate = defineMemberOp({
     requireViewWriter(actor);
     const teamId = input.teamId || null;
     const row = await views.createSavedView(memberCtxOf(actor), memberActorOf(actor), { ...input, teamId });
-    return jsonSafe({ ...row, teamId: row.scope === "TEAM" ? teamId : null });
+    return audited(jsonSafe({ ...row, teamId: row.scope === "TEAM" ? teamId : null }), "MemberSavedView", row.id);
   },
 });
 
@@ -530,12 +534,13 @@ const membersViewsDelete = defineMemberOp({
   path: "/members/views/{id}",
   kind: "write",
   action: "member.customer.read",
-  summary: "Delete a saved view. Only the person who saved it or the shop owner may; members themselves are not touched.",
+  summary: "Delete a saved view. Only the person who saved it or the shop owner may, and an API key can only delete team views; members themselves are not touched.",
   label: "ลบมุมมองรายชื่อสมาชิก",
   test: "M20.1-S3.5",
   async handler({ actor, params }) {
     requireViewWriter(actor);
-    return views.deleteSavedView(memberCtxOf(actor), memberActorOf(actor), idParam(params.id, "มุมมอง"));
+    const id = idParam(params.id, "มุมมอง");
+    return audited(await views.deleteSavedView(memberCtxOf(actor), memberActorOf(actor), id), "MemberSavedView", id);
   },
 });
 

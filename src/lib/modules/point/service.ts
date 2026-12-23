@@ -592,15 +592,20 @@ export type PointLedgerKpi = {
   liabilitySatang: number;
 };
 
+/** คำค้นของสมุดแต้มจับลูกค้าได้สูงสุดกี่คน */
+const LEDGER_SEARCH_MAX = 500;
+
 /** ledger รวมของ "ระบบสมาชิก" นี้ (ทุกระบบแต้มที่ผูกอยู่) — หน้า `/member/points` (ภาพ 16) */
 export async function listPointLedgerForMemberSystem(
   tenantId: string,
   memberSystemId: string,
   filter: PointLedgerFilter = {},
-): Promise<{ rows: PointLedgerRow[]; total: number }> {
+): Promise<{ rows: PointLedgerRow[]; total: number; truncated?: boolean }> {
   const pointSystemIds = await resolvePointSystemIds(tenantId, memberSystemId);
   if (pointSystemIds.length === 0) return { rows: [], total: 0 };
 
+  /** คำค้นตรงลูกค้าเกินเพดาน ⇒ ผลมาจาก 500 คนแรกเท่านั้น (ผู้เรียกต้องรู้ว่าไม่ครบ) */
+  let truncated = false;
   let customerIds: string[] | undefined;
   const q = (filter.q ?? "").trim();
   if (q) {
@@ -612,9 +617,12 @@ export async function listPointLedgerForMemberSystem(
         ...(filter.customerScope ? { AND: [filter.customerScope] } : {}),
       },
       select: { id: true },
-      take: 500,
+      // ลำดับคงที่ — ชนเพดานแล้วต้องได้คนชุดเดิมทุกหน้า/ทุกครั้ง
+      orderBy: { id: "asc" },
+      take: LEDGER_SEARCH_MAX + 1,
     });
-    customerIds = matches.map((m) => m.id);
+    truncated = matches.length > LEDGER_SEARCH_MAX;
+    customerIds = matches.slice(0, LEDGER_SEARCH_MAX).map((m) => m.id);
     if (customerIds.length === 0) return { rows: [], total: 0 };
   }
 
@@ -634,7 +642,7 @@ export async function listPointLedgerForMemberSystem(
     prisma.pointLedger.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take, ...(filter.skip ? { skip: filter.skip } : {}) }),
     prisma.pointLedger.count({ where }),
   ]);
-  if (rows.length === 0) return { rows: [], total };
+  if (rows.length === 0) return { rows: [], total, truncated };
 
   const custRows = await prisma.customer.findMany({
     where: { id: { in: [...new Set(rows.map((r) => r.customerId))] } },
@@ -644,6 +652,7 @@ export async function listPointLedgerForMemberSystem(
 
   return {
     total,
+    truncated,
     rows: rows.map((r) => {
       const c = custById.get(r.customerId);
       const name = c ? (c.name ?? [c.firstName, c.lastName].filter(Boolean).join(" ")) : "";

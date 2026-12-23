@@ -43,7 +43,7 @@ import { prisma } from "./db";
 import { canReadMember, hasMemberPerm, type MemberActor } from "./access";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
-import { evaluateSegment, listSegmentFields } from "./segments";
+import { assertMayUseConditions, evaluateSegment, listSegmentFields, segmentScopeWhere } from "./segments";
 import { requestReview } from "./reviews";
 import { describeDefinition, parseDefinition, type SegmentDefinition } from "./segments-shared";
 import type { MemberCtx } from "./profile";
@@ -1298,16 +1298,22 @@ async function eventCandidates(rule: RuleRow, memberSystemId: string, now: Date,
 }
 
 /**
+ * `asViewer` (native M2a) — นับเท่าที่ผู้เรียกมีสิทธิ์เห็น: เฉพาะสมาชิกในสาขาตน (ขอบเขตเดียวกับการนับกลุ่มลูกค้า) และปฏิเสธ
+ * เงื่อนไขที่อ้างฟิลด์อ่อนไหวซึ่งเขาไม่มีสิทธิ์ดู · ไม่ส่ง = พฤติกรรมเดิมของหน้าเว็บ (ตัวเลขทั้งร้าน)
+ */
+export type DryRunOptions = { days?: number; asViewer?: boolean };
+
+/**
  * ทดลองรัน — **ไม่เขียนอะไรเลย** · ทริกเกอร์รอบเวลา = ใครเข้าเกณฑ์ (ย้อนหลัง `days` วันของวันเกิด · หายไปนาน ณ ตอนนี้)
  * ทริกเกอร์เหตุการณ์ = ใครเกิด event นี้ย้อนหลัง `days` วัน · แล้วไล่ด่านเดียวกับของจริง (เงื่อนไข → เข้าซ้ำ → กลุ่มเทียบ)
  */
-export async function dryRun(ctx: MemberCtx, actor: MemberActor, journeyId: string, opts: { days?: number } = {}): Promise<JourneyDryRun & { skippedByReentry: number; days: number }> {
+export async function dryRun(ctx: MemberCtx, actor: MemberActor, journeyId: string, opts: DryRunOptions = {}): Promise<JourneyDryRun & { skippedByReentry: number; days: number }> {
   requireRead(actor);
-  return dryRunRule(ctx, await loadRule(ctx, journeyId), opts.days);
+  return dryRunRule(ctx, await loadRule(ctx, journeyId), opts.days, opts.asViewer ? actor : null);
 }
 
 /** ทดลองรัน journey ที่ยังไม่ได้บันทึก (ตัวสร้างกด "ทดลองรัน" ก่อน "บันทึก Journey") — ตรวจ input ชุดเดียวกับตอนบันทึก */
-export async function dryRunDraft(ctx: MemberCtx, actor: MemberActor, input: SaveJourneyInput, opts: { days?: number } = {}): Promise<JourneyDryRun & { skippedByReentry: number; days: number }> {
+export async function dryRunDraft(ctx: MemberCtx, actor: MemberActor, input: SaveJourneyInput, opts: DryRunOptions = {}): Promise<JourneyDryRun & { skippedByReentry: number; days: number }> {
   requireRead(actor);
   const v = await cleanInput(ctx, input);
   const now = new Date();
@@ -1326,17 +1332,25 @@ export async function dryRunDraft(ctx: MemberCtx, actor: MemberActor, input: Sav
     createdAt: now,
     updatedAt: now,
   };
-  return dryRunRule(ctx, draft, opts.days);
+  return dryRunRule(ctx, draft, opts.days, opts.asViewer ? actor : null);
 }
 
-async function dryRunRule(ctx: MemberCtx, rule: RuleRow, daysIn?: number): Promise<JourneyDryRun & { skippedByReentry: number; days: number }> {
+async function dryRunRule(ctx: MemberCtx, rule: RuleRow, daysIn: number | undefined, viewer: MemberActor | null): Promise<JourneyDryRun & { skippedByReentry: number; days: number }> {
+  if (viewer) await assertMayUseConditions(ctx, viewer, conditionsOf(rule));
   const days = Math.max(1, Math.min(Math.round(numOr(daysIn, 30)), 365));
   const now = new Date();
   const def = journeyTriggerDef(rule.event);
   const value = def?.param ? numOr(triggerOf(rule).params?.[def.param.key], def.param.def) : 0;
-  const candidates = def?.cron
+  const everyone = def?.cron
     ? await cronCandidates({ tenantId: ctx.tenantId, memberSystemId: ctx.systemId, event: rule.event, value }, now, "window", days)
     : await eventCandidates(rule, ctx.systemId, now, days);
+  const scope = viewer ? segmentScopeWhere(viewer) : null;
+  let candidates = everyone;
+  if (scope) {
+    const mine = await prisma.customer.findMany({ where: { AND: [{ tenantId: ctx.tenantId, memberSystemId: ctx.systemId }, scope] }, select: { id: true } });
+    const allowed = new Set(mine.map((r) => r.id));
+    candidates = everyone.filter((id) => allowed.has(id));
+  }
   const passing = [...(await passingConditions(ctx, conditionsOf(rule), candidates))];
   const blocked = await reentryBlocked(rule, passing, now);
   const open = passing.filter((id) => !blocked.has(id));

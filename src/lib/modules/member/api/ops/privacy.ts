@@ -9,7 +9,7 @@ import { z } from "zod";
 import * as privacy from "../../privacy";
 import { memberActorOf, memberCtxOf } from "../actor";
 import { jsonSafe } from "../serialize";
-import { defineMemberOp, type ApiOp } from "../op";
+import { audited, defineMemberOp, type ApiOp } from "../op";
 
 const requiredId = (v: string | undefined): string => (v ?? "").trim();
 
@@ -179,7 +179,10 @@ const sensitiveReset = defineMemberOp({
   input: z.object({ reason: z.string().trim().min(5).max(200).describe("Why. Stored in the audit log.") }).strict(),
   test: "M20.1-S8.2",
   async handler({ actor, params }) {
-    return jsonSafe(await privacy.deleteSensitivePolicy(memberCtxOf(actor), memberActorOf(actor), requiredId(params.id)));
+    const id = requiredId(params.id);
+    const trace: privacy.PrivacyTrace = {};
+    const res = await privacy.deleteSensitivePolicy(memberCtxOf(actor), memberActorOf(actor), id, trace);
+    return audited(jsonSafe(res), "MemberSensitivePolicy", id, trace);
   },
 });
 
@@ -278,7 +281,8 @@ const eraseOne = defineMemberOp({
   },
 });
 
-// ชั้น 4 (M3) — งานประจำจะลบข้อมูลลูกค้าถาวรตามค่านี้ (PDPA)
+// ชั้น 4 (M3) — งานประจำรายวันเปิด "คำขอลบ" ตามค่านี้ (PDPA) · `privacy.sweepAutoErase` → `requestErase`:
+//   ร้านมีนโยบายอนุมัติ = คำขอรออนุมัติ · ร้านไม่ตั้งนโยบาย = ลบถาวรในรอบนั้นเลย
 const autoEraseSet = defineMemberOp({
   id: "privacy.autoErase.set",
   method: "PUT",
@@ -286,18 +290,21 @@ const autoEraseSet = defineMemberOp({
   kind: "danger",
   action: "member.privacy.manage",
   summary:
-    "Set after how many years without activity a member's personal data is erased automatically. 0 switches it off. Lowering the number can make many members due for erasure on the next run, and erasure cannot be undone.",
+    "Set after how many years without activity a daily job files an erasure request for a member. 0 switches it off. Each request goes through the shop's approval flow first and data is erased only once it is approved; in a shop without an approval policy for erasure the job erases the data straight away. Lowering the number can make many members due on the next run, and erasure cannot be undone.",
   label: "ตั้งจำนวนปีก่อนลบข้อมูลลูกค้าที่ไม่เคลื่อนไหว",
   input: z
     .object({
       // 🔴 ไม่ใช้ z.coerce: `null`/"" จะกลายเป็น 0 = ปิดการลบอัตโนมัติเงียบ ๆ
-      years: z.number().int().min(0).max(20).describe("Whole years, 0-20. 0 = never erase automatically."),
+      years: z.number().int().min(0).max(20).describe("Whole years, 0-20. 0 = no automatic erasure requests."),
       reason: z.string().trim().min(5).max(200).describe("Why. Stored in the audit log."),
     })
     .strict(),
   test: "M20.1-S8.4",
   async handler({ actor, input }) {
-    return jsonSafe(await privacy.setAutoEraseYears(memberCtxOf(actor), memberActorOf(actor), input.years));
+    const ctx = memberCtxOf(actor);
+    const trace: privacy.PrivacyTrace = {};
+    const res = await privacy.setAutoEraseYears(ctx, memberActorOf(actor), input.years, trace);
+    return audited(jsonSafe(res), "AppSystem", ctx.systemId, trace);
   },
 });
 

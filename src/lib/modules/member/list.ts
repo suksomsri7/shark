@@ -439,7 +439,8 @@ export async function getMemberKpis(ctx: MemberCtx, actor: MemberActor): Promise
 
 // ───────────────────────── bulkSetTags ─────────────────────────
 
-export async function bulkSetTags(ctx: MemberCtx, actor: MemberActor, ids: string[], patch: BulkTagsPatch): Promise<BulkTagsResult> {
+/** `trace.changedIds` (native M2a) — ผู้เรียกที่ลง audit เองส่งมารับ id ที่แท็กเปลี่ยนจริง · หน้าเว็บไม่ส่ง */
+export async function bulkSetTags(ctx: MemberCtx, actor: MemberActor, ids: string[], patch: BulkTagsPatch, trace?: { changedIds: string[] }): Promise<BulkTagsResult> {
   if (!hasMemberPerm(actor, "member.customer.update")) {
     throw new MemberForbiddenError("บัญชีของคุณยังไม่ได้รับสิทธิ์แก้ไขสมาชิก — ขอสิทธิ์ member.customer.update จากเจ้าของร้านก่อน");
   }
@@ -470,6 +471,7 @@ export async function bulkSetTags(ctx: MemberCtx, actor: MemberActor, ids: strin
     const next = [...new Set([...current.filter((t) => !remove.has(t)), ...add])];
     if (JSON.stringify(next) !== JSON.stringify(current)) {
       await prisma.customer.update({ where: { id: row.id }, data: { tags: next } });
+      trace?.changedIds.push(row.id);
     }
     updated++;
   }

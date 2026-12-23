@@ -219,7 +219,7 @@
 | `reviews.settings.set` | PUT `/reviews/settings` | write | `review_settings_set` (members_setup) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `reviews.get` | GET `/reviews/{id}` | read | `review_get` (members_setup) · อ่าน — ทำทันที |
 | `reviews.request` | POST `/members/{id}/reviews/request` | write | `review_request` (members_setup) · ยืนยันสองชั้น |
-| `reviews.draftReply` | POST `/reviews/{id}/draft-reply` | read | ไม่เปิด · `await_skill` |
+| `reviews.draftReply` | POST `/reviews/{id}/draft-reply` | write | ไม่เปิด · `await_skill` |
 | `reviews.reply` | POST `/reviews/{id}/reply` | write | `review_reply` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `reviews.hide` | POST `/reviews/{id}/hide` | write | `review_hide` (members_setup) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `reviews.unhide` | POST `/reviews/{id}/unhide` | write | ไม่เปิด · `await_skill` |

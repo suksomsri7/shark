@@ -18,7 +18,7 @@ import { briefFor } from "../../profile";
 import { quoteApply } from "../../wallet";
 import { memberActorOf, memberCtxOf } from "../actor";
 import { loyaltyCtx, pointCtx } from "../loyalty";
-import { defineMemberOp, type ApiOp } from "../op";
+import { audited, defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
 
 const idOf = (v: string | undefined): string => (v ?? "").trim();
@@ -106,7 +106,7 @@ const ledgerShop = defineMemberOp({
   action: "member.point.read",
   rate: "report",
   summary:
-    "Point movements of the whole shop, newest first, with the member's name, code and masked phone. Staff limited to some branches only get the movements of those branches; `customer` is null for a member they may not see.",
+    "Point movements of the whole shop, newest first, with the member's name, code and masked phone. Staff limited to some branches only get the movements of those branches; `customer` is null for a member they may not see. `truncated` is true when `q` matches more than 500 members: only the first 500 are searched, so use a more specific `q`.",
   label: "สมุดแต้มทั้งร้าน",
   input: z
     .object({
@@ -144,7 +144,7 @@ const ledgerShop = defineMemberOp({
         customer: b ? { id: b.id, name: b.name, memberCode: b.memberCode, phoneMasked: b.phoneMasked } : null,
       };
     });
-    return jsonSafe({ items, total: res.total, page, take });
+    return jsonSafe({ items, total: res.total, page, take, truncated: res.truncated === true });
   },
 });
 
@@ -449,10 +449,16 @@ const rulesDelete = defineMemberOp({
   test: "M20.1-S4.1",
   async handler({ actor, params }) {
     const b = await loyaltyCtx(actor);
-    const res = await point.deleteRule(pointCtx(b), memberActorOf(actor), idOf(params.id));
+    const id = idOf(params.id);
+    const trace: { previous?: { kind: string; config: unknown; active: boolean } } = {};
+    // สองคนลบพร้อมกัน: ตัวแพ้อ่านเจอแถวแล้วลบไม่ทัน (P2025) = ลบไปแล้วเหมือนกัน ไม่ใช่ข้อมูลผิด
+    const res = await point.deleteRule(pointCtx(b), memberActorOf(actor), id, trace).catch((e: unknown) => {
+      if ((e as { code?: unknown } | null)?.code === "P2025") return { deleted: false };
+      throw e;
+    });
     // บริการตอบ { deleted: false } เมื่อไม่มีกฎนี้ในระบบแต้มของร้าน — REST ต้องพูดว่า "ไม่พบ" (กฎของร้านอื่นตอบเหมือนกันเป๊ะ)
     if (!res.deleted) throw new ApiError(404, "not_found", "ไม่พบกฎแต้มข้อนี้ — อาจถูกลบไปแล้ว", "The point rule was not found.");
-    return jsonSafe(res);
+    return audited(jsonSafe(res), "PointRule", id, { previous: trace.previous });
   },
 });
 
