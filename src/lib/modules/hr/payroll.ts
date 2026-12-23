@@ -112,8 +112,9 @@ export async function setSalaryProfile(ctx: Ctx, input: SetSalaryProfileInput, t
       where: { id: existing.id },
       data: {
         baseSalarySatang: input.baseSalarySatang,
-        ssoEligible: input.ssoEligible ?? true,
-        taxId: input.taxId?.trim() || null,
+        // HOTFIX-1223 ▸ B1 · B29: ไม่ส่ง = คงค่าที่เก็บไว้ (เดิม: ไม่ส่ง = กลับเป็น "หักประกันสังคม" / ล้างเลขผู้เสียภาษี) · null = ล้างจริง ◂
+        ...(input.ssoEligible !== undefined ? { ssoEligible: input.ssoEligible } : {}),
+        ...(input.taxId !== undefined ? { taxId: input.taxId?.trim() || null } : {}),
         personalDeductionJson: deductionJson,
         ...payTypeFields,
         ...otRateFields, // HR H2.9 ◂
@@ -3617,6 +3618,8 @@ export type MarkPaidRunOpts = {
   viewer?: Run2Viewer;
   /** HRAPI-7 ▸ ยอดที่คนยืนยันเห็น — เทียบใต้ล็อกแถวรอบในธุรกรรมของการจ่าย (และของการกลับรอบเมื่อ yearChoice = recalculate) · ไม่ส่ง = ไม่เทียบ ◂ */
   expect?: RunExpect;
+  /** HOTFIX-1223 ▸ B4: รอบรุ่น 1 ที่จ่ายจริงคนละปีภาษีกับแผน — ผู้กดรับทราบแล้ว · ไม่ส่ง = ปฏิเสธ PAY_YEAR_ACK (ไม่เขียนอะไร) ◂ */
+  acknowledgeOtherTaxYear?: boolean;
   /** tests only */ now?: Date;
 };
 // ─────────── TAXOPT F3 · รอบที่จ่ายจริงในปีภาษีอื่น ───────────
@@ -3630,6 +3633,7 @@ export const PAY_YEAR_CHOICES: readonly PayYearChoice[] = ["recalculate", "pay_a
 export const PAY_YEAR_TEXT = {
   changed: "วันที่จ่ายจริงอยู่คนละปีภาษีกับวันจ่ายที่วางแผนไว้ — ต้องเลือกว่าจะคำนวณภาษีใหม่เป็นงวดของปีที่จ่าย หรือจ่ายตามที่คำนวณไว้",
   reason: "ระบุเหตุผลที่จ่ายตามที่คำนวณไว้ (อย่างน้อย 5 ตัวอักษร)",
+  ack: "วันที่จ่ายจริงอยู่คนละปีภาษีกับวันจ่ายที่วางแผนไว้ — ต้องอ่านคำเตือนและกดรับทราบก่อนจึงบันทึกจ่ายได้", // HOTFIX-1223 ▸ B4 (รอบรุ่น 1) ◂
   recalcDone: "กลับรายการรอบเดิมแล้ว และสร้างรอบใหม่ของงวดเดิมตามวันที่จ่ายจริง — ตรวจและอนุมัติรอบใหม่ก่อนจ่าย",
   recalcCreateFailed: "กลับรายการรอบเดิมแล้ว แต่สร้างรอบใหม่ไม่สำเร็จ — สร้างรอบของงวดนี้ใหม่ด้วยวันจ่ายจริงที่หน้ารอบจ่าย",
   recalcNoViewer: "ต้องเลือกจากหน้ารอบจ่าย",
@@ -3640,23 +3644,43 @@ export const PAY_YEAR_TEXT = {
 } as const;
 /** ปีภาษี (ปีปฏิทิน · ม.50(1)) ของวัน YYYY-MM-DD */
 const taxYearOfDay = (day: string): number => Number(day.slice(0, 4));
+// HOTFIX-1223 ▸ B4: รอบรุ่น 1 ที่กดจ่ายวันนี้ในปีภาษีอื่นจากวันจ่ายตามแผน (ช้าหรือเร็วกว่าแผนก็ตาม) — null = ปีเดียวกัน/ไม่พบ/รอบรุ่น 2 (มีด่าน payYearGate ของตัวเอง)
+//   รุ่น 1 ไม่มีช่องวันจ่ายจริง ⇒ วันจ่ายจริง = วันนี้ (เวลาไทย) · อ่านอย่างเดียว ไม่เปลี่ยนตัวเลข/วันจ่ายของรอบ
+//   🔴 รุ่น 1 ไม่มีรายการบัญชี "จ่าย" ⇒ ภ.ง.ด.1/1ก · 50 ทวิ · ปีของสลิป ยังนับตามวันจ่ายที่วางแผน (filings/service.ts pndRunsIn · payslip.ts) — คำเตือนบอกตามนี้
+export type PayYearAckInfo = { periodKey: string; status: string; plannedOn: string; paidOn: string; plannedYear: number; paidYear: number };
+export async function payYearAckOf(ctx: Ctx, runId: string, now: Date = new Date()): Promise<PayYearAckInfo | null> {
+  if (!runId || (await runEngineVersion(ctx, runId)) !== 1) return null;
+  const run = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id: runId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { periodKey: true, status: true, payDate: true } });
+  if (!run) return null;
+  const plannedOn = bkkDay(run.payDate);
+  const paidOn = bkkDay(now);
+  const [plannedYear, paidYear] = [taxYearOfDay(plannedOn), taxYearOfDay(paidOn)];
+  return plannedYear === paidYear ? null : { periodKey: run.periodKey, status: String(run.status), plannedOn, paidOn, plannedYear, paidYear };
+}
+// ◂ HOTFIX-1223
 /**
- * Mark paid (all engines): v1 ⇒ markPaid (unchanged) · v2 with a recorded book ⇒ one tx on THAT book: lock P → run row → APPROVED + finalized →
+ * Mark paid (all engines): v1 ⇒ markPaid (pay day in another tax year than planned ⇒ needs acknowledgeOtherTaxYear, HOTFIX-1223) · v2 with a recorded book ⇒ one tx on THAT book: lock P → run row → APPROVED + finalized →
  * pay entry (Dr salaries payable / Cr chosen money account, key hr-payroll#<runId>#pay, dated paidOn) → PAID + `hr.payroll.paid` event ·
  * any refusal ⇒ nothing written · v2 without book (no link, or approved before H3.7) ⇒ H3.4 markPaidV2 (no entry).
  */
 // HR-SCREENFIX-1223 ▸ B7: รอบรุ่น 2 — บริการลงประวัติ hr.payroll.pay เอง (ชื่อ/ช่องเดียวกับที่ action ลงให้รอบรุ่น 1) ⇒ หน้าจอ กล่องข้ามปี และผู้ช่วย ได้แถวเดียวกัน ·
 //   note = ข้อความคงที่ของหน้า (ไม่มีชื่อบัญชี/ยอด) · คำนวณใหม่ข้ามปี = มีแถว hr.payroll.pay.yearRecalc ของตัวเองแล้ว (ยังไม่ได้จ่าย) ◂
-export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts = {}): Promise<{ ok: boolean; note: string; code?: string }> {
+export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts = {}): Promise<{ ok: boolean; note: string; code?: string; taxYearAck?: { plannedOn: string; paidOn: string } }> {
   const r = await markPaidRunCore(ctx, runId, opts);
   if (!String(r.code ?? "").startsWith("PAY_YEAR") && (await runEngineVersion(ctx, runId)) === 2)
     await writeAudit({ tenantId: ctx.tenantId, actorType: opts.actor?.userId ? "USER" : "SYSTEM", actorId: opts.actor?.userId ?? null, action: "hr.payroll.pay", targetType: "HrPayrollRun", targetId: String(runId).trim(), after: { ok: r.ok, note: h37PageText(r), engineVersion: 2, ...(r.code ? { code: r.code } : {}) } });
   return r;
 }
-async function markPaidRunCore(ctx: Ctx, runId: string, opts: MarkPaidRunOpts = {}): Promise<{ ok: boolean; note: string; code?: string }> {
+async function markPaidRunCore(ctx: Ctx, runId: string, opts: MarkPaidRunOpts = {}): Promise<{ ok: boolean; note: string; code?: string; taxYearAck?: { plannedOn: string; paidOn: string } }> {
   const id = typeof runId === "string" ? runId.trim() : "";
   const v = id ? await runEngineVersion(ctx, id) : null;
-  if (v !== 2) return opts.expect ? markPaidV1Expected(ctx, id, opts.expect) : markPaid(ctx, id); // HRAPI-7 ▸ + expect ◂
+  if (v !== 2) {
+    // HOTFIX-1223 ▸ B4: ข้ามปีภาษี ไม่รับทราบ ⇒ ไม่เรียก markPaid เลย (รอบที่ยังไม่อนุมัติ = คำปฏิเสธเดิม) ◂
+    const other = await payYearAckOf(ctx, id, opts.now);
+    if (other && opts.acknowledgeOtherTaxYear !== true) return other.status === "APPROVED" ? { ok: false, note: PAY_YEAR_TEXT.ack, code: "PAY_YEAR_ACK" } : { ok: false, note: H37_NOT_APPROVED };
+    const r = opts.expect ? await markPaidV1Expected(ctx, id, opts.expect) : await markPaid(ctx, id); // HRAPI-7 ▸ + expect ◂
+    return r.ok && other ? { ...r, taxYearAck: { plannedOn: other.plannedOn, paidOn: other.paidOn } } : r;
+  }
   // fix r1 F1: the book is decided UNDER the period lock + row lock — a pay that read "no book" while finalize held the lock re-reads it and
   //   switches to the booked path (at most once: the book of a finalized run never changes)
   for (let attempt = 0; attempt < 2; attempt += 1) {

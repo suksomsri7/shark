@@ -2860,6 +2860,13 @@
       "reasonError": "Enter a reason of at least 5 characters",
       "keep": "Pay as calculated",
       "cancel": "Cancel, do not pay yet",
+      "ackBody": "The {period} run was planned to be paid on {planned} (tax year {plannedYear}), but you are recording it as paid today, {paid} (tax year {paidYear}).",
+      "ackWarn": "By law, income, withholding tax and the 50 Tawi certificate count in the year the money is actually paid — if the money goes out in {paidYear}, it belongs to {paidYear}. This run uses the earlier payroll engine: the system will not recompute the tax and will still count this run in the {plannedYear} PND 1, PND 1 Kor and 50 Tawi, by its planned pay date.",
+      "ackAdvice": "If the money really goes out in {paidYear}: cancel, reverse this run and create a new run for the same period with the actual pay date. If it was already paid in {plannedYear} and you are only recording it today, you can go on. If the run cannot be reversed, or you are unsure, ask your accountant first.",
+      "ackAdviceEarly": "If the money really goes out today: cancel, reverse this run and create a new run for the same period with the actual pay date. If it has not been paid yet, come back and record it on the actual pay day in {plannedYear}. If the run cannot be reversed, or you are unsure, ask your accountant first.",
+      "ackCheck": "I understand, and this run is to be counted as income and tax of {plannedYear}",
+      "ackError": "Tick the box to confirm before recording the payment",
+      "ackPay": "Record as paid",
       "recalcDone": "The original run was reversed and a new run for the same period was created on the actual pay date — review and approve the new run before paying",
       "catchUp": "The withholding tax of this run uses the {year} year-to-date figures, which include run {runs} that was actually paid in {year} as originally calculated — this run's tax therefore includes the catch-up that keeps the whole {year} tax right by payment date"
     }

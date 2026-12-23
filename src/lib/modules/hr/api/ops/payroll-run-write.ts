@@ -296,12 +296,12 @@ const PAY_INPUT = {
 const payHandler = (yearChoice?: "recalculate" | "pay_as_calculated") => async ({ actor, params, input }: { actor: ApiActor; params: Record<string, string>; input: unknown }) => {
   const { expect, seen } = runExpect(actor);
   const runId = params.runId ?? "";
-  const reason = (input as { reason?: string }).reason;
+  const { reason, acknowledgeOtherTaxYear } = input as { reason?: string; acknowledgeOtherTaxYear?: boolean };
   // บัญชีและวันที่ = ค่าที่คนเห็นบนการ์ด (ไม่ใช่ "ค่าเริ่มต้น/วันนี้" ตอนลงมือ)
   const r = await payPayrollRunAs(
     ctxOf(actor),
     await hrOpViewer(actor),
-    { runId, financeAccountId: (seen.financeAccountId as string | null) ?? null, paidOn: (seen.paidOn as string | null) ?? null, ...(yearChoice ? { yearChoice, yearReason: reason ?? null } : {}) },
+    { runId, financeAccountId: (seen.financeAccountId as string | null) ?? null, paidOn: (seen.paidOn as string | null) ?? null, ...(yearChoice ? { yearChoice, yearReason: reason ?? null } : {}), ...(acknowledgeOtherTaxYear === true ? { acknowledgeOtherTaxYear } : {}) },
     { expect },
   );
   // recalculate: กลับรอบเดิมสำเร็จแต่สร้างใหม่ไม่ได้ (PAY_YEAR_RECALC_CREATE) = เขียนไปครึ่งหนึ่งแล้ว ⇒ ล้มพร้อมบอกว่าอะไรเกิดขึ้น และไม่ติดธง "ยังไม่ได้เขียน"

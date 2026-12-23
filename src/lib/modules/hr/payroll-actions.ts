@@ -73,15 +73,17 @@ export async function setSalaryProfileAction(formData: FormData) {
 
   const children = Math.max(0, Math.trunc(Number(formData.get("children") ?? 0)) || 0);
   const spouse = String(formData.get("spouse") ?? "") === "on";
-  const ssoEligible = String(formData.get("ssoEligible") ?? "on") !== "off";
+  // HOTFIX-1223 ▸ B1: ช่องติ๊กที่ไม่ติ๊ก เบราว์เซอร์ไม่ส่งค่า ⇒ ฟอร์มมีช่องซ่อน "off" นำหน้าเสมอ · มีค่าอื่น (ติ๊ก) = หัก · มีแต่ "off" = ไม่หัก · ไม่มีช่องเลย = คงค่าที่เก็บไว้
+  //   B29: ไม่มีช่อง taxId = คงค่าที่เก็บไว้ (เดิมล้างทุกครั้ง) ◂
+  const ssoSent = formData.getAll("ssoEligible").map(String);
 
   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
   const was = await salaryRowOf(ctx, employeeId); // HR-SCREENFIX-1223 ▸ B7 ◂
   await setSalaryProfile(ctx, {
     employeeId,
     baseSalarySatang: Math.round(baseBaht * 100),
-    ssoEligible,
-    taxId: String(formData.get("taxId") ?? "").trim() || null,
+    ...(ssoSent.length ? { ssoEligible: ssoSent.some((v) => v !== "off") } : {}), // HOTFIX-1223 ◂
+    ...(formData.has("taxId") ? { taxId: String(formData.get("taxId") ?? "").trim() || null } : {}), // HOTFIX-1223 ◂
     deductions: { spouse, children },
     ...otHourlyRateOf(formData), // HR H2.9 ▸ #18 ◂
   });
@@ -233,7 +235,8 @@ export async function reverseRunAction(formData: FormData): Promise<{ ok: true }
 }
 
 // ── จ่ายแล้ว ──
-export async function markPaidAction(formData: FormData) {
+//   HOTFIX-1223 ▸ B4: คืนผลจริงให้หน้า (เดิมไม่คืนอะไร ⇒ คำปฏิเสธเงียบ) · รอบรุ่น 1 จ่ายคนละปีภาษีกับแผน ต้องส่ง ackOtherTaxYear=on ไม่งั้น PAY_YEAR_ACK ◂
+export async function markPaidAction(formData: FormData): Promise<{ ok: boolean; code?: string; reason?: string } | undefined> {
   const auth = await requireTenant();
   // ทุกสาขา: รอบจ่ายเป็นของทั้งระบบ HR (HQ20 · มติ 8)
   assertHrCan(auth, "hr.payroll.pay");
@@ -243,7 +246,7 @@ export async function markPaidAction(formData: FormData) {
   if (!systemId || !runId) return;
   if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return; // HR PRIV-3 ▸ R6: ระบบ HR ของร้านอื่น/ไม่มีอยู่ = ไม่เขียนอะไร · รอบที่ไม่พบในระบบของเราเอง = ประวัติปฏิเสธเดิม (controller) ◂
   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
-  const res = await markPaidRun(ctx, runId, { actor: { userId: auth.active.userId, isOwner: auth.active.role === "OWNER" } }); // HR H3.7 ▸ รุ่น 1 = markPaid เดิม · รุ่น 2 ที่ลงบัญชีแล้ว = ลงรายการจ่าย (บัญชีจ่ายที่ตั้งไว้) ◂
+  const res = await markPaidRun(ctx, runId, { actor: { userId: auth.active.userId, isOwner: auth.active.role === "OWNER" }, acknowledgeOtherTaxYear: formData.get("ackOtherTaxYear") === "on" /* HOTFIX-1223 ◂ */ }); // HR H3.7 ▸ รุ่น 1 = markPaid เดิม · รุ่น 2 ที่ลงบัญชีแล้ว = ลงรายการจ่าย (บัญชีจ่ายที่ตั้งไว้) ◂
   // HR-SCREENFIX-1223 ▸ รอบรุ่น 2 บริการลงประวัติเอง (markPaidRun) ◂
   if ((await runEngineVersion(ctx, runId)) !== 2) await writeAudit({
     tenantId: auth.active.tenantId,
@@ -251,9 +254,10 @@ export async function markPaidAction(formData: FormData) {
     action: "hr.payroll.pay",
     targetType: "HrPayrollRun",
     targetId: runId,
-    after: { ok: res.ok, note: res.note },
+    after: { ok: res.ok, note: res.note, ...(res.taxYearAck ? { taxYearAck: res.taxYearAck } : {}) }, // HOTFIX-1223 ▸ รับทราบจ่ายคนละปีภาษี (วันตามแผน · วันจ่ายจริง) ◂
   });
   revalidate(systemId);
+  return res.ok ? { ok: true } : { ok: false, code: res.code, reason: h37PageText(res) }; // HOTFIX-1223 ◂
 }
 
 // ─────────── รายการเพิ่ม/หัก: OT · คอมมิชชั่น · โบนัส · เบี้ยเลี้ยง · หักเงิน · เบิกล่วงหน้า ───────────

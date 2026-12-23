@@ -401,7 +401,7 @@ async function runC(fx: Fx): Promise<void> {
   r = await call(fx.OA, path, () => PA.approvePayrollRunAction(fd({ systemId: fx.SA, runId: rid })));
   const ap = await P.hrPayrollRun.findUnique({ where: { id: rid }, select: { status: true, journalEntryId: true } });
   ok(ap?.status === "APPROVED" && ap.journalEntryId && (await audit("hr.payroll.approve", rid)) === 1, `P3 approve ${r} → ${short(ap)}`);
-  r = await call(fx.AP, path, () => PA.markPaidAction(fd({ systemId: fx.SA, runId: rid })));
+  r = await call(fx.AP, path, () => PA.markPaidAction(fd({ systemId: fx.SA, runId: rid, ackOtherTaxYear: "on" }))); // ORACLE-EDIT (HOTFIX-1223) ▸ แผนจ่าย 2031 กดจ่ายวันนี้ = คนละปีภาษี ⇒ ต้องส่งรับทราบ ◂
   const paid = await P.hrPayrollRun.findUnique({ where: { id: rid }, select: { status: true } });
   const ob = await P.outboxEvent.count({ where: { tenantId: fx.A, type: "hr.payroll.paid", idempotencyKey: `hr.payroll.paid#${rid}` } });
   ok(paid?.status === "PAID" && ob === 1 && (await audit("hr.payroll.pay", rid)) === 1, `P5 markPaid ${r} → ${short(paid)} outbox=${ob}`);

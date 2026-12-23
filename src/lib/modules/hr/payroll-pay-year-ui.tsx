@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { payYearCatchUpOf } from "./payroll"; // TAXOPT-REVIEW ข้อ 12 ◂
+import { payYearAckOf } from "./payroll"; // HOTFIX-1223 ◂
+import { dayLabel, periodLabel } from "./period-label"; // HOTFIX-1223 ◂
 
 const btn = "btn btn-primary min-h-[44px] text-sm";
 const ghost = "btn btn-ghost min-h-[44px] text-sm";
@@ -87,3 +89,48 @@ export async function PayYearCatchUpNote({ tenantId, systemId, runId }: { tenant
     </p>
   );
 }
+
+// HOTFIX-1223 ▸ B4: กล่องเตือนของรอบรุ่น 1 — กดจ่ายวันนี้คนละปีภาษีกับวันจ่ายตามแผน (บริการปฏิเสธ PAY_YEAR_ACK ⇒ หน้าเปิดกล่องนี้ · ไม่ติ๊กรับทราบ = ไม่จ่าย)
+//   ไม่ใส่ required ที่ช่องติ๊ก: บับเบิลของเบราว์เซอร์ไม่ขึ้นใน WebView ของแอป — ให้บริการปฏิเสธแล้วแสดงข้อความในกล่อง ◂
+export async function PayYearAckDialog({ tenantId, systemId, runId, view, missing, locale, pay }: { tenantId: string; systemId: string; runId: string; view: "run" | "history"; missing: boolean; locale: string; pay: Act }) {
+  const x = await payYearAckOf({ tenantId, systemId }, runId);
+  if (!x || x.status !== "APPROVED") return null;
+  const t = await getTranslations("hr.payyear");
+  const yr = (y: number) => dayLabel(`${y}-01-01`, locale).split(" ").pop()!; // พ.ศ. (th) · ค.ศ. (en)
+  const v = { period: periodLabel(x.periodKey, locale), planned: dayLabel(x.plannedOn, locale), paid: dayLabel(x.paidOn, locale), plannedYear: yr(x.plannedYear), paidYear: yr(x.paidYear) };
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3 sm:items-center">
+      <div role="dialog" aria-modal="true" aria-labelledby="hr-payyear-ack-title" className="flex max-h-[90vh] w-full max-w-lg flex-col gap-3 overflow-y-auto rounded-2xl bg-[color:var(--color-surface)] p-4 shadow-xl" data-testid="hr-payyear-ack-dialog">
+        <h2 id="hr-payyear-ack-title" className="text-lg font-semibold">
+          {t("title")}
+        </h2>
+        <p className="text-sm">{t("ackBody", v)}</p>
+        <p role="note" className="text-sm font-medium text-[color:var(--color-danger)]">
+          {t("ackWarn", v)}
+        </p>
+        <p className={muted}>{t(x.paidYear > x.plannedYear ? "ackAdvice" : "ackAdviceEarly", v)}</p>
+        <form action={pay} className="flex flex-col gap-3">
+          <input type="hidden" name="systemId" value={systemId} />
+          <input type="hidden" name="runId" value={runId} />
+          <input type="hidden" name="ackAsked" value="1" />
+          <label className="flex min-h-[44px] items-center gap-2 text-sm">
+            <input type="checkbox" name="ackOtherTaxYear" value="on" className="h-5 w-5 shrink-0" data-testid="hr-payyear-ack-check" />
+            {t("ackCheck", v)}
+          </label>
+          {missing && (
+            <p role="alert" className="text-sm text-[color:var(--color-danger)]" data-testid="hr-payyear-ack-error">
+              {t("ackError")}
+            </p>
+          )}
+          <button type="submit" className={ghost} data-testid="hr-payyear-ack-pay">
+            {t("ackPay")}
+          </button>
+        </form>
+        <Link href={`/app/sys/${systemId}/hr/payroll?view=${view}`} className={btn} data-testid="hr-payyear-ack-cancel">
+          {t("cancel")}
+        </Link>
+      </div>
+    </div>
+  );
+}
+// ◂ HOTFIX-1223

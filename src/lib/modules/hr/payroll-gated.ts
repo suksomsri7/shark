@@ -275,8 +275,8 @@ export async function approvePayrollRunAs(ctx: Ctx, viewer: HrViewer, input: z.i
   return deny(r.code ?? "NOT_DRAFT", !v2 && r.code === "POST_FAILED" ? null : v2 ? h37PageText(r) : r.note);
 }
 /** ประวัติผลของรอบรุ่น 1 ที่ action เป็นผู้ลง (อนุมัติ · จ่าย) — ลงทั้งสำเร็จและไม่สำเร็จ เหมือน action */
-async function auditRunResult(ctx: Ctx, viewer: HrViewer, action: string, runId: string, r: { ok: boolean; note: string }): Promise<void> {
-  await writeAudit({ tenantId: ctx.tenantId, actorId: viewer.userId, action, targetType: "HrPayrollRun", targetId: runId, after: { ok: r.ok, note: r.note } });
+async function auditRunResult(ctx: Ctx, viewer: HrViewer, action: string, runId: string, r: { ok: boolean; note: string; taxYearAck?: { plannedOn: string; paidOn: string } }): Promise<void> {
+  await writeAudit({ tenantId: ctx.tenantId, actorId: viewer.userId, action, targetType: "HrPayrollRun", targetId: runId, after: { ok: r.ok, note: r.note, ...(r.taxYearAck ? { taxYearAck: r.taxYearAck } : {}) } }); // + รับทราบจ่ายคนละปี เหมือน markPaidAction (HOTFIX-1223)
 }
 
 /** บันทึกว่าจ่ายแล้ว — markPaidAction (รุ่น 1) · payRunV2Action · payRunV2YearAction (yearChoice) · 🔴 ลงบัญชีจ่ายจริง */
@@ -288,22 +288,25 @@ export const payPayrollRunInput = z.object({
   /** จ่ายข้ามปีภาษี (รหัส PAY_YEAR_CHANGED): recalculate = กลับรอบ + สร้างรอบใหม่ (ต้องมีคีย์ reverse + create ด้วย) */
   yearChoice: z.enum(PAY_YEAR_CHOICES as unknown as ["recalculate", "pay_as_calculated"]).nullable().optional(),
   yearReason: z.string().max(500).nullable().optional(),
+  /** รอบรุ่น 1 ที่จ่ายจริงคนละปีภาษีกับแผน — คนรับทราบแล้ว · ไม่ส่ง = PAY_YEAR_ACK ไม่เขียนอะไร (ด่านเดียวกับ markPaidAction · HOTFIX-1223 B4) */
+  acknowledgeOtherTaxYear: z.boolean().optional(),
 }).strict();
 export async function payPayrollRunAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof payPayrollRunInput>, opts: RunExpectOpts = {}): Promise<Gated<{ runId: string; note: string; code?: string; newRunId?: string }>> {
   const no = await runGate(viewer, ["hr.payroll.pay"]);
   if (no) return no;
   const p = parseInput(payPayrollRunInput, input);
   if (refusedBy(p)) return p;
-  const { runId, financeAccountId, paidOn, yearChoice, yearReason } = p.data;
+  const { runId, financeAccountId, paidOn, yearChoice, yearReason, acknowledgeOtherTaxYear } = p.data;
   if (yearChoice === "recalculate" && !(payCan(viewer, "hr.payroll.reverse") && payCan(viewer, "hr.payroll.create"))) return deny(GATE_CODE.forbidden);
   if (!(await hrTargetOwned(ctx))) return deny(GATE_CODE.notFound);
   const v2 = (await runEngineVersion(ctx, runId)) === 2;
-  const r: { ok: boolean; note: string; code?: string; newRunId?: string } = await markPaidRun(ctx, runId, {
+  const r: { ok: boolean; note: string; code?: string; newRunId?: string; taxYearAck?: { plannedOn: string; paidOn: string } } = await markPaidRun(ctx, runId, {
     financeAccountId: financeAccountId || null,
     paidOn: paidOn ?? null,
     actor: actorOf(viewer),
     ...(opts.expect ? { expect: opts.expect } : {}),
     ...(yearChoice ? { yearChoice, yearReason: yearReason ?? "", viewer } : {}),
+    acknowledgeOtherTaxYear: acknowledgeOtherTaxYear === true,
   });
   if (!v2) await auditRunResult(ctx, viewer, "hr.payroll.pay", runId, r);
   if (!r.ok) return deny(r.code ?? "NOT_APPROVED", h37PageText(r));

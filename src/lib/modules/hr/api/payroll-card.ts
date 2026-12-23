@@ -135,13 +135,13 @@ const V1_YEAR_TH = `รอบนี้ใช้เครื่องคิดร
 const PAY_ACCOUNT_NO_BOOK_TH = "รอบนี้ไม่ได้ลงบัญชีไว้ จึงไม่มีบัญชีจ่ายให้เลือก — เอาช่องบัญชีออกแล้วเสนอใหม่";
 const PAY_DATE_NO_BOOK_TH = "รอบนี้ไม่ได้ลงบัญชีไว้ ระบบจึงไม่บันทึกวันที่จ่ายจริง (เว้นแต่จ่ายช้าข้ามปีภาษี) — เอาช่องวันที่ออกแล้วเสนอใหม่";
 /**
- * รุ่นเดิมไม่มีด่าน PAY_YEAR_CHANGED (หน้าจอก็ไม่มี): ภาษีคงตามที่คำนวณไว้ แม้เงินออกคนละปีภาษี (HRAPI-78 · มติผู้คุม) ⇒ การ์ดเตือนเด่นและต้องส่ง acknowledgeOtherTaxYear
+ * รุ่นเดิมไม่มีด่าน PAY_YEAR_CHANGED (หน้าจอ = กล่องรับทราบ PAY_YEAR_ACK ของ HOTFIX-1223): ภาษีคงตามที่คำนวณไว้ แม้เงินออกคนละปีภาษี (HRAPI-78 · มติผู้คุม) ⇒ การ์ดเตือนเด่นและต้องส่ง acknowledgeOtherTaxYear
  * เทียบสามปี: งวด · วันจ่ายตามแผน · วันนี้ (= วันที่บันทึกว่าจ่าย) — ต่างกันแม้คู่เดียว = ต้องรับทราบ
  */
 function v1YearGap(f: PayrollRunFacts, today: string): string | null {
   const years = [f.periodKey, f.payDate, today].map((d) => d.slice(0, 4));
   if (new Set(years).size === 1) return null;
-  return `ระวังข้ามปีภาษี: งวด ${f.periodKey} (ปี ${Number(years[0]) + 543}) · วันจ่ายตามแผน ${dayTh(f.payDate)} (${yearTh(f.payDate)}) · บันทึกจ่ายวันนี้ ${dayTh(today)} (${yearTh(today)}) — เครื่องคิดรุ่นเดิมไม่คำนวณภาษีใหม่ให้ตรงปีที่จ่าย ภาษีคงตามที่คำนวณไว้ ${bahtTh(f.whtSatang)} · ตรวจกับนักบัญชีก่อนยืนยัน`;
+  return `ระวังข้ามปีภาษี: งวด ${f.periodKey} (ปี ${Number(years[0]) + 543}) · วันจ่ายตามแผน ${dayTh(f.payDate)} (${yearTh(f.payDate)}) · บันทึกจ่ายวันนี้ ${dayTh(today)} (${yearTh(today)}) — เครื่องคิดรุ่นเดิมไม่คำนวณภาษีใหม่ให้ตรงปีที่จ่าย ภาษีคงตามที่คำนวณไว้ ${bahtTh(f.whtSatang)} · ภ.ง.ด.1 ภ.ง.ด.1ก และ 50 ทวิ ยังนับรอบนี้ใน${yearTh(f.payDate)} ตามวันที่วางแผน · ตรวจกับนักบัญชีก่อนยืนยัน`;
 }
 export const TAX_YEAR_FIELD = "acknowledgeOtherTaxYear";
 /** บรรทัดเตือน + การรับทราบ — ยังไม่รับทราบ = ไม่ให้เสนอ พร้อมบอกว่าทำไม */
