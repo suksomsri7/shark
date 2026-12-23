@@ -59,7 +59,7 @@ export type SupplierCostRowDTO = {
   travelFrom: string | null;
   travelTo: string | null;
 };
-export type SupplierCostQuery = { optionId: string | null; paxTypeId: string | null; travelDate: string; retailUnitMinor: number; currency: string };
+export type SupplierCostQuery = { optionId: string | null; paxTypeId: string | null; travelDate: string; /** null = ไม่มีฐานปลีก (NET ยังรู้ทุน · % ไม่รู้) — S1.2a1 */ retailUnitMinor: number | null; currency: string };
 export type SupplierCostResolved = { costUnitMinor: number; rowId: string; mode: SupplierCostMode };
 
 type RowLike = {
@@ -156,14 +156,89 @@ export type SupplierCostSnapshot = {
   mode: SupplierCostMode;
   valueMinor: number | null;
   pctToShopBp: number | null;
-  /** supplierRetailBaseOf(priceTrace) */
-  baseRetailUnitMinor: number;
+  /** supplierRetailBaseOf(priceTrace) · null = ไม่มีฐานปลีก (เกิดได้เฉพาะ NET) */
+  baseRetailUnitMinor: number | null;
   costUnitMinor: number;
   currency: string;
   travelDate: string;
   /** key ของ getSupplierCosts ณ ตอนจด */
   costsKey: string;
 };
+
+// TRIPS S1.2a1 ▸ ทุนของการจอง (ใบ ledger/trips-briefs/S1.2-current.md §2.4) — ผลคือก้อนที่จดลง policySnapshot.supplier + costSatang ต่อบรรทัด ◂
+/** ผลของ supplierCostRowsForSale (supplier/costs.ts) — ไม่มีชื่อ/ช่องติดต่อ */
+export type SupplierSaleCosts = {
+  supplierId: string;
+  payeeType: string;
+  sellerRole: string;
+  /** null = ไม่เคยกรอก (ห้ามตีเป็น false) */
+  vatRegistered: boolean | null;
+  status: string;
+  costsKey: string;
+  rows: SupplierCostRowDTO[];
+};
+/** บรรทัดที่คิดราคาแล้ว (PricedItem ที่ยังมี paxTypeId — บรรทัดใน snapshot เหลือแค่ paxTypeCode ใช้แทนไม่ได้) */
+export type SupplierCostLineIn = { itemRef: string; kind: string; paxTypeId: string | null; qty: number; priceTrace: readonly { step: string; amountMinor: number }[] };
+export type SupplierBookingCosts = {
+  v: 1;
+  supplierId: string;
+  payeeType: string;
+  sellerRole: string;
+  vatRegistered: boolean | null;
+  costsKey: string;
+  /** COMPLETE = รู้ทุนทุกบรรทัดที่นั่ง · MISSING = ไม่รู้เลย (รวมไม่มีบรรทัดที่นั่ง) */
+  costStatus: "COMPLETE" | "PARTIAL" | "MISSING";
+  costs: ({ itemRef: string; qty: number } & SupplierCostSnapshot)[];
+  /** itemRef ของบรรทัดที่นั่งที่ไม่รู้ทุน */
+  unknown: string[];
+};
+const COST_INT4 = 2_147_483_647;
+/**
+ * ทุนของการจองหนึ่งรายการ (บริสุทธิ์ · ⚖️ Q14 เฉพาะ kind SEAT) · ปัดต่อหน่วยแล้วคูณจำนวน
+ * 🔴 ไม่รู้ทุน ⇒ ไม่มีคีย์ใน costByItemRef และอยู่ใน unknown — ห้ามเป็น 0 (0 = ผู้ให้บริการไม่คิดเงินจริง) · ยังขายได้ (ok:true)
+ * 🔴 ฐาน % = supplierRetailBaseOf(priceTrace) ห้ามใช้ unitMinor (ถูกกฎราคา/โปร/แก้มือ/ที่นั่งฟรีเขียนทับ)
+ * costByItemRef = สตางค์บาทเท่านั้น (ป้อน lines[].costSatang) · สกุลอื่น ⇒ ว่าง ทุนอยู่ใน supplier.costs พร้อมสกุล
+ */
+export function supplierBookingCostsOf(
+  sale: SupplierSaleCosts,
+  q: { optionId: string | null; travelDate: string; currency: string; lines: readonly SupplierCostLineIn[] },
+): { ok: true; supplier: SupplierBookingCosts; costByItemRef: Record<string, number> } | { ok: false; code: "COST_OVERFLOW" } {
+  const costs: SupplierBookingCosts["costs"] = [];
+  const unknown: string[] = [];
+  const costByItemRef: Record<string, number> = {};
+  let total = 0;
+  for (const l of q.lines) {
+    if (l.kind !== "SEAT") continue;
+    const base = supplierRetailBaseOf(l.priceTrace);
+    const hit = resolveSupplierCost(sale.rows, { optionId: q.optionId, paxTypeId: l.paxTypeId, travelDate: q.travelDate, retailUnitMinor: base, currency: q.currency });
+    const row = hit ? sale.rows.find((r) => r.id === hit.rowId) : undefined;
+    if (!hit || !row || hit.costUnitMinor < 0 || !Number.isSafeInteger(l.qty) || l.qty < 0) {
+      unknown.push(l.itemRef);
+      continue;
+    }
+    const amount = hit.costUnitMinor * l.qty;
+    total += amount;
+    if (amount > COST_INT4 || total > COST_INT4) return { ok: false, code: "COST_OVERFLOW" };
+    if (q.currency === "THB") costByItemRef[l.itemRef] = amount;
+    costs.push({
+      itemRef: l.itemRef,
+      qty: l.qty,
+      rowId: hit.rowId,
+      mode: hit.mode,
+      valueMinor: row.valueMinor,
+      pctToShopBp: row.pctToShopBp,
+      baseRetailUnitMinor: base,
+      costUnitMinor: hit.costUnitMinor,
+      currency: q.currency,
+      travelDate: q.travelDate,
+      costsKey: sale.costsKey,
+    });
+  }
+  const costStatus = costs.length === 0 ? "MISSING" : unknown.length ? "PARTIAL" : "COMPLETE";
+  const { supplierId, payeeType, sellerRole, vatRegistered, costsKey } = sale;
+  return { ok: true, supplier: { v: 1, supplierId, payeeType, sellerRole, vatRegistered, costsKey, costStatus, costs, unknown }, costByItemRef };
+}
+// ◂ TRIPS S1.2a1
 
 // ═══════════════ สิทธิ์ (สำเนา trips/report-core costAccessOf ทุกบิต · N9 แคบ — trips.* ไม่นับ) ═══════════════
 export function supplierCostAccessOf(m: { role: string; unitAccess: string[]; permissions: Record<string, unknown> } | null, unitId: string): { view: boolean; edit: boolean } {

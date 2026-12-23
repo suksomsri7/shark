@@ -103,6 +103,31 @@ type InputIn = {
   agency: { agentAccountId: string; agentTierId: string | null } | null;
 };
 
+// TRIPS S1.2a1 ▸ ก้อนทุนผู้ให้บริการ — รูปเดียวกับ SupplierBookingCosts ของ supplier/costs-core (สำเนาชนิด: ไฟล์นี้ห้าม import supplier) ◂
+export type SnapshotSupplierCosts = {
+  v: 1;
+  supplierId: string;
+  payeeType: string;
+  sellerRole: string;
+  vatRegistered: boolean | null;
+  costsKey: string;
+  costStatus: "COMPLETE" | "PARTIAL" | "MISSING";
+  costs: {
+    itemRef: string;
+    qty: number;
+    rowId: string;
+    mode: "NET" | "PCT_OF_RETAIL";
+    valueMinor: number | null;
+    pctToShopBp: number | null;
+    baseRetailUnitMinor: number | null;
+    costUnitMinor: number;
+    currency: string;
+    travelDate: string;
+    costsKey: string;
+  }[];
+  unknown: string[];
+};
+
 export type TripsBookingSnapshot = {
   v: 1;
   productKind: "TRIP";
@@ -112,7 +137,7 @@ export type TripsBookingSnapshot = {
   currency: string;
   fx: PricedIn["fx"];
   travel: { localDate: string; startsAt: string; tz: string };
-  lines: (Omit<ItemIn, "paxTypeCode"> & { paxTypeCode?: string })[];
+  lines: (Omit<ItemIn, "paxTypeCode"> & { paxTypeCode?: string; /** S1.2a1: ทุนผู้ให้บริการของทั้งบรรทัด · ไม่มีคีย์ = ไม่รู้ทุน (ห้ามอ่านเป็น 0) · 🔴 สิทธิ์ trips.cost.view */ costSatang?: number })[];
   totals: PricedIn["totals"];
   commission: CommissionIn | null;
   cancelLadder: Step2[];
@@ -132,6 +157,8 @@ export type TripsBookingSnapshot = {
   // TRIPS T0.6 ▸ ช่องเพิ่ม v1 (ใบสั่ง T0.6 §11 ข้อ 1 · มติ §16 ข้อ 2): โค้ดส่วนลด/แต้มที่ให้จริง — ยอดตัดสิทธิ์ของการจอง ◂
   promo?: null | { ruleId: string; discountSatang: number };
   providers?: { key: string; ref: string; discountSatang: number }[];
+  /** S1.2a1: มีเฉพาะการจองสินค้าผู้ให้บริการ (มีเสมอแม้ไม่รู้ทุน — เป็นป้ายว่าการจองนี้มีคำขอ) · 🔴 สิทธิ์ trips.cost.view */
+  supplier?: SnapshotSupplierCosts;
 };
 export type SnapshotFlags = Partial<TripsBookingSnapshot["flags"]>;
 
@@ -209,6 +236,15 @@ export function toTripsSnapshot(args: { input: InputIn; priced: PricedIn; policy
   };
   if (!Number.isInteger(snap.tax.vatRateBp)) throw new SnapshotKeyMissing("trips.tax.vatRate");
   return json(snap);
+}
+
+// TRIPS S1.2a1 ▸ ต่อก้อนทุนเข้า snapshot (บริสุทธิ์ · คืนก้อนใหม่ ไม่แก้อินพุต) — บรรทัดที่ไม่อยู่ใน costByItemRef ไม่มีคีย์ costSatang (ไม่รู้ ≠ 0) ◂
+export function attachSupplierCosts(snap: TripsBookingSnapshot, supplier: SnapshotSupplierCosts, costByItemRef: Readonly<Record<string, number>>): TripsBookingSnapshot {
+  return json({
+    ...snap,
+    lines: snap.lines.map((l) => (Object.prototype.hasOwnProperty.call(costByItemRef, l.itemRef) && intOk(costByItemRef[l.itemRef]) ? { ...l, costSatang: costByItemRef[l.itemRef] } : l)),
+    supplier,
+  });
 }
 
 // ═══════════════ คำนวณย้อนหลังจาก snapshot อย่างเดียว ═══════════════

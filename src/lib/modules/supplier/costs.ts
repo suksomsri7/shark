@@ -29,6 +29,7 @@ import {
   type SupplierCostMode,
   type SupplierCostRowDTO,
   type SupplierCostsView,
+  type SupplierSaleCosts,
 } from "./costs-core";
 
 type Tx = Prisma.TransactionClient;
@@ -70,7 +71,8 @@ async function gate(ctx: unknown, input: unknown, level: "view" | "edit"): Promi
 // ═══════════════ อ่านแถว ═══════════════
 type DbCost = { id: string; optionId: string | null; paxTypeId: string | null; mode: string; valueMinor: number | null; valueBp: number | null; currency: string; travelFrom: string | null; travelTo: string | null };
 type Q = Pick<Tx, "$queryRaw">;
-async function costRowsOf(db: Q, g: Gate, productId: string, supplierId: string): Promise<DbCost[]> {
+type Scope = Pick<Gate, "tenantId" | "unitId">;
+async function costRowsOf(db: Q, g: Scope, productId: string, supplierId: string): Promise<DbCost[]> {
   const rows = await db.$queryRaw<DbCost[]>`
     SELECT id, "optionId", "paxTypeId", mode, "valueMinor", "valueBp", currency,
       to_char("travelFrom", 'YYYY-MM-DD') AS "travelFrom", to_char("travelTo", 'YYYY-MM-DD') AS "travelTo"
@@ -164,6 +166,24 @@ export async function getSupplierCosts(ctx: Ctx, input: unknown, opts?: Opts): R
     examples,
   };
 }
+
+// TRIPS S1.2a1 ▸ ตัวอ่านทุนตอนขาย (ใบ ledger/trips-briefs/S1.2-current.md §2.4) ◂
+/**
+ * 🔴 ภายในเท่านั้น — ไม่มีด่านสิทธิ์ (ผู้ขาย/ลูกค้าที่กดจองไม่มีสิทธิ์ต้นทุน แต่ระบบต้องจดทุน) · ห้ามเรียกจาก src/app · src/components · src/lib/actions · ห้ามส่งผลถึงจอ/audit/log
+ * รับ client หรือ tx ของผู้เรียก (อ่านอย่างเดียว ไม่ล็อก) · null = ไม่ใช่สินค้าผู้ให้บริการ/ร้านอื่น/หน่วยอื่น/ไม่พบผู้ให้บริการ — ผู้เรียกที่รู้ว่าเป็น SUPPLIER ต้องถือว่าขายไม่ได้
+ * ไม่คืนชื่อ/ช่องติดต่อ/valueBp · status ให้ผู้เรียกปฏิเสธผู้ให้บริการที่เก็บแล้ว
+ */
+export async function supplierCostRowsForSale(db: Q, ref: { tenantId: string; unitId: string; productId: string }): Promise<SupplierSaleCosts | null> {
+  const head = await db.$queryRaw<Omit<SupplierSaleCosts, "costsKey" | "rows">[]>`
+    SELECT s.id AS "supplierId", s."payeeType", s."sellerRole", s."vatRegistered", s.status
+    FROM "TripProduct" p JOIN "TripSupplier" s ON s.id = p."supplierId" AND s."tenantId" = p."tenantId"
+    WHERE p.id = ${ref.productId} AND p."tenantId" = ${ref.tenantId} AND p."unitId" = ${ref.unitId} AND p."sourceKind" = 'SUPPLIER'`;
+  const h = head[0];
+  if (!h) return null;
+  const rows = await costRowsOf(db, ref, ref.productId, h.supplierId);
+  return { supplierId: h.supplierId, payeeType: h.payeeType, sellerRole: h.sellerRole, vatRegistered: h.vatRegistered, status: h.status, costsKey: keyOf(h.supplierId, rows), rows: rows.map(dtoOf) };
+}
+// ◂ TRIPS S1.2a1
 
 // ═══════════════ ธุรกรรม ═══════════════
 const errCodes = (e: unknown): string => {

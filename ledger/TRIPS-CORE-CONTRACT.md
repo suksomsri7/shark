@@ -654,7 +654,7 @@ type TripsBookingSnapshot = {
     itemRef: string; kind: string; label: string; paxTypeCode?: string; qty: number;
     unitMinor: number; amountMinor: number; amountSatang: number; vatSatang: number;   // (แก้รอบ 2 · m-15) VAT ปันต่อบรรทัด (รายงาน) · ยอด VAT ของเอกสาร = ต่อเอกสาร (§M M-e)
     agentDiscountSatang: number;                // Q12/A24 ส่วนลดจากคอมฯ ของเอเจนซี่
-    costSatang?: number;                        // S1.1 ภายหลัง · ไม่บังคับในรุ่นแรก
+    costSatang?: number;                        // (แก้ S1.2) ทุนผู้ให้บริการของทั้งบรรทัด (สตางค์บาท) · ไม่มีคีย์ = ไม่รู้ทุน ห้ามอ่านเป็น 0 · เห็นได้เฉพาะ trips.cost.view
     commissionable: boolean; discountable: boolean; passThrough: boolean; taxKind: "VAT7" | "EXEMPT" | "NONE";
     priceSource: "RETAIL" | "SEASON" | "DEPARTURE" | "RULE" | "TIER" | "CONTRACT" | "PROMO" | "MANUAL";
     priceTrace: { step: string; refId?: string; amountMinor: number }[];
@@ -682,6 +682,13 @@ type TripsBookingSnapshot = {
   deckPlanVersionId: string | null;
   flags: { marketingEligible: boolean; messageMode: string; contactRoute: string; hidePriceOnVoucher: boolean };
   warnings: string[];                            // รหัส WARN ที่ร้าน/ผู้ขายเห็นตอนจอง
+  supplier?: {                                   // (เพิ่ม S1.2) เฉพาะการจองสินค้าผู้ให้บริการ — มีเสมอแม้ไม่รู้ทุน (= ป้ายว่าการจองนี้มีคำขอ) · เห็นได้เฉพาะ trips.cost.view
+    v: 1; supplierId: string; payeeType: string; sellerRole: string; vatRegistered: boolean | null; costsKey: string;
+    costStatus: "COMPLETE" | "PARTIAL" | "MISSING";
+    costs: { itemRef: string; qty: number; rowId: string; mode: "NET" | "PCT_OF_RETAIL"; valueMinor: number | null; pctToShopBp: number | null;
+             baseRetailUnitMinor: number | null; costUnitMinor: number; currency: string; travelDate: string; costsKey: string }[];   // ค่าครบในก้อน (rowId ย้อนหาไม่ได้)
+    unknown: string[];                           // itemRef ของที่นั่งที่ไม่รู้ทุน
+  };
 };
 ```
 - ทะเบียนห้าม snapshot kind เดียวอ้างคีย์ข้ามโดเมน (`registry.ts:151`) ⇒ ลงทะเบียน 3 kind: `"trips.booking"` (defs/trips) · `"agency.booking"` (defs/agency) · `"ticket.order"` (defs/ticket) แล้วห่อรวมตามรูปข้างบน (L-31)
@@ -724,9 +731,10 @@ type TripsBookingSnapshot = {
 - ตั๋ว: enum `TicketOrderStatus` เดิมคงไว้ · ถือ/หมดอายุอยู่ที่ «TicketHold»
 
 ### G.2 คำขอไปผู้ให้บริการ (`TripSupplierRequest.status` · S1.2)
-`DRAFT → SENT → (VIEWED) → CONFIRMED | DECLINED | EXPIRED` · `SENT/VIEWED → CANCELLED` · `EXPIRED → SENT` (ส่งใหม่ — ต้อง CAS ต่ออายุ hold ได้ก่อน ไม่งั้นส่งใหม่ไม่ได้)
+(แก้ S1.2 · 23 ธ.ค. 2569 · มติผู้คุมท้ายใบ `trips-briefs/S1.2-current.md`) `DRAFT → SENT → (VIEWED) → CONFIRMED | DECLINED | EXPIRED` (ตอบ/หมดเวลาได้จาก DRAFT ด้วย) · `DRAFT/SENT/VIEWED/EXPIRED → CANCELLED` · **`CONFIRMED → CANCELLED`** (การจองหลุดหลังผู้ให้บริการยืนยัน: ไม่จ่ายในเวลา · ยกเลิก — SYSTEM เท่านั้น · ตั้ง `cancelNotice PENDING` เพื่อแจ้งผู้ให้บริการปล่อยที่) · `EXPIRED → CONFIRMED | DECLINED` (ร้านบันทึกแทนพร้อมหลักฐาน ขณะที่ถือยังอยู่) · **`EXPIRED → DRAFT`** (ส่งรอบใหม่ `round+1` ไม่เกิน 5 รอบ แล้วเดิน DRAFT → SENT ตามเดิม — ต้อง CAS ต่ออายุ hold ได้ก่อน ไม่งั้นส่งใหม่ไม่ได้)
+- ผังเต็ม 20 คู่ × ผู้กระทำ = `SUPPLIER_REQUEST_TRANSITIONS` («supplier/requests-core.ts») · 1 การจอง = 1 แถว (คีย์ `sr:<bookingId>`) · `version` ขยับเฉพาะเส้นที่เปลี่ยนสิทธิ์ตอบ (ตอบ · หมดเวลา · ปิด · รอบใหม่ · ออกลิงก์ใหม่) — ส่งแล้ว/เปิดอ่าน/ผลอีเมลไม่ขยับ
 - ผู้กระทำ: SYSTEM ส่ง · ผู้ให้บริการกดผ่านลิงก์ token «/sp/[token]» (ไม่ล็อกอิน) หรือ PEER (S1.5 · ต้องมี `TripSupplierPeerLink ACTIVE` และสินค้าอยู่ใน `productIds`) · STAFF บันทึกแทนพร้อมหลักฐาน
-- `CONFIRMED` ⇒ การจอง `PENDING → HOLD/CONFIRMED` + `TripSupplierPayable(ACCRUED)` · `DECLINED` ⇒ ปล่อยที่ (D.1 ข้อ 4) + คืนเงินถ้ามี · `EXPIRED` (respondBy) ⇒ «trips.supplier.autoCancelOnTimeout» จริง = เหมือน DECLINED · เท็จ = เข้าคิวร้าน (hold ยังอยู่จนหมด `shopDecisionHours` — D.4 ข้อ 3)
+- `CONFIRMED` ⇒ การจอง `PENDING → HOLD/CONFIRMED` (`TripSupplierPayable(ACCRUED)` = S1.3 · §H.7) · `DECLINED` ⇒ ปล่อยที่ (D.1 ข้อ 4) + คืนเงินถ้ามี · `EXPIRED` (respondBy) ⇒ «trips.supplier.autoCancelOnTimeout» จริง = เหมือน DECLINED · เท็จ = เข้าคิวร้าน (hold ยังอยู่จนหมด `shopDecisionHours` — D.4 ข้อ 3)
 
 ### G.3 คำขอคืนเงิน (`TripRefundRequest.status` · T0.7 · ภาพ 15) — (แก้รอบ 2 · มติ 7 · ผลตรวจ M-12)
 `REQUESTED → QUOTED` (คำนวณจาก snapshot ทันที) `→ APPROVED | REJECTED | WITHDRAWN` · `APPROVED → EXECUTING → DONE | FAILED` · `FAILED → EXECUTING` (คีย์เดิม)
@@ -850,7 +858,7 @@ type TripsBookingSnapshot = {
 - กะ POS (m-13): บิลบนเรือขายที่เครื่อง POS ตามกะปกติ · ปิดบิล folio ล้ม `SHIFT_REQUIRED` = คืนข้อผิดพลาดให้พนักงานเปิดกะ (แบบโรงแรม) ไม่มีคิวลองซ้ำอัตโนมัติ
 
 ### H.7 ผู้ให้บริการ (S1.3 · ร้านเป็นเอเจนซี่เอง G1)
-- ยืนยันการจองสินค้า `sourceKind SUPPLIER` → `TripSupplierPayable(ACCRUED)` (ไม่มี JV) · ต้นทุนจาก `TripSupplierCost` จดใน snapshot `lines[].costSatang?` (**ไม่บังคับในรุ่นแรก** · m-15)
+- (แก้ S1.2 · มติ Q6) S1.2 **ไม่สร้างเจ้าหนี้** — S1.3 สร้าง `TripSupplierPayable(ACCRUED)` (ไม่มี JV) จากคำขอ `CONFIRMED` + ก้อนทุนใน snapshot · ต้นทุนจาก `TripSupplierCost` จดตอนสร้างการจองใน `snapshot.supplier` + `lines[].costSatang?` — ไม่รู้ทุน = ไม่มีคีย์ (ห้ามเป็น 0) · ยังขายได้ (m-15)
 - ปิดทริปหรือรับใบแจ้งหนี้ของผู้ให้บริการ (อันที่มาก่อน) → «postSupplierBill» · จ่าย → «paySupplier» · จ่ายล่วงหน้าตามเงื่อนไขผู้ให้บริการ = 1130 แล้วตัด
 - ลูกค้ายกเลิก → `TripSupplierPayable VOID` หรือค่าปรับของผู้ให้บริการ (จดใน snapshot) · กำไรต่อการจอง = (G − V) − ต้นทุนก่อน VAT − C
 
@@ -959,7 +967,7 @@ payCommissionRun(actor, ctx, { runId, paidAt, perAgent: {agentAccountId, finance
 | `agency.requestsExpire` | 5 | คำขอเอเจนซี่หมดอายุ → ปล่อยที่ | A1.4 |
 | `agency.statements` | daily | สร้าง/ออกใบแจ้งยอดตามรอบ · ค้างชำระ | A1.6 |
 | `agency.licenceReminders` | daily | เตือนใบอนุญาตหมดอายุ (ถ้าเปิด · ไม่บล็อก) | A1.2 |
-| `supplier.requestTimeouts` | 5 | SENT เลย `respondBy` → EXPIRED | S1.2 |
+| `supplier.requestTimeouts` | 5 | DRAFT/SENT/VIEWED เลย `respondBy` → EXPIRED เฉพาะที่ hold ยัง ACTIVE และยังไม่หมดอายุ (มีช่วงให้ร้านตัดสิน) · ธุรกรรมละแถว (แก้ S1.2 · M4) | S1.2 a3 |
 
 - (แก้รอบ 2 · M-9) งานข้ามร้านทุกตัวอยู่ในไฟล์ "ทางเข้าข้ามร้าน" ไฟล์เดียวต่อโมดูล (§A.4): `trips/jobs.ts` · `ticket/jobs.ts` · `agency/jobs.ts` · `supplier/public.ts` · ส่วนอื่นใช้ `tenantDb`
 - เพิ่ม: `trips.postingRetry` (5 นาที · ส่งเอกสารเงิน `UNPOSTED` ซ้ำด้วยคีย์เดิม · T0.7) · `ticket.reconcileSessions` (ครั้งเดียวหลังดีพลอย K1.1 · รันซ้ำได้ · §B.3)
@@ -984,6 +992,7 @@ payCommissionRun(actor, ctx, { runId, paidAt, perAgent: {agentAccountId, finance
 
 **J.3.2 กติกา token** (เดิม + m-8)
 - token ในลิงก์ = สุ่ม ≥ 128 บิต · ฐานเก็บแฮช · ลิงก์ที่หมดอายุใช้ `signLink` ซ้อน · ค้นด้วย token ผูก tenant ของ `[shop]` เสมอ
+- token คำขอผู้ให้บริการ «/sp/[token]» = HMAC ของ (ร้าน · คำขอ · `tokenSeq`) กุญแจติดป้ายจาก `SESSION_SECRET` (ไม่ใช่สุ่ม — ส่งซ้ำได้ลิงก์เดิมโดยไม่เก็บ token ดิบ) · ฐานเก็บ sha256 · ออกลิงก์ใหม่ = `tokenSeq+1` ลิงก์เก่าใช้ไม่ได้ทันที · รอบใหม่ใช้ลิงก์เดิม (S1.2 · NQ6)
 - token เชิญเอเจนซี่ของร้าน = HMAC ของ (ร้าน · บัญชี · เวลาหมด) แบบ T0.6 (ไม่ใช่สุ่ม) (A1.2a §4 §5.8)
 - แก้/ยกเลิก/ดูเอกสาร = OTP เบอร์ (`CustomerOtp`) หรือ LINE userId ที่ผูกการจอง · ยืนยันแล้วอยู่ได้ «trips.public.otpValidMinutes»
 - **namespace กันซ้ำของสาธารณะ = token ตะกร้า/session ของหน้าจอง** (`pub:<basketTokenHash>:<key>` — ไม่ใช่แฮช IP+UA) เพื่อให้ลองซ้ำหลังเปลี่ยนเครือข่ายได้ผลเดิม (m-8) · `clientKey` (IP+UA) ใช้กับ rate limit เท่านั้น

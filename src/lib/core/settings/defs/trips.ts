@@ -682,6 +682,7 @@ const DEFS: SettingDef[] = [
   row({ key: "trips.supplier.respondHours", type: "int", labelTh: "ผู้ให้บริการต้องตอบภายใน (ชั่วโมง)", chain: U_P, schema: INT(1, 720), d: all(24) }),
   row({ key: "trips.supplier.shopDecisionHours", type: "int", labelTh: "ร้านตัดสินต่อหลังหมดเวลา (ชั่วโมง)", chain: U_P, schema: INT(1, 720), d: all(12) }),
   row({ key: "trips.supplier.autoCancelOnTimeout", type: "bool", labelTh: "หมดเวลาแล้วยกเลิกเอง", chain: U_P, schema: BOOL, d: all(false) }),
+  row({ key: "trips.supplier.payHours", type: "int", labelTh: "ลูกค้าต้องจ่ายหลังผู้ให้บริการยืนยันภายใน (ชั่วโมง)", helpTh: "นับจากเวลาที่ผู้ให้บริการยืนยัน · ไม่เกินเวลาออกเดินทาง · แก้แล้วมีผลกับคำขอใหม่เท่านั้น", chain: U_P, schema: INT(1, 168), d: all(24) }), // TRIPS S1.2a1 (Q2) ◂
   row({ key: "trips.cash.varianceApprovalSatang", type: "money", labelTh: "เงินสดขาด/เกินเกินยอดนี้ต้องอนุมัติก่อนลงบัญชี", chain: U, schema: SATANG, d: all(20_000) }),
 
   // ── TRIPS T1.10a ▸ นำเข้าจากไฟล์ Excel/CSV (ใบ T1.10 §5 · มติผู้คุม รอบ 2: maxRows 500) ──

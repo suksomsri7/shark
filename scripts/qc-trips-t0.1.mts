@@ -131,6 +131,8 @@ const EXPECT: Exp[] = [
   E("X17", "trips.ops.autoCloseHoursAfterEnd", "int", [U, P], true), E("X18", "trips.ops.offlineCheckin", "bool", [U, P]), E("X19", "trips.ops.noShowFixHours", "int", [U]),
   E("X20", "trips.pdpa.viewLogDays", "days", [U]), E("X21", "trips.pdpa.maskOnScreen", "bool", [U]), E("X22", "trips.pdpa.abandonedRetentionDays", "days", [U]),
   E("X23", "trips.supplier.respondHours", "int", [U, P]), E("X23", "trips.supplier.shopDecisionHours", "int", [U, P]), E("X23", "trips.supplier.autoCancelOnTimeout", "bool", [U, P]),
+  // ORACLE-EDIT S1.2 a1 R-1 R-2 F-2 (อนุมัติ · มติผู้คุมท้ายใบ S1.2-current): เวลาจ่ายหลังผู้ให้บริการยืนยัน — ตรง ledger/TRIPS-DEFAULTS.md แถว X23 (int 1–168 · ชั้น SHOP · PRODUCT)
+  E("X23", "trips.supplier.payHours", "int", [U, P]),
   E("X28", "trips.cash.varianceApprovalSatang", "money", [U]),
   // ORACLE-EDIT R-1 R-2 (มติ R15 · W1.2 §3.3): คีย์ใหม่ของหน้าจองสาธารณะ — ตรง ledger/TRIPS-DEFAULTS.md แถว X29 X30 (ชั้น SHOP = UNIT)
   E("X29", "trips.public.bookingEnabled", "bool", [U]), E("X30", "trips.public.shopContact", "table", [U]),
@@ -237,6 +239,7 @@ const DEF: Record<string, { v: [unknown, unknown, unknown]; at?: unknown }> = {
   "trips.supplier.respondHours": { v: [24, 24, 24] },
   "trips.supplier.shopDecisionHours": { v: [12, 12, 12] },
   "trips.supplier.autoCancelOnTimeout": { v: [false, false, false] },
+  "trips.supplier.payHours": { v: [24, 24, 24] }, // ORACLE-EDIT S1.2 a1 (ใบ S1.2 §4.3 · ⚖️ Q2): ค่าเริ่ม 24 ทุกแม่แบบ
   "trips.cash.varianceApprovalSatang": { v: [20_000, 20_000, 20_000] },
 };
 const SNAP_TRIPS = [

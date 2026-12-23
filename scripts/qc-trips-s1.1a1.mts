@@ -475,7 +475,7 @@ try {
     const ix = (await ixOf("TripSupplierCost")).find((x) => x.name === "TripSupplierCost_dims_key"); ok(ix?.uniq && ix.nnd, `dims_key ${fmt(ix)}`);
     for (const [t, n] of [["TripSupplier", "TripSupplier_payeeType_check"], ["TripSupplier", "TripSupplier_status_check"], ["TripSupplier", "TripSupplier_defaultChannel_check"], ["TripSupplierCost", "TripSupplierCost_value_check"]]) ok(await conDef(t, n), `หาย ${n}`);
     ok((await ixOf("TripSupplier")).some((x) => x.name === "TripSupplier_tenantId_code_key" && x.uniq), "code key");
-    eq((await cols("TripSupplierRequest", true)).length, 18, "คอลัมน์ Request"); eq((await cols("TripSupplierPayable", true)).length, 14, "คอลัมน์ Payable");
+    eq((await cols("TripSupplierRequest", true)).length, 32, "คอลัมน์ Request"); /* ORACLE-EDIT S1.2 a1 (อนุมัติ · M12 ผู้ตรวจใบ · migration trips_s12_supplier_request): 18 → 32 */ eq((await cols("TripSupplierPayable", true)).length, 14, "คอลัมน์ Payable");
   });
   groupLine("M");
 
