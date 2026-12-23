@@ -42,11 +42,11 @@ export async function homeRow(c: At): Promise<MasterRow | null> {
 export const isOwnRow = async (c: At, row: MasterRow): Promise<boolean> => !!row.linkedUserId && row.linkedUserId === (await hrOpViewer(c.actor)).userId;
 export const selfRefusal = (): ApiError => hrForbidden(LIFE_TEXT.self, "Nobody can do this to their own employee record. Another manager must do it.");
 
-/** `hr.target` ของพนักงานรายคน · `notSelf` = งานที่บริการห้ามทำกับตัวเอง ("notOwner" = เว้นเจ้าของร้าน) · `rights` = กติกาสิทธิ์เพิ่ม (โยน = คนนี้ทำไม่ได้ ข้อเสนอคงอยู่ให้ผู้มีสิทธิ์กด) */
+/** `hr.target` ของพนักงานรายคน · `notSelf` = งานที่บริการห้ามทำกับตัวเอง ("notOwner" = เว้นเจ้าของร้านที่กดเอง — คีย์ไม่ใช่เจ้าตัว) · `rights` = กติกาสิทธิ์เพิ่ม (โยน = คนนี้ทำไม่ได้ ข้อเสนอคงอยู่ให้ผู้มีสิทธิ์กด) */
 export const employeeTarget = (o: { notSelf?: boolean | "notOwner"; rights?: (c: HrTargetCtx, row: MasterRow) => Promise<void> } = {}) => async (c: HrTargetCtx): Promise<HrTarget> => {
   const row = await homeRow(c);
   if (!row) return { ok: false };
-  if (o.notSelf && !(o.notSelf === "notOwner" && (await hrOpViewer(c.actor)).role === "OWNER") && (await isOwnRow(c, row))) throw selfRefusal();
+  if (o.notSelf && !(o.notSelf === "notOwner" && c.actor.kind !== "apikey" && (await hrOpViewer(c.actor)).role === "OWNER") && (await isOwnRow(c, row))) throw selfRefusal();
   await o.rights?.(c, row);
   return { ok: true, label: personTh(row) };
 };

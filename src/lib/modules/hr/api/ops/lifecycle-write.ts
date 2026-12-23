@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { ApiActor } from "@/lib/api/actor";
 import { formatThaiDateFull, formatThaiDateTimeFull } from "@/lib/ui/date";
 import { hrOpViewer } from "../actor";
-import { assertDone, employeeBasis, employeeTarget, homeRow, offboardPlan, type MasterRow, type OffboardPlan } from "../employee-target";
+import { assertDone, employeeBasis, employeeTarget, homeRow, isOwnRow, offboardPlan, selfRefusal, type MasterRow, type OffboardPlan } from "../employee-target";
 import { hrConfirmFirst, hrForbidden, hrNotFound, hrStateConflict, hrUnprocessable } from "../http-errors";
 import { defineHrOp, HR_DAY, line, textLine, typed, type HrApiOp, type HrCardLine } from "../op";
 import { ctxOf } from "../read-scope";
@@ -139,6 +139,8 @@ const confirmProbation = defineHrOp({
   input: z.object({}).strict(),
   auditTarget: auditEmployee,
   async handler({ actor, params }) {
+    const own = actor.kind === "apikey" ? await homeRow({ actor, ctx: ctxOf(actor), params }) : null; // คีย์ของเจ้าของร้านไม่ใช่เจ้าตัวที่กดเอง (HRAPI-INT-3)
+    if (own && (await isOwnRow({ actor, ctx: ctxOf(actor), params }, own))) throw selfRefusal();
     const r = await confirmProbationAs(ctxOf(actor), await hrOpViewer(actor), { employeeId: params.employeeId ?? "" });
     if (!r.ok && r.code === "NOT_PROBATION") throw hrStateConflict(LIFE_TEXT.notProbation);
     assertDone(r);

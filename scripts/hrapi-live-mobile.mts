@@ -60,6 +60,24 @@ const latest = (kind) => P.aiProposal.findFirst({ where: { tenantId: T, kind }, 
 const k1 = await mcp(keys["hr-payroll-manage"].rawKey, "key-payroll", log), k2 = await mcp(keys["hr-admin"].rawKey, "key-admin", log);
 let r;
 const ONLY = process.env.ONLY ?? "";
+if (ONLY === "tabs") { // HRAPI-INT-3: ป้ายระบบ + แท็บ เงิน / ลบ-ยกเลิก ตรงกับงานจริง
+  await P.aiProposal.updateMany({ where: { tenantId: T, status: "PENDING" }, data: { status: "EXPIRED" } }).catch(() => P.aiProposal.updateMany({ where: { tenantId: T, status: "PENDING" }, data: { expiresAt: new Date(0) } }));
+  const emp = E.employees; const made = [];
+  const add = async (m, tool, args, cls) => { const t0 = new Date(Date.now() - 1500); const r = await m.call(tool, args); const p = r.ok ? await P.aiProposal.findFirst({ where: { tenantId: T, createdAt: { gte: t0 } }, orderBy: { createdAt: "desc" } }) : null; ck(`เสนอ ${tool}`, !!p, r.text.slice(0, 200)); if (p) made.push({ kind: p.kind, head: p.summary.split(" · ")[0], cls, id: p.id }); };
+  await add(k1, "hr_salary_profiles_update", { employeeId: emp.prae, baseSalarySatang: 2_510_000 }, "money"); await add(k1, "hr_bank_files_create", { runId: E.paidRun.id, format: "CSV", presetId: "KTB_BUSINESS" }, "money"); await add(k1, "hr_filing_profile_update", { signerName: "สมศรี ใจงาม" }, "money"); await add(k1, "hr_pay_adjustments_create", { employeeId: emp.ton, period: "2027-03", kind: "BONUS", amountSatang: 70_000 }, "money");
+  await add(k2, "hr_ot_policy_update", { maxAheadDays: 45 }, "two"); await add(k2, "hr_employees_update", { employeeId: emp.jay, nickname: "เจย์" }, "plain"); await add(k2, "hr_holidays_create", { date: "2027-02-15", name: "ปิดร้าน" }, "two");
+  const a = await open("owner"); await a.id("sec-inbox-item").first().waitFor({ timeout: 30000 }); note((await a.page.evaluate(() => document.body.innerText)).slice(0, 1800)); await shot(a.page, "tabs-all", true);
+  const rows = async () => { const out = []; const it = a.id("sec-inbox-item"); for (let i = 0; i < await it.count(); i++) out.push(await it.nth(i).innerText()); return out; };
+  const all = await rows(); ck("ทุกงานขึ้นในกล่อง ป้ายงานบุคคล ไม่มีป้าย CRM", all.length >= made.length && all.every((x) => /งานบุคคล/.test(x) && !/CRM/.test(x)), all.map((x) => x.replace(/\n/g, " / ").slice(0, 90)).join(" || "));
+  const tabText = await a.id("sec-inbox-tabs").innerText(); note(`TABS ${tabText}`);
+  for (const [label, want] of [["เงิน", made.filter((m) => m.cls === "money")], ["ลบ", []]]) { const tab = a.id("sec-inbox-tabs").getByText(new RegExp(`^${label}`)).first(); if (!(await tab.count())) { ck(`แท็บ ${label}: ${want.length ? "มี" : "ไม่มีงานจึงไม่มีแท็บ"}`, want.length === 0, tabText); continue; } await tab.click(); await sleep(1200); const r = await rows(); await shot(a.page, `tabs-${label === "เงิน" ? "money" : "cancel"}`, true); ck(`แท็บ ${label}: ครบ ${want.length} งาน ไม่มีงานอื่น`, r.length === want.length && want.every((w) => r.some((x) => x.includes(w.head))), r.map((x) => x.replace(/\n/g, " / ").slice(0, 80)).join(" || ")); }
+  if (a.errors.length) ck("ไม่มี error", false, a.errors.join()); await a.ctx.close();
+  // เว็บ: ชุดเดียวกันจากเซิร์ฟเวอร์ตัวเดียว
+  const w = await (await import("./hrapi-live-lib.mts")).context("owner", { w: 1280, h: 900 }); const wp = await w.newPage(); await (await import("./hrapi-live-lib.mts")).openAi(wp); await shot(wp, "tabs-web-panel"); note((await wp.getByTestId("ai-scroll").innerText()).slice(0, 1500)); await w.close();
+  // อังกฤษ
+  const e = await open("owner"); await e.page.evaluate(() => Object.keys(localStorage)).then((k) => note(k)); await e.ctx.close();
+  await k1.close(); await k2.close(); srv.close(); await closeBrowser(); await finish("mobile-tabs"); process.exit(0);
+}
 if (ONLY === "long") { // การ์ดยาว: ต้องเลื่อนถึงท้ายก่อนปุ่มเปิด ทั้งใบอ่านและชั้นที่สอง
   r = await k1.call("hr_bank_files_create", { runId: E.paidRun.id, format: "CSV", presetId: "KTB_BUSINESS" }); ck("เสนอไฟล์โอน", r.ok, r.text); await run("owner", await latest("hr.bankFiles.create"), "bank-file-long", "สร้างไฟล์โอน", true);
   await k1.close(); await k2.close(); srv.close(); await closeBrowser(); await finish("mobile-long"); process.exit(0);
