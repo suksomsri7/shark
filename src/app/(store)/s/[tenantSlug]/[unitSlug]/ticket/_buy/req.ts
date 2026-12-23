@@ -5,7 +5,20 @@
 // Path ของคุกกี้ = path จาก platform (slug จริงจากฐาน) แต่ละช่วงเข้ารหัส % แบบเดียวกับ URL ที่เบราว์เซอร์ส่งจริง (§4.1)
 import { cookies, headers } from "next/headers";
 import { clientIpFromHeaders } from "@/lib/platform/client-ip";
-import { TICKET_COOKIES, TICKET_ORDER_KEEP, TICKET_ORDER_MAX_AGE_SEC, type TicketCookie } from "@/lib/platform/ticket-buy-core";
+import { TICKET_BUY_ERROR_CODES, TICKET_COOKIES, TICKET_ORDER_KEEP, TICKET_ORDER_MAX_AGE_SEC, TICKET_SLIP_ERROR_CODES, type TicketBuyErrorCode, type TicketCookie } from "@/lib/platform/ticket-buy-core";
+
+/** รหัสผลที่ยอมรับจาก URL (`err` `serr`) = 19 ตัวเดิม + 3 ตัวของสลิป (K1.3 b2b) */
+export const isTicketBuyErrorCode = (v: unknown): v is TicketBuyErrorCode => typeof v === "string" && ([...TICKET_BUY_ERROR_CODES, ...TICKET_SLIP_ERROR_CODES] as readonly string[]).includes(v);
+
+/** รหัสกลุ่มสลิปอธิบายสถานะของส่วนสลิปเท่านั้น ⇒ นอกส่วนนั้น (จ่ายแล้ว · หน้ายืนยัน) ไม่ขึ้นเป็นกล่องข้อผิด แม้ URL มีมา (b2b r1 m3) */
+export const isSlipErrorCode = (v: string): boolean => (TICKET_SLIP_ERROR_CODES as readonly string[]).includes(v);
+
+/**
+ * ลายเซ็นสถานะออเดอร์ — หน้าออเดอร์และตัวตรวจทุก 10 วิใช้ตัวเดียวกัน (K1.3 b2b B-2)
+ * 🔴 รวมสถานะ + เวลาของสลิปล่าสุด: ร้านปฏิเสธสลิปไม่เปลี่ยนสถานะออเดอร์/เวลาถือ/จำนวนตั๋ว ⇒ ไม่รวม = ลูกค้าไม่มีทางเห็น
+ */
+export const orderSig = (o: { status: string; holdExpiresAt: string | null; tickets: readonly unknown[]; slip: { status: string; at: string } | null }): string =>
+  [o.status, o.holdExpiresAt ?? "", o.tickets.length, o.slip?.status ?? "", o.slip?.at ?? ""].join("|");
 
 /** ช่วง path ที่เข้ารหัสแบบเดียวกับลิงก์ทุกตัวของหน้านี้ (encodeURIComponent ต่อช่วง) */
 export const encodePath = (path: string): string =>

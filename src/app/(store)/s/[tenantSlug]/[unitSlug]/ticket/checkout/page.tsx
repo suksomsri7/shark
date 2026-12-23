@@ -4,13 +4,12 @@
 // 🔴 อ่าน tk_hold ⇒ dynamic (no-store) · ยอดทุกตัวจาก VM ของบริการ (จอไม่คิดเลขเงิน) · ปุ่มยกเลิก/เลือกใหม่ = POST (releaseTicketAction)
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { loadTicketCheckout, loadTicketShop } from "@/lib/platform/ticket-buy";
-import { TICKET_BUY_ERROR_CODES } from "@/lib/platform/ticket-buy-core";
+import { loadTicketCheckout, loadTicketNames, loadTicketShop } from "@/lib/platform/ticket-buy";
 import { TbAutoSubmit, TbTimer } from "@/components/ticket-buy/TbClient";
 import { TbError, TbShell, TB_BTN, TB_CARD, TB_CTA } from "@/components/ticket-buy/TbShell";
-import { bahtFull, bahtShort, tbT, whenText, type TbT } from "@/components/ticket-buy/tb-i18n";
+import { bahtFull, bahtShort, nameIn, tbT, whenText, type TbT } from "@/components/ticket-buy/tb-i18n";
 import { confirmTicketAction, releaseTicketAction, syncCheckoutAction } from "../actions";
-import { buyInput, buyLocale, lastOrder, ticketBase } from "../_buy/req";
+import { buyInput, buyLocale, isSlipErrorCode, isTicketBuyErrorCode, lastOrder, ticketBase } from "../_buy/req";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -47,7 +46,7 @@ export default async function TicketCheckoutPage(props: Props) {
   const shell = { locale, shopName: shop.ok ? shop.shop.name : null, homeHref: `${base}?lang=${locale}`, langHrefs: { th: self("th"), en: self("en") }, title: t("checkout.title") };
   const carry = { lang: locale, ...(e ? { e } : {}) };
   const release = releaseTicketAction.bind(null, tenantSlug, unitSlug);
-  const qErr = (TICKET_BUY_ERROR_CODES as readonly string[]).includes(one(sp.err)) ? one(sp.err) : null;
+  const qErr = isTicketBuyErrorCode(one(sp.err)) && !isSlipErrorCode(one(sp.err)) ? one(sp.err) : null;
 
   // ── hold นี้เป็นออเดอร์แล้ว ⇒ ตั้งคุกกี้ผ่าน action แล้วไปหน้าออเดอร์ ──
   if (r.ok && "orderCode" in r) {
@@ -104,6 +103,7 @@ export default async function TicketCheckoutPage(props: Props) {
   }
 
   const vm = r.vm;
+  const names = nameIn(locale === "en" ? await loadTicketNames(input) : null);
   const phoneBad = qErr === "INVALID" && one(sp.f) === "phone";
   return (
     <TbShell {...shell}>
@@ -151,14 +151,14 @@ export default async function TicketCheckoutPage(props: Props) {
         </div>
         <aside className={`flex min-w-0 flex-col gap-3 lg:sticky lg:top-6 lg:self-start ${TB_CARD}`}>
           <h2 data-testid="tb-sum-event" className="break-words text-lg font-semibold">
-            {vm.eventName}
+            {names.event(vm.eventName)}
           </h2>
           <p className="text-sm text-[color:var(--color-ink-soft)]">{whenText(vm.session.startsAt, locale)}</p>
           <ul className="flex flex-col gap-2 border-t pt-3">
             {vm.lines.map((l, i) => (
               <li key={i} data-testid="tb-line" data-qty={l.qty} data-unit={l.unitSatang} className="flex items-baseline justify-between gap-3 text-base">
                 <span className="min-w-0 break-words text-[color:var(--color-ink-soft)]">
-                  {l.typeName} {l.qty} × {bahtShort(l.unitSatang)}
+                  {names.type(l.typeName)} {l.qty} × {bahtShort(l.unitSatang)}
                 </span>
               </li>
             ))}
