@@ -115,7 +115,7 @@ async function db(): Promise<void> {
     for (const [n, h, v] of [["ชื่อ_ลับ", "A", "B"], ["ok1", "Acc_No", "B"], ["ok2", "A", "x*y"], ["ok3", "A  B", "C"], ["ok4", 'a"b', "C"], ["ok5", "A", "#1"]]) {
       const c = await card("bankPresets.create", { ...PRE, name: n, columns: [...COLS, { field: "const", value: v, header: h }] });
       // ORACLE-EDIT (HRAPI-FINAL-FIX · L4): these characters stand on the card exactly as they are saved — nothing to refuse
-      if (![n, h, v].every((x) => c.includes(`«${x}»`))) refused.push(`${n}/${h}/${v}: ${c.slice(0, 220)}`);
+      if (![n, h, v].every((x) => c.includes(`«${x.replace("  ", "[␣×2]")}»`))) /* ORACLE-EDIT (HRAPI-INT-3 X3): two spaces are shown as such */ refused.push(`${n}/${h}/${v}: ${c.slice(0, 220)}`);
     }
     const oldId = await save("จากหน้าจอ", [["accountNo", "Acc_No"], ["amount", "Amt"], ["const:A#1", "K"]]);
     const f6 = await card("bankFiles.create", { runId: SA.dec, format: "CSV", presetId: oldId });
