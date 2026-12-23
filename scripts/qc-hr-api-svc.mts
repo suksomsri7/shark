@@ -228,8 +228,8 @@ const OPS: Op[] = [
   {
     id: "payRun", file: "payroll-actions.ts", action: "markPaidAction", keys: ["hr.payroll.pay", PAY], cases: [...RUN("NOT_APPROVED", true), c("owner", "A", "NOT_APPROVED", { id: "draft", x: "draft", audits: true })],
     setup: async (k) => ({ id: await (k.x === "draft" ? draft(k) : approved(k)) }),
-    act: (k) => M.pact.markPaidAction(fd({ systemId: k.ctx.systemId, runId: k.h.id })),
-    wrap: (k, v) => M.pg.payPayrollRunAs(k.ctx, v, { runId: k.h.id }),
+    act: (k) => M.pact.markPaidAction(fd({ systemId: k.ctx.systemId, runId: k.h.id, ackOtherTaxYear: "on" })), // ORACLE-EDIT (HOTFIX-1223): these runs are planned for another tax year than today — both doors need the acknowledgement
+    wrap: (k, v) => M.pg.payPayrollRunAs(k.ctx, v, { runId: k.h.id, acknowledgeOtherTaxYear: true }),
     runId: async (k) => k.h.id,
   },
   {
@@ -273,7 +273,7 @@ const EXTRA: [string, string][] = [
   ["X.v2Flow", `รอบรุ่น 2 คู่แฝด: สร้าง/ดึงใหม่/อนุมัติ/จ่าย/กลับ ผ่าน action V2 (${lineOf("payroll-actions.ts", "createPayrollRunV2Action")}…) = ตัวห่อ ทุกขั้นผลเดียวกัน แถวรอบ+รายการ+ประวัติเท่ากัน`],
   ["X.v2Gates", "รอบรุ่น 2: 5 ตัวห่อ × ผู้ดู 5 แบบ (ไม่เห็นเงินเดือน · จำกัดสาขา · ไม่มีคีย์ · คีย์ไม่เห็นเงินเดือน · recalculate ไม่มีคีย์ reverse/create) = ปฏิเสธ ไม่เขียนอะไร"],
   ["X.inboxKeyDrift", "decideAdjustmentAs (กล่องคำขอ) ใช้คีย์ approve ตอนไม่อนุมัติ — คนมีแต่ approve ไม่อนุมัติได้ แต่ action/ตัวห่อปฏิเสธ (บันทึกความต่างที่มีอยู่ ไม่ใช่ข้อกำหนด)"],
-  ["X.screenSsoTaxId", `ลักษณะที่มีอยู่ของหน้าจอ (${lineOf("payroll-actions.ts", "setSalaryProfileAction")} — รายงาน ไม่ใช่ข้อกำหนด): ไม่ติ๊กประกันสังคม + ฟอร์มไม่มีช่อง taxId ⇒ ssoEligible กลับเป็น true และ taxId ถูกล้าง (ตัวห่อไม่ทำตาม — X.salaryKeep)`],
+  ["X.screenSsoTaxId", `ลักษณะที่มีอยู่ของหน้าจอ (${lineOf("payroll-actions.ts", "setSalaryProfileAction")} ): ฟอร์มที่ไม่มีช่องประกันสังคมและ taxId ⇒ คงค่าที่เก็บไว้ เท่าตัวห่อ (เดิมกลับเป็นหักและล้างเลข — HOTFIX-1223)`],
   ...ROUND2,
   ["X.offboardLoanDrift", "ลักษณะที่มีอยู่ (รายงาน): ผู้จัดการสาขาที่ยืมตัวพนักงานมา — removeEmployeeAs ปฏิเสธ OTHER_BRANCH แต่ offboardEmployee (ปุ่มสิ้นสุดการจ้าง) ยอม"],
   ["Z.residue", "กวาดร้านชั่วคราวหมด"],
@@ -444,7 +444,7 @@ async function extras(): Promise<void> {
     const viaWrapper = await read();
     await inScope(W.who.owner!.cookie, () => settle(() => M.pact.setSalaryProfileAction(fd({ systemId: W.sys.W, employeeId: e, baseSalaryBaht: "20000", children: "0" })))); // = ฟอร์มจริงเมื่อไม่ติ๊ก
     const viaScreen = await read();
-    return [w.ok && viaWrapper === "false/555" && viaScreen === "true/null", `wrapper=${viaWrapper} screen=${viaScreen}`];
+    return [w.ok && viaWrapper === "false/555" && viaScreen === "false/555" /* ORACLE-EDIT (HOTFIX-1223 B1 B29): the recorded screen bug is fixed — a form without the two fields keeps them, like the wrapper */, `wrapper=${viaWrapper} screen=${viaScreen}`];
   });
   await guard("X.offboardLoanDrift", async () => {
     const L = W.emp.L.W, m = vOf(W.who.mgrA!), life = (await import("@/lib/modules/hr/lifecycle")) as Any;
