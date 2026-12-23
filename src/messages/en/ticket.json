@@ -380,7 +380,7 @@
     "needQty": "Choose at least one ticket",
     "okPaid": "{n, plural, one {# ticket} other {# tickets}} issued · {orderNo} · total {amount}",
     "okPaidNoMoney": "{n, plural, one {# ticket} other {# tickets}} issued · {orderNo}",
-    "okPaidSub": "Paid · tickets issued",
+    "okPaidSub": "Paid · tickets issued in the system · this page can't print them or send QR codes yet",
     "okReserved": "{n, plural, one {# ticket} other {# tickets}} reserved · {orderNo} · total {amount}",
     "okReservedNoMoney": "{n, plural, one {# ticket} other {# tickets}} reserved · {orderNo}",
     "okReservedSub": "Not paid · press \"Mark paid\" in the order list when the customer pays",
@@ -423,7 +423,19 @@
     "slipWaiting": "Slip waiting",
     "goSlip": "Check slip",
     "slipApplying": "Recording payment",
-    "seeSlip": "See slip status"
+    "seeSlip": "See slip status",
+    "online": "Online",
+    "onlineBuyer": "Online buyer",
+    "placed": "Ordered {when}",
+    "phone": "Phone {phone}",
+    "onlineNote": "Before you mark an online order paid",
+    "onlineNoteBody": "The customer pays the PromptPay account “{receiver}”, which may differ from the one set in the branch POS. Check in your bank app that the full amount arrived. Tickets are issued at once and the payment is recorded as PromptPay.",
+    "onlineNoteNone": "This unit has no PromptPay account set, so customers don't see a QR code. Make sure you have the full amount. Tickets are issued at once and the payment is recorded as PromptPay.",
+    "cancelOnline": "The customer may have paid already. Check your bank account before cancelling.",
+    "cancelSlipTitle": "A slip is waiting. Check it first.",
+    "cancelSlip": "The customer may have paid and will contact you. If you cancel now, they'll be told you have their slip and should contact the shop, and you'll need to refund them yourself.",
+    "cancelApplyingTitle": "The slip was approved and the payment is being recorded",
+    "cancelApplying": "Tickets will be issued shortly. If you cancel now, no tickets are issued and you'll need to refund the customer yourself."
   },
   "err": {
     "generic": {
@@ -842,8 +854,8 @@
       "forgetHint": "Use this on a shared device. You will no longer be able to open the QR code or tickets here. The order is not cancelled.",
       "forgetHintPaid": "Save a picture of your ticket QR codes first. You will no longer be able to open the tickets on this device. The order is not cancelled.",
       "viewLast": "View the latest order on this device",
-      "expiredTitle": "Payment time is over",
-      "expiredBody": "The tickets were released. If you already transferred money, please contact the shop.",
+      "expiredTitle": "Payment time is over. Please don't pay now.",
+      "expiredBody": "The order will be cancelled automatically if the shop hasn't received the money. If you've already paid, please contact the shop.",
       "paid": "Paid. Show a QR code at the entrance, one per person.",
       "ticketNo": "{type} · ticket {i}/{n}",
       "ticketStatus": {
@@ -924,6 +936,10 @@
       "SLIP_CONTACT_SHOP": "This picture wasn't accepted, for example because it was sent before. If you picked the wrong one, attach another. If this is your real payment, contact the shop.",
       "phone": "Enter a phone number with 9–15 digits",
       "goOrder": "Open the unpaid order"
+    },
+    "reach": {
+      "phone": "Call {phone}",
+      "line": "LINE {line}"
     }
   },
   "slips": {
@@ -1005,7 +1021,7 @@
       "DUPLICATE": "This reference is already used by another slip. It may be a duplicate.",
       "ORDER_CHANGED": "The order is now {status}. Read the warning, then press again.",
       "NOT_FOUND": "This slip is no longer here. The list has been updated.",
-      "STATE_CONFLICT": "This can't be marked done yet. Check the latest status first.",
+      "STATE_CONFLICT": "This can't be marked as handled yet. Check the latest status first.",
       "IMAGE": "Couldn't open the picture. Try again.",
       "UNKNOWN": "That didn't work. Try again.",
       "UNKNOWN_RESULT": "No reply received. The list is reloading. Check the status before pressing again."
@@ -1014,7 +1030,7 @@
     "unappliedSub": "Slip {amount} · {when}",
     "unappliedMore": "Showing the latest {shown, number} of {total, number}.",
     "pay": "Mark order paid",
-    "resolve": "Done",
+    "resolve": "Mark as handled",
     "unapplied": {
       "NOT_APPLIED": "Recording the payment. Usually under a minute. If it's still here after a refresh, tell your administrator.",
       "PAY_FAILED": "<b>Couldn't record the payment</b> · Mark the order paid before the seat hold ends.",

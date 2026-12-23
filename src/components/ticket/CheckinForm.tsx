@@ -16,7 +16,7 @@ import { useTranslations } from "next-intl";
 import { checkInAction } from "@/lib/modules/ticket/actions";
 import type { CheckInAsResult } from "@/lib/modules/ticket/service";
 import { ErrorNotice } from "./ErrorNotice";
-import { callSafe, dateTimeLabel, dayLabel, isFail, lastDayOf, ymdOf, type Fail, useCal } from "./fmt";
+import { callSafe, dateTimeLabel, dayLabel, isFail, lastDayOf, onlineBuyerDefault, ymdOf, type Fail, useCal } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, INPUT } from "./ui";
 
 type Res = CheckInAsResult | Fail;
@@ -199,7 +199,7 @@ function Result({ scan }: { scan: Scan }) {
             <Dots n={a.entries} max={a.maxEntries} />
           </>
         )}
-        {sub(`${a.typeName} · ${a.buyerName}`, true)}
+        {sub(`${a.typeName} · ${a.buyerName === onlineBuyerDefault ? t("orders.onlineBuyer") : a.buyerName}`, true)}
         {lastEntry
           ? sub(t("checkin.usedUp"))
           : a.validTo || multi

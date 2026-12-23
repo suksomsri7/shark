@@ -19,6 +19,7 @@ import {
   publicEventsOf,
   publicNamesOf,
   publicOrderOf,
+  publicShopContactOf,
   releasePublicHold,
   sellView,
   submitTicketSlip as submitSlipOfOrder,
@@ -90,6 +91,8 @@ export type TicketPayResult = Ok<{ amountSatang: number; qrSvgDataUrl: string; r
 export type TicketSlipSendResult = Ok<{ slip: PublicSlipView; existing?: true }> | TicketBuyFail;
 export type TicketSlipStateResult = Ok<{ enabled: boolean; canSubmit: boolean; remaining: number; slip: PublicSlipView | null }> | TicketBuyFail;
 export type TicketNamesResult = Ok<{ eventNameEn: string | null; types: { typeName: string; nameEn: string }[] }> | TicketBuyFail;
+/** K1.3 b2c ▸ ชื่อร้าน + เบอร์/LINE ของร้าน (ร้านไม่ได้ตั้ง ⇒ null) ◂ */
+export type TicketContactResult = Ok<{ shop: { name: string; phone: string | null; line: string | null } }> | TicketBuyFail;
 export type TicketDoneResult = Ok<Record<never, never>> | TicketBuyFail;
 
 // ═══════════════ ตัวช่วย ═══════════════
@@ -758,5 +761,17 @@ export async function loadTicketNames(input: Base & { code?: unknown }, opts?: T
     const r = await publicNamesOf(gOf(a.o), hk ? { eventId: hk.e, typeIds: hk.p.map(([id]) => id) } : { token });
     if (!r.ok) return fromService(r, a.dev.set);
     return { ok: true as const, eventNameEn: r.eventNameEn, types: r.types, setCookies: a.dev.set };
+  });
+}
+
+/**
+ * K1.3 b2c ▸ หัวร้าน + ช่องทางติดต่อของหน้าเลือก/ยืนยัน/ออเดอร์ — แยกตัวอ่านเพราะชุดคีย์ shop/order ถูกตรึง ·
+ *   หน้าเหล่านี้เคยเรียก loadTicketShop เพื่อชื่อร้านอย่างเดียว ⇒ ใช้ตัวนี้แทน (ถังอ่านเท่าเดิม คำสั่ง SQL น้อยลง) · ไม่ตรวจสวิตช์: ร้านปิดขายแล้ว ลูกค้าที่จ่ายไปยังต้องเห็น ◂
+ */
+export async function loadTicketContact(input: Base, opts?: TicketBuyOpts): Promise<TicketContactResult> {
+  return safe("loadTicketContact", async () => {
+    const o = await openShop(input, opts, "read");
+    if (isFail(o)) return o;
+    return { ok: true as const, shop: { name: o.shopName, ...(await publicShopContactOf(gOf(o))) }, setCookies: [] };
   });
 }

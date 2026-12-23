@@ -2,14 +2,15 @@
 // ทางเข้า platform loadTicketOrder (token จาก tk_ord ของเครื่องนี้) + loadTicketPay (ค้างจ่ายเท่านั้น) · ไม่อยู่ใน tk_ord ⇒ 404 รูปเดียว · หลังขายไม่ตรวจสวิตช์
 // PAID ⇒ ตั๋วรายใบ QR `code` แบบหน้าเดิม (คงจน b2) · CANCELLED ⇒ ข้อความตาม cancelReason · K8 (ใบกำกับ) ซ่อน (OQ279 Q11)
 // K1.3 b2b ▸ แนบสลิป (ภาพ 02b S1–S16): ฉากตัดสินจากออเดอร์ + loadTicketSlip เสมอ (tb-slip.ts) · มีสลิปที่ร้านรับไว้ ⇒ ไม่ออก QR ไม่มีปุ่มยกเลิก (กันโอนซ้ำ) · จ่ายแล้ว = o.status PAID เท่านั้น ◂
+// K1.3 b2c ▸ ข้อความที่บอกให้ติดต่อร้านมีเบอร์/LINE ของร้านตามหลัง (loadTicketContact · ร้านไม่ได้ตั้ง ⇒ ไม่มีบรรทัด) ◂
 // 🔴 อ่าน tk_ord ⇒ dynamic (no-store) · ยอด/เวลาจากบริการ (จอไม่คิดเลขเงิน) · ยกเลิก/ลบออกจากเครื่อง = POST
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { QrCode } from "@/components/qr-code";
-import { loadTicketNames, loadTicketOrder, loadTicketPay, loadTicketShop, loadTicketSlip } from "@/lib/platform/ticket-buy";
+import { loadTicketContact, loadTicketNames, loadTicketOrder, loadTicketPay, loadTicketSlip } from "@/lib/platform/ticket-buy";
 import { SLIP_ACCEPT_TYPES, SLIP_MAX_BYTES } from "@/lib/payment/slip-shared";
 import { TbPoll, TbTimer } from "@/components/ticket-buy/TbClient";
-import { TbAlert, TbError, TbShell, TB_BTN, TB_CARD } from "@/components/ticket-buy/TbShell";
+import { TbAlert, TbError, TbReach, TbShell, TB_BTN, TB_CARD } from "@/components/ticket-buy/TbShell";
 import { TbSlipForm } from "@/components/ticket-buy/TbSlipForm";
 import { slipLive, slipMark, slipNote, slipState } from "@/components/ticket-buy/tb-slip";
 import { bahtFull, bahtShort, nameIn, tbT, timeText, whenText, type TbT } from "@/components/ticket-buy/tb-i18n";
@@ -53,18 +54,20 @@ export default async function TicketOrderPage(props: Props) {
   const locale = await buyLocale(sp.lang);
   const t = tbT(locale);
   const input = await buyInput(tenantSlug, unitSlug);
-  const [r, shop] = await Promise.all([loadTicketOrder({ ...input, code }), loadTicketShop(input)]);
+  const [r, shop] = await Promise.all([loadTicketOrder({ ...input, code }), loadTicketContact(input)]);
   if (!r.ok && r.code === "NOT_FOUND") notFound();
   const base = ticketBase(tenantSlug, unitSlug);
   const self = (l: string) => `${base}/order/${encodeURIComponent(code)}?lang=${l}`;
   const shell = { locale, shopName: shop.ok ? shop.shop.name : null, homeHref: `${base}?lang=${locale}`, langHrefs: { th: self("th"), en: self("en") } };
+  const contact = shop.ok ? shop.shop : null;
+  const reach = <TbReach contact={contact} t={t} />;
   const poll = pollOrderAction.bind(null, tenantSlug, unitSlug, code);
   if (!r.ok) {
     return (
       <TbShell {...shell}>
         {transient(r.code) ? <TbPoll sig={`retry|${r.code}`} poll={poll} /> : null}
         <div className="mx-auto w-full max-w-[560px]">
-          <TbError code={r.code} t={t} />
+          <TbError code={r.code} t={t} contact={contact} />
         </div>
       </TbShell>
     );
@@ -93,6 +96,7 @@ export default async function TicketOrderPage(props: Props) {
     <section data-testid="tb-pay-expired" role="alert" className={`flex flex-col gap-2 ${TB_CARD}`}>
       <h2 className="text-lg font-semibold">{t(canSubmit ? "slip.lateTitle" : "order.expiredTitle")}</h2>
       <p className="text-base">{t(canSubmit ? "slip.lateBody" : "order.expiredBody")}</p>
+      {canSubmit ? null : reach}
     </section>
   );
   const payBox = pay && pay.ok ? (
@@ -114,7 +118,7 @@ export default async function TicketOrderPage(props: Props) {
   ) : null;
   // ── ส่วนสลิป (K1.3 b2b) ──
   const noteBox = note ? (
-    <TbAlert testId="tb-slip-note" code={note} tone={note === "EXISTING" ? "info" : "danger"}>
+    <TbAlert testId="tb-slip-note" code={note} tone={note === "EXISTING" ? "info" : "danger"} reach={reach}>
       {note === "EXISTING" ? t("slip.existing") : t(`slip.err.${note}`) || t(`err.${note}`)}
     </TbAlert>
   ) : null;
@@ -134,11 +138,11 @@ export default async function TicketOrderPage(props: Props) {
   const alerts = (
     <>
       {state === "LIMIT" ? (
-        <TbAlert testId="tb-slip-limit" code="SLIP_LIMIT">
+        <TbAlert testId="tb-slip-limit" code="SLIP_LIMIT" reach={reach}>
           {t("slip.state.LIMIT", { code: o.code })}
         </TbAlert>
       ) : null}
-      {rejected && note !== "SLIP_CONTACT_SHOP" ? <TbAlert testId="tb-slip-rejected">{t(slipRead?.ok && !canSubmit ? "slip.rejectedOff" : "slip.state.REJECTED", { time: at })}</TbAlert> : null}
+      {rejected && note !== "SLIP_CONTACT_SHOP" ? <TbAlert testId="tb-slip-rejected" reach={reach}>{t(slipRead?.ok && !canSubmit ? "slip.rejectedOff" : "slip.state.REJECTED", { time: at })}</TbAlert> : null}
       {note !== "INVALID" ? noteBox : null}
     </>
   );
@@ -155,7 +159,7 @@ export default async function TicketOrderPage(props: Props) {
                 {t("slip.state.CLOSED")}
               </TbAlert>
             ) : (
-              <TbError code={pay.code} t={t} />
+              <TbError code={pay.code} t={t} contact={contact} />
             )}
           </div>
         )
@@ -184,9 +188,12 @@ export default async function TicketOrderPage(props: Props) {
       <section role="status" className={`flex flex-col gap-2 ${TB_CARD}`}>
         <h2 className="text-lg font-semibold">{t(`slip.state.${state}`)}</h2>
         <p className="text-base text-[color:var(--color-ink-soft)]">{state === "APPROVED" ? t("slip.approvedHint") : t("slip.waitingSent", { time: whenText(slip?.at ?? o.serverNow, locale) })}</p>
-        {state === "WAITING" ? <p className="text-sm text-[color:var(--color-muted)]">{t("slip.waitingHint")}</p> : null}
+        {state === "WAITING" ? <p className="text-sm text-[color:var(--color-muted)]">{t("slip.waitingHint")}</p> : reach}
       </section>
-      <p className="text-sm text-[color:var(--color-muted)]">{t("slip.noCancel")}</p>
+      <div className="text-sm text-[color:var(--color-muted)]">
+        <p>{t("slip.noCancel")}</p>
+        {reach}
+      </div>
     </>
   ) : (
     <>
@@ -197,6 +204,7 @@ export default async function TicketOrderPage(props: Props) {
           <summary className="min-h-11 cursor-pointer content-center text-sm font-medium">{t("slip.closedOpen")}</summary>
           <div className="mt-3 flex flex-col gap-2.5">
             <p className="text-sm text-[color:var(--color-ink-soft)]">{t("slip.closedBody")}</p>
+            {reach}
             {form}
           </div>
         </details>
@@ -221,7 +229,7 @@ export default async function TicketOrderPage(props: Props) {
               {t(`order.status.${o.status}`) || t("order.status.PENDING")}
             </span>
           </header>
-          {qErr ? <TbError code={qErr} t={t} /> : null}
+          {qErr ? <TbError code={qErr} t={t} contact={contact} /> : null}
 
           {pending ? (
             state ? (
@@ -255,6 +263,7 @@ export default async function TicketOrderPage(props: Props) {
               {received ? <p className="text-base font-semibold">{t("slip.received", { time: at })}</p> : null}
               {o.slip && !received ? <p className="text-base">{t("slip.failed", { time: at })}</p> : null}
               {serr === "STATE_CHANGED" && !received ? <p data-testid="tb-slip-notreceived" className="text-base font-semibold">{t("slip.notReceived")}</p> : null}
+              {reach}
               <a href={`${base}?lang=${locale}`} className="text-sm font-semibold underline">
                 {t("order.buyMore")}
               </a>
@@ -265,6 +274,7 @@ export default async function TicketOrderPage(props: Props) {
             <div className="flex flex-col gap-2">
               <PostButton action={cancelOrderTicketAction.bind(null, tenantSlug, unitSlug, code)} hidden={carry} testId="tb-cancel" label={t("order.cancel")} />
               <p className="text-xs text-[color:var(--color-muted)]">{t("order.cancelHint")}</p>
+              {reach}
             </div>
           ) : null}
           <div className="flex flex-col gap-2">

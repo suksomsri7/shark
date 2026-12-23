@@ -17,6 +17,8 @@ import { tenantDb } from "@/lib/core/db";
 import { resolveSettingsMany } from "@/lib/core/settings";
 import { isGateFail, ticketUnitGate, type TicketScreenCtx, type TicketUnitGate } from "./gate";
 import { OPEN_DATED_KEY, QUOTA_GROUPS, SALE_MODE_OPEN_DATED, effectiveCutoffOf, openDatedOf, windowLastDayOf } from "./quota";
+import { maskPhone } from "./public-buy"; // K1.3 b2c ◂
+import { PUBLIC_SELL_CHANNELS } from "./sellable-impl"; // K1.3 b2c ◂
 import { validityOf } from "./validity"; // K1.2 a3-1 ▸ validityPreview (สูตรที่เดียว) ◂
 
 /** ตัวอ่านรับ opts ให้ข้อสอบนับคำสั่ง (db) และตรึงเวลา (now) */
@@ -470,12 +472,13 @@ export async function listSessionOrders(ctx: TicketScreenCtx, input: unknown, op
   if (!head) return { ok: false as const, code: "NOT_FOUND" as const, reason: "NOT_FOUND" };
   const [rows, totalRows] = await Promise.all([
     db.$queryRaw<
-      { id: string; orderNo: string; code: string | null; buyerName: string; buyerPhone: string | null; qty: number; totalSatang: number; status: string; paidAt: Date | null; createdAt: Date; group: string }[]
+      { id: string; orderNo: string; code: string | null; buyerName: string; buyerPhone: string | null; qty: number; totalSatang: number; status: string; paidAt: Date | null; createdAt: Date; group: string; online: boolean }[]
     >(Prisma.sql`
       SELECT o."id", o."orderNo", o."code", o."buyerName", o."buyerPhone",
              (SELECT count(*)::int FROM "TicketAdmission" a WHERE a."orderId" = o."id" AND a."tenantId" = o."tenantId") AS "qty",
              o."totalSatang", o."status"::text AS "status", o."paidAt", o."createdAt",
-             CASE WHEN h."channel" IS NOT NULL THEN ticket_v2_qgroup(h."channel") WHEN o."channel" = 'ONLINE' THEN 'WEB' ELSE 'COUNTER' END AS "group"
+             CASE WHEN h."channel" IS NOT NULL THEN ticket_v2_qgroup(h."channel") WHEN o."channel" = 'ONLINE' THEN 'WEB' ELSE 'COUNTER' END AS "group",
+             COALESCE(h."channel" = ANY(${[...PUBLIC_SELL_CHANNELS]}::text[]) AND h."idempotencyKey" LIKE 'pu:%', false) AS "online"
         FROM "TicketOrder" o
         LEFT JOIN "TicketHold" h ON h."id" = o."holdId" AND h."tenantId" = o."tenantId"
        WHERE o."sessionId" = ${sessionId} AND o."tenantId" = ${g.tenantId} AND o."unitId" = ${g.unitId}
@@ -491,6 +494,7 @@ export async function listSessionOrders(ctx: TicketScreenCtx, input: unknown, op
     rows: rows.map((r) => ({
       id: r.id, orderNo: r.orderNo, code: r.code, buyerName: r.buyerName, buyerPhone: r.buyerPhone, qty: num(r.qty), totalSatang: num(r.totalSatang),
       status: r.status, paidAt: iso(r.paidAt), createdAt: iso(r.createdAt), group: r.group,
+      online: r.online, phoneMasked: maskPhone(r.buyerPhone), // K1.3 b2c ▸ ลูกค้าซื้อเองบนเว็บ (กติกาเดียวกับ publicOriginOf ที่ตัดสินวิธีจ่าย) · เบอร์ปิดบังไว้จับคู่เงินโอน ◂
       canMarkPaid: r.status === "PENDING" && canPay,
       canCancel: (r.status === "PENDING" || r.status === "PAID") && canCancel,
     })),
