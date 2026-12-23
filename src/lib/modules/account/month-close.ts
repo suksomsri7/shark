@@ -178,7 +178,7 @@ export async function monthCloseStatus(ctx: { tenantId: string; systemId: string
       steps.push(
         posted
           ? step("FX_REVALUE", 7.5, "ปรับมูลค่ารายการสกุลต่างประเทศสิ้นงวด", "DONE", `บันทึกปรับมูลค่า ณ ${lastYmd} แล้ว (${posted.docNo})`, { numbers: { openItems: open.items.length } })
-          : step("FX_REVALUE", 7.5, "ปรับมูลค่ารายการสกุลต่างประเทศสิ้นงวด", "NEEDS_ACTION", `ยอดค้างสกุลต่างประเทศ ${open.items.length} ใบ (${ccy.join(", ")}) — ใส่อัตราปิด ณ ${lastYmd} ที่หน้ารายงานสกุลต่างประเทศ แล้วให้เลขาเสนอบันทึกปรับมูลค่า (ไม่บังคับปิดงวด)`, { numbers: { openItems: open.items.length }, href: base ? `${base}/reports/fx?asOf=${lastYmd}` : null }),
+          : step("FX_REVALUE", 7.5, "ปรับมูลค่ารายการสกุลต่างประเทศสิ้นงวด", "NEEDS_ACTION", `ยอดค้างสกุลต่างประเทศ ${open.items.length} ใบ (${ccy.join(", ")}) — ใส่อัตราปิด ณ ${lastYmd} ที่หน้ารายงานสกุลต่างประเทศ แล้วบันทึกปรับมูลค่า (ไม่บังคับปิดงวด)`, { numbers: { openItems: open.items.length }, href: base ? `${base}/reports/fx?asOf=${lastYmd}` : null }),
       );
     }
   }

@@ -2894,7 +2894,7 @@
     "working": "Working…",
     "reject": "Reject",
     "rejected": "Rejected. Nothing changed in the shop.",
-    "cannotApprove": "Your account cannot confirm this one. Ask the shop owner or someone with permission.",
+    "cannotApprove": "Cannot be confirmed. Your account is not allowed to do this, or the shop has not let external AI propose work in this system.",
     "inactive": "This connection has been removed, so it cannot be confirmed. Reject it to close the item.",
     "batchCount": "Comes as a set of {count}",
     "confirmBatch": "Confirm the whole set ({count})",

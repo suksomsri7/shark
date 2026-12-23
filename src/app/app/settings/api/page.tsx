@@ -73,7 +73,7 @@ export default async function ApiSettingsPage() {
           <Link href="/developers" className="font-medium underline" target="_blank">
             คู่มือนักพัฒนา
           </Link>
-          . แต่ละคีย์เรียกได้สูงสุด 60 ครั้งต่อนาที · REST API ของหน้านี้อ่านอย่างเดียว ส่วนเครื่องมือของผู้ช่วย AI (รวม MCP ด้านล่าง) เสนอการเปลี่ยนแปลงได้
+          . แต่ละคีย์เรียกได้สูงสุด 60 ครั้งต่อนาที · REST API ของหน้านี้อ่านอย่างเดียว ส่วนเครื่องมือของ AI ภายนอก (รวม MCP ด้านล่าง) เสนอการเปลี่ยนแปลงได้
           แต่ทุกอย่างที่เปลี่ยนข้อมูลต้องมีคนในร้านกดยืนยันก่อน
         </p>
         <p className="mt-2 text-sm text-[color:var(--color-muted)]">

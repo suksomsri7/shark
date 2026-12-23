@@ -77,7 +77,7 @@ export function LekaMcpCard({
         <div className="flex flex-col gap-2 rounded-lg border p-3" data-testid="leka-mcp-oauth-howto">
           <h3 className="text-sm font-medium">เชื่อมกับ Claude แบบเข้าสู่ระบบ (ไม่ต้องใช้คีย์)</h3>
           <p className={helpCls}>
-            วิธีนี้ผู้ช่วยทำงานในนามของคุณ ด้วยสิทธิ์เท่าที่คุณมีในร้านเท่านั้น — ทุกคนในร้านที่ใช้ผู้ช่วยเลขาได้ เชื่อมของตัวเองได้ ไม่ต้องขอคีย์จากเจ้าของร้าน
+            วิธีนี้ผู้ช่วยทำงานในนามของคุณ ด้วยสิทธิ์เท่าที่คุณมีในร้านเท่านั้น — ทุกคนในร้านที่ได้รับสิทธิ์ เชื่อมของตัวเองได้ ไม่ต้องขอคีย์จากเจ้าของร้าน
           </p>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-medium">ที่อยู่สำหรับวาง (URL ของ connector)</span>

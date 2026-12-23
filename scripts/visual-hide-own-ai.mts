@@ -91,11 +91,12 @@ try {
     const b = await P.kanbanBoard.create({ data: { tenantId: tid, systemId: sys.KANBAN, name: "งานสัปดาห์นี้" } });
     const c = await P.kanbanColumn.create({ data: { tenantId: tid, systemId: sys.KANBAN, boardId: b.id, name: "กำลังทำ" } });
     const k = await P.kanbanCard.create({ data: { tenantId: tid, systemId: sys.KANBAN, boardId: b.id, columnId: c.id, title: "เตรียมของออกบูธ", sortOrder: 1 } });
+    await P.appSystem.update({ where: { id: sys.KANBAN }, data: { settings: { integrations: { openTaskFromChat: { enabled: true, boardId: b.id, columnId: c.id } } } } });
     return { b, k };
   });
   // สมาชิก + รีวิว
   const cust = await soft("สมาชิก", () => P.customer.create({ data: { tenantId: tid, memberSystemId: sys.MEMBER, name: "คุณสมศรี", phone: "0812345678" } }));
-  if (cust) for (const [rating, body] of [[5, "พนักงานใส่ใจมาก"], [3, "รอนานไปหน่อย"]] as const) await soft("รีวิว", () => P.memberReview.create({ data: { tenantId: tid, systemId: sys.MEMBER, customerId: cust.id, rating, body, status: "SUBMITTED", submittedAt: new Date() } }));
+  if (cust) for (const [rating, body] of [[5, "พนักงานใส่ใจมาก"], [3, "รอนานไปหน่อย"]] as const) await soft("รีวิว", () => P.memberReview.create({ data: { tenantId: tid, systemId: sys.MEMBER, customerId: cust.id, rating, body, status: "NEW", submittedAt: new Date() } }));
   // แชท
   const conv = await soft("แชท", async () => {
     const conn = await P.chatChannelConnection.create({ data: { tenantId: tid, systemId: sys.CHAT, type: "WEBCHAT", displayName: "หน้าเว็บร้าน", externalAccountId: `web-${TAG}`, credentials: {} } });
@@ -149,14 +150,14 @@ try {
     return page;
   };
   // คำที่ต้องไม่อยู่บนจอเมื่อปิด ("AI ภายนอก"/"ผู้ช่วย AI ภายนอก" = ของลูกค้าเอง ใช้ได้)
-  const FORBID = /ผู้ช่วย AI(?! ภายนอก)|เลขา AI|เครดิต AI|เลขาเสนอ|ให้เลขา|เลขาช่วย|งานวันนี้ของเลขา|วงเงินของเลขา|AI แนะนำ|AI ร่าง|AI ช่วย|AI สรุป|ให้ AI|ด้วย AI|แปลก่อนส่ง|คำแนะนำจาก AI/;
-  const snap = async (page: Any, name: string, w: number, opt: { full?: boolean; bait?: RegExp | null } = {}) => {
+  const FORBID = /ผู้ช่วย AI(?! ภายนอก)|เลขา AI|เครดิต AI|เลขาเสนอ|ให้เลขา|เลขาช่วย|งานวันนี้ของเลขา|วงเงินของเลขา|AI แนะนำ|AI ร่าง|AI ช่วย|AI สรุป|ให้ AI(?! ภายนอก)|ด้วย AI|แปลก่อนส่ง|แปลอัตโนมัติ|ถอดเสียง|คำแนะนำจาก AI/;
+  const snap = async (page: Any, name: string, w: number, opt: { full?: boolean; bait?: RegExp | null; external?: boolean } = {}) => {
     const file = `${OUT}/${name}-${w}-${MODE}.png`;
     await page.screenshot({ path: file, fullPage: opt.full !== false });
     shots.push(file);
     const text: string = await page.evaluate(() => document.body.innerText + " " + [...document.querySelectorAll("[title],[aria-label],[placeholder]")].filter((e) => (e as HTMLElement).offsetParent !== null).map((e) => `${e.getAttribute("title") ?? ""} ${e.getAttribute("aria-label") ?? ""} ${e.getAttribute("placeholder") ?? ""}`).join(" "));
     const over: number = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    const hit = MODE === "off" ? text.match(FORBID)?.[0] : null;
+    const hit = MODE === "off" && !opt.external ? text.match(FORBID)?.[0] : null;
     const bait = opt.bait === undefined || opt.bait === null || MODE === "off" ? true : opt.bait.test(text);
     chk(`${name}-${w}`, `${name} [${w}] HTTP ${page.httpStatus} · ไม่มี error · ${MODE === "off" ? "ไม่มีคำ AI ของเรา" : "จุด AI กลับมา"}${w === 390 ? ` · ล้นจอ ${over}px` : ""}`, page.httpStatus === 200 && page.errs.length === 0 && !hit && bait && !/ไม่พบหน้านี้|could not be found|couldn't load/.test(text), { status: page.httpStatus, errs: page.errs, hit, bait, url: page.url() });
     return text;
@@ -165,7 +166,6 @@ try {
   const S = (s: string) => `/app/sys/${sys[s]}`;
   const click = async (p: Any, sel: string) => { await p.waitForSelector(sel, { timeout: 8000 }); await p.click(sel); await sleep(700); };
   const pages: Pg[] = [
-    { name: "settings-api", path: "/app/settings/api" },
     { name: "kanban-card", path: `${S("KANBAN")}/kanban/b/${kan?.b.id}?card=${kan?.k.id}`, bait: /ผู้ช่วย AI/, full: false, act: async (p) => { await p.evaluate(() => document.querySelector('[data-testid="card-ai"]')?.scrollIntoView({ block: "center" })); await sleep(300); } },
     { name: "kanban-automation", path: `${S("KANBAN")}/kanban/automation?board=${kan?.b.id}` },
     { name: "crm-home", path: S("CRM"), bait: /ผู้ช่วย AI/ },
@@ -182,6 +182,10 @@ try {
     { name: "pos-reports", path: `${S("POS")}/pos/reports`, bait: /ผู้ช่วย AI/ },
     { name: "pos-settings", path: `${S("POS")}/pos/settings?tab=shark`, bait: /AI/ },
     { name: "chat-room", path: `${S("CHAT")}?c=${conv?.id}`, full: false },
+    { name: "chat-tools", path: `${S("CHAT")}?c=${conv?.id}`, full: false, bait: /แปลก่อนส่ง/, act: (p) => click(p, 'button[aria-label="เครื่องมือเพิ่มเติม"]') },
+    { name: "chat-menu", path: `${S("CHAT")}?c=${conv?.id}`, full: false, bait: /แปลอัตโนมัติในห้องนี้/, act: (p) => click(p, 'button[aria-label="ตัวเลือกของห้องแชทนี้"],button[aria-label^="ตัวเลือกของห้องแชท"]') },
+    { name: "chat-task", path: `${S("CHAT")}?c=${conv?.id}`, full: false, bait: /ผู้ช่วย AI เตรียมให้แล้ว/, act: async (p) => { await p.evaluate(() => ([...document.querySelectorAll("button")].find((b) => b.offsetParent !== null && /สร้างงาน/.test(`${b.innerText} ${b.getAttribute("aria-label") ?? ""}`)) as HTMLElement | undefined)?.click()); await p.waitForSelector('[data-testid="task-from-chat-title"]', { timeout: 9000 }); } },
+    { name: "crm-call-log", path: `${S("CRM")}/crm/deals/${crm?.deal.id}`, full: false, bait: /ถอดเสียง/, act: async (p) => { await click(p, '[data-testid="crm-call-log-open"]'); await click(p, '[data-testid="crm-call-save"]'); await p.waitForSelector('[data-testid="crm-call-saved"]', { timeout: 9000 }); } },
     { name: "chat-settings", path: `${S("CHAT")}/chat/channels`, bait: /ผู้ช่วย AI และการแปลภาษา/ },
     { name: "dorm-meter", path: `/app/u/${UD.slug}/dorm/meter?roomNo=101`, bait: /อ่านเลข/ },
     { name: "hotel-checkin", path: `/app/u/${UH.slug}/hotel/reservations/${resv?.id}?tab=guests`, bait: /สแกนพาสปอร์ต/ },
@@ -212,6 +216,13 @@ try {
   const idApp = await tool(gOwner, "kb_create_article", { title: "นโยบายคืนสินค้า", body: "คืนได้ภายใน 7 วัน พร้อมใบเสร็จ" });
   const idDel = await tool(key.rawKey, "inventory_archive_item", { itemId: item.id });
   await tool(gStaff, "kb_create_article", { title: "วิธีรับสายลูกค้า", body: "ทักทาย แจ้งชื่อ ถามเรื่องที่ให้ช่วย" });
+  if (want("settings-api")) for (const w of [390, 1280] as const) {
+    const p = await open(w, "/app/settings/api");
+    const href = await p.$eval('[data-testid="leka-mcp-pending-open"]', (e: Any) => { e.scrollIntoView({ block: "center" }); return e.getAttribute("href"); }).catch(() => null);
+    chk(`settings-api-link-${w}`, "ปุ่มไปหน้ารออนุมัติ", href === "/app/ai-inbox", href);
+    await snap(p, "settings-api-pending", w, { full: false, external: true });
+    await p.close();
+  }
   if (want("shell")) {
     for (const w of [390, 1280] as const) {
       const p = await open(w, "/app");
@@ -239,7 +250,7 @@ try {
     for (const w of [390, 1280] as const) {
       const p2 = await open(w, "/app/ai-inbox", staff.token);
       const tx = await snap(p2, "ai-inbox-cannot", w);
-      chk(`ai-inbox-cannot-btn-${w}`, "คนที่อนุมัติไม่ได้: ไม่มีปุ่มยืนยัน มีเหตุผล", !(await p2.$('[data-testid="ai-inbox-confirm"]')) && /ยืนยันรายการนี้ไม่ได้/.test(tx));
+      chk(`ai-inbox-cannot-btn-${w}`, "คนที่อนุมัติไม่ได้: ไม่มีปุ่มยืนยัน มีเหตุผล", !(await p2.$('[data-testid="ai-inbox-confirm"]')) && /ยืนยันไม่ได้/.test(tx));
       await p2.close();
     }
     for (const w of [390, 1280] as const) { const p = await open(w, "/app/ai-inbox"); await snap(p, "ai-inbox-list", w); await p.close(); }

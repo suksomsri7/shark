@@ -7,8 +7,8 @@ import { permissionLabel, permissionModulesByGroup } from "./permissions";
 const OFF_LABELS: Record<string, string> = {
   "ai.*": "ทุกอย่างของ AI ภายนอก",
   "ai.chat.send": "เชื่อมและใช้ AI ภายนอกในนามของตัวเอง",
-  "ai.schedule.create": "ตั้งงานประจำให้ AI (ยังไม่เปิดใช้)",
-  "chat.ai.suggest": "ร่างคำตอบแชทด้วย AI (ยังไม่เปิดใช้)",
+  "ai.schedule.create": "ตั้งงานประจำ (ยังไม่เปิดใช้)",
+  "chat.ai.suggest": "ช่วยร่างคำตอบแชท (ยังไม่เปิดใช้)",
   "chat.translate.use": "แปลข้อความแชท (ยังไม่เปิดใช้)",
   "chat.example.manage": "จัดการคลังตัวอย่างคำตอบ (ยังไม่เปิดใช้)",
 };

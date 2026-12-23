@@ -165,7 +165,7 @@ export async function loadNavBadgesAction(chatSystemIds?: string[]): Promise<{
     ownAi ? countUnread({ tenantId, userId: auth.user.id }).catch(() => 0) : 0,
     Promise.all(ids.map((id) => chatUnreadCount(tenantId, id).catch(() => 0))),
     // รอบแก้ MCP (A1) ▸ 1 query (ข้อเสนอ PENDING ของห้องคีย์) · ไม่มี = 0 · กติกาเดียวกับกล่องงานเข้าของแอป
-    ownAi ? keyRoomPendingProposals(tenantId, auth.user.id, { role: auth.active.role }, 100).then((r) => r.length).catch(() => 0) : 0,
+    keyRoomPendingProposals(tenantId, auth.user.id, { role: auth.active.role }, 100).then((r) => r.length).catch(() => 0),
     externalApprovalCount(tenantId, auth.user.id).catch(() => 0), // H2 ◂
   ]);
   const chatUnread: Record<string, number> = {};
