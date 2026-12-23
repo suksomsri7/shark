@@ -1233,7 +1233,7 @@ const eventPayload = (b: { id: string; unitId: string; departureId: string; stat
 type AuditActor = { tenantId: string; unitId: string; actor: SellActor };
 type AuditVal = Record<string, string | number | boolean | null>;
 /** audit ใน tx เดียวกัน (STAFF/SYSTEM · ไม่มีข้อมูลบุคคล) */
-async function auditBooking(tx: Tx, a: AuditActor, action: string, targetId: string, after: AuditVal, before?: AuditVal) {
+export async function auditBooking(tx: Tx, a: AuditActor, action: string, targetId: string, after: AuditVal, before?: AuditVal) {
   if (a.actor.kind !== "STAFF" && a.actor.kind !== "SYSTEM") return;
   await tx.auditLog.create({
     data: {
@@ -1779,11 +1779,11 @@ async function cancelUnpaidInTx(tx: Tx, sc: SellCtx, b: { id: string; status: st
   await releasePromoInTx(tx, sc, { bookingId: b.id });
   return version;
 }
-async function optionalPolicies(sc: SellCtx, departureId: string): Promise<CapacityPolicies | undefined> {
+export async function optionalPolicies(sc: SellCtx, departureId: string): Promise<CapacityPolicies | undefined> {
   const r = await loadCapacityPolicies(sc, { departureIds: [departureId] });
   return r.ok ? r.value : undefined;
 }
-async function emitBooking(tx: Tx, a: { tenantId: string; unitId: string }, type: string, key: string, b: { id: string; departureId: string; status: string; channel: string; amountSatang: number }) {
+export async function emitBooking(tx: Tx, a: { tenantId: string; unitId: string }, type: string, key: string, b: { id: string; departureId: string; status: string; channel: string; amountSatang: number }) {
   await emitOutboxMany(tx, [{ tenantId: a.tenantId, unitId: a.unitId, type, idempotencyKey: `${type}:${key}`, payload: eventPayload({ ...b, unitId: a.unitId }) }]);
 }
 const payableOf = (b: BookingRow) => {

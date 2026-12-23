@@ -314,6 +314,16 @@ export async function retimeTripDuesInTx(tx: Tx, g: { tenantId: string; unitId: 
       RETURNING "id"`;
   }
 }
+/**
+ * TRIPS S1.2a2b ▸ ผู้ให้บริการยืนยันช้า: งวดที่ยังเปิดและครบก่อนเวลาจ่ายใหม่ ⇒ เลื่อนเป็นเวลาจ่ายใหม่ (dueAt = มากกว่าของสองค่า) — ไม่แตะยอด/จำนวนงวด/snapshot
+ * คำสั่งเดียว · ผู้เรียกถือแถวการจองแล้ว (2b → 2d) · ก่อนยืนยันไม่มีเงิน/ไม่มีงานเลยกำหนด จึงมีแต่งวด OPEN (งวดยอด 0 = PAID ไม่แตะ) ◂
+ */
+export async function deferTripDuesInTx(tx: Tx, g: { tenantId: string; unitId: string }, bookingId: string, until: Date): Promise<void> {
+  const iso = until.toISOString();
+  await tx.$executeRaw`
+    UPDATE "TripPaymentDue" SET "dueAt" = ${iso}::timestamp, "updatedAt" = now()
+    WHERE "bookingId" = ${bookingId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'OPEN' AND "dueAt" < ${iso}::timestamp`;
+}
 
 /** DTO งวด (ไม่มีข้อมูลบุคคล) */
 export type TripDueDTO = {
