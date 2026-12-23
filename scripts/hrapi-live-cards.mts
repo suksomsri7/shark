@@ -14,7 +14,7 @@ async function propose(m, tool, args) {
   const t0 = new Date(); const r = await m.call(tool, args);
   const p = r.ok ? await P.aiProposal.findFirst({ where: { tenantId: T, createdAt: { gte: new Date(+t0 - 2000) } }, orderBy: { createdAt: "desc" } }) : null;
   if (!ck(`${tool}: เสนอได้`, r.ok && p, r.text)) return null;
-  const leaked = NAMES.filter((n) => r.text.includes(n)); const money = /\d{1,3}(,\d{3})+(\.\d\d)?|\d+\.\d\d|฿|บาท/.exec(r.text.replace(p.id, ""))?.[0];
+  const bare = r.text.replaceAll(hrOpKindLabel(p.kind) ?? "\0", ""); const leaked = NAMES.filter((n) => bare.includes(n)); const money = /\d{1,3}(,\d{3})+(\.\d\d)?|\d+\.\d\d|฿|บาท/.exec(r.text.replace(p.id, ""))?.[0];
   ck(`${tool}: ผู้เรียกได้แต่ชื่องาน`, !leaked.length && !money, `${leaked} ${money ?? ""} | ${r.text}`);
   note(`CARD[${tool}] risk=${p.risk}\n${p.summary}`);
   return p;
@@ -55,7 +55,7 @@ if (on("roster")) { // 2 ร่างกะ (REST ตรง tier 2) → เส�
   const day = new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10);
   const c = await rest(log, keys["hr-operate"].rawKey, "POST", "/roster/entries", { employeeId: emp.prae, date: day, shiftId: sh.id }); ck("REST ร่างกะ (tier 2) ทำได้ตรง", c.st < 300, `${c.st} ${c.text.slice(0, 300)}`);
   const p = await propose(adm, "hr_roster_publish", { from: day, to: day });
-  if (p) { const r = await press(p, "roster-publish"); const n = await P.hrRosterEntry.findMany({ where: { tenantId: T, employeeId: emp.prae, date: new Date(`${day}T00:00:00Z`) } }); done("roster-publish", r, n.length === 1 && n[0].status === "PUBLISHED", n.map((x) => x.status)); }
+  if (p) { const r = await press(p, "roster-publish"); const n = await P.hrRosterEntry.findMany({ where: { tenantId: T, employeeId: emp.prae, date: new Date(`${day}T00:00:00Z`) } }); done("roster-publish", r, n.length === 1 && !!n[0].publishedAt, n.map((x) => x.publishedAt)); }
 }
 if (on("leave")) { // 3 ตัดสินใบลา
   const p = await propose(adm, "hr_leaves_decide", { leaveId: E.leaves.pending, decision: "APPROVED" });
@@ -101,6 +101,15 @@ if (on("run")) { // 7 รอบเงินเดือน: เสนอสร�
     }
   }
 }
+if (on("runcmp")) { // เทียบแถวสร้างผ่านข้อเสนอ กับ สร้างบนจอ (งวด 2027-01) ช่องต่อช่อง
+  const per = "2027-01"; const get = async () => { const r = await P.hrPayrollRun.findFirst({ where: { tenantId: T, periodKey: per }, orderBy: { createdAt: "desc" } }); if (!r) return null; const it = await P.hrPayrollItem.findMany({ where: { runId: r.id }, orderBy: { employeeId: "asc" } }); return { r, it }; };
+  const p = await propose(pay, "hr_payroll_runs_create", { period: per, payDate: "2027-01-29" }); const r = await press(p, "runcmp-create", { shots: false }); const a = await get(); done("runcmp-create", r, !!a);
+  const dlt = async (id) => { const d = await propose(pay, "hr_payroll_runs_delete", { runId: id }); await press(d, "runcmp-delete", { two: true, shots: false }); }; await dlt(a.r.id);
+  await page.goto(`${BASE}/app/sys/${HR}/hr/payroll`, { waitUntil: "networkidle" }); const f = page.getByTestId("hr-payroll-create"); await f.locator('input[name="periodKey"]').fill(per); await f.locator('input[name="payDate"]').fill("2027-01-29"); await f.locator("button").last().click(); await sleep(7000); const b = await get();
+  const J = (v) => JSON.stringify(v, (k, x) => (k === "computedAt" ? undefined : typeof x === "bigint" ? Number(x) : x)); const diff = []; const cmp = (n, x, y) => { for (const k of Object.keys(x)) if (J(x[k]) !== J(y?.[k])) diff.push(`${n}.${k}: ${J(x[k])?.slice(0, 160)} ≠ ${J(y?.[k])?.slice(0, 160)}`); };
+  cmp("run", a.r, b?.r); a.it.forEach((x, i) => cmp(`item${i}`, x, b?.it[i])); const real = diff.filter((d) => !/\.(id|runId|createdAt|updatedAt):/.test(d)); note(real.slice(0, 12)); ck("runcmp: ต่างกันแค่ id/เวลา", b && !real.length, `${real.length} ช่อง`);
+  if (b) await dlt(b.r.id);
+}
 if (on("bank")) { // 8 ไฟล์โอน → ดาวน์โหลดผ่าน REST
   const p = await propose(pay, "hr_bank_files_create", { runId: E.paidRun.id, format: "CSV" });
   if (p) {
@@ -109,18 +118,19 @@ if (on("bank")) { // 8 ไฟล์โอน → ดาวน์โหลดผ�
   }
 }
 if (on("profile")) { // 9 ข้อมูลผู้จ่าย (เลข 13 หลักขึ้นต้น 0)
-  const p = await propose(pay, "hr_filing_profile_update", { taxId: "0105536000315", employerName: "บริษัท บ้านกาแฟสวนผึ้ง จำกัด", employerAddress: "99 ถ.เพชรเกษม หัวหิน ประจวบคีรีขันธ์ 77110", signerName: "สมชาย ใจดี" });
+  const p = await propose(pay, "hr_filing_profile_update", { taxId: "0105536000315".slice(0, 12) + ((11 - ([..."010553600031"].reduce((a, d, i) => a + d * (13 - i), 0) % 11)) % 10), employerName: "บริษัท บ้านกาแฟสวนผึ้ง จำกัด", employerAddress: "99 ถ.เพชรเกษม หัวหิน ประจวบคีรีขันธ์ 77110", signerName: "สมชาย ใจดี" });
   if (p) { const r = await press(p, "filing-profile", { two: true }); done("filing-profile", r); }
   const q = await propose(pay, "hr_bank_profile_update", { debitBankCode: "004", debitAccountNo: "0123456789" }); if (q) { const r = await press(q, "bank-profile", { two: true }); done("bank-profile", r); }
 }
 if (on("warn")) { // 10 ใบเตือนให้พนักงานเห็น
   const p = await propose(adm, "hr_notes_create", { employeeId: emp.namfon, kind: "WRITTEN_WARNING", title: "มาสายบ่อย", body: "เดือนนี้มาสาย 4 ครั้ง ขอให้มาก่อนเวลาเริ่มกะ 10 นาที\nถ้าสายอีกจะพิจารณาตามระเบียบ" });
-  if (p) { const r = await press(p, "warning-create"); const n = await P.hrReviewNote.findFirst({ where: { tenantId: T, employeeId: emp.namfon }, orderBy: { createdAt: "desc" } }); done("warning-create", r, n?.kind === "WRITTEN_WARNING", n && [n.kind, n.visibleToEmployee]); }
+  if (p) { const r = await press(p, "warning-create", { two: true }); const n = await P.hrReviewNote.findFirst({ where: { tenantId: T, employeeId: emp.namfon }, orderBy: { createdAt: "desc" } }); done("warning-create", r, n?.kind === "WRITTEN_WARNING", n && [n.kind, n.visibleToEmployee]); }
 }
 if (on("cert")) { // 11 50 ทวิ (ต้องรันหลัง offboard น้ำฝน) + เตรียมชื่อแยก
   const fp = await propose(pay, "hr_filing_person_update", { employeeId: emp.namfon, title: "นางสาว", firstName: "น้ำฝน", lastName: "ทดสอบ" }); if (fp) { const r = await press(fp, "filing-person"); done("filing-person", r); }
+  const nid = "110170123456"; await P.hrEmployee.update({ where: { id: emp.namfon }, data: { nationalId: nid + ((11 - ([...nid].reduce((a, d, i) => a + d * (13 - i), 0) % 11)) % 10), subdistrict: "หัวหิน", district: "หัวหิน", province: "ประจวบคีรีขันธ์", postcode: "77110" } }); // seed ไม่มีเลขบัตร/ที่อยู่ครบ
   const p = await propose(pay, "hr_tax_certs_create", { employeeId: emp.namfon, taxYear: 2026, kind: "LEAVER" });
-  if (p) { const r = await press(p, "taxcert-50twi", { two: true }); const c = await P.hrTaxCertificate.findFirst({ where: { tenantId: T }, orderBy: { createdAt: "desc" } }); done("taxcert-50twi", r, !!c, c && { id: c.id, st: c.status, no: c.docNo ?? c.number });
+  if (p) { const r = await press(p, "taxcert-50twi", { two: true }); const c = await P.hrTaxCertificate.findFirst({ where: { tenantId: T }, orderBy: { issuedAt: "desc" } }); done("taxcert-50twi", r, !!c, c && { id: c.id, st: c.status, no: c.docNo ?? c.number });
     if (c) { const d = await rest(log, keys["hr-payroll-manage"].rawKey, "GET", `/payroll/tax-certs/${c.id}/pdf`); const x = d.body?.data ?? d.body; const b = Buffer.from(x?.contentBase64 ?? "", "base64"); ck("REST ดาวน์โหลด 50 ทวิ = PDF จริง", d.st === 200 && b.subarray(0, 4).toString() === "%PDF", `${d.st} ${x?.filename} ${b.length}B`); } }
 }
 note({ problems }); await pay.c.close(); await adm.c.close(); await closeBrowser(); await finish(`cards${ONLY.length ? "-" + ONLY.join("_") : ""}`);

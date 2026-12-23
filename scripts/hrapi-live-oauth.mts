@@ -2,7 +2,7 @@
 //   ฉาก: owner-notick · staff-tick · (offboard แยก: STAGE=offboard ใช้โทเคนที่เก็บไว้)
 import { createServer } from "node:http";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { BASE, cardOf, ck, closeBrowser, context, E, finish, HR, lastProposal, launch, logTo, note, openAi, P, problems, RUN, shot, sleep, T } from "./hrapi-live-lib.mts";
+import { BASE, cardOf, ck, closeBrowser, context, E, finish, HR, lastProposal, launch, logTo, mcp, note, openAi, P, problems, rest, RUN, shot, sleep, T } from "./hrapi-live-lib.mts";
 const NM = `${RUN}/client/node_modules/@modelcontextprotocol/sdk/dist/esm/client`;
 const { Client } = await import(`${NM}/index.js`);
 const { StreamableHTTPClientTransport } = await import(`${NM}/streamableHttp.js`);
@@ -104,6 +104,20 @@ if (STAGE === "connect") {
   ck("ใบลาเกิดหลังเจ้าตัวกด (รออนุมัติ)", nl?.status === "PENDING" && (await P.hrLeave.count({ where: { tenantId: T } })) === n0 + 1, nl && { st: nl.status, id: nl.id });
   writeFileSync(`${RUN}/oauth-staff.json`, JSON.stringify({ tk: b.prov.tk, ci: b.prov.ci }), { mode: 0o600 });
   for (const [w, pg, name] of [[op, "/oauth/connections", "oauth-connections-owner"], [op, "/app/settings/api", "settings-api-owner"], [sp, "/oauth/connections", "oauth-connections-staff"]]) { await w.goto(BASE + pg, { waitUntil: "networkidle" }); await sleep(500); await shot(w, name, true); note(`${name}: ${(await w.evaluate(() => document.body.innerText)).slice(0, 1500)}`); }
+} else if (STAGE === "approvals") {
+  // คำขอ HR ในสายอนุมัติ: แอปไม่ติ๊กงานบุคคล = ไม่เห็น · ติ๊ก = เห็น (ตัวควบคุม) · แอปพนักงาน: เครื่องมืออ่านรวมไม่รั่วของคนอื่น
+  const A = await import("@/lib/modules/approval/service" as string);
+  if (!(await P.approvalPolicy.findFirst({ where: { tenantId: T, entityType: "HrLeave" } }))) await A.createPolicy({ tenantId: T }, { name: "ใบลา LIVE", entityType: "HrLeave", steps: [{ order: 1, approverRole: "OWNER" }] });
+  const keys = JSON.parse(readFileSync(`${RUN}/keys.json`, "utf8")); const pol = await P.hrLeavePolicy.findFirst({ where: { tenantId: T, name: "ลากิจ" } });
+  const day = process.env.DAY ?? "2027-02-10"; const lv = await rest(log, keys["hr-operate"].rawKey, "POST", "/leaves", { employeeId: E.employees.nat, policyId: pol.id, fromDate: day, toDate: day }); note(lv.text.slice(0, 300));
+  const waiting = await P.approvalRequest.findMany({ where: { tenantId: T, status: "PENDING", entityType: "HrLeave" }, select: { id: true } }); ck("มีคำขอ HrLeave รอในสายอนุมัติ", waiting.length > 0, `${waiting.length}`);
+  const a = await connect("LIVE No-HR 2", E.users.owner.email, [], "owner-notick2", { w: 1280, h: 900 }); const r1 = await a.m.call("approvals_pending");
+  ck("ไม่ติ๊กงานบุคคล: approvals_pending ไม่บอกว่ามีคำขอ HR", r1.ok && !/ลา|HrLeave/.test(r1.text) && /ทั้งหมด":0/.test(r1.text.replace(/\s/g, "")), r1.text);
+  const d1 = await a.m.call("approval_decide", { requestId: waiting[0]?.id, decision: "APPROVED" }), d2 = await a.m.call("approval_decide", { requestId: "cmxzzzzzzzzzzzzzzzzzzzzzz", decision: "APPROVED" }); note([d1.text, d2.text]);
+  const b = await connect("LIVE HR app", E.users.owner.email, ["hr", "hr_time"], "owner-tick", { w: 1280, h: 900 }); const r2 = await b.m.call("approvals_pending"); ck("ตัวควบคุม: ติ๊กแล้วเห็นคำขอ HR", r2.ok && !/ทั้งหมด":0/.test(r2.text.replace(/\s/g, "")), r2.text);
+  const nb = (await b.m.list()).map((t) => t.name); ck("ติ๊ก 2 ข้อ: ไม่มีเครื่องมือเงินเดือน/ตั้งค่า/ของฉัน", nb.includes("hr_employees_list") && !nb.some((n) => /^hr_(payroll|payslips|me_|settings_get|bank)/.test(n)), `${nb.length} เครื่องมือ · หน้าแสดง ${b.shown}`);
+  const f = JSON.parse(readFileSync(`${RUN}/oauth-staff.json`, "utf8")); const s = await mcp(f.tk.access_token, "staff", log);
+  for (const [n, x] of [["hr_who_is_on_today", {}], ["hr_late_report", {}], ["hr_labor_percent", {}], ["pending_leaves", {}], ["hr_leave_balance", {}], ["hr_leave_balance", { employeeId: E.employees.prae }], ["approvals_pending", {}], ["hr_me_salary_certs_request", {}], ["hr_me_payslips_get", { runId: "cmxzzzzzzzzzzzzzzzzzzzzzz" }]]) { const r = await s.call(n, x); note(`staff ${n} ${JSON.stringify(x)} → ok=${r.ok} ${r.text.slice(0, 500)}`); }
 } else {
   // (c) เจ้าของร้านสิ้นสุดการจ้างน้ำฝนบนหน้าจอจริง → โทเคนใช้ไม่ได้ทันที
   const f = JSON.parse(readFileSync(`${RUN}/oauth-staff.json`, "utf8")); const prov = new Prov("LIVE Staff app"); prov.tk = f.tk; prov.ci = f.ci;
@@ -111,7 +125,7 @@ if (STAGE === "connect") {
   const before = await raw(f.tk.access_token); ck("ก่อนสิ้นสุดการจ้าง: โทเคนใช้ได้", before.st === 200 && /น้ำฝน/.test(before.t), before.t.slice(0, 200));
   const ctx = await context("owner", { w: 1280, h: 900 }); const page = await ctx.newPage();
   page.on("dialog", (d) => { note("dialog " + d.message()); d.accept(); });
-  await page.goto(`${BASE}/app/sys/${HR}/hr/employees/${E.employees.namfon}`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE}/app/sys/${HR}/hr/employees/${E.employees.namfon}?tab=history`, { waitUntil: "networkidle" });
   await page.getByTestId("hr-life-offboard").locator("summary").click(); await sleep(400);
   const sel = page.getByTestId("hr-life-offboard-reason"); note(await sel.innerText()); await sel.selectOption({ index: 1 });
   await page.getByTestId("hr-life-offboard").scrollIntoViewIfNeeded(); await shot(page, "offboard-1-form"); note(await page.getByTestId("hr-life-offboard").innerText());

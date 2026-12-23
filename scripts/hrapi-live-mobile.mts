@@ -9,6 +9,7 @@ const srv = createServer((q, r) => { const u = new URL(q.url, "http://x"); let f
 await new Promise((r) => srv.listen(PORT, "127.0.0.1", r));
 const AUTH = await import("@/lib/mobile/auth" as string);
 const keys = JSON.parse(readFileSync(`${RUN}/keys.json`, "utf8"));
+for (const [i, w] of ["owner", "staff"].entries()) if (!(await P.userPhone.findFirst({ where: { userId: E.users[w].userId } }))) await P.userPhone.create({ data: { userId: E.users[w].userId, phone: `+66800${String(Date.now()).slice(-5)}${i}`, verifiedAt: new Date() } }); // แอปบังคับผูกเบอร์
 async function open(who, route = "/secretary/inbox", { w = 390, h = 844 } = {}) {
   const token = (await AUTH.issueMobileToken(E.users[who].userId, { userAgent: "qc-hrapi-live" })).token;
   const ctx = await (await launch()).newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, locale: "th-TH", timezoneId: "Asia/Bangkok" });
@@ -48,7 +49,7 @@ async function run(who, p, name, needle, two) {
     await a.id(`${D}-approve`).click(); await sleep(2500);
   } else note(`${name}: ไม่มีใบเต็ม (แตะเดียว)`);
   if (two) {
-    ck(`มือถือ ${name}: มีชั้นที่สอง ยังไม่ลงมือ`, (await a.id(`${C2}-text`).count()) > 0 && (await st(p.id)) === "PENDING"); await shot(a.page, `mobile-${name}-4-confirm2`);
+    ck(`มือถือ ${name}: มีชั้นที่สอง ยังไม่ลงมือ`, (await a.id(`${C2}-text`).count()) > 0 && (await st(p.id)) === "PENDING"); await shot(a.page, `mobile-${name}-4-confirm2`); { const s = await a.id(`${C2}-scroll`).evaluate((e) => { const x = [e, ...e.querySelectorAll("*")].find((x) => x.scrollHeight > x.clientHeight + 1); return x ? x.scrollHeight - x.clientHeight : 0; }); if (s > 4) ck(`มือถือ ${name}: ชั้นที่สอง ยังไม่เลื่อนสุด ปุ่มปิด`, await off(a, `${C2}-ok`), `เลื่อนได้ ${s}px`); }
     const txt = await a.page.evaluate(() => document.body.innerText); ck(`มือถือ ${name}: ถ้อยคำกลาง ไม่พูดว่าลบถาวร/ย้อนกลับไม่ได้`, !/ลบถาวร|ย้อนกลับไม่ได้|ย้อนไม่ได้/.test(txt) && /ยืนยันอีกครั้ง/.test(txt), (txt.match(/.*ยืนยันอีกครั้ง.*/g) ?? []).join(" / "));
     await scroll(a, `${C2}-scroll`, 1); await a.id(`${C2}-ok`).click(); await sleep(3500);
   }
@@ -57,7 +58,13 @@ async function run(who, p, name, needle, two) {
 }
 const latest = (kind) => P.aiProposal.findFirst({ where: { tenantId: T, kind }, orderBy: { createdAt: "desc" } });
 const k1 = await mcp(keys["hr-payroll-manage"].rawKey, "key-payroll", log), k2 = await mcp(keys["hr-admin"].rawKey, "key-admin", log);
-let r = await k1.call("hr_filing_profile_update", { taxId: "0105536000331", ssoAccountNo: "0812345678", signerName: "สมศรี ใจงาม" }); ck("เสนอ filing profile", r.ok, r.text); await run("owner", await latest("hr.filingProfile.update"), "filing-profile", "สมศรี", true);
+let r;
+const ONLY = process.env.ONLY ?? "";
+if (ONLY === "long") { // การ์ดยาว: ต้องเลื่อนถึงท้ายก่อนปุ่มเปิด ทั้งใบอ่านและชั้นที่สอง
+  r = await k1.call("hr_bank_files_create", { runId: E.paidRun.id, format: "CSV", presetId: "KTB_BUSINESS" }); ck("เสนอไฟล์โอน", r.ok, r.text); await run("owner", await latest("hr.bankFiles.create"), "bank-file-long", "สร้างไฟล์โอน", true);
+  await k1.close(); await k2.close(); srv.close(); await closeBrowser(); await finish("mobile-long"); process.exit(0);
+}
+r = await k1.call("hr_filing_profile_update", { ssoAccountNo: "0812345678", signerName: "สมศรี ใจงาม" }); ck("เสนอ filing profile", r.ok, r.text); await run("owner", await latest("hr.filingProfile.update"), "filing-profile", "สมศรี", true);
 r = await k2.call("hr_attendance_policy_update", { absentAfterMin: 90 }); if (!r.ok) { note(r.text); r = await k2.call("hr_ot_policy_update", { maxAheadDays: 45 }); } ck("เสนอค่าตั้ง", r.ok, r.text); const s1 = await P.aiProposal.findFirst({ where: { tenantId: T }, orderBy: { createdAt: "desc" } }); await run("owner", s1, "settings", s1.summary.split("\n")[1]?.slice(0, 12) ?? s1.summary.slice(0, 12), true);
 r = await k2.call("hr_employees_update", { employeeId: E.employees.jay, nickname: "เจย์" }); ck("เสนอแก้พนักงาน", r.ok, r.text); await run("owner", await latest("hr.employees.update"), "employee", "เจย์", false);
 // พนักงานกดรับทราบใบเตือน (เสนอผ่านแอปที่เชื่อม OAuth ของเขาเอง)
