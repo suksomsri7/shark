@@ -85,7 +85,7 @@ export default async function BookLiveaboardPage(props: Props) {
   let vm = o.r.vm;
   let pick = cabinPickOf(vm, sp);
   let error: BookCabinsData["error"] = bookErrorParam(sp);
-  const holdFailed = error?.code === "CABIN_TAKEN";
+  const holdFailed = error?.code === "CABIN_TAKEN" || error?.code === "SOLD_OUT"; // แย่งเคบินสุดท้ายแล้วแพ้ = ถือไม่สำเร็จเหมือนกัน (r1 hm-6)
   let summary: BookCabinsData["summary"] = null;
   let nonce: string | null = null;
   if (vm.slot?.state === "OPEN" && pick.cabins.length && !pick.problem) {

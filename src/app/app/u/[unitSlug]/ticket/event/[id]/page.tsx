@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { requireUnit } from "@/lib/core/context";
 import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
+import { receiverFor } from "@/lib/payment/receiver";
 import { listSessionOrders, loadTicketEventVM, ticketSlipOrderFlags } from "@/lib/modules/ticket";
 import { PageHeader } from "@/components/ui/PageHeader";
 import EventScreen from "@/components/ticket/EventScreen";
@@ -70,6 +71,8 @@ export default async function TicketEventPage({ params, searchParams }: { params
       const flags = await ticketSlipOrderFlags(ctx, { unitId: unit.id, orderIds: orders.rows.map((o) => o.id) });
       orders.slipWaiting = flags.ok ? flags.waiting : [];
       orders.slipApplying = flags.ok ? flags.applying : [];
+      // K1.3 b2c ▸ รับเงินออเดอร์ออนไลน์ด้วยมือ: บอกชื่อบัญชีที่ลูกค้าโอนเข้า (อาจไม่ใช่เลขพร้อมเพย์รายสาขาของ POS) — อ่านเฉพาะเมื่อมีออเดอร์แบบนั้นในหน้า ◂
+      if (orders.rows.some((o) => o.online && o.canMarkPaid)) orders.receiver = (await receiverFor({ tenantId: ctx.tenantId }, unit.id))?.displayName ?? null;
     }
   }
 

@@ -12,7 +12,7 @@ import { BTN, CARD, ErrorLine, INPUT } from "./ProductsScreenParts";
 import { NAV_BTN, NAV_PRIMARY, Notice, SetupNav, SetupPreviewCard, SetupTodoList, useSetupErrText, withTimeout, type SetupOut } from "./SetupParts";
 
 /** การ์ดลิงก์หน้าจองของร้าน (OQ8 · รวมทุกหน่วยทัวร์) — QR วาดในเครื่องจากลิงก์เดียวกัน */
-function LinkCard({ vm, done }: { vm: SetupVM; done: boolean }) {
+function LinkCard({ vm, base, done }: { vm: SetupVM; base: string; done: boolean }) {
   const t = useTranslations("trips");
   const url = vm.booking.bookUrl;
   const full = /^https?:\/\//.test(url); // V12: QR เป็น URL เต็มเสมอ — ที่อยู่เว็บไม่ได้ตั้ง (ลิงก์สัมพัทธ์) ⇒ ไม่วาด QR + บอกเหตุ
@@ -81,6 +81,12 @@ function LinkCard({ vm, done }: { vm: SetupVM; done: boolean }) {
             {`${t("setup.link.open")} ↗`}
           </a>
           <p className="text-sm text-[color:var(--color-ink-soft)]">{t("setup.link.allUnits")}</p>
+          <p data-testid="trips-setup-lvb" className="text-sm text-[color:var(--color-ink-soft)]">
+            {t("channels.link.lvb")}{" "}
+            <a href={`${base}/products`} className="text-[color:var(--color-accent)] underline underline-offset-2">
+              {t("channels.link.lvbLink")}
+            </a>
+          </p>
           <p className="text-sm text-[color:var(--color-muted)]">{t("setup.link.slugHint")}</p>
         </div>
       </div>
@@ -144,7 +150,7 @@ export default function SetupStepLink({ vm, base, unitSlug }: { vm: SetupVM; bas
     <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2">
       <div className="flex min-w-0 flex-col gap-4">
         {opened && !done ? <p role="status" className="rounded-xl border-2 border-[color:var(--color-ink)] px-3 py-2 text-sm font-bold">{`✓ ${opened.confirm ? t("setup.open.doneConfirm") : t("setup.open.done")}`}</p> : null}
-        <LinkCard vm={vm} done={done} />
+        <LinkCard vm={vm} base={base} done={done} />
         {!opened && !done ? (
           <section className={CARD}>
             {vm.booking.contactEmpty && !blockedBy ? (

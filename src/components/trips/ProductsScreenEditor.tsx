@@ -53,10 +53,9 @@ export default function ProductsScreenEditor({ unitSlug, vm, sourceKind = null }
   const statusTh = p.status === "ACTIVE" ? t("products.statusActive") : p.status === "DRAFT" ? t("products.statusDraft") : t("products.statusArchived");
   const adult = vm.paxRows.find((r) => r.code === "ADULT") ?? vm.paxRows.find((r) => r.countsCapacity) ?? null;
   const settingsHref = `/app/u/${unitSlug}/trips/settings?scope=PRODUCT&id=${encodeURIComponent(p.id)}`;
-  // TRIPS L1.3 b ▸ สินค้า Liveaboard: แท็บ "เรือและเคบิน" แรกสุด · ผูกเรือแล้ว (หรือยังโหลดไม่เสร็จ) ⇒ ป้ายยังเปิดขายไม่ได้ + ปุ่มเผยแพร่ปิด (บริการปฏิเสธ BAD_STATE อยู่แล้ว) ◂
+  // TRIPS L1.3 b ▸ สินค้า Liveaboard: แท็บ "เรือและเคบิน" แรกสุด · L1.5a1c: เผยแพร่ได้เหมือนทัวร์ (ด่านอยู่ที่บริการ) · ป้ายบอกเมื่อลูกค้ายังจองเองไม่ได้ ◂
   const isLvb = p.productType === "LIVEABOARD";
   const [lvb, setLvb] = useState<LvbState>(null);
-  const lvbLocked = isLvb && (lvb === null || lvb.linked); // mn-11: ปิดเฉพาะระหว่างโหลดและเมื่อผูกเรือ (โหลดล้ม ⇒ แท็บแสดงข้อความ · บริการยังกันเอง)
   // TRIPS S1.1 b2 ▸ สินค้าของผู้ให้บริการ: ป้าย "ยังเปิดขายไม่ได้ (รอระบบส่งคำขอจอง)" + ปุ่มเผยแพร่ปิด (บริการปฏิเสธ BAD_STATE อยู่แล้ว · S1.2 ถอด) ◂
   const [sup, setSup] = useState<SupplierPanelState>(null);
   const supLocked = sup ? sup.supplier : sourceKind === "SUPPLIER"; // r1 m8: ก่อนแผงตอบใช้ค่าจากหน้า (ProductDTO) — ปุ่มเผยแพร่ไม่เปิดชั่วครู่
@@ -99,7 +98,7 @@ export default function ProductsScreenEditor({ unitSlug, vm, sourceKind = null }
                 {statusTh}
               </Pill>
             </span>
-            {isLvb && lvb?.linked ? <NotOnSalePill testid="trips-lvb-notonsale" text={t("lvb.notOnSale")} /> : null}
+            {isLvb && lvb?.linked && !lvb.online ? <NotOnSalePill testid="trips-lvb-notonsale" text={t("lvb.online.closed")} /> : null}
             {supLocked ? <NotOnSalePill testid="trips-product-supplier-notonsale" text={t("suppliers.panel.notOnSale")} /> : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -107,12 +106,12 @@ export default function ProductsScreenEditor({ unitSlug, vm, sourceKind = null }
               {t("editor.preview")}
             </button>
             {f.canPublish && p.status === "DRAFT" ? (
-              <button type="button" data-testid="trips-product-publish" className={BTN} disabled={busy || lvbLocked || supLocked} title={supLocked ? t("suppliers.panel.notOnSaleLong") : lvbLocked ? t("lvb.notOnSaleLong") : undefined} onClick={() => void run(() => publishProductAction(unitSlug, { productId: p.id }))}>
+              <button type="button" data-testid="trips-product-publish" className={BTN} disabled={busy || supLocked} title={supLocked ? t("suppliers.panel.notOnSaleLong") : undefined} onClick={() => void run(() => publishProductAction(unitSlug, { productId: p.id }))}>
                 {t("editor.publish")}
               </button>
             ) : null}
             {f.canPublish && p.status === "ACTIVE" ? (
-              <button type="button" data-testid="trips-product-unpublish" className={BTN} disabled={busy} onClick={() => void run(() => unpublishProductAction(unitSlug, { productId: p.id }))}>
+              <button type="button" data-testid="trips-product-unpublish" className={BTN} disabled={busy} title={lvb?.linked ? t("lvb.online.holdNote") : undefined} onClick={() => void run(() => unpublishProductAction(unitSlug, { productId: p.id }))}>
                 {t("editor.unpublish")}
               </button>
             ) : null}
@@ -162,7 +161,7 @@ export default function ProductsScreenEditor({ unitSlug, vm, sourceKind = null }
       </header>
 
       {/* ── เรือและเคบิน (TRIPS L1.3 b · เฉพาะ Liveaboard) ── */}
-      {isLvb ? <LiveaboardTab unitSlug={unitSlug} productId={p.id} onState={setLvb} /> : null}
+      {isLvb ? <LiveaboardTab unitSlug={unitSlug} productId={p.id} syncKey={`${p.status}|${p.currency}`} onState={setLvb} /> : null}
 
       {/* ── ผู้ให้บริการและต้นทุน (TRIPS S1.1 b2 · แผงโหลดเอง · ไม่มีสิทธิ์ดูต้นทุน ⇒ ไม่มีส่วนต้นทุน) ── */}
       <SupplierProductPanel key={p.id} unitSlug={unitSlug} productId={p.id} syncKey={supSync} onState={setSup} />

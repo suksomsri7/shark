@@ -256,6 +256,7 @@ function Plan(p: BookCabinsData & { href: (q: Record<string, string>) => string 
     else decks.push({ name: c.deck, cabins: [c] });
   }
   const gone = error?.code === "CABIN_TAKEN";
+  const reach = bookReachText(vm.shop);
   const limited = error?.code === "RATE_LIMITED";
   const box = "mt-3 rounded-xl border border-[color:var(--color-danger)] bg-[color:var(--color-surface)] px-4 py-3 text-sm text-[color:var(--color-danger)]";
   return (
@@ -315,7 +316,7 @@ function Plan(p: BookCabinsData & { href: (q: Record<string, string>) => string 
         </ul>
       ) : null}
       {pick.cabins.length ? <p data-testid="book-one-type" className={RULE}>{t("la.oneType")}</p> : null}
-      <p className={RULE}>{t("la.rule")}</p>
+      <p className={RULE}>{reach ? t("la.ruleReach", { contact: reach }) : t("la.rule")}</p>
     </section>
   );
 }

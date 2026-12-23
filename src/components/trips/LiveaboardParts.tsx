@@ -62,7 +62,7 @@ export function effectiveOf<V extends { effectiveFrom: string }>(versions: reado
 export const NOTE = "rounded-lg border border-dashed border-[color:var(--color-note-line)] bg-[color:var(--color-note)] px-3 py-2 text-sm text-[color:var(--color-note-ink)]";
 export const DANGER_BOX = "rounded-lg border border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)] [overflow-wrap:anywhere]";
 export const SOFT_BOX = "rounded-lg bg-[color:var(--color-surface-2)] px-3 py-2 text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]";
-/** ป้าย "ยังเปิดขายไม่ได้ · รอระบบจองเตียง" (กรอบหนาสีหมึก ตามภาพ) */
+/** ป้ายสถานะขายของหัวสินค้า (กรอบหนาสีหมึก ตามภาพ) — หน้าจองออนไลน์ยังไม่เปิด · สินค้าของผู้ให้บริการ */
 export function NotOnSalePill({ testid, text }: { testid: string; text: string }) {
   return (
     <span data-testid={testid} className="inline-flex items-center whitespace-nowrap rounded-md border-2 border-[color:var(--color-ink)] px-2 py-0.5 text-sm font-bold text-[color:var(--color-ink)]">

@@ -2,7 +2,7 @@
 // components/ticket-buy/TbPickForm.tsx — จอ ก ส่วนเลือกจำนวนตั๋วต่อประเภท + แถบล่าง (ภาพ 02 ก) · RUN TRIPS K1.3 b1
 // 🔴 จอไม่คิดเลขเงิน: แถบล่างแสดง "จำนวนใบ" — ยอดรวมจากบริการแสดงหน้ายืนยัน (platform ไม่มีตัวคิดราคาของหน้าเลือก · หนี้ wo-notes)
 // ฟอร์ม POST ไป server action (ถือที่) · ค่าที่ส่ง: e d s p nonce (+ from lang เพื่อพากลับ) · เพดานรวมตามค่าคงที่ของ platform (เซิร์ฟเวอร์ตรวจซ้ำ)
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import { TB_CTA } from "./TbShell";
 import { bahtShort, tbT, type TbLocale } from "./tb-i18n";
@@ -18,7 +18,7 @@ function Submit({ label, disabled }: { label: string; disabled: boolean }) {
   );
 }
 
-export function TbPickForm({ locale, types, hidden, when, maxQty, action, open }: { locale: TbLocale; types: TbPickType[]; hidden: Record<string, string>; when: string; maxQty: number; action: (fd: FormData) => void | Promise<void>; open: boolean }) {
+export function TbPickForm({ locale, types, hidden, when, maxQty, action, open, reach }: { locale: TbLocale; types: TbPickType[]; hidden: Record<string, string>; when: string; maxQty: number; action: (fd: FormData) => void | Promise<void>; open: boolean; reach?: ReactNode }) {
   const t = tbT(locale);
   const [qty, setQty] = useState<Record<string, number>>({});
   const total = useMemo(() => Object.values(qty).reduce((a, n) => a + n, 0), [qty]);
@@ -72,6 +72,7 @@ export function TbPickForm({ locale, types, hidden, when, maxQty, action, open }
           );
         })}
       </section>
+      {types.some((x) => x.priceSatang <= 0) ? reach : null}
       <p className="text-sm text-[color:var(--color-muted)]">{t("pick.max", { n: maxQty })}</p>
       <div data-testid="tb-bar" data-count={total} data-book-bottombar className="fixed inset-x-0 bottom-0 z-10 border-t bg-[color:var(--color-surface)] px-4 py-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] lg:static lg:rounded-2xl lg:border lg:shadow-none">
         <div className="mx-auto flex w-full max-w-[1120px] items-center gap-4 lg:flex-col lg:items-stretch">
