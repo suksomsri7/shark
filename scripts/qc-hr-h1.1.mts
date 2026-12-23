@@ -1521,7 +1521,7 @@ async function runS10(fx: Any): Promise<void> {
     const rc = await runOf("2030-03");
     const a2 = await inAct(W.payAll, pathP, async () => payAct.approvePayrollRunAction(await apF(rc)));
     const stA2 = (await runOf("2030-03"))?.status;
-    const m2 = await inAct(W.payAll, pathP, () => payAct.markPaidAction(pf(rc)));
+    const m2 = await inAct(W.payAll, pathP, () => payAct.markPaidAction(fd({ systemId: sP.id, runId: rc?.id ?? "∅", ackOtherTaxYear: "on" }))); // ORACLE-EDIT (HOTFIX-1223) ▸ แผนจ่าย 2030 กดจ่ายวันนี้ = คนละปีภาษี ⇒ ต้องส่งรับทราบ (qc-hr-hotfix-1223 B4) ◂
     const stM2 = (await runOf("2030-03"))?.status;
     chk("S10.7c", okOut(c2) && !!rc && okOut(a2) && stA2 === "APPROVED" && !m2.threw && stM2 === "PAID", "create ok · APPROVED · PAID", `create=${okOut(c2) ? "ok" : short(c2.text, 50)} approve=${stA2} (${okOut(a2) ? "ok" : short(a2.text, 40)}) paid=${stM2}`);
     // refusals of the branch viewer [u1]: create on an empty period · approve / markPaid / reverse on a run prepared by the SERVICE (setup, not the control)
