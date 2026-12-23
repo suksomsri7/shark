@@ -13,8 +13,9 @@ type RawOrderRow = RawOrdersVM["rows"][number];
 
 export type EventVM = Omit<RawEventVM, "summary"> & { summary: Omit<RawEventVM["summary"], "paidRevenueSatang"> & { paidRevenueSatang: number | null } };
 export type OrderRow = Omit<RawOrderRow, "buyerPhone" | "code" | "totalSatang"> & { totalSatang: number | null };
+/** receiver = ชื่อบัญชีที่ลูกค้าออนไลน์โอนเข้า (null = หน่วยยังไม่ตั้งผู้รับเงิน) — หน้า server เติมเมื่อมีออเดอร์ออนไลน์ที่ผู้ใช้กดรับเงินได้ (K1.3 b2c) */
 /** slipWaiting/slipApplying = id ออเดอร์ในหน้านี้ที่มีสลิปรอตรวจ / อนุมัติแล้วรอคิวลงเงิน (หน้า server เติมจาก ticketSlipOrderFlags · K1.3 b2a) */
-export type OrdersVM = Omit<RawOrdersVM, "rows"> & { rows: OrderRow[]; slipWaiting?: string[]; slipApplying?: string[] };
+export type OrdersVM = Omit<RawOrdersVM, "rows"> & { rows: OrderRow[]; slipWaiting?: string[]; slipApplying?: string[]; receiver?: string | null };
 
 /** ด่านเห็นยอดเงินบนจอ: รับเงินได้ หรือสิทธิ์ค่าตั้งเงิน หรือ OWNER/MANAGER */
 export function showMoneyOf(perms: { canMarkPaid: boolean; canSettingsMoney: boolean }, role: string): boolean {
@@ -31,6 +32,7 @@ export function redactOrders(o: RawOrdersVM, showMoney: boolean): OrdersVM {
     rows: o.rows.map((r) => ({
       id: r.id, orderNo: r.orderNo, buyerName: r.buyerName, qty: r.qty, totalSatang: showMoney ? r.totalSatang : null,
       status: r.status, paidAt: r.paidAt, createdAt: r.createdAt, group: r.group, canMarkPaid: r.canMarkPaid, canCancel: r.canCancel,
+      online: r.online, phoneMasked: showMoney ? r.phoneMasked : null,
     })),
   };
 }

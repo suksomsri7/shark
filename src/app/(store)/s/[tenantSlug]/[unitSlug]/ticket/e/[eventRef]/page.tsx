@@ -1,13 +1,13 @@
 // /s/[tenant]/[unit]/ticket/e/[eventRef] — จอ ก เลือกวัน · รอบ · ประเภท/จำนวน (ภาพ 02 ก) · RUN TRIPS K1.3 b1 (ใบ K1.3 §4 ก)
-// ทางเข้า platform loadTicketPick (รอบ 7 วันจาก ?from · ref ทึบของงาน/รอบ/ประเภท · nonce ฟอร์มถือ) + loadTicketShop (ชื่อร้านที่หัว)
+// ทางเข้า platform loadTicketPick (รอบ 7 วันจาก ?from · ref ทึบของงาน/รอบ/ประเภท · nonce ฟอร์มถือ) + loadTicketContact (ชื่อร้านที่หัว + ช่องทางติดต่อ · b2c)
 // สวิตช์ปิด/ไม่พบ ⇒ 404 · ?d = วันที่เลือก · ?s = ref รอบ · ?err = รหัสลูกค้าจาก action (ข้อความจาก ticket.json)
 // 🔴 ไม่คิดเลขเงิน: ราคาต่อใบจาก platform จัดรูปอย่างเดียว · ยอดรวมแสดงหน้ายืนยัน (จากบริการ)
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { loadTicketPick, loadTicketShop } from "@/lib/platform/ticket-buy";
+import { loadTicketContact, loadTicketPick } from "@/lib/platform/ticket-buy";
 import { TICKET_BUY_ERROR_CODES, TICKET_MAX_QTY } from "@/lib/platform/ticket-buy-core";
 import { TbPickForm } from "@/components/ticket-buy/TbPickForm";
-import { TbError, TbShell } from "@/components/ticket-buy/TbShell";
+import { TbError, TbReach, TbShell } from "@/components/ticket-buy/TbShell";
 import { addDays, dayText, hmTh, monName, tbT, wdName, ymdTh } from "@/components/ticket-buy/tb-i18n";
 import { holdTicketAction } from "../../actions";
 import { buyInput, buyLocale, lastOrder, ticketBase } from "../../_buy/req";
@@ -28,7 +28,7 @@ export default async function TicketPickPage(props: Props) {
   const t = tbT(locale);
   const fromQ = YMD_RE.test(one(sp.from)) ? one(sp.from) : null;
   const input = await buyInput(tenantSlug, unitSlug);
-  const [r, shop] = await Promise.all([loadTicketPick({ ...input, eventRef, from: fromQ }), loadTicketShop(input)]);
+  const [r, shop] = await Promise.all([loadTicketPick({ ...input, eventRef, from: fromQ }), loadTicketContact(input)]);
   if (!r.ok && r.code === "NOT_FOUND") notFound();
   const base = ticketBase(tenantSlug, unitSlug);
   const self = `${base}/e/${encodeURIComponent(eventRef)}`;
@@ -41,10 +41,11 @@ export default async function TicketPickPage(props: Props) {
     return `${self}?${q.toString()}`;
   };
   const shell = { locale, shopName: shop.ok ? shop.shop.name : null, homeHref: `${base}?lang=${locale}`, langHrefs: { th: keep("th"), en: keep("en") }, bottomPad: true };
+  const contact = shop.ok ? shop.shop : null;
   if (!r.ok) {
     return (
       <TbShell {...shell}>
-        <TbError code={r.code} t={t} />
+        <TbError code={r.code} t={t} contact={contact} />
       </TbShell>
     );
   }
@@ -93,7 +94,7 @@ export default async function TicketPickPage(props: Props) {
             </h1>
             {r.event.venue ? <p className="break-words text-sm text-[color:var(--color-muted)]">{r.event.venue}</p> : null}
           </div>
-          {err ? <TbError code={err} t={t}>{err === "HOLD_LIMIT" ? <a data-testid="tb-go-order" href={last ? `${base}/order/${encodeURIComponent(last.code)}?lang=${locale}` : `${base}/checkout?e=${encodeURIComponent(r.event.ref)}&lang=${locale}`} className="font-semibold underline">{t(last && !last.same ? "order.viewLast" : "err.goOrder")}</a> : null}</TbError> : null}
+          {err ? <TbError code={err} t={t} contact={contact}>{err === "HOLD_LIMIT" ? <a data-testid="tb-go-order" href={last ? `${base}/order/${encodeURIComponent(last.code)}?lang=${locale}` : `${base}/checkout?e=${encodeURIComponent(r.event.ref)}&lang=${locale}`} className="font-semibold underline">{t(last && !last.same ? "order.viewLast" : "err.goOrder")}</a> : null}</TbError> : null}
 
           <section aria-label={t("pick.days")} className="flex flex-col gap-2">
             <div className="grid grid-cols-5 gap-2">
@@ -169,7 +170,7 @@ export default async function TicketPickPage(props: Props) {
           ) : null}
         </div>
         <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-6 lg:self-start">
-          <TbPickForm key={chosen?.ref ?? "none"} locale={locale} types={types} hidden={hidden} when={when} maxQty={TICKET_MAX_QTY} open={!!chosen} action={holdTicketAction.bind(null, tenantSlug, unitSlug)} />
+          <TbPickForm key={chosen?.ref ?? "none"} locale={locale} types={types} hidden={hidden} when={when} maxQty={TICKET_MAX_QTY} open={!!chosen} reach={<TbReach contact={contact} t={t} />} action={holdTicketAction.bind(null, tenantSlug, unitSlug)} />
         </div>
       </div>
     </TbShell>

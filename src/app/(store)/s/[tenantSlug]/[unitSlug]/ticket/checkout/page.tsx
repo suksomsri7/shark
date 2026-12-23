@@ -4,7 +4,7 @@
 // 🔴 อ่าน tk_hold ⇒ dynamic (no-store) · ยอดทุกตัวจาก VM ของบริการ (จอไม่คิดเลขเงิน) · ปุ่มยกเลิก/เลือกใหม่ = POST (releaseTicketAction)
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { loadTicketCheckout, loadTicketNames, loadTicketShop } from "@/lib/platform/ticket-buy";
+import { loadTicketCheckout, loadTicketContact, loadTicketNames } from "@/lib/platform/ticket-buy";
 import { TbAutoSubmit, TbTimer } from "@/components/ticket-buy/TbClient";
 import { TbError, TbShell, TB_BTN, TB_CARD, TB_CTA } from "@/components/ticket-buy/TbShell";
 import { bahtFull, bahtShort, nameIn, tbT, whenText, type TbT } from "@/components/ticket-buy/tb-i18n";
@@ -38,12 +38,13 @@ export default async function TicketCheckoutPage(props: Props) {
   const locale = await buyLocale(sp.lang);
   const t = tbT(locale);
   const input = await buyInput(tenantSlug, unitSlug);
-  const [r, shop] = await Promise.all([loadTicketCheckout(input), loadTicketShop(input)]);
+  const [r, shop] = await Promise.all([loadTicketCheckout(input), loadTicketContact(input)]);
   if (!r.ok && r.code === "NOT_FOUND") notFound();
   const base = ticketBase(tenantSlug, unitSlug);
   const e = REF_RE.test(one(sp.e)) ? one(sp.e) : "";
   const self = (l: string) => `${base}/checkout?${e ? `e=${e}&` : ""}lang=${l}`;
   const shell = { locale, shopName: shop.ok ? shop.shop.name : null, homeHref: `${base}?lang=${locale}`, langHrefs: { th: self("th"), en: self("en") }, title: t("checkout.title") };
+  const contact = shop.ok ? shop.shop : null; // K1.3 b2c ▸ ช่องทางติดต่อร้านใต้ข้อความที่บอกให้ติดต่อร้าน ◂
   const carry = { lang: locale, ...(e ? { e } : {}) };
   const release = releaseTicketAction.bind(null, tenantSlug, unitSlug);
   const qErr = isTicketBuyErrorCode(one(sp.err)) && !isSlipErrorCode(one(sp.err)) ? one(sp.err) : null;
@@ -92,7 +93,7 @@ export default async function TicketCheckoutPage(props: Props) {
             expiredBox
           ) : (
             <>
-              <TbError code={code} t={t} />
+              <TbError code={code} t={t} contact={contact} />
               {code === "PRICE_CHANGED" && typeof r.ok === "boolean" && !r.ok && typeof r.totalSatang === "number" ? <p className="text-base font-semibold tabular-nums">{t("order.total")} {bahtFull(r.totalSatang)}</p> : null}
               <Again t={t} action={release} hidden={carry} testId="tb-again" label={t("checkout.again")} primary />
             </>
@@ -119,7 +120,7 @@ export default async function TicketCheckoutPage(props: Props) {
             expired={expiredBox}
             live={
               <div className="flex flex-col gap-4">
-                {qErr ? <TbError code={qErr} t={t} field={phoneBad ? "phone" : null} /> : null}
+                {qErr ? <TbError code={qErr} t={t} field={phoneBad ? "phone" : null} contact={contact} /> : null}
                 <form action={confirmTicketAction.bind(null, tenantSlug, unitSlug)} className={`flex flex-col gap-4 ${TB_CARD}`}>
                   <input type="hidden" name="nonce" value={r.nonce} />
                   <input type="hidden" name="seen" value={String(vm.totalSatang)} />
