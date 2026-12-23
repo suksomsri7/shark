@@ -13,10 +13,10 @@
 3. สิทธิ์ 2 ชั้นต้องเท่ากับปุ่มเว็บทุกตัว: ชั้น 1 คีย์ `kanban.*` · ชั้น 2 บทบาทบอร์ด ADMIN > EDITOR > VIEWER (`access.ts`) · บอร์ดที่มองไม่เห็น = 404 ไม่ใช่ 403 · ห้ามรั่วว่ามีบอร์ด/การ์ดนั้นอยู่
 4. แยกร้าน: ทุก op กรองด้วย tenant ของผู้เรียก · id ของร้านอื่น = 404
 5. ข้อมูลส่วนบุคคลในผลลัพธ์ (ชื่อ/อีเมลพนักงาน ชื่อลูกค้า) ให้ออกเท่ากับที่ op เดิมของทรัพยากรเดียวกันออก ไม่มากกว่า
-6. เขตไฟล์: `src/lib/modules/kanban/**` · `src/app/api/v1/kanban/**` · `scripts/qc-native-kanban-*.mts` · `docs/api/KANBAN-API.md` (ผ่านตัวสร้างเอกสาร `scripts/gen-kanban-api-docs.mts` ถ้ามีขั้นนี้) · `scripts/kanban-expected.json` ถ้าตัวตรวจจำนวน op ต้องการ · ห้ามแตะ `src/lib/api/**` `src/lib/ai/**` `src/lib/mcp/**` `src/components/**` `prisma/**` — ต้องการของกลาง ⇒ รายงานผู้คุม อย่าแก้เอง
+6. เขตไฟล์: `src/lib/modules/kanban/**` · `src/app/api/v1/kanban/**` · `scripts/qc-kanban-native-*.mts` · `docs/api/KANBAN-API.md` (ผ่านตัวสร้างเอกสาร `scripts/gen-kanban-api-docs.mts` ถ้ามีขั้นนี้) · `scripts/kanban-expected.json` ถ้าตัวตรวจจำนวน op ต้องการ · ห้ามแตะ `src/lib/api/**` `src/lib/ai/**` `src/lib/mcp/**` `src/components/**` `prisma/**` — ต้องการของกลาง ⇒ รายงานผู้คุม อย่าแก้เอง
 7. ชื่อ op และ path ตามแบบแผนของไฟล์เดิม (ชื่อในใบงานเป็นข้อเสนอ ปรับให้เข้าแบบแผนได้ แต่ต้องบอกในรายงาน)
 
-## ข้อสอบ (เขียนก่อนโค้ด — `scripts/qc-native-kanban-k2a.mts` / `-k2b.mts`)
+## ข้อสอบ (เขียนก่อนโค้ด — `scripts/qc-kanban-native-k2a.mts` / `-k2b.mts`)
 ยึดแบบข้อสอบ REST เดิม (`scripts/qc-kanban-k1.15.mts`, `k2.12`, `k3.9`) และ seed QC เดิม (ร้านดำน้ำ · บอร์ดป่าตอง/กะตะ · บน TENANT board พนักงาน = VIEWER) · ข้อสอบต้องคืนสภาพข้อมูลใน `finally` (คืน cardNo seq · ลบของที่สร้าง)
 ทุก op ต้องมีอย่างน้อย:
 - S1 ทางปกติ: ผลตรงกับที่ server action ของเว็บให้ (เทียบข้อมูลในฐานหลังเรียก)
