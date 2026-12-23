@@ -45,12 +45,12 @@ export const personTh = (p: { employeeName: string; unitName: string | null }): 
 
 /** เลขที่หนังสือ/หลักฐานที่คนรับรอง: ต้องแสดงบนการ์ดได้ตรงทุกตัว (การ์ดตัดอักขระจัดรูปแบบ) ⇒ มีอักขระที่ถูกตัด = ไม่รับ — คนรับรองค่าที่ถูกเก็บจริง (HRAPI-78 · N3) */
 export const cardExact = (s: string): boolean => s === "" || typed(s) === `«${s}»`;
-export const CARD_EXACT_MSG = { message: "เลขที่เอกสารใช้อักขระ * _ # | ~ \\ [ ] { } < > « » ` หรือเว้นวรรคซ้อนกันไม่ได้ — การ์ดยืนยันแสดงไม่ครบ ใส่เฉพาะตัวอักษร ตัวเลข ขีด และจุด" };
+export const CARD_EXACT_MSG = { message: "เลขที่เอกสารใช้เครื่องหมาย « » หรืออักขระที่มองไม่เห็นไม่ได้ — ใส่เฉพาะเลขที่หรือชื่อที่เก็บเอกสาร" };
 /** ลบ/ถอนรายการที่อยู่ในรอบร่างรุ่น 2 (HRAPI-78 · F6) */
 export const DRAFT_V2_TH = "รอบร่างนี้ใช้เครื่องคิดรุ่น 2: ระบบดึงข้อมูลล่าสุดมาคิดใหม่ทั้งรอบ (ยอดของคนอื่นอาจเปลี่ยน) และผู้กดยืนยันจะนับเป็นผู้สร้างรอบ จึงอนุมัติรอบนี้เองไม่ได้ (เว้นเจ้าของร้าน)";
 /** งวดเก่ากว่ารอบล่าสุดของคนนี้ = อาจไม่มีรอบมารับรายการ (HRAPI-78 · F5) */
 export const oldPeriodLines = (period: string, latestRun: string | null): HrCardLine[] =>
-  latestRun && period < latestRun ? [info(`ระวัง: งวด ${period} เก่ากว่ารอบจ่ายล่าสุดของคนนี้ (${latestRun}) — ถ้าไม่มีใครสร้างรอบของงวด ${period} รายการนี้จะไม่ถูกจ่ายหรือหัก`)] : [];
+  latestRun && period < latestRun ? [info(`ระวัง: งวด ${periodTh(period)} เก่ากว่ารอบจ่ายล่าสุดของคนนี้ (${periodTh(latestRun)}) — ถ้าไม่มีใครสร้างรอบของงวดนั้น รายการนี้จะไม่ถูกจ่ายหรือหัก`)] : [];
 const OWN_MONEY_TH = "เป็นเงินเดือนของคุณเอง";
 export const ownMoneyLines = (own: boolean): HrCardLine[] => (own ? [info(`ระวัง: ${OWN_MONEY_TH}`)] : []);
 

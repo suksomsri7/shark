@@ -7,7 +7,7 @@ import { z } from "zod";
 import { formatThaiDateFull, formatThaiDateTimeFull } from "@/lib/ui/date";
 import { hrOpViewer } from "../actor";
 import { hrConfirmFirst, hrForbidden } from "../http-errors";
-import { change, defineHrOp, HR_DAY, HR_ID, isRealDay, line, privateLine, typed, type HrApiOp, type HrTargetCtx } from "../op";
+import { change, defineHrOp, HR_DAY, HR_ID, isRealDay, line, textLine, typed, type HrApiOp, type HrTargetCtx } from "../op";
 import type { HrTarget, HrViewer } from "../access";
 import { serializeCancelled, serializeOtFiled, serializeRequestFiled } from "../serialize-write";
 import { correctionLite, coversEmployeeOn, employeeLabel, employeeLite, leaveLite, otRequestLite, punchesOn, punchFor } from "../write-lookup";
@@ -99,7 +99,7 @@ const correctionsCreate = defineHrOp({
         ...(i.kind ? [line("kind", "ชนิด", KIND_TH[String(i.kind)] ?? i.kind)] : []),
         ...(i.attendanceId ? [line("attendanceId", "รายการเดิม", p ? `${KIND_TH[String(p.kind)] ?? p.kind} ${was}` : "ไม่พบ")] : []),
         ...(i.at ? [was ? change("at", "เวลา", was, formatThaiDateTimeFull(bkkAt(String(i.at)))) : line("at", "เวลา", formatThaiDateTimeFull(bkkAt(String(i.at))))] : []),
-        privateLine("requestNote", "เหตุผล", i.requestNote),
+        textLine("requestNote", "เหตุผล", i.requestNote),
         line([], "ผล", "เจ้าของร้านเป็นผู้กดยืนยัน = แก้เวลาทันที · ผู้อื่นกด = รออนุมัติ — มีผลกับชั่วโมงทำงานและเงินของงวดที่ยังไม่อนุมัติ"),
       ];
     },
@@ -211,7 +211,7 @@ const otCreate = defineHrOp({
         line("employeeId", "พนักงาน", employeeLabel(await employeeLite(c.ctx, String(i.employeeId)))),
         line("date", "วันที่", formatThaiDateFull(String(i.date))),
         line(["start", "end"], "เวลา", `${String(i.start)}–${String(i.end)}${next ? " (เลิกวันถัดไป)" : ""}`),
-        ...(i.requestNote !== undefined ? [privateLine("requestNote", "เหตุผล", i.requestNote)] : []),
+        ...(i.requestNote !== undefined ? [textLine("requestNote", "เหตุผล", i.requestNote)] : []),
       ];
     },
     doneTh: (d) => `ยื่นคำขอโอทีแล้ว — รออนุมัติ${(d as { warnWeek?: unknown }).warnWeek === true ? " · เตือน: โอทีสัปดาห์นี้เกิน 36 ชั่วโมง" : ""}`,

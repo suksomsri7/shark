@@ -70,7 +70,7 @@ const AP_IDS: ApprovalIds = {
   full: "sec-inbox-detail",
 };
 
-const inTab = (r: InboxRow, tab: Tab) => (tab === "money" ? r.cls.money : tab === "customer" ? r.cls.customer : tab === "delete" ? r.cls.destructive : true);
+const inTab = (r: InboxRow, tab: Tab) => (tab === "money" ? r.cls.money : tab === "customer" ? r.cls.customer : tab === "delete" ? r.cls.cancels : true);
 
 export default function SecretaryInboxScreen() {
   const { c } = useTheme();

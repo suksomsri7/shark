@@ -105,7 +105,7 @@ export function approvePostingLine(f: PayrollRunFacts): HrCardLine {
   if (f.engine === 1)
     return info(
       p.bookId
-        ? `ลงบัญชีทันทีใน${book} วันที่ ${f.payDate}: ค่าใช้จ่ายเงินเดือน ${bahtTh(f.grossSatang + f.ssoEmployerSatang)} · ตัดเงินฝากธนาคาร ${bahtTh(f.netSatang)} · ประกันสังคมค้างนำส่ง ${bahtTh(f.ssoEmployeeSatang + f.ssoEmployerSatang)} · ภาษีค้างนำส่ง ${bahtTh(f.whtSatang)}`
+        ? `ลงบัญชีทันทีใน${book} วันที่ ${dayTh(f.payDate)}: ค่าใช้จ่ายเงินเดือน ${bahtTh(f.grossSatang + f.ssoEmployerSatang)} · ตัดเงินฝากธนาคาร ${bahtTh(f.netSatang)} · ประกันสังคมค้างนำส่ง ${bahtTh(f.ssoEmployeeSatang + f.ssoEmployerSatang)} · ภาษีค้างนำส่ง ${bahtTh(f.whtSatang)}`
         : "ไม่ลงบัญชี: ไม่มีสมุดที่พร้อมลงเงินเดือน (ยังไม่เปิดระบบบัญชี ปิดการลงไว้ หรือมีหลายสมุดที่ยังไม่ได้เลือก) · รอบที่ไม่ได้ลงบัญชีกลับรายการไม่ได้",
     );
   return info(p.bookId ? `ลงบัญชีใน${book}: ตั้งเงินเดือนค้างจ่าย ${bahtTh(f.netSatang)} พร้อมประกันสังคมและภาษีค้างนำส่ง · ตัดเงินตอนบันทึกจ่าย` : p.link === "OFF" ? "ไม่ลงบัญชี: ปิดการลงบัญชีเงินเดือนไว้ที่หน้าตั้งค่า" : "ไม่ลงบัญชี: ยังไม่ได้เลือกสมุดบัญชีสำหรับเงินเดือน");
@@ -141,7 +141,7 @@ const PAY_DATE_NO_BOOK_TH = "รอบนี้ไม่ได้ลงบัญ
 function v1YearGap(f: PayrollRunFacts, today: string): string | null {
   const years = [f.periodKey, f.payDate, today].map((d) => d.slice(0, 4));
   if (new Set(years).size === 1) return null;
-  return `ระวังข้ามปีภาษี: งวด ${f.periodKey} (ปี ${Number(years[0]) + 543}) · วันจ่ายตามแผน ${dayTh(f.payDate)} (${yearTh(f.payDate)}) · บันทึกจ่ายวันนี้ ${dayTh(today)} (${yearTh(today)}) — เครื่องคิดรุ่นเดิมไม่คำนวณภาษีใหม่ให้ตรงปีที่จ่าย ภาษีคงตามที่คำนวณไว้ ${bahtTh(f.whtSatang)} · ตรวจกับนักบัญชีก่อนยืนยัน`;
+  return `ระวังข้ามปีภาษี: งวด ${periodTh(f.periodKey)} · วันจ่ายตามแผน ${dayTh(f.payDate)} (${yearTh(f.payDate)}) · บันทึกจ่ายวันนี้ ${dayTh(today)} (${yearTh(today)}) — เครื่องคิดรุ่นเดิมไม่คำนวณภาษีใหม่ให้ตรงปีที่จ่าย ภาษีคงตามที่คำนวณไว้ ${bahtTh(f.whtSatang)} · ตรวจกับนักบัญชีก่อนยืนยัน`;
 }
 export const TAX_YEAR_FIELD = "acknowledgeOtherTaxYear";
 /** บรรทัดเตือน + การรับทราบ — ยังไม่รับทราบ = ไม่ให้เสนอ พร้อมบอกว่าทำไม */

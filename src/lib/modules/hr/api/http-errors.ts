@@ -12,12 +12,20 @@ import type { HrOpMeta } from "./access";
 const NOT_FOUND_TH = "ไม่พบข้อมูลนี้ในระบบงานบุคคล หรือคีย์นี้ไม่มีสิทธิ์ดู";
 const NOT_FOUND_EN = "Not found in this HR system, or not available to this key.";
 
+const KEY_SCOPE_TH = "คีย์นี้ไม่มีสิทธิ์ทำรายการนี้ในระบบงานบุคคล";
+const PERSON_TH: Readonly<Record<string, string>> = {
+  [NOT_FOUND_TH]: "ไม่พบข้อมูลนี้ในระบบงานบุคคล หรือบัญชีของคุณไม่มีสิทธิ์ดู",
+  [KEY_SCOPE_TH]: "บัญชีของคุณไม่มีสิทธิ์ทำรายการนี้ในระบบงานบุคคล — ขอสิทธิ์จากเจ้าของร้าน",
+};
+/** HRAPI-FINAL-FIX (L5) ▸ คำปฏิเสธที่เขียนไว้สำหรับคีย์ API → คำของ "คน" (ในแอป · แอปที่คนเชื่อม · คนกดยืนยัน) — ข้อความอื่น = null */
+export const hrPersonWording = (messageTh: string): string | null => PERSON_TH[messageTh] ?? null;
+
 /** 404 เดียวของทุก op — สร้างใหม่ทุกครั้ง (ธง nothingWritten ผูกกับ object) */
 export const hrNotFound = (): ApiError => nothingWritten(new ApiError(404, "not_found", NOT_FOUND_TH, NOT_FOUND_EN));
 
 /** scope ที่ handler ตรวจซ้ำ (ชนิดรายงาน · hr.leave.decide ของการยื่นแทน) — รูปเดียวกับด่านของแกน */
 export const hrScopeMissing = (scope: string): ApiError =>
-  nothingWritten(new ApiError(403, "scope_missing", "คีย์นี้ไม่มีสิทธิ์ทำรายการนี้ในระบบงานบุคคล", "This API key does not have the scope required for this operation.", `ต้องการสิทธิ์ ${scope}`));
+  nothingWritten(new ApiError(403, "scope_missing", KEY_SCOPE_TH, "This API key does not have the scope required for this operation.", `ต้องการสิทธิ์ ${scope}`));
 
 /** ปฏิเสธตามกติกาของ HR ที่ scope แก้ไม่ได้ (ใบลาของเจ้าของร้าน · ของผู้ออกคีย์เอง) */
 export const hrForbidden = (th: string, en: string): ApiError => nothingWritten(new ApiError(403, "forbidden", th, en));

@@ -26,7 +26,7 @@ K1|C|[db] key with only hr.payroll.write (or only hr.payroll.pay): refusals of f
 O1|C|[db] profile updates write only the fields sent: a screen save committed while the confirmation waits ⇒ STALE and that save survives; same for the filing person; first row created meanwhile ⇒ no overwrite
 O2|C|[db] tax id with a wrong check digit is refused when proposing, no proposal row
 E2|C|[db] engine 2 run made by the services (create → approve → pay): approved but not finalized ⇒ refused by bank file and SSO110; finalized ⇒ bank file, PND1, SSO110, leaver 50 Tawi and salary certificate through the ops equal the stored v2 figures; downloads match
-N1|C|[pure] contentBase64 is a blocked output name; declaring it on an op with a tool or another scope does not load; cardShows needs a private op
+N1|C|[pure] contentBase64 is a blocked output name; declaring it on an op with a tool or another scope does not load; ORACLE-EDIT (HRAPI-FINAL-FIX · L3): the reason of voiding a certificate stays on a private card (every typed text of every op is shown in full now, no per-op list)
 Z1|C|no residue
 `.trim().split("\n").map((l) => {
   const [id, sv, t] = l.split("|");
@@ -59,7 +59,7 @@ async function pure(): Promise<void> {
     blocked: OUT.isBlockedKey("contentBase64") && !OUT.isBlockedKey("contentBase64", ["contentBase64"]), cut: canon(OUT.stripBlocked({ a: { contentBase64: "x", b: 1 } })) === canon({ a: { b: 1 } }),
     ok: OP.hrDeclarationProblem(file) === null, tool: /contentBase64/.test(bad({ ...file, tool: { name: "hr_x_get" }, hr: { channel: "rest+tool", personKeys: ["hr.payroll.pay"], exposes: ["contentBase64"] } })), scope: /contentBase64/.test(bad({ ...file, action: "hr.payrun.read" })),
     four: srt(HR_OPS.filter((o) => o.hr.exposes?.includes("contentBase64")).map((o) => o.id)) === srt(["bankFiles.download", "filings.download", "taxCerts.download", "salaryCerts.download"]),
-    shows: op("salaryCerts.void").hr.cardShows?.[0] === "voidReason" && OP.hrDeclarationProblem(v) === null && /cardShows/.test(bad({ ...v, hr: { ...v.hr, private: { none: "เหตุผลที่ยาวพอสมควร" } } })),
+    shows: op("salaryCerts.void").hr.private === true && v.hr.private === true && OP.hrDeclarationProblem(v) === null,
   }, bad(file));
 }
 

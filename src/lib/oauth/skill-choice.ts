@@ -14,7 +14,8 @@ import { getAccess } from "@/lib/ai/secretary/access";
 import { toolRegistry } from "@/lib/ai/tools";
 import { TOOL_NAME_RE, annotationsOf, listTokens, mcpToolDefOf, personSurfaceVerdict, type McpPersonCtx } from "@/lib/mcp/tools";
 import { FEEDBACK_TOOLS } from "@/lib/mcp/feedback";
-import { HR_CONSENT_MARK, HR_CONSENT_TEXT, hrGrantHasSkill, isHrSkillId } from "@/lib/modules/hr/api/consent"; // HRAPI-SYNC ◂
+import { hrToolLabel } from "@/lib/modules/hr/api/tools"; // HRAPI-FINAL-FIX L6 ◂
+import { HR_CONSENT_MARK, hrConsentTextFor, hrGrantHasSkill, isHrSkillId } from "@/lib/modules/hr/api/consent"; // HRAPI-SYNC ◂
 
 /** กลุ่มบัญชี (สกิล account + account_*) แสดงเป็นกลุ่มย่อยพับได้ มีช่องติ๊กแม่ */
 export const ACCOUNT_GROUP = "account";
@@ -129,8 +130,9 @@ export async function skillChoicesFor(userId: string, tenantId: string): Promise
   for (const s of skillsForTenant(pc.openedSystemTypes) as Skill[]) {
     const m = measure(s.tools);
     if (m.tools === 0) continue;
+    const own = isHrSkillId(s.id) ? s.tools.filter((n) => TOOL_NAME_RE.test(n) && reg.has(n) && personSurfaceVerdict(n, pc).ok).map((n) => ({ name: n, th: hrToolLabel(n), read: annotationsOf(n).readOnlyHint })) : []; // HRAPI-FINAL-FIX L6 ▸ สิ่งที่ "คนนี้" ได้จริง ◂
     const noPos = s.id === "sales" && !pc.openedSystemTypes.includes("POS");
-    skills.push({ id: s.id, label: noPos ? SALES_NO_POS.label : s.label, desc: noPos ? SALES_NO_POS.desc : isHrSkillId(s.id) ? HR_CONSENT_TEXT[s.id].th : DESC_TH[s.id] ?? s.label, ...(isHrSkillId(s.id) ? { descEn: HR_CONSENT_TEXT[s.id].en } : {}), ...m, inAccountGroup: isAccountSkill(s.id), inHrGroup: isHrSkillId(s.id), alsoLoads: [...(s.alsoLoads ?? [])], defaultOn: false });
+    skills.push({ id: s.id, label: noPos ? SALES_NO_POS.label : s.label, desc: noPos ? SALES_NO_POS.desc : isHrSkillId(s.id) ? hrConsentTextFor(s.id, own).th : DESC_TH[s.id] ?? s.label, ...(isHrSkillId(s.id) ? { descEn: hrConsentTextFor(s.id, own).en } : {}), ...m, inAccountGroup: isAccountSkill(s.id), inHrGroup: isHrSkillId(s.id), alsoLoads: [...(s.alsoLoads ?? [])], defaultOn: false });
   }
   const defaults = defaultChoice(skills, base.tools);
   for (const s of skills) s.defaultOn = defaults.includes(s.id);

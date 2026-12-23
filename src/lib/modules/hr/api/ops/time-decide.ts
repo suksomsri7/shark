@@ -13,7 +13,7 @@ import { rosterOpCore } from "../../roster-board";
 import { ROSTER_MSG, type RosterMsgCode } from "../../roster-board-shared";
 import { hrExpected, hrOpViewer } from "../actor";
 import { hrForbidden, hrNotFound, hrStateConflict, hrUnprocessable } from "../http-errors";
-import { defineHrOp, HR_DAY, HR_ID, line, privateLine, type HrApiOp, type HrTargetCtx } from "../op";
+import { defineHrOp, HR_DAY, HR_ID, line, textLine, type HrApiOp, type HrTargetCtx } from "../op";
 import { serializeClockFor, serializePublish, serializeRecompute } from "../serialize-decide";
 
 const TEST = "qc-hr-api-3";
@@ -132,7 +132,7 @@ const clockFor = defineHrOp({
         line("employeeId", "พนักงาน", f.who),
         line("kind", "ลงเวลา", PUNCH_TH[String(input.kind)]),
         ...f.lines.map(([label, value]) => line([], label, value)),
-        ...(input.note === undefined ? [] : [privateLine("note", "หมายเหตุ", input.note)]),
+        ...(input.note === undefined ? [] : [textLine("note", "หมายเหตุ", input.note)]),
       ];
     },
     basis: async (c) => {
@@ -189,7 +189,7 @@ const recompute = defineHrOp({
       if (!f) throw hrNotFound();
       if (f.next.state === "refused") throw hrStateConflict(f.next.reason);
       if (f.next.state === "unchanged") throw hrStateConflict("คิดใหม่แล้วได้ผลเหมือนเดิม — ไม่มีอะไรให้ทำ");
-      return [...f.lines.map(([label, value]) => line([], label, value)), privateLine("reason", "เหตุผลที่คิดผลใหม่", input.reason)];
+      return [...f.lines.map(([label, value]) => line([], label, value)), textLine("reason", "เหตุผลที่คิดผลใหม่", input.reason)];
     },
     basis: async (c) => (await dayFactsOf(c, c.params.dayId!))?.mark ?? "gone",
     doneTh: (d) => { const r = d as { changed?: boolean; removed?: boolean }; return r.removed ? "คิดผลลงเวลาใหม่แล้ว — แถวผลของวันนั้นถูกลบ เพราะไม่มีกะหรือรอบงานรองรับแล้ว" : r.changed ? "คิดผลลงเวลาใหม่แล้ว — ผลของวันนั้นเปลี่ยน" : "คิดผลลงเวลาใหม่แล้ว — ผลเหมือนเดิม"; },

@@ -7,7 +7,7 @@ import { formatThaiDateFull, formatThaiDateTimeFull } from "@/lib/ui/date";
 import { hrOpViewer } from "../actor";
 import { assertDone, employeeBasis, employeeTarget, homeRow, offboardPlan, type MasterRow, type OffboardPlan } from "../employee-target";
 import { hrConfirmFirst, hrForbidden, hrNotFound, hrStateConflict, hrUnprocessable } from "../http-errors";
-import { defineHrOp, HR_DAY, line, privateLine, typed, type HrApiOp, type HrCardLine } from "../op";
+import { defineHrOp, HR_DAY, line, textLine, typed, type HrApiOp, type HrCardLine } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeNoteAdded, serializeOffboarded, serializeProbationPassed } from "../serialize-employees";
 import { canSeeLifecycle, LIFE_TEXT } from "../../lifecycle";
@@ -69,7 +69,7 @@ const offboard = defineHrOp({
       return [
         line("reasonCode", "เหตุผล", REASON_TH[String(i.reasonCode)] ?? i.reasonCode),
         line("endDate", "วันสุดท้ายของการจ้าง", `${formatThaiDateFull(p.end)}${i.endDate === undefined ? " (วันนี้)" : ""}`),
-        ...(i.note === undefined ? [] : [privateLine("note", "หมายเหตุ", i.note)]),
+        ...(i.note === undefined ? [] : [textLine("note", "หมายเหตุ", i.note)]),
         line("revokeAccess", "สิทธิ์เข้าแอป", `${accountText(p)}${i.revokeAccess === undefined && p.account ? " (ตามค่าตั้งของร้าน)" : ""}`),
         ...(p.revoke && p.account ? [info("ตัดการเชื่อมต่อผู้ช่วยภายนอก (แอป AI ที่บัญชีนี้เชื่อมไว้กับร้านนี้) — กลับมาเข้าร้านใหม่ต้องอนุญาตใหม่")] : []),
         info(p.clearsPin ? "PIN ลงเวลา: ล้างทันที" : "PIN ลงเวลา: ร้านตั้งให้เก็บไว้ แต่ใช้ลงเวลาไม่ได้เพราะพ้นสภาพแล้ว"),

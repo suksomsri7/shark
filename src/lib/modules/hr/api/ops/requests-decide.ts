@@ -25,7 +25,7 @@ import { decideSwap } from "../../swap";
 import { SWAP_TEXT } from "../../swap-rules";
 import { hrOpViewer } from "../actor";
 import { hrForbidden, hrNotFound, hrStateConflict, hrValidation } from "../http-errors";
-import { defineHrOp, HR_ID, line, payView, privateLine, type HrApiOp, type HrCardLine, type HrTarget, type HrTargetCtx } from "../op";
+import { defineHrOp, HR_ID, line, payView, textLine, type HrApiOp, type HrCardLine, type HrTarget, type HrTargetCtx } from "../op";
 import { serializeBatch, serializeDecision, serializeOtDecision, serializeSwapDecision, type BatchOut, type BatchRow } from "../serialize-decide";
 
 const TEST = "qc-hr-api-3";
@@ -282,7 +282,7 @@ const requestsDecideBatch = defineHrOp({
     target: (c) => batchTarget(c, inboxItems(c.input)),
     card: async (input, c) => {
       needReason(input);
-      return [batchHead(input.decision, inboxItems(input)), ...(input.reason === undefined ? [] : [privateLine("reason", "เหตุผลที่ไม่อนุมัติ", input.reason)]), ...(await batchCard(c, inboxItems(input), "items", "items"))];
+      return [batchHead(input.decision, inboxItems(input)), ...(input.reason === undefined ? [] : [textLine("reason", "เหตุผลที่ไม่อนุมัติ", input.reason)]), ...(await batchCard(c, inboxItems(input), "items", "items"))];
     },
     basis: (c) => batchBasis(c, inboxItems(c.input)),
     doneTh: batchDone,

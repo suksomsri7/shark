@@ -174,7 +174,10 @@ async function db(): Promise<void> {
     const room = (await P.aiRoom.findFirst({ where: { conversationId: conv } })) as Any;
     await P.aiRoomMember.create({ data: { tenantId: TA, roomId: room.id, userId: emp1.id, addedById: W.owner.id, seeHistory: true } });
     const ZERO = "0812345678";
-    const mk = async (kind: string) => (await P.aiProposal.create({ data: { tenantId: TA, conversationId: conv, kind, summary: `ทดสอบ ${kind} เลข ${ZERO}`, payload: {}, status: "PENDING", expiresAt: new Date(Date.now() + 3_600_000) } })).id as string;
+    // ORACLE-EDIT (HRAPI-FINAL-FIX · N5): "may approve" is now the check of the confirm button itself ⇒ the HR row needs a payload that could be confirmed
+    const hrSys = (await P.appSystem.findFirst({ where: { tenantId: TA, type: "HR" }, orderBy: { createdAt: "asc" } })).id;
+    const shiftIn = { name: "กะ B1", startMin: 600, endMin: 1080 };
+    const mk = async (kind: string) => (await P.aiProposal.create({ data: { tenantId: TA, conversationId: conv, kind, summary: `ทดสอบ ${kind} เลข ${ZERO}`, payload: kind === "hr.shifts.create" ? { opId: "shifts.create", input: shiftIn, params: {}, systemId: hrSys, requestedByUserId: W.owner.id } : {}, status: "PENDING", expiresAt: new Date(Date.now() + 3_600_000) } })).id as string;
     const [h, o] = [await mk("hr.shifts.create"), await mk("create_item")];
     const see = async (u: Any, id: string) => ((await INBOX.inboxForUser(u.id, { tenantId: TA, take: 100 })) as Any[]).find((x) => x.id === id);
     const full = async (u: Any, id: string) => INBOX.inboxProposalFull(TA, await w.mem(u), u.id, id);

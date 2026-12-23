@@ -349,7 +349,9 @@ function templateLines(field: string, label: string, before: TemplateRow[], afte
     ...before.filter((r) => !now.has(r.key)).map((r) => at(`ตัด: ${typed(r.title)}`)),
     ...(moved ? [at(`เรียงข้อเดิมใหม่เป็น: ${after.filter((r) => was.has(r.key)).map((r) => typed(r.title)).join(" ")}`)] : []),
   ];
-  return [line(field, label, `${before.length} → ${after.length} ข้อ${items.length ? "" : " (เท่าเดิม)"}`), ...items];
+  // ทุกข้อที่ส่งมาต้องอยู่บนการ์ด — ข้อที่ไม่เปลี่ยนก็บันทึกซ้ำพร้อมกัน (L3)
+  const rest = after.filter((r) => was.get(r.key)?.title === r.title && was.get(r.key)?.dueDays === r.dueDays);
+  return [{ ...line(field, label, `${before.length} → ${after.length} ข้อ${items.length ? "" : " (เท่าเดิม)"}`), same: !items.length }, ...items, ...(rest.length ? [at(`คงเดิม ${rest.length} ข้อ: ${rest.map((r) => typed(r.title)).join(" ")}`)] : [])];
 }
 const LIFE_FIELDS: readonly Field[] = [
   ["probationLeadDays", "แจ้งก่อนครบทดลองงาน", (v: number) => `${v} วัน`],

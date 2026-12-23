@@ -46,6 +46,18 @@ export const HR_CONSENT_TEXT: Readonly<Record<HrSkillId, { th: string; en: strin
     en: "Your own data: payslips, certificates, warnings and notes to you, leave and other requests with their reasons, work schedule, clock-in and clock-out times, and the names of colleagues on your shifts",
   },
 };
+/** คนนี้ได้เครื่องมือในหัวข้อนี้ไม่เกินเท่านี้ ⇒ บอกชื่องานทีละอย่างแทนคำอธิบายรวม */
+const LIST_UP_TO = 6;
+/**
+ * L6 ▸ คำอธิบายหัวข้อสำหรับ "คนนี้": พนักงานทั่วไปติ๊ก "กะ เวลา ลา" แล้วได้แค่ยกเลิกใบลา — ต้องไม่บอกว่าแอปจะอ่านกะ โอที และเหตุผลของคนที่ดูแล
+ *   อ่านได้อย่างน้อยหนึ่งอย่างและได้หลายเครื่องมือ = คำอธิบายรวม (+ "ตามสิทธิ์ของคุณในร้าน") · ได้ไม่กี่อย่างหรืออ่านไม่ได้เลย = เฉพาะงานที่ได้จริง
+ */
+export function hrConsentTextFor(skill: HrSkillId, own: readonly { name: string; th: string | null; read: boolean }[]): { th: string; en: string } {
+  const all = HR_CONSENT_TEXT[skill];
+  if (own.length > LIST_UP_TO && own.some((t) => t.read)) return { th: `${all.th} · ตามสิทธิ์ของคุณในร้าน`, en: `${all.en}. Limited to what you may do in this shop` };
+  const names = own.map((t) => t.name.replace(/^hr_/, "").replace(/_/g, " "));
+  return { th: `ตามสิทธิ์ของคุณในร้าน แอปทำได้เฉพาะ: ${own.map((t, i) => `${t.th ?? names[i]}${t.read ? "" : " (เสนอให้คุณยืนยัน)"}`).join(" · ")}`, en: `With your rights in this shop the app can only: ${names.map((n, i) => `${n}${own[i]!.read ? "" : " (proposed, you confirm)"}`).join(", ")}` };
+}
 /** ข้อความรวมเหนือรายการ — `{app}` = ชื่อแอป */
 export const HR_CONSENT_NOTICE = {
   th: "ข้อมูลที่แอปอ่านจะถูกส่งออกจากเลขาไปยัง “{app}” ซึ่งเป็นบริการของผู้อื่น — ติ๊กเฉพาะเรื่องที่คุณยอมให้แอปนี้เห็น · แอปเสนองานในเรื่องที่ติ๊กได้ด้วย แต่จะมีผลเมื่อคุณกดยืนยันในแอปเลขาเท่านั้น",

@@ -12,9 +12,10 @@ import { openDoors } from "./qc-hr-api-fix-lib.mjs";
 const SUITE = "qc-hr-api-cards";
 const CHECKS = `
 S1|[registry] every write op with a free-text input has a fixture in this suite, field by field
-T1|[db] a typed value with a line break, a fake card line and « » in every free-text input: refused, hidden or inside «…» on one line; each field also accepted at least one variant (so the check really ran)
+T1|[db] ORACLE-EDIT (HRAPI-FINAL-FIX · L3 L4): a typed value with a line break, a fake card line and « » in every free-text input is refused, or stands on the card inside «…» on one line character for character (marks doubled, line breaks as ↵) — never hidden, never shortened; each field also accepted at least one variant (so the check really ran)
 N1|[db] stored names that look like card lines stay inside «…» on every card of tickets 7–11
-K1|[db] positive control: a card written without «…» is caught · a private note that only repeats words of the card itself ("ลาออก") does not block the proposal, a note printed on its own line or a long one printed anywhere still does
+K1|[db] positive control: a card written without «…» is caught · ORACLE-EDIT (HRAPI-FINAL-FIX · L3): a card that only says a note exists, shortens it or drops characters of it is refused before it is proposed, at any depth of the input
+D1|[db] no raw date (2026-12-23) on any card of this suite: every one stands after its Thai date in brackets
 Z1|no residue
 `.trim().split("\n").map((l) => { const [id, t] = l.split("|"); return [`APCARD-${id}`, "HRAPI-INT-2B", "CRITICAL" as Sev, "GREEN" as Base, t!] as const; });
 const { chk, finish } = makeRegistry(SUITE, "APCARD-", CHECKS);
@@ -56,7 +57,9 @@ const seen = new Set<string>();
 // ═════════════ the judge ═════════════
 const M = "ZQ";
 /** what a person reads outside the «…» of typed values */
-const outside = (s: string): string => s.replace(/«[^«»]*»/g, "«»");
+const outside = (s: string): string => s.replace(/«(?:[^«»]|««|»»)*»(?!»)/g, "«»"); // ORACLE-EDIT (HRAPI-FINAL-FIX · L4): marks inside a value are doubled
+const rawDates: string[] = [];
+const rawDate = (id: string, card: string): void => { const m = outside(card).split("\n").find((l) => /(?<!\()\b\d{4}-\d{2}-\d{2}\b/.test(l)); if (m) rawDates.push(`${id}: ${m.slice(0, 160)}`); };
 function forged(card: string, lines?: number): string[] {
   const all = card.split("\n");
   const said = Number(/รายละเอียด (\d+) บรรทัด/.exec(outside(all[0]!))?.[1]);
@@ -103,6 +106,8 @@ async function attack(d: Door, id: string, args: Any): Promise<void> {
       took++;
       const card = await d.card(r.proposalId);
       if (card.includes(M)) count.shown++; else count.hidden++;
+      rawDate(id, card);
+      if (!card.includes(String(CARD.typed(v)))) badT.push(`${id}.${f.path}: not character for character — ${card.split("\n").find((l) => l.includes(M))?.slice(0, 200) ?? "not on the card"}`);
       const bad = forged(card, lines);
       if (bad.length) badT.push(`${id}.${f.path}: ${bad.join(" · ")}`);
     }
@@ -115,6 +120,7 @@ async function named(d: Door, id: string, args: Any, expect = true): Promise<voi
   if (!r.proposalId) { badN.push(`${id}: fixture ${JSON.stringify(r).slice(0, 260)}`); return; }
   const card = await d.card(r.proposalId);
   count.names++;
+  rawDate(id, card);
   if (card.includes(M)) count.inside++;
   const bad = [...forged(card), ...(expect && !card.includes(M) ? ["the stored name is not on the card at all"] : [])];
   if (bad.length) badN.push(`${id}: ${bad.join(" · ")}`);
@@ -167,8 +173,9 @@ if (on("A")) {
       const card = await d.card(r.proposalId);
       const ok = await (async () => { o.hr.card = good; const x = await d.propose("shifts.create", { name: TRICK, startMin: 600, endMin: 1080 }); return forged(await d.card(x.proposalId)); })();
       ck("K1", { careless: forged(card).some((x) => x.startsWith("typed text outside")), careful: ok.length === 0, line: forged("ก · รายละเอียด 1 บรรทัด\n- ข: ค\nยอด: 0").length === 2, count: forged("ก · รายละเอียด 1 บรรทัด\n- ข: ค\n- ยอด: 0").length === 1, more: forged("ก · รายละเอียด 1 บรรทัด\n- ข: ค", 3).length === 1,
-        note: CARD.cardProblems({ note: "ลาออก" }, [{ f: "reasonCode", th: "เหตุผล: ลาออก" }, CARD.privateLine("note", "หมายเหตุ", "ลาออก")], ["reasonCode"], false).length === 0 && CARD.cardProblems({ note: "หมายเหตุ" }, [CARD.privateLine("note", "หมายเหตุ", "หมายเหตุ")], [], false).length === 0,
-        leak: CARD.cardProblems({ note: "ป่วยหนัก" }, [CARD.line("note", "หมายเหตุ", "ป่วยหนัก")], [], false).length === 1 && CARD.cardProblems({ note: "ป่วยเป็นไข้หวัดใหญ่มาสามวันแล้ว" }, [CARD.privateLine("note", "หมายเหตุ", "x"), { f: [], th: "อื่น: ป่วยเป็นไข้หวัดใหญ่มาสามวันแล้ว" }], [], false).length === 1 }, `${JSON.stringify(ok)} ${card.slice(0, 300)}`);
+        hidden: CARD.cardProblems({ note: "ป่วยหนัก" }, [CARD.line("note", "หมายเหตุ", "มีข้อความ 8 ตัวอักษร — ไม่แสดงบนการ์ด")], [], "", [{ path: "note", value: "ป่วยหนัก" }]).length === 1, cutShort: CARD.cardProblems({ note: "ab «cd» ef" }, [CARD.line("note", "หมายเหตุ", "«ab cd ef»")], [], "", [{ path: "note", value: "ab «cd» ef" }]).length === 1,
+        whole: CARD.cardProblems({ note: "ab «cd»\n*ef*  g" }, [CARD.textLine("note", "หมายเหตุ", "ab «cd»\n*ef*  g")], [], "", [{ path: "note", value: "ab «cd»\n*ef*  g" }]).length === 0 && CARD.typed("ab «cd»\n*ef*  g\u200b") === "«ab ««cd»»↵*ef*  g[U+200B]»",
+        door: await (async () => { o.hr.card = async (i: Any, c: Any) => (await good(i, c)).map((l: Any) => (l.f === "name" ? CARD.line("name", "ชื่อ", "มีชื่อ ไม่แสดงบนการ์ด") : l)); const x = await d.propose("shifts.create", { name: "กะซ่อน", startMin: 600, endMin: 1080 }); return !x.proposalId; })() }, [CARD.line("note", "หมายเหตุ", "ป่วยหนัก")], [], false).length === 1 && CARD.cardProblems({ note: "ป่วยเป็นไข้หวัดใหญ่มาสามวันแล้ว" }, [CARD.privateLine("note", "หมายเหตุ", "x"), { f: [], th: "อื่น: ป่วยเป็นไข้หวัดใหญ่มาสามวันแล้ว" }], [], false).length === 1 }, `${JSON.stringify(ok)} ${card.slice(0, 300)}`);
     } finally { o.hr.card = good; }
   }, D.close);
 }
@@ -341,9 +348,10 @@ if (on("E")) {
 
 const missing = FIELDS.map((x) => `${x.op}:${x.path}`).filter((x) => !seen.has(x));
 ck("S1", { all: ONLY.length > 0 || missing.length === 0, many: FIELDS.length >= 45 }, `${FIELDS.length} fields of ${new Set(FIELDS.map((x) => x.op)).size} ops · missing ${missing}`);
-ck("T1", { clean: badT.length === 0, shown: ONLY.length > 0 || (count.shown > 40 && count.hidden > 10 && count.refused > 0) }, `${JSON.stringify(count)} · ${badT.join(" | ")}`);
+ck("T1", { clean: badT.length === 0, shown: ONLY.length > 0 || (count.shown > 60 && count.refused > 0), hidden: count.hidden === 0 /* ORACLE-EDIT (HRAPI-FINAL-FIX · L3) */ }, `${JSON.stringify(count)} · ${badT.join(" | ")}`);
 ck("N1", { clean: badN.length === 0, many: ONLY.length > 0 || count.inside >= 38 }, `${JSON.stringify(count)} · ${badN.join(" | ")}`);
 if (!on("A")) ck("K1", { skipped: true });
+ck("D1", { all: rawDates.length === 0, sees: (() => { const n = rawDates.length; rawDate("x", "ก · รายละเอียด 1 บรรทัด\n- วันที่ 2026-12-23: ข"); const ok = rawDates.length === n + 1; rawDates.length = n; return ok; })() }, rawDates.join(" | "));
 chk("Z1", left.length === 0, "none", left.join(",") || "none");
 console.log(JSON.stringify(count), `${FIELDS.length} fields`);
 process.exitCode = finish({ forced: true, crashed: crashed.trim(), missing: [] });

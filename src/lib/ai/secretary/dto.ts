@@ -39,12 +39,13 @@ export function secretaryDto(identity: SecretaryIdentity, sample: string, saved:
 
 /** ชั้นรวมของหลาย kind (แผน) — ชั้นใดจริงในขั้นใดขั้นหนึ่ง = จริง */
 export function classesOf(kinds: readonly string[]) {
-  const out = { money: false, customerFacing: false, destructive: false };
+  const out = { money: false, customerFacing: false, destructive: false, cancels: false };
   for (const k of kinds) {
     const c = classOfKind(k);
     out.money ||= c.money;
     out.customerFacing ||= c.customerFacing;
     out.destructive ||= c.destructive;
+    out.cancels ||= c.cancels; // HRAPI-FINAL-FIX L2 ▸ แท็บ "ลบ/ยกเลิก" ของแอป (แอปรุ่นเก่าไม่อ่าน) ◂
   }
   return out;
 }
@@ -150,7 +151,7 @@ export function proposalDto(p: Pick<AiProposal, "id" | "kind" | "risk" | "summar
     ...(origin ? { origin } : {}),
     class: { destructive: k.destructive, money: k.money, customerFacing: k.customerFacing, piiExport: k.piiExport },
     /** สัญญาจอ A3/A4 (ผู้คุม S2.4) — ชั้นที่การ์ดแสดงป้าย */
-    classes: { money: k.money, customerFacing: k.customerFacing, destructive: k.destructive },
+    classes: { money: k.money, customerFacing: k.customerFacing, destructive: k.destructive, cancels: k.cancels },
     /** chat.send: บรรทัดลงชื่อที่ระบบต่อท้ายตอนส่งจริง (R-S1.12c) — การ์ดแสดงให้ผู้อนุมัติเห็นทั้งฉบับ */
     ...(p.kind === "chat.send" ? { signature: CHAT_SEND_SIGNATURE } : {}),
     /** เหตุผลไทยว่าทำไมต้องอนุมัติ (`whyApproval` + กฎของร้าน — ข้อความเดียวกับกล่องรวม) · ไม่ส่ง = ไม่มี */

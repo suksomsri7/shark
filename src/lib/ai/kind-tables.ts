@@ -217,13 +217,18 @@ export const DESTRUCTIVE_KINDS = new Set<string>([
  */
 export const KIND_ACCESS: Record<string, KindAccess> = { ...STATIC_KIND_ACCESS };
 
+/** HRAPI-FINAL-FIX (L2) ▸ ชั้นที่ทะเบียน op บอกเอง (แทนการเดาจากชื่อ kind) — วันนี้มีงานบุคคล (`hr.*`) ◂ */
+export type DerivedClass = { money: boolean; cancels: boolean };
+export const DERIVED_CLASS: Record<string, DerivedClass> = {};
+
 /**
  * เติมส่วนที่ derive จากทะเบียน op — เรียกจาก proposals.ts ตอนโหลดโมดูลเท่านั้น
  * ลำดับเดียวกับของเดิม (ชุดคงที่ก่อน · ทะเบียนทับเมื่อชื่อชน) · เรียกซ้ำได้ (ผลเท่าเดิม)
  */
-export function registerDerivedKinds(input: { access: Readonly<Record<string, KindAccess>>; destructive: readonly string[]; anyOf?: Readonly<Record<string, readonly string[]>> }): void {
+export function registerDerivedKinds(input: { access: Readonly<Record<string, KindAccess>>; destructive: readonly string[]; anyOf?: Readonly<Record<string, readonly string[]>>; classes?: Readonly<Record<string, DerivedClass>> }): void {
   for (const [k, v] of Object.entries(input.access)) KIND_ACCESS[k] = v;
   for (const k of input.destructive) DESTRUCTIVE_KINDS.add(k);
+  for (const [k, v] of Object.entries(input.classes ?? {})) DERIVED_CLASS[k] = v; // HRAPI-FINAL-FIX L2 ◂
   for (const [k, v] of Object.entries(input.anyOf ?? {})) KIND_ACCESS_ANY_OF[k] = v; // HRAPI-0 ▸ ปุ่มที่ยอมหลายคีย์ของทะเบียน HR ◂
 }
 

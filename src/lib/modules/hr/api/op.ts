@@ -21,7 +21,7 @@ import { neverExposable, stripBlocked } from "./output";
 export type { ApiOp, ApiOpCtx, ApiOpKind, ApiMethod, ApiRateKind } from "@/lib/api/op";
 export { allBranches, gates, HR_SELF_ACTION, ownerOnly, payView } from "./access";
 export type { HrApiOp, HrBasis, HrChannel, HrOpMeta, HrPrivate, HrTarget, HrTargetCtx } from "./access";
-export { bahtTh, change, line, personTh, privateLine, typed, type HrCardLine } from "./card";
+export { bahtTh, change, line, personTh, textLine, typed, type HrCardLine } from "./card";
 
 type HrOpDefinition<S extends ZodType | undefined> = Omit<Parameters<typeof defineOp<S>>[0], "module" | "auditAction"> & {
   /** การอ่านไม่ระบุได้: ช่องทาง = `rest+tool` เมื่อมี `tool` · `rest` เมื่อไม่มี — งานเขียนต้องระบุ `channel` + `tier` เอง */
@@ -59,6 +59,34 @@ function freeTextInputs(input: ZodType | undefined): string[] {
   };
   if (input) walk(jsonSchemaOf(input, "input"), "");
   return [...out];
+}
+type Node = Record<string, unknown>;
+/** สคีมาของ op → JSON schema (คำนวณครั้งเดียวต่อสคีมา) */
+const SCHEMA = new WeakMap<object, Node>();
+/** รูปแบบที่ยังเป็นข้อความอิสระ (ASCII ที่พิมพ์ได้ทั้งชุด — ช่องของไฟล์ธนาคาร/แบบยื่น) */
+const freePattern = (p: unknown): boolean => typeof p === "string" && p.includes("\\x20-\\x7e");
+/**
+ * ข้อความอิสระทุกตัวใน input ตามสคีมา (ทุกชั้น · ทุกแถวของรายการ) — ไม่ใช่ตัวเลือก รหัส วันที่ หรือรูปแบบตายตัว (พวกนั้นการ์ดแปลเป็นชื่อ/คำไทย)
+ *   การ์ดยืนยันต้องแสดงครบทุกตัว (card.ts cardProblems)
+ */
+export function typedValues(input: ZodType | undefined, value: unknown): { path: string; value: string }[] {
+  if (!input) return [];
+  let root = SCHEMA.get(input);
+  if (!root) SCHEMA.set(input, (root = jsonSchemaOf(input, "input") as Node));
+  const defs = (root.$defs ?? {}) as Node;
+  const out = new Map<string, string>();
+  const walk = (s0: unknown, v: unknown, path: string): void => {
+    if (!s0 || typeof s0 !== "object" || v === undefined || v === null) return;
+    const ref = (s0 as Node).$ref;
+    const s = (typeof ref === "string" ? defs[ref.split("/").pop()!] : s0) as Node;
+    if (!s) return;
+    if (typeof v === "string" && [s.type].flat().includes("string") && !s.enum && s.const === undefined && !s.format && (!s.pattern || freePattern(s.pattern))) out.set(path, v);
+    for (const x of [s.anyOf, s.oneOf, s.allOf].flat()) walk(x, v, path);
+    if (Array.isArray(v)) v.forEach((x, i) => walk(s.items, x, `${path}[${i}]`));
+    else if (typeof v === "object") for (const [k, x] of Object.entries(v)) walk((s.properties as Node | undefined)?.[k] ?? s.additionalProperties, x, path ? `${path}.${k}` : k);
+  };
+  walk(root, value, "");
+  return [...out].map(([path, value]) => ({ path, value }));
 }
 /** กติกา `hr.private` (HRAPI-1-FIX · B1): ข้อความอิสระในคำตอบ (`exposes`) หรือใน input ของงานเขียน ⇒ ต้องบอกว่าห้องที่มีคนอื่นทำอย่างไร */
 function privateProblem(def: Declared, write: boolean): string | null {
@@ -113,7 +141,6 @@ export function hrDeclarationProblem(def: Declared): string | null {
   const never = neverExposable(hr.exposes ?? []);
   if (never.length) return `hr.exposes เปิด ${never.join(", ")} ไม่ได้`;
   if (hr.exposes?.includes("contentBase64") && (def.tool || channel !== "rest" || def.action !== "hr.files.read")) return "เนื้อไฟล์ (contentBase64) ส่งได้เฉพาะ op ดาวน์โหลดของ hr.files.read ที่ไม่มีเครื่องมือ";
-  if (hr.cardShows?.length && hr.private !== true) return "hr.cardShows ใช้กับ op ที่ hr.private: true เท่านั้น (การ์ดออกในแชทส่วนตัว)";
   const fields = Object.keys((def.input as { shape?: Record<string, unknown> } | undefined)?.shape ?? {});
   const taken = fields.filter((f) => (HR_RESERVED_INPUT as readonly string[]).includes(f) || def.path.includes(`{${f}}`));
   if (taken.length) return `ชื่อช่อง input ชนกับชื่อที่ระบบใช้: ${taken.join(", ")}`;

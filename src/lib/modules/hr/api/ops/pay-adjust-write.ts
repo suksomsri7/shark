@@ -9,7 +9,7 @@ import { auditPayRead, hrExpected, hrOpViewer } from "../actor";
 import {
   ADJUST_EXPECT, adjustmentBasis, adjustmentLines, type AdjustBasis, assertNotSelf, CONSENT_LAW_TH, DRAFT_V2_TH, info, isPerson, isPlus, KIND_TH, must, oldPeriodLines, ONE_OFF, ownMoneyLines, periodTh, personTh, refuse, signedBaht, signTh, targetOf, toExpect,
 } from "../adjust-card";
-import { assertNearPeriod, bahtTh, defineHrOp, HR_MONTH, line, payView, privateLine, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
+import { assertNearPeriod, bahtTh, defineHrOp, HR_MONTH, line, payView, textLine, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeDecided, serializeMoved, serializeRequested } from "../serialize-adjust";
 import { adjustPersonAs, draftOfPeriod, latestRunPeriodOf, offGridHoursText, payAdjustmentFactsAs, type AdjustmentFacts, type AdjustPersonFacts } from "../../adjustment-facts-gated";
@@ -80,7 +80,7 @@ const create = defineHrOp({
         line("period", "เข้างวด", `${periodTh(i.period)} — ยังไม่มีรอบจ่ายของงวดนี้`),
         ...oldPeriodLines(i.period, await latestRunPeriodOf(c.ctx, i.employeeId)),
         ...ownMoneyLines(isPerson(c.actor) && p.self),
-        ...(i.note === undefined ? [] : [privateLine("note", "หมายเหตุ", i.note)]),
+        ...(i.note === undefined ? [] : [textLine("note", "หมายเหตุ", i.note)]),
         info("หลังยืนยันยังเป็น รออนุมัติ — ยังไม่กระทบยอดเงินเดือน"),
         ...(i.kind === "DEDUCTION" ? [info(CONSENT_LAW_TH)] : []),
       ];
@@ -168,7 +168,7 @@ async function effectLines(c: HrTargetCtx, f: AdjustmentFacts, lands: string): P
   const run = await draftOfPeriod(c.ctx, f.employeeId, f.periodKey);
   const net = run?.netSatang === null || run?.netSatang === undefined ? "" : ` · ยอดสุทธิของคนนี้ในรอบนั้นตอนนี้ ${bahtTh(run.netSatang)}`;
   return [
-    ...(moved ? [info(`งวด ${f.periodKey} มีรอบจ่ายแล้ว${run?.status === "DRAFT" ? " (ร่าง)" : ""} รอบนั้นไม่เปลี่ยน${net}`)] : run ? [info(`มีรอบร่างของงวดนี้แล้ว ต้องคำนวณใหม่จึงจะมีรายการนี้${net}`)] : []),
+    ...(moved ? [info(`งวด ${periodTh(f.periodKey)} มีรอบจ่ายแล้ว${run?.status === "DRAFT" ? " (ร่าง)" : ""} รอบนั้นไม่เปลี่ยน${net}`)] : run ? [info(`มีรอบร่างของงวดนี้แล้ว ต้องคำนวณใหม่จึงจะมีรายการนี้${net}`)] : []),
     info(`หลังอนุมัติ: เข้ารอบจ่ายงวด ${periodTh(lands)} · ${isPlus(f.kind) ? f.kind === "REFUND" ? `ยอดจ่ายของงวดนั้นเพิ่ม ${bahtTh(f.amountSatang)} (เงินคืน ไม่ใช่เงินได้ ไม่คิดภาษีและประกันสังคม)` : `เงินได้ของงวดนั้นเพิ่ม ${bahtTh(f.amountSatang)} (ภาษีและประกันสังคมคิดตอนสร้างรอบ)` : `ยอดสุทธิของงวดนั้นลด ${bahtTh(f.amountSatang)}${cap}`}`),
     ...lift,
     ...oldPeriodLines(lands, await latestRunPeriodOf(c.ctx, f.employeeId)),
@@ -303,7 +303,7 @@ const move = defineHrOp({
       return [
         ...adjustmentLines(f, isPerson(c.actor)),
         info(`หลังยืนยัน: ย้ายจากงวด ${periodTh(f.periodKey)} ไปงวด ${periodTh(to)} · ${signedBaht(f.kind, f.amountSatang)}${f.status === "PENDING" ? " · ยังต้องอนุมัติก่อนจึงเข้ารอบ" : ""}`),
-        info(`รอบจ่ายของงวด ${f.periodKey} ไม่เปลี่ยน`),
+        info(`รอบจ่ายของงวด ${periodTh(f.periodKey)} ไม่เปลี่ยน`),
       ];
     },
     basis: rowBasis("MOVE"),

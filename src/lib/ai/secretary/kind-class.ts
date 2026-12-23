@@ -9,9 +9,10 @@
 // 🔴 R-S1.7d: import ได้จาก `../kind-tables` เท่านั้น (pure ล้วน) — ห้าม import proposals.ts / ฐานข้อมูล / service
 //    ตารางส่วนที่ derive จากทะเบียน op ถูกเติมเมื่อ proposals.ts โหลด (ฝั่ง server เสมอ) · ฝั่งที่ไม่ได้โหลด = เห็นชุดคงที่ + fail-closed
 
-import { DESTRUCTIVE_KINDS, kindAccessOf } from "../kind-tables";
+import { DERIVED_CLASS, DESTRUCTIVE_KINDS, kindAccessOf } from "../kind-tables";
 
-export type KindClass = { destructive: boolean; money: boolean; customerFacing: boolean; piiExport: boolean; known: boolean };
+/** `destructive` = ยืนยันสองชั้น · `cancels` = งานลบ/ยกเลิก (แท็บของกล่องรออนุมัติ) — งานบุคคลสองชั้นส่วนใหญ่ไม่ใช่การลบ (HRAPI-FINAL-FIX L2) */
+export type KindClass = { destructive: boolean; cancels: boolean; money: boolean; customerFacing: boolean; piiExport: boolean; known: boolean };
 
 /** ชั้นที่ต้องอนุมัติเสมอ (ปิดไม่ได้) */
 export const ALWAYS_APPROVE = ["destructive", "money", "piiExport"] as const;
@@ -38,7 +39,9 @@ export function classOfKind(kind: string): KindClass {
   const access = k ? kindAccessOf(k) : null;
   const piiExport = /export|csv/i.test(k);
   // ไม่รู้จัก ⇒ fail-closed ทั้ง 3 ชั้น (R-S1.7c)
-  if (!access) return { destructive: true, money: true, customerFacing: true, piiExport, known: false };
+  if (!access) return { destructive: true, cancels: true, money: true, customerFacing: true, piiExport, known: false };
+  const own = Object.prototype.hasOwnProperty.call(DERIVED_CLASS, k) ? DERIVED_CLASS[k]! : null;
+  if (own) return { destructive: DESTRUCTIVE_KINDS.has(k), cancels: own.cancels, money: own.money, customerFacing: false, piiExport, known: true };
   const destructive = DESTRUCTIVE_KINDS.has(k);
   const mod = access.module;
   const money =
@@ -49,7 +52,7 @@ export function classOfKind(kind: string): KindClass {
     (mod === "school" && /mark_paid|pay/i.test(k)) ||
     /refund|void|pay/i.test(k);
   const customerFacing = CUSTOMER_KINDS.has(k) || CUSTOMER_PREFIXES.some((p) => k.startsWith(p));
-  return { destructive, money, customerFacing, piiExport, known: true };
+  return { destructive, cancels: destructive, money, customerFacing, piiExport, known: true };
 }
 
 /** จำนวนเงิน (สตางค์) ในข้อเสนอ ถ้าระบุ — payload ตรง ๆ หรือ `input` ของทะเบียน op · บิลขายรวมจากรายการ */
@@ -93,7 +96,7 @@ export function whyApproval(kind: string, payload: unknown, rules: RuleMap): str
     if (lim?.enabled && typeof lim.limitSatang === "number" && amt !== null && amt > lim.limitSatang) {
       out.push(`เกินวงเงิน ${bahtOf(lim.limitSatang)} บาท ที่ตั้งไว้ (รายการนี้ ${bahtOf(amt)} บาท)`);
     } else {
-      out.push("มีเงินเข้า/ออก — ต้องอนุมัติเสมอ");
+      out.push(kind.startsWith("hr.") ? "เกี่ยวกับเงินเดือนหรือเงินของพนักงาน — ต้องอนุมัติเสมอ" : "มีเงินเข้า/ออก — ต้องอนุมัติเสมอ");
     }
   }
   if (c.customerFacing && c.known) out.push(rules?.["chat.send"]?.enabled === false ? "ส่งถึงลูกค้า" : "ส่งถึงลูกค้า (กฎ chat.send)");

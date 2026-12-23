@@ -27,10 +27,10 @@ import { employeeOfUser } from "../service";
 import { hrPersonCanOp, hrPersonKeysOf, isHrPayOp, type HrApiOp, type HrBasis, type HrViewer } from "./access";
 import { assertHrActor, assertHrSelf, bindHrGrant, bindHrOp, HR_DENY_TH, hrPayWithheld, hrPersonActor, hrToolKeyActor, loadHrPerson } from "./actor";
 import { hrCallerOf, hrGrantAlive, isPrivateHrChat, type HrCaller } from "./caller";
-import { cardProblems, line, renderCard, typed } from "./card";
+import { cardProblems, line, nothingChanges, renderCard, typed } from "./card";
 import { HR_GRANT_PAY_TH, HR_OP_SKILLS } from "./consent";
-import { hrChannelRefusal, hrForbidden, hrNotFound, hrPersonForbidden, hrScopeMissing, hrUnprocessable, RESULT_CODE_HINT } from "./http-errors";
-import { hrRawResult } from "./op";
+import { hrChannelRefusal, hrForbidden, hrNotFound, hrPersonForbidden, hrPersonWording, hrScopeMissing, hrUnprocessable, RESULT_CODE_HINT } from "./http-errors";
+import { hrRawResult, typedValues } from "./op";
 import { hasMoneyKey, hasMoneyText, isBlockedKey, withoutKeys } from "./output";
 import { HR_OPS } from "./registry";
 
@@ -88,6 +88,8 @@ const writeOps = () => hrToolOps().filter((o) => o.kind !== "read");
 export const hrKindAccess = (): Record<string, { module: string; action: string }> => Object.fromEntries(writeOps().map((o) => [hrKindOf(o.id), { module: "hr", action: hrPersonKeysOf(o)[0]! }]));
 /** ข้อเสนอของตัวพนักงานเอง — ไม่มีคีย์ RBAC (ด่าน = ผู้ขอคนเดิม + บัญชีผูกกับพนักงาน ที่ hrOpPreClaim) */
 export const isHrSelfKind = (kind: string): boolean => opOfKind(kind)?.hr.person === true;
+/** ชื่องานไทยของเครื่องมือในทะเบียน (null = เขียนมือ/ไม่ใช่ HR) */
+export const hrToolLabel = (name: string): string | null => opOfTool(name)?.label ?? null;
 /** เครื่องมือที่แตะเงินเดือน หรือเป็นของตัวพนักงานเอง (HRAPI-10 — ยอดเบิก เหตุผลลา) — บันทึกการเรียก MCP ไม่เก็บอาร์กิวเมนต์/เจตนาเลย */
 export function isHrPayTool(name: string): boolean {
   const op = opOfTool(name);
@@ -95,7 +97,7 @@ export function isHrPayTool(name: string): boolean {
 }
 /** เครื่องมือเขียนมือของ HR (ไม่อยู่ในทะเบียน op) ที่ **ไม่** มีเรื่องเงิน/เรื่องส่วนตัวในคำสั่ง — ชื่อแนวงานบุคคลอื่นที่ไม่อยู่ในทะเบียน = ลับไว้ก่อน (HRAPI-FINAL-FIX F3 F6) */
 const PLAIN_HAND_TOOLS: ReadonlySet<string> = new Set(["hr_who_is_on_today", "hr_late_report", "hr_draft_roster"]);
-/** ชื่อนี้เป็นแนวงานบุคคลไหม (รวมชื่อที่โมเดลเดาเอง เช่น hr_salary_update · HR-pay · hrSalary) */
+/** ชื่อนี้เป็นแนวงานบุคคลไหม (รวมชื่อที่โมเดลเดาเอง — ขีดล่าง ขีดกลาง หรือตัวพิมพ์ใหญ่ต่อจาก hr) */
 const looksHr = (name: string): boolean => /^\s*hr([^a-z]|$)/i.test(name) || /^\s*hr[A-Z]/.test(name) || name === "pending_leaves";
 /** จุดเดียวที่ตัดสินว่าเครื่องมือ HR ตัวไหนมีเรื่องเงินหรือเรื่องส่วนตัวของคน (HRAPI-INT) — ทะเบียน op · เขียนมือ (ai/tools-hr.ts) · ชื่อที่ไม่มีจริง · เทิร์นที่ใช้ = ไม่เข้าชุดฝึกโมเดล (ai/service.ts) · เจตนาที่ลูกข่าย MCP พิมพ์มา = ไม่เก็บ (mcp/call-log.ts) */
 export function isHrSecretTool(name: string): boolean {
@@ -117,10 +119,20 @@ export function isHrSecretKind(kind: string): boolean {
 export const hrActionSummary = (kind: string, summary: string): string => (isHrSelfKind(kind) ? opOfKind(kind)!.label : summary);
 /** kind ที่ปุ่มจริงยอมหลายคีย์ (ตัวใดตัวหนึ่ง) */
 export const hrKindAnyOf = (): Record<string, readonly string[]> => Object.fromEntries(writeOps().filter((o) => hrPersonKeysOf(o).length > 1).map((o) => [hrKindOf(o.id), hrPersonKeysOf(o)]));
+/** L2 ▸ ชั้นของงานจากทะเบียน (แท็บของกล่องรออนุมัติ · เหตุผลที่ต้องอนุมัติ): เงิน = ด่านเงินของ op · ยกเลิก/ลบ = op danger, DELETE หรือคำกริยาของรหัส op (ถอน ยกเลิก โมฆะ กลับรายการ ปิดใช้ สิ้นสุด) — ไม่ใช่ "ยืนยันสองชั้น" */
+const UNDOES = /\.(delete|clear|cancel|void|revoke|reverse|withdraw|withdrawMine|archive|offboard)$/;
+export const hrKindClass = (): Record<string, { money: boolean; cancels: boolean }> =>
+  Object.fromEntries(writeOps().map((o) => [hrKindOf(o.id), { money: o.hr.money === undefined ? isHrPayOp(o) : o.hr.money !== false, cancels: o.kind === "danger" || o.method === "DELETE" || UNDOES.test(o.id) }]));
 export const hrDestructiveKinds = (): string[] => writeOps().filter(isDestructive).map((o) => hrKindOf(o.id));
 
 /** scope ของเครื่องมือจากทะเบียน HR (= op.action) · เครื่องมือเขียนมือของ HR / นอก HR = null */
 export const hrToolScope = (name: string): string | null => opOfTool(name)?.action ?? null;
+/** L5 ▸ คีย์ของระบบงานบุคคลเองที่ขาด scope ของเครื่องมือนี้: scope ที่ขาด · [] = ไม่ขาด · null = เครื่องมือ/คีย์ไม่ใช่ของงานบุคคล หรือเป็นของพนักงานแต่ละคน */
+export function hrToolScopesMissing(name: string, scopes: readonly string[]): string[] | null {
+  const op = opOfTool(name);
+  if (!op || op.hr.person || !scopes.some((s) => s.startsWith("hr."))) return null;
+  return [op.action, ...op.hr.needs].filter((s) => !scopes.includes(s));
+}
 /** คีย์ที่ถือ scope ชุดนี้ใช้เครื่องมือนี้ได้ไหม (นอกทะเบียน HR = ไม่เกี่ยว คืน true) · ของตัวพนักงานเอง = ไม่ได้ทุกคีย์ */
 export function hrToolAllowedForScopes(name: string, scopes: readonly string[]): boolean {
   const op = opOfTool(name);
@@ -192,6 +204,8 @@ function callOf(op: HrApiOp, raw: unknown): Call | { error: string } {
 const reasonOf = (op: HrApiOp, input: unknown): string => (op.kind === "danger" && isObj(input) && typeof input.reason === "string" ? input.reason.trim() : "");
 const messageOf = (e: unknown, human = false): string => {
   const m = mapError(e);
+  const own = human ? hrPersonWording(m.message_th) : null; // L5: ผู้เรียกเป็นคน ไม่ใช่คีย์ — ไม่พูดถึงคีย์/scope
+  if (own) return own;
   return m.hint && !(human && m.hint.startsWith(RESULT_CODE_HINT)) ? `${m.message_th} (${m.hint})` : m.message_th;
 };
 
@@ -273,7 +287,7 @@ export async function runHrTool(tc: HrToolCtx, name: string, rawArgs: unknown): 
     return op.kind === "read" ? await read(op, actor, call, shared) : await propose(op, actor, call, shared, caller);
   } catch (e) {
     // คำปฏิเสธของเรา (ApiError) = ข้อความให้โมเดล · อย่างอื่น = ของพังจริง ⇒ โยนต่อให้ runTool (MCP เก็บเป็นเรื่องแจ้งทีม)
-    if (e instanceof ApiError) return fail(messageOf(e));
+    if (e instanceof ApiError) return fail(messageOf(e, !tc.key));
     throw e;
   }
 }
@@ -335,8 +349,9 @@ async function cardOf(op: HrApiOp, actor: ApiActor, call: Call, t: { label: stri
   const lines = [...(await op.hr.card!(input, targetCtx(op, actor, call)))];
   const reason = reasonOf(op, input);
   if (reason && !lines.some((l) => l.f === "reason" || (Array.isArray(l.f) && l.f.includes("reason")))) lines.push(line("reason", "เหตุผล", typed(reason)));
-  const bad = cardProblems(input, lines, t.covers ?? [], op.kind === "danger", op.hr.cardShows, op.hr.person && isPrivateCall(op, actor, call));
+  const bad = cardProblems(input, lines, t.covers ?? [], t.label, typedValues(op.input, input));
   if (bad.length) throw new Error(`HR op ${op.id}: การ์ดยืนยันไม่ครบ — ${bad.join(" · ")}`);
+  if (nothingChanges(input, lines, t.covers ?? [])) throw hrUnprocessable("ไม่มีอะไรเปลี่ยน — ทุกช่องที่ส่งมาเท่ากับค่าปัจจุบันอยู่แล้ว จึงไม่ต้องเสนอ"); // HRAPI-FINAL-FIX L8 ◂
   const card = renderCard([op.label, t.label, await systemLabel(actor)], lines);
   if (!card) throw hrUnprocessable("รายการนี้ยาวเกินกว่าจะแสดงบนการ์ดยืนยันได้ครบ — แบ่งเสนอทีละน้อย หรือทำที่หน้าจอของงานนี้");
   return card;

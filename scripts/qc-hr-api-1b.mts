@@ -41,7 +41,7 @@ const mod = async (p: string) => (await import(p)) as Any;
 const [REG, OP, OUTP] = [await mod("@/lib/modules/hr/api/registry"), await mod("@/lib/modules/hr/api/op"), await mod("@/lib/modules/hr/api/output")];
 // ── test-only ops ──
 const w = (d: Any) => OP.defineHrOp({ method: "POST", kind: "write", action: "hr.settings.write", summary: "QC only.", label: `ทดสอบ ${d.id}`, test: SUITE, handler: async () => ({ id: "x" }), ...d, hr: { channel: "rest+tool", tier: 2, personKeys: ["hr.employee.create"], target: async () => ({ ok: true, label: "ของทดสอบ" }), ...(d.hr ?? {}) } });
-const textCard = (i: Any) => [OP.line("kind", "ชนิด", i.kind), OP.privateLine("reason", "เหตุผล", i.reason)];
+const textCard = (i: Any) => [OP.line("kind", "ชนิด", i.kind), OP.textLine("reason", "เหตุผล", i.reason)];
 const textInput = z.object({ kind: z.string().max(20), reason: z.string().max(400) }).strict();
 REG.HR_OPS.push(
   w({ id: "qp.warn", path: "/qp/warn", tool: { name: "hr_qp_warn", skill: "hr" }, input: textInput, hr: { private: true, card: textCard } }),

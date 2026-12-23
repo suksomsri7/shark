@@ -12,7 +12,7 @@ import { auditPayRead, hrExpected, hrOpViewer } from "../actor";
 import type { HrViewer } from "../access";
 import { CARD_EXACT_MSG, cardExact, CONSENT_LAW_TH, dayTh, DRAFT_V2_TH, info, isPerson, must, ONE_OFF, periodTh, personTh, refuse, targetOf } from "../adjust-card";
 import { hrForbidden, hrNotFound } from "../http-errors";
-import { bahtTh, defineHrOp, HR_DAY, line, payView, privateLine, typed, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
+import { bahtTh, defineHrOp, HR_DAY, line, payView, textLine, typed, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeMyFiled, serializeStockRequested, serializeStockWithdrawn } from "../serialize-adjust";
 import { adjustPersonAs, type AdjustPersonFacts } from "../../adjustment-facts-gated";
@@ -206,7 +206,7 @@ function trailLines(f: StockChargeFacts): HrCardLine[] {
   const t = f.trail;
   if (!t || t.restSatang <= 0) return [];
   const rest = t.carry
-    ? `อีก ${bahtTh(t.restSatang)} ยกไปงวด ${t.carry.periodKey} (${t.carry.runStatus === "PAID" || t.carry.runStatus === "APPROVED" ? "เข้ารอบแล้ว" : "รอหัก"}) — การถอนนี้ไม่หยุดส่วนที่ยกไป พนักงานยังถูกหักต่อ ยอดค้างคืนจึงเป็นยอดเต็ม`
+    ? `อีก ${bahtTh(t.restSatang)} ยกไปงวด ${periodTh(t.carry.periodKey)} (${t.carry.runStatus === "PAID" || t.carry.runStatus === "APPROVED" ? "เข้ารอบแล้ว" : "รอหัก"}) — การถอนนี้ไม่หยุดส่วนที่ยกไป พนักงานยังถูกหักต่อ ยอดค้างคืนจึงเป็นยอดเต็ม`
     : `อีก ${bahtTh(t.restSatang)} ไม่ได้หักและไม่มีงวดถัดไปให้หัก — ยอดค้างคืนที่ระบบบันทึกเกินที่หักจริง คืนจริงไม่ควรเกิน ${bahtTh(t.takenSatang)}`;
   return [info(`หักจริงในรอบนั้น ${bahtTh(t.takenSatang)} จาก ${bahtTh(f.amountSatang)} (ติดเพดานหัก) · ${rest}`)];
 }
@@ -244,7 +244,7 @@ const withdraw = defineHrOp({
     card: async (i, c) => {
       const f = await chargeOf(c);
       const effect = assertWithdrawable(f);
-      return [...chargeLines(f, true), info(`หลังยืนยัน: ${EFFECT_TH[effect](f)}`), ...(effect === "RUN_LOCKED" ? trailLines(f) : []), ...(effect === "DRAFT_BOUND" && f.draftV2 ? [info(DRAFT_V2_TH)] : []), ...(f.takeStock ? [info("ของที่ตัดสต็อกไปแล้วไม่ถูกคืนเข้าคลัง")] : []), ...(i.reason === undefined ? [] : [privateLine("reason", "เหตุผล", i.reason)])];
+      return [...chargeLines(f, true), info(`หลังยืนยัน: ${EFFECT_TH[effect](f)}`), ...(effect === "RUN_LOCKED" ? trailLines(f) : []), ...(effect === "DRAFT_BOUND" && f.draftV2 ? [info(DRAFT_V2_TH)] : []), ...(f.takeStock ? [info("ของที่ตัดสต็อกไปแล้วไม่ถูกคืนเข้าคลัง")] : []), ...(i.reason === undefined ? [] : [textLine("reason", "เหตุผล", i.reason)])];
     },
     basis: withdrawBasis,
     expect: ["amountSatang", "effect"],
@@ -274,7 +274,7 @@ const withdrawMine = defineHrOp({
     card: async (i, c) => {
       const f = await chargeOf(c);
       if (assertWithdrawable(f) !== "REJECTED") refuse("ALREADY_DECIDED", "รายการนี้ไม่ได้รออนุมัติแล้ว — ให้ผู้อนุมัติรายการเงินเดือนเป็นผู้ถอน");
-      return [...chargeLines(f, false), info(`หลังยืนยัน: ${EFFECT_TH.REJECTED(f)}`), ...(f.takeStock ? [info("ของที่ตัดสต็อกไปแล้วไม่ถูกคืนเข้าคลัง")] : []), ...(i.reason === undefined ? [] : [privateLine("reason", "เหตุผล", i.reason)])];
+      return [...chargeLines(f, false), info(`หลังยืนยัน: ${EFFECT_TH.REJECTED(f)}`), ...(f.takeStock ? [info("ของที่ตัดสต็อกไปแล้วไม่ถูกคืนเข้าคลัง")] : []), ...(i.reason === undefined ? [] : [textLine("reason", "เหตุผล", i.reason)])];
     },
     // ยอดเงินไม่อยู่ในข้อมูลของข้อเสนอ (ผู้ยื่นอาจไม่เห็นเงินเดือน) — ยอดของแถวแก้ในที่เดิมไม่ได้
     basis: async (c) => ({ effect: assertWithdrawable(await chargeOf(c)) }),

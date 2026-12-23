@@ -1236,7 +1236,8 @@ export function useActiveRole(): string | null {
 
 // ───────── S2.5 กล่องรวมรออนุมัติทุกกิจการ (A6) — GET secretary/inbox (ไม่ส่ง x-tenant-id) ─────────
 /** ชั้นของรายการในกล่องรวม (แท็บ เงิน/ส่งลูกค้า/ลบ) */
-export type InboxClass = { money: boolean; customer: boolean; destructive: boolean };
+/** destructive = ยืนยันสองชั้น · cancels = งานลบ/ยกเลิก (แท็บ) — งานบุคคลสองชั้นส่วนใหญ่ไม่ใช่การลบ */
+export type InboxClass = { money: boolean; customer: boolean; destructive: boolean; cancels: boolean };
 export type InboxRow = {
   tenantId: string;
   tenantName: string;
@@ -1279,13 +1280,19 @@ const MONEY_PREFIXES = ["member.points.", "member.giftcards.", "member.wallet.",
 const CUSTOMER_KINDS = new Set(["chat.send", "marketing_create_campaign", "coupon_create"]);
 const CUSTOMER_PREFIXES = ["crm.emails.", "member.campaigns.", "member.journeys.", "member.notifications.", "crm.sequences."];
 
+const HR_UNDOES = /\.(delete|clear|cancel|void|revoke|reverse|withdraw|withdrawMine|archive|offboard)$/;
+
 export function inboxClassOf(kind: string, risk: string, server?: unknown): InboxClass {
   const s = rec(server);
-  if (Object.keys(s).length > 0) return { money: s.money === true, customer: s.customerFacing === true || s.customer === true, destructive: s.destructive === true || risk === "DESTRUCTIVE" };
+  const two = s.destructive === true || risk === "DESTRUCTIVE";
+  // เซิร์ฟเวอร์รุ่นเก่าไม่ส่ง cancels ⇒ สองชั้น = ลบ/ยกเลิก (เดิม) เว้นงานบุคคล ซึ่งดูจากคำกริยาของชนิดงาน
+  const cancels = typeof s.cancels === "boolean" ? s.cancels : kind.startsWith("hr.") ? HR_UNDOES.test(kind) : two;
+  if (Object.keys(s).length > 0) return { money: s.money === true, customer: s.customerFacing === true || s.customer === true, destructive: two, cancels };
   const k = kind;
   const mod = moduleOfKind(k);
   return {
-    destructive: risk === "DESTRUCTIVE",
+    destructive: two,
+    cancels,
     money: !!k && (MONEY_MODULES.has(mod) || MONEY_PREFIXES.some((p) => k.startsWith(p)) || /refund|void|pay/i.test(k)),
     customer: CUSTOMER_KINDS.has(k) || CUSTOMER_PREFIXES.some((p) => k.startsWith(p)),
   };

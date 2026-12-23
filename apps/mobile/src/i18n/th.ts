@@ -585,6 +585,7 @@ const th = {
   "sec.ks.meeting": "ทีม",
   "sec.ks.coupon": "คูปอง",
   "sec.ks.booking": "นัด",
+  "sec.ks.hr": "งานบุคคล",
   "sec.ks.ai": "AI",
   "sec.access.alwaysOn": "เปิดตลอด · ปิดไม่ได้",
   "sec.access.hint.ai": "งานพื้นฐานของเลขา",

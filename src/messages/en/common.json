@@ -798,7 +798,7 @@
         "access": "Revoke this person's SHARK account",
         "effects": "Happens on confirm: no more clock-ins · leave and shift-swap requests starting after the end date are cancelled · roster after the end date is removed · leave spanning the end date stays",
         "pin": "The clock-in PIN is cleared immediately",
-        "payslips": "If the account is revoked, the person can no longer open the app or see their own payslips — the owner sends past payslips on request",
+        "payslips": "If the account is revoked, the person can no longer open the app or see their own payslips — the owner sends past payslips on request · outside assistant (AI) apps this account connected to the shop are disconnected at once",
         "confirm": "Confirm end of employment"
       },
       "settings": {

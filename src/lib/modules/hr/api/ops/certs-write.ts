@@ -25,7 +25,7 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u20
 const VOID_REASON = z.string().trim().min(1).max(200).refine((v) => !CONTROL.test(v), { message: "มีอักขระที่ใช้ไม่ได้" }).describe("Why the certificate is voided, 1-200 characters. Kept with the certificate.");
 const KIND_TH = { ANNUAL: TH.filing.certKind_ANNUAL, LEAVER: TH.filing.certKind_LEAVER } as const;
 /** FIX-7: เหตุผลยกเลิกขึ้นการ์ดเต็ม — เจ้าของร้านเป็นผู้กด ชื่อเขาอยู่คู่เหตุผลนี้ถาวร จึงต้องได้อ่านก่อน (แชทส่วนตัวเท่านั้น · ≤ 200 ตัว · ไม่ลงประวัติเหมือนเดิม) */
-const VOID_CARD = { private: true, cardShows: ["voidReason"] } as const;
+const VOID_CARD = { private: true } as const;
 /** ออกทั้งชุดผ่าน API: จำนวนใบสูงสุดต่อการยืนยันหนึ่งครั้ง (คนละธุรกรรมในคำขอเดียว — ร้านใหญ่ต้องไม่เกินเวลาของเซิร์ฟเวอร์) · หน้าจอไม่จำกัด */
 export const BULK_MAX = 200;
 const NUMBER_KEPT = "เลขที่ของใบที่ยกเลิกไม่ถูกนำกลับมาใช้";

@@ -584,6 +584,7 @@ const en: Record<I18nKey, string> = {
   "sec.ks.meeting": "Team",
   "sec.ks.coupon": "Cpn",
   "sec.ks.booking": "Bkg",
+  "sec.ks.hr": "HR",
   "sec.ks.ai": "AI",
   "sec.access.alwaysOn": "Always on · cannot be turned off",
   "sec.access.hint.ai": "Core secretary tasks",

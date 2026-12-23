@@ -18,11 +18,12 @@ import { accountToolInfos } from "@/lib/ai/account-ops";
 import { kanbanToolInfos } from "@/lib/ai/kanban-ops";
 import { memberToolInfos } from "@/lib/modules/member/api/tools";
 import { posToolInfos } from "@/lib/modules/pos/api/tools";
-import { hrToolInfos } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
+import { hrToolInfos, hrToolScopesMissing } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
 import { hrGrantHasSkill, isHrSkillId } from "@/lib/modules/hr/api/consent"; // HRAPI-SYNC ◂
 import { crmApi } from "@/lib/modules/crm";
 import { generalToolGate, posToolNeedsPosKey } from "@/app/api/v1/ai/general-key-gate";
 import { isGeneralApiKey } from "@/lib/api-keys/route-auth";
+import { permissionLabel } from "@/lib/core/permissions";
 import type { McpToolAnnotations, McpToolDef } from "./protocol";
 
 /** คีย์ที่ผ่านการยืนยันตัวตนแล้ว + บริบทของร้านที่ด่านต้องใช้ (คำนวณครั้งเดียวต่อคำขอ) */
@@ -84,6 +85,8 @@ export function moduleLabelOf(name: string): string | null {
 }
 /** ข้อความของ MCP เมื่อคีย์กลางเรียกเครื่องมือของระบบที่มีคีย์ของตัวเอง (C1) */
 export const moduleKeyMessage = (label: string) => `เครื่องมือนี้ต้องใช้คีย์ของระบบ${/^[A-Za-z]/.test(label) ? " " : ""}${label} — สร้างที่หน้า API ของระบบนั้น`;
+/** HRAPI-FINAL-FIX (L5) ◂ */
+export const hrScopeMissingMessage = (scopes: readonly string[]) => `คีย์นี้เป็นคีย์ของระบบงานบุคคล แต่ยังไม่มีสิทธิ์ที่เครื่องมือนี้ต้องใช้: ${scopes.map((s) => `${permissionLabel(s)} (${s})`).join(", ")} — ให้เจ้าของร้านออกคีย์ใหม่ที่มีชุดสิทธิ์นี้`;
 /** ข้อความของ MCP เมื่อเครื่องมือเป็นของคนในแอปเท่านั้น (ห้องประชุม · ปฏิทินส่วนตัว · งานที่เขียนทันที ฯลฯ) */
 export const IN_APP_ONLY_MESSAGE = "เครื่องมือนี้ใช้ได้เฉพาะคนในแอป เลขา ไม่เปิดให้ผู้ช่วยภายนอก";
 
@@ -92,6 +95,9 @@ export const IN_APP_ONLY_MESSAGE = "เครื่องมือนี้ใ�
 export function gatewayVerdict(name: string, k: McpKeyCtx): Verdict {
   if (!registryByName().has(name)) return { ok: false, code: "unknown_tool", message: `ไม่รู้จักเครื่องมือ "${name}"` };
   const general = isGeneralApiKey(k);
+  // HRAPI-FINAL-FIX (L5) ▸ คีย์ของระบบงานบุคคลอยู่แล้วแต่ขาดสิทธิ์ของเครื่องมือนี้ — บอกสิทธิ์ที่ขาด ไม่ใช่ "ต้องใช้คีย์ของระบบงานบุคคล" ◂
+  const lacks = hrToolScopesMissing(name, k.scopes);
+  if (lacks?.length) return { ok: false, code: "scope_missing", message: hrScopeMissingMessage(lacks) };
   if (posToolNeedsPosKey(name, k)) return { ok: false, code: "pos_scope_required", message: moduleKeyMessage("ขายหน้าร้าน (POS)") };
   if (!generalToolGate(name, k)) {
     // เครื่องมือของระบบที่มีคีย์ของตัวเอง (เช่น เครื่องมือขายของ POS) ⇒ ชี้ไปคีย์ของระบบนั้น ไม่ใช่ "คีย์กลาง" (คีย์กลางก็เรียกไม่ได้)
