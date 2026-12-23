@@ -19,6 +19,7 @@ import {
   agencyReportGate,
   agencyTabAllowed,
   agentMissing,
+  agentSoldInUnit,
   failOf,
   isFail,
   payableRowsOf,
@@ -67,7 +68,8 @@ type Sheet = { columns: readonly Column[]; lines: ReportCell[][]; total: number 
 async function commissionSheet(r: AgencyReportGate, agentId: string | null, locale: Locale, opts: AgencyReportOpts): Promise<Sheet | AgencyReportFail> {
   const [payable, accounts] = await Promise.all([payableRowsOf(r.g, agentId, opts), accountsOf(r.g, [], false, true)]);
   const missing = agentMissing(accounts, agentId);
-  if (missing) return missing;
+  // เลิกรับหน่วยนี้แล้วและไม่มีค้างจ่าย แต่เคยขาย (จอเลือกได้) ⇒ ไฟล์ 0 แถว ไม่ใช่ "ไม่พบ"
+  if (missing && !(agentId !== null && (await agentSoldInUnit(r.g, agentId)))) return missing;
   if (payable === null) return tripsFail("REPORT_TOO_LARGE", "รายการคอมมิชชันค้างจ่ายมากเกินไป — เลือกส่งออกทีละเอเจนซี่");
   const t = TEXT[locale].agencyReport.csvText;
   const accOf = new Map(accounts.map((a) => [a.id, a]));

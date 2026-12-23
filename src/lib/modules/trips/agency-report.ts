@@ -5,7 +5,7 @@
 // 🔴 เงินต่อการจองมาจาก build() ของ reports.ts เท่านั้น (ห้ามอ่านการจองเอง/ห้ามมีสูตรซ้ำ) · เอเจนซี่ของการจอง = attributedAgentsOf
 // 🔴 ไม่มีสิทธิ์ต้นทุน ⇒ ไม่ยิงคิวรีคอมฯ · ไม่มีสิทธิ์สมุด ⇒ ไม่ยิงคิวรีสมุด/ยอดคงเหลือ · ไม่มีสิทธิ์โควตา ⇒ ไม่ยิงคิวรีโควตา · ช่องเป็น null
 // 🔴 แท็บโควตานับตามวันเดินทางเสมอ (แม้เลือกฐานวันจอง) · แท็บกำไรไม่ใช้ตัวกรองเอเจนซี่ และว่างเมื่อเลือกฐานวันจอง
-// 🔴 ทุก SQL ผูก tenantId เอง (tenantDb ไม่กรอง SQL ดิบ) · ค้างจ่ายผูกหน่วยด้วย · ไม่มี await ในลูป · ไม่ใช้นาฬิกาฐาน · คิวรีคงที่ ≤ T1.7 + 5 (โควตาโหลดซ้ำได้หนึ่งครั้งเฉพาะเมื่อที่กลางติดลบ)
+// 🔴 ทุก SQL ผูก tenantId เอง (tenantDb ไม่กรอง SQL ดิบ) · ค้างจ่ายผูกหน่วยด้วย · ไม่มี await ในลูป · ไม่ใช้นาฬิกาฐาน · คิวรีคงที่ ≤ T1.7 + 5 · การจองกับโควตาอ่านใน snapshot เดียว (readQuotaPair)
 // 🔴 อ่านอย่างเดียว (เขียนได้แค่ logOps เมื่อสมุด/โควตาไม่ตรงการจอง) · ไม่คืนชื่อ/เบอร์ผู้จอง เลขภาษี/บัญชี/ผู้ติดต่อของเอเจนซี่ (OQ158)
 // ─────────────────────────────────────────────────────────────
 import { Prisma } from "@prisma/client";
@@ -38,6 +38,7 @@ import {
   type AgencyReportTab,
 } from "./agency-report-core";
 import { CHARGE_SET_KINDS } from "./agent-ledger-core";
+import { tzOf, unitVatSettingsOf, vatRegisteredOf } from "./costs";
 import { tripsFail, type TripsFail, type TripsScreenCtx, type TripsUnitGate } from "./pickup";
 import { REPORT_PRODUCTS_MAX, bookingMoneyInOfRow, reportPresetsOf } from "./report-core";
 import { build, enter, filtersOf, warningsOf, type Built, type TripReportVM } from "./reports";
@@ -292,6 +293,16 @@ export function agencyTabAllowed(r: AgencyReportGate, tab: AgencyReportTab): boo
 export const agentMissing = (accounts: readonly AgencyReportAccount[], agentId: string | null): AgencyReportFail | null =>
   agentId !== null && !accounts.some((a) => a.id === agentId) ? { ...tripsFail("NOT_FOUND", AGENT_NOT_FOUND), field: "agent" } : null;
 
+/** เอเจนซี่เคยมีการจองในหน่วยนี้ (ตรงหรือผ่านลิงก์ขาย · ทุกช่วงเวลา) — ใช้ตัดสินว่า "ไม่พบ" หรือ "ไม่มีค้างจ่าย" เท่านั้น */
+export async function agentSoldInUnit(g: TripsUnitGate, agentId: string): Promise<boolean> {
+  const rows = await g.db.$queryRaw<{ x: number }[]>`
+    SELECT 1 AS "x" FROM "AgentAccount" a
+    JOIN "TripBooking" b ON b."tenantId" = ${g.tenantId} AND b."unitId" = ${g.unitId}
+      AND (b."agentAccountId" = a."id" OR b."linkId" IN (SELECT l."id" FROM "AgentLink" l WHERE l."agentAccountId" = a."id" AND l."tenantId" = ${g.tenantId}))
+    WHERE a."id" = ${agentId} AND a."tenantId" = ${g.tenantId} LIMIT 1`;
+  return rows.length > 0;
+}
+
 export type AgencyReportData = {
   b: Built;
   bookings: AgencyReportBooking[];
@@ -302,26 +313,51 @@ export type AgencyReportData = {
   /** บัญชีที่มีการจองหรือโควตาในช่วง */
   active: Set<string>;
 };
+/**
+ * การจอง + โควตาใน snapshot เดียว (REPEATABLE READ): ยืนยัน/ยกเลิกแทรกกลางไม่ทำให้ "ใช้" กับ "ที่กลาง" มาจากคนละเวลา
+ * 🔴 ใน transaction ต้องอ่านผ่าน tx เท่านั้น — เขตเวลา/ค่าตั้ง/สินค้าอ่านก่อนเปิด (ใช้คนละการเชื่อมต่อ · ถือ tx แล้วรออีกเส้น = พูลค้างเมื่อเปิดพร้อมกันหลายคน)
+ */
+async function readQuotaPair(r: AgencyReportGate, f: Filters, opts: AgencyReportOpts | undefined) {
+  const { g } = r;
+  const now = opts?.now instanceof Date && !Number.isNaN(opts.now.getTime()) ? opts.now : new Date();
+  const pre = await basicsOf(g, now);
+  return g.db.$transaction(
+    async (tx) => {
+      const snap: TripsUnitGate = { ...g, db: tx as unknown as TripsUnitGate["db"] };
+      const b = await build({ ...r.e, g: snap }, f, { ...opts, now }, pre);
+      return { b, allots: isFail(b) ? null : await allotsOf(snap, b) };
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
+}
+/** ของที่ build อ่านนอกตารางรอบ/การจอง/ต้นทุน — ต้องได้ผลเดียวกับ basicsOf ของ reports.ts (ซึ่งยังไม่ส่งออก) รวมลำดับสินค้า */
+async function basicsOf(g: TripsUnitGate, now: Date): Promise<NonNullable<Parameters<typeof build>[3]>> {
+  const [tz, vat, rows] = await Promise.all([
+    tzOf(g),
+    unitVatSettingsOf(g, now),
+    g.db.tripProduct.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId }, select: { id: true, title: true, sourceKind: true } }),
+  ]);
+  const textOf = (v: unknown, k: "th" | "en") => {
+    const s = typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>)[k] : null;
+    return typeof s === "string" ? s : "";
+  };
+  const products = rows
+    .map((p) => ({ id: p.id, titleTh: textOf(p.title, "th"), titleEn: textOf(p.title, "en").trim() ? textOf(p.title, "en") : null, sourceKind: p.sourceKind }))
+    .sort((a, b) => a.titleTh.localeCompare(b.titleTh, "th") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return { tz, registered: vatRegisteredOf(vat), products };
+}
+
 export async function readAgencyReport(r: AgencyReportGate, q: AgencyReportFilter, opts: AgencyReportOpts | undefined): Promise<AgencyReportData | AgencyReportFail> {
   const { g } = r;
   const { tab, agentId } = q;
   const withQuota = tab === "quota" && r.quotaView;
   const f: Filters = tab === "quota" ? { ...q.f, basis: "travel" } : q.f;
-  const readPair = async () => {
-    const b = await build(r.e, f, opts);
-    if (isFail(b)) return failOf(b);
-    const [bookings, allots] = await Promise.all([bookingsOf(g, b), withQuota ? allotsOf(g, b) : null]);
-    return { b, bookings, allots };
-  };
-  const drifted = (x: { bookings: AgencyReportBooking[]; allots: AgencyAllots | null }) => x.allots !== null && agencyQuotaDrifted(x.bookings, x.allots, agentId);
-  let pair = await readPair();
-  // ติดลบจากการยืนยัน/ยกเลิกแทรกระหว่างสองคิวรี ⇒ โหลดคู่ใหม่ครั้งเดียว · ยังติดลบ = ข้อมูลเพี้ยนจริง
-  if (!("ok" in pair) && drifted(pair)) {
-    pair = await readPair();
-    if (!("ok" in pair) && drifted(pair)) await reportMismatch(g, pair.b, "ตัวนับโควตาเกินที่นั่งที่ขาย");
-  }
-  if ("ok" in pair) return pair;
-  const { b, bookings, allots } = pair;
+  const pair = withQuota ? await readQuotaPair(r, f, opts) : { b: await build(r.e, f, opts), allots: null };
+  if (isFail(pair.b)) return failOf(pair.b);
+  const { b, allots } = pair;
+  const bookings = await bookingsOf(g, b);
+  // อ่านจาก snapshot เดียว ⇒ ติดลบ = ข้อมูลเพี้ยนจริง (ไม่ใช่การแข่งกัน)
+  if (allots && agencyQuotaDrifted(bookings, allots, agentId)) await reportMismatch(g, b, "ตัวนับโควตาเกินที่นั่งที่ขาย");
   const withLedger = tab === "agents" && r.ledgerView;
   const withPayable = tab === "commission" && r.costView;
   const [ledger, payable] = await Promise.all([

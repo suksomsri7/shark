@@ -5668,7 +5668,7 @@
       "pendingRefund": "Refund-pending bookings",
       "cancelRatePct": "Cancellation rate (%)",
       "sales": "Sales (THB)",
-      "vat": "VAT in selling prices (approx.)",
+      "vat": "VAT in selling prices, approx. (THB)",
       "revenueExVat": "Revenue before VAT (THB)",
       "commission": "Commission (THB)",
       "afterCommission": "After commission (THB)",
