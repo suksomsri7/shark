@@ -12,6 +12,7 @@ import { accountToolScope } from "@/lib/ai/account-ops";
 import { posToolScope } from "@/lib/modules/pos/api/tools"; // POS P5.2 ▸ fix C ◂
 import { prisma } from "@/lib/core/db";
 import { isSafeUserMessage } from "@/lib/core/errors"; // HR-SCREENFIX-1223 ▸ B19 ◂
+import { isHrSecretTool } from "@/lib/modules/hr/api/tools"; // HRAPI-INT-3 X5 ◂
 import { crmApi } from "@/lib/modules/crm";
 import { aiApiKeyActor } from "@/lib/ai/actor";
 import { toolVerdict } from "@/lib/ai/tool-access";
@@ -124,7 +125,8 @@ export async function POST(
   );
   const internal = thrown.hit && !(thrown.e instanceof Error && isSafeUserMessage(thrown.e.message));
   const reference = `ERR-${crypto.randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase()}`;
-  if (internal) console.error(`[ai-tools] ${reference} ${name}`, thrown.e);
+  // HRAPI-INT-3 X5 ▸ เครื่องมือลับของงานบุคคล: ข้อความ error ของฐานข้อมูลพิมพ์ค่าในคำสั่งได้ (เงินเดือน) ⇒ log ได้แค่ชนิด error + รหัสอ้างอิง (กติกาเดียวกับทาง MCP — mcp/feedback.ts) ◂
+  if (internal) console.error(`[ai-tools] ${reference} ${name}`, isHrSecretTool(name) ? (thrown.e instanceof Error ? thrown.e.name : typeof thrown.e) : thrown.e);
   const result = internal ? JSON.stringify({ error: "ระบบขัดข้อง — ลองใหม่อีกครั้ง ถ้ายังไม่ได้ให้แจ้งทีมพร้อมรหัสอ้างอิง", code: "internal_error", reference }) : raw;
 
   return apiJson(

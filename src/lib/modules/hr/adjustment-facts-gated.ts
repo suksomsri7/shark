@@ -6,7 +6,7 @@ import { canViewPayroll } from "@/lib/core/rbac";
 import { payTarget } from "./action-gates";
 import { actorRefusal, branchGate, canHr, deny, GATE_CODE, gateAuthOf, memberOfViewer, refusedBy, type Gated, type GatedFail } from "./gated-common";
 import { hrTargetOwned } from "./hr-target";
-import { claimFromStock } from "./payroll"; // HRAPI-78 ◂
+import { stockGiveBackClosed } from "./payroll"; // HRAPI-78 · HRAPI-INT-3 X2 ◂
 import { adjustmentGate, payCan } from "./payroll-gated";
 import { screenOtHoursForViewer, type HrViewer } from "./privacy";
 import { employeeUnitsOf, hrScopeOf, inPayScope, isAllBranches, unitNamesOf } from "./scope";
@@ -53,7 +53,7 @@ export async function payAdjustmentFactsAs(ctx: Ctx, viewer: HrViewer, input: { 
     runId: a.runId, runStatus: run ? String(run.status) : null, runPeriodKey: run?.periodKey ?? null, requestedByViewer: a.requestedById === viewer.userId, ownRow: e.linkedUserId === viewer.userId,
     consent: paper ? { ref: paper.ref, day: paper.at } : a.consentAt ? { ref: null, day: a.consentAt.toISOString().slice(0, 10) } : null,
     draftNetSatang: item?.netSatang ?? null,
-    draftV2: String(run?.status) === "DRAFT" && run?.engineVersion === 2 && !!run.inputDigest, fromStock: String(a.kind) === "DEDUCTION" && (await claimFromStock(db, ctx, a.id)), // HRAPI-78 ◂
+    draftV2: String(run?.status) === "DRAFT" && run?.engineVersion === 2 && !!run.inputDigest, fromStock: String(a.kind) === "DEDUCTION" && (await stockGiveBackClosed(db, ctx, a.id)), // HRAPI-78 ◂
   };
 }
 

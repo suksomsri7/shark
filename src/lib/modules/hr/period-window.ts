@@ -9,7 +9,7 @@ export function periodTooFarText(period: string, now = new Date()): string | nul
   if (far <= PERIOD_REACH_MONTHS) return null;
   const ce = `${y - 543}-${String(m).padStart(2, "0")}`;
   const buddhist = Math.abs(y - 543 - today.getUTCFullYear()) <= 5;
-  return buddhist ? `งวด ${period} เป็นปี พ.ศ. — ส่งงวดเป็นปี ค.ศ. เช่น ${ce}` : `งวด ${period} ห่างจากเดือนนี้เกิน ${PERIOD_REACH_MONTHS} เดือน — ตรวจปีและเดือนอีกครั้ง (ใช้ปี ค.ศ.)`;
+  return buddhist ? `งวด ${period} เป็นปี พ.ศ. — ส่งงวดเป็นปี ค.ศ. เช่น ${ce}` : `งวด ${period} ห่างจากเดือนนี้เกิน ${PERIOD_REACH_MONTHS} เดือน — ตรวจปีและเดือนอีกครั้ง (ใช้ปี ค.ศ.) · ถ้าเป็นเงินของงวดเก่าจริง ให้ยื่นในงวดปัจจุบันแล้วเขียนหมายเหตุว่าเป็นของงวดไหน`;
 }
 /** วันตามปฏิทินจริงจากช่อง YYYY-MM-DD ("2026-02-31" = ไม่ใช่ ไม่ปัดเป็น 3 มี.ค.) */
 export const isCalendarDay = (v: unknown): v is string => {

@@ -3185,7 +3185,7 @@ async function runFinalizedInTx(db: Pick<Prisma.TransactionClient, "$queryRaw">,
 }
 /** fix r3 H1: จ่ายรอบรุ่น 2 — ล็อกงวด → อ่านสถานะ + ธงปิดงานซ้ำใต้ล็อก (อนุมัติแล้วแต่ยังไม่ปิดงาน ⇒ ปฏิเสธ "กำลังลงบัญชี") → APPROVED→PAID + event เดียวกับรุ่น 1 */
 async function markPaidV2(ctx: Ctx, runId: string): Promise<{ ok: boolean; note: string }> {
-  { const bk = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id: runId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { accountSystemId: true } }); if (bk?.accountSystemId) return markPaidRun(ctx, runId); } // HR H3.7 ▸ รอบที่ลงบัญชีในสมุดแล้ว ห้ามเป็น "จ่ายแล้ว" โดยไม่มีรายการจ่าย — ทางเดียว = markPaidRun (บัญชีจ่ายที่ตั้งไว้ · วันนี้) ◂
+  { const bk = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id: runId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { accountSystemId: true } }); if (bk?.accountSystemId) return markPaidRunCore(ctx, runId); } // HR H3.7 ▸ รอบที่ลงบัญชีในสมุดแล้ว ห้ามเป็น "จ่ายแล้ว" โดยไม่มีรายการจ่าย — ทางเดียว = markPaidRun (บัญชีจ่ายที่ตั้งไว้ · วันนี้) ◂
   const out = await tenantDb(ctx).$transaction(async (t) => {
     const tx = t as unknown as Prisma.TransactionClient;
     const per = await tx.hrPayrollRun.findFirst({ where: { id: runId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { periodKey: true } });
@@ -3200,7 +3200,7 @@ async function markPaidV2(ctx: Ctx, runId: string): Promise<{ ok: boolean; note:
     await emitOutbox(tx, { tenantId: ctx.tenantId, systemId: ctx.systemId, type: "hr.payroll.paid", idempotencyKey: `hr.payroll.paid#${runId}`, payload: { runId, periodKey: per.periodKey } });
     return "OK" as const;
   }, H34_TX);
-  if (out === "BOOKED") return markPaidRun(ctx, runId); // HR H3.7 ▸ fix r1 F1 ◂
+  if (out === "BOOKED") return markPaidRunCore(ctx, runId); // HR H3.7 ▸ fix r1 F1 ◂
   if (out === "POSTING") return { ok: false, note: RUN2_TEXT.posting };
   if (out !== "OK") return { ok: false, note: "ต้องอนุมัติรอบก่อนจึงจ่ายได้" };
   return { ok: true, note: "บันทึกจ่ายเงินเดือนแล้ว" };
@@ -3667,7 +3667,8 @@ export async function payYearAckOf(ctx: Ctx, runId: string, now: Date = new Date
 //   note = ข้อความคงที่ของหน้า (ไม่มีชื่อบัญชี/ยอด) · คำนวณใหม่ข้ามปี = มีแถว hr.payroll.pay.yearRecalc ของตัวเองแล้ว (ยังไม่ได้จ่าย) ◂
 export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts = {}): Promise<{ ok: boolean; note: string; code?: string; taxYearAck?: { plannedOn: string; paidOn: string } }> {
   const r = await markPaidRunCore(ctx, runId, opts);
-  if (!String(r.code ?? "").startsWith("PAY_YEAR") && (await runEngineVersion(ctx, runId)) === 2)
+  // การจ่าย commit ไปแล้ว ⇒ อ่านรุ่นของรอบไม่ได้ต้องไม่ทำให้หน้าจอบอกว่าล้ม (writeAudit กลืน error เองอยู่แล้ว)
+  if (!String(r.code ?? "").startsWith("PAY_YEAR") && (await runEngineVersion(ctx, runId).catch(() => null)) === 2)
     await writeAudit({ tenantId: ctx.tenantId, actorType: opts.actor?.userId ? "USER" : "SYSTEM", actorId: opts.actor?.userId ?? null, action: "hr.payroll.pay", targetType: "HrPayrollRun", targetId: String(runId).trim(), after: { ok: r.ok, note: h37PageText(r), engineVersion: 2, ...(r.code ? { code: r.code } : {}) } });
   return r;
 }
@@ -4158,7 +4159,7 @@ export async function giveBackClaim(ctx: Ctx, viewer: { userId?: string | null }
     const tgt = emp ? unitTargetOf(hrScopeOf({ role: m.role, unitAccess: m.unitAccess }), emp, new Date()) : { ok: false as const };
     if (!tgt.ok || !canViewPayroll(mc) || !evaluate(mc, { module: "hr", action: "hr.payadjust.request", ...("unitId" in tgt && tgt.unitId ? { unitId: tgt.unitId } : {}) } as never)) return NO;
   }
-  if (await claimFromStock(tenantDb(ctx), ctx, claimId)) return { ok: false, code: "STOCK_CHARGE", reason: GIVE_BACK_TEXT.stock }; // HR-SCREENFIX-1223 ▸ B2: เงินก้อนเดียวคืนได้ทางเดียว (ถอนรายการหักค่าของ) — ทุกทางที่เรียกบริการนี้ ◂
+  if (await stockGiveBackClosed(tenantDb(ctx), ctx, claimId)) return { ok: false, code: "STOCK_CHARGE", reason: GIVE_BACK_TEXT.stock }; // HR-SCREENFIX-1223 ▸ B2 · HRAPI-INT-3 X2 ▸ คืนผ่านเงินเดือนไปแล้วบางส่วน = คืนส่วนที่เหลือทางเดิม ◂
   const amount = Number(input?.amountSatang);
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > HR_INT_MAX) return { ok: false, code: "AMOUNT", reason: GIVE_BACK_TEXT.amount };
   const p = typeof input?.periodKey === "string" ? input.periodKey.trim() : "";
@@ -4172,6 +4173,8 @@ export async function giveBackClaim(ctx: Ctx, viewer: { userId?: string | null }
       SELECT "employeeId" AS "e", "kind"::text AS "k", "status"::text AS "s", "runId" AS "r", "amountSatang" AS "amt" FROM "HrPayAdjustment"
       WHERE "id" = ${claimId} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} FOR UPDATE`)[0];
     if (!c || c.k !== "DEDUCTION" || c.s !== "APPROVED" || !c.r) return NO;
+    // ตรวจซ้ำใต้ล็อกแถวหัก: การถอนล็อกแถวเดียวกันก่อนนับเงินคืน ⇒ สองทางเกิดพร้อมกันไม่ได้ (HRAPI-INT-3 X2) ◂
+    if (await stockGiveBackClosed(tx, ctx, claimId)) return { ok: false, code: "STOCK_CHARGE", reason: GIVE_BACK_TEXT.stock };
     const run = (await tx.$queryRaw<{ st: string; v: number; d: string | null }[]>`SELECT "status"::text AS "st", "engineVersion" AS "v", "inputDigest" AS "d" FROM "HrPayrollRun" WHERE "id" = ${c.r} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId}`)[0];
     if (!run || (run.st !== "APPROVED" && run.st !== "PAID")) return NO;
     let deducted = Number(c.amt);
@@ -4264,7 +4267,10 @@ export async function claimRefundFiled(db: ClaimDb, ctx: Ctx, rowIds: readonly s
   return false;
 }
 /** แถวหักนี้คือเงินของรายการหักค่าของ (ตัวแถวเอง หรือแถวยกยอดที่มีส่วนที่หักไม่หมดของรายการหักค่าของรวมอยู่) — คืนเงินได้ทางเดียว = ถอนรายการหักค่าของ */
-export async function claimFromStock(db: ClaimDb, ctx: Ctx, adjustmentId: string): Promise<boolean> {
+export const claimFromStock = async (db: ClaimDb, ctx: Ctx, adjustmentId: string): Promise<boolean> => (await stockRowsOf(db, ctx, adjustmentId)).length > 0;
+/** แถวหักค่าของทุกใบที่เงินของมันอยู่ในแถวนี้ (แถวยกยอดรวมได้หลายใบ) */
+async function stockRowsOf(db: ClaimDb, ctx: Ctx, adjustmentId: string): Promise<string[]> {
+  const out: string[] = [];
   const queue: string[] = [adjustmentId];
   const seen = new Set<string>();
   while (queue.length && seen.size < CLAIM_CHAIN_MAX) {
@@ -4272,17 +4278,30 @@ export async function claimFromStock(db: ClaimDb, ctx: Ctx, adjustmentId: string
     if (seen.has(id)) continue;
     seen.add(id);
     const row = (await claimRowsOf(db, ctx, Prisma.sql`"id" = ${id}`))[0];
-    if (row?.sourceType === "INVENTORY_ISSUE") return true;
+    if (row?.sourceType === "INVENTORY_ISSUE") out.push(row.id);
     const ref = row?.sourceType === "CARRY_FORWARD" ? /^cf:([^:]+):([^:]+):DAMAGES$/.exec(row.sourceRef ?? "") : null;
     if (!ref) continue;
     const taken = await takenInRun(db, ctx, ref[1]!, ref[2]!);
     for (const b of await claimRowsOf(db, ctx, Prisma.sql`"runId" = ${ref[1]!} AND "employeeId" = ${ref[2]!}`)) if (b.amountSatang > taken(b)) queue.push(b.id);
   }
-  return false;
+  return out;
+}
+/**
+ * คืนเงินของแถวนี้ผ่านเงินเดือนไม่ได้ไหม (B2 · HRAPI-INT-3 X2) — เงินของรายการหักค่าของคืนได้ทางเดียวต่อใบ:
+ *   ยังไม่เคยคืนผ่านเงินเดือน = ปิด (ถอนรายการหักค่าของ) · เคยคืนผ่านเงินเดือนแล้ว (แถวใดก็ได้ในเส้นทางเงินของใบนั้น) = เปิด เพราะการถอนถูกปิดด้วยเงื่อนไขเดียวกัน (claimRefundFiled)
+ *   มีใบใดในแถวนี้ถูกถอนไปแล้ว = ปิด
+ */
+export async function stockGiveBackClosed(db: ClaimDb, ctx: Ctx, adjustmentId: string): Promise<boolean> {
+  const rows = await stockRowsOf(db, ctx, adjustmentId);
+  if (!rows.length) return false;
+  const gone = await db.$queryRaw<{ n: number }[]>`SELECT 1 AS "n" FROM "HrStockCharge" WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "adjustmentId" IN (${Prisma.join(rows)}) AND "withdrawnAt" IS NOT NULL LIMIT 1`;
+  if (gone.length) return true;
+  for (const id of rows) if (await claimRefundFiled(db, ctx, (await claimTrailOf(db, ctx, id))?.rowIds ?? [id])) return false;
+  return true;
 }
 // ◂ HRAPI-78
-/** หน้ารายการเพิ่ม/หัก (HR-SCREENFIX-1223 ▸ B2): แถวนี้เป็นเงินของรายการหักค่าของไหม */
-export const isStockClaim = (ctx: Ctx, adjustmentId: string): Promise<boolean> => claimFromStock(tenantDb(ctx), ctx, adjustmentId);
+/** หน้ารายการเพิ่ม/หัก (HR-SCREENFIX-1223 ▸ B2 · HRAPI-INT-3 X2): แถวนี้ไม่มีปุ่ม "คืนเงิน" เพราะต้องคืนที่ส่วนหักค่าของ */
+export const isStockClaim = (ctx: Ctx, adjustmentId: string): Promise<boolean> => stockGiveBackClosed(tenantDb(ctx), ctx, adjustmentId);
 
 // ═══════════════════ HR MONEY-2 ▸ แก้เงินจากการล่า H5.2 (M1 คืนเงินที่รายการหักไม่ได้หักจริงแล้ว · m3 ยอดเกิน int4) ═══════════════════
 //   brief ledger/hr-briefs/hr-brief-MONEY-2.md · สัญญา scripts/qc-hr-money-2.mts · ข้อความคงที่ไทยทุกไบต์ (ไม่มีชื่อ/ยอด/id)

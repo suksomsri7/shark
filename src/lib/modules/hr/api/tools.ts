@@ -27,7 +27,7 @@ import { employeeOfUser } from "../service";
 import { hrPersonCanOp, hrPersonKeysOf, isHrPayOp, type HrApiOp, type HrBasis, type HrViewer } from "./access";
 import { assertHrActor, assertHrSelf, bindHrGrant, bindHrOp, HR_DENY_TH, hrPayWithheld, hrPersonActor, hrToolKeyActor, loadHrPerson } from "./actor";
 import { hrCallerOf, hrGrantAlive, isPrivateHrChat, type HrCaller } from "./caller";
-import { cardProblems, line, nothingChanges, renderCard, typed } from "./card";
+import { cardProblems, line, nothingChanges, renderCard, tooLongTh, typed } from "./card";
 import { HR_GRANT_PAY_TH, HR_OP_SKILLS } from "./consent";
 import { hrChannelRefusal, hrForbidden, hrNotFound, hrPersonForbidden, hrPersonWording, hrScopeMissing, hrUnprocessable, RESULT_CODE_HINT } from "./http-errors";
 import { hrRawResult, typedValues } from "./op";
@@ -88,11 +88,13 @@ const writeOps = () => hrToolOps().filter((o) => o.kind !== "read");
 export const hrKindAccess = (): Record<string, { module: string; action: string }> => Object.fromEntries(writeOps().map((o) => [hrKindOf(o.id), { module: "hr", action: hrPersonKeysOf(o)[0]! }]));
 /** ข้อเสนอของตัวพนักงานเอง — ไม่มีคีย์ RBAC (ด่าน = ผู้ขอคนเดิม + บัญชีผูกกับพนักงาน ที่ hrOpPreClaim) */
 export const isHrSelfKind = (kind: string): boolean => opOfKind(kind)?.hr.person === true;
+/** ชื่อเครื่องมือแบบไม่มีคำนำหน้าเซิร์ฟเวอร์ที่ลูกข่ายบางตัวเติม: `mcp__<เซิร์ฟเวอร์>__<ชื่อ>` (HRAPI-INT-3 X7) */
+export const bareToolName = (name: string): string => name.trim().replace(/^mcp__.+?__/i, "");
 /** ชื่องานไทยของเครื่องมือในทะเบียน (null = เขียนมือ/ไม่ใช่ HR) */
 export const hrToolLabel = (name: string): string | null => opOfTool(name)?.label ?? null;
 /** เครื่องมือที่แตะเงินเดือน หรือเป็นของตัวพนักงานเอง (HRAPI-10 — ยอดเบิก เหตุผลลา) — บันทึกการเรียก MCP ไม่เก็บอาร์กิวเมนต์/เจตนาเลย */
 export function isHrPayTool(name: string): boolean {
-  const op = opOfTool(name);
+  const op = opOfTool(bareToolName(name));
   return !!op && (op.tool!.skill === "hr_payroll" || isHrPayOp(op) || op.hr.person);
 }
 /** เครื่องมือเขียนมือของ HR (ไม่อยู่ในทะเบียน op) ที่ **ไม่** มีเรื่องเงิน/เรื่องส่วนตัวในคำสั่ง — ชื่อแนวงานบุคคลอื่นที่ไม่อยู่ในทะเบียน = ลับไว้ก่อน (HRAPI-FINAL-FIX F3 F6) */
@@ -100,7 +102,8 @@ const PLAIN_HAND_TOOLS: ReadonlySet<string> = new Set(["hr_who_is_on_today", "hr
 /** ชื่อนี้เป็นแนวงานบุคคลไหม (รวมชื่อที่โมเดลเดาเอง — ขีดล่าง ขีดกลาง หรือตัวพิมพ์ใหญ่ต่อจาก hr) */
 const looksHr = (name: string): boolean => /^\s*hr([^a-z]|$)/i.test(name) || /^\s*hr[A-Z]/.test(name) || name === "pending_leaves";
 /** จุดเดียวที่ตัดสินว่าเครื่องมือ HR ตัวไหนมีเรื่องเงินหรือเรื่องส่วนตัวของคน (HRAPI-INT) — ทะเบียน op · เขียนมือ (ai/tools-hr.ts) · ชื่อที่ไม่มีจริง · เทิร์นที่ใช้ = ไม่เข้าชุดฝึกโมเดล (ai/service.ts) · เจตนาที่ลูกข่าย MCP พิมพ์มา = ไม่เก็บ (mcp/call-log.ts) */
-export function isHrSecretTool(name: string): boolean {
+export function isHrSecretTool(raw: string): boolean {
+  const name = bareToolName(raw);
   const op = opOfTool(name);
   if (!op) return looksHr(name) && !PLAIN_HAND_TOOLS.has(name);
   if (isHrPayTool(name)) return true;
@@ -353,8 +356,9 @@ async function cardOf(op: HrApiOp, actor: ApiActor, call: Call, t: { label: stri
   const bad = cardProblems(input, lines, t.covers ?? [], t.label, typedValues(op.input, input));
   if (bad.length) throw new Error(`HR op ${op.id}: การ์ดยืนยันไม่ครบ — ${bad.join(" · ")}`);
   if (nothingChanges(input, lines, t.covers ?? [])) throw hrUnprocessable("ไม่มีอะไรเปลี่ยน — ทุกช่องที่ส่งมาเท่ากับค่าปัจจุบันอยู่แล้ว จึงไม่ต้องเสนอ"); // HRAPI-FINAL-FIX L8 ◂
-  const card = renderCard([op.label, t.label, await systemLabel(actor)], lines);
-  if (!card) throw hrUnprocessable("รายการนี้ยาวเกินกว่าจะแสดงบนการ์ดยืนยันได้ครบ — แบ่งเสนอทีละน้อย หรือทำที่หน้าจอของงานนี้");
+  const head = [op.label, t.label, await systemLabel(actor)];
+  const card = renderCard(head, lines);
+  if (!card) throw hrUnprocessable(tooLongTh(head, lines));
   return card;
 }
 

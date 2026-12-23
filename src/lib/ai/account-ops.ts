@@ -31,6 +31,7 @@ import { ACCOUNT_OPS } from "@/lib/modules/account/api/registry";
 import { mapError } from "@/lib/modules/account/api/respond";
 import { vatRateBpAt } from "@/lib/modules/account/legal-values";
 import { publicCitationTh, publicNoteTh } from "@/lib/core/settings/legal/warnings"; // ACC T4 Job 0 ◂
+import { withoutPayroll } from "@/lib/modules/account/payroll-tool-mask"; // HRAPI-INT-3 (X1) ◂
 import { detailsMessageTh, runOpAsActor, validateOpInput, validateWith } from "@/lib/modules/account/api/run";
 import {
   FenceAckNeeded,
@@ -1035,11 +1036,13 @@ export async function runAccountTool(
     return { mode: "error", error: "ผู้ช่วยไม่มีสิทธิ์อ่านข้อมูลส่วนนี้" };
   }
   try {
-    const env = await runOpAsActor(prepared.op, actor, {
+    const full = await runOpAsActor(prepared.op, actor, {
       input: prepared.input,
       params: prepared.params,
       requestId: `ai-${Date.now().toString(36)}`,
     });
+    // HRAPI-INT-3 (X1) ▸ แอปที่เชื่อมโดยไม่ได้ติ๊กเงินเดือน: แถวของใบสำคัญเงินเดือนไม่บอกคำอธิบาย ยอด และรหัสรอบ — ทุกตัวอ่านของสมุด ◂
+    const env = opts.asker?.payHidden ? await withoutPayroll({ tenantId, systemId: system.id }, full) : full;
     // ข้อมูลดิบของ op (ชุดข้อเสนอ T7.6 · ข้อสอบ) — ไม่ enumerable: ไม่หลุดไปกับ JSON ของผลเครื่องมือ (มี citation/path ภายในได้) ◂
     const out: AccountToolOutcome = { mode: "read", result: renderResult(prepared.op, env) };
     Object.defineProperty(out, "data", { value: env.data, enumerable: false });

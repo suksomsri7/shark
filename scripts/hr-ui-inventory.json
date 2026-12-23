@@ -18692,6 +18692,58 @@
    "wo": "VIS-5e",
    "oracle": "qc-hr-vis-5e",
    "note": "HR VIS-5e · C ▸ O13 ทางกลับหน้าแรกของบัญชีที่ยังไม่ผูก"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-stock-refund-filed-*",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/stock-charge-ui.tsx",
+   "conditional": "ผู้ดูเงินเดือน · รายการที่คืนผ่านเงินเดือนไปแล้วบางส่วน (ถอนไม่ได้)",
+   "roles": [
+    "owner",
+    "payroll",
+    "payrollSelf"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "manager",
+    "manager-branch"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "HRAPI-INT-3",
+   "oracle": "qc-hr-api-int3",
+   "note": "* = chargeId · HRAPI-INT-3 X2 ▸ บอกทางคืนส่วนที่เหลือ แทนฟอร์มถอน"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-stock-taken-*",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/stock-charge-ui.tsx",
+   "conditional": "ผู้ดูเงินเดือน · รอบอนุมัติ/จ่ายแล้วแต่หักจริงไม่เต็มยอด",
+   "roles": [
+    "owner",
+    "payroll",
+    "payrollSelf"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "manager",
+    "manager-branch"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "HRAPI-INT-3",
+   "oracle": "qc-hr-api-int3",
+   "note": "* = chargeId · HRAPI-INT-3 X2 ▸ เตือนยอดหักจริงก่อนถอน (B3 ยังไม่ขึ้น)"
   }
  ]
 }

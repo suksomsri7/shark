@@ -336,7 +336,7 @@ const giveBack = defineHrOp({
   id: "payAdjustments.giveBack",
   method: "POST",
   path: "/payroll/adjustments/{adjustmentId}/give-back",
-  summary: `Give money back for a DEDUCTION already taken in an approved or paid run: files a REFUND in a later period, up to the amount not given back yet. Stock charges are refused (withdraw them instead). It waits for an approver. Payroll engine 2 only. ${HOW_CONFIRMED}`,
+  summary: `Give money back for a DEDUCTION already taken in an approved or paid run: files a REFUND in a later period, up to the amount not given back yet. Stock charges are refused (withdraw them instead) unless part of the same charge was already given back this way: then the rest is given back here too. It waits for an approver. Payroll engine 2 only. ${HOW_CONFIRMED}`,
   label: "คืนเงินรายการที่หักไปแล้ว",
   tool: { name: "hr_pay_adjustments_give_back", skill: SKILL, hint: "Get the period from hr_pay_adjustments_give_back_period." },
   hr: {

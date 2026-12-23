@@ -16,6 +16,7 @@ import { createProposal, type ProposalKind } from "./proposals";
 import { summaryHead } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { actorProblem, aiActorMembership, aiActorUserId, keyPermissions } from "./actor";
+import { hrHiddenFrom } from "./tools-hr"; // HRAPI-INT-3 (X1) ◂
 
 /** สถานะที่ตอบเมื่อข้อเสนอถูกสร้างแล้วและรอคนกดยืนยัน (รูปแบบเดียวกับ action tool ทุกตัว) */
 const pendingConfirmation = "user_confirm" as const;
@@ -43,7 +44,8 @@ export function crmTools(): AiTool[] {
         // r2 (F6): คีย์ API = ผู้ดูจาก scope ของคีย์ตรง ๆ (ไม่ปล่อยให้ตัวรันไปเดาจากคุกกี้ของคำขอ) · CRM ไม่มีคนจริง ⇒ ปฏิเสธการอ่านเอง
         ...(ctx.actor.kind === "apiKey" ? { userId: null, role: "STAFF" as const, unitAccess: ["*"], permissions: keyPermissions(ctx.actor.scopes) } : {}),
       };
-      const outcome = legacy ? await crmApi.runCrmLeadTool(tctx, args) : await crmApi.runCrmTool(tctx, info.name, args);
+      const leaveHidden = !!ctx.external && (await hrHiddenFrom(ctx, "hr_time")); // HRAPI-INT-3 (X1) ◂
+      const outcome = legacy ? await crmApi.runCrmLeadTool(tctx, args) : await crmApi.runCrmTool({ ...tctx, ...(leaveHidden ? { leaveHidden } : {}) }, info.name, args);
       if (outcome.mode === "error") return JSON.stringify({ error: outcome.error });
       if (outcome.mode === "read") return JSON.stringify(outcome.result);
       if (!ctx.conversationId) return JSON.stringify({ error: "ต้องอยู่ในบทสนทนาก่อนจึงจะเสนอการกระทำได้" });

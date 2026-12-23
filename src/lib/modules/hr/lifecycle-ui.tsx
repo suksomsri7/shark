@@ -162,6 +162,7 @@ export async function LifecycleBanner({ systemId, employeeId, life, active }: Pr
   const ctx = { tenantId: auth.active.tenantId, systemId };
   const isSelf = await isLinkedTo(ctx, viewer.userId, employeeId);
   const records = canSeeLifecycle(viewer);
+  const owner = viewer.role === "OWNER";
   const t = await getTranslations("hr.life");
   const lc = await getLocale(); // HR VIS-5e · A ◂
   const today = thaiDateKey(new Date());
@@ -203,7 +204,7 @@ export async function LifecycleBanner({ systemId, employeeId, life, active }: Pr
           </small>
         )}
       </div>
-      {probation && active && !isSelf && records && (
+      {probation && active && (!isSelf || owner) && records && (/* HRAPI-INT-3 ▸ owner = เจ้าของร้านกดให้ตัวเองได้ (lifecycle.isOwnProbation) ◂ */
         <form action={confirmProbationAction}>
           {hidden}
           <button type="submit" data-testid="hr-life-pass" className={btn}>

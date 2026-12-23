@@ -119,7 +119,7 @@ const confirmProbation = defineHrOp({
   path: "/employees/{employeeId}/probation/confirm",
   kind: "write",
   action: SCOPE,
-  summary: "Pass the probation of an employee: PROBATION becomes ACTIVE. Refused when the employee is not on probation and for the acting person's own record. Failing probation is ending the employment (tool hr_employees_offboard, reasonCode PROBATION_FAILED).",
+  summary: "Pass the probation of an employee: PROBATION becomes ACTIVE. Refused when the employee is not on probation and for the acting person's own record (the shop owner may pass their own). Failing probation is ending the employment (tool hr_employees_offboard, reasonCode PROBATION_FAILED).",
   label: "ผ่านทดลองงาน",
   tool: { name: "hr_employees_confirm_probation", skill: "hr" },
   hr: {
@@ -127,7 +127,7 @@ const confirmProbation = defineHrOp({
     tier: 2,
     personKeys: KEYS,
     personGate: canSeeLifecycle, // เจ้าของร้านหรือคีย์ที่ให้ชัด — บทบาทผู้จัดการอย่างเดียวไม่พอ (เท่าหน้าจอ)
-    target: employeeTarget({ notSelf: true }),
+    target: employeeTarget({ notSelf: "notOwner" }),
     basis: employeeBasis((_c, r) => {
       if (!r.active || r.employmentStatus !== "PROBATION") throw hrStateConflict(LIFE_TEXT.notProbation);
       return r.employmentStatus;

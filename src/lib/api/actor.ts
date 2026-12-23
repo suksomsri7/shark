@@ -57,6 +57,8 @@ export type ApiActor = {
    *   = รูปเดียวกับ `MemberActor` (คน = สมาชิกภาพของเขา · คีย์ = scope ของคีย์) · ไม่มี/null = ปิด (ไม่เห็นข้อมูลข้ามโมดูล)
    *   ไม่ใช้ตัดสินสิทธิ์ของ op เอง (นั่นคือ `membership`/`can` ที่ตัดเหลือชุดอ่านของผู้ช่วยแล้ว)
    */
+  /** HRAPI-INT-3 (X1) ▸ ผู้ถามมาทางแอปที่ไม่ได้รับอนุญาตเรื่องการลา ⇒ ตัวอ่านที่คิดเรื่องลา (CRM ทดลองแจกลีด) ต้องไม่คิด ◂ */
+  leaveHidden?: boolean;
   asker?: { userId: string; role: MembershipCtx["role"] | "CUSTOMER"; unitAccess: string[]; permissions: Record<string, unknown>; apiRole?: string; keyId?: string; customerId?: string; /** HRAPI-FINAL-FIX (B1) ▸ ผู้ถามมาทางแอปที่เชื่อมโดยไม่ได้ติ๊กหัวข้อเงินเดือน ⇒ รายการเงินเดือนในบัญชีปิดเหมือนคนไม่มี hr.payroll.read ◂ */ payHidden?: boolean } | null;
 };
 

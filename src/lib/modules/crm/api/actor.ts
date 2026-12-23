@@ -76,7 +76,7 @@ export function crmActorOf(actor: ApiActor): MemberActor {
   if (actor.kind === "apikey") {
     return crmActorForKey({ keyId: actor.keyId ?? "apikey", scopes: actor.scopes, createdById: actor.userId ?? null });
   }
-  const m: MemberActor & { noSensitive?: true } = {
+  const m: MemberActor & { noSensitive?: true; leaveHidden?: true } = {
     userId: actor.userId ?? "",
     role: actor.membership.role,
     unitAccess: actor.membership.unitAccess,
@@ -85,5 +85,6 @@ export function crmActorOf(actor: ApiActor): MemberActor {
   // AUDIT-CLASS X8 (มติผู้คุมงาน C1.10 B1): ผู้ช่วย AI ไม่เห็นค่าอ่อนไหวเสมอ — ตัดสินที่ engine (privacy.evaluateSensitiveAccess)
   //   ไม่ใช่แค่รูปคำตอบ (present() ยังเป็นชั้นที่สอง)
   if (actor.kind === "assistant") m.noSensitive = true;
+  if (actor.leaveHidden) m.leaveHidden = true; // HRAPI-INT-3 (X1) ▸ assignment.mayReadLeaveOf ◂
   return m;
 }

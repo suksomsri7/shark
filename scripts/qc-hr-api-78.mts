@@ -332,9 +332,9 @@ async function guards(): Promise<void> {
   // N3
   const T = { employeeId: s.emp.E1, kind: "DAMAGE", description: "แก้วแตก", amountSatang: 100, ...consentArgs };
   const odd: string[] = [];
-  // ORACLE-EDIT (HRAPI-FINAL-FIX · L4): marks such as _ # * [ ] and double spaces stand on the card as typed ⇒ accepted; only « » and characters nobody can see are refused in a document number
-  for (const ref of ["HR_12#3", "ก*1", "ก|1", "ก~1", "ก\\1", "ก[1]", "ก  1"]) { const x = await ask(W.owner, s, "stockCharges.create", { ...T, consentRef: ref }); if (!x.proposalId || !(await P.aiProposal.findUnique({ where: { id: x.proposalId } })).summary.includes(`«${ref}»`)) odd.push(ref); }
-  for (const ref of ["ก«1", "ก\u200b1"]) if ((await ask(W.owner, s, "stockCharges.create", { ...T, consentRef: ref })).proposalId) odd.push(`took ${ref}`);
+  // ORACLE-EDIT (HRAPI-FINAL-FIX · L4): marks such as _ # * [ ] stand on the card as typed ⇒ accepted; only « » and characters nobody can see are refused in a document number
+  for (const ref of ["HR_12#3", "ก*1", "ก|1", "ก~1", "ก\\1", "ก[1]"]) { const x = await ask(W.owner, s, "stockCharges.create", { ...T, consentRef: ref }); if (!x.proposalId || !(await P.aiProposal.findUnique({ where: { id: x.proposalId } })).summary.includes(`«${ref}»`)) odd.push(ref); }
+  for (const ref of ["ก«1", "ก\u200b1", "ก  1" /* ORACLE-EDIT (HRAPI-INT-3 X3 X4): two spaces look like one ⇒ refused again, as before L4 */]) if ((await ask(W.owner, s, "stockCharges.create", { ...T, consentRef: ref })).proposalId) odd.push(`took ${ref}`);
   const fine = okd(await go(W.owner, s, "stockCharges.create", { ...T, consentRef: "HR-12/3 (แฟ้ม ก.)" }), "consent ref");
   const row = await P.hrStockCharge.findFirst({ where: { systemId: s.id }, orderBy: { createdAt: "desc" } });
   const run = await X.rawRun(s, nextP(MONTH, -3), "PAID", 1);

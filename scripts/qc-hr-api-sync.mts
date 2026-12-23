@@ -366,6 +366,10 @@ async function db(): Promise<void> {
     await step("same", ["hr", "hr_payroll"], {}, false);
     await step("more", ["hr", "hr_payroll", "hr_time"], {}, false);
     await step("otherClient", ["knowledge"], { client: (await connect(payer, ["knowledge"])).clientId }, false);
+    // HRAPI-INT-3 (X6) ▸ the app was removed and added again: a new client id, the same name and callback host = the same app; another name = another app (step otherClient)
+    const newId = await twinClient(P, c, 900, true);
+    await step("registeredAgain", ["knowledge"], { client: newId }, true);
+    await step("registeredAgainSame", ["hr", "hr_payroll"], { client: newId }, false);
     await step("otherPerson", ["knowledge"], { who: U.owner }, false);
     ck("G2", res, JSON.stringify(res));
 

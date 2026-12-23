@@ -254,7 +254,8 @@ export function serializeHistory(raw: unknown) {
       opening: op && { asOfDay: strOrNull(op.asOfDay), months: numOrNull(op.months), incomeSatang: numOrNull(op.incomeSatang), taxSatang: numOrNull(op.taxSatang), ssoSatang: numOrNull(op.ssoSatang) },
       slips: arr(y.slips).map((x) => {
         const s = obj(x);
-        return { runId: String(s.runId ?? ""), periodKey: strOrNull(s.periodKey), payDate: strOrNull(s.payDate), netSatang: numOrNull(s.netSatang), unpaid: s.unpaid !== false };
+        const unpaid = s.unpaid !== false; // ความหมายเดียวกับสลิปใบเดียว (HRAPI-INT-3)
+        return { runId: String(s.runId ?? ""), periodKey: strOrNull(s.periodKey), payDate: unpaid ? null : strOrNull(s.payDate), plannedPayDate: unpaid ? strOrNull(s.payDate) : null, netSatang: numOrNull(s.netSatang), unpaid };
       }),
     },
   };

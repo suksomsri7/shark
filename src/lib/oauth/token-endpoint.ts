@@ -176,7 +176,8 @@ async function exchangeCode(b: Record<string, string>, clientId: string, clientN
       await tx.mcpOAuthCode.update({ where: { id: row.id }, data: { grantId: grant.id } });
       // HRAPI-FINAL-FIX (F4) ▸ เชื่อมแอปเดิมใหม่โดยเอาติ๊กงานบุคคลออก (หรือเหลืออ่านอย่างเดียว) = ถอนความยินยอมเดิม ⇒ ตัดการเชื่อมเก่าของ (แอป · คน · ร้าน) นี้
       //   ที่ยังถืองานบุคคลกว้างกว่าชุดใหม่ ในธุรกรรมเดียวกัน (เดิมโทเคนชุดเก่าอ่านสลิปต่อได้ถึง 1 ปี) ◂
-      const before = await tx.mcpOAuthGrant.findMany({ where: { tenantId: row.tenantId, userId: row.userId, clientId, revokedAt: null, id: { not: grant.id } }, select: { id: true, skills: true, scope: true } });
+      // HRAPI-INT-3 X6 ▸ แอปที่ลบแล้วเพิ่มใหม่ลงทะเบียนเป็นลูกข่ายใหม่ (client_id ใหม่ทุกครั้ง) ⇒ นับชื่อแอปเดียวกันที่เรียกกลับโฮสต์เดียวกันเป็นแอปเดิมด้วย ◂
+      const before = await tx.mcpOAuthGrant.findMany({ where: { tenantId: row.tenantId, userId: row.userId, OR: [{ clientId }, { clientName: grant.clientName, redirectHost: grant.redirectHost }], revokedAt: null, id: { not: grant.id } }, select: { id: true, skills: true, scope: true } });
       const now = { skills: skillsOfJson(row.skills), propose: scopeAllowsPropose(row.scope) };
       const wider = before.filter((g) => hrConsentWider({ skills: skillsOfJson(g.skills), propose: scopeAllowsPropose(g.scope) }, now)).map((g) => g.id);
       if (wider.length) await revokeGrantsInTx(tx, { tenantId: row.tenantId, userId: row.userId, ids: wider }, { actorId: row.userId, reason: "hr_consent_narrowed" });

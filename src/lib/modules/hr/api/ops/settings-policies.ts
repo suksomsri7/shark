@@ -332,6 +332,7 @@ const laborSettingsPut = defineHrOp({
 type KanbanIn = { enabled: boolean; boardId: string | null };
 type TemplateRow = { key: string; title: string; dueDays: number };
 const lifeNow = async (ctx: { tenantId: string; systemId: string }) => (await import("../../lifecycle")).getLifecyclePolicy(ctx);
+const KEPT_MAX = 300;
 /** แม่แบบ: จำนวนข้อ แล้วบรรทัดละข้อที่เพิ่ม (บอกตำแหน่ง) / ตัด / แก้ · ข้อเดิมสลับลำดับกัน = บอกเสมอ แม้มีการเพิ่มหรือตัดพร้อมกัน (F4 N6) */
 function templateLines(field: string, label: string, before: TemplateRow[], after: TemplateRow[] | undefined): HrCardLine[] {
   if (!after) return [];
@@ -349,9 +350,10 @@ function templateLines(field: string, label: string, before: TemplateRow[], afte
     ...before.filter((r) => !now.has(r.key)).map((r) => at(`ตัด: ${typed(r.title)}`)),
     ...(moved ? [at(`เรียงข้อเดิมใหม่เป็น: ${after.filter((r) => was.has(r.key)).map((r) => typed(r.title)).join(" ")}`)] : []),
   ];
-  // ทุกข้อที่ส่งมาต้องอยู่บนการ์ด — ข้อที่ไม่เปลี่ยนก็บันทึกซ้ำพร้อมกัน (L3)
+  // ทุกข้อที่ส่งมาต้องอยู่บนการ์ด — ข้อที่ไม่เปลี่ยนก็บันทึกซ้ำพร้อมกัน (L3) · แม่แบบยาว: บอกจำนวนพอ เพราะเทียบแล้วว่าตรงกับที่บันทึกอยู่ทุกตัว (HRAPI-INT-3 X4)
   const rest = after.filter((r) => was.get(r.key)?.title === r.title && was.get(r.key)?.dueDays === r.dueDays);
-  return [{ ...line(field, label, `${before.length} → ${after.length} ข้อ${items.length ? "" : " (เท่าเดิม)"}`), same: !items.length }, ...items, ...(rest.length ? [at(`คงเดิม ${rest.length} ข้อ: ${rest.map((r) => typed(r.title)).join(" ")}`)] : [])];
+  const keptTh = rest.map((r) => typed(r.title)).join(" ");
+  return [{ ...line(field, label, `${before.length} → ${after.length} ข้อ${items.length ? "" : " (เท่าเดิม)"}`), same: !items.length }, ...items, ...(rest.length ? [{ ...at(`คงเดิม ${rest.length} ข้อ${keptTh.length <= KEPT_MAX ? `: ${keptTh}` : " ไม่มีการแก้ข้อความหรือจำนวนวัน"}`), kept: rest.map((r) => r.title) }] : [])];
 }
 const LIFE_FIELDS: readonly Field[] = [
   ["probationLeadDays", "แจ้งก่อนครบทดลองงาน", (v: number) => `${v} วัน`],

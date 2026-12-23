@@ -97,7 +97,7 @@ export function serializeMySlipYear(y: YearDto, others: readonly YearDto[]) {
     year: {
       ...totalsOf(y),
       opening: y.opening ? { asOfDay: y.opening.asOfDay, months: y.opening.months, incomeSatang: y.opening.incomeSatang, taxSatang: y.opening.taxSatang, ssoSatang: y.opening.ssoSatang } : null,
-      slips: y.slips.map((s) => ({ runId: s.runId, periodKey: s.periodKey, payDate: s.payDate, netSatang: s.netSatang, unpaid: s.unpaid })),
+      slips: y.slips.map((s) => ({ runId: s.runId, periodKey: s.periodKey, payDate: s.unpaid ? null : s.payDate, plannedPayDate: s.unpaid ? s.payDate : null, netSatang: s.netSatang, unpaid: s.unpaid })),
     },
     otherYears: others.map(totalsOf),
   };

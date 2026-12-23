@@ -334,6 +334,7 @@ async function onLeave(env: Env, tenantId: string, userId: string): Promise<bool
  */
 function mayReadLeaveOf(actor: MemberActor): boolean {
   if (isApiActor(actor)) return false;
+  if ((actor as { leaveHidden?: unknown }).leaveHidden === true) return false; // HRAPI-INT-3 (X1) ▸ แอปภายนอกที่ไม่ได้ติ๊กหัวข้อการลา ◂
   return evaluate(
     { role: actor.role as Role, unitAccess: Array.isArray(actor.unitAccess) ? actor.unitAccess : [], permissions: isObj(actor.permissions) ? actor.permissions : {} },
     { module: "hr", action: "hr.leave.read" },

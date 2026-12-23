@@ -403,6 +403,8 @@ export async function lifecycleDue(ctx: Ctx, viewer: LifeViewer, opts: { now?: D
   return { items: items.slice(0, 200), ...(items.length > 200 || tasks.length >= 2_000 ? { capped: true as const } : {}) }; // HRAPI-1-FIX ◂
 }
 
+/** ให้ตัวเองผ่านทดลองงานไม่ได้ — เว้นเจ้าของร้าน: ฟอร์มโปรไฟล์ปิดทางนี้แล้ว (B15) ร้านที่มีเจ้าของคนเดียวจึงไม่มีใครกดแทนได้ (HRAPI-INT-3) */
+export const isOwnProbation = (viewer: LifeViewer, linkedUserId: string | null): boolean => !!linkedUserId && linkedUserId === viewer.userId && viewer.role !== "OWNER";
 /** ผ่านทดลองงาน: PROBATION → ACTIVE (นับแถวที่เปลี่ยน · ผู้ดูข้อมูลบันทึก) — ไม่ผ่าน = สิ้นสุดการจ้างเหตุผล PROBATION_FAILED */
 export async function confirmProbation(ctx: Ctx, viewer: LifeViewer, employeeId: string, opts: { now?: Date } = {}): Promise<{ ok: true } | Fail> {
   if (!canSeeLifecycle(viewer)) return refuse(T.noAccess);
@@ -411,7 +413,7 @@ export async function confirmProbation(ctx: Ctx, viewer: LifeViewer, employeeId:
   const db = tenantDb(ctx);
   const row = id ? await db.hrEmployee.findFirst({ where: scopedWhere(scopeOf(viewer), id, now), select: { id: true, linkedUserId: true } }) : null;
   if (!row) return refuse(T.noAccess);
-  if (row.linkedUserId && row.linkedUserId === viewer.userId) return refuse(T.self);
+  if (isOwnProbation(viewer, row.linkedUserId)) return refuse(T.self);
   const r = await db.hrEmployee.updateMany({ where: { id, active: true, employmentStatus: "PROBATION" }, data: { employmentStatus: "ACTIVE" } });
   if (r.count !== 1) return refuse(T.notProbation);
   await writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: viewer.userId ?? null, action: "hr.employee.probation_pass", targetType: "HrEmployee", targetId: id, after: { employeeId: id, day: thaiDateKey(now) } });

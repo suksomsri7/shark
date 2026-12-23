@@ -53,6 +53,8 @@ export type CrmToolCtx = {
   proposalId?: string | null;
   /** SEC S1.8 รอบ 2 ▸ ป้ายผู้กระทำใน audit (`after.actor`) ของ dispatchCrmKind · ปริยาย "ai-assistant" · การย้อนของเลขาส่ง "ai-undo" ◂ */
   auditActor?: string;
+  /** HRAPI-INT-3 (X1) ▸ แอปภายนอกที่คนเชื่อมโดยไม่ได้ติ๊กหัวข้อกะ/เวลา/ลา — คำตอบต้องไม่บอกกลาย ๆ ว่าใครลา แม้คนนั้นเองมีสิทธิ์ดู ◂ */
+  leaveHidden?: boolean;
 };
 
 type Viewer = { userId: string; role: MembershipCtx["role"]; unitAccess: string[]; permissions: Record<string, unknown> };
@@ -85,7 +87,7 @@ async function viewerOf(ctx: CrmToolCtx): Promise<Viewer | null> {
 const memberActorOfViewer = (v: Viewer) => ({ userId: v.userId, role: v.role, unitAccess: v.role === "OWNER" ? ["*"] : v.unitAccess, permissions: v.permissions });
 
 /** AUDIT-CLASS X2 / H3: actor ของผู้ช่วย = คนที่ถาม (บทบาท ทีม สาขา) · scope = ชุดอ่าน ∩ สิ่งที่คนนั้นทำได้จริง */
-function assistantActor(tenantId: string, systemId: string, v: Viewer): ApiActor {
+function assistantActor(tenantId: string, systemId: string, v: Viewer, leaveHidden = false): ApiActor {
   const m = memberActorOfViewer(v);
   const scopes = ASSISTANT_READ_SCOPES.filter((s) => crmCan(m, s));
   return {
@@ -97,6 +99,7 @@ function assistantActor(tenantId: string, systemId: string, v: Viewer): ApiActor
     keyName: "ผู้ช่วย AI",
     scopes,
     membership: { role: m.role, unitAccess: m.unitAccess, permissions: m.permissions },
+    ...(leaveHidden ? { leaveHidden: true } : {}),
     can: (action) => (scopes as readonly string[]).includes(action),
     denyMessageTh: "ผู้ช่วยไม่มีสิทธิ์อ่านข้อมูลส่วนนี้ — บัญชีที่ถามยังไม่ได้รับสิทธิ์นี้จากเจ้าของร้าน",
   };
@@ -379,7 +382,7 @@ export async function runCrmTool(ctx: CrmToolCtx, name: string, rawArgs: unknown
     // AUDIT H3 · มติผู้คุมงาน C1.10 ข้อ 8: อ่านได้เฉพาะเมื่อรู้ตัวคนถาม — ไม่รู้ = ปิดไว้ก่อน
     const viewer = await viewerOf(ctx);
     if (!viewer) return { mode: "error", error: NO_HUMAN };
-    const actor = assistantActor(ctx.tenantId, system.id, viewer);
+    const actor = assistantActor(ctx.tenantId, system.id, viewer, ctx.leaveHidden === true);
     if (!actor.can(prepared.op.action)) return { mode: "error", error: actor.denyMessageTh ?? CRM_DENY_TH };
     const env = await runOpAsActor(prepared.op, actor, { input: prepared.input, params: prepared.params, requestId: `ai-${Date.now().toString(36)}` });
     const body = trimResult(env.data);

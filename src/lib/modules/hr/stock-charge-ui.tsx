@@ -285,7 +285,18 @@ function StockRow({ c, t, tRun, locale, systemId, overPeriod, approverView }: { 
           )}
         </div>
       )}
-      {WITHDRAWABLE.has(c.status) && (
+      {/* HRAPI-INT-3 X2 ▸ คืนผ่านเงินเดือนไปแล้ว = ไม่มีปุ่มถอน บอกทางคืนส่วนที่เหลือ · หักจริงไม่เต็มยอด = เตือนก่อนกดถอน (ระบบบันทึกค้างคืนเต็มยอด) ◂ */}
+      {WITHDRAWABLE.has(c.status) && c.refundFiled && (
+        <p role="note" className="text-xs" data-testid={`hr-stock-refund-filed-${c.id}`}>
+          {t("refundFiledNote")}
+        </p>
+      )}
+      {WITHDRAWABLE.has(c.status) && !c.refundFiled && c.trail && (
+        <p role="note" className="rounded-lg border border-[color:var(--color-danger)] px-3 py-2 text-xs" data-testid={`hr-stock-taken-${c.id}`}>
+          {t(c.trail.carry ? "takenCarry" : "takenEnd", { taken: formatBaht(c.trail.takenSatang), full: formatBaht(c.amountSatang), rest: formatBaht(c.trail.restSatang), period: c.trail.carry ? periodLabel(c.trail.carry.periodKey, locale) : "" })}
+        </p>
+      )}
+      {WITHDRAWABLE.has(c.status) && !c.refundFiled && (
         <form action={withdrawStockChargeAction} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="systemId" value={systemId} />
           <input type="hidden" name="chargeId" value={c.id} />

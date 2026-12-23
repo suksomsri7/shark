@@ -87,7 +87,7 @@ export async function world(P: Any, fx: Any, tag: string, suite: string) {
     const row = await P.hrPayrollRun.findFirst({ where: { id: r.runId } });
     const itemCount = await P.hrPayrollItem.count({ where: { runId: r.runId } });
     must(await PG.approvePayrollRunAs(c, V(owner), { runId: r.runId, expect: { totalNetSatang: Number(row.totalNetSatang), itemCount } }), `approve ${periodKey}`);
-    if (until === "PAID") must(await PG.payPayrollRunAs(c, V(owner), { runId: r.runId, paidOn: payDate }), `pay ${periodKey}`);
+    if (until === "PAID") must(await PG.payPayrollRunAs(c, V(owner), { runId: r.runId, paidOn: payDate, acknowledgeOtherTaxYear: true /* HOTFIX-1223: an engine-1 run planned for last year needs it */ }), `pay ${periodKey}`);
     return r.runId as string;
   };
   const side = async (s: string) => {

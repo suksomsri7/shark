@@ -19,7 +19,7 @@ const PURPOSE_TH: Readonly<Record<string, string>> = { GENERAL: "ใช้ทั
 // ═════════════ อ่าน ═════════════
 const slips = defineHrOp({
   id: "me.payslips.list", method: "GET", path: "/me/payslips", kind: "read", rate: "report", action: HR_SELF_ACTION,
-  summary: "The employee's own issued payslips of one tax year (default the latest year with a payslip) with the yearly totals in satang, and the totals of the other years. unpaid true = approved but not paid yet: payDate is then only the planned date, and the slip is not in the totals; netSatang null = the payslip data has a problem. opening = figures from before the shop used the system. Private chat only. Audited.",
+  summary: "The employee's own issued payslips of one tax year (default the latest year with a payslip) with the yearly totals in satang, and the totals of the other years. unpaid true = approved but not paid yet: payDate is null, plannedPayDate is only the date the shop plans, and the slip is not in the totals; netSatang null = the payslip data has a problem. opening = figures from before the shop used the system. Private chat only. Audited.",
   label: "สลิปเงินเดือนของฉัน",
   tool: { name: "hr_me_payslips_list", skill: "hr_self" },
   hr: READ, test: ME_TEST,

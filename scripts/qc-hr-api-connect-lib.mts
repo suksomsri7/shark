@@ -7,11 +7,11 @@ import { J, type openDoors } from "./qc-hr-api-fix-lib.mjs";
 export type G = { id: string; token: string; refresh: string; userId: string; skills: string[]; clientId: string };
 type World = { TA: string; sA: string; mem: (w: Any) => Promise<Any> };
 
-/** a client like the one DCR made, under another id (the public registration route is limited per address) */
-export async function twinClient(P: Any, clientId: string, n: number): Promise<string> {
+/** a client like the one DCR made, under another id (the public registration route is limited per address) · another app = another name; `sameApp` = the same app registered again (new id, same name and callback host — HRAPI-INT-3 X6) */
+export async function twinClient(P: Any, clientId: string, n: number, sameApp = false): Promise<string> {
   const { id: _i, createdAt: _c, ...c } = (await P.mcpOAuthClient.findUnique({ where: { clientId } })) as Any;
   const id = `${clientId}q${n}`;
-  await P.mcpOAuthClient.create({ data: { ...c, clientId: id, metadata: c.metadata ?? undefined } });
+  await P.mcpOAuthClient.create({ data: { ...c, clientId: id, name: sameApp ? c.name : `Claude app ${n}`, metadata: c.metadata ?? undefined } });
   return id;
 }
 

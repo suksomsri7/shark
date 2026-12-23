@@ -21,7 +21,7 @@ const history = defineHrOp({
   kind: "read",
   rate: "report",
   action: "hr.payroll.read",
-  summary: "Issued payslips of one employee in one tax year with the yearly totals (satang). unpaid true = approved but not paid yet: payDate is then only the planned date, and the slip is not in the totals; netSatang null = the payslip data has a problem. opening = figures from before the shop used the system, already included in the yearly income, tax and social security; null = none. Audited. No bank details and no links. An ended employee answers 404 not_found like an unknown id.",
+  summary: "Issued payslips of one employee in one tax year with the yearly totals (satang). unpaid true = approved but not paid yet: payDate is null, plannedPayDate is only the date the shop plans, and the slip is not in the totals; netSatang null = the payslip data has a problem. opening = figures from before the shop used the system, already included in the yearly income, tax and social security; null = none. Audited. No bank details and no links. An ended employee answers 404 not_found like an unknown id.",
   label: "ประวัติสลิปเงินเดือนรายปี",
   tool: { name: "hr_payslips_history", skill: "hr_payroll" },
   test: TEST,

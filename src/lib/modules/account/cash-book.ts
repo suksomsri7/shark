@@ -9,6 +9,7 @@ import { tenantDb } from "@/lib/core/db";
 import { legalWarning, type EntityKind, type LegalWarning } from "@/lib/core/settings/legal/th-tax-2569";
 import { accountNow } from "./clock";
 import { bkkYmd, bookRuleFrom, loadBookLegal, type BookCtx } from "./legal-values";
+import { payrollMatcher } from "./payroll-mask"; // HRAPI-INT-3 X1 ◂
 import { getPolicy } from "./policy";
 import { ymdAddDays } from "./tax-calendar";
 
@@ -41,7 +42,7 @@ export type CashBook = {
   warnings: LegalWarning[];
 };
 
-export async function cashBook(ctx: BookCtx, input: { from?: string; to?: string } = {}): Promise<CashBook> {
+export async function cashBook(ctx: BookCtx, input: { from?: string; to?: string; /** HRAPI-INT-3 X1 ▸ แอปที่ไม่ได้รับอนุญาตเรื่องเงินเดือน: แถวเงินเดือนยอด 0 และไม่รวมในยอดรายวัน/รายเดือน (วันที่จ่ายเงินเดือนอย่างเดียว ยอดของวัน = ยอดเงินเดือน) ◂ */ hidePayroll?: boolean } = {}): Promise<CashBook> {
   const db = tenantDb(ctx);
   const today = bkkYmd(accountNow());
   const from = /^\d{4}-\d{2}-\d{2}$/.test(input.from ?? "") ? input.from! : `${today.slice(0, 7)}-01`;
@@ -61,7 +62,7 @@ export async function cashBook(ctx: BookCtx, input: { from?: string; to?: string
   const lines = entryIds.length
     ? await db.accountJournalLine.findMany({
         where: { systemId: ctx.systemId, entryId: { in: entryIds } },
-        select: { entryId: true, accountId: true, debit: true, credit: true, contactId: true, account: { select: { type: true, code: true, name: true } }, entry: { select: { date: true, docNo: true, memo: true } } },
+        select: { entryId: true, accountId: true, debit: true, credit: true, contactId: true, account: { select: { type: true, code: true, name: true } }, entry: { select: { id: true, date: true, docNo: true, memo: true, refType: true, idempotencyKey: true, reversalOfId: true, book: true } } },
       })
     : [];
   const contactIds = [...new Set(lines.map((l) => l.contactId).filter((x): x is string => !!x))];
@@ -71,6 +72,7 @@ export async function cashBook(ctx: BookCtx, input: { from?: string; to?: string
   const byEntry = new Map<string, typeof lines>();
   for (const l of lines) byEntry.set(l.entryId, [...(byEntry.get(l.entryId) ?? []), l]);
   const rows: CashBookRow[] = [];
+  const isPay = input.hidePayroll ? await payrollMatcher(ctx.tenantId, [...byEntry.values()].map((ls) => ls[0]!.entry)) : () => false; // HRAPI-INT-3 X1 ◂
   for (const [entryId, ls] of byEntry) {
     const net = ls.filter((l) => money.has(l.accountId)).reduce((s, l) => s + l.debit - l.credit, 0);
     const counter = ls.filter((l) => !money.has(l.accountId));
@@ -84,8 +86,8 @@ export async function cashBook(ctx: BookCtx, input: { from?: string; to?: string
       entryId,
       docNo: e.docNo,
       description: [e.memo, who].filter(Boolean).join(" — ") || e.docNo,
-      receipt: net > 0 ? net : 0,
-      payment: net < 0 ? -net : 0,
+      receipt: net > 0 && !isPay(e) ? net : 0,
+      payment: net < 0 && !isPay(e) ? -net : 0,
       owner,
       counterTh,
     });

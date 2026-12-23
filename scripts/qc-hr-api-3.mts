@@ -77,6 +77,7 @@ const fx = makeFixtures(P, coreHash, SLUG);
 const op = (id: string) => REG.HR_OPS.find((o: Any) => o.id === id);
 const SECRET = `ความลับทางการแพทย์${tag}`;
 const said: unknown[] = []; // ทุกคำตอบ/การ์ด — ตรวจของต้องห้ามตอนจบ
+const outside: unknown[] = []; // HRAPI-INT-3 ▸ เฉพาะที่ผู้เรียกภายนอก (คีย์ REST · คีย์ผ่านเครื่องมือ) ได้รับ — ต้องไม่มีการ์ดเต็มเลย
 const today = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
 let seq = 0;
 
@@ -139,6 +140,7 @@ async function main(): Promise<void> {
     const r: Response = await RT.POST(new Request(`http://x/api/v1/hr${path}`, { method: "POST", headers, body: JSON.stringify(body) }), { params: Promise.resolve({ path: path.split("/").filter(Boolean) }) });
     const b = JSON.parse((await r.text()) || "{}");
     said.push(b);
+    outside.push(b);
     return { st: r.status, code: b?.error?.code ?? "", hint: String(b?.error?.hint ?? ""), th: String(b?.error?.message_th ?? ""), data: b?.data, body: b };
   };
   const mem = (x: Who) => P.membership.findFirst({ where: { tenantId: W.T, userId: x.id }, select: { role: true, unitAccess: true, permissions: true } }) as Promise<Any>;
@@ -151,6 +153,7 @@ async function main(): Promise<void> {
   const tool = async (x: Any, name: string, args: Any): Promise<Any> => {
     const r = JSON.parse(await TOOLS.runTool({ tenantId: W.T, actor: await actorOf(x), conversationId: await chat(x), systemId: W.sys.W }, name, args));
     said.push(r);
+    if (x.raw) outside.push(r);
     return r;
   };
   const prop = (id: string) => P.aiProposal.findFirst({ where: { id } }) as Promise<Any>;
@@ -729,7 +732,10 @@ async function main(): Promise<void> {
     const api = JSON.stringify(await P.auditLog.findMany({ where: { tenantId: W.T, action: { startsWith: "hr.api." } } }));
     const ai = JSON.stringify([await P.aiProposal.findMany({ where: { tenantId: W.T }, select: { resultNote: true } }), await P.aiActionLog.findMany({ where: { tenantId: W.T } })]);
     const keys = [...keysDeep(said)].filter((k) => [...HR_FORBIDDEN_DTO_KEYS, "lat", "lng", "deviceId", "photoKey", "linkedUserId"].includes(k));
-    chk("F1", said.length > 200 && !text.includes(SECRET) && !api.includes(SECRET) && !ai.includes(SECRET) && !keys.length, "clean", `n=${said.length} answers=${text.includes(SECRET)} history=${api.includes(SECRET)} ai=${ai.includes(SECRET)} keys=${keys.join()} ${text.includes(SECRET) ? text.slice(Math.max(0, text.indexOf(SECRET) - 500), text.indexOf(SECRET) + 60) : ""}`);
+    // HRAPI-INT-3 (คืนความเข้มของข้อเดิม): ผู้เรียกภายนอกได้การ์ดเต็มหรือข้อความที่พิมพ์ = แดง · มีคำตอบของการเสนอจริงให้ดู
+    const ext = JSON.stringify(outside);
+    const extCards = (ext.match(/รายละเอียด \d+ บรรทัด/g) ?? []).length, extProposed = outside.filter((r) => typeof (r as Any)?.proposalId === "string").length;
+    chk("F1", extCards === 0 && extProposed > 0 && !ext.includes(SECRET) && said.length > 200 && !text.includes(SECRET) && !api.includes(SECRET) && !ai.includes(SECRET) && !keys.length, "clean", `outside=${outside.length} proposed=${extProposed} cards=${extCards} n=${said.length} answers=${text.includes(SECRET)} history=${api.includes(SECRET)} ai=${ai.includes(SECRET)} keys=${keys.join()} ${text.includes(SECRET) ? text.slice(Math.max(0, text.indexOf(SECRET) - 500), text.indexOf(SECRET) + 60) : ""}`);
   }
 }
 

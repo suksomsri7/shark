@@ -29,7 +29,7 @@ const pendingConfirmation = "user_confirm" as const;
 /** HRAPI-FINAL-FIX (B1) ▸ ผู้เรียกนี้ต้องไม่เห็นงานบุคคลส่วนไหนบนบอร์ด (ใบลา = หัวข้อ "กะ เวลา ลา" · พนักงาน/วงจรการจ้าง = หัวข้อ "พนักงาน") · null = เห็นได้ตามสิทธิ์เดิม ◂ */
 async function hrOnBoard(ctx: ToolCtx): Promise<HrOnBoardHide | null> {
   const [leave, people] = [await hrHiddenFrom(ctx, "hr_time"), await hrHiddenFrom(ctx, "hr")];
-  return ctx.external && (leave || people) ? { leave, people } : null;
+  return ctx.external && (leave || people) ? { leave, people, approvals: leave && people } : null;
 }
 
 /**

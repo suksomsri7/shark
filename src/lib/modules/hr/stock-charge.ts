@@ -78,7 +78,7 @@ export const STOCK_TEXT = {
   stock: "สต็อกไม่พอ — ตัดสต็อกได้ไม่เกินยอดคงเหลือ (หรือยื่นแบบไม่ตัดสต็อก)",
   draftRefused: "รอบร่างเปลี่ยนระหว่างถอนรายการ — รายการกลับเป็นสถานะเดิม กรุณาลองอีกครั้ง",
   // HRAPI-78 ▸ F1 (HR-SCREENFIX-1223 ▸ ทุกทาง รวมหน้าจอ)
-  refundFiled: "มีการคืนเงินรายการนี้ผ่านเงินเดือนแล้ว — ถอนซ้ำจะบันทึกค้างคืนเงินก้อนเดิมอีกครั้ง ตรวจรายการคืนเงินที่หน้าเงินเดือนก่อน",
+  refundFiled: "มีการคืนเงินรายการนี้ผ่านเงินเดือนแล้ว — ถอนซ้ำจะบันทึกค้างคืนเงินก้อนเดิมอีกครั้ง · ส่วนที่ยังไม่ได้คืน ให้คืนด้วยปุ่ม “คืนเงิน” ใต้รายการหักนี้ที่หน้ารายการเพิ่ม/หัก",
   // ◂ HRAPI-78
   retryOther: "คำขอนี้ยื่นโดยผู้ใช้อื่น — ให้ผู้ยื่นเดิมหรือเจ้าของร้านดำเนินการต่อ",
 } as const;
@@ -717,6 +717,10 @@ export type StockChargeItem = {
   requestedByName: string | null;
   createdAt: string;
   refund: StockRefundInfo | null;
+  /** HRAPI-INT-3 X2 ▸ หักในรอบที่อนุมัติ/จ่ายแล้ว แต่หักจริงไม่เต็มยอด (ติดเพดาน) — ถอนแล้วระบบบันทึกค้างคืนเต็มยอด จนกว่า B3 จะขึ้น ⇒ จอเตือนยอดหักจริง · null = หักเต็ม/ยังไม่หัก ◂ */
+  trail: Omit<ClaimTrail, "rowIds"> | null;
+  /** HRAPI-INT-3 X2 ▸ เคยคืนผ่านเงินเดือนแล้ว ⇒ ถอนไม่ได้ คืนส่วนที่เหลือที่หน้ารายการเพิ่ม/หัก ◂ */
+  refundFiled: boolean;
   /** ยอด > 10 % ของเงินเดือนรายเดือน (ธงเตือนเท่านั้น · ไม่มีเงินเดือนรายเดือน = null) */
   overCap: boolean | null;
 };
@@ -757,6 +761,12 @@ export async function listStockCharges(ctx: Ctx, viewer: StockViewer, filter: { 
   const userIds = [...new Set(rows.flatMap((r) => [r.requestedById, r.withdrawnById, r.repaidById]).filter((x): x is string => !!x))];
   const users = new Map((await tenantDb({ tenantId: ctx.tenantId }).user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
   const period = str(filter?.periodKey);
+  // HRAPI-INT-3 X2 ▸ เฉพาะใบที่ยังถอนได้และรอบล็อกแล้ว ◂
+  const paid = rows.flatMap((r) => { const a = adjById.get(r.adjustmentId); const st = a?.runId ? runStatus.get(a.runId) : undefined; return !r.withdrawnAt && (st === "APPROVED" || st === "PAID") ? [r] : []; });
+  const trails = new Map(await Promise.all(paid.map(async (r) => {
+    const t = await claimTrailOf(db, ctx, r.adjustmentId);
+    return [r.id, { trail: t && t.restSatang > 0 ? { takenSatang: t.takenSatang, restSatang: t.restSatang, carry: t.carry } : null, refundFiled: await claimRefundFiled(db, ctx, t?.rowIds ?? [r.adjustmentId]) }] as const;
+  })));
   const items: StockChargeItem[] = rows.map((r) => {
     const a = adjById.get(r.adjustmentId);
     const base = baseOf.get(r.employeeId);
@@ -791,6 +801,8 @@ export async function listStockCharges(ctx: Ctx, viewer: StockViewer, filter: { 
               returnedAfterReversal: !!a && !!r.refundRunId && a.runId !== r.refundRunId,
             }
           : null,
+      trail: trails.get(r.id)?.trail ?? null,
+      refundFiled: trails.get(r.id)?.refundFiled ?? false,
       overCap: base === undefined ? null : r.amountSatang * 10 > base, // จำนวนเต็มล้วน: amount > base/10 ⇔ amount×10 > base
     };
   });

@@ -11,6 +11,7 @@ import { ApiError, legalAckApiError } from "../respond";
 import { RECOVERY_CHANNELS, badDebtSummary, recoverBadDebt, setDoubtfulAllowance, voidBadDebtRecovery, writeOffBadDebt } from "../../bad-debt";
 import { saveStatementMeeting } from "../../tax-calendar";
 import { cashBook } from "../../cash-book";
+import { payHiddenFrom } from "../../payroll-mask"; // HRAPI-INT-3 X1 ◂
 import { setTaxAddBack, taxAddBackReport } from "../../tax-add-back";
 import { setStampDutyRef, taxChecks } from "../../tax-checks";
 import { vatThreshold } from "../../vat-threshold";
@@ -41,8 +42,9 @@ const reportsCashBook = defineOp({
   input: z.object({ from: ymdField("from").optional(), to: ymdField("to").optional() }).strict(),
   test: "T5-API.2",
   async handler({ actor, input }) {
-    const r = await cashBook(ctxOf(actor), { from: input.from, to: input.to });
+    const r = await cashBook(ctxOf(actor), { from: input.from, to: input.to, hidePayroll: payHiddenFrom(actor) });
     return {
+      ...(payHiddenFrom(actor) ? { payrollNotIncluded: "This connection has no permission for pay data: payroll payments are listed without amounts and are not in the totals." } : {}),
       from: r.from,
       to: r.to,
       entityKind: r.entityKind,

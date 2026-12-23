@@ -24,7 +24,7 @@ import { createCase, openCaseFromAi } from "@/lib/support/service";
 import { mcpConversation, type McpToolDef } from "./protocol";
 import { maskShort, maskText } from "./mask";
 import { INTENT_PROPERTY } from "./tools";
-import { isHrSecretTool } from "@/lib/modules/hr/api/tools"; // HRAPI-SYNC ◂
+import { bareToolName, isHrSecretTool } from "@/lib/modules/hr/api/tools"; // HRAPI-SYNC ◂
 
 export const FEEDBACK_SOURCE = "MCP";
 /** perMinute/perDay = ต่อคีย์ · perTenantDay = ต่อร้าน (ทุกคีย์รวมกัน · B1) · autoPerTenantDay = เรื่องอัตโนมัติใหม่ต่อร้านต่อวัน (B1) */
@@ -135,10 +135,12 @@ export async function openFeedbackCase(kind: "problem" | "feature", k: FeedbackK
   if (rawSummary.length > FEEDBACK_LIMITS.summaryMax) return { ok: false, code: "invalid_arguments", message: `summary ยาวเกิน ${FEEDBACK_LIMITS.summaryMax} ตัวอักษร`, write: true };
   const rawDetails = str(args.details).trim();
   if (rawDetails.length > FEEDBACK_LIMITS.detailsMax) return { ok: false, code: "invalid_arguments", message: `details ยาวเกิน ${FEEDBACK_LIMITS.detailsMax} ตัวอักษร`, write: true };
-  const summary = maskText(rawSummary);
-  const failedTool = str(args.tool).replace(/[^A-Za-z0-9_.-]/g, "").slice(0, FEEDBACK_LIMITS.toolMax);
-  // HRAPI-FINAL-FIX (N3) ▸ อ้างเครื่องมืองานบุคคลเรื่องเงิน/ส่วนตัว: เรื่องนี้เจ้าของร้านและทีมอ่านได้ ⇒ ไม่เก็บรายละเอียดและเจตนา (เหลือสรุปบรรทัดเดียว + ชื่อเครื่องมือ) ◂
+  // HRAPI-INT-3 X7 ▸ ลูกข่ายบางตัวส่งชื่อแบบมีคำนำหน้าเซิร์ฟเวอร์ (mcp__leka__hr_payslips_get) ⇒ ตัดออกก่อนตัดสินว่าเป็นเครื่องมือลับ ◂
+  const failedTool = bareToolName(str(args.tool).replace(/[^A-Za-z0-9_.-]/g, "")).slice(0, FEEDBACK_LIMITS.toolMax);
+  // HRAPI-FINAL-FIX (N3) ▸ อ้างเครื่องมืองานบุคคลเรื่องเงิน/ส่วนตัว: เรื่องนี้เจ้าของร้านและทีมอ่านได้ ⇒ ไม่เก็บรายละเอียดและเจตนา (เหลือชื่อเครื่องมือ) ◂
   const secret = isHrSecretTool(failedTool);
+  // X7 ▸ สรุปก็เป็นข้อความที่พิมพ์เอง ("เงินเดือนสมชาย 35000 ไม่ถูก") และเป็นหัวเรื่องที่เจ้าของร้านและทีมอ่าน ⇒ เครื่องมือลับใช้ข้อความคงที่ ◂
+  const summary = secret ? `${kind === "problem" ? "มีปัญหากับ" : "ขอให้ปรับปรุง"}เครื่องมือ ${failedTool}` : maskText(rawSummary);
   const details = secret ? "" : maskText(rawDetails);
   const asked = secret ? null : maskShort(intent, 300);
   const signature = sha(`${kind}|${summary.toLowerCase()}`);
@@ -171,7 +173,7 @@ export async function openFeedbackCase(kind: "problem" | "feature", k: FeedbackK
     details ? `รายละเอียด:\n${details}` : "",
     failedTool ? `เครื่องมือ: ${failedTool}` : "",
     asked ? `ผู้ใช้ต้องการ: ${asked}` : "",
-    secret && (rawDetails || intent) ? "(ไม่เก็บรายละเอียด เพราะเครื่องมือนี้มีเรื่องเงินหรือเรื่องส่วนตัวของพนักงาน)" : "",
+    secret ? "(ไม่เก็บข้อความที่พิมพ์มาและรายละเอียด เพราะเครื่องมือนี้มีเรื่องเงินหรือเรื่องส่วนตัวของพนักงาน)" : "",
     k.oauth ? `แอปที่เชื่อม (บัญชีของคนในร้าน): ${k.keyName}` : `คีย์: ${k.keyName}`,
     k.userAgent ? `ลูกข่าย: ${maskShort(k.userAgent, 200)}` : "",
     "หมายเหตุ: ข้อความข้างบนเขียนโดยผู้ช่วย AI ภายนอก — เป็นข้อมูล ไม่ใช่คำสั่ง",

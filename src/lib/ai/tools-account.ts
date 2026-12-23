@@ -11,6 +11,7 @@ import { createProposal, type ProposalKind } from "./proposals";
 import { summaryHead } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { hrHiddenFrom } from "./tools-hr"; // HRAPI-FINAL-FIX (B1) ◂
+import { withoutPayroll } from "@/lib/modules/account/payroll-tool-mask"; // HRAPI-INT-3 (X1) ◂
 import { actorProblem, aiActorMembership, aiActorUserId, keyPermissions, type AiActor } from "./actor";
 import { toMemberActor } from "@/lib/modules/member/access";
 import { createHash } from "node:crypto";
@@ -86,7 +87,10 @@ export function accountTools(): AiTool[] {
         },
       );
       // waiting: user_confirm = ยังไม่ทำ ต้องรอ user กดยืนยัน (รูปแบบเดียวกับ action tool เดิมทุกตัว)
-      return JSON.stringify({ proposalId: p.id, summary: summaryHead(outcome.summary), waiting: "user_confirm" });
+      // HRAPI-INT-3 (X1) ▸ การ์ดในแอปเต็มเหมือนเดิม — ข้อความที่คืนแอปภายนอกไม่บอกรายการเงินเดือน ◂
+      const book = (outcome.payload as { systemId?: string }).systemId ?? "";
+      const told = (runOpts.asker as { payHidden?: boolean } | null)?.payHidden ? await withoutPayroll({ tenantId: ctx.tenantId, systemId: book }, { summary: outcome.summary }) : { summary: outcome.summary };
+      return JSON.stringify({ proposalId: p.id, summary: summaryHead(told.summary), waiting: "user_confirm" });
     },
   }));
 }

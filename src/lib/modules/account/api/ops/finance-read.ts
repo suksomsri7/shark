@@ -516,7 +516,8 @@ const whtFilings = defineOp({
   test: "B3-F6.8",
   async handler({ actor }) {
     const rows = await listWhtFilings(actor.tenantId, actor.systemId);
-    return rows.map(whtFilingView);
+    // HRAPI-INT-3 (X1) ▸ ภ.ง.ด.1 = ภาษีเงินเดือนรวม + จำนวนพนักงาน — แอปที่เชื่อมโดยไม่ได้ติ๊กเงินเดือนไม่เห็น (เหมือน wht.filing-state) ◂
+    return rows.filter((r) => r.form !== 1 || !payHiddenFrom(actor)).map(whtFilingView);
   },
 });
 

@@ -263,6 +263,8 @@ export function serializeRequest(raw: unknown, see: See) {
     ageDays: num(r.ageDays) ?? 0,
     canDecide: yes(r.canDecide),
     blocker: strOrNull(r.blocker),
+    // HRAPI-INT-3 ▸ สองปุ่มสองคีย์ (B14): กดได้ปุ่มเดียว = บอกว่าปุ่มไหน · กดได้ทั้งคู่/ไม่ได้เลย = null ◂
+    only: strOrNull(r.only),
     detail: requestDetail(r.type, r.detail, see),
     impact: requestImpact(r.type, r.impact, see),
   };

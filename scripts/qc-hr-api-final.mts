@@ -14,6 +14,7 @@ B1|[db] upcoming_schedule: a connection without the time topic (booking only · 
 B2|[db] task boards: the cards the system opens from HR (find a stand-in "… sick leave …" · probation · leaving) and links to a leave or an employee do not reach a connection without the matching topic through any reading tool, nor through what it gets back after proposing · a card a person wrote stays · with the topics, and for people in the app, everything
 B3|[db] calendar_agenda: own leave and pay days are not even counted for a connection without the self-service topic · with it they are
 B4|[db] accounting: payroll runs, PND 1 and payroll journal lines are closed to a connection without the pay topic although the person sees them · other PND forms still work · with the topic open
+X1|[db] (HRAPI-INT-3) pay and leave through other systems' readers: bank statement, cash book, reconciliation, change report (memo, amount, run id), filed PND 1, board card of an HR approval, lead assignment that skips people on leave — closed to a connection without the topic, open with it and in the app; other rows of the same answers stay
 C3|[db] every reading tool a connection without HR topics is offered, called for real with data in all these systems: no employee name, leave id or kind of leave in any answer · the same sweep with the time topic does find them (the sweep can see)
 A1|[db] approvals_pending and approval_decide hide every HR kind of request (each Hr* table name, those filed today and a future one) from a connection without the topic · another module's request stays
 F2|[db] money needs the pay topic: labour cost and sales are not offered with the time topic · overtime and request lists come without amounts and say why · pay reports are refused with the staff topic alone · with the pay topic all of it · the person in the app unchanged
@@ -89,11 +90,36 @@ async function db(): Promise<void> {
   const mkCard = async (title: string, sourceKey: string, links: Any[] = []) => (await KLINK.createCardFromExternal(kctx, { boardId: board.id, title, dueAt: new Date(Date.now() - 86_400_000), assigneeUserIds: [boss.id], sourceType: "AUTOMATION", sourceKey, links })).cardId as string;
   const sick = `หาคนแทน: ${e2} ลาป่วย 1 ม.ค.`, prob = `ครบทดลองงาน: ${e1} · 2 ม.ค.`;
   const cards = { leave: await mkCard(sick, `hrleave:${leave}`, [{ linkType: "HR_LEAVE", linkId: leave, role: "SOURCE" }]), life: await mkCard(prob, `hrlife:${E.e1}:PROBATION_END:2033-01-02`), hand: await mkCard(`ซื้อถุงขยะ ${tag}`, `review:${tag}`, [{ linkType: "HR_LEAVE", linkId: leave }, { linkType: "HR_EMPLOYEE", linkId: E.e1 }]) };
-  /** words that are HR's: names of employees, the leave, its kind */
-  const marks = { names: [e1, e2], leave: [leave, own], kind: ["SICK", "ลาป่วย"] };
+  // HRAPI-INT-3 X1 ▸ the payroll of the month in the shop's book, a filed PND 1, a board card that follows an HR approval, a lead rule that hands to somebody on leave today ◂
+  const x1 = await (async () => {
+    const asg = await imp("@/lib/modules/crm/assignment");
+    const book = { tenantId: TA, systemId: sAcc };
+    const led = async (code: string, name: string, type: string) => ((await P.accountLedger.findFirst({ where: { ...book, code } })) ?? (await P.accountLedger.create({ data: { ...book, code, name, type } }))).id as string;
+    const [bank, wages, sales] = [await led("1010", "เงินฝากธนาคาร", "ASSET"), await led("6000", "เงินเดือนและค่าจ้าง", "EXPENSE"), await led("4000", "รายได้จากการขาย", "INCOME")];
+    const fin = (await P.accountFinance.create({ data: { ...book, type: "BANK", name: `ธนาคาร ${tag}`, ledgerAccountId: bank } })).id as string;
+    const month = today.slice(0, 7);
+    const entry = async (docNo: string, o: Any, dr: string, cr: string, amt: number) => (await P.accountJournalEntry.create({ data: { ...book, docNo, book: "PAYMENTS", journal: "PAYMENT", date: new Date(`${today}T12:00:00+07:00`), periodKey: month, source: "AUTO", ...o, lines: { create: [{ ...book, accountId: dr, debit: amt, note: o.memo }, { ...book, accountId: cr, credit: amt, note: o.memo }] } } })).id as string;
+    const PAYNET = 4_567_891;
+    const pay = await entry(`PV-${month}-0901`, { memo: `จ่ายเงินเดือนงวด ${month}`, refType: "hr-payroll", refId: W.runA }, wages, bank, PAYNET);
+    const back = await entry(`PV-${month}-0902`, { memo: `กลับรายการ: จ่ายเงินเดือนงวด ${month}`, refType: "hr-payroll", refId: W.runA, reversalOfId: pay }, bank, wages, PAYNET);
+    const rent = await entry(`PV-${month}-0903`, { memo: `ค่าเช่าร้าน ${tag}`, refType: null }, sales, bank, 765_432);
+    for (const [form, tax, n] of [[1, 333_221, 7], [3, 11_300, 1]] as const) await P.accountWhtFiling.create({ data: { ...book, form, periodKey: month, totalBaseSatang: 0, totalTaxSatang: tax, certCount: n } });
+    const req = (await APR.submitForApproval({ tenantId: TA }, { entityType: "HrLeave", entityId: own, requestedById: boss.id })).requestId as string;
+    const appr = await mkCard("คำขออนุมัติ: ใบลา", `approval:${req}`, [{ linkType: "APPROVAL_REQUEST", linkId: req, role: "SOURCE" }]);
+    await P.kanbanComment.create({ data: { tenantId: TA, cardId: appr, body: "ผลอนุมัติ: อนุมัติแล้ว", authorUserId: "system" } });
+    const sCrm = await sys("CRM");
+    await P.$executeRawUnsafe(`UPDATE "AppSystem" SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{crm}', COALESCE(settings->'crm', '{}'::jsonb) || '{"uiVersion":2}'::jsonb) WHERE id = $1`, sCrm);
+    const away = await W.mk("faway", "MANAGER", ["*"], {});
+    const eAway = await W.emp({ linkedUserId: away.id });
+    await mkLeave(eAway, { status: "APPROVED", fromDate: dbDate(today), toDate: dbDate(today) });
+    await asg.createRule({ tenantId: TA, systemId: sCrm, actorUserId: U.owner.id }, { userId: U.owner.id, role: "OWNER", unitAccess: ["*"], permissions: {} }, { name: "คนลา", mode: "FIXED", userIds: [away.id], active: true });
+    return { fin, month, pay, back, rent, appr, req, away: away.id as string, sCrm, bahts: ["45,678.91", "45678.91", String(PAYNET)] };
+  })();
+  /** words that are HR's: names of employees, the leave, its kind · (HRAPI-INT-3) the payroll payment and filing in the book, the approval of a leave on the board */
+  const marks = { names: [e1, e2], leave: [leave, own, x1.req, x1.appr], kind: ["SICK", "ลาป่วย", "คำขออนุมัติ: ใบลา"], pay: ["จ่ายเงินเดือนงวด", W.runA, ...x1.bahts, "3332.21", "3,332.21", "333221"] };
   const hits = (t: string, ...m: (keyof typeof marks)[]) => (m.length ? m : (Object.keys(marks) as (keyof typeof marks)[])).flatMap((k) => marks[k]).filter((x) => t.includes(x));
 
-  const gs: Record<string, G> = { booking: await connect(boss, ["booking", "tasks", "account", "account_close", "account_wht", "account_ledger", "calendar", "approvals"]), dflt: await connect(boss, null), legacy: await connect(boss, ["knowledge"]), noTime: await connect(boss, ["hr", "hr_payroll", "hr_settings", "hr_self", "booking", "tasks", "calendar"]), time: await connect(boss, ["hr_time", "booking", "tasks", "calendar", "approvals"]), all: await connect(boss, [...HRS, "hr_self", "booking", "tasks", "calendar", "account", "account_close", "account_wht", "account_ledger"]) };
+  const gs: Record<string, G> = { booking: await connect(boss, ["booking", "tasks", "account", "account_close", "account_wht", "account_ledger", "account_money", "account_reconcile", "crm", "crm_automation", "calendar", "approvals"]), dflt: await connect(boss, null), legacy: await connect(boss, ["knowledge"]), noTime: await connect(boss, ["hr", "hr_payroll", "hr_settings", "hr_self", "booking", "tasks", "calendar"]), time: await connect(boss, ["hr_time", "booking", "tasks", "calendar", "approvals"]), all: await connect(boss, [...HRS, "hr_self", "booking", "tasks", "calendar", "account", "account_close", "account_wht", "account_ledger", "account_money", "account_reconcile", "crm", "crm_automation"]) };
   await relabel(gs.legacy!, null);
 
   // ── B1 ──
@@ -139,9 +165,24 @@ async function db(): Promise<void> {
     const t = (x: Any) => JSON.stringify(x);
     ck("B4", { sys: !!sAcc, no: !t(no.posts).includes(W.runA) && !/totalNetSatang/.test(t(no.posts)) && t(no.posts).includes("no permission for pay data"), pnd1: isErr(no.pnd1) && /เงินเดือน/.test(no.pnd1.error) && !isErr(no.pnd3), yes: t(yes.posts).includes(W.runA) && !isErr(yes.pnd1), app: t(me.posts).includes(W.runA) && !isErr(me.pnd1), journal: sees(asker) === true && sees({ ...asker, payHidden: true }) === false }, t([no, yes.posts, yes.pnd1]).slice(0, 1500));
   }
+  // ── X1 ──
+  const X1ARGS: Record<string, Any> = { account_finance_statement: { financeAccountId: x1.fin, from: `${x1.month}-01`, to: addDay(today, 1) }, account_report: { kind: "cash-book", from: x1.month, to: x1.month }, account_reconcile_status: { financeAccountId: x1.fin, period: x1.month }, account_audit_changes: { from: `${x1.month}-01`, to: today }, account_wht_filings: {}, crm_assignment_simulate: { rows: [{}] } };
+  {
+    const names = [...Object.keys(X1ARGS), "kanban_list_cards", "kanban_card_detail"];
+    const argOf = (n: string) => X1ARGS[n] ?? (n === "kanban_list_cards" ? { boardId: board.id } : { cardId: x1.appr });
+    const see = async (f: (n: string, a: Any) => Promise<Any>) => Object.fromEntries(await Promise.all(names.map(async (n) => [n, JSON.stringify(await f(n, argOf(n)))] as const))) as Record<string, string>;
+    const [no, noTime, yes, me] = [await see((n, a) => inside(gs.booking!, n, a)), await see((n, a) => inside(gs.noTime!, n, a)), await see((n, a) => inside(gs.all!, n, a)), await see(async (n, a) => app(boss, n, a, await chat(boss)))];
+    const books = names.slice(0, 4);
+    const leak = names.flatMap((n) => hits(no[n]!, "pay", "leave", "kind").map((h) => `${n}:${h}`));
+    ck("X1", {
+      closed: leak.length === 0, answered: books.every((n) => !isErr(J(no[n]!))) && !isErr(J(no.account_wht_filings!)), rows: books.every((n) => no[n]!.includes("เงินเดือน (รายละเอียดจำกัดสิทธิ์)")), rent: books.slice(0, 3).every((n) => no[n]!.includes(`ค่าเช่าร้าน ${tag}`) && no[n]!.includes("7654.32")),
+      open: books.every((n) => hits(yes[n]!, "pay").length > 0) && books.every((n) => hits(me[n]!, "pay").length > 0), pnd1: !/"[^"]*":\s*1[,}]/.test(JSON.stringify(J(no.account_wht_filings!)).replace(/certCount[^,}]*/g, "").replace(/"จำนวน[^,}]*/g, "")) && no.account_wht_filings!.includes("113"), pndOpen: yes.account_wht_filings!.includes("3332.21"),
+      card: isErr(J(no.kanban_card_detail!)) && yes.kanban_card_detail!.includes("ใบลา") && noTime.kanban_list_cards!.includes("คำขออนุมัติ: ใบลา"), lead: no.crm_assignment_simulate!.includes(x1.away) && !yes.crm_assignment_simulate!.includes(x1.away) && !me.crm_assignment_simulate!.includes(x1.away),
+    }, JSON.stringify([leak, no, yes]).slice(0, 6000));
+  }
   // ── C3 ──
   {
-    const args: Record<string, Any> = { upcoming_schedule: { days: 90 }, kanban_card_detail: { cardId: cards.hand }, calendar_agenda: { fromDate: today, toDate: addDay(today, 9) } };
+    const args: Record<string, Any> = { ...X1ARGS, upcoming_schedule: { days: 90 }, kanban_card_detail: { cardId: cards.hand }, calendar_agenda: { fromDate: today, toDate: addDay(today, 9) } };
     const GUESS: Record<string, Any> = { boardId: board.id, cardId: cards.leave, days: 90, from: today, to: addDay(today, 20), fromDate: today, toDate: addDay(today, 9), date: today, day: today, month: today.slice(0, 7), period: today.slice(0, 7), periodKey: today.slice(0, 7), year: Number(today.slice(0, 4)), q: "บุษบา", query: "บุษบา", form: "3", unitId: u1, assignee: "fboss" };
     const sweep = async (g: G) => {
       const offered = (await list(g)).filter((t: Any) => t.annotations?.readOnlyHint && !t.name.startsWith("leka_"));
@@ -162,7 +203,7 @@ async function db(): Promise<void> {
     };
     const [d, l, b] = [await sweep(gs.dflt!), await sweep(gs.legacy!), await sweep(gs.booking!)];
     const eyes = await sweep(gs.time!);
-    ck("C3", { dflt: d.found.length === 0, legacy: l.found.length === 0, picked: b.found.length === 0, many: d.answered > 25 && l.answered > 25, noHr: [d, l, b].every((x) => !x.names.some((n) => /^(hr_|pending_leaves)/.test(n))), eyes: eyes.found.some((x) => x.startsWith("upcoming_schedule")) && eyes.found.some((x) => x.startsWith("kanban_")) && eyes.found.some((x) => x.startsWith("hr_leaves_list")) }, JSON.stringify([d.found, l.found, b.found, [d, l, b, eyes].map((x) => [x.names.length, x.asked, x.answered]), eyes.found.length]).slice(0, 1500));
+    ck("C3", { dflt: d.found.length === 0, legacy: l.found.length === 0, picked: b.found.length === 0, many: d.answered > 25 && l.answered > 25, noHr: [d, l, b].every((x) => !x.names.some((n) => /^(hr_|pending_leaves)/.test(n))), eyes: eyes.found.some((x) => x.startsWith("upcoming_schedule")) && eyes.found.some((x) => x.startsWith("kanban_")) && eyes.found.some((x) => x.startsWith("hr_leaves_list")) && ["account_finance_statement", "account_report", "account_reconcile_status", "account_audit_changes"].every((n) => b.names.includes(n)) /* X1 shows that the same marks are found when the topic is open */ }, JSON.stringify([d.found, l.found, b.found, [d, l, b, eyes].map((x) => [x.names.length, x.asked, x.answered]), eyes.found.length]).slice(0, 1500));
   }
   // ── A1 ──
   {
@@ -261,15 +302,15 @@ async function db(): Promise<void> {
 
     await P.mcpCallLog.deleteMany({ where: { tenantId: TA } });
     const said = `qcDETAIL${tag}`;
-    const report = async (b: string, t: string, i: number) => call(b, "leka_report_problem", { summary: `ใช้ไม่ได้ ${t} ${i}`, details: `${said} 35000`, tool: t, intent: `${said} ขึ้นเงินเดือน` });
+    const report = async (b: string, t: string, i: number) => call(b, "leka_report_problem", { summary: `ใช้ไม่ได้ ${t} ${i} ${t.includes("kb_") ? "" : said}`, details: `${said} 35000`, tool: t, intent: `${said} ขึ้นเงินเดือน` });
     const out: Any[] = [];
     let i = 0;
-    for (const b of [k.raw, gs.all!.token]) for (const t of ["hr_payslips_get", "hr_salary_guess", "kb_list_articles"]) out.push(await report(b, t, ++i));
-    const cases = (await P.supportCase.findMany({ where: { tenantId: TA, subject: { contains: "ใช้ไม่ได้" } }, include: { messages: true } })) as Any[];
+    for (const b of [k.raw, gs.all!.token]) for (const t of ["hr_payslips_get", "hr_salary_guess", "mcp__leka__hr_salary_profiles_get", "kb_list_articles"]) { await P.$executeRawUnsafe(`DELETE FROM "ChatRateBucket" WHERE "key" LIKE 'mcp:fb:min:%'`); /* 3 a minute per connection */ out.push(await report(b, t, ++i)); }
+    const cases = (await P.supportCase.findMany({ where: { tenantId: TA, subject: { contains: "[MCP]" } }, include: { messages: true } })) as Any[];
     const logs = (await P.mcpCallLog.findMany({ where: { tenantId: TA, tool: "leka_report_problem" } })) as Any[];
     const txt = (t: string, l: Any[]) => l.map((x) => JSON.stringify(x)).filter((x) => x.includes(t) || (t !== "kb_list_articles" && x.includes("_masked")));
-    const hid = ["hr_payslips_get", "hr_salary_guess"].flatMap((t) => txt(t, cases));
-    ck("N3", { sent: out.every((x) => !x.err) && cases.length === 6, cases: hid.length === 4 && hid.every((x) => !x.includes(said) && x.includes("ไม่เก็บรายละเอียด")), plainCase: txt("kb_list_articles", cases).length === 2 && txt("kb_list_articles", cases).every((x) => x.includes(said)), logs: logs.length === 6 && logs.filter((l) => JSON.stringify([l.argsJson, l.intent]).includes(said)).length === 2 && logs.filter((l) => JSON.stringify(l.argsJson).includes("_masked")).length === 4 }, JSON.stringify([out.map((x) => x.err), cases.length, hid[0]?.slice(0, 400), logs.map((l) => [l.argsJson, l.intent])]).slice(0, 1500));
+    const hid = ["hr_payslips_get", "hr_salary_guess", "hr_salary_profiles_get"].flatMap((t) => txt(t, cases));
+    ck("N3", { sent: out.every((x) => !x.err) && cases.length === 8, cases: hid.length === 6 && hid.every((x) => !x.includes(said) && !x.includes("ใช้ไม่ได้") && !x.includes("mcp__") && x.includes("ไม่เก็บข้อความที่พิมพ์มา")) /* HRAPI-INT-3 X7: the typed summary is a text too · a client's server prefix does not hide the tool */, plainCase: txt("kb_list_articles", cases).length === 2 && txt("kb_list_articles", cases).every((x) => x.includes(said)), logs: logs.length === 8 && logs.filter((l) => JSON.stringify([l.argsJson, l.intent]).includes(said)).length === 2 && logs.filter((l) => JSON.stringify(l.argsJson).includes("_masked")).length === 6 }, JSON.stringify([out.map((x) => x.err), cases.length, hid[0]?.slice(0, 400), logs.map((l) => [l.argsJson, l.intent])]).slice(0, 1500));
   }
   // ── N4 ──
   {
@@ -338,7 +379,7 @@ async function db(): Promise<void> {
     const card = (await prop(mine.proposalId ?? ""))?.summary ?? "";
     const done = await confirm(boss, mine.proposalId ?? "");
     const row = await P.hrPayAdjustment.findFirst({ where: { tenantId: TA, note } });
-    ck("L3", { card: card.includes(`- หมายเหตุ: «ค่าเดินทาง ««พิเศษ»» *รอบ 2*  ${tag}»`), saved: done.ok && row?.amountSatang === 123_450, outside: out.s?.summary === "ยื่นรายการเพิ่ม/หักเงินเดือน" && !out.text.includes(tag) }, JSON.stringify([card, mine, done, out.s]).slice(0, 900));
+    ck("L3", { card: card.includes(`- หมายเหตุ: «ค่าเดินทาง ««พิเศษ»» *รอบ 2*[␣×2]${tag}»`) /* ORACLE-EDIT (HRAPI-INT-3 X3): two spaces in a row are shown, not left to wrap the line */, saved: done.ok && row?.amountSatang === 123_450, outside: out.s?.summary === "ยื่นรายการเพิ่ม/หักเงินเดือน" && !out.text.includes(tag) }, JSON.stringify([card, mine, done, out.s]).slice(0, 900));
   }
   // ── L5 ──
   {
@@ -378,6 +419,9 @@ async function db(): Promise<void> {
 let crashed = "";
 try { statics(); await db(); } catch (e) { crashed = `${errText(e)} ${e instanceof Error ? (e.stack ?? "").split("\n").slice(1, 6).join(" ") : ""}`; console.log(`💥 ${crashed}`); }
 const lost: string[] = C ? await (C as Any).sweep() : [];
+// HRAPI-INT-3 ▸ X1 writes journal rows: the ledger guard lets a shop's rows go only with the purge setting ◂
+for (const t of D.fx.tenants as string[]) for (const q of [`UPDATE "AccountJournalEntry" SET "reversalOfId" = NULL WHERE "tenantId" = $1`, `DELETE FROM "AccountJournalLine" WHERE "tenantId" = $1`, `DELETE FROM "AccountJournalEntry" WHERE "tenantId" = $1`, `DELETE FROM "AccountFinance" WHERE "tenantId" = $1`, `DELETE FROM "AccountLedger" WHERE "tenantId" = $1`])
+  await P.$transaction([P.$executeRawUnsafe(`SELECT set_config('shark.ledger_purge', '${t}', true)`), P.$executeRawUnsafe(q, t)]).catch((e: unknown) => console.log(`purge ${errText(e).slice(0, 160)}`));
 const left = [...lost, ...(await D.close())];
 chk("Z1", left.length === 0, "none", left.join(",") || "none");
 process.exitCode = finish({ forced: true, crashed, missing: [] });

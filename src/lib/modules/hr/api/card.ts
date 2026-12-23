@@ -6,17 +6,29 @@
 //   ค่าที่คนพิมพ์ = ขึ้นการ์ดครบทุกตัวตรงกับที่จะบันทึก (HRAPI-FINAL-FIX L3 L4): ตัวที่มองไม่เห็นถูกทำให้มองเห็น ไม่ใช่ตัดทิ้ง · ไม่มีบรรทัดแบบ "มีข้อความแต่ไม่แสดง"
 //     ใครเห็นการ์ดได้บ้างตัดสินที่อื่น: เรื่องส่วนตัวเสนอได้เฉพาะแชทส่วนตัว (`hr.private`) · ผู้เรียกภายนอกได้แค่ชื่องาน · บันทึกการกระทำเก็บบรรทัดแรก
 /** `f` = ช่องของ input ที่บรรทัดนี้บอก (ชื่อชั้นบนสุด) · `th` = ข้อความ · `same` = บรรทัด "เดิม → ใหม่" ที่ค่าเท่าเดิม (ไม่ใช่บรรทัดแบบนั้น = ไม่มี) */
-export type HrCardLine = { f: string | readonly string[]; th: string; same?: boolean };
+/** `kept` = ค่าใน input ที่ op เทียบแล้วว่าเท่ากับที่บันทึกอยู่ทุกตัว (รายการที่ส่งทั้งชุด แต่แก้แค่บางข้อ) ⇒ การ์ดบอกจำนวนที่คงเดิมได้ ไม่ต้องพิมพ์ซ้ำทุกตัว */
+export type HrCardLine = { f: string | readonly string[]; th: string; same?: boolean; kept?: readonly string[] };
 
 /** เพดานของการ์ดทั้งใบ — เกินนี้คนอ่านไม่ไหว ⇒ ให้แบ่งเสนอ */
 export const HR_CARD_MAX = { chars: 1500, lines: 40 } as const;
 
-// eslint-disable-next-line no-control-regex
-const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]+/g;
-/** ข้อความบรรทัดเดียว: ตัวขึ้นบรรทัด/อักขระควบคุม/กลับทิศ = ช่องว่าง · **ไม่ตัดความยาว** (การ์ดแสดงเป็นข้อความล้วนทั้งเว็บและแอป — เครื่องหมาย markdown ไม่มีผล จึงไม่ตัด) */
-export const cardText = (s: unknown): string => String(s ?? "").replace(UNSAFE, " ").trim();
-/** อักขระที่ตามองไม่เห็น → เห็น: ขึ้นบรรทัด = ↵ · แท็บ = ⇥ · อื่น ๆ = [U+200B] */
-const visible = (s: string): string => s.replace(/\r\n?|[\n\u2028\u2029]/g, "↵").replace(/\t/g, "⇥").replace(UNSAFE, (m) => Array.from(m).map((c) => `[U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`).join(""));
+/** อักขระที่ตามองไม่เห็นหรือดูเหมือนช่องว่างธรรมดา (HRAPI-INT-3 X3 X4): ควบคุม · กลับทิศ · ทุกตัวที่ยูนิโค้ดบอกว่าไม่ต้องแสดง · U+2800 (เบรลล์ว่าง) · ช่องว่างแบบอื่น — เว้น U+FE0F ที่ตามอีโมจิ */
+const HIDDEN = "(?!(?<=\\p{Extended_Pictographic})\\ufe0f)[\\p{Cc}\\p{Default_Ignorable_Code_Point}\\p{Bidi_Control}\\p{Zl}\\p{Zp}\\u2800\\ufff9-\\ufffb\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000]";
+const UNSAFE = new RegExp(`(?:${HIDDEN})+`, "gu");
+/** ข้อความบรรทัดเดียว: ตัวขึ้นบรรทัด/อักขระที่มองไม่เห็น = ช่องว่าง · ช่องว่างติดกัน = ตัวเดียว · **ไม่ตัดความยาว** (การ์ดแสดงเป็นข้อความล้วนทั้งเว็บและแอป — เครื่องหมาย markdown ไม่มีผล จึงไม่ตัด)
+ *   เว็บแสดงช่องว่างครบทุกตัว ⇒ ช่องว่างยาว ๆ ดันข้อความไปขึ้นบรรทัดใหม่ให้เหมือนบรรทัดของการ์ดได้ (X3) — ค่าที่คนพิมพ์ผ่าน `visible` มาก่อน จึงไม่มีช่องว่างติดกันเหลือให้หายเงียบ */
+export const cardText = (s: unknown): string => String(s ?? "").replace(UNSAFE, " ").replace(/ {2,}/g, " ").trim();
+const code = (c: string): string => `[U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`;
+/** ตัวที่ระบบใช้แทนอักขระที่มองไม่เห็น ถ้าคนพิมพ์มาเอง = เขียนเป็นรหัส ⇒ ไม่ปนกับของที่ระบบใส่ */
+const MARKS = /[↵⇥␣¦]/g;
+/** อักขระที่ตามองไม่เห็น → เห็น: ขึ้นบรรทัด = ↵ · แท็บ = ⇥ · ช่องว่างติดกัน n ตัว = [␣×n] · จุดตัดคำ U+200B ระหว่างอักษรไทย = ¦ · อื่น ๆ = [U+00AD] */
+const visible = (s: string): string =>
+  s.replace(MARKS, code)
+    .replace(/\r\n?|[\n\u2028\u2029]/g, "↵")
+    .replace(/\t/g, "⇥")
+    .replace(/ {2,}/g, (m) => `[␣×${m.length}]`)
+    .replace(/(?<=\p{Script=Thai})\u200b(?=\p{Script=Thai})/gu, "¦")
+    .replace(UNSAFE, (m) => Array.from(m).map(code).join(""));
 
 const show = (v: unknown): string => (v === null || v === undefined || v === "" ? "ไม่มี" : v === true ? "ใช่" : v === false ? "ไม่ใช่" : cardText(v));
 /** เนื้อของค่าที่คนพิมพ์ แบบที่ขึ้นการ์ด: ตรงทุกตัวอักษร · « » ในเนื้อเขียนซ้ำสองตัว (แบบเครื่องหมายคำพูดใน CSV) ⇒ ตัวเดียว = ขอบของค่าเสมอ */
@@ -54,7 +66,8 @@ export const textLine = (f: string, label: string, text: unknown): HrCardLine =>
 export function cardProblems(input: Readonly<Record<string, unknown>>, lines: readonly HrCardLine[], covers: readonly string[], label = "", texts: readonly { path: string; value: string }[] = []): string[] {
   const seen = new Set<string>([...covers, ...lines.flatMap((l) => (typeof l.f === "string" ? [l.f] : [...l.f]))]);
   const card = [label, ...lines.map((l) => l.th)].map(cardText);
-  const has = (s: string): boolean => !s.trim() || card.some((c) => c.includes(cardText(inner(s))));
+  const kept = new Set(lines.flatMap((l) => l.kept ?? []));
+  const has = (s: string): boolean => !s.trim() || kept.has(s) || card.some((c) => c.includes(cardText(inner(s))));
   // เนื้อหลายบรรทัดขึ้นการ์ดเป็นหลายบรรทัดได้ (หนังสือเตือน) — ทุกบรรทัดต้องครบ
   const shown = (s: string): boolean => has(s) || s.split(/\r?\n/).every(has);
   return [
@@ -75,8 +88,20 @@ export function nothingChanges(input: Readonly<Record<string, unknown>>, lines: 
 
 /** ประกอบการ์ด — null = ยาวเกินเพดาน */
 export function renderCard(head: readonly string[], lines: readonly HrCardLine[]): string | null {
+  const text = cardAll(head, lines);
+  return lines.filter((l) => cardText(l.th)).length > HR_CARD_MAX.lines || Array.from(text).length > HR_CARD_MAX.chars ? null : text;
+}
+function cardAll(head: readonly string[], lines: readonly HrCardLine[]): string {
   const body = lines.map((l) => cardText(l.th)).filter(Boolean);
   const top = [...head.map(cardText).filter(Boolean), ...(body.length ? [`รายละเอียด ${body.length} บรรทัด`] : [])].join(" · ");
-  const text = [top, ...body.map((b) => `- ${b}`)].join("\n");
-  return body.length > HR_CARD_MAX.lines || Array.from(text).length > HR_CARD_MAX.chars ? null : text;
+  return [top, ...body.map((b) => `- ${b}`)].join("\n");
+}
+/** ข้อความปฏิเสธเมื่อการ์ดยาวเกิน — บอกว่าเกินเท่าไรและต้องย่อช่องไหน */
+export function tooLongTh(head: readonly string[], lines: readonly HrCardLine[]): string {
+  const len = (s: string): number => Array.from(s).length;
+  const body = lines.map((l) => cardText(l.th)).filter(Boolean);
+  const longest = [...body].sort((a, b) => len(b) - len(a))[0] ?? "";
+  const size = body.length > HR_CARD_MAX.lines ? `${body.length} บรรทัด จากไม่เกิน ${HR_CARD_MAX.lines}` : `${len(cardAll(head, lines))} ตัวอักษร จากไม่เกิน ${HR_CARD_MAX.chars}`;
+  const marks = /[¦␣]|\[U\+/.test(body.join("")) ? " (อักขระที่มองไม่เห็นและช่องว่างที่ติดกันนับด้วย — เอาออกได้)" : "";
+  return `รายการนี้ยาวเกินกว่าจะแสดงบนการ์ดยืนยันได้ครบ (${size}) — ย่อช่อง “${longest.split(/[:：]/)[0]!.slice(0, 60)}” ซึ่งยาวสุด ${len(longest)} ตัวอักษร${marks} หรือแบ่งเสนอทีละน้อย หรือทำที่หน้าจอของงานนี้`;
 }
