@@ -232,12 +232,44 @@ try {
     chk("K2C-A5.3", "อ่านกลับเป็นข้อความ (`cards.detail`) ได้ถ้อยคำเดิม · ค่าดิบใน `boards.get` ไม่มีของอันตราย", gp.data?.description === "โทรหาลูกค้า" && ["5 < 7 & 8 > 6", "<a@b.co>", "List<String>", "- ข้อหนึ่ง"].every((x) => g.data?.description?.includes(x)) && bd.status === 200 && !evil(bd.text), { g: g.data?.description, gp: gp.data?.description });
     const s = await svc.createCard({ tenantId: T, systemId: SYS, columnId: M.todo, title: "ผ่าน service", description: DIRTY }); const p = await svc.createCard({ tenantId: T, systemId: SYS, columnId: M.todo, title: "ผ่าน service", description: "ข้อความธรรมดา 2 บรรทัด\nบรรทัดสอง" });
     chk("K2C-A5.4", "ผู้เรียก `createCard` ตรง ๆ (ข้อเสนอรุ่นเก่า) ก็เก็บค่าที่ล้างแล้ว · ข้อความธรรมดาไม่เปลี่ยน", s.description === sanitizeDescription(DIRTY) && !evil(s.description) && p.description === "ข้อความธรรมดา 2 บรรทัด\nบรรทัดสอง", { s: s.description, p: p.description });
+    // K2c-fix M1 — อ่านแล้วส่งค่าเดิมกลับ: ทุกช่องอ่าน × 3 รอบ (คีย์ · แอป · ข้อเสนอ) ค่าที่เก็บต้องนิ่ง
+    const OLD: [string, string | null][] = [
+      ["HTML ที่ล้างแล้ว", CLEAN],
+      ["ล้างแล้วแต่ไม่มีแท็ก (การ์ดจากอีเมล)", sanitizeDescription("<div>Tom &amp; Jerry 5 &lt; 7</div>")],
+      ["ข้อความเก่าไม่มีแท็ก", "ราคา 5 < 7 & 8 > 6\n- ข้อหนึ่ง **หนา** <a@b.co>"],
+      ["แถวเก่าที่ยังไม่ล้าง", "<h3>Tom &amp; Jerry 5 &lt; 7</h3><img src=x onerror=1>"],
+      ["ว่าง", null],
+    ];
+    const READ: [string, (id: string) => Promise<Any>][] = [
+      ["cards.get", async (id) => (await rest(kEdit, "GET", `/cards/${id}`)).data?.description],
+      ["cards.list", async (id) => ((await rest(kEdit, "GET", `/boards/${M.id}/cards`)).data as Any[]).find((c) => c.id === id)?.description],
+      ["cards.detail", async (id) => (await rest(kEdit, "GET", `/cards/${id}/detail`)).data?.description],
+    ];
+    const drift: Any[] = [];
+    const rounds = async (n: string, id: string, target: string, stored: string | null, get: (id: string) => Promise<Any>) => {
+      const want = stored !== null && /<h3>/.test(stored) ? sanitizeDescription(stored) : stored; // แถวที่ยังมีแท็กไม่ผ่านการล้าง = ล้างครั้งแรกแล้วนิ่ง
+      for (const door of ["rest", "app", "prop"]) { const v = await get(id); const w = await patch(door, id, v); const d = (await cardRowOf(target)).description; if (v === undefined || w.r.status !== 200 || d !== want) drift.push([n, door, why(w.r), { อ่านได้: v, เก็บ: d }]); }
+    };
+    for (const [n, stored] of OLD) for (const [rn, get] of READ) { const c = await M.card(`นิ่ง ${rn}`); await P.kanbanCard.update({ where: { id: c.id }, data: { description: stored } }); await rounds(`${n} · ${rn}`, c.id, c.id, stored, get); }
+    {
+      const src = await M2.card("ต้นฉบับ"); await P.kanbanCard.update({ where: { id: src.id }, data: { description: "ราคา 5 < 7" } });
+      const mir = await mirrorCard({ tenantId: T, systemId: SYS, actorUserId: uid.owner }, { cardId: src.id, toBoardId: M.id, toColumnId: M.todo });
+      await rounds("ผ่านการ์ดสะท้อน · cards.get", mir.mirrorId, src.id, "ราคา 5 < 7", READ[0]![1]); await P.kanbanCard.delete({ where: { id: mir.mirrorId } });
+    }
+    chk("K2C-A5.5", `อ่านแล้วส่งค่าเดิมกลับ 3 รอบ (คีย์ · แอป · ข้อเสนอ) ค่าที่เก็บไม่เปลี่ยน — ${OLD.length} แบบที่เก็บ × ${READ.length} ช่องอ่าน + การ์ดสะท้อน`, drift.length === 0, drift);
+    const fresh: Any[] = [];
+    for (const [, stored] of OLD) { const c = await M.card("ส่งใหม่"); await P.kanbanCard.update({ where: { id: c.id }, data: { description: stored } }); const t = "ราคาใหม่ 5 < 9 & **หนา**"; const a = await patch("rest", c.id, t); const b = await patch("rest", c.id, ""); if (a.d !== renderDescription(t) || b.d !== "") fresh.push([stored, a.d, b.d]); }
+    chk("K2C-A5.6", "ข้อความใหม่ทับค่าเก่าทุกแบบยังได้ผลเท่าเว็บ (`renderDescription`) · ส่งข้อความว่าง = ล้างได้", fresh.length === 0, fresh);
   }
 
   // ก6 — ผู้รับผิดชอบต้องเป็นคนในร้าน
   {
     const s0 = await snap(); const bad: Any[] = []; const GHOST = `ghost${rand}`;
-    const cl = await P.kanbanChecklist.create({ data: { tenantId: T, cardId: M.c1, title: "ชุด", position: "a0" } }); const it = await P.kanbanChecklistItem.create({ data: { tenantId: T, checklistId: cl.id, text: "ข้อ", position: "a0" } }); const s1 = await snap();
+    const cl = await P.kanbanChecklist.create({ data: { tenantId: T, cardId: M.c1, title: "ชุด", position: "a0" } }); const it = await P.kanbanChecklistItem.create({ data: { tenantId: T, checklistId: cl.id, text: "ข้อ", position: "a0" } });
+    const box = async (name: string) => (await P.kanbanInboxItem.create({ data: { tenantId: T, systemId: SYS, ownerUserId: uid[name], title: `กล่อง ก6 ${rand}` } })).id as string;
+    const [boxO, boxE] = [await box("owner"), await box("ed")]; const toM = (u: string) => ({ boardId: M.id, columnId: M.todo, assigneeUserIds: [u] });
+    const rule = (x: Any) => ({ name: "x", kind: "RULE", event: "kanban.card.created", actions: [{ type: "comment", params: { text: "x" } }], ...x });
+    const s1 = await snap();
     const every = (u: string): [string, () => Promise<Res>][] => [
       ["cards.create/คีย์", () => rest(kEdit, "POST", `/boards/${M.id}/cards`, { columnId: M.todo, title: "ก6", assigneeUserId: u })],
       ["cards.create/ข้อเสนอ", () => prop("ed", "cards.create", { id: M.id }, { columnId: M.todo, title: "ก6", assigneeUserId: u })],
@@ -249,6 +281,12 @@ try {
       ["checklist-items.create", () => rest(kEdit, "POST", `/checklists/${cl.id}/items`, { text: "x", assigneeUserId: u })],
       ["checklist-items.update", () => rest(kEdit, "PATCH", `/checklist-items/${it.id}`, { assigneeUserId: u })],
       ["automation.rules.create", () => prop("owner", "automation.rules.create", { id: M.id }, { name: "x", kind: "RULE", event: "kanban.card.created", actions: [{ type: "create_card", params: { boardId: M.id, title: "x", assigneeUserId: u } }] })],
+      ["automation.rules.create/assign", () => prop("owner", "automation.rules.create", { id: M.id }, rule({ actions: [{ type: "assign", params: { userId: u } }] }))],
+      ["automation.rules.create/เงื่อนไข", () => prop("owner", "automation.rules.create", { id: M.id }, rule({ conditions: [{ field: "assignee", op: "is", value: u }] }))],
+      ["automation.rules.update", () => prop("owner", "automation.rules.update", { id: M.rule }, rule({ actions: [{ type: "assign", params: { userId: u } }] }))],
+      ["inbox.move/คีย์", () => rest(kEdit, "POST", `/inbox/${boxO}/move`, toM(u))],
+      ["inbox.move/ข้อเสนอ", () => prop("ed", "inbox.move", { id: boxE }, toM(u))],
+      ["inbox.move/แอป", () => app("ed", "POST", `/inbox/${boxE}/move`, toM(u))],
     ];
     const answers: Record<string, Any[]> = {};
     for (const u of [uid.out!, GHOST, uid.invited!]) for (const [n, fn] of every(u)) { const r = await fn(); (answers[n] ??= []).push(why(r)); if (r.status !== 422 || r.text.includes(SECRET) || r.text.includes("qc.invalid")) bad.push([n, why(r)]); }
@@ -257,6 +295,36 @@ try {
     chk("K2C-A6.1", `คนนอกร้าน/ไม่มีจริง/คำเชิญค้าง = 422 คำตอบเดียวกันต่อ op ทุก op ที่รับผู้รับผิดชอบ (${every("x").length} ทาง) · ไม่มีชื่อ/อีเมล · ข้อมูลไม่เปลี่ยน (รวมตัวนับเลขการ์ดและแจ้งเตือน)`, bad.length === 0 && same(s1, s2), { bad, d: diff(s1, s2), s0: diff(s0, s1) });
     const r = await app("ed", "POST", `/boards/${M.id}/cards`, { columnId: M.todo, title: "ก6 ok", assigneeUserId: uid.adm });
     chk("K2C-A6.2", "คนในร้านยังมอบหมายตอนสร้างได้ และได้แจ้งเตือน", r.status === 200 && r.data.assigneeUserId === uid.adm && same(await people(r.data.id), [uid.adm]) && (await P.appNotification.count({ where: { tenantId: T, recipientUserId: uid.adm } })) > 0, why(r));
+    // K2c-fix S1 — ปฏิเสธแล้วรายการยังส่งใหม่ได้ · เจ้าของคีย์ที่ออกจากร้านแล้ว (ถูกใส่เป็นผู้รับผิดชอบเอง) ต้องถูกปฏิเสธก่อนเขียนเหมือนกัน
+    const st = async (id: string) => (await P.kanbanInboxItem.findUnique({ where: { id } })).status as string;
+    const before = [await st(boxO), await st(boxE)]; const again = await app("ed", "POST", `/inbox/${boxE}/move`, toM(uid.adm!)); const moved = again.data?.cardId ?? "x";
+    chk("K2C-A6.3", "inbox.move: หลังถูกปฏิเสธรายการยัง OPEN และส่งใหม่ด้วยคนในร้านสำเร็จ", same(before, ["OPEN", "OPEN"]) && again.status === 200 && (await st(boxE)) === "MOVED" && same(await people(moved), [uid.ed, uid.adm].sort()), { before, again: why(again) });
+    await mkPerson("gone", "STAFF", ALL); const boxG = (await P.kanbanInboxItem.create({ data: { tenantId: T, systemId: SYS, ownerUserId: who.gone!.id, title: `กล่องคนออก ${rand}` } })).id as string; const kg = await ak.createApiKey({ tenantId: T }, `${TAG} key`, { scopes: expandBundles(["kanban-edit"]), systemId: SYS, createdById: who.gone!.id }); KEY_IDS.push(kg.id);
+    await P.membership.deleteMany({ where: { userId: who.gone!.id, tenantId: T } });
+    const g0 = await snap(); const g = await rest({ raw: kg.rawKey }, "POST", `/inbox/${boxG}/move`, toM(uid.adm!)); const g1 = await snap();
+    chk("K2C-A6.4", "inbox.move: เจ้าของคีย์ออกจากร้านแล้ว + ส่งผู้รับผิดชอบ = ปฏิเสธก่อนเขียน (ไม่มีการ์ดค้าง · รายการยังอยู่)", g.status !== 200 && same(g0, g1), { g: why(g), d: diff(g0, g1) });
+  }
+
+  // K2c-fix M3 — ทำให้เกิดป้ายใหม่ = ต้องมีสิทธิ์จัดการป้ายเท่า createLabelAction · ติดป้ายที่มีอยู่แล้ว = สิทธิ์เดิม
+  {
+    const kCre = await mkKey(["kanban.board.read", "kanban.card.create", "kanban.card.update"]);
+    const old = (await P.kanbanLabel.findUnique({ where: { id: M.label } })).name as string; const fresh = `ป้ายแอบ ${rand}`;
+    const mk = (labels: string[]) => ({ columnId: M.todo, title: `M3 ${rand}`, labels });
+    const names = async () => ((await P.kanbanLabel.findMany({ where: { boardId: M.id } })) as Any[]).map((l) => l.name).sort();
+    const s0 = await snap(); const bad: Any[] = [];
+    for (const ls of [[fresh], [old, fresh], [` ${fresh} `]]) for (const [n, r] of [["ข้อเสนอ", await prop("edU", "cards.create", { id: M.id }, mk(ls))], ["แอป", await app("edU", "POST", `/boards/${M.id}/cards`, mk(ls))], ["คีย์", await rest(kCre, "POST", `/boards/${M.id}/cards`, mk(ls))]] as const) if (r.status !== 403 || r.code !== "scope_missing") bad.push([n, ls, why(r)]);
+    const s1 = await snap();
+    chk("K2C-A7.1", "cards.create ที่จะทำให้เกิดป้ายใหม่ โดยคน/คีย์ที่ไม่มี kanban.label.manage = 403 (ข้อเสนอ · แอป · คีย์) · ไม่มีการ์ด/ป้ายเกิด ตัวนับไม่เดิน", bad.length === 0 && same(s0, s1), { bad, d: diff(s0, s1) });
+    const n0 = await names(); const ok: Any[] = [];
+    for (const [n, r] of [["ข้อเสนอ", await prop("edU", "cards.create", { id: M.id }, mk([old, ` ${old} `]))], ["คีย์", await rest(kCre, "POST", `/boards/${M.id}/cards`, mk([old]))], ["คีย์/ว่าง", await rest(kCre, "POST", `/boards/${M.id}/cards`, mk([]))]] as const) { const ls = await labelsOf(r.data?.id ?? "x"); if (r.status !== 200 || !same(ls, n === "คีย์/ว่าง" ? [] : [M.label])) ok.push([n, why(r), ls]); }
+    chk("K2C-A7.2", "ติดป้ายที่มีอยู่แล้วตอนสร้าง = สิทธิ์เดิม (ไม่ต้องมี label.manage) · ไม่มีป้ายเพิ่ม", ok.length === 0 && same(await names(), n0), ok);
+    const a = await prop("ed", "cards.create", { id: M.id }, mk([fresh])); const b = await app("ed", "POST", `/boards/${M.id}/cards`, mk([`${fresh} 2`]));
+    chk("K2C-A7.3", "ผู้มีสิทธิ์จัดการป้ายยังสร้างป้ายใหม่พร้อมการ์ดได้ (ข้อเสนอ · แอป · คีย์ = A3.4)", a.status === 200 && b.status === 200 && (await labelsOf(a.data.id)).length === 1 && same(await names(), [...n0, fresh, `${fresh} 2`].sort()), [a, b].map(why));
+    // ทางอ้อมอื่น: ทุกตัวรับเป็น id ของป้ายที่มีอยู่ (หรือไม่รับเลย) ⇒ ป้ายใหม่เกิดไม่ได้
+    const n1 = await names(); await P.kanbanCardTemplate.update({ where: { id: M.t2 }, data: { labelIds: [M.label, `ghost${rand}`] } });
+    const via = [await rest(kCre, "PATCH", `/cards/${M.c1}`, { labels: [`${fresh} 3`] }), await rest(kCre, "PUT", `/cards/${M.c1}/labels`, { labelIds: [`${fresh} 3`] }), await rest(kCre, "POST", `/boards/${M.id}/cards/bulk`, { cardIds: [M.c1], addLabelIds: [`${fresh} 3`] }), await rest(kCre, "POST", `/card-templates/${M.t2}/cards`, { columnId: M.todo })];
+    chk("K2C-A7.4", "ทางอ้อมอื่น (cards.update · cards.labels.set · cards.bulk · cards.createFromTemplate) สร้างป้ายใหม่ไม่ได้", via.slice(0, 3).every((r) => r.status >= 400 && r.status < 500) && via[3]!.status === 200 && same(await labelsOf(via[3]!.data.id), [M.label]) && same(await names(), n1), via.map(why));
+    await P.kanbanCardTemplate.update({ where: { id: M.t2 }, data: { labelIds: [] } });
   }
 
   // ════════════════════════════ ส่วน ข ════════════════════════════
@@ -269,6 +337,8 @@ try {
     const bad = NEW38.filter((i) => open[i]).flatMap((i) => { const [, f, l, sym] = /^(\S+):(\d+) (\S+)$/.exec(open[i].web) ?? []; const line = f ? readFileSync(`src/${f}`, "utf8").split("\n")[Number(l) - 1] : undefined; return line?.includes(sym!) ? [] : [`${i} → ${open[i].web}`]; });
     chk("K2C-B0.2", "หลักฐานฝั่งเว็บของ op ใหม่ที่เปิด ชี้ตรงบรรทัดที่มีฟังก์ชันนั้น", bad.length === 0 && NEW38.some((i) => open[i]), bad);
   }
+
+  chk("K2C-B0.3", "หลักฐานของ settings.integrations.get ชี้ที่ที่หน้าเว็บอ่านค่านี้จริง (ไม่ใช่ action ที่ไม่มีหน้าจอไหนเรียก)", /kanban\/settings\/page\.tsx:\d+ getIntegrations$/.test(open["settings.integrations.get"]?.web ?? ""), open["settings.integrations.get"]?.web, "MINOR");
 
   const D = { confirm: true, reason: `ทดสอบ K2c ${rand}` };
   const inbox = async (name: string) => (await P.kanbanInboxItem.create({ data: { tenantId: T, systemId: SYS, ownerUserId: uid[name], title: `กล่อง ${rand}` } })).id as string;
