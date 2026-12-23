@@ -5131,12 +5131,12 @@
       "closed": "Online booking page not open",
       "send": "Send this link so customers can pick a date and cabin themselves",
       "open": "Open booking page",
-      "holdNote": "After you unpublish or turn off online booking, cabins customers are holding stay taken until the hold expires · confirmed bookings do not change",
+      "holdNote": "After you press \"Stop selling\" or turn off online booking, cabins customers are holding stay taken until the hold expires · confirmed bookings do not change",
       "why": {
-        "DRAFT": "This trip is still a draft — press \"Publish\" when the deck plan, cabin prices and departures are ready",
-        "ARCHIVED": "This trip is archived — restore and publish it first",
+        "DRAFT": "This trip is still a draft — press \"Put on sale\" when the deck plan, cabin prices and departures are ready",
+        "ARCHIVED": "This trip is archived — press \"Restore\", then \"Put on sale\"",
         "CURRENCY": "The online page only sells trips priced in THB — this trip is priced in {currency}, so it sells at the counter only",
-        "NO_TRIP": "No upcoming departure for customers to pick — add one in the departures calendar before sending the link",
+        "NO_TRIP": "No upcoming departure for customers to pick — add one under \"Departures\" before sending the link",
         "BOOKING_OFF": "Online booking is off for this shop — turn on the online booking button in settings before sending the link",
         "SHOP_CONFIRMS": "This trip needs shop confirmation, so customers cannot book it themselves — switch booking confirmation to automatic before sending the link"
       }
@@ -5179,7 +5179,7 @@
       "clash": "This vessel can't be on two overlapping trips",
       "clashBody": "Every new trip books this boat for you",
       "online": "Customers can book cabins themselves",
-      "onlineBody": "Once the trip is published and priced in THB"
+      "onlineBody": "Once the trip is on sale and priced in THB"
     },
     "warn": {
       "NO_PUBLISHED_PLAN": "This vessel has no published deck plan — trips cannot be created until one is published",

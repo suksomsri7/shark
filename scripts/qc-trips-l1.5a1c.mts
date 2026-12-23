@@ -890,7 +890,7 @@ try {
     const files = [...walk("src/components/trips"), ...walk("src/components/book"), ...walk("src/app/book")]; ok(files.length > 50, "ตัวควบคุม: ไล่ไฟล์ได้"); eq(files.filter((x) => /<Link\b[^>]*\/l\/\$?/.test(src(x))), [], "next/link → /l/");
     const msg = (l: string) => R(R(R(JSON.parse(readFileSync(join(ROOT, `src/messages/${l}/trips.json`), "utf8"))).lvb).online), th = msg("th"), en = msg("en"), whys = ["ARCHIVED", "BOOKING_OFF", "CURRENCY", "DRAFT", "NO_TRIP", "SHOP_CONFIRMS"];
     for (const [l, m] of [["th", th], ["en", en]] as [string, Rec][]) { eq([sorted(Object.keys(m)), sorted(Object.keys(R(m.why)))], [sorted(["title", "closed", "send", "open", "holdNote", "why"]), whys], l); ok([...Object.values(m), ...Object.values(R(m.why))].every((x) => (typeof x === "string" ? x.trim() !== "" : x === m.why)), `${l} ว่าง`); }
-    ok(!/[฀-๿]/.test(JSON.stringify(en)), "อังกฤษมีอักษรไทย"); ok(/ถอนเผยแพร่/.test(String(th.holdNote)) && /ปิดรับจองออนไลน์/.test(String(th.holdNote)) && /ยังไม่ว่างจนหมดเวลาถือ/.test(String(th.holdNote)), "คำเตือนถือค้าง");
+    ok(!/[฀-๿]/.test(JSON.stringify(en)), "อังกฤษมีอักษรไทย"); ok(/ปิดขาย/.test(String(th.holdNote)) && /ปิดรับจองออนไลน์/.test(String(th.holdNote)) && /ยังไม่ว่างจนหมดเวลาถือ/.test(String(th.holdNote)), "คำเตือนถือค้าง");
   });
   await st("F-5", "ถอนเผยแพร่แล้วเคบินที่ลูกค้าถือยังไม่ว่าง (ข้อความบนจอพูดตามจริง) · หมดเวลาถือ ⇒ ว่าง", async () => {
     const f = await live(); await heldOn(f); const nHeld = () => n1(`SELECT count(*)::int AS n FROM "TripUnit" WHERE "departureId" = $1 AND status = 'HELD'`, [f.d]); const h0 = await nHeld(); ok(h0 > 0, "ต้องถืออยู่");
