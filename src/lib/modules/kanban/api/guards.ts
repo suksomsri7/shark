@@ -1,6 +1,6 @@
 // api/guards.ts — ด่านเสริมของชั้น REST ที่ใช้ร่วมกันหลายไฟล์ op (K2a-fix)
 import type { ApiActor } from "@/lib/api/actor";
-import { ApiError } from "@/lib/api/respond";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { KanbanNotFoundError } from "../access";
 import { KANBAN_DENY_TH } from "./actor";
 
@@ -27,4 +27,13 @@ export async function hideNotFound<T>(messageTh: string, run: () => Promise<T>):
     if (e instanceof KanbanNotFoundError) throw new KanbanNotFoundError(messageTh);
     throw e;
   }
+}
+
+/**
+ * ผู้เรียกที่เป็น "คนที่รู้ตัวตน" ล้วน ๆ (K2b) — ใช้กับสิ่งที่คีย์ API ทำแทนไม่ได้ไม่ว่าจะติ๊กสิทธิ์อะไรไว้
+ * ผ่านเฉพาะ kind `user` + มี `userId` + ไม่พ่วง `keyId` · REST สร้างผู้เรียกจาก `kanbanApiKeyActor` ทางเดียว (kind `apikey` เสมอ) จึงถูกปฏิเสธทุกคำขอ
+ */
+export function requirePerson(actor: ApiActor, code: "person_required" | "human_confirmation_required", th: string, en: string): string {
+  if (actor.kind === "user" && actor.userId && !actor.keyId) return actor.userId;
+  throw nothingWritten(new ApiError(403, code, th, en));
 }

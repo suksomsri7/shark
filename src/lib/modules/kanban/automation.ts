@@ -1393,6 +1393,17 @@ export async function sweepDueDateRules(now: Date): Promise<number> {
   return fired;
 }
 
+/**
+ * การ์ดใบนี้อยู่บนบอร์ดของปุ่ม **และ** เป็นตัวสะท้อนไหม (K2b · N1) — เรียกหลัง `assertButtonRunnable` เสมอ (สิทธิ์บนบอร์ดของปุ่มผ่านแล้ว)
+ * ไม่อยู่บนบอร์ดของปุ่ม = "ไม่พบ" ข้อความเดียวกับ `runButton` ⇒ ไม่บอกว่ามีการ์ดสะท้อนอยู่ในบอร์ดที่ผู้เรียกมองไม่เห็น
+ */
+export async function buttonCardIsMirror(ctx: KanbanCtx, ruleId: string, cardId: string): Promise<boolean> {
+  const { boardId } = await requireRule(ctx, ruleId);
+  const card = await prisma.kanbanCard.findFirst({ where: { id: cardId, boardId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { mirrorOfId: true } });
+  if (!card) throw new KanbanNotFoundError("ไม่พบการ์ดนี้ในบอร์ดของปุ่ม");
+  return card.mirrorOfId !== null;
+}
+
 // ═══════════════════════════ ปุ่ม (CARD_BUTTON / BOARD_BUTTON) ═══════════════════════════
 
 /**
@@ -1433,7 +1444,7 @@ export async function runButton(
  * ด่านบทบาทของปุ่ม **ก่อน** ดูสถานะปุ่ม (K2a · REST/แอป) — `runButton` ตรวจ "ปิดอยู่/ไม่ใช่ปุ่ม" ก่อนบทบาทบอร์ด
  * ⇒ คนที่มองไม่เห็นบอร์ดจะได้คำตอบต่างกันตามสถานะปุ่ม (= ยืนยันว่ามีปุ่มนั้นอยู่จริง) · ตัวเดิมไม่แตะ
  */
-export async function assertButtonRunnable(ctx: KanbanCtx, actor: KanbanActor, ruleId: string): Promise<{ enabled: boolean; actions: { type?: string }[] }> {
+export async function assertButtonRunnable(ctx: KanbanCtx, actor: KanbanActor, ruleId: string): Promise<{ enabled: boolean; onCard: boolean; actions: { type?: string }[] }> {
   const rule = await requireRule(ctx, ruleId);
   await assertBoardRole({ ...ctx, actor }, rule.boardId, "EDITOR");
   if (rule.kind !== "CARD_BUTTON" && rule.kind !== "BOARD_BUTTON") throw new KanbanNotFoundError("กฎนี้ไม่ใช่ปุ่มอัตโนมัติ");
@@ -1442,7 +1453,7 @@ export async function assertButtonRunnable(ctx: KanbanCtx, actor: KanbanActor, r
     const type = a && typeof a === "object" && !Array.isArray(a) ? a.type : undefined;
     return typeof type === "string" ? { type } : {};
   });
-  return { enabled: rule.enabled, actions };
+  return { enabled: rule.enabled, onCard: rule.kind === "CARD_BUTTON", actions };
 }
 
 /** ปุ่มของบอร์ด/การ์ดที่ควรแสดงบนจอ (VIEWER อ่านได้ แต่กดต้อง EDITOR — ปุ่มโชว์เฉพาะคนที่กดได้) */

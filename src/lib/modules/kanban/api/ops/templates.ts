@@ -92,7 +92,8 @@ const cardsCreateFromTemplate = defineKanbanOp({
     // service มอบหมายงาน **หลัง** สร้างการ์ด — คนที่ไม่ใช่พนักงานต้องถูกปฏิเสธก่อน ไม่งั้นได้ error พร้อมการ์ดค้าง
     await hideNotFound("ไม่พบคอลัมน์นี้", () => assertActiveColumnRole(ctx, input.columnId, "EDITOR"));
     await assertAssignable(ctx, people);
-    const card = await createCardFromTemplate(ctx, kanbanActorOf(actor), {
+    // คีย์ที่ไม่รู้ผู้ออก: ไม่ส่ง actor ⇒ ผู้สร้าง = null เท่า `cards.create` (ไม่งั้น service ใช้ id ของคีย์เป็น "คน" · N2) — สิทธิ์ตรวจจาก `ctx.actor`
+    const card = await createCardFromTemplate(ctx, ctx.actorUserId ? kanbanActorOf(actor) : undefined, {
       templateId: params.id!,
       columnId: input.columnId,
       ...(input.title !== undefined ? { title: input.title } : {}),

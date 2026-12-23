@@ -7,10 +7,11 @@
 //    (ข้อความ error ไทยเดิมเป๊ะ ๆ ไม่ต้องเขียนซ้ำที่นี่)
 
 import { z } from "zod";
-import { ApiError } from "@/lib/api/respond";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { isSafeUserMessage } from "@/lib/core/errors";
 import {
   assertButtonRunnable,
+  buttonCardIsMirror,
   createRule,
   deleteRule,
   describeAction,
@@ -23,7 +24,6 @@ import {
   usageThisMonth,
   type KanbanRuleAction,
 } from "../../automation";
-import { resolveMirror } from "../../mirror";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import { assertKeyScope, hideNotFound } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
@@ -255,27 +255,29 @@ export function buttonStepMessage(detail: string): string | null {
   return `ปุ่มทำงานไม่สำเร็จที่การกระทำที่ ${m[1]}${ours ? ` — ${why}` : " — ให้ผู้ดูแลบอร์ดดูรายละเอียดในบันทึกการทำงานของกฎ"}`;
 }
 
+/** การกระทำที่อ่าน/แทนที่ผู้รับผิดชอบหรือป้ายทั้งชุด — ใช้กับการ์ดสะท้อนไม่ได้ */
+const TOUCHES_PEOPLE_OR_LABELS = new Set<string>(["assign", "unassign_all", "add_label", "remove_label"] satisfies KanbanRuleAction["type"][]);
+
 const automationButtonsRun = defineKanbanOp({
   id: "automation.buttons.run",
   method: "POST",
   path: "/automation/buttons/{id}/run",
   kind: "write",
   action: "kanban.card.update",
-  summary: "Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs.",
+  summary: "Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs.",
   label: "กดปุ่มอัตโนมัติ",
   input: z.object({ cardId: z.string().min(1).max(40).optional().describe("Card to act on. Required for CARD_BUTTON, ignored for BOARD_BUTTON.") }).strict(),
   test: "NK2A-1.S1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
     const self = kanbanActorOf(actor);
-    const { enabled, actions } = await hideNotFound(RULE_NOT_FOUND_TH, () => assertButtonRunnable(ctx, self, params.id!));
+    const { enabled, onCard, actions } = await hideNotFound(RULE_NOT_FOUND_TH, () => assertButtonRunnable(ctx, self, params.id!));
     assertKeyScope(actor, ...actions.map((a) => scopeForAction(a.type)));
     if (!enabled) throw new ApiError(409, "state_conflict", "ปุ่มนี้ถูกปิดใช้งานอยู่", "This button is turned off.");
-    // ตัวสะท้อน: กฎอ่านคน/ป้ายเดิมจาก id ตัวสะท้อน (ว่างเสมอ) แล้วแทนที่ทั้งชุดที่ต้นฉบับ (เหตุเดียวกับ `cards.bulk`) — กันทางคีย์ · คนยังเท่าเว็บ
-    if (actor.kind === "apikey" && input.cardId && actions.some((a) => a.type === "assign" || a.type === "add_label")) {
-      if ((await resolveMirror(ctx, input.cardId).catch(() => null))?.isMirror) {
-        throw new ApiError(409, "state_conflict", "การ์ดนี้เป็นการ์ดสะท้อน — ปุ่มที่มอบหมายงานหรือติดป้ายต้องกดที่ต้นฉบับ", "This card is a mirror. Buttons that assign people or add labels must be run on the source card. Nothing was changed.");
-      }
+    // ตัวสะท้อน: กฎอ่านคน/ป้ายเดิมจาก id ตัวสะท้อน (ว่างเสมอ) — มอบหมายจะแทนที่ทั้งชุดที่ต้นฉบับ (คนเดิมหาย) · ปลดคน/ปลดป้ายจะตอบสำเร็จทั้งที่ไม่ทำอะไร
+    //   ⇒ ปฏิเสธทั้งคนและคีย์ (N1) · ปุ่มเว็บเรียก `runButton` ตรง ไม่ผ่านที่นี่
+    if (onCard && input.cardId && actions.some((a) => TOUCHES_PEOPLE_OR_LABELS.has(a.type ?? "")) && (await buttonCardIsMirror(ctx, params.id!, input.cardId))) {
+      throw nothingWritten(new ApiError(409, "state_conflict", "การ์ดนี้เป็นการ์ดสะท้อน — ปุ่มที่แตะผู้รับผิดชอบหรือป้ายต้องกดที่ต้นฉบับ", "This card is a mirror. Buttons that change assignees or labels must be run on the source card. Nothing was changed."));
     }
     try {
       await runButton(ctx, self, params.id!, input.cardId ? { cardId: input.cardId } : {});
