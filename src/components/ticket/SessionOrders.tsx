@@ -11,8 +11,9 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { cancelOrderAction, markPaidAction } from "@/lib/modules/ticket/actions";
+import { isOnlineBuyerDefault } from "@/lib/modules/ticket/buyer-name";
 import { ErrorNotice } from "./ErrorNotice";
-import { baht, dayLabel, hm, isFail, onlineBuyerDefault, useCal, ymdOf, type EventVM, type Fail, type OrderRow, type OrdersVM, callSafe } from "./fmt";
+import { baht, dayLabel, hm, isFail, useCal, ymdOf, type EventVM, type Fail, type OrderRow, type OrdersVM, callSafe } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, Chip, LINK, Modal, Note, Icon } from "./ui";
 
 const PAGE = 20;
@@ -30,7 +31,7 @@ export default function SessionOrders({ unitSlug, vm, sessionLabel, orders, day,
   const waiting = new Set(orders.slipWaiting ?? []);
   const applying = new Set((orders.slipApplying ?? []).filter((id) => !waiting.has(id)));
   const slipBusy = (id: string) => waiting.has(id) || applying.has(id);
-  const buyer = (o: OrderRow) => (o.buyerName === onlineBuyerDefault ? t("orders.onlineBuyer") : o.buyerName);
+  const buyer = (o: OrderRow) => (isOnlineBuyerDefault(o.buyerName) ? t("orders.onlineBuyer") : o.buyerName);
   const slipsHref = `/app/u/${unitSlug}/ticket/slips`;
   /** ออเดอร์ออนไลน์ที่กดรับเงินด้วยมือได้ (ไม่มีสลิปให้ตัดสินแทน) */
   const payOnline = orders.rows.some((o) => o.online && o.canMarkPaid && !slipBusy(o.id));

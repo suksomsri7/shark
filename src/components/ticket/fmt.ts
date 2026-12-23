@@ -106,6 +106,3 @@ export async function callSafe<T>(fn: () => Promise<T>): Promise<T | Fail> {
     return UNKNOWN_RESULT;
   }
 }
-
-/** ชื่อผู้ซื้อที่บริการเติมเมื่อลูกค้าออนไลน์ไม่กรอกชื่อ (= PUBLIC_DEFAULT_NAME ใน sellable-impl · ค่าในฐานเป็นไทย ⇒ จอแปลตามภาษา · ชุดตรวจ k1.3b2c เทียบว่าตรงกัน) */
-export const onlineBuyerDefault = "ผู้ซื้อออนไลน์";
