@@ -100,8 +100,8 @@ const ERROR_CODE_DOCS: Record<ApiErrorCode, CodeDoc> = {
     meaning: "A temporary database or network failure hit the request after it had started, so it is unknown whether it took effect. The key is kept in this state until it expires (24 h); retries with the same key return this answer and never run the request again.",
     action: "Check whether the record exists (read or list it). If it does not, send the request again with a NEW `Idempotency-Key`; never reuse this key for a retry.",
   },
-  human_confirmation_required: { status: 403, meaning: "HR module only. This API never returns this code.", action: "Nothing to do here." },
-  person_required: { status: 403, meaning: "HR module only. This API never returns this code.", action: "Nothing to do here." },
+  human_confirmation_required: { status: 403, meaning: "Only a person in the shop may do this (listing, creating or revoking API keys). No scope opens it for an API key.", action: "Ask a person to do it in the app or on the task board settings page." },
+  person_required: { status: 403, meaning: "The setting belongs to one person, not to the shop (their own notification e-mails). No scope opens it for an API key.", action: "The person changes it from their own account in the app." },
   legal_ack_required: {
     status: 409,
     meaning: "The action has legal warnings (Thai tax or consumer rules) that a person must read and accept first. Nothing was written. `error.warnings[]` lists each warning: `code`, `messageTh`, `citation`, `tag` (V, V2, S or U confidence) and `checkedAt`. Warnings are system defaults based on research, not legal advice.",

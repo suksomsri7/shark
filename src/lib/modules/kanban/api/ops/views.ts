@@ -7,6 +7,7 @@
 //   - มุมมอง PRIVATE ของคนอื่น = 404 เสมอ (§6.3 — ไม่บอกว่ามีอยู่จริง)
 
 import { z } from "zod";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { KanbanNotFoundError } from "../../access";
 import { assertBoardRole } from "../../members";
 import { deleteView, listViews, reorderViews, saveView, updateView } from "../../views";
@@ -127,4 +128,49 @@ const viewsReorder = defineKanbanOp({
   },
 });
 
-export const VIEWS_OPS: ApiOp[] = [viewsList, viewsCreate, viewsDelete, viewsUpdate, viewsReorder];
+// ───────────────────────── K2b: มุมมองระดับระบบ (ข้ามบอร์ด · หน้าภาพรวม · `boardId` = null) ─────────────────────────
+// แก้ชื่อ/ลบ ใช้ `views.update` / `views.delete` ข้างบนได้เลย (service ตรวจมุมมองที่ไม่มีบอร์ดให้แล้ว)
+
+const viewsSystemList = defineKanbanOp({
+  id: "views.system.list",
+  method: "GET",
+  path: "/views",
+  kind: "read",
+  action: "kanban.board.read",
+  summary: "Saved views of the cross-board overview: the whole team's first, then the caller's own private ones. Rename or delete one with PATCH or DELETE /views/{id}.",
+  label: "รายการมุมมองของหน้าภาพรวม",
+  test: "NK2B-6.S1",
+  async handler({ actor }) {
+    return listViews(kanbanCtxOf(actor), kanbanActorOf(actor), null);
+  },
+});
+
+const viewsSystemCreate = defineKanbanOp({
+  id: "views.system.create",
+  method: "POST",
+  path: "/views",
+  kind: "write",
+  action: "kanban.board.read",
+  summary: "Save filters, sorting and grouping of the cross-board overview as a named view. scope BOARD (the whole team) is only for the shop owner in person; API keys can save private views of the user who created the key.",
+  label: "บันทึกมุมมองของหน้าภาพรวม",
+  input: z
+    .object({
+      name: viewsCreateInput.shape.name,
+      scope: z.enum(["PRIVATE", "BOARD"]).optional().describe("PRIVATE (default, only the caller) or BOARD (the whole team - shop owner only)."),
+      config: z
+        .record(z.string(), z.unknown())
+        .describe("{ view: 'table', filters?: { assignee, label, due, status, q, column, board }, sort?: 'due'|'created'|'updated'|'position', group?: 'board'|'assignee'|'due' }. filters.board is a comma-separated list of board ids."),
+    })
+    .strict(),
+  test: "NK2B-6.S1",
+  async handler({ actor, input }) {
+    const ctx = kanbanCtxOf(actor);
+    // มุมมองส่วนตัวต้องมีเจ้าของเป็นคน — คีย์ที่ไม่รู้ผู้ออกจะกลายเป็น "ของ id คีย์" ที่ไม่มีใครเห็น/ลบได้อีก
+    if (!ctx.actorUserId) {
+      throw nothingWritten(new ApiError(403, "forbidden", "คีย์นี้ไม่ได้ผูกกับผู้ใช้คนใด จึงบันทึกมุมมองไม่ได้", "This key has no owning user, so it cannot save views."));
+    }
+    return saveView(ctx, kanbanActorOf(actor), { boardId: null, name: input.name, ...(input.scope ? { scope: input.scope } : {}), config: input.config });
+  },
+});
+
+export const VIEWS_OPS: ApiOp[] = [viewsList, viewsCreate, viewsDelete, viewsUpdate, viewsReorder, viewsSystemList, viewsSystemCreate];

@@ -1,7 +1,7 @@
 # Lekaa Task Board API
 
 Machine readable contract: `/api/v1/kanban/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 109 operations.
+Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 126 operations.
 Generated from the operation registry by `scripts/gen-kanban-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -63,7 +63,7 @@ Conventions that apply to every operation:
 - **`GET /search` is cursor based.** `data` is the array of cards; the reply adds `total` and `nextCursor` next to `data` at the top level. Ask for the next page by sending `cursor=<nextCursor>`; `nextCursor: null` means you have everything. `take` (1-100, default 20) sets the page size.
 - **Activity lists carry their own cursor.** `GET /boards/{id}/activity` and `GET /cards/{id}/activity` answer `{ items, nextCursor }` inside `data`.
 - **No `Date` objects and no shop ids leak out.** Timestamps are ISO-8601 UTC strings or `null`; `tenantId` and `systemId` are never echoed back - the key already knows where it is.
-- **CSV.** One operation renders CSV when asked with `Accept: text/csv`: `GET /boards/{id}/cards`. The file is UTF-8 with a BOM and comes back as an attachment instead of the JSON envelope.
+- **CSV.** 3 operations render CSV when asked with `Accept: text/csv`: `GET /boards/{id}/export`, `GET /boards/{id}/cards`, `GET /reports/export`. The file is UTF-8 with a BOM and comes back as an attachment instead of the JSON envelope.
 
 ## Error codes
 
@@ -95,14 +95,14 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 | `upstream_unavailable` | 503 | An external service an operation depends on is not configured or not reachable right now. | Retry later; this is not caused by the request itself. |
 | `idempotency_outcome_unknown` | 409 | A temporary database or network failure hit the request after it had started, so it is unknown whether it took effect. The key is kept in this state until it expires (24 h); retries with the same key return this answer and never run the request again. | Check whether the record exists (read or list it). If it does not, send the request again with a NEW `Idempotency-Key`; never reuse this key for a retry. |
 | `legal_ack_required` | 409 | The action has legal warnings (Thai tax or consumer rules) that a person must read and accept first. Nothing was written. `error.warnings[]` lists each warning: `code`, `messageTh`, `citation`, `tag` (V, V2, S or U confidence) and `checkedAt`. Warnings are system defaults based on research, not legal advice. | Show the warnings to the user. If they accept, resend the same request with `acknowledge` listing the warning codes (the same `Idempotency-Key` is fine). Who accepted is recorded in the audit log. |
-| `human_confirmation_required` | 403 | HR module only. This API never returns this code. | Nothing to do here. |
-| `person_required` | 403 | HR module only. This API never returns this code. | Nothing to do here. |
+| `human_confirmation_required` | 403 | Only a person in the shop may do this (listing, creating or revoking API keys). No scope opens it for an API key. | Ask a person to do it in the app or on the task board settings page. |
+| `person_required` | 403 | The setting belongs to one person, not to the shop (their own notification e-mails). No scope opens it for an API key. | The person changes it from their own account in the app. |
 
 ## Operations
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 33 of the 109 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 43 of the 126 operations.
 
 #### `boards.activity`
 
@@ -256,6 +256,39 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/columns" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `boards.email.get`
+
+**GET /boards/{id}/email** - The secret e-mail address of a board: mail sent to it becomes a card. enabled is false and address is null while nobody has turned it on. Treat the address as a password. Requires the ADMIN role on the board. · scope: `kanban.board.member.manage` · read
+
+Path parameters: `id` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/email" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `boards.export.csv`
+
+**GET /boards/{id}/export** - Every card of a board that matches the filters as a CSV file (Thai headers, UTF-8 with BOM), identical to the Export CSV button of the Table view. Send Accept: text/csv to get the file itself; otherwise the answer is { filename, csv }. Contains the names of the people responsible. · scope: `kanban.board.read` · read · `Accept: text/csv` supported
+
+Path parameters: `id` (required).
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `q` | string | no | Free text on the card title. · max length 200 |
+| `assignee` | string | no | User id, `me` (the key's owning user) or `none` (unassigned cards). · max length 40 |
+| `label` | string | no | Label name, or `none` for cards without a label. · max length 60 |
+| `due` | enum("overdue", "today", "week", "none") | no | Due bucket. |
+| `status` | enum("open", "done") | no | open = not completed, done = completed. |
+| `column` | string | no | Column id — only cards currently in that column. · max length 40 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/export" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `fields.list`
 
 **GET /boards/{id}/fields** - List the custom fields defined on a board, in display order. · scope: `kanban.board.read` · read
@@ -332,6 +365,29 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/table" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `boards.timeline`
+
+**GET /boards/{id}/timeline** - Cards of a board as bars from start date to due date, grouped into rows, plus how many cards have no due date - the same data as the Timeline view of the app. The window starts on the Monday (Thai time) of the given day and covers 14, 42 or 91 days. · scope: `kanban.board.read` · read
+
+Path parameters: `id` (required).
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `q` | string | no | Free text on the card title. · max length 200 |
+| `assignee` | string | no | User id, `me` (the key's owning user) or `none` (unassigned cards). · max length 40 |
+| `label` | string | no | Label name, or `none` for cards without a label. · max length 60 |
+| `due` | enum("overdue", "today", "week", "none") | no | Due bucket. |
+| `status` | enum("open", "done") | no | open = not completed, done = completed. |
+| `column` | string | no | Column id — only cards currently in that column. · max length 40 |
+| `zoom` | enum("week", "month", "quarter") | no | week = 14 days, month = 42 days (default), quarter = 91 days. |
+| `group` | enum("column", "assignee", "label") | no | What each row stands for. Default column. |
+| `from` | string | no | Day the window starts, YYYY-MM-DD in Thai time, moved back to the Monday of that week. Default today. · format date |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/timeline" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `views.list`
 
 **GET /boards/{id}/views** - Saved views of a board: the whole team's first, then this key's own private ones. · scope: `kanban.board.read` · read
@@ -368,6 +424,22 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123" \
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `calendar`
+
+**GET /calendar** - Cards with a due date on every board the caller can see, grouped by Thai calendar day. Send month (the window is that month plus 6 days on each side, as in the app) or from and to (both inclusive, at most 366 days). Default: the current month. · scope: `kanban.board.read` · read
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `month` | string | no | YYYY-MM in Thai time. |
+| `from` | string | no | Start of the window (inclusive). Needs `to`. · format date-time |
+| `to` | string | no | End of the window (inclusive). Needs `from`. · format date-time |
+| `board` | string | no | Comma-separated board ids. Omit for every board the caller can see. Ids the caller cannot see are ignored. · max length 4000 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/calendar" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -476,6 +548,29 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/my-tasks" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `overview`
+
+**GET /overview** - Open cards of every board the caller can see in one table, with filters, grouping, sorting and paging, plus four totals (open, overdue, due today, due this week). The totals always cover every visible board and ignore the filters. Completed cards and mirrors are not included. · scope: `kanban.board.read` · read
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `board` | string | no | Comma-separated board ids. Omit for every board the caller can see. Ids the caller cannot see are ignored. · max length 4000 |
+| `assignee` | string | no | User id, `me` or `none` (unassigned cards). · max length 80 |
+| `label` | string | no | Label name (matched across boards), or `none`. · max length 80 |
+| `due` | enum("overdue", "today", "week", "none") | no | Due bucket. |
+| `status` | enum("open", "done") | no | The overview only holds open cards, so done returns no rows. |
+| `q` | string | no | Free text on the card title. · max length 200 |
+| `column` | string | no | Column id. · max length 40 |
+| `group` | enum("board", "assignee", "due") | no | Adds `groups` with the card ids of each group, across all pages. |
+| `sort` | enum("due", "created", "updated", "position") | no | Default position (board order, then column, then card). |
+| `page` | integer | no | Page number. Default 1. · min 1 |
+| `pageSize` | integer | no | Rows per page. Default 50. · min 1 · max 200 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/overview" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `ping`
 
 **GET /ping** - Check that the API key works, and see which task board system and board role it is bound to. · scope: `kanban.board.read` · read
@@ -497,6 +592,20 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/ping" \
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/kanban/reports/aging" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `reports.export.csv`
+
+**GET /reports/export** - One report as a CSV file (Thai headers, UTF-8 with BOM), identical to the Export CSV button of the Reports page. Send Accept: text/csv to get the file itself; otherwise the answer is { filename, csv }. Contains staff names. · scope: `kanban.report.view` · read · `Accept: text/csv` supported
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `boardId` | string | no | Limit to one board. Omit for every board this key can see. · max length 40 |
+| `kind` | enum("overdue", "workload", "throughput", "aging") | yes | Which report. |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/reports/export?kind=overdue" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -560,6 +669,39 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/search" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `settings.apiKeys.list`
+
+**GET /settings/api-keys** - Active API keys of this task board system: name, first characters, permission set, expiry and last use. Never returns a key itself. Only for people; API keys get 403 human_confirmation_required. · scope: `kanban.board.member.manage` · read
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/settings/api-keys" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `settings.integrations.get`
+
+**GET /settings/integrations** - The switches that let other parts of the shop create or close cards (chat, forms, approvals, accounting documents, leave, voided sales, e-mail), with their target board and column, plus the boards the caller may choose as a target. A target board the caller cannot see is returned as null and its switch is named in hiddenTargets. · scope: `kanban.board.read` · read
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/settings/integrations" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `settings.notify.get`
+
+**GET /settings/notifications** - The caller's own task board e-mail settings. Belongs to a person and applies in every shop they work in, so API keys get 403 person_required. · scope: `kanban.board.read` · read
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/settings/notifications" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `templates.list`
 
 **GET /templates** - Board templates available to this shop (platform templates first, then the shop's own). · scope: `kanban.board.read` · read
@@ -568,6 +710,17 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/kanban/templates" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `views.system.list`
+
+**GET /views** - Saved views of the cross-board overview: the whole team's first, then the caller's own private ones. Rename or delete one with PATCH or DELETE /views/{id}. · scope: `kanban.board.read` · read
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/views" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -584,7 +737,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/watching" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 70 of the 109 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 75 of the 126 operations.
 
 #### `attachments.delete`
 
@@ -602,7 +755,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/attachments/123" \
 
 #### `automation.buttons.run`
 
-**POST /automation/buttons/{id}/run** - Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs. · scope: `kanban.card.update` · write
+**POST /automation/buttons/{id}/run** - Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -766,6 +919,20 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/columns" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"name":"In progress"}'
+```
+
+#### `boards.email.enable`
+
+**POST /boards/{id}/email** - Give a board its secret e-mail address, or return the one it already has. Mail only becomes cards while the cardFromEmail switch in PATCH /settings/integrations is on. Requires the ADMIN role on the board. · scope: `kanban.board.member.manage` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/email" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
 ```
 
 #### `fields.reorder`
@@ -1788,6 +1955,63 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/labels/123" \
   -d '{}'
 ```
 
+#### `settings.apiKeys.create`
+
+**POST /settings/api-keys** - Create an API key bound to this task board system. rawKey is shown once and cannot be read again. Needs kanban.board.member.manage and api.key.create. Only for people; API keys get 403 human_confirmation_required. · scope: `kanban.board.member.manage` · write
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | yes | Name to recognise the key by. · min length 1 · max length 120 |
+| `bundle` | enum("kanban-read", "kanban-edit", "kanban-admin") | no | Permission set. Default kanban-read. |
+| `ttlDays` | integer | no | Days until the key expires. Default 365, 0 = never. · min 0 · max 3650 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/settings/api-keys" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Rental gear"}'
+```
+
+#### `settings.integrations.set`
+
+**PATCH /settings/integrations** - Change the integration switches. Only the fields that are sent change. Everything is checked first: if any target board or column is refused, nothing is saved. Requires the shop owner or the kanban.automation.manage permission, and the ADMIN role on every board chosen as a target. · scope: `kanban.automation.manage` · write
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `openTaskFromChat` | object | no | - |
+| `cardFromForm` | object | no | - |
+| `cardFromApproval` | object | no | - |
+| `closeCardOnDocApproved` | object | no | - |
+| `cardOnLeave` | object | no | - |
+| `cardOnVoidedSale` | object | no | - |
+| `cardFromEmail` | object | no | - |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/settings/integrations" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `settings.notify.set`
+
+**PATCH /settings/notifications** - Change the caller's own task board e-mail settings. Fields that are not sent keep their value. API keys get 403 person_required. · scope: `kanban.board.read` · write
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `emailMode` | enum("OFF", "HOURLY", "INSTANT") | no | Notification e-mails: OFF, HOURLY (one bundle per hour) or INSTANT. |
+| `digest` | enum("OFF", "DAILY", "WEEKLY") | no | Work summary e-mail. |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/settings/notifications" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
 #### `undo`
 
 **POST /undo** - Undo completing or archiving a card with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. A key also needs the scope of the command being undone: kanban.card.move for complete, kanban.card.delete for archive. · scope: `kanban.board.read` · write
@@ -1837,9 +2061,27 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/views/123" \
   -d '{}'
 ```
 
+#### `views.system.create`
+
+**POST /views** - Save filters, sorting and grouping of the cross-board overview as a named view. scope BOARD (the whole team) is only for the shop owner in person; API keys can save private views of the user who created the key. · scope: `kanban.board.read` · write
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | yes | Name of the saved view. · min length 1 · max length 60 |
+| `scope` | enum("PRIVATE", "BOARD") | no | PRIVATE (default, only the caller) or BOARD (the whole team - shop owner only). |
+| `config` | object | yes | { view: 'table', filters?: { assignee, label, due, status, q, column, board }, sort?: 'due'|'created'|'updated'|'position', group?: 'board'|'assignee'|'due' }. filters.board is a comma-separated list of board ids. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/views" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Rental gear","config":{}}'
+```
+
 ### Danger operations
 
-Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 6 of the 109 operations.
+Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 126 operations.
 
 #### `automation.rules.delete`
 
@@ -1878,6 +2120,25 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/cards/bulk-archiv
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"cardIds":[],"reason":"reason for the audit log","confirm":true}'
+```
+
+#### `boards.email.rotate`
+
+**POST /boards/{id}/email/rotate** - Replace the secret e-mail address of a board. The old address stops working at once and cannot be brought back. Requires the ADMIN role on the board. · scope: `kanban.board.member.manage` · danger
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | yes | Why the address is being replaced. Stored in the audit log. · min length 5 |
+| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/email/rotate" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"reason for the audit log","confirm":true}'
 ```
 
 #### `boards.members.remove`
@@ -1950,6 +2211,25 @@ Path parameters: `id` (required).
 
 ```bash
 curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/columns/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"reason for the audit log","confirm":true}'
+```
+
+#### `settings.apiKeys.revoke`
+
+**DELETE /settings/api-keys/{id}** - Revoke an API key of this task board system. It stops working at once and cannot be restored. Keys that belong to the whole shop or to another system are 404 here. Needs kanban.board.member.manage and api.key.revoke. Only for people; API keys get 403 human_confirmation_required. · scope: `kanban.board.member.manage` · danger
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | yes | Why the key is being revoked. Stored in the audit log. · min length 5 |
+| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/settings/api-keys/123" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \

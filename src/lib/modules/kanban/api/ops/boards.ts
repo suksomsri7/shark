@@ -11,6 +11,7 @@ import { z } from "zod";
 import { listArchived } from "../../archive";
 import { listBoardActivity } from "../../activity";
 import { listBoardCalendar } from "../../calendar";
+import type { BoardFilters } from "../../filters";
 import {
   addMember,
   assertBoardRole,
@@ -30,12 +31,14 @@ import {
   unarchiveBoard,
   updateBoardFields,
 } from "../../service";
+import { exportCardsCsv } from "../../reports";
 import { listBoardTable } from "../../table";
+import { listBoardTimeline, TIMELINE_ZOOMS, timelineWindow } from "../../timeline";
 import { createBoardFromTemplate, saveBoardAsTemplate } from "../../templates";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import { assertKeyScope } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
-import { boardRow, cardRow, columnRow } from "../serialize";
+import { boardRow, cardRow, columnRow, csvFile } from "../serialize";
 
 /**
  * ตัวกรองการ์ด — ใช้ร่วมกันระหว่าง `boards.table`/`boards.calendar` (ทะเบียนเดียวกับ `filters.ts`
@@ -49,6 +52,18 @@ const boardFiltersInput = {
   status: z.enum(["open", "done"]).optional().describe("open = not completed, done = completed."),
   column: z.string().max(40).optional().describe("Column id — only cards currently in that column."),
 };
+
+/** input ของตัวกรอง → `BoardFilters` (ตัดช่องว่างทิ้ง) */
+function boardFiltersOf(input: { [K in keyof typeof boardFiltersInput]?: z.output<(typeof boardFiltersInput)[K]> }): BoardFilters {
+  return {
+    ...(input.q ? { q: input.q } : {}),
+    ...(input.assignee ? { assignee: input.assignee } : {}),
+    ...(input.label ? { label: input.label } : {}),
+    ...(input.due ? { due: input.due } : {}),
+    ...(input.status ? { status: input.status } : {}),
+    ...(input.column ? { column: input.column } : {}),
+  };
+}
 
 const BOARD_COLORS = ["SLATE", "BLUE", "GREEN", "AMBER", "RED", "PURPLE"] as const;
 const VISIBILITY = ["PRIVATE", "TENANT"] as const;
@@ -523,6 +538,59 @@ const boardsSaveAsTemplate = defineKanbanOp({
   },
 });
 
+// ───────────────────────── K2b: ส่งออก CSV · ไทม์ไลน์ ─────────────────────────
+
+const boardsExportCsv = defineKanbanOp({
+  id: "boards.export.csv",
+  method: "GET",
+  path: "/boards/{id}/export",
+  kind: "read",
+  // รายงานหนึ่งใบอ่านทั้งบอร์ด ไม่แบ่งหน้า ⇒ ถังเพดานเดียวกับรายงาน
+  rate: "report",
+  action: "kanban.board.read",
+  summary: "Every card of a board that matches the filters as a CSV file (Thai headers, UTF-8 with BOM), identical to the Export CSV button of the Table view. Send Accept: text/csv to get the file itself; otherwise the answer is { filename, csv }. Contains the names of the people responsible.",
+  label: "ส่งออกการ์ดของบอร์ดเป็น CSV",
+  input: z.object(boardFiltersInput).strict(),
+  test: "NK2B-1.S1",
+  csv: (_ctx, data) => (data as { csv: string }).csv,
+  async handler({ actor, params, input }) {
+    const csv = await exportCardsCsv(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, { now: new Date(), filters: boardFiltersOf(input) });
+    return csvFile("kanban-board", csv);
+  },
+});
+
+const boardsTimeline = defineKanbanOp({
+  id: "boards.timeline",
+  method: "GET",
+  path: "/boards/{id}/timeline",
+  kind: "read",
+  action: "kanban.board.read",
+  summary: "Cards of a board as bars from start date to due date, grouped into rows, plus how many cards have no due date - the same data as the Timeline view of the app. The window starts on the Monday (Thai time) of the given day and covers 14, 42 or 91 days.",
+  label: "มุมมองไทม์ไลน์ของบอร์ด",
+  input: z
+    .object({
+      ...boardFiltersInput,
+      zoom: z.enum(TIMELINE_ZOOMS).optional().describe("week = 14 days, month = 42 days (default), quarter = 91 days."),
+      group: z.enum(["column", "assignee", "label"]).optional().describe("What each row stands for. Default column."),
+      from: z.iso.date().optional().describe("Day the window starts, YYYY-MM-DD in Thai time, moved back to the Monday of that week. Default today."),
+    })
+    .strict(),
+  test: "NK2B-3.S1",
+  async handler({ actor, params, input }) {
+    const now = new Date();
+    const zoom = input.zoom ?? "month";
+    const { from, to, fromDay } = timelineWindow(zoom, now, input.from);
+    const data = await listBoardTimeline(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, {
+      from,
+      to,
+      now,
+      filters: boardFiltersOf(input),
+      ...(input.group ? { group: input.group } : {}),
+    });
+    return { ...data, zoom, from: fromDay };
+  },
+});
+
 export const BOARDS_OPS: ApiOp[] = [
   boardsList,
   boardsGet,
@@ -541,4 +609,6 @@ export const BOARDS_OPS: ApiOp[] = [
   boardsTable,
   boardsCalendar,
   boardsSaveAsTemplate,
+  boardsExportCsv,
+  boardsTimeline,
 ];

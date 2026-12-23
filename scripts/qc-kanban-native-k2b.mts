@@ -9,6 +9,8 @@ type Any = any;
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
 const { prisma } = await import("@/lib/core/db");
 const kq = (await import("./kanban-qc-env.mts" as string)) as { KQC: Any; resolveKanbanScope: (p: Any) => Promise<{ tenantId: string; systemId: string } | null> };
 type Sev = "CRITICAL" | "MAJOR" | "MINOR";
@@ -163,7 +165,7 @@ try {
     for (const [zoom, days] of [["week", 14], ["month", 42], ["quarter", 91]] as const) for (const group of ["column", "assignee", "label"]) { const web = js(await m.tl.listBoardTimeline(ctxOf(owner), kActor(owner), B.id, { ...span(days), group, filters: {} })); const r = await rest("GET", `${p}?zoom=${zoom}&group=${group}&from=2026-10-07`, kRead); const { zoom: z, from, ...dto } = r.data ?? {}; if (r.status !== 200 || !same(dto, web) || z !== zoom || from !== "2026-10-05") bad.push({ zoom, group, r, web }); }
     chk("NK2B-3.S1", "ซูม 3 × จัดกลุ่ม 3 ตรงกับหน้าเว็บ · จุดเริ่มถอยไปวันจันทร์ (เวลาไทย)", bad.length === 0, bad[0]);
     const v = await as(vw, "boards.timeline", { id: B.id }, { from: "2026-10-05", q: "สูตร" }); const n = await as(none, "boards.timeline", { id: B.id }); const def = await as(vw, "boards.timeline", { id: B.id });
-    chk("NK2B-3.S2", "VIEWER ได้ · ตัวกรองทำงาน · ค่าเริ่มต้น = เดือน/คอลัมน์/สัปดาห์นี้ · ไม่มีสิทธิ์โมดูล = 403", v.status === 200 && v.data.rows.flatMap((x: Any) => x.bars).map((b: Any) => b.cardId).join() === c1.id && def.status === 200 && def.data.zoomDays === 42 && n.status === 403, { v, n, def: why(def) });
+    chk("NK2B-3.S2", "VIEWER ได้ · ตัวกรองทำงาน · ค่าเริ่มต้น = เดือน/คอลัมน์/สัปดาห์นี้ · ไม่มีสิทธิ์โมดูล = 403", v.status === 200 && v.data.rows.flatMap((x: Any) => x.bars).map((b: Any) => b.cardId).join() === c1.id && def.status === 200 && def.data.zoom === "month" && Date.parse(def.data.range.to) - Date.parse(def.data.range.from) === 42 * 86_400_000 - 1 && def.data.rows.length === 4 && n.status === 403, { v, n, def: why(def) });
     const h = await as(adm, "boards.timeline", { id: X.id }); const o = await rest("GET", p, kOther); const bd = await rest("GET", `${p}?from=2026-02-31`, kRead); const bz = await rest("GET", `${p}?zoom=year`, kRead);
     chk("NK2B-3.S3", "บอร์ดลับ = 404", h.status === 404, h); chk("NK2B-3.S4", "คีย์ร้านอื่น = 404", o.status === 404, o); chk("NK2B-3.S5", "วันที่ไม่มีจริง/ซูมแปลก = 422", bd.status === 422 && bz.status === 422, { bd, bz });
   }
@@ -271,6 +273,17 @@ try {
     chk("NK2B-10.S4", "คีย์กลางของร้าน/คีย์ร้านอื่น/ไม่มีจริง = 404 ข้อความเดียวกัน · คีย์เหล่านั้นยังใช้ได้", x1.status === 404 && same(x1, x2) && same(x1, x3) && (await live(shop.id)) && (await live(alien)), { x1, x2, x3 });
     const rv = await as(boss, "settings.apiKeys.revoke", { id: row.id }, { reason: "ทดสอบเพิกถอน" }); const p2 = await rest("GET", "/ping", c.data.rawKey); const aud = await P.auditLog.findMany({ where: { tenantId: tid, createdAt: { gte: START }, targetType: "ApiKey", actorId: uid.adm } });
     chk("NK2B-10.S1r", "เพิกถอนแล้วคีย์ใช้ไม่ได้ทันที (401) · บันทึกตรวจสอบมีทั้งออกและเพิกถอน ไม่มีคีย์ดิบ", rv.status === 200 && p2.status === 401 && aud.some((a: Any) => a.after?.created) && aud.some((a: Any) => a.after?.revoked) && !JSON.stringify(aud).includes(c.data.rawKey), { rv, p2: why(p2) });
+  }
+
+  // ═══ ปุ่มเว็บออก/เพิกถอนคีย์ หลังแยก service (สลับ session ของ Next แบบเดียวกับ qc-hf-apiv1-scope HF-15) ═══
+  {
+    const req0 = createRequire(import.meta.url); const ctxFile = resolve(import.meta.dirname, "../src/lib/core/context.ts"); const nextFile = req0.resolve("next/cache"); const real = req0(ctxFile) as Any; const realNext = req0(nextFile) as Any; let perms: Any = {}; let role = "OWNER"; const paths: string[] = [];
+    req0.cache[ctxFile]!.exports = { ...real, requireTenant: async () => ({ user: { id: uid.owner }, active: { tenantId: tid, role, unitAccess: [], permissions: perms, tenant: { id: tid, status: "ACTIVE" } } }) }; req0.cache[nextFile]!.exports = { ...realNext, revalidatePath: (x: string) => { paths.push(x); } };
+    const act = (await import("@/lib/modules/kanban/settings-actions" as string)) as Any; const fd = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries({ systemId: SYS, ...o })) f.set(k, v); return f; };
+    const w = await act.createKanbanApiKeyAction(fd({ name: `${TAG} เว็บ`, bundle: "kanban-edit", ttlDays: "0" })); const row = (await prisma.apiKey.findFirst({ where: { tenantId: tid, name: `${TAG} เว็บ` } })) as Any; if (row) keyIds.push(row.id);
+    const e = await Promise.all([{ name: "" }, { name: "x", bundle: "crm-admin" }, { name: "x", ttlDays: "abc" }, { name: "x", ttlDays: "-1" }].map((o) => act.createKanbanApiKeyAction(fd(o as Any)))); const rv = await act.revokeKanbanApiKeyAction(fd({ keyId: row?.id ?? "x" })); const rn = await act.revokeKanbanApiKeyAction(fd({ keyId: "" }));
+    role = "STAFF"; perms = { "kanban.board.member.manage": true }; const deny = await act.createKanbanApiKeyAction(fd({ name: "x" })).then(() => "ผ่าน", (x: Any) => x.name);
+    chk("NK2B-WEB", "ปุ่มเว็บ: ออกคีย์คืน { ok, rawKey } เท่าเดิม (0 วัน = ไม่หมดอายุ) · ข้อความปฏิเสธ 4 แบบเดิม · เพิกถอนได้ · ขาดสิทธิ์แพลตฟอร์ม = ForbiddenError", w.ok === true && Object.keys(w).sort().join() === "ok,rawKey" && row?.expiresAt === null && row.systemId === SYS && row.createdById === uid.owner && same(row.scopesJson, scopes.expandBundles(["kanban-edit"])) && e.every((x) => x.ok === false) && e[0].reason.startsWith("กรุณาตั้งชื่อคีย์") && e[1].reason.startsWith("ชุดสิทธิ์ที่เลือกไม่ใช่ชุดของบอร์ดงาน") && e[2].reason === "จำนวนวันหมดอายุไม่ถูกต้อง" && e[3].reason === e[2].reason && same(rv, { ok: true }) && rn.reason === "ไม่พบคีย์ที่จะเพิกถอน" && deny === "ForbiddenError" && paths.length === 2, { w: { ...w, rawKey: "…" }, e, rv, rn, deny, paths });
   }
 
   // ═══ 404 ตรงกันทุกตัวอักษร: บอร์ดลับ = ไม่มีจริง ═══

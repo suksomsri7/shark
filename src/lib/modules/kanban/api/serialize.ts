@@ -137,3 +137,8 @@ export type ApiMemberRow = {
 export function memberRow(m: ApiMemberRow): ApiMemberRow {
   return { userId: m.userId, name: m.name, email: m.email, role: m.role, tenantRole: m.tenantRole };
 }
+
+/** ไฟล์ CSV ในคำตอบ JSON (K2b) — `csv` = ข้อความเดียวกับที่ปุ่มเว็บดาวน์โหลดทุกไบต์ (มี BOM นำหน้าแล้ว) */
+export function csvFile(name: string, csv: string): { filename: string; csv: string } {
+  return { filename: `${name}.csv`, csv };
+}
