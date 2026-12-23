@@ -273,6 +273,7 @@ async function runs(): Promise<void> {
   const mkRun = (payDate: string, periodKey = MONTH) => act(W.owner, () => A.createPayrollRunV2Action(form(s, { periodKey, payDate })));
   const feb = await mkRun("2026-02-31");
   const none = (await P.hrPayrollRun.count({ where: { systemId: s.id } })) === 0;
+  if (feb.v?.id) await deleteDraft(s, feb.v.id); // a wrongly made run must not hide the checks below
   const P0 = nextP(MONTH, -2);
   const run = await X.makeRun(s, P0);
   const t = totals(run);
