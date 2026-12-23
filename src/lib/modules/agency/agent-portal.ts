@@ -422,6 +422,7 @@ export async function portalHoldOf(s: PortalScope, input: unknown, opts?: Portal
     await writeGate(s, now);
     const i = parseIn(HOLD_IN, input);
     const d = await slotIn(s, i.departureId);
+    if (d.productType === "LIVEABOARD") return halt("NOT_FOUND"); // TRIPS L1.5a1c r1 ▸ m-4: สินค้าเรือ = ไม่มีจริงทางเอเจนซี่ ก่อนคิดราคา (จน L1.12) ◂
     const adult = await adultPaxTypeOf(s, d);
     if (!adult) return halt("NOT_FOUND");
     await blockOrStop(threeNumbersOf(await quoteOf(s, d, [{ paxTypeId: adult, qty: i.qty }], now), null));
@@ -469,6 +470,7 @@ export async function portalBookOf(s: PortalScope, input: unknown, opts?: Portal
     const prior = await priorBookOf(s, i, now); // m1: ผลเดิมของคีย์ฟอร์มก่อน slot/quote/ตัวปิด
     if (prior) return prior;
     const d = await slotIn(s, i.departureId);
+    if (d.productType === "LIVEABOARD") return halt("NOT_FOUND"); // TRIPS L1.5a1c r1 ▸ m-4: สินค้าเรือ = ไม่มีจริงทางเอเจนซี่ ก่อนคิดราคา (จน L1.12) ◂
     const q = await quoteOf(s, d, i.pax, now);
     await blockOrStop(threeNumbersOf(q, null));
     const qty = seatsOf(q);

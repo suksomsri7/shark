@@ -925,11 +925,17 @@ try {
     await chk("รอบปิด + รอบเปิด", null, async (f) => { await stop(f.d); const d2 = await mkBerthDep(f.v, f.p, laDate()); LA_DEPS.push(d2); return [d2]; });
     eq(bad, [], "จอไม่ตรงความจริง");
   });
-  await st("F-9", "m-4 เอเจนซี่ถือที่บนสินค้าเรือไม่ได้ทุกแบบ (ไม่ผูกลำ · มีผัง) ⇒ placeAgentHold ตอบเท่ารอบที่ไม่มีจริงทุกไบต์ · portalHoldOf เรือไม่ผูกลำเท่ากัน · เรือมีผังถูกปฏิเสธ · ไม่มี hold · รอบทัวร์ถือได้ (ตัวควบคุม)", async () => {
-    const g = await agFx(), nv = await ready({ noVessel: true }), f = await live(); okR(await publish(nv.p), "เผยแพร่"); const { d: td } = await tourDep();
-    const fk = () => `h${randomBytes(12).toString("hex").slice(0, 21)}`, both = async (dep: string) => [await fsoft(APTI.mod?.portalHoldOf, "portalHoldOf", scopeOf(g), { departureId: dep, qty: 2, formKey: fk() }, { now: NOW }), await fsoft(AGSI.mod?.placeAgentHold, "placeAgentHold", { agentUserId: g.agu }, { departureId: dep, qty: 2, idempotencyKey: key() }, { now: NOW })];
-    const none = await both(rid("nodep")); eq(none.map((x) => x.code), ["NOT_FOUND", "NOT_FOUND"], "ไม่มีจริง"); eq(await both(nv.d), none, "เรือไม่ผูกลำ"); const bf = await both(f.d); eq([R(bf[0]).ok, bf[1]], [false, none[1]], "เรือมีผัง"); INFO.push(`F-9: portalHoldOf บนรอบมีผัง = ${String(R(bf[0]).reason ?? R(bf[0]).code)} (ใบเสนอใน agency/agent-portal.ts ตอบก่อนถึง agent-sell.ts)`); eq((await both(td)).map((x) => x.ok), [true, true], "ทัวร์");
-    eq(await n1(`SELECT count(*)::int AS n FROM "TripHold" WHERE "departureId" = ANY($1::text[])`, [[nv.d, f.d]]), 0, "hold");
+  await st("F-9", "m-4 เอเจนซี่ทำอะไรกับสินค้าเรือไม่ได้ทุกแบบ (ไม่ผูกลำ · มีผัง) ⇒ ผลเท่ารอบ/สินค้าที่ไม่มีจริงทุกไบต์: portalQuoteOf · portalHoldOf · portalBookOf · portalAvailabilityOf · placeAgentHold · ไม่มี hold/การจอง · รอบทัวร์ทำได้ครบ (ตัวควบคุม)", async () => {
+    const g = await agFx(), nv = await ready({ noVessel: true }), f = await live(), t = await tourDep(); okR(await publish(nv.p), "เผยแพร่");
+    const sc = scopeOf(g), fk = () => `h${randomBytes(12).toString("hex").slice(0, 21)}`, A = (n: string, i: Rec) => fsoft(APTI.mod?.[n], n, sc, i, { now: NOW }), NOP = rid("nope");
+    const all = async (dep: string, p: string, pax: string): Promise<Rec> => ({
+      ใบเสนอ: await A("portalQuoteOf", { departureId: dep, pax: [{ paxTypeId: pax, qty: 2 }] }), ที่ว่าง: await A("portalAvailabilityOf", { productId: p, from: "2027-07-01", to: "2027-07-10", date: "2027-07-02" }), ถือ: await A("portalHoldOf", { departureId: dep, qty: 2, formKey: fk() }),
+      จอง: await A("portalBookOf", { departureId: dep, pax: [{ paxTypeId: pax, qty: 2 }], booker: { name: "ผู้จอง ทดสอบ", phone: "0812345678" }, expectedRemitSatang: 1, formKey: fk() }), ถือตรง: await fsoft(AGSI.mod?.placeAgentHold, "placeAgentHold", { agentUserId: g.agu }, { departureId: dep, qty: 2, idempotencyKey: key() }, { now: NOW }),
+    });
+    const none = await all(rid("nodep"), NOP, f.p.adult), codes = (r: Rec) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, R(v).ok === true ? "ok" : String(R(v).reason ?? R(v).code)])); eq([...new Set(Object.values(codes(none)))], ["NOT_FOUND"], `ไม่มีจริง ${fmt(codes(none))}`);
+    const bad: unknown[] = []; for (const [w, x] of [["เรือไม่ผูกลำ", nv], ["เรือมีผัง", f]] as const) { const r = await all(x.d, x.p.id, x.p.adult); for (const k of Object.keys(none)) if (!isDeepStrictEqual(r[k], none[k])) bad.push([w, k, codes(r)[k]]); } eq(bad, [], "ต่างจากไม่มีจริง");
+    const tc = codes(await all(t.d, t.t.id, t.t.adult)); eq([tc["ใบเสนอ"], tc["ที่ว่าง"], tc["ถือ"], tc["ถือตรง"], tc["จอง"] !== "NOT_FOUND"], ["ok", "ok", "ok", "ok", true], `ทัวร์ ${fmt(tc)}`);
+    eq([await n1(`SELECT count(*)::int AS n FROM "TripHold" WHERE "departureId" = ANY($1::text[])`, [[nv.d, f.d]]), await n1(`SELECT count(*)::int AS n FROM "TripBooking" WHERE "departureId" = ANY($1::text[])`, [[nv.d, f.d]])], [0, 0], "hold/การจอง");
   });
   await st("F-10", "hM-7/m-5 คำเตือนในกล่องลิงก์: ไม่มีบัญชีรับเงิน (= receiverFor ของหน้าลูกค้า) · ไม่มีช่องทางติดต่อ · มัดจำ 0% · ครบ ⇒ ไม่เตือน · ร่าง ⇒ ไม่เตือน · ไม่ส่งเลขพร้อมเพย์ออกจอ", async () => {
     await payProfile(); const f = await live(), RCV = await tryImport("@/lib/payment/receiver"), contact = (v: unknown) => setUnit("trips.public.shopContact", v), pp = (id: string | null) => pool.query(`UPDATE "PaymentProfile" SET "promptpayId" = $2 WHERE "tenantId" = $1`, [tA, id]), bad: unknown[] = [];
