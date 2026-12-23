@@ -163,7 +163,7 @@ try {
   // ── L4: non-string direct arguments ──
   const l4: string[] = [];
   const OPS: [string, Any][] = [["object", { not: "zzz" }], ["array", ["x"]], ["number", 7]];
-  const adj = (e: string) => fd({ employeeId: e, periodKey: "2031-08", kind: "BONUS", amountBaht: "5000", hours: "", note: "QCMM L4" });
+  const adj = (e: string) => fd({ employeeId: e, periodKey: new Date(Date.now() + 200 * 86_400_000).toISOString().slice(0, 7), kind: "BONUS", amountBaht: "5000", hours: "", note: "QCMM L4" }); // ORACLE-EDIT (HR-SCREENFIX-1223): near period
   const T4: [string, string, (v: Any) => Promise<unknown>][] = [
     ["requestAdjustment(sys)", NOEMP, (v) => M.pay.requestAdjustmentAction(v, idle, adj(Wr.e2!))],
     ["saveProfile(sys)", NOEMP, (v) => M.act.saveEmployeeProfileAction(v, Wr.e2!, idle, profile("QCMM L4"))], ["saveProfile(emp)", NOEMP, (v) => M.act.saveEmployeeProfileAction(SA, v, idle, profile("QCMM L4"))], ["saveProfile(sys,emp)", NOEMP, (v) => M.act.saveEmployeeProfileAction(v, v, idle, profile("QCMM L4"))],

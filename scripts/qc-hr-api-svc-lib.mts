@@ -3,6 +3,9 @@
 //   ทุกกรณี: เตรียมเป้าหมายเหมือนกันสองฝั่ง → เรียกทั้งคู่ → แถวผลลัพธ์ (ตัด id/เวลา) ต้องเท่ากัน · ปฏิเสธ = แถวไม่เปลี่ยนเลยทั้งสองฝั่ง + ทั้งร้านไม่มีอะไรเปลี่ยนหลังตัวห่อ
 import type { Any, Who } from "./qc-hr-lib.mjs";
 
+// ORACLE-EDIT (HR-SCREENFIX-1223): the filing screen now takes only periods within 12 months (B24) — the closed / open fixture periods follow the calendar instead of 2029-01 / 2030-02
+const nearP = (n: number) => { const d = new Date(Date.now() + 7 * 3_600_000); const t = d.getUTCFullYear() * 12 + d.getUTCMonth() + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; };
+export const [CLOSED_P, OPEN_P] = [nearP(3), nearP(6)];
 export const fd = (o: Record<string, string | string[] | null | undefined>) => {
   const f = new FormData();
   for (const [k, v] of Object.entries(o)) {
@@ -84,7 +87,8 @@ export async function stateOf(P: Any, tenantId: string, systemId: string, employ
     P.auditLog.findMany({ where: { tenantId, id: { notIn: [...seen] } }, orderBy: { createdAt: "asc" }, take: 5000 }),
   ]);
   const ids = [systemId, ...(employeeId ? [employeeId] : []), ...(runId ? [runId] : []), ...[...docs, ...leave, ...prof, ...adj, ...notes, ...tasks].map((r: Any) => r.id as string)];
-  const mine = audit.filter((a: Any) => { const j = JSON.stringify([a.targetId, a.before, a.after]); return ids.some((i) => j.includes(i)); })
+  // ORACLE-EDIT (HR-SCREENFIX-1223): the screen now writes the history row that the op (not the wrapper) writes on the API path (`hr.api.*`, channel "screen") — compared in qc-hr-screenfix-1223
+  const mine = audit.filter((a: Any) => a.after?.channel !== "screen").filter((a: Any) => { const j = JSON.stringify([a.targetId, a.before, a.after]); return ids.some((i) => j.includes(i)); })
     .map((a: Any) => ({ action: a.action, actor: labels.get(a.actorId) ?? a.actorId, type: a.targetType, before: a.before, after: a.after }));
   return norm({ emp, docs, sched, att, leave, prof, adj, notes, tasks, run, items, mine }, labels);
 }
@@ -199,7 +203,7 @@ export async function round2(x: { P: Any; M: Any; W: World; own: Any; ctxW: { te
   // ข้อมูลร่วมของตัวอ่าน: ทุกคนมีเงินเดือน · รายการค้างของ A และ L (งวด 2029-01 มีรอบแล้ว) · L เริ่มงานในอนาคต = ไม่อยู่ในรอบ
   for (const e of [A, B, L, N]) await M.pay.setSalaryProfile(ctxW, { employeeId: e, baseSalarySatang: 2_000_000, taxId: "9988776655" });
   await P.hrPayAdjustment.deleteMany({ where: { systemId: ctxW.systemId, runId: null } });
-  const adj = async (e: string) => (await P.hrPayAdjustment.create({ data: { ...ctxW, employeeId: e, periodKey: "2029-01", kind: "DEDUCTION", amountSatang: 700, status: "APPROVED", note: "ความลับในหมายเหตุ" } })).id as string;
+  const adj = async (e: string) => (await P.hrPayAdjustment.create({ data: { ...ctxW, employeeId: e, periodKey: CLOSED_P, kind: "DEDUCTION", amountSatang: 700, status: "APPROVED", note: "ความลับในหมายเหตุ" } })).id as string;
   const [aA, aL] = [await adj(A), await adj(L)];
   const run = (await M.pay.createPayrollRun(ctxW, { periodKey: "2040-01", payDate: new Date("2040-01-31T00:00:00Z") })).id as string;
   await P.hrEmployee.update({ where: { id: L }, data: { startDate: new Date("2045-01-01T00:00:00Z") } });
@@ -215,7 +219,7 @@ export async function round2(x: { P: Any; M: Any; W: World; own: Any; ctxW: { te
     return [ids(all) === "EA,EB,EL,EN" && ids(a) === "EA" && one.ok && one.items.length === 0 && all.items.every((i: Any) => i.hasTaxId === true) && !JSON.stringify(all).includes("9988776655"), `${ids(all)} | ${ids(a)}`];
   });
   await guard("R.adjustments", async () => {
-    const [la, ll, sa, sl] = [await M.pg.listPayAdjustmentsAs(ctxW, own, { periodKey: "2029-01" }), await M.pg.listPayAdjustmentsAs(ctxW, lim, { periodKey: "2029-01" }), await M.pg.strandedPayAdjustmentsAs(ctxW, own), await M.pg.strandedPayAdjustmentsAs(ctxW, lim)];
+    const [la, ll, sa, sl] = [await M.pg.listPayAdjustmentsAs(ctxW, own, { periodKey: CLOSED_P }), await M.pg.listPayAdjustmentsAs(ctxW, lim, { periodKey: CLOSED_P }), await M.pg.strandedPayAdjustmentsAs(ctxW, own), await M.pg.strandedPayAdjustmentsAs(ctxW, lim)];
     const raw = await M.pay.strandedAdjustments(ctxW), gA = await M.pg.giveBackPeriodAs(ctxW, lim, { adjustmentId: aA }), gL = await M.pg.giveBackPeriodAs(ctxW, lim, { adjustmentId: aL });
     const secret = JSON.stringify([la, sa]).includes("ความลับ");
     return [ids(ll) === "EA" && ids(la) === "EA,EL" && ids(sl) === "EA" && ids(sa) === "EA,EL" && raw.length === 2 && gA.ok && gA.periodKey === (await M.pay.giveBackPeriodOf(ctxW, aA)) && gL.code === "NOT_FOUND" && !secret, `${ids(la)}|${ids(ll)}|${ids(sa)}|${ids(sl)} gb=${JSON.stringify(gA)}/${gL.code}`];

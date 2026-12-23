@@ -10,7 +10,7 @@ const CHECKS = `
 R1|C|[db] (review #2) engine-2 run created, approved, paid by the tools: a deduction over the cap is taken only in part; what can still be given back = the amount on the payslip, one satang more ⇒ refused
 R2|C|[db] (review #2) the refund approved by the tool enters the next run and the net pay rises by exactly that amount
 F1a|C|[db] (F1) a stock charge cannot be given back through payroll, neither its own row nor the carried-over rest of it; the withdraw card says taken / carried / owed; owed is recorded once
-F1b|C|[db] (F1) a refund filed on the screen (own row or carried-over row) ⇒ withdraw refused when proposing and inside the service transaction · rejected refund ⇒ allowed again · the screen's own call is unchanged
+F1b|C|[db] (F1) a refund filed on the screen (own row or carried-over row) ⇒ withdraw refused when proposing and inside the service transaction · rejected refund ⇒ allowed again · the screen's own call is refused too (ORACLE-EDIT HR-SCREENFIX-1223)
 F1c|C|[db] (F1) a give-back still being written while the withdrawal is confirmed ⇒ the withdrawal waits, sees it and is refused
 F2a|C|[db] (F2) the step after taking stock fails once ⇒ the handler finishes with the same key: one stock movement, one deduction, done text names the period
 F2b|C|[db] (F2) it keeps failing, or is refused after stock was taken ⇒ says stock is taken, 10 minutes, do not file again; never "nothing written"; stock taken once, one open row
@@ -142,9 +142,10 @@ async function doubleRefund(): Promise<void> {
   for (const [n, c, row] of viaRows) {
     const early = await ask(W.owner, s, "stockCharges.withdraw", { chargeId: c.id });
     if (!early.proposalId) bad.push(`${n} propose ${JSON.stringify(early)}`);
+    // ORACLE-EDIT (HR-SCREENFIX-1223): the screen now refuses to give stock money back through payroll (B2) — the refund row is one written before that fix
     const v = await giveScreen(row, "100");
-    const refund = await P.hrPayAdjustment.findFirst({ where: { systemId: s.id, kind: "REFUND", sourceRef: { startsWith: `refund:${row}` } } });
-    if (!refund) bad.push(`${n} screen ${v.note}`);
+    if (v.ok || !/หักค่าของ/.test(v.note)) bad.push(`${n} screen ${v.note}`);
+    const refund = await P.hrPayAdjustment.create({ data: { tenantId: TA, systemId: s.id, employeeId: (await adjOf(row)).employeeId, periodKey: p3, kind: "REFUND", amountSatang: 10_000, status: "PENDING", sourceType: "MANUAL", sourceRef: `refund:${row}#old` } });
     const late = await X.confirm(W.owner, early.proposalId);
     if (late.ok) bad.push(`${n} confirmed ${late.note}`);
     const now = await ask(W.owner, s, "stockCharges.withdraw", { chargeId: c.id });
@@ -154,11 +155,11 @@ async function doubleRefund(): Promise<void> {
     if (deep.ok || !/คืนเงินรายการนี้ผ่านเงินเดือนแล้ว/.test(deep.reason) || (await chargeRow(c.id)).withdrawnAt) bad.push(`${n} service ${JSON.stringify(deep)}`);
     await P.hrPayAdjustment.update({ where: { id: refund.id }, data: { status: "REJECTED" } });
   }
-  // a turned-down refund no longer blocks · the screen's own call (no expected figures) is not changed by the guard
+  // a turned-down refund no longer blocks · ORACLE-EDIT (HR-SCREENFIX-1223): the screen's own call (no expected figures) is refused by the same guard
   const free = await go(W.owner, s, "stockCharges.withdraw", { chargeId: small.id });
   await P.hrPayAdjustment.updateMany({ where: { systemId: s.id, sourceRef: { startsWith: `refund:${carry3.id}` } }, data: { status: "PENDING" } });
   const scr = await X.screen(W.owner, () => A.withdrawStockChargeAction(form(s, { chargeId: viaCarry.id })));
-  ck("F1b", { all: bad.length === 0, free: free.ok, screen: scr.ok && (await chargeRow(viaCarry.id)).withdrawOutcome === "REFUND_OWED" }, `${bad.join(" | ").slice(0, 1200)} ${free.note} ${scr.note}`);
+  ck("F1b", { all: bad.length === 0, free: free.ok, screen: !scr.ok && scr.note === "s.refundFiled" && !(await chargeRow(viaCarry.id)).withdrawnAt }, `${bad.join(" | ").slice(0, 1200)} ${free.note} ${scr.note}`);
 
   // a give-back of the screen is being written (it holds the deduction row until it commits) while the withdrawal is confirmed ⇒ the withdrawal must wait and see it
   const amt = (await chargeRow(race.id)).amountSatang;

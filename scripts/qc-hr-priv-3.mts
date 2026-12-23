@@ -452,7 +452,7 @@ try {
  const real: Ids = { emp: E.e2!.id, rem: E.e5!.id, doc: X.doc, leave: X.leave, otP: X.otP, otA: X.otA, d: 30 }, fake = (): Ids => ({ emp: unk(), rem: unk(), doc: unk(), leave: unk(), otP: unk(), otA: unk(), d: 40 });
  const REG: Record<string, (i: Ids) => Promise<unknown>> = {
   create: () => A.createEmployeeAction(fd({ systemId: S, name: `QCP3 hack ${tag}` })), update: (i) => A.updateEmployeeAction(fd({ systemId: S, employeeId: i.emp, name: "x" })),
-  remove: (i) => A.removeEmployeeAction(fd({ systemId: S, employeeId: i.emp })), restore: (i) => A.restoreEmployeeAction(fd({ systemId: S, employeeId: i.rem })),
+  remove: (i) => A.removeEmployeeAction(fd({ systemId: S, employeeId: i.emp })), restore: (i) => A.restoreEmployeeAction(fd({ systemId: S, employeeId: i.rem, oldEndDate: "keep" /* ORACLE-EDIT (HR-SCREENFIX-1223): the screen now asks about the old end date (B5) */ })),
   setPin: (i) => A.setPinAction(S, i.emp, { status: "idle" }, fd({ pin: "483920" })), schedule: (i) => A.setWorkScheduleAction(fd({ systemId: S, employeeId: i.emp, "on-1": "1" })),
   profile: (i) => A.saveEmployeeProfileAction(S, i.emp, { status: "idle" }, fd({ name: "x" })), addDoc: (i) => A.addEmployeeDocAction(fd({ systemId: S, employeeId: i.emp, kind: "OTHER", title: "x", url: "https://files.invalid/x" })),
   rmDoc: (i) => A.removeEmployeeDocAction(fd({ systemId: S, employeeId: i.emp, docId: i.doc })),

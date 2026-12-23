@@ -317,22 +317,25 @@ try {
     const eB = await K.emp(s, "V7B", { unit: K.u2, salary: 4_560_000 }), eD = await K.emp(s, "V7D", { unit: K.u2, salary: 9_120_000 }), eN = await K.emp(s, "V7N", { unit: K.u2 }), eA = await K.emp(s, "V7A", { unit: K.u1, salary: 3_000_000 });
     await P.hrSalaryProfile.deleteMany({ where: { employeeId: eN } });
     for (const e of [eB, eD, eN]) await P.hrEmployeeUnit.create({ data: { tenantId: K.TT, systemId: s, employeeId: e, unitId: K.u1, fromDate: dd(from), toDate: null } });
+    // ORACLE-EDIT (HR-SCREENFIX-1223): the filing screen takes only periods within 12 months (B24) — was 2031-05 / 2031-02
+    const nearP = (n: number) => { const d = new Date(Date.now() + 7 * 3_600_000); const t = d.getUTCFullYear() * 12 + d.getUTCMonth() + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; };
+    const [P_CLOSED, P_OPEN] = [nearP(2), nearP(5)];
     const file = (w: Any, e: string): Promise<Any> => {
       const f = new FormData();
-      for (const [k, v] of Object.entries({ employeeId: e, periodKey: "2031-05", kind: "OT", hours: "1", note: "qc" })) f.set(k, v);
+      for (const [k, v] of Object.entries({ employeeId: e, periodKey: P_OPEN, kind: "OT", hours: "1", note: "qc" })) f.set(k, v);
       return inS(w.cookie, `/app/sys/${s}/hr/payroll`, () => ACT.requestAdjustmentAction(s, { status: "idle" }, f)).catch((x: unknown) => ({ __throw: errText(x) }));
     };
-    const nOf = async (e: string, pk = "2031-05") => Number((await rows(`SELECT count(*)::int AS n FROM "HrPayAdjustment" WHERE "employeeId" = $1 AND "periodKey" = $2`, e, pk))[0]?.n ?? -1);
+    const nOf = async (e: string, pk = P_OPEN) => Number((await rows(`SELECT count(*)::int AS n FROM "HrPayAdjustment" WHERE "employeeId" = $1 AND "periodKey" = $2`, e, pk))[0]?.n ?? -1);
     const [rB, rD, rN] = [await file(K.U.lim, eB), await file(K.U.lim, eD), await file(K.U.lim, eN)];
     const msgN = String(rN?.message ?? "");
     ck("V7.1", { success: rB?.status === "ok" && !/\d/.test(String(rB?.message ?? "∅")) && canon(rB) === canon(rD), noProfile: !!rN && rN.status !== "ok" && isThai(msgN) && !/\d/.test(msgN) && msgN !== rB?.message, nothing: (await nOf(eN)) === 0 }, "neutral ok ×2 · fixed refusal", short({ rB, rD, rN }, 300));
     {
-      const feb = await K.create(s, "2031-02");
-      const fa = feb?.id ? await K.approve(s, feb.id) : feb;
-      const fileP = (w: Any, e: string): Promise<Any> => { const f = new FormData(); for (const [k, v] of Object.entries({ employeeId: e, periodKey: "2031-02", kind: "OT", hours: "1", note: "qc" })) f.set(k, v); return inS(w.cookie, `/app/sys/${s}/hr/payroll`, () => ACT.requestAdjustmentAction(s, { status: "idle" }, f)).catch((x: unknown) => ({ __throw: errText(x) })); };
-      const n0 = await nOf(eB, "2031-02");
+      // ORACLE-EDIT (HR-SCREENFIX-1223): the engine fixtures only cover 2031, so the approved run of the near period is a bare row (the check is about the refusal text, not the run)
+      const fa = await P.hrPayrollRun.create({ data: { tenantId: K.TT, systemId: s, periodKey: P_CLOSED, payDate: new Date(`${P_CLOSED}-28T00:00:00Z`), status: "APPROVED", engineVersion: 2 } }).then(() => ({ ok: true }));
+      const fileP = (w: Any, e: string): Promise<Any> => { const f = new FormData(); for (const [k, v] of Object.entries({ employeeId: e, periodKey: P_CLOSED, kind: "OT", hours: "1", note: "qc" })) f.set(k, v); return inS(w.cookie, `/app/sys/${s}/hr/payroll`, () => ACT.requestAdjustmentAction(s, { status: "idle" }, f)).catch((x: unknown) => ({ __throw: errText(x) })); };
+      const n0 = await nOf(eB, P_CLOSED);
       const [l, a] = [await fileP(K.U.lim, eB), await fileP(K.U.all, eB)];
-      ck("V7.4", { setup: fa?.ok === true, same: canon(l) === canon(a), refused: l?.status !== "ok", nothing: (await nOf(eB, "2031-02")) === n0 }, "pass-through", short({ l, a }, 200));
+      ck("V7.4", { setup: fa?.ok === true, same: canon(l) === canon(a), refused: l?.status !== "ok", nothing: (await nOf(eB, P_CLOSED)) === n0 }, "pass-through", short({ l, a }, 200));
     }
     const rA = await file(K.U.lim, eA); // in-scope row (OT 1 h of 30,000 ฿ = 187.50 ฿) — positive control of the page matcher
     const mine = ((await safe(() => PAY.listAdjustments(K.c(s), undefined, 200, { unitIds: [K.u1] }))) ?? []) as Any[];

@@ -229,7 +229,7 @@ const CHECKS: readonly Def[] = [
   D("S10.7", "R12.3", "CRITICAL", "RED", "[action] 🔴 M-2: payroll viewer [u1] createPayrollRunAction / approvePayrollRunAction / markPaidAction / reverseRunAction ⇒ \"" + T_RUN_ALL + "\" (no leak) · nothing written (0 runs · status unchanged)"),
   D("S10.7c", "R12.3", "MAJOR", "GREEN", "[action] [control] all-branch payroll viewer [\"*\"]: createPayrollRunAction ⇒ ok (1 DRAFT) · approvePayrollRunAction(expect) ⇒ APPROVED · markPaidAction ⇒ PAID"),
   D("S10.8", "R12.4", "CRITICAL", "RED", "[action] 🔴 m-2: owner sets employmentStatus ENDED in the profile form ⇒ active=false · clockAction ⇒ refused (Thai) no row · verifyPin ⇒ wrong-PIN text · requestLeave ⇒ Thai refusal, 0 leaves · next run excludes the employee"),
-  D("S10.8c", "R12.4", "MAJOR", "GREEN", "[action] [control] PROBATION / ACTIVE set in the profile form leave active=true"),
+  D("S10.8c", "R12.4", "MAJOR", "GREEN", "[action] [control] PROBATION set in the profile form leaves active=true · ACTIVE of a probationer refused, active stays true (ORACLE-EDIT (HR-SCREENFIX-1223))"),
   D("S10.9", "R12.4", "MAJOR", "RED", "[action] m-2: restoreEmployeeAction on an employee whose status is ENDED (set via the form) ⇒ stays inactive · after the owner sets status ACTIVE in the form, restore ⇒ active"),
   D("Z1", "-", "CRITICAL", "GREEN", "residue: tenants qc-hr-h1.1-* gone · no row of ours in HR/payroll/borrowing/audit/outbox · users/sessions gone · no rate rows"),
 ];
@@ -1160,7 +1160,7 @@ async function runDb(): Promise<void> {
 
   // ═══ S5 writes ═══
   console.log("── [S5] writes carry unitId ──");
-  const nameOf = async (id: string) => ((await P.hrEmployee.findUnique({ where: { id }, select: { name: true, active: true } })) as Any) ?? {};
+  const nameOf = async (id: string) => ((await P.hrEmployee.findUnique({ where: { id }, select: { name: true, active: true, employmentStatus: true } })) as Any) ?? {};
   const save = (w: Who, emp: string, extra: Record<string, string>) => inAct(w, pathA, () => act.saveEmployeeProfileAction(sA.id, emp, { status: "idle" }, fd(extra)));
   {
     const o = await save(U.mgrU1, E.e1, { name: `พนง-เหนือ-แก้ ${stamp}` });
@@ -1412,7 +1412,7 @@ async function runS10(fx: Any): Promise<void> {
     payU1: await mkUser(T, "s10payu1", `QC เงินเดือนสาขาเหนือเต็ม ${stamp}`, "STAFF", [u1], FULL_PAY),
     payAll: await mkUser(T, "s10payall", `QC เงินเดือนทุกสาขาเต็ม ${stamp}`, "STAFF", ["*"], FULL_PAY),
   };
-  const nameOf = async (id: string) => ((await P.hrEmployee.findUnique({ where: { id }, select: { name: true, active: true } })) as Any) ?? {};
+  const nameOf = async (id: string) => ((await P.hrEmployee.findUnique({ where: { id }, select: { name: true, active: true, employmentStatus: true } })) as Any) ?? {};
   const save = (w: Who, systemId: string, emp: string, extra: Record<string, string>) =>
     inAct(w, `/app/sys/${systemId}/hr/employees`, () => act.saveEmployeeProfileAction(systemId, emp, { status: "idle" }, fd(extra)));
 
@@ -1597,7 +1597,8 @@ async function runS10(fx: Any): Promise<void> {
     const a2 = (await nameOf(z2)).active;
     const o3 = await save(U.owner, sP.id, z2, { name: `พนง-ทดลองในฟอร์ม ${stamp}`, employmentStatus: "ACTIVE" });
     const a3 = (await nameOf(z2)).active;
-    chk("S10.8c", okOut(o2) && okOut(o3) && a2 === true && a3 === true, "active stays true ×2", `probation=${okOut(o2) ? "ok" : short(o2.text, 30)}/${a2} active=${okOut(o3) ? "ok" : short(o3.text, 30)}/${a3}`);
+    // ORACLE-EDIT (HR-SCREENFIX-1223): probation → permanent is the pass-probation button only (B15) — the form refuses it, the person stays active and on probation
+    chk("S10.8c", okOut(o2) && !okOut(o3) && (await nameOf(z2)).employmentStatus === "PROBATION" && a2 === true && a3 === true, "PROBATION saved · ACTIVE refused · active stays true ×2", `probation=${okOut(o2) ? "ok" : short(o2.text, 30)}/${a2} active=${okOut(o3) ? "ok" : short(o3.text, 30)}/${a3}`);
   }
   {
     const z3 = await mkEmp(T, sP.id, `พนง-กลับมาไม่ได้ ${stamp}`, { unitId: u1 });
@@ -1606,7 +1607,7 @@ async function runS10(fx: Any): Promise<void> {
     const r1 = await inAct(U.owner, pathP, () => act.restoreEmployeeAction(fd({ systemId: sP.id, employeeId: z3 })));
     const afterRestore = (await nameOf(z3)).active;
     await save(U.owner, sP.id, z3, { name: `พนง-กลับมาไม่ได้ ${stamp}`, employmentStatus: "ACTIVE" });
-    await inAct(U.owner, pathP, () => act.restoreEmployeeAction(fd({ systemId: sP.id, employeeId: z3 })));
+    await inAct(U.owner, pathP, () => act.restoreEmployeeAction(fd({ systemId: sP.id, employeeId: z3, oldEndDate: "keep" }))); /* ORACLE-EDIT (HR-SCREENFIX-1223): the screen now asks about the old end date (B5) */
     const finalActive = (await nameOf(z3)).active;
     if (r1.text) refusals["S10.9"] = r1.text;
     chk("S10.9", ended && afterRestore === false && finalActive === true, "inactive after ENDED · restore refused · after ACTIVE restore ok", `endedInactive=${ended} afterRestore=${afterRestore} (${short(r1.text, 40) || "no text"}) afterStatusActive+restore=${finalActive}`);

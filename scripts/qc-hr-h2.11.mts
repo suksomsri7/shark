@@ -528,7 +528,7 @@ async function runDb(): Promise<void> {
   // ── S3 DTO ──
   const all = Object.entries(lists).flatMap(([n, v]) => ((v?.items ?? []) as Any[]).map((i) => ({ n, i })));
   {
-    const badKeys = all.filter(({ i }) => srt(Object.keys(i ?? {})) !== ITEM_KEYS).map(({ n, i }) => `${n}:${labelOf.get(i?.id)}`);
+    const badKeys = all.filter(({ i }) => srt(Object.keys(i ?? {}).filter((k) => !(k === "only" && i.type === "ADJUSTMENT" && ["APPROVED", "REJECTED"].includes(i.only)))) !== ITEM_KEYS) /* ORACLE-EDIT (HR-SCREENFIX-1223): a viewer with one of the two pay-item keys gets `only` = the button they may press (B14) */.map(({ n, i }) => `${n}:${labelOf.get(i?.id)}`);
     const badVocab = all.filter(({ i }) => !["LEAVE", "OT", "SWAP", "CORRECTION", "ADJUSTMENT", "CERT"].includes(i?.type) /* ORACLE-EDIT (H3.8): + CERT */ || ![null, "CHAIN", "FILED_BY_YOU", "NO_RIGHT"].includes(i?.blocker) || (i?.canDecide === true) !== (i?.blocker === null));
     chk("S3.1", all.length > 0 && badKeys.length === 0 && badVocab.length === 0, ITEM_KEYS, all.length ? `bad=${badKeys.slice(0, 6).join(",") || "-"} vocab=${badVocab.length}` : "no items");
   }

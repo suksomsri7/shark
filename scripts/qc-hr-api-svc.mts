@@ -4,7 +4,7 @@
 // รัน: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 SHARK_AI_MOCK=1 pnpm exec tsx scripts/qc-hr-api-svc.mts  (--list · --only=<คำในรหัสข้อ>)
 // ข้อมูล: ร้านชั่วคราวของตัวเอง (qc-hr-api-svc-*) สร้างด้วย service จริง แล้วกวาดทิ้ง — ไม่แตะร้าน seed (qc-hr-v2)
 import { type Any, type Def, type Who, cleanupFx, errText, makeFixtures, makeRegistry, qc4Env, rd, residueOf, vOf } from "./qc-hr-lib.mjs";
-import { auditIds, buildWorld, diffState, fd, grant, nextScope, round2, ROUND2, settle, stateOf, tenantDigest, type World } from "./qc-hr-api-svc-lib.mjs";
+import { auditIds, CLOSED_P, OPEN_P, buildWorld, diffState, fd, grant, nextScope, round2, ROUND2, settle, stateOf, tenantDigest, type World } from "./qc-hr-api-svc-lib.mjs";
 
 const SUITE = "qc-hr-api-svc";
 const H = "src/lib/modules/hr/";
@@ -18,7 +18,7 @@ type Case = {
   /** ผู้ดูผูกกับพนักงานเป้าหมาย */ self?: boolean; x?: Any;
   /** คีย์ของผู้ใช้ staff/staffA/staffBlind เฉพาะกรณีนี้ */ keys?: string[];
   /** บริการลงประวัติคำปฏิเสธ (เหมือน action) — เทียบเท่ากันสองฝั่ง แต่ไม่ใช่ "ไม่เขียนอะไร" */ audits?: boolean;
-  /** ตัวห่อเข้มกว่าหน้าจอโดยมติผู้คุม: action เขียน แต่ตัวห่อต้องปฏิเสธและไม่เขียนอะไร */ drift?: boolean;
+  /** (ORACLE-EDIT HR-SCREENFIX-1223: ไม่มีกรณีใดใช้แล้ว — หน้าจอใช้ด่านสาขาประจำเดียวกัน B13) ตัวห่อเข้มกว่าหน้าจอโดยมติผู้คุม: action เขียน แต่ตัวห่อต้องปฏิเสธและไม่เขียนอะไร */ drift?: boolean;
 };
 type Call = { ctx: { tenantId: string; systemId: string }; e: string; h: Any; n: number; x: Any; who: Who };
 type Op = {
@@ -164,9 +164,9 @@ const OPS: Op[] = [
       c("owner", "A", "ok", { id: "otHours", x: { kind: "OT", hours: 2 } }), c("mgrAll", "A", "ok", { id: "otHours", x: { kind: "OT", hours: 2 } }), c("mgrAll", "A", "NOT_AVAILABLE", { id: "otOffGrid", x: { kind: "OT", hours: 0.1 } }),
       c("owner", "L", "PAY_NO_RATE", { id: "otNoRate", x: { kind: "OT", hours: 2 } }), c("mgrAll", "L", "NOT_AVAILABLE", { id: "otNoRate", x: { kind: "OT", hours: 2 } }), c("mgrAPay", "L", "PAY_NO_RATE_MASKED", { id: "otNoRate", x: { kind: "OT", hours: 2 } }),
       c("owner", "A", "PERIOD_CLOSED", { id: "closed", x: { closed: true } }), c("mgrAll", "A", "NOT_AVAILABLE", { id: "closed", x: { closed: true } }), c("owner", "A", "AMOUNT_REQUIRED", { id: "zero", x: { amount: 0 } }), c("owner", "X", "NOT_FOUND"), c("owner", "XS", "NOT_FOUND")],
-    act: (k) => M.pact.requestAdjustmentAction(k.ctx.systemId, { status: "idle" }, fd({ employeeId: k.e, periodKey: k.x?.closed ? "2029-01" : "2030-02", kind: k.x?.kind ?? "BONUS", hours: k.x?.hours ? String(k.x.hours) : "", amountBaht: k.x?.hours ? "" : String(k.x?.amount ?? `1,${String(k.n).padStart(3, "0")}.25`), note: " โบนัส " })),
+    act: (k) => M.pact.requestAdjustmentAction(k.ctx.systemId, { status: "idle" }, fd({ employeeId: k.e, periodKey: k.x?.closed ? CLOSED_P : OPEN_P, kind: k.x?.kind ?? "BONUS", hours: k.x?.hours ? String(k.x.hours) : "", amountBaht: k.x?.hours ? "" : String(k.x?.amount ?? `1,${String(k.n).padStart(3, "0")}.25`), note: " โบนัส " })),
     wrap: async (k, v) => {
-      const r = await M.pg.requestPayAdjustmentAs(k.ctx, v, { employeeId: k.e, periodKey: k.x?.closed ? "2029-01" : "2030-02", kind: k.x?.kind ?? "BONUS", ...(k.x?.hours ? { hours: k.x.hours } : { amountSatang: k.x?.amount ?? 100_025 + k.n * 100 }), note: " โบนัส " });
+      const r = await M.pg.requestPayAdjustmentAs(k.ctx, v, { employeeId: k.e, periodKey: k.x?.closed ? CLOSED_P : OPEN_P, kind: k.x?.kind ?? "BONUS", ...(k.x?.hours ? { hours: k.x.hours } : { amountSatang: k.x?.amount ?? 100_025 + k.n * 100 }), note: " โบนัส " });
       return r.code === "NOT_AVAILABLE" && k.x?.kind && k.who === W.who.mgrAPay ? { ...r, code: "PAY_NO_RATE_MASKED" } : r; // นอกขอบเขตค่าจ้าง: รหัสกลางเดียวกัน (ป้ายของข้อสอบแยกกรณีเท่านั้น)
     },
     // ข้อความถึงผู้ยื่นต้องเท่ากับหน้าจอทุกไบต์ (ไม่บอกยอดที่คิดจากค่าจ้าง) · amountSatang เฉพาะผู้ดูยอด
@@ -176,7 +176,7 @@ const OPS: Op[] = [
     id: "decideAdjustment", file: "payroll-actions.ts", action: "decideAdjustmentAction", keys: ["hr.payadjust.approve", PAY],
     cases: [...PAY_ROW(), c("staff", "A", "FORBIDDEN", { id: "rejectWithApproveKey", x: { status: "REJECTED" } }), c("staff", "A", "ok", { id: "rejectKey", x: { status: "REJECTED" }, keys: ["hr.payadjust.reject", PAY] }), c("staff", "A", "FORBIDDEN", { id: "approveWithRejectKey", keys: ["hr.payadjust.reject", PAY] }),
       c("mgrAllPay", "A", "SELF_DECISION", { id: "ownFiling", x: { by: "mgrAllPay" } }), c("mgrAllPay", "A", "ok", { id: "selfRejectBonus", self: true, x: { status: "REJECTED" } }), c("mgrAllPay", "A", "SELF_DECISION", { id: "selfRejectDeduction", self: true, x: { status: "REJECTED", kind: "DEDUCTION" } }),
-      c("owner", "A", "ALREADY_DECIDED", { id: "decided", x: { pre: "APPROVED" } }), c("owner", "A", "ok", { id: "closedPeriodMoves", x: { periodKey: "2029-01" } })],
+      c("owner", "A", "ALREADY_DECIDED", { id: "decided", x: { pre: "APPROVED" } }), c("owner", "A", "ok", { id: "closedPeriodMoves", x: { periodKey: CLOSED_P } })],
     setup: async (k) => ({ id: await adj(k, { ...(k.x?.kind ? { kind: k.x.kind } : {}), ...(k.x?.pre ? { status: k.x.pre } : {}), ...(k.x?.periodKey ? { periodKey: k.x.periodKey } : {}), ...(k.x?.by ? { requestedById: W.who[k.x.by]!.id } : {}) }) }),
     act: (k) => M.pact.decideAdjustmentAction(fd({ systemId: k.ctx.systemId, id: k.h.id, status: k.x?.status ?? "APPROVED" })),
     wrap: (k, v) => M.pg.decidePayAdjustmentAs(k.ctx, v, { adjustmentId: k.h.id, status: k.x?.status ?? "APPROVED" }),
@@ -191,7 +191,7 @@ const OPS: Op[] = [
   },
   {
     id: "moveStranded", file: "payroll-actions.ts", action: "moveStrandedAdjustmentAction", keys: ["hr.payadjust.approve", PAY], cases: [...PAY_ROW(), c("owner", "A", "NOT_STRANDED", { id: "notStranded", x: { periodKey: "2030-03" } })],
-    setup: async (k) => ({ id: await adj(k, { status: "APPROVED", periodKey: k.x?.periodKey ?? "2029-01" }) }),
+    setup: async (k) => ({ id: await adj(k, { status: "APPROVED", periodKey: k.x?.periodKey ?? CLOSED_P }) }),
     act: (k) => M.pact.moveStrandedAdjustmentAction(fd({ systemId: k.ctx.systemId, id: k.h.id })),
     wrap: (k, v) => M.pg.moveStrandedPayAdjustmentAs(k.ctx, v, { adjustmentId: k.h.id }),
     same: (a, w) => a?.ok === w.ok,
@@ -252,8 +252,8 @@ for (const [id, action, keys, setup, form, wrap] of [
     id, file: "lifecycle-actions.ts", action, keys, setup, wrap,
     act: (k) => M.lact[action](fd({ systemId: k.ctx.systemId, employeeId: k.e, ...form(k) })),
     // คีย์: สิ้นสุดการจ้าง = canOffboard (MANAGER ผ่านด้วยบทบาท) · อื่น ๆ = OWNER หรือคีย์ที่ให้ชัด
-    cases: [c("owner", "B", "ok"), c("mgrAll", "N", off ? "ok" : "FORBIDDEN"), c("staff", "B", "ok"), c("staffA", "A", "ok"), c("staffA", "L", "OTHER_BRANCH", { drift: true }), c("staffA", "B", "OTHER_BRANCH"), c("staffA", "N", "BRANCH_UNASSIGNED"), c("staffNo", "A", "FORBIDDEN"),
-      c("staff", "A", "SELF", { id: "self", self: true }), c("owner", "X", "NOT_FOUND"), c("owner", "XS", "NOT_FOUND"), ...(off ? [c("mgrA", "L", "OTHER_BRANCH", { drift: true }), c("owner", "A", "END_FUTURE", { id: "future", x: "2099-01-01" })] : [])],
+    cases: [c("owner", "B", "ok"), c("mgrAll", "N", off ? "ok" : "FORBIDDEN"), c("staff", "B", "ok"), c("staffA", "A", "ok"), c("staffA", "L", "OTHER_BRANCH"), c("staffA", "B", "OTHER_BRANCH"), c("staffA", "N", "BRANCH_UNASSIGNED"), c("staffNo", "A", "FORBIDDEN"),
+      c("staff", "A", "SELF", { id: "self", self: true }), c("owner", "X", "NOT_FOUND"), c("owner", "XS", "NOT_FOUND"), ...(off ? [c("mgrA", "L", "OTHER_BRANCH"), c("owner", "A", "END_FUTURE", { id: "future", x: "2099-01-01" })] : [])],
   });
 }
 const isForeign = (k: Call) => k.ctx.systemId === W.foreignSys || k.e === W.foreignEmp;
@@ -328,7 +328,7 @@ try {
   for (const s of ["A", "W"] as const) {
     const x = { tenantId: W.T, systemId: W.sys[s] };
     for (const e of [W.emp.A[s], W.emp.B[s]]) await M.pay.setSalaryProfile(x, { employeeId: e, baseSalarySatang: 2_000_000, ssoEligible: true });
-    await P.hrPayrollRun.create({ data: { ...x, periodKey: "2029-01", payDate: new Date("2029-01-31T00:00:00Z"), status: "DRAFT", totalGrossSatang: 0, totalSsoEmployeeSatang: 0, totalSsoEmployerSatang: 0, totalWhtSatang: 0, totalNetSatang: 0 } }); // งวดที่ "มีรอบแล้ว"
+    await P.hrPayrollRun.create({ data: { ...x, periodKey: CLOSED_P, payDate: new Date(`${CLOSED_P}-28T00:00:00Z`), status: "DRAFT", totalGrossSatang: 0, totalSsoEmployeeSatang: 0, totalSsoEmployerSatang: 0, totalWhtSatang: 0, totalNetSatang: 0 } }); // งวดที่ "มีรอบแล้ว"
   }
   {
     const fctx = { tenantId: W.T2, systemId: W.foreignSys };
@@ -435,7 +435,8 @@ async function extras(): Promise<void> {
     const mk = async () => (await P.hrPayAdjustment.create({ data: { ...ctxW, employeeId: e, periodKey: "2030-05", kind: "BONUS", amountSatang: 100, requestedById: W.who.filer!.id } })).id;
     const old = await M.pay.decideAdjustmentAs(ctxW, vOf(s), await mk(), "REJECTED");
     const now = await M.pg.decidePayAdjustmentAs(ctxW, vOf(s), { adjustmentId: await mk(), status: "REJECTED" });
-    return [old.ok === true && now.code === "FORBIDDEN", `inbox=${JSON.stringify(old)} wrapper=${now.code}`];
+    // ORACLE-EDIT (HR-SCREENFIX-1223): the inbox now asks for the reject key too (B14) — both doors refuse
+    return [old.ok === false && now.code === "FORBIDDEN", `inbox=${JSON.stringify(old)} wrapper=${now.code}`];
   });
   await guard("X.screenSsoTaxId", async () => {
     const read = async () => { const r = await P.hrSalaryProfile.findFirst({ where: { employeeId: e } }); return `${r.ssoEligible}/${r.taxId}`; };

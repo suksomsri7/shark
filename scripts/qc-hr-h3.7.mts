@@ -1167,6 +1167,9 @@ async function runDb(): Promise<void> {
       const branchRef = await g(1, "2031-10", brl.id);
       // leaver: c1 of example C ended 2031-09-15 ⇒ 2031-10 is after the end period
       await setV2(HS.hC!);
+      // ORACLE-EDIT (HR-SCREENFIX-1223): c1's deduction comes from a stock charge — payroll refuses to give stock money back (B2) · then as an ordinary deduction the end-period rule is checked as before
+      const leaverStock = await g(1, "2031-10", own1.id, `${R.C}_c1Dmg`, "hC");
+      await P.hrPayAdjustment.update({ where: { id: `${R.C}_c1Dmg` }, data: { sourceType: "MANUAL", sourceRef: null } });
       const leaver = await g(1, "2031-10", own1.id, `${R.C}_c1Dmg`, "hC");
       const leaverOffer = await PAY.giveBackPeriodOf(c1("hC"), `${R.C}_c1Dmg`);
       await setV2(HS.hB!);
@@ -1192,7 +1195,7 @@ async function runDb(): Promise<void> {
         offered: offered === "2031-10", past: isP(past), covered: isP(covered), over: over?.ok === false && over?.code === "AMOUNT", ok: ok1?.ok === true && ok2?.ok === true,
         over2: over2?.ok === false && over2?.code === "AMOUNT", rows: made.length === 2 && made.every((x: Any) => x.k === "REFUND" && x.s === "PENDING") && Number(made[0]?.a) === 62_223 && Number(made[1]?.a) === 150_000,
         foreign: foreign?.ok === false && foreign?.code === "NO" && !/\d/.test(String(foreign?.reason)), branchUnitless: branchRef?.ok === false && branchRef?.code === "NO",
-        leaver: isP(leaver) && leaverOffer === null, reversedRun: reversed?.ok === false && reversed?.code === "NO", // ORACLE-EDIT (H3.4-YTD · controller ruling) part B3 — review r3 NOTE-4: refused for the right reason
+        leaver: leaverStock?.code === "STOCK_CHARGE" && isP(leaver) && leaverOffer === null, reversedRun: reversed?.ok === false && reversed?.code === "NO", // ORACLE-EDIT (H3.4-YTD · controller ruling) part B3 — review r3 NOTE-4: refused for the right reason
         ctrlOk: ctrlOffer === "2031-10" && ctrl?.ok === true, gapRefused: isP(gap), gapOffered: gapOffer === "2031-12", ownBranch: ownBranch?.ok === true, // ORACLE-EDIT (H3.4-YTD · controller ruling) part B1/B2
       }, "give back", short({ offered, past, covered, over, ok1, over2, ok2, foreign, branchRef, leaver, leaverOffer, reversed, made, ctrlOffer, ctrl, gap, gapOffer, ownBranch }, 600)); // ORACLE-EDIT (H3.4-YTD · controller ruling)
     }
