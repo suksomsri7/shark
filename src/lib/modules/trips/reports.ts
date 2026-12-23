@@ -220,7 +220,7 @@ type Filters = { from: string | null; to: string | null; basis: ReportBasis; pro
 const opt = (v: unknown) => v === undefined || v === null || v === "";
 const inSet = <T extends string>(set: readonly T[], v: unknown): v is T => typeof v === "string" && (set as readonly string[]).includes(v);
 /** ตัวกรองที่ตรวจได้โดยไม่อ่านฐาน — ผิด ⇒ ผลผิดพร้อม field (หน้าใช้ทิ้งช่องนั้น · §5.7) */
-function filtersOf(d: Record<string, unknown>): Filters | Fail {
+export function filtersOf(d: Record<string, unknown>): Filters | Fail {
   if ((!opt(d.from) && typeof d.from !== "string") || (!opt(d.to) && typeof d.to !== "string")) return fail("INVALID_INPUT", "range");
   if (!opt(d.basis) && !inSet(REPORT_BASES, d.basis)) return fail("INVALID_INPUT", "basis");
   if (!opt(d.productId) && !ID.safeParse(d.productId).success) return fail("INVALID_INPUT", "product");
@@ -245,7 +245,7 @@ type DepDb = { id: string; productId: string; optionId: string | null; localDate
 type CostRead = { id: string; departureId: string; kind: string; amountSatang: number; note: string | null; createdAt: Date; updatedAt: Date };
 type ProductInfo = { id: string; titleTh: string; titleEn: string | null; sourceKind: string };
 type DepCalc = { dep: DepDb; product: ProductInfo | null; money: DepartureMoneyVM; perBooking: { b: BookingReadRow; m: BookingMoney; commissionVatCounted: boolean }[] };
-type Built = {
+export type Built = {
   tz: string;
   today: string;
   now: Date;
@@ -261,7 +261,7 @@ type Built = {
 };
 type Enter = { g: TripsUnitGate; costView: boolean };
 
-async function enter(ctx: TripsScreenCtx, unitId: string): Promise<Enter | Fail> {
+export async function enter(ctx: TripsScreenCtx, unitId: string): Promise<Enter | Fail> {
   const g = await tripsUnitGate(ctx, { unitId });
   if (isFail(g)) return g;
   if (!NEEDS.every((k) => g.can(k))) return fail("FORBIDDEN");
@@ -283,7 +283,7 @@ async function basicsOf(g: TripsUnitGate, now: Date): Promise<Basics> {
 }
 
 /** pre = ของที่ผู้เรียกอ่านไว้แล้ว (ทางส่งออก: เขตเวลาอ่านครั้งเดียว · J3) */
-async function build(e: Enter, f: Filters, opts: Opts | undefined, pre?: Basics): Promise<Built | Fail> {
+export async function build(e: Enter, f: Filters, opts: Opts | undefined, pre?: Basics): Promise<Built | Fail> {
   const { g, costView } = e;
   const now = nowOf(opts);
   const capDep = capOf(opts?.caps?.departures, REPORT_DEPARTURE_CAP);
@@ -403,7 +403,7 @@ function totalsOf(b: Built): ReportTotals {
     departuresWithoutCosts: full && b.costView ? costWaitOf(b.calcs) : null,
   };
 }
-function warningsOf(b: Built): TripReportVM["warnings"] {
+export function warningsOf(b: Built): TripReportVM["warnings"] {
   const has = new Map<MoneyWarningCode, number | null>();
   for (const c of b.calcs)
     for (const w of c.money.warnings) {

@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>05c · รายงานเอเจนซี่ของร้าน</title>
+<style>
+/* 04b · ลิงก์ขายของเอเจนซี่ (ฉากหลัก) — A1.8 รอบ b · ภาพร่างนิ่ง · CSS ฐานเดียวกับ 06b (โทเคนสีชุด design-trips · ไม่เพิ่มสี) · ฟอนต์ IBM Plex Sans Thai ในเครื่อง */
+/* 06b · หน้าจองและช่องทาง (W3.2 รอบ b) — เลียนแบบเปลือกจอจริงใต้ trips/layout.tsx (ภาพจริง hunter-t1.9b) · โทเคนสีชุดเดิมของ design-trips (_base.part) ไม่เพิ่มสี
+   ฟอนต์ = IBM Plex Sans Thai (ตัวเดียวกับแอป · ติดตั้งในเครื่อง ไม่โหลดจากเน็ต) */
+:root{
+  --ink:#0a0a0a; --ink2:#404040; --mut:#737373; --mut2:#a3a3a3;
+  --line:#e5e5e5; --line2:#d4d4d4; --sf:#fff; --sf2:#fafafa; --stage:#f4f5f7;
+  --acc:#1d4ed8; --acc-bg:#e9eefc; --dg:#b91c1c;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+body{font-family:'IBM Plex Sans Thai','Noto Sans Thai',system-ui,sans-serif;color:var(--ink);background:var(--stage);font-size:14px;line-height:1.5}
+code,.mono{font-family:ui-monospace,'DejaVu Sans Mono',Menlo,monospace}
+.cap{max-width:1440px;margin:0 auto;padding:18px 24px 10px;font-size:12.5px;font-weight:700;color:var(--ink2);line-height:1.6}
+.cap span{font-weight:400;color:var(--mut)}
+.tid{font:500 10.5px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;color:var(--acc);background:var(--acc-bg);border-radius:4px;padding:1px 5px;white-space:nowrap;vertical-align:middle}
+.sp{flex:1}
+.mut{color:var(--mut)}.ink2{color:var(--ink2)}.dg{color:var(--dg)}
+small{font-size:12.5px}
+
+/* ── เปลือกแอป ── */
+.app{max-width:1440px;margin:0 auto 28px;background:var(--sf);border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.topbar{height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line)}
+.topbar .lg{width:32px;height:32px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700}
+.topbar b{font-size:14.5px}
+.topbar .rep{border:1px solid var(--ink);border-radius:999px;padding:6px 14px;font-size:13px}
+.topbar .av{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#fff 0 30%,var(--acc) 31% 60%,var(--acc-bg) 61%)}
+.topbar .hb{display:none;font-size:22px;line-height:1;width:28px}
+.body{display:flex}
+.side{width:288px;flex:none;border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:6px;min-height:100%}
+.side .biz{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px}
+.side .biz i{width:34px;height:34px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700}
+.side .biz small{display:block;color:var(--mut);font-size:11px}
+.side .it{padding:9px 10px;border-radius:8px;color:var(--ink2)}
+.side .it.on{border:1px solid var(--line);color:var(--acc);font-weight:700}
+.side .grp{font-size:12px;color:var(--mut);margin-top:10px}
+.main{flex:1;min-width:0;padding:0 24px 32px}
+.unav{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:64px;border-bottom:1px solid var(--line);padding:8px 0}
+.unav .u{display:flex;align-items:center;gap:8px;font-weight:700;margin-right:10px}
+.unav .u i{width:32px;height:32px;border-radius:8px;background:var(--ink);color:#fff;display:grid;place-items:center;font-style:normal;font-size:13px}
+.unav a{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:8px;color:var(--ink2);white-space:nowrap;text-decoration:none}
+.unav a.on{background:var(--sf2);font-weight:700;color:var(--ink);border:1px solid var(--line)}
+.soon{border:1px dashed var(--line2);border-radius:6px;padding:0 6px;color:var(--mut);font-size:12.5px}
+
+/* ── หัวหน้า ── */
+.ph{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:22px 0 18px}
+.ph h1{font-size:22px;line-height:1.3}
+.ph p{color:var(--mut);font-size:13.5px}
+
+/* ── การ์ด/ปุ่ม (ตาม CARD/BTN ของ ProductsScreenParts) ── */
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.full{grid-column:1/-1}
+.card{display:flex;flex-direction:column;gap:12px;min-width:0;border:1px solid var(--line);border-radius:16px;background:var(--sf);padding:20px}
+.ch{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ch h2{font-size:16px;line-height:1.35}
+.sub{color:var(--mut);font-size:13.5px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--sf);font-size:13.5px;color:var(--ink);white-space:nowrap}
+.btn.sm{min-height:36px;padding:0 10px;font-size:13px}
+.btn.pri{background:var(--ink);color:var(--sf);border-color:var(--ink);font-weight:700;padding:0 16px}
+.btn.dgr{color:var(--dg)}
+.btn.off{color:var(--mut2);background:var(--sf2)}
+.lnk{color:var(--ink2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
+.lnk.acc{color:var(--acc);text-decoration-color:currentColor}
+.inp{min-height:44px;border:1px solid var(--line2);border-radius:8px;padding:0 12px;display:flex;align-items:center;font-size:14px;background:var(--sf);min-width:0}
+.inp.err{border-color:var(--dg);box-shadow:inset 0 0 0 1px var(--dg)}
+.inp .ph2{color:var(--mut2)}
+.sel{min-height:44px;border:1px solid var(--line2);border-radius:8px;padding:0 12px;display:flex;align-items:center;gap:8px;font-size:14px;background:var(--sf);min-width:0}
+.sel::after{content:"▾";margin-left:auto;color:var(--mut)}
+.lbl{font-size:12.5px;color:var(--ink2);font-weight:600;margin-bottom:4px;display:block}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;background:var(--sf2);flex-wrap:wrap}
+.seg span{padding:7px 14px;border-radius:8px;font-size:13.5px;color:var(--ink2);white-space:nowrap}
+.seg span.on{background:var(--sf);color:var(--ink);font-weight:700;box-shadow:0 0 0 1px var(--line2)}
+.note{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);background:var(--sf2);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--ink2)}
+.note.acc{border-color:var(--acc-bg);background:var(--acc-bg);color:var(--ink)}
+.note.dg{border-color:var(--dg);background:var(--sf);color:var(--ink)}
+.note .ic{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;display:grid;place-items:center;font-size:11px;font-weight:700;margin-top:1px}
+.note.dg .ic{color:var(--dg)}.note.acc .ic{color:var(--acc)}
+.note b{display:block}
+.errl{color:var(--dg);font-size:13px;display:flex;gap:6px;align-items:flex-start}
+.errl::before{content:"!";flex:none;width:16px;height:16px;border-radius:50%;background:var(--dg);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;margin-top:2px}
+.okl{font-size:13px;color:var(--ink2)}
+
+/* ── การ์ด 1 ลิงก์ ── */
+.lk{display:flex;gap:16px;min-width:0}
+.qr{flex:none;width:148px;height:148px;border:1px solid var(--line);border-radius:12px;padding:8px;background:var(--sf);display:grid;place-items:center}
+.qr i{display:block;width:130px;height:130px;position:relative;
+  background:
+   linear-gradient(var(--sf),var(--sf)) 0 0/0 0 no-repeat,
+   repeating-conic-gradient(var(--ink) 0 25%,var(--sf) 0 50%) 0 0/13px 13px}
+.qr i::before,.qr i::after,.qr b{content:"";position:absolute;width:38px;height:38px;border:7px solid var(--ink);background:var(--sf);box-shadow:inset 0 0 0 5px var(--sf),inset 0 0 0 20px var(--ink)}
+.qr i::before{left:0;top:0}.qr i::after{right:0;top:0}
+.qr b{left:0;bottom:0}
+.qr.none{background:var(--sf2);border-style:dashed}
+.qr.none p{font-size:12.5px;color:var(--mut);text-align:center;padding:6px}
+.urlrow{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--sf2);border-radius:8px;padding:4px 4px 4px 12px;min-width:0}
+.urlrow span{flex:1;min-width:0;font-weight:700;font-size:14px;overflow-wrap:anywhere}
+.plist{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.prow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);min-width:0}
+.prow .nm{flex:1;min-width:0}
+.prow .nm b{display:block;font-size:13.5px;font-weight:600}
+.prow .nm small{display:block;color:var(--mut);overflow-wrap:anywhere}
+
+/* ── การ์ด 2 ฝัง ── */
+.emb{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px}
+.opts{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.2fr);gap:12px}
+.code{font:12.5px/1.75 ui-monospace,'DejaVu Sans Mono',Menlo,monospace;background:var(--ink);color:var(--line);border-radius:12px;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.code .a{color:#9db4f5}.code .v{color:#fff}
+.pv{border:1px dashed var(--line2);border-radius:14px;background:var(--sf2);padding:14px;display:flex;flex-direction:column;gap:10px}
+.pv .site{border:1px solid var(--line);border-radius:10px;background:var(--sf);overflow:hidden}
+.pv .site .bar{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line);font-size:12px;color:var(--mut)}
+.pv .site .bar i{width:8px;height:8px;border-radius:50%;background:var(--line2)}
+.pv .site .pg2{padding:16px;display:flex;flex-direction:column;gap:8px}
+.pv .ln{height:8px;border-radius:4px;background:var(--line)}
+.pv .mockbtn{align-self:flex-start;background:#0b132b;color:#fff;border-radius:10px;padding:12px 20px;font-weight:600;font-size:14px}
+.pv .mockframe{border:1.5px dashed var(--mut2);border-radius:10px;height:118px;display:grid;place-items:center;color:var(--mut);font-size:12.5px;text-align:center;padding:8px}
+
+/* ── การ์ด 3 โดเมน ── */
+.add{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.add .inp{flex:1;min-width:220px}
+.dtab{width:100%;border-collapse:collapse;font-size:13.5px}
+.dtab th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.dtab td{padding:12px;border-bottom:1px solid var(--line);vertical-align:top}
+.dtab tr.open td{border-bottom:0;background:var(--sf2)}
+.dtab tr.proofrow td{background:var(--sf2);padding-top:0}
+.dtab .host{font-weight:700;font-size:14px;overflow-wrap:anywhere}
+.dtab small{display:block;color:var(--mut)}
+.dtab .acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.st{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:700;white-space:nowrap;border:1.5px solid transparent}
+.st.v{background:var(--ink);color:var(--sf)}
+.st.p{background:var(--acc-bg);color:var(--acc);border-color:var(--acc);border-style:dashed}
+.st.f{color:var(--dg);border-color:var(--dg);background:var(--sf)}
+.st.x{background:var(--dg);color:#fff}
+.why{margin-top:4px;font-size:12.5px;color:var(--ink2)}
+.why.dg{color:var(--dg)}
+.proof{border:1px solid var(--line);border-radius:12px;background:var(--sf);padding:14px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.way{display:flex;flex-direction:column;gap:8px;min-width:0}
+.way h4{font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rec{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:6px 8px;align-items:center;font-size:12.5px}
+.rec .k{color:var(--mut)}
+.rec .val{font:12.5px/1.45 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;overflow-wrap:anywhere}
+.mtag{font:12.5px/1.5 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;overflow-wrap:anywhere}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 20px;font-size:13px;color:var(--ink2)}
+.facts div{display:flex;gap:8px}
+.facts div::before{content:"•";color:var(--mut)}
+.capbar{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--ink2)}
+.capbar b{color:var(--ink)}
+.dlist{display:none}
+.empty{border:1px dashed var(--line2);border-radius:12px;padding:22px;text-align:center;color:var(--mut);display:flex;flex-direction:column;gap:6px;align-items:center}
+.empty b{color:var(--ink);font-size:14.5px}
+
+/* ── การ์ด 4 เปิดดู ── */
+.vrow{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.vrow:last-child{border-bottom:0}
+.vrow b{font-size:14px;font-weight:600}.vrow small{display:block;color:var(--mut)}
+.vrow .n{text-align:right;font-weight:700;font-size:16px;font-variant-numeric:tabular-nums}
+.vrow .bar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.vrow .bar i{display:block;height:100%;background:var(--ink)}
+.range{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* ── โมดัลยืนยันลบ ── */
+.dlg{border:1px solid var(--line2);border-radius:16px;background:var(--sf);padding:20px;max-width:440px;box-shadow:0 12px 32px rgba(0,0,0,.12);display:flex;flex-direction:column;gap:12px}
+.dlg h3{font-size:16px}
+.dlg .row{display:flex;gap:8px;justify-content:flex-end}
+
+/* ── ฉาก (ไฟล์สถานะ) ── */
+.scene{max-width:1440px;margin:0 auto 26px;background:var(--sf);border:1px solid var(--line2);border-radius:8px;padding:20px 24px}
+.scene>h3{font-size:14px;margin-bottom:4px}
+.scene>p.d{font-size:12.5px;color:var(--mut);margin-bottom:14px}
+.sgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+.sgrid.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+/* ── มือถือ 390 ── */
+@media (max-width:760px){
+  .cap{padding:12px 12px 8px}
+  .app{border:0;border-radius:0;margin:0}
+  .tid{display:none}
+  .topbar .hb{display:block}.topbar .rep{display:none}
+  .side{display:none}
+  .main{padding:0 16px 28px}
+  .unav{padding:10px 0}
+  .unav a{padding:0 12px}
+  .ph h1{font-size:20px}
+  .grid,.emb,.opts,.proof,.facts,.sgrid,.sgrid.c3{grid-template-columns:minmax(0,1fr)}
+  .card{padding:16px}
+  .lk{flex-direction:column-reverse}
+  .dtab{display:none}
+  .dlist{display:flex;flex-direction:column;gap:10px}
+  .ditem{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+  .ditem .hd{display:flex;align-items:flex-start;gap:8px}
+  .ditem .hd b{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}
+  .ditem .mt{font-size:12.5px;color:var(--mut);display:flex;flex-direction:column;gap:2px}
+  .ditem .acts{display:flex;gap:8px;flex-wrap:wrap}
+  .ditem .acts .btn{flex:1}
+  .rec{grid-template-columns:minmax(0,1fr) auto}
+  .rec .k{grid-column:1/-1;margin-bottom:-4px}
+  .add .inp{min-width:0;flex-basis:100%}
+  .add .btn{flex:1}
+}
+.urlrow .btn{flex:none}
+.urlrow span{overflow-wrap:break-word;word-break:keep-all}
+.dtab{table-layout:fixed}
+.dtab col.c1{width:23%}.dtab col.c2{width:14%}.dtab col.c3{width:27%}.dtab col.c4{width:13%}.dtab col.c5{width:23%}
+.dtab .acts{flex-wrap:nowrap}
+@media (max-width:760px){
+  .rec{grid-template-columns:minmax(0,1fr)}
+  .rec .btn{justify-self:start}
+  .rec .val,.mtag{font-size:12px}
+}
+.ro{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:2px 10px;font-size:12.5px;color:var(--ink2)}
+.mini{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.mini h5{font-size:12.5px;color:var(--mut);font-weight:600}
+.dim{position:relative;border-radius:12px;background:rgba(10,10,10,.35);padding:28px;display:grid;place-items:center}
+
+/* ══ 04b เพิ่มจาก 06b (ไม่มีสีใหม่ · ใช้โทเคนเดิม) ══ */
+.subnav{display:flex;gap:4px;flex-wrap:wrap;margin-top:14px}
+.subnav span{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);color:var(--ink2);font-size:13.5px;white-space:nowrap}
+.subnav span.on{background:var(--ink);color:var(--sf);border-color:var(--ink);font-weight:700}
+.ph .act{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.filters .sel{min-width:200px}
+.ltab{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed}
+.ltab th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;padding:10px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ltab td{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:break-word}
+.ltab td.num,.ltab th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ltab tr.dimrow td{color:var(--mut)}
+.ltab b.ag{display:block;font-size:14px}
+.ltab small{display:block;color:var(--mut)}
+.ltab .acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.url{font:12.5px/1.45 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;overflow-wrap:anywhere;display:block}
+.urlbox{display:flex;flex-direction:column;gap:6px;min-width:0}
+.st.ok{background:var(--ink);color:var(--sf)}
+.st.exp{color:var(--mut);border-color:var(--line2);border-style:dashed;background:var(--sf2)}
+.st.rev{color:var(--dg);border-color:var(--dg);background:var(--sf)}
+.st.sus{background:var(--dg);color:#fff}
+.st.due{background:var(--ink);color:var(--sf)}
+.st.wait{background:var(--acc-bg);color:var(--acc);border-color:var(--acc);border-style:dashed}
+.st.none{color:var(--mut);border-color:var(--line2);background:var(--sf)}
+.st.net{color:var(--ink2);border-color:var(--line2);background:var(--sf2)}
+.llist{display:none}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.kpi small{color:var(--mut);font-size:12.5px}
+.kpi b{font-size:20px;font-variant-numeric:tabular-nums;line-height:1.3}
+.kpi.hi{border:2px solid var(--ink)}
+.kpi .s2{font-size:12.5px;color:var(--ink2)}
+.warn{display:flex;gap:10px;align-items:flex-start;border:2px solid var(--ink);border-radius:12px;padding:12px 14px;font-size:13.5px;background:var(--sf)}
+.warn .ic{flex:none;width:20px;height:20px;border-radius:50%;background:var(--ink);color:var(--sf);display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:1px}
+.warn b{display:block}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+.sep{border:1px dashed var(--line2);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;background:var(--sf2)}
+.sep .big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.money{font-variant-numeric:tabular-nums;white-space:nowrap}
+.form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 18px}
+.form .full{grid-column:1/-1}
+.help{font-size:12.5px;color:var(--mut);margin-top:4px}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:14px}
+.chk i{flex:none;width:20px;height:20px;border:1.5px solid var(--ink);border-radius:5px;display:grid;place-items:center;font-style:normal;font-size:13px;margin-top:1px}
+.chk i.on{background:var(--ink);color:var(--sf)}
+.pct{display:flex;align-items:center;gap:8px}
+.pct .inp{width:120px}
+.inp.dis,.sel.dis{background:var(--sf2);color:var(--mut2);border-style:dashed}
+.ro-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:6px 12px;background:var(--sf2);font-size:14px}
+.radio{display:flex;flex-direction:column;gap:8px}
+.radio label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}
+.radio label.on{border:2px solid var(--ink)}
+.radio label.off{color:var(--mut2);background:var(--sf2);border-style:dashed}
+.radio i{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;margin-top:2px;position:relative}
+.radio label.on i::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--ink)}
+.radio small{display:block;color:var(--mut);font-size:12.5px}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+
+/* ── หน้าจองสาธารณะ (เลียน BookShell/BookCheckout/BookSelect) ── */
+.bk{background:var(--sf2);border:1px solid var(--line2);border-radius:12px;overflow:hidden}
+.bk .hd{display:flex;align-items:center;gap:12px;padding:12px 24px;background:var(--sf);border-bottom:1px solid var(--line)}
+.bk .hd .lg{width:40px;height:40px;border-radius:8px;background:#0b132b;color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+.bk .hd b{font-size:16px;flex:1;min-width:0}
+.bk .hd .lang{display:flex;gap:8px}
+.bk .hd .lang span{min-width:44px;min-height:44px;display:grid;place-items:center;border-radius:8px;border:1px solid var(--line);font-size:14px}
+.bk .hd .lang span.on{background:#0b132b;color:#fff;border-color:#0b132b}
+.agbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 24px;background:var(--sf);border-bottom:1px solid var(--line);font-size:14px}
+.agbar .mk{flex:none;width:28px;height:28px;border-radius:50%;background:var(--sf2);border:1px solid var(--line2);display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--ink2)}
+.agbar b{font-weight:700}
+.agbar small{color:var(--mut);font-size:12.5px;flex-basis:auto}
+.bk .bm{padding:24px 40px 32px}
+.bgrid{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:32px;align-items:start;max-width:1100px;margin:0 auto}
+.bcard{background:var(--sf);border:1px solid var(--line);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.bcard h1{font-size:22px;line-height:1.35}
+.bcard h2{font-size:17px;line-height:1.35}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;font-size:13.5px;color:var(--mut)}
+.steps span{display:flex;flex-direction:column;gap:4px}
+.steps span::before{content:"";height:4px;border-radius:4px;background:var(--line)}
+.steps span.dn::before{background:var(--ink)}
+.steps span.on{color:var(--ink);font-weight:700}
+.blines{display:flex;flex-direction:column}
+.bl{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.bl:last-child{border-bottom:0}
+.bl .l{min-width:0}
+.bl .q{color:var(--mut);margin-left:4px;white-space:nowrap}
+.bl .pt{display:block;color:var(--mut);font-size:13px}
+.bl .a{flex:none;font-weight:600;font-variant-numeric:tabular-nums}
+.bl.disc{background:var(--sf2);margin:0 -10px;padding:9px 10px;border-radius:8px;border-bottom:0}
+.bl.disc .a{color:var(--ink)}
+.btot{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:12px}
+.btot span{font-size:15px;font-weight:700}
+.btot b{font-size:24px;font-variant-numeric:tabular-nums}
+.bnote{font-size:13.5px;color:var(--ink2)}
+.cta{display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:12px;background:#0b132b;color:#fff;font-weight:700;font-size:15px;padding:0 20px;text-align:center}
+.cta.ghost{background:var(--sf);color:var(--ink);border:1px solid var(--line2)}
+.binp{min-height:44px;border:1px solid var(--line2);border-radius:12px;padding:0 12px;display:flex;align-items:center;color:var(--mut2);font-size:14px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;font-size:13px;text-align:center}
+.cal span{border:1px solid var(--line);border-radius:10px;padding:8px 0;background:var(--sf)}
+.cal span.h{border:0;background:none;color:var(--mut);padding:2px 0}
+.cal span.x{color:var(--mut2);background:var(--sf2)}
+.cal span.on{background:var(--ink);color:var(--sf);font-weight:700}
+.paxrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.paxrow:last-child{border-bottom:0}
+.stepper{display:flex;align-items:center;gap:8px;flex:none}
+.stepper i{width:40px;height:40px;border:1px solid var(--line2);border-radius:10px;display:grid;place-items:center;font-style:normal;font-weight:700}
+.botbar{display:none}
+.pc{border:1.5px solid var(--dg);border-radius:16px;background:var(--sf);padding:20px;display:flex;flex-direction:column;gap:10px}
+.pc .was{text-decoration:line-through;color:var(--mut)}
+.scenes2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 8px;background:var(--ink);color:var(--sf);margin-right:6px;vertical-align:middle}
+.tag.alt{background:var(--sf);color:var(--ink);border:1px solid var(--ink)}
+.chan{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lkchip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--ink);border-radius:999px;padding:0 8px;font-size:12px;font-weight:600;white-space:nowrap}
+
+@media (max-width:760px){
+  .ph .act{margin-left:0;width:100%}
+  .ph .act .btn{flex:1}
+  .filters .sel{min-width:0;flex:1 1 100%}
+  .ltab{display:none}
+  .llist{display:flex;flex-direction:column;gap:10px}
+  .litem{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+  .litem .hd2{display:flex;align-items:flex-start;gap:8px}
+  .litem .hd2 b{flex:1;min-width:0;font-size:14.5px}
+  .litem .mt{font-size:13px;color:var(--ink2);display:grid;grid-template-columns:96px minmax(0,1fr);gap:2px 8px}
+  .litem .mt .k{color:var(--mut)}
+  .litem .acts{display:flex;gap:8px;flex-wrap:wrap}
+  .litem .acts .btn{flex:1}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis .kpi:first-child{grid-column:1/-1}
+  .two,.form,.scenes2{grid-template-columns:minmax(0,1fr)}
+  .bk{border-radius:0;border-left:0;border-right:0}
+  .bk .hd{padding:10px 16px}
+  .agbar{padding:10px 16px}
+  .bk .bm{padding:16px 16px 20px}
+  .bgrid{grid-template-columns:minmax(0,1fr);gap:16px}
+  .bcard h1{font-size:20px}
+  .botbar{display:flex;align-items:center;gap:12px;justify-content:space-between;border-top:1px solid var(--line);background:var(--sf);padding:12px 16px}
+  .botbar b{font-size:18px;font-variant-numeric:tabular-nums}
+  .botbar .cta{min-height:44px}
+  .hide-m{display:none}
+  .scene{padding:16px 0;border-left:0;border-right:0;border-radius:0}
+  .scene>h3,.scene>p.d{padding:0 16px}
+  .scene .pad-m{padding:0 16px}
+}
+@media (min-width:761px){.only-m{display:none}}
+
+.nw{white-space:nowrap}
+
+
+/* ══ 05c เพิ่มจาก 04b (A2.5 · ไม่มีสีใหม่ · จับคู่กับ ReportScreen.tsx: CARD/ROW/SEG/KPI/WARN_LINE) ══ */
+.unav+.subnav{margin-top:14px}.stk{display:flex;flex-direction:column;gap:16px;margin-top:20px}
+.rh{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:-8px}.rh h1{font-size:20px}
+.est{border:1px dashed var(--ink);border-radius:6px;padding:2px 8px;font-size:13px}
+.fl{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}.fl .inp{width:150px}.fl .sel{width:180px}.pre,.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.rads{display:flex;gap:14px;min-height:44px;align-items:center}.rad{white-space:nowrap}.rad::before{content:"";display:inline-block;width:14px;height:14px;border:1.5px solid var(--mut);border-radius:50%;margin-right:6px;vertical-align:-2px}.rad.on::before{border:4.5px solid var(--acc)}
+.stk>.seg{align-self:flex-start;max-width:100%}
+.kpis{display:grid;gap:12px;grid-template-columns:repeat(4,minmax(0,1fr))}.kpis.k6{grid-template-columns:repeat(6,minmax(0,1fr))}.kpis.k5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.kpi{border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:4px;min-width:0}.kpis .kpi{grid-column:auto!important}.kpi span{color:var(--mut);font-size:13.5px}.kpi b{font-size:18px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.kpi small{color:var(--ink2)}
+.ltab.wide th{white-space:normal;vertical-align:bottom}.ltab.wide td,.ltab.wide th{padding:10px 8px}
+.ltab td b.ag{font-size:14px}.ltab .ind{padding-left:14px}.ltab tr.s td{color:var(--ink2);padding-top:6px;padding-bottom:6px}
+.ltab tr.tot td{font-weight:700;border-bottom:0}.hl{color:var(--ink)!important}.mlist{display:none;list-style:none}
+.eq,.kl{list-style:none;display:flex;flex-direction:column}.eq{max-width:560px}.eq li{display:flex;justify-content:space-between;gap:16px;padding:7px 0;border-bottom:1px solid var(--line)}.eq b{font-variant-numeric:tabular-nums}.eq .tot{font-weight:700;border-bottom:1px solid var(--ink)}
+.kl li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.kl .nm{flex:1;min-width:0;overflow-wrap:anywhere}.kl small{display:block;color:var(--mut)}h3{font-size:14px}.sw{display:inline-flex;align-items:center;gap:8px;min-height:44px;white-space:nowrap}.sw::before{content:"";width:38px;height:22px;border-radius:999px;background:radial-gradient(circle at 27px 11px,var(--sf) 0 8px,transparent 8.5px),var(--ink)}
+.ink{color:var(--ink)}.wl{border:1px dashed var(--line2);border-radius:8px;padding:8px 12px}.er{border:1px solid var(--dg);color:var(--dg);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+.emp{border:1px dashed var(--line2);border-radius:8px;padding:28px 12px;text-align:center;color:var(--mut)}.dlg{background:var(--sf);border-radius:16px;padding:20px;max-width:420px;display:flex;flex-direction:column;gap:12px}
+@media (max-width:760px){.kpis,.kpis.k5,.kpis.k6{grid-template-columns:repeat(2,minmax(0,1fr))}.ltab.wide{display:none}.mlist{display:flex;flex-direction:column}.mlist li{padding:12px 0;border-top:1px solid var(--line)}.mlist li:first-child{border-top:0}.mlist li.s{padding:6px 0 6px 12px;border-top:0}.mlist .hd{margin-bottom:4px}.mlist .hd small,.mlist b.ag{display:block}.mlist .hd small{color:var(--mut)}.cs{display:flex;flex-wrap:wrap;gap:2px 14px}.c{color:var(--ink2);white-space:nowrap}.c b{color:var(--ink);font-variant-numeric:tabular-nums}.fl .inp,.fl .sel{width:100%}.fl label{flex:1 1 140px}.fl label:has(.rads){flex-basis:100%}.kpi{padding:12px}.kpi b{font-size:16px}.mlist li.tot{border-top:1px solid var(--ink)}}
+</style></head><body>
+<p class="cap">05c-1 · แท็บเอเจนซี่ <span>— /app/u/&lt;unit&gt;/trips/agents/reports?tab=agents</span></p><div class="app" data-frame="agents"><div class="topbar"><span class="hb">☰</span><span class="lg">อด</span><b>อันดามันไดฟ์</b><span class="sp"></span><span class="rep">แจ้งปัญหาการใช้งาน</span><span class="av"></span></div><div class="body"><aside class="side"><div class="biz"><i>อด</i><span><small>กิจการ</small><b>อันดามันไดฟ์</b></span></div><span class="it">หน้าหลัก</span><span class="grp">ระบบทั้งหมด</span><span class="it on">ทัวร์ภูเก็ต</span></aside><main class="main"><nav class="unav"><span class="u"><i>ท</i>ทัวร์ภูเก็ต</span><a class="">สินค้า</a><a class="">รอบและที่ว่าง</a><a class="">การจอง</a><a class="on">เอเจนซี่</a><a class="">หน้าจองและช่องทาง</a><a class="">ตั้งค่า</a></nav><div class="subnav"><span>ลิงก์ขาย</span><span>บัญชีและสัญญา</span><span>สื่อการขาย</span><span class="on">รายงาน</span></div><div class="stk"><div class="rh"><h1>รายงานเอเจนซี่</h1><span class="ink2">1 – 31 ธ.ค. 2569</span><span class="est">ประมาณการ — ยังไม่ปิดทริป</span></div><p class="sub">ตัวเลขบริหาร ไม่ใช่รายงานบัญชี · ยอดขายชุดเดียวกับหน้า <span class="lnk">รายงานทัวร์</span></p><div class="card" data-testid="trips-ar-filters"><div class="fl"><label><span class="lbl">ตั้งแต่</span><span class="inp">01/12/2026</span></label><label><span class="lbl">ถึง</span><span class="inp">31/12/2026</span></label><label><span class="lbl">ดูตาม</span><span class="rads"><span class="rad on">วันเดินทาง</span><span class="rad ">วันจอง</span></span></label><label><span class="lbl">สินค้า</span><span class="sel">ทุกสินค้า</span></label><label><span class="lbl">เอเจนซี่</span><span class="sel">ทุกเอเจนซี่</span></label><span class="btn pri">ดูรายงาน</span></div><div class="pre"><span class="btn">เดือนนี้</span><span class="btn">เดือนก่อน</span><span class="btn">30 วันที่ผ่านมา</span><span class="btn">30 วันข้างหน้า</span></div></div><nav class="seg" data-testid="trips-ar-tabs"><span class="on">เอเจนซี่</span><span class="">คอมมิชชัน</span><span class="">โควตา</span><span class="">กำไรต่อช่องทาง</span></nav><div class="kpis k6"><div class="kpi" data-testid="trips-ar-kpi-sales"><span>ยอดขายผ่านเอเจนซี่</span><b class="">96,250.00</b><small>ส่วนแบ่ง 75.34% ของยอดขายทั้งหมด 127,750.00</small></div><div class="kpi" data-testid="trips-ar-kpi-rev"><span>รายได้ก่อน VAT</span><b class="">89,953.27</b></div><div class="kpi" data-testid="trips-ar-kpi-com"><span>คอมมิชชัน</span><b class="">12,950.00</b></div><div class="kpi" data-testid="trips-ar-kpi-cancel"><span>อัตรายกเลิก</span><b class="">10.00%</b><small>ยกเลิก 1 จาก 10 การจอง</small></div><div class="kpi" data-testid="trips-ar-kpi-fee"><span>ค่ายกเลิกในสมุดเอเจนซี่</span><b class="">3,500.00</b><small>ไม่รวมในยอดขาย</small></div><div class="kpi" data-testid="trips-ar-kpi-bal"><span>เอเจนซี่ค้างร้านตอนนี้</span><b class="">79,100.00</b><small>ทุกสาขา · ไม่ขึ้นกับช่วงวัน</small></div></div><section class="card" data-testid="trips-ar-agents"><div class="ch"><h2>ยอดขายต่อเอเจนซี่</h2></div><table class="ltab wide" data-testid="trips-ar-agents-table"><colgroup><col style="width:20%"><col><col><col><col><col><col><col><col><col></colgroup><thead><tr><th class="">เอเจนซี่</th><th class="num">การจอง</th><th class="num">ที่นั่ง</th><th class="num">ยอดขาย</th><th class="num">คอมมิชชัน</th><th class="num">หลังหักคอมฯ</th><th class="num">ยกเลิก</th><th class="num">ไม่มา</th><th class="num">ค่ายกเลิกในสมุด</th><th class="num">ค้างร้านตอนนี้</th></tr></thead><tbody><tr class=""><td class=""><b class="ag">ภูเก็ตทราเวลเดสก์</b><small>PTD · หน้าเอเจนซี่ · เครดิต</small></td><td class="num">3</td><td class="num">18</td><td class="num">63,000.00</td><td class="num">9,450.00</td><td class="num">49,428.50</td><td class="num">1 · 25.00%</td><td class="num">0</td><td class="num">3,500.00</td><td class="num">57,050.00</td></tr><tr class=""><td class=""><b class="ag">Blue Planet Tours</b><small>BPT · หน้าเอเจนซี่ · เครดิต</small><small class="hl">1 การจองในรอบที่ร้านยกเลิก รอปิดยอด</small></td><td class="num">2</td><td class="num">5</td><td class="num">17,500.00</td><td class="num">1,750.00</td><td class="num">14,605.14</td><td class="num">0 · 0.00%</td><td class="num">1</td><td class="num">0.00</td><td class="num">22,050.00</td></tr><tr class=""><td class=""><b class="ag">กะตะ ฮอลิเดย์</b><small>KTH · ลิงก์ขาย · ร้านเก็บเงิน</small></td><td class="num">3</td><td class="num">5</td><td class="num">15,750.00</td><td class="num">1,750.00</td><td class="num">12,969.63</td><td class="num">0 · 0.00%</td><td class="num">1</td><td class="num">0.00</td><td class="num">0.00</td></tr><tr class="tot"><td class=""><b>รวมเอเจนซี่</b></td><td class="num">8</td><td class="num">28</td><td class="num">96,250.00</td><td class="num">12,950.00</td><td class="num">77,003.27</td><td class="num">1 · 10.00%</td><td class="num">2</td><td class="num">3,500.00</td><td class="num">79,100.00</td></tr></tbody></table><ul class="mlist"><li class=""><div class="hd"><b class="ag">ภูเก็ตทราเวลเดสก์</b><small>PTD · หน้าเอเจนซี่ · เครดิต</small></div><div class="cs"><span class="c ">การจอง <b>3</b></span><span class="c ">ที่นั่ง <b>18</b></span><span class="c ">ยอดขาย <b>63,000.00</b></span><span class="c ">คอมมิชชัน <b>9,450.00</b></span><span class="c ">หลังหักคอมฯ <b>49,428.50</b></span><span class="c ">ยกเลิก <b>1 · 25.00%</b></span><span class="c ">ไม่มา <b>0</b></span><span class="c ">ค่ายกเลิกในสมุด <b>3,500.00</b></span><span class="c ">ค้างร้านตอนนี้ <b>57,050.00</b></span></div></li><li class=""><div class="hd"><b class="ag">Blue Planet Tours</b><small>BPT · หน้าเอเจนซี่ · เครดิต</small><small class="hl">1 การจองในรอบที่ร้านยกเลิก รอปิดยอด</small></div><div class="cs"><span class="c ">การจอง <b>2</b></span><span class="c ">ที่นั่ง <b>5</b></span><span class="c ">ยอดขาย <b>17,500.00</b></span><span class="c ">คอมมิชชัน <b>1,750.00</b></span><span class="c ">หลังหักคอมฯ <b>14,605.14</b></span><span class="c ">ยกเลิก <b>0 · 0.00%</b></span><span class="c ">ไม่มา <b>1</b></span><span class="c ">ค่ายกเลิกในสมุด <b>0.00</b></span><span class="c ">ค้างร้านตอนนี้ <b>22,050.00</b></span></div></li><li class=""><div class="hd"><b class="ag">กะตะ ฮอลิเดย์</b><small>KTH · ลิงก์ขาย · ร้านเก็บเงิน</small></div><div class="cs"><span class="c ">การจอง <b>3</b></span><span class="c ">ที่นั่ง <b>5</b></span><span class="c ">ยอดขาย <b>15,750.00</b></span><span class="c ">คอมมิชชัน <b>1,750.00</b></span><span class="c ">หลังหักคอมฯ <b>12,969.63</b></span><span class="c ">ยกเลิก <b>0 · 0.00%</b></span><span class="c ">ไม่มา <b>1</b></span><span class="c ">ค่ายกเลิกในสมุด <b>0.00</b></span><span class="c ">ค้างร้านตอนนี้ <b>0.00</b></span></div></li><li class="tot"><div class="hd"><b>รวมเอเจนซี่</b></div><div class="cs"><span class="c ">การจอง <b>8</b></span><span class="c ">ที่นั่ง <b>28</b></span><span class="c ">ยอดขาย <b>96,250.00</b></span><span class="c ">คอมมิชชัน <b>12,950.00</b></span><span class="c ">หลังหักคอมฯ <b>77,003.27</b></span><span class="c ">ยกเลิก <b>1 · 10.00%</b></span><span class="c ">ไม่มา <b>2</b></span><span class="c ">ค่ายกเลิกในสมุด <b>3,500.00</b></span><span class="c ">ค้างร้านตอนนี้ <b>79,100.00</b></span></div></li></ul><p class="sub" data-testid="trips-ar-direct">ไม่ผ่านเอเจนซี่ <b class="ink">31,500.00</b> · รวมทั้งหมด <b class="ink">127,750.00</b> เท่ากับหน้ารายงานทัวร์</p><p class="sub">เอเจนซี่ที่ใช้งานอยู่แต่ไม่มีการจองในช่วงนี้ 4 ราย</p></section><section class="card" data-testid="trips-ar-reconcile"><div class="ch"><h2>กระทบยอดกับสมุดเอเจนซี่</h2></div><p class="sub">เฉพาะการจองที่เอเจนซี่เก็บเงิน ในช่วงนี้</p><ul class="eq"><li><span>ยอดขายในรายงาน</span><b>80,500.00</b></li><li><span>+ การจองที่ยกเลิกแล้ว (ยอดเรียกเก็บเดิม)</span><b>7,000.00</b></li><li><span>+ รอบที่ร้านยกเลิก รอปิดยอด</span><b>7,000.00</b></li><li class="tot"><span>= ยอดเรียกเก็บในสมุด</span><b>94,500.00</b></li><li><span>อยู่ในใบแจ้งยอดที่ออกแล้ว</span><b>73,500.00</b></li><li><span>ยังไม่ออกใบแจ้งยอด</span><b>21,000.00</b></li></ul><p class="okl" data-testid="trips-ar-reconcile-ok">ตรงกันทุกสตางค์</p></section><div class="row"><span class="btn" data-testid="trips-ar-export">ส่งออกไฟล์ CSV</span><span class="sub">ไฟล์ของแท็บนี้ · ทุกแถวตามตัวกรอง</span></div></div></main></div></div><p class="cap">05c-2 · แท็บคอมมิชชัน (ต้องเห็นต้นทุน) <span>— ?tab=commission</span></p><div class="app" data-frame="commission"><div class="topbar"><span class="hb">☰</span><span class="lg">อด</span><b>อันดามันไดฟ์</b><span class="sp"></span><span class="rep">แจ้งปัญหาการใช้งาน</span><span class="av"></span></div><div class="body"><aside class="side"><div class="biz"><i>อด</i><span><small>กิจการ</small><b>อันดามันไดฟ์</b></span></div><span class="it">หน้าหลัก</span><span class="grp">ระบบทั้งหมด</span><span class="it on">ทัวร์ภูเก็ต</span></aside><main class="main"><nav class="unav"><span class="u"><i>ท</i>ทัวร์ภูเก็ต</span><a class="">สินค้า</a><a class="">รอบและที่ว่าง</a><a class="">การจอง</a><a class="on">เอเจนซี่</a><a class="">หน้าจองและช่องทาง</a><a class="">ตั้งค่า</a></nav><div class="subnav"><span>ลิงก์ขาย</span><span>บัญชีและสัญญา</span><span>สื่อการขาย</span><span class="on">รายงาน</span></div><div class="stk"><div class="rh"><h1>รายงานเอเจนซี่</h1><span class="ink2">1 – 31 ธ.ค. 2569</span><span class="est">ประมาณการ — ยังไม่ปิดทริป</span></div><p class="sub">ตัวเลขบริหาร ไม่ใช่รายงานบัญชี · ยอดขายชุดเดียวกับหน้า <span class="lnk">รายงานทัวร์</span></p><div class="card" data-testid="trips-ar-filters"><div class="fl"><label><span class="lbl">ตั้งแต่</span><span class="inp">01/12/2026</span></label><label><span class="lbl">ถึง</span><span class="inp">31/12/2026</span></label><label><span class="lbl">ดูตาม</span><span class="rads"><span class="rad on">วันเดินทาง</span><span class="rad ">วันจอง</span></span></label><label><span class="lbl">สินค้า</span><span class="sel">ทุกสินค้า</span></label><label><span class="lbl">เอเจนซี่</span><span class="sel">ทุกเอเจนซี่</span></label><span class="btn pri">ดูรายงาน</span></div><div class="pre"><span class="btn">เดือนนี้</span><span class="btn">เดือนก่อน</span><span class="btn">30 วันที่ผ่านมา</span><span class="btn">30 วันข้างหน้า</span></div></div><nav class="seg" data-testid="trips-ar-tabs"><span class="">เอเจนซี่</span><span class="on">คอมมิชชัน</span><span class="">โควตา</span><span class="">กำไรต่อช่องทาง</span></nav><div class="kpis k4"><div class="kpi" data-testid="trips-ar-kpi-due"><span>ค้างจ่ายเอเจนซี่ตอนนี้</span><b class="">2,100.00</b><small>เฉพาะลิงก์ขาย · ทุกช่วงเวลา</small></div><div class="kpi" data-testid="trips-ar-kpi-wait"><span>รอเดินทาง</span><b class="">700.00</b><small>ยังไม่ถึงกำหนดจ่าย</small></div><div class="kpi" data-testid="trips-ar-kpi-netted"><span>หักจากยอดส่งแล้ว</span><b class="">11,200.00</b><small>ในช่วงที่เลือก</small></div><div class="kpi" data-testid="trips-ar-kpi-paid"><span>จ่ายแล้ว</span><b class="">—</b><small>ระบบยังไม่บันทึกการจ่าย</small></div></div><section class="card" data-testid="trips-ar-payable"><div class="ch"><h2>ค้างจ่ายให้เอเจนซี่ ณ ตอนนี้</h2></div><p class="sub">ลูกค้าจ่ายร้านผ่านลิงก์ขาย ร้านจึงค้างค่าคอมฯ เอเจนซี่ · ไม่ขึ้นกับช่วงวัน · ก่อนหักภาษี ณ ที่จ่าย</p><table class="ltab wide" data-testid="trips-ar-payable-table"><colgroup><col style="width:24%"><col><col><col><col><col></colgroup><thead><tr><th class="">เอเจนซี่</th><th class="num">ปิดทริปแล้ว</th><th class="num">เดินทางแล้ว รอปิดทริป</th><th class="num">ค้างจ่ายรวม</th><th class="num">เก่าสุด</th><th class="num">รอเดินทาง</th></tr></thead><tbody><tr class=""><td class=""><b class="ag">กะตะ ฮอลิเดย์</b><small>KTH · 4 การจอง</small></td><td class="num">1,400.00</td><td class="num">700.00</td><td class="num">2,100.00</td><td class="num">21 พ.ย. 2569</td><td class="num">700.00</td></tr></tbody></table><ul class="mlist"><li class=""><div class="hd"><b class="ag">กะตะ ฮอลิเดย์</b><small>KTH · 4 การจอง</small></div><div class="cs"><span class="c ">ปิดทริปแล้ว <b>1,400.00</b></span><span class="c ">เดินทางแล้ว รอปิดทริป <b>700.00</b></span><span class="c ">ค้างจ่ายรวม <b>2,100.00</b></span><span class="c ">เก่าสุด <b>21 พ.ย. 2569</b></span><span class="c ">รอเดินทาง <b>700.00</b></span></div></li></ul><div class="note"><span class="ic">i</span><span>ร้านจ่ายเองนอกระบบ — ยอดนี้จะไม่ลดลงหลังจ่าย จนกว่าจะมีรอบจ่ายคอมมิชชัน</span></div></section><section class="card" data-testid="trips-ar-comrange"><div class="ch"><h2>คอมมิชชันของยอดขายในช่วงนี้</h2></div><p class="sub">ยอดเดียวกับต้นทุนคอมมิชชันในหน้ารายงานทัวร์</p><table class="ltab wide" data-testid="trips-ar-comrange-table"><colgroup><col style="width:34%"><col><col><col></colgroup><thead><tr><th class="">เอเจนซี่</th><th class="num">หักจากยอดส่งแล้ว</th><th class="num">ผ่านลิงก์ขาย</th><th class="num">รวม</th></tr></thead><tbody><tr class=""><td class=""><b class="ag">ภูเก็ตทราเวลเดสก์</b><small>PTD</small></td><td class="num">9,450.00</td><td class="num">0.00</td><td class="num">9,450.00</td></tr><tr class=""><td class=""><b class="ag">Blue Planet Tours</b><small>BPT</small></td><td class="num">1,750.00</td><td class="num">0.00</td><td class="num">1,750.00</td></tr><tr class=""><td class=""><b class="ag">กะตะ ฮอลิเดย์</b><small>KTH</small></td><td class="num">0.00</td><td class="num">1,750.00</td><td class="num">1,750.00</td></tr><tr class="tot"><td class=""><b>รวม</b></td><td class="num">11,200.00</td><td class="num">1,750.00</td><td class="num">12,950.00</td></tr></tbody></table><ul class="mlist"><li class=""><div class="hd"><b class="ag">ภูเก็ตทราเวลเดสก์</b><small>PTD</small></div><div class="cs"><span class="c ">หักจากยอดส่งแล้ว <b>9,450.00</b></span><span class="c ">ผ่านลิงก์ขาย <b>0.00</b></span><span class="c ">รวม <b>9,450.00</b></span></div></li><li class=""><div class="hd"><b class="ag">Blue Planet Tours</b><small>BPT</small></div><div class="cs"><span class="c ">หักจากยอดส่งแล้ว <b>1,750.00</b></span><span class="c ">ผ่านลิงก์ขาย <b>0.00</b></span><span class="c ">รวม <b>1,750.00</b></span></div></li><li class=""><div class="hd"><b class="ag">กะตะ ฮอลิเดย์</b><small>KTH</small></div><div class="cs"><span class="c ">หักจากยอดส่งแล้ว <b>0.00</b></span><span class="c ">ผ่านลิงก์ขาย <b>1,750.00</b></span><span class="c ">รวม <b>1,750.00</b></span></div></li><li class="tot"><div class="hd"><b>รวม</b></div><div class="cs"><span class="c ">หักจากยอดส่งแล้ว <b>11,200.00</b></span><span class="c ">ผ่านลิงก์ขาย <b>1,750.00</b></span><span class="c ">รวม <b>12,950.00</b></span></div></li></ul><p class="sub" data-testid="trips-ar-com-delta">ลูกค้าไม่มาแต่จ่ายไว้บางส่วน: คอมฯ ที่ต้องจ่ายจริงน้อยกว่าในตารางนี้ <b class="ink">175.00</b></p></section><div class="row"><span class="btn" data-testid="trips-ar-export">ส่งออกไฟล์ CSV</span><span class="sub">ไฟล์ของแท็บนี้ · ทุกแถวตามตัวกรอง</span></div></div></main></div></div><p class="cap">05c-3 · แท็บโควตา (ต้องมีสิทธิ์ดูโควตา) <span>— ?tab=quota</span></p><div class="app" data-frame="quota"><div class="topbar"><span class="hb">☰</span><span class="lg">อด</span><b>อันดามันไดฟ์</b><span class="sp"></span><span class="rep">แจ้งปัญหาการใช้งาน</span><span class="av"></span></div><div class="body"><aside class="side"><div class="biz"><i>อด</i><span><small>กิจการ</small><b>อันดามันไดฟ์</b></span></div><span class="it">หน้าหลัก</span><span class="grp">ระบบทั้งหมด</span><span class="it on">ทัวร์ภูเก็ต</span></aside><main class="main"><nav class="unav"><span class="u"><i>ท</i>ทัวร์ภูเก็ต</span><a class="">สินค้า</a><a class="">รอบและที่ว่าง</a><a class="">การจอง</a><a class="on">เอเจนซี่</a><a class="">หน้าจองและช่องทาง</a><a class="">ตั้งค่า</a></nav><div class="subnav"><span>ลิงก์ขาย</span><span>บัญชีและสัญญา</span><span>สื่อการขาย</span><span class="on">รายงาน</span></div><div class="stk"><div class="rh"><h1>รายงานเอเจนซี่</h1><span class="ink2">1 – 31 ธ.ค. 2569</span><span class="est">ประมาณการ — ยังไม่ปิดทริป</span></div><p class="sub">ตัวเลขบริหาร ไม่ใช่รายงานบัญชี · ยอดขายชุดเดียวกับหน้า <span class="lnk">รายงานทัวร์</span></p><div class="card" data-testid="trips-ar-filters"><div class="fl"><label><span class="lbl">ตั้งแต่</span><span class="inp">01/12/2026</span></label><label><span class="lbl">ถึง</span><span class="inp">31/12/2026</span></label><label><span class="lbl">ดูตาม</span><span class="rads"><span class="rad on">วันเดินทาง</span><span class="rad ">วันจอง</span></span></label><label><span class="lbl">สินค้า</span><span class="sel">ทุกสินค้า</span></label><label><span class="lbl">เอเจนซี่</span><span class="sel">ทุกเอเจนซี่</span></label><span class="btn pri">ดูรายงาน</span></div><div class="pre"><span class="btn">เดือนนี้</span><span class="btn">เดือนก่อน</span><span class="btn">30 วันที่ผ่านมา</span><span class="btn">30 วันข้างหน้า</span></div></div><nav class="seg" data-testid="trips-ar-tabs"><span class="">เอเจนซี่</span><span class="">คอมมิชชัน</span><span class="on">โควตา</span><span class="">กำไรต่อช่องทาง</span></nav><div class="kpis k4"><div class="kpi" data-testid="trips-ar-kpi-qty"><span>กันที่ให้เอเจนซี่</span><b class="">46</b><small>3 รอบ · ไม่นับรอบที่ยกเลิก</small></div><div class="kpi" data-testid="trips-ar-kpi-used"><span>ใช้จริง</span><b class="">23 · 50.00%</b></div><div class="kpi" data-testid="trips-ar-kpi-past"><span>เฉพาะรอบที่ออกแล้ว</span><b class="">19/32 · 59.38%</b></div><div class="kpi" data-testid="trips-ar-kpi-back"><span>หมดเวลา คืนขายทั่วไป</span><b class="">9 · 19.57%</b></div></div><section class="card" data-testid="trips-ar-quota"><div class="ch"><h2>อัตราใช้โควตา</h2></div><p class="sub">นับตามวันเดินทางเสมอ · กันไว้ = ใช้ + ถืออยู่ + คืนจากการยกเลิก + หมดเวลา + รอระบบคืน + เหลือ</p><table class="ltab wide" data-testid="trips-ar-quota-table"><colgroup><col style="width:20%"><col><col><col><col><col><col><col><col><col></colgroup><thead><tr><th class="">เอเจนซี่ · สินค้า</th><th class="num">กันไว้</th><th class="num">ใช้</th><th class="num">อัตราใช้</th><th class="num">ถืออยู่</th><th class="num">คืนจากการยกเลิก</th><th class="num">หมดเวลา</th><th class="num">รอระบบคืน</th><th class="num">เหลือ</th><th class="num">ขายจากที่กลาง</th></tr></thead><tbody><tr class=""><td class=""><b class="ag">ภูเก็ตทราเวลเดสก์</b><small>เกาะราชาใหญ่ เดย์ทริป</small></td><td class="num">30</td><td class="num">18</td><td class="num">60.00%</td><td class="num">2</td><td class="num">0</td><td class="num">4</td><td class="num">0</td><td class="num">6</td><td class="num">0</td></tr><tr class=""><td class=""><b class="ag">Blue Planet Tours</b><small>เกาะราชาใหญ่ เดย์ทริป</small></td><td class="num">12</td><td class="num">5</td><td class="num">41.67%</td><td class="num">0</td><td class="num">2</td><td class="num">5</td><td class="num">0</td><td class="num">0</td><td class="num">0</td></tr><tr class=""><td class=""><b class="ag">กะตะ ฮอลิเดย์</b><small>เกาะราชาใหญ่ เดย์ทริป</small></td><td class="num">4</td><td class="num">0</td><td class="num">0.00%</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">2</td><td class="num">2</td><td class="num">0</td></tr><tr class="tot"><td class=""><b>รวม</b></td><td class="num">46</td><td class="num">23</td><td class="num">50.00%</td><td class="num">2</td><td class="num">2</td><td class="num">9</td><td class="num">2</td><td class="num">8</td><td class="num">0</td></tr></tbody></table><ul class="mlist"><li class=""><div class="hd"><b class="ag">ภูเก็ตทราเวลเดสก์</b><small>เกาะราชาใหญ่ เดย์ทริป</small></div><div class="cs"><span class="c ">กันไว้ <b>30</b></span><span class="c ">ใช้ <b>18</b></span><span class="c ">อัตราใช้ <b>60.00%</b></span><span class="c ">ถืออยู่ <b>2</b></span><span class="c ">คืนจากการยกเลิก <b>0</b></span><span class="c ">หมดเวลา <b>4</b></span><span class="c ">รอระบบคืน <b>0</b></span><span class="c ">เหลือ <b>6</b></span><span class="c ">ขายจากที่กลาง <b>0</b></span></div></li><li class=""><div class="hd"><b class="ag">Blue Planet Tours</b><small>เกาะราชาใหญ่ เดย์ทริป</small></div><div class="cs"><span class="c ">กันไว้ <b>12</b></span><span class="c ">ใช้ <b>5</b></span><span class="c ">อัตราใช้ <b>41.67%</b></span><span class="c ">ถืออยู่ <b>0</b></span><span class="c ">คืนจากการยกเลิก <b>2</b></span><span class="c ">หมดเวลา <b>5</b></span><span class="c ">รอระบบคืน <b>0</b></span><span class="c ">เหลือ <b>0</b></span><span class="c ">ขายจากที่กลาง <b>0</b></span></div></li><li class=""><div class="hd"><b class="ag">กะตะ ฮอลิเดย์</b><small>เกาะราชาใหญ่ เดย์ทริป</small></div><div class="cs"><span class="c ">กันไว้ <b>4</b></span><span class="c ">ใช้ <b>0</b></span><span class="c ">อัตราใช้ <b>0.00%</b></span><span class="c ">ถืออยู่ <b>0</b></span><span class="c ">คืนจากการยกเลิก <b>0</b></span><span class="c ">หมดเวลา <b>0</b></span><span class="c ">รอระบบคืน <b>2</b></span><span class="c ">เหลือ <b>2</b></span><span class="c ">ขายจากที่กลาง <b>0</b></span></div></li><li class="tot"><div class="hd"><b>รวม</b></div><div class="cs"><span class="c ">กันไว้ <b>46</b></span><span class="c ">ใช้ <b>23</b></span><span class="c ">อัตราใช้ <b>50.00%</b></span><span class="c ">ถืออยู่ <b>2</b></span><span class="c ">คืนจากการยกเลิก <b>2</b></span><span class="c ">หมดเวลา <b>9</b></span><span class="c ">รอระบบคืน <b>2</b></span><span class="c ">เหลือ <b>8</b></span><span class="c ">ขายจากที่กลาง <b>0</b></span></div></li></ul></section><div class="row"><span class="btn" data-testid="trips-ar-export">ส่งออกไฟล์ CSV</span><span class="sub">ไฟล์ของแท็บนี้ · ทุกแถวตามตัวกรอง</span></div></div></main></div></div><p class="cap">05c-4 · แท็บกำไรต่อช่องทาง (ต้องเห็นต้นทุน) <span>— ?tab=profit</span></p><div class="app" data-frame="profit"><div class="topbar"><span class="hb">☰</span><span class="lg">อด</span><b>อันดามันไดฟ์</b><span class="sp"></span><span class="rep">แจ้งปัญหาการใช้งาน</span><span class="av"></span></div><div class="body"><aside class="side"><div class="biz"><i>อด</i><span><small>กิจการ</small><b>อันดามันไดฟ์</b></span></div><span class="it">หน้าหลัก</span><span class="grp">ระบบทั้งหมด</span><span class="it on">ทัวร์ภูเก็ต</span></aside><main class="main"><nav class="unav"><span class="u"><i>ท</i>ทัวร์ภูเก็ต</span><a class="">สินค้า</a><a class="">รอบและที่ว่าง</a><a class="">การจอง</a><a class="on">เอเจนซี่</a><a class="">หน้าจองและช่องทาง</a><a class="">ตั้งค่า</a></nav><div class="subnav"><span>ลิงก์ขาย</span><span>บัญชีและสัญญา</span><span>สื่อการขาย</span><span class="on">รายงาน</span></div><div class="stk"><div class="rh"><h1>รายงานเอเจนซี่</h1><span class="ink2">1 – 31 ธ.ค. 2569</span><span class="est">ประมาณการ — ยังไม่ปิดทริป</span></div><p class="sub">ตัวเลขบริหาร ไม่ใช่รายงานบัญชี · ยอดขายชุดเดียวกับหน้า <span class="lnk">รายงานทัวร์</span></p><div class="card" data-testid="trips-ar-filters"><div class="fl"><label><span class="lbl">ตั้งแต่</span><span class="inp">01/12/2026</span></label><label><span class="lbl">ถึง</span><span class="inp">31/12/2026</span></label><label><span class="lbl">ดูตาม</span><span class="rads"><span class="rad on">วันเดินทาง</span><span class="rad ">วันจอง</span></span></label><label><span class="lbl">สินค้า</span><span class="sel">ทุกสินค้า</span></label><span class="btn pri">ดูรายงาน</span></div><div class="pre"><span class="btn">เดือนนี้</span><span class="btn">เดือนก่อน</span><span class="btn">30 วันที่ผ่านมา</span><span class="btn">30 วันข้างหน้า</span></div></div><nav class="seg" data-testid="trips-ar-tabs"><span class="">เอเจนซี่</span><span class="">คอมมิชชัน</span><span class="">โควตา</span><span class="on">กำไรต่อช่องทาง</span></nav><div class="kpis k4"><div class="kpi" data-testid="trips-ar-kpi-psales"><span>ยอดขาย</span><b class="">127,750.00</b></div><div class="kpi" data-testid="trips-ar-kpi-pnet"><span>หลังหักคอมฯ</span><b class="">106,442.52</b><small>ก่อน VAT</small></div><div class="kpi" data-testid="trips-ar-kpi-pcost"><span>ต้นทุนรอบ</span><b class="">40,700.50</b></div><div class="kpi" data-testid="trips-ar-kpi-pgp"><span>กำไรขั้นต้น</span><b class="">65,742.02</b><small>อัตรากำไรขั้นต้น 55.06%</small><small>ยังไม่หักต้นทุนของ 1 รอบ (เดินทางแล้ว 0 · ยังไม่เดินทาง 1)</small></div></div><section class="card" data-testid="trips-ar-profit"><div class="ch"><h2>กำไรต่อช่องทาง</h2></div><p class="sub">ต้นทุนของแต่ละรอบแบ่งตามจำนวนที่นั่งที่ขายได้ในรอบนั้น — เป็นค่าประมาณ</p><table class="ltab wide" data-testid="trips-ar-profit-table"><colgroup><col style="width:20%"><col><col><col><col><col><col><col><col></colgroup><thead><tr><th class="">ช่องทาง</th><th class="num">ที่นั่ง</th><th class="num">ยอดขาย</th><th class="num">รายได้ก่อน VAT</th><th class="num">คอมมิชชัน</th><th class="num">หลังหักคอมฯ</th><th class="num">ต้นทุนที่ปัน</th><th class="num">กำไรขั้นต้น</th><th class="num">อัตรากำไร</th></tr></thead><tbody><tr class="g"><td class=""><b class="ag">ขายตรง</b></td><td class="num">9</td><td class="num">31,500.00</td><td class="num">29,439.25</td><td class="num">0.00</td><td class="num">29,439.25</td><td class="num">11,662.60</td><td class="num">17,776.65</td><td class="num">60.38%</td></tr><tr class="s"><td class=""><span class="ind">หน้าจองออนไลน์</span></td><td class="num">4</td><td class="num">14,000.00</td><td class="num">13,084.11</td><td class="num">0.00</td><td class="num">13,084.11</td><td class="num">5,375.00</td><td class="num">7,709.11</td><td class="num">58.92%</td></tr><tr class="s"><td class=""><span class="ind">LINE</span></td><td class="num">3</td><td class="num">10,500.00</td><td class="num">9,813.08</td><td class="num">0.00</td><td class="num">9,813.08</td><td class="num">3,600.10</td><td class="num">6,212.98</td><td class="num">63.31%</td></tr><tr class="s"><td class=""><span class="ind">หน้าร้าน</span></td><td class="num">2</td><td class="num">7,000.00</td><td class="num">6,542.06</td><td class="num">0.00</td><td class="num">6,542.06</td><td class="num">2,687.50</td><td class="num">3,854.56</td><td class="num">58.92%</td></tr><tr class="g"><td class=""><b class="ag">ผ่านลิงก์เอเจนซี่</b><small class="hl">มี 1 รอบที่ยังไม่ใส่ต้นทุน</small></td><td class="num">5</td><td class="num">15,750.00</td><td class="num">14,719.63</td><td class="num">1,750.00</td><td class="num">12,969.63</td><td class="num">3,743.82</td><td class="num">9,225.81</td><td class="num">62.68%</td></tr><tr class="g"><td class=""><b class="ag">เอเจนซี่</b><small class="hl">มี 1 รอบที่ยังไม่ใส่ต้นทุน</small></td><td class="num">23</td><td class="num">80,500.00</td><td class="num">75,233.64</td><td class="num">11,200.00</td><td class="num">64,033.64</td><td class="num">24,094.08</td><td class="num">39,939.56</td><td class="num">53.09%</td></tr><tr class="g"><td class=""><b class="ag">ต้นทุนที่ไม่มีที่นั่งให้ปัน</b><small>รอบที่ยกเลิกหรือไม่มีคนเดินทาง 1 รอบ</small></td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">1,200.00</td><td class="num"><span class="dg">-1,200.00</span></td><td class="num">—</td></tr><tr class="tot"><td class=""><b>รวม = รายงานทัวร์</b></td><td class="num">37</td><td class="num">127,750.00</td><td class="num">119,392.52</td><td class="num">12,950.00</td><td class="num">106,442.52</td><td class="num">40,700.50</td><td class="num">65,742.02</td><td class="num">55.06%</td></tr></tbody></table><ul class="mlist"><li class="g"><div class="hd"><b class="ag">ขายตรง</b></div><div class="cs"><span class="c ">ที่นั่ง <b>9</b></span><span class="c ">ยอดขาย <b>31,500.00</b></span><span class="c ">รายได้ก่อน VAT <b>29,439.25</b></span><span class="c ">คอมมิชชัน <b>0.00</b></span><span class="c ">หลังหักคอมฯ <b>29,439.25</b></span><span class="c ">ต้นทุนที่ปัน <b>11,662.60</b></span><span class="c ">กำไรขั้นต้น <b>17,776.65</b></span><span class="c ">อัตรากำไร <b>60.38%</b></span></div></li><li class="s"><div class="hd"><span class="ind">หน้าจองออนไลน์</span></div><div class="cs"><span class="c ">ที่นั่ง <b>4</b></span><span class="c ">ยอดขาย <b>14,000.00</b></span><span class="c ">รายได้ก่อน VAT <b>13,084.11</b></span><span class="c ">คอมมิชชัน <b>0.00</b></span><span class="c ">หลังหักคอมฯ <b>13,084.11</b></span><span class="c ">ต้นทุนที่ปัน <b>5,375.00</b></span><span class="c ">กำไรขั้นต้น <b>7,709.11</b></span><span class="c ">อัตรากำไร <b>58.92%</b></span></div></li><li class="s"><div class="hd"><span class="ind">LINE</span></div><div class="cs"><span class="c ">ที่นั่ง <b>3</b></span><span class="c ">ยอดขาย <b>10,500.00</b></span><span class="c ">รายได้ก่อน VAT <b>9,813.08</b></span><span class="c ">คอมมิชชัน <b>0.00</b></span><span class="c ">หลังหักคอมฯ <b>9,813.08</b></span><span class="c ">ต้นทุนที่ปัน <b>3,600.10</b></span><span class="c ">กำไรขั้นต้น <b>6,212.98</b></span><span class="c ">อัตรากำไร <b>63.31%</b></span></div></li><li class="s"><div class="hd"><span class="ind">หน้าร้าน</span></div><div class="cs"><span class="c ">ที่นั่ง <b>2</b></span><span class="c ">ยอดขาย <b>7,000.00</b></span><span class="c ">รายได้ก่อน VAT <b>6,542.06</b></span><span class="c ">คอมมิชชัน <b>0.00</b></span><span class="c ">หลังหักคอมฯ <b>6,542.06</b></span><span class="c ">ต้นทุนที่ปัน <b>2,687.50</b></span><span class="c ">กำไรขั้นต้น <b>3,854.56</b></span><span class="c ">อัตรากำไร <b>58.92%</b></span></div></li><li class="g"><div class="hd"><b class="ag">ผ่านลิงก์เอเจนซี่</b><small class="hl">มี 1 รอบที่ยังไม่ใส่ต้นทุน</small></div><div class="cs"><span class="c ">ที่นั่ง <b>5</b></span><span class="c ">ยอดขาย <b>15,750.00</b></span><span class="c ">รายได้ก่อน VAT <b>14,719.63</b></span><span class="c ">คอมมิชชัน <b>1,750.00</b></span><span class="c ">หลังหักคอมฯ <b>12,969.63</b></span><span class="c ">ต้นทุนที่ปัน <b>3,743.82</b></span><span class="c ">กำไรขั้นต้น <b>9,225.81</b></span><span class="c ">อัตรากำไร <b>62.68%</b></span></div></li><li class="g"><div class="hd"><b class="ag">เอเจนซี่</b><small class="hl">มี 1 รอบที่ยังไม่ใส่ต้นทุน</small></div><div class="cs"><span class="c ">ที่นั่ง <b>23</b></span><span class="c ">ยอดขาย <b>80,500.00</b></span><span class="c ">รายได้ก่อน VAT <b>75,233.64</b></span><span class="c ">คอมมิชชัน <b>11,200.00</b></span><span class="c ">หลังหักคอมฯ <b>64,033.64</b></span><span class="c ">ต้นทุนที่ปัน <b>24,094.08</b></span><span class="c ">กำไรขั้นต้น <b>39,939.56</b></span><span class="c ">อัตรากำไร <b>53.09%</b></span></div></li><li class="g"><div class="hd"><b class="ag">ต้นทุนที่ไม่มีที่นั่งให้ปัน</b><small>รอบที่ยกเลิกหรือไม่มีคนเดินทาง 1 รอบ</small></div><div class="cs"><span class="c ">ที่นั่ง <b>—</b></span><span class="c ">ยอดขาย <b>—</b></span><span class="c ">รายได้ก่อน VAT <b>—</b></span><span class="c ">คอมมิชชัน <b>—</b></span><span class="c ">หลังหักคอมฯ <b>—</b></span><span class="c ">ต้นทุนที่ปัน <b>1,200.00</b></span><span class="c ">กำไรขั้นต้น <b><span class="dg">-1,200.00</span></b></span><span class="c ">อัตรากำไร <b>—</b></span></div></li><li class="tot"><div class="hd"><b>รวม = รายงานทัวร์</b></div><div class="cs"><span class="c ">ที่นั่ง <b>37</b></span><span class="c ">ยอดขาย <b>127,750.00</b></span><span class="c ">รายได้ก่อน VAT <b>119,392.52</b></span><span class="c ">คอมมิชชัน <b>12,950.00</b></span><span class="c ">หลังหักคอมฯ <b>106,442.52</b></span><span class="c ">ต้นทุนที่ปัน <b>40,700.50</b></span><span class="c ">กำไรขั้นต้น <b>65,742.02</b></span><span class="c ">อัตรากำไร <b>55.06%</b></span></div></li></ul></section><div class="row"><span class="btn" data-testid="trips-ar-export">ส่งออกไฟล์ CSV</span><span class="sub">ไฟล์ของแท็บนี้ · ทุกแถวตามตัวกรอง</span></div></div></main></div></div>
+</body></html>

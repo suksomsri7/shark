@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>05c · Shop agent reports — states</title>
+<style>
+
+
+:root{
+  --ink:#0a0a0a; --ink2:#404040; --mut:#737373; --mut2:#a3a3a3;
+  --line:#e5e5e5; --line2:#d4d4d4; --sf:#fff; --sf2:#fafafa; --stage:#f4f5f7;
+  --acc:#1d4ed8; --acc-bg:#e9eefc; --dg:#b91c1c;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+body{font-family:'IBM Plex Sans Thai','Noto Sans Thai',system-ui,sans-serif;color:var(--ink);background:var(--stage);font-size:14px;line-height:1.5}
+code,.mono{font-family:ui-monospace,'DejaVu Sans Mono',Menlo,monospace}
+.cap{max-width:1440px;margin:0 auto;padding:18px 24px 10px;font-size:12.5px;font-weight:700;color:var(--ink2);line-height:1.6}
+.cap span{font-weight:400;color:var(--mut)}
+.tid{font:500 10.5px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;color:var(--acc);background:var(--acc-bg);border-radius:4px;padding:1px 5px;white-space:nowrap;vertical-align:middle}
+.sp{flex:1}
+.mut{color:var(--mut)}.ink2{color:var(--ink2)}.dg{color:var(--dg)}
+small{font-size:12.5px}
+
+
+.app{max-width:1440px;margin:0 auto 28px;background:var(--sf);border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.topbar{height:56px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line)}
+.topbar .lg{width:32px;height:32px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700}
+.topbar b{font-size:14.5px}
+.topbar .rep{border:1px solid var(--ink);border-radius:999px;padding:6px 14px;font-size:13px}
+.topbar .av{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#fff 0 30%,var(--acc) 31% 60%,var(--acc-bg) 61%)}
+.topbar .hb{display:none;font-size:22px;line-height:1;width:28px}
+.body{display:flex}
+.side{width:288px;flex:none;border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:6px;min-height:100%}
+.side .biz{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px}
+.side .biz i{width:34px;height:34px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700}
+.side .biz small{display:block;color:var(--mut);font-size:11px}
+.side .it{padding:9px 10px;border-radius:8px;color:var(--ink2)}
+.side .it.on{border:1px solid var(--line);color:var(--acc);font-weight:700}
+.side .grp{font-size:12px;color:var(--mut);margin-top:10px}
+.main{flex:1;min-width:0;padding:0 24px 32px}
+.unav{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:64px;border-bottom:1px solid var(--line);padding:8px 0}
+.unav .u{display:flex;align-items:center;gap:8px;font-weight:700;margin-right:10px}
+.unav .u i{width:32px;height:32px;border-radius:8px;background:var(--ink);color:#fff;display:grid;place-items:center;font-style:normal;font-size:13px}
+.unav a{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:8px;color:var(--ink2);white-space:nowrap;text-decoration:none}
+.unav a.on{background:var(--sf2);font-weight:700;color:var(--ink);border:1px solid var(--line)}
+.soon{border:1px dashed var(--line2);border-radius:6px;padding:0 6px;color:var(--mut);font-size:12.5px}
+
+
+.ph{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:22px 0 18px}
+.ph h1{font-size:22px;line-height:1.3}
+.ph p{color:var(--mut);font-size:13.5px}
+
+
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.full{grid-column:1/-1}
+.card{display:flex;flex-direction:column;gap:12px;min-width:0;border:1px solid var(--line);border-radius:16px;background:var(--sf);padding:20px}
+.ch{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ch h2{font-size:16px;line-height:1.35}
+.sub{color:var(--mut);font-size:13.5px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--sf);font-size:13.5px;color:var(--ink);white-space:nowrap}
+.btn.sm{min-height:36px;padding:0 10px;font-size:13px}
+.btn.pri{background:var(--ink);color:var(--sf);border-color:var(--ink);font-weight:700;padding:0 16px}
+.btn.dgr{color:var(--dg)}
+.btn.off{color:var(--mut2);background:var(--sf2)}
+.lnk{color:var(--ink2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
+.lnk.acc{color:var(--acc);text-decoration-color:currentColor}
+.inp{min-height:44px;border:1px solid var(--line2);border-radius:8px;padding:0 12px;display:flex;align-items:center;font-size:14px;background:var(--sf);min-width:0}
+.inp.err{border-color:var(--dg);box-shadow:inset 0 0 0 1px var(--dg)}
+.inp .ph2{color:var(--mut2)}
+.sel{min-height:44px;border:1px solid var(--line2);border-radius:8px;padding:0 12px;display:flex;align-items:center;gap:8px;font-size:14px;background:var(--sf);min-width:0}
+.sel::after{content:"▾";margin-left:auto;color:var(--mut)}
+.lbl{font-size:12.5px;color:var(--ink2);font-weight:600;margin-bottom:4px;display:block}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;background:var(--sf2);flex-wrap:wrap}
+.seg span{padding:7px 14px;border-radius:8px;font-size:13.5px;color:var(--ink2);white-space:nowrap}
+.seg span.on{background:var(--sf);color:var(--ink);font-weight:700;box-shadow:0 0 0 1px var(--line2)}
+.note{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);background:var(--sf2);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--ink2)}
+.note.acc{border-color:var(--acc-bg);background:var(--acc-bg);color:var(--ink)}
+.note.dg{border-color:var(--dg);background:var(--sf);color:var(--ink)}
+.note .ic{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;display:grid;place-items:center;font-size:11px;font-weight:700;margin-top:1px}
+.note.dg .ic{color:var(--dg)}.note.acc .ic{color:var(--acc)}
+.note b{display:block}
+.errl{color:var(--dg);font-size:13px;display:flex;gap:6px;align-items:flex-start}
+.errl::before{content:"!";flex:none;width:16px;height:16px;border-radius:50%;background:var(--dg);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;margin-top:2px}
+.okl{font-size:13px;color:var(--ink2)}
+
+
+.lk{display:flex;gap:16px;min-width:0}
+.qr{flex:none;width:148px;height:148px;border:1px solid var(--line);border-radius:12px;padding:8px;background:var(--sf);display:grid;place-items:center}
+.qr i{display:block;width:130px;height:130px;position:relative;
+  background:
+   linear-gradient(var(--sf),var(--sf)) 0 0/0 0 no-repeat,
+   repeating-conic-gradient(var(--ink) 0 25%,var(--sf) 0 50%) 0 0/13px 13px}
+.qr i::before,.qr i::after,.qr b{content:"";position:absolute;width:38px;height:38px;border:7px solid var(--ink);background:var(--sf);box-shadow:inset 0 0 0 5px var(--sf),inset 0 0 0 20px var(--ink)}
+.qr i::before{left:0;top:0}.qr i::after{right:0;top:0}
+.qr b{left:0;bottom:0}
+.qr.none{background:var(--sf2);border-style:dashed}
+.qr.none p{font-size:12.5px;color:var(--mut);text-align:center;padding:6px}
+.urlrow{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--sf2);border-radius:8px;padding:4px 4px 4px 12px;min-width:0}
+.urlrow span{flex:1;min-width:0;font-weight:700;font-size:14px;overflow-wrap:anywhere}
+.plist{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.prow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);min-width:0}
+.prow .nm{flex:1;min-width:0}
+.prow .nm b{display:block;font-size:13.5px;font-weight:600}
+.prow .nm small{display:block;color:var(--mut);overflow-wrap:anywhere}
+
+
+.emb{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px}
+.opts{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.2fr);gap:12px}
+.code{font:12.5px/1.75 ui-monospace,'DejaVu Sans Mono',Menlo,monospace;background:var(--ink);color:var(--line);border-radius:12px;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.code .a{color:#9db4f5}.code .v{color:#fff}
+.pv{border:1px dashed var(--line2);border-radius:14px;background:var(--sf2);padding:14px;display:flex;flex-direction:column;gap:10px}
+.pv .site{border:1px solid var(--line);border-radius:10px;background:var(--sf);overflow:hidden}
+.pv .site .bar{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line);font-size:12px;color:var(--mut)}
+.pv .site .bar i{width:8px;height:8px;border-radius:50%;background:var(--line2)}
+.pv .site .pg2{padding:16px;display:flex;flex-direction:column;gap:8px}
+.pv .ln{height:8px;border-radius:4px;background:var(--line)}
+.pv .mockbtn{align-self:flex-start;background:#0b132b;color:#fff;border-radius:10px;padding:12px 20px;font-weight:600;font-size:14px}
+.pv .mockframe{border:1.5px dashed var(--mut2);border-radius:10px;height:118px;display:grid;place-items:center;color:var(--mut);font-size:12.5px;text-align:center;padding:8px}
+
+
+.add{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.add .inp{flex:1;min-width:220px}
+.dtab{width:100%;border-collapse:collapse;font-size:13.5px}
+.dtab th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.dtab td{padding:12px;border-bottom:1px solid var(--line);vertical-align:top}
+.dtab tr.open td{border-bottom:0;background:var(--sf2)}
+.dtab tr.proofrow td{background:var(--sf2);padding-top:0}
+.dtab .host{font-weight:700;font-size:14px;overflow-wrap:anywhere}
+.dtab small{display:block;color:var(--mut)}
+.dtab .acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.st{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px;font-size:12.5px;font-weight:700;white-space:nowrap;border:1.5px solid transparent}
+.st.v{background:var(--ink);color:var(--sf)}
+.st.p{background:var(--acc-bg);color:var(--acc);border-color:var(--acc);border-style:dashed}
+.st.f{color:var(--dg);border-color:var(--dg);background:var(--sf)}
+.st.x{background:var(--dg);color:#fff}
+.why{margin-top:4px;font-size:12.5px;color:var(--ink2)}
+.why.dg{color:var(--dg)}
+.proof{border:1px solid var(--line);border-radius:12px;background:var(--sf);padding:14px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.way{display:flex;flex-direction:column;gap:8px;min-width:0}
+.way h4{font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rec{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:6px 8px;align-items:center;font-size:12.5px}
+.rec .k{color:var(--mut)}
+.rec .val{font:12.5px/1.45 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;overflow-wrap:anywhere}
+.mtag{font:12.5px/1.5 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;overflow-wrap:anywhere}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 20px;font-size:13px;color:var(--ink2)}
+.facts div{display:flex;gap:8px}
+.facts div::before{content:"•";color:var(--mut)}
+.capbar{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--ink2)}
+.capbar b{color:var(--ink)}
+.dlist{display:none}
+.empty{border:1px dashed var(--line2);border-radius:12px;padding:22px;text-align:center;color:var(--mut);display:flex;flex-direction:column;gap:6px;align-items:center}
+.empty b{color:var(--ink);font-size:14.5px}
+
+
+.vrow{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.vrow:last-child{border-bottom:0}
+.vrow b{font-size:14px;font-weight:600}.vrow small{display:block;color:var(--mut)}
+.vrow .n{text-align:right;font-weight:700;font-size:16px;font-variant-numeric:tabular-nums}
+.vrow .bar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.vrow .bar i{display:block;height:100%;background:var(--ink)}
+.range{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+
+.dlg{border:1px solid var(--line2);border-radius:16px;background:var(--sf);padding:20px;max-width:440px;box-shadow:0 12px 32px rgba(0,0,0,.12);display:flex;flex-direction:column;gap:12px}
+.dlg h3{font-size:16px}
+.dlg .row{display:flex;gap:8px;justify-content:flex-end}
+
+
+.scene{max-width:1440px;margin:0 auto 26px;background:var(--sf);border:1px solid var(--line2);border-radius:8px;padding:20px 24px}
+.scene>h3{font-size:14px;margin-bottom:4px}
+.scene>p.d{font-size:12.5px;color:var(--mut);margin-bottom:14px}
+.sgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
+.sgrid.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+
+
+@media (max-width:760px){
+  .cap{padding:12px 12px 8px}
+  .app{border:0;border-radius:0;margin:0}
+  .tid{display:none}
+  .topbar .hb{display:block}.topbar .rep{display:none}
+  .side{display:none}
+  .main{padding:0 16px 28px}
+  .unav{padding:10px 0}
+  .unav a{padding:0 12px}
+  .ph h1{font-size:20px}
+  .grid,.emb,.opts,.proof,.facts,.sgrid,.sgrid.c3{grid-template-columns:minmax(0,1fr)}
+  .card{padding:16px}
+  .lk{flex-direction:column-reverse}
+  .dtab{display:none}
+  .dlist{display:flex;flex-direction:column;gap:10px}
+  .ditem{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+  .ditem .hd{display:flex;align-items:flex-start;gap:8px}
+  .ditem .hd b{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}
+  .ditem .mt{font-size:12.5px;color:var(--mut);display:flex;flex-direction:column;gap:2px}
+  .ditem .acts{display:flex;gap:8px;flex-wrap:wrap}
+  .ditem .acts .btn{flex:1}
+  .rec{grid-template-columns:minmax(0,1fr) auto}
+  .rec .k{grid-column:1/-1;margin-bottom:-4px}
+  .add .inp{min-width:0;flex-basis:100%}
+  .add .btn{flex:1}
+}
+.urlrow .btn{flex:none}
+.urlrow span{overflow-wrap:break-word;word-break:keep-all}
+.dtab{table-layout:fixed}
+.dtab col.c1{width:23%}.dtab col.c2{width:14%}.dtab col.c3{width:27%}.dtab col.c4{width:13%}.dtab col.c5{width:23%}
+.dtab .acts{flex-wrap:nowrap}
+@media (max-width:760px){
+  .rec{grid-template-columns:minmax(0,1fr)}
+  .rec .btn{justify-self:start}
+  .rec .val,.mtag{font-size:12px}
+}
+.ro{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:999px;padding:2px 10px;font-size:12.5px;color:var(--ink2)}
+.mini{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.mini h5{font-size:12.5px;color:var(--mut);font-weight:600}
+.dim{position:relative;border-radius:12px;background:rgba(10,10,10,.35);padding:28px;display:grid;place-items:center}
+
+
+.subnav{display:flex;gap:4px;flex-wrap:wrap;margin-top:14px}
+.subnav span{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);color:var(--ink2);font-size:13.5px;white-space:nowrap}
+.subnav span.on{background:var(--ink);color:var(--sf);border-color:var(--ink);font-weight:700}
+.ph .act{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.filters .sel{min-width:200px}
+.ltab{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed}
+.ltab th{text-align:left;font-size:12px;color:var(--mut);font-weight:600;padding:10px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ltab td{padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:break-word}
+.ltab td.num,.ltab th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ltab tr.dimrow td{color:var(--mut)}
+.ltab b.ag{display:block;font-size:14px}
+.ltab small{display:block;color:var(--mut)}
+.ltab .acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.url{font:12.5px/1.45 ui-monospace,'DejaVu Sans Mono',monospace;background:var(--sf2);border:1px solid var(--line);border-radius:6px;padding:5px 8px;overflow-wrap:anywhere;display:block}
+.urlbox{display:flex;flex-direction:column;gap:6px;min-width:0}
+.st.ok{background:var(--ink);color:var(--sf)}
+.st.exp{color:var(--mut);border-color:var(--line2);border-style:dashed;background:var(--sf2)}
+.st.rev{color:var(--dg);border-color:var(--dg);background:var(--sf)}
+.st.sus{background:var(--dg);color:#fff}
+.st.due{background:var(--ink);color:var(--sf)}
+.st.wait{background:var(--acc-bg);color:var(--acc);border-color:var(--acc);border-style:dashed}
+.st.none{color:var(--mut);border-color:var(--line2);background:var(--sf)}
+.st.net{color:var(--ink2);border-color:var(--line2);background:var(--sf2)}
+.llist{display:none}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.kpi small{color:var(--mut);font-size:12.5px}
+.kpi b{font-size:20px;font-variant-numeric:tabular-nums;line-height:1.3}
+.kpi.hi{border:2px solid var(--ink)}
+.kpi .s2{font-size:12.5px;color:var(--ink2)}
+.warn{display:flex;gap:10px;align-items:flex-start;border:2px solid var(--ink);border-radius:12px;padding:12px 14px;font-size:13.5px;background:var(--sf)}
+.warn .ic{flex:none;width:20px;height:20px;border-radius:50%;background:var(--ink);color:var(--sf);display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:1px}
+.warn b{display:block}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+.sep{border:1px dashed var(--line2);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;background:var(--sf2)}
+.sep .big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.money{font-variant-numeric:tabular-nums;white-space:nowrap}
+.form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 18px}
+.form .full{grid-column:1/-1}
+.help{font-size:12.5px;color:var(--mut);margin-top:4px}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:14px}
+.chk i{flex:none;width:20px;height:20px;border:1.5px solid var(--ink);border-radius:5px;display:grid;place-items:center;font-style:normal;font-size:13px;margin-top:1px}
+.chk i.on{background:var(--ink);color:var(--sf)}
+.pct{display:flex;align-items:center;gap:8px}
+.pct .inp{width:120px}
+.inp.dis,.sel.dis{background:var(--sf2);color:var(--mut2);border-style:dashed}
+.ro-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:6px 12px;background:var(--sf2);font-size:14px}
+.radio{display:flex;flex-direction:column;gap:8px}
+.radio label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}
+.radio label.on{border:2px solid var(--ink)}
+.radio label.off{color:var(--mut2);background:var(--sf2);border-style:dashed}
+.radio i{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;margin-top:2px;position:relative}
+.radio label.on i::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--ink)}
+.radio small{display:block;color:var(--mut);font-size:12.5px}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+
+
+.bk{background:var(--sf2);border:1px solid var(--line2);border-radius:12px;overflow:hidden}
+.bk .hd{display:flex;align-items:center;gap:12px;padding:12px 24px;background:var(--sf);border-bottom:1px solid var(--line)}
+.bk .hd .lg{width:40px;height:40px;border-radius:8px;background:#0b132b;color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+.bk .hd b{font-size:16px;flex:1;min-width:0}
+.bk .hd .lang{display:flex;gap:8px}
+.bk .hd .lang span{min-width:44px;min-height:44px;display:grid;place-items:center;border-radius:8px;border:1px solid var(--line);font-size:14px}
+.bk .hd .lang span.on{background:#0b132b;color:#fff;border-color:#0b132b}
+.agbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 24px;background:var(--sf);border-bottom:1px solid var(--line);font-size:14px}
+.agbar .mk{flex:none;width:28px;height:28px;border-radius:50%;background:var(--sf2);border:1px solid var(--line2);display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--ink2)}
+.agbar b{font-weight:700}
+.agbar small{color:var(--mut);font-size:12.5px;flex-basis:auto}
+.bk .bm{padding:24px 40px 32px}
+.bgrid{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:32px;align-items:start;max-width:1100px;margin:0 auto}
+.bcard{background:var(--sf);border:1px solid var(--line);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.bcard h1{font-size:22px;line-height:1.35}
+.bcard h2{font-size:17px;line-height:1.35}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;font-size:13.5px;color:var(--mut)}
+.steps span{display:flex;flex-direction:column;gap:4px}
+.steps span::before{content:"";height:4px;border-radius:4px;background:var(--line)}
+.steps span.dn::before{background:var(--ink)}
+.steps span.on{color:var(--ink);font-weight:700}
+.blines{display:flex;flex-direction:column}
+.bl{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.bl:last-child{border-bottom:0}
+.bl .l{min-width:0}
+.bl .q{color:var(--mut);margin-left:4px;white-space:nowrap}
+.bl .pt{display:block;color:var(--mut);font-size:13px}
+.bl .a{flex:none;font-weight:600;font-variant-numeric:tabular-nums}
+.bl.disc{background:var(--sf2);margin:0 -10px;padding:9px 10px;border-radius:8px;border-bottom:0}
+.bl.disc .a{color:var(--ink)}
+.btot{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:12px}
+.btot span{font-size:15px;font-weight:700}
+.btot b{font-size:24px;font-variant-numeric:tabular-nums}
+.bnote{font-size:13.5px;color:var(--ink2)}
+.cta{display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:12px;background:#0b132b;color:#fff;font-weight:700;font-size:15px;padding:0 20px;text-align:center}
+.cta.ghost{background:var(--sf);color:var(--ink);border:1px solid var(--line2)}
+.binp{min-height:44px;border:1px solid var(--line2);border-radius:12px;padding:0 12px;display:flex;align-items:center;color:var(--mut2);font-size:14px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;font-size:13px;text-align:center}
+.cal span{border:1px solid var(--line);border-radius:10px;padding:8px 0;background:var(--sf)}
+.cal span.h{border:0;background:none;color:var(--mut);padding:2px 0}
+.cal span.x{color:var(--mut2);background:var(--sf2)}
+.cal span.on{background:var(--ink);color:var(--sf);font-weight:700}
+.paxrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.paxrow:last-child{border-bottom:0}
+.stepper{display:flex;align-items:center;gap:8px;flex:none}
+.stepper i{width:40px;height:40px;border:1px solid var(--line2);border-radius:10px;display:grid;place-items:center;font-style:normal;font-weight:700}
+.botbar{display:none}
+.pc{border:1.5px solid var(--dg);border-radius:16px;background:var(--sf);padding:20px;display:flex;flex-direction:column;gap:10px}
+.pc .was{text-decoration:line-through;color:var(--mut)}
+.scenes2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 8px;background:var(--ink);color:var(--sf);margin-right:6px;vertical-align:middle}
+.tag.alt{background:var(--sf);color:var(--ink);border:1px solid var(--ink)}
+.chan{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lkchip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--ink);border-radius:999px;padding:0 8px;font-size:12px;font-weight:600;white-space:nowrap}
+
+@media (max-width:760px){
+  .ph .act{margin-left:0;width:100%}
+  .ph .act .btn{flex:1}
+  .filters .sel{min-width:0;flex:1 1 100%}
+  .ltab{display:none}
+  .llist{display:flex;flex-direction:column;gap:10px}
+  .litem{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+  .litem .hd2{display:flex;align-items:flex-start;gap:8px}
+  .litem .hd2 b{flex:1;min-width:0;font-size:14.5px}
+  .litem .mt{font-size:13px;color:var(--ink2);display:grid;grid-template-columns:96px minmax(0,1fr);gap:2px 8px}
+  .litem .mt .k{color:var(--mut)}
+  .litem .acts{display:flex;gap:8px;flex-wrap:wrap}
+  .litem .acts .btn{flex:1}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis .kpi:first-child{grid-column:1/-1}
+  .two,.form,.scenes2{grid-template-columns:minmax(0,1fr)}
+  .bk{border-radius:0;border-left:0;border-right:0}
+  .bk .hd{padding:10px 16px}
+  .agbar{padding:10px 16px}
+  .bk .bm{padding:16px 16px 20px}
+  .bgrid{grid-template-columns:minmax(0,1fr);gap:16px}
+  .bcard h1{font-size:20px}
+  .botbar{display:flex;align-items:center;gap:12px;justify-content:space-between;border-top:1px solid var(--line);background:var(--sf);padding:12px 16px}
+  .botbar b{font-size:18px;font-variant-numeric:tabular-nums}
+  .botbar .cta{min-height:44px}
+  .hide-m{display:none}
+  .scene{padding:16px 0;border-left:0;border-right:0;border-radius:0}
+  .scene>h3,.scene>p.d{padding:0 16px}
+  .scene .pad-m{padding:0 16px}
+}
+@media (min-width:761px){.only-m{display:none}}
+
+.nw{white-space:nowrap}
+
+
+
+.unav+.subnav{margin-top:14px}.stk{display:flex;flex-direction:column;gap:16px;margin-top:20px}
+.rh{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:-8px}.rh h1{font-size:20px}
+.est{border:1px dashed var(--ink);border-radius:6px;padding:2px 8px;font-size:13px}
+.fl{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}.fl .inp{width:150px}.fl .sel{width:180px}.pre,.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.rads{display:flex;gap:14px;min-height:44px;align-items:center}.rad{white-space:nowrap}.rad::before{content:"";display:inline-block;width:14px;height:14px;border:1.5px solid var(--mut);border-radius:50%;margin-right:6px;vertical-align:-2px}.rad.on::before{border:4.5px solid var(--acc)}
+.stk>.seg{align-self:flex-start;max-width:100%}
+.kpis{display:grid;gap:12px;grid-template-columns:repeat(4,minmax(0,1fr))}.kpis.k6{grid-template-columns:repeat(6,minmax(0,1fr))}.kpis.k5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.kpi{border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:4px;min-width:0}.kpis .kpi{grid-column:auto!important}.kpi span{color:var(--mut);font-size:13.5px}.kpi b{font-size:18px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.kpi small{color:var(--ink2)}
+.ltab.wide th{white-space:normal;vertical-align:bottom}.ltab.wide td,.ltab.wide th{padding:10px 8px}
+.ltab td b.ag{font-size:14px}.ltab .ind{padding-left:14px}.ltab tr.s td{color:var(--ink2);padding-top:6px;padding-bottom:6px}
+.ltab tr.tot td{font-weight:700;border-bottom:0}.hl{color:var(--ink)!important}.mlist{display:none;list-style:none}
+.eq,.kl{list-style:none;display:flex;flex-direction:column}.eq{max-width:560px}.eq li{display:flex;justify-content:space-between;gap:16px;padding:7px 0;border-bottom:1px solid var(--line)}.eq b{font-variant-numeric:tabular-nums}.eq .tot{font-weight:700;border-bottom:1px solid var(--ink)}
+.kl li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.kl .nm{flex:1;min-width:0;overflow-wrap:anywhere}.kl small{display:block;color:var(--mut)}h3{font-size:14px}.sw{display:inline-flex;align-items:center;gap:8px;min-height:44px;white-space:nowrap}.sw::before{content:"";width:38px;height:22px;border-radius:999px;background:radial-gradient(circle at 27px 11px,var(--sf) 0 8px,transparent 8.5px),var(--ink)}
+.ink{color:var(--ink)}.wl{border:1px dashed var(--line2);border-radius:8px;padding:8px 12px}.er{border:1px solid var(--dg);color:var(--dg);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+.emp{border:1px dashed var(--line2);border-radius:8px;padding:28px 12px;text-align:center;color:var(--mut)}.dlg{background:var(--sf);border-radius:16px;padding:20px;max-width:420px;display:flex;flex-direction:column;gap:12px}
+@media (max-width:760px){.kpis,.kpis.k5,.kpis.k6{grid-template-columns:repeat(2,minmax(0,1fr))}.ltab.wide{display:none}.mlist{display:flex;flex-direction:column}.mlist li{padding:12px 0;border-top:1px solid var(--line)}.mlist li:first-child{border-top:0}.mlist li.s{padding:6px 0 6px 12px;border-top:0}.mlist .hd{margin-bottom:4px}.mlist .hd small,.mlist b.ag{display:block}.mlist .hd small{color:var(--mut)}.cs{display:flex;flex-wrap:wrap;gap:2px 14px}.c{color:var(--ink2);white-space:nowrap}.c b{color:var(--ink);font-variant-numeric:tabular-nums}.fl .inp,.fl .sel{width:100%}.fl label{flex:1 1 140px}.fl label:has(.rads){flex-basis:100%}.kpi{padding:12px}.kpi b{font-size:16px}.mlist li.tot{border-top:1px solid var(--ink)}}
+</style></head><body>
+<p class="cap">05c-S1 · Empty — no agent bookings in this range</p><div class="app" data-frame="S1"><div class="topbar"><span class="hb">☰</span><span class="lg">AD</span><b>Andaman Dive</b><span class="sp"></span><span class="rep">Report a problem</span><span class="av"></span></div><div class="body"><aside class="side"><div class="biz"><i>AD</i><span><small>Business</small><b>Andaman Dive</b></span></div><span class="it">Home</span><span class="grp">All systems</span><span class="it on">Phuket Tours</span></aside><main class="main"><nav class="unav"><span class="u"><i>P</i>Phuket Tours</span><a class="">Products</a><a class="">Departures</a><a class="">Bookings</a><a class="on">Agents</a><a class="">Booking page &amp; channels</a><a class="">Settings</a></nav><div class="subnav"><span>Sales links</span><span>Accounts &amp; contracts</span><span>Sales media</span><span class="on">Reports</span></div><div class="stk"><div class="rh"><h1>Agent reports</h1><span class="ink2">1 – 31 Dec 2026</span><span class="est">Estimate — trip not closed yet</span></div><p class="sub">Management figures, not accounting reports · same sales figures as <span class="lnk">Tour reports</span></p><div class="card" data-testid="trips-ar-filters"><div class="fl"><label><span class="lbl">From</span><span class="inp">12/01/2026</span></label><label><span class="lbl">To</span><span class="inp">12/31/2026</span></label><label><span class="lbl">Count by</span><span class="rads"><span class="rad on">Travel date</span><span class="rad ">Booking date</span></span></label><label><span class="lbl">Product</span><span class="sel">All products</span></label><label><span class="lbl">Agent</span><span class="sel">All agents</span></label><span class="btn pri">Show report</span></div><div class="pre"><span class="btn">This month</span><span class="btn">Last month</span><span class="btn">Last 30 days</span><span class="btn">Next 30 days</span></div></div><nav class="seg" data-testid="trips-ar-tabs"><span class="on">Agents</span><span class="">Commission</span><span class="">Allotments</span><span class="">Profit by channel</span></nav><p class="emp" data-testid="trips-ar-empty">No agent bookings in this range — try another range</p></div></main></div></div><p class="cap">05c-S2 · No cost access — no commission or profit tabs, no commission columns</p><div class="app" data-frame="S2"><div class="topbar"><span class="hb">☰</span><span class="lg">AD</span><b>Andaman Dive</b><span class="sp"></span><span class="rep">Report a problem</span><span class="av"></span></div><div class="body"><aside class="side"><div class="biz"><i>AD</i><span><small>Business</small><b>Andaman Dive</b></span></div><span class="it">Home</span><span class="grp">All systems</span><span class="it on">Phuket Tours</span></aside><main class="main"><nav class="unav"><span class="u"><i>P</i>Phuket Tours</span><a class="">Products</a><a class="">Departures</a><a class="">Bookings</a><a class="on">Agents</a><a class="">Booking page &amp; channels</a><a class="">Settings</a></nav><div class="subnav"><span>Sales links</span><span>Accounts &amp; contracts</span><span>Sales media</span><span class="on">Reports</span></div><div class="stk"><div class="rh"><h1>Agent reports</h1><span class="ink2">1 – 31 Dec 2026</span><span class="est">Estimate — trip not closed yet</span></div><p class="sub">Management figures, not accounting reports · same sales figures as <span class="lnk">Tour reports</span></p><div class="card" data-testid="trips-ar-filters"><div class="fl"><label><span class="lbl">From</span><span class="inp">12/01/2026</span></label><label><span class="lbl">To</span><span class="inp">12/31/2026</span></label><label><span class="lbl">Count by</span><span class="rads"><span class="rad on">Travel date</span><span class="rad ">Booking date</span></span></label><label><span class="lbl">Product</span><span class="sel">All products</span></label><label><span class="lbl">Agent</span><span class="sel">All agents</span></label><span class="btn pri">Show report</span></div><div class="pre"><span class="btn">This month</span><span class="btn">Last month</span><span class="btn">Last 30 days</span><span class="btn">Next 30 days</span></div></div><nav class="seg" data-testid="trips-ar-tabs"><span class="on">Agents</span><span class="">Allotments</span></nav><div class="kpis k5"><div class="kpi" data-testid="trips-ar-kpi-sales"><span>Sales through agents</span><b class="">96,250.00</b><small>Share 75.34% of all sales 127,750.00</small></div><div class="kpi" data-testid="trips-ar-kpi-rev"><span>Revenue before VAT</span><b class="">89,953.27</b></div><div class="kpi" data-testid="trips-ar-kpi-cancel"><span>Cancellation rate</span><b class="">10.00%</b><small>1 of 10 bookings cancelled</small></div><div class="kpi" data-testid="trips-ar-kpi-fee"><span>Cancellation fees in agent ledger</span><b class="">3,500.00</b><small>Not included in sales</small></div><div class="kpi" data-testid="trips-ar-kpi-bal"><span>Agents owe the shop now</span><b class="">79,100.00</b><small>All branches · not tied to the dates</small></div></div><section class="card" data-testid="trips-ar-agents"><div class="ch"><h2>Sales by agent</h2></div><table class="ltab wide" data-testid="trips-ar-agents-table"><colgroup><col style="width:20%"><col><col><col><col><col><col><col></colgroup><thead><tr><th class="">Agent</th><th class="num">Bookings</th><th class="num">Seats</th><th class="num">Sales</th><th class="num">Cancelled</th><th class="num">No-shows</th><th class="num">Fees in ledger</th><th class="num">Owes now</th></tr></thead><tbody><tr class=""><td class=""><b class="ag">Phuket Travel Desk</b><small>PTD · Agent portal · credit</small></td><td class="num">3</td><td class="num">18</td><td class="num">63,000.00</td><td class="num">1 · 25.00%</td><td class="num">0</td><td class="num">3,500.00</td><td class="num">57,050.00</td></tr><tr class=""><td class=""><b class="ag">Blue Planet Tours</b><small>BPT · Agent portal · credit</small><small class="hl">1 booking in a cancelled departure, not settled</small></td><td class="num">2</td><td class="num">5</td><td class="num">17,500.00</td><td class="num">0 · 0.00%</td><td class="num">1</td><td class="num">0.00</td><td class="num">22,050.00</td></tr><tr class=""><td class=""><b class="ag">Kata Holiday</b><small>KTH · Sales link · shop collects</small></td><td class="num">3</td><td class="num">5</td><td class="num">15,750.00</td><td class="num">0 · 0.00%</td><td class="num">1</td><td class="num">0.00</td><td class="num">0.00</td></tr><tr class="tot"><td class=""><b>All agents</b></td><td class="num">8</td><td class="num">28</td><td class="num">96,250.00</td><td class="num">1 · 10.00%</td><td class="num">2</td><td class="num">3,500.00</td><td class="num">79,100.00</td></tr></tbody></table><ul class="mlist"><li class=""><div class="hd"><b class="ag">Phuket Travel Desk</b><small>PTD · Agent portal · credit</small></div><div class="cs"><span class="c ">Bookings <b>3</b></span><span class="c ">Seats <b>18</b></span><span class="c ">Sales <b>63,000.00</b></span><span class="c ">Cancelled <b>1 · 25.00%</b></span><span class="c ">No-shows <b>0</b></span><span class="c ">Fees in ledger <b>3,500.00</b></span><span class="c ">Owes now <b>57,050.00</b></span></div></li><li class=""><div class="hd"><b class="ag">Blue Planet Tours</b><small>BPT · Agent portal · credit</small><small class="hl">1 booking in a cancelled departure, not settled</small></div><div class="cs"><span class="c ">Bookings <b>2</b></span><span class="c ">Seats <b>5</b></span><span class="c ">Sales <b>17,500.00</b></span><span class="c ">Cancelled <b>0 · 0.00%</b></span><span class="c ">No-shows <b>1</b></span><span class="c ">Fees in ledger <b>0.00</b></span><span class="c ">Owes now <b>22,050.00</b></span></div></li><li class=""><div class="hd"><b class="ag">Kata Holiday</b><small>KTH · Sales link · shop collects</small></div><div class="cs"><span class="c ">Bookings <b>3</b></span><span class="c ">Seats <b>5</b></span><span class="c ">Sales <b>15,750.00</b></span><span class="c ">Cancelled <b>0 · 0.00%</b></span><span class="c ">No-shows <b>1</b></span><span class="c ">Fees in ledger <b>0.00</b></span><span class="c ">Owes now <b>0.00</b></span></div></li><li class="tot"><div class="hd"><b>All agents</b></div><div class="cs"><span class="c ">Bookings <b>8</b></span><span class="c ">Seats <b>28</b></span><span class="c ">Sales <b>96,250.00</b></span><span class="c ">Cancelled <b>1 · 10.00%</b></span><span class="c ">No-shows <b>2</b></span><span class="c ">Fees in ledger <b>3,500.00</b></span><span class="c ">Owes now <b>79,100.00</b></span></div></li></ul><p class="sub" data-testid="trips-ar-direct">Not through agents <b class="ink">31,500.00</b> · Total <b class="ink">127,750.00</b> same as Tour reports</p><p class="sub">4 active agents have no bookings in this range</p></section><section class="card" data-testid="trips-ar-reconcile"><div class="ch"><h2>Reconcile with the agent ledger</h2></div><p class="sub">Only bookings where the agent collects, in this range</p><ul class="eq"><li><span>Sales in this report</span><b>80,500.00</b></li><li><span>+ Cancelled bookings (original charge)</span><b>7,000.00</b></li><li><span>+ Cancelled departures not settled</span><b>7,000.00</b></li><li class="tot"><span>= Charges in the ledger</span><b>94,500.00</b></li><li><span>On issued statements</span><b>73,500.00</b></li><li><span>Not on a statement yet</span><b>21,000.00</b></li></ul><p class="okl" data-testid="trips-ar-reconcile-ok">Matches to the satang</p></section></div></main></div></div><p class="cap">05c-S3 · Profit tab opened by URL without access</p><div class="app" data-frame="S3"><div class="topbar"><span class="hb">☰</span><span class="lg">AD</span><b>Andaman Dive</b><span class="sp"></span><span class="rep">Report a problem</span><span class="av"></span></div><div class="body"><aside class="side"><div class="biz"><i>AD</i><span><small>Business</small><b>Andaman Dive</b></span></div><span class="it">Home</span><span class="grp">All systems</span><span class="it on">Phuket Tours</span></aside><main class="main"><nav class="unav"><span class="u"><i>P</i>Phuket Tours</span><a class="">Products</a><a class="">Departures</a><a class="">Bookings</a><a class="on">Agents</a><a class="">Booking page &amp; channels</a><a class="">Settings</a></nav><div class="subnav"><span>Sales links</span><span>Accounts &amp; contracts</span><span>Sales media</span><span class="on">Reports</span></div><div class="stk"><div class="rh"><h1>Agent reports</h1><span class="ink2">1 – 31 Dec 2026</span><span class="est">Estimate — trip not closed yet</span></div><p class="sub">Management figures, not accounting reports · same sales figures as <span class="lnk">Tour reports</span></p><div class="card" data-testid="trips-ar-filters"><div class="fl"><label><span class="lbl">From</span><span class="inp">12/01/2026</span></label><label><span class="lbl">To</span><span class="inp">12/31/2026</span></label><label><span class="lbl">Count by</span><span class="rads"><span class="rad on">Travel date</span><span class="rad ">Booking date</span></span></label><label><span class="lbl">Product</span><span class="sel">All products</span></label><label><span class="lbl">Agent</span><span class="sel">All agents</span></label><span class="btn pri">Show report</span></div><div class="pre"><span class="btn">This month</span><span class="btn">Last month</span><span class="btn">Last 30 days</span><span class="btn">Next 30 days</span></div></div><nav class="seg" data-testid="trips-ar-tabs"><span class="">Agents</span><span class="">Allotments</span></nav><section class="card" data-testid="trips-ar-no-cost"><div class="ch"><h2>This account cannot see commission or profit</h2></div><p class="sub">Ask the owner for access to departure costs, commission and profit</p><div class="row"><span class="btn">Go to the Agents tab</span></div></section></div></main></div></div><p class="cap">05c-S4 · Staff limited to some branches — no all-branch balance (OQ113)</p><div class="app" data-frame="S4"><div class="topbar"><span class="hb">☰</span><span class="lg">AD</span><b>Andaman Dive</b><span class="sp"></span><span class="rep">Report a problem</span><span class="av"></span></div><div class="body"><aside class="side"><div class="biz"><i>AD</i><span><small>Business</small><b>Andaman Dive</b></span></div><span class="it">Home</span><span class="grp">All systems</span><span class="it on">Phuket Tours</span></aside><main class="main"><nav class="unav"><span class="u"><i>P</i>Phuket Tours</span><a class="">Products</a><a class="">Departures</a><a class="">Bookings</a><a class="on">Agents</a><a class="">Booking page &amp; channels</a><a class="">Settings</a></nav><div class="subnav"><span>Sales links</span><span>Accounts &amp; contracts</span><span>Sales media</span><span class="on">Reports</span></div><div class="stk"><div class="rh"><h1>Agent reports</h1><span class="ink2">1 – 31 Dec 2026</span><span class="est">Estimate — trip not closed yet</span></div><p class="sub">Management figures, not accounting reports · same sales figures as <span class="lnk">Tour reports</span></p><nav class="seg" data-testid="trips-ar-tabs"><span class="on">Agents</span><span class="">Commission</span><span class="">Allotments</span><span class="">Profit by channel</span></nav><p class="wl" data-testid="trips-ar-bal-hidden">The all-branch balance is shown only to people who can see every branch the agent sells</p><div class="kpis k5"><div class="kpi" data-testid="trips-ar-kpi-sales"><span>Sales through agents</span><b class="">96,250.00</b><small>Share 75.34% of all sales 127,750.00</small></div><div class="kpi" data-testid="trips-ar-kpi-rev"><span>Revenue before VAT</span><b class="">89,953.27</b></div><div class="kpi" data-testid="trips-ar-kpi-com"><span>Commission</span><b class="">12,950.00</b></div><div class="kpi" data-testid="trips-ar-kpi-cancel"><span>Cancellation rate</span><b class="">10.00%</b><small>1 of 10 bookings cancelled</small></div><div class="kpi" data-testid="trips-ar-kpi-fee"><span>Cancellation fees in agent ledger</span><b class="">3,500.00</b><small>Not included in sales</small></div></div><section class="card" data-testid="trips-ar-agents"><div class="ch"><h2>Sales by agent</h2></div><table class="ltab wide" data-testid="trips-ar-agents-table"><colgroup><col style="width:20%"><col><col><col><col><col><col><col><col></colgroup><thead><tr><th class="">Agent</th><th class="num">Bookings</th><th class="num">Seats</th><th class="num">Sales</th><th class="num">Commission</th><th class="num">After commission</th><th class="num">Cancelled</th><th class="num">No-shows</th><th class="num">Fees in ledger</th></tr></thead><tbody><tr class=""><td class=""><b class="ag">Phuket Travel Desk</b><small>PTD · Agent portal · credit</small></td><td class="num">3</td><td class="num">18</td><td class="num">63,000.00</td><td class="num">9,450.00</td><td class="num">49,428.50</td><td class="num">1 · 25.00%</td><td class="num">0</td><td class="num">3,500.00</td></tr><tr class=""><td class=""><b class="ag">Blue Planet Tours</b><small>BPT · Agent portal · credit</small><small class="hl">1 booking in a cancelled departure, not settled</small></td><td class="num">2</td><td class="num">5</td><td class="num">17,500.00</td><td class="num">1,750.00</td><td class="num">14,605.14</td><td class="num">0 · 0.00%</td><td class="num">1</td><td class="num">0.00</td></tr><tr class=""><td class=""><b class="ag">Kata Holiday</b><small>KTH · Sales link · shop collects</small></td><td class="num">3</td><td class="num">5</td><td class="num">15,750.00</td><td class="num">1,750.00</td><td class="num">12,969.63</td><td class="num">0 · 0.00%</td><td class="num">1</td><td class="num">0.00</td></tr><tr class="tot"><td class=""><b>All agents</b></td><td class="num">8</td><td class="num">28</td><td class="num">96,250.00</td><td class="num">12,950.00</td><td class="num">77,003.27</td><td class="num">1 · 10.00%</td><td class="num">2</td><td class="num">3,500.00</td></tr></tbody></table><ul class="mlist"><li class=""><div class="hd"><b class="ag">Phuket Travel Desk</b><small>PTD · Agent portal · credit</small></div><div class="cs"><span class="c ">Bookings <b>3</b></span><span class="c ">Seats <b>18</b></span><span class="c ">Sales <b>63,000.00</b></span><span class="c ">Commission <b>9,450.00</b></span><span class="c ">After commission <b>49,428.50</b></span><span class="c ">Cancelled <b>1 · 25.00%</b></span><span class="c ">No-shows <b>0</b></span><span class="c ">Fees in ledger <b>3,500.00</b></span></div></li><li class=""><div class="hd"><b class="ag">Blue Planet Tours</b><small>BPT · Agent portal · credit</small><small class="hl">1 booking in a cancelled departure, not settled</small></div><div class="cs"><span class="c ">Bookings <b>2</b></span><span class="c ">Seats <b>5</b></span><span class="c ">Sales <b>17,500.00</b></span><span class="c ">Commission <b>1,750.00</b></span><span class="c ">After commission <b>14,605.14</b></span><span class="c ">Cancelled <b>0 · 0.00%</b></span><span class="c ">No-shows <b>1</b></span><span class="c ">Fees in ledger <b>0.00</b></span></div></li><li class=""><div class="hd"><b class="ag">Kata Holiday</b><small>KTH · Sales link · shop collects</small></div><div class="cs"><span class="c ">Bookings <b>3</b></span><span class="c ">Seats <b>5</b></span><span class="c ">Sales <b>15,750.00</b></span><span class="c ">Commission <b>1,750.00</b></span><span class="c ">After commission <b>12,969.63</b></span><span class="c ">Cancelled <b>0 · 0.00%</b></span><span class="c ">No-shows <b>1</b></span><span class="c ">Fees in ledger <b>0.00</b></span></div></li><li class="tot"><div class="hd"><b>All agents</b></div><div class="cs"><span class="c ">Bookings <b>8</b></span><span class="c ">Seats <b>28</b></span><span class="c ">Sales <b>96,250.00</b></span><span class="c ">Commission <b>12,950.00</b></span><span class="c ">After commission <b>77,003.27</b></span><span class="c ">Cancelled <b>1 · 10.00%</b></span><span class="c ">No-shows <b>2</b></span><span class="c ">Fees in ledger <b>3,500.00</b></span></div></li></ul><p class="sub" data-testid="trips-ar-direct">Not through agents <b class="ink">31,500.00</b> · Total <b class="ink">127,750.00</b> same as Tour reports</p><p class="sub">4 active agents have no bookings in this range</p></section><section class="card" data-testid="trips-ar-reconcile"><div class="ch"><h2>Reconcile with the agent ledger</h2></div><p class="sub">Only bookings where the agent collects, in this range</p><ul class="eq"><li><span>Sales in this report</span><b>80,500.00</b></li><li><span>+ Cancelled bookings (original charge)</span><b>7,000.00</b></li><li><span>+ Cancelled departures not settled</span><b>7,000.00</b></li><li class="tot"><span>= Charges in the ledger</span><b>94,500.00</b></li><li><span>On issued statements</span><b>73,500.00</b></li><li><span>Not on a statement yet</span><b>21,000.00</b></li></ul><p class="okl" data-testid="trips-ar-reconcile-ok">Matches to the satang</p></section></div></main></div></div><p class="cap">05c-S5 · Range over 366 days — falls back to this month with a message</p><div class="app" data-frame="S5"><div class="topbar"><span class="hb">☰</span><span class="lg">AD</span><b>Andaman Dive</b><span class="sp"></span><span class="rep">Report a problem</span><span class="av"></span></div><div class="body"><aside class="side"><div class="biz"><i>AD</i><span><small>Business</small><b>Andaman Dive</b></span></div><span class="it">Home</span><span class="grp">All systems</span><span class="it on">Phuket Tours</span></aside><main class="main"><nav class="unav"><span class="u"><i>P</i>Phuket Tours</span><a class="">Products</a><a class="">Departures</a><a class="">Bookings</a><a class="on">Agents</a><a class="">Booking page &amp; channels</a><a class="">Settings</a></nav><div class="subnav"><span>Sales links</span><span>Accounts &amp; contracts</span><span>Sales media</span><span class="on">Reports</span></div><div class="stk"><div class="rh"><h1>Agent reports</h1><span class="ink2">1 – 31 Dec 2026</span><span class="est">Estimate — trip not closed yet</span></div><p class="sub">Management figures, not accounting reports · same sales figures as <span class="lnk">Tour reports</span></p><p class="er" role="alert" data-testid="trips-ar-error">Choose a range of at most 366 days</p><div class="card" data-testid="trips-ar-filters"><div class="fl"><label><span class="lbl">From</span><span class="inp">12/01/2026</span></label><label><span class="lbl">To</span><span class="inp">12/31/2026</span></label><label><span class="lbl">Count by</span><span class="rads"><span class="rad on">Travel date</span><span class="rad ">Booking date</span></span></label><label><span class="lbl">Product</span><span class="sel">All products</span></label><label><span class="lbl">Agent</span><span class="sel">All agents</span></label><span class="btn pri">Show report</span></div><div class="pre"><span class="btn">This month</span><span class="btn">Last month</span><span class="btn">Last 30 days</span><span class="btn">Next 30 days</span></div></div><nav class="seg" data-testid="trips-ar-tabs"><span class="on">Agents</span><span class="">Commission</span><span class="">Allotments</span><span class="">Profit by channel</span></nav></div></main></div></div><p class="cap">05c-S6 · Too much data even for the default range</p><div class="app" data-frame="S6"><div class="topbar"><span class="hb">☰</span><span class="lg">AD</span><b>Andaman Dive</b><span class="sp"></span><span class="rep">Report a problem</span><span class="av"></span></div><div class="body"><aside class="side"><div class="biz"><i>AD</i><span><small>Business</small><b>Andaman Dive</b></span></div><span class="it">Home</span><span class="grp">All systems</span><span class="it on">Phuket Tours</span></aside><main class="main"><nav class="unav"><span class="u"><i>P</i>Phuket Tours</span><a class="">Products</a><a class="">Departures</a><a class="">Bookings</a><a class="on">Agents</a><a class="">Booking page &amp; channels</a><a class="">Settings</a></nav><div class="subnav"><span>Sales links</span><span>Accounts &amp; contracts</span><span>Sales media</span><span class="on">Reports</span></div><div class="stk"><div class="rh"><h1>Agent reports</h1></div><div class="er" role="alert" data-testid="trips-ar-too-large"><p>This range has too many departures or bookings — choose a shorter range or a product</p><div class="row"><span class="btn">Last 7 days</span></div></div></div></main></div></div><p class="cap">05c-S7 · Bookings in another currency</p><div class="app" data-frame="S7"><div class="topbar"><span class="hb">☰</span><span class="lg">AD</span><b>Andaman Dive</b><span class="sp"></span><span class="rep">Report a problem</span><span class="av"></span></div><div class="body"><aside class="side"><div class="biz"><i>AD</i><span><small>Business</small><b>Andaman Dive</b></span></div><span class="it">Home</span><span class="grp">All systems</span><span class="it on">Phuket Tours</span></aside><main class="main"><nav class="unav"><span class="u"><i>P</i>Phuket Tours</span><a class="">Products</a><a class="">Departures</a><a class="">Bookings</a><a class="on">Agents</a><a class="">Booking page &amp; channels</a><a class="">Settings</a></nav><div class="subnav"><span>Sales links</span><span>Accounts &amp; contracts</span><span>Sales media</span><span class="on">Reports</span></div><div class="stk"><div class="rh"><h1>Agent reports</h1><span class="ink2">1 – 31 Dec 2026</span><span class="est">Estimate — trip not closed yet</span></div><p class="sub">Management figures, not accounting reports · same sales figures as <span class="lnk">Tour reports</span></p><nav class="seg" data-testid="trips-ar-tabs"><span class="on">Agents</span><span class="">Commission</span><span class="">Allotments</span><span class="">Profit by channel</span></nav><p class="wl" data-testid="trips-ar-warn-FX_BOOKINGS">2 bookings in another currency — added up in baht from the saved amounts, check the exchange rate</p><div class="kpis k6"><div class="kpi" data-testid="trips-ar-kpi-sales"><span>Sales through agents</span><b class="">96,250.00</b><small>Share 75.34% of all sales 127,750.00</small></div><div class="kpi" data-testid="trips-ar-kpi-rev"><span>Revenue before VAT</span><b class="">89,953.27</b></div><div class="kpi" data-testid="trips-ar-kpi-com"><span>Commission</span><b class="">12,950.00</b></div><div class="kpi" data-testid="trips-ar-kpi-cancel"><span>Cancellation rate</span><b class="">10.00%</b><small>1 of 10 bookings cancelled</small></div><div class="kpi" data-testid="trips-ar-kpi-fee"><span>Cancellation fees in agent ledger</span><b class="">3,500.00</b><small>Not included in sales</small></div><div class="kpi" data-testid="trips-ar-kpi-bal"><span>Agents owe the shop now</span><b class="">79,100.00</b><small>All branches · not tied to the dates</small></div></div><section class="card" data-testid="trips-ar-agents"><div class="ch"><h2>Sales by agent</h2></div><table class="ltab wide" data-testid="trips-ar-agents-table"><colgroup><col style="width:20%"><col><col><col><col><col><col><col><col><col></colgroup><thead><tr><th class="">Agent</th><th class="num">Bookings</th><th class="num">Seats</th><th class="num">Sales</th><th class="num">Commission</th><th class="num">After commission</th><th class="num">Cancelled</th><th class="num">No-shows</th><th class="num">Fees in ledger</th><th class="num">Owes now</th></tr></thead><tbody><tr class=""><td class=""><b class="ag">Phuket Travel Desk</b><small>PTD · Agent portal · credit</small></td><td class="num">3</td><td class="num">18</td><td class="num">63,000.00</td><td class="num">9,450.00</td><td class="num">49,428.50</td><td class="num">1 · 25.00%</td><td class="num">0</td><td class="num">3,500.00</td><td class="num">57,050.00</td></tr><tr class=""><td class=""><b class="ag">Blue Planet Tours</b><small>BPT · Agent portal · credit</small><small class="hl">1 booking in a cancelled departure, not settled</small></td><td class="num">2</td><td class="num">5</td><td class="num">17,500.00</td><td class="num">1,750.00</td><td class="num">14,605.14</td><td class="num">0 · 0.00%</td><td class="num">1</td><td class="num">0.00</td><td class="num">22,050.00</td></tr><tr class=""><td class=""><b class="ag">Kata Holiday</b><small>KTH · Sales link · shop collects</small></td><td class="num">3</td><td class="num">5</td><td class="num">15,750.00</td><td class="num">1,750.00</td><td class="num">12,969.63</td><td class="num">0 · 0.00%</td><td class="num">1</td><td class="num">0.00</td><td class="num">0.00</td></tr><tr class="tot"><td class=""><b>All agents</b></td><td class="num">8</td><td class="num">28</td><td class="num">96,250.00</td><td class="num">12,950.00</td><td class="num">77,003.27</td><td class="num">1 · 10.00%</td><td class="num">2</td><td class="num">3,500.00</td><td class="num">79,100.00</td></tr></tbody></table><ul class="mlist"><li class=""><div class="hd"><b class="ag">Phuket Travel Desk</b><small>PTD · Agent portal · credit</small></div><div class="cs"><span class="c ">Bookings <b>3</b></span><span class="c ">Seats <b>18</b></span><span class="c ">Sales <b>63,000.00</b></span><span class="c ">Commission <b>9,450.00</b></span><span class="c ">After commission <b>49,428.50</b></span><span class="c ">Cancelled <b>1 · 25.00%</b></span><span class="c ">No-shows <b>0</b></span><span class="c ">Fees in ledger <b>3,500.00</b></span><span class="c ">Owes now <b>57,050.00</b></span></div></li><li class=""><div class="hd"><b class="ag">Blue Planet Tours</b><small>BPT · Agent portal · credit</small><small class="hl">1 booking in a cancelled departure, not settled</small></div><div class="cs"><span class="c ">Bookings <b>2</b></span><span class="c ">Seats <b>5</b></span><span class="c ">Sales <b>17,500.00</b></span><span class="c ">Commission <b>1,750.00</b></span><span class="c ">After commission <b>14,605.14</b></span><span class="c ">Cancelled <b>0 · 0.00%</b></span><span class="c ">No-shows <b>1</b></span><span class="c ">Fees in ledger <b>0.00</b></span><span class="c ">Owes now <b>22,050.00</b></span></div></li><li class=""><div class="hd"><b class="ag">Kata Holiday</b><small>KTH · Sales link · shop collects</small></div><div class="cs"><span class="c ">Bookings <b>3</b></span><span class="c ">Seats <b>5</b></span><span class="c ">Sales <b>15,750.00</b></span><span class="c ">Commission <b>1,750.00</b></span><span class="c ">After commission <b>12,969.63</b></span><span class="c ">Cancelled <b>0 · 0.00%</b></span><span class="c ">No-shows <b>1</b></span><span class="c ">Fees in ledger <b>0.00</b></span><span class="c ">Owes now <b>0.00</b></span></div></li><li class="tot"><div class="hd"><b>All agents</b></div><div class="cs"><span class="c ">Bookings <b>8</b></span><span class="c ">Seats <b>28</b></span><span class="c ">Sales <b>96,250.00</b></span><span class="c ">Commission <b>12,950.00</b></span><span class="c ">After commission <b>77,003.27</b></span><span class="c ">Cancelled <b>1 · 10.00%</b></span><span class="c ">No-shows <b>2</b></span><span class="c ">Fees in ledger <b>3,500.00</b></span><span class="c ">Owes now <b>79,100.00</b></span></div></li></ul><p class="sub" data-testid="trips-ar-direct">Not through agents <b class="ink">31,500.00</b> · Total <b class="ink">127,750.00</b> same as Tour reports</p><p class="sub">4 active agents have no bookings in this range</p></section><section class="card" data-testid="trips-ar-reconcile"><div class="ch"><h2>Reconcile with the agent ledger</h2></div><p class="sub">Only bookings where the agent collects, in this range</p><ul class="eq"><li><span>Sales in this report</span><b>80,500.00</b></li><li><span>+ Cancelled bookings (original charge)</span><b>7,000.00</b></li><li><span>+ Cancelled departures not settled</span><b>7,000.00</b></li><li class="tot"><span>= Charges in the ledger</span><b>94,500.00</b></li><li><span>On issued statements</span><b>73,500.00</b></li><li><span>Not on a statement yet</span><b>21,000.00</b></li></ul><p class="okl" data-testid="trips-ar-reconcile-ok">Matches to the satang</p></section></div></main></div></div><p class="cap">05c-S8 · Booking date + profit tab</p><div class="app" data-frame="S8"><div class="topbar"><span class="hb">☰</span><span class="lg">AD</span><b>Andaman Dive</b><span class="sp"></span><span class="rep">Report a problem</span><span class="av"></span></div><div class="body"><aside class="side"><div class="biz"><i>AD</i><span><small>Business</small><b>Andaman Dive</b></span></div><span class="it">Home</span><span class="grp">All systems</span><span class="it on">Phuket Tours</span></aside><main class="main"><nav class="unav"><span class="u"><i>P</i>Phuket Tours</span><a class="">Products</a><a class="">Departures</a><a class="">Bookings</a><a class="on">Agents</a><a class="">Booking page &amp; channels</a><a class="">Settings</a></nav><div class="subnav"><span>Sales links</span><span>Accounts &amp; contracts</span><span>Sales media</span><span class="on">Reports</span></div><div class="stk"><div class="rh"><h1>Agent reports</h1><span class="ink2">1 – 31 Dec 2026</span><span class="est">Estimate — trip not closed yet</span></div><p class="sub">Management figures, not accounting reports · same sales figures as <span class="lnk">Tour reports</span></p><div class="card" data-testid="trips-ar-filters"><div class="fl"><label><span class="lbl">From</span><span class="inp">12/01/2026</span></label><label><span class="lbl">To</span><span class="inp">12/31/2026</span></label><label><span class="lbl">Count by</span><span class="rads"><span class="rad ">Travel date</span><span class="rad on">Booking date</span></span></label><label><span class="lbl">Product</span><span class="sel">All products</span></label><span class="btn pri">Show report</span></div><div class="pre"><span class="btn">This month</span><span class="btn">Last month</span><span class="btn">Last 30 days</span><span class="btn">Next 30 days</span></div></div><nav class="seg" data-testid="trips-ar-tabs"><span class="">Agents</span><span class="">Commission</span><span class="">Allotments</span><span class="on">Profit by channel</span></nav><p class="wl" data-testid="trips-ar-basis-note">By booking date: no costs or profit (costs belong to departures, not booking dates) — choose travel date to see profit by channel</p></div></main></div></div><p class="cap">05c-S9 · Does not match the ledger (should not happen)</p><div class="app" data-frame="S9"><div class="topbar"><span class="hb">☰</span><span class="lg">AD</span><b>Andaman Dive</b><span class="sp"></span><span class="rep">Report a problem</span><span class="av"></span></div><div class="body"><aside class="side"><div class="biz"><i>AD</i><span><small>Business</small><b>Andaman Dive</b></span></div><span class="it">Home</span><span class="grp">All systems</span><span class="it on">Phuket Tours</span></aside><main class="main"><nav class="unav"><span class="u"><i>P</i>Phuket Tours</span><a class="">Products</a><a class="">Departures</a><a class="">Bookings</a><a class="on">Agents</a><a class="">Booking page &amp; channels</a><a class="">Settings</a></nav><div class="subnav"><span>Sales links</span><span>Accounts &amp; contracts</span><span>Sales media</span><span class="on">Reports</span></div><div class="stk"><section class="card"><div class="ch"><h2>Reconcile with the agent ledger</h2></div><p class="er" role="alert" data-testid="trips-ar-reconcile-bad">Report sales do not match the agent ledger, off by 1.00 — tell the system administrator</p></section></div></main></div></div><p class="cap">05c-S10 · Round c · Agent connections, in the account detail panel (?a=…)</p><div class="app" data-frame="S10"><div class="topbar"><span class="hb">☰</span><span class="lg">AD</span><b>Andaman Dive</b><span class="sp"></span><span class="rep">Report a problem</span><span class="av"></span></div><div class="body"><aside class="side"><div class="biz"><i>AD</i><span><small>Business</small><b>Andaman Dive</b></span></div><span class="it">Home</span><span class="grp">All systems</span><span class="it on">Phuket Tours</span></aside><main class="main"><nav class="unav"><span class="u"><i>P</i>Phuket Tours</span><a class="">Products</a><a class="">Departures</a><a class="">Bookings</a><a class="on">Agents</a><a class="">Booking page &amp; channels</a><a class="">Settings</a></nav><div class="subnav"><span>Sales links</span><span class="on">Accounts &amp; contracts</span><span>Sales media</span><span >Reports</span></div><div class="stk"><section class="card" data-testid="trips-agent-dev"><div class="ch"><h2>Agent connections</h2></div><p class="sub">Phuket Travel Desk</p><ul class="kl"><li><div class="nm"><b>Let this agent use API keys</b><small>Off = every key stops right away</small></div><span class="sw on" data-testid="trips-agent-dev-api-switch">On</span></li><li><div class="nm"><b>Let this agent receive webhooks</b><small>Off = delivery stops everywhere and waiting messages are dropped</small></div><span class="sw on" data-testid="trips-agent-dev-webhook-switch">On</span></li></ul><h3>API keys</h3><ul class="kl"><li><div class="nm"><b>Our booking system</b><small>shark_ag_••••x7Qd · last used 21 Dec 2026 · expires 1 Dec 2027</small></div><span class="btn sm dgr">Revoke</span></li><li><div class="nm"><b>Test</b><small>shark_ag_••••p2Lm · never used</small></div><span class="mut">Revoked</span></li></ul><h3>Webhook endpoints</h3><ul class="kl"><li><div class="nm"><b>hooks.phukettravel.example</b><small>last delivered 22 Dec 2026 · 6 events</small></div><span class="btn sm dgr">Turn off</span></li></ul><p class="sub">The agent can create a new key or turn it back on — to stop it for good, use the switches above</p></section><div class="dim"><div class="dlg" role="dialog" data-testid="trips-agent-dev-confirm"><b>Revoke key ••••x7Qd?</b><p class="sub">Any agent system using this key stops working right away. This cannot be undone</p><div class="row"><span class="btn">Not now</span><span class="btn pri">Revoke key</span></div></div></div></div></main></div></div>
+</body></html>

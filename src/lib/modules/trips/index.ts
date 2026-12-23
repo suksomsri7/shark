@@ -603,6 +603,10 @@ export type { BookingMoneyRow, ReportQuery, ReportCell, ReportTab, ReportGroup, 
 export { loadTripReportVM, exportTripReportCsv } from "./reports";
 export type { TripReportVM, ReportTotals, ReportPeriodVM, ReportLoadVM, ReportLeadVM, ReportChannelsVM, ReportDepartureRowVM, ReportCsvOut } from "./reports";
 // ◂ TRIPS T1.7a2
+// TRIPS A2.5a1 ▸ รายงานเอเจนซี่ฝั่งร้าน (แท็บเอเจนซี่ + คอมมิชชัน · ด่านสิทธิ์อยู่ในตัว) ◂
+export { loadAgencyReportVM } from "./agency-report";
+export type { AgencyReportVM, AgencyReportFail, AgencyReportField, AgencyReportOpts } from "./agency-report";
+export type { AgencyAgentRow, AgencyAgentSums, AgencyDirectSums, AgencyReconcile, AgencyPayableRow, AgencyPayableSums, AgencyRangeRow, AgencyRangeSums, AgencyReportTab } from "./agency-report-core";
 // ── /T1.7a2 reports ──
 
 // ── T1.6a1 cancel-departure ──
