@@ -1332,6 +1332,34 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
   chk("F13.24", "หมวดต้องห้ามของเลขา (คีย์ API · webhook · PDPA · ส่งออก · ส่งหลายคน/ส่งแคมเปญ · ทีม/สิทธิ์ · เงินเดือน) ไม่มีเครื่องมือและยังอยู่ในรายการไม่เปิด", banProblems.length === 0, banProblems.length ? banProblems.slice(0, 6).join(", ") : "ครบ");
 }
 
+// native B1-R1 ▸ F13.40 / F13.41 — ประตูแอป `/api/mobile/v1/*` ปิดเป็นค่าเริ่มต้นราย op
+//   F13.40 ทุก op ของโมดูลที่เปิดมีแถวในตาราง `src/lib/modules/<โมดูล>/api/app-access.ts` (เปิด · ปิด+เหตุผล · ยังไม่ตัดสิน) — op ใหม่ที่ไม่มีใครตัดสิน = แดง
+//          จำนวน "ยังไม่ตัดสิน" พิมพ์ไว้ในชื่อข้อ (งานค้างของ session ระบบ · ไม่ทำให้แดง)
+//   F13.41 หลักฐานฝั่งเว็บของ op ที่เปิด (`ไฟล์:บรรทัด ชื่อ`) ยังมีอยู่จริง ◂
+{
+  const { APP_MODULES, loadAppModule } = await import("@/lib/api/app-modules");
+  const { appAccessProblems } = await import("@/lib/api/app-access");
+  const problems: string[] = [];
+  const stale: string[] = [];
+  const tally: string[] = [];
+  for (const name of APP_MODULES) {
+    try {
+      const m = (await loadAppModule(name))!;
+      problems.push(...appAccessProblems(m.ops, m.access).map((p) => `${name}:${p}`));
+      tally.push(`${name} เปิด ${Object.keys(m.access.open).length} ปิด ${Object.keys(m.access.closed).length} ยังไม่ตัดสิน ${m.access.undecided.length}`);
+      for (const [id, rule] of Object.entries(m.access.open)) {
+        const [, file = "", symbol = ""] = /^(\S+):\d+ (\S+)/.exec(rule.web) ?? [];
+        const at = join(ROOT, "src", file);
+        if (!file || !existsSync(at) || !readFileSync(at, "utf8").includes(symbol)) stale.push(`${name}:${id} → ${rule.web}`);
+      }
+    } catch (e) {
+      problems.push(`${name}: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`);
+    }
+  }
+  chk("F13.40", `ทุก op ของโมดูลในประตูแอปถูกตัดสินแล้ว (${tally.join(" · ")})`, problems.length === 0, problems.slice(0, 6).join(" | "), "CRITICAL");
+  chk("F13.41", "หลักฐานฝั่งเว็บของ op ที่เปิดในประตูแอปยังมีอยู่จริง", stale.length === 0, stale.slice(0, 6).join(" | "));
+}
+
 // POS P2.13 ▸ F13 (ต่อ): ทะเบียน API ของระบบขายหน้าร้าน — เงื่อนไขเดียวกับบัญชี/บอร์ดงาน/สมาชิก/CRM
 //   F13.13 ทุก op มี test id ที่อ้างถึงจริงใน scripts/qc-pos-*.mts · F13.14 docs/api/POS-API.md ตรงกับ generator (gen-pos-api-docs · import ฟังก์ชันบริสุทธิ์)
 //   F13.15 op ที่ประกาศ tool = ชื่อในสกิล `sales` (ORACLE-EDIT ผู้คุม POS 17 ต.ค. (P3.9 F13.15) — สลับ tool แล้ว: 11 op · เดิม "ไม่มี op ไหนประกาศ tool" มติ 7 P2.13)

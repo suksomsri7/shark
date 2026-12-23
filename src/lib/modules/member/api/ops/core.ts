@@ -18,6 +18,8 @@ const ping = defineMemberOp({
   label: "ทดสอบการเชื่อมต่อ",
   test: "M1.11-S2.1",
   async handler({ actor }) {
+    // คนในแอป: ไม่มีชุดสิทธิ์ของคีย์ — บอกบทบาทในร้านแทน
+    if (actor.via === "app") return { ok: true, systemId: actor.systemId, keyName: actor.keyName, role: actor.membership.role };
     return {
       ok: true,
       systemId: actor.systemId,

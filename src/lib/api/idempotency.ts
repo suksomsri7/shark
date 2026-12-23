@@ -18,7 +18,7 @@
 
 import { createHash } from "node:crypto";
 import { tenantDb } from "@/lib/core/db";
-import type { ApiActor } from "./actor";
+import { idempotencyOwnerOf, type ApiActor } from "./actor";
 import type { ApiOp } from "./op";
 import { ApiError, fail, mapError, failBody, isNothingWritten, isTransientInfraError } from "./respond";
 
@@ -160,13 +160,15 @@ export async function withIdempotency(
     );
   }
 
-  // กันซ้ำผูกกับ "คีย์ API" (unique = keyId + idemKey) ⇒ ทางนี้มีได้เฉพาะคำขอ REST
+  // กันซ้ำผูกกับ "คีย์ API" (unique = keyId + idemKey) หรือ "คน × ร้าน" ของคนในแอป (native B1 · ค่าสังเคราะห์ในคอลัมน์เดียวกัน)
   // (ผู้ช่วย AI ไม่ผ่านที่นี่ — ข้อเสนอกันทำซ้ำด้วยสถานะ PENDING→EXECUTED ของตัวเอง)
-  const keyId = actor.keyId;
-  if (!keyId) throw new Error("withIdempotency ใช้ได้เฉพาะคำขอที่มาจากคีย์ API");
+  const keyId = idempotencyOwnerOf(actor);
+  if (!keyId) throw new Error("withIdempotency ใช้ได้เฉพาะคำขอที่มาจากคีย์ API หรือคนในแอป");
 
   const db = tenantDb({ tenantId: actor.tenantId });
-  const path = new URL(req.url).pathname;
+  // native B1 ▸ คนในแอปถือ session เดียวใช้ได้ทุกระบบของร้าน ⇒ ระบบเป็นส่วนหนึ่งของคำขอ: คีย์เดิมกับอีกระบบ = 409 ไม่ใช่คำตอบของระบบแรก
+  //   (คีย์ API: hash เดิมทุกตัวอักษร) ◂
+  const path = new URL(req.url).pathname + (actor.via === "app" ? `#${actor.systemId}` : "");
   // op ที่ประกาศ `idempotency: "key"` ให้ **คีย์อย่างเดียว** เป็นตัวระบุความพยายาม (ดูเหตุผลที่ `op.ts`)
   // ⇒ ไม่เอาเนื้อคำขอมาผสมใน hash ⇒ ยิงซ้ำด้วยคีย์เดิมได้คำตอบเดิมเสมอ ไม่ใช่ 409
   const hash = requestHashOf(op.method, path, op.idempotency === "key" ? "" : bodyText);

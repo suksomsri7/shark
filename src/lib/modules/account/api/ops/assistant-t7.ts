@@ -7,7 +7,7 @@ import { assistantLimitsView, saveAssistantLimits } from "../../assistant-limits
 import { LEGAL_TABLES, lookupLegal, searchLegalWarnings, type LegalTable } from "../../legal-lookup";
 import { LEGAL_WARNING_CODES } from "@/lib/core/settings/legal/warnings";
 import { AUDIT_CHECKS, AUDIT_SEVERITIES, dismissFinding, findAuditFinding, reopenFinding, runAudit, type AuditSeverity } from "../../audit-checks";
-import { actorAuditId, actorAuditType } from "../actor";
+import { actorAuditId, actorAuditType, actorVia } from "../actor";
 import { monthCloseStatus, monthClosePack } from "../../month-close";
 
 // ═══════════════ T7.6 วงเงินของเลขาต่อบทบาทบัญชี ═══════════════
@@ -169,7 +169,7 @@ const auditDismiss = defineOp({
   input: z.object({ check: z.enum(CHECK_IDS), key: z.string().min(1).max(120).describe("Finding key from account_audit_findings."), reason: z.string().min(3).max(300).describe("Why it is not a problem.") }).strict(),
   test: "T7B-R7",
   async handler({ actor, input }) {
-    const r = await dismissFinding({ tenantId: actor.tenantId, systemId: actor.systemId }, { checkId: input.check, key: input.key, reason: input.reason }, { actorType: actorAuditType(actor) === "API_KEY" ? "API_KEY" : "USER", actorId: actorAuditId(actor), via: actor.kind === "user" ? "assistant" : "rest" });
+    const r = await dismissFinding({ tenantId: actor.tenantId, systemId: actor.systemId }, { checkId: input.check, key: input.key, reason: input.reason }, { actorType: actorAuditType(actor) === "API_KEY" ? "API_KEY" : "USER", actorId: actorAuditId(actor), via: actorVia(actor, { proposal: "assistant" }) });
     if (!r.ok) throw new ApiError(409, "state_conflict", r.reason, "The finding is not in the latest audit run or the reason is too short.");
     return { dismissed: true, check: input.check, key: input.key };
   },

@@ -11,7 +11,7 @@
 import { z } from "zod";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError, legalAckApiError } from "../respond";
-import { actorAuditType, actorRefId } from "../actor";
+import { actorAuditType, actorRefId, actorVia } from "../actor";
 import { actorCanSeePayroll, payHiddenFrom } from "../../payroll-mask";
 import { writeAudit } from "../../access";
 import { acknowledgePostingEvents, listPostingIssues, POSTING_ACK_REASON_MIN, resetPostingEventsForRetry } from "../../posting-queue";
@@ -197,7 +197,7 @@ async function renderPdf(actor: Parameters<typeof actorRefId>[0], docId: string,
     channel: "PDF",
     actorId: whoOf(actor),
     actorType: actor.kind === "apikey" ? "API_KEY" : "USER",
-    ack: { codes: (ack ?? []).filter((c) => typeof c === "string" && c.length <= 64), actorId: whoOf(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "api" : "assistant" },
+    ack: { codes: (ack ?? []).filter((c) => typeof c === "string" && c.length <= 64), actorId: whoOf(actor), actorType: actorAuditType(actor), via: actorVia(actor, { key: "api", proposal: "assistant" }) },
     beforeCommit: async (r) => {
       out = await make(r);
     },

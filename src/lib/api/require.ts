@@ -97,10 +97,13 @@ export type RequireOk = {
 };
 export type RequireResult = RequireOk | { ok: false; response: Response };
 
-const HEADER_SYSTEM = "x-shark-system";
+/** native B1 — ด่านตัวตนของ `dispatch` (เสียบได้): ปริยาย = `requireApi` (คีย์ API) · ประตูแอป = `requireAppPerson` (app-gateway.ts) */
+export type FrontDoor = (req: Request, op: ApiOp, cfg: ApiModuleConfig, requestId: string) => Promise<RequireResult>;
+
+export const HEADER_SYSTEM = "x-shark-system";
 
 /** IP ของผู้เรียก — ลำดับเดียวกับ `account/rate-limit.ts trustedClientIp` (หัวที่ proxy ตั้งเองก่อน · XFF ที่ผู้เรียกปลอมได้ไว้ท้าย) */
-function requestIpOf(req: Request): string {
+export function requestIpOf(req: Request): string {
   const h = req.headers;
   return h.get("x-real-ip")?.trim() || h.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() || h.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
 }
