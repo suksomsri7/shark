@@ -131,8 +131,21 @@ export default async function TicketOrderPage(props: Props) {
       showUse={state !== "CLOSED"}
     />
   ) : null;
+  // ผลของสลิปใบก่อน/การส่งครั้งล่าสุด อยู่ใต้นาฬิกาเหนือ QR (ภาพ S4 S5 S6 S10) — ไฟล์ใช้ไม่ได้อยู่ติดฟอร์ม (S11)
+  const alerts = (
+    <>
+      {state === "LIMIT" ? (
+        <TbAlert testId="tb-slip-limit" code="SLIP_LIMIT">
+          {t("slip.state.LIMIT", { code: o.code })}
+        </TbAlert>
+      ) : null}
+      {rejected && note !== "SLIP_CONTACT_SHOP" ? <TbAlert testId="tb-slip-rejected">{t(slipRead?.ok && !canSubmit ? "slip.rejectedOff" : "slip.state.REJECTED", { time: at })}</TbAlert> : null}
+      {note !== "INVALID" ? noteBox : null}
+    </>
+  );
   const payPart = pay ? (
     <>
+      {pay.ok ? null : alerts}
       {!pay.ok ? (
         pay.code === "TOO_LATE" ? (
           expiredBox
@@ -148,7 +161,7 @@ export default async function TicketOrderPage(props: Props) {
           </div>
         )
       ) : (
-        <TbTimer key={pay.payBy} serverNow={pay.serverNow} until={pay.payBy} label={t("order.payWithin")} live={payBox} expired={expiredBox} />
+        <TbTimer key={pay.payBy} serverNow={pay.serverNow} until={pay.payBy} label={t("order.payWithin")} live={<>{alerts}{payBox}</>} expired={<>{alerts}{expiredBox}</>} />
       )}
     </>
   ) : null;
@@ -178,13 +191,6 @@ export default async function TicketOrderPage(props: Props) {
     </>
   ) : (
     <>
-      {state === "LIMIT" ? (
-        <TbAlert testId="tb-slip-limit" code="SLIP_LIMIT">
-          {t("slip.state.LIMIT", { code: o.code })}
-        </TbAlert>
-      ) : null}
-      {rejected && note !== "SLIP_CONTACT_SHOP" ? <TbAlert testId="tb-slip-rejected">{t(slipRead?.ok && !canSubmit ? "slip.rejectedOff" : "slip.state.REJECTED", { time: at })}</TbAlert> : null}
-      {note !== "INVALID" ? noteBox : null}
       {payPart}
       {note === "INVALID" ? noteBox : null}
       {form && state === "CLOSED" ? (

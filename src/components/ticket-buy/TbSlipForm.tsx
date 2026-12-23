@@ -45,6 +45,7 @@ export function TbSlipForm({ locale, action, accept, maxBytes, busyHref, left, s
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const job = useRef<{ from: File; out: Promise<File> } | null>(null);
+  const sending = useRef(false); // กดซ้ำก่อนจอวาดใหม่ (pending ยังไม่ขึ้น) ⇒ ส่งครั้งเดียว
   const js = useSyncExternalStore(NOOP, () => true, () => false);
   const [name, setName] = useState<string | null>(null);
   const [bad, setBad] = useState(false);
@@ -64,10 +65,11 @@ export function TbSlipForm({ locale, action, accept, maxBytes, busyHref, left, s
   }, []);
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (pending) return;
+    if (sending.current) return;
     pick();
     const picked = job.current;
     if (!picked) return;
+    sending.current = true;
     start(async () => {
       const file = await picked.out;
       if (file.size > maxBytes) {
@@ -75,6 +77,7 @@ export function TbSlipForm({ locale, action, accept, maxBytes, busyHref, left, s
         job.current = null;
         setName(null);
         setBad(true);
+        sending.current = false;
         return;
       }
       const fd = new FormData();
@@ -86,6 +89,8 @@ export function TbSlipForm({ locale, action, accept, maxBytes, busyHref, left, s
         unstable_rethrow(err); // redirect ของ action = ทางปกติ
         router.replace(busyHref); // คำตอบหาย ⇒ ร้านอาจได้สลิปแล้ว — ให้หน้าอ่านสถานะจริง
         router.refresh();
+      } finally {
+        sending.current = false;
       }
     });
   };
@@ -98,7 +103,7 @@ export function TbSlipForm({ locale, action, accept, maxBytes, busyHref, left, s
           {t("slip.err.INVALID")}
         </TbAlert>
       ) : null}
-      <label className={`relative flex items-center gap-3 rounded-2xl border-[1.5px] border-dashed p-4 text-[color:var(--color-ink-soft)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 ${pending ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
+      <label className={`relative flex items-center gap-3 rounded-2xl border-[1.5px] border-dashed border-[color:color-mix(in_srgb,var(--color-muted)_65%,white)] p-4 text-[color:var(--color-ink-soft)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 ${pending ? "pointer-events-none" : "cursor-pointer"}`}>
         <svg aria-hidden="true" viewBox="0 0 24 24" className="h-[18px] w-[18px] shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <rect x="3" y="4" width="18" height="16" rx="3" />
           <circle cx="9" cy="10" r="1.6" />
