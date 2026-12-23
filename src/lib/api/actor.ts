@@ -17,7 +17,7 @@ import type { MembershipCtx } from "@/lib/core/rbac";
 /**
  * ใครเป็นคนสั่ง op นี้ (3 แบบ — ทางเดินโค้ดเดียวกันทั้งหมด):
  *   `apikey`    REST `/api/v1/<module>/*` (แอปภายนอกถือคีย์)
- *   `user`      คนในร้านกดยืนยันข้อเสนอของผู้ช่วย AI (สิทธิ์ = Membership ของคนกดจริง)
+ *   `user`      คนในร้าน (สิทธิ์ = Membership ของคนกดจริง) — กดยืนยันข้อเสนอของผู้ช่วย AI หรือกดเองในแอป (แยกด้วย `via`)
  *   `assistant` ผู้ช่วย AI อ่านข้อมูลเอง (อ่านอย่างเดียวเสมอ — เขียนต้องผ่าน proposal ให้คนกด)
  */
 export type ApiActorKind = "apikey" | "user" | "assistant";
@@ -27,6 +27,11 @@ export type ApiActor = {
   tenantId: string;
   /** ระบบ (AppSystem) ที่คำขอนี้ทำงานอยู่ — resolve แล้วใน require.ts */
   systemId: string;
+  /**
+   * native B1 — ช่องทางของ kind `user`: `"app"` = คนที่ล็อกอินกดเองในแอป (`/api/mobile/v1/*` · app-gateway.ts)
+   * ไม่มีค่า = ยืนยันข้อเสนอของผู้ช่วย AI (พฤติกรรมเดิม) ⇒ ห้ามอ่าน kind `user` ว่า "มาจาก AI" โดยไม่ดูช่องนี้
+   */
+  via?: "app";
   /** 🔴 มีเฉพาะ kind `apikey` — โค้ดที่เขียน audit/กันซ้ำห้ามสมมติว่ามีเสมอ (ใช้ actorAuditId/actorRefId) */
   keyId?: string;
   /** มีเฉพาะ kind `user` — id ของคนที่กดยืนยัน (ผู้ช่วย AI ไม่มีตัวตนของตัวเอง) */
@@ -70,6 +75,16 @@ export function actorAuditId(actor: ApiActor): string | null {
 /** id อ้างอิงที่ service เดิมต้องการเป็น string เสมอ (เช่น approvedById / คีย์กันซ้ำของการโอน) */
 export function actorRefId(actor: ApiActor): string {
   return actor.keyId ?? actor.userId ?? "ai-assistant";
+}
+
+/**
+ * native B1 — เจ้าของแถวกันซ้ำของคำขอนี้ (`ApiIdempotency.keyId`)
+ *   คีย์ API/เลนลูกค้า = `keyId` เดิม · คนในแอป = `u:<userId>:<tenantId>` (คน × ร้าน)
+ *   id ของ ApiKey เป็น cuid ไม่มี `:` และเลนลูกค้าขึ้นต้น `cs:`/`pub:`/`cp:` ⇒ ชนกันไม่ได้
+ */
+export function idempotencyOwnerOf(actor: ApiActor): string | null {
+  if (actor.keyId) return actor.keyId;
+  return actor.via === "app" && actor.userId ? `u:${actor.userId}:${actor.tenantId}` : null;
 }
 
 /**

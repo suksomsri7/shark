@@ -106,8 +106,8 @@ function assistantActor(tenantId: string, systemId: string, viewer?: MembershipC
   };
 }
 
-/** actor ของ "คนที่กดยืนยันข้อเสนอ" — สิทธิ์คือ Membership จริงของคนคนนั้น (OWNER/MANAGER ผ่านหมด) */
-function userActor(tenantId: string, systemId: string, m: MembershipCtx, userId?: string | null): ApiActor {
+/** actor ของ "คนที่กดยืนยันข้อเสนอ" — สิทธิ์คือ Membership จริงของคนคนนั้น (OWNER/MANAGER ผ่านหมด) · native B1: ประตูแอปใช้ตัวนี้ด้วย */
+export function userActor(tenantId: string, systemId: string, m: MembershipCtx, userId?: string | null): ApiActor {
   return {
     kind: "user",
     module: "account",

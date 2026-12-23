@@ -105,7 +105,7 @@ export async function runOpAsActor(op: ApiOp, actor: ApiActor, args: RunOpArgs):
             codes: Array.isArray(ackRaw) ? ackRaw.filter((c): c is string => typeof c === "string") : [],
             actorId: actorAuditId(actor),
             actorType: actorAuditType(actor),
-            via: actor.kind === "apikey" ? "rest" : "ai-proposal",
+            via: actor.via ?? (actor.kind === "apikey" ? "rest" : "ai-proposal"), // native B1 ▸ คนกดเองในแอป = "app" ◂
           },
           callHandler,
         );
@@ -125,6 +125,7 @@ export async function runOpAsActor(op: ApiOp, actor: ApiActor, args: RunOpArgs):
       after: {
         ...(op.auditExtra?.({ params: args.params ?? {}, input: args.input, data: env.data }) ?? {}),
         ...(args.audit ?? {}),
+        ...(actor.via ? { via: actor.via } : {}), // native B1 ▸ ช่องทาง (เฉพาะคนในแอป — แถวของคีย์/ผู้ช่วยเหมือนเดิม) ◂
         opId: op.id,
         requestId: args.requestId,
         ...(args.reason ? { reason: args.reason } : {}),

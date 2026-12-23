@@ -9,7 +9,11 @@ export { buildOpenApi, CRM_DOC_INFO } from "./openapi";
 export { buildOpenApiForRequest } from "./openapi";
 export { crmManifest } from "./manifest";
 export { CRM_OPS } from "./registry";
-export { CRM_API_CONFIG } from "./config";
+export { CRM_API_CONFIG, crmV1Refusal } from "./config";
+// native B1 ▸ ประตูแอป (`src/lib/api/app-modules.ts`): ผู้กระทำแบบคน · เพดาน body เดียวกับ REST · เงื่อนไขคีย์ผู้ดูแล ◂
+export { userActor as crmUserActor } from "./tools";
+export { CRM_BODY_MAX_BYTES, CRM_IMPORT_BODY_MAX_BYTES } from "./dispatch";
+export { CRM_ADMIN_MARKERS } from "./serialize";
 export {
   crmDestructiveKinds,
   crmKindAccess,
