@@ -2,7 +2,8 @@
 import type { ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { KanbanNotFoundError } from "../access";
-import { KANBAN_DENY_TH } from "./actor";
+import { assertCardRole } from "../members";
+import { KANBAN_DENY_TH, kanbanCtxOf } from "./actor";
 
 /**
  * ปุ่มเว็บบางปุ่มตรวจคีย์ชั้น 1 หลวมกว่างานที่ทำจริง (เช่น แถบเลือกหลายใบใช้ `kanban.card.update` ตัวเดียวแม้เก็บเข้าคลัง)
@@ -27,6 +28,14 @@ export async function hideNotFound<T>(messageTh: string, run: () => Promise<T>):
     if (e instanceof KanbanNotFoundError) throw new KanbanNotFoundError(messageTh);
     throw e;
   }
+}
+
+/**
+ * การ์ดที่ผู้เรียกจะเขียน (K2c ก1 ก2) — ต้องเป็น EDITOR ของบอร์ดที่การ์ดอยู่ เท่า `assertCardRole` ใน server action
+ * คีย์ API ผ่านเหมือนเดิม: scope เขียนตัวใดก็ได้ = EDITOR ทุกบอร์ด (D18) · การ์ดที่มองไม่เห็น = ไม่มีจริง
+ */
+export function assertCardEditor(actor: ApiActor, cardId: string): Promise<unknown> {
+  return hideNotFound("ไม่พบการ์ดนี้", () => assertCardRole(kanbanCtxOf(actor), cardId, "EDITOR"));
 }
 
 /**

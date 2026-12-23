@@ -1,15 +1,15 @@
 // app-access.ts — op ของบอร์ดงานที่เรียกผ่านประตูแอป `/api/mobile/v1/kanban/*` ได้ (native B1-R1 · ความหมายของช่อง: `lib/api/app-access.ts`)
 //
 // ด่านของปุ่มเว็บมี 2 ชั้นเสมอ: คีย์สิทธิ์ (server action) + บทบาทในบอร์ด (service) — op ส่วนใหญ่เรียก service ตัวเดียวกันจึงได้ชั้นที่สองมาเอง
-// 🔴 3 op ที่ service ไม่ตรวจบทบาทให้และ op ก็ไม่ได้ตรวจ (คีย์ API เห็นทุกบอร์ดอยู่แล้วจึงไม่มีผลที่ REST) ⇒ ต้องมี `guard`:
-//    `cards.assignees.set` · `cards.labels.set` (การ์ดของบอร์ดที่มองไม่เห็น) · `cards.create` (คอลัมน์ของบอร์ดอื่น — op สร้างการ์ดก่อนแล้วค่อยตรวจ)
+// `guard` ของ `cards.assignees.set` · `cards.labels.set` · `cards.create`: ตัว op ตรวจเองแล้วตั้งแต่ K2c (ก1–ก3) — guard คงไว้ซ้ำสองชั้น รอฐานเป็นคนถอด
 
 import { ApiError } from "@/lib/api/respond";
 import type { AppAccessTable, AppGuard } from "@/lib/api/app-access";
 import { KanbanForbiddenError } from "../access";
 import { canManageAutomation } from "../automation";
-import { assertBoardRole, assertCardRole, assertColumnRole } from "../members";
+import { assertBoardRole, assertColumnRole } from "../members";
 import { kanbanActorOf, kanbanCtxOf } from "./actor";
+import { assertCardEditor, hideNotFound } from "./guards";
 
 const NO_WEB_BUTTON = "เว็บไม่มีปุ่มนี้ — ไม่มีสิทธิ์ของปุ่มให้เทียบ";
 
@@ -17,12 +17,12 @@ const COMMENT = ["kanban.card.comment", "kanban.card.update"] as const;
 const ATTACH = ["kanban.card.attach", "kanban.card.update"] as const;
 
 const cardEditor: AppGuard = async ({ actor, params }) => {
-  await assertCardRole(kanbanCtxOf(actor), params.id ?? "", "EDITOR");
+  await assertCardEditor(actor, params.id ?? "");
 };
 
 /** คอลัมน์ปลายทางต้องแก้ได้จริง และอยู่ในบอร์ดของ path — ตรวจก่อนสร้างการ์ด */
 const columnOfBoard: AppGuard = async ({ actor, params, input }) => {
-  const { boardId } = await assertColumnRole(kanbanCtxOf(actor), String(input.columnId ?? ""), "EDITOR");
+  const { boardId } = await hideNotFound("ไม่พบคอลัมน์ปลายทางในบอร์ดนี้", () => assertColumnRole(kanbanCtxOf(actor), String(input.columnId ?? ""), "EDITOR"));
   if (boardId !== params.id) {
     throw new ApiError(422, "validation", "คอลัมน์ที่ระบุไม่ได้อยู่ในบอร์ดนี้", "The column does not belong to the board in the path.", undefined, [{ path: "columnId", message: "ต้องเป็นคอลัมน์ของบอร์ดใน path" }]);
   }

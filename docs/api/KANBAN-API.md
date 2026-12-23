@@ -889,8 +889,8 @@ Path parameters: `id` (required).
 | --- | --- | --- | --- |
 | `columnId` | string | yes | Column the card starts in (must belong to this board). · min length 1 · max length 40 |
 | `title` | string | yes | What has to be done. · min length 1 · max length 300 |
-| `description` | string or null | no | Longer description (HTML is sanitised). · max length 20000 |
-| `assigneeUserId` | string or null | no | User id responsible for the card. · max length 40 |
+| `description` | string or null | no | Longer description: plain text (- lists, **bold**, *italic*, links) or HTML. Stored as sanitised HTML. · max length 20000 |
+| `assigneeUserId` | string or null | no | User id responsible for the card. Must be a member of this shop, otherwise 422 and no card is created. · max length 40 |
 | `dueAt` | string or null | no | Due date and time. · format date-time |
 | `startAt` | string or null | no | Start date and time. · format date-time |
 | `labels` | array of string | no | Label names; labels that do not exist yet are created on the board. · max 10 items |
@@ -1587,7 +1587,7 @@ Path parameters: `id` (required).
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `title` | string | no | min length 1 · max length 300 |
-| `description` | string or null | no | max length 20000 |
+| `description` | string or null | no | Same format as in POST /boards/{id}/cards. null clears it. · max length 20000 |
 | `dueAt` | string or null | no | ISO-8601 timestamp in UTC, for example 2026-10-05T10:00:00.000Z · format date-time |
 | `startAt` | string or null | no | ISO-8601 timestamp in UTC, for example 2026-10-05T10:00:00.000Z · format date-time |
 | `reminderMinutesBefore` | integer or null | no | Remind this many minutes before the due time. · min 0 · max 43200 |

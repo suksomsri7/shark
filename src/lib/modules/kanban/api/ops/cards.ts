@@ -6,17 +6,19 @@
 //     (การ์ดถูกเก็บ · คอลัมน์เต็ม WIP · คอลัมน์คนละบอร์ด) ⇒ REST ต้องแปลงเป็น 409 พร้อมรหัสที่แยกออกจากกันได้
 //     ไม่ใช่ 200 ที่มี ok:false ปนอยู่ (ผู้เชื่อมต่อจะเข้าใจว่าย้ายสำเร็จ)
 //   · `createCard` เป็นบริการรุ่นเก่าที่ไม่ตรวจบทบาทบอร์ดให้ ⇒ ต้อง `assertBoardRole(..., "EDITOR")` เอง
-//     และต้องตรวจว่า "คอลัมน์ที่ส่งมาอยู่ในบอร์ดตาม path จริง" ไม่งั้นยิงคอลัมน์ของบอร์ดอื่นผ่าน path บอร์ดที่ตัวเองเห็นได้
+//     และต้องตรวจว่า "คอลัมน์ที่ส่งมาอยู่ในบอร์ดตาม path จริง" **ก่อนสร้าง** (K2c ก3) ไม่งั้นการ์ดไปเกิดที่บอร์ดอื่นแล้วค่อยตอบ error
 
 import { z } from "zod";
 import { csvRow } from "@/lib/core/csv";
 import { GENERIC_ACTION_FAILED, isSafeUserMessage } from "@/lib/core/errors";
-import type { ApiActor } from "@/lib/api/actor";
+import type { KanbanCardSourceType } from "@prisma/client";
+import { actorVia, type ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { listCardActivity } from "../../activity";
 import { KanbanNotFoundError } from "../../access";
 import {
   archiveCard,
+  assertAssignable,
   assertBulkTargets,
   bulkUpdate,
   duplicateCard,
@@ -31,16 +33,17 @@ import {
 } from "../../cards";
 import { getCardFieldValues, setCardFieldValue } from "../../fields";
 import { setCardLabels } from "../../labels";
-import { assertBoardRole } from "../../members";
+import { assertBoardRole, boardOfActiveColumn, boardRoleOf } from "../../members";
 // K3.7 — การ์ดสะท้อน (mirror)
 import { mirrorCard } from "../../mirror";
 import { moveCard } from "../../moves";
 import { completeCard, issueArchiveUndoToken, undoDetailed } from "../../my-tasks";
 import { describeRecurrence, setCardRecurrence } from "../../recurrence";
 import { KANBAN_LIMITS } from "../../limits";
+import { descriptionFromInput } from "../../sanitize";
 import { createCard, getBoardFor } from "../../service";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
-import { assertKeyScope } from "../guards";
+import { assertCardEditor, assertKeyScope } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { cardRow, type ApiCardRow } from "../serialize";
 
@@ -117,13 +120,17 @@ const cardsCreateInput = z
   .object({
     columnId: z.string().min(1).max(40).describe("Column the card starts in (must belong to this board)."),
     title: z.string().trim().min(1).max(300).describe("What has to be done."),
-    description: z.string().max(20000).nullable().optional().describe("Longer description (HTML is sanitised)."),
-    assigneeUserId: z.string().max(40).nullable().optional().describe("User id responsible for the card."),
+    description: z.string().max(20000).nullable().optional().describe("Longer description: plain text (- lists, **bold**, *italic*, links) or HTML. Stored as sanitised HTML."),
+    assigneeUserId: z.string().max(40).nullable().optional().describe("User id responsible for the card. Must be a member of this shop, otherwise 422 and no card is created."),
     dueAt: isoDate.nullable().optional().describe("Due date and time."),
     startAt: isoDate.nullable().optional().describe("Start date and time."),
     labels: z.array(z.string().min(1).max(60)).max(10).optional().describe("Label names; labels that do not exist yet are created on the board."),
   })
   .strict();
+
+const COLUMN_NOT_FOUND_TH = "ไม่พบคอลัมน์ปลายทางในบอร์ดนี้";
+/** ที่มาของการ์ดตามช่องทางที่สั่ง (K2c ก4) · enum ยังไม่มีค่า `API` ⇒ คีย์ใช้ `AUTOMATION` = "ระบบภายนอกเป็นคนสร้าง" (ค่าเดิม) */
+const SOURCE_OF_VIA: Record<string, KanbanCardSourceType> = { rest: "AUTOMATION", app: "MANUAL", "ai-proposal": "AI" };
 
 const cardsCreate = defineKanbanOp({
   id: "cards.create",
@@ -141,24 +148,11 @@ const cardsCreate = defineKanbanOp({
     const boardId = params.id!;
     // `createCard` (บริการรุ่นเก่า) ไม่ตรวจบทบาท ⇒ ด่านอยู่ที่นี่ เหมือน `createCardAction`
     await assertBoardRole(ctx, boardId, "EDITOR");
-    const card = await createCard({
-      tenantId: ctx.tenantId,
-      systemId: ctx.systemId,
-      columnId: input.columnId,
-      title: input.title,
-      description: input.description ?? null,
-      assigneeUserId: input.assigneeUserId ?? null,
-      dueAt: toDate(input.dueAt) ?? null,
-      startAt: toDate(input.startAt) ?? null,
-      labels: input.labels ?? [],
-      // ที่มาของการ์ด: enum `KanbanCardSourceType` ยังไม่มีค่า `API` (จะเพิ่มต้องมี migration ของ enum)
-      // ⇒ ใช้ `AUTOMATION` ซึ่งหมายถึง "ระบบภายนอกเป็นคนสร้าง ไม่ใช่คนกดบนจอ" — ตรงความหมายที่สุดที่มีอยู่
-      sourceType: "AUTOMATION",
-      createdById: ctx.actorUserId ?? null,
-    });
-    if (!card) throw new KanbanNotFoundError("ไม่พบคอลัมน์ปลายทางในบอร์ดนี้");
-    // 🔴 คอลัมน์ของบอร์ดอื่นในระบบเดียวกันต้องไม่ผ่าน path ของบอร์ดนี้ (การ์ดจะไปโผล่ผิดบอร์ด)
-    if (card.boardId !== boardId) {
+    // 🔴 ตรวจให้ครบก่อนสร้าง — `createCard` เดินเลขการ์ดและส่งเหตุการณ์ในตัว ปฏิเสธทีหลัง = การ์ดค้างในบอร์ดอื่น/ผู้รับที่ไม่ใช่คนในร้าน
+    const columnBoardId = await boardOfActiveColumn(ctx, input.columnId);
+    // คอลัมน์ของบอร์ดที่ผู้เรียกมองไม่เห็น = ไม่มีจริง (คีย์ API เห็นทุกบอร์ด จึงได้ 422 เหมือนเดิมเสมอ)
+    if (!columnBoardId || (columnBoardId !== boardId && (await boardRoleOf(ctx, columnBoardId)) === null)) throw new KanbanNotFoundError(COLUMN_NOT_FOUND_TH);
+    if (columnBoardId !== boardId) {
       throw new ApiError(
         422,
         "validation",
@@ -168,6 +162,21 @@ const cardsCreate = defineKanbanOp({
         [{ path: "columnId", message: "ต้องเป็นคอลัมน์ของบอร์ดใน path" }],
       );
     }
+    if (input.assigneeUserId) await assertAssignable(ctx, [input.assigneeUserId]);
+    const card = await createCard({
+      tenantId: ctx.tenantId,
+      systemId: ctx.systemId,
+      columnId: input.columnId,
+      title: input.title,
+      description: descriptionFromInput(input.description),
+      assigneeUserId: input.assigneeUserId ?? null,
+      dueAt: toDate(input.dueAt) ?? null,
+      startAt: toDate(input.startAt) ?? null,
+      labels: input.labels ?? [],
+      sourceType: SOURCE_OF_VIA[actorVia(actor)] ?? "AUTOMATION",
+      createdById: ctx.actorUserId ?? null,
+    });
+    if (!card) throw new KanbanNotFoundError(COLUMN_NOT_FOUND_TH); // ถูกเก็บเข้าคลังระหว่างตรวจกับสร้าง
     return cardRow(card);
   },
 });
@@ -175,7 +184,7 @@ const cardsCreate = defineKanbanOp({
 const cardsUpdateInput = z
   .object({
     title: z.string().trim().min(1).max(300).optional(),
-    description: z.string().max(20000).nullable().optional(),
+    description: z.string().max(20000).nullable().optional().describe("Same format as in POST /boards/{id}/cards. null clears it."),
     dueAt: isoDate.nullable().optional(),
     startAt: isoDate.nullable().optional(),
     reminderMinutesBefore: z.number().int().min(0).max(43200).nullable().optional().describe("Remind this many minutes before the due time."),
@@ -196,7 +205,7 @@ const cardsUpdate = defineKanbanOp({
   async handler({ actor, params, input }) {
     const card = await updateCardFields(kanbanCtxOf(actor), params.id!, {
       ...(input.title !== undefined ? { title: input.title } : {}),
-      ...(input.description !== undefined ? { description: input.description } : {}),
+      ...(input.description !== undefined ? { description: descriptionFromInput(input.description) } : {}),
       ...(input.dueAt !== undefined ? { dueAt: toDate(input.dueAt) ?? null } : {}),
       ...(input.startAt !== undefined ? { startAt: toDate(input.startAt) ?? null } : {}),
       ...(input.reminderMinutesBefore !== undefined ? { reminderMinutesBefore: input.reminderMinutesBefore } : {}),
@@ -374,11 +383,13 @@ const cardsAssignees = defineKanbanOp({
   input: assigneesInput,
   test: "K1.15-S1.3",
   async handler({ actor, params, input }) {
+    await assertCardEditor(actor, params.id!); // service ไม่ตรวจบทบาทให้ (ก1)
     const res = await setCardAssignees(kanbanCtxOf(actor), params.id!, input.userIds);
     return { ok: true, cardId: params.id!, assigneeUserIds: res.assigneeUserIds, added: res.added };
   },
 });
 
+const LABEL_ACTION = "kanban.label.manage";
 const labelsInput = z
   .object({
     labelIds: z.array(z.string().min(1).max(40)).max(20).describe("Complete list of label ids of this board (from GET /boards/{id}/labels)."),
@@ -397,6 +408,11 @@ const cardsLabels = defineKanbanOp({
   input: labelsInput,
   test: "K1.15-S1.3",
   async handler({ actor, params, input }) {
+    // ปุ่มเว็บใช้ `kanban.label.manage` · `op.action` เป็น `card.update` มาแต่เดิม ⇒ คนต้องมีทั้งคู่ คีย์เหมือนเดิม (ก2)
+    if (actor.kind === "user" && !actor.can(LABEL_ACTION)) {
+      throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "The actor does not have the permission required for this operation.", `ต้องการสิทธิ์ ${LABEL_ACTION}`);
+    }
+    await assertCardEditor(actor, params.id!); // service ไม่ตรวจบทบาทให้
     const labelIds = await setCardLabels(kanbanCtxOf(actor), params.id!, input.labelIds);
     return { ok: true, cardId: params.id!, labelIds };
   },

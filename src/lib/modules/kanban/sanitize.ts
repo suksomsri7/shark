@@ -95,3 +95,18 @@ export function renderDescription(text: string | null | undefined): string {
   }
   return sanitizeDescription(parts.join(""));
 }
+
+// ───────────────────────── ค่าที่มาทาง op (REST · แอป · ข้อเสนอ) ─────────────────────────
+
+/** แท็ก HTML ที่รู้จัก (รวมตัวที่ต้องตัดทิ้ง) — `<a@b.co>` `List<String>` `5 < 7` ไม่ใช่แท็ก จึงเป็นข้อความ · ไม่มีการย้อน (`[^<>]*`) */
+const HTML_TAG =
+  /<!--|<\/?(?:a|abbr|article|aside|audio|b|base|blockquote|body|br|button|canvas|center|cite|code|dd|del|details|div|dl|dt|em|embed|figure|font|footer|form|frame|frameset|h[1-6]|head|header|hr|html|i|iframe|img|input|ins|label|li|link|main|mark|math|meta|nav|noscript|object|ol|option|p|picture|pre|q|s|script|section|select|small|source|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|title|tr|u|ul|video)(?:[\s/][^<>]*)?>/i;
+
+/**
+ * รายละเอียดที่ผู้เรียก op ส่งมา → ค่าที่เก็บ — ให้ผลเท่าที่หลังการ์ดของเว็บเก็บ:
+ *   ข้อความธรรมดา/markdown ย่อ = `renderDescription` (หน้าเว็บแปลงก่อนส่ง) · HTML = `sanitizeDescription` (ค่าที่อ่านไปแล้วส่งกลับไม่เปลี่ยน)
+ */
+export function descriptionFromInput(text: string | null | undefined): string | null {
+  if (text === null || text === undefined) return null;
+  return HTML_TAG.test(text) ? sanitizeDescription(text) : renderDescription(text);
+}
