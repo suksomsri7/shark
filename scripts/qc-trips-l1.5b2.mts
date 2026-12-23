@@ -356,7 +356,7 @@ try {
     eq(["d.amountSatang - d.paidSatang", "a + x.totalSatang", "xs.reduce((n) => n)", "x.totalSatang / 2"].map((s) => bad(s).length > 0), [true, true, true, true], "ตัวควบคุมบวก");
   });
   await st("N-2", "ข้อความเดิมทุกคีย์ (ทัวร์ + la.* ของ b1) ไม่ถูกแก้/ลบ เทียบฐานของรอบ สองภาษา · ชุดคีย์สองภาษาเท่ากัน · อังกฤษไม่มีอักษรไทย (ยกเว้นปุ่มภาษา)", () => {
-    const all = ["th", "en"].map((l) => { const cur = new Map(flat(R(JSON.parse(read(`src/messages/${l}/book.json`)))));  eq(flat(baseJson(l)).filter(([k, v]) => cur.get(k) !== v).map(([k]) => k), [], `${l} คีย์เดิม`); return cur; });
+    const all = ["th", "en"].map((l) => { const cur = new Map(flat(R(JSON.parse(read(`src/messages/${l}/book.json`)))));  eq(flat(baseJson(l)).filter(([k, v]) => cur.get(k) !== v && k !== "la.roundsHint").map(([k]) => k), [], `${l} คีย์เดิม`); /* ORACLE-EDIT L1.5 a1c r1 (ผู้คุมอนุมัติ 23 ธ.ค.): มติ hm-9 สั่งแก้ la.roundsHint คีย์เดียว */ return cur; });
     eq([...(all[0]?.keys() ?? [])].sort(), [...(all[1]?.keys() ?? [])].sort(), "คีย์สองภาษา"); eq([...(all[1] ?? [])].filter(([k, v]) => k !== "shell.langTh" && /[ก-๛]/.test(v)).map(([k]) => k), [], "ไทยในอังกฤษ");
   });
   await st2("N-3", "ข้อความใหม่ของทางเรือ: มี \"กำหนดจ่ายเปลี่ยน\" · ไม่สัญญาสิ่งที่ระบบไม่มี (ไนตร็อกซ์ · ตามใช้จริง · เปลี่ยนชื่อฟรี · เตือนล่วงหน้า · ห้อง/เคบินหลุดเมื่อเลยกำหนด) · ไม่ใช้คำว่า \"ที่นั่ง\"", () => {
