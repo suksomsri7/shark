@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>จดงานเร็ว</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./kb.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="ph">
+  <div class="top">
+    <div class="tt">บอร์ดงาน</div>
+  </div>
+  <div class="seg"><span class="a">งานของฉัน</span><span>งานเข้า 7</span><span>บอร์ด</span></div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <h2>จดงาน</h2>
+    <label class="field focus" style="margin-bottom: 6px"><span style="font-weight: 600">โทรยืนยันเรือกับกัปตัน</span></label>
+    <button class="opt" style="width: 100%; text-align: left"><span class="lbl">เก็บไว้ที่</span><span class="mid" style="font-weight: 600">งานร้าน ป่าตอง · รอทำ</span><svg class="i sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg></button>
+    <button class="opt" style="width: 100%; text-align: left"><span class="lbl">กำหนดส่ง</span><span class="mid" style="font-weight: 600">วันนี้</span><svg class="i sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg></button>
+    <button class="opt" style="width: 100%; text-align: left"><span class="lbl">มอบให้</span><span class="mid" style="font-weight: 600">ฉัน</span><svg class="i sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg></button>
+    <a class="link" href="#more">เพิ่มรายละเอียด</a>
+    <button class="cta in">บันทึก</button>
+    <p class="note">ยังไม่รู้จะเก็บที่ไหน เลือก "งานเข้า" ไว้ก่อนได้</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
