@@ -902,6 +902,10 @@ try {
     const ma = await mk(t), mb = await mk(f.p), J = JSON.stringify(await (MED.mod?.agentMediaListOf as AnyFn)({ tenantId: tA, status: "ACTIVE", unitIds: [uA] }, null)); eq([J.includes(ma), J.includes(mb), J.includes(f.p.id)], [true, false, false], "สื่อ");
   });
 
+  await st("F-7", "สินค้าที่ปลดเรือแล้วแต่ยังมีรอบเก่าที่มีผัง: เผยแพร่ได้ แต่ลูกค้าไม่เห็นหน้าเรือ และร้านไม่ได้ลิงก์", async () => {
+    const f = await ready(); await pool.query(`UPDATE "TripProduct" SET "vesselId" = NULL WHERE id = $1`, [f.p.id]); okR(await publish(f.p), "เผยแพร่"); eq([await visible(f.slug), await nfShape(f.slug), await online(f.p)], [false, NF, null], "ไม่ผูกเรือ");
+  });
+
   // ═══════════════ I ข้อคงที่ ═══════════════
   section("I", "ข้อคงที่ I-1…I-6 ของทุกรอบเตียงที่ชุดนี้ใช้ (หลังทุกกลุ่มที่เขียนฐาน)");
   await st("I-1", "binv ทุกรอบเตียงของชุด (ตัวช่วยเดียวกับ l1.4/l1.5a1a)", async () => {
