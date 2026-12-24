@@ -1,4 +1,4 @@
-// QC — ใบ M5a: คำสั่งชุดแรกของจอแอปสมาชิก ผ่านทางเข้าแอป `/api/mobile/v1/member/*` (M5A-0…23 · รอบ 2: 7 และ 13–17 · รอบ 3: 18–22 · รอบ 4: 23 + 21.4)
+// QC — ใบ M5a: คำสั่งชุดแรกของจอแอปสมาชิก ผ่านทางเข้าแอป `/api/mobile/v1/member/*` (M5A-0…23 · รอบ 2: 7 และ 13–17 · รอบ 3: 18–22 · รอบ 4: 23 + 21.4 · ปิดบังเบอร์ข้ามสาขา: 24)
 // เกณฑ์: ledger/native-plan/CONTRACT.md ข้อ 8.1 · คู่มือจอ: ledger/native-plan/member/M5A-COMMANDS.md
 //
 // ยิงผ่าน handler ของ route จริง (ไม่มี server) บนฐาน QC · ร้านชั่วคราว `qc-m5a-<rand>-*` สร้างเองลบเองเมื่อจบ
@@ -955,6 +955,162 @@ try {
     await coupon.issuePerMemberCodes({ tenantId: S.t, systemId: cs, couponId: base.couponId, customerIds: Array.from({ length: 55 }, (_, i) => `c${rand}${i}`) });
     const w2 = await wallet(memVisit);
     chk("23.10", "มีใบเฉพาะคนเกิน 50 ใบ คูปองทั่วไปยังอยู่ในรายการ", (w2.body?.data?.coupons ?? []).map((c: Any) => c.id).join() === base.couponId, "1 ใบ", w2.body?.data?.coupons, "MAJOR");
+  }
+  // ═══ 24 เบอร์/อีเมล/ช่องทางติดต่อของสมาชิกสาขาอื่น (เห็นเพราะสวิตช์) ปิดบังเสมอ ═══
+  {
+    const profile = (await import("@/lib/modules/member/profile")) as Any;
+    const list = (await import("@/lib/modules/member/list")) as Any;
+    const vis = (await import("@/lib/modules/member/visibility")) as Any;
+    const mctx = (userId: string) => ({ tenantId: S.t, systemId: S.sys.MEMBER, actorUserId: userId });
+    const asStaff = { userId: staffA.userId, role: "STAFF", unitAccess: [UA], permissions: Object.fromEntries([...ALL, "member.customer.update", "member.customer.import", "member.customer.export"].map((k) => [k, true])) };
+    const asOwner = { userId: uOwner, role: "OWNER", unitAccess: [], permissions: {} };
+    const setAll = (on: boolean) => vis.setSeesAllBranches(mctx(uOwner), asOwner, on);
+    const dash = (p: string) => `${p.slice(0, 3)}-${p.slice(3, 6)}-${p.slice(6)}`;
+    await setAll(false);
+
+    const secId = (await P.memberSection.findFirst({ where: { tenantId: S.t, systemId: S.sys.MEMBER, key: "plain" } })).id;
+    const sysFields = [["lineUserId", "ไอดีไลน์"], ["facebook", "เฟซบุ๊ก"], ["firstName", "ชื่อ"], ["nickname", "ชื่อเล่น"]] as const;
+    for (const [key, label] of sysFields) if (!(await P.memberField.findFirst({ where: { systemId: S.sys.MEMBER, key } }))) await P.memberField.create({ data: { tenantId: S.t, systemId: S.sys.MEMBER, sectionId: secId, key, systemKey: key, label, type: "TEXT", isSystem: true } });
+    const custom = [["work_mobile", "เบอร์ที่ทำงาน", "TEXT"], ["biz_email", "อีเมลงาน", "TEXT"], ["line_nick", "ไลน์ไอดี", "TEXT"], ["memo", "จดไว้", "LONG_TEXT"], ["alt_no", "เบอร์บ้านญาติ", "NUMBER"], ["shirt", "ไซซ์เสื้อ", "TEXT"]] as const;
+    const fid: Record<string, string> = {};
+    for (const [key, label, type] of custom) fid[key] = (await P.memberField.create({ data: { tenantId: S.t, systemId: S.sys.MEMBER, sectionId: secId, key, label, type, showInList: true, filterable: true } })).id;
+    /** สมาชิกที่มีช่องทางติดต่อครบทุกแบบ + ค่าดิบทั้งหมดที่ต้องไม่หลุด */
+    const mkFull = async (unit: string, i: number) => {
+      const id = await mkMember(S.key, `ครบ${i}${rand}`, unit, i);
+      const v = { phone: phone(i), phone2: `02${phone(i + 1).slice(3)}`, email: `full${i}.${rand}@qc.invalid`, line: `U${rand}${i}deadbeefcafe`, fb: `fb.${rand}.${i}`, work: phone(i + 2), biz: `biz${i}.${rand}@qc.invalid`, nick: `linenick.${rand}.${i}`, memoTel: phone(i + 3), memoMail: `memo${i}.${rand}@qc.invalid`, alt: phone(i + 4).slice(1), wa: `66${phone(i + 5).slice(1)}`, actTel: phone(i + 6), actMail: `act${i}.${rand}@qc.invalid` };
+      await P.customer.update({ where: { id }, data: { phone2: v.phone2, email: v.email, lineUserId: v.line, facebook: v.fb } });
+      const put = (key: string, data: Any) => P.memberFieldValue.create({ data: { tenantId: S.t, customerId: id, fieldId: fid[key], ...data } });
+      await put("work_mobile", { valueText: dash(v.work) });
+      await put("biz_email", { valueText: v.biz });
+      await put("line_nick", { valueText: v.nick });
+      await put("memo", { valueText: `แม่ชื่อสมใจ โทร ${dash(v.memoTel)} หรือ ${v.memoMail} ชอบสีฟ้า` });
+      await put("alt_no", { valueNumber: Number(v.alt) });
+      await put("shirt", { valueText: "XL" });
+      await P.memberChannelIdentity.create({ data: { tenantId: S.t, customerId: id, channel: "WHATSAPP", externalId: v.wa, displayName: `+${v.wa}`, linkedBy: "MANUAL" } });
+      await P.memberActivity.create({ data: { tenantId: S.t, customerId: id, module: "member", type: "NOTE", summary: `ลูกค้าโทรจาก ${dash(v.actTel)} อีเมล ${v.actMail}`, data: { phone: v.actTel, email: v.actMail } } });
+      return { id, v, code: (await P.customer.findUnique({ where: { id } })).memberCode as string };
+    };
+    /** ค่าเต็มตัวไหนโผล่ในคำตอบบ้าง — เบอร์เทียบเลขล้วนหลังตัดขีด/วรรคระหว่างเลข (ไม่นับ 0/66 นำหน้า) */
+    const leaks = (body: unknown, v: Record<string, string>): string[] => {
+      const text = (typeof body === "string" ? body : JSON.stringify(body, (_k, x) => (typeof x === "bigint" ? String(x) : x))).toLowerCase();
+      const flat = text.replace(/(\d)[\s().+-]+(?=\d)/g, "$1");
+      return Object.entries(v).filter(([, raw]) => (/^\d{8,}$/.test(raw) ? flat.includes(raw.replace(/^(66|0)/, "")) : text.includes(raw.toLowerCase()))).map(([k]) => k);
+    };
+    const mine = await mkFull(UA, 401);
+    const far = await mkFull(UB, 421);
+    // ชื่อ = เบอร์ (สมัครด้วยเบอร์อย่างเดียว บริการใช้เบอร์เป็นชื่อ)
+    const bare = async (unit: string, i: number) => must(await api(S.key, "POST", "/members", { phone: phone(i), source: "WALK_IN", homeUnitId: unit }), "bare").customerId as string;
+    const [mineBare, farBare] = [await bare(UA, 441), await bare(UB, 442)];
+    must(await api(S.key, "POST", `/members/${farBare}/points/credit`, { points: 400, reason: "ตั้งต้น" }), "credit");
+    const redFar2 = await redeem(S.key, farBare, rwAny);
+    const get = (w: Who, id: string) => app(w, "GET", `/members/${id}`);
+    const fieldsOf = (d: Any): Any[] => (d?.sections ?? []).flatMap((s: Any) => s.fields);
+    const pick = (d: Any, key: string) => fieldsOf(d).find((f) => f.key === key);
+
+    await cool();
+    const off = { mine: await get(staffA, mine.id), far: await get(staffA, far.id), ownerFar: await get(owner, far.id), mgrFar: await get(mgr, far.id), svcMine: await profile.getMember360(mctx(staffA.userId), asStaff, mine.id), list: await list.listMembers(mctx(staffA.userId), asStaff, { q: `ครบ401${rand}` }) };
+    const all = Object.keys(mine.v);
+    const seen = ["alt", "biz", "email", "fb", "line", "memoMail", "memoTel", "nick", "phone", "phone2", "work"];
+    const has = (r: unknown, v: Record<string, string>) => { const l = leaks(r, v); return seen.every((k) => l.includes(k)); };
+    chk("24.1", "สวิตช์ปิด (ฐานเทียบ): คนสาขา ก เปิดสมาชิกสาขา ข ไม่ได้ · สมาชิกตัวเองเห็นช่องทางครบ · เจ้าของ/ผู้จัดการทุกสาขาเห็นครบ", denied(off.far, 404) && has(off.mine.text, mine.v) && has(off.ownerFar.text, far.v) && has(off.mgrFar.text, far.v), "404/ครบ", [sum(off.far), leaks(off.mine.text, mine.v), leaks(off.ownerFar.text, far.v)]);
+
+    await setAll(true);
+    await cool();
+    const on = { mine: await get(staffA, mine.id), far: await get(staffA, far.id), ownerFar: await get(owner, far.id), mgrFar: await get(mgr, far.id), svcMine: await profile.getMember360(mctx(staffA.userId), asStaff, mine.id), list: await list.listMembers(mctx(staffA.userId), asStaff, { q: `ครบ401${rand}` }) };
+    const d = on.far.body?.data;
+    chk("24.2", "สวิตช์เปิด: โปรไฟล์สมาชิกสาขา ข ทางแอป ไม่มีเบอร์/อีเมล/ไลน์/เฟซบุ๊กเต็มที่ใดเลย (รวมฟิลด์กำหนดเอง · ช่องทางที่ผูก · ไทม์ไลน์)", on.far.status === 200 && leaks(on.far.text, far.v).length === 0, "ไม่มี", [sum(on.far).slice(0, 60), leaks(on.far.text, far.v)]);
+    const shown = [...sysFields.map(([k]) => k).filter((k) => k === "lineUserId" || k === "facebook"), "phone", "phone2", "email", "work_mobile", "biz_email", "line_nick", "memo", "alt_no"].map((k) => [k, pick(d, k)] as const);
+    chk("24.3", "จอยังมีแบบปิดบังให้แสดงทุกช่อง (display ไม่ว่าง · value ไม่มีค่า) · เบอร์หลักรูปเดียวกับรายชื่อ · ข้อความอื่นในโน้ตอยู่ครบ · ฟิลด์ที่ไม่ใช่ช่องทางติดต่อเหมือนเดิม", shown.every(([, f]) => f && f.hidden === false && f.masked === true && f.value === null && f.display) && d?.profile?.phoneMasked === profile.maskPhone(far.v.phone) && pick(d, "phone").display === d.profile.phoneMasked && d.profile.phone === null && d.profile.email === null && pick(d, "email").display.endsWith("@qc.invalid") && /แม่ชื่อสมใจ.*ชอบสีฟ้า/.test(pick(d, "memo").display) && pick(d, "shirt").value === "XL" && pick(d, "shirt").masked === undefined && d.identities?.length === 1, "ครบ", shown.map(([k, f]) => `${k}=${cut(f, 160)}`));
+    chk("24.4", "สวิตช์เปิดไม่เปลี่ยนคำตอบของ: สมาชิกสาขาตัวเอง (แอป · บริการที่หน้าเว็บใช้ · แถวรายชื่อ) · เจ้าของ · ผู้จัดการทุกสาขา", isDeepStrictEqual(on.mine.body?.data, off.mine.body?.data) && isDeepStrictEqual(on.ownerFar.body?.data, off.ownerFar.body?.data) && isDeepStrictEqual(on.mgrFar.body?.data, off.mgrFar.body?.data) && isDeepStrictEqual(on.svcMine, off.svcMine) && isDeepStrictEqual(on.list, off.list), "เท่าเดิม", [sum(on.mine), sum(on.ownerFar)]);
+
+    // บริการที่หน้าเว็บ/ผู้ช่วยเรียกตรง
+    const who = [mctx(staffA.userId), asStaff] as const;
+    const { listHistory } = (await import("@/lib/modules/member/history")) as Any;
+    const { listActivity } = (await import("@/lib/modules/member/activity")) as Any;
+    const { memberSummary } = (await import("@/lib/modules/member/insights")) as Any;
+    const { staffSummary } = (await import("@/lib/modules/member/staff-app")) as Any;
+    const { MEMBER_OPS } = (await import("@/lib/modules/member/api/registry")) as Any;
+    const apiActor = { kind: "user", tenantId: S.t, systemId: S.sys.MEMBER, userId: staffA.userId, keyName: "qc", scopes: [], membership: { role: "STAFF", unitAccess: [UA], permissions: asStaff.permissions }, can: () => true };
+    const op = (id: string, memberId: string) => (MEMBER_OPS as Any[]).find((o) => o.id === id).handler({ actor: apiActor, params: { id: memberId }, input: {}, idempotencyKey: null });
+    const svc: Record<string, (id: string) => Promise<unknown>> = {
+      getMember360: (id) => profile.getMember360(...who, id),
+      listHistory: (id) => listHistory(...who, id, { take: 50 }),
+      listActivity: (id) => listActivity(...who, id, { take: 50 }),
+      memberSummary: (id) => memberSummary(...who, id),
+      staffSummary: (id) => staffSummary(...who, id),
+      briefFor: (id) => profile.briefFor(...who, [id]),
+      "op members.identities.list": (id) => op("members.identities.list", id),
+      "op members.activity": (id) => op("members.activity", id),
+    };
+    const farName = { name: phone(442) };
+    const out: string[] = [];
+    const ownLost: string[] = [];
+    for (const [name, run] of Object.entries(svc)) {
+      const l = [...leaks(await run(far.id), far.v), ...leaks(await run(farBare), farName)];
+      if (l.length) out.push(`${name}: ${l.join(" ")}`);
+      const o = leaks(await run(mine.id), mine.v);
+      if (["getMember360", "listHistory", "listActivity"].includes(name) && !o.includes("actTel")) ownLost.push(name);
+      if (!leaks(await run(mineBare), { name: phone(441) }).includes("name") && ["getMember360", "memberSummary", "staffSummary", "briefFor"].includes(name)) ownLost.push(`${name}: ชื่อ`);
+    }
+    chk("24.5", "บริการที่หน้าเว็บ/ผู้ช่วยเรียกตรง (โปรไฟล์ · ไทม์ไลน์ · สรุป · การ์ดย่อ · ช่องทางที่ผูก): สมาชิกสาขา ข ไม่มีค่าเต็ม", out.length === 0, "ไม่มี", out);
+    chk("24.6", "บริการเดียวกันของสมาชิกสาขาตัวเองยังได้ค่าเต็มเท่าเดิม", ownLost.length === 0, "ครบ", ownLost);
+
+    // ทุกคำสั่งที่เปิดในแอปและอ้างสมาชิกรายคน
+    await cool();
+    const ph = encodeURIComponent(far.v.phone);
+    const viaApp: Record<string, Res> = {
+      list: await app(staffA, "GET", "/members?take=100"), unit: await app(staffA, "GET", `/members?unit=${UB}&take=100`), search: await app(staffA, "GET", `/members/search?q=${ph}`), searchBare: await app(staffA, "GET", `/members/search?q=${phone(442)}`),
+      brief: await app(staffA, "GET", `/members/brief?ids=${far.id},${farBare}`), bare: await get(staffA, farBare), wallet: await app(staffA, "GET", `/members/${far.id}/wallet`), stamps: await app(staffA, "GET", `/members/${far.id}/stamps`), consents: await app(staffA, "GET", `/members/${far.id}/consents`), tier: await app(staffA, "GET", `/members/${far.id}/tier`),
+      redemptions: await app(staffA, "GET", "/rewards/redemptions?take=100"), lookup: await app(staffA, "GET", `/rewards/redemptions/lookup?code=${redFar2.code}`),
+      dup: await app(staffA, "POST", "/members", { name: "ซ้ำ", email: far.v.email, source: "WALK_IN" }), stamp: await app(staffA, "POST", `/members/${far.id}/stamps`, { cardId: cardFree }), earn: await app(staffA, "POST", `/members/${far.id}/points/earn-purchase`, { amountSatang: 100_000 }),
+    };
+    const v2 = { ...far.v, ...farName };
+    const bad = Object.entries(viaApp).map(([k, r]) => [k, leaks(r.text, v2)] as const).filter(([, l]) => l.length).map(([k, l]) => `${k}: ${l.join(" ")}`);
+    const rowsHave = (r: Res, id: string) => (r.body?.data?.items ?? []).some((x: Any) => x.id === id);
+    const pre = [rowsHave(viaApp.list!, far.id), rowsHave(viaApp.unit!, farBare), rowsHave(viaApp.search!, far.id), rowsHave(viaApp.searchBare!, farBare), viaApp.lookup!.body?.data?.member?.customerId === farBare, rowsHave(viaApp.redemptions!, redFar2.id)];
+    chk("24.7", "ทุกคำสั่งในแอปที่คืนสมาชิกสาขา ข (รายชื่อ · ค้น · การ์ดย่อ · กระเป๋า · ตรา · ยินยอม · ระดับ · รายการแลก · ค้นรหัส · สมัครซ้ำ · ประทับ · ให้แต้ม) ไม่มีค่าเต็ม แม้ชื่อสมาชิกคือเบอร์", bad.length === 0 && pre.every(Boolean), "ไม่มี", [bad, pre, Object.entries(viaApp).map(([k, r]) => `${k}=${r.status}`)]);
+
+    // ไล่ค่าด้วยการค้น/กรอง
+    await cool();
+    const find = async (q: string) => (await app(staffA, "GET", `/members/search?q=${encodeURIComponent(q)}&take=20`)).body?.data?.items?.map((x: Any) => x.id) ?? [];
+    const p442 = phone(442);
+    const fish: string[] = [];
+    for (const q of [p442.slice(0, 8), p442.slice(3, 9), `${p442.slice(0, 4)}%${p442.slice(-2)}`]) if ((await find(q)).includes(farBare)) fish.push(q);
+    for (const f of [{ work_mobile: dash(far.v.work).slice(0, 9) }, { biz_email: far.v.biz.slice(0, 6) }, { line_nick: far.v.nick.slice(0, 10) }, { memo: dash(far.v.memoTel).slice(0, 9) }, { alt_no: far.v.alt }]) {
+      const r = await list.listMembers(...who, { f, take: 100 }).catch(() => ({ items: [] }));
+      if (r.items.some((x: Any) => x.id === far.id)) fish.push(JSON.stringify(f));
+    }
+    const ownF = (await list.listMembers(...who, { f: { work_mobile: dash(mine.v.work).slice(0, 9) }, take: 100 })).items.some((x: Any) => x.id === mine.id);
+    const plainF = (await list.listMembers(...who, { f: { shirt: "XL" }, take: 100 })).items.filter((x: Any) => [far.id, mine.id].includes(x.id)).length;
+    chk("24.8", "ไล่ค่าไม่ได้: ค้นบางส่วนของเบอร์ที่เป็นชื่อ · กรองฟิลด์กำหนดเองที่เก็บเบอร์/อีเมล/ไลน์/โน้ต ไม่เจอคนสาขา ข · คนตัวเองกรองได้ · ฟิลด์ทั่วไปกรองเจอทั้งคู่ · ค้นเบอร์คนตัวเองที่เป็นชื่อได้", fish.length === 0 && ownF && plainF === 2 && (await find(phone(441).slice(0, 8))).includes(mineBare), "ไม่เจอ", [fish, ownF, plainF]);
+
+    // ค่าปิดบังห้ามถูกเขียนทับค่าจริง
+    const rowOf = async (id: string) => JSON.stringify([await P.customer.findUnique({ where: { id }, select: { name: true, phone: true, phone2: true, email: true, lineUserId: true, facebook: true, firstName: true } }), await P.memberFieldValue.findMany({ where: { customerId: id }, orderBy: { fieldId: "asc" }, select: { fieldId: true, valueText: true, valueNumber: true } })]);
+    const b0 = await rowOf(far.id);
+    const echo = { phone: d.profile.phoneMasked, email: pick(d, "email")?.display, work_mobile: pick(d, "work_mobile")?.display, memo: pick(d, "memo")?.display };
+    const err = async (fn: () => Promise<unknown>) => { try { await fn(); return "ผ่าน"; } catch (e) { return (e as Error).name; } };
+    const importer = (await import("@/lib/modules/member/import")) as Any;
+    const wr = [
+      await err(() => profile.updateMember(...who, far.id, { fields: echo })),
+      await err(() => (MEMBER_OPS as Any[]).find((o) => o.id === "members.update").handler({ actor: apiActor, params: { id: far.id }, input: { fields: echo } })),
+      await err(() => importer.importMembers(...who, { rows: [{ p: far.v.phone, e: String(echo.email) }], mapping: { p: "phone", e: "email" }, options: { onDuplicate: "update" } })),
+    ];
+    const viaGate = await app(staffA, "PATCH", `/members/${far.id}`, { fields: echo });
+    const tagged = await list.bulkSetTags(...who, [far.id], { add: ["x"] });
+    chk("24.9", "คนที่เห็นแบบปิดบังส่งค่าปิดบังกลับมาแก้ (บริการ · คำสั่ง members.update · นำเข้าไฟล์ทับ · ประตูแอป · แท็กหมู่) → ไม่พบ/ข้าม · ค่าจริงในฐานไม่ขยับ", wr.every((x) => x === "MemberNotFoundError") && denied(viaGate, 404) && tagged.updated === 0 && (await rowOf(far.id)) === b0, "ไม่ขยับ", [wr, sum(viaGate), tagged]);
+    const np = phone(460);
+    await profile.updateMember(...who, mine.id, { fields: { phone2: np } });
+    const csv = await list.exportMembers(...who, { columns: ["memberCode", "phone", "email", "work_mobile"] });
+    chk("24.10", "คนสาขาตัวเองแก้ได้ตามเดิม · ไฟล์ส่งออกมีเฉพาะสมาชิกสาขาตัวเอง (ค่าเต็มตามเดิม)", (await P.customer.findUnique({ where: { id: mine.id } })).phone2 === np && leaks(csv.csv, far.v).length === 0 && !csv.csv.includes(far.code) && leaks(csv.csv, mine.v).includes("phone"), "ตามเดิม", [leaks(csv.csv, far.v), csv.rows]);
+
+    // เคยมาใช้บริการที่สาขา ก แล้ว = สมาชิกของสาขาตัวเอง ⇒ เห็นเต็ม
+    await P.memberActivity.create({ data: { tenantId: S.t, customerId: far.id, module: "pos", type: "VISIT", summary: "ซื้อของ", unitId: UA } });
+    await cool();
+    const visited = await get(staffA, far.id);
+    await setAll(false);
+    const after = await get(staffA, farBare);
+    chk("24.11", "ลูกค้าสาขา ข ที่เคยมาซื้อที่สาขา ก เห็นเต็ม · ปิดสวิตช์กลับ → 404", has(visited.text, far.v) && denied(after, 404), "เต็ม/404", [leaks(visited.text, far.v), sum(after)]);
+    console.log(`     (24: ค่าดิบต่อสมาชิก ${all.length} ชนิด)`);
   }
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, "จบ", e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("qc-member-m5a")).slice(0, 2).join(" ")}` : String(e));
