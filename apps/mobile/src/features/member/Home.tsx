@@ -9,9 +9,9 @@ import { Avatar, Empty, GhostButton, Heading, List, MbTopBar, Msg, Row } from "@
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
-import { isDenied, mbErrorText, memberApi, type MemberRow } from "./api";
+import { isDenied, isHidden, mbErrorText, memberApi, memberSystemId, type MemberRow } from "./api";
 import { useMbT } from "./strings";
-import { loadRecent, tierLine, useMemberSystem, useOpenWeb } from "./util";
+import { loadRecent, recentScope, tierLine, useMemberSystem, useOpenWeb } from "./util";
 
 type CameraViewProps = { style?: object; facing?: "back" | "front"; barcodeScannerSettings?: { barcodeTypes: string[] }; onBarcodeScanned?: (e: { data: string }) => void };
 type PermissionFn = () => Promise<{ granted: boolean }>;
@@ -33,7 +33,7 @@ const QR_PREFIX = "SHARK-MC:";
 export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = false, onBack }: { sys?: string; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
   const { c } = useTheme();
   const t = useMbT();
-  const { activeTenantId } = useAuth();
+  const { activeTenantId, user } = useAuth();
   const sysState = useMemberSystem(sys);
   const systemId = sysState.systemId;
   const openWeb = useOpenWeb(systemId);
@@ -44,29 +44,34 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = fa
   const [searching, setSearching] = useState(false);
   const [recent, setRecent] = useState<MemberRow[] | null>(null);
   const [pending, setPending] = useState<number | null>(null);
+  const [pendingHidden, setPendingHidden] = useState(false); // ไม่มีสิทธิ์ดูรายการแลก = ซ่อนแถวเงียบ ๆ
+  const [pendingFail, setPendingFail] = useState(false); // โหลดรายการแลกล้มด้วยเหตุอื่น = บอกให้ดึงลงลองใหม่ (ไม่ค้าง "กำลังโหลด")
   const [error, setError] = useState<unknown>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [menu, setMenu] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [camOpen, setCamOpen] = useState(false);
   const lock = useRef(false);
-  const seq = useRef(0);
+  const seq = useRef(0); // แถว "ต้องทำวันนี้" + เปิดล่าสุด
+  const searchSeq = useRef(0); // การค้น (แยกจาก seq: พิมพ์ค้นระหว่างโหลดหน้าแรกต้องไม่ทิ้งผลของกันและกัน)
 
   const loadHome = useCallback(async () => {
     if (!systemId) return;
     const my = ++seq.current;
-    const ids = await loadRecent(activeTenantId);
+    const ids = await loadRecent(recentScope(user?.id, activeTenantId, systemId));
     const [r, p] = await Promise.allSettled([memberApi.brief(systemId, ids), memberApi.pending(systemId)]);
     if (my !== seq.current) return;
-    if (r.status === "rejected" && p.status === "rejected") {
+    if (r.status === "rejected" && p.status === "rejected" && !isHidden(p.reason)) {
       setError(r.reason);
       return;
     }
     setError(null);
+    setPendingHidden(p.status === "rejected" && isHidden(p.reason));
+    setPendingFail(p.status === "rejected" && !isHidden(p.reason));
     // brief ไม่รับประกันลำดับ — เรียงตามลำดับที่เปิดล่าสุด
     setRecent(r.status === "fulfilled" ? ids.map((i) => r.value.find((x) => x.id === i)).filter((x): x is MemberRow => !!x) : []);
     setPending(p.status === "fulfilled" ? p.value.length : null);
-  }, [systemId, activeTenantId]);
+  }, [systemId, activeTenantId, user?.id]);
   useFocusEffect(
     useCallback(() => {
       void loadHome();
@@ -77,22 +82,23 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = fa
   useEffect(() => {
     const text = q.trim();
     if (text.length < 2 || !systemId) {
+      searchSeq.current++; // ทิ้งผลค้นที่ยังค้างมา
       setResults(null);
       setSearching(false);
       return;
     }
-    const my = ++seq.current;
+    const my = ++searchSeq.current;
     setSearching(true);
     const h = setTimeout(async () => {
       try {
         const r = await memberApi.search(systemId, text);
-        if (my !== seq.current) return;
+        if (my !== searchSeq.current) return;
         setResults(r);
         setMsg(null);
       } catch (e) {
-        if (my === seq.current) setMsg(mbErrorText(e));
+        if (my === searchSeq.current) setMsg(mbErrorText(e));
       } finally {
-        if (my === seq.current) setSearching(false);
+        if (my === searchSeq.current) setSearching(false);
       }
     }, 350);
     return () => clearTimeout(h);
@@ -107,7 +113,9 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = fa
       setQ("");
       onOpen(r.id, systemId);
     } catch (e) {
-      setMsg(mbErrorText(e));
+      // ทางสแกนเดิมรองรับเฉพาะระบบสมาชิกตัวแรกของร้าน — ถ้าจอนี้เป็นระบบอื่น บอกทางพิมพ์รหัสแทน
+      const first = await memberSystemId().catch(() => null);
+      setMsg(first && first !== systemId ? `${mbErrorText(e)} · ${t("scanOtherSys")}` : mbErrorText(e));
     } finally {
       lock.current = false;
     }
@@ -220,14 +228,14 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = fa
           </>
         ) : !error ? (
           <>
-            <Heading>{t("today")}</Heading>
-            {pending && pending > 0 ? (
+            {pendingHidden ? null : <Heading>{t("today")}</Heading>}
+            {pendingHidden ? null : pending && pending > 0 ? (
               <List>
                 <Row first testID="member.home.pending" title={t("pendingRow")} sub={`${t("pendingSub")} · ${t("pendingCount", { n: pending })}`} onPress={() => onFulfil(systemId)} />
               </List>
             ) : (
               <Text testID="member.home.nothing" style={[styles.plain, { color: c.textDim }]}>
-                {pending === null ? t("loading") : t("nothingToday")}
+                {pendingFail ? t("pendingFail") : pending === null ? t("loading") : t("nothingToday")}
               </Text>
             )}
             <Heading>{t("recent")}</Heading>

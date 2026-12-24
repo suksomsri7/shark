@@ -10,27 +10,30 @@ import { Avatar, GhostButton, Heading, List, MbTopBar, Row, Toast } from "@/src/
 import { Text } from "@/src/components/ui/text";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
-import { isDenied, mbErrorText, memberApi, newKey, type MemberFull, type StampCard, type StampProg, type Wallet } from "./api";
+import { MemberApiError, intentKey, intentSettle, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, type MemberFull, type StampCard, type StampProg, type Wallet } from "./api";
 import { PointsSheet, StampSheet, type Done } from "./sheets";
 import { useMbT } from "./strings";
-import { fmtBaht, fmtNum, pushRecent, useOpenWeb, useWhen } from "./util";
+import { fmtBaht, fmtNum, pushRecent, recentScope, useOpenWeb, useUnits, useWhen } from "./util";
+import { type } from "@/src/theme/tokens";
 
 type Data = { m: MemberFull; wallet: Wallet | null; cards: StampCard[]; prog: StampProg[]; progOk: boolean };
-const UNDO_MS = 5000;
+const clock = (ms: number): string => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")}`;
 
 export function MemberDetail({ systemId, id, embedded = false, onBack, wide = false, open }: { systemId: string; id: string; embedded?: boolean; onBack?: () => void; wide?: boolean; open?: "earn" | "stamp" }) {
   const { c } = useTheme();
   const t = useMbT();
   const router = useRouter();
   const when = useWhen();
-  const { activeTenantId } = useAuth();
+  const { activeTenantId, user } = useAuth();
   const openWeb = useOpenWeb(systemId);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [sheet, setSheet] = useState<"earn" | "stamp" | null>(open ?? null);
   const [menu, setMenu] = useState(false);
-  const [toast, setToast] = useState<{ text: string; bad?: boolean; eventId?: string } | null>(null);
+  const [toast, setToast] = useState<{ text: string; bad?: boolean; eventId?: string; until?: number; unsure?: boolean } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const units = useUnits(systemId);
   const seq = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -45,8 +48,8 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
     }
     setError(null);
     setData({ m: m.value, wallet: w.status === "fulfilled" ? w.value : null, prog: p.status === "fulfilled" ? p.value : [], progOk: p.status === "fulfilled", cards: k.status === "fulfilled" ? k.value : [] });
-    void pushRecent(activeTenantId, id);
-  }, [systemId, id, activeTenantId]);
+    void pushRecent(recentScope(user?.id, activeTenantId, systemId), id);
+  }, [systemId, id, activeTenantId, user?.id]);
 
   useEffect(() => {
     setData(null);
@@ -58,20 +61,36 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
 
   const show = (d: Done) => {
     if (timer.current) clearTimeout(timer.current);
-    setToast({ text: d.text, bad: d.bad, eventId: d.undo?.eventId });
-    timer.current = setTimeout(() => setToast(null), d.undo ? UNDO_MS : 6000);
+    setToast({ text: d.text, bad: d.bad, eventId: d.undo?.eventId, until: d.undo?.until });
+    setNow(Date.now());
+    // แถบ "ย้อนกลับ" อยู่ถึง undoUntil ของเซิร์ฟเวอร์ · อย่างอื่น 6 วินาที
+    timer.current = setTimeout(() => setToast(null), d.undo ? Math.max(0, d.undo.until - Date.now()) : 6000);
     void load();
   };
+  // นับถอยหลังของ "ย้อนกลับ" (ทุกวินาที · เฉพาะตอนมีแถบ)
+  useEffect(() => {
+    if (!toast?.until) return;
+    const h = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(h);
+  }, [toast?.until]);
   const undo = async () => {
     const eventId = toast?.eventId;
     if (!eventId) return;
     if (timer.current) clearTimeout(timer.current);
+    const scope = `void|${systemId}|${eventId}`; // รหัสเดียวต่อเหตุการณ์ — กดซ้ำ/ตรวจอีกครั้งใช้รหัสเดิม
     try {
-      await memberApi.stampVoid(systemId, eventId, newKey()); // op stamps.void
+      await memberApi.stampVoid(systemId, eventId, intentKey(scope)); // op stamps.void
+      intentSettle(scope);
       setToast({ text: t("undone") });
       void load();
     } catch (e) {
-      setToast({ text: mbErrorText(e), bad: true });
+      intentSettle(scope, e);
+      if (isUnsure(e)) {
+        setToast({ text: t("unsure"), bad: true, eventId, until: toast?.until, unsure: true });
+        void load();
+        return; // อยู่บนแถบจนกว่าจะรู้ผล (ปุ่ม "ตรวจอีกครั้ง")
+      }
+      setToast({ text: e instanceof MemberApiError && e.status === 403 ? t("undoDenied") : mbErrorText(e), bad: true });
     }
     timer.current = setTimeout(() => setToast(null), 6000);
   };
@@ -84,7 +103,7 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
       <View style={styles.fill}>
         {bar}
         <View style={styles.pad}>
-          <LoadError testID="member.detail.load-error" denied={isDenied(error)} message={isDenied(error) ? t("denied") : mbErrorText(error)} onRetry={() => void load()} />
+          <LoadError testID="member.detail.load-error" denied={isDenied(error) || isNotFound(error)} message={mbErrorText(error)} onRetry={() => void load()} />
         </View>
       </View>
     );
@@ -169,9 +188,9 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
         {/* sheet ให้แต้ม: points.quoteEarn → points.credit */}
         <PrimaryButton testID="member.detail.earn" label={t("earn")} onPress={() => setSheet("earn")} />
       </View>
-      {toast ? <Toast testID="member.detail.toast" text={toast.text} bad={toast.bad} action={toast.eventId ? t("undo") : undefined} onAction={() => void undo()} onClose={() => setToast(null)} closeLabel={t("close")} bottom={wide || embedded ? 150 : 170} wide={embedded} /> : null}
-      <PointsSheet open={sheet === "earn"} onClose={() => setSheet(null)} systemId={systemId} who={who} onDone={show} />
-      <StampSheet open={sheet === "stamp"} onClose={() => setSheet(null)} systemId={systemId} who={who} cards={usable} progress={prog} onOpenWeb={() => (setSheet(null), openWeb("/stamps"))} onDone={show} />
+      {toast ? <Toast testID="member.detail.toast" text={toast.text} bad={toast.bad} action={toast.eventId ? (toast.unsure ? t("recheck") : toast.until ? `${t("undo")} ${clock(Math.max(0, toast.until - now))}` : t("undo")) : undefined} onAction={() => void undo()} onClose={() => setToast(null)} closeLabel={t("close")} bottom={wide || embedded ? 150 : 170} wide={embedded} /> : null}
+      <PointsSheet open={sheet === "earn"} onClose={() => setSheet(null)} systemId={systemId} who={who} units={units} onDone={show} onRefresh={() => void load()} />
+      <StampSheet open={sheet === "stamp"} onClose={() => setSheet(null)} systemId={systemId} who={who} cards={usable} progress={prog} units={units} onOpenWeb={() => (setSheet(null), openWeb("/stamps"))} onDone={show} onRefresh={() => void load()} />
     </View>
   );
 }
@@ -186,7 +205,7 @@ const styles = StyleSheet.create({
   stats: { flexDirection: "row", justifyContent: "space-around", gap: 8 },
   stat: { flex: 1, alignItems: "center", gap: 2 },
   statN: { fontSize: 28, lineHeight: 36, fontWeight: "700", alignSelf: "stretch", textAlign: "center" },
-  statL: { fontSize: 15, lineHeight: 20 },
+  statL: { fontSize: type.sub, lineHeight: 20 },
   foot: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14, gap: 10 },
   menuWrap: { position: "absolute", top: 56, right: 16, width: 220, zIndex: 5 },
   menu: { overflow: "hidden" },

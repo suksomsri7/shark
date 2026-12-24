@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { Glass, Icon, IconBtn, TopBar, type IconName } from "@/src/components/airy";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
+import { type } from "@/src/theme/tokens";
 
 /** หัวจอ: ปุ่มกลับ (ไม่ใส่ = ไม่มี) · ชื่อชิดซ้าย · ปุ่มขวา */
 export function MbTopBar({ title, wide, onBack, backLabel, right, testID }: { title: string; wide?: boolean; onBack?: () => void; backLabel?: string; right?: ReactNode; testID: string }) {
@@ -121,6 +122,38 @@ export function Msg({ text, tone = "info", testID }: { text: string | null; tone
   );
 }
 
+/** เลือกสาขา: ชิปแถวเดียวพับบรรทัดได้ · แต่ละชิปสูง ≥44 · เลือกได้ทีละสาขา */
+export function UnitChips({ label, items, value, onPick, testID }: { label: string; items: { id: string; name: string }[]; value: string | null; onPick: (id: string) => void; testID: string }) {
+  const { c } = useTheme();
+  return (
+    <View testID={testID} style={styles.field}>
+      <Text style={[styles.label, { color: c.textDim }]}>{label}</Text>
+      <View style={styles.chipRow}>
+        {items.map((u) => {
+          const on = u.id === value;
+          return (
+            <Pressable key={u.id} testID={`${testID}.${u.id}`} onPress={() => onPick(u.id)} accessibilityRole="button" accessibilityState={{ selected: on }} style={[styles.unitChip, { backgroundColor: on ? c.accent : c.chip.bg }]}>
+              <Text style={[styles.unitChipT, { color: on ? c.onAccent : c.chip.fg }]} numberOfLines={1}>
+                {u.name}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+/** ผลไม่แน่นอน (เน็ตหลุด/หมดเวลา): บอกตรง ๆ + "ตรวจอีกครั้ง" (ยิงซ้ำด้วยรหัสเดิม — ผู้เรียกเป็นคนถือรหัส) */
+export function UnsureBox({ text, label, busyLabel, busy, onRecheck, testID }: { text: string; label: string; busyLabel: string; busy?: boolean; onRecheck: () => void; testID: string }) {
+  return (
+    <View testID={testID} style={styles.unsure}>
+      <Msg testID={`${testID}.text`} text={text} tone="bad" />
+      <GhostButton testID={`${testID}.recheck`} label={busy ? busyLabel : label} icon="refresh-cw" disabled={busy} onPress={onRecheck} />
+    </View>
+  );
+}
+
 /** แถบแจ้งผลลอยเหนือปุ่มหลัก (+ ปุ่ม เช่น ย้อนกลับ) */
 export function Toast({ text, bad, action, onAction, onClose, closeLabel, bottom, testID, wide }: { text: string; bad?: boolean; action?: string; onAction?: () => void; onClose: () => void; closeLabel: string; bottom: number; testID: string; wide?: boolean }) {
   const { c } = useTheme();
@@ -164,18 +197,18 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingVertical: 10, paddingHorizontal: 16 },
   mid: { flex: 1, minWidth: 0 },
   rowT: { fontSize: 17, lineHeight: 23, fontWeight: "600" },
-  rowS: { fontSize: 15, lineHeight: 21 },
+  rowS: { fontSize: type.body, lineHeight: 22 },
   badge: { borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
-  badgeT: { fontSize: 14, fontWeight: "600" },
+  badgeT: { fontSize: type.sub, fontWeight: "600" },
   list: { overflow: "hidden" },
-  h: { fontSize: 15, lineHeight: 20, fontWeight: "600", paddingTop: 22, paddingBottom: 8, paddingHorizontal: 4 },
+  h: { fontSize: type.body, lineHeight: 22, fontWeight: "600", paddingTop: 22, paddingBottom: 8, paddingHorizontal: 4 },
   ghost: { minHeight: 48, borderRadius: 24, paddingHorizontal: 20, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   ghostT: { fontSize: 16, fontWeight: "600" },
   field: { gap: 6 },
-  label: { fontSize: 15, lineHeight: 20, fontWeight: "600" },
+  label: { fontSize: type.body, lineHeight: 22, fontWeight: "600" },
   input: { borderWidth: 1.5, borderRadius: 16, minHeight: 54, paddingHorizontal: 16, paddingVertical: 12, fontSize: 17 },
   inputLarge: { fontSize: 34, minHeight: 74, fontWeight: "700", textAlign: "right" },
-  hint: { fontSize: 14, lineHeight: 20 },
+  hint: { fontSize: type.sub, lineHeight: 20 },
   msg: { flexDirection: "row", alignItems: "flex-start", gap: 10, borderRadius: 16, paddingVertical: 12, paddingHorizontal: 14 },
   msgT: { flex: 1, fontSize: 16, lineHeight: 22 },
   toast: { position: "absolute", left: 20, right: 20, minHeight: 52, borderRadius: 18, paddingLeft: 18, paddingRight: 8, flexDirection: "row", alignItems: "center", gap: 8 },
@@ -183,6 +216,10 @@ const styles = StyleSheet.create({
   toastT: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: "500", paddingVertical: 12 },
   toastBtn: { minWidth: 44, height: 44, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
   toastB: { fontSize: 16, fontWeight: "700" },
+  unsure: { gap: 10 },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  unitChip: { minHeight: 44, borderRadius: 22, paddingHorizontal: 16, justifyContent: "center", maxWidth: "100%" },
+  unitChipT: { fontSize: 16, fontWeight: "600" },
   empty: { alignItems: "center", paddingTop: 56, paddingHorizontal: 12, gap: 6 },
   emptyT: { fontSize: 20, lineHeight: 28, fontWeight: "700", textAlign: "center" },
   emptyS: { fontSize: 16, lineHeight: 23, textAlign: "center", marginBottom: 10 },
