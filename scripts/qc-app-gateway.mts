@@ -942,6 +942,13 @@ try {
         const jrow = (r: Res) => (r.body?.data?.history ?? []).find((h: Any) => h.id === jr);
         chk("13.22", "แถว JOURNEY_STEP: โค้ด voucher ปิดบังทุกบทบาท ข้อความที่เหลือครบ", [js, jo].every((r) => r.status === 200 && !r.text.includes(JC) && /V-xxxxTY/.test(JSON.stringify(jrow(r))) && JSON.stringify(jrow(r)).includes("วันเกิด")), "ปิดบัง", `${JSON.stringify(jrow(js))} | ${JSON.stringify(jrow(jo))}`);
 
+        // B1-R5: `data.code` ของโมดูลอื่นไม่ใช่โค้ดที่ใช้แลก (แถวซื้อออนไลน์ = เลขออเดอร์) → ออกเต็ม
+        const OC = `WEB${rand.toUpperCase()}`;
+        const shopRow = (await P.memberActivity.create({ data: { tenantId: T, customerId: anonMail, module: "pos", type: "PURCHASE", refType: "ShopOrder", refId: `so-${rand}`, summary: `ซื้อออนไลน์ ${OC} · ฿590.00`, data: { code: OC, netSatang: 59_000 } } })).id as string;
+        const so = [await app("GET", "member", `/members/${anonMail}`, at(tOwner, "member")), await app("GET", "member", `/members/${anonMail}`, at(tStaff, "member"))];
+        const sRow = (r: Res) => JSON.stringify((r.body?.data?.history ?? []).find((h: Any) => h.id === shopRow) ?? null);
+        chk("13.22b", "แถว ShopOrder: เลขออเดอร์ออกเต็มทุกบทบาท · แถว journey ในคำตอบเดียวกันยังปิดโค้ด voucher", so.every((r) => r.status === 200 && sRow(r).includes(OC) && !r.text.includes(JC) && /V-xxxxTY/.test(r.text)), "เต็ม", so.map(sRow).join(" | "));
+
         // 2 ด่านตัวกรองหลบไม่ได้
         const vSrc = await mkView({ source: "WALK_IN" });
         const DODGE = [`viewId=${vSens}&f.__proto__=x`, `viewId=${vSens}&f.gender=FEMALE`, `viewId=${vSens}&f.gender=`];
@@ -986,11 +993,11 @@ try {
           ["อีเมล", "somchai99@gmail.com"], ["ตัวใหญ่", "SOMCHAI99@Gmail.COM"], ["@ เต็มความกว้าง", "somchai99＠gmail.com"], ["(at)", "somchai99(at)gmail.com"], ["[at] (dot)", "somchai99 [at] gmail (dot) com"], ["วรรคก่อน @", "somchai99 @gmail.com"], ["วรรคสองข้าง", "somchai99 @ gmail.com"], ["ส่วนหน้าอย่างเดียว", "ไลน์ somchai99 ครับ"],
         ];
         // เบอร์/อีเมลเก่า (ไม่ตรงค่าปัจจุบัน)
-        const OLD: [string, string][] = [["เบอร์เก่า", "0812223333"], ["เบอร์เก่าติดตัวอักษร", "Tel0812223333"], ["เบอร์เก่าขีดนำ", "A-0812223333"], ["เบอร์เก่าไม่มี 0", "812223333"], ["เบอร์เก่าเลขไทย", th("0812223333")], ["เบอร์นอก", "+1 415 555 2671"], ["อีเมลเก่า", "old.mail@shop.co.th"], ["อีเมลเก่า (at)", "old.mail(at)shop.co.th"], ["อีเมลเก่า ＠", "old.mail＠shop.co.th"]];
-        const KEEP = ["สมใจ ดีมาก", "ทำบุญที่วัด ๙ วัน", "ซื้อบิล R-2026-000123 · ฿1,234,567.00", "INV-0123456789", "20261224001", "9 ธ.ค. 2569 10:30", "2026-12-24 10:30", "Somchai", "แต้ม 1,200 → 3,400"];
+        const OLD: [string, string][] = [["เบอร์เก่า", "0812223333"], ["เบอร์เก่าติดตัวอักษร", "Tel0812223333"], ["เบอร์เก่าขีดนำ", "A-0812223333"], ["เบอร์เก่าไม่มี 0", "812223333"], ["เบอร์เก่าเลขไทย", th("0812223333")], ["เบอร์นอก", "+1 415 555 2671"], ["เบอร์บ้าน", "02-234-5678"], ["เบอร์บ้านติดตัวอักษร", "Tel022345678"], ["เบอร์นอก 00", "001 415 555 2671"], ["อีเมลเก่า", "old.mail@shop.co.th"], ["อีเมลเก่า (at)", "old.mail(at)shop.co.th"], ["อีเมลเก่า ＠", "old.mail＠shop.co.th"]];
+        const KEEP = ["สมใจ ดีมาก", "ทำบุญที่วัด ๙ วัน", "ซื้อบิล R-2026-000123 · ฿1,234,567.00", "INV-0123456789", "R-0000123456", "POS-0241220001", "20261224001", "9 ธ.ค. 2569 10:30", "2026-12-24 10:30", "Somchai", "แต้ม 1,200 → 3,400"];
         const digits = (t: string) => strip(t).replace(/\D/g, "");
         const okCover = (src: string, isMail: boolean) => { const o = coverContact(src, HID) as string; return isMail ? !/somchai99|oldmail|old\.mail/i.test(o.normalize("NFKC")) : digits(o).length <= 4; };
-        const missed = [...COVER.map(([n, t], i) => [n, t, i >= 16] as const), ...OLD.map(([n, t], i) => [n, t, i >= 6] as const)].filter(([, t, mail]) => !okCover(t, mail)).map(([n, t]) => `${n}→${coverContact(t, HID)}`);
+        const missed = [...COVER.map(([n, t], i) => [n, t, i >= 16] as const), ...OLD.map(([n, t], i) => [n, t, /@|\(at\)|＠/.test(t)] as const)].filter(([, t, mail]) => !okCover(t, mail)).map(([n, t]) => `${n}→${coverContact(t, HID)}`);
         const harmed = KEEP.filter((t) => coverContact(t, HID) !== t).map((t) => `${t}→${coverContact(t, HID)}`);
         chk("13.25", `ตัวปิดเบอร์/อีเมล: ${COVER.length + OLD.length} รูปแบบถูกปิด · ข้อความธรรมดา ${KEEP.length} แบบไม่ถูกแตะ`, missed.length === 0 && harmed.length === 0, "ปิดครบ", `หลุด: ${missed.join(" ; ")} || เสีย: ${harmed.join(" ; ")}`);
         const [q1, q2, q3] = [P3.slice(0, 3), P3.slice(3, 6), P3.slice(6)];
