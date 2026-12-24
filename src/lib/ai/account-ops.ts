@@ -1086,7 +1086,7 @@ export async function runAccountTool(
   tenantId: string,
   name: string,
   rawArgs: unknown,
-  opts: { systemId?: string; viewer?: MembershipCtx | null; asker?: ApiActor["asker"]; askerUserId?: string | null; external?: ProposalFence["external"] } = {},
+  opts: { systemId?: string; viewer?: MembershipCtx | null; asker?: ApiActor["asker"]; askerUserId?: string | null; external?: ProposalFence["external"]; hidePayInProposals?: boolean } = {},
 ): Promise<AccountToolOutcome> {
   const op = accountToolOps().find((o) => o.tool?.name === name);
   if (!op) return { mode: "error", error: `ไม่รู้จักเครื่องมือ "${name}"` };
@@ -1106,8 +1106,8 @@ export async function runAccountTool(
     // ACC T7.6 ▸ รั้ว: ผู้ถามต้องทำ op นี้ได้เอง · วงเงินของบทบาท · งานกลับไม่ได้ = สองชั้น · `acknowledge` ของโมเดลถูกตัด ◂
     const fenced = await fenceProposal(prepared, tenantId, system.id, opts);
     if ("error" in fenced) {
-      // H2-R3c ▸ ข้อความเกินวงเงินบอกยอดของใบ — ใบเงินเดือนสำหรับแอปที่ไม่ได้ติ๊กเงินเดือน: ป้ายจำกัดสิทธิ์แทนยอด ◂
-      if (fenced.amountText && opts.asker?.payHidden) {
+      // H2-R3c ▸ ข้อความเกินวงเงินบอกยอดของใบ — ใบเงินเดือนสำหรับแอป/คีย์ที่ไม่ได้รับอนุญาตเรื่องเงินเดือน (H2-R3d): ป้ายจำกัดสิทธิ์แทนยอด ◂
+      if (fenced.amountText && opts.hidePayInProposals) {
         const amount = fenced.amountText;
         const { text } = await summarize(prepared, tenantId, system.id);
         const seen = await proposalWithoutPayroll({ tenantId, systemId: system.id }, [prepared.input, prepared.params, text.split("\n")], { amount });

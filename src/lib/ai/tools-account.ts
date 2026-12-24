@@ -12,6 +12,7 @@ import { createProposal, type ProposalKind } from "./proposals";
 import { headForCaller, isOutsideCaller, summaryHead } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { hrHiddenFrom } from "./tools-hr"; // HRAPI-FINAL-FIX (B1) ◂
+import { HR_PAYROLL_READ } from "@/lib/modules/account/payroll-mask"; // H2-R3d ◂
 import { proposalWithoutPayroll } from "@/lib/modules/account/payroll-tool-mask"; // HRAPI-INT-3 (X1) ◂
 import { actorProblem, aiActorMembership, aiActorUserId, keyPermissions, type AiActor } from "./actor";
 import { toMemberActor } from "@/lib/modules/member/access";
@@ -35,6 +36,13 @@ async function askerFor(ctx: ToolCtx) {
 }
 
 /**
+ * H2-R3d ▸ ข้อความของ "ข้อเสนอ" (หัว · เกินวงเงิน) ต้องผ่านตัวซ่อนเงินเดือนไหม: แอปที่ไม่ได้ติ๊กเงินเดือน หรือคีย์ API ที่ไม่มี `hr.payroll.read`
+ *   แยกจาก `payHidden` โดยตั้งใจ — ธงนั้นเปลี่ยนเครื่องมืออ่านด้วย ซึ่งของคีย์ต้องคงเดิม ◂
+ */
+const hidesPayInProposals = (ctx: ToolCtx, asker: Awaited<ReturnType<typeof askerFor>>): boolean =>
+  (asker as { payHidden?: boolean } | null)?.payHidden === true || (ctx.actor.kind === "apiKey" && !ctx.actor.scopes.includes(HR_PAYROLL_READ));
+
+/**
  * เครื่องมือบัญชีทั้งชุด — สร้างจาก `ACCOUNT_OPS.filter(o => o.tool)`
  * read  → ทำทันที คืน JSON คีย์ไทย
  * write → สร้างข้อเสนอ (`account.<op id>`) ให้เจ้าของกดยืนยัน แล้วจึงลงมือผ่าน dispatch เดียวกับ REST
@@ -48,12 +56,14 @@ export function accountTools(): AiTool[] {
       // CRM C5.5-G1 r2 (F6) ▸ ไม่มี actor ที่ใช้ได้ = ปฏิเสธ (ไม่ถอยไปชุดอ่านกว้าง/คุกกี้ของคำขอ) ◂
       const bad = actorProblem(ctx);
       if (bad) return JSON.stringify({ error: bad });
+      const asker = await askerFor(ctx);
       const runOpts = {
         ...(ctx.systemId ? { systemId: ctx.systemId } : {}),
         // CRM C5.5-G1 ▸ อ่านด้วยสิทธิ์บัญชีของผู้ถาม (คีย์ API = ผ่านด่าน scope มาแล้ว → ชุดอ่านของผู้ช่วยตามเดิม) ◂
         // audit 1214 S2-A (R2 กลาง 1) ▸ คีย์ API = scope ของคีย์ใบนั้น (เดิม null ⇒ ชุดอ่านเต็มของผู้ช่วย · ข้ามการซ่อนยอดหน้าหลัก/รั้วข้อเสนอ) ◂
         viewer: ctx.actor.kind === "apiKey" ? membershipFromScopes(ctx.actor.scopes) : aiActorMembership(ctx.actor),
-        asker: await askerFor(ctx),
+        asker,
+        hidePayInProposals: hidesPayInProposals(ctx, asker), // H2-R3d ◂
         askerUserId: aiActorUserId(ctx.actor) ?? null, // ACC T7.6 ▸ วงเงินตามบทบาทบัญชีของผู้ถาม ◂
         ...(ctx.external ? { external: ctx.external } : {}), // ACC T6.12 ▸ ผู้ช่วยภายนอก (MCP) ◂
       };
@@ -92,7 +102,7 @@ export function accountTools(): AiTool[] {
       //   H2-R3c ▸ ซ่อนจากสรุปเต็ม + รหัสที่อ้างก่อน แล้วค่อยเลือกหัว (หัวของ AI ภายนอกไม่มีเลขใบให้ตัวซ่อนจับ) ◂
       const { systemId: book, input, params } = outcome.payload as { systemId?: string; input?: unknown; params?: unknown };
       const told = { summary: outcome.summary, publicHead: outcome.publicHead };
-      const seen = (runOpts.asker as { payHidden?: boolean } | null)?.payHidden ? await proposalWithoutPayroll({ tenantId: ctx.tenantId, systemId: book ?? "" }, [input, params], told) : told;
+      const seen = runOpts.hidePayInProposals ? await proposalWithoutPayroll({ tenantId: ctx.tenantId, systemId: book ?? "" }, [input, params], told) : told;
       return JSON.stringify({ proposalId: p.id, summary: headForCaller(ctx, seen), waiting: "user_confirm" });
     },
   }));
