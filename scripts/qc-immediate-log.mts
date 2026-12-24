@@ -125,6 +125,7 @@ try {
   });
 
   await section("6", async () => {
+    process.env.LEKHA_MCP_AGENT_UNDO = "1"; // B2-R4: เครื่องมือย้อนของ AI ปิดเป็นค่าเริ่มต้น (qc-b2-r4 U.*) — ที่นี่ตรวจด่านของมันตอนเปิด
     const tools = (await rpc(G.tk, "tools/list")).result.tools as Any[];
     const names = tools.map((t) => t.name);
     const quiet = await connect(PEER, { immediateAt: null });
@@ -138,9 +139,8 @@ try {
     chk("6.3", "AI เห็นเฉพาะงานของการเชื่อมตัวเอง ไม่มีชื่อการ์ด ชื่อบอร์ด หรือชื่อคน", (S(l).items as Any[]).some((i) => i.id === S(x).actionId) && !(S(l).items as Any[]).some((i) => i.id === S(peers).actionId) && !text.includes(` ${rand}`) && !text.includes("ผ่าน MCP") && !text.includes("คน work"), l);
     const other = await call(G.tk, "leka_undo", { ids: [S(peers).actionId] });
     chk("6.4", "AI ย้อนงานของการเชื่อมอื่นไม่ได้ แม้เป็นคนเดียวกันหรือเจ้าของ", S(other).items?.[0]?.ok === false, other);
-    await setLevel("DRAFT");
     const u = await call(G.tk, "leka_undo", { ids: [S(x).actionId] });
-    chk("6.5", "ร้านปิดสวิตช์ทำทันทีแล้ว AI ยังย้อนงานของตัวเองได้ และได้คำเตือนเรื่องผลต่อเนื่อง", S(u).items?.[0]?.ok === true && (await P.kanbanCard.findUnique({ where: { id: S(x).entity.id } })).status === "ARCHIVED" && /แจ้งเตือน/.test(S(u).warning ?? ""), u);
+    chk("6.5", "AI ย้อนงานของตัวเองได้ และได้คำเตือนเรื่องผลต่อเนื่อง", S(u).items?.[0]?.ok === true && (await P.kanbanCard.findUnique({ where: { id: S(x).entity.id } })).status === "ARCHIVED" && /แจ้งเตือน/.test(S(u).warning ?? ""), u);
     await setLevel("AUTO");
     const y = await create(G.tk, B, `ผูกแล้ว ${rand}`);
     await P.kanbanCardLink.create({ data: { tenantId: T, systemId: SYS, cardId: S(y).entity.id, linkType: "PARTY", linkId: "p" } });
@@ -167,6 +167,7 @@ try {
     const mode = await rpc(full.tk, "tools/call", { name: "leka_undo", arguments: { ids: [S(y).actionId] } }, "?mode=read");
     const modeNames = ((await rpc(full.tk, "tools/list", {}, "?mode=read")).result.tools as Any[]).map((t) => t.name);
     chk("6.9", "การเชื่อม/ปลายทางแบบอ่านอย่างเดียว: ดูรายการได้ แต่ย้อนไม่ได้และไม่เห็นเครื่องมือย้อน", ro[0].includes("leka_actions") && !ro[0].includes("leka_undo") && S(ro[1]).items === undefined && Array.isArray(S(ro[2]).items) && modeNames.includes("leka_actions") && !modeNames.includes("leka_undo") && S(mode).items === undefined && !(await P.aiActionLog.findFirst({ where: { proposalId: S(y).actionId } }))?.undoneAt, [ro, mode, modeNames.length]);
+    delete process.env.LEKHA_MCP_AGENT_UNDO;
     chk("6.8", "ทุกการเรียกลงบันทึก", logs.length >= 6 && logs.some((x: Any) => x.write) && logs.some((x: Any) => !x.write), logs.length);
     await setLevel("AUTO");
   });
@@ -186,16 +187,16 @@ try {
     await mk(6, { executedAt: new Date("2026-12-21T00:30:00+07:00") }); // วันถัดไปตามเวลาไทย
     await P.aiActionLog.create({ data: { tenantId: T2, userId: boss.userId, module: "kanban", kind: "kanban.cards.create", summary: "x", payload: {}, proposalId: `sm0${rand}`, undoneAt: day } });
     const sent: Any[] = [];
-    const deps = { tenantIds: [T2, T3], push: async (tenantId: string, users: string[], msg: Any) => { sent.push({ tenantId, users, msg }); } };
+    const deps = { tenantIds: [T2, T3], push: async (...a: Any[]) => { sent.push(a); } }; // B2-R4 N7: ไม่มี push แล้ว — ส่งตัวรับไว้เพื่อพิสูจน์ว่าไม่ถูกเรียก
     const now = new Date("2026-12-21T01:00:00+07:00");
     const n = await log.sweepAtOnceDaily(now, deps);
     const n2 = await log.sweepAtOnceDaily(now, deps);
     const notes = (await P.appNotification.findMany({ where: { tenantId: { in: [T2, T3] } } })) as Any[];
     chk("7.1", "สรุปรายวัน: ใบเดียวถึงเจ้าของร้านที่มีรายการเท่านั้น นับถูก (ทำ 4 ย้อน 1 ไม่ทราบผล 1) รันซ้ำไม่ส่งซ้ำ", n === 1 && n2 === 0 && notes.length === 1 && notes[0].tenantId === T2 && notes[0].recipientUserId === boss.userId && notes[0].recipientUserId !== staff2.userId && /4/.test(notes[0].body) && /ย้อนแล้ว 1/.test(notes[0].body) && /ไม่ทราบผล 1/.test(notes[0].body), [n, n2, notes]);
-    chk("7.2", "ข้อความมีแต่ตัวเลข ไม่มีชื่องาน · push ครั้งเดียวต่อเจ้าของ", !JSON.stringify([notes, sent]).includes("ความลับ") && sent.length === 1 && sent[0].users.join() === boss.userId, sent);
+    const { readFileSync } = await import("node:fs");
+    chk("7.2", "ข้อความมีแต่ตัวเลข ไม่มีชื่องาน · ไม่ส่ง push (รันตี 3) · ไม่ชี้ไปจอที่ยังไม่มี", !JSON.stringify(notes).includes("ความลับ") && sent.length === 0 && !/sendPush/.test(readFileSync("src/lib/ai/immediate-log.ts", "utf8")) && !/ในแอปเลขา/.test(notes[0]?.body ?? ""), [sent, notes[0]?.body]);
     const sum = await runOpAsActor(op("actions.summary"), person({ userId: boss.userId, role: "OWNER", permissions: {} }, { tenantId: T2 }), { params: {}, input: { day: "2026-12-20" }, requestId: "x" }).then((r: Any) => r.data);
     chk("7.3", "คำสั่งสรุปของจอให้ตัวเลขเดียวกัน", sum.done === 4 && sum.undone === 1 && sum.unknown === 1, sum);
-    const { readFileSync } = await import("node:fs");
     chk("7.4", "อยู่ในงานรายวัน", /sweepAtOnceDaily/.test(readFileSync("src/lib/platform/cron.ts", "utf8")));
     void USERS;
   });
