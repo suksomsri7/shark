@@ -5,6 +5,7 @@
 // 🔴 ห้าม import `./account-ops` หรือ `./proposals` (วงโหลด) — อ่านทะเบียน op ตรงจาก registry
 // 🔴 ไม่ใช่ด่านกฎหมาย: วงเงิน = การควบคุมภายในของร้าน · คำเตือนกฎหมายยังเป็นแบบ "เตือน + คนกดรับทราบ" ตาม T0.4
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import { tenantDb } from "@/lib/core/db";
 import { evaluate, permissionValue, type MembershipCtx } from "@/lib/core/rbac";
 import type { ApiOp } from "@/lib/modules/account/api/op";
@@ -194,6 +195,10 @@ export const bahtTh = (satang: number): string =>
   `฿${(satang / 100).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function overLimitMessage(who: "asker" | "confirmer", amount: number, lim: AssistantLimit): string {
+  if (!ownAiEnabled()) {
+    const h = who === "asker" ? "AI ภายนอกเสนอรายการนี้แทนคุณไม่ได้" : "คุณยืนยันรายการที่ AI ภายนอกเสนอนี้ไม่ได้";
+    return `${h} — ยอด ${bahtTh(amount)} เกินวงเงินของ AI ภายนอกที่ร้านตั้งไว้สำหรับบทบาท "${lim.roleName}" (${bahtTh(lim.limitSatang ?? 0)} ต่อรายการ) · ให้ผู้ที่มีวงเงินสูงกว่าเป็นผู้สั่ง/ยืนยัน หรือทำรายการเองบนหน้าจอ`;
+  }
   const head = who === "asker" ? "เลขาเสนอรายการนี้แทนคุณไม่ได้" : "คุณยืนยันรายการนี้แทนเลขาไม่ได้";
   return `${head} — ยอด ${bahtTh(amount)} เกินวงเงินที่ร้านตั้งให้เลขาสำหรับบทบาท "${lim.roleName}" (${bahtTh(lim.limitSatang ?? 0)} ต่อรายการ) · ให้ผู้ที่มีวงเงินสูงกว่าเป็นผู้สั่ง/ยืนยัน หรือทำรายการเองบนหน้าจอ`;
 }

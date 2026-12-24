@@ -108,7 +108,8 @@ export function AppShell({
         setApprovals(b.approvals);
         // NavItem ของระบบ feature ใช้คีย์ `s-<systemId>` — map ให้ตรงกับ layout
         setNavBadges(
-          Object.fromEntries(Object.entries(b.chatUnread).map(([id, n]) => [`s-${id}`, n])),
+          // H2-R1 ข้อ 7 (M5) ▸ ไม่มีปุ่มเลขา: ตัวเลขแจ้งเตือนทั่วไปอยู่ที่เมนู "ศูนย์แจ้งเตือน" ◂
+          { ...Object.fromEntries(Object.entries(b.chatUnread).map(([id, n]) => [`s-${id}`, n])), notifications: b.notifUnread ?? 0 },
         );
       })
       .catch(() => {});

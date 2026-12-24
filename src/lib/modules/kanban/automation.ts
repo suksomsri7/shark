@@ -24,6 +24,7 @@
 //    ที่มีอยู่แล้ว คือผู้เรียกที่ไม่ใช่คน · `actorUserId` ยังเป็น `null` ⇒ ประวัติกิจกรรมขึ้นว่า "ระบบทำ"
 //    พร้อม `data.automation = { ruleId }` บอกว่าเพราะกฎใบไหน
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import { z } from "zod";
 import type { AutomationRule, Prisma } from "@prisma/client";
 import { KANBAN_AUTOMATION_EVENTS } from "@/lib/automation/labels";
@@ -415,7 +416,7 @@ export function describeCondition(c: KanbanRuleCondition, names: KanbanRuleNames
       if (c.op === "none") return "การ์ดยังไม่มีกำหนดส่ง";
       return `ครบกำหนดภายใน ${c.value ?? 0} วัน`;
     case "source":
-      return `การ์ดมาจาก${SOURCE_TH[c.value] ?? c.value}`;
+      return `การ์ดมาจาก${c.value === "AI" && !ownAiEnabled() ? " AI ภายนอก" : (SOURCE_TH[c.value] ?? c.value)}`;
     case "custom_field":
       return `ฟิลด์ ${q(nameOf(names.fields, c.value.fieldId, "ที่เลือก"))} ${CF_OP_TH[c.op] ?? c.op} ${String(c.value.value)}`;
   }

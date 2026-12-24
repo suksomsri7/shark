@@ -49,6 +49,9 @@ import {
   type ProposalFence,
 } from "./account-fence"; // ACC T7.6 รั้วของเลขาบัญชี ◂
 import { isLegalWarningCode } from "@/lib/core/settings/legal/warnings";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ◂
+import { neutralAiWords } from "./neutral-words"; // H2-R1 ◂
+import { detailLines, idNamesOf, payloadFields } from "./payload-detail"; // H2-R1 ◂
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. ผู้กระทำ (actor) ของฝั่ง AI
@@ -911,58 +914,60 @@ async function documentLabelOf(
   };
 }
 
-/** ยอดรวมโดยประมาณของเอกสารที่กำลังจะสร้าง (จากบรรทัด + VAT) — ใช้ในคำสรุปเท่านั้น */
-function estimateDocTotal(input: unknown): number | null {
-  const d = rec(input);
-  const lines = arr(d.lines);
-  if (lines.length === 0) return null;
-  const vatMode = typeof d.vatMode === "string" ? d.vatMode : "EXCLUDE";
-  let total = 0;
-  for (const raw of lines) {
-    const l = rec(raw);
-    const gross = num(l.qty) * num(l.unitPriceSatang) - num(l.discountSatang);
-    const rateBp = typeof l.vatRateBp === "number" && l.vatRateBp > 0 ? l.vatRateBp : 0;
-    total += vatMode === "EXCLUDE" ? gross + (gross * rateBp) / 10000 : gross;
-  }
-  return Math.round(total - num(d.discountSatang));
-}
-
 async function summarize(prepared: Prepared, tenantId: string, systemId: string): Promise<string> {
   const { op, input, params, args } = prepared;
   const body = rec(input);
-  const parts: string[] = [op.label];
+  const label = ownAiEnabled() ? op.label : neutralAiWords(op.label);
+  const parts: string[] = [label];
+  const shown = new Set<string>(); // ช่องที่บรรทัดหัวบอกแล้ว — ที่เหลือทุกช่องต้องอยู่ในบรรทัดรายละเอียด
 
   const docType = typeof body.type === "string" ? body.type : typeof body.docType === "string" ? body.docType : null;
   if (docType && DOC_TYPES.includes(docType as (typeof DOC_TYPES)[number])) {
     parts.push(docTypeLabel(docType as Parameters<typeof docTypeLabel>[0]));
+    shown.add(typeof body.type === "string" ? "type" : "docType");
   } else if (typeof body.toType === "string") {
     parts.push(`เป็น ${docTypeLabel(body.toType as Parameters<typeof docTypeLabel>[0])}`);
+    shown.add("toType");
   }
 
   const docId = params.id ?? body.documentId ?? args.documentId;
   const doc = await documentLabelOf(tenantId, systemId, docId);
-  if (doc) parts.push(doc.text);
+  if (doc) {
+    parts.push(doc.text);
+    for (const k of ["documentId", "id"]) if ((params[k] ?? body[k]) === docId) shown.add(k);
+  }
   if (params.paymentId) parts.push(`รายการชำระ ${String(params.paymentId).slice(-6)}`);
   if (params.key) parts.push(`งวด ${params.key}`);
   if (typeof body.period === "string") parts.push(`งวด ${body.period}`);
+  for (const [k, on] of [["paymentId", params.paymentId], ["key", params.key], ["period", typeof body.period === "string"], ["reason", typeof body.reason === "string"]] as const) if (on) shown.add(k);
 
   const contactId = body.contactId ?? body.keepId ?? args.contactId ?? params.id;
-  const contactName = (await contactNameOf(tenantId, systemId, contactId)) ?? doc?.contact ?? null;
+  const ownContact = await contactNameOf(tenantId, systemId, contactId);
+  const contactName = ownContact ?? doc?.contact ?? null;
   if (contactName) parts.push(`ผู้ติดต่อ ${contactName}`);
-  if (typeof body.name === "string") parts.push(`"${body.name}"`);
+  if (ownContact) for (const k of ["contactId", "keepId", "id"]) if ((body[k] ?? params[k]) === contactId) shown.add(k);
+  if (typeof body.name === "string") {
+    parts.push(`"${body.name}"`);
+    if (op.id !== "contacts.update") shown.add("name");
+  }
   if (typeof body.mergeId === "string") {
     const other = await contactNameOf(tenantId, systemId, body.mergeId);
-    if (other) parts.push(`รวมกับ "${other}"`);
+    if (other) {
+      parts.push(`รวมกับ "${other}"`);
+      shown.add("mergeId");
+    }
   }
 
-  const rows = arr(body.rows);
-  const rowAmount = rows.length > 0 ? num(rec(rows[0]).amountSatang) : null;
-  const amount =
-    estimateDocTotal(body) ??
-    rowAmount ??
-    (typeof body.amountSatang === "number" ? body.amountSatang : null) ??
-    (doc && op.id !== "documents.get" ? doc.amountSatang : null);
-  if (amount !== null && amount > 0) parts.push(`ยอด ${bahtText(amount)} บาท`);
+  // H2-R1 ข้อ 2 ▸ ยอดบนหัว = ยอดเดียวกับที่รั้วนับ (ทุกแถวรวมกัน ไม่ใช่แถวแรก · JV = เดบิตรวม) ◂
+  const rows = arr(body.rows).map(rec);
+  const money = rows.reduce((s, r) => s + num(r.amountSatang), 0);
+  const wht = rows.reduce((s, r) => s + num(r.whtAmountSatang), 0);
+  const own = typeof body.amountSatang === "number" ? body.amountSatang : 0;
+  const amount = (await fenceAmountOf(op.id, input, params, tenantId, systemId)) || own || (op.id === "documents.get" ? 0 : (doc?.amountSatang ?? 0));
+  if (amount > 0) {
+    parts.push(`ยอด ${bahtText(amount)} บาท${wht > 0 && money + wht === amount ? ` (เงิน ${bahtText(money)} + หัก ณ ที่จ่าย ${bahtText(wht)})` : ""}`);
+    if (amount === own) shown.add("amountSatang");
+  }
 
   if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
   // TAXOPT2 ▸ วิธีปัด VAT: การ์ดยืนยันแสดง ก่อน → หลัง + ผลที่ตามมาเป็นภาษาไทย ◂
@@ -972,8 +977,40 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
     const cur = (await getSettings(tenantId, systemId)).vatRounding;
     parts.push(`${VAT_ROUNDING_LABEL_TH[cur]} → ${VAT_ROUNDING_LABEL_TH[body.vatRounding]}${cur === body.vatRounding ? " (เท่าเดิม — ไม่มีอะไรเปลี่ยน)" : ""}`);
     parts.push(VAT_ROUNDING_EFFECT_TH);
+    shown.add("vatRounding");
   }
-  return parts.join(" · ");
+
+  // H2-R1 ข้อ 2 ▸ รายละเอียดใต้หัว: ทุกช่องที่จะบันทึกต้องอยู่บนการ์ด (รหัสแถว = ชื่อจริงในร้าน) ◂
+  const fields = { ...params, ...body };
+  const names = await idNamesOf(tenantId, fields);
+  const nameOf = (id: unknown) => (typeof id === "string" ? (names.get(id) ?? "ไม่พบในสมุด") : "—");
+  const lines: string[] = [];
+  if (op.id === "journal.create") {
+    for (const raw of arr(body.lines)) {
+      const l = rec(raw);
+      const [side, v] = num(l.debitSatang) > 0 ? ["เดบิต", num(l.debitSatang)] : ["เครดิต", num(l.creditSatang)];
+      lines.push(`${side} ${nameOf(l.accountId)} ${bahtText(v as number)} บาท${l.contactId ? ` · ผู้ติดต่อ ${nameOf(l.contactId)}` : ""}${typeof l.memo === "string" && l.memo ? ` · ${l.memo}` : ""}`);
+    }
+    shown.add("lines");
+  } else if (op.id === "finance.transfer") {
+    lines.push(`จาก ${nameOf(body.fromId)} → ไป ${nameOf(body.toId)}`);
+    shown.add("fromId").add("toId");
+  } else if (op.id === "settings.assistant-limits.update") {
+    const { assistantLimitsView } = await import("@/lib/modules/account/assistant-limits");
+    const cur = new Map((await assistantLimitsView({ tenantId, systemId })).rows.map((r) => [r.roleKey, r]));
+    const text = (v: unknown) => (v === undefined || v === "default" ? "ตามเพดานอนุมัติของแต่ละคน" : v === null ? "ไม่จำกัด" : `${bahtText(num(v))} บาท`);
+    for (const [role, v] of Object.entries(rec(body.limits))) lines.push(`${cur.get(role)?.roleName ?? role}: ${text(cur.get(role)?.limitSatang)} → ${text(v)}`);
+    shown.add("limits");
+  }
+  lines.push(...detailLines(payloadFields(fields), names, shown).map((d) => `${d.label}: ${d.value}`));
+  return [parts.join(" · "), ...lines].join("\n");
+}
+
+/** คำสรุปบนการ์ดของ op หนึ่งจาก input/params ตรง ๆ (ข้อสอบ · payload หลายแถวที่ไม่ได้มาจากเครื่องมือแชท) */
+export async function summarizeAccountOp(opId: string, input: Record<string, unknown>, params: Record<string, string>, tenantId: string, systemId: string): Promise<string> {
+  const op = ACCOUNT_OPS.find((o) => o.id === opId);
+  if (!op) throw new Error(`ไม่รู้จักคำสั่งบัญชี ${opId}`);
+  return summarize({ op, input, params, args: {} } as Prepared, tenantId, systemId);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1067,7 +1104,7 @@ async function fenceProposal(
 ): Promise<{ error: string } | { fence: ProposalFence; twoStep: boolean }> {
   const op = prepared.op;
   if (opts.viewer && !membershipCanAccount(opts.viewer, op.action) && !(op.altActions ?? []).some((a) => membershipCanAccount(opts.viewer!, a))) {
-    return { error: `คุณไม่มีสิทธิ์ "${op.label}" ในระบบบัญชีเอง — เลขาจึงเสนอรายการนี้แทนคุณไม่ได้ (ต้องมีสิทธิ์ ${op.action}) ขอให้เจ้าของร้านเปิดสิทธิ์ หรือให้ผู้มีสิทธิ์เป็นผู้สั่ง` };
+    return { error: `คุณไม่มีสิทธิ์ "${ownAiEnabled() ? op.label : neutralAiWords(op.label)}" ในระบบบัญชีเอง — ${ownAiEnabled() ? "เลขา" : "AI ภายนอก"}จึงเสนอรายการนี้แทนคุณไม่ได้ (ต้องมีสิทธิ์ ${op.action}) ขอให้เจ้าของร้านเปิดสิทธิ์ หรือให้ผู้มีสิทธิ์เป็นผู้สั่ง` };
   }
   const modelAckIgnored: string[] = [];
   if (isRecord(prepared.input) && "acknowledge" in prepared.input) {
@@ -1093,7 +1130,7 @@ async function fenceProposal(
     ? {
         category: cat,
         titleTh: IRREVERSIBLE_TEXT[cat].titleTh,
-        whatTh: `${op.label}${filedMonths.length ? ` · ลงในเดือน ${filedMonths.join(", ")} ที่ทำเครื่องหมายยื่นแบบแล้ว` : ""}`,
+        whatTh: `${ownAiEnabled() ? op.label : neutralAiWords(op.label)}${filedMonths.length ? ` · ลงในเดือน ${filedMonths.join(", ")} ที่ทำเครื่องหมายยื่นแบบแล้ว` : ""}`,
         cannotUndoTh: filedMonths.length && cat !== "FILED_MONTH" ? `${IRREVERSIBLE_TEXT[cat].cannotUndoTh} · ${IRREVERSIBLE_TEXT.FILED_MONTH.cannotUndoTh}` : IRREVERSIBLE_TEXT[cat].cannotUndoTh,
       }
     : null;

@@ -7,7 +7,9 @@
 // - claim PENDING→RUNNING แบบอะตอมมิก (updateMany) กันกดซ้ำ · step ล้ม = หยุด ไม่รันต่อ step ที่เหลือคง PENDING · plan = FAILED
 // - AiPlan เป็น tenant-scoped → tenantDb({ tenantId }) inject tenantId ให้ทุก query
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import { tenantDb } from "@/lib/core/db";
+import { neutralAiWords } from "./neutral-words";
 import { type MembershipCtx } from "@/lib/core/rbac";
 import type { Prisma } from "@prisma/client";
 import { closedRoomNote, DESTRUCTIVE_KINDS, isKnownKind, runKind, type ProposalKind } from "./proposals";
@@ -52,7 +54,12 @@ const PLAN_HUMAN_ONLY: Record<string, string> = {
   hr_flag_pattern: "บันทึกข้อสังเกตพนักงานผ่านแผนงานอัตโนมัติไม่ได้ — ให้ผู้ช่วยเสนอทีละรายการแล้วผู้มีสิทธิ์กดยืนยันเอง",
 };
 export const ACCOUNT_PLAN_NOTE = "ทำรายการบัญชีผ่านแผนงานไม่ได้ — ให้เลขาเสนอทีละรายการ (หรือเป็นชุดข้อเสนอของบัญชี) แล้วผู้มีสิทธิ์กดยืนยันเอง";
-const humanOnlyNote = (kind: unknown): string | null =>
+/** H2-R1 ข้อ 6 ▸ ข้อความตามสวิตช์ (ปิด = "AI ภายนอก") ◂ */
+const humanOnlyNote = (kind: unknown): string | null => {
+  const t = humanOnlyText(kind);
+  return t === null || ownAiEnabled() ? t : neutralAiWords(t);
+};
+const humanOnlyText = (kind: unknown): string | null =>
   typeof kind === "string" && Object.prototype.hasOwnProperty.call(PLAN_HUMAN_ONLY, kind)
     ? PLAN_HUMAN_ONLY[kind]!
     : typeof kind === "string" && kind.startsWith("pos.") // POS P3.9 ▸ fix1 F2 ◂
@@ -246,7 +253,7 @@ async function planLevelBlock(tenantId: string, steps: readonly StepState[]): Pr
     }
     return null;
   } catch {
-    return { summary: "", ok: false, note: "ตรวจสิทธิ์ของเลขาไม่ได้ชั่วคราว ลองใหม่อีกครั้ง" };
+    return { summary: "", ok: false, note: ownAiEnabled() ? "ตรวจสิทธิ์ของเลขาไม่ได้ชั่วคราว ลองใหม่อีกครั้ง" : "ตรวจสิทธิ์ของ AI ภายนอกไม่ได้ชั่วคราว ลองใหม่อีกครั้ง" };
   }
 }
 

@@ -256,7 +256,6 @@ try {
   const mkKey2 = async (name: string, opt?: Any, t = tid) => { const k = await ak.createApiKey({ tenantId: t }, name, opt); await P.apiKey.update({ where: { id: k.id }, data: { mcpEnabledAt: new Date() } }); return k as { id: string; rawKey: string }; };
   const mcpCall = async (k: { id: string; rawKey: string }, name: string, a: Any): Promise<string> => { rl.resetRateLimit(`apiv1:${k.id}`); return tool(k.rawKey, name, a); };
   const plansMod: Any = await imp("@/lib/ai/plans");
-  const propMod: Any = await imp("@/lib/ai/proposals");
   const convOfKey = async (k: { id: string; rawKey: string }) => (await P.aiProposal.findUnique({ where: { id: await mcpCall(k, "kb_create_article", { title: `เปิดห้อง ${k.id}`, body: "x" }) } })).conversationId as string;
   const planStatus = async (id: string) => (await P.aiPlan.findUnique({ where: { id } }))?.status;
   const tryAct = async (f: () => Promise<Any>): Promise<Any> => { try { return await f(); } catch (e) { return e instanceof Redirected ? { redirected: e.to } : { threw: String(e).slice(0, 200) }; } };
@@ -354,7 +353,7 @@ try {
     await acc.getSettings(T, SYS);
     await P.accountSettings.updateMany({ where: { tenantId: T, systemId: SYS }, data: { assistantLimits: { MANAGER: 100_000 } } });
     const lim = await card("account_set_assistant_limits", { limits: { MANAGER: 9_000_000, OWNER: null } });
-    chk("HIDEWEB-6.6", "assistant-limits.update: ค่าเดิม → ค่าใหม่ ต่อบทบาท", new RegExp(`ผู้จัดการ[^\\n]*1,000\\.00[^\\n]*→[^\\n]*90,000\\.00`).test(lim.summary) && /เจ้าของ[^\n]*→[^\n]*ไม่จำกัด/.test(lim.summary) && !/เลขา/.test(`${lim.summary} ${lim.kindLabel}`), lim);
+    chk("HIDEWEB-6.6", "assistant-limits.update: ค่าเดิม → ค่าใหม่ ต่อบทบาท", new RegExp(`ผู้จัดการ[^\\n]*1,000\\.00[^\\n]*→[^\\n]*90,000\\.00`).test(lim.summary) && /เจ้าของ[^\n]*→[^\n]*ไม่จำกัด/.test(lim.summary) && !/เลขา/.test(`${lim.summary} ${lim.kindLabel} ${JSON.stringify(lim.fence)}`), lim);
     const s = JSON.stringify([pay, jv, tr, cu, lim].map(({ payload: _p, ...r }) => r));
     chk("HIDEWEB-6.7", "ทุกใบมีหัวชื่องาน · ไม่มี payload/รหัสภายในหลุดในข้อความ", [pay, jv, tr, cu, lim].every((x) => typeof x.kindLabel === "string" && x.kindLabel) && !/"payload"|opId|_fence/.test(s) && ![dr.id, cr.id, shop.bank.id, cash.id].some((x) => s.includes(x)), s);
     // op ที่ไม่มีคำสรุปเฉพาะ: ค่าที่จะบันทึกต้องไม่หายเงียบ
@@ -405,6 +404,8 @@ try {
       ["ผู้ช่วยดีล", () => crmAct.runAssistAction(X.sys.CRM, "home.tasks", null), "refuse"],
       ["ผู้ช่วยสมาชิก", () => memAct.sendMemberAssistantAction(X.sys.MEMBER, null, "x"), "refuse"],
       ["ร่างจากกล่องเอกสาร", () => screen.proposeInboxDraftsAction(X.sys.ACCOUNT), "null"],
+      ["แนะนำคำตอบ", () => chatA.suggestReplyAction(X.sys.CHAT, "no-room"), "refuse"],
+      ["ตามหนี้", () => screen.proposeCollectionsAction(X.sys.ACCOUNT), "null"],
       ["แปลร่าง", () => chatA.translateDraftAction(X.sys.CHAT, "no-room", "สวัสดี", "en"), "null"],
     ];
     OFF();
@@ -535,8 +536,7 @@ try {
     await P.membership.deleteMany({ where: { userId: ghost, tenantId: tid } });
     as(ghost);
     const gr = await tryAct(() => act.confirmProposalAction(gp));
-    const gh = await propMod.executeProposal(M[staff], { tenantId: tid }, gp, { userId: ghost }).catch((e: Any) => ({ threw: String(e) }));
-    chk("HIDEWEB-9.10", "คนถูกถอดจากร้าน: รายการว่าง ตัวเลข 0 · ยิง action ไม่ผ่าน · ไม่ลงมือ", (await list(ghost)).length === 0 && (await appr.externalApprovalCount(tid, ghost)) === 0 && gr.ok !== true && (await kb("คนถูกถอด")) === 0, { gr, gh });
+    chk("HIDEWEB-9.10", "คนถูกถอดจากร้าน: รายการว่าง ตัวเลข 0 · ยิง action ไม่ผ่าน · ไม่ลงมือ", (await list(ghost)).length === 0 && (await appr.externalApprovalCount(tid, ghost)) === 0 && gr.ok !== true && (await statusOf(gp)) === "PENDING" && (await kb("คนถูกถอด")) === 0, { gr });
   });
 
   await group("HIDEWEB-10", "ข้อความตามสวิตช์", async () => {

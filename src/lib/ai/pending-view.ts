@@ -1,6 +1,9 @@
 // pending-view.ts — รูปของข้อเสนอ/แผนที่รอยืนยันสำหรับการ์ดบนเว็บ (แผ่นแชท `actions.ts` และหน้า "รออนุมัติ" `external-approvals.ts` ใช้ตัวเดียวกัน)
 //   แยกจาก actions.ts (ไฟล์ "use server" ส่งออกได้เฉพาะ async) — ตรรกะเดิมทุกบรรทัด
 import { fenceOf } from "./account-fence"; // ACC T7.6 ◂
+import { DESTRUCTIVE_KINDS } from "./kind-tables";
+import { opKindLabelTh } from "./op-kind-label"; // H2-R1 ◂
+import { detailLines, idNamesOf, payloadFields, type DetailLine } from "./payload-detail"; // H2-R1 ◂
 import { hrOpKindLabel } from "@/lib/modules/hr/api/tools"; // HRAPI-INT ◂
 
 /** ข้อเสนอที่รอ user ยืนยัน (การ์ดใต้แชท) · risk=DESTRUCTIVE → การ์ดยืนยัน 2 ชั้น */
@@ -40,15 +43,20 @@ export function toRisk(v: unknown): "NORMAL" | "DESTRUCTIVE" {
   return v === "DESTRUCTIVE" ? "DESTRUCTIVE" : "NORMAL";
 }
 
-/** แผนหลายขั้นที่รอ user ยืนยัน (การ์ดแผนใต้แชท) · hasDestructive → ยืนยัน 2 จังหวะ */
-export type PendingPlanStep = { summary: string; kind: string };
+/**
+ * แผนหลายขั้นที่รอ user ยืนยัน (การ์ดแผนใต้แชท · หน้า "รออนุมัติ") · hasDestructive → ยืนยัน 2 จังหวะ
+ * H2-R1 ข้อ 1 ▸ `summary` = ข้อความที่ AI เขียน (เชื่อไม่ได้) ⇒ การ์ดแสดง `label` (ชื่องานจากเซิร์ฟเวอร์) + `danger` + `details` (ค่าจริงจาก payload) เป็นหลัก ◂
+ */
+export type PendingPlanStep = { summary: string; kind: string; label: string; danger: boolean; details: DetailLine[] };
 export type PendingPlan = { id: string; title: string; hasDestructive: boolean; steps: PendingPlanStep[] };
 
-// map stepsJson (Json) → รายการขั้นแบบแคบสำหรับ UI (best-effort · โครงผิด = ข้าม)
-export function toPlanSteps(v: unknown): PendingPlanStep[] {
+/** stepsJson (Json) → รายการขั้นสำหรับ UI (โครงผิด = ข้าม) — ส่งให้เฉพาะคนที่กดยืนยันได้/เจ้าของห้อง (มีค่าใน payload) */
+export async function toPlanSteps(tenantId: string, v: unknown): Promise<PendingPlanStep[]> {
   if (!Array.isArray(v)) return [];
-  return v.map((s) => {
-    const o = (s ?? {}) as Record<string, unknown>;
-    return { summary: String(o.summary ?? ""), kind: String(o.kind ?? "") };
+  const steps = v.map((s) => (s && typeof s === "object" ? (s as Record<string, unknown>) : {}));
+  const names = await idNamesOf(tenantId, ...steps.map((s) => s.payload));
+  return steps.map((o) => {
+    const kind = String(o.kind ?? "");
+    return { summary: String(o.summary ?? ""), kind, label: opKindLabelTh(kind) ?? "งานที่ระบบไม่รู้จัก", danger: DESTRUCTIVE_KINDS.has(kind), details: detailLines(payloadFields(o.payload), names) };
   });
 }

@@ -81,7 +81,7 @@ export function Topbar({
           <button
             type="button"
             onClick={onMenu}
-            aria-label={!ownAi && approvals > 0 ? `เมนูระบบ (รออนุมัติ ${approvals} รายการ)` : "เมนูระบบ"}
+            aria-label={!ownAi && approvals > 0 ? `เมนูระบบ (รออนุมัติจาก AI ${approvals} รายการ)` : "เมนูระบบ"}
             className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-xl leading-none hover:bg-[color:var(--color-surface-2)] lg:hidden"
           >
             ☰

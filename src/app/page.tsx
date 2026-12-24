@@ -1,3 +1,4 @@
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -32,9 +33,11 @@ export default async function RootPage() {
       <section className="mx-auto flex w-full max-w-3xl flex-col items-center gap-6 px-6 pb-14 pt-16 text-center">
         {/* orb ผู้ช่วย AI — ตัวเดียวกับปุ่มในแอปเป๊ะ (คลาส .ai-orb ใน globals.css)
             ต่างแค่ขนาด (--orb-ring หนาขึ้นตามสัดส่วน) และจังหวะเต้นเป็น "หัวใจ" แทน "ลมหายใจ" */}
-        <div className="ai-orb-heartbeat relative h-28 w-28 sm:h-32 sm:w-32" aria-hidden>
-          <span className="ai-orb ai-orb-lg" />
-        </div>
+        {ownAiEnabled() && ( // H2-R1 ข้อ 6 ▸ AI ของเราเองปิด = ไม่โชว์ปุ่มผู้ช่วยที่ไม่มีให้ใช้ ◂
+          <div className="ai-orb-heartbeat relative h-28 w-28 sm:h-32 sm:w-32" aria-hidden>
+            <span className="ai-orb ai-orb-lg" />
+          </div>
+        )}
         <div className="text-sm font-semibold tracking-widest text-[color:var(--color-muted)]">
           {tApp("name")}
         </div>

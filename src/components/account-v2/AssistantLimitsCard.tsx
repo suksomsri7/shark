@@ -4,6 +4,7 @@
 //   ค่าเริ่มต้น = "ตามวงเงินอนุมัติของบทบาท" (ไม่เก็บค่า · ใช้เพดานอนุมัติของแต่ละคน) · ไม่จำกัด · จำนวนบาท
 //   ตัวบังคับใช้อยู่ที่รั้วของเลขา (src/lib/ai/account-fence.ts) — หน้านี้ตั้งค่าเดียวกับ op `settings.assistant-limits.update`
 import { useState, useTransition } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2-R1 ข้อ 4 ◂
 
 export type AssistantLimitView = {
   roleKey: string;
@@ -32,10 +33,11 @@ export function AssistantLimitsCard({
   noteTh: string;
   save: (fd: FormData) => Promise<{ ok: true } | { ok: false; reason: string }>;
 }) {
+  const ownAi = useOwnAi();
   return (
     <section className="card flex flex-col gap-3" data-testid="assistant-limits">
       <div>
-        <h2 className="text-base font-semibold">วงเงินของเลขา</h2>
+        <h2 className="text-base font-semibold">{ownAi ? "วงเงินของเลขา" : "วงเงินของ AI ภายนอก"}</h2>
         <p className={helpCls}>{noteTh}</p>
       </div>
       <ul className="flex flex-col divide-y">
@@ -48,6 +50,7 @@ export function AssistantLimitsCard({
 }
 
 function LimitRow({ systemId, row, save }: { systemId: string; row: AssistantLimitView; save: (fd: FormData) => Promise<{ ok: true } | { ok: false; reason: string }> }) {
+  const ownAi = useOwnAi();
   const [mode, setMode] = useState<Mode>(modeOf(row));
   const [amount, setAmount] = useState(row.limitSatang ? String(row.limitSatang / 100) : "");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -93,7 +96,7 @@ function LimitRow({ systemId, row, save }: { systemId: string; row: AssistantLim
             value={amount}
             disabled={mode !== "amount"}
             onChange={(e) => setAmount(e.target.value)}
-            aria-label={`วงเงินของเลขาสำหรับ ${row.roleName} (บาท)`}
+            aria-label={`${ownAi ? "วงเงินของเลขา" : "วงเงินของ AI ภายนอก"}สำหรับ ${row.roleName} (บาท)`}
             data-testid="assistant-limit-amount-input"
           />
           บาทต่อรายการ

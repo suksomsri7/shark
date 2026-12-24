@@ -4,6 +4,7 @@
 "use client";
 
 import { KanbanIcon } from "./KanbanIcon";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2-R1 ◂
 import type { BoardCardDto, KanbanTagColor } from "@/lib/modules/kanban/types";
 
 // ── วันเวลาแบบไทย: คำนวณเองทั้งหมด (ไม่พึ่ง toLocaleString) ──
@@ -169,7 +170,8 @@ export function Card({
   registerRef?: (el: HTMLElement | null) => void;
 }) {
   const due = dueBadgeOf(card, nowMs);
-  const source = (card.sourceKind ? SOURCE_KIND_LABEL[card.sourceKind] : null) ?? SOURCE_LABEL[card.sourceType];
+  const ownAi = useOwnAi(); // H2-R1 ข้อ 6 ▸ ปิด AI ของเราเอง = การ์ดที่มาจาก AI คือ AI ภายนอกที่ร้านเชื่อม ◂
+  const source = (card.sourceKind ? SOURCE_KIND_LABEL[card.sourceKind] : null) ?? (card.sourceType === "AI" && !ownAi ? { text: "จาก AI ภายนอก", icon: "spark" } : SOURCE_LABEL[card.sourceType]);
   const badges: { icon: string; text: string }[] = [];
   if (card.checklistTotal > 0) badges.push({ icon: "cklist", text: `${card.checklistDone}/${card.checklistTotal}` });
   if (card.attachmentCount > 0) badges.push({ icon: "clip", text: String(card.attachmentCount) });

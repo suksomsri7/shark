@@ -89,6 +89,8 @@ import { DESTRUCTIVE_KINDS, KIND_ACCESS, isBatchBKind, kindAccessKeysOf, isKnown
 export type ProposalKind = StaticProposalKind | `account.${string}` | `kanban.${string}` | `member.${string}` | `crm.${string}` | `pos.${string}` | `hr.${string}`; // POS P3.9 ▸ + pos.* ◂ · HRAPI-0 ▸ + hr.* ◂
 
 type Ctx = { tenantId: string };
+/** H2-R1 ข้อ 6 ▸ ป้ายที่มาของแถวที่เกิดใหม่จากข้อเสนอ (หมายเหตุการเคลื่อนไหวสต็อก) ◂ */
+const aiDoerTh = () => (ownAiEnabled() ? "ผู้ช่วย AI" : " AI ภายนอก");
 
 const TTL_MS = 24 * 60 * 60 * 1000; // 24 ชม.
 
@@ -367,7 +369,7 @@ export async function executeProposal(
 
   // CRM C3.4 ▸ รีวิว S2: ใบที่ยังถูก "จองไว้ทำงาน" (`resultNote` = WORKING#<ms> — เนื้อยังไม่มา) ยืนยันไม่ได้ทุก kind ◂
   if (typeof row.resultNote === "string" && row.resultNote.startsWith("WORKING#")) {
-    return { ok: false, note: "ผู้ช่วย AI กำลังเตรียมข้อเสนอนี้อยู่ — รอสักครู่แล้วลองอีกครั้ง" };
+    return { ok: false, note: `${ownAiEnabled() ? "ผู้ช่วย AI " : ""}กำลังเตรียมข้อเสนอนี้อยู่ — รอสักครู่แล้วลองอีกครั้ง` };
   }
   // SEC S3a.1-S1 ▸ R-Z9: ห้องเลขาที่ปิดแล้ว ⇒ ปฏิเสธ (ใบคง PENDING จนหมดอายุ) ◂
   const closedNote = await closedRoomNote(ctx.tenantId, row.conversationId);
@@ -539,14 +541,22 @@ export async function executeProposalBatch(
   opts?: { confirm2x?: boolean; userId?: string | null; ackCodes?: Record<string, readonly string[]> },
 ): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; items: BatchItemResult[] }> {
   const rows = await listBatchProposals(ctx.tenantId, batchId);
-  if (rows.length === 0) return { ok: false, note: "ไม่พบชุดข้อเสนอนี้", items: [] };
-  const pending = rows.filter((r) => r.status === "PENDING");
+  // H2-R1 (L2) ▸ ใบที่คนกดมองไม่เห็น: ไม่ทำ ไม่คืนสรุป/รหัส/จำนวน · ยังนับเป็น "ยังไม่สำเร็จ" ให้ใบที่ขึ้นกับมัน (ไม่ข้ามลำดับ) ◂
+  const sight = new Map<string, boolean>();
+  for (const r of rows) {
+    const can =
+      (await canConfirmerSeeConversation(ctx.tenantId, m, opts?.userId ?? null, r.conversationId)) &&
+      withinSight(await visibleSinceForUser(ctx.tenantId, m.role, opts?.userId, r.conversationId), r.createdAt);
+    sight.set(r.id, can);
+  }
+  if (![...sight.values()].some(Boolean)) return { ok: false, note: "ไม่พบชุดข้อเสนอนี้", items: [] };
+  const pending = rows.filter((r) => r.status === "PENDING" && sight.get(r.id));
   const irreversible = pending.filter((r) => r.risk === "DESTRUCTIVE");
   if (irreversible.length > 0 && !opts?.confirm2x) {
     return {
       ok: false,
       needsSecondConfirm: true,
-      note: `ชุดนี้มี ${irreversible.length} รายการที่ย้อนกลับไม่ได้ (${irreversible.map((r) => fenceOf(r.payload)?.irreversible?.titleTh ?? r.summary).join(" · ")}) — กดยืนยันทั้งชุดอีกครั้งเพื่อทำจริง`,
+      note: `ชุดนี้มี ${irreversible.length} รายการที่ย้อนกลับไม่ได้ (${irreversible.map((r) => fenceOf(r.payload)?.irreversible?.titleTh ?? summaryHead(r.summary)).join(" · ")}) — กดยืนยันทั้งชุดอีกครั้งเพื่อทำจริง`,
       items: [],
     };
   }
@@ -557,7 +567,12 @@ export async function executeProposalBatch(
   for (const r of rows) {
     const f = fenceOf(r.payload)?.batch;
     const index = f?.index ?? 0;
-    byIndex.set(index, r.summary);
+    if (!sight.get(r.id)) {
+      byIndex.set(index, "รายการที่คุณไม่มีสิทธิ์ดู");
+      if (r.status !== "EXECUTED") notDone.add(index);
+      continue;
+    }
+    byIndex.set(index, summaryHead(r.summary));
     if (r.status !== "PENDING") {
       if (r.status !== "EXECUTED") notDone.add(index);
       items.push({ id: r.id, index, summary: r.summary, ok: r.status === "EXECUTED", note: r.status === "EXECUTED" ? "ทำไปแล้ว" : "ปิดไปแล้ว", skipped: true });
@@ -627,7 +642,7 @@ export async function runKind(
   const access = KIND_ACCESS[kind];
   if (!access) throw new Error("ไม่รู้จักประเภทงานนี้");
   // ACC T7c ▸ งานบัญชีไม่มีทางลัดนอกรั้ว: runKind ไม่มีด่านผู้สั่ง/วงเงิน/สองชั้น/คำเตือนของบัญชี ⇒ ปฏิเสธเสมอ (แผนปฏิเสธตั้งแต่ตอนสร้าง — นี่คือด่านสุดท้ายของแถวที่เขียนตรงลงฐาน) ◂
-  if (isAccountKind(kind)) throw new Error("ทำรายการบัญชีผ่านแผนงานไม่ได้ — ให้เลขาเสนอทีละรายการ (หรือเป็นชุดข้อเสนอของบัญชี) แล้วผู้มีสิทธิ์กดยืนยันเอง");
+  if (isAccountKind(kind)) throw new Error("ทำรายการบัญชีผ่านแผนงานไม่ได้ — ให้เสนอทีละรายการ (หรือเป็นชุดข้อเสนอของบัญชี) แล้วผู้มีสิทธิ์กดยืนยันเอง");
   try {
     assertKindAccess(m, kind, access);
   } catch (e) {
@@ -708,7 +723,7 @@ async function accessLevelGate(tenantId: string, kind: string, fallbackModule?: 
     if (fallbackModule && !kindAccessOf(kind)) return levelVerdict(access, fallbackModule, true);
     return kindAllowedByAccess(access, kind);
   } catch {
-    return { ok: false, reason: "ตรวจสิทธิ์ของเลขาไม่ได้ชั่วคราว ลองใหม่อีกครั้ง" };
+    return { ok: false, reason: `ตรวจสิทธิ์ของ${ownAiEnabled() ? "เลขา" : " AI ภายนอก"}ไม่ได้ชั่วคราว ลองใหม่อีกครั้ง` };
   }
 }
 
@@ -812,7 +827,7 @@ async function dispatch(
         sourceModule: "ai",
         refType: "AiProposal",
         refId: proposalId,
-        note: "รับเข้าโดยผู้ช่วย AI",
+        note: `รับเข้าโดย${aiDoerTh()}`,
       },
     );
     return `รับ ${qty} ${item.unitLabel} เข้าคลัง "${item.name}" เรียบร้อยแล้ว`;
@@ -921,7 +936,7 @@ async function dispatch(
         itemId: item.id,
         newQty,
         idempotencyKey: `ai-${proposalId}`, // execute ซ้ำ = กันโดยธรรมชาติ
-        note: p.note ? String(p.note).trim() : "ปรับสต็อกโดยผู้ช่วย AI",
+        note: p.note ? String(p.note).trim() : `ปรับสต็อกโดย${aiDoerTh()}`,
       },
     );
     return `ปรับสต็อก "${item.name}" เป็น ${newQty} ${item.unitLabel} เรียบร้อยแล้ว`;
@@ -1472,7 +1487,7 @@ async function dispatch(
         sourceModule: "AI",
         refType: "AiProposal",
         refId: proposalId,
-        note: p.note ? String(p.note).trim() : "ตัดออกโดยผู้ช่วย AI",
+        note: p.note ? String(p.note).trim() : `ตัดออกโดย${aiDoerTh()}`,
       },
     );
     return `ตัดสินค้า "${item.name}" ออก ${qty} ${item.unitLabel} เรียบร้อยแล้ว`;

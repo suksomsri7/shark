@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, formatCardDateTime } from "./Card";
 import { KanbanIcon } from "./KanbanIcon";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2-R1 ◂
 import { listMentionTargetsAction } from "@/lib/modules/kanban/actions";
 import { relativeThaiTime } from "@/lib/modules/kanban/activity-text";
 import type { KanbanCommentDto } from "@/lib/modules/kanban/types";
@@ -73,6 +74,7 @@ export function CommentRow({
   onSaveEdit: (body: string) => void;
   onDelete: () => void;
 }) {
+  const ownAi = useOwnAi(); // H2-R1 ข้อ 6 ▸ ปิด AI ของเราเอง = ความเห็นจาก AI คือ AI ภายนอกที่ร้านเชื่อม ◂
   const [draft, setDraft] = useState(comment.body);
   useEffect(() => {
     if (editing) setDraft(comment.body);
@@ -103,7 +105,7 @@ export function CommentRow({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span style={{ fontSize: 12.5, fontWeight: 700 }} data-testid={byAi ? "comment-ai-author" : undefined}>
-            {byAi ? "ผู้ช่วย AI" : comment.author.name}
+            {byAi ? (ownAi ? "ผู้ช่วย AI" : "AI ภายนอก") : comment.author.name}
           </span>
           {byAi && (
             <span data-testid="comment-ai-chip" style={{ fontSize: 11.5, color: "var(--color-muted)" }}>

@@ -21,6 +21,7 @@
 // 🔴 AUDIT-CLASS X9: ลบเสียง = งานอันตราย (ยืนยัน + เหตุผล ≥ 5) · ทุก mutation มีแถว AuditLog `crm.activity.*` (targetId = id กิจกรรม)
 // 🔴 AUDIT-CLASS X1 · X2 · X4 · X6: ดูที่หัวของแต่ละฟังก์ชัน
 
+import { ownAiEnabled, OWN_AI_OFF_TH } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import type { CrmActivity, FileAsset, Prisma } from "@prisma/client";
 import { writeAudit } from "@/lib/core/audit";
 import { logOps } from "@/lib/core/ops";
@@ -109,7 +110,7 @@ type Tx = Prisma.TransactionClient;
 const ACT_NOT_FOUND = "ไม่พบกิจกรรมนี้ในระบบ CRM ที่เปิดอยู่ (อาจถูกลบหรืออยู่คนละระบบ) — รีเฟรชหน้าแล้วลองใหม่";
 const SYS_NOT_FOUND = "ไม่พบระบบ CRM นี้ในร้านที่เปิดอยู่ — รีเฟรชหน้าแล้วลองใหม่";
 const CONTACT_NOT_FOUND = "ไม่พบผู้ติดต่อคนนี้ในระบบ CRM ที่เปิดอยู่ (อาจถูกลบหรืออยู่คนละระบบ) — รีเฟรชหน้าแล้วลองใหม่";
-const PROPOSAL_NOT_FOUND = "ไม่พบข้อเสนอของผู้ช่วย AI ใบนี้ (อาจหมดอายุหรืออยู่คนละระบบ) — กดถอดเสียงใหม่ได้เลย";
+const proposalNotFound = (): string => (ownAiEnabled() ? "ไม่พบข้อเสนอของผู้ช่วย AI ใบนี้ (อาจหมดอายุหรืออยู่คนละระบบ) — กดถอดเสียงใหม่ได้เลย" : "ไม่พบข้อเสนอใบนี้ (อาจหมดอายุหรืออยู่คนละระบบ) — กดถอดเสียงใหม่ได้เลย");
 const PROPOSAL_TAKEN = "ข้อเสนอใบนี้ถูกจัดการไปแล้วจากอีกหน้าจอหนึ่ง — รีเฟรชหน้าเพื่อดูผลล่าสุด";
 
 const fail = (code: CallErrorCode, message: string) => new CallsError(code, message);
@@ -353,6 +354,7 @@ export async function callAiStatus(ctx: CallsCtx, actor: MemberActor, deps?: Tra
   if (!(deps?.transcriber ?? getCrmTranscriber())) return { state: "NO_PROVIDER", message: CRM_TRANSCRIBER_MISSING_MSG };
   // 🔴 N16: อ่านสถานะ = ห้ามเขียน — `canSpendPeek` ไม่เปิดกระเป๋าและไม่แจกเครดิตต้อนรับ (ต่างจาก `canSpend` ที่เรียก `ensureWallet`)
   //    หน้าผู้ติดต่อ/ดีลเรียกตัวนี้ทุกครั้งที่เปิด ⇒ ถ้าใช้ `canSpend` ร้านที่ยังไม่เคยใช้ AI จะได้กระเป๋า + แถว GRANT จากการ "เปิดดูหน้า"
+  if (!ownAiEnabled()) return { state: "OFF", message: CRM_CALL_AI_OFF_MSG }; // H2-R1 ข้อ 6 ▸ ไม่ชี้ไปหน้าเครดิตที่ซ่อน ◂
   if (!(await canSpendPeek(ctx.tenantId))) return { state: "NO_CREDIT", message: "เครดิตผู้ช่วย AI หมดแล้ว — เติมเครดิตที่ ตั้งค่า → เครดิต AI แล้วกดถอดเสียงได้ทันที" };
   return { state: "READY", message: CRM_CALL_AI_READY_MSG };
 }
@@ -416,7 +418,7 @@ export async function transcribeCall(ctx: CallsCtx, actor: MemberActor, activity
   const transcriber = deps?.transcriber ?? getCrmTranscriber();
   if (!transcriber) throw fail("NOT_CONFIGURED", CRM_TRANSCRIBER_MISSING_MSG);
   const ai = deps?.ai ?? resolveProvider();
-  if (!ai) throw fail("NOT_CONFIGURED", `${CRM_TRANSCRIBER_MISSING_MSG} (ยังไม่ได้ตั้งค่าผู้ช่วย AI ของระบบ)`);
+  if (!ai) throw fail("NOT_CONFIGURED", ownAiEnabled() ? `${CRM_TRANSCRIBER_MISSING_MSG} (ยังไม่ได้ตั้งค่าผู้ช่วย AI ของระบบ)` : OWN_AI_OFF_TH);
   if (!(await canSpend(ctx.tenantId))) {
     throw fail("NO_CREDIT", await spendRefusalMessage(ctx.tenantId, "เครดิตผู้ช่วย AI หมดแล้ว — เติมเครดิตที่ ตั้งค่า → เครดิต AI แล้วกดถอดเสียงได้ทันที")); // R-S1.13e
   }
@@ -537,7 +539,7 @@ export async function pendingCallAiProposal(ctx: CallsCtx, actor: MemberActor, a
 async function loadProposal(ctx: CallsCtx, proposalId: unknown, kind: string): Promise<{ id: string; payload: unknown }> {
   const id = str(proposalId);
   const p = id ? await prisma.aiProposal.findFirst({ where: { id, tenantId: ctx.tenantId, kind } }) : null;
-  if (!p) throw fail("NOT_FOUND", PROPOSAL_NOT_FOUND);
+  if (!p) throw fail("NOT_FOUND", proposalNotFound());
   return { id: p.id, payload: p.payload };
 }
 
@@ -554,7 +556,7 @@ export async function acceptCallAiProposal(
   const { a } = await enter(ctx, actor);
   const p = await loadProposal(ctx, proposalId, CALL_AI_PROPOSAL_KIND);
   const payload = payloadOf(p.payload);
-  if (!payload || payload.systemId !== ctx.systemId) throw fail("NOT_FOUND", PROPOSAL_NOT_FOUND);
+  if (!payload || payload.systemId !== ctx.systemId) throw fail("NOT_FOUND", proposalNotFound());
   // 🔴 ยังถอดเสียงอยู่ (payload ว่าง) = กดรับไม่ได้ — ไม่งั้นค่าว่างจะทับ transcript/สรุปของเดิมเป็น NULL
   //    และผลจริงที่มาทีหลังจะตกใส่ใบที่ EXECUTED แล้ว (จ่ายค่า AI ไปฟรี ๆ)
   if (!payloadFilled(payload)) throw fail("CONFLICT", CRM_CALL_AI_WORKING_MSG);
@@ -592,7 +594,7 @@ export async function rejectCallAiProposal(ctx: CallsCtx, actor: MemberActor, pr
   const { a } = await enter(ctx, actor);
   const p = await loadProposal(ctx, proposalId, CALL_AI_PROPOSAL_KIND);
   const payload = payloadOf(p.payload);
-  if (!payload || payload.systemId !== ctx.systemId) throw fail("NOT_FOUND", PROPOSAL_NOT_FOUND);
+  if (!payload || payload.systemId !== ctx.systemId) throw fail("NOT_FOUND", proposalNotFound());
   // ยังถอดเสียงอยู่ = ยังไม่มีผลให้ปฏิเสธ (และถ้าปิดใบตอนนี้ ผลที่มาทีหลังจะตกใส่ใบที่ปิดแล้ว)
   if (!payloadFilled(payload)) throw fail("CONFLICT", CRM_CALL_AI_WORKING_MSG);
   const row = await loadActivity(ctx, a, payload.activityId);
@@ -627,7 +629,7 @@ export async function scanBusinessCard(
   // 🔴 N19: ลำดับเดียวกับฝั่งถอดเสียง (มติข้อ 5) — "ระบบยังไม่ได้ตั้งค่า" (NOT_CONFIGURED) มาก่อน "ร้านไม่มีเครดิต" (NO_CREDIT)
   //    ร้านที่ยังไม่มีโมเดลจะได้คำตอบที่แก้ได้จริง (ให้ผู้ดูแลตั้งค่า) ไม่ใช่ให้ไปเติมเงินทั้งที่เติมแล้วก็ยังใช้ไม่ได้
   const ai = deps?.ai ?? resolveProvider();
-  if (!ai) throw fail("NOT_CONFIGURED", "ยังไม่ได้ตั้งค่าผู้ช่วย AI ของระบบ — ขอให้ผู้ดูแลระบบตั้งค่าก่อน แล้วกดอ่านนามบัตรอีกครั้ง");
+  if (!ai) throw fail("NOT_CONFIGURED", ownAiEnabled() ? "ยังไม่ได้ตั้งค่าผู้ช่วย AI ของระบบ — ขอให้ผู้ดูแลระบบตั้งค่าก่อน แล้วกดอ่านนามบัตรอีกครั้ง" : OWN_AI_OFF_TH);
   if (!(await canSpend(ctx.tenantId))) throw fail("NO_CREDIT", await spendRefusalMessage(ctx.tenantId, "เครดิตผู้ช่วย AI หมดแล้ว — เติมเครดิตที่ ตั้งค่า → เครดิต AI แล้วอ่านนามบัตรได้ทันที")); // R-S1.13e
   // 🔴 `data:` URL เท่านั้น — รูปไม่เคยถูกอัปโหลด ไม่เคยมีที่อยู่ถาวร
   const dataUrl = `data:${mime};base64,${Buffer.from(input.data).toString("base64")}`;
@@ -682,7 +684,7 @@ export async function acceptLeadProposal(ctx: CallsCtx, actor: MemberActor, prop
   need(a, "crm.contact.create");
   const p = await loadProposal(ctx, proposalId, LEAD_PROPOSAL_KIND);
   const payload = isObj(p.payload) ? p.payload : {};
-  if (str(payload.systemId) !== ctx.systemId) throw fail("NOT_FOUND", PROPOSAL_NOT_FOUND);
+  if (str(payload.systemId) !== ctx.systemId) throw fail("NOT_FOUND", proposalNotFound());
   const claim = await prisma.aiProposal.updateMany({ where: { id: p.id, tenantId: ctx.tenantId, status: "PENDING" }, data: { status: "EXECUTED", executedAt: new Date() } });
   if (claim.count !== 1) throw fail("CONFLICT", PROPOSAL_TAKEN);
   const full = (str(payload.name) ?? "ผู้ติดต่อจากนามบัตร").replace(/\s+/g, " ");
@@ -736,7 +738,7 @@ export async function rejectLeadProposal(ctx: CallsCtx, actor: MemberActor, prop
   need(a, "crm.contact.create");
   const p = await loadProposal(ctx, proposalId, LEAD_PROPOSAL_KIND);
   const payload = isObj(p.payload) ? p.payload : {};
-  if (str(payload.systemId) !== ctx.systemId) throw fail("NOT_FOUND", PROPOSAL_NOT_FOUND);
+  if (str(payload.systemId) !== ctx.systemId) throw fail("NOT_FOUND", proposalNotFound());
   const claim = await prisma.aiProposal.updateMany({
     where: { id: p.id, tenantId: ctx.tenantId, status: "PENDING" },
     // AUDIT-CLASS X8: payload ที่เหลือมีแค่ id ของระบบ — ชื่อ/เบอร์/อีเมลบนนามบัตรหายไปพร้อมการกดทิ้ง

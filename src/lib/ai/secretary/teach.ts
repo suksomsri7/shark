@@ -19,7 +19,8 @@ import { logOps } from "@/lib/core/ops";
 import * as crmSvc from "@/lib/modules/crm";
 import { memberToolOps } from "@/lib/modules/member/api/tools";
 import { posToolOps } from "@/lib/modules/pos/api/tools";
-import { accountToolOps } from "../account-ops";
+import { fenceAmountOf } from "../account-fence"; // H2-R1 ◂
+import { accountToolOps, summarizeAccountOp } from "../account-ops";
 import { actorProblem, type AiMemberActor } from "../actor";
 import { contactDataRefusal, findContactData } from "../contact-data";
 import { canForgetMemory, canSeeMemory, memoryAuthorOf, memorySightOf, type ConvCtx } from "../conversation-owner";
@@ -288,8 +289,14 @@ export async function editProposal(
     const note = ` (แก้แล้ว: ${changed.slice(0, 5).map((k) => `${k}=${show(merged[k])}`).join(" · ")}${changed.length > 5 ? " …" : ""})`;
     const cur = summary ?? row.summary;
     const cut = cur.lastIndexOf(" (แก้แล้ว: ");
-    const base = cut >= 0 ? cur.slice(0, cut) : cur; // N3: ตัดวงเล็บของการแก้ครั้งก่อนทิ้งเสมอ (แก้ซ้ำ = ไม่ซ้อน)
-    summary = `${base.slice(0, Math.max(0, cap - note.length))}${note}`;
+    let base = cut >= 0 ? cur.slice(0, cut) : cur; // N3: ตัดวงเล็บของการแก้ครั้งก่อนทิ้งเสมอ (แก้ซ้ำ = ไม่ซ้อน)
+    // H2-R1 ข้อ 2 ▸ งานบัญชี: คำสรุป/ยอดเด่นมาจาก payload ⇒ คิดใหม่จากค่าที่แก้ (ไม่งั้นการ์ดแสดงยอดเดิม แต่ลงมือด้วยยอดใหม่) ◂
+    if (row.kind.startsWith("account.") && typeof payload.systemId === "string") {
+      const params = Object.fromEntries(Object.entries(isRec(payload.params) ? payload.params : {}).filter((e): e is [string, string] => typeof e[1] === "string"));
+      base = await summarizeAccountOp(op.id, merged, params, ctx.tenantId, payload.systemId);
+      if (isRec(payload._fence)) next._fence = { ...payload._fence, amountSatang: await fenceAmountOf(op.id, merged, params, ctx.tenantId, payload.systemId) };
+    }
+    summary = `${base.slice(0, Math.max(0, Math.max(cap, base.length + note.length) - note.length))}${note}`;
   }
   const res = await tenantDb({ tenantId: ctx.tenantId }).aiProposal.updateMany({
     where: { id: row.id, status: "PENDING" },

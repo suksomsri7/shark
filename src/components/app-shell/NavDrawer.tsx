@@ -309,7 +309,7 @@ export function NavDrawer({
           {/* H2 ▸ ข้อเสนอจาก AI ภายนอกที่คนต้องกดยืนยัน (คนละอย่างกับสายอนุมัติ /app/approvals) ◂ */}
           <Link href="/app/ai-inbox" onClick={onClose} className={row(isActive("/app/ai-inbox"))} data-testid="nav-ai-inbox">
             <NavIcon emoji="📥" />
-            <span className="min-w-0 truncate">รออนุมัติ</span>
+            <span className="min-w-0 truncate">รออนุมัติจาก AI</span>
             <NavBadge n={approvals} />
           </Link>
 
@@ -350,7 +350,10 @@ export function NavDrawer({
             className="nav-row flex w-full items-center justify-between rounded-lg px-2 py-2 text-xs"
             style={{ color: "var(--nav-fg2)" }}
           >
-            <span>ตั้งค่า</span>
+            <span className="flex items-center gap-2">
+              ตั้งค่า
+              {!settingsOpen && <NavBadge n={badges?.notifications ?? 0} />}
+            </span>
             <span>{settingsOpen ? "▴" : "▾"}</span>
           </button>
           {settingsOpen && [
@@ -389,6 +392,7 @@ export function NavDrawer({
             <Link key={s.href} href={s.href} onClick={onClose} className={row(isActive(s.href))}>
               <NavIcon emoji={s.icon} />
               <span className="truncate">{s.label}</span>
+              {s.href === "/app/notifications" && <NavBadge n={badges?.notifications ?? 0} />}
             </Link>
           ))}
 

@@ -79,11 +79,11 @@ export const PERMISSION_SETTINGS_SUBS: { key: string; label: string }[] = [
 export const DEFAULT_PERMISSION_SUB = "users";
 
 export function permissionSubLabel(key: string): string {
-  return PERMISSION_SETTINGS_SUBS.find((x) => x.key === key)?.label ?? PERMISSION_SETTINGS_SUBS[0].label;
+  return permissionSettingsSubs().find((x) => x.key === key)?.label ?? PERMISSION_SETTINGS_SUBS[0].label;
 }
 
-/** H2 ▸ หัวข้อที่แสดงตอนนี้ — AI ของเราเองปิด = ไม่มี "วงเงินของเลขา" (ค่าที่ตั้งไว้ยังใช้กับข้อเสนอจาก AI ภายนอกตามเดิม) · เรียกฝั่งเซิร์ฟเวอร์เท่านั้น ◂ */
-export const permissionSettingsSubs = () => PERMISSION_SETTINGS_SUBS.filter((x) => x.key !== "assistant" || ownAiEnabled());
+/** H2-R1 ข้อ 4 ▸ หัวข้อที่แสดงตอนนี้ — AI ของเราเองปิด: วงเงินยังบังคับกับข้อเสนอจาก AI ภายนอก ⇒ คงหัวข้อไว้ เปลี่ยนชื่อ · เรียกฝั่งเซิร์ฟเวอร์เท่านั้น ◂ */
+export const permissionSettingsSubs = () => PERMISSION_SETTINGS_SUBS.map((x) => (x.key === "assistant" && !ownAiEnabled() ? { ...x, label: "วงเงินของ AI ภายนอก" } : x));
 
 /** หัวข้อย่อยของ "การเชื่อมต่อ" (WO 8.3 · §9.5 — เฟรม g14 เมนูซ้าย) */
 export const CONNECTION_SETTINGS_SUBS: { key: string; label: string; soon?: boolean }[] = [

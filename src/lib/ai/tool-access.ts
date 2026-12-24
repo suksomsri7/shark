@@ -410,6 +410,12 @@ export function toolVerdict(actor: AiActor, name: string, opts: { crmLegacyLead?
   return accessVerdict(opts.access, name);
 }
 
+/**
+ * H2-R1 (S1) ▸ AI ภายนอกเสนอแผนหลายขั้นไม่ได้ (REST ให้เท่ากับ MCP ที่ตัด propose_plan ออกอยู่แล้ว · ไม่ขึ้นกับสวิตช์ AI ของเราเอง):
+ *   สรุปของแต่ละขั้นเป็นข้อความที่ผู้เรียกเขียนเอง ⇒ ให้เสนอทีละรายการ (คำสรุปสร้างจากเซิร์ฟเวอร์) ◂
+ */
+const DENY_KEY_PLAN: ToolVerdict = { ok: false, reason: "AI ภายนอกเสนอเป็นแผนหลายขั้นไม่ได้ — ให้เรียกเครื่องมือของแต่ละงานเพื่อเสนอทีละรายการ แล้วให้คนในร้านกดยืนยัน" };
+
 function membershipToolVerdict(actor: AiActor, name: string, opts: { crmLegacyLead?: boolean }): ToolVerdict {
   const hand = Object.prototype.hasOwnProperty.call(HAND_TOOL_ACCESS, name) ? HAND_TOOL_ACCESS[name] : null;
   const kind = Object.prototype.hasOwnProperty.call(HAND_ACTION_KIND, name) ? HAND_ACTION_KIND[name] : null;
@@ -427,7 +433,7 @@ function membershipToolVerdict(actor: AiActor, name: string, opts: { crmLegacyLe
     if (hand) return apiKeyHandOk(actor, hand) ? OK : DENY_KEY;
     if (kind && kindNeedsPerson(kind)) return DENY_KEY; // MCP batch B ▸ แชทภายใน = คนในร้านเท่านั้น (แบบเครื่องมืออ่าน memberOnly) ◂
     if (kind) return actorCanConfirmKind(actor, kind) ? OK : DENY_KEY;
-    return isGeneralKeyActor(actor) ? OK : DENY_KEY; // propose_plan
+    return DENY_KEY_PLAN; // propose_plan
   }
 
   const m = aiActorMembership(actor);

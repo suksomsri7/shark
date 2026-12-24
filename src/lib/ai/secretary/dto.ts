@@ -7,8 +7,7 @@ import { attachmentsOf } from "./attachments-shared";
 import { pageContextDto } from "./page-context";
 import type { AiActionLog, AiLesson, AiMessage, AiPlan, AiProposal, AiScheduledTask } from "@prisma/client";
 import { classOfKind } from "./kind-class";
-import { kindLabelTh } from "../kind-labels";
-import { hrOpKindLabel } from "@/lib/modules/hr/api/tools"; // HRAPI-SYNC ◂
+import { opKindLabelTh } from "../op-kind-label"; // H2-R1 ▸ ครบทุกทะเบียน (HRAPI-SYNC: hr.* · บัญชี · บอร์ดงาน · สมาชิก · CRM · POS) ◂
 import { kindAccessOf } from "../kind-tables";
 import type { ProposalOrigin } from "../key-room-pending";
 import { isAiModule, MODULE_LABEL_TH } from "./access-rules";
@@ -25,7 +24,7 @@ import type { SecretaryIdentity } from "./identity";
  */
 export function kindLabelsOf(kind: string | null | undefined): { kindLabel?: string; moduleLabel?: string } {
   if (!kind) return {};
-  const label = kindLabelTh(kind) ?? hrOpKindLabel(kind); // HRAPI-SYNC ▸ kind `hr.*` = ชื่องานของ op ◂
+  const label = opKindLabelTh(kind);
   const mod = kindAccessOf(kind)?.module ?? "";
   const ml = isAiModule(mod) ? MODULE_LABEL_TH[mod] : null;
   return { ...(label ? { kindLabel: label } : {}), ...(ml ? { moduleLabel: ml } : {}) };

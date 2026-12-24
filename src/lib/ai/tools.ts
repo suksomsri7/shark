@@ -55,6 +55,7 @@ import { canSeeConversationId, memoryScopeOf, sightOf, type ConvSight } from "./
 import { contactDataRefusal, findContactData } from "./contact-data";
 import { CARD_BODY_MAX } from "./proposals-batch-b";
 import { summaryHead } from "./summary-head";
+import { bahtText2 } from "./payload-detail"; // H2-R1 ◂
 import { actorCanConfirmKind, kindAllowedByAccess, toolVerdict } from "./tool-access";
 import { contactWhere, crmApi } from "@/lib/modules/crm";
 import { visibleCustomerIds } from "@/lib/modules/member/service";
@@ -1179,7 +1180,12 @@ const posCreateSale: AiTool = {
     const grand = lines.reduce((s, l) => s + l.unitPriceSatang * l.qty, 0);
     const baht = (grand / 100).toLocaleString("th-TH");
     const payLabel = payType === "TRANSFER" ? "โอน" : payType === "PROMPTPAY" ? "พร้อมเพย์" : "เงินสด";
-    const summary = `เปิดบิลขาย ${baht} บาท (${lines.length} รายการ · ${payLabel})${memberLabel}`;
+    // H2-R1 ข้อ 2 (M6) ▸ การ์ดแจกแจงทุกบรรทัด + สาขาที่บิลจะไปอยู่ (หาแบบเดียวกับตอนลงมือ: ชื่อที่ระบุ หรือสาขาเดียวของร้าน) ◂
+    const units = await prisma.businessUnit.findMany({ where: { tenantId: ctx.tenantId, status: "ACTIVE" }, orderBy: { createdAt: "asc" }, select: { name: true } });
+    const unit = unitName ? units.find((u) => u.name.includes(unitName)) : units.length === 1 ? units[0] : undefined;
+    const unitLine = `สาขา: ${unit?.name ?? (unitName ? `ไม่พบสาขาชื่อ "${unitName}"` : units.length === 0 ? "ร้านยังไม่มีสาขา" : "ยังไม่ได้ระบุ (ร้านมีหลายสาขา — ยืนยันไม่ได้จนกว่าจะเสนอใหม่พร้อมชื่อสาขา)")}`;
+    const lineText = lines.map((l) => `- ${l.name} ${l.qty.toLocaleString("th-TH")} × ${bahtText2(l.unitPriceSatang)} = ${bahtText2(l.qty * l.unitPriceSatang)} บาท`);
+    const summary = [`เปิดบิลขาย ${baht} บาท (${lines.length} รายการ · ${payLabel})${memberLabel}`, unitLine, ...lineText].join("\n");
     return propose(ctx, "pos_create_sale", summary, payload);
   },
 };

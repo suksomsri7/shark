@@ -5,9 +5,8 @@ import { listApiKeys } from "@/lib/api-keys/service";
 import { bundleLabelForScopes } from "@/lib/api-keys/scopes";
 import { revokeConnectionAction, revokeKeyAction, setKeyMcpGeneralAction } from "./actions";
 import { OAuthConnections } from "./OAuthConnections"; // Leka MCP phase 2 ◂
-import { grantRoomsOf, listConnections } from "@/lib/oauth/grants"; // Leka MCP phase 2 ◂
+import { listConnections } from "@/lib/oauth/grants"; // Leka MCP phase 2 ◂
 import { mcpResource, oauthOrigin } from "@/lib/oauth/config"; // Leka MCP phase 2 ◂
-import { tenantDb } from "@/lib/core/db"; // Leka MCP phase 2 ◂
 import { ApiKeyForm } from "./ApiKeyForm";
 import { LekaMcpCard } from "./LekaMcpCard"; // Leka MCP ◂
 import { publicOrigin } from "@/lib/core/origin"; // Leka MCP ◂
@@ -18,7 +17,7 @@ import { StatusChip } from "@/components/ui/StatusChip";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { formatThaiDateTime, formatDateTh } from "@/lib/ui/date";
 import { evaluate } from "@/lib/core/rbac"; // รอบแก้ MCP (A2) ◂
-import { keyRoomPendingProposals } from "@/lib/ai/key-room-pending"; // รอบแก้ MCP (A1) ◂
+import { externalApprovalCount } from "@/lib/ai/external-approvals"; // H2-R1 ◂
 
 // ตั้งค่า API สำหรับนักพัฒนา (WO-0061): ออก/เพิกถอนคีย์ให้ระบบอื่นดึงข้อมูลร้านผ่าน REST · ผู้ช่วย AI ภายนอก (MCP) — อ่านทันที · เขียน = ข้อเสนอให้คนยืนยัน
 // WO A2: เพิ่มคอลัมน์ขอบเขต/หมดอายุของคีย์ (มาจาก A1) + ลิงก์ไปหน้าคีย์ผูกสมุดบัญชี (เพิ่งมีในหน้าบัญชี)
@@ -49,16 +48,12 @@ export default async function ApiSettingsPage() {
   const m = { role: auth.active.role, unitAccess: auth.active.unitAccess as string[], permissions: auth.active.permissions as Record<string, unknown> };
   const canCreate = evaluate(m, { module: "api", action: "api.key.create" });
   const canRevoke = evaluate(m, { module: "api", action: "api.key.revoke" });
-  // รอบแก้ MCP (A1) ▸ จำนวนข้อเสนอจากผู้ช่วยภายนอกที่ผู้ใช้นี้ยืนยันได้ (กติกาเดียวกับแผงผู้ช่วย/กล่องงานเข้า) ◂
-  const mcpPending = (await keyRoomPendingProposals(tenantId, auth.user.id, { role: auth.active.role }, 100).catch(() => [])).length;
-  // Leka MCP phase 2 ▸ การเชื่อมแบบล็อกอิน (OAuth): ที่อยู่ตามแบบ (ไม่ใช่โดเมนของคำขอ — issuer/resource ต้องตรงกันทุกที่) · ข้อเสนอที่รอในห้องของแอปที่ผู้ใช้เชื่อม ◂
+  // H2-R1 ข้อ 7 (L6) ▸ จำนวนที่ผู้ใช้นี้กดยืนยันได้ — ตัวนับเดียวกับเมนู "รออนุมัติจาก AI" ◂
+  const mcpPending = await externalApprovalCount(tenantId, auth.user.id).catch(() => 0);
+  // Leka MCP phase 2 ▸ การเชื่อมแบบล็อกอิน (OAuth): ที่อยู่ตามแบบ (ไม่ใช่โดเมนของคำขอ — issuer/resource ต้องตรงกันทุกที่) ◂
   const oo = oauthOrigin();
   const oauthEndpoint = oo.ok ? mcpResource(oo.origin) : null;
   const connections = await listConnections(tenantId, { userId: auth.user.id, role: auth.active.role }).catch(() => []);
-  const grantRooms = [...(await grantRoomsOf(tenantId, auth.user.id).catch(() => new Map<string, string>())).keys()];
-  const oauthPending = grantRooms.length
-    ? await tenantDb({ tenantId }).aiProposal.count({ where: { conversationId: { in: grantRooms }, status: "PENDING", expiresAt: { gt: new Date() } } }).catch(() => 0)
-    : 0;
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
@@ -168,7 +163,7 @@ export default async function ApiSettingsPage() {
           }))}
           setMcp={setKeyMcpGeneralAction}
           canManage={canCreate}
-          pendingCount={mcpPending + oauthPending}
+          pendingCount={mcpPending}
           oauthEndpoint={oauthEndpoint}
         />
       </Section>

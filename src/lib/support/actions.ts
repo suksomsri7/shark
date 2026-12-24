@@ -144,7 +144,10 @@ export async function addMessageAction(input: {
 //    systemId ของร้านอื่นได้แค่เลข 0 · ตัดลิสต์ที่ 10 กันไคลเอนต์ยัดรายการยาวให้เซิร์ฟเวอร์ทำงานไม่จำกัด
 export async function loadNavBadgesAction(chatSystemIds?: string[]): Promise<{
   helpUnread: number;
+  /** ตัวเลขแจ้งเตือนบนปุ่มเลขา (เปิด AI ของเราเองเท่านั้น) */
   aiUnread: number;
+  /** H2-R1 ข้อ 7 (M5) ▸ แจ้งเตือนทั่วไปที่ยังไม่อ่าน — ไม่มีปุ่มเลขา ⇒ ตัวเลขไปอยู่ที่เมนู "ศูนย์แจ้งเตือน" · เปิดสวิตช์ = 0 (อยู่บนปุ่มเลขาแล้ว) ◂ */
+  notifUnread: number;
   /** รอบแก้ MCP (A1) ▸ ข้อเสนอจากผู้ช่วยภายนอก (ห้องของคีย์ API) ที่ผู้ใช้นี้ยืนยันได้ — orb เลขาบวกเลขนี้ (กดแล้วเห็นการ์ดในแผง) ◂ */
   aiPending: number;
   /** H2 ▸ ข้อเสนอ/แผนจาก AI ภายนอก (คีย์ + แอปที่เชื่อม) ที่ผู้ใช้นี้กดยืนยันได้ — ตัวเลขของเมนู "รออนุมัติ" (/app/ai-inbox) ◂ */
@@ -156,16 +159,16 @@ export async function loadNavBadgesAction(chatSystemIds?: string[]): Promise<{
   const ids = Array.from(
     new Set((chatSystemIds ?? []).filter((s): s is string => typeof s === "string" && s.length > 0)),
   ).slice(0, 10);
-  const ownAi = ownAiEnabled(); // H2 ▸ ไม่มีปุ่มเลขา = ไม่ต้องนับเลขของปุ่มนั้น ◂
-  const [helpUnread, aiUnread, counts, aiPending, approvals] = await Promise.all([
+  const ownAi = ownAiEnabled();
+  const [helpUnread, unread, counts, aiPending, approvals] = await Promise.all([
     unreadCaseTotal({ tenantId }).catch(() => 0),
     // 🔴 G11: นับด้วย `countUnread` ตัวเดียวกับที่ศูนย์แจ้งเตือนใช้ + ส่ง userId
     //    ถ้านับ tenant-wide เหมือนเดิม ป้ายเลขจะบอก "3 ใหม่" แล้วเปิดเข้าไปเจอ 1
     //    (แจ้งเตือนของกล่องแชทถูกจ่าหน้าถึงคนที่มีสิทธิ์อ่านแชทเท่านั้นแล้ว)
-    ownAi ? countUnread({ tenantId, userId: auth.user.id }).catch(() => 0) : 0,
+    countUnread({ tenantId, userId: auth.user.id }).catch(() => 0),
     Promise.all(ids.map((id) => chatUnreadCount(tenantId, id).catch(() => 0))),
     // รอบแก้ MCP (A1) ▸ 1 query (ข้อเสนอ PENDING ของห้องคีย์) · ไม่มี = 0 · กติกาเดียวกับกล่องงานเข้าของแอป
-    keyRoomPendingProposals(tenantId, auth.user.id, { role: auth.active.role }, 100).then((r) => r.length).catch(() => 0),
+    ownAi ? keyRoomPendingProposals(tenantId, auth.user.id, { role: auth.active.role }, 100).then((r) => r.length).catch(() => 0) : 0, // H2-R1 (L5) ▸ ปิด = ไม่มีใครใช้เลขนี้ ◂
     externalApprovalCount(tenantId, auth.user.id).catch(() => 0), // H2 ◂
   ]);
   const chatUnread: Record<string, number> = {};
@@ -173,5 +176,5 @@ export async function loadNavBadgesAction(chatSystemIds?: string[]): Promise<{
     const n = counts[i] ?? 0;
     if (n > 0) chatUnread[id] = n;
   });
-  return { helpUnread, aiUnread, aiPending, approvals, chatUnread };
+  return { helpUnread, aiUnread: ownAi ? unread : 0, notifUnread: ownAi ? 0 : unread, aiPending, approvals, chatUnread };
 }

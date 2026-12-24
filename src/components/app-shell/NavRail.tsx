@@ -62,7 +62,7 @@ export function NavRail({
       <Link href="/app" title="หน้าหลัก" aria-label="หน้าหลัก" className={cell(pathname === "/app")}>
         <NavIcon emoji="🏠" />
       </Link>
-      <Link href="/app/ai-inbox" title="รออนุมัติ" aria-label={approvals > 0 ? `รออนุมัติ ${approvals} รายการ` : "รออนุมัติ"} className={cell(isActive("/app/ai-inbox"))}>
+      <Link href="/app/ai-inbox" title="รออนุมัติจาก AI" aria-label={approvals > 0 ? `รออนุมัติจาก AI ${approvals} รายการ` : "รออนุมัติจาก AI"} className={cell(isActive("/app/ai-inbox"))}>
         <NavIcon emoji="📥" />
         {approvals > 0 && <span aria-hidden className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-red-500" />}
       </Link>

@@ -18,6 +18,7 @@ import { prisma, tenantDb } from "@/lib/core/db";
 import { errDetail, logOps } from "@/lib/core/ops";
 import { checkRateLimitDb, refundRateLimitDb } from "@/lib/core/rate-limit-db";
 import { conversationCreatorOf, likePrefix } from "./conversation-owner";
+import { EXTERNAL_NOTICE_ID_PREFIX } from "./external-notice-id"; // H2-R1 ◂
 import { isGrantRoom, roomOriginOf } from "./grant-room-origins";
 import { isKeyRoomConversation } from "./key-room-pending";
 import { approvableCounts, approvableIdsFor } from "./secretary/inbox";
@@ -63,7 +64,7 @@ async function candidatesOf(tenantId: string, b: Bundle): Promise<string[]> {
 }
 
 /** รหัสแถวของใบ = กลุ่ม + ช่วงเวลา + ผู้รับ ⇒ พร้อมกันกี่ทางก็แถวเดียว และหาใบของกลุ่มได้โดยไม่ต้องอ่านข้อความ */
-const cardPrefix = (tenantId: string, b: Bundle, windowStart: Date) => `xpn-${createHash("sha256").update(`${tenantId}\u0000${b.id}\u0000${windowStart.getTime()}`).digest("hex").slice(0, 24)}-`;
+const cardPrefix = (tenantId: string, b: Bundle, windowStart: Date) => `${EXTERNAL_NOTICE_ID_PREFIX}${createHash("sha256").update(`${tenantId}\u0000${b.id}\u0000${windowStart.getTime()}`).digest("hex").slice(0, 24)}-`;
 
 /** ถือล็อกของกลุ่ม → นับรายการที่ยังรออยู่ → เขียน (นับหลังได้ล็อก ⇒ ยอดไม่ย้อนกลับเมื่อหลายคำขอเขียนพร้อมกัน) · ไม่มีใบค้าง = 0 ไม่เขียน */
 async function underLock(tenantId: string, b: Bundle, write: (tx: Tx, n: number) => Promise<void>): Promise<number> {

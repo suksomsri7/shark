@@ -721,8 +721,9 @@ try {
     await P.aiProposal.deleteMany({ where: { conversationId: planConv } });
     await clearWindow(planConv);
     rl.resetRateLimit(`apiv1:${kPlan.id}`);
+    const plans0 = await P.aiPlan.count({ where: { tenantId: tid } });
     const plan = await js(await restTool.POST(new Request("http://qc.invalid/api/v1/ai/tools/propose_plan", { method: "POST", headers: { authorization: `Bearer ${kPlan.rawKey}`, "content-type": "application/json" }, body: JSON.stringify({ args: { title: "QC แผน", steps: [{ kind: "kb_create_article", summary: "บทความ", payload: { title: "QC", body: "x" } }] } }) }), pr({ name: "propose_plan" })));
-    const plansN = await P.aiPlan.count({ where: { tenantId: tid } });
+    const plansN = (await P.aiPlan.count({ where: { tenantId: tid } })) - plans0;
     const tP = new Date();
     const pl = await (await imp("@/lib/ai/plans")).createPlan({ tenantId: tid }, { conversationId: planConv, title: "QC แผน", steps: [{ kind: "kb_create_article", summary: "บทความ", payload: { title: "QC", body: "x" } }] });
     await notify.notifyExternalProposals({ tenantId: tid, conversationId: planConv, proposalIds: [], planIds: [pl.id] });
