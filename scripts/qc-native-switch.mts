@@ -499,6 +499,22 @@ try {
       const reg = M.NATIVE_SYSTEMS as Record<string, { path: string; ready: boolean }>;
       const missing = Object.entries(reg).filter(([, v]) => v.ready && !existsSync(`apps/mobile/app/(app)${v.path}/index.tsx`) && !existsSync(`apps/mobile/app/(app)${v.path}.tsx`)).map(([k]) => k);
       chk("NSW-7.3", "ทะเบียนจริง: มี KANBAN → /kanban · ทุกตัวที่ ready มีไฟล์จอในแอปรุ่นนี้", reg.KANBAN?.path === "/kanban" && missing.length === 0, { reg, missing });
+      // สวิตช์ส่ง ?sys= ให้จอ — จอหน้าแรกของทุกระบบที่ ready ต้องอ่านค่านี้แล้วใช้จริง + มีทางถอยเปิดแบบเว็บ
+      const src = (f: string) => (existsSync(f) ? readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, "") : "");
+      const homes = Object.entries(reg).filter(([, v]) => v.ready).map(([k, v]) => ({ k, s: src(`apps/mobile/app/(app)${v.path}/index.tsx`) || src(`apps/mobile/app/(app)${v.path}.tsx`) }));
+      const deaf = homes.filter(({ s }) => !/useLocalSearchParams<\{[^}]*\bsys\?: string/.test(s) || !/\bparams\.sys\b/.test(s)).map(({ k }) => k);
+      chk("NSW-7.11", "จอหน้าแรกของทุกระบบที่ ready อ่าน ?sys= (ชื่อพารามิเตอร์เดียวกับที่ nativeRoute ส่ง)", homes.length > 0 && deaf.length === 0, deaf);
+      if (reg.KANBAN?.ready) {
+        const kb = "apps/mobile/src/features/kanban";
+        const home = homes.find((x) => x.k === "KANBAN")!.s;
+        const W = (await import(`../${kb}/wire` as string).catch((e) => ({ err: String(e) }))) as Any;
+        const two = [{ id: "s1" }, { id: "s2" }];
+        const pick = W.err ? W.err : ["s2", null, "ร้านอื่น"].map((x) => W.systemsShown(two, x).map((y: Any) => y.id).join());
+        const wired = [/const sys = one\(params\.sys\) \|\| null/.test(home), /key=\{`\$\{activeTenantId\}:\$\{sys \?\? ""\}`\}/.test(home), /only=\{sys\}/.test(home), /useHome\(\{ tenantId, sys: only,/.test(home), /homeApi\(tenantId, sys\)/.test(src(`${kb}/useHome.ts`)), /systemsShown\(await kanbanSystems\(tenantId\), sys\)/.test(src(`${kb}/api.ts`))];
+        chk("NSW-7.12", "บอร์ดงาน: sys ไหลจาก URL ถึงรายการระบบที่โหลด (ใบเดียว) · เปลี่ยน sys = จอใหม่ · ไม่มี/ไม่ใช่ของร้านนี้ = ทุกใบ", same(pick, ["s2", "s1,s2", "s1,s2"]) && wired.every(Boolean), { pick, wired });
+        const board = src("apps/mobile/app/(app)/kanban/b/[boardId].tsx");
+        chk("NSW-7.13", "บอร์ดงาน: จอรายการบอร์ดและจอบอร์ดมี เปิดแบบเว็บ (useOpenAsWeb) ในเมนู ⋯", [home, board].every((s) => /<MoreBtn /.test(s) && /<WebMenuSheet [^>]*systemId=/.test(s)) && /useOpenAsWeb\(systemId\)/.test(src(`${kb}/WebMenu.tsx`)), "ไม่ครบ");
+      }
       const waiting = Object.entries(reg).filter(([, v]) => !v.ready && existsSync(`apps/mobile/app/(app)${v.path}/index.tsx`)).map(([k]) => k);
       if (waiting.length) console.log(`  ℹ️  จอมีแล้วแต่ทะเบียนยังปิด: ${waiting.join(", ")} — เปิดด้วย ready: true ใน apps/mobile/src/lib/native-systems.ts`);
       const items = [row({ native: true }), row({ key: "s-2", code: "CRM" })];

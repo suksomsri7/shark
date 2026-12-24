@@ -24,7 +24,7 @@ import {
   usageThisMonth,
   type KanbanRuleAction,
 } from "../../automation";
-import { maskWebhookUrls } from "../../webhook-mask";
+import { maskRuleUrls } from "../../webhook-mask";
 import { isAssistantCaller, kanbanActorOf, kanbanCtxOf } from "../actor";
 import { assertKeyScope, hideNotFound } from "../guards";
 import type { ApiActor } from "@/lib/api/actor";
@@ -35,8 +35,8 @@ import { COMMENTS_OPS } from "./comments";
 
 const RULE_KINDS = ["RULE", "CARD_BUTTON", "BOARD_BUTTON", "SCHEDULED", "DUE_DATE"] as const;
 
-/** ผลของ op ที่ผ่านด่านผู้ดูแลแล้ว: คน/คีย์ = เดิมทุกไบต์ · ผู้ช่วย AI = ปิดบัง URL เว็บฮุค */
-const forCaller = <T>(actor: ApiActor, value: T, actions: unknown): T => (isAssistantCaller(actor) ? maskWebhookUrls(value, [actions]) : value);
+/** ผลของ op ที่ผ่านด่านผู้ดูแลแล้ว: คน/คีย์ = เดิมทุกไบต์ · ผู้ช่วย AI = ปิดบัง URL */
+const forCaller = <T>(actor: ApiActor, value: T, actions: unknown): T => (isAssistantCaller(actor) ? maskRuleUrls(value, actions) : value);
 
 /** ก้อนซอด (shape) ของกฎ ใช้ร่วมกันระหว่าง create/dryRun — ไม่ใช่ ZodObject (spread เข้า `.object()` ทีหลัง) */
 const ruleBodyShape = {

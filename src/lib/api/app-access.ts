@@ -19,7 +19,8 @@ export type AppOpen = {
   /** หลักฐานฝั่งเว็บ: `<ไฟล์ใต้ src/>:<บรรทัด> <ชื่อฟังก์ชันที่ตรวจสิทธิ์>` */
   web: string;
   /**
-   * ช่องระดับบนสุดของ input ตอนที่แถวนี้ถูกตัดสิน (`inputShapeOf` — เรียงตามตัวอักษร คั่นด้วยวรรค · "" = ไม่มี · "*" = รับช่องอื่นด้วย)
+   * ช่องระดับบนสุดของ input ตอนที่แถวนี้ถูกตัดสิน (`inputShapeOf` — เรียงตามตัวอักษร คั่นด้วยวรรค · "" = ไม่มี)
+   * op ที่รับช่องไม่ประกาศ (`*`) ต้องระบุคำนำหน้าที่รับ เช่น `f.*` — ประตูแอปปฏิเสธช่องอื่น (422) · `*` เปล่า = F13.40 แดง
    * op เปลี่ยนช่อง ⇒ F13.40 แดง จนกว่าจะมีคนเทียบช่องใหม่กับปุ่มเว็บแล้วแก้ค่านี้
    */
   input: string;
@@ -35,7 +36,11 @@ export type AppOpen = {
   guard?: AppGuard;
   /** กติกาธุรกิจที่ปุ่มเว็บตรวจก่อนบันทึก (เช่นนโยบายข้อมูลซ้ำ) — ตรวจเฉพาะตอนลงมือจริง ไม่ตรวจตอนตอบซ้ำ */
   precondition?: AppGuard;
-  /** ตัด/ปิดบังช่องในคำตอบที่หน้าเว็บไม่แสดงให้คนสิทธิ์เดียวกัน (op อ่านเท่านั้น) · รับ data หลังแกะซอง */
+  /**
+   * ตัด/ปิดบังช่องในคำตอบที่หน้าเว็บไม่แสดงให้คนสิทธิ์เดียวกัน · รับ data หลังแกะซอง
+   * op เขียน: ทำงานหลังบันทึก ก่อนเก็บแถวกันซ้ำ (คำตอบซ้ำ = ฉบับที่ตัดแล้ว) ⇒ ห้ามเขียนข้อมูล 
+   * 🔴 ห้ามโยน `nothingWritten` หลังบันทึกจริง — การจองกันซ้ำถูกปล่อย กดซ้ำจะเขียนซ้ำ (โยนได้เฉพาะทางที่ op ไม่ได้เขียนอะไร) · ตัวตรวจจับไม่ได้ ผู้ตรวจต้องดูเองทุกครั้ง
+   */
   filter?: (data: unknown, ctx: ApiOpCtx<Record<string, unknown>>) => unknown | Promise<unknown>;
 };
 
@@ -52,6 +57,19 @@ export type AppOp = ApiOp & { requires?: readonly AccessQuery[]; beforeRun?: (ct
 
 export function meetsAppRequirements(actor: ApiActor, op: AppOp): boolean {
   return (op.requires ?? []).every((q) => evaluate(actor.membership, q));
+}
+
+const tokens = (shape: string): string[] => shape.split(" ").filter(Boolean);
+
+/** ช่องที่ไม่ประกาศต้องขึ้นต้นด้วยคำนำหน้าของแถว (`f.*`) — แถวที่ไม่มี `*` สคีมาของ op เป็นคนตัดสินเอง */
+function assertDeclared(shape: string, input: Record<string, unknown> | undefined): void {
+  const names = tokens(shape);
+  const prefixes = names.filter((n) => n.endsWith("*")).map((n) => n.slice(0, -1));
+  if (prefixes.length === 0) return;
+  const odd = Object.keys(input ?? {}).filter((k) => !names.includes(k) && !prefixes.some((p) => k.startsWith(p)));
+  if (odd.length > 0) {
+    throw new ApiError(422, "validation", "มีช่องที่คำสั่งนี้ไม่รับ", "The request contains fields this command does not accept.", undefined, odd.slice(0, 20).map((path) => ({ path, message: "ไม่รับช่องนี้" })));
+  }
 }
 
 function assertFields(fields: NonNullable<AppOpen["fields"]>, ctx: ApiOpCtx<Record<string, unknown>>): void {
@@ -74,6 +92,7 @@ function openedOp(op: ApiOp, rule: AppOpen): AppOp {
     ...(rule.requires ? { requires: rule.requires } : {}),
     beforeRun: async (ctx) => {
       const c = ctx as ApiOpCtx<Record<string, unknown>>;
+      assertDeclared(rule.input, c.input);
       if (rule.fields) assertFields(rule.fields, c);
       await rule.guard?.(c);
     },
@@ -133,13 +152,14 @@ export function inputShapeOf(schema: ZodType | undefined): string {
 }
 
 function shapeDiff(was: string, now: string): string {
-  const [a, b] = [was.split(" ").filter(Boolean), now.split(" ").filter(Boolean)];
+  const [a, b] = [tokens(was), tokens(now)];
   return [...b.filter((k) => !a.includes(k)).map((k) => `+${k}`), ...a.filter((k) => !b.includes(k)).map((k) => `-${k}`)].join(" ");
 }
 
 /**
  * ปัญหาของตารางเทียบกับทะเบียน ([] = ครบ) — ใช้โดย fitness F13.40 และ `scripts/qc-app-gateway.mts`
  *   op ที่ไม่มีแถว · id ซ้ำในทะเบียน · แถวซ้ำ/ค้างจาก op ที่ไม่มีแล้ว · ช่อง input ไม่ตรงกับตอนตัดสิน · เปิดเลนลูกค้า/สาธารณะ (`auth` ของสมาชิก · `idempotency: "optional"`) · ไม่มีเหตุผล/หลักฐาน
+ *   🔴 ที่นี่มองไม่เห็น: `filter` ของ op เขียนโยน `nothingWritten` หลังบันทึกจริงหรือไม่ (กดซ้ำจะเขียนซ้ำ) — ผู้ตรวจต้องอ่านเองทุกครั้ง
  *   (จำนวน `undecided` ไม่ใช่ปัญหา — ผู้เรียกพิมพ์เป็นตัวเลขงานค้าง)
  */
 export function appAccessProblems(ops: readonly ApiOp[], t: AppAccessTable): string[] {
@@ -159,8 +179,9 @@ export function appAccessProblems(ops: readonly ApiOp[], t: AppAccessTable): str
     if (op && (op.idempotency === "optional" || (op.auth !== undefined && op.auth !== "key"))) out.push(`${id}: เลนลูกค้า/สาธารณะ เปิดให้แอปพนักงานไม่ได้`);
     if (op) {
       const now = inputShapeOf(op.input);
-      if (now !== rule.input || now.split(" ").includes("?")) out.push(`${id}: ช่อง input ไม่ตรงกับตอนที่ตัดสิน (${shapeDiff(rule.input, now) || now}) — เทียบกับปุ่มเว็บใหม่แล้วแก้ \`input\` ของแถว`);
-      if (rule.filter && op.kind !== "read") out.push(`${id}: \`filter\` ใช้ได้เฉพาะ op อ่าน`);
+      const decided = [...new Set(tokens(rule.input).map((n) => (n.endsWith("*") ? "*" : n)))].sort().join(" ");
+      if (tokens(rule.input).includes("*")) out.push(`${id}: op รับช่องที่ไม่ประกาศ — ระบุคำนำหน้าที่รับใน \`input\` เช่น \`f.*\``);
+      if (now !== decided || now.split(" ").includes("?")) out.push(`${id}: ช่อง input ไม่ตรงกับตอนที่ตัดสิน (${shapeDiff(decided, now) || now}) — เทียบกับปุ่มเว็บใหม่แล้วแก้ \`input\` ของแถว`);
     }
     if (!/^\S+:\d+ \S+/.test(rule.web)) out.push(`${id}: หลักฐานฝั่งเว็บต้องเป็น "ไฟล์:บรรทัด ชื่อฟังก์ชัน"`);
   }

@@ -1,0 +1,242 @@
+// ต่อ CardStore เข้ากับ React: เรียก API · แถบข้อความ · แผ่น/หน้าย่อยที่เปิดอยู่
+//   ใช้สองที่: จอเต็มของโทรศัพท์ (c/[cardId]) และแผงขวาของแท็บเล็ตในจอบอร์ด (เปลี่ยนการ์ดโดยไม่ถอดบอร์ด ⇒ รับ cardId เป็น null ได้)
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppState, Keyboard } from "react-native";
+import { ApiError } from "@/src/api/client";
+import { useAuth } from "@/src/lib/auth-context";
+import { cardWrites, kanbanApi, kanbanSystems, kbErrorText, kbLoadFail, newKey, type KbLabel, type KbLoadFail, type Scope } from "./api";
+import { emitChanged, emitLate, onChanged, onLate, type Late } from "./bus";
+import type { BoardFetch } from "./boardStore";
+import { CardStore, type CardCan, type CardData, type CardGroup, type CardNotice, type CardUndo, type Person } from "./cardStore";
+import { notesOf, returnComment, takeComment } from "./drafts";
+import { statusOf } from "./net";
+import { useKbT, type KbKey, type KbT } from "./strings";
+import { useBarTimer, type Bar } from "./useBoard";
+
+export type CardSheet = "move" | "menu" | "people" | "due" | "labels" | "detail";
+export type CardPane = "card" | "comments" | "files";
+type State = { key: string; data: CardData | null; error: KbLoadFail | null; bar: Bar<CardUndo> | null; sheet: CardSheet | null; pane: CardPane; labels: KbLabel[]; /** เปลี่ยน = ช่องความเห็นอ่านข้อความใหม่ */ rev: number };
+const blank = (key: string): State => ({ key, data: null, error: null, bar: null, sheet: null, pane: "card", labels: [], rev: 0 });
+/** แผ่นไหนต้องมีสิทธิ์อะไร — สิทธิ์หายขณะแผ่นเปิด = แผ่นปิด */
+const NEEDS: Record<CardSheet, keyof CardCan> = { move: "move", menu: "archive", people: "people", due: "edit", labels: "label", detail: "edit" };
+
+const DENIED: Record<CardGroup, KbKey> = { move: "cannotMove", edit: "cannotEdit", label: "cannotLabel", comment: "cannotComment", archive: "cannotArchive" };
+function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"> {
+  switch (n.kind) {
+    case "moved":
+      return { text: t("moved", { col: n.col }), undo: n.undo };
+    case "completed":
+      return { text: t("completed", { col: doneCol }), undo: n.undo };
+    case "stepGone":
+      return { text: t("stepGone"), undo: n.undo };
+    case "described":
+      return { text: t("detailSaved"), undo: n.undo };
+    case "detailBack":
+      return { text: t("backAgain") };
+    case "undone":
+    case "restored":
+    case "commented":
+      return { text: t(n.kind) };
+    case "undoGone":
+      return { text: t(n.step ? "stepUndoGone" : n.detail ? "detailUndoGone" : "undoGone"), bad: true };
+    case "placedEnd":
+      return { text: t("placedEnd", { col: n.col }) };
+    case "labelsChanged":
+      return { text: t("labelsChanged"), bad: true };
+    case "conflict":
+      return { text: t("conflict"), bad: true };
+    case "pickColumn":
+      return { text: "" }; // ไม่ขึ้นแถบ (เปิดแผ่นแทน)
+    case "denied":
+      return { text: t(DENIED[n.what]), bad: true };
+    case "failed":
+      return { text: [kbErrorText(n.error), (n.n ?? 1) > 1 ? t("unsavedN", { n: n.n! }) : ""].filter(Boolean).join(" · "), bad: true };
+  }
+}
+/** โหลดบอร์ดไม่ได้ (เน็ตสะดุด บอร์ดใหญ่) แต่การ์ดบอกคอลัมน์มาแล้ว ⇒ เปิดการ์ดได้ แค่ไม่รู้ลำดับในคอลัมน์ */
+function boardFrom(card: Awaited<ReturnType<typeof kanbanApi.card>>, e: unknown): BoardFetch {
+  const s = statusOf(e);
+  if (!card.columns || !card.role || s === 401 || s === 403 || s === 404) throw e;
+  const me = { id: card.id, title: card.title, dueAt: card.dueAt, completedAt: card.completedAt, labels: card.labels, assigneeUserId: null };
+  return { name: card.boardName, role: card.role, columns: card.columns.map((x) => ({ ...x, cards: x.id === card.columnId ? [me] : [] })) };
+}
+/** ชื่อยาวตัดที่ชื่อ — ท้ายข้อความบอกว่าต้องทำอะไร ห้ามหาย */
+const short = (x: string) => (x.length > 32 ? `${x.slice(0, 30).trimEnd()}…` : x);
+export const lateText = (l: Late[], t: KbT) => (l.length === 1 ? t("lateFail", { title: short(l[0]!.title) }) : t("lateFailN", { n: l.length }));
+
+export type CardCtl = ReturnType<typeof useCard>;
+
+export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys: string | null; tenantId: string }) {
+  const t = useKbT();
+  const { user } = useAuth();
+  const uid = user?.id ?? "";
+  const key = cardId ?? "";
+  const [raw, setRaw] = useState<State>(() => blank(key));
+  const st = raw.key === key ? raw : blank(key);
+  const env = useRef({ t, key });
+  env.current = { t, key };
+
+  const box = useMemo(() => {
+    if (!cardId) return null;
+    /** การ์ดใบก่อนที่ตอบช้า ห้ามเขียนทับใบที่เปิดอยู่ */
+    const patch = (p: Partial<State> | ((s: State) => Partial<State>)) => {
+      if (env.current.key !== cardId) return;
+      setRaw((s) => {
+        const cur = s.key === cardId ? s : blank(cardId);
+        return { ...cur, ...(typeof p === "function" ? p(cur) : p) };
+      });
+    };
+    let system = sys;
+    let barId = 0;
+    let labelsAsked = false;
+    const owner = `${uid}:${tenantId}`;
+    const notes = notesOf(owner, cardId);
+    const scope = (): Scope => ({ tenantId, systemId: system! });
+    /** ลิงก์ตรงไม่รู้ระบบ = ไล่ระบบบอร์ดงานของร้านจนเจอ (แบบเดียวกับ useBoard) */
+    const read = async (): ReturnType<typeof kanbanApi.card> => {
+      if (system) return kanbanApi.card(scope(), cardId);
+      let last: unknown = new ApiError(404, "not_found", env.current.t("cardNotFound"));
+      for (const s of await kanbanSystems(tenantId)) {
+        try {
+          const k = await kanbanApi.card({ tenantId, systemId: s.id }, cardId);
+          system = s.id;
+          return k;
+        } catch (e) {
+          if (statusOf(e) !== 404 && statusOf(e) !== 403) throw e;
+          last = e;
+        }
+      }
+      throw last;
+    };
+    const say = (b: Omit<Bar<CardUndo>, "id">) => patch({ bar: { ...b, id: ++barId } });
+    const store: CardStore = new CardStore({
+      api: {
+        ...cardWrites(scope, cardId),
+        open: async () => {
+          const card = await read();
+          if (!labelsAsked) {
+            labelsAsked = true;
+            // สี + รายการป้ายของบอร์ด มาทีหลังได้ (จุดเทา · แถวป้ายยังไม่ขึ้นถ้าการ์ดไม่มีป้าย)
+            kanbanApi.labels(scope(), card.labelBoardId ?? card.boardId).then((labels) => patch({ labels }), () => void (labelsAsked = false));
+          }
+          return { card, board: await kanbanApi.board(scope(), card.boardId).catch((e) => boardFrom(card, e)) };
+        },
+      },
+      newKey,
+      nowMs: () => Date.now(),
+      sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+      onData: (data) => patch((s) => ({ data, sheet: s.sheet && data.can[NEEDS[s.sheet]] ? s.sheet : null })),
+      onNotice: (n) => {
+        if (n.kind !== "stepGone") store.flush(); // แถบอื่นมาแทน = ย้อนการลบไม่ได้แล้ว
+        if (n.kind === "pickColumn") return patch((s) => (s.data?.can.move ? { sheet: "move" } : {}));
+        const done = store.data?.columns.find((x) => x.isDoneColumn)?.name ?? "";
+        say(barOf(n, env.current.t, done));
+      },
+      // มี error = ไม่มีเนื้อหาบนจอแล้ว (เปิดไม่ได้ หรือการ์ดหาย/ถูกถอดจากบอร์ดขณะเปิดอยู่)
+      onLoadError: (e) => patch(e === null ? { error: null } : { error: kbLoadFail(e), data: null, sheet: null, pane: "card" }),
+      onWritten: (boardId) => emitChanged("card", boardId),
+      notes,
+      onLateFail: (title) => emitLate({ owner, cardId, title }),
+    });
+    return { store, patch, scope, say, notes, owner };
+  }, [cardId, sys, tenantId, uid]);
+
+  const store = box?.store;
+  const boardId = st.data?.card.boardId;
+  useEffect(() => {
+    if (!store || !box) return;
+    store.setAlive(true);
+    void store.load();
+    const app = AppState.addEventListener("change", (s) => {
+      if (s === "active") void store.load(true);
+      // iOS แจ้ง "inactive" แค่ดึงศูนย์แจ้งเตือนลงมา — ยังไม่ได้ออกจากแอป ห้ามส่งคำสั่งลบ
+      else if (s === "background" && store.flush()) box.patch({ bar: null });
+    });
+    // จอก่อนหน้าของการ์ดใบนี้ปิดไปแล้วคำสั่งเพิ่งล้ม
+    const off = onLate(box.owner, cardId, (l) => {
+      store.refresh();
+      box.patch((s) => ({ rev: s.rev + 1 }));
+      box.say({ text: lateText(l, env.current.t), bad: true });
+    });
+    return () => {
+      app.remove();
+      off();
+      store.setAlive(false);
+      store.flush(); // ออกจากจอ = ลบจริง (คำสั่งยังส่งต่อจนจบ)
+    };
+  }, [store, box, cardId]);
+  useEffect(() => {
+    if (!store || !boardId) return;
+    const again = () => void store.load(true);
+    const offs = [onChanged("board", boardId, again), onChanged("home", boardId, again)];
+    return () => offs.forEach((off) => off());
+  }, [store, boardId]);
+
+  const closeBar = useCallback(
+    (id?: number) => {
+      store?.flush();
+      box?.patch((s) => (id === undefined || s.bar?.id === id ? { bar: null } : {}));
+    },
+    [store, box],
+  );
+  useBarTimer(st.bar, closeBar);
+
+  return {
+    ...st,
+    store,
+    closeBar,
+    undo: () => {
+      const u = st.bar?.undo;
+      if (!u) return;
+      box?.patch({ bar: null });
+      store?.undo(u);
+    },
+    retry: () => {
+      box?.patch({ error: null });
+      void store?.load();
+    },
+    openSheet: (sheet: CardSheet | null) => {
+      Keyboard.dismiss(); // ช่องชื่อ/ขั้นตอนที่พิมพ์ค้างอยู่บันทึกก่อน
+      box?.patch({ sheet });
+    },
+    setPane: (pane: CardPane) => {
+      Keyboard.dismiss();
+      box?.patch({ pane });
+    },
+    /** ข้อความในช่องความเห็น — ไม่อยู่ใน state ของจอ (พิมพ์แล้วไม่ต้องวาดทั้งจอ) และจำต่อการ์ด */
+    comment: () => box?.notes.comment ?? "",
+    setComment: (x: string) => {
+      if (box) box.notes.comment = x;
+    },
+    me: user ? ({ userId: user.id, name: user.name ?? user.email ?? "" } satisfies Person) : null,
+    /** op comments.create — ช่องว่างทันที · ส่งไม่สำเร็จ = ข้อความกลับมาในช่อง */
+    send: async () => {
+      if (!box?.store.data?.can.comment) return;
+      const { patch, notes } = box;
+      const out = takeComment(notes, newKey);
+      if (!out) return;
+      const bump = () => patch((s) => ({ rev: s.rev + 1 }));
+      bump();
+      try {
+        await box.store.comment(out.text, user?.name ?? "", out.key);
+      } catch (e) {
+        returnComment(notes, out, e);
+        bump();
+      }
+    },
+    /** แผ่นป้าย: รายการป้าย + ค่าล่าสุดของการ์ด (การ์ดรู้แค่ชื่อป้าย ต้องตรงกับรายการชุดเดียวกัน) */
+    loadLabels: async () => {
+      if (!box || !boardId) return;
+      const from = st.data?.card.labelBoardId;
+      // การ์ดสะท้อนจากบอร์ดที่เราไม่ได้อยู่: เพิ่มป้ายไม่ได้ แต่ยังเอาป้ายที่ติดอยู่ออกได้
+      const none = (e: unknown): KbLabel[] => {
+        if (from && (statusOf(e) === 403 || statusOf(e) === 404)) return [];
+        throw e;
+      };
+      const [labels] = await Promise.all([kanbanApi.labels(box.scope(), from ?? boardId).catch(none), box.store.load(true)]);
+      box.patch({ labels });
+    },
+    /** แผ่นผู้รับผิดชอบ: คนที่เลือกได้ + ค่าล่าสุดของการ์ด */
+    assignable: () => (box && boardId ? Promise.all([kanbanApi.assignable(box.scope(), boardId), box.store.load(true)]).then(([l]) => l) : Promise.resolve([])),
+  };
+}
