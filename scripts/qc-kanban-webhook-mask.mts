@@ -203,7 +203,7 @@ try {
     chk("WM-7.1", "กฎจากเหตุการณ์: ตัวส่งได้ URL เต็มเท่าที่บันทึกทุกไบต์ ครบทุกการกระทำ", fired === 1 && JSON.stringify(sent) === JSON.stringify(urls), { fired, sent, f: await fails() });
     const hit: string[] = []; const real = globalThis.fetch;
     globalThis.fetch = (async (u: Any, i: Any) => { const x = String(u?.url ?? u); if (!x.toLowerCase().includes("example")) return real(u, i); hit.push(x); return new Response("ok"); }) as Any;
-    let err = ""; try { await au.runButton({ ...base, actorUserId: who.ed!.id }, toActor(who.ed!.id, { role: "STAFF", unitAccess: [], permissions: ALL }), btn.id, { cardId: c2 }); } catch (e) { err = String(e); } finally { globalThis.fetch = real; }
+    let err = ""; try { await au.runButton({ ...base, actorUserId: who.owner!.id }, toActor(who.owner!.id, { role: "OWNER", unitAccess: [], permissions: {} }), btn.id, { cardId: c2 }); } catch (e) { err = String(e); } finally { globalThis.fetch = real; }
     chk("WM-7.2", "ปุ่มบนการ์ด: ตัวส่งได้ URL เต็มเท่าที่บันทึกทุกไบต์", err === "" && JSON.stringify(hit) === JSON.stringify(urls), { err, hit });
   }
 
