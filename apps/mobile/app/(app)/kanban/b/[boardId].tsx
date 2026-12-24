@@ -2,7 +2,7 @@
 //   params: boardId · ?sys=<systemId> (ไม่มี = หาเอง) · ?col=<ลำดับคอลัมน์ที่เปิดก่อน เริ่ม 0>
 //   เฉพาะ __DEV__: ?demoDrag=1 [&demoOver=<ลำดับคอลัมน์>] = ยกการ์ดใบแรกค้างไว้ (ถ่ายภาพ)
 //   แตะการ์ด: โทรศัพท์ = จอการ์ดเต็มจอ (c/[cardId]) · แท็บเล็ต = แผงขวา บอร์ดหดเหลือคอลัมน์ละหน้าทางซ้าย (แบบ TabTasks.png · ใช้ ui/split ของกลาง)
-//   TODO(K5): ปุ่มค้นหา/กรองบนหัวจอ · TODO(K7): ปุ่ม ⋯ เมนูของบอร์ด — ซ่อนไว้จนกว่าจอปลายทางจะมี (ไม่โชว์ของที่กดไม่ได้)
+//   TODO(K5): ปุ่มค้นหา/กรองบนหัวจอ · TODO(K7): แถวที่เหลือของเมนู ⋯ (BoardMenu.png · ตอนนี้มีแค่เปิดแบบเว็บ) — ใส่เมื่อจอปลายทางมี (ไม่โชว์ของที่กดไม่ได้)
 import { useCallback, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -22,6 +22,7 @@ import { CtaButton, KbLoadError, LIST_PAD, TOAST_BOTTOM } from "@/src/features/k
 import { useBoard } from "@/src/features/kanban/useBoard";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useLateFails } from "@/src/features/kanban/useLate";
+import { MoreBtn, WebMenuSheet } from "@/src/features/kanban/WebMenu";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { useAuth } from "@/src/lib/auth-context";
 import { shadow, useTheme } from "@/src/theme/index";
@@ -57,6 +58,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
   const [moving, setMoving] = useState<string | null>(null); // การ์ดที่เปิดแผ่นย้ายอยู่
   const [addTo, setAddTo] = useState<string | null>(null); // คอลัมน์ที่กำลังเพิ่มการ์ด
   const [openId, setOpenId] = useState<string | null>(null); // การ์ดที่เปิดในแผงขวา (แท็บเล็ต)
+  const [menu, setMenu] = useState(false);
   const card = useCard({ cardId: openId, sys: b.systemId, tenantId });
   /** เห็นทุกคอลัมน์พร้อมกัน (แท็บเล็ตที่ไม่ได้เปิดแผงการ์ด) */
   const roomy = wide && !openId;
@@ -84,7 +86,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
   const columns = data?.columns ?? [];
   const movingAt = canMove && moving ? locate(columns, moving) : null;
   const addCol = !canCreate ? null : columns.find((x) => x.id === addTo) ?? null;
-  const sheetOpen = !!movingAt || !!addCol || !!card.sheet;
+  const sheetOpen = !!movingAt || !!addCol || menu || !!card.sheet;
   // โทรศัพท์ = คอลัมน์ที่เปิดอยู่ · แท็บเล็ต = คอลัมน์แรก แล้วเลือกเปลี่ยนในแผ่น
   const current = columns[roomy ? 0 : Math.min(page, columns.length - 1)];
   const bottomPad = canCreate ? LIST_PAD : 24;
@@ -97,10 +99,10 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
     if (!openId) setPage(Math.max(0, columns.findIndex((x) => x.cards.some((k) => k.id === id)))); // บอร์ดหดเป็นหน้าเดียว = คอลัมน์ของการ์ดนั้น
     setOpenId(id);
   };
-  const back = () => (router.canGoBack() ? router.back() : router.replace("/kanban"));
+  const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban", params: b.systemId ? { sys: b.systemId } : {} }));
   const pane = (
     <>
-      <KbTopBar screen="board" title={sameShop ? (data?.name ?? "") : ""} wide={wide} onBack={back} />
+      <KbTopBar screen="board" title={sameShop ? (data?.name ?? "") : ""} wide={wide} onBack={back} right={sameShop ? <MoreBtn screen="board" onPress={() => setMenu(true)} /> : undefined} />
       {!sameShop ? (
         <Loading testID="kanban.board.leaving" />
       ) : !data ? (
@@ -177,6 +179,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
         onSubmit={b.addCard}
         onLateError={b.fail}
       />
+      <WebMenuSheet screen="board" open={sameShop && menu} title={data?.name ?? t("title")} systemId={b.systemId} onClose={() => setMenu(false)} />
       {openId && sameShop ? <CardSheets ctl={card} /> : null}
     </View>
   );

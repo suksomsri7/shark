@@ -13,7 +13,7 @@ import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
 import { CALL_MS, inProgress, SLOW_CALL_MS, withDeadline } from "./net";
 import { outgoing } from "./richtext";
 import { kbTranslate } from "./strings";
-import { boardOf, cardOf, createCaps, tasksOf, torn, updateBody, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiMyTasks, type KbLabel } from "./wire";
+import { boardOf, cardOf, createCaps, systemsShown, tasksOf, torn, updateBody, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiMyTasks, type KbLabel } from "./wire";
 
 export type { KbLabel };
 
@@ -143,10 +143,10 @@ type ApiOverview = { boards: { id: string; count: number }[]; groups?: { key: st
 const inboxOf = (x: ApiInbox): ApiInbox => ({ id: x.id, title: x.title, note: x.note, source: x.source, createdAt: x.createdAt });
 
 /** คำสั่งของหน้าแรก (ผูกกับ HomeStore) */
-export function homeApi(tenantId: string): HomeApi {
+export function homeApi(tenantId: string, sys: string | null = null): HomeApi {
   const at = (systemId: string): Scope => ({ tenantId, systemId });
   return {
-    systems: () => kanbanSystems(tenantId),
+    systems: async () => systemsShown(await kanbanSystems(tenantId), sys),
     /** op my-tasks (ของตัวเอง) — จัดกลุ่มใหม่ที่จอตามเวลาปัจจุบัน จึงใช้แค่รายการ */
     tasks: async (sys) => {
       const r = await call<ApiMyTasks>("GET", "/my-tasks", { scope: at(sys) });

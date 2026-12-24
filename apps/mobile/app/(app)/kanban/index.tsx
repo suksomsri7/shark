@@ -1,7 +1,8 @@
 // หน้าแรกของบอร์ดงาน (K5b · แบบ Main.png · Inbox.png · Boards.png · Empty.png · TabTasks.png)
 //   แท็บบน: งานของฉัน (ค่าเริ่ม) · งานเข้า N · บอร์ด — ?tab=inbox|boards เปิดแท็บนั้นเลย
+//   ?sys=<systemId> (ไอคอนระบบส่งมา) = เฉพาะบอร์ดงานใบนั้น · ไม่มี = รวมทุกใบของร้าน
 //   แตะงาน: โทรศัพท์ = จอการ์ด (c/[cardId]) · แท็บเล็ต = แผงขวา (ui/split ของกลาง)
-//   TODO(K5c): ปุ่มค้นหา (Search.png) · TODO(K7): เมนู ⋯ ของระบบ (SysMenu.png) · ปุ่มสร้างบอร์ด (NewBoard.png) — ซ่อนไว้จนกว่าจอปลายทางจะมี
+//   TODO(K5c): ปุ่มค้นหา (Search.png) · TODO(K7): แถวที่เหลือของเมนู ⋯ (SysMenu.png · ตอนนี้มีแค่เปิดแบบเว็บ) · ปุ่มสร้างบอร์ด (NewBoard.png) — ซ่อนไว้จนกว่าจอปลายทางจะมี
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -24,6 +25,7 @@ import { CtaButton, KbLoadError, KbTabs, LIST_PAD, TOAST_BOTTOM } from "@/src/fe
 import { useCard } from "@/src/features/kanban/useCard";
 import { useHome } from "@/src/features/kanban/useHome";
 import { useLateFails } from "@/src/features/kanban/useLate";
+import { MoreBtn, WebMenuSheet } from "@/src/features/kanban/WebMenu";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
@@ -32,15 +34,16 @@ type Tab = "tasks" | "inbox" | "boards";
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default function KanbanHomeScreen() {
-  const params = useLocalSearchParams<{ tab?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; sys?: string }>();
   const { activeTenantId } = useAuth();
   const tab = one(params.tab);
+  const sys = one(params.sys) || null;
   if (!activeTenantId) return null; // เปิดแอปมาที่นี่ตรง ๆ: รอรู้ร้านก่อน
-  // ร้านใหม่ = จอใหม่ทั้งชุด (ของร้านเดิมห้ามค้างบนจอ)
-  return <Home key={activeTenantId} tenantId={activeTenantId} first={tab === "inbox" || tab === "boards" ? tab : "tasks"} />;
+  // ร้านใหม่/ระบบใหม่ = จอใหม่ทั้งชุด (ของร้านเดิมห้ามค้างบนจอ)
+  return <Home key={`${activeTenantId}:${sys ?? ""}`} tenantId={activeTenantId} only={sys} first={tab === "inbox" || tab === "boards" ? tab : "tasks"} />;
 }
 
-function Home({ tenantId, first }: { tenantId: string; first: Tab }) {
+function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเดียวที่แสดง · null = ทุกระบบ */ only: string | null; first: Tab }) {
   const { c } = useTheme();
   const t = useKbT();
   const router = useRouter();
@@ -48,9 +51,10 @@ function Home({ tenantId, first }: { tenantId: string; first: Tab }) {
   const [tab, setTab] = useState<Tab>(first);
   const [refreshing, setRefreshing] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [item, setItem] = useState<{ item: InboxItem; place: boolean } | null>(null);
   const [open, setOpen] = useState<{ id: string; sys: string } | null>(null); // การ์ดในแผงขวา (แท็บเล็ต)
-  const ctl = useHome({ tenantId, beside: wide && !!open, counts: tab === "boards" });
+  const ctl = useHome({ tenantId, sys: only, beside: wide && !!open, counts: tab === "boards" });
   const card = useCard({ cardId: wide ? (open?.id ?? null) : null, sys: open?.sys ?? null, tenantId });
   const { data, focus } = ctl;
   useLekaaFabHidden(true);
@@ -90,12 +94,12 @@ function Home({ tenantId, first }: { tenantId: string; first: Tab }) {
   const rows = data[tab];
   const failed = data.errors[tab];
   const cta = tab !== "boards" && data.canAdd && !(failed && !rows); // เปิดไม่สำเร็จ = เหลือปุ่ม "ลองใหม่" ปุ่มเดียว
-  const sheetOpen = adding || !!item || !!card.sheet;
+  const sheetOpen = adding || menu || !!item || !!card.sheet;
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
   const pane = (
     <>
-      <KbTopBar screen="home" title={t("title")} wide={wide} onBack={wide ? undefined : back} />
+      <KbTopBar screen="home" title={t("title")} wide={wide} onBack={wide ? undefined : back} right={<MoreBtn screen="home" onPress={() => setMenu(true)} />} />
       {noSystem ? null : (
         <View style={wide && styles.tabsWide}>
           <KbTabs
@@ -154,7 +158,9 @@ function Home({ tenantId, first }: { tenantId: string; first: Tab }) {
       {tab === "tasks" ? <Text style={[styles.sideT, { color: c.textDim }]}>{t("pickTask")}</Text> : null}
     </View>
   );
-  const sys = open?.sys ?? data.systems?.[0]?.id;
+  // ยังโหลดรายการระบบไม่ได้ = ใช้ตัวที่แตะเข้ามา (ทางถอยไปหน้าเว็บต้องใช้ได้เสมอ)
+  const home = data.systems ? (data.systems[0]?.id ?? null) : only;
+  const sys = open?.sys ?? home;
   return (
     <View style={styles.root}>
       <AiryScreen testID="kanban.home" topBar={wide ? <SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} /> : undefined}>
@@ -162,6 +168,7 @@ function Home({ tenantId, first }: { tenantId: string; first: Tab }) {
       </AiryScreen>
       {/* แผ่นอยู่นอก AiryScreen: ม่านคลุมเต็มจอรวมแถบบนสุดและรางซ้าย */}
       <QuickAddSheet ctl={ctl} open={adding && data.canAdd} start={tab === "inbox" ? null : ctl.place} onClose={() => setAdding(false)} />
+      <WebMenuSheet screen="home" open={menu} title={t("title")} systemId={home} onClose={() => setMenu(false)} />
       <InboxSheet ctl={ctl} open={item} canPlace={!!item && canPlace(item.item)} onClose={() => setItem(null)} />
       {wide && open ? <CardSheets ctl={card} /> : null}
     </View>

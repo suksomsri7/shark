@@ -33,8 +33,8 @@ function barOf(n: HomeNotice, t: KbT): Omit<Bar<HomeUndo>, "id"> {
   }
 }
 
-/** ใช้หนึ่งตัวต่อร้าน (จอผูก key กับร้าน) · `beside` = มีการ์ดเปิดอยู่ข้าง ๆ (แท็บเล็ต) ต้องตามการแก้ของมัน */
-export function useHome({ tenantId, beside, counts }: { tenantId: string; beside: boolean; counts: boolean }) {
+/** ใช้หนึ่งตัวต่อร้าน+ระบบ (จอผูก key กับทั้งคู่) · `sys` null = ทุกระบบบอร์ดงานของร้าน · `beside` = มีการ์ดเปิดอยู่ข้าง ๆ (แท็บเล็ต) ต้องตามการแก้ของมัน */
+export function useHome({ tenantId, sys, beside, counts }: { tenantId: string; sys: string | null; beside: boolean; counts: boolean }) {
   const t = useKbT();
   const { user, tenants } = useAuth();
   const uid = user?.id ?? "";
@@ -50,7 +50,7 @@ export function useHome({ tenantId, beside, counts }: { tenantId: string; beside
   const [store] = useState(
     () =>
       new HomeStore({
-        api: homeApi(tenantId),
+        api: homeApi(tenantId, sys),
         owner: role === "OWNER",
         me: user?.id ?? null,
         newKey,
