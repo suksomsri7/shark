@@ -916,14 +916,21 @@ try {
     const mail = `far.${rand}@qc.invalid`;
     const second = `02${phone(302).slice(2)}`;
     await P.customer.update({ where: { id: memFar }, data: { email: mail, phone2: second } });
-    await P.memberField.updateMany({ where: { tenantId: S.t, key: { in: ["phone", "phone2", "email"] } }, data: { filterable: true } });
+    const secId = (await P.memberSection.findFirst({ where: { tenantId: S.t, systemId: S.sys.MEMBER, key: "plain" } })).id;
+    for (const k of ["phone", "phone2", "email"]) await P.memberField.create({ data: { tenantId: S.t, systemId: S.sys.MEMBER, sectionId: secId, key: k, systemKey: k, label: k, type: "TEXT", isSystem: true, filterable: true } });
     const [far, near, code0] = [phone(2), phone(1), (await P.customer.findUnique({ where: { id: memFar } })).memberCode as string];
     const find = async (q: string): Promise<string[]> => ids(await app(staffA, "GET", `/members/search?q=${encodeURIComponent(q)}&take=20`));
     const parts = [far.slice(0, 8), far.slice(3, 8), far.slice(-5), far.slice(0, 9), `${far.slice(0, 3)}%${far.slice(-4)}`, second.slice(0, 8), second.slice(-4), mail.slice(0, 9), `${mail.slice(0, 5)}%`, "@qc.invalid"];
     const whole = [FAR, code0, far, `+66${far.slice(1)}`, `${far.slice(0, 3)}-${far.slice(3, 6)}-${far.slice(6)}`, far.slice(-4), mail, mail.toUpperCase(), second];
     const own = [near, near.slice(0, 8), near.slice(3, 8), near.slice(-4), near.slice(-6)];
     const hits = async (qs2: string[], id: string) => { const o: string[] = []; await cool(); for (const q of qs2) if ((await find(q)).includes(id)) o.push(q); return o; };
-    const byF = async () => { const o: string[] = []; for (const f of [{ phone: far.slice(3, 8) }, { phone: `=${far}` }, { phone2: second.slice(0, 6) }, { email: mail.slice(0, 5) }]) if ((await list.listMembers({ tenantId: S.t, systemId: S.sys.MEMBER }, { userId: staffA.userId, role: "STAFF", unitAccess: [UA], permissions: { "member.customer.read": true } }, { f, take: 100 })).items.some((i: Any) => i.id === memFar)) o.push(JSON.stringify(f)); return o; };
+    const viewer = { userId: staffA.userId, role: "STAFF", unitAccess: [UA], permissions: { "member.customer.read": true } };
+    const filtered = async (f: Any, id: string): Promise<boolean> => (await list.listMembers({ tenantId: S.t, systemId: S.sys.MEMBER }, viewer, { f, take: 100 })).items.some((i: Any) => i.id === id);
+    const byF = async () => {
+      const o: string[] = [];
+      for (const f of [{ phone: far.slice(3, 8) }, { phone: `=${far}` }, { phone2: second.slice(0, 6) }, { email: mail.slice(0, 5) }]) if (await filtered(f, memFar)) o.push(JSON.stringify(f));
+      return { o, own: await filtered({ phone: near.slice(3, 8) }, memA) };
+    };
     const setAll = (on: boolean) => vis.setSeesAllBranches({ tenantId: S.t, systemId: S.sys.MEMBER, actorUserId: uOwner }, { userId: uOwner, role: "OWNER", unitAccess: [], permissions: {} }, on);
     const off = { far: await hits([...parts, ...whole], memFar), own: await hits(own, memA) };
     await cool();
@@ -933,7 +940,7 @@ try {
     chk("23.5", "สวิตช์เปิด: ค้นด้วยบางส่วนของเบอร์/อีเมลไม่เจอคนสาขาอื่น (ไล่เบอร์เต็มไม่ได้)", on.parts.length === 0, "ไม่เจอ", on.parts);
     chk("23.6", "สวิตช์เปิด: ชื่อ · รหัสสมาชิก · เบอร์/อีเมลเต็ม · 4 ตัวท้าย เจอคนสาขาอื่น", isDeepStrictEqual(on.whole, whole), "ครบ", on.whole);
     chk("23.7", "คนสาขาตัวเอง/เคยมาใช้บริการ ค้นด้วยบางส่วนได้เหมือนเดิมทั้งเปิดและปิด · ปิด = ไม่เจอคนสาขาอื่น", isDeepStrictEqual(off.own, own) && isDeepStrictEqual(on.own, own) && on.visit.length === 1 && off.far.length === 0, "เหมือนเดิม", [off, on.own, on.visit]);
-    chk("23.8", "สวิตช์เปิด: ตัวกรองฟิลด์เบอร์/อีเมล (ร้านเปิดให้กรอง) ไม่เจอคนสาขาอื่น", on.f.length === 0, "ไม่เจอ", on.f);
+    chk("23.8", "สวิตช์เปิด: ตัวกรองฟิลด์เบอร์/อีเมล (ร้านเปิดให้กรอง) ไม่เจอคนสาขาอื่น", on.f.o.length === 0 && on.f.own, "ไม่เจอ/คนตัวเองเจอ", on.f);
 
     const coupon = (await import("@/lib/modules/coupon")) as Any;
     const cs = (await createSystem(S.t, "COUPON", `COUPON ${rand}`)).id as string;
