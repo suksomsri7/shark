@@ -56,8 +56,10 @@ const automationRulesList = defineKanbanOp({
   method: "GET",
   path: "/boards/{id}/automation/rules",
   kind: "read",
+  // ด่านจริงอยู่ใน `listRules` (ผู้ดูแลบอร์ด + สิทธิ์ตั้งกฎ · K3a) — คง action นี้ไว้เพราะชุดอ่านของผู้ช่วย (`ASSISTANT_READ_SCOPES`)
+  //   ไม่มี `kanban.automation.manage`: เปลี่ยนตรงนี้อย่างเดียว = เจ้าของร้านใช้ `kanban_list_rules` ไม่ได้
   action: "kanban.board.read",
-  summary: "List the automation rules of a board with their plain-language sentence, whether they are enabled, and how many times each ran this month.",
+  summary: "List the automation rules of a board with their plain-language sentence, whether they are enabled, and how many times each ran this month. Rules can contain webhook addresses, so this requires the ADMIN role on the board and the automation.manage permission; a key needs both kanban.board.member.manage and kanban.automation.manage.",
   label: "รายการกฎอัตโนมัติ",
   tool: { name: "kanban_list_rules", hint: "Use this to answer 'what automations does this board have' or to find a rule's id before toggling it." },
   test: "K2.12-S3.1",

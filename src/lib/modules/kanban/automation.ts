@@ -620,9 +620,12 @@ export async function deleteRule(ctx: KanbanCtx, actor: KanbanActor, ruleId: str
   await prisma.automationRule.delete({ where: { id: current.id } });
 }
 
-/** รายการกฎของบอร์ด (VIEWER+ อ่านได้ — เห็นว่าอะไรทำงานอยู่เบื้องหลังการ์ดของตัวเอง) */
+/**
+ * รายการกฎของบอร์ด — ผู้ดูแลบอร์ดที่มีสิทธิ์ตั้งกฎเท่านั้น (ด่านเดียวกับหน้า "อัตโนมัติ" บนเว็บ และ `listRuns`)
+ * 🔴 K3a: กฎมีที่อยู่เว็บฮุค (มักมีรหัสลับในลิงก์) ทั้งใน `actions` และ `sentence` — เดิมเปิดให้ผู้ดูบอร์ด ⇒ รั่วทาง REST/เครื่องมือ MCP
+ */
 export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: string): Promise<KanbanRuleDto[]> {
-  await assertBoardRole({ ...ctx, actor }, boardId, "VIEWER");
+  await assertRuleAdmin(ctx, actor, boardId);
   const [rows, names] = await Promise.all([
     prisma.automationRule.findMany({ where: { tenantId: ctx.tenantId, boardId }, orderBy: { createdAt: "asc" } }),
     loadNames(ctx, boardId),
