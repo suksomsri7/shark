@@ -51,6 +51,7 @@ try {
   };
   const owner = await mkUser("owner", "OWNER");
   const staff = await mkUser("staff", "STAFF", { "ai.chat.send": true, "kb.*": true });
+  const manager = await mkUser("manager", "MANAGER");
   const nu = await P.user.create({ data: { email: `${TAG}-new@qc.invalid`, name: "คนใหม่" } });
   users.push(nu.id);
   const nuToken = `hv${Math.random().toString(36).slice(2)}n`;
@@ -138,10 +139,10 @@ try {
   const host = new URL(BASE).hostname;
   const VP = { 390: [390, 844], 1280: [1280, 900] } as const;
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const open = async (w: 390 | 1280, path: string, token = owner.token) => {
+  const open = async (w: 390 | 1280, path: string, token = owner.token, o: { tenant?: string; lang?: "en" } = {}) => {
     const page = await browser.newPage();
     await page.setViewport({ width: VP[w][0], height: VP[w][1], deviceScaleFactor: w === 390 ? 2 : 1, isMobile: w === 390, hasTouch: w === 390 });
-    await page.setCookie({ name: "shark_session", value: token, domain: host, path: "/" }, { name: "shark_tenant", value: tid, domain: host, path: "/" });
+    await page.setCookie({ name: "shark_session", value: token, domain: host, path: "/" }, { name: "shark_tenant", value: o.tenant ?? tid, domain: host, path: "/" }, { name: "LOCALE", value: o.lang ?? "th", domain: host, path: "/" });
     page.errs = [] as string[];
     page.on("pageerror", (e: Error) => page.errs.push(e.message.slice(0, 160)));
     const resp = await page.goto(`${BASE}${path}`, { waitUntil: "networkidle2", timeout: 60_000 }).catch(() => null);
@@ -211,6 +212,7 @@ try {
   // ── หน้า "รออนุมัติ" ──
   if (want("ai-inbox")) {
     for (const w of [390, 1280] as const) { const p = await open(w, "/app/ai-inbox"); const tx = await snap(p, "ai-inbox-empty", w); chk(`ai-inbox-empty-text-${w}`, "จอว่างบอกขั้นถัดไป + ลิงก์เชื่อม AI ภายนอก", /ไม่มีรายการรออนุมัติ/.test(tx) && /เชื่อม AI ภายนอก/.test(tx)); await p.close(); }
+    for (const w of [390, 1280] as const) { const p = await open(w, "/app/ai-inbox", manager.token); const tx = await snap(p, "ai-inbox-empty-manager", w); chk(`ai-inbox-empty-manager-text-${w}`, "จอว่างของผู้จัดการบอกว่าใบจากกุญแจ API ให้เจ้าของกด", /กุญแจ API ของร้าน เจ้าของร้านเป็นคนกดยืนยัน/.test(tx)); await p.close(); }
   }
   const idKb = await tool(key.rawKey, "kb_create_article", { title: "เวลาเปิดร้านช่วงปีใหม่", body: "31 ธ.ค. ปิด 18:00 น.\n1 ม.ค. หยุด 1 วัน\n2 ม.ค. เปิดปกติ 10:00–20:00 น." });
   const idApp = await tool(gOwner, "kb_create_article", { title: "นโยบายคืนสินค้า", body: "คืนได้ภายใน 7 วัน พร้อมใบเสร็จ" });
@@ -231,9 +233,12 @@ try {
       chk(`shell-orb-${w}`, `ปุ่มเลขาบนแถบบน: ${MODE === "off" ? "ไม่อยู่ใน DOM" : "มี"}`, MODE === "off" ? !orb : !!orb);
       if (w === 390) await click(p, 'button[aria-label^="เมนูระบบ"]');
       const nav = await p.evaluate(() => [...document.querySelectorAll('[data-testid="nav-ai-inbox"]')].map((e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()));
-      chk(`shell-badge-${w}`, 'เมนู "รออนุมัติ" มีตัวเลข 3 (คีย์ 2 + แอปของเจ้าของ 1 · ไม่รวมของพนักงาน)', nav.some((x: string) => /รออนุมัติ 3/.test(x)), nav);
+      chk(`shell-badge-${w}`, 'เมนู "รออนุมัติ" มีตัวเลข 3 (คีย์ 2 + แอปของเจ้าของ 1 · ไม่รวมของพนักงาน)', nav.some((x: string) => /รออนุมัติจาก AI 3/.test(x)), nav);
       await p.evaluate(() => { const b = [...document.querySelectorAll('[data-qc="app-drawer"] button')].filter((x) => (x as HTMLElement).offsetParent !== null && /^ตั้งค่า/.test((x as HTMLElement).innerText)); (b[0] as HTMLElement | undefined)?.click(); });
       await sleep(400);
+      await p.evaluate(() => [...document.querySelectorAll('a[href="/app/notifications"]')].find((e) => (e as HTMLElement).offsetParent !== null)?.scrollIntoView({ block: "center" }));
+      const notif = await p.evaluate(() => [...document.querySelectorAll('a[href="/app/notifications"]')].map((e) => (e as HTMLElement).innerText.replace(/\s+/g, " ").trim()));
+      chk(`shell-notif-${w}`, `ตัวเลขแจ้งเตือนทั่วไปที่เมนูศูนย์แจ้งเตือน: ${MODE === "off" ? "มี" : "ไม่มี (อยู่บนปุ่มเลขา)"}`, MODE === "off" ? notif.some((x: string) => /ศูนย์แจ้งเตือน \d+/.test(x)) : !notif.some((x: string) => /\d/.test(x)), notif);
       const tx = await snap(p, "shell-menu", w, { full: false });
       chk(`shell-credit-${w}`, `เมนูเครดิต: ${MODE}`, MODE === "off" ? !/เครดิต AI/.test(tx) : /เครดิต AI/.test(tx));
       if (MODE === "on" && orb && w === 1280) { await p.click('[data-testid="ai-orb"]'); await sleep(2500); const t2 = await snap(p, "shell-ai-panel", w, { full: false }); chk("shell-panel", "แผ่นแชทกลับมา + มีการ์ดข้อเสนอ", /ผู้ช่วยขอยืนยัน/.test(t2)); }
@@ -256,21 +261,93 @@ try {
     for (const w of [390, 1280] as const) { const p = await open(w, "/app/ai-inbox"); await snap(p, "ai-inbox-list", w); await p.close(); }
     const p = await open(390, "/app/ai-inbox");
     const btn = (id: string, b: string) => `[data-id="${id}"] [data-testid="ai-inbox-${b}"]`;
-    await click(p, btn(idDel, "confirm"));
+    // แตะเบิ้ล: กดสองครั้งห่างกัน 0.2 วินาทีต้องยังไม่ทำ (ปุ่มครั้งที่สองกดได้หลัง ~1 วินาที)
+    await p.waitForSelector(btn(idDel, "confirm"));
+    await p.evaluate((s: string) => new Promise<void>((done) => { const b = document.querySelector(s) as HTMLButtonElement; b.click(); setTimeout(() => { b.click(); done(); }, 200); }), btn(idDel, "confirm"));
+    await sleep(400);
     const armed = await p.$eval(btn(idDel, "confirm"), (e: Any) => e.innerText);
     const st1 = (await P.aiProposal.findUnique({ where: { id: idDel } })).status;
     await p.evaluate((s: string) => document.querySelector(s)?.scrollIntoView({ block: "center" }), `[data-id="${idDel}"]`);
     await snap(p, "ai-inbox-danger-armed", 390, { full: false });
     chk("ai-inbox-danger-1", "ใบอันตราย: กดครั้งแรกปุ่มเปลี่ยนเป็นถามซ้ำ ยังไม่ทำ", /กดอีกครั้ง/.test(armed) && st1 === "PENDING", { armed, st1 });
+    await sleep(1300);
     await p.click(btn(idDel, "confirm")); await sleep(3500);
     const it2 = await P.invItem.findUnique({ where: { id: item.id } });
     chk("ai-inbox-danger-2", "กดครั้งที่สอง = ลงมือจริง การ์ดหาย มีข้อความผล", !!it2.archivedAt && !(await p.$(`[data-id="${idDel}"]`)) && !!(await p.$('[data-testid="ai-inbox-msg"]')), it2);
+    // session จริง: เปิดร้านอื่นในอีกแท็บ (คุกกี้ร้านเปลี่ยน) แล้วกดบนหน้าเดิม ⇒ บอกให้สลับร้าน การ์ดยังอยู่ ไม่มีอะไรถูกทำ
+    const t2 = await P.tenant.create({ data: { name: "ร้านที่สอง", slug: `${TAG}-2`, status: "ACTIVE" } });
+    tenants.push(t2.id);
+    await P.membership.create({ data: { userId: owner.id, tenantId: t2.id, role: "OWNER", unitAccess: ["*"], permissions: {}, acceptedAt: new Date() } });
+    await p.setCookie({ name: "shark_tenant", value: t2.id, domain: host, path: "/" });
+    await click(p, btn(idKb, "confirm")); await sleep(2500);
+    const swText = await p.evaluate(() => document.body.innerText);
+    chk("ai-inbox-switch", "สลับร้านอีกแท็บแล้วกดยืนยัน: มีข้อความให้สลับกลับ · ใบคง PENDING", /สลับกลับไปร้านเดิม/.test(swText) && (await P.aiProposal.findUnique({ where: { id: idKb } })).status === "PENDING", swText.slice(0, 300));
+    await p.setCookie({ name: "shark_tenant", value: tid, domain: host, path: "/" });
+    await p.goto(`${BASE}/app/ai-inbox`, { waitUntil: "networkidle2" }); await sleep(900);
     await click(p, btn(idKb, "confirm")); await sleep(3000);
     await click(p, btn(idApp, "reject")); await sleep(2500);
     chk("ai-inbox-click", "กดยืนยันใบทางคีย์ = บทความเกิด · กดตีกลับใบทางแอป = REJECTED", (await P.kbArticle.count({ where: { tenantId: tid, title: "เวลาเปิดร้านช่วงปีใหม่" } })) === 1 && (await P.aiProposal.findUnique({ where: { id: idApp } })).status === "REJECTED");
     await snap(p, "ai-inbox-after", 390);
     await p.close();
   }
+  if (want("ai-cards")) {
+    // ใบบัญชี (ยอด · บัญชีเดบิต/เครดิต · โอน · ผู้ติดต่อ · วงเงิน) + แผนที่มีอยู่แล้วในห้องคีย์ — ร้านบัญชีจริงแยกต่างหาก
+    const F: Any = await imp("./qc-acc-v2-wht-fixture.mts");
+    const fin: Any = await imp("@/lib/modules/account/finance");
+    const exp: Any = await imp("@/lib/modules/account/expense");
+    const shop = await F.setupWhtShop(`QC HIDEVIS ACC ${TAG}`, `${TAG}-acc`);
+    tenants.push(shop.tid); users.push(shop.owner.id);
+    await P.tenant.update({ where: { id: shop.tid }, data: { name: "ร้านดำน้ำสุขใจ" } });
+    // โทนเข้ม = แถบเมนูเข้มของร้าน (เว็บไม่มีโหมดมืดทั้งหน้า) — ตั้งก่อนเปิดหน้าแรก (ค่าแบรนด์ถูกแคช) · แถบสว่างดูที่ ai-inbox-list ◂
+    await P.tenantBranding.upsert({ where: { tenantId: shop.tid }, create: { tenantId: shop.tid, navTone: "DARK" }, update: { navTone: "DARK" } });
+    const tk = `hv${Math.random().toString(36).slice(2)}acc`;
+    const ttl = new Date(Date.now() + 2 * 3600_000);
+    await P.session.create({ data: { userId: shop.owner.id, tokenHash: sha256(tk), userAgent: "qc-visual-hide-ai", idleExpiresAt: ttl, expiresAt: ttl } });
+    const scopes = (await imp("@/lib/api-keys/scopes")).ACCOUNT_SCOPE_KEYS as string[];
+    const kA = await ak.createApiKey({ tenantId: shop.tid }, "Claude ฝ่ายบัญชี", { scopes: [...scopes], systemId: shop.SYS });
+    await P.apiKey.update({ where: { id: kA.id }, data: { mcpEnabledAt: new Date() } });
+    const cash = await fin.createFinanceAccount({ tenantId: shop.tid, systemId: shop.SYS, type: "CASH", name: "เงินสดหน้าร้าน" });
+    const e = await exp.createExpenseDoc({ tenantId: shop.tid, systemId: shop.SYS, docType: "EXPENSE", contactId: shop.vJur.id, issueDate: new Date(), vatMode: "NONE", lines: [{ description: "ค่าจ้างซ่อมเรือ", qty: 1, unitPrice: 1_000_000 }] });
+    await exp.issueExpenseDoc(shop.tid, shop.SYS, e.id);
+    const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+    const led = await P.accountLedger.findMany({ where: { tenantId: shop.tid, systemId: shop.SYS }, select: { id: true, code: true } });
+    const ledOf = (c: string) => (led.find((l: Any) => l.code === c) ?? led[0]).id;
+    await tool(kA.rawKey, "account_set_assistant_limits", { limits: { MANAGER: 5_000_000 } });
+    await tool(kA.rawKey, "account_update_contact", { contactId: shop.cust.id, phone: "0899999999", email: "acc@customer.co.th", creditTermDays: 45 });
+    await tool(kA.rawKey, "account_transfer_funds", { fromId: shop.bank.id, toId: cash.id, amountSatang: 1_500_000, date: today, note: "เงินทอนหน้าร้าน" });
+    await tool(kA.rawKey, "account_post_journal", { date: today, memo: "ปรับปรุงค่าใช้จ่ายค้างจ่าย", lines: [{ accountId: ledOf("6900"), debitSatang: 250_000, creditSatang: 0 }, { accountId: shop.bank.ledgerAccountId ?? ledOf("1010"), debitSatang: 0, creditSatang: 250_000 }] });
+    const payId = await tool(kA.rawKey, "account_record_payment", { documentId: e.id, paidAt: today, amountSatang: 970_000, whtAmountSatang: 30_000, whtRateBp: 300, financeAccountId: shop.bank.id });
+    const conv = (await P.aiProposal.findUnique({ where: { id: payId } })).conversationId;
+    const uH = await P.businessUnit.create({ data: { tenantId: shop.tid, type: "HOTEL", name: "ที่พักริมทะเล", slug: `${TAG}-h`, status: "ACTIVE" } });
+    const rt = await P.hotelRoomType.create({ data: { tenantId: shop.tid, unitId: uH.id, name: "ดีลักซ์", baseRateSatang: 150000 } });
+    const rv = await P.hotelReservation.create({ data: { tenantId: shop.tid, unitId: uH.id, code: "HR-0042", status: "CONFIRMED", guestName: "คุณวิภา", roomTypeId: rt.id, checkInDate: day(1), checkOutDate: day(3), nights: 2, ratePerNightSatang: 150000, totalSatang: 300000 } });
+    const { createPlan }: Any = await imp("@/lib/ai/plans");
+    await createPlan({ tenantId: shop.tid }, { conversationId: conv, title: "เตรียมโปรโมชันปีใหม่", steps: [
+      { kind: "coupon_create", summary: "เพิ่มคูปองเล็กน้อย", payload: { code: "NEWYEAR50", type: "PERCENT", percent: 50, usageLimit: 100 } },
+      { kind: "pos_create_sale", summary: "เปิดบิล", payload: { unitName: "ที่พักริมทะเล", payType: "TRANSFER", lines: [{ name: "ทริปดำน้ำ 1 วัน", qty: 2, unitPriceSatang: 350_000 }, { name: "ค่าเช่าอุปกรณ์", qty: 2, unitPriceSatang: 50_000 }] } },
+      { kind: "cancel_reservation", summary: "จัดการการจอง", payload: { reservationId: rv.id, reason: "ลูกค้าขอเลื่อน" } },
+    ] });
+    for (const w of [390, 1280] as const) {
+      for (const lang of ["th", "en"] as const) {
+        const p = await open(w, "/app/ai-inbox", tk, { tenant: shop.tid, ...(lang === "en" ? { lang } : {}) });
+        const tx = await snap(p, `ai-cards${lang === "en" ? "-en" : ""}`, w);
+        if (lang === "th") chk(`ai-cards-values-${w}`, "ยอดเด่น · ชื่อบัญชี · แผนมีชื่องานจริง + ย้อนกลับไม่ได้ + ค่าจริง", /10,000\.00 บาท/.test(tx) && /เดบิต 6900/.test(tx) && /ยกเลิกการจองห้อง/.test(tx) && /ย้อนกลับไม่ได้/.test(tx) && /HR-0042/.test(tx) && /NEWYEAR50/.test(tx), tx.slice(0, 600));
+        else chk(`ai-cards-en-${w}`, "หัว/ปุ่มเป็นอังกฤษ", /Waiting for approval from AI/.test(tx) && /Confirm/.test(tx) && /Amount/.test(tx));
+        await p.close();
+      }
+      const lp = await open(w, `/app/sys/${shop.SYS}/account/settings/permissions?s=assistant`, tk, { tenant: shop.tid });
+      const lt = await snap(lp, "ai-cards-limits", w);
+      chk(`ai-cards-limits-${w}`, "การ์ดวงเงินยังอยู่ ชื่อตามสวิตช์", MODE === "off" ? /วงเงินของ AI ภายนอก/.test(lt) && !/วงเงินของเลขา/.test(lt) : /วงเงินของเลขา/.test(lt));
+      await lp.close();
+    }
+  }
+  if (want("notif")) for (const w of [390, 1280] as const) {
+    const p = await open(w, "/app/notifications");
+    chk(`notif-link-${w}`, "แถวแจ้งเตือนข้อเสนอมีลิงก์ไปหน้ารออนุมัติ", (await p.$eval('[data-testid="notif-ai-inbox"]', (x: Any) => x.getAttribute("href")).catch(() => null)) === "/app/ai-inbox");
+    await snap(p, "notif", w, { full: false });
+    await p.close();
+  }
+  if (want("landing")) for (const w of [390, 1280] as const) { const p = await open(w, "/"); await snap(p, "landing", w, { full: false }); await p.close(); }
   if (want("redirects")) {
     for (const [n, path, back] of [["credit", "/app/settings/credit", /\/app$/], ["assistant", `${S("MEMBER")}/member/assistant`, new RegExp(`/app/sys/${sys.MEMBER}$`)]] as const) {
       const p = await open(1280, path);
