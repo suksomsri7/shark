@@ -16,7 +16,7 @@
 import type { Prisma, Reward as RewardRow, RewardKind as RewardKindT, RewardRedemption as RedemptionRow } from "@prisma/client";
 import { randomCode, randomToken } from "@/lib/core/hash";
 import { emitOutbox } from "@/lib/core/outbox";
-import { MEMBER_LIMITS, hasMemberPerm, memberLimitError, visibleMemberIds, type MemberActor } from "@/lib/modules/member";
+import { MEMBER_LIMITS, hasMemberPerm, maskContactText, memberLimitError, ownMemberIds, visibleMemberIds, type MemberActor } from "@/lib/modules/member";
 import { burnFifo, getBalance, refundedPointsOf, reverseWithLots } from "@/lib/modules/point";
 import { useStamps, refundStamps, refundedStampsOf, usedStampsOf } from "@/lib/modules/stamp";
 // 🔴 prisma ผ่าน `./service` (ไม่ใช่ `@/lib/core/db` ตรง) — กัน fitness F5 เพิ่มไฟล์ใหม่ที่แตะ prisma ดิบ
@@ -806,6 +806,9 @@ export async function listRedemptionsV2(ctx: RewardCtx, filter: ListRedemptionsF
   ]);
   const rMap = new Map(rewards.map((r) => [r.id, r.name]));
   const cMap = new Map(customers.map((c) => [c.id, c.name ?? ([c.firstName, c.lastName].filter(Boolean).join(" ") || c.memberCode || "ลูกค้า")]));
+  // สมาชิกที่เห็นเพราะสวิตช์ "เห็นทุกสาขา": ชื่ออาจเป็นเบอร์/อีเมล (สมัครด้วยช่องทางเดียว) ⇒ ปิดบัง
+  const own = filter.visibleTo ? await ownMemberIds({ tenantId: ctx.tenantId, systemId: ctx.memberSystemId }, filter.visibleTo, customerIds) : null;
+  if (own) for (const [id, name] of cMap) if (!own.has(id)) cMap.set(id, maskContactText(name));
   const uMap = new Map(units.map((u) => [u.id, u.name]));
   const pMap = new Map(users.map((p) => [p.id, p.name ?? p.email]));
 

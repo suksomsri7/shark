@@ -1029,6 +1029,7 @@ try {
     const { listActivity } = (await import("@/lib/modules/member/activity")) as Any;
     const { memberSummary } = (await import("@/lib/modules/member/insights")) as Any;
     const { staffSummary } = (await import("@/lib/modules/member/staff-app")) as Any;
+    const { suggestLinks } = (await import("@/lib/modules/account/contact-links")) as Any;
     const { MEMBER_OPS } = (await import("@/lib/modules/member/api/registry")) as Any;
     const apiActor = { kind: "user", tenantId: S.t, systemId: S.sys.MEMBER, userId: staffA.userId, keyName: "qc", scopes: [], membership: { role: "STAFF", unitAccess: [UA], permissions: asStaff.permissions }, can: () => true };
     const op = (id: string, memberId: string) => (MEMBER_OPS as Any[]).find((o) => o.id === id).handler({ actor: apiActor, params: { id: memberId }, input: {}, idempotencyKey: null });
@@ -1039,6 +1040,8 @@ try {
       memberSummary: (id) => memberSummary(...who, id),
       staffSummary: (id) => staffSummary(...who, id),
       briefFor: (id) => profile.briefFor(...who, [id]),
+      // ป้าย "น่าจะเป็นคนเดียวกัน" ของหน้าผู้ติดต่อบัญชี (ค้นด้วยเบอร์เต็ม — ป้ายต้องไม่ทวนเบอร์กลับ)
+      suggestLinks: async (id) => (await suggestLinks({ tenantId: S.t, systemId: S.sys.MEMBER }, { phone: (await P.customer.findUnique({ where: { id } })).phone }, asStaff)).member.map((x: Any) => x.label),
       "op members.identities.list": (id) => op("members.identities.list", id),
       "op members.activity": (id) => op("members.activity", id),
     };
@@ -1050,7 +1053,7 @@ try {
       if (l.length) out.push(`${name}: ${l.join(" ")}`);
       const o = leaks(await run(mine.id), mine.v);
       if (["getMember360", "listHistory", "listActivity"].includes(name) && !o.includes("actTel")) ownLost.push(name);
-      if (!leaks(await run(mineBare), { name: phone(441) }).includes("name") && ["getMember360", "memberSummary", "staffSummary", "briefFor"].includes(name)) ownLost.push(`${name}: ชื่อ`);
+      if (!leaks(await run(mineBare), { name: phone(441) }).includes("name") && ["getMember360", "memberSummary", "staffSummary", "briefFor", "suggestLinks"].includes(name)) ownLost.push(`${name}: ชื่อ`);
     }
     chk("24.5", "บริการที่หน้าเว็บ/ผู้ช่วยเรียกตรง (โปรไฟล์ · ไทม์ไลน์ · สรุป · การ์ดย่อ · ช่องทางที่ผูก): สมาชิกสาขา ข ไม่มีค่าเต็ม", out.length === 0, "ไม่มี", out);
     chk("24.6", "บริการเดียวกันของสมาชิกสาขาตัวเองยังได้ค่าเต็มเท่าเดิม", ownLost.length === 0, "ครบ", ownLost);

@@ -20,7 +20,8 @@ import { inOwnBranches, seesAllBranches } from "./visibility";
 import { evaluateSensitiveAccess, logAccessMany, type MemberCtx, type SensitiveDecision, type SensitiveTarget } from "./privacy";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import * as fields from "./fields";
-import { displayOf, maskPhone, phoneVariants, pointsOfMany } from "./profile";
+import { isContactField, maskContactText, maskContactValue, maskPhone } from "./contact-mask";
+import { displayOf, phoneVariants, pointsOfMany } from "./profile";
 import { getTierRules, type RuleCondition } from "./tiers";
 import { memberSourceLabel } from "./member-source-labels";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
@@ -166,8 +167,8 @@ async function visibleWhere(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor
   return scope && (await seesAllBranches(ctx)) ? null : scope;
 }
 
-/** ใน id ที่ให้มา ใครอยู่ในสาขาตน (ไม่ขึ้นกับสวิตช์) · เห็นทั้งร้านอยู่แล้ว = null (ไม่ต้องกรอง) */
-async function ownMemberIds(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor, ids: string[]): Promise<Set<string> | null> {
+/** ใน id ที่ให้มา ใครอยู่ในสาขาตน (ไม่ขึ้นกับสวิตช์) · เห็นทั้งร้านอยู่แล้ว = null (ไม่ต้องกรอง) — คนที่เห็นได้แต่ไม่อยู่ในชุดนี้ ต้องปิดบังช่องทางติดต่อ */
+export async function ownMemberIds(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor, ids: string[]): Promise<Set<string> | null> {
   const scope = actorScopeWhere(actor);
   if (!scope) return null;
   const rows = await prisma.customer.findMany({ where: { id: { in: ids }, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, AND: [scope] }, select: { id: true } });
@@ -185,17 +186,16 @@ export async function visibleMemberIds(ctx: Pick<MemberCtx, "tenantId" | "system
   return new Set(rows.map((r) => r.id));
 }
 
-/** ฟิลด์ที่หน้าจอปิดบังบางส่วน — ถามด้วย "บางส่วน" ซ้ำ ๆ แล้วไล่ค่าเต็มได้ */
-const CONTACT_KEYS: readonly string[] = ["phone", "phone2", "email"];
-
 /**
  * คำค้นที่ใช้กับสมาชิกซึ่งเห็นได้เพราะสวิตช์เท่านั้น: ชื่อ · รหัสสมาชิก · เบอร์/อีเมลเต็ม · 4 ตัวท้ายของเบอร์ (ส่วนที่จอแสดงอยู่แล้ว)
  * 🔴 เบอร์/อีเมลเทียบแบบเท่ากันตรง ๆ — ห้ามใช้ `mode: "insensitive"` (กลายเป็น ILIKE ⇒ `%`/`_` ในคำค้นถามบางส่วนได้อีก)
  */
 function strangerMatch(q: string): Prisma.CustomerWhereInput[] {
   const phones = phoneVariants(q);
+  // ชื่อเป็นเบอร์/อีเมลได้ (สมัครด้วยช่องทางเดียว บริการใช้ช่องทางนั้นเป็นชื่อ) ⇒ คำค้นที่ไม่มีตัวอักษรเทียบเฉพาะรหัสสมาชิก · ชื่อที่เป็นอีเมลไม่เทียบบางส่วน
+  const lettered = /\p{L}/u.test(q);
   return [
-    ...nameMatch(q),
+    ...nameMatch(q).filter((w) => lettered || "memberCode" in w).map((w) => ({ AND: [w, { OR: [{ name: null }, { NOT: { name: { contains: "@" } } }] }] })),
     { phone: { in: phones } },
     { phone2: { in: phones } },
     { email: { in: [q, q.toLowerCase()] } },
@@ -256,9 +256,13 @@ async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersO
     // กรองด้วยฟิลด์อ่อนไหว/เบอร์/อีเมล = ถามค่าของคนที่มองไม่เห็นค่าได้ ⇒ คนนอกสาขาตนไม่อยู่ในผล แม้สวิตช์ "เห็นทุกสาขา" เปิด
     if (own) {
       const layout = await fields.listLayout(fieldCtx);
-      const known = new Set(layout.sections.flatMap((s) => s.fields).map((f) => f.key));
+      const byKey = new Map(layout.sections.flatMap((s) => s.fields).map((f) => [f.key, f]));
       const secret = sensitiveFieldsOf(layout);
-      if (Object.keys(opts.f).some((k) => secret.has(k) || !known.has(k) || CONTACT_KEYS.includes(k))) AND.push(own);
+      const closed = (k: string): boolean => {
+        const f = byKey.get(k);
+        return !f || secret.has(k) || isContactField(f) || f.type === "LONG_TEXT"; // โน้ตยาวมีเบอร์/อีเมลปนได้
+      };
+      if (Object.keys(opts.f).some(closed)) AND.push(own);
     }
   }
 
@@ -324,7 +328,8 @@ async function toRows(ctx: MemberCtx, actor: MemberActor, rows: ListRow[]): Prom
   const listFieldDefs = layout.sections.flatMap((s) => s.fields).filter((f) => f.showInList && !f.isSystem);
   // 🔴 AUDIT H2: คอลัมน์ท้ายตารางที่เป็นฟิลด์อ่อนไหว ต้องผ่านนโยบาย D8 ของ actor คนนี้ก่อนจึงจะมีค่า
   const sensitiveByKey = sensitiveFieldsOf(layout);
-  const judge = sensitiveJudge(ctx, actor, listFieldDefs.some((f) => sensitiveByKey.has(f.key)) ? await ownMemberIds(ctx, actor, ids) : null);
+  const own = await ownMemberIds(ctx, actor, ids);
+  const judge = sensitiveJudge(ctx, actor, own);
   const hiddenPerCustomer = new Map<string, Set<string>>();
   for (const r of rows) {
     const hidden = new Set<string>();
@@ -359,6 +364,7 @@ async function toRows(ctx: MemberCtx, actor: MemberActor, rows: ListRow[]): Prom
   const condByNextId = new Map(condEntries);
 
   return rows.map((r) => {
+    const stranger = own !== null && !own.has(r.id);
     const bag = values[r.id] ?? {};
     const hidden = hiddenPerCustomer.get(r.id) ?? new Set<string>();
     const listFields: Record<string, string> = {};
@@ -367,7 +373,8 @@ async function toRows(ctx: MemberCtx, actor: MemberActor, rows: ListRow[]): Prom
       if (hidden.has(f.key)) continue;
       const v = bag[f.key];
       if (v === undefined || v === null) continue;
-      listFields[f.key] = displayOf(f, v);
+      const display = displayOf(f, v);
+      listFields[f.key] = stranger ? maskContactValue(f, display) : display;
     }
     const t = r.tierDefId ? (tierById.get(r.tierDefId) ?? null) : null;
     const u = r.homeUnitId ? (unitById.get(r.homeUnitId) ?? null) : null;
@@ -387,14 +394,14 @@ async function toRows(ctx: MemberCtx, actor: MemberActor, rows: ListRow[]): Prom
     return {
       id: r.id,
       memberCode: r.memberCode ?? "",
-      name: displayNameOf(r),
+      name: stranger ? maskContactText(displayNameOf(r)) : displayNameOf(r),
       phoneMasked: maskPhone(r.phone),
       tier: t ? { key: t.key, name: t.name, color: t.color } : null,
       spent12mSatang: Number(r.spent12mSatang),
       visits12m: r.visits12m,
       lastActivityAt: r.lastActivityAt,
       points: points[r.id] ?? 0,
-      tags: tagsOf(r),
+      tags: stranger ? tagsOf(r).map(maskContactText) : tagsOf(r),
       homeUnit: u ? { id: u.id, name: u.name } : null,
       listFields,
       upgradeHint,

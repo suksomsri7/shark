@@ -25,6 +25,7 @@ import { systemForUnit, unitsForSystem } from "@/lib/modules/system/service";
 import { prisma } from "./db";
 import { canReadMember, coversUnit, hasMemberPerm, type MemberActor } from "./access";
 import { inOwnBranches, seesAllBranches } from "./visibility";
+import { maskContactText, maskContactValue, maskIdentity, maskPhone } from "./contact-mask";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import * as fields from "./fields";
 import * as sources from "./sources";
@@ -103,8 +104,11 @@ export type Member360Field = {
   type: string;
   /** M1.7 — ฟิลด์อ่อนไหวที่ actor คนนี้ดูไม่ได้: `hidden: true` + `value: null` (ค่าไม่เคยถูกส่งออกไป) */
   hidden: boolean;
+  /** `null` = ว่าง · `hidden` · หรือ `masked` (ห้ามเอา `display` ของฟิลด์แบบนั้นไปเขียนกลับ) */
   value: fields.MemberFieldValueInput;
   display: string;
+  /** native M5a — ช่องทางติดต่อของสมาชิกนอกสาขาตน (เห็นเพราะสวิตช์): `display` = แบบปิดบัง · มีคีย์นี้เฉพาะเมื่อปิดบัง */
+  masked?: true;
 };
 
 export type Member360Section = {
@@ -288,12 +292,7 @@ function parseYmd(value: string): Date {
   return new Date(Date.UTC(y, m - 1, d));
 }
 
-/** เบอร์แบบปิดบัง — เห็นต้น 3 ท้าย 4 พอให้ยืนยันตัวตนที่หน้าร้าน ไม่พอให้เอาไปโทรหา */
-export function maskPhone(phone: string | null | undefined): string {
-  const digits = (phone ?? "").replace(/\D/g, "");
-  if (digits.length < 7) return "xxx-xxx-xxxx";
-  return `${digits.slice(0, 3)}-xxx-${digits.slice(-4)}`;
-}
+export { maskPhone };
 
 /** รูปแบบเบอร์ที่โมดูลอื่นอาจเก็บไว้ (0…, +66…, 66…) — ใช้ตอนนับ "ห้องแชทของคนนี้" */
 export function phoneVariants(phone: string | null | undefined): string[] {
@@ -480,7 +479,7 @@ async function isOwn(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow):
 /**
  * ด่าน **มองเห็น** (§6.1): STAFF/MANAGER ที่ถูกจำกัดสาขา เห็นสมาชิกที่ **สาขาหลัก** อยู่ในสิทธิ์ตน
  * หรือสมาชิกที่ **เคยมาใช้บริการที่สาขาตน** (MemberActivity.unitId) — นอกนั้น = ไม่พบ (ไม่ใช่ 403)
- * เว้นแต่ร้านเปิดสวิตช์ให้เห็นทุกสาขา (`visibility.ts`) · คืน `own: false` = เห็นเพราะสวิตช์ ⇒ ผู้เรียกต้องปิดข้อมูลอ่อนไหว
+ * เว้นแต่ร้านเปิดสวิตช์ให้เห็นทุกสาขา (`visibility.ts`) · คืน `own: false` = เห็นเพราะสวิตช์ ⇒ ผู้เรียกต้องปิดข้อมูลอ่อนไหว + ช่องทางติดต่อ (`contact-mask.ts`)
  */
 async function assertVisible(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow): Promise<{ own: boolean }> {
   const own = await isOwn(ctx, actor, customer);
@@ -501,15 +500,17 @@ export async function loadVisibleMember(
   ctx: MemberCtx,
   actor: MemberActor,
   customerId: string,
-): Promise<{ id: string; partyId: string | null; homeUnitId: string | null; memberCode: string; name: string }> {
+): Promise<{ id: string; partyId: string | null; homeUnitId: string | null; memberCode: string; name: string; own: boolean }> {
   const row = await loadCustomer(ctx, String(customerId ?? ""));
-  await assertVisible(ctx, actor, row);
+  const { own } = await assertVisible(ctx, actor, row);
+  const name = row.name ?? ([row.firstName, row.lastName].filter(Boolean).join(" ") || row.memberCode || "");
   return {
     id: row.id,
     partyId: row.partyId,
     homeUnitId: row.homeUnitId,
     memberCode: row.memberCode ?? "",
-    name: row.name ?? ([row.firstName, row.lastName].filter(Boolean).join(" ") || row.memberCode || ""),
+    name: own ? name : maskContactText(name),
+    own,
   };
 }
 
@@ -580,6 +581,11 @@ async function briefsOf(ctx: MemberCtx, rows: CustomerRow[]): Promise<MemberBrie
 async function briefOf(ctx: MemberCtx, row: CustomerRow): Promise<MemberBrief> {
   const [brief] = await briefsOf(ctx, [row]);
   return brief as MemberBrief;
+}
+
+/** การ์ดของคนที่ซ้ำ: คนที่ผู้สมัครเห็นเพราะสวิตช์ ต้องปิดบังเหมือนทุกทาง · คนที่มองไม่เห็นเลย = พฤติกรรมเดิม (ทางแอปตัดเองที่ op) */
+async function duplicateBrief(ctx: MemberCtx, actor: MemberActor, row: CustomerRow): Promise<MemberBrief> {
+  return (await briefFor(ctx, actor, [row.id]))[0] ?? briefOf(ctx, row);
 }
 
 // ───────────────────────── กิจกรรม · audit · event ─────────────────────────
@@ -738,7 +744,7 @@ export async function createMember(ctx: MemberCtx, actor: MemberActor, input: Cr
         customerId: already.id,
         memberCode: already.memberCode ?? "",
         partyId: already.partyId,
-        duplicate: tx ? undefined : await briefOf(ctx, already),
+        duplicate: tx ? undefined : await duplicateBrief(ctx, actor, already),
       };
     }
   }
@@ -750,7 +756,7 @@ export async function createMember(ctx: MemberCtx, actor: MemberActor, input: Cr
       customerId: existing.id,
       memberCode: existing.memberCode ?? "",
       partyId: existing.partyId,
-      duplicate: tx ? undefined : await briefOf(ctx, existing),
+      duplicate: tx ? undefined : await duplicateBrief(ctx, actor, existing),
     };
   }
 
@@ -1185,6 +1191,7 @@ async function connectionsOf(ctx: MemberCtx, customer: CustomerRow): Promise<Mem
  * โปรไฟล์ 360° ของสมาชิก 1 คน (§5.2 · §6.3)
  * ส่วน/ฟิลด์อ่อนไหวที่ actor ดูไม่ได้ → `visible: false` + `fields: []` (ค่าไม่ถูกใส่ลง DTO เลย)
  * ส่วนที่ดูได้และนโยบายสั่งให้บันทึก → เขียน `MemberAccessLog` + ยิง `member.sensitive.viewed`
+ * สมาชิกที่เห็นเพราะสวิตช์ "เห็นทุกสาขา" เท่านั้น → ช่องทางติดต่อทุกช่องเป็นแบบปิดบัง (`contact-mask.ts`)
  */
 export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: string): Promise<Member360> {
   const customer = await loadCustomer(ctx, id);
@@ -1233,6 +1240,9 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
     progressToNext = null;
   }
 
+  /** ข้อความที่คนพิมพ์เอง (ชื่อ · แท็ก) — สมัครด้วยเบอร์อย่างเดียว ชื่อ = เบอร์ */
+  const typed = (v: string): string => (own ? v : maskContactText(v));
+  const typedOrNull = (v: string | null): string | null => (v === null ? null : typed(v));
   const bag = values[customer.id] ?? {};
   // ตีกลับรอบ 2 ข้อ 2 — resolve ชื่อของทุกฟิลด์ LOOKUP ในเลย์เอาต์นี้ครั้งเดียว (ไม่ query ต่อฟิลด์ตอนวนลูป)
   const lookupNames = await resolveLookupNames(
@@ -1291,7 +1301,9 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
         }
       }
       const value = bag[f.key] ?? null;
-      list.push({ id: f.id, key: f.key, label: f.label, type: f.type, hidden: false, value, display: displayOf(f, value, lookupNames) });
+      const display = displayOf(f, value, lookupNames);
+      const shown = own ? display : maskContactValue(f, display);
+      list.push({ id: f.id, key: f.key, label: f.label, type: f.type, hidden: false, ...(shown === display ? { value, display } : { value: null, display: shown, masked: true as const }) });
     }
     sections.push({ ...base, visible: true, fields: list });
   }
@@ -1316,17 +1328,17 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
     profile: {
       id: customer.id,
       memberCode: customer.memberCode ?? "",
-      name: customer.name ?? [customer.firstName, customer.lastName].filter(Boolean).join(" "),
-      firstName: customer.firstName,
-      lastName: customer.lastName,
-      nickname: customer.nickname,
-      phone: customer.phone,
+      name: typed(customer.name ?? [customer.firstName, customer.lastName].filter(Boolean).join(" ")),
+      firstName: typedOrNull(customer.firstName),
+      lastName: typedOrNull(customer.lastName),
+      nickname: typedOrNull(customer.nickname),
+      phone: own ? customer.phone : null,
       phoneMasked: maskPhone(customer.phone),
-      email: customer.email,
+      email: own ? customer.email : null,
       birthDate: customer.birthDate,
       gender: customer.gender,
       status: customer.status,
-      tags: tagsOf(customer),
+      tags: tagsOf(customer).map(typed),
       ownerUserId: customer.ownerUserId,
       ownerName: owner?.name ?? owner?.email ?? null,
       owner: owner ? { name: owner.name ?? owner.email ?? "" } : null,
@@ -1356,8 +1368,7 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
       id: i.id,
       channel: i.channel,
       channelLabel: getChannel(i.channel)?.label ?? i.channel,
-      externalId: i.externalId,
-      displayName: i.displayName,
+      ...(own ? { externalId: i.externalId, displayName: i.displayName } : maskIdentity({ externalId: i.externalId, displayName: i.displayName })),
       verified: i.verified,
       linkedBy: i.linkedBy,
       linkedAt: i.linkedAt,
@@ -1421,15 +1432,17 @@ export async function briefFor(ctx: MemberCtx, actor: MemberActor, customerIds: 
     where: { id: { in: ids }, tenantId: ctx.tenantId, memberSystemId: ctx.systemId },
   });
   const visible: CustomerRow[] = [];
+  const strangers = new Set<string>();
   for (const row of rows) {
     try {
-      await (opts.ownBranches ? assertEditable : assertVisible)(ctx, actor, row);
+      if (opts.ownBranches) await assertEditable(ctx, actor, row);
+      else if (!(await assertVisible(ctx, actor, row)).own) strangers.add(row.id);
       visible.push(row);
     } catch {
       // มองไม่เห็น = ไม่อยู่ในผลลัพธ์ (เงียบ — ไม่บอกว่ามีคนนี้อยู่จริง §6.4)
     }
   }
-  return briefsOf(ctx, visible);
+  return (await briefsOf(ctx, visible)).map((b) => (strangers.has(b.id) ? { ...b, name: maskContactText(b.name) } : b));
 }
 
 // ───────────────────────── ตัวตนหลายช่องทาง (D18) ─────────────────────────

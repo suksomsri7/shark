@@ -11,9 +11,10 @@ import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { listActivity } from "../../activity";
 import * as importer from "../../import";
 import { linkIdentityToMember } from "../../identities";
-import { exportMembers, listMembers, type ListMembersOptions, type MemberSort } from "../../list";
+import { exportMembers, listMembers, ownMemberIds, type ListMembersOptions, type MemberSort } from "../../list";
 import { channelsWithStatus } from "../../channels-status";
 import * as profile from "../../profile";
+import { maskIdentity } from "../../contact-mask";
 import { memberActorOf, memberCtxOf } from "../actor";
 import { recordedUnitOf, seesMember } from "../app-loyalty";
 import { identityRow, jsonSafe } from "../serialize";
@@ -243,7 +244,8 @@ const membersIdentitiesList = defineMemberOp({
     const [brief] = await profile.briefFor(memberCtxOf(actor), memberActorOf(actor), [id]);
     if (!brief) throw new ApiError(404, "not_found", "ไม่พบสมาชิกคนนี้ในระบบสมาชิกที่เปิดอยู่", "Member not found.");
     const rows = await profile.listIdentities(memberCtxOf(actor), id);
-    return { items: rows.map(identityRow), total: rows.length };
+    const own = await ownMemberIds(memberCtxOf(actor), memberActorOf(actor), [id]);
+    return { items: rows.map((r) => identityRow(own && !own.has(id) ? maskIdentity(r) : r)), total: rows.length };
   },
 });
 

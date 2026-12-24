@@ -16,7 +16,9 @@ import { getUnitSystems } from "@/lib/modules/system";
 import * as voucher from "@/lib/modules/voucher";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { coversUnit, isUnitScoped } from "../access";
+import { maskContactText } from "../contact-mask";
 import { MemberNotFoundError } from "../errors";
+import { ownMemberIds } from "../list";
 import { loadVisibleMember } from "../profile";
 import { clearStaffPinAttempts, takeStaffPinAttempt } from "../staff-app";
 import { actionUnits } from "../units";
@@ -298,11 +300,13 @@ export const redemptionsForApp: Filter = (data, { actor }) => {
 /** ค้นจากรหัส: ใบของสมาชิกที่มองไม่เห็น = null เท่ากับรหัสที่ไม่มีจริง */
 export const lookupForApp: Filter = async (data, { actor }) => {
   const d = data as { redemption: unknown; reward: unknown; member: Row; fulfilledBy?: unknown } | null;
-  if (!d || !(await seesMember(actor, text(d.member.customerId)))) return null;
+  const id = text(d?.member.customerId);
+  if (!d || !(await seesMember(actor, id))) return null;
+  const own = await ownMemberIds(memberCtxOf(actor), memberActorOf(actor), [id]);
   return {
     redemption: pick(d.redemption, ["id", "status", "expiresAt", "createdAt", "pointsCost", "stampsCost"]),
     reward: pick(d.reward, ["id", "name", "kind"]),
-    member: pick(d.member, ["customerId", "name", "memberCode", "tierName"]),
+    member: { ...pick(d.member, ["customerId", "name", "memberCode", "tierName"]), ...(own && !own.has(id) ? { name: maskContactText(text(d.member.name)) } : {}) },
     ...(d.fulfilledBy ? { fulfilledBy: { name: staffName((d.fulfilledBy as Row).name) } } : {}),
   };
 };
