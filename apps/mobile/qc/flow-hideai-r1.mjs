@@ -47,7 +47,7 @@ const tap = async (page, id) => {
 };
 const body = (log, path) => log.reqs.filter((q) => q.method === "PUT" && q.path.endsWith(path)).map((q) => JSON.parse(q.body ?? "null"));
 try {
-  for (const on of PRE ? [true] : [false, true]) {
+  for (const on of process.env.ONLY === "F4" ? [] : PRE ? [true] : [false, true]) {
     const tag = on ? "เปิด" : "ปิด";
     {
       const { page, log } = await open("/secretary/staff/m3", on);
@@ -67,23 +67,31 @@ try {
     }
   }
   if (!PRE) {
-    {
+    if (process.env.ONLY !== "F4") {
       const { page, log } = await open("/secretary/settings/account", false);
       await tap(page, "acct-lang-seg-en");
       const b = body(log, "/secretary/secretary");
       chk("F3", "ปิด: เปลี่ยนภาษาเป็นอังกฤษ คงภาษาอื่น", JSON.stringify(b[0]?.languages) === '["en","th","zh"]', JSON.stringify(b));
       await page.close();
     }
-    {
+    for (let round = 1; round <= Number(process.env.F4_ROUNDS ?? 1); round++) {
       const { page, log } = await open("/secretary/inbox", false);
+      let done = false;
       const box = await page.evaluate(() => { const s = document.querySelector('[data-testid="sec-top-strip"]'); if (s) s.scrollLeft = 9999; const f = (i) => { const r = document.querySelector(`[data-testid="${i}"]`)?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + r.height / 2] : null; }; return { a: f("sec-top-sys-s-pos"), b: f("sec-top-sys-s-crm") }; });
       if (box.a && box.b) {
+        await wait(1200); // แถบเลื่อนแล้ววาดใหม่ (ขอบจาง) — กดก่อนนิ่ง = ท่ากดค้างถูกยกเลิก
+        await page.mouse.move(box.a[0] - 3, box.a[1]);
         await page.mouse.move(...box.a);
+        await wait(200);
         await page.mouse.down();
-        await wait(700);
+        // กดค้างจนแถบ "เสร็จ" ขึ้นจริง (เครื่องช้า = ตัวจับเวลากดค้างช้าตาม)
+        for (let i = 0; i < 30 && !done; i++) {
+          await wait(200);
+          done = await page.evaluate(() => [...document.querySelectorAll("*")].some((x) => x.children.length === 0 && x.textContent.trim() === "เสร็จ"));
+        }
         await page.mouse.move(box.a[0] + 10, box.a[1], { steps: 3 });
         await page.mouse.move(box.b[0] + 6, box.b[1], { steps: 10 });
-        await wait(400);
+        await wait(800);
         await page.mouse.up();
         await wait(400);
         await page.evaluate(() => { const e = [...document.querySelectorAll("*")].filter((x) => x.children.length === 0 && x.textContent.trim() === "เสร็จ").pop(); (e?.closest('[role="button"],[tabindex="0"]') ?? e)?.click(); });
@@ -91,10 +99,10 @@ try {
       }
       const b = body(log, "/systems/order");
       // ลำดับเดิม pos,team,crm,chat,calendar,acc,home · ลาก POS ไปหลัง CRM ⇒ เฉพาะ POS/CRM สลับช่องกัน
-      chk("F4", "ปิด: ลาก POS ไปหลัง CRM — ทีม/แชท/ปฏิทิน/home อยู่ช่องเดิม", JSON.stringify(b[0]?.keys) === JSON.stringify(["s-crm", "team", "s-pos", "s-chat", "calendar", "s-acc", "home"]), JSON.stringify({ b, box }));
+      chk(`F4.${round}`, "ปิด: ลาก POS ไปหลัง CRM — ทีม/แชท/ปฏิทิน/home อยู่ช่องเดิม", JSON.stringify(b[0]?.keys) === JSON.stringify(["s-crm", "team", "s-pos", "s-chat", "calendar", "s-acc", "home"]), JSON.stringify({ b, box, editing: done }));
       await page.close();
     }
-    {
+    if (process.env.ONLY !== "F4") {
       const { page, log } = await open("/secretary/inbox", false);
       const n = () => log.reqs.filter((q) => q.path === "/api/mobile/me").length;
       const back = (min) => page.evaluate((m) => { const o = window.__now ?? (window.__now = Date.now.bind(Date)); Date.now = () => o() + m * 60000; for (const v of ["hidden", "visible"]) { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => v }); Object.defineProperty(document, "hidden", { configurable: true, get: () => v === "hidden" }); document.dispatchEvent(new Event("visibilitychange")); } }, min).then(() => wait(500));
@@ -102,7 +110,7 @@ try {
       chk("F5", "กลับเข้าแอป: 1 นาที = ไม่ยิง · 6 = ยิง · 7 = ไม่ยิง · 12 = ยิง", b1 === a && c === a + 1 && d === c && e === d + 1, JSON.stringify([a, b1, c, d, e]));
       await page.close();
     }
-    {
+    if (process.env.ONLY !== "F4") {
       // เซิร์ฟเวอร์เปลี่ยนสวิตช์ ปิด → เปิด ระหว่างแอปอยู่เบื้องหลัง ⇒ เมนูกลับเป็นแบบเปิดโดยไม่ออกจากระบบ
       const eps = ep(false);
       const r = await openPage(browser, { base: BASE, route: "/secretary/inbox", fx: { endpoints: eps, noAuth: [] } });

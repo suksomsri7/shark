@@ -1,5 +1,6 @@
 {
- "total": 338,
+ "ownAi": false,
+ "total": 360,
  "hiddenHits": [],
  "all": [
   {
@@ -409,73 +410,7 @@
   },
   {
    "route": "/secretary/calendar",
-   "id": "cal-row-account:due:fx-acc:2026-12-24",
-   "nav": [
-    "/secretary/calendar",
-    "/secretary/calendar",
-    "/?open=%2Fapp%2Fsys%2Ffx-acc%2Faccount%2Fdocuments&t=1798077139462"
-   ],
-   "now": "/",
-   "hiddenHit": []
-  },
-  {
-   "route": "/secretary/calendar",
-   "id": "cal-row-booking:fx-b1",
-   "nav": [
-    "/secretary/calendar",
-    "/secretary/calendar",
-    "/?open=%2Fapp%2Fu%2Fsiam%2Fbooking%2Fday%3Fdate%3D2026-12-24&t=1798077143349"
-   ],
-   "now": "/",
-   "hiddenHit": []
-  },
-  {
-   "route": "/secretary/calendar",
-   "id": "cal-row-booking:fx-b2",
-   "nav": [
-    "/secretary/calendar",
-    "/secretary/calendar",
-    "/?open=%2Fapp%2Fu%2Fsiam%2Fbooking%2Fday%3Fdate%3D2026-12-24&t=1798077147356"
-   ],
-   "now": "/",
-   "hiddenHit": []
-  },
-  {
-   "route": "/secretary/calendar",
-   "id": "cal-row-reminder:fx-call-ek",
-   "nav": [
-    "/secretary/calendar",
-    "/secretary/calendar",
-    "/secretary/calendar?day=2026-12-24",
-    "/secretary/calendar?day=2026-12-24"
-   ],
-   "now": "/secretary/calendar",
-   "hiddenHit": []
-  },
-  {
-   "route": "/secretary/calendar",
-   "id": "cal-row-reminder:fx-call-ek-check",
-   "nav": [
-    "/secretary/calendar",
-    "/secretary/calendar"
-   ],
-   "now": "/secretary/calendar",
-   "hiddenHit": []
-  },
-  {
-   "route": "/secretary/calendar",
-   "id": "cal-row-kanban:fx-c1",
-   "nav": [
-    "/secretary/calendar",
-    "/secretary/calendar",
-    "/?open=%2Fapp%2Fsys%2Ffx-kb%2Fkanban%2Fb%2Ffx-board%3Fcard%3Dfx-c1&t=1798077159614"
-   ],
-   "now": "/",
-   "hiddenHit": []
-  },
-  {
-   "route": "/secretary/calendar",
-   "id": "cal-row-kanban:fx-c1-check",
+   "id": "cal-error-retry",
    "nav": [
     "/secretary/calendar",
     "/secretary/calendar"
@@ -2000,7 +1935,7 @@
    "nav": [
     "/secretary/settings/customers",
     "/secretary/settings/customers",
-    "/?open=%2Fapp%2F&t=1798077809440"
+    "/?open=%2Fapp%2F&t=1798087753830"
    ],
    "now": "/",
    "hiddenHit": []
@@ -2011,7 +1946,7 @@
    "nav": [
     "/secretary/settings/customers",
     "/secretary/settings/customers",
-    "/?open=%2Fapp%2F&t=1798077813307"
+    "/?open=%2Fapp%2F&t=1798087757843"
    ],
    "now": "/",
    "hiddenHit": []
@@ -3142,6 +3077,290 @@
     "/secretary/staff/m1"
    ],
    "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "drawer-member",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "drawer-crm",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-back",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3",
+    "/",
+    "/"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-role-CHAT_ONLY",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-role-STAFF",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-role-MANAGER",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-unit-all",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-chat-NONE",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-chat-VIEW",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-chat-REPLY",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-booking-OFF",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-booking-VIEW",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-booking-USE",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-account-OFF",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-account-VIEW",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-account-USE",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-crm-OFF",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-crm-VIEW",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-crm-USE",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-kanban-OFF",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-kanban-VIEW",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-kanban-USE",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-pos-OFF",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-pos-VIEW",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-level-pos-USE",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-save",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-suspend",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m3",
+   "id": "perm-remove",
+   "nav": [
+    "/secretary/staff/m3",
+    "/secretary/staff/m3"
+   ],
+   "now": "/secretary/staff/m3",
    "hiddenHit": []
   },
   {
