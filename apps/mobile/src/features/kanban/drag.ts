@@ -10,6 +10,8 @@ import { makeMutable, type SharedValue } from "react-native-reanimated";
 
 export const PAGE_PAD = 20;
 export const CARD_GAP = 10;
+/** ชิปคอลัมน์สูง 39 ตามแบบ + เผื่อแตะบน/ล่างข้างละเท่านี้ = เป้าแตะ 45 (โทรศัพท์) */
+export const TAB_HIT = 3;
 /** แท็บเล็ต (kb.css .kcol): กว้าง 262 · ขอบใน 10 · ห่างกัน 12 */
 export const COL_W = 262;
 export const COL_PAD = 10;

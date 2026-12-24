@@ -5,7 +5,7 @@
 import { useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { AiryScreen, LoadError, Loading, PrimaryButton } from "@/src/components/airy";
+import { AiryScreen, Loading } from "@/src/components/airy";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
@@ -13,11 +13,12 @@ import { BoardCanvas } from "@/src/features/kanban/BoardCanvas";
 import { locate } from "@/src/features/kanban/model";
 import { AddCardSheet, MoveSheet, UndoBar } from "@/src/features/kanban/sheets";
 import { useKbT } from "@/src/features/kanban/strings";
-import { KbTopBar, SoonBtn } from "@/src/features/kanban/TopBar";
+import { KbTopBar } from "@/src/features/kanban/TopBar";
+import { CtaButton, KbLoadError, LIST_PAD, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/kanban/ui";
 import { useBoard } from "@/src/features/kanban/useBoard";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { shadow, useTheme } from "@/src/theme/index";
-import { CTA_BOTTOM, LIST_BOTTOM, size } from "@/src/theme/tokens";
+import { CTA_BOTTOM } from "@/src/theme/tokens";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 const num = (v: string | string[] | undefined) => {
@@ -57,65 +58,68 @@ function Board({ boardId, sys, col, demoOver }: { boardId: string; sys: string |
   const movingAt = moving ? locate(columns, moving) : null;
   const addCol = columns.find((x) => x.id === addTo) ?? null;
   const current = columns[Math.min(page, columns.length - 1)];
-  const bottomPad = canEdit ? LIST_BOTTOM : 24;
+  const bottomPad = canEdit ? LIST_PAD : 24;
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/kanban"));
   return (
-    <AiryScreen testID="kanban.board" topBar={wide ? <SecTopBar zone="systems" activePath={b.systemId ? `/app/sys/${b.systemId}` : null} showPlus={false} /> : undefined}>
-      <KbTopBar
-        screen="board"
-        title={data?.name ?? ""}
-        wide={wide}
-        onBack={back}
-        right={
-          dragging && !wide ? undefined : (
-            <>
-              {wide ? <SoonBtn testID="kanban.board.search" icon="search" label={t("search")} /> : null}
-              <SoonBtn testID="kanban.board.filter" icon="filter" label={t("filter")} />
-              <SoonBtn testID="kanban.board.menu" icon="more-horizontal" label={t("menu")} />
-            </>
-          )
-        }
-      />
-      {!data ? (
-        <View style={styles.state}>{b.error ? <LoadError testID="kanban.board.load-error" message={b.error} onRetry={() => void load()} /> : <Loading testID="kanban.board.loading" />}</View>
-      ) : columns.length === 0 ? (
-        <View testID="kanban.board.empty" style={[styles.state, styles.empty]}>
-          <Text style={[styles.emptyT, { color: c.text }]}>{t("noColumns")}</Text>
-          <Text style={[styles.emptyS, { color: c.textDim }]}>{t("noColumnsSub")}</Text>
-        </View>
-      ) : (
-        <BoardCanvas
-          key={wide ? "wide" : "phone"}
-          data={data}
+    <View style={styles.root}>
+      <AiryScreen testID="kanban.board" topBar={wide ? <SecTopBar zone="systems" activePath={b.systemId ? `/app/sys/${b.systemId}` : null} showPlus={false} /> : undefined}>
+        <KbTopBar
+          screen="board"
+          title={data?.name ?? ""}
           wide={wide}
-          canEdit={canEdit}
-          bottomPad={bottomPad}
-          labelColors={b.labelColors}
-          people={b.people}
-          refreshing={b.refreshing}
-          onRefresh={b.refresh}
-          initialPage={page}
-          onPage={setPage}
-          onDragging={setDragging}
-          onHold={setMoving}
-          onDrop={move} // op: cards.move
-          setBusy={b.setBusy}
-          demoOver={demoOver}
+          onBack={back}
+          right={
+            dragging && !wide ? undefined : (
+              <>
+                {wide ? <PlainIconBtn testID="kanban.board.search" icon="search" label={t("search")} /> : null}
+                <PlainIconBtn testID="kanban.board.filter" icon="filter-lines" label={t("filter")} />
+                <PlainIconBtn testID="kanban.board.menu" icon="more-horizontal" label={t("menu")} />
+              </>
+            )
+          }
         />
-      )}
+        {!data ? (
+          <View style={styles.state}>{b.error ? <KbLoadError testID="kanban.board.load-error" fail={b.error} onRetry={() => void load()} /> : <Loading testID="kanban.board.loading" />}</View>
+        ) : columns.length === 0 ? (
+          <View testID="kanban.board.empty" style={[styles.state, styles.empty]}>
+            <Text style={[styles.emptyT, { color: c.text }]}>{t("noColumns")}</Text>
+            <Text style={[styles.emptyS, { color: c.textDim }]}>{t("noColumnsSub")}</Text>
+          </View>
+        ) : (
+          <BoardCanvas
+            key={wide ? "wide" : "phone"}
+            data={data}
+            wide={wide}
+            canEdit={canEdit}
+            bottomPad={bottomPad}
+            labelColors={b.labelColors}
+            people={b.people}
+            refreshing={b.refreshing}
+            onRefresh={b.refresh}
+            initialPage={page}
+            onPage={setPage}
+            onDragging={setDragging}
+            onHold={setMoving}
+            onDrop={move} // op: cards.move
+            setBusy={b.setBusy}
+            demoOver={demoOver}
+          />
+        )}
 
-      {dragging ? (
-        <View pointerEvents="none" testID="kanban.board.drag-hint" style={[styles.hint, wide && styles.hintWide, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
-          <Text style={[styles.hintT, { color: c.textDim }]}>{t(wide ? "dragHintWide" : "dragHint")}</Text>
-        </View>
-      ) : canEdit && current ? (
-        <View style={[styles.cta, wide && styles.ctaWide]}>
-          <PrimaryButton testID="kanban.board.add" label={`+  ${t("addCard")}`} onPress={() => setAddTo(current.id)} />
-        </View>
-      ) : null}
-      {dragging ? null : <UndoBar bar={b.bar} onUndo={b.undo} onClose={b.closeBar} wide={wide} bottom={canEdit && !wide ? CTA_BOTTOM + size.btnH + 12 : CTA_BOTTOM} />}
+        {dragging ? (
+          <View pointerEvents="none" testID="kanban.board.drag-hint" style={[styles.hint, wide ? styles.hintWide : styles.hintPhone, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+            <Text style={[styles.hintT, { color: c.textDim }]}>{t(wide ? "dragHintWide" : "dragHint")}</Text>
+          </View>
+        ) : canEdit && current ? (
+          <View style={[styles.cta, wide ? styles.ctaWide : styles.ctaPhone]}>
+            <CtaButton testID="kanban.board.add" icon="plus" label={t("addCard")} onPress={() => setAddTo(current.id)} />
+          </View>
+        ) : null}
+        {dragging ? null : <UndoBar bar={b.bar} onUndo={b.undo} onClose={b.closeBar} wide={wide} bottom={canEdit && !wide ? TOAST_BOTTOM : CTA_BOTTOM} />}
+      </AiryScreen>
 
+      {/* แผ่นอยู่นอก AiryScreen: ม่านคลุมเต็มจอรวมแถบบนสุดและรางซ้าย */}
       <MoveSheet
         open={!!movingAt}
         title={movingAt?.card.title ?? ""}
@@ -128,18 +132,22 @@ function Board({ boardId, sys, col, demoOver }: { boardId: string; sys: string |
         }}
       />
       <AddCardSheet open={!!addCol} columnName={addCol?.name ?? ""} onClose={() => setAddTo(null)} onSubmit={(title, key) => (addCol ? b.addCard(addCol.id, title, key) : Promise.resolve())} />
-    </AiryScreen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   state: { flex: 1, paddingHorizontal: 20 },
   empty: { alignItems: "center", justifyContent: "center", gap: 6, paddingBottom: 120 },
   emptyT: { fontSize: 22, lineHeight: 30, fontWeight: "700", textAlign: "center" },
   emptyS: { fontSize: 16, lineHeight: 23, textAlign: "center" },
-  cta: { position: "absolute", left: 20, right: 20, bottom: CTA_BOTTOM },
-  ctaWide: { left: undefined, right: 24, width: 200 },
-  hint: { position: "absolute", left: 20, right: 20, bottom: 30, borderRadius: 18, paddingVertical: 14, paddingHorizontal: 16 },
-  hintWide: { left: undefined, right: 24, width: 300 },
+  // ห้ามล้าง left ด้วย undefined ทับ (react-native-web ไม่ล้างให้ ⇒ ปุ่มไปอยู่ซ้าย)
+  cta: { position: "absolute", bottom: CTA_BOTTOM },
+  ctaPhone: { left: 20, right: 20 },
+  ctaWide: { right: 24, width: 200 },
+  hint: { position: "absolute", bottom: 30, borderRadius: 18, paddingVertical: 14, paddingHorizontal: 16 },
+  hintPhone: { left: 20, right: 20 },
+  hintWide: { right: 24, width: 300 },
   hintT: { fontSize: 15, lineHeight: 21, textAlign: "center" },
 });

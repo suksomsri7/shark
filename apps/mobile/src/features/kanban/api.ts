@@ -46,6 +46,13 @@ export function kbErrorText(e: unknown): string {
   return own || kbTranslate(lang, "failed");
 }
 
+/** เปิดจอไม่สำเร็จ — `offline` = ต่อเซิร์ฟเวอร์ไม่ได้ (ไม่มีคำตอบกลับมาเลย) */
+export type KbLoadFail = { text: string; offline: boolean };
+export function kbLoadFail(e: unknown): KbLoadFail {
+  const down = e instanceof ApiError && e.status >= 500; // เซิร์ฟเวอร์ล้ม: ข้อความกลาง ๆ ไม่ใช้ข้อความระบบ
+  return { text: down ? kbTranslate(getLang(), "loadFailed") : kbErrorText(e), offline: !(e instanceof ApiError) };
+}
+
 const id = encodeURIComponent;
 
 // ───────── ชนิดของคำตอบ (src/lib/modules/kanban/api/serialize.ts — เฉพาะช่องที่จอใช้) ─────────

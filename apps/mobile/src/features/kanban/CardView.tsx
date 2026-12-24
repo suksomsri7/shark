@@ -12,7 +12,8 @@ import { initialOf, type KbCard } from "./model";
 export const CARD_RADIUS = 18;
 const SOFT_SHADOW = Platform.OS !== "android";
 
-export const hasMeta = (k: KbCard) => !!(k.dueAt || k.completedAt || k.assigneeUserId || k.labels.length);
+/** มีชิป/ป้าย = มีแถวล่าง · ไม่มี = วงชื่อคนไปอยู่ท้ายบรรทัดชื่อการ์ด (ไม่เหลือแถวว่างโล่ง) */
+export const hasMeta = (k: KbCard) => !!(k.dueAt || k.completedAt || k.labels.length);
 
 type Props = {
   card: KbCard;
@@ -28,12 +29,21 @@ export const CardView = memo(function CardView({ card, now, labelColors, person,
   const lang = useLang();
   const due = dueChip(card.dueAt, card.completedAt, now, lang);
   const late = lateColors(c);
+  const meta = hasMeta(card);
+  const avatar = card.assigneeUserId ? (
+    <View style={[styles.av, { backgroundColor: c.chip.bg }]}>
+      <Text style={[styles.avT, { color: c.text }]}>{person ? initialOf(person) : ""}</Text>
+    </View>
+  ) : null;
   return (
     <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.glass.border }, lifted ? shadow(c.topPanel.lift) : SOFT_SHADOW ? shadow(c.topPanel.btnShadow) : null]}>
-      <Text style={[styles.title, { color: card.completedAt ? c.textDim : c.text }, card.completedAt ? styles.strike : null]} numberOfLines={2}>
-        {card.title}
-      </Text>
-      {hasMeta(card) ? (
+      <View style={styles.head}>
+        <Text style={[styles.title, { color: card.completedAt ? c.textDim : c.text }, card.completedAt ? styles.strike : null]} numberOfLines={2}>
+          {card.title}
+        </Text>
+        {meta ? null : avatar}
+      </View>
+      {meta ? (
         <View style={styles.meta}>
           {due ? (
             <View style={[styles.chip, due.tone === "late" ? { backgroundColor: late.bg } : due.tone === "done" ? { borderWidth: 1, borderColor: c.divider } : { backgroundColor: c.chip.bg }]}>
@@ -51,11 +61,7 @@ export const CardView = memo(function CardView({ card, now, labelColors, person,
             </View>
           ))}
           <View style={styles.sp} />
-          {card.assigneeUserId ? (
-            <View style={[styles.av, { backgroundColor: c.chip.bg }]}>
-              <Text style={[styles.avT, { color: c.text }]}>{person ? initialOf(person) : ""}</Text>
-            </View>
-          ) : null}
+          {avatar}
         </View>
       ) : null}
     </View>
@@ -63,12 +69,14 @@ export const CardView = memo(function CardView({ card, now, labelColors, person,
 });
 
 const styles = StyleSheet.create({
-  card: { borderRadius: CARD_RADIUS, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 14, paddingHorizontal: 16 },
-  title: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
+  card: { borderRadius: CARD_RADIUS, borderWidth: SOFT_SHADOW ? 0 : StyleSheet.hairlineWidth, paddingVertical: 14, paddingHorizontal: 16 },
+  head: { flexDirection: "row", alignItems: "center", gap: 10 },
+  // paddingTop + marginTop ติดลบ = ขนาดเท่าเดิม แต่วรรณยุกต์ชั้นบน ("นี้" "น้ำ") ไม่ถูกขอบกล่องข้อความตัด
+  title: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: "600", paddingTop: 4, marginTop: -4 },
   strike: { textDecorationLine: "line-through", fontWeight: "500" },
   meta: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10, minHeight: 30 },
   chip: { flexDirection: "row", alignItems: "center", gap: 5, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
-  chipT: { fontSize: 13, lineHeight: 18, fontWeight: "600" },
+  chipT: { fontSize: 13, lineHeight: 18, fontWeight: "600", paddingTop: 3, marginTop: -3 },
   label: { borderWidth: 1, flexShrink: 1, minWidth: 0 },
   labelT: { flexShrink: 1 },
   dot: { width: 8, height: 8, borderRadius: 4 },

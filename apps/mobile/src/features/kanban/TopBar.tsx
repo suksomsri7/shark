@@ -1,43 +1,39 @@
-// หัวจอของบอร์ดงาน = TopBar กลาง + ชื่อชิดซ้าย (แบบ .top .tt) · ปุ่มที่ยังไม่เปิดใช้ใน K4 แสดงจางและแตะไม่ได้
+// หัวจอของบอร์ดงาน (แบบ .top .tt): ไอคอนเปล่าไม่มีพื้น · ชื่อชิดซ้าย · ปุ่มที่ยังไม่เปิดใช้ใน K4 แตะไม่ได้
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import { IconBtn, TopBar, type IconName } from "@/src/components/airy";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { useKbT } from "./strings";
+import { PlainIconBtn } from "./ui";
+
+/** ขอบบนที่ AiryScreen เว้นอย่างน้อย (Screen.tsx MIN_TOP) */
+const SCREEN_MIN_TOP = 47;
+/** โทรศัพท์: แถบบนเริ่มที่ 54 ตามแบบ (.ph padding-top) */
+const PHONE_TOP = 54;
+/** แท็บเล็ต: แถบสถานะสูง 24 — ของกลางเว้น 47 เท่าโทรศัพท์ เนื้อหาจึงต่ำไป ดึงขึ้นเท่าส่วนที่เกิน */
+const TABLET_TOP = 24;
 
 export function KbTopBar({ title, wide, onBack, screen, right }: { title: string; wide: boolean; onBack: () => void; screen: string; right?: ReactNode }) {
   const { c } = useTheme();
   const t = useKbT();
+  const insets = useSafeAreaInsets();
+  const given = Math.max(insets.top, SCREEN_MIN_TOP);
+  const marginTop = wide ? Math.max(insets.top, TABLET_TOP) - given : Math.max(0, PHONE_TOP - given);
   return (
-    <View style={[styles.wrap, wide && styles.wide]}>
-      <TopBar
-        left={<IconBtn testID={`kanban.${screen}.back`} icon="chevron-left" label={t("back")} onPress={onBack} />}
-        center={
-          <Text accessibilityRole="header" style={[styles.t, wide && styles.tWide, { color: c.text }]} numberOfLines={1}>
-            {title}
-          </Text>
-        }
-        right={right}
-      />
-    </View>
-  );
-}
-
-/** ปุ่มที่มีในแบบแต่ยังไม่ทำงานใน K4 (ค้นหา · กรอง · ⋯) — ไม่เรียก op */
-export function SoonBtn({ icon, label, testID }: { icon: IconName; label: string; testID: string }) {
-  const t = useKbT();
-  return (
-    <View pointerEvents="none" style={styles.off} accessibilityState={{ disabled: true }} accessibilityHint={t("soon")}>
-      <IconBtn testID={testID} icon={icon} label={label} />
+    <View style={[styles.bar, wide && styles.wide, { marginTop }]}>
+      <PlainIconBtn testID={`kanban.${screen}.back`} icon="chevron-left" label={t("back")} onPress={onBack} />
+      <Text accessibilityRole="header" style={[styles.t, wide && styles.tWide, { color: c.text }]} numberOfLines={1}>
+        {title}
+      </Text>
+      {right}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { paddingHorizontal: 12 },
-  wide: { height: 64, justifyContent: "center", paddingRight: 20 },
-  t: { alignSelf: "stretch", fontSize: 19, lineHeight: 26, fontWeight: "700" },
-  tWide: { fontSize: 22, lineHeight: 30 },
-  off: { opacity: 0.35 },
+  bar: { height: 52, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12 },
+  wide: { height: 64, paddingTop: 8, paddingRight: 20 },
+  t: { flex: 1, paddingLeft: 4, fontSize: 19, lineHeight: 27, fontWeight: "700" },
+  tWide: { fontSize: 22, lineHeight: 31 },
 });

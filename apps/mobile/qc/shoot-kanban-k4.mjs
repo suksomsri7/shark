@@ -1,6 +1,6 @@
 // ถ่ายภาพจอบอร์ดงาน native (K4) บน Expo web — แบบเดียวกับ shoot-cal.mjs · mock คำขอ shark.in.th ทั้งหมดในเบราว์เซอร์
 // ใช้ (จากรากรีโป):
-//   bash scripts/iso.sh env ISO_MEM=8G QC_PREPARE=1 node apps/mobile/qc/shoot-kanban-k4.mjs            (export --dev + ถ่ายทุกภาพ)
+//   ISO_MEM=8G bash scripts/iso.sh env QC_PREPARE=1 node apps/mobile/qc/shoot-kanban-k4.mjs            (export --dev + ถ่ายทุกภาพ)
 //   bash scripts/iso.sh env QC_PREPARE=1 QC_SKIP_EXPORT=1 SHOTS=board-th-light node apps/mobile/qc/shoot-kanban-k4.mjs
 // ตัวแปร: QC_COPY (ปริยาย /root/qc-shark-mobile-k4) · QC_OUT (ปริยาย <repo>/.qc-shots/native-kanban/k4) · QC_PORT (4741) · SHOTS (คั่น ,)
 import puppeteer from "/root/dive3d/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js";
@@ -69,7 +69,7 @@ const SYSTEMS = { items: [{ key: "s-kb1", kind: "system", code: "KANBAN", href: 
 const ME = { user: { id: "u1", email: "qc@example.com", name: "ธนา", phone: "0800000000" }, memberships: [{ tenantId: "t1", name: "SHARK DIVE", role: "OWNER", logoUrl: null, businessType: null, branding: null }] };
 
 // ───────── จอที่ถ่าย ─────────
-// steps: {wait} {tap} {hold:[testID,ms]} {sleep}
+// steps: {wait} {tap} {hold:[testID,ms]} {sleep} {end:testID = เลื่อนรายการลงสุดด้วยล้อเมาส์}
 const P = { w: 390, h: 844 }, T = { w: 1180, h: 820 };
 const B1 = "/kanban/b/b1?sys=kb1&col=1";
 const SHOTS = [
@@ -84,6 +84,10 @@ const SHOTS = [
   { name: "empty-th-light", route: "/kanban/b/b3?sys=kb1&col=1", steps: [{ wait: "kanban.board.column.1" }, { sleep: 800 }] },
   { name: "error-th-light", route: "/kanban/b/b4?sys=kb1&col=1", steps: [{ wait: "kanban.board.load-error" }] },
   { name: "viewer-th-light", route: "/kanban/b/b5?sys=kb1&col=1", steps: [{ wait: "kanban.board.card.r1" }] },
+  { name: "board-end-th-light", route: "/kanban/b/b1?sys=kb1&col=3", steps: [{ wait: "kanban.board.card.x1" }, { sleep: 800 }, { end: "kanban.board.column.3" }] },
+  { name: "tab-end-th-light", route: "/kanban/b/b2?sys=kb1", tab: true, steps: [{ wait: "kanban.board.card.x1" }, { sleep: 800 }, { end: "kanban.board.column.3" }] },
+  { name: "tab-move-th-light", route: "/kanban/b/b2?sys=kb1", tab: true, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { hold: ["kanban.board.card.r1", 450] }, { wait: "kanban.move.sheet" }, { sleep: 600 }] },
+  { name: "tab-undo-th-light", route: "/kanban/b/b2?sys=kb1", tab: true, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { hold: ["kanban.board.card.r1", 450] }, { tap: "kanban.move.column.2" }, { wait: "kanban.board.undo" }, { sleep: 400 }] },
   { name: "tab-board-th-light", route: "/kanban/b/b2?sys=kb1", tab: true, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }] },
   { name: "tab-board-th-dark", route: "/kanban/b/b2?sys=kb1", tab: true, dark: true, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }] },
   { name: "tab-drag-th-light", route: "/kanban/b/b2?sys=kb1&demoDrag=1&demoOver=2", tab: true, steps: [{ wait: "kanban.board.lifted" }, { sleep: 1500 }] },
@@ -154,7 +158,7 @@ try {
     const unmocked = [], reqs = [], consoleErr = [];
     // ข้อมูลบอร์ดต่อเพจ (ย้ายแล้วจำไว้)
     const live = {};
-    const boardOf = (id) => (live[id] ??= BOARDS[id]?.());
+    const boardOf = (id) => (live[id] ??= structuredClone(BOARDS[id]?.()));
     page.on("request", (req) => {
       const u = new URL(req.url());
       if (u.host !== "shark.in.th") return void req.continue();
@@ -235,6 +239,12 @@ try {
           await page.mouse.up();
           await sleep(500);
         }
+        if (st.end) {
+          const b = await (await page.waitForSelector(`[data-testid="${st.end}"]`, { timeout: 20000 })).boundingBox();
+          await page.mouse.move(b.x + b.width / 2, b.y + b.height / 3);
+          for (let i = 0; i < 12; i++) { await page.mouse.wheel({ deltaY: 400 }); await sleep(60); }
+          await sleep(400);
+        }
         if (st.sleep) await sleep(st.sleep);
       } catch (e) { errors.push("step " + JSON.stringify(st) + " " + String(e.message).slice(0, 100)); }
     }
@@ -253,3 +263,13 @@ try {
   rmSync(UDD, { recursive: true, force: true });
 }
 writeFileSync(join(OUT, "summary.json"), JSON.stringify({ generatedAt: new Date().toISOString(), now: NOW, results }, null, 1));
+
+// ───────── แผ่นเทียบคู่: ซ้าย = แบบ · ขวา = จอจริง ─────────
+const MOCK = join(REPO_MOBILE, "../../ledger/native-plan/kanban-mockups/png");
+const PAIRS = [["board", "Board", "board-th-light"], ["drag", "BoardDrag", "drag-th-light"], ["move", "MoveSheet", "move-th-light"], ["dark", "BoardDark", "board-th-dark"], ["tab", "TabBoard", "tab-board-th-light"], ["boards", "Boards", "boards-th-light"]];
+for (const [name, mock, shot] of PAIRS) {
+  if (ONLY && !ONLY.has(shot)) continue;
+  const a = join(MOCK, `${mock}.png`), b = join(OUT, `${shot}.png`);
+  if (!existsSync(a) || !existsSync(b)) continue;
+  execSync(`convert \\( "${a}" -resize 200% -background gray50 -gravity east -splice 8x0 \\) "${b}" +append "${join(OUT, `pair-${name}.png`)}"`);
+}

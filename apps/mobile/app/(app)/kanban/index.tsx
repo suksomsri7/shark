@@ -3,13 +3,14 @@
 import { useCallback, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
-import { AiryScreen, Icon, LoadError, Loading } from "@/src/components/airy";
+import { AiryScreen, Icon, Loading } from "@/src/components/airy";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
-import { kanbanApi, kanbanSystems, kbErrorText, type ApiBoard } from "@/src/features/kanban/api";
+import { kanbanApi, kanbanSystems, kbLoadFail, type ApiBoard, type KbLoadFail } from "@/src/features/kanban/api";
 import { useKbT } from "@/src/features/kanban/strings";
-import { KbTopBar, SoonBtn } from "@/src/features/kanban/TopBar";
+import { KbTopBar } from "@/src/features/kanban/TopBar";
+import { KbLoadError, PlainIconBtn } from "@/src/features/kanban/ui";
 import { useAuth } from "@/src/lib/auth-context";
 import { shadow, useTheme } from "@/src/theme/index";
 
@@ -23,7 +24,7 @@ export default function KanbanBoardsScreen() {
   const router = useRouter();
   const { activeTenantId } = useAuth();
   const [state, setState] = useState<{ systems: { id: string; label: string }[]; rows: Row[] } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<KbLoadFail | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const seq = useRef(0);
 
@@ -36,7 +37,7 @@ export default function KanbanBoardsScreen() {
       setState({ systems, rows });
       setError(null);
     } catch (e) {
-      if (my === seq.current) setError(kbErrorText(e));
+      if (my === seq.current) setError(kbLoadFail(e));
     }
   }, []);
   useFocusEffect(
@@ -68,13 +69,13 @@ export default function KanbanBoardsScreen() {
         onBack={back}
         right={
           <>
-            <SoonBtn testID="kanban.boards.search" icon="search" label={t("search")} />
-            <SoonBtn testID="kanban.boards.menu" icon="more-horizontal" label={t("menu")} />
+            <PlainIconBtn testID="kanban.boards.search" icon="search" label={t("search")} />
+            <PlainIconBtn testID="kanban.boards.menu" icon="more-horizontal" label={t("menu")} />
           </>
         }
       />
       <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}>
-        {error ? <LoadError testID="kanban.boards.load-error" message={error} onRetry={() => void load()} /> : null}
+        {error ? <KbLoadError testID="kanban.boards.load-error" fail={error} onRetry={() => void load()} /> : null}
         {!state && !error ? <Loading testID="kanban.boards.loading" /> : null}
         {state && !error && sections.length === 0 ? (
           <View testID="kanban.boards.empty" style={styles.empty}>

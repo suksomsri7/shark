@@ -8,7 +8,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { CARD_RADIUS, CardView, hasMeta } from "./CardView";
-import { CARD_GAP, COL_BOTTOM, COL_HEAD, COL_PAD, COL_TOP, COL_W, MOVE_MS, PAGE_PAD, type ColGeo, type DragUi } from "./drag";
+import { CARD_GAP, COL_BOTTOM, COL_HEAD, COL_PAD, COL_TOP, COL_W, MOVE_MS, PAGE_PAD, TAB_HIT, type ColGeo, type DragUi } from "./drag";
 import type { KbCard, KbColumn } from "./model";
 import { useKbT } from "./strings";
 
@@ -42,14 +42,17 @@ export type ColumnProps = {
 };
 
 /** ความสูงคาดไว้ก่อนวัดจริง (การ์ดยังซ่อนอยู่จนวัดเสร็จ) */
-const guessH = (k: KbCard, cw: number) => 28 + (k.title.length * 8.6 > cw - 32 ? 44 : 22) + (hasMeta(k) ? 40 : 0);
+const guessH = (k: KbCard, cw: number) => {
+  const side = !hasMeta(k) && k.assigneeUserId ? 40 : 0; // วงชื่อคนอยู่ท้ายบรรทัดชื่อ
+  return 28 + Math.max(side ? 30 : 0, k.title.length * 8.6 > cw - 32 - side ? 44 : 22) + (hasMeta(k) ? 40 : 0);
+};
 
 export const BoardColumn = memo(function BoardColumn(p: ColumnProps) {
   const { column, index, epoch, wide, w, h, heights, ui, dragH, isOver, mounted } = p;
   const { c } = useTheme();
   const t = useKbT();
   const cw = wide ? COL_W - COL_PAD * 2 : w - PAGE_PAD * 2;
-  const first = wide ? CARD_GAP : 14; // แบบ: การ์ดใบแรกห่างหัวคอลัมน์ 10 · ห่างแถบคอลัมน์ 14
+  const first = wide ? CARD_GAP : 14 - TAB_HIT; // แบบ: การ์ดใบแรกห่างหัวคอลัมน์ 10 · ห่างแถบคอลัมน์ 14 (หักส่วนเผื่อแตะใต้ชิป)
   const [limit, setLimit] = useState(PAGE_SIZE);
   const total = column.cards.length;
   const shown = useMemo(() => (mounted ? column.cards.slice(0, limit) : []), [mounted, column.cards, limit]);
@@ -133,7 +136,7 @@ export const BoardColumn = memo(function BoardColumn(p: ColumnProps) {
     <Animated.ScrollView
       ref={ref}
       testID={`kanban.board.column.${index}`}
-      style={styles.fill}
+      style={wide ? styles.wideList : styles.fill}
       onScroll={onScroll}
       scrollEventThrottle={16}
       scrollEnabled={!dragH}
@@ -277,12 +280,14 @@ const CardSlot = memo(function CardSlot({ card, index, home, ready, col, epoch, 
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  empty: { fontSize: 15, lineHeight: 22, textAlign: "center", paddingTop: 28, paddingHorizontal: 20 },
+  empty: { fontSize: 16, lineHeight: 23, textAlign: "center", paddingTop: 28, paddingHorizontal: 20 },
   slot: { position: "absolute", top: 0 },
   unmeasured: { opacity: 0 },
   dropSlot: { position: "absolute", top: 0, borderWidth: 2, borderStyle: "dashed", borderRadius: CARD_RADIUS, alignItems: "center", justifyContent: "center" },
   dropT: { fontSize: 15, fontWeight: "600" },
-  wideCol: { width: COL_W, marginRight: 12, marginTop: COL_TOP, marginBottom: COL_BOTTOM, overflow: "hidden" },
+  wideCol: { width: COL_W, marginRight: 12, marginTop: COL_TOP, marginBottom: COL_BOTTOM, overflow: "hidden", borderRadius: 20 },
+  // การ์ดหยุดก่อนถึงขอบล่างคอลัมน์ ⇒ คอลัมน์ยาวเกินจอยังเห็นขอบมนครบ
+  wideList: { flex: 1, marginBottom: COL_PAD },
   bg: { position: "absolute", left: 0, right: 0, top: 0, borderRadius: 20 },
   head: { height: COL_HEAD, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingTop: 10 },
   headT: { fontSize: 15, lineHeight: 21, fontWeight: "700", flexShrink: 1 },

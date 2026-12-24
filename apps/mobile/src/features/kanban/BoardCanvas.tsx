@@ -5,14 +5,15 @@
 //   JS thread : 3 จังหวะเท่านั้น — ยก (วาดการ์ดลอย) · เปลี่ยนคอลัมน์ (แถบชื่อ/ช่องวาง) · วาง (เปลี่ยนข้อมูล + cards.move)
 // วางแล้วไม่กระตุก: การ์ดลอยยังบังอยู่จนใบจริงวาดในที่ใหม่ (2 เฟรม) แล้วสลับกันในเฟรมเดียวด้วย overlayOn
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { scrollTo, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useFrameCallback, useSharedValue, withTiming } from "react-native-reanimated";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
-import { Chip } from "@/src/components/airy";
+import { Text } from "@/src/components/ui/text";
+import { useTheme } from "@/src/theme/index";
 import { BoardColumn } from "./BoardColumn";
 import { CardView } from "./CardView";
-import { cardX, COL_PAD, COL_STRIDE, COL_W, CARD_GAP, HOLD_MS, hitCard, listH, listTop, MOVE_MS, PAGE_PAD, slotAt, TAP_SLOP, useDragUi, type DragUi } from "./drag";
+import { cardX, COL_PAD, COL_STRIDE, COL_W, CARD_GAP, HOLD_MS, hitCard, listH, listTop, MOVE_MS, PAGE_PAD, slotAt, TAB_HIT, TAP_SLOP, useDragUi, type DragUi } from "./drag";
 import type { KbCard } from "./model";
 import type { BoardData } from "./useBoard";
 
@@ -25,6 +26,8 @@ const DWELL_REST_MS = 520;
 /** ความเร็วเลื่อนอัตโนมัติสูงสุด (dp ต่อ ms) */
 const SPEED = 0.95;
 const DROP_MS = 170;
+/** ชิปที่เปิดอยู่ห่างขอบแถบอย่างน้อยเท่านี้ (เห็นว่ามีคอลัมน์ข้าง ๆ) */
+const TAB_PEEK = 48;
 
 type Drag = { card: KbCard; h: number; src: number; idx: number; over: number };
 
@@ -474,26 +477,55 @@ function LiftedCard({ ui, card, w, h, wide, now, labelColors, person }: { ui: Dr
   );
 }
 
-/** แถบชื่อคอลัมน์พร้อมจำนวน — แตะเพื่อข้ามไปคอลัมน์นั้น · เลื่อนตามคอลัมน์ที่เปิดอยู่ */
+/** แถบชื่อคอลัมน์พร้อมจำนวน (.cols) — แตะเพื่อข้ามไปคอลัมน์นั้น · เลื่อนเฉพาะเมื่อชิปที่เปิดอยู่ยังเห็นไม่เต็ม */
 function ColumnTabs({ names, ids, page, onPick }: { names: string[]; ids: string[]; page: number; onPick: (i: number) => void }) {
+  const { c } = useTheme();
   const ref = useRef<ScrollView>(null);
-  const xs = useRef<Record<number, number>>({});
-  useEffect(() => {
-    ref.current?.scrollTo({ x: Math.max(0, (xs.current[page] ?? 0) - 96), animated: true });
-  }, [page]);
+  const at = useRef<Record<number, { x: number; w: number }>>({});
+  const view = useRef({ x: 0, w: 0 });
+  const reveal = useCallback((i: number, animated: boolean) => {
+    const b = at.current[i];
+    const { x, w } = view.current;
+    if (!b || !w) return;
+    const to = b.x - TAB_PEEK < x ? b.x - TAB_PEEK : b.x + b.w + TAB_PEEK > x + w ? b.x + b.w + TAB_PEEK - w : x;
+    if (to !== x) ref.current?.scrollTo({ x: Math.max(0, to), animated });
+  }, []);
+  useEffect(() => reveal(page, true), [page, reveal]);
   return (
     <View>
-      <ScrollView ref={ref} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+      <ScrollView
+        ref={ref}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.tabs}
+        scrollEventThrottle={32}
+        onScroll={(e) => {
+          view.current.x = e.nativeEvent.contentOffset.x;
+        }}
+        onLayout={(e) => {
+          view.current.w = e.nativeEvent.layout.width;
+          reveal(page, false);
+        }}
+      >
         {names.map((label, i) => (
-          <View
+          // ไม่เรียก op — เลื่อนหน้าอย่างเดียว
+          <Pressable
             key={ids[i]}
+            testID={`kanban.board.tab.${i}`}
+            onPress={() => onPick(i)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: i === page }}
+            style={styles.tabHit}
             onLayout={(e) => {
-              xs.current[i] = e.nativeEvent.layout.x;
+              const { x, width } = e.nativeEvent.layout;
+              at.current[i] = { x, w: width };
+              if (i === page) reveal(i, false);
             }}
           >
-            {/* ไม่เรียก op — เลื่อนหน้าอย่างเดียว */}
-            <Chip testID={`kanban.board.tab.${i}`} label={label} active={i === page} onPress={() => onPick(i)} />
-          </View>
+            <View style={[styles.tab, { backgroundColor: i === page ? c.accent : c.chip.bg }]}>
+              <Text style={[styles.tabT, { color: i === page ? c.onAccent : c.chip.fg }]}>{label}</Text>
+            </View>
+          </Pressable>
         ))}
       </ScrollView>
     </View>
@@ -502,7 +534,10 @@ function ColumnTabs({ names, ids, page, onPick }: { names: string[]; ids: string
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  tabs: { paddingHorizontal: PAGE_PAD, paddingTop: 14, gap: 8 },
+  tabs: { paddingHorizontal: PAGE_PAD, paddingTop: 14 - TAB_HIT, gap: 8 },
+  tabHit: { paddingVertical: TAB_HIT },
+  tab: { borderRadius: 14, paddingVertical: 9, paddingHorizontal: 14 },
+  tabT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
   wideRow: { paddingLeft: PAGE_PAD, paddingRight: PAGE_PAD - 12 },
   lifted: { position: "absolute", left: 0, top: 0 },
 });

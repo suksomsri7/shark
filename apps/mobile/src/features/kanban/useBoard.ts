@@ -4,7 +4,7 @@
 //   คำสั่งย้ายส่งทีละตัวตามลำดับ (`queue`) เพราะตัวถัดไปอ้างเพื่อนบ้านที่ตัวก่อนหน้าเพิ่งย้าย
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/src/api/client";
-import { kanbanApi, kanbanSystems, kbErrorText, newKey } from "./api";
+import { kanbanApi, kanbanSystems, kbErrorText, kbLoadFail, newKey, type KbLoadFail } from "./api";
 import { applyMove, indexOfOrigin, locate, reuseCards, type BoardRole, type KbColumn, type Origin } from "./model";
 import { useKbT } from "./strings";
 
@@ -18,7 +18,7 @@ const nameCache = new Map<string, string>();
 export function useBoard(boardId: string, sysParam: string | null) {
   const t = useKbT();
   const [data, setData] = useState<BoardData | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<KbLoadFail | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [labelColors, setLabelColors] = useState<Record<string, string>>({});
   const [people, setPeople] = useState<Record<string, string>>(() => Object.fromEntries(nameCache));
@@ -120,9 +120,8 @@ export function useBoard(boardId: string, sysParam: string | null) {
       }
     } catch (e) {
       if (!alive.current || my !== seq.current) return;
-      const text = kbErrorText(e);
-      if (dataRef.current) show({ text, bad: true });
-      else setError(text);
+      if (dataRef.current) show({ text: kbErrorText(e), bad: true });
+      else setError(kbLoadFail(e));
     }
   }, [open, boardId, put, whenIdle, show]);
 
