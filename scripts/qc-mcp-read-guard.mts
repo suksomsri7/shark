@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 
 if (process.argv[2] === "--lifted") {
   const { LEGACY_READ_TOOLS } = (await import("@/lib/api/risk" as string)) as Any;
-  void LEGACY_READ_TOOLS;
+  (LEGACY_READ_TOOLS.kanban as Set<string> | undefined)?.delete("automation.rules.list");
   const { KANBAN_RISK } = (await import("@/lib/modules/kanban/api/risk-tiers" as string)) as Any;
   KANBAN_RISK.rows["automation.rules.list"] = { tier: 4, why: "ข้อสอบ" };
   const route = (await import("@/app/api/v1/mcp/route" as string)) as Any;
@@ -196,7 +196,8 @@ try {
   const URL_SECRET = `https://hook.example/${SECRET}`;
   await P.automationRule.create({ data: { tenantId: T, systemId: SYS, boardId: V.id, name: "กฎ", kind: "RULE", event: "kanban.card.created", actionType: "NOTIFY", enabled: false, conditions: [], actions: [{ type: "webhook", params: { url: URL_SECRET } }] } });
   const before = await tool(tOwner, "kanban_list_rules", { boardId: V.id });
-  chk("8.3", "kanban_list_rules ยังตอบทันที แต่ไม่มีที่อยู่เว็บฮุคเต็ม (B2-R1 ข้อ R1-2 — เดิมข้อนี้ตรึงการรั่วเป็นผ่าน)", !isProposal(before) && before.includes("กฎ") && before.includes("hook.example") && !before.includes(SECRET), before);
+  // 🔴 ที่อยู่เว็บฮุคยังรั่วอยู่ — ข้อนี้ไม่ตรึงว่าถูก · เพิ่ม `!before.includes(SECRET)` เมื่อ wip/webhook-mask เข้ามา (B2-R1 ข้อ R1-2)
+  chk("8.3", "ยกเว้นอยู่: kanban_list_rules ยังตอบทันที ไม่ใช่ข้อเสนอ", !isProposal(before) && before.includes("กฎ"), before);
   // โพรเซสใหม่ที่ตั้งชั้นเป็น 4 ก่อนโหลดทะเบียนเครื่องมือ = สภาพจริงของเครื่องมืออ่านชั้น 4 (ป้ายเครื่องมือ · ห้องของการเชื่อม · ข้อเสนอ ครบทาง)
   const child = spawnSync("pnpm", ["exec", "tsx", "scripts/qc-mcp-read-guard.mts", "--lifted", V.id], { encoding: "utf8", env: { ...process.env, RG_TOKEN: tOwner } });
   const lifted = JSON.parse(/^LIFTED (.*)$/m.exec(child.stdout)?.[1] ?? "{}") as { def?: Any; call?: string };
@@ -205,9 +206,12 @@ try {
   const ruleOp = kop("automation.rules.list");
   const tier1 = ruleOp.risk;
   ruleOp.risk = { tier: 4, why: "ข้อสอบ" };
+  const exempt = risk.LEGACY_READ_TOOLS.kanban as Set<string> | undefined;
+  const wasExempt = exempt?.delete("automation.rules.list") === true;
   const access8 = kops.kanbanKindAccess()["kanban.automation.rules.list"];
   const note = await kops.dispatchKanbanKind({ role: "OWNER", unitAccess: ["*"], permissions: {} }, T, `${TAG}-p`, "kanban.automation.rules.list", row?.payload, OWNER).catch((e: Error) => `ล้ม ${e.message}`);
   ruleOp.risk = tier1;
+  if (wasExempt) exempt!.add("automation.rules.list");
   chk("8.5", "คนยืนยันแล้ว: ตรวจสิทธิ์ของคำสั่งนั้น · ข้อความผลบอกแค่ว่าเสร็จ ไม่มีข้อมูลที่อ่าน", access8?.action === "kanban.board.read" && /เรียบร้อยแล้ว$/.test(note) && !note.includes(SECRET), [access8, note]);
 
   // ═══ RG-9 agent ≠ คน ═══

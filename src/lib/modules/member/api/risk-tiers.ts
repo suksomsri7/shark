@@ -20,6 +20,7 @@ export const MEMBER_RISK: RiskTable = {
     "tiers.evaluate": { tier: 2, why: "อ่านที่เขียนแคชยอดของสมาชิก — คำนวณซ้ำได้ (M3 ข้อ D15)" },
     "stamps.progress": { tier: 1, why: "อ่าน" },
     "points.settings.get": { tier: 2, why: "อ่านที่สร้างแถวค่าเริ่มต้นเมื่อยังไม่มี — ผลเหมือนเดิมทุกครั้ง" },
+    "referrals.stats": { tier: 2, why: "อ่านที่สร้างแถวตั้งค่าแต้มเริ่มต้นเมื่อยังไม่มี (เหมือน points.settings.get — ข้อสอบนับแถวเจอ)" },
     "segments.delete": { tier: 4, why: "ลบ (M3 ข้อ D14)" },
   },
 };

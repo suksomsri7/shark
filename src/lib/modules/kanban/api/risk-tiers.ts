@@ -177,7 +177,8 @@ export const KANBAN_RISK: RiskTable = {
     "reports.export.csv": forever("ส่งออก มีชื่อพนักงาน"),
 
     // ── กฎอัตโนมัติ · ตั้งค่า ──
-    "automation.rules.list": read("อ่าน · ที่อยู่เว็บฮุคถูกปิดบังเหลือโดเมน ยกเว้นผู้ดูแลบอร์ดที่เรียกเอง"),
+    // R1-2: ลดเป็น 1 + ออกจากรายชื่อยกเว้น เมื่อสาขา wip/webhook-mask (ปิดบังที่อยู่ใน listRules) เข้ามาแล้ว
+    "automation.rules.list": forever("คืนที่อยู่เว็บฮุคของกฎ (มักมีรหัสลับในลิงก์) · ต่างจาก K3 (1)"),
     "automation.rules.dryRun": read("ลองดูว่าจับการ์ดใบไหน ไม่เขียนอะไร"),
     "automation.rules.create": forever("ทำงานต่อเนื่องเองทั้งบอร์ด · ตั้งเว็บฮุคได้"),
     "automation.rules.update": forever("ทำงานต่อเนื่องเองทั้งบอร์ด · ตั้งเว็บฮุคได้"),

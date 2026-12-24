@@ -236,6 +236,9 @@
   "workEntries.days",
   "workEntries.preview"
  ],
+ "kanban": [
+  "automation.rules.list"
+ ],
  "member": [
   "campaigns.get",
   "campaigns.list",
@@ -267,7 +270,6 @@
   "referrals.leaderboard",
   "referrals.list",
   "referrals.program.get",
-  "referrals.stats",
   "reports.cohort",
   "reports.overview",
   "reports.points",

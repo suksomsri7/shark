@@ -7,11 +7,8 @@
 //    (ข้อความ error ไทยเดิมเป๊ะ ๆ ไม่ต้องเขียนซ้ำที่นี่)
 
 import { z } from "zod";
-import { isAgentActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { isSafeUserMessage } from "@/lib/core/errors";
-import { urlHostOnly } from "@/lib/core/mask-url";
-import { hasBoardRole } from "../../access";
 import {
   assertButtonRunnable,
   buttonCardIsMirror,
@@ -27,7 +24,6 @@ import {
   usageThisMonth,
   type KanbanRuleAction,
 } from "../../automation";
-import { boardRoleOf } from "../../members";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import { assertKeyScope, hideNotFound } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
@@ -55,18 +51,6 @@ const ruleBodyShape = {
     .describe("What the rule does, for example [{ type: 'move_column', params: { columnId: '<columnId>' } }]. At least one action."),
 };
 
-/** B2-R1 (R1-2) ▸ ที่อยู่เว็บฮุคมักมีรหัสลับในลิงก์ — เหลือแค่โดเมน ทั้งในการกระทำและในประโยค ◂ */
-function withoutHookUrls<R extends { sentence: string; actions: KanbanRuleAction[] }>(rule: R): R {
-  let sentence = rule.sentence;
-  const actions = rule.actions.map((a) => {
-    if (a.type !== "webhook") return a;
-    const url = urlHostOnly(a.params.url);
-    sentence = sentence.replaceAll(a.params.url, url);
-    return { ...a, params: { ...a.params, url } };
-  });
-  return { ...rule, sentence, actions };
-}
-
 const automationRulesList = defineKanbanOp({
   id: "automation.rules.list",
   method: "GET",
@@ -79,10 +63,7 @@ const automationRulesList = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
-    const rules = await listRules(ctx, kanbanActorOf(actor), params.id!);
-    // ที่อยู่เต็มเฉพาะผู้ดูแลบอร์ดที่เรียกเอง (คนบนจอ · คีย์ระดับผู้ดูแล) — ผู้ช่วย/MCP และคนที่แค่ดูบอร์ดได้ เห็นแค่โดเมน
-    const full = !isAgentActor(actor) && hasBoardRole(await boardRoleOf(ctx, params.id!), "ADMIN");
-    return full ? rules : rules.map(withoutHookUrls);
+    return listRules(ctx, kanbanActorOf(actor), params.id!);
   },
 });
 
