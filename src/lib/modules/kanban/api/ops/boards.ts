@@ -11,6 +11,7 @@ import { z } from "zod";
 import { listArchived } from "../../archive";
 import { listBoardActivity } from "../../activity";
 import { listBoardCalendar } from "../../calendar";
+import { listAssignable } from "../../cards";
 import type { BoardFilters } from "../../filters";
 import {
   addMember,
@@ -37,6 +38,7 @@ import { listBoardTimeline, TIMELINE_ZOOMS, timelineWindow } from "../../timelin
 import { createBoardFromTemplate, saveBoardAsTemplate } from "../../templates";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import { assertKeyScope } from "../guards";
+import type { ApiOpTool } from "@/lib/api/op";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { boardRow, cardRow, columnRow, csvFile } from "../serialize";
 
@@ -307,6 +309,30 @@ const boardsMembersList = defineKanbanOp({
   async handler({ actor, params }) {
     const rows = await listMembers(kanbanCtxOf(actor), params.id!);
     return rows.map((m) => ({ userId: m.userId, name: m.name, email: m.email, role: m.role, tenantRole: m.tenantRole }));
+  },
+});
+
+/** เครื่องมือของเลขา/MCP (K3a) — ชั้นความเสี่ยง 1: อ่านอย่างเดียว ไม่มีข้อมูลติดต่อ */
+export const BOARD_ASSIGNEES_TOOL: ApiOpTool = {
+  name: "kanban_list_assignees",
+  hint: "Use this to turn a person's name into the userId that kanban_assign_card needs. Pass q with part of the name when the shop has many staff.",
+};
+
+const boardsAssigneesList = defineKanbanOp({
+  id: "boards.assignees.list",
+  method: "GET",
+  path: "/boards/{id}/assignees",
+  kind: "read",
+  action: "kanban.board.read",
+  summary: "List the people a card on this board can be assigned to: every staff member who has joined the shop, invited to the board or not. Returns the user id and display name only, never an e-mail or phone number.",
+  label: "รายชื่อคนที่มอบหมายงานได้",
+  // 🔴 เปิดเครื่องมือ = เอา `//` หน้าบรรทัดล่างออก **พร้อมกับ** เติม "kanban_list_assignees" ในสกิล `tasks` ของ `src/lib/ai/skills.ts`
+  //    (ไฟล์กลางของฐาน) — เปิดฝั่งเดียว `assertSkillRegistryComplete` และ fitness F13.6 แดงทันที
+  // tool: BOARD_ASSIGNEES_TOOL,
+  input: z.object({ q: z.string().max(120).optional().describe("Part of the person's name. Leave out to get everyone.") }).strict(),
+  test: "NK3A-2.1",
+  async handler({ actor, params, input }) {
+    return listAssignable(kanbanCtxOf(actor), params.id!, input.q ? { q: input.q } : {});
   },
 });
 
@@ -601,6 +627,7 @@ export const BOARDS_OPS: ApiOp[] = [
   boardsRestore,
   boardsStar,
   boardsMembersList,
+  boardsAssigneesList,
   boardsMembersAdd,
   boardsMembersUpdate,
   boardsMembersRemove,

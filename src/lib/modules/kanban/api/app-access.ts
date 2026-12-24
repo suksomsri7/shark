@@ -68,6 +68,7 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "boards.archive": { web: "lib/modules/kanban/actions.ts:250 archiveBoardAction" },
     "boards.star": { web: "lib/modules/kanban/actions.ts:239 starBoardAction" },
     "boards.members.list": { web: "app/app/sys/[id]/kanban/b/[boardId]/settings/[tab]/page.tsx:129 listMembers", guard: boardAdmin },
+    "boards.assignees.list": { web: "lib/modules/kanban/actions.ts:976 listMentionTargetsAction" },
     "boards.activity": { web: "lib/modules/kanban/actions.ts:1122 listBoardActivityAction" },
     "boards.archived": { web: "lib/modules/kanban/actions.ts:1334 listArchivedAction" },
     "boards.table": { web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:188 listBoardTable" },

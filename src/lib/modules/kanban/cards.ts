@@ -46,6 +46,9 @@ async function requireCard(ctx: KanbanCtx, cardId: string): Promise<CardKey> {
   return card;
 }
 
+/** ใครมอบหมายงานได้ = พนักงานของร้านนี้ที่รับคำเชิญแล้ว — ที่มาเดียวของด่านตรวจ (`assertMembers`) และรายชื่อให้เลือก (`listAssignable`) */
+const assignableWhere = (tenantId: string) => ({ tenantId, acceptedAt: { not: null } }) satisfies Prisma.MembershipWhereInput;
+
 /**
  * ทุก userId ต้องเป็นสมาชิก (Membership ที่ accepted) ของร้านนี้
  * ตรวจ **ทั้งชุดก่อนเขียนสักแถว** — ส่งมา 3 คนแล้วมีคนหนึ่งไม่ใช่พนักงาน = ไม่เขียนเลย ไม่ใช่เขียน 2 คนแล้วค่อยล้ม
@@ -53,7 +56,7 @@ async function requireCard(ctx: KanbanCtx, cardId: string): Promise<CardKey> {
 async function assertMembers(tenantId: string, userIds: string[]): Promise<void> {
   if (userIds.length === 0) return;
   const rows = await prisma.membership.findMany({
-    where: { tenantId, userId: { in: userIds }, acceptedAt: { not: null } },
+    where: { ...assignableWhere(tenantId), userId: { in: userIds } },
     select: { userId: true },
   });
   const ok = new Set(rows.map((r) => r.userId));
@@ -770,6 +773,26 @@ export async function assertAssignable(ctx: KanbanCtx, userIds: readonly string[
   await assertMembers(ctx.tenantId, [...new Set(userIds)]);
 }
 
+/** ชื่อที่เป็นอีเมลหรือเบอร์โทรทั้งช่อง (ล็อกอินบางทางใส่มาแทนชื่อ) = ถือว่ายังไม่ตั้งชื่อ */
+const CONTACT_AS_NAME = /@|^[\d\s()+-]{6,}$/;
+
+/**
+ * รายชื่อคนที่ `assertAssignable` จะยอมรับสำหรับบอร์ดนี้ (K3a · แผ่นเลือกผู้รับผิดชอบของแอป + ผู้ช่วยภายนอก)
+ * 🔴 ต้องมองเห็นบอร์ดก่อน (ไม่ใช่ช่องดูดรายชื่อพนักงาน) · ไม่มีอีเมล/เบอร์โทร: คนที่ยังไม่ตั้งชื่อได้ชื่อแทน + ท้าย id ให้แยกกันออก
+ */
+export async function listAssignable(ctx: KanbanCtx, boardId: string, opts: { q?: string } = {}): Promise<{ userId: string; name: string }[]> {
+  await assertBoardRole(ctx, boardId, "VIEWER");
+  const rows = await prisma.membership.findMany({ where: assignableWhere(ctx.tenantId), select: { userId: true, user: { select: { name: true } } } });
+  const q = opts.q?.trim().toLowerCase();
+  return rows
+    .map((r) => {
+      const name = r.user.name?.trim() ?? "";
+      return { userId: r.userId, name: name && !CONTACT_AS_NAME.test(name) ? name : `พนักงานที่ยังไม่ตั้งชื่อ (${r.userId.slice(-4)})` };
+    })
+    .filter((p) => !q || p.name.toLowerCase().includes(q))
+    .sort((a, b) => a.name.localeCompare(b.name, "th"));
+}
+
 /**
  * ด่านก่อนทำหลายใบของ REST/แอป (K2a): บอร์ดมาจาก path · การ์ดทุกใบ + คอลัมน์/ป้าย/คนที่อ้างถึงต้องถูกต้องครบ
  * ไม่ครบ = ปฏิเสธทั้งคำสั่งก่อนเขียนสักแถว (`bulkUpdate` ของหน้าเว็บข้ามเป็นรายใบ — ไม่เปลี่ยน)
@@ -858,7 +881,7 @@ export async function findBulkProblem(ctx: KanbanCtx, cards: readonly BulkTarget
     // `setCardAssignees` ตรวจทั้งชุดใหม่ ไม่ใช่แค่คนที่เพิ่ม ⇒ คนเดิมที่ออกจากร้านไปแล้วทำให้ใบนั้นล้มหลังย้ายคอลัมน์
     const removed = patch.removeAssigneeUserIds ?? [];
     const current = await prisma.kanbanCardAssignee.findMany({ where: { cardId: { in: ids(cards) }, tenantId: ctx.tenantId, userId: { notIn: removed } }, select: { cardId: true, userId: true } });
-    const staff = await prisma.membership.findMany({ where: { tenantId: ctx.tenantId, userId: { in: [...new Set(current.map((r) => r.userId))] }, acceptedAt: { not: null } }, select: { userId: true } });
+    const staff = await prisma.membership.findMany({ where: { ...assignableWhere(ctx.tenantId), userId: { in: [...new Set(current.map((r) => r.userId))] } }, select: { userId: true } });
     const ok = new Set(staff.map((m) => m.userId));
     const gone = current.filter((r) => !ok.has(r.userId));
     if (gone.length > 0) {

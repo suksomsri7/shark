@@ -1,7 +1,7 @@
 # Lekaa Task Board API
 
 Machine readable contract: `/api/v1/kanban/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 126 operations.
+Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 127 operations.
 Generated from the operation registry by `scripts/gen-kanban-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -102,7 +102,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 43 of the 126 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 44 of the 127 operations.
 
 #### `boards.activity`
 
@@ -135,6 +135,21 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/archive" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `boards.assignees.list`
+
+**GET /boards/{id}/assignees** - List the people a card on this board can be assigned to: every staff member who has joined the shop, invited to the board or not. Returns the user id and display name only, never an e-mail or phone number. · scope: `kanban.board.read` · read
+
+Path parameters: `id` (required).
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `q` | string | no | Part of the person's name. Leave out to get everyone. · max length 120 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/assignees" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `automation.rules.dryRun`
 
 **POST /boards/{id}/automation/rules/dry-run** - Preview which existing cards a not-yet-saved rule would match, and what it would do to them. Nothing is written. · scope: `kanban.automation.manage` · read
@@ -161,7 +176,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/automation/rules/
 
 #### `automation.rules.list`
 
-**GET /boards/{id}/automation/rules** - List the automation rules of a board with their plain-language sentence, whether they are enabled, and how many times each ran this month. · scope: `kanban.board.read` · read · AI tool: `kanban_list_rules`
+**GET /boards/{id}/automation/rules** - List the automation rules of a board with their plain-language sentence, whether they are enabled, and how many times each ran this month. Rules can contain webhook addresses, so this requires the ADMIN role on the board and the automation.manage permission; a key needs both kanban.board.member.manage and kanban.automation.manage. · scope: `kanban.board.read` · read · AI tool: `kanban_list_rules`
 
 Path parameters: `id` (required).
 
@@ -737,7 +752,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/watching" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 75 of the 126 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 75 of the 127 operations.
 
 #### `attachments.delete`
 
@@ -1253,7 +1268,7 @@ Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `userIds` | array of string | yes | Complete list of user ids responsible for this card. The first one owns the legacy single-assignee field. · max 20 items |
+| `userIds` | array of string | yes | Complete list of user ids responsible for this card (from GET /boards/{id}/assignees). The first one owns the legacy single-assignee field. · max 20 items |
 
 ```bash
 curl -sS -X PUT "https://shark.in.th/api/v1/kanban/cards/123/assignees" \
@@ -2081,7 +2096,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/views" \
 
 ### Danger operations
 
-Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 126 operations.
+Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 127 operations.
 
 #### `automation.rules.delete`
 

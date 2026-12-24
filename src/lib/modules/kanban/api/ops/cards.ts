@@ -380,7 +380,7 @@ const cardsComplete = defineKanbanOp({
 
 const assigneesInput = z
   .object({
-    userIds: z.array(z.string().min(1).max(40)).max(20).describe("Complete list of user ids responsible for this card. The first one owns the legacy single-assignee field."),
+    userIds: z.array(z.string().min(1).max(40)).max(20).describe("Complete list of user ids responsible for this card (from GET /boards/{id}/assignees). The first one owns the legacy single-assignee field."),
   })
   .strict();
 
