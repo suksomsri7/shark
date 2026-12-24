@@ -4,7 +4,7 @@
 // 🔴 เขียนคู่ตลอด P1 (§4.6 ข้อ 5): `KanbanCardAssignee` (หลายคน) คู่กับ `KanbanCard.assigneeUserId`
 //    (= คนแรกของลิสต์ · null เมื่อไม่มีใคร) เพราะหน้าจอ/รายงาน/AI รอบ deploy ก่อนยังอ่านช่องเดิมอยู่
 
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type { KanbanCard, Prisma } from "@prisma/client";
 import { KanbanNotFoundError } from "./access";
 import { emitOutbox } from "@/lib/core/outbox";
@@ -21,7 +21,7 @@ import { replaceOpenTagCi, stripTags, trimBlanksBeforeNewlines } from "@/lib/cor
 // K3.1 — "เชื่อมข้อมูล SHARK" ของหลังการ์ด · อ่านจาก `link-resolvers.ts` โดยตรง (ไม่ผ่าน `links.ts`
 // ที่เป็นฝั่งเขียนและ import `service.ts` → `cards.ts` อยู่แล้ว = import วนกลับ)
 import { listCardLinks } from "./link-resolvers";
-import { assertBoardRole, assertCardRole, loadActor } from "./members";
+import { assertBoardOpen, assertBoardRole, assertCardRole, loadActor } from "./members";
 import { listComments } from "./comments";
 // K3.7 — ประตูเดียวของ "แก้ที่ไหนก็เห็นเหมือนกัน" (mirror.ts ไม่ import ไฟล์นี้กลับ — ไม่มี import วงกลม)
 import { MIRROR_SOURCE_ARCHIVED_TH, resolveMirror } from "./mirror";
@@ -122,7 +122,7 @@ async function changeAssignees(
   mustBeStaff: string[],
   next: (current: string[]) => string[],
   opts?: { notify?: boolean },
-): Promise<{ assigneeUserIds: string[]; added: string[]; changed: boolean }> {
+): Promise<{ assigneeUserIds: string[]; added: string[]; removed: string[]; changed: boolean }> {
   const card = await requireCard(ctx, cardId);
   // K3.7 — ผู้รับผิดชอบเป็น "เนื้อหาการ์ด" (สัญญา §K3.7) → เขียนที่ต้นฉบับเสมอ ถ้า cardId ที่ส่งมาเป็นตัวสะท้อน
   const mirror = await resolveMirror(ctx, cardId);
@@ -131,17 +131,17 @@ async function changeAssignees(
   await assertMembers(ctx.tenantId, mustBeStaff);
 
   // K1.10: กิจกรรมเขียนใน tx เดียวกับการมอบหมาย — มอบหมายสำเร็จแต่ประวัติหายเกิดไม่ได้
-  const { ids, added, changed } = await prisma.$transaction(async (tx) => {
+  const { ids, added, removed, changed } = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "KanbanCard" WHERE "id" = ${effective.id} FOR UPDATE`;
     const row = await tx.kanbanCard.findUniqueOrThrow({ where: { id: effective.id }, select: { assigneeUserId: true } });
     const before = await assigneeIdsOf(tx, effective.id, row.assigneeUserId);
     const ids = next(before);
-    if (ids === before) return { ids, added: [], changed: false };
+    if (ids === before) return { ids, added: [], removed: [], changed: false };
     const result = await writeAssignees(tx, ctx, effective.id, before, ids);
     await logAssigneeChange(tx, ctx, effective, result);
-    return { ids, added: result.added, changed: true };
+    return { ids, ...result, changed: true };
   });
-  if (!changed) return { assigneeUserIds: ids, added, changed };
+  if (!changed) return { assigneeUserIds: ids, added, removed, changed };
   // K2.9 — กฎอัตโนมัติปิดการแจ้ง "ได้รับมอบหมายงาน" ของขั้นนี้ (`notify: false`)
   // 🔴 ไม่ใช่การกลืนแจ้งเตือน แต่เพราะกฎมีการกระทำ `notify` ของตัวเองให้ผู้ตั้งกฎเลือกข้อความเอง
   //    ปล่อยให้ยิงทั้งคู่ = ผู้รับได้ 2 ใบเรื่องเดียวกันทุกครั้งที่กฎวิ่ง (เรื่องที่ผู้ใช้ปิดเองไม่ได้)
@@ -154,7 +154,7 @@ async function changeAssignees(
   if (mirror.isMirror) {
     await publishBoardSignal(ctx, card.boardId, boardSignal({ type: "card.assignees", boardId: card.boardId, cardId: card.id }));
   }
-  return { assigneeUserIds: ids, added, changed };
+  return { assigneeUserIds: ids, added, removed, changed };
 }
 
 /**
@@ -478,15 +478,20 @@ export async function getCardFullDetail(ctx: KanbanCtx, cardId: string): Promise
   };
 }
 
-type CardContent = Pick<KanbanCard, "title" | "description" | "dueAt" | "startAt" | "reminderMinutesBefore">;
+type CardContent = Pick<KanbanCard, "id" | "title" | "description" | "dueAt" | "startAt" | "reminderMinutesBefore">;
 
 /**
  * ตัวบอกรุ่นของเนื้อหาที่ `cards.update` แก้ได้ (K3b) — ผู้เรียกส่งกลับมาเพื่อไม่ทับของที่คนอื่นเพิ่งแก้
+ * 🔴 K3c: เป็นตัวอักษร a–p ล้วน 32 ตัว (ไม่มีตัวเลข) — ผลของเครื่องมือผ่านตัวปิดเบอร์/เลขยาวของฐาน เลขฐานสิบหกเคยโดนปิดราว 5% แล้วส่งกลับมาไม่ตรงอีกเลย
+ * 🔴 K3c: มีกุญแจของเซิร์ฟเวอร์ + id การ์ด — แบบไม่มีกุญแจใช้เดาเลขที่ถูกปิดในชื่อ/รายละเอียดกลับได้ (รู้ข้อความรอบ ๆ แล้วไล่เทียบ) · ห้ามถอดกลับเป็น hash ธรรมดา
  * 🔴 ไม่ใช้ `updatedAt`: ย้ายการ์ด/เปลี่ยนคน/ติดป้ายก็ขยับ ⇒ แค่เปลี่ยนคนแล้วบันทึกรายละเอียดจะถูกปฏิเสธทั้งที่ไม่มีใครแก้รายละเอียด
  */
 export function cardContentVersion(c: CardContent): string {
-  const parts = [c.title, c.description ?? "", c.dueAt?.getTime() ?? null, c.startAt?.getTime() ?? null, c.reminderMinutesBefore];
-  return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 16);
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || secret.length < 32) throw new Error("SESSION_SECRET missing or too short — card content version unavailable"); // ห้ามถอยไปใช้ค่าที่เดาได้
+  const parts = [c.id, c.title, c.description ?? "", c.dueAt?.getTime() ?? null, c.startAt?.getTime() ?? null, c.reminderMinutesBefore];
+  const mac = createHmac("sha256", `kanban-content-version:v1:${secret}`).update(JSON.stringify(parts)).digest("hex").slice(0, 32);
+  return mac.replace(/./g, (x) => "abcdefghijklmnop"[parseInt(x, 16)]!);
 }
 
 /** เนื้อหาถูกแก้ไปแล้วหลังจากที่ผู้เรียกอ่าน — พกค่าล่าสุดไปให้ผู้เรียกตัดสินใจ */
@@ -624,6 +629,7 @@ export async function duplicateCard(ctx: KanbanCtx, cardId: string): Promise<Kan
     where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
   });
   if (!original) throw new KanbanNotFoundError("ไม่พบการ์ดนี้");
+  await assertBoardOpen(ctx, original.boardId);
 
   const [labelIds, assigneeIds, siblings, checklists] = await Promise.all([
     prisma.kanbanCardLabel.findMany({ where: { cardId: original.id }, select: { labelId: true } }).then((r) => r.map((x) => x.labelId)),

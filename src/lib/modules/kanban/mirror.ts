@@ -16,7 +16,7 @@ import { boardRole, hasBoardRole, KanbanNotFoundError, visibleBoardsWhere } from
 import { logActivity } from "./activity-log";
 import { prisma } from "./db";
 import { KANBAN_LIMITS } from "./limits";
-import { assertBoardRole, loadActor } from "./members";
+import { assertBoardOpen, assertBoardRole, loadActor } from "./members";
 import { keyBetween } from "./ordering";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import type { KanbanCtx } from "./types";
@@ -57,6 +57,8 @@ export async function mirrorCard(ctx: KanbanCtx, input: MirrorCardInput): Promis
   if (existing) {
     return { mirrorId: existing.id, boardId: existing.boardId, boardName: toBoard.name, cardNo: existing.cardNo };
   }
+
+  await assertBoardOpen(ctx, input.toBoardId);
 
   const mirrorCount = await prisma.kanbanCard.count({
     where: { tenantId: ctx.tenantId, systemId: ctx.systemId, mirrorOfId: card.id, status: "ACTIVE" },

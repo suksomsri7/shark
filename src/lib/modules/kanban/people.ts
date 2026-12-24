@@ -4,11 +4,13 @@
 //    จุดที่ตั้งใจให้เห็นอีเมล (หน้าตั้งค่าสมาชิกบอร์ด) มีช่อง `email` ของตัวเอง
 // ไฟล์นี้บริสุทธิ์ (ไม่แตะ prisma)
 
-/** ชื่อที่เป็นอีเมลหรือเบอร์โทรทั้งช่อง (ล็อกอินบางทางใส่มาแทนชื่อ) = ถือว่ายังไม่ตั้งชื่อ */
-const CONTACT_AS_NAME = /@|^[\d\s()+-]{6,}$/;
+/** ชื่อที่มีอีเมล หรือเป็นเบอร์โทรทั้งช่อง (ล็อกอินบางทางใส่มาแทนชื่อ) = ถือว่ายังไม่ตั้งชื่อ · "นิด @ป่าตอง" ไม่ใช่อีเมล */
+const CONTACT_AS_NAME = /[^\s@]@[^\s@]|^[\d\s().+-]{6,}$/;
+/** เลขไทย/เลขเต็มความกว้าง → เลขอารบิก (ใช้ตัดสินเท่านั้น ไม่เปลี่ยนชื่อที่แสดง) */
+const plainDigits = (s: string): string => s.normalize("NFKC").replace(/[๐-๙]/g, (d) => String(d.charCodeAt(0) - 0x0e50));
 
 /** ชื่อที่ตั้งไว้ · ยังไม่ตั้ง = ชื่อแทน + ท้าย id ให้แยกคนออกจากกันได้ */
 export function personName(userId: string, name: string | null | undefined): string {
   const n = name?.trim() ?? "";
-  return n && !CONTACT_AS_NAME.test(n) ? n : `พนักงานที่ยังไม่ตั้งชื่อ (${userId.slice(-4)})`;
+  return n && !CONTACT_AS_NAME.test(plainDigits(n)) ? n : `พนักงานที่ยังไม่ตั้งชื่อ (${userId.slice(-4)})`;
 }

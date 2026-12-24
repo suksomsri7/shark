@@ -519,7 +519,8 @@ export async function createCard(input: {
   createdById?: string | null;
 }): Promise<KanbanCard | null> {
   const col = await prisma.kanbanColumn.findFirst({
-    where: { id: input.columnId, tenantId: input.tenantId, systemId: input.systemId, status: "ACTIVE" },
+    // K3c: บอร์ดในคลัง = คอลัมน์ในคลัง (คืน null ทางเดียวกัน — ผู้เรียกทุกตัวรับ null อยู่แล้ว) · เดิมการ์ดไปเกิดในบอร์ดที่ไม่มีใครเปิดดู
+    where: { id: input.columnId, tenantId: input.tenantId, systemId: input.systemId, status: "ACTIVE", board: { status: "ACTIVE" } },
   });
   if (!col) return null;
   const count = await prisma.kanbanCard.count({

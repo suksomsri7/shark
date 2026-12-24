@@ -27,3 +27,9 @@ export const callerUnknown = (actor: ApiActor): boolean => actor.kind === "assis
 
 /** ชั้นที่ 2 — แก้ของในบอร์ดได้ */
 export const isEditor = (role: BoardRole | undefined): boolean => hasBoardRole(role ?? null, "EDITOR");
+
+/**
+ * มาทางเครื่องมือของผู้ช่วย/แอปภายนอก (K3c) — ผ่านคีย์ = kind `assistant` · ในนามคน = kind `user` ที่ไม่ได้มาจากประตูแอป (ดู `ApiActor.via`)
+ * จอแอป (`via: "app"`) และ REST (kind `apikey`) = ไม่ใช่
+ */
+export const viaAssistant = (actor: ApiActor): boolean => actor.kind === "assistant" || (actor.kind === "user" && actor.via !== "app");

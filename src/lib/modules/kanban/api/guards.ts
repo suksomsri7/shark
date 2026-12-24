@@ -1,7 +1,7 @@
 // api/guards.ts — ด่านเสริมของชั้น REST ที่ใช้ร่วมกันหลายไฟล์ op (K2a-fix)
 import type { ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
-import { KanbanNotFoundError } from "../access";
+import { KanbanBoardArchivedError, KanbanNotFoundError } from "../access";
 import { assertCardRole } from "../members";
 import { KANBAN_DENY_TH, kanbanCtxOf } from "./actor";
 
@@ -27,6 +27,15 @@ export async function hideNotFound<T>(messageTh: string, run: () => Promise<T>):
   } catch (e) {
     if (e instanceof KanbanNotFoundError) throw new KanbanNotFoundError(messageTh);
     throw e;
+  }
+}
+
+/** สร้างการ์ดลงบอร์ดในคลัง (K3c): service โยนก่อนเขียนทุกอย่าง ⇒ ติดธงไว้ — กู้บอร์ดแล้วส่งซ้ำด้วย Idempotency-Key เดิมต้องทำได้ ไม่ใช่ได้ 409 เก่า */
+export async function boardOpenOrRetry<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    throw e instanceof KanbanBoardArchivedError ? nothingWritten(e) : e;
   }
 }
 

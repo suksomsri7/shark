@@ -191,11 +191,12 @@ export async function notifiableWatchersForCard(ctx: KanbanCtx, cardId: string):
 /**
  * บล็อก "ที่ฉันติดตาม (ไม่ได้รับผิดชอบ)" ในหน้างานของฉัน (ภาพ 06 ฝั่งขวาล่าง)
  * = การ์ด ACTIVE ที่ฉันติดตาม (ตรง ๆ / ผ่านคอลัมน์ / ผ่านบอร์ด) บนบอร์ดที่ฉันมองเห็น
+ *   (`userId` อื่น = รายการของคนนั้น เท่าที่ `actor` มองเห็นบอร์ด · K3c)
  *   และ **ไม่ได้** เป็นผู้รับผิดชอบ (ของที่ฉันรับผิดชอบอยู่ในกลุ่มด้านบนของหน้าอยู่แล้ว — ไม่ซ้ำสองที่)
  */
-export async function myWatched(ctx: KanbanCtx, actor: KanbanActor): Promise<MyWatchingCardDto[]> {
+export async function myWatched(ctx: KanbanCtx, actor: KanbanActor, userId = actor.userId): Promise<MyWatchingCardDto[]> {
   const rows = await prisma.kanbanWatcher.findMany({
-    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, userId: actor.userId },
+    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, userId },
     select: { targetType: true, targetId: true },
   });
   if (rows.length === 0) return [];
@@ -204,7 +205,7 @@ export async function myWatched(ctx: KanbanCtx, actor: KanbanActor): Promise<MyW
   const boardIds = rows.filter((r) => r.targetType === "BOARD").map((r) => r.targetId);
 
   const assigned = await prisma.kanbanCardAssignee.findMany({
-    where: { tenantId: ctx.tenantId, userId: actor.userId },
+    where: { tenantId: ctx.tenantId, userId },
     select: { cardId: true },
   });
   const assignedIds = new Set(assigned.map((a) => a.cardId));
@@ -237,7 +238,7 @@ export async function myWatched(ctx: KanbanCtx, actor: KanbanActor): Promise<MyW
   });
 
   return cards
-    .filter((c) => !assignedIds.has(c.id) && c.assigneeUserId !== actor.userId)
+    .filter((c) => !assignedIds.has(c.id) && c.assigneeUserId !== userId)
     .slice(0, MY_WATCHED_MAX)
     .map((c) => ({
       id: c.id,

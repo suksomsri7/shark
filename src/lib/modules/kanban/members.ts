@@ -15,6 +15,7 @@ import {
   boardRole,
   canReadKanban,
   hasBoardRole,
+  KanbanBoardArchivedError,
   KanbanForbiddenError,
   KanbanNotFoundError,
   toActor,
@@ -79,6 +80,11 @@ export async function boardRoleOf(ctx: KanbanCtx, boardId: string): Promise<Boar
   if (!actor || !board) return null;
   const members = await loadMembers(board.id, ctx.tenantId);
   return boardRole(actor, board, members);
+}
+
+/** บทบาทในบอร์ดของ **คนอื่น** ในร้าน (K3c) — อ่านจากสมาชิกภาพของเขา ไม่ใช่ `ctx.actor` ของผู้เรียก (คีย์/คนในแอปพก actor ของตัวเองมา) */
+export function boardRoleOfUser(ctx: KanbanCtx, boardId: string, userId: string): Promise<BoardRole> {
+  return boardRoleOf({ tenantId: ctx.tenantId, systemId: ctx.systemId, actorUserId: userId }, boardId);
 }
 
 /** บทบาทของผู้เรียกในหลายบอร์ดพร้อมกัน (K3b · รายการที่ต้องบอกสิทธิ์ต่อแถว) — บอร์ดที่มองไม่เห็นไม่อยู่ในผล · คิวรีเดียวไม่ใช่ต่อบอร์ด */
@@ -146,6 +152,12 @@ export async function assertActiveColumnRole(ctx: KanbanCtx, columnId: string, n
   const active = await prisma.kanbanColumn.count({ where: { id: columnId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" } });
   if (active !== 1) throw new KanbanNotFoundError("ไม่พบคอลัมน์นี้");
   return res;
+}
+
+/** บอร์ดที่กำลังจะรับการ์ดใหม่ต้องยังไม่ถูกเก็บเข้าคลัง (K3c) — เรียกหลังตรวจบทบาทแล้วเสมอ (คนที่มองไม่เห็นบอร์ดต้องได้ 404 ไม่ใช่คำตอบนี้) */
+export async function assertBoardOpen(ctx: KanbanCtx, boardId: string): Promise<void> {
+  const open = await prisma.kanbanBoard.count({ where: { id: boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" } });
+  if (open !== 1) throw new KanbanBoardArchivedError();
 }
 
 /** บอร์ดของคอลัมน์ที่ยังใช้งานอยู่ในระบบนี้ (K2c ก3) — ไม่ตรวจสิทธิ์ · ไม่มี/ร้านอื่น/เก็บเข้าคลังแล้ว = null */
@@ -299,6 +311,10 @@ export async function addMember(
  *    ต้องไม่กลายเป็นช่องลดขั้น/เพิ่มขั้นคนอื่น
  * 🔴 เขียน AuditLog ทุกครั้ง: เจ้าของร้านต้องเห็นว่า "บอร์ดลับถูกเปิดให้ใครเพราะการ mention ครั้งไหน"
  *
+ * 🔴 K3c: `boardId` ต้องเป็นบอร์ดที่ผู้เขียน**เปิดอยู่และเป็นผู้แก้ไข** — ห้ามส่งบอร์ดต้นฉบับของการ์ดสะท้อนมา (S1)
+ *    ตัวนี้ไม่ตรวจผู้เขียนเอง · ผู้เรียกที่พก actor มา (ประตูแอป · ข้อเสนอของผู้ช่วย · คีย์ API) ไม่ได้สิทธิ์แถม:
+ *    ของเดิมเป็นแบบนี้อยู่แล้วโดยบังเอิญ (`loadActor` คืน actor ของผู้เรียก ซึ่งเห็นบอร์ดเสมอ) — เปลี่ยน = ขยายการมองเห็น ต้องสั่งก่อน
+ *
  * @returns true = เพิ่งได้สิทธิ์ดูจากการ mention ครั้งนี้ (ผู้เรียกเอาไปเขียนในข้อความแจ้งเตือน)
  */
 export async function grantViewerForMention(
@@ -306,6 +322,7 @@ export async function grantViewerForMention(
   boardId: string,
   userId: string,
 ): Promise<boolean> {
+  if (ctx.actor) return false;
   const board = await loadBoard(ctx, boardId);
   if (!board) return false;
   const actor = await loadActor({ ...ctx, actorUserId: userId });

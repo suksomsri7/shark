@@ -48,16 +48,19 @@ function currentWeekRangeMs(nowMs: number): { startMs: number; endMs: number } {
  * — เฉพาะการ์ด ACTIVE ที่ยังไม่เสร็จ (`completedAt === null`) เท่านั้นที่อยู่ในกลุ่ม `groups.*`
  *   (การ์ดที่เสร็จแล้วนับใน `counts.doneThisWeek` อย่างเดียว ไม่โผล่ในกลุ่มไหนเลย — ตามสัญญา §K1.13)
  * `watching` (K2.11) = การ์ดที่ฉัน "ติดตาม" แต่ไม่ได้รับผิดชอบ — บล็อกล่างขวาของภาพ 06
+ * `ofUserId` (K3c) = ดูงานของคนอื่น: 🔴 การมองเห็นบอร์ดยังเป็นของ `actor` (ผู้ถาม) เสมอ — ห้ามเอา id ของเขามาใส่ใน actor
+ *   (บทบาทของฉัน + id ของเขา = เห็นการ์ดในบอร์ดลับที่เขาเป็นสมาชิก)
  */
 export async function myTasksOverview(
   ctx: KanbanCtx,
   actor: KanbanActor,
-  opts: { now: Date },
+  opts: { now: Date; ofUserId?: string },
 ): Promise<MyTasksOverviewDto> {
   const nowMs = opts.now.getTime();
+  const userId = opts.ofUserId ?? actor.userId;
 
   const assigned = await prisma.kanbanCardAssignee.findMany({
-    where: { tenantId: ctx.tenantId, userId: actor.userId },
+    where: { tenantId: ctx.tenantId, userId },
     select: { cardId: true },
   });
   const assignedIds = assigned.map((a) => a.cardId);
@@ -66,7 +69,7 @@ export async function myTasksOverview(
     tenantId: ctx.tenantId,
     systemId: ctx.systemId,
     status: "ACTIVE",
-    OR: [{ assigneeUserId: actor.userId }, ...(assignedIds.length ? [{ id: { in: assignedIds } }] : [])],
+    OR: [{ assigneeUserId: userId }, ...(assignedIds.length ? [{ id: { in: assignedIds } }] : [])],
     board: visibleBoardsWhere(actor),
   } satisfies Prisma.KanbanCardWhereInput;
   const { startMs: weekStartMs, endMs: weekEndMs } = currentWeekRangeMs(nowMs);
@@ -130,9 +133,9 @@ export async function myTasksOverview(
   }
 
   const [checklistItems, watching] = await Promise.all([
-    listMyChecklistItems(ctx, actor.userId),
+    listMyChecklistItems(ctx, userId),
     // K2.11: ของที่ฉันเฝ้าดูอยู่ (ไม่ได้รับผิดชอบ) — ไม่ซ้ำกับกลุ่มด้านบนของหน้าเดียวกัน
-    myWatched(ctx, actor),
+    myWatched(ctx, actor, userId),
   ]);
 
   return {
@@ -221,11 +224,11 @@ export async function reopenCard(ctx: KanbanCtx, cardId: string): Promise<Reopen
   const { boardId } = await assertCardRole(ctx, cardId, "EDITOR");
   const card = await prisma.kanbanCard.findFirst({
     where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
-    select: { status: true, completedAt: true, columnId: true, column: { select: { name: true } } },
+    select: { status: true, completedAt: true, columnId: true, column: { select: { name: true, isDoneColumn: true } } },
   });
   if (!card) throw new KanbanNotFoundError("ไม่พบการ์ดนี้");
   if (card.status !== "ACTIVE") return { ok: false, code: "CARD_ARCHIVED", message: "การ์ดนี้ถูกเก็บเข้าคลังไปแล้ว — กู้คืนก่อนจึงเปิดงานใหม่ได้" };
-  if (!card.completedAt) return { ok: true, changed: false, columnId: card.columnId, columnName: card.column.name };
+  if (!card.completedAt && !card.column.isDoneColumn) return { ok: true, changed: false, columnId: card.columnId, columnName: card.column.name };
 
   const [open, moves] = await Promise.all([
     prisma.kanbanColumn.findMany({

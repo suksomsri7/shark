@@ -50,13 +50,6 @@ const keyManager = (platform?: "api.key.create" | "api.key.revoke"): AppGuard =>
   throw new KanbanForbiddenError("ต้องมีสิทธิ์จัดการสมาชิกบอร์ดและสิทธิ์จัดการคีย์ API จึงจะทำรายการนี้ได้");
 };
 
-/** เว็บมีแต่งานของตัวเอง — op อ่านด้วยบทบาทของฉันแต่ id ของเขา จึงเห็นการ์ดในบอร์ดส่วนตัวของเขาได้ */
-const ownTasks: AppGuard = ({ actor, input }) => {
-  if (input.userId !== undefined && input.userId !== actor.userId) {
-    throw new ApiError(403, "forbidden", "ดูงานของคนอื่นจากหน้านี้ไม่ได้ — ดูได้เฉพาะงานของคุณ", "Only your own tasks are available here.");
-  }
-};
-
 export const KANBAN_APP_ACCESS: AppAccessTable = {
   open: {
     "ping": { web: "lib/modules/kanban/access.ts:59 canReadKanban" },
@@ -115,7 +108,7 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "attachments.delete": { web: "lib/modules/kanban/actions.ts:1046 removeAttachmentAction", can: ATTACH },
     "cards.cover": { web: "lib/modules/kanban/actions.ts:1065 setCoverAction", can: ATTACH },
     "search": { web: "lib/modules/kanban/actions.ts:1155 searchCardsAction" },
-    "my-tasks": { web: "app/app/sys/[id]/kanban/my-tasks/page.tsx:26 myTasksOverview", guard: ownTasks },
+    "my-tasks": { web: "app/app/sys/[id]/kanban/my-tasks/page.tsx:26 myTasksOverview" }, // งานของคนอื่น = 403 ในตัว op (K3c)
     "templates.list": { web: "app/app/sys/[id]/kanban/boards/page.tsx:23 boardsHome" },
     "views.list": { web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:125 listViews" },
     "views.create": { web: "lib/modules/kanban/actions.ts:1646 saveViewAction" },

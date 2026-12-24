@@ -23,7 +23,7 @@ import { logActivity } from "./activity-log";
 import { setCardAssignees } from "./cards";
 import { prisma } from "./db";
 import { KANBAN_LIMITS } from "./limits";
-import { assertColumnRole } from "./members";
+import { assertActiveColumnRole, assertBoardOpen } from "./members";
 import { keyBetween } from "./ordering";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import { renderDescription } from "./sanitize";
@@ -217,8 +217,9 @@ export async function moveToBoard(ctx: KanbanCtx, input: MoveInboxToBoardInput):
   if (item.status !== "OPEN") throw new Error("รายการนี้ถูกจัดการไปแล้ว — ส่งเข้าบอร์ดซ้ำไม่ได้");
 
   // หาบอร์ดจากคอลัมน์จริง ไม่เชื่อ `input.boardId` ที่ผู้เรียกส่งมา (แพตเทิร์นเดียวกับ card-templates.ts)
-  const { boardId } = await assertColumnRole(ctx, input.columnId, "EDITOR");
+  const { boardId } = await assertActiveColumnRole(ctx, input.columnId, "EDITOR");
   if (boardId !== input.boardId) throw new KanbanNotFoundError("ไม่พบคอลัมน์นี้ในบอร์ดที่ระบุ");
+  await assertBoardOpen(ctx, boardId);
 
   const sourceType = CARD_SOURCE_TYPE_OF[item.source] ?? "MANUAL";
   const fileIds = fileIdsOf(item.fileIds);

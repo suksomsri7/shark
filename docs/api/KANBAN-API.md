@@ -502,7 +502,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/cards/123/comments" \
 
 #### `cards.detail`
 
-**GET /cards/{id}/detail** - Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. · scope: `kanban.board.read` · read · AI tool: `kanban_card_detail`
+**GET /cards/{id}/detail** - Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column. · scope: `kanban.board.read` · read · AI tool: `kanban_card_detail`
 
 Path parameters: `id` (required).
 
@@ -556,7 +556,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/inbox" \
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `userId` | string | no | Whose tasks to read. Only a key with `kanban.board.member.manage` may ask about someone else; other keys read the tasks of the user who created the key. · max length 40 |
+| `userId` | string | no | Whose tasks to read. Only a key with `kanban.board.member.manage` may ask about someone else; other keys read the tasks of the user who created the key. An assistant acting for a person may ask about a colleague and gets only the cards on boards that person can see, without the colleague's watch list. · max length 40 |
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/kanban/my-tasks" \
@@ -896,7 +896,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/cards/bulk" \
 
 #### `cards.create`
 
-**POST /boards/{id}/cards** - Create a card in a column of this board. · scope: `kanban.card.create` · write · AI tool: `kanban_create_card`
+**POST /boards/{id}/cards** - Create a card in a column of this board. 409 when the board is archived. · scope: `kanban.card.create` · write · AI tool: `kanban_create_card`
 
 Path parameters: `id` (required).
 
@@ -1207,7 +1207,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards" \
 
 #### `cards.createFromTemplate`
 
-**POST /card-templates/{id}/cards** - Create a card from a card template: description, labels, checklists (nothing ticked) and custom field values come from the template. Requires the EDITOR role on the board. Unlike POST /boards/{id}/cards, this does not send the kanban.card.created event, so automation rules and webhooks do not run. · scope: `kanban.card.create` · write
+**POST /card-templates/{id}/cards** - Create a card from a card template: description, labels, checklists (nothing ticked) and custom field values come from the template. Requires the EDITOR role on the board. Unlike POST /boards/{id}/cards, this does not send the kanban.card.created event, so automation rules and webhooks do not run. 409 when the board is archived. · scope: `kanban.card.create` · write
 
 Path parameters: `id` (required).
 
@@ -1276,7 +1276,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/cards/123/assignees/123" \
 
 #### `cards.assignees.change`
 
-**PATCH /cards/{id}/assignees** - Add and take off people responsible for a card in one step, leaving everyone else as they are now, even if somebody else changed the list since you read it. All or nothing. Answers the full list, the main person first, and `changed`. Newly added people are notified. On a mirrored card the change is made on the source card. · scope: `kanban.card.update` · write
+**PATCH /cards/{id}/assignees** - Add and take off people responsible for a card in one step, leaving everyone else as they are now, even if somebody else changed the list since you read it. All or nothing. Answers the full list, the main person first, plus `added` and `removed` (who really changed) and `changed`. To take the step back, swap those two; the main person may differ afterwards. Newly added people are notified. On a mirrored card the change is made on the source card. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -1503,7 +1503,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/cards/123/labels/123" \
 
 #### `cards.labels.change`
 
-**PATCH /cards/{id}/labels** - Put on and take off labels of a card in one step, leaving the other labels as they are now, even if somebody else changed them since you read the card. All or nothing. Answers the full list of label ids and `changed`. On a mirrored card the labels must belong to the board of the source card. · scope: `kanban.card.update` · write
+**PATCH /cards/{id}/labels** - Put on and take off labels of a card in one step, leaving the other labels as they are now, even if somebody else changed them since you read the card. All or nothing. Answers the full list of label ids, plus `added` and `removed` (what really changed) and `changed`. On a mirrored card the labels must belong to the board of the source card. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
@@ -2020,7 +2020,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox/123/dismiss" \
 
 #### `inbox.move`
 
-**POST /inbox/{id}/move** - Turn an inbox item into a real card on a board and close the inbox item. · scope: `kanban.card.create` · write
+**POST /inbox/{id}/move** - Turn an inbox item into a real card on a board and close the inbox item. 409 when the board is archived; the item stays in the inbox. · scope: `kanban.card.create` · write
 
 Path parameters: `id` (required).
 

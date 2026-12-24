@@ -12,7 +12,7 @@ import { setCardAssignees } from "./cards";
 import { prisma } from "./db";
 import { getCardFieldValues, setCardFieldValue } from "./fields";
 import { KANBAN_LIMITS } from "./limits";
-import { assertBoardRole, assertCardRole, assertColumnRole } from "./members";
+import { assertActiveColumnRole, assertBoardOpen, assertBoardRole, assertCardRole } from "./members";
 import { keyBetween, keysBetween } from "./ordering";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import type { CardTemplateDto, KanbanActor, KanbanCtx } from "./types";
@@ -185,7 +185,8 @@ export async function createCardFromTemplate(
   actor: KanbanActor | undefined,
   input: CreateCardFromTemplateInput,
 ): Promise<KanbanCard> {
-  const { boardId } = await assertColumnRole(ctx, input.columnId, "EDITOR");
+  const { boardId } = await assertActiveColumnRole(ctx, input.columnId, "EDITOR");
+  await assertBoardOpen(ctx, boardId);
   const template = await prisma.kanbanCardTemplate.findFirst({ where: { id: input.templateId, tenantId: ctx.tenantId, boardId } });
   if (!template) throw new KanbanNotFoundError("ไม่พบเทมเพลตนี้ในบอร์ดนี้");
 

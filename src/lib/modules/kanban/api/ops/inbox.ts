@@ -12,7 +12,7 @@ import { ApiError } from "@/lib/api/respond";
 import { assertAssignable } from "../../cards";
 import { dismiss, listInbox, moveToBoard, quickAdd, reopenInboxItem } from "../../inbox";
 import { kanbanCtxOf } from "../actor";
-import { assertKeyScope } from "../guards";
+import { assertKeyScope, boardOpenOrRetry } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 
 const inboxList = defineKanbanOp({
@@ -69,7 +69,7 @@ const inboxMove = defineKanbanOp({
   path: "/inbox/{id}/move",
   kind: "write",
   action: "kanban.card.create",
-  summary: "Turn an inbox item into a real card on a board and close the inbox item.",
+  summary: "Turn an inbox item into a real card on a board and close the inbox item. 409 when the board is archived; the item stays in the inbox.",
   label: "ส่งเข้าบอร์ด",
   input: inboxMoveInput,
   test: "K2.12-S3.1",
@@ -77,13 +77,13 @@ const inboxMove = defineKanbanOp({
     const ctx = kanbanCtxOf(actor);
     // service มอบหมาย **หลัง** สร้างการ์ดและปิดรายการ ⇒ ตรวจทั้งชุดก่อน (เจ้าของรายการถูกใส่เป็นผู้รับผิดชอบด้วยเสมอ)
     if (input.assigneeUserIds?.length) await assertAssignable(ctx, [...(ctx.actorUserId ? [ctx.actorUserId] : []), ...input.assigneeUserIds]);
-    return moveToBoard(ctx, {
+    return boardOpenOrRetry(() => moveToBoard(ctx, {
       itemId: params.id!,
       boardId: input.boardId,
       columnId: input.columnId,
       dueAt: input.dueAt ? new Date(input.dueAt) : null,
       ...(input.assigneeUserIds ? { assigneeUserIds: input.assigneeUserIds } : {}),
-    });
+    }));
   },
 });
 

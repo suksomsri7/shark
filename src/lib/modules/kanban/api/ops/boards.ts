@@ -103,7 +103,7 @@ const boardsList = defineKanbanOp({
     const [counts, units, roles] = await Promise.all([openCountsByBoard(ctx, ids, new Date()), unitNamesOf(ctx.tenantId, rows.map((b) => b.unitId)), boardRolesOf(ctx, ids)]);
     return rows.map((b) => {
       const n = counts.get(b.id);
-      const can = boardViewerCan(actor, roles.get(b.id) ?? null);
+      const can = boardViewerCan(actor, roles.get(b.id) ?? null, b.status === "ARCHIVED");
       return {
         ...boardRow(b),
         unitName: b.unitId ? (units.get(b.unitId) ?? null) : null,
@@ -131,7 +131,7 @@ const boardsGet = defineKanbanOp({
     return {
       ...boardRow(board, { cardCount: board.columns.reduce((n, c) => n + c.cards.length, 0) }),
       role: board.role,
-      viewerCan: boardViewerCan(actor, board.role),
+      viewerCan: boardViewerCan(actor, board.role, board.status === "ARCHIVED"),
       columns: board.columns.map((c) => ({ ...columnRow(c), cards: c.cards.map(cardRow) })),
     };
   },

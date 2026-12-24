@@ -41,7 +41,7 @@ import {
 import { getCardFieldValues, setCardFieldValue } from "../../fields";
 import { changeCardLabelSet, missingLabelNames, setCardLabels } from "../../labels";
 import type { ListChange } from "../../list-change";
-import { assertBoardRole, assertCardRole, boardOfActiveColumn, boardRoleOf } from "../../members";
+import { assertBoardOpen, assertBoardRole, assertCardRole, boardOfActiveColumn, boardRoleOf } from "../../members";
 // K3.7 — การ์ดสะท้อน (mirror)
 import { mirrorCard } from "../../mirror";
 import { moveCard } from "../../moves";
@@ -51,10 +51,10 @@ import { KANBAN_LIMITS } from "../../limits";
 import { descriptionFromInput } from "../../sanitize";
 import { createCard, getBoardFor } from "../../service";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
-import { assertCardEditor, assertKeyScope, hideNotFound } from "../guards";
+import { assertCardEditor, assertKeyScope, boardOpenOrRetry, hideNotFound } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { cardRow, type ApiCardRow } from "../serialize";
-import { callerMay, callerUnknown, isEditor } from "../viewer-can";
+import { callerMay, callerUnknown, isEditor, viaAssistant } from "../viewer-can";
 import { COMMENTS_CREATE } from "./comments";
 
 /** วันเวลาที่ผู้เรียกส่งมา (ISO-8601) → Date · `null` = ล้างค่า */
@@ -143,9 +143,9 @@ export function taskViewerCan(actor: ApiActor, role: BoardRole): Pick<CardViewer
 }
 
 /** สิทธิ์ระดับบอร์ด (`boards.get` · `boards.list`) */
-export function boardViewerCan(actor: ApiActor, role: BoardRole): { moveCard: boolean; createCard: boolean } | null {
+export function boardViewerCan(actor: ApiActor, role: BoardRole, archived: boolean): { moveCard: boolean; createCard: boolean } | null {
   if (callerUnknown(actor)) return null;
-  return { moveCard: isEditor(role) && callerMay(actor, cardsMove), createCard: isEditor(role) && callerMay(actor, cardsCreate) };
+  return { moveCard: isEditor(role) && callerMay(actor, cardsMove), createCard: !archived && isEditor(role) && callerMay(actor, cardsCreate) };
 }
 
 /** บทบาท + สิทธิ์ที่แนบกับคำตอบอ่านการ์ด */
@@ -201,7 +201,7 @@ const cardsCreate = defineKanbanOp({
   path: "/boards/{id}/cards",
   kind: "write",
   action: "kanban.card.create",
-  summary: "Create a card in a column of this board.",
+  summary: "Create a card in a column of this board. 409 when the board is archived.",
   label: "สร้างการ์ดงาน",
   tool: { name: "kanban_create_card", hint: "Use this to put a new task on a board." },
   input: cardsCreateInput,
@@ -211,6 +211,7 @@ const cardsCreate = defineKanbanOp({
     const boardId = params.id!;
     // `createCard` (บริการรุ่นเก่า) ไม่ตรวจบทบาท ⇒ ด่านอยู่ที่นี่ เหมือน `createCardAction`
     await assertBoardRole(ctx, boardId, "EDITOR");
+    await boardOpenOrRetry(() => assertBoardOpen(ctx, boardId));
     // 🔴 ตรวจให้ครบก่อนสร้าง — `createCard` เดินเลขการ์ดและส่งเหตุการณ์ในตัว ปฏิเสธทีหลัง = การ์ดค้างในบอร์ดอื่น/ผู้รับที่ไม่ใช่คนในร้าน
     const columnBoardId = await boardOfActiveColumn(ctx, input.columnId);
     // คอลัมน์ของบอร์ดที่ผู้เรียกมองไม่เห็น = ไม่มีจริง (คีย์ API เห็นทุกบอร์ด จึงได้ 422 เหมือนเดิมเสมอ)
@@ -414,7 +415,7 @@ const cardsDuplicate = defineKanbanOp({
   label: "ทำสำเนาการ์ด",
   test: "K1.15-S1.3",
   async handler({ actor, params }) {
-    const card = await duplicateCard(kanbanCtxOf(actor), params.id!);
+    const card = await boardOpenOrRetry(() => duplicateCard(kanbanCtxOf(actor), params.id!));
     return cardRow(card);
   },
 });
@@ -438,7 +439,7 @@ const cardsMirror = defineKanbanOp({
   input: cardsMirrorInput,
   test: "K3.7-S2.1",
   async handler({ actor, params, input }) {
-    const res = await mirrorCard(kanbanCtxOf(actor), { cardId: params.id!, toBoardId: input.toBoardId, toColumnId: input.toColumnId ?? null });
+    const res = await boardOpenOrRetry(() => mirrorCard(kanbanCtxOf(actor), { cardId: params.id!, toBoardId: input.toBoardId, toColumnId: input.toColumnId ?? null }));
     return { ok: true, mirrorId: res.mirrorId, boardId: res.boardId, boardName: res.boardName, cardNo: res.cardNo };
   },
 });
@@ -489,7 +490,8 @@ const cardsReopen = defineKanbanOp({
     const res = await hideNotFound(CARD_NOT_FOUND_TH, () => reopenCard(kanbanCtxOf(actor), params.id!));
     if (!res.ok) {
       if (res.code === "NO_OPEN_COLUMN") throw new ApiError(409, "state_conflict", res.message, "Every active column of this board is a done column.");
-      if (res.code === "WIP_LIMIT") throw new ApiError(409, "state_conflict", res.message, "The previous column is at its WIP limit. Move the card to another column with POST /cards/{id}/move.");
+      // ยังไม่ได้ย้ายอะไร ⇒ ไม่จำคำตอบนี้ไว้กับรหัสกันซ้ำ (คอลัมน์ว่างแล้วส่งซ้ำได้)
+      if (res.code === "WIP_LIMIT") throw nothingWritten(new ApiError(409, "state_conflict", res.message, "The previous column is at its WIP limit. Move the card to another column with POST /cards/{id}/move."));
       throw moveFailure(res.code, res.message);
     }
     return { ok: true, cardId: params.id!, columnId: res.columnId, columnName: res.columnName, completedAt: null, changed: res.changed };
@@ -546,7 +548,7 @@ const cardsAssigneesChange = defineKanbanOp({
   kind: "write",
   action: "kanban.card.update",
   summary:
-    "Add and take off people responsible for a card in one step, leaving everyone else as they are now, even if somebody else changed the list since you read it. All or nothing. Answers the full list, the main person first, and `changed`. Newly added people are notified. On a mirrored card the change is made on the source card.",
+    "Add and take off people responsible for a card in one step, leaving everyone else as they are now, even if somebody else changed the list since you read it. All or nothing. Answers the full list, the main person first, plus `added` and `removed` (who really changed) and `changed`. To take the step back, swap those two; the main person may differ afterwards. Newly added people are notified. On a mirrored card the change is made on the source card.",
   label: "เพิ่ม/เอาออกผู้รับผิดชอบการ์ด",
   // tool: CARD_CHANGE_ASSIGNEES_TOOL,
   input: changeInput("User ids", "GET /boards/{id}/assignees"),
@@ -560,7 +562,7 @@ const cardsAssigneesChange = defineKanbanOp({
 async function changePeople(actor: ApiActor, cardId: string, change: ListChange) {
   await assertCardEditor(actor, cardId);
   const res = await changeCardAssignees(kanbanCtxOf(actor), cardId, change);
-  return { ok: true, cardId, assigneeUserIds: res.assigneeUserIds, changed: res.changed };
+  return { ok: true, cardId, assigneeUserIds: res.assigneeUserIds, added: res.added, removed: res.removed, changed: res.changed };
 }
 
 const cardsAssigneesAdd = defineKanbanOp({
@@ -627,7 +629,7 @@ const cardsLabelsChange = defineKanbanOp({
   kind: "write",
   action: "kanban.card.update",
   summary:
-    "Put on and take off labels of a card in one step, leaving the other labels as they are now, even if somebody else changed them since you read the card. All or nothing. Answers the full list of label ids and `changed`. On a mirrored card the labels must belong to the board of the source card.",
+    "Put on and take off labels of a card in one step, leaving the other labels as they are now, even if somebody else changed them since you read the card. All or nothing. Answers the full list of label ids, plus `added` and `removed` (what really changed) and `changed`. On a mirrored card the labels must belong to the board of the source card.",
   label: "ติด/เอาออกป้ายของการ์ด",
   // tool: CARD_CHANGE_LABELS_TOOL,
   input: changeInput("Label ids", "GET /boards/{id}/labels"),
@@ -642,7 +644,7 @@ async function changeLabels(actor: ApiActor, cardId: string, change: ListChange)
   if (actor.kind === "user") assertLabelManage(actor, LABEL_DENY_TH);
   await assertCardEditor(actor, cardId);
   const res = await changeCardLabelSet(kanbanCtxOf(actor), cardId, change);
-  return { ok: true, cardId, labelIds: res.labelIds, changed: res.changed };
+  return { ok: true, cardId, labelIds: res.labelIds, added: res.added, removed: res.removed, changed: res.changed };
 }
 
 const cardsLabelsAdd = defineKanbanOp({
@@ -785,7 +787,7 @@ const cardsDetail = defineKanbanOp({
   kind: "read",
   action: "kanban.board.read",
   summary:
-    "Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed.",
+    "Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. Attachments have no `url` when read through an assistant tool. `viewerCan.complete` does not look at the board: completing still answers 409 when the board has no done column.",
   label: "อ่านการ์ดฉบับเต็ม",
   tool: {
     name: "kanban_card_detail",
@@ -794,7 +796,9 @@ const cardsDetail = defineKanbanOp({
   test: "K3.5-S2.1",
   async handler({ actor, params }) {
     const d = await getCardFullDetail(kanbanCtxOf(actor), params.id!);
-    return { ...d, ...(await viewerOf(actor, params.id!, { archived: d.status === "ARCHIVED", sourceArchived: d.sourceArchived })) };
+    // K3c (C5): ลิงก์ไฟล์เปิดได้โดยไม่ล็อกอินและไม่หมดอายุ ⇒ ไม่ออกทางเครื่องมือจนกว่า ก7 จะมีลิงก์หมดอายุ (`K3-risk-table.md`) · จอแอป/REST ได้เหมือนเดิม
+    const attachments = viaAssistant(actor) ? d.attachments.map(({ url: _url, ...a }) => a) : d.attachments;
+    return { ...d, attachments, ...(await viewerOf(actor, params.id!, { archived: d.status === "ARCHIVED", sourceArchived: d.sourceArchived })) };
   },
 });
 

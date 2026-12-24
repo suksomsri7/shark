@@ -10,6 +10,8 @@
 // 🔴 แจ้งเตือนยิง "ตรงคน" ผ่าน `notify.ts` (in-app + push รายคน + อีเมล) ไม่มีประกาศทั้งร้าน
 //    คนที่ถูก mention แต่ยังมองไม่เห็นบอร์ด (PRIVATE) → ได้สิทธิ์ VIEWER อัตโนมัติ + บอกไว้ในข้อความ
 //    ไม่งั้นแจ้งเตือนจะพาเขาไปหน้า 404 ซึ่งแย่กว่าไม่แจ้ง
+// 🔴 K3c (S1): สิทธิ์ที่แถมจาก @ ให้ได้เฉพาะ **บอร์ดที่ผู้เขียนเปิดอยู่และเป็นผู้แก้ไข** — เขียนผ่านการ์ดสะท้อน
+//    ห้ามเปิดบอร์ดต้นฉบับให้ใคร (ผู้เขียนอาจมองไม่เห็นบอร์ดนั้นเอง) ไม่ว่าผู้เขียนจะเป็นใคร
 
 import type { KanbanComment } from "@prisma/client";
 import { emitOutbox } from "@/lib/core/outbox";
@@ -19,7 +21,7 @@ import { logActivity } from "./activity-log";
 import { prisma } from "./db";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import { KANBAN_LIMITS } from "./limits";
-import { assertBoardRole, assertCardRole, grantViewerForMention } from "./members";
+import { assertBoardRole, assertCardRole, boardRoleOfUser, grantViewerForMention } from "./members";
 // K3.7 — ความเห็นเป็น "เนื้อหาการ์ด": เขียน/อ่านผ่าน cardId ที่ส่งมาต้อง resolve ไปต้นฉบับก่อนเสมอ
 import { MIRROR_SOURCE_ARCHIVED_TH, resolveMirror } from "./mirror";
 import { cardLink, notifyKanbanUser, notifyWatchers, shortenForNotice } from "./notify";
@@ -85,23 +87,30 @@ function toIdList(value: unknown): string[] {
 /**
  * แจ้งคนที่ถูก mention (ยกเว้นผู้เขียนเอง) — คนละใบต่อคน ยิงตรงคนเสมอ
  * คนที่ยังมองไม่เห็นบอร์ด → ให้สิทธิ์ VIEWER ก่อน แล้วบอกไว้ในข้อความว่าได้สิทธิ์ดูมาแล้ว
+ * `cardId`/`boardId` = ใบที่ผู้เขียนเปิดอยู่จริง (ใบสะท้อนถ้ามาทางนั้น) — ลิงก์และสิทธิ์อยู่ในขอบเขตของบอร์ดนี้เท่านั้น
+ * `source` = ต้นฉบับของใบสะท้อน: ใช้เป็นลิงก์ให้คนที่ **เห็นต้นฉบับอยู่แล้ว** แต่ไม่เห็นบอร์ดนี้ (ไม่ต้องแถมสิทธิ์ที่ไหนเลย)
  */
 async function notifyMentions(
   ctx: KanbanCtx,
-  args: { cardId: string; boardId: string; authorUserId: string; targets: string[] },
+  args: { cardId: string; boardId: string; authorUserId: string; targets: string[]; source?: { cardId: string; boardId: string } },
 ): Promise<void> {
   const targets = args.targets.filter((u) => u !== args.authorUserId);
   if (targets.length === 0) return;
-  const [card, board, author] = await Promise.all([
+  const source = args.source;
+  const [card, boards, author] = await Promise.all([
     prisma.kanbanCard.findFirst({ where: { id: args.cardId, tenantId: ctx.tenantId }, select: { title: true } }),
-    prisma.kanbanBoard.findFirst({ where: { id: args.boardId, tenantId: ctx.tenantId }, select: { name: true } }),
+    prisma.kanbanBoard.findMany({ where: { id: { in: [args.boardId, ...(source ? [source.boardId] : [])] }, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
     prisma.user.findUnique({ where: { id: args.authorUserId }, select: { name: true } }),
   ]);
   const who = author ? personName(args.authorUserId, author.name) : "เพื่อนร่วมงาน";
-  const link = cardLink(ctx.systemId, args.boardId, args.cardId);
   for (const userId of targets) {
+    const sees = async (boardId: string) => (await boardRoleOfUser(ctx, boardId, userId)) !== null;
+    const viaSource = source !== undefined && !(await sees(args.boardId)) && (await sees(source.boardId));
+    const at = viaSource ? source : { cardId: args.cardId, boardId: args.boardId };
+    const board = boards.find((b) => b.id === at.boardId);
+    const link = cardLink(ctx.systemId, at.boardId, at.cardId);
     // ให้สิทธิ์ก่อนแจ้ง — ถ้าให้ไม่ได้ (บอร์ดเต็ม/ไม่มีสิทธิ์โมดูล) ก็ยังแจ้งตามปกติ
-    const granted = await grantViewerForMention(ctx, args.boardId, userId).catch(() => false);
+    const granted = viaSource ? false : await grantViewerForMention(ctx, args.boardId, userId).catch(() => false);
     await notifyKanbanUser({
       tenantId: ctx.tenantId,
       systemId: ctx.systemId,
@@ -110,7 +119,7 @@ async function notifyMentions(
       body:
         `${who} พูดถึงคุณในการ์ด "${card?.title ?? "งาน"}"${board ? ` · บอร์ด ${board.name}` : ""} · ${link}` +
         (granted ? " · คุณได้รับสิทธิ์ดูบอร์ดนี้แล้ว (ผู้ดู)" : ""),
-      data: { cardId: args.cardId, boardId: args.boardId, systemId: ctx.systemId },
+      data: { cardId: at.cardId, boardId: at.boardId, systemId: ctx.systemId },
       email: true,
     });
   }
@@ -130,7 +139,7 @@ export async function addComment(
   opts: { aiGenerated?: boolean } = {},
 ): Promise<KanbanComment> {
   // ด่านสิทธิ์อยู่ที่การ์ด **ตามที่ขอมา** (K3.7 — เขียนผ่านตัวสะท้อนใช้สิทธิ์บอร์ดปลายทาง)
-  await assertCardRole(ctx, cardId, "EDITOR");
+  const { boardId: viewedBoardId } = await assertCardRole(ctx, cardId, "EDITOR");
   const mirror = await resolveMirror(ctx, cardId);
   if (mirror.isMirror && mirror.sourceArchived) throw new Error(MIRROR_SOURCE_ARCHIVED_TH);
   const effectiveCardId = mirror.effectiveCardId;
@@ -165,7 +174,8 @@ export async function addComment(
   });
   scheduleDrain();
 
-  await notifyMentions(ctx, { cardId: effectiveCardId, boardId, authorUserId, targets: mentions });
+  // 🔴 ส่ง "ใบที่ผู้เขียนเปิดอยู่" ไม่ใช่ต้นฉบับ (K3c S1) — ผู้แก้ไขของบอร์ดปลายทางเคยใช้ @ เปิดบอร์ดลับต้นฉบับให้คนอื่นได้
+  await notifyMentions(ctx, { cardId, boardId: viewedBoardId, authorUserId, targets: mentions, ...(mirror.isMirror ? { source: { cardId: effectiveCardId, boardId } } : {}) });
   // K2.11 — ผู้ติดตามการ์ด/คอลัมน์/บอร์ด ได้ใบ "มีความเห็นใหม่" (นอก tx · best-effort)
   // 🔴 ตัดคนที่ถูก mention ออก: เขาได้ใบ "มีคนพูดถึงคุณ" ไปแล้ว — เรื่องเดียวกันต้องไม่ได้ 2 ใบ
   {
@@ -188,8 +198,7 @@ export async function addComment(
   await publishBoardSignal(ctx, boardId, boardSignal({ type: "card.comment", boardId, cardId: effectiveCardId }));
   if (mirror.isMirror) {
     // K3.7 — บอร์ดปลายทาง (ที่กำลังแก้อยู่) ก็ต้อง refresh ด้วย ไม่ใช่แค่บอร์ดต้นฉบับ
-    const viewed = await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId: ctx.tenantId }, select: { boardId: true } });
-    if (viewed) await publishBoardSignal(ctx, viewed.boardId, boardSignal({ type: "card.comment", boardId: viewed.boardId, cardId }));
+    await publishBoardSignal(ctx, viewedBoardId, boardSignal({ type: "card.comment", boardId: viewedBoardId, cardId }));
   }
   return comment;
 }

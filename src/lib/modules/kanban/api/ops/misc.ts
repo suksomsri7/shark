@@ -59,7 +59,7 @@ const myTasksInput = z
       .string()
       .max(40)
       .optional()
-      .describe("Whose tasks to read. Only a key with `kanban.board.member.manage` may ask about someone else; other keys read the tasks of the user who created the key."),
+      .describe("Whose tasks to read. Only a key with `kanban.board.member.manage` may ask about someone else; other keys read the tasks of the user who created the key. An assistant acting for a person may ask about a colleague and gets only the cards on boards that person can see, without the colleague's watch list."),
   })
   .strict();
 
@@ -80,9 +80,13 @@ const myTasks = defineKanbanOp({
     const self = kanbanActorOf(actor);
     // 🔴 คีย์ที่ไม่ใช่ระดับ ADMIN ถามงานของคนอื่นไม่ได้ (กล่องงานของคนอื่น = ข้อมูลส่วนบุคคล)
     //    คีย์ ADMIN (มี `kanban.board.member.manage`) = เครื่องมือของเจ้าของร้าน ⇒ ถามแทนพนักงานได้
-    //    ด่านนี้ใช้กับ **คีย์ API** เท่านั้น — ผู้ช่วย AI ในแอป/คนกดยืนยัน อยู่ในร้านอยู่แล้วและมีด่านของตัวเอง
-    //    (สกิล `tasks` ถามว่า "งานของช่างเอกมีอะไรบ้าง" ได้เหมือนตอนก่อน K1.15)
-    if (actor.kind === "apikey" && input.userId && input.userId !== self.userId && boardRoleForScopes(actor.scopes) !== "ADMIN") {
+    //    K3c: ด่านของคนอยู่ที่นี่ครบแล้ว (เดิมอยู่แค่ประตูแอป) — คนในแอป = งานของตัวเองเท่านั้น เท่าเว็บ ·
+    //    ผ่านผู้ช่วย = ถามว่า "งานของช่างเอกมีอะไรบ้าง" ได้เหมือนก่อน K1.15 แต่เห็นเฉพาะบอร์ดที่ **ผู้ถาม** เห็น
+    const other = input.userId !== undefined && input.userId !== self.userId;
+    if (other && actor.via === "app") {
+      throw new ApiError(403, "forbidden", "ดูงานของคนอื่นจากหน้านี้ไม่ได้ — ดูได้เฉพาะงานของคุณ", "Only your own tasks are available here.");
+    }
+    if (actor.kind === "apikey" && other && boardRoleForScopes(actor.scopes) !== "ADMIN") {
       throw new ApiError(
         403,
         "forbidden",
@@ -101,8 +105,8 @@ const myTasks = defineKanbanOp({
         "ส่ง ?userId=<User.id>",
       );
     }
-    const target = input.userId ? { ...self, userId: input.userId } : self;
-    const data = await myTasksOverview(ctx, target, { now: new Date() });
+    const data = await myTasksOverview(ctx, self, { now: new Date(), ...(input.userId ? { ofUserId: input.userId } : {}) });
+    if (other && actor.kind === "user") data.watching = []; // สิ่งที่เขาเลือกติดตามเป็นของส่วนตัว
     // K3b: สิทธิ์ต่อแถวเป็นของ **ผู้เรียก** (ctx) ไม่ใช่ของพนักงานที่กำลังถูกดูงาน · คิวรีบทบาทครั้งเดียวทุกบอร์ด
     const roles = await boardRolesOf(ctx, [...Object.values(data.groups).flat(), ...data.watching].map((c) => c.boardId));
     const withCan = <T extends { boardId: string }>(rows: T[]) => rows.map((c) => ({ ...c, viewerCan: taskViewerCan(actor, roles.get(c.boardId) ?? null) }));
