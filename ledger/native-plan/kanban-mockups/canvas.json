@@ -115,6 +115,13 @@
    "h": 820,
    "title": "แท็บเล็ต · จอบอร์ด"
   },
+  "TabHome.dc.html": {
+   "x": 2520,
+   "y": 2528,
+   "w": 1180,
+   "h": 820,
+   "title": "แท็บเล็ต · งานของฉัน"
+  },
   "TabTasks.dc.html": {
    "x": 1260,
    "y": 2528,
@@ -363,6 +370,7 @@
   "BoardDark.dc.html",
   "CardDark.dc.html",
   "TabBoard.dc.html",
+  "TabHome.dc.html",
   "TabTasks.dc.html",
   "BoardMenu.dc.html",
   "ColumnMenu.dc.html",
