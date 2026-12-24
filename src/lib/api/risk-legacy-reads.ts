@@ -50,7 +50,7 @@ export const LEGACY_READ_TOOLS: Readonly<Record<string, ReadonlySet<string>>> = 
     "reports.cohort", "reports.overview", "reports.points", "reports.promotions", "reports.rfm", "reports.tiers", "reviews.get", "reviews.list", "reviews.settings.get",
     "reviews.stats", "reviews.summary", "rewards.list", "rewards.redemptions.lookup", "segments.count", "segments.fields", "segments.get", "segments.list",
     "segments.members", "settings.get", "sources.links.list", "sources.report", "stamps.cards.list", "stamps.stats", "tiers.history", "tiers.list", "tiers.rules.dryRun",
-    "tiers.rules.get", "vouchers.forMember", "vouchers.list", "vouchers.templates.list", "wallet.get",
+    "tiers.rules.get", "vouchers.list", "vouchers.templates.list", "wallet.get",
   ]),
   pos: new Set([
     "products.lookup", "reports.anomalies", "reports.hourly", "reports.products", "reports.shifts", "sales.byDay", "sales.summary", "shifts.xReport",

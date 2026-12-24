@@ -289,7 +289,6 @@
   "tiers.list",
   "tiers.rules.dryRun",
   "tiers.rules.get",
-  "vouchers.forMember",
   "vouchers.list",
   "vouchers.templates.list",
   "wallet.get"

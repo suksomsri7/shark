@@ -41,6 +41,7 @@ const DAY = 24 * 60 * MINUTE;
 const REPEAT_WINDOW_MS = 2 * MINUTE;
 const TICKET_MS = 30_000;
 const KEY_MAX = 200;
+const TWIN_NOTE = "ทำไปแล้วจากคำขอเดียวกัน";
 
 /** เพดาน — เกินหรือนับไม่ได้ = ข้อเสนอ · ถังนับความพยายาม (หน้าต่างคงที่) + นับงานจริงย้อนหลังแบบเลื่อนตอนจอง */
 export const immediateLimits = (w: { tenantId: string; grantId: string }) => [
@@ -205,7 +206,7 @@ async function attempt(p: OAuthPrincipal, op: ApiOp, conversationId: string, pro
           if (won.count !== 1) return false;
           // ใบคู่แฝดของการเชื่อมนี้ที่ยังรอคน (เนื้อเดียวกัน) ปิดไปพร้อมกัน — ไม่งั้นคนกดทีหลังได้ผลสองครั้ง
           await tx.$executeRaw`
-            UPDATE "AiProposal" t SET "status" = 'EXPIRED', "resultNote" = 'ทำไปแล้วจากคำขอเดียวกัน'
+            UPDATE "AiProposal" t SET "status" = 'EXPIRED', "resultNote" = ${TWIN_NOTE}
               FROM "AiProposal" m
              WHERE m."id" = ${row.id} AND t."tenantId" = m."tenantId" AND t."conversationId" = m."conversationId" AND t."kind" = m."kind"
                AND t."id" <> m."id" AND t."status" = 'PENDING' AND (t."payload" - '_request') = (m."payload" - '_request')`;
@@ -250,6 +251,10 @@ async function settled(p: OAuthPrincipal, proposalId: string): Promise<Immediate
     if (row.resultNote === null) return { text: "คำขอเดิมนี้กำลังทำอยู่ — ตรวจที่รายการจริงก่อนสั่งใหม่ (The same request is still being processed. Check the record before trying again.)", structured: { done: false, inProgress: true, actionId: proposalId }, isError: false };
     if (!(await movedElsewhere(p.tenantId, row))) return doneReply(proposalId, true, await entityOf(p.tenantId, proposalId));
     return { text: "คำขอเดิมนี้ทำไปแล้ว แต่ตอนนี้การ์ดอยู่คอลัมน์อื่น — ไม่ได้ย้ายซ้ำ สั่งใหม่ให้ส่ง idempotency_key ใหม่ (It was done before, but the card has been moved since. Nothing was done now.)", structured: { done: false, alreadyDone: true, changedSince: true, actionId: proposalId }, isError: false };
+  }
+  // ใบนี้ถูกปิดเพราะใบเนื้อเดียวกันของการเชื่อมนี้เพิ่งทำไป (แข่งกันด้วยกุญแจต่างกัน) — ไม่ใช่การปฏิเสธ แอปต้องไม่ลองใหม่เอง
+  if (row.status === "EXPIRED" && row.resultNote === TWIN_NOTE) {
+    return { text: "คำขอเนื้อเดียวกันเพิ่งทำไปแล้ว ครั้งนี้จึงไม่ได้ทำซ้ำ — ถ้าตั้งใจทำอีกครั้งให้ส่ง idempotency_key ใหม่ (An identical request was just done; this one was not done again. Only if you mean to repeat it, send a new idempotency_key.)", structured: { done: false, duplicate: true, actionId: proposalId }, isError: false };
   }
   const why = row.status === "FAILED" ? "ลงมือแล้วไม่สำเร็จหรือไม่ทราบผล — ตรวจที่รายการจริงก่อนสั่งใหม่ (It failed or the result is unknown. Check the record before trying again.)" : "คำขอเดิมนี้ถูกปฏิเสธหรือหมดอายุแล้ว (The same request was declined or has expired.)";
   return { text: `${why} · สั่งใหม่ให้ส่ง idempotency_key ใหม่`, structured: { done: false, status: row.status, actionId: proposalId }, isError: true };
