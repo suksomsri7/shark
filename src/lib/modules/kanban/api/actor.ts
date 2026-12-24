@@ -136,6 +136,14 @@ export function kanbanCtxOf(actor: ApiActor): KanbanCtx {
   };
 }
 
+/**
+ * ผู้เรียกเป็นผู้ช่วย AI ไหม (MCP คีย์/OAuth · แชท · ข้อเสนอที่คนกดยืนยัน) — คำตอบกลับไปถึงโมเดล/แอปภายนอก
+ * คนที่ใช้จอเองทาง `/api/mobile/v1` มี `via: "app"` · คีย์ REST = `apikey` · นอกนั้นถือเป็นผู้ช่วยไว้ก่อน
+ */
+export function isAssistantCaller(actor: ApiActor): boolean {
+  return actor.kind !== "apikey" && actor.via !== "app";
+}
+
 /** actor ของโมดูล (ตัวที่ service ซึ่งรับ `actor` แยกต่างหากต้องการ) */
 export function kanbanActorOf(actor: ApiActor): KanbanActor {
   return kanbanCtxOf(actor).actor!;
