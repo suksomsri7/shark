@@ -176,18 +176,36 @@ try {
     try { return { out: await fn(), hit: n >= nth }; } finally { delete P[model][method]; if (typeof P[model][method] !== "function") P[model][method] = orig; }
   };
 
+  /** คำตอบหาย: งานสำเร็จแล้ว แต่แถวกันซ้ำไม่มีผล (เพิ่งหาย · ค้างเกิน 6 นาที · ถูกตีเป็น "ไม่รู้ผล") แล้วจอส่งรหัสเดิมซ้ำแบบละ 2 ครั้ง · คืนรายการที่ผิด */
+  const { Prisma: PrismaNs } = (await import("@prisma/client" as string)) as Any;
+  const UNKNOWN = { error: { code: "idempotency_outcome_unknown", message_th: "ไม่รู้ผล", message_en: "unknown" }, requestId: "qc" };
+  const lostAnswers = async (w: { userId: string }, K: string, send: () => Promise<Res>, good: (r: Res) => boolean): Promise<string[]> => {
+    const bad: string[] = [];
+    const where = { tenantId: S.t, keyId: `u:${w.userId}:${S.t}`, idemKey: K };
+    for (const [name, data] of [["เพิ่งหาย", { status: null, responseJson: PrismaNs.DbNull, createdAt: new Date() }], ["ค้างเกิน 6 นาที", { status: null, responseJson: PrismaNs.DbNull, createdAt: new Date(Date.now() - 10 * 60_000) }], ["ไม่รู้ผล", { status: 409, responseJson: UNKNOWN }]] as [string, Any][]) {
+      const upd = await P.apiIdempotency.updateMany({ where, data });
+      for (let i = 0; i < 2; i++) {
+        const r = await send();
+        if (upd.count !== 1 || r.status !== 200 || !good(r)) bad.push(`${name}#${i}: แถว=${upd.count} ${sum(r)}`);
+      }
+    }
+    return bad;
+  };
+
   const { MEMBER_APP_ACCESS: T } = await import("@/lib/modules/member/api/app-access");
   const { MEMBER_OPS } = await import("@/lib/modules/member/api/registry");
   // ═══ 0 ตาราง ═══
   {
     const { appAccessProblems } = await import("@/lib/api/app-access");
-    const want = ["wallet.get", "rewards.list", "rewards.redeem", "giftcards.settings.get", "giftcards.balance", "giftcards.sell", "giftcards.reload", "giftcards.pin.reissue", "giftcards.postings.pending"];
+    const want = ["wallet.get", "rewards.list", "rewards.redeem", "giftcards.settings.get", "giftcards.balance", "giftcards.sell", "giftcards.reload", "giftcards.pin.reissue", "giftcards.postings.pending", "giftcards.postings.post", "giftcards.postings.dismiss", "giftcards.postings.restore"];
     const missing = want.filter((id) => !T.open[id] || T.closed[id]);
     chk("0.1", `คำสั่งของจอชุดที่สอง ${want.length} ตัวอยู่ใน open`, missing.length === 0, "ครบ", missing);
     const notYet = MEMBER_OPS.map((o: Any) => o.id).filter((id: string) => (/^(vouchers|coupons)\./.test(id) || ["wallet.apply", "wallet.quote", "giftcards.list", "giftcards.use", "giftcards.transfer", "giftcards.suspend", "giftcards.settings.set", "giftcards.preRegVat", "rewards.create", "rewards.update", "rewards.toggle"].includes(id)) && T.open[id]);
     chk("0.2", "นอกขอบเขต (voucher · คูปอง · ใช้/โอน/ระงับบัตร · รายการบัตร · ตั้งค่า) ยังปิด", notYet.length === 0, "ปิด", notYet);
     chk("0.3", "ตารางตรงกับทะเบียน", appAccessProblems(MEMBER_OPS, T).length === 0, "ไม่มีปัญหา", appAccessProblems(MEMBER_OPS, T));
     const re = MEMBER_OPS.find((o: Any) => o.id === "giftcards.pin.reissue") as Any;
+    const pd = ["giftcards.postings.post", "giftcards.postings.dismiss", "giftcards.postings.restore"].map((id) => MEMBER_OPS.find((o: Any) => o.id === id) as Any);
+    chk("0.5", "คำสั่งต่อรายการบัญชีค้าง (ลงเลย · ไม่ต้องลง · ย้อน): งานเขียน สิทธิ์ดูแลบัตร", pd.every((o) => o?.kind === "write" && o.action === "member.giftcard.manage"), "write/manage", pd.map((o) => o && [o.id, o.kind, o.action]));
     chk("0.4", "ออก PIN ใหม่ = คำสั่งอันตราย (ต้องยืนยัน + เหตุผล) · สิทธิ์ดูแลบัตร · ไม่มีเครื่องมือ MCP · PIN ไม่ถูกเก็บ", re?.kind === "danger" && re.action === "member.giftcard.manage" && !re.tool && (re.replaySecrets ?? []).includes("pin"), "danger", re && { kind: re.kind, action: re.action, tool: re.tool, rs: re.replaySecrets });
   }
 
@@ -233,6 +251,9 @@ try {
     const row = a.body?.data?.redemptionId ? await P.rewardRedemption.findUnique({ where: { id: a.body.data.redemptionId } }) : null;
     chk("3.5", "มีแค่สิทธิ์ส่งมอบก็แลกให้ได้ → ได้รหัส/QR จริง · ตัดแต้มครั้งเดียว", a.status === 200 && keysOf(a.body.data) === "code expiresAt qrCode redemptionId" && row?.qrCode === a.body.data.qrCode && row.code === a.body.data.code && row.status === "PENDING" && (await balance(memA)) === s0[1]! - 10, "200", [sum(a), await balance(memA)]);
     chk("3.6", "ส่งซ้ำรหัสเดิม = ใบเดิมพร้อมรหัส/QR ไม่ตัดซ้ำ", again.status === 200 && isDeepStrictEqual(again.body.data, a.body?.data) && (await nRed({ customerId: memA })) === 1, "ใบเดิม", [sum(a), sum(again)]);
+    const rBefore = [await nRed({ customerId: memA }), await balance(memA)];
+    const lostRedeem = await lostAnswers(fulfiller, K, () => redeem(fulfiller, memA, { rewardId: rwAny }, K), (r) => isDeepStrictEqual(r.body?.data, a.body?.data));
+    chk("3.17", "แลกสำเร็จแต่คำตอบหาย → ส่งรหัสเดิมได้ใบเดิมพร้อมรหัส/QR ไม่ตัดซ้ำ", lostRedeem.length === 0 && isDeepStrictEqual([await nRed({ customerId: memA }), await balance(memA)], rBefore), "ใบเดิม", lostRedeem);
     const other = await redeem(owner, memA, { rewardId: rwAny, unitId: UA }, K);
     chk("3.7", "คนละคนใช้ค่ารหัสกันซ้ำเดียวกัน = คนละรายการ", other.status === 200 && other.body.data.redemptionId !== a.body?.data?.redemptionId, "คนละใบ", sum(other));
     const nowIn = await app(fulfiller, "POST", `/rewards/redemptions/${a.body?.data?.redemptionId}/fulfil`, {});
@@ -462,6 +483,9 @@ try {
     const trace = (await P.posSale.findUnique({ where: { id: s2 } })).stampEventIds as string[];
     const alarms = (ref: string) => P.opsEvent.count({ where: { tenantId: S.t, level: "ERROR", source: "stamp-auto", detail: { contains: ref } } }) as Promise<number>;
     chk("5.3", "ฐานสะดุดที่ใบหนึ่งจนหมดรอบลอง → ไม่โยนออกนอกโมดูลตรา แต่มีบันทึก ERROR และบอกผู้เรียก (failed) · ใบอื่นได้ตราและบิลจำร่องรอยไว้", boom.ok && boom.r.failed === true && (await alarms(s2)) === 1 && after.length === 1 && after[0].progress.cardId === auto2 && isDeepStrictEqual(trace, [after[0].id]), "failed + ERROR 1 + 1 ใบ", [boom, await alarms(s2), after.length, trace]);
+    const note = await P.opsEvent.findFirst({ where: { tenantId: S.t, source: "stamp-auto", detail: { contains: s2 } } });
+    const bill = await P.posSale.findUnique({ where: { id: s2 } });
+    chk("5.11", "บันทึกตราที่หาย: ไม่สัญญาการเล่นเหตุการณ์ซ้ำที่ไม่มีจริง บอกให้ประทับเอง และมีร้าน · บิล · สมาชิก · ใบ · จำนวนดวง (เฉพาะใบที่ขาด)", !/เล่นเหตุการณ์ซ้ำ/.test(note?.message ?? "เล่นเหตุการณ์ซ้ำ") && /ประทับเอง/.test(note.message) && [S.t, s2, bill.receiptNo, m, auto, "x1"].every((x) => note.detail.includes(x)) && !note.detail.includes(auto2), "ครบ", note);
     const retry = await run(s2);
     const all = await evs(s2);
     const trace2 = (await P.posSale.findUnique({ where: { id: s2 } })).stampEventIds as string[];
@@ -593,6 +617,12 @@ try {
     const c = await sell(staffA, { recipient: { contact: { name: "คุณแม่", phone: "0891234567" } }, payMethods: pay(50_000, "PROMPTPAY") });
     const cr = c.body?.data?.giftCardId ? await P.giftCard.findUnique({ where: { id: c.body.data.giftCardId } }) : null;
     chk("7.8", "ผู้รับที่ไม่ใช่สมาชิก: ชื่อ + เบอร์ถูกบันทึก (เดิมเบอร์หายเงียบ) · ชื่อว่างได้", c.status === 200 && cr?.recipientContact?.name === "คุณแม่" && cr.recipientContact.phone === "0891234567" && cr.ownerCustomerId === null && (await sell(staffA, { recipient: { contact: {} } })).status === 200, "บันทึก", [sum(c), cr?.recipientContact]);
+    const KS = `${TAG}-sell-shared`;
+    const [pa, pb] = await Promise.all([sell(staffA, {}, KS), sell(staffB, { unitId: UB }, KS)]);
+    const nShared = await cards();
+    const [ida, idb] = [pa.body?.data?.giftCardId, pb.body?.data?.giftCardId];
+    const lostShared = [...(await lostAnswers(staffA, KS, () => sell(staffA, {}, KS), (r) => r.body.data.giftCardId === ida && r.body.data.pin === null)), ...(await lostAnswers(staffB, KS, () => sell(staffB, { unitId: UB }, KS), (r) => r.body.data.giftCardId === idb && r.body.data.pin === null))];
+    chk("7.24", "พนักงานสองคนใช้รหัสกันซ้ำค่าเดียวกัน → คนละใบ คนละ PIN · คำตอบหายแล้วส่งซ้ำ ได้ใบของตัวเอง ไม่ใช่ของอีกคน", pa.status === 200 && pb.status === 200 && !!pa.body.data.pin && !!pb.body.data.pin && ida !== idb && lostShared.length === 0 && (await cards()) === nShared, "คนละใบ", [sum(pa).slice(0, 60), sum(pb).slice(0, 60), lostShared]);
     const n0 = await cards();
     const par = await Promise.all(Array.from({ length: 5 }, () => sell(staffA, {}, `${TAG}-sell-par`)));
     chk("7.9", "รหัสเดิมพร้อมกัน 5 → บัตรใบเดียว PIN ออกครั้งเดียว", (await cards()) === n0 + 1 && par.filter((r) => r.body?.data?.pin).length === 1 && par.every((r) => r.status === 200 || r.status === 409), "1", par.map((r) => `${r.status} ${code(r) ?? ""}`));
@@ -622,7 +652,17 @@ try {
     await P.accountSystemLink.create({ data: { tenantId: S.t, systemId: accSys, linkedKind: "POS", linkedId: S.sys.POS } });
     await setG({ accountingLink: true });
     const { giftCardExpire } = (await import("@/lib/platform/cron" as string)) as Any; // งานรายวันตัวจริง (ห้ามเรียกตัวรับเหตุการณ์เองในหมวดนี้)
-    const pend = async (w: Who = owner) => app(w, "GET", "/giftcards/postings/pending");
+    const pend = async (w: Who = owner, status = "") => app(w, "GET", `/giftcards/postings/pending${status ? `?status=${status}` : ""}`);
+    const { sweepUnposted } = (await import("@/lib/modules/giftcard/postings" as string)) as Any;
+    const DAY = 86_400_000;
+    /** งานรายวันของอีก `d` วัน (ลองไม่ผ่านแล้วระบบเว้นระยะ — ข้อสอบเดินเวลาแทนการรอ) */
+    const sweep = (d = 0, x: Any = {}) => sweepUnposted({ now: new Date(Date.now() + d * DAY), ...x });
+    const act = (w: Who, id: string, what: "post" | "dismiss" | "restore", body: Any = what === "dismiss" ? { reason: "ลงใบสำคัญเองแล้ว JV-9" } : {}) => app(w, "POST", `/giftcards/postings/${id}/${what}`, body);
+    const noteKey = (txnId: string) => `giftcard-post-${txnId}`;
+    const txnOf = (giftCardId: string, type: string) => P.giftCardTxn.findFirst({ where: { giftCardId, type }, orderBy: { createdAt: "desc" } });
+    const helperRows = (giftCardId: string) => P.giftCardTxn.count({ where: { giftCardId, refType: "POST_PENDING" } }) as Promise<number>;
+    const itemOf = (r: Res, id: string) => (r.body?.data?.items ?? []).find((x: Any) => x.id === id);
+    const link = { tenantId: S.t, linkedKind: "POS", linkedId: S.sys.POS };
     const jv = (refType: string, refId: string) => P.accountJournalEntry.count({ where: { tenantId: S.t, refType, refId } }) as Promise<number>;
     const cardOf = (id?: string) => P.giftCard.findUnique({ where: { id: id ?? "" } });
     await setG({ accountingLink: false });
@@ -666,23 +706,220 @@ try {
     const shutRel = await app(staffA, "POST", `/giftcards/${shut.body?.data?.cardNumber}/reload`, { satang: 10_000, payMethods: pay(10_000), unitId: UA });
     const h1 = await pend();
     await giftCardExpire();
-    await giftCardExpire();
+    await giftCardExpire(); // วันเดิมซ้ำ = ยังไม่ถึงรอบ ไม่ลองถี่
+    const sameDay = await pend();
+    await sweep(8);
     const h2 = await pend();
     const by = (r: Res, type: string) => (r.body?.data?.items ?? []).find((x: Any) => x.type === type && x.giftCardId === shutId);
-    chk("7.19", "งวดบัญชีปิด: ขายได้ แต่รายการค้างบอกเหตุผลชัดและให้คนแก้ · งานรายวันนับครั้งที่ลองเพิ่ม ไม่วนเงียบ · เติมของบัตรใบนั้นก็ขึ้นค้าง", shut.status === 200 && shutRel.status === 200 && by(h1, "SELL")?.reason === "period_closed" && by(h1, "SELL").needsAction === true && /งวด/.test(by(h1, "SELL").message ?? "") && by(h2, "SELL")?.attempts >= by(h1, "SELL").attempts + 2 && !!by(h1, "RELOAD") && !!by(h2, "RELOAD") && h2.body.data.total === 2, "period_closed", [sum(shut).slice(0, 40), sum(shutRel), h1.body?.data, h2.body?.data]);
+    chk("7.19", "งวดบัญชีปิด: ขายได้ แต่รายการค้างบอกเหตุผลชัดและให้คนแก้ (ไม่ชวนให้ลงมือเอง — ระบบจะลงซ้ำ) · งานรายวันนับครั้งที่ลองเพิ่ม ไม่วนเงียบ · เติมของบัตรใบนั้นก็ขึ้นค้าง", shut.status === 200 && shutRel.status === 200 && by(h1, "SELL")?.reason === "period_closed" && by(h1, "SELL").needsAction === true && /งวด/.test(by(h1, "SELL").message ?? "") && !/ลงเอง|ลงบัญชีเอง/.test(by(h1, "SELL").message) && by(sameDay, "SELL")?.attempts === by(h1, "SELL").attempts + 1 && by(h2, "SELL")?.attempts === by(h1, "SELL").attempts + 2 && !!by(h1, "RELOAD") && !!by(h2, "RELOAD") && h2.body.data.total === 2, "period_closed", [sum(shut).slice(0, 40), sum(shutRel), h1.body?.data, h2.body?.data]);
     const [pr, pf, pk] = [await pend(staffA), await pend(cardMgrB), await api(S.key, "GET", "/giftcards/postings/pending")];
     chk("7.20", "รายการค้าง: ไม่มีสิทธิ์ดูแลบัตร → 403 · ผู้ดูแลสาขาอื่นไม่เห็น · คีย์ API ชุดผู้ดูแลอ่านได้เท่ากัน", denied(pr, 403, "scope_missing") && pf.status === 200 && pf.body.data.total === 0 && pk.status === 200 && isDeepStrictEqual(pk.body.data, h2.body?.data), "403/0/เท่ากัน", [sum(pr), sum(pf), sum(pk)]);
     await period("OPEN");
-    await giftCardExpire();
+    await sweep(30);
     const shutTx = await P.giftCardTxn.findFirst({ where: { giftCardId: shutId, type: "RELOAD" } });
     chk("7.21", "เปิดงวดแล้ว งานรายวันลงครบทั้งขายและเติม", !!(await cardOf(shutId))?.accountingDocId && (await jv("GiftCard", shutId)) === 1 && (await jv("GiftCardTxn", shutTx?.id ?? "-")) === 1 && (await pend()).body?.data?.total === 0, "ครบ", [await cardOf(shutId).then((c: Any) => c?.accountingDocId), sum(await pend())]);
-    // เครื่องตายหลังรับเงินก่อนลงบัญชี (ไม่มีใครได้บันทึกว่าล้ม): งานรายวันยังต้องเจอ
-    const dead = await sell(staffA);
+    // เครื่องตายหลังรับเงินก่อนลงบัญชี: ไม่มีใบสำคัญ ไม่มีใครได้จดว่าล้ม (แถวช่วยจำยังเป็นค่าตอนเปิดในธุรกรรมขาย)
+    const untried = JSON.stringify({ attempts: 0, reason: "not_tried", message: null, at: null });
+    const dead = await faulty("AccountJournalEntry", "true", () => sell(staffA), "P0001");
     const deadId = dead.body?.data?.giftCardId as string;
-    await P.giftCard.update({ where: { id: deadId }, data: { accountingDocId: null } });
+    const deadRel = await faulty("AccountJournalEntry", "true", () => rl(`${TAG}-rel-dead`), "P0001");
+    const [deadTx, deadRelTx] = [await txnOf(deadId, "SELL"), await txnOf(goodRow.id, "RELOAD")];
+    await P.giftCardTxn.updateMany({ where: { tenantId: S.t, idempotencyKey: { in: [noteKey(deadTx.id), noteKey(deadRelTx.id)] } }, data: { refId: untried } });
+    const before = [await jv("GiftCard", deadId), await jv("GiftCardTxn", deadRelTx.id), (await cardOf(deadId)).accountingDocId];
     const h3 = await pend();
     await giftCardExpire();
-    chk("7.22", "เครื่องตายก่อนลงบัญชี (ไม่มีบันทึกการล้ม) → ยังขึ้นค้าง และผูกกับรายการบัญชีเดิมโดยไม่ลงซ้ำ", h3.body?.data?.total === 1 && h3.body.data.items[0].giftCardId === deadId && !!(await cardOf(deadId))?.accountingDocId && (await jv("GiftCard", deadId)) === 1, "1", [sum(h3), await jv("GiftCard", deadId)]);
+    chk("7.22", "เครื่องตายก่อนมีใบสำคัญ (ขายและเติม) → ขึ้นค้างว่ายังไม่ได้ลอง แล้วงานรายวันลงใบใหม่ให้จริงอย่างละใบ", isDeepStrictEqual(before, [0, 0, null]) && deadRel.status === 200 && h3.body?.data?.total === 2 && itemOf(h3, deadTx.id)?.reason === "not_tried" && itemOf(h3, deadRelTx.id)?.reason === "not_tried" && !!(await cardOf(deadId))?.accountingDocId && (await jv("GiftCard", deadId)) === 1 && (await jv("GiftCardTxn", deadRelTx.id)) === 1 && (await pend()).body?.data?.total === 0, "0 → 1/1", [before, sum(h3), await jv("GiftCard", deadId), await jv("GiftCardTxn", deadRelTx.id)]);
+
+    // ── ม1: ขายตอนเปิดลงบัญชี แต่จุดขายยังไม่เชื่อมสมุด = การขายไม่มีวันถูกลง ──
+    await cool();
+    await P.accountSystemLink.updateMany({ where: link, data: { enabled: false } });
+    const un = await sell(staffA);
+    const unId = un.body?.data?.giftCardId as string;
+    const unNum = un.body?.data?.cardNumber as string;
+    const topUp = (num: string, idem?: string, satang = 10_000) => app(staffA, "POST", `/giftcards/${num}/reload`, { satang, payMethods: pay(satang), unitId: UA }, idem);
+    const unRel1 = await topUp(unNum);
+    await P.accountSystemLink.updateMany({ where: link, data: { enabled: true } });
+    const unRel2 = await topUp(unNum);
+    const p24 = await pend();
+    await sweep();
+    chk("7.25", "ขายตอนจุดขายยังไม่เชื่อมสมุด แล้วเติม (ก่อนและหลังเชื่อม) → ไม่มีรายการค้างปลอม ไม่มีแถวช่วยจำ ไม่ลงย้อนหลัง", [un, unRel1, unRel2].every((r) => r.status === 200) && p24.body?.data?.total === 0 && (await helperRows(unId)) === 0 && (await jv("GiftCard", unId)) === 0 && (await pend()).body?.data?.total === 0, "0", [sum(un).slice(0, 40), sum(unRel1), sum(unRel2), sum(p24), await helperRows(unId)]);
+    const okAfter = await sell(staffA);
+    chk("7.26", "หลังเชื่อมสมุดแล้ว ขายใบใหม่ลงบัญชีตามปกติ", !!(await cardOf(okAfter.body?.data?.giftCardId))?.accountingDocId, "ลง", sum(okAfter).slice(0, 60));
+
+    // ── ม2(ข): ทำเครื่องหมายว่าลงเองแล้ว ──
+    await cool();
+    await period("CLOSED");
+    const KH = `${TAG}-sell-hand`;
+    const hand = await sell(staffA, {}, KH);
+    const handId = hand.body?.data?.giftCardId as string;
+    const handNum = hand.body?.data?.cardNumber as string;
+    const handTx = await txnOf(handId, "SELL");
+    const xTx = `x${rand}ghost`;
+    const no = [await act(staffA, handTx.id, "dismiss"), await act(mgr, handTx.id, "dismiss"), await act(cardMgrB, handTx.id, "dismiss"), await act(owner, xTx, "dismiss"), await act(owner, handTx.id, "dismiss", {}), await act(owner, handTx.id, "dismiss", { reason: "สั้น" })];
+    const crossKey = await api(X.key, "POST", `/giftcards/postings/${handTx.id}/dismiss`, { reason: "ร้านอื่นสั่ง" });
+    chk("7.27", "ไม่ต้องลง: ไม่มีสิทธิ์ดูแลบัตร 403 · สาขาอื่น/ไม่มีจริง/ร้านอื่น 404 ข้อความเดียวกัน · ไม่มีเหตุผล 422 · รายการยังค้างเหมือนเดิม", denied(no[0]!, 403) && denied(no[1]!, 403) && denied(no[2]!, 404) && denied(no[3]!, 404) && denied(crossKey, 404) && new Set([no[2], no[3], crossKey].map((r) => r!.body.error.message_th)).size === 1 && denied(no[4]!, 422) && denied(no[5]!, 422) && !!itemOf(await pend(), handTx.id), "403/404/422", [...no.map(sum), sum(crossKey)]);
+    const dis = [await act(cardMgrA, handTx.id, "dismiss"), await act(cardMgrA, handTx.id, "dismiss")];
+    const [open, gone] = [await pend(), await pend(owner, "dismissed")];
+    const handRel = await topUp(handNum);
+    await period("OPEN");
+    await sweep();
+    await sweep(30);
+    await P.apiIdempotency.deleteMany({ where: { tenantId: S.t, idemKey: KH } });
+    const again = await sell(staffA, {}, KH); // ขายซ้ำคีย์เดิมถึงบริการ
+    await G.ensureGiftCardSalePosted(S.t, handId, { accountingLink: true }).catch(() => null); // ตัวรับเหตุการณ์
+    const relTx = await txnOf(handId, "RELOAD");
+    const pRel = await pend();
+    chk("7.28", "ทำเครื่องหมายแล้วเปิดงวด → ไม่มีทางไหนลงซ้ำ (งานรายวัน · ขายซ้ำรหัสเดิม · ตัวรับเหตุการณ์) · หายจากรายการค้าง อยู่ในรายการที่ทำเครื่องหมายพร้อมเหตุผล", dis.every((r) => r.status === 200 && r.body.data.dismissed === true) && !itemOf(open, handTx.id) && itemOf(gone, handTx.id)?.reason === "dismissed" && itemOf(gone, handTx.id)?.message === "ลงใบสำคัญเองแล้ว JV-9" && again.status === 200 && again.body.data.giftCardId === handId && (await jv("GiftCard", handId)) === 0 && (await cardOf(handId)).accountingDocId === null, "0", [...dis.map(sum), sum(gone), sum(again).slice(0, 60), await jv("GiftCard", handId)]);
+    chk("7.29", "เติมบัตรที่การขายถูกกันไว้ → ไม่บอกว่าระบบจะลงให้ บอกว่าต้องมีคนทำ · สั่งลงไม่ได้ (409) · ทำเครื่องหมายได้", handRel.status === 200 && itemOf(pRel, relTx.id)?.reason === "sale_excluded" && itemOf(pRel, relTx.id).needsAction === true && denied(await act(owner, relTx.id, "post"), 409) && (await act(owner, relTx.id, "dismiss")).status === 200 && (await pend()).body?.data?.total === 0, "sale_excluded", [sum(handRel), sum(pRel)]);
+    const denyPost = await act(owner, handTx.id, "post");
+    const back = [await act(owner, handTx.id, "restore"), await act(owner, handTx.id, "restore")];
+    await sweep();
+    const late = [await act(owner, handTx.id, "dismiss"), await act(owner, handTx.id, "restore")];
+    const au = (await P.auditLog.findMany({ where: { tenantId: S.t, targetType: "GiftCard", targetId: handId }, orderBy: { createdAt: "asc" } })) as Any[];
+    chk("7.30", "ย้อนเครื่องหมาย → งานรายวันลงให้ครั้งเดียว · ที่ทำเครื่องหมายอยู่สั่งลงไม่ได้ (409) · ลงแล้วทำเครื่องหมาย/ย้อนไม่ได้ (409)", denied(denyPost, 409) && back.every((r) => r.status === 200 && r.body.data.dismissed === false) && (await jv("GiftCard", handId)) === 1 && !!(await cardOf(handId)).accountingDocId && late.every((r) => denied(r, 409)), "1", [sum(denyPost), ...back.map(sum), ...late.map(sum), await jv("GiftCard", handId)]);
+    const mine = au.filter((r) => r.after?.txnId === handTx.id);
+    chk("7.31", "บันทึกว่าใครทำเครื่องหมาย เหตุผล ทางไหน และใครย้อน — ครั้งละหนึ่งแถว (ทำซ้ำไม่เพิ่ม)", mine.length === 2 && mine[0].actorId === cardMgrA.userId && mine[0].after.reason === "ลงใบสำคัญเองแล้ว JV-9" && mine[0].after.via === "app" && mine[0].after.opId === "giftcards.postings.dismiss" && mine[1].after.opId === "giftcards.postings.restore" && mine[1].actorId === uOwner, "2", au.map((r) => [r.actorId, r.after]));
+    await act(owner, relTx.id, "restore");
+    const relPost = await act(owner, relTx.id, "post");
+    chk("7.32", "การขายลงแล้ว ย้อนรายการเติม + สั่งลงเลย → ลงทันที", relPost.status === 200 && relPost.body.data.posted === true && (await jv("GiftCardTxn", relTx.id)) === 1 && (await helperRows(handId)) === 0, "posted", sum(relPost));
+
+    // ── ม2(ค): รายการก่อนขึ้นรุ่นนี้ = ไม่ลงเองจนกว่ามีคนสั่ง ──
+    await cool();
+    const OLD = new Date("2026-12-10T05:00:00Z");
+    await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01', "createdAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+    const age = async (cardId: string) => {
+      await P.$executeRaw`UPDATE "GiftCardTxn" SET "createdAt" = ${OLD} WHERE "giftCardId" = ${cardId}`;
+      await P.$executeRaw`UPDATE "GiftCard" SET "createdAt" = ${OLD} WHERE id = ${cardId}`;
+    };
+    /** รายการของรุ่นก่อน: รับเงินแล้ว ลงบัญชีไม่สำเร็จ ไม่มีแถวช่วยจำ (`tried` = มีแถวแต่เก่ากว่าจุดตัด) */
+    const oldSale = async (tried = false) => {
+      const r = await faulty("AccountJournalEntry", "true", () => sell(staffA), "P0001");
+      const id = r.body.data.giftCardId as string;
+      if (!tried) await P.giftCardTxn.deleteMany({ where: { giftCardId: id, refType: "POST_PENDING" } });
+      await age(id);
+      return { id, num: r.body.data.cardNumber as string, tx: (await txnOf(id, "SELL")).id as string };
+    };
+    const [o1, o2, o3] = [await oldSale(), await oldSale(true), await oldSale()];
+    const baseCard = await sell(staffA);
+    const oldRelCard = baseCard.body.data as Any;
+    await faulty("AccountJournalEntry", "true", () => topUp(oldRelCard.cardNumber), "P0001");
+    await P.giftCardTxn.deleteMany({ where: { giftCardId: oldRelCard.giftCardId, refType: "POST_PENDING" } });
+    await age(oldRelCard.giftCardId);
+    const oldRel = await txnOf(oldRelCard.giftCardId, "RELOAD");
+    const q1 = await pend();
+    await sweep(); await sweep(9); await giftCardExpire();
+    const q2 = await pend();
+    const olds = [o1.tx, o2.tx, o3.tx, oldRel.id];
+    chk("7.33", "ขาย/เติมเก่ากว่าจุดตัด (ไม่มีหรือมีแถวช่วยจำ) → แสดงว่าต้องมีคนตัดสิน งานรายวันไม่ลงให้เอง", [q1, q2].every((q) => q.body?.data?.total === 4 && olds.every((id) => itemOf(q, id)?.reason === "needs_decision" && itemOf(q, id).needsAction === true && /[ก-๙]/.test(itemOf(q, id).message ?? ""))) && (await jv("GiftCard", o1.id)) + (await jv("GiftCard", o2.id)) + (await jv("GiftCard", o3.id)) + (await jv("GiftCardTxn", oldRel.id)) === 0, "4 รายการ · 0 ใบ", [sum(q1), q2.body?.data?.items?.map((x: Any) => [x.type, x.reason])]);
+    const waitOld = await topUp(o3.num); // เติมบัตรที่การขายเก่ายังรอคนตัดสิน
+    const waitTx = await txnOf(o3.id, "RELOAD");
+    const q3 = itemOf(await pend(), waitTx.id);
+    const d3 = [await act(owner, o3.tx, "dismiss"), await act(owner, o3.tx, "restore")];
+    await sweep();
+    chk("7.34", "เติมบัตรที่การขายเก่ารอตัดสิน → บอกว่าต้องมีคนทำก่อน · ทำเครื่องหมายแล้วย้อนรายการเก่า กลับไปรอตัดสิน ไม่กลายเป็นลงเอง", waitOld.status === 200 && q3?.reason === "waiting_sale" && q3.needsAction === true && d3.every((r) => r.status === 200) && itemOf(await pend(), o3.tx)?.reason === "needs_decision" && (await jv("GiftCard", o3.id)) === 0, "needs_decision", [q3, ...d3.map(sum), await jv("GiftCard", o3.id)]);
+    const g = [await act(owner, o1.tx, "post"), await act(owner, o1.tx, "post"), await act(owner, oldRel.id, "post"), await act(cardMgrB, o2.tx, "post"), await act(staffA, o2.tx, "post")];
+    chk("7.35", "สั่ง \"ลงรายการนี้เลย\" → ลงครั้งเดียว วันที่ = วันรับเงิน · สั่งซ้ำไม่ลงซ้ำ · สาขาอื่น 404 · ไม่มีสิทธิ์ 403", g.slice(0, 3).every((r) => r.status === 200 && r.body.data.posted === true) && denied(g[3]!, 404) && denied(g[4]!, 403) && (await jv("GiftCard", o1.id)) === 1 && (await jv("GiftCardTxn", oldRel.id)) === 1 && Math.abs((await P.accountJournalEntry.findFirst({ where: { tenantId: S.t, refId: o1.id } })).date.getTime() - OLD.getTime()) < DAY && (await jv("GiftCard", o2.id)) === 0, "1/1", g.map(sum));
+    await period("CLOSED");
+    const wait = await act(owner, o2.tx, "post");
+    await period("OPEN");
+    await sweep();
+    chk("7.36", "สั่งลงตอนงวดปิด → posted false พร้อมเหตุ · เปิดงวดแล้วงานรายวันรับช่วงต่อ (มีคนสั่งแล้ว)", wait.status === 200 && wait.body.data.posted === false && wait.body.data.reason === "period_closed" && /งวด/.test(wait.body.data.message ?? "") && (await jv("GiftCard", o2.id)) === 1, "false → 1", [sum(wait), await jv("GiftCard", o2.id)]);
+    const keyPost = await api(S.key, "POST", `/giftcards/postings/${o3.tx}/post`, {});
+    await sweep();
+    chk("7.37", "คีย์ API ชุดผู้ดูแลสั่งได้เท่ากัน · การเติมที่รออยู่ลงตามในรอบถัดไป", keyPost.status === 200 && keyPost.body.data.posted === true && (await jv("GiftCard", o3.id)) === 1 && (await jv("GiftCardTxn", waitTx.id)) === 1 && (await pend()).body?.data?.total === 0, "ครบ", [sum(keyPost), sum(await pend())]);
+
+    // ── ก1: เพดานต่อรอบ · เว้นระยะ · บันทึกเดียวต่อรอบ · งบเวลา ──
+    await cool();
+    await period("CLOSED");
+    const many: { id: string; tx: string }[] = [];
+    for (let i = 0; i < 5; i++) { const r = await sell(owner); many.push({ id: r.body.data.giftCardId, tx: (await txnOf(r.body.data.giftCardId, "SELL")).id }); }
+    const tries = async () => { const p = await pend(); return many.map((x) => itemOf(p, x.tx)?.attempts as number); };
+    const warns = () => P.opsEvent.count({ where: { source: "giftcard-post", level: "WARN", detail: { contains: "left=" } } }) as Promise<number>;
+    const rowWarns = () => P.opsEvent.count({ where: { source: "giftcard-post", level: "WARN", tenantId: S.t } }) as Promise<number>;
+    const [t0, w0, rw0] = [await tries(), await warns(), await rowWarns()];
+    const r1 = await sweep(0, { max: 2 });
+    const t1 = await tries();
+    const r2 = await sweep(0, { max: 2 });
+    const t2 = await tries();
+    await sweep(0, { max: 2 });
+    const t3 = await tries();
+    await sweep(0, { max: 2 });
+    const t4 = await tries();
+    const add = (t: number[]) => t.reduce((n, x, i) => n + x - t0[i]!, 0);
+    chk("7.38", "ค้างเยอะ: รอบหนึ่งลองไม่เกินเพดาน รอบถัดไปหยิบที่ยังไม่ได้ลองก่อน ไม่วนรายการเดิม · ครบแล้ววันเดียวกันไม่ลองซ้ำ · เตือนครั้งเดียวต่อรอบ", r1.left === 2 && r2.left === 2 && isDeepStrictEqual([add(t1), add(t2), add(t3), add(t4)], [2, 4, 5, 5]) && t4.every((x, i) => x === t0[i]! + 1) && (await warns()) === w0 + 3 && (await rowWarns()) === rw0, "2 4 5 5 · เตือน 3", [r1, r2, t0, t1, t2, t3, t4, (await warns()) - w0, (await rowWarns()) - rw0]);
+    const gap = async (d: number) => { const b = add(await tries()); await sweep(d); return add(await tries()) - b; };
+    const gaps = [await gap(1), await gap(1.5), await gap(3), await gap(4), await gap(7), await gap(8), await gap(14)];
+    chk("7.39", "เว้นระยะห่างขึ้นตามจำนวนรอบ: 1 · 2 · 4 · 7 วัน", isDeepStrictEqual(gaps, [5, 0, 5, 0, 5, 0, 5]), "5 0 5 0 5 0 5", gaps);
+    await period("OPEN");
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    let ready!: () => void;
+    const isHeld = new Promise<void>((r) => { ready = r; });
+    const holder = P.$transaction(async (tx: Any) => { await tx.$queryRawUnsafe(`SELECT id FROM "GiftCard" WHERE id IN (${many.map((x) => `'${x.id}'`).join(",")}) FOR UPDATE`); ready(); await held; }, { timeout: 60_000, maxWait: 15_000 });
+    await isHeld;
+    const t = Date.now();
+    const slow = await Promise.race([sweep(60, { budgetMs: 1_500 }), new Promise((r) => setTimeout(() => r("ค้าง"), 12_000))]);
+    const took = Date.now() - t;
+    release();
+    await holder;
+    chk("7.40", "ฐานค้างกลางรายการ → ตัวกวาดคืนภายในงบเวลา ไม่โยน งานถัดไปของ cron ได้ทำต่อ", (slow as Any)?.timedOut === true && took < 4_000, "≤ 1.5 วิ", [slow, took]);
+    await new Promise((r) => setTimeout(r, 1_500));
+    await sweep(60);
+    chk("7.41", "พ้นเหตุแล้วรอบถัดไปลงครบ อย่างละใบเดียว", (await Promise.all(many.map((x) => jv("GiftCard", x.id)))).every((n) => n === 1) && (await pend()).body?.data?.total === 0, "1×5", [await Promise.all(many.map((x) => jv("GiftCard", x.id))), sum(await pend())]);
+
+    // ── เลขที่ใบสำคัญชน ≠ ลงแล้ว ──
+    await cool();
+    const clash = await faulty("AccountJournalEntry", "true", async () => [await topUp(goodRow.number), await sell(staffA)], "23505");
+    const [cRel, cSell] = [await txnOf(goodRow.id, "RELOAD"), await txnOf(clash[1]!.body?.data?.giftCardId, "SELL")];
+    const pc = await pend();
+    await sweep();
+    chk("7.42", "ลงบัญชีชนค่าไม่ซ้ำอื่น (เลขที่ใบสำคัญ) โดยยังไม่มีใบของรายการนี้ → ยังค้าง ไม่ถูกถือว่าลงแล้ว · รอบถัดไปลงให้", clash.every((r) => r.status === 200) && itemOf(pc, cRel.id)?.reason === "temporary" && itemOf(pc, cSell.id)?.reason === "temporary" && (await jv("GiftCardTxn", cRel.id)) === 1 && (await jv("GiftCard", cSell.giftCardId)) === 1 && (await pend()).body?.data?.total === 0, "temporary → 1", [clash.map((r) => sum(r).slice(0, 60)), sum(pc), await jv("GiftCardTxn", cRel.id), await jv("GiftCard", cSell.giftCardId)]);
+
+    // ── ตัวกวาดวิ่งพร้อมการขาย/เติม/คิวเหตุการณ์ ──
+    const races: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      await cool();
+      const stuck = await faulty("AccountJournalEntry", "true", async () => { const c = await sell(staffA); const u = await topUp(c.body.data.cardNumber); return { id: c.body.data.giftCardId as string, num: c.body.data.cardNumber as string, ok: u.status }; }, "P0001");
+      const oldTx = await txnOf(stuck.id, "RELOAD");
+      const out = await Promise.allSettled([sweep(), sweep(), topUp(stuck.num), G.ensureGiftCardSalePosted(S.t, stuck.id, { accountingLink: true }), sell(staffA)]);
+      await sweep(40);
+      const fresh = await txnOf(stuck.id, "RELOAD");
+      const sold2 = (out[4] as Any).value?.body?.data?.giftCardId as string;
+      const n = [await jv("GiftCard", stuck.id), await jv("GiftCardTxn", oldTx.id), await jv("GiftCardTxn", fresh.id), await jv("GiftCard", sold2), await helperRows(stuck.id), (await pend()).body?.data?.total];
+      if (!isDeepStrictEqual(n, [1, 1, 1, 1, 0, 0]) || oldTx.id === fresh.id) races.push(`#${i} ${JSON.stringify(n)}`);
+    }
+    const dup = (await P.$queryRaw`SELECT count(*)::int AS n FROM (SELECT "refType", "refId" FROM "AccountJournalEntry" WHERE "tenantId" = ${S.t} AND "refType" IN ('GiftCard', 'GiftCardTxn') GROUP BY 1, 2 HAVING count(*) > 1) d`)[0].n;
+    chk("7.43", "ตัวกวาดสองตัว + เติม + ขาย + ตัวรับเหตุการณ์พร้อมกัน 6 รอบ → ทุกรายการมีใบสำคัญใบเดียว ไม่มีแถวช่วยจำค้าง", races.length === 0 && dup === 0, "1 1 1 1 0 0", [races, dup]);
+    const toggles: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const c = await faulty("AccountJournalEntry", "true", () => sell(staffA), "P0001");
+      const id = c.body.data.giftCardId as string;
+      const tx = (await txnOf(id, "SELL")).id as string;
+      const [, d] = await Promise.all([sweep(), act(owner, tx, "dismiss")]);
+      await sweep(40);
+      const n = await jv("GiftCard", id);
+      if (!((d.status === 200 && n === 0) || (d.status === 409 && n === 1))) toggles.push(`#${i} ${d.status}/${n}`);
+      if (i % 3 === 0) await cool();
+    }
+    chk("7.44", "กด \"ไม่ต้องลง\" พร้อมงานรายวัน 6 รอบ → เกิดอย่างใดอย่างหนึ่ง (บอกสำเร็จ = ไม่มีใบ · 409 = ลงแล้วใบเดียว)", toggles.length === 0, "อย่างเดียว", toggles);
+
+    // ── แถวช่วยจำไม่โผล่ที่อื่น ──
+    await cool();
+    const mw = await mkMember(S.key, `ถือบัตร${rand}`, UA);
+    const wb = await faulty("AccountJournalEntry", "true", async () => { const c = await sell(staffA, { buyerCustomerId: mw, recipient: { customerId: mw } }); await topUp(c.body.data.cardNumber); return c.body.data as Any; }, "P0001");
+    const [wal, hist, act360, rows] = [await app(staffA, "GET", `/members/${mw}/wallet`), await api(S.key, "GET", `/members/${mw}/history`), await api(S.key, "GET", `/members/${mw}/activity`), await G.list(gctx, { q: wb.cardNumber })];
+    const cardsW = wal.body?.data?.giftCards ?? [];
+    const texts = [wal.text, hist.text, act360.text, JSON.stringify(rows), JSON.stringify(await G.listForCustomer(gctx, mw))];
+    chk("7.45", "กระเป๋า ประวัติสมาชิก และรายการบัตร ขณะมีแถวช่วยจำ: ยอดถูก ไม่มีแถวช่วยจำโผล่", (await helperRows(wb.giftCardId)) === 2 && cardsW.length === 1 && cardsW[0].balanceSatang === 60_000 && hist.status === 200 && act360.status === 200 && rows.rows.length === 1 && rows.rows[0].balanceSatang === 60_000 && texts.every((x) => !/POST_PENDING|giftcard-post-|not_tried|ADJUST/.test(x)), "2 แถว ไม่โผล่", [await helperRows(wb.giftCardId), cardsW, hist.status, act360.status, texts.map((x) => /POST_PENDING|giftcard-post-|not_tried|ADJUST/.exec(x)?.[0] ?? null)]);
+    await sweep();
+
+    // ── คำตอบหายของการเติม ──
+    const KL = `${TAG}-rl-lost`;
+    const l0 = await topUp(goodRow.number, KL);
+    const nRel = () => P.giftCardTxn.count({ where: { giftCardId: goodRow.id, type: "RELOAD" } }) as Promise<number>;
+    const c0 = await nRel();
+    const lostRel = await lostAnswers(staffA, KL, () => topUp(goodRow.number, KL), (r) => isDeepStrictEqual(r.body.data, l0.body?.data));
+    chk("7.46", "เติมสำเร็จแต่คำตอบหาย → ส่งรหัสเดิมได้ยอดเดิม ไม่เติมซ้ำ", l0.status === 200 && lostRel.length === 0 && (await nRel()) === c0, "ผลเดิม", [sum(l0), lostRel]);
     await setG({ accountingLink: false });
   }
 
@@ -832,6 +1069,11 @@ try {
     const rf = await readFault("giftCard", "findFirst", 2, () => re(owner, id, why, KR));
     const rf2 = await re(owner, id, why, KR);
     chk("10.18", "ฐานสะดุดตอนค้นบัตรในคำสั่ง → 503 แล้วส่งรหัสเดิมได้ PIN (ไม่ติดไม่รู้ผล)", rf.hit && denied(rf.out, 503, "upstream_unavailable") && /^\d{6}$/.test(rf2.body?.data?.pin ?? ""), "503→PIN", [rf.hit, sum(rf.out), sum(rf2).slice(0, 80)]);
+    const KLP = `${TAG}-pin-lost`;
+    const lp = await re(cardMgrA, id, why, KLP);
+    const tL = await nTx();
+    const lostPin = await lostAnswers(cardMgrA, KLP, () => re(cardMgrA, id, why, KLP), (r) => r.body.data.giftCardId === id && r.body.data.pin === null && r.body.data.cardNumber === null);
+    chk("10.19", "ออก PIN สำเร็จแต่คำตอบหาย → ส่งรหัสเดิมไม่ออกตัวใหม่ ไม่คืน PIN · PIN ที่ออกไปแล้วยังใช้ได้", /^\d{6}$/.test(lp.body?.data?.pin ?? "") && lostPin.length === 0 && (await nTx()) === tL && (await pinOf(lp.body.data.pin)), "null", [lp.status, lostPin]);
     // ทางออกตอนเน็ตหลุดหลังขาย: คำตอบซ้ำของการขายมี id → ผู้ดูแลออก PIN ให้
     const rep = await sell(staffA, { buyerCustomerId: memA, recipient: { customerId: memA } }, `${TAG}-sell-1`);
     const fix = await re(cardMgrA, rep.body?.data?.giftCardId ?? "-");
@@ -895,6 +1137,31 @@ try {
     for (let i = 0; i < 40; i++) tt.push(await runMemberTool(A, "member_giftcard_balance", { number: `GC-${30_000_000 + i}` }));
     const okT = tt.filter((x) => x.mode === "read").length;
     chk("11.9", "ไล่เดาเลขทางคีย์และทางเครื่องมือโดนจำกัดเท่าทางแอป · คีย์อื่นยังดูได้", okN <= 30 && okN >= 10 && tries.some((x) => denied(x, 429, "rate_limited")) && okT <= 30 && okT >= 10 && (await api(S.key, "GET", `/giftcards/${num}/balance`)).status === 200, "≤30", [okN, okT, tt.at(-1)]);
+    // เติม/ใช้ ทางที่ไม่ใช่แอป: ไล่เลขได้ไม่เกินการดูยอด · เงินลงเฉพาะสาขาของคนสั่ง
+    await cool();
+    const kr = await mkKey(["member.giftcard.sell", "member.customer.read"]);
+    const relBody = (x: Any = {}) => ({ satang: 10_000, payMethods: pay(10_000), unitId: UA, ...x });
+    const useBody = { pin: "000000", satang: 100, saleId: "qc-none" };
+    const bal0 = async () => [await P.giftCard.aggregate({ where: { tenantId: S.t }, _sum: { balanceSatang: true } }).then((r: Any) => r._sum.balanceSatang), await P.posSale.count({ where: { tenantId: S.t } })];
+    const z0 = await bal0();
+    const nf = [await api(kr, "POST", "/giftcards/GC-00000001/reload", relBody()), await api(kr, "POST", "/giftcards/GC-00000002/reload", relBody()), await api(kr, "POST", "/giftcards/GC-99999999/reload", relBody()), await api(kr, "POST", "/giftcards/GC-00000001/use", useBody), await api(kr, "POST", "/giftcards/GC-00000002/use", useBody), await api(kr, "POST", "/giftcards/GC-99999999/use", useBody)];
+    chk("11.10", "คีย์เติม/ใช้: บัตรร้านอื่น · ระบบสมาชิกอื่น · ไม่มีจริง → 404 ข้อความเดียวกัน", nf.every((r) => denied(r, 404, "not_found")) && new Set(nf.map((r) => r.body.error.message_th)).size === 1, "404", nf.map(sum));
+    const wrongUnit = await api(kr, "POST", `/giftcards/${num}/reload`, relBody({ unitId: X.units[0] }));
+    const reloadOp = MEMBER_OPS.find((o: Any) => o.id === "giftcards.reload") as Any;
+    const asUser = { kind: "user", module: "member", tenantId: S.t, systemId: S.sys.MEMBER, userId: staffA.userId, scopes: [], membership: { role: "STAFF", unitAccess: [UA], permissions: Object.fromEntries(STAFF.map((k) => [k, true])) }, can: (a: string) => STAFF.includes(a) };
+    const viaUser = async (unitId: string) => { try { return { ok: await reloadOp.handler({ actor: asUser, params: { number: num }, input: relBody({ unitId }), requestId: "qc", idempotencyKey: `${TAG}-u-${++seq}` }) }; } catch (e) { return { status: (e as Any).status, m: (e as Error).message }; } };
+    const [uFar, z1] = [await viaUser(UB), await bal0()];
+    const uOwn = await viaUser(UA);
+    chk("11.11", "เติมลงสาขาที่ไม่ได้ดูแล (คีย์: สาขาร้านอื่น · คนที่ไม่ได้มาทางแอป: สาขา ข) → 404 ไม่มีเงินขยับ · สาขาตนเติมได้", denied(wrongUnit, 404) && (uFar as Any).status === 404 && isDeepStrictEqual(z1, z0) && !!(uOwn as Any).ok, "404", [sum(wrongUnit), uFar, uOwn, z0, z1]);
+    const k2 = await mkKey(["member.giftcard.sell", "member.customer.read"]);
+    const [guessR, guessU] = [await Promise.all(Array.from({ length: 40 }, (_, i) => api(kr, "POST", `/giftcards/GC-${40_000_000 + i}/reload`, relBody()))), await Promise.all(Array.from({ length: 40 }, (_, i) => api(k2, "POST", `/giftcards/GC-${50_000_000 + i}/use`, useBody)))];
+    const n404 = (l: Res[]) => l.filter((r) => r.status === 404).length;
+    const mixed = await api(k2, "GET", `/giftcards/${num}/balance`);
+    chk("11.12", "ไล่เลขทางเติม/ใช้ของคีย์โดนจำกัดเท่าการดูยอด และนับรวมถังเดียวกัน", [guessR, guessU].every((l) => n404(l) <= 30 && n404(l) >= 5 && l.some((r) => denied(r, 429, "rate_limited"))) && denied(mixed, 429, "rate_limited"), "≤30", [n404(guessR), n404(guessU), sum(guessU.at(-1)!), sum(mixed)]);
+    await cool();
+    const np = await app(owner, "POST", `/giftcards/${sold.giftCardId}/pin/reissue`, { confirm: true, reason: "ออก PIN เพื่อทดสอบคีย์" });
+    const used = await api(kr, "POST", `/giftcards/${num}/use`, { pin: np.body?.data?.pin, satang: 100, saleId: "qc-use-key" });
+    chk("11.13", "คีย์ใช้บัตรที่ถูกต้องยังทำได้", used.status === 200 && typeof used.body.data.balanceAfter === "number", "200", sum(used));
   }
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, "จบ", e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("qc-member-m5b")).slice(0, 2).join(" ")}` : String(e));
