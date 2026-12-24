@@ -61,30 +61,49 @@ export const missingField = (e: unknown, path: string): boolean => e instanceof 
 // ───────── รายการที่ยังไม่รู้ผล (หน่วยความจำของ session แอป) ─────────
 // ตรึง "รหัสกันกดซ้ำ + เนื้อคำขอ" ตั้งแต่กดครั้งแรกจนได้คำตอบชัดเจน (สำเร็จ / ปฏิเสธแน่นอน) · scope ห้ามมียอดแต้ม จำนวนตรา หรือวัน
 // (ยอดใหม่เข้ามาระหว่างยังไม่รู้ผลแล้ว scope เปลี่ยน = รหัสหลุด = ให้ซ้ำได้) · เนื้อ (รวมรหัสพนักงานของบัตร) อยู่ที่นี่เท่านั้น และล้างเมื่อรู้ผล
-export type Pinned<B> = { key: string; body: B; meta?: Record<string, number | string> };
-// ตัวตรึงผูกกับ "ผู้ใช้ + ร้าน" ที่ใช้งานอยู่: ผู้ใช้/ร้านเปลี่ยน = ล้างทั้งหมดในหน่วยความจำ · รายการของคนอื่นไม่ถูกแสดงหรือยิงซ้ำ
-// (เซิร์ฟเวอร์ผูกรหัสกันกดซ้ำกับคนที่เรียก — รหัสเดิมจากอีกคน = รายการใหม่) · เรียก pinBind ตอนเปิดจอสมาชิกทุกครั้ง (hook ใน util.ts)
+export type Pinned<B> = { key: string; body: B; meta?: Record<string, number | string>; /** กุญแจในที่เก็บ (ผู้ใช้+ร้าน+scope) */ readonly id: string };
+// ตัวตรึงแยกกล่องตาม "ผู้ใช้ + ร้าน": เปลี่ยนผู้ใช้/ร้าน/ออกจากระบบ = แค่เปลี่ยนกล่องที่มองเห็น ไม่ล้าง
+//   ⇒ คนเดิมกลับมาร้านเดิม เห็นรายการค้างและตรวจด้วยรหัสเดิมได้ · คนอื่น/ร้านอื่นไม่เห็นและไม่ได้ใช้รหัสของกัน
+//   (เซิร์ฟเวอร์ผูกรหัสกันกดซ้ำกับคนที่เรียก — รหัสเดิมจากอีกคน = รายการใหม่) · อยู่ถึงปิดแอป (หน่วยความจำเท่านั้น)
+// เรียก pinBind ตอนเปิดจอสมาชิกทุกครั้ง (hook ใน util.ts)
 const pinned = new Map<string, Pinned<unknown>>();
 let pinOwner = "-|-";
-/** ระบุผู้ใช้+ร้านปัจจุบัน — ถ้าต่างจากครั้งก่อนล้างรายการตรึงทั้งหมด */
+let anonRaw = "";
+let anonNo = 0;
+/** ระบุผู้ใช้+ร้านปัจจุบัน · ไม่รู้ว่าใคร (user ว่าง) = กล่องใหม่ทุกช่วง ไม่ปนกับใคร */
 export function pinBind(userId: string | null | undefined, tenantId: string | null | undefined): void {
-  const o = `${userId ?? "-"}|${tenantId ?? "-"}`;
-  if (o === pinOwner) return;
-  pinned.clear();
-  pinOwner = o;
+  if (userId) {
+    pinOwner = `${userId}|${tenantId ?? "-"}`;
+    anonRaw = "";
+    return;
+  }
+  const raw = `?|${tenantId ?? "-"}`;
+  if (raw === anonRaw) return;
+  anonRaw = raw;
+  pinOwner = `?${++anonNo}|${tenantId ?? "-"}`;
 }
 export const pinOwnerId = (): string => pinOwner;
 const pk = (scope: string): string => `${pinOwner}§${scope}`;
 /** รายการที่ค้างอยู่ของ scope นี้ (ไม่มี = null) */
 export const pinGet = <B,>(scope: string): Pinned<B> | null => (pinned.get(pk(scope)) as Pinned<B> | undefined) ?? null;
+/** รายการค้างตัวแรกที่ scope ขึ้นต้นด้วย prefix (ของผู้ใช้+ร้านนี้เท่านั้น) */
+export function pinFind<B>(prefix: string): { rest: string; p: Pinned<B> } | null {
+  const head = pk(prefix);
+  for (const [k, p] of pinned) if (k.startsWith(head)) return { rest: k.slice(head.length), p: p as Pinned<B> };
+  return null;
+}
 /** ตรึงรายการใหม่ (ถ้ามีอยู่แล้วคืนของเดิม — ห้ามทับ) */
 export function pinOpen<B>(scope: string, body: B, meta?: Pinned<B>["meta"]): Pinned<B> {
-  const cur = pinned.get(pk(scope));
+  const id = pk(scope);
+  const cur = pinned.get(id);
   if (cur) return cur as Pinned<B>;
-  const p: Pinned<B> = { key: newKey(), body, meta };
-  pinned.set(pk(scope), p);
+  const p: Pinned<B> = { key: newKey(), body, meta, id };
+  pinned.set(id, p);
   return p;
 }
+/** รายการนี้ยังเป็นของผู้ใช้+ร้านที่ใช้งานอยู่ไหม — คำตอบที่มาถึงหลังเปลี่ยนคน/ร้านแล้ว ห้ามแสดงและห้ามล้าง
+ *  (คงไว้ให้เจ้าของรายการกลับมาตรวจ: รหัสเดิมได้ผลเดิม) */
+export const pinMine = (p: Pinned<unknown>): boolean => p.id.startsWith(`${pinOwner}§`);
 /** รู้ผลแล้ว (สำเร็จ หรือถูกปฏิเสธชัดเจน) หรือพนักงานเลือกทำรายการใหม่ — ปล่อยรหัสและล้างเนื้อ */
 export const pinClear = (scope: string): void => void pinned.delete(pk(scope));
 /** ตรวจซ้ำ (ยิงรหัสเดิม) แล้วได้คำตอบที่ "ไม่ใช่ผลชี้ขาด": 401/403/404/429 · 5xx · เน็ตหลุด · idempotency_* */

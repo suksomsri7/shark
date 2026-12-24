@@ -11,7 +11,7 @@ import { Avatar, ChipScroll, Field, GhostButton, Msg, TapGuard, UnitBlock, Unsur
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { type } from "@/src/theme/tokens";
-import { MemberApiError, isDenied, isUnsure, mbErrorText, memberApi, pinClear, pinGet, pinOpen, pinOwnerId, pinSettle, recheckText, type Pinned, type Quote, type StampCard, type StampProg } from "./api";
+import { MemberApiError, isDenied, isUnsure, mbErrorText, memberApi, pinClear, pinGet, pinMine, pinOpen, pinOwnerId, pinSettle, recheckText, type Pinned, type Quote, type StampCard, type StampProg } from "./api";
 import { useMbT } from "./strings";
 import { amountToSatang, fmtAmountInput, fmtNum, fmtRate, tierBonus, tierLine, type UnitPick } from "./util";
 
@@ -71,7 +71,7 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
     const cur = pinGet<EarnBody>(scope);
     setPend(cur); // เปิดแผ่นใหม่แล้วมีรายการค้าง = บอกทันที (รหัสเดิมยังอยู่)
     setNumsOk(false);
-    if (cur) void onRefresh().then(setNumsOk);
+    if (cur) void onRefresh().then((ok) => ok && setNumsOk(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, scope, pinOwnerId()]);
 
@@ -110,7 +110,7 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
   const give = async () => {
     if (busy) return;
     const recheck = !!pend;
-    if (recheck && !pinGet(scope)) return setPend(null); // รายการถูกล้างไปแล้ว (เปลี่ยนผู้ใช้/ร้าน) — ห้ามออกรหัสใหม่แทน
+    if (recheck && !pinGet(scope)) return setPend(null); // ไม่มีรายการค้างของคนนี้ (เปลี่ยนผู้ใช้/ร้าน) — ห้ามออกรหัสใหม่แทน
     if (!recheck && (!valid || units.blocked)) return;
     // เนื้อ+รหัสถูกตรึงตั้งแต่ครั้งแรก — ตรวจอีกครั้งยิงเนื้อเดิม รหัสเดิมเสมอ (ไม่อ่านจากช่องที่อาจเปลี่ยนไปแล้ว)
     const p = pinGet<EarnBody>(scope) ?? pinOpen<EarnBody>(scope, { amountSatang: satang, unitId: unit, note: note.trim() }, { before: who.points });
@@ -119,6 +119,7 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
     if (recheck) setNumsOk(false);
     try {
       const r = await memberApi.earnPurchase(systemId, who.id, p.body.amountSatang, p.body.unitId, p.body.note, p.key); // op points.earnPurchase
+      if (!pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
       pinClear(scope);
       setPend(null);
       setStuck(false);
@@ -129,12 +130,13 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
       }
       onClose();
     } catch (e) {
+      if (!pinMine(p)) return;
       if (pinSettle(scope, e, recheck)) {
         setPend(p);
         setStuck(recheck);
         if (!isUnsure(e)) setError(recheckText(e)); // ตรวจซ้ำแต่ยังไม่ชี้ขาด (429/401/403/404/5xx) — รายการยังค้าง
         setNumsOk(false);
-        void onRefresh().then(setNumsOk); // โหลดยอดจริงใหม่ให้พนักงานเห็น — กล่องนี้อยู่จนกว่าจะรู้ผล
+        void onRefresh().then((ok) => ok && setNumsOk(true)); // โหลดยอดจริงใหม่ให้พนักงานเห็น — กล่องนี้อยู่จนกว่าจะรู้ผล
       } else {
         setPend(null);
         setStuck(false);
@@ -312,7 +314,7 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
     setPend(cur);
     setStuck(false);
     setNumsOk(false);
-    if (cur) void onRefresh().then(setNumsOk);
+    if (cur) void onRefresh().then((ok) => ok && setNumsOk(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, scope, pinOwnerId()]);
 
@@ -336,6 +338,7 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
     if (recheck) setNumsOk(false);
     try {
       const r = await memberApi.stampAdd(systemId, who.id, p.body.cardId, p.body.byPin, p.body.unitId, p.key); // op stamps.add
+      if (!pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
       pinClear(scope);
       setPend(null);
       setStuck(false);
@@ -347,12 +350,13 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
       onDone(r.completed ? { text: t("stampedFull", { slots: card.slots }) } : { text: t("stamped", { n: shown, slots: card.slots }), undo });
       onClose();
     } catch (e) {
+      if (!pinMine(p)) return;
       if (pinSettle(scope, e, recheck)) {
         setPend(p);
         setStuck(recheck);
         if (!isUnsure(e)) setError(recheckText(e));
         setNumsOk(false);
-        void onRefresh().then(setNumsOk);
+        void onRefresh().then((ok) => ok && setNumsOk(true));
       } else {
         setPend(null);
         setStuck(false);

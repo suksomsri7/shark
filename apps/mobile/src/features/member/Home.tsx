@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType } from "re
 import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View, type TextInput as RNTextInput } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { Glass, Icon, IconBtn, LoadError, Loading, PrimaryButton } from "@/src/components/airy";
-import { Avatar, Empty, GhostButton, Heading, List, MbTopBar, Msg, Row } from "@/src/components/member/parts";
+import { AddFab, Avatar, Empty, Heading, List, MbTopBar, Msg, Row } from "@/src/components/member/parts";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
@@ -157,10 +157,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
       onBack={onBack}
       backLabel={t("back")}
       right={
-        <>
-          <IconBtn testID="member.home.new" icon="plus" label={t("newMember")} onPress={() => systemId && onNew(systemId)} />
-          <IconBtn testID="member.home.menu" icon="more-horizontal" label={t("menu")} onPress={() => setMenu((v) => !v)} />
-        </>
+        <IconBtn testID="member.home.menu" icon="more-horizontal" label={t("menu")} onPress={() => setMenu((v) => !v)} />
       }
     />
   );
@@ -229,9 +226,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
               </>
             ) : null}
             {results && results.length === 0 ? (
-              <Empty testID="member.home.no-result" title={t("noResult", { q: q.trim() })} sub={t("noResultSub")}>
-                <GhostButton testID="member.home.no-result-new" label={t("newMember")} icon="user-plus" onPress={() => onNew(systemId)} />
-              </Empty>
+              <Empty testID="member.home.no-result" title={t("noResult", { q: q.trim() })} sub={t("noResultSub")} />
             ) : null}
           </>
         ) : !error ? (
@@ -263,7 +258,11 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
       </ScrollView>
       <View style={styles.foot}>
         {/* ทางเดิม /api/mobile/member/scan */}
-        <PrimaryButton testID="member.home.scan" label={t("scan")} onPress={() => void scan()} />
+        <View style={styles.fill}>
+          <PrimaryButton testID="member.home.scan" label={t("scan")} onPress={() => void scan()} />
+        </View>
+        {/* สมัครสมาชิกใหม่ · แผงรายละเอียดเปิดอยู่ (แท็บเล็ต) = ซ่อน */}
+        {selectedId ? null : <AddFab testID="member.home.new" label={t("newMember")} onPress={() => onNew(systemId)} />}
       </View>
       {CameraView ? (
         <Modal visible={camOpen} animationType="slide" onRequestClose={() => setCamOpen(false)}>
@@ -298,7 +297,7 @@ const styles = StyleSheet.create({
   searchIn: { flex: 1, fontSize: 17, minHeight: 54 },
   clear: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   plain: { fontSize: 16, lineHeight: 22, paddingHorizontal: 4 },
-  foot: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14 },
+  foot: { flexDirection: "row", gap: 12, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14 },
   menuWrap: { position: "absolute", top: 56, right: 16, width: 220, zIndex: 5 },
   menu: { overflow: "hidden" },
   cam: { flex: 1 },

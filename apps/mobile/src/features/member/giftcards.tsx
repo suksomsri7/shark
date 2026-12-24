@@ -10,7 +10,7 @@ import { Empty, Facts, Field, GhostButton, MbTopBar, Msg, PickChips, Row, TapGua
 import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
-import { MemberApiError, giftNumberOf, isHidden, isNotFound, isUnsure, maskGift, mbErrorText, memberApi, missingField, pinClear, pinGet, pinOpen, pinOwnerId, pinSettle, recheckText, type GiftCardInfo, type GiftReloadBody, type GiftSellBody, type GiftShop, type GiftSold, type PayType, type Pinned } from "./api";
+import { MemberApiError, giftNumberOf, isHidden, isNotFound, isUnsure, maskGift, mbErrorText, memberApi, missingField, pinClear, pinGet, pinMine, pinOpen, pinOwnerId, pinSettle, recheckText, type GiftCardInfo, type GiftReloadBody, type GiftSellBody, type GiftShop, type GiftSold, type PayType, type Pinned } from "./api";
 import { Frame } from "./sheets";
 import { useMbT } from "./strings";
 import { amountToSatang, fmtAmountInput, fmtMoney, useDay, useMemberSystem, useUnits, type UnitPick } from "./util";
@@ -41,6 +41,7 @@ export function GiftCards({ sys, customerId, openSell, wide, onBack, onLock }: {
   const [sheet, setSheet] = useState<"sell" | "reload" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const auto = useRef(openSell);
+  const checkSeq = useRef(0);
 
   const load = useCallback(async () => {
     if (!systemId) return;
@@ -67,14 +68,16 @@ export function GiftCards({ sys, customerId, openSell, wide, onBack, onLock }: {
 
   const check = async (number: string, quiet = false): Promise<GiftCardInfo | null> => {
     if (!systemId || !number) return null;
+    const my = ++checkSeq.current; // ถูกการดูยอดที่ใหม่กว่าแทน = ไม่ขึ้นจอ และไม่นับเป็นยอดล่าสุด
     if (!quiet) (setBusy(true), setMsg(null), setCard(null));
     try {
       const r = await memberApi.giftBalance(systemId, number); // op giftcards.balance
+      if (my !== checkSeq.current) return null;
       if (r) setCard({ ...r, number });
       else if (!quiet) setMsg(t("giftNotFound"));
       return r;
     } catch (e) {
-      if (!quiet) setMsg(isNotFound(e) ? t("giftNotFound") : mbErrorText(e));
+      if (!quiet && my === checkSeq.current) setMsg(isNotFound(e) ? t("giftNotFound") : mbErrorText(e));
       return null;
     } finally {
       if (!quiet) setBusy(false);
@@ -212,10 +215,12 @@ function SellSheet({ systemId, shop, buyer, units, onClose, onLock }: { systemId
     setError(null);
     try {
       const r = await memberApi.giftSell(systemId, p.body, p.key); // op giftcards.sell
+      if (!pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
       pinClear(scope);
       setPend(null);
       setSold({ ...r, satang: p.body.satang });
     } catch (e) {
+      if (!pinMine(p)) return;
       if (pinSettle(scope, e, recheck)) {
         setPend(p);
         setStuck(recheck);
@@ -335,7 +340,8 @@ function ReloadSheet({ systemId, shop, card, units, onClose, onDone, onRefresh }
   useEffect(() => {
     const cur = pinGet<GiftReloadBody>(scope);
     setPend(cur);
-    if (cur) void onRefresh().then(setNumsOk);
+    setNumsOk(false);
+    if (cur) void onRefresh().then((ok) => ok && setNumsOk(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope, pinOwnerId()]);
   const satang = amountToSatang(amount);
@@ -351,15 +357,17 @@ function ReloadSheet({ systemId, shop, card, units, onClose, onDone, onRefresh }
     if (recheck) setNumsOk(false);
     try {
       const r = await memberApi.giftReload(systemId, card.number, p.body, p.key); // op giftcards.reload
+      if (!pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
       pinClear(scope);
       onDone(t("giftReloaded", { b: fmtMoney(p.body.satang), n: fmtMoney(r.balanceAfter) }));
     } catch (e) {
+      if (!pinMine(p)) return;
       if (pinSettle(scope, e, recheck)) {
         setPend(p);
         setStuck(recheck);
         if (!isUnsure(e)) setError(recheckText(e));
         setNumsOk(false);
-        void onRefresh().then(setNumsOk);
+        void onRefresh().then((ok) => ok && setNumsOk(true));
       } else {
         setPend(null);
         setStuck(false);

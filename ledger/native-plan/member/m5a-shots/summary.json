@@ -1,9 +1,10 @@
 {
- "generatedAt": "2026-12-24T08:29:43.993Z",
+ "generatedAt": "2026-12-24T20:34:46.083Z",
  "now": "2026-12-24T09:00:00+07:00",
  "results": [
   {
    "name": "home-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -19,10 +20,11 @@
     "GET /members/brief",
     "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก | "
   },
   {
    "name": "home-phone-light-en",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -38,10 +40,11 @@
     "GET /members/brief",
     "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | Members |  |  |  | To do today | Rewards to hand over | Redeemed by customers, not collected yet · 3 waiting |  | Recently opened | ส | สมหญิง ใจดี | ทอง tier · 1,240 points |  | ธ | ธนา วงศ์ทอง | ทั่วไป tier · 80 points |  | ม | มาลี ศรีสุข | เงิน tier · 410 points |  | Scan member card"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | Members |  |  | To do today | Rewards to hand over | Redeemed by customers, not collected yet · 3 waiting |  | Recently opened | ส | สมหญิง ใจดี | ทอง tier · 1,240 points |  | ธ | ธนา วงศ์ทอง | ทั่วไป tier · 80 points |  | ม | มาลี ศรีสุข | เงิน tier · 410 points |  | Scan member card | "
   },
   {
    "name": "home-phone-dark-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -57,10 +60,11 @@
     "GET /members/brief",
     "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก | "
   },
   {
    "name": "home-phone-dark-en",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -76,10 +80,11 @@
     "GET /members/brief",
     "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | Members |  |  |  | To do today | Rewards to hand over | Redeemed by customers, not collected yet · 3 waiting |  | Recently opened | ส | สมหญิง ใจดี | ทอง tier · 1,240 points |  | ธ | ธนา วงศ์ทอง | ทั่วไป tier · 80 points |  | ม | มาลี ศรีสุข | เงิน tier · 410 points |  | Scan member card"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | Members |  |  | To do today | Rewards to hand over | Redeemed by customers, not collected yet · 3 waiting |  | Recently opened | ส | สมหญิง ใจดี | ทอง tier · 1,240 points |  | ธ | ธนา วงศ์ทอง | ทั่วไป tier · 80 points |  | ม | มาลี ศรีสุข | เงิน tier · 410 points |  | Scan member card | "
   },
   {
    "name": "detail-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -98,10 +103,11 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม"
   },
   {
    "name": "detail-phone-light-en",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -120,10 +126,11 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ทอง tier · 081-xxx-4412 | 1,240 | Points | 7/10 | Stamps | ฿500 | Card balance | Available now · tap to use | กาแฟฟรี 1 แก้ว | Reward · waiting to be collected |  | ส่วนลดเครื่องดื่ม 20 บาท | Reward · expires Dec 31 |  |  | Stamp card | Give points"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ทอง tier · 081-xxx-4412 | 1,240 | Points | 7/10 | Stamps | ฿500 | Card balance | Available now · tap for details | กาแฟฟรี 1 แก้ว | Reward · waiting to be collected |  | ส่วนลดเครื่องดื่ม 20 บาท | Reward · expires Dec 31 |  | Gift card ฿500 | GC-xxxx |  |  | Stamp card | Give points"
   },
   {
    "name": "detail-phone-dark-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -142,10 +149,11 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม"
   },
   {
    "name": "detail-phone-dark-en",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -164,10 +172,11 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ทอง tier · 081-xxx-4412 | 1,240 | Points | 7/10 | Stamps | ฿500 | Card balance | Available now · tap to use | กาแฟฟรี 1 แก้ว | Reward · waiting to be collected |  | ส่วนลดเครื่องดื่ม 20 บาท | Reward · expires Dec 31 |  |  | Stamp card | Give points"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ทอง tier · 081-xxx-4412 | 1,240 | Points | 7/10 | Stamps | ฿500 | Card balance | Available now · tap for details | กาแฟฟรี 1 แก้ว | Reward · waiting to be collected |  | ส่วนลดเครื่องดื่ม 20 บาท | Reward · expires Dec 31 |  | Gift card ฿500 | GC-xxxx |  |  | Stamp card | Give points"
   },
   {
    "name": "earn-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -185,12 +194,13 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzd6c-77m4mgfidvptxsla2cqa"
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzcs0-8r5htudyozl3jfc5nsca"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | ยอดซื้อ (บาท) | ได้ 60 แต้ม | 25 บาท = 1 แต้ม · ระดับสมาชิกเพิ่มให้ 12 แต้ม | หลังให้แล้วรวมเป็น 1,300 แต้ม | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | ให้ 60 แต้ม"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | ยอดซื้อ (บาท) | ได้ 60 แต้ม | 25 บาท = 1 แต้ม · ระดับสมาชิกเพิ่มให้ 12 แต้ม | หลังให้แล้วรวมเป็น 1,300 แต้ม | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | ให้ 60 แต้ม"
   },
   {
    "name": "earn-phone-light-en",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -208,12 +218,13 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzcwv-ax90zlekztfem0aqx158"
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzcsz-hsy877jh1zq4b3aj1xgh"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ทอง tier · 081-xxx-4412 | 1,240 | Points | 7/10 | Stamps | ฿500 | Card balance | Available now · tap to use | กาแฟฟรี 1 แก้ว | Reward · waiting to be collected |  | ส่วนลดเครื่องดื่ม 20 บาท | Reward · expires Dec 31 |  |  | Stamp card | Give points | ส | Give points to สมหญิง ใจดี | ทอง tier | Purchase amount (baht) | Earns 60 points | ฿25 = 1 point · 12 extra points for their tier | They will have 1,300 points after this | Add a note › | For purchases that did not go through the register — sales rung up in the system already earn points automatically, so doing it again gives points twice | Give 60 points"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ทอง tier · 081-xxx-4412 | 1,240 | Points | 7/10 | Stamps | ฿500 | Card balance | Available now · tap for details | กาแฟฟรี 1 แก้ว | Reward · waiting to be collected |  | ส่วนลดเครื่องดื่ม 20 บาท | Reward · expires Dec 31 |  | Gift card ฿500 | GC-xxxx |  |  | Stamp card | Give points | ส | Give points to สมหญิง ใจดี | ทอง tier | Purchase amount (baht) | Earns 60 points | ฿25 = 1 point · 12 extra points for their tier | They will have 1,300 points after this | Add a note › | For purchases that did not go through the register — sales rung up in the system already earn points automatically, so doing it again gives points twice | Give 60 points"
   },
   {
    "name": "earn-phone-dark-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -231,12 +242,13 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzd6p-u2npl8lpwz0rugm53lst"
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzcyo-2l09bvytwh8smaqvt768"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | ยอดซื้อ (บาท) | ได้ 60 แต้ม | 25 บาท = 1 แต้ม · ระดับสมาชิกเพิ่มให้ 12 แต้ม | หลังให้แล้วรวมเป็น 1,300 แต้ม | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | ให้ 60 แต้ม"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | ยอดซื้อ (บาท) | ได้ 60 แต้ม | 25 บาท = 1 แต้ม · ระดับสมาชิกเพิ่มให้ 12 แต้ม | หลังให้แล้วรวมเป็น 1,300 แต้ม | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | ให้ 60 แต้ม"
   },
   {
    "name": "earn-phone-dark-en",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -254,12 +266,13 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzd1i-31sn3268njhvt9m981t6"
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzcv8-d0p80h7hdqtuw8wmm0d"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ทอง tier · 081-xxx-4412 | 1,240 | Points | 7/10 | Stamps | ฿500 | Card balance | Available now · tap to use | กาแฟฟรี 1 แก้ว | Reward · waiting to be collected |  | ส่วนลดเครื่องดื่ม 20 บาท | Reward · expires Dec 31 |  |  | Stamp card | Give points | ส | Give points to สมหญิง ใจดี | ทอง tier | Purchase amount (baht) | Earns 60 points | ฿25 = 1 point · 12 extra points for their tier | They will have 1,300 points after this | Add a note › | For purchases that did not go through the register — sales rung up in the system already earn points automatically, so doing it again gives points twice | Give 60 points"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ทอง tier · 081-xxx-4412 | 1,240 | Points | 7/10 | Stamps | ฿500 | Card balance | Available now · tap for details | กาแฟฟรี 1 แก้ว | Reward · waiting to be collected |  | ส่วนลดเครื่องดื่ม 20 บาท | Reward · expires Dec 31 |  | Gift card ฿500 | GC-xxxx |  |  | Stamp card | Give points | ส | Give points to สมหญิง ใจดี | ทอง tier | Purchase amount (baht) | Earns 60 points | ฿25 = 1 point · 12 extra points for their tier | They will have 1,300 points after this | Add a note › | For purchases that did not go through the register — sales rung up in the system already earn points automatically, so doing it again gives points twice | Give 60 points"
   },
   {
    "name": "stamp-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -278,10 +291,11 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | บัตรกาแฟ ครบ 10 ฟรี 1 | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | ประทับ 1 ดวง"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | บัตรกาแฟ ครบ 10 ฟรี 1 | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | ประทับ 1 ดวง"
   },
   {
    "name": "stamp-phone-dark-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -300,10 +314,11 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | บัตรกาแฟ ครบ 10 ฟรี 1 | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | ประทับ 1 ดวง"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | บัตรกาแฟ ครบ 10 ฟรี 1 | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | ประทับ 1 ดวง"
   },
   {
    "name": "fulfil-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -323,6 +338,7 @@
   },
   {
    "name": "fulfil-phone-dark-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -341,7 +357,48 @@
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  |  | ยกเลิกการแลก | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  | ส่งมอบแล้ว"
   },
   {
+   "name": "fulfil-noselect-phone-light-th",
+   "probes": [],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  |  แตะรายการเพื่อเลือก แล้วกดส่งมอบ | เลือกรายการก่อน"
+  },
+  {
+   "name": "fulfil-noselect-phone-dark-th",
+   "probes": [],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  |  แตะรายการเพื่อเลือก แล้วกดส่งมอบ | เลือกรายการก่อน"
+  },
+  {
    "name": "new-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -361,6 +418,7 @@
   },
   {
    "name": "new-phone-dark-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -380,6 +438,7 @@
   },
   {
    "name": "home-empty-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -394,10 +453,11 @@
    "calls": [
     "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  |  | ต้องทำวันนี้ | วันนี้ไม่มีงานค้าง | เปิดล่าสุด | ยังไม่มีสมาชิกที่เปิดล่าสุด | ค้นหาชื่อ เบอร์ หรือสแกนบัตร แล้วคนที่เปิดจะมาอยู่ตรงนี้ | สแกนบัตรสมาชิก"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  | ต้องทำวันนี้ | วันนี้ไม่มีงานค้าง | เปิดล่าสุด | ยังไม่มีสมาชิกที่เปิดล่าสุด | ค้นหาชื่อ เบอร์ หรือสแกนบัตร แล้วคนที่เปิดจะมาอยู่ตรงนี้ | สแกนบัตรสมาชิก | "
   },
   {
    "name": "home-error-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -414,10 +474,11 @@
     "GET /members/brief",
     "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  |  |  | ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง | ลองใหม่ | สแกนบัตรสมาชิก"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  |  | ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง | ลองใหม่ | สแกนบัตรสมาชิก | "
   },
   {
    "name": "home-nopending-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -434,10 +495,11 @@
     "GET /members/brief",
     "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก | "
   },
   {
    "name": "home-noresult-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -454,10 +516,11 @@
     "GET /rewards/redemptions",
     "GET /members/search"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  |  |  | ไม่พบ “ไม่มีคนนี้” | ลองพิมพ์ชื่อเล่น เบอร์ 4 ตัวท้าย หรือรหัสบัตร |  | สมัครสมาชิกใหม่ | สแกนบัตรสมาชิก"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  |  | ไม่พบ “ไม่มีคนนี้” | ค้นชื่อ เบอร์ หรือรหัสบัตร | สแกนบัตรสมาชิก | "
   },
   {
    "name": "detail-denied-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -480,6 +543,7 @@
   },
   {
    "name": "detail-norights-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -498,10 +562,11 @@
     "GET /members/m2/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 089-xxx-0901 | 80 | แต้ม | 7/10 | ตราสะสม | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | ไม่มีของรางวัลรอรับ |  | ประทับตรา | ให้แต้ม"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 089-xxx-0901 | 80 | แต้ม | 7/10 | ตราสะสม | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | ยังไม่มีสิทธิ์ที่ใช้ได้ |  | ประทับตรา | ให้แต้ม"
   },
   {
    "name": "new-dup-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -515,12 +580,13 @@
    ],
    "calls": [
     "GET /units/mine",
-    "POST /members {\"name\":\"สมหญิง\",\"phone\":\"0814444412\",\"source\":\"WALK_IN\",\"homeUnitId\":\"u1\"} key=mb-my0wzd92-5pm76hyjk7588ubtt1xp"
+    "POST /members {\"name\":\"สมหญิง\",\"phone\":\"0814444412\",\"source\":\"WALK_IN\",\"homeUnitId\":\"u1\"} key=mb-my0wzd2t-mq04faeg7oz2jvb4eo9w"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิกใหม่ | ชื่อ | เบอร์โทร | ยินยอมรับข่าวสารจากร้าน | ลูกค้าแจ้งด้วยตัวเองแล้ว | เพิ่มรายละเอียด |  | ส | เบอร์นี้เป็นสมาชิกอยู่แล้ว | สมหญิง ใจดี · ระดับทอง · 1,240 แต้ม |  | เปิดคนเดิม | สมัครสมาชิก"
   },
   {
    "name": "new-units-unset-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -539,6 +605,7 @@
   },
   {
    "name": "new-unsure-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -553,13 +620,14 @@
    ],
    "calls": [
     "GET /units/mine",
-    "POST /members {\"name\":\"มาลี ศรีสุข\",\"phone\":\"0812345678\",\"source\":\"WALK_IN\",\"homeUnitId\":\"u1\"} key=mb-my0wzdcj-xacel0z9lsu03qd17yc5",
+    "POST /members {\"name\":\"มาลี ศรีสุข\",\"phone\":\"0812345678\",\"source\":\"WALK_IN\",\"homeUnitId\":\"u1\"} key=mb-my0wzd78-kcfbjq4jrruydqfud9p5",
     "GET /members/search"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิกใหม่ | ชื่อ | เบอร์โทร | ยินยอมรับข่าวสารจากร้าน | ลูกค้าแจ้งด้วยตัวเองแล้ว | เพิ่มรายละเอียด |  |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | มาลี ศรีสุข · 0812345678 | ตรวจอีกครั้ง"
   },
   {
    "name": "new-units-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -578,6 +646,7 @@
   },
   {
    "name": "new-created-units-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -591,17 +660,18 @@
    ],
    "calls": [
     "GET /units/mine",
-    "POST /members {\"name\":\"มาลี ศรีสุข\",\"phone\":\"0812345678\",\"source\":\"WALK_IN\",\"marketingConsent\":true,\"homeUnitId\":\"u2\"} key=mb-my0wzeiw-bqxea1kp8ulnyfkgrxt5",
+    "POST /members {\"name\":\"มาลี ศรีสุข\",\"phone\":\"0812345678\",\"source\":\"WALK_IN\",\"marketingConsent\":true,\"homeUnitId\":\"u2\"} key=mb-my0wzejo-a3k0mzqdrcofqdcr8tq1",
     "GET /units/mine",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม"
   },
   {
    "name": "fulfil-units-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -621,6 +691,7 @@
   },
   {
    "name": "fulfil-units-unset-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -639,7 +710,68 @@
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | สาขา | สาขาสยาม | สาขาเชียงใหม่ | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  |  | ยกเลิกการแลก | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  | เลือกสาขาก่อน"
   },
   {
+   "name": "fulfil-units-unset-nudge-phone-light-th",
+   "probes": [],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | เลือกสาขาที่ส่งมอบ | สาขาสยาม | สาขาเชียงใหม่ | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  |  | ยกเลิกการแลก | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  | เลือกสาขาก่อน"
+  },
+  {
+   "name": "fulfil-scrolled-unit-unset-phone-light-th",
+   "probes": [],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | สาขา | สาขาสยาม | สาขาเชียงใหม่ | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  | กาแฟฟรี 1 แก้ว | วิชัย สองสาขา · แลกวันนี้ | รอรับ |  | แก้วน้ำร้าน | วิชัย สองสาขา · แลกวันนี้ | รอรับ |  | เค้ก 1 ชิ้น | วิชัย สองสาขา · แลกวันนี้ | รอรับ |  | คุกกี้ 2 ชิ้น | วิชัย สองสาขา · แลกวันนี้ | รอรับ |  | ส่วนลด 20 บาท | วิชัย สองสาขา · แลกวันนี้ | รอรับ |  |  | ยกเลิกการแลก | เลือกสาขาก่อน"
+  },
+  {
+   "name": "fulfil-scrolled-unit-unset-nudge-phone-light-th",
+   "probes": [],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | เลือกสาขาที่ส่งมอบ | สาขาสยาม | สาขาเชียงใหม่ | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  | กาแฟฟรี 1 แก้ว | วิชัย สองสาขา · แลกวันนี้ | รอรับ |  | แก้วน้ำร้าน | วิชัย สองสาขา · แลกวันนี้ | รอรับ |  | เค้ก 1 ชิ้น | วิชัย สองสาขา · แลกวันนี้ | รอรับ |  | คุกกี้ 2 ชิ้น | วิชัย สองสาขา · แลกวันนี้ | รอรับ |  | ส่วนลด 20 บาท | วิชัย สองสาขา · แลกวันนี้ | รอรับ |  |  | ยกเลิกการแลก | เลือกสาขาก่อน"
+  },
+  {
    "name": "fulfil-already-other-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -654,12 +786,14 @@
    "calls": [
     "GET /units/mine",
     "GET /rewards/redemptions",
-    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzctm-oq1xi8h3co0wkkqt4o6i"
+    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzch4-n4s3mypbg339yevpf6v1",
+    "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  |  แตะรายการเพื่อเลือก แล้วกดส่งมอบ | ส่งมอบแล้ว | รายการนี้ส่งมอบไปแล้ว โดยพนักงานอีกคน วันนี้ — ไม่ได้ส่งมอบซ้ำ | "
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  |  แตะรายการเพื่อเลือก แล้วกดส่งมอบ | เลือกรายการก่อน | รายการนี้ส่งมอบไปแล้ว โดยพนักงานอีกคน วันนี้ — ไม่ได้ส่งมอบซ้ำ | "
   },
   {
    "name": "fulfil-already-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -674,12 +808,14 @@
    "calls": [
     "GET /units/mine",
     "GET /rewards/redemptions",
-    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzco7-hdvpl119u3vhxm787ici"
+    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzcev-jf0d5p5wiw7i6ivjq95q",
+    "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  |  แตะรายการเพื่อเลือก แล้วกดส่งมอบ | ส่งมอบแล้ว | รายการนี้ส่งมอบไปแล้ว โดย สมศรี วันนี้ — ไม่ได้ส่งมอบซ้ำ | "
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  |  แตะรายการเพื่อเลือก แล้วกดส่งมอบ | เลือกรายการก่อน | รายการนี้ส่งมอบไปแล้ว โดย สมศรี วันนี้ — ไม่ได้ส่งมอบซ้ำ | "
   },
   {
    "name": "fulfil-cancelled-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -695,13 +831,14 @@
    "calls": [
     "GET /units/mine",
     "GET /rewards/redemptions",
-    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzcii-1sorzsuo1xn12xhk5ums",
+    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzcf1-8z3sjdk4s6dawfprbq3o",
     "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล |  | รายการนี้ถูกยกเลิกแล้ว — ห้ามส่งมอบของ รายการได้รับการรีเฟรชแล้ว | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  |  แตะรายการเพื่อเลือก แล้วกดส่งมอบ | ส่งมอบแล้ว"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล |  | รายการนี้ถูกยกเลิกแล้ว — ห้ามส่งมอบของ รายการได้รับการรีเฟรชแล้ว | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  |  แตะรายการเพื่อเลือก แล้วกดส่งมอบ | เลือกรายการก่อน"
   },
   {
    "name": "fulfil-unsure-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -717,13 +854,14 @@
    "calls": [
     "GET /units/mine",
     "GET /rewards/redemptions",
-    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzcg0-ije33185pk7udhhmqxz4",
+    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzcsg-4yf5gcfcy4qztezp2anc",
     "GET /rewards/redemptions"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | กาแฟฟรี 1 แก้ว · รายการนี้ยังอยู่ในรายการรอรับ | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  | ตรวจอีกครั้ง"
   },
   {
    "name": "fulfil-unsure-stuck-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -739,15 +877,16 @@
    "calls": [
     "GET /units/mine",
     "GET /rewards/redemptions",
-    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzcj0-69r6lrxd4dwvn7e9yeib",
+    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzcf9-o5bft6lpbpx2kq9ynsom",
     "GET /rewards/redemptions",
-    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzcj0-69r6lrxd4dwvn7e9yeib",
+    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzcf9-o5bft6lpbpx2kq9ynsom",
     "GET /rewards/redemptions"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล |  | ตรวจแล้วยังไม่รู้ผล — ดูตัวเลขล่าสุดแล้วเลือกทางใดทางหนึ่ง | กาแฟฟรี 1 แก้ว · รายการนี้ยังอยู่ในรายการรอรับ |  | รายการเข้าแล้ว ปิด |  | ยังไม่เข้า ทำรายการใหม่ | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  | ตรวจอีกครั้ง"
   },
   {
    "name": "fulfil-cancel-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -767,6 +906,7 @@
   },
   {
    "name": "fulfil-cancel-done-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -781,12 +921,14 @@
    "calls": [
     "GET /units/mine",
     "GET /rewards/redemptions",
-    "POST /rewards/redemptions/r1/cancel {\"reason\":\"ยกเลิกโดยพนักงานหน้าร้าน\"} key=mb-my0wzd7o-wq821sc0nfd4br2fwuil"
+    "POST /rewards/redemptions/r1/cancel {\"reason\":\"ยกเลิกโดยพนักงานหน้าร้าน\"} key=mb-my0wzd6u-ln589mnzt1x74kvoakya",
+    "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  |  แตะรายการเพื่อเลือก แล้วกดส่งมอบ | ส่งมอบแล้ว | ยกเลิกการแลกแล้ว · คืนให้ลูกค้า 50 แต้ม | "
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  |  แตะรายการเพื่อเลือก แล้วกดส่งมอบ | เลือกรายการก่อน | ยกเลิกการแลกแล้ว · คืนให้ลูกค้า 50 แต้ม | "
   },
   {
    "name": "earn-unsure-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -805,17 +947,18 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzdl8-34mv8f7e3kgo5itzv74o",
-    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzemx-cqx2wgwm6n908e697s2b",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzcve-8jbgxtrfwfjcglvqz9ow",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzdwc-nxdgywy9lzq440y2v82z",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | ก่อนทำรายการลูกค้ามี 1,240 แต้ม · ตอนนี้มี 1,240 แต้ม | ตรวจอีกครั้ง"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | ก่อนทำรายการลูกค้ามี 1,240 แต้ม · ตอนนี้มี 1,240 แต้ม | ถ้ายอดนี้เกินเพดานของคุณ รายการอาจรอผู้จัดการอนุมัติ ยอดแต้มจะยังไม่เปลี่ยน | ตรวจอีกครั้ง"
   },
   {
    "name": "earn-recheck-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -834,22 +977,23 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzd2c-hx51oxw1ij04f7cgzd61",
-    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wze4z-51rap5e4u4h64fppvsm7",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzcrp-h70fw37pxv3tnini7mod",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzdsf-yo3wedjag7mg5bmjjif6",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wze4z-51rap5e4u4h64fppvsm7",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzdsf-yo3wedjag7mg5bmjjif6",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,300 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ให้ 60 แต้มแล้ว · รวม 1,300 แต้ม | "
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,300 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ให้ 60 แต้มแล้ว · รวม 1,300 แต้ม | "
   },
   {
    "name": "earn-approval-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -867,17 +1011,18 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":900000,\"unitId\":\"u1\"}} key=mb-my0wzd43-g974nuewy4og1itup4mc",
-    "POST /members/m1/points/earn-purchase {\"amountSatang\":900000,\"unitId\":\"u1\"} key=mb-my0wzeej-who74f6p1uhyo74n8gnc",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":900000,\"unitId\":\"u1\"}} key=mb-my0wzd1g-aybk8luzdsi5u2tat493",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":900000,\"unitId\":\"u1\"} key=mb-my0wzebe-y3qkgndg8yw764bl1tx8",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส่งขออนุมัติแล้ว · 450 แต้มจะเข้าเมื่อผู้จัดการอนุมัติ | "
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส่งขออนุมัติแล้ว · 450 แต้มจะเข้าเมื่อผู้จัดการอนุมัติ | "
   },
   {
    "name": "earn-unsure-refresh-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -896,17 +1041,18 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzdc2-jdzxi3hij9qe8er1wbx8",
-    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzeee-afwyxp9fkm9hpahpi7x5",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzcui-tyv7ml4saib4e8agd3uw",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzdv5-9nbhlz1eruuqlb2x3r5r",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,300 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | ก่อนทำรายการลูกค้ามี 1,240 แต้ม · ตอนนี้มี 1,300 แต้ม | ตรวจอีกครั้ง"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,300 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | ก่อนทำรายการลูกค้ามี 1,240 แต้ม · ตอนนี้มี 1,300 แต้ม | ถ้ายอดนี้เกินเพดานของคุณ รายการอาจรอผู้จัดการอนุมัติ ยอดแต้มจะยังไม่เปลี่ยน | ตรวจอีกครั้ง"
   },
   {
    "name": "earn-unsure-stuck-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -925,22 +1071,206 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzd0f-wpqk2s26qtx6pzvn05g3",
-    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wze25-3p88lpgopss0w8tk0mqo",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzcxg-visekjflcjeyf05i0dlf",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzdxz-4itg0nlqjvajaikr582q",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wze25-3p88lpgopss0w8tk0mqo",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzdxz-4itg0nlqjvajaikr582q",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,300 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ตรวจแล้วยังไม่รู้ผล — ดูตัวเลขล่าสุดแล้วเลือกทางใดทางหนึ่ง | ก่อนทำรายการลูกค้ามี 1,240 แต้ม · ตอนนี้มี 1,300 แต้ม |  | รายการเข้าแล้ว ปิด |  | ยังไม่เข้า ทำรายการใหม่ | ตรวจอีกครั้ง"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,300 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ตรวจแล้วยังไม่รู้ผล — ดูตัวเลขล่าสุดแล้วเลือกทางใดทางหนึ่ง | ก่อนทำรายการลูกค้ามี 1,240 แต้ม · ตอนนี้มี 1,300 แต้ม | ถ้ายอดนี้เกินเพดานของคุณ รายการอาจรอผู้จัดการอนุมัติ ยอดแต้มจะยังไม่เปลี่ยน |  | รายการเข้าแล้ว ปิด |  | ยังไม่เข้า ทำรายการใหม่ | ตรวจอีกครั้ง"
+  },
+  {
+   "name": "r4-earn-empty200-phone-light-th",
+   "probes": [],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzct9-z6qnevu5ezjotf6xdttk",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzdua-hweir8rvmghe6t4arazi",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | ก่อนทำรายการลูกค้ามี 1,240 แต้ม · ตอนนี้มี 1,240 แต้ม | ถ้ายอดนี้เกินเพดานของคุณ รายการอาจรอผู้จัดการอนุมัติ ยอดแต้มจะยังไม่เปลี่ยน | ตรวจอีกครั้ง"
+  },
+  {
+   "name": "r4-earn-recheck-429-phone-light-th",
+   "probes": [
+    "member.earn.unsure.retry: exists disabled=false"
+   ],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzcwh-1da7d3dp4icu4n0ei6pd",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzdxc-oy9l2i9jlxxprjyby0hf",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzdxc-oy9l2i9jlxxprjyby0hf",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ลองอีกครั้งในอีกสักครู่ — รายการยังค้างอยู่ ยังไม่ได้ทำซ้ำ |  | ตรวจแล้วยังไม่รู้ผล — ดูตัวเลขล่าสุดแล้วเลือกทางใดทางหนึ่ง | ก่อนทำรายการลูกค้ามี 1,240 แต้ม · ตอนนี้มี 1,240 แต้ม | ถ้ายอดนี้เกินเพดานของคุณ รายการอาจรอผู้จัดการอนุมัติ ยอดแต้มจะยังไม่เปลี่ยน |  | รายการเข้าแล้ว ปิด |  | ยังไม่เข้า ทำรายการให"
+  },
+  {
+   "name": "r4-earn-recheck-stale-phone-light-th",
+   "probes": [
+    "member.earn.unsure.retry: exists disabled=true"
+   ],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzcy7-lgnfz02invq9wurht5wy",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzdze-u20o3w2kt9kqrl8qo6pz",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzdze-u20o3w2kt9kqrl8qo6pz",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ตรวจแล้วยังไม่รู้ผล — ดูตัวเลขล่าสุดแล้วเลือกทางใดทางหนึ่ง | ยังโหลดยอดล่าสุดไม่ได้ — ตรวจอีกครั้งหรือดึงลงเพื่อรีเฟรช แล้วค่อยเลือก | ถ้ายอดนี้เกินเพดานของคุณ รายการอาจรอผู้จัดการอนุมัติ ยอดแต้มจะยังไม่เปลี่ยน |  | รายการเข้าแล้ว ปิด |  | ยังไม่เข้า ทำรายการใหม่ | ตรวจอีกครั้ง"
+  },
+  {
+   "name": "r4-earn-ok-numbers-phone-light-th",
+   "probes": [
+    "member.earn.unsure.retry: exists disabled=false"
+   ],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzcsf-bhe28mv1kugbtzvyhl4v",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzdta-0c6zexcqayd4987efqmf",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzdta-0c6zexcqayd4987efqmf",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ตรวจแล้วยังไม่รู้ผล — ดูตัวเลขล่าสุดแล้วเลือกทางใดทางหนึ่ง | ก่อนทำรายการลูกค้ามี 1,240 แต้ม · ตอนนี้มี 1,240 แต้ม | ถ้ายอดนี้เกินเพดานของคุณ รายการอาจรอผู้จัดการอนุมัติ ยอดแต้มจะยังไม่เปลี่ยน |  | รายการเข้าแล้ว ปิด |  | ยังไม่เข้า ทำรายการใหม่ | ตรวจอีกครั้ง"
+  },
+  {
+   "name": "r4-earn-switch-user-phone-light-th",
+   "probes": [],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzcsr-v0gg2t1c84kc1839x369",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzdtb-3mpdxokqmfbdqqhijgl3",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzh14-y4jrlsfe7ghulb55zysk",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wziaf-jos5tk0krpt2yw9na7m",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | ก่อนทำรายการลูกค้ามี 1,240 แต้ม · ตอนนี้มี 1,240 แต้ม | ถ้ายอดนี้เกินเพดานของคุณ รายการอาจรอผู้จัดการอนุมัติ ยอดแต้มจะยังไม่เปลี่ยน | ตรวจอีกครั้ง"
   },
   {
    "name": "earn-units-unset-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -959,10 +1289,11 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | สาขา | สาขาสยาม | สาขาเชียงใหม่ | ยอดซื้อ (บาท) | เลือกสาขาก่อน | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | เลือกสาขาก่อน"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | สาขา | สาขาสยาม | สาขาเชียงใหม่ | ยอดซื้อ (บาท) | เลือกสาขาก่อน | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | เลือกสาขาก่อน"
   },
   {
    "name": "earn-units-fail-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -982,10 +1313,11 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง |  | โหลดรายชื่อสาขาไม่สำเร็จ — เลือกสาขาไม่ได้จนกว่าจะโหลดได้ |  | ลองใหม่ | ยอดซื้อ (บาท) | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | ให้แต้ม"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง |  | โหลดรายชื่อสาขาไม่สำเร็จ — เลือกสาขาไม่ได้จนกว่าจะโหลดได้ |  | ลองใหม่ | ยอดซื้อ (บาท) | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | ให้แต้ม"
   },
   {
    "name": "earn-capfull-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1003,12 +1335,13 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzd68-kq7atbdc09ntpfz3i59j"
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wze12-78cmets6xagdn0ziwh0h"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | ยอดซื้อ (บาท) | วันนี้ลูกค้าได้แต้มครบเพดานของร้านแล้ว | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | ให้แต้ม"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | ยอดซื้อ (บาท) | วันนี้ลูกค้าได้แต้มครบเพดานของร้านแล้ว | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | ให้แต้ม"
   },
   {
    "name": "earn-denied-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1027,12 +1360,13 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzd6m-m1f4eg2jkqftlljpxhsr"
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzf42-ckxedm8xwe94exuwy9wq"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | ประทับตรา | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง |  | บัญชีนี้ยังไม่มีสิทธิ์ให้แต้ม · ใช้ “ประทับตรา” แทน หรือให้ผู้จัดการให้แต้มให้ | ปิด"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  | ประทับตรา | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง |  | บัญชีนี้ยังไม่มีสิทธิ์ให้แต้ม · ใช้ “ประทับตรา” แทน หรือให้ผู้จัดการให้แต้มให้ | ปิด"
   },
   {
    "name": "detail-noearn-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1051,12 +1385,13 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzd9t-cxvnjwjggiwqai4inxz1"
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzdnj-mjny228vi61uqxx6lry7"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | ประทับตรา"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  | ประทับตรา"
   },
   {
    "name": "earn-capped-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1074,12 +1409,13 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":500000,\"unitId\":\"u1\"}} key=mb-my0wzddv-0p5yjgc8ffk3up7xe6qx"
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":500000,\"unitId\":\"u1\"}} key=mb-my0wzdfr-w7b54fj27llu5emlue72"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | ยอดซื้อ (บาท) | ได้ 12 แต้ม | 25 บาท = 1 แต้ม · ระดับสมาชิกเพิ่มให้ 50 แต้ม | วันนี้รับได้อีก 12 แต้ม | หลังให้แล้วรวมเป็น 1,252 แต้ม | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | ให้ 12 แต้ม"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | ยอดซื้อ (บาท) | ได้ 12 แต้ม | 25 บาท = 1 แต้ม · ระดับสมาชิกเพิ่มให้ 50 แต้ม | วันนี้รับได้อีก 12 แต้ม | หลังให้แล้วรวมเป็น 1,252 แต้ม | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | ให้ 12 แต้ม"
   },
   {
    "name": "earn-capped-done-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1097,17 +1433,18 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":500000,\"unitId\":\"u1\"}} key=mb-my0wzdoe-i4fo3yeccabd4cgnd0s8",
-    "POST /members/m1/points/earn-purchase {\"amountSatang\":500000,\"unitId\":\"u1\"} key=mb-my0wzdwn-203xebcv8wfo9urahzqb",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":500000,\"unitId\":\"u1\"}} key=mb-my0wzd9z-uo3ow5aue85oektuqpnz",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":500000,\"unitId\":\"u1\"} key=mb-my0wzde9-9t3jy0ojotc6f112mk0e",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,252 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ให้ 12 แต้มแล้ว · วันนี้ชนเพดานแต้มต่อวัน จึงได้น้อยกว่าที่คิดจากยอดซื้อ · รวม 1,252 แต้ม | "
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,252 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ให้ 12 แต้มแล้ว · วันนี้ชนเพดานแต้มต่อวัน จึงได้น้อยกว่าที่คิดจากยอดซื้อ · รวม 1,252 แต้ม | "
   },
   {
    "name": "earn-units-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1125,12 +1462,13 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u2\"}} key=mb-my0wzdth-a71tlv4evhz9uxigc5ya"
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u2\"}} key=mb-my0wzdu3-r6fwsn9njd5s41531tx6"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | สาขา | สาขาสยาม | สาขาเชียงใหม่ | ยอดซื้อ (บาท) | ได้ 60 แต้ม | 25 บาท = 1 แต้ม · ระดับสมาชิกเพิ่มให้ 12 แต้ม | หลังให้แล้วรวมเป็น 1,300 แต้ม | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | ให้ 60 แต้ม"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | สาขา | สาขาสยาม | สาขาเชียงใหม่ | ยอดซื้อ (บาท) | ได้ 60 แต้ม | 25 บาท = 1 แต้ม · ระดับสมาชิกเพิ่มให้ 12 แต้ม | หลังให้แล้วรวมเป็น 1,300 แต้ม | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | ให้ 60 แต้ม"
   },
   {
    "name": "stamp-done-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1148,16 +1486,17 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /members/m1/stamps {\"cardId\":\"c1\",\"unitId\":\"u1\"} key=mb-my0wzcu7-leucnguorxxj3toe5pq3",
+    "POST /members/m1/stamps {\"cardId\":\"c1\",\"unitId\":\"u1\"} key=mb-my0wzdk5-odjd5n0byfpc50zf3csa",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ประทับแล้ว 8/10 | ย้อนกลับ 1:49"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ประทับแล้ว 8/10 | ย้อนกลับ 1:48"
   },
   {
    "name": "stamp-pin6-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1176,10 +1515,11 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | สาขา | สาขาสยาม | สาขาเชียงใหม่ | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | มีแล้ว 3 ดวง · ครบ 8 ดวง รับ 50 แต้ม |  |  |  | 8 | บัตรกาแฟ ครบ 10 ฟรี 1 | บัตรขนมปัง ครบ 8 รับ 50 แต้ม | รหัสพนักงาน 4–6 หลัก | บัตรนี้ตั้งรหัสไว้ — ใส่รหัสก่อนประทับ | ประทับ 1 ดวง"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | สาขา | สาขาสยาม | สาขาเชียงใหม่ | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | มีแล้ว 3 ดวง · ครบ 8 ดวง รับ 50 แต้ม |  |  |  | 8 | บัตรกาแฟ ครบ 10 ฟรี 1 | บัตรขนมปัง ครบ 8 รับ 50 แต้ม | รหัสพนักงาน 4–6 หลัก | บัตรนี้ตั้งรหัสไว้ — ใส่รหัสก่อนประทับ | ประทับ 1 ดวง"
   },
   {
    "name": "stamp-pin-wrong-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1198,12 +1538,13 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /members/m1/stamps {\"cardId\":\"c2\",\"byPin\":\"999999\",\"unitId\":\"u2\"} key=mb-my0wzesi-y8kwpdjpjy0ja49vdkg0"
+    "POST /members/m1/stamps {\"cardId\":\"c2\",\"byPin\":\"999999\",\"unitId\":\"u2\"} key=mb-my0wzefu-dyi49f6tozfdi2tagpwv"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | สาขา | สาขาสยาม | สาขาเชียงใหม่ | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | มีแล้ว 3 ดวง · ครบ 8 ดวง รับ 50 แต้ม |  |  |  | 8 | บัตรกาแฟ ครบ 10 ฟรี 1 | บัตรขนมปัง ครบ 8 รับ 50 แต้ม | รหัสพนักงาน 4–6 หลัก | บัตรนี้ตั้งรหัสไว้ — ใส่รหัสก่อนประทับ |  | รหัสพนักงานไม่ถูกต้อง — ตรวจรหัสกับผู้จัดการร้านแล้วลองอีกครั้ง | ประทับ 1 ดวง"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | สาขา | สาขาสยาม | สาขาเชียงใหม่ | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | มีแล้ว 3 ดวง · ครบ 8 ดวง รับ 50 แต้ม |  |  |  | 8 | บัตรกาแฟ ครบ 10 ฟรี 1 | บัตรขนมปัง ครบ 8 รับ 50 แต้ม | รหัสพนักงาน 4–6 หลัก | บัตรนี้ตั้งรหัสไว้ — ใส่รหัสก่อนประทับ |  | รหัสพนักงานไม่ถูกต้อง — ตรวจรหัสกับผู้จัดการร้านแล้วลองอีกครั้ง | ประทับ 1 ดวง"
   },
   {
    "name": "stamp-worst-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1222,12 +1563,13 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /members/m1/stamps {\"cardId\":\"c2\",\"byPin\":\"999999\",\"unitId\":\"u2\"} key=mb-my0wzfa9-ccxw00t9lw66ex5kwn3t"
+    "POST /members/m1/stamps {\"cardId\":\"c2\",\"byPin\":\"999999\",\"unitId\":\"u2\"} key=mb-my0wzee3-hkd0b99613q1mymcnq1l"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | สาขา | LIVE-สาขาสยาม b88a4b | LIVE-สาขาเชียงใหม่ b88a4b | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | มีแล้ว 3 ดวง · ครบ 8 ดวง รับ 50 แต้ม |  |  |  | 8 | LIVE-บัตรกาแฟ ครบ 10 รับ 50 แต้ม | LIVE-บัตรขนมปัง (ใส่รหัสพนักงาน) | รหัสพนักงาน 4–6 หลัก | บัตรนี้ตั้งรหัสไว้ — ใส่รหัสก่อนประทับ |  | รหัสพนักงานไม่ถูกต้อง — ตรวจรหัสกับผู้จัดการร้านแล้วลองอีกครั้ง | ประทั"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | สาขา | LIVE-สาขาสยาม b88a4b | LIVE-สาขาเชียงใหม่ b88a4b | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | มีแล้ว 3 ดวง · ครบ 8 ดวง รับ 50 แต้ม |  |  |  | 8 | LIVE-บัตรกาแฟ ครบ 10 รับ 50 แต้ม | LIVE-บัตรขนมปัง (ใส่รหัสพนักงาน) | รหัสพนักงาน 4–6 หลัก | บัตรนี้ตั้งรหัสไว้ — ใส่รหัสก่อนประทับ |  | รหัสพนักงานไม่ถูกต้อง — ตรวจรหัสกับผู้"
   },
   {
    "name": "stamp-units-unset-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1246,10 +1588,11 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | สาขา | สาขาสยาม | สาขาเชียงใหม่ | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | มีแล้ว 3 ดวง · ครบ 8 ดวง รับ 50 แต้ม |  |  |  | 8 | บัตรกาแฟ ครบ 10 ฟรี 1 | บัตรขนมปัง ครบ 8 รับ 50 แต้ม | เลือกสาขาก่อน"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | สาขา | สาขาสยาม | สาขาเชียงใหม่ | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | มีแล้ว 3 ดวง · ครบ 8 ดวง รับ 50 แต้ม |  |  |  | 8 | บัตรกาแฟ ครบ 10 ฟรี 1 | บัตรขนมปัง ครบ 8 รับ 50 แต้ม | เลือกสาขาก่อน"
   },
   {
    "name": "stamp-unsure-pin-recheck-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1268,21 +1611,22 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /members/m1/stamps {\"cardId\":\"c2\",\"byPin\":\"123456\",\"unitId\":\"u2\"} key=mb-my0wzen0-1gtwgqe1zoqm2uelegc2",
+    "POST /members/m1/stamps {\"cardId\":\"c2\",\"byPin\":\"123456\",\"unitId\":\"u2\"} key=mb-my0wzf2h-f9nzixyppl0atdobmxth",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /members/m1/stamps {\"cardId\":\"c2\",\"byPin\":\"123456\",\"unitId\":\"u2\"} key=mb-my0wzen0-1gtwgqe1zoqm2uelegc2",
+    "POST /members/m1/stamps {\"cardId\":\"c2\",\"byPin\":\"123456\",\"unitId\":\"u2\"} key=mb-my0wzf2h-f9nzixyppl0atdobmxth",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ประทับแล้ว 8/8 | ย้อนกลับ 1:47"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ประทับแล้ว 8/8 | ย้อนกลับ 1:46"
   },
   {
    "name": "stamp-unsure-phone-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1301,16 +1645,526 @@
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /members/m1/stamps {\"cardId\":\"c1\",\"unitId\":\"u1\"} key=mb-my0wzcpj-r4whm8o5guyb4csehdg",
+    "POST /members/m1/stamps {\"cardId\":\"c1\",\"unitId\":\"u1\"} key=mb-my0wzcss-3cc6bfgubhbvk9n84wvk",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | บัตรกาแฟ ครบ 10 ฟรี 1 | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | รายการที่ค้างอยู่: ประทับ 1 ดวง · บัตรกาแฟ ครบ 10 ฟรี 1 |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | ก่อนทำรายการมี 7/10 ดวง · ตอนนี้มี 7/10 ดวง | ตรวจอีกครั้ง"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | บัตรกาแฟ ครบ 10 ฟรี 1 | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | รายการที่ค้างอยู่: ประทับ 1 ดวง · บัตรกาแฟ ครบ 10 ฟรี 1 |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | ก่อนทำรายการมี 7/10 ดวง · ตอนนี้มี 7/10 ดวง | ตรวจอีกครั้ง"
+  },
+  {
+   "name": "r5-earn-relogin-same-phone-light-th",
+   "probes": [],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges",
+    "POST /api/mobile/webview-session"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzdi1-zjbx4lvejzkl3t7hbxhj",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzeiw-43ssx98gg9q8dn05hkdr",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /units/mine",
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,300 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | ก่อนทำรายการลูกค้ามี 1,240 แต้ม · ตอนนี้มี 1,300 แต้ม | ถ้ายอดนี้เกินเพดานของคุณ รายการอาจรอผู้จัดการอนุมัติ ยอดแต้มจะยังไม่เปลี่ยน | ตรวจอีกครั้ง"
+  },
+  {
+   "name": "r5-earn-relogin-same-recheck-phone-light-th",
+   "probes": [
+    "keys /points/earn-purchase: AA"
+   ],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges",
+    "POST /api/mobile/webview-session"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzdcj-itx5q5b12ktwlp9b4ir4",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzedf-cm5fi6ekjnqtlgpggt0g",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /units/mine",
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzedf-cm5fi6ekjnqtlgpggt0g",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,300 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ให้ 60 แต้มแล้ว · รวม 1,300 แต้ม | "
+  },
+  {
+   "name": "r5-earn-relogin-other-phone-light-th",
+   "probes": [],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges",
+    "POST /api/mobile/webview-session"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzdbf-ka7af811zhbklrd12t7p",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzegw-6gjxk695izuz8l0f90zo",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /units/mine",
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | ยอดซื้อ (บาท) | ใส่ยอดซื้อเพื่อดูแต้มที่จะได้ | เพิ่มหมายเหตุ › | ใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย — ถ้าขายผ่านระบบ ลูกค้าได้แต้มอัตโนมัติแล้ว กดซ้ำจะได้แต้มสองรอบ | ให้แต้ม"
+  },
+  {
+   "name": "r5-earn-relogin-abA-phone-light-th",
+   "probes": [
+    "keys /points/earn-purchase: AB",
+    "keys /points/earn-purchase: ABA"
+   ],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges",
+    "POST /api/mobile/webview-session"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzde2-7kzec7r8urlkwx22od1e",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzeex-2znn6rizjnoqp1sou4b8",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /units/mine",
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzj8g-uc7jz9g6sqvnxixpintq",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzk99-gidjw3zn5p817hhb9wvx",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /units/mine",
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzeex-2znn6rizjnoqp1sou4b8",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ตรวจแล้วยังไม่รู้ผล — ดูตัวเลขล่าสุดแล้วเลือกทางใดทางหนึ่ง | ก่อนทำรายการลูกค้ามี 1,240 แต้ม · ตอนนี้มี 1,240 แต้ม | ถ้ายอดนี้เกินเพดานของคุณ รายการอาจรอผู้จัดการอนุมัติ ยอดแต้มจะยังไม่เปลี่ยน |  | รายการเข้าแล้ว ปิด |  | ยังไม่เข้า ทำรายการใหม่ | ตรวจอีกครั้ง"
+  },
+  {
+   "name": "r5-earn-shop-aba-phone-light-th",
+   "probes": [
+    "keys /points/earn-purchase: AA"
+   ],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzd9g-fcegqcz9afgfm3gs7tzl",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzeax-lp2xdpsbptgirolu01ri",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/brief",
+    "GET /rewards/redemptions",
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/brief",
+    "GET /rewards/redemptions",
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzeax-lp2xdpsbptgirolu01ri",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ตรวจแล้วยังไม่รู้ผล — ดูตัวเลขล่าสุดแล้วเลือกทางใดทางหนึ่ง | ก่อนทำรายการลูกค้ามี 1,240 แต้ม · ตอนนี้มี 1,240 แต้ม | ถ้ายอดนี้เกินเพดานของคุณ รายการอาจรอผู้จัดการอนุมัติ ยอดแต้มจะยังไม่เปลี่ยน |  | รายการเข้าแล้ว ปิด |  | ยังไม่เข้า ทำรายการใหม่ | ตรวจอีกครั้ง"
+  },
+  {
+   "name": "r5-earn-slow-load-phone-light-th",
+   "probes": [
+    "member.earn.unsure.retry: disabled=true",
+    "member.earn.unsure.retry: disabled=false"
+   ],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzdmc-txdf5stk2kz8gfbyrgnb",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzenu-gwy6rw2giigharsfo5s3",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzenu-gwy6rw2giigharsfo5s3",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | รายการที่ค้างอยู่: ยอดซื้อ 1,200 บาท |  | ตรวจแล้วยังไม่รู้ผล — ดูตัวเลขล่าสุดแล้วเลือกทางใดทางหนึ่ง | ก่อนทำรายการลูกค้ามี 1,240 แต้ม · ตอนนี้มี 1,240 แต้ม | ถ้ายอดนี้เกินเพดานของคุณ รายการอาจรอผู้จัดการอนุมัติ ยอดแต้มจะยังไม่เปลี่ยน |  | รายการเข้าแล้ว ปิด |  | ยังไม่เข้า ทำรายการใหม่ | ตรวจอีกครั้ง"
+  },
+  {
+   "name": "r5-fulfil-relogin-same-phone-light-th",
+   "probes": [],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges",
+    "POST /api/mobile/webview-session"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /rewards/redemptions",
+    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzcia-nt4a5tfwmb2myra0gol6",
+    "GET /rewards/redemptions",
+    "GET /rewards/redemptions",
+    "GET /units/mine",
+    "GET /units/mine",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | กาแฟฟรี 1 แก้ว · รายการนี้ไม่อยู่ในรายการรอรับแล้ว | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  | ตรวจอีกครั้ง"
+  },
+  {
+   "name": "r5-fulfil-relogin-same-recheck-phone-light-th",
+   "probes": [
+    "keys /fulfil: AA"
+   ],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges",
+    "POST /api/mobile/webview-session"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /rewards/redemptions",
+    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzccz-h100lsxmfwwarfaydd1h",
+    "GET /rewards/redemptions",
+    "GET /rewards/redemptions",
+    "GET /units/mine",
+    "GET /units/mine",
+    "GET /rewards/redemptions",
+    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzccz-h100lsxmfwwarfaydd1h",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  |  แตะรายการเพื่อเลือก แล้วกดส่งมอบ | เลือกรายการก่อน | ส่งมอบ “กาแฟฟรี 1 แก้ว” ให้ สมหญิง ใจดี แล้ว | "
+  },
+  {
+   "name": "r5-fulfil-relogin-other-phone-light-th",
+   "probes": [
+    "keys /fulfil: AB"
+   ],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges",
+    "POST /api/mobile/webview-session"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /rewards/redemptions",
+    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzcfn-fntylgrq5jk328vae68y",
+    "GET /rewards/redemptions",
+    "GET /rewards/redemptions",
+    "GET /units/mine",
+    "GET /units/mine",
+    "GET /rewards/redemptions",
+    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzgtq-1c6jo2rvvrilfyn8se9m",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | กาแฟฟรี 1 แก้ว · รายการนี้ยังอยู่ในรายการรอรับ | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  | ตรวจอีกครั้ง"
+  },
+  {
+   "name": "r5-fulfil-switch-inplace-phone-light-th",
+   "probes": [],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /rewards/redemptions",
+    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzci1-57c15aq0irs4nvqa97fs",
+    "GET /rewards/redemptions",
+    "GET /units/mine",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  |  แตะรายการเพื่อเลือก แล้วกดส่งมอบ | เลือกรายการก่อน"
+  },
+  {
+   "name": "r5-fulfil-stale-phone-light-th",
+   "probes": [
+    "member.fulfil.unsure.retry: disabled=true"
+   ],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: net::ERR_FAILED",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /units/mine",
+    "GET /rewards/redemptions",
+    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzce2-w4l93rze7s1tfgw2pr5t",
+    "GET /rewards/redemptions",
+    "POST /rewards/redemptions/r1/fulfil {\"unitId\":\"u1\"} key=mb-my0wzce2-w4l93rze7s1tfgw2pr5t",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล |  | ตรวจแล้วยังไม่รู้ผล — ดูตัวเลขล่าสุดแล้วเลือกทางใดทางหนึ่ง | ยังโหลดยอดล่าสุดไม่ได้ — ตรวจอีกครั้งหรือดึงลงเพื่อรีเฟรช แล้วค่อยเลือก |  | รายการเข้าแล้ว ปิด |  | ยังไม่เข้า ทำรายการใหม่ | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  | ตรวจอีกครั้ง"
+  },
+  {
+   "name": "home-nopick-tablet-light-th",
+   "probes": [],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/brief",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก |  | เลือกสมาชิกทางซ้าย หรือสแกนบัตรเพื่อเริ่ม"
+  },
+  {
+   "name": "home-pick-close-tablet-light-th",
+   "probes": [],
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/brief",
+    "GET /rewards/redemptions",
+    "GET /units/mine",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /units/mine"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  |  | สมาชิกใหม่ | ชื่อ | เบอร์โทร | ยินยอมรับข่าวสารจากร้าน | ลูกค้าแจ้งด้วยตัวเองแล้ว | เพิ่มรายละเอียด |  | สมัครสมาชิก"
   },
   {
    "name": "home-tablet-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1331,10 +2185,11 @@
     "GET /members/brief",
     "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม"
   },
   {
    "name": "earn-tablet-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1354,12 +2209,13 @@
     "GET /stamps/cards",
     "GET /members/brief",
     "GET /rewards/redemptions",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzd9m-a0myauzsfsnhxsrphyzj"
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzcw2-breupb2i6ugecx8f00wa"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | ยอดซื้อ (บาท) | ได้ 60 แต้ม | 25 บาท = 1 แต้ม · ระดับสมาชิกเพิ่มให้ 12 แต้ม | หลังให้แล้วรวมเป็น 1,300 แต้ม | เพิ่มหมายเหตุ › | ใช้กับการซื้"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | ยอดซื้อ (บาท) | ได้ 60 แต้ม | 25 บาท = 1 แต้ม · ระดับสมาชิกเพิ่มให้ 12 แต้ม | หลังให้แล้วรวมเป็น 1,300 แต"
   },
   {
    "name": "stamp-tablet-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1380,10 +2236,11 @@
     "GET /members/brief",
     "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | บัตรกาแฟ ครบ 10 ฟรี 1 | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | ประทับ 1 ดวง"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | บัตรกาแฟ ครบ 10 ฟรี 1 | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | ประทับ "
   },
   {
    "name": "fulfil-tablet-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1403,6 +2260,7 @@
   },
   {
    "name": "earn-tablet-done-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
@@ -1423,8 +2281,8 @@
     "GET /members/brief",
     "GET /rewards/redemptions",
     "GET /members/search",
-    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzdl6-fdnb2y943zilexyludwn",
-    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzeux-3bgvmqsr90v6u3oqzui2",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000,\"unitId\":\"u1\"}} key=mb-my0wzdmd-afs39tn3dn275a75chw9",
+    "POST /members/m1/points/earn-purchase {\"amountSatang\":120000,\"unitId\":\"u1\"} key=mb-my0wzew5-q2ba78oe4h3z8zaniq9q",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
@@ -1433,10 +2291,11 @@
     "GET /rewards/redemptions",
     "GET /members/search"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  |  |  | ผลการค้นหา | ส | สมหญิง ใจดี | 081-xxx-4412 · ระดับทอง · 1,300 แต้ม |  | สแกนบัตรสมาชิก |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,300 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ให้ 60 แต้มแล้ว · รวม 1,300 แต้ม | "
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  |  | ผลการค้นหา | ส | สมหญิง ใจดี | 081-xxx-4412 · ระดับทอง · 1,300 แต้ม |  | สแกนบัตรสมาชิก |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,300 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  | บัตรของขวัญ ฿500 | GC-xxxx |  |  | ประทับตรา | ให้แต้ม | ให้ 60 แต้มแล้ว · รวม 1,300 แต้ม | "
   },
   {
    "name": "new-tablet-light-th",
+   "probes": [],
    "errors": [],
    "consoleErr": [
     "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",

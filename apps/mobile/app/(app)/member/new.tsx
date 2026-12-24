@@ -9,7 +9,7 @@ import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
-import { MemberApiError, type Pinned, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinGet, pinOpen, pinOwnerId, pinSettle, recheckText, type MemberRow, type Section } from "@/src/features/member/api";
+import { MemberApiError, type Pinned, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinGet, pinMine, pinOpen, pinOwnerId, pinSettle, recheckText, type MemberRow, type Section } from "@/src/features/member/api";
 import { useMbT } from "@/src/features/member/strings";
 import { tierLine, useMemberSystem, useUnits } from "@/src/features/member/util";
 import { type } from "@/src/theme/tokens";
@@ -75,14 +75,27 @@ export default function NewMemberScreen() {
   };
   // scope ต่อระบบ — เนื้อที่ส่งจริงถูกตรึงตอนกดครั้งแรก (แก้ฟอร์มทีหลังไม่ทำให้รหัสหลุดหรือชนกับเนื้อใหม่)
   const scope = `create|${systemId}`;
+  // ตัวเลขจริง: มีสมาชิกเบอร์นี้ในระบบแล้วหรือยัง — ค้นไม่สำเร็จ = บอกว่ายังโหลดไม่ได้ และปุ่ม "ยังไม่เข้า" ใช้ไม่ได้ · ผลของการค้นเก่าถูกทิ้ง
+  const factSeq = useRef(0);
+  const lookFact = (b: Record<string, unknown>) => {
+    const my = ++factSeq.current;
+    const ph = String(b.phone ?? "").replace(/\D/g, "");
+    setFactOk(false);
+    setFact(null);
+    if (!systemId || ph.length < 2) return;
+    void memberApi.search(systemId, ph).then(
+      (rs) => {
+        if (my !== factSeq.current) return;
+        setFact(rs[0] ? t("factMember", { name: rs[0].name }) : null);
+        setFactOk(true);
+      },
+      () => undefined,
+    );
+  };
   useEffect(() => {
     const cur = systemId ? pinGet<Record<string, unknown>>(scope) : null;
     setPend(cur);
-    const ph = String((cur?.body as Record<string, unknown> | undefined)?.phone ?? "").replace(/\D/g, "");
-    if (cur && systemId && ph.length >= 2) {
-      setFactOk(false);
-      void memberApi.search(systemId, ph).then((rs) => (setFactOk(true), setFact(rs[0] ? t("factMember", { name: rs[0].name }) : null)), () => setFactOk(false));
-    }
+    if (cur) lookFact(cur.body);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope, systemId, pinOwnerId()]);
 
@@ -105,6 +118,7 @@ export default function NewMemberScreen() {
         if (!(e instanceof MemberApiError && e.status === 409 && e.hint === "already_member")) throw e;
         r = await memberApi.create(systemId, p.body, p.key);
       }
+      if (!pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
       pinClear(scope);
       setPend(null);
       setStuck(false);
@@ -114,14 +128,12 @@ export default function NewMemberScreen() {
       }
       router.replace({ pathname: "/member/[customerId]", params: { customerId: r.customerId, sys: systemId } });
     } catch (e) {
+      if (!pinMine(p)) return;
       if (pinSettle(scope, e, recheck)) {
         setPend(p);
         setStuck(recheck);
         if (!isUnsure(e)) setMsg(recheckText(e));
-        // ตัวเลขจริง: มีสมาชิกเบอร์นี้ในระบบแล้วหรือยัง — ค้นไม่สำเร็จ = บอกว่ายังโหลดไม่ได้ และปุ่ม "ยังไม่เข้า" ใช้ไม่ได้
-        const ph = String(p.body.phone ?? "").replace(/\D/g, "");
-        setFactOk(false);
-        if (ph.length >= 2) void memberApi.search(systemId, ph).then((rs) => (setFactOk(true), setFact(rs[0] ? t("factMember", { name: rs[0].name }) : null)), () => (setFactOk(false), setFact(null)));
+        lookFact(p.body);
       } else {
         setPend(null);
         setStuck(false);

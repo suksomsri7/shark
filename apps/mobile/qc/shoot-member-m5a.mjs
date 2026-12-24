@@ -59,6 +59,10 @@ const SYSTEMS = { items: [{ key: "s-ms1", kind: "system", code: "MEMBER", href: 
 const P = { w: 390, h: 844 }, T = { w: 1180, h: 820 };
 const mk = (screen, route, steps, o = {}) => ["light", "dark"].filter((m) => !o.only || o.only.includes(m)).flatMap((mode) => [["th"], ...(o.en ? [["en"]] : [])].map(([lang]) => ({ name: `${screen}-${o.tab ? "tablet" : "phone"}-${mode}-${lang}`, route, dark: mode === "dark", lang, tab: !!o.tab, flags: o.flags ?? {}, steps })));
 const D = `?sys=${SYS}`;
+const M1 = `/member/m1${D}`;
+const EOPEN = [{ wait: "member.detail.earn" }, { sleep: 500 }, { tap: "member.detail.earn" }];
+const EARN = [...EOPEN, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }];
+const FUL = [{ wait: "member.fulfil.item.r1" }, { tap: "member.fulfil.item.r1" }, { tap: "member.fulfil.deliver" }];
 const SHOTS = [
   ...mk("home", `/member${D}`, [{ wait: "member.home.scan" }, { wait: "member.home.recent.m1" }], { en: true }),
   ...mk("detail", `/member/m1${D}`, [{ wait: "member.detail.earn" }, { wait: "member.detail.stat.points" }, { sleep: 600 }], { en: true }),
@@ -118,6 +122,20 @@ const SHOTS = [
   { name: "stamp-units-unset-phone-light-th", route: `/member/m1${D}`, flags: { units: 1 }, steps: [{ wait: "member.detail.stamp" }, { tap: "member.detail.stamp" }, { wait: "member.stamp.unit.u1" }, { sleep: 600 }] },
   { name: "stamp-unsure-pin-recheck-phone-light-th", route: `/member/m1${D}`, flags: { units: 1, unsureStampApplied: 1 }, steps: [{ wait: "member.detail.stamp" }, { tap: "member.detail.stamp" }, { wait: "member.stamp.unit.u2" }, { tap: "member.stamp.unit.u2" }, { wait: "member.stamp.pick.1" }, { tap: "member.stamp.pick.1" }, { wait: "member.stamp.pin" }, { type: ["member.stamp.pin", "123456"] }, { tap: "member.stamp.submit" }, { wait: "member.stamp.unsure" }, { sleep: 800 }, { tap: "member.stamp.recheck" }, { wait: "member.detail.toast" }, { sleep: 500 }] },
   { name: "stamp-unsure-phone-light-th", route: `/member/m1${D}`, flags: { unsureStamp: 1 }, steps: [{ wait: "member.detail.stamp" }, { tap: "member.detail.stamp" }, { wait: "member.stamp.submit" }, { tap: "member.stamp.submit" }, { wait: "member.stamp.unsure" }, { sleep: 400 }] },
+  // รอบ 5: รายการค้างแยกตามคน+ร้าน (ออก-เข้าใหม่จริง) · fulfil ใช้กลไกเดียวกัน · ผลโหลดเก่าไม่เปิดปุ่ม "ยังไม่เข้า" · ปุ่ม + อย่างเดียว
+  { name: "r5-earn-relogin-same-phone-light-th", route: `/member/m1${D}`, flags: { unsureApplied: 1 }, steps: [...EARN, { wait: "member.earn.unsure" }, { relogin: "u1" }, { go: M1 }, ...EOPEN, { wait: "member.earn.unsure" }, { sleep: 1200 }] },
+  { name: "r5-earn-relogin-same-recheck-phone-light-th", route: `/member/m1${D}`, flags: { unsureApplied: 1 }, steps: [...EARN, { wait: "member.earn.unsure" }, { relogin: "u1" }, { go: M1 }, ...EOPEN, { wait: "member.earn.unsure" }, { sleep: 800 }, { tap: "member.earn.recheck" }, { wait: "member.detail.toast" }, { keys: ["/points/earn-purchase", "AA"] }, { sleep: 400 }] },
+  { name: "r5-earn-relogin-other-phone-light-th", route: `/member/m1${D}`, flags: { unsureEarn: 1 }, steps: [...EARN, { wait: "member.earn.unsure" }, { relogin: "u2" }, { go: M1 }, ...EOPEN, { wait: "member.earn.amount" }, { gone: "member.earn.unsure" }, { sleep: 800 }] },
+  { name: "r5-earn-relogin-abA-phone-light-th", route: `/member/m1${D}`, flags: { unsureEarn: 1 }, steps: [...EARN, { wait: "member.earn.unsure" }, { relogin: "u2" }, { go: M1 }, ...EARN, { wait: "member.earn.unsure" }, { keys: ["/points/earn-purchase", "AB"] }, { relogin: "u1" }, { go: M1 }, ...EOPEN, { wait: "member.earn.unsure" }, { tap: "member.earn.recheck" }, { wait: "member.earn.unsure.done" }, { keys: ["/points/earn-purchase", "ABA"] }, { sleep: 800 }] },
+  { name: "r5-earn-shop-aba-phone-light-th", route: `/member/m1${D}`, flags: { unsureEarn: 1, twoShops: 1 }, steps: [...EARN, { wait: "member.earn.unsure" }, { shop: "t2" }, { go: M1 }, ...EOPEN, { wait: "member.earn.amount" }, { gone: "member.earn.unsure" }, { shop: "t1" }, { go: M1 }, ...EOPEN, { wait: "member.earn.unsure" }, { tap: "member.earn.recheck" }, { wait: "member.earn.unsure.done" }, { keys: ["/points/earn-purchase", "AA"] }, { sleep: 800 }] },
+  { name: "r5-earn-slow-load-phone-light-th", route: `/member/m1${D}`, flags: { unsureTwice: 1, slowAfter: 1 }, steps: [...EARN, { wait: "member.earn.unsure" }, { tap: "member.earn.recheck" }, { wait: "member.earn.unsure.done" }, { sleep: 4500 }, { disabled: ["member.earn.unsure.retry", true] }, { sleep: 6500 }, { disabled: ["member.earn.unsure.retry", false] }] },
+  { name: "r5-fulfil-relogin-same-phone-light-th", route: `/member/fulfil${D}`, flags: { fulfilLost: 1 }, steps: [...FUL, { wait: "member.fulfil.unsure" }, { relogin: "u1" }, { go: `/member/fulfil${D}` }, { wait: "member.fulfil.unsure" }, { sleep: 800 }] },
+  { name: "r5-fulfil-relogin-same-recheck-phone-light-th", route: `/member/fulfil${D}`, flags: { fulfilLost: 1 }, steps: [...FUL, { wait: "member.fulfil.unsure" }, { relogin: "u1" }, { go: `/member/fulfil${D}` }, { wait: "member.fulfil.unsure" }, { tap: "member.fulfil.recheck" }, { wait: "member.fulfil.toast" }, { gone: "member.fulfil.unsure" }, { keys: ["/fulfil", "AA"] }, { sleep: 400 }] },
+  { name: "r5-fulfil-relogin-other-phone-light-th", route: `/member/fulfil${D}`, flags: { unsureFulfil: 1 }, steps: [...FUL, { wait: "member.fulfil.unsure" }, { relogin: "u2" }, { go: `/member/fulfil${D}` }, { wait: "member.fulfil.item.r1" }, { gone: "member.fulfil.unsure" }, { sleep: 500 }, ...FUL, { wait: "member.fulfil.unsure" }, { keys: ["/fulfil", "AB"] }, { sleep: 400 }] },
+  { name: "r5-fulfil-switch-inplace-phone-light-th", route: `/member/fulfil${D}`, flags: { unsureFulfil: 1 }, steps: [...FUL, { wait: "member.fulfil.unsure" }, { switchUser: "u2" }, { gone: "member.fulfil.unsure" }, { wait: "member.fulfil.item.r1" }, { sleep: 500 }] },
+  { name: "r5-fulfil-stale-phone-light-th", route: `/member/fulfil${D}`, flags: { unsureFulfil: 1, redsFailAfter: 1 }, steps: [...FUL, { wait: "member.fulfil.unsure" }, { tap: "member.fulfil.recheck" }, { wait: "member.fulfil.unsure.done" }, { sleep: 800 }, { disabled: ["member.fulfil.unsure.retry", true] }, { gone: "member.fulfil.msg" }] },
+  { name: "home-nopick-tablet-light-th", route: `/member${D}`, tab: true, flags: {}, steps: [{ wait: "member.home.new" }, { wait: "member.home.recent.m1" }, { sleep: 600 }] },
+  { name: "home-pick-close-tablet-light-th", route: `/member${D}`, tab: true, flags: {}, steps: [{ wait: "member.home.new" }, { tap: "member.home.recent.m1" }, { wait: "member.detail.earn" }, { gone: "member.home.new" }, { tap: "member.detail.close" }, { wait: "member.home.new" }, { tap: "member.home.new" }, { wait: "member.new.name" }, { sleep: 500 }] },
   // แท็บเล็ต 1024+ (สว่าง) — 1 ภาพต่อจอที่แตะ
   { name: "home-tablet-light-th", route: `/member${D}&pick=m1`, tab: true, flags: {}, steps: [{ wait: "member.detail.earn" }, { wait: "member.home.recent.m1" }, { sleep: 800 }] },
   { name: "earn-tablet-light-th", route: `/member${D}&pick=m1`, tab: true, flags: {}, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1500 }] },
@@ -149,7 +167,7 @@ function prepare() {
   writeFileSync(join(COPY, "src/lib/session.ts"), SESSION_WEB);
   const acPath = join(COPY, "src/lib/auth-context.tsx");
   const ac = readFileSync(acPath, "utf8");
-  if (!ac.includes("__qcRefreshMe")) writeFileSync(acPath, ac.replace("  const value = useMemo(", '  if (typeof window !== "undefined") (window as any).__qcRefreshMe = refreshMe; // QC ONLY PATCH\n  const value = useMemo('));
+  if (!ac.includes("__qcRefreshMe")) writeFileSync(acPath, 'import { router as __qcRouter } from "expo-router"; // QC ONLY PATCH\n' + ac.replace("  const value = useMemo(", '  if (typeof window !== "undefined") Object.assign(window as any, { __qcRefreshMe: refreshMe, __qcAuth: { signIn, signOut, switchTenant }, __qcRouter }); // QC ONLY PATCH\n  const value = useMemo('));
   const loginPath = join(COPY, "app/login.tsx");
   const login = readFileSync(loginPath, "utf8");
   if (!login.includes("QC ONLY PATCH")) writeFileSync(loginPath, login.replace(/GoogleSignin\.configure\(\{[\s\S]*?\}\);/, (m) => `// QC ONLY PATCH\ntry {\n  ${m}\n} catch {\n  /* web */\n}`));
@@ -192,7 +210,7 @@ try {
     await page.emulateTimezone("Asia/Bangkok");
     await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: spec.dark ? "dark" : "light" }]);
     await page.setRequestInterception(true);
-    const unmocked = [], consoleErr = [], calls = [], probes = [];
+    const unmocked = [], consoleErr = [], calls = [], probes = [], keys = [];
     let reds = flags.manyReds ? REDS8() : REDS();
     const state = { add: {}, seen: {}, n: 0 };
     let curUser = "u1";
@@ -205,7 +223,8 @@ try {
       const j = (status, body) => req.respond({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) });
       const m = req.method(), p = u.pathname;
       if (m === "OPTIONS") return req.respond({ status: 204, headers: cors, body: "" });
-      if (p === "/api/mobile/me") return j(200, { ...ME, user: { ...ME.user, id: curUser } });
+      if (p === "/api/mobile/me") return j(200, { ...ME, user: { ...ME.user, id: curUser }, memberships: flags.twoShops ? [...ME.memberships, { ...ME.memberships[0], tenantId: "t2", name: "SHARK 2" }] : ME.memberships });
+      if (p === "/api/mobile/auth/logout") return j(200, { ok: true });
       if (p === "/api/mobile/secretary/systems") return j(200, SYSTEMS);
       const K = "/api/mobile/v1/member";
       if (!p.startsWith(K)) { unmocked.push(`${m} ${p}`); return j(404, { error: "not_found" }); }
@@ -214,7 +233,10 @@ try {
       const hd = req.headers();
       const key = hd["idempotency-key"] ?? null;
       calls.push(`${m} ${r}${body ? " " + JSON.stringify(body).slice(0, 110) : ""}${key ? " key=" + key : ""}`);
-      const ok = (data) => j(200, { data, requestId: "q" });
+      if (key) keys.push([r, key]);
+      // โหลดสมาชิกช้าขึ้นเรื่อย ๆ: ครั้งแรกหลังกดให้แต้ม 5 วิ · ครั้งหลังตรวจอีกครั้ง 9 วิ (ครั้งเก่าตอบขณะครั้งใหม่ยังไม่มา)
+      const wait = flags.slowAfter && m === "GET" && r === "/members/m1" && state.n >= 1 ? (state.n === 1 ? 5000 : 9000) : 0;
+      const ok = (data) => (wait ? void setTimeout(() => j(200, { data, requestId: "q" }), wait) : j(200, { data, requestId: "q" }));
       const err = (status, code, th, en, extra = {}) => j(status, { error: { code, message_th: th, message_en: en, ...extra }, requestId: "q" });
       const bad = (paths, th = "ข้อมูลไม่ถูกต้อง") => err(422, "validation", th, "Invalid request", { details: paths.map((p) => ({ path: p })) });
       // ตรวจรูปคำขอเข้มเหมือนเซิร์ฟเวอร์: header ระบบ · ช่องเกิน = 422 · งานเขียนต้องมีรหัสกันกดซ้ำ (บทเรียนรอบก่อน: mock หลวมทำให้ภาพผ่านทั้งที่คำสั่งจริง 422)
@@ -299,13 +321,17 @@ try {
         return ok(res);
       }
       if (m === "POST" && /^\/stamps\/events\/[^/]+\/void$/.test(r)) return ok({ voided: 1 });
+      if (flags.redsFailAfter && state.f >= 2 && r === "/rewards/redemptions") return err(500, "internal", "เซิร์ฟเวอร์ขัดข้อง", "Server error");
       if (m === "GET" && r === "/rewards/redemptions") return ok({ items: flags.emptyHome ? [] : reds, total: reds.length });
       if (m === "GET" && r === "/rewards/redemptions/lookup") return ok(null);
       if (m === "POST" && (x = /^\/rewards\/redemptions\/([^/]+)\/fulfil$/.exec(r))) {
         const bad2 = extra(["unitId"]);
         if (bad2.length) return bad(bad2);
         if (many && !body.unitId) return bad(["unitId"], "ต้องเลือกสาขาก่อน");
+        state.f = (state.f ?? 0) + 1;
         if (flags.unsureFulfil) return req.abort("failed");
+        if (flags.fulfilLost && state.f === 1) { reds = reds.filter((v) => v.id !== x[1]); state.fk = key; return req.abort("failed"); } // ส่งมอบเข้าแล้ว คำตอบหาย
+        if (flags.fulfilLost && key !== state.fk) return err(409, "state_conflict", "รหัสใหม่ = ส่งมอบซ้ำ", "Wrong key");
         if (flags.cancelledRace) return err(409, "state_conflict", "รายการนี้ถูกยกเลิกแล้ว", "Cancelled", { hint: "redemption_cancelled" });
         reds = reds.filter((v) => v.id !== x[1]);
         return ok(flags.alreadyOther ? { ok: true, already: true, fulfilledBy: { name: null }, fulfilledAt: "2026-12-24T08:40:00+07:00" } : flags.already ? { ok: true, already: true, fulfilledBy: { name: "สมศรี" }, fulfilledAt: "2026-12-24T08:40:00+07:00" } : { ok: true });
@@ -361,6 +387,13 @@ try {
         if (st.sleep) await sleep(st.sleep);
         if (st.probe) probes.push(`${st.probe}: ` + (await page.evaluate((id) => { const e = document.querySelector(`[data-testid="${id}"]`); return e ? `exists disabled=${e.getAttribute("aria-disabled") ?? e.disabled ?? "none"}` : "absent"; }, st.probe)));
         if (st.gone) await page.waitForFunction((id) => !document.querySelector(`[data-testid="${id}"]`), { timeout: 15000 }, st.gone);
+        if (st.disabled) { const d = await page.evaluate((id) => { const e = document.querySelector(`[data-testid="${id}"]`); return e ? e.getAttribute("aria-disabled") === "true" || !!e.disabled : null; }, st.disabled[0]); probes.push(`${st.disabled[0]}: disabled=${d}`); if (d !== st.disabled[1]) throw new Error(`disabled=${d}`); }
+        // ลำดับรหัสกันกดซ้ำของงานเขียน เช่น "ABA" = คำขอที่ 3 ใช้รหัสเดียวกับคำขอแรก
+        if (st.keys) { const seen = []; const got = keys.filter(([p2]) => p2.endsWith(st.keys[0])).map(([, k]) => { if (!seen.includes(k)) seen.push(k); return "ABCDEF"[seen.indexOf(k)]; }).join(""); probes.push(`keys ${st.keys[0]}: ${got}`); if (got !== st.keys[1]) throw new Error(`keys=${got}`); }
+        // ออกจากระบบ → จอเข้าสู่ระบบ → เข้าใหม่ (หน่วยความจำของแอปยังอยู่ ไม่โหลดหน้าใหม่)
+        if (st.relogin) { await page.evaluate(() => window.__qcAuth.signOut()); await page.waitForFunction(() => location.pathname === "/login", { timeout: 15000 }); await sleep(600); curUser = st.relogin; await page.evaluate((u2) => window.__qcAuth.signIn("qc-" + u2), curUser); await page.waitForFunction(() => location.pathname !== "/login", { timeout: 15000 }); await sleep(1200); }
+        if (st.shop) { await page.evaluate((id) => window.__qcAuth.switchTenant(id), st.shop); await sleep(500); await page.evaluate(() => window.__qcRouter.replace("/member")); await sleep(1500); }
+        if (st.go) { await page.evaluate((u2) => window.__qcRouter.push(u2), st.go); await sleep(1500); }
         if (st.switchUser) { curUser = st.switchUser; await page.evaluate(() => window.__qcRefreshMe()); await sleep(800); }
       } catch (e) { errors.push("step " + JSON.stringify(st) + " " + String(e.message).slice(0, 100)); }
     }

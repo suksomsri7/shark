@@ -11,7 +11,7 @@ import { Avatar, GhostButton, MbTopBar, Row, Toast } from "@/src/components/memb
 import { Text } from "@/src/components/ui/text";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
-import { MemberApiError, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, pinClear, pinGet, pinOpen, pinSettle, recheckText, clearEarnDenied, type MemberFull, type StampCard, type StampProg, type Wallet } from "./api";
+import { MemberApiError, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, pinClear, pinGet, pinMine, pinOpen, pinSettle, recheckText, clearEarnDenied, type MemberFull, type StampCard, type StampProg, type Wallet } from "./api";
 import { RedeemSheet } from "./redeem";
 import { RightSheet, RightsList, type Right } from "./rights";
 import { PointsSheet, StampSheet, type Done } from "./sheets";
@@ -44,13 +44,13 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
   const seq = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  /** คืน true เมื่อโหลดสมาชิกสำเร็จ (need="prog": ต้องได้ความคืบหน้าตราด้วย) */
+  /** คืน true เมื่อโหลดสมาชิกสำเร็จและผลนั้นขึ้นจอจริง (need="prog": ต้องได้ความคืบหน้าตราด้วย) · ถูกการโหลดที่ใหม่กว่าแทน = false (จอยังเป็นเลขเก่า) */
   const load = useCallback(async (need?: "prog"): Promise<boolean> => {
     const my = ++seq.current;
     // สมาชิก (ต้องมี) + ส่วนเสริม (ล้มได้ ไม่ทำให้จอพัง: ซ่อนตัวเลขนั้นเฉย ๆ)
     const [m, w, p, k] = await Promise.allSettled([memberApi.get(systemId, id), memberApi.wallet(systemId, id), memberApi.stampProgress(systemId, id), memberApi.stampCards(systemId)]);
     const ok = m.status === "fulfilled" && (need !== "prog" || p.status === "fulfilled");
-    if (my !== seq.current) return ok;
+    if (my !== seq.current) return false;
     if (m.status === "rejected") {
       setError(m.reason);
       return false;
@@ -101,11 +101,13 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
     const p = pinGet<Record<string, never>>(scope) ?? pinOpen<Record<string, never>>(scope, {});
     try {
       await memberApi.stampVoid(systemId, eventId, p.key); // op stamps.void
+      if (!pinMine(p)) return;
       pinClear(scope);
       setToast({ text: t("undone") });
       void load();
       onChanged?.();
     } catch (e) {
+      if (!pinMine(p)) return;
       if (pinSettle(scope, e, again)) {
         const fresh = await load("prog"); // ตัวเลขช่วยตัดสินใช้ได้เมื่อโหลดล่าสุดสำเร็จหลังตรวจเท่านั้น
         const b = fresh ? dataRef.current?.prog.map((x) => x).sort((x, y) => y.stamps / (y.slots || 1) - x.stamps / (x.slots || 1))[0] : undefined;
@@ -119,7 +121,12 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
     timer.current = setTimeout(() => setToast(null), 6000);
   };
 
-  const topRight = <IconBtn testID="member.detail.menu" icon="more-horizontal" label={t("menu")} onPress={() => setMenu((v) => !v)} />;
+  const topRight = (
+    <>
+      <IconBtn testID="member.detail.menu" icon="more-horizontal" label={t("menu")} onPress={() => setMenu((v) => !v)} />
+      {embedded && onBack ? <IconBtn testID="member.detail.close" icon="x" label={t("closeIt")} onPress={onBack} /> : null}
+    </>
+  );
   const bar = <MbTopBar testID="member.detail" title={data ? "" : t("title")} wide={wide || embedded} onBack={embedded ? undefined : onBack} backLabel={t("back")} right={topRight} />;
 
   if (error && !data) {

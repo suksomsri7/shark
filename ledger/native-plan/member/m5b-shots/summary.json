@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-24T15:19:51.400Z",
+ "generatedAt": "2026-12-24T17:19:00.437Z",
  "now": "2026-12-24T09:00:00+07:00",
  "results": [
   {
@@ -452,7 +452,7 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdqw-eb9f9731r7mo1xpwze1l",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdl5-dlowo4sisibts2uvezcq",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
@@ -481,7 +481,7 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdsb-mocde2penusmggy2vmti",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdra-ddihvuca1qaeqc5uhlzy",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
@@ -510,7 +510,7 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdoh-re019wiu2o8tj2rv00ck",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdok-2svcnsdigiqh6x47mwbv",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
@@ -539,7 +539,7 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdp8-ulbi7lz8skdkip1p4h9q",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzeco-1lx0045m9xg4rdmerzfn",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
@@ -690,7 +690,7 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdnv-3jhaqxsbiqnl8rvhjm3z",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdqt-p93ufda3bz3qwpaw3u9s",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
@@ -721,7 +721,7 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdqa-k47m629cnz43bjfu0vs5",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzecd-9da0eo4fwm1zk9f9iago",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
@@ -752,7 +752,7 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdoy-vgmczsjn6ry97nsc5nd6",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdpv-2m752n8rs4vq3lfw9tqm",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
@@ -783,7 +783,7 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdo6-gmb2g2j6iwl6tyoqgpgc"
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdpx-ednyzv2xv41pp61gcorc"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ 6 รายการ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · หมดเวลา 31 ธ.ค. |  | ส่วนลด 50 บาท | Voucher · หมดอายุ 31 ธ.ค. |  | เค้กวันเกิดฟรี 1 ชิ้น | Voucher · หมดอายุ 15 ม.ค. 2570 |  | บัตรของขวัญ ฿500 | GC-****4821 · หมดอายุ 24 ธ.ค. 2571 |  |  | ดูทั้งหมด 6 รายการ |  | ประทับตรา | ให้แต้ม | ส | แลกให้ สมหญิง ใจดี |  | บัญชีนี้ยังไม่มีสิทธิ์แลกรางวัลให้ลูกค้า — ให้ผู้จัดการแลกให้ | ปิด"
   },
@@ -811,7 +811,7 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdlz-e5i6tfumcnwqskoe13jn"
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdpq-kkzn32ik4agx7mqtu4ce"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ 6 รายการ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · หมดเวลา 31 ธ.ค. |  | ส่วนลด 50 บาท | Voucher · หมดอายุ 31 ธ.ค. |  | เค้กวันเกิดฟรี 1 ชิ้น | Voucher · หมดอายุ 15 ม.ค. 2570 |  | บัตรของขวัญ ฿500 | GC-****4821 · หมดอายุ 24 ธ.ค. 2571 |  |  | ดูทั้งหมด 6 รายการ |  | ประทับตรา | ให้แต้ม"
   },
@@ -837,7 +837,7 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdmx-na1vlxscdpb66pfw1k63",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdut-1sg6jx0pb9u5ixf2ce3y",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
@@ -867,12 +867,12 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdqx-mgqsylnq6zuhrpl63w91",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdxt-9lc7j0km3rfkqf097ryt",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdqx-mgqsylnq6zuhrpl63w91",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdxt-9lc7j0km3rfkqf097ryt",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
@@ -902,12 +902,12 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdzl-fum6yllkss0spdzsmcsx",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdvd-c0j9vl3bppstcfktq2p7",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdzl-fum6yllkss0spdzsmcsx",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdvd-c0j9vl3bppstcfktq2p7",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
@@ -936,12 +936,12 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdjs-9gtnlgv5ihkmrlvobjid",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdo2-y1xuriqeiwrvudecxans",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /rewards/redemptions/r9/fulfil {\"unitId\":\"u1\"} key=mb-my0wzeil-9pvtiv03i6h7ufpusjux",
+    "POST /rewards/redemptions/r9/fulfil {\"unitId\":\"u1\"} key=mb-my0wzemr-whhquni0sfdjthw2tu3r",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
@@ -971,12 +971,12 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdkb-3whhvma0rkukdd78mwqx",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdna-2r0wggnh7zwzl04u6hm8",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
     "GET /stamps/cards",
-    "POST /rewards/redemptions/r9/fulfil {\"unitId\":\"u1\"} key=mb-my0wzej3-vbpys2ics58twncdh8jk"
+    "POST /rewards/redemptions/r9/fulfil {\"unitId\":\"u1\"} key=mb-my0wzemb-jivmeaosf6ktk1x7fkwr"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 740 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ 7 รายการ · แตะดูรายละเอียด | แก้วน้ำร้าน | ของรางวัล · หมดเวลา 7 ม.ค. 2570 |  | กาแฟฟรี 1 แก้ว | ของรางวัล · หมดเวลา 31 ธ.ค. |  | ส่วนลด 50 บาท | Voucher · หมดอายุ 31 ธ.ค. |  | เค้กวันเกิดฟรี 1 ชิ้น | Voucher · หมดอายุ 15 ม.ค. 2570 |  |  | ดูทั้งหมด 7 รายการ |  | ประทับตรา |  | แลกรางวัล | ให้แต้ม | แลกแล้ว | แก้วน้ำร้าน · สมหญิง ใจดี | K7M3QX | ให้ลูกค้าถ่ายรูปหรือจดรหัสนี้ไว้ แล้วแสดงตอนมารับของ | รับของได้ถึง 7 ม.ค. 2570 |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | ตรวจอีกครั้ง"
   },
@@ -1001,7 +1001,7 @@
     "GET /members/m1/stamps",
     "GET /stamps/cards",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdkj-b2t0nu705f7tajj7lemo",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdq2-91rxyddyz69hiwmp127m",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
@@ -1111,7 +1111,7 @@
     "GET /members/brief",
     "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  | บัตรของขวัญ | เปิดแบบเว็บ |  | ต้องทำวันนี้ | วันนี้ไม่มีงานค้าง | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  | บัตรของขวัญ | เปิดแบบเว็บ |  | ต้องทำวันนี้ | วันนี้ไม่มีงานค้าง | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก | "
   },
   {
    "name": "gift-balance-phone-light-th",
@@ -1447,7 +1447,7 @@
     "GET /units/mine",
     "GET /giftcards/settings",
     "GET /members/brief",
-    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdk6-v467l89evevjs6gsh7tt"
+    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdjr-bkuzviskwxtw6sjocqj1"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | บัตรของขวัญ |  | เลขบัตร | พิมพ์เลขบัตรเพื่อดูยอดหรือเติมเงิน | ขายบัตรใบใหม่ | ออกบัตรแล้ว ฿1,000 | เลขบัตร | GC-90417736 | PIN | 738105 |  | PIN แสดงครั้งเดียว — จดให้ลูกค้าก่อนปิด ปิดแล้วเปิดดูอีกไม่ได้ | หมดอายุ 24 ธ.ค. 2571 | จดให้ลูกค้าแล้ว ปิด"
   },
@@ -1469,7 +1469,7 @@
     "GET /units/mine",
     "GET /giftcards/settings",
     "GET /members/brief",
-    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdj7-0z3tplspldj5k4ofvmfb"
+    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdg4-c1coqfsz2k8ou4hwt0fr"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | Gift cards |  | Card number | Type a card number to check the balance or top it up | Sell a new card | Card issued ฿1,000 | Card number | GC-90417736 | PIN | 738105 |  | The PIN is shown once — write it down for the customer before closing. It can't be opened again | Expires Dec 24, 2028 | Written down · close"
   },
@@ -1491,7 +1491,7 @@
     "GET /units/mine",
     "GET /giftcards/settings",
     "GET /members/brief",
-    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdns-vk8s72u3nm0plaor7xpg"
+    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdkh-55d75bje9ub35lxeh98v"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | บัตรของขวัญ |  | เลขบัตร | พิมพ์เลขบัตรเพื่อดูยอดหรือเติมเงิน | ขายบัตรใบใหม่ | ออกบัตรแล้ว ฿1,000 | เลขบัตร | GC-90417736 | PIN | 738105 |  | PIN แสดงครั้งเดียว — จดให้ลูกค้าก่อนปิด ปิดแล้วเปิดดูอีกไม่ได้ | หมดอายุ 24 ธ.ค. 2571 | จดให้ลูกค้าแล้ว ปิด"
   },
@@ -1513,7 +1513,7 @@
     "GET /units/mine",
     "GET /giftcards/settings",
     "GET /members/brief",
-    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzeoj-4za1joft2j66230iz5ee"
+    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdp9-93f9axgogb07l1s3zpzz"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | Gift cards |  | Card number | Type a card number to check the balance or top it up | Sell a new card | Card issued ฿1,000 | Card number | GC-90417736 | PIN | 738105 |  | The PIN is shown once — write it down for the customer before closing. It can't be opened again | Expires Dec 24, 2028 | Written down · close"
   },
@@ -1535,7 +1535,7 @@
     "GET /units/mine",
     "GET /giftcards/settings",
     "GET /members/brief",
-    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdl4-4s7hp3omzpd46r7v163o"
+    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdho-kcxbuqvc0myw2ajb9n0v"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | บัตรของขวัญ |  | เลขบัตร | พิมพ์เลขบัตรเพื่อดูยอดหรือเติมเงิน | ขายบัตรใบใหม่ | ออกบัตรแล้ว ฿1,000 | เลขบัตร | GC-90417736 | PIN | 738105 |  | PIN แสดงครั้งเดียว — จดให้ลูกค้าก่อนปิด ปิดแล้วเปิดดูอีกไม่ได้ | หมดอายุ 24 ธ.ค. 2571 |  | ยังไม่ปิดให้ — จดเลขบัตรและ PIN ให้ลูกค้าก่อน แล้วกดปุ่มด้านล่าง | จดให้ลูกค้าแล้ว ปิด"
   },
@@ -1559,7 +1559,7 @@
     "GET /units/mine",
     "GET /giftcards/settings",
     "GET /members/brief",
-    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdjw-k2vwjjqqnyevu5syfofq"
+    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdin-1bzynr44x2rvkf8j1xuw"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | บัตรของขวัญ |  | เลขบัตร | พิมพ์เลขบัตรเพื่อดูยอดหรือเติมเงิน | ขายบัตรใบใหม่"
   },
@@ -1582,7 +1582,7 @@
     "GET /units/mine",
     "GET /giftcards/settings",
     "GET /members/brief",
-    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdnx-9ohmpqxoccbjchckxd53"
+    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdk4-i8zjqg1vtg2y53lvfnmd"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | บัตรของขวัญ |  | เลขบัตร | พิมพ์เลขบัตรเพื่อดูยอดหรือเติมเงิน | ขายบัตรใบใหม่ | ขายบัตรของขวัญ | รายการที่ค้างอยู่: ขายบัตร ฿1,000 | รับเงิน | ฿1,000 | รับเงินทาง | เงินสด | บัตรของ | สมหญิง ใจดี |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | ตรวจอีกครั้ง"
   },
@@ -1605,8 +1605,8 @@
     "GET /units/mine",
     "GET /giftcards/settings",
     "GET /members/brief",
-    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdnb-d3aj8472kqu49i7vcs35",
-    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdnb-d3aj8472kqu49i7vcs35"
+    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdjw-ucf4aw8cuux18pf1dpm3",
+    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdjw-ucf4aw8cuux18pf1dpm3"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | บัตรของขวัญ |  | เลขบัตร | พิมพ์เลขบัตรเพื่อดูยอดหรือเติมเงิน | ขายบัตรใบใหม่ | ออกบัตรแล้ว ฿1,000 | เลขบัตร | GC-90417736 |  | ขายสำเร็จและออกบิลแล้ว แต่ PIN ไม่ถึงเครื่องนี้ และระบบไม่เก็บ PIN ไว้ — จดเลขบัตรแล้วแจ้งผู้จัดการ อย่าเก็บเงินซ้ำ | หมดอายุ 24 ธ.ค. 2571 | จดเลขบัตรแล้ว ปิด"
   },
@@ -1629,8 +1629,8 @@
     "GET /units/mine",
     "GET /giftcards/settings",
     "GET /members/brief",
-    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdtz-s1qjprsbfir5sqw33op",
-    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdtz-s1qjprsbfir5sqw33op"
+    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzeau-y9ss07y4wlsq2bqs4a9f",
+    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzeau-y9ss07y4wlsq2bqs4a9f"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | บัตรของขวัญ |  | เลขบัตร | พิมพ์เลขบัตรเพื่อดูยอดหรือเติมเงิน | ขายบัตรใบใหม่ | ขายบัตรของขวัญ | รายการที่ค้างอยู่: ขายบัตร ฿1,000 | รับเงิน | ฿1,000 | รับเงินทาง | เงินสด | บัตรของ | สมหญิง ใจดี |  | ตรวจแล้วยังไม่รู้ผล — ดูตัวเลขล่าสุดแล้วเลือกทางใดทางหนึ่ง | เปิดดูบิลล่าสุดที่หน้าขายก่อน ว่ามีบิลบัตรของขวัญยอดนี้หรือไม่ |  | รายการเข้าแล้ว ปิด |  | ยังไม่เข้า ทำรายการใหม่ | ตรวจอีกครั้ง"
   },
@@ -1653,7 +1653,7 @@
     "GET /units/mine",
     "GET /giftcards/settings",
     "GET /members/brief",
-    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdoh-8la0lyp4zyd3tv01e2o7"
+    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdnk-rvbals2cehh0f6lmop1s"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | บัตรของขวัญ |  | เลขบัตร | พิมพ์เลขบัตรเพื่อดูยอดหรือเติมเงิน | ขายบัตรใบใหม่ | ขายบัตรของขวัญ | มูลค่าบัตร (บาท) | ฿500 | ฿1,000 | ฿2,000 | ฿5,000 | บัตรนี้ให้ใคร | สมหญิง ใจดี | ให้คนอื่น | รับเงินทาง | เงินสด | โอน | พร้อมเพย์ |  | ยังไม่ได้ผูกระบบขายหน้าร้านกับระบบสมาชิก — ผูกก่อนจึงจะรับเงินค่าบัตรได้ | ต่อไป · ฿1,000"
   },
@@ -1717,7 +1717,7 @@
     "GET /units/mine",
     "GET /giftcards/settings",
     "GET /giftcards/GC-12344821/balance",
-    "POST /giftcards/GC-12344821/reload {\"satang\":30000,\"payMethods\":[{\"type\":\"CASH\",\"amountSatang\":30000}],\"unitId\":\"u1\"} key=mb-my0wzfe9-shacz0fvgrcuose6prsw",
+    "POST /giftcards/GC-12344821/reload {\"satang\":30000,\"payMethods\":[{\"type\":\"CASH\",\"amountSatang\":30000}],\"unitId\":\"u1\"} key=mb-my0wzfcc-99lv1guyt32l4ai9s2q0",
     "GET /giftcards/GC-12344821/balance"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | บัตรของขวัญ |  | เลขบัตร | ยอดคงเหลือ | ฿800 | GC-****4821 | ใช้ได้ | วันหมดอายุ | 24 ธ.ค. 2571 |  | ใช้ที่หน้าขายตอนคิดเงิน | จ่ายด้วยบัตรนี้ที่หน้าขาย ลูกค้าต้องบอกเลขบัตรและ PIN |  | ขายบัตรใบใหม่ | เติมเงิน | เติมแล้ว ฿300 · ยอดในบัตร ฿800 | "
@@ -1741,7 +1741,7 @@
     "GET /units/mine",
     "GET /giftcards/settings",
     "GET /giftcards/GC-12344821/balance",
-    "POST /giftcards/GC-12344821/reload {\"satang\":30000,\"payMethods\":[{\"type\":\"CASH\",\"amountSatang\":30000}],\"unitId\":\"u1\"} key=mb-my0wzflw-re2aqaqbhakmzncsbcxx",
+    "POST /giftcards/GC-12344821/reload {\"satang\":30000,\"payMethods\":[{\"type\":\"CASH\",\"amountSatang\":30000}],\"unitId\":\"u1\"} key=mb-my0wzgap-26uj89htimmnn2v9egst",
     "GET /giftcards/GC-12344821/balance"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | บัตรของขวัญ |  | เลขบัตร | ยอดคงเหลือ | ฿800 | GC-****4821 | ใช้ได้ | วันหมดอายุ | 24 ธ.ค. 2571 |  | ใช้ที่หน้าขายตอนคิดเงิน | จ่ายด้วยบัตรนี้ที่หน้าขาย ลูกค้าต้องบอกเลขบัตรและ PIN |  | ขายบัตรใบใหม่ | เติมเงิน | เติมเงิน | GC-****4821 · ยอดคงเหลือ ฿800 | รายการที่ค้างอยู่: เติมเงิน ฿300 | รับเงิน | ฿300 | รับเงินทาง | เงินสด |  | ยังไม่แน่ใจว่ารายการสำเร็จหรือไม่ — กด “ตรวจอีกครั้ง” ก่อนทำซ้ำ | ก่อนเติมมี ฿500 · ตอนนี้มี ฿800 | ตรวจอีกครั้ง"
@@ -1769,7 +1769,7 @@
     "GET /members/brief",
     "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  |  | ต้องทำวันนี้ | วันนี้ไม่มีงานค้าง | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ 6 รายการ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · หมดเวลา 31 ธ.ค. |  | ส่วนลด 50 บาท | Voucher · หมดอายุ 31 ธ.ค. |  | เค้กวันเกิดฟรี 1 ชิ้น | Voucher · หมดอายุ 15 ม.ค. 2570 |  | บัตรของขวัญ ฿500 | GC-****4821 · หมดอายุ 24 ธ.ค. 2571 |  |  | ดูทั้งหมด 6 รายการ |  | ประทับตรา |  | แลกรางวัล | ให้แต้ม"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  | ต้องทำวันนี้ | วันนี้ไม่มีงานค้าง | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ 6 รายการ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · หมดเวลา 31 ธ.ค. |  | ส่วนลด 50 บาท | Voucher · หมดอายุ 31 ธ.ค. |  | เค้กวันเกิดฟรี 1 ชิ้น | Voucher · หมดอายุ 15 ม.ค. 2570 |  | บัตรของขวัญ ฿500 | GC-****4821 · หมดอายุ 24 ธ.ค. 2571 |  |  | ดูทั้งหมด 6 รายการ |  | ประทับตรา |  | แลกรางวัล | ให้แต้ม"
   },
   {
    "name": "redeem-tablet-light-th",
@@ -1795,7 +1795,7 @@
     "GET /rewards/redemptions",
     "GET /rewards"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  |  | ต้องทำวันนี้ | วันนี้ไม่มีงานค้าง | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ 6 รายการ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · หมดเวลา 31 ธ.ค. |  | ส่วนลด 50 บาท | Voucher · หมดอายุ 31 ธ.ค. |  | เค้กวันเกิดฟรี 1 ชิ้น | Voucher · หมดอายุ 15 ม.ค. 2570 |  | บัตรของขวัญ ฿500 | GC-****4821 · หมดอายุ 24 ธ.ค. 2571 |  |  | ดูทั้งหมด 6 รายการ |  | ประทับตรา |  | แลกรางวัล | ให้แต้ม | ส | แลกให้ สมหญิง ใจดี | มี 1,240 แต้ม · แตะของที่ลูกค้"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  | ต้องทำวันนี้ | วันนี้ไม่มีงานค้าง | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ 6 รายการ · แตะดูรายละเอียด | กาแฟฟรี 1 แก้ว | ของรางวัล · หมดเวลา 31 ธ.ค. |  | ส่วนลด 50 บาท | Voucher · หมดอายุ 31 ธ.ค. |  | เค้กวันเกิดฟรี 1 ชิ้น | Voucher · หมดอายุ 15 ม.ค. 2570 |  | บัตรของขวัญ ฿500 | GC-****4821 · หมดอายุ 24 ธ.ค. 2571 |  |  | ดูทั้งหมด 6 รายการ |  | ประทับตรา |  | แลกรางวัล | ให้แต้ม | ส | แลกให้ สมหญิง ใจดี | มี 1,240 แต้ม · แตะของที่ลูกค้"
   },
   {
    "name": "redeem-done-tablet-light-th",
@@ -1820,7 +1820,7 @@
     "GET /members/brief",
     "GET /rewards/redemptions",
     "GET /rewards",
-    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdoy-szkvzg2ryfcnaqkxtj33",
+    "POST /members/m1/rewards/redeem {\"rewardId\":\"w1\",\"unitId\":\"u1\"} key=mb-my0wzdp4-vv07ky4r6i0yztwd6sqh",
     "GET /members/m1",
     "GET /members/m1/wallet",
     "GET /members/m1/stamps",
@@ -1828,7 +1828,7 @@
     "GET /members/brief",
     "GET /rewards/redemptions"
    ],
-   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  |  | ต้องทำวันนี้ | วันนี้ไม่มีงานค้าง | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 740 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 740 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ 7 รายการ · แตะดูรายละเอียด | แก้วน้ำร้าน | ของรางวัล · หมดเวลา 7 ม.ค. 2570 |  | กาแฟฟรี 1 แก้ว | ของรางวัล · หมดเวลา 31 ธ.ค. |  | ส่วนลด 50 บาท | Voucher · หมดอายุ 31 ธ.ค. |  | เค้กวันเกิดฟรี 1 ชิ้น | Voucher · หมดอายุ 15 ม.ค. 2570 |  |  | ดูทั้งหมด 7 รายการ |  | ประทับตรา |  | แลกรางวัล | ให้แต้ม | แลกแล้ว | แก้วน้ำร้าน · สมหญิง ใจดี | K7M3QX | ให้ลูกค้าถ่ายรูปหรือจด"
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  | ต้องทำวันนี้ | วันนี้ไม่มีงานค้าง | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 740 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก |  |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 740 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ 7 รายการ · แตะดูรายละเอียด | แก้วน้ำร้าน | ของรางวัล · หมดเวลา 7 ม.ค. 2570 |  | กาแฟฟรี 1 แก้ว | ของรางวัล · หมดเวลา 31 ธ.ค. |  | ส่วนลด 50 บาท | Voucher · หมดอายุ 31 ธ.ค. |  | เค้กวันเกิดฟรี 1 ชิ้น | Voucher · หมดอายุ 15 ม.ค. 2570 |  |  | ดูทั้งหมด 7 รายการ |  | ประทับตรา |  | แลกรางวัล | ให้แต้ม | แลกแล้ว | แก้วน้ำร้าน · สมหญิง ใจดี | K7M3QX | ให้ลูกค้าถ่ายรูปหรือจด"
   },
   {
    "name": "gift-balance-tablet-light-th",
@@ -1869,7 +1869,7 @@
     "GET /units/mine",
     "GET /giftcards/settings",
     "GET /members/brief",
-    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdq4-d32ik65yquzuew742egr"
+    "POST /giftcards {\"satang\":100000,\"buyerCustomerId\":\"m1\",\"recipient\":{\"customerId\":\"m1\"},\"payMethods\":[{\"type\":\"CASH\",\"amountSa key=mb-my0wzdlu-vts8wybaamlh896z877"
    ],
    "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  |  | บัตรของขวัญ |  | เลขบัตร | พิมพ์เลขบัตรเพื่อดูยอดหรือเติมเงิน | ขายบัตรใบใหม่ | ออกบัตรแล้ว ฿1,000 | เลขบัตร | GC-90417736 | PIN | 738105 |  | PIN แสดงครั้งเดียว — จดให้ลูกค้าก่อนปิด ปิดแล้วเปิดดูอีกไม่ได้ | หมดอายุ 24 ธ.ค. 2571 | จดให้ลูกค้าแล้ว ปิด"
   }

@@ -10,7 +10,7 @@ import { Avatar, Empty, Facts, GhostButton, List, Msg, Row, UnitBlock, UnsureBox
 import { QrView } from "@/src/components/member/qr";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
-import { MemberApiError, isDenied, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinGet, pinOpen, pinOwnerId, pinSettle, recheckText, type Pinned, type RedeemResult, type Reward, type StampProg } from "./api";
+import { MemberApiError, isDenied, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinGet, pinMine, pinOpen, pinOwnerId, pinSettle, recheckText, type Pinned, type RedeemResult, type Reward, type StampProg } from "./api";
 import { Frame, type Done, type Who } from "./sheets";
 import { useMbT } from "./strings";
 import { fmtNum, useDay, useWhen, type UnitPick } from "./util";
@@ -62,7 +62,7 @@ export function RedeemSheet({ open, onClose, systemId, who, tierId, progress, pr
     const cur = pinGet<Body>(scope);
     setPend(cur);
     setNumsOk(false);
-    if (cur) void onRefresh().then(setNumsOk);
+    if (cur) void onRefresh().then((ok) => ok && setNumsOk(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, scope, pinOwnerId()]);
 
@@ -84,7 +84,7 @@ export function RedeemSheet({ open, onClose, systemId, who, tierId, progress, pr
   const redeem = async () => {
     if (busy) return;
     const recheck = !!pend;
-    if (recheck && !pinGet(scope)) return setPend(null); // ถูกล้างไปแล้ว (เปลี่ยนผู้ใช้/ร้าน)
+    if (recheck && !pinGet(scope)) return setPend(null); // ไม่มีรายการค้างของคนนี้ (เปลี่ยนผู้ใช้/ร้าน)
     if (!recheck && (!picked || units.blocked)) return;
     const p =
       pinGet<Body>(scope) ??
@@ -94,6 +94,7 @@ export function RedeemSheet({ open, onClose, systemId, who, tierId, progress, pr
     if (recheck) setNumsOk(false);
     try {
       const r = await memberApi.redeem(systemId, who.id, p.body.rewardId, p.body.unitId, p.key); // op rewards.redeem
+      if (!pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
       pinClear(scope);
       setPend(null);
       setStuck(false);
@@ -101,12 +102,13 @@ export function RedeemSheet({ open, onClose, systemId, who, tierId, progress, pr
       setDone({ name: String(p.meta?.name ?? ""), unitId: p.body.unitId, r });
       void onRefresh();
     } catch (e) {
+      if (!pinMine(p)) return;
       if (pinSettle(scope, e, recheck)) {
         setPend(p);
         setStuck(recheck);
         if (!isUnsure(e)) setError(recheckText(e));
         setNumsOk(false);
-        void onRefresh().then(setNumsOk);
+        void onRefresh().then((ok) => ok && setNumsOk(true));
       } else {
         setPend(null);
         setStuck(false);
@@ -136,11 +138,12 @@ export function RedeemSheet({ open, onClose, systemId, who, tierId, progress, pr
     if (!done || busy) return;
     const recheck = !!pinGet(fScope);
     if (fUnsure && !recheck) return setFUnsure(null);
-    const p = pinGet<{ unitId: string | null }>(fScope) ?? pinOpen(fScope, { unitId: done.unitId });
+    const p = pinGet<{ unitId: string | null }>(fScope) ?? pinOpen(fScope, { unitId: done.unitId }, { reward: done.name, member: who.name, at: new Date().toISOString() });
     setBusy(true);
     setError(null);
     try {
       const r = await memberApi.fulfil(systemId, done.r.redemptionId, p.body.unitId, p.key); // op rewards.fulfil
+      if (!pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
       pinClear(fScope);
       onDone({
         text: r.already
@@ -149,6 +152,7 @@ export function RedeemSheet({ open, onClose, systemId, who, tierId, progress, pr
       });
       onClose();
     } catch (e) {
+      if (!pinMine(p)) return;
       if (pinSettle(fScope, e, recheck)) {
         setFUnsure({ stuck: recheck });
         if (!isUnsure(e)) setError(recheckText(e));

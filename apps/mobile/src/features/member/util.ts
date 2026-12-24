@@ -127,7 +127,7 @@ export type SysState = { systemId: string | null; loading: boolean; error: unkno
 /** `sys` จากพารามิเตอร์ของจอ · ไม่มี = หาเองจากทะเบียนระบบของร้าน */
 export function useMemberSystem(sys?: string): SysState & { reload: () => void } {
   const { activeTenantId, user } = useAuth();
-  pinBind(user?.id, activeTenantId); // ผู้ใช้/ร้านเปลี่ยน = ล้างรายการตรึงทั้งหมด
+  pinBind(user?.id, activeTenantId); // รายการตรึงแยกกล่องตามผู้ใช้+ร้าน
   const [st, setSt] = useState<SysState>({ systemId: sys || null, loading: !sys, error: null });
   const seq = useRef(0);
   const load = useCallback(async () => {

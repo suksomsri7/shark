@@ -9,7 +9,7 @@ import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
-import { MemberApiError, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinGet, pinOpen, pinSettle, recheckText, type Redemption } from "@/src/features/member/api";
+import { MemberApiError, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinFind, pinGet, pinMine, pinOpen, pinOwnerId, pinSettle, recheckText, type Pinned, type Redemption } from "@/src/features/member/api";
 import { useMbT } from "@/src/features/member/strings";
 import { fmtNum, useMemberSystem, useUnits, useWhen } from "@/src/features/member/util";
 import { type } from "@/src/theme/tokens";
@@ -17,6 +17,9 @@ import { type } from "@/src/theme/tokens";
 const SOON_MS = 3 * 86_400_000;
 
 type Unsure = { kind: "fulfil" | "cancel"; row: Redemption; stuck: boolean };
+/** ป้ายของรายการที่ตรึง — ถ้าส่งมอบเข้าไปแล้ว รายการจะไม่อยู่ในคิวรอรับ แต่กล่อง "ยังไม่แน่ใจ" ต้องยังบอกได้ว่าเป็นของอะไร */
+const metaOf = (x: Redemption) => ({ reward: x.rewardName, member: x.memberName, at: x.createdAt });
+const rowOf = (id: string, p: Pinned<unknown>): Redemption => ({ id, code: "", qrCode: null, rewardName: String(p.meta?.reward ?? ""), memberName: String(p.meta?.member ?? ""), status: "PENDING", createdAt: String(p.meta?.at ?? ""), expiresAt: null });
 
 export default function FulfilScreen() {
   const { sys, code } = useLocalSearchParams<{ sys?: string; code?: string }>();
@@ -39,41 +42,51 @@ export default function FulfilScreen() {
   const units = useUnits(systemId);
   const un = useUnitNudge();
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [unsure, setUnsure] = useState<Unsure | null>(null); // รายการที่ยังไม่รู้ผล (เนื้อ+รหัสถูกตรึงใน pin store)
-  const [rowsOk, setRowsOk] = useState(true); // รายการรอรับโหลดสำเร็จหลังกดตรวจครั้งล่าสุดแล้ว
+  // รายการที่ยังไม่รู้ผลอ่านจากที่ตรึงโดยตรง (แยกตามผู้ใช้+ร้าน) จอไม่เก็บสำเนาเอง ⇒ เปลี่ยนคนแล้วไม่ค้างของคนเก่า คนเดิมกลับมาก็ยังเห็น
+  const owner = pinOwnerId();
+  const [flight, setFlight] = useState<string | null>(null); // รหัสของการกดครั้งแรกที่ยังรอคำตอบ (ยังไม่ใช่ "ไม่แน่ใจ")
+  const [stuckKey, setStuckKey] = useState<string | null>(null); // ตรวจอีกครั้งแล้วยังไม่รู้ผล
+  const [, bump] = useState(0);
+  const seq = useRef(0);
+  const [rowsOk, setRowsOk] = useState(false); // รายการบนจอโหลดสำเร็จหลังกดตรวจครั้งล่าสุดแล้ว
   const preset = useRef(code ? String(code) : "");
 
+  // ผลของการโหลดที่ถูกแทนด้วยครั้งใหม่กว่า (หรือเริ่มก่อนกดตรวจ) ถูกทิ้ง
   const load = useCallback(async () => {
-    if (!systemId) return false;
+    if (!systemId) return;
+    const my = ++seq.current;
     try {
-      setRows(await memberApi.pending(systemId));
+      const list = await memberApi.pending(systemId);
+      if (my !== seq.current) return;
+      setRows(list);
       setError(null);
-      return true;
+      setRowsOk(true);
     } catch (e) {
-      setError(e);
-      return false;
+      if (my === seq.current) setError(e);
     }
   }, [systemId]);
+  // เปิดจอ · เปลี่ยนผู้ใช้/ร้าน = เริ่มใหม่หมด (ไม่เหลือรายการ/ข้อความของคนก่อน)
   useEffect(() => {
+    setRows(null);
+    setError(null);
+    setRowsOk(false);
+    setSel(null);
+    setAsking(false);
+    setMsg(null);
+    setToast(null);
     void load();
-  }, [load]);
+  }, [load, owner]);
 
   const fScope = (x: Redemption) => `fulfil|${systemId}|${x.id}`;
   const cScope = (x: Redemption) => `cancel|${systemId}|${x.id}`;
-  // เปิดจอแล้วมีรายการที่ยังไม่รู้ผลจากครั้งก่อน = เลือกให้และบอกทันที (รหัสเดิมยังอยู่)
-  useEffect(() => {
-    if (!rows || unsure || !systemId) return;
-    for (const r of rows) {
-      const k = pinGet(fScope(r)) ? "fulfil" : pinGet(cScope(r)) ? "cancel" : null;
-      if (k) {
-        setSel(r.id);
-        setUnsure({ kind: k, row: r, stuck: false });
-        return;
-      }
+  const unsure = ((): Unsure | null => {
+    if (!systemId) return null;
+    for (const kind of ["fulfil", "cancel"] as const) {
+      const f = pinFind(`${kind}|${systemId}|`);
+      if (f && f.p.key !== flight) return { kind, row: rows?.find((r) => r.id === f.rest) ?? rowOf(f.rest, f.p), stuck: f.p.key === stuckKey };
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows]);
-
+    return null;
+  })();
   // มาจากแถว "สิทธิ์ที่ใช้ได้" ของสมาชิก: เลือกรายการนั้นให้เลย
   useEffect(() => {
     if (!rows || !preset.current) return;
@@ -116,45 +129,62 @@ export default function FulfilScreen() {
     setRows((cur) => (cur ?? []).filter((r) => r.id !== x.id));
     setSel(null);
     setAsking(false);
-    setUnsure(null);
     setToast(text2);
     if (toastTimer.current) clearTimeout(toastTimer.current);
     // "ส่งมอบไปแล้วโดย …" (มีคนทำก่อน) ค้างจนผู้ใช้ปิดเองหรือเลือกรายการอื่น · ข้อความอื่นหายเองใน 6 วินาที
     toastTimer.current = stay ? null : setTimeout(() => setToast(null), 6000);
+    void load();
+  };
+  /** รายการค้างหายไปแล้ว (รู้ผลจากที่อื่น/เปลี่ยนคน) — ห้ามออกรหัสใหม่แทน แค่โหลดรายการล่าสุด */
+  const lost = () => {
+    setSel(null);
+    bump((n) => n + 1);
+    void load();
+  };
+  const begin = (p: Pinned<unknown>, recheck: boolean) => {
+    if (recheck) (seq.current++, setRowsOk(false)); // การโหลดที่เริ่มก่อนกดตรวจไม่นับเป็นรายการล่าสุด
+    else setFlight(p.key);
+  };
+  /** ยังไม่รู้ผล: กล่องขึ้นเองจากที่ตรึง · โหลดรายการจริงให้พนักงานเทียบ */
+  const still = (p: Pinned<unknown>, e: unknown, recheck: boolean) => {
+    setAsking(false);
+    setStuckKey(recheck ? p.key : null);
+    if (!isUnsure(e)) setMsg({ text: recheckText(e), bad: true });
+    setRowsOk(false);
+    void load();
   };
   const fulfil = async () => {
     const x = unsure?.kind === "fulfil" ? unsure.row : picked;
     if (!x || !systemId || busy || (!unsure && units.blocked)) return;
     const scope = fScope(x);
-    const recheck = !!pinGet(scope);
-    if (recheck) setRowsOk(false);
-    const p = pinGet<{ unitId: string | null }>(scope) ?? pinOpen(scope, { unitId: units.unitId });
+    const recheck = !!unsure;
+    if (recheck && !pinGet(scope)) return lost();
+    const p = pinGet<{ unitId: string | null }>(scope) ?? pinOpen(scope, { unitId: units.unitId }, metaOf(x));
+    begin(p, recheck);
     setBusy(true);
     setMsg(null);
     try {
       const r = await memberApi.fulfil(systemId, x.id, p.body.unitId, p.key); // op rewards.fulfil
+      if (!pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
       pinClear(scope);
       if (r.already) done(x, t("alreadyDelivered", { who: r.by ? t("byWho", { name: r.by }) : r.byOther ? t("byOtherStaff") : "", when: r.at ? (/\d/.test(when(r.at)) ? t("onDay", { d: when(r.at) }) : t("atDay", { d: when(r.at) })) : "" }), true);
       else done(x, t("delivered", { name: x.rewardName, who: x.memberName }));
     } catch (e) {
+      if (!pinMine(p)) return;
       if (pinSettle(scope, e, recheck)) {
-        setUnsure({ kind: "fulfil", row: x, stuck: recheck });
-        if (!isUnsure(e)) setMsg({ text: recheckText(e), bad: true });
-        setRowsOk(false);
-        void load().then(setRowsOk);
+        still(p, e, recheck);
       } else if (e instanceof MemberApiError && e.hint === "redemption_cancelled") {
         // ถูกยกเลิกไปแล้ว: ห้ามให้ของ · บอกชัดและรีเฟรชรายการ
         setMsg({ text: t("deliverCancelled"), bad: true });
         setSel(null);
         setAsking(false);
-        setUnsure(null);
         void load();
       } else {
-        setUnsure(null);
         if (missingField(e, "unitId")) units.reload();
         setMsg({ text: mbErrorText(e), bad: true });
       }
     } finally {
+      setFlight(null);
       setBusy(false);
     }
   };
@@ -162,35 +192,35 @@ export default function FulfilScreen() {
     const x = unsure?.kind === "cancel" ? unsure.row : picked;
     if (!x || !systemId || busy) return;
     const scope = cScope(x);
-    const recheck = !!pinGet(scope);
-    if (recheck) setRowsOk(false);
-    const p = pinGet<{ reason: string }>(scope) ?? pinOpen(scope, { reason: t("cancelReason") });
+    const recheck = !!unsure;
+    if (recheck && !pinGet(scope)) return lost();
+    const p = pinGet<{ reason: string }>(scope) ?? pinOpen(scope, { reason: t("cancelReason") }, metaOf(x));
+    begin(p, recheck);
     setBusy(true);
     setMsg(null);
     try {
       const r = await memberApi.cancel(systemId, x.id, p.body.reason, p.key); // op rewards.cancel
+      if (!pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
       pinClear(scope);
       const back = r.refundedPoints > 0 || r.refundedStamps > 0 ? [r.refundedPoints > 0 ? t("refundPoints", { n: fmtNum(r.refundedPoints) }) : "", r.refundedStamps > 0 ? t("refundStamps", { n: fmtNum(r.refundedStamps) }) : ""].filter(Boolean).join(" ") : "";
       done(x, r.already ? (back ? t("cancelledBefore", { back }) : t("cancelledBeforeNone")) : back ? t("cancelledBack", { back }) : t("cancelledNone"));
     } catch (e) {
+      if (!pinMine(p)) return;
       if (pinSettle(scope, e, recheck)) {
-        setAsking(false);
-        setUnsure({ kind: "cancel", row: x, stuck: recheck });
-        if (!isUnsure(e)) setMsg({ text: recheckText(e), bad: true });
-        setRowsOk(false);
-        void load().then(setRowsOk);
+        still(p, e, recheck);
       } else {
-        setUnsure(null);
         setMsg({ text: mbErrorText(e), bad: true });
       }
     } finally {
+      setFlight(null);
       setBusy(false);
     }
   };
   const settled = (x: Redemption) => {
     pinClear(fScope(x));
     pinClear(cScope(x));
-    setUnsure(null);
+    setStuckKey(null);
+    bump((n) => n + 1);
   };
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/member"));
@@ -200,7 +230,7 @@ export default function FulfilScreen() {
       <MbTopBar testID="member.fulfil" title={t("fulfilTitle")} wide={wide} onBack={back} backLabel={t("back")} />
       {s.loading || (!rows && !error && systemId) ? (
         <Loading testID="member.fulfil.loading" label={t("loading")} />
-      ) : !systemId || error ? (
+      ) : !systemId || (error && !rows) ? (
         <View style={styles.pad}>
           {!systemId && !s.error ? <Empty testID="member.fulfil.no-system" title={t("noSystem")} sub={t("noSystemSub")} /> : <LoadError testID="member.fulfil.load-error" denied={isDenied(error) || isNotFound(error)} message={mbErrorText(error ?? s.error)} onRetry={() => (error ? void load() : s.reload())} />}
         </View>
@@ -212,7 +242,7 @@ export default function FulfilScreen() {
             <UnitBlock testID="member.fulfil.unit" units={units} label={t("unitLabel")} failText={t("unitsFail")} retryLabel={t("retry")} hot={un.hot} hotLabel={t("pickUnitFulfil")} />
           </View>
           <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (setRefreshing(true), await load(), setRefreshing(false))} tintColor={c.textMuted} />}>
-            <Msg testID="member.fulfil.msg" text={msg?.text ?? null} tone={msg?.bad ? "bad" : "info"} />
+            <Msg testID="member.fulfil.msg" text={msg?.text ?? (error && !unsure ? t("pendingFail") : null)} tone={msg ? (msg.bad ? "bad" : "info") : "bad"} />
             {unsure ? (
               <UnsureBox
                 testID="member.fulfil.unsure"
@@ -235,7 +265,7 @@ export default function FulfilScreen() {
                 <List>
                   {(rows ?? []).map((r, i) => (
                     <View key={r.id}>
-                      <Row first={i === 0} testID={`member.fulfil.item.${r.id}`} title={r.rewardName} sub={relOrDate(r.createdAt)} badge={badge(r)} selected={sel === r.id} onPress={() => (unsure ? undefined : (setSel(sel === r.id ? null : r.id), setAsking(false), setMsg(null), setToast(null)))} />
+                      <Row first={i === 0} testID={`member.fulfil.item.${r.id}`} title={r.rewardName} sub={relOrDate(r.createdAt)} badge={badge(r)} selected={unsure ? unsure.row.id === r.id : sel === r.id} onPress={() => (unsure ? undefined : (setSel(sel === r.id ? null : r.id), setAsking(false), setMsg(null), setToast(null)))} />
                       {sel === r.id && !unsure && !asking ? (
                         <View testID="member.fulfil.detail" style={styles.detail}>
                           <GhostButton testID="member.fulfil.cancel" danger label={t("cancelRedeem")} icon="rotate-ccw" onPress={() => setAsking(true)} />
@@ -289,7 +319,7 @@ const styles = StyleSheet.create({
   col: { width: "100%", maxWidth: 640, alignSelf: "center" },
   pad: { paddingHorizontal: 20, gap: 8 },
   find: { alignItems: "flex-start" },
-  page: { paddingHorizontal: 20, paddingBottom: 24, paddingTop: 12 },
+  page: { paddingHorizontal: 20, paddingBottom: 24, paddingTop: 12, gap: 12 },
   list: { gap: 10 },
   detail: { paddingHorizontal: 16, paddingBottom: 14, paddingTop: 2 },
   ask: { gap: 6 },

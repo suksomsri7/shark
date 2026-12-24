@@ -39,7 +39,7 @@ export default function MemberIndexScreen() {
       <SplitView
         testID="member.split"
         list={home}
-        detail={selected ? <MemberDetail key={selected.id} embedded wide onChanged={() => setRev((v) => v + 1)} systemId={selected.systemId} id={selected.id} /> : <Empty testID="member.split.pick" title={t("pickOne")} />}
+        detail={selected ? <MemberDetail key={selected.id} embedded wide onBack={() => setSelected(null)} onChanged={() => setRev((v) => v + 1)} systemId={selected.systemId} id={selected.id} /> : <Empty testID="member.split.pick" title={t("pickOne")} />}
       />
     </AiryScreen>
   );
