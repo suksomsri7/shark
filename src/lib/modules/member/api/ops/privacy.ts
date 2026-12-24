@@ -281,6 +281,20 @@ const eraseOne = defineMemberOp({
   },
 });
 
+const autoEraseGet = defineMemberOp({
+  id: "privacy.autoErase.get",
+  method: "GET",
+  path: "/privacy/auto-erase",
+  kind: "read",
+  action: "member.privacy.manage",
+  summary: "After how many years without activity a member's data is put up for erasure. 0 means it is switched off. Change it with PUT /privacy/auto-erase.",
+  label: "จำนวนปีก่อนลบข้อมูลลูกค้าที่ไม่เคลื่อนไหว",
+  test: "M21.1-S11.1",
+  async handler({ actor }) {
+    return { years: await privacy.getAutoEraseYears(memberCtxOf(actor)) };
+  },
+});
+
 // ชั้น 4 (M3) — งานประจำรายวันเปิด "คำขอลบ" ตามค่านี้ (PDPA) · `privacy.sweepAutoErase` → `requestErase`:
 //   ร้านมีนโยบายอนุมัติ = คำขอรออนุมัติ · ร้านไม่ตั้งนโยบาย = ลบถาวรในรอบนั้นเลย
 const autoEraseSet = defineMemberOp({
@@ -322,5 +336,6 @@ export const PRIVACY_OPS: ApiOp[] = [
   requestsList,
   exportOne,
   eraseOne,
+  autoEraseGet,
   autoEraseSet,
 ];

@@ -15,6 +15,7 @@ import { FIELDS_OPS } from "./ops/fields";
 import { GIFTCARDS_OPS } from "./ops/giftcards";
 import { ME_OPS } from "./ops/me";
 import { MEMBERS_OPS } from "./ops/members";
+import { PLANS_OPS } from "./ops/plans";
 import { POINTS_OPS } from "./ops/points";
 import { PRIVACY_OPS } from "./ops/privacy";
 import { REWARDS_OPS } from "./ops/rewards";
@@ -53,6 +54,8 @@ export const MEMBER_OPS: ApiOp[] = [
   ...VOUCHERS_OPS,
   ...COUPONS_OPS,
   ...GIFTCARDS_OPS,
+  // แพ็กเกจสมาชิกแบบเสียเงิน (v1 · A115–A118 · native M2b)
+  ...PLANS_OPS,
   // ── ชุดสาม: การตลาด · ความสัมพันธ์ · รายงาน · การเชื่อมต่อ (M3.10 · §2.13–2.20) ──
   ...INSIGHTS_OPS,
   ...SEGMENTS_OPS,

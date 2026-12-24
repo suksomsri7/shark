@@ -2,6 +2,10 @@ import { tenantDb } from "@/lib/core/db";
 import type { PosPayType } from "@prisma/client";
 import * as pos from "@/lib/modules/pos/service";
 import { systemForUnit, unitsForSystem } from "@/lib/modules/system/service";
+import type { Prisma, SubscriptionStatus } from "@prisma/client";
+import { isTransientInfraError } from "@/lib/api/respond";
+import { prisma } from "./db";
+import { MemberConflictError, MemberNotFoundError } from "./errors";
 
 // Subscription (WO-0027) — สมาชิกรายเดือน/รายปี ในระบบ MEMBER (fitness/สปา/คอร์ส)
 // scope: ใช้ tenantDb({ tenantId, systemId }) — inject tenantId+systemId ทุก query (defense-in-depth)
@@ -78,21 +82,25 @@ export async function resolvePosForMember(
 // เก็บเงินจริง (WO-Wave4-D): plan.priceSatang > 0 + ผูก POS → pos.createSale (chokepoint C-2) ลงบัญชีอัตโนมัติ
 export type SubscribeInput = { customerId: string; planId: string; startAt?: Date; payMethod?: PosPayType };
 
-export async function subscribe(ctx: Ctx, input: SubscribeInput): Promise<{ id: string }> {
+const saleKeyOf = (subId: string) => `subscription-${subId}`;
+
+/** ขั้นที่ 1 — เปิดแถวการสมัคร (ยังไม่เก็บเงิน) · `onSaleOnly` = ไม่รับแพ็กเกจที่ปิดขาย (ทาง API · ฟอร์มเว็บไม่มีให้เลือกอยู่แล้ว) */
+async function openSubscription(ctx: Ctx, input: SubscribeInput, onSaleOnly = false) {
   const db = tenantDb(ctx);
 
   // 1) สร้าง subscription ก่อน (ไม่มี tx เปิดค้าง) — createSale เปิด tx ของตัวเอง จึงเรียกหลังได้ ไม่ nested
   // POS P5.1 ▸ MA6 (F6): ตรวจ ACTIVE + สร้าง ใต้ advisory lock ต่อ (ร้าน, ระบบ, ลูกค้า) ในธุรกรรมเดียว ⇒ กดสองครั้ง/สองเครื่องพร้อมกัน = 1 แพ็กเกจ 1 บิล
   //   (ผู้มาทีหลังรอล็อก แล้วเห็นแถว ACTIVE ที่ commit แล้ว ⇒ โยนข้อความเดิม) · createSale ยังอยู่นอก tx เหมือนเดิม ◂
-  const sub = await db.$transaction(async (tx) => {
+  return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT 1 AS x FROM (SELECT pg_advisory_xact_lock(hashtext(${ctx.tenantId}::text || ':subscription-active:' || ${ctx.systemId}::text || ':' || ${input.customerId}::text))) l`;
     const active = await tx.memberSubscription.findFirst({
       where: { customerId: input.customerId, status: "ACTIVE" },
     });
-    if (active) throw new Error("ลูกค้ารายนี้มีแพ็กเกจที่ยังใช้งานอยู่ ไม่สามารถสมัครซ้อนได้");
+    if (active) throw new MemberConflictError("ลูกค้ารายนี้มีแพ็กเกจที่ยังใช้งานอยู่ ไม่สามารถสมัครซ้อนได้");
 
     const plan = await tx.memberPlan.findFirst({ where: { id: input.planId } });
     if (!plan) throw new Error("ไม่พบแพ็กเกจที่เลือก");
+    if (onSaleOnly && !plan.active) throw new MemberConflictError("แพ็กเกจนี้ปิดขายอยู่ — เปิดขายก่อนแล้วจึงสมัครให้ลูกค้า");
 
     const startAt = input.startAt ?? new Date();
     const endAt = new Date(startAt.getTime() + plan.periodDays * MS_PER_DAY);
@@ -109,8 +117,11 @@ export async function subscribe(ctx: Ctx, input: SubscribeInput): Promise<{ id: 
     });
     return { ...row, plan };
   });
-  const plan = sub.plan;
+}
 
+/** ขั้นที่ 2 — เก็บค่าสมาชิก */
+async function billSubscription(ctx: Ctx, sub: Awaited<ReturnType<typeof openSubscription>>, payMethod: PosPayType | undefined): Promise<void> {
+  const plan = sub.plan;
   // 2) เส้นเงิน C-2 — เก็บค่าสมาชิกผ่าน POS (idempotent ต่อ `subscription-<id>`) ถ้ามีราคา + ผูก POS
   //    ไม่ผูก POS = standalone → ข้าม (สมัครได้ ไม่ error) · ฟรี (ราคา 0) → ไม่ออกบิล
   if (plan.priceSatang > 0) {
@@ -121,17 +132,109 @@ export async function subscribe(ctx: Ctx, input: SubscribeInput): Promise<{ id: 
         unitId: target.unitId,
         systemId: target.posSystemId,
         pointSystemId: target.pointSystemId ?? undefined,
-        memberId: input.customerId,
+        memberId: sub.customerId,
         sourceModule: "MEMBER",
         sourceId: sub.id,
-        idempotencyKey: `subscription-${sub.id}`,
+        idempotencyKey: saleKeyOf(sub.id),
         lines: [{ name: `ค่าสมาชิก ${plan.name}`, qty: 1, unitPriceSatang: plan.priceSatang }],
-        payMethods: [{ type: input.payMethod ?? "CASH", amountSatang: plan.priceSatang }],
+        payMethods: [{ type: payMethod ?? "CASH", amountSatang: plan.priceSatang }],
       });
     }
   }
+}
 
+export async function subscribe(ctx: Ctx, input: SubscribeInput): Promise<{ id: string }> {
+  const sub = await openSubscription(ctx, input);
+  await billSubscription(ctx, sub, input.payMethod);
   return { id: sub.id };
+}
+
+// ───────────── ทาง API (native M2b) — สองขั้นเดียวกับ `subscribe` + คำตอบที่บอกว่าเก็บเงินจริงหรือไม่ ─────────────
+
+/** บิลค่าสมาชิกของการสมัครหนึ่งครั้ง — ไม่มี = ไม่ได้เก็บเงินผ่าน POS (แพ็กเกจฟรี · ร้านไม่ผูก POS · เก็บไม่สำเร็จ) */
+export type SubscriptionBill = { saleId: string; receiptNo: string | null; totalSatang: number; payMethod: PosPayType | null; status: string };
+
+async function billsOf(tenantId: string, subIds: string[]): Promise<Map<string, SubscriptionBill>> {
+  if (subIds.length === 0) return new Map();
+  const sales = await prisma.posSale.findMany({
+    where: { tenantId, idempotencyKey: { in: subIds.map(saleKeyOf) } },
+    select: { id: true, receiptNo: true, grandTotalSatang: true, status: true, sourceId: true, payments: { select: { type: true }, take: 1 } },
+  });
+  return new Map(
+    sales.map((s) => [
+      s.sourceId ?? "",
+      { saleId: s.id, receiptNo: s.receiptNo, totalSatang: s.grandTotalSatang, payMethod: s.payments[0]?.type ?? null, status: s.status },
+    ]),
+  );
+}
+
+/**
+ * สมัครผ่าน API — ทางที่สำเร็จเท่าปุ่มเว็บทุกแถว · ต่างเฉพาะเมื่อ **เก็บเงินไม่ผ่าน** (เช่น POS บังคับเปิดกะ):
+ * ปุ่มเว็บทิ้งแพ็กเกจ ACTIVE ที่ไม่มีบิลไว้ · ที่นี่ยกเลิกแถวที่เพิ่งเปิด ⇒ ลูกค้าไม่ได้แพ็กเกจฟรี และลองใหม่ได้
+ * 🔴 ฐาน/เครือข่ายสะดุดกลางทาง = ไม่รู้ว่าบิล commit แล้วหรือยัง ⇒ ไม่ยกเลิก ปล่อย error ขึ้นไป (REST ตอบ "ไม่รู้ผล" ให้ตรวจก่อนส่งใหม่)
+ */
+export async function subscribeWithBill(ctx: Ctx, input: SubscribeInput) {
+  const customer = await prisma.customer.findFirst({
+    where: { id: input.customerId, tenantId: ctx.tenantId, memberSystemId: ctx.systemId },
+    select: { status: true },
+  });
+  if (!customer) throw new MemberNotFoundError();
+  if (customer.status === "MERGED") throw new MemberConflictError("สมาชิกคนนี้ถูกรวมเข้ากับอีกคนแล้ว — สมัครแพ็กเกจให้คนที่เหลืออยู่แทน");
+
+  const sub = await openSubscription(ctx, input, true);
+  try {
+    await billSubscription(ctx, sub, input.payMethod);
+  } catch (e) {
+    if (isTransientInfraError(e)) throw e;
+    const billed = (await billsOf(ctx.tenantId, [sub.id])).has(sub.id);
+    if (!billed) {
+      await cancelSubscription(ctx, sub.id);
+      throw e;
+    }
+  }
+  const { plan, ...row } = sub;
+  return { row, plan, bill: (await billsOf(ctx.tenantId, [sub.id])).get(sub.id) ?? null };
+}
+
+export async function getSubscription(ctx: Ctx, subId: string) {
+  return tenantDb(ctx).memberSubscription.findFirst({ where: { id: subId } });
+}
+
+export type SubscriptionPageOptions = {
+  customerId?: string;
+  status?: SubscriptionStatus;
+  /** จำกัดเฉพาะลูกค้าที่ผู้เรียกมองเห็น (`actorScopeWhere`) — ไม่ส่ง = ทั้งร้าน */
+  customerScope?: Prisma.CustomerWhereInput;
+  skip: number;
+  take: number;
+};
+
+/** รายการสมัคร (ลำดับเดียวกับหน้าเว็บ) + แพ็กเกจ + บิล */
+export async function listSubscriptionsPage(ctx: Ctx, o: SubscriptionPageOptions) {
+  const db = tenantDb(ctx);
+  const base: Prisma.MemberSubscriptionWhereInput = {
+    ...(o.customerId ? { customerId: o.customerId } : {}),
+    ...(o.status ? { status: o.status } : {}),
+  };
+  let where = base;
+  if (o.customerScope) {
+    const all = await db.memberSubscription.findMany({ where: base, distinct: ["customerId"], select: { customerId: true } });
+    const seen = await prisma.customer.findMany({
+      where: { AND: [{ tenantId: ctx.tenantId, memberSystemId: ctx.systemId, id: { in: all.map((x) => x.customerId) } }, o.customerScope] },
+      select: { id: true },
+    });
+    where = { AND: [base, { customerId: { in: seen.map((c) => c.id) } }] };
+  }
+  const [rows, total] = await Promise.all([
+    db.memberSubscription.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: o.skip, take: o.take }),
+    db.memberSubscription.count({ where }),
+  ]);
+  const [plans, bills] = await Promise.all([
+    db.memberPlan.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.planId))] } } }),
+    billsOf(ctx.tenantId, rows.map((r) => r.id)),
+  ]);
+  const planOf = new Map(plans.map((p) => [p.id, p]));
+  return { rows: rows.map((r) => ({ ...r, plan: planOf.get(r.planId) ?? null, bill: bills.get(r.id) ?? null })), total };
 }
 
 // ── ยกเลิกก่อนกำหนด — ACTIVE→CANCELLED + cancelledAt · สถานะอื่น = false (idempotent) ──

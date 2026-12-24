@@ -5,10 +5,10 @@
 
 ## สรุป
 
-- คำสั่งทั้งหมด **229**
+- คำสั่งทั้งหมด **236**
 - เปิดเป็นเครื่องมือของตัวเอง **144** — อ่าน 71 · เขียน (ข้อเสนอ) 68 · ยืนยันสองชั้น 5
 - ใช้ผ่านเครื่องมืออื่น **5**
-- ไม่เปิด (มีเหตุผล) **80** — test 1 · dup_summary 1 · await_skill 13 · people_export 1 · layout 5 · policy_text 3 · access 3 · await_m3 3 · pdpa 4 · beacon 1 · customer_only 1 · document_flow 1 · checkout 4 · dup_voucher_issue 2 · giftcard_lane 6 · bulk_send 1 · dup_source_report 1 · dup_report_csv 1 · settings_blob 1 · credentials 3 · developer 6 · public_lane 4 · customer_lane 14
+- ไม่เปิด (มีเหตุผล) **87** — test 1 · dup_summary 1 · await_skill 17 · people_export 1 · layout 5 · policy_text 3 · access 3 · await_m3 5 · pdpa 4 · beacon 1 · customer_only 1 · document_flow 1 · checkout 4 · dup_voucher_issue 2 · giftcard_lane 6 · await_m3_money 1 · bulk_send 1 · dup_source_report 1 · dup_report_csv 1 · settings_blob 1 · credentials 3 · developer 6 · public_lane 4 · customer_lane 14
 - ยังไม่ตัดสิน **0**
 - สกิล: `members` 64 · `members_loyalty` 21 · `members_offers` 16 · `members_marketing` 19 · `members_setup` 19 · `members_records` 13
 
@@ -34,6 +34,7 @@
 - `layout` — จัดลำดับ/ลบหมวด/แทนตัวเลือกทั้งชุดบนหน้าจัดฟอร์ม (ลากวาง) — งานจัดหน้าจอที่ต้องเห็นผลทันที
 - `settings_blob` — ตั้งค่ารวมทั้งระบบในก้อนเดียว (ปนค่าบัตรกำนัลและรอบส่งรายงาน) — แต่ละเรื่องมีเครื่องมือของตัวเอง (review_settings_set · referral_program_set · notification_settings_set · member_point_settings_set)
 - `await_skill` — รอขึ้นทะเบียนชื่อเครื่องมือในสกิลของเลขา (src/lib/ai/skills.ts เป็นของกลาง — คำขออยู่ที่ ledger/native-plan/REQUESTS.md) · REST ใช้ได้แล้ว · ได้รายชื่อเมื่อไรใส่ tool แล้วลบออกจากรายการนี้
+- `await_m3_money` — รอ M3 (ชั้น 3: รับเงิน ออกบิล ลงบัญชี) — เปิดเป็นข้อเสนอที่คนยืนยันในแอปเมื่อกลไกประกาศชั้นความเสี่ยงของ session ฐานเสร็จ
 - `await_m3` — รอ M3 (ชั้น 4: ลบ · สิทธิ์ · PDPA) — เปิดเป็นข้อเสนอที่คนมีสิทธิ์ยืนยันบนจอเมื่อกลไกประกาศชั้นความเสี่ยงของ session ฐานเสร็จ
 - `beacon` — ตัวนับการเปิดลิงก์สมัคร (หน้าสมัครเรียกเอง) — ไม่ใช่คำสั่งของคน
 - `giftcard_lane` — บัตรกำนัล (ขายแล้วถือเป็นเงินรับล่วงหน้า · ภาษีตอนขาย/ตอนใช้) — งานตัดยอด/เติม/โอน/ระงับบัตรทำที่หน้าจอหรือจุดขาย (มี PIN · เงินจริง) · ขาย/เช็กยอด + ตั้งค่าบัตร + การเลือกการคิด VAT ของบัตรที่ขายก่อนจด VAT มีเครื่องมือแล้ว (ข้อเสนอให้คนยืนยัน — เลนภาษีบัตรกำนัล TAXOPT2)
@@ -97,6 +98,7 @@
 | `privacy.requests.list` | GET `/privacy/requests` | read | ไม่เปิด · `pdpa` |
 | `privacy.export` | POST `/members/{id}/privacy/export` | write | ไม่เปิด · `pdpa` |
 | `privacy.erase` | POST `/members/{id}/privacy/erase` | danger | ไม่เปิด · `pdpa` |
+| `privacy.autoErase.get` | GET `/privacy/auto-erase` | read | ไม่เปิด · `await_m3` |
 | `privacy.autoErase.set` | PUT `/privacy/auto-erase` | danger | ไม่เปิด · `await_m3` |
 | `sources.links.list` | GET `/sources/links` | read | `member_source_links` (members_setup) · อ่าน — ทำทันที |
 | `sources.links.create` | POST `/sources/links` | write | `member_source_link_create` (members_setup) · เขียน — ข้อเสนอให้คนยืนยัน |
@@ -181,6 +183,12 @@
 | `giftcards.settings.get` | GET `/giftcards/settings` | read | ไม่เปิด · `giftcard_lane` |
 | `giftcards.settings.set` | PUT `/giftcards/settings` | write | `member_giftcards_settings_set` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `giftcards.preRegVat` | POST `/giftcards/pre-registration-vat` | write | `member_giftcards_prereg_vat` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
+| `plans.list` | GET `/plans` | read | ไม่เปิด · `await_skill` |
+| `plans.create` | POST `/plans` | write | ไม่เปิด · `await_skill` |
+| `plans.toggle` | POST `/plans/{id}/toggle` | write | ไม่เปิด · `await_skill` |
+| `subscriptions.list` | GET `/subscriptions` | read | ไม่เปิด · `await_skill` |
+| `subscriptions.create` | POST `/members/{id}/subscriptions` | write | ไม่เปิด · `await_m3_money` |
+| `subscriptions.cancel` | POST `/subscriptions/{id}/cancel` | danger | ไม่เปิด · `await_m3` |
 | `members.summary` | GET `/members/{id}/summary` | read | `member_summary` (members) · อ่าน — ทำทันที |
 | `members.recommendOffer` | GET `/members/{id}/recommend-offer` | read | `member_recommend_offer` (members) · อ่าน — ทำทันที |
 | `members.history` | GET `/members/{id}/history` | read | `member_history` (members) · อ่าน — ทำทันที |

@@ -79,11 +79,14 @@ const dump = async (tid: string) => {
 };
 /** แถวที่เกิดใหม่/ถูกแก้ระหว่างสองภาพ — ตัดของที่ต่างกันโดยธรรมชาติ (id · เวลา · เลขรัน) ให้เทียบเนื้อหาได้ */
 const scrub = (s: string) => s
-  .replace(/"[^"]*(?:[aA]t|[dD]ate|Seq|seq|Code)":(?:"[^"]*"|\d+)/g, '"~":0')
   .replace(/\bc[a-z0-9]{24}\b/g, "ID")
   .replace(/\d{4}-\d{2}-\d{2}T[\d:.+Z]+/g, "TIME")
-  .replace(/\d{4,}-\d{2,}/g, "NO")
-  .replace(/[0-9a-f]{32,}/g, "HASH")
+  .replace(/"(seq|entryNo|usedNo)":\d+/g, '"$1":0')
+  .replace(/\d{4,}-\d{2,}(-\d+)?/g, "NO")
+  .replace(/"publicToken":"[A-Z0-9]+"/g, '"publicToken":"TOKEN"')
+  .replace(/\b09\d{8}\b/g, "PHONE")
+  .replace(/"C\d{5}"/g, '"CONTACT"')
+  .replace(new RegExp(`${TAG}-\\d+`, "g"), "MEMBERCODE")
   .replace(/ลูกค้า \d+/g, "ลูกค้า");
 const delta = (a: Map<string, Set<string>>, b: Map<string, Set<string>>) => {
   const out: Record<string, string[]> = {};
@@ -381,8 +384,8 @@ try {
   const plan = await planId("เว็บเดือน"); const freePlan = await planId("เว็บเอง"); await P.memberPlan.update({ where: { id: freePlan }, data: { active: true } });
   const bills = (cid?: string) => P.posSale.findMany({ where: { tenantId: S, sourceModule: "MEMBER", ...(cid ? { memberId: cid } : {}) } });
   const subsOf = (cid: string) => P.memberSubscription.findMany({ where: { tenantId: S, customerId: cid }, orderBy: { createdAt: "asc" } });
-  // อุ่นเครื่องหนึ่งบิลก่อน (ผังบัญชี/ตัวนับที่สร้างครั้งแรกไม่ปนในการเทียบ)
-  await as(sOwner, () => subActions.subscribeAction(fd({ systemId: sM, customerId: "warm-" + TAG, planId: plan }))); await drainAll();
+  // อุ่นเครื่องหนึ่งบิลก่อน (ผังบัญชี/ตัวนับ/ค่าตั้งแต้มที่สร้างครั้งแรกไม่ปนในการเทียบ)
+  await as(sOwner, async () => subActions.subscribeAction(fd({ systemId: sM, customerId: await mkCust(sU1.id), planId: plan }))); await drainAll();
   const cmp: Any[] = [];
   for (const [label, pid, pay, start] of [["เงินสด", plan, "CASH", "2026-12-01"], ["พร้อมเพย์", plan, "PROMPTPAY", ""], ["ฟรี", freePlan, "CASH", ""]] as const) {
     const [cw, co] = [await mkCust(sU1.id), await mkCust(sU1.id)];
@@ -395,7 +398,7 @@ try {
     const [sw, so] = [(await subsOf(cw))[0], (await subsOf(co))[0]];
     const span = (s: Any) => s && [s.status, s.planId, +s.endAt - +s.startAt, start ? +s.startAt : 0];
     const tables = Object.keys(dw);
-    cmp.push({ label, ok: w.ok && o.status === 200 && eq(dw, dop) && eq(span(sw), span(so)) && !!so, tables, bill: o.data?.bill, o: o.raw?.error, w: w.err, diff: Object.keys({ ...dw, ...dop }).filter((t) => !eq(dw[t], dop[t])).map((t) => ({ t, w: dw[t], o: dop[t] })) });
+    cmp.push({ label, ok: w.ok && o.status === 200 && eq(dw, dop) && eq(span(sw), span(so)) && !!so, tables, bill: o.data?.bill, o: o.raw?.error, w: w.err, diff: Object.keys({ ...dw, ...dop }).filter((t) => !eq(dw[t], dop[t])).map((t) => ({ t, w: dw[t]?.filter((r) => !dop[t]?.includes(r)), o: dop[t]?.filter((r) => !dw[t]?.includes(r)) })) });
   }
   chk("M21.1-S8.1", "สมัครแพ็กเกจ (เงินสด+วันเริ่ม · พร้อมเพย์ · ฟรี): แถวใหม่ทุกตารางของร้านเท่าปุ่มเว็บ — ใบเสร็จ การชำระ สมุดรายวัน คิว ไทม์ไลน์ ฯลฯ", cmp.length === 3 && cmp.every((c) => c.ok), cmp.filter((c) => !c.ok).map((c) => ({ label: c.label, o: c.o, w: c.w, diff: c.diff })));
   chk("M21.1-S8.2", "ตัวเทียบมีเนื้อหาจริง: แพ็กเกจมีราคาเกิดบิล+การชำระ+รายวัน · ฟรีไม่มีบิล · คำตอบบอกบิลที่ออก", ["MemberSubscription", "PosSale", "PosPayment", "AccountJournalEntry", "AccountJournalLine"].every((t) => cmp[0]?.tables.includes(t)) && !cmp[2]?.tables.includes("PosSale") && cmp[0]?.bill?.totalSatang === 59950 && cmp[1]?.bill?.payMethod === "PROMPTPAY" && !!cmp[0]?.bill?.receiptNo && cmp[2]?.bill === null, cmp.map((c) => [c.label, c.tables, c.bill]));

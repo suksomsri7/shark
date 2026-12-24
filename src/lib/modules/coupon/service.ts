@@ -74,6 +74,42 @@ export async function getCoupon(tenantId: string, systemId: string, couponId: st
   return prisma.coupon.findFirst({ where: { id: couponId, tenantId, systemId } });
 }
 
+// ── ทางเข้า REST ของระบบคูปองเอง (`/api/v1/coupon` · native M2b) — เพิ่มอย่างเดียว ──
+
+/** systemId นี้เป็นระบบคูปองของร้านนี้จริงไหม (ทุก op ถามก่อนแตะแถว — id ของร้านอื่น/ระบบชนิดอื่น = ไม่ใช่) */
+export async function isCouponSystem(tenantId: string, systemId: string): Promise<boolean> {
+  return (await prisma.appSystem.count({ where: { id: systemId, tenantId, type: "COUPON" } })) > 0;
+}
+
+/** สาขาทุกตัวในรายการเป็นของร้านนี้ไหม */
+export async function unitsBelongToShop(tenantId: string, unitIds: readonly string[]): Promise<boolean> {
+  const ids = [...new Set(unitIds)];
+  return ids.length === 0 || (await prisma.businessUnit.count({ where: { tenantId, id: { in: ids } } })) === ids.length;
+}
+
+/**
+ * รายการคูปองแบบแบ่งหน้า — ลำดับเดียวกับ `listCoupons` (หน้าเว็บ)
+ * 🔴 `includePersonal: false` = ตัดโค้ดเฉพาะคนออก แล้วบอกแค่ **จำนวน** ที่ซ่อน — นับโดยไม่ผ่าน `q` ไม่งั้นเดาโค้ดทีละตัวจากตัวนับได้
+ */
+export async function listCouponsPage(
+  tenantId: string,
+  systemId: string,
+  o: { activeOnly?: boolean; q?: string; includePersonal: boolean; skip: number; take: number },
+): Promise<{ rows: Coupon[]; total: number; hiddenPersonal: number }> {
+  const scope: Prisma.CouponWhereInput = { tenantId, systemId, ...(o.activeOnly ? { active: true } : {}) };
+  const where: Prisma.CouponWhereInput = {
+    ...scope,
+    ...(o.includePersonal ? {} : { perMemberCode: false }),
+    ...(o.q ? { OR: [{ code: { contains: upper(o.q) } }, { name: { contains: o.q, mode: "insensitive" } }] } : {}),
+  };
+  const [rows, total, hiddenPersonal] = await Promise.all([
+    prisma.coupon.findMany({ where, orderBy: [{ active: "desc" }, { createdAt: "desc" }, { id: "desc" }], skip: o.skip, take: o.take }),
+    prisma.coupon.count({ where }),
+    o.includePersonal ? 0 : prisma.coupon.count({ where: { ...scope, perMemberCode: true } }),
+  ]);
+  return { rows, total, hiddenPersonal };
+}
+
 export type CreateCouponInput = {
   tenantId: string;
   systemId: string;

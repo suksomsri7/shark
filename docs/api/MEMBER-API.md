@@ -1,7 +1,7 @@
 # Lekaa Member API
 
 Machine readable contract: `/api/v1/member/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 229 operations.
+Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 236 operations.
 Generated from the operation registry by `scripts/gen-member-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -130,7 +130,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 103 of the 229 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 106 of the 236 operations.
 
 #### `apikeys.list`
 
@@ -861,6 +861,19 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/ping" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `plans.list`
+
+**GET /plans** - Paid membership packages of the shop, newest first: price in satang, how many days one period lasts and whether the package is on sale. · scope: `member.customer.read` · read
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `activeOnly` | enum("true", "false") | no | `true` = only packages on sale. Default false. |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/member/plans" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `points.expiring`
 
 **GET /points/expiring** - Every lot in this member system that expires within the window, soonest first. Use it to drive a reminder campaign. · scope: `member.point.read` · read · AI tool: `member_points_expiring`
@@ -964,6 +977,17 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/points/settings" \
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/member/privacy/access-log" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `privacy.autoErase.get`
+
+**GET /privacy/auto-erase** - After how many years without activity a member's data is put up for erasure. 0 means it is switched off. Change it with PUT /privacy/auto-erase. · scope: `member.privacy.manage` · read
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/member/privacy/auto-erase" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -1406,6 +1430,22 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/stamps/cards" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `subscriptions.list`
+
+**GET /subscriptions** - Package subscriptions, newest first, with the member, the package and the bill that collected the money. `bill` is null when no money went through the register: a free package, a shop without a POS, or a charge that never happened. Staff limited to some branches only see members of those branches. · scope: `member.customer.read` · read
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `customerId` | string | no | min length 1 · max length 40 |
+| `status` | enum("ACTIVE", "EXPIRED", "CANCELLED") | no | - |
+| `page` | integer | no | 1 based page number. Default 1. · min 1 · max 10000 |
+| `take` | integer | no | Rows per page, 1-200. Default 50. · min 1 · max 200 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/member/subscriptions" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `tiers.rules.get`
 
 **GET /tiers/{id}/rules** - The upgrade rule and the keep rule of one tier, plus when the review runs, the grace period and the warning lead time. · scope: `member.tier.manage` · read · AI tool: `member_tier_rules`
@@ -1521,7 +1561,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 115 of the 229 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 118 of the 236 operations.
 
 #### `apikeys.create`
 
@@ -2536,6 +2576,26 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/members/123/status" \
   -d '{"status":"ACTIVE"}'
 ```
 
+#### `subscriptions.create`
+
+**POST /members/{id}/subscriptions** - Subscribe a member to a package and record the payment. This is real money: when the package has a price and the shop has a POS, a paid bill is issued and posted to the books at once, so call it only after the money was received. One active package per member; a second one answers 409. If the bill cannot be issued the subscription is cancelled and the reason is returned. `bill` null in the reply means no money was recorded. · scope: `member.subscription.create` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `planId` | string | yes | Package id from GET /plans. It must be on sale. · min length 1 · max length 40 |
+| `payMethod` | enum("CASH", "PROMPTPAY") | yes | How the money was received. |
+| `startAt` | one of several shapes | no | First day as YYYY-MM-DD or an ISO-8601 instant. Default now. · format date |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/subscriptions" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"planId":"example planId","payMethod":"CASH"}'
+```
+
 #### `members.setTags`
 
 **PUT /members/{id}/tags** - Add and remove tags on one member in a single call. Existing tags keep their order. · scope: `member.customer.update` · write · AI tool: `member_set_tags`
@@ -2851,6 +2911,42 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/notifications/templates/WELCO
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{}'
+```
+
+#### `plans.toggle`
+
+**POST /plans/{id}/toggle** - Put a package on sale or take it off sale. Members who already hold it keep it until their period ends. · scope: `member.plan.update` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `active` | boolean | yes | - |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/plans/123/toggle" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"active":true}'
+```
+
+#### `plans.create`
+
+**POST /plans** - Add a paid membership package. It goes on sale straight away. A price of 0 makes it a free package: subscribing to it issues no bill. · scope: `member.plan.create` · write
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | yes | min length 1 · max length 200 |
+| `priceSatang` | integer | yes | Price of one period in satang, VAT included. Must be sent; 0 = free. · min 0 · max 2000000000 |
+| `periodDays` | integer | yes | Length of one period in days, for example 30 or 365. · min 1 · max 36500 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/plans" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"สมชาย ใจดี","priceSatang":0,"periodDays":1}'
 ```
 
 #### `points.reverse`
@@ -3817,7 +3913,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Danger operations
 
-Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 11 of the 229 operations.
+Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 12 of the 236 operations.
 
 #### `apikeys.revoke`
 
@@ -4008,6 +4104,25 @@ Path parameters: `id` (required).
 
 ```bash
 curl -sS -X DELETE "https://shark.in.th/api/v1/member/segments/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"reason for the audit log","confirm":true}'
+```
+
+#### `subscriptions.cancel`
+
+**POST /subscriptions/{id}/cancel** - End a member's package now. The rest of the period is lost, no money is refunded and the bill stays as it is; refund the bill in the POS separately when that was agreed. It cannot be switched back on, only sold again. Not active any more answers 409. · scope: `member.subscription.cancel` · danger
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | yes | Why. Stored in the audit log. · min length 5 · max length 200 |
+| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/subscriptions/123/cancel" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
