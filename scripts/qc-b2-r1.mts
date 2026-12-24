@@ -92,16 +92,13 @@ try {
     const kAdmin = await mkKey([...SC.KANBAN_SCOPE_KEYS], KB);
     const rest = async (k: string) => (await (await kanbanRest.GET(new Request(`http://x/api/v1/kanban/boards/${B.id}/automation/rules`, { headers: { authorization: `Bearer ${k}` } }), { params: Promise.resolve({ path: ["boards", B.id, "automation", "rules"] }) })).text()) as string;
     const masked = { "ผู้ดูบอร์ดทาง MCP": await tool(tView, "kanban_list_rules", { boardId: B.id }), "เจ้าของทาง MCP (agent)": await tool(tOwner, "kanban_list_rules", { boardId: B.id }), "คีย์ผู้ดูแลทาง MCP (agent)": await tool(kAdmin.raw, "kanban_list_rules", { boardId: B.id }), "คีย์อ่านทาง REST": await rest(kRead.raw) };
-    /** R1-2 ของบอร์ดงานทำที่สาขา wip/webhook-mask — เปิดข้อ 2.1–2.3 เมื่อสาขานั้นเข้ามา (เปลี่ยนเป็น true) */
-    const KANBAN_MASKED = false;
-    const kchk: typeof chk = (id, n, ok, act) => (KANBAN_MASKED ? chk(id, n, ok, act) : console.log(`  ⏭  [R1-${id}] รอ wip/webhook-mask — ${n}`));
     const bad = Object.entries(masked).filter(([, s]) => s.includes(pass) || !s.includes("hooks.example.com") || !s.includes("ทักทาย"));
-    kchk("2.1", "กฎที่ยิงเว็บฮุค: ผู้ดูบอร์ด · agent ทุกแบบ · คีย์อ่าน เห็นแค่โดเมน (ไม่มี path/query/รหัสผ่าน) ส่วนอื่นของกฎครบ", bad.length === 0, bad);
+    chk("2.1", "กฎที่ยิงเว็บฮุค: ผู้ดูบอร์ด · agent ทุกแบบ · คีย์อ่าน เห็นแค่โดเมน (ไม่มี path/query/รหัสผ่าน) ส่วนอื่นของกฎครบ", bad.length === 0, bad);
     const full = await rest(kAdmin.raw);
     const { listRules } = (await import("@/lib/modules/kanban/automation" as string)) as Any;
     const web = JSON.stringify(await listRules({ tenantId: T, systemId: KB, actorUserId: OWNER.userId }, { userId: OWNER.userId, role: "OWNER", unitAccess: ["*"], permissions: {} }, B.id));
-    kchk("2.2", "ตัวเทียบ: คีย์ REST ระดับผู้ดูแล และหน้าจอของผู้ดูแล เห็นที่อยู่เต็มเหมือนเดิม (ทั้งการกระทำและประโยค)", full.split(pass).length === web.split(pass).length && full.split(pass).length > 10 && full.includes(JSON.stringify(url).slice(1, -1)), [full, web]);
-    kchk("2.3", "ลดเป็นชั้น 1 และออกจากรายชื่อยกเว้นแล้ว — ยังตอบทันที", tierOf(kop("automation.rules.list")) === 1 && !(LEGACY_READ_TOOLS.kanban?.has("automation.rules.list")) && !needsProposal("kanban", kop("automation.rules.list")) && !masked["ผู้ดูบอร์ดทาง MCP"].includes("proposalId"));
+    chk("2.2", "ตัวเทียบ: คีย์ REST ระดับผู้ดูแล และหน้าจอของผู้ดูแล เห็นที่อยู่เต็มเหมือนเดิม (ทั้งการกระทำและประโยค)", full.split(pass).length === web.split(pass).length && full.split(pass).length > 10 && full.includes(JSON.stringify(url).slice(1, -1)), [full, web]);
+    chk("2.3", "ลดเป็นชั้น 1 และออกจากรายชื่อยกเว้นแล้ว — ยังตอบทันที", tierOf(kop("automation.rules.list")) === 1 && !(LEGACY_READ_TOOLS.kanban?.has("automation.rules.list")) && !needsProposal("kanban", kop("automation.rules.list")) && !masked["ผู้ดูบอร์ดทาง MCP"].includes("proposalId"));
     // CRM แบบเดียวกัน
     const CRM = await mkSys("CRM", { crm: { uiVersion: 2, bridgesEnabled: true } });
     await P.automationRule.create({ data: { tenantId: T, name: "กฎ CRM", event: "crm.contact.created", actionType: "NOTIFY", enabled: false, scope: "CRM", crmSystemId: CRM, trigger: { event: "crm.contact.created" }, conditions: [], actions: [{ type: "WEBHOOK", params: { url } }, { type: "WAIT", params: { days: 1, thenActions: [{ type: "WEBHOOK", params: { url } }] } }] } });

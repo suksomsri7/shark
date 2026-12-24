@@ -196,8 +196,7 @@ try {
   const URL_SECRET = `https://hook.example/${SECRET}`;
   await P.automationRule.create({ data: { tenantId: T, systemId: SYS, boardId: V.id, name: "กฎ", kind: "RULE", event: "kanban.card.created", actionType: "NOTIFY", enabled: false, conditions: [], actions: [{ type: "webhook", params: { url: URL_SECRET } }] } });
   const before = await tool(tOwner, "kanban_list_rules", { boardId: V.id });
-  // 🔴 ที่อยู่เว็บฮุคยังรั่วอยู่ — ข้อนี้ไม่ตรึงว่าถูก · เพิ่ม `!before.includes(SECRET)` เมื่อ wip/webhook-mask เข้ามา (B2-R1 ข้อ R1-2)
-  chk("8.3", "ยกเว้นอยู่: kanban_list_rules ยังตอบทันที ไม่ใช่ข้อเสนอ", !isProposal(before) && before.includes("กฎ"), before);
+  chk("8.3", "ชั้น 1: kanban_list_rules ตอบทันที ไม่ใช่ข้อเสนอ และแม้เจ้าของก็ไม่เห็นที่อยู่เว็บฮุคเต็มทาง MCP (B2-R1 ข้อ R1-2)", !isProposal(before) && before.includes("กฎ") && before.includes("hook.example") && !before.includes(SECRET) && !before.includes(encodeURIComponent(SECRET)), before);
   // โพรเซสใหม่ที่ตั้งชั้นเป็น 4 ก่อนโหลดทะเบียนเครื่องมือ = สภาพจริงของเครื่องมืออ่านชั้น 4 (ป้ายเครื่องมือ · ห้องของการเชื่อม · ข้อเสนอ ครบทาง)
   const child = spawnSync("pnpm", ["exec", "tsx", "scripts/qc-mcp-read-guard.mts", "--lifted", V.id], { encoding: "utf8", env: { ...process.env, RG_TOKEN: tOwner } });
   const lifted = JSON.parse(/^LIFTED (.*)$/m.exec(child.stdout)?.[1] ?? "{}") as { def?: Any; call?: string };
