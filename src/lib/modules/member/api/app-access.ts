@@ -8,7 +8,7 @@ import type { AppAccessTable, AppGuard } from "@/lib/api/app-access";
 import { loadVisibleMember } from "../profile";
 import { memberActorOf, memberCtxOf } from "./actor";
 import { filterableByCaller } from "./app-contact";
-import { namesAsAllowed, profileAsOnWeb, vouchersAsOnWeb } from "./app-profile";
+import { briefAsAllowed, createdAsAllowed, namesAsAllowed, profileAsOnWeb, vouchersAsOnWeb } from "./app-profile";
 
 const COUPONS = "M3: op ใช้ member.promo.* แต่ปุ่มเว็บของคูปองใช้ coupon.coupon.* — แก้คีย์สิทธิ์ก่อนเปิด";
 const CUSTOMER_LANE = "เลนของลูกค้า (/me/*) — ไม่ใช่ของพนักงาน";
@@ -26,8 +26,8 @@ export const MEMBER_APP_ACCESS: AppAccessTable = {
     "members.search": { input: "q take", web: "app/app/sys/[id]/member/members/page.tsx:81 listMembers", filter: namesAsAllowed },
     "members.brief": { input: "ids", web: "lib/modules/member/members-actions.ts:76 briefForAction", filter: namesAsAllowed },
     "members.get": { input: "", web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:50 getMember360", filter: profileAsOnWeb },
-    "members.create": { input: "birthDate consents email fields firstName gender homeUnitId lastName name nickname phone referralCode source sourceChannel sourceDetail tags", web: "lib/modules/member/members-actions.ts:40 createMemberAction" },
-    "members.setTags": { input: "add remove", web: "lib/modules/member/members-list-actions.ts:37 bulkSetTagsAction" },
+    "members.create": { input: "birthDate consents email fields firstName gender homeUnitId lastName name nickname phone referralCode source sourceChannel sourceDetail tags", web: "lib/modules/member/members-actions.ts:40 createMemberAction", filter: createdAsAllowed },
+    "members.setTags": { input: "add remove", web: "lib/modules/member/members-list-actions.ts:37 bulkSetTagsAction", filter: briefAsAllowed },
     "fields.layout": { input: "audience includeArchived", web: "app/app/sys/[id]/member/members/new/page.tsx:30 listLayout", fields: { includeArchived: ["member.settings.manage"] } },
     "consents.get": { input: "", web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:50 getMember360", guard: visibleMember },
     "tiers.evaluate": { input: "", web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:50 getMember360", can: ["member.customer.read"], guard: visibleMember },

@@ -36,7 +36,10 @@ export type AppOpen = {
   guard?: AppGuard;
   /** กติกาธุรกิจที่ปุ่มเว็บตรวจก่อนบันทึก (เช่นนโยบายข้อมูลซ้ำ) — ตรวจเฉพาะตอนลงมือจริง ไม่ตรวจตอนตอบซ้ำ */
   precondition?: AppGuard;
-  /** ตัด/ปิดบังช่องในคำตอบที่หน้าเว็บไม่แสดงให้คนสิทธิ์เดียวกัน (op อ่านเท่านั้น) · รับ data หลังแกะซอง */
+  /**
+   * ตัด/ปิดบังช่องในคำตอบที่หน้าเว็บไม่แสดงให้คนสิทธิ์เดียวกัน · รับ data หลังแกะซอง
+   * op เขียน: ทำงานหลังบันทึก ก่อนเก็บแถวกันซ้ำ (คำตอบซ้ำ = ฉบับที่ตัดแล้ว) ⇒ ห้ามเขียนข้อมูล · โยนได้เฉพาะกรณีที่ op ไม่ได้เขียนอะไร (`nothingWritten`)
+   */
   filter?: (data: unknown, ctx: ApiOpCtx<Record<string, unknown>>) => unknown | Promise<unknown>;
 };
 
@@ -177,7 +180,6 @@ export function appAccessProblems(ops: readonly ApiOp[], t: AppAccessTable): str
       const decided = [...new Set(tokens(rule.input).map((n) => (n.endsWith("*") ? "*" : n)))].sort().join(" ");
       if (tokens(rule.input).includes("*")) out.push(`${id}: op รับช่องที่ไม่ประกาศ — ระบุคำนำหน้าที่รับใน \`input\` เช่น \`f.*\``);
       if (now !== decided || now.split(" ").includes("?")) out.push(`${id}: ช่อง input ไม่ตรงกับตอนที่ตัดสิน (${shapeDiff(decided, now) || now}) — เทียบกับปุ่มเว็บใหม่แล้วแก้ \`input\` ของแถว`);
-      if (rule.filter && op.kind !== "read") out.push(`${id}: \`filter\` ใช้ได้เฉพาะ op อ่าน`);
     }
     if (!/^\S+:\d+ \S+/.test(rule.web)) out.push(`${id}: หลักฐานฝั่งเว็บต้องเป็น "ไฟล์:บรรทัด ชื่อฟังก์ชัน"`);
   }

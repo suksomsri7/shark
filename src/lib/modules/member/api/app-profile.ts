@@ -1,4 +1,4 @@
-// app-profile.ts — คำตอบเรื่องสมาชิกทางประตูแอป ประกอบจากรายชื่อช่องที่หน้าเว็บแสดงให้คนเดียวกัน (native B1-R2 · B1-R3)
+// app-profile.ts — คำตอบเรื่องสมาชิกทางประตูแอป ประกอบจากรายชื่อช่องที่หน้าเว็บแสดงให้คนเดียวกัน (native B1-R2…R4)
 //
 // 🔴 ทุกชั้นประกอบด้วย `pick` จากรายชื่อช่อง — ช่องที่บริการเพิ่มทีหลังไม่ออกจนกว่าจะมีคนเติมที่นี่ (ข้อสอบ APPGW-13.9/13.10 ตรึงรายชื่อไว้)
 //    ตัดทั้งช่อง: `partyId` · `referredById` · `attribution` · `history[].data` (id/ข้อมูลภายในที่หน้าเว็บไม่วาด)
@@ -7,7 +7,10 @@
 // `name` อยู่ที่หัวหน้าเว็บเสมอ แต่ถ้ามีเบอร์/อีเมลที่คนนี้ดูไม่ได้ → รหัสสมาชิก (`app-contact.ts`)
 
 import type { AppOpen } from "@/lib/api/app-access";
-import { cover, coverContact, coverNames, fieldGate, type HiddenContact } from "./app-contact";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
+import { briefFor } from "../profile";
+import { memberActorOf, memberCtxOf } from "./actor";
+import { cover, coverContact, coverOwn, hiddenContacts, linkedNames, shownName, viewerOf, type HiddenContact } from "./app-contact";
 import { maskExternalId } from "./serialize";
 
 type Filter = NonNullable<AppOpen["filter"]>;
@@ -29,15 +32,14 @@ const TIER = ["id", "key", "name", "color"] as const;
 /** รูปโค้ดของ voucher (`V-…`) และเลขบัตรกำนัล (`GC-…`) — แถว "ได้รับ voucher" มีโค้ดในข้อความอย่างเดียว ไม่มีใน `data` */
 const CODE = /\b(?:V|GC)-[A-Z0-9]{4,}\b/g;
 
-/** ไทม์ไลน์: โค้ด voucher/เลขบัตรกำนัล · id ของช่องทาง · เบอร์/อีเมลที่ดูไม่ได้ ในข้อความปิดบัง (เข้มกว่าแท็บประวัติบนเว็บ) */
+/** ไทม์ไลน์ (ทุกโมดูล — Journey เขียนโค้ด voucher ลงแถวของตัวเอง): โค้ด voucher/เลขบัตรกำนัล · id ของช่องทาง · เบอร์/อีเมลที่ดูไม่ได้ ในข้อความปิดบัง (เข้มกว่าแท็บประวัติบนเว็บ) */
 function historyRow(h: Row, externalIds: string[], hidden: HiddenContact): Row {
   const d = (h.data ?? {}) as Row;
-  const codes = h.module === "voucher" || h.module === "giftcard" ? [d.code, d.number].filter((c): c is string => typeof c === "string" && c.length > 0) : null;
+  const codes = [d.code, d.number].filter((c): c is string => typeof c === "string" && c.length >= 4);
   const hide = (v: unknown): unknown => {
     if (typeof v !== "string") return null;
-    let s = [...(codes ?? []), ...externalIds].reduce((t, c) => t.replaceAll(c, maskExternalId(c)), v);
-    if (codes) s = s.replace(CODE, maskExternalId);
-    return coverContact(s, hidden);
+    const s = [...codes, ...externalIds].reduce((t, c) => t.replaceAll(c, maskExternalId(c)), v);
+    return coverContact(s.replace(CODE, maskExternalId), hidden);
   };
   return {
     ...pick(h, ["id", "at", "kind", "module", "type"]),
@@ -55,39 +57,45 @@ export const profileAsOnWeb: Filter = async (data, { actor }) => {
   const p = (m.profile ?? {}) as Row;
   const id = String(p.id ?? "");
   const text = (k: string): string[] => (typeof p[k] === "string" && p[k] ? [p[k] as string] : []);
-  const gate = fieldGate(actor);
-  const hidden: HiddenContact = { phone: (await gate("phone", id)) === false ? text("phone") : null, email: (await gate("email", id)) === false ? text("email") : null };
-  /** ค่าดิบที่ปิดในค่าของฟิลด์อื่น (ชื่อจริงที่กรอกเป็นเบอร์) */
-  const raw = [...(hidden.phone ?? []), ...(hidden.email ?? [])];
-  const coverRaw = (v: unknown): unknown => (typeof v === "string" ? raw.reduce(cover, v) : v);
+  const viewer = viewerOf(actor);
+  const who = { id, homeUnitId: typeof p.homeUnitId === "string" ? p.homeUnitId : null };
+  const stored = (await hiddenContacts(actor, viewer, [id]))(id);
+  const denied = async (k: "phone" | "email") => ((await viewer.can(k, who)) === false ? [...new Set([...(stored[k] ?? []), ...text(k)])] : null);
+  const hidden: HiddenContact = { phone: await denied("phone"), email: await denied("email"), also: stored.also };
+  const own = (v: unknown): unknown => (typeof v === "string" ? coverOwn(v, hidden) : v);
+  const linkKeys = await viewer.memberLinks();
+  const linkIds = rows(m.sections).filter((s) => s.visible === true).flatMap((s) => rows(s.fields)).filter((f) => linkKeys.has(String(f.key)) && f.hidden === false && typeof f.value === "string").map((f) => f.value as string);
+  const linked = await linkedNames(actor, viewer, linkIds);
 
   const sections = rows(m.sections).map((s): Row => ({
     ...pick(s, ["id", "key", "label", "sensitive", "isSystem", "sortOrder", "columns", "visible"]),
     fields: s.visible !== true ? [] : rows(s.fields).map((f): Row => {
-      const own = f.key === "phone" || f.key === "email"; // ฟิลด์ของมันเอง: `hidden` ตัดสินแล้ว
+      const head = pick(f, ["id", "key", "label", "type"]);
+      const display = typeof f.display === "string" ? f.display : "";
+      if (f.hidden !== false) return { ...head, hidden: true, value: null, display: "ซ่อน" };
+      // ชี้ไปสมาชิกอีกคน: คำตัดสินเป็นของสมาชิกปลายทาง ไม่ใช่ของคนนี้
+      if (linkKeys.has(String(f.key)) && f.value) {
+        const name = linked.get(String(f.value));
+        return { ...head, hidden: false, value: name === undefined ? null : f.value, display: name ?? "ซ่อน" };
+      }
       const value = Array.isArray(f.value) ? strings(f.value) : f.value !== null && typeof f.value === "object" ? null : f.value;
-      return {
-        ...pick(f, ["id", "key", "label", "type"]),
-        hidden: f.hidden !== false,
-        value: f.hidden !== false ? null : own ? value : Array.isArray(value) ? value.map(coverRaw) : coverRaw(value),
-        display: own ? f.display : coverRaw(f.display),
-      };
+      const itself = f.key === "phone" || f.key === "email" || f.key === "phone2"; // ฟิลด์ของมันเอง: `hidden` ตัดสินแล้ว
+      return { ...head, hidden: false, value: itself ? value : Array.isArray(value) ? value.map(own) : own(value), display: itself ? display : own(display) };
     }),
   }));
   const shown = new Set(sections.flatMap((s) => rows(s.fields)).filter((f) => f.hidden === false).map((f) => f.key));
-  const name = String(p.name ?? "");
   const externalIds = rows(m.identities).map((i) => String(i.externalId ?? "")).filter((x) => x.length >= 6);
   /** ชื่อของช่องทางเข้มกว่าข้อความอื่น: มี id ของช่องทาง หรือเบอร์/อีเมลที่โปรไฟล์ไม่แสดง (รวมร้านที่ไม่มีฟิลด์นั้น) = null */
   const unshown = (["phone", "email"] as const).filter((k) => !shown.has(k)).flatMap(text);
-  const channelName = (v: unknown, own: string): unknown =>
-    typeof v === "string" && [own, ...unshown].reduce(cover, coverContact(v, hidden)) !== v ? null : (v ?? null);
+  const channelName = (v: unknown, externalId: string): unknown =>
+    typeof v === "string" && [externalId, ...unshown].reduce(cover, coverContact(v, hidden)) !== v ? null : (v ?? null);
   const tier = (m.tier ?? {}) as Row;
 
   return {
     profile: {
       ...pick(p, PROFILE),
-      name: coverContact(name, hidden) === name ? name : p.memberCode,
-      ...Object.fromEntries(BY_SECTION.map((k) => [k, shown.has(k) ? (k === "phone" || k === "email" ? (p[k] ?? null) : (coverRaw(p[k]) ?? null)) : null])),
+      name: shownName(p.name, p.memberCode, hidden),
+      ...Object.fromEntries(BY_SECTION.map((k) => [k, shown.has(k) ? (k === "phone" || k === "email" ? (p[k] ?? null) : (own(p[k]) ?? null)) : null])),
       tags: strings(p.tags),
       owner: pickOrNull(p.owner, ["name"]),
       homeUnit: pickOrNull(p.homeUnit, ["id", "name"]),
@@ -110,10 +118,51 @@ export const profileAsOnWeb: Filter = async (data, { actor }) => {
   };
 };
 
-/** `members.list` · `members.search` · `members.brief`: `{ items, … }` ที่แต่ละแถวมี id · name · memberCode */
-export const namesAsAllowed: Filter = async (data, { actor }) => {
-  const d = data as Row & { items: unknown[] };
-  return { ...d, items: await coverNames(actor, d.items) };
+const LIST_TIER = ["id", "key", "name", "color"] as const;
+
+/** แถวสมาชิกในรายการ/การ์ดย่อ — ช่องรวมของ `MemberListRow` กับ `MemberBrief` (ช่องที่แถวไม่มี = ไม่ออก) */
+async function memberRows(actor: Parameters<Filter>[1]["actor"], items: unknown): Promise<Row[]> {
+  const list = rows(items);
+  const viewer = viewerOf(actor);
+  const hidden = await hiddenContacts(actor, viewer, list.map((r) => String(r.id ?? "")));
+  const linkKeys = await viewer.memberLinks();
+  const cells = (r: Row) => Object.entries((r.listFields ?? {}) as Row).filter((e): e is [string, string] => typeof e[1] === "string");
+  const linked = await linkedNames(actor, viewer, list.flatMap(cells).filter(([k]) => linkKeys.has(k)).map(([, v]) => v));
+  return list.map((r) => {
+    const mine = hidden(String(r.id ?? ""));
+    // คอลัมน์ LOOKUP → สมาชิกอื่น: บริการใส่ id มา ⇒ ชื่อของปลายทางที่เห็นได้ · มองไม่เห็น = ไม่มีคีย์นี้
+    const listFields = (): Row => Object.fromEntries(cells(r).flatMap(([k, v]) => (linkKeys.has(k) ? (linked.has(v) ? [[k, linked.get(v)!]] : []) : [[k, coverOwn(v, mine)]])));
+    return {
+      ...pick(r, ["id", "memberCode", "phoneMasked", "status", "points", "spent12mSatang", "visits12m", "lastActivityAt"]),
+      name: shownName(r.name, r.memberCode, mine),
+      tier: pickOrNull(r.tier, LIST_TIER),
+      ...("tags" in r ? { tags: strings(r.tags) } : {}),
+      ...("homeUnit" in r ? { homeUnit: pickOrNull(r.homeUnit, ["id", "name"]) } : {}),
+      ...("listFields" in r ? { listFields: listFields() } : {}),
+      ...("upgradeHint" in r ? { upgradeHint: pickOrNull(r.upgradeHint, ["nextTierName", "shortfallSatang"]) } : {}),
+    };
+  });
+}
+
+/** `members.list` · `members.search` · `members.brief` */
+export const namesAsAllowed: Filter = async (data, { actor }) => ({ items: await memberRows(actor, (data as Row).items), ...pick(data, ["total", "page", "take"]) });
+
+/** การ์ดย่อของสมาชิกคนเดียว (`members.setTags`) */
+export const briefAsAllowed: Filter = async (data, { actor }) => (await memberRows(actor, [data]))[0];
+
+/**
+ * `members.create`: ไม่คืน `partyId` (id ภายใน) · เจอคนซ้ำที่ผู้เรียกมองไม่เห็น (สาขาอื่น) = 409 ไม่มีการ์ด ไม่มี id
+ * (บริการคืนการ์ดของคนซ้ำโดยไม่ตรวจสาขา — ยังไม่ได้เขียนอะไรในทางนี้ ⇒ `nothingWritten`)
+ */
+export const createdAsAllowed: Filter = async (data, { actor }) => {
+  const d = data as Row;
+  const head = pick(d, ["created", "customerId", "memberCode"]);
+  if (d.created === true) return head;
+  const seen = await briefFor(memberCtxOf(actor), memberActorOf(actor), [String(d.customerId ?? "")]);
+  if (seen.length === 0) {
+    throw nothingWritten(new ApiError(409, "duplicate", "เบอร์/อีเมลนี้เป็นสมาชิกอยู่แล้ว ให้ผู้จัดการตรวจ", "A member with this phone or email already exists. Ask a manager to check."));
+  }
+  return { ...head, duplicate: (await memberRows(actor, seen))[0] };
 };
 
 /**
