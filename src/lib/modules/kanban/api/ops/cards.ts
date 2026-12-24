@@ -48,6 +48,7 @@ import { moveCard } from "../../moves";
 import { moveCardToBoard, type MoveToBoardFailCode } from "../../move-to-board";
 import { completeCard, issueArchiveUndoToken, issueMoveToBoardUndoToken, reopenCard, undoDetailed } from "../../my-tasks";
 import { describeRecurrence, setCardRecurrence } from "../../recurrence";
+import { assigneesWhoCannotOpen } from "../../watch";
 import { KANBAN_LIMITS } from "../../limits";
 import { descriptionFromInput } from "../../sanitize";
 import { createCard, getBoardFor } from "../../service";
@@ -129,7 +130,7 @@ export function cardViewerCan(actor: ApiActor, card: { role: BoardRole; archived
     update: content && callerMay(actor, cardsUpdate),
     move: active && callerMay(actor, cardsMove),
     // ที่บอร์ดนี้ — บอร์ดปลายทางที่เพิ่มการ์ดได้ดูจาก `viewerCan.createCard` ของ boards.list
-    moveToBoard: active && !card.isMirror && callerMay(actor, cardsMoveToBoard) && callerMay(actor, cardsCreate),
+    moveToBoard: active && !card.isMirror && [cardsMoveToBoard, cardsCreate, cardsArchive].every((op) => callerMay(actor, op)),
     complete: active && person && callerMay(actor, cardsComplete),
     archive: active && callerMay(actor, cardsArchive),
     restore: editor && card.archived && callerMay(actor, cardsRestore),
@@ -369,6 +370,17 @@ const cardsMove = defineKanbanOp({
   },
 });
 
+/**
+ * สิทธิ์ของการย้ายข้ามบอร์ดและการย้อนกลับ (ตรวจทุกผู้เรียก ไม่ใช่แค่คีย์)
+ * 🔴 ต้องมี `card.delete` (K3e C2): สำหรับทีมเดิม การ์ดหายไปเหมือนถูกเก็บ — ไม่งั้นคนที่เก็บการ์ดไม่ได้ย้ายงานทีมเข้าบอร์ดส่วนตัวของตัวเองได้
+ */
+const MOVE_TO_BOARD_ACTIONS = ["kanban.card.move", "kanban.card.create", "kanban.card.delete"];
+function assertMayMoveToBoard(actor: ApiActor): void {
+  const missing = MOVE_TO_BOARD_ACTIONS.filter((a) => !actor.can(a));
+  if (missing.length === 0) return;
+  throw nothingWritten(new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "Moving a card to another board needs the permissions to move, create and archive cards.", `ต้องการสิทธิ์ ${missing.join(", ")}`));
+}
+
 /** เครื่องมือของเลขา/MCP (K3d) — ชั้นความเสี่ยง 4: เปลี่ยนว่าใครเห็นการ์ด */
 export const CARD_MOVE_TO_BOARD_TOOL: ApiOpTool = { name: "kanban_move_card_to_board", hint: "Use this to move a task to a different board. For another column on the same board use kanban_move_card." };
 
@@ -379,7 +391,7 @@ const cardsMoveToBoard = defineKanbanOp({
   kind: "write",
   action: "kanban.card.move",
   summary:
-    "Move a card to another board of the same task board system. Needs the EDITOR role on both boards and the permission kanban.card.create as well. People, dates, checklists, comments, attachments and links go with the card; it gets a new card number (`from` holds the old place). Labels are matched by name: a missing label is created on the target board when the caller may manage labels (`createdLabels`), otherwise it comes off the card (`droppedLabels`). Custom field values follow when the target board has a field with the same name and type; the others are kept but not shown until the card goes back (`hiddenFields`). Members of the target board can see everything on the card afterwards, and people who cannot see that board lose it. 409 when either board or the card is archived, the target column is at its WIP limit, the card is a mirrored card, or the target board already holds a mirror of it. `undoToken` for POST /undo takes the whole move back (5 minutes, single use; null when the key has no owning user).",
+    "Move a card to another board of the same task board system. Needs the EDITOR role on both boards and the permissions kanban.card.create and kanban.card.delete as well (the card leaves its old board as if archived). People, dates, checklists, comments, attachments and links go with the card; it gets a new card number (`from` holds the old place). Labels are matched by name: a missing label is created on the target board when the caller may manage labels (`createdLabels`), otherwise it comes off the card (`droppedLabels`). Custom field values follow when the target board has a field with the same name and type; the others are kept but not shown until the card goes back (`hiddenFields`). Members of the target board can see everything on the card afterwards, and people who cannot see that board lose it: `unseenAssignees` lists the people responsible who stay on the card but cannot open it any more. `activeMirrors` counts mirrors on other boards, whose members keep seeing the card. 409 when either board or the card is archived, the target column is at its WIP limit, the card is a mirrored card, or the target board already holds a mirror of it. `undoToken` for POST /undo takes the move back (5 minutes, single use; null when the key has no owning user) as long as nobody moved or archived the card since; labels created on the target board stay there.",
   label: "ย้ายการ์ดไปบอร์ดอื่น",
   // tool: CARD_MOVE_TO_BOARD_TOOL,
   input: z
@@ -392,16 +404,14 @@ const cardsMoveToBoard = defineKanbanOp({
     .strict(),
   test: "NK3D-1.1",
   async handler({ actor, params, input }) {
-    if (!actor.can("kanban.card.create")) {
-      throw nothingWritten(new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "Moving a card to another board also needs the permission to create cards.", "ต้องการสิทธิ์ kanban.card.create"));
-    }
+    assertMayMoveToBoard(actor);
     const ctx = kanbanCtxOf(actor);
     const res = await moveCardToBoard(ctx, { cardId: params.id!, toBoardId: input.boardId, toColumnId: input.columnId ?? null, beforeCardId: input.beforeCardId ?? null, afterCardId: input.afterCardId ?? null, mayCreateLabels: actor.can(LABEL_ACTION) });
     if (!res.ok) throw nothingWritten(moveToBoardFailure(res.code, res.message)); // ยังไม่เขียนอะไร ⇒ แก้เหตุแล้วส่งรหัสกันซ้ำเดิมได้
     // ย้ายสำเร็จแล้ว ⇒ ออก token ไม่ได้ต้องไม่ทำให้ดูเหมือนล้ม (เหมือน cards.archive)
     const undoToken = ctx.actorUserId ? await issueMoveToBoardUndoToken(ctx, ctx.actorUserId, res.undo).catch(() => null) : null;
     const { id, boardId, columnId, cardNo, position, completedAt } = res.card;
-    return { ok: true, cardId: id, boardId, boardName: res.boardName, columnId, cardNo, position, placedAt: res.placedAt, completedAt: completedAt?.toISOString() ?? null, from: res.from, createdLabels: res.createdLabels, droppedLabels: res.droppedLabels, hiddenFields: res.hiddenFields, undoToken };
+    return { ok: true, cardId: id, boardId, boardName: res.boardName, columnId, cardNo, position, placedAt: res.placedAt, completedAt: completedAt?.toISOString() ?? null, from: res.from, createdLabels: res.createdLabels, droppedLabels: res.droppedLabels, hiddenFields: res.hiddenFields, unseenAssignees: await assigneesWhoCannotOpen(ctx, id).catch(() => null), activeMirrors: res.activeMirrors, undoToken };
   },
 });
 
@@ -458,7 +468,7 @@ const cardsRestore = defineKanbanOp({
   // tool: CARD_RESTORE_TOOL,
   test: "K1.15-S1.3",
   async handler({ actor, params }) {
-    const card = await restoreCard(kanbanCtxOf(actor), params.id!);
+    const card = await hideNotFound(CARD_NOT_FOUND_TH, () => restoreCard(kanbanCtxOf(actor), params.id!));
     return cardRow(card);
   },
 });
@@ -899,9 +909,6 @@ const cardsSetDue = defineKanbanOp({
 
 // ───────────────────────── K2a: เลิกทำ · หลายใบพร้อมกัน ─────────────────────────
 
-/** สิทธิ์ของคำสั่งที่กำลังถูกย้อน */
-const UNDO_SCOPES: Record<string, string[]> = { "card.archive": ["kanban.card.delete"], "card.complete": ["kanban.card.move"], "card.moveToBoard": ["kanban.card.move", "kanban.card.create"] };
-
 const undoOp = defineKanbanOp({
   id: "undo",
   method: "POST",
@@ -910,12 +917,12 @@ const undoOp = defineKanbanOp({
   // เท่าปุ่ม "เลิกทำ" บนเว็บ: ชั้น 1 แค่อ่านบอร์ดได้ — ด่านจริงคือเจ้าของ token + บทบาท EDITOR ใน moveCard/restoreCard
   action: "kanban.board.read",
   summary:
-    "Undo completing or archiving a card, or moving it to another board, with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. A key also needs the scope of the command being undone: kanban.card.move for complete, kanban.card.delete for archive, kanban.card.move and kanban.card.create for a move to another board.",
+    "Undo completing or archiving a card, or moving it to another board, with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. A key also needs the scope of the command being undone: kanban.card.move for complete, kanban.card.delete for archive, kanban.card.move, kanban.card.create and kanban.card.delete for a move to another board (people need these too).",
   label: "เลิกทำ",
   input: z.object({ token: z.string().min(1).max(100).describe("`undoToken` from POST /cards/{id}/complete, POST /cards/{id}/move-to-board or DELETE /cards/{id}.") }).strict(),
   test: "NK2A-13.S1",
   async handler({ actor, input }) {
-    const res = await undoDetailed(kanbanCtxOf(actor), input.token, (kind) => assertKeyScope(actor, ...(UNDO_SCOPES[kind] ?? ["kanban.card.move"])));
+    const res = await undoDetailed(kanbanCtxOf(actor), input.token, (kind) => (kind === "card.moveToBoard" ? assertMayMoveToBoard(actor) : assertKeyScope(actor, kind === "card.archive" ? "kanban.card.delete" : "kanban.card.move")));
     if (res.ok) return res;
     if (res.code === "MOVE_REJECTED") {
       throw new ApiError(409, "state_conflict", `เลิกทำไม่ได้ — ${res.message}`, "The card could not be moved back to its previous place. Move it with POST /cards/{id}/move or /move-to-board instead.");

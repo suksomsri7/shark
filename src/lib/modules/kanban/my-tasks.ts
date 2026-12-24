@@ -332,7 +332,7 @@ export async function undoDetailed(ctx: KanbanCtx, token: string, beforeClaim?: 
     } else if (row.kind === "card.moveToBoard") {
       // ผู้แก้ทั้งสองบอร์ดตรวจซ้ำในตัว · ป้ายที่เคยหลุดติดกลับด้วย id เดิม จึงไม่ต้องสร้างป้าย
       const u = row.payload as MoveToBoardUndo;
-      const moved = await moveCardToBoard(ctx, { cardId: u.cardId, toBoardId: u.boardId, toColumnId: u.columnId, beforeCardId: u.beforeCardId, mayCreateLabels: false, restore: u });
+      const moved = await moveCardToBoard(ctx, { cardId: u.cardId, toBoardId: u.boardId, toColumnId: u.columnId, beforeCardId: u.beforeCardId, mayCreateLabels: false, restore: u, expect: u.movedTo });
       if (!moved.ok) return { ok: false, code: "MOVE_REJECTED", message: moved.message };
     } else if (row.kind === "card.archive") {
       await restoreCard(ctx, payload.cardId);

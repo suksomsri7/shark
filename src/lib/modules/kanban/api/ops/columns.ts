@@ -24,6 +24,7 @@ import {
 import { createColumn, getBoardFor } from "../../service";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import type { ApiOpTool } from "@/lib/api/op";
+import { hideNotFound } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { columnRow } from "../serialize";
 
@@ -198,7 +199,7 @@ const columnsRestore = defineKanbanOp({
   test: "K1.15-S1.2",
   async handler({ actor, params }) {
     // `restoreColumn` ตรวจ ADMIN เอง (D16) · กดซ้ำไม่ error (idempotent)
-    const res = await restoreColumn(kanbanCtxOf(actor), params.id!);
+    const res = await hideNotFound("ไม่พบคอลัมน์นี้", () => restoreColumn(kanbanCtxOf(actor), params.id!));
     return { ok: true, columnId: params.id!, boardId: res.boardId };
   },
 });

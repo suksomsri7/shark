@@ -23,6 +23,7 @@ import type {
   KanbanTimelineFilter,
   KanbanTimelineItemDto,
 } from "./types";
+import { isStandardField } from "./activity-text";
 import { personName } from "./people";
 
 // ประโยคไทย/ไอคอนอยู่ไฟล์บริสุทธิ์แยก (client component import ไฟล์นี้ไม่ได้ — มี prisma ติดมา)
@@ -160,7 +161,8 @@ async function toDtos(ctx: KanbanCtx, rows: ActivityRow[], openBoardId: string):
   const titleOfCard = new Map(cards.filter((c) => !shut(c.boardId)).map((c) => [c.id, c.cardNo ? `#${c.cardNo} ${c.title}` : c.title]));
 
   return rows.map((row) => {
-    const data = shutIds.size > 0 ? withoutIds(asRecord(row.data), shutIds) : asRecord(row.data);
+    const data = shutIds.size > 0 ? withoutIds(asRecord(row.data), shutIds) : { ...asRecord(row.data) };
+    if (shut(row.boardId) && Array.isArray(data.fields)) data.fields = data.fields.filter(isStandardField); // ชื่อช่องข้อมูลเพิ่มเติมเป็นของบอร์ดนั้น
     const names: KanbanActivityNames = {};
     const userList = [...idsOf(data.userIds), ...(idOf(data.userId) ? [idOf(data.userId)!] : [])]
       .map((id) => nameOfUser.get(id))

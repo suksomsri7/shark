@@ -248,6 +248,11 @@ export async function listBoardUnits(tenantId: string): Promise<{ id: string; na
   return prisma.businessUnit.findMany({ where: { tenantId, status: "ACTIVE" }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true } });
 }
 
+/** สาขาที่จะผูกกับบอร์ดต้องเป็นของร้านนี้ (K3e) — ตรวจแค่ร้าน ไม่ตรวจสถานะ: บอร์ดของสาขาที่ปิดไปแล้วส่งค่าเดิมกลับมาได้ */
+export async function assertUnitOfShop(tenantId: string, unitId: string | null | undefined): Promise<void> {
+  if (unitId && (await prisma.businessUnit.count({ where: { id: unitId, tenantId } })) === 0) throw new Error("สาขาที่เลือกไม่ได้เป็นของร้านนี้ — เลือกจากรายการสาขา");
+}
+
 /** เปิดบอร์ดพร้อมบทบาทของผู้เปิด — มองไม่เห็น = `KanbanNotFoundError` (404 ไม่ใช่ 403) */
 export async function getBoardFor(
   ctx: KanbanCtx,

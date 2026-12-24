@@ -40,7 +40,7 @@ import { addItem as addChecklistItem, createChecklist } from "./checklists";
 import { prisma } from "./db";
 import { setCardLabels } from "./labels";
 import { KANBAN_LIMITS } from "./limits";
-import { assertBoardRole } from "./members";
+import { assertBoardRole, visibleCardTitles } from "./members";
 import { moveCard } from "./moves";
 import { cardLink, notifyKanbanUsers } from "./notify";
 import { createCard } from "./service";
@@ -667,7 +667,7 @@ export async function listRuns(
     orderBy: { createdAt: "desc" },
     take,
   });
-  return runDtos(runs);
+  return runDtos(ctx, runs);
 }
 
 /**
@@ -690,20 +690,19 @@ export async function listRunsPage(
   const runs = rows.slice(0, take);
   const last = runs[runs.length - 1];
   return {
-    items: await runDtos(runs),
+    items: await runDtos(ctx, runs),
     nextCursor: rows.length > take && last ? encodeCursor({ at: last.createdAt, id: last.id }) : null,
   };
 }
 
-async function runDtos(runs: AutomationRun[]): Promise<KanbanRuleRunDto[]> {
+async function runDtos(ctx: KanbanCtx, runs: AutomationRun[]): Promise<KanbanRuleRunDto[]> {
   const ruleIds = [...new Set(runs.map((r) => r.ruleId))];
   const cardIds = [...new Set(runs.map((r) => r.cardId).filter((v): v is string => !!v))];
-  const [rules, cards] = await Promise.all([
+  const [rules, cardTitle] = await Promise.all([
     ruleIds.length ? prisma.automationRule.findMany({ where: { id: { in: ruleIds } }, select: { id: true, name: true } }) : [],
-    cardIds.length ? prisma.kanbanCard.findMany({ where: { id: { in: cardIds } }, select: { id: true, title: true } }) : [],
+    visibleCardTitles(ctx, cardIds),
   ]);
   const ruleName = new Map(rules.map((r) => [r.id, r.name]));
-  const cardTitle = new Map(cards.map((c) => [c.id, c.title]));
   return runs.map((r) => ({
     id: r.id,
     ruleId: r.ruleId,

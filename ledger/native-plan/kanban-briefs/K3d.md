@@ -9,7 +9,7 @@
 ## op ใหม่ 2
 | op | เส้น | คืน | สิทธิ์ | ชั้น | เครื่องมือที่เตรียม |
 |---|---|---|---|---|---|
-| `cards.moveToBoard` | POST `/cards/{id}/move-to-board` `{boardId, columnId?, beforeCardId?, afterCardId?}` | `{ok, cardId, boardId, boardName, columnId, cardNo, position, placedAt, completedAt, from:{boardId,columnId,cardNo}, createdLabels[], droppedLabels[], hiddenFields[], undoToken}` | `kanban.card.move` + `kanban.card.create` + ผู้แก้ทั้งสองบอร์ด | 4 | `kanban_move_card_to_board` |
+| `cards.moveToBoard` | POST `/cards/{id}/move-to-board` `{boardId, columnId?, beforeCardId?, afterCardId?}` | `{ok, cardId, boardId, boardName, columnId, cardNo, position, placedAt, completedAt, from:{boardId,columnId,cardNo}, createdLabels[], droppedLabels[], hiddenFields[], unseenAssignees[], activeMirrors, undoToken}` | `kanban.card.move` + `kanban.card.create` + `kanban.card.delete` (K3e) + ผู้แก้ทั้งสองบอร์ด | 4 | `kanban_move_card_to_board` |
 | `units.list` | GET `/units` | `[{id, name}]` สาขาที่ใช้งานอยู่ | `kanban.board.create` | 1 | `kanban_list_units` |
 
 **แยก op ไม่ขยาย `cards.move`** — ผู้เรียกเดิม (เว็บ ลากวาง กฎอัตโนมัติ AI) ยังได้ `CROSS_BOARD` เหมือนเดิม และชั้นความเสี่ยงต่างกัน
@@ -25,8 +25,9 @@
 | เพดานงาน · คอลัมน์เสร็จ | เท่า `cards.move` (409 เมื่อเต็ม · เข้าคอลัมน์เสร็จ = เสร็จ) |
 | เหตุการณ์ | `kanban.card.moved` ของบอร์ดใหม่ ⇒ กฎของบอร์ดใหม่ทำงาน กฎของบอร์ดเดิมไม่ทำ |
 | บอร์ดในคลัง (ต้นหรือปลาย) | 409 ไม่เขียนอะไร ส่งรหัสเดิมซ้ำได้ |
-| ประวัติ | แถวบนการ์ด + แถว "ย้ายออกไปบอร์ดอื่น" ที่บอร์ดเดิม · ชื่อคอลัมน์/ป้ายของบอร์ดที่ผู้อ่านมองไม่เห็น และชื่อการ์ดที่ย้ายไปบอร์ดที่มองไม่เห็น ไม่ออก |
-| ย้อนกลับ | `undoToken` 5 นาทีผ่าน `undo` เดิม: บอร์ด คอลัมน์ ตำแหน่ง เลข ป้ายที่หลุด เวลาเสร็จเดิม |
+| ผู้รับผิดชอบที่มองไม่เห็นบอร์ดใหม่ (K3e) | คงอยู่บนการ์ด ไม่เพิ่มเข้าบอร์ด · บอกคนย้ายใน `unseenAssignees` · ไม่ส่งเตือนกำหนดส่งของการ์ดที่ย้ายมาให้คนที่เปิดไม่ได้ |
+| ประวัติ | แถวบนการ์ด + แถว "ย้ายการ์ด #เลข ไปบอร์ดอื่น" ที่บอร์ดเดิม (ไม่เก็บชื่อการ์ด — K3e S1) · ชื่อคอลัมน์/ป้ายของบอร์ดที่ผู้อ่านมองไม่เห็น และชื่อการ์ดที่ย้ายไปบอร์ดที่มองไม่เห็น ไม่ออก |
+| ย้อนกลับ | `undoToken` 5 นาทีผ่าน `undo` เดิม: บอร์ด คอลัมน์ ตำแหน่ง เลข ป้ายที่หลุด เวลาเสร็จเดิม · ใช้ได้เฉพาะเมื่อการ์ดยังอยู่คอลัมน์ที่ย้ายไป (K3e C3) · ป้ายที่สร้างให้ยังอยู่ที่บอร์ดปลายทาง |
 
 ## ช่องที่เพิ่ม (เพิ่มอย่างเดียว)
 | op | ช่อง |

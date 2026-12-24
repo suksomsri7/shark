@@ -72,7 +72,8 @@ try {
   await mkPerson("mgr", "MANAGER", {}); // ผู้จัดการ: สิทธิ์ครบ แต่เป็นแค่ผู้ดูของบอร์ดกลาง
   await mkPerson("vw", "STAFF", ALL); // สิทธิ์ครบ แต่เป็นแค่ผู้ดู (บอร์ดทั้งร้าน)
   await mkPerson("mvOnly", "STAFF", perms("kanban.board.read", "kanban.card.move")); // ผู้แก้ไข ย้ายได้ แต่เพิ่มการ์ดไม่ได้
-  await mkPerson("mvNoLabel", "STAFF", perms("kanban.board.read", "kanban.card.move", "kanban.card.create")); // ย้ายข้ามบอร์ดได้ แต่จัดการป้ายไม่ได้
+  await mkPerson("mvNoLabel", "STAFF", perms("kanban.board.read", "kanban.card.move", "kanban.card.create", "kanban.card.delete")); // ย้ายข้ามบอร์ดได้ แต่จัดการป้ายไม่ได้
+  await mkPerson("mvNoDel", "STAFF", perms("kanban.board.read", "kanban.card.move", "kanban.card.create", "kanban.board.create")); // ย้าย+เพิ่มได้ แต่เก็บการ์ดไม่ได้ (K3e C2)
   await mkPerson("busy", "STAFF", ALL);
   await mkPerson("busy2", "STAFF", ALL);
   await mkPerson("noname", "STAFF", ALL, { name: null });
@@ -96,7 +97,7 @@ try {
   const U = await mkBoard(T, SYS, "สาขา", "TENANT", unit.id);
   const S2 = await mkBoard(T, SYS2, "ระบบสอง", "TENANT");
   const Z = await mkBoard(TB, SYSB, "ร้านอื่น", "TENANT");
-  await P.kanbanBoardMember.createMany({ data: [["adm", "ADMIN"], ["ed", "EDITOR"], ["edR", "EDITOR"], ["edU", "EDITOR"], ["busy", "EDITOR"], ["mvOnly", "EDITOR"], ["mvNoLabel", "EDITOR"]].map(([n, role]) => ({ tenantId: T, boardId: M.id, userId: uid[n!], role })) });
+  await P.kanbanBoardMember.createMany({ data: [["adm", "ADMIN"], ["ed", "EDITOR"], ["edR", "EDITOR"], ["edU", "EDITOR"], ["busy", "EDITOR"], ["mvOnly", "EDITOR"], ["mvNoLabel", "EDITOR"], ["mvNoDel", "EDITOR"]].map(([n, role]) => ({ tenantId: T, boardId: M.id, userId: uid[n!], role })) });
   let no = 1; let pos = 0;
   const mkCard = async (b: Board, o: Any = {}, at: { tenantId: string; systemId: string } = { tenantId: T, systemId: SYS }) => {
     pos++; const { people = [], labels = [], ...data } = o;
@@ -156,7 +157,7 @@ try {
   const EVERYONE = ["owner", "adm", "ed", "edR", "edU", "mgr", "vw", "คีย์อ่าน", "คีย์แก้", "คีย์ผู้ดูแล"];
   /** บอร์ดปลายทาง: มีป้ายชื่อเดียวกัน "ด่วน" แต่ไม่มี "เฉพาะต้นทาง" */
   const D = await mkBoard(T, SYS, "ปลายทาง", "TENANT");
-  await P.kanbanBoardMember.createMany({ data: [["adm", "ADMIN"], ["ed", "EDITOR"], ["edR", "EDITOR"], ["edU", "EDITOR"], ["mvOnly", "EDITOR"], ["mvNoLabel", "EDITOR"]].map(([n, role]) => ({ tenantId: T, boardId: D.id, userId: uid[n!], role })) });
+  await P.kanbanBoardMember.createMany({ data: [["adm", "ADMIN"], ["ed", "EDITOR"], ["edR", "EDITOR"], ["edU", "EDITOR"], ["mvOnly", "EDITOR"], ["mvNoLabel", "EDITOR"], ["mvNoDel", "EDITOR"]].map(([n, role]) => ({ tenantId: T, boardId: D.id, userId: uid[n!], role })) });
   const only = (await P.kanbanLabel.create({ data: { tenantId: T, systemId: SYS, boardId: M.id, name: "เฉพาะต้นทาง", color: "PURPLE", sortOrder: 2 } })).id as string;
   const mv = (g: Go, cardId: string, body: Any, ik?: string) => g("POST", `/cards/${cardId}/move-to-board`, body, ik);
   const state = async (id: string) => { const c = await cardRow(id); return { b: c.boardId, c: c.columnId, n: c.cardNo, t: c.updatedAt.getTime() }; };
@@ -192,7 +193,7 @@ try {
     const V = await mkBoard(T, SYS, "ผู้แก้แค่ปลาย", "TENANT"); await join(V, "vw", "EDITOR"); // vw: ผู้ดูของ M · ผู้แก้ของ V
     const E = await mkBoard(T, SYS, "ผู้แก้แค่ต้น", "TENANT"); await join(E, "vw", "EDITOR"); // vw: ผู้แก้ของ E · ผู้ดูของ D
     const want: [string, string, string, number][] = [["owner", M.id, D.id, 200], ["adm", M.id, D.id, 200], ["ed", M.id, D.id, 200], ["คีย์แก้", M.id, D.id, 200], ["คีย์แก้", X.id, D.id, 200], ["mvNoLabel", M.id, D.id, 200],
-      ["edR", M.id, D.id, 403], ["edU", M.id, D.id, 403], ["mvOnly", M.id, D.id, 403], ["คีย์อ่าน", M.id, D.id, 403], ["mgr", M.id, D.id, 403], ["vw", M.id, V.id, 403], ["vw", E.id, D.id, 403], ["vw", E.id, V.id, 200], ["ed", M.id, X.id, 404], ["ed", X.id, D.id, 404], ["ed", M.id, S2.id, 404], ["ed", M.id, Z.id, 404], ["owner", M.id, Z.id, 404], ["คีย์แก้", M.id, S2.id, 404]];
+      ["edR", M.id, D.id, 403], ["edU", M.id, D.id, 403], ["mvOnly", M.id, D.id, 403], ["mvNoDel", M.id, D.id, 403], ["คีย์อ่าน", M.id, D.id, 403], ["mgr", M.id, D.id, 403], ["vw", M.id, V.id, 403], ["vw", E.id, D.id, 403], ["vw", E.id, V.id, 200], ["ed", M.id, X.id, 404], ["ed", X.id, D.id, 404], ["ed", M.id, S2.id, 404], ["ed", M.id, Z.id, 404], ["owner", M.id, Z.id, 404], ["คีย์แก้", M.id, S2.id, 404]];
     const at = new Map([M, D, X, V, E].map((b) => [b.id, b])); const bad: Any[] = [];
     for (const [n, from, to, st] of want) {
       const c = await mkCard(at.get(from)!); const s0 = await state(c); const seq0 = [await colOf({ id: from }), await colOf({ id: to })]; const r = await mv(go(n), c, { boardId: to }); const s1 = await state(c);
@@ -204,8 +205,8 @@ try {
     const [h2, n2] = [await mv(go("ed"), c, { boardId: D.id, columnId: X.todo }), await mv(go("ed"), c, { boardId: D.id, columnId: NONE })]; const a2 = await mv(go("ed"), c, { boardId: D.id, columnId: M.doing });
     chk("NK3D-2.3", "คอลัมน์ที่ไม่ได้อยู่ในบอร์ดปลายทาง (ของบอร์ดลับ · ของบอร์ดเดิม · ไม่มีจริง) = 404 ข้อความเดียวกัน", [h2, n2, a2].every((r) => r.status === 404 && r.msg === n2.msg) && (await cardRow(c)).boardId === M.id, [why(h2), why(n2), why(a2)]);
     const can: Any[] = [];
-    for (const n of [...EVERYONE, "mvOnly", "mvNoLabel"]) { const x = await mkCard(M); const v = (await go(n)("GET", `/cards/${x}/detail`)).data?.viewerCan?.moveToBoard; const g = (await go(n)("GET", `/cards/${x}`)).data?.viewerCan?.moveToBoard; const real = ok(await mv(go(n), x, { boardId: D.id })); if (v !== real || g !== real) can.push([n, v, g, real]); }
-    chk("NK3D-2.4", "viewerCan.moveToBoard (cards.detail / cards.get) ตรงกับผลจริงของผู้เรียก 12 แบบ", can.length === 0, can);
+    for (const n of [...EVERYONE, "mvOnly", "mvNoLabel", "mvNoDel"]) { const x = await mkCard(M); const v = (await go(n)("GET", `/cards/${x}/detail`)).data?.viewerCan?.moveToBoard; const g = (await go(n)("GET", `/cards/${x}`)).data?.viewerCan?.moveToBoard; const real = ok(await mv(go(n), x, { boardId: D.id })); if (v !== real || g !== real) can.push([n, v, g, real]); }
+    chk("NK3D-2.4", "viewerCan.moveToBoard (cards.detail / cards.get) ตรงกับผลจริงของผู้เรียก 13 แบบ", can.length === 0, can);
     const arch = await mkCard(M, { status: "ARCHIVED" }); const ra = await mv(go("ed"), arch, { boardId: D.id });
     chk("NK3D-2.5", "การ์ดในคลัง: ปุ่ม = เท็จ · ย้าย = 409", ra.status === 409 && (await app("ed", "GET", `/cards/${arch}/detail`)).data?.viewerCan?.moveToBoard === false, why(ra));
   });
@@ -258,8 +259,8 @@ try {
     chk("NK3D-4.4", "ผู้ติดตามที่เห็นบอร์ดใหม่ได้แจ้งเตือนพร้อมลิงก์ใหม่ · คนที่ไม่เห็นไม่ได้อะไร (ไม่มีชื่อบอร์ดลับหลุด)", ok(r3) && nb.length === 1 && nb[0].body.includes(`/b/${S.id}?card=${c3}`) && nv.length === 0 && vAny.length === 0, [nb, nv, vAny]);
     chk("NK3D-4.5", "คนที่มองไม่เห็นปลายทาง เปิดการ์ดที่ย้ายไปแล้วไม่ได้ (404)", (await app("vw", "GET", `/cards/${c3}/detail`)).status === 404);
     // ประวัติ: บอร์ดเดิม (เปิด) → บอร์ดลับ
-    await app("ed", "PATCH", `/cards/${c3}`, { title: `ชื่อใหม่${HIDDEN}` }); const ha = await app("vw", "GET", `/boards/${M.id}/activity?take=100`); const out = (ha.data?.items ?? []).find((x: Any) => x.data?.crossBoard === "out" && x.data?.title === `ติดตาม ${rand}`);
-    chk("NK3D-4.6", "ประวัติบอร์ดเดิม: มีแถว 'ย้ายออกไปบอร์ดอื่น' · ชื่อใหม่ของการ์ด/ชื่อ-รหัสบอร์ดลับไม่หลุดให้คนที่มองไม่เห็น", ok(ha) && !!out && /ย้ายการ์ด.*ไปบอร์ดอื่น/.test(describeActivity(out)) && !ha.text.includes(HIDDEN) && !ha.text.includes(S.id) && !ha.text.includes(S.todo), [out, out && describeActivity(out)]);
+    await app("ed", "PATCH", `/cards/${c3}`, { title: `ชื่อใหม่${HIDDEN}` }); const ha = await app("vw", "GET", `/boards/${M.id}/activity?take=100`); const no3 = r3.data?.from?.cardNo; const out = (ha.data?.items ?? []).find((x: Any) => x.data?.crossBoard === "out" && x.data?.cardNo === no3);
+    chk("NK3D-4.6", "ประวัติบอร์ดเดิม: มีแถว 'ย้ายออกไปบอร์ดอื่น' · ชื่อใหม่ของการ์ด/ชื่อ-รหัสบอร์ดลับไม่หลุดให้คนที่มองไม่เห็น", ok(ha) && !!out && describeActivity(out) === `ย้ายการ์ด #${no3} ไปบอร์ดอื่น` && !ha.text.includes(HIDDEN) && !ha.text.includes(S.id) && !ha.text.includes(S.todo), [out, out && describeActivity(out)]);
     // บอร์ดลับ → บอร์ดเปิด: ประวัติเก่าตามการ์ดมา แต่ชื่อคอลัมน์/ป้ายของบอร์ดลับไม่ออก
     await P.kanbanColumn.update({ where: { id: X.todo }, data: { name: `คอล${HIDDEN}` } }); const c4 = await mkCard(X); await app("owner", "POST", `/cards/${c4}/move`, { toColumnId: X.doing }); await app("owner", "POST", `/cards/${c4}/move`, { toColumnId: X.todo }); const lx = (await P.kanbanLabel.create({ data: { tenantId: T, systemId: SYS, boardId: X.id, name: `ป้าย${HIDDEN}`, color: "RED" } })).id; await app("owner", "PUT", `/cards/${c4}/labels`, { labelIds: [lx] }); await app("owner", "PUT", `/cards/${c4}/labels`, { labelIds: [] });
     const r4 = await mv(go("owner"), c4, { boardId: M.id }); const hv = await app("vw", "GET", `/cards/${c4}/activity?take=100`); const ho = await app("owner", "GET", `/cards/${c4}/activity?take=100`);
@@ -359,6 +360,52 @@ try {
     // N4
     const N = await mkBoard(T, SYS, "เสร็จล้วน", "TENANT"); await join(N, "ed", "EDITOR"); const dn = await mkCard(N, { columnId: N.done, completedAt: new Date() }); await P.kanbanColumn.updateMany({ where: { boardId: N.id, isDoneColumn: false }, data: { status: "ARCHIVED" } }); const k = `${TAG}-n4`; const r1 = await app("ed", "POST", `/cards/${dn}/reopen`, {}, k); await P.kanbanColumn.update({ where: { id: N.todo }, data: { status: "ACTIVE" } }); const r2 = await app("ed", "POST", `/cards/${dn}/reopen`, {}, k);
     chk("NK3D-9.7", "N4: เปิดงานใหม่ไม่ได้เพราะไม่มีคอลัมน์ (409) · เพิ่มคอลัมน์แล้วส่งรหัสเดิม = ได้", r1.status === 409 && ok(r2) && r2.data.columnId === N.todo, [why(r1), why(r2)]);
+  });
+
+  // ═══ 12 K3e: ผลผู้ตรวจความปลอดภัย (K3d-review.md) ═══
+  await section("12", "K3e: ลบข้อมูลส่วนบุคคล · ชื่อการ์ดลับ · ซ่อนงาน · ย้อนกลับ · คนที่เปิดไม่ได้", async () => {
+    const L = (await import("@/lib/modules/kanban/links" as string)) as Any; const { suggestRules } = (await import("@/lib/modules/kanban/automation-suggest" as string)) as Any; const rem = (await import("@/lib/modules/kanban/reminders" as string)) as Any;
+    // S1
+    const nm = `สมหญิง${rand}`; const p = await mkCard(M, { title: `โทรกลับ ${nm}` }); const contact = `${TAG}-contact`; await P.kanbanCardLink.create({ data: { tenantId: T, systemId: SYS, cardId: p, linkType: "CRM_CONTACT", linkId: contact } });
+    await app("ed", "PATCH", `/cards/${p}`, { title: `โทรกลับ ${nm} ด่วน` }); const m1 = await mv(go("ed"), p, { boardId: D.id }); const m2 = await mv(go("ed"), p, { boardId: M.id }); const m3 = await mv(go("ed"), p, { boardId: D.id });
+    await prisma.$transaction((tx: Any) => L.maskCardsLinkedInTx(tx, T, "CRM_CONTACT", [contact], (x: string) => x.split(nm).join("[ลบแล้ว]"))); const left = ((await P.kanbanActivity.findMany({ where: { tenantId: T } })) as Any[]).filter((x) => JSON.stringify(x.data).includes(nm)); const [am, ad] = [await app("vw", "GET", `/boards/${M.id}/activity?take=100`), await app("vw", "GET", `/boards/${D.id}/activity?take=100`)];
+    chk("NK3D-12.1", "S1: ย้ายหลายรอบ → ลบข้อมูลส่วนบุคคล → ชื่อไม่เหลือในประวัติสักแถวของร้าน และไม่ออกทางสองบอร์ด", [m1, m2, m3].every(ok) && (await cardRow(p)).title.includes("[ลบแล้ว]") && left.length === 0 && ok(am) && ok(ad) && !am.text.includes(nm) && !ad.text.includes(nm), left.map((x) => [x.boardId === M.id, x.cardId, x.data]));
+    // C1
+    const S = await mkBoard(T, SYS, `ชั้น ${HIDDEN}`, "PRIVATE"); await join(S, "ed", "EDITOR"); const rule = await P.automationRule.create({ data: { tenantId: T, systemId: SYS, boardId: M.id, name: "กฎ", event: "kanban.card.moved", actionType: "NOTIFY", enabled: false } });
+    const c = await mkCard(M); const stay = await mkCard(M, { title: `อยู่ ${rand}` }); await P.automationRun.createMany({ data: [c, stay].map((cardId) => ({ tenantId: T, ruleId: rule.id, status: "OK", boardId: M.id, cardId })) }); await mv(go("ed"), c, { boardId: S.id }); await app("ed", "PATCH", `/cards/${c}`, { title: `ชื่อ${HIDDEN}` });
+    const [ra, ro] = [await app("adm", "GET", `/boards/${M.id}/automation/runs`), await app("owner", "GET", `/boards/${M.id}/automation/runs`)]; const t = (r: Res, id: string) => r.data?.items?.find((x: Any) => x.cardId === id)?.cardTitle;
+    chk("NK3D-12.2", "C1: บันทึกการทำงานของกฎ ไม่มีชื่อการ์ดที่ย้ายไปบอร์ดที่มองไม่เห็น · ใบที่ยังอยู่และคนที่เห็นได้ชื่อปกติ", ok(ra) && t(ra, c) === null && t(ra, stay) === `อยู่ ${rand}` && !ra.text.includes(HIDDEN) && t(ro, c) === `ชื่อ${HIDDEN}`, [why(ra), ra.data?.items?.map((x: Any) => x.cardTitle)]);
+    const par = await mkCard(M, { title: `แม่ ${rand}` }); const ch = await mkCard(M, { recurrenceParentId: par, recurrenceKey: `${TAG}.1` }); const g0 = await app("vw", "GET", `/cards/${ch}`); await mv(go("ed"), par, { boardId: S.id }); await app("ed", "PATCH", `/cards/${par}`, { title: `แม่${HIDDEN}` }); const [g1, g2] = [await app("vw", "GET", `/cards/${ch}`), await app("owner", "GET", `/cards/${ch}`)];
+    chk("NK3D-12.3", "C1: ชื่อการ์ดแม่ของงานประจำ: เห็นบอร์ดของแม่ = ชื่อ · ไม่เห็น = ไม่มีค่า", g0.data?.recurrenceParentTitle === `แม่ ${rand}` && ok(g1) && g1.data.recurrenceParentTitle === null && !g1.text.includes(HIDDEN) && g2.data?.recurrenceParentTitle === `แม่${HIDDEN}`, [g0.data?.recurrenceParentTitle, g1.data?.recurrenceParentTitle]);
+    const G = await mkBoard(T, SYS, "ข้อเสนอ", "TENANT"); await join(G, "adm", "ADMIN"); await join(G, "ed", "EDITOR"); const many = await Promise.all(Array.from({ length: 12 }, () => mkCard(G))); await P.kanbanActivity.createMany({ data: many.map((cardId, i) => ({ tenantId: T, boardId: G.id, cardId, actorUserId: uid.ed, type: "CARD_MOVED", data: { fromColumnId: G.todo, toColumnId: G.doing }, createdAt: new Date(Date.now() - 3_600_000 + i * 1000) })) });
+    await P.kanbanCard.updateMany({ where: { id: { in: many } }, data: { boardId: S.id, columnId: S.todo, title: `ชื่อ${HIDDEN}`, cardNo: null } }); const sg = await suggestRules(web("adm"), { userId: uid.adm, role: "STAFF", unitAccess: [], permissions: who.adm!.permissions }, G.id, { polish: false }).catch((e: Any) => String(e)); const list = Array.isArray(sg) ? sg : (sg?.suggestions ?? sg?.items ?? []);
+    chk("NK3D-12.4", "C1: ตัวอย่างในข้อเสนอกฎ ไม่มีชื่อการ์ดที่ย้ายไปบอร์ดที่มองไม่เห็น", list.length > 0 && !JSON.stringify(sg).includes(HIDDEN), cut(sg));
+    // C2
+    const h = await mkCard(M); const nb = await app("mvNoDel", "POST", "/boards", { name: `ซ่อน ${rand}` }); const arch = await app("mvNoDel", "DELETE", `/cards/${h}`, { confirm: true, reason: "ทดสอบ K3e" }); const hide = await mv(go("mvNoDel"), h, { boardId: nb.data?.id }); const s0 = await cardRow(h);
+    chk("NK3D-12.5", "C2: คนที่เก็บการ์ดไม่ได้ ย้ายเข้าบอร์ดส่วนตัวของตัวเองไม่ได้ (403) การ์ดอยู่ที่เดิม · ปุ่ม = เท็จ", arch.status === 403 && ok(nb) && hide.status === 403 && s0.boardId === M.id && (await app("mvNoDel", "GET", `/cards/${h}/detail`)).data?.viewerCan?.moveToBoard === false, [why(arch), why(hide)]);
+    const cu = await mkCard(M); const ru = await mv(go("mvNoLabel"), cu, { boardId: D.id }); await P.membership.updateMany({ where: { userId: uid.mvNoLabel }, data: { permissions: perms("kanban.board.read", "kanban.card.move", "kanban.card.create") } }); const uu = await app("mvNoLabel", "POST", "/undo", { token: ru.data?.undoToken }); await P.membership.updateMany({ where: { userId: uid.mvNoLabel }, data: { permissions: who.mvNoLabel!.permissions } }); const uu2 = await app("mvNoLabel", "POST", "/undo", { token: ru.data?.undoToken });
+    chk("NK3D-12.6", "C2/m4: ถูกถอนสิทธิ์ระหว่าง 5 นาที = ย้อนไม่ได้ (403) token ยังไม่ถูกใช้ · ได้สิทธิ์คืนแล้วย้อนได้", ok(ru) && uu.status === 403 && ok(uu2) && (await cardRow(cu)).boardId === M.id, [why(ru), why(uu), why(uu2)]);
+    // C3
+    const z = await mkCard(M); const z1 = await mv(go("ed"), z, { boardId: D.id }); const z2 = await mv(go("ed"), z, { boardId: S.id }); await app("ed", "POST", `/cards/${z}/comments`, { body: `ความ${HIDDEN}` }); const zu = await app("ed", "POST", "/undo", { token: z1.data?.undoToken });
+    chk("NK3D-12.7", "C3: ถูกย้ายต่อไปบอร์ดที่สามแล้ว token แรกใช้ไม่ได้ (409) การ์ดอยู่ที่เดิม ไม่มีเนื้อหาลับกลับมาบอร์ดเดิม", ok(z1) && ok(z2) && zu.status === 409 && (await cardRow(z)).boardId === S.id && (await app("vw", "GET", `/cards/${z}/detail`)).status === 404, why(zu));
+    const y = await mkCard(M); const y1 = await mv(go("ed"), y, { boardId: D.id }); await app("ed", "POST", `/cards/${y}/move`, { toColumnId: D.doing }); const yu = await app("ed", "POST", "/undo", { token: y1.data?.undoToken }); const x = await mkCard(M); const x1 = await mv(go("ed"), x, { boardId: D.id }); await P.kanbanCard.update({ where: { id: x }, data: { status: "ARCHIVED" } }); const xu = await app("ed", "POST", "/undo", { token: x1.data?.undoToken });
+    chk("NK3D-12.8", "C3: คนย้ายคอลัมน์ต่อ หรือเก็บเข้าคลังแล้ว = ย้อนไม่ได้ (409) ไม่มีอะไรเปลี่ยน", yu.status === 409 && (await cardRow(y)).columnId === D.doing && xu.status === 409 && (await cardRow(x)).boardId === D.id, [why(yu), why(xu)]);
+    // ผู้รับผิดชอบที่มองไม่เห็นบอร์ดใหม่ + ใบสะท้อน
+    const day = 86_400_000; await join(S, "busy", "VIEWER"); const a = await mkCard(M, { people: [uid.busy, uid.vw, uid.noname], title: `มอบ ${rand}`, dueAt: new Date(Date.now() - 2 * day) }); await mirrorOf(a, U); const am1 = await mv(go("ed"), a, { boardId: S.id });
+    chk("NK3D-12.9", "ผลตอบบอกผู้รับผิดชอบที่มองไม่เห็นบอร์ดใหม่ (ไม่ถอดออก ไม่มีอีเมล) และจำนวนใบสะท้อนที่ยังใช้งาน", ok(am1) && same(am1.data.unseenAssignees?.map((q: Any) => q.userId).sort(), [uid.vw, uid.noname].sort()) && am1.data.unseenAssignees.find((q: Any) => q.userId === uid.vw)?.name === `คน vw ${rand}` && !am1.text.includes("qc.invalid") && same(await people(a), [uid.busy, uid.vw, uid.noname]) && am1.data.activeMirrors === 1, am1.data);
+    const e0 = await mv(go("ed"), await mkCard(M, { people: [uid.vw] }), { boardId: D.id }); chk("NK3D-12.10", "ทุกคนเห็นบอร์ดใหม่ ไม่มีใบสะท้อน = ว่าง / 0", ok(e0) && same(e0.data.unseenAssignees, []) && e0.data.activeMirrors === 0, e0.data);
+    // เตือนกำหนดส่ง — เรียกตัวกวาดเฉพาะการ์ดของชุดนี้ (ตัวจริงกวาดทุกร้านในฐานร่วม)
+    const near = await mkCard(M, { people: [uid.busy, uid.vw], title: `ใกล้ ${rand}`, dueAt: new Date(Date.now() + 3_600_000), reminderMinutesBefore: 120 }); await mv(go("ed"), near, { boardId: S.id }); const plain = await mkCard(S, { people: [uid.vw], title: `ไม่เคยย้าย ${rand}`, dueAt: new Date(Date.now() - 2 * day) });
+    const opt = { cardIds: [a, near, plain] }; if ([rem.sweepOverdue, rem.sweepDueSoonReminders].every((q: Any) => String(q).includes("cardIds"))) { /* 🔴 โค้ดที่ไม่รู้จัก cardIds จะกวาดทุกร้านในฐานร่วม — ห้ามเรียก */ await rem.sweepOverdue(new Date(), opt); await rem.sweepDueSoonReminders(new Date(), opt); }
+    const got = async (n: string, id: string) => ((await notes(n, id)) as Any[]).filter((q) => q.title === "เลยกำหนดส่งแล้ว" || q.title === "ใกล้ถึงกำหนดส่ง").length;
+    chk("NK3D-12.11", "เตือนกำหนดส่งของการ์ดที่ย้ายมา: คนที่เปิดได้ได้ คนที่เปิดไม่ได้ไม่ได้ลิงก์ตาย · การ์ดที่ไม่เคยย้าย (มอบในบอร์ดลับตรง ๆ) เหมือนเดิม", same([await got("busy", a), await got("vw", a), await got("busy", near), await got("vw", near), await got("vw", plain)], [1, 0, 1, 0, 1]), [await got("busy", a), await got("vw", a), await got("busy", near), await got("vw", near), await got("vw", plain)]);
+    // m5 m6 + สาขา
+    const fld = (await P.kanbanCustomField.create({ data: { tenantId: T, boardId: S.id, name: `ช่อง${HIDDEN}`, type: "TEXT", options: {} } })).id; const f = await mkCard(S); await app("ed", "PUT", `/cards/${f}/fields/${fld}`, { value: "1" }); await app("ed", "PATCH", `/cards/${f}`, { title: `ชื่อปกติ ${rand}` }); await mv(go("ed"), f, { boardId: M.id }); const fa = await app("vw", "GET", `/cards/${f}/activity?take=50`);
+    chk("NK3D-12.12", "m5: ประวัติไม่บอกชื่อช่องข้อมูลของบอร์ดที่มองไม่เห็น · ชื่อช่องมาตรฐานยังอยู่", ok(fa) && !fa.text.includes(HIDDEN) && fa.data.items.some((q: Any) => q.data?.fields?.includes("title")), fa.data?.items?.map((q: Any) => q.data?.fields));
+    const hc = await mkCard(X, { status: "ARCHIVED" }); const two = async (path: (i: string) => string, id: string) => { const [q, w] = [await app("adm", "POST", path(id)), await app("adm", "POST", path(NONE))]; return q.status === 404 && w.status === 404 && q.msg === w.msg ? null : [why(q), why(w)]; };
+    const df = [await two((i) => `/cards/${i}/restore`, hc), await two((i) => `/columns/${i}/restore`, X.todo)].filter(Boolean); chk("NK3D-12.13", "m6: กู้การ์ด/คอลัมน์ของบอร์ดลับ กับ ไม่มีจริง = คำตอบเดียวกัน", df.length === 0, df);
+    const ou = await P.businessUnit.create({ data: { tenantId: TB, name: `สาขานอก ${rand}`, type: "SHOP", slug: `${TAG}-u9` } }); const n0 = await P.kanbanBoard.count({ where: { tenantId: T } }); const b1 = await app("owner", "POST", "/boards", { name: "x", unitId: ou.id }); const b2 = await rest(kAdmin, "PATCH", `/boards/${G.id}`, { name: "ไม่ควรเปลี่ยน", unitId: NONE }); const b3 = await rest(kAdmin, "PATCH", `/boards/${G.id}`, { unitId: null });
+    chk("NK3D-12.14", "สาขาของร้านอื่น/ไม่มีจริง = 422 ไม่สร้างไม่แก้ · null ยังได้", b1.status === 422 && b2.status === 422 && ok(b3) && (await P.kanbanBoard.count({ where: { tenantId: T } })) === n0 && (await P.kanbanBoard.findUnique({ where: { id: G.id } })).name === `ข้อเสนอ ${rand}`, [why(b1), why(b2), why(b3)], "MAJOR");
   });
 
   // ═══ 11 (เพิ่มจากผู้ตรวจจอแอป) กู้พร้อมกัน · คอลัมน์เสร็จของบอร์ดเปล่า ═══

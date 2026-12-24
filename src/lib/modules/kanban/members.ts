@@ -105,6 +105,17 @@ export async function boardRolesOf(ctx: KanbanCtx, boardIds: readonly string[]):
 }
 
 /**
+ * ชื่อการ์ดจากรหัส เฉพาะใบที่อยู่บนบอร์ดที่ผู้เรียกมองเห็น**ตอนนี้** (K3e C1) — การ์ดย้ายข้ามบอร์ดได้ ⇒ รหัสที่จดไว้ที่บอร์ดหนึ่ง
+ * อาจเป็นการ์ดของบอร์ดลับไปแล้ว · ทุกที่ที่แปลงรหัสการ์ดเป็นชื่อให้คนอ่านต้องผ่านที่นี่ (หรือ `activity.toDtos`)
+ */
+export async function visibleCardTitles(ctx: KanbanCtx, cardIds: readonly string[]): Promise<Map<string, string>> {
+  if (cardIds.length === 0) return new Map();
+  const cards = await prisma.kanbanCard.findMany({ where: { id: { in: [...new Set(cardIds)] }, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, title: true, boardId: true } });
+  const seen = await boardRolesOf(ctx, cards.map((c) => c.boardId));
+  return new Map(cards.filter((c) => seen.has(c.boardId)).map((c) => [c.id, c.title]));
+}
+
+/**
  * ด่านของทุก mutation: คืนบอร์ด + บทบาท เมื่อผ่าน
  * มองไม่เห็น → 404 · เห็นแต่ยศไม่ถึง → 403 (§6.3)
  */

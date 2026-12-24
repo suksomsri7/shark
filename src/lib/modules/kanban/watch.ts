@@ -15,6 +15,7 @@
 import { boardRole, KanbanNotFoundError, toActor, visibleBoardsWhere } from "./access";
 import { prisma } from "./db";
 import { assertBoardRole, loadActor } from "./members";
+import { personName } from "./people";
 import type { KanbanActor, KanbanCtx, MyWatchingCardDto } from "./types";
 
 export type KanbanWatchTargetType = "CARD" | "COLUMN" | "BOARD";
@@ -186,6 +187,38 @@ export async function notifiableWatchersForCard(ctx: KanbanCtx, cardId: string):
   ]);
   if (!board) return [];
   return visibleAmong(ctx.tenantId, board, members, [...all]);
+}
+
+/** ใครในรายชื่อเปิดการ์ดใบนี้ได้ตอนนี้ (มองเห็นบอร์ดที่การ์ดอยู่) */
+async function whoCanOpen(tenantId: string, cardId: string, userIds: string[]): Promise<Set<string>> {
+  const card = await prisma.kanbanCard.findFirst({
+    where: { id: cardId, tenantId },
+    select: { board: { select: { unitId: true, visibility: true, members: { select: { userId: true, role: true } } } } },
+  });
+  return new Set(card ? await visibleAmong(tenantId, card.board, card.board.members, userIds) : []);
+}
+
+/** ผู้รับผิดชอบที่มองไม่เห็นบอร์ดของการ์ดนี้ (K3e) — บอกคนที่ย้ายการ์ด · ไม่ถอดใครออก ไม่เพิ่มใครเข้าบอร์ด */
+export async function assigneesWhoCannotOpen(ctx: KanbanCtx, cardId: string): Promise<{ userId: string; name: string }[]> {
+  const card = await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { assigneeUserId: true, assignees: { select: { userId: true }, orderBy: { assignedAt: "asc" } } } });
+  const ids = [...new Set([...(card?.assigneeUserId ? [card.assigneeUserId] : []), ...(card?.assignees ?? []).map((a) => a.userId)])];
+  if (ids.length === 0) return [];
+  const open = await whoCanOpen(ctx.tenantId, cardId, ids);
+  const out = ids.filter((id) => !open.has(id));
+  const users = out.length ? await prisma.user.findMany({ where: { id: { in: out } }, select: { id: true, name: true } }) : [];
+  return out.map((id) => ({ userId: id, name: personName(id, users.find((u) => u.id === id)?.name ?? null) }));
+}
+
+/**
+ * ผู้รับใบเตือนกำหนดส่ง (K3e) — การ์ดที่ย้ายมาจากบอร์ดอื่น: ตัดคนที่เปิดไม่ได้ (ไม่งั้นได้ลิงก์ 404 ทุกวันจากบอร์ดที่เขาไม่รู้จัก)
+ * การ์ดที่ไม่เคยย้าย: คงเดิมทุกคน — มอบหมายในบอร์ดลับโดยตรงเป็นการเรียกเขาเอง (ดูหัวไฟล์)
+ */
+export async function reminderTargets(tenantId: string, cardId: string, userIds: string[]): Promise<string[]> {
+  if (userIds.length === 0) return userIds;
+  const moved = await prisma.kanbanActivity.count({ where: { tenantId, cardId, type: "CARD_MOVED", data: { path: ["crossBoard"], equals: "in" } } });
+  if (moved === 0) return userIds;
+  const open = await whoCanOpen(tenantId, cardId, userIds);
+  return userIds.filter((u) => open.has(u));
 }
 
 /**

@@ -27,6 +27,7 @@ import {
 } from "../../members";
 import {
   archiveBoard,
+  assertUnitOfShop,
   createBoard,
   getBoardFor,
   listBoardUnits,
@@ -239,6 +240,7 @@ const boardsCreate = defineKanbanOp({
   test: "K1.15-S1.3",
   async handler({ actor, input }) {
     const ctx = kanbanCtxOf(actor);
+    await assertUnitOfShop(ctx.tenantId, input.unitId);
     if (input.template) {
       const board = await createBoardFromTemplate(ctx, kanbanActorOf(actor), input.template, {
         name: input.name,
@@ -303,6 +305,7 @@ const boardsUpdate = defineKanbanOp({
     const boardId = params.id!;
     // ตั้งค่าบอร์ด = ADMIN ของบอร์ดใบนั้น (เหมือน `renameBoardAction`) · มองไม่เห็น = 404
     await assertBoardRole(ctx, boardId, "ADMIN");
+    await assertUnitOfShop(ctx.tenantId, input.unitId);
     if (input.name !== undefined) await renameBoard(ctx.tenantId, ctx.systemId, boardId, input.name, ctx.actorUserId ?? null);
     await updateBoardFields(ctx, boardId, {
       ...(input.description !== undefined ? { description: input.description } : {}),

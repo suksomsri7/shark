@@ -174,7 +174,7 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "cards.reopen": { web: "lib/modules/kanban/actions.ts:443 moveCardAction" },
     "inbox.reopen": { web: "lib/modules/kanban/actions.ts:2057 dismissInboxAction" },
     // ── K3d ── เว็บไม่มีปุ่มย้ายข้ามบอร์ด (`moveCard` ปฏิเสธ) — เปิดเพราะแบบจอแอปที่อนุมัติแล้วมีแถวนี้ · สิทธิ์ = ปุ่มย้ายการ์ด (แถวนี้)
-    //   + สิทธิ์เพิ่มการ์ดและผู้แก้ไขทั้งสองบอร์ด (ตรวจใน op เอง เท่าปุ่มสะท้อน `mirrorCardAction`)
+    //   + สิทธิ์เพิ่มการ์ด + เก็บการ์ด และผู้แก้ไขทั้งสองบอร์ด (ตรวจใน op เอง)
     "cards.moveToBoard": { web: "lib/modules/kanban/actions.ts:443 moveCardAction" },
     "units.list": { web: "lib/modules/kanban/actions.ts:1184 createBoardFromTemplateAction" }, // ช่อง "สาขา" ของกล่องสร้างบอร์ด
     "undo": { web: "lib/modules/kanban/actions.ts:1308 undoAction" },

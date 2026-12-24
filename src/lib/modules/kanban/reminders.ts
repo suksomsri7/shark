@@ -14,6 +14,7 @@ import { emitOutbox } from "@/lib/core/outbox";
 import { scheduleDrain } from "@/lib/outbox-consumers";
 import { prisma } from "./db";
 import { cardLink, notifyKanbanUsers } from "./notify";
+import { reminderTargets } from "./watch";
 
 const BKK_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
@@ -26,6 +27,9 @@ const BATCH = 500;
  * ต่อกันใน where ของ Prisma ไม่ได้ และไม่อยากเพิ่ม raw SQL ในโมดูล (F5 ratchet)
  */
 const DUE_SOON_SCAN_MINUTES = 2880;
+
+/** `cardIds` = จำกัดเฉพาะการ์ดเหล่านี้ (ข้อสอบบนฐานร่วม — cron ไม่ส่ง) */
+type SweepOpts = { cardIds?: string[] };
 
 /** วันไทย (yyyy-mm-dd) ของเวลา ms */
 function bkkDateStr(ms: number): string {
@@ -52,10 +56,11 @@ async function assigneesOf(cardId: string, assigneeUserId: string | null): Promi
  * เตือน "ใกล้ถึงกำหนดส่ง" ตามที่ตั้งไว้ต่อการ์ด (`reminderMinutesBefore`)
  * เกาะ `/api/cron/hourly` แบบ best-effort · คืนจำนวนการ์ดที่เพิ่งเตือนในรอบนี้
  */
-export async function sweepDueSoonReminders(now: Date = new Date()): Promise<number> {
+export async function sweepDueSoonReminders(now: Date = new Date(), opts: SweepOpts = {}): Promise<number> {
   const nowMs = now.getTime();
   const cards = await prisma.kanbanCard.findMany({
     where: {
+      ...(opts.cardIds ? { id: { in: opts.cardIds } } : {}),
       status: "ACTIVE",
       completedAt: null,
       reminderMinutesBefore: { not: null },
@@ -117,7 +122,7 @@ export async function sweepDueSoonReminders(now: Date = new Date()): Promise<num
       await notifyKanbanUsers({
         tenantId: card.tenantId,
         systemId: card.systemId,
-        recipientUserIds: targets,
+        recipientUserIds: await reminderTargets(card.tenantId, card.id, targets),
         title: "ใกล้ถึงกำหนดส่ง",
         body: `"${card.title}" ใกล้ถึงกำหนดส่งแล้ว · ${link}`,
         data: { cardId: card.id, boardId: card.boardId, systemId: card.systemId },
@@ -142,11 +147,12 @@ export async function sweepDueSoonReminders(now: Date = new Date()): Promise<num
  *    ทุกเช้าจนเลิกอ่าน — เจ้าของเห็นภาพรวมผ่าน "อีเมลสรุป" (digest.ts) ที่รวมเป็นฉบับเดียวแทน
  * 🔴 ไม่ push (§7.4): เลยกำหนดคือสถานะที่อยู่ต่อเนื่อง ไม่ใช่เหตุการณ์ที่ต้องปลุกคนตอนตี 3
  */
-export async function sweepOverdue(now: Date = new Date()): Promise<number> {
+export async function sweepOverdue(now: Date = new Date(), opts: SweepOpts = {}): Promise<number> {
   const todayStartMs = bkkDayStartMs(now.getTime());
   const todayKey = bkkDateStr(now.getTime());
   const cards = await prisma.kanbanCard.findMany({
     where: {
+      ...(opts.cardIds ? { id: { in: opts.cardIds } } : {}),
       status: "ACTIVE",
       completedAt: null,
       dueAt: { not: null, lt: new Date(todayStartMs) },
@@ -203,7 +209,7 @@ export async function sweepOverdue(now: Date = new Date()): Promise<number> {
     await notifyKanbanUsers({
       tenantId: card.tenantId,
       systemId: card.systemId,
-      recipientUserIds: targets,
+      recipientUserIds: await reminderTargets(card.tenantId, card.id, targets),
       title: "เลยกำหนดส่งแล้ว",
       body: `"${card.title}" เลยกำหนดส่งมา ${overdueDays} วัน · ${link}`,
       data: { cardId: card.id, boardId: card.boardId, systemId: card.systemId },

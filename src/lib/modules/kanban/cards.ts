@@ -21,7 +21,7 @@ import { replaceOpenTagCi, stripTags, trimBlanksBeforeNewlines } from "@/lib/cor
 // K3.1 — "เชื่อมข้อมูล SHARK" ของหลังการ์ด · อ่านจาก `link-resolvers.ts` โดยตรง (ไม่ผ่าน `links.ts`
 // ที่เป็นฝั่งเขียนและ import `service.ts` → `cards.ts` อยู่แล้ว = import วนกลับ)
 import { listCardLinks } from "./link-resolvers";
-import { assertBoardOpen, assertBoardRole, assertCardRole, loadActor } from "./members";
+import { assertBoardOpen, assertBoardRole, assertCardRole, loadActor, visibleCardTitles } from "./members";
 import { listComments } from "./comments";
 // K3.7 — ประตูเดียวของ "แก้ที่ไหนก็เห็นเหมือนกัน" (mirror.ts ไม่ import ไฟล์นี้กลับ — ไม่มี import วงกลม)
 import { MIRROR_SOURCE_ARCHIVED_TH, resolveMirror } from "./mirror";
@@ -308,14 +308,14 @@ export async function getCardDetail(ctx: KanbanCtx, cardId: string): Promise<Car
   // K3.1 — ผู้ดูของบล็อก "เชื่อมข้อมูล SHARK" คือคนที่กำลังเปิดการ์ดนี้ (ctx.actorUserId / คีย์ API)
   //         สิทธิ์รายชิ้นถูกคิดใหม่ทุกครั้งใน `listCardLinks` ⇒ ไม่มีการจำผลข้ามผู้ใช้
   const viewer = await loadActor(ctx);
-  const [checklists, comments, attachments, customFields, parentCard, cardButtons, watchState, links] = await Promise.all([
+  const [checklists, comments, attachments, customFields, parentTitles, cardButtons, watchState, links] = await Promise.all([
     getCardChecklists(ctx, cardId),
     listComments(ctx, cardId),
     listAttachments(ctx, cardId),
     getCardFieldValues(ctx, undefined, cardId),
     // K2.7: ลูกของงานประจำ — ดึงชื่อการ์ดแม่ให้ "เกิดจากงานประจำ: {ชื่อแม่}" เรนเดอร์ได้โดยไม่ต้องยิงซ้ำ
     card.recurrenceParentId
-      ? prisma.kanbanCard.findFirst({ where: { id: card.recurrenceParentId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { title: true } })
+      ? visibleCardTitles(ctx, [card.recurrenceParentId]) // แม่ย้ายไปบอร์ดที่ผู้ดูมองไม่เห็นได้ (K3e C1)
       : Promise.resolve(null),
     // K2.9 — ปุ่มอัตโนมัติของบอร์ด (kind CARD_BUTTON) · อ่าน prisma ตรงที่นี่ ไม่ import `automation.ts`
     // (ไฟล์นั้น import `cards.ts` อยู่แล้ว — เรียกกลับจะเป็น import วงกลม)
@@ -348,7 +348,7 @@ export async function getCardDetail(ctx: KanbanCtx, cardId: string): Promise<Car
     recurrenceRule: card.recurrenceRule,
     recurrenceLabel: card.recurrenceRule ? describeRecurrence(card.recurrenceRule) : null,
     recurrenceParentId: card.recurrenceParentId,
-    recurrenceParentTitle: parentCard?.title ?? null,
+    recurrenceParentTitle: (card.recurrenceParentId && parentTitles?.get(card.recurrenceParentId)) || null,
     cardButtons,
     watching: watchState.watching,
     watcherCount: watchState.count,

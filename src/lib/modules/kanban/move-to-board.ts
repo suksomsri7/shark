@@ -38,10 +38,12 @@ export type MoveToBoardInput = {
   /** ผู้สั่งสร้างป้ายในบอร์ดปลายทางได้ไหม (`kanban.label.manage`) — ไม่ได้ = ป้ายที่ไม่มีชื่อนั้นถูกเอาออก */
   mayCreateLabels: boolean;
   restore?: MoveToBoardRestore;
+  /** การ์ดต้องยังอยู่ตรงนี้ (ย้อนกลับ) — ย้ายต่อไปที่อื่นแล้ว = `CHANGED` ไม่ดึงเนื้อหาของบอร์ดที่สามกลับมา (K3e C3) */
+  expect?: { boardId: string; columnId: string };
 };
 
 /** `payload` ของ `KanbanUndoToken` ชนิด `card.moveToBoard` */
-export type MoveToBoardUndo = { cardId: string; boardId: string; columnId: string; beforeCardId: string | null } & MoveToBoardRestore;
+export type MoveToBoardUndo = { cardId: string; boardId: string; columnId: string; beforeCardId: string | null; movedTo: { boardId: string; columnId: string } } & MoveToBoardRestore;
 
 export type MoveToBoardResult =
   | {
@@ -54,10 +56,13 @@ export type MoveToBoardResult =
       createdLabels: { id: string; name: string }[];
       droppedLabels: string[];
       hiddenFields: string[];
+      /** ใบสะท้อนที่ยังใช้งานบนบอร์ดอื่น — คนของบอร์ดเหล่านั้นยังเห็นเนื้อหาต่อ */
+      activeMirrors: number;
       undo: MoveToBoardUndo;
     }
   | { ok: false; code: MoveToBoardFailCode; message: string };
 
+const CHANGED_TH = "มีคนย้ายการ์ดนี้ไปก่อนแล้ว — โหลดใหม่แล้วลองอีกครั้ง";
 const CARD_NOT_FOUND_TH = "ไม่พบการ์ดนี้";
 const fail = (code: MoveToBoardFailCode, message: string): MoveToBoardResult => ({ ok: false, code, message });
 
@@ -94,6 +99,7 @@ export async function moveCardToBoard(ctx: KanbanCtx, input: MoveToBoardInput): 
   });
   const { board: toBoard } = await assertBoardRole(ctx, input.toBoardId, "EDITOR");
   const fromBoardId = card.boardId;
+  if (input.expect && input.expect.boardId !== fromBoardId) return fail("CHANGED", CHANGED_TH);
   if (toBoard.id === fromBoardId) return fail("SAME_BOARD", "การ์ดนี้อยู่ในบอร์ดนี้อยู่แล้ว");
   if (card.mirrorOfId) return fail("MIRROR", "การ์ดสะท้อนย้ายไปบอร์ดอื่นไม่ได้ — ย้ายที่การ์ดต้นฉบับ หรือสะท้อนไปบอร์ดนั้นแทน");
   if (card.status !== "ACTIVE") return fail("CARD_ARCHIVED", "การ์ดนี้ถูกเก็บเข้าคลังไปแล้ว");
@@ -117,7 +123,7 @@ export async function moveCardToBoard(ctx: KanbanCtx, input: MoveToBoardInput): 
       await tx.kanbanCard.findFirst({ where: { id: card.id, ...scope } }),
       await tx.kanbanColumn.findFirst({ where: { ...columnWhere, id: wanted.id }, select: { id: true, name: true, isDoneColumn: true, wipLimit: true } }),
     ];
-    if (!fresh || fresh.boardId !== fromBoardId) return fail("CHANGED", "มีคนย้ายการ์ดนี้ไปก่อนแล้ว — โหลดใหม่แล้วลองอีกครั้ง");
+    if (!fresh || fresh.boardId !== fromBoardId || (input.expect && input.expect.columnId !== fresh.columnId)) return fail("CHANGED", CHANGED_TH);
     if (fresh.status !== "ACTIVE") return fail("CARD_ARCHIVED", "การ์ดนี้ถูกเก็บเข้าคลังไปแล้ว");
     if (!col) return fail("NOT_FOUND", "ไม่พบคอลัมน์ปลายทางในบอร์ดนี้");
     if ((await tx.kanbanCard.count({ where: { ...scope, boardId: toBoard.id, mirrorOfId: fresh.id, status: "ACTIVE" } })) > 0) {
@@ -145,10 +151,11 @@ export async function moveCardToBoard(ctx: KanbanCtx, input: MoveToBoardInput): 
     await renumberCardSortOrder(tx, ctx, col.id);
     await renumberCardSortOrder(tx, ctx, fresh.columnId);
 
-    // ประวัติ 2 แถว: บนการ์ด (ตามการ์ดไป) และที่บอร์ดเดิม (ไม่ผูกการ์ด — ใบนั้นอาจอยู่บอร์ดที่คนอ่านมองไม่เห็นแล้ว จึงจดชื่อ ณ ตอนย้าย)
+    // ประวัติ 2 แถว: บนการ์ด (ตามการ์ดไป) และที่บอร์ดเดิม (ไม่ผูกการ์ด จดแค่เลขเดิม)
+    // 🔴 ห้ามใส่ชื่อการ์ดในแถวที่ไม่มี cardId: ตัวลบข้อมูลส่วนบุคคล (`links.maskCardsInTx`) หาแถวด้วย cardId — ชื่อลูกค้าจะค้าง (K3e S1)
     const by = { tenantId: ctx.tenantId, actorUserId: ctx.actorUserId ?? null };
     await logActivity(tx, { ...by, boardId: toBoard.id, cardId: fresh.id, type: "CARD_MOVED", data: { crossBoard: "in", fromColumnId: fresh.columnId, toColumnId: col.id } });
-    await logActivity(tx, { ...by, boardId: fromBoardId, type: "CARD_MOVED", data: { crossBoard: "out", fromColumnId: fresh.columnId, cardNo: fresh.cardNo, title: fresh.title } });
+    await logActivity(tx, { ...by, boardId: fromBoardId, type: "CARD_MOVED", data: { crossBoard: "out", fromColumnId: fresh.columnId, cardNo: fresh.cardNo } });
     if (justCompleted) await logActivity(tx, { ...by, boardId: toBoard.id, cardId: fresh.id, type: "CARD_COMPLETED", data: { toColumnId: col.id, completedAt: now.toISOString() } });
 
     // เหตุการณ์ชุดเดียวกับ `moveCard` · `boardId` = บอร์ดใหม่ ⇒ กฎอัตโนมัติของบอร์ดใหม่ทำงาน
@@ -170,7 +177,8 @@ export async function moveCardToBoard(ctx: KanbanCtx, input: MoveToBoardInput): 
       createdLabels: labels.created,
       droppedLabels: labels.dropped.map((l) => l.name),
       hiddenFields,
-      undo: { cardId: fresh.id, ...from, beforeCardId: next?.id ?? null, completedAt: fresh.completedAt?.toISOString() ?? null, labelIds: labels.dropped.map((l) => l.id) },
+      undo: { cardId: fresh.id, ...from, beforeCardId: next?.id ?? null, completedAt: fresh.completedAt?.toISOString() ?? null, labelIds: labels.dropped.map((l) => l.id), movedTo: { boardId: toBoard.id, columnId: col.id } },
+      activeMirrors: await tx.kanbanCard.count({ where: { ...scope, mirrorOfId: fresh.id, status: "ACTIVE" } }),
     };
   }, TX_OPTS);
   if (!result.ok) return result;
