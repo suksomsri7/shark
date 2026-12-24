@@ -12,9 +12,10 @@
 import type { ZodType } from "zod";
 import { writeAudit } from "@/lib/core/audit";
 import { withLegalAck } from "@/lib/core/legal-ambient";
-import { actorAuditId, actorAuditType, actorCanOp, actorVia, type ApiActor } from "./actor";
+import { actorAuditId, actorAuditType, actorCanOp, actorVia, isAgentActor, type ApiActor } from "./actor";
 import type { ApiOp } from "./op";
-import { ApiError, unwrapEnvelope, type ApiErrorDetail, type PagedInfo } from "./respond";
+import { needsProposal } from "./risk";
+import { ApiError, nothingWritten, unwrapEnvelope, type ApiErrorDetail, type PagedInfo } from "./respond";
 
 type ZodIssueLike = { path: readonly PropertyKey[]; message: string };
 
@@ -84,6 +85,10 @@ export async function runOpAsActor(op: ApiOp, actor: ApiActor, args: RunOpArgs):
   // CRM C5.5 ▸ RV-3: ด่าน scope อยู่ในเขต beforeHandler เมื่อผู้เรียกส่งมา (REST) — ไม่ส่ง = ตรวจตรงเหมือนเดิมทุกตัวอักษรของผล ◂
   if (args.beforeHandler) await args.beforeHandler(assertScope);
   else assertScope();
+  // native B2b ▸ เข็มขัดเส้นที่สอง: ผู้ช่วยรันคำสั่งที่ต้องมีคนยืนยันเองไม่ได้ แม้ทางเรียกลืมตรวจ (คีย์ REST · คนในแอป · คนยืนยันข้อเสนอ ไม่เข้าเงื่อนไข) ◂
+  if (isAgentActor(actor) && needsProposal(actor.module ?? op.module ?? "", op)) {
+    throw nothingWritten(new ApiError(403, "human_confirmation_required", "รายการนี้ต้องมีคนในร้านกดยืนยันก่อน", "A person in the shop must confirm this operation."));
+  }
   const callHandler = async () =>
     unwrapEnvelope(
       await op.handler({

@@ -23,7 +23,7 @@ import { chatTaskButtonConfig } from "@/lib/modules/kanban/integrations";
 // 🔴 import แบบขี้เกียจ: task-from-chat → chat/guard → core/context → lib/env (parse process.env ตอน import)
 //    ถ้า import static ทะเบียน tool จะโหลดไม่ได้ในบริบทที่ไม่มี env (fitness F10.1 ใน pre-commit hook)
 const chatTask = () => import("@/lib/modules/chat/task-from-chat");
-import type { KanbanToolAdapter } from "./kanban-adapter";
+import { boardsSeenBy, type KanbanToolAdapter, type KanbanToolViewer } from "./kanban-adapter";
 
 const SWITCH_OFF_TH =
   'ยังไม่ได้เปิด "สร้างงานจากแชท" — เปิดได้ที่ บอร์ดงาน › ตั้งค่า › การเชื่อมต่อ แล้วสั่งอีกครั้ง';
@@ -78,18 +78,21 @@ async function resolveBoard(
   systemId: string,
   boardName: string | undefined,
   fallbackBoardId: string,
-): Promise<{ id: string; name: string }> {
+  viewer: KanbanToolViewer | null,
+): Promise<{ id: string; name: string | null }> {
   const db = tenantDb({ tenantId, systemId });
   const want = boardName?.trim().toLowerCase();
   if (want) {
-    const boards = await db.kanbanBoard.findMany({ where: { status: "ACTIVE" }, select: { id: true, name: true } });
+    const boards = await db.kanbanBoard.findMany({ where: { AND: [{ status: "ACTIVE" }, boardsSeenBy(viewer)] }, select: { id: true, name: true } });
     const hit = boards.find((b) => b.name.toLowerCase().includes(want));
     if (!hit) throw new Error(`ไม่พบบอร์ดชื่อ "${boardName}" ในระบบบอร์ดงานนี้`);
     return hit;
   }
   const board = await db.kanbanBoard.findFirst({ where: { id: fallbackBoardId }, select: { id: true, name: true } });
   if (!board) throw new Error("บอร์ดปลายทางที่ตั้งไว้ในการเชื่อมต่อถูกลบไปแล้ว — เลือกบอร์ดใหม่ที่ ตั้งค่า › การเชื่อมต่อ");
-  return board;
+  // B2b (G3): บอร์ดที่ร้านตั้งไว้แต่ผู้ถามมองไม่เห็น — ยังเสนอได้ (ด่านจริงอยู่ตอนคนกดยืนยัน) แต่ไม่บอกชื่อ
+  const seen = await db.kanbanBoard.findFirst({ where: { AND: [{ id: board.id }, boardsSeenBy(viewer)] }, select: { id: true } });
+  return seen ? board : { id: board.id, name: null };
 }
 
 async function resolveColumn(
@@ -121,7 +124,7 @@ export const CARD_FROM_CHAT_ADAPTER: KanbanToolAdapter = {
   args: fromChatArgs,
   description:
     "Turn a customer chat conversation into ONE task card: reads the last messages of the thread, drafts a Thai title, description, due date and checklist, then asks the user to confirm.",
-  toCall: async (raw, tenantId, systemId) => {
+  toCall: async (raw, tenantId, systemId, viewer) => {
     const args = fromChatArgs.parse(raw);
     // ด่านที่ 1 — สวิตช์ของร้าน (ผู้ช่วยข้ามไม่ได้ ไม่ว่าใครสั่ง)
     const cfg = await chatTaskButtonConfig(tenantId);
@@ -130,7 +133,8 @@ export const CARD_FROM_CHAT_ADAPTER: KanbanToolAdapter = {
     const conv = await findConversation(tenantId, args.conversationId);
     if (!conv) throw new Error("ไม่พบบทสนทนานี้ในร้านนี้");
 
-    const board = await resolveBoard(tenantId, systemId, args.boardName, cfg.boardId);
+    const board = await resolveBoard(tenantId, systemId, args.boardName, cfg.boardId, viewer);
+    if (board.name === null && args.columnName?.trim()) throw new Error(`ไม่พบคอลัมน์ชื่อ "${args.columnName}" ในบอร์ดนี้`);
     const columnId = await resolveColumn(
       tenantId,
       systemId,
@@ -155,7 +159,7 @@ export const CARD_FROM_CHAT_ADAPTER: KanbanToolAdapter = {
       summary: [
         `สร้างการ์ด "${draft.title}"`,
         `จากแชทของ ${conv.contactName ?? "ลูกค้า"}`,
-        `ลงบอร์ด ${board.name}`,
+        board.name === null ? "ลงบอร์ดที่ร้านตั้งไว้" : `ลงบอร์ด ${board.name}`,
         `(อ่าน ${draft.readCount} ข้อความล่าสุด)`,
       ].join(" · "),
     };

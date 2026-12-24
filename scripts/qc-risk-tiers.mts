@@ -1,7 +1,7 @@
 // QC — ใบ B2a: ตารางชั้นความเสี่ยงต่อคำสั่ง (RISK-1…9) · เกณฑ์: ledger/native-plan/base/B2-WORKORDER.md ข้อ 3.1 + 5 · CONTRACT ข้อ 3 และ 8.6
 //
-// RISK-1…7 ไม่ใช้ฐาน · RISK-8 ยิง REST / ประตูแอป / MCP จริงบนฐาน QC ในร้านชั่วคราว แล้วเทียบคำตอบเมื่อถอด/พลิกชั้น — ใบ B2a ห้ามเปลี่ยนพฤติกรรมตอนรัน
-//   (B2b/B2d ที่เริ่มบังคับชั้นจะทำให้ RISK-8 ต่างโดยตั้งใจ — ผู้คุมแก้ข้อนี้พร้อมใบนั้น)
+// RISK-1…7 ไม่ใช้ฐาน · RISK-8 ยิง REST / ประตูแอป / MCP จริงบนฐาน QC ในร้านชั่วคราว แล้วเทียบคำตอบเมื่อถอด/พลิกชั้น
+//   (B2b เริ่มบังคับ: เครื่องมืออ่านของผู้ช่วย/MCP ชั้น ≥ 3 = ข้อเสนอ · REST คีย์และประตูแอปไม่อ่านชั้น)
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-risk-tiers.mts
 process.env.SHARK_AI_MOCK = "1";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -117,7 +117,7 @@ try {
   chk("6.3", "ตารางเป็นแหล่งเดียว: ชั้นที่ op ประกาศเองถูกทับ · ชื่อที่ชนกับของในตัวภาษาไม่ได้ชั้น", tierOf(own[0]) === 3 && own[1].risk === undefined && tierOf(own[1]) === 4);
   chk("6.4", "op ที่ตัวจับคู่ path คืน = ตัวเดียวกับที่ติดชั้น", matchOp("POST", ["cards", "x", "move"])?.op?.risk === kb.table.rows["cards.move"]);
 
-  // ═══ RISK-8 พฤติกรรมตอนรันไม่เปลี่ยน ═══
+  // ═══ RISK-8 ใครอ่านชั้นบ้าง ═══
   const gw = (await import("@/app/api/mobile/v1/[module]/[...path]/route" as string)) as Any;
   const rest = (await import("@/app/api/v1/kanban/[...path]/route" as string)) as Any;
   const mcp = (await import("@/app/api/v1/mcp/route" as string)) as Any;
@@ -186,8 +186,12 @@ try {
   if (/"isError":true/.test(a["MCP อ่าน"]!.text + a["MCP อ่านชั้น 4 ที่เปิดอยู่เดิม"]!.text + a["MCP เขียน"]!.text)) wrong.push(`MCP error ${cut(a["MCP เขียน"]!.text, 300)}`);
   chk("8.1", `ตัวเทียบ: คำขอตัวอย่าง ${Object.keys(a).length} แบบตอบตามที่ควร · MCP เขียน = ข้อเสนอที่รอ 1 ใบ`, wrong.length === 0 && a["ข้อเสนอที่รอ"]!.text === "1", [wrong, a["ข้อเสนอที่รอ"]]);
   const diff = (x: typeof a, y: typeof a) => Object.keys(x).filter((k) => x[k]!.status !== y[k]!.status || norm(x[k]!.text) !== norm(y[k]!.text)).map((k) => `${k}: ${cut(norm(x[k]!.text), 250)} ≠ ${cut(norm(y[k]!.text), 250)}`);
-  chk("8.2", "คำตอบเหมือนเดิมเมื่อไม่มีชั้นเลย (= ก่อนมีใบนี้)", diff(a, b).length === 0, diff(a, b));
-  chk("8.3", "คำตอบเหมือนเดิมเมื่อพลิกชั้นทุกตัว ⇒ ยังไม่มีทางลงมือใดอ่านชั้น", diff(a, c).length === 0, diff(a, c));
+  // อ่านทาง MCP คือทางเดียวที่ดูชั้น (B2b) — เทียบแยก
+  const MCP_READ = "MCP อ่าน";
+  const others = (x: typeof a) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== MCP_READ && k !== "ข้อเสนอที่รอ"));
+  chk("8.2", "ถอดชั้นออกทั้งหมด: REST คีย์ · ประตูแอป · รายการเครื่องมือ · MCP เขียน · เครื่องมืออ่านในรายชื่อยกเว้น ตอบเหมือนเดิม", diff(others(a), others(b)).length === 0, diff(others(a), others(b)));
+  chk("8.3", "พลิกชั้นทุกตัว: ทางเดิมทั้งหมดนั้นยังตอบเหมือนเดิม ⇒ ไม่อ่านชั้น", diff(others(a), others(c)).length === 0, diff(others(a), others(c)));
+  chk("8.4", "เครื่องมืออ่านทาง MCP: มีชั้น 1 = ตอบทันที · ไม่มีชั้น/ชั้น 4 = ไม่ได้ข้อมูล (ข้อเสนอเต็มทาง: qc-mcp-read-guard RG-8.4)", a[MCP_READ]!.text.includes(board.id) && [b, c].every((x) => /เสนอ/.test(x[MCP_READ]!.text) && !x[MCP_READ]!.text.includes(board.id)), [a[MCP_READ], b[MCP_READ], c[MCP_READ]]);
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: ${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("qc-risk-tiers")).slice(0, 2).join(" ")}` : String(e));
 } finally {

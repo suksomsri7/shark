@@ -29,9 +29,10 @@ export type ApiActor = {
   systemId: string;
   /**
    * native B1 — ช่องทางของ kind `user`: `"app"` = คนที่ล็อกอินกดเองในแอป (`/api/mobile/v1/*` · app-gateway.ts)
+   *   `"assistant"` (B2b) = ผู้ช่วย/MCP อ่านในนามคนนี้ — สิทธิ์เป็นของคน แต่ไม่ใช่คนกดเอง (`isAgentActor`)
    * ไม่มีค่า = ยืนยันข้อเสนอของผู้ช่วย AI (พฤติกรรมเดิม) ⇒ ห้ามอ่าน kind `user` ว่า "มาจาก AI" โดยไม่ดูช่องนี้
    */
-  via?: "app";
+  via?: "app" | "assistant";
   /** 🔴 มีเฉพาะ kind `apikey` — โค้ดที่เขียน audit/กันซ้ำห้ามสมมติว่ามีเสมอ (ใช้ actorAuditId/actorRefId) */
   keyId?: string;
   /** มีเฉพาะ kind `user` — id ของคนที่กดยืนยัน (ผู้ช่วย AI ไม่มีตัวตนของตัวเอง) */
@@ -66,6 +67,11 @@ export type ApiActor = {
   leaveHidden?: boolean;
   asker?: { userId: string; role: MembershipCtx["role"] | "CUSTOMER"; unitAccess: string[]; permissions: Record<string, unknown>; apiRole?: string; keyId?: string; customerId?: string; /** HRAPI-FINAL-FIX (B1) ▸ ผู้ถามมาทางแอปที่เชื่อมโดยไม่ได้ติ๊กหัวข้อเงินเดือน ⇒ รายการเงินเดือนในบัญชีปิดเหมือนคนไม่มี hr.payroll.read ◂ */ payHidden?: boolean } | null;
 };
+
+/** ผู้ช่วย/MCP เป็นคนเรียก (ไม่มีคนกดคำสั่งนี้เอง) — native B2b */
+export function isAgentActor(actor: ApiActor): boolean {
+  return actor.kind === "assistant" || actor.via === "assistant";
+}
 
 /** id ที่ลง `AuditLog.actorId` — คีย์ = id คีย์ · คนกดยืนยัน = userId · ผู้ช่วยล้วน = null */
 export function actorAuditId(actor: ApiActor): string | null {

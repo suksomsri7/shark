@@ -1392,6 +1392,32 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
   chk("F13.43", "ชั้นความเสี่ยง: การประกาศถูกรูปทุกแถว และโค้ดอ่านชั้นผ่าน tierOf ที่เดียว", problems.length === 0, problems.slice(0, 6).join(" | "), "CRITICAL");
 }
 
+// native B2b ▸ F13.44 — เครื่องมืออ่านที่ยังตอบทันทีทั้งที่ชั้น ≥ 3 / ยังไม่ประกาศ (รายชื่อยกเว้นชั่วคราว `src/lib/api/risk-legacy-reads.ts`)
+//   แดงเมื่อ: เครื่องมืออ่านชั้น ≥ 3 นอกรายชื่อ (ผู้ช่วยได้ข้อเสนอที่ยังไม่มีทางส่งผลให้คน จน B2g) · รายชื่อโตเกินเพดานตรึง · ชื่อไม่ใช่เครื่องมืออ่านที่มีจริง ◂
+{
+  const FROZEN: Record<string, number> = { account: 126, crm: 42, hr: 67, kanban: 1, member: 64, pos: 8 };
+  const problems: string[] = [];
+  const tally: string[] = [];
+  let live = 0;
+  try {
+    const { LEGACY_READ_TOOLS, needsProposal, tierOf } = await import("@/lib/api/risk");
+    for (const name of new Set([...Object.keys(FROZEN), ...Object.keys(LEGACY_READ_TOOLS)])) {
+      const list = LEGACY_READ_TOOLS[name] ?? new Set<string>();
+      const ops = ((await import(`@/lib/modules/${name}/api/registry`)) as Record<string, import("../src/lib/api/op").ApiOp[]>)[`${name.toUpperCase()}_OPS`]!;
+      if (list.size > (FROZEN[name] ?? 0)) problems.push(`${name}: รายชื่อยกเว้น ${list.size} เกินเพดาน ${FROZEN[name] ?? 0}`);
+      for (const id of list) if (!ops.some((o) => o.id === id && o.kind === "read" && o.tool)) problems.push(`${name}:${id} ไม่ใช่เครื่องมืออ่าน — เอาออกจากรายชื่อ`);
+      for (const o of ops) if (o.kind === "read" && o.tool && needsProposal(name, o)) problems.push(`${name}:${o.id} เครื่องมืออ่านชั้น ${tierOf(o)} — ประกาศชั้นให้ถูก หรือรอ B2g`);
+      const inEffect = ops.filter((o) => list.has(o.id) && tierOf(o) >= 3);
+      const decided = inEffect.filter((o) => o.risk).map((o) => o.id);
+      live += inEffect.length;
+      tally.push(`${name} ${inEffect.length}${decided.length ? ` (ประกาศแล้ว รอผู้คุม: ${decided.join(" ")})` : ""}`);
+    }
+  } catch (e) {
+    problems.push(e instanceof Error ? e.message.slice(0, 300) : String(e));
+  }
+  chk("F13.44", `เครื่องมืออ่านชั้น ≥ 3/ยังไม่ประกาศ ที่ยังตอบทันทีชั่วคราว ${live} ตัว (${tally.join(" · ")})`, problems.length === 0, problems.slice(0, 6).join(" | "), "CRITICAL");
+}
+
 // POS P2.13 ▸ F13 (ต่อ): ทะเบียน API ของระบบขายหน้าร้าน — เงื่อนไขเดียวกับบัญชี/บอร์ดงาน/สมาชิก/CRM
 //   F13.13 ทุก op มี test id ที่อ้างถึงจริงใน scripts/qc-pos-*.mts · F13.14 docs/api/POS-API.md ตรงกับ generator (gen-pos-api-docs · import ฟังก์ชันบริสุทธิ์)
 //   F13.15 op ที่ประกาศ tool = ชื่อในสกิล `sales` (ORACLE-EDIT ผู้คุม POS 17 ต.ค. (P3.9 F13.15) — สลับ tool แล้ว: 11 op · เดิม "ไม่มี op ไหนประกาศ tool" มติ 7 P2.13)

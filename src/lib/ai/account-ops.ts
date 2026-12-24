@@ -32,6 +32,7 @@ import { mapError } from "@/lib/modules/account/api/respond";
 import { vatRateBpAt } from "@/lib/modules/account/legal-values";
 import { publicCitationTh, publicNoteTh } from "@/lib/core/settings/legal/warnings"; // ACC T4 Job 0 ◂
 import { withoutPayroll } from "@/lib/modules/account/payroll-tool-mask"; // HRAPI-INT-3 (X1) ◂
+import { needsProposal } from "@/lib/api/risk";
 import { detailsMessageTh, runOpAsActor, validateOpInput, validateWith } from "@/lib/modules/account/api/run";
 import {
   FenceAckNeeded,
@@ -480,7 +481,7 @@ export function accountToolInfos(): AccountToolInfo[] {
     return {
       name: tool.name,
       opId: op.id,
-      write: op.kind !== "read",
+      write: needsProposal("account", op),
       danger: op.kind === "danger",
       ...(tool.batch ? { batch: true } : {}),
       description,
@@ -514,7 +515,7 @@ export function isAccountKind(kind: string): boolean {
 export function accountKindAccess(): Record<string, { module: string; action: string }> {
   const out: Record<string, { module: string; action: string }> = {};
   for (const op of accountToolOps()) {
-    if (op.kind === "read") continue; // read ไม่เคยกลายเป็นข้อเสนอ
+    if (!needsProposal("account", op)) continue; // อ่านทันที = ไม่ใช่ข้อเสนอ
     out[accountKindOf(op.id)] = { module: "account", action: op.action };
   }
   return out;
@@ -1015,7 +1016,7 @@ export async function runAccountTool(
   prepared.input = await fillDocVatDefaults(prepared.op.id, tenantId, system.id, prepared.input); // R-Z49 ◂
   prepared.input = await fillApprovalHash(prepared.op.id, tenantId, system.id, prepared.input, prepared.params); // audit 1214 RV3 (SF3) ◂
 
-  if (prepared.op.kind !== "read") {
+  if (needsProposal("account", prepared.op)) {
     // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ของคนกดตรวจซ้ำตอนกด)
     // ACC T7.6 ▸ รั้ว: ผู้ถามต้องทำ op นี้ได้เอง · วงเงินของบทบาท · งานกลับไม่ได้ = สองชั้น · `acknowledge` ของโมเดลถูกตัด ◂
     const fenced = await fenceProposal(prepared, tenantId, system.id, opts);
@@ -1179,7 +1180,7 @@ export async function dispatchAccountKind(
   const payload = rec(rawPayload);
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
   const op = accountToolOps().find((o) => o.id === opId);
-  if (!op || op.kind === "read") throw new Error("ไม่รู้จักคำสั่งบัญชีของข้อเสนอนี้");
+  if (!op || !needsProposal("account", op)) throw new Error("ไม่รู้จักคำสั่งบัญชีของข้อเสนอนี้");
 
   const boundSystemId = typeof payload.systemId === "string" ? payload.systemId : undefined;
   const system = await findAccountSystem(tenantId, { systemId: boundSystemId });
@@ -1217,7 +1218,7 @@ export async function dispatchAccountKind(
     });
     const created = rec(env.data);
     if (out && op.id === "documents.create" && typeof created.id === "string" && created.id) out.entity = { type: "account.document", id: created.id }; // R-Z45 ◂
-    return noteOf(op, env.data);
+    return noteOf(op, op.kind === "read" ? null : env.data);
   } catch (e) {
     const m2 = mapError(e);
     if (m2.code === "legal_ack_required" && Array.isArray(m2.warnings)) {

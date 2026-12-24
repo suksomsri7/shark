@@ -12,6 +12,18 @@ type Any = any;
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 import { randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
+
+if (process.argv[2] === "--lifted") {
+  const { LEGACY_READ_TOOLS } = (await import("@/lib/api/risk" as string)) as Any;
+  (LEGACY_READ_TOOLS.kanban as Set<string>).delete("automation.rules.list");
+  const route = (await import("@/app/api/v1/mcp/route" as string)) as Any;
+  const send = async (method: string, params: Any) =>
+    (await route.POST(new Request("http://127.0.0.1:3999/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${process.env.RG_TOKEN}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }))).text() as Promise<string>;
+  const def = JSON.parse(await send("tools/list", {})).result?.tools?.find((t: Any) => t.name === "kanban_list_rules");
+  console.log(`LIFTED ${JSON.stringify({ def, call: await send("tools/call", { name: "kanban_list_rules", arguments: { boardId: process.argv[3] } }) })}`);
+  process.exit(0);
+}
 
 const { prisma } = await import("@/lib/core/db");
 const P = prisma as Any;
@@ -93,7 +105,7 @@ try {
 
   // ═══ RG-2 รหัสการ์ด/บอร์ดที่มองไม่เห็น ═══
   const ghost = `c${randomBytes(12).toString("hex")}`;
-  const norm = (s: string) => s.replace(/(\\?"proposalId\\?":\\?")[^"\\]+/g, "$1<p>").replaceAll(ghost, "<id>").replaceAll(hidden[0].id, "<id>").replaceAll(S.id, "<id>").replaceAll(S.col, "<id>");
+  const norm = (s: string) => s.replace(/(\\?"proposalId\\?":\\?")[^"\\]+/g, "$1<p>").replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d[\d:.Z]*/g, "<t>").replaceAll(ghost, "<id>").replaceAll(hidden[0].id, "<id>").replaceAll(S.id, "<id>").replaceAll(S.col, "<id>");
   const leaks: string[] = [];
   const differs: string[] = [];
   const stored: string[] = [];
@@ -180,19 +192,20 @@ try {
   chk("8.2", "อ่านชั้น 4 / ไม่ประกาศ ที่ไม่อยู่ในรายชื่อยกเว้น = ข้อเสนอ · อ่านชั้น 1–2 = ทันที", risk.needsProposal("kanban", kop("boards.export.csv")) && risk.needsProposal("kanban", kop("boards.email.get")) && risk.needsProposal("member", { id: "ของใหม่", kind: "read" }) && !risk.needsProposal("kanban", kop("boards.get")) && !risk.needsProposal("x", { id: "a", kind: "read", risk: { tier: 2, why: "x" } }) && !risk.needsProposal("x", { id: "toString", kind: "read", risk: { tier: 1, why: "x" } }) && risk.needsProposal("toString", { id: "length", kind: "read" }));
   // เครื่องมืออ่านชั้น 4 ของจริง (kanban_list_rules) เมื่อผู้คุมถอดออกจากรายชื่อยกเว้น
   const URL_SECRET = `https://hook.example/${SECRET}`;
-  await P.automationRule.create({ data: { tenantId: T, systemId: SYS, boardId: V.id, name: "กฎ", kind: "RULE", event: "kanban.card.created", enabled: false, conditions: [], actions: [{ type: "webhook", params: { url: URL_SECRET } }] } });
+  await P.automationRule.create({ data: { tenantId: T, systemId: SYS, boardId: V.id, name: "กฎ", kind: "RULE", event: "kanban.card.created", actionType: "NOTIFY", enabled: false, conditions: [], actions: [{ type: "webhook", params: { url: URL_SECRET } }] } });
   const before = await tool(tOwner, "kanban_list_rules", { boardId: V.id });
-  chk("8.3", "ยกเว้นอยู่: kanban_list_rules ยังตอบข้อมูลทันทีเหมือนเดิม", !isProposal(before) && before.includes("กฎ"), before);
+  chk("8.3", "ยกเว้นอยู่: kanban_list_rules ยังตอบข้อมูลทันทีเหมือนเดิม", !isProposal(before) && before.includes(SECRET), before);
+  // โพรเซสใหม่ที่ถอดยกเว้นก่อนโหลดทะเบียนเครื่องมือ = สภาพจริงเมื่อผู้คุมลบแถว (ป้ายเครื่องมือ · ห้องของการเชื่อม · ข้อเสนอ ครบทาง)
+  const child = spawnSync("pnpm", ["exec", "tsx", "scripts/qc-mcp-read-guard.mts", "--lifted", V.id], { encoding: "utf8", env: { ...process.env, RG_TOKEN: tOwner } });
+  const lifted = JSON.parse(/^LIFTED (.*)$/m.exec(child.stdout)?.[1] ?? "{}") as { def?: Any; call?: string };
+  const row = await lastProposal();
+  chk("8.4", "ถอดยกเว้น: เครื่องมือบอกว่าเป็นข้อเสนอ · เรียกแล้วได้ข้อเสนอ ไม่มีที่อยู่ลับทั้งในคำตอบและในแถว", lifted.def?.annotations?.readOnlyHint === false && isProposal(lifted.call ?? "") && !(lifted.call ?? SECRET).includes(SECRET) && row?.kind === "kanban.automation.rules.list" && !JSON.stringify(row).includes(SECRET), [lifted, child.stderr?.slice(-300)]);
   const list = risk.LEGACY_READ_TOOLS.kanban as Set<string>;
   list.delete("automation.rules.list");
-  const after = await tool(tOwner, "kanban_list_rules", { boardId: V.id });
-  const direct = await kops.runKanbanTool(T, "kanban_list_rules", { boardId: V.id }, { systemId: SYS, viewer: viewer(OWNER, "OWNER", {}) });
   const access8 = kops.kanbanKindAccess()["kanban.automation.rules.list"];
-  const note = direct.mode === "propose" ? await kops.dispatchKanbanKind({ role: "OWNER", unitAccess: ["*"], permissions: {} }, T, `${TAG}-p`, direct.kind, direct.payload, OWNER).catch((e: Error) => `ล้ม ${e.message}`) : "";
+  const note = await kops.dispatchKanbanKind({ role: "OWNER", unitAccess: ["*"], permissions: {} }, T, `${TAG}-p`, "kanban.automation.rules.list", row?.payload, OWNER).catch((e: Error) => `ล้ม ${e.message}`);
   list.add("automation.rules.list");
-  const restored = await tool(tOwner, "kanban_list_rules", { boardId: V.id });
-  chk("8.4", "ถอดยกเว้น: กลายเป็นข้อเสนอ · คำตอบไม่มีที่อยู่ลับ · มีสิทธิ์ของคนกด · ใส่กลับ = เหมือนเดิม", isProposal(after) && !after.includes(SECRET) && direct.mode === "propose" && access8?.action === "kanban.board.read" && restored === before, [after, direct, access8]);
-  chk("8.5", "คนยืนยันแล้ว: ข้อความผลบอกแค่ว่าเสร็จ ไม่มีข้อมูลที่อ่าน", /เรียบร้อยแล้ว$/.test(note) && !note.includes(SECRET), note);
+  chk("8.5", "คนยืนยันแล้ว: ตรวจสิทธิ์ของคำสั่งนั้น · ข้อความผลบอกแค่ว่าเสร็จ ไม่มีข้อมูลที่อ่าน", access8?.action === "kanban.board.read" && /เรียบร้อยแล้ว$/.test(note) && !note.includes(SECRET), [access8, note]);
 
   // ═══ RG-9 agent ≠ คน ═══
   const person = kops.userActor(T, SYS, { role: "OWNER", unitAccess: ["*"], permissions: {} }, OWNER);
@@ -212,7 +225,7 @@ try {
   const get = async (h: Any, url: string, auth: string, params: Any, headers: Any = {}) => (await h.GET(new Request(`http://x${url}`, { headers: { authorization: `Bearer ${auth}`, ...headers } }), { params: Promise.resolve(params) })) as Response;
   const st: number[] = [];
   for (const p of [`boards/${V.id}/export`, `boards/${V.id}/automation/rules`]) st.push((await get(rest, `/api/v1/kanban/${p}`, key.rawKey, { path: p.split("/") })).status);
-  for (const p of [`boards/${V.id}/export`, "settings/api-keys", "settings/notify"]) st.push((await get(gw, `/api/mobile/v1/kanban/${p}`, mt, { module: "kanban", path: p.split("/") }, { "x-tenant-id": T, "x-shark-system": SYS })).status);
+  for (const p of [`boards/${V.id}/export`, "settings/api-keys", "settings/notifications"]) st.push((await get(gw, `/api/mobile/v1/kanban/${p}`, mt, { module: "kanban", path: p.split("/") }, { "x-tenant-id": T, "x-shark-system": SYS })).status);
   const kr = await get(rest, "/api/v1/kanban/settings/api-keys", key.rawKey, { path: ["settings", "api-keys"] });
   chk("10", "คีย์ REST และคนในแอป: คำสั่งอ่านชั้น 4 ยังตอบ 200 · คีย์ดูรายการคีย์ยังได้ 403 เดิม", st.every((s) => s === 200) && kr.status === 403, [st, kr.status]);
 } catch (e) {

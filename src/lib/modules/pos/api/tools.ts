@@ -21,6 +21,7 @@ import type { ApiActor } from "@/lib/api/actor";
 import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
 import type { ApiOp } from "@/lib/api/op";
 import { mapError } from "@/lib/api/respond";
+import { needsProposal } from "@/lib/api/risk";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { posUnitIsLinked } from "../register";
 import { bkkToday } from "../index";
@@ -85,7 +86,7 @@ export function posToolInfos(): PosToolInfo[] {
   infoCache = posToolOps().map((op) => ({
     name: op.tool!.name,
     opId: op.id,
-    write: op.kind !== "read",
+    write: needsProposal("pos", op),
     danger: op.kind === "danger",
     description: [op.summary, op.tool!.hint ?? ""].filter(Boolean).join(" "),
     parameters: parametersOf(op),
@@ -101,13 +102,13 @@ export const POS_LEGACY_KINDS: readonly string[] = ["void_sale", "pos_draft_po"]
 
 export function isPosKind(kind: string): boolean {
   if (POS_LEGACY_KINDS.includes(kind)) return true;
-  return kind.startsWith(KIND_PREFIX) && posToolOps().some((o) => o.kind !== "read" && posKindOf(o.id) === kind);
+  return kind.startsWith(KIND_PREFIX) && posToolOps().some((o) => needsProposal("pos", o) && posKindOf(o.id) === kind);
 }
 
 /** สิทธิ์ของคนกดยืนยันต่อ kind = `op.action` ตรง ๆ (86 = pos.sale.create · มติ 7) — read ไม่เป็นข้อเสนอ */
 export function posKindAccess(): Record<string, { module: string; action: string }> {
   const out: Record<string, { module: string; action: string }> = {};
-  for (const op of posToolOps()) if (op.kind !== "read") out[posKindOf(op.id)] = { module: "pos", action: op.action };
+  for (const op of posToolOps()) if (needsProposal("pos", op)) out[posKindOf(op.id)] = { module: "pos", action: op.action };
   return out;
 }
 
@@ -336,7 +337,7 @@ export async function runPosTool(ctx: PosToolCtx, name: string, rawArgs: unknown
     actor = posApiKeyActor({ tenantId: ctx.tenantId, systemId: system.id, keyId: ctx.key.keyId, keyName: "ผู้ช่วย AI ภายนอก", scopes });
   } else actor = personActor("assistant", ctx.tenantId, system.id, ctx.person!);
 
-  if (op.kind !== "read") {
+  if (needsProposal("pos", op)) {
     // 🔴 ผู้ช่วยไม่เขียนเอง — ข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกดด้วย op.action ของคนกด)
     // POS P3.9 ▸ fix1 F4: ด่านสาขาของผู้ถามก่อนสรุป (ไม่มีข้อมูลข้ามสาขารั่ว) ◂
     const t = await targetOf(p, actor, ctx.tenantId, system.id);
@@ -404,7 +405,7 @@ export async function dispatchPosKind(ctx: PosConfirmCtx, kind: string, rawPaylo
     for (const [k, v] of Object.entries(isRecord(payload.params) ? payload.params : {})) if (typeof v === "string") params[k] = v;
   }
   const op = posToolOps().find((o) => o.id === opId);
-  if (!op || op.kind === "read") throw new Error("ไม่รู้จักคำสั่งของระบบขายหน้าร้านในข้อเสนอนี้");
+  if (!op || !needsProposal("pos", op)) throw new Error("ไม่รู้จักคำสั่งของระบบขายหน้าร้านในข้อเสนอนี้");
   const system = await findPosSystem(ctx.tenantId, { systemId });
   if (!system) throw new Error(NO_SYSTEM);
   const parsed = validateOpInput(op, input);

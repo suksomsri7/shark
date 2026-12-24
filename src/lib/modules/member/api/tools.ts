@@ -23,6 +23,7 @@ import { membershipFromScopes, type ApiActor } from "@/lib/api/actor";
 import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
 import type { ApiOp } from "@/lib/api/op";
 import { mapError } from "@/lib/api/respond";
+import { needsProposal } from "@/lib/api/risk";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { MEMBER_DENY_TH, memberApiRoleForScopes, memberScopesCan } from "./actor";
 import { MEMBER_OPS } from "./registry";
@@ -277,7 +278,7 @@ export function memberToolInfos(): MemberToolInfo[] {
     return {
       name: tool.name,
       opId: op.id,
-      write: op.kind !== "read",
+      write: needsProposal("member", op),
       danger: op.kind === "danger" || tool.risk === "DESTRUCTIVE",
       description: [op.summary, tool.hint ?? ""].filter(Boolean).join(" "),
       parameters: parametersOf(op),
@@ -305,7 +306,7 @@ export function isMemberKind(kind: string): boolean {
 export function memberKindAccess(): Record<string, { module: string; action: string }> {
   const out: Record<string, { module: string; action: string }> = {};
   for (const op of memberToolOps()) {
-    if (op.kind === "read") continue; // read ไม่เคยกลายเป็นข้อเสนอ
+    if (!needsProposal("member", op)) continue; // อ่านทันที = ไม่ใช่ข้อเสนอ
     out[memberKindOf(op.id)] = { module: "member", action: op.action };
   }
   return out;
@@ -661,7 +662,7 @@ export async function runMemberTool(
   if (!prep.ok) return { mode: "error", error: prep.error };
   const prepared = prep.prepared;
 
-  if (prepared.op.kind !== "read") {
+  if (needsProposal("member", prepared.op)) {
     // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด ไม่ใช่ตอนนี้)
     const summary = await summarize(prepared, tenantId, system.id);
     return {
@@ -744,7 +745,7 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
       : `kind-${createHash("sha256").update(`${kind}\n${JSON.stringify(payload)}`).digest("hex").slice(0, 24)}`;
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
   const op = memberToolOps().find((o) => o.id === opId);
-  if (!op || op.kind === "read") throw new Error("ไม่รู้จักคำสั่งของระบบสมาชิกในข้อเสนอนี้");
+  if (!op || !needsProposal("member", op)) throw new Error("ไม่รู้จักคำสั่งของระบบสมาชิกในข้อเสนอนี้");
 
   const boundSystemId = typeof payload.systemId === "string" ? payload.systemId : (ctx.systemId ?? undefined);
   const system = await findMemberSystem(tenantId, { systemId: boundSystemId });
@@ -777,7 +778,7 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
       reason,
       audit: { proposalId, actor: "ai-assistant" },
     });
-    return noteOf(op, env.data);
+    return noteOf(op, op.kind === "read" ? null : env.data);
   } catch (e) {
     throw new Error(mapError(e).message_th);
   }

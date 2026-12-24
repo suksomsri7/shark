@@ -3,7 +3,11 @@
 // 🔴 ประกาศที่ตารางของโมดูลเท่านั้น (`src/lib/modules/<โมดูล>/api/risk-tiers.ts`) — ทะเบียนเป็นคนแปะ `op.risk` ผ่าน `withRisk`
 // 🔴 อ่านชั้นผ่าน `tierOf` เท่านั้น · ไม่ประกาศ / อ่านไม่ออก = ชั้น 4 · ไม่บอก input = ชั้นสูงสุดที่คำสั่งนั้นเป็นได้
 // 🔴 คนละเรื่องกับ `op.kind` (REST: ต้องส่งเหตุผลไหม) และ `op.tool.risk` (ข้อเสนอต้องยืนยันสองชั้นไหม)
-// ใบ B2a มีแค่การประกาศ + ตัวตรวจ — **ยังไม่มีทางลงมือใดอ่านชั้น** (การบังคับ = B2b/B2d/B2g)
+// บังคับแล้ว (B2b): คำสั่งอ่านชั้น ≥ 3 ของผู้ช่วย/MCP = ข้อเสนอ (`needsProposal`) · ยังไม่บังคับ: ทำทันที + ยกชั้นตาม input/สภาพ (B2d) · `toolInput` + ชั้น 4 เป็นเครื่องมือ (B2g)
+
+import { LEGACY_READ_TOOLS } from "./risk-legacy-reads";
+
+export { LEGACY_READ_TOOLS };
 
 export type RiskTier = 1 | 2 | 3 | 4;
 export type RiskScalar = string | number | boolean | null;
@@ -81,4 +85,14 @@ export function tierOf(op: { risk?: RiskRow | null }, seen: { input?: unknown; c
   if (!row || !isTier(row.tier)) return 4;
   const hit = [...(row.byInput ?? []).filter((r) => inputHits(r, seen.input)), ...(row.byState ?? []).filter((r) => !seen.cleared?.has(r.check))];
   return hit.reduce<RiskTier>((top, r) => (!isTier(r.tier) ? 4 : r.tier > top ? r.tier : top), row.tier);
+}
+
+/**
+ * ผู้ช่วย/MCP เรียกคำสั่งนี้แล้วต้องเป็นข้อเสนอไหม — ใช้แทนการดู `op.kind` ในทางของผู้ช่วยทุกโมดูล (REST คีย์และคนในแอปไม่ใช้)
+ *   เขียน = เสมอ · อ่าน = เมื่อชั้น ≥ 3 และไม่อยู่ในรายชื่อยกเว้นชั่วคราว
+ */
+export function needsProposal(module: string, op: { id: string; kind: string; risk?: RiskRow | null }): boolean {
+  if (op.kind !== "read") return true;
+  if (tierOf(op) < 3) return false;
+  return !(Object.hasOwn(LEGACY_READ_TOOLS, module) && LEGACY_READ_TOOLS[module]!.has(op.id));
 }
