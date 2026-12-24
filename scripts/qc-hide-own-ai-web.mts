@@ -590,7 +590,7 @@ try {
     });
     // ยกเว้นที่ตรวจแล้ว: ตารางที่ผู้ใช้เลือกตามสวิตช์ตอนอ่าน (plans humanOnlyNote · Card/inbox/automation/access) · ข้อความที่เกิดได้เฉพาะเมื่อโมเดลของเราทำงาน (CRM/บอร์ดงาน) ·
     //   kind ที่ยืนยันไม่ได้ตอนปิด (ai_schedule_task) · "แอปเลขา/ข้อมูลเลขา" = ชื่อระบบ — บรรทัดใหม่นอกรายการนี้ = แดง
-    const REVIEWED = [/plans\.ts:\d+ ("chat\.send"|booking_refund_deposit|export const ACCOUNT_PLAN_NOTE)/, /proposals\.ts:\d+ .*(ในแอปเลขา|ตั้งงานประจำให้เลขาทำ)/, /Card\.tsx:\d+ (AI: \{|title="เชื่อมข้อมูลเลขา")/, /kanban\/(inbox|automation)\.ts:\d+ AI: "ผู้ช่วย AI"/, /account\/access\.ts:\d+ ("ai\.schedule\.create"|ai: )/, /crm\/(ai-bridges|calls)\.ts:\d+ (return \{ kind, text|summary: "ผู้ช่วย AI )/, /kanban\/ai\.ts:\d+ /];
+    const REVIEWED = [/plans\.ts:\d+ ("chat\.send"|booking_refund_deposit|export const ACCOUNT_PLAN_NOTE)/, /proposals\.ts:\d+ .*(คำขอนี้เป็นงานบุคคล|ตั้งงานประจำให้เลขาทำ)/, /Card\.tsx:\d+ (AI: \{|title="เชื่อมข้อมูลเลขา")/, /kanban\/(inbox|automation)\.ts:\d+ AI: "ผู้ช่วย AI"/, /account\/access\.ts:\d+ ("ai\.schedule\.create"|ai: )/, /crm\/(ai-bridges|calls)\.ts:\d+ (return \{ kind, text|summary: "ผู้ช่วย AI )/, /kanban\/ai\.ts:\d+ /];
     const leaks = loose.filter((l) => !REVIEWED.some((r) => r.test(l)));
     const planMod: Any = await imp("@/lib/ai/plans");
     const planErr = async () => { try { await planMod.createPlan({ tenantId: tid }, { conversationId: "x", title: "x", steps: [{ kind: "account.documents.create", summary: "x", payload: {} }] }); return ""; } catch (e) { return String(e); } };

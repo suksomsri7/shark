@@ -11,8 +11,8 @@
 // 🔴 ไฟล์นี้อยู่ในโมดูล จึงห้าม import `@/lib/ai/*` (วงกลม + เส้นข้ามโมดูล)
 
 import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
-import { detailLines, idNamesOf } from "@/lib/ai/payload-detail"; // H2-R2 (M4) ◂
-import { OP_KIND_MISMATCH_TH } from "@/lib/ai/op-kind-match"; // H2-R2 (M5) ◂
+import { detailLines, idNamesWithin, type IdNameMap } from "@/lib/api/payload-detail"; // H2-R2 (M4) ◂
+import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { createHash } from "node:crypto";
 import { tenantDb } from "@/lib/core/db";
 import type { MembershipCtx } from "@/lib/core/rbac";
@@ -23,6 +23,7 @@ import { mapError } from "@/lib/api/respond";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { crmCan } from "../access";
 import { getCrmSettings } from "../settings";
+import { visibleIdsAmong } from "../visibility"; // H2-R2 (M4 · X2) ◂
 import { CRM_DENY_TH, crmScopesCan } from "./actor";
 import { CRM_OPS } from "./registry";
 
@@ -292,16 +293,33 @@ const baht = (satang: number) => `฿${(satang / 100).toLocaleString("th-TH")}`;
 const HEAD_KEYS = ["firstName", "lastName", "name", "title", "valueSatang", "expectedCloseAt", "nextStep", "subject", "body", "note", "description", "optOut", "targetSatang", "targetDeals", "enabled", "rows"];
 
 /**
+ * AUDIT-CLASS X2 ▸ ชื่อของรหัสที่อ้าง เฉพาะแถวที่ **คนที่ถามมองเห็น** (ผู้ติดต่อ/บริษัท/ดีลของทีมอื่น = เหมือนไม่พบ — ไม่บอกว่ามีอยู่)
+ *   ไม่รู้ตัวคน (คีย์ API) = ครบทุกชื่อ: การ์ดนั้นมีแต่เจ้าของร้านที่เห็น และ AI ได้กลับแค่บรรทัดหัวซึ่งไม่มีชื่อแถว
+ */
+async function visibleNames(tenantId: string, systemId: string, viewer: Viewer | null, ...values: unknown[]): Promise<IdNameMap> {
+  const names = await idNamesWithin(tenantId, ["crm", "shop"], ...values);
+  if (!viewer) return names;
+  const { toMemberActor } = await import("@/lib/modules/member"); // แบบเดียวกับ visibility.visibleIdsForViewer (กันวงโหลด)
+  const actor = toMemberActor(viewer.userId, memberActorOfViewer(viewer));
+  for (const entity of ["CONTACT", "COMPANY", "DEAL"] as const) {
+    const ids = [...names.crmRows].filter(([, k]) => k === entity).map(([id]) => id);
+    if (ids.length === 0) continue;
+    const seen = await visibleIdsAmong(tenantId, actor, entity, ids, { systemId });
+    for (const id of ids) if (!seen.has(id)) names.delete(id);
+  }
+  return names;
+}
+
+/**
  * สรุปภาษาไทยของข้อเสนอ (การ์ดยืนยัน) — ทำอะไรกับใคร + **ค่าใหม่ทุกช่องที่จะเปลี่ยน** (H2-R2 M4: เบอร์ · อีเมล · ชื่อขั้น · ชื่อผู้ดูแล)
  *   ค่าติดต่ออยู่ในบรรทัดรายละเอียดเท่านั้น: โมเดล/บันทึกการกระทำได้แค่บรรทัดแรก (`summaryHead`) · คนที่ยืนยันงานนี้ไม่ได้เห็นแบบปิดเบอร์/อีเมล (ai/pii-view.ts)
  */
-async function summarize(p: Prepared, tenantId: string, systemId: string): Promise<string> {
+async function summarize(p: Prepared, tenantId: string, systemId: string, viewer: Viewer | null): Promise<string> {
   const b = isRecord(p.input) ? p.input : {};
-  const names = await idNamesOf(tenantId, p.params, b);
+  const names = await visibleNames(tenantId, systemId, viewer, p.params, b);
   names.idSearched = true; // {id} ของ op CRM ชี้ผู้ติดต่อ/ดีล/บริษัท/ลำดับ ซึ่งค้นครบ
   const parts: string[] = [p.op.label]; // ข้อเท็จจริงของเซิร์ฟเวอร์ (มาก่อน)
   const target = p.params.id ? names.get(p.params.id) : undefined;
-  if (target) parts.push(`ของ "${target}"`);
   const free: string[] = []; // ค่าที่ผู้เรียกพิมพ์ (อยู่ท้าย)
   const name = [b.firstName, b.lastName].filter((x) => typeof x === "string" && x).join(" ");
   if (name) free.push(`"${name}"`);
@@ -343,7 +361,8 @@ async function summarize(p: Prepared, tenantId: string, systemId: string): Promi
   for (const k of ["stageId", "sequenceId", "userId"]) if (typeof b[k] === "string" && names.has(b[k] as string)) skip.add(k);
   if (b.userId === null) skip.add("userId");
   const lines = detailLines({ ...(target ? {} : p.params), ...b }, names, skip).map((d) => `${d.label}: ${d.value}`);
-  return [[...parts, ...free].map(cardText).join(" · "), ...lines].join("\n");
+  // ชื่อแถวของร้านอยู่บรรทัดที่สองเสมอ — บรรทัดหัวกลับไปถึง AI ที่เสนอ (คีย์ API ไม่มีคนให้ตัดสินการมองเห็น) ◂
+  return [[...parts, ...free].map(cardText).join(" · "), ...(target ? [`ของ: ${target}`] : []), ...lines].join("\n");
 }
 
 function flatPayload(p: Prepared): Record<string, unknown> {
@@ -392,7 +411,7 @@ export async function runCrmTool(ctx: CrmToolCtx, name: string, rawArgs: unknown
       return {
         mode: "propose",
         kind: crmKindOf(prepared.op.id),
-        summary: await summarize(prepared, ctx.tenantId, system.id),
+        summary: await summarize(prepared, ctx.tenantId, system.id, await viewerOf(ctx)),
         payload: { ...flatPayload(prepared), opId: prepared.op.id, input: prepared.input, params: prepared.params, systemId: system.id },
       };
     }

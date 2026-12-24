@@ -13,7 +13,7 @@
 // ไฟล์นี้ห้าม import `./proposals` (proposals ต้อง import ที่นี่เพื่อ derive KIND_ACCESS — จะเป็นวงกลม)
 
 import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
-import { OP_KIND_MISMATCH_TH } from "./op-kind-match"; // H2-R2 (M5) ◂
+import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { htmlToText } from "@/lib/core/sanitize";
 import { z } from "zod";
 import { prisma, tenantDb } from "@/lib/core/db";

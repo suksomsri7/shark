@@ -11,7 +11,7 @@ import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อคว�
 import { tenantDb } from "@/lib/core/db";
 import { neutralAiWords } from "./neutral-words";
 import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
-import { opKindProblem } from "./op-kind-match"; // H2-R2 (M5) ◂
+import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { type MembershipCtx } from "@/lib/core/rbac";
 import type { Prisma } from "@prisma/client";
 import { closedRoomNote, DESTRUCTIVE_KINDS, isKnownKind, runKind, type ProposalKind } from "./proposals";

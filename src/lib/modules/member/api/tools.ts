@@ -16,8 +16,8 @@
 
 // 🔴 ใช้ `tenantDb` เท่านั้น (ผูก tenant ให้แล้ว) — โมดูลนี้ไม่ import `prisma` ดิบ (ด่าน F5)
 import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
-import { detailLines, idNamesOf } from "@/lib/ai/payload-detail"; // H2-R2 (M4) ◂
-import { OP_KIND_MISMATCH_TH } from "@/lib/ai/op-kind-match"; // H2-R2 (M5) ◂
+import { detailLines, idNamesWithin } from "@/lib/api/payload-detail"; // H2-R2 (M4) ◂
+import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { createHash } from "node:crypto";
 import { tenantDb } from "@/lib/core/db";
 import { htmlToText } from "@/lib/core/sanitize";
@@ -588,12 +588,13 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   if (FULL_CARD_OPS.has(op.id)) return head;
   // H2-R2 (M4) ▸ ค่าใหม่ทุกช่องที่จะเปลี่ยน (เบอร์ · อีเมล · ผู้ดูแล · สาขา · ฟิลด์ที่ร้านสร้าง) — ค่าติดต่ออยู่เฉพาะบรรทัดรายละเอียด:
   //   โมเดล/บันทึกได้แค่บรรทัดแรก · คนที่ยืนยันงานนี้ไม่ได้เห็นแบบปิดเบอร์/อีเมล (ai/pii-view.ts) ◂
-  const names = await idNamesOf(tenantId, params, body);
+  const names = await idNamesWithin(tenantId, ["member", "shop"], params, body); // ชื่อสมาชิกคนอื่น (customerIds) ไม่ค้นที่นี่ — คนที่ถามอาจมองไม่เห็นคนนั้น ◂
   names.idSearched = true;
   const skip = new Set(HEAD_KEYS);
   if (who) skip.add("id");
   if (typeof params.key === "string") skip.add("key");
-  if (Array.isArray(body.customerIds) && body.customerIds.length > 10) skip.add("customerIds"); // หัวบอกจำนวนแล้ว
+  if (Array.isArray(body.customerIds)) skip.add("customerIds"); // หัวบอกจำนวนแล้ว
+  if (typeof body.mergeId === "string" && parts.some((x) => x.startsWith("รวมกับ "))) skip.add("mergeId"); // หัวบอกชื่อแล้ว
   const lines = detailLines({ ...params, ...body }, names, skip).map((d) => `${d.label}: ${d.value}`);
   return [head, ...lines].join("\n");
 }

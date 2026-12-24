@@ -9,7 +9,7 @@
 // - AiProposal เป็น tenant-scoped → tenantDb({ tenantId }) inject tenantId ให้ทุก query (กันข้ามร้าน)
 
 import { safeCardSummary } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
-import { opKindProblem } from "./op-kind-match"; // H2-R2 (M5) ◂
+import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { prisma, tenantDb } from "@/lib/core/db";
 import { assertCan, evaluate, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { Prisma as PrismaNs, type Prisma, type SystemType, type UnitType, type PosPayType } from "@prisma/client";

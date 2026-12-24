@@ -593,6 +593,7 @@ try {
   const actor = aiMemberActor(tid, owner.id, { role: "OWNER", unitAccess: ["*"], permissions: {} });
   const tool = async (name: string, args: unknown) => JSON.parse(await runTool({ tenantId: tid, actor, conversationId: gOk.conv }, name, args)) as Any;
   const tShort = await tool("kb_create_article", { title: "QC T1 สั้น", body: "เนื้อหาสั้น QC", category: "ทั่วไป" });
+  const { cardText } = (await import("../src/lib/core/card-text.ts" as string)) as { cardText: (v: unknown) => string };
   const okBody = `${[1, 2, 3, 4, 5].map(para).join("\n\n")}\n\nQC-END-OF-TEXT`;
   const tLong = await tool("kb_create_article", { title: "QC T1 ยาว", body: okBody });
   const tOver = await tool("kb_create_article", { title: "QC T1 เกิน", body: "ก".repeat(1501) });
@@ -600,7 +601,7 @@ try {
   const tTel = [await tool("kb_create_article", { title: "QC T1 เบอร์", body: "ติดต่อคุณสมชาย โทร 081-234-5678" }), await tool("kb_create_article", { title: "ส่งที่ somchai@example.com", body: "x" }), await tool("kb_create_article", { title: "QC T1 หมวด", body: "x", category: "0812345678" })];
   chk("T1c", "เพิ่มบทความ: เกิน 1,500 ตัวอักษร = ปฏิเสธบอกให้แยก · พอดี 1,500 = เสนอได้ · ข้อมูลติดต่อในหัวข้อ/เนื้อหา/หมวด = ปฏิเสธ (แบบเดียวกับแก้บทความ)", /แยกเป็นหลายบทความ/.test(tOver.error ?? "") && !tOver.proposalId && !!tMax.proposalId && tTel.every((x) => !!x.error && !x.proposalId), "ปฏิเสธ", JSON.stringify([tOver, tMax.proposalId, tTel]).slice(0, 400));
   const tLongRow = await P.aiProposal.findUnique({ where: { id: tLong.proposalId }, select: { summary: true } });
-  chk("T1d", "คำตอบถึงโมเดล = หัวสั้นบรรทัดเดียว (≤200) · ข้อเสนอเก็บสรุปเต็ม", tLong.summary === 'เพิ่มบทความ "QC T1 ยาว" เข้าคลังความรู้' && tLongRow?.summary.includes(okBody), "หัวสั้น", JSON.stringify(tLong).slice(0, 300), "MAJOR");
+  chk("T1d", "คำตอบถึงโมเดล = หัวสั้นบรรทัดเดียว (≤200) · ข้อเสนอเก็บสรุปเต็ม", tLong.summary === 'เพิ่มบทความ "QC T1 ยาว" เข้าคลังความรู้' && tLongRow?.summary.includes(cardText(okBody)) /* ORACLE-EDIT (H2-R2 M1): เนื้อหาจากผู้เรียกครบทุกตัวอักษร แต่การขึ้นบรรทัดแสดงเป็น " ⏎ " (กันปลอมบรรทัดของเซิร์ฟเวอร์) ◂ */, "หัวสั้น", JSON.stringify(tLong).slice(0, 300), "MAJOR");
   const artT = await P.kbArticle.findFirst({ where: { tenantId: tid, title: "QC LC2 ปกติ" }, select: { id: true } });
   const tUpd = await tool("kb_update_article", { articleId: artT.id, body: `${para(1)}\n${para(2)}\nQC-UPD-END` });
   const ibT = (await (await R.inbox.GET(req(owner, "GET", undefined, `http://qc.invalid/api/mobile/secretary/inbox?tenantId=${tid}&take=100`))).json()) as Any;

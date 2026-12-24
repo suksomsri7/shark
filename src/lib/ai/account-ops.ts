@@ -56,7 +56,7 @@ import { neutralAiWords } from "./neutral-words"; // H2-R1 ◂
 import { detailLines, idNamesOf, payloadFields } from "./payload-detail"; // H2-R1 ◂
 import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { fcText } from "@/lib/modules/account/fx-shared"; // H2-R2 (S1) ◂
-import { OP_KIND_MISMATCH_TH } from "./op-kind-match"; // H2-R2 (M5) ◂
+import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. ผู้กระทำ (actor) ของฝั่ง AI
