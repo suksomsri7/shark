@@ -1032,7 +1032,7 @@ try {
         // 7 ผู้จัดการจำกัดสาขา × นโยบาย "เฉพาะสาขาเดียวกัน"
         const pf = (await P.memberField.findFirst({ where: { systemId: SYS.member, key: "phone" } })).id as string;
         await P.memberSensitivePolicy.create({ data: { tenantId: T, systemId: SYS.member, targetType: "FIELD", targetId: pf, roles: ["OWNER", "MANAGER"], hrPositions: [], hrDepartments: [], sameUnitOnly: true, logAccess: false } });
-        const P6 = `0622${PHONE.slice(4)}`;
+        const P6 = `0588${PHONE.slice(4)}`;
         const visitor = must(await api("POST", "member", "/members", { bearer: KEY.member.raw, body: { phone: P6, source: "WALK_IN", homeUnitId: UB } }), "visitor").customerId as string;
         await P.memberActivity.create({ data: { tenantId: T, customerId: visitor, module: "pos", type: "PURCHASE", summary: "ซื้อ", unitId: UA } });
         const MG: [string, string][] = [["get", `/members/${visitor}`], ["list", "/members?take=100"], ["brief", `/members/brief?ids=${visitor},${anon}`]];
