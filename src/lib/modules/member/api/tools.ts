@@ -431,14 +431,17 @@ async function nameOfMember(tenantId: string, systemId: string, customerId: unkn
   return name || row.memberCode || null;
 }
 
-/** สมาชิกทุกคนที่คำสั่งนี้อ้าง (path `/members/{id}` · customerId/mergeId/customerIds รวมที่ซ้อนหนึ่งชั้น เช่นผู้รับโอน) */
-function memberTargets({ op, input, params }: Prepared): string[] {
+/** `{id}` ใน path คือรหัสสมาชิก (ไม่ใช่คูปอง แคมเปญ ฯลฯ) */
+const memberInPath = (op: Prepared["op"]): boolean => /^\/members\/\{id\}(\/|$)/.test(op.path);
+
+/** สมาชิกทุกคนที่คำสั่งนี้อ้าง (path `/members/{id}` · customerId/mergeId/toCustomerId/customerIds รวมที่ซ้อนหนึ่งชั้น เช่นผู้รับโอน) · exported for qc-b2-r2 */
+export function memberTargets({ op, input, params }: Prepared): string[] {
   const out = new Set<string>();
-  if (/^\/members\/\{id\}(\/|$)/.test(op.path) && params.id) out.add(params.id);
+  if (memberInPath(op) && params.id) out.add(params.id);
   const walk = (v: unknown, depth: number): void => {
     if (!isRecord(v)) return;
     for (const [k, x] of Object.entries(v)) {
-      if ((k === "customerId" || k === "mergeId") && typeof x === "string" && x) out.add(x);
+      if ((k === "customerId" || k === "mergeId" || k === "toCustomerId") && typeof x === "string" && x) out.add(x);
       else if (k === "customerIds" && Array.isArray(x)) for (const id of x) if (typeof id === "string") out.add(id);
       else if (depth === 0) walk(x, 1);
     }
@@ -469,7 +472,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   const body = isRecord(input) ? input : {};
   const parts: string[] = [op.label];
 
-  const who = await nameOfMember(tenantId, systemId, params.id);
+  const who = memberInPath(op) ? await nameOfMember(tenantId, systemId, params.id) : null; // B2-R2 (F2): รหัสของคูปอง/แคมเปญไม่ใช่สมาชิก ◂
   if (who) parts.push(`สมาชิก "${who}"`);
 
   if (typeof body.firstName === "string" || typeof body.phone === "string") {

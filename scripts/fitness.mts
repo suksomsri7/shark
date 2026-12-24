@@ -1392,6 +1392,23 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
   chk("F13.43", "ชั้นความเสี่ยง: การประกาศถูกรูปทุกแถว และโค้ดอ่านชั้นผ่าน tierOf ที่เดียว", problems.length === 0, problems.slice(0, 6).join(" | "), "CRITICAL");
 }
 
+// native B2-R2 ▸ F13.45 — สวิตช์ "ให้ AI ทำทันที": คอลัมน์ `AiSystemAccess.level = AUTO` และ `McpOAuthGrant.immediateAt` อ่าน/เขียนได้เฉพาะไฟล์เจ้าของ
+//   ที่อื่นต้องถามผ่าน `liveImmediateModules` (ซึ่งตรวจว่าคนที่เปิดยังเป็นเจ้าของร้าน) — อ่านเองตรง ๆ = ข้ามด่านนั้น ◂
+{
+  const OWNERS = /^src\/lib\/(ai\/secretary\/(immediate|access|access-rules)|oauth\/(immediate|revoke))\.ts$/;
+  const direct = (s: string): boolean =>
+    /\bimmediateAt\b/.test(s) || (/aiSystemAccess/i.test(s) && /["']AUTO["']/.test(s)) || /\blevel\s*[!=]==?\s*["']AUTO["']|["']AUTO["']\s*[!=]==?\s*[\w.?!]*\blevel\b|\blevel:\s*["']AUTO["']/.test(s);
+  const bad: string[] = [];
+  let seen = 0;
+  for (const f of walk(join(ROOT, "src"), (x) => /\.tsx?$/.test(x))) {
+    const rel = f.slice(ROOT.length + 1);
+    if (!direct(readFileSync(f, "utf8"))) continue;
+    if (OWNERS.test(rel)) seen += 1;
+    else bad.push(rel);
+  }
+  chk("F13.45", `สวิตช์ทำทันทีถูกอ่านตรง ๆ เฉพาะไฟล์เจ้าของ (${seen} ไฟล์)`, bad.length === 0 && seen >= 4, bad.slice(0, 6).join(" | ") || `เจอไฟล์เจ้าของแค่ ${seen}`, "CRITICAL");
+}
+
 // native B2b ▸ F13.44 — เครื่องมืออ่านที่ยังตอบทันทีทั้งที่ชั้น ≥ 3 / ยังไม่ประกาศ (รายชื่อยกเว้นชั่วคราว `src/lib/api/risk-legacy-reads.ts`)
 //   แดงเมื่อ: เครื่องมืออ่านชั้น ≥ 3 นอกรายชื่อ (ผู้ช่วยได้ข้อเสนอที่ยังไม่มีทางส่งผลให้คน จน B2g) · รายชื่อไม่ตรงกับที่ตรึงไว้ · ชื่อไม่ใช่เครื่องมืออ่านที่มีจริง ◂
 {

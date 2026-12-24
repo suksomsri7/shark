@@ -44,6 +44,10 @@ const fromChatArgs = z
       .optional()
       .describe("Board the card should land on. Omit to use the board the shop configured for chat tasks."),
     columnName: z.string().max(120).optional().describe("Column on that board. Omit to use the configured or first column."),
+    title: z.string().trim().min(1).max(300).optional().describe("Card title you wrote after reading the conversation. Omit to use the customer's first line."),
+    description: z.string().max(4000).optional().describe("What needs to be done, in your own words. Omit to copy the customer's messages."),
+    dueAt: z.iso.datetime({ offset: true }).optional().describe("Due date and time with offset. Omit to use a day the customer mentioned, if any."),
+    checklist: z.array(z.string().trim().min(1).max(200)).max(10).optional().describe("Steps to tick off. Omit to use a list the customer typed, if any."),
   })
   .strict();
 
@@ -122,7 +126,7 @@ async function resolveColumn(
 export const CARD_FROM_CHAT_ADAPTER: KanbanToolAdapter = {
   args: fromChatArgs,
   description:
-    "Turn a customer chat conversation into ONE task card: reads the last messages of the thread, drafts a Thai title, description, due date and checklist, then asks the user to confirm.",
+    "Turn a customer chat conversation into ONE task card linked to the thread. Read the conversation yourself and send the title, description, due date and checklist; anything you leave out is filled from the customer's own messages. The user confirms before the card is created.",
   toCall: async (raw, tenantId, systemId, viewer) => {
     const args = fromChatArgs.parse(raw);
     // ด่านที่ 1 — สวิตช์ของร้าน (ผู้ช่วยข้ามไม่ได้ ไม่ว่าใครสั่ง)
@@ -141,8 +145,16 @@ export const CARD_FROM_CHAT_ADAPTER: KanbanToolAdapter = {
       board.id === cfg.boardId ? cfg.columnId : null,
     );
 
-    // ผู้ช่วยยังไม่มีตัวตนของคน ⇒ ไม่มี userId ให้ลงบันทึกการใช้เครดิต (ตัวร่างสำรองทำงานได้เสมอ)
-    const draft = await (await chatTask()).draftTaskFromChat({ tenantId, systemId: conv.systemId, actorUserId: "" }, conv.id);
+    // B2-R2 (F3) ▸ ผู้ช่วยที่เรียกเครื่องมือนี้เป็นโมเดลอยู่แล้ว — ให้มันเขียนเอง ช่องที่ไม่ส่งใช้ตัวร่างที่คำนวณจากข้อความ
+    //   🔴 ห้ามเรียกโมเดลของเรา/ตัดเครดิตร้านจากทางนี้ (`complete` ตอบว่าง = ตกไปตัวร่างสำรองเสมอ) ◂
+    const base = await (await chatTask()).draftTaskFromChat({ tenantId, systemId: conv.systemId, actorUserId: "" }, conv.id, { deps: { complete: async () => "" } });
+    const draft = {
+      title: args.title ?? base.title,
+      summary: args.description ?? base.summary,
+      dueAt: args.dueAt ? new Date(args.dueAt) : base.dueAt,
+      checklist: args.checklist ?? base.checklist,
+      readCount: base.readCount,
+    };
 
     return {
       input: {

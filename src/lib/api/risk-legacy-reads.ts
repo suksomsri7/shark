@@ -46,14 +46,14 @@ export const LEGACY_READ_TOOLS: Readonly<Record<string, ReadonlySet<string>>> = 
     "automation.rules.list",
   ]),
   member: new Set([
-    "campaigns.get", "campaigns.list", "campaigns.preview", "campaigns.stats", "channels.list", "giftcards.balance", "journeys.get", "journeys.list", "journeys.presets",
-    "journeys.runs", "journeys.stats", "members.activity", "members.duplicates.compare", "members.duplicates.list", "members.history", "members.identities.list",
+    "campaigns.get", "campaigns.list", "campaigns.preview", "channels.list", "giftcards.balance", "journeys.get", "journeys.list", "journeys.presets",
+    "members.activity", "members.duplicates.compare", "members.duplicates.list", "members.history", "members.identities.list",
     "members.import.status", "members.recommendOffer", "members.summary", "notifications.stats", "notifications.templates.list", "points.balance", "points.expiring",
-    "points.ledger", "points.quoteBurn", "points.quoteEarn", "points.rules.list", "referrals.leaderboard", "referrals.list", "referrals.program.get",
+    "points.ledger", "points.rules.list", "referrals.leaderboard", "referrals.list", "referrals.program.get",
     "reports.cohort", "reports.overview", "reports.points", "reports.promotions", "reports.rfm", "reports.tiers", "reviews.get", "reviews.list", "reviews.settings.get",
     "reviews.stats", "reviews.summary", "rewards.list", "rewards.redemptions.lookup", "segments.count", "segments.fields", "segments.get", "segments.list",
     "segments.members", "settings.get", "sources.links.list", "sources.report", "stamps.cards.list", "stamps.stats", "tiers.history", "tiers.list", "tiers.rules.dryRun",
-    "tiers.rules.get", "vouchers.forMember", "vouchers.list", "vouchers.templates.list", "wallet.get", "wallet.quote",
+    "tiers.rules.get", "vouchers.forMember", "vouchers.list", "vouchers.templates.list", "wallet.get",
   ]),
   pos: new Set([
     "products.lookup", "reports.anomalies", "reports.hourly", "reports.products", "reports.shifts", "sales.byDay", "sales.summary", "shifts.xReport",

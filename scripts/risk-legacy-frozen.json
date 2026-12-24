@@ -243,14 +243,11 @@
   "campaigns.get",
   "campaigns.list",
   "campaigns.preview",
-  "campaigns.stats",
   "channels.list",
   "giftcards.balance",
   "journeys.get",
   "journeys.list",
   "journeys.presets",
-  "journeys.runs",
-  "journeys.stats",
   "members.activity",
   "members.duplicates.compare",
   "members.duplicates.list",
@@ -264,8 +261,6 @@
   "points.balance",
   "points.expiring",
   "points.ledger",
-  "points.quoteBurn",
-  "points.quoteEarn",
   "points.rules.list",
   "referrals.leaderboard",
   "referrals.list",
@@ -300,8 +295,7 @@
   "vouchers.forMember",
   "vouchers.list",
   "vouchers.templates.list",
-  "wallet.get",
-  "wallet.quote"
+  "wallet.get"
  ],
  "pos": [
   "products.lookup",

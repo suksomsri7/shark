@@ -9,6 +9,7 @@ import { prisma, tenantDb } from "@/lib/core/db";
 import type { ApiOp } from "@/lib/api/op";
 import { ApiError } from "@/lib/api/respond";
 import type { RiskTable } from "@/lib/api/risk";
+import { lockedMember } from "@/lib/oauth/revoke";
 import { defaultLevelOf, isAiModule, moduleLabel } from "./access-rules";
 
 type ModuleRisk = { ops: readonly ApiOp[]; table: RiskTable };
@@ -40,12 +41,15 @@ const isDuplicate = (e: unknown): boolean => (e as { code?: string } | null)?.co
  */
 export async function setImmediate(tenantId: string, userId: string, module: string, on: boolean): Promise<{ module: string; enabled: boolean }> {
   if (!isAiModule(module) || !Object.hasOwn(RISK_OF, module)) throw new ApiError(422, "validation", "ระบบนี้ไม่มีคำสั่งที่ให้ AI ทำทันทีได้", "This system does not support immediate actions.");
+  const ownerOnly = () => new ApiError(403, "forbidden", "เปิดหรือปิดได้เฉพาะเจ้าของร้าน", "Only the shop owner can change this switch.");
   const m = userId ? await prisma.membership.findUnique({ where: { userId_tenantId: { userId, tenantId } }, select: { role: true, acceptedAt: true } }) : null;
-  if (m?.role !== "OWNER" || !m.acceptedAt) throw new ApiError(403, "forbidden", "เปิดหรือปิดได้เฉพาะเจ้าของร้าน", "Only the shop owner can change this switch.");
+  if (m?.role !== "OWNER" || !m.acceptedAt) throw ownerOnly();
   if (on && (await immediateCommands(module)).length === 0) throw conflict(NOT_READY_TH, "This system is not ready for immediate actions yet.");
 
   try {
     await prisma.$transaction(async (tx) => {
+      // B2-R2 (F5): ตรวจซ้ำพร้อมล็อกแถวสมาชิก — ถูกลดบทบาทสวนกัน = ฝั่งนั้นรอแล้วล้างค่าที่เพิ่งเปิด
+      if ((await lockedMember(tx, tenantId, userId)) !== "OWNER") throw ownerOnly();
       const row = await tx.aiSystemAccess.findUnique({ where: { tenantId_module: { tenantId, module } }, select: { level: true, setById: true } });
       const was = row?.level ?? defaultLevelOf(module);
       if (on ? was === "AUTO" && row?.setById === userId : was !== "AUTO") return;
@@ -91,7 +95,7 @@ export async function immediateView(tenantId: string): Promise<ImmediateRow[]> {
     liveImmediateModules(tenantId),
   ]);
   const open = new Set(systems.map((s) => String(s.type).toLowerCase()));
-  const names = new Map((await prisma.user.findMany({ where: { id: { in: rows.filter((r) => r.level === "AUTO").map((r) => r.setById ?? "") } }, select: { id: true, name: true, email: true } })).map((u) => [u.id, u.name || u.email]));
+  const names = new Map((await prisma.user.findMany({ where: { id: { in: rows.filter((r) => r.level === "AUTO").map((r) => r.setById ?? "") } }, select: { id: true, name: true } })).map((u) => [u.id, u.name?.trim() || "เจ้าของร้าน"])); // B2-R2 (F8): ห้ามส่งอีเมล
   return Promise.all(
     Object.keys(RISK_OF).filter((m) => open.has(m)).map(async (module): Promise<ImmediateRow> => {
       const row = rows.find((r) => r.module === module);

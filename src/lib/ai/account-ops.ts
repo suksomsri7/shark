@@ -877,9 +877,21 @@ const RENDERERS: Record<string, (data: unknown) => unknown> = {
 /** B2-R1 (R1-6) ▸ ผลที่มีลิงก์สาธารณะของเอกสารลูกค้า (เปิดได้โดยไม่ล็อกอิน) — ผู้ช่วยเห็นข้อความแต่ไม่เห็นลิงก์ ◂ */
 const PUBLIC_LINK_OPS: ReadonlySet<string> = new Set(["documents.send-status", "documents.send-preview"]);
 
-/** exported for qc-b2-r1 R1-6.4 */
+/** ลิงก์ที่มีไว้ส่งให้ลูกค้าจ่ายเงิน ไม่ใช่ตัวไฟล์ */
+const SHAREABLE_URL_OPS: ReadonlySet<string> = new Set(["payment-requests.list"]);
+
+/** B2-R2 (F4) ▸ ตัดที่อยู่ไฟล์ (url · fileUrl · thumbUrl · imageUrl …) ออกจากผลฝั่งผู้ช่วย — เปิดได้โดยไม่ล็อกอิน · ชื่อ ชนิด ขนาด รหัสไฟล์ยังอยู่ ◂ */
+function withoutFileUrls(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(withoutFileUrls);
+  if (!isRecord(v) || v instanceof Date) return v;
+  return Object.fromEntries(Object.entries(v).filter(([k]) => !/^(url|\w+Url)$/.test(k)).map(([k, x]) => [k, withoutFileUrls(x)]));
+}
+
+/** ผลที่ผู้ช่วยเห็น (exported for qc-b2-r1 · qc-b2-r2) */
 export function renderToolResult(op: ApiOp, env: { data: unknown; page?: unknown; extra?: Record<string, unknown> }): unknown {
-  return PUBLIC_LINK_OPS.has(op.id) ? withoutLinks(renderResult(op, env)) : renderResult(op, env);
+  if (PUBLIC_LINK_OPS.has(op.id)) return withoutLinks(renderResult(op, env));
+  if (SHAREABLE_URL_OPS.has(op.id)) return renderResult(op, env);
+  return renderResult(op, { ...env, data: withoutFileUrls(env.data), ...(env.extra ? { extra: withoutFileUrls(env.extra) as Record<string, unknown> } : {}) });
 }
 
 function renderResult(op: ApiOp, env: { data: unknown; page?: unknown; extra?: Record<string, unknown> }): unknown {
@@ -940,9 +952,14 @@ function estimateDocTotal(input: unknown): number | null {
   return Math.round(total - num(d.discountSatang));
 }
 
+const seesAs = (viewer?: MembershipCtx | null) => (action: string): boolean => !viewer || membershipCanAccount(viewer, action);
+
 /** B2-R1 (R1-5) ▸ สรุปบอกเลข/ชื่อ/ยอดเฉพาะที่ผู้ถามเปิดดูเองได้ · คำสั่งที่ทำกับเอกสารหรือผู้ติดต่อใบเดียวซึ่งเขาดูไม่ได้ = ปฏิเสธเหมือนไม่มีจริง ◂ */
 async function unseenTarget(p: Prepared, tenantId: string, systemId: string, can: (action: string) => boolean): Promise<string | null> {
-  if (isDocScopedOp(p.op) && !(await documentLabelOf(tenantId, systemId, p.params.id, can))) return "ไม่พบเอกสารนี้";
+  // B2-R2 (F1): เอกสารที่อ้างใน body ด้วย (รับชำระ · ขอชำระ)
+  const bodyDoc = rec(p.input).documentId;
+  const docIds = [...(isDocScopedOp(p.op) ? [p.params.id] : []), ...(typeof bodyDoc === "string" && bodyDoc ? [bodyDoc] : [])];
+  for (const id of docIds) if (!(await documentLabelOf(tenantId, systemId, id, can))) return "ไม่พบเอกสารนี้";
   if (/^\/contacts\/\{id\}(\/|$)/.test(p.op.path) && !(can("account.contact.view") && (await contactNameOf(tenantId, systemId, p.params.id)))) return "ไม่พบผู้ติดต่อนี้";
   return null;
 }
@@ -1041,10 +1058,7 @@ export async function runAccountTool(
     // ACC T7.6 ▸ รั้ว: ผู้ถามต้องทำ op นี้ได้เอง · วงเงินของบทบาท · งานกลับไม่ได้ = สองชั้น · `acknowledge` ของโมเดลถูกตัด ◂
     const fenced = await fenceProposal(prepared, tenantId, system.id, opts);
     if ("error" in fenced) return { mode: "error", error: fenced.error };
-    const can = (action: string): boolean => !opts.viewer || membershipCanAccount(opts.viewer, action);
-    const unseen = await unseenTarget(prepared, tenantId, system.id, can);
-    if (unseen) return { mode: "error", error: unseen };
-    const summary = await summarize(prepared, tenantId, system.id, can);
+    const summary = await summarize(prepared, tenantId, system.id, seesAs(opts.viewer));
     return {
       mode: "propose",
       kind: accountKindOf(prepared.op.id),
@@ -1093,6 +1107,9 @@ async function fenceProposal(
   if (opts.viewer && !membershipCanAccount(opts.viewer, op.action) && !(op.altActions ?? []).some((a) => membershipCanAccount(opts.viewer!, a))) {
     return { error: `คุณไม่มีสิทธิ์ "${op.label}" ในระบบบัญชีเอง — เลขาจึงเสนอรายการนี้แทนคุณไม่ได้ (ต้องมีสิทธิ์ ${op.action}) ขอให้เจ้าของร้านเปิดสิทธิ์ หรือให้ผู้มีสิทธิ์เป็นผู้สั่ง` };
   }
+  // B2-R2 (F1): มองเห็นเอกสาร/ผู้ติดต่อก่อน แล้วค่อยคิดวงเงิน — ข้อความเกินวงเงินบอกยอดของเอกสาร
+  const unseen = await unseenTarget(prepared, tenantId, systemId, seesAs(opts.viewer));
+  if (unseen) return { error: unseen };
   const modelAckIgnored: string[] = [];
   if (isRecord(prepared.input) && "acknowledge" in prepared.input) {
     const a = prepared.input.acknowledge;

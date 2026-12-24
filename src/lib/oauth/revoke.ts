@@ -23,6 +23,32 @@ export async function revokeGrantsInTx(tx: Tx, w: { tenantId: string; userId: st
   return rows.length;
 }
 
+type SwitchTx = Pick<Prisma.TransactionClient, "aiSystemAccess" | "mcpOAuthGrant" | "auditLog">;
+/**
+ * B2-R2 (F5) ▸ บทบาทเปลี่ยนหรือถูกถอนสมาชิกภาพ = ดับ "ให้ AI ทำทันที" ทั้งสองชั้นที่คนนี้เปิดไว้ (ระบบของร้าน + การเชื่อมของเขา) ต้องยืนยันใหม่
+ *   เรียก **หลัง** เขียนแถว Membership ในธุรกรรมเดียวกัน: คนที่กำลังเปิดสวิตช์ถือล็อกแถวนั้นอยู่ (`lockedMember`) ⇒ รอจนเห็นค่าที่เขาเพิ่งเขียน ◂
+ */
+export async function clearImmediateInTx(tx: SwitchTx, w: { tenantId: string; userId: string }, by: RevokeBy): Promise<void> {
+  const mine = { tenantId: w.tenantId, level: "AUTO", setById: w.userId };
+  const on = { tenantId: w.tenantId, userId: w.userId, immediateAt: { not: null } };
+  const systems = await tx.aiSystemAccess.findMany({ where: mine, select: { module: true } });
+  const grants = await tx.mcpOAuthGrant.findMany({ where: on, select: { id: true, clientName: true } });
+  if (systems.length) await tx.aiSystemAccess.updateMany({ where: mine, data: { level: "DRAFT" } });
+  if (grants.length) await tx.mcpOAuthGrant.updateMany({ where: on, data: { immediateAt: null } });
+  const who = { tenantId: w.tenantId, actorType: by.actorId ? ("USER" as const) : ("SYSTEM" as const), actorId: by.actorId, before: { enabled: true } };
+  const data = [
+    ...systems.map((s) => ({ ...who, action: "ai.immediate.system.set", targetType: "AiSystemAccess", targetId: s.module, after: { enabled: false, level: "DRAFT", ofUser: w.userId, reason: by.reason } })),
+    ...grants.map((g) => ({ ...who, action: "ai.immediate.connection.set", targetType: "McpOAuthGrant", targetId: g.id, after: { enabled: false, client: g.clientName, ofUser: w.userId, reason: by.reason } })),
+  ];
+  if (data.length) await tx.auditLog.createMany({ data });
+}
+
+/** บทบาทปัจจุบันของสมาชิกที่ยังอยู่ในร้าน พร้อมล็อกแถวจนจบธุรกรรม (คนอื่นเปลี่ยนบทบาทสวนไม่ได้) · ไม่ใช่สมาชิก = null */
+export async function lockedMember(tx: Pick<Prisma.TransactionClient, "$queryRaw">, tenantId: string, userId: string): Promise<string | null> {
+  const [m] = await tx.$queryRaw<{ role: string }[]>`SELECT "role"::text AS "role" FROM "Membership" WHERE "tenantId" = ${tenantId} AND "userId" = ${userId} AND "acceptedAt" IS NOT NULL FOR SHARE`;
+  return m?.role ?? null;
+}
+
 /** เผื่อนาฬิกาของเซิร์ฟเวอร์กับฐานต่างกัน */
 const CLOCK_SLACK_MS = 60_000;
 /**

@@ -7,6 +7,7 @@ import { prisma } from "@/lib/core/db";
 import { ApiError } from "@/lib/api/respond";
 import { scopeAllowsPropose } from "./config";
 import { grantTooOld, listConnections } from "./grants";
+import { lockedMember } from "./revoke";
 
 const notFound = () => new ApiError(404, "not_found", "ไม่พบการเชื่อมต่อนี้ หรือตัดไปแล้ว", "Connection not found.");
 
@@ -23,6 +24,7 @@ export async function setGrantImmediate(tenantId: string, grantId: string, userI
   if (on && g.userId !== userId) throw new ApiError(403, "forbidden", "เปิดได้เฉพาะคนที่เชื่อมแอปนี้เอง — เจ้าของร้านปิดได้อย่างเดียว", "Only the person who connected this app can turn this on.");
   if (on && !scopeAllowsPropose(g.scope)) throw new ApiError(409, "state_conflict", "แอปนี้เชื่อมไว้แบบอ่านอย่างเดียว — ต้องเชื่อมใหม่โดยไม่เลือกอ่านอย่างเดียวก่อน", "This connection is read only.");
   await prisma.$transaction(async (tx) => {
+    if ((await lockedMember(tx, tenantId, userId)) !== role) throw new ApiError(409, "state_conflict", "สิทธิ์ของคุณเพิ่งเปลี่ยน — เปิดดูใหม่แล้วลองอีกครั้ง", "Your role changed at the same time. Read it again."); // B2-R2 (F5)
     const { count } = await tx.mcpOAuthGrant.updateMany({
       where: { id: g.id, tenantId, revokedAt: null, immediateAt: on ? null : { not: null } },
       data: { immediateAt: on ? new Date() : null },

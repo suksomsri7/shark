@@ -3,13 +3,16 @@
 // ตั้งต้นจาก `kanban-briefs/K3-risk-table.md` ของ session บอร์ดงาน แล้วตัดสินใหม่จากโค้ด — จุดที่ต่างมีคำว่า "ต่างจาก K3"
 // 🔴 op ใหม่ต้องเพิ่มแถวที่นี่ใน commit เดียวกัน (fitness F13.42)
 
-import type { RiskByState, RiskRow, RiskTable } from "@/lib/api/risk";
+import type { RiskByInput, RiskByState, RiskRow, RiskTable } from "@/lib/api/risk";
 
 const read = (why = "อ่าน"): RiskRow => ({ tier: 1, why });
 const forever = (why: string): RiskRow => ({ tier: 4, why });
 /** ส่งค่าเดิมกลับด้วยคำสั่งเดียวกัน */
 const self = (id: string, why = "ส่งค่าเดิมกลับได้"): RiskRow => ({ tier: 2, why, undo: id });
 const pair = (undo: string | readonly string[], why: string): RiskRow => ({ tier: 2, why, undo });
+
+/** B2-R2 (F8) ▸ แก้ชื่อหรือข้อความที่ทีมเขียน = คนยืนยัน: ข้อความเดิมหาย หรือเหลือแค่ในบันทึกที่ไม่มีคำสั่งไหนเอากลับมาให้ ◂ */
+const text = (...fields: string[]): RiskByInput[] => fields.map((field) => ({ field, sent: true, tier: 3, why: "ระบบไม่เก็บข้อความเดิมไว้ให้ย้อน" }));
 
 /**
  * การ์ดแจ้งซ่อมหอ (`sourceKey` ขึ้นต้น `dorm.repair#` · ดูตัวการ์ดเองและต้นฉบับของการ์ดสะท้อน):
@@ -39,8 +42,9 @@ export const KANBAN_RISK: RiskTable = {
     "boards.summary": read(),
     "boards.create": { tier: 3, why: "คำสั่งย้อน (เก็บบอร์ด) เป็นชั้น 4 · ต่างจาก K3 (2)", undo: "boards.archive" },
     "boards.update": {
-      ...self("boards.update", "ชื่อ/รายละเอียด/สี ส่งค่าเดิมกลับได้"),
+      ...self("boards.update", "สี ส่งค่าเดิมกลับได้"),
       byInput: [
+        ...text("name", "description"),
         { field: "visibility", sent: true, tier: 4, why: "เปลี่ยนว่าใครเห็นบอร์ด (สิทธิ์)" },
         { field: "unitId", sent: true, tier: 4, why: "ย้ายสาขา = เปลี่ยนว่าใครเห็นบอร์ด (สิทธิ์)" },
       ],
@@ -69,8 +73,8 @@ export const KANBAN_RISK: RiskTable = {
     "columns.list": read(),
     "columns.create": pair("columns.archive", "คอลัมน์ใหม่ เก็บเข้าคลังได้"),
     "columns.update": {
-      ...self("columns.update", "ชื่อ/เพดานงาน ส่งค่าเดิมกลับได้"),
-      byInput: [{ field: "isDoneColumn", sent: true, tier: 4, why: "เขียนเวลาเสร็จของการ์ดทุกใบในคอลัมน์ทับ เวลาเดิมหาย" }],
+      ...self("columns.update", "เพดานงาน ส่งค่าเดิมกลับได้"),
+      byInput: [...text("name"), { field: "isDoneColumn", sent: true, tier: 4, why: "เขียนเวลาเสร็จของการ์ดทุกใบในคอลัมน์ทับ เวลาเดิมหาย" }],
     },
     "columns.move": self("columns.move", "ย้ายกลับได้"),
     "columns.archive": { tier: 3, why: DANGER, undo: "columns.restore" },
@@ -92,10 +96,7 @@ export const KANBAN_RISK: RiskTable = {
     "cards.duplicate": pair("cards.archive", "การ์ดใหม่ เก็บเข้าคลังได้"),
     "cards.update": {
       ...self("cards.update", "วันและการเตือน ส่งค่าเดิมกลับได้"),
-      byInput: [
-        { field: "title", sent: true, tier: 3, why: "ระบบไม่เก็บข้อความเดิม" },
-        { field: "description", sent: true, tier: 3, why: "ระบบไม่เก็บข้อความเดิม" },
-      ],
+      byInput: text("title", "description"),
     },
     "cards.setDue": self("cards.setDue"),
     "cards.move": { ...self("cards.move", "ย้ายกลับได้"), byState: MOVE_STATE, toolInput: { omit: ["force"] } },
@@ -123,13 +124,13 @@ export const KANBAN_RISK: RiskTable = {
     // ── ป้าย · ขั้นตอน · ความเห็น · ไฟล์ ──
     "labels.list": read(),
     "labels.create": pair("labels.delete", "ป้ายใหม่ยังไม่มีการ์ดใช้"),
-    "labels.update": self("labels.update"),
+    "labels.update": { ...self("labels.update", "สี ส่งค่าเดิมกลับได้"), byInput: text("name") },
     "labels.delete": forever("ลบถาวร และหลุดจากการ์ดทุกใบ"),
     "checklists.create": pair("checklists.delete", "ชุดใหม่ ลบได้"),
-    "checklists.update": self("checklists.update"),
+    "checklists.update": { ...self("checklists.update"), byInput: text("title") },
     "checklists.delete": forever("ลบถาวรพร้อมทุกข้อ"),
     "checklist-items.create": pair("checklist-items.delete", "ข้อใหม่ ลบได้"),
-    "checklist-items.update": self("checklist-items.update"),
+    "checklist-items.update": { ...self("checklist-items.update", "ติ๊ก/คน/วัน ส่งค่าเดิมกลับได้"), byInput: text("text") },
     "checklist-items.delete": forever("ลบถาวร"),
     "checklist-items.move": self("checklist-items.move", "ย้ายกลับได้"),
     "comments.list": read(),
@@ -143,18 +144,18 @@ export const KANBAN_RISK: RiskTable = {
     // ── ฟิลด์ · แม่แบบ · มุมมอง ──
     "fields.list": read(),
     "fields.create": pair("fields.delete", "ช่องใหม่ยังไม่มีค่า ลบได้"),
-    "fields.update": self("fields.update", "ส่งค่าเดิมกลับได้ · ค่าบนการ์ดไม่ถูกลบ"),
+    "fields.update": { ...self("fields.update", "ส่งค่าเดิมกลับได้ · ค่าบนการ์ดไม่ถูกลบ"), byInput: text("name") },
     "fields.delete": forever("ลบถาวรพร้อมค่าของการ์ดทุกใบ"),
     "fields.reorder": self("fields.reorder", "ส่งลำดับเดิมกลับได้"),
     "templates.list": read(),
     "templates.cards.list": read(),
     "templates.cards.create": pair("templates.cards.delete", "แม่แบบใหม่ในบอร์ดเดิม ลบได้"),
-    "templates.cards.update": self("templates.cards.update"),
+    "templates.cards.update": { ...self("templates.cards.update"), byInput: text("name", "title", "description") },
     "templates.cards.delete": forever("ลบถาวร"),
     "templates.cards.reorder": self("templates.cards.reorder", "ส่งลำดับเดิมกลับได้"),
     "views.list": read(),
     "views.create": pair("views.delete", "มุมมองใหม่ ลบได้"),
-    "views.update": self("views.update"),
+    "views.update": { ...self("views.update"), byInput: text("name") },
     "views.delete": forever("ลบถาวร"),
     "views.reorder": self("views.reorder", "ส่งลำดับเดิมกลับได้"),
     "views.system.list": read(),
