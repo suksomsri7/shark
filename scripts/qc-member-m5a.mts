@@ -1,4 +1,4 @@
-// QC — ใบ M5a: คำสั่งชุดแรกของจอแอปสมาชิก ผ่านทางเข้าแอป `/api/mobile/v1/member/*` (M5A-0…22 · รอบ 2: 7 และ 13–17 · รอบ 3: 18–22)
+// QC — ใบ M5a: คำสั่งชุดแรกของจอแอปสมาชิก ผ่านทางเข้าแอป `/api/mobile/v1/member/*` (M5A-0…23 · รอบ 2: 7 และ 13–17 · รอบ 3: 18–22 · รอบ 4: 23 + 21.4)
 // เกณฑ์: ledger/native-plan/CONTRACT.md ข้อ 8.1 · คู่มือจอ: ledger/native-plan/member/M5A-COMMANDS.md
 //
 // ยิงผ่าน handler ของ route จริง (ไม่มี server) บนฐาน QC · ร้านชั่วคราว `qc-m5a-<rand>-*` สร้างเองลบเองเมื่อจบ
@@ -830,7 +830,8 @@ try {
       const ids = async (f: Any) => (await list.listMembers(ctx, me, { f })).items.map((i: Any) => i.id);
       const far = await app(mgrA, "GET", `/members/${memFar}`);
       const row = (await list.listMembers(ctx, me, { q: rand, take: 100 })).items.find((i: Any) => i.id === memFar);
-      const segN = (await seg.countSegment(ctx, me, { groups: [{ match: "ALL", conditions: [{ field: "homeUnitId", op: "eq", value: UB }] }] }).catch(() => ({ count: 0 }))).count;
+      const inUnit = async (value: string): Promise<number> => (await seg.countSegment(ctx, me, { groups: [{ match: "ALL", conditions: [{ field: "unit", op: "eq", value }] }] })).count;
+      const segN = { a: await inUnit(UA), b: await inUnit(UB) };
       return { writes, far, row, byIll: await ids({ ill: SECRET }), bySalary: await ids({ salary: SECRET }), segN };
     };
     const allGone = (w: Record<string, string>) => Object.values(w).every((x) => x === "404");
@@ -843,7 +844,7 @@ try {
     const hidden = (r: Res) => { const ss = r.body?.data?.sections ?? []; return ss.find((x: Any) => x.id === sec)?.visible === false && ss.flatMap((x: Any) => x.fields).find((x: Any) => x.key === "salary")?.hidden === true && !r.text.includes(SECRET); };
     const [near, visit] = [await app(mgrA, "GET", `/members/${memA}`), await app(mgrA, "GET", `/members/${memVisit}`)];
     chk("21.3", "เปิด: ดูโปรไฟล์คนสาขา ข ได้ แต่ข้อมูลอ่อนไหวปิด (โปรไฟล์ · ตาราง) · คนสาขาตัวเอง/เคยมาใช้บริการเห็นเหมือนเดิม", p1.far.status === 200 && hidden(p1.far) && !!p1.row && !JSON.stringify(p1.row).includes(SECRET) && near.text.includes(SECRET) && visit.text.includes(SECRET), "ปิด/เห็น", [sum(p1.far), p1.row, near.text.includes(SECRET), visit.text.includes(SECRET)]);
-    chk("21.4", "เปิด: กรองด้วยฟิลด์อ่อนไหวไม่เจอคนสาขา ข (เดาค่าไม่ได้) · กลุ่มลูกค้ายังจำกัดสาขา", !p1.byIll.includes(memFar) && !p1.bySalary.includes(memFar) && p1.byIll.includes(memA) && p1.segN === p0.segN, "ไม่เจอ", [p1.byIll, p1.bySalary, p0.segN, p1.segN]);
+    chk("21.4", "เปิด: กรองด้วยฟิลด์อ่อนไหวไม่เจอคนสาขา ข (เดาค่าไม่ได้) · กลุ่มลูกค้ายังจำกัดสาขา", !p1.byIll.includes(memFar) && !p1.bySalary.includes(memFar) && p1.byIll.includes(memA) && p0.segN.a > 0 && p0.segN.b === 0 && isDeepStrictEqual(p1.segN, p0.segN), "ไม่เจอ", [p1.byIll, p1.bySalary, p0.segN, p1.segN]);
     const [e, st] = [await earn(staffA, memFar, 100_000), await app(staffA, "POST", `/members/${memFar}/stamps`, { cardId: cardFree })];
     const vd = await app(staffA, "POST", `/stamps/events/${st.body?.data?.eventId}/void`, {});
     chk("21.5", "เปิด: ให้แต้ม ประทับ ย้อนตรา คนสาขา ข ได้", e.body?.data?.points === 40 && st.status === 200 && vd.body?.data?.voided === 1, "200", [e, st, vd].map(sum));
@@ -880,6 +881,73 @@ try {
     const codes: number[] = [];
     for (let i = 0; i < 32; i++) codes.push((await app(staffA, "POST", "/members", { name: "ไล่", phone: phone(2), source: "WALK_IN" })).status);
     chk("22.3", "ไล่ตรวจเบอร์ด้วยการสมัคร: ครั้งที่ 31 เป็นต้นไป → 429", codes.slice(0, 30).every((x) => x === 409) && codes.slice(30).every((x) => x === 429), "409×30 429×2", codes);
+  }
+  // ═══ 23 รอบ 4: คำขออนุมัติมียอด/สาขา · ค้นด้วยบางส่วนของเบอร์ข้ามสาขา · คูปองเฉพาะคนในกระเป๋า ═══
+  {
+    await cool();
+    const ids = (r: Res): string[] => (r.body?.data?.items ?? []).map((i: Any) => i.id);
+    const approval = (await import("@/lib/modules/approval/service")) as Any;
+    const vis = (await import("@/lib/modules/member/visibility")) as Any;
+    const list = (await import("@/lib/modules/member/list")) as Any;
+    const m = await mkMember(S.key, `สายสาขา${rand}`, UA, 301);
+    const chain = (role: string, unitId: string) => approval.createPolicy({ tenantId: S.t }, { name: "สายของสาขา", entityType: "member.point.adjust", unitId, steps: [{ order: 1, approverRole: role }] });
+    const polA = await chain("MANAGER", UA);
+    const b0 = await balance(m);
+    const [rs, rm, rb] = [await earn(staffA, m, MILLION), await earn(mgrA, m, 2_500_000), await earn(owner, m, 100_000, { unitId: UB })];
+    const reqOf = async (r: Res) => P.approvalRequest.findFirst({ where: { tenantId: S.t, id: r.body?.data?.approvalRequestId ?? "-" } });
+    const [qs, qm] = [await reqOf(rs), await reqOf(rm)];
+    chk("23.1", "สายอนุมัติผูกสาขา ก ถูกจับ: พนักงานและผู้จัดการเกินเพดาน → pending ไม่มีแต้มเข้า", rs.body?.data?.pending === true && rm.body?.data?.pending === true && rb.body?.data?.points === 40 && (await balance(m)) === b0 + 40, "pending×2", [rs, rm, rb].map(sum));
+    const card = qs && (await P.pointAdjustRequest.findFirst({ where: { tenantId: S.t, approvalRequestId: qs.id } }));
+    chk("23.2", "คำขอบอกผู้อนุมัติ: ยอดซื้อ สาขา · ใบแนบบอกสมาชิก แต้ม เหตุผล", qs?.amountSatang === MILLION && qs.unitId === UA && qm?.amountSatang === 2_500_000 && qm.unitId === UA && card?.customerId === m && card.delta === 40_000 && card.reason.includes("1,000,000 บาท"), "ครบ", [qs, qm, card]);
+    const mgrOf = async (units: string[]) => ({ userId: (await grant(S.t, S.sys.MEMBER, "MANAGER", units, [])).userId, role: "MANAGER", unitAccess: units, permissions: {} });
+    const [farMgr, nearMgr] = [await mgrOf([UB]), await mgrOf([UA])];
+    const seen = async (w: Any) => ((await approval.listPending({ tenantId: S.t }, w)) as Any[]).some((x) => x.id === qs?.id);
+    const [seeFar, seeNear] = [await seen(farMgr), await seen(nearMgr)];
+    const dFar = qs && (await approval.decide(farMgr, { tenantId: S.t }, qs.id, { decision: "APPROVED" }));
+    const stFar = (await reqOf(rs))?.status;
+    const dNear = qs && (await approval.decide(nearMgr, { tenantId: S.t }, qs.id, { decision: "REJECTED" }));
+    chk("23.3", "ผู้จัดการสาขา ข ไม่เห็นและตัดสินคำขอของสาขา ก ไม่ได้ · ผู้จัดการสาขา ก ตัดสินได้", !seeFar && seeNear && dFar?.ok === false && stFar === "PENDING" && dNear?.ok === true, "ไม่ได้/ได้", [seeFar, seeNear, dFar, stFar, dNear]);
+    await approval.setPolicyActive({ tenantId: S.t }, polA.id, false);
+    const polB = await chain("OWNER", UB);
+    const other = await earn(mgrA, m, 2_500_000);
+    chk("23.4", "สายของสาขา ข ไม่จับรายการของสาขา ก", other.body?.data?.points === 1000 && other.body.data.pending === undefined, "ได้ทันที", sum(other), "MAJOR");
+    await approval.setPolicyActive({ tenantId: S.t }, polB.id, false);
+
+    const mail = `far.${rand}@qc.invalid`;
+    const second = `02${phone(302).slice(2)}`;
+    await P.customer.update({ where: { id: memFar }, data: { email: mail, phone2: second } });
+    await P.memberField.updateMany({ where: { tenantId: S.t, key: { in: ["phone", "phone2", "email"] } }, data: { filterable: true } });
+    const [far, near, code0] = [phone(2), phone(1), (await P.customer.findUnique({ where: { id: memFar } })).memberCode as string];
+    const find = async (q: string): Promise<string[]> => ids(await app(staffA, "GET", `/members/search?q=${encodeURIComponent(q)}&take=20`));
+    const parts = [far.slice(0, 8), far.slice(3, 8), far.slice(-5), far.slice(0, 9), `${far.slice(0, 3)}%${far.slice(-4)}`, second.slice(0, 8), second.slice(-4), mail.slice(0, 9), `${mail.slice(0, 5)}%`, "@qc.invalid"];
+    const whole = [FAR, code0, far, `+66${far.slice(1)}`, `${far.slice(0, 3)}-${far.slice(3, 6)}-${far.slice(6)}`, far.slice(-4), mail, mail.toUpperCase(), second];
+    const own = [near, near.slice(0, 8), near.slice(3, 8), near.slice(-4), near.slice(-6)];
+    const hits = async (qs2: string[], id: string) => { const o: string[] = []; await cool(); for (const q of qs2) if ((await find(q)).includes(id)) o.push(q); return o; };
+    const byF = async () => { const o: string[] = []; for (const f of [{ phone: far.slice(3, 8) }, { phone: `=${far}` }, { phone2: second.slice(0, 6) }, { email: mail.slice(0, 5) }]) if ((await list.listMembers({ tenantId: S.t, systemId: S.sys.MEMBER }, { userId: staffA.userId, role: "STAFF", unitAccess: [UA], permissions: { "member.customer.read": true } }, { f, take: 100 })).items.some((i: Any) => i.id === memFar)) o.push(JSON.stringify(f)); return o; };
+    const setAll = (on: boolean) => vis.setSeesAllBranches({ tenantId: S.t, systemId: S.sys.MEMBER, actorUserId: uOwner }, { userId: uOwner, role: "OWNER", unitAccess: [], permissions: {} }, on);
+    const off = { far: await hits([...parts, ...whole], memFar), own: await hits(own, memA) };
+    await cool();
+    await setAll(true);
+    const on = { parts: await hits(parts, memFar), whole: await hits(whole, memFar), own: await hits(own, memA), visit: await hits([phone(3).slice(3, 8)], memVisit), f: await byF() };
+    await setAll(false);
+    chk("23.5", "สวิตช์เปิด: ค้นด้วยบางส่วนของเบอร์/อีเมลไม่เจอคนสาขาอื่น (ไล่เบอร์เต็มไม่ได้)", on.parts.length === 0, "ไม่เจอ", on.parts);
+    chk("23.6", "สวิตช์เปิด: ชื่อ · รหัสสมาชิก · เบอร์/อีเมลเต็ม · 4 ตัวท้าย เจอคนสาขาอื่น", isDeepStrictEqual(on.whole, whole), "ครบ", on.whole);
+    chk("23.7", "คนสาขาตัวเอง/เคยมาใช้บริการ ค้นด้วยบางส่วนได้เหมือนเดิมทั้งเปิดและปิด · ปิด = ไม่เจอคนสาขาอื่น", isDeepStrictEqual(off.own, own) && isDeepStrictEqual(on.own, own) && on.visit.length === 1 && off.far.length === 0, "เหมือนเดิม", [off, on.own, on.visit]);
+    chk("23.8", "สวิตช์เปิด: ตัวกรองฟิลด์เบอร์/อีเมล (ร้านเปิดให้กรอง) ไม่เจอคนสาขาอื่น", on.f.length === 0, "ไม่เจอ", on.f);
+
+    const coupon = (await import("@/lib/modules/coupon")) as Any;
+    const cs = (await createSystem(S.t, "COUPON", `COUPON ${rand}`)).id as string;
+    for (const u of [UA, UB, UC]) await linkUnit(S.t, cs, u);
+    const base = await coupon.createCoupon({ tenantId: S.t, systemId: cs, code: `ALL${rand}`, name: `ทั่วไป ${rand}`, type: "FIXED", valueSatang: 5_000 });
+    const ended = await coupon.createCoupon({ tenantId: S.t, systemId: cs, code: `END${rand}`, name: "หมดแล้ว", type: "FIXED", valueSatang: 5_000, endAt: new Date(Date.now() - 60_000) });
+    const mine = await coupon.issuePerMemberCodes({ tenantId: S.t, systemId: cs, couponId: base.couponId, customerIds: [memA] });
+    const wallet = async (id: string) => app(staffA, "GET", `/members/${id}/wallet`);
+    const w1 = await wallet(memVisit);
+    const cps = w1.body?.data?.coupons ?? [];
+    chk("23.9", "กระเป๋าทางแอปของลูกค้า ข: มีคูปองทั่วไปใบเดียว ไม่มีใบเฉพาะคนของลูกค้า ก · ไม่มีโค้ด", mine.issued === 1 && ended.ok && w1.status === 200 && cps.length === 1 && cps[0].id === base.couponId && cps[0].valueSatang === 5_000 && !("code" in cps[0]) && !w1.text.includes(mine.coupons[0].code) && !w1.text.includes(`ALL${rand}`.toUpperCase()), "1 ใบ ไม่มี code", cps);
+    await coupon.issuePerMemberCodes({ tenantId: S.t, systemId: cs, couponId: base.couponId, customerIds: Array.from({ length: 55 }, (_, i) => `c${rand}${i}`) });
+    const w2 = await wallet(memVisit);
+    chk("23.10", "มีใบเฉพาะคนเกิน 50 ใบ คูปองทั่วไปยังอยู่ในรายการ", (w2.body?.data?.coupons ?? []).map((c: Any) => c.id).join() === base.couponId, "1 ใบ", w2.body?.data?.coupons, "MAJOR");
   }
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, "จบ", e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("qc-member-m5a")).slice(0, 2).join(" ")}` : String(e));
