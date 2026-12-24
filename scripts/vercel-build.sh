@@ -37,4 +37,10 @@ echo "▶ [vercel-build] tsc ผ่าน → next build (ข้ามตัว�
 # 🔴 8 พ.ย. 2026: Turbopack compile เกิน 42 นาที (Vercel ตัดที่ 45) — กราฟ import ฝั่ง server เป็นวงใหญ่ (865 ไฟล์) + dynamic import 527 จุด
 #    ⇒ async chunk แตกต่อ route · .next/server 1.2 GB / 32k ไฟล์ · webpack commit เดียวกัน: compile 6.1 นาที · 0.11 GB · RSS 7.8 GB
 #    ⇒ ใช้ --webpack จนกว่าจะตัดวง import (ตั๋วแยก) · Vercel ต้องเป็น Enhanced (tsc ขั้นแยก RSS 9.7 GB > standard 8 GB)
-SHARK_TSC_PREBUILD_OK=1 pnpm build --webpack
+# 🔴 24 ธ.ค. 2026: next build ถูกเครื่อง build (16 GB) ฆ่าเพราะ RAM เต็ม 2 รอบติด (commit 2b31aa929 · af80c03ed)
+#    ค่า heap ที่ตั้งใน Vercel (~15 GB) ชิดเพดานเครื่อง ⇒ V8 ไม่เก็บกวาดก่อนเครื่องฆ่า process
+#    build commit เดียวกันในเครื่องผ่านด้วย heap 12288 MB ใต้เพดานรวม 15 GB ⇒ จำกัด heap ของขั้น next build ไว้ที่ค่านี้
+#    ปรับได้ด้วย SHARK_NEXT_BUILD_HEAP_MB · ถ้ายังไม่พอ ต้องลดกราฟ import (ตั๋วแยก) ไม่ใช่เพิ่ม heap
+NEXT_HEAP_MB="${SHARK_NEXT_BUILD_HEAP_MB:-12288}"
+echo "▶ [vercel-build] next build ใช้ heap ${NEXT_HEAP_MB} MB"
+NODE_OPTIONS="--max-old-space-size=${NEXT_HEAP_MB}" SHARK_TSC_PREBUILD_OK=1 pnpm build --webpack
