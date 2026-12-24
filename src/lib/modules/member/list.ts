@@ -157,6 +157,17 @@ export function actorScopeWhere(actor: MemberActor): Prisma.CustomerWhereInput |
   return { OR: [{ homeUnitId: { in: actor.unitAccess } }, { activities: { some: { unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } } } }] };
 }
 
+/** native M5a — ใน id ที่ให้มา คนนี้มองเห็นใครบ้าง (ด่านเดียวกับหน้ารายชื่อ/โปรไฟล์) — โมดูลอื่นใช้กรองรายการของตัวเอง */
+export async function visibleMemberIds(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor, customerIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(customerIds)];
+  if (ids.length === 0 || !canReadMember(actor)) return new Set();
+  const rows = await prisma.customer.findMany({
+    where: { id: { in: ids }, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, AND: [actorScopeWhere(actor) ?? {}] },
+    select: { id: true },
+  });
+  return new Set(rows.map((r) => r.id));
+}
+
 async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersOptions): Promise<Prisma.CustomerWhereInput> {
   const AND: Prisma.CustomerWhereInput[] = [];
 

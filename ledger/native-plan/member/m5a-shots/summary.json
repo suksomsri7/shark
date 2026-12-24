@@ -1,0 +1,550 @@
+{
+ "generatedAt": "2026-12-24T02:29:28.949Z",
+ "now": "2026-12-24T09:00:00+07:00",
+ "results": [
+  {
+   "name": "home-phone-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/brief",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก"
+  },
+  {
+   "name": "home-phone-light-en",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/brief",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | Members |  |  |  | To do today | Rewards to hand over | Redeemed by customers, not collected yet · 3 waiting |  | Recently opened | ส | สมหญิง ใจดี | ทอง tier · 1,240 points |  | ธ | ธนา วงศ์ทอง | ทั่วไป tier · 80 points |  | ม | มาลี ศรีสุข | เงิน tier · 410 points |  | Scan member card"
+  },
+  {
+   "name": "home-phone-dark-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/brief",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก"
+  },
+  {
+   "name": "home-phone-dark-en",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/brief",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | Members |  |  |  | To do today | Rewards to hand over | Redeemed by customers, not collected yet · 3 waiting |  | Recently opened | ส | สมหญิง ใจดี | ทอง tier · 1,240 points |  | ธ | ธนา วงศ์ทอง | ทั่วไป tier · 80 points |  | ม | มาลี ศรีสุข | เงิน tier · 410 points |  | Scan member card"
+  },
+  {
+   "name": "detail-phone-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมหญิง ใจดี |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม"
+  },
+  {
+   "name": "detail-phone-light-en",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมหญิง ใจดี |  | ส | สมหญิง ใจดี | ทอง tier · 081-xxx-4412 | 1,240 | Points | 7/10 | Stamps | ฿500 | Card balance | Available now · tap to use | กาแฟฟรี 1 แก้ว | Reward · waiting to be collected |  | ส่วนลดเครื่องดื่ม 20 บาท | Reward · expires Dec 31 |  |  | Stamp card | Give points"
+  },
+  {
+   "name": "detail-phone-dark-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมหญิง ใจดี |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม"
+  },
+  {
+   "name": "detail-phone-dark-en",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมหญิง ใจดี |  | ส | สมหญิง ใจดี | ทอง tier · 081-xxx-4412 | 1,240 | Points | 7/10 | Stamps | ฿500 | Card balance | Available now · tap to use | กาแฟฟรี 1 แก้ว | Reward · waiting to be collected |  | ส่วนลดเครื่องดื่ม 20 บาท | Reward · expires Dec 31 |  |  | Stamp card | Give points"
+  },
+  {
+   "name": "earn-phone-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000}}"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมหญิง ใจดี |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | ยอดซื้อ (บาท) | ได้ 120 แต้ม | 10 บาท = 1 แต้ม · ระดับทองคูณ 1 | หลังให้แล้วรวมเป็น 1,360 แต้ม | เพิ่มหมายเหตุ › | ให้ 120 แต้ม"
+  },
+  {
+   "name": "earn-phone-dark-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000}}"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมหญิง ใจดี |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | ยอดซื้อ (บาท) | ได้ 120 แต้ม | 10 บาท = 1 แต้ม · ระดับทองคูณ 1 | หลังให้แล้วรวมเป็น 1,360 แต้ม | เพิ่มหมายเหตุ › | ให้ 120 แต้ม"
+  },
+  {
+   "name": "stamp-phone-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมหญิง ใจดี |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | บัตรกาแฟ ครบ 10 ฟรี 1 | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | บัตรขนมปัง ครบ 8 รับ 50 แต้ม | มีแล้ว 3 ดวง · ครบ 8 ดวง รับ 50 แต้ม |  |  |  | 8 | บัตรกาแฟ ครบ 10 ฟรี 1 | บัตรขนมปัง ครบ 8 รับ 50 แต้ม | ร้านมีบัตรหลายใบ — ปัดซ้ายขวาหรือแตะชื่อบัตรเพื่อเปลี่ยนใบ | ประทับ 1 ดวง"
+  },
+  {
+   "name": "stamp-phone-dark-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมหญิง ใจดี |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ประทับตรา · สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม | บัตรกาแฟ ครบ 10 ฟรี 1 | มีแล้ว 7 ดวง · ครบ 10 ดวง รับรางวัล |  |  |  |  |  |  |  | 10 | บัตรขนมปัง ครบ 8 รับ 50 แต้ม | มีแล้ว 3 ดวง · ครบ 8 ดวง รับ 50 แต้ม |  |  |  | 8 | บัตรกาแฟ ครบ 10 ฟรี 1 | บัตรขนมปัง ครบ 8 รับ 50 แต้ม | ร้านมีบัตรหลายใบ — ปัดซ้ายขวาหรือแตะชื่อบัตรเพื่อเปลี่ยนใบ | ประทับ 1 ดวง"
+  },
+  {
+   "name": "fulfil-phone-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  |  | ยกเลิกการแลก | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  | ส่งมอบแล้ว"
+  },
+  {
+   "name": "fulfil-phone-dark-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  |  | ยกเลิกการแลก | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  | ส่งมอบแล้ว"
+  },
+  {
+   "name": "new-phone-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /fields/layout"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิกใหม่ | ชื่อ | เบอร์โทร | ยินยอมรับข่าวสารจากร้าน | ลูกค้าแจ้งด้วยตัวเองแล้ว | ซ่อนรายละเอียด |  | อีเมล | วันเกิด | ปปปป-ดด-วว เช่น 1992-05-20 | ไซซ์เสื้อ | S | M | L | หมายเหตุพิเศษ | ไฟล์แนบ | กรอกช่องนี้ได้ที่แบบเว็บ | สมัครสมาชิก"
+  },
+  {
+   "name": "new-phone-dark-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /fields/layout"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิกใหม่ | ชื่อ | เบอร์โทร | ยินยอมรับข่าวสารจากร้าน | ลูกค้าแจ้งด้วยตัวเองแล้ว | ซ่อนรายละเอียด |  | อีเมล | วันเกิด | ปปปป-ดด-วว เช่น 1992-05-20 | ไซซ์เสื้อ | S | M | L | หมายเหตุพิเศษ | ไฟล์แนบ | กรอกช่องนี้ได้ที่แบบเว็บ | สมัครสมาชิก"
+  },
+  {
+   "name": "home-empty-phone-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  |  | ต้องทำวันนี้ | วันนี้ไม่มีงานค้าง | เปิดล่าสุด | ยังไม่มีสมาชิกที่เปิดล่าสุด | ค้นหาชื่อ เบอร์ หรือสแกนบัตร แล้วคนที่เปิดจะมาอยู่ตรงนี้ | สแกนบัตรสมาชิก"
+  },
+  {
+   "name": "home-error-phone-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/brief",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  |  |  | เซิร์ฟเวอร์ขัดข้อง ลองใหม่อีกครั้ง | ลองใหม่ | สแกนบัตรสมาชิก"
+  },
+  {
+   "name": "home-noresult-phone-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/brief",
+    "GET /rewards/redemptions",
+    "GET /members/search"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  |  |  | ไม่พบ “ไม่มีคนนี้” | ลองพิมพ์ชื่อเล่น เบอร์ 4 ตัวท้าย หรือรหัสบัตร |  | สมัครสมาชิกใหม่ | สแกนบัตรสมาชิก"
+  },
+  {
+   "name": "detail-denied-phone-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิก |  |  | บัญชีนี้ยังไม่มีสิทธิ์ทำรายการนี้"
+  },
+  {
+   "name": "new-dup-phone-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "POST /members {\"name\":\"สมหญิง\",\"phone\":\"0814444412\",\"source\":\"WALK_IN\"}"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมาชิกใหม่ | ชื่อ | เบอร์โทร | ยินยอมรับข่าวสารจากร้าน | ลูกค้าแจ้งด้วยตัวเองแล้ว | เพิ่มรายละเอียด |  | ส | เบอร์นี้เป็นสมาชิกอยู่แล้ว | สมหญิง ใจดี · ระดับทอง · 1,240 แต้ม |  | เปิดคนเดิม | สมัครสมาชิก"
+  },
+  {
+   "name": "fulfil-cancel-phone-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | รอรับของรางวัล | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  | ยกเลิกการแลกนี้? | ย้อนไม่ได้ · ระบบจะคืนแต้มหรือตราให้ลูกค้า | ไม่ยกเลิก | ยืนยันยกเลิก | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  | ส่งมอบแล้ว"
+  },
+  {
+   "name": "stamp-done-phone-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "POST /members/m1/stamps {\"cardId\":\"c1\"}",
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | สมหญิง ใจดี |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ประทับแล้ว 8/10 | ย้อนกลับ"
+  },
+  {
+   "name": "home-tablet-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/brief",
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก | สมหญิง ใจดี |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม"
+  },
+  {
+   "name": "earn-tablet-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /members/m1",
+    "GET /members/m1/wallet",
+    "GET /members/m1/stamps",
+    "GET /stamps/cards",
+    "GET /members/brief",
+    "GET /rewards/redemptions",
+    "POST /points/quote-earn {\"customerId\":\"m1\",\"cart\":{\"lines\":[],\"netSatang\":120000}}"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | สมาชิก |  |  |  | ต้องทำวันนี้ | รอรับของรางวัล | ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ |  | เปิดล่าสุด | ส | สมหญิง ใจดี | ระดับทอง · 1,240 แต้ม |  | ธ | ธนา วงศ์ทอง | ระดับทั่วไป · 80 แต้ม |  | ม | มาลี ศรีสุข | ระดับเงิน · 410 แต้ม |  | สแกนบัตรสมาชิก | สมหญิง ใจดี |  | ส | สมหญิง ใจดี | ระดับทอง · 081-xxx-4412 | 1,240 | แต้ม | 7/10 | ตราสะสม | ฿500 | เงินในบัตร | สิทธิ์ที่ใช้ได้ · แตะเพื่อใช้ | กาแฟฟรี 1 แก้ว | ของรางวัล · รอรับของ |  | ส่วนลดเครื่องดื่ม 20 บาท | ของรางวัล · หมดเวลา 31 ธ.ค. |  |  | ประทับตรา | ให้แต้ม | ส | ให้แต้ม สมหญิง ใจดี | ระดับทอง | ยอดซื้อ (บาท) | ได้ 120 แต้ม | 10 บาท = 1 แต้ม · ระดับทองคูณ 1 | หลังให้แล้วรวมเป็น 1,360 แต้ม | เพิ่มหมายเหตุ › | ให้ 120 แต้ม"
+  },
+  {
+   "name": "fulfil-tablet-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [
+    "GET /rewards/redemptions"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  |  | รอรับของรางวัล | กาแฟฟรี 1 แก้ว | สมหญิง ใจดี · แลกเมื่อวาน | รอรับ |  |  | ยกเลิกการแลก | แก้วน้ำร้าน | ธนา วงศ์ทอง · แลกเมื่อ 20 ธ.ค. | รอรับ |  | เค้ก 1 ชิ้น | มาลี ศรีสุข · แลกเมื่อ 19 ธ.ค. | ใกล้หมดเวลา |  | ส่งมอบแล้ว"
+  },
+  {
+   "name": "new-tablet-light-th",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4742/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4742/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "calls": [],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  |  | สมาชิกใหม่ | ชื่อ | เบอร์โทร | ยินยอมรับข่าวสารจากร้าน | ลูกค้าแจ้งด้วยตัวเองแล้ว | เพิ่มรายละเอียด |  | สมัครสมาชิก"
+  }
+ ]
+}

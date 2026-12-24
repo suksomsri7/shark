@@ -844,7 +844,25 @@ export async function addStamp(ctx: StampCtx, actor: MemberActor, input: AddStam
   return res;
 }
 
+/**
+ * native M5a — PIN ของใบนี้ตรงไหม (อ่านอย่างเดียว · ใช้ก่อน `addStamp` เมื่อผู้เรียกต้องนับครั้งที่เดาเอง) · ตัว PIN ไม่ออกจากโมดูล
+ * `required: false` = ใบไม่ได้ตั้ง PIN · ใบไม่มีในระบบสมาชิกนี้ = ไม่พบ
+ */
+export async function staffPinCheck(ctx: StampCtx, cardId: string): Promise<{ required: boolean; matches: (pin: string) => boolean }> {
+  const { staffPin } = ruleConfigOf(await loadCard(prisma, ctx, cardId));
+  return { required: staffPin !== null, matches: (pin) => staffPin === null || pinMatches(pin, staffPin) };
+}
+
 // ───────────────────────── ยกเลิกตรา ─────────────────────────
+
+/** native M5a — เหตุการณ์ตรานี้เป็นของสมาชิกคนไหน (เฉพาะบัตรของระบบสมาชิกนี้) · ไม่มี = null */
+export async function customerOfStampEvent(ctx: StampCtx, eventId: string): Promise<string | null> {
+  const ev = await prisma.stampEvent.findFirst({
+    where: { id: eventId, tenantId: ctx.tenantId, progress: { card: { systemId: ctx.systemId } } },
+    select: { progress: { select: { customerId: true } } },
+  });
+  return ev?.progress.customerId ?? null;
+}
 
 /** ยกเลิกตรา 1 รายการ — ทำได้เฉพาะตราที่ยังไม่ถูกยกเลิก และใบยังไม่ถูกปิด (ปิดแล้ว = จ่ายรางวัลไปแล้ว) */
 async function voidEventInTx(tx: Tx, ctx: StampCtx, eventId: string, byUserId: string | null): Promise<boolean> {

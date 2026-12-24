@@ -16,7 +16,7 @@
 import type { Prisma, Reward as RewardRow, RewardKind as RewardKindT, RewardRedemption as RedemptionRow } from "@prisma/client";
 import { randomCode, randomToken } from "@/lib/core/hash";
 import { emitOutbox } from "@/lib/core/outbox";
-import { MEMBER_LIMITS, hasMemberPerm, memberLimitError, type MemberActor } from "@/lib/modules/member";
+import { MEMBER_LIMITS, hasMemberPerm, memberLimitError, visibleMemberIds, type MemberActor } from "@/lib/modules/member";
 import { burnFifo, getBalance, reverseWithLots } from "@/lib/modules/point";
 import { useStamps, refundStamps } from "@/lib/modules/stamp";
 // 🔴 prisma ผ่าน `./service` (ไม่ใช่ `@/lib/core/db` ตรง) — กัน fitness F5 เพิ่มไฟล์ใหม่ที่แตะ prisma ดิบ
@@ -667,7 +667,8 @@ export async function lookupRedemption(ctx: RewardCtx, input: { code: string }):
   };
 }
 
-export type ListRedemptionsFilter = { status?: RedemptionRow["status"]; unitId?: string; take?: number };
+/** `visibleTo` (native M5a) — เฉพาะรายการของสมาชิกที่คนนี้มองเห็น (สาขาหลัก/เคยใช้บริการที่สาขาตน) · ไม่ส่ง = ทุกสาขา (หน้าเว็บ) */
+export type ListRedemptionsFilter = { status?: RedemptionRow["status"]; unitId?: string; take?: number; visibleTo?: MemberActor };
 export type RedemptionRowV2 = {
   id: string;
   code: string;
@@ -681,18 +682,46 @@ export type RedemptionRowV2 = {
   expiresAt: Date | null;
 };
 
+/**
+ * แถวล่าสุด `take` แถวที่คนนี้มองเห็น — ใบแลกไม่มีความสัมพันธ์กับ Customer ในสคีมา ⇒ ไล่ทีละชุดแล้วถามโมดูลสมาชิก (ด่านเดียวกับหน้ารายชื่อ)
+ * 🔴 กรองก่อนตัดจำนวน: ตัดก่อน = คนสาขาเล็กเห็นรายการว่างทั้งที่มีของรอส่งมอบ · ไล่ไม่เกิน 10,000 ใบล่าสุด
+ */
+async function visibleRedemptions(ctx: RewardCtx, actor: MemberActor, where: Prisma.RewardRedemptionWhereInput, take: number): Promise<RedemptionRow[]> {
+  const out: RedemptionRow[] = [];
+  let after: string | null = null;
+  for (let i = 0; i < 50 && out.length < take; i++) {
+    const page: RedemptionRow[] = await prisma.rewardRedemption.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 200,
+      ...(after ? { cursor: { id: after }, skip: 1 } : {}),
+    });
+    const seen = await visibleMemberIds({ tenantId: ctx.tenantId, systemId: ctx.memberSystemId }, actor, page.map((r) => r.customerId));
+    out.push(...page.filter((r) => seen.has(r.customerId)));
+    if (page.length < 200) break;
+    after = page[page.length - 1]!.id;
+  }
+  return out.slice(0, take);
+}
+
+/** native M5a — ใบแลกนี้เป็นของสมาชิกคนไหน (เฉพาะของระบบรางวัลนี้) · ไม่มี = null */
+export async function customerOfRedemption(ctx: Pick<RewardCtx, "tenantId" | "systemId">, redemptionId: string): Promise<string | null> {
+  const row = await prisma.rewardRedemption.findFirst({ where: { id: redemptionId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { customerId: true } });
+  return row?.customerId ?? null;
+}
+
 /** ประวัติการแลกของระบบรางวัลนี้ (หน้า "ประวัติการแลก") */
 export async function listRedemptionsV2(ctx: RewardCtx, filter: ListRedemptionsFilter = {}): Promise<RedemptionRowV2[]> {
-  const rows = await prisma.rewardRedemption.findMany({
-    where: {
-      tenantId: ctx.tenantId,
-      systemId: ctx.systemId,
-      ...(filter.status ? { status: filter.status } : {}),
-      ...(filter.unitId ? { fulfilledUnitId: filter.unitId } : {}),
-    },
-    orderBy: { createdAt: "desc" },
-    take: filter.take && filter.take > 0 ? Math.min(filter.take, 200) : 50,
-  });
+  const where: Prisma.RewardRedemptionWhereInput = {
+    tenantId: ctx.tenantId,
+    systemId: ctx.systemId,
+    ...(filter.status ? { status: filter.status } : {}),
+    ...(filter.unitId ? { fulfilledUnitId: filter.unitId } : {}),
+  };
+  const take = filter.take && filter.take > 0 ? Math.min(filter.take, 200) : 50;
+  const rows = filter.visibleTo
+    ? await visibleRedemptions(ctx, filter.visibleTo, where, take)
+    : await prisma.rewardRedemption.findMany({ where, orderBy: { createdAt: "desc" }, take });
   if (rows.length === 0) return [];
 
   const rewardIds = [...new Set(rows.map((r) => r.rewardId))];

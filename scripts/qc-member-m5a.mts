@@ -273,8 +273,8 @@ try {
   // ═══ 5 ยกเลิกตรา ═══
   await cool();
   {
-    const evA = must(await app(staffA, "POST", `/members/${memA}/stamps`, { cardId: cardFree }), "stamp A").eventId as string;
-    const evFar = must(await app(owner, "POST", `/members/${memFar}/stamps`, { cardId: cardFree }), "stamp far").eventId as string;
+    const evA = must(await api(S.key, "POST", `/members/${memA}/stamps`, { cardId: cardFree }), "stamp A").eventId as string;
+    const evFar = must(await api(S.key, "POST", `/members/${memFar}/stamps`, { cardId: cardFree }), "stamp far").eventId as string;
     const evX = must(await api(X.key, "POST", `/members/${memX}/stamps`, { cardId: cardX }), "stamp X").eventId as string;
     // ระบบสมาชิกที่สองในร้านเดียวกัน — id เหตุการณ์ของอีกระบบต้องมองไม่เห็นจากระบบนี้
     const sys2 = (await createSystem(S.t, "MEMBER", `สมาชิกสอง ${rand}`)).id as string;
@@ -306,7 +306,7 @@ try {
   // ═══ 7 ให้แต้ม ═══
   await cool();
   {
-    const approval = (await import("@/lib/modules/approval" as string)) as Any;
+    const approval = (await import("@/lib/modules/approval/service" as string)) as Any;
     await approval.createPolicy({ tenantId: S.t }, { name: "QC M5A ปรับแต้ม", entityType: "member.point.adjust", steps: [{ order: 1, approverRole: "OWNER" }] });
     const cr = (w: Who, m: string, points: number, idem?: string) => app(w, "POST", `/members/${m}/points/credit`, { points, reason: "ชดเชย" }, idem);
     const s0 = await snap();

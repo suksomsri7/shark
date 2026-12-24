@@ -454,6 +454,8 @@ export { getMemberKpis, getMemberKpis as memberKpis } from "./list";
 // POS P1.12 ▸ ค้นสมาชิกที่หน้าขาย (R2) ผ่านตัวค้นเดียวกับหน้ารวมสมาชิก (ขอบเขตสาขา · ไม่มี MERGED · เบอร์ปิดบัง) — เพิ่ม export ล้วน ◂
 export type { ListMembersOptions, ListMembersResult, MemberListRow } from "./list";
 export { listMembers } from "./list";
+// native M5a ▸ โมดูลที่ถือรายการผูกสมาชิก (ใบแลก) กรองแถวตามการมองเห็นด้วยด่านเดียวกับหน้ารายชื่อ ◂
+export { visibleMemberIds } from "./list";
 
 // ── แนะนำเพื่อน (M3.5 · D6 §4.3 §5.10 §7.1 §11.7 · ภาพ 24 · 08 ขวา) ──
 // 🔴 ชื่อที่ export ออกนอกโมดูลมีคำว่า referral กำกับ (ชื่อสั้นในไฟล์ `reject`/`stats`/`attach` ชนง่าย)

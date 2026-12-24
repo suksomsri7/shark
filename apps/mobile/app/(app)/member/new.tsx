@@ -50,7 +50,7 @@ export default function NewMemberScreen() {
   const submit = async () => {
     if (busy || !systemId) return;
     if (!name.trim() || !phone.trim()) return setMsg(t("needBoth"));
-    const body: Record<string, unknown> = { name: name.trim(), phone: phone.trim(), source: "APP" };
+    const body: Record<string, unknown> = { name: name.trim(), phone: phone.trim(), source: "WALK_IN" };
     if (consent) body.consents = [{ channel: "SMS", granted: true, source: "APP" }];
     const custom: Record<string, unknown> = {};
     for (const f of fields) {
@@ -86,6 +86,7 @@ export default function NewMemberScreen() {
   return (
     <AiryScreen testID="member.new" topBar={wide ? <SecTopBar zone="systems" activePath={systemId ? `/app/sys/${systemId}` : null} showPlus={false} /> : undefined}>
       <MbTopBar testID="member.new" title={t("newTitle")} wide={wide} onBack={back} backLabel={t("back")} />
+      <View style={[styles.fill, wide && styles.col]}>
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <Field testID="member.new.name" label={t("name")} value={name} onChangeText={setName} placeholder={t("namePlaceholder")} />
         <Field testID="member.new.phone" label={t("phone")} value={phone} onChangeText={setPhone} placeholder={t("phonePlaceholder")} keyboardType="phone-pad" />
@@ -158,11 +159,14 @@ export default function NewMemberScreen() {
         {/* op: members.create */}
         <PrimaryButton testID="member.new.submit" label={busy ? t("registering") : t("register")} disabled={busy || !systemId} onPress={() => void submit()} />
       </View>
+      </View>
     </AiryScreen>
   );
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  col: { width: "100%", maxWidth: 640, alignSelf: "center" },
   page: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24, gap: 16 },
   consent: { flexDirection: "row", alignItems: "center", gap: 12 },
   consentMid: { flex: 1, minWidth: 0 },

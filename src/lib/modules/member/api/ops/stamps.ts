@@ -9,6 +9,7 @@
 import { z } from "zod";
 import * as stamp from "@/lib/modules/stamp";
 import { memberActorOf, memberCtxOf } from "../actor";
+import { recordedUnitOf } from "../app-loyalty";
 import { memberScopedCtx } from "../loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
@@ -158,14 +159,17 @@ const add = defineMemberOp({
   test: "M2.10-S2.2",
   async handler({ actor, params, input, idempotencyKey }) {
     const customerId = idOf(params.id);
+    // native M5a: คนในแอป — ใบที่ตั้ง PIN ต้อง PIN ตรง (เท่าจอเดิม) และตราเกิดที่สาขาของคนนั้น · คีย์ API/ข้อเสนอ = เดิม
+    const unitId = recordedUnitOf(actor, input.unitId);
     return jsonSafe(
       await stamp.addStamp(memberScopedCtx(memberCtxOf(actor)), memberActorOf(actor), {
         cardId: input.cardId,
         customerId,
         ...(input.count === undefined ? {} : { count: input.count }),
         refType: "MANUAL",
-        ...(input.unitId === undefined ? {} : { unitId: input.unitId }),
+        ...(unitId === null ? {} : { unitId }),
         ...(input.byPin === undefined ? {} : { byPin: input.byPin }),
+        ...(actor.via === "app" ? { requireStaffPin: true } : {}),
         idempotencyKey: `api.stamps.add:${idempotencyKey ?? `${customerId}:${input.cardId}:${Date.now()}`}`,
       }),
     );

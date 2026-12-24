@@ -26,6 +26,8 @@ function loadCamera(): { View: ComponentType<CameraViewProps>; ask: PermissionFn
   }
 }
 const CAMERA = loadCamera();
+// เว็บ (RN-web) วาดกรอบโฟกัสของเบราว์เซอร์ซ้อนในช่องค้นหาที่อยู่ในการ์ดอยู่แล้ว — ปิด (ไม่มีผลบนเครื่องจริง)
+const NO_OUTLINE = { outlineStyle: "none" } as object;
 const QR_PREFIX = "SHARK-MC:";
 
 export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = false, onBack }: { sys?: string; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
@@ -185,7 +187,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = fa
             autoCapitalize="none"
             returnKeyType="search"
             onSubmitEditing={() => q.trim().startsWith(QR_PREFIX) && void lookupToken(q)}
-            style={[styles.searchIn, { color: c.text }]}
+            style={[styles.searchIn, { color: c.text }, NO_OUTLINE]}
           />
           {q ? (
             <Pressable testID="member.home.search-clear" onPress={() => setQ("")} accessibilityRole="button" accessibilityLabel={t("searchClear")} hitSlop={10} style={styles.clear}>

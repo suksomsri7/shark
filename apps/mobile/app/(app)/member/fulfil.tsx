@@ -78,6 +78,10 @@ export default function FulfilScreen() {
     }
   };
 
+  const relOrDate = (iso: string) => {
+    const w = when(iso);
+    return /\d/.test(w) ? t("redeemedOn", { who: rows?.find((x) => x.createdAt === iso)?.memberName ?? "", when: w }) : t("redeemedAt", { who: rows?.find((x) => x.createdAt === iso)?.memberName ?? "", when: w });
+  };
   const picked = rows?.find((r) => r.id === sel) ?? null;
   const badge = (r: Redemption): string => {
     const left = r.expiresAt ? new Date(r.expiresAt).getTime() - Date.now() : null;
@@ -132,7 +136,7 @@ export default function FulfilScreen() {
           {!systemId && !s.error ? <Empty testID="member.fulfil.no-system" title={t("noSystem")} sub={t("noSystemSub")} /> : <LoadError testID="member.fulfil.load-error" denied={isDenied(error)} message={isDenied(error) ? t("denied") : mbErrorText(error ?? s.error)} onRetry={() => (error ? void load() : s.reload())} />}
         </View>
       ) : (
-        <>
+        <View style={[styles.fill, wide && styles.col]}>
           <View style={styles.pad}>
             <Field testID="member.fulfil.code" value={text} onChangeText={setText} placeholder={t("codePlaceholder")} />
             {text.trim() ? <View style={styles.find}><GhostButton testID="member.fulfil.find" label={t("codeFind")} icon="search" onPress={() => void find(text)} /></View> : null}
@@ -146,7 +150,7 @@ export default function FulfilScreen() {
                 <List>
                   {(rows ?? []).map((r, i) => (
                     <View key={r.id}>
-                      <Row first={i === 0} testID={`member.fulfil.item.${r.id}`} title={r.rewardName} sub={t("redeemedAt", { who: r.memberName, when: when(r.createdAt) })} badge={badge(r)} selected={sel === r.id} onPress={() => (setSel(sel === r.id ? null : r.id), setAsking(false), setMsg(null))} />
+                      <Row first={i === 0} testID={`member.fulfil.item.${r.id}`} title={r.rewardName} sub={relOrDate(r.createdAt)} badge={badge(r)} selected={sel === r.id} onPress={() => (setSel(sel === r.id ? null : r.id), setAsking(false), setMsg(null))} />
                       {sel === r.id ? (
                         <View testID="member.fulfil.detail" style={styles.detail}>
                           {asking ? (
@@ -180,13 +184,15 @@ export default function FulfilScreen() {
             <PrimaryButton testID="member.fulfil.deliver" label={busy && !asking ? t("delivering") : t("deliver")} disabled={!picked || busy || asking} onPress={() => void fulfil()} />
           </View>
           {toast ? <Toast testID="member.fulfil.toast" text={toast} onClose={() => setToast(null)} closeLabel={t("close")} bottom={110} wide={wide} /> : null}
-        </>
+        </View>
       )}
     </AiryScreen>
   );
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  col: { width: "100%", maxWidth: 640, alignSelf: "center" },
   pad: { paddingHorizontal: 20, gap: 8 },
   find: { alignItems: "flex-start" },
   page: { paddingHorizontal: 20, paddingBottom: 24, paddingTop: 12 },

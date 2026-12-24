@@ -31,9 +31,12 @@ export const OP = {
 
 export class MemberApiError extends ApiError {
   messageEn?: string;
-  constructor(status: number, code: string, messageTh?: string, messageEn?: string) {
+  /** `error.hint` ของเซิร์ฟเวอร์ เช่น pin_required · pin_incorrect */
+  hint?: string;
+  constructor(status: number, code: string, messageTh?: string, messageEn?: string, hint?: string) {
     super(status, code, messageTh);
     this.messageEn = messageEn;
+    this.hint = hint;
   }
 }
 
@@ -54,8 +57,8 @@ async function call<T>(op: OpDef, o: CallOpts): Promise<T> {
   const path = op.path.replace(/\{(\w+)\}/g, (_m, k: string) => encodeURIComponent(o.params?.[k] ?? ""));
   const qs = o.query ? `?${new URLSearchParams(o.query).toString()}` : "";
   const res = await fetch(`${BASE_URL}/api/mobile/v1/member${path}${qs}`, { method: op.method, headers, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
-  const json = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string; message_th?: string; message_en?: string } } | null;
-  if (!res.ok || !json) throw new MemberApiError(res.status, json?.error?.code ?? "error", json?.error?.message_th, json?.error?.message_en);
+  const json = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string; message_th?: string; message_en?: string; hint?: string } } | null;
+  if (!res.ok || !json) throw new MemberApiError(res.status, json?.error?.code ?? "error", json?.error?.message_th, json?.error?.message_en, json?.error?.hint);
   return json.data as T;
 }
 
@@ -148,7 +151,7 @@ export const memberApi = {
   },
   /** op stamps.add */
   stampAdd: (systemId: string, id: string, cardId: string, pin: string | null, key: string) =>
-    call<{ stamps: number; cycle: number; completed: boolean; eventId: string }>(OP.stampAdd, { systemId, params: { id }, key, body: { cardId, count: 1, ...(pin ? { byPin: pin } : {}) } }),
+    call<{ stamps: number; cycle: number; completed: boolean; eventId: string }>(OP.stampAdd, { systemId, params: { id }, key, body: { cardId, ...(pin ? { byPin: pin } : {}) } }),
   /** op stamps.void */
   stampVoid: (systemId: string, eventId: string, key: string) => call<{ voided: number }>(OP.stampVoid, { systemId, params: { id: eventId }, key, body: {} }),
   /** op points.quoteEarn — จำนวนแต้มคิดที่เซิร์ฟเวอร์เท่านั้น */

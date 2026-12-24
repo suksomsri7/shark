@@ -15,7 +15,7 @@ import { PointsSheet, StampSheet, type Done } from "./sheets";
 import { useMbT } from "./strings";
 import { fmtBaht, fmtNum, pushRecent, useOpenWeb, useWhen } from "./util";
 
-type Data = { m: MemberFull; wallet: Wallet | null; cards: StampCard[]; prog: StampProg[] };
+type Data = { m: MemberFull; wallet: Wallet | null; cards: StampCard[]; prog: StampProg[]; progOk: boolean };
 const UNDO_MS = 5000;
 
 export function MemberDetail({ systemId, id, embedded = false, onBack, wide = false, open }: { systemId: string; id: string; embedded?: boolean; onBack?: () => void; wide?: boolean; open?: "earn" | "stamp" }) {
@@ -44,7 +44,7 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
       return;
     }
     setError(null);
-    setData({ m: m.value, wallet: w.status === "fulfilled" ? w.value : null, prog: p.status === "fulfilled" ? p.value : [], cards: k.status === "fulfilled" ? k.value : [] });
+    setData({ m: m.value, wallet: w.status === "fulfilled" ? w.value : null, prog: p.status === "fulfilled" ? p.value : [], progOk: p.status === "fulfilled", cards: k.status === "fulfilled" ? k.value : [] });
     void pushRecent(activeTenantId, id);
   }, [systemId, id, activeTenantId]);
 
@@ -98,18 +98,19 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
     );
   }
 
-  const { m, wallet, cards, prog } = data;
+  const { m, wallet, cards: shopCards, prog, progOk } = data;
   const points = wallet?.points ?? m.points;
-  const usable = cards.filter((x) => x.active && x.staffOk);
+  // ใบที่ประทับได้ = ใบที่คนนี้สะสมได้ (stamps.progress) ∩ เปิดอยู่ ∩ ให้พนักงานประทับ · ถ้า progress โหลดไม่ได้ ใช้ทุกใบที่เปิดอยู่
+  const usable = shopCards.filter((x) => x.active && x.staffOk && (!progOk || prog.some((p) => p.cardId === x.id)));
   const best = prog
-    .map((p) => ({ ...p, name: cards.find((x) => x.id === p.cardId)?.name ?? "" }))
+    .map((p) => ({ ...p, name: shopCards.find((x) => x.id === p.cardId)?.name ?? "" }))
     .filter((p) => p.slots > 0)
     .sort((a, b) => b.stamps / b.slots - a.stamps / a.slots)[0];
-  const showStamps = usable.length > 0;
+  const showStamps = shopCards.some((x) => x.active);
   const showMoney = !!wallet && wallet.giftCount > 0;
   const stats: { key: string; label: string; value: string }[] = [
     { key: "points", label: t("statPoints"), value: fmtNum(points) },
-    ...(showStamps ? [{ key: "stamps", label: t("statStamps"), value: best ? `${Math.min(best.stamps, best.slots)}/${best.slots}` : `0/${usable[0]!.slots}` }] : []),
+    ...(showStamps ? [{ key: "stamps", label: t("statStamps"), value: best ? `${Math.min(best.stamps, best.slots)}/${best.slots}` : `0/${(usable[0] ?? shopCards.find((x) => x.active)!).slots}` }] : []),
     ...(showMoney ? [{ key: "wallet", label: t("statWallet"), value: fmtBaht(wallet!.giftSatang) }] : []),
   ];
   const rewards = wallet?.rewards ?? [];
@@ -164,13 +165,13 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
         )}
       </ScrollView>
       <View style={styles.foot}>
-        {usable.length > 0 || cards.length === 0 ? <GhostButton testID="member.detail.stamp" label={t("stamp")} icon="check-square" onPress={() => setSheet("stamp")} /> : null}
+        {shopCards.some((x) => x.active) ? <GhostButton testID="member.detail.stamp" label={t("stamp")} icon="check-square" onPress={() => setSheet("stamp")} /> : null}
         {/* sheet ให้แต้ม: points.quoteEarn → points.credit */}
         <PrimaryButton testID="member.detail.earn" label={t("earn")} onPress={() => setSheet("earn")} />
       </View>
       {toast ? <Toast testID="member.detail.toast" text={toast.text} bad={toast.bad} action={toast.eventId ? t("undo") : undefined} onAction={() => void undo()} onClose={() => setToast(null)} closeLabel={t("close")} bottom={wide || embedded ? 150 : 170} wide={embedded} /> : null}
       <PointsSheet open={sheet === "earn"} onClose={() => setSheet(null)} systemId={systemId} who={who} onDone={show} />
-      <StampSheet open={sheet === "stamp"} onClose={() => setSheet(null)} systemId={systemId} who={who} cards={cards} progress={prog} onOpenWeb={() => (setSheet(null), openWeb("/stamps"))} onDone={show} />
+      <StampSheet open={sheet === "stamp"} onClose={() => setSheet(null)} systemId={systemId} who={who} cards={usable} progress={prog} onOpenWeb={() => (setSheet(null), openWeb("/stamps"))} onDone={show} />
     </View>
   );
 }

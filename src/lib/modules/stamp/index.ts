@@ -37,6 +37,9 @@ export {
   toggleCard,
   /** ประทับตรา — ทางเข้าเดียวของทั้งระบบ (พนักงานกด · ลูกค้าใส่ PIN · อัตโนมัติ) */
   addStamp,
+  /** native M5a — ตรวจ PIN ของใบก่อนประทับ · เจ้าของของเหตุการณ์ตรา (ทางเข้าแอปใช้ตัดสินการมองเห็น) */
+  staffPinCheck,
+  customerOfStampEvent,
   /** ยกเลิกตรา 1 รายการ / ยกเลิกตราทั้งหมดของบิลที่ถูก void */
   voidStampEvent,
   voidStampsForSale,

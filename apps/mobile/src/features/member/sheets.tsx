@@ -8,7 +8,7 @@ import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Avatar, Field, GhostButton, Msg } from "@/src/components/member/parts";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
-import { mbErrorText, memberApi, newKey, type Quote, type StampCard, type StampProg } from "./api";
+import { MemberApiError, mbErrorText, memberApi, newKey, type Quote, type StampCard, type StampProg } from "./api";
 import { useMbT } from "./strings";
 import { fmtNum, tierLine } from "./util";
 
@@ -156,7 +156,7 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, onOp
   const { c } = useTheme();
   const t = useMbT();
   const insets = useSafeAreaInsets();
-  const usable = cards.filter((x) => x.active && x.staffOk);
+  const usable = cards;
   const [idx, setIdx] = useState(0);
   const [w, setW] = useState(0);
   const [pin, setPin] = useState("");
@@ -200,6 +200,7 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, onOp
       onDone(r.completed ? { text: t("stampedFull", { slots: card.slots }) } : { text: t("stamped", { n: shown, slots: card.slots }), undo: { eventId: r.eventId } });
       onClose();
     } catch (e) {
+      if (e instanceof MemberApiError && e.hint === "pin_incorrect") setPin(""); // รหัสผิด = ล้างช่องให้กรอกใหม่
       setError(mbErrorText(e));
     } finally {
       setBusy(false);
@@ -282,7 +283,7 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, onOp
 }
 
 const styles = StyleSheet.create({
-  body: { gap: 14, paddingBottom: 8 },
+  body: { gap: 14, paddingBottom: 24 },
   who: { flexDirection: "row", alignItems: "center", gap: 12 },
   whoMid: { flex: 1, minWidth: 0 },
   h2: { fontSize: 19, lineHeight: 26, fontWeight: "700" },

@@ -11,6 +11,7 @@ import * as reward from "@/lib/modules/reward";
 import { memberActorOf } from "../actor";
 import { apiRoleOf } from "../../access";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
+import { recordedUnitOf } from "../app-loyalty";
 import { loyaltyCtx, rewardCtx } from "../loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
@@ -183,6 +184,8 @@ const redemptionsList = defineMemberOp({
       ...(input.status ? { status: input.status } : {}),
       ...(input.unitId ? { unitId: input.unitId } : {}),
       ...(input.take ? { take: input.take } : {}),
+      // native M5a: "คน" เห็นเฉพาะรายการของสมาชิกที่ตัวเองมองเห็น · คีย์ API เห็นทั้งร้านเหมือนเดิม
+      ...(actor.kind === "apikey" ? {} : { visibleTo: memberActorOf(actor) }),
     });
     return jsonSafe({ items, total: items.length });
   },
@@ -218,11 +221,12 @@ const fulfil = defineMemberOp({
   input: z.object({ unitId: z.string().trim().max(40).optional().describe("Branch that handed the item over.") }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
-    const b = await loyaltyCtx(actor, input.unitId ?? null);
+    // native M5a: ในแอป สาขาที่ส่งมา = ที่บันทึกว่าส่งมอบ (ระบบรางวัลหาแบบเดียวกับหน้าเว็บ) · คีย์ API = เดิม
+    const b = await loyaltyCtx(actor, actor.via === "app" ? null : (input.unitId ?? null));
     return jsonSafe(
       await reward.fulfilV2(rewardCtx(b), memberActorOf(actor), {
         redemptionId: idOf(params.id),
-        unitId: input.unitId ?? b.systems.unitId ?? "",
+        unitId: recordedUnitOf(actor, input.unitId) ?? b.systems.unitId ?? "",
       }),
     );
   },
