@@ -20,7 +20,7 @@ import { inOwnBranches, seesAllBranches } from "./visibility";
 import { evaluateSensitiveAccess, logAccessMany, type MemberCtx, type SensitiveDecision, type SensitiveTarget } from "./privacy";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import * as fields from "./fields";
-import { displayOf, maskPhone, pointsOfMany } from "./profile";
+import { displayOf, maskPhone, phoneVariants, pointsOfMany } from "./profile";
 import { getTierRules, type RuleCondition } from "./tiers";
 import { memberSourceLabel } from "./member-source-labels";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
@@ -185,10 +185,38 @@ export async function visibleMemberIds(ctx: Pick<MemberCtx, "tenantId" | "system
   return new Set(rows.map((r) => r.id));
 }
 
+/** ฟิลด์ที่หน้าจอปิดบังบางส่วน — ถามด้วย "บางส่วน" ซ้ำ ๆ แล้วไล่ค่าเต็มได้ */
+const CONTACT_KEYS: readonly string[] = ["phone", "phone2", "email"];
+
+/**
+ * คำค้นที่ใช้กับสมาชิกซึ่งเห็นได้เพราะสวิตช์เท่านั้น: ชื่อ · รหัสสมาชิก · เบอร์/อีเมลเต็ม · 4 ตัวท้ายของเบอร์ (ส่วนที่จอแสดงอยู่แล้ว)
+ * 🔴 เบอร์/อีเมลเทียบแบบเท่ากันตรง ๆ — ห้ามใช้ `mode: "insensitive"` (กลายเป็น ILIKE ⇒ `%`/`_` ในคำค้นถามบางส่วนได้อีก)
+ */
+function strangerMatch(q: string): Prisma.CustomerWhereInput[] {
+  const phones = phoneVariants(q);
+  return [
+    ...nameMatch(q),
+    { phone: { in: phones } },
+    { phone2: { in: phones } },
+    { email: { in: [q, q.toLowerCase()] } },
+    ...(/^\d{4}$/.test(q) ? [{ phone: { endsWith: q } }] : []),
+  ];
+}
+
+const nameMatch = (q: string): Prisma.CustomerWhereInput[] => [
+  { name: { contains: q, mode: "insensitive" } },
+  { firstName: { contains: q, mode: "insensitive" } },
+  { lastName: { contains: q, mode: "insensitive" } },
+  { nickname: { contains: q, mode: "insensitive" } },
+  { memberCode: { contains: q, mode: "insensitive" } },
+];
+
 /** `ownBranches` = ไม่ใช้สวิตช์ "เห็นทุกสาขา" (ไฟล์ส่งออก: ข้อมูลส่วนบุคคลจำนวนมากออกนอกระบบ — ไม่ใช่แค่การเห็น) */
 async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersOptions, ownBranches = false): Promise<Prisma.CustomerWhereInput> {
   const AND: Prisma.CustomerWhereInput[] = [];
   const scope = ownBranches ? actorScopeWhere(actor) : await visibleWhere(ctx, actor);
+  /** มีค่า = เห็นเกินสาขาตนเพราะสวิตช์ (ค่า = เงื่อนไขของคนในสาขาตน) */
+  const own = scope ? null : actorScopeWhere(actor);
 
   if (opts.status) {
     if (!STATUS_VALUES.includes(opts.status)) throw new MemberInputError(`สถานะ "${opts.status}" ไม่ถูกต้อง`);
@@ -199,18 +227,8 @@ async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersO
 
   const q = opts.q?.trim();
   if (q) {
-    AND.push({
-      OR: [
-        { name: { contains: q, mode: "insensitive" } },
-        { firstName: { contains: q, mode: "insensitive" } },
-        { lastName: { contains: q, mode: "insensitive" } },
-        { nickname: { contains: q, mode: "insensitive" } },
-        { phone: { contains: q } },
-        { phone2: { contains: q } },
-        { email: { contains: q, mode: "insensitive" } },
-        { memberCode: { contains: q, mode: "insensitive" } },
-      ],
-    });
+    const any: Prisma.CustomerWhereInput = { OR: [...nameMatch(q), { phone: { contains: q } }, { phone2: { contains: q } }, { email: { contains: q, mode: "insensitive" } }] };
+    AND.push(own ? { OR: [{ AND: [own, any] }, ...strangerMatch(q)] } : any);
   }
 
   if (opts.tier) {
@@ -235,13 +253,12 @@ async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersO
   if (opts.f && Object.keys(opts.f).length > 0) {
     const fieldCtx: fields.FieldCtx = { tenantId: ctx.tenantId, systemId: ctx.systemId, actorUserId: ctx.actorUserId };
     AND.push(await fields.fieldFilterWhere(fieldCtx, opts.f));
-    // กรองด้วยฟิลด์อ่อนไหว = ถามค่าของคนที่มองไม่เห็นค่าได้ ⇒ คนนอกสาขาตนไม่อยู่ในผล แม้สวิตช์ "เห็นทุกสาขา" เปิด
-    const own = scope ? null : actorScopeWhere(actor);
+    // กรองด้วยฟิลด์อ่อนไหว/เบอร์/อีเมล = ถามค่าของคนที่มองไม่เห็นค่าได้ ⇒ คนนอกสาขาตนไม่อยู่ในผล แม้สวิตช์ "เห็นทุกสาขา" เปิด
     if (own) {
       const layout = await fields.listLayout(fieldCtx);
       const known = new Set(layout.sections.flatMap((s) => s.fields).map((f) => f.key));
       const secret = sensitiveFieldsOf(layout);
-      if (Object.keys(opts.f).some((k) => secret.has(k) || !known.has(k))) AND.push(own);
+      if (Object.keys(opts.f).some((k) => secret.has(k) || !known.has(k) || CONTACT_KEYS.includes(k))) AND.push(own);
     }
   }
 

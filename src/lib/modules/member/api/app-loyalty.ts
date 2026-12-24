@@ -8,6 +8,7 @@
 import type { ApiActor } from "@/lib/api/actor";
 import type { AppGuard, AppOpen } from "@/lib/api/app-access";
 import { ApiError } from "@/lib/api/respond";
+import * as coupon from "@/lib/modules/coupon";
 import * as reward from "@/lib/modules/reward";
 import * as stamp from "@/lib/modules/stamp";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
@@ -138,14 +139,17 @@ const staffName = (v: unknown): string | null => (typeof v === "string" && v !==
 /** รหัสรับของเห็นเฉพาะคนที่ส่งมอบได้ — ใครถือรหัส = รับของได้ */
 const canSeeCode = (actor: ApiActor): boolean => actor.can("member.loyalty.fulfil");
 
-/** กระเป๋าสิทธิ์เท่าที่แท็บ "กระเป๋าสิทธิ์" บนเว็บวาด (`components/member/MemberWallet.tsx`): ไม่มีโค้ด voucher · รหัสรับของเข้มกว่าเว็บ */
-export const walletForApp: Filter = (data, { actor }) => {
+/** กระเป๋าสิทธิ์เท่าที่แท็บ "กระเป๋าสิทธิ์" บนเว็บวาด (`components/member/MemberWallet.tsx`): ไม่มีโค้ด voucher · รหัสรับของเข้มกว่าเว็บ
+ * 🔴 คูปอง: บริการคืนทุกใบที่เปิดอยู่ของร้าน รวมโค้ดเฉพาะคนของลูกค้าคนอื่น ⇒ ที่นี่ส่งเฉพาะคูปองทั่วไป และไม่ส่งโค้ด */
+export const walletForApp: Filter = async (data, { actor }) => {
   const w = data as Row;
+  const anyCoupon = text(rows(w.coupons)[0]?.id);
+  const shared = anyCoupon ? await coupon.listSharedCouponsBeside(actor.tenantId, anyCoupon) : [];
   const codes = canSeeCode(actor);
   return {
     points: { balance: (w.points as Row).balance, expiringSoon: rows((w.points as Row).expiringSoon).map((e) => pick(e, ["points", "expiresAt"])) },
     vouchers: rows(w.vouchers).map((v) => pick(v, ["id", "name", "kind", "value", "expiresAt", "status"])),
-    coupons: rows(w.coupons).map((c) => pick(c, ["id", "code", "name", "type", "percent", "valueSatang", "minSpendSatang", "endAt"])),
+    coupons: shared.map((c) => pick(c, ["id", "name", "type", "percent", "valueSatang", "minSpendSatang", "endAt"])),
     giftCards: rows(w.giftCards).map((g) => pick(g, ["id", "numberMasked", "balanceSatang", "expiresAt", "status"])),
     rewardsPending: rows(w.rewardsPending).map((r) => ({ ...pick(r, ["redemptionId", "rewardName", "expiresAt"]), qrCode: codes ? r.qrCode : null })),
     stamps: rows(w.stamps).map((s) => pick(s, ["cardId", "name", "stamps", "slots", "cycle"])),

@@ -79,7 +79,8 @@ export async function earnFromPurchase(ctx: PointCtx, actor: MemberActor, input:
         const requestedById = ctx.actorUserId ?? actor.userId;
         const submitted = await approval.submitForApproval(
           { tenantId: ctx.tenantId },
-          { entityType: "member.point.adjust", entityId: `${input.customerId}:${input.idempotencyKey}`, systemId: ctx.systemId, requestedById },
+          // ยอด+สาขาไปกับคำขอ: สายที่ผูกสาขาถูกจับ · ผู้ตัดสินต้องเข้าสาขานั้นได้ · หน้าอนุมัติแสดงยอด (สมาชิก/แต้ม/เหตุผลอยู่ใน PointAdjustRequest)
+          { entityType: "member.point.adjust", entityId: `${input.customerId}:${input.idempotencyKey}`, systemId: ctx.systemId, unitId: input.unitId ?? null, amountSatang: input.amountSatang, requestedById },
           { tx },
         );
         if ("requestId" in submitted) {

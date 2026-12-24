@@ -296,7 +296,7 @@ export function maskPhone(phone: string | null | undefined): string {
 }
 
 /** รูปแบบเบอร์ที่โมดูลอื่นอาจเก็บไว้ (0…, +66…, 66…) — ใช้ตอนนับ "ห้องแชทของคนนี้" */
-function phoneVariants(phone: string | null | undefined): string[] {
+export function phoneVariants(phone: string | null | undefined): string[] {
   const raw = (phone ?? "").trim();
   if (!raw) return [];
   const norm = party.normalizePartyPhone(raw);
