@@ -138,9 +138,11 @@ export async function deleteAccount(userId: string): Promise<DeleteAccountResult
   for (const t of impact.tenantsHandedOver) {
     const successor = await findSuccessor(t.id, userId);
     if (!successor) continue; // สมาชิกคนสุดท้ายเพิ่งออกไประหว่างนี้ → ตกไปเข้าเคสลบร้านด้านล่าง
-    // native B2-R2 (F5) ▸ เลื่อนเป็นเจ้าของ = ดับสวิตช์ทำทันทีที่ผู้สืบทอดเคยเปิดไว้ในฐานะพนักงาน ◂
+    // native B2-R2 (F5) ▸ เลื่อนเป็นเจ้าของ = ดับสวิตช์ทำทันทีที่ผู้สืบทอดเคยเปิดไว้ในบทบาทเดิม (เป็นเจ้าของอยู่แล้ว = ไม่แตะ) ◂
     await prisma.$transaction(async (tx) => {
-      const heir = await tx.membership.update({ where: { id: successor.membershipId }, data: { role: "OWNER" }, select: { userId: true } });
+      const heir = await tx.membership.findUniqueOrThrow({ where: { id: successor.membershipId }, select: { userId: true, role: true } });
+      if (heir.role === "OWNER") return;
+      await tx.membership.update({ where: { id: successor.membershipId }, data: { role: "OWNER" } });
       await clearImmediateInTx(tx, { tenantId: t.id, userId: heir.userId }, { actorId: userId, reason: "role_changed" });
     });
   }
