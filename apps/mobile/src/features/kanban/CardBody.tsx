@@ -44,7 +44,7 @@ function useCommit(initial: string, commit: (text: string) => void, saved = init
   return { text, setText, flush, reset };
 }
 
-function Tick({ done }: { done: boolean }) {
+export function Tick({ done }: { done: boolean }) {
   const { c } = useTheme();
   return <View style={[styles.tick, done ? { backgroundColor: c.accent, borderColor: c.accent } : { borderColor: c.textDim }]}>{done ? <Icon name="check" size={16} color={c.onAccent} /> : null}</View>;
 }

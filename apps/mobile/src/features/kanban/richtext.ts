@@ -86,9 +86,15 @@ function shape(html: string): string {
     .replace(/^[\u0002\u0003 ]+|[\u0002\u0003 ]+$/g, "");
 }
 
+/** แท็กที่เซิร์ฟเวอร์นับเป็น HTML — ชุดเดียวกับ `HTML_TAG` (kanban/sanitize.ts) · `<a@b.co>` `5 < 7` เป็นข้อความ */
+const HTML_TAG =
+  /<!--|<\/?(?:a|abbr|article|aside|audio|b|base|blockquote|body|br|button|canvas|center|cite|code|dd|del|details|div|dl|dt|em|embed|figure|font|footer|form|frame|frameset|h[1-6]|head|header|hr|html|i|iframe|img|input|ins|label|li|link|main|mark|math|meta|nav|noscript|object|ol|option|p|picture|pre|q|s|script|section|select|small|source|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|title|tr|u|ul|video)(?:[\s/][^<>]*)?>/i;
+
 /** HTML → ข้อความสำหรับช่องแก้ · `lossy` = บันทึกจากแอปแล้วรูปแบบบางอย่างจะเปลี่ยนทั้งที่ผู้ใช้ไม่ได้แก้ (รายการมีเลข/ซ้อน หัวข้อ ลิงก์ที่ซ่อนที่อยู่ …) ⇒ ให้อ่านอย่างเดียว */
 export function htmlToEditable(html: string | null | undefined): { text: string; lossy: boolean } {
   if (!html) return { text: "", lossy: false };
+  // ไม่มีแท็ก = ข้อความที่พิมพ์/ส่งมาดิบ ๆ (งานเข้าจากแชท ระบบอื่น) ไม่มีรูปแบบให้เสีย ⇒ แก้ได้เสมอ
+  if (!HTML_TAG.test(html)) return { text: decode(html).replace(/\r\n?/g, "\n").trim(), lossy: false };
   const text = toText(html, true);
   const lossy = shape(toStored(text)) !== shape(html);
   return { text: lossy ? toText(html, false) : text, lossy };

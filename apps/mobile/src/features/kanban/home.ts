@@ -1,6 +1,7 @@
 // หน้าแรกของบอร์ดงาน — ข้อมูลและสูตรล้วน (ไม่แตะ React/เครือข่าย · ข้อสอบ: apps/mobile/qc/kanban-k5b-logic.mjs)
 import { addDays, dayOfIso, dayOfMs, hhmm, shortDate, weekdayOf, type CalLang } from "@/src/lib/cal-date";
 import { dueChip, type DueChip } from "./due";
+import type { NewTask } from "./homeStore";
 import { kbTranslate } from "./strings";
 
 /** `ord` = ลำดับที่เซิร์ฟเวอร์ส่งมา (งานที่ไม่กำหนดวันเรียงตามนี้ · ย้อนกลับแล้วกลับมาที่เดิม) */
@@ -10,6 +11,21 @@ export type InboxItem = { id: string; title: string; note: string | null; source
 export type HomeBoard = { id: string; name: string; unitId: string | null; starred: boolean; cardCount: number; systemId: string };
 /** ที่เก็บของงานใหม่: คอลัมน์บนบอร์ด · null = กล่องงานเข้า */
 export type Place = { systemId: string; boardId: string; boardName: string; columnId: string; columnName: string };
+
+/** ที่เก็บที่จำ/เลือกไว้ใช้ได้เมื่อบอร์ดอยู่ในรายการล่าสุดของระบบเดียวกันและรู้แน่ว่าเพิ่มการ์ดได้ — เก็บเข้าคลัง ถูกลบ หมดสิทธิ์ หรือยังไม่รู้ = งานเข้า (null)
+ *  🔴 เซิร์ฟเวอร์ยังยอมสร้างการ์ดในบอร์ดที่เก็บแล้ว ⇒ ต้องกันที่นี่ · ชื่อบอร์ดใช้ของล่าสุด */
+export function usablePlace(p: Place | null, boards: readonly Pick<HomeBoard & { add: boolean | null }, "id" | "systemId" | "name" | "add">[] | null): Place | null {
+  const b = p && boards?.find((x) => x.id === p.boardId && x.systemId === p.systemId && x.add === true);
+  return b ? { ...p, boardName: b.name } : null;
+}
+
+/** ช่องในแผ่นจดงาน → งานที่จะส่ง · "titleOnly" = พิมพ์รายละเอียดไว้แต่ปลายทางคืองานเข้า (inbox.quickAdd รับแค่ชื่อ) ⇒ ยังไม่ให้บันทึก รายละเอียดจะหาย */
+export function newTaskOf(to: Place | null, f: { title: string; dueAt: string | null; assigneeUserId: string | null; detail: string | null }): NewTask | "titleOnly" {
+  const title = f.title.trim();
+  const description = f.detail?.trim() || null;
+  if (to) return { title, dueAt: f.dueAt, assigneeUserId: f.assigneeUserId, description };
+  return description ? "titleOnly" : { title, dueAt: null, assigneeUserId: null, description: null };
+}
 
 export type GroupKey = "overdue" | "today" | "week" | "later" | "none";
 const ORDER: GroupKey[] = ["overdue", "today", "week", "later", "none"];

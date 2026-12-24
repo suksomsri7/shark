@@ -9,6 +9,7 @@ import type { BoardFetch } from "./boardStore";
 import { blankNotes, sameKey, type CardNotes, type Kept, type KeptStep } from "./drafts";
 import { applyMove, indexOfOrigin, locate, replayMove, type Anchors, type BoardRole, type KbColumn, type Origin } from "./model";
 import { codeOf, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
+import { toStored } from "./richtext";
 
 export type Person = { userId: string; name: string };
 export type Step = { id: string; text: string; done: boolean };
@@ -45,14 +46,17 @@ export type CardData = { card: CardInfo; columns: KbColumn[]; can: CardCan; unse
 export type Tag = { id: string; name: string };
 /** all = ชุดเต็มหลังแก้ (คำสั่งตั้งทั้งชุดของวันนี้) · add/remove = เฉพาะที่ผู้ใช้เปลี่ยน (พร้อมสลับเมื่อเซิร์ฟเวอร์มีคำสั่งเพิ่ม/เอาออก — แก้ที่ cardWrites ใน api.ts จุดเดียว) */
 export type SetChange = { all: string[]; add: string[]; remove: string[] };
-export type CardUndo = { kind: "move"; origin: Origin } | { kind: "step"; id: string };
+export type CardUndo = { kind: "move"; origin: Origin } | { kind: "step"; id: string } | { kind: "detail"; saved: string; back: string };
 export type CardNotice =
   | { kind: "moved"; col: string; undo: CardUndo }
   | { kind: "completed"; undo: CardUndo }
   | { kind: "stepGone"; undo: CardUndo }
   | { kind: "undone" }
-  /** step = ขั้นตอนถูกลบจริงไปแล้ว */
-  | { kind: "undoGone"; step?: boolean }
+  /** บันทึกรายละเอียดแล้ว / คืนข้อความเดิมแล้ว */
+  | { kind: "described"; undo: CardUndo }
+  | { kind: "detailBack" }
+  /** step = ขั้นตอนถูกลบจริงไปแล้ว · detail = รายละเอียดถูกแก้ต่อไปแล้ว */
+  | { kind: "undoGone"; step?: boolean; detail?: boolean }
   /** ย้ายกลับแล้ว แต่ที่เดิมไม่อยู่ เซิร์ฟเวอร์วางไว้ท้ายคอลัมน์ */
   | { kind: "placedEnd"; col: string }
   /** มีป้ายบนการ์ดที่ไม่รู้จัก — ไม่ส่ง เพราะตั้งทั้งชุดแล้วป้ายนั้นจะหลุด */
@@ -288,9 +292,16 @@ export class CardStore {
     }
     if (!force && (now.text !== was || now.lossy)) return "changed";
     this.notes.detail = null;
-    const send = this.keyed((key) => this.deps.api.update({ description: t || null }, key));
-    this.go("edit", onCard((k) => ({ ...k, text: t, lossy: false })), async () => void (await send()), { field: "detail", keep: () => void (this.notes.detail = { text: t, was }) });
+    if (this.data?.can.edit) this.deps.onNotice({ kind: "described", undo: { kind: "detail", saved: t, back: now.text } });
+    this.setDetail(t, was);
     return "ok";
+  }
+  private setDetail(t: string, was: string): void {
+    const send = this.keyed((key) => this.deps.api.update({ description: t || null }, key));
+    const keep = () => {
+      if (this.base?.card.text !== t) this.notes.detail = { text: t, was }; // ย้อนกลับไม่ทันได้ส่ง แต่การ์ดยังเป็นข้อความนั้นอยู่ = ไม่มีอะไรค้าง
+    };
+    this.go("edit", onCard((k) => ({ ...k, text: t, lossy: false })), async () => void (await send()), { field: "detail", keep });
   }
   /** ปิดแผ่นรายละเอียดโดยยังไม่ได้ส่ง */
   keepDetail(text: string, was: string): void {
@@ -542,6 +553,12 @@ export class CardStore {
       return;
     }
     const d = this.data;
+    if (u.kind === "detail") {
+      // เทียบแบบที่เซิร์ฟเวอร์เก็บ (โหลดใหม่แล้วช่องว่างซ้ำหายไป ไม่ใช่มีคนแก้)
+      if (!d?.can.edit || toStored(d.card.text) !== toStored(u.saved)) return this.deps.onNotice({ kind: "undoGone", detail: true });
+      this.deps.onNotice({ kind: "detailBack" });
+      return this.setDetail(u.back, u.saved);
+    }
     if (!d?.can.move) return;
     this.before = null;
     const ok = d.columns.some((x) => x.id === u.origin.columnId) && this.relocate(u.origin.columnId, indexOfOrigin(d.columns, d.card.id, u.origin), () => ({ kind: "undone" }));

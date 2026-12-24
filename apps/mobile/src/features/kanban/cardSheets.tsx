@@ -14,6 +14,7 @@ import { kbLoadFail } from "./api";
 import { Avatar } from "./CardBody";
 import type { CardData, Person } from "./cardStore";
 import { dotColor } from "./colors";
+import { leaveDetail } from "./drafts";
 import { dueDraft } from "./due";
 import { plainOf } from "./richtext";
 import { MoveSheet } from "./sheets";
@@ -337,7 +338,7 @@ export function DuePick({ cur, onSave, onClose }: { cur: string | null; onSave: 
   );
 }
 
-/** ปิดแผ่น (แตะข้างนอก/ปุ่มย้อน) = บันทึก เหมือนช่องชื่อ — ไม่ต้องถาม ข้อความไม่หาย
+/** ปิดแผ่น (แตะข้างนอก/ปุ่มย้อน) = บันทึก เหมือนช่องชื่อ — ข้อความไม่หาย · ยกเว้นลบจนว่าง = ถามก่อน (drafts.ts leaveDetail) · "ยกเลิก" = ทิ้งที่แก้รอบนี้
  *  มีคนแก้ระหว่างเปิดอยู่ = ถามก่อนทับ · ยังไม่ตอบแล้วปิด = เก็บไว้เป็น "ยังไม่ได้บันทึก" */
 function DetailSheet({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClose: () => void }) {
   const { c } = useTheme();
@@ -350,10 +351,11 @@ function DetailSheet({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onC
   });
   const [text, setText] = useState(from.text);
   const [clash, setClash] = useState(false);
+  const [asked, setAsked] = useState(false);
   const last = useRef({ text, ended: from.locked });
   last.current.text = text;
   // ถูกปิดจากที่อื่น (สิทธิ์หาย จอถูกถอด) ทั้งที่พิมพ์ค้าง
-  useEffect(() => () => void (last.current.ended ? undefined : store?.keepDetail(last.current.text, from.was)), [store, from]);
+  useEffect(() => () => void (last.current.ended || leaveDetail(last.current.text, from, false) === "ask" ? undefined : store?.keepDetail(last.current.text, from.was)), [store, from]);
   const end = () => {
     last.current.ended = true;
     onClose();
@@ -379,7 +381,9 @@ function DetailSheet({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onC
     <KbSheet
       visible
       onClose={() => {
-        if (!clash) return save();
+        const how = leaveDetail(text, from, clash);
+        if (how === "ask") return setAsked(true);
+        if (how === "save") return save();
         store?.keepDetail(text, from.was);
         end();
       }}
@@ -393,11 +397,21 @@ function DetailSheet({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onC
             {t("detailClash")}
           </Text>
         ) : null}
-        {/* op: cards.update */}
-        <View style={styles.cta}>
-          <CtaButton flat testID="kanban.detail.save" label={t("save")} onPress={save} />
+        {asked && !text.trim() ? (
+          <Text testID="kanban.detail.empty" accessibilityLiveRegion="polite" style={[styles.note, { color: c.status.fail }]}>
+            {t("detailEmpty")}
+          </Text>
+        ) : null}
+        <View style={[styles.cta, styles.two]}>
+          <View style={styles.half}>
+            <CtaButton quiet testID="kanban.detail.cancel" label={t("cancel")} onPress={end} />
+          </View>
+          {/* op: cards.update */}
+          <View style={styles.half}>
+            <CtaButton flat testID="kanban.detail.save" label={t("save")} onPress={save} />
+          </View>
         </View>
-        {clash || from.kept ? (
+        {from.kept ? (
           <Pressable
             testID="kanban.detail.drop"
             accessibilityRole="button"
@@ -428,6 +442,8 @@ const styles = StyleSheet.create({
   find: { flexDirection: "row", alignItems: "center", gap: 10, height: 48, borderWidth: 1.5, borderRadius: 16, paddingHorizontal: 14, marginBottom: 6 },
   findIn: { flex: 1, height: 45, fontSize: 17, padding: 0 },
   cta: { marginTop: 14 },
+  two: { flexDirection: "row", gap: 10 },
+  half: { flex: 1 },
   wait: { fontSize: 16, lineHeight: 23, paddingTop: 6, paddingBottom: 18 },
   read: { fontSize: 16, lineHeight: 23 },
   note: { fontSize: 14, lineHeight: 20, textAlign: "center", paddingTop: 10 },

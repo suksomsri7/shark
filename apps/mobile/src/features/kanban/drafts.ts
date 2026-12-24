@@ -24,6 +24,12 @@ export function notesOf(owner: string, cardId: string): CardNotes {
   return n;
 }
 
+/** แตะนอกแผ่นรายละเอียด/ปุ่มย้อน: บันทึก · เหลือว่างทั้งที่เดิมมีข้อความ = "ask" (แผ่นค้างไว้ ไม่ลบเงียบ) · ยังไม่ตอบเรื่องมีคนแก้ = "keep" */
+export function leaveDetail(text: string, from: { text: string; was: string }, clash: boolean): "save" | "ask" | "keep" {
+  if (!text.trim() && (from.was.trim() || from.text.trim())) return "ask";
+  return clash ? "keep" : "save";
+}
+
 /** ยังไม่รู้ผล (หรือยังไม่ได้ส่ง) ⇒ ส่งซ้ำด้วยคีย์เดิมไม่ได้ของซ้ำ · ได้คำตอบว่าล้ม ⇒ ต้องคีย์ใหม่ (เซิร์ฟเวอร์จำผลล้มไว้ตอบซ้ำ) */
 export const sameKey = (e: unknown): boolean => unanswered(e) || inProgress(e);
 

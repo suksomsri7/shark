@@ -13,8 +13,7 @@ import { Choice, DuePick, merge, ROLES, type Picked } from "./cardSheets";
 import type { Person } from "./cardStore";
 import { dueText } from "./due";
 import { sourceText } from "./HomeBody";
-import { agoText, type HomeBoard, type InboxItem, type Place } from "./home";
-import type { NewTask } from "./homeStore";
+import { agoText, newTaskOf, usablePlace, type HomeBoard, type InboxItem, type Place } from "./home";
 import { addAttempt, statusOf } from "./net";
 import { htmlToEditable, plainOf } from "./richtext";
 import { useKbT } from "./strings";
@@ -211,7 +210,7 @@ function WhoPick({ ctl, to, value, onBack, onPick }: { ctl: HomeCtl; to: Place; 
 
 type Step = "main" | "place" | "due" | "who";
 /** จดงาน: พิมพ์ → บันทึก · ที่เก็บเริ่มที่ใช้ล่าสุด (เปิดจากแท็บงานเข้า = งานเข้า)
- *  งานเข้ารับแค่ชื่องาน ⇒ แถวกำหนดส่ง/มอบให้/รายละเอียดมีเมื่อเลือกบอร์ดแล้ว */
+ *  งานเข้ารับแค่ชื่องาน ⇒ แถวกำหนดส่ง/มอบให้/รายละเอียดมีเมื่อเลือกบอร์ดแล้ว · พิมพ์รายละเอียดไว้แล้วเปลี่ยนเป็นงานเข้า = ช่องยังอยู่ และบันทึกไม่ได้จนกว่าจะเลือกบอร์ดหรือลบออก */
 export function QuickAddSheet({ ctl, open, start, onClose }: { ctl: HomeCtl; open: boolean; start: Place | null; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
@@ -219,7 +218,8 @@ export function QuickAddSheet({ ctl, open, start, onClose }: { ctl: HomeCtl; ope
   const pad = useSheetPad();
   const [step, setStep] = useState<Step>("main");
   const [title, setTitle] = useState("");
-  const [to, setTo] = useState<Place | null>(start);
+  const [picked, setTo] = useState<Place | null>(start);
+  const to = usablePlace(picked, ctl.data.boards); // บอร์ดถูกเก็บ/หมดสิทธิ์แม้ระหว่างแผ่นเปิด = กลับไปงานเข้า
   const [board, setBoard] = useState<BoardRow | null>(null);
   /** undefined = ยังไม่ได้เลือกเอง ⇒ วันนี้ */
   const [due, setDue] = useState<string | null | undefined>(undefined);
@@ -255,10 +255,10 @@ export function QuickAddSheet({ ctl, open, start, onClose }: { ctl: HomeCtl; ope
   };
   const text = title.trim();
   const dueAt = due === undefined ? isoAt(dayOfMs(ctl.now), 23, 59) : due; // 23:59 = ตั้งแค่วัน
+  const task = newTaskOf(to, { title, dueAt, assigneeUserId: who?.userId ?? null, detail });
   const submit = async () => {
-    if (!text || busy) return;
+    if (!text || busy || task === "titleOnly") return;
     const mine = visit.current;
-    const task: NewTask = to ? { title: text, dueAt, assigneeUserId: who?.userId ?? null, description: detail?.trim() || null } : { title: text, dueAt: null, assigneeUserId: null, description: null };
     const same = JSON.stringify(task); // คีย์กันซ้ำผูกกับเนื้อหาทั้งใบ
     setBusy(true);
     setError(null);
@@ -344,12 +344,18 @@ export function QuickAddSheet({ ctl, open, start, onClose }: { ctl: HomeCtl; ope
                 <Pressable testID="kanban.quick.more" onPress={() => setDetail("")} accessibilityRole="button" style={styles.moreHit}>
                   <Text style={[styles.more, { color: c.text }]}>{t("moreDetail")}</Text>
                 </Pressable>
-              ) : (
-                <TextInput testID="kanban.quick.detail" accessibilityLabel={t("detail")} value={detail} onChangeText={setDetail} autoFocus={!detail} multiline textAlignVertical="top" maxLength={20000} placeholder={t("detail")} placeholderTextColor={c.placeholder} style={[styles.area, { color: c.text, borderColor: c.divider }]} />
-              )}
+              ) : null}
             </>
           ) : null}
+          {detail !== null && (to || detail.trim()) ? (
+            <TextInput testID="kanban.quick.detail" accessibilityLabel={t("detail")} value={detail} onChangeText={setDetail} autoFocus={!detail} multiline textAlignVertical="top" maxLength={20000} placeholder={t("detail")} placeholderTextColor={c.placeholder} style={[styles.area, { color: c.text, borderColor: c.divider }]} />
+          ) : null}
         </ScrollView>
+        {task === "titleOnly" ? (
+          <Text testID="kanban.quick.title-only" accessibilityLiveRegion="polite" style={[styles.err, { color: c.status.fail }]}>
+            {t("titleOnly")}
+          </Text>
+        ) : null}
         {error ? (
           <Text testID="kanban.quick.error" accessibilityLiveRegion="polite" style={[styles.err, { color: c.status.fail }]}>
             {error}
@@ -357,9 +363,9 @@ export function QuickAddSheet({ ctl, open, start, onClose }: { ctl: HomeCtl; ope
         ) : null}
         {/* op: cards.create / inbox.quickAdd */}
         <View style={styles.cta}>
-          <CtaButton flat testID="kanban.quick.save" label={busy ? t("saving") : t("save")} disabled={!text || busy} onPress={() => void submit()} />
+          <CtaButton flat testID="kanban.quick.save" label={busy ? t("saving") : t("save")} disabled={!text || busy || task === "titleOnly"} onPress={() => void submit()} />
         </View>
-        {to ? <Text style={[styles.note, { color: c.textDim }]}>{t("quickNote")}</Text> : null}
+        {to && !detail?.trim() ? <Text style={[styles.note, { color: c.textDim }]}>{t("quickNote")}</Text> : null}
       </KeyboardFrame>
     );
   }

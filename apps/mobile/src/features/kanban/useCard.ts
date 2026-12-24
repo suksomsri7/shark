@@ -28,12 +28,16 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
       return { text: t("completed", { col: doneCol }), undo: n.undo };
     case "stepGone":
       return { text: t("stepGone"), undo: n.undo };
+    case "described":
+      return { text: t("detailSaved"), undo: n.undo };
+    case "detailBack":
+      return { text: t("backAgain") };
     case "undone":
     case "restored":
     case "commented":
       return { text: t(n.kind) };
     case "undoGone":
-      return { text: t(n.step ? "stepUndoGone" : "undoGone"), bad: true };
+      return { text: t(n.step ? "stepUndoGone" : n.detail ? "detailUndoGone" : "undoGone"), bad: true };
     case "placedEnd":
       return { text: t("placedEnd", { col: n.col }) };
     case "labelsChanged":

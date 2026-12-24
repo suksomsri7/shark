@@ -1,5 +1,6 @@
 // ตัวเก็บสถานะของหน้าแรกบอร์ดงาน (งานของฉัน · งานเข้า · บอร์ด) — ไม่แตะ React/เครือข่าย (ข้อสอบ: apps/mobile/qc/kanban-k5b-logic.mjs)
-//   base = ข้อมูลที่เซิร์ฟเวอร์ยืนยันแล้ว · hidden = แถวที่กดทำเสร็จ/ทิ้ง/ลงบอร์ดไปแล้วแต่ยังไม่รู้ผล ⇒ ถูกปฏิเสธก็แค่เอาออกจาก hidden
+//   base = ข้อมูลที่เซิร์ฟเวอร์ยืนยันแล้ว · hidden = แถวที่ทิ้ง/ลงบอร์ด/ทำเสร็จ (แถบหายแล้ว) แต่ยังไม่รู้ผล ⇒ ถูกปฏิเสธก็แค่เอาออกจาก hidden
+//   🔴 แถวที่เพิ่งติ๊ก (`jobs`) อยู่ที่เดิมในสภาพ "เสร็จแล้ว" จนแถบย้อนกลับหาย (`settle`) — ยุบทันที = งานถัดไปเลื่อนมาอยู่ใต้นิ้ว · ระหว่างนั้นไม่รับผลโหลดงาน (แถวต้องไม่ขยับ)
 //   🔴 ผลโหลดของส่วนไหนใช้ได้เมื่อไม่มีการเขียนของส่วนนั้นคาบเกี่ยว (`writes`) — หลักเดียวกับ boardStore.ts / cardStore.ts
 //   แต่ละแถวเป็นอิสระต่อกัน (ติ๊กหลายงานรวดได้ ไม่รอกัน) · คำสั่งของแถวเดียวกันส่งตามลำดับ (`chain`)
 //   ทิ้งงานเข้า: ซ่อนทันที แต่ส่งจริงเมื่อแถบ "ย้อนกลับ" หายไป (เซิร์ฟเวอร์ไม่มีคำสั่งเปิดรายการคืน)
@@ -25,7 +26,8 @@ export type HomeNotice =
 export type HomeData = {
   /** null = ยังไม่รู้ · [] = ร้านไม่ได้เปิดระบบบอร์ดงาน */
   systems: { id: string; label: string }[] | null;
-  tasks: (HomeTask & { tick: boolean })[] | null;
+  /** done = เพิ่งติ๊ก ยังย้อนได้ */
+  tasks: (HomeTask & { tick: boolean; done: boolean })[] | null;
   inbox: InboxItem[] | null;
   /** add: true = เพิ่มการ์ดได้ · false = ไม่ได้ · null = ยังไม่รู้ */
   boards: (HomeBoard & { add: boolean | null })[] | null;
@@ -65,6 +67,8 @@ export type HomeDeps = {
 
 type Info = { tick: boolean; add: boolean; columns: { id: string; name: string }[]; at: number };
 type Ref = { id: string; systemId: string };
+/** landed = เซิร์ฟเวอร์บันทึกแล้ว */
+type Job = { undo: HomeUndo; undone: boolean; landed: boolean; token: Promise<string | null> };
 /** คอลัมน์ที่จำไว้ใช้ได้นานเท่านี้ */
 const COLUMNS_MS = 60_000;
 const AT_ONCE = 3;
@@ -86,7 +90,7 @@ export class HomeStore {
   private stale = new Set<Sect>();
   private unsure = new Set<Sect>();
   private chain = new Map<string, Promise<unknown>>();
-  private jobs = new Map<HomeUndo, { task: HomeTask; undone: boolean; token: Promise<string | null> }>();
+  private jobs = new Map<string, Job>();
   private held: { item: InboxItem; undo: HomeUndo } | null = null;
 
   constructor(private readonly deps: HomeDeps) {
@@ -108,7 +112,7 @@ export class HomeStore {
     const show = <T extends { id: string }>(l: T[] | null) => l && l.filter((x) => !this.hidden.has(x.id));
     return {
       systems: this.systems,
-      tasks: show(this.base.tasks)?.map((x) => ({ ...x, tick: this.canTick(x.boardId) })) ?? null,
+      tasks: show(this.base.tasks)?.map((x) => ({ ...x, tick: this.jobs.has(x.id) || this.canTick(x.boardId), done: this.jobs.has(x.id) })) ?? null,
       inbox: show(this.base.inbox),
       boards: this.base.boards?.map((x) => ({ ...x, add: this.canAddTo(x.id) })) ?? null,
       counts: this.counts,
@@ -189,7 +193,7 @@ export class HomeStore {
       return;
     }
     if (!this.alive || my !== this.seq[s]) return;
-    if (this.pending[s] > 0) {
+    if (this.busy(s)) {
       this.stale.add(s); // โหลดใหม่เมื่อส่งครบ
       return;
     }
@@ -286,12 +290,17 @@ export class HomeStore {
     for (const s of sects) {
       this.pending[s]--;
       this.writes[s]++;
-      if (this.pending[s] === 0 && this.stale.has(s) && this.alive) {
-        this.stale.delete(s);
-        this.unsure.add(s);
-        void this.loadSect(s, true);
-      }
+      this.reload(s);
     }
+  }
+  private busy(s: Sect): boolean {
+    return this.pending[s] > 0 || (s === "tasks" && this.jobs.size > 0);
+  }
+  private reload(s: Sect): void {
+    if (this.busy(s) || !this.stale.has(s) || !this.alive) return;
+    this.stale.delete(s);
+    this.unsure.add(s);
+    void this.loadSect(s, true);
   }
   private keyed<T>(run: (key: string) => Promise<T>): () => Promise<T> {
     const key = this.deps.newKey();
@@ -311,28 +320,36 @@ export class HomeStore {
     this.say({ kind: "denied", what });
   }
 
-  /** วงกลมหน้าแถว · op cards.complete */
+  /** วงกลมหน้าแถว · แถวที่เพิ่งติ๊ก = ย้อนกลับใบนั้น */
+  toggle(id: string): void {
+    const job = this.jobs.get(id);
+    if (job) this.undo(job.undo);
+    else this.complete(id);
+  }
+  /** op cards.complete */
   complete(id: string): void {
     const task = this.base.tasks?.find((x) => x.id === id);
-    if (!task || this.hidden.has(id) || !this.canTick(task.boardId)) return;
+    if (!task || this.hidden.has(id) || this.jobs.has(id) || !this.canTick(task.boardId)) return;
     const send = this.keyed((key) => this.deps.api.complete(task.systemId, id, key));
-    this.hidden.add(id);
     this.begin(["tasks"]);
     const undo: HomeUndo = { kind: "task", id };
-    const job = { task, undone: false, token: Promise.resolve<string | null>(null) };
-    this.jobs.clear(); // แถบมีได้อันเดียว ⇒ ย้อนได้เฉพาะอันล่าสุด
-    this.jobs.set(undo, job);
+    const job: Job = { undo, undone: false, landed: false, token: Promise.resolve(null) };
+    this.jobs.set(id, job);
     job.token = this.inTurn(id, send)
       .then(
         (r) => {
           this.stale.add("tasks"); // งานทำซ้ำอาจสร้างการ์ดรอบถัดไป
-          if (!job.undone) this.drop("tasks", id);
+          job.landed = true;
+          if (!job.undone && this.jobs.get(id) !== job) this.drop("tasks", id); // แถบหายไปก่อนได้คำตอบ
           this.deps.onWritten(task.boardId);
           return r.undoToken;
         },
         (e) => {
           this.stale.add("tasks");
-          if (!job.undone) this.hidden.delete(id);
+          if (!job.undone) {
+            this.jobs.delete(id);
+            this.hidden.delete(id);
+          }
           if (statusOf(e) === 403) this.deny("tick", task.boardId, e);
           else if (!job.undone || unanswered(e)) this.say({ kind: "failed", error: e });
           return null;
@@ -344,6 +361,18 @@ export class HomeStore {
       });
     this.emit();
     this.say({ kind: "completed", title: task.title, undo });
+  }
+  /** แถบย้อนกลับหายแล้ว ⇒ แถวที่ติ๊กไว้ทั้งหมดออกจากรายการพร้อมกัน */
+  settle(): void {
+    if (!this.jobs.size) return;
+    const jobs = [...this.jobs];
+    this.jobs.clear();
+    for (const [id, job] of jobs) {
+      if (job.landed) this.drop("tasks", id);
+      else this.hidden.add(id);
+    }
+    this.emit();
+    this.reload("tasks");
   }
   private drop(s: "tasks" | "inbox", id: string): void {
     this.hidden.delete(id);
@@ -360,13 +389,11 @@ export class HomeStore {
       this.emit();
       return;
     }
-    const job = this.jobs.get(u);
-    if (!job) return;
-    this.jobs.delete(u);
+    const job = this.jobs.get(u.id);
+    const task = this.base.tasks?.find((x) => x.id === u.id);
+    if (!job || job.undo !== u || !task) return;
+    this.jobs.delete(u.id);
     job.undone = true;
-    const { task } = job;
-    this.hidden.delete(task.id);
-    if (this.base.tasks && !this.base.tasks.some((x) => x.id === task.id)) this.base.tasks = [...this.base.tasks, task];
     this.begin(["tasks"]);
     this.emit();
     this.say({ kind: "undone" });
@@ -378,7 +405,7 @@ export class HomeStore {
         await this.inTurn(task.id, send);
         this.deps.onWritten(task.boardId);
       } catch (e) {
-        this.drop("tasks", task.id);
+        if (!this.jobs.has(task.id)) this.drop("tasks", task.id);
         this.say({ kind: "failed", error: e });
       }
       this.stale.add("tasks");

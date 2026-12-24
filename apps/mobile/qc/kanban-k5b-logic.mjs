@@ -1,4 +1,4 @@
-// ข้อสอบตรรกะล้วนของหน้าแรกบอร์ดงาน native K5b (home.ts · homeStore.ts)
+// ข้อสอบตรรกะล้วนของหน้าแรกบอร์ดงาน native K5b (home.ts · homeStore.ts · lastPlace.ts)
 // รัน (จากรากรีโป): bash scripts/iso.sh pnpm exec tsx apps/mobile/qc/kanban-k5b-logic.mjs   → JSON_SUMMARY · exit 1 เมื่อมีข้อแดง
 // K5B_SRC = โฟลเดอร์อื่น (ใช้พิสูจน์ว่าข้อสอบจับบั๊กที่จงใจใส่ได้)
 // home.ts พึ่งไฟล์ข้อความที่ผูกกับ React ⇒ รวมไฟล์ด้วย esbuild แล้วแทน react/i18n ด้วยตัวเปล่า
@@ -13,15 +13,15 @@ const SRC = resolve(process.env.K5B_SRC ?? join(HERE, "../src/features/kanban"))
 const { build } = createRequire(createRequire(join(HERE, "../../../package.json")).resolve("tsx/package.json"))("esbuild");
 const dir = mkdtempSync(join(tmpdir(), "k5b-"));
 await build({
-  stdin: { contents: `export * from "${SRC}/home.ts"; export { HomeStore } from "${SRC}/homeStore.ts"; export { addAttempt } from "${SRC}/net.ts";`, resolveDir: SRC, loader: "ts" },
+  stdin: { contents: `export * from "${SRC}/home.ts"; export { HomeStore } from "${SRC}/homeStore.ts"; export { addAttempt } from "${SRC}/net.ts"; export * from "${SRC}/lastPlace.ts";`, resolveDir: SRC, loader: "ts" },
   bundle: true, format: "esm", platform: "node", outfile: join(dir, "m.mjs"), logLevel: "error",
   plugins: [{ name: "app", setup(b) {
-    b.onResolve({ filter: /^(react|@\/src\/i18n)$/ }, (a) => ({ path: a.path, namespace: "stub" }));
-    b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export const useCallback = (f) => f; export const useLang = () => 'th';" }));
+    b.onResolve({ filter: /^(react|react-native|expo-secure-store|@\/src\/i18n)$/ }, (a) => ({ path: a.path, namespace: "stub" }));
+    b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export const useCallback = (f) => f; export const useLang = () => 'th'; export const Platform = { OS: 'ios' }; const m = (globalThis.__box ??= new Map()); export const getItemAsync = async (k) => m.get(k) ?? null; export const setItemAsync = async (k, v) => void m.set(k, v); export const deleteItemAsync = async (k) => void m.delete(k);" }));
     b.onResolve({ filter: /^@\/src\// }, (a) => ({ path: join(HERE, "..", a.path.slice(2) + ".ts") }));
   } }],
 });
-const { HomeStore, groupOf, groupTasks, taskChip, agoText, addAttempt } = await import(pathToFileURL(join(dir, "m.mjs")).href);
+const { HomeStore, groupOf, groupTasks, taskChip, agoText, addAttempt, usablePlace, newTaskOf, readPlace, savePlace, clearPlaces } = await import(pathToFileURL(join(dir, "m.mjs")).href);
 rmSync(dir, { recursive: true, force: true });
 const { dueBucketOf } = await import(pathToFileURL(join(HERE, "../../../src/lib/modules/kanban/filters.ts")).href);
 
@@ -59,7 +59,9 @@ function rig({ owner = true } = {}) {
       if (!systems.length) return;
       await r.ok("tasks", tasks); await r.ok("inbox", inbox); await r.ok("boards", boards);
     },
-    tasks: () => s.data.tasks?.map((x) => x.id).join(""),
+    /** "+" = เพิ่งติ๊ก ยังอยู่ที่เดิม */
+    tasks: () => s.data.tasks?.map((x) => x.id + (x.done ? "+" : "")).join(""),
+    barGone: async () => { s.settle?.(); await flush(); },
     inbox: () => s.data.inbox?.map((x) => x.id).join(""),
     kinds: () => notices.map((n) => n.kind).join(","),
   };
@@ -116,12 +118,13 @@ await test("เวลาของงานเข้า: นาที/ชั่�
 });
 
 // ───────── ติ๊กเสร็จ / ย้อนกลับ ─────────
-await test("ติ๊กเสร็จ: หายจากจอทันที · สำเร็จแล้วบอกจอการ์ด และโหลดใหม่ (งานทำซ้ำ)", async () => {
+await test("ติ๊กเสร็จ: แถวอยู่ที่เดิมแบบเสร็จแล้ว · สำเร็จแล้วบอกจอการ์ด · แถบหาย = แถวหายและโหลดใหม่ (งานทำซ้ำ)", async () => {
   const r = rig(); await r.start({ tasks: [task("a"), task("b")] });
   r.s.complete("a"); await flush();
-  eq([r.tasks(), r.kinds(), r.sent("complete").length], ["b", "completed", 1], "ทันที");
+  eq([r.tasks(), r.kinds(), r.sent("complete").length], ["a+b", "completed", 1], "ทันที");
   await r.ok("complete", { undoToken: "tk" });
-  eq([r.tasks(), r.written, r.waiting("tasks")], ["b", ["b"], 1], "หลังตอบ");
+  eq([r.tasks(), r.written, r.waiting("tasks")], ["a+b", ["b"], 0], "หลังตอบ");
+  await r.barGone(); eq([r.tasks(), r.waiting("tasks")], ["b", 1], "แถบหาย");
 });
 await test("ผลโหลดเก่ามาหลังติ๊กสำเร็จ: ห้ามเอางานกลับมา", async () => {
   const r = rig(); await r.start({ tasks: [task("a"), task("b")] });
@@ -129,8 +132,10 @@ await test("ผลโหลดเก่ามาหลังติ๊กสำ�
   r.s.complete("a"); await flush();
   await r.ok("complete", { undoToken: "tk" });
   const old = [task("a"), task("b")];
+  await r.ok("tasks", old); eq([r.tasks(), r.waiting("tasks")], ["a+b", 0], "ของเก่าถูกทิ้ง แถวไม่ขยับ");
+  void r.s.load(true); await flush(); await r.barGone();
   while (r.waiting("tasks") > 1) await r.ok("tasks", old);
-  eq(r.tasks(), "b", "ของเก่าถูกทิ้ง");
+  eq(r.tasks(), "b", "แถบหาย");
   await r.ok("tasks", [task("b")]);
   eq(r.tasks(), "b", "ของจริง");
 });
@@ -139,7 +144,7 @@ await test("ติ๊กไม่สำเร็จ (409 ไม่มีคอ�
   r.s.complete("a"); r.s.complete("b"); await flush();
   eq(r.sent("complete").length, 2, "ส่งพร้อมกันได้");
   await r.no("complete", err(409, "state_conflict"));
-  eq([r.tasks(), r.kinds()], ["ac", "completed,completed,failed"], "a กลับมา b ยังหาย");
+  eq([r.tasks(), r.kinds()], ["ab+c", "completed,completed,failed"], "a กลับมา b ยังเสร็จ");
 });
 await test("เน็ตหลุด: ส่งซ้ำ 1 ครั้งคีย์เดิม แล้วคืนงาน", async () => {
   const r = rig(); await r.start({ tasks: [task("a")] });
@@ -150,7 +155,7 @@ await test("เน็ตหลุด: ส่งซ้ำ 1 ครั้งคี
 await test("ย้อนกลับหลังสำเร็จ: กลับมาที่เดิมทันที ส่ง undo ด้วยรหัสของครั้งนั้น คีย์ใหม่", async () => {
   const r = rig(); await r.start({ tasks: [task("a"), task("b"), task("c")] });
   r.s.complete("b"); await flush(); await r.ok("complete", { undoToken: "tk" });
-  r.s.undo(r.notices.at(-1).undo); await flush();
+  r.s.undo(r.notices.at(-1).undo); await flush(); eq(r.tasks(), "abc", "ไม่มีแถวเสร็จค้าง");
   eq([groupTasks(r.s.data.tasks, 0)[0].rows.map((x) => x.id).join(""), r.kinds()], ["abc", "completed,undone"], "จอ");
   eq(r.sent("undo").map((c) => c.args), [["s", "tk", "key2"]], "คำสั่ง");
   await r.ok("undo"); eq(r.tasks().length, 3, "ยังอยู่");
@@ -180,9 +185,36 @@ await test("ย้อนแล้วติ๊กใหม่ทันที: ส
   const r = rig(); await r.start({ tasks: [task("a")] });
   r.s.complete("a"); await flush(); await r.ok("complete", { undoToken: "t1" });
   r.s.undo(r.notices[0].undo); await flush(); r.s.complete("a"); await flush();
-  eq([r.sent("complete").length, r.tasks()], [1, ""], "รอ undo");
+  eq([r.sent("complete").length, r.tasks()], [1, "a+"], "รอ undo");
   await r.ok("undo"); eq(r.sent("complete").length, 2, "ส่งต่อ");
-  await r.ok("complete", { undoToken: "t2" }); eq(r.tasks(), "", "จบ = เสร็จ");
+  await r.ok("complete", { undoToken: "t2" }); await r.barGone(); eq(r.tasks(), "", "จบ = เสร็จ");
+});
+
+await test("ก1 แตะวงกลมสองครั้งที่จุดเดิม: งานถัดไปไม่เสร็จตาม — ครั้งที่สองคือย้อนกลับใบเดิม", async () => {
+  const r = rig(); await r.start({ tasks: [task("a"), task("b")] });
+  const under = () => r.s.data.tasks[0].id; // แถวที่อยู่ใต้นิ้ว
+  r.s.toggle(under()); await flush(); r.s.toggle(under()); await flush();
+  await r.ok("complete", { undoToken: "ta" });
+  eq([r.tasks(), r.sent("complete").map((c) => c.args[1]), r.sent("undo").map((c) => c.args[1])], ["ab", ["a"], ["ta"]], "คำสั่ง");
+});
+await test("ก1 ติ๊กสามใบติดกัน: ย้อนได้ทุกใบ รวมใบแรก · แถบหาย = ที่เหลือออกพร้อมกัน", async () => {
+  const r = rig(); await r.start({ tasks: ["a", "b", "c", "d"].map((x) => task(x)) });
+  for (const x of ["a", "b", "c"]) { r.s.toggle(x); await flush(); await r.ok("complete", { undoToken: `t${x}` }); }
+  eq(r.tasks(), "a+b+c+d", "ยังอยู่ครบ");
+  r.s.toggle("a"); await flush(); await r.ok("undo"); r.s.undo(r.notices[1].undo); await flush(); await r.ok("undo");
+  eq([r.tasks(), r.sent("undo").map((c) => c.args[1]), r.waiting("tasks")], ["abc+d", ["ta", "tb"], 0], "ย้อนสองใบ");
+  await r.barGone(); eq([r.tasks(), r.waiting("tasks")], ["abd", 1], "แถบหาย");
+});
+await test("ก1 แถบหายก่อนได้คำตอบ: แถวออกจากจอ · ล้ม = กลับมา · สำเร็จ = หายถาวร", async () => {
+  const r = rig(); await r.start({ tasks: [task("a"), task("b")] });
+  r.s.toggle("a"); r.s.toggle("b"); await flush(); await r.barGone(); eq([r.tasks(), r.waiting("tasks")], ["", 0], "ออก");
+  await r.no("complete", err(409, "state_conflict")); await r.ok("complete", { undoToken: "t" });
+  eq([r.tasks(), r.notices.at(-1).kind, r.waiting("tasks")], ["a", "failed", 1], "ผล");
+});
+await test("ก1 ติ๊กล้มขณะอีกใบยังค้างแถบ: ใบที่ล้มกลับเป็นยังไม่เสร็จ ไม่โหลดจนแถบหาย", async () => {
+  const r = rig(); await r.start({ tasks: [task("a"), task("b")] });
+  r.s.toggle("a"); r.s.toggle("b"); await flush(); await r.no("complete", err(409, "x")); await r.ok("complete", { undoToken: "t" });
+  eq([r.tasks(), r.waiting("tasks")], ["ab+", 0], "ค้าง"); await r.barGone(); eq([r.tasks(), r.waiting("tasks")], ["a", 1], "จบ");
 });
 
 // ───────── สิทธิ์ (fail-closed) ─────────
@@ -268,6 +300,34 @@ await test("คีย์กันซ้ำของแผ่นจดงาน: 
   const k1 = a.keyFor("c1", body(null)); a.settled(NET());
   eq([a.keyFor("c1", body(null)) === k1, a.keyFor("c1", body("x")) === k1, a.keyFor("inbox", body("x")) === k1], [true, false, false], "คีย์");
   const k4 = a.keyFor("c1", body(null)); a.settled(err(422, "validation")); eq(a.keyFor("c1", body(null)) === k4, false, "หลังได้คำตอบ");
+});
+
+await test("ก2 ที่เก็บที่จำไว้: ใช้ได้เมื่ออยู่ในรายการล่าสุดและเพิ่มการ์ดได้ · เก็บเข้าคลัง/หมดสิทธิ์/ยังไม่รู้/คนละระบบ = งานเข้า", () => {
+  const b = { ...board("b"), systemId: "s", name: "ชื่อใหม่", add: true };
+  eq(usablePlace(TO, [b]), { ...TO, boardName: "ชื่อใหม่" }, "ใช้ได้ ชื่อล่าสุด");
+  eq([usablePlace(TO, []), usablePlace(TO, null), usablePlace(TO, [{ ...b, add: false }]), usablePlace(TO, [{ ...b, add: null }]), usablePlace(TO, [{ ...b, systemId: "s2" }]), usablePlace(null, [b])], [null, null, null, null, null, null], "ใช้ไม่ได้");
+});
+await test("ก2 จดลงบอร์ดที่จำไว้แล้วโดน 403: บอร์ดนั้นใช้ไม่ได้ทันที", async () => {
+  const r = rig(); await r.start(); eq(usablePlace(TO, r.s.data.boards)?.boardId, "b", "ก่อน");
+  const p = r.s.add(TO, NEW, "k").catch(() => {}); await flush(); await r.no("create", err(403, "forbidden")); await p;
+  eq(usablePlace(TO, r.s.data.boards), null, "หลัง");
+});
+await test("ก3 ที่เก็บล่าสุดแยกคนและร้าน · คนอื่นเปิด = ของคนก่อนถูกลบจากเครื่อง · รูปแบบเก่าไม่ใช้ · ออกจากระบบ = ล้าง", async () => {
+  const box = globalThis.__box, T2 = { ...TO, boardId: "b2" };
+  await savePlace("u1", "t1", TO); await savePlace("u1", "t2", T2);
+  eq([(await readPlace("u1", "t1")).boardId, (await readPlace("u1", "t2")).boardId, await readPlace("u1", "t3"), await readPlace("", "t1")], ["b", "b2", null, null], "แยกร้าน");
+  await savePlace("u1", "t2", null); eq([await readPlace("u1", "t2"), (await readPlace("u1", "t1")).boardId], [null, "b"], "งานเข้า");
+  eq([await readPlace("u2", "t1"), box.size], [null, 0], "คนอื่น");
+  await savePlace("u2", "t1", T2); await savePlace("u1", "t1", TO); eq([await readPlace("u1", "t2"), JSON.stringify([...box]).includes("u2")], [null, false], "เขียนทับ ไม่เหลือของคนก่อน");
+  await clearPlaces(); eq(box.size, 0, "ล้าง");
+  box.set("shark_kb_place", JSON.stringify({ tenantId: "t1", place: TO })); eq([await readPlace("u1", "t1"), box.size], [null, 0], "รูปแบบเก่า");
+});
+await test("ก4 ประกอบงานใหม่: งานเข้า+รายละเอียด = ยังไม่ให้ส่ง · ช่องว่างล้วน/ไม่มี = ส่งแค่ชื่อ · บอร์ด = ครบทุกช่อง", () => {
+  const f = { title: " ก ", dueAt: "2026-12-24T16:59:00.000Z", assigneeUserId: "me", detail: " ยาว " };
+  eq(newTaskOf(null, f), "titleOnly", "งานเข้า");
+  const only = { title: "ก", dueAt: null, assigneeUserId: null, description: null };
+  eq([newTaskOf(null, { ...f, detail: " \n" }), newTaskOf(null, { ...f, detail: null })], [only, only], "แค่ชื่อ");
+  eq(newTaskOf(TO, f), { title: "ก", dueAt: f.dueAt, assigneeUserId: "me", description: "ยาว" }, "บอร์ด");
 });
 
 // ───────── โหลด ─────────

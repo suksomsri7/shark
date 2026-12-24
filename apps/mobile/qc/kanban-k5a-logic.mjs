@@ -13,7 +13,7 @@ const load = (f) => import(pathToFileURL(join(SRC, f)).href);
 const { CardStore } = await load("cardStore.ts");
 const { htmlToEditable, plainOf, commentParts, toStored, outgoing } = await load("richtext.ts");
 const opt = (f) => (existsSync(join(SRC, f)) ? load(f) : {});
-const { blankNotes, takeComment, returnComment } = await opt("drafts.ts");
+const { blankNotes, takeComment, returnComment, leaveDetail } = await opt("drafts.ts");
 const { emitLate, onLate } = await load("bus.ts");
 const HERE = dirname(fileURLToPath(import.meta.url));
 const { dueDraft } = await (async () => {
@@ -394,6 +394,37 @@ await test("ข2 สูตรแปลงในแอป = renderDescription ข
   for (const x of ["ก\n\n\nข", " - ก\n * ข", "**ก** *ข* **", "https://a.b/x_(y)", "ก & <ข>", "***ก***"]) eq(toStored(x), descriptionFromInput(x), x);
   const r = rig(); await r.start(page({ text: "1. ก", lossy: true }));
   eq([r.s.describe("1. ก แก้"), (await flush(), r.waiting())], ["changed", ""], "ไม่ส่ง");
+});
+await test("K5b ข1 รายละเอียดที่ไม่มีแท็ก (หลายบรรทัด ลิงก์ รายการพิมพ์เอง) แก้ได้ และข้อความตรงตามที่เก็บ", async () => {
+  for (const x of ["บรรทัด 1\nบรรทัด 2", "ดู https://a.co", "- ก\n- ข", "1. ก\n2. ข\n\n\nค", "2*3*4 และ <a@b.co> 5 < 7"]) eq(htmlToEditable(x), { text: x, lossy: false }, x);
+  eq(htmlToEditable(" R&amp;D\r\nข ").text, "R&D\nข", "รหัสอักขระ/ขึ้นบรรทัดแบบเดิม");
+  eq(descriptionFromInput(outgoing(`${htmlToEditable("- ก\n- ข").text}\n- ค`)), "<ul><li>ก</li><li>ข</li><li>ค</li></ul>", "แก้แล้วเซิร์ฟเวอร์เก็บถูก");
+  eq(["<ol><li>ก</li></ol>", "<h2>ก</h2>"].map((x) => htmlToEditable(x).lossy), [true, true], "รูปแบบจริงยังล็อก");
+});
+await test("K5b ข2 ปิดแผ่นรายละเอียด: แก้ = บันทึก · ลบจนว่างจากที่มีข้อความ = ถาม · เดิมว่าง = ผ่าน · มีคนแก้ = เก็บไว้", () => {
+  const from = { text: "เดิม", was: "เดิม" };
+  eq([leaveDetail("ใหม่", from, false), leaveDetail(" \n", from, false), leaveDetail("", { text: "", was: "" }, false), leaveDetail("ใหม่", from, true), leaveDetail("", from, true), leaveDetail("", { text: "ค้าง", was: "" }, false)], ["save", "ask", "save", "keep", "ask", "ask"], "ผล");
+});
+await test("K5b ข2 บันทึกรายละเอียดแล้วย้อนกลับได้ (รวมลบทั้งช่อง) · กดซ้ำไม่ส่งซ้ำ", async () => {
+  const r = rig(); await r.start(page({ text: "เดิม\nสอง" }));
+  r.s.describe("", "เดิม\nสอง"); await flush();
+  eq((await r.ok("update")).args[0], { description: null }, "ลบ");
+  const u = r.notices.at(-1).undo; r.s.undo(u); r.s.undo(u); await flush();
+  eq([r.s.data.card.text, r.kinds(), r.sent("update").length, (await r.ok("update")).args[0]], ["เดิม\nสอง", "described,detailBack", 2, { description: "เดิม\nสอง" }], "คืน");
+});
+await test("K5b ข2 ย้อนกลับรายละเอียด: มีคนแก้ต่อไปแล้ว = ไม่ทับ บอก · ต่างแค่ช่องว่างหลังโหลดใหม่ = ย้อนได้", async () => {
+  const r = rig(); await r.start(page({ text: "เดิม" }));
+  r.s.describe("ก\n  ข"); await flush(); await r.ok("update"); const u = r.notices.at(-1).undo;
+  void r.s.load(true); await flush(); await r.ok("open", page({ text: "ก\nข" }));
+  r.s.undo(u); await flush(); eq([r.s.data.card.text, r.waiting()], ["เดิม", "update"], "ช่องว่าง"); await r.ok("update");
+  r.s.describe("ค", "เดิม"); await flush(); await r.ok("update"); const v = r.notices.at(-1).undo;
+  void r.s.load(true); await flush(); await r.ok("open", page({ text: "ของ B" }));
+  r.s.undo(v); await flush(); eq([r.s.data.card.text, r.waiting(), r.notices.at(-1)], ["ของ B", "", { kind: "undoGone", detail: true }], "ของคนอื่น");
+});
+await test("K5b ข2 กดย้อนกลับก่อนบันทึกจบแล้วเน็ตหลุด: การ์ดเป็นข้อความเดิม ไม่มีของค้างลวง", async () => {
+  const r = rig(); await r.start(page({ text: "เดิม" }));
+  r.s.describe("ใหม่"); await flush(); r.s.undo(r.notices[0].undo); await flush(); await lost(r, "update");
+  eq([r.s.data.card.text, r.s.data.unsent.detail, r.sent("update").length], ["เดิม", null, 2], "ผล");
 });
 await test("ข3 การ์ดสะท้อน: ขั้นตอนอ่านอย่างเดียว ชื่อ/กำหนดส่งยังแก้ได้", async () => {
   const r = rig(); await r.start(page({ mirror: true }));

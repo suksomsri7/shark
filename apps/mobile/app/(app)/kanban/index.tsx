@@ -79,7 +79,11 @@ function Home({ tenantId, first }: { tenantId: string; first: Tab }) {
     },
     [wide, router],
   );
-  const onDone = useCallback((id: string) => ctl.store.complete(id), [ctl.store]);
+  const onDone = useCallback((id: string) => ctl.store.toggle(id), [ctl.store]);
+  const openAdd = () => {
+    setAdding(true);
+    void ctl.load(true); // ที่เก็บที่จำไว้อาจเพิ่งถูกเก็บเข้าคลัง
+  };
   const canPlace = (x: InboxItem) => data.canAdd && !!data.boards?.some((b) => b.systemId === x.systemId && b.add === true);
 
   const noSystem = data.systems?.length === 0;
@@ -136,7 +140,7 @@ function Home({ tenantId, first }: { tenantId: string; first: Tab }) {
       {cta && !(wide && sheetOpen) ? (
         // แท็บเล็ต: แผ่นไม่เต็มจอ ปุ่มจะโผล่ข้าง ๆ ใต้ม่าน ⇒ ซ่อนระหว่างแผ่นเปิด
         <View style={styles.cta}>
-          <CtaButton testID="kanban.home.add" icon="plus" label={t("quickAdd")} onPress={() => setAdding(true)} />
+          <CtaButton testID="kanban.home.add" icon="plus" label={t("quickAdd")} onPress={openAdd} />
         </View>
       ) : null}
       <UndoBar screen="home" bar={ctl.bar} canUndo onUndo={ctl.undo} onClose={() => ctl.closeBar()} wide={false} bottom={cta ? TOAST_BOTTOM : CTA_BOTTOM} />

@@ -2,11 +2,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useAuth } from "@/src/lib/auth-context";
+import { getToken } from "@/src/lib/session";
 import { homeApi, kanbanApi, kbErrorText, newKey } from "./api";
 import { emitChanged, onChanged } from "./bus";
 import type { Place } from "./home";
 import { HomeStore, type HomeData, type HomeNotice, type HomeUndo, type NewTask } from "./homeStore";
-import { readPlace, savePlace } from "./lastPlace";
+import { clearPlaces, readPlace, savePlace } from "./lastPlace";
 import { statusOf } from "./net";
 import { useKbT, type KbT } from "./strings";
 import { useBarTimer, type Bar } from "./useBoard";
@@ -36,6 +37,7 @@ function barOf(n: HomeNotice, t: KbT): Omit<Bar<HomeUndo>, "id"> {
 export function useHome({ tenantId, beside, counts }: { tenantId: string; beside: boolean; counts: boolean }) {
   const t = useKbT();
   const { user, tenants } = useAuth();
+  const uid = user?.id ?? "";
   const role = tenants.find((x) => x.tenantId === tenantId)?.role;
   const [bar, setBar] = useState<Bar<HomeUndo> | null>(null);
   const [place, setPlace] = useState<Place | null>(null);
@@ -76,15 +78,32 @@ export function useHome({ tenantId, beside, counts }: { tenantId: string; beside
     [store],
   );
   useBarTimer(bar, closeBar);
+  // ไม่มีแถบแล้ว = งานที่ติ๊กไว้ออกจากรายการ
+  useEffect(() => {
+    if (!bar) store.settle();
+  }, [bar, store]);
 
   useEffect(() => {
     store.setAlive(true);
-    void readPlace(tenantId).then(setPlace);
     return () => {
       store.setAlive(false);
       store.flush(); // คำสั่งยังส่งต่อจนจบ
     };
-  }, [store, tenantId]);
+  }, [store]);
+  useEffect(() => {
+    let on = true;
+    void readPlace(uid, tenantId).then((p) => on && setPlace(p));
+    return () => {
+      on = false;
+      void getToken().then((x) => (x ? undefined : clearPlaces())); // จอถูกปิดเพราะออกจากระบบ
+    };
+  }, [uid, tenantId]);
+  // พนักงาน: รู้สิทธิ์ของบอร์ดที่จำไว้ก่อนเปิดแผ่นจดงาน
+  const { boards } = data;
+  useEffect(() => {
+    const b = boards?.find((x) => x.id === place?.boardId);
+    if (b && b.add === null) void store.learn([b]);
+  }, [store, boards, place]);
   useEffect(() => (beside ? onChanged("card", null, () => void store.load(true)) : undefined), [store, beside]);
 
   const wantCounts = useRef(counts);
@@ -147,12 +166,12 @@ export function useHome({ tenantId, beside, counts }: { tenantId: string; beside
         const s = statusOf(e);
         if (to && (s === 403 || s === 404)) {
           setPlace(null); // ที่เก็บเดิมใช้ไม่ได้แล้ว ครั้งหน้าเริ่มที่งานเข้า
-          void savePlace(tenantId, null);
+          void savePlace(uid, tenantId, null);
         }
         throw e;
       }
       setPlace(to);
-      void savePlace(tenantId, to);
+      void savePlace(uid, tenantId, to);
     },
     assignable: (to: Place) => kanbanApi.assignable({ tenantId, systemId: to.systemId }, to.boardId),
   };

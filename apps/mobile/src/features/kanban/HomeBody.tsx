@@ -6,6 +6,7 @@ import { Icon, type IconName } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { shadow, useTheme } from "@/src/theme/index";
+import { Tick } from "./CardBody";
 import { lateColors } from "./colors";
 import { agoText, groupTasks, taskChip, type GroupKey, type HomeBoard, type InboxItem } from "./home";
 import type { HomeData } from "./homeStore";
@@ -59,7 +60,7 @@ export function TaskList({ tasks, now, openId, onOpen, onDone }: { tasks: Task[]
     <>
       {groupTasks(tasks, now).map((g) => (
         <View key={g.key} testID={`kanban.home.group.${g.key}`}>
-          <Sec title={t(GROUP[g.key])} n={g.rows.length} late={g.key === "overdue"} />
+          <Sec title={t(GROUP[g.key])} n={g.rows.filter((x) => !x.done).length} late={g.key === "overdue"} />
           <List>
             {g.rows.map((x, i) => (
               <TaskRow key={x.id} task={x} now={now} first={i === 0} last={i === g.rows.length - 1} on={x.id === openId} onOpen={onOpen} onDone={onDone} />
@@ -70,7 +71,7 @@ export function TaskList({ tasks, now, openId, onOpen, onDone }: { tasks: Task[]
     </>
   );
 }
-/** วงกลมกับเนื้อแถวเป็นปุ่มแยกกัน (โปรแกรมอ่านจอเข้าถึงได้ทั้งคู่) · ติ๊กไม่ได้ = ไม่มีวงกลม */
+/** วงกลมกับเนื้อแถวเป็นปุ่มแยกกัน (โปรแกรมอ่านจอเข้าถึงได้ทั้งคู่) · ติ๊กไม่ได้ = ไม่มีวงกลม · เพิ่งติ๊ก = ขีดฆ่าค้างไว้ แตะวงกลมซ้ำ = ย้อนกลับ */
 const TaskRow = memo(function TaskRow({ task, now, first, last, on, onOpen, onDone }: { task: Task; now: number; first: boolean; last: boolean; on: boolean; onOpen: (t: Task) => void; onDone: (id: string) => void }) {
   const { c } = useTheme();
   const t = useKbT();
@@ -80,21 +81,21 @@ const TaskRow = memo(function TaskRow({ task, now, first, last, on, onOpen, onDo
   return (
     <View style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }, on && [{ backgroundColor: c.chip.bg }, ...corners(first, last)]]}>
       {task.tick ? (
-        // op: cards.complete
-        <Pressable testID={`kanban.home.done.${task.id}`} onPress={() => onDone(task.id)} accessibilityRole="checkbox" accessibilityState={{ checked: false }} accessibilityLabel={`${t("markDone")} ${task.title}`} style={styles.ck}>
-          <View style={[styles.ring, { borderColor: c.textDim }]} />
+        // op: cards.complete · แตะซ้ำ: undo
+        <Pressable testID={`kanban.home.done.${task.id}`} onPress={() => onDone(task.id)} accessibilityRole="checkbox" accessibilityState={{ checked: task.done }} accessibilityLabel={`${t(task.done ? "markUndone" : "markDone")} ${task.title}`} style={styles.ck}>
+          <Tick done={task.done} />
         </Pressable>
       ) : null}
       <Pressable testID={`kanban.home.task.${task.id}`} onPress={() => onOpen(task)} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={[task.title, where, due?.text].filter(Boolean).join(" ")} accessibilityHint={t("openHint")} style={[styles.main, !task.tick && styles.noTick]}>
         <View style={styles.mid}>
-          <Text style={[styles.t, { color: c.text }]} numberOfLines={2}>
+          <Text style={[styles.t, { color: task.done ? c.textDim : c.text }, task.done && styles.strike]} numberOfLines={2}>
             {task.title}
           </Text>
           <Text style={[styles.s, { color: c.textDim }]} numberOfLines={1}>
             {where}
           </Text>
         </View>
-        {due ? <Chip text={due.text} late={due.tone === "late"} on={on} /> : null}
+        {due ? <Chip text={due.text} late={due.tone === "late" && !task.done} on={on} /> : null}
       </Pressable>
     </View>
   );
@@ -236,7 +237,7 @@ const styles = StyleSheet.create({
   top: { borderTopLeftRadius: R, borderTopRightRadius: R },
   bottom: { borderBottomLeftRadius: R, borderBottomRightRadius: R },
   ck: { width: 44, alignSelf: "stretch", minHeight: 44, alignItems: "center", justifyContent: "center" },
-  ring: { width: 24, height: 24, borderRadius: 12, borderWidth: 2 },
+  strike: { textDecorationLine: "line-through" },
   main: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10, minHeight: 61, paddingVertical: 9 },
   noTick: { paddingLeft: 8 },
   mid: { flex: 1, minWidth: 0 },
