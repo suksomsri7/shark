@@ -9,6 +9,7 @@
 
 import { allowedMethodsIn, matchOpIn } from "@/lib/api/dispatch";
 import type { ApiOp } from "@/lib/api/op";
+import { withRisk } from "@/lib/api/risk";
 import { CORE_OPS } from "./ops/core";
 import { COUPONS_OPS } from "./ops/coupons";
 import { FIELDS_OPS } from "./ops/fields";
@@ -34,11 +35,12 @@ import { REVIEWS_OPS } from "./ops/reviews";
 import { SEGMENTS_OPS } from "./ops/segments";
 import { SETTINGS_OPS } from "./ops/settings";
 import { WEBHOOKS_OPS } from "./ops/webhooks";
+import { MEMBER_RISK } from "./risk-tiers";
 
 export * from "./op";
 
 /** ทุก op ของ API ระบบสมาชิก — เรียงตามหมวดของ `docs/api/MEMBER-API.md` §2 */
-export const MEMBER_OPS: ApiOp[] = [
+export const MEMBER_OPS: ApiOp[] = withRisk([
   ...CORE_OPS,
   ...MEMBERS_OPS,
   ...FIELDS_OPS,
@@ -68,7 +70,7 @@ export const MEMBER_OPS: ApiOp[] = [
   ...JOIN_OPS,
   // ช่องทางของลูกค้าเอง (`/me/*`) — session ลูกค้า `cs_…` เท่านั้น (M2.9 ออก token · M2.10 เปิดทาง REST)
   ...ME_OPS,
-];
+], MEMBER_RISK);
 
 /** หา op ที่ตรงทั้ง method และ path · เจอหลายตัว → เลือกตัวที่ "คงที่มากที่สุด" (param น้อยสุด) */
 export function matchOp(method: string, segments: string[]): { op: ApiOp; params: Record<string, string> } | null {

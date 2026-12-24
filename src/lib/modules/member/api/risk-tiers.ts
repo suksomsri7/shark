@@ -1,0 +1,24 @@
+// risk-tiers.ts — ชั้นความเสี่ยงของคำสั่งระบบสมาชิก (native B2a · วิธีเติม: ledger/native-plan/base/RISK-TIERS-HOWTO.md)
+//
+// 🔴 ตอนนี้มีเฉพาะคำสั่งที่เปิดในประตูแอป — ที่เหลือยังไม่ประกาศ = ชั้น 4 ตอนรัน (fitness F13.42 นับจำนวน ไม่แดง)
+//    session สมาชิกเติมจาก `member/M3-RISK-TIERS.md` แล้วขอฐานใส่ `member` ใน `RISK_COMPLETE` (scripts/risk-modules.mts)
+
+import type { RiskTable } from "@/lib/api/risk";
+
+export const MEMBER_RISK: RiskTable = {
+  immediateReady: null,
+  rows: {
+    "ping": { tier: 1, why: "อ่าน" },
+    "members.list": { tier: 1, why: "อ่าน" },
+    "members.search": { tier: 1, why: "อ่าน" },
+    "members.brief": { tier: 1, why: "อ่าน" },
+    "members.get": { tier: 1, why: "อ่าน" },
+    "members.create": { tier: 3, why: "ส่งเหตุการณ์ member.created ซึ่งอาจไปถึงข้อความต้อนรับ/ของแจกของลูกค้า (M3 ข้อ D2)" },
+    "members.setTags": { tier: 2, why: "สลับ add/remove กลับได้", undo: "members.setTags" },
+    "fields.layout": { tier: 1, why: "อ่าน" },
+    "consents.get": { tier: 1, why: "อ่าน" },
+    "tiers.evaluate": { tier: 2, why: "อ่านที่เขียนแคชยอดของสมาชิก — คำนวณซ้ำได้ (M3 ข้อ D15)" },
+    "stamps.progress": { tier: 1, why: "อ่าน" },
+    "segments.delete": { tier: 4, why: "ลบ (M3 ข้อ D14)" },
+  },
+};

@@ -1361,6 +1361,37 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
   chk("F13.41", "หลักฐานฝั่งเว็บของ op ที่เปิดในประตูแอปยังมีอยู่จริง", stale.length === 0, stale.slice(0, 6).join(" | "));
 }
 
+// native B2a ▸ F13.42 / F13.43 — ชั้นความเสี่ยงของคำสั่ง (`src/lib/modules/<โมดูล>/api/risk-tiers.ts` · CONTRACT 8.6)
+//   F13.42 โมดูลใน `RISK_COMPLETE` (scripts/risk-modules.mts) มีชั้นครบทุก op · โมดูลอื่นที่ยังไม่ประกาศ = พิมพ์จำนวนในชื่อข้อ (ตอนรันถือเป็นชั้น 4) ไม่แดง
+//   F13.43 การประกาศทุกแถวถูกรูป: ชื่อ op มีจริง · ชั้นไม่ขัดกับ kind · ชั้น 2 มีคำสั่งย้อน · เงื่อนไข/ช่องที่ตัดมีจริง · "ทำทันทีได้" มีหลักฐานครบ · โค้ดใน src อ่านชั้นผ่าน `tierOf` เท่านั้น ◂
+{
+  const missing: string[] = [];
+  const problems: string[] = [];
+  const tally: string[] = [];
+  try {
+    const { loadRiskModules, RISK_COMPLETE } = await import("./risk-modules.mjs");
+    const { riskProblems, toolInputNotEnforced, undeclaredOf } = await import("@/lib/api/risk-problems");
+    const mods = await loadRiskModules();
+    for (const name of RISK_COMPLETE) if (!mods.some((m) => m.name === name)) missing.push(`${name}: ไม่มีตาราง`);
+    for (const m of mods) {
+      const left = undeclaredOf(m.ops, m.table);
+      if (m.complete) missing.push(...left.map((id) => `${m.name}:${id}`));
+      problems.push(...riskProblems({ ...m, complete: false }).map((p) => `${m.name}:${p}`));
+      const soft = toolInputNotEnforced(m).length;
+      tally.push(`${m.name} ${m.ops.length - left.length}/${m.ops.length}${m.complete ? " (ต้องครบ)" : ` ยังไม่ประกาศ ${left.length}`}${soft ? ` · ตัดช่องที่ยังไม่บังคับ ${soft}` : ""}`);
+    }
+    for (const f of walk(join(ROOT, "src"), (x) => /\.tsx?$/.test(x))) {
+      if (/\/lib\/api\/risk(-problems)?\.ts$/.test(f)) continue;
+      if (/\brisk\??\.(tier|byInput|byState|immediate)\b/.test(readFileSync(f, "utf8"))) problems.push(`${f.slice(ROOT.length + 1)}: อ่านชั้นตรง ๆ — ใช้ tierOf`);
+    }
+  } catch (e) {
+    problems.push(e instanceof Error ? e.message.slice(0, 300) : String(e));
+    missing.push("ตรวจไม่ได้ (โหลดตารางล้ม)");
+  }
+  chk("F13.42", `ชั้นความเสี่ยง: โมดูลที่ต้องครบมีชั้นทุกคำสั่ง (${tally.join(" · ")})`, missing.length === 0, missing.slice(0, 6).join(" | "), "CRITICAL");
+  chk("F13.43", "ชั้นความเสี่ยง: การประกาศถูกรูปทุกแถว และโค้ดอ่านชั้นผ่าน tierOf ที่เดียว", problems.length === 0, problems.slice(0, 6).join(" | "), "CRITICAL");
+}
+
 // POS P2.13 ▸ F13 (ต่อ): ทะเบียน API ของระบบขายหน้าร้าน — เงื่อนไขเดียวกับบัญชี/บอร์ดงาน/สมาชิก/CRM
 //   F13.13 ทุก op มี test id ที่อ้างถึงจริงใน scripts/qc-pos-*.mts · F13.14 docs/api/POS-API.md ตรงกับ generator (gen-pos-api-docs · import ฟังก์ชันบริสุทธิ์)
 //   F13.15 op ที่ประกาศ tool = ชื่อในสกิล `sales` (ORACLE-EDIT ผู้คุม POS 17 ต.ค. (P3.9 F13.15) — สลับ tool แล้ว: 11 op · เดิม "ไม่มี op ไหนประกาศ tool" มติ 7 P2.13)

@@ -6,6 +6,7 @@
 
 import type { ZodType } from "zod";
 import type { ApiActor } from "./actor";
+import type { RiskRow } from "./risk";
 
 export type ApiMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 export const API_METHODS: readonly ApiMethod[] = ["GET", "POST", "PATCH", "PUT", "DELETE"];
@@ -88,6 +89,8 @@ export type ApiOp = {
    */
   paged?: boolean;
   tool?: ApiOpTool;
+  /** (native B2a) ชั้นความเสี่ยง — ทะเบียนแปะให้จากตาราง `api/risk-tiers.ts` ของโมดูล · ห้ามประกาศที่ op · อ่านผ่าน `tierOf` (risk.ts) เท่านั้น */
+  risk?: RiskRow;
   /**
    * ตัวเรนเดอร์ CSV (WO B3) — มีเฉพาะ op ที่ประกาศไว้ · dispatch เรียกก้อนนี้แทน JSON เมื่อ
    * `Accept` มี `text/csv` และ handler สำเร็จแล้ว (`data` = สิ่งที่ handler คืน หลังแกะซอง `paged()` ออก)

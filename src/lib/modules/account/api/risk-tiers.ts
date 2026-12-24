@@ -1,0 +1,20 @@
+// risk-tiers.ts — ชั้นความเสี่ยงของคำสั่งบัญชี (native B2a · วิธีเติม: ledger/native-plan/base/RISK-TIERS-HOWTO.md)
+// 🔴 ตอนนี้มีเฉพาะคำสั่งที่เปิดในประตูแอป — ที่เหลือยังไม่ประกาศ = ชั้น 4 ตอนรัน (fitness F13.42 นับจำนวน ไม่แดง)
+
+import type { RiskTable } from "@/lib/api/risk";
+
+export const ACCOUNT_RISK: RiskTable = {
+  immediateReady: null,
+  rows: {
+    "ping": { tier: 1, why: "อ่าน" },
+    "documents.list": { tier: 1, why: "อ่าน" },
+    "documents.get": { tier: 1, why: "อ่าน" },
+    "documents.create": { tier: 3, why: "เอกสารเงิน/ภาษี" },
+    "documents.void": { tier: 4, why: "ยกเลิกเอกสาร ย้อนไม่ได้" },
+    "contacts.list": { tier: 1, why: "อ่าน" },
+    "contacts.get": { tier: 1, why: "อ่าน" },
+    "contacts.create": { tier: 2, why: "ผู้ติดต่อใหม่ เก็บเข้าคลังได้", undo: "contacts.archive" },
+    "contacts.update": { tier: 3, why: "ชื่อ/เลขภาษี/ที่อยู่ใช้ออกเอกสารภาษีและหัก ณ ที่จ่าย — ไม่แน่ใจ ใช้ชั้นสูงกว่า", undo: "contacts.update" },
+    "contacts.archive": { tier: 2, why: "กู้คืนได้", undo: "contacts.restore" },
+  },
+};
