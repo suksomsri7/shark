@@ -7,6 +7,8 @@ import { getLang } from "@/src/i18n";
 import { getToken } from "@/src/lib/session";
 import type { BoardFetch, ViewerCan } from "./boardStore";
 import type { CardApi, CardInfo, Person } from "./cardStore";
+import type { HomeBoard, HomeTask, InboxItem } from "./home";
+import type { HomeApi } from "./homeStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
 import { CALL_MS, inProgress, SLOW_CALL_MS, withDeadline } from "./net";
 import { htmlToEditable } from "./richtext";
@@ -154,6 +156,55 @@ export function cardWrites(scope: () => Scope, cardId: string): Omit<CardApi, "o
     dropStep: (stepId, key) => w("DELETE", `/checklist-items/${id(stepId)}`, key),
     /** op comments.create */
     comment: (body, key) => w("POST", `${c}/comments`, key, { body }),
+  };
+}
+
+type ApiTask = Omit<HomeTask, "ord" | "systemId">;
+type ApiMyTasks = { groups: Record<"overdue" | "today" | "week" | "later" | "none", ApiTask[]> };
+type ApiInbox = Omit<InboxItem, "systemId">;
+/** group=board + due=overdue ⇒ `groups` = การ์ดที่เลยกำหนดของแต่ละบอร์ด (ไม่มีเลย = ไม่ส่งช่องนี้) · `boards[].count` = ค้างทั้งหมด ไม่ขึ้นกับตัวกรอง */
+type ApiOverview = { boards: { id: string; count: number }[]; groups?: { key: string; rowIds: string[] }[] };
+const inboxOf = (x: ApiInbox): ApiInbox => ({ id: x.id, title: x.title, note: x.note, source: x.source, createdAt: x.createdAt });
+
+/** คำสั่งของหน้าแรก (ผูกกับ HomeStore) */
+export function homeApi(tenantId: string): HomeApi {
+  const at = (systemId: string): Scope => ({ tenantId, systemId });
+  return {
+    systems: () => kanbanSystems(tenantId),
+    /** op my-tasks (ของตัวเอง) — จัดกลุ่มใหม่ที่จอตามเวลาปัจจุบัน จึงใช้แค่รายการ */
+    tasks: async (sys) => {
+      const { groups: g } = await call<ApiMyTasks>("GET", "/my-tasks", { scope: at(sys) });
+      return [...g.overdue, ...g.today, ...g.week, ...g.later, ...g.none].map((x) => ({ id: x.id, title: x.title, boardId: x.boardId, boardName: x.boardName, columnName: x.columnName, dueAt: x.dueAt }));
+    },
+    /** op inbox.list */
+    inbox: async (sys) => (await call<ApiInbox[]>("GET", "/inbox", { scope: at(sys) })).map(inboxOf),
+    /** op boards.list */
+    boards: async (sys) => (await kanbanApi.boards(at(sys))).map((b): Omit<HomeBoard, "systemId"> => ({ id: b.id, name: b.name, unitId: b.unitId, starred: b.starred, cardCount: b.cardCount })),
+    /** op overview */
+    counts: async (sys) => {
+      const r = await call<ApiOverview>("GET", "/overview", { scope: at(sys), ms: SLOW_CALL_MS, query: { group: "board", due: "overdue", pageSize: "1" } });
+      const late = new Map((r.groups ?? []).map((g) => [g.key, g.rowIds.length]));
+      return Object.fromEntries(r.boards.map((b) => [b.id, { open: b.count, late: late.get(b.id) ?? 0 }]));
+    },
+    /** op boards.get */
+    board: (sys, boardId) => kanbanApi.board(at(sys), boardId),
+    /** op cards.complete */
+    complete: (sys, cardId, key) => call("POST", `/cards/${id(cardId)}/complete`, { scope: at(sys), key }),
+    /** op undo */
+    undo: (sys, token, key) => call("POST", "/undo", { scope: at(sys), key, body: { token } }),
+    /** op inbox.dismiss */
+    dismiss: (sys, itemId, key) => call("POST", `/inbox/${id(itemId)}/dismiss`, { scope: at(sys), key }),
+    /** op inbox.move */
+    place: (to, itemId, key) => call("POST", `/inbox/${id(itemId)}/move`, { scope: at(to.systemId), key, body: { boardId: to.boardId, columnId: to.columnId } }),
+    /** op inbox.quickAdd */
+    note: async (sys, title, key) => inboxOf(await call<ApiInbox>("POST", "/inbox", { scope: at(sys), key, body: { title } })),
+    /** op cards.create */
+    create: (to, task, key) =>
+      call("POST", `/boards/${id(to.boardId)}/cards`, {
+        scope: at(to.systemId),
+        key,
+        body: { columnId: to.columnId, title: task.title, dueAt: task.dueAt, assigneeUserId: task.assigneeUserId, ...(task.description ? { description: task.description } : {}) },
+      }),
   };
 }
 

@@ -48,7 +48,7 @@ export function CardSheets({ ctl }: { ctl: CardCtl }) {
         <PeoplePick ctl={ctl} data={data} onClose={close} />
       </KbSheet>
       <KbSheet visible={sheet === "due" && can.edit} onClose={close} testID="kanban.due.sheet">
-        <DuePick ctl={ctl} data={data} onClose={close} />
+        <DuePick cur={data.card.dueAt} onSave={(iso) => store?.setDue(iso)} onClose={close} />
       </KbSheet>
       <KbSheet visible={sheet === "labels" && can.label} onClose={close} testID="kanban.labels.sheet">
         <LabelPick ctl={ctl} data={data} onClose={close} />
@@ -60,7 +60,7 @@ export function CardSheets({ ctl }: { ctl: CardCtl }) {
   );
 }
 
-function H2({ children }: { children: ReactNode }) {
+export function H2({ children }: { children: ReactNode }) {
   const { c } = useTheme();
   return (
     <Text accessibilityRole="header" style={[styles.h2, { color: c.text }]}>
@@ -69,7 +69,7 @@ function H2({ children }: { children: ReactNode }) {
   );
 }
 
-/** แบบ CardMenu.png — เฉพาะแถวที่มีจอแล้ว · TODO(K5b): แนบไฟล์ · ติดตาม · ทำสำเนา · วันเริ่ม/ทำซ้ำ/เชื่อมข้อมูล */
+/** แบบ CardMenu.png — เฉพาะแถวที่มีจอแล้ว · TODO(K5c): แนบไฟล์ · ติดตาม · ทำสำเนา · วันเริ่ม/ทำซ้ำ/เชื่อมข้อมูล */
 function MenuSheet({ open, onArchive, onClose }: { open: boolean; onArchive: () => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
@@ -85,7 +85,7 @@ function MenuSheet({ open, onArchive, onClose }: { open: boolean; onArchive: () 
 }
 
 /** แถวเลือกได้หลายข้อ (.opt + .tick) */
-function Choice({ testID, on, first, lead, title, sub, onPress }: { testID: string; on: boolean; first: boolean; lead: ReactNode; title: string; sub?: string; onPress: () => void }) {
+export function Choice({ testID, on, first, lead, title, sub, onPress }: { testID: string; on: boolean; first: boolean; lead: ReactNode; title: string; sub?: string; onPress: () => void }) {
   const { c } = useTheme();
   return (
     <Pressable testID={testID} onPress={onPress} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={sub ? `${title} ${sub}` : title} style={[styles.opt, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
@@ -105,8 +105,8 @@ function Choice({ testID, on, first, lead, title, sub, onPress }: { testID: stri
   );
 }
 
-type Picked = Person & { role?: string };
-const ROLES: Record<string, KbKey> = { OWNER: "roleOWNER", MANAGER: "roleMANAGER", STAFF: "roleSTAFF" };
+export type Picked = Person & { role?: string };
+export const ROLES: Record<string, KbKey> = { OWNER: "roleOWNER", MANAGER: "roleMANAGER", STAFF: "roleSTAFF" };
 
 function PeoplePick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClose: () => void }) {
   const { c } = useTheme();
@@ -167,7 +167,7 @@ function PeoplePick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onCl
     </KeyboardFrame>
   );
 }
-function merge(a: Picked[], b: Picked[]): Picked[] {
+export function merge(a: Picked[], b: Picked[]): Picked[] {
   const m = new Map(a.map((p) => [p.userId, p]));
   for (const p of b) m.set(p.userId, { ...m.get(p.userId), ...p });
   return [...m.values()];
@@ -216,12 +216,11 @@ const minuteOf = (iso: string) => {
 };
 
 /** เฉพาะกำหนดส่ง (เตือน/วันเริ่ม/ทำซ้ำ = ใบถัดไป) · แอปไม่มีตัวเลือกวันเวลาของเครื่อง ⇒ ปฏิทินเดือนของแอป + แตะชั่วโมง/นาที */
-function DuePick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClose: () => void }) {
+export function DuePick({ cur, onSave, onClose }: { cur: string | null; onSave: (dueAt: string | null) => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const lang = useLang();
   const now = dayOfMs(Date.now());
-  const cur = data.card.dueAt;
   const [day, setDay] = useState(cur ? dayOfIso(cur) : now);
   const [min, setMin] = useState(cur ? minuteOf(cur) : DEFAULT_MIN);
   const [open, setOpen] = useState<"day" | "time" | null>(null);
@@ -290,7 +289,7 @@ function DuePick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClose
           testID="kanban.due.save"
           label={t("save")}
           onPress={() => {
-            ctl.store?.setDue(isoAt(day, 0, min));
+            onSave(isoAt(day, 0, min));
             onClose();
           }}
         />
@@ -300,7 +299,7 @@ function DuePick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClose
           testID="kanban.due.clear"
           accessibilityRole="button"
           onPress={() => {
-            ctl.store?.setDue(null);
+            onSave(null);
             onClose();
           }}
           style={styles.clear}

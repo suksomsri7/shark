@@ -153,7 +153,7 @@ export function AddCardSheet({
 }
 
 /** แถบเหนือปุ่มหลัก (แบบ Empty.png): ผลการย้าย + ย้อนกลับ · ข้อผิดพลาดใช้แถบเดียวกันมีไอคอนเตือน */
-export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide, bottom }: { bar: Bar<unknown> | null; screen?: "board" | "card"; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
+export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide, bottom }: { bar: Bar<unknown> | null; screen?: "board" | "card" | "home"; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
   const { c } = useTheme();
   const t = useKbT();
   // accessibilityLiveRegion เป็นของ Android · iOS ต้องสั่งอ่านเอง
@@ -170,7 +170,7 @@ export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide,
         {bar.text}
       </Text>
       {bar.undo && canUndo ? (
-        // op: cards.move (กลับที่เดิม)
+        // op: cards.move (กลับที่เดิม) · หน้าแรก: undo / ยกเลิกการทิ้งที่ยังไม่ส่ง
         <Pressable testID={`kanban.${screen}.undo`} onPress={onUndo} accessibilityRole="button" style={styles.barBtn}>
           <Text style={[styles.barB, { color: c.onAccent }]}>{t("undo")}</Text>
         </Pressable>

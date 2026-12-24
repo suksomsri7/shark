@@ -55,9 +55,28 @@ export function CtaButton({ label, testID, icon, flat = false, disabled = false,
   );
 }
 
+/** แถบสลับ (.seg) — `Segment` ของกลางตัวอักษร 14 และช่องที่ไม่เลือกบางกว่าแบบ */
+export function KbTabs<K extends string>({ tabs, value, testID, onChange }: { tabs: { key: K; label: string }[]; value: K; testID: string; onChange: (key: K) => void }) {
+  const { c } = useTheme();
+  return (
+    <View accessibilityRole="tablist" style={[styles.seg, { backgroundColor: c.seg.track }]}>
+      {tabs.map((x) => {
+        const on = x.key === value;
+        return (
+          <Pressable key={x.key} testID={`${testID}.${x.key}`} onPress={() => onChange(x.key)} hitSlop={{ top: 4, bottom: 4 }} accessibilityRole="tab" accessibilityState={{ selected: on }} style={[styles.segIn, on && [{ backgroundColor: c.seg.on }, shadow(c.seg.onShadow)]]}>
+            <Text style={[styles.segT, { color: on ? c.seg.onFg : c.seg.fg }]} numberOfLines={1}>
+              {x.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 /** แผ่นล่างชิดขอบจอ มนเฉพาะมุมบน 28 (.dim .sheet) — 🔴 ต้องวางนอก AiryScreen ม่านจึงคลุมเต็มจอรวมแถบบนสุดและรางซ้าย
  *  แท็บเล็ต: กว้างไม่เกิน 560 กลางจอ (ไม่มีแบบ · แถวยาวเต็มจออ่านยาก) */
-export function KbSheet({ visible, onClose, testID, children }: { visible: boolean; onClose: () => void; testID: string; children?: ReactNode }) {
+export function KbSheet({ visible, onClose, onBack = onClose, testID, children }: { visible: boolean; onClose: () => void; /** ปุ่มย้อนของ Android (แผ่นหลายขั้น = ถอยหนึ่งขั้น) */ onBack?: () => void; testID: string; children?: ReactNode }) {
   const { c } = useTheme();
   const t = useKbT();
   const wide = useWideScreen();
@@ -67,11 +86,11 @@ export function KbSheet({ visible, onClose, testID, children }: { visible: boole
   useEffect(() => {
     if (!visible) return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      onClose();
+      onBack();
       return true;
     });
     return () => sub.remove();
-  }, [visible, onClose]);
+  }, [visible, onBack]);
   if (!visible) return null;
   return (
     <View testID={testID} accessibilityViewIsModal style={[StyleSheet.absoluteFill, styles.sheetRoot]}>
@@ -105,6 +124,9 @@ const styles = StyleSheet.create({
   line: { height: 2, borderRadius: 1 },
   cta: { height: CTA_H, borderRadius: CTA_H / 2, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   ctaT: { fontSize: 16, lineHeight: 23, fontWeight: "400" },
+  seg: { flexDirection: "row", marginTop: 14, marginHorizontal: 20, borderRadius: 16, padding: 4 },
+  segIn: { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 12, minHeight: 39, paddingHorizontal: 4 },
+  segT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
   sheetRoot: { justifyContent: "flex-end" },
   sheet: { maxHeight: "88%", borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 10, paddingHorizontal: 20 },
   sheetWide: { width: "100%", maxWidth: 560, alignSelf: "center" },

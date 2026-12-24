@@ -1,4 +1,4 @@
-// ถ่ายภาพจอบอร์ดงาน native (K4 + จอการ์ด K5a) บน Expo web — แบบเดียวกับ shoot-cal.mjs · mock คำขอ shark.in.th ทั้งหมดในเบราว์เซอร์
+// ถ่ายภาพจอบอร์ดงาน native (K4 + จอการ์ด K5a + หน้าแรก K5b) บน Expo web — แบบเดียวกับ shoot-cal.mjs · mock คำขอ shark.in.th ทั้งหมดในเบราว์เซอร์
 // ใช้ (จากรากรีโป):
 //   ISO_MEM=8G bash scripts/iso.sh env QC_PREPARE=1 node apps/mobile/qc/shoot-kanban-k4.mjs            (export --dev + ถ่ายทุกภาพ)
 //   bash scripts/iso.sh env QC_PREPARE=1 QC_SKIP_EXPORT=1 SHOTS=board-th-light node apps/mobile/qc/shoot-kanban-k4.mjs
@@ -141,8 +141,120 @@ const K5 = [
   { name: "tab-card-portrait-th-light", route: TB, size: { w: 800, h: 1180 }, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, ...onCard()] },
   { name: "tab-card-link-th-light", route: "/kanban/c/r1?sys=kb1", tab: true, steps: onCard() },
 ];
+// ───────── หน้าแรก (K5b) ─────────
+const my = (id, title, boardId, boardName, columnName, due) => ({ id, cardNo: 1, title, boardId, boardName, columnName, dueAt: due ? D(due) : null, labels: [] });
+const TASKS = () => [
+  my("r2", "ต่อทะเบียนเรือ Sea Fox", "b1", "งานร้าน ป่าตอง", "รอทำ", "2024-12-21T20:00:00+07:00"),
+  my("t3", "ส่งสรุปยอดทริปให้เจ้าของร้าน", "b10", "การตลาด", "รอทำ", "2024-12-24T17:00:00+07:00"),
+  my("r1", "เติมถังอากาศ 12 ใบ", "b1", "งานร้าน ป่าตอง", "รอทำ", "2024-12-24T18:00:00+07:00"),
+  my("d1", "ตอบลูกค้าเรื่องคอร์ส Open Water", "b6", "งานขาย", "กำลังทำ", "2024-12-24T23:59:00+07:00"),
+  my("r4", "ทำใบเสนอราคาทริป 3 วัน 2 คืน", "b6", "งานขาย", "รอทำ", "2024-12-26T12:00:00+07:00"),
+  my("r3", "เช็กสต็อกตะกั่วและชุดเว็ตสูท", "b1", "งานร้าน ป่าตอง", "รอทำ", "2024-12-28T12:00:00+07:00"),
+];
+const MORE = () => [
+  my("q1", "ต่อประกันเรือประจำปี", "b7", "ซ่อมบำรุงเรือ", "รอทำ", "2025-01-02T12:00:00+07:00"),
+  my("q2", "คิดโปรโมชันเดือนกุมภา", "b10", "การตลาด", "งานเข้า", null),
+];
+const inb = (id, title, source, at, note = null) => ({ id, ownerUserId: "u1", title, note, source, sourceLabel: "", fileIds: [], status: "OPEN", movedCardId: null, createdAt: D(at) });
+const INB = () => [
+  inb("n1", "ลูกค้าถามโปรดำน้ำเดือนหน้า", "CHAT", "2024-12-24T08:46:00+07:00", "คุณนัทถามโปรดำน้ำเดือนหน้า 4 คน อยากไปเกาะราชา มีคนไม่เคยดำ 2 คน ขอราคาพร้อมรถรับส่งจากป่าตอง"),
+  inb("n2", "ใบแจ้งหนี้ค่าอากาศอัดเดือนนี้", "EMAIL", "2024-12-24T07:00:00+07:00"),
+  inb("n3", "โทรยืนยันเรือกับกัปตัน", "MANUAL", "2024-12-24T06:30:00+07:00"),
+  inb("n4", "หาคนแทนกะบ่ายวันเสาร์", "FORM", "2024-12-23T18:00:00+07:00"),
+  inb("n5", "ซื้อน้ำดื่มขึ้นเรือ 5 แพ็ก", "MANUAL", "2024-12-23T12:00:00+07:00"),
+];
+const OPEN = { b1: [14, 2], b6: [9, 0], b7: [6, 1], b8: [3, 0], b9: [8, 0], b10: [11, 0] };
+const H = "/kanban", PLACE = { tenantId: "t1", place: { systemId: "kb1", boardId: "b1", boardName: "งานร้าน ป่าตอง", columnId: "k2", columnName: "รอทำ" } };
+const home = [{ wait: "kanban.home.task.r1" }, { sleep: 700 }];
+const inbox = [{ wait: "kanban.inbox.item.n1" }, { sleep: 500 }];
+/** home: "empty" | "more" | "500" | "off" · role/roles: บทบาทในร้าน / ในบอร์ด · mock.home: {"METHOD ทาง": "403"|"409"|"hang"|"500"} */
+const K5B = [
+  { name: "home-th-light", route: H, writes: [], absent: ["kanban.boards.open.b1"], steps: home },
+  { name: "home-th-dark", route: H, dark: true, steps: home },
+  { name: "home-en-light", route: H, lang: "en", steps: home },
+  { name: "home-more-th-light", route: H, home: "more", expect: "ไม่กำหนดวัน", steps: [...home, { end: "kanban.home.tasks" }] },
+  { name: "home-empty-th-light", route: H, home: "empty", expect: "วันนี้ไม่มีงานค้าง", steps: [{ wait: "kanban.home.empty" }, { sleep: 500 }] },
+  { name: "home-last-th-light", route: H, home: "last", writes: ["POST /cards/r1/complete"], expect: "วันนี้ไม่มีงานค้าง", steps: [...home, { tap: "kanban.home.done.r1" }, { wait: "kanban.home.undo" }, { sleep: 300 }] },
+  { name: "home-last-th-dark", route: H, home: "last", dark: true, steps: [...home, { tap: "kanban.home.done.r1" }, { wait: "kanban.home.undo" }, { sleep: 300 }] },
+  { name: "home-done-th-light", route: H, writes: ["POST /cards/r1/complete"], expect: "ทำเสร็จแล้ว “เติมถังอากาศ 12 ใบ”", absent: ["kanban.home.task.r1"], steps: [...home, { tap: "kanban.home.done.r1" }, { wait: "kanban.home.undo" }, { sleep: 400 }] },
+  { name: "home-undone-th-light", route: H, writes: ["POST /cards/r1/complete", "POST /undo"], expect: "เอากลับมาแล้ว", steps: [...home, { tap: "kanban.home.done.r1" }, { tap: "kanban.home.undo" }, { wait: "kanban.home.done.r1" }, { sleep: 500 }] },
+  { name: "home-done-failed-th-light", route: H, mock: { home: { "POST /cards/r1/complete": "409" } }, writes: ["POST /cards/r1/complete"], expect: "ยังไม่มีคอลัมน์", steps: [...home, { tap: "kanban.home.done.r1" }, { wait: "kanban.home.error" }, { wait: "kanban.home.done.r1" }, { sleep: 400 }] },
+  { name: "home-denied-th-light", route: H, mock: { home: { "POST /cards/r1/complete": "403" } }, absent: ["kanban.home.done.r1", "kanban.home.done.d1"], expect: "คุณยังไม่มีสิทธิ์ทำเครื่องหมายเสร็จ", steps: [...home, { tap: "kanban.home.done.r1" }, { wait: "kanban.home.error" }, { sleep: 400 }] },
+  { name: "home-offline-write-th-light", route: H, mock: { home: { "POST /cards/r1/complete": "hang" } }, expect: "เชื่อมต่อไม่ได้", steps: [...home, { tap: "kanban.home.done.r1" }, { sleep: 28000 }, { wait: "kanban.home.error" }, { wait: "kanban.home.done.r1" }, { sleep: 400 }] },
+  { name: "home-viewer-th-light", route: H, role: "STAFF", roles: { b1: "VIEWER", b6: "VIEWER" }, writes: [], absent: ["kanban.home.done.r1", "kanban.home.done.d1"], steps: [...home, { sleep: 1500 }] },
+  { name: "home-mixed-th-light", route: H, role: "STAFF", roles: { b1: "EDITOR", b6: "VIEWER" }, absent: ["kanban.home.done.d1"], steps: [{ wait: "kanban.home.done.r1" }, { sleep: 700 }] },
+  { name: "home-error-th-light", route: H, home: "500", absent: ["kanban.home.add"], steps: [{ wait: "kanban.home.load-error" }, { sleep: 400 }] },
+  { name: "home-offline-th-light", route: H, home: "off", expect: "เชื่อมต่อไม่ได้", steps: [{ wait: "kanban.home.load-error" }, { sleep: 400 }] },
+  { name: "home-no-system-th-light", route: H, home: "nosys", absent: ["kanban.home.add", "kanban.home.tab.tasks"], steps: [{ wait: "kanban.home.no-system" }, { sleep: 400 }] },
+  { name: "home-open-th-light", route: H, steps: [...home, { tap: "kanban.home.task.r1" }, ...onCard()] },
+  { name: "home-back-th-light", route: H, writes: ["POST /cards/r1/complete"], absent: ["kanban.home.task.r1"], steps: [...home, { tap: "kanban.home.task.r1" }, ...onCard(), { tap: "kanban.card.done" }, { sleep: 800 }, { tap: "kanban.card.back" }, { gone: "kanban.card.title" }, { sleep: 1500 }] },
+  { name: "inbox-th-light", route: `${H}?tab=inbox`, expect: "งานเข้า 5", steps: inbox },
+  { name: "inbox-th-dark", route: `${H}?tab=inbox`, dark: true, steps: inbox },
+  { name: "inbox-en-light", route: `${H}?tab=inbox`, lang: "en", steps: inbox },
+  { name: "inbox-empty-th-light", route: `${H}?tab=inbox`, home: "empty", steps: [{ wait: "kanban.home.empty" }, { sleep: 400 }] },
+  { name: "inbox-item-th-light", route: `${H}?tab=inbox`, steps: [...inbox, { tap: "kanban.inbox.item.n1" }, { wait: "kanban.inbox.dismiss" }, { sleep: 400 }] },
+  { name: "inbox-board-th-light", route: `${H}?tab=inbox`, steps: [...inbox, { tap: "kanban.inbox.place.n1" }, { wait: "kanban.place.board.b1" }, { sleep: 400 }] },
+  { name: "inbox-column-th-light", route: `${H}?tab=inbox`, steps: [...inbox, { tap: "kanban.inbox.place.n1" }, { tap: "kanban.place.board.b1" }, { wait: "kanban.place.column.1" }, { sleep: 400 }] },
+  { name: "inbox-placed-th-light", route: `${H}?tab=inbox`, writes: ["POST /inbox/n1/move"], expect: "ลงบอร์ด “งานร้าน ป่าตอง” แล้ว", absent: ["kanban.inbox.item.n1"], steps: [...inbox, { tap: "kanban.inbox.place.n1" }, { tap: "kanban.place.board.b1" }, { tap: "kanban.place.column.1" }, { wait: "kanban.home.toast" }, { sleep: 400 }] },
+  { name: "inbox-dismissed-th-light", route: `${H}?tab=inbox`, writes: ["POST /inbox/n2/dismiss"], expect: "งานเข้า 4", steps: [...inbox, { tap: "kanban.inbox.item.n2" }, { tap: "kanban.inbox.dismiss" }, { wait: "kanban.home.undo" }, { sleep: 300 }, { shot: true }, { sleep: 5500 }] },
+  { name: "inbox-dismiss-undo-th-light", route: `${H}?tab=inbox`, writes: [], expect: "งานเข้า 5", steps: [...inbox, { tap: "kanban.inbox.item.n2" }, { tap: "kanban.inbox.dismiss" }, { tap: "kanban.home.undo" }, { sleep: 5500 }] },
+  { name: "inbox-swiped-th-light", route: `${H}?tab=inbox`, writes: ["POST /inbox/n3/dismiss"], expect: "งานเข้า 4", absent: ["kanban.inbox.item.n3"], steps: [...inbox, { swipe: ["kanban.inbox.item.n3", -150] }, { wait: "kanban.home.undo" }, { sleep: 500 }, { shot: true }, { sleep: 5500 }] },
+  { name: "inbox-viewer-th-light", route: `${H}?tab=inbox`, role: "STAFF", roles: { b1: "VIEWER" }, absent: ["kanban.inbox.place.n1"], steps: [...inbox, { sleep: 1500 }] },
+  { name: "boards-th-dark", route: `${H}?tab=boards`, dark: true, steps: [{ wait: "kanban.boards.open.b1" }, { sleep: 700 }] },
+  { name: "boards-en-light", route: `${H}?tab=boards`, lang: "en", steps: [{ wait: "kanban.boards.open.b1" }, { sleep: 700 }] },
+  { name: "boards-nocount-th-light", route: `${H}?tab=boards`, mock: { home: { "GET /overview": "500" } }, expect: "26 การ์ด", steps: [{ wait: "kanban.boards.open.b1" }, { sleep: 700 }] },
+  { name: "boards-empty-th-light", route: `${H}?tab=boards`, home: "empty", steps: [{ wait: "kanban.boards.empty" }, { sleep: 400 }] },
+  { name: "quick-th-light", route: H, home: "empty", place: PLACE, steps: [{ tap: "kanban.home.add" }, { type: ["kanban.quick.title", "โทรยืนยันเรือกับกัปตัน"] }, { sleep: 400 }] },
+  { name: "quick-th-dark", route: H, home: "empty", dark: true, place: PLACE, steps: [{ tap: "kanban.home.add" }, { type: ["kanban.quick.title", "โทรยืนยันเรือกับกัปตัน"] }, { sleep: 400 }] },
+  { name: "quick-en-light", route: H, place: PLACE, lang: "en", steps: [{ wait: "kanban.home.task.r1" }, { tap: "kanban.home.add" }, { wait: "kanban.quick.title" }, { sleep: 400 }] },
+  { name: "quick-inbox-th-light", route: H, steps: [...home, { tap: "kanban.home.add" }, { type: ["kanban.quick.title", "โทรยืนยันเรือกับกัปตัน"] }, { sleep: 400 }] },
+  { name: "quick-noted-th-light", route: H, writes: ["POST /inbox"], expect: "งานเข้า 6", steps: [...home, { tap: "kanban.home.add" }, { type: ["kanban.quick.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.quick.save" }, { gone: "kanban.quick.sheet" }, { sleep: 400 }] },
+  { name: "quick-saved-th-light", route: H, place: PLACE, writes: ["POST /boards/b1/cards"], expect: "เก็บไว้ที่ “งานร้าน ป่าตอง · รอทำ” แล้ว", steps: [...home, { tap: "kanban.home.add" }, { type: ["kanban.quick.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.quick.save" }, { gone: "kanban.quick.sheet" }, { wait: "kanban.home.task.n1" }, { sleep: 400 }] },
+  { name: "quick-place-th-light", route: H, steps: [...home, { tap: "kanban.home.add" }, { tap: "kanban.quick.place" }, { wait: "kanban.place.board.b1" }, { sleep: 400 }] },
+  { name: "quick-due-th-light", route: H, place: PLACE, steps: [...home, { tap: "kanban.home.add" }, { tap: "kanban.quick.due" }, { wait: "kanban.due.save" }, { sleep: 400 }] },
+  { name: "quick-who-th-light", route: H, place: PLACE, steps: [...home, { tap: "kanban.home.add" }, { tap: "kanban.quick.who" }, { wait: "kanban.quick.who.u4" }, { sleep: 400 }] },
+  { name: "quick-full-th-light", route: H, writes: ["POST /boards/b1/cards"], body: { columnId: "k3", title: "ซื้อเชือกใหม่", dueAt: D("2024-12-25T18:00:00+07:00"), assigneeUserId: "u3", description: "ยาว 20 เมตร" }, steps: [...home, { tap: "kanban.home.add" }, { type: ["kanban.quick.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.quick.place" }, { tap: "kanban.place.board.b1" }, { tap: "kanban.place.column.2" }, { tap: "kanban.quick.due" }, { tap: "kanban.due.tomorrow" }, { tap: "kanban.due.time" }, { tap: "kanban.due.hour.18" }, { tap: "kanban.due.save" }, { tap: "kanban.quick.who" }, { tap: "kanban.quick.who.u3" }, { tap: "kanban.quick.more" }, { type: ["kanban.quick.detail", "ยาว 20 เมตร"] }, { sleep: 300 }, { shot: true }, { tap: "kanban.quick.save" }, { gone: "kanban.quick.sheet" }] },
+  { name: "quick-failed-th-light", route: H, place: PLACE, mock: { home: { "POST /boards/b1/cards": "500" } }, writes: ["POST /boards/b1/cards"], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...home, { tap: "kanban.home.add" }, { type: ["kanban.quick.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.quick.save" }, { wait: "kanban.quick.error" }, { sleep: 400 }] },
+  { name: "quick-denied-th-light", route: H, mock: { home: { "POST /inbox": "403" } }, absent: ["kanban.home.add", "kanban.quick.sheet"], expect: "คุณยังไม่มีสิทธิ์เพิ่มงาน", steps: [...home, { tap: "kanban.home.add" }, { type: ["kanban.quick.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.quick.save" }, { wait: "kanban.home.error" }, { sleep: 400 }] },
+  { name: "tab-home-th-light", route: H, tab: true, steps: [...home, { tap: "kanban.home.task.r1" }, ...onCard()] },
+  { name: "tab-home-th-dark", route: H, tab: true, dark: true, steps: [...home, { tap: "kanban.home.task.r1" }, ...onCard()] },
+  { name: "tab-home-first-th-light", route: H, tab: true, expect: "เลย 2 วัน", steps: [...home, ...onCard()] },
+  { name: "tab-home-done-th-light", route: H, tab: true, writes: ["POST /cards/r1/complete"], steps: [...home, { tap: "kanban.home.task.r1" }, ...onCard(), { tap: "kanban.home.done.r1" }, { sleep: 1500 }] },
+  { name: "tab-home-closed-th-light", route: H, tab: true, steps: [...home, ...onCard(), { tap: "kanban.card.back" }, { gone: "kanban.card.title" }, { sleep: 500 }] },
+  { name: "tab-inbox-th-light", route: `${H}?tab=inbox`, tab: true, steps: [...inbox, { sleep: 400 }] },
+  { name: "tab-boards-th-light", route: `${H}?tab=boards`, tab: true, steps: [{ wait: "kanban.boards.open.b1" }, { sleep: 700 }] },
+  { name: "tab-quick-th-light", route: H, tab: true, place: PLACE, steps: [...home, { tap: "kanban.home.add" }, { wait: "kanban.quick.title" }, { sleep: 500 }] },
+];
+/** คำสั่งของหน้าแรก — คืน [status, body] · "hang" · หรือ null ให้ตัวจำลองอื่นทำต่อ */
+function homeApi(m, r, raw, spec, h, more) {
+  const ok = (data) => [200, { data }];
+  const H1 = spec.home;
+  const bad = spec.mock?.home?.[`${m} ${r}`];
+  if (bad === "hang") return "hang";
+  if (bad === "403") return [403, { error: { code: "scope_missing", message_th: "ไม่มีสิทธิ์ทำรายการนี้" } }];
+  if (bad === "409") return [409, { error: { code: "state_conflict", message_th: "บอร์ดนี้ยังไม่มีคอลัมน์ที่ตั้งเป็น 'เสร็จแล้ว' — ไปตั้งค่าคอลัมน์เสร็จก่อนจึงจะปัดเสร็จได้" } }];
+  if (bad === "500") return [500, { error: { code: "internal", message_th: "ทดสอบ: ระบบขัดข้อง ลองใหม่อีกครั้ง" } }];
+  h.tasks ??= H1 === "empty" ? [] : H1 === "last" ? [TASKS()[2]] : H1 === "more" ? [...TASKS(), ...MORE()] : TASKS();
+  h.inbox ??= H1 === "empty" || H1 === "last" ? [] : INB();
+  if (m === "GET" && /^\/(my-tasks|inbox|boards)$/.test(r) && H1 === "500") return [500, { error: { code: "internal", message_th: "ขัดข้อง" } }];
+  if (m === "GET" && r === "/my-tasks") {
+    const at = Date.parse(NOW), key = (t) => (!t.dueAt ? "none" : Date.parse(t.dueAt) < at ? "overdue" : t.dueAt < D("2024-12-25T00:00:00+07:00") ? "today" : t.dueAt < D("2024-12-30T00:00:00+07:00") ? "week" : "later");
+    return ok({ counts: {}, groups: Object.fromEntries(["overdue", "today", "week", "later", "none"].map((k) => [k, h.tasks.filter((t) => key(t) === k)])), checklistItems: [], watching: [] });
+  }
+  if (m === "GET" && r === "/inbox") return ok(h.inbox);
+  if (m === "GET" && r === "/boards" && H1 === "empty") return ok([]);
+  if (m === "GET" && r === "/overview") return ok({ rows: [], total: 0, page: 1, pageSize: 1, boards: Object.entries(OPEN).map(([id, [count]]) => ({ id, name: id, color: "SLATE", count })), groups: Object.entries(OPEN).filter(([, [, n]]) => n).map(([key, [, n]]) => ({ key, label: key, rowIds: Array.from({ length: n }, (_, i) => `${key}${i}`) })), totals: {} });
+  let x;
+  if (m === "GET" && spec.roles && (x = /^\/boards\/([^/]+)$/.exec(r)) && x[1] !== "b1") return spec.roles[x[1]] ? ok({ id: x[1], name: x[1], role: spec.roles[x[1]], columns: [] }) : [404, { error: { code: "not_found", message_th: "ไม่พบบอร์ด" } }];
+  if (m === "POST" && (x = /^\/cards\/([^/]+)\/complete$/.exec(r))) { h.gone = h.tasks.find((t) => t.id === x[1]) ?? h.gone; h.tasks = h.tasks.filter((t) => t.id !== x[1]); more(); return ok({ ok: true, cardId: x[1], fromColumnId: "k2", undoToken: "tk1" }); }
+  if (m === "POST" && r === "/undo") { if (JSON.parse(raw).token !== "tk1") return [409, { error: { code: "state_conflict", message_th: "เลิกทำไม่ได้แล้ว" } }]; h.tasks.push(h.gone); return ok({ ok: true }); }
+  if (m === "POST" && r === "/inbox") { const n = inb("n9", JSON.parse(raw).title, "MANUAL", NOW); h.inbox.unshift(n); return ok(n); }
+  if (m === "POST" && (x = /^\/inbox\/([^/]+)\/(move|dismiss)$/.exec(r))) { h.inbox = h.inbox.filter((t) => t.id !== x[1]); return ok({ ok: true, cardId: "n1" }); }
+  if (m === "POST" && spec.k5b && r === "/boards/b1/cards") { const b = JSON.parse(raw); if (b.assigneeUserId === "u1") h.tasks.push(my("n1", b.title, "b1", "งานร้าน ป่าตอง", "รอทำ", b.dueAt)); return ok({ id: "n1", ...b, completedAt: null, labels: [] }); }
+  return null;
+}
 const SHOTS = [
-  { name: "boards-th-light", route: "/kanban", steps: [{ wait: "kanban.boards.open.b1" }] },
+  { name: "boards-th-light", route: "/kanban?tab=boards", steps: [{ wait: "kanban.boards.open.b1" }, { sleep: 700 }] },
   { name: "board-th-light", route: B1, steps: [{ wait: "kanban.board.card.r1" }] },
   { name: "board-th-dark", route: B1, dark: true, steps: [{ wait: "kanban.board.card.r1" }] },
   { name: "board-en-light", route: B1, lang: "en", steps: [{ wait: "kanban.board.card.r1" }] },
@@ -180,6 +292,8 @@ const SHOTS = [
   { name: "resize-drag-th-light", route: "/kanban/b/b2?sys=kb1", tab: true, posts: 1, expect: "เพิ่มการ์ดไว้ท้าย", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { drag: ["kanban.board.card.r1", 60, 40], resize: { w: 600, h: 820 } }, { sleep: 800 }, { tap: "kanban.board.add" }, { type: ["kanban.add.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.add.submit" }, { gone: "kanban.add.sheet" }, { sleep: 400 }] },
   // ───── K5a จอการ์ด (ภาพลง ../k5a) ─────
   ...K5.map((x) => ({ k5: true, ...x })),
+  // ───── K5b หน้าแรก (ภาพลง ../k5b) ─────
+  ...K5B.map((x) => ({ k5: true, k5b: true, ...x })),
 ];
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 
@@ -279,7 +393,7 @@ try {
     if (ONLY && !ONLY.has(spec.name)) continue;
     const dark = !!spec.dark;
     const size = spec.size ?? (spec.tab ? T : P);
-    const outDir = spec.k5 ? join(OUT, "../k5a") : OUT;
+    const outDir = spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
     mkdirSync(outDir, { recursive: true });
     const page = await browser.newPage();
     await page.setViewport({ width: size.w, height: size.h, deviceScaleFactor: 2 });
@@ -288,8 +402,8 @@ try {
     await page.setRequestInterception(true);
     const unmocked = [], posts = [], writes = [], reqs = [], consoleErr = [];
     // ข้อมูลบอร์ดต่อเพจ (ย้ายแล้วจำไว้)
-    const live = {}, rich = {};
-    const boardOf = (id) => (live[id] ??= structuredClone(BOARDS[id]?.()));
+    const live = {}, rich = {}, hm = {};
+    const boardOf = (id) => (live[id] ??= structuredClone(BOARDS[id]?.(spec.roles?.[id])));
     page.on("request", (req) => {
       const u = new URL(req.url());
       if (u.host !== "shark.in.th") return void req.continue();
@@ -297,12 +411,16 @@ try {
       const m = req.method(), p = u.pathname;
       if (m === "OPTIONS") return req.respond({ status: 204, headers: cors, body: "" });
       reqs.push(`${m} ${p}`);
-      if (p === "/api/mobile/me") return j(200, ME);
-      if (p === "/api/mobile/secretary/systems") return j(200, SYSTEMS);
+      if (p === "/api/mobile/me") return j(200, spec.role ? { ...ME, memberships: [{ ...ME.memberships[0], role: spec.role }] } : ME);
+      if (p === "/api/mobile/secretary/systems") return spec.home === "off" ? void req.abort("internetdisconnected") : j(200, spec.home === "nosys" ? { items: [] } : SYSTEMS);
       const K = "/api/mobile/v1/kanban";
       if (!p.startsWith(K)) { unmocked.push(`${m} ${p}`); return j(404, { error: "not_found" }); }
       const r = p.slice(K.length);
       let x;
+      if (spec.k5b && m !== "GET") writes.push({ what: `${m} ${r}`, key: req.headers()["idempotency-key"], tenant: req.headers()["x-tenant-id"], body: req.postData() });
+      const hr = homeApi(m, r, req.postData(), spec, hm, () => cardApi(m, r, req.postData(), { live, boardOf, rich }));
+      if (hr === "hang") return;
+      if (hr && (spec.k5b || m === "GET")) return j(hr[0], hr[1]);
       if (m === "GET" && r === "/boards") return j(200, { data: BOARD_LIST });
       if (m === "GET" && (x = /^\/boards\/([^/]+)$/.exec(r))) {
         if (x[1] === "b4") return j(500, { error: { code: "internal", message_th: "เซิร์ฟเวอร์ขัดข้อง ลองใหม่อีกครั้ง", message_en: "Server error" } });
@@ -311,7 +429,7 @@ try {
       }
       if (m === "GET" && /^\/boards\/[^/]+\/labels$/.test(r)) return j(200, { data: LABELS });
       if (m === "GET" && /^\/boards\/[^/]+\/table$/.test(r)) return j(200, { data: { rows: PEOPLE.map((p2) => ({ assignees: [p2] })) } });
-      if (spec.k5 && m !== "GET") {
+      if (spec.k5 && !spec.k5b && m !== "GET") {
         writes.push({ what: `${m} ${r}`, key: req.headers()["idempotency-key"], tenant: req.headers()["x-tenant-id"], body: req.postData() });
         const h = spec.mock?.card?.[`${m} ${r.replace(/^\/cards\/[^/]+/, "")}`];
         if (h === "hang") return;
@@ -353,12 +471,13 @@ try {
       return j(404, { error: { code: "not_found" } });
     });
     await page.evaluateOnNewDocument(
-      (mode, lang, nowIso) => {
+      (mode, lang, nowIso, place) => {
         localStorage.clear();
         localStorage.setItem("shark_theme", mode);
         localStorage.setItem("shark_token", "qc-mock");
         localStorage.setItem("shark_tenant", "t1");
         localStorage.setItem("shark_lang", lang);
+        if (place) localStorage.setItem("shark_kb_place", place);
         const RD = Date;
         const delta = RD.parse(nowIso) - RD.now();
         class FD extends RD {
@@ -370,6 +489,7 @@ try {
       dark ? "dark" : "light",
       spec.lang ?? "th",
       NOW,
+      spec.place ? JSON.stringify(spec.place) : null,
     );
     const errors = [];
     let shotTaken = false;
@@ -404,6 +524,15 @@ try {
           await page.mouse.up();
           await sleep(500);
         }
+        if (st.swipe) {
+          const b = await (await page.waitForSelector(`[data-testid="${st.swipe[0]}"]`, { timeout: 20000 })).boundingBox();
+          const x0 = b.x + b.width - 20, y0 = b.y + b.height / 2;
+          await page.mouse.move(x0, y0);
+          await page.mouse.down();
+          for (let i = 1; i <= 10; i++) { await page.mouse.move(x0 + (st.swipe[1] * i) / 10, y0); await sleep(20); }
+          await page.mouse.up();
+          await sleep(300);
+        }
         if (st.end) {
           const b = await (await page.waitForSelector(`[data-testid="${st.end}"]`, { timeout: 20000 })).boundingBox();
           await page.mouse.move(b.x + b.width / 2, b.y + b.height / 3);
@@ -424,6 +553,7 @@ try {
     if (spec.expect && !all.replace(/\u00a0/g, " ").includes(spec.expect)) errors.push(`ไม่พบข้อความ "${spec.expect}"`);
     if (spec.posts !== undefined && posts.length !== spec.posts) errors.push(`POST ${posts.length} ครั้ง ควรเป็น ${spec.posts}`);
     if (spec.writes && JSON.stringify(writes.map((q) => q.what)) !== JSON.stringify(spec.writes)) errors.push(`คำขอเขียน ${JSON.stringify(writes.map((q) => q.what))} ควรเป็น ${JSON.stringify(spec.writes)}`);
+    if (spec.body && JSON.stringify(JSON.parse(writes.at(-1)?.body ?? "null")) !== JSON.stringify(spec.body)) errors.push(`เนื้อคำขอ ${writes.at(-1)?.body} ควรเป็น ${JSON.stringify(spec.body)}`);
     if (writes.some((q) => !q.key || !q.tenant)) errors.push("คำขอเขียนไม่มีคีย์กันซ้ำ/ร้าน");
     if (!spec.k5 && new Set(posts.map((q) => q.key)).size > 1) errors.push("ส่งซ้ำด้วยคีย์ต่างกัน");
     for (const x of spec.absent ?? []) if (await page.$(`[data-testid="${x}"]`)) errors.push(`ต้องไม่มี ${x}`);
@@ -442,7 +572,8 @@ writeFileSync(join(OUT, "summary.json"), JSON.stringify({ generatedAt: new Date(
 const MOCK = join(REPO_MOBILE, "../../ledger/native-plan/kanban-mockups/png");
 const PAIRS5 = [["card", "Card", "card-th-light"], ["card-dark", "CardDark", "card-th-dark"], ["menu", "CardMenu", "card-menu-th-light"], ["move", "MoveSheet", "card-move-th-light"], ["due", "DueSheet", "card-due-th-light"], ["people", "PickPeople", "card-people-th-light"], ["labels", "PickLabels", "card-labels-th-light"], ["comments", "Comments", "card-comments-th-light"], ["files", "Files", "card-files-th-light"], ["tab", "TabTasks", "tab-card-th-light"]];
 const PAIRS = [["board", "Board", "board-th-light"], ["drag", "BoardDrag", "drag-th-light"], ["move", "MoveSheet", "move-th-light"], ["dark", "BoardDark", "board-th-dark"], ["tab", "TabBoard", "tab-board-th-light"], ["boards", "Boards", "boards-th-light"]];
-for (const [name, mock, shot, dir] of [...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")])]) {
+const PAIRS5B = [["home", "Main", "home-th-light"], ["home-dark", "MyTasksDark", "home-th-dark"], ["inbox", "Inbox", "inbox-th-light"], ["quick", "QuickAdd", "quick-th-light"], ["empty", "Empty", "home-last-th-light"], ["tab", "TabTasks", "tab-home-th-light"]];
+for (const [name, mock, shot, dir] of [...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")]), ...PAIRS5B.map((x) => [...x, join(OUT, "../k5b")])]) {
   if (ONLY && !ONLY.has(shot)) continue;
   const a = join(MOCK, `${mock}.png`), b = join(dir, `${shot}.png`);
   if (!existsSync(a) || !existsSync(b)) continue;

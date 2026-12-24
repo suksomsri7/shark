@@ -1,0 +1,482 @@
+// ตัวเก็บสถานะของหน้าแรกบอร์ดงาน (งานของฉัน · งานเข้า · บอร์ด) — ไม่แตะ React/เครือข่าย (ข้อสอบ: apps/mobile/qc/kanban-k5b-logic.mjs)
+//   base = ข้อมูลที่เซิร์ฟเวอร์ยืนยันแล้ว · hidden = แถวที่กดทำเสร็จ/ทิ้ง/ลงบอร์ดไปแล้วแต่ยังไม่รู้ผล ⇒ ถูกปฏิเสธก็แค่เอาออกจาก hidden
+//   🔴 ผลโหลดของส่วนไหนใช้ได้เมื่อไม่มีการเขียนของส่วนนั้นคาบเกี่ยว (`writes`) — หลักเดียวกับ boardStore.ts / cardStore.ts
+//   แต่ละแถวเป็นอิสระต่อกัน (ติ๊กหลายงานรวดได้ ไม่รอกัน) · คำสั่งของแถวเดียวกันส่งตามลำดับ (`chain`)
+//   ทิ้งงานเข้า: ซ่อนทันที แต่ส่งจริงเมื่อแถบ "ย้อนกลับ" หายไป (เซิร์ฟเวอร์ไม่มีคำสั่งเปิดรายการคืน)
+//   🔴 สิทธิ์: my-tasks ไม่บอกบทบาทในบอร์ด ⇒ วงกลมติ๊ก/บอร์ดปลายทางแสดงเมื่อรู้แน่ว่าแก้ได้ (เจ้าของร้าน = ผู้ดูแลทุกบอร์ด · คนอื่นถาม boards.get)
+import type { BoardFetch } from "./boardStore";
+import type { HomeBoard, HomeTask, InboxItem, Place } from "./home";
+import type { BoardRole } from "./model";
+import { codeOf, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
+
+export type Sect = "tasks" | "inbox" | "boards";
+const SECTS: Sect[] = ["tasks", "inbox", "boards"];
+export type Counts = Record<string, { open: number; late: number }>;
+export type HomeUndo = { kind: "task" | "inbox"; id: string };
+export type HomeNotice =
+  | { kind: "completed"; title: string; undo: HomeUndo }
+  | { kind: "dismissed"; title: string; undo: HomeUndo }
+  | { kind: "undone" }
+  | { kind: "placed"; board: string }
+  | { kind: "noted" }
+  | { kind: "added"; col: string }
+  | { kind: "denied"; what: "tick" | "add" }
+  | { kind: "failed"; error: unknown };
+export type HomeData = {
+  /** null = ยังไม่รู้ · [] = ร้านไม่ได้เปิดระบบบอร์ดงาน */
+  systems: { id: string; label: string }[] | null;
+  tasks: (HomeTask & { tick: boolean })[] | null;
+  inbox: InboxItem[] | null;
+  /** add: true = เพิ่มการ์ดได้ · false = ไม่ได้ · null = ยังไม่รู้ */
+  boards: (HomeBoard & { add: boolean | null })[] | null;
+  /** จำนวนค้าง/เลยกำหนดต่อบอร์ด · null = ยังไม่รู้ · "none" = โหลดไม่ได้ */
+  counts: Counts | null | "none";
+  errors: Partial<Record<Sect, unknown>>;
+  canAdd: boolean;
+};
+export type NewTask = { title: string; dueAt: string | null; assigneeUserId: string | null; description: string | null };
+export type HomeApi = {
+  systems(): Promise<{ id: string; label: string }[]>;
+  tasks(systemId: string): Promise<Omit<HomeTask, "ord" | "systemId">[]>;
+  inbox(systemId: string): Promise<Omit<InboxItem, "systemId">[]>;
+  boards(systemId: string): Promise<Omit<HomeBoard, "systemId">[]>;
+  counts(systemId: string): Promise<Counts>;
+  board(systemId: string, boardId: string): Promise<BoardFetch>;
+  complete(systemId: string, cardId: string, key: string): Promise<{ undoToken: string }>;
+  undo(systemId: string, token: string, key: string): Promise<unknown>;
+  dismiss(systemId: string, itemId: string, key: string): Promise<unknown>;
+  place(to: Place, itemId: string, key: string): Promise<unknown>;
+  note(systemId: string, title: string, key: string): Promise<Omit<InboxItem, "systemId">>;
+  create(to: Place, task: NewTask, key: string): Promise<{ id: string }>;
+};
+export type HomeDeps = {
+  api: HomeApi;
+  /** เจ้าของร้าน = ผู้ดูแลทุกบอร์ดเสมอ (access.ts D2) ไม่ต้องถามบทบาท */
+  owner: boolean;
+  me: string | null;
+  newKey(): string;
+  nowMs(): number;
+  sleep(ms: number): Promise<void>;
+  onData(d: HomeData): void;
+  onNotice(n: HomeNotice): void;
+  /** เซิร์ฟเวอร์บันทึกแล้ว ⇒ การ์ดของบอร์ดนี้ที่เปิดอยู่ข้าง ๆ โหลดใหม่ */
+  onWritten(boardId: string): void;
+};
+
+type Info = { tick: boolean; add: boolean; columns: { id: string; name: string }[]; at: number };
+type Ref = { id: string; systemId: string };
+/** คอลัมน์ที่จำไว้ใช้ได้นานเท่านี้ */
+const COLUMNS_MS = 60_000;
+const AT_ONCE = 3;
+
+export class HomeStore {
+  data: HomeData;
+  private systems: { id: string; label: string }[] | null = null;
+  private base: { tasks: HomeTask[] | null; inbox: InboxItem[] | null; boards: HomeBoard[] | null } = { tasks: null, inbox: null, boards: null };
+  private counts: HomeData["counts"] = null;
+  private errors: Partial<Record<Sect, unknown>> = {};
+  private hidden = new Set<string>();
+  private info = new Map<string, Info>();
+  private asking = new Map<string, Promise<Info>>();
+  private denied = { tick: false, add: false };
+  private alive = true;
+  private seq = { tasks: 0, inbox: 0, boards: 0, counts: 0 };
+  private pending = { tasks: 0, inbox: 0, boards: 0 };
+  private writes = { tasks: 0, inbox: 0, boards: 0 };
+  private stale = new Set<Sect>();
+  private unsure = new Set<Sect>();
+  private chain = new Map<string, Promise<unknown>>();
+  private jobs = new Map<HomeUndo, { task: HomeTask; undone: boolean; token: Promise<string | null> }>();
+  private held: { item: InboxItem; undo: HomeUndo } | null = null;
+
+  constructor(private readonly deps: HomeDeps) {
+    this.data = this.view();
+  }
+
+  setAlive(on: boolean): void {
+    this.alive = on;
+  }
+
+  // ───────── จอ = base − hidden ─────────
+  private canTick(boardId: string): boolean {
+    return !this.denied.tick && (this.info.get(boardId)?.tick ?? this.deps.owner);
+  }
+  private canAddTo(boardId: string): boolean | null {
+    return this.denied.add ? false : (this.info.get(boardId)?.add ?? (this.deps.owner ? true : null));
+  }
+  private view(): HomeData {
+    const show = <T extends { id: string }>(l: T[] | null) => l && l.filter((x) => !this.hidden.has(x.id));
+    return {
+      systems: this.systems,
+      tasks: show(this.base.tasks)?.map((x) => ({ ...x, tick: this.canTick(x.boardId) })) ?? null,
+      inbox: show(this.base.inbox),
+      boards: this.base.boards?.map((x) => ({ ...x, add: this.canAddTo(x.id) })) ?? null,
+      counts: this.counts,
+      errors: { ...this.errors },
+      canAdd: !this.denied.add && !!this.systems?.length,
+    };
+  }
+  private emit(): void {
+    if (!this.alive) return;
+    this.data = this.view();
+    this.deps.onData(this.data);
+  }
+  private say(n: HomeNotice): void {
+    if (this.alive) this.deps.onNotice(n);
+  }
+
+  // ───────── โหลด ─────────
+  /** op my-tasks + inbox.list + boards.list · `quiet` = เบื้องหลัง (ล้มแล้วไม่ขึ้นแถบ) */
+  async load(quiet = false): Promise<void> {
+    try {
+      if (!this.systems?.length || !quiet) {
+        this.systems = await this.deps.api.systems();
+        this.emit();
+      }
+      // เคยไม่มีสิทธิ์ = ถามใหม่ (อาจเพิ่งได้รับสิทธิ์)
+      if (!quiet) for (const [id, x] of this.info) if (!x.tick && !x.add) this.info.delete(id);
+    } catch (e) {
+      for (const s of SECTS) this.loadFailed(s, e, true);
+      if (!quiet && SECTS.some((s) => this.base[s])) this.say({ kind: "failed", error: e });
+      this.emit();
+      return;
+    }
+    await Promise.all(SECTS.map((s) => this.loadSect(s, quiet)));
+  }
+  private loadFailed(s: Sect, e: unknown, quiet: boolean): void {
+    if (!this.base[s]) this.errors[s] = e;
+    else if (!quiet) this.say({ kind: "failed", error: e });
+  }
+  /** ทุกระบบบอร์ดงานของร้าน · หลายระบบ = ระบบที่คนนี้เข้าไม่ได้ (403/404) ข้ามไป */
+  private async each<T extends object>(get: (systemId: string) => Promise<T[]>): Promise<(T & { systemId: string })[]> {
+    const all = this.systems ?? [];
+    const lists = await Promise.all(
+      all.map(async (s) => {
+        try {
+          return (await get(s.id)).map((x) => ({ ...x, systemId: s.id }));
+        } catch (e) {
+          if (all.length > 1 && (statusOf(e) === 403 || statusOf(e) === 404)) return [];
+          throw e;
+        }
+      }),
+    );
+    return lists.flat();
+  }
+  private async loadSect(s: Sect, quiet: boolean, attempt = 0): Promise<void> {
+    const my = ++this.seq[s];
+    const at = this.writes[s];
+    let put: () => void;
+    try {
+      if (s === "tasks") {
+        const rows = (await this.each((id) => this.deps.api.tasks(id))).map((x, ord) => ({ ...x, ord }));
+        put = () => void (this.base.tasks = rows);
+      } else if (s === "inbox") {
+        const rows = (await this.each((id) => this.deps.api.inbox(id))).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+        put = () => void (this.base.inbox = rows);
+      } else {
+        const rows = await this.each((id) => this.deps.api.boards(id));
+        put = () => void (this.base.boards = rows);
+      }
+    } catch (e) {
+      if (!this.alive || my !== this.seq[s]) return;
+      this.loadFailed(s, e, quiet);
+      this.emit();
+      if (this.base[s] && this.unsure.has(s) && attempt < RESYNC_MS.length) {
+        void this.deps.sleep(RESYNC_MS[attempt]!).then(() => {
+          if (this.alive && this.unsure.has(s) && my === this.seq[s]) void this.loadSect(s, true, attempt + 1);
+        });
+      }
+      return;
+    }
+    if (!this.alive || my !== this.seq[s]) return;
+    if (this.pending[s] > 0) {
+      this.stale.add(s); // โหลดใหม่เมื่อส่งครบ
+      return;
+    }
+    if (at !== this.writes[s]) return this.loadSect(s, quiet);
+    this.unsure.delete(s);
+    delete this.errors[s];
+    put();
+    this.emit();
+    if (s === "tasks") void this.learn((this.base.tasks ?? []).map((x) => ({ id: x.boardId, systemId: x.systemId })));
+    else void this.findPlace();
+  }
+
+  /** op overview — ใช้เฉพาะแท็บบอร์ด (หนักกว่ารายการอื่น) */
+  async loadCounts(): Promise<void> {
+    const my = ++this.seq.counts;
+    try {
+      const systems = this.systems ?? (await this.deps.api.systems());
+      const all = await Promise.all(systems.map((s) => this.deps.api.counts(s.id)));
+      if (my !== this.seq.counts) return;
+      this.counts = Object.assign({}, ...all) as Counts;
+    } catch {
+      if (my !== this.seq.counts) return;
+      if (!this.counts) this.counts = "none";
+    }
+    this.emit();
+  }
+
+  // ───────── บทบาทและคอลัมน์ของบอร์ด (op boards.get) ─────────
+  private ask(b: Ref): Promise<Info> {
+    const going = this.asking.get(b.id);
+    if (going) return going;
+    const run = this.deps.api
+      .board(b.systemId, b.id)
+      .then(
+        (r): Info => {
+          const can = (role: BoardRole) => role === "EDITOR" || role === "ADMIN";
+          const v = r.viewerCan;
+          return { tick: can(r.role) && (!v || v.moveCard === true), add: can(r.role) && (!v || v.createCard === true), columns: r.columns.map((x) => ({ id: x.id, name: x.name })), at: this.deps.nowMs() };
+        },
+        (e): Info => {
+          if (statusOf(e) === 403 || statusOf(e) === 404) return { tick: false, add: false, columns: [], at: this.deps.nowMs() };
+          throw e; // เน็ตหลุด = ยังไม่รู้ ถามใหม่คราวหน้า
+        },
+      )
+      .then((x) => {
+        this.info.set(b.id, x);
+        return x;
+      })
+      .finally(() => this.asking.delete(b.id));
+    this.asking.set(b.id, run);
+    return run;
+  }
+  /** รู้บทบาทของบอร์ดชุดนี้ (ทีละ 3) — เจ้าของร้านไม่ต้องถาม */
+  async learn(boards: Ref[]): Promise<void> {
+    if (this.deps.owner) return;
+    const todo = [...new Map(boards.map((b) => [b.id, b])).values()].filter((b) => !this.info.has(b.id));
+    const worker = async () => {
+      for (let b = todo.shift(); b; b = todo.shift()) {
+        try {
+          await this.ask(b);
+          this.emit();
+        } catch {
+          /* ไม่รู้ = ไม่แสดงตัวควบคุม */
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: AT_ONCE }, worker));
+  }
+  /** ปุ่ม "ลงบอร์ด" ขึ้นเมื่อมีบอร์ดที่เพิ่มการ์ดได้อย่างน้อยหนึ่ง — ถามทีละบอร์ดจนเจอ */
+  private async findPlace(): Promise<void> {
+    if (this.deps.owner || !this.base.inbox?.length) return;
+    for (const b of this.base.boards ?? []) {
+      if (this.denied.add || [...this.info.values()].some((x) => x.add)) return;
+      await this.learn([b]);
+    }
+  }
+  /** คอลัมน์ของบอร์ดปลายทาง */
+  async columns(b: Ref): Promise<{ id: string; name: string }[]> {
+    const known = this.info.get(b.id);
+    if (known && this.deps.nowMs() - known.at < COLUMNS_MS) return known.columns;
+    const got = await this.ask(b);
+    this.emit();
+    return got.columns;
+  }
+
+  // ───────── การเขียน ─────────
+  private begin(sects: Sect[]): void {
+    for (const s of sects) {
+      this.pending[s]++;
+      this.writes[s]++;
+    }
+  }
+  private end(sects: Sect[]): void {
+    for (const s of sects) {
+      this.pending[s]--;
+      this.writes[s]++;
+      if (this.pending[s] === 0 && this.stale.has(s) && this.alive) {
+        this.stale.delete(s);
+        this.unsure.add(s);
+        void this.loadSect(s, true);
+      }
+    }
+  }
+  private keyed<T>(run: (key: string) => Promise<T>): () => Promise<T> {
+    const key = this.deps.newKey();
+    return () => sendKeyed(() => run(key), this.deps.sleep);
+  }
+  /** คำสั่งของแถวเดียวกันรอกัน */
+  private inTurn<T>(id: string, run: () => Promise<T>): Promise<T> {
+    const p = (this.chain.get(id) ?? Promise.resolve()).then(run);
+    this.chain.set(id, p.catch(() => {}));
+    return p;
+  }
+  /** 403 ครั้งแรกบอกครั้งเดียว · ขาดสิทธิ์รายข้อ = ปิดทั้งจอ · อย่างอื่น (ยศบอร์ด) = ปิดเฉพาะบอร์ดนั้น */
+  private deny(what: "tick" | "add", boardId: string | null, e: unknown): void {
+    const old = boardId ? this.info.get(boardId) : null;
+    if (codeOf(e) === "scope_missing" || !boardId) this.denied[what] = true;
+    else this.info.set(boardId, { tick: false, add: false, columns: old?.columns ?? [], at: this.deps.nowMs() });
+    this.say({ kind: "denied", what });
+  }
+
+  /** วงกลมหน้าแถว · op cards.complete */
+  complete(id: string): void {
+    const task = this.base.tasks?.find((x) => x.id === id);
+    if (!task || this.hidden.has(id) || !this.canTick(task.boardId)) return;
+    const send = this.keyed((key) => this.deps.api.complete(task.systemId, id, key));
+    this.hidden.add(id);
+    this.begin(["tasks"]);
+    const undo: HomeUndo = { kind: "task", id };
+    const job = { task, undone: false, token: Promise.resolve<string | null>(null) };
+    this.jobs.clear(); // แถบมีได้อันเดียว ⇒ ย้อนได้เฉพาะอันล่าสุด
+    this.jobs.set(undo, job);
+    job.token = this.inTurn(id, send)
+      .then(
+        (r) => {
+          this.stale.add("tasks"); // งานทำซ้ำอาจสร้างการ์ดรอบถัดไป
+          if (!job.undone) this.drop("tasks", id);
+          this.deps.onWritten(task.boardId);
+          return r.undoToken;
+        },
+        (e) => {
+          this.stale.add("tasks");
+          if (!job.undone) this.hidden.delete(id);
+          if (statusOf(e) === 403) this.deny("tick", task.boardId, e);
+          else if (!job.undone || unanswered(e)) this.say({ kind: "failed", error: e });
+          return null;
+        },
+      )
+      .finally(() => {
+        this.end(["tasks"]);
+        this.emit();
+      });
+    this.emit();
+    this.say({ kind: "completed", title: task.title, undo });
+  }
+  private drop(s: "tasks" | "inbox", id: string): void {
+    this.hidden.delete(id);
+    if (s === "tasks") this.base.tasks = this.base.tasks?.filter((x) => x.id !== id) ?? null;
+    else this.base.inbox = this.base.inbox?.filter((x) => x.id !== id) ?? null;
+  }
+
+  /** ปุ่ม "ย้อนกลับ" บนแถบ — กดซ้ำก่อนจอวาดใหม่ไม่ทำสองครั้ง · งาน: op undo · งานเข้า: ยกเลิกการทิ้งที่ยังไม่ส่ง */
+  undo(u: HomeUndo): void {
+    if (u.kind === "inbox") {
+      if (this.held?.undo !== u) return;
+      this.hidden.delete(u.id);
+      this.held = null;
+      this.emit();
+      return;
+    }
+    const job = this.jobs.get(u);
+    if (!job) return;
+    this.jobs.delete(u);
+    job.undone = true;
+    const { task } = job;
+    this.hidden.delete(task.id);
+    if (this.base.tasks && !this.base.tasks.some((x) => x.id === task.id)) this.base.tasks = [...this.base.tasks, task];
+    this.begin(["tasks"]);
+    this.emit();
+    this.say({ kind: "undone" });
+    void (async () => {
+      const token = await job.token; // ทำเสร็จไม่สำเร็จ = ไม่มีอะไรให้ย้อน
+      if (!token) return;
+      const send = this.keyed((key) => this.deps.api.undo(task.systemId, token, key));
+      try {
+        await this.inTurn(task.id, send);
+        this.deps.onWritten(task.boardId);
+      } catch (e) {
+        this.drop("tasks", task.id);
+        this.say({ kind: "failed", error: e });
+      }
+      this.stale.add("tasks");
+    })().finally(() => {
+      this.end(["tasks"]);
+      this.emit();
+    });
+  }
+
+  /** ทิ้งงานเข้า · op inbox.dismiss — ยังไม่ส่งจนกว่า `flush` */
+  dismiss(id: string): void {
+    const item = this.base.inbox?.find((x) => x.id === id);
+    if (!item || this.hidden.has(id)) return;
+    this.flush();
+    const undo: HomeUndo = { kind: "inbox", id };
+    this.held = { item, undo };
+    this.hidden.add(id);
+    this.emit();
+    this.say({ kind: "dismissed", title: item.title, undo });
+  }
+  /** แถบย้อนกลับหายแล้ว/ออกจากจอ ⇒ ทิ้งจริง */
+  flush(): void {
+    const h = this.held;
+    if (!h) return;
+    this.held = null;
+    const send = this.keyed((key) => this.deps.api.dismiss(h.item.systemId, h.item.id, key));
+    this.begin(["inbox"]);
+    void send()
+      .then(
+        () => this.drop("inbox", h.item.id),
+        (e) => {
+          this.stale.add("inbox");
+          if (statusOf(e) === 404) return this.drop("inbox", h.item.id); // จัดการไปแล้วจากที่อื่น
+          this.hidden.delete(h.item.id);
+          this.say({ kind: "failed", error: e });
+        },
+      )
+      .finally(() => {
+        this.end(["inbox"]);
+        this.emit();
+      });
+  }
+
+  /** ลงบอร์ด · op inbox.move (เราเป็นผู้รับผิดชอบ) — ย้อนไม่ได้ จึงบอกผลเมื่อสำเร็จแล้ว */
+  place(id: string, to: Place): void {
+    const item = this.base.inbox?.find((x) => x.id === id);
+    if (!item || this.hidden.has(id)) return;
+    const send = this.keyed((key) => this.deps.api.place(to, id, key));
+    this.hidden.add(id);
+    this.begin(["inbox", "tasks"]);
+    this.emit();
+    void send()
+      .then(
+        () => {
+          this.drop("inbox", id);
+          this.stale.add("tasks");
+          this.deps.onWritten(to.boardId);
+          this.say({ kind: "placed", board: to.boardName });
+        },
+        (e) => {
+          this.stale.add("inbox");
+          this.hidden.delete(id);
+          if (statusOf(e) === 403) this.deny("add", to.boardId, e);
+          else this.say({ kind: "failed", error: e });
+        },
+      )
+      .finally(() => {
+        this.end(["inbox", "tasks"]);
+        this.emit();
+      });
+  }
+
+  /** จดงาน · op inbox.quickAdd (`to` null) หรือ cards.create — โยน error ให้แผ่นแสดง (ข้อความที่พิมพ์ไม่หาย) */
+  async add(to: Place | null, task: NewTask, key: string): Promise<void> {
+    const sect: Sect = to ? "tasks" : "inbox";
+    this.begin([sect]);
+    try {
+      if (to) {
+        const made = await this.deps.api.create(to, task, key);
+        if (task.assigneeUserId && task.assigneeUserId === this.deps.me && this.base.tasks) {
+          const ord = Math.max(-1, ...this.base.tasks.map((x) => x.ord)) + 1;
+          this.base.tasks = [...this.base.tasks.filter((x) => x.id !== made.id), { id: made.id, title: task.title, boardId: to.boardId, boardName: to.boardName, columnName: to.columnName, dueAt: task.dueAt, systemId: to.systemId, ord }];
+        }
+        this.deps.onWritten(to.boardId);
+        this.say({ kind: "added", col: `${to.boardName} · ${to.columnName}` });
+      } else {
+        const systemId = this.systems?.[0]?.id ?? "";
+        const made = { ...(await this.deps.api.note(systemId, task.title, key)), systemId };
+        this.base.inbox = this.base.inbox && [made, ...this.base.inbox.filter((x) => x.id !== made.id)];
+        this.say({ kind: "noted" });
+      }
+    } catch (e) {
+      // รายละเอียดต้องมีสิทธิ์แก้การ์ดด้วย — ขาดข้อนั้นไม่ได้แปลว่าเพิ่มไม่ได้
+      if (statusOf(e) === 403 && !(task.description && codeOf(e) === "scope_missing")) this.deny("add", to?.boardId ?? null, e);
+      throw e;
+    } finally {
+      this.end([sect]);
+      this.emit();
+    }
+  }
+}

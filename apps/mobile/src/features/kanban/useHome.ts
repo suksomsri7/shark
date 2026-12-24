@@ -1,0 +1,151 @@
+// ต่อ HomeStore เข้ากับ React: เรียก API · ข้อความบนแถบ · นาฬิกาของจอ · ที่เก็บล่าสุดของ "จดงาน"
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
+import { useAuth } from "@/src/lib/auth-context";
+import { homeApi, kanbanApi, kbErrorText, newKey } from "./api";
+import { emitChanged, onChanged } from "./bus";
+import type { Place } from "./home";
+import { HomeStore, type HomeData, type HomeNotice, type HomeUndo, type NewTask } from "./homeStore";
+import { readPlace, savePlace } from "./lastPlace";
+import { statusOf } from "./net";
+import { useKbT, type KbT } from "./strings";
+import { useBarTimer, type Bar } from "./useBoard";
+
+function barOf(n: HomeNotice, t: KbT): Omit<Bar<HomeUndo>, "id"> {
+  switch (n.kind) {
+    case "completed":
+      return { text: t("doneTask", { title: n.title }), undo: n.undo };
+    case "dismissed":
+      return { text: t("dismissed", { title: n.title }), undo: n.undo };
+    case "undone":
+      return { text: t("backAgain") };
+    case "placed":
+      return { text: t("placed", { board: n.board }) };
+    case "noted":
+      return { text: t("noted") };
+    case "added":
+      return { text: t("kept", { col: n.col }) };
+    case "denied":
+      return { text: t(n.what === "tick" ? "cannotTick" : "cannotAdd"), bad: true };
+    case "failed":
+      return { text: kbErrorText(n.error), bad: true };
+  }
+}
+
+/** ใช้หนึ่งตัวต่อร้าน (จอผูก key กับร้าน) · `beside` = มีการ์ดเปิดอยู่ข้าง ๆ (แท็บเล็ต) ต้องตามการแก้ของมัน */
+export function useHome({ tenantId, beside, counts }: { tenantId: string; beside: boolean; counts: boolean }) {
+  const t = useKbT();
+  const { user, tenants } = useAuth();
+  const role = tenants.find((x) => x.tenantId === tenantId)?.role;
+  const [bar, setBar] = useState<Bar<HomeUndo> | null>(null);
+  const [place, setPlace] = useState<Place | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const barId = useRef(0);
+  const tRef = useRef(t);
+  tRef.current = t;
+  const show = useRef<(n: HomeNotice) => void>(() => {});
+  const put = useRef<(d: HomeData) => void>(() => {});
+  const [store] = useState(
+    () =>
+      new HomeStore({
+        api: homeApi(tenantId),
+        owner: role === "OWNER",
+        me: user?.id ?? null,
+        newKey,
+        nowMs: () => Date.now(),
+        sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+        onData: (d) => put.current(d),
+        onNotice: (n) => show.current(n),
+        onWritten: (boardId) => emitChanged("home", boardId),
+      }),
+  );
+  const [data, setData] = useState<HomeData>(store.data);
+  put.current = (d) => {
+    setNow(Date.now());
+    setData(d);
+  };
+  show.current = (n) => {
+    if (n.kind !== "dismissed") store.flush(); // แถบอื่นมาแทน = ย้อนการทิ้งไม่ได้แล้ว
+    setBar({ ...barOf(n, tRef.current), id: ++barId.current });
+  };
+  const closeBar = useCallback(
+    (id?: number) => {
+      store.flush();
+      setBar((b) => (id === undefined || b?.id === id ? null : b));
+    },
+    [store],
+  );
+  useBarTimer(bar, closeBar);
+
+  useEffect(() => {
+    store.setAlive(true);
+    void readPlace(tenantId).then(setPlace);
+    return () => {
+      store.setAlive(false);
+      store.flush(); // คำสั่งยังส่งต่อจนจบ
+    };
+  }, [store, tenantId]);
+  useEffect(() => (beside ? onChanged("card", null, () => void store.load(true)) : undefined), [store, beside]);
+
+  const wantCounts = useRef(counts);
+  wantCounts.current = counts;
+  const load = useCallback(
+    async (quiet = false) => {
+      await Promise.all([store.load(quiet), wantCounts.current ? store.loadCounts() : null]);
+    },
+    [store],
+  );
+  useEffect(() => {
+    if (counts) void store.loadCounts();
+  }, [store, counts]);
+  /** ทำงานระหว่างจออยู่ข้างหน้า · คืนตัวเลิก */
+  const focus = useCallback(() => {
+    void load();
+    const tick = setInterval(() => setNow(Date.now()), 30_000); // ข้ามเวลาส่ง/ข้ามเที่ยงคืน = เปลี่ยนกลุ่มเอง
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") void load(true);
+      else store.flush();
+    });
+    return () => {
+      clearInterval(tick);
+      sub.remove();
+      store.flush();
+    };
+  }, [load, store]);
+
+  return {
+    data,
+    now,
+    bar,
+    place,
+    store,
+    load,
+    focus,
+    closeBar,
+    me: user ? { userId: user.id, name: user.name ?? user.email ?? "" } : null,
+    undo: () => {
+      if (!bar?.undo) return;
+      setBar(null);
+      store.undo(bar.undo);
+    },
+    /** ข้อผิดพลาดที่ไม่มีที่แสดงแล้ว (ปิดแผ่นไปก่อนได้คำตอบ) */
+    fail: (e: unknown) => show.current({ kind: "failed", error: e }),
+    /** บันทึกจากแผ่นจดงาน แล้วจำที่เก็บไว้ใช้ครั้งหน้า */
+    add: async (to: Place | null, task: NewTask, key: string) => {
+      try {
+        await store.add(to, task, key);
+      } catch (e) {
+        const s = statusOf(e);
+        if (to && (s === 403 || s === 404)) {
+          setPlace(null); // ที่เก็บเดิมใช้ไม่ได้แล้ว ครั้งหน้าเริ่มที่งานเข้า
+          void savePlace(tenantId, null);
+        }
+        throw e;
+      }
+      setPlace(to);
+      void savePlace(tenantId, to);
+    },
+    assignable: (to: Place) => kanbanApi.assignable({ tenantId, systemId: to.systemId }, to.boardId),
+  };
+}
+export type HomeCtl = ReturnType<typeof useHome>;

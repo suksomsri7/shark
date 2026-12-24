@@ -123,7 +123,12 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       store.flush(); // ออกจากจอ = ลบจริง (คำสั่งยังส่งต่อจนจบ)
     };
   }, [store]);
-  useEffect(() => (store && boardId ? onChanged("board", boardId, () => void store.load(true)) : undefined), [store, boardId]);
+  useEffect(() => {
+    if (!store || !boardId) return;
+    const again = () => void store.load(true);
+    const offs = [onChanged("board", boardId, again), onChanged("home", boardId, again)];
+    return () => offs.forEach((off) => off());
+  }, [store, boardId]);
 
   const closeBar = useCallback(
     (id?: number) => {

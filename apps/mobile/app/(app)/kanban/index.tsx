@@ -1,130 +1,172 @@
-// รายการบอร์ด — ทางเข้าชั่วคราวของ K4 (หน้าตาตาม Boards.png เท่าที่ boards.list ให้ข้อมูล · ของจริงเป็นใบ K5)
-//   TODO(K5): ปุ่มค้นหา · เมนู ⋯ — ซ่อนไว้จนกว่าจอปลายทางจะมี
-//   ยังไม่มี: แท็บ งานของฉัน/งานเข้า · แยกตามสาขา (boards.list คืนแค่ unitId) · จำนวนค้าง/เลยกำหนด · สร้างบอร์ด
-import { useCallback, useRef, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { useFocusEffect, useRouter } from "expo-router";
+// หน้าแรกของบอร์ดงาน (K5b · แบบ Main.png · Inbox.png · Boards.png · Empty.png · TabTasks.png)
+//   แท็บบน: งานของฉัน (ค่าเริ่ม) · งานเข้า N · บอร์ด — ?tab=inbox|boards เปิดแท็บนั้นเลย
+//   แตะงาน: โทรศัพท์ = จอการ์ด (c/[cardId]) · แท็บเล็ต = แผงขวา (ui/split ของกลาง)
+//   TODO(K5c): ปุ่มค้นหา (Search.png) · TODO(K7): เมนู ⋯ ของระบบ (SysMenu.png) · ปุ่มสร้างบอร์ด (NewBoard.png) — ซ่อนไว้จนกว่าจอปลายทางจะมี
+import { useCallback, useEffect, useRef, useState } from "react";
+import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Icon, Loading } from "@/src/components/airy";
+import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
+import { SplitView } from "@/src/components/ui/split";
 import { Text } from "@/src/components/ui/text";
-import { kanbanApi, kanbanSystems, kbLoadFail, type ApiBoard, type KbLoadFail } from "@/src/features/kanban/api";
+import { kbLoadFail } from "@/src/features/kanban/api";
+import { CardBody } from "@/src/features/kanban/CardBody";
+import { CardSheets } from "@/src/features/kanban/cardSheets";
+import { BoardList, Empty, InboxList, TaskList } from "@/src/features/kanban/HomeBody";
+import type { InboxItem } from "@/src/features/kanban/home";
+import { InboxSheet, QuickAddSheet } from "@/src/features/kanban/homeSheets";
+import { UndoBar } from "@/src/features/kanban/sheets";
 import { useKbT } from "@/src/features/kanban/strings";
-import { statusOf } from "@/src/features/kanban/net";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
-import { KbLoadError } from "@/src/features/kanban/ui";
+import { CtaButton, KbLoadError, KbTabs, LIST_PAD, TOAST_BOTTOM } from "@/src/features/kanban/ui";
+import { useCard } from "@/src/features/kanban/useCard";
+import { useHome } from "@/src/features/kanban/useHome";
 import { useAuth } from "@/src/lib/auth-context";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
+import { CTA_BOTTOM } from "@/src/theme/tokens";
 
-type Row = ApiBoard & { systemId: string };
-type Section = { key: string; title: string; rows: Row[] };
+type Tab = "tasks" | "inbox" | "boards";
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
-export default function KanbanBoardsScreen() {
+export default function KanbanHomeScreen() {
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const { activeTenantId } = useAuth();
+  const tab = one(params.tab);
+  if (!activeTenantId) return null; // เปิดแอปมาที่นี่ตรง ๆ: รอรู้ร้านก่อน
+  // ร้านใหม่ = จอใหม่ทั้งชุด (ของร้านเดิมห้ามค้างบนจอ)
+  return <Home key={activeTenantId} tenantId={activeTenantId} first={tab === "inbox" || tab === "boards" ? tab : "tasks"} />;
+}
+
+function Home({ tenantId, first }: { tenantId: string; first: Tab }) {
   const { c } = useTheme();
   const t = useKbT();
-  const wide = useWideScreen();
   const router = useRouter();
-  const { activeTenantId } = useAuth();
-  const [loaded, setState] = useState<{ tenantId: string; systems: { id: string; label: string }[]; rows: Row[] } | null>(null);
-  // ของร้านเดิมห้ามค้างบนจอหลังสลับร้าน
-  const state = loaded?.tenantId === activeTenantId ? loaded : null;
-  const [error, setError] = useState<KbLoadFail | null>(null);
+  const wide = useWideScreen();
+  const [tab, setTab] = useState<Tab>(first);
   const [refreshing, setRefreshing] = useState(false);
-  const seq = useRef(0);
+  const [adding, setAdding] = useState(false);
+  const [item, setItem] = useState<{ item: InboxItem; place: boolean } | null>(null);
+  const [open, setOpen] = useState<{ id: string; sys: string } | null>(null); // การ์ดในแผงขวา (แท็บเล็ต)
+  const ctl = useHome({ tenantId, beside: wide && !!open, counts: tab === "boards" });
+  const card = useCard({ cardId: wide ? (open?.id ?? null) : null, sys: open?.sys ?? null, tenantId });
+  const { data, focus } = ctl;
+  useLekaaFabHidden(true);
+  useFocusEffect(focus);
 
-  const load = useCallback(async () => {
-    if (!activeTenantId) return;
-    const my = ++seq.current;
-    try {
-      const systems = await kanbanSystems(activeTenantId);
-      // ระบบที่คนนี้เข้าไม่ได้ (403/404) ข้ามไป ไม่ทำให้รายการของระบบอื่นหาย
-      const lists = await Promise.all(
-        systems.map(async (s) => {
-          try {
-            return (await kanbanApi.boards({ tenantId: activeTenantId, systemId: s.id })).map((b) => ({ ...b, systemId: s.id }));
-          } catch (e) {
-            if (systems.length > 1 && (statusOf(e) === 403 || statusOf(e) === 404)) return [];
-            throw e;
-          }
-        }),
-      );
-      if (my !== seq.current) return;
-      setState({ tenantId: activeTenantId, systems, rows: lists.flat() });
-      setError(null);
-    } catch (e) {
-      if (my === seq.current) setError(kbLoadFail(e));
-    }
-  }, [activeTenantId]);
-  useFocusEffect(
-    useCallback(() => {
-      setError(null);
-      void load(); // สลับกิจการ = load ตัวใหม่ = โหลดใหม่
-    }, [load]),
-  );
-  const onRefresh = async () => {
+  // แท็บเล็ต: เปิดงานแรกให้เลยครั้งเดียว แผงขวาจะได้ไม่ว่าง
+  const opened = useRef(false);
+  const top = data.tasks?.[0];
+  useEffect(() => {
+    if (!wide || opened.current || tab !== "tasks" || !top) return;
+    opened.current = true;
+    setOpen({ id: top.id, sys: top.systemId });
+  }, [wide, tab, top]);
+
+  const refresh = async () => {
     setRefreshing(true);
-    await load();
+    await ctl.load();
     setRefreshing(false);
   };
+  const onOpen = useCallback(
+    (x: { id: string; systemId: string }) => {
+      opened.current = true;
+      if (wide) setOpen({ id: x.id, sys: x.systemId });
+      else router.push({ pathname: "/kanban/c/[cardId]", params: { cardId: x.id, sys: x.systemId } });
+    },
+    [wide, router],
+  );
+  const onDone = useCallback((id: string) => ctl.store.complete(id), [ctl.store]);
+  const canPlace = (x: InboxItem) => data.canAdd && !!data.boards?.some((b) => b.systemId === x.systemId && b.add === true);
 
-  const systems = state?.systems ?? [];
-  const rows = state?.rows ?? [];
-  const sections: Section[] = [
-    { key: "starred", title: t("starred"), rows: rows.filter((x) => x.starred) },
-    ...systems.map((s) => ({ key: s.id, title: systems.length > 1 ? s.label : t("boards"), rows: rows.filter((x) => !x.starred && x.systemId === s.id) })),
-  ].filter((s) => s.rows.length > 0);
-
+  const noSystem = data.systems?.length === 0;
+  const rows = data[tab];
+  const failed = data.errors[tab];
+  const cta = tab !== "boards" && data.canAdd && !(failed && !rows); // เปิดไม่สำเร็จ = เหลือปุ่ม "ลองใหม่" ปุ่มเดียว
+  const sheetOpen = adding || !!item || !!card.sheet;
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
-  return (
-    <AiryScreen testID="kanban.boards" topBar={wide ? <SecTopBar zone="systems" activePath={systems[0] ? `/app/sys/${systems[0].id}` : null} showPlus={false} /> : undefined}>
-      <KbTopBar screen="boards" title={t("title")} wide={wide} onBack={back} />
-      <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}>
-        {error ? <KbLoadError testID="kanban.boards.load-error" fail={error} onRetry={() => void load()} /> : null}
-        {!state && !error ? <Loading testID="kanban.boards.loading" /> : null}
-        {state && !error && sections.length === 0 ? (
-          <View testID="kanban.boards.empty" style={styles.empty}>
-            <Text style={[styles.emptyT, { color: c.text }]}>{t(systems.length ? "noBoards" : "noSystem")}</Text>
-            <Text style={[styles.emptyS, { color: c.textDim }]}>{t(systems.length ? "noBoardsSub" : "noSystemSub")}</Text>
-          </View>
-        ) : null}
-        {sections.map((s) => (
-          <View key={s.key}>
-            <Text style={[styles.sec, { color: c.textDim }]}>{s.title}</Text>
-            <View style={[styles.list, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
-              {s.rows.map((b, i) => (
-                <Pressable
-                  key={b.id}
-                  testID={`kanban.boards.open.${b.id}`} // ปลายทางเรียก op: boards.get
-                  accessibilityRole="button"
-                  onPress={() => router.push({ pathname: "/kanban/b/[boardId]", params: { boardId: b.id, sys: b.systemId } })}
-                  style={[styles.row, i > 0 && { borderTopWidth: 1, borderTopColor: c.divider }]}
-                >
-                  <View style={styles.mid}>
-                    <Text style={[styles.name, { color: c.text }]} numberOfLines={1}>
-                      {b.name}
-                    </Text>
-                    <Text style={[styles.sub, { color: c.textDim }]}>{t("cards", { n: b.cardCount })}</Text>
-                  </View>
-                  <Icon name="chevron-right" size={18} color={c.textDim} />
-                </Pressable>
-              ))}
-            </View>
-          </View>
-        ))}
+
+  const pane = (
+    <>
+      <KbTopBar screen="home" title={t("title")} wide={wide} onBack={wide ? undefined : back} />
+      {noSystem ? null : (
+        <View style={wide && styles.tabsWide}>
+          <KbTabs
+            testID="kanban.home.tab"
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              { key: "tasks", label: t("tabTasks") },
+              { key: "inbox", label: data.inbox?.length ? t("tabInboxN", { n: data.inbox.length }) : t("tabInbox") },
+              { key: "boards", label: t("tabBoards") },
+            ]}
+          />
+        </View>
+      )}
+      <ScrollView
+        key={tab}
+        testID={`kanban.home.${tab}`}
+        contentContainerStyle={[styles.page, { paddingBottom: cta ? LIST_PAD : 32 }]}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={c.textMuted} />}
+      >
+        {noSystem ? (
+          <Empty testID="kanban.home.no-system" icon="grid" title={t("noSystem")} sub={t("noSystemSub")} />
+        ) : !rows ? (
+          failed ? <KbLoadError testID="kanban.home.load-error" fail={kbLoadFail(failed)} onRetry={() => void ctl.load()} /> : <Loading testID="kanban.home.loading" />
+        ) : !rows.length ? (
+          tab === "tasks" ? (
+            <Empty testID="kanban.home.empty" title={t("noTasks")} sub={cta ? t("noTasksSub") : undefined} />
+          ) : tab === "inbox" ? (
+            <Empty testID="kanban.home.empty" title={t("noInbox")} sub={cta ? t("noInboxSub") : undefined} />
+          ) : (
+            <Empty testID="kanban.boards.empty" icon="grid" title={t("noBoards")} sub={t("noBoardsSub")} />
+          )
+        ) : tab === "tasks" ? (
+          <TaskList tasks={data.tasks!} now={ctl.now} openId={wide ? (open?.id ?? null) : null} onOpen={onOpen} onDone={onDone} />
+        ) : tab === "inbox" ? (
+          <InboxList items={data.inbox!} now={ctl.now} canPlace={canPlace} onOpen={(x) => setItem({ item: x, place: false })} onPlace={(x) => setItem({ item: x, place: true })} onDrop={(id) => ctl.store.dismiss(id)} />
+        ) : (
+          <BoardList data={data} onOpen={(b) => router.push({ pathname: "/kanban/b/[boardId]", params: { boardId: b.id, sys: b.systemId } })} />
+        )}
       </ScrollView>
-    </AiryScreen>
+      {cta && !(wide && sheetOpen) ? (
+        // แท็บเล็ต: แผ่นไม่เต็มจอ ปุ่มจะโผล่ข้าง ๆ ใต้ม่าน ⇒ ซ่อนระหว่างแผ่นเปิด
+        <View style={styles.cta}>
+          <CtaButton testID="kanban.home.add" icon="plus" label={t("quickAdd")} onPress={() => setAdding(true)} />
+        </View>
+      ) : null}
+      <UndoBar screen="home" bar={ctl.bar} canUndo onUndo={ctl.undo} onClose={() => ctl.closeBar()} wide={false} bottom={cta ? TOAST_BOTTOM : CTA_BOTTOM} />
+    </>
+  );
+  const side = open ? (
+    <CardBody key={open.id} ctl={card} wide onClose={() => setOpen(null)} />
+  ) : (
+    <View style={styles.side}>
+      <Icon name="check-square" size={34} color={c.iconDim} />
+      {tab === "tasks" ? <Text style={[styles.sideT, { color: c.textDim }]}>{t("pickTask")}</Text> : null}
+    </View>
+  );
+  const sys = open?.sys ?? data.systems?.[0]?.id;
+  return (
+    <View style={styles.root}>
+      <AiryScreen testID="kanban.home" topBar={wide ? <SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} /> : undefined}>
+        {wide && !noSystem ? <SplitView testID="kanban.split" list={pane} detail={side} /> : pane}
+      </AiryScreen>
+      {/* แผ่นอยู่นอก AiryScreen: ม่านคลุมเต็มจอรวมแถบบนสุดและรางซ้าย */}
+      <QuickAddSheet ctl={ctl} open={adding && data.canAdd} start={tab === "inbox" ? null : ctl.place} onClose={() => setAdding(false)} />
+      <InboxSheet ctl={ctl} open={item} canPlace={!!item && canPlace(item.item)} onClose={() => setItem(null)} />
+      {wide && open ? <CardSheets ctl={card} /> : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: 20, paddingBottom: 32 },
-  sec: { fontSize: 14, lineHeight: 20, fontWeight: "600", paddingTop: 18, paddingBottom: 8, paddingHorizontal: 4 },
-  list: { borderRadius: 20 },
-  row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 62, paddingVertical: 9, paddingLeft: 16, paddingRight: 14 },
-  mid: { flex: 1, minWidth: 0 },
-  name: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
-  sub: { fontSize: 14, lineHeight: 20 },
-  empty: { alignItems: "center", paddingTop: 120, gap: 6 },
-  emptyT: { fontSize: 22, lineHeight: 30, fontWeight: "700", textAlign: "center" },
-  emptyS: { fontSize: 16, lineHeight: 23, textAlign: "center" },
+  root: { flex: 1 },
+  tabsWide: { marginTop: -8 }, // แบบแท็บเล็ต: ห่างหัวจอ 6
+  page: { flexGrow: 1, paddingHorizontal: 20 },
+  cta: { position: "absolute", left: 20, right: 20, bottom: CTA_BOTTOM },
+  side: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 },
+  sideT: { fontSize: 16, lineHeight: 23, textAlign: "center" },
 });
