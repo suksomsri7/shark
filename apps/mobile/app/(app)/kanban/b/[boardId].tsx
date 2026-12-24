@@ -96,7 +96,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
       router.push({ pathname: "/kanban/c/[cardId]", params: { cardId: id, ...(b.systemId ? { sys: b.systemId } : {}) } });
       return;
     }
-    setPage(Math.max(0, columns.findIndex((x) => x.cards.some((k) => k.id === id)))); // จอแคบลงทีหลัง (แบ่งจอ/พับเครื่อง) = เปิดคอลัมน์ของการ์ดนั้น
+    setPage(Math.max(0, columns.findIndex((x) => x.cards.some((k) => k.id === id)))); // จอแคบลงทีหลัง = เปิดคอลัมน์ของการ์ดนั้น (เว้นแต่บอร์ดเลื่อนหลังจากนี้ = คอลัมน์ซ้ายสุดที่เห็น)
     panel.show(id);
   };
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban", params: b.systemId ? { sys: b.systemId } : {} }));
@@ -125,7 +125,10 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
           onRefresh={b.refresh}
           initialPage={page}
           onPage={setPage}
-          onDragging={setDragging}
+          onDragging={(on) => {
+            setDragging(on);
+            if (on) panel.close(); // การ์ดที่ลากต้องไม่หายใต้แผง และไม่ลงคอลัมน์ที่มองไม่เห็น
+          }}
           openId={panel.open ? openId : null}
           cover={panel.cover}
           tail={panel.tail}
@@ -152,7 +155,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
       )}
     </>
   );
-  const cardPane = openId ? <CardBody key={openId} ctl={card} wide={wide} onClose={panel.close} /> : null;
+  const cardPane = openId ? <CardBody key={openId} ctl={card} wide={wide} onClose={wide && !panel.open ? back : panel.close} /> : null; // แผงกำลังเลื่อนออก = ปุ่มย้อนของ Android ออกจากบอร์ดเลย ไม่ถูกกลืน
   return (
     <View style={styles.root}>
       {/* iOS 26 ปัดย้อนกลับได้ทั้งจอ — ปิดระหว่างยกการ์ด ไม่งั้นลากไปทางขวาอาจกลายเป็นออกจากบอร์ด · แผงการ์ดเปิดอยู่ก็เช่นกัน (ปิดด้วย x) */}

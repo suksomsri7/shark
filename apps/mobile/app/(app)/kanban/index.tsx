@@ -67,9 +67,10 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
   // แท็บเล็ต: รายการอยู่กลางจอ กว้างพออ่าน · แผงเปิด = เลื่อนไปชิดซ้ายพร้อมกัน (ความกว้างเปลี่ยนครั้งเดียว ที่ขยับทุกเฟรมมีแค่ transform)
   const rest = listBox(panel.area, 0);
   const box = listBox(panel.area, panel.cover);
-  const shift = listBox(panel.area, panel.width).left - rest.left;
+  // จอแคบ: คง glide ไว้ด้วยระยะ 0 — ถอดสไตล์ออกเฉย ๆ Reanimated ไม่ล้าง transform ที่ค้าง (รายการเยื้องซ้าย)
+  const shift = wide ? listBox(panel.area, panel.width).left - rest.left : 0;
   const glide = useAnimatedStyle(() => ({ transform: [{ translateX: progress.value * shift }] }));
-  const col = wide ? [{ marginLeft: rest.left, width: box.width }, glide] : null;
+  const col = [wide ? { marginLeft: rest.left, width: box.width } : null, glide];
 
   const refresh = async () => {
     setRefreshing(true);
@@ -147,7 +148,7 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
         </Animated.View>
       </ScrollView>
       {fabShown({ canAdd: cta, panelOpen: panel.open, wide, sheetOpen }) ? <AddFab testID="kanban.home.add" label={t("quickAdd")} wide={wide} onPress={openAdd} /> : null}
-      <Animated.View pointerEvents="box-none" style={[styles.over, wide ? col : styles.overPhone]}>
+      <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
         <UndoBar screen="home" bar={ctl.bar} canUndo onUndo={ctl.undo} onClose={() => ctl.closeBar()} wide={false} bottom={cta ? TOAST_BOTTOM : CTA_BOTTOM} />
       </Animated.View>
     </>
@@ -161,7 +162,7 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
         {pane}
         {wide && open ? (
           <CardPanel ctl={panel}>
-            <CardBody key={open.id} ctl={card} wide onClose={panel.close} />
+            <CardBody key={open.id} ctl={card} wide onClose={panel.open ? panel.close : back} />
           </CardPanel>
         ) : null}
       </AiryScreen>

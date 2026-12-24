@@ -157,6 +157,9 @@ export function BoardCanvas(p: CanvasProps) {
   /** ความกว้างเนื้อหาที่เครื่องวาดแล้ว — ที่เผื่อท้ายแถวต้องมาก่อน ไม่งั้นเลื่อนไปไม่ถึง */
   const drawnW = useRef(0);
   const waiting = useRef(false);
+  /** ยกการ์ดขณะแผงเปิด = แผงปิด แต่ที่เผื่อท้ายแถวอยู่ต่อจนวางเสร็จ — บอร์ดเลื่อนใต้นิ้วแล้วการ์ดจะลงผิดคอลัมน์ */
+  const [spare, setSpare] = useState(0);
+  const room = Math.max(tail, spare);
   const slideTo = useRef(() => {});
   slideTo.current = () => {
     const { openId } = p;
@@ -171,11 +174,21 @@ export function BoardCanvas(p: CanvasProps) {
   useEffect(() => {
     if (!wide || !box.w) return;
     W.value = box.w - cover;
+    if (!cover && dragRef.current) {
+      setSpare(tail);
+      return;
+    }
     // เปิด: คอลัมน์ของการ์ดที่แตะต้องไม่ถูกแผงบัง · ปิด: เลื่อนกลับเข้าขอบไปพร้อมกับแผง
     if (drawnW.current >= rowW + tail - 2) slideTo.current();
     else waiting.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- เฉพาะตอนเปิด/ปิด/เปลี่ยนการ์ด/หมุนจอ (ข้อมูลบอร์ดเปลี่ยนห้ามดึงจอผู้ใช้)
   }, [wide, box.w, cover, p.openId]);
+  useEffect(() => {
+    if (drag || !spare) return;
+    slideTo.current(); // วางเสร็จแล้วค่อยเลื่อนกลับเข้าขอบ
+    const h = setTimeout(() => setSpare(0), 400);
+    return () => clearTimeout(h);
+  }, [drag, spare]);
   const onRowSize = useCallback((w: number) => {
     drawnW.current = w;
     if (!waiting.current) return;
@@ -519,7 +532,7 @@ export function BoardCanvas(p: CanvasProps) {
                   onMovePick={onMovePick}
                 />
               ))}
-              {tail ? <View style={{ width: tail }} /> : null}
+              {room ? <View style={{ width: room }} /> : null}
             </Animated.ScrollView>
           ) : null}
           {drag ? <LiftedCard key={drag.card.id} ui={ui} card={drag.card} w={cw} h={drag.h} wide={wide} now={now} labelColors={p.labelColors} person={drag.card.assigneeUserId ? p.people[drag.card.assigneeUserId] : undefined} /> : null}
