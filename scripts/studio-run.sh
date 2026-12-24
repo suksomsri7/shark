@@ -158,7 +158,7 @@ if [ -z "$real" ]; then
 fi
 for p in "${PULL[@]:-}"; do
   [ -n "$p" ] || continue
-  rsync -aR -e 'ssh -o BatchMode=yes' --exclude '.env*' "studio:$RT/./$p" "$ROOT/" 8>&- 9>&- && say "ดึงกลับ: $p" || say "ดึงกลับไม่ได้: $p"
+  rsync -aR -e 'ssh -o BatchMode=yes' --exclude '.env*' --exclude /.next/cache "studio:$RT/./$p" "$ROOT/" 8>&- 9>&- && say "ดึงกลับ: $p" || say "ดึงกลับไม่ได้: $p"
 done
 [ "$MODE" = build ] && S "rm -rf $(q "$RT/.next")"   # .next ใหญ่ (หลาย GB) — ต้องการใช้ต่อให้ดึงกลับด้วย --pull .next
 [ "$(get oom_kill)" = 0 ] || say "⚠ มี process ถูกฆ่าเพราะชนเพดานหน่วยความจำ $STUDIO_MEM (ผลอาจล้มเพราะเหตุนี้)"
