@@ -32,8 +32,9 @@ const ep = {
   "GET /api/mobile/business/t1": BIZ,
   "GET /api/mobile/crm/tasks": { items: [{ id: "tk1", title: "โทรติดตามใบเสนอราคา Q-0012", type: "call", dueAt: "2026-12-23T03:00:00.000Z", done: false, contactId: "c1", dealId: "d1", context: "เครื่องชง 2 ชุด" }, { id: "tk2", title: "ส่งใบแจ้งหนี้", type: "task", dueAt: null, done: true, contactId: null, dealId: null }], counts: { today: 1, overdue: 0, done: 1 } },
   "GET /api/mobile/crm/deals": { items: [], stages: [] },
+  "POST /api/mobile/webview-session": { code: "qc-code" }, // H3-R2: จอแรก "/" (WebView) — กดได้เฉพาะปุ่ม native
 };
-const SCREENS = ["/secretary/inbox", "/secretary/calendar", "/customers", "/customers/x1?s=cs1", "/customers/x1/info?s=cs1", "/secretary/staff", "/secretary/settings", "/secretary/settings/account", "/secretary/settings/access", "/secretary/settings/customers", "/secretary/settings/log", "/secretary/help", "/secretary/settings/theme", "/business/t1/settings", "/business/new", "/crm", "/crm/tasks", "/secretary/staff/m1", "/secretary/staff/m3"];
+const SCREENS = ["/", "/secretary/inbox", "/secretary/calendar", "/customers", "/customers/x1?s=cs1", "/customers/x1/info?s=cs1", "/secretary/staff", "/secretary/settings", "/secretary/settings/account", "/secretary/settings/access", "/secretary/settings/customers", "/secretary/settings/log", "/secretary/help", "/secretary/settings/theme", "/business/t1/settings", "/business/new", "/crm", "/crm/tasks", "/secretary/staff/m1", "/secretary/staff/m3"];
 // ชั้นที่ 2: เปิดแผ่น/ใบก่อน แล้วกดทุกปุ่มที่เพิ่มขึ้นมา
 const OPENERS = [
   { route: "/secretary/inbox", open: "sec-top-biz" },

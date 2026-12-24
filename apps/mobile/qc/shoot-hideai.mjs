@@ -68,6 +68,7 @@ function endpoints({ ownAi, lang, emptyInbox = false }) {
     "GET /api/mobile/inbox/shift": { can: true, on: false, at: null },
     "GET /api/mobile/crm/tasks": CRM_TASKS,
     "GET /api/mobile/crm/deals": { items: [], stages: [] },
+    "POST /api/mobile/webview-session": { code: "qc-code" }, // H3-R2: หน้าหลักของร้าน (WebView) — เนื้อหาเว็บข้างในเรนเดอร์บนเว็บไม่ได้ เห็นเฉพาะแถบบน/ราง native
   };
   // H3-R1: ปฏิทิน/ประวัติ/ช่วยเหลือ/ห้องของ AI ภายนอก มีข้อมูลตัวอย่าง (เดิมไม่ mock ⇒ ภาพขึ้น "เกิดข้อผิดพลาด"/ว่าง ทั้งที่จอปกติ)
   const day = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
@@ -110,6 +111,7 @@ const clickN = (testId, n = 0) => async (page) => {
   await new Promise((r) => setTimeout(r, 900));
 };
 const SCREENS = {
+  home: { route: "/" }, // H3-R2: จอแรกหลังเปิดแอป = หน้าหลักของร้าน (ภาพได้เฉพาะแถบบน native · พื้นที่ WebView = ตัวโหลด)
   inbox: { route: "/secretary/inbox", w: 2500 },
   "inbox-empty": { route: "/secretary/inbox", empty: true },
   "inbox-full": { route: "/secretary/inbox", act: clickN("sec-inbox-item", 0) },
@@ -144,7 +146,7 @@ const SCREENS = {
   drawer: { route: "/crm", act: async (page) => { await page.mouse.click(30, 25); await new Promise((r) => setTimeout(r, 900)); } },
   redirect: { route: "/secretary/room/r1" }, // ปิด = ต้องพาไป "/" (ไม่ใช่จอเลขา)
 };
-const FULL = ["inbox", "calendar", "settings", "bizset"]; // ครบทุกชุด: 2 ขนาด × สว่าง/มืด × ไทย/อังกฤษ × ปิด/เปิด
+const FULL = ["home", "inbox", "calendar", "settings", "bizset"]; // ครบทุกชุด: 2 ขนาด × สว่าง/มืด × ไทย/อังกฤษ × ปิด/เปิด
 const BASIC = Object.keys(SCREENS).filter((k) => !FULL.includes(k) && k !== "redirect" && k !== "drawer");
 const grid = (screens, full) =>
   screens.flatMap((s) =>
@@ -156,6 +158,8 @@ const grid = (screens, full) =>
   );
 const OWNER = ["inbox", "inbox-stripend", "inbox-full", "calendar", "customers", "room", "team", "perm", "perm-staff", "perm-remove", "settings", "account", "bizset", "bizset-ai", "access", "custset", "log", "help", "login", "signup", "biznew"];
 const SETS = {
+  // H3-R2: จอแรก + กล่องรออนุมัติ ครบ สว่าง/มืด × ไทย/อังกฤษ และชุดเจ้าของที่เหลือ (แถบบนเปลี่ยนทุกจอ) · ตอนปิด
+  r2: [...grid(["home", "inbox"], true), ...grid(OWNER.filter((s) => s !== "inbox"), false)].filter((j) => !j.on),
   owner: grid(OWNER, false),
   app: [...grid(FULL, true), ...grid(BASIC, false), { s: "redirect", v: "phone", dark: false, lang: "th", on: false }],
   more: ["crm-tasks", "drawer"].flatMap((s) => [{ s, v: "phone", dark: false, lang: "th", on: false }, { s, v: "tabP", dark: false, lang: "th", on: false }, { s, v: "phone", dark: false, lang: "th", on: true }]),
@@ -169,7 +173,7 @@ const SETS = {
   ]),
 };
 const want = process.env.SET ?? "all";
-let jobs = want === "app" ? SETS.app : want === "owner" ? SETS.owner : want === "more" ? SETS.more : want === "min" ? SETS.min : want === "extra" ? SETS.extra : [...SETS.min, ...SETS.extra];
+let jobs = want === "app" ? SETS.app : want === "owner" ? SETS.owner : want === "r2" ? SETS.r2 : want === "more" ? SETS.more : want === "min" ? SETS.min : want === "extra" ? SETS.extra : [...SETS.min, ...SETS.extra];
 if (process.env.ONLYON) jobs = jobs.filter((j) => j.on);
 if (process.env.ONLY) {
   const only = new Set(process.env.ONLY.split(","));

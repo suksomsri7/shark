@@ -39,7 +39,7 @@ const out = join(dir, "bundle.mjs");
 try {
   await esbuild.build({
     stdin: {
-      contents: `export * from "./src/lib/push-register.ts"; export { setOwnAi } from "./src/lib/own-ai-core.ts";`,
+      contents: `export * from "./src/lib/push-register.ts"; export { setOwnAi, secretaryHomeNow } from "./src/lib/own-ai-core.ts";`,
       resolveDir: MOBILE,
       loader: "ts",
     },
@@ -219,6 +219,20 @@ try {
     await tick();
     chk("P-14", "ปิด: push มีแต่ conversationId (ไม่มี link) ⇒ false ไม่ push (ตัวจัดการใน _layout พาไป \"/\" เอง)", r === false && log.length === 0, JSON.stringify(log));
     M.setOwnAi(true);
+  }
+  // ───── H3-R2 (มติเจ้าของ 25 ธ.ค.): จอแรก/ปลายทางกลับ = หน้าหลักของร้าน แต่แจ้งเตือนรออนุมัติยังเข้ากล่องรออนุมัติ ─────
+  {
+    M.setOwnAi(false);
+    const { log, deps } = mkDeps("t1");
+    globalThis.__QC_LAST = resp({ link: "/secretary/inbox?e=approval", tenantId: "t2" });
+    M.openLastSecretaryPush(deps); // แอปปิดอยู่ แล้วเปิดจากแจ้งเตือน
+    await tick();
+    const live = M.handleSecretaryPush(resp({ link: "/secretary/inbox", tenantId: "t1" }), deps); // แอปเปิดอยู่
+    await tick();
+    const want = [["switch", "t2"], ["push", "/secretary/inbox"], ["push", "/secretary/inbox"]];
+    chk("P-18", "ปิด: หน้าหลัก = \"/\" · แตะแจ้งเตือนรออนุมัติ (เปิดแอปใหม่/แอปเปิดอยู่) = กล่องรออนุมัติ", M.secretaryHomeNow() === "/" && live && JSON.stringify(log) === JSON.stringify(want), JSON.stringify({ home: M.secretaryHomeNow(), log }));
+    M.setOwnAi(true);
+    chk("P-19", "เปิด: ปลายทางกลับ = /secretary (ของเดิม)", M.secretaryHomeNow() === "/secretary", M.secretaryHomeNow());
   }
   // ───── H3-R1: แตะก่อน /me ตอบ (ยังไม่รู้ค่าสวิตช์) ─────
   {
