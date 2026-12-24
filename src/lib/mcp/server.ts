@@ -17,11 +17,13 @@ import { getAccess } from "@/lib/ai/secretary/access";
 import { crmApi } from "@/lib/modules/crm";
 import { json, mcpConversation, mcpKeyEnabled, negotiateProtocolVersion, readMcpRequest, rpcError, rpcResult, type JsonRpcId } from "./protocol";
 import { logMcpCall } from "./call-log";
-import { annotationsOf, filterFromUrl, listPersonSurface, listSurface, personSurfaceVerdict, surfaceVerdict, type McpKeyCtx, type McpPersonCtx, type McpSurfaceFilter } from "./tools";
+import { annotationsOf, filterFromUrl, listPersonSurface, WRITE_NOTE, listSurface, personSurfaceVerdict, surfaceVerdict, type McpKeyCtx, type McpPersonCtx, type McpSurfaceFilter } from "./tools";
 import { checkRateLimit } from "@/lib/core/rate-limit";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { ipKey } from "@/lib/oauth/clients";
 import { bearerChallenge } from "@/lib/oauth/metadata";
+import { AT_ONCE_INSTRUCTION, atOnceOn, immediateSurface, planImmediate, type ImmediatePlan } from "@/lib/ai/immediate";
+import { withToolCallKey } from "@/lib/ai/tool-call-key";
 import { grantConversation, isOAuthAccessToken, resolveAccessToken, type OAuthPrincipal } from "@/lib/oauth/grants";
 import { LIMITS as OAUTH_LIMITS } from "@/lib/oauth/config";
 import type { ToolCtx } from "@/lib/ai/tools";
@@ -230,11 +232,13 @@ async function runAndRespond(
   tenantId: string,
   confirm: ConfirmWhere,
   ctx: Omit<ToolCtx, "onThrow">,
+  /** native B2d ▸ เฉพาะทาง OAuth: ทำทันที (คีย์ API ไม่มีวันส่งช่องนี้) ◂ */
+  plan: ImmediatePlan | null = null,
 ): Promise<Response> {
   {
     const { runTool } = await import("@/lib/ai/tools");
     const th: { hit: boolean; e?: unknown } = { hit: false };
-    const raw = await runTool(
+    const raw = await withToolCallKey(plan?.key ?? null, () => runTool(
       {
         ...ctx,
         onThrow: (e) => {
@@ -243,8 +247,8 @@ async function runAndRespond(
         },
       },
       name,
-      argsObj ?? {},
-    );
+      plan?.args ?? argsObj ?? {},
+    ));
     let parsed: Record<string, unknown> = {};
     try {
       const p = JSON.parse(raw) as unknown;
@@ -264,8 +268,11 @@ async function runAndRespond(
       ...(typeof parsed.proposalId === "string" ? [parsed.proposalId] : []),
       ...(Array.isArray(parsed.proposals) ? parsed.proposals.map((p) => (p && typeof p === "object" ? (p as Record<string, unknown>).proposalId : null)).filter((x): x is string => typeof x === "string") : []),
     ];
+    // B2d ▸ ใบเดียวเท่านั้น (ไม่ใช่ชุด/แผน) · null = ยังเป็นข้อเสนอ ตอบแบบเดิม ◂
+    const atOnce = plan?.act && proposalIds.length === 1 && parsed.proposals === undefined ? await plan.act(proposalIds[0]!) : null;
     const pending = proposalIds.length > 0;
     await log({ write, ok: true, proposalId: proposalIds[0] ?? null });
+    if (atOnce) return toolResult(id, atOnce);
     if (!pending) return toolResult(id, { text: raw, structured: parsed, isError: false });
     // A1 ▸ บอกที่ยืนยัน + เวลาหมดอายุจริงของข้อเสนอ (AiProposal.expiresAt · 24 ชม.)
     const rows = await tenantDb({ tenantId }).aiProposal.findMany({ where: { id: { in: proposalIds } }, select: { expiresAt: true }, orderBy: { expiresAt: "asc" }, take: 1 });
@@ -328,14 +335,14 @@ async function handleOAuthRpc(req: Request, id: JsonRpcId, method: string, param
   }
   const filter = f.filter;
   if (method === "initialize") {
-    return rpcResult(id, { protocolVersion: negotiateProtocolVersion(params), capabilities: { tools: { listChanged: false } }, serverInfo: LEKA_SERVER_INFO, instructions: LEKA_OAUTH_INSTRUCTIONS });
+    return rpcResult(id, { protocolVersion: negotiateProtocolVersion(params), capabilities: { tools: { listChanged: false } }, serverInfo: LEKA_SERVER_INFO, instructions: (await atOnceOn(p)) ? `${LEKA_OAUTH_INSTRUCTIONS}\n${AT_ONCE_INSTRUCTION}` : LEKA_OAUTH_INSTRUCTIONS });
   }
   if (method === "ping") return rpcResult(id, {});
   if (method !== "tools/list" && method !== "tools/call") return rpcError(id, -32601, `Method not found: ${method}`);
 
   const [access, systems] = await Promise.all([getAccess(p.tenantId), tenantDb({ tenantId: p.tenantId }).appSystem.findMany({ where: { active: true }, select: { type: true } })]);
   const pc: McpPersonCtx = { tenantId: p.tenantId, actor: p.actor, access, openedSystemTypes: systems.map((s) => s.type), propose: p.propose, grantSkills: p.skills ? new Set(p.skills) : null };
-  if (method === "tools/list") return rpcResult(id, { tools: [...listPersonSurface(pc, filter), ...FEEDBACK_TOOLS] });
+  if (method === "tools/list") return rpcResult(id, { tools: [...(await immediateSurface(p, listPersonSurface(pc, filter), WRITE_NOTE)), ...FEEDBACK_TOOLS] });
 
   const name = toolName;
   const rawArgs = params.arguments;
@@ -378,7 +385,7 @@ async function handleOAuthRpc(req: Request, id: JsonRpcId, method: string, param
       ...(conversationId ? { conversationId } : {}),
       // A7 ▸ เครื่องหมายของการเชื่อม OAuth เอง (ไม่แกล้งเป็นคีย์) — ร่องรอยบัญชี "ผ่านผู้ช่วยภายนอก <ชื่อแอป>" · หน้าการเชื่อมต่อของบัญชีนับเฉพาะห้องคีย์
       external: { grantId: p.grantId, clientName: p.clientName, channel: "mcp" },
-    });
+    }, write && argsObj && conversationId ? await planImmediate(p, name, argsObj, conversationId) : null);
   } catch (e) {
     const cap = isInternalError(e) ? await captureInternalError(fbKey, name || "(none)", e, caseIntentOf(name, intent)) : null;
     await log({ write: false, ok: false, errorCode: "internal_error", caseId: cap?.caseId ?? null, signature: cap?.signature ?? null });

@@ -87,6 +87,11 @@ export function tierOf(op: { risk?: RiskRow | null }, seen: { input?: unknown; c
   return hit.reduce<RiskTier>((top, r) => (!isTier(r.tier) ? 4 : r.tier > top ? r.tier : top), row.tier);
 }
 
+/** คำสั่งนี้ "อาจ" ทำทันทีได้ไหม (B2d) — ประกาศครบและโมดูลผ่านการตรวจแล้ว · ชั้นจริงตาม input/สภาพข้อมูลยังต้องถาม `tierOf` แยก */
+export function declaredAtOnce(table: RiskTable, op: { kind: string; risk?: RiskRow | null }): boolean {
+  return !!table.immediateReady && op.kind === "write" && op.risk?.tier === 2 && !!op.risk.immediate && !op.risk.many;
+}
+
 /**
  * ผู้ช่วย/MCP เรียกคำสั่งนี้แล้วต้องเป็นข้อเสนอไหม — ใช้แทนการดู `op.kind` ในทางของผู้ช่วยทุกโมดูล (REST คีย์และคนในแอปไม่ใช้)
  *   เขียน = เสมอ · อ่าน = เมื่อชั้น ≥ 3 และไม่อยู่ในรายชื่อยกเว้นชั่วคราว

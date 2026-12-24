@@ -16,6 +16,8 @@ export type RiskModule = {
   open: ReadonlySet<string>;
   /** kind ที่มีตัวย้อนจริง (`UNDOABLE_KINDS` ของ ai/secretary/actions.ts) */
   undoableKinds: ReadonlySet<string>;
+  /** ตัวตรวจสภาพ (`byState`) ที่คำสั่งนี้ต้องมี · `never` = คำสั่งนี้ทำทันทีไม่ได้ไม่ว่ากรณีใด */
+  guards?: (op: ApiOp) => { checks: readonly string[]; always?: boolean; never?: string };
   evidenceOk: (what: "row" | "test" | "review", ref: string) => boolean;
 };
 
@@ -91,6 +93,12 @@ export function riskProblems(m: RiskModule): string[] {
       raised(`byState ${r.check}`, r);
       if (!/^[a-z][A-Za-z0-9]+$/.test(r.check)) say("byState: ชื่อตัวตรวจต้องเป็นคำเดียวแบบ camelCase");
     }
+
+    const guard = m.guards?.(op);
+    if (guard && (guard.always || row.immediate !== undefined)) {
+      for (const c of guard.checks) if (!row.byState?.some((r) => r.check === c)) say(`ต้องมี byState ${c}`);
+    }
+    if (guard?.never && row.immediate !== undefined) say(`ทำทันทีไม่ได้ — ${guard.never}`);
 
     const omit = row.toolInput?.omit ?? [];
     const force = row.toolInput?.force ?? {};

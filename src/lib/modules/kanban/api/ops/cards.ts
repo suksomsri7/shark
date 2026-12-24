@@ -131,7 +131,7 @@ const cardsCreateInput = z
 
 const COLUMN_NOT_FOUND_TH = "ไม่พบคอลัมน์ปลายทางในบอร์ดนี้";
 /** ที่มาของการ์ดตามช่องทางที่สั่ง (K2c ก4) · enum ยังไม่มีค่า `API` ⇒ คีย์ใช้ `AUTOMATION` = "ระบบภายนอกเป็นคนสร้าง" (ค่าเดิม) */
-const SOURCE_OF_VIA: Record<string, KanbanCardSourceType> = { rest: "AUTOMATION", app: "MANUAL", "ai-proposal": "AI" };
+const SOURCE_OF_VIA: Record<string, KanbanCardSourceType> = { rest: "AUTOMATION", app: "MANUAL", "ai-proposal": "AI", "mcp-auto": "AI" };
 
 const LABEL_ACTION = "kanban.label.manage";
 /** สิทธิ์จัดการป้ายเท่าปุ่มเว็บ (`createLabelAction` / `setCardLabelsAction`) */
@@ -267,6 +267,7 @@ const cardsMove = defineKanbanOp({
       beforeCardId: input.beforeCardId ?? null,
       afterCardId: input.afterCardId ?? null,
       ...(input.force !== undefined ? { force: input.force } : {}),
+      ...(actor.recheckInTx ? { recheckInTx: actor.recheckInTx } : {}), // B2d ◂
     });
     if (!res.ok) throw moveFailure(res.code, res.message);
     return {

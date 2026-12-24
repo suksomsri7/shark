@@ -13,6 +13,7 @@
 
 import type { ActorType } from "@prisma/client";
 import type { MembershipCtx } from "@/lib/core/rbac";
+import type { Prisma } from "@prisma/client";
 
 /**
  * ใครเป็นคนสั่ง op นี้ (3 แบบ — ทางเดินโค้ดเดียวกันทั้งหมด):
@@ -30,9 +31,12 @@ export type ApiActor = {
   /**
    * native B1 — ช่องทางของ kind `user`: `"app"` = คนที่ล็อกอินกดเองในแอป (`/api/mobile/v1/*` · app-gateway.ts)
    *   `"assistant"` (B2b) = ผู้ช่วย/MCP อ่านในนามคนนี้ (หรือด้วยคีย์นี้ — kind `apikey` ของ POS/HR ทางเครื่องมือ) — สิทธิ์เป็นของคน แต่ไม่ใช่คนกดเอง (`isAgentActor`)
+   *   `"mcp-auto"` (B2d) = AI ที่เชื่อมไว้ทำทันทีในนามคนนี้ ไม่มีคนกด — ออกให้โดย `run.ts` เมื่อมีตั๋ว (`immediate-ticket.ts`) เท่านั้น
    * ไม่มีค่า = ยืนยันข้อเสนอของผู้ช่วย AI (พฤติกรรมเดิม) ⇒ ห้ามอ่าน kind `user` ว่า "มาจาก AI" โดยไม่ดูช่องนี้
    */
-  via?: "app" | "assistant";
+  via?: "app" | "assistant" | "mcp-auto";
+  /** B2d ▸ มากับ `mcp-auto`: คำสั่งที่ผลขึ้นกับสภาพข้อมูลต้องเรียกในธุรกรรมที่ลงมือ — false = ห้ามเขียน ◂ */
+  recheckInTx?: (tx: Prisma.TransactionClient, s: { cardId: string; toColumnId: string }) => Promise<boolean>;
   /** 🔴 มีเฉพาะ kind `apikey` — โค้ดที่เขียน audit/กันซ้ำห้ามสมมติว่ามีเสมอ (ใช้ actorAuditId/actorRefId) */
   keyId?: string;
   /** มีเฉพาะ kind `user` — id ของคนที่กดยืนยัน (ผู้ช่วย AI ไม่มีตัวตนของตัวเอง) */

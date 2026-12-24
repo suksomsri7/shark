@@ -12,6 +12,18 @@ export const RISK_COMPLETE: readonly string[] = ["kanban", "assistant"];
 
 const TABLES = ["kanban", "member", "coupon", "crm", "account", "assistant"] as const;
 
+/**
+ * F6 (B2d) — บอร์ดงาน: คำสั่งที่ทำกับการ์ดที่มีอยู่แล้วต้องตรวจว่าการ์ดผูกระบบอื่น/แจ้งซ่อมไหมก่อนทำทันที ·
+ *   คำสั่งชั้น 2 ที่ยิง event ของการ์ดต้องมีตัวตรวจตั้งแต่ตอนประกาศชั้น (กฎอัตโนมัติต่อจาก event จนการ์ดเสร็จได้) · `undo` ผลขึ้นกับโทเคน ตรวจล่วงหน้าไม่ได้
+ */
+export const KANBAN_EVENT_OPS: readonly string[] = ["cards.move", "cards.assignees.set", "cards.mirror", "checklist-items.update", "comments.create"];
+const ON_EXISTING_CARD = /^\/(cards|checklists|checklist-items|comments|attachments)\//;
+export const kanbanGuards: NonNullable<RiskModule["guards"]> = (op) => ({
+  checks: ON_EXISTING_CARD.test(op.path) ? ["linkedCard", "dormRepairCard", ...(op.id === "cards.move" ? ["doneColumn"] : [])] : [],
+  always: KANBAN_EVENT_OPS.includes(op.id),
+  ...(op.id === "undo" ? { never: "คำสั่งย้อนกลับ" } : {}),
+});
+
 /** หลักฐานของ `immediate` ยังมีอยู่จริงไหม: row = ไฟล์ใต้ src/ ที่ยังมีชื่อฟังก์ชัน · test = รหัสข้อสอบในไฟล์ scripts/ (`<ไฟล์>#<รหัส>`) · review = ไฟล์จากรากรีโป */
 function evidenceOk(what: "row" | "test" | "review", ref: string): boolean {
   const has = (path: string, text: string) => existsSync(path) && readFileSync(path, "utf8").includes(text);
@@ -35,7 +47,7 @@ export async function loadRiskModules(): Promise<RiskModule[]> {
       // ทะเบียนคูปองอยู่บนสาขาของ session สมาชิก — ยังไม่มีไฟล์ = ไม่มีคำสั่ง (แถวใด ๆ ในตารางจะถูกจับ)
       const ops = existsSync(join(ROOT, dir, "registry.ts")) ? ((await import(`@/lib/modules/${name}/api/registry`)) as Record<string, ApiOp[]>)[`${name.toUpperCase()}_OPS`]! : [];
       const app = (APP_MODULES as readonly string[]).includes(name) ? await loadAppModule(name) : null;
-      return { name, ops, table: table!, complete: RISK_COMPLETE.includes(name), open: new Set(Object.keys(app?.access.open ?? {})), undoableKinds, evidenceOk };
+      return { name, ops, table: table!, complete: RISK_COMPLETE.includes(name), open: new Set(Object.keys(app?.access.open ?? {})), undoableKinds, evidenceOk, ...(name === "kanban" ? { guards: kanbanGuards } : {}) };
     }),
   );
 }

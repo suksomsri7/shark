@@ -1,13 +1,15 @@
 // immediate.ts — สวิตช์ชั้นการเชื่อมของ "ให้ AI ทำทันที" (native B2c) · ชั้นร้านอยู่ที่ `lib/ai/secretary/immediate.ts`
 //
 // คนที่เชื่อมเปิดให้ตัวเองเท่านั้น (ตอนเชื่อมเขาเห็นข้อความว่าทุกอย่างเป็นแค่ข้อเสนอ) · เชื่อมใหม่ = แถวใหม่ = ปิด
-// 🔴 ผู้อ่าน `immediateAt` ที่ลงมือจริงมีได้รายเดียว (B2d)
+// 🔴 ผู้อ่านสวิตช์สองชั้นเพื่อลงมือจริงมีรายเดียว = `lockLiveSwitches` ข้างล่าง (เรียกจาก `lib/ai/immediate.ts` · B2d)
 
 import { prisma } from "@/lib/core/db";
 import { ApiError } from "@/lib/api/respond";
+import type { Prisma } from "@prisma/client";
+import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { scopeAllowsPropose } from "./config";
 import { grantTooOld, listConnections } from "./grants";
-import { lockedMember } from "./revoke";
+import { grantBeforeRejoin, lockedMember } from "./revoke";
 
 const notFound = () => new ApiError(404, "not_found", "ไม่พบการเชื่อมต่อนี้ หรือตัดไปแล้ว", "Connection not found.");
 
@@ -35,6 +37,42 @@ export async function setGrantImmediate(tenantId: string, grantId: string, userI
     });
   });
   return { id: g.id, enabled: on };
+}
+
+export type LiveSwitches = { membership: MembershipCtx };
+
+/**
+ * สวิตช์ทำทันทีของการเชื่อมนี้มีผล **ตอนนี้** ไหม (B2d) — อ่านสดและล็อกทุกแถวที่ตัดสินจนจบธุรกรรม: คนอื่นปิดสวิตช์ ลดบทบาท ถอดคน ตัดการเชื่อม
+ * หรือระงับร้านสวนกัน = รอผลของธุรกรรมนี้ หรือธุรกรรมนี้เห็นค่าใหม่ของเขา · ข้อใดไม่ครบ = null
+ *   ชั้นการเชื่อม: ยังไม่ถูกตัด ไม่เกินอายุ เปิดสวิตช์ มีสิทธิ์เสนอ เกิดหลังรับเข้าร้านครั้งล่าสุด · คนที่เชื่อม: ยังเป็นสมาชิกและใช้ผู้ช่วยได้ ·
+ *   ชั้นร้าน: ระบบนี้เปิด และคนที่เปิดยังเป็นเจ้าของร้าน · ร้าน: ใช้งานปกติ
+ * ลำดับล็อก: สมาชิก (เรียง id) → การเชื่อม → สวิตช์ร้าน = ลำดับเดียวกับทางเปลี่ยนบทบาท/ถอนสิทธิ์ (กันล็อกค้างกันเอง) · แถวการเชื่อมล็อกแบบเขียน ⇒ คำขอของการเชื่อมเดียวกันจองทีละใบ
+ */
+export async function lockLiveSwitches(tx: Prisma.TransactionClient, w: { tenantId: string; grantId: string; userId: string; module: string }): Promise<LiveSwitches | null> {
+  const setter = (await tx.aiSystemAccess.findUnique({ where: { tenantId_module: { tenantId: w.tenantId, module: w.module } }, select: { setById: true } }))?.setById;
+  if (!setter) return null;
+  const members = await tx.$queryRaw<{ userId: string; role: MembershipCtx["role"]; unitAccess: unknown; permissions: unknown; acceptedAt: Date | null; status: string }[]>`
+    SELECT m."userId", m."role"::text AS "role", m."unitAccess", m."permissions", m."acceptedAt", t."status"::text AS "status"
+      FROM "Membership" m JOIN "Tenant" t ON t."id" = m."tenantId"
+     WHERE m."tenantId" = ${w.tenantId} AND m."userId" IN (${w.userId}, ${setter})
+     ORDER BY m."userId" FOR SHARE`;
+  const me = members.find((m) => m.userId === w.userId);
+  const owner = members.find((m) => m.userId === setter);
+  if (!me?.acceptedAt || !owner?.acceptedAt || owner.role !== "OWNER" || me.status !== "ACTIVE") return null;
+  const [g] = await tx.$queryRaw<{ createdAt: Date; scope: string }[]>`
+    SELECT "createdAt", "scope" FROM "McpOAuthGrant"
+     WHERE "id" = ${w.grantId} AND "tenantId" = ${w.tenantId} AND "userId" = ${w.userId} AND "revokedAt" IS NULL AND "immediateAt" IS NOT NULL
+     FOR UPDATE`;
+  if (!g || grantTooOld(g.createdAt) || grantBeforeRejoin(g.createdAt, me.acceptedAt) || !scopeAllowsPropose(g.scope)) return null;
+  const [s] = await tx.$queryRaw<{ ok: number }[]>`
+    SELECT 1 AS ok FROM "AiSystemAccess" WHERE "tenantId" = ${w.tenantId} AND "module" = ${w.module} AND "level" = 'AUTO' AND "setById" = ${setter} FOR SHARE`;
+  if (!s) return null;
+  const membership: MembershipCtx = {
+    role: me.role,
+    unitAccess: Array.isArray(me.unitAccess) ? me.unitAccess.map(String) : [],
+    permissions: me.permissions && typeof me.permissions === "object" && !Array.isArray(me.permissions) ? (me.permissions as Record<string, unknown>) : {},
+  } as MembershipCtx;
+  return evaluate(membership, { module: "ai", action: "ai.chat.send" }) ? { membership } : null;
 }
 
 /** การเชื่อมที่คนนี้เห็น (กติกาเดียวกับหน้าเว็บ) + สวิตช์ + คนนี้เปิด/ปิดได้ไหม */

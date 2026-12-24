@@ -1,0 +1,34 @@
+// immediate-ticket.ts — ตั๋วใช้ครั้งเดียวของ "AI ทำทันที" (native B2d) · เข็มขัดเส้นที่สองใน `runOpAsActor`
+//
+// ผู้ออกตั๋วมีรายเดียว = `lib/ai/immediate.ts` · ผู้อ่านมีรายเดียว = `run.ts` (fitness F13.46)
+// ตั๋วเดินทางผ่าน AsyncLocalStorage เพื่อไม่ต้องร้อยผ่าน proposals → dispatch ของทุกโมดูล ⇒ 🔴 ออกจากบริบทก่อนเรียก handler เสมอ
+//   (บริบทแบบนี้ไหลไปถึงงานเบื้องหลังได้ — งานนั้นต้องไม่ถือตั๋ว)
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { ApiActor } from "./actor";
+import type { ApiOp, ApiOpCtx } from "./op";
+
+export type ImmediateTicket = {
+  module: string;
+  opId: string;
+  tenantId: string;
+  systemId: string;
+  userId: string;
+  proposalId: string;
+  grantId: string;
+  clientName: string;
+  /** op ฉบับประตูแอป (`appOpsOf`) — สิทธิ์เท่าที่คนนั้นกดเองได้ */
+  op: ApiOp;
+  /** ด่านของปุ่มแอป + ชั้น + สภาพข้อมูล ตรวจซ้ำก่อนลงมือ (ไม่ผ่าน = โยน) */
+  check: (ctx: ApiOpCtx<unknown>) => Promise<void>;
+  /** ตรวจสภาพการ์ดซ้ำในธุรกรรมของการลงมือ */
+  recheckInTx?: ApiActor["recheckInTx"];
+  used?: boolean;
+  /** ปฏิเสธโดยยังไม่เขียนอะไร ⇒ ข้อเสนอกลับไปรอคนยืนยัน */
+  refused?: boolean;
+};
+
+const store = new AsyncLocalStorage<ImmediateTicket>();
+
+export const withImmediateTicket = <T>(t: ImmediateTicket, fn: () => Promise<T>): Promise<T> => store.run(t, fn);
+export const currentImmediateTicket = (): ImmediateTicket | null => store.getStore() ?? null;
+export const outsideImmediate = <T>(fn: () => Promise<T>): Promise<T> => store.exit(fn);

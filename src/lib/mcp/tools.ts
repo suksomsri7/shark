@@ -262,7 +262,7 @@ const titleOf = (name: string) => {
   const w = name.replace(/[_.-]+/g, " ").trim();
   return w.charAt(0).toUpperCase() + w.slice(1);
 };
-const WRITE_NOTE = " [Creates a proposal only — a person in the shop must confirm it in the Leka mobile app (Approvals) before anything changes.]";
+export const WRITE_NOTE = " [Creates a proposal only — a person in the shop must confirm it in the Leka mobile app (Approvals) before anything changes.]";
 
 /** นิยามเครื่องมือ 1 ตัวแบบ MCP */
 export function mcpToolDefOf(tool: AiTool): McpToolDef {

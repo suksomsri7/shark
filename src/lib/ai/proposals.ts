@@ -318,11 +318,14 @@ export async function rejectProposal(ctx: ConvCtx, id: string): Promise<boolean>
 }
 
 // ── ลงมือทำจริง — อ่าน proposal จาก DB, ตรวจสิทธิ์คนกด, เรียก service เดิม ──
+/** native B2d ▸ AI ทำทันที: จุดจอง การลงมือ และการคืนใบ เป็นของ `lib/ai/immediate.ts` — ด่านอื่นทุกข้อเดินทางเดียวกับคนกด ◂ */
+export type AutoRun = { claim: () => Promise<boolean>; run: <T>(fn: () => Promise<T>) => Promise<T>; release: () => Promise<boolean> };
+
 export async function executeProposal(
   m: MembershipCtx,
   ctx: Ctx,
   id: string,
-  opts?: { confirm2x?: boolean; userId?: string | null; ackCodes?: readonly string[] },
+  opts?: { confirm2x?: boolean; userId?: string | null; ackCodes?: readonly string[]; auto?: AutoRun },
 ): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; why?: string; needsAck?: boolean; warnings?: FenceWarning[]; /** ไม่พบ/มองไม่เห็น — หน้าจอเอาการ์ดออก */ gone?: true }> {
   const notFound = { ok: false, note: "ไม่พบข้อเสนอนี้ (อาจถูกลบไปแล้ว)", gone: true as const };
   const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id } });
@@ -477,17 +480,17 @@ export async function executeProposal(
   }
 
   // กันแข่งกันกด: claim แบบอะตอมมิก PENDING→EXECUTED ก่อนลงมือ (ผู้ชนะเท่านั้นได้ทำ)
-  const claim = await tenantDb(ctx).aiProposal.updateMany({
-    where: { id, status: "PENDING" },
-    data: { status: "EXECUTED", executedAt: new Date() },
-  });
-  if (claim.count !== 1) return { ok: false, note: "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว" };
+  const claimed = opts?.auto
+    ? await opts.auto.claim()
+    : (await tenantDb(ctx).aiProposal.updateMany({ where: { id, status: "PENDING" }, data: { status: "EXECUTED", executedAt: new Date() } })).count === 1;
+  if (!claimed) return { ok: false, note: "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว" };
 
   try {
     // ส่ง m (คนกดยืนยัน) ให้ dispatch ด้วย — kind ที่ต้องใช้สิทธิ์ผู้กด (เช่น approval_decide) จะหยิบไปใช้
     const out: DispatchOut = {}; // SEC S1.8 ▸ entity ของของที่สร้าง/แตะ (out-param · R-S1.8a) ◂
     const before = await secSnapshotBefore(ctx.tenantId, row.kind, row.payload); // SEC S1.8 ◂
-    const note = await dispatch(ctx.tenantId, row.id, row.kind as ProposalKind, row.payload, m, opts?.userId ?? null, out, { ackCodes: opts?.ackCodes });
+    const act = () => dispatch(ctx.tenantId, row.id, row.kind as ProposalKind, row.payload, m, opts?.userId ?? null, out, { ackCodes: opts?.ackCodes });
+    const note = await (opts?.auto ? opts.auto.run(act) : act());
     await tenantDb(ctx).aiProposal.update({ where: { id }, data: { resultNote: note } });
     // SEC S1.8 ▸ บันทึกการกระทำ (ล้ม = log เท่านั้น · ผลข้อเสนอยังสำเร็จ) ◂
     await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: hrActionSummary(row.kind, summaryHead(row.summary)) /* HRAPI-10 ▸ งานของตัวพนักงานเอง: ไม่เก็บเหตุผล/ยอดเงิน ◂ */, approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
@@ -506,6 +509,7 @@ export async function executeProposal(
       });
       return { ok: false, note: "รายการนี้มีคำเตือนที่ต้องกดรับทราบก่อน — อ่านคำเตือนบนการ์ด ติ๊กรับทราบ แล้วกดยืนยันอีกครั้ง", needsAck: true, warnings: merged };
     }
+    if (opts?.auto && (await opts.auto.release())) return { ok: false, note: "ยังทำทันทีไม่ได้ — รอคนยืนยัน" }; // native B2d ◂
     // service โยน → FAILED + เหตุผลไทย (rollback สถานะจาก EXECUTED)
     const note = e instanceof Error && e.message ? e.message : "ทำรายการไม่สำเร็จ";
     await tenantDb(ctx).aiProposal.update({

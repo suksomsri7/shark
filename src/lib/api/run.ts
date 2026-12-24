@@ -14,6 +14,7 @@ import { writeAudit } from "@/lib/core/audit";
 import { withLegalAck } from "@/lib/core/legal-ambient";
 import { actorAuditId, actorAuditType, actorCanOp, actorVia, isAgentActor, type ApiActor } from "./actor";
 import type { ApiOp } from "./op";
+import { currentImmediateTicket, outsideImmediate, type ImmediateTicket } from "./immediate-ticket";
 import { needsProposal } from "./risk";
 import { ApiError, nothingWritten, unwrapEnvelope, type ApiErrorDetail, type PagedInfo } from "./respond";
 
@@ -71,6 +72,33 @@ export type RunOpResult = { data: unknown; page?: PagedInfo; extra?: Record<stri
  * โยน `ApiError` เมื่อสิทธิ์ไม่พอ · error ของ service ปล่อยผ่านขึ้นไปให้ผู้เรียกแปลเอง (`mapError`)
  */
 export async function runOpAsActor(op: ApiOp, actor: ApiActor, args: RunOpArgs): Promise<RunOpResult> {
+  const ticket = currentImmediateTicket();
+  return ticket ? outsideImmediate(() => runAtOnce(ticket, op, actor, args)) : runOp(op, actor, args);
+}
+
+/**
+ * native B2d ▸ AI ทำทันทีด้วยตั๋วจาก `lib/ai/immediate.ts`: ตั๋วใช้ครั้งเดียว ต้องตรงคำสั่ง ร้าน ระบบ คน และข้อเสนอทุกช่อง ·
+ *   ลงมือด้วย op ฉบับประตูแอป (ด่านของปุ่มแอปทุกข้อ) · handler ทำงานนอกบริบทตั๋ว · ปฏิเสธโดยยังไม่เขียน = จดที่ตั๋วให้ใบกลับไปรอคน ◂
+ */
+async function runAtOnce(t: ImmediateTicket, op: ApiOp, actor: ApiActor, args: RunOpArgs): Promise<RunOpResult> {
+  const fits = !t.used && t.opId === op.id && t.op.id === op.id && op.kind === "write" && actor.kind === "user" && !actor.via && t.module === actor.module && t.tenantId === actor.tenantId && t.systemId === actor.systemId && t.userId === actor.userId && args.audit?.proposalId === t.proposalId;
+  t.used = true;
+  let started = false;
+  try {
+    if (!fits) throw new ApiError(403, "human_confirmation_required", "รายการนี้ต้องมีคนในร้านกดยืนยันก่อน", "A person in the shop must confirm this operation.");
+    const who: ApiActor = { ...actor, via: "mcp-auto", ...(t.recheckInTx ? { recheckInTx: t.recheckInTx } : {}) };
+    await t.check({ actor: who, params: args.params ?? {}, input: args.input, requestId: args.requestId, idempotencyKey: args.idempotencyKey ?? null });
+    started = true;
+    return await runOp(t.op, who, { ...args, audit: { ...args.audit, grantId: t.grantId, clientName: t.clientName } });
+  } catch (e) {
+    // ยังไม่ถึง handler หรือ handler ปฏิเสธด้วย error ที่ประกาศสถานะ 4xx เอง = ยังไม่ได้เขียนอะไร · นอกนั้น (รวม error ไม่มีสถานะ) = ไม่รู้ผล
+    const status = (e as { status?: unknown } | null)?.status;
+    t.refused = !started || (typeof status === "number" && status >= 400 && status < 500);
+    throw e;
+  }
+}
+
+async function runOp(op: ApiOp, actor: ApiActor, args: RunOpArgs): Promise<RunOpResult> {
   const assertScope = (): void => {
     if (!actorCanOp(actor, op)) {
       throw new ApiError(
