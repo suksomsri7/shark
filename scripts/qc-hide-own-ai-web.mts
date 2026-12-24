@@ -5,7 +5,7 @@
 //   HIDEWEB-4  ต้นทาง (static): จุดซ่อนทุกจุดอ่านสวิตช์ · ไม่มีการอ่าน env ฝั่งไคลเอนต์ · ไม่มีคำต้องห้ามในหน้าใหม่ · ภาพ/DOM จริงอยู่ที่ visual-hide-own-ai.mts
 //   (รอบแก้ H2-R1 · เขียนก่อนตัวแก้) HIDEWEB-5 แผนหลายขั้น · -6 ยอด/ค่าบนการ์ดบัญชีและบิลขาย · -7 action ที่ซ่อนถูกยิงตรง + การ์ดวงเงิน ·
 //   (รอบแก้ H2-R2) HIDEWEB-12 สกุลต่างประเทศ · -13 ยอดของทุกงานลงเงิน · -14 ชื่อสิ่งที่อ้างถึง · -15 แก้ก่อนอนุมัติ · -16 ปลอมบรรทัด/ชื่อสมุด · -17 CRM/สมาชิก/opId/แผนของแอป · -18 กดพร้อมกัน · -19 ข้อความ
-//   (รอบแก้ H2-R3) HIDEWEB-20 ทุกงานเขียนของบัญชีถูกจัดประเภท + ยอดของงานที่เพิ่ม · -21 ค่าธรรมเนียม · -22 ชื่อ/ไม่พบ/อ่านไม่ได้ ของสมาชิก-CRM · -23 ข้อความยาว/อักขระขึ้นบรรทัด · -24 แก้ใบที่ไม่ใช่บัญชี · -25 ข้ามสมุด · -26 MCP รายการ · -27 VAT บนการ์ด · -28 (H2-R3b) หัวภายใน/ภายนอก · -29 (H2-R3c) ใบเงินเดือนกับการเชื่อมที่ไม่ติ๊กเงินเดือน
+//   (รอบแก้ H2-R3) HIDEWEB-20 ทุกงานเขียนของบัญชีถูกจัดประเภท + ยอดของงานที่เพิ่ม · -21 ค่าธรรมเนียม · -22 ชื่อ/ไม่พบ/อ่านไม่ได้ ของสมาชิก-CRM · -23 ข้อความยาว/อักขระขึ้นบรรทัด · -24 แก้ใบที่ไม่ใช่บัญชี · -25 ข้ามสมุด · -26 MCP รายการ · -27 VAT บนการ์ด · -28 (H2-R3b) หัวภายใน/ภายนอก · -29 (H2-R3c) ใบเงินเดือนกับการเชื่อมที่ไม่ติ๊กเงินเดือน · -30 (H2-R3d) ใบเงินเดือนกับคีย์ที่ไม่มี hr.payroll.read
 //   HIDEWEB-8 ใบท่วม 201 ใบ · -9 ชุด/สลับร้าน/ใบจบแล้ว/คนถูกถอด/การเชื่อมถูกตัด/หมดอายุ · -10 ข้อความตามสวิตช์ · -11 ตัวเลขเมนู
 // ทุกข้อรันทั้งสวิตช์ปิด (ค่าเริ่มต้น) และเปิดเมื่อเกี่ยวข้อง · สร้างร้านของตัวเอง ลบเมื่อจบ · fetch ออกนอกถูกกั้น
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-hide-own-ai-web.mts
@@ -1429,6 +1429,44 @@ try {
     const [o1, o2, o3] = [await call(noPay, NAMES[0]!, rev(await entry("จ่ายเงินเดือนงวด 2026-12", "hr-payroll"))), await call(withPay, NAMES[0]!, rev(await entry("จ่ายเงินเดือนงวด 2026-12", "hr-payroll"))), await call(noPay, NAMES[0]!, rev(await entry("ค่าเช่าร้าน", null)))];
     await x.limits({});
     chk("HIDEWEB-29.4", "ข้อความเกินวงเงินของใบเงินเดือน: ยังบอกว่าเกินวงเงิน แต่ไม่มียอดของใบ · ผู้มีหัวข้อเงินเดือน/ใบทั่วไปยังเห็นยอด", [o1, o2, o3].every((r) => !r.id && /เกินวงเงิน/.test(r.raw)) && !leaks(o1.raw) && [o2, o3].every((r) => r.raw.includes(baht2(AMT))), [o1.raw, o2.raw, o3.raw]);
+  });
+  await group("HIDEWEB-30", "H2-R3d: คีย์ API ที่ไม่มี hr.payroll.read เสนองานกับใบเงินเดือน — ข้อความที่คืนไม่มียอด · เครื่องมืออ่านของคีย์คงเดิม", async () => {
+    const x = await acct();
+    const { T, SYS, ctx, today } = x;
+    const { PAYROLL_MASK_LABEL: LABEL }: Any = await imp("@/lib/modules/account/payroll-mask");
+    const REV = "account_reverse_journal";
+    const infoOf = (f: (i: Any) => boolean) => (x.ops.accountToolInfos() as Any[]).find(f);
+    const ACC = infoOf((i) => i.opId === "reconcile.accept-proposal").name as string;
+    const first = (n: string) => infoOf((i) => i.name === n).parameters.required[0] as string;
+    const scopes = ["account.journal.adjust", "account.journal.view", "account.reconcile"];
+    const kNo = await mkKey2("คีย์บัญชี 30", { scopes, systemId: SYS }, T);
+    const kPay = await mkKey2("คีย์บัญชี+เงินเดือน 30", { scopes: [...scopes, "hr.payroll.read"], systemId: SYS }, T);
+    const call = async (k: { id: string; rawKey: string }, name: string, a: Any) => { rl.resetRateLimit(`apiv1:${k.id}`); const r: Response = await mcpRoute.POST(new Request("http://qc.invalid/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${k.rawKey}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++rid, method: "tools/call", params: { name, arguments: a } }) })); const j: Any = await r.json(); const sc = j?.result?.structuredContent ?? {}; return { id: sc.proposalId as string | undefined, head: String(sc.summary ?? ""), raw: JSON.stringify(j), card: String((sc.proposalId ? await P.aiProposal.findUnique({ where: { id: sc.proposalId } }) : null)?.summary ?? "") }; };
+    const AMT = 4_600_000;
+    const [dr, cr] = await P.accountLedger.findMany({ where: { ...ctx }, take: 2, orderBy: { code: "asc" } });
+    let no = 0;
+    const entry = async (memo: string, refType: string | null) => (await P.accountJournalEntry.create({ data: { ...ctx, docNo: `PV-${today.slice(0, 7)}-30${String(++no).padStart(2, "0")}`, book: "PAYMENTS", journal: "PAYMENT", date: new Date(), periodKey: today.slice(0, 7), source: "AUTO", memo, refType, ...(refType ? { refId: `${TAG}-run30` } : {}), lines: { create: [{ ...ctx, accountId: dr.id, debit: AMT, note: memo }, { ...ctx, accountId: cr.id, credit: AMT, note: memo }] } } })).id as string;
+    const pay = () => entry("จ่ายเงินเดือนงวด 2026-12", "hr-payroll");
+    const rent = () => entry("ค่าเช่าร้าน", null);
+    const rev = (id: string) => ({ [first(REV)]: id, reason: "ลงผิดใบ" });
+    const money = (t: string) => t.includes(baht2(AMT)) || t.includes(String(AMT));
+    const leaks = (t: string) => money(t) || /เงินเดือน\s*งวด/.test(t);
+    const got: Any[] = [];
+    for (const [sw, set] of [["ปิด", OFF], ["เปิด", ON]] as const) { set(); got.push({ sw, hid: await call(kNo, REV, rev(await pay())), rent: await call(kNo, REV, rev(await rent())), open: await call(kPay, REV, rev(await pay())) }); }
+    OFF();
+    chk("HIDEWEB-30.1", "คีย์ไม่มี hr.payroll.read + กลับรายการใบเงินเดือน: คำตอบมีแค่ป้ายจำกัดสิทธิ์ · การ์ดที่คนในร้านเห็นยังมียอด", got.every((g) => !!g.hid.id && g.hid.head === LABEL && !leaks(g.hid.raw) && g.hid.card.includes(baht2(AMT))), got.map((g) => [g.sw, g.hid]));
+    chk("HIDEWEB-30.2", "คีย์เดียวกันกับใบทั่วไป และคีย์ที่มี hr.payroll.read กับใบเงินเดือน: หัวปกติมียอด", got.every((g) => [g.rent, g.open].every((r: Any) => !!r.id && /กลับรายการ/.test(r.head) && r.head.includes(baht2(AMT)))), got.map((g) => [g.sw, g.rent, g.open]));
+    const fin = (await x.fin.createFinanceAccount({ ...ctx, type: "BANK", name: "ออมทรัพย์ 30", bankName: "กรุงเทพ" })).id as string;
+    const st = await P.accountBankStatement.create({ data: { ...ctx, financeId: fin, periodKey: today.slice(0, 7), source: "GENERIC", fileName: "r30.csv", closingBalanceSatang: 0 } });
+    const ln = async (seq: number, description: string, extra: Any = {}) => (await P.accountBankStatementLine.create({ data: { ...ctx, statementId: st.id, financeId: fin, seq, txDate: new Date(), description, amountSatang: -AMT, fingerprint: `${TAG}-r30-${seq}`, suggestedKind: "FEE", suggestedConfidence: 80, ...extra } })).id as string;
+    const [s1, s2] = [await call(kNo, ACC, { [first(ACC)]: await ln(1, "BULK PAYMENT", { suggestedEntryId: await pay() }) }), await call(kNo, ACC, { [first(ACC)]: await ln(2, "ค่าธรรมเนียม") })];
+    chk("HIDEWEB-30.3", "คีย์ไม่มี hr.payroll.read รับข้อเสนอแถว statement ที่ผูกใบเงินเดือน: ไม่มียอดในคำตอบ · แถวทั่วไปมียอด", !!s1.id && s1.head === LABEL && !leaks(s1.raw) && s1.card.includes(baht2(AMT)) && s2.head.includes(baht2(AMT)), [s1, s2]);
+    await x.limits({ CUSTOM: 1_000_000 }); // คีย์ = บทบาท "สิทธิ์กำหนดเอง"
+    const [o1, o2, o3] = [await call(kNo, REV, rev(await pay())), await call(kNo, REV, rev(await rent())), await call(kPay, REV, rev(await pay()))];
+    await x.limits({});
+    chk("HIDEWEB-30.4", "ข้อความเกินวงเงินของคีย์: ใบเงินเดือนไม่มียอด · ใบทั่วไป/คีย์ที่มี hr.payroll.read ยังมียอด", [o1, o2, o3].every((r) => !r.id && /เกินวงเงิน/.test(r.raw)) && !leaks(o1.raw) && [o2, o3].every((r) => r.raw.includes(baht2(AMT))), [o1.raw, o2.raw, o3.raw]);
+    const read = await call(kNo, "account_get_journal", { [first("account_get_journal")]: await pay() });
+    chk("HIDEWEB-30.5", "เครื่องมืออ่านของคีย์คงเดิม: account_get_journal ของใบเงินเดือนยังคืนยอดรวมใบ คำอธิบายเป็นป้าย (เท่า main)", money(read.raw) && read.raw.includes(LABEL) && !/เงินเดือน\s*งวด/.test(read.raw), read.raw);
   });
 } finally {
   OFF();
