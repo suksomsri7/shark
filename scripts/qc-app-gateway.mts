@@ -1,5 +1,5 @@
 // QC — ใบ B1: ทางเข้าทะเบียนกลางสำหรับแอป Lekha `/api/mobile/v1/<module>/<path…>` (APPGW-1…14 · 16…21)
-// เกณฑ์: ledger/native-plan/base/B1-WORKORDER.md หัวข้อ "ข้อสอบ" + "รอบแก้ B1-R1" (ประตูปิดเป็นค่าเริ่มต้นราย op) + "รอบแก้ B1-R2" · รอบ B1-R3 (โมดูลสมาชิก: APPGW-13.9…13.21 · 19.5)
+// เกณฑ์: ledger/native-plan/base/B1-WORKORDER.md หัวข้อ "ข้อสอบ" + "รอบแก้ B1-R1" (ประตูปิดเป็นค่าเริ่มต้นราย op) + "รอบแก้ B1-R2" · รอบ B1-R3 (โมดูลสมาชิก: APPGW-13.9…13.21 · 19.5) · B1-R4 (13.9b · 13.22…13.32)
 //
 // ยิงผ่าน handler ของ route จริง (ไม่มี server) บนฐาน QC · ทุกอย่างอยู่ในร้านชั่วคราว `qc-appgw-<rand>-*` ที่สร้างเองและลบเมื่อจบ
 // ทุกข้อที่ปฏิเสธตรวจ 3 อย่าง: สถานะ · ไม่มีค่าลับของร้านอื่น/ข้อมูลร้านในคำตอบ · ไม่มีแถวใหม่
@@ -916,6 +916,134 @@ try {
       const [srcS, srcO] = [await list(tStaff, "source=WALK_IN"), await list(tOwner, "source=WALK_IN")];
       await P.memberField.updateMany({ where: { systemId: SYS.member, key: "source" }, data: { sensitive: false } });
       chk("13.18", "ตั้งที่มาเป็นอ่อนไหว → STAFF กรอง `source` ไม่ได้ · เจ้าของได้", denied(srcS, 403, "scope_missing") && srcO.status === 200, "403/200", `${sum(srcS)} | ${srcO.status}`);
+
+      // ═══ B1-R4 ═══ (STAFF ดูเบอร์/อีเมลไม่ได้อยู่ · P3 = เบอร์ของ anon)
+      {
+        await cool();
+        const MAILA = `${TAG}-anon@qc.invalid`;
+        /** ค่าดิบอยู่ในคำตอบไหม — ตัดตัวคั่น/รูปเต็มความกว้าง/เลขไทยออกก่อนเทียบ */
+        const strip = (t: string) => t.normalize("NFKC").replace(/[๐-๙]/g, (d) => String(d.charCodeAt(0) - 0x0e50)).toLowerCase().replace(/[^a-z0-9ก-๙"]/g, "");
+        const rawIn = (t: string) => [P3.slice(1), MAIL.split("@")[0]!, MAILA.split("@")[0]!].map(strip).filter((x) => strip(t).includes(x));
+
+        // 13.9 ด้วยผู้เรียกที่มีค่าถูกปิดจริง
+        const staffCtx = { ...personCtx, actor: { ...personCtx.actor, userId: uStaff, membership: { role: "STAFF", unitAccess: ["*"], permissions: { "member.customer.read": true } } } };
+        const HIDE = structuredClone(FULL360) as Any;
+        HIDE.profile.name = "0810001111";
+        for (const f of HIDE.sections[0].fields) if (["phone", "email"].includes(f.key)) Object.assign(f, { hidden: true, value: null, display: "ซ่อน" });
+        HIDE.history[0].summary = "โทร 081-000-1111 หรือ a@b.co";
+        const hid = await profileAsOnWeb(poison(HIDE), staffCtx);
+        const hidGot = [...new Set(paths(hid))].sort();
+        chk("13.9b", "ตัวกรอง members.get กับผู้เรียกที่ถูกปิดเบอร์/อีเมล: ช่องแปลกไม่ออก · รายชื่อช่องเท่าเดิม · ค่าดิบไม่ออก", !JSON.stringify(hid).includes(ALIEN) && isDeepStrictEqual(hidGot, NAMES_GET) && hid.profile.name === "M-1" && hid.profile.phone === null && !/081-?000-?1111|a@b\.co/.test(JSON.stringify(hid)), "ไม่ออก", cut({ p: hid.profile, h: hid.history }, 700));
+
+        // 1 โค้ด voucher ในแถวของโมดูลอื่น
+        const JC = "V-QWERTY";
+        const jr = (await P.memberActivity.create({ data: { tenantId: T, customerId: anonMail, module: "journey", type: "JOURNEY_STEP", refType: "AutomationRun", refId: `run-${rand}`, summary: `Journey "วันเกิด" — ออก voucher (${JC})`, data: { step: 0, type: "ISSUE_VOUCHER" } } })).id as string;
+        const [js, jo] = [await app("GET", "member", `/members/${anonMail}`, at(tStaff, "member")), await app("GET", "member", `/members/${anonMail}`, at(tOwner, "member"))];
+        const jrow = (r: Res) => (r.body?.data?.history ?? []).find((h: Any) => h.id === jr);
+        chk("13.22", "แถว JOURNEY_STEP: โค้ด voucher ปิดบังทุกบทบาท ข้อความที่เหลือครบ", [js, jo].every((r) => r.status === 200 && !r.text.includes(JC) && /V-xxxxTY/.test(JSON.stringify(jrow(r))) && JSON.stringify(jrow(r)).includes("วันเกิด")), "ปิดบัง", `${JSON.stringify(jrow(js))} | ${JSON.stringify(jrow(jo))}`);
+
+        // 2 ด่านตัวกรองหลบไม่ได้
+        const vSrc = await mkView({ source: "WALK_IN" });
+        const DODGE = [`viewId=${vSens}&f.__proto__=x`, `viewId=${vSens}&f.gender=FEMALE`, `viewId=${vSens}&f.gender=`];
+        const [dg, dv, od] = [await Promise.all(DODGE.map((q) => list(tStaff, q))), await Promise.all(["__proto__", "constructor", "prototype", "toString", ""].map((k) => list(tStaff, `f.${k}=x`))), await list(tOwner, `f.__proto__=x`)];
+        chk("13.23", "viewId ของมุมมองที่กรองฟิลด์อ่อนไหว คู่กับ f.* ใด ๆ → 403/422 ไม่มีจำนวน · f.<ไม่ใช่ฟิลด์> (__proto__ constructor prototype toString ว่าง) → 422 ที่ด่าน (เจ้าของก็เช่นกัน)", dg.every((r) => [403, 422].includes(r.status) && r.body?.data === undefined) && denied(dg[1]!, 403, "scope_missing") && [...dv, od].every((r) => denied(r, 422, "validation")), "403/422", [...dg, ...dv, od].map((r) => `${r.status} ${code(r) ?? ""}`).join(" | "));
+        await P.memberField.updateMany({ where: { systemId: SYS.member, key: "source" }, data: { sensitive: true } });
+        const [svS, svX, svO] = [await list(tStaff, `viewId=${vSrc}`), await list(tStaff, `viewId=${vSrc}&f.gender=FEMALE`), await list(tOwner, `viewId=${vSrc}`)];
+        await P.memberField.updateMany({ where: { systemId: SYS.member, key: "source" }, data: { sensitive: false } });
+        chk("13.23b", "ที่มาเป็นอ่อนไหว: กรอง source ผ่านมุมมอง → 403 (คู่ f.* ก็เช่นกัน) · เจ้าของ 200", denied(svS, 403, "scope_missing") && denied(svX, 403, "scope_missing") && svO.status === 200, "403/403/200", [svS, svX, svO].map((r) => r.status).join("/"));
+
+        // 3 คำสั่งเขียน
+        await setStaff(perms("member.customer.read", "member.customer.update", "member.customer.create"));
+        const post = (tok: string, body: Any, idem?: string) => app("POST", "member", "/members", at(tok, "member", { body, ...(idem ? { idem } : {}) }));
+        const kT = `${TAG}-r4-tags`;
+        const kD = `${TAG}-r4-dup`;
+        const tag = () => app("PUT", "member", `/members/${anon}/tags`, at(tStaff, "member", { body: {}, idem: kT }));
+        const dupReq = () => post(tStaff, { email: MAILA, firstName: "ลอง", source: "WALK_IN", homeUnitId: UA }, kD);
+        const wr = [await tag(), await tag(), await dupReq(), await dupReq()];
+        const kept = JSON.stringify((await P.apiIdempotency.findMany({ where: { tenantId: T, idemKey: { in: [kT, kD] } } })).map((x: Any) => x.responseJson));
+        chk("13.24", "setTags {} และ create (คนซ้ำที่มองเห็น): ไม่มีเบอร์/อีเมลดิบ ทั้งครั้งแรก ตอบซ้ำ และแถวกันซ้ำ · ชื่อ = รหัสสมาชิก", wr.every((r) => r.status === 200 && rawIn(r.text).length === 0) && wr[0]!.body.data.name === nm.memberCode && wr[2]!.body.data.duplicate?.name === nm.memberCode && wr[1]!.headers.get("idempotent-replayed") !== null && kept.length > 100 && rawIn(kept).length === 0, "ไม่เจอ", `${wr.map((r) => `${r.status} ${rawIn(r.text)}`).join(" | ")} kept=${rawIn(kept)} ${cut(wr[2]!.body, 400)}`);
+        const tagO = await app("PUT", "member", `/members/${anon}/tags`, at(tOwner, "member", { body: {} }));
+        chk("13.24b", "ตัวเทียบ: เจ้าของยังได้ชื่อที่เป็นเบอร์จาก setTags", tagO.status === 200 && tagO.body.data.name === P3, P3, sum(tagO));
+
+        // 5 คนซ้ำที่มองไม่เห็น (สาขาอื่น)
+        const farPhone = `09${PHONE.slice(2)}`;
+        const c0 = await biz();
+        const [fd, fd2, fo, fr] = [await post(tStaff, { phone: farPhone, firstName: "ลอง", source: "WALK_IN", homeUnitId: UA }), await post(tMgrA, { phone: farPhone, firstName: "ลอง", source: "WALK_IN", homeUnitId: UA }), await post(tOwner, { phone: farPhone, firstName: "ลอง", source: "WALK_IN" }), await api("POST", "member", "/members", { bearer: KEY.member.raw, body: { phone: farPhone, firstName: "ลอง", source: "WALK_IN" } })];
+        const noCard = (r: Res) => denied(r, 409, "duplicate") && !r.text.includes(memFar) && !r.text.includes(`ไกล${rand}`) && r.body.error.message_th === "เบอร์/อีเมลนี้เป็นสมาชิกอยู่แล้ว ให้ผู้จัดการตรวจ";
+        chk("13.27", "create ซ้ำกับสมาชิกสาขาอื่น: STAFF/ผู้จัดการสาขา → 409 ข้อความกลาง ไม่มีการ์ด/id · เจ้าของได้การ์ด · REST เท่าเดิม (มี partyId) · ไม่มีแถวใหม่", noCard(fd) && noCard(fd2) && fo.status === 200 && fo.body.data.duplicate?.id === memFar && !("partyId" in fo.body.data) && fr.status === 200 && fr.body.data.duplicate?.id === memFar && "partyId" in fr.body.data && (await biz()) === c0, "409/409/200/200", [fd, fd2, fo, fr].map(sum).join(" | "));
+        const nu = await post(tStaff, { phone: `0533${PHONE.slice(4)}`, firstName: "คนใหม่", source: "WALK_IN", homeUnitId: UA });
+        chk("13.27b", "create คนใหม่ → 200 คืนเฉพาะ created customerId memberCode", nu.status === 200 && isDeepStrictEqual(Object.keys(nu.body.data).sort(), ["created", "customerId", "memberCode"]), "3 ช่อง", sum(nu));
+
+        // 4 รูปแบบเบอร์/อีเมล
+        const { coverContact } = (await import("@/lib/modules/member/api/app-contact" as string)) as Any;
+        const [A, B, C3] = ["089", "999", "8888"];
+        const HID = { phone: ["0899998888"], email: ["somchai99@gmail.com"] };
+        const th = (t: string) => t.replace(/\d/g, (d) => String.fromCharCode(0x0e50 + Number(d)));
+        const wide = (t: string) => t.replace(/[!-~]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0));
+        const COVER: [string, string][] = [
+          ["ตรง", "0899998888"], ["ขีด", `${A}-${B}-${C3}`], ["+66", "+66 89 999 8888"], ["+66 (0)", "+66 (0)89-999-8888"], ["0066", "0066899998888"], ["ไม่มี 0 นำ", "899998888"], ["ไม่มี 0 นำ+ขีด", "89-999-8888"], ["ตัวคั่น 5 ตัว", `${A} --- ${B} ... ${C3}`], ["ทับ", `${A}/${B}/${C3}`], ["จุลภาค", `${A},${B},${C3}`],
+          ["เลขไทย", th("089-999-8888")], ["เต็มความกว้าง", wide("0899998888")], ["อักษรล่องหน", "089\u200b999\u200b8888"], ["ติดตัวอักษร", "Tel0899998888"], ["ติดไทย", "โทร0899998888นะ"], ["คำนำหน้าขีด", "A-0899998888"],
+          ["อีเมล", "somchai99@gmail.com"], ["ตัวใหญ่", "SOMCHAI99@Gmail.COM"], ["@ เต็มความกว้าง", "somchai99＠gmail.com"], ["(at)", "somchai99(at)gmail.com"], ["[at] (dot)", "somchai99 [at] gmail (dot) com"], ["วรรคก่อน @", "somchai99 @gmail.com"], ["วรรคสองข้าง", "somchai99 @ gmail.com"], ["ส่วนหน้าอย่างเดียว", "ไลน์ somchai99 ครับ"],
+        ];
+        // เบอร์/อีเมลเก่า (ไม่ตรงค่าปัจจุบัน)
+        const OLD: [string, string][] = [["เบอร์เก่า", "0812223333"], ["เบอร์เก่าติดตัวอักษร", "Tel0812223333"], ["เบอร์เก่าขีดนำ", "A-0812223333"], ["เบอร์เก่าไม่มี 0", "812223333"], ["เบอร์เก่าเลขไทย", th("0812223333")], ["เบอร์นอก", "+1 415 555 2671"], ["อีเมลเก่า", "old.mail@shop.co.th"], ["อีเมลเก่า (at)", "old.mail(at)shop.co.th"], ["อีเมลเก่า ＠", "old.mail＠shop.co.th"]];
+        const KEEP = ["สมใจ ดีมาก", "ทำบุญที่วัด ๙ วัน", "ซื้อบิล R-2026-000123 · ฿1,234,567.00", "INV-0123456789", "20261224001", "9 ธ.ค. 2569 10:30", "2026-12-24 10:30", "Somchai", "แต้ม 1,200 → 3,400"];
+        const digits = (t: string) => strip(t).replace(/\D/g, "");
+        const okCover = (src: string, isMail: boolean) => { const o = coverContact(src, HID) as string; return isMail ? !/somchai99|oldmail|old\.mail/i.test(o.normalize("NFKC")) : digits(o).length <= 4; };
+        const missed = [...COVER.map(([n, t], i) => [n, t, i >= 16] as const), ...OLD.map(([n, t], i) => [n, t, i >= 6] as const)].filter(([, t, mail]) => !okCover(t, mail)).map(([n, t]) => `${n}→${coverContact(t, HID)}`);
+        const harmed = KEEP.filter((t) => coverContact(t, HID) !== t).map((t) => `${t}→${coverContact(t, HID)}`);
+        chk("13.25", `ตัวปิดเบอร์/อีเมล: ${COVER.length + OLD.length} รูปแบบถูกปิด · ข้อความธรรมดา ${KEEP.length} แบบไม่ถูกแตะ`, missed.length === 0 && harmed.length === 0, "ปิดครบ", `หลุด: ${missed.join(" ; ")} || เสีย: ${harmed.join(" ; ")}`);
+        const [q1, q2, q3] = [P3.slice(0, 3), P3.slice(3, 6), P3.slice(6)];
+        const loc = MAILA.split("@")[0]!;
+        await recordOnce({ tenantId: T }, { customerId: anon, module: "chat", type: "CHAT_LINKED", refId: "c9", summary: [th(P3), wide(P3), `${q1} ---- ${q2} ---- ${q3}`, `Tel${P3}`, `A-${P3}`, P3.slice(1), `${loc}＠qc.invalid`, `${loc}(at)qc.invalid`, `${loc} @qc.invalid`, `ไอดี ${loc}`].join(" ¦ "), data: { channel: "LINE" } });
+        const pg = await app("GET", "member", `/members/${anon}`, at(tStaff, "member"));
+        const c9 = JSON.stringify((pg.body?.data?.history ?? []).find((h: Any) => String(h.summary).includes("¦")) ?? null);
+        chk("13.25b", "รูปแบบเดียวกันในประวัติผ่านประตูจริง (เลขไทย · เต็มความกว้าง · คั่นยาว · Tel · A- · ไม่มี 0 · ＠ · (at) · วรรค @ · ส่วนหน้า) → ไม่เจอ", pg.status === 200 && c9 !== "null" && rawIn(pg.text).length === 0, "ไม่เจอ", `${rawIn(pg.text)} ${c9}`);
+
+        // 4 LOOKUP ไปสมาชิกอื่น + 6 คอลัมน์ในรายชื่อ
+        const gen = (await P.memberSection.findFirst({ where: { systemId: SYS.member, key: "general" } })).id as string;
+        for (const f of [{ key: "buddy", label: "คู่ดำน้ำ", type: "LOOKUP", options: { target: "CUSTOMER" }, showInList: true }, { key: "memo", label: "โน้ต", type: "TEXT", showInList: true }]) must(await api("POST", "member", "/fields", { bearer: KEY.member.raw, body: { sectionId: gen, ...f } }), f.key);
+        must(await api("PATCH", "member", `/members/${memA}`, { bearer: KEY.member.raw, body: { fields: { buddy: anon } } }), "buddy near");
+        must(await api("PATCH", "member", `/members/${anonMail}`, { bearer: KEY.member.raw, body: { fields: { buddy: memFar } } }), "buddy far");
+        must(await api("PATCH", "member", `/members/${anon}`, { bearer: KEY.member.raw, body: { fields: { memo: `โทรกลับ ${q1}-${q2}-${q3}` } } }), "memo");
+        const fieldOf = (r: Res, key: string) => (r.body?.data?.sections ?? []).flatMap((x: Any) => x.fields).find((f: Any) => f.key === key);
+        const [bn, bf, bo] = [await app("GET", "member", `/members/${memA}`, at(tStaff, "member")), await app("GET", "member", `/members/${anonMail}`, at(tStaff, "member")), await app("GET", "member", `/members/${anonMail}`, at(tOwner, "member"))];
+        chk("13.26", "LOOKUP ไปสมาชิกอื่น: ปลายทางที่เห็น = ชื่อผ่านตัวปิดของปลายทาง · ปลายทางที่มองไม่เห็น = ไม่มีชื่อ ไม่มี id · เจ้าของเห็น", fieldOf(bn, "buddy")?.display === nm.memberCode && fieldOf(bn, "buddy")?.value === anon && rawIn(bn.text).length === 0 && fieldOf(bf, "buddy")?.value === null && !bf.text.includes(memFar) && !bf.text.includes(`ไกล${rand}`) && fieldOf(bo, "buddy")?.value === memFar && bo.text.includes(`ไกล${rand}`), "ปิด", [bn, bf, bo].map((r) => JSON.stringify(fieldOf(r, "buddy"))).join(" | "));
+        const [ls, lo] = [await list(tStaff, "take=100"), await list(tOwner, "take=100")];
+        const li = (r: Res, id: string) => (r.body?.data?.items ?? []).find((x: Any) => x.id === id);
+        chk("13.28", "members.list: คอลัมน์กำหนดเองที่มีเบอร์ของสมาชิก/LOOKUP ไม่ปล่อยค่าดิบ · เจ้าของเห็น", ls.status === 200 && rawIn(ls.text).length === 0 && /โทรกลับ/.test(li(ls, anon)?.listFields?.memo ?? "") && !ls.text.includes(memFar) && li(ls, memA)?.listFields?.buddy === nm.memberCode && li(lo, anon)?.listFields?.memo === `โทรกลับ ${q1}-${q2}-${q3}`, "ปิด", `${JSON.stringify(li(ls, anon)?.listFields)} ${JSON.stringify(li(ls, memA)?.listFields)} far=${ls.text.includes(memFar)} raw=${rawIn(ls.text)} owner=${JSON.stringify(li(lo, anon)?.listFields)}`);
+        const { namesAsAllowed } = (await import("@/lib/modules/member/api/app-profile" as string)) as Any;
+        const lrow = { id: "m1", memberCode: "M-1", name: "สมใจ", phoneMasked: "x", tier: { key: "gold", name: "ทอง", color: "#aa0" }, spent12mSatang: 1, visits12m: 1, lastActivityAt: null, points: 1, tags: ["vip"], homeUnit: { id: "b1", name: "กะตะ" }, listFields: { memo: "ก" }, upgradeHint: { nextTierName: "ทอง", shortfallSatang: 1 } };
+        const NAMES_L = ["items", ...["homeUnit", "homeUnit.id", "homeUnit.name", "id", "lastActivityAt", "listFields", "listFields.memo", "memberCode", "name", "phoneMasked", "points", "spent12mSatang", "tags", "tier", "tier.color", "tier.key", "tier.name", "upgradeHint", "upgradeHint.nextTierName", "upgradeHint.shortfallSatang", "visits12m"].map((k) => `items[].${k}`), "page", "take", "total"].sort();
+        const lOut = await namesAsAllowed(poison({ items: [lrow], total: 1, page: 1, take: 50 }), staffCtx);
+        // listFields เป็นช่องที่ร้านตั้งชื่อเอง: ค่าข้อความผ่านได้ (ชื่อช่องมาจากฟิลด์ของร้าน) — ค่าที่ไม่ใช่ข้อความไม่ออก
+        delete lOut.items[0].listFields.zzAlien;
+        const lGot = [...new Set(paths(lOut))].sort();
+        chk("13.29", "ตัวกรอง list/search/brief: ช่องแปลกปลอมไม่ออก · ชื่อช่องตรงรายชื่อที่ตรึงไว้", isDeepStrictEqual(lGot, NAMES_L) && !JSON.stringify(lOut).includes(ALIEN), "ตรง", `เกิน=${lGot.filter((k) => !NAMES_L.includes(k))} ขาด=${NAMES_L.filter((k) => !lGot.includes(k))}`);
+
+        // 6 เรียงตามชื่อ
+        const vName = (await P.memberSavedView.create({ data: { tenantId: T, systemId: SYS.member, name: `เรียงชื่อ ${rand}`, scope: "TEAM", ownerUserId: uOwner, filters: {}, columns: [], sort: "name" } })).id as string;
+        const srt = [await list(tStaff, "sort=name"), await list(tStaff, `viewId=${vName}`), await list(tStaff, `viewId=${vName}&sort=-createdAt`), await list(tOwner, "sort=name")];
+        await sens(false);
+        const srt2 = await list(tStaff, "sort=name");
+        await sens(true);
+        chk("13.30", "เรียงตามชื่อ: คนที่ดูเบอร์/อีเมลไม่ได้ → 403 (ตรงและผ่านมุมมอง) · เรียงแบบอื่นได้ · เจ้าของ/ร้านที่ไม่ตั้งอ่อนไหวได้", denied(srt[0]!, 403, "scope_missing") && denied(srt[1]!, 403, "scope_missing") && srt[2]!.status === 200 && srt[3]!.status === 200 && srt2.status === 200, "403/403/200/200/200", [...srt, srt2].map((r) => r.status).join("/"));
+
+        // 7 ผู้จัดการจำกัดสาขา × นโยบาย "เฉพาะสาขาเดียวกัน"
+        const pf = (await P.memberField.findFirst({ where: { systemId: SYS.member, key: "phone" } })).id as string;
+        await P.memberSensitivePolicy.create({ data: { tenantId: T, systemId: SYS.member, targetType: "FIELD", targetId: pf, roles: ["OWNER", "MANAGER"], hrPositions: [], hrDepartments: [], sameUnitOnly: true, logAccess: false } });
+        const P6 = `0622${PHONE.slice(4)}`;
+        const visitor = must(await api("POST", "member", "/members", { bearer: KEY.member.raw, body: { phone: P6, source: "WALK_IN", homeUnitId: UB } }), "visitor").customerId as string;
+        await P.memberActivity.create({ data: { tenantId: T, customerId: visitor, module: "pos", type: "PURCHASE", summary: "ซื้อ", unitId: UA } });
+        const MG: [string, string][] = [["get", `/members/${visitor}`], ["list", "/members?take=100"], ["brief", `/members/brief?ids=${visitor},${anon}`]];
+        const [ma, mw] = [await Promise.all(MG.map(([, p]) => app("GET", "member", p, at(tMgrA, "member")))), await app("GET", "member", `/members/brief?ids=${visitor},${anon}`, at(tMgr, "member"))];
+        const nameIn = (r: Res, id: string) => (r.body?.data?.items ?? [r.body?.data?.profile]).find((x: Any) => x?.id === id)?.name;
+        await P.memberSensitivePolicy.deleteMany({ where: { tenantId: T, targetId: pf } });
+        chk("13.31", "ผู้จัดการจำกัดสาขา + เบอร์ดูได้เฉพาะสาขาเดียวกัน: ลูกค้าสาขาอื่นที่มาใช้บริการ = ชื่อถูกปิด · ลูกค้าสาขาตน = เห็น · ผู้จัดการทั้งร้านเห็น", ma.every((r) => r.status === 200 && !r.text.includes(P6) && !!nameIn(r, visitor)) && nameIn(ma[1]!, anon) === P3 && nameIn(ma[2]!, anon) === P3 && nameIn(mw, visitor) === P6, "ปิด/เห็น", `${ma.map((r) => `${r.status} ${nameIn(r, visitor)}/${nameIn(r, anon)}`).join(" | ")} ทั้งร้าน=${nameIn(mw, visitor)}`);
+        chk("13.32", "คำตอบของคำสั่งเขียนไม่มี partyId", [wr[0]!, wr[2]!, nu, tagO].every((r) => !r.text.includes("partyId")), "ไม่มี", "มี");
+        await setStaff(perms("member.customer.read"));
+        await cool();
+      }
       await sens(false);
 
       // vouchers.forMember
@@ -1147,7 +1275,7 @@ try {
     chk("19.3", "id อยู่ทั้งเปิดและปิด → ประตู 404 (ปิดชนะ) + ตัวตรวจแดง (ตัวเทียบเปิดอย่างเดียว 200)", denied(viaGate, 404, "not_found") && ctl.status === 200 && appAccessProblems([O("x")], clash).some((p) => p.includes("มีหลายแถว")), "404", `${sum(viaGate)} ${ctl.status}`);
     const dup = appAccessProblems([O("x"), O("x")], T1({ x: row() }));
     const wf = appAccessProblems([O("x")], T1({ x: row({ filter: (d: unknown) => d }) }));
-    chk("19.4", "op id ซ้ำในทะเบียน = แดง · filter บน op เขียน = แดง", dup.length === 1 && dup[0]!.includes("ซ้ำในทะเบียน") && wf.length === 1 && wf[0]!.includes("filter"), "แดง", { dup, wf });
+    chk("19.4", "op id ซ้ำในทะเบียน = แดง · filter บน op เขียน = รับ (ทำงานก่อนเก็บแถวกันซ้ำ — 13.24)", dup.length === 1 && dup[0]!.includes("ซ้ำในทะเบียน") && wf.length === 0, "แดง/เขียว", { dup, wf });
     const wide = z.object({ q: z.string().optional() }).catchall(z.string());
     const W = (input: string) => ({ ops: [O("x", wide)], access: T1({ x: row({ input }) }) }) as Any;
     const [star, pre] = [appAccessProblems(W("* q").ops, W("* q").access), appAccessProblems(W("f.* q").ops, W("f.* q").access)];
