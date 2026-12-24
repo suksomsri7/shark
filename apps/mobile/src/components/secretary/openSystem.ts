@@ -13,7 +13,7 @@ import { useAuth } from "@/src/lib/auth-context";
 import { nativeRoute, webRoute, webSystemHref } from "@/src/lib/native-systems";
 import { useT } from "@/src/i18n";
 import { useBusinessSwitcher } from "./BusinessSwitcherSheet";
-import { NATIVE_CODES, navKey, navRowOf } from "./navSystems";
+import { NATIVE_CODES, loadNavSystems, navKey, navRowOf } from "./navSystems";
 
 export function useOpenSystem(): (href: string, code?: string) => void {
   const router = useRouter();
@@ -31,6 +31,7 @@ export function useOpenSystem(): (href: string, code?: string) => void {
         router.navigate("/customers");
         return;
       }
+      void loadNavSystems(key); // รายการเก่าเกิน 5 นาที = โหลดใหม่เบื้องหลัง · เพิ่งสลับร้าน = ตัดค่า native เก่าก่อนอ่านแถวข้างล่าง
       router.navigate(nativeRoute(navRowOf(key, href)) ?? webRoute(href, String(Date.now())));
     },
     [router, switcher, key],

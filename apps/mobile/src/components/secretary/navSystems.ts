@@ -2,7 +2,7 @@
 //   แถบบนทุกจอ (SecTopBar · แถบเลื่อนไอคอนระบบ) และแผ่นดึงลง (BusinessSwitcherSheet · ตาราง "ระบบของร้าน") อ่านชุดเดียวกันจากที่นี่
 //   ⇒ ลากจัดลำดับในแผ่น = `setLiveOrder` ทุกครั้งที่ตำแหน่งวางเปลี่ยน → แถบบนเรียงตามทันที (ไม่ต้องรอ "เสร็จ") · "เสร็จ" = `saveNavOrder` (PUT systems/order)
 //   ที่มา: GET secretary/systems (items เรียงตามลำดับของผู้ใช้แล้ว + `order` รวมช่อง "home") · เซิร์ฟเวอร์รุ่นเก่าไม่มี `order` = หน้าหลักขึ้นก่อน
-//   แคชต่อ "ผู้ใช้ + กิจการ" (วาดทันทีตอนเปลี่ยนจอ · คนละคนบนเครื่องเดียว = คนละลำดับ) · โหลดใหม่: ครั้งแรกของกิจการ + ทุกครั้งที่เปิดแผ่น (badge สด) · พลาด = คงของเดิม (แถบยังมีทีม/ปฏิทิน/?)
+//   แคชต่อ "ผู้ใช้ + กิจการ" (วาดทันทีตอนเปลี่ยนจอ · คนละคนบนเครื่องเดียว = คนละลำดับ) · โหลดใหม่: ครั้งแรก/ทุกครั้งที่เข้ากิจการ + รายการเก่าเกิน 5 นาที (ดู B4/F3 ข้างล่าง) + เปิด/ปิดระบบในแผ่น · พลาด = คงของเดิม (แถบยังมีทีม/ปฏิทิน/?)
 //   ไอคอน Feather ตามรหัสระบบ (SYS_ICON) · สีจากธีม c.navSys[รหัส] (light/dark · ห้าม hex ในไฟล์นี้)
 // 17 พ.ย. (เจ้าของสั่งจากเครื่องจริง: ทีม/ปฏิทิน จัดลำดับได้ · เว้นที่เหนือแถวแรก): ปุ่มโซน "ทีม" (/secretary/staff) "ปฏิทิน" (/secretary/calendar)
 //   เป็นช่องในตัว (built-in) แบบเดียวกับ "home" — อยู่ในลำดับเดียวกัน · อยู่ในตารางของแผ่น · ลากจัดได้ · badge = badges.team / badges.calendar (store โซน)
@@ -10,9 +10,11 @@
 //   แตะ = จอ native ของโซน (useOpenSystem รู้จักรหัส TEAM/CALENDAR) · สีธีม c.navSys.TEAM / CALENDAR
 //   ช่อง "home" (คีย์/href /app เดิม) ชื่อใหม่ "Dashboard" (th/en · sec.sheet.home) ไอคอน grid · ระบบรหัสที่ไม่รู้จัก = package แทน grid
 // B4/F3 (โครงการ native): แถวอาจมี native: true (สวิตช์ต่อระบบต่อร้านของแพลตฟอร์ม) ⇒ ค่าเก่าต้องไม่ค้าง: โหลดใหม่เมื่อเข้าร้าน (สลับร้าน) และเมื่อรายการเก่าเกิน 5 นาที
-//   ตอนเปลี่ยนจอ/กลับเข้าแอป · ระหว่างรอหลังสลับร้าน = WebView (กติกา navLoadPlan ใน src/lib/native-systems.ts)
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+//   โดยตรวจอายุ 3 จังหวะ: จอที่มีแถบบนได้ focus (รวมจอที่ mount ค้างใน Drawer) · แตะไอคอนระบบ (useOpenSystem — การแตะครั้งนั้นใช้ค่าที่มี ครั้งถัดไปได้ค่าใหม่) · กลับเข้าแอป
+//   ระหว่างรอหลังสลับร้าน = WebView (กติกา navLoadPlan ใน src/lib/native-systems.ts)
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
+import { useFocusEffect } from "expo-router";
 import type { IconName } from "@/src/components/airy";
 import { secGet, secPut, type NavSystemRow } from "@/src/api/secretary";
 import { useAuth } from "@/src/lib/auth-context";
@@ -167,9 +169,12 @@ export function useNavTiles(zoneBadges?: Partial<ZoneCounts>): { tiles: NavTile[
   const { user, activeTenantId } = useAuth();
   const key = navKey(user?.id, activeTenantId);
   const s = useSyncExternalStore(subscribe, () => state, () => state);
-  useEffect(() => {
-    void loadNavSystems(key);
-  }, [key]);
+  // จอใน Drawer/Stack mount ค้าง ⇒ ผูกกับ focus ไม่ใช่ mount (รายการยังใหม่ = ไม่ยิง)
+  useFocusEffect(
+    useCallback(() => {
+      void loadNavSystems(key);
+    }, [key]),
+  );
   const entry = key ? s.cache[key] : undefined;
   const failed = !!(key && s.failed[key]);
   return useMemo(() => {
