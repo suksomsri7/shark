@@ -1,12 +1,13 @@
 // แผ่นล่างของจอบอร์ด (KbSheet · วางนอก AiryScreen): ย้ายการ์ดด้วยการแตะ · เพิ่มการ์ด — และแถบข้อความ/ย้อนกลับ
 import { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Icon } from "@/src/components/airy";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
 import { kbErrorText, newKey } from "./api";
 import type { KbColumn } from "./model";
+import { addAttempt, statusOf } from "./net";
 import { useKbT } from "./strings";
 import { CtaButton, KbSheet, useSheetPad } from "./ui";
 import type { Bar } from "./useBoard";
@@ -47,32 +48,61 @@ export function MoveSheet({ open, title, columnId, columns, onPick, onClose }: {
   );
 }
 
-/** ช่องเดียว: ชื่อการ์ด (op cards.create) — ข้อผิดพลาดแสดงในแผ่น ข้อความที่พิมพ์ไม่หาย */
-export function AddCardSheet({ open, columnName, onSubmit, onClose }: { open: boolean; columnName: string; onSubmit: (title: string, key: string) => Promise<void>; onClose: () => void }) {
+/** ช่องเดียว: ชื่อการ์ด (op cards.create) — ข้อผิดพลาดแสดงในแผ่น ข้อความที่พิมพ์ไม่หาย
+ *  โทรศัพท์: ลงคอลัมน์ที่เปิดอยู่ · แท็บเล็ตเห็นทุกคอลัมน์พร้อมกัน จึงมีแถวเลือกคอลัมน์ (`columns`) */
+export function AddCardSheet({
+  open,
+  column,
+  columns,
+  onColumn,
+  onSubmit,
+  onLateError,
+  onClose,
+}: {
+  open: boolean;
+  column: KbColumn | null;
+  columns?: KbColumn[];
+  onColumn: (columnId: string) => void;
+  onSubmit: (columnId: string, title: string, key: string) => Promise<void>;
+  /** ปิดแผ่นไปก่อนแล้วคำขอล้ม — ในแผ่นไม่มีใครเห็นแล้ว */
+  onLateError: (e: unknown) => void;
+  onClose: () => void;
+}) {
   const { c } = useTheme();
   const t = useKbT();
   const pad = useSheetPad();
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // รหัสกันกดซ้ำผูกกับข้อความ: กดลองใหม่ด้วยข้อความเดิม (เน็ตหลุดหลังเซิร์ฟเวอร์สร้างไปแล้ว) ไม่ได้การ์ดซ้ำ
-  const sent = useRef<{ text: string; key: string } | null>(null);
+  const [attempt] = useState(() => addAttempt(newKey));
+  /** ครั้งที่เปิดแผ่นอยู่ตอนนี้ (0 = ปิด) — คำตอบของครั้งก่อนห้ามปิดแผ่น/ล้างข้อความของครั้งนี้ */
+  const visit = useRef(0);
+  const visits = useRef(0);
+  const typed = useRef("");
+  typed.current = title.trim();
   useEffect(() => {
-    if (open) setError(null);
+    if (!open) return;
+    visit.current = ++visits.current;
+    setError(null);
+    return () => {
+      visit.current = 0;
+    };
   }, [open]);
   const text = title.trim();
   const submit = async () => {
-    if (!text || busy) return;
-    if (sent.current?.text !== text) sent.current = { text, key: newKey() };
+    if (!text || busy || !column) return;
+    const mine = visit.current;
     setBusy(true);
     setError(null);
     try {
-      await onSubmit(text, sent.current.key);
-      sent.current = null;
-      setTitle("");
-      onClose();
+      await onSubmit(column.id, text, attempt.keyFor(column.id, text));
+      attempt.settled();
+      if (typed.current === text) setTitle("");
+      if (visit.current === mine) onClose();
     } catch (e) {
-      setError(kbErrorText(e));
+      attempt.settled(e);
+      if (visit.current === mine) setError(kbErrorText(e));
+      else if (statusOf(e) !== 403) onLateError(e); // 403 = แถบบอกเรื่องสิทธิ์ไปแล้ว
     } finally {
       setBusy(false);
     }
@@ -81,8 +111,23 @@ export function AddCardSheet({ open, columnName, onSubmit, onClose }: { open: bo
     <KbSheet visible={open} onClose={onClose} testID="kanban.add.sheet">
       <KeyboardFrame inSheet bottomInset={pad - 14}>
         <Text style={[styles.h2, { color: c.text }]} numberOfLines={2}>
-          {t("addTo", { col: columnName })}
+          {columns ? t("addCard") : t("addTo", { col: column?.name ?? "" })}
         </Text>
+        {columns ? (
+          <ScrollView horizontal accessibilityLabel={t("pickColumn")} keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} style={styles.picks} contentContainerStyle={styles.picksIn}>
+            {columns.map((x, i) => {
+              const on = x.id === column?.id;
+              return (
+                // ไม่เรียก op — เลือกคอลัมน์ปลายทางอย่างเดียว
+                <Pressable key={x.id} testID={`kanban.add.column.${i}`} onPress={() => onColumn(x.id)} accessibilityRole="button" accessibilityState={{ selected: on }} style={styles.pickHit}>
+                  <View style={[styles.pick, { backgroundColor: on ? c.accent : c.chip.bg }]}>
+                    <Text style={[styles.pickT, { color: on ? c.onAccent : c.chip.fg }]}>{x.name}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
         <TextInput
           testID="kanban.add.title"
           value={title}
@@ -108,9 +153,15 @@ export function AddCardSheet({ open, columnName, onSubmit, onClose }: { open: bo
 }
 
 /** แถบเหนือปุ่มหลัก (แบบ Empty.png): ผลการย้าย + ย้อนกลับ · ข้อผิดพลาดใช้แถบเดียวกันมีไอคอนเตือน */
-export function UndoBar({ bar, onUndo, onClose, wide, bottom }: { bar: Bar | null; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
+export function UndoBar({ bar, canUndo, onUndo, onClose, wide, bottom }: { bar: Bar | null; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
   const { c } = useTheme();
   const t = useKbT();
+  // accessibilityLiveRegion เป็นของ Android · iOS ต้องสั่งอ่านเอง
+  const say = bar?.text;
+  const sayId = bar?.id;
+  useEffect(() => {
+    if (say && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(say);
+  }, [say, sayId]);
   if (!bar) return null;
   return (
     <View testID={bar.bad ? "kanban.board.error" : "kanban.board.toast"} accessibilityLiveRegion="polite" style={[styles.bar, wide ? styles.barWide : styles.barPhone, { bottom, backgroundColor: c.accent }, shadow(c.accentShadow)]}>
@@ -118,7 +169,7 @@ export function UndoBar({ bar, onUndo, onClose, wide, bottom }: { bar: Bar | nul
       <Text style={[styles.barT, { color: c.onAccent }]} numberOfLines={3}>
         {bar.text}
       </Text>
-      {bar.undo ? (
+      {bar.undo && canUndo ? (
         // op: cards.move (กลับที่เดิม)
         <Pressable testID="kanban.board.undo" onPress={onUndo} accessibilityRole="button" style={styles.barBtn}>
           <Text style={[styles.barB, { color: c.onAccent }]}>{t("undo")}</Text>
@@ -142,6 +193,11 @@ const styles = StyleSheet.create({
   here: { fontSize: 14 },
   note: { fontSize: 14, lineHeight: 20, textAlign: "center", paddingTop: 10 },
   field: { borderWidth: 1.5, borderRadius: 16, minHeight: 54, paddingHorizontal: 16, paddingVertical: 14, fontSize: 17, marginTop: 4, marginBottom: 14 },
+  picks: { flexGrow: 0, marginHorizontal: -20 },
+  picksIn: { paddingHorizontal: 20, gap: 8, paddingBottom: 8 },
+  pickHit: { paddingVertical: 3 },
+  pick: { borderRadius: 14, paddingVertical: 9, paddingHorizontal: 14 },
+  pickT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
   err: { fontSize: 16, lineHeight: 22, paddingBottom: 12 },
   bar: { position: "absolute", minHeight: 52, borderRadius: 18, paddingLeft: 18, paddingRight: 8, flexDirection: "row", alignItems: "center", gap: 8 },
   barPhone: { left: 20, right: 20 },

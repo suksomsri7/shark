@@ -1,21 +1,42 @@
-// สถานะของบอร์ดหนึ่งใบ: โหลด · ย้ายแบบขึ้นจอก่อน (optimistic) · ถอยเมื่อเซิร์ฟเวอร์ปฏิเสธ · ย้อนกลับ · เพิ่มการ์ด
-//   `epoch` เพิ่มทุกครั้งที่ข้อมูลเปลี่ยน ⇒ การ์ดรู้ว่าระยะเลื่อนหลบของการลากรอบก่อนใช้ไม่ได้แล้ว (ดู drag.ts)
-//   🔴 ระหว่างนิ้วยกการ์ดอยู่ (`busy`) ห้ามเปลี่ยนข้อมูล — ทุกการเปลี่ยนรอใน `later` จนวางเสร็จ
-//   คำสั่งย้ายส่งทีละตัวตามลำดับ (`queue`) เพราะตัวถัดไปอ้างเพื่อนบ้านที่ตัวก่อนหน้าเพิ่งย้าย
+// ต่อ BoardStore เข้ากับ React: เรียก API · ข้อความบนแถบ · ของประกอบการ์ด (สีป้าย ชื่อคน)
+//   ตรรกะ โหลด/ย้าย/ถอย/ย้อนกลับ/เพิ่มการ์ด/ปิดสิทธิ์ อยู่ใน boardStore.ts ทั้งหมด
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/src/api/client";
-import { kanbanApi, kanbanSystems, kbErrorText, kbLoadFail, newKey, type KbLoadFail } from "./api";
-import { applyMove, indexOfOrigin, locate, reuseCards, type BoardRole, type KbColumn, type Origin } from "./model";
-import { useKbT } from "./strings";
+import { kanbanApi, kanbanSystems, kbErrorText, kbLoadFail, newKey, type KbLoadFail, type Scope } from "./api";
+import { BoardStore, type BoardData, type BoardFetch, type Notice, type Undo } from "./boardStore";
+import { statusOf } from "./net";
+import { useKbT, type KbT } from "./strings";
 
-export type Bar = { id: number; text: string; bad?: boolean; undo?: { cardId: string; origin: Origin } };
-export type BoardData = { name: string; role: BoardRole; columns: KbColumn[]; epoch: number; now: number };
+export type { BoardData } from "./boardStore";
+export type Bar = { id: number; text: string; bad?: boolean; undo?: Undo };
 
 const BAR_MS = 5000;
 /** ชื่อคนที่เคยโหลดแล้ว (อยู่ในหน่วยความจำ) — boards.table หนักกว่า boards.get จึงเรียกเฉพาะเมื่อเจอคนที่ยังไม่รู้จัก */
 const nameCache = new Map<string, string>();
+const sameMap = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => a[k] === b[k]);
 
-export function useBoard(boardId: string, sysParam: string | null) {
+function barOf(n: Notice, t: KbT): Omit<Bar, "id"> {
+  switch (n.kind) {
+    case "moved":
+      return { text: t("moved", { col: n.col }), undo: n.undo };
+    case "reordered":
+      return { text: t("reordered"), undo: n.undo };
+    case "placedEnd":
+      return { text: t("placedEnd", { col: n.col }), undo: n.undo };
+    case "added":
+      return { text: t("added", { col: n.col }) };
+    case "undone":
+      return { text: t("undone") };
+    case "undoGone":
+      return { text: t("undoGone"), bad: true };
+    case "denied":
+      return { text: t(n.what === "move" ? "cannotMove" : "cannotCreate"), bad: true };
+    case "failed":
+      return { text: kbErrorText(n.error), bad: true };
+  }
+}
+
+export function useBoard(boardId: string, sysParam: string | null, tenantId: string) {
   const t = useKbT();
   const [data, setData] = useState<BoardData | null>(null);
   const [error, setError] = useState<KbLoadFail | null>(null);
@@ -25,186 +46,117 @@ export function useBoard(boardId: string, sysParam: string | null) {
   const [systemId, setSystemId] = useState<string | null>(sysParam);
   const [bar, setBar] = useState<Bar | null>(null);
 
-  const dataRef = useRef<BoardData | null>(null);
-  const sysRef = useRef<string | null>(sysParam);
-  const alive = useRef(true);
-  const busy = useRef(false);
-  const later = useRef<(() => void)[]>([]);
-  const pending = useRef(0);
-  const stale = useRef(false);
-  const seq = useRef(0);
-  const queue = useRef<Promise<void>>(Promise.resolve());
-
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-
-  const put = useCallback((next: BoardData) => {
-    dataRef.current = next;
-    setData(next);
-  }, []);
-  const putCols = useCallback(
-    (columns: KbColumn[]) => {
-      const d = dataRef.current;
-      if (d) put({ ...d, columns, epoch: d.epoch + 1 });
-    },
-    [put],
-  );
-  const whenIdle = useCallback((fn: () => void) => {
-    if (busy.current) later.current.push(fn);
-    else if (alive.current) fn();
-  }, []);
-
   // ── แถบข้อความล่างจอ (ย้อนกลับ/ข้อผิดพลาด) หายเองใน 5 วินาที ──
   const barId = useRef(0);
-  const show = useCallback((b: Omit<Bar, "id">) => setBar({ ...b, id: ++barId.current }), []);
+  const tRef = useRef(t);
+  tRef.current = t;
+  const show = useCallback((n: Notice) => setBar({ ...barOf(n, tRef.current), id: ++barId.current }), []);
   useEffect(() => {
     if (!bar) return;
     const h = setTimeout(() => setBar((b) => (b?.id === bar.id ? null : b)), BAR_MS);
     return () => clearTimeout(h);
   }, [bar]);
 
-  /** เปิดบอร์ดด้วยระบบที่รู้ · ไม่รู้ (ลิงก์ตรง) = ไล่ระบบบอร์ดงานของร้านจนเจอ (บอร์ดที่มองไม่เห็น = 404) */
-  const open = useCallback(async () => {
-    if (sysRef.current) return kanbanApi.board(sysRef.current, boardId);
-    let last: unknown = new ApiError(404, "not_found", t("notFound"));
-    for (const s of await kanbanSystems()) {
-      try {
-        const b = await kanbanApi.board(s.id, boardId);
-        sysRef.current = s.id;
-        setSystemId(s.id);
-        return b;
-      } catch (e) {
-        if (!(e instanceof ApiError) || e.status !== 404) throw e;
-        last = e;
-      }
-    }
-    throw last;
-  }, [boardId, t]);
-
-  const load = useCallback(async () => {
-    const my = ++seq.current;
-    try {
-      const b = await open();
-      if (!alive.current || my !== seq.current) return;
-      whenIdle(() => {
-        // มีคำสั่งย้ายค้างส่งอยู่ ⇒ ผลที่อ่านมาอาจเก่ากว่าจอ — ทิ้งแล้วโหลดใหม่เมื่อส่งครบ
-        if (pending.current > 0) {
-          stale.current = true;
-          return;
+  // ── ตัวเก็บสถานะหนึ่งตัวต่อหนึ่งจอ (จอผูก key กับ boardId · ร้านจับไว้ตอนเปิด) ──
+  const [store] = useState(() => {
+    let sys = sysParam;
+    const scope = (): Scope => ({ tenantId, systemId: sys! });
+    /** เปิดบอร์ดด้วยระบบที่รู้ · ไม่รู้ (ลิงก์ตรง) = ไล่ระบบบอร์ดงานของร้านจนเจอ (มองไม่เห็นบอร์ด 404 / เข้าระบบนั้นไม่ได้ 403 = ไประบบถัดไป) */
+    const open = async (): Promise<BoardFetch> => {
+      if (sys) return kanbanApi.board(scope(), boardId);
+      let last: unknown = new ApiError(404, "not_found", tRef.current("notFound"));
+      for (const s of await kanbanSystems(tenantId)) {
+        try {
+          const b = await kanbanApi.board({ tenantId, systemId: s.id }, boardId);
+          sys = s.id;
+          setSystemId(s.id);
+          return b;
+        } catch (e) {
+          if (statusOf(e) !== 404 && statusOf(e) !== 403) throw e;
+          last = e;
         }
-        if (my !== seq.current) return;
-        const d = dataRef.current;
-        setError(null);
-        put({ name: b.name, role: b.role, columns: reuseCards(d?.columns ?? [], b.columns), epoch: (d?.epoch ?? 0) + 1, now: Date.now() });
-      });
-      // ของประกอบการ์ด (สีป้าย · ชื่อคน) มาทีหลังได้ ไม่บล็อกจอ และพลาดได้ (จุดเทา/ไม่มีอักษรย่อ)
-      const sys = sysRef.current!;
-      if (b.columns.some((x) => x.cards.some((k) => k.labels.length > 0))) {
-        kanbanApi
-          .labels(sys, boardId)
-          .then((ls) => alive.current && setLabelColors(Object.fromEntries(ls.map((l) => [l.name, l.color]))))
-          .catch(() => {});
       }
-      if (b.columns.some((x) => x.cards.some((k) => k.assigneeUserId && !nameCache.has(k.assigneeUserId)))) {
+      throw last;
+    };
+    /** คนที่ถามชื่อแล้วแต่ไม่ได้ (นอก 500 การ์ดแรก) — ไม่ถามซ้ำทุกการโหลด */
+    const asked = new Set<string>();
+    // ของประกอบการ์ดมาทีหลังได้ ไม่บล็อกจอ และพลาดได้ (จุดเทา/ไม่มีอักษรย่อ) · ค่าเท่าเดิม/กำลังลาก = ไม่วาดใหม่
+    const extras = (b: BoardFetch) => {
+      const cards = b.columns.flatMap((x) => x.cards);
+      if (cards.some((k) => k.labels.length > 0)) {
         kanbanApi
-          .people(sys, boardId)
-          .then((ps) => {
-            for (const p of ps) nameCache.set(p.userId, p.name);
-            if (alive.current) setPeople(Object.fromEntries(nameCache));
+          .labels(scope(), boardId)
+          .then((ls) => {
+            const next = Object.fromEntries(ls.map((l) => [l.name, l.color]));
+            st.whenIdle(() => setLabelColors((p) => (sameMap(p, next) ? p : next)));
           })
           .catch(() => {});
       }
-    } catch (e) {
-      if (!alive.current || my !== seq.current) return;
-      if (dataRef.current) show({ text: kbErrorText(e), bad: true });
-      else setError(kbLoadFail(e));
-    }
-  }, [open, boardId, put, whenIdle, show]);
+      const unknown = cards.flatMap((k) => (k.assigneeUserId && !nameCache.has(k.assigneeUserId) && !asked.has(k.assigneeUserId) ? [k.assigneeUserId] : []));
+      if (unknown.length) {
+        kanbanApi
+          .people(scope(), boardId)
+          .then((ps) => {
+            for (const p of ps) nameCache.set(p.userId, p.name);
+            unknown.forEach((x) => asked.add(x));
+            const next = Object.fromEntries(nameCache);
+            st.whenIdle(() => setPeople((p) => (sameMap(p, next) ? p : next)));
+          })
+          .catch(() => {});
+      }
+    };
+    const st: BoardStore = new BoardStore({
+      api: {
+        board: async () => {
+          const b = await open();
+          extras(b);
+          return b;
+        },
+        move: (cardId, to, anchors, key) => kanbanApi.move(scope(), cardId, to, anchors, key),
+        create: (columnId, title, key) => kanbanApi.create(scope(), boardId, columnId, title, key),
+      },
+      newKey,
+      nowMs: () => Date.now(),
+      sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+      onData: setData,
+      onNotice: show,
+      onLoadError: (e) => setError(e === null ? null : kbLoadFail(e)),
+    });
+    return st;
+  });
+  useEffect(() => {
+    store.setAlive(true);
+    return () => store.setAlive(false);
+  }, [store]);
 
+  const load = useCallback((quiet = false) => store.load(quiet), [store]);
   const refresh = useCallback(async () => {
     setRefreshing(true);
-    await load();
-    if (alive.current) setRefreshing(false);
-  }, [load]);
-
-  /** นิ้วยกการ์ด = true · วางเสร็จ (จอนิ่งแล้ว) = false แล้วทำสิ่งที่รอไว้ */
-  const setBusy = useCallback((on: boolean) => {
-    busy.current = on;
-    if (on) return;
-    const fns = later.current;
-    later.current = [];
-    if (alive.current) fns.forEach((fn) => fn());
-  }, []);
-
-  /** op cards.move — ขึ้นจอทันที แล้วส่งตามคิว · `isUndo` = ย้ายกลับ (ไม่มีปุ่มย้อนซ้อน) */
-  const move = useCallback(
-    (cardId: string, toColumnId: string, index: number, isUndo = false) => {
-      const d = dataRef.current;
-      const sys = sysRef.current;
-      const from = d ? locate(d.columns, cardId) : null;
-      const res = d ? applyMove(d.columns, cardId, toColumnId, index, new Date().toISOString()) : null;
-      if (!d || !sys || !from || !res) return;
-      const origin: Origin = { columnId: from.columnId, index: from.index, nextId: from.nextId, prevId: from.prevId };
-      putCols(res.cols);
-      const colName = d.columns.find((x) => x.id === toColumnId)?.name ?? "";
-      show(isUndo ? { text: t("undone") } : { text: from.columnId === toColumnId ? t("reordered") : t("moved", { col: colName }), undo: { cardId, origin } });
-      const key = newKey();
-      pending.current++;
-      queue.current = queue.current.then(async () => {
-        try {
-          await kanbanApi.move(sys, cardId, toColumnId, res.anchors, key);
-        } catch (e) {
-          stale.current = true; // ถอยใบนี้ใบเดียว (การย้ายอื่นที่ทำต่อยังอยู่) แล้วโหลดของจริงมาทับ
-          whenIdle(() => {
-            const cur = dataRef.current;
-            const now = cur ? locate(cur.columns, cardId) : null;
-            if (cur && now?.columnId === toColumnId) {
-              const back = applyMove(cur.columns, cardId, origin.columnId, indexOfOrigin(cur.columns, cardId, origin), from.card.completedAt ?? new Date().toISOString());
-              if (back) putCols(back.cols);
-            }
-            show({ text: kbErrorText(e), bad: true });
-          });
-        } finally {
-          pending.current--;
-          if (pending.current === 0 && stale.current && alive.current) {
-            stale.current = false;
-            void load();
-          }
-        }
-      });
-    },
-    [putCols, show, t, whenIdle, load],
-  );
-
-  const undo = useCallback(() => {
-    const u = bar?.undo;
-    if (!u) return;
+    await store.load();
+    setRefreshing(false);
+  }, [store]);
+  const undo = () => {
+    if (!bar?.undo) return;
     setBar(null);
-    whenIdle(() => {
-      const d = dataRef.current;
-      if (d) move(u.cardId, u.origin.columnId, indexOfOrigin(d.columns, u.cardId, u.origin), true);
-    });
-  }, [bar, move, whenIdle]);
+    store.undo(bar.undo);
+  };
 
-  /** op cards.create — โยน error ให้แผ่นเพิ่มการ์ดแสดงในแผ่น · `key` เดิมเมื่อกดลองใหม่ด้วยข้อความเดิม */
-  const addCard = useCallback(
-    async (columnId: string, title: string, key: string) => {
-      const sys = sysRef.current;
-      if (!sys) return;
-      const card = await kanbanApi.create(sys, boardId, columnId, title, key);
-      whenIdle(() => {
-        const d = dataRef.current;
-        if (!d || locate(d.columns, card.id)) return;
-        putCols(d.columns.map((x) => (x.id === columnId ? { ...x, cards: [...x.cards, card] } : x)));
-        show({ text: t("added", { col: d.columns.find((x) => x.id === columnId)?.name ?? "" }) });
-      });
-    },
-    [boardId, putCols, show, t, whenIdle],
-  );
-
-  return { data, error, refreshing, labelColors, people, systemId, bar, closeBar: () => setBar(null), load, refresh, setBusy, move, undo, addCard };
+  return {
+    data,
+    error,
+    refreshing,
+    labelColors,
+    people,
+    systemId,
+    bar,
+    closeBar: () => setBar(null),
+    /** ข้อผิดพลาดที่ไม่มีที่แสดงแล้ว (ปิดแผ่นไปก่อนได้คำตอบ) */
+    fail: (e: unknown) => show({ kind: "failed", error: e }),
+    load,
+    refresh,
+    setBusy: useCallback((on: boolean) => store.setBusy(on), [store]),
+    move: useCallback((cardId: string, columnId: string, index: number) => store.move(cardId, columnId, index), [store]),
+    undo,
+    addCard: useCallback((columnId: string, title: string, key: string) => store.addCard(columnId, title, key), [store]),
+  };
 }

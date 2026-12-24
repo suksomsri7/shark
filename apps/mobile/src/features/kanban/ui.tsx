@@ -74,7 +74,7 @@ export function KbSheet({ visible, onClose, testID, children }: { visible: boole
   }, [visible, onClose]);
   if (!visible) return null;
   return (
-    <View testID={testID} style={[StyleSheet.absoluteFill, styles.sheetRoot]}>
+    <View testID={testID} accessibilityViewIsModal style={[StyleSheet.absoluteFill, styles.sheetRoot]}>
       <Pressable testID={`${testID}-dim`} onPress={onClose} accessibilityRole="button" accessibilityLabel={t("close")} style={[StyleSheet.absoluteFill, { backgroundColor: c.dim }]} />
       <View style={[styles.sheet, wide && styles.sheetWide, { backgroundColor: c.surface, paddingBottom: pad }]}>
         <View style={[styles.grab, { backgroundColor: c.sheet.grab }]} />

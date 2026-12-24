@@ -1,4 +1,4 @@
-// หัวจอของบอร์ดงาน (แบบ .top .tt): ไอคอนเปล่าไม่มีพื้น · ชื่อชิดซ้าย · ปุ่มที่ยังไม่เปิดใช้ใน K4 แตะไม่ได้
+// หัวจอของบอร์ดงาน (แบบ .top .tt): ไอคอนเปล่าไม่มีพื้น · ชื่อชิดซ้าย · `right` = ปุ่มขวา (ใส่เฉพาะที่กดได้จริง)
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

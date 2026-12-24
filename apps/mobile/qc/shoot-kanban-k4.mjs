@@ -69,6 +69,8 @@ const SYSTEMS = { items: [{ key: "s-kb1", kind: "system", code: "KANBAN", href: 
 const ME = { user: { id: "u1", email: "qc@example.com", name: "ธนา", phone: "0800000000" }, memberships: [{ tenantId: "t1", name: "SHARK DIVE", role: "OWNER", logoUrl: null, businessType: null, branding: null }] };
 
 // ───────── จอที่ถ่าย ─────────
+// mock: {move|create: "403" | "hang" | "end"} = ให้คำสั่งนั้นถูกปฏิเสธ / เงียบไม่ตอบ / วางไว้ท้ายคอลัมน์ · expect: ข้อความที่ต้องมีบนจอ · posts: จำนวน POST ที่ต้องยิง
+// steps: {type:[testID,text]} {drag:[testID,dx,dy]} = ลากจริงด้วยเมาส์ {drag:[...],resize:{w,h}} = เปลี่ยนขนาดจอระหว่างยก {gone:testID}
 // steps: {wait} {tap} {hold:[testID,ms]} {sleep} {end:testID = เลื่อนรายการลงสุดด้วยล้อเมาส์}
 const P = { w: 390, h: 844 }, T = { w: 1180, h: 820 };
 const B1 = "/kanban/b/b1?sys=kb1&col=1";
@@ -91,6 +93,24 @@ const SHOTS = [
   { name: "tab-board-th-light", route: "/kanban/b/b2?sys=kb1", tab: true, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }] },
   { name: "tab-board-th-dark", route: "/kanban/b/b2?sys=kb1", tab: true, dark: true, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }] },
   { name: "tab-drag-th-light", route: "/kanban/b/b2?sys=kb1&demoDrag=1&demoOver=2", tab: true, steps: [{ wait: "kanban.board.lifted" }, { sleep: 1500 }] },
+  // ── รอบแก้ตามผู้ตรวจ ──
+  { name: "tap-move-th-light", route: B1, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, { wait: "kanban.move.sheet" }, { sleep: 600 }] },
+  { name: "added-th-light", route: B1, posts: 1, expect: "เพิ่มการ์ดไว้ท้าย “รอทำ” แล้ว", steps: [{ wait: "kanban.board.card.r1" }, { tap: "kanban.board.add" }, { type: ["kanban.add.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.add.submit" }, { gone: "kanban.add.sheet" }, { sleep: 400 }, { end: "kanban.board.column.1" }] },
+  { name: "tab-add-th-light", route: "/kanban/b/b2?sys=kb1", tab: true, steps: [{ wait: "kanban.board.card.r1" }, { tap: "kanban.board.add" }, { wait: "kanban.add.column.0" }, { sleep: 600 }] },
+  { name: "tab-added-th-light", route: "/kanban/b/b2?sys=kb1", tab: true, posts: 1, expect: "เพิ่มการ์ดไว้ท้าย “กำลังทำ” แล้ว", steps: [{ wait: "kanban.board.card.r1" }, { tap: "kanban.board.add" }, { tap: "kanban.add.column.2" }, { type: ["kanban.add.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.add.submit" }, { gone: "kanban.add.sheet" }, { sleep: 400 }] },
+  { name: "denied-th-light", route: B1, mock: { move: "403" }, posts: 1, expect: "คุณยังไม่มีสิทธิ์ย้ายการ์ดในบอร์ดนี้", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, { tap: "kanban.move.column.2" }, { wait: "kanban.board.error" }, { sleep: 400 }, { tap: "kanban.board.card.r2" }, { gone: "kanban.move.sheet" }] },
+  { name: "denied-add-th-light", route: B1, mock: { create: "403" }, posts: 1, expect: "คุณยังไม่มีสิทธิ์เพิ่มการ์ดในบอร์ดนี้", steps: [{ wait: "kanban.board.card.r1" }, { tap: "kanban.board.add" }, { type: ["kanban.add.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.add.submit" }, { wait: "kanban.board.error" }, { gone: "kanban.board.add" }, { sleep: 300 }] },
+  { name: "timeout-move-th-light", route: B1, mock: { move: "hang" }, posts: 2, expect: "เชื่อมต่อไม่ได้", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, { tap: "kanban.move.column.2" }, { sleep: 28000 }, { wait: "kanban.board.error" }, { sleep: 400 }] },
+  { name: "timeout-add-th-light", route: B1, mock: { create: "hang" }, posts: 1, expect: "เชื่อมต่อไม่ได้", steps: [{ wait: "kanban.board.card.r1" }, { tap: "kanban.board.add" }, { type: ["kanban.add.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.add.submit" }, { wait: "kanban.add.error" }, { sleep: 400 }] },
+  { name: "placed-end-th-light", route: B1, mock: { move: "end" }, posts: 1, expect: "วางไว้ท้าย “รอทำ” ให้แล้ว", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { drag: ["kanban.board.card.r3", 0, -110] }, { wait: "kanban.board.toast" }, { sleep: 500 }] },
+  { name: "dragged-th-light", route: B1, posts: 1, expect: "จัดลำดับการ์ดแล้ว", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { drag: ["kanban.board.card.r1", 0, 220] }, { wait: "kanban.board.undo" }, { sleep: 500 }] },
+  // จับชิดขอบซ้ายแล้วลากลง 700 ms: ต้องยังอยู่คอลัมน์เดิม (เดิมพลิกไปคอลัมน์ก่อนหน้า)
+  { name: "dragged-edge-th-light", route: B1, posts: 1, expect: "จัดลำดับการ์ดแล้ว", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { drag: ["kanban.board.card.r1", 0, 220], atX: 30 }, { wait: "kanban.board.undo" }, { sleep: 500 }] },
+  { name: "tab-dragged-th-light", route: "/kanban/b/b2?sys=kb1", tab: true, posts: 1, expect: "ย้ายไป “กำลังทำ” แล้ว", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { drag: ["kanban.board.card.r1", 274, 60] }, { wait: "kanban.board.undo" }, { sleep: 500 }] },
+  // เริ่มที่คอลัมน์ท้ายบนจอกว้าง: คอลัมน์ซ้ายต้องไม่ว่าง
+  { name: "tab-col3-th-light", route: "/kanban/b/b2?sys=kb1&col=3", tab: true, steps: [{ wait: "kanban.board.card.i1" }, { sleep: 600 }] },
+  // จอแคบลงข้ามเกณฑ์แท็บเล็ตระหว่างยกการ์ด: ปุ่มเพิ่มต้องกลับมา และเพิ่มการ์ดได้จริง
+  { name: "resize-drag-th-light", route: "/kanban/b/b2?sys=kb1", tab: true, posts: 1, expect: "เพิ่มการ์ดไว้ท้าย", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { drag: ["kanban.board.card.r1", 60, 40], resize: { w: 600, h: 820 } }, { sleep: 800 }, { tap: "kanban.board.add" }, { type: ["kanban.add.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.add.submit" }, { gone: "kanban.add.sheet" }, { sleep: 400 }] },
 ];
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 
@@ -155,7 +175,7 @@ try {
     await page.emulateTimezone("Asia/Bangkok");
     await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }]);
     await page.setRequestInterception(true);
-    const unmocked = [], reqs = [], consoleErr = [];
+    const unmocked = [], posts = [], reqs = [], consoleErr = [];
     // ข้อมูลบอร์ดต่อเพจ (ย้ายแล้วจำไว้)
     const live = {};
     const boardOf = (id) => (live[id] ??= structuredClone(BOARDS[id]?.()));
@@ -180,6 +200,10 @@ try {
       }
       if (m === "GET" && /^\/boards\/[^/]+\/labels$/.test(r)) return j(200, { data: LABELS });
       if (m === "GET" && /^\/boards\/[^/]+\/table$/.test(r)) return j(200, { data: { rows: PEOPLE.map((p2) => ({ assignees: [p2] })) } });
+      const how = m === "POST" ? spec.mock?.[r.endsWith("/move") ? "move" : "create"] : undefined;
+      if (m === "POST") posts.push({ path: r, key: req.headers()["idempotency-key"], tenant: req.headers()["x-tenant-id"], body: req.postData() });
+      if (how === "hang") return; // เงียบ: ไม่ตอบเลย
+      if (how === "403") return j(403, { error: { code: "scope_missing", message_th: "ไม่มีสิทธิ์ทำรายการนี้", message_en: "Not allowed" } });
       if (m === "POST" && (x = /^\/cards\/([^/]+)\/move$/.exec(r))) {
         const body = JSON.parse(req.postData() ?? "{}");
         for (const b of Object.values(live)) {
@@ -188,16 +212,19 @@ try {
           const to = b.columns.find((cl) => cl.id === body.toColumnId);
           if (c && to) {
             let at = to.cards.length;
-            if (body.beforeCardId) at = Math.max(0, to.cards.findIndex((k) => k.id === body.beforeCardId));
+            if (how === "end") { /* เพื่อนบ้านหายไปแล้ว ⇒ ท้ายคอลัมน์ */ }
+            else if (body.beforeCardId) at = Math.max(0, to.cards.findIndex((k) => k.id === body.beforeCardId));
             else if (body.afterCardId) at = to.cards.findIndex((k) => k.id === body.afterCardId) + 1;
             to.cards.splice(at, 0, c);
           }
         }
-        return j(200, { data: { columnId: body.toColumnId, completedAt: null } });
+        return j(200, { data: { columnId: body.toColumnId, completedAt: null, placedAt: how === "end" || !(body.beforeCardId || body.afterCardId) ? "end" : "between" } });
       }
       if (m === "POST" && (x = /^\/boards\/([^/]+)\/cards$/.exec(r))) {
         const body = JSON.parse(req.postData() ?? "{}");
-        return j(200, { data: card("n1", body.columnId, body.title) });
+        const made = card("n1", body.columnId, body.title);
+        boardOf(x[1])?.columns.find((cl) => cl.id === body.columnId)?.cards.push(made);
+        return j(200, { data: made });
       }
       unmocked.push(`${m} ${p}`);
       return j(404, { error: { code: "not_found" } });
@@ -239,6 +266,20 @@ try {
           await page.mouse.up();
           await sleep(500);
         }
+        if (st.type) { await page.waitForSelector(`[data-testid="${st.type[0]}"]`, { timeout: 20000 }); await page.type(`[data-testid="${st.type[0]}"]`, st.type[1]); }
+        if (st.gone) await page.waitForSelector(`[data-testid="${st.gone}"]`, { hidden: true, timeout: 5000 });
+        if (st.drag) {
+          const b = await (await page.waitForSelector(`[data-testid="${st.drag[0]}"]`, { timeout: 20000 })).boundingBox();
+          const x0 = st.atX ?? b.x + b.width / 2, y0 = b.y + b.height / 2;
+          await page.mouse.move(x0, y0);
+          await page.mouse.down();
+          await sleep(500);
+          for (let i = 1; i <= 12; i++) { await page.mouse.move(x0 + (st.drag[1] * i) / 12, y0 + (st.drag[2] * i) / 12); await sleep(30); }
+          await sleep(700);
+          if (st.resize) { await page.setViewport({ width: st.resize.w, height: st.resize.h, deviceScaleFactor: 2 }); await sleep(600); }
+          await page.mouse.up();
+          await sleep(500);
+        }
         if (st.end) {
           const b = await (await page.waitForSelector(`[data-testid="${st.end}"]`, { timeout: 20000 })).boundingBox();
           await page.mouse.move(b.x + b.width / 2, b.y + b.height / 3);
@@ -253,8 +294,12 @@ try {
     const file = join(OUT, `${spec.name}.png`);
     await page.screenshot({ path: file });
     const texts = String(await page.evaluate(() => document.body.innerText).catch(() => "")).slice(0, 600).replace(/\n+/g, " | ");
+    const all = String(await page.evaluate(() => document.body.innerText).catch(() => ""));
+    if (spec.expect && !all.includes(spec.expect)) errors.push(`ไม่พบข้อความ "${spec.expect}"`);
+    if (spec.posts !== undefined && posts.length !== spec.posts) errors.push(`POST ${posts.length} ครั้ง ควรเป็น ${spec.posts}`);
+    if (new Set(posts.map((q) => q.key)).size > 1) errors.push("ส่งซ้ำด้วยคีย์ต่างกัน");
     await page.close();
-    results.push({ name: spec.name, errors, consoleErr: [...new Set(consoleErr)], unmocked: [...new Set(unmocked)], texts });
+    results.push({ name: spec.name, errors, consoleErr: [...new Set(consoleErr)], unmocked: [...new Set(unmocked)], posts, texts });
     console.log(`${errors.length ? "FAIL" : "ok  "} ${spec.name}${errors.length ? " · " + errors.join(" | ") : ""}${unmocked.length ? " · unmocked: " + [...new Set(unmocked)].join(",") : ""}`);
   }
 } finally {

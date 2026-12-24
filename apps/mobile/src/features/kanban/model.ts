@@ -55,6 +55,28 @@ export function applyMove(cols: readonly KbColumn[], cardId: string, toColumnId:
   };
 }
 
+export type MoveOp = { cardId: string; toColumnId: string; anchors: Anchors; at: string };
+
+/** ทำคำสั่งย้ายซ้ำบนข้อมูลอีกชุด ด้วยกติกาเดียวกับเซิร์ฟเวอร์ (resolveNeighbors ใน moves.ts): อ้างเพื่อนบ้าน · หาไม่เจอ = ท้ายคอลัมน์ */
+export function replayMove(cols: readonly KbColumn[], op: MoveOp): KbColumn[] {
+  const rest = (cols.find((x) => x.id === op.toColumnId)?.cards ?? []).filter((x) => x.id !== op.cardId);
+  const { beforeCardId, afterCardId } = op.anchors;
+  const i = rest.findIndex((x) => x.id === (beforeCardId ?? afterCardId));
+  const at = i < 0 ? rest.length : beforeCardId ? i : i + 1;
+  return applyMove(cols, op.cardId, op.toColumnId, at, op.at)?.cols ?? [...cols];
+}
+
+/** การ์ดชุดเดียวกัน ลำดับเดียวกัน สถานะเสร็จเดียวกัน — ไม่ต้องวาดใหม่ */
+export function samePlaces(a: readonly KbColumn[], b: readonly KbColumn[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((x, i) => {
+      const y = b[i]!;
+      return x.id === y.id && x.cards.length === y.cards.length && x.cards.every((k, j) => k.id === y.cards[j]!.id && k.completedAt === y.cards[j]!.completedAt);
+    })
+  );
+}
+
 /** ใช้การ์ดตัวเดิมต่อเมื่อเนื้อหาไม่เปลี่ยน ⇒ โหลดใหม่แล้วการ์ดที่ไม่เปลี่ยนไม่ต้องวาดซ้ำ */
 export function reuseCards(prev: readonly KbColumn[], next: readonly KbColumn[]): KbColumn[] {
   const old = new Map(prev.flatMap((x) => x.cards).map((x) => [x.id, x]));

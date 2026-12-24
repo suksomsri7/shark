@@ -13,13 +13,10 @@ import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { BoardColumn } from "./BoardColumn";
 import { CardView } from "./CardView";
-import { cardX, COL_PAD, COL_STRIDE, COL_W, CARD_GAP, HOLD_MS, hitCard, listH, listTop, MOVE_MS, PAGE_PAD, slotAt, TAB_HIT, TAP_SLOP, useDragUi, type DragUi } from "./drag";
+import { armEdges, cardX, COL_PAD, COL_STRIDE, COL_W, CARD_GAP, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, EDGE_X, EDGE_Y, HOLD_MS, hitCard, listH, listTop, MOVE_MS, PAGE_PAD, slotAt, TAB_HIT, TAP_SLOP, useDragUi, type DragUi } from "./drag";
 import type { KbCard } from "./model";
 import type { BoardData } from "./useBoard";
 
-/** นิ้วห่างขอบจอไม่เกินนี้ = จะเปลี่ยนคอลัมน์ (โทรศัพท์) / เลื่อนแนวนอน (แท็บเล็ต) */
-const EDGE_X = 44;
-const EDGE_Y = 72;
 /** ค้างชิดขอบนานเท่านี้ก่อนเปลี่ยนหน้า · เปลี่ยนแล้วพักก่อนเปลี่ยนต่อ */
 const DWELL_MS = 380;
 const DWELL_REST_MS = 520;
@@ -34,7 +31,8 @@ type Drag = { card: KbCard; h: number; src: number; idx: number; over: number };
 export type CanvasProps = {
   data: BoardData;
   wide: boolean;
-  canEdit: boolean;
+  /** ย้ายการ์ดได้ (ลาก · แตะ · คำสั่งของโปรแกรมอ่านจอ) */
+  canMove: boolean;
   bottomPad: number;
   labelColors: Record<string, string>;
   people: Record<string, string>;
@@ -43,8 +41,8 @@ export type CanvasProps = {
   initialPage: number;
   onPage: (i: number) => void;
   onDragging: (on: boolean) => void;
-  /** กดค้างแล้วปล่อยโดยไม่ลาก (และคำสั่งของโปรแกรมอ่านจอ) */
-  onHold: (cardId: string) => void;
+  /** แตะการ์ด · กดค้างแล้วปล่อยโดยไม่ลาก · คำสั่งของโปรแกรมอ่านจอ */
+  onPick: (cardId: string) => void;
   /** วางแล้ว: คอลัมน์ปลายทาง + ลำดับ (นับหลังเอาการ์ดออก) */
   onDrop: (cardId: string, columnId: string, index: number) => void;
   setBusy: (on: boolean) => void;
@@ -53,15 +51,18 @@ export type CanvasProps = {
 };
 
 export function BoardCanvas(p: CanvasProps) {
-  const { data, wide, canEdit, demoOver } = p;
+  const { data, wide, canMove, demoOver } = p;
   const { columns, epoch, now } = data;
   const n = columns.length;
   const ui = useDragUi();
-  const { active, overlayOn, cardId, dragEpoch, src, srcIdx, over, slot, slotY, dist, ox, oy, tx, ty, fx, fy, maxD, lift, dwell, geo, scrolls, scrollReq, hx, w: W, h: H } = ui;
+  const { active, overlayOn, cardId, dragEpoch, src, srcIdx, over, slot, slotY, dist, ox, oy, tx, ty, fx, fy, maxD, lift, dwell, armed, ids, geo, scrolls, scrollReq, hx, w: W, h: H } = ui;
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [page, setPageState] = useState(() => Math.max(0, Math.min(p.initialPage, n - 1)));
   const [reach, setReach] = useState(page); // คอลัมน์ไกลสุดที่เคยถึง ⇒ วาดล่วงหน้า 1 หน้า วาดแล้วไม่ถอด
-  const [low, setLow] = useState(page);
+  // จอกว้างเปิดที่ x = 0 เสมอ ⇒ ต้องวาดตั้งแต่คอลัมน์แรก ไม่ว่าหน้าเริ่มจะเป็นคอลัมน์ไหน
+  const [low, setLow] = useState(wide ? 0 : page);
+  /** คอลัมน์ที่เพิ่งดึงลง — ตัวหมุนขึ้นตรงที่ดึง */
+  const [pulled, setPulled] = useState(-1);
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const heights = useRef(new Map<string, number>()).current;
@@ -78,6 +79,21 @@ export function BoardCanvas(p: CanvasProps) {
     latest.current.onPage(page);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- บอกหน้าเริ่มต้นครั้งเดียว
   }, []);
+
+  // ลูก (BoardColumn) เขียน geo ใน layout effect ของรอบเดียวกัน ⇒ ลำดับคอลัมน์กับ geo เปลี่ยนพร้อมกันเสมอ
+  useLayoutEffect(() => {
+    ids.value = columns.map((x) => x.id);
+  }, [columns, ids]);
+  // ถูกถอดกลางการลาก (พับ/กางเครื่อง แบ่งจอ ข้ามเกณฑ์แท็บเล็ต) ⇒ finish() ไม่ถูกเรียก ต้องคืนสถานะให้จอเอง ไม่งั้นค้างถาวร
+  useEffect(
+    () => () => {
+      if (!dragRef.current) return;
+      dragRef.current = null;
+      latest.current.onDragging(false);
+      latest.current.setBusy(false);
+    },
+    [],
+  );
 
   // ── เลื่อนแนวนอน ──
   const hRef = useAnimatedRef<Animated.ScrollView>();
@@ -127,14 +143,22 @@ export function BoardCanvas(p: CanvasProps) {
 
   // ── จังหวะที่ JS ต้องรู้ ──
   const onLift = useCallback((id: string, c: number, i: number, height: number) => {
-    const card = latest.current.data.columns[c]?.cards.find((x) => x.id === id);
-    if (!card) return;
+    const card = latest.current.data.columns[c]?.cards[i];
+    if (card?.id !== id) {
+      // ข้อมูลเปลี่ยนในเสี้ยวเวลาระหว่างเธรด UI ยก กับ JS รู้ ⇒ ลำดับที่จับไว้เป็นของชุดเก่า — ยกเลิกการยก
+      scheduleOnUI(() => {
+        "worklet";
+        cardId.value = "";
+        active.value = 0;
+      });
+      return;
+    }
     const d: Drag = { card, h: height, src: c, idx: i, over: c };
     dragRef.current = d;
     latest.current.setBusy(true);
     latest.current.onDragging(true);
     setDrag(d);
-  }, []);
+  }, [active, cardId]);
   const onOver = useCallback(
     (c: number) => {
       const d = dragRef.current;
@@ -157,6 +181,7 @@ export function BoardCanvas(p: CanvasProps) {
           cardId.value = "";
           active.value = 0;
         });
+        if (!dragRef.current) return; // ถูกถอดไปแล้ว คืนสถานะไปแล้ว
         dragRef.current = null;
         setDrag(null);
         latest.current.onDragging(false);
@@ -177,10 +202,19 @@ export function BoardCanvas(p: CanvasProps) {
     (held: boolean) => {
       const id = dragRef.current?.card.id;
       finish();
-      if (held && id) latest.current.onHold(id);
+      if (held && id) latest.current.onPick(id);
     },
     [finish],
   );
+
+  /** แตะครั้งเดียว · ระหว่างลาก/เพิ่งวาง ไม่นับ (เว็บยิง click ตามหลังการปล่อยเมาส์) */
+  const onTap = useCallback((id: string) => {
+    if (!dragRef.current) latest.current.onPick(id);
+  }, []);
+  const onPull = useCallback((i: number) => {
+    setPulled(i);
+    latest.current.onRefresh();
+  }, []);
 
   // ── ทุกเฟรมระหว่างยก (UI thread) ──
   const frame = useFrameCallback(
@@ -192,8 +226,15 @@ export function BoardCanvas(p: CanvasProps) {
         const px = fx.value + tx.value;
         const py = fy.value + ty.value;
         let c = over.value;
+        const top = listTop(wide);
+        const vh = listH(wide, H.value);
+        const y = py - top;
+        const arm = armEdges(armed.value, px, y, fx.value, fy.value - top, W.value, vh);
+        armed.value = arm;
+        const atLeft = px < EDGE_X && (arm & EDGE_LEFT) !== 0;
+        const atRight = px > W.value - EDGE_X && (arm & EDGE_RIGHT) !== 0;
         if (wide) {
-          const k = px < EDGE_X ? (px - EDGE_X) / EDGE_X : px > W.value - EDGE_X ? (px - W.value + EDGE_X) / EDGE_X : 0;
+          const k = atLeft ? (px - EDGE_X) / EDGE_X : atRight ? (px - W.value + EDGE_X) / EDGE_X : 0;
           if (k !== 0) {
             const max = Math.max(0, PAGE_PAD * 2 + count.value * COL_STRIDE - 12 - W.value);
             const nx = Math.max(0, Math.min(max, hx.value + Math.max(-1, Math.min(1, k)) * SPEED * dt));
@@ -204,7 +245,7 @@ export function BoardCanvas(p: CanvasProps) {
           }
           c = Math.max(0, Math.min(count.value - 1, Math.floor((px + hx.value - PAGE_PAD) / COL_STRIDE)));
         } else {
-          const dir = px < EDGE_X ? -1 : px > W.value - EDGE_X ? 1 : 0;
+          const dir = atLeft ? -1 : atRight ? 1 : 0;
           if (dir === 0 || c + dir < 0 || c + dir >= count.value) dwell.value = 0;
           else {
             dwell.value += dt;
@@ -222,23 +263,21 @@ export function BoardCanvas(p: CanvasProps) {
           slot.value = -1;
           scheduleOnRN(onOver, c);
         }
-        const g = geo.value[c];
-        const top = listTop(wide);
-        const vh = listH(wide, H.value);
-        let sy = scrolls.value[c] ?? 0;
-        const y = py - top;
-        const kv = y < EDGE_Y ? (y - EDGE_Y) / EDGE_Y : y > vh - EDGE_Y ? (y - vh + EDGE_Y) / EDGE_Y : 0;
+        const colId = ids.value[c] ?? "";
+        const g = geo.value[colId];
+        let sy = scrolls.value[colId] ?? 0;
+        const kv = y < EDGE_Y && (arm & EDGE_TOP) !== 0 ? (y - EDGE_Y) / EDGE_Y : y > vh - EDGE_Y && (arm & EDGE_BOTTOM) !== 0 ? (y - vh + EDGE_Y) / EDGE_Y : 0;
         if (g && kv !== 0) {
-          const max = Math.max(0, g.end + g.pad + dist.value - vh);
+          const max = Math.max(0, g.end + g.pad + (src.value === c ? 0 : dist.value) - vh);
           const ny = Math.max(0, Math.min(max, sy + Math.max(-1, Math.min(1, kv)) * SPEED * dt));
           if (ny !== sy) {
             sy = ny;
             scrolls.modify((v) => {
               "worklet";
-              v[c] = ny;
+              v[colId] = ny;
               return v;
             }, false);
-            scrollReq.value = { c, y: ny };
+            scrollReq.value = { id: colId, y: ny };
           }
         }
         const s = slotAt(g, src.value === c ? srcIdx.value : -1, dist.value, oy.value + ty.value - top + sy);
@@ -248,7 +287,7 @@ export function BoardCanvas(p: CanvasProps) {
           slotY.value = fresh ? s.y : withTiming(s.y, { duration: MOVE_MS });
         }
       },
-      [wide, active, maxD, fx, fy, tx, ty, over, W, H, hx, hRef, count, dwell, pageSv, goal, slot, slotY, geo, scrolls, scrollReq, dist, src, srcIdx, oy, onOver],
+      [wide, active, maxD, fx, fy, tx, ty, over, W, H, hx, hRef, count, dwell, pageSv, goal, slot, slotY, armed, ids, geo, scrolls, scrollReq, dist, src, srcIdx, oy, onOver],
     ),
     false,
   );
@@ -260,7 +299,8 @@ export function BoardCanvas(p: CanvasProps) {
   const begin = useCallback(
     (c: number, i: number, x: number, y: number) => {
       "worklet";
-      const g = geo.value[c]!;
+      const colId = ids.value[c]!;
+      const g = geo.value[colId]!;
       const top = g.tops[i]!;
       active.value = 1;
       overlayOn.value = 0;
@@ -273,17 +313,18 @@ export function BoardCanvas(p: CanvasProps) {
       slotY.value = top;
       dist.value = g.hs[i]! + CARD_GAP;
       ox.value = cardX(c, wide, hx.value);
-      oy.value = listTop(wide) + top - (scrolls.value[c] ?? 0);
+      oy.value = listTop(wide) + top - (scrolls.value[colId] ?? 0);
       tx.value = 0;
       ty.value = 0;
       fx.value = x;
       fy.value = y;
       maxD.value = 0;
+      armed.value = 0;
       dwell.value = 0;
       lift.value = 0;
       scheduleOnRN(onLift, g.ids[i]!, c, i, g.hs[i]!);
     },
-    [wide, geo, active, overlayOn, cardId, dragEpoch, src, srcIdx, over, slot, slotY, dist, ox, oy, hx, scrolls, tx, ty, fx, fy, maxD, dwell, lift, onLift],
+    [wide, ids, geo, active, overlayOn, cardId, dragEpoch, src, srcIdx, over, slot, slotY, dist, ox, oy, hx, scrolls, armed, tx, ty, fx, fy, maxD, dwell, lift, onLift],
   );
 
   const x0 = useSharedValue(0);
@@ -291,13 +332,13 @@ export function BoardCanvas(p: CanvasProps) {
   const pan = useMemo(
     () =>
       Gesture.Pan()
-        .enabled(canEdit)
+        .enabled(canMove)
         .maxPointers(1)
         .activateAfterLongPress(HOLD_MS)
         .onStart((e) => {
           "worklet";
           if (active.value !== 0) return;
-          const hit = hitCard(e.x, e.y, wide, W.value, hx.value, count.value, geo.value, scrolls.value);
+          const hit = hitCard(e.x, e.y, wide, W.value, hx.value, ids.value, geo.value, scrolls.value);
           if (!hit) return;
           x0.value = e.translationX;
           y0.value = e.translationY;
@@ -328,13 +369,13 @@ export function BoardCanvas(p: CanvasProps) {
             return;
           }
           const s = Math.max(0, slot.value);
-          const yTo = listTop(wide) + slotAtY(geo.value[c], slot.value, slotY.value, src.value === c ? srcIdx.value : -1, dist.value) - (scrolls.value[c] ?? 0);
+          const yTo = listTop(wide) + slotAtY(geo.value[ids.value[c] ?? ""], slot.value, slotY.value, src.value === c ? srcIdx.value : -1, dist.value) - (scrolls.value[ids.value[c] ?? ""] ?? 0);
           tx.value = withTiming(cardX(c, wide, hx.value) - ox.value, { duration: DROP_MS });
           ty.value = withTiming(yTo - oy.value, { duration: DROP_MS }, () => {
             scheduleOnRN(onDropped, c, s);
           });
         }),
-    [canEdit, wide, active, W, hx, count, geo, scrolls, x0, y0, begin, tx, ty, maxD, over, src, srcIdx, slot, slotY, dist, ox, oy, lift, onReleased, onDropped],
+    [canMove, wide, active, W, hx, ids, geo, scrolls, x0, y0, begin, tx, ty, maxD, over, src, srcIdx, slot, slotY, dist, ox, oy, lift, onReleased, onDropped],
   );
 
   // ── ?demoDrag=1 (เฉพาะ __DEV__): ยกการ์ดใบแรกของหน้าที่เปิด ค้างไว้เหนือช่องที่ 2 ของคอลัมน์ demoOver ──
@@ -350,12 +391,12 @@ export function BoardCanvas(p: CanvasProps) {
     setTimeout(() => {
       scheduleOnUI(() => {
         "worklet";
-        const g = geo.value[from];
+        const g = geo.value[ids.value[from] ?? ""];
         if (!g || !g.ids.length) return;
         begin(from, 0, W.value / 2, oy.value + 40);
         fy.value = oy.value + 30;
         maxD.value = TAP_SLOP + 1;
-        const t = geo.value[to];
+        const t = geo.value[ids.value[to] ?? ""];
         const at = t && t.tops.length > 1 ? t.tops[1]! : (t?.end ?? 0);
         if (!wide && to !== from) {
           over.value = to;
@@ -415,18 +456,19 @@ export function BoardCanvas(p: CanvasProps) {
                   h={box.h}
                   bottomPad={p.bottomPad}
                   mounted={i >= low - 1 && i <= reach + perView}
-                  canEdit={canEdit}
+                  canMove={canMove}
                   dragH={drag?.h ?? 0}
                   isOver={drag?.over === i}
+                  isSrc={drag?.src === i}
                   shownCount={countOf(i)}
                   now={now}
                   labelColors={p.labelColors}
                   people={p.people}
                   heights={heights}
                   ui={ui}
-                  refreshing={p.refreshing && i === page}
-                  onRefresh={p.onRefresh}
-                  onHold={p.onHold}
+                  refreshing={p.refreshing && i === (pulled < 0 ? page : pulled)}
+                  onRefresh={onPull}
+                  onTap={onTap}
                 />
               ))}
             </Animated.ScrollView>

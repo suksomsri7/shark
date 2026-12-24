@@ -2,13 +2,15 @@
 //   รายการยาว: วาดทีละ 30 ใบ เลื่อนใกล้ท้ายแล้ววาดเพิ่ม (รวมตอนเลื่อนอัตโนมัติระหว่างลาก) · วาดแล้วไม่ถอด ตำแหน่งจึงคงที่
 //   React วาดคอลัมน์ใหม่เฉพาะตอน ยก/วาง/ข้ามคอลัมน์ — การขยับหลบเป็นงานของ worklet ใน CardSlot
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { RefreshControl, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { Pressable, RefreshControl, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import Animated, { scrollTo, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { Text } from "@/src/components/ui/text";
+import { useLang } from "@/src/i18n";
 import { useTheme } from "@/src/theme/index";
 import { CARD_RADIUS, CardView, hasMeta } from "./CardView";
 import { CARD_GAP, COL_BOTTOM, COL_HEAD, COL_PAD, COL_TOP, COL_W, MOVE_MS, PAGE_PAD, TAB_HIT, type ColGeo, type DragUi } from "./drag";
+import { dueChip } from "./due";
 import type { KbCard, KbColumn } from "./model";
 import { useKbT } from "./strings";
 
@@ -25,10 +27,12 @@ export type ColumnProps = {
   bottomPad: number;
   /** ยังไม่ถึงคิววาด (หน้าไกล) = กรอบเปล่า */
   mounted: boolean;
-  canEdit: boolean;
+  canMove: boolean;
   /** ความสูงการ์ดที่ยกอยู่ · 0 = ไม่มีการลาก */
   dragH: number;
   isOver: boolean;
+  /** การ์ดที่ยกมาจากคอลัมน์นี้ (ที่ว่างของมันยังอยู่ ไม่ต้องยืดเนื้อหา) */
+  isSrc: boolean;
   /** จำนวนที่แสดงบนหัว (แท็บเล็ต) */
   shownCount: number;
   now: number;
@@ -37,8 +41,8 @@ export type ColumnProps = {
   heights: Map<string, number>;
   ui: DragUi;
   refreshing: boolean;
-  onRefresh: () => void;
-  onHold: (cardId: string) => void;
+  onRefresh: (index: number) => void;
+  onTap: (cardId: string) => void;
 };
 
 /** ความสูงคาดไว้ก่อนวัดจริง (การ์ดยังซ่อนอยู่จนวัดเสร็จ) */
@@ -48,7 +52,8 @@ const guessH = (k: KbCard, cw: number) => {
 };
 
 export const BoardColumn = memo(function BoardColumn(p: ColumnProps) {
-  const { column, index, epoch, wide, w, h, heights, ui, dragH, isOver, mounted } = p;
+  const { column, index, epoch, wide, w, h, heights, ui, dragH, isOver, isSrc, mounted } = p;
+  const colId = column.id;
   const { c } = useTheme();
   const t = useKbT();
   const cw = wide ? COL_W - COL_PAD * 2 : w - PAGE_PAD * 2;
@@ -97,10 +102,23 @@ export const BoardColumn = memo(function BoardColumn(p: ColumnProps) {
     const g: ColGeo = { epoch, ids: shown.map((x) => x.id), tops: layout.tops, hs: layout.hs, first, end: layout.end, pad: p.bottomPad };
     geo.modify((v) => {
       "worklet";
-      v[index] = g;
+      v[colId] = g;
       return v;
     }, false);
-  }, [mounted, epoch, shown, layout, geo, index, first, p.bottomPad]);
+  }, [mounted, epoch, shown, layout, geo, colId, first, p.bottomPad]);
+  // คอลัมน์ถูกเก็บ/ถอด ⇒ ถ้ากลับมาใหม่ ScrollView เริ่มที่ 0 ค่าเก่าต้องไม่ค้าง
+  useEffect(
+    () => () => {
+      const drop = (v: Record<string, unknown>) => {
+        "worklet";
+        delete v[colId];
+        return v;
+      };
+      geo.modify(drop as never, false);
+      scrolls.modify(drop as never, false);
+    },
+    [geo, scrolls, colId],
+  );
 
   // ── เลื่อนแนวตั้ง ──
   const ref = useAnimatedRef<Animated.ScrollView>();
@@ -115,7 +133,7 @@ export const BoardColumn = memo(function BoardColumn(p: ColumnProps) {
       const y = e.contentOffset.y;
       scrolls.modify((v) => {
         "worklet";
-        v[index] = y;
+        v[colId] = y;
         return v;
       }, false);
       if (!near.value && y + boardH.value * 2 > growAt) {
@@ -127,11 +145,11 @@ export const BoardColumn = memo(function BoardColumn(p: ColumnProps) {
   useAnimatedReaction(
     () => scrollReq.value,
     (r, prev) => {
-      if (prev && r !== prev && r.c === index) scrollTo(ref, 0, r.y, false);
+      if (prev && r !== prev && r.id === colId) scrollTo(ref, 0, r.y, false);
     },
   );
 
-  const contentH = layout.end + p.bottomPad + (dragH ? dragH + CARD_GAP : 0);
+  const contentH = layout.end + p.bottomPad + (dragH && !isSrc ? dragH + CARD_GAP : 0);
   const list = mounted ? (
     <Animated.ScrollView
       ref={ref}
@@ -141,7 +159,7 @@ export const BoardColumn = memo(function BoardColumn(p: ColumnProps) {
       scrollEventThrottle={16}
       scrollEnabled={!dragH}
       showsVerticalScrollIndicator={false}
-      refreshControl={<RefreshControl refreshing={p.refreshing} onRefresh={p.onRefresh} enabled={!dragH} tintColor={c.textMuted} />}
+      refreshControl={<RefreshControl refreshing={p.refreshing} onRefresh={() => p.onRefresh(index)} enabled={!dragH} tintColor={c.textMuted} />}
     >
       <View style={{ height: contentH }}>
         {isOver && dragH ? <DropSlot ui={ui} height={dragH} label={t("dropHere")} pad={wide ? COL_PAD : PAGE_PAD} /> : null}
@@ -154,15 +172,16 @@ export const BoardColumn = memo(function BoardColumn(p: ColumnProps) {
             home={layout.tops[i]!}
             ready={layout.ready[i]!}
             col={index}
+            colId={colId}
             epoch={epoch}
             pad={wide ? COL_PAD : PAGE_PAD}
             ui={ui}
             now={p.now}
             labelColors={p.labelColors}
             person={card.assigneeUserId ? p.people[card.assigneeUserId] : undefined}
-            canEdit={p.canEdit}
+            canMove={p.canMove}
             onHeight={onHeight}
-            onHold={p.onHold}
+            onTap={p.onTap}
           />
         ))}
       </View>
@@ -213,21 +232,24 @@ type SlotProps = {
   home: number;
   ready: boolean;
   col: number;
+  colId: string;
   epoch: number;
   pad: number;
   ui: DragUi;
   now: number;
   labelColors: Record<string, string>;
   person?: string;
-  canEdit: boolean;
+  canMove: boolean;
   onHeight: (cardId: string, h: number) => void;
-  onHold: (cardId: string) => void;
+  onTap: (cardId: string) => void;
 };
 
 /** ที่อยู่ของการ์ดหนึ่งใบ: home (จาก React) + ระยะหลบ (จากค่าบนเธรด UI ของการลากรอบที่ epoch ตรงกัน)
  *  ข้อมูลเปลี่ยนหลังวาง = epoch ใหม่ + home ใหม่มาพร้อมกันใน closure เดียว และเท่ากับตำแหน่งที่หลบอยู่พอดี ⇒ ไม่กระตุก */
-const CardSlot = memo(function CardSlot({ card, index, home, ready, col, epoch, pad, ui, now, labelColors, person, canEdit, onHeight, onHold }: SlotProps) {
+const CardSlot = memo(function CardSlot({ card, index, home, ready, col, colId, epoch, pad, ui, now, labelColors, person, canMove, onHeight, onTap }: SlotProps) {
   const t = useKbT();
+  const lang = useLang();
+  const id = card.id;
   const { active, overlayOn, cardId, dragEpoch, src, srcIdx, over, slot, dist, scrolls, h: boardH } = ui;
   const y = useSharedValue(home);
   useAnimatedReaction(
@@ -246,34 +268,41 @@ const CardSlot = memo(function CardSlot({ card, index, home, ready, col, epoch, 
       return home + shift;
     },
     (to, prev) => {
-      if (prev === null || !ready) {
+      // ใบที่เพิ่งวางยังซ่อนอยู่ใต้การ์ดลอย ⇒ ไปที่ใหม่ทันที (ถ้าไถลจากที่เก่า จะเห็นเด้งกลับตอนเผยตัว)
+      if (prev === null || !ready || cardId.value === id) {
         y.value = to;
         return;
       }
       if (to === prev) return;
       // ใบที่อยู่นอกจอไม่ต้องเล่นแอนิเมชัน (คอลัมน์ 50+ ใบ ขยับพร้อมกันทั้งแถว)
-      const top = (scrolls.value[col] ?? 0) - 200;
+      const top = (scrolls.value[colId] ?? 0) - 200;
       const bottom = top + boardH.value + 400;
       const seen = (to > top && to < bottom) || (y.value > top && y.value < bottom);
       y.value = seen ? withTiming(to, { duration: MOVE_MS }) : to;
     },
   );
-  const id = card.id;
+  const due = dueChip(card.dueAt, card.completedAt, now, lang);
+  const spoken = [card.title, due?.text, card.labels.length ? t("labels", { names: card.labels.join(" ") }) : null, person ? t("assignee", { name: person }) : null].filter(Boolean).join(" · ");
   const st = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }], opacity: overlayOn.value === 1 && cardId.value === id ? 0 : 1 }));
   return (
     <Animated.View
       testID={`kanban.board.card.${id}`}
       style={[styles.slot, { left: pad, right: pad }, st]}
       onLayout={(e: LayoutChangeEvent) => onHeight(id, e.nativeEvent.layout.height)}
-      accessible
-      accessibilityLabel={person ? `${card.title} · ${t("assignee", { name: person })}` : card.title}
-      accessibilityHint={canEdit ? t("holdHint") : undefined}
-      accessibilityActions={canEdit ? [{ name: "longpress", label: t("moveAction") }] : undefined}
-      onAccessibilityAction={canEdit ? () => onHold(id) : undefined}
     >
-      <View style={ready ? undefined : styles.unmeasured}>
+      {/* TODO(K5): แตะ = เปิดจอการ์ด (หลังการ์ด) · K4 ยังไม่มีจอนั้น จึงเปิดแผ่น "ย้ายการ์ดไปที่" (op: cards.move) */}
+      <Pressable
+        style={ready ? undefined : styles.unmeasured}
+        onPress={canMove ? () => onTap(id) : undefined}
+        accessible
+        accessibilityRole={canMove ? "button" : undefined}
+        accessibilityLabel={spoken}
+        accessibilityHint={canMove ? t("moveHint") : undefined}
+        accessibilityActions={canMove ? [{ name: "longpress", label: t("moveAction") }] : undefined}
+        onAccessibilityAction={canMove ? () => onTap(id) : undefined}
+      >
         <CardView card={card} now={now} labelColors={labelColors} person={person} />
-      </View>
+      </Pressable>
     </Animated.View>
   );
 });

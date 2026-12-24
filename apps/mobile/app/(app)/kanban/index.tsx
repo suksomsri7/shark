@@ -1,4 +1,5 @@
 // รายการบอร์ด — ทางเข้าชั่วคราวของ K4 (หน้าตาตาม Boards.png เท่าที่ boards.list ให้ข้อมูล · ของจริงเป็นใบ K5)
+//   TODO(K5): ปุ่มค้นหา · เมนู ⋯ — ซ่อนไว้จนกว่าจอปลายทางจะมี
 //   ยังไม่มี: แท็บ งานของฉัน/งานเข้า · แยกตามสาขา (boards.list คืนแค่ unitId) · จำนวนค้าง/เลยกำหนด · สร้างบอร์ด
 import { useCallback, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
@@ -9,8 +10,9 @@ import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { kanbanApi, kanbanSystems, kbLoadFail, type ApiBoard, type KbLoadFail } from "@/src/features/kanban/api";
 import { useKbT } from "@/src/features/kanban/strings";
+import { statusOf } from "@/src/features/kanban/net";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
-import { KbLoadError, PlainIconBtn } from "@/src/features/kanban/ui";
+import { KbLoadError } from "@/src/features/kanban/ui";
 import { useAuth } from "@/src/lib/auth-context";
 import { shadow, useTheme } from "@/src/theme/index";
 
@@ -23,28 +25,41 @@ export default function KanbanBoardsScreen() {
   const wide = useWideScreen();
   const router = useRouter();
   const { activeTenantId } = useAuth();
-  const [state, setState] = useState<{ systems: { id: string; label: string }[]; rows: Row[] } | null>(null);
+  const [loaded, setState] = useState<{ tenantId: string; systems: { id: string; label: string }[]; rows: Row[] } | null>(null);
+  // ของร้านเดิมห้ามค้างบนจอหลังสลับร้าน
+  const state = loaded?.tenantId === activeTenantId ? loaded : null;
   const [error, setError] = useState<KbLoadFail | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const seq = useRef(0);
 
   const load = useCallback(async () => {
+    if (!activeTenantId) return;
     const my = ++seq.current;
     try {
-      const systems = await kanbanSystems();
-      const rows = (await Promise.all(systems.map(async (s) => (await kanbanApi.boards(s.id)).map((b) => ({ ...b, systemId: s.id }))))).flat();
+      const systems = await kanbanSystems(activeTenantId);
+      // ระบบที่คนนี้เข้าไม่ได้ (403/404) ข้ามไป ไม่ทำให้รายการของระบบอื่นหาย
+      const lists = await Promise.all(
+        systems.map(async (s) => {
+          try {
+            return (await kanbanApi.boards({ tenantId: activeTenantId, systemId: s.id })).map((b) => ({ ...b, systemId: s.id }));
+          } catch (e) {
+            if (systems.length > 1 && (statusOf(e) === 403 || statusOf(e) === 404)) return [];
+            throw e;
+          }
+        }),
+      );
       if (my !== seq.current) return;
-      setState({ systems, rows });
+      setState({ tenantId: activeTenantId, systems, rows: lists.flat() });
       setError(null);
     } catch (e) {
       if (my === seq.current) setError(kbLoadFail(e));
     }
-  }, []);
+  }, [activeTenantId]);
   useFocusEffect(
     useCallback(() => {
-      void load();
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- สลับกิจการ = โหลดใหม่
-    }, [load, activeTenantId]),
+      setError(null);
+      void load(); // สลับกิจการ = load ตัวใหม่ = โหลดใหม่
+    }, [load]),
   );
   const onRefresh = async () => {
     setRefreshing(true);
@@ -62,18 +77,7 @@ export default function KanbanBoardsScreen() {
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
   return (
     <AiryScreen testID="kanban.boards" topBar={wide ? <SecTopBar zone="systems" activePath={systems[0] ? `/app/sys/${systems[0].id}` : null} showPlus={false} /> : undefined}>
-      <KbTopBar
-        screen="boards"
-        title={t("title")}
-        wide={wide}
-        onBack={back}
-        right={
-          <>
-            <PlainIconBtn testID="kanban.boards.search" icon="search" label={t("search")} />
-            <PlainIconBtn testID="kanban.boards.menu" icon="more-horizontal" label={t("menu")} />
-          </>
-        }
-      />
+      <KbTopBar screen="boards" title={t("title")} wide={wide} onBack={back} />
       <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}>
         {error ? <KbLoadError testID="kanban.boards.load-error" fail={error} onRetry={() => void load()} /> : null}
         {!state && !error ? <Loading testID="kanban.boards.loading" /> : null}
