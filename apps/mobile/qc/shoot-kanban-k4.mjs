@@ -394,10 +394,18 @@ const TABFIX = [
   { name: "tab-home-slide-mid-th-light", route: H, tab: true, steps: [...home, { mid: "kanban.home.task.r1" }, { shot: true }, { sleep: 900 }] },
   { name: "tab-board-reduce-th-light", route: TB, tab: true, reduce: true, absent: NOFAB, steps: [...onBoard, { frames: ["kanban.board.card.r1", "jump"] }, { sleep: 900 }] },
   { name: "tab-board-reduce-closed-th-light", route: TB, tab: true, reduce: true, absent: NOPANEL, steps: [...tapCard("r1"), { tap: "kanban.card.back" }, { gone: "kanban.panel" }, { wait: "kanban.board.add" }] },
-  { name: "tab-board-card-move-th-light", route: TB, tab: true, expect: "ย้ายไป “กำลังทำ” แล้ว", absent: NOFAB, apart: [["kanban.board.toast", "kanban.panel"]], steps: [...tapCard("r1"), { hold: ["kanban.board.card.r2", 450] }, { tap: "kanban.move.column.2" }, { wait: "kanban.board.undo" }, { sleep: 500 }] },
-  { name: "tab-board-card-drag-th-light", route: TB, tab: true, posts: 1, expect: "ย้ายไป “งานเข้า” แล้ว", steps: [...tapCard("r1"), { drag: ["kanban.board.card.r2", -240, 60] }, { wait: "kanban.board.undo" }, { sleep: 500 }] },
-  // ลากเข้าหาแผง: บอร์ดเลื่อนไปทางขวาจนถึงคอลัมน์ท้าย
-  { name: "tab-board-card-drag-edge-th-light", route: TB, tab: true, posts: 1, expect: "ย้ายไป “เสร็จแล้ว” แล้ว", steps: [...tapCard("r1"), { drag: ["kanban.board.card.r2", 260, 0] }, { wait: "kanban.board.undo" }, { sleep: 500 }] },
+  { name: "tab-board-card-move-th-light", route: TB, tab: true, expect: "ย้ายไป “กำลังทำ” แล้ว", absent: NOPANEL, steps: [...tapCard("r1"), { hold: ["kanban.board.card.r2", 450] }, { tap: "kanban.move.column.2" }, { wait: "kanban.board.undo" }, { sleep: 500 }] },
+  { name: "tab-board-card-drag-th-light", route: TB, tab: true, posts: 1, expect: "ย้ายไป “งานเข้า” แล้ว", absent: NOPANEL, steps: [...tapCard("r1"), { drag: ["kanban.board.card.r2", -240, 60], mid: true }, { wait: "kanban.board.undo" }, { sleep: 500 }] },
+  // ลากไปตรงที่แผงเคยอยู่: แผงปิดตั้งแต่ยก ⇒ ลงคอลัมน์ที่เห็นใต้นิ้ว ไม่ไหลไปคอลัมน์ท้าย
+  { name: "tab-board-card-drag-edge-th-light", route: TB, tab: true, posts: 1, expect: "ย้ายไป “กำลังทำ” แล้ว", absent: NOPANEL, steps: [...tapCard("r1"), { drag: ["kanban.board.card.r2", 260, 0], mid: true }, { wait: "kanban.board.undo" }, { sleep: 500 }] },
+  // บอร์ดเลื่อนอยู่ในที่เผื่อท้ายแถว แล้วลากขึ้นลงในคอลัมน์เดิม: บอร์ดห้ามเลื่อนใต้นิ้ว (การ์ดจะลงผิดคอลัมน์) · วางแล้วจึงกลับเข้าขอบ
+  { name: "tab-board-card-drag-tail-th-light", route: TB, tab: true, posts: 1, expect: "จัดลำดับการ์ดแล้ว", absent: NOPANEL, steps: [...tapCard("x1"), { sleep: 600 }, { drag: ["kanban.board.card.d1", 0, 120], mid: true }, { wait: "kanban.board.undo" }, { sleep: 900 }] },
+  { name: "port-board-card-drag-th-light", route: TB, size: PT, posts: 1, expect: "ย้ายไป “กำลังทำ” แล้ว", absent: NOPANEL, steps: [...tapCard("r1"), { drag: ["kanban.board.card.r2", 230, 0], mid: true }, { wait: "kanban.board.undo" }, { sleep: 500 }] },
+  // หน้าแรก: แผงเปิดแล้วจอแคบลง ⇒ รายการต้องเต็มจอ ไม่เยื้อง
+  { name: "narrow-home-card-th-light", route: H, tab: true, absent: ["kanban.panel"], flush: "kanban.home.tab.tasks", steps: [...tapTask("r1"), { view: { w: 600, h: 820 } }, { sleep: 1200 }] },
+  { name: "narrow-home-back-th-light", route: H, tab: true, absent: NOFAB, steps: [...tapTask("r1"), { view: { w: 600, h: 820 } }, { sleep: 800 }, { view: { w: 1180, h: 820 } }, { sleep: 1200 }, { wait: "kanban.card.title" }] },
+  // กดย้อน (x) แล้วแตะใบใหม่หลังลากเสร็จ: แผงเปิดได้อีก
+  { name: "tab-board-card-drag-reopen-th-light", route: TB, tab: true, absent: NOFAB, apart: [["kanban.board.card.r1", "kanban.panel"]], steps: [...tapCard("x1"), { drag: ["kanban.board.card.d1", 0, 120] }, { sleep: 200 }, { tap: "kanban.board.card.r1" }, ...onCard(), { sleep: 600 }] },
   { name: "tab-end-th-light", route: TB, tab: true, above: [["kanban.board.card.last", "kanban.board.add"]], steps: [...onBoard, DOWN] },
   { name: "tab-undo-th-light", route: TB, tab: true, apart: [["kanban.board.toast", "kanban.board.add"]], steps: [...onBoard, { hold: ["kanban.board.card.r1", 450] }, { tap: "kanban.move.column.2" }, { wait: "kanban.board.undo" }, { sleep: 400 }] },
   { name: "tab-viewer-th-light", route: "/kanban/b/b5?sys=kb1", tab: true, absent: NOFAB, steps: onBoard },
@@ -408,7 +416,7 @@ const TABFIX = [
   ...both("port-board", { route: TB, size: PT, absent: NOPANEL, steps: onBoard }),
   ...both("port-board-card", { route: TB, size: PT, absent: NOFAB, apart: [["kanban.board.card.r1", "kanban.panel"]], steps: tapCard("r1") }),
   { name: "port-home-dark-th-dark", route: H, size: PT, dark: true, steps: home },
-  { name: "port-board-card-move-th-light", route: TB, size: PT, apart: [["kanban.board.toast", "kanban.panel"]], steps: [...tapCard("r1"), { hold: ["kanban.board.card.r2", 450] }, { tap: "kanban.move.column.2" }, { wait: "kanban.board.undo" }, { sleep: 500 }] },
+  { name: "port-board-card-move-th-light", route: TB, size: PT, absent: NOPANEL, apart: [["kanban.board.toast", "kanban.board.add"]], steps: [...tapCard("r1"), { hold: ["kanban.board.card.r2", 450] }, { tap: "kanban.move.column.2" }, { wait: "kanban.board.undo" }, { sleep: 500 }] },
   // หมุนจอ/แบ่งจอขณะแผงเปิด
   { name: "turn-board-card-th-light", route: TB, tab: true, absent: NOFAB, apart: [["kanban.board.card.r1", "kanban.panel"]], steps: [...tapCard("r1"), { view: PT }, { sleep: 1200 }] },
   { name: "narrow-board-card-th-light", route: TB, tab: true, absent: ["kanban.panel", ...NOFAB], steps: [...tapCard("r1"), { view: { w: 600, h: 820 } }, { sleep: 1200 }, { wait: "kanban.card.title" }] },
@@ -718,6 +726,7 @@ try {
           await sleep(500);
           for (let i = 1; i <= 12; i++) { await page.mouse.move(x0 + (st.drag[1] * i) / 12, y0 + (st.drag[2] * i) / 12); await sleep(30); }
           await sleep(700);
+          if (st.mid === true) await page.screenshot({ path: join(outDir, `${spec.name}-mid.png`) });
           if (st.resize) { await page.setViewport({ width: st.resize.w, height: st.resize.h, deviceScaleFactor: 2 }); await sleep(600); }
           await page.mouse.up();
           await sleep(500);
@@ -743,7 +752,7 @@ try {
         if (st.vis) { await page.evaluate((v) => { Object.defineProperty(document, "visibilityState", { value: v, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, st.vis); await sleep(800); }
         if (st.view) { await page.setViewport({ width: st.view.w, height: st.view.h, deviceScaleFactor: 2 }); await sleep(400); }
         if (st.quick) await page.evaluate(async ([a, b]) => { const el = (id) => document.querySelector(`[data-testid="${id}"]`); el(a).click(); await new Promise((ok) => setTimeout(ok, 90)); (el(b).querySelector("[role=button]") ?? el(b)).click(); }, st.quick);
-        if (st.mid) { await page.evaluate((id) => { const el = document.querySelector(`[data-testid="${id}"]`); (el.querySelector("[role=button]") ?? el).click(); }, st.mid); await page.waitForFunction(() => { const p = document.querySelector('[data-testid="kanban.panel"]'); return p && p.getBoundingClientRect().x < innerWidth - 120; }, { polling: "raf", timeout: 5000 }); }
+        if (typeof st.mid === "string") { await page.evaluate((id) => { const el = document.querySelector(`[data-testid="${id}"]`); (el.querySelector("[role=button]") ?? el).click(); }, st.mid); await page.waitForFunction(() => { const p = document.querySelector('[data-testid="kanban.panel"]'); return p && p.getBoundingClientRect().x < innerWidth - 120; }, { polling: "raf", timeout: 5000 }); }
         if (st.frames) {
           // ตำแหน่งซ้ายของแผงทุกเฟรม 700 ms หลังแตะ
           const [id, want] = st.frames;
@@ -787,6 +796,7 @@ try {
     // ตำแหน่ง: sized = เป้าแตะไม่เล็กกว่า · apart = สองชิ้นไม่ทับกัน · above = ใบสุดท้ายอยู่เหนือปุ่ม (.last = ใบล่างสุดบนจอ)
     const rect = (id) => page.evaluate((x) => { const all = [...document.querySelectorAll(x.endsWith(".last") ? `[data-testid^="${x.slice(0, -4)}"]` : `[data-testid="${x}"]`)].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.right > 0 && b.left < innerWidth); const b = all.sort((p, q) => q.bottom - p.bottom)[0]; return b && { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, h: b.height }; }, id);
     for (const [id, min] of Object.entries(spec.sized ?? {})) { const b = await rect(id); if (!b || b.w < min || b.h < min || b.w !== b.h) errors.push(`${id} ขนาด ${b?.w}×${b?.h}`); }
+    if (spec.flush) { const b = await rect(spec.flush); if (!b || Math.abs(b.l - 24) > 1) errors.push(`${spec.flush} ขอบซ้าย ${b?.l} ควรเป็น 24`); }
     for (const [a, b] of spec.apart ?? []) { const x = await rect(a), y = await rect(b); if (!x || !y || !(x.r <= y.l + 0.5 || y.r <= x.l + 0.5 || x.b <= y.t + 0.5 || y.b <= x.t + 0.5)) errors.push(`${a} ทับ ${b} ${JSON.stringify([x, y])}`); }
     for (const [a, b] of spec.above ?? []) { const x = await rect(a), y = await rect(b); if (!x || !y || x.b > y.t) errors.push(`${a} ไม่พ้น ${b} ${JSON.stringify([x, y])}`); else notes.push(`ใบสุดท้ายห่างปุ่ม ${Math.round(y.t - x.b)}`); }
     await page.close();
