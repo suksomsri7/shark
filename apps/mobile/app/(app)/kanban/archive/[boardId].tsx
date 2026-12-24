@@ -1,18 +1,19 @@
 // คลังเก็บของบอร์ด (K5c · แบบ Archive.png) — เปิดจากเมนู ⋯ ของบอร์ด
-//   params: boardId · sys · แตะแถว = เปิดการ์ด (อ่านอย่างเดียว) · กู้คืน = แถวหายทันที ล้มแล้วกลับมา (archiveStore.ts)
+//   params: boardId · sys · แตะแถว = เปิดการ์ด (อ่านอย่างเดียว · แท็บเล็ต = แผงเลื่อนจากขวา) · กู้คืน = แถวหายทันที ล้มแล้วกลับมา (archiveStore.ts)
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { AiryScreen, Icon, Loading } from "@/src/components/airy";
+import Animated from "react-native-reanimated";
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { AiryScreen, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
-import { SplitView } from "@/src/components/ui/split";
 import { Text } from "@/src/components/ui/text";
 import { archiveApi, kbErrorText, kbLoadFail, newKey } from "@/src/features/kanban/api";
 import { ArchiveStore, type ArchNotice } from "@/src/features/kanban/archiveStore";
 import { emitRestored, onChanged } from "@/src/features/kanban/bus";
 import { CardBody } from "@/src/features/kanban/CardBody";
+import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { CardSheets } from "@/src/features/kanban/cardSheets";
 import { whenText } from "@/src/features/kanban/due";
 import { Empty, List } from "@/src/features/kanban/HomeBody";
@@ -71,7 +72,9 @@ function Archive({ boardId, sys, activeTenantId }: { boardId: string; sys: strin
   const [q, setQ] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
+  const panel = useCardPanel<string>(); // การ์ดในแผงขวา (แท็บเล็ต)
+  const open = panel.item;
+  const col = useListCol(panel);
   const [bar, setBar] = useState<Bar | null>(null);
   const card = useCard({ cardId: wide ? open : null, sys, tenantId });
   const tRef = useRef(t);
@@ -126,11 +129,12 @@ function Archive({ boardId, sys, activeTenantId }: { boardId: string; sys: strin
     await store.load();
     setRefreshing(false);
   };
-  const go = (id: string) => (wide ? setOpen(id) : router.push({ pathname: "/kanban/c/[cardId]", params: { cardId: id, sys } }));
+  const go = (id: string) => (wide ? panel.show(id) : router.push({ pathname: "/kanban/c/[cardId]", params: { cardId: id, sys } }));
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban/b/[boardId]", params: { boardId, sys } }));
   const line = (at: string | null, more: string | null) => [at ? t("archivedOn", { d: whenText(at, now, lang, false) }) : null, more].filter(Boolean).join(" · ");
 
-  const row = (id: string, i: number, title: string, sub: string, ok: boolean, restore: () => void, press?: () => void) => {
+  const row = (id: string, i: number, n: number, title: string, sub: string, ok: boolean, restore: () => void, press?: () => void) => {
+    const on = panel.open && open === id;
     const text = (
       <>
         <Text style={[styles.t, { color: c.text }]} numberOfLines={2}>
@@ -142,7 +146,7 @@ function Archive({ boardId, sys, activeTenantId }: { boardId: string; sys: strin
       </>
     );
     return (
-      <View key={id} style={[styles.row, i > 0 && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+      <View key={id} style={[styles.row, i > 0 && { borderTopWidth: 1, borderTopColor: c.divider }, on && [{ backgroundColor: c.chip.bg }, i === 0 && styles.top, i === n - 1 && styles.bottom]]}>
         {press ? (
           <Pressable testID={`kanban.archive.open.${id}`} onPress={press} accessibilityRole="button" accessibilityHint={t("openHint")} style={styles.mid}>
             {text}
@@ -153,7 +157,7 @@ function Archive({ boardId, sys, activeTenantId }: { boardId: string; sys: strin
         {ok ? (
           // op: cards.restore / columns.restore
           <Pressable testID={`kanban.archive.restore.${id}`} onPress={restore} accessibilityRole="button" accessibilityLabel={`${t("restore")} ${title}`} style={styles.backHit}>
-            <View style={[styles.back, { backgroundColor: c.chip.bg }]}>
+            <View style={[styles.back, { backgroundColor: on ? c.surface : c.chip.bg }]}>
               <Text style={[styles.backT, { color: c.text }]}>{t("restore")}</Text>
             </View>
           </Pressable>
@@ -164,58 +168,63 @@ function Archive({ boardId, sys, activeTenantId }: { boardId: string; sys: strin
 
   const pane = (
     <>
-      <KbTopBar screen="archive" title={t("archiveBox")} wide={wide} onBack={back} />
-      <View style={styles.tabs}>
-        <KbTabs
-          testID="kanban.archive.tab"
-          value={tab}
-          onChange={setTab}
-          tabs={[
-            { key: "cards", label: n(rows?.cards) ? t("tabCardsN", { n: n(rows?.cards) }) : t("tabCards") },
-            { key: "columns", label: n(rows?.columns) ? t("tabColumnsN", { n: n(rows?.columns) }) : t("tabColumns") },
-          ]}
-        />
-      </View>
-      <View style={styles.find}>
-        <FindField
-          testID="kanban.archive.find"
-          label={t("findArchive")}
-          value={q}
-          onChange={(x) => {
-            setQ(x);
-            store.find(x, TYPE_MS);
-          }}
-        />
-      </View>
-      <ScrollView testID="kanban.archive.list" contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={c.textMuted} />}>
-        {data.error !== null ? (
-          <KbLoadError testID="kanban.archive.error" fail={kbLoadFail(data.error)} onRetry={() => void store.load()} />
-        ) : !list ? (
-          <Loading testID="kanban.archive.loading" />
-        ) : !list.length ? (
-          <Empty testID="kanban.archive.empty" icon="archive" title={t(data.q ? "noArchiveHit" : tab === "cards" ? "noArchive" : "noArchiveCol")} sub={!data.q && tab === "cards" ? t("noArchiveSub") : undefined} />
-        ) : (
-          <List>
-            {tab === "cards"
-              ? rows!.cards.map((x, i) => row(x.id, i, x.title, line(x.at, x.by), can.cards, () => store.restoreCard(x.id), () => go(x.id)))
-              : rows!.columns.map((x, i) => row(x.id, i, x.name, line(x.at, t("cards", { n: x.cards })), can.columns, () => store.restoreColumn(x.id)))}
-          </List>
-        )}
+      <Animated.View style={col}>
+        <KbTopBar screen="archive" title={t("archiveBox")} wide={wide} onBack={back} />
+        <View style={styles.tabs}>
+          <KbTabs
+            testID="kanban.archive.tab"
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              { key: "cards", label: n(rows?.cards) ? t("tabCardsN", { n: n(rows?.cards) }) : t("tabCards") },
+              { key: "columns", label: n(rows?.columns) ? t("tabColumnsN", { n: n(rows?.columns) }) : t("tabColumns") },
+            ]}
+          />
+        </View>
+        <View style={styles.find}>
+          <FindField
+            testID="kanban.archive.find"
+            label={t("findArchive")}
+            value={q}
+            onChange={(x) => {
+              setQ(x);
+              store.find(x, TYPE_MS);
+            }}
+          />
+        </View>
+      </Animated.View>
+      <ScrollView testID="kanban.archive.list" style={styles.root} contentContainerStyle={styles.grow} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={c.textMuted} />}>
+        <Animated.View style={[styles.page, col]}>
+          {data.error !== null ? (
+            <KbLoadError testID="kanban.archive.error" fail={kbLoadFail(data.error)} onRetry={() => void store.load()} />
+          ) : !list ? (
+            <Loading testID="kanban.archive.loading" />
+          ) : !list.length ? (
+            <Empty testID="kanban.archive.empty" icon="archive" title={t(data.q ? "noArchiveHit" : tab === "cards" ? "noArchive" : "noArchiveCol")} sub={!data.q && tab === "cards" ? t("noArchiveSub") : undefined} />
+          ) : (
+            <List>
+              {tab === "cards"
+                ? rows!.cards.map((x, i) => row(x.id, i, list.length, x.title, line(x.at, x.by), can.cards, () => store.restoreCard(x.id), () => go(x.id)))
+                : rows!.columns.map((x, i) => row(x.id, i, list.length, x.name, line(x.at, t("cards", { n: x.cards })), can.columns, () => store.restoreColumn(x.id)))}
+            </List>
+          )}
+        </Animated.View>
       </ScrollView>
-      <UndoBar screen="archive" bar={bar} canUndo={false} onUndo={() => {}} onClose={() => setBar(null)} wide={false} bottom={CTA_BOTTOM} />
+      <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
+        <UndoBar screen="archive" bar={bar} canUndo={false} onUndo={() => {}} onClose={() => setBar(null)} wide={false} bottom={CTA_BOTTOM} />
+      </Animated.View>
     </>
-  );
-  const side = open ? (
-    <CardBody key={open} ctl={card} wide onClose={() => setOpen(null)} />
-  ) : (
-    <View style={styles.side}>
-      <Icon name="archive" size={34} color={c.iconDim} />
-    </View>
   );
   return (
     <View style={styles.root}>
+      <Stack.Screen options={{ gestureEnabled: !panel.open }} />
       <AiryScreen testID="kanban.archive" topBar={wide ? <SecTopBar zone="systems" activePath={`/app/sys/${sys}`} showPlus={false} /> : undefined}>
-        {wide ? <SplitView testID="kanban.split" list={pane} detail={side} /> : pane}
+        {pane}
+        {wide && open ? (
+          <CardPanel ctl={panel}>
+            <CardBody key={open} ctl={card} wide onClose={panel.close} />
+          </CardPanel>
+        ) : null}
       </AiryScreen>
       {wide && open ? <CardSheets ctl={card} /> : null}
     </View>
@@ -226,13 +235,17 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   tabs: { marginTop: -8 }, // แบบ: ห่างหัวจอ 6
   find: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 12 },
+  grow: { flexGrow: 1 },
   page: { flexGrow: 1, paddingHorizontal: 20, paddingBottom: 100 },
+  over: { position: "absolute", top: 0, bottom: 0 },
+  overPhone: { left: 0, right: 0 },
   row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 62, paddingLeft: 16, paddingRight: 14 },
+  top: { borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  bottom: { borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
   mid: { flex: 1, minWidth: 0, minHeight: 61, justifyContent: "center", paddingVertical: 9 },
   t: { fontSize: 16, lineHeight: 21.6, fontWeight: "600", paddingTop: 4, marginTop: -4 },
   s: { fontSize: 14, lineHeight: 19.6 },
   backHit: { minHeight: 44, justifyContent: "center" },
   back: { height: 36, borderRadius: 10, paddingHorizontal: 12, justifyContent: "center" },
   backT: { fontSize: 16, lineHeight: 22 },
-  side: { flex: 1, alignItems: "center", justifyContent: "center" },
 });

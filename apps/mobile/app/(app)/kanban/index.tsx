@@ -6,7 +6,7 @@
 //   TODO(K7): แถวที่เหลือของเมนู ⋯ (SysMenu.png · ตอนนี้มีแค่เปิดแบบเว็บ)
 import { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import Animated from "react-native-reanimated";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -14,13 +14,13 @@ import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { kbLoadFail } from "@/src/features/kanban/api";
 import { CardBody } from "@/src/features/kanban/CardBody";
-import { CardPanel, useCardPanel } from "@/src/features/kanban/CardPanel";
+import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { CardSheets } from "@/src/features/kanban/cardSheets";
 import { BoardList, Empty, InboxList, TaskList } from "@/src/features/kanban/HomeBody";
 import type { InboxItem } from "@/src/features/kanban/home";
 import { InboxSheet, QuickAddSheet } from "@/src/features/kanban/homeSheets";
 import { NewBoardSheet } from "@/src/features/kanban/newBoard";
-import { fabShown, listBox } from "@/src/features/kanban/panel";
+import { fabShown } from "@/src/features/kanban/panel";
 import { UndoBar } from "@/src/features/kanban/sheets";
 import { useKbT } from "@/src/features/kanban/strings";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
@@ -59,7 +59,7 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
   const [item, setItem] = useState<{ item: InboxItem; place: boolean } | null>(null);
   const panel = useCardPanel<{ id: string; sys: string }>(); // การ์ดในแผงขวา (แท็บเล็ต)
   const open = panel.item;
-  const { show, progress } = panel;
+  const { show } = panel;
   const ctl = useHome({ tenantId, sys: only, beside: wide && !!open, counts: tab === "boards" });
   const card = useCard({ cardId: wide ? (open?.id ?? null) : null, sys: open?.sys ?? null, tenantId });
   const { data, focus } = ctl;
@@ -67,13 +67,7 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
   useFocusEffect(focus);
   useLateFails(tenantId, ctl.warn);
 
-  // แท็บเล็ต: รายการอยู่กลางจอ กว้างพออ่าน · แผงเปิด = เลื่อนไปชิดซ้ายพร้อมกัน (ความกว้างเปลี่ยนครั้งเดียว ที่ขยับทุกเฟรมมีแค่ transform)
-  const rest = listBox(panel.area, 0);
-  const box = listBox(panel.area, panel.cover);
-  // จอแคบ: คง glide ไว้ด้วยระยะ 0 — ถอดสไตล์ออกเฉย ๆ Reanimated ไม่ล้าง transform ที่ค้าง (รายการเยื้องซ้าย)
-  const shift = wide ? listBox(panel.area, panel.width).left - rest.left : 0;
-  const glide = useAnimatedStyle(() => ({ transform: [{ translateX: progress.value * shift }] }));
-  const col = [wide ? { marginLeft: rest.left, width: box.width } : null, glide];
+  const col = useListCol(panel);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -106,7 +100,7 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
       <Animated.View style={col}>
         <KbTopBar screen="home" title={t("title")} wide={wide} onBack={wide ? undefined : back} right={
             <>
-              {noSystem ? null : <PlainIconBtn testID="kanban.home.search" icon="search" label={t("searchTitle")} onPress={() => router.push("/kanban/search")} />}
+              {noSystem ? null : <PlainIconBtn testID="kanban.home.search" icon="search" label={t("searchTitle")} onPress={() => router.push({ pathname: "/kanban/search", params: only ? { sys: only } : {} })} />}
               <MoreBtn screen="home" onPress={() => setMenu(true)} />
             </>
           }
