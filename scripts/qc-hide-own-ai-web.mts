@@ -5,7 +5,7 @@
 //   HIDEWEB-4  ต้นทาง (static): จุดซ่อนทุกจุดอ่านสวิตช์ · ไม่มีการอ่าน env ฝั่งไคลเอนต์ · ไม่มีคำต้องห้ามในหน้าใหม่ · ภาพ/DOM จริงอยู่ที่ visual-hide-own-ai.mts
 //   (รอบแก้ H2-R1 · เขียนก่อนตัวแก้) HIDEWEB-5 แผนหลายขั้น · -6 ยอด/ค่าบนการ์ดบัญชีและบิลขาย · -7 action ที่ซ่อนถูกยิงตรง + การ์ดวงเงิน ·
 //   (รอบแก้ H2-R2) HIDEWEB-12 สกุลต่างประเทศ · -13 ยอดของทุกงานลงเงิน · -14 ชื่อสิ่งที่อ้างถึง · -15 แก้ก่อนอนุมัติ · -16 ปลอมบรรทัด/ชื่อสมุด · -17 CRM/สมาชิก/opId/แผนของแอป · -18 กดพร้อมกัน · -19 ข้อความ
-//   (รอบแก้ H2-R3) HIDEWEB-20 ทุกงานเขียนของบัญชีถูกจัดประเภท + ยอดของงานที่เพิ่ม · -21 ค่าธรรมเนียม · -22 ชื่อ/ไม่พบ/อ่านไม่ได้ ของสมาชิก-CRM · -23 ข้อความยาว/อักขระขึ้นบรรทัด · -24 แก้ใบที่ไม่ใช่บัญชี · -25 ข้ามสมุด
+//   (รอบแก้ H2-R3) HIDEWEB-20 ทุกงานเขียนของบัญชีถูกจัดประเภท + ยอดของงานที่เพิ่ม · -21 ค่าธรรมเนียม · -22 ชื่อ/ไม่พบ/อ่านไม่ได้ ของสมาชิก-CRM · -23 ข้อความยาว/อักขระขึ้นบรรทัด · -24 แก้ใบที่ไม่ใช่บัญชี · -25 ข้ามสมุด · -26 MCP รายการ · -27 VAT บนการ์ด
 //   HIDEWEB-8 ใบท่วม 201 ใบ · -9 ชุด/สลับร้าน/ใบจบแล้ว/คนถูกถอด/การเชื่อมถูกตัด/หมดอายุ · -10 ข้อความตามสวิตช์ · -11 ตัวเลขเมนู
 // ทุกข้อรันทั้งสวิตช์ปิด (ค่าเริ่มต้น) และเปิดเมื่อเกี่ยวข้อง · สร้างร้านของตัวเอง ลบเมื่อจบ · fetch ออกนอกถูกกั้น
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-hide-own-ai-web.mts
@@ -1285,6 +1285,41 @@ try {
       chk("HIDEWEB-25.2", "ของสมุดตัวเอง: ชื่อผู้ติดต่อ/เลขเอกสารอยู่บนการ์ด แต่ไม่อยู่ในบรรทัดหัวที่คืน AI ภายนอก", /ลูกค้าหักเรา/.test(c.db.summary) && !/ลูกค้าหักเรา/.test(headOf(c.db.summary)) && v.db.summary.includes(no) && !headOf(v.db.summary).includes(no) && headOf(v.db.summary).includes(baht2(123_400)), [c.db.summary, v.db.summary]);
     } finally {
       await P.appSystem.update({ where: { id: b2 }, data: { active: false } }).catch(() => null);
+    }
+  });
+  await group("HIDEWEB-26", "MCP: ผลของเครื่องมือที่เป็นรายการต้องไม่กลายเป็น structuredContent ว่าง (พบจากไคลเอนต์จริง)", async () => {
+    const S: Any = await imp("@/lib/api-keys/scopes");
+    const kk = await mkKey2("คีย์บอร์ด R3", { scopes: [...S.KANBAN_SCOPE_KEYS], systemId: A.sys.KANBAN });
+    for (const n of ["บอร์ด 26 ก", "บอร์ด 26 ข"]) await P.kanbanBoard.create({ data: { tenantId: tid, systemId: A.sys.KANBAN, name: n } });
+    const call = async (bearer: string, name: string, a: Any = {}): Promise<Any> => { rl.resetRateLimit(`apiv1:${kk.id}`); rl.resetRateLimit(`apiv1:${key.id}`); const r: Response = await mcpRoute.POST(new Request("http://qc.invalid/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++rid, method: "tools/call", params: { name, arguments: a } }) })); return (await r.json() as Any).result; };
+    const gO = await mkGrant(owner, "Claude R3");
+    const got: Any[] = [];
+    for (const [sw, set] of [["ปิด", OFF], ["เปิด", ON]] as const) for (const [who, b] of [["คีย์", kk.rawKey], ["คน", gO.token]] as const) { set(); got.push([sw, who, await call(b, "kanban_list_boards")]); }
+    OFF();
+    const bad = got.filter(([, , r]) => { const t = JSON.parse(r?.content?.[0]?.text ?? "null"); return !Array.isArray(t) || t.length < 2 || JSON.stringify(r.structuredContent?.items) !== JSON.stringify(t) || Object.keys(r.structuredContent).length !== 1; });
+    chk("HIDEWEB-26.1", "kanban_list_boards (ทางคีย์/ทางคน × สวิตช์ปิด/เปิด): structuredContent.items = รายการใน text ครบทุกแถว", bad.length === 0, bad.map(([a0, b0, r]) => [a0, b0, r?.structuredContent, String(r?.content?.[0]?.text).slice(0, 160)]));
+    const srv: Any = await imp("@/lib/mcp/server");
+    const f = srv.structuredOf ?? (() => "ไม่มีฟังก์ชัน");
+    chk("HIDEWEB-26.2", "object เดิมไม่เปลี่ยนรูป · ผลที่ไม่ใช่ object/array หรืออ่านไม่ได้ = ไม่ส่ง structuredContent (ไม่ใช่ {})", JSON.stringify(f('{"a":1,"b":[2]}')) === '{"a":1,"b":[2]}' && JSON.stringify(f("[]")) === '{"items":[]}' && ['"x"', "5", "null", "ข้อความธรรมดา", ""].every((x) => f(x) === undefined), ['{"a":1}', "[]", '"x"', "null", "ข้อความ"].map((x) => f(x)));
+  });
+
+  await group("HIDEWEB-27", "การ์ดสร้างเอกสารต้องตรงกับ VAT ที่ตัวลงมือใช้จริง", async () => {
+    const x = await acct();
+    const doc = async (c: Any) => { const ok = await x.confirm(c.id); const d = await P.accountDocument.findFirst({ where: { ...x.ctx, docType: "QUOTATION" }, orderBy: { createdAt: "desc" } }); return { ok: ok.ok, note: ok.note, vatMode: d?.vatMode, vat: d?.vatAmount, total: d?.grandTotal }; };
+    const args = (extra: Any = {}) => ({ type: "QUOTATION", contactId: x.shop.cust.id, lines: [{ description: "ทริปดำน้ำ", qty: 2, unitPriceSatang: 150_000 }], ...extra });
+    const c1 = await x.card("account_create_document", args({ vatMode: "NONE" }));
+    const d1 = await doc(c1);
+    chk("HIDEWEB-27.1", "ไม่มี VAT: บรรทัดรายการไม่แสดงอัตรา VAT · ยอดบนการ์ด = ยอดเอกสารจริง (ไม่มี VAT)", /วิธีคิด VAT: ไม่มี VAT/.test(c1.summary) && !/อัตรา VAT|7%/.test(c1.summary) && c1.summary.includes(baht2(300_000)) && d1.ok && d1.vat === 0 && d1.total === 300_000, { s: c1.summary, d1 });
+    const c2 = await x.card("account_create_document", args({ vatMode: "EXCLUDE" }));
+    const d2 = await doc(c2);
+    chk("HIDEWEB-27.2", "แยก VAT: ยังแสดงอัตรา 7% · ยอดรวม VAT = เอกสารจริง", /อัตรา VAT 7%/.test(c2.summary) && c2.summary.includes(baht2(321_000)) && d2.ok && d2.total === 321_000, { s: c2.summary, d2 });
+    await P.accountSettings.updateMany({ where: { ...x.ctx }, data: { vatRegistered: false } });
+    try {
+      const c3 = await x.card("account_create_document", args({ vatMode: "EXCLUDE", lines: [{ description: "ทริปดำน้ำ", qty: 2, unitPriceSatang: 150_000, vatRateBp: 700 }] }));
+      const d3 = await doc(c3);
+      chk("HIDEWEB-27.3", "สมุดไม่จด VAT แต่ AI ส่ง 7% มา: ตัวลงมือไม่คิด VAT ⇒ การ์ดบอกไม่มี VAT และยอดไม่รวม VAT", /ไม่มี VAT/.test(c3.summary) && !/อัตรา VAT 7%/.test(c3.summary) && c3.summary.includes(baht2(300_000)) && !c3.summary.includes(baht2(321_000)) && c3.fence?.amountSatang === 300_000 && d3.ok && d3.vat === 0 && d3.total === 300_000, { s: c3.summary, f: c3.fence, d3 });
+    } finally {
+      await P.accountSettings.updateMany({ where: { ...x.ctx }, data: { vatRegistered: true } });
     }
   });
 } finally {
