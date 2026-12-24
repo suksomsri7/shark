@@ -168,12 +168,44 @@ await test("ชุดคนที่เซิร์ฟเวอร์ตอบ�
     eq(r.waiting(), want, JSON.stringify(res));
   }
 });
-await test("รุ่นเนื้อหา: แก้สองช่องติดกัน ช่องหลังอ้างรุ่นที่เพิ่งได้ · ส่งซ้ำ = เนื้อและคีย์เดิม · ตั้งวันก็เลื่อนรุ่น", async () => {
+await test("รุ่นเนื้อหา: แก้สองช่องติดกัน ช่องหลังอ้างรุ่นที่เพิ่งได้ · ส่งซ้ำ = เนื้อและคีย์เดิม · ตั้งวันเลื่อนรุ่นเมื่อชื่อ/รายละเอียดตรงกับที่จอถือ", async () => {
   const r = await cardRig(page()); r.s.rename("ใหม่"); r.s.describe("ข"); r.s.setDue("2026-12-25T00:00:00.000Z"); r.s.rename("ใหม่กว่า"); await flush();
   await r.no("update", new Error("net")); await r.ok("update", { contentVersion: "v2" });
   eq(r.sent("update").slice(0, 2).map((c) => [c.args[0].version, c.args[1]]), [["v1", "key1"], ["v1", "key1"]], "ส่งซ้ำ");
   eq((await r.ok("update", { contentVersion: "v3" })).args[0], { description: "ข", version: "v2" }, "รายละเอียด");
-  await r.ok("setDue", { contentVersion: "v4" }); eq((await r.ok("update", { contentVersion: "v5" })).args[0], { title: "ใหม่กว่า", version: "v4" }, "หลังตั้งวัน");
+  await r.ok("setDue", { contentVersion: "v4", title: "ใหม่", description: "<p>ข</p>" }); eq((await r.ok("update", { contentVersion: "v5" })).args[0], { title: "ใหม่กว่า", version: "v4" }, "หลังตั้งวัน");
+});
+/** การ์ดบนเซิร์ฟเวอร์ปลอม: ตั้งวันไม่ตรวจรุ่น แต่ตอบรุ่น+เนื้อหาล่าสุด · แก้ข้อความตรวจรุ่น (กติกา api/ops/cards.ts) */
+async function cardServer(r, db) {
+  for (let i = 0; i < 10 && r.waiting(); i++) {
+    for (const kind of r.waiting().split(",")) {
+      if (kind === "open") await r.ok("open", page({ title: db.title, text: db.text, version: `v${db.v}` }));
+      else if (kind === "setDue") { db.v++; await r.ok("setDue", { contentVersion: `v${db.v}`, title: db.title, description: `<p>${db.text}</p>` }); }
+      else {
+        const { version, title, description } = r.sent("update").find((c) => c.open).args[0];
+        if (version !== `v${db.v}`) { await r.no("update", err(409, "state_conflict")); continue; }
+        db.v++; if (title !== undefined) db.title = title; if (description !== undefined) db.text = description;
+        await r.ok("update", { contentVersion: `v${db.v}` });
+      }
+    }
+  }
+}
+await test("ข1 A เปิด → B แก้รายละเอียด → A ตั้งกำหนดส่ง → A แก้รายละเอียด: ของ B ไม่ถูกทับ (ในคิวเดียวกัน = 409 · หลังโหลด = ถามก่อน)", async () => {
+  for (const wait of [false, true]) {
+    const db = { title: "T", text: "ก", v: 1 }, r = await cardRig(page({ title: "T" }));
+    Object.assign(db, { text: "ของ B", v: 2 });
+    r.s.setDue("2026-12-25T00:00:00.000Z"); await flush();
+    if (wait) { await cardServer(r, db); eq([r.s.data.card.text, r.s.describe("ของ A", "ก")], ["ของ B", "changed"], "โหลดแล้วถามก่อน"); }
+    else { r.s.describe("ของ A", "ก"); await flush(); await cardServer(r, db); eq([r.kinds(), r.s.data.unsent.detail.text], ["described,conflict", "ของ A"], "409"); }
+    eq([db.text, r.s.data.card.text], ["ของ B", "ของ B"], "ของ B ยังอยู่");
+  }
+});
+await test("ข1 ชื่อก็เหมือนกัน · คำตอบไม่มีชื่อ/รายละเอียดให้เทียบ = ไม่รับรุ่นใหม่ โหลดใหม่ · ไม่มีใครแก้ = ไม่โหลด แก้ต่อได้", async () => {
+  const db = { title: "ของ B", text: "ก", v: 2 }, r = await cardRig(page({ title: "T" }));
+  r.s.setDue("2026-12-25T00:00:00.000Z"); r.s.rename("ของ A", "T"); await flush(); await cardServer(r, db); eq([db.title, r.s.data.unsent.title.text], ["ของ B", "ของ A"], "ชื่อ");
+  const q = await cardRig(page()); q.s.setDue("2026-12-25T00:00:00.000Z"); await flush(); await q.ok("setDue", { contentVersion: "v2" }); eq([q.s.data.card.version, q.waiting()], ["v1", "open"], "ไม่มีให้เทียบ");
+  const one = { title: "T", text: "ก", v: 1 }, a = await cardRig(page({ title: "T" })); a.s.setDue("2026-12-25T00:00:00.000Z"); await flush(); await cardServer(a, one); eq([a.sent("open").length, a.s.data.card.version], [1, "v2"], "คนเดียว");
+  a.s.describe("ใหม่"); await flush(); await cardServer(a, one); eq([one.text, a.kinds()], ["ใหม่", "described"], "แก้ต่อ");
 });
 await test("409 จากรุ่นเนื้อหา: ข้อความอยู่ใน “ยังไม่ได้บันทึก” · โหลดการ์ดใหม่ · บันทึกซ้ำถามก่อนทับ แล้วส่งด้วยรุ่นล่าสุด", async () => {
   const r = await cardRig(page()); r.s.describe("ของฉัน"); await flush();
@@ -232,6 +264,14 @@ await test("ทิ้งงานเข้า รุ่นใหม่: ส่�
   r.s.dismiss("j"); await flush(); eq([r.inbox(), r.waiting()], ["ik", "dismiss"], "ส่งเลย"); eq(r.s.flush(), false, "ออกจากจอไม่มีอะไรค้าง");
   const u = r.notices[0].undo; r.s.undo(u); r.s.undo(u); await flush(); eq([r.inbox(), r.sent("reopen").length], ["ijk", 0], "รอทิ้งจบก่อน");
   await r.ok("dismiss"); eq(r.sent("reopen").map((c) => c.args.slice(0, 2)), [["s", "j"]], "เปิดคืนครั้งเดียว"); await r.ok("reopen"); eq([r.inbox(), r.kinds()], ["ijk", "dismissed"], "จบ");
+});
+await test("ก1 งานเข้า ทิ้ง/ย้อนรัว 3 4 5 ครั้งก่อนคำตอบแรก: ลำดับที่ส่งสลับกันพอดี เซิร์ฟเวอร์ลงท้ายตรงกับจอ", async () => {
+  for (const n of [3, 4, 5]) {
+    const r = await homeRig({ inbox: [item("i")] }); const log = [];
+    for (let i = 0; i < n; i++) { if (i % 2) r.s.undo(r.notices.filter((x) => x.undo).at(-1).undo); else r.s.dismiss("i"); await flush(); }
+    while (/dismiss|reopen/.test(r.waiting())) { const [kind, extra] = r.waiting().split(",").filter((x) => x !== "inbox"); eq(extra, undefined, "ทีละคำสั่ง"); log.push(kind); await r.ok(kind); }
+    eq([log.join(">"), r.inbox()], [Array.from({ length: n }, (_, i) => (i % 2 ? "reopen" : "dismiss")).join(">"), n % 2 ? "" : "i"], `${n} ครั้ง`);
+  }
 });
 await test("ทิ้งงานเข้า รุ่นใหม่: ทิ้งล้ม = กลับมา · ทิ้งล้มแต่กดย้อนไปแล้ว = เงียบ ไม่ส่ง reopen · เปิดคืนล้ม = หายและบอก", async () => {
   const a = await homeRig({ inbox: [item("i")] }); a.s.dismiss("i"); await flush(); await a.no("dismiss", err(500, "internal")); eq([a.inbox(), a.kinds()], ["i", "dismissed,failed"], "ล้ม");

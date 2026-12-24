@@ -419,19 +419,20 @@ export class HomeStore {
     this.begin(["tasks"]);
     this.emit();
     this.say({ kind: "undone" });
-    void (async () => {
+    // 🔴 จองคิวตั้งแต่กดย้อน (รอรหัสอยู่ในคิว) — ไม่งั้นการติ๊กครั้งถัดไปแซงการย้อน เซิร์ฟเวอร์ลงท้ายคนละสถานะกับจอ
+    void this.inTurn(task.id, async () => {
       const token = await job.token; // ทำเสร็จไม่สำเร็จ = ไม่มีอะไรให้ย้อน
       if (!token) return;
       const send = this.keyed((key) => this.deps.api.undo(task.systemId, token, key));
       try {
-        await this.inTurn(task.id, send);
+        await send();
         this.deps.onWritten(task.boardId);
       } catch (e) {
         if (!this.jobs.has(task.id)) this.drop("tasks", task.id);
         this.say({ kind: "failed", error: e });
       }
       this.stale.add("tasks");
-    })().finally(() => {
+    }).finally(() => {
       this.end(["tasks"]);
       this.emit();
     });
@@ -460,8 +461,10 @@ export class HomeStore {
         (e) => {
           this.stale.add("inbox");
           if (statusOf(e) === 404 || (job.undone && unanswered(e))) return true;
-          this.hidden.delete(item.id);
-          if (!job.undone) this.say({ kind: "failed", error: e });
+          if (!job.undone) {
+            this.hidden.delete(item.id); // ย้อนไปแล้ว = แถวกลับมาแล้ว (หรือถูกทิ้งซ้ำ ห้ามเผยแถวของครั้งหลัง)
+            this.say({ kind: "failed", error: e });
+          }
           return false;
         },
       )
@@ -487,17 +490,18 @@ export class HomeStore {
     put();
     this.begin(["inbox"]);
     this.emit();
-    void (async () => {
+    // จองคิวตั้งแต่กดย้อน (เหตุผลเดียวกับ undo)
+    void this.inTurn(item.id, async () => {
       if (!(await job.gone)) return;
       const send = this.keyed((key) => this.deps.api.reopen!(item.systemId, item.id, key));
       this.stale.add("inbox");
       try {
-        await this.inTurn(item.id, send);
+        await send();
       } catch (e) {
         this.drop("inbox", item.id);
         this.say({ kind: "failed", error: e });
       }
-    })().finally(() => {
+    }).finally(() => {
       this.end(["inbox"]);
       this.emit();
     });

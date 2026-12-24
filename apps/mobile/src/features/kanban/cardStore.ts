@@ -9,7 +9,7 @@ import type { BoardFetch } from "./boardStore";
 import { blankNotes, sameKey, type CardNotes, type Kept, type KeptStep } from "./drafts";
 import { applyMove, indexOfOrigin, locate, replayMove, type Anchors, type BoardRole, type KbColumn, type Origin } from "./model";
 import { codeOf, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
-import { plainOf, toStored } from "./richtext";
+import { htmlToEditable, plainOf, toStored } from "./richtext";
 import type { CardPatch, CardViewer } from "./wire";
 
 export type Person = { userId: string; name: string };
@@ -96,7 +96,8 @@ export type CardApi = {
   reopen?(key: string): Promise<{ columnId: string; columnName: string } | null>;
   /** คืนรุ่นใหม่ของเนื้อหา (รุ่นก่อนไม่คืน) */
   update(patch: CardPatch, key: string): Promise<{ contentVersion?: string } | null | void>;
-  setDue(dueAt: string | null, key: string): Promise<{ contentVersion?: string } | null | void>;
+  /** ไม่มีด่านรุ่นเนื้อหา: `contentVersion` เป็นของเนื้อหาล่าสุดทั้งใบ อาจรวมของคนอื่นที่จอยังไม่เห็น */
+  setDue(dueAt: string | null, key: string): Promise<{ contentVersion?: string; title?: string; description?: string | null } | null | void>;
   setPeople(change: SetChange, key: string): Promise<SetResult>;
   setLabels(change: SetChange, key: string): Promise<SetResult>;
   archive(key: string): Promise<unknown>;
@@ -325,6 +326,12 @@ export class CardStore {
       return n.card.version ? { ...n, card: { ...n.card, version: r?.contentVersion } } : n;
     };
   }
+  /** ชื่อและรายละเอียดในคำตอบตรงกับที่จอถืออยู่ไหม · ไม่มีให้เทียบ = ไม่ตรง (เทียบในรูปที่เซิร์ฟเวอร์เก็บ — ข้อความที่เพิ่งพิมพ์เองเว้นวรรคต่างได้) */
+  private sameContent(k: CardInfo, r: { title?: string; description?: string | null }): boolean {
+    if (r.title === undefined || r.description === undefined) return false;
+    const d = htmlToEditable(r.description);
+    return r.title === k.title && d.lossy === k.lossy && (d.text === k.text || toStored(d.text) === toStored(k.text));
+  }
   /** ชุดจริงหลังแก้ไม่ตรงกับที่จอคิด (คนอื่นแก้พร้อมกัน) ⇒ โหลดใหม่ */
   private checkSet(r: SetResult, want: string[]): void {
     const got = r?.changed === undefined ? null : (r.assigneeUserIds ?? r.labelIds);
@@ -379,7 +386,17 @@ export class CardStore {
     if (dueAt === this.data?.card.dueAt) return;
     const send = this.keyed((key) => this.deps.api.setDue(dueAt, key));
     const put = onCard((k) => ({ ...k, dueAt }));
-    this.go("edit", put, async () => this.versioned(put, await send()));
+    this.go("edit", put, async () => {
+      const r = await send();
+      return (b) => {
+        const n = put(b);
+        if (!n.card.version) return n;
+        if (r?.contentVersion && this.sameContent(n.card, r)) return { ...n, card: { ...n.card, version: r.contentVersion } };
+        // 🔴 มีคนแก้ไปแล้ว: คงรุ่นเก่าไว้ ⇒ การแก้ที่รอคิวอยู่ได้ 409 แทนที่จะทับของเขาเงียบ ๆ · แล้วโหลดใหม่
+        this.stale = true;
+        return n;
+      };
+    });
   }
   /** `was` = คนที่แสดงตอนเลือก — ส่งเฉพาะที่ต่างกัน วางบนค่าล่าสุด */
   setPeople(next: Person[], was: Person[] = this.data?.card.people ?? []): void {

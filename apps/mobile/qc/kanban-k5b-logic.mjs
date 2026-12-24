@@ -197,6 +197,24 @@ await test("ก1 แตะวงกลมสองครั้งที่จุ
   await r.ok("complete", { undoToken: "ta" });
   eq([r.tasks(), r.sent("complete").map((c) => c.args[1]), r.sent("undo").map((c) => c.args[1])], ["ab", ["a"], ["ta"]], "คำสั่ง");
 });
+await test("ก1 แตะวงกลมรัว 3 4 5 ครั้งก่อนคำตอบแรก: ลำดับที่ส่งสลับกันพอดี เซิร์ฟเวอร์ลงท้ายตรงกับจอ", async () => {
+  for (const n of [3, 4, 5]) {
+    const r = rig(); await r.start({ tasks: [task("a")] }); const log = [];
+    for (let i = 0; i < n; i++) { r.s.toggle("a"); await flush(); }
+    for (let t = 1; r.waiting("complete") || r.waiting("undo"); ) {
+      eq(r.waiting("complete") + r.waiting("undo"), 1, "ทีละคำสั่ง");
+      if (r.waiting("complete")) { log.push("complete"); await r.ok("complete", { undoToken: `t${t++}` }); }
+      else { const c = await r.ok("undo"); log.push("undo"); eq(c.args[1], `t${t - 1}`, "รหัสของครั้งล่าสุด"); }
+    }
+    eq([log.join(">"), r.tasks()], [Array.from({ length: n }, (_, i) => (i % 2 ? "undo" : "complete")).join(">"), n % 2 ? "a+" : "a"], `${n} ครั้ง`);
+  }
+});
+await test("ก1 แตะสามครั้ง คำสั่งแรกล้ม: ไม่มีอะไรให้ย้อน ครั้งที่สามยังส่ง จอเสร็จตรงกัน", async () => {
+  const r = rig(); await r.start({ tasks: [task("a")] });
+  for (let i = 0; i < 3; i++) { r.s.toggle("a"); await flush(); }
+  await r.no("complete", err(409, "state_conflict")); eq([r.waiting("undo"), r.waiting("complete"), r.tasks()], [0, 1, "a+"], "ส่งต่อ");
+  await r.ok("complete", { undoToken: "t" }); await r.barGone(); eq(r.tasks(), "", "เสร็จ");
+});
 await test("ก1 ติ๊กสามใบติดกัน: ย้อนได้ทุกใบ รวมใบแรก · แถบหาย = ที่เหลือออกพร้อมกัน", async () => {
   const r = rig(); await r.start({ tasks: ["a", "b", "c", "d"].map((x) => task(x)) });
   for (const x of ["a", "b", "c"]) { r.s.toggle(x); await flush(); await r.ok("complete", { undoToken: `t${x}` }); }
