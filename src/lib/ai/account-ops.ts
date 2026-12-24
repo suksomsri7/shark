@@ -53,7 +53,7 @@ import {
 import { isLegalWarningCode } from "@/lib/core/settings/legal/warnings";
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ◂
 import { neutralAiWords } from "./neutral-words"; // H2-R1 ◂
-import { detailLines, idNamesOf, payloadFields } from "./payload-detail"; // H2-R1 ◂
+import { detailLines, idNamesWithin, payloadFields } from "./payload-detail"; // H2-R1 ◂
 import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { fcText } from "@/lib/modules/account/fx-shared"; // H2-R2 (S1) ◂
 import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
@@ -919,13 +919,26 @@ async function documentLabelOf(
   };
 }
 
-/** ทรัพยากรแรกของ path ที่ `{id}` ชี้ — ค้นชื่อได้ครบ (payload-detail) ⇒ ไม่เจอ = "ไม่พบในร้าน" จริง */
-const ID_LOOKED_UP = new Set(["documents", "contacts", "products", "finance-accounts", "cheques", "payment-requests", "assets", "goods-receipts", "stock-documents", "marketplace", "reconcile", "payment-files", "recurring-rules", "deferrals"]);
+/**
+ * H2-R3 (ก1) ▸ รหัสใน path → ชื่อช่องที่บอกชนิดแถว (`/reconcile/aliases/{id}` = aliasId) — ตัวค้นชื่อรู้ว่าต้องค้นตารางไหน ·
+ *   ช่องที่ไม่มีตารางให้ค้น = "ระบบอ่านชื่อไม่ได้" (ไม่ใช่ "ไม่พบในร้าน") ◂
+ */
+const PARAM_AS: Record<string, string> = { aliaseId: "aliasId", recoverieId: "recoveryId", lineId: "statementLineId" };
+function namedParams(op: ApiOp, params: Record<string, string>, taken: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const { arg, param } of pathArgsOf(op)) {
+    if (params[param] === undefined) continue;
+    const name = param === "id" ? (PARAM_AS[arg] ?? arg) : param;
+    out[name in taken ? param : name] = params[param]!;
+  }
+  return out;
+}
 
 /**
  * คำสรุปบนการ์ด (H2-R2 จัดลำดับใหม่ · M1): บรรทัดหัว = ชื่องาน · เอกสาร · **ยอด** · ผู้ติดต่อ · "ชื่อ" →
  *   บรรทัดของเซิร์ฟเวอร์ (สมุด · ขยายความยอด · จาก→ไป · เดบิต/เครดิต) → ช่องที่จะบันทึก → ค่าอิสระ (เหตุผล ชื่อ หมายเหตุ) ท้ายสุด ·
  *   ทุกค่าที่ไม่ใช่ข้อความของเราผ่าน `cardText` (ปลอมบรรทัด/ซ่อนอักขระไม่ได้)
+ *   H2-R3 (ต3) ▸ ชื่อ/เลขที่ที่ได้จากการค้นรหัส อยู่ในบรรทัดรายละเอียดเท่านั้น (บรรทัดหัวกลับไปถึง AI ภายนอก) และค้นเฉพาะสมุดที่จะลงมือ ◂
  */
 async function summarize(prepared: Prepared, tenantId: string, systemId: string): Promise<string> {
   const { op, input, params, args } = prepared;
@@ -942,20 +955,18 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
     shown.add("toType");
   }
 
-  const fields: Record<string, unknown> = { ...params, ...body };
-  const names = await idNamesOf(tenantId, fields);
-  names.idSearched = ID_LOOKED_UP.has(op.path.split("/").filter(Boolean)[0] ?? "");
-  const nameOf = (id: unknown) => (typeof id === "string" ? (names.get(id) ?? "ไม่พบในสมุด") : "—");
+  const own = namedParams(op, params, body);
+  const fields: Record<string, unknown> = { ...own, ...body };
+  if (op.path.startsWith("/products") && "unitId" in fields) (fields.productUnitId = fields.unitId), delete fields.unitId; // หน่วยนับ ไม่ใช่สาขา
+  const names = await idNamesWithin(tenantId, ["account", "org"], { account: systemId }, fields);
+  const nameOf = (id: unknown, key = "accountId") => (typeof id === "string" ? (names.get(id) ?? (names.searched.has(key) ? "ไม่พบในสมุด" : "ระบบอ่านชื่อไม่ได้")) : "—");
+  const refs: string[] = []; // ชื่อที่ค้นจากรหัส → บรรทัดรายละเอียดบนสุด
 
   const docId = params.id ?? body.documentId ?? args.documentId;
   const doc = await documentLabelOf(tenantId, systemId, docId);
   if (doc) {
-    parts.push(cardText(doc.text));
-    for (const k of ["documentId", "id"]) if ((params[k] ?? body[k]) === docId) shown.add(k);
-  }
-  if (params.paymentId) {
-    parts.push(names.has(params.paymentId) ? `รายการชำระ ${names.get(params.paymentId)}` : `รายการชำระ — ไม่พบในร้าน (รหัสลงท้าย ${cardText(params.paymentId.slice(-6))})`); // H2-R2 (S3) ◂
-    shown.add("paymentId");
+    refs.push(`เอกสาร: ${cardText(doc.text)}`);
+    for (const [k, v] of Object.entries(fields)) if (v === docId) shown.add(k);
   }
   if (params.key) parts.push(`งวด ${cardText(params.key)}`), shown.add("key");
   if (typeof body.period === "string") parts.push(`งวด ${cardText(body.period)}`), shown.add("period");
@@ -970,18 +981,20 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   const amount = posting ? (post?.satang ?? 0) : (await fenceAmountOf(op.id, input, params, tenantId, systemId)) || (op.id === "documents.get" ? 0 : (doc?.amountSatang ?? 0));
   if (posting && !post) parts.push("ยอด: ระบบอ่านยอดไม่ได้");
   else if (amount > 0) {
-    parts.push(`ยอด ${bahtText(amount)} บาท${!hasFx && wht > 0 && money + wht === amount ? ` (เงิน ${bahtText(money)} + หัก ณ ที่จ่าย ${bahtText(wht)})` : ""}`);
+    const fee = amount - money - wht; // ฝั่งจ่าย: ค่าธรรมเนียมรวมอยู่ในยอด (H2-R3 ก3)
+    const split = !hasFx && money > 0 && (wht > 0 || fee > 0) && (fee === 0 || fee === post?.feeSatang);
+    parts.push(`ยอด ${bahtText(amount)} บาท${split ? ` (เงิน ${bahtText(money)}${wht > 0 ? ` + หัก ณ ที่จ่าย ${bahtText(wht)}` : ""}${fee > 0 ? ` + ค่าธรรมเนียม ${bahtText(fee)}` : ""})` : ""}`);
     for (const k of ["amountSatang", "amount", "tieOffSatang", "costSatang", "totalSatang"]) if (body[k] === amount) shown.add(k);
   }
 
   const contactId = body.contactId ?? body.keepId ?? args.contactId ?? params.id;
   const ownContact = await contactNameOf(tenantId, systemId, contactId);
   const contactName = ownContact ?? doc?.contact ?? null;
-  if (contactName) parts.push(`ผู้ติดต่อ ${cardText(contactName)}`);
-  if (ownContact) for (const k of ["contactId", "keepId", "id"]) if ((body[k] ?? params[k]) === contactId) shown.add(k);
+  if (contactName) refs.push(`ผู้ติดต่อ: ${cardText(contactName)}`);
+  if (ownContact) for (const [k, v] of Object.entries(fields)) if (v === contactId) shown.add(k);
   if (typeof body.mergeId === "string") {
     const other = await contactNameOf(tenantId, systemId, body.mergeId);
-    if (other) parts.push(`รวมกับ "${cardText(other)}"`), shown.add("mergeId");
+    if (other) refs.push(`รวมกับ: ${cardText(other)}`), shown.add("mergeId");
   }
   if (typeof body.name === "string") {
     parts.push(`"${cardText(body.name)}"`);
@@ -992,7 +1005,8 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   // H2-R2 (M2) ▸ ร้านมีหลายสมุด: บอกเล่มที่จะลงมือจริง (จาก systemId ไม่ใช่ชื่อที่ผู้เรียกส่ง) ◂
   const books = await tenantDb({ tenantId }).appSystem.findMany({ where: { type: "ACCOUNT" }, select: { id: true, name: true } });
   if (books.length > 1) lines.push(`สมุด: ${cardText(books.find((b) => b.id === systemId)?.name) || "ไม่พบสมุดนี้ในร้าน"}`);
-  lines.push(...(post?.lines ?? []).map(cardText));
+  lines.push(...(post?.lines ?? []).map((l) => cardText(l)));
+  lines.push(...refs);
 
   // TAXOPT2 ▸ วิธีปัด VAT: การ์ดยืนยันแสดง ก่อน → หลัง + ผลที่ตามมาเป็นภาษาไทย ◂
   if (op.id === "settings.vat-rounding.update" && (body.vatRounding === "LINE" || body.vatRounding === "DOCUMENT")) {
@@ -1007,11 +1021,11 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
     for (const raw of arr(body.lines)) {
       const l = rec(raw);
       const [side, v] = num(l.debitSatang) > 0 ? ["เดบิต", num(l.debitSatang)] : ["เครดิต", num(l.creditSatang)];
-      lines.push(`${side} ${nameOf(l.accountId)} ${bahtText(v as number)} บาท${l.contactId ? ` · ผู้ติดต่อ ${nameOf(l.contactId)}` : ""}${typeof l.memo === "string" && l.memo ? ` · ${cardText(l.memo)}` : ""}`);
+      lines.push(`${side} ${nameOf(l.accountId)} ${bahtText(v as number)} บาท${l.contactId ? ` · ผู้ติดต่อ ${nameOf(l.contactId, "contactId")}` : ""}${typeof l.memo === "string" && l.memo ? ` · ${cardText(l.memo)}` : ""}`);
     }
     shown.add("lines");
   } else if (op.id === "finance.transfer") {
-    lines.push(`จาก ${nameOf(body.fromId)} → ไป ${nameOf(body.toId)}`);
+    lines.push(`จาก ${nameOf(body.fromId, "fromId")} → ไป ${nameOf(body.toId, "toId")}`);
     shown.add("fromId").add("toId");
   } else if (op.id === "settings.assistant-limits.update") {
     const { assistantLimitsView } = await import("@/lib/modules/account/assistant-limits");

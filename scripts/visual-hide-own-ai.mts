@@ -387,6 +387,55 @@ try {
       await p.close();
     }
   }
+  if (want("ai-r3")) {
+    // รอบแก้ H2-R3: ปรับต้นทุนสต็อก · จ่ายมีค่าธรรมเนียม · การ์ดสมาชิก/CRM ที่อ่านชื่อได้ / อ่านไม่ได้
+    const F: Any = await imp("./qc-acc-v2-wht-fixture.mts"), exp: Any = await imp("@/lib/modules/account/expense");
+    const shop = await F.setupWhtShop(`QC HIDEVIS R3 ${TAG}`, `${TAG}-r3`);
+    tenants.push(shop.tid); users.push(shop.owner.id);
+    const T = shop.tid as string, cx = { tenantId: T, systemId: shop.SYS };
+    await P.tenant.update({ where: { id: T }, data: { name: "ร้านดำน้ำสุขใจ" } });
+    const mSys = (await P.appSystem.create({ data: { tenantId: T, type: "MEMBER", name: "สมาชิก" } })).id as string;
+    const cSys = (await P.appSystem.create({ data: { tenantId: T, type: "CRM", name: "ลูกค้าและดีล", settings: { crm: { uiVersion: 2, bridgesEnabled: true } } } })).id as string;
+    const tk = `hv${Math.random().toString(36).slice(2)}r3`, ttl = new Date(Date.now() + 2 * 3600_000);
+    await P.session.create({ data: { userId: shop.owner.id, tokenHash: sha256(tk), userAgent: "qc-visual-hide-ai", idleExpiresAt: ttl, expiresAt: ttl } });
+    const S: Any = await imp("@/lib/api-keys/scopes");
+    const mk = async (name: string, scopes: string[], systemId: string) => { const k = await ak.createApiKey({ tenantId: T }, name, { scopes, systemId }); await P.apiKey.update({ where: { id: k.id }, data: { mcpEnabledAt: new Date() } }); return k.rawKey as string; };
+    const kA = await mk("Claude ฝ่ายบัญชี", [...S.ACCOUNT_SCOPE_KEYS], shop.SYS);
+    const kM = await mk("Claude ฝ่ายสมาชิก", [...S.MEMBER_SCOPE_KEYS], mSys);
+    const kC = await mk("Claude ฝ่ายขาย", [...S.CRM_SCOPE_KEYS], cSys);
+    const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+    const prod = await P.accountProduct.create({ data: { ...cx, name: "ถังดำน้ำ 12 ลิตร", type: "GOODS", buyPrice: 1_000_000, qtyOnHand: 7 } });
+    const e = await exp.createExpenseDoc({ ...cx, docType: "EXPENSE", contactId: shop.vJur.id, issueDate: new Date(), vatMode: "NONE", lines: [{ description: "ซ่อมเรือ", qty: 1, unitPrice: 1_000_000, vatRateBp: 0 }] });
+    await exp.issueExpenseDoc(T, shop.SYS, e.id);
+    const coup = await P.coupon.create({ data: { tenantId: T, systemId: mSys, code: "NY2027", name: "คูปองปีใหม่", type: "PERCENT", percent: 10 } });
+    const party = await P.party.create({ data: { tenantId: T, name: "คุณวิชัย", kind: "PERSON" } });
+    const con = await P.crmContact.create({ data: { tenantId: T, systemId: cSys, name: "คุณวิชัย", firstName: "วิชัย", partyId: party.id, ownerUserId: shop.owner.id } });
+    const actv = await P.crmActivity.create({ data: { tenantId: T, systemId: cSys, contactId: con.id, title: "โทรนัดทดลองดำน้ำ", ownerUserId: shop.owner.id } });
+    const prop = (k: string, n: string, a: Any) => tool(k, n, a).catch((x: Error) => { console.log(`  ⚠️ ${n}`, x.message.slice(0, 260)); return ""; });
+    const ids: Record<string, string> = {
+      cost: await prop(kA, "account_issue_goods", { type: "COST_ADJUSTMENT", productId: prod.id, newCostSatang: 2_500_000, reason: "ราคาตลาดขึ้น" }),
+      fee: await prop(kA, "account_record_payment", { documentId: e.id, paidAt: today, amountSatang: 970_000, whtAmountSatang: 30_000, whtRateBp: 300, feeSatang: 250_000, financeAccountId: shop.bank.id }),
+      coupon: await prop(kM, "member_coupon_toggle", { couponId: coup.id, active: false }),
+      rule: await prop(kM, "member_point_rule_toggle", { ruleId: "cmzzzzzzzz0000zzzzzz999999", active: false }),
+      activity: await prop(kC, "crm_complete_activity", { activityId: actv.id, outcome: "นัดวันเสาร์" }),
+      missing: await prop(kC, "crm_complete_activity", { activityId: "cmzzzzzzzz0000zzzzzz999999" }),
+    };
+    for (const w of [390, 1280] as const) {
+      const p = await open(w, "/app/ai-inbox", tk, { tenant: T });
+      await snap(p, "ai-r3-list", w);
+      const tx: Record<string, string> = {};
+      for (const [n, id] of Object.entries(ids)) {
+        const el = id ? await p.$(`[data-id="${id}"]`) : null;
+        if (!el) { notShot.push(`ai-r3-${n}-${w}`); tx[n] = ""; continue; }
+        tx[n] = (await el.evaluate((x: Any) => x.innerText)) as string;
+        const file = `${OUT}/ai-r3-${n}-${w}-${MODE}.png`;
+        await el.screenshot({ path: file }); shots.push(file);
+      }
+      chk(`ai-r3-money-${w}`, "ปรับต้นทุน 105,000.00 + ชื่อสินค้า · จ่ายรวมค่าธรรมเนียม 12,500.00", /105,000\.00 บาท/.test(tx.cost!) && /ถังดำน้ำ/.test(tx.cost!) && /12,500\.00 บาท/.test(tx.fee!) && /ค่าธรรมเนียม 2,500\.00/.test(tx.fee!), tx);
+      chk(`ai-r3-names-${w}`, "อ่านชื่อได้ = ชื่อจริง · ไม่ได้ค้น = อ่านชื่อไม่ได้ · ค้นแล้วไม่มี = ไม่พบในร้าน", /คูปองปีใหม่/.test(tx.coupon!) && /ระบบอ่านชื่อไม่ได้/.test(tx.rule!) && /โทรนัดทดลองดำน้ำ/.test(tx.activity!) && /ไม่พบในร้าน/.test(tx.missing!), tx);
+      await p.close();
+    }
+  }
   if (want("notif")) for (const w of [390, 1280] as const) {
     const p = await open(w, "/app/notifications");
     chk(`notif-link-${w}`, "แถวแจ้งเตือนข้อเสนอมีลิงก์ไปหน้ารออนุมัติ", (await p.$eval('[data-testid="notif-ai-inbox"]', (x: Any) => x.getAttribute("href")).catch(() => null)) === "/app/ai-inbox");

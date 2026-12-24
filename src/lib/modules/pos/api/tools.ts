@@ -16,7 +16,7 @@
 // 🔴 ผลของ tool ≤ 8 KB (R2): ตัดแถวตามชนิด + ตัดซ้ำจนพอดี · ตัดคีย์ติดต่อ/เงินเดือนทิ้งเสมอ (ไม่มี tool ไหนอ่านค่าคอมฯ พนักงาน — P3.5 · R2)
 
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R2 ▸ ข้อความตามสวิตช์ ◂
-import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
+import { cardBody } from "@/lib/core/card-text"; // H2-R2 (M1) · H2-R3 ◂
 import { tenantDb } from "@/lib/core/db";
 import { evaluate, canAccessUnit, type MembershipCtx } from "@/lib/core/rbac";
 import type { ApiActor } from "@/lib/api/actor";
@@ -304,7 +304,16 @@ async function summarize(p: Prepared, t: Target, tenantId: string): Promise<stri
   if (scopeUnit) parts.push(`สาขา ${await unitName(scopeUnit)}`);
   else if (t.kind === "product") parts.push("ทุกสาขา");
   if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
-  return parts.map(cardText).join(" · ");
+  return parts.map(cardBody).join(" · ");
+}
+
+/** H2-R3 (ก4) ▸ คำสรุปของข้อเสนอที่ถูกแก้ก่อนอนุมัติ — ตัวเดียวกับตอนเสนอ ด้วยสิทธิ์สาขาของคนที่แก้ · null = คนนี้อ่านแถวเป้าหมายไม่ได้/ไม่รู้จักคำสั่ง ◂ */
+export async function summarizePosPayload(tenantId: string, person: PosToolPerson, payload: { opId: string; input: unknown; params: Record<string, string>; systemId: string }): Promise<string | null> {
+  const op = posToolOps().find((o) => o.id === payload.opId);
+  if (!op) return null;
+  const p: Prepared = { op, input: payload.input, params: payload.params };
+  const t = await targetOf(p, personActor("assistant", tenantId, payload.systemId, person), tenantId, payload.systemId);
+  return "error" in t ? null : summarize(p, t, tenantId);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

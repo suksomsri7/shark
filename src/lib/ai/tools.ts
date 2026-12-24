@@ -9,7 +9,7 @@
 //   แล้วเปิด tenantDb({ tenantId, systemId }) ให้ guard inject ตัวกรองให้ (ดู pattern marketing/service.ts)
 // - action tool ต้องมี conversationId (proposal ผูกบทสนทนา) — ไม่มี → คืน error JSON
 
-import { card, cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
+import { card, cardBody, cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { isPiiKey } from "./pii-keys"; // audit 1214 S2-A (R3 กลาง 14) ◂
 import { prisma, tenantDb } from "@/lib/core/db";
 import type { SystemType } from "@prisma/client";
@@ -454,7 +454,7 @@ async function propose(
 }
 
 /** การ์ดยืนยันต้องแสดงเนื้อหาบทความทั้งหมดที่จะถูกเขียน (ไม่ตัด) — ยาวเกินที่กล่องรออนุมัติแสดง ⇒ ด่าน "อ่านเต็มก่อนอนุมัติ" ทำงานเอง */
-const kbArticleSummary = (head: string, body: string, category: string | null) => `${cardText(head)}${category ? `\nหมวด: ${cardText(category)}` : ""}\nเนื้อหา: ${cardText(body)}`;
+const kbArticleSummary = (head: string, body: string, category: string | null) => `${cardText(head)}${category ? `\nหมวด: ${cardText(category)}` : ""}\nเนื้อหา: ${cardBody(body)}`;
 
 // ── 6) inventory_receive — เสนอรับสินค้าเข้าคลัง ──
 const inventoryReceive: AiTool = {
@@ -490,7 +490,7 @@ const inventoryReceive: AiTool = {
     const payload: Record<string, unknown> = { sku, qty };
     if (hasCost) payload.costSatang = Math.round(costBaht * 100);
     const summary =
-      `รับสินค้ารหัส ${sku} เข้าคลัง ${qty} หน่วย` + (hasCost ? ` (ต้นทุน ${costBaht} บาท/หน่วย)` : "");
+      `รับสินค้ารหัส ${cardText(sku)} เข้าคลัง ${qty} หน่วย` + (hasCost ? ` (ต้นทุน ${costBaht} บาท/หน่วย)` : "");
     return propose(ctx, "inventory_receive", summary, payload);
   },
 };
@@ -1582,7 +1582,7 @@ const sendCustomerMessage: AiTool = {
       if (!q.ok) return JSON.stringify({ error: q.error, suggestion: "ส่งใบเสนอราคาที่สร้างในงานนี้ (ไม่ต้องใส่ documentId — ระบบหยิบใบล่าสุดของงานนี้ให้เอง)" });
       quoteLine = `\n${q.line}`;
     }
-    const summary = `ส่งข้อความถึง ${cardText(crmApi.maskPiiDeep(who))} (${channelSentenceLabel(conv.channel)}):\n${cardText(body)}${quoteLine}`;
+    const summary = `ส่งข้อความถึง ${cardText(crmApi.maskPiiDeep(who))} (${channelSentenceLabel(conv.channel)}):\n${cardBody(body)}${quoteLine}`;
     const dealId = typeof a.dealId === "string" && a.dealId.trim() ? a.dealId.trim() : null;
     const refs = documentId || dealId ? { refs: { ...(documentId ? { documentId } : {}), ...(dealId ? { dealId } : {}) } } : {};
     return propose(ctx, "chat.send", summary, { systemId: conv.systemId, conversationId: conv.id, contactId: conv.contactId, body, kind: kindRaw, ...refs });

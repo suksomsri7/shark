@@ -6,7 +6,7 @@
 // แชทภายใน (meeting/actions.ts): โพสต์/ตอบเธรด (meeting.message.post + สมาชิกห้อง) · สร้างห้อง · เข้าห้องสาธารณะ · เชิญสมาชิก
 //   ลงมือ "ในนามคนกด" ⇒ ผู้เสนอและคนกดต้องเป็นคน (tool-access: kind ของ meeting = คีย์ API/งานภายในไม่ยื่น + ปฏิเสธ)
 
-import { card, cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
+import { card, cardBody, cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { prisma } from "@/lib/core/db";
 import { aiActorUserId } from "./actor";
 import { CARD_BODY_MAX, meetingChannelOf, systemOf, visibleConversation } from "./proposals-batch-b";
@@ -167,7 +167,7 @@ const post = writeTool(
       const parent = await prisma.meetingMessage.findFirst({ where: { id: parentId, tenantId: ctx.tenantId, channelId: ch.id, systemId: ch.systemId, threadParentId: null, deletedAt: null }, select: { id: true } });
       if (!parent) return json({ error: "ไม่พบข้อความต้นเธรดนี้ในห้อง" });
     }
-    const summary = `${parentId ? "ตอบเธรด" : "โพสต์"}ในห้อง #${cardText(ch.name)} ในนามผู้กดยืนยัน:\n${cardText(body)}`;
+    const summary = `${parentId ? "ตอบเธรด" : "โพสต์"}ในห้อง #${cardText(ch.name)} ในนามผู้กดยืนยัน:\n${cardBody(body)}`;
     return proposeB(ctx, "meeting_post", summary, { systemId: ch.systemId, channelId: ch.id, body, ...(parentId ? { threadParentId: parentId } : {}) });
   },
 );

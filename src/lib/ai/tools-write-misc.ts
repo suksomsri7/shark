@@ -10,7 +10,7 @@
 //   inventory_transfer_stock = transferAction (inventory.movement.transfer) → transfer (idempotencyKey = id ข้อเสนอ)
 //   inventory_archive_item  = archiveItemAction (inventory.item.update) → archiveItem (ไม่มีปุ่มคืนบนเว็บ ⇒ ยืนยัน 2 ชั้น)
 
-import { card, cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
+import { card, cardBody, cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { prisma, tenantDb } from "@/lib/core/db";
 import { contactDataRefusal, findContactData } from "./contact-data";
 import { CARD_BODY_MAX, INV_EDIT_FIELDS, maskPersonalCode } from "./proposals-batch-b";
@@ -64,7 +64,7 @@ const kbUpdate = writeTool(
     // ด่านเดียวกับ kb_auto_save (tools.ts): คลังความรู้ทุกคนในร้านอ่าน ⇒ ห้ามข้อมูลติดต่อของบุคคลในหัวข้อ/เนื้อหา/หมวดที่จะเขียน
     const contact = findContactData(`${(patch.title as string | undefined) ?? ""}\n${(patch.body as string | undefined) ?? ""}\n${(patch.category as string | null | undefined) ?? ""}`);
     if (contact.length > 0) return json({ error: contactDataRefusal(contact, "ลงคลังความรู้") });
-    return proposeB(ctx, "kb_update_article", `แก้บทความ "${cardText(art.title)}"\n${[...lines.filter((l) => !l.startsWith("เนื้อหาใหม่")), ...lines.filter((l) => l.startsWith("เนื้อหาใหม่"))].map(cardText).join("\n")}`, { articleId: art.id, patch, expectUpdatedAt: art.updatedAt.toISOString() });
+    return proposeB(ctx, "kb_update_article", `แก้บทความ "${cardText(art.title)}"\n${[...lines.filter((l) => !l.startsWith("เนื้อหาใหม่")), ...lines.filter((l) => l.startsWith("เนื้อหาใหม่"))].map(cardBody).join("\n")}`, { articleId: art.id, patch, expectUpdatedAt: art.updatedAt.toISOString() });
   },
 );
 

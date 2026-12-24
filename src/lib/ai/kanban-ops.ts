@@ -12,7 +12,7 @@
 //
 // ไฟล์นี้ห้าม import `./proposals` (proposals ต้อง import ที่นี่เพื่อ derive KIND_ACCESS — จะเป็นวงกลม)
 
-import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
+import { cardBody } from "@/lib/core/card-text"; // H2-R2 (M1) · H2-R3 ◂
 import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { htmlToText } from "@/lib/core/sanitize";
 import { z } from "zod";
@@ -507,7 +507,13 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   if (Array.isArray(body.userIds)) parts.push(`ผู้รับผิดชอบ ${body.userIds.length} คน`);
   if (typeof body.dueAt === "string") parts.push(`กำหนดส่ง ${thaiDayTime(body.dueAt)}`);
   if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
-  return parts.map(cardText).join(" · ");
+  return parts.map(cardBody).join(" · ");
+}
+
+/** H2-R3 (ก4) ▸ คำสรุปของข้อเสนอที่ถูกแก้ก่อนอนุมัติ — ตัวเดียวกับตอนเสนอ · null = สร้างใหม่ไม่ได้ ◂ */
+export async function summarizeKanbanPayload(tenantId: string, payload: { opId: string; input: unknown; params: Record<string, string>; systemId: string }): Promise<string | null> {
+  const op = kanbanToolOps().find((o) => o.id === payload.opId);
+  return op ? summarize({ op, input: payload.input, params: payload.params } as Prepared, tenantId, payload.systemId) : null;
 }
 
 /**
