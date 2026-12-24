@@ -58,7 +58,7 @@ try {
     const ops = (await import("@/lib/ai/account-ops" as string)) as Any;
     const doc = (docType: string, direction: string) => P.accountDocument.create({ data: { tenantId: T, systemId: ACC, docType, direction, docNo: `${docType}-${rand}`, grandTotal: 987654321, status: "DRAFT" } });
     const [bill, inv] = [await doc("EXPENSE", "IN"), await doc("INVOICE", "OUT")];
-    const perms = { "account.doc.create": true, "account.doc.view": true, "account.doc.void": true, "account.doc.issue": true, "account.doc.approve": true, "account.expense.approve": true, "account.payment.record": true, "account.journal.adjust": true, _maxApproveSatang: 100 };
+    const perms = { "account.doc.create": true, "account.doc.view": true, "account.doc.void": true, "account.doc.issue": true, "account.doc.approve": true, "account.payment.record": true, "account.journal.adjust": true, _maxApproveSatang: 100 };
     const w = await mkUser("sale", "STAFF", perms);
     const run = (name: string, args: Any, m: Any = w) => ops.runAccountTool(T, name, args, { systemId: ACC, viewer: m, askerUserId: m.userId });
     const shapes: [string, (id: string) => Any][] = [

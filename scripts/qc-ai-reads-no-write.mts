@@ -113,9 +113,9 @@ try {
   await P.membership.create({ data: { userId: u.id, tenantId: T, role: "OWNER", permissions: {}, unitAccess: ["*"], acceptedAt: new Date() } });
   const unit = await P.businessUnit.create({ data: { tenantId: T, type: "SHOP", name: "สาขา", slug: TAG } });
   const systems: Record<string, string> = {};
-  for (const t of ["ACCOUNT", "CRM", "HR", "KANBAN", "MEMBER", "POS", "POINT", "REWARD", "COUPON"]) {
+  for (const t of ["ACCOUNT", "CRM", "HR", "KANBAN", "MEMBER", "POS", "POINT", "REWARD", "COUPON", "MARKETING"]) {
     systems[t.toLowerCase()] = (await P.appSystem.create({ data: { tenantId: T, type: t, name: t, active: true, ...(t === "CRM" ? { settings: { crm: { uiVersion: 2, bridgesEnabled: true } } } : {}) } })).id;
-    await P.appSystemUnit?.create({ data: { tenantId: T, systemId: systems[t.toLowerCase()], unitId: unit.id } }).catch(() => undefined);
+    await P.appSystemUnit.create({ data: { tenantId: T, systemId: systems[t.toLowerCase()], unitId: unit.id, type: t } });
   }
 
   // ── แถวตัวอย่างจากโครงตารางจริง: เติมทุกคอลัมน์ที่บังคับ + สร้างแถวแม่ตาม FK ──
@@ -156,29 +156,32 @@ try {
   const S = systems;
   const customer = (await fx("customerId", "Customer", S.member!, { name: "ลูกค้า", memberCode: "QC1" }))[1];
   const emp = (await fx("employeeId", "HrEmployee", S.hr!, { linkedUserId: u.id, name: "พนักงาน" }))[1];
-  const run = (await fx("runId", "HrPayrollRun", S.hr!, { periodKey: "2026-12" }))[1];
+  const run = (await fx("runId", "HrPayrollRun", S.hr!, { periodKey: "2026-12", status: "APPROVED", approvedAt: new Date() }))[1];
+  await fx("item", "HrPayrollItem", S.hr!, { runId: run, employeeId: emp });
+  const ledger = (await fx("ledger", "AccountLedger", S.account!, { code: "1010" }))[1];
   const contact = (await fx("contactId", "CrmContact", S.crm!))[1];
   const object = (await fx("objectId", "CustomObject", S.crm!, { key: `obj${rand}`, titleFieldKey: "title" }))[1];
   const objectKey = `obj${rand}`;
+  const message = (await fx("message", "CrmEmailMessage", S.crm!, { threadKey: `th${rand}`, contactId: contact }))[1];
   const F: Record<string, Record<string, unknown>> = {
     account: Object.fromEntries([
       await fx("assetId", "AccountFixedAsset", S.account!), await fx("chequeId", "AccountCheque", S.account!), await fx("contactId", "AccountContact", S.account!, { name: "ผู้ติดต่อ" }),
-      await fx("documentId", "AccountDocument", S.account!, { docType: "INVOICE", grandTotal: 10700 }), await fx("financeAccountId", "AccountFinance", S.account!), await fx("journalId", "AccountJournalEntry", S.account!),
+      await fx("documentId", "AccountDocument", S.account!, { docType: "INVOICE", grandTotal: 10700 }), await fx("financeAccountId", "AccountFinance", S.account!, { type: "BANK", ledgerAccountId: ledger }), await fx("journalId", "AccountJournalEntry", S.account!),
       await fx("productId", "AccountProduct", S.account!), await fx("purchaseOrderId", "AccountDocument", S.account!, { docType: "PURCHASE_ORDER", direction: "IN" }), await fx("recurringId", "AccountRecurringRule", S.account!), await fx("certId", "AccountDocument", S.account!, { docType: "WHT_CERT" }),
       await fx("billId", "AccountDocument", S.account!, { docType: "EXPENSE", direction: "IN", grandTotal: 10700, status: "AWAITING_PAYMENT" }), ["docType", "QUOTATION"], ["customer", { name: "ลูกค้า" }], ["items", [{ description: "ของ", qty: 1, unitPriceSatang: 100 }]], ["check", "TAXINV_INCOMPLETE"], ["key", "x"], ["direction", "OUT"], ["taxId", "0105500000001"], ["type", "BILLING_NOTE"], ["text", "ใบเสร็จ 100 บาท"], ["platform", "SHOPEE"],
       ["period", "2026-12"], ["periodKey", "2026-12"], ["branch", "00000"], ["kind", "profit-loss"], ["from", "2026-01"], ["to", "2026-12"], ["form", "PND3"], ["year", 2026],
     ]),
     crm: Object.fromEntries([
       await fx("activityId", "CrmActivity", S.crm!), await fx("companyId", "CrmCompany", S.crm!), await fx("dealId", "CrmDeal", S.crm!), ["contactId", contact], await fx("sequenceId", "CrmSequence", S.crm!), await fx("linkId", "CrmTrackedLink", S.crm!), await fx("recordId", "CustomRecord", S.crm!, { objectId: object }),
-      ["threadKey", "x"], ["objectKey", objectKey], ["rows", [{ sourceKind: "WALK_IN" }]], ["name", "กฎ"], ["trigger", { event: "crm.contact.created" }], ["actions", [{ type: "WEBHOOK", params: { url: "https://hooks.example.com/x" } }]], ["from", "2026-12-01"], ["to", "2026-12-31"], ["tab", "overview"], ["q", "ก"],
+      ["threadKey", message && `th${rand}`], ["objectKey", objectKey], ["rows", [{ sourceKind: "WALK_IN" }]], ["name", "กฎ"], ["trigger", { event: "crm.contact.created" }], ["actions", [{ type: "WEBHOOK", params: { url: "https://hooks.example.com/x" } }]], ["from", "2026-12-01"], ["to", "2026-12-31"], ["tab", "overview"], ["q", "ก"],
     ]),
     hr: Object.fromEntries([
-      ["employeeId", emp], ["runId", run], await fx("adjustmentId", "HrPayAdjustment", S.hr!, { employeeId: emp }), await fx("leaveId", "HrLeave", S.hr!, { employeeId: emp }), await fx("policyId", "HrLeavePolicy", S.hr!), await fx("fromEntryId", "HrRosterEntry", S.hr!, { employeeId: emp }),
+      ["employeeId", emp], ["runId", run], await fx("adjustmentId", "HrPayAdjustment", S.hr!, { employeeId: emp }), await fx("leaveId", "HrLeave", S.hr!, { employeeId: emp, status: "PENDING", startDate: new Date("2027-01-05"), endDate: new Date("2027-01-05") }), await fx("policyId", "HrLeavePolicy", S.hr!), await fx("fromEntryId", "HrRosterEntry", S.hr!, { employeeId: emp }),
       ["month", "2026-12"], ["period", "2026-12"], ["fromDate", "2027-01-05"], ["toDate", "2027-01-05"], ["taxYear", 2026], ["from", "2026-12-01"], ["to", "2026-12-07"], ["report", "time"],
     ]),
     kanban: { boardId: (await fx("boardId", "KanbanBoard", S.kanban!))[1] },
     member: Object.fromEntries([
-      ["customerId", customer], await fx("campaignId", "MktCampaign", S.member!), await fx("journeyId", "AutomationRule", S.member!, { scope: "MEMBER_JOURNEY", trigger: { event: "member.created" }, actions: [] }), await fx("pairId", "PartyMergeCandidate", S.member!), await fx("reviewId", "MemberReview", S.member!, { customerId: customer }),
+      ["customerId", customer], await fx("campaignId", "MktCampaign", S.marketing!, { memberSystemId: S.member! }), await fx("journeyId", "AutomationRule", S.member!, { scope: "MEMBER_JOURNEY", trigger: { event: "member.created" }, actions: [] }), await fx("pairId", "PartyMergeCandidate", S.member!), await fx("reviewId", "MemberReview", S.member!, { customerId: customer, status: "NEW" }),
       await fx("segmentId", "MemberSegment", S.member!, { definition: { groups: [] } }), await fx("cardId", "StampCard", S.member!), await fx("tierId", "MemberTierDef", S.member!), ["jobId", "x"], ["points", 1], ["netSatang", 10000], ["code", "x"], ["definition", { groups: [] }], ["q", "ลูกค้า"], ["cart", { lines: [{ name: "ของ", qty: 1, unitPriceSatang: 10000 }] }], ["number", "GC-1"],
     ]),
     pos: Object.fromEntries([["unitId", unit.id], ["barcode", "885"], await fx("shiftId", "PosShift", S.pos!)]),
@@ -254,9 +257,10 @@ try {
   console.log(`  ℹ️ จดบันทึกการดูลง AuditLog โดยตั้งใจ ${viewed} ตัว · ผลเป็นชุดข้อเสนอ (เขียนแค่ AiProposal): ${proposers.join(" ")}`);
   const refused = [...byName].filter(([n, xs]) => REFUSES.has(jobOf.get(n)!.id) && !xs.some((x) => x.ok)).map(([n]) => `${jobOf.get(n)!.id} (${REFUSES.get(jobOf.get(n)!.id)})`);
   console.log(`  ℹ️ ปฏิเสธก่อนถึงข้อมูลเสมอ: ${refused.join(" · ")}`);
-  const never = [...byName].filter(([n, xs]) => !REFUSES.has(jobOf.get(n)!.id) && !xs.some((x) => x.ok)).map(([n, xs]) => `${jobOf.get(n)!.module}:${jobOf.get(n)!.id} (${xs[0].error})`);
-  const okN = byName.size - never.length;
-  chk("4", `ตอบสำเร็จจริงอย่างน้อยหนึ่งรอบ ${okN}/${byName.size} (ที่เหลือ = ยังพิสูจน์ไม่ได้ ไม่ใช่ผ่าน)`, never.length <= 8, never);
+  // เขียนจริง (จดไว้แล้วข้างบน) ⇒ ฐานอ่านอย่างเดียวปฏิเสธ จึงตอบสำเร็จไม่ได้ — พฤติกรรมพิสูจน์แล้ว ไม่ใช่ "ยังไม่รู้"
+  const never = [...byName].filter(([n, xs]) => !xs.some((x) => (x.writes as string[]).some((w) => !ALLOWED_TABLES.has(w.split(" ").pop()!))) && !REFUSES.has(jobOf.get(n)!.id) && !xs.some((x) => x.ok)).map(([n, xs]) => `${jobOf.get(n)!.module}:${jobOf.get(n)!.id} (${xs[0].error})`);
+  const okN = [...byName].filter(([, xs]) => xs.some((x) => x.ok)).length;
+  chk("4", `ตอบสำเร็จจริงอย่างน้อยหนึ่งรอบ ${okN}/${byName.size} · ยังพิสูจน์ไม่ได้ ${never.length} (ไม่ใช่ผ่าน)`, never.length <= 8, never);
   if (never.length > 0) console.log(`  ℹ️ ยังไม่ตอบสำเร็จสักรอบ (${never.length}): ${never.join(" | ").slice(0, 6000)}`);
   if (failed.length > 0) console.log(`  ℹ️ สร้างแถวตัวอย่างไม่ได้: ${failed.join(" | ").slice(0, 2000)}`);
 } catch (e) {
