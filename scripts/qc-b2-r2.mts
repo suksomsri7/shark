@@ -217,11 +217,33 @@ try {
       }
       chk("F5.6", "กดเปิดพร้อมกับถูกลดบทบาท (6 รอบ): ไม่เหลือสวิตช์ที่รอฟื้น", stale.length === 0, stale);
 
-      // ผู้สืบทอดร้านตอนเจ้าของลบบัญชี
-      const { readFileSync } = await import("node:fs");
-      const del = readFileSync("src/lib/platform/account-deletion.ts", "utf8");
-      const hr = readFileSync("src/lib/modules/hr/lifecycle.ts", "utf8");
-      chk("F5.7", "ทางอื่นที่เปลี่ยนบทบาท/ถอนสมาชิกภาพ (มอบร้านตอนลบบัญชี · สิ้นสุดการจ้าง) ล้างในธุรกรรมเดียวกัน", /\$transaction\([\s\S]{0,400}role: "OWNER"[\s\S]{0,300}clearImmediateInTx/.test(del) && /clearImmediateInTx\(tx/.test(hr));
+      // ผู้สืบทอดร้านตอนเจ้าของลบบัญชี + สิ้นสุดการจ้าง (รันจริงทั้งสองทาง)
+      const { deleteAccount } = (await import("@/lib/platform/account-deletion" as string)) as Any;
+      const autoFor = (tenantId: string, setById: string, module = "kanban") => P.aiSystemAccess.create({ data: { tenantId, module, level: "AUTO", setById } });
+      const shop = async (s: string, heirRole: string) => {
+        const t = (await P.tenant.create({ data: { name: `QC R2 ${s} ${rand}`, slug: `${TAG}-${s}` } })).id as string;
+        TENANTS.push(t);
+        const add = async (k: string, role: string) => { const u = await P.user.create({ data: { email: `${TAG}-${s}-${k}@qc.invalid`, name: k } }); USERS.push(u.id); await P.membership.create({ data: { userId: u.id, tenantId: t, role, permissions: {}, unitAccess: ["*"], acceptedAt: new Date() } }); return u.id as string; };
+        const [boss, heir] = [await add("boss", "OWNER"), await add("heir", heirRole)];
+        const g = await P.mcpOAuthGrant.create({ data: { tenantId: t, userId: heir, clientId: `lkc_${TAG}`, clientName: "QC", redirectHost: "127.0.0.1", scope: oc.SCOPE_FULL, resource: "x", skills: ["tasks"], immediateAt: new Date() } });
+        await autoFor(t, heir);
+        const r = await deleteAccount(boss);
+        const m = await P.membership.findFirst({ where: { tenantId: t, userId: heir } });
+        return { ok: r.ok, role: m?.role, grant: await grantOn(g.id), level: (await P.aiSystemAccess.findFirst({ where: { tenantId: t } }))?.level };
+      };
+      const [heirStaff, heirOwner] = [await shop("d1", "MANAGER"), await shop("d2", "OWNER")];
+      chk("F5.7", "เจ้าของลบบัญชี: ผู้รับช่วงที่เพิ่งเลื่อนเป็นเจ้าของ สวิตช์ทั้งสองชั้นดับ · ผู้ที่เป็นเจ้าของอยู่แล้วไม่ถูกแตะ", heirStaff.ok && heirStaff.role === "OWNER" && !heirStaff.grant && heirStaff.level === "DRAFT" && heirOwner.role === "OWNER" && heirOwner.grant && heirOwner.level === "AUTO", [heirStaff, heirOwner]);
+      const HR = await mkSys("HR");
+      const { offboardEmployee } = (await import("@/lib/modules/hr/lifecycle" as string)) as Any;
+      const W = await mkUser("worker", "STAFF", { "ai.chat.send": true });
+      const gW = await connect(W.userId);
+      await gsw.setGrantImmediate(T, gW.id, W.userId, true);
+      await autoFor(T, W.userId, "crm");
+      const emp = await P.hrEmployee.create({ data: { tenantId: T, systemId: HR, name: "คนออก", linkedUserId: W.userId } });
+      const off = await offboardEmployee({ tenantId: T, systemId: HR, actorUserId: OWNER.userId }, { userId: OWNER.userId, role: "OWNER", unitAccess: ["*"], permissions: {} }, emp.id, { reason: "OTHER", revokeAccess: true });
+      const crm = await P.aiSystemAccess.findFirst({ where: { tenantId: T, module: "crm" } });
+      chk("F5.9", "สิ้นสุดการจ้างพร้อมถอนสิทธิ์: สวิตช์ทั้งสองชั้นดับ พร้อมประวัติ", off.ok !== false && !(await grantOn(gW.id)) && crm.level === "DRAFT" && (await audits("crm")).length === 1 && !(await P.membership.findFirst({ where: { tenantId: T, userId: W.userId } })).acceptedAt, [off, crm]);
+      await P.aiSystemAccess.deleteMany({ where: { tenantId: T, module: "crm" } });
 
       // ═══ ข้อเสนอปลอมชนิด assistant.* ═══
       const { executeProposal } = (await import("@/lib/ai/proposals" as string)) as Any;
