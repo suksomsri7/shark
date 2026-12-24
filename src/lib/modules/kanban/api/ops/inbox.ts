@@ -73,7 +73,7 @@ const inboxMove = defineKanbanOp({
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
     // service มอบหมาย **หลัง** สร้างการ์ดและปิดรายการ ⇒ ตรวจทั้งชุดก่อน (เจ้าของรายการถูกใส่เป็นผู้รับผิดชอบด้วยเสมอ)
-    if (input.assigneeUserIds?.length) await assertAssignable(ctx, [...(ctx.actorUserId ? [ctx.actorUserId] : []), ...input.assigneeUserIds]);
+    await assertAssignable(ctx, [...(ctx.actorUserId ? [ctx.actorUserId] : []), ...(input.assigneeUserIds ?? [])]);
     return moveToBoard(ctx, {
       itemId: params.id!,
       boardId: input.boardId,

@@ -893,7 +893,7 @@ Path parameters: `id` (required).
 | `assigneeUserId` | string or null | no | User id responsible for the card. Must be a member of this shop, otherwise 422 and no card is created. · max length 40 |
 | `dueAt` | string or null | no | Due date and time. · format date-time |
 | `startAt` | string or null | no | Start date and time. · format date-time |
-| `labels` | array of string | no | Label names. Labels that do not exist yet are created on the board, which needs the permission kanban.label.manage; without it 403 and no card is created. · max 10 items |
+| `labels` | array of string | no | Label names, cut to 40 characters. Labels that do not exist yet are created on the board, which needs the permission kanban.label.manage; without it 403 and no card is created. · max 10 items |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/cards" \

@@ -33,7 +33,7 @@ import {
   type BulkUpdateResult,
 } from "../../cards";
 import { getCardFieldValues, setCardFieldValue } from "../../fields";
-import { missingLabelNames, setCardLabels } from "../../labels";
+import { LABEL_NAME_MAX, missingLabelNames, setCardLabels } from "../../labels";
 import { assertBoardRole, boardOfActiveColumn, boardRoleOf } from "../../members";
 // K3.7 — การ์ดสะท้อน (mirror)
 import { mirrorCard } from "../../mirror";
@@ -125,7 +125,7 @@ const cardsCreateInput = z
     assigneeUserId: z.string().max(40).nullable().optional().describe("User id responsible for the card. Must be a member of this shop, otherwise 422 and no card is created."),
     dueAt: isoDate.nullable().optional().describe("Due date and time."),
     startAt: isoDate.nullable().optional().describe("Start date and time."),
-    labels: z.array(z.string().min(1).max(60)).max(10).optional().describe("Label names. Labels that do not exist yet are created on the board, which needs the permission kanban.label.manage; without it 403 and no card is created."),
+    labels: z.array(z.string().min(1).max(60)).max(10).optional().describe("Label names, cut to 40 characters. Labels that do not exist yet are created on the board, which needs the permission kanban.label.manage; without it 403 and no card is created."),
   })
   .strict();
 
@@ -172,7 +172,9 @@ const cardsCreate = defineKanbanOp({
     }
     if (input.assigneeUserId) await assertAssignable(ctx, [input.assigneeUserId]);
     // `createCard` สร้างป้ายที่ยังไม่มีให้เอง ⇒ ต้องมีสิทธิ์เดียวกับปุ่มสร้างป้าย · ติดป้ายที่มีอยู่แล้วใช้สิทธิ์เดิม
-    const newLabels = await missingLabelNames(boardId, input.labels ?? []);
+    // ป้ายเก็บชื่อได้ 40 ตัว ⇒ ตัดก่อนเทียบ ไม่งั้นชื่อที่ยาวกว่านั้นหาป้ายเดิมของตัวเองไม่เจอ (ติดป้ายไม่ได้ + ถูกนับเป็นป้ายใหม่ทุกครั้ง)
+    const labels = [...new Set((input.labels ?? []).map((n) => n.trim().slice(0, LABEL_NAME_MAX).trim()))];
+    const newLabels = await missingLabelNames(boardId, labels);
     if (newLabels.length > 0) assertLabelManage(actor, `ยังไม่มีป้าย “${newLabels.join("” “")}” ในบอร์ดนี้ และไม่มีสิทธิ์สร้างป้ายใหม่ — เลือกป้ายที่มีอยู่แล้ว`);
     const card = await createCard({
       tenantId: ctx.tenantId,
@@ -183,7 +185,7 @@ const cardsCreate = defineKanbanOp({
       assigneeUserId: input.assigneeUserId ?? null,
       dueAt: toDate(input.dueAt) ?? null,
       startAt: toDate(input.startAt) ?? null,
-      labels: input.labels ?? [],
+      labels,
       sourceType: SOURCE_OF_VIA[actorVia(actor)] ?? "AUTOMATION",
       createdById: ctx.actorUserId ?? null,
     });

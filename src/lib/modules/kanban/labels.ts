@@ -28,7 +28,7 @@ export const KANBAN_LABEL_COLORS: readonly KanbanLabelColor[] = [
   KanbanLabelColor.PURPLE,
 ] as const;
 
-const LABEL_NAME_MAX = 40;
+export const LABEL_NAME_MAX = 40;
 
 export type LabelRow = {
   id: string;
