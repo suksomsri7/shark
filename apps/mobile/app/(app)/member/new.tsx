@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Chip, Glass, Icon, Loading, PrimaryButton } from "@/src/components/airy";
-import { Avatar, Field, GhostButton, MbTopBar, Msg, UnitBlock, UnsureBox } from "@/src/components/member/parts";
+import { Avatar, Field, GhostButton, MbTopBar, Msg, TapGuard, UnitBlock, UnsureBox, useUnitNudge } from "@/src/components/member/parts";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
@@ -36,6 +36,8 @@ export default function NewMemberScreen() {
   const [msg, setMsg] = useState<string | null>(null);
   const [dup, setDup] = useState<MemberRow | null>(null);
   const units = useUnits(systemId);
+  const un = useUnitNudge();
+  const nudgeUnit = () => (un.nudge(), scroller.current?.scrollTo({ y: Math.max(0, unitY.current - 12), animated: true }));
   const [pend, setPend] = useState<Pinned<Record<string, unknown>> | null>(null); // คำขอสมัครที่ยังไม่รู้ผล (เนื้อ+รหัสถูกตรึง)
   const [stuck, setStuck] = useState(false);
   const [fact, setFact] = useState<string | null>(null);
@@ -141,7 +143,7 @@ export default function NewMemberScreen() {
         <Field testID="member.new.name" label={t("name")} value={name} onChangeText={setName} placeholder={t("namePlaceholder")} />
         <Field testID="member.new.phone" label={t("phone")} value={phone} onChangeText={setPhone} placeholder={t("phonePlaceholder")} keyboardType="phone-pad" />
         <View testID="member.new.unit-row" onLayout={(e) => (unitY.current = e.nativeEvent.layout.y)}>
-          <UnitBlock testID="member.new.unit" units={units} label={t("unitLabel")} failText={t("unitsFail")} retryLabel={t("retry")} />
+          <UnitBlock testID="member.new.unit" units={units} label={t("unitLabel")} failText={t("unitsFail")} retryLabel={t("retry")} hot={un.hot} hotLabel={t("pickUnitDo")} />
         </View>
         {/* แตะได้ทั้งแถว (พื้นที่แตะ ≥44) */}
         <Pressable testID="member.new.consent-row" onPress={() => setConsent((v) => !v)} accessibilityRole="switch" accessibilityState={{ checked: consent }} accessibilityLabel={t("consent")}>
@@ -228,7 +230,9 @@ export default function NewMemberScreen() {
       </ScrollView>
       <View style={styles.foot}>
         {/* op: members.create */}
-        <PrimaryButton testID={pend ? "member.new.recheck" : "member.new.submit"} label={pend ? (busy ? t("rechecking") : t("recheck")) : units.needPick ? t("chooseUnit") : busy ? t("registering") : t("register")} disabled={busy || !systemId || (!pend && units.blocked)} onPress={() => void submit()} />
+        <TapGuard testID="member.new.guard" active={!pend && !busy && units.needPick} onTap={nudgeUnit}>
+          <PrimaryButton testID={pend ? "member.new.recheck" : "member.new.submit"} label={pend ? (busy ? t("rechecking") : t("recheck")) : units.needPick ? t("chooseUnit") : busy ? t("registering") : t("register")} disabled={busy || !systemId || (!pend && units.blocked)} onPress={() => void submit()} />
+        </TapGuard>
       </View>
       </View>
     </AiryScreen>

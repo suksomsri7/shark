@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Icon, LoadError, Loading, PrimaryButton } from "@/src/components/airy";
-import { Empty, Field, GhostButton, List, MbTopBar, Msg, Row, Toast, UnitBlock, UnsureBox } from "@/src/components/member/parts";
+import { Empty, Field, GhostButton, List, MbTopBar, Msg, Row, TapGuard, Toast, UnitBlock, UnsureBox, useUnitNudge } from "@/src/components/member/parts";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
@@ -37,6 +37,8 @@ export default function FulfilScreen() {
   const [asking, setAsking] = useState(false); // กล่องยืนยันยกเลิกการแลก (อยู่ท้ายจอ เห็นทั้งกล่องและปุ่มเสมอ)
   const [toast, setToast] = useState<string | null>(null);
   const units = useUnits(systemId);
+  const un = useUnitNudge();
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [unsure, setUnsure] = useState<Unsure | null>(null); // รายการที่ยังไม่รู้ผล (เนื้อ+รหัสถูกตรึงใน pin store)
   const preset = useRef(code ? String(code) : "");
 
@@ -107,13 +109,15 @@ export default function FulfilScreen() {
     const left = r.expiresAt ? new Date(r.expiresAt).getTime() - Date.now() : null;
     return left !== null && left < 0 ? t("statusExpired") : left !== null && left < SOON_MS ? t("statusSoon") : t("statusWait");
   };
-  const done = (x: Redemption, text2: string) => {
+  const done = (x: Redemption, text2: string, stay = false) => {
     setRows((cur) => (cur ?? []).filter((r) => r.id !== x.id));
     setSel(null);
     setAsking(false);
     setUnsure(null);
     setToast(text2);
-    setTimeout(() => setToast(null), 6000);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    // "ส่งมอบไปแล้วโดย …" (มีคนทำก่อน) ค้างจนผู้ใช้ปิดเองหรือเลือกรายการอื่น · ข้อความอื่นหายเองใน 6 วินาที
+    toastTimer.current = stay ? null : setTimeout(() => setToast(null), 6000);
   };
   const fulfil = async () => {
     const x = unsure?.kind === "fulfil" ? unsure.row : picked;
@@ -126,7 +130,7 @@ export default function FulfilScreen() {
     try {
       const r = await memberApi.fulfil(systemId, x.id, p.body.unitId, p.key); // op rewards.fulfil
       pinClear(scope);
-      if (r.already) done(x, t("alreadyDelivered", { who: r.by ? t("byWho", { name: r.by }) : r.byOther ? t("byOtherStaff") : "", when: r.at ? (/\d/.test(when(r.at)) ? t("onDay", { d: when(r.at) }) : t("atDay", { d: when(r.at) })) : "" }));
+      if (r.already) done(x, t("alreadyDelivered", { who: r.by ? t("byWho", { name: r.by }) : r.byOther ? t("byOtherStaff") : "", when: r.at ? (/\d/.test(when(r.at)) ? t("onDay", { d: when(r.at) }) : t("atDay", { d: when(r.at) })) : "" }), true);
       else done(x, t("delivered", { name: x.rewardName, who: x.memberName }));
     } catch (e) {
       pinSettle(scope, e);
@@ -183,7 +187,7 @@ export default function FulfilScreen() {
   };
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/member"));
-  const label = unsure ? (busy ? t("rechecking") : t("recheck")) : units.needPick && picked ? t("chooseUnit") : busy && !asking ? t("delivering") : t("deliver");
+  const label = unsure ? (busy ? t("rechecking") : t("recheck")) : !picked ? t("pickItem") : units.needPick ? t("chooseUnit") : busy && !asking ? t("delivering") : t("deliver");
   return (
     <AiryScreen testID="member.fulfil" topBar={wide ? <SecTopBar zone="systems" activePath={systemId ? `/app/sys/${systemId}` : null} showPlus={false} /> : undefined}>
       <MbTopBar testID="member.fulfil" title={t("fulfilTitle")} wide={wide} onBack={back} backLabel={t("back")} />
@@ -198,11 +202,9 @@ export default function FulfilScreen() {
           <View style={styles.pad}>
             <Field testID="member.fulfil.code" value={text} onChangeText={setText} placeholder={t("codePlaceholder")} />
             {text.trim() ? <View style={styles.find}><GhostButton testID="member.fulfil.find" label={t("codeFind")} icon="search" onPress={() => void find(text)} /></View> : null}
+            <UnitBlock testID="member.fulfil.unit" units={units} label={t("unitLabel")} failText={t("unitsFail")} retryLabel={t("retry")} hot={un.hot} hotLabel={t("pickUnitFulfil")} />
           </View>
           <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (setRefreshing(true), await load(), setRefreshing(false))} tintColor={c.textMuted} />}>
-            <View style={styles.unitGap}>
-              <UnitBlock testID="member.fulfil.unit" units={units} label={t("unitLabel")} failText={t("unitsFail")} retryLabel={t("retry")} />
-            </View>
             <Msg testID="member.fulfil.msg" text={msg?.text ?? null} tone={msg?.bad ? "bad" : "info"} />
             {unsure ? (
               <UnsureBox
@@ -225,7 +227,7 @@ export default function FulfilScreen() {
                 <List>
                   {(rows ?? []).map((r, i) => (
                     <View key={r.id}>
-                      <Row first={i === 0} testID={`member.fulfil.item.${r.id}`} title={r.rewardName} sub={relOrDate(r.createdAt)} badge={badge(r)} selected={sel === r.id} onPress={() => (unsure ? undefined : (setSel(sel === r.id ? null : r.id), setAsking(false), setMsg(null)))} />
+                      <Row first={i === 0} testID={`member.fulfil.item.${r.id}`} title={r.rewardName} sub={relOrDate(r.createdAt)} badge={badge(r)} selected={sel === r.id} onPress={() => (unsure ? undefined : (setSel(sel === r.id ? null : r.id), setAsking(false), setMsg(null), setToast(null)))} />
                       {sel === r.id && !unsure && !asking ? (
                         <View testID="member.fulfil.detail" style={styles.detail}>
                           <GhostButton testID="member.fulfil.cancel" danger label={t("cancelRedeem")} icon="rotate-ccw" onPress={() => setAsking(true)} />
@@ -262,7 +264,9 @@ export default function FulfilScreen() {
               </View>
             ) : (
               /* op: rewards.fulfil / rewards.cancel — ระหว่างยังไม่รู้ผลปุ่มนี้เป็น "ตรวจอีกครั้ง" (เนื้อเดิม รหัสเดิม) */
-              <PrimaryButton testID={unsure ? "member.fulfil.recheck" : "member.fulfil.deliver"} label={label} disabled={busy || (!unsure && (!picked || units.blocked))} onPress={() => void (unsure ? (unsure.kind === "cancel" ? cancel() : fulfil()) : fulfil())} />
+              <TapGuard testID="member.fulfil.deliver-guard" active={!unsure && !busy && units.needPick} onTap={un.nudge}>
+                <PrimaryButton testID={unsure ? "member.fulfil.recheck" : "member.fulfil.deliver"} label={label} disabled={busy || (!unsure && (!picked || units.blocked))} onPress={() => void (unsure ? (unsure.kind === "cancel" ? cancel() : fulfil()) : fulfil())} />
+              </TapGuard>
             )}
           </View>
           {toast ? <Toast testID="member.fulfil.toast" text={toast} onClose={() => setToast(null)} closeLabel={t("close")} bottom={110} wide={wide} /> : null}
@@ -279,7 +283,6 @@ const styles = StyleSheet.create({
   find: { alignItems: "flex-start" },
   page: { paddingHorizontal: 20, paddingBottom: 24, paddingTop: 12 },
   list: { gap: 10 },
-  unitGap: { paddingBottom: 4 },
   detail: { paddingHorizontal: 16, paddingBottom: 14, paddingTop: 2 },
   ask: { gap: 6 },
   askBtn: { flex: 1, minWidth: 140 },

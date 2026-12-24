@@ -7,7 +7,7 @@ import { Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, PrimaryButton, Sheet } from "@/src/components/airy";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
-import { Avatar, ChipScroll, Field, GhostButton, Msg, UnitBlock, UnsureBox } from "@/src/components/member/parts";
+import { Avatar, ChipScroll, Field, GhostButton, Msg, TapGuard, UnitBlock, UnsureBox, useUnitNudge } from "@/src/components/member/parts";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { type } from "@/src/theme/tokens";
@@ -39,6 +39,7 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
   const { c } = useTheme();
   const t = useMbT();
   const insets = useSafeAreaInsets();
+  const un = useUnitNudge();
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
@@ -185,7 +186,9 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
         />
       ) : null}
       {/* op: points.earnPurchase — ระหว่างยังไม่รู้ผล ปุ่มนี้เป็น "ตรวจอีกครั้ง" (ยิงเนื้อเดิม รหัสเดิม) */}
-      <PrimaryButton testID={pend ? "member.earn.recheck" : "member.earn.submit"} label={label} disabled={busy || (!pend && (units.blocked || quoting || !fresh || pts <= 0))} onPress={() => void give()} />
+      <TapGuard testID="member.earn.guard" active={!pend && !busy && units.needPick} onTap={un.nudge}>
+        <PrimaryButton testID={pend ? "member.earn.recheck" : "member.earn.submit"} label={label} disabled={busy || (!pend && (units.blocked || quoting || !fresh || pts <= 0))} onPress={() => void give()} />
+      </TapGuard>
     </>
   );
   return (
@@ -197,7 +200,7 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
           </Text>
         ) : (
           <>
-            <UnitBlock testID="member.earn.unit" units={units} label={t("unitLabel")} failText={t("unitsFail")} retryLabel={t("retry")} />
+            <UnitBlock testID="member.earn.unit" units={units} label={t("unitLabel")} failText={t("unitsFail")} retryLabel={t("retry")} hot={un.hot} hotLabel={t("pickUnitDo")} />
             <Field testID="member.earn.amount" label={t("amountLabel")} value={amount} onChangeText={(v) => setAmount(fmtAmountInput(v))} placeholder={t("amountPlaceholder")} keyboardType="decimal-pad" autoFocus large />
             <View testID="member.earn.quote" style={styles.quote}>
               {!valid ? (
@@ -268,6 +271,7 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
   const { c } = useTheme();
   const t = useMbT();
   const insets = useSafeAreaInsets();
+  const un = useUnitNudge();
   // บัตรที่ประทับไม่ได้ในสาขาที่เลือก (unitIds ไม่ว่าง และไม่มีสาขานี้) = ไม่แสดง
   const usable = cards.filter((x) => !units.unitId || x.unitIds.length === 0 || x.unitIds.includes(units.unitId));
   const [idx, setIdx] = useState(0);
@@ -381,14 +385,16 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
         />
       ) : null}
       {/* op: stamps.add — ส่งเมื่อกดปุ่มเท่านั้น (รหัสพนักงาน 4–6 หลัก ไม่ส่งอัตโนมัติ) · ระหว่างยังไม่รู้ผลเป็น "ตรวจอีกครั้ง" */}
-      <PrimaryButton testID={pend ? "member.stamp.recheck" : "member.stamp.submit"} label={label} disabled={busy || (!pend && (units.blocked || (needPin && pin.length < 4)))} onPress={() => void stamp()} />
+      <TapGuard testID="member.stamp.guard" active={!pend && !busy && units.needPick} onTap={un.nudge}>
+        <PrimaryButton testID={pend ? "member.stamp.recheck" : "member.stamp.submit"} label={label} disabled={busy || (!pend && (units.blocked || (needPin && pin.length < 4)))} onPress={() => void stamp()} />
+      </TapGuard>
     </>
   ) : null;
 
   return (
     <Sheet visible={open} onClose={onClose} testID="member.stamp.sheet" fit>
       <Frame bottomInset={insets.bottom} head={head} foot={foot}>
-        <UnitBlock testID="member.stamp.unit" units={{ ...units, setUnit: (id) => (units.setUnit(id), setIdx(0), setPin("")) }} label={t("unitLabel")} failText={t("unitsFail")} retryLabel={t("retry")} />
+        <UnitBlock testID="member.stamp.unit" units={{ ...units, setUnit: (id) => (units.setUnit(id), setIdx(0), setPin("")) }} label={t("unitLabel")} failText={t("unitsFail")} retryLabel={t("retry")} hot={un.hot} hotLabel={t("pickUnitDo")} />
         {usable.length === 0 ? (
           <View testID="member.stamp.empty" style={styles.quote}>
             <Text style={[styles.big, { color: c.text }]}>{t("stampNoCards")}</Text>

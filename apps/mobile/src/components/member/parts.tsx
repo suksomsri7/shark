@@ -1,6 +1,6 @@
 // ชิ้นส่วนเล็กของจอสมาชิก native (M5a) — ประกอบจากชิ้นส่วนกลาง (airy) + โทเคนธีมล้วน ไม่มีสีฝัง
 // ของกลางที่ยังขาด (จดใน REQUESTS): ปุ่มรอง · แถวรายการ · แถบแจ้งผล — ที่นี่เป็นของชั่วคราวจนฐานย้ายเข้ากลาง
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Glass, Icon, IconBtn, TopBar, type IconName } from "@/src/components/airy";
 import { Text, TextInput } from "@/src/components/ui/text";
@@ -132,11 +132,12 @@ export function ChipScroll({ children, testID }: { children: ReactNode; testID?:
 }
 
 /** เลือกสาขา: ชิปแถวเดียวเลื่อนแนวนอน · แต่ละชิปสูง ≥44 · เลือกได้ทีละสาขา · ไม่มีชิปไหนถูกเลือกเมื่อยังไม่เคยเลือก */
-export function UnitChips({ label, items, value, onPick, testID }: { label: string; items: { id: string; name: string }[]; value: string | null; onPick: (id: string) => void; testID: string }) {
+export function UnitChips({ label, items, value, onPick, testID, hot, hotLabel }: { label: string; items: { id: string; name: string }[]; value: string | null; onPick: (id: string) => void; testID: string; hot?: boolean; hotLabel?: string }) {
   const { c } = useTheme();
+  const warn = !!hot && !value;
   return (
-    <View testID={testID} style={styles.unitBlock}>
-      <Text style={[styles.label, { color: c.textDim }]}>{label}</Text>
+    <View testID={testID} style={[styles.unitBlock, warn && styles.unitHot, warn && { backgroundColor: c.warn.bg }]}>
+      <Text testID={`${testID}.label`} style={[styles.label, { color: warn ? c.warn.fg : c.textDim }]}>{warn && hotLabel ? hotLabel : label}</Text>
       <ChipScroll>
         {items.map((u) => {
           const on = u.id === value;
@@ -153,8 +154,31 @@ export function UnitChips({ label, items, value, onPick, testID }: { label: stri
   );
 }
 
+/** แตะปุ่มหลักที่ยังกดไม่ได้เพราะยังไม่เลือกสาขา → แถวชิปสาขาเด่นขึ้นชั่วครู่ (ไม่เงียบ) */
+export function useUnitNudge(): { hot: boolean; nudge: () => void } {
+  const [hot, setHot] = useState(false);
+  const tm = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (tm.current && clearTimeout(tm.current)), []);
+  const nudge = useCallback(() => {
+    setHot(true);
+    if (tm.current) clearTimeout(tm.current);
+    tm.current = setTimeout(() => setHot(false), 3000);
+  }, []);
+  return { hot, nudge };
+}
+
+/** ครอบปุ่มที่ปิดใช้อยู่: active = แผ่นโปร่งรับการแตะ (ปุ่มปิดใช้รับแตะเองไม่ได้) */
+export function TapGuard({ active, onTap, children, testID }: { active: boolean; onTap: () => void; children: ReactNode; testID: string }) {
+  return (
+    <View>
+      {children}
+      {active ? <Pressable testID={testID} onPress={onTap} accessibilityRole="button" style={StyleSheet.absoluteFill} /> : null}
+    </View>
+  );
+}
+
 /** ส่วนสาขาของทุกจอที่ทำรายการ: โหลดไม่ได้ = บอก + ลองใหม่ · หลายสาขา = ชิป · สาขาเดียว/ไม่มี = ไม่แสดง */
-export function UnitBlock({ units, label, failText, retryLabel, testID }: { units: { items: { id: string; name: string }[]; unitId: string | null; setUnit: (id: string) => void; show: boolean; failed: boolean; reload: () => void }; label: string; failText: string; retryLabel: string; testID: string }) {
+export function UnitBlock({ units, label, failText, retryLabel, testID, hot, hotLabel }: { hot?: boolean; hotLabel?: string; units: { items: { id: string; name: string }[]; unitId: string | null; setUnit: (id: string) => void; show: boolean; failed: boolean; reload: () => void }; label: string; failText: string; retryLabel: string; testID: string }) {
   if (units.failed) {
     return (
       <View testID={`${testID}-fail`} style={styles.unsure}>
@@ -163,7 +187,7 @@ export function UnitBlock({ units, label, failText, retryLabel, testID }: { unit
       </View>
     );
   }
-  return units.show ? <UnitChips testID={testID} label={label} items={units.items} value={units.unitId} onPick={units.setUnit} /> : null;
+  return units.show ? <UnitChips testID={testID} label={label} items={units.items} value={units.unitId} onPick={units.setUnit} hot={hot} hotLabel={hotLabel} /> : null;
 }
 
 /** ผลยังไม่รู้ (เน็ตหลุด/หมดเวลา/5xx): บอกตรง ๆ + ตัวเลขจริงล่าสุด · ปุ่มหลักของจอเปลี่ยนเป็น "ตรวจอีกครั้ง" (ผู้เรียกถือรหัสและเนื้อเดิม)
@@ -254,6 +278,7 @@ const styles = StyleSheet.create({
   chipScroll: { flexGrow: 0 },
   chipRow: { flexDirection: "row", gap: 8, paddingRight: 4 },
   unitBlock: { gap: 8, paddingTop: 6 },
+  unitHot: { borderRadius: 14, paddingHorizontal: 10, paddingBottom: 8 },
   fact: { fontSize: 17, lineHeight: 24, fontWeight: "600" },
   stuckBtns: { gap: 10 },
   unitChip: { minHeight: 44, borderRadius: 22, paddingHorizontal: 16, justifyContent: "center" },
