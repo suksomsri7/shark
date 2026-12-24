@@ -48,6 +48,19 @@ export const PROPOSAL_TTL_HOURS = 24;
 type ToolOut = { text: string; structured?: Record<string, unknown>; isError: boolean };
 const toolResult = (id: JsonRpcId, o: ToolOut) =>
   rpcResult(id, { content: [{ type: "text", text: o.text }], ...(o.structured ? { structuredContent: o.structured } : {}), isError: o.isError });
+/**
+ * ผลของเครื่องมือ (JSON ในข้อความ) → `structuredContent` (สเปก MCP: ต้องเป็น object) — H2-R3
+ *   object = ตามเดิม · รายการ (array) = `{ items: [...] }` · อย่างอื่น/อ่านไม่ได้ = ไม่ส่ง (ไคลเอนต์จริงอ่าน `{}` ว่างเป็น "ไม่มีข้อมูล" ทั้งที่ข้อความมีครบ)
+ */
+export function structuredOf(raw: string): Record<string, unknown> | undefined {
+  try {
+    const p = JSON.parse(raw) as unknown;
+    if (Array.isArray(p)) return { items: p };
+    return p && typeof p === "object" ? (p as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 const refusal = (code: string, message: string): ToolOut => ({ text: `${message} (code: ${code})`, structured: { ok: false, error: { code, message } }, isError: true });
 const gateError = (id: JsonRpcId, status: number, code: string, message: string, headers: Record<string, string> = {}, extra: Record<string, unknown> = {}) =>
   json({ jsonrpc: "2.0", id, error: { code: status === 400 ? -32602 : -32001, message, data: { status, code, ...extra } } }, status, headers);
@@ -245,11 +258,8 @@ async function runAndRespond(
       name,
       argsObj ?? {},
     );
-    let parsed: Record<string, unknown> = {};
-    try {
-      const p = JSON.parse(raw) as unknown;
-      if (p && typeof p === "object" && !Array.isArray(p)) parsed = p as Record<string, unknown>;
-    } catch {}
+    const structured = structuredOf(raw);
+    const parsed = structured ?? {};
 
     if (th.hit && isInternalError(th.e)) {
       const cap = await captureInternalError(fbKey, name, th.e, caseIntentOf(name, intent));
@@ -266,7 +276,7 @@ async function runAndRespond(
     ];
     const pending = proposalIds.length > 0;
     await log({ write, ok: true, proposalId: proposalIds[0] ?? null });
-    if (!pending) return toolResult(id, { text: raw, structured: parsed, isError: false });
+    if (!pending) return toolResult(id, { text: raw, structured, isError: false });
     // H1 ▸ แจ้งคนที่กดอนุมัติได้ (คีย์ = เจ้าของร้าน · OAuth = คนที่เชื่อม · รวบต่อห้อง 5 นาที) — หลังตอบ ไม่ทำให้คำตอบช้า/ล้ม ◂
     if (ctx.conversationId) await (await import("@/lib/ai/external-proposal-notify")).scheduleExternalProposalNotice({ tenantId, conversationId: ctx.conversationId, proposalIds });
     // A1 ▸ บอกที่ยืนยัน + เวลาหมดอายุจริงของข้อเสนอ (AiProposal.expiresAt · 24 ชม.)

@@ -38,6 +38,7 @@ import {
   IRREVERSIBLE_TEXT,
   POSTING_OPS,
   assistantLimitFor,
+  docVatModeOf,
   fenceAmountOf,
   postingAmountOf,
   unreadableAmountMessage,
@@ -1039,6 +1040,11 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   if (hasFx) {
     if (!post) for (const r of rows) if (r.fx) lines.push(`ที่ส่งมา: ${fcText(num(rec(r.fx).fcAmount), "(สกุลต่างประเทศ)")} อัตรา ${cardText(rec(r.fx).rate)}`);
     view.rows = rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !(r.fx && (k === "amountSatang" || k === "fx")))));
+  }
+  // H2-R3 ▸ เอกสารที่ตัวลงมือไม่คิด VAT: บอก "ไม่มี VAT" และไม่แสดงอัตราต่อบรรทัด (ค่าที่ส่งมา/ที่ระบบเติมถูกละเลยจริง) ◂
+  if ((Array.isArray(view.lines) || "vatMode" in view) && (await docVatModeOf(op.id, input, params, tenantId, systemId)) === "NONE") {
+    view.vatMode = "NONE";
+    if (Array.isArray(view.lines)) view.lines = view.lines.map((l) => (isRecord(l) ? Object.fromEntries(Object.entries(l).filter(([k]) => k !== "vatRateBp")) : l));
   }
   lines.push(...detailLines(view, names, shown).map((d) => `${d.label}: ${d.value}`));
   return [parts.join(" · "), ...lines].join("\n");

@@ -260,6 +260,23 @@ export function estimateLinesTotal(input: unknown): number | null {
 }
 
 /**
+ * H2-R3 ▸ วิธีคิด VAT ที่ตัวลงมือใช้จริงของการสร้าง/แก้ร่างเอกสาร — สมุดไม่จด VAT ⇒ ไม่มี VAT เสมอ ไม่ว่าส่งอะไรมา (ยกเว้นใบกำกับภาษี) ·
+ *   (`createDocument` `updateDocument` `createExpenseDoc` `updateExpenseDoc` · โหมด NONE ⇒ `computeTotals` ไม่ใช้อัตราต่อบรรทัดเลย) · null = op อื่น ◂
+ */
+export async function docVatModeOf(opId: string, input: unknown, params: Record<string, string>, tenantId: string, systemId: string): Promise<string | null> {
+  if (opId !== "documents.create" && opId !== "documents.update") return null;
+  const d = rec(input);
+  const db = tenantDb({ tenantId, systemId });
+  const [st, cur] = await Promise.all([
+    db.accountSettings.findFirst({ where: { systemId }, select: { vatRegistered: true } }),
+    opId === "documents.update" && params.id ? db.accountDocument.findFirst({ where: { id: params.id }, select: { docType: true, vatMode: true } }) : null,
+  ]);
+  const type = cur?.docType ?? d.type;
+  if (st?.vatRegistered === false && type !== "TAX_INVOICE") return "NONE";
+  return typeof d.vatMode === "string" ? d.vatMode : (cur?.vatMode ?? "EXCLUDE");
+}
+
+/**
  * ยอดที่แสดงบนการ์ด (สตางค์) — 0 = ไม่มียอดที่อ่านได้
  *   op ลงเงิน = ตารางยอดของ account-amounts (ตัวเดียวกับรั้ว · อ่านไม่ได้ = 0 และการ์ดบอกว่าอ่านไม่ได้) ·
  *   op อื่น (ร่างเอกสาร ฯลฯ ไม่ลงเงิน) = บรรทัดเอกสาร → rows/items → amountSatang → ยอดของเอกสารที่อ้าง
@@ -267,7 +284,8 @@ export function estimateLinesTotal(input: unknown): number | null {
 export async function fenceAmountOf(opId: string, input: unknown, params: Record<string, string>, tenantId: string, systemId: string): Promise<number> {
   if (POSTING_OPS.has(opId)) return (await postingAmountOf(opId, input, params, tenantId, systemId))?.satang ?? 0;
   const d = rec(input);
-  const est = estimateLinesTotal(d);
+  const vatMode = Array.isArray(d.lines) ? await docVatModeOf(opId, d, params, tenantId, systemId) : null;
+  const est = estimateLinesTotal(vatMode ? { ...d, vatMode } : d);
   if (est && est > 0) return est;
   let rows = 0;
   for (const k of ["rows", "items", "children", "allocations"]) {
