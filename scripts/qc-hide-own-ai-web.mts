@@ -5,6 +5,7 @@
 //   HIDEWEB-4  ต้นทาง (static): จุดซ่อนทุกจุดอ่านสวิตช์ · ไม่มีการอ่าน env ฝั่งไคลเอนต์ · ไม่มีคำต้องห้ามในหน้าใหม่ · ภาพ/DOM จริงอยู่ที่ visual-hide-own-ai.mts
 //   (รอบแก้ H2-R1 · เขียนก่อนตัวแก้) HIDEWEB-5 แผนหลายขั้น · -6 ยอด/ค่าบนการ์ดบัญชีและบิลขาย · -7 action ที่ซ่อนถูกยิงตรง + การ์ดวงเงิน ·
 //   (รอบแก้ H2-R2) HIDEWEB-12 สกุลต่างประเทศ · -13 ยอดของทุกงานลงเงิน · -14 ชื่อสิ่งที่อ้างถึง · -15 แก้ก่อนอนุมัติ · -16 ปลอมบรรทัด/ชื่อสมุด · -17 CRM/สมาชิก/opId/แผนของแอป · -18 กดพร้อมกัน · -19 ข้อความ
+//   (รอบแก้ H2-R3) HIDEWEB-20 ทุกงานเขียนของบัญชีถูกจัดประเภท + ยอดของงานที่เพิ่ม · -21 ค่าธรรมเนียม · -22 ชื่อ/ไม่พบ/อ่านไม่ได้ ของสมาชิก-CRM · -23 ข้อความยาว/อักขระขึ้นบรรทัด · -24 แก้ใบที่ไม่ใช่บัญชี · -25 ข้ามสมุด
 //   HIDEWEB-8 ใบท่วม 201 ใบ · -9 ชุด/สลับร้าน/ใบจบแล้ว/คนถูกถอด/การเชื่อมถูกตัด/หมดอายุ · -10 ข้อความตามสวิตช์ · -11 ตัวเลขเมนู
 // ทุกข้อรันทั้งสวิตช์ปิด (ค่าเริ่มต้น) และเปิดเมื่อเกี่ยวข้อง · สร้างร้านของตัวเอง ลบเมื่อจบ · fetch ออกนอกถูกกั้น
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-hide-own-ai-web.mts
@@ -590,7 +591,7 @@ try {
     });
     // ยกเว้นที่ตรวจแล้ว: ตารางที่ผู้ใช้เลือกตามสวิตช์ตอนอ่าน (plans humanOnlyNote · Card/inbox/automation/access) · ข้อความที่เกิดได้เฉพาะเมื่อโมเดลของเราทำงาน (CRM/บอร์ดงาน) ·
     //   kind ที่ยืนยันไม่ได้ตอนปิด (ai_schedule_task) · "แอปเลขา/ข้อมูลเลขา" = ชื่อระบบ — บรรทัดใหม่นอกรายการนี้ = แดง
-    const REVIEWED = [/plans\.ts:\d+ ("chat\.send"|booking_refund_deposit|export const ACCOUNT_PLAN_NOTE)/, /proposals\.ts:\d+ .*(คำขอนี้เป็นงานบุคคล|ตั้งงานประจำให้เลขาทำ)/, /Card\.tsx:\d+ (AI: \{|title="เชื่อมข้อมูลเลขา")/, /kanban\/(inbox|automation)\.ts:\d+ AI: "ผู้ช่วย AI"/, /account\/access\.ts:\d+ ("ai\.schedule\.create"|ai: )/, /crm\/(ai-bridges|calls)\.ts:\d+ (return \{ kind, text|summary: "ผู้ช่วย AI )/, /kanban\/ai\.ts:\d+ /];
+    const REVIEWED = [/plans\.ts:\d+ ("chat\.send"|booking_refund_deposit|export const ACCOUNT_PLAN_NOTE)/, /proposals\.ts:\d+ .*(คำขอนี้เป็นงานบุคคล|ตั้งงานประจำให้เลขาทำ)/, /Card\.tsx:\d+ (AI: \{|title="เชื่อมข้อมูลเลขา")/, /kanban\/(inbox|automation)\.ts:\d+ AI: "ผู้ช่วย AI"/, /account\/access\.ts:\d+ ("ai\.schedule\.create"|ai: )/, /crm\/(ai-bridges|calls)\.ts:\d+ (return \{ kind, text|summary: "ผู้ช่วย AI )/, /kanban\/ai\.ts:\d+ (const SUMMARY_PREFIX = "สรุปโดยผู้ช่วย AI:";$|"ยังไม่ได้ตั้งค่าผู้ช่วย AI — ตั้งค่าที่ ตั้งค่าร้าน › ผู้ช่วย AI \(หรือเติมเครดิต AI\) ก่อนใช้ปุ่มนี้";$|const AI_BROKEN_TH = "ผู้ช่วย AI ตอบกลับไม่ครบ — ลองกดอีกครั้ง";$|await logOps\("WARN", "kanban\.ai", `คำตอบของผู้ช่วย AI ชนเพดาน|note: "ผู้ช่วย AI ในหลังการ์ด \(K3\.5\)")/];
     const leaks = loose.filter((l) => !REVIEWED.some((r) => r.test(l)));
     const planMod: Any = await imp("@/lib/ai/plans");
     const planErr = async () => { try { await planMod.createPlan({ tenantId: tid }, { conversationId: "x", title: "x", steps: [{ kind: "account.documents.create", summary: "x", payload: {} }] }); return ""; } catch (e) { return String(e); } };
@@ -685,7 +686,12 @@ try {
   await group("HIDEWEB-13", "S2 ทุกงานลงเงินมียอด · อ่านยอดไม่ได้ = ปิดไว้ก่อนเมื่อมีวงเงิน", async () => {
     const x = await acct();
     const missing = [...x.fence.POSTING_OPS].filter((o: string) => typeof x.fence.POSTING_AMOUNT?.[o] !== "function");
-    chk("HIDEWEB-13.1", `ทุก op ใน POSTING_OPS (${x.fence.POSTING_OPS.size}) มีแถวในตารางยอด (op ใหม่ที่ไม่มี = แดง)`, x.fence.POSTING_OPS.size >= 37 && missing.length === 0, missing);
+    // H2-R3 (ส1) ▸ ไล่ทั้งทะเบียนเครื่องมือ: งานเขียนทุกตัว = ลงเงิน (มีแถวตารางยอด) หรือ "ไม่ลงเงิน" พร้อมเหตุผล — ไม่อยู่ทั้งสอง/อยู่ทั้งสอง/เหตุผลว่าง/ชื่อเก่าค้าง = แดง ◂
+    const none: Record<string, string> = x.fence.NON_POSTING_OPS ?? {};
+    const writes = (x.ops.accountToolOps() as Any[]).filter((o) => o.kind !== "read").map((o) => o.id as string);
+    const unsorted = writes.filter((o) => !x.fence.POSTING_OPS.has(o) && !(typeof none[o] === "string" && none[o].trim().length >= 8));
+    const both13 = Object.keys(none).filter((o) => x.fence.POSTING_OPS.has(o) || !writes.includes(o));
+    chk("HIDEWEB-13.1", `งานเขียนของบัญชีทั้งทะเบียน (${writes.length}) ถูกจัดประเภทครบ · ทุกตัวใน POSTING_OPS (${x.fence.POSTING_OPS.size}) มีแถวในตารางยอด`, writes.length > 100 && x.fence.POSTING_OPS.size >= 41 && missing.length === 0 && unsorted.length === 0 && both13.length === 0 && ["stock-documents.create", "finance-accounts.create", "assets.dispose", "documents.approval.decide"].every((o) => x.fence.POSTING_OPS.has(o)), { missing, unsorted, both13 });
     const { T, SYS, ctx, today, bank } = x;
     const cheque = (await P.accountCheque.create({ data: { ...ctx, direction: "IN", chequeNo: "CHQ-778899", bankName: "ธนาคารกรุงเทพ", chequeDate: new Date(), amount: 4_321_000, status: "ON_HAND", financeAccountId: bank } })).id;
     const cheque2 = (await P.accountCheque.create({ data: { ...ctx, direction: "OUT", chequeNo: "CHQ-112233", bankName: "กสิกรไทย", chequeDate: new Date(), amount: 1_111_000, status: "ISSUED", financeAccountId: bank } })).id;
@@ -973,6 +979,313 @@ try {
     chk("HIDEWEB-19.4", "แอปรุ่นเก่า: บอกให้อัปเดตแอป · รหัสสถานะ/รหัส error เดิม (503 · 403 · 200 ok:false) · ข้อความกลางของเว็บไม่เปลี่ยน", rs.every((r) => /อัปเดตแอปเลขา/.test(r.message ?? r.reason) && r.error === "ai_disabled") && rs[0]!.status === 503 && rs[1]!.status === 403 && rs[2]!.status === 200 && rs[2]!.ok === false && /เชื่อม AI ภายนอก/.test(OWN_AI_OFF_TH), rs);
     const [d0, d1] = await both(() => shared.denyTh?.() ?? "ไม่มีฟังก์ชัน");
     chk("HIDEWEB-19.5", "ไม่มีสิทธิ์: ปิด = ไม่พูดถึงเลขา AI · เปิด = ข้อความเดิม", d0 === "บัญชีนี้ยังไม่มีสิทธิ์ใช้ส่วนนี้ — ขอสิทธิ์จากเจ้าของกิจการ" && d1 === "บัญชีนี้ยังไม่มีสิทธิ์ใช้เลขา AI ของกิจการนี้ — ขอสิทธิ์จากเจ้าของกิจการ", { d0, d1 });
+  });
+  // ═══════════════ รอบแก้ H2-R3 (24 ธ.ค. · ผู้ตรวจรอบสาม) — ข้อ 20–25 เขียนก่อนตัวแก้ ═══════════════
+  await group("HIDEWEB-20", "ส1 งานลงบัญชีที่เคยหลุดวงเงิน: ยอด = สิ่งที่ตัวลงมือลง · วงเงินใช้จริง · REST/เจ้าของไม่ถูกกัน", async () => {
+    const x = await acct();
+    const { T, SYS, ctx, today, bank } = x;
+    const mkP = async (name: string, qty: number, buy: number) => (await P.accountProduct.create({ data: { ...ctx, name, type: "GOODS", buyPrice: buy, qtyOnHand: qty } })).id as string;
+    const pA = await mkP("ถังดำน้ำ", 7, 1_000_000), pB = await mkP("หน้ากาก", 10, 200_000);
+    const led = async (c: string) => (await P.accountLedger.findFirst({ where: { ...ctx, code: { startsWith: c } }, orderBy: { code: "asc" } })).id as string;
+    const fa = async (code: string) => (await P.accountFixedAsset.create({ data: { ...ctx, code, name: `สินทรัพย์ ${code}`, acquiredDate: new Date(), startDepDate: new Date(), cost: 9_000_000, usefulLifeMonths: 60, assetAccountId: await led("16"), accumAccountId: await led("16"), expenseAccountId: await led("68") } })).id as string;
+    const as1 = await fa("FA-R3-1");
+    const po = (await P.accountDocument.create({ data: { ...ctx, docType: "PURCHASE_ORDER", status: "AWAITING_APPROVAL", direction: "IN", issueDate: new Date(), subTotal: 6_600_000, grandTotal: 6_600_000 } })).id as string;
+    const chq = (await P.accountCheque.create({ data: { ...ctx, direction: "IN", chequeNo: "CHQ-R3", bankName: "ธนาคารออมสิน", chequeDate: new Date(), amount: 2_345_600, status: "ON_HAND", financeAccountId: bank } })).id as string;
+    const bill = await x.bill(500_000);
+    const pr = await x.exp.recordVendorPayment(T, SYS, bill, { paidAt: new Date(), channel: "TRANSFER", financeAccountId: bank, amount: 480_000, whtAmountSatang: 20_000, feeAmount: 1_000, idempotencyKey: `${TAG}-r3v` });
+    if (!pr.ok) throw new Error(pr.reason);
+    const payId = (await P.accountDocumentPayment.findFirst({ where: { documentId: bill } })).id as string;
+    const je = await P.accountJournalEntry.findFirst({ where: { ...ctx, refType: "AccountDocumentPayment", refId: payId }, include: { lines: true } });
+    const jeSum = je.lines.reduce((t0: number, l: Any) => t0 + l.debit, 0);
+    const tpl = { priceMode: "EXCL_VAT", lines: [{ name: "ค่าเช่า", qty: 2, unitPriceSatang: 1_000_000, vatRateBp: 700 }] };
+    const rule = async (autoApprove: boolean) => (await P.accountRecurringRule.create({ data: { ...ctx, name: `กฎ ${autoApprove}`, docType: "INVOICE", contactId: x.shop.cust.id, frequency: "MONTHLY", dayOfMonth: 1, startDate: new Date(), nextRunAt: new Date(), autoApprove, templateJson: tpl } })).id as string;
+    const [rAuto, rDraft] = [await rule(true), await rule(false)];
+    const recur = { name: "ค่าเช่ารายเดือน", docType: "INVOICE", contactId: x.shop.cust.id, frequency: "MONTHLY", dayOfMonth: 1, startDate: today, leadDays: 0, active: true, template: tpl };
+    const def1 = (await P.accountDeferral.create({ data: { ...ctx, description: "คอร์สรายปี", totalSatang: 1_200_000, startMonth: today.slice(0, 7), months: 12, incomeAccountId: await led("4"), deferredAccountId: await led("2") } })).id as string;
+    // statement ที่มีแถวผูกกับคำขอ QR นิ่ง (เลขที่เอกสารอยู่ในรายละเอียด) = จับคู่อัตโนมัติบันทึกรับเงินจริง
+    const inv = await x.acc.createDocument({ ...ctx, docType: "INVOICE", contactId: x.shop.cust.id, vatMode: "NONE", lines: [{ description: "ทริปสามวัน", qty: 1, unitPrice: 3_210_000, vatRateBp: 0 }] });
+    const ii = await x.acc.issueDocument(T, SYS, inv.id); if (!ii.ok) throw new Error(ii.reason);
+    const invNo = (await P.accountDocument.findUnique({ where: { id: inv.id } })).docNo as string;
+    await P.accountPaymentRequest.create({ data: { ...ctx, documentId: inv.id, financeId: bank, token: `${TAG}-r3req`, amountSatang: 3_210_000, method: "PROMPTPAY_STATIC", expiresAt: new Date(Date.now() + 86400_000) } });
+    const mkSt = async (seq: number, desc: string, satang: number) => { const st = await P.accountBankStatement.create({ data: { ...ctx, financeId: bank, periodKey: today.slice(0, 7), source: "GENERIC", fileName: `r3-${seq}.csv`, closingBalanceSatang: 0 } }).catch(async () => P.accountBankStatement.findFirst({ where: { ...ctx, financeId: bank } })); await P.accountBankStatementLine.create({ data: { ...ctx, statementId: st.id, financeId: bank, seq, txDate: new Date(), description: desc, amountSatang: satang, fingerprint: `${TAG}-r3-${seq}` } }); return st.id as string; };
+    const st1 = await mkSt(901, `โอนค่า ${invNo}`, 3_210_000);
+    const amt = (op: string, input: Any, params: Any = {}) => x.fence.postingAmountOf(op, input, params, T, SYS);
+    const table: [string, Any, Any, number][] = [
+      ["stock-documents.create", { type: "COST_ADJUSTMENT", productId: pA, newCostSatang: 2_500_000 }, {}, 10_500_000],
+      ["stock-documents.create", { type: "COST_ADJUSTMENT", productId: pA, newCostSatang: 400_000 }, {}, 4_200_000],
+      ["stock-documents.create", { type: "GOODS_ISSUE", lines: [{ productId: pA, qty: 2 }, { productId: pB, qty: 3 }] }, {}, 2_600_000],
+      ["stock-documents.create", { type: "GOODS_ISSUE", asDraft: true, lines: [{ productId: pA, qty: 2 }] }, {}, 0],
+      ["finance-accounts.create", { type: "BANK", name: "ออมทรัพย์", openingSatang: 7_700_000 }, {}, 7_700_000],
+      ["finance-accounts.create", { type: "BANK", name: "ออมทรัพย์", openingSatang: -7_700_000 }, {}, 7_700_000],
+      ["finance-accounts.create", { type: "CASH", name: "ลิ้นชัก" }, {}, 0],
+      ["assets.dispose", { mode: "SELL", date: today, proceedsSatang: 9_500_000, financeAccountId: bank, reason: "ขายต่อ" }, { id: as1 }, 9_500_000],
+      ["assets.dispose", { mode: "WRITE_OFF", date: today, reason: "ชำรุดหนัก" }, { id: as1 }, 9_000_000],
+      ["documents.approval.decide", { decision: "APPROVE" }, { id: po }, 6_600_000],
+      ["documents.approval.decide", { decision: "REJECT", note: "แพง" }, { id: po }, 0],
+      ["cheques.bounce", {}, { id: chq }, 2_345_600],
+      ["cheques.void", { reason: "บันทึกผิด" }, { id: chq }, 2_345_600],
+      ["payments.void", { documentId: bill, reason: "บันทึกผิด" }, { paymentId: payId }, 501_000],
+      ["documents.void", { reason: "ออกผิดใบ" }, { id: inv.id }, 3_210_000],
+      ["journal.reverse", { reason: "ลงผิด" }, { id: je.id }, jeSum],
+      ["deferrals.cancel", { reason: "ยกเลิกคอร์ส" }, { id: def1 }, 1_200_000],
+      ["recurring.run", {}, { id: rAuto }, 2_140_000],
+      ["recurring.run", {}, { id: rDraft }, 0],
+      ["recurring.create", { ...recur, autoApprove: true }, {}, 2_140_000],
+      ["recurring.create", { ...recur, autoApprove: false }, {}, 0],
+      ["recurring.set-active", { active: true }, { id: rAuto }, 2_140_000],
+      ["recurring.set-active", { active: false }, { id: rAuto }, 0],
+      ["recurring.update", { autoApprove: true }, { id: rDraft }, 2_140_000],
+      ["products.update", { buyPriceSatang: 1_500_000 }, { id: pA }, 3_500_000],
+      ["products.update", { name: "ถังใหม่" }, { id: pA }, 0],
+      ["reconcile.auto-match", {}, { id: st1 }, 3_210_000],
+      ["reconcile.smart-match", {}, { id: st1 }, 3_210_000],
+    ];
+    const wrong: Any[] = [];
+    for (const [op, input, params, want] of table) { const got = await tryAct(() => amt(op, input, params)); if (got?.satang !== want) wrong.push([op, JSON.stringify(input).slice(0, 80), want, got]); }
+    chk("HIDEWEB-20.1", `ยอดของ ${table.length} กรณี = เฉลยที่ข้อสอบตั้งเอง`, wrong.length === 0, wrong);
+    const nil: Any[] = [];
+    for (const [op, input, params] of [["stock-documents.create", { type: "COST_ADJUSTMENT", productId: "no-such-product-00000", newCostSatang: 1 }, {}], ["assets.dispose", { mode: "WRITE_OFF" }, { id: "no-such-asset-0000000" }], ["documents.approval.decide", { decision: "APPROVE" }, { id: "no-such-doc-000000000" }], ["postings.retry", { eventIds: ["ev1"] }, {}], ["payments.void", {}, { paymentId: "no-such-pay-000000000" }], ["recurring.run", {}, { id: "no-such-rule-00000000" }]] as [string, Any, Any][]) { const g = await tryAct(() => amt(op, input, params)); if (g !== null || !x.fence.POSTING_OPS.has(op)) nil.push([op, g]); }
+    chk("HIDEWEB-20.2", "แถวที่ไม่มี/อ่านยอดไม่ได้ = null (ปิดไว้ก่อน)", nil.length === 0, nil);
+    // วงเงินใช้จริง
+    await x.limits({ MANAGER: 100_000 });
+    const infos = new Map((x.ops.accountToolInfos() as Any[]).map((i) => [i.opId, i]));
+    const callOf = (opId: string, input: Any, rowId?: string): [string, Any] => { const i = infos.get(opId); const idArg = Object.keys(i.parameters.properties).find((k0) => i.parameters.required?.includes(k0) && /Id$/.test(k0) && !(k0 in input)); return [i.name, { ...input, ...(rowId && idArg ? { [idArg]: rowId } : {}) }]; };
+    const leak: Any[] = [];
+    for (const [op, input, rowId] of [["stock-documents.create", table[0]![1]], ["stock-documents.create", table[2]![1]], ["finance-accounts.create", table[4]![1]], ["assets.dispose", table[7]![1], as1], ["assets.dispose", table[8]![1], as1], ["documents.approval.decide", { decision: "APPROVE" }, po], ["payments.void", { documentId: bill, reason: "บันทึกผิดใบ" }, payId], ["reconcile.auto-match", {}, st1]] as [string, Any, string?][]) {
+      const [n, a] = callOf(op, input, rowId);
+      const r = await x.asPerson(n, a);
+      if (r.mode !== "error" || !/เกินวงเงิน/.test(r.error)) leak.push([op, r.mode, r.error ?? r.summary]);
+    }
+    chk("HIDEWEB-20.3", "ผู้จัดการวงเงิน 1,000 บาท เสนองานเหล่านี้ไม่ได้สักงาน", leak.length === 0, leak);
+    const okDraft = await x.asPerson(...callOf("stock-documents.create", table[3]![1]) as [string, Any]);
+    chk("HIDEWEB-20.4", "ใบเบิกแบบร่าง (ยังไม่ลงบัญชี) เสนอได้", okDraft.mode === "propose", okDraft);
+    // REST ของคีย์ (ไม่ผ่านข้อเสนอ) ไม่ดูวงเงินของ AI
+    await x.limits({ OWNER: 100, MANAGER: 100 });
+    const route: Any = await imp("@/app/api/v1/account/[...path]/route");
+    rl.resetRateLimit(`apiv1:${x.k.id}`);
+    const rr: Response = await route.POST(new Request("http://qc.invalid/api/v1/account/stock-documents", { method: "POST", headers: { authorization: `Bearer ${x.k.rawKey}`, "content-type": "application/json", "idempotency-key": `${TAG}-r3rest` }, body: JSON.stringify({ type: "COST_ADJUSTMENT", productId: pB, newCostSatang: 300_000 }) }), { params: Promise.resolve({ path: ["stock-documents"] }) });
+    const rj: Any = await rr.json();
+    chk("HIDEWEB-20.5", "REST ของคีย์ที่ไม่ผ่านข้อเสนอ: ทำได้เหมือนเดิมแม้ตั้งวงเงิน 1 บาท", rr.status < 300 && (rj.data ?? rj).deltaSatang === 1_000_000, { st: rr.status, rj });
+    // การ์ด + คนกด + ลงจริง
+    const [cn, ca] = callOf("stock-documents.create", table[0]![1]);
+    const c = await x.card(cn, ca);
+    const over = await x.confirm(c.id);
+    await x.limits({});
+    const done = await x.confirm(c.id);
+    const doc = await P.accountDocument.findFirst({ where: { ...ctx, docType: "COST_ADJUSTMENT", lines: { some: { productId: pA } } } });
+    const jv = await P.accountJournalEntry.findFirst({ where: { ...ctx, refId: doc?.id ?? "-" }, include: { lines: true } });
+    chk("HIDEWEB-20.6", "ปรับต้นทุนสต็อก: ยอดเด่น 105,000.00 + ชื่อสินค้า · เจ้าของที่มีวงเงินถูกกัน · ไม่มีวงเงินแล้วลงจริง = ยอดบนการ์ด", c.fence?.amountSatang === 10_500_000 && c.summary.includes(baht2(10_500_000)) && /ถังดำน้ำ/.test(c.summary) && over.ok === false && /เกินวงเงิน/.test(over.note) && done.ok === true && jv?.lines.reduce((t0: number, l: Any) => t0 + l.debit, 0) === 10_500_000, { c, over, done, jv });
+    const [fn, fa1] = callOf("finance-accounts.create", { type: "BANK", name: "ออมทรัพย์ R3", bankName: "กรุงไทย", openingSatang: 7_700_000 });
+    const f = await x.card(fn, fa1);
+    const fOk = await x.confirm(f.id);
+    chk("HIDEWEB-20.7", "เพิ่มช่องทางเงินพร้อมยอดยกมา: ยอดเด่น 77,000.00 · ลงใบสำคัญยอดยกมาเท่ากัน", f.fence?.amountSatang === 7_700_000 && f.summary.includes(baht2(7_700_000)) && fOk.ok === true && (await P.accountFinanceOpening.findFirst({ where: { ...ctx }, orderBy: { createdAt: "desc" } }))?.amountSatang === 7_700_000, { f, fOk });
+    const [dn, da] = callOf("assets.dispose", table[8]![1], as1);
+    const d = await x.card(dn, da);
+    chk("HIDEWEB-20.8", "ตัดจำหน่ายสินทรัพย์: ยอดเด่น = ราคาทุนคงเหลือ + ชื่อสินทรัพย์", d.fence?.amountSatang === 9_000_000 && d.summary.includes(baht2(9_000_000)) && /FA-R3-1/.test(d.summary), d);
+    await act.rejectProposalAction(d.id);
+  });
+
+  await group("HIDEWEB-21", "ก3 ค่าธรรมเนียม: ฝั่งจ่ายนับรวม (เงินออกจริง) · ฝั่งรับไม่บวก", async () => {
+    const x = await acct();
+    const { T, SYS, ctx, today, bank } = x;
+    const amt = (op: string, input: Any, params: Any = {}) => x.fence.postingAmountOf(op, input, params, T, SYS);
+    const b1 = await x.bill(1_000_000);
+    const row = { paidAt: today, amountSatang: 970_000, whtAmountSatang: 30_000, financeAccountId: bank, feeSatang: 250_000 };
+    const pay = await amt("payments.record", { documentId: b1, rows: [row] });
+    const iv = await x.acc.createDocument({ ...ctx, docType: "INVOICE", contactId: x.shop.cust.id, vatMode: "NONE", lines: [{ description: "ค่าเรียน", qty: 1, unitPrice: 1_000_000, vatRateBp: 0 }] });
+    const ii = await x.acc.issueDocument(T, SYS, iv.id); if (!ii.ok) throw new Error(ii.reason);
+    const recv = await amt("payments.record", { documentId: iv.id, rows: [row] });
+    chk("HIDEWEB-21.1", "จ่ายบิล 9,700 + หัก ณ ที่จ่าย 300 + ค่าธรรมเนียม 2,500 = 12,500.00 · รับเงินใบเดียวกัน = 10,000.00", pay?.satang === 1_250_000 && recv?.satang === 1_000_000, { pay, recv });
+    const fxBill = await x.usd(1_000_000, "34", "EXPENSE"), fxInv = await x.usd(1_000_000);
+    const fx = (rate: string) => [{ paidAt: today, amountSatang: 100, financeAccountId: bank, feeSatang: 250_000, fx: { fcAmount: 1_000_000, rate } }];
+    const got = [await amt("payments.record", { documentId: fxBill, rows: fx("35") }), await amt("payments.record", { documentId: fxBill, rows: fx("30") }), await amt("payments.record", { documentId: fxInv, rows: fx("35") })].map((g) => g?.satang);
+    chk("HIDEWEB-21.2", "สกุลต่างประเทศ + ค่าธรรมเนียม: จ่าย 350,000 (หรือหนี้ 340,000) + 2,500 · รับไม่บวก", JSON.stringify(got) === JSON.stringify([35_250_000, 34_250_000, 35_000_000]), got);
+    const kids = [await x.bill(700_000), await x.bill(800_000)];
+    const grp: Any = await (await imp("@/lib/modules/account/group")).createGroupDoc(T, SYS, { docType: "COMBINED_PAYMENT", contactId: x.shop.vJur.id, issueDate: new Date(), dueDate: null, note: null, childIds: kids });
+    if (!grp.ok) throw new Error(grp.reason);
+    const g = await amt("payments.record-group", { groupId: grp.id, paidAt: today, financeAccountId: bank, tieOffSatang: 1_500_000, feeSatang: 60_000 });
+    chk("HIDEWEB-21.3", "จ่ายแบบกลุ่ม 15,000 + ค่าธรรมเนียม 600 = 15,600.00", g?.satang === 1_560_000, g);
+    const args = { documentId: b1, paidAt: today, amountSatang: 970_000, whtAmountSatang: 30_000, whtRateBp: 300, feeSatang: 250_000, financeAccountId: bank };
+    await x.limits({ MANAGER: 1_100_000 });
+    const asked = await x.asPerson("account_record_payment", args);
+    await x.limits({});
+    const before = await P.accountJournalLine.aggregate({ where: { ...ctx, accountId: x.shop.bank.ledgerAccountId }, _sum: { credit: true } });
+    const c = await x.card("account_record_payment", args);
+    const ok = await x.confirm(c.id);
+    const after = await P.accountJournalLine.aggregate({ where: { ...ctx, accountId: x.shop.bank.ledgerAccountId }, _sum: { credit: true } });
+    chk("HIDEWEB-21.4", "วงเงิน 11,000 จ่ายรวม 12,500 = เสนอไม่ได้ · การ์ดแยกเงิน/หัก/ค่าธรรมเนียม · เงินออกจากธนาคารจริง = เงิน + ค่าธรรมเนียม", asked.mode === "error" && /เกินวงเงิน/.test(asked.error) && c.fence?.amountSatang === 1_250_000 && c.summary.includes(baht2(1_250_000)) && c.summary.includes(baht2(250_000)) && ok.ok === true && (after._sum.credit ?? 0) - (before._sum.credit ?? 0) === 1_220_000, { asked, c, ok, before, after });
+  });
+
+  // ร้าน CRM/สมาชิกของข้อ 22 และ 24: พนักงานขาย 2 ทีม (มองไม่เห็นของกัน)
+  let W2: Any = null;
+  const cms = async (): Promise<Any> => {
+    if (W2) return W2;
+    const V = await mkShop("w", ["MEMBER"]);
+    const t = V.tid, ms = V.sys.MEMBER!;
+    const ow = await mkUser("owner-w", [{ tid: t, role: "OWNER" }]);
+    const crmPerm = { "crm.contact.read": true, "crm.contact.update": true, "crm.deal.read": true, "crm.activity.read": true, "crm.activity.create": true, "crm.record.read": true, "crm.sequence.manage": true, "ai.chat.send": true };
+    const [s1, s2] = [await mkUser("sale-w1", [{ tid: t, role: "STAFF", permissions: crmPerm }]), await mkUser("sale-w2", [{ tid: t, role: "STAFF", permissions: crmPerm }])];
+    const crmId = (await P.appSystem.create({ data: { tenantId: t, type: "CRM", name: "CRM", settings: { crm: { uiVersion: 2, bridgesEnabled: true } } } })).id as string;
+    const c = { tenantId: t, systemId: crmId };
+    const pipe = await P.crmPipeline.create({ data: { ...c, name: "ขาย", isDefault: true, stages: { create: [{ ...c, name: "เริ่มคุย", kind: "OPEN", probability: 10 }] } }, include: { stages: true } });
+    const mk = async (name: string, owner: string) => { const pt = await P.party.create({ data: { tenantId: t, name, kind: "PERSON" } }); const k = await P.crmContact.create({ data: { ...c, name, firstName: name, partyId: pt.id, ownerUserId: owner } }); const d = await P.crmDeal.create({ data: { ...c, pipelineId: pipe.id, stageId: pipe.stages[0].id, contactId: k.id, title: `ดีล ${name}`, valueSatang: 100, kind: "OPEN", ownerUserId: owner, collaboratorUserIds: [] } }); const a = await P.crmActivity.create({ data: { ...c, contactId: k.id, dealId: d.id, title: `โทรหา ${name}`, ownerUserId: owner } }); return { k: k.id as string, d: d.id as string, a: a.id as string }; };
+    const mine = await mk("คุณเอก", s1), theirs = await mk("คุณโท", s2);
+    const seq = await P.crmSequence.create({ data: { ...c, name: "ลำดับติดตามลูกค้า" } });
+    const enr = await P.crmSequenceEnrollment.create({ data: { tenantId: t, sequenceId: seq.id, contactId: mine.k, enrolledBy: "USER", sequenceVersion: 1 } });
+    const enr2 = await P.crmSequenceEnrollment.create({ data: { tenantId: t, sequenceId: seq.id, contactId: theirs.k, enrolledBy: "USER", sequenceVersion: 1 } });
+    const comm = await P.crmCommission.create({ data: { ...c, dealId: mine.d, ruleId: `r-${TAG}`, userId: s1, amountSatang: 98_700, basisSatang: 987_000, basis: "WON", periodKey: "2027-01" } });
+    const obj = await P.customObject.create({ data: { ...c, key: "cars", label: "รถ", labelPlural: "รถ", titleFieldKey: "title" } });
+    const recd = await P.customRecord.create({ data: { ...c, objectId: obj.id, parentType: "NONE", title: "ทะเบียน กข-1234", ownerUserId: ow } });
+    const cust = await P.customer.create({ data: { tenantId: t, memberSystemId: ms, name: "สมาชิกตัวจริง" } });
+    const m = { tenantId: t, systemId: ms };
+    const seg = await P.memberSegment.create({ data: { ...m, name: "กลุ่มลูกค้าประจำ", definition: {} } });
+    const segP = await P.memberSegment.create({ data: { ...m, name: "กลุ่มส่วนตัวของคนอื่น", definition: {}, scope: "PRIVATE", ownerUserId: s2 } });
+    const camp = await P.mktCampaign.create({ data: { ...m, memberSystemId: ms, name: "แคมเปญปีใหม่" } });
+    const coup = await P.coupon.create({ data: { ...m, code: "NY2027", name: "คูปองปีใหม่", type: "PERCENT", percent: 10 } });
+    const vou = await P.voucher.create({ data: { ...m, customerId: cust.id, code: `V-${TAG}`, kind: "FIXED", value: 10_000, config: {}, origin: "MANUAL", expiresAt: new Date(Date.now() + 86400_000), idempotencyKey: `${TAG}-v` } });
+    const jour = await P.automationRule.create({ data: { tenantId: t, name: "อวยพรวันเกิด", event: "member.birthday", actionType: "NOTIFY", scope: "MEMBER_JOURNEY", memberSystemId: ms, enabled: false } });
+    const rev = await P.memberReview.create({ data: { ...m, customerId: cust.id, rating: 4, body: "ดีมาก" } });
+    const crmApi: Any = (await imp("@/lib/modules/crm")).crmApi, mt: Any = await imp("@/lib/modules/member/api/tools");
+    const asCrm = (u: string, role = "STAFF") => (n: string, a: Any): Promise<Any> => crmApi.runCrmTool({ tenantId: t, systemId: crmId, userId: u, role, unitAccess: ["*"], permissions: role === "OWNER" ? {} : crmPerm }, n, a);
+    const asMem = (u: string, role = "OWNER", permissions: Any = {}) => (n: string, a: Any): Promise<Any> => mt.runMemberTool({ tenantId: t, systemId: ms, userId: u, role, unitAccess: ["*"], permissions }, n, a);
+    W2 = { t, ms, ow, s1, s2, crmId, mine, theirs, seq: seq.id, enr: enr.id, enr2: enr2.id, comm: comm.id, rec: recd.id, cust: cust.id, seg: seg.id, segP: segP.id, camp: camp.id, coup: coup.id, vou: vou.id, jour: jour.id, rev: rev.id, crmApi, mt, asCrm, asMem, crmPerm };
+    return W2;
+  };
+  const headOf = (s: string) => s.split("\n")[0]!;
+
+  await group("HIDEWEB-22", "ก1 การ์ดสมาชิก/CRM/บัญชี: ค้นแล้วไม่มี ≠ ไม่ได้ค้น · ชื่อเฉพาะที่คนถามมองเห็น", async () => {
+    const w = await cms();
+    const O = w.asCrm(w.ow, "OWNER"), M = w.asMem(w.ow);
+    const cards: [string, Any, RegExp][] = [
+      ["แก้กลุ่ม", await M("segment_update", { segmentId: w.seg, name: "ชื่อใหม่" }), /กลุ่มลูกค้าประจำ/],
+      ["แก้แคมเปญ", await M("campaign_update", { campaignId: w.camp, name: "ชื่อใหม่" }), /แคมเปญปีใหม่/],
+      ["ปิดคูปอง", await M("member_coupon_toggle", { couponId: w.coup, active: false }), /คูปองปีใหม่/],
+      ["ยกเลิก voucher", await M("member_voucher_cancel", { voucherId: w.vou, reason: "ออกผิด" }), /voucher[^\n]*(100|สมาชิกตัวจริง)/i],
+      ["ปิด journey", await M("journey_toggle", { journeyId: w.jour, enabled: false }), /อวยพรวันเกิด/],
+      ["ซ่อนรีวิว", await M("review_hide", { reviewId: w.rev, reason: "ไม่สุภาพ" }), /4 ดาว/],
+      ["ปิดกิจกรรม", await O("crm_complete_activity", { activityId: w.mine.a }), /โทรหา คุณเอก/],
+      ["หยุดลำดับ", await O("crm_stop_sequence", { enrollmentId: w.enr }), /ลำดับติดตามลูกค้า/],
+      ["อนุมัติคอม", await O("crm_approve_commission", { commissionId: w.comm }), /987/],
+      ["แก้ระเบียน", await O("crm_update_record", { objectKey: "cars", recordId: w.rec, title: "ใหม่" }), /กข-1234/],
+    ];
+    const bad = cards.filter(([, r, re]) => r.mode !== "propose" || !re.test(r.summary) || /ไม่พบในร้าน|อ่านชื่อไม่ได้/.test(r.summary));
+    chk("HIDEWEB-22.1", `${cards.length} การ์ดที่ {id} ไม่ใช่คนหรือดีล แสดงชื่อจริง ไม่มี "ไม่พบในร้าน"`, bad.length === 0, bad.map(([n, r]) => [n, r.error ?? r.summary]));
+    const gone = "cmzzzzzzzz0000zzzzzzzzzz9";
+    const [g1, g2, u1, u2] = [await M("segment_update", { segmentId: gone, name: "x" }), await O("crm_complete_activity", { activityId: gone }), await M("member_point_rule_toggle", { ruleId: gone, active: false }), await O("crm_create_task_card", { activityId: w.mine.a, boardId: gone })];
+    chk("HIDEWEB-22.2", 'ค้นตารางที่ถูกแล้วไม่มี = "ไม่พบในร้าน" · ช่องที่ไม่ได้ค้น = "ระบบอ่านชื่อไม่ได้ (รหัสลงท้าย …)"', [g1, g2].every((r) => /ไม่พบในร้าน/.test(r.summary)) && [u1, u2].every((r) => /ระบบอ่านชื่อไม่ได้ \(รหัสลงท้าย zzzzz9\)/.test(r.summary) && !/ไม่พบในร้าน/.test(r.summary)), [g1, g2, u1, u2].map((r) => r.error ?? r.summary));
+    // การมองเห็น: พนักงานขายเห็นของตัวเอง ไม่เห็นของอีกทีม — และแยกไม่ออกจากของที่ไม่มีจริง
+    const S = w.asCrm(w.s1);
+    const [a1, a2, e2] = [await S("crm_complete_activity", { activityId: w.mine.a }), await S("crm_complete_activity", { activityId: w.theirs.a }), await S("crm_stop_sequence", { enrollmentId: w.enr2 })];
+    chk("HIDEWEB-22.3", "CRM: กิจกรรม/ลำดับของลูกค้าทีมอื่น = ไม่พบในร้าน (ไม่บอกชื่อ) · ของตัวเองเห็นชื่อ", /คุณเอก/.test(a1.summary ?? "") && [a2, e2].every((r) => r.mode === "propose" && /ไม่พบในร้าน/.test(r.summary) && !/คุณโท|โทรหา/.test(r.summary)), [a1, a2, e2].map((r) => r.error ?? r.summary));
+    const MS = w.asMem(w.s1, "STAFF", { "member.customer.read": true, "member.promo.manage": true });
+    const priv = await MS("segment_update", { segmentId: w.segP, name: "x" });
+    const unitStaff = await w.mt.runMemberTool({ tenantId: w.t, systemId: w.ms, userId: w.s1, role: "STAFF", unitAccess: ["unit-of-nobody"], permissions: { "member.customer.read": true, "member.customer.update": true } }, "member_set_status", { customerId: w.cust, status: "SUSPENDED", reason: "ทดสอบ" });
+    chk("HIDEWEB-22.4", "สมาชิก: กลุ่มส่วนตัวของคนอื่น · สมาชิกนอกสาขาของคนถาม = ไม่บอกชื่อ (ทั้งการ์ดและหัวที่คืน AI)", priv.mode === "propose" && !/กลุ่มส่วนตัว/.test(priv.summary) && unitStaff.mode === "propose" && !/สมาชิกตัวจริง/.test(unitStaff.summary), [priv, unitStaff]);
+    const heads = [await M("member_set_status", { customerId: w.cust, status: "SUSPENDED", reason: "ทดสอบ" }), cards[0]![1], cards[8]![1]];
+    chk("HIDEWEB-22.5", "ชื่อแถว/ยอดที่มาจากการค้นรหัสไม่อยู่ในบรรทัดหัว (ที่คืน AI ภายนอก) แต่อยู่บนการ์ด", heads.every((r) => r.mode === "propose") && !/สมาชิกตัวจริง/.test(headOf(heads[0].summary)) && /สมาชิกตัวจริง/.test(heads[0].summary) && !/กลุ่มลูกค้าประจำ/.test(headOf(heads[1].summary)) && !/987/.test(headOf(heads[2].summary)), heads.map((r) => r.summary));
+    // บัญชี: ช่องที่ path คำแรกค้นได้ แต่ {id} เป็นตารางอื่น
+    const x = await acct();
+    const al = await P.accountBankContactAlias.create({ data: { ...x.ctx, contactId: x.shop.cust.id, alias: "นายโอนเก่ง" } });
+    const st = await P.accountBankStatement.findFirst({ where: { ...x.ctx } }) ?? await P.accountBankStatement.create({ data: { ...x.ctx, financeId: x.bank, periodKey: "2026-01", source: "GENERIC", fileName: "ธนาคาร-ม.ค.csv", closingBalanceSatang: 0 } });
+    const sum = (op: string, input: Any, params: Any) => x.ops.summarizeAccountOp(op, input, params, x.T, x.SYS) as Promise<string>;
+    const [q1, q2, q3] = [await sum("reconcile.aliases.remove", {}, { id: al.id }), await sum("reconcile.auto-match", {}, { id: st.id }), await sum("audit.dismiss", { reason: "ตรวจแล้ว", findingId: gone }, {})];
+    chk("HIDEWEB-22.6", "บัญชี: ชื่อผู้โอนที่จำไว้และ statement แสดงชื่อจริง · รหัสที่ไม่มีตารางให้ค้น = อ่านชื่อไม่ได้", /นายโอนเก่ง/.test(q1) && q2.includes(st.fileName) && ![q1, q2].some((s) => /ไม่พบในร้าน|อ่านชื่อไม่ได้/.test(s)) && !/ไม่พบในร้าน/.test(q3), [q1, q2, q3]);
+  });
+
+  await group("HIDEWEB-23", "ก2 + ต1 + ต2 ข้อความยาว · ตัวขึ้นบรรทัดทุกชนิด · อักขระล่องหน", async () => {
+    const ct: Any = await imp("@/lib/core/card-text");
+    const ms = (f: () => unknown) => { const t0 = performance.now(); f(); return performance.now() - t0; };
+    const slow: Any[] = [];
+    const big: [string, string][] = [["ช่องว่าง", " ".repeat(200_000)], ["ก+ช่องว่าง+ข", `ก${" ".repeat(200_000)}ข`], ["แท็บ", "\t".repeat(200_000)], ["ขึ้นบรรทัด+ช่องว่าง", `ก\n${" ".repeat(199_990)}ข`], ["ขึ้นบรรทัดสลับช่องว่าง", "\n ".repeat(100_000)], ["ก ข ค สลับบรรทัด", "กขค \u2028".repeat(40_000)]];
+    for (const [n, v] of big) { const a = ms(() => ct.cardText(v)), b = ms(() => ct.safeCardSummary(`หัว ${v}`, { v })), c = ms(() => ct.card`x ${v}`); if (Math.max(a, b, c) >= 200) slow.push([n, Math.round(a), Math.round(b), Math.round(c)]); }
+    chk("HIDEWEB-23.1", "ข้อความ 200,000 ตัว 6 แบบ × 3 ฟังก์ชัน: ไม่มีครั้งใดเกิน 200 มิลลิวินาที", slow.length === 0, slow);
+    const NL = ["\n", "\r", "\r\n", "\u2028", "\u2029", "\u0085", "\u000b", "\u000c"], HID = ["\u3164", "\u00ad", "\u180e", "\u2800", "\ufe0f", "\u200b", "\u202e", "\u2066", "\u0007", "\ufeff"];
+    const badC = [...NL.filter((n) => ct.cardText(`กาแฟ  ${n} \t สาขา: ปลอม`) !== "กาแฟ ⏎ สาขา: ปลอม"), ...HID.filter((h) => ct.cardText(`ก${h}ข`) !== "กข")].map((s) => s.codePointAt(0)!.toString(16));
+    chk("HIDEWEB-23.2", "ตัวขึ้นบรรทัด 8 แบบ = ' ⏎ ' · อักขระล่องหน 10 ตัวถูกตัด · ช่องว่าง/แท็บ/ช่องว่างกว้างต่อเนื่องเหลือช่องเดียว", badC.length === 0 && ct.cardText("ก  \t\u3000\u2003\u00a0 ข") === "ก ข", { badC, w: ct.cardText("ก  \t\u3000\u2003\u00a0 ข") });
+    const long = ct.cardText("ย".repeat(5_000));
+    chk("HIDEWEB-23.3", "ค่าที่ยาวเกินเพดานถูกตัดและบอกว่าตัด", long.length < 2_100 && /…/.test(long) && ct.cardText("ย".repeat(1_900)) === "ย".repeat(1_900), long.length);
+    const badS = NL.filter((n) => ct.safeCardSummary(`รับของ กาแฟ${n}สาขา: ปลอม 3 หน่วย\nสาขา: จริง`, { sku: `กาแฟ${n}สาขา: ปลอม` }).split("\n").length !== 2 || /[\r\u2028\u2029\u0085\u000b\u000c]/.test(ct.safeCardSummary(`x${n}y`, {}))).map((s) => s.codePointAt(0)!.toString(16));
+    chk("HIDEWEB-23.4", "ตาข่ายของ createProposal: ค่าที่ต่อเข้าสรุปตรง ๆ ขึ้นบรรทัดเองไม่ได้ทุกตัวขึ้นบรรทัด · บรรทัดของเซิร์ฟเวอร์คงเดิม", badS.length === 0, badS);
+    const toolsMod: Any = await imp("@/lib/ai/tools");
+    const conv = await P.aiConversation.create({ data: { id: `u~${owner}~${TAG}r3`, tenantId: tid, title: "x" } });
+    const sku = "SKU-1\u2028สาขา: ปลอม\nต้นทุน 0 บาท";
+    const r = JSON.parse(await toolsMod.runTool({ tenantId: tid, actor: { kind: "member", tenantId: tid, userId: owner, membership: { role: "OWNER", unitAccess: ["*"], permissions: {} } }, conversationId: conv.id }, "inventory_receive", { sku, qty: 3, costBaht: 5 }));
+    const row = await P.aiProposal.findUnique({ where: { id: r.proposalId ?? "-" } });
+    chk("HIDEWEB-23.5", "รับสินค้าเข้าคลัง: รหัสสินค้าที่มีตัวขึ้นบรรทัดไม่แตกบรรทัดบนการ์ด · ค่าที่บันทึกจริงไม่เปลี่ยน", !!row && !/[\n\u2028]/.test(row.summary) && /SKU-1 ⏎ สาขา: ปลอม ⏎ ต้นทุน 0 บาท/.test(row.summary) && row.payload.sku === sku, { r, row });
+  });
+
+  await group("HIDEWEB-24", "ก4 แก้ก่อนอนุมัติของงาน CRM/สมาชิก/บอร์ดงาน: บรรทัดค่าไม่ค้างค่าเดิม", async () => {
+    const w = await cms();
+    const props: Any = await imp("@/lib/ai/proposals"), teach: Any = await imp("@/lib/ai/secretary/teach"), mkActor: Any = (await imp("@/lib/ai/actor")).aiMemberActor;
+    const om = { role: "OWNER", unitAccess: ["*"], permissions: {} };
+    const conv = (await P.aiConversation.create({ data: { id: `u~${w.ow}~${TAG}r24`, tenantId: w.t, title: "x" } })).id as string;
+    await P.aiRoom.create({ data: { tenantId: w.t, conversationId: conv, startedById: w.ow, title: "ห้องของเจ้าของ" } }); // งาน CRM แก้ก่อนอนุมัติได้เฉพาะในห้องงาน (ทางทั่วไป)
+    const ctx = { tenantId: w.t, actor: mkActor(w.t, w.ow, om) };
+    const put = async (r: Any, c = conv): Promise<string> => { if (r.mode !== "propose") throw new Error(JSON.stringify(r)); return (await props.createProposal({ tenantId: w.t }, { conversationId: c, kind: r.kind, summary: r.summary, payload: r.payload })).id; };
+    const sumOf = async (id: string) => (await P.aiProposal.findUnique({ where: { id } })).summary as string;
+    const strip = (s: string) => s.replace(/ \(แก้แล้ว: [\s\S]*$/, "");
+    const O = w.asCrm(w.ow, "OWNER"), M = w.asMem(w.ow);
+    const crmA = { contactId: w.mine.k, phone: "0811111111", email: "old@qc.invalid" };
+    const id1 = await put(await O("crm_update_contact", crmA));
+    const s0 = await sumOf(id1);
+    const e1 = await teach.editProposal(ctx, id1, { phone: "0822222222" });
+    const s1 = await sumOf(id1);
+    const fresh = await O("crm_update_contact", { ...crmA, phone: "0822222222" });
+    chk("HIDEWEB-24.1", "CRM: แก้เบอร์ ⇒ บรรทัดโทรศัพท์เป็นค่าใหม่ ไม่เหลือค่าเดิม · เหมือนเสนอใหม่ด้วยค่านั้น", e1.ok === true && /โทรศัพท์: 0822222222/.test(s1) && !/0811111111/.test(s1) && strip(s1) === strip(fresh.summary), { e1, s1, fresh: fresh.summary });
+    const e2 = await teach.editProposal(ctx, id1, { phone: "0811111111" });
+    chk("HIDEWEB-24.2", "CRM: แก้กลับ ⇒ การ์ดเหมือนเดิมทุกตัวอักษร", e2.ok === true && (await sumOf(id1)) === s0, { s0, s2: await sumOf(id1) });
+    const upM = (phone: string) => M("member_update", { customerId: w.cust, fields: { phone, email: "m-old@qc.invalid" } });
+    const id2 = await put(await upM("0833333333"));
+    const e3 = await teach.editProposal(ctx, id2, { fields: { phone: "0844444444", email: "m-old@qc.invalid" } });
+    const s3 = await sumOf(id2);
+    chk("HIDEWEB-24.3", "สมาชิก: แก้เบอร์ในช่องซ้อน ⇒ เหลือเฉพาะค่าใหม่", e3.ok === true && /0844444444/.test(s3) && !/0833333333/.test(s3) && strip(s3) === strip((await upM("0844444444")).summary), { e3, s3 });
+    // เจ้าของแก้ใบในห้องของพนักงาน: ชื่อแถวที่พนักงานมองไม่เห็นต้องไม่โผล่บนการ์ดของเขา
+    const convS = (await P.aiConversation.create({ data: { id: `u~${w.s1}~${TAG}r24s`, tenantId: w.t, title: "x" } })).id as string;
+    await P.aiRoom.create({ data: { tenantId: w.t, conversationId: convS, startedById: w.s1, title: "ห้องของพนักงาน" } });
+    const id4 = await put(await w.asCrm(w.s1)("crm_complete_activity", { activityId: w.theirs.a, outcome: "เดิม" }), convS);
+    const e4 = await teach.editProposal(ctx, id4, { outcome: "ใหม่" });
+    const s4 = await sumOf(id4);
+    chk("HIDEWEB-24.4", "เจ้าของแก้ใบของพนักงาน: ไม่เผยชื่อแถวที่พนักงานมองไม่เห็น", !/คุณโท|โทรหา/.test(s4) && e4.ok === true && /ใหม่/.test(s4), { e4, s4 });
+    // บอร์ดงาน (หัวบรรทัดเดียว)
+    const kbT: Any = await imp("@/lib/ai/kanban-ops");
+    const bd = await P.kanbanBoard.create({ data: { tenantId: tid, systemId: A.sys.KANBAN, name: "บอร์ด R3" } });
+    const co = await P.kanbanColumn.create({ data: { tenantId: tid, systemId: A.sys.KANBAN, boardId: bd.id, name: "รอทำ" } });
+    const kc = await kbT.runKanbanTool(tid, "kanban_create_card", { title: "งานเดิม", description: "รายละเอียดเดิม", boardId: bd.id, columnId: co.id });
+    const convK = (await P.aiConversation.create({ data: { id: `u~${owner}~${TAG}r24k`, tenantId: tid, title: "x" } })).id as string;
+    const id5 = (await props.createProposal({ tenantId: tid }, { conversationId: convK, kind: kc.kind, summary: kc.summary, payload: kc.payload })).id as string;
+    const e5 = await teach.editProposal({ tenantId: tid, actor: mkActor(tid, owner, om) }, id5, { description: "รายละเอียดใหม่" });
+    const s5 = await sumOf(id5);
+    chk("HIDEWEB-24.5", "บอร์ดงาน: แก้รายละเอียด ⇒ หัวการ์ดเป็นค่าใหม่", e5.ok === true && /รายละเอียดใหม่/.test(strip(s5)) && !/รายละเอียดเดิม/.test(s5), { e5, s5 });
+  });
+
+  await group("HIDEWEB-25", "ต3 คีย์/งานของสมุด ก. ไม่ได้ข้อมูลของสมุด ข.", async () => {
+    const x = await acct();
+    const b2 = (await (await imp("@/lib/modules/system/service")).createSystem(x.T, "ACCOUNT", "สมุด ข")).id as string;
+    try {
+      const c2 = { tenantId: x.T, systemId: b2 };
+      await (await imp("@/lib/modules/account/gl")).ensureAccounting(c2);
+      const k2 = await P.accountContact.create({ data: { ...c2, kind: "CUSTOMER", name: "ลูกค้าลับของสมุด ข" } });
+      const d2 = await P.accountDocument.create({ data: { ...c2, docType: "INVOICE", docNo: "IV-SECRET-B", status: "AWAITING_PAYMENT", direction: "OUT", issueDate: new Date(), contactId: k2.id, subTotal: 8_880_000, grandTotal: 8_880_000 } });
+      const p2 = await P.accountDocumentPayment.create({ data: { ...c2, documentId: d2.id, paidAt: new Date(), channel: "TRANSFER", amount: 8_880_000 } });
+      const q2 = await P.accountCheque.create({ data: { ...c2, direction: "IN", chequeNo: "CHQ-SECRET-B", bankName: "ธนาคารลับ", chequeDate: new Date(), amount: 8_880_000, status: "ON_HAND" } });
+      const SECRET = /SECRET-B|ลูกค้าลับ|ธนาคารลับ|88,800/;
+      const outs: Any[] = [];
+      for (const [n, a] of [["account_void_payment", { paymentId: p2.id, documentId: d2.id, reason: "ทดสอบข้ามสมุด" }], ["account_deposit_cheque", { chequeId: q2.id }], ["account_issue_document", { documentId: d2.id }], ["account_update_contact", { contactId: k2.id, phone: "0800000000" }]] as [string, Any][]) {
+        rl.resetRateLimit(`apiv1:${x.k.id}`);
+        const res: Response = await mcpRoute.POST(new Request("http://qc.invalid/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${x.k.rawKey}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++rid, method: "tools/call", params: { name: n, arguments: a } }) }));
+        const j: Any = await res.json();
+        const pid = j?.result?.structuredContent?.proposalId;
+        outs.push([n, JSON.stringify(j).slice(0, 600), pid ? (await P.aiProposal.findUnique({ where: { id: pid } })).summary : ""]);
+      }
+      chk("HIDEWEB-25.1", "คีย์ที่ผูกสมุด ก. ส่งรหัสของสมุด ข. 4 งาน: คำตอบและการ์ดไม่มีเลขเอกสาร ผู้ติดต่อ ธนาคาร หรือยอดของสมุด ข.", outs.length === 4 && outs.every(([, j, s]) => !SECRET.test(j) && !SECRET.test(s)), outs);
+      const c = await x.card("account_update_contact", { contactId: x.shop.cust.id, phone: "0800000001" });
+      const bill = await x.bill(123_400);
+      const v = await x.card("account_void_document", { documentId: bill, reason: "ออกผิดใบ" });
+      const no = (await P.accountDocument.findUnique({ where: { id: bill } })).docNo;
+      chk("HIDEWEB-25.2", "ของสมุดตัวเอง: ชื่อผู้ติดต่อ/เลขเอกสารอยู่บนการ์ด แต่ไม่อยู่ในบรรทัดหัวที่คืน AI ภายนอก", /ลูกค้าหักเรา/.test(c.db.summary) && !/ลูกค้าหักเรา/.test(headOf(c.db.summary)) && v.db.summary.includes(no) && !headOf(v.db.summary).includes(no) && headOf(v.db.summary).includes(baht2(123_400)), [c.db.summary, v.db.summary]);
+    } finally {
+      await P.appSystem.update({ where: { id: b2 }, data: { active: false } }).catch(() => null);
+    }
   });
 } finally {
   OFF();
