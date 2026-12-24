@@ -38,6 +38,7 @@ export {
   listRewardsV2,
   /** แลกด้วยแต้ม และ/หรือ สแตมป์ */
   redeemV2,
+  redeemedBy,
   /** ส่งมอบ / ยกเลิก (คืนแต้ม/สแตมป์/สต็อก) — ต้องมีสิทธิ์ `member.loyalty.fulfil` */
   fulfilV2,
   cancelV2,

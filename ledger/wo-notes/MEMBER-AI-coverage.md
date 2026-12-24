@@ -5,10 +5,10 @@
 
 ## สรุป
 
-- คำสั่งทั้งหมด **218**
+- คำสั่งทั้งหมด **219**
 - เปิดเป็นเครื่องมือของตัวเอง **144** — อ่าน 71 · เขียน (ข้อเสนอ) 68 · ยืนยันสองชั้น 5
 - ใช้ผ่านเครื่องมืออื่น **5**
-- ไม่เปิด (มีเหตุผล) **69** — test 1 · native_pending 3 · dup_summary 1 · people_export 1 · layout 5 · policy_text 3 · access 4 · pdpa 4 · beacon 1 · customer_only 1 · document_flow 1 · checkout 4 · dup_voucher_issue 2 · giftcard_lane 6 · giftcard_pin 1 · bulk_send 1 · dup_source_report 1 · dup_report_csv 1 · settings_blob 1 · credentials 3 · developer 6 · public_lane 4 · customer_lane 14
+- ไม่เปิด (มีเหตุผล) **70** — test 1 · native_pending 3 · dup_summary 1 · people_export 1 · layout 5 · policy_text 3 · access 4 · pdpa 4 · beacon 1 · customer_only 1 · document_flow 1 · checkout 4 · dup_voucher_issue 2 · giftcard_lane 7 · giftcard_pin 1 · bulk_send 1 · dup_source_report 1 · dup_report_csv 1 · settings_blob 1 · credentials 3 · developer 6 · public_lane 4 · customer_lane 14
 - ยังไม่ตัดสิน **0**
 - สกิล: `members` 64 · `members_loyalty` 21 · `members_offers` 16 · `members_marketing` 19 · `members_setup` 19 · `members_records` 13
 
@@ -170,6 +170,7 @@
 | `giftcards.transfer` | POST `/giftcards/{number}/transfer` | write | ไม่เปิด · `giftcard_lane` |
 | `giftcards.suspend` | POST `/giftcards/{number}/suspend` | write | ไม่เปิด · `giftcard_lane` |
 | `giftcards.pin.reissue` | POST `/giftcards/{number}/pin/reissue` | danger | ไม่เปิด · `giftcard_pin` |
+| `giftcards.postings.pending` | GET `/giftcards/postings/pending` | read | ไม่เปิด · `giftcard_lane` |
 | `giftcards.settings.get` | GET `/giftcards/settings` | read | ไม่เปิด · `giftcard_lane` |
 | `giftcards.settings.set` | PUT `/giftcards/settings` | write | `member_giftcards_settings_set` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `giftcards.preRegVat` | POST `/giftcards/pre-registration-vat` | write | `member_giftcards_prereg_vat` (members) · เขียน — ข้อเสนอให้คนยืนยัน |

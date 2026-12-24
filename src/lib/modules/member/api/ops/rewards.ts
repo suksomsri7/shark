@@ -1,8 +1,8 @@
 // ops/rewards.ts — op ของ "ของรางวัล" (MEMBER-API §2.8 · M2.10)
 //
 // 🔴 สามคีย์ สามความหมาย (§6.1 — อย่ารวบเป็นคีย์เดียว):
-//    `member.loyalty.manage` = ตั้งของรางวัล/ราคาแต้ม · `member.loyalty.read` = แลกให้ลูกค้า
-//    `member.loyalty.fulfil` = ส่งมอบของจริง/ยกเลิกแล้วคืนแต้ม (คนที่ยืนจ่ายของหน้าร้าน)
+//    `member.loyalty.manage` = ตั้งของรางวัล/ราคาแต้ม · `member.loyalty.read` = ดูแคตตาล็อก
+//    `member.loyalty.fulfil` = แลกให้ลูกค้า · ส่งมอบของจริง · ยกเลิกแล้วคืนแต้ม (คนที่ยืนจ่ายของหน้าร้าน · native M5b: ทุกทางเข้าเท่ากัน)
 // 🔴 "แลก" กับ "ส่งมอบ" แยกกันเสมอ: แลกแล้วได้ QR ไว้มารับทีหลัง ⇒ ตัดแต้มตอนแลก ไม่ใช่ตอนรับของ
 //    (ถ้ารวมเป็นขั้นเดียว ลูกค้าที่จองของไว้แล้วมารับวันหลังจะโดนคนอื่นแย่งสต็อกไปก่อน)
 
@@ -13,7 +13,7 @@ import { StampShortError } from "@/lib/modules/stamp";
 import { memberActorOf } from "../actor";
 import { apiRoleOf } from "../../access";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
-import { recordedUnitOf } from "../app-loyalty";
+import { assertRedeemFor, recordedUnitOf, redeemKey, soleUnitOf } from "../app-loyalty";
 import { retrySafe } from "../http-errors";
 import { loyaltyCtx, rewardCtx } from "../loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
@@ -143,9 +143,9 @@ const redeem = defineMemberOp({
   method: "POST",
   path: "/members/{id}/rewards/redeem",
   kind: "write",
-  action: "member.loyalty.read",
+  action: "member.loyalty.fulfil",
   summary:
-    "Redeem a reward for a member. The points or stamps are taken now and the answer carries the QR code the member shows when they come to collect.",
+    "Redeem a reward for a member. Needs the permission to hand rewards over; the member and the branch must be ones the caller works with (404 otherwise). The points or stamps are taken now and the answer carries the QR code the member shows when they come to collect.",
   label: "แลกของรางวัล",
   tool: { name: "member_rewards_redeem", hint: "Use this when a customer asks to spend their points on a reward. It always needs a human to confirm." },
   input: z
@@ -156,9 +156,7 @@ const redeem = defineMemberOp({
     .strict(),
   test: "M2.10-S2.5",
   async handler({ actor, params, input, idempotencyKey }) {
-    // 🔴 19 ธ.ค. (พบตอนทดสอบ MCP): สิทธิ์ของคำสั่งนี้คือ `member.loyalty.read` ตามปุ่มบนเว็บ (พนักงานที่ดูรางวัลได้ = แลกให้สมาชิกได้)
-    //   แต่คีย์ API ชุด "อ่านอย่างเดียว" ก็มีสิทธิ์นั้น ⇒ เดิมคีย์อ่านอย่างเดียวตัดแต้ม/สแตมป์ของลูกค้าได้ทันที ขัดกับคำสัญญาของชุด ("เขียนอะไรไม่ได้เลย")
-    //   ⇒ คีย์ที่บทบาทเป็น READONLY ถูกปฏิเสธก่อนแตะข้อมูล · คน (ไม่มี apiRole) และคีย์ชุดงานหน้าร้าน/ผู้ดูแล = เดิมทุกอย่าง
+    // 🔴 19 ธ.ค. (พบตอนทดสอบ MCP): คีย์ที่ถือ scope ส่งมอบแต่ไม่ถึงชุดงานหน้าร้าน (READONLY) เขียนอะไรไม่ได้ — ปฏิเสธก่อนแตะข้อมูล
     if (apiRoleOf(memberActorOf(actor)) === "READONLY") {
       throw nothingWritten(
         new ApiError(403, "scope_missing", "คีย์ชุดอ่านอย่างเดียวแลกของรางวัลแทนสมาชิกไม่ได้ — ใช้คีย์ชุดงานหน้าร้านหรือผู้ดูแล", "A read-only key cannot redeem rewards for a member. Use an operate or admin key."),
@@ -166,16 +164,18 @@ const redeem = defineMemberOp({
     }
     const customerId = idOf(params.id);
     const app = actor.via === "app";
+    // คีย์ API และคนที่กดยืนยันข้อเสนอ: มองเห็นสมาชิก + สาขาของตน — เท่ากับทางแอป (ซึ่งตรวจก่อนแถวกันซ้ำแล้ว)
+    const sent = input.unitId || (app ? null : soleUnitOf(actor));
+    if (!app) await assertRedeemFor(actor, customerId, sent).catch((e) => { throw nothingWritten(e as Error); });
     // native M5b: ในแอป ระบบรางวัล/แต้มเป็นตัวเดียวกับที่ `rewards.list` และกระเป๋าแสดง · สาขาที่ส่งมา = ที่บันทึกและที่ใช้ตรวจ "เฉพาะบางสาขา"
-    const b = await loyaltyCtx(actor, app ? null : (input.unitId ?? null));
-    const unitId = app ? recordedUnitOf(actor, input.unitId) : input.unitId;
+    const unitId = app ? recordedUnitOf(actor, input.unitId) : (sent ?? undefined);
     try {
-      const res = await retrySafe(actor, () =>
-        reward.redeemV2(rewardCtx(b), memberActorOf(actor), {
+      const res = await retrySafe(actor, async () =>
+        reward.redeemV2(rewardCtx(await loyaltyCtx(actor, app ? null : sent)), memberActorOf(actor), {
           rewardId: input.rewardId,
           customerId,
           ...(unitId === undefined ? {} : { unitId }),
-          idempotencyKey: `api.rewards.redeem:${idempotencyKey ?? `${customerId}:${input.rewardId}:${Date.now()}`}`,
+          idempotencyKey: redeemKey(idempotencyKey ?? `${customerId}:${input.rewardId}:${Date.now()}`),
         }),
       );
       return jsonSafe(app ? { redemptionId: res.redemptionId, qrCode: res.qrCode, code: res.code, expiresAt: res.expiresAt } : res);

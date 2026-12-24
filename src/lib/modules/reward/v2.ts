@@ -18,7 +18,7 @@ import { randomCode, randomToken } from "@/lib/core/hash";
 import { emitOutbox } from "@/lib/core/outbox";
 import { MEMBER_LIMITS, hasMemberPerm, memberLimitError, visibleMemberIds, type MemberActor } from "@/lib/modules/member";
 import { burnFifo, getBalance, refundedPointsOf, reverseWithLots } from "@/lib/modules/point";
-import { useStamps, refundStamps, refundedStampsOf } from "@/lib/modules/stamp";
+import { useStamps, refundStamps, refundedStampsOf, usedStampsOf } from "@/lib/modules/stamp";
 // 🔴 prisma ผ่าน `./service` (ไม่ใช่ `@/lib/core/db` ตรง) — กัน fitness F5 เพิ่มไฟล์ใหม่ที่แตะ prisma ดิบ
 //    (v1 `service.ts` import ตัวจริงไว้แล้ว นับเป็น 1 ไฟล์ในเพดานเดิม — ที่นี่แค่ยืมมาใช้ต่อ)
 import { prisma, resolveMemberSystemIds, resolvePointSystemId } from "./service";
@@ -493,6 +493,14 @@ export async function redeemV2(ctx: RewardCtx, actor: MemberActor, input: Redeem
 
 // ───────────────────────── ส่งมอบ / ยกเลิก ─────────────────────────
 
+/** native M5b — ใบแลกที่เกิดไปแล้วด้วยรหัสนี้ (อ่านอย่างเดียว) · ยังไม่เกิด = null */
+export async function redeemedBy(tenantId: string, idempotencyKey: string): Promise<Pick<RedeemV2Result, "redemptionId" | "qrCode" | "code" | "expiresAt"> | null> {
+  const r = await prisma.rewardRedemption.findUnique({ where: { tenantId_idempotencyKey: { tenantId, idempotencyKey } } });
+  if (!r) return null;
+  const { redemptionId, qrCode, code, expiresAt } = redeemResultOf(r, 0);
+  return { redemptionId, qrCode, code, expiresAt };
+}
+
 export type FulfilV2Input = { redemptionId: string; unitId: string };
 /** `already` = ส่งมอบไปก่อนแล้ว (ครั้งนี้ไม่ได้เปลี่ยนอะไร) + ใคร เมื่อไร · ไม่มีช่องนี้ = เพิ่งส่งมอบในครั้งนี้ */
 export type FulfilV2Result = { ok: true; already?: true; fulfilledBy?: { name: string | null }; fulfilledAt?: Date };
@@ -581,25 +589,27 @@ async function applyRefund(
   memberSystemId: string | null,
   actorUserId: string | null,
   redemption: { id: string; pointsCost: number; customerId: string },
-  reward: { id: string; stock: number | null; stampsCost: number | null; stampCardId: string | null } | null,
+  reward: { id: string; stock: number | null } | null,
 ): Promise<{ ok: true; refundedPoints: number; refundedStamps: number }> {
   let refundedPoints = 0;
   let refundedStamps = 0;
   // 🔴 ลำดับล็อกเดียวกับตอนแลก: ตรา → ยอดแต้ม → ของรางวัล
-  if (reward?.stampsCost && reward.stampCardId && memberSystemId) {
+  // ตราที่คืน = ที่ตัดจริงตอนแลก (สมุดเหตุการณ์ตรา) — ร้านอาจขึ้นราคาหรือเปลี่ยนใบของรางวัลไปแล้วระหว่างรอรับของ
+  const used = await usedStampsOf({ tenantId }, `reward:${redemption.id}`, tx);
+  if (used && memberSystemId) {
     await refundStamps(
       { tenantId, systemId: memberSystemId, actorUserId },
       {
-        cardId: reward.stampCardId,
-        customerId: redemption.customerId,
-        count: reward.stampsCost,
+        cardId: used.cardId,
+        customerId: used.customerId,
+        count: used.count,
         refType: "REWARD_CANCEL",
         refId: redemption.id,
         idempotencyKey: `reward-cancel:${redemption.id}`,
       },
       tx,
     );
-    refundedStamps = reward.stampsCost;
+    refundedStamps = used.count;
   }
   if (redemption.pointsCost > 0 && pointSystemId) {
     const r = await reverseWithLots(

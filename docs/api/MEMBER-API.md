@@ -1,7 +1,7 @@
 # Lekaa Member API
 
 Machine readable contract: `/api/v1/member/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 218 operations.
+Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 219 operations.
 Generated from the operation registry by `scripts/gen-member-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -130,7 +130,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 100 of the 218 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 101 of the 219 operations.
 
 #### `apikeys.list`
 
@@ -252,7 +252,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/fields/layout" \
 
 #### `giftcards.balance`
 
-**GET /giftcards/{number}/balance** - What is left on a card, when it expires and whether it is usable. No PIN needed; a card of another shop answers 404. · scope: `member.customer.read` · read · AI tool: `member_giftcard_balance`
+**GET /giftcards/{number}/balance** - What is left on a card, when it expires, whether it is usable and whether it can be topped up. No PIN needed, and the answer never says whose card it is. A number that is not a card of this member system answers `null`. Lookups are capped (30 a minute and 500 a day per caller, 3000 a day per shop; 429 above that) because the answer reveals whether a number exists. · scope: `member.customer.read` · read · AI tool: `member_giftcard_balance`
 
 Path parameters: `number` (required).
 
@@ -260,6 +260,17 @@ No query parameters.
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/member/giftcards/123/balance" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `giftcards.postings.pending`
+
+**GET /giftcards/postings/pending** - Gift card sales and top-ups whose money was taken but which are not in the accounting book yet, oldest first (up to 200; `total` counts them all). The daily job keeps retrying each one. `reason` says why it is still open (`not_tried`, `temporary`, `waiting_sale`, `period_closed`, `legal_ack`, `book_unlinked`, `rejected`), `attempts` and `lastTriedAt` how often and when it was last tried, and `needsAction: true` means a person has to fix the cause first. Cards sold while posting to the book was off are not listed: they are never posted. · scope: `member.giftcard.manage` · read
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/member/giftcards/postings/pending" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
@@ -1470,7 +1481,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 108 of the 218 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 108 of the 219 operations.
 
 #### `apikeys.create`
 
@@ -2420,7 +2431,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/reviews/request"
 
 #### `rewards.redeem`
 
-**POST /members/{id}/rewards/redeem** - Redeem a reward for a member. The points or stamps are taken now and the answer carries the QR code the member shows when they come to collect. · scope: `member.loyalty.read` · write · AI tool: `member_rewards_redeem`
+**POST /members/{id}/rewards/redeem** - Redeem a reward for a member. Needs the permission to hand rewards over; the member and the branch must be ones the caller works with (404 otherwise). The points or stamps are taken now and the answer carries the QR code the member shows when they come to collect. · scope: `member.loyalty.fulfil` · write · AI tool: `member_rewards_redeem`
 
 Path parameters: `id` (required).
 
@@ -3666,7 +3677,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Danger operations
 
-Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 10 of the 218 operations.
+Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 10 of the 219 operations.
 
 #### `apikeys.revoke`
 
@@ -3939,7 +3950,7 @@ Tools carrying the destructive flag: `member_merge`, `member_tier_set_manual`, `
 | `member_reward_toggle` | `rewards.toggle` | write | `member.loyalty.manage` |
 | `member_reward_update` | `rewards.update` | write | `member.loyalty.manage` |
 | `member_rewards_list` | `rewards.list` | read | `member.loyalty.read` |
-| `member_rewards_redeem` | `rewards.redeem` | write | `member.loyalty.read` |
+| `member_rewards_redeem` | `rewards.redeem` | write | `member.loyalty.fulfil` |
 | `member_search` | `members.search` | read | `member.customer.read` |
 | `member_set_owner` | `members.setOwner` | write | `member.customer.update` |
 | `member_set_status` | `members.setStatus` | write | `member.customer.update` |

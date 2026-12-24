@@ -22,7 +22,8 @@ import type { Prisma, StampCard as StampCardRow, StampCardProgress as StampProgr
 import { emitOutbox } from "@/lib/core/outbox";
 import { earnWithLot, lotExpiryFor } from "@/lib/modules/point";
 import { coversUnit, hasMemberPerm, type MemberActor } from "@/lib/modules/member/access";
-import { isDbError } from "@/lib/modules/member/db-errors";
+import { logOps } from "@/lib/core/ops";
+import { isDatabaseError, isDbError } from "@/lib/modules/member/db-errors";
 import { MEMBER_LIMITS, memberLimitError } from "@/lib/modules/member/limits";
 import { seesAllBranches } from "@/lib/modules/member/visibility";
 import { prisma } from "./db";
@@ -170,7 +171,8 @@ export type ProgressDto = {
   rewardKind: StampRewardKind;
 };
 
-export type AutoStampResult = { events: { cardId: string; eventId: string; stamps: number }[] };
+/** `failed` = ฐานข้อมูลล้ม ตราบางใบไม่ได้ประทับ (มีบันทึก ERROR แล้ว) — ผู้เรียกทำขั้นอื่นต่อได้ */
+export type AutoStampResult = { events: { cardId: string; eventId: string; stamps: number }[]; failed?: true };
 
 // ───────────────────────── เวลาไทย ─────────────────────────
 
@@ -1153,6 +1155,15 @@ export async function refundStamps(ctx: StampCtx, input: RefundStampsInput, clie
   });
 }
 
+/** native M5b — ตราที่ `useStamps` ตัดไปจริงด้วยรหัสนี้: กี่ดวง จากใบไหน ของใคร (รวมสมาชิกแล้ว = คนที่เก็บไว้ · ไม่เคยตัด = null) — การคืนต้องอ่านจากนี่ ไม่ใช่ราคาปัจจุบันของของรางวัล */
+export async function usedStampsOf(ctx: Pick<StampCtx, "tenantId">, idempotencyKey: string, client: Db = prisma): Promise<{ cardId: string; customerId: string; count: number } | null> {
+  const ev = await client.stampEvent.findUnique({
+    where: { tenantId_idempotencyKey: { tenantId: ctx.tenantId, idempotencyKey } },
+    select: { type: true, count: true, progress: { select: { cardId: true, customerId: true } } },
+  });
+  return ev?.type === "USE" ? { ...ev.progress, count: ev.count } : null;
+}
+
 /** native M5a — จำนวนตราที่ `refundStamps` เคยคืนด้วยรหัสนี้ (ไม่เคย = 0) */
 export async function refundedStampsOf(ctx: Pick<StampCtx, "tenantId">, idempotencyKey: string): Promise<number> {
   const ev = await prisma.stampEvent.findUnique({ where: { tenantId_idempotencyKey: { tenantId: ctx.tenantId, idempotencyKey } }, select: { count: true } });
@@ -1204,8 +1215,8 @@ const AUTO_RETRY_BUDGET_MS = 5_000;
 
 /**
  * ประทับทุกใบที่เข้าเกณฑ์ · ใบที่บริการปฏิเสธ (ระดับ/สาขา/ครบแล้วไม่เริ่มใหม่) = ข้าม ใบอื่นได้ตราตามปกติ
- * 🔴 native M5b: ฐานข้อมูลสะดุด ≠ ไม่เข้าเกณฑ์ — เดิมกลืนเงียบ ตราจากบิลหายโดยคิวนึกว่าเสร็จ
- *    ⇒ ลองใหม่สั้น ๆ แล้วคืนเป็น `failure` ให้ผู้เรียกโยนต่อ **หลัง** บันทึกใบที่สำเร็จแล้ว (คีย์กันซ้ำทำให้รอบหน้าทำเฉพาะใบที่ขาด)
+ * 🔴 native M5b: ฐานข้อมูลล้ม ≠ ไม่เข้าเกณฑ์ — เดิมกลืนเงียบ · สะดุดชั่วคราว = ลองใหม่สั้น ๆ · ยังล้ม/ผิดถาวร = คืนเป็น `failure`
+ *    ให้ `guardAuto` บันทึก ERROR (คีย์กันซ้ำทำให้การเล่นเหตุการณ์ซ้ำทำเฉพาะใบที่ขาด)
  */
 async function runAuto(
   ctx: StampCtx,
@@ -1222,7 +1233,7 @@ async function runAuto(
   try {
     customer = await loadCustomer(prisma, ctx, customerId);
   } catch (e) {
-    if (isDbError(e)) throw e;
+    if (isDatabaseError(e)) return { events, failure: e };
     return { events }; // ลูกค้าคนนี้ไม่ใช่สมาชิกของระบบนี้ → ไม่ใช่เรื่องผิด แค่ไม่มีอะไรให้ทำ
   }
   const now = new Date();
@@ -1262,7 +1273,12 @@ async function runAuto(
         await stampOne(c);
         break;
       } catch (e) {
-        if (!isDbError(e)) break; // ใบนี้ไม่เข้าเกณฑ์ → ข้ามใบนี้ ใบอื่นต้องได้ตราตามปกติ
+        if (!isDatabaseError(e)) break; // ใบนี้ไม่เข้าเกณฑ์ → ข้ามใบนี้ ใบอื่นต้องได้ตราตามปกติ
+        if (!isDbError(e)) {
+          // ลองใหม่ไม่ช่วย · เหตุการณ์เดียวกันที่วิ่งคู่กันประทับไปแล้ว (คีย์ซ้ำ) = ได้ตราครบ ไม่ใช่ความผิด
+          if (!(await replayOf(keyOf(c.card.id), ctx.tenantId).catch(() => null))) failure ??= e;
+          break;
+        }
         if (attempt >= AUTO_TRIES || Date.now() - now.getTime() > AUTO_RETRY_BUDGET_MS) {
           failure ??= e;
           break;
@@ -1275,11 +1291,36 @@ async function runAuto(
 }
 
 /**
+ * 🔴 ตราอัตโนมัติ **ไม่โยนออกนอกโมดูล** — ผู้เรียก (สะพานสมาชิก) มีขั้นถัดไปของบิล/นัดเดียวกันต่อท้าย (ไทม์ไลน์ · ซื้อครั้งแรก · ระดับ ·
+ *    แนะนำเพื่อน · โบนัสมาตามนัด · เก็บกวาดบิลที่ถูกยกเลิก) ซึ่งต้องไม่หายเพราะตราล้ม · ตราที่หาย = บันทึก ERROR พร้อมเลขอ้างอิง + `failed`
+ */
+async function guardAuto(tenantId: string, ref: string, fn: () => Promise<AutoStampResult & { failure?: unknown }>): Promise<AutoStampResult> {
+  let events: AutoStampResult["events"] = [];
+  let failure: unknown;
+  try {
+    const r = await fn();
+    if (r.failure === undefined) return { events: r.events };
+    ({ events, failure } = r);
+  } catch (e) {
+    failure = e;
+  }
+  await logOps("ERROR", "stamp-auto", "ตราอัตโนมัติไม่ได้ประทับ — ฐานข้อมูลล้มระหว่างทำ (ขั้นอื่นของบิล/นัดทำต่อ) · เล่นเหตุการณ์ซ้ำหรือประทับเองได้", {
+    tenantId,
+    detail: `${ref} error=${failure instanceof Error ? `${failure.name} ${(failure as { code?: unknown }).code ?? ""}: ${failure.message.trim().split("\n").at(-1)?.slice(0, 200)}` : "unknown"}`,
+  });
+  return { events, failed: true };
+}
+
+/**
  * บิลปิดแล้ว → ประทับตราให้ทุกใบที่เข้าเกณฑ์ (consumer `pos.sale.paid` เรียก)
  * 🔴 อ่านตารางบิลตรง ๆ โดยตั้งใจ (ดูหมายเหตุหัวไฟล์) — อ่านอย่างเดียว ไม่เขียนอะไรกลับนอกจาก
  *    ร่องรอย `stampEventIds` ที่ตัวบิลเอง (ช่องนี้มีมาตั้งแต่ migration member_v2_a เพื่อการนี้)
  */
 export async function autoStampFromSale(ctx: StampCtx, input: { saleId: string }): Promise<AutoStampResult> {
+  return guardAuto(ctx.tenantId, `saleId=${input.saleId} systemId=${ctx.systemId}`, () => stampSale(ctx, input));
+}
+
+async function stampSale(ctx: StampCtx, input: { saleId: string }): Promise<AutoStampResult & { failure?: unknown }> {
   const sale = await prisma.posSale.findFirst({
     where: { id: input.saleId, tenantId: ctx.tenantId },
     select: {
@@ -1328,7 +1369,6 @@ export async function autoStampFromSale(ctx: StampCtx, input: { saleId: string }
     const ids = [...new Set([...sale.stampEventIds, ...res.events.map((e) => e.eventId)])];
     await prisma.posSale.update({ where: { id: sale.id }, data: { stampEventIds: ids } });
   }
-  if (res.failure !== undefined) throw res.failure;
   return res;
 }
 
@@ -1393,6 +1433,10 @@ export async function previewForCart(ctx: StampCtx, cart: StampPreviewCart): Pro
  * consumer `booking.completed` เรียก · ใบที่ไม่ระบุบริการ = ทุกบริการนับหมด
  */
 export async function autoStampFromVisit(ctx: StampCtx, input: { appointmentId: string }): Promise<AutoStampResult> {
+  return guardAuto(ctx.tenantId, `appointmentId=${input.appointmentId} systemId=${ctx.systemId}`, () => stampVisit(ctx, input));
+}
+
+async function stampVisit(ctx: StampCtx, input: { appointmentId: string }): Promise<AutoStampResult & { failure?: unknown }> {
   const appt = await prisma.appointment.findFirst({
     where: { id: input.appointmentId, tenantId: ctx.tenantId },
     select: { id: true, unitId: true, customerId: true, serviceId: true, status: true, stampEventId: true },
@@ -1414,7 +1458,6 @@ export async function autoStampFromVisit(ctx: StampCtx, input: { appointmentId: 
   if (res.events.length > 0 && !appt.stampEventId) {
     await prisma.appointment.update({ where: { id: appt.id }, data: { stampEventId: res.events[0].eventId } });
   }
-  if (res.failure !== undefined) throw res.failure;
   return res;
 }
 
@@ -1509,6 +1552,8 @@ export async function mergeProgress(
             where: { cardId: p.cardId, customerId: input.keepId, completedAt: null },
             orderBy: { cycle: "desc" },
           });
+      // แถว "ตัดตราแลกของ" ต้องรอดจากการทิ้งใบ (ลบใบ = ลบแถวตาม) — ยกเลิกใบแลกทีหลังอ่านจำนวนที่ต้องคืนจากแถวนี้
+      if (open) await db.stampEvent.updateMany({ where: { progressId: p.id, type: "USE", refType: "REWARD" }, data: { progressId: open.id } });
       if (open && p.stamps > 0) {
         await db.stampEvent.create({
           data: {

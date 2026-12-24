@@ -421,6 +421,21 @@ try {
     chk("4.9", "ใบแลกหมดอายุหลังร้านเลิกคิดตรา → ยังคืนตราที่ตัดไป", isDeepStrictEqual(await both(ex.who), [5, 5, 100]) && (await P.rewardRedemption.findUnique({ where: { id: ex.rid } })).status === "CANCELLED", "5/5/100", await both(ex.who));
   }
 
+  await cool();
+  {
+    const c3 = await mkCard(S.key, "รวมแล้วยกเลิก");
+    const [keepM, goneM] = [await mkMember(S.key, `อยู่${rand}`, UA), await mkMember(S.key, `ไป${rand}`, UA)];
+    for (const w of [keepM, goneM]) { await credit(S.key, w, 50); must(await api(S.key, "POST", `/members/${w}/stamps`, { cardId: c3, count: 4 }), "stamps 4"); }
+    const id = await mkReward(S.key, "รวม", { stampCardId: c3, stampsCost: 3 });
+    const r = must(await redeem(staffA, goneM, { rewardId: id }), "redeem before merge");
+    const { mergeMembers } = (await import("@/lib/modules/member/profile")) as Any;
+    await mergeMembers({ tenantId: S.t, systemId: S.sys.MEMBER, actorUserId: uOwner }, { userId: uOwner, role: "OWNER", unitAccess: [], permissions: {} }, { keepId: keepM, mergeId: goneM, fieldChoices: {}, confirm: "MERGE" });
+    const mid = await stampsOf(keepM, c3);
+    await P.reward.update({ where: { id }, data: { stampsCost: 1 } });
+    const c = await app(staffA, "POST", `/rewards/redemptions/${r.redemptionId}/cancel`, { reason: "ทดสอบ" });
+    chk("4.10", "แลกแล้วถูกรวมสมาชิก → ยกเลิกใบแลกคืนตราที่ตัดจริงให้คนที่เก็บไว้", mid === 5 && c.status === 200 && c.body.data.refundedStamps === 3 && (await stampsOf(keepM, c3)) === 8, "5 → 8", [mid, sum(c), await stampsOf(keepM, c3)]);
+  }
+
   // ═══ 5 ตราจากบิลอัตโนมัติ ═══
   await cool();
   {
@@ -629,7 +644,7 @@ try {
     chk("7.14", "งานรายวันลงบัญชีให้เอง ครั้งเดียว ไม่มีใครเรียกตัวรับเหตุการณ์ · หายจากรายการค้าง · ใบที่ขายตอนปิดลงบัญชีไม่ถูกลงย้อนหลัง", !!net?.accountingDocId && (await jv("GiftCard", aid)) === 1 && (await pend()).body?.data?.total === 0 && (await cardOf(offline.body?.data?.giftCardId))?.accountingDocId === null && (await jv("GiftCard", offline.body?.data?.giftCardId)) === 0, "1", [net?.accountingDocId ?? null, await jv("GiftCard", aid), sum(await pend())]);
     const rl = (idem: string, satang = 10_000) => app(staffA, "POST", `/giftcards/${goodRow?.number}/reload`, { satang, payMethods: pay(satang), unitId: UA }, idem);
     const rel = await faulty("AccountJournalEntry", "true", () => rl(`${TAG}-rel-acc`), "P0001");
-    const rel2 = await rl(`${TAG}-rel-acc`);
+    const rel2 = await faulty("AccountJournalEntry", "true", () => rl(`${TAG}-rel-acc`), "P0001");
     const p2 = await pend();
     const rt = await P.giftCardTxn.findFirst({ where: { giftCardId: goodRow.id, type: "RELOAD" } });
     const row2 = (p2.body?.data?.items ?? [])[0];
@@ -638,6 +653,10 @@ try {
     chk("7.15", "เติมเงิน: รับเงินแล้วลงบัญชีล้ม → ตอบสำเร็จ ยอดเข้าครั้งเดียว · ขึ้นรายการค้าง · งานรายวันลงให้ครั้งเดียว", rel.status === 200 && rel2.status === 200 && rel.body.data.balanceAfter === 60_000 && (await cardOf(goodRow.id)).balanceSatang === 60_000 && p2.body?.data?.total === 1 && row2?.type === "RELOAD" && row2.satang === 10_000 && row2.giftCardId === goodRow.id && (await jv("GiftCardTxn", rt.id)) === 1 && (await pend()).body?.data?.total === 0, "60000 + ค้าง 1 → 0", [sum(rel), sum(rel2), sum(p2), await jv("GiftCardTxn", rt.id), sum(await pend())]);
     const okRel = await rl(`${TAG}-rel-ok`);
     chk("7.18", "เติมปกติ: ลงบัญชีทันที ไม่มีรายการค้าง และไม่มีแถวช่วยจำค้างบนบัตร", okRel.status === 200 && (await pend()).body?.data?.total === 0 && (await P.giftCardTxn.count({ where: { giftCardId: goodRow.id, type: "ADJUST" } })) === 0, "0", [sum(okRel), sum(await pend())]);
+    const lateRel = [await faulty("AccountJournalEntry", "true", () => rl(`${TAG}-rel-late`), "P0001"), await rl(`${TAG}-rel-late`)];
+    await P.apiIdempotency.deleteMany({ where: { tenantId: S.t, idemKey: `${TAG}-rel-late` } });
+    const healed = await rl(`${TAG}-rel-late`);
+    chk("7.23", "เติมแล้วลงบัญชีล้ม ส่งรหัสเดิมถึงบริการอีกครั้ง → ลงบัญชีให้เลย ยอดไม่เพิ่ม", lateRel.every((r) => r.status === 200) && healed.status === 200 && healed.body.data.balanceAfter === lateRel[0]!.body.data.balanceAfter && (await pend()).body?.data?.total === 0, "0", [...lateRel.map(sum), sum(healed), sum(await pend())]);
     // ข้อผิดถาวร: งวดบัญชีปิดจริง
     const periodKey = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 7);
     const period = (status: string) => P.accountPeriod.upsert({ where: { systemId_periodKey: { systemId: accSys, periodKey } }, create: { tenantId: S.t, systemId: accSys, periodKey, status }, update: { status } });

@@ -94,8 +94,10 @@ export {
   refundUsesForSale,
   /** บัตรในมือของสมาชิกคนหนึ่ง — เลขปิดบัง ไม่มี PIN (กระเป๋าสิทธิ์ · LIFF · แผงสิทธิ์หน้าขาย) */
   listForCustomer,
-  /** cron รายวัน — บัตรที่ถึงวันหมดอายุทุกร้าน */
-  expireDue,
+  /** native M5b — ผลเดิมของคีย์กันซ้ำ (ขาย · เติม · ออก PIN) โดยไม่ทำอะไรเพิ่ม */
+  soldBy,
+  reloadedBy,
+  pinReissuedBy,
   /** รายการบัตร + KPI ของหน้าจอ */
   list,
   /** รวมสมาชิกซ้ำ → ย้ายบัตรไปคนที่เก็บไว้ (เรียกจาก member/profile.ts) */
@@ -109,3 +111,6 @@ export {
   SPECIFIED_SERVICE_RELOAD_MSG, // TAXOPT F1 ◂
   maskNumber,
 } from "./service";
+
+/** native M5b — cron รายวัน: ลงบัญชีรายการขาย/เติมที่ค้าง แล้วกวาดบัตรที่ถึงวันหมดอายุทุกร้าน · รายการที่ค้างลงบัญชีให้อ่าน */
+export { expireDue, listUnposted, type UnpostedRow } from "./postings";

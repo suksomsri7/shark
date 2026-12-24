@@ -50,6 +50,8 @@ export {
   useStamps,
   refundStamps,
   refundedStampsOf,
+  /** native M5b — ตราที่ตัดไปจริงด้วยรหัสหนึ่ง (กี่ดวง · ใบไหน) */
+  usedStampsOf,
   /** ใบสะสมของลูกค้า 1 คน (แผงสิทธิ์ที่หน้าขาย · LIFF · โปรไฟล์ 360) */
   progressFor,
   /** สถิติของใบเดียว {active, completed, rewardsPaid} */

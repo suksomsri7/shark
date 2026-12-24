@@ -17,6 +17,7 @@ import * as giftcard from "@/lib/modules/giftcard";
 import type { ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { memberActorOf } from "../actor";
+import { assertGiftSale, countCardLookup, giftKeys } from "../app-loyalty";
 import { retrySafe } from "../http-errors";
 import { giftCardCtx, loyaltyCtx } from "../loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
@@ -98,9 +99,10 @@ const sell = defineMemberOp({
     .strict(),
   test: "M2.10-S2.4",
   async handler({ actor, input, idempotencyKey }) {
-    const b = await loyaltyCtx(actor, input.unitId);
-    const res = await retrySafe(actor, () =>
-      giftcard.sell(giftCardCtx(b), memberActorOf(actor), {
+    // คีย์ API และคนที่กดยืนยันข้อเสนอ: ผู้ซื้อ/ผู้รับต้องมองเห็นได้ และสาขาต้องเป็นของตน — เท่ากับทางแอป (ซึ่งตรวจก่อนแถวกันซ้ำแล้ว)
+    if (!isApp(actor)) await assertGiftSale(actor, input).catch((e) => { throw nothingWritten(e as Error); });
+    const res = await retrySafe(actor, async () =>
+      giftcard.sell(giftCardCtx(await loyaltyCtx(actor, input.unitId)), memberActorOf(actor), {
         satang: input.satang,
         ...(input.buyerCustomerId === undefined ? {} : { buyerCustomerId: input.buyerCustomerId }),
         recipient: input.recipient,
@@ -108,7 +110,7 @@ const sell = defineMemberOp({
         ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
         payMethods: input.payMethods,
         unitId: input.unitId,
-        idempotencyKey: `api.giftcards.sell:${idempotencyKey ?? `${input.unitId}:${Date.now()}`}`,
+        idempotencyKey: giftKeys.sell(idempotencyKey ?? `${input.unitId}:${Date.now()}`),
       }),
     );
     if (!isApp(actor)) return jsonSafe(res);
@@ -122,15 +124,14 @@ const balance = defineMemberOp({
   path: "/giftcards/{number}/balance",
   kind: "read",
   action: "member.customer.read",
-  summary: "What is left on a card, when it expires and whether it is usable. No PIN needed; a card of another shop answers 404.",
+  summary:
+    "What is left on a card, when it expires, whether it is usable and whether it can be topped up. No PIN needed, and the answer never says whose card it is. A number that is not a card of this member system answers `null`. Lookups are capped (30 a minute and 500 a day per caller, 3000 a day per shop; 429 above that) because the answer reveals whether a number exists.",
   label: "ยอดคงเหลือในบัตรกำนัล",
   tool: { name: "member_giftcard_balance", hint: "Use this when a customer reads out their gift card number and asks how much is left." },
   test: "M2.10-S5.3",
   async handler({ actor, params }) {
-    const b = await loyaltyCtx(actor);
-    if (isApp(actor)) return jsonSafe(await giftcard.staffBalance(giftCardCtx(b), numberOf(params.number)));
-    const row = await giftcard.balance(giftCardCtx(b), { number: numberOf(params.number) }, memberActorOf(actor));
-    return jsonSafe(row);
+    if (!isApp(actor)) await countCardLookup(actor); // ทางแอปนับใน guard แล้ว
+    return jsonSafe(await giftcard.staffBalance(giftCardCtx(await loyaltyCtx(actor)), numberOf(params.number)));
   },
 });
 
@@ -176,16 +177,15 @@ const reload = defineMemberOp({
   input: z.object({ satang: z.coerce.number().int().min(1), payMethods, unitId: z.string().trim().min(1).max(40) }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input, idempotencyKey }) {
-    const b = await loyaltyCtx(actor, input.unitId);
     const number = numberOf(params.number);
-    const res = await retrySafe(actor, () =>
-      giftcard.reload(giftCardCtx(b), memberActorOf(actor), {
+    const res = await retrySafe(actor, async () =>
+      giftcard.reload(giftCardCtx(await loyaltyCtx(actor, input.unitId)), memberActorOf(actor), {
         number,
         satang: input.satang,
         payMethods: input.payMethods,
         unitId: input.unitId,
         ...(isApp(actor) ? { refuseLapsed: true } : {}),
-        idempotencyKey: `api.giftcards.reload:${idempotencyKey ?? `${number}:${Date.now()}`}`,
+        idempotencyKey: giftKeys.reload(idempotencyKey ?? `${number}:${Date.now()}`),
       }),
     );
     return jsonSafe(isApp(actor) ? { balanceAfter: res.balanceAfter } : res);
@@ -252,15 +252,39 @@ const pinReissue = defineMemberOp({
   label: "ออก PIN ใหม่ของบัตรกำนัล",
   input: z.object({ reason: z.string().trim().min(5).max(300).describe("Why a new PIN is needed. Kept in the audit log.") }).strict(),
   test: "M5.2-S10",
-  auditTarget: ({ data }) => ({ targetType: "GiftCard", targetId: (data as { giftCardId: string }).giftCardId }),
-  async handler({ actor, params, idempotencyKey }) {
+  // แถว audit ที่ชี้บัตร (ใคร เหตุผล ช่องทาง) เขียนในธุรกรรมเดียวกับ PIN ที่บริการ — แถวกลางของ op เป็นส่วนเสริม
+  async handler({ actor, params, input, requestId, idempotencyKey }) {
     // ชั้น 4 ต้องมีคนยืนยันบนจอ และคำตอบมี PIN ใช้เงินได้ทันที ⇒ คีย์ API เรียกตรงไม่ได้
     if (actor.kind === "apikey") throw nothingWritten(new ApiError(403, "human_confirmation_required", "ออก PIN ใหม่ต้องให้คนที่ดูแลบัตรทำในแอป — คีย์ API ทำแทนไม่ได้", "A new PIN can only be issued by a person in the app, not with an API key."));
-    const gctx = giftCardCtx(await loyaltyCtx(actor));
-    const card = await giftcard.staffCard(gctx, numberOf(params.number));
-    if (!card) throw new giftcard.GiftCardNotFoundError();
-    const res = await retrySafe(actor, () => giftcard.reissuePin(gctx, memberActorOf(actor), { giftCardId: card.id, idempotencyKey: `api.giftcards.pin:${idempotencyKey ?? `${card.id}:${Date.now()}`}` }));
+    const res = await retrySafe(actor, async () => {
+      const gctx = giftCardCtx(await loyaltyCtx(actor));
+      const card = await giftcard.staffCard(gctx, numberOf(params.number));
+      if (!card) throw new giftcard.GiftCardNotFoundError();
+      return giftcard.reissuePin(gctx, memberActorOf(actor), {
+        giftCardId: card.id,
+        idempotencyKey: giftKeys.pin(idempotencyKey ?? `${card.id}:${Date.now()}`),
+        reason: input.reason,
+        audit: { opId: "giftcards.pin.reissue", requestId, ...(actor.via ? { via: actor.via } : {}) },
+      });
+    });
     return { giftCardId: res.giftCardId, cardNumber: res.number, numberMasked: giftcard.maskNumber(res.number), pin: res.pin };
+  },
+});
+
+// native M5b ▸ ชั้น 1: รับเงินแล้วแต่ยังไม่ลงบัญชี — งานรายวันลงให้เอง · ที่ต้องมีคนแก้ (งวดปิด · ไม่เชื่อมสมุด) ให้ร้าน/AI ภายนอกเห็นเหตุผล ◂
+const postingsPending = defineMemberOp({
+  id: "giftcards.postings.pending",
+  method: "GET",
+  path: "/giftcards/postings/pending",
+  kind: "read",
+  rate: "report",
+  action: "member.giftcard.manage",
+  summary:
+    "Gift card sales and top-ups whose money was taken but which are not in the accounting book yet, oldest first (up to 200; `total` counts them all). The daily job keeps retrying each one. `reason` says why it is still open (`not_tried`, `temporary`, `waiting_sale`, `period_closed`, `legal_ack`, `book_unlinked`, `rejected`), `attempts` and `lastTriedAt` how often and when it was last tried, and `needsAction: true` means a person has to fix the cause first. Cards sold while posting to the book was off are not listed: they are never posted.",
+  label: "รายการบัตรที่ยังไม่ลงบัญชี",
+  test: "M5.2-S7",
+  async handler({ actor }) {
+    return jsonSafe(await giftcard.listUnposted(giftCardCtx(await loyaltyCtx(actor)), memberActorOf(actor)));
   },
 });
 
@@ -356,4 +380,4 @@ const preRegVat = defineMemberOp({
   },
 });
 
-export const GIFTCARDS_OPS: ApiOp[] = [list, sell, balance, use, reload, transfer, suspend, pinReissue, settingsGet, settingsSet, preRegVat];
+export const GIFTCARDS_OPS: ApiOp[] = [list, sell, balance, use, reload, transfer, suspend, pinReissue, postingsPending, settingsGet, settingsSet, preRegVat];

@@ -7,7 +7,7 @@
 
 import type { ApiActor } from "@/lib/api/actor";
 import type { AppGuard, AppOpen } from "@/lib/api/app-access";
-import { ApiError } from "@/lib/api/respond";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
 import * as coupon from "@/lib/modules/coupon";
 import * as giftcard from "@/lib/modules/giftcard";
 import * as reward from "@/lib/modules/reward";
@@ -22,6 +22,7 @@ import { clearStaffPinAttempts, takeStaffPinAttempt } from "../staff-app";
 import { actionUnits } from "../units";
 import { memberActorOf, memberCtxOf } from "./actor";
 import { giftCardCtx, loyaltyCtx, memberScopedCtx, rewardCtx } from "./loyalty";
+import { restoreLostAnswer } from "./lost-answer";
 
 type Filter = NonNullable<AppOpen["filter"]>;
 type Row = Record<string, unknown>;
@@ -61,11 +62,15 @@ const visibleRedemption: AppGuard = async ({ actor, params }) => {
 
 // ───────────────────────── สาขาไหน ─────────────────────────
 
-/** สาขาที่จะบันทึกกับงานนี้: ที่ส่งมา → (เฉพาะแอป) สาขาเดียวที่คนนี้ดูแล → null · คีย์ API/ข้อเสนอ = ค่าที่ส่งมาเท่านั้น */
-export function recordedUnitOf(actor: ApiActor, sent: string | null | undefined): string | null {
-  if (sent || actor.via !== "app") return sent ?? null;
+/** คนที่ถูกจำกัดสาขาและดูแลสาขาเดียว = สาขานั้น · นอกนั้น null */
+export function soleUnitOf(actor: ApiActor): string | null {
   const m = memberActorOf(actor);
   return isUnitScoped(m) && m.unitAccess.length === 1 ? m.unitAccess[0]! : null;
+}
+
+/** สาขาที่จะบันทึกกับงานนี้: ที่ส่งมา → (เฉพาะแอป) สาขาเดียวที่คนนี้ดูแล → null · คีย์ API/ข้อเสนอ = ค่าที่ส่งมาเท่านั้น */
+export function recordedUnitOf(actor: ApiActor, sent: string | null | undefined): string | null {
+  return sent || actor.via !== "app" ? (sent ?? null) : soleUnitOf(actor);
 }
 
 /** สาขาที่จะบันทึก (ส่งมาเอง หรือระบบใส่ให้) ต้องอยู่ในชุดเดียวกับ `units.mine`: ผูกกับระบบสมาชิกนี้ และคนนี้ดูแล */
@@ -134,12 +139,27 @@ export const fulfilGuard: AppGuard = async (c) => {
 };
 export const cancelGuard = visibleRedemption;
 
+/** แลกให้สมาชิกคนนี้ที่สาขานี้ได้ไหม — ด่านเดียวของทุกทาง (แอป · คีย์ API · ข้อเสนอที่คนกดยืนยัน) */
+export async function assertRedeemFor(actor: ApiActor, customerId: string, unitId: unknown): Promise<void> {
+  await loadVisibleMember(memberCtxOf(actor), memberActorOf(actor), customerId);
+  await assertBranchChosen(actor, "unitId", text(unitId), "เลือกสาขาที่แลกก่อน");
+}
+/** รหัสกันซ้ำของบริการแลก จากรหัสของคำขอ */
+export const redeemKey = (idem: string): string => `api.rewards.redeem:${idem}`;
+
 export const redeemGuard: AppGuard = async (c) => {
-  await visibleMember(c);
-  await assertBranchChosen(c.actor, "unitId", text(c.input.unitId), "เลือกสาขาที่แลกก่อน");
+  await assertRedeemFor(c.actor, c.params.id ?? "", c.input.unitId);
+  await restoreLostAnswer(c, (k) => reward.redeemedBy(c.actor.tenantId, redeemKey(k)));
 };
 
 // ───────────────────────── บัตรของขวัญ ─────────────────────────
+
+/** รหัสกันซ้ำของบริการบัตร จากรหัสของคำขอ (ใช้ทั้งตอนทำงานและตอนหาผลที่เกิดไปแล้ว) */
+export const giftKeys = {
+  sell: (idem: string): string => `api.giftcards.sell:${idem}`,
+  reload: (idem: string): string => `api.giftcards.reload:${idem}`,
+  pin: (idem: string): string => `api.giftcards.pin:${idem}`,
+} as const;
 
 /** ยอดขาย/เติมต่อครั้งจากแอป (สตางค์) = 1 ล้านบาท เท่ากับเพดานยอดซื้อของการให้แต้ม — เกินนี้คือพิมพ์ผิด */
 const MAX_GIFT_SATANG = 100_000_000;
@@ -148,22 +168,25 @@ const capAmount = (satang: unknown): void => {
 };
 
 /**
- * คำสั่งที่รับ "เลขบัตร" ตอบได้ว่าเลขนั้นมีจริงไหม ⇒ จำกัดครั้งที่ลองต่อคน และรวมทั้งร้าน (หลายบัญชีช่วยกันไล่) · นับทุกครั้งก่อนรู้ผล
+ * คำสั่งที่รับ "เลขบัตร" ตอบได้ว่าเลขนั้นมีจริงไหม ⇒ จำกัดครั้งที่ลองต่อผู้เรียก (คน · คีย์ API · ผู้ช่วยของร้าน) และรวมทั้งร้านทุกทางเข้า · นับทุกครั้งก่อนรู้ผล
  * หน้าร้านจริงดูยอดไม่กี่ใบต่อนาที · เลขมี 10⁸ แบบ ⇒ เพดานต่อวันทำให้ไล่ไม่ไหว
  */
 const CARD_LOOKUPS = [
-  { who: "user", limit: 30, windowMs: 60_000 },
-  { who: "user", limit: 500, windowMs: 86_400_000 },
+  { who: "caller", limit: 30, windowMs: 60_000 },
+  { who: "caller", limit: 500, windowMs: 86_400_000 },
   { who: "shop", limit: 3_000, windowMs: 86_400_000 },
 ] as const;
 
-async function countCardLookup(actor: ApiActor): Promise<void> {
+/** คีย์ API ถือ `userId` ของคนออกคีย์ด้วย ⇒ ดูคีย์ก่อน · ผู้ช่วย/MCP ที่อ่านแทนคนไม่มีตัวคนส่งมา = ถังเดียวต่อร้าน (คำขอถึงฐาน) */
+const callerOf = (actor: ApiActor): string => (actor.keyId ? `k:${actor.keyId}` : actor.userId ? `u:${actor.userId}` : "a:assistant");
+
+export async function countCardLookup(actor: ApiActor): Promise<void> {
   for (const r of CARD_LOOKUPS) {
-    const scope = r.who === "user" ? `${actor.tenantId}:u:${actor.userId ?? "unknown"}` : actor.tenantId;
+    const scope = r.who === "caller" ? `${actor.tenantId}:${callerOf(actor)}` : actor.tenantId;
     const rl = await checkRateLimitDb(`member:app-giftcard:${scope}:${r.windowMs}`, r);
     if (rl.ok) continue;
     const sec = rl.retryAfterSec ?? r.windowMs / 1000;
-    throw new ApiError(429, "rate_limited", `ค้นเลขบัตรถี่เกินไป — รออีกประมาณ ${sec > 90 ? `${Math.ceil(sec / 60)} นาที` : `${sec} วินาที`}แล้วลองใหม่อีกครั้ง`, "Too many gift card lookups. Wait and try again.");
+    throw nothingWritten(new ApiError(429, "rate_limited", `ค้นเลขบัตรถี่เกินไป — รออีกประมาณ ${sec > 90 ? `${Math.ceil(sec / 60)} นาที` : `${sec} วินาที`}แล้วลองใหม่อีกครั้ง`, "Too many gift card lookups. Wait and try again."));
   }
 }
 
@@ -172,30 +195,51 @@ const cardCtx = async (actor: ApiActor) => giftCardCtx(await loyaltyCtx(actor));
 
 export const giftBalanceGuard: AppGuard = async ({ actor }) => countCardLookup(actor);
 
-export const giftSellGuard: AppGuard = async ({ actor, input }) => {
+/** ขายบัตรให้คนนี้ที่สาขานี้ได้ไหม — ด่านเดียวของทุกทาง (แอป · คีย์ API · ข้อเสนอที่คนกดยืนยัน) */
+export async function assertGiftSale(actor: ApiActor, input: { buyerCustomerId?: unknown; recipient?: unknown; unitId?: unknown }): Promise<void> {
   const to = text((input.recipient as Row | undefined)?.customerId);
   for (const id of new Set([text(input.buyerCustomerId), to].filter(Boolean))) await loadVisibleMember(memberCtxOf(actor), memberActorOf(actor), id);
   await assertOwnUnit(actor, text(input.unitId));
-  capAmount(input.satang);
+}
+
+export const giftSellGuard: AppGuard = async (c) => {
+  await assertGiftSale(c.actor, c.input);
+  capAmount(c.input.satang);
+  // รูปเดียวกับคำตอบจริงของแอป (ops/giftcards.ts) — PIN/เลขเต็มคืนครั้งเดียว ⇒ ที่นี่เป็น null เสมอ
+  await restoreLostAnswer(c, async (k) => {
+    const s = await giftcard.soldBy(c.actor.tenantId, giftKeys.sell(k));
+    return s && { giftCardId: s.giftCardId, cardNumber: null, numberMasked: giftcard.maskNumber(s.number), pin: null, expiresAt: s.expiresAt };
+  });
 };
 
 /** บัตรใช้ได้ทุกสาขา ⇒ เติมให้บัตรที่ขายจากสาขาอื่นได้ แต่เงินต้องลงสาขาของคนที่รับ */
-export const giftReloadGuard: AppGuard = async ({ actor, params, input }) => {
+export const giftReloadGuard: AppGuard = async (c) => {
+  const { actor, params, input } = c;
   await countCardLookup(actor);
   await assertOwnUnit(actor, text(input.unitId));
   capAmount(input.satang);
   if (!(await giftcard.staffCard(await cardCtx(actor), params.number ?? ""))) throw cardNotFound();
+  await restoreLostAnswer(c, async (k) => {
+    const r = await giftcard.reloadedBy(actor.tenantId, giftKeys.reload(k));
+    return r && { balanceAfter: r.balanceAfter };
+  });
 };
 
-/** ออก PIN = ให้สิทธิ์ใช้เงินในบัตร ⇒ คนที่ถูกจำกัดสาขาทำได้เฉพาะบัตรที่ขายจากสาขาตน หรือของสมาชิกที่ตนมองเห็น · นอกนั้น = ไม่มีจริง */
-export const giftPinGuard: AppGuard = async ({ actor, params }) => {
+/**
+ * ออก PIN = ให้สิทธิ์ใช้เงินในบัตร ⇒ คนที่ถูกจำกัดสาขา: บัตรมีเจ้าของ = ต้องมองเห็นเจ้าของ (ขายจากสาขาตนอย่างเดียวไม่พอ) ·
+ * บัตรไม่มีเจ้าของในระบบ (พิมพ์/ให้คนนอก) = เฉพาะที่ขายจากสาขาตน · นอกนั้น = ไม่มีจริง
+ */
+export const giftPinGuard: AppGuard = async (c) => {
+  const { actor, params } = c;
   await countCardLookup(actor);
   const card = await giftcard.staffCard(await cardCtx(actor), params.number ?? "");
   if (!card) throw cardNotFound();
   const who = memberActorOf(actor);
-  if (!isUnitScoped(who) || (card.unitId && coversUnit(who, card.unitId))) return;
-  if (card.ownerCustomerId && (await seesMember(actor, card.ownerCustomerId))) return;
-  throw cardNotFound();
+  if (isUnitScoped(who) && !(card.ownerCustomerId ? await seesMember(actor, card.ownerCustomerId) : card.unitId && coversUnit(who, card.unitId))) throw cardNotFound();
+  await restoreLostAnswer(c, async (k) => {
+    const r = await giftcard.pinReissuedBy(actor.tenantId, giftKeys.pin(k));
+    return r && { giftCardId: r.giftCardId, cardNumber: null, numberMasked: giftcard.maskNumber(r.number), pin: null };
+  });
 };
 
 // ───────────────────────── คำตอบ ─────────────────────────
