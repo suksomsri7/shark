@@ -4,6 +4,7 @@
 // 🔴 เขียนคู่ตลอด P1 (§4.6 ข้อ 5): `KanbanCardAssignee` (หลายคน) คู่กับ `KanbanCard.assigneeUserId`
 //    (= คนแรกของลิสต์ · null เมื่อไม่มีใคร) เพราะหน้าจอ/รายงาน/AI รอบ deploy ก่อนยังอ่านช่องเดิมอยู่
 
+import { createHash } from "node:crypto";
 import type { KanbanCard, Prisma } from "@prisma/client";
 import { KanbanNotFoundError } from "./access";
 import { emitOutbox } from "@/lib/core/outbox";
@@ -33,6 +34,7 @@ import { publishBoardSignal, boardSignal } from "./realtime";
 import { descriptionForUpdate, sanitizeDescription } from "./sanitize";
 import type { CardDetailDto, CardFullDetailDto, CardMirrorRefDto, KanbanCtx } from "./types";
 import { personName } from "./people";
+import { applyListChange, type ListChange } from "./list-change";
 
 type Tx = Prisma.TransactionClient;
 
@@ -171,18 +173,16 @@ export async function setCardAssignees(
   return { assigneeUserIds, added };
 }
 
-/** เพิ่มผู้รับผิดชอบ 1 คน โดยไม่แตะคนอื่น (K3b) — มีอยู่แล้ว = ไม่เปลี่ยนอะไร · ผู้เรียกตรวจบทบาทบอร์ดเอง (เท่า `setCardAssignees`) */
-export function addCardAssignee(ctx: KanbanCtx, cardId: string, userId: string) {
-  return changeAssignees(ctx, cardId, [userId], (now) => {
-    if (now.includes(userId)) return now;
-    if (now.length >= KANBAN_LIMITS.assigneesPerCard) throw new Error(`การ์ดนี้มีผู้รับผิดชอบครบ ${KANBAN_LIMITS.assigneesPerCard} คนแล้ว — เอาคนอื่นออกก่อน`);
-    return [...now, userId];
+/**
+ * เพิ่ม/เอาออกผู้รับผิดชอบโดยไม่แตะคนอื่น (K3b) — ทั้งคำสั่งอยู่ในธุรกรรมเดียว · ผู้เรียกตรวจบทบาทบอร์ดเอง (เท่า `setCardAssignees`)
+ * ตรวจเฉพาะคนที่ขอเพิ่ม: คนที่ออกจากร้านแล้วแต่ยังค้างบนการ์ดไม่ทำให้คำสั่งล้ม และเอาออกได้
+ */
+export function changeCardAssignees(ctx: KanbanCtx, cardId: string, change: ListChange) {
+  return changeAssignees(ctx, cardId, [...new Set(change.add ?? [])], (now) => {
+    const next = applyListChange(now, change);
+    if (next.length > now.length && next.length > KANBAN_LIMITS.assigneesPerCard) throw new Error(`การ์ด 1 ใบมีผู้รับผิดชอบได้ไม่เกิน ${KANBAN_LIMITS.assigneesPerCard} คน — เอาคนอื่นออกก่อน`);
+    return next;
   });
-}
-
-/** เอาผู้รับผิดชอบออก 1 คน (K3b) — ไม่ได้อยู่บนการ์ด = ไม่เปลี่ยนอะไร · คนที่ออกจากร้านไปแล้วก็เอาออกได้ */
-export function removeCardAssignee(ctx: KanbanCtx, cardId: string, userId: string) {
-  return changeAssignees(ctx, cardId, [], (now) => (now.includes(userId) ? now.filter((u) => u !== userId) : now));
 }
 
 /** ผู้รับผิดชอบของการ์ด (เรียงตามเวลาที่ถูกมอบหมาย — คนแรก = เจ้าของช่องเดิม) */
@@ -272,6 +272,7 @@ export async function getCardDetail(ctx: KanbanCtx, cardId: string): Promise<Car
       id: true,
       cardNo: true,
       boardId: true,
+      title: true,
       description: true,
       dueAt: true,
       startAt: true,
@@ -329,6 +330,7 @@ export async function getCardDetail(ctx: KanbanCtx, cardId: string): Promise<Car
   ]);
   return {
     id: card.id,
+    contentVersion: cardContentVersion(card),
     // 🔴 HOTFIX 2026-10-01: ตัดซ้ำตอนอ่าน — CardBack แสดงด้วย `dangerouslySetInnerHTML` และมีทางเขียนที่ไม่ผ่านตัวตัด
     //    (REST/AI `service.createCard`, เทมเพลตการ์ด) + แถวที่ตัวตัดรุ่นเก่าปล่อย `<svg/onload=…>` ไว้ · idempotent ⇒ ของปกติไม่เปลี่ยน
     description: card.description === null ? null : sanitizeDescription(card.description),
@@ -437,6 +439,7 @@ export async function getCardFullDetail(ctx: KanbanCtx, cardId: string): Promise
   const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
   return {
     cardId: card.id,
+    contentVersion: detail.contentVersion,
     cardNo: card.cardNo,
     title: card.title,
     description: descriptionToText(detail.description),
@@ -448,8 +451,7 @@ export async function getCardFullDetail(ctx: KanbanCtx, cardId: string): Promise
     startAt: detail.startAt,
     reminderMinutesBefore: detail.reminderMinutesBefore,
     completedAt: card.completedAt ? card.completedAt.toISOString() : null,
-    labels: labels.map((l) => l.name),
-    labelItems: labels,
+    labels,
     columns,
     isMirror: detail.mirror.isMirror,
     sourceArchived: detail.mirror.sourceArchived,
@@ -476,6 +478,26 @@ export async function getCardFullDetail(ctx: KanbanCtx, cardId: string): Promise
   };
 }
 
+type CardContent = Pick<KanbanCard, "title" | "description" | "dueAt" | "startAt" | "reminderMinutesBefore">;
+
+/**
+ * ตัวบอกรุ่นของเนื้อหาที่ `cards.update` แก้ได้ (K3b) — ผู้เรียกส่งกลับมาเพื่อไม่ทับของที่คนอื่นเพิ่งแก้
+ * 🔴 ไม่ใช้ `updatedAt`: ย้ายการ์ด/เปลี่ยนคน/ติดป้ายก็ขยับ ⇒ แค่เปลี่ยนคนแล้วบันทึกรายละเอียดจะถูกปฏิเสธทั้งที่ไม่มีใครแก้รายละเอียด
+ */
+export function cardContentVersion(c: CardContent): string {
+  const parts = [c.title, c.description ?? "", c.dueAt?.getTime() ?? null, c.startAt?.getTime() ?? null, c.reminderMinutesBefore];
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 16);
+}
+
+/** เนื้อหาถูกแก้ไปแล้วหลังจากที่ผู้เรียกอ่าน — พกค่าล่าสุดไปให้ผู้เรียกตัดสินใจ */
+export class CardContentChangedError extends Error {
+  readonly status = 409;
+  constructor(readonly latest: CardContent) {
+    super("มีคนแก้การ์ดนี้ไปก่อนแล้ว — ยังไม่ได้บันทึก");
+    this.name = "CardContentChangedError";
+  }
+}
+
 export type UpdateCardFieldsInput = {
   title?: string;
   description?: string | null;
@@ -495,6 +517,7 @@ export async function updateCardFields(
   ctx: KanbanCtx,
   cardId: string,
   input: UpdateCardFieldsInput,
+  opts: { ifContentVersion?: string } = {},
 ): Promise<KanbanCard> {
   // ด่านสิทธิ์อยู่ที่การ์ด **ตามที่ขอมา** (K3.7 — แก้ผ่านตัวสะท้อนใช้สิทธิ์บอร์ดปลายทาง ไม่ใช่บอร์ดต้นทาง)
   await assertCardRole(ctx, cardId, "EDITOR");
@@ -543,6 +566,12 @@ export async function updateCardFields(
   // "แตะฟิลด์ไหนบ้าง" ส่วน CARD_DUE_SET เป็นชนิดของตัวเองเพราะกำหนดส่งคือสิ่งที่ทีมตามหาในประวัติบ่อยที่สุด
   const fields = Object.keys(input).filter((k) => input[k as keyof UpdateCardFieldsInput] !== undefined);
   const updated = await prisma.$transaction(async (tx) => {
+    if (opts.ifContentVersion !== undefined) {
+      // K3b: เทียบหลังได้ล็อก — สองคนบันทึกพร้อมกันต้องมีคนเดียวที่ผ่าน
+      await tx.$queryRaw`SELECT "id" FROM "KanbanCard" WHERE "id" = ${before.id} FOR UPDATE`;
+      const latest = await tx.kanbanCard.findUniqueOrThrow({ where: { id: before.id } });
+      if (cardContentVersion(latest) !== opts.ifContentVersion) throw new CardContentChangedError(latest);
+    }
     const row = await tx.kanbanCard.update({ where: { id: before.id }, data });
     // K3.7 — แก้ชื่อที่ต้นฉบับ (ไม่ว่าจะแก้ตรง ๆ หรือแก้ผ่านตัวสะท้อนก็ตกมาที่นี่เพราะ `before.id` = ต้นฉบับ
     // เสมอ) → ก๊อปชื่อลงตัวสะท้อนทุกใบให้ค้นหา/ตารางของบอร์ดปลายทางเห็นชื่อล่าสุด

@@ -1,7 +1,7 @@
 # Lekaa Task Board API
 
 Machine readable contract: `/api/v1/kanban/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 133 operations.
+Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 135 operations.
 Generated from the operation registry by `scripts/gen-kanban-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -102,7 +102,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 44 of the 133 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 44 of the 135 operations.
 
 #### `boards.activity`
 
@@ -752,7 +752,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/watching" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 81 of the 133 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 83 of the 135 operations.
 
 #### `attachments.delete`
 
@@ -1274,6 +1274,25 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/cards/123/assignees/123" \
   -H "Idempotency-Key: $(uuidgen)"
 ```
 
+#### `cards.assignees.change`
+
+**PATCH /cards/{id}/assignees** - Add and take off people responsible for a card in one step, leaving everyone else as they are now, even if somebody else changed the list since you read it. All or nothing. Answers the full list, the main person first, and `changed`. Newly added people are notified. On a mirrored card the change is made on the source card. · scope: `kanban.card.update` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `add` | array of string | no | User ids to put on the card (from GET /boards/{id}/assignees). Already there = no change. · max 20 items |
+| `remove` | array of string | no | User ids to take off the card. Not there = no change. · max 20 items |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/cards/123/assignees" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
 #### `cards.assignees.add`
 
 **POST /cards/{id}/assignees** - Add one person to the people responsible for a card; everyone already there stays. The person is notified. Adding someone who is already there changes nothing (`changed: false`). On a mirrored card the change is made on the source card. · scope: `kanban.card.update` · write
@@ -1482,6 +1501,25 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/cards/123/labels/123" \
   -H "Idempotency-Key: $(uuidgen)"
 ```
 
+#### `cards.labels.change`
+
+**PATCH /cards/{id}/labels** - Put on and take off labels of a card in one step, leaving the other labels as they are now, even if somebody else changed them since you read the card. All or nothing. Answers the full list of label ids and `changed`. On a mirrored card the labels must belong to the board of the source card. · scope: `kanban.card.update` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `add` | array of string | no | Label ids to put on the card (from GET /boards/{id}/labels). Already there = no change. · max 20 items |
+| `remove` | array of string | no | Label ids to take off the card. Not there = no change. · max 20 items |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/cards/123/labels" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
 #### `cards.labels.add`
 
 **POST /cards/{id}/labels** - Put one label on a card; the labels already there stay. Adding a label that is already there changes nothing (`changed: false`). On a mirrored card the label must belong to the board of the source card. · scope: `kanban.card.update` · write
@@ -1685,6 +1723,7 @@ Path parameters: `id` (required).
 | `dueAt` | string or null | no | ISO-8601 timestamp in UTC, for example 2026-10-05T10:00:00.000Z · format date-time |
 | `startAt` | string or null | no | ISO-8601 timestamp in UTC, for example 2026-10-05T10:00:00.000Z · format date-time |
 | `reminderMinutesBefore` | integer or null | no | Remind this many minutes before the due time. · min 0 · max 43200 |
+| `ifContentVersion` | string | no | `contentVersion` from the read your change is based on. If the title, description, dates or reminder were changed since, nothing is written and the answer is 409 `state_conflict`: read the card again (`details`, when present, holds the current values). Moving the card or changing people or labels does not count. Leave out to write anyway. · min length 1 · max length 40 |
 
 ```bash
 curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/cards/123" \
@@ -2021,6 +2060,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox/123/reopen" \
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `title` | string | yes | What has to be done. Jotted down for later, not yet placed on any board. · min length 1 · max length 300 |
+| `note` | string | no | Details, plain text. Becomes the description of the card when the item is moved to a board. · max length 5000 |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox" \
@@ -2189,7 +2229,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/views" \
 
 ### Danger operations
 
-Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 133 operations.
+Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 135 operations.
 
 #### `automation.rules.delete`
 

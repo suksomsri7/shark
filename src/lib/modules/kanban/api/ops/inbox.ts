@@ -33,6 +33,7 @@ const inboxList = defineKanbanOp({
 const inboxQuickAddInput = z
   .object({
     title: z.string().trim().min(1).max(300).describe("What has to be done. Jotted down for later, not yet placed on any board."),
+    note: z.string().max(5000).optional().describe("Details, plain text. Becomes the description of the card when the item is moved to a board."),
   })
   .strict();
 
@@ -49,7 +50,7 @@ const inboxQuickAdd = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, input }) {
     const ctx = kanbanCtxOf(actor);
-    return quickAdd(ctx, { title: input.title });
+    return quickAdd(ctx, { title: input.title, note: input.note ?? null });
   },
 });
 

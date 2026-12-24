@@ -19,7 +19,9 @@ import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { listCardActivity } from "../../activity";
 import { KanbanNotFoundError, type BoardRole } from "../../access";
 import {
-  addCardAssignee,
+  cardContentVersion,
+  CardContentChangedError,
+  changeCardAssignees,
   archiveCard,
   assertAssignable,
   assertBulkTargets,
@@ -29,7 +31,7 @@ import {
   findBulkProblem,
   getCardDetail,
   getCardFullDetail,
-  removeCardAssignee,
+  descriptionToText,
   restoreCard,
   setCardAssignees,
   updateCardFields,
@@ -37,7 +39,8 @@ import {
   type BulkUpdateResult,
 } from "../../cards";
 import { getCardFieldValues, setCardFieldValue } from "../../fields";
-import { addCardLabel, missingLabelNames, removeCardLabel, setCardLabels } from "../../labels";
+import { changeCardLabelSet, missingLabelNames, setCardLabels } from "../../labels";
+import type { ListChange } from "../../list-change";
 import { assertBoardRole, assertCardRole, boardOfActiveColumn, boardRoleOf } from "../../members";
 // K3.7 — การ์ดสะท้อน (mirror)
 import { mirrorCard } from "../../mirror";
@@ -255,6 +258,12 @@ const cardsUpdateInput = z
     dueAt: isoDate.nullable().optional(),
     startAt: isoDate.nullable().optional(),
     reminderMinutesBefore: z.number().int().min(0).max(43200).nullable().optional().describe("Remind this many minutes before the due time."),
+    ifContentVersion: z
+      .string()
+      .min(1)
+      .max(40)
+      .optional()
+      .describe("`contentVersion` from the read your change is based on. If the title, description, dates or reminder were changed since, nothing is written and the answer is 409 `state_conflict`: read the card again (`details`, when present, holds the current values). Moving the card or changing people or labels does not count. Leave out to write anyway."),
   })
   .strict();
 
@@ -278,10 +287,32 @@ const cardsUpdate = defineKanbanOp({
       ...(input.dueAt !== undefined ? { dueAt: toDate(input.dueAt) ?? null } : {}),
       ...(input.startAt !== undefined ? { startAt: toDate(input.startAt) ?? null } : {}),
       ...(input.reminderMinutesBefore !== undefined ? { reminderMinutesBefore: input.reminderMinutesBefore } : {}),
+    }, { ifContentVersion: input.ifContentVersion }).catch((e: unknown) => {
+      throw e instanceof CardContentChangedError ? staleCard(e) : e;
     });
-    return cardRow(card);
+    return updatedCard(card);
   },
 });
+
+/** แถวหลังแก้ + รุ่นใหม่ ⇒ แก้ต่อได้โดยไม่ต้องอ่านซ้ำ */
+const updatedCard = (card: Parameters<typeof cardRow>[0]) => ({ ...cardRow(card), contentVersion: cardContentVersion(card) });
+
+/**
+ * 409 พร้อมค่าล่าสุด — ซองข้อผิดพลาดมีแค่ `details[{path, message}]` จึงส่งทีละช่อง (ว่าง = ไม่มีค่า) · ยังไม่เขียนอะไร
+ * ⚠️ วันนี้ `lib/api/idempotency.ts` (ไฟล์กลาง) ทิ้ง `details` ของคำสั่งเขียน ⇒ ทาง REST/แอปได้แค่ `hint` จนกว่าฐานจะส่งต่อ (ขอไว้ใน K3b)
+ */
+function staleCard(e: CardContentChangedError): ApiError {
+  const c = e.latest;
+  const now: Record<string, string> = {
+    contentVersion: cardContentVersion(c),
+    title: c.title,
+    description: descriptionToText(c.description),
+    dueAt: c.dueAt?.toISOString() ?? "",
+    startAt: c.startAt?.toISOString() ?? "",
+    reminderMinutesBefore: c.reminderMinutesBefore === null ? "" : String(c.reminderMinutesBefore),
+  };
+  return nothingWritten(new ApiError(409, "state_conflict", e.message, "Someone changed this card since you read it. Nothing was written. `details` holds the current values.", "อ่านการ์ดใหม่แล้วลองอีกครั้ง (GET /cards/{id}/detail)", Object.entries(now).map(([path, message]) => ({ path, message }))));
+}
 
 const cardsMoveInput = z
   .object({
@@ -489,15 +520,48 @@ const cardsAssignees = defineKanbanOp({
   },
 });
 
-// ── K3b: ทีละคน / ทีละป้าย — จอที่ข้อมูลเก่าและ agent สองตัวแก้พร้อมกันไม่ทับกัน (ต่างจาก `.set` ที่แทนทั้งชุด) ──
+// ── K3b: ส่งส่วนต่างแทนทั้งชุด — จอที่ข้อมูลเก่าและ agent สองตัวแก้พร้อมกันไม่ทับกัน (ต่างจาก `.set`) ──
+//    ทางหลัก = `.change {add, remove}` (จอแอป + เครื่องมือ) · `.add` / `.remove` ทีละรายการสำหรับผู้เชื่อมต่อ REST — ตรรกะตัวเดียวกัน ไม่เปิดเป็นเครื่องมือแยก
 //    กติกาเดียวกับ `.set` ทุกข้อ (`changeAssignees` / `changeCardLabels`) · ทำซ้ำ = 200 `changed: false`
 //    🔴 เปิดเครื่องมือ = เอา `//` หน้าบรรทัด `tool:` ออก **พร้อมกับ** เติมชื่อในสกิล `tasks` ของ `src/lib/ai/skills.ts` (ไฟล์กลางของฐาน)
 
-/** เครื่องมือของเลขา/MCP (K3b) — ชั้นความเสี่ยง 2: เพิ่ม/เอาออกเป็นคู่ย้อนกลับของกัน */
-export const CARD_ADD_ASSIGNEE_TOOL: ApiOpTool = { name: "kanban_add_assignee", hint: "Use this to add one person to a task without touching the others. Get the userId from kanban_list_assignees." };
-export const CARD_REMOVE_ASSIGNEE_TOOL: ApiOpTool = { name: "kanban_remove_assignee", hint: "Use this to take one person off a task without touching the others." };
-export const CARD_ADD_LABEL_TOOL: ApiOpTool = { name: "kanban_add_label", hint: "Use this to put one label on a task without touching the others, for example urgent." };
-export const CARD_REMOVE_LABEL_TOOL: ApiOpTool = { name: "kanban_remove_label", hint: "Use this to take one label off a task without touching the others." };
+/** เครื่องมือของเลขา/MCP (K3b) — ชั้นความเสี่ยง 2: สลับ add/remove = ย้อนกลับ */
+export const CARD_CHANGE_ASSIGNEES_TOOL: ApiOpTool = { name: "kanban_change_assignees", hint: "Use this to add people to a task or take people off it without touching the others. Get the user ids from kanban_list_assignees." };
+export const CARD_CHANGE_LABELS_TOOL: ApiOpTool = { name: "kanban_change_labels", hint: "Use this to put labels on a task or take labels off it without touching the others, for example urgent." };
+
+/** `{ add, remove }` — อย่างน้อย 1 รายการ · ตัวเดียวกันอยู่สองฝั่งไม่ได้ (ไม่รู้ว่าผู้เรียกต้องการอะไร) */
+const changeInput = (what: string, from: string) => {
+  const ids = z.array(z.string().min(1).max(40)).max(20).optional();
+  return z
+    .object({ add: ids.describe(`${what} to put on the card (from ${from}). Already there = no change.`), remove: ids.describe(`${what} to take off the card. Not there = no change.`) })
+    .strict()
+    .refine((v) => (v.add?.length ?? 0) + (v.remove?.length ?? 0) > 0, "Send at least one id in add or remove.")
+    .refine((v) => !v.add?.some((x) => v.remove?.includes(x)), "The same id cannot be in both add and remove.");
+};
+
+const cardsAssigneesChange = defineKanbanOp({
+  id: "cards.assignees.change",
+  method: "PATCH",
+  path: "/cards/{id}/assignees",
+  kind: "write",
+  action: "kanban.card.update",
+  summary:
+    "Add and take off people responsible for a card in one step, leaving everyone else as they are now, even if somebody else changed the list since you read it. All or nothing. Answers the full list, the main person first, and `changed`. Newly added people are notified. On a mirrored card the change is made on the source card.",
+  label: "เพิ่ม/เอาออกผู้รับผิดชอบการ์ด",
+  // tool: CARD_CHANGE_ASSIGNEES_TOOL,
+  input: changeInput("User ids", "GET /boards/{id}/assignees"),
+  test: "NK3B-3.16",
+  async handler({ actor, params, input }) {
+    return changePeople(actor, params.id!, input);
+  },
+});
+
+/** ทางเดียวของ `.change` `.add` `.remove` — ผู้ดู/คนนอกบอร์ดถูกปฏิเสธก่อนแตะข้อมูล (service ไม่ตรวจบทบาทให้) */
+async function changePeople(actor: ApiActor, cardId: string, change: ListChange) {
+  await assertCardEditor(actor, cardId);
+  const res = await changeCardAssignees(kanbanCtxOf(actor), cardId, change);
+  return { ok: true, cardId, assigneeUserIds: res.assigneeUserIds, changed: res.changed };
+}
 
 const cardsAssigneesAdd = defineKanbanOp({
   id: "cards.assignees.add",
@@ -507,13 +571,10 @@ const cardsAssigneesAdd = defineKanbanOp({
   action: "kanban.card.update",
   summary: "Add one person to the people responsible for a card; everyone already there stays. The person is notified. Adding someone who is already there changes nothing (`changed: false`). On a mirrored card the change is made on the source card.",
   label: "เพิ่มผู้รับผิดชอบการ์ด",
-  // tool: CARD_ADD_ASSIGNEE_TOOL,
   input: z.object({ userId: z.string().min(1).max(40).describe("User id of a staff member of this shop (from GET /boards/{id}/assignees).") }).strict(),
   test: "NK3B-3.1",
   async handler({ actor, params, input }) {
-    await assertCardEditor(actor, params.id!);
-    const res = await addCardAssignee(kanbanCtxOf(actor), params.id!, input.userId);
-    return { ok: true, cardId: params.id!, assigneeUserIds: res.assigneeUserIds, changed: res.changed };
+    return changePeople(actor, params.id!, { add: [input.userId] });
   },
 });
 
@@ -525,12 +586,9 @@ const cardsAssigneesRemove = defineKanbanOp({
   action: "kanban.card.update",
   summary: "Take one person off a card; everyone else stays. Removing someone who is not on the card changes nothing (`changed: false`). On a mirrored card the change is made on the source card.",
   label: "เอาผู้รับผิดชอบออกจากการ์ด",
-  // tool: CARD_REMOVE_ASSIGNEE_TOOL,
   test: "NK3B-3.3",
   async handler({ actor, params }) {
-    await assertCardEditor(actor, params.id!);
-    const res = await removeCardAssignee(kanbanCtxOf(actor), params.id!, params.userId!);
-    return { ok: true, cardId: params.id!, assigneeUserIds: res.assigneeUserIds, changed: res.changed };
+    return changePeople(actor, params.id!, { remove: [params.userId!] });
   },
 });
 
@@ -562,6 +620,31 @@ const cardsLabels = defineKanbanOp({
 
 const LABEL_DENY_TH = "คุณไม่มีสิทธิ์จัดการป้ายกำกับในบอร์ดงาน";
 
+const cardsLabelsChange = defineKanbanOp({
+  id: "cards.labels.change",
+  method: "PATCH",
+  path: "/cards/{id}/labels",
+  kind: "write",
+  action: "kanban.card.update",
+  summary:
+    "Put on and take off labels of a card in one step, leaving the other labels as they are now, even if somebody else changed them since you read the card. All or nothing. Answers the full list of label ids and `changed`. On a mirrored card the labels must belong to the board of the source card.",
+  label: "ติด/เอาออกป้ายของการ์ด",
+  // tool: CARD_CHANGE_LABELS_TOOL,
+  input: changeInput("Label ids", "GET /boards/{id}/labels"),
+  test: "NK3B-3.17",
+  async handler({ actor, params, input }) {
+    return changeLabels(actor, params.id!, input);
+  },
+});
+
+/** เหมือน `changePeople` + สิทธิ์จัดการป้ายเท่าปุ่มเว็บ (คนต้องมีทั้งคู่ · คีย์ใช้ scope ของ op) */
+async function changeLabels(actor: ApiActor, cardId: string, change: ListChange) {
+  if (actor.kind === "user") assertLabelManage(actor, LABEL_DENY_TH);
+  await assertCardEditor(actor, cardId);
+  const res = await changeCardLabelSet(kanbanCtxOf(actor), cardId, change);
+  return { ok: true, cardId, labelIds: res.labelIds, changed: res.changed };
+}
+
 const cardsLabelsAdd = defineKanbanOp({
   id: "cards.labels.add",
   method: "POST",
@@ -570,14 +653,10 @@ const cardsLabelsAdd = defineKanbanOp({
   action: "kanban.card.update",
   summary: "Put one label on a card; the labels already there stay. Adding a label that is already there changes nothing (`changed: false`). On a mirrored card the label must belong to the board of the source card.",
   label: "ติดป้ายให้การ์ด",
-  // tool: CARD_ADD_LABEL_TOOL,
   input: z.object({ labelId: z.string().min(1).max(40).describe("Label id of this board (from GET /boards/{id}/labels).") }).strict(),
   test: "NK3B-3.7",
   async handler({ actor, params, input }) {
-    if (actor.kind === "user") assertLabelManage(actor, LABEL_DENY_TH);
-    await assertCardEditor(actor, params.id!);
-    const res = await addCardLabel(kanbanCtxOf(actor), params.id!, input.labelId);
-    return { ok: true, cardId: params.id!, labelIds: res.labelIds, changed: res.changed };
+    return changeLabels(actor, params.id!, { add: [input.labelId] });
   },
 });
 
@@ -589,13 +668,9 @@ const cardsLabelsRemove = defineKanbanOp({
   action: "kanban.card.update",
   summary: "Take one label off a card; the other labels stay. Removing a label that is not on the card changes nothing (`changed: false`). On a mirrored card the change is made on the source card.",
   label: "เอาป้ายออกจากการ์ด",
-  // tool: CARD_REMOVE_LABEL_TOOL,
   test: "NK3B-3.7",
   async handler({ actor, params }) {
-    if (actor.kind === "user") assertLabelManage(actor, LABEL_DENY_TH);
-    await assertCardEditor(actor, params.id!);
-    const res = await removeCardLabel(kanbanCtxOf(actor), params.id!, params.labelId!);
-    return { ok: true, cardId: params.id!, labelIds: res.labelIds, changed: res.changed };
+    return changeLabels(actor, params.id!, { remove: [params.labelId!] });
   },
 });
 
@@ -755,7 +830,7 @@ const cardsSetDue = defineKanbanOp({
       ...(input.startAt !== undefined ? { startAt: toDate(input.startAt) ?? null } : {}),
       ...(input.reminderMinutesBefore !== undefined ? { reminderMinutesBefore: input.reminderMinutesBefore } : {}),
     });
-    return cardRow(card);
+    return updatedCard(card);
   },
 });
 
@@ -889,6 +964,8 @@ export const CARDS_OPS: ApiOp[] = [
   cardsBulkArchive,
   // K3b
   cardsReopen,
+  cardsAssigneesChange,
+  cardsLabelsChange,
   cardsAssigneesAdd,
   cardsAssigneesRemove,
   cardsLabelsAdd,

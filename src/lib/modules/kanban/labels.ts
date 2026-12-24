@@ -13,6 +13,7 @@ import { logActivity } from "./activity-log";
 import { prisma } from "./db";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import { KANBAN_LIMITS } from "./limits";
+import { applyListChange, type ListChange } from "./list-change";
 // K3.7 — ป้ายที่ติดบนการ์ดเป็น "เนื้อหาการ์ด": ตั้งผ่าน cardId ที่ส่งมาต้อง resolve ไปต้นฉบับก่อนเสมอ
 // (ด่านสิทธิ์ยังเป็นหน้าที่ผู้เรียก — `setCardLabels` ไม่เคย assertCardRole เองมาแต่ไหนแต่ไร เหมือน `cards.setCardAssignees`)
 import { MIRROR_SOURCE_ARCHIVED_TH, resolveMirror } from "./mirror";
@@ -267,18 +268,13 @@ export async function setCardLabels(ctx: KanbanCtx, cardId: string, labelIds: st
   return (await changeCardLabels(ctx, cardId, ids, () => ids)).names;
 }
 
-/** ติดป้าย 1 ใบ โดยไม่แตะป้ายอื่น (K3b) — ติดอยู่แล้ว = ไม่เปลี่ยนอะไร · ผู้เรียกตรวจบทบาทบอร์ดเอง (เท่า `setCardLabels`) */
-export function addCardLabel(ctx: KanbanCtx, cardId: string, labelId: string) {
-  return changeCardLabels(ctx, cardId, [labelId], (now) => {
-    if (now.includes(labelId)) return now;
-    if (now.length >= KANBAN_LIMITS.labelsPerCard) throw new Error(`การ์ดนี้มีป้ายครบ ${KANBAN_LIMITS.labelsPerCard} ใบแล้ว — เอาป้ายอื่นออกก่อน`);
-    return [...now, labelId];
+/** ติด/เอาออกป้ายโดยไม่แตะป้ายอื่น (K3b) — ทั้งคำสั่งอยู่ในธุรกรรมเดียว · ผู้เรียกตรวจบทบาทบอร์ดเอง (เท่า `setCardLabels`) */
+export function changeCardLabelSet(ctx: KanbanCtx, cardId: string, change: ListChange) {
+  return changeCardLabels(ctx, cardId, [...new Set(change.add ?? [])], (now) => {
+    const next = applyListChange(now, change);
+    if (next.length > now.length && next.length > KANBAN_LIMITS.labelsPerCard) throw new Error(`การ์ด 1 ใบมีป้ายได้ไม่เกิน ${KANBAN_LIMITS.labelsPerCard} ใบ — เอาป้ายอื่นออกก่อน`);
+    return next;
   });
-}
-
-/** เอาป้ายออก 1 ใบ (K3b) — ไม่ได้ติดอยู่ = ไม่เปลี่ยนอะไร */
-export function removeCardLabel(ctx: KanbanCtx, cardId: string, labelId: string) {
-  return changeCardLabels(ctx, cardId, [], (now) => (now.includes(labelId) ? now.filter((id) => id !== labelId) : now));
 }
 
 /**

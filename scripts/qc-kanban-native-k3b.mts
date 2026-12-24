@@ -194,7 +194,7 @@ try {
     chk("NK3B-2.1", "id ของขั้นตอน/ความเห็น · ไฟล์แนบ · คอลัมน์ของบอร์ดเรียงซ้ายไปขวา · ป้ายมี id/สี · ของเดิมยังอยู่ครบ",
       d.checklists?.[0]?.id === list.id && d.checklists[0].items[0]?.id === item.id && d.checklists[0].items[0].text === "ข้อ 1" && d.comments?.[0]?.id === com.id && d.comments[0].authorUserId === uid.noname && d.comments[0].byRule === false && d.commentCount === 1
       && d.attachments?.[0]?.id === att.id && d.attachments[0].url === "https://cdn.invalid/x.png" && same(d.columns, [{ id: M.todo, name: "รอทำ", isDoneColumn: false }, { id: M.doing, name: "กำลังทำ", isDoneColumn: false }, { id: M.done, name: "เสร็จ", isDoneColumn: true }])
-      && same(d.labels, ["ด่วน"]) && same(d.labelItems, [{ id: M.label, name: "ด่วน", color: "RED" }]) && same(d.assignees?.map((x: Any) => x.userId), [uid.ed, uid.noname]) && d.column?.id === M.doing && d.isMirror === false, d);
+      && same(d.labels, [{ id: M.label, name: "ด่วน", color: "RED" }]) && same(d.assignees?.map((x: Any) => x.userId), [uid.ed, uid.noname]) && d.column?.id === M.doing && d.isMirror === false, d);
     chk("NK3B-2.2", "ไม่มีอีเมลในคำตอบ (คนที่ยังไม่ตั้งชื่อ ทั้งผู้รับผิดชอบและผู้เขียนความเห็น)", ok(r) && !r.text.includes("qc.invalid"), d.assignees);
 
     // viewerCan ต้องตรงกับผลจริงของทุกคำสั่ง × ทุกผู้เรียก
@@ -230,7 +230,7 @@ try {
     // การ์ดสะท้อน: ต้นฉบับอยู่บอร์ดลับ
     const src = await mkCard(X, { people: [uid.adm], labels: [X.label], title: `ต้นฉบับ ${rand}` }); const mir = await mirrorOf(src, M, { title: `ต้นฉบับ ${rand}` });
     const m = await app("ed", "GET", `/cards/${mir}/detail`);
-    chk("NK3B-2.6", "การ์ดสะท้อน: isMirror + คนและป้ายของต้นฉบับ · บอร์ด/คอลัมน์ = ใบที่เปิด", m.data?.isMirror === true && m.data.sourceArchived === false && same(m.data.assignees, [{ userId: uid.adm, name: `คน adm ${rand}` }]) && same(m.data.labels, ["ด่วน"]) && m.data.labelItems?.[0]?.id === X.label && m.data.board?.id === M.id && m.data.column?.id === M.todo && m.data.cardId === mir && m.data.viewerCan?.assign === true, m.data);
+    chk("NK3B-2.6", "การ์ดสะท้อน: isMirror + คนและป้ายของต้นฉบับ · บอร์ด/คอลัมน์ = ใบที่เปิด", m.data?.isMirror === true && m.data.sourceArchived === false && same(m.data.assignees, [{ userId: uid.adm, name: `คน adm ${rand}` }]) && same(m.data.labels, [{ id: X.label, name: "ด่วน", color: "RED" }]) && m.data.board?.id === M.id && m.data.column?.id === M.todo && m.data.cardId === mir && m.data.viewerCan?.assign === true, m.data);
     chk("NK3B-2.7", "ไม่เผยบอร์ดต้นฉบับที่มองไม่เห็น (ชื่อ · id บอร์ด · id การ์ดต้นฉบับ · ป้ายอื่นของบอร์ดนั้น)", ok(m) && ![HIDDEN, X.id, src, X.label2, X.todo].some((s) => m.text.includes(s)), m.text);
     await P.kanbanCard.update({ where: { id: src }, data: { status: "ARCHIVED", archivedAt: new Date() } });
     const ma = await app("ed", "GET", `/cards/${mir}/detail`); const mv = ma.data?.viewerCan; const real = [await app("ed", "PATCH", `/cards/${mir}`, { title: "x" }), await app("ed", "POST", `/cards/${mir}/comments`, { body: "x" }), await app("ed", "POST", `/cards/${mir}/move`, { toColumnId: M.doing })];
@@ -284,6 +284,25 @@ try {
     chk("NK3B-3.12", "ส่งซ้ำด้วยคีย์กันซ้ำเดิม = คำตอบเดิม ไม่ทำใหม่", ok(i1) && same(i1.data, i2.data) && (await people(c2)).length === 0, [i1.data, i2.data, await people(c2)]);
     const full = await mkCard(M); await P.kanbanCardAssignee.createMany({ data: Array.from({ length: 20 }, (_, i) => ({ cardId: full, userId: `${TAG}g${i}`, tenantId: T })) }); const over = await app("ed", "POST", A(full), { userId: uid.adm });
     chk("NK3B-3.13", "ครบ 20 คน (เพดานเดียวกับ cards.assignees.set) → ปฏิเสธพร้อมเหตุผล", over.status >= 400 && over.status < 500 && /20/.test(over.msg ?? ""), why(over), "MAJOR");
+    // .change = ทางหลัก (จอแอป + เครื่องมือ)
+    const ch = await mkCard(M, { people: [uid.adm, uid.vw], labels: [M.label] });
+    const c1 = await app("ed", "PATCH", A(ch), { add: [uid.busy, uid.vw], remove: [uid.adm, uid.edU] }); const c1b = await app("ed", "PATCH", A(ch), { add: [uid.busy, uid.vw], remove: [uid.adm] });
+    const cr = await mkCard(M, { people: [uid.adm] }); const both = await Promise.all([app("ed", "PATCH", A(cr), { add: [uid.vw] }), app("owner", "PATCH", A(cr), { add: [uid.busy], remove: [uid.adm] })]);
+    const cbad = [await app("ed", "PATCH", A(ch), { add: [uid.edU, uid.out], remove: [uid.busy] }), await app("ed", "PATCH", A(ch), {}), await app("ed", "PATCH", A(ch), { add: [], remove: [] }), await app("ed", "PATCH", A(ch), { add: [uid.vw], remove: [uid.vw] })];
+    const swap = await app("ed", "PATCH", A(full), { add: [uid.adm], remove: [`${TAG}g0`] });
+    chk("NK3B-3.16", "assignees.change: เพิ่ม+เอาออกในคำสั่งเดียว คืนชุดเต็ม คนหลักมาก่อน · ซ้ำ = changed false · พร้อมกันไม่ทับ · ผิดคนเดียว = ไม่เขียนทั้งคำสั่ง · ว่าง/ซ้อนสองฝั่ง 422 · ครบ 20 สลับคนได้",
+      same(c1.data, { ok: true, cardId: ch, assigneeUserIds: [uid.vw, uid.busy], changed: true }) && c1b.data?.changed === false && both.every(ok) && same((await people(cr)).sort(), [uid.vw, uid.busy].sort()) && cbad.every((x) => x.status === 422) && same((await people(ch)).sort(), [uid.vw, uid.busy].sort()) && ok(swap) && (await people(full)).length === 20, [c1.data, c1b.data, both.map(why), cbad.map(why), why(swap)]);
+    const cl = [await app("ed", "PATCH", L(ch), { add: [M.label2], remove: [M.label] }), await app("ed", "PATCH", L(ch), { add: [M.label2] }), await app("ed", "PATCH", L(ch), { add: [M.label, X.label], remove: [M.label2] })];
+    const cm = await mkCard(X, { people: [uid.adm], labels: [X.label] }); const cmi = await mirrorOf(cm, M); const cmr = [await app("ed", "PATCH", A(cmi), { add: [uid.busy] }), await app("ed", "PATCH", L(cmi), { remove: [X.label] })];
+    const cno: Any[] = []; const cXc = await mkCard(X);
+    for (const [p, b] of [[A, { add: [uid.busy] }], [L, { add: [M.label] }]] as [(c: string) => string, unknown][]) {
+      for (const n of ["vw", "mgr", "edR"]) { const r = await app(n, "PATCH", p(ch), b); if (r.status !== 403) cno.push([n, why(r)]); }
+      const [k, x0, x1, s2, z] = [await rest(kRead, "PATCH", p(ch), b), await app("ed", "PATCH", p(cXc), b), await app("ed", "PATCH", p(NONE), b), await rest(kSys2, "PATCH", p(ch), b), await rest(kFar, "PATCH", p(ch), b)];
+      if (k.status !== 403 || x0.status !== 404 || !same(why(x0), why(x1)) || s2.status !== 404 || z.status !== 404 || !ok(await rest(kEdit, "PATCH", p(await mkCard(M)), b))) cno.push([k, x0, x1, s2, z].map(why));
+    }
+    if ((await app("edU", "PATCH", L(ch), { add: [M.label] })).status !== 403 || (await prop("edU", "cards.labels.change", { id: ch }, { add: [M.label] })).status !== 403) cno.push("edU label");
+    chk("NK3B-3.17", "labels.change: ผลเดียวกัน · ป้ายบอร์ดอื่นปน = ไม่เขียนเลย · ใบสะท้อนแก้ที่ต้นฉบับ คนเดิมอยู่ครบ · สิทธิ์/บอร์ดลับ/ต่างระบบ/ต่างร้าน ถูกทั้งสองคำสั่ง",
+      same(cl.map((x) => x.data?.changed), [true, false, undefined]) && cl[2]!.status === 422 && same(await labelsOn(ch), [M.label2]) && cmr.every(ok) && same(await people(cm), [uid.adm, uid.busy]) && (await labelsOn(cm)).length === 0 && cno.length === 0, [cl.map((x) => [why(x), x.data]), cmr.map(why), cno]);
     const lg = await mkCard(M, { assigneeUserId: uid.adm }); const g1 = await app("ed", "POST", A(lg), { userId: uid.vw });
     chk("NK3B-3.15", "การ์ดเก่าที่มีผู้รับผิดชอบแค่ในช่องเดิม: เพิ่มคนที่สองแล้วคนแรกไม่หาย", same(g1.data?.assigneeUserIds, [uid.adm, uid.vw]) && same((await people(lg)).sort(), [uid.adm, uid.vw].sort()) && (await cardRow(lg)).assigneeUserId === uid.adm, [why(g1), g1.data]);
     const st = await mkCard(M, { people: [uid.adm] }); const s1 = await rest(kEdit, "PUT", A(st), { userIds: [uid.vw, uid.adm] }); const s2 = await rest(kEdit, "PUT", L(st), { labelIds: [M.label2, M.label] });
@@ -366,6 +385,25 @@ try {
     chk("NK3B-7.6", "ค่าอื่น 422 · ว่าง = ล้าง · null = ล้าง", bad.status === 422 && e1 === "" && (await stored()) === null, [why(bad), e1]);
   });
 
+  await section("7b", "ifContentVersion · inbox.quickAdd note", async () => {
+    const c = await mkCard(M, { title: "เดิม" }); const see = async () => (await app("ed", "GET", `/cards/${c}/detail`)).data?.contentVersion as string; const v1 = await see();
+    const get = (await app("ed", "GET", `/cards/${c}`)).data?.contentVersion;
+    await app("ed", "PATCH", `/cards/${c}/assignees`, { add: [uid.vw] }); await app("ed", "POST", `/cards/${c}/move`, { toColumnId: M.doing });
+    const r1 = await app("ed", "PATCH", `/cards/${c}`, { title: "ใหม่ 1", ifContentVersion: v1 });
+    chk("NK3B-7.7", "ไม่มีใครแก้เนื้อหา (แม้เปลี่ยนคน/ย้ายไปแล้ว) = บันทึกได้ · คำตอบมีรุ่นใหม่ใช้ต่อได้ · cards.get ให้รุ่นเดียวกัน", !!v1 && get === v1 && ok(r1) && r1.data.contentVersion !== v1 && r1.data.contentVersion === (await see()), [v1, get, why(r1), r1.data?.contentVersion]);
+    await app("adm", "PATCH", `/cards/${c}`, { description: "ของ adm" }); const r2 = await app("ed", "PATCH", `/cards/${c}`, { description: "ของ ed", ifContentVersion: r1.data?.contentVersion }); const row = await cardRow(c); const body = JSON.parse(r2.text);
+    // ค่าล่าสุดอยู่ใน `details` ของ error · ทาง REST/แอป ไฟล์กลาง idempotency.ts ยังทิ้งช่องนี้ จึงดูจากทางข้อเสนอซึ่งแปล error ตัวเดียวกัน
+    const pr = JSON.parse((await prop("ed", "cards.update", { id: c }, { description: "ของ ed", ifContentVersion: r1.data?.contentVersion })).text); const at = (p: string) => pr.details?.find((x: Any) => x.path === p)?.message;
+    chk("NK3B-7.8", "มีคนแก้ก่อน = 409 พร้อมค่าล่าสุด ไม่ทับ · ส่งรุ่นล่าสุดกลับ = ผ่าน", r2.status === 409 && r2.code === "state_conflict" && !!body.error?.hint && row.description === "<p>ของ adm</p>" && at("description") === "ของ adm" && at("title") === "ใหม่ 1" && ok(await app("ed", "PATCH", `/cards/${c}`, { description: "ของ ed", ifContentVersion: at("contentVersion") })), [why(r2), body.error?.details]);
+    const v3 = await see(); const race = await Promise.all(["ก", "ข", "ค"].map((t) => app("ed", "PATCH", `/cards/${c}`, { title: t, ifContentVersion: v3 }))); const plain = await app("ed", "PATCH", `/cards/${c}`, { title: "ไม่ส่งรุ่น" });
+    chk("NK3B-7.9", "สามคนบันทึกพร้อมกันด้วยรุ่นเดียวกัน = สำเร็จคนเดียว · ไม่ส่งช่องนี้ = เขียนได้เหมือนเดิม", race.filter(ok).length === 1 && race.filter((x) => x.status === 409).length === 2 && ok(plain), [race.map(why), why(plain)]);
+    const src = await mkCard(X); const mir = await mirrorOf(src, M); const mv = (await app("ed", "GET", `/cards/${mir}/detail`)).data?.contentVersion; const m1 = await app("ed", "PATCH", `/cards/${mir}`, { description: "ผ่านใบสะท้อน", ifContentVersion: mv }); const m2 = await app("ed", "PATCH", `/cards/${mir}`, { description: "ซ้ำ", ifContentVersion: mv });
+    chk("NK3B-7.10", "การ์ดสะท้อนใช้รุ่นของเนื้อหาต้นฉบับ", ok(m1) && m2.status === 409, [why(m1), why(m2)]);
+    await P.kanbanInboxItem.deleteMany({ where: { tenantId: T } });
+    const q = await app("ed", "POST", "/inbox", { title: "มีโน้ต", note: "บรรทัดหนึ่ง\n<b>สอง</b>" }); const mvd = await app("ed", "POST", `/inbox/${q.data?.id}/move`, { boardId: M.id, columnId: M.todo }); const back = (await app("ed", "GET", `/cards/${mvd.data?.cardId}/detail`)).data?.description;
+    chk("NK3B-7.11", "inbox.quickAdd รับ note · ลงบอร์ดแล้วเป็นรายละเอียดตามตัวอักษร · ไม่ส่ง = null เหมือนเดิม", q.data?.note === "บรรทัดหนึ่ง\n<b>สอง</b>" && back === "บรรทัดหนึ่ง\n<b>สอง</b>" && (await app("ed", "POST", "/inbox", { title: "ไม่มี" })).data?.note === null, [q.data, back]);
+  });
+
   // ═══ 8 ขั้นตอนของการ์ดสะท้อน ═══
   await section("8", "ขั้นตอนงานผ่านการ์ดสะท้อน", async () => {
     const src = await mkCard(X); const mir = await mirrorOf(src, M);
@@ -402,19 +440,19 @@ try {
   // ═══ 10 ครบชุด: ทะเบียน · ประตูแอป · เครื่องมือ ═══
   await section("10", "ทะเบียน · ประตูแอป · เครื่องมือ", async () => {
     const NEW: [string, string, string, string, Any][] = [
-      ["cards.assignees.add", "POST", "/cards/{id}/assignees", "kanban.card.update", cardOps.CARD_ADD_ASSIGNEE_TOOL], ["cards.assignees.remove", "DELETE", "/cards/{id}/assignees/{userId}", "kanban.card.update", cardOps.CARD_REMOVE_ASSIGNEE_TOOL],
-      ["cards.labels.add", "POST", "/cards/{id}/labels", "kanban.card.update", cardOps.CARD_ADD_LABEL_TOOL], ["cards.labels.remove", "DELETE", "/cards/{id}/labels/{labelId}", "kanban.card.update", cardOps.CARD_REMOVE_LABEL_TOOL],
+      ["cards.assignees.change", "PATCH", "/cards/{id}/assignees", "kanban.card.update", cardOps.CARD_CHANGE_ASSIGNEES_TOOL], ["cards.labels.change", "PATCH", "/cards/{id}/labels", "kanban.card.update", cardOps.CARD_CHANGE_LABELS_TOOL],
       ["cards.reopen", "POST", "/cards/{id}/reopen", "kanban.card.move", cardOps.CARD_REOPEN_TOOL], ["inbox.reopen", "POST", "/inbox/{id}/reopen", "kanban.board.read", inboxOps.INBOX_REOPEN_TOOL],
     ];
+    const SINGLE: [string, string, string, string][] = [["cards.assignees.add", "POST", "/cards/{id}/assignees", "kanban.card.update"], ["cards.assignees.remove", "DELETE", "/cards/{id}/assignees/{userId}", "kanban.card.update"], ["cards.labels.add", "POST", "/cards/{id}/labels", "kanban.card.update"], ["cards.labels.remove", "DELETE", "/cards/{id}/labels/{labelId}", "kanban.card.update"]];
     const by = new Map(KANBAN_OPS.map((o) => [o.id, o]));
-    chk("NK3B-10.1", "op ใหม่ 6 ตัวอยู่ในทะเบียน ชนิดเขียน เส้น/สิทธิ์ตามใบงาน ไม่ซ้ำเส้น", NEW.every(([id, m, p, a]) => { const o = by.get(id); return o?.method === m && o.path === p && o.action === a && o.kind === "write"; }) && new Set(KANBAN_OPS.map((o) => `${o.method} ${o.path}`)).size === KANBAN_OPS.length, NEW.map(([id]) => [id, !!by.get(id)]));
-    chk("NK3B-10.2", "ประตูแอปเปิดครบพร้อมหลักฐาน · ตารางไม่มีข้อผิดพลาด", NEW.every(([id]) => !!KANBAN_APP_ACCESS.open[id]) && appAccessProblems(KANBAN_OPS, KANBAN_APP_ACCESS).length === 0, appAccessProblems(KANBAN_OPS, KANBAN_APP_ACCESS));
+    chk("NK3B-10.1", "op ใหม่ 8 ตัวอยู่ในทะเบียน ชนิดเขียน เส้น/สิทธิ์ตามใบงาน ไม่ซ้ำเส้น", [...NEW, ...SINGLE].every(([id, m, p, a]) => { const o = by.get(id); return o?.method === m && o.path === p && o.action === a && o.kind === "write"; }) && new Set(KANBAN_OPS.map((o) => `${o.method} ${o.path}`)).size === KANBAN_OPS.length, NEW.map(([id]) => [id, !!by.get(id)]));
+    chk("NK3B-10.2", "ประตูแอปเปิดครบพร้อมหลักฐาน · ตารางไม่มีข้อผิดพลาด", [...NEW, ...SINGLE].every(([id]) => !!KANBAN_APP_ACCESS.open[id]) && appAccessProblems(KANBAN_OPS, KANBAN_APP_ACCESS).length === 0, appAccessProblems(KANBAN_OPS, KANBAN_APP_ACCESS));
     const listed = (n: string) => SKILLS.some((s) => s.tools.includes(n));
     chk("NK3B-10.3", "เครื่องมือ: นิยามเตรียมไว้ครบ · op ประกาศกับสกิลเปิด/ปิดพร้อมกัน", NEW.every(([id, , , , d]) => !!d?.name && !!d.hint && !!by.get(id)?.tool === listed(d.name)), NEW.map(([id, , , , d]) => [id, d?.name, !!by.get(id)?.tool]));
     const c = await mkCard(M, { people: [uid.adm], labels: [M.label], columnId: M.done, completedAt: new Date() }); const bad: Any[] = [];
-    for (const [id, args] of [["cards.assignees.add", { cardId: c, userId: uid.vw }], ["cards.assignees.remove", { cardId: c, userId: uid.adm }], ["cards.labels.add", { cardId: c, labelId: M.label2 }], ["cards.labels.remove", { cardId: c, labelId: M.label }], ["cards.reopen", { cardId: c }], ["inbox.reopen", { inboxId: NONE }]] as [string, Any][]) {
+    for (const [id, args] of [["cards.assignees.change", { cardId: c, add: [uid.vw], remove: [uid.adm] }], ["cards.labels.change", { cardId: c, add: [M.label2], remove: [M.label] }], ["cards.reopen", { cardId: c }], ["inbox.reopen", { inboxId: NONE }]] as [string, Any][]) {
       const o = by.get(id)!; const def = NEW.find((x) => x[0] === id)![4]; const before = o.tool; o.tool = def;
-      try { const t = await tool("ed", def.name, args); if (t.mode !== "proposal" && t.mode !== "propose") bad.push([id, t]); } finally { if (before) o.tool = before; else delete o.tool; }
+      try { const t = await tool("ed", def.name, args); if (t.mode !== "propose") bad.push([id, t]); } finally { if (before) o.tool = before; else delete o.tool; }
     }
     chk("NK3B-10.4", "ลองเปิดในหน่วยความจำ: เครื่องมือเขียนกลายเป็นข้อเสนอ ไม่เขียนเอง", bad.length === 0 && same(await people(c), [uid.adm]) && same(await labelsOn(c), [M.label]) && (await cardRow(c)).completedAt !== null, bad);
   });

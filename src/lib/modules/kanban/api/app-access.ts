@@ -171,7 +171,9 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "fields.reorder": { web: "lib/modules/kanban/actions.ts:1812 reorderFieldsAction" },
     "inbox.dismiss": { web: "lib/modules/kanban/actions.ts:2057 dismissInboxAction" },
     "reports.export.csv": { web: "lib/modules/kanban/actions.ts:1444 exportReportCsvAction" },
-    // ── K3b: op ใหม่ 6 ── ปุ่มเว็บที่ทำงานเดียวกัน (แผ่นคน/ป้ายส่งทั้งชุด · ย้ายออกจากคอลัมน์เสร็จ · ปัดรายการทิ้ง) — บทบาทบอร์ด/เจ้าของรายการตรวจใน op เอง
+    // ── K3b: op ใหม่ 8 ── ปุ่มเว็บที่ทำงานเดียวกัน (แผ่นคน/ป้ายส่งทั้งชุด · ย้ายออกจากคอลัมน์เสร็จ · ปัดรายการทิ้ง) — บทบาทบอร์ด/เจ้าของรายการตรวจใน op เอง
+    "cards.assignees.change": { web: "lib/modules/kanban/actions.ts:643 setCardAssigneesAction" },
+    "cards.labels.change": { web: "lib/modules/kanban/actions.ts:623 setCardLabelsAction", can: ["kanban.label.manage"] },
     "cards.assignees.add": { web: "lib/modules/kanban/actions.ts:643 setCardAssigneesAction" },
     "cards.assignees.remove": { web: "lib/modules/kanban/actions.ts:643 setCardAssigneesAction" },
     "cards.labels.add": { web: "lib/modules/kanban/actions.ts:623 setCardLabelsAction", can: ["kanban.label.manage"] },

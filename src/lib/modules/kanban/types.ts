@@ -128,6 +128,8 @@ export type BoardColumnDto = {
 
 export type CardDetailDto = {
   id: string;
+  /** รุ่นของเนื้อหา (ชื่อ รายละเอียด วัน เตือน) — ส่งกลับใน `cards.update` เป็น `ifContentVersion` (K3b) */
+  contentVersion: string;
   /** HTML ที่ผ่าน sanitizeDescription แล้ว (renderDescription ทำตอนบันทึกฝั่ง client ก่อนส่งมา) */
   description: string | null;
   dueAt: string | null;
@@ -926,6 +928,8 @@ export type CardFullCommentDto = {
 
 export type CardFullDetailDto = {
   cardId: string;
+  /** รุ่นของเนื้อหา (ชื่อ รายละเอียด วัน เตือน) — ส่งกลับใน `cards.update` เป็น `ifContentVersion` (K3b) */
+  contentVersion: string;
   cardNo: number | null;
   title: string;
   /** รายละเอียดเป็น **ข้อความล้วน** (แปลงจาก HTML แล้ว) — "" เมื่อยังไม่ได้เขียน */
@@ -938,9 +942,8 @@ export type CardFullDetailDto = {
   startAt: string | null;
   reminderMinutesBefore: number | null;
   completedAt: string | null;
-  labels: string[];
-  /** ป้ายชุดเดียวกับ `labels` พร้อม id/สี (K3b) · การ์ดสะท้อน = ป้ายของต้นฉบับ */
-  labelItems: BoardLabelDto[];
+  /** K3b: มี id/สี (เดิมเป็นชื่อล้วน) · การ์ดสะท้อน = ป้ายของต้นฉบับ */
+  labels: BoardLabelDto[];
   /** คอลัมน์ที่ใช้งานอยู่ของบอร์ดที่เปิดการ์ดนี้ เรียงซ้ายไปขวา (K3b) */
   columns: { id: string; name: string; isDoneColumn: boolean }[];
   /** K3b — ใบนี้เป็นการ์ดสะท้อน: เนื้อหา คน ป้าย มาจากต้นฉบับ · `sourceArchived` = ต้นฉบับอยู่ในคลัง แก้เนื้อหาไม่ได้ */

@@ -126,7 +126,7 @@ function extractJson(raw: string): unknown {
 function cardContext(detail: CardFullDetailDto): string {
   const lines: string[] = [`TITLE: ${detail.title}`];
   if (detail.description) lines.push(`DESCRIPTION:\n${cut(detail.description, 4000)}`);
-  if (detail.labels.length > 0) lines.push(`LABELS: ${detail.labels.join(", ")}`);
+  if (detail.labels.length > 0) lines.push(`LABELS: ${detail.labels.map((l) => l.name).join(", ")}`);
   if (detail.dueAt) lines.push(`DUE: ${detail.dueAt}`);
   for (const cl of detail.checklists) {
     const items = cl.items.map((i) => `${i.done ? "[x]" : "[ ]"} ${i.text}`).join("\n");

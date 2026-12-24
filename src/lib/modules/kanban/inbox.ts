@@ -26,6 +26,7 @@ import { KANBAN_LIMITS } from "./limits";
 import { assertColumnRole } from "./members";
 import { keyBetween } from "./ordering";
 import { publishBoardSignal, boardSignal } from "./realtime";
+import { renderDescription } from "./sanitize";
 import type { KanbanActor, InboxItemDto, KanbanCtx, KanbanInboxSource } from "./types";
 
 export type { InboxItemDto, KanbanInboxSource } from "./types";
@@ -119,7 +120,7 @@ async function assertInboxRoom(ctx: KanbanCtx, ownerUserId: string, what: string
 }
 
 /** จดงานเร็วจากช่อง Enter บนหน้า "งานของฉัน" — เจ้าของ = คนกด · source = MANUAL เสมอ */
-export async function quickAdd(ctx: KanbanCtx, input: { title: string }): Promise<InboxItemDto> {
+export async function quickAdd(ctx: KanbanCtx, input: { title: string; note?: string | null }): Promise<InboxItemDto> {
   const actorUserId = requireActor(ctx);
   const title = input.title.trim();
   if (!title) throw new Error("พิมพ์ชื่องานก่อนกด Enter");
@@ -127,7 +128,7 @@ export async function quickAdd(ctx: KanbanCtx, input: { title: string }): Promis
   await assertInboxRoom(ctx, actorUserId, "จดใหม่");
 
   const row = await prisma.kanbanInboxItem.create({
-    data: { tenantId: ctx.tenantId, systemId: ctx.systemId, ownerUserId: actorUserId, title, source: "MANUAL" },
+    data: { tenantId: ctx.tenantId, systemId: ctx.systemId, ownerUserId: actorUserId, title, note: input.note?.trim() || null, source: "MANUAL" },
   });
   return toDto(row);
 }
@@ -260,7 +261,8 @@ export async function moveToBoard(ctx: KanbanCtx, input: MoveInboxToBoardInput):
         boardId,
         columnId: input.columnId,
         title: item.title,
-        description: item.note ?? null,
+        // K3b: โน้ตที่คนจดเอง (มีได้ตั้งแต่ K3b) เป็นข้อความล้วน ⇒ แปลงเหมือนพิมพ์ในหลังการ์ด · รายการจากภายนอกเก็บดิบเหมือนเดิม
+        description: item.note && item.source === "MANUAL" ? renderDescription(item.note) : (item.note ?? null),
         assigneeUserId: actorUserId,
         dueAt: input.dueAt ?? null,
         sortOrder: count,
