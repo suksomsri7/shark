@@ -158,6 +158,15 @@ try {
     const dead = await call(G.tk, "leka_undo", { ids: [S(y).actionId] });
     chk("6.7", "ร้านปิดระบบนี้จาก AI ทั้งหมด หรือการเชื่อมถูกตัด: AI ย้อนไม่ได้", S(v).items?.[0]?.ok === false && !!dead.error, [v, dead]);
     const logs = await P.mcpCallLog.findMany({ where: { tenantId: T, tool: { in: ["leka_actions", "leka_undo"] } } });
+    const reader = await connect(WORK, { scope: "leka:read", immediateAt: null });
+    await P.aiProposal.update({ where: { id: S(y).actionId }, data: { autoGrantId: reader.id } });
+    const namesOf = async (query = "") => ((await rpc(reader.tk, "tools/list", {}, query)).result.tools as Any[]).map((t) => t.name);
+    const ro = [await namesOf(), await call(reader.tk, "leka_undo", { ids: [S(y).actionId] }), await call(reader.tk, "leka_actions", {})];
+    const full = await connect(WORK);
+    await P.aiProposal.update({ where: { id: S(y).actionId }, data: { autoGrantId: full.id } });
+    const mode = await rpc(full.tk, "tools/call", { name: "leka_undo", arguments: { ids: [S(y).actionId] } }, "?mode=read");
+    const modeNames = ((await rpc(full.tk, "tools/list", {}, "?mode=read")).result.tools as Any[]).map((t) => t.name);
+    chk("6.9", "การเชื่อม/ปลายทางแบบอ่านอย่างเดียว: ดูรายการได้ แต่ย้อนไม่ได้และไม่เห็นเครื่องมือย้อน", ro[0].includes("leka_actions") && !ro[0].includes("leka_undo") && S(ro[1]).items === undefined && Array.isArray(S(ro[2]).items) && modeNames.includes("leka_actions") && !modeNames.includes("leka_undo") && S(mode).items === undefined && !(await P.aiActionLog.findFirst({ where: { proposalId: S(y).actionId } }))?.undoneAt, [ro, mode, modeNames.length]);
     chk("6.8", "ทุกการเรียกลงบันทึก", logs.length >= 6 && logs.some((x: Any) => x.write) && logs.some((x: Any) => !x.write), logs.length);
     await setLevel("AUTO");
   });

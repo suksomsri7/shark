@@ -64,7 +64,7 @@ export async function openShop(tag: string) {
     const g = await P.mcpOAuthGrant.create({ data: { tenantId: T, userId: w.userId, clientId: `lkc_${TAG}`, clientName: "แอปทดสอบ", redirectHost: "127.0.0.1", scope: oc.SCOPE_FULL, resource, skills: ["tasks"], immediateAt: new Date(), ...over } });
     return { id: g.id as string, tk: (await issueTokens(P, { grantId: g.id, tenantId: g.tenantId, clientId: g.clientId, scope: g.scope, resource })).access_token as string };
   };
-  const rpc = async (bearer: string, method: string, params: Any = {}) => JSON.parse(await (await mcp.POST(new Request(resource, { method: "POST", headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }))).text()) as Any;
+  const rpc = async (bearer: string, method: string, params: Any = {}, query = "") => JSON.parse(await (await mcp.POST(new Request(resource + query, { method: "POST", headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }))).text()) as Any;
   const call = (bearer: string, name: string, args: Any) => rpc(bearer, "tools/call", { name, arguments: args });
   const S = (r: Any): Any => r?.result?.structuredContent ?? {};
   const isDone = (r: Any) => S(r).done === true;
