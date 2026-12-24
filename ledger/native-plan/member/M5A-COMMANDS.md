@@ -2,6 +2,13 @@
 
 ใบ M5a ฝั่งคำสั่ง · 24 ธ.ค. 2026 · ใช้คู่กับ `CONTRACT.md` ข้อ 8.1 · ข้อสอบ `scripts/qc-member-m5a.mts` · ตารางจริง `src/lib/modules/member/api/app-access.ts`
 
+> **รอบ 2 (24 ธ.ค.) — สิ่งที่จอต้องเปลี่ยน**
+> 1. ให้แต้ม: เลิกใช้ `points/credit` (ปิดแล้ว = 404) → ใช้ `POST /members/{id}/points/earn-purchase` ส่ง **ยอดเงิน** ไม่ส่งแต้ม (ข้อ 4)
+> 2. ตัวเลือกสาขา: `GET /units/mine` (ข้อ 1.1) · สมัครสมาชิกของคนหลายสาขาต้องส่ง `homeUnitId`
+> 3. ยินยอมข่าวสาร: ส่ง `marketingConsent: true` อย่างเดียว ไม่ส่ง `consents` (ข้อ 3)
+> 4. ส่งมอบ/ยกเลิกซ้ำ: มี `already: true` · ส่งมอบใบที่ถูกยกเลิก = 409 `redemption_cancelled` (ข้อ 6)
+> 5. ประทับตรา: คำตอบมี `undoUntil` — ใช้ตัดสินว่าจะแสดงแถบ "ย้อนกลับ" ไหมและถึงเมื่อไร (ข้อ 5)
+
 ## 1. กติการ่วมทุกคำสั่ง
 
 - เส้น = `/api/mobile/v1/member` + path ในตาราง
@@ -21,7 +28,23 @@
 | 422 | `validation` (มี `details[].path`) · `unprocessable` | แก้ข้อมูล / โชว์ข้อความ |
 | 429 | `rate_limited` (บางกรณีมี `Retry-After` · ข้อความบอกเวลาเสมอ) | รอ |
 
-**สาขา (`unitId`)**: พนักงานที่ดูแลสาขาเดียว ไม่ต้องส่ง ระบบใส่ให้เอง · คนอื่นให้เลือกสาขาแล้วส่ง · สาขาที่ไม่ได้ดูแล/ไม่ใช่ของร้าน = 404
+### 1.1 สาขา
+
+**`unitId` / `homeUnitId`**: พนักงานที่ดูแลสาขาเดียว ไม่ต้องส่ง ระบบใส่ให้เอง · คนอื่นให้เลือกสาขาแล้วส่ง · สาขาที่ไม่ได้ดูแล/ไม่ใช่ของร้าน = 404
+
+| ไม่ส่งสาขา | สมัครสมาชิก · ให้แต้ม · ส่งมอบ | ประทับตรา |
+|---|---|---|
+| ดูแลสาขาเดียว | ระบบใส่ให้ | ระบบใส่ให้ |
+| ดูแลหลายสาขา (จำกัดสาขา) | 422 `validation` `details[0].path` = `homeUnitId` / `unitId` | ได้ แต่ไม่ลงสาขา · ใบเฉพาะสาขา = 409 |
+| เห็นทั้งร้าน (เจ้าของ) | ได้ — สมัคร/ให้แต้มไม่ลงสาขา · ส่งมอบลงเป็นสาขาแรก | เช่นเดียวกัน |
+
+GET `/units/mine` — สาขาของระบบสมาชิกนี้ที่คนนี้ทำรายการได้ · สิทธิ์: คีย์ `member.*` ตัวใดก็ได้
+`{ items: [{ id, name }], total, scoped }` · `scoped: true` = คนนี้ถูกจำกัดสาขา (ต้องเลือกเมื่อ `total` > 1) · `scoped: false` = เห็นทั้งร้าน ได้ทุกสาขาของระบบ
+จอ: `total` = 1 → ไม่ต้องแสดงตัวเลือก ส่งสาขานั้นไปเลย · มากกว่า 1 → แสดงตัวเลือก
+
+### 1.2 การเห็นสมาชิกข้ามสาขา
+GET `/settings/visibility` → `{ allBranches }` (ปกติ `false`) · `true` = พนักงานทุกสาขาเห็นสมาชิกทุกคนของระบบสมาชิกนี้ (ค้น · โปรไฟล์ · กระเป๋า · ประทับ · ให้แต้ม · รายการแลก) · รายการยังลงสาขาของพนักงาน · ข้อมูลอ่อนไหวยังตามนโยบายเดิม
+ตัวตั้งค่า (`PUT /settings/visibility`) ยังไม่เปิดในแอป รอจอตั้งค่า
 
 **ไม่มีคำสั่งบอกสิทธิ์ของคนที่ล็อกอิน**: ปุ่มที่ไม่รู้สิทธิ์ให้แสดงแล้วรับ 403 ในจอ (ห้ามใช้ค่าบทบาทจาก `ping`)
 
@@ -59,9 +82,14 @@
 
 ### POST `/members` — เขียน · ชั้น 3 · สิทธิ์ `member.customer.create`
 บังคับ: `source` (หน้าร้านใช้ `WALK_IN`) + อย่างน้อย `phone` หรือ `email`
-ไม่บังคับ: `firstName lastName name nickname birthDate(YYYY-MM-DD) gender homeUnitId tags[] referralCode consents[{channel,granted}] fields{key:value}`
-คำตอบ `{ created, customerId, memberCode, duplicate? }` · **เบอร์/อีเมลซ้ำ = 200 `created:false` + `duplicate` (การ์ดย่อของคนเดิม)** → จอแสดง "เป็นสมาชิกอยู่แล้ว" แล้วพาไปคนนั้น (พาไปแล้ว 404 = อยู่สาขาอื่น)
-`homeUnitId` เป็นสาขาที่ไม่ได้ดูแล = 403
+ไม่บังคับ: `firstName lastName name nickname birthDate(YYYY-MM-DD) gender homeUnitId marketingConsent tags[] referralCode fields{key:value}`
+
+- `marketingConsent: true` = ลูกค้ายินยอมรับข่าวสาร **ทุกช่องทางที่ร้านใช้** (เซิร์ฟเวอร์ดูเองว่าร้านต่อช่องไหนไว้) · `false` หรือไม่ส่ง = ไม่บันทึกความยินยอม · ไม่ต้องส่ง `consents` และห้ามส่งที่มา (`source`) ของความยินยอมเอง
+- `homeUnitId`: ดูข้อ 1.1 · คนดูแลหลายสาขาไม่ส่ง = 422 `details[0].path = "homeUnitId"` · สาขาที่ไม่ได้ดูแล = 404
+
+คำตอบ `{ created, customerId, memberCode, duplicate? }`
+- เบอร์/อีเมลซ้ำกับคนที่มองเห็น = 200 `created:false` + `duplicate` (การ์ดย่อของคนเดิม) → จอแสดง "เป็นสมาชิกอยู่แล้ว" แล้วพาไปคนนั้น
+- เบอร์/อีเมลซ้ำกับคนที่ **มองไม่เห็น** (สาขาอื่น) = 409 `duplicate` · `hint: "member_of_other_branch"` · ข้อความ "เบอร์หรืออีเมลนี้เป็นสมาชิกของสาขาอื่นแล้ว" · ไม่มีชื่อ/แต้ม/id
 
 ## 4. ให้แต้ม
 
@@ -69,11 +97,21 @@
 `{ customerId, cart: { netSatang, lines: [], unitId? } }` → `{ points, base{satang,points}, breakdown[{kind,ruleId,points,note}], cappedBy? }`
 ใช้เติมช่องจำนวนแต้มจากยอดเงิน **แอปไม่คิดสูตรเอง**
 
-### POST `/members/{id}/points/credit` — เขียน · ชั้น 3 · สิทธิ์ `member.point.adjust`
-`{ points: 1–1000000, reason: 1–300 ตัว (บังคับ), expiresAt? }` — บวกอย่างเดียว
-- `{ applied: true, ledgerId, balance }` = ให้แล้ว
-- `{ pending: true, approvalRequestId }` = **ยังไม่ได้ให้แต้ม** เกินเพดานของผู้จัดการ รออนุมัติ → จอต้องขึ้น "ส่งขออนุมัติแล้ว" ไม่ใช่ "ให้แต้มแล้ว"
-- 422 `unprocessable` = พนักงานเกินเพดาน / ร้านยังไม่มีระบบแต้ม
+### POST `/members/{id}/points/earn-purchase` — ให้แต้มจากยอดซื้อ · เขียน · ชั้น 3 · สิทธิ์ `member.point.adjust`
+`{ amountSatang: 1–100000000 (จำนวนเต็ม · ไม่เกิน 1 ล้านบาท), unitId?, note?: ≤ 200 ตัว }` — **ไม่รับจำนวนแต้ม** เซิร์ฟเวอร์คิดด้วยกฎเดียวกับ `quote-earn` และหน้าขาย ลงเป็นรายการ "ได้แต้ม" (เพดานต่อวัน · ตัวคูณระดับ/ช่วงเวลา · วันหมดอายุ ทำงานเหมือนแต้มจากการขาย)
+คำตอบ `{ points, balanceAfter, capped, expiresAt, ledgerId }` · `capped: true` = ได้น้อยกว่าที่คิดจากยอดเพราะชนเพดานต่อวัน
+
+| ตอบ | `error.hint` | ความหมาย |
+|---|---|---|
+| 409 `state_conflict` | `below_minimum` | ยอดน้อยเกินไป ยังไม่ถึง 1 แต้ม |
+| 409 `state_conflict` | `daily_cap` | วันนี้ได้ครบเพดานแล้ว |
+| 409 `state_conflict` | `points_off` | ร้านปิดการให้แต้ม |
+| 422 `validation` | – | ยอดติดลบ/ศูนย์/มีทศนิยม/เกิน 1 ล้านบาท · คนหลายสาขาไม่ส่ง `unitId` |
+| 422 `unprocessable` | – | สาขานี้/ร้านยังไม่มีระบบแต้ม |
+
+- แต้มที่แสดงก่อนกดมาจาก `quote-earn` (ส่ง `unitId` เดียวกัน) · **แสดงผลจริงจากคำตอบ** เพราะระหว่างนั้นอาจมีแต้มจากช่องทางอื่นทำให้ชนเพดาน
+- **ข้อจำกัด**: ไม่ผูกกับบิล ⇒ ถ้าหน้าขายให้แต้มของการซื้อนั้นไปแล้ว ระบบกันซ้ำไม่ได้ — จอควรเตือนว่าใช้กับการซื้อที่ไม่ได้ผ่านหน้าขาย
+- `points.credit` (ให้แต้มชดเชยตามจำนวน) **ปิดในแอปแล้ว** = 404
 
 ## 5. ประทับตรา
 
@@ -86,7 +124,7 @@
 
 ### POST `/members/{id}/stamps` — ประทับ 1 ดวง · เขียน · ชั้น 3 · สิทธิ์ `member.loyalty.stamp`
 `{ cardId, byPin?, unitId? }` — **ไม่รับ `count`** (ครั้งละ 1 ดวงเท่าจอเดิม · ส่งมา = 422)
-คำตอบ `{ stamps, cycle, completed, rewardKind?, rewardVoucherId, eventId, progressId }` · `completed:true` = ครบใบ จ่ายรางวัลแล้ว · เก็บ `eventId` ไว้ทำ "ย้อนกลับ"
+คำตอบ `{ stamps, cycle, completed, rewardKind?, rewardVoucherId, eventId, progressId, undoUntil }` · `completed:true` = ครบใบ จ่ายรางวัลแล้ว · `undoUntil` (เวลา ISO หรือ `null`) = คนนี้ย้อนกลับตรานี้เองได้ถึงเมื่อไร (2 นาทีหลังประทับ · `null` เมื่อครบใบแล้ว) → แสดงแถบ "ย้อนกลับ" เฉพาะเมื่อไม่ `null` และยังไม่เลยเวลา โดยใช้ `eventId"
 
 | ตอบ | `error.hint` | จอทำอะไร |
 |---|---|---|
@@ -97,9 +135,16 @@
 
 กรอก PIN ใหม่ใช้ `Idempotency-Key` เดิมได้ (ยังไม่ได้เขียนอะไร)
 
-### POST `/stamps/events/{eventId}/void` — ย้อนกลับ · เขียน · ชั้น 3 · สิทธิ์ `member.loyalty.manage`
-ไม่มี body → `{ voided: 1 }` · 409 = ยกเลิกไปแล้ว หรือใบครบและจ่ายรางวัลแล้ว
-**พนักงานที่มีแค่สิทธิ์ประทับ ย้อนเองไม่ได้ (403)** ⇒ ซ่อนแถบ "ย้อนกลับ" เมื่อ `completed` และแสดงข้อความในจอเมื่อได้ 403
+### POST `/stamps/events/{eventId}/void` — ย้อนกลับ · เขียน · ชั้น 3
+สิทธิ์: `member.loyalty.manage` ยกเลิกของใครเมื่อไรก็ได้ · หรือ `member.loyalty.stamp` เฉพาะตราที่ **ตัวเองประทับ** ภายใน **2 นาที**
+ไม่มี body → `{ voided: 1 }`
+
+| ตอบ | จอทำอะไร |
+|---|---|
+| 403 `scope_missing` | ของคนอื่น หรือเลย 2 นาที — โชว์ข้อความ (ให้ผู้จัดการยกเลิก) |
+| 409 `state_conflict` | ยกเลิกไปแล้ว หรือใบครบและจ่ายรางวัลแล้ว |
+
+โควตาต่อวันไม่คืนเมื่อย้อนกลับ (กติกาเดิมของระบบ): ใบวันละ 1 ดวง ย้อนแล้วประทับใหม่ในวันเดียวกันไม่ได้
 
 ## 6. รับของรางวัล (สิทธิ์ `member.loyalty.fulfil`)
 
@@ -112,11 +157,11 @@
 พบ: `{ redemption{id,status,expiresAt,createdAt,pointsCost,stampsCost}, reward{id,name,kind}, member{customerId,name,memberCode,tierName?}, fulfilledBy?{name} }`
 
 ### POST `/rewards/redemptions/{id}/fulfil` — ส่งมอบ · เขียน · ชั้น 3
-`{ unitId? }` → `{ ok: true }` · กดซ้ำไม่เกิดผลซ้ำ · คนที่ดูแลหลายสาขาแบบจำกัดสาขา ต้องส่ง `unitId` (ไม่ส่ง = 422 `details[0].path = "unitId"`) · เจ้าของร้านหลายสาขาควรส่งเสมอ (ไม่ส่ง = บันทึกเป็นสาขาแรก)
-422 = ยกเลิกไปแล้ว · หมดอายุรับ · รับได้เฉพาะบางสาขา
+`{ unitId? }` → `{ ok: true, already?, fulfilledBy?: { name }, fulfilledAt? }` · **`already: true` = มีคนส่งมอบไปก่อนแล้ว** (ใคร เมื่อไร) → จอต้องบอกว่า "ส่งมอบไปแล้ว" ไม่ใช่ "ส่งมอบสำเร็จ" · คนที่ดูแลหลายสาขาแบบจำกัดสาขา ต้องส่ง `unitId` (ไม่ส่ง = 422 `details[0].path = "unitId"`) · เจ้าของร้านหลายสาขาควรส่งเสมอ (ไม่ส่ง = บันทึกเป็นสาขาแรก)
+409 `state_conflict` `hint: "redemption_cancelled"` = รายการนี้ถูกยกเลิกแล้ว (รวมกรณีชนกับคนที่กดยกเลิกพร้อมกัน) **ห้ามให้ของ** · 422 = หมดอายุรับ · รับได้เฉพาะบางสาขา
 
 ### POST `/rewards/redemptions/{id}/cancel` — ยกเลิก คืนแต้ม/ตรา · เขียน · **ชั้น 4 ย้อนไม่ได้ จอต้องถามยืนยัน**
-`{ reason: 1–300 ตัว }` → `{ ok, refundedPoints, refundedStamps }` · ส่งมอบแล้ว = 422 · ยกเลิกซ้ำ = คืน 0
+`{ reason: 1–300 ตัว }` → `{ ok, refundedPoints, refundedStamps, already?, cancelledAt? }` · ส่งมอบแล้ว = 422 (รวมกรณีชนกับคนที่กดส่งมอบพร้อมกัน) · ยกเลิกซ้ำ = `already: true` + จำนวนที่คืนไปตอนยกเลิกครั้งแรก (ไม่คืนซ้ำ · ระบบไม่ได้เก็บว่าใครยกเลิก)
 
 ## 7. ยังไม่เปิดในชุดนี้ (404)
-`vouchers.*` · `wallet.apply` · `points.adjust` (หักแต้ม) · `rewards.redeem` (แลกให้ลูกค้า) · `rewards.list` · `points.expiring` · `reviews.list`
+`vouchers.*` · `wallet.apply` · `points.credit` (ชดเชยแต้มตามจำนวน) · `points.adjust` (หักแต้ม) · `rewards.redeem` (แลกให้ลูกค้า) · `rewards.list` · `points.expiring` · `reviews.list`
