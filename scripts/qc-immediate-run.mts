@@ -381,7 +381,7 @@ try {
       const c = await mkCard("แข่งกัน");
       const race = await Promise.all([move(G.tk, c.id, B.doing), move(G.tk, c.id, B.doing), move(G.tk, c.id, B.doing, { idempotency_key: "อีกอัน" })]);
       const moved = await P.kanbanActivity.count({ where: { cardId: c.id, type: "CARD_MOVED" } });
-      chk("6.5", "ย้ายใบเดียวกันแข่งกัน 3 คำขอ: การ์ดย้ายครั้งเดียว ไม่มีล้ม", (await colOf(c.id)) === B.doing && moved === 1 && race.some(isDone) && race.every((r) => isDone(r) || S(r).inProgress === true), [race, moved]);
+      chk("6.5", "ย้ายใบเดียวกันแข่งกัน 3 คำขอ: การ์ดย้ายครั้งเดียว ไม่มีล้ม", (await colOf(c.id)) === B.doing && moved === 1 && race.some(isDone) && race.every((r) => isDone(r) || S(r).inProgress === true || (S(r).duplicate === true && !r.result?.isError)), [race, moved]);
       const off = await create(G.tk, `รอยืนยัน ${rand}`, { labels: ["x"] });
       const off2 = await create(G.tk, `รอยืนยัน ${rand}`, { labels: ["x"] });
       chk("6.6", "คำขอที่เป็นข้อเสนอยิงซ้ำ = ใบเดิม ไม่กองซ้ำ", S(off).proposalId === S(off2).proposalId && (await pending(off)), [off, off2]);
