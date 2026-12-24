@@ -339,6 +339,28 @@ function k3Api(m, r, raw, spec, h, base) {
   if (m === "POST" && r === "/inbox") { const got = base(); got[1].data.note = body.note ?? null; return got; }
   return null;
 }
+/** two = ร้านมีบอร์ดงานสองใบ (kb1 · kb2) · only = X-Shark-System เดียวที่จอยิงได้ · web = ต้องพาไปหน้า WebView ด้วยพาธนี้ */
+const menuOf = (screen) => [{ tap: `kanban.${screen}.menu` }, { wait: "sys-open-web" }, { sleep: 500 }];
+const onBoards = [{ wait: "kanban.boards.open.b1" }, { sleep: 700 }];
+const onBoard = [{ wait: "kanban.board.card.r1" }, { sleep: 800 }];
+const NATIVE = [
+  { name: "sys-boards-th-light", route: "/kanban?sys=kb2&tab=boards", two: true, only: "kb2", steps: onBoards },
+  { name: "sys-none-th-light", route: "/kanban?tab=boards", two: true, expect: "งานคลังสินค้า", steps: onBoards },
+  { name: "sys-other-shop-th-light", route: "/kanban?sys=zzz&tab=boards", two: true, expect: "งานคลังสินค้า", steps: onBoards },
+  { name: "sys-menu-th-light", route: "/kanban?sys=kb2&tab=boards", two: true, only: "kb2", expect: "เปิดแบบเว็บ", steps: [...onBoards, ...menuOf("home")] },
+  { name: "sys-menu-th-dark", route: "/kanban?sys=kb2&tab=boards", two: true, dark: true, steps: [...onBoards, ...menuOf("home")] },
+  { name: "sys-menu-en-light", route: "/kanban?sys=kb2&tab=boards", two: true, lang: "en", expect: "Open web version", steps: [...onBoards, ...menuOf("home")] },
+  { name: "sys-home-th-light", route: "/kanban?sys=kb1", only: "kb1", steps: [{ wait: "kanban.home.task.r1" }, { sleep: 700 }] },
+  { name: "sys-board-th-light", route: B1, only: "kb1", steps: onBoard },
+  { name: "sys-board-menu-th-light", route: B1, expect: "เปิดแบบเว็บ", steps: [...onBoard, ...menuOf("board")] },
+  { name: "sys-web-th-light", route: "/kanban?sys=kb2&tab=boards", two: true, web: "/app/sys/kb2", steps: [...onBoards, ...menuOf("home"), { shot: true }, { tap: "sys-open-web" }, { sleep: 1500 }] },
+  { name: "sys-board-web-th-light", route: B1, web: "/app/sys/kb1", steps: [...onBoard, ...menuOf("board"), { shot: true }, { tap: "sys-open-web" }, { sleep: 1500 }] },
+  { name: "sys-error-web-th-light", route: "/kanban?sys=kb2", home: "off", web: "/app/sys/kb2", steps: [{ wait: "kanban.home.load-error" }, ...menuOf("home"), { shot: true }, { tap: "sys-open-web" }, { sleep: 1500 }] },
+  { name: "tab-sys-boards-th-light", route: "/kanban?sys=kb2&tab=boards", two: true, only: "kb2", tab: true, steps: onBoards },
+  { name: "tab-sys-menu-th-light", route: "/kanban?sys=kb2&tab=boards", two: true, tab: true, steps: [...onBoards, ...menuOf("home")] },
+  { name: "tab-sys-board-th-light", route: TB, only: "kb1", tab: true, steps: onBoard },
+  { name: "tab-sys-board-menu-th-light", route: TB, tab: true, steps: [...onBoard, ...menuOf("board")] },
+];
 const SHOTS = [
   { name: "boards-th-light", route: "/kanban?tab=boards", steps: [{ wait: "kanban.boards.open.b1" }, { sleep: 700 }] },
   { name: "board-th-light", route: B1, steps: [{ wait: "kanban.board.card.r1" }] },
@@ -376,6 +398,8 @@ const SHOTS = [
   { name: "tab-col3-th-light", route: "/kanban/b/b2?sys=kb1&col=3", tab: true, steps: [{ wait: "kanban.board.card.i1" }, { sleep: 600 }] },
   // จอแคบลงข้ามเกณฑ์แท็บเล็ตระหว่างยกการ์ด: ปุ่มเพิ่มต้องกลับมา และเพิ่มการ์ดได้จริง
   { name: "resize-drag-th-light", route: "/kanban/b/b2?sys=kb1", tab: true, posts: 1, expect: "เพิ่มการ์ดไว้ท้าย", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { drag: ["kanban.board.card.r1", 60, 40], resize: { w: 600, h: 820 } }, { sleep: 800 }, { tap: "kanban.board.add" }, { type: ["kanban.add.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.add.submit" }, { gone: "kanban.add.sheet" }, { sleep: 400 }] },
+  // ───── รวมกับสวิตช์ native ของฐาน (?sys · เมนู ⋯ เปิดแบบเว็บ) — ร้านที่มีบอร์ดงานสองใบ ─────
+  ...NATIVE,
   // ───── K5a จอการ์ด (ภาพลง ../k5a) ─────
   ...K5.map((x) => ({ k5: true, ...x })),
   // ───── K5b หน้าแรก (ภาพลง ../k5b) ─────
@@ -489,7 +513,7 @@ try {
     await page.emulateTimezone("Asia/Bangkok");
     await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }]);
     await page.setRequestInterception(true);
-    const unmocked = [], posts = [], writes = [], reqs = [], consoleErr = [];
+    const other = [], unmocked = [], posts = [], writes = [], reqs = [], consoleErr = [];
     // ข้อมูลบอร์ดต่อเพจ (ย้ายแล้วจำไว้)
     const k3h = {};
     const live = {}, rich = spec.rich ? { r1: { ...RICH(), ...spec.rich } } : {}, hm = {};
@@ -502,10 +526,12 @@ try {
       if (m === "OPTIONS") return req.respond({ status: 204, headers: cors, body: "" });
       reqs.push(`${m} ${p}`);
       if (p === "/api/mobile/me") return j(200, spec.role ? { ...ME, memberships: [{ ...ME.memberships[0], role: spec.role }] } : ME);
-      if (p === "/api/mobile/secretary/systems") return spec.home === "off" ? void req.abort("internetdisconnected") : j(200, spec.home === "nosys" ? { items: [] } : SYSTEMS);
+      if (p === "/api/mobile/secretary/systems") return spec.home === "off" ? void req.abort("internetdisconnected") : j(200, spec.home === "nosys" ? { items: [] } : spec.two ? { items: [...SYSTEMS.items, { ...SYSTEMS.items[0], key: "s-kb2", href: "/app/sys/kb2", label: "บอร์ดคลังสินค้า" }] } : SYSTEMS);
       const K = "/api/mobile/v1/kanban";
       if (!p.startsWith(K)) { unmocked.push(`${m} ${p}`); return j(404, { error: "not_found" }); }
       const r = p.slice(K.length);
+      if (spec.only && req.headers()["x-shark-system"] !== spec.only) other.push(`${m} ${r} → ${req.headers()["x-shark-system"]}`);
+      if (spec.two && m === "GET" && r === "/boards" && req.headers()["x-shark-system"] === "kb1") return j(200, { data: [{ id: "k1b", name: "งานคลังสินค้า", unitId: null, cardCount: 4, starred: false }] });
       let x;
       if (spec.k5b && m !== "GET") writes.push({ what: `${m} ${r}`, key: req.headers()["idempotency-key"], tenant: req.headers()["x-tenant-id"], body: req.postData() });
       const old = () => homeApi(m, r, req.postData(), { ...spec, k5b: true }, hm, () => cardApi(m, r, req.postData(), { live, boardOf, rich })) ?? cardApi(m, r, req.postData(), { live, boardOf, rich });
@@ -667,6 +693,8 @@ try {
     if (!spec.k5 && new Set(posts.map((q) => q.key)).size > 1) errors.push("ส่งซ้ำด้วยคีย์ต่างกัน");
     if (spec.value) { const v = await page.$eval(`[data-testid="${spec.value[0]}"]`, (el) => el.value).catch(() => null); if (v !== spec.value[1]) errors.push(`ช่อง ${spec.value[0]} มี "${v}" ควรเป็น "${spec.value[1]}"`); }
     if (spec.noGet) for (const q of new Set(reqs.filter((q) => q.startsWith("GET ") && spec.noGet.test(q.slice(4).replace("/api/mobile/v1/kanban", ""))))) errors.push(`ไม่ควรเรียก ${q}`);
+    if (other.length) errors.push(`ยิงระบบอื่น ${other.join(", ")}`);
+    if (spec.web) { const u = new URL(page.url()); if (u.pathname !== "/" || u.searchParams.get("open") !== spec.web) errors.push(`เปิดแบบเว็บพาไป ${u.pathname}${u.search}`); }
     for (const x of spec.absent ?? []) if (await page.$(`[data-testid="${x}"]`)) errors.push(`ต้องไม่มี ${x}`);
     await page.close();
     results.push({ name: spec.name, errors, consoleErr: [...new Set(consoleErr)], unmocked: [...new Set(unmocked)], posts, writes, texts });
