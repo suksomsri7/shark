@@ -46,6 +46,11 @@ const SCOPED_MODULES = new Set(["crm", "member", "account", "kanban", "pos"]); /
 type HandRule = {
   /** คีย์สิทธิ์ที่ต้องมี **ทุกตัว** (ว่าง = ใครก็ตามที่เข้าผู้ช่วยได้แล้ว — ประตูเว็บไม่มีคีย์อ่าน) */
   needs: readonly AccessQuery[];
+  /**
+   * ต้องมี **อย่างน้อยหนึ่งตัว** ในชุดนี้ (เพิ่มจาก `needs`) — หน้าเว็บที่ยอมคีย์ใดคีย์หนึ่ง (แบบเดียวกับ KIND_ACCESS_ANY_OF ของข้อเสนอ)
+   * คีย์ API ตัดสินแบบเดียวกับ `needs` (โมดูลที่มีทะเบียน scope = ปฏิเสธ · โมดูลอื่น = คีย์กลางเท่านั้น)
+   */
+  needsAny?: readonly AccessQuery[];
   /** แตะข้อมูลของโมดูลที่มีทะเบียน scope (ตัดสินรายแถว/รายระบบในเครื่องมือ) ⇒ คีย์ API ใช้คู่ในทะเบียนแทน */
   scopedData?: true;
   /** เขียนทันทีไม่ผ่านข้อเสนอ ⇒ คีย์ API ใช้ไม่ได้ทุกใบ (หัว route `/api/v1/ai/tools`: "AI ภายนอกเปลี่ยนข้อมูลร้านเองไม่ได้เลย") */
@@ -89,7 +94,6 @@ export const HAND_TOOL_ACCESS: Readonly<Record<string, HandRule>> = {
   low_stock: OPEN, // inventory hub / items
   pending_leaves: OPEN, // hr/leave
   kb_search: OPEN, // /app/kb
-  reward_list_redemptions: OPEN, // reward/history (ระบบแลกรางวัลรุ่นเดิม)
   // ── อ่าน · ประตูเว็บไม่มีคีย์ แต่ผูกสาขา (requireUnit) ⇒ กรองสาขาในเครื่องมือ ──
   today_appointments: BRANCH,
   queue_waiting: BRANCH,
@@ -100,6 +104,15 @@ export const HAND_TOOL_ACCESS: Readonly<Record<string, HandRule>> = {
   // ── อ่าน · ประตูเว็บกรองรายแถวด้วยผู้อนุมัติ (approval/service listPending) ──
   approvals_pending: { needs: [], needsPerson: true },
   // ── อ่าน · มีคีย์ ──
+  // ระบบแลกรางวัลรุ่นเดิม: หน้า reward/history (REWARD_PAGE_KEYS.history ใน modules/reward/ui.tsx) เปิดเมื่อถือคีย์ใดคีย์หนึ่ง — คืนชื่อลูกค้า + โค้ดรับของ
+  reward_list_redemptions: {
+    needs: [],
+    needsAny: [
+      { module: "reward", action: "reward.redemption.create" },
+      { module: "reward", action: "reward.redemption.fulfill" },
+      { module: "reward", action: "reward.redemption.cancel" },
+    ],
+  },
   upcoming_schedule: { needs: [{ module: "calendar", action: "calendar.event.read" }] }, // /app/calendar (+ วันลาต้อง hr.leave.read)
   chat_unread_conversations: { needs: [{ module: "chat", action: "chat.conversation.read" }] }, // chat/guard requireChatRead
   member_count: { needs: [{ module: "member", action: "member.customer.read" }], scopedData: true, memberWholeShop: true },
@@ -149,7 +162,7 @@ export const HAND_TOOL_ACCESS: Readonly<Record<string, HandRule>> = {
   kb_list_articles: OPEN,
   kb_list_categories: OPEN,
   kb_get_article: OPEN,
-  // คูปอง: /app/sys/[id]/coupon/list + testValidateAction = requireTenant ⇒ OPEN แบบ reward_list_redemptions
+  // คูปอง: /app/sys/[id]/coupon/list + testValidateAction = requireTenant ⇒ OPEN (โค้ดเฉพาะคนซ่อนในเครื่องมือ)
   coupon_list: OPEN,
   coupon_get: OPEN,
   coupon_validate: OPEN,
@@ -369,7 +382,7 @@ const denyMember = (q: AccessQuery): ToolVerdict => ({
 });
 
 function apiKeyHandOk(actor: AiApiKeyActor, rule: HandRule): boolean {
-  if (rule.writesNow || rule.scopedData || rule.needs.some((q) => SCOPED_MODULES.has(q.module))) return false;
+  if (rule.writesNow || rule.scopedData || [...rule.needs, ...(rule.needsAny ?? [])].some((q) => SCOPED_MODULES.has(q.module))) return false;
   return isGeneralKeyActor(actor);
 }
 
@@ -448,6 +461,10 @@ function membershipToolVerdict(actor: AiActor, name: string, opts: { crmLegacyLe
         : [];
   for (const q of needs) {
     if (!membershipCan(m, q, userId)) return denyMember(q);
+  }
+  const any = hand?.needsAny ?? [];
+  if (any.length > 0 && !any.some((q) => membershipCan(m, q, userId))) {
+    return denyMember({ module: any[0]!.module, action: any.map((q) => q.action).join(" หรือ ") });
   }
   return OK;
 }
