@@ -6,7 +6,8 @@ import { ApiError } from "@/src/api/client";
 import { useAuth } from "@/src/lib/auth-context";
 import { cardWrites, kanbanApi, kanbanSystems, kbErrorText, kbLoadFail, newKey, type KbLabel, type KbLoadFail, type Scope } from "./api";
 import { emitChanged, emitLate, onChanged, onLate, type Late } from "./bus";
-import { CardStore, type CardCan, type CardData, type CardGroup, type CardInfo, type CardNotice, type CardUndo, type Person } from "./cardStore";
+import type { BoardFetch } from "./boardStore";
+import { CardStore, type CardCan, type CardData, type CardGroup, type CardNotice, type CardUndo, type Person } from "./cardStore";
 import { notesOf, returnComment, takeComment } from "./drafts";
 import { statusOf } from "./net";
 import { useKbT, type KbKey, type KbT } from "./strings";
@@ -17,7 +18,7 @@ export type CardPane = "card" | "comments" | "files";
 type State = { key: string; data: CardData | null; error: KbLoadFail | null; bar: Bar<CardUndo> | null; sheet: CardSheet | null; pane: CardPane; labels: KbLabel[]; /** เปลี่ยน = ช่องความเห็นอ่านข้อความใหม่ */ rev: number };
 const blank = (key: string): State => ({ key, data: null, error: null, bar: null, sheet: null, pane: "card", labels: [], rev: 0 });
 /** แผ่นไหนต้องมีสิทธิ์อะไร — สิทธิ์หายขณะแผ่นเปิด = แผ่นปิด */
-const NEEDS: Record<CardSheet, keyof CardCan> = { move: "move", menu: "archive", people: "edit", due: "edit", labels: "label", detail: "edit" };
+const NEEDS: Record<CardSheet, keyof CardCan> = { move: "move", menu: "archive", people: "people", due: "edit", labels: "label", detail: "edit" };
 
 const DENIED: Record<CardGroup, KbKey> = { move: "cannotMove", edit: "cannotEdit", label: "cannotLabel", comment: "cannotComment", archive: "cannotArchive" };
 function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"> {
@@ -42,11 +43,22 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
       return { text: t("placedEnd", { col: n.col }) };
     case "labelsChanged":
       return { text: t("labelsChanged"), bad: true };
+    case "conflict":
+      return { text: t("conflict"), bad: true };
+    case "pickColumn":
+      return { text: "" }; // ไม่ขึ้นแถบ (เปิดแผ่นแทน)
     case "denied":
       return { text: t(DENIED[n.what]), bad: true };
     case "failed":
       return { text: [kbErrorText(n.error), (n.n ?? 1) > 1 ? t("unsavedN", { n: n.n! }) : ""].filter(Boolean).join(" · "), bad: true };
   }
+}
+/** โหลดบอร์ดไม่ได้ (เน็ตสะดุด บอร์ดใหญ่) แต่การ์ดบอกคอลัมน์มาแล้ว ⇒ เปิดการ์ดได้ แค่ไม่รู้ลำดับในคอลัมน์ */
+function boardFrom(card: Awaited<ReturnType<typeof kanbanApi.card>>, e: unknown): BoardFetch {
+  const s = statusOf(e);
+  if (!card.columns || !card.role || s === 401 || s === 403 || s === 404) throw e;
+  const me = { id: card.id, title: card.title, dueAt: card.dueAt, completedAt: card.completedAt, labels: card.labels, assigneeUserId: null };
+  return { name: card.boardName, role: card.role, columns: card.columns.map((x) => ({ ...x, cards: x.id === card.columnId ? [me] : [] })) };
 }
 /** ชื่อยาวตัดที่ชื่อ — ท้ายข้อความบอกว่าต้องทำอะไร ห้ามหาย */
 const short = (x: string) => (x.length > 32 ? `${x.slice(0, 30).trimEnd()}…` : x);
@@ -81,7 +93,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
     const notes = notesOf(owner, cardId);
     const scope = (): Scope => ({ tenantId, systemId: system! });
     /** ลิงก์ตรงไม่รู้ระบบ = ไล่ระบบบอร์ดงานของร้านจนเจอ (แบบเดียวกับ useBoard) */
-    const read = async (): Promise<CardInfo> => {
+    const read = async (): ReturnType<typeof kanbanApi.card> => {
       if (system) return kanbanApi.card(scope(), cardId);
       let last: unknown = new ApiError(404, "not_found", env.current.t("cardNotFound"));
       for (const s of await kanbanSystems(tenantId)) {
@@ -105,9 +117,9 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
           if (!labelsAsked) {
             labelsAsked = true;
             // สี + รายการป้ายของบอร์ด มาทีหลังได้ (จุดเทา · แถวป้ายยังไม่ขึ้นถ้าการ์ดไม่มีป้าย)
-            kanbanApi.labels(scope(), card.boardId).then((labels) => patch({ labels }), () => void (labelsAsked = false));
+            kanbanApi.labels(scope(), card.labelBoardId ?? card.boardId).then((labels) => patch({ labels }), () => void (labelsAsked = false));
           }
-          return { card, board: await kanbanApi.board(scope(), card.boardId) };
+          return { card, board: await kanbanApi.board(scope(), card.boardId).catch((e) => boardFrom(card, e)) };
         },
       },
       newKey,
@@ -116,6 +128,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       onData: (data) => patch((s) => ({ data, sheet: s.sheet && data.can[NEEDS[s.sheet]] ? s.sheet : null })),
       onNotice: (n) => {
         if (n.kind !== "stepGone") store.flush(); // แถบอื่นมาแทน = ย้อนการลบไม่ได้แล้ว
+        if (n.kind === "pickColumn") return patch((s) => (s.data?.can.move ? { sheet: "move" } : {}));
         const done = store.data?.columns.find((x) => x.isDoneColumn)?.name ?? "";
         say(barOf(n, env.current.t, done));
       },
@@ -214,7 +227,13 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
     /** แผ่นป้าย: รายการป้าย + ค่าล่าสุดของการ์ด (การ์ดรู้แค่ชื่อป้าย ต้องตรงกับรายการชุดเดียวกัน) */
     loadLabels: async () => {
       if (!box || !boardId) return;
-      const [labels] = await Promise.all([kanbanApi.labels(box.scope(), boardId), box.store.load(true)]);
+      const from = st.data?.card.labelBoardId;
+      // การ์ดสะท้อนจากบอร์ดที่เราไม่ได้อยู่: เพิ่มป้ายไม่ได้ แต่ยังเอาป้ายที่ติดอยู่ออกได้
+      const none = (e: unknown): KbLabel[] => {
+        if (from && (statusOf(e) === 403 || statusOf(e) === 404)) return [];
+        throw e;
+      };
+      const [labels] = await Promise.all([kanbanApi.labels(box.scope(), from ?? boardId).catch(none), box.store.load(true)]);
       box.patch({ labels });
     },
     /** แผ่นผู้รับผิดชอบ: คนที่เลือกได้ + ค่าล่าสุดของการ์ด */

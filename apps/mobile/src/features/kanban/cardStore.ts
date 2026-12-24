@@ -9,7 +9,8 @@ import type { BoardFetch } from "./boardStore";
 import { blankNotes, sameKey, type CardNotes, type Kept, type KeptStep } from "./drafts";
 import { applyMove, indexOfOrigin, locate, replayMove, type Anchors, type BoardRole, type KbColumn, type Origin } from "./model";
 import { codeOf, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
-import { toStored } from "./richtext";
+import { plainOf, toStored } from "./richtext";
+import type { CardPatch, CardViewer } from "./wire";
 
 export type Person = { userId: string; name: string };
 export type Step = { id: string; text: string; done: boolean };
@@ -26,8 +27,19 @@ export type CardInfo = {
   completedAt: string | null;
   dueAt: string | null;
   archived: boolean;
-  /** การ์ดสะท้อนจากบอร์ดอื่น — คน/ป้ายที่อ่านได้ไม่ใช่ของจริง ห้ามแก้ (จะทับของต้นฉบับ) */
+  /** การ์ดสะท้อนจากบอร์ดอื่น — คน/ป้ายที่อ่านได้ไม่ใช่ของจริง ห้ามแก้ (จะทับของต้นฉบับ) เว้นแต่ `sourceKnown` */
   mirror: boolean;
+  // ── ช่องของเซิร์ฟเวอร์รุ่นใหม่ (ไม่มี = รุ่นก่อน) ──
+  /** คน/ป้ายของการ์ดสะท้อนมาจากต้นฉบับจริง และแก้ผ่านใบนี้ได้ */
+  sourceKnown?: boolean;
+  /** ป้ายบนการ์ดพร้อม id/สี */
+  tags?: (Tag & { color: string })[];
+  role?: BoardRole;
+  viewer?: CardViewer;
+  /** รุ่นของชื่อ/รายละเอียด/วัน */
+  version?: string;
+  /** บอร์ดเจ้าของป้าย (การ์ดสะท้อน = บอร์ดต้นฉบับ) */
+  labelBoardId?: string;
   people: Person[];
   labels: string[];
   /** ข้อความล้วน (ดู richtext.ts) · lossy = มีรูปแบบที่แอปรักษาไม่ได้ ⇒ อ่านอย่างเดียว */
@@ -38,14 +50,19 @@ export type CardInfo = {
   files: CardFile[];
 };
 export type CardGroup = "move" | "edit" | "label" | "comment" | "archive";
-/** steps: ขั้นตอนงาน — การ์ดสะท้อนอ่านอย่างเดียว (เซิร์ฟเวอร์ตรวจสิทธิ์ที่บอร์ดต้นฉบับ อาจปฏิเสธทั้งที่แก้ใบนี้ได้) */
-export type CardCan = Record<CardGroup, boolean> & { restore: boolean; steps: boolean };
+/** complete: วงกลมของการ์ดที่ยังไม่เสร็จ (เสร็จแล้ว = move) · people: ผู้รับผิดชอบ
+ *  steps: ขั้นตอนงาน — การ์ดสะท้อนของเซิร์ฟเวอร์รุ่นก่อนอ่านอย่างเดียว (ตรวจสิทธิ์ที่บอร์ดต้นฉบับ อาจปฏิเสธทั้งที่แก้ใบนี้ได้) */
+export type CardCan = Record<CardGroup, boolean> & { complete: boolean; people: boolean; restore: boolean; steps: boolean };
+/** การ์ดสะท้อนที่ไม่รู้คน/ป้ายจริง */
+export const blindMirror = (k: CardInfo): boolean => k.mirror && !k.sourceKnown;
 /** ข้อความที่พิมพ์แล้วยังไม่ได้บันทึก */
 export type Unsent = { title: Kept | null; detail: Kept | null; steps: Pick<KeptStep, "id" | "listId" | "text">[] };
 export type CardData = { card: CardInfo; columns: KbColumn[]; can: CardCan; unsent: Unsent; now: number };
 export type Tag = { id: string; name: string };
-/** all = ชุดเต็มหลังแก้ (คำสั่งตั้งทั้งชุดของวันนี้) · add/remove = เฉพาะที่ผู้ใช้เปลี่ยน (พร้อมสลับเมื่อเซิร์ฟเวอร์มีคำสั่งเพิ่ม/เอาออก — แก้ที่ cardWrites ใน api.ts จุดเดียว) */
+/** add/remove = เฉพาะที่ผู้ใช้เปลี่ยน · all = ชุดเต็มหลังแก้ (ทางถอยของเซิร์ฟเวอร์รุ่นก่อนที่ตั้งได้แต่ทั้งชุด) */
 export type SetChange = { all: string[]; add: string[]; remove: string[] };
+/** คำตอบของคำสั่งเพิ่ม/เอาออก (รุ่นก่อนไม่มี `changed`) */
+export type SetResult = { changed?: boolean; assigneeUserIds?: string[]; labelIds?: string[] } | null | void;
 export type CardUndo = { kind: "move"; origin: Origin } | { kind: "step"; id: string } | { kind: "detail"; saved: string; back: string };
 export type CardNotice =
   | { kind: "moved"; col: string; undo: CardUndo }
@@ -64,6 +81,10 @@ export type CardNotice =
   | { kind: "restored" }
   | { kind: "commented" }
   | { kind: "denied"; what: CardGroup }
+  /** มีคนแก้การ์ดก่อน ยังไม่ได้บันทึก — ข้อความอยู่ใน "ยังไม่ได้บันทึก" */
+  | { kind: "conflict" }
+  /** ไม่รู้คอลัมน์เดิม ให้จอเปิดแผ่นเลือกคอลัมน์ */
+  | { kind: "pickColumn" }
   /** n = จำนวนคำสั่งที่ไม่ได้บันทึกรวมที่ค้างคิว */
   | { kind: "failed"; error: unknown; n?: number };
 
@@ -71,10 +92,13 @@ export type CardApi = {
   open(): Promise<{ card: CardInfo; board: BoardFetch }>;
   move(toColumnId: string, anchors: Anchors, key: string): Promise<{ columnId: string; completedAt: string | null; placedAt?: "between" | "end" }>;
   complete(key: string): Promise<unknown>;
-  update(patch: { title?: string; description?: string | null }, key: string): Promise<unknown>;
-  setDue(dueAt: string | null, key: string): Promise<unknown>;
-  setPeople(change: SetChange, key: string): Promise<unknown>;
-  setLabels(change: SetChange, key: string): Promise<unknown>;
+  /** null = เซิร์ฟเวอร์ยังไม่มีคำสั่งนี้ */
+  reopen?(key: string): Promise<{ columnId: string; columnName: string } | null>;
+  /** คืนรุ่นใหม่ของเนื้อหา (รุ่นก่อนไม่คืน) */
+  update(patch: CardPatch, key: string): Promise<{ contentVersion?: string } | null | void>;
+  setDue(dueAt: string | null, key: string): Promise<{ contentVersion?: string } | null | void>;
+  setPeople(change: SetChange, key: string): Promise<SetResult>;
+  setLabels(change: SetChange, key: string): Promise<SetResult>;
   archive(key: string): Promise<unknown>;
   restore(key: string): Promise<unknown>;
   addChecklist(title: string, key: string): Promise<{ id: string }>;
@@ -99,7 +123,7 @@ export type CardDeps = {
   onLateFail?(cardTitle: string): void;
 };
 
-type Base = { card: CardInfo; columns: KbColumn[]; role: BoardRole; moveOk: boolean };
+type Base = { card: CardInfo; columns: KbColumn[]; role: BoardRole; moveOk: boolean; /** อยู่ในคลังตอนโหลด — `card.viewer` คิดจากสถานะนี้ */ stored: boolean };
 type Apply = (b: Base) => Base;
 /** silent = บอร์ดไม่แสดงสิ่งนี้ (ขั้นตอน ความเห็น) ไม่ต้องให้บอร์ดโหลดใหม่ */
 type Op = { apply: Apply; silent?: boolean; /** ช่องข้อความเดียวกัน อันหลังชนะ */ field?: "title" | "detail"; /** ล้ม = เก็บข้อความที่พิมพ์ไว้ */ keep?: (e: unknown) => void };
@@ -128,6 +152,7 @@ export class CardStore {
   /** ที่เดิมก่อนกดทำเสร็จในรอบนี้ ⇒ กดวงกลมซ้ำ = กลับที่เดิม */
   private before: Origin | null = null;
   private usedUndo: CardUndo | null = null;
+  private noReopen = false;
   /** ชื่อป้าย → id ที่เคยเห็น */
   private tags = new Map<string, string>();
   private readonly notes: CardNotes;
@@ -150,11 +175,25 @@ export class CardStore {
     const v = this.view();
     if (!v || !this.alive) return;
     const edit = v.role === "EDITOR" || v.role === "ADMIN";
-    const ok = (g: CardGroup) => edit && !v.card.archived && !this.denied.has(g);
+    const w = v.card.viewer; // รู้สิทธิ์จริงตั้งแต่แรก · ไม่มี = เดาจากบทบาท แล้วปิดเมื่อถูกปฏิเสธ
+    const ok = (g: CardGroup, may: keyof CardViewer) => edit && (!w || w[may] === true) && !v.card.archived && !this.denied.has(g);
+    const move = ok("move", "move") && (!!w || v.moveOk);
+    // เก็บเข้าคลังในรอบนี้: `restore` ที่โหลดมายังเป็นของการ์ดที่ใช้งานอยู่ ⇒ ดูสิทธิ์แก้ซึ่งเป็นสิทธิ์เดียวกัน
+    const back = !w || (v.stored ? w.restore : w.update) === true;
     this.data = {
       card: v.card,
       columns: v.columns,
-      can: { move: ok("move") && v.moveOk, edit: ok("edit"), label: ok("label") && ok("edit"), comment: ok("comment"), archive: ok("archive"), restore: edit && v.card.archived && !this.denied.has("archive"), steps: ok("edit") && !v.card.mirror },
+      can: {
+        move,
+        complete: w ? ok("move", "complete") : move,
+        edit: ok("edit", "update"),
+        people: ok("edit", "assign") && !blindMirror(v.card),
+        label: ok("label", "label") && ok("edit", "update") && !blindMirror(v.card),
+        comment: ok("comment", "comment"),
+        archive: ok("archive", "archive"),
+        restore: edit && back && v.card.archived && !this.denied.has("archive"),
+        steps: ok("edit", "update") && !blindMirror(v.card),
+      },
       unsent: { title: this.notes.title, detail: this.notes.detail, steps: [...this.notes.steps] },
       now: this.deps.nowMs(),
     };
@@ -195,7 +234,8 @@ export class CardStore {
     }
     if (at !== this.writes) return this.load(quiet);
     this.unsure = false;
-    this.base = { card: r.card, columns: r.board.columns, role: r.board.role, moveOk: !r.board.viewerCan || r.board.viewerCan.moveCard === true };
+    for (const l of r.card.tags ?? []) this.tags.set(l.name, l.id);
+    this.base = { card: r.card, columns: r.board.columns, role: r.card.role ?? r.board.role, stored: r.card.archived, moveOk: !r.board.viewerCan || r.board.viewerCan.moveCard === true };
     this.deps.onLoadError(null);
     this.emit();
   }
@@ -232,7 +272,8 @@ export class CardStore {
         else if (!(e instanceof Dropped)) {
           const lost = unanswered(e);
           if (lost) this.gen++; // เน็ตตาย: ที่ค้างคิวไม่ต้องรอหมดเวลาทีละตัว
-          if (this.alive) this.deps.onNotice({ kind: "failed", error: e, n: lost ? this.pending : 1 });
+          const clash = op.field && this.base?.card.version && statusOf(e) === 409 && codeOf(e) === "state_conflict";
+          if (this.alive) this.deps.onNotice(clash ? { kind: "conflict" } : { kind: "failed", error: e, n: lost ? this.pending : 1 });
         }
         throw e;
       } finally {
@@ -269,6 +310,26 @@ export class CardStore {
   }
 
   // ───────── ช่องข้อมูล ─────────
+  /** op cards.update — อ้างรุ่นล่าสุดที่รู้ "ตอนถึงคิวส่ง" (คำสั่งก่อนหน้าในคิวของเราเองเปลี่ยนรุ่นไปแล้ว) · ส่งซ้ำ = เนื้อเดิม คีย์เดิม */
+  private update(patch: CardPatch, apply: Apply, more: Omit<Op, "apply">): void {
+    const key = this.deps.newKey();
+    this.go("edit", apply, async () => {
+      const version = this.base?.card.version;
+      const body: CardPatch = version ? { ...patch, version } : patch;
+      return this.versioned(apply, await sendKeyed(() => this.deps.api.update(body, key), this.deps.sleep));
+    }, more);
+  }
+  private versioned(apply: Apply, r: { contentVersion?: string } | null | void): Apply {
+    return (b) => {
+      const n = apply(b);
+      return n.card.version ? { ...n, card: { ...n.card, version: r?.contentVersion } } : n;
+    };
+  }
+  /** ชุดจริงหลังแก้ไม่ตรงกับที่จอคิด (คนอื่นแก้พร้อมกัน) ⇒ โหลดใหม่ */
+  private checkSet(r: SetResult, want: string[]): void {
+    const got = r?.changed === undefined ? null : (r.assigneeUserIds ?? r.labelIds);
+    if (got && (got.length !== want.length || got.some((x) => !want.includes(x)))) this.stale = true;
+  }
   /** `was` = ชื่อตอนเริ่มแก้ */
   rename(title: string, was = this.data?.card.title ?? ""): void {
     const now = this.data?.card.title;
@@ -277,8 +338,7 @@ export class CardStore {
     // เนื้อหาถูกปิดไปแล้ว (การ์ดหาย) ช่องพิมพ์เพิ่งถูกถอด = เก็บไว้ก่อน
     this.notes.title = typed && now === undefined ? { text: t, was } : null;
     if (!typed || now === undefined) return this.emit();
-    const send = this.keyed((key) => this.deps.api.update({ title: t }, key));
-    this.go("edit", (b) => ({ ...b, card: { ...b.card, title: t } }), async () => void (await send()), { field: "title", keep: () => void (this.notes.title = { text: t, was }) });
+    this.update({ title: t }, (b) => ({ ...b, card: { ...b.card, title: t } }), { field: "title", keep: () => void (this.notes.title = { text: t, was }) });
   }
   /** `was` = รายละเอียดตอนเปิดแผ่น · "changed" = มีคนแก้ระหว่างนั้น (หรือมีรูปแบบที่จะหาย) ยังไม่ส่ง ให้จอถามก่อน แล้วเรียกซ้ำด้วย `force` */
   describe(text: string, was = this.data?.card.text ?? "", force = false): "ok" | "changed" {
@@ -297,11 +357,12 @@ export class CardStore {
     return "ok";
   }
   private setDetail(t: string, was: string): void {
-    const send = this.keyed((key) => this.deps.api.update({ description: t || null }, key));
+    const old = this.data?.card.text ?? "";
+    const unmark = !!t && t !== old && t === plainOf(old);
     const keep = () => {
       if (this.base?.card.text !== t) this.notes.detail = { text: t, was }; // ย้อนกลับไม่ทันได้ส่ง แต่การ์ดยังเป็นข้อความนั้นอยู่ = ไม่มีอะไรค้าง
     };
-    this.go("edit", onCard((k) => ({ ...k, text: t, lossy: false })), async () => void (await send()), { field: "detail", keep });
+    this.update({ description: t || null, ...(unmark ? { unmark } : {}) }, onCard((k) => ({ ...k, text: t, lossy: false })), { field: "detail", keep });
   }
   /** ปิดแผ่นรายละเอียดโดยยังไม่ได้ส่ง */
   keepDetail(text: string, was: string): void {
@@ -317,7 +378,8 @@ export class CardStore {
   setDue(dueAt: string | null): void {
     if (dueAt === this.data?.card.dueAt) return;
     const send = this.keyed((key) => this.deps.api.setDue(dueAt, key));
-    this.go("edit", onCard((k) => ({ ...k, dueAt })), async () => void (await send()));
+    const put = onCard((k) => ({ ...k, dueAt }));
+    this.go("edit", put, async () => this.versioned(put, await send()));
   }
   /** `was` = คนที่แสดงตอนเลือก — ส่งเฉพาะที่ต่างกัน วางบนค่าล่าสุด */
   setPeople(next: Person[], was: Person[] = this.data?.card.people ?? []): void {
@@ -326,18 +388,18 @@ export class CardStore {
     const add = next.filter((p) => !has(was, p));
     const remove = was.filter((p) => !has(next, p));
     const change = (l: Person[]) => [...l.filter((p) => !has(remove, p)), ...add.filter((p) => !has(l, p))];
-    if (!now || now.mirror || !(remove.some((p) => has(now.people, p)) || add.some((p) => !has(now.people, p)))) return;
+    if (!now || !this.data?.can.people || !(remove.some((p) => has(now.people, p)) || add.some((p) => !has(now.people, p)))) return;
     const ids = (l: Person[]) => l.map((p) => p.userId);
     const key = this.deps.newKey();
     this.go("edit", onCard((k) => ({ ...k, people: change(k.people) })), async () => {
       const body: SetChange = { all: ids(change(this.base?.card.people ?? now.people)), add: ids(add), remove: ids(remove) };
-      await sendKeyed(() => this.deps.api.setPeople(body, key), this.deps.sleep);
+      this.checkSet(await sendKeyed(() => this.deps.api.setPeople(body, key), this.deps.sleep), body.all);
     });
   }
   /** เหมือน setPeople · การ์ดคืนแค่ชื่อป้าย ⇒ ป้ายที่ผู้ใช้ไม่ได้แตะแต่ไม่รู้ id = ไม่ส่งเลย (ส่งไปป้ายนั้นจะหลุด) */
   setLabels(next: Tag[], was?: Tag[]): void {
     const now = this.data?.card;
-    if (!now || now.mirror) return;
+    if (!now || blindMirror(now)) return;
     for (const l of [...(was ?? []), ...next]) this.tags.set(l.name, l.id);
     const names = next.map((l) => l.name);
     const seen = was?.map((l) => l.name) ?? now.labels;
@@ -355,7 +417,8 @@ export class CardStore {
     this.go("label", onCard((k) => ({ ...k, labels: change(k.labels) })), async () => {
       const all = change(this.base?.card.labels ?? now.labels);
       if (all.some((n) => !this.tags.has(n))) throw new Dropped();
-      await sendKeyed(() => this.deps.api.setLabels({ all: ids(all), add: ids(add), remove: ids(remove) }, key), this.deps.sleep);
+      const body: SetChange = { all: ids(all), add: ids(add), remove: ids(remove) };
+      this.checkSet(await sendKeyed(() => this.deps.api.setLabels(body, key), this.deps.sleep), body.all);
     });
   }
 
@@ -399,13 +462,13 @@ export class CardStore {
     this.before = null;
     this.relocate(toColumnId, col.cards.length, (undo) => ({ kind: "moved", col: col.name, undo }));
   }
-  /** วงกลมหน้าชื่อ · op cards.complete · กดซ้ำ = กลับที่เดิม (cards.move) · "pick" = ไม่รู้ที่เดิม ให้จอเปิดแผ่นเลือกคอลัมน์ */
+  /** วงกลมหน้าชื่อ · op cards.complete · กดซ้ำ = กลับที่เดิม (cards.move) · เสร็จมาก่อนเปิดจอ = cards.reopen · "pick" = ไม่รู้ที่เดิม ให้จอเปิดแผ่นเลือกคอลัมน์ */
   toggleDone(): "ok" | "pick" {
     const d = this.data;
-    if (!d?.can.move) return "ok";
+    if (!d || !(d.card.completedAt ? d.can.move : d.can.complete)) return "ok";
     if (d.card.completedAt) {
       const o = this.before;
-      if (!o || !d.columns.some((x) => x.id === o.columnId)) return "pick";
+      if (!o || !d.columns.some((x) => x.id === o.columnId)) return this.reopen() ? "ok" : "pick";
       this.before = null;
       this.relocate(o.columnId, indexOfOrigin(d.columns, d.card.id, o), () => ({ kind: "undone" }));
       return "ok";
@@ -419,8 +482,30 @@ export class CardStore {
     this.before = from.columnId === to.id ? null : origin;
     const send = this.keyed((key) => this.deps.api.complete(key));
     this.deps.onNotice({ kind: "completed", undo: { kind: "move", origin } });
-    this.go("move", (b) => ({ ...b, columns: replayMove(b.columns, op), card: { ...b.card, columnId: to.id, completedAt: at } }), async () => void (await send()));
+    void this.write("move", (b) => ({ ...b, columns: replayMove(b.columns, op), card: { ...b.card, columnId: to.id, completedAt: at } }), async () => void (await send())).catch(() => {});
     return "ok";
+  }
+  /** op cards.reopen — เซิร์ฟเวอร์รู้คอลัมน์เดิมจากประวัติ · false = รู้แล้วว่าไม่มีคำสั่งนี้ */
+  private reopen(): boolean {
+    const d = this.data;
+    const { api } = this.deps;
+    if (!d || !api.reopen || this.noReopen) return false;
+    const send = this.keyed((key) => api.reopen!(key));
+    const from = locate(d.columns, d.card.id);
+    const origin: Origin = from ? { columnId: from.columnId, index: from.index, nextId: from.nextId, prevId: from.prevId } : { columnId: d.card.columnId, index: 0, nextId: null, prevId: null };
+    this.go("move", onCard((k) => ({ ...k, completedAt: null })), async () => {
+      const r = await send();
+      if (!r) {
+        this.noReopen = true;
+        if (this.alive) this.deps.onNotice({ kind: "pickColumn" });
+        return (b) => b;
+      }
+      this.stale = true; // ลำดับจริงในคอลัมน์มาจากเซิร์ฟเวอร์
+      if (this.alive) this.deps.onNotice({ kind: "moved", col: r.columnName, undo: { kind: "move", origin } });
+      const op = { cardId: d.card.id, toColumnId: r.columnId, anchors: {}, at: this.now() };
+      return (b) => ({ ...b, columns: replayMove(b.columns, op), card: { ...b.card, columnId: r.columnId, completedAt: null } });
+    });
+    return true;
   }
 
   // ───────── คลัง ─────────

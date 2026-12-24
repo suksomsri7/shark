@@ -10,7 +10,7 @@ import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { shadow, useTheme } from "@/src/theme/index";
-import type { CardComment, CardData, Checklist, Step } from "./cardStore";
+import { blindMirror, type CardComment, type CardData, type Checklist, type Step } from "./cardStore";
 import { dotColor, lateColors } from "./colors";
 import type { Kept } from "./drafts";
 import { dueChip, dueText, whenText } from "./due";
@@ -150,19 +150,18 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
   const { card, can, columns, now, unsent } = data;
   const col = columns.find((x) => x.id === card.columnId)?.name ?? "";
   const hasDone = columns.some((x) => x.isDoneColumn);
-  const doneBtn = can.move && (hasDone || !!card.completedAt);
+  const doneBtn = card.completedAt ? can.move : can.complete && hasDone;
+  const blind = blindMirror(card);
   const late = card.completedAt ? null : dueChip(card.dueAt, null, now, lang);
   const isLate = late?.tone === "late";
   const due = card.dueAt ? `${dueText(card.dueAt, now, lang)}${isLate ? ` · ${late.text.replace(/ /g, "\u00a0")}` : ""}` : "";
-  const labelRows = card.labels.map((name) => ({ name, color: ctl.labels.find((l) => l.name === name)?.color }));
+  const labelRows = card.labels.map((name) => ({ name, color: [...ctl.labels, ...(card.tags ?? [])].find((l) => l.name === name)?.color }));
   const hint = (text: string) => <Text style={[styles.val, { color: c.textDim }]}>{text}</Text>;
-  const editPeople = can.edit && !card.mirror;
-  const editLabels = can.label && !card.mirror;
   const rows: ((first: boolean) => ReactNode)[] = [];
-  if (!card.mirror && (card.people.length || editPeople)) {
+  if (!blind && (card.people.length || can.people)) {
     const names = card.people.map((p) => p.name).join(" ");
     rows.push((first) => (
-      <Field key="p" first={first} testID="kanban.card.people" label={t("people")} spoken={names || t("nobody")} onPress={editPeople ? () => openSheet("people") : undefined}>
+      <Field key="p" first={first} testID="kanban.card.people" label={t("people")} spoken={names || t("nobody")} onPress={can.people ? () => openSheet("people") : undefined}>
         {card.people.length ? (
           <View style={styles.wrap}>
             {card.people.map((p) => (
@@ -182,9 +181,9 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
       </Field>
     ));
   }
-  if (!card.mirror && (labelRows.length || (editLabels && ctl.labels.length))) {
+  if (!blind && (labelRows.length || (can.label && ctl.labels.length))) {
     rows.push((first) => (
-      <Field key="l" first={first} testID="kanban.card.labels" label={t("labelRow")} spoken={card.labels.join(" ") || t("noLabel")} onPress={editLabels ? () => openSheet("labels") : undefined}>
+      <Field key="l" first={first} testID="kanban.card.labels" label={t("labelRow")} spoken={card.labels.join(" ") || t("noLabel")} onPress={can.label ? () => openSheet("labels") : undefined}>
         {labelRows.length ? (
           <View style={styles.wrap}>
             {labelRows.map((l) => (
@@ -371,7 +370,7 @@ function Steps({ ctl, data }: { ctl: CardCtl; data: CardData }) {
               ) : null}
             </List>
             {open && items.length ? <Text style={[styles.note, { color: c.textDim }]}>{t("stepNote")}</Text> : null}
-            {card.mirror && can.edit ? <Text style={[styles.note, { color: c.textDim }]}>{t("mirrorSteps")}</Text> : null}
+            {blindMirror(card) && can.edit ? <Text style={[styles.note, { color: c.textDim }]}>{t("mirrorSteps")}</Text> : null}
           </View>
         );
       })}

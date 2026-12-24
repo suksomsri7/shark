@@ -5,10 +5,10 @@ import type { NewTask } from "./homeStore";
 import { kbTranslate } from "./strings";
 
 /** `ord` = ลำดับที่เซิร์ฟเวอร์ส่งมา (งานที่ไม่กำหนดวันเรียงตามนี้ · ย้อนกลับแล้วกลับมาที่เดิม) */
-export type HomeTask = { id: string; title: string; boardId: string; boardName: string; columnName: string; dueAt: string | null; systemId: string; ord: number };
+export type HomeTask = { id: string; title: string; boardId: string; boardName: string; columnName: string; dueAt: string | null; systemId: string; ord: number; /** ทำเสร็จได้ไหม (เซิร์ฟเวอร์รุ่นใหม่บอกต่อการ์ด) */ can?: boolean };
 export type InboxSource = "MANUAL" | "CHAT" | "EMAIL" | "FORM" | "AI";
 export type InboxItem = { id: string; title: string; note: string | null; source: InboxSource; createdAt: string; systemId: string };
-export type HomeBoard = { id: string; name: string; unitId: string | null; starred: boolean; cardCount: number; systemId: string };
+export type HomeBoard = { id: string; name: string; unitId: string | null; starred: boolean; cardCount: number; systemId: string; /** ช่องของเซิร์ฟเวอร์รุ่นใหม่: ชื่อสาขา · งานค้าง/เลยกำหนด · เพิ่มการ์ดได้ไหม */ unitName?: string; count?: { open: number; late: number }; can?: boolean };
 /** ที่เก็บของงานใหม่: คอลัมน์บนบอร์ด · null = กล่องงานเข้า */
 export type Place = { systemId: string; boardId: string; boardName: string; columnId: string; columnName: string };
 
@@ -19,16 +19,28 @@ export function usablePlace(p: Place | null, boards: readonly Pick<HomeBoard & {
   return b ? { ...p, boardName: b.name } : null;
 }
 
-/** ช่องในแผ่นจดงาน → งานที่จะส่ง · "titleOnly" = พิมพ์รายละเอียดไว้แต่ปลายทางคืองานเข้า (inbox.quickAdd รับแค่ชื่อ) ⇒ ยังไม่ให้บันทึก รายละเอียดจะหาย */
-export function newTaskOf(to: Place | null, f: { title: string; dueAt: string | null; assigneeUserId: string | null; detail: string | null }): NewTask | "titleOnly" {
+/** ช่องในแผ่นจดงาน → งานที่จะส่ง · `note` = งานเข้ารับรายละเอียดได้ · "titleOnly" = พิมพ์รายละเอียดไว้แต่ปลายทางคืองานเข้าของเซิร์ฟเวอร์รุ่นที่รับแค่ชื่อ ⇒ ยังไม่ให้บันทึก รายละเอียดจะหาย */
+export function newTaskOf(to: Place | null, f: { title: string; dueAt: string | null; assigneeUserId: string | null; detail: string | null }, note = false): NewTask | "titleOnly" {
   const title = f.title.trim();
   const description = f.detail?.trim() || null;
   if (to) return { title, dueAt: f.dueAt, assigneeUserId: f.assigneeUserId, description };
-  return description ? "titleOnly" : { title, dueAt: null, assigneeUserId: null, description: null };
+  return description && !note ? "titleOnly" : { title, dueAt: null, assigneeUserId: null, description };
 }
 
 export type GroupKey = "overdue" | "today" | "week" | "later" | "none";
 const ORDER: GroupKey[] = ["overdue", "today", "week", "later", "none"];
+
+/** บอร์ดที่ไม่ติดดาว แยกตามสาขา (ลำดับตามที่เซิร์ฟเวอร์ส่ง) · ไม่รู้ชื่อสาขา = หัวรวม (`name` null) */
+export function byBranch<T extends Pick<HomeBoard, "unitId" | "unitName">>(rows: readonly T[]): { key: string; name: string | null; rows: T[] }[] {
+  const out = new Map<string, { key: string; name: string | null; rows: T[] }>();
+  for (const b of rows) {
+    if (!b.unitId) continue;
+    const key = b.unitName ? b.unitId : "branch";
+    if (!out.has(key)) out.set(key, { key, name: b.unitName ?? null, rows: [] });
+    out.get(key)!.rows.push(b);
+  }
+  return [...out.values()];
+}
 
 /** สูตรเดียวกับ `dueBucketOf` ของเซิร์ฟเวอร์ (kanban/filters.ts): เลยเวลา → วันนี้ → จันทร์–อาทิตย์นี้ → ถัดไป · ปฏิทินไทยเสมอ
  *  คิดซ้ำที่แอปเพราะจอเปิดค้างข้ามเที่ยงคืน/ข้ามเวลาส่งได้ โดยไม่โหลดใหม่ */

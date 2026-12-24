@@ -7,12 +7,15 @@ import { getLang } from "@/src/i18n";
 import { getToken } from "@/src/lib/session";
 import type { BoardFetch, ViewerCan } from "./boardStore";
 import type { CardApi, CardInfo, Person } from "./cardStore";
-import type { HomeBoard, HomeTask, InboxItem } from "./home";
+import type { InboxItem } from "./home";
 import type { HomeApi } from "./homeStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
 import { CALL_MS, inProgress, SLOW_CALL_MS, withDeadline } from "./net";
-import { htmlToEditable, outgoing } from "./richtext";
+import { outgoing } from "./richtext";
 import { kbTranslate } from "./strings";
+import { boardOf, cardOf, createCaps, tasksOf, torn, updateBody, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiMyTasks, type KbLabel } from "./wire";
+
+export type { KbLabel };
 
 export class KanbanApiError extends ApiError {
   messageEn?: string;
@@ -57,7 +60,8 @@ export function kbErrorText(e: unknown): string {
   if (e.code === "idempotency_outcome_unknown") return kbTranslate(lang, "notSure");
   if (e.code.startsWith("idempotency_")) return kbTranslate(lang, "failed");
   const own = lang === "en" ? (e instanceof KanbanApiError ? e.messageEn : undefined) : e.detail;
-  return own || kbTranslate(lang, "failed");
+  // ข้อความที่เขียนให้ผู้เชื่อมต่อ API ("… POST /cards/{id}/move") ห้ามถึงจอ
+  return own && !/\b(GET|POST|PATCH|PUT|DELETE) \//.test(own) ? own : kbTranslate(lang, "failed");
 }
 
 /** เปิดจอไม่สำเร็จ — `offline` = ต่อเซิร์ฟเวอร์ไม่ได้ (ไม่มีคำตอบกลับมาเลย) */
@@ -70,7 +74,6 @@ export function kbLoadFail(e: unknown): KbLoadFail {
 const id = encodeURIComponent;
 
 // ───────── ชนิดของคำตอบ (src/lib/modules/kanban/api/serialize.ts — เฉพาะช่องที่จอใช้) ─────────
-export type ApiBoard = { id: string; name: string; unitId: string | null; cardCount: number; starred: boolean };
 type ApiCard = KbCard & { columnId: string };
 type ApiColumn = Omit<KbColumn, "cards"> & { cards: ApiCard[] };
 type ApiBoardOpen = ApiBoard & { role: BoardRole; columns: ApiColumn[]; viewerCan?: ViewerCan | null };
@@ -86,44 +89,16 @@ const slim = (k: ApiCard): KbCard => ({
   assigneeUserId: k.assigneeUserId ?? null,
 });
 
-export type KbLabel = { id: string; name: string; color: string };
-/** ช่องของ cards.get (CardDetailDto) ที่จอใช้ */
-type ApiCardBack = {
-  description: string | null;
-  dueAt: string | null;
-  status: "ACTIVE" | "ARCHIVED";
-  checklists: { id: string; title: string; items: { id: string; text: string; done: boolean }[] }[];
-  comments: { id: string; body: string; author: { name: string }; createdAt: string; automationRuleId: string | null; aiGenerated: boolean }[];
-  attachments: { id: string; name: string; contentType: string; url: string; isCover: boolean; uploadedBy: { name: string }; createdAt: string }[];
-  mirror: { isMirror: boolean };
-};
-/** ช่องของ cards.detail (CardFullDetailDto) ที่ cards.get ไม่มี */
-type ApiCardFull = { title: string; board: { id: string; name: string }; column: { id: string }; completedAt: string | null; assignees: Person[]; labels: string[] };
-
-/** การ์ดทั้งใบ = cards.detail (ชื่อ บอร์ด คอลัมน์ คน ป้าย) + cards.get (id ของขั้นตอน ความเห็น ไฟล์) */
-async function readCard(scope: Scope, cardId: string): Promise<CardInfo> {
+/** การ์ดทั้งใบ = cards.detail + cards.get (ดู wire.ts) */
+async function readCard(scope: Scope, cardId: string, again = false): Promise<CardInfo & { columns?: ApiCardFull["columns"] }> {
   const path = `/cards/${id(cardId)}`;
   const [full, back] = await Promise.all([call<ApiCardFull>("GET", `${path}/detail`, { scope }), call<ApiCardBack>("GET", path, { scope })]);
-  const d = htmlToEditable(back.description);
-  return {
-    id: cardId, // การ์ดสะท้อน: cards.get คืน id ของต้นฉบับ — จอต้องใช้ใบที่เปิด
-    title: full.title,
-    boardId: full.board.id,
-    boardName: full.board.name,
-    columnId: full.column.id,
-    completedAt: full.completedAt,
-    dueAt: back.dueAt,
-    archived: back.status === "ARCHIVED",
-    mirror: back.mirror.isMirror,
-    people: full.assignees,
-    labels: full.labels,
-    text: d.text,
-    lossy: d.lossy,
-    checklists: back.checklists.map((l) => ({ id: l.id, title: l.title, items: l.items.map((s) => ({ id: s.id, text: s.text, done: s.done })) })),
-    comments: back.comments.map((x) => ({ id: x.id, name: x.author.name, body: x.body, at: x.createdAt, by: x.automationRuleId ? "rule" : x.aiGenerated ? "assistant" : "person" })),
-    files: back.attachments.map((f) => ({ id: f.id, name: f.name, image: f.contentType.startsWith("image/"), url: f.url, by: f.uploadedBy.name, at: f.createdAt, cover: f.isCover })),
-  };
+  if (torn(full, back) && !again) return readCard(scope, cardId, true);
+  return { ...cardOf(cardId, full, back), columns: full.columns };
 }
+
+/** รู้แล้วว่าเซิร์ฟเวอร์รุ่นนี้มีอะไร — จำไว้จนปิดแอป */
+const caps = createCaps();
 
 /** คำสั่งเขียนของการ์ดใบเดียว (ผูกกับ CardStore) */
 export function cardWrites(scope: () => Scope, cardId: string): Omit<CardApi, "open"> {
@@ -135,14 +110,16 @@ export function cardWrites(scope: () => Scope, cardId: string): Omit<CardApi, "o
     /** op cards.complete */
     complete: (key) => w("POST", `${c}/complete`, key),
     /** op cards.update */
-    update: (patch, key) => w("PATCH", c, key, patch.description ? { ...patch, description: outgoing(patch.description) } : patch),
+    update: (patch, key) => w("PATCH", c, key, updateBody(patch)),
     /** op cards.setDue */
     setDue: (dueAt, key) => w("POST", `${c}/due`, key, { dueAt }),
-    // TODO: มี cards.assignees.change / cards.labels.change ({ add, remove }) เมื่อไหร่ ส่ง add/remove แทน all ที่สองบรรทัดนี้ (คำขอใน K5a-notes)
-    /** op cards.assignees.set */
-    setPeople: (x, key) => w("PUT", `${c}/assignees`, key, { userIds: x.all }),
-    /** op cards.labels.set */
-    setLabels: (x, key) => w("PUT", `${c}/labels`, key, { labelIds: x.all }),
+    /** op cards.reopen · null = เซิร์ฟเวอร์ยังไม่มีคำสั่งนี้ */
+    reopen: (key) => caps.withFallback<{ columnId: string; columnName: string } | null>("cards.reopen", () => w("POST", `${c}/reopen`, key), async () => null),
+    // คำขอที่เซิร์ฟเวอร์ไม่รู้จักไม่ถึงชั้นกันซ้ำ ⇒ ทางเดิมใช้คีย์เดียวกันได้
+    /** op cards.assignees.change · ถอย: cards.assignees.set */
+    setPeople: ({ add, remove, all }, key) => caps.withFallback("cards.assignees.change", () => w("PATCH", `${c}/assignees`, key, { add, remove }), () => w("PUT", `${c}/assignees`, key, { userIds: all })),
+    /** op cards.labels.change · ถอย: cards.labels.set */
+    setLabels: ({ add, remove, all }, key) => caps.withFallback("cards.labels.change", () => w("PATCH", `${c}/labels`, key, { add, remove }), () => w("PUT", `${c}/labels`, key, { labelIds: all })),
     /** op cards.archive */
     archive: (key) => w("DELETE", c, key, { confirm: true, reason: "เก็บเข้าคลังจากแอป Lekha" }),
     /** op cards.restore */
@@ -160,8 +137,6 @@ export function cardWrites(scope: () => Scope, cardId: string): Omit<CardApi, "o
   };
 }
 
-type ApiTask = Omit<HomeTask, "ord" | "systemId">;
-type ApiMyTasks = { groups: Record<"overdue" | "today" | "week" | "later" | "none", ApiTask[]> };
 type ApiInbox = Omit<InboxItem, "systemId">;
 /** group=board + due=overdue ⇒ `groups` = การ์ดที่เลยกำหนดของแต่ละบอร์ด (ไม่มีเลย = ไม่ส่งช่องนี้) · `boards[].count` = ค้างทั้งหมด ไม่ขึ้นกับตัวกรอง */
 type ApiOverview = { boards: { id: string; count: number }[]; groups?: { key: string; rowIds: string[] }[] };
@@ -174,13 +149,14 @@ export function homeApi(tenantId: string): HomeApi {
     systems: () => kanbanSystems(tenantId),
     /** op my-tasks (ของตัวเอง) — จัดกลุ่มใหม่ที่จอตามเวลาปัจจุบัน จึงใช้แค่รายการ */
     tasks: async (sys) => {
-      const { groups: g } = await call<ApiMyTasks>("GET", "/my-tasks", { scope: at(sys) });
-      return [...g.overdue, ...g.today, ...g.week, ...g.later, ...g.none].map((x) => ({ id: x.id, title: x.title, boardId: x.boardId, boardName: x.boardName, columnName: x.columnName, dueAt: x.dueAt }));
+      const r = await call<ApiMyTasks>("GET", "/my-tasks", { scope: at(sys) });
+      caps.saw(r.truncated !== undefined);
+      return tasksOf(r);
     },
     /** op inbox.list */
     inbox: async (sys) => (await call<ApiInbox[]>("GET", "/inbox", { scope: at(sys) })).map(inboxOf),
     /** op boards.list */
-    boards: async (sys) => (await kanbanApi.boards(at(sys))).map((b): Omit<HomeBoard, "systemId"> => ({ id: b.id, name: b.name, unitId: b.unitId, starred: b.starred, cardCount: b.cardCount })),
+    boards: async (sys) => (await kanbanApi.boards(at(sys))).map(boardOf),
     /** op overview */
     counts: async (sys) => {
       const r = await call<ApiOverview>("GET", "/overview", { scope: at(sys), ms: SLOW_CALL_MS, query: { group: "board", due: "overdue", pageSize: "1" } });
@@ -195,10 +171,17 @@ export function homeApi(tenantId: string): HomeApi {
     undo: (sys, token, key) => call("POST", "/undo", { scope: at(sys), key, body: { token } }),
     /** op inbox.dismiss */
     dismiss: (sys, itemId, key) => call("POST", `/inbox/${id(itemId)}/dismiss`, { scope: at(sys), key }),
+    /** op inbox.reopen */
+    reopen: (sys, itemId, key) =>
+      caps.withFallback("inbox.reopen", () => call("POST", `/inbox/${id(itemId)}/reopen`, { scope: at(sys), key }), async () => {
+        throw new KanbanApiError(404, "not_found");
+      }),
+    canReopen: caps.inboxReopen,
+    canNote: caps.note,
     /** op inbox.move */
     place: (to, itemId, key) => call("POST", `/inbox/${id(itemId)}/move`, { scope: at(to.systemId), key, body: { boardId: to.boardId, columnId: to.columnId } }),
     /** op inbox.quickAdd */
-    note: async (sys, title, key) => inboxOf(await call<ApiInbox>("POST", "/inbox", { scope: at(sys), key, body: { title } })),
+    note: async (sys, title, key, note) => inboxOf(await call<ApiInbox>("POST", "/inbox", { scope: at(sys), key, body: { title, ...(note ? { note } : {}) } })),
     /** op cards.create */
     create: (to, task, key) =>
       call("POST", `/boards/${id(to.boardId)}/cards`, {
@@ -212,16 +195,20 @@ export function homeApi(tenantId: string): HomeApi {
 export const kanbanApi = {
   /** op cards.detail + cards.get */
   card: readCard,
-  /** op boards.members.list (ผู้ดูแลบอร์ดเท่านั้น) + boards.table — คนที่เลือกเป็นผู้รับผิดชอบได้ · ยังไม่มีคำสั่งที่คืนพนักงานทั้งร้านให้ผู้แก้ไข (คำขอใน K5a-notes) */
+  /** คนที่เลือกเป็นผู้รับผิดชอบได้ — op boards.assignees.list (ครบทั้งร้าน) · ถอย: boards.table (คนที่มีงานในบอร์ด)
+   *  บวก boards.members.list เสมอ: มีตำแหน่งในร้าน (ผู้ดูแลบอร์ดเท่านั้น คนอื่น 403 = ไม่มีตำแหน่ง) */
   assignable: async (scope: Scope, boardId: string): Promise<(Person & { role?: string })[]> => {
+    const at = `/boards/${id(boardId)}`;
     const [m, p] = await Promise.allSettled([
-      call<{ userId: string; name: string; tenantRole: string }[]>("GET", `/boards/${id(boardId)}/members`, { scope }),
-      kanbanApi.people(scope, boardId),
+      call<{ userId: string; name: string; tenantRole: string }[]>("GET", `${at}/members`, { scope }),
+      caps.withFallback("boards.assignees.list", async () => ({ all: true, list: await call<Person[]>("GET", `${at}/assignees`, { scope }) }), async () => ({ all: false, list: await kanbanApi.people(scope, boardId) })),
     ]);
-    if (m.status === "rejected" && p.status === "rejected") throw p.reason;
-    const out = new Map<string, Person & { role?: string }>();
-    if (m.status === "fulfilled") for (const x of m.value) out.set(x.userId, { userId: x.userId, name: x.name, role: x.tenantRole });
-    if (p.status === "fulfilled") for (const x of p.value) if (!out.has(x.userId)) out.set(x.userId, { userId: x.userId, name: x.name });
+    if (p.status === "rejected" && m.status === "rejected") throw p.reason;
+    const members = m.status === "fulfilled" ? m.value : [];
+    const role = new Map(members.map((x) => [x.userId, x.tenantRole]));
+    if (p.status === "fulfilled" && p.value.all) return p.value.list.map((x) => ({ userId: x.userId, name: x.name, role: role.get(x.userId) }));
+    const out = new Map<string, Person & { role?: string }>(members.map((x) => [x.userId, { userId: x.userId, name: x.name, role: x.tenantRole }]));
+    if (p.status === "fulfilled") for (const x of p.value.list) if (!out.has(x.userId)) out.set(x.userId, { userId: x.userId, name: x.name });
     return [...out.values()];
   },
   /** op boards.list */

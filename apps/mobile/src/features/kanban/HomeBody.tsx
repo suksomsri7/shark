@@ -8,7 +8,7 @@ import { useLang } from "@/src/i18n";
 import { shadow, useTheme } from "@/src/theme/index";
 import { Tick } from "./CardBody";
 import { lateColors } from "./colors";
-import { agoText, groupTasks, taskChip, type GroupKey, type HomeBoard, type InboxItem } from "./home";
+import { agoText, byBranch, groupTasks, taskChip, type GroupKey, type HomeBoard, type InboxItem } from "./home";
 import type { HomeData } from "./homeStore";
 import { useKbT, type KbKey } from "./strings";
 
@@ -175,7 +175,7 @@ function InboxRow({ item, now, first, last, canPlace, onOpen, onPlace, onDrop }:
   );
 }
 
-/** ติดดาว → บอร์ดของสาขา → ทั้งกิจการ (ชื่อสาขายังไม่มีคำสั่งคืนให้ — คำขอใน K5b-notes) · หลายระบบ = แยกตามชื่อระบบ */
+/** ติดดาว → สาขาละกลุ่ม → ทั้งกิจการ (เซิร์ฟเวอร์รุ่นก่อนไม่บอกชื่อสาขา = "บอร์ดของสาขา" กลุ่มเดียว) · หลายระบบ = แยกตามชื่อระบบ */
 export function BoardList({ data, onOpen }: { data: HomeData; onOpen: (b: HomeBoard) => void }) {
   const { c } = useTheme();
   const t = useKbT();
@@ -187,7 +187,7 @@ export function BoardList({ data, onOpen }: { data: HomeData; onOpen: (b: HomeBo
     ...(systems.length > 1
       ? systems.map((s) => ({ key: s.id, title: s.label, rows: rest.filter((x) => x.systemId === s.id) }))
       : [
-          { key: "branch", title: t("branchBoards"), rows: rest.filter((x) => x.unitId) },
+          ...byBranch(rest).map((x) => ({ key: x.key, title: x.name ?? t("branchBoards"), rows: x.rows })),
           { key: "shop", title: t("wholeShop"), rows: rest.filter((x) => !x.unitId) },
         ]),
   ].filter((s) => s.rows.length > 0);

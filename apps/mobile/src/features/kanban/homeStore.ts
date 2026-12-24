@@ -3,8 +3,8 @@
 //   🔴 แถวที่เพิ่งติ๊ก (`jobs`) อยู่ที่เดิมในสภาพ "เสร็จแล้ว" จนแถบย้อนกลับหาย (`settle`) — ยุบทันที = งานถัดไปเลื่อนมาอยู่ใต้นิ้ว · ระหว่างนั้นไม่รับผลโหลดงาน (แถวต้องไม่ขยับ)
 //   🔴 ผลโหลดของส่วนไหนใช้ได้เมื่อไม่มีการเขียนของส่วนนั้นคาบเกี่ยว (`writes`) — หลักเดียวกับ boardStore.ts / cardStore.ts
 //   แต่ละแถวเป็นอิสระต่อกัน (ติ๊กหลายงานรวดได้ ไม่รอกัน) · คำสั่งของแถวเดียวกันส่งตามลำดับ (`chain`)
-//   ทิ้งงานเข้า: ซ่อนทันที แต่ส่งจริงเมื่อแถบ "ย้อนกลับ" หายไป (เซิร์ฟเวอร์ไม่มีคำสั่งเปิดรายการคืน)
-//   🔴 สิทธิ์: my-tasks ไม่บอกบทบาทในบอร์ด ⇒ วงกลมติ๊ก/บอร์ดปลายทางแสดงเมื่อรู้แน่ว่าแก้ได้ (เจ้าของร้าน = ผู้ดูแลทุกบอร์ด · คนอื่นถาม boards.get)
+//   ทิ้งงานเข้า: เซิร์ฟเวอร์เปิดรายการคืนได้ (`canReopen`) = ส่งทันที ย้อนด้วย inbox.reopen · ไม่ได้ = ซ่อนไว้ก่อน ส่งจริงเมื่อแถบ "ย้อนกลับ" หายไป
+//   🔴 สิทธิ์: เซิร์ฟเวอร์รุ่นใหม่บอกมากับแถว (`can`) · รุ่นก่อนไม่บอก ⇒ วงกลมติ๊ก/บอร์ดปลายทางแสดงเมื่อรู้แน่ว่าแก้ได้ (เจ้าของร้าน = ผู้ดูแลทุกบอร์ด · คนอื่นถาม boards.get)
 import type { BoardFetch } from "./boardStore";
 import type { HomeBoard, HomeTask, InboxItem, Place } from "./home";
 import type { BoardRole } from "./model";
@@ -35,6 +35,8 @@ export type HomeData = {
   counts: Counts | null | "none";
   errors: Partial<Record<Sect, unknown>>;
   canAdd: boolean;
+  /** งานเข้ารับรายละเอียดได้ */
+  canNote: boolean;
 };
 export type NewTask = { title: string; dueAt: string | null; assigneeUserId: string | null; description: string | null };
 export type HomeApi = {
@@ -48,7 +50,12 @@ export type HomeApi = {
   undo(systemId: string, token: string, key: string): Promise<unknown>;
   dismiss(systemId: string, itemId: string, key: string): Promise<unknown>;
   place(to: Place, itemId: string, key: string): Promise<unknown>;
-  note(systemId: string, title: string, key: string): Promise<Omit<InboxItem, "systemId">>;
+  /** op inbox.reopen · ใช้เมื่อ `canReopen()` */
+  reopen?(systemId: string, itemId: string, key: string): Promise<unknown>;
+  canReopen?(): boolean;
+  /** inbox.quickAdd รับรายละเอียด */
+  canNote?(): boolean;
+  note(systemId: string, title: string, key: string, note?: string): Promise<Omit<InboxItem, "systemId">>;
   create(to: Place, task: NewTask, key: string): Promise<{ id: string }>;
 };
 export type HomeDeps = {
@@ -92,6 +99,9 @@ export class HomeStore {
   private chain = new Map<string, Promise<unknown>>();
   private jobs = new Map<string, Job>();
   private held: { item: InboxItem; undo: HomeUndo } | null = null;
+  /** ทิ้งที่ส่งไปแล้ว ยังย้อนได้ · gone = เซิร์ฟเวอร์ทิ้งแล้ว (หรือไม่แน่ใจ) ต้องสั่งเปิดคืน */
+  private tossed: { item: InboxItem; undo: HomeUndo; undone: boolean; gone: Promise<boolean> } | null = null;
+  private wantCounts = false;
 
   constructor(private readonly deps: HomeDeps) {
     this.data = this.view();
@@ -102,22 +112,24 @@ export class HomeStore {
   }
 
   // ───────── จอ = base − hidden ─────────
-  private canTick(boardId: string): boolean {
-    return !this.denied.tick && (this.info.get(boardId)?.tick ?? this.deps.owner);
+  private canTick(x: Pick<HomeTask, "boardId" | "can">): boolean {
+    const known = this.info.get(x.boardId)?.tick; // false = เพิ่งถูกปฏิเสธ
+    return !this.denied.tick && known !== false && (x.can ?? known ?? this.deps.owner);
   }
   private canAddTo(boardId: string): boolean | null {
-    return this.denied.add ? false : (this.info.get(boardId)?.add ?? (this.deps.owner ? true : null));
+    return this.denied.add ? false : (this.info.get(boardId)?.add ?? this.base.boards?.find((x) => x.id === boardId)?.can ?? (this.deps.owner ? true : null));
   }
   private view(): HomeData {
     const show = <T extends { id: string }>(l: T[] | null) => l && l.filter((x) => !this.hidden.has(x.id));
     return {
       systems: this.systems,
-      tasks: show(this.base.tasks)?.map((x) => ({ ...x, tick: this.jobs.has(x.id) || this.canTick(x.boardId), done: this.jobs.has(x.id) })) ?? null,
+      tasks: show(this.base.tasks)?.map((x) => ({ ...x, tick: this.jobs.has(x.id) || this.canTick(x), done: this.jobs.has(x.id) })) ?? null,
       inbox: show(this.base.inbox),
       boards: this.base.boards?.map((x) => ({ ...x, add: this.canAddTo(x.id) })) ?? null,
       counts: this.counts,
       errors: { ...this.errors },
       canAdd: !this.denied.add && !!this.systems?.length,
+      canNote: this.deps.api.canNote?.() === true,
     };
   }
   private emit(): void {
@@ -179,7 +191,13 @@ export class HomeStore {
         put = () => void (this.base.inbox = rows);
       } else {
         const rows = await this.each((id) => this.deps.api.boards(id));
-        put = () => void (this.base.boards = rows);
+        put = () => {
+          this.base.boards = rows;
+          // เซิร์ฟเวอร์รุ่นใหม่ส่งจำนวนมากับรายการบอร์ดแล้ว ⇒ ไม่ต้องเรียก overview
+          if (rows.every((b) => b.count)) this.counts = Object.fromEntries(rows.map((b) => [b.id, b.count!]));
+          else if (this.wantCounts) void this.loadCounts();
+          this.wantCounts = false;
+        };
       }
     } catch (e) {
       if (!this.alive || my !== this.seq[s]) return;
@@ -202,12 +220,14 @@ export class HomeStore {
     delete this.errors[s];
     put();
     this.emit();
-    if (s === "tasks") void this.learn((this.base.tasks ?? []).map((x) => ({ id: x.boardId, systemId: x.systemId })));
+    if (s === "tasks") void this.learn((this.base.tasks ?? []).filter((x) => x.can === undefined).map((x) => ({ id: x.boardId, systemId: x.systemId })));
     else void this.findPlace();
   }
 
   /** op overview — ใช้เฉพาะแท็บบอร์ด (หนักกว่ารายการอื่น) */
   async loadCounts(): Promise<void> {
+    if (!this.base.boards) return void (this.wantCounts = true); // รอดูก่อนว่ารายการบอร์ดมีจำนวนมาให้ไหม
+    if (this.base.boards.every((b) => b.count)) return;
     const my = ++this.seq.counts;
     try {
       const systems = this.systems ?? (await this.deps.api.systems());
@@ -267,7 +287,8 @@ export class HomeStore {
     if (this.deps.owner || !this.base.inbox?.length) return;
     for (const b of this.base.boards ?? []) {
       if (this.denied.add || [...this.info.values()].some((x) => x.add)) return;
-      await this.learn([b]);
+      if (this.canAddTo(b.id)) return;
+      if (b.can === undefined) await this.learn([b]);
     }
   }
   /** คอลัมน์ของบอร์ดปลายทาง */
@@ -329,7 +350,7 @@ export class HomeStore {
   /** op cards.complete */
   complete(id: string): void {
     const task = this.base.tasks?.find((x) => x.id === id);
-    if (!task || this.hidden.has(id) || this.jobs.has(id) || !this.canTick(task.boardId)) return;
+    if (!task || this.hidden.has(id) || this.jobs.has(id) || !this.canTick(task)) return;
     const send = this.keyed((key) => this.deps.api.complete(task.systemId, id, key));
     this.begin(["tasks"]);
     const undo: HomeUndo = { kind: "task", id };
@@ -383,6 +404,7 @@ export class HomeStore {
   /** ปุ่ม "ย้อนกลับ" บนแถบ — กดซ้ำก่อนจอวาดใหม่ไม่ทำสองครั้ง · งาน: op undo · งานเข้า: ยกเลิกการทิ้งที่ยังไม่ส่ง */
   undo(u: HomeUndo): void {
     if (u.kind === "inbox") {
+      if (this.tossed?.undo === u) return this.untoss();
       if (this.held?.undo !== u) return;
       this.hidden.delete(u.id);
       this.held = null;
@@ -415,16 +437,70 @@ export class HomeStore {
     });
   }
 
-  /** ทิ้งงานเข้า · op inbox.dismiss — ยังไม่ส่งจนกว่า `flush` */
+  /** ทิ้งงานเข้า · op inbox.dismiss — ย้อนได้ที่เซิร์ฟเวอร์ = ส่งเลย · ไม่ได้ = ยังไม่ส่งจนกว่า `flush` */
   dismiss(id: string): void {
     const item = this.base.inbox?.find((x) => x.id === id);
     if (!item || this.hidden.has(id)) return;
     this.flush();
     const undo: HomeUndo = { kind: "inbox", id };
-    this.held = { item, undo };
     this.hidden.add(id);
+    if (this.deps.api.reopen && this.deps.api.canReopen?.()) this.toss(item, undo);
+    else this.held = { item, undo };
     this.emit();
     this.say({ kind: "dismissed", title: item.title, undo });
+  }
+  private toss(item: InboxItem, undo: HomeUndo): void {
+    const send = this.keyed((key) => this.deps.api.dismiss(item.systemId, item.id, key));
+    this.begin(["inbox"]);
+    const job = { item, undo, undone: false, gone: Promise.resolve(false) };
+    this.tossed = job;
+    job.gone = this.inTurn(item.id, send)
+      .then(
+        () => true,
+        (e) => {
+          this.stale.add("inbox");
+          if (statusOf(e) === 404 || (job.undone && unanswered(e))) return true;
+          this.hidden.delete(item.id);
+          if (!job.undone) this.say({ kind: "failed", error: e });
+          return false;
+        },
+      )
+      .then((gone) => {
+        if (gone && !job.undone) this.drop("inbox", item.id);
+        return gone;
+      })
+      .finally(() => {
+        this.end(["inbox"]);
+        this.emit();
+      });
+  }
+  /** op inbox.reopen — กลับมาที่เดิมทันที · ทิ้งไม่เคยสำเร็จ = ไม่มีอะไรให้เปิดคืน */
+  private untoss(): void {
+    const job = this.tossed!;
+    const { item } = job;
+    this.tossed = null;
+    job.undone = true;
+    this.hidden.delete(item.id);
+    const put = () => {
+      if (this.base.inbox && !this.base.inbox.some((x) => x.id === item.id)) this.base.inbox = [...this.base.inbox, item].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    };
+    put();
+    this.begin(["inbox"]);
+    this.emit();
+    void (async () => {
+      if (!(await job.gone)) return;
+      const send = this.keyed((key) => this.deps.api.reopen!(item.systemId, item.id, key));
+      this.stale.add("inbox");
+      try {
+        await this.inTurn(item.id, send);
+      } catch (e) {
+        this.drop("inbox", item.id);
+        this.say({ kind: "failed", error: e });
+      }
+    })().finally(() => {
+      this.end(["inbox"]);
+      this.emit();
+    });
   }
   /** แถบย้อนกลับหายแล้ว/ออกจากจอ ⇒ ทิ้งจริง · true = เพิ่งส่ง (แถบย้อนกลับใช้ไม่ได้แล้ว ต้องปิด) */
   flush(): boolean {
@@ -494,7 +570,7 @@ export class HomeStore {
         this.say({ kind: "added", col: `${to.boardName} · ${to.columnName}` });
       } else {
         const systemId = this.systems?.[0]?.id ?? "";
-        const made = { ...(await this.deps.api.note(systemId, task.title, key)), systemId };
+        const made = { ...(await (task.description ? this.deps.api.note(systemId, task.title, key, task.description) : this.deps.api.note(systemId, task.title, key))), systemId };
         this.base.inbox = this.base.inbox && [made, ...this.base.inbox.filter((x) => x.id !== made.id)];
         this.say({ kind: "noted" });
       }

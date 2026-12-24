@@ -210,7 +210,7 @@ function WhoPick({ ctl, to, value, onBack, onPick }: { ctl: HomeCtl; to: Place; 
 
 type Step = "main" | "place" | "due" | "who";
 /** จดงาน: พิมพ์ → บันทึก · ที่เก็บเริ่มที่ใช้ล่าสุด (เปิดจากแท็บงานเข้า = งานเข้า)
- *  งานเข้ารับแค่ชื่องาน ⇒ แถวกำหนดส่ง/มอบให้/รายละเอียดมีเมื่อเลือกบอร์ดแล้ว · พิมพ์รายละเอียดไว้แล้วเปลี่ยนเป็นงานเข้า = ช่องยังอยู่ และบันทึกไม่ได้จนกว่าจะเลือกบอร์ดหรือลบออก */
+ *  งานเข้าไม่มีกำหนดส่ง/ผู้รับผิดชอบ ⇒ สองแถวนี้มีเมื่อเลือกบอร์ดแล้ว · รายละเอียดเก็บในงานเข้าได้เมื่อเซิร์ฟเวอร์รับ (`canNote`) · ไม่รับและพิมพ์ไว้แล้วเปลี่ยนเป็นงานเข้า = ช่องยังอยู่ และบันทึกไม่ได้จนกว่าจะเลือกบอร์ดหรือลบออก */
 export function QuickAddSheet({ ctl, open, start, onClose }: { ctl: HomeCtl; open: boolean; start: Place | null; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
@@ -255,7 +255,7 @@ export function QuickAddSheet({ ctl, open, start, onClose }: { ctl: HomeCtl; ope
   };
   const text = title.trim();
   const dueAt = due === undefined ? isoAt(dayOfMs(ctl.now), 23, 59) : due; // 23:59 = ตั้งแค่วัน
-  const task = newTaskOf(to, { title, dueAt, assigneeUserId: who?.userId ?? null, detail });
+  const task = newTaskOf(to, { title, dueAt, assigneeUserId: who?.userId ?? null, detail }, ctl.data.canNote);
   const submit = async () => {
     if (!text || busy || task === "titleOnly") return;
     const mine = visit.current;
@@ -340,14 +340,14 @@ export function QuickAddSheet({ ctl, open, start, onClose }: { ctl: HomeCtl; ope
               <Field testID="kanban.quick.due" label={t("due")} value={dueAt ? dueText(dueAt, ctl.now, lang) : t("noDueYet")} onPress={() => setStep("due")} />
               <Line />
               <Field testID="kanban.quick.who" label={t("assignTo")} value={who ? (who.userId === me?.userId ? t("meWord") : who.name) : t("nobodyYet")} onPress={() => setStep("who")} />
-              {detail === null ? (
-                <Pressable testID="kanban.quick.more" onPress={() => setDetail("")} accessibilityRole="button" style={styles.moreHit}>
-                  <Text style={[styles.more, { color: c.text }]}>{t("moreDetail")}</Text>
-                </Pressable>
-              ) : null}
             </>
           ) : null}
-          {detail !== null && (to || detail.trim()) ? (
+          {detail === null && (to || ctl.data.canNote) ? (
+            <Pressable testID="kanban.quick.more" onPress={() => setDetail("")} accessibilityRole="button" style={styles.moreHit}>
+              <Text style={[styles.more, { color: c.text }]}>{t("moreDetail")}</Text>
+            </Pressable>
+          ) : null}
+          {detail !== null && (to || ctl.data.canNote || detail.trim()) ? (
             <TextInput testID="kanban.quick.detail" accessibilityLabel={t("detail")} value={detail} onChangeText={setDetail} autoFocus={!detail} multiline textAlignVertical="top" maxLength={20000} placeholder={t("detail")} placeholderTextColor={c.placeholder} style={[styles.area, { color: c.text, borderColor: c.divider }]} />
           ) : null}
         </ScrollView>

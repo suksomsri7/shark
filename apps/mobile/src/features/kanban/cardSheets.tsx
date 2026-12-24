@@ -48,7 +48,7 @@ export function CardSheets({ ctl }: { ctl: CardCtl }) {
           close();
         }}
       />
-      <KbSheet visible={sheet === "people" && can.edit} onClose={close} testID="kanban.people.sheet">
+      <KbSheet visible={sheet === "people" && can.people} onClose={close} testID="kanban.people.sheet">
         <PeoplePick ctl={ctl} data={data} onClose={close} />
       </KbSheet>
       <KbSheet visible={sheet === "due" && can.edit} onClose={close} testID="kanban.due.sheet">
@@ -173,7 +173,7 @@ function PeoplePick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onCl
             ))}
             {!shown.length ? <Text style={[styles.note, { color: c.textDim }]}>{t("noPeople")}</Text> : null}
           </ScrollView>
-          {/* op: cards.assignees.set */}
+          {/* op: cards.assignees.change */}
           <View style={styles.cta}>
             <CtaButton
               flat
@@ -201,7 +201,9 @@ function LabelPick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClo
   const t = useKbT();
   const [touched, setTouched] = useState<Touched>({});
   const { state, again } = useSheetLoad(ctl.loadLabels);
-  const now = ctl.labels.filter((l) => data.card.labels.includes(l.name));
+  // ป้ายที่ติดอยู่ต้องเห็นเสมอ แม้ไม่อยู่ในรายการของบอร์ด (รู้ id จากการ์ด)
+  const all = [...ctl.labels, ...(data.card.tags ?? []).filter((x) => !ctl.labels.some((l) => l.id === x.id))];
+  const now = all.filter((l) => data.card.labels.includes(l.name));
   const isOn = (l: { id: string }) => touched[l.id] ?? now.some((x) => x.id === l.id);
   /** การ์ดมีป้ายที่ไม่อยู่ในรายการของบอร์ด — บันทึกแล้วป้ายนั้นจะหลุด จึงไม่ให้บันทึก */
   const stuck = now.length < data.card.labels.length;
@@ -217,18 +219,18 @@ function LabelPick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClo
       ) : (
         <>
           <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
-            {ctl.labels.map((l, i) => (
+            {all.map((l, i) => (
               <Choice key={l.id} testID={`kanban.labels.pick.${l.id}`} first={i === 0} on={isOn(l)} lead={<View style={[styles.dot, { backgroundColor: dotColor(c, l.color) }]} />} title={l.name} onPress={() => setTouched((s) => ({ ...s, [l.id]: !isOn(l) }))} />
             ))}
           </ScrollView>
-          {/* op: cards.labels.set */}
+          {/* op: cards.labels.change */}
           <View style={styles.cta}>
             <CtaButton
               flat
               testID="kanban.labels.save"
               label={t("doneBtn")}
               onPress={() => {
-                ctl.store?.setLabels(ctl.labels.filter(isOn), now);
+                ctl.store?.setLabels(all.filter(isOn), now);
                 onClose();
               }}
             />
