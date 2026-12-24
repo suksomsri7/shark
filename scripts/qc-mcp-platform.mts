@@ -284,8 +284,8 @@ try {
   const exCalls = await Promise.all(ex.map((n) => callTool(kGen, n, {})));
   const restEx = await Promise.all(ex.map((n) => restAllows(kGen, n)));
   // ORACLE-EDIT (H1-R1 23 ธ.ค. · ใบงานซ่อน AI ของเราเอง ข้อ 2): สวิตช์ LEKHA_OWN_AI ปิด (ค่าเริ่มต้น) ⇒ ประตู REST ปฏิเสธ ask_clarify + list_memories (มีความหมายเฉพาะกับ AI ของเรา) · propose_plan/open_system ยังผ่าน · เปิด = ผ่านทั้ง 4 เหมือนเดิม
-  const restWant = process.env.LEKHA_OWN_AI === "1" ? [true, true, true, true] : [false, true, true, false];
-  chk("A4", `${ex.join("/")} ไม่อยู่ในรายการ · เรียกแล้ว not_for_mcp · list_systems ยังอยู่ · load_skill ไม่ออก · ประตู REST ตามสวิตช์ (เปิด = ผ่านทั้ง 4 · ปิด = เหลือ propose_plan/open_system)`, ex.every((n) => !names.includes(n)) && names.includes("list_systems") && !names.includes("load_skill") && exCalls.every((r) => r.json?.result?.structuredContent?.error?.code === "not_for_mcp") && JSON.stringify(restEx) === JSON.stringify(restWant), "ตัดออก", JSON.stringify({ listed: ex.filter((n) => names.includes(n)), codes: exCalls.map((r) => r.json?.result?.structuredContent?.error?.code), restEx }));
+  const restWant = process.env.LEKHA_OWN_AI === "1" ? [true, false, true, true] : [false, false, true, false]; // ORACLE-EDIT (H2-R1 ข้อ 1 · 24 ธ.ค.): propose_plan ปฏิเสธทาง REST ทั้งสองค่า (AI ภายนอกเสนอทีละรายการ)
+  chk("A4", `${ex.join("/")} ไม่อยู่ในรายการ · เรียกแล้ว not_for_mcp · list_systems ยังอยู่ · load_skill ไม่ออก · ประตู REST ตามสวิตช์ (propose_plan ปฏิเสธเสมอ · เปิด = อีก 3 ตัวผ่าน · ปิด = เหลือ open_system)`, ex.every((n) => !names.includes(n)) && names.includes("list_systems") && !names.includes("load_skill") && exCalls.every((r) => r.json?.result?.structuredContent?.error?.code === "not_for_mcp") && JSON.stringify(restEx) === JSON.stringify(restWant), "ตัดออก", JSON.stringify({ listed: ex.filter((n) => names.includes(n)), codes: exCalls.map((r) => r.json?.result?.structuredContent?.error?.code), restEx }));
   // ═══ C1 ข้อความปฏิเสธของ MCP ═══
   const c1acc = await callTool(kGen, "account_list_documents", {});
   const c1meet = await callTool(kGen, "meeting_list_channels", {});
