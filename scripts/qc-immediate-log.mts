@@ -6,7 +6,7 @@ process.env.LEKA_OAUTH_ORIGIN = "http://127.0.0.1:3999";
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 type Any = import("./qc-immediate-lib.mjs").Any;
-const { P, cut, makeRunner, openShop } = await import("./qc-immediate-lib.mts");
+const { P, cut, makeRunner, openShop } = await import("./qc-immediate-lib.mjs");
 const { chk, section, end } = makeRunner("IL", "qc-immediate-log");
 
 let q: Awaited<ReturnType<typeof openShop>> | null = null;
@@ -135,7 +135,7 @@ try {
     const x = await create(G.tk, B, `ผ่าน MCP ${rand}`);
     const l = await call(G.tk, "leka_actions", {});
     const text = JSON.stringify(l);
-    chk("6.3", "AI เห็นเฉพาะงานของการเชื่อมตัวเอง ไม่มีชื่อการ์ด ชื่อบอร์ด หรือชื่อคน", (S(l).items as Any[]).some((i) => i.id === S(x).actionId) && !(S(l).items as Any[]).some((i) => i.id === S(peers).actionId) && !text.includes(rand + '"') && !text.includes("ผ่าน MCP") && !text.includes("คน work"), l);
+    chk("6.3", "AI เห็นเฉพาะงานของการเชื่อมตัวเอง ไม่มีชื่อการ์ด ชื่อบอร์ด หรือชื่อคน", (S(l).items as Any[]).some((i) => i.id === S(x).actionId) && !(S(l).items as Any[]).some((i) => i.id === S(peers).actionId) && !text.includes(` ${rand}`) && !text.includes("ผ่าน MCP") && !text.includes("คน work"), l);
     const other = await call(G.tk, "leka_undo", { ids: [S(peers).actionId] });
     chk("6.4", "AI ย้อนงานของการเชื่อมอื่นไม่ได้ แม้เป็นคนเดียวกันหรือเจ้าของ", S(other).items?.[0]?.ok === false, other);
     await setLevel("DRAFT");
