@@ -25,7 +25,6 @@ export type ClientDeps = WebhookDeps;
 /** ข้อผิดพลาดของการลงทะเบียน (RFC 7591 §3.2.2) */
 export type RegisterError = { error: "invalid_redirect_uri" | "invalid_client_metadata"; error_description: string };
 
-const ALLOWED_GRANTS = new Set(["authorization_code", "refresh_token"]);
 const cleanName = (v: unknown): string =>
   String(typeof v === "string" ? v : "")
     .replace(/[\u0000-\u001f\u007f​-‏‪-‮⁦-⁩]/g, "")
@@ -44,9 +43,10 @@ export function validateClientMetadata(m: Record<string, unknown>): { ok: true; 
     const p = redirectUriProblem(u);
     if (p) return { ok: false, err: { error: "invalid_redirect_uri", error_description: `invalid redirect_uri: ${String(u).slice(0, 200)} — must be https, or http on a loopback host (127.0.0.1, [::1], localhost); no fragment` } };
   }
+  // grant ที่ไม่รองรับ (เช่น jwt-bearer ในเอกสาร CIMD ของ claude.ai) = ข้าม ไม่ปฏิเสธทั้งแอป — ปลายทางโทเคนรับแค่ authorization_code/refresh_token อยู่แล้ว
   const grants = m.grant_types;
-  if (grants !== undefined && (!Array.isArray(grants) || grants.some((g) => !ALLOWED_GRANTS.has(String(g))))) {
-    return { ok: false, err: { error: "invalid_client_metadata", error_description: "grant_types may only contain authorization_code and refresh_token" } };
+  if (grants !== undefined && (!Array.isArray(grants) || (grants.length > 0 && !grants.includes("authorization_code")))) {
+    return { ok: false, err: { error: "invalid_client_metadata", error_description: "grant_types must include authorization_code" } };
   }
   const rts = m.response_types;
   if (rts !== undefined && (!Array.isArray(rts) || rts.some((r) => r !== "code"))) {
