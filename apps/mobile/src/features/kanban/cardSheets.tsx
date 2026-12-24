@@ -1,18 +1,21 @@
 // แผ่นล่างของจอการ์ด (วางนอก AiryScreen): ย้าย · เมนู · ผู้รับผิดชอบ (PickPeople.png) · กำหนดส่ง (DueSheet.png) · ป้าย (PickLabels.png) · รายละเอียด
-//   เลือกแล้วกด เสร็จ/บันทึก จึงส่ง · ปิดแผ่นเฉย ๆ = ไม่เปลี่ยนอะไร · ผลขึ้นจอทันที ผิดพลาดบอกบนแถบของจอการ์ด
-import { useEffect, useState, type ReactNode } from "react";
+//   เลือกแล้วกด เสร็จ/บันทึก จึงส่ง · ปิดแผ่นเฉย ๆ = ไม่เปลี่ยนอะไร (ยกเว้นรายละเอียด: ปิด = บันทึก ข้อความยาวห้ามหาย) · ผลขึ้นจอทันที ผิดพลาดบอกบนแถบของจอการ์ด
+//   🔴 แผ่นจำแค่ "ข้อที่ผู้ใช้แตะ" ที่เหลืออ่านจากค่าล่าสุดของการ์ดเสมอ · คน/ป้ายเลือกได้เมื่อรายการโหลดสำเร็จแล้วเท่านั้น
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Icon, Loading } from "@/src/components/airy";
 import { MonthGrid } from "@/src/components/calendar/MonthGrid";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
-import { addDays, addMonths, dayOfIso, dayOfMs, hhmm, isoAt, minuteText, monthYear, shortDate, ymOf } from "@/src/lib/cal-date";
+import { addDays, addMonths, dayOfMs, isoAt, minuteText, monthYear, shortDate, ymOf } from "@/src/lib/cal-date";
 import { useTheme } from "@/src/theme/index";
 import { kbLoadFail } from "./api";
 import { Avatar } from "./CardBody";
 import type { CardData, Person } from "./cardStore";
 import { dotColor } from "./colors";
+import { dueDraft } from "./due";
+import { plainOf } from "./richtext";
 import { MoveSheet } from "./sheets";
 import { useKbT, type KbKey } from "./strings";
 import { CtaButton, KbSheet, PlainIconBtn, useSheetPad } from "./ui";
@@ -53,9 +56,7 @@ export function CardSheets({ ctl }: { ctl: CardCtl }) {
       <KbSheet visible={sheet === "labels" && can.label} onClose={close} testID="kanban.labels.sheet">
         <LabelPick ctl={ctl} data={data} onClose={close} />
       </KbSheet>
-      <KbSheet visible={sheet === "detail" && can.edit} onClose={close} testID="kanban.detail.sheet">
-        <DetailEdit ctl={ctl} data={data} onClose={close} />
-      </KbSheet>
+      {sheet === "detail" && can.edit ? <DetailSheet ctl={ctl} data={data} onClose={close} /> : null}
     </>
   );
 }
@@ -108,62 +109,83 @@ export function Choice({ testID, on, first, lead, title, sub, onPress }: { testI
 export type Picked = Person & { role?: string };
 export const ROLES: Record<string, KbKey> = { OWNER: "roleOWNER", MANAGER: "roleMANAGER", STAFF: "roleSTAFF" };
 
+type Load = "loading" | "ok" | { bad: string };
+/** โหลดของแผ่นตอนเปิด · ล้ม = ข้อความ + ลองใหม่ */
+function useSheetLoad(run: () => Promise<void>): { state: Load; again: () => void } {
+  const [state, setState] = useState<Load>("loading");
+  const again = () => {
+    setState("loading");
+    run().then(
+      () => setState("ok"),
+      (e) => setState({ bad: kbLoadFail(e).text }),
+    );
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- โหลดครั้งเดียวต่อการเปิดแผ่น
+  useEffect(again, []);
+  return { state, again };
+}
+/** ยังไม่มีรายการ = ไม่มีอะไรให้เลือกและไม่มีปุ่ม "เสร็จ" */
+function SheetWait({ id, state, again }: { id: string; state: Load; again: () => void }) {
+  const { c } = useTheme();
+  const t = useKbT();
+  if (typeof state === "string") return <Loading testID={`kanban.${id}.loading`} />;
+  return (
+    <>
+      <Text testID={`kanban.${id}.load-error`} accessibilityLiveRegion="polite" style={[styles.wait, { color: c.text }]}>
+        {state.bad}
+      </Text>
+      <CtaButton flat testID={`kanban.${id}.retry`} label={t("retry")} onPress={again} />
+    </>
+  );
+}
+/** ข้อที่ผู้ใช้แตะ: id → เลือก/ไม่เลือก */
+type Touched = Record<string, boolean>;
+
 function PeoplePick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const pad = useSheetPad();
-  const [on, setOn] = useState<Person[]>(data.card.people);
+  const [touched, setTouched] = useState<Touched>({});
   const [q, setQ] = useState("");
-  // คนที่รับผิดชอบอยู่และตัวเราเองเลือกได้เสมอ ไม่ต้องรอโหลด
-  const [list, setList] = useState<Picked[]>(() => merge(data.card.people, ctl.me ? [ctl.me] : []));
-  const [state, setState] = useState<"loading" | "ok" | string>("loading");
-  const load = () => {
-    setState("loading");
-    ctl.assignable().then(
-      (more) => {
-        setList((l) => merge(l, more));
-        setState("ok");
-      },
-      (e) => setState(kbLoadFail(e).text),
-    );
-  };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- โหลดครั้งเดียวต่อการเปิดแผ่น
-  useEffect(load, []);
+  const [more, setMore] = useState<Picked[]>([]);
+  const { state, again } = useSheetLoad(async () => setMore(await ctl.assignable()));
+  const now = data.card.people;
+  const isOn = (p: Person) => touched[p.userId] ?? now.some((x) => x.userId === p.userId);
+  // คนที่รับผิดชอบอยู่ต้องเห็นเสมอ แม้ไม่อยู่ในรายการที่โหลดมา
+  const list = merge(merge(now, ctl.me ? [ctl.me] : []), more);
   const find = q.trim().toLowerCase();
   const shown = list.filter((p) => p.name.toLowerCase().includes(find));
-  const toggle = (p: Person) => setOn((l) => (l.some((x) => x.userId === p.userId) ? l.filter((x) => x.userId !== p.userId) : [...l, { userId: p.userId, name: p.name }]));
   return (
     <KeyboardFrame inSheet bottomInset={pad - 14} style={styles.shrink}>
       <H2>{t("people")}</H2>
-      <View style={[styles.find, { borderColor: c.divider }]}>
-        <Icon name="search" size={18} color={c.text} />
-        <TextInput testID="kanban.people.find" accessibilityLabel={t("findName")} value={q} onChangeText={setQ} placeholder={t("findName")} placeholderTextColor={c.textDim} autoCorrect={false} style={[styles.findIn, { color: c.text }]} />
-      </View>
-      <ScrollView style={styles.list} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        {shown.map((p, i) => (
-          <Choice key={p.userId} testID={`kanban.people.pick.${p.userId}`} first={i === 0} on={on.some((x) => x.userId === p.userId)} lead={<Avatar name={p.name} />} title={p.name} sub={p.role && ROLES[p.role] ? t(ROLES[p.role]!) : undefined} onPress={() => toggle(p)} />
-        ))}
-        {state === "loading" ? <Loading testID="kanban.people.loading" /> : null}
-        {state === "ok" && !shown.length ? <Text style={[styles.note, { color: c.textDim }]}>{t("noPeople")}</Text> : null}
-        {state !== "loading" && state !== "ok" ? (
-          <Pressable testID="kanban.people.retry" onPress={load} accessibilityRole="button" style={styles.opt}>
-            <Text style={[styles.optT, styles.sub, { color: c.textDim }]}>{state}</Text>
-            <Text style={[styles.link, { color: c.text }]}>{t("retry")}</Text>
-          </Pressable>
-        ) : null}
-      </ScrollView>
-      {/* op: cards.assignees.set */}
-      <View style={styles.cta}>
-        <CtaButton
-          flat
-          testID="kanban.people.save"
-          label={t("doneBtn")}
-          onPress={() => {
-            ctl.store?.setPeople(on);
-            onClose();
-          }}
-        />
-      </View>
+      {state !== "ok" ? (
+        <SheetWait id="people" state={state} again={again} />
+      ) : (
+        <>
+          <View style={[styles.find, { borderColor: c.divider }]}>
+            <Icon name="search" size={18} color={c.text} />
+            <TextInput testID="kanban.people.find" accessibilityLabel={t("findName")} value={q} onChangeText={setQ} placeholder={t("findName")} placeholderTextColor={c.textDim} autoCorrect={false} style={[styles.findIn, { color: c.text }]} />
+          </View>
+          <ScrollView style={styles.list} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            {shown.map((p, i) => (
+              <Choice key={p.userId} testID={`kanban.people.pick.${p.userId}`} first={i === 0} on={isOn(p)} lead={<Avatar name={p.name} />} title={p.name} sub={p.role && ROLES[p.role] ? t(ROLES[p.role]!) : undefined} onPress={() => setTouched((s) => ({ ...s, [p.userId]: !isOn(p) }))} />
+            ))}
+            {!shown.length ? <Text style={[styles.note, { color: c.textDim }]}>{t("noPeople")}</Text> : null}
+          </ScrollView>
+          {/* op: cards.assignees.set */}
+          <View style={styles.cta}>
+            <CtaButton
+              flat
+              testID="kanban.people.save"
+              label={t("doneBtn")}
+              onPress={() => {
+                ctl.store?.setPeople(list.filter(isOn).map((p) => ({ userId: p.userId, name: p.name })), now);
+                onClose();
+              }}
+            />
+          </View>
+        </>
+      )}
     </KeyboardFrame>
   );
 }
@@ -176,53 +198,57 @@ export function merge(a: Picked[], b: Picked[]): Picked[] {
 function LabelPick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
-  const [on, setOn] = useState<string[]>(data.card.labels);
+  const [touched, setTouched] = useState<Touched>({});
+  const { state, again } = useSheetLoad(ctl.loadLabels);
+  const now = ctl.labels.filter((l) => data.card.labels.includes(l.name));
+  const isOn = (l: { id: string }) => touched[l.id] ?? now.some((x) => x.id === l.id);
+  /** การ์ดมีป้ายที่ไม่อยู่ในรายการของบอร์ด — บันทึกแล้วป้ายนั้นจะหลุด จึงไม่ให้บันทึก */
+  const stuck = now.length < data.card.labels.length;
   return (
     <>
       <H2>{t("labelRow")}</H2>
-      <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
-        {ctl.labels.map((l, i) => (
-          <Choice
-            key={l.id}
-            testID={`kanban.labels.pick.${l.id}`}
-            first={i === 0}
-            on={on.includes(l.name)}
-            lead={<View style={[styles.dot, { backgroundColor: dotColor(c, l.color) }]} />}
-            title={l.name}
-            onPress={() => setOn((s) => (s.includes(l.name) ? s.filter((x) => x !== l.name) : [...s, l.name]))}
-          />
-        ))}
-      </ScrollView>
-      {/* op: cards.labels.set */}
-      <View style={styles.cta}>
-        <CtaButton
-          flat
-          testID="kanban.labels.save"
-          label={t("doneBtn")}
-          onPress={() => {
-            ctl.store?.setLabels(ctl.labels.filter((l) => on.includes(l.name)));
-            onClose();
-          }}
-        />
-      </View>
+      {state !== "ok" ? (
+        <SheetWait id="labels" state={state} again={again} />
+      ) : stuck ? (
+        <Text testID="kanban.labels.stuck" style={[styles.wait, { color: c.text }]}>
+          {t("labelsStuck")}
+        </Text>
+      ) : (
+        <>
+          <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+            {ctl.labels.map((l, i) => (
+              <Choice key={l.id} testID={`kanban.labels.pick.${l.id}`} first={i === 0} on={isOn(l)} lead={<View style={[styles.dot, { backgroundColor: dotColor(c, l.color) }]} />} title={l.name} onPress={() => setTouched((s) => ({ ...s, [l.id]: !isOn(l) }))} />
+            ))}
+          </ScrollView>
+          {/* op: cards.labels.set */}
+          <View style={styles.cta}>
+            <CtaButton
+              flat
+              testID="kanban.labels.save"
+              label={t("doneBtn")}
+              onPress={() => {
+                ctl.store?.setLabels(ctl.labels.filter(isOn), now);
+                onClose();
+              }}
+            />
+          </View>
+        </>
+      )}
     </>
   );
 }
-
-const DEFAULT_MIN = 18 * 60;
-const minuteOf = (iso: string) => {
-  const [h, m] = hhmm(iso).split(":").map(Number);
-  return (h ?? 0) * 60 + (m ?? 0);
-};
 
 /** เฉพาะกำหนดส่ง (เตือน/วันเริ่ม/ทำซ้ำ = ใบถัดไป) · แอปไม่มีตัวเลือกวันเวลาของเครื่อง ⇒ ปฏิทินเดือนของแอป + แตะชั่วโมง/นาที */
 export function DuePick({ cur, onSave, onClose }: { cur: string | null; onSave: (dueAt: string | null) => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const lang = useLang();
-  const now = dayOfMs(Date.now());
-  const [day, setDay] = useState(cur ? dayOfIso(cur) : now);
-  const [min, setMin] = useState(cur ? minuteOf(cur) : DEFAULT_MIN);
+  const [at] = useState(() => Date.now()); // ค่าที่เลือกให้เองต้องไม่ขยับระหว่างแผ่นเปิด
+  const now = dayOfMs(at);
+  const [pick, setPick] = useState<{ day?: string; min?: number }>({});
+  const { day, min, changed } = dueDraft(cur, pick, at);
+  const setDay = (d: string) => setPick((p) => ({ ...p, day: d }));
+  const setMin = (m: number) => setPick((p) => ({ ...p, min: m }));
   const [open, setOpen] = useState<"day" | "time" | null>(null);
   const [ym, setYm] = useState(ymOf(day));
   const quick = [
@@ -289,7 +315,7 @@ export function DuePick({ cur, onSave, onClose }: { cur: string | null; onSave: 
           testID="kanban.due.save"
           label={t("save")}
           onPress={() => {
-            onSave(isoAt(day, 0, min));
+            if (changed) onSave(isoAt(day, 0, min));
             onClose();
           }}
         />
@@ -311,29 +337,81 @@ export function DuePick({ cur, onSave, onClose }: { cur: string | null; onSave: 
   );
 }
 
-function DetailEdit({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClose: () => void }) {
+/** ปิดแผ่น (แตะข้างนอก/ปุ่มย้อน) = บันทึก เหมือนช่องชื่อ — ไม่ต้องถาม ข้อความไม่หาย
+ *  มีคนแก้ระหว่างเปิดอยู่ = ถามก่อนทับ · ยังไม่ตอบแล้วปิด = เก็บไว้เป็น "ยังไม่ได้บันทึก" */
+function DetailSheet({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const pad = useSheetPad();
-  const [text, setText] = useState(data.card.text);
+  const { store } = ctl;
+  const [from] = useState(() => {
+    const kept = data.unsent.detail;
+    return { text: kept?.text ?? data.card.text, was: kept?.was ?? data.card.text, kept: !!kept, locked: data.card.lossy && !kept };
+  });
+  const [text, setText] = useState(from.text);
+  const [clash, setClash] = useState(false);
+  const last = useRef({ text, ended: from.locked });
+  last.current.text = text;
+  // ถูกปิดจากที่อื่น (สิทธิ์หาย จอถูกถอด) ทั้งที่พิมพ์ค้าง
+  useEffect(() => () => void (last.current.ended ? undefined : store?.keepDetail(last.current.text, from.was)), [store, from]);
+  const end = () => {
+    last.current.ended = true;
+    onClose();
+  };
+  const save = () => {
+    if (store?.describe(text, from.was, clash) === "changed") setClash(true);
+    else end();
+  };
+  if (from.locked) {
+    return (
+      <KbSheet visible onClose={onClose} testID="kanban.detail.sheet">
+        <H2>{t("detail")}</H2>
+        <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+          <Text testID="kanban.detail.read" selectable style={[styles.read, { color: c.text }]}>
+            {plainOf(data.card.text)}
+          </Text>
+        </ScrollView>
+        <Text style={[styles.note, { color: c.textDim }]}>{t("detailLocked")}</Text>
+      </KbSheet>
+    );
+  }
   return (
-    <KeyboardFrame inSheet bottomInset={pad - 14} style={styles.shrink}>
-      <H2>{t("detail")}</H2>
-      <TextInput testID="kanban.detail.input" accessibilityLabel={t("detail")} value={text} onChangeText={setText} autoFocus={!data.card.text} multiline textAlignVertical="top" maxLength={20000} placeholder={t("noDetail")} placeholderTextColor={c.placeholder} style={[styles.area, { color: c.text, borderColor: c.divider }]} />
-      {data.card.lossy ? <Text style={[styles.note, { color: c.textDim }]}>{t("detailLossy")}</Text> : null}
-      {/* op: cards.update */}
-      <View style={styles.cta}>
-        <CtaButton
-          flat
-          testID="kanban.detail.save"
-          label={t("save")}
-          onPress={() => {
-            ctl.store?.describe(text);
-            onClose();
-          }}
-        />
-      </View>
-    </KeyboardFrame>
+    <KbSheet
+      visible
+      onClose={() => {
+        if (!clash) return save();
+        store?.keepDetail(text, from.was);
+        end();
+      }}
+      testID="kanban.detail.sheet"
+    >
+      <KeyboardFrame inSheet bottomInset={pad - 14} style={styles.shrink}>
+        <H2>{t("detail")}</H2>
+        <TextInput testID="kanban.detail.input" accessibilityLabel={t("detail")} value={text} onChangeText={setText} autoFocus={!from.text} multiline textAlignVertical="top" maxLength={20000} placeholder={t("noDetail")} placeholderTextColor={c.placeholder} style={[styles.area, { color: c.text, borderColor: c.divider }]} />
+        {clash ? (
+          <Text testID="kanban.detail.clash" accessibilityLiveRegion="polite" style={[styles.note, { color: c.status.fail }]}>
+            {t("detailClash")}
+          </Text>
+        ) : null}
+        {/* op: cards.update */}
+        <View style={styles.cta}>
+          <CtaButton flat testID="kanban.detail.save" label={t("save")} onPress={save} />
+        </View>
+        {clash || from.kept ? (
+          <Pressable
+            testID="kanban.detail.drop"
+            accessibilityRole="button"
+            onPress={() => {
+              store?.discard("detail");
+              end();
+            }}
+            style={styles.clear}
+          >
+            <Text style={[styles.link, { color: c.text }]}>{t("dropTyped")}</Text>
+          </Pressable>
+        ) : null}
+      </KeyboardFrame>
+    </KbSheet>
   );
 }
 
@@ -350,6 +428,8 @@ const styles = StyleSheet.create({
   find: { flexDirection: "row", alignItems: "center", gap: 10, height: 48, borderWidth: 1.5, borderRadius: 16, paddingHorizontal: 14, marginBottom: 6 },
   findIn: { flex: 1, height: 45, fontSize: 17, padding: 0 },
   cta: { marginTop: 14 },
+  wait: { fontSize: 16, lineHeight: 23, paddingTop: 6, paddingBottom: 18 },
+  read: { fontSize: 16, lineHeight: 23 },
   note: { fontSize: 14, lineHeight: 20, textAlign: "center", paddingTop: 10 },
   link: { fontSize: 15, lineHeight: 22, fontWeight: "600", textDecorationLine: "underline" },
   clear: { minHeight: 44, alignItems: "center", justifyContent: "flex-end" },

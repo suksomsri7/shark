@@ -23,6 +23,7 @@ import { KbTopBar } from "@/src/features/kanban/TopBar";
 import { CtaButton, KbLoadError, KbTabs, LIST_PAD, TOAST_BOTTOM } from "@/src/features/kanban/ui";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useHome } from "@/src/features/kanban/useHome";
+import { useLateFails } from "@/src/features/kanban/useLate";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
@@ -54,6 +55,7 @@ function Home({ tenantId, first }: { tenantId: string; first: Tab }) {
   const { data, focus } = ctl;
   useLekaaFabHidden(true);
   useFocusEffect(focus);
+  useLateFails(tenantId, ctl.warn);
 
   // แท็บเล็ต: เปิดงานแรกให้เลยครั้งเดียว แผงขวาจะได้ไม่ว่าง
   const opened = useRef(false);

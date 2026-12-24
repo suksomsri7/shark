@@ -11,7 +11,7 @@ import type { HomeBoard, HomeTask, InboxItem } from "./home";
 import type { HomeApi } from "./homeStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
 import { CALL_MS, inProgress, SLOW_CALL_MS, withDeadline } from "./net";
-import { htmlToEditable } from "./richtext";
+import { htmlToEditable, outgoing } from "./richtext";
 import { kbTranslate } from "./strings";
 
 export class KanbanApiError extends ApiError {
@@ -135,13 +135,14 @@ export function cardWrites(scope: () => Scope, cardId: string): Omit<CardApi, "o
     /** op cards.complete */
     complete: (key) => w("POST", `${c}/complete`, key),
     /** op cards.update */
-    update: (patch, key) => w("PATCH", c, key, patch),
+    update: (patch, key) => w("PATCH", c, key, patch.description ? { ...patch, description: outgoing(patch.description) } : patch),
     /** op cards.setDue */
     setDue: (dueAt, key) => w("POST", `${c}/due`, key, { dueAt }),
+    // TODO: มี cards.assignees.change / cards.labels.change ({ add, remove }) เมื่อไหร่ ส่ง add/remove แทน all ที่สองบรรทัดนี้ (คำขอใน K5a-notes)
     /** op cards.assignees.set */
-    setPeople: (userIds, key) => w("PUT", `${c}/assignees`, key, { userIds }),
+    setPeople: (x, key) => w("PUT", `${c}/assignees`, key, { userIds: x.all }),
     /** op cards.labels.set */
-    setLabels: (labelIds, key) => w("PUT", `${c}/labels`, key, { labelIds }),
+    setLabels: (x, key) => w("PUT", `${c}/labels`, key, { labelIds: x.all }),
     /** op cards.archive */
     archive: (key) => w("DELETE", c, key, { confirm: true, reason: "เก็บเข้าคลังจากแอป Lekha" }),
     /** op cards.restore */
@@ -203,7 +204,7 @@ export function homeApi(tenantId: string): HomeApi {
       call("POST", `/boards/${id(to.boardId)}/cards`, {
         scope: at(to.systemId),
         key,
-        body: { columnId: to.columnId, title: task.title, dueAt: task.dueAt, assigneeUserId: task.assigneeUserId, ...(task.description ? { description: task.description } : {}) },
+        body: { columnId: to.columnId, title: task.title, dueAt: task.dueAt, assigneeUserId: task.assigneeUserId, ...(task.description ? { description: outgoing(task.description) } : {}) },
       }),
   };
 }

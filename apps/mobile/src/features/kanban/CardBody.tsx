@@ -1,7 +1,8 @@
 // จอการ์ดงาน (แบบ Card.png · Comments.png · Files.png · ฝั่งขวาของ TabTasks.png) — เนื้อจออย่างเดียว · แผ่นล่างอยู่ใน cardSheets.tsx (ต้องวางนอก AiryScreen)
 //   ผู้ดูอย่างเดียว / การ์ดในคลัง: อ่านได้ครบ ตัวควบคุมแก้ไม่แสดงเลย · 🔴 รายละเอียดเป็นข้อความล้วน ไม่เรนเดอร์ HTML (CONTRACT 8.1)
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BackHandler, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isSafeLink } from "@/src/api/inbox";
 import { Icon, Loading } from "@/src/components/airy";
@@ -11,6 +12,7 @@ import { useLang } from "@/src/i18n";
 import { shadow, useTheme } from "@/src/theme/index";
 import type { CardComment, CardData, Checklist, Step } from "./cardStore";
 import { dotColor, lateColors } from "./colors";
+import type { Kept } from "./drafts";
 import { dueChip, dueText, whenText } from "./due";
 import { initialOf } from "./model";
 import { commentParts, plainOf } from "./richtext";
@@ -20,10 +22,10 @@ import { KbTopBar } from "./TopBar";
 import { KbLoadError, PlainIconBtn } from "./ui";
 import type { CardCtl } from "./useCard";
 
-/** ช่องพิมพ์ในที่: ส่งเมื่อกดเสร็จบนคีย์บอร์ด ออกจากช่อง หรือถูกถอดจากจอ — ครั้งเดียวต่อข้อความ */
-function useCommit(initial: string, commit: (text: string) => void) {
+/** ช่องพิมพ์ในที่: ส่งเมื่อกดเสร็จบนคีย์บอร์ด ออกจากช่อง หรือถูกถอดจากจอ — ครั้งเดียวต่อข้อความ · `saved` = ค่าที่ถือว่าไม่ต้องส่ง */
+function useCommit(initial: string, commit: (text: string) => void, saved = initial) {
   const [text, setText] = useState(initial);
-  const ref = useRef({ text, commit, sent: initial });
+  const ref = useRef({ text, commit, sent: saved });
   ref.current.text = text;
   ref.current.commit = commit;
   const flush = () => {
@@ -61,14 +63,42 @@ function List({ children, style }: { children: ReactNode; style?: object }) {
   return <View style={[styles.list, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow), style]}>{children}</View>;
 }
 
+/** ข้อความที่พิมพ์แล้วส่งไม่สำเร็จ: ยังอยู่ แตะเพื่อทำต่อ · x = ไม่เอาแล้ว */
+function Unsaved({ testID, line, text, hint, onPress, onDrop }: { testID: string; /** อยู่ในรายการขั้นตอน · "line" = มีเส้นคั่นข้างบน */ line?: "first" | "line"; text: string; hint: string; onPress?: () => void; onDrop: () => void }) {
+  const { c } = useTheme();
+  const t = useKbT();
+  return (
+    <View style={[styles.unsaved, line && styles.unsavedRow, line === "line" && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+      <Pressable testID={testID} disabled={!onPress} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${text} ${hint}`} style={styles.unsavedIn}>
+        <View style={styles.ck}>
+          <Icon name="alert-circle" size={22} color={c.status.fail} />
+        </View>
+        <View style={styles.mid}>
+          <Text style={[styles.t, { color: c.text }]}>{text}</Text>
+          <Text style={[styles.s, { color: c.status.fail }]}>{hint}</Text>
+        </View>
+      </Pressable>
+      <PlainIconBtn testID={`${testID}-drop`} icon="x" label={t("dropTyped")} onPress={onDrop} />
+    </View>
+  );
+}
+
 /** แถวข้อมูล (.row.pad .lbl) · ไม่ส่ง onPress = อ่านอย่างเดียว ไม่มีลูกศร */
 function Field({ label, first, testID, spoken, onPress, children }: { label: string; first?: boolean; testID: string; spoken: string; onPress?: () => void; children: ReactNode }) {
   const { c } = useTheme();
-  return (
-    <Pressable testID={testID} disabled={!onPress} onPress={onPress} accessible accessibilityRole={onPress ? "button" : "text"} accessibilityLabel={`${label} ${spoken}`} style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+  const all = { testID, accessible: true, accessibilityLabel: `${label} ${spoken}`, style: [styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }] };
+  const body = (
+    <>
       <Text style={[styles.lbl, { color: c.textDim }]}>{label}</Text>
       <View style={styles.mid}>{children}</View>
-      {onPress ? <Icon name="chevron-right" size={18} color={c.textDim} /> : null}
+    </>
+  );
+  // อ่านอย่างเดียวไม่ใช่ปุ่มที่ปิดใช้ — โปรแกรมอ่านจอต้องไม่พูดว่า "ปิดใช้"
+  if (!onPress) return <View {...all}>{body}</View>;
+  return (
+    <Pressable {...all} onPress={onPress} accessibilityRole="button">
+      {body}
+      <Icon name="chevron-right" size={18} color={c.textDim} />
     </Pressable>
   );
 }
@@ -78,13 +108,16 @@ export function CardBody({ ctl, wide, onClose }: { ctl: CardCtl; wide: boolean; 
   // ปุ่มย้อนของ Android: หน้าย่อย → การ์ด → ปิดการ์ด
   const back = useRef(onClose);
   back.current = pane === "card" ? onClose : () => setPane("card");
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      back.current();
-      return true;
-    });
-    return () => sub.remove();
-  }, []);
+  // เฉพาะเมื่อจอนี้อยู่ข้างหน้า: โซนอื่นทับอยู่ จอเดิมยังติดตั้งอยู่ข้างหลัง ห้ามแย่งปุ่มย้อน
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        back.current();
+        return true;
+      });
+      return () => sub.remove();
+    }, []),
+  );
   const insets = useSafeAreaInsets();
   return (
     <KeyboardFrame inSheet={false} bottomInset={insets.bottom} style={styles.fill}>
@@ -105,6 +138,7 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
   const t = useKbT();
   const lang = useLang();
   const { openSheet, store } = ctl;
+  const [typing, setTyping] = useState(false); // กำลังแก้ชื่อ
   if (!data) {
     return (
       <>
@@ -113,7 +147,7 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
       </>
     );
   }
-  const { card, can, columns, now } = data;
+  const { card, can, columns, now, unsent } = data;
   const col = columns.find((x) => x.id === card.columnId)?.name ?? "";
   const hasDone = columns.some((x) => x.isDoneColumn);
   const doneBtn = can.move && (hasDone || !!card.completedAt);
@@ -168,14 +202,20 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
       </Field>
     ));
   }
-  if (card.text || can.edit) {
+  if (card.text || can.edit || unsent.detail) {
     // แก้ได้ = บรรทัดเดียว แตะเพื่ออ่านเต็มและแก้ · อ่านอย่างเดียว = แสดงเต็มตรงนี้เลย
     const plain = plainOf(card.text);
     rows.push((first) => (
-      <Field key="t" first={first} testID="kanban.card.detail" label={t("detail")} spoken={plain || t("noDetail")} onPress={can.edit ? () => openSheet("detail") : undefined}>
-        <Text style={[styles.val, { color: c.textDim }]} numberOfLines={can.edit ? 1 : undefined}>
-          {can.edit ? plain.replace(/\s*\n\s*/g, " ") || t("noDetail") : plain}
-        </Text>
+      <Field key="t" first={first} testID="kanban.card.detail" label={t("detail")} spoken={unsent.detail ? (can.edit ? t("unsavedEdit") : `${t("unsaved")} ${unsent.detail.text}`) : plain || t("noDetail")} onPress={can.edit ? () => openSheet("detail") : undefined}>
+        {unsent.detail ? (
+          <Text testID="kanban.card.detail-unsaved" selectable={!can.edit} style={[styles.val, { color: c.status.fail }]}>
+            {can.edit ? t("unsavedEdit") : `${t("unsaved")}\n${unsent.detail.text}`}
+          </Text>
+        ) : (
+          <Text selectable={!can.edit} style={[styles.val, { color: c.textDim }]} numberOfLines={can.edit ? 1 : undefined}>
+            {can.edit ? plain.replace(/\s*\n\s*/g, " ") || t("noDetail") : plain}
+          </Text>
+        )}
       </Field>
     ));
   }
@@ -222,8 +262,11 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
           ) : (
             <View style={styles.noCk} />
           )}
-          <Title key={card.title} title={card.title} wide={wide} editable={can.edit} onSave={(x) => store?.rename(x)} />
+          <Title title={card.title} kept={unsent.title} on={typing && can.edit} setOn={setTyping} wide={wide} editable={can.edit} onSave={(x, was) => store?.rename(x, was)} />
         </View>
+        {unsent.title && !typing ? (
+          <Unsaved testID="kanban.card.title-unsaved" text={unsent.title.text} hint={t(can.edit ? "unsavedEdit" : "unsaved")} onPress={can.edit ? () => setTyping(true) : undefined} onDrop={() => store?.discard("title")} />
+        ) : null}
         {rows.length ? <List>{rows.map((r, i) => r(i === 0))}</List> : null}
         <Steps ctl={ctl} data={data} />
         <More ctl={ctl} data={data} />
@@ -233,21 +276,29 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
 }
 
 /** ชื่อการ์ด — แตะ = แก้ในที่ (op: cards.update เมื่อออกจากช่อง) */
-function Title({ title, wide, editable, onSave }: { title: string; wide: boolean; editable: boolean; onSave: (t: string) => void }) {
+function Title({ title, kept, on, setOn, wide, editable, onSave }: { title: string; /** ที่พิมพ์ไว้แต่ยังไม่ได้บันทึก */ kept: Kept | null; on: boolean; setOn: (on: boolean) => void; wide: boolean; editable: boolean; onSave: (t: string, was: string) => void }) {
   const { c } = useTheme();
   const t = useKbT();
-  const [on, setOn] = useState(false);
   const st = [styles.big, wide && styles.bigWide, { color: c.text }];
-  if (on && editable) return <TitleInput title={title} style={st} onSave={onSave} onDone={() => setOn(false)} />;
+  if (on) return <TitleInput title={title} kept={kept} style={st} onSave={onSave} onDone={() => setOn(false)} />;
+  if (!editable) {
+    return (
+      <View testID="kanban.card.title" accessible accessibilityRole="header" accessibilityLabel={title} style={styles.fill}>
+        <Text style={st}>{title}</Text>
+      </View>
+    );
+  }
   return (
-    <Pressable testID="kanban.card.title" disabled={!editable} onPress={() => setOn(true)} accessibilityRole={editable ? "button" : "header"} accessibilityLabel={title} accessibilityHint={editable ? t("editTitle") : undefined} style={styles.fill}>
+    <Pressable testID="kanban.card.title" onPress={() => setOn(true)} accessibilityRole="button" accessibilityLabel={title} accessibilityHint={t("editTitle")} style={styles.fill}>
       <Text style={st}>{title}</Text>
     </Pressable>
   );
 }
-function TitleInput({ title, style, onSave, onDone }: { title: string; style: object; onSave: (t: string) => void; onDone: () => void }) {
+/** จำชื่อตอนเริ่มแก้ไว้ — ชื่อบนการ์ดเปลี่ยนระหว่างพิมพ์ ช่องนี้ต้องไม่ถูกถอดหรือส่งข้อความครึ่ง ๆ */
+function TitleInput({ title, kept, style, onSave, onDone }: { title: string; kept: Kept | null; style: object; onSave: (t: string, was: string) => void; onDone: () => void }) {
   const t = useKbT();
-  const f = useCommit(title, onSave);
+  const [was] = useState(kept?.was ?? title);
+  const f = useCommit(kept?.text ?? title, (x) => onSave(x, was), was);
   return (
     <TextInput
       testID="kanban.card.title-input"
@@ -276,13 +327,15 @@ function Steps({ ctl, data }: { ctl: CardCtl; data: CardData }) {
   /** ชุดที่กำลังเพิ่มข้อ ("" = ยังไม่มีชุด) */
   const [adding, setAdding] = useState<string | null>(null);
   const { card, can } = data;
-  const lists: (Checklist | null)[] = card.checklists.length ? card.checklists : can.edit ? [null] : [];
+  const unsent = data.unsent.steps;
+  const lists: (Checklist | null)[] = card.checklists.length ? card.checklists : can.steps || unsent.length ? [null] : [];
   return (
     <>
       {lists.map((l, i) => {
         const items = l?.items ?? [];
-        const open = can.edit && (adding === (l?.id ?? "") || (adding !== null && lists.length === 1));
-        if (!items.length && !can.edit) return null;
+        const mine = unsent.filter((s) => s.listId === l?.id || (i === 0 && !card.checklists.some((x) => x.id === s.listId)));
+        const open = can.steps && (adding === (l?.id ?? "") || (adding !== null && lists.length === 1));
+        if (!items.length && !mine.length && !can.steps) return null;
         const add = () => setAdding(l?.id ?? "");
         return (
           <View key={i}>
@@ -292,7 +345,7 @@ function Steps({ ctl, data }: { ctl: CardCtl; data: CardData }) {
               </Text>
               {items.length ? <Text style={[styles.secT, { color: c.textDim }]}>{t("progress", { n: items.filter((s) => s.done).length, total: items.length })}</Text> : null}
               <View style={styles.fill} />
-              {can.edit && items.length && !open ? (
+              {can.steps && items.length && !open ? (
                 <Pressable testID={`kanban.card.step-add.${i}`} onPress={add} accessibilityRole="button" accessibilityLabel={t("addStepFull")} style={styles.addHit}>
                   <Icon name="plus" size={18} color={c.text} />
                   <Text style={[styles.secT, { color: c.text }]}>{t("addStep")}</Text>
@@ -301,11 +354,14 @@ function Steps({ ctl, data }: { ctl: CardCtl; data: CardData }) {
             </View>
             <List>
               {items.map((s, j) => (
-                <StepRow key={j} step={s} first={j === 0} canEdit={can.edit} onTick={() => ctl.store?.tick(s.id, !s.done)} onRemove={() => ctl.store?.removeStep(s.id)} />
+                <StepRow key={j} step={s} first={j === 0} canEdit={can.steps} onTick={() => ctl.store?.tick(s.id, !s.done)} onRemove={() => ctl.store?.removeStep(s.id)} />
+              ))}
+              {mine.map((s, j) => (
+                <Unsaved key={s.id} testID="kanban.card.step-unsaved" line={items.length || j ? "line" : "first"} text={s.text} hint={t(can.steps ? "unsavedRetry" : "unsaved")} onPress={can.steps ? () => ctl.store?.retryStep(s.id, t("steps")) : undefined} onDrop={() => ctl.store?.discard(s.id)} />
               ))}
               {open ? (
-                <StepInput first={!items.length} onAdd={(text) => ctl.store?.addStep(l?.id ?? null, text, t("steps"))} onDone={() => setAdding(null)} />
-              ) : !items.length ? (
+                <StepInput first={!items.length && !mine.length} onAdd={(text) => ctl.store?.addStep(l?.id ?? null, text, t("steps"))} onDone={() => setAdding(null)} />
+              ) : !items.length && can.steps ? (
                 <Pressable testID={`kanban.card.step-add.${i}`} onPress={add} accessibilityRole="button" style={[styles.row, styles.stepRow]}>
                   <View style={styles.ck}>
                     <Icon name="plus" size={22} color={c.text} />
@@ -315,6 +371,7 @@ function Steps({ ctl, data }: { ctl: CardCtl; data: CardData }) {
               ) : null}
             </List>
             {open && items.length ? <Text style={[styles.note, { color: c.textDim }]}>{t("stepNote")}</Text> : null}
+            {card.mirror && can.edit ? <Text style={[styles.note, { color: c.textDim }]}>{t("mirrorSteps")}</Text> : null}
           </View>
         );
       })}
@@ -326,24 +383,19 @@ function Steps({ ctl, data }: { ctl: CardCtl; data: CardData }) {
 function StepRow({ step, first, canEdit, onTick, onRemove }: { step: Step; first: boolean; canEdit: boolean; onTick: () => void; onRemove: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
-  return (
-    <Pressable
-      testID={`kanban.card.step.${step.id}`}
-      disabled={!canEdit}
-      onPress={onTick}
-      onLongPress={onRemove}
-      accessible
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: step.done, disabled: canEdit ? undefined : true }}
-      accessibilityLabel={step.text}
-      accessibilityActions={canEdit ? [{ name: "delete", label: t("removeStep") }] : undefined}
-      onAccessibilityAction={(e) => (e.nativeEvent.actionName === "delete" ? onRemove() : undefined)}
-      style={[styles.row, styles.stepRow, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}
-    >
+  const all = { testID: `kanban.card.step.${step.id}`, accessible: true, accessibilityRole: "checkbox" as const, accessibilityState: { checked: step.done }, accessibilityLabel: step.text, style: [styles.row, styles.stepRow, !first && { borderTopWidth: 1, borderTopColor: c.divider }] };
+  const body = (
+    <>
       <View style={styles.ck}>
         <Tick done={step.done} />
       </View>
       <Text style={[styles.step, { color: step.done ? c.textDim : c.text }, step.done && styles.strike]}>{step.text}</Text>
+    </>
+  );
+  if (!canEdit) return <View {...all}>{body}</View>;
+  return (
+    <Pressable {...all} onPress={onTick} onLongPress={onRemove} accessibilityActions={[{ name: "delete", label: t("removeStep") }]} onAccessibilityAction={(e) => (e.nativeEvent.actionName === "delete" ? onRemove() : undefined)}>
+      {body}
     </Pressable>
   );
 }
@@ -413,7 +465,10 @@ function Comments({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide: boo
   const ref = useRef<ScrollView>(null);
   const list = [...data.card.comments].reverse(); // แบบ: ล่าสุดอยู่บน
   const newest = list[0]?.id;
-  useEffect(() => ref.current?.scrollTo({ y: 0, animated: true }), [newest]);
+  // เลื่อนขึ้นบนสุดเฉพาะที่เราเพิ่งส่ง — ของคนอื่นเข้ามาระหว่างอ่าน ห้ามพาหลุดที่
+  useEffect(() => {
+    if (newest?.startsWith("tmp-")) ref.current?.scrollTo({ y: 0, animated: true });
+  }, [newest]);
   const who = (x: CardComment) => (x.by === "assistant" ? t("byAssistant") : x.by === "rule" ? t("byRule") : x.name);
   return (
     <>
@@ -429,7 +484,7 @@ function Comments({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide: boo
               </Text>
               <Text style={[styles.s, { color: c.textDim }]}>{whenText(x.at, data.now, lang)}</Text>
             </View>
-            <Text style={[styles.body, { color: c.text }]}>
+            <Text selectable style={[styles.body, { color: c.text }]}>
               {commentParts(x.body).map((p, i) => (
                 <Text key={i} style={p.mention ? styles.bold : null}>
                   {p.text}
@@ -493,6 +548,10 @@ function Foot({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide: boolean
   const insets = useSafeAreaInsets();
   const input = useRef<{ focus(): void }>(null);
   const [h, setH] = useState(0);
+  const [text, setText] = useState(ctl.comment);
+  const { rev, comment } = ctl;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- อ่านใหม่เมื่อถูกหยิบไปส่ง/คืนกลับมาเท่านั้น
+  useEffect(() => setText(comment()), [rev]);
   const { can, card } = data;
   const pad = Math.max(10, (wide ? 22 : 26) - insets.bottom); // AiryScreen เว้นแถบโฮมให้แล้ว
   const kept = card.archived ? { id: 0, text: t("archived"), undo: true } : null;
@@ -517,12 +576,15 @@ function Foot({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide: boolean
             maxLength={5000}
             placeholder={t("commentPlaceholder")}
             placeholderTextColor={c.textDim}
-            value={ctl.draft}
-            onChangeText={ctl.setDraft}
+            value={text}
+            onChangeText={(x) => {
+              ctl.setComment(x);
+              setText(x);
+            }}
             style={[styles.input, { color: c.text, backgroundColor: c.surface, borderColor: c.divider }]}
           />
           {/* op: comments.create · ช่องว่าง = พาไปที่ช่องพิมพ์ */}
-          <Pressable testID="kanban.card.send" onPress={() => (ctl.draft.trim() ? void ctl.send() : input.current?.focus())} accessibilityRole="button" accessibilityLabel={t("send")} style={[styles.go, { backgroundColor: c.accent }]}>
+          <Pressable testID="kanban.card.send" onPress={() => (ctl.comment().trim() ? void ctl.send() : input.current?.focus())} accessibilityRole="button" accessibilityLabel={t("send")} style={[styles.go, { backgroundColor: c.accent }]}>
             <Icon name="arrow-right" size={22} color={c.onAccent} />
           </Pressable>
         </View>
@@ -537,12 +599,15 @@ const styles = StyleSheet.create({
   state: { flex: 1, paddingHorizontal: 20 },
   page: { paddingHorizontal: 20, paddingBottom: 24 },
   pageWide: { paddingHorizontal: 28, paddingBottom: 24 },
-  colHit: { height: 44, justifyContent: "center", maxWidth: "50%" },
-  col: { height: 36, borderRadius: 10, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 5 },
+  colHit: { minHeight: 44, justifyContent: "center", maxWidth: "50%" },
+  col: { minHeight: 36, borderRadius: 10, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 5 },
   colT: { fontSize: 14, lineHeight: 20, flexShrink: 1 },
   colRead: { paddingRight: 8, maxWidth: "50%" },
   // ── ชื่อ ──
   titleRow: { flexDirection: "row", alignItems: "flex-start", gap: 2, paddingTop: 6, paddingBottom: 12, marginLeft: -10 },
+  unsaved: { flexDirection: "row", alignItems: "center", minHeight: 52, marginBottom: 6, paddingRight: 4 },
+  unsavedRow: { marginBottom: 0, paddingLeft: 8, minHeight: 57 },
+  unsavedIn: { flex: 1, flexDirection: "row", alignItems: "center", gap: 2, paddingVertical: 6 },
   noCk: { width: 8 },
   ck: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   tick: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, alignItems: "center", justifyContent: "center" },
@@ -566,7 +631,7 @@ const styles = StyleSheet.create({
   av: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" },
   avT: { fontSize: 13, lineHeight: 18, fontWeight: "700" },
   // ── ขั้นตอน ──
-  sec: { flexDirection: "row", alignItems: "center", gap: 8, height: 46, paddingTop: 10, paddingLeft: 4 },
+  sec: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 46, paddingTop: 10, paddingLeft: 4 },
   secT: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
   addHit: { flexDirection: "row", alignItems: "center", gap: 4, height: 44, paddingHorizontal: 10, marginVertical: -8 },
   stepRow: { paddingLeft: 8, minHeight: 57 },

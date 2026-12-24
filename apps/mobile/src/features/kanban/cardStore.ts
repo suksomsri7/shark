@@ -2,8 +2,11 @@
 //   base = ข้อมูลที่เซิร์ฟเวอร์ยืนยันแล้ว · ops = การแก้ที่ยังไม่รู้ผล · ที่เห็นบนจอ = base + ops เสมอ ⇒ ถูกปฏิเสธก็แค่เอาออก
 //   🔴 ผลโหลดใช้ได้เมื่อไม่มีการเขียนคาบเกี่ยว (`writes`) — ไม่งั้นของเก่าทับการแก้ที่เพิ่งทำ
 //   คำสั่งส่งทีละตัวตามลำดับ (`queue`): ติ๊กข้อที่เพิ่งเพิ่มต้องรอ id จริงก่อน
+//   🔴 แผ่นทุกแผ่นส่ง "ค่าใหม่" พร้อม "ค่าที่เห็นตอนเลือก" (`was`) — store คิดเฉพาะส่วนที่ผู้ใช้เปลี่ยน แล้ววางบนค่าล่าสุด
+//   🔴 ข้อความที่พิมพ์แล้วส่งไม่สำเร็จ ไม่ว่าเหตุใด กลับเข้า `notes` เสมอ (drafts.ts) แม้ปิดจอไปแล้ว
 //   ลบขั้นตอน: ซ่อนจากจอทันที แต่ส่งจริงเมื่อแถบ "ย้อนกลับ" หายไป (เซิร์ฟเวอร์ลบถาวร กู้คืนไม่ได้)
 import type { BoardFetch } from "./boardStore";
+import { blankNotes, sameKey, type CardNotes, type Kept, type KeptStep } from "./drafts";
 import { applyMove, indexOfOrigin, locate, replayMove, type Anchors, type BoardRole, type KbColumn, type Origin } from "./model";
 import { codeOf, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
 
@@ -26,7 +29,7 @@ export type CardInfo = {
   mirror: boolean;
   people: Person[];
   labels: string[];
-  /** ข้อความล้วน (ดู richtext.ts) */
+  /** ข้อความล้วน (ดู richtext.ts) · lossy = มีรูปแบบที่แอปรักษาไม่ได้ ⇒ อ่านอย่างเดียว */
   text: string;
   lossy: boolean;
   checklists: Checklist[];
@@ -34,28 +37,40 @@ export type CardInfo = {
   files: CardFile[];
 };
 export type CardGroup = "move" | "edit" | "label" | "comment" | "archive";
-export type CardCan = Record<CardGroup, boolean> & { restore: boolean };
-export type CardData = { card: CardInfo; columns: KbColumn[]; can: CardCan; now: number };
+/** steps: ขั้นตอนงาน — การ์ดสะท้อนอ่านอย่างเดียว (เซิร์ฟเวอร์ตรวจสิทธิ์ที่บอร์ดต้นฉบับ อาจปฏิเสธทั้งที่แก้ใบนี้ได้) */
+export type CardCan = Record<CardGroup, boolean> & { restore: boolean; steps: boolean };
+/** ข้อความที่พิมพ์แล้วยังไม่ได้บันทึก */
+export type Unsent = { title: Kept | null; detail: Kept | null; steps: Pick<KeptStep, "id" | "listId" | "text">[] };
+export type CardData = { card: CardInfo; columns: KbColumn[]; can: CardCan; unsent: Unsent; now: number };
+export type Tag = { id: string; name: string };
+/** all = ชุดเต็มหลังแก้ (คำสั่งตั้งทั้งชุดของวันนี้) · add/remove = เฉพาะที่ผู้ใช้เปลี่ยน (พร้อมสลับเมื่อเซิร์ฟเวอร์มีคำสั่งเพิ่ม/เอาออก — แก้ที่ cardWrites ใน api.ts จุดเดียว) */
+export type SetChange = { all: string[]; add: string[]; remove: string[] };
 export type CardUndo = { kind: "move"; origin: Origin } | { kind: "step"; id: string };
 export type CardNotice =
   | { kind: "moved"; col: string; undo: CardUndo }
   | { kind: "completed"; undo: CardUndo }
   | { kind: "stepGone"; undo: CardUndo }
   | { kind: "undone" }
-  | { kind: "undoGone" }
+  /** step = ขั้นตอนถูกลบจริงไปแล้ว */
+  | { kind: "undoGone"; step?: boolean }
+  /** ย้ายกลับแล้ว แต่ที่เดิมไม่อยู่ เซิร์ฟเวอร์วางไว้ท้ายคอลัมน์ */
+  | { kind: "placedEnd"; col: string }
+  /** มีป้ายบนการ์ดที่ไม่รู้จัก — ไม่ส่ง เพราะตั้งทั้งชุดแล้วป้ายนั้นจะหลุด */
+  | { kind: "labelsChanged" }
   | { kind: "restored" }
   | { kind: "commented" }
   | { kind: "denied"; what: CardGroup }
-  | { kind: "failed"; error: unknown };
+  /** n = จำนวนคำสั่งที่ไม่ได้บันทึกรวมที่ค้างคิว */
+  | { kind: "failed"; error: unknown; n?: number };
 
 export type CardApi = {
   open(): Promise<{ card: CardInfo; board: BoardFetch }>;
-  move(toColumnId: string, anchors: Anchors, key: string): Promise<{ columnId: string; completedAt: string | null }>;
+  move(toColumnId: string, anchors: Anchors, key: string): Promise<{ columnId: string; completedAt: string | null; placedAt?: "between" | "end" }>;
   complete(key: string): Promise<unknown>;
   update(patch: { title?: string; description?: string | null }, key: string): Promise<unknown>;
   setDue(dueAt: string | null, key: string): Promise<unknown>;
-  setPeople(userIds: string[], key: string): Promise<unknown>;
-  setLabels(labelIds: string[], key: string): Promise<unknown>;
+  setPeople(change: SetChange, key: string): Promise<unknown>;
+  setLabels(change: SetChange, key: string): Promise<unknown>;
   archive(key: string): Promise<unknown>;
   restore(key: string): Promise<unknown>;
   addChecklist(title: string, key: string): Promise<{ id: string }>;
@@ -74,12 +89,16 @@ export type CardDeps = {
   onLoadError(e: unknown | null): void;
   /** บันทึกที่เซิร์ฟเวอร์สำเร็จ ⇒ จอบอร์ดโหลดใหม่ */
   onWritten(boardId: string): void;
+  /** ที่เก็บข้อความที่ยังไม่ได้บันทึก (อยู่นานกว่าจอ) */
+  notes?: CardNotes;
+  /** คำสั่งล้มหลังปิดจอไปแล้ว ⇒ ให้จออื่นบอกผู้ใช้ */
+  onLateFail?(cardTitle: string): void;
 };
 
 type Base = { card: CardInfo; columns: KbColumn[]; role: BoardRole; moveOk: boolean };
 type Apply = (b: Base) => Base;
 /** silent = บอร์ดไม่แสดงสิ่งนี้ (ขั้นตอน ความเห็น) ไม่ต้องให้บอร์ดโหลดใหม่ */
-type Op = { apply: Apply; silent?: boolean };
+type Op = { apply: Apply; silent?: boolean; /** ช่องข้อความเดียวกัน อันหลังชนะ */ field?: "title" | "detail"; /** ล้ม = เก็บข้อความที่พิมพ์ไว้ */ keep?: (e: unknown) => void };
 const onCard = (fn: (k: CardInfo) => CardInfo): Apply => (b) => ({ ...b, card: fn(b.card) });
 const onSteps = (fn: (l: Step[], listId: string) => Step[]): Apply => onCard((k) => ({ ...k, checklists: k.checklists.map((l) => ({ ...l, items: fn(l.items, l.id) })) }));
 
@@ -105,8 +124,13 @@ export class CardStore {
   /** ที่เดิมก่อนกดทำเสร็จในรอบนี้ ⇒ กดวงกลมซ้ำ = กลับที่เดิม */
   private before: Origin | null = null;
   private usedUndo: CardUndo | null = null;
+  /** ชื่อป้าย → id ที่เคยเห็น */
+  private tags = new Map<string, string>();
+  private readonly notes: CardNotes;
 
-  constructor(private readonly deps: CardDeps) {}
+  constructor(private readonly deps: CardDeps) {
+    this.notes = deps.notes ?? blankNotes();
+  }
 
   setAlive(on: boolean): void {
     this.alive = on;
@@ -126,10 +150,15 @@ export class CardStore {
     this.data = {
       card: v.card,
       columns: v.columns,
-      can: { move: ok("move") && v.moveOk, edit: ok("edit"), label: ok("label") && ok("edit"), comment: ok("comment"), archive: ok("archive"), restore: edit && v.card.archived && !this.denied.has("archive") },
+      can: { move: ok("move") && v.moveOk, edit: ok("edit"), label: ok("label") && ok("edit"), comment: ok("comment"), archive: ok("archive"), restore: edit && v.card.archived && !this.denied.has("archive"), steps: ok("edit") && !v.card.mirror },
+      unsent: { title: this.notes.title, detail: this.notes.detail, steps: [...this.notes.steps] },
       now: this.deps.nowMs(),
     };
     this.deps.onData(this.data);
+  }
+  /** `notes` ถูกแก้จากที่อื่น (จอก่อนหน้าของการ์ดใบเดียวกันเพิ่งล้ม) */
+  refresh(): void {
+    this.emit();
   }
 
   /** op cards.get + cards.detail + boards.get */
@@ -141,6 +170,11 @@ export class CardStore {
       r = await this.deps.api.open();
     } catch (e) {
       if (!this.alive || my !== this.seq) return;
+      // การ์ดหาย/ถูกถอดจากบอร์ดขณะเปิดอยู่ ⇒ ปิดเนื้อหา แม้เป็นการโหลดเบื้องหลัง
+      if (statusOf(e) === 403 || statusOf(e) === 404) {
+        this.base = null;
+        this.data = null;
+      }
       if (!this.data) this.deps.onLoadError(e);
       else if (!quiet) this.deps.onNotice({ kind: "failed", error: e });
       if (this.data && this.unsure && attempt < RESYNC_MS.length) {
@@ -157,15 +191,16 @@ export class CardStore {
     }
     if (at !== this.writes) return this.load(quiet);
     this.unsure = false;
-    this.base = { card: r.card, columns: r.board.columns, role: r.board.role, moveOk: r.board.viewerCan?.moveCard !== false };
+    this.base = { card: r.card, columns: r.board.columns, role: r.board.role, moveOk: !r.board.viewerCan || r.board.viewerCan.moveCard === true };
     this.deps.onLoadError(null);
     this.emit();
   }
 
   /** ขึ้นจอทันที → ส่งตามคิว → ยืนยันลง base หรือเอาออก · `send` คืนวิธีลง base ได้เอง (เช่นใส่ id จริง) */
-  private write(group: CardGroup, apply: Apply, send: () => Promise<Apply | void>, held?: Op, silent = false): Promise<void> {
+  private write(group: CardGroup, apply: Apply, send: () => Promise<Apply | void>, held?: Op, more: Omit<Op, "apply"> = {}): Promise<void> {
     const boardId = this.base?.card.boardId ?? "";
-    const op: Op = held ?? { apply, silent };
+    const title = this.base?.card.title ?? "";
+    const op: Op = held ?? { ...more, apply };
     if (!held) {
       this.ops.push(op);
       this.emit();
@@ -186,10 +221,14 @@ export class CardStore {
       } catch (e) {
         drop();
         this.stale = true;
+        // พิมพ์ช่องเดียวกันใหม่ไปแล้ว = อันใหม่แทน ไม่ต้องคืนอันเก่า
+        if (!op.field || !this.ops.some((x) => x.field === op.field)) op.keep?.(e);
+        if (!this.alive) this.deps.onLateFail?.(title);
         if (statusOf(e) === 403) this.deny(group, e);
         else if (!(e instanceof Dropped)) {
-          if (unanswered(e)) this.gen++; // เน็ตตาย: ที่ค้างคิวไม่ต้องรอหมดเวลาทีละตัว
-          if (this.alive) this.deps.onNotice({ kind: "failed", error: e });
+          const lost = unanswered(e);
+          if (lost) this.gen++; // เน็ตตาย: ที่ค้างคิวไม่ต้องรอหมดเวลาทีละตัว
+          if (this.alive) this.deps.onNotice({ kind: "failed", error: e, n: lost ? this.pending : 1 });
         }
         throw e;
       } finally {
@@ -206,9 +245,13 @@ export class CardStore {
     this.queue = done.catch(() => {});
     return done;
   }
-  private go(group: CardGroup, apply: Apply, send: () => Promise<Apply | void>, silent = false): void {
-    if (!this.data?.can[group]) return;
-    void this.write(group, apply, send, undefined, silent).catch(() => {});
+  private go(group: CardGroup, apply: Apply, send: () => Promise<Apply | void>, more: Omit<Op, "apply"> = {}): void {
+    if (!this.data?.can[group]) {
+      more.keep?.(null); // สิทธิ์เพิ่งถูกปิดระหว่างพิมพ์
+      this.emit();
+      return;
+    }
+    void this.write(group, apply, send, undefined, more).catch(() => {});
   }
   private keyed<T>(run: (key: string) => Promise<T>): () => Promise<T> {
     const key = this.deps.newKey();
@@ -222,36 +265,87 @@ export class CardStore {
   }
 
   // ───────── ช่องข้อมูล ─────────
-  rename(title: string): void {
+  /** `was` = ชื่อตอนเริ่มแก้ */
+  rename(title: string, was = this.data?.card.title ?? ""): void {
+    const now = this.data?.card.title;
     const t = title.trim();
-    if (!t || t === this.data?.card.title) return;
+    const typed = !!t && t !== was && t !== now;
+    // เนื้อหาถูกปิดไปแล้ว (การ์ดหาย) ช่องพิมพ์เพิ่งถูกถอด = เก็บไว้ก่อน
+    this.notes.title = typed && now === undefined ? { text: t, was } : null;
+    if (!typed || now === undefined) return this.emit();
     const send = this.keyed((key) => this.deps.api.update({ title: t }, key));
-    this.go("edit", (b) => ({ ...b, card: { ...b.card, title: t } }), async () => void (await send()));
+    this.go("edit", (b) => ({ ...b, card: { ...b.card, title: t } }), async () => void (await send()), { field: "title", keep: () => void (this.notes.title = { text: t, was }) });
   }
-  describe(text: string): void {
+  /** `was` = รายละเอียดตอนเปิดแผ่น · "changed" = มีคนแก้ระหว่างนั้น (หรือมีรูปแบบที่จะหาย) ยังไม่ส่ง ให้จอถามก่อน แล้วเรียกซ้ำด้วย `force` */
+  describe(text: string, was = this.data?.card.text ?? "", force = false): "ok" | "changed" {
+    const now = this.data?.card;
+    if (!now) return "ok";
     const t = text.trim();
-    if (t === this.data?.card.text) return;
+    if (t === was || t === now.text) {
+      this.notes.detail = null;
+      this.emit();
+      return "ok";
+    }
+    if (!force && (now.text !== was || now.lossy)) return "changed";
+    this.notes.detail = null;
     const send = this.keyed((key) => this.deps.api.update({ description: t || null }, key));
-    this.go("edit", onCard((k) => ({ ...k, text: t, lossy: false })), async () => void (await send()));
+    this.go("edit", onCard((k) => ({ ...k, text: t, lossy: false })), async () => void (await send()), { field: "detail", keep: () => void (this.notes.detail = { text: t, was }) });
+    return "ok";
+  }
+  /** ปิดแผ่นรายละเอียดโดยยังไม่ได้ส่ง */
+  keepDetail(text: string, was: string): void {
+    this.notes.detail = text.trim() === was ? null : { text: text.trim(), was };
+    this.emit();
+  }
+  /** ไม่เอาข้อความที่ยังไม่ได้บันทึกแล้ว ("title" | "detail" | id ของขั้นตอน) */
+  discard(what: string): void {
+    if (what === "title" || what === "detail") this.notes[what] = null;
+    else this.notes.steps = this.notes.steps.filter((x) => x.id !== what);
+    this.emit();
   }
   setDue(dueAt: string | null): void {
     if (dueAt === this.data?.card.dueAt) return;
     const send = this.keyed((key) => this.deps.api.setDue(dueAt, key));
     this.go("edit", onCard((k) => ({ ...k, dueAt })), async () => void (await send()));
   }
-  setPeople(people: Person[]): void {
+  /** `was` = คนที่แสดงตอนเลือก — ส่งเฉพาะที่ต่างกัน วางบนค่าล่าสุด */
+  setPeople(next: Person[], was: Person[] = this.data?.card.people ?? []): void {
     const now = this.data?.card;
-    const ids = people.map((p) => p.userId);
-    if (!now || now.mirror || [...ids].sort().join() === now.people.map((p) => p.userId).sort().join()) return;
-    const send = this.keyed((key) => this.deps.api.setPeople(ids, key));
-    this.go("edit", onCard((k) => ({ ...k, people })), async () => void (await send()));
+    const has = (l: Person[], p: Person) => l.some((x) => x.userId === p.userId);
+    const add = next.filter((p) => !has(was, p));
+    const remove = was.filter((p) => !has(next, p));
+    const change = (l: Person[]) => [...l.filter((p) => !has(remove, p)), ...add.filter((p) => !has(l, p))];
+    if (!now || now.mirror || !(remove.some((p) => has(now.people, p)) || add.some((p) => !has(now.people, p)))) return;
+    const ids = (l: Person[]) => l.map((p) => p.userId);
+    const key = this.deps.newKey();
+    this.go("edit", onCard((k) => ({ ...k, people: change(k.people) })), async () => {
+      const body: SetChange = { all: ids(change(this.base?.card.people ?? now.people)), add: ids(add), remove: ids(remove) };
+      await sendKeyed(() => this.deps.api.setPeople(body, key), this.deps.sleep);
+    });
   }
-  setLabels(labels: { id: string; name: string }[]): void {
+  /** เหมือน setPeople · การ์ดคืนแค่ชื่อป้าย ⇒ ป้ายที่ผู้ใช้ไม่ได้แตะแต่ไม่รู้ id = ไม่ส่งเลย (ส่งไปป้ายนั้นจะหลุด) */
+  setLabels(next: Tag[], was?: Tag[]): void {
     const now = this.data?.card;
-    const names = labels.map((l) => l.name);
-    if (!now || now.mirror || [...names].sort().join("\n") === [...now.labels].sort().join("\n")) return;
-    const send = this.keyed((key) => this.deps.api.setLabels(labels.map((l) => l.id), key));
-    this.go("label", onCard((k) => ({ ...k, labels: names })), async () => void (await send()));
+    if (!now || now.mirror) return;
+    for (const l of [...(was ?? []), ...next]) this.tags.set(l.name, l.id);
+    const names = next.map((l) => l.name);
+    const seen = was?.map((l) => l.name) ?? now.labels;
+    const add = names.filter((n) => !seen.includes(n));
+    const remove = seen.filter((n) => !names.includes(n));
+    const change = (l: string[]) => [...l.filter((n) => !remove.includes(n)), ...add.filter((n) => !l.includes(n))];
+    if (!(remove.some((n) => now.labels.includes(n)) || add.some((n) => !now.labels.includes(n)))) return;
+    if (change(now.labels).some((n) => !this.tags.has(n))) {
+      this.deps.onNotice({ kind: "labelsChanged" });
+      void this.load(true);
+      return;
+    }
+    const ids = (l: string[]) => l.flatMap((n) => this.tags.get(n) ?? []);
+    const key = this.deps.newKey();
+    this.go("label", onCard((k) => ({ ...k, labels: change(k.labels) })), async () => {
+      const all = change(this.base?.card.labels ?? now.labels);
+      if (all.some((n) => !this.tags.has(n))) throw new Dropped();
+      await sendKeyed(() => this.deps.api.setLabels({ all: ids(all), add: ids(add), remove: ids(remove) }, key), this.deps.sleep);
+    });
   }
 
   // ───────── ย้าย / ทำเสร็จ ─────────
@@ -267,13 +361,20 @@ export class CardStore {
     const origin: Origin = { columnId, index: i, nextId, prevId };
     const op = { cardId: id, toColumnId, anchors: res.anchors, at };
     const done = !!d.columns.find((x) => x.id === toColumnId)?.isDoneColumn;
-    const apply: Apply = (b) => ({ ...b, columns: replayMove(b.columns, op), card: { ...b.card, columnId: toColumnId, completedAt: done ? (b.card.completedAt ?? at) : null } });
+    const put = (anchors: Anchors): Apply => (b) => ({ ...b, columns: replayMove(b.columns, { ...op, anchors }), card: { ...b.card, columnId: toColumnId, completedAt: done ? (b.card.completedAt ?? at) : null } });
     const send = this.keyed((key) => this.deps.api.move(toColumnId, res.anchors, key));
-    this.deps.onNotice(notice({ kind: "move", origin }));
-    this.go("move", apply, async () => {
+    const said = notice({ kind: "move", origin });
+    this.deps.onNotice(said);
+    this.go("move", put(res.anchors), async () => {
       const r = await send();
+      const atEnd = r.placedAt === "end" && !!(res.anchors.beforeCardId ?? res.anchors.afterCardId);
+      if (atEnd) {
+        this.stale = true;
+        // ย้ายไปท้ายคอลัมน์อยู่แล้ว = ตรงที่ตั้งใจ · บอกเฉพาะตอนย้ายกลับที่เดิม
+        if (said.kind === "undone" && this.alive) this.deps.onNotice({ kind: "placedEnd", col: d.columns.find((x) => x.id === toColumnId)?.name ?? "" });
+      }
       return (b) => {
-        const n = apply(b);
+        const n = put(atEnd ? {} : res.anchors)(b);
         return { ...n, card: { ...n.card, completedAt: r.completedAt } };
       };
     });
@@ -330,28 +431,47 @@ export class CardStore {
 
   // ───────── ขั้นตอนงาน ─────────
   /** op checklist-items.create · `checklistId` null = ยังไม่มีเช็กลิสต์ ⇒ สร้างชุดแรกก่อน (checklists.create) */
-  addStep(checklistId: string | null, text: string, firstTitle: string): void {
+  addStep(checklistId: string | null, text: string, firstTitle: string, again?: KeptStep): void {
     const t = text.trim();
-    if (!t || !this.data?.can.edit) return;
+    if (!t) return;
     const id = `tmp-${++this.tmp}`;
     const step: Step = { id, text: t, done: false };
-    const known = checklistId ?? this.data.card.checklists[0]?.id ?? null;
+    const lists = this.data?.card.checklists ?? [];
+    const known = (lists.find((l) => l.id === checklistId) ?? lists[0])?.id ?? null;
+    const key = again?.key ?? this.deps.newKey();
+    const listKey = again?.listKey ?? this.deps.newKey();
+    const keep = (e: unknown) => {
+      const at = known && this.real.get(known);
+      const same = e !== null && sameKey(e);
+      const next = same ? key : this.deps.newKey();
+      this.notes.steps = [...this.notes.steps, { id: `kept-${next}`, text: t, listId: known?.startsWith("tmp-") ? (at ?? null) : known, key: next, listKey: same ? listKey : this.deps.newKey() }];
+    };
+    if (!this.data?.can.steps) {
+      keep(null);
+      return this.emit();
+    }
     const list = known ?? `tmp-l${this.tmp}`;
-    const makeList = known ? null : this.keyed((key) => this.deps.api.addChecklist(firstTitle, key));
-    const key = this.deps.newKey();
-    const put = (listId: string, s: Step): Apply => onCard((k) => {
+    const put = (listId: string, s: Step | null): Apply => onCard((k) => {
       // ชุดที่เพิ่งสร้างอาจได้ id จริงไปแล้วระหว่างที่ข้อถัดไปยังรอคิว
       const same = (l: Checklist) => l.id === listId || l.id === this.real.get(listId);
-      const lists = k.checklists.some(same) ? k.checklists : [...k.checklists, { id: listId, title: firstTitle, items: [] }];
-      return { ...k, checklists: lists.map((l) => (same(l) ? { ...l, items: [...l.items, s] } : l)) };
+      const has = k.checklists.some(same) ? k.checklists : [...k.checklists, { id: listId, title: firstTitle, items: [] }];
+      return { ...k, checklists: has.map((l) => (s && same(l) && !l.items.some((x) => x.id === s.id) ? { ...l, items: [...l.items, s] } : l)) };
     });
     this.go("edit", put(list, step), async () => {
-      const listId = makeList ? (await makeList()).id : this.idOf(list);
+      const listId = known ? this.idOf(known) : (await sendKeyed(() => this.deps.api.addChecklist(firstTitle, listKey), this.deps.sleep)).id;
       this.real.set(list, listId);
+      if (!known && this.base) this.base = put(listId, null)(this.base); // ข้อล้มทีหลัง ชุดนี้ก็มีอยู่จริงแล้ว — ห้ามสร้างซ้ำ
       const made = await sendKeyed(() => this.deps.api.addStep(listId, t, key), this.deps.sleep);
       this.real.set(id, made.id);
       return put(listId, { ...step, id: made.id });
-    }, true);
+    }, { silent: true, keep });
+  }
+  /** แตะขั้นตอนที่ยังไม่ได้บันทึก = ส่งอีกครั้ง */
+  retryStep(id: string, firstTitle: string): void {
+    const x = this.notes.steps.find((s) => s.id === id);
+    if (!x || !this.data?.can.steps) return;
+    this.notes.steps = this.notes.steps.filter((s) => s !== x);
+    this.addStep(x.listId, x.text, firstTitle, x);
   }
   /** id ที่เซิร์ฟเวอร์รู้จัก · ข้อที่เพิ่มไม่สำเร็จ = เลิกคำสั่งที่ตามมา */
   private idOf(id: string): string {
@@ -364,16 +484,17 @@ export class CardStore {
   }
   /** op checklist-items.update */
   tick(stepId: string, done: boolean): void {
+    if (!this.data?.can.steps) return;
     const key = this.deps.newKey();
     const me = this.isStep(stepId);
     this.go("edit", onSteps((l) => l.map((s) => (me(s) ? { ...s, done } : s))), async () => {
       const real = this.idOf(stepId);
       await sendKeyed(() => this.deps.api.tickStep(real, done, key), this.deps.sleep);
-    }, true);
+    }, { silent: true });
   }
   /** op checklist-items.delete — ยังไม่ส่งจนกว่า `flush` */
   removeStep(stepId: string): void {
-    if (!this.data?.can.edit) return;
+    if (!this.data?.can.steps) return;
     this.flush();
     const me = this.isStep(stepId);
     const op: Op = { silent: true, apply: onSteps((l) => l.filter((s) => !me(s))) };
@@ -382,16 +503,17 @@ export class CardStore {
     this.emit();
     this.deps.onNotice({ kind: "stepGone", undo: { kind: "step", id: stepId } });
   }
-  /** แถบย้อนกลับหายแล้ว/ออกจากจอ ⇒ ลบจริง */
-  flush(): void {
+  /** แถบย้อนกลับหายแล้ว/ออกจากจอ ⇒ ลบจริง · true = มีของที่เพิ่งส่ง (แถบย้อนกลับใช้ไม่ได้แล้ว ต้องปิด) */
+  flush(): boolean {
     const h = this.held;
-    if (!h) return;
+    if (!h) return false;
     this.held = null;
     const key = this.deps.newKey();
     void this.write("edit", h.op.apply, async () => {
       const real = this.idOf(h.id);
       await sendKeyed(() => this.deps.api.dropStep(real, key), this.deps.sleep);
     }, h.op).catch(() => {});
+    return true;
   }
 
   // ───────── ความเห็น ─────────
@@ -399,11 +521,11 @@ export class CardStore {
   async comment(body: string, name: string, key: string): Promise<void> {
     if (!this.data?.can.comment) return;
     const row: CardComment = { id: `tmp-${++this.tmp}`, name, body, at: this.now(), by: "person" };
-    const put = (c: CardComment): Apply => onCard((k) => ({ ...k, comments: [...k.comments, c] }));
+    const put = (c: CardComment): Apply => onCard((k) => ({ ...k, comments: k.comments.some((x) => x.id === c.id) ? k.comments : [...k.comments, c] }));
     await this.write("comment", put(row), async () => {
       const r = await sendKeyed(() => this.deps.api.comment(body, key), this.deps.sleep);
       return put({ ...row, id: r.id, at: r.createdAt ?? row.at });
-    }, undefined, true);
+    }, undefined, { silent: true });
     if (this.alive) this.deps.onNotice({ kind: "commented" });
   }
 
@@ -412,7 +534,7 @@ export class CardStore {
     if (this.usedUndo === u) return;
     this.usedUndo = u;
     if (u.kind === "step") {
-      if (this.held?.id !== u.id) return;
+      if (this.held?.id !== u.id) return this.deps.onNotice({ kind: "undoGone", step: true });
       const { op } = this.held;
       this.held = null;
       this.ops = this.ops.filter((x) => x !== op);

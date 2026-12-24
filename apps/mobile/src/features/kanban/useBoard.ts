@@ -164,6 +164,8 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
     systemId,
     bar,
     closeBar: () => setBar(null),
+    /** ข้อความเตือนบนแถบ */
+    warn: (text: string) => setBar({ text, bad: true, id: ++barId.current }),
     /** ข้อผิดพลาดที่ไม่มีที่แสดงแล้ว (ปิดแผ่นไปก่อนได้คำตอบ) */
     fail: (e: unknown) => show({ kind: "failed", error: e }),
     load,

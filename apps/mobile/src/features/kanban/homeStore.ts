@@ -399,10 +399,10 @@ export class HomeStore {
     this.emit();
     this.say({ kind: "dismissed", title: item.title, undo });
   }
-  /** แถบย้อนกลับหายแล้ว/ออกจากจอ ⇒ ทิ้งจริง */
-  flush(): void {
+  /** แถบย้อนกลับหายแล้ว/ออกจากจอ ⇒ ทิ้งจริง · true = เพิ่งส่ง (แถบย้อนกลับใช้ไม่ได้แล้ว ต้องปิด) */
+  flush(): boolean {
     const h = this.held;
-    if (!h) return;
+    if (!h) return false;
     this.held = null;
     const send = this.keyed((key) => this.deps.api.dismiss(h.item.systemId, h.item.id, key));
     this.begin(["inbox"]);
@@ -420,6 +420,7 @@ export class HomeStore {
         this.end(["inbox"]);
         this.emit();
       });
+    return true;
   }
 
   /** ลงบอร์ด · op inbox.move (เราเป็นผู้รับผิดชอบ) — ย้อนไม่ได้ จึงบอกผลเมื่อสำเร็จแล้ว */

@@ -1,7 +1,8 @@
 // ชิ้นส่วนเฉพาะของบอร์ดงานที่ของกลาง (components/airy) ให้ผลไม่ตรงแบบที่อนุมัติ — ควรย้ายเข้ากลางภายหลัง (รายการอยู่ใน K4-notes)
 //   ขนาดทุกค่าอ่านจาก ledger/native-plan/kanban-mockups/kb.css · สีจาก useTheme เท่านั้น
-import { useEffect, type ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 import { BackHandler, Pressable, StyleSheet, View } from "react-native";
+import { useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, type IconName } from "@/src/components/airy";
 import { useLekaaSuppress } from "@/src/components/lekaa/core";
@@ -82,15 +83,17 @@ export function KbSheet({ visible, onClose, onBack = onClose, testID, children }
   const wide = useWideScreen();
   const pad = useSheetPad();
   useLekaaSuppress(visible);
-  // ปุ่มย้อนของ Android ปิดแผ่นก่อน ไม่ย้อนจอข้างหลัง
-  useEffect(() => {
-    if (!visible) return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      onBack();
-      return true;
-    });
-    return () => sub.remove();
-  }, [visible, onBack]);
+  // ปุ่มย้อนของ Android ปิดแผ่นก่อน ไม่ย้อนจอข้างหลัง (เฉพาะเมื่อจอนี้อยู่ข้างหน้า)
+  useFocusEffect(
+    useCallback(() => {
+      if (!visible) return;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        onBack();
+        return true;
+      });
+      return () => sub.remove();
+    }, [visible, onBack]),
+  );
   if (!visible) return null;
   return (
     <View testID={testID} accessibilityViewIsModal style={[StyleSheet.absoluteFill, styles.sheetRoot]}>

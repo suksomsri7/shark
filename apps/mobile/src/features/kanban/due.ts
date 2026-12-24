@@ -44,3 +44,23 @@ export function dueChip(dueAt: string | null, completedAt: string | null, now: n
   }
   return { text: day === addDays(today, 1) ? t("tomorrow") : shortDate(day, lang), tone: "plain" };
 }
+
+const DEFAULT_MIN = 18 * 60;
+/** 23:59 = ตั้งแค่วัน */
+const DAY_ONLY = 23 * 60 + 59;
+const minuteOf = (iso: string) => {
+  const [h, m] = hhmm(iso).split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+};
+/** แผ่นกำหนดส่ง = ค่าบนการ์ดตอนนี้ + ช่องที่ผู้ใช้แตะแล้ว (`pick`) · ค่าที่แอปเลือกให้เองต้องไม่เลยกำหนดทันทีที่บันทึก
+ *  `changed` false = ไม่ได้แก้อะไร ไม่ต้องส่ง */
+export function dueDraft(cur: string | null, pick: { day?: string; min?: number }, now: number): { day: string; min: number; changed: boolean } {
+  const today = dayOfMs(now);
+  const nowMin = minuteOf(new Date(now).toISOString());
+  const day0 = cur ? dayOfIso(cur) : nowMin < DEFAULT_MIN ? today : addDays(today, 1);
+  const min0 = cur ? minuteOf(cur) : DEFAULT_MIN;
+  const day = pick.day ?? day0;
+  const passed = day === today && min0 <= nowMin && (!cur || day !== day0);
+  const min = pick.min ?? (passed ? DAY_ONLY : min0);
+  return { day, min, changed: !cur || day !== day0 || min !== min0 };
+}

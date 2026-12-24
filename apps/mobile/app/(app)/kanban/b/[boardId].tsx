@@ -21,6 +21,7 @@ import { KbTopBar } from "@/src/features/kanban/TopBar";
 import { CtaButton, KbLoadError, LIST_PAD, TOAST_BOTTOM } from "@/src/features/kanban/ui";
 import { useBoard } from "@/src/features/kanban/useBoard";
 import { useCard } from "@/src/features/kanban/useCard";
+import { useLateFails } from "@/src/features/kanban/useLate";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { useAuth } from "@/src/lib/auth-context";
 import { shadow, useTheme } from "@/src/theme/index";
@@ -60,6 +61,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
   /** เห็นทุกคอลัมน์พร้อมกัน (แท็บเล็ตที่ไม่ได้เปิดแผงการ์ด) */
   const roomy = wide && !openId;
   useLekaaFabHidden(true);
+  useLateFails(tenantId, b.warn);
 
   useFocusEffect(
     useCallback(() => {

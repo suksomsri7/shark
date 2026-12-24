@@ -101,15 +101,19 @@ export function useHome({ tenantId, beside, counts }: { tenantId: string; beside
   /** ทำงานระหว่างจออยู่ข้างหน้า · คืนตัวเลิก */
   const focus = useCallback(() => {
     void load();
+    const leave = () => {
+      if (store.flush()) setBar(null); // ทิ้งจริงแล้ว ปุ่มย้อนกลับห้ามค้าง
+    };
     const tick = setInterval(() => setNow(Date.now()), 30_000); // ข้ามเวลาส่ง/ข้ามเที่ยงคืน = เปลี่ยนกลุ่มเอง
     const sub = AppState.addEventListener("change", (s) => {
       if (s === "active") void load(true);
-      else store.flush();
+      // iOS แจ้ง "inactive" แค่ดึงศูนย์แจ้งเตือนลงมา — ยังไม่ได้ออกจากแอป
+      else if (s === "background") leave();
     });
     return () => {
       clearInterval(tick);
       sub.remove();
-      store.flush();
+      leave();
     };
   }, [load, store]);
 
@@ -127,6 +131,11 @@ export function useHome({ tenantId, beside, counts }: { tenantId: string; beside
       if (!bar?.undo) return;
       setBar(null);
       store.undo(bar.undo);
+    },
+    /** ข้อความเตือนบนแถบ */
+    warn: (text: string) => {
+      store.flush();
+      setBar({ text, bad: true, id: ++barId.current });
     },
     /** ข้อผิดพลาดที่ไม่มีที่แสดงแล้ว (ปิดแผ่นไปก่อนได้คำตอบ) */
     fail: (e: unknown) => show.current({ kind: "failed", error: e }),
