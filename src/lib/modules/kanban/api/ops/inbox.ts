@@ -7,6 +7,7 @@
 //    `assertBoardRole`/`assertColumnRole` ซ้ำที่นี่
 
 import { z } from "zod";
+import { assertAssignable } from "../../cards";
 import { dismiss, listInbox, moveToBoard, quickAdd } from "../../inbox";
 import { kanbanCtxOf } from "../actor";
 import { assertKeyScope } from "../guards";
@@ -55,7 +56,7 @@ const inboxMoveInput = z
     boardId: z.string().min(1).max(40).describe("Board the inbox item becomes a card on."),
     columnId: z.string().min(1).max(40).describe("Column of that board the card starts in."),
     dueAt: z.iso.datetime({ offset: true }).nullable().optional().describe("Due date and time, ISO-8601 UTC."),
-    assigneeUserIds: z.array(z.string().min(1).max(40)).max(20).optional().describe("Extra people to assign, on top of the user this key was created by (who owns the inbox item)."),
+    assigneeUserIds: z.array(z.string().min(1).max(40)).max(20).optional().describe("Extra people to assign, on top of the user this key was created by (who owns the inbox item). Everyone must be a member of this shop, otherwise 422 and the item stays in the inbox."),
   })
   .strict();
 
@@ -71,6 +72,8 @@ const inboxMove = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
+    // service มอบหมาย **หลัง** สร้างการ์ดและปิดรายการ ⇒ ตรวจทั้งชุดก่อน (เจ้าของรายการถูกใส่เป็นผู้รับผิดชอบด้วยเสมอ)
+    await assertAssignable(ctx, [...(ctx.actorUserId ? [ctx.actorUserId] : []), ...(input.assigneeUserIds ?? [])]);
     return moveToBoard(ctx, {
       itemId: params.id!,
       boardId: input.boardId,

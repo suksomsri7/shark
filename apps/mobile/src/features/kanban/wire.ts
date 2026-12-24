@@ -136,6 +136,11 @@ export function updateBody({ title, description, unmark, version }: CardPatch): 
 }
 
 // ───────── หน้าแรก ─────────
+/** `sys` = ระบบที่แตะไอคอนเข้ามา (ร้านหนึ่งมีบอร์ดงานได้หลายใบ) ⇒ ใบนั้นใบเดียว · ไม่มี หรือไม่ใช่ใบของร้านนี้ (สลับร้านขณะจอเปิดค้าง · ใบถูกลบ) = ทุกใบ */
+export function systemsShown<T extends { id: string }>(all: T[], sys: string | null): T[] {
+  const one = all.filter((x) => x.id === sys);
+  return one.length ? one : all;
+}
 export type ApiTask = Omit<HomeTask, "ord" | "systemId" | "can"> & { viewerCan?: { complete: boolean; update: boolean } | null };
 export type ApiMyTasks = { groups: Record<"overdue" | "today" | "week" | "later" | "none", ApiTask[]>; truncated?: boolean };
 export const tasksOf = ({ groups: g }: ApiMyTasks): Omit<HomeTask, "ord" | "systemId">[] =>

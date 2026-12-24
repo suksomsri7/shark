@@ -45,6 +45,7 @@ import { moveCard } from "./moves";
 import { cardLink, notifyKanbanUsers } from "./notify";
 import { createCard } from "./service";
 import type { KanbanActor, KanbanCtx } from "./types";
+import { maskWebhookUrls } from "./webhook-mask";
 
 export { KANBAN_AUTOMATION_EVENTS } from "@/lib/automation/labels";
 
@@ -620,9 +621,12 @@ export async function deleteRule(ctx: KanbanCtx, actor: KanbanActor, ruleId: str
   await prisma.automationRule.delete({ where: { id: current.id } });
 }
 
-/** รายการกฎของบอร์ด (VIEWER+ อ่านได้ — เห็นว่าอะไรทำงานอยู่เบื้องหลังการ์ดของตัวเอง) */
-export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: string): Promise<KanbanRuleDto[]> {
-  await assertBoardRole({ ...ctx, actor }, boardId, "VIEWER");
+/**
+ * รายการกฎของบอร์ด (VIEWER+ อ่านได้ — เห็นว่าอะไรทำงานอยู่เบื้องหลังการ์ดของตัวเอง)
+ * 🔴 URL เว็บฮุคเต็มเห็นเฉพาะผู้ดูแลบอร์ด · `hideWebhooks` = ผู้เรียกเป็นผู้ช่วย AI (ปิดบังแม้คนที่ถามเป็นผู้ดูแล)
+ */
+export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: string, opts: { hideWebhooks?: boolean } = {}): Promise<KanbanRuleDto[]> {
+  const { role } = await assertBoardRole({ ...ctx, actor }, boardId, "VIEWER");
   const [rows, names] = await Promise.all([
     prisma.automationRule.findMany({ where: { tenantId: ctx.tenantId, boardId }, orderBy: { createdAt: "asc" } }),
     loadNames(ctx, boardId),
@@ -634,7 +638,7 @@ export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: str
     _count: { _all: true },
   });
   const byRule = new Map(counts.map((c) => [c.ruleId, c._count._all]));
-  return rows.map((r) => ({
+  const dtos = rows.map((r) => ({
     id: r.id,
     name: r.name,
     kind: (KANBAN_RULE_KINDS as readonly string[]).includes(r.kind) ? (r.kind as KanbanRuleKind) : "RULE",
@@ -647,6 +651,7 @@ export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: str
     scheduleCron: r.scheduleCron,
     dueOffsetDays: r.dueOffsetDays,
   }));
+  return role === "ADMIN" && !opts.hideWebhooks ? dtos : maskWebhookUrls(dtos, rows.map((r) => r.actions));
 }
 
 /** บันทึกการทำงานล่าสุดของบอร์ด (ใหม่ก่อน) — ผู้ดูแลบอร์ดเท่านั้น (detail มี URL ปลายทาง/ข้อความระบบ) */

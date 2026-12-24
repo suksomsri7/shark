@@ -21,6 +21,7 @@ def row(t,s="",right="",ck=False,pad=True,pre=""):
     c='<button class="ck" aria-label="ทำเสร็จ"><i></i></button>' if ck else ""
     return f'<div class="row{" pad" if pad and not ck else ""}">{c}{pre}<div class="mid"><p class="t">{t}</p>{sub}</div>{right}</div>'
 def chip(t,c=""): return f'<span class="chip {c}">{t}</span>'
+def fab(t): return f'<button class="fab" aria-label="{t}">{PLUS}</button>'
 def cta(t,plus=True): return f'<button class="cta">{PLUS if plus else ""}{t}</button>'
 def lst(*r,cls=""): return f'<div class="list {cls}">'+"".join(r)+'</div>'
 def sec(t,n="",red=False): return f'<div class="sec{" red" if red else ""}"><b>{t}</b> {n}</div>'
@@ -53,7 +54,7 @@ S={}
 S["BoardMenu"]=("เมนูของบอร์ด", BOARDBG+sheet("งานร้าน ป่าตอง", opt("ดูเป็นรายการ",ch=True),opt("ดูเป็นปฏิทิน",ch=True),opt("ดูเป็นไทม์ไลน์",ch=True),opt("ดูสรุปของบอร์ด",ch=True),opt("ติดดาวบอร์ดนี้"),opt("รับแจ้งเตือนทุกความเคลื่อนไหว",extra=SW),opt("ปุ่มลัด: ส่งสรุปงานประจำวัน"),opt("ประวัติความเคลื่อนไหว",ch=True),opt("จัดการคอลัมน์",ch=True),opt("คลังเก็บ",ch=True),opt("ตั้งค่าบอร์ด",ch=True)))
 S["ColumnMenu"]=("เมนูของคอลัมน์", BOARDBG+sheet("คอลัมน์ รอทำ", opt("เปลี่ยนชื่อ"),opt("เลื่อนคอลัมน์ไปทางซ้าย"),opt("เลื่อนคอลัมน์ไปทางขวา"),opt("จำกัดจำนวนงานพร้อมกัน","ไม่จำกัด",ch=True),opt("งานที่เข้าคอลัมน์นี้ถือว่าเสร็จ",extra=SW),opt("ย้ายการ์ดทั้งหมดไปคอลัมน์อื่น",ch=True),opt("รับแจ้งเตือนของคอลัมน์นี้",extra=SW),opt("เพิ่มคอลัมน์ใหม่"),opt("เก็บคอลัมน์เข้าคลัง"), sub="เปิดจาก เมนูของบอร์ด → จัดการคอลัมน์ หรือกดค้างที่ชื่อคอลัมน์"))
 LISTTOP=top("งานร้าน ป่าตอง",right=ib(FILT,"กรอง")+ib(DOTS,"เมนูของบอร์ด"))+f'<div class="cols"><span>จัดกลุ่ม: คอลัมน์{""}</span><span>เรียง: กำหนดส่ง</span></div>'
-S["ListView"]=("ดูเป็นรายการ", LISTTOP+'<div class="body">'+sec("รอทำ","6")+lst(row("ต่อทะเบียนเรือ Sea Fox","สมชาย · เอกสาร",chip("เลย 2 วัน","red")),row("เติมถังอากาศ 12 ใบ","ธนา · ด่วน",chip("วันนี้ 18:00")),row("ทำใบเสนอราคาทริป 3 วัน","ธนา · งานขาย",chip("พฤ. 26")),row("เช็กสต็อกตะกั่วและเว็ตสูท","ปุ๊ก",chip("ส. 28")))+sec("กำลังทำ","3")+lst(row("ตอบลูกค้าเรื่องคอร์ส","ธนา",chip("วันนี้")),row("ถ่ายรูปเรือใหม่ลงเพจ","ปุ๊ก",chip("ศ. 27")))+'<p class="note" style="padding-top: 12px">กดค้างที่แถวเพื่อเลือกหลายงาน</p></div>'+cta("เพิ่มการ์ด"))
+S["ListView"]=("ดูเป็นรายการ", LISTTOP+'<div class="body">'+sec("รอทำ","6")+lst(row("ต่อทะเบียนเรือ Sea Fox","สมชาย · เอกสาร",chip("เลย 2 วัน","red")),row("เติมถังอากาศ 12 ใบ","ธนา · ด่วน",chip("วันนี้ 18:00")),row("ทำใบเสนอราคาทริป 3 วัน","ธนา · งานขาย",chip("พฤ. 26")),row("เช็กสต็อกตะกั่วและเว็ตสูท","ปุ๊ก",chip("ส. 28")))+sec("กำลังทำ","3")+lst(row("ตอบลูกค้าเรื่องคอร์ส","ธนา",chip("วันนี้")),row("ถ่ายรูปเรือใหม่ลงเพจ","ปุ๊ก",chip("ศ. 27")))+'<p class="note" style="padding-top: 12px">กดค้างที่แถวเพื่อเลือกหลายงาน</p></div>'+fab("เพิ่มการ์ด"))
 def srow(t,s,on,right): 
     c=f'<button class="ck" aria-label="เลือก"><span class="tick">{OKS}</span></button>' if on else '<button class="ck" aria-label="เลือก"><i></i></button>'
     return f'<div class="row">{c}<div class="mid"><p class="t">{t}</p><p class="s">{s}</p></div>{right}</div>'

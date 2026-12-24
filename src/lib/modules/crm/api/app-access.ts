@@ -7,13 +7,13 @@ import type { AppAccessTable } from "@/lib/api/app-access";
 
 export const CRM_APP_ACCESS: AppAccessTable = {
   open: {
-    "ping": { web: "lib/modules/crm/access.ts:72 crmCan" },
-    "contacts.list": { web: "app/app/sys/[id]/crm/contacts/page.tsx:110 listContacts" },
-    "contacts.get": { web: "app/app/sys/[id]/crm/contacts/[contactId]/page.tsx:76 getContact360" },
-    "contacts.create": { web: "lib/modules/crm/contacts-actions.ts:76 createContactAction" },
-    "contacts.update": { web: "lib/modules/crm/contacts-actions.ts:96 updateContactAction" },
-    "contacts.setTags": { web: "lib/modules/crm/contacts-actions.ts:119 setTagsAction" },
-    "contacts.archive": { web: "lib/modules/crm/contacts-actions.ts:186 archiveContactAction" },
+    "ping": { input: "", web: "lib/modules/crm/access.ts:72 crmCan" },
+    "contacts.list": { input: "companyId cursor includeArchived leadStatus owner q scoreBand sort source stage take team", web: "app/app/sys/[id]/crm/contacts/page.tsx:110 listContacts" },
+    "contacts.get": { input: "", web: "app/app/sys/[id]/crm/contacts/[contactId]/page.tsx:76 getContact360" },
+    "contacts.create": { input: "companyId department email fields firstName force jobTitle lastName lineUserId ownerUserId phone sourceChannel sourceDetail sourceKind tags titleTh", web: "lib/modules/crm/contacts-actions.ts:76 createContactAction" },
+    "contacts.update": { input: "companyId department email fields firstName jobTitle lastName lineUserId moveOpenDeals phone titleTh", web: "lib/modules/crm/contacts-actions.ts:96 updateContactAction" },
+    "contacts.setTags": { input: "add remove", web: "lib/modules/crm/contacts-actions.ts:119 setTagsAction" },
+    "contacts.archive": { input: "reason", web: "lib/modules/crm/contacts-actions.ts:186 archiveContactAction" },
   },
   closed: {
     "records.export": "เว็บไม่มีปุ่มนี้ · op ตรวจแค่ crm.record.read (REST กันด้วยคีย์ผู้ดูแล)",

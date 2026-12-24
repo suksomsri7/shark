@@ -30,7 +30,7 @@ import { cardWatchState } from "./watch";
 import { keyBetween } from "./ordering";
 import { describeRecurrence } from "./recurrence";
 import { publishBoardSignal, boardSignal } from "./realtime";
-import { sanitizeDescription } from "./sanitize";
+import { descriptionForUpdate, sanitizeDescription } from "./sanitize";
 import type { CardDetailDto, CardFullDetailDto, CardMirrorRefDto, KanbanCtx } from "./types";
 
 type Tx = Prisma.TransactionClient;
@@ -499,6 +499,15 @@ export async function updateCardFields(
     if (viewedBoardId) await publishBoardSignal(ctx, viewedBoardId, boardSignal({ type: "card.updated", boardId: viewedBoardId, cardId }));
   }
   return updated;
+}
+
+/** รายละเอียดที่ผู้เรียก op ส่งมาแก้ → ค่าที่ส่งให้ `updateCardFields` (`undefined` = เท่าที่อ่านไป ไม่ต้องเขียน) · เทียบกับต้นฉบับเมื่อเป็นการ์ดสะท้อน */
+export async function descriptionPatchOf(ctx: KanbanCtx, cardId: string, text: string | null): Promise<string | null | undefined> {
+  await assertCardRole(ctx, cardId, "EDITOR");
+  const { effectiveCardId } = await resolveMirror(ctx, cardId);
+  const row = await prisma.kanbanCard.findFirst({ where: { id: effectiveCardId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { description: true } });
+  const stored = row?.description ?? null;
+  return descriptionForUpdate(text, stored, descriptionToText(sanitizeDescription(stored))); // `cards.detail` ล้างก่อนแปลงเป็นข้อความ
 }
 
 /**

@@ -38,7 +38,7 @@ function CardScreen({ cardId, sys, activeTenantId }: { cardId: string; sys: stri
   const close = () => {
     if (router.canGoBack()) router.back();
     else if (boardId) router.replace({ pathname: "/kanban/b/[boardId]", params: { boardId, ...(sys ? { sys } : {}) } });
-    else router.replace("/kanban");
+    else router.replace({ pathname: "/kanban", params: sys ? { sys } : {} });
   };
   if (!sameShop) return null;
   return (

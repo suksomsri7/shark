@@ -6,10 +6,11 @@
 //    จะลง `open` ได้เมื่อพิสูจน์แล้วว่า (ก) สิทธิ์ที่ประตูตรวจ = สิทธิ์ของปุ่มเว็บงานเดียวกัน (ข) ขอบเขตระดับแถวถูกบังคับเท่าเว็บ
 // 🔴 เงื่อนไขที่นี่มีผลเฉพาะประตูแอป (ทำงานบนสำเนาของ op) — REST ของคีย์ API และข้อเสนอของผู้ช่วยไม่เปลี่ยน
 
+import { z, type ZodType } from "zod";
 import { evaluate, type AccessQuery } from "@/lib/core/rbac";
 import type { ApiActor } from "./actor";
 import type { ApiOp, ApiOpCtx } from "./op";
-import { ApiError } from "./respond";
+import { ApiError, nothingWritten, paged, unwrapEnvelope, withExtra } from "./respond";
 
 /** เงื่อนไขก่อนถึง handler (ขอบเขตแถว · ค่าที่เว็บไม่ให้ส่ง) — ไม่ผ่าน = โยน error ของโมดูลหรือ `ApiError` · ห้ามเขียนข้อมูล */
 export type AppGuard = (ctx: ApiOpCtx<Record<string, unknown>>) => void | Promise<void>;
@@ -17,13 +18,25 @@ export type AppGuard = (ctx: ApiOpCtx<Record<string, unknown>>) => void | Promis
 export type AppOpen = {
   /** หลักฐานฝั่งเว็บ: `<ไฟล์ใต้ src/>:<บรรทัด> <ชื่อฟังก์ชันที่ตรวจสิทธิ์>` */
   web: string;
+  /**
+   * ช่องระดับบนสุดของ input ตอนที่แถวนี้ถูกตัดสิน (`inputShapeOf` — เรียงตามตัวอักษร คั่นด้วยวรรค · "" = ไม่มี · "*" = รับช่องอื่นด้วย)
+   * op เปลี่ยนช่อง ⇒ F13.40 แดง จนกว่าจะมีคนเทียบช่องใหม่กับปุ่มเว็บแล้วแก้ค่านี้
+   */
+  input: string;
+  /** ใส่เมื่อ `web` ชี้หน้าเว็บที่ไม่มีด่านสิทธิ์ในไฟล์ (ด่านอยู่ในบริการที่หน้าเรียก) = สิทธิ์ที่คาดหวัง · APPGW-18 เทียบกับประตู */
+  pageCan?: readonly [string, ...string[]];
   /** สิทธิ์ของปุ่มเว็บเมื่อไม่ตรงกับ `op.action` (มีข้อใดข้อหนึ่ง = ผ่าน) — ใช้ **แทน** สิทธิ์ของ op ที่ประตูแอป */
   can?: readonly [string, ...string[]];
   /** สิทธิ์ที่ต้องมีเพิ่มทุกข้อ (เช่นสิทธิ์แพลตฟอร์ม `api.key.create`) — ตัดสินด้วย `evaluate` ของ Membership */
   requires?: readonly AccessQuery[];
   /** ช่องของ input ที่ต้องมีสิทธิ์เพิ่มเมื่อส่งมา (ข้อใดข้อหนึ่ง) · `[]` = เว็บไม่มีช่องนี้ ⇒ ไม่รับ */
   fields?: Readonly<Record<string, readonly string[]>>;
+  /** ใคร/แถวไหน — ตรวจก่อนทุกคำตอบ รวมคำตอบซ้ำจากแถวกันซ้ำ ⇒ ห้ามใส่เงื่อนไขที่ผลของ op เองทำให้ไม่ผ่าน */
   guard?: AppGuard;
+  /** กติกาธุรกิจที่ปุ่มเว็บตรวจก่อนบันทึก (เช่นนโยบายข้อมูลซ้ำ) — ตรวจเฉพาะตอนลงมือจริง ไม่ตรวจตอนตอบซ้ำ */
+  precondition?: AppGuard;
+  /** ตัด/ปิดบังช่องในคำตอบที่หน้าเว็บไม่แสดงให้คนสิทธิ์เดียวกัน (op อ่านเท่านั้น) · รับ data หลังแกะซอง */
+  filter?: (data: unknown, ctx: ApiOpCtx<Record<string, unknown>>) => unknown | Promise<unknown>;
 };
 
 export type AppAccessTable = {
@@ -34,8 +47,8 @@ export type AppAccessTable = {
   undecided: readonly string[];
 };
 
-/** op ฉบับของประตูแอป — `requires` ติดมาให้ด่านตัวตนตรวจ */
-export type AppOp = ApiOp & { requires?: readonly AccessQuery[] };
+/** op ฉบับของประตูแอป — `requires` ให้ด่านตัวตนตรวจ · `beforeRun` = `fields` + `guard` ให้ dispatch เรียกหลังตรวจ input ก่อนแถวกันซ้ำ */
+export type AppOp = ApiOp & { requires?: readonly AccessQuery[]; beforeRun?: (ctx: ApiOpCtx<unknown>) => Promise<void> };
 
 export function meetsAppRequirements(actor: ApiActor, op: AppOp): boolean {
   return (op.requires ?? []).every((q) => evaluate(actor.membership, q));
@@ -59,30 +72,74 @@ function openedOp(op: ApiOp, rule: AppOpen): AppOp {
     ...op,
     ...(rule.can ? { action: rule.can[0], altActions: rule.can.slice(1), auditAction: op.auditAction ?? op.action } : {}),
     ...(rule.requires ? { requires: rule.requires } : {}),
-    handler: async (ctx) => {
+    beforeRun: async (ctx) => {
       const c = ctx as ApiOpCtx<Record<string, unknown>>;
       if (rule.fields) assertFields(rule.fields, c);
       await rule.guard?.(c);
-      return inner(ctx);
+    },
+    handler: async (ctx) => {
+      const c = ctx as ApiOpCtx<Record<string, unknown>>;
+      try {
+        await rule.precondition?.(c);
+      } catch (e) {
+        throw nothingWritten(e as Error); // 409 ของกติกาธุรกิจไม่ค้างในแถวกันซ้ำ — แก้เหตุแล้วส่งคีย์เดิมได้
+      }
+      const out = await inner(ctx);
+      if (!rule.filter) return out;
+      const env = unwrapEnvelope(out);
+      const data = await rule.filter(env.data, c);
+      return env.page ? paged(data, env.page, env.extra) : env.extra ? withExtra(data, env.extra) : data;
     },
   };
 }
 
 const cache = new WeakMap<AppAccessTable, AppOp[]>();
 
+/** แถวที่มีผล: อยู่ใน `open` และไม่อยู่ใน `closed` (ขัดกัน = ปิดชนะ) */
+const openRow = (t: AppAccessTable, id: string): AppOpen | null => (Object.hasOwn(t.open, id) && !Object.hasOwn(t.closed, id) ? t.open[id]! : null);
+
 /** op ที่ประตูแอปเปิด (สำเนาพร้อมเงื่อนไขของตาราง) เรียงตามทะเบียน */
 export function appOpsOf(m: { ops: readonly ApiOp[]; access: AppAccessTable }): AppOp[] {
   let out = cache.get(m.access);
   if (!out) {
-    out = m.ops.flatMap((op) => (Object.hasOwn(m.access.open, op.id) ? [openedOp(op, m.access.open[op.id]!)] : []));
+    out = m.ops.flatMap((op) => {
+      const rule = openRow(m.access, op.id);
+      return rule ? [openedOp(op, rule)] : [];
+    });
     cache.set(m.access, out);
   }
   return out;
 }
 
+type JsonNode = { properties?: Record<string, unknown>; additionalProperties?: unknown; anyOf?: JsonNode[]; oneOf?: JsonNode[]; allOf?: JsonNode[] };
+
+/** ลายนิ้วมือของสคีมา input: ช่องระดับบนสุดเรียงตามตัวอักษร (union = รวมทุกแบบ) · "*" = รับช่องที่ไม่ได้ประกาศ · อ่านสคีมาไม่ออก = "?" */
+export function inputShapeOf(schema: ZodType | undefined): string {
+  if (!schema) return "";
+  const keys = new Set<string>();
+  const walk = (n: JsonNode): void => {
+    const parts = [...(n.anyOf ?? []), ...(n.oneOf ?? []), ...(n.allOf ?? [])];
+    if (!n.properties && parts.length === 0) keys.add(n.additionalProperties ? "*" : "?");
+    for (const k of Object.keys(n.properties ?? {})) keys.add(k);
+    if (n.properties && n.additionalProperties) keys.add("*");
+    parts.forEach(walk);
+  };
+  try {
+    walk(z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as JsonNode);
+  } catch {
+    return "?";
+  }
+  return [...keys].sort().join(" ");
+}
+
+function shapeDiff(was: string, now: string): string {
+  const [a, b] = [was.split(" ").filter(Boolean), now.split(" ").filter(Boolean)];
+  return [...b.filter((k) => !a.includes(k)).map((k) => `+${k}`), ...a.filter((k) => !b.includes(k)).map((k) => `-${k}`)].join(" ");
+}
+
 /**
- * ปัญหาของตารางเทียบกับทะเบียน ([] = ครบ) — ใช้โดย fitness F13.25 และ `scripts/qc-app-gateway.mts`
- *   op ที่ไม่มีแถว · แถวซ้ำ/ค้างจาก op ที่ไม่มีแล้ว · เปิดเลนลูกค้า/สาธารณะ (`auth` ของสมาชิก · `idempotency: "optional"`) · ไม่มีเหตุผล/หลักฐาน
+ * ปัญหาของตารางเทียบกับทะเบียน ([] = ครบ) — ใช้โดย fitness F13.40 และ `scripts/qc-app-gateway.mts`
+ *   op ที่ไม่มีแถว · id ซ้ำในทะเบียน · แถวซ้ำ/ค้างจาก op ที่ไม่มีแล้ว · ช่อง input ไม่ตรงกับตอนตัดสิน · เปิดเลนลูกค้า/สาธารณะ (`auth` ของสมาชิก · `idempotency: "optional"`) · ไม่มีเหตุผล/หลักฐาน
  *   (จำนวน `undecided` ไม่ใช่ปัญหา — ผู้เรียกพิมพ์เป็นตัวเลขงานค้าง)
  */
 export function appAccessProblems(ops: readonly ApiOp[], t: AppAccessTable): string[] {
@@ -94,11 +151,17 @@ export function appAccessProblems(ops: readonly ApiOp[], t: AppAccessTable): str
     seen.add(id);
   }
   const byId = new Map(ops.map((o) => [o.id, o]));
+  for (const id of new Set(ops.map((o) => o.id).filter((id, i, all) => all.indexOf(id) !== i))) out.push(`${id}: มี op รหัสนี้ซ้ำในทะเบียน`);
   for (const op of ops) if (!seen.has(op.id)) out.push(`${op.id}: ยังไม่มีแถวในตาราง`);
   for (const id of seen) if (!byId.has(id)) out.push(`${id}: ไม่มี op นี้ในทะเบียนแล้ว`);
   for (const [id, rule] of Object.entries(t.open)) {
     const op = byId.get(id) as (ApiOp & { auth?: string }) | undefined;
     if (op && (op.idempotency === "optional" || (op.auth !== undefined && op.auth !== "key"))) out.push(`${id}: เลนลูกค้า/สาธารณะ เปิดให้แอปพนักงานไม่ได้`);
+    if (op) {
+      const now = inputShapeOf(op.input);
+      if (now !== rule.input || now.split(" ").includes("?")) out.push(`${id}: ช่อง input ไม่ตรงกับตอนที่ตัดสิน (${shapeDiff(rule.input, now) || now}) — เทียบกับปุ่มเว็บใหม่แล้วแก้ \`input\` ของแถว`);
+      if (rule.filter && op.kind !== "read") out.push(`${id}: \`filter\` ใช้ได้เฉพาะ op อ่าน`);
+    }
     if (!/^\S+:\d+ \S+/.test(rule.web)) out.push(`${id}: หลักฐานฝั่งเว็บต้องเป็น "ไฟล์:บรรทัด ชื่อฟังก์ชัน"`);
   }
   for (const [id, why] of Object.entries(t.closed)) if (!why.trim()) out.push(`${id}: ปิดโดยไม่มีเหตุผล`);

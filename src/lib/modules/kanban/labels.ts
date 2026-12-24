@@ -28,7 +28,7 @@ export const KANBAN_LABEL_COLORS: readonly KanbanLabelColor[] = [
   KanbanLabelColor.PURPLE,
 ] as const;
 
-const LABEL_NAME_MAX = 40;
+export const LABEL_NAME_MAX = 40;
 
 export type LabelRow = {
   id: string;
@@ -269,6 +269,14 @@ async function logLabelChange(
   const base = { tenantId: ctx.tenantId, boardId: card.boardId, cardId: card.id, actorUserId: ctx.actorUserId ?? null, automation: ctx.automation };
   if (added.length > 0) await logActivity(tx, { ...base, type: "CARD_LABELED", data: { labelIds: added } });
   if (removed.length > 0) await logActivity(tx, { ...base, type: "CARD_UNLABELED", data: { labelIds: removed } });
+}
+
+/** ชื่อที่ `applyCardLabelNames` จะต้องสร้างเป็นป้ายใหม่บนบอร์ดนี้ — ให้ผู้เรียกตรวจสิทธิ์ **ก่อน** สร้างการ์ด (เทียบชื่อแบบเดียวกัน) */
+export async function missingLabelNames(boardId: string, names: readonly string[]): Promise<string[]> {
+  const wanted = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
+  if (wanted.length === 0) return [];
+  const have = new Set((await prisma.kanbanLabel.findMany({ where: { boardId, name: { in: wanted } }, select: { name: true } })).map((l) => l.name));
+  return wanted.filter((n) => !have.has(n));
 }
 
 /**

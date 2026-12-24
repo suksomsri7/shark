@@ -50,6 +50,7 @@ const th = {
   "sec.panel.close": "ปิดแผ่นระบบ",
   "sec.panel.reorderA11y": "กดค้างแล้วลากเพื่อย้าย {name}",
   "sec.top.systems": "ระบบที่เปิดใช้",
+  "sys.openWeb": "เปิดแบบเว็บ",
   "sec.role.OWNER": "เจ้าของ",
   "sec.role.MANAGER": "ผู้จัดการ",
   "sec.role.STAFF": "พนักงาน",

@@ -215,7 +215,8 @@ export async function saveView(ctx: KanbanCtx, actor: KanbanActor, input: SaveVi
   // เพดาน KANBAN_LIMITS.viewsPerBoard ต่อคนต่อบอร์ด (สัญญา K2.5) — PRIVATE นับเฉพาะของตัวเอง ·
   // BOARD (ของทั้งทีม ไม่มีเจ้าของรายคน) นับรวมกันเป็นโควตาเดียวของบอร์ด (K3.8: บอร์ด null นับแยกเป็นโควตาข้ามบอร์ดของตัวเอง)
   const count = await prisma.kanbanBoardView.count({
-    where: scope === "PRIVATE" ? { boardId: input.boardId, scope: "PRIVATE", ownerUserId } : { boardId: input.boardId, scope: "BOARD" },
+    // `boardId: null` ไม่ผูกร้านในตัว ⇒ ต้องจำกัดร้าน+ระบบเอง ไม่งั้นนับรวมมุมมองข้ามบอร์ดของทุกร้าน
+    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, boardId: input.boardId, scope, ...(scope === "PRIVATE" ? { ownerUserId } : {}) },
   });
   if (count >= KANBAN_LIMITS.viewsPerBoard) {
     throw new Error(`บันทึกมุมมองได้สูงสุด ${KANBAN_LIMITS.viewsPerBoard} มุมมองต่อบอร์ด — ลบมุมมองที่ไม่ได้ใช้ก่อน`);

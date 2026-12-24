@@ -1,5 +1,5 @@
-// QC — ใบ B1: ทางเข้าทะเบียนกลางสำหรับแอป Lekha `/api/mobile/v1/<module>/<path…>` (APPGW-1…14 · 16…18)
-// เกณฑ์: ledger/native-plan/base/B1-WORKORDER.md หัวข้อ "ข้อสอบ" + "รอบแก้ B1-R1" (ประตูปิดเป็นค่าเริ่มต้นราย op)
+// QC — ใบ B1: ทางเข้าทะเบียนกลางสำหรับแอป Lekha `/api/mobile/v1/<module>/<path…>` (APPGW-1…14 · 16…21)
+// เกณฑ์: ledger/native-plan/base/B1-WORKORDER.md หัวข้อ "ข้อสอบ" + "รอบแก้ B1-R1" (ประตูปิดเป็นค่าเริ่มต้นราย op) + "รอบแก้ B1-R2"
 //
 // ยิงผ่าน handler ของ route จริง (ไม่มี server) บนฐาน QC · ทุกอย่างอยู่ในร้านชั่วคราว `qc-appgw-<rand>-*` ที่สร้างเองและลบเมื่อจบ
 // ทุกข้อที่ปฏิเสธตรวจ 3 อย่าง: สถานะ · ไม่มีค่าลับของร้านอื่น/ข้อมูลร้านในคำตอบ · ไม่มีแถวใหม่
@@ -38,6 +38,7 @@ const MODULES = ["kanban", "member", "crm", "account"] as const;
 type Mod = (typeof MODULES)[number];
 
 try {
+  const { ApiError } = await import("@/lib/api/respond");
   // ═══ route จริง ═══
   const gw = (await import("@/app/api/mobile/v1/[module]/[...path]/route" as string).catch((e: Any) => {
     console.log(`  ⚠️  โหลดประตูแอปไม่ได้: ${cut(e?.message ?? e)}`);
@@ -75,10 +76,15 @@ try {
     fakeOp("need-key", "GET", "/need-key"), fakeOp("secret", "POST", "/secret", { replaySecrets: ["link"], handler: async () => ({ id: "secret", link: `https://x/${SECRET}` }) }),
     fakeOp("wide", "GET", "/things/{id}"), fakeOp("narrow", "GET", "/things/special"), fakeOp("no-row", "GET", "/no-row"),
   ] as Any[];
-  const FAKE_ACCESS = { open: { "need-key": { web: "a:1 b", requires: [{ module: "api", action: "api.key.create" }] }, secret: { web: "a:1 b" }, wide: { web: "a:1 b" } }, closed: { narrow: "ทดสอบ" }, undecided: [] } as Any;
-  const fakeGate = async (method: string, path: string, o: Opts) => {
+  const row = (x: Any = {}) => ({ input: "", web: "a:1 b", ...x });
+  /** สวิตช์ของ op จำลองที่มีเงื่อนไข (ข้อ 8.11) */
+  const sw = { guard: true, rule: true };
+  const refuseWhen = (ok: () => boolean) => () => { if (!ok()) throw new ApiError(404, "not_found", "ไม่พบรายการนี้", "Not found."); };
+  FAKE_OPS.push(fakeOp("guarded", "POST", "/guarded", { handler: async () => ({ id: "guarded", v: rand }) }), fakeOp("ruled", "POST", "/ruled", { handler: async () => ({ id: "ruled", v: rand }) }));
+  const FAKE_ACCESS = { open: { "need-key": row({ requires: [{ module: "api", action: "api.key.create" }] }), secret: row(), wide: row(), guarded: row({ guard: refuseWhen(() => sw.guard) }), ruled: row({ precondition: refuseWhen(() => sw.rule) }) }, closed: { narrow: "ทดสอบ" }, undecided: [] } as Any;
+  const fakeGate = async (method: string, path: string, o: Opts, over: Any = {}) => {
     const real = (await loadAppModule("kanban"))!;
-    const h = (req: Request, ctx: Any) => ctx.params.then(({ path: segs }: Any) => dispatchApp(async () => ({ ...real, ops: FAKE_OPS, access: FAKE_ACCESS }), method as Any, req, segs));
+    const h = (req: Request, ctx: Any) => ctx.params.then(({ path: segs }: Any) => dispatchApp(async () => ({ ...real, ops: FAKE_OPS, access: FAKE_ACCESS, ...over }), method as Any, req, segs));
     return fire(h, "/api/mobile/v1", method, "kanban", path, (segs) => ({ path: segs }), o);
   };
   /** ยิง REST เดิม */
@@ -177,6 +183,13 @@ try {
   const cardOpen = must(await api("POST", "kanban", `/boards/${boardOpen.id}/cards`, { bearer: KEY.kanban.raw, body: { columnId: colOpen, title: `การ์ดรวม ${rand}` } }), "card open").id as string;
   const cardB = must(await api("POST", "kanban", `/boards/${boardB.id}/cards`, { bearer: KEYB.kanban.raw, body: { columnId: colB, title: `การ์ด ${SECRET}` } }), "card B").id as string;
 
+  // ฟิลด์ระบบของสมาชิก (ร้านจริงได้จาก member-backfill-fields) — หน้าโปรไฟล์แสดงช่องส่วนบุคคลผ่านส่วนพวกนี้เท่านั้น
+  {
+    const base = { tenantId: T, systemId: SYS.member };
+    const s0 = await P.memberSection.create({ data: { ...base, key: "general", label: "ข้อมูลทั่วไป", isSystem: true } });
+    const F = [["firstName", "TEXT"], ["lastName", "TEXT"], ["nickname", "TEXT"], ["phone", "TEXT"], ["email", "TEXT"], ["birthDate", "DATE"], ["gender", "TEXT"], ["source", "TEXT"]];
+    await P.memberField.createMany({ data: F.map(([key, type], i) => ({ ...base, sectionId: s0.id, key, label: key, type, isSystem: true, systemKey: key, sortOrder: i })) });
+  }
   const PHONE = `08${String(10_000_000 + (parseInt(rand, 16) % 89_999_999))}`;
   const SENS = `แพ้ยา${rand}`;
   const sec = must(await api("POST", "member", "/fields/sections", { bearer: KEY.member.raw, body: { key: "health", label: "สุขภาพ", sensitive: true } }), "section");
@@ -203,7 +216,7 @@ try {
   const vFar = (await P.voucher.findFirst({ where: { tenantId: T, customerId: memFar } }))?.id as string;
   if (!vFar) throw new Error(`fixture voucher: ${cut(voucherFar)}`);
   const { loadAppModule } = await import("@/lib/api/app-modules");
-  const { appAccessProblems, appOpsOf } = await import("@/lib/api/app-access");
+  const { appAccessProblems, appOpsOf, inputShapeOf } = await import("@/lib/api/app-access");
   const { dispatchApp } = await import("@/lib/api/app-gateway");
   /** ล้างถังเพดานอัตราของคนชุดนี้ (ชุดข้อสอบยิงถี่กว่าคนจริง — ข้อ 14 ทดสอบถังโดยเฉพาะ) */
   const cool = () => P.chatRateBucket.deleteMany({ where: { OR: USERS.map((u) => ({ key: { contains: u } })) } });
@@ -233,6 +246,9 @@ try {
     ]);
     return [a, g, h].join("/");
   };
+  /** โปรไฟล์จาก REST → รูปที่แอปต้องได้ เมื่อทุกฟิลด์ดูได้และไม่มีช่องทางที่ผูก: ไทม์ไลน์ไม่มี `data` (เว็บไม่ส่ง) · โค้ด voucher `V-…` เหลือหัว 2 ท้าย 2 */
+  const maskCodes = (v: string) => v.replace(/V-[A-Z0-9]{6}(?![A-Z0-9])/g, (c) => `V-xxxx${c.slice(-2)}`);
+  const asWeb = (d: Any) => ({ ...d, history: (d.history ?? []).map(({ data: _d, ...h }: Any) => ({ ...h, title: maskCodes(h.title), summary: maskCodes(h.summary) })) });
   const at = (tok: string | null, m: Mod, extra: Opts = {}): Opts => ({ bearer: tok, tenant: T, sys: SYS[m], ...extra });
 
   // ═══ APPGW-1 ตัวตน ═══
@@ -438,13 +454,14 @@ try {
       ["kanban", "/boards"], ["kanban", `/boards/${boardPriv.id}`], ["kanban", `/cards/${cardPriv}`],
       ["member", "/members"], ["member", `/members/${memFar}`], ["member", "/fields/layout"],
       ["crm", "/contacts"], ["crm", `/contacts/${conA}`],
-      ["member", `/members/${memFar}/consents`], ["member", `/members/${memFar}/tier`], ["member", `/members/${memFar}/stamps`], ["member", `/members/${memFar}/vouchers`],
+      ["member", `/members/${memFar}/consents`], ["member", `/members/${memFar}/tier`], ["member", `/members/${memFar}/stamps`],
       ["account", "/contacts"], ["account", "/documents?type=QUOTATION"], ["account", `/contacts/${accA}`], ["account", `/documents/${docSale}`], ["account", `/documents/${docExp}`],
     ];
     const bad: string[] = [];
     for (const [m, p] of paths) {
       const r = await api("GET", m, p, { bearer: KEY[m].raw });
       const a = await app("GET", m, p, at(tOwner, m));
+      if (p === `/members/${memFar}` && r.body?.data) r.body.data = asWeb(r.body.data); // ต่างจาก REST โดยตั้งใจ (ข้อ 13.4–13.7)
       const same = r.status === 200 && a.status === 200 && isDeepStrictEqual(r.body?.data, a.body?.data) && isDeepStrictEqual(r.body?.page, a.body?.page);
       if (!same) {
         const diff = Object.keys({ ...(r.body?.data ?? {}), ...(a.body?.data ?? {}) }).filter((k) => !isDeepStrictEqual(r.body?.data?.[k], a.body?.data?.[k]));
@@ -518,6 +535,34 @@ try {
     const { ACCOUNT_OPS } = (await import("@/lib/modules/account/api/registry" as string)) as { ACCOUNT_OPS: Any[] };
     const inv = ACCOUNT_OPS.find((o) => o.id === "accountants.invite");
     chk("8.10", "ค่าลับ: ครั้งแรกได้ · เล่นซ้ำ null · ไม่ลงแถวกันซ้ำ · ลิงก์เชิญนักบัญชีประกาศเป็นค่าลับ", x1.body?.data?.link?.includes(SECRET) && x2.headers.get("idempotent-replayed") === "true" && x2.body?.data?.link === null && !stored.includes(SECRET) && inv?.replaySecrets?.includes("link"), "ค่า/null", `${x1.status} ${sum(x2)} secrets=${inv?.replaySecrets}`);
+    // R2-L7: เล่นซ้ำของ op ที่มี guard — ต้องผ่าน guard ก่อนได้คำตอบเก่า · กติกาธุรกิจ (precondition) ไม่ขวางการตอบซ้ำ
+    const FO = (idem: string) => at(tOwner, "kanban", { body: {}, idem });
+    const g1 = await fakeGate("POST", "/guarded", FO(`${TAG}-g1`));
+    sw.guard = false;
+    const [g2, g3] = [await fakeGate("POST", "/guarded", FO(`${TAG}-g1`)), await fakeGate("POST", "/guarded", FO(`${TAG}-g2`))];
+    const heldBad = await P.apiIdempotency.count({ where: { idemKey: `${TAG}-g2` } });
+    sw.guard = true;
+    const [g4, g5] = [await fakeGate("POST", "/guarded", FO(`${TAG}-g1`)), await fakeGate("POST", "/guarded", FO(`${TAG}-g2`))];
+    const q1 = await fakeGate("POST", "/ruled", FO(`${TAG}-q1`));
+    sw.rule = false;
+    const [q2, q3] = [await fakeGate("POST", "/ruled", FO(`${TAG}-q1`)), await fakeGate("POST", "/ruled", FO(`${TAG}-q2`))];
+    sw.rule = true;
+    const rep = (x: Res) => x.headers.get("idempotent-replayed") === "true";
+    chk("8.11", "guard ไม่ผ่านแล้ว: ส่งซ้ำคีย์เดิม = 404 ไม่ได้คำตอบเก่า · คำขอใหม่ = 404 ไม่จองแถวกันซ้ำ · กลับมาผ่าน = ตอบซ้ำ/ทำงานได้ · precondition: ซ้ำ = คำตอบเดิม ใหม่ = ปฏิเสธ", g1.status === 200 && denied(g2, 404) && !g2.text.includes(`"v"`) && denied(g3, 404) && heldBad === 0 && rep(g4) && g5.status === 200 && !rep(g5) && q1.status === 200 && rep(q2) && q2.status === 200 && denied(q3, 404), "404/ตอบซ้ำ", [g1, g2, g3, g4, g5, q1, q2, q3].map(sum).join(" | "));
+    {
+      const lab = must(await api("POST", "kanban", `/boards/${boardOpen.id}/labels`, { bearer: KEY.kanban.raw, body: { name: `ป้ายซ้ำ${rand}`, color: "BLUE" } }), "label g").id as string;
+      const card = must(await api("POST", "kanban", path, { bearer: KEY.kanban.raw, body: mkBody("ป้ายซ้ำ") }), "card g").id as string;
+      await setStaff(perms("kanban.label.manage"));
+      const send = () => app("PUT", "kanban", `/cards/${card}/labels`, at(tStaff, "kanban", { body: { labelIds: [lab] }, idem: `${TAG}-real-guard` }));
+      const n1 = await send();
+      const role = (r: string) => P.kanbanBoardMember.updateMany({ where: { boardId: boardOpen.id, userId: uStaff }, data: { role: r } });
+      await role("VIEWER");
+      const n2 = await send();
+      await role("EDITOR");
+      const n3 = await send();
+      chk("8.12", "op จริงที่มี guard (ติดป้าย): ถูกลดเป็นผู้ดูบอร์ดแล้วส่งซ้ำ → 403 ไม่ได้คำตอบเก่า · คืนบทบาท → ตอบซ้ำ", n1.status === 200 && denied(n2, 403) && n3.status === 200 && rep(n3), "200/403/ซ้ำ", [n1, n2, n3].map(sum).join(" | "));
+      await setStaff({});
+    }
     // ยิงพร้อมกัน
     const kc = `${TAG}-idem-race`;
     const race = await Promise.all(Array.from({ length: 5 }, () => app("POST", "kanban", path, at(tOwner, "kanban", { body: mkBody("พร้อมกัน"), idem: kc }))));
@@ -740,8 +785,46 @@ try {
     const [r1, a1, o1] = [await api("GET", "member", `/members/${memA}`, { bearer: kRead.raw }), await app("GET", "member", `/members/${memA}`, at(tStaff, "member")), await app("GET", "member", `/members/${memA}`, at(tOwner, "member"))];
     const health = (r: Res) => (r.body?.data?.sections ?? []).find((s: Any) => s.key === "health");
     chk("13.2", "โปรไฟล์: ส่วนอ่อนไหวปิดสำหรับ STAFF เหมือนคีย์อ่าน (ไม่มีค่า) · เจ้าของร้านเห็น (ตัวเทียบ)", r1.status === 200 && a1.status === 200 && !r1.text.includes(SENS) && !a1.text.includes(SENS) && isDeepStrictEqual(health(r1), health(a1)) && o1.text.includes(SENS), "ปิด/ปิด/เห็น", `rest=${r1.status}/${r1.text.includes(SENS)} staff=${a1.status}/${a1.text.includes(SENS)} owner=${o1.status}/${o1.text.includes(SENS)} ${cut(health(a1), 120)}`);
-    const same = isDeepStrictEqual(r1.body?.data, a1.body?.data);
-    chk("13.3", "โปรไฟล์ทั้งใบของ STAFF = คีย์สิทธิ์เดียวกันทุกตัวอักษร", same, "เท่ากัน", Object.keys(a1.body?.data ?? {}).filter((k) => !isDeepStrictEqual(r1.body?.data?.[k], a1.body?.data?.[k])).join(","), "MAJOR");
+    const same = isDeepStrictEqual(asWeb(r1.body?.data ?? {}), a1.body?.data);
+    chk("13.3", "โปรไฟล์ทั้งใบของ STAFF = คีย์สิทธิ์เดียวกันทุกตัวอักษร (ไม่มีฟิลด์ระบบที่อ่อนไหว · ยกเว้น history.data)", same, "เท่ากัน", Object.keys(a1.body?.data ?? {}).filter((k) => !isDeepStrictEqual(r1.body?.data?.[k], a1.body?.data?.[k])).join(","), "MAJOR");
+    // R2-M1 · R2-M2: เบอร์ + วันเกิดเป็นฟิลด์อ่อนไหว → ค่าดิบต้องไม่อยู่ที่ไหนในคำตอบ
+    {
+      const P2 = `07${PHONE.slice(2)}`;
+      const EXT = `U${rand}${"ab12".repeat(5)}`;
+      const vip = must(await api("POST", "member", "/members", { bearer: KEY.member.raw, body: { firstName: `อ่อนไหว${rand}`, phone: P2, email: `${TAG}-vip@qc.invalid`, birthDate: "1990-02-13", gender: "FEMALE", source: "WALK_IN", homeUnitId: UA } }), "vip").customerId as string;
+      must(await api("POST", "member", `/members/${vip}/identities`, { bearer: KEY.member.raw, body: { channel: "LINE", externalId: EXT, displayName: "คุณไลน์" } }), "vip line");
+      await P.memberChannelIdentity.create({ data: { tenantId: T, customerId: vip, channel: "WHATSAPP", externalId: `66${P2.slice(1)}`, displayName: `+66 ${P2.slice(1)}`, verified: true, linkedBy: "MANUAL" } });
+      must(await api("POST", "member", "/vouchers", { bearer: KEY.member.raw, body: { customerIds: [vip], origin: "API", adhoc: { kind: "FIXED", value: 5_000, validDays: 30 } } }), "vip voucher");
+      const CODE = (await P.voucher.findFirst({ where: { tenantId: T, customerId: vip } })).code as string;
+      const { recordOnce } = (await import("@/lib/modules/member" as string)) as Any;
+      await recordOnce({ tenantId: T }, { customerId: vip, module: "voucher", type: "VOUCHER_USED", refType: "Voucher", refId: "v1", summary: `ใช้ voucher ${CODE} ส่วนลด ฿50.00`, data: { code: CODE } });
+      await recordOnce({ tenantId: T }, { customerId: vip, module: "chat", type: "CHANNEL_LINKED", refId: "c1", summary: "ผูกช่องทาง", data: { channel: "LINE", externalId: EXT, phone: P2 } });
+      const read = (tok: string) => app("GET", "member", `/members/${vip}`, at(tok, "member"));
+      const phones = [P2, P2.slice(1), `${P2.slice(0, 3)}-${P2.slice(3, 6)}-${P2.slice(6)}`];
+      const births = ["1990-02-13", "13 ก.พ. 2533", "2533"];
+      const always = [EXT, CODE, `66${P2.slice(1)}`, `+66 ${P2.slice(1)}`];
+      const found = (r: Res, list: string[]) => list.filter((x) => r.text.includes(x));
+      const prof = (r: Res) => r.body?.data?.profile ?? {};
+      await setStaff(perms("member.customer.read"));
+      const open1 = await read(tStaff);
+      chk("13.4", "ตัวเทียบ: ก่อนตั้งอ่อนไหว STAFF ได้เบอร์/อีเมล/วันเกิดเท่าที่หน้าเว็บแสดง · id ช่องทางและโค้ด voucher ปิดบังเสมอ", open1.status === 200 && prof(open1).phone === P2 && !!prof(open1).birthDate && prof(open1).email && prof(open1).gender === "FEMALE" && found(open1, [EXT, CODE]).length === 0 && open1.body.data.identities.length === 2 && open1.body.data.history.length >= 2, "เห็น", `${sum(open1)} ${cut(prof(open1), 400)} found=${found(open1, [EXT, CODE])}`);
+      const setSens = (sensitive: boolean) => P.memberField.updateMany({ where: { systemId: SYS.member, key: { in: ["phone", "birthDate"] } }, data: { sensitive } });
+      await setSens(true);
+      const [st, ow, mg, raw] = [await read(tStaff), await read(tOwner), await read(tMgr), await api("GET", "member", `/members/${vip}`, { bearer: kRead.raw })];
+      const leak = found(st, [...phones, ...births, ...always]);
+      const hidden = (st.body?.data?.sections ?? []).flatMap((x: Any) => x.fields).filter((f: Any) => f.hidden).map((f: Any) => f.key).sort();
+      chk("13.5", "ตั้งเบอร์+วันเกิดเป็นอ่อนไหว → STAFF: ค้นค่าดิบทั้งก้อนไม่เจอ (เบอร์ 3 รูป · วันเกิด 3 รูป · id ช่องทาง · โค้ด) · ช่องอื่นยังอยู่", st.status === 200 && leak.length === 0 && prof(st).phone === null && prof(st).birthDate === null && prof(st).email === prof(open1).email && isDeepStrictEqual(hidden, ["birthDate", "phone"]), "ไม่เจอ", `${st.status} เจอ=${leak} hidden=${hidden} ${cut(prof(st), 500)}`);
+      chk("13.6", "ตัวเทียบ: เจ้าของ/ผู้จัดการ (นโยบายปริยายให้ดู) ยังได้เบอร์และวันเกิด แต่ id ช่องทาง/โค้ดยังปิดบัง · REST ด้วยคีย์อ่านไม่เปลี่ยน", [ow, mg].every((r) => r.status === 200 && prof(r).phone === P2 && !!prof(r).birthDate && found(r, [EXT, CODE]).length === 0) && raw.status === 200 && prof(raw).phone === P2 && raw.text.includes(EXT), "เห็น", `${cut(prof(ow), 200)} | ${cut(prof(mg), 200)} | rest ext=${raw.text.includes(EXT)} phone=${prof(raw).phone}`);
+      await P.memberSection.updateMany({ where: { systemId: SYS.member, key: "general" }, data: { sensitive: true } });
+      const sec1 = await read(tStaff);
+      await P.memberSection.updateMany({ where: { systemId: SYS.member, key: "general" }, data: { sensitive: false } });
+      chk("13.7", "ทั้งส่วนอ่อนไหว → ทุกช่องส่วนบุคคลของ profile เป็น null", sec1.status === 200 && ["firstName", "lastName", "nickname", "phone", "email", "birthDate", "gender", "source"].every((k) => k in prof(sec1) && prof(sec1)[k] === null) && found(sec1, [...phones, ...births, ...always, `${TAG}-vip@`]).length === 0, "null", cut(prof(sec1), 500));
+      await setStaff(perms("member.loyalty.stamp"));
+      const [sp, sv, ss] = [await read(tStaff), await app("GET", "member", `/members/${vip}/vouchers`, at(tStaff, "member")), await app("GET", "member", `/members/${vip}/stamps`, at(tStaff, "member"))];
+      chk("13.8", "STAFF ที่มีแค่ member.loyalty.stamp: เส้น voucher 404 · ไม่ได้โค้ด voucher จากเส้นไหน", denied(sv, 404, "not_found") && ss.status === 200 && [sp, sv, ss].every((r) => !r.text.includes(CODE)), "404", `${sum(sp)} | ${sum(sv)} | ${sum(ss)}`);
+      console.log(`  ℹ️  [APPGW-13] ตัวอย่างคำตอบหลังกรอง (STAFF · เบอร์+วันเกิดอ่อนไหว): ${JSON.stringify({ profile: prof(st), identities: st.body?.data?.identities, history: st.body?.data?.history })}`);
+      await setSens(false);
+    }
     await setStaff({});
   }
 
@@ -866,12 +949,27 @@ try {
     const mod = (await loadAppModule("kanban"))!;
     const ops = appOpsOf(mod);
     const ALL = [...new Set(mod.ops.flatMap((o) => [o.action, ...(o.altActions ?? [])]))];
-    /** เฉลยอิสระ: อ่านสิทธิ์จากซอร์สของปุ่มเว็บตาม `web` ของแถว (server action = คีย์ที่ assert · หน้าเว็บ = ตัวตัดสินที่หน้าเรียก) */
-    const PAGE: Record<string, string[]> = { canManageAutomation: ["kanban.automation.manage"], canViewReports: ["kanban.report.view"] };
+    /**
+     * เฉลยอิสระ: อ่านสิทธิ์จากซอร์สของปุ่มเว็บตาม `web` ของแถว
+     *   server action = คีย์ที่ assert · หน้าเว็บ = ด่าน `if (!ตัวตัดสิน(actor)) notFound()` ที่อยู่ในไฟล์หน้านั้นจริง แล้วอ่านคีย์จากตัวตัดสิน
+     *   หน้าที่ไม่มีด่านในไฟล์ = null (แถวต้องประกาศ `pageCan` เอง)
+     */
+    const JUDGES = ["access.ts", "automation.ts"].map((f) => readFileSync(`src/lib/modules/kanban/${f}`, "utf8"));
+    const judgeKeys = (fn: string): string[] | null => {
+      const src = JUDGES.find((x) => x.includes(`export function ${fn}(`));
+      if (!src) return null;
+      const from = src.indexOf(`export function ${fn}(`);
+      return [...new Set([...src.slice(from, src.indexOf("\n}", from)).matchAll(/"(kanban(?:\.\w+){2,})"/g)].map((x) => x[1]!))];
+    };
     const webKeys = (ref: string): string[] | null => {
       const [, file, symbol] = /^(\S+):\d+ (\S+)$/.exec(ref) ?? [];
       const src = readFileSync(`src/${file}`, "utf8");
-      if (file!.endsWith("page.tsx") || file!.endsWith("access.ts")) return src.includes(symbol!) ? (PAGE[symbol!] ?? ["kanban.board.read"]) : null;
+      if (!src.includes(symbol!)) return null;
+      if (file!.endsWith("access.ts")) return judgeKeys(symbol!);
+      if (file!.endsWith("page.tsx")) {
+        const gates = [...src.matchAll(/if \(!(\w+)\(actor\)\) notFound\(\)/g)].map((x) => x[1]!);
+        return gates.length === 1 ? judgeKeys(gates[0]!) : null;
+      }
       const at = src.indexOf(`export async function ${symbol}(`);
       if (at < 0) return null;
       const body = src.slice(at, src.indexOf("\nexport ", at + 10) < 0 ? undefined : src.indexOf("\nexport ", at + 10));
@@ -883,12 +981,17 @@ try {
       return /canReadKanban\(actor\)/.test(body) ? ["kanban.board.read"] : null;
     };
     const mism: string[] = [];
+    const stated: string[] = [];
     const deny: string[] = [];
     const allow: string[] = [];
     const biz0 = await biz();
     let n = 0;
     for (const o of ops) {
-      const need = webKeys((mod.access.open as Any)[o.id].web);
+      const rule = (mod.access.open as Any)[o.id];
+      const readable = webKeys(rule.web);
+      const need: string[] | null = readable ?? rule.pageCan ?? null;
+      if (rule.pageCan) stated.push(o.id);
+      if (readable && rule.pageCan) mism.push(`${o.id}: หน้านี้มีด่านให้อ่าน (${readable.join("|")}) ห้ามประกาศ pageCan ทับ`);
       const door = [o.action, ...(o.altActions ?? [])];
       if (!need || !isDeepStrictEqual([...need].sort(), [...door].sort())) mism.push(`${o.id}: ประตู ${door.join("|")} ≠ เว็บ ${need?.join("|") ?? "อ่านไม่ได้"}`);
       if (!need) continue;
@@ -903,10 +1006,224 @@ try {
       const r1 = await app(o.method, "kanban", path, at(tStaff, "kanban", opt));
       if (code(r1) === "scope_missing" || r1.status === 429 || r1.status >= 500) allow.push(`${o.id}: ${sum(r1)}`);
     }
+    console.log(`  ℹ️  [APPGW-18] แถวที่หน้าเว็บไม่มีด่านในไฟล์ ใช้สิทธิ์ที่ประกาศในแถว (pageCan): ${stated.join(", ")}`);
     chk("18.1", `สิทธิ์ที่ประตูตรวจ = สิทธิ์ในซอร์สของปุ่มเว็บ ทั้ง ${ops.length} op ที่เปิด`, ops.length > 70 && mism.length === 0, "ตรง", mism.join(" ;; "));
     chk("18.2", "STAFF ที่ไม่มีสิทธิ์ของปุ่มเว็บ (มีคีย์อื่นครบ) → 403 ทุก op ที่เปิด", n === ops.length && deny.length === 0, "403", deny.join(" ;; "));
     chk("18.3", "STAFF ที่มีสิทธิ์ของปุ่มเว็บพอดี → ผ่านด่านสิทธิ์ทุก op ที่เปิด", allow.length === 0, "ไม่ใช่ scope_missing", allow.join(" ;; "));
     chk("18.4", "ไม่มีแถวธุรกิจใหม่ (id ปลอม/เนื้อว่าง)", (await biz()) === biz0, biz0, await biz());
+    await setStaff({});
+    await cool();
+  }
+
+  // ═══ APPGW-19 ตารางผูกกับรูปของ op ═══
+  {
+    const { z } = await import("zod");
+    const O = (id: string, input?: Any) => fakeOp(id, "POST", `/${id}`, { input }) as Any;
+    const T1 = (open: Any, closed: Any = {}) => ({ open, closed, undecided: [] }) as Any;
+    const base = z.object({ title: z.string(), dueAt: z.string().nullish() }).strict();
+    const shapes = [inputShapeOf(undefined), inputShapeOf(base), inputShapeOf(base.refine(() => true)), inputShapeOf(z.union([base, z.object({ a: z.number() }).strict()])), inputShapeOf(z.object({ q: z.string() }).catchall(z.string())), inputShapeOf(z.string())];
+    chk("19.1", "ลายนิ้วมือของสคีมา: ไม่มี · strict · refine · union · catchall · อ่านไม่ออก", isDeepStrictEqual(shapes, ["", "dueAt title", "dueAt title", "a dueAt title", "* q", "?"]), "ครบ", shapes);
+    const decided = T1({ x: row({ input: "dueAt title" }) });
+    const same = appAccessProblems([O("x", base)], decided);
+    const more = appAccessProblems([O("x", base.extend({ force: z.boolean().optional() }).strict())], decided);
+    const less = appAccessProblems([O("x", z.object({ title: z.string() }).strict())], decided);
+    const loose = appAccessProblems([O("x", base.catchall(z.string()))], decided);
+    chk("19.2", "op จำลองที่เปิดอยู่: รูปเดิม = เขียว · เพิ่มช่อง/หายช่อง/รับช่องอื่น = แดงพร้อมชื่อช่อง", same.length === 0 && more.length === 1 && more[0]!.includes("+force") && less.length === 1 && less[0]!.includes("-dueAt") && loose.length === 1 && loose[0]!.includes("+*"), "แดง", { same, more, less, loose });
+    const clash = T1({ x: row() }, { x: "ปิดไว้" });
+    const viaGate = await fakeGate("POST", "/x", at(tOwner, "kanban", { body: {} }), { ops: [O("x")], access: clash });
+    const ctl = await fakeGate("POST", "/x", at(tOwner, "kanban", { body: {} }), { ops: [O("x")], access: T1({ x: row() }) });
+    chk("19.3", "id อยู่ทั้งเปิดและปิด → ประตู 404 (ปิดชนะ) + ตัวตรวจแดง (ตัวเทียบเปิดอย่างเดียว 200)", denied(viaGate, 404, "not_found") && ctl.status === 200 && appAccessProblems([O("x")], clash).some((p) => p.includes("มีหลายแถว")), "404", `${sum(viaGate)} ${ctl.status}`);
+    const dup = appAccessProblems([O("x"), O("x")], T1({ x: row() }));
+    const wf = appAccessProblems([O("x")], T1({ x: row({ filter: (d: unknown) => d }) }));
+    chk("19.4", "op id ซ้ำในทะเบียน = แดง · filter บน op เขียน = แดง", dup.length === 1 && dup[0]!.includes("ซ้ำในทะเบียน") && wf.length === 1 && wf[0]!.includes("filter"), "แดง", { dup, wf });
+  }
+
+  // ═══ APPGW-20 บัญชี: นโยบายผู้ติดต่อซ้ำเท่าเว็บ ═══
+  {
+    await cool();
+    const policy = (dupContactPolicy: string) => P.accountSettings.upsert({ where: { systemId: SYS.account }, create: { tenantId: T, systemId: SYS.account, dupContactPolicy }, update: { dupContactPolicy } });
+    const NAME = `คู่ค้าซ้ำ ${rand}`;
+    const TEL = `0644${PHONE.slice(4)}`;
+    const first = must(await api("POST", "account", "/contacts", { bearer: KEY.account.raw, body: { kind: "CUSTOMER", name: NAME, phone: TEL } }), "dup base").id as string;
+    const other = must(await api("POST", "account", "/contacts", { bearer: KEY.account.raw, body: { kind: "CUSTOMER", name: `รายอื่น ${rand}` } }), "dup other").id as string;
+    const post = (body: Any, idem?: string) => app("POST", "account", "/contacts", at(tOwner, "account", { body: { kind: "CUSTOMER", ...body }, ...(idem ? { idem } : {}) }));
+    const patch = (id: string, body: Any) => app("PATCH", "account", `/contacts/${id}`, at(tOwner, "account", { body }));
+    const n = () => P.accountContact.count({ where: { systemId: SYS.account } });
+    const rep20 = (r: Res) => r.headers.get("idempotent-replayed") === "true";
+    await policy("BLOCK");
+    const n0 = await n();
+    const bad = [await post({ name: NAME.toUpperCase() }, `${TAG}-dup-again`), await post({ name: `ชื่อใหม่ ${rand}`, phone: `${TEL.slice(0, 3)}-${TEL.slice(3)}` }), await patch(other, { name: NAME }), await patch(other, { phone: TEL })];
+    const after = await P.accountContact.findUnique({ where: { id: other } });
+    chk("20.1", "นโยบาย 'ห้าม': สร้าง/แก้ให้ชื่อหรือเบอร์ซ้ำ → 409 duplicate · ไม่มีแถวใหม่ รายเดิมไม่เปลี่ยน", bad.every((r) => denied(r, 409, "duplicate")) && (await n()) === n0 && after.name === `รายอื่น ${rand}` && !after.phone, "409", `${bad.map(sum).join(" | ")} n=${n0}→${await n()}`);
+    const k = `${TAG}-dup-replay`;
+    const own = [await patch(first, { note: "แก้ของตัวเอง" }), await patch(other, { note: "ไม่ซ้ำ" }), await post({ name: `ไม่ซ้ำ ${rand}` }, k), await post({ name: `ไม่ซ้ำ ${rand}` }, k)];
+    chk("20.2", "ไม่ชนตัวเอง · ไม่ซ้ำ = 200 · ส่งซ้ำคีย์เดิมหลังสร้างสำเร็จ = คำตอบเดิม (ไม่ถูกมองว่าซ้ำกับรายที่เพิ่งสร้าง)", own.every((r) => r.status === 200) && own[3]!.headers.get("idempotent-replayed") === "true" && own[3]!.body?.data?.id === own[2]!.body?.data?.id && (await n()) === n0 + 1, "200", own.map(sum).join(" | "));
+    const rest1 = await api("POST", "account", "/contacts", { bearer: KEY.account.raw, body: { kind: "CUSTOMER", name: NAME } });
+    await policy("WARN");
+    const again = await post({ name: NAME.toUpperCase() }, `${TAG}-dup-again`);
+    const warn = await post({ name: NAME });
+    const { contactDuplicateBlocks, checkContactDuplicates } = (await import("@/lib/modules/account/service" as string)) as Any;
+    const judge = contactDuplicateBlocks(await checkContactDuplicates(T, SYS.account, { name: NAME }));
+    chk("20.3", "REST ของคีย์ไม่เปลี่ยน (นโยบาย 'ห้าม' ยังสร้างได้ + warnings) · นโยบาย 'เตือน' ทางแอป = สร้างได้ + warnings · คีย์กันซ้ำที่เคยได้ 409 ใช้ต่อได้", again.status === 200 && !rep20(again) && rest1.status === 200 && rest1.body.data.warnings.length > 0 && warn.status === 200 && warn.body.data.warnings.length > 0 && judge === null, "200", `${sum(rest1)} | ${sum(warn)} | ${sum(again)}`);
+  }
+
+  // ═══ APPGW-21 บอร์ดงาน: ทุก op ที่เปิด × บอร์ดส่วนตัว × คนนอกบอร์ดที่มีคีย์ครบ ═══
+  {
+    await cool();
+    const mod = (await loadAppModule("kanban"))!;
+    const ops = appOpsOf(mod);
+    const HID = `ลับบอร์ด${rand}`;
+    const mk = async (name: string, visibility: string) => {
+      const b0 = { tenantId: T, systemId: SYS.kanban };
+      const b = await P.kanbanBoard.create({ data: { ...b0, name: `บอร์ด ${name}`, visibility, cardNoSeq: 3 } });
+      const B = { ...b0, boardId: b.id };
+      const col = (x: string, position: string, m: Any = {}) => P.kanbanColumn.create({ data: { ...B, name: `${x} ${name}`, position, ...m } });
+      const [todo, doing, arch] = [await col("รอทำ", "a0"), await col("กำลังทำ", "a1"), await col("คลัง", "a3", { status: "ARCHIVED", archivedAt: new Date() })];
+      const [done, spare] = [await col("เสร็จ", "a2", { isDoneColumn: true }), await col("ว่าง", "a4")];
+      const card = (i: number, m: Any = {}) => P.kanbanCard.create({ data: { ...B, columnId: todo.id, title: `การ์ด${i} ${name}`, position: `a${i}V`, cardNo: i, dueAt: new Date(Date.now() - 86_400_000), ...m } });
+      const [c1, c2, c3] = [await card(1), await card(2), await card(3, { status: "ARCHIVED", archivedAt: new Date() })];
+      const C = { tenantId: T, cardId: c1.id };
+      const label = await P.kanbanLabel.create({ data: { ...B, name: `ป้าย ${name}`, color: "RED" } });
+      const list = await P.kanbanChecklist.create({ data: { ...C, title: `เช็ค ${name}`, position: "a0" } });
+      const item = await P.kanbanChecklistItem.create({ data: { tenantId: T, checklistId: list.id, text: `ข้อ ${name}`, position: "a0" } });
+      const comment = await P.kanbanComment.create({ data: { ...C, authorUserId: uStaff, body: `ความเห็น ${name}` } }); // คนนอกเคยเขียนไว้เองตอนยังอยู่ในบอร์ด
+      const file = await P.kanbanAttachment.create({ data: { ...C, fileId: `f${rand}`, name: `ไฟล์ ${name}.png`, contentType: "image/png", bytes: 1, uploadedById: uStaff } });
+      const link = await P.kanbanCardLink.create({ data: { ...b0, cardId: c1.id, linkType: "URL", linkId: `https://x/${rand}/${b.id}`, label: `ลิงก์ ${name}` } });
+      const tpl = await P.kanbanCardTemplate.create({ data: { ...B, name: `แม่แบบ ${name}`, title: `งาน ${name}` } });
+      const field = await P.kanbanCustomField.create({ data: { tenantId: T, boardId: b.id, name: `ฟิลด์ ${name}`, type: "TEXT" } });
+      const view = await P.kanbanBoardView.create({ data: { ...B, name: `มุมมอง ${name}`, scope: "BOARD", ownerUserId: null, config: { view: "board" } } });
+      const mkRule = (kind: string) => P.automationRule.create({ data: { ...B, name: `กฎ ${kind} ${name}`, kind, event: kind === "RULE" ? "kanban.card.created" : "", conditions: [], actions: [{ type: "comment", params: { text: "x" } }], actionType: "NOTIFY", actionConfig: {}, enabled: kind !== "RULE" } });
+      const [rule, btn] = [await mkRule("RULE"), await mkRule("CARD_BUTTON")];
+      const undo = await P.kanbanUndoToken.create({ data: { ...b0, userId: uStaff, kind: "card.archive", payload: { cardId: c3.id }, expiresAt: new Date(Date.now() + 3_600_000) } });
+      return { b: b.id, todo: todo.id, doing: doing.id, done: done.id, spare: spare.id, arch: arch.id, c1: c1.id, c2: c2.id, c3: c3.id, label: label.id, list: list.id, item: item.id, comment: comment.id, file: file.id, link: link.id, tpl: tpl.id, field: field.id, view: view.id, rule: rule.id, btn: btn.id, undo: undo.id } as Record<string, string>;
+    };
+    const X = await mk(HID, "PRIVATE");
+    const M = await mk(`เทียบ${rand}`, "PRIVATE"); // คนนี้เป็นผู้ดูแล — ตัวเทียบว่าคำขอเดียวกันใช้ได้จริง
+    await P.kanbanBoardMember.create({ data: { tenantId: T, boardId: M.b, userId: uStaff, role: "ADMIN" } });
+    // เคยถูกมอบหมาย + เคยติดตาม ก่อนออกจากบอร์ด — ต้องไม่ใช่ทางลัดกลับเข้าไป
+    await P.kanbanCardAssignee.create({ data: { tenantId: T, cardId: X.c1, userId: uStaff } });
+    await P.kanbanCard.update({ where: { id: X.c1 }, data: { assigneeUserId: uStaff } });
+    await P.kanbanWatcher.createMany({ data: [["CARD", X.c2], ["BOARD", X.b], ["COLUMN", X.doing]].map(([targetType, targetId]) => ({ tenantId: T, systemId: SYS.kanban, targetType, targetId, userId: uStaff })) });
+    const mine = await P.kanbanInboxItem.create({ data: { tenantId: T, systemId: SYS.kanban, ownerUserId: uStaff, title: `กล่อง ${rand}` } });
+    must(await app("PATCH", "kanban", "/settings/integrations", at(tOwner, "kanban", { body: { cardFromForm: { enabled: true, boardId: X.b, columnId: X.todo } } })), "integration → X");
+    const ALL = [...new Set(mod.ops.flatMap((o) => [o.action, ...(o.altActions ?? [])]))];
+    await setStaff(perms(...ALL, "api.key.create", "api.key.revoke"));
+
+    /** `{id}` ของ path → ของบนบอร์ด (ตามคำนำหน้า) */
+    const idOf = (path: string, z: Record<string, string>): string | null => {
+      const PRE: [string, string][] = [["/boards/", z.b!], ["/columns/", z.todo!], ["/cards/", z.c1!], ["/checklists/", z.list!], ["/checklist-items/", z.item!], ["/comments/", z.comment!], ["/attachments/", z.file!], ["/views/", z.view!], ["/fields/", z.field!], ["/card-templates/", z.tpl!], ["/automation/rules/", z.rule!], ["/automation/buttons/", z.btn!]];
+      return PRE.find(([p]) => path.startsWith(`${p}{id}`))?.[1] ?? null;
+    };
+    const RULE_BODY = { name: "กฎทดสอบ", kind: "RULE", event: "kanban.card.created", actions: [{ type: "comment", params: { text: "x" } }] };
+    /** เนื้อที่ถูกรูปของ op เขียน (id ทุกตัวชี้บอร์ดเดียวกับ path) */
+    const bodyOf = (id: string, z: Record<string, string>): Any => ({
+      "boards.update": { name: "แก้ชื่อ" }, "boards.star": { starred: true }, "boards.saveAsTemplate": { name: `ขโมย ${rand}` }, "columns.create": { name: "คอลัมน์ใหม่" }, "columns.update": { name: "แก้คอลัมน์" },
+      "columns.move": { afterColumnId: z.doing }, "columns.move-all": { toColumnId: z.doing }, "cards.create": { columnId: z.todo, title: "แอบสร้าง" }, "cards.update": { title: "แอบแก้" },
+      "cards.move": { toColumnId: z.doing }, "cards.mirror": { toBoardId: boardOpen.id }, "cards.assignees.set": { userIds: [uStaff] }, "cards.labels.set": { labelIds: [z.label] }, "cards.fields.set": { value: "x" },
+      "cards.recurrence.set": { rule: null }, "cards.setDue": { dueAt: null }, "labels.create": { name: "ป้ายใหม่", color: "BLUE" }, "checklists.create": { title: "เช็คใหม่" }, "checklists.update": { title: "แก้เช็ค" },
+      "checklist-items.create": { text: "ข้อใหม่" }, "checklist-items.update": { done: true }, "comments.create": { body: "แอบเขียน" }, "comments.update": { body: "แอบแก้" },
+      "attachments.create": { filename: "a.png", contentType: "image/png", dataBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" }, "cards.cover": { attachmentId: z.file },
+      "views.create": { name: "มุมใหม่", scope: "BOARD", config: { view: "board" } }, "views.update": { name: "แก้มุม" }, "views.reorder": { viewIds: [z.view] }, "fields.create": { name: "ฟิลด์ใหม่", type: "TEXT" }, "fields.update": { name: "แก้ฟิลด์" }, "fields.reorder": { fieldIds: [z.field] },
+      "templates.cards.create": { name: "แม่แบบใหม่" }, "templates.cards.update": { name: "แก้แม่แบบ" }, "templates.cards.reorder": { templateIds: [z.tpl] }, "cards.createFromTemplate": { columnId: z.todo },
+      "automation.rules.create": RULE_BODY, "automation.rules.dryRun": RULE_BODY, "automation.rules.toggle": { enabled: false }, "automation.rules.update": { name: "แก้กฎ" }, "automation.buttons.run": { cardId: z.c1 },
+      "cards.bulk": { cardIds: [z.c1], toColumnId: z.doing }, "cards.bulkArchive": { cardIds: [z.c1] }, "cards.links.add": { linkType: "URL", linkId: "https://x/แอบ" }, "cards.links.remove": { linkRowId: z.link },
+    })[id] ?? {};
+    const Q: Record<string, string> = { "boards.calendar": `?from=${new Date(Date.now() - 30 * 86_400_000).toISOString()}&to=${new Date().toISOString()}` };
+    const fireAt = (o: Any, id: string, z: Record<string, string>) =>
+      app(o.method, "kanban", o.path.replace("{id}", id).replace("{fieldId}", z.field) + (Q[o.id] ?? ""), at(tStaff, "kanban", o.method === "GET" ? {} : { body: { ...bodyOf(o.id, z), ...(o.kind === "danger" ? { confirm: true, reason: "คนนอกบอร์ดลองยิง" } : {}) } }));
+
+    const TABLES = ["KanbanBoard", "KanbanColumn", "KanbanCard", "KanbanLabel", "KanbanCardLabel", "KanbanCardAssignee", "KanbanBoardMember", "KanbanBoardStar", "KanbanChecklist", "KanbanChecklistItem", "KanbanComment", "KanbanAttachment", "KanbanCardLink", "KanbanActivity", "KanbanBoardTemplate", "KanbanUndoToken", "KanbanBoardView", "KanbanCustomField", "KanbanCardFieldValue", "KanbanCardTemplate", "KanbanInboxItem", "KanbanWatcher", "AutomationRule", "AutomationRun", "AppSystem", "ApiKey", "FileAsset"];
+    const real = new Set(((await P.$queryRawUnsafe(`select distinct table_name from information_schema.columns where table_schema='public' and column_name='tenantId'`)) as Any[]).map((r) => r.table_name as string));
+    const TB2 = TABLES.filter((t) => real.has(t));
+    /** ลายนิ้วมือทุกแถวของตารางบอร์ดงานในร้านทดสอบ (+ แถวกันซ้ำของคนนี้ · audit) */
+    const snap = async () => {
+      const q = [...TB2.map((t) => `SELECT '${t}' AS k, md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM "${t}" x WHERE "tenantId" = '${T}'`), `SELECT 'AuditLog' AS k, count(*)::text AS h FROM "AuditLog" WHERE "tenantId" = '${T}'`];
+      return Object.fromEntries(((await P.$queryRawUnsafe(q.join(" UNION ALL "))) as Any[]).map((r) => [r.k, r.h])) as Record<string, string>;
+    };
+    const changed = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).filter((k) => a[k] !== b[k]).join(",");
+    const xIds = Object.values(X);
+    const leaks = (r: Res) => r.text.includes(HID) || xIds.some((id) => r.text.includes(id));
+
+    // (ก) op ที่ path ชี้ของบนบอร์ด: id จริงของบอร์ดลับ = 404 คำตอบเดียวกับ id ที่ไม่มีจริง
+    const s0 = await snap();
+    const bad: string[] = [];
+    /** ตอบ 404 แล้ว แต่ประโยคไม่เหมือน id ที่ไม่มีจริง (คนที่ถือ id จริงอยู่แล้วแยกออกว่าของมีอยู่) — รายงาน ไม่ทำให้ล้ม */
+    const wording: string[] = [];
+    const onBoard = ops.filter((o) => idOf(o.path, X) !== null);
+    for (const [i, o] of onBoard.entries()) {
+      if (i % 20 === 0) await cool();
+      const [r, ghost] = [await fireAt(o, idOf(o.path, X)!, X), await fireAt(o, `c${rand}ghost`, X)];
+      if (!denied(r, 404, "not_found") || leaks(r)) bad.push(`${o.id}: ${sum(r)}`);
+      else if (!isDeepStrictEqual(r.body.error, ghost.body?.error)) wording.push(o.id);
+      if (ghost.status !== 404) bad.push(`${o.id} id ไม่มีจริง: ${sum(ghost)}`);
+    }
+    const s1 = await snap();
+    console.log(`  ℹ️  [APPGW-21.1] 404 แต่ข้อความต่างจาก id ที่ไม่มีจริง (${wording.length}): ${wording.join(", ")}`);
+    chk("21.1", `op ที่ชี้ของบนบอร์ด (${onBoard.length}) × id จริงของบอร์ดส่วนตัว → 404 ทุกตัว ไม่มีชื่อ/id ของบอร์ดในคำตอบ`, onBoard.length > 80 && bad.length === 0, "404", bad.join(" ;; "));
+    chk("21.2", `ไม่มีแถวเปลี่ยน (${TB2.length} ตาราง + audit)`, TB2.length > 20 && changed(s0, s1) === "", "ไม่เปลี่ยน", changed(s0, s1));
+
+    // (ข) op ที่ไม่มี id บอร์ดใน path: รายการ/รายงานต้องไม่มีของบอร์ดลับ แม้ขอเจาะจง
+    await cool();
+    const month = new Date().toISOString().slice(0, 7);
+    const LISTS: Record<string, string[]> = {
+      "ping": [""], "boards.list": [""], "templates.list": [""], "inbox.list": [""], "my-tasks": ["", `?userId=${uStaff}`], "watching.list": [""], "views.system.list": [""], "settings.notify.get": [""], "settings.integrations.get": [""], "settings.apiKeys.list": [""],
+      "search": [`?q=${encodeURIComponent(HID)}`, `?board=${X.b}`, `?label=${X.label}`, `?assignee=${uStaff}`], "overview": ["", `?board=${X.b}`, `?column=${X.todo}`, `?assignee=${uStaff}`], "calendar": [`?month=${month}`, `?month=${month}&board=${X.b}`],
+      ...Object.fromEntries(["overdue", "workload", "throughput", "aging"].map((k) => [`reports.${k}`, ["", `?boardId=${X.b}`]])), "reports.export.csv": ["overdue", "workload", "throughput", "aging"].flatMap((k) => [`?kind=${k}`, `?kind=${k}&boardId=${X.b}`]),
+    };
+    const bad2: string[] = [];
+    let shots = 0;
+    for (const o of ops.filter((x) => LISTS[x.id])) {
+      for (const q of LISTS[o.id]!) {
+        if (shots++ % 15 === 0) await cool();
+        const r = await app("GET", "kanban", o.path + q, at(tStaff, "kanban"));
+        // ขอเจาะจงบอร์ดลับ = ว่างหรือ 404 · id ที่ผู้เรียกส่งเองสะท้อนกลับในตัวกรองได้ ⇒ ไม่นับ
+        const text = q.includes(X.b!) ? r.text.replaceAll(X.b!, "") : r.text;
+        const hit = text.includes(HID) || xIds.some((id) => text.includes(id));
+        if (hit || ![200, 404].includes(r.status) || (q === "" && r.status !== 200)) bad2.push(`${o.id}${q}: ${hit ? "รั่ว " : ""}${sum(r)}`);
+      }
+    }
+    chk("21.3", `op รายการ/รายงาน (${Object.keys(LISTS).length}) → ไม่มีชื่อ/id ของบอร์ดส่วนตัว (เคยถูกมอบหมาย+ติดตามไว้)`, bad2.length === 0, "ไม่เจอ", bad2.join(" ;; "));
+
+    // (ค) ชี้บอร์ดลับผ่านเนื้อคำขอ (path เป็นของบอร์ดตัวเอง หรือไม่มี id)
+    await cool();
+    const s2 = await snap();
+    const CROSS: [string, string, string, Any][] = [
+      ["cards.mirror", "POST", `/cards/${M.c1}/mirror`, { toBoardId: X.b }], ["cards.mirror", "POST", `/cards/${M.c1}/mirror`, { toBoardId: X.b, toColumnId: X.todo }], ["cards.move", "POST", `/cards/${M.c1}/move`, { toColumnId: X.todo }],
+      ["columns.move-all", "POST", `/columns/${M.todo}/move-all`, { toColumnId: X.todo }], ["cards.create", "POST", `/boards/${M.b}/cards`, { columnId: X.todo, title: "ข้ามบอร์ด" }], ["cards.createFromTemplate", "POST", `/card-templates/${M.tpl}/cards`, { columnId: X.todo }],
+      ["cards.bulk", "POST", `/boards/${M.b}/cards/bulk`, { cardIds: [X.c1], toColumnId: M.doing }], ["cards.bulk", "POST", `/boards/${M.b}/cards/bulk`, { cardIds: [M.c1], toColumnId: X.todo }], ["cards.bulkArchive", "POST", `/boards/${M.b}/cards/bulk-archive`, { cardIds: [X.c1], confirm: true, reason: "ข้ามบอร์ด" }],
+      ["cards.labels.set", "PUT", `/cards/${M.c1}/labels`, { labelIds: [X.label] }], ["cards.cover", "PUT", `/cards/${M.c1}/cover`, { attachmentId: X.file }], ["cards.links.remove", "DELETE", `/cards/${M.c1}/links`, { linkRowId: X.link }], ["cards.fields.set", "PUT", `/cards/${M.c1}/fields/${X.field}`, { value: "x" }],
+      ["automation.buttons.run", "POST", `/automation/buttons/${M.btn}/run`, { cardId: X.c1 }], ["inbox.move", "POST", `/inbox/${mine.id}/move`, { boardId: X.b, columnId: X.todo }], ["inbox.move", "POST", `/inbox/${mine.id}/move`, { boardId: M.b, columnId: X.todo }],
+      ["settings.integrations.set", "PATCH", "/settings/integrations", { cardFromForm: { enabled: true, boardId: X.b, columnId: X.todo } }], ["settings.integrations.set", "PATCH", "/settings/integrations", { cardFromForm: { columnId: X.doing, boardId: X.b } }], ["undo", "POST", "/undo", { token: X.undo }],
+    ];
+    const bad3: string[] = [];
+    for (const [id, method, path, body] of CROSS) {
+      const r = await app(method, "kanban", path, at(tStaff, "kanban", { body }));
+      if (r.status < 400 || r.status >= 500 || leaks(r) || code(r) === "scope_missing") bad3.push(`${id} ${path}: ${sum(r)}`);
+    }
+    const s3 = await snap();
+    // undo ใช้โทเคนครั้งเดียว: ยอมให้แถวโทเคนถูกทำเครื่องหมายใช้แล้ว แต่ไม่ให้ตารางอื่นเปลี่ยน
+    const moved = changed(s2, s3).split(",").filter((t) => t && t !== "KanbanUndoToken");
+    chk("21.4", `ชี้ของบอร์ดส่วนตัวผ่านเนื้อคำขอ (${CROSS.length} ทาง · ${new Set(CROSS.map((x) => x[0])).size} op) → ปฏิเสธ 4xx ไม่รั่ว ไม่มีแถวเปลี่ยน`, bad3.length === 0 && moved.length === 0, "4xx", `${bad3.join(" ;; ")} เปลี่ยน=${moved}`);
+
+    // (ง) ที่เหลือไม่มีทางชี้บอร์ดใด — รายชื่อตายตัว: op ใหม่ที่ไม่เข้ากลุ่มไหน = ล้ม
+    const NO_BOARD = ["boards.create", "inbox.dismiss", "inbox.quickAdd", "settings.apiKeys.create", "settings.apiKeys.revoke", "settings.notify.set", "views.system.create"];
+    const seen = new Set([...onBoard.map((o) => o.id), ...Object.keys(LISTS), ...CROSS.map((x) => x[0])]);
+    const rest0 = ops.map((o) => o.id).filter((id) => !seen.has(id)).sort();
+    console.log(`  ℹ️  [APPGW-21] ${ops.length} op: path ชี้บอร์ด ${onBoard.length} · รายการ/รายงาน ${Object.keys(LISTS).length} · ชี้ผ่านเนื้อ (ไม่ซ้ำกลุ่มแรก) ${[...new Set(CROSS.map((x) => x[0]))].filter((id) => !onBoard.some((o) => o.id === id)).length} · ไม่ชี้บอร์ด ${rest0.length}`);
+    chk("21.5", `ทุก op ที่เปิด (${ops.length}) ถูกจัดกลุ่มและยิงแล้ว · ที่ชี้บอร์ดไม่ได้ ${NO_BOARD.length} ตัวตรงรายชื่อ`, isDeepStrictEqual(rest0, NO_BOARD), NO_BOARD.join(","), rest0);
+
+    // ตัวเทียบ: คำขอรูปเดียวกันบนบอร์ดที่เป็นผู้ดูแล ต้องไม่ใช่ 404/403/422 (พิสูจน์ว่า 404 ข้างบนมาจากการมองไม่เห็น ไม่ใช่ยิงผิดรูป)
+    const ctl: string[] = [];
+    const LAST = ["comments.delete", "attachments.delete", "checklist-items.delete", "checklists.delete", "templates.cards.delete", "fields.delete", "views.delete", "automation.rules.delete", "cards.bulkArchive", "cards.archive", "cards.restore", "columns.archive", "columns.restore", "boards.archive"];
+    const FIRST = ["fields.reorder", "templates.cards.reorder", "views.reorder"]; // ต้องส่งครบทุกตัวของบอร์ด ⇒ ก่อน op ที่สร้างเพิ่ม
+    const pick = (ids: string[]) => ids.map((id) => onBoard.find((o) => o.id === id)!).filter(Boolean);
+    const order = [...pick(FIRST), ...onBoard.filter((o) => !LAST.includes(o.id) && !FIRST.includes(o.id)), ...pick(LAST)];
+    for (const [i, o] of order.entries()) {
+      if (i % 20 === 0) await cool();
+      const r = await fireAt(o, o.id === "columns.restore" ? M.arch! : o.id === "columns.archive" ? M.spare! : idOf(o.path, M)!, M);
+      if (r.status !== 200) ctl.push(`${o.id}: ${sum(r)}`);
+    }
+    chk("21.6", `ตัวเทียบ: คำขอชุดเดียวกัน (${order.length}) โดยคนเดียวกันบนบอร์ดที่เป็นผู้ดูแล → 200`, ctl.length === 0, "200", ctl.join(" ;; "));
     await setStaff({});
     await cool();
   }

@@ -7,6 +7,7 @@
 import type { AppAccessTable, AppGuard } from "@/lib/api/app-access";
 import { loadVisibleMember } from "../profile";
 import { memberActorOf, memberCtxOf } from "./actor";
+import { profileAsOnWeb } from "./app-profile";
 
 const COUPONS = "M3: op ใช้ member.promo.* แต่ปุ่มเว็บของคูปองใช้ coupon.coupon.* — แก้คีย์สิทธิ์ก่อนเปิด";
 const CUSTOMER_LANE = "เลนของลูกค้า (/me/*) — ไม่ใช่ของพนักงาน";
@@ -19,19 +20,18 @@ const visibleMember: AppGuard = async ({ actor, params }) => {
 
 export const MEMBER_APP_ACCESS: AppAccessTable = {
   open: {
-    "ping": { web: "lib/modules/member/access.ts:107 canReadMember" },
-    "members.list": { web: "app/app/sys/[id]/member/members/page.tsx:81 listMembers" },
-    "members.search": { web: "app/app/sys/[id]/member/members/page.tsx:81 listMembers" },
-    "members.brief": { web: "lib/modules/member/members-actions.ts:76 briefForAction" },
-    "members.get": { web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:50 getMember360" },
-    "members.create": { web: "lib/modules/member/members-actions.ts:40 createMemberAction" },
-    "members.setTags": { web: "lib/modules/member/members-list-actions.ts:37 bulkSetTagsAction" },
-    "fields.layout": { web: "app/app/sys/[id]/member/members/new/page.tsx:30 listLayout", fields: { includeArchived: ["member.settings.manage"] } },
-    "consents.get": { web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:50 getMember360", guard: visibleMember },
-    "tiers.evaluate": { web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:50 getMember360", can: ["member.customer.read"], guard: visibleMember },
-    "stamps.progress": { web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:63 getWallet", can: ["member.customer.read"], guard: visibleMember },
-    "vouchers.forMember": { web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:63 getWallet", can: ["member.customer.read"], fields: { status: [] }, guard: visibleMember },
-    "segments.delete": { web: "lib/modules/member/segments-actions.ts:99 deleteSegmentAction", can: ["member.customer.read"] },
+    "ping": { input: "", web: "lib/modules/member/access.ts:107 canReadMember" },
+    "members.list": { input: "* page q sort source status tag take tier unit viewId", web: "app/app/sys/[id]/member/members/page.tsx:81 listMembers" },
+    "members.search": { input: "q take", web: "app/app/sys/[id]/member/members/page.tsx:81 listMembers" },
+    "members.brief": { input: "ids", web: "lib/modules/member/members-actions.ts:76 briefForAction" },
+    "members.get": { input: "", web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:50 getMember360", filter: profileAsOnWeb },
+    "members.create": { input: "birthDate consents email fields firstName gender homeUnitId lastName name nickname phone referralCode source sourceChannel sourceDetail tags", web: "lib/modules/member/members-actions.ts:40 createMemberAction" },
+    "members.setTags": { input: "add remove", web: "lib/modules/member/members-list-actions.ts:37 bulkSetTagsAction" },
+    "fields.layout": { input: "audience includeArchived", web: "app/app/sys/[id]/member/members/new/page.tsx:30 listLayout", fields: { includeArchived: ["member.settings.manage"] } },
+    "consents.get": { input: "", web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:50 getMember360", guard: visibleMember },
+    "tiers.evaluate": { input: "", web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:50 getMember360", can: ["member.customer.read"], guard: visibleMember },
+    "stamps.progress": { input: "", web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:63 getWallet", can: ["member.customer.read"], guard: visibleMember },
+    "segments.delete": { input: "reason", web: "lib/modules/member/segments-actions.ts:99 deleteSegmentAction", can: ["member.customer.read"] },
   },
   closed: {
     "members.update": "เว็บไม่มีปุ่มนี้ (แก้ข้อมูลสมาชิกได้เฉพาะแท็กจากหน้ารายชื่อ และการนำเข้า) — ต้องออกแบบสิทธิ์รายช่องก่อน",
@@ -45,6 +45,7 @@ export const MEMBER_APP_ACCESS: AppAccessTable = {
     "points.balance": "S3: เว็บแสดงแค่ยอดรวมในกระเป๋าสิทธิ์ — op คืนล็อตแต้มทั้งหมด ต้องตกลงสิทธิ์ก่อน",
     "points.ledger": "S3: ไม่ตรวจสาขา · เว็บไม่มีจอรายการแต้มรายคน",
     "wallet.apply": "S2: ตัดแต้ม/voucher จริงด้วยเลขบิลที่ผู้เรียกส่งเอง ไม่ตรวจสาขา/สิทธิ์ขาย · เว็บไม่มีปุ่มนี้ · S3",
+    "vouchers.forMember": "R2-M1: คืนโค้ด voucher เต็มที่หน้ากระเป๋าสิทธิ์ไม่แสดง — ต้องปิดบังโค้ดและคงสิทธิ์ member.promo.read ที่ต้นทางก่อน",
     "vouchers.redeem": "S3: ไม่ตรวจสาขา · เว็บไม่มีปุ่มนี้",
     "vouchers.release": "S3: ไม่ตรวจสาขา · เว็บไม่มีปุ่มนี้",
     "coupons.list": COUPONS,

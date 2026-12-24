@@ -15,7 +15,7 @@ import { CALL_MS, inProgress, SLOW_CALL_MS, withDeadline } from "./net";
 import { outgoing } from "./richtext";
 import type { SearchQuery } from "./search";
 import { kbTranslate } from "./strings";
-import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hitOf, tasksOf, templateOf, torn, updateBody, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMyTasks, type ApiTemplate, type KbLabel, type Template } from "./wire";
+import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hitOf, systemsShown, tasksOf, templateOf, torn, updateBody, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMyTasks, type ApiTemplate, type KbLabel, type Template } from "./wire";
 
 export type { KbLabel, Template };
 
@@ -153,10 +153,10 @@ type ApiOverview = { boards: { id: string; count: number }[]; groups?: { key: st
 const inboxOf = (x: ApiInbox): ApiInbox => ({ id: x.id, title: x.title, note: x.note, source: x.source, createdAt: x.createdAt });
 
 /** คำสั่งของหน้าแรก (ผูกกับ HomeStore) */
-export function homeApi(tenantId: string): HomeApi {
+export function homeApi(tenantId: string, sys: string | null = null): HomeApi {
   const at = (systemId: string): Scope => ({ tenantId, systemId });
   return {
-    systems: () => kanbanSystems(tenantId),
+    systems: async () => systemsShown(await kanbanSystems(tenantId), sys),
     /** op my-tasks (ของตัวเอง) — จัดกลุ่มใหม่ที่จอตามเวลาปัจจุบัน จึงใช้แค่รายการ */
     tasks: async (sys) => {
       const r = await call<ApiMyTasks>("GET", "/my-tasks", { scope: at(sys) });

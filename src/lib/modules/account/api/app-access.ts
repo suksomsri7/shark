@@ -8,7 +8,7 @@ import { ApiError } from "@/lib/api/respond";
 import type { AppAccessTable, AppGuard } from "@/lib/api/app-access";
 import { editorDefOf } from "../doc-editor-config";
 import { isGroupDocType } from "../group";
-import { getDocRef } from "../service";
+import { checkContactDuplicates, contactDuplicateBlocks, getContact, getDocRef } from "../service";
 
 const SMOKE_TEST = "op ทดสอบการเชื่อมต่อของคีย์ API — ไม่มีปุ่มเว็บ";
 
@@ -42,18 +42,36 @@ const singleDocument: AppGuard = async ({ actor, params }) => {
   if (!doc || !hasForm(doc.docType) || isGroupDocType(doc.docType)) throw notFound();
 };
 
+const DUP_WHY = { taxId: "เลขประจำตัวผู้เสียภาษีและสาขา", phone: "เบอร์โทร", name: "ชื่อ" } as const;
+
+/**
+ * นโยบายผู้ติดต่อซ้ำของสมุด (§9.3) เหมือน `saveContactAction`: ซ้ำแล้วห้าม = 409 · ตอนแก้ ตรวจค่าหลังแก้ทั้งใบ (เว็บส่งทั้งฟอร์ม)
+ * นโยบาย "เตือน": เว็บถามยืนยัน แต่ op ไม่มีช่องยืนยัน ⇒ ผ่าน (`contacts.create` แนบ `warnings`)
+ */
+const contactDuplicatePolicy: AppGuard = async ({ actor, params, input }) => {
+  const current = params.id ? await getContact(actor.tenantId, actor.systemId, params.id) : null;
+  if (params.id && !current) return; // op ตอบ 404 เอง
+  const pick = (k: "taxId" | "branchCode" | "phone" | "name") => (input[k] !== undefined ? (input[k] as string | null) : current?.[k]);
+  const hit = contactDuplicateBlocks(
+    await checkContactDuplicates(actor.tenantId, actor.systemId, { taxId: pick("taxId"), branchCode: pick("branchCode"), phone: pick("phone"), name: pick("name"), excludeId: current?.id ?? null }),
+  );
+  if (hit) {
+    throw new ApiError(409, "duplicate", `${DUP_WHY[hit.reason]}นี้ซ้ำกับผู้ติดต่อ ${hit.name}${hit.code ? ` (${hit.code})` : ""} — เปิดรายเดิมแทนการบันทึกซ้ำ`, "This contact duplicates an existing one and the book does not allow it.", hit.id);
+  }
+};
+
 export const ACCOUNT_APP_ACCESS: AppAccessTable = {
   open: {
-    "ping": { web: "lib/modules/account/access.ts:40 accountCan" },
-    "documents.list": { web: "app/app/sys/[id]/account/docs/[docType]/page.tsx:230 account.doc.view", guard: listedType },
-    "documents.get": { web: "components/account-v2/DocDetailPage.tsx:1215 getDocDetailData", guard: formDocument },
-    "documents.create": { web: "lib/modules/account/editor-actions.ts:146 saveDraftAction", fields: { sourceDocId: [], refType: [], refId: [], childIds: [] }, guard: formType },
-    "documents.void": { web: "lib/modules/account/actions.ts:342 voidDocumentAction", guard: singleDocument },
-    "contacts.list": { web: "app/app/sys/[id]/account/contacts/page.tsx:24 loadAccountSystem", can: ["account.contact.view"] },
-    "contacts.get": { web: "app/app/sys/[id]/account/contacts/[contactId]/page.tsx:12 loadAccountSystem" },
-    "contacts.create": { web: "lib/modules/account/actions.ts:469 saveContactAction" },
-    "contacts.update": { web: "lib/modules/account/actions.ts:469 saveContactAction" },
-    "contacts.archive": { web: "lib/modules/account/actions.ts:687 archiveContactAction" },
+    "ping": { input: "", web: "lib/modules/account/access.ts:40 accountCan" },
+    "documents.list": { input: "contactId from page pageSize q refId refType sort status tab to type", web: "app/app/sys/[id]/account/docs/[docType]/page.tsx:230 account.doc.view", guard: listedType },
+    "documents.get": { input: "", web: "components/account-v2/DocDetailPage.tsx:1215 getDocDetailData", guard: formDocument },
+    "documents.create": { input: "adjustReason adjustReasonCode childIds contactId discountSatang dueDate issueDate lines note refId refType sourceDocId tags type validUntil vatMode vatPurchaseMode vatTiming", web: "lib/modules/account/editor-actions.ts:146 saveDraftAction", fields: { sourceDocId: [], refType: [], refId: [], childIds: [] }, guard: formType },
+    "documents.void": { input: "acknowledge reason", web: "lib/modules/account/actions.ts:342 voidDocumentAction", guard: singleDocument },
+    "contacts.list": { input: "group legalType page pageSize q", web: "app/app/sys/[id]/account/contacts/page.tsx:24 loadAccountSystem", can: ["account.contact.view"] },
+    "contacts.get": { input: "", web: "app/app/sys/[id]/account/contacts/[contactId]/page.tsx:12 loadAccountSystem" },
+    "contacts.create": { input: "address branchCode branchName code contactPerson creditTermDays email groupIds kind legalType lineId name note phone taxId taxIdCountry website whtAgent whtRecipient", web: "lib/modules/account/actions.ts:469 saveContactAction", precondition: contactDuplicatePolicy },
+    "contacts.update": { input: "address branchCode branchName code contactPerson creditTermDays email groupIds kind legalType lineId name note phone taxId taxIdCountry website whtAgent whtRecipient", web: "lib/modules/account/actions.ts:469 saveContactAction", precondition: contactDuplicatePolicy },
+    "contacts.archive": { input: "", web: "lib/modules/account/actions.ts:687 archiveContactAction" },
   },
   closed: {
     "echo-by-id": SMOKE_TEST,

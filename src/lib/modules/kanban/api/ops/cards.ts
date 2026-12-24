@@ -21,6 +21,7 @@ import {
   assertAssignable,
   assertBulkTargets,
   bulkUpdate,
+  descriptionPatchOf,
   duplicateCard,
   findBulkProblem,
   getCardDetail,
@@ -32,7 +33,7 @@ import {
   type BulkUpdateResult,
 } from "../../cards";
 import { getCardFieldValues, setCardFieldValue } from "../../fields";
-import { setCardLabels } from "../../labels";
+import { LABEL_NAME_MAX, missingLabelNames, setCardLabels } from "../../labels";
 import { assertBoardRole, boardOfActiveColumn, boardRoleOf } from "../../members";
 // K3.7 — การ์ดสะท้อน (mirror)
 import { mirrorCard } from "../../mirror";
@@ -124,13 +125,20 @@ const cardsCreateInput = z
     assigneeUserId: z.string().max(40).nullable().optional().describe("User id responsible for the card. Must be a member of this shop, otherwise 422 and no card is created."),
     dueAt: isoDate.nullable().optional().describe("Due date and time."),
     startAt: isoDate.nullable().optional().describe("Start date and time."),
-    labels: z.array(z.string().min(1).max(60)).max(10).optional().describe("Label names; labels that do not exist yet are created on the board."),
+    labels: z.array(z.string().min(1).max(60)).max(10).optional().describe("Label names, cut to 40 characters. Labels that do not exist yet are created on the board, which needs the permission kanban.label.manage; without it 403 and no card is created."),
   })
   .strict();
 
 const COLUMN_NOT_FOUND_TH = "ไม่พบคอลัมน์ปลายทางในบอร์ดนี้";
 /** ที่มาของการ์ดตามช่องทางที่สั่ง (K2c ก4) · enum ยังไม่มีค่า `API` ⇒ คีย์ใช้ `AUTOMATION` = "ระบบภายนอกเป็นคนสร้าง" (ค่าเดิม) */
 const SOURCE_OF_VIA: Record<string, KanbanCardSourceType> = { rest: "AUTOMATION", app: "MANUAL", "ai-proposal": "AI" };
+
+const LABEL_ACTION = "kanban.label.manage";
+/** สิทธิ์จัดการป้ายเท่าปุ่มเว็บ (`createLabelAction` / `setCardLabelsAction`) */
+function assertLabelManage(actor: ApiActor, th: string): void {
+  if (actor.can(LABEL_ACTION)) return;
+  throw new ApiError(403, "scope_missing", th, "The caller does not have the permission required for this operation.", `ต้องการสิทธิ์ ${LABEL_ACTION}`);
+}
 
 const cardsCreate = defineKanbanOp({
   id: "cards.create",
@@ -163,6 +171,11 @@ const cardsCreate = defineKanbanOp({
       );
     }
     if (input.assigneeUserId) await assertAssignable(ctx, [input.assigneeUserId]);
+    // `createCard` สร้างป้ายที่ยังไม่มีให้เอง ⇒ ต้องมีสิทธิ์เดียวกับปุ่มสร้างป้าย · ติดป้ายที่มีอยู่แล้วใช้สิทธิ์เดิม
+    // ป้ายเก็บชื่อได้ 40 ตัว ⇒ ตัดก่อนเทียบ ไม่งั้นชื่อที่ยาวกว่านั้นหาป้ายเดิมของตัวเองไม่เจอ (ติดป้ายไม่ได้ + ถูกนับเป็นป้ายใหม่ทุกครั้ง)
+    const labels = [...new Set((input.labels ?? []).map((n) => n.trim().slice(0, LABEL_NAME_MAX).trim()))];
+    const newLabels = await missingLabelNames(boardId, labels);
+    if (newLabels.length > 0) assertLabelManage(actor, `ยังไม่มีป้าย “${newLabels.join("” “")}” ในบอร์ดนี้ และไม่มีสิทธิ์สร้างป้ายใหม่ — เลือกป้ายที่มีอยู่แล้ว`);
     const card = await createCard({
       tenantId: ctx.tenantId,
       systemId: ctx.systemId,
@@ -172,7 +185,7 @@ const cardsCreate = defineKanbanOp({
       assigneeUserId: input.assigneeUserId ?? null,
       dueAt: toDate(input.dueAt) ?? null,
       startAt: toDate(input.startAt) ?? null,
-      labels: input.labels ?? [],
+      labels,
       sourceType: SOURCE_OF_VIA[actorVia(actor)] ?? "AUTOMATION",
       createdById: ctx.actorUserId ?? null,
     });
@@ -184,7 +197,7 @@ const cardsCreate = defineKanbanOp({
 const cardsUpdateInput = z
   .object({
     title: z.string().trim().min(1).max(300).optional(),
-    description: z.string().max(20000).nullable().optional().describe("Same format as in POST /boards/{id}/cards. null clears it."),
+    description: z.string().max(20000).nullable().optional().describe("Same format as in POST /boards/{id}/cards. null clears it. Sending back the value you read leaves it unchanged."),
     dueAt: isoDate.nullable().optional(),
     startAt: isoDate.nullable().optional(),
     reminderMinutesBefore: z.number().int().min(0).max(43200).nullable().optional().describe("Remind this many minutes before the due time."),
@@ -203,9 +216,11 @@ const cardsUpdate = defineKanbanOp({
   input: cardsUpdateInput,
   test: "K1.15-S2.8",
   async handler({ actor, params, input }) {
-    const card = await updateCardFields(kanbanCtxOf(actor), params.id!, {
+    const ctx = kanbanCtxOf(actor);
+    const description = input.description === undefined ? undefined : await descriptionPatchOf(ctx, params.id!, input.description);
+    const card = await updateCardFields(ctx, params.id!, {
       ...(input.title !== undefined ? { title: input.title } : {}),
-      ...(input.description !== undefined ? { description: descriptionFromInput(input.description) } : {}),
+      ...(description !== undefined ? { description } : {}),
       ...(input.dueAt !== undefined ? { dueAt: toDate(input.dueAt) ?? null } : {}),
       ...(input.startAt !== undefined ? { startAt: toDate(input.startAt) ?? null } : {}),
       ...(input.reminderMinutesBefore !== undefined ? { reminderMinutesBefore: input.reminderMinutesBefore } : {}),
@@ -389,7 +404,6 @@ const cardsAssignees = defineKanbanOp({
   },
 });
 
-const LABEL_ACTION = "kanban.label.manage";
 const labelsInput = z
   .object({
     labelIds: z.array(z.string().min(1).max(40)).max(20).describe("Complete list of label ids of this board (from GET /boards/{id}/labels)."),
@@ -409,9 +423,7 @@ const cardsLabels = defineKanbanOp({
   test: "K1.15-S1.3",
   async handler({ actor, params, input }) {
     // ปุ่มเว็บใช้ `kanban.label.manage` · `op.action` เป็น `card.update` มาแต่เดิม ⇒ คนต้องมีทั้งคู่ คีย์เหมือนเดิม (ก2)
-    if (actor.kind === "user" && !actor.can(LABEL_ACTION)) {
-      throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "The actor does not have the permission required for this operation.", `ต้องการสิทธิ์ ${LABEL_ACTION}`);
-    }
+    if (actor.kind === "user") assertLabelManage(actor, "คุณไม่มีสิทธิ์จัดการป้ายกำกับในบอร์ดงาน");
     await assertCardEditor(actor, params.id!); // service ไม่ตรวจบทบาทให้
     const labelIds = await setCardLabels(kanbanCtxOf(actor), params.id!, input.labelIds);
     return { ok: true, cardId: params.id!, labelIds };

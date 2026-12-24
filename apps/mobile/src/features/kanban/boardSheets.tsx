@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
+import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
 import { Toggle } from "@/src/components/secretary/SettingRow";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
@@ -22,6 +23,8 @@ type Props = {
   open: BoardMenu | null;
   data: BoardData;
   store: BoardStore;
+  /** ระบบของบอร์ดนี้ (เปิดแบบเว็บ) */
+  systemId: string | null;
   setOpen: (m: BoardMenu | null) => void;
   onArchiveList: () => void;
   /** ไปดูคอลัมน์ลำดับนี้ (เพิ่งเลื่อน/เพิ่งเพิ่ม) */
@@ -111,9 +114,10 @@ function CloseNow({ run }: { run: () => void }) {
 
 type Switches = { flip: (at: string, denied: KbKey, sent: Promise<unknown>) => void; error: string | null };
 
-function Menu({ data, store, setOpen, onArchiveList, flip, error }: Props & Switches) {
+function Menu({ data, store, systemId, setOpen, onArchiveList, flip, error }: Props & Switches) {
   const t = useKbT();
   const { starred, watching } = data;
+  const web = useOpenAsWeb(systemId);
   const close = () => setOpen(null);
   const rows: Record<BoardRow, { title: string; go?: boolean; on?: boolean; press: () => void }> = {
     star: { title: t(starred ? "unstar" : "star"), press: () => (void store.setFlag("starred", !starred), close()) }, // op: boards.star
@@ -130,6 +134,8 @@ function Menu({ data, store, setOpen, onArchiveList, flip, error }: Props & Swit
         {boardRows(data).map((id, i) => (
           <Row key={id} testID={`kanban.board-menu.${id}`} first={i === 0} {...rows[id]} />
         ))}
+        {/* ไม่เรียก op — ทางถอยของกลาง (CONTRACT 4ก) */}
+        <Row testID={web.testID} first={false} title={web.label} go press={() => (close(), web.open())} />
       </ScrollView>
       <ErrorLine text={error} />
     </>
