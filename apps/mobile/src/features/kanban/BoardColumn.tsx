@@ -9,7 +9,7 @@ import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { useTheme } from "@/src/theme/index";
 import { CARD_RADIUS, CardView, hasMeta } from "./CardView";
-import { CARD_GAP, COL_BOTTOM, COL_HEAD, COL_PAD, COL_TOP, COL_W, MOVE_MS, PAGE_PAD, TAB_HIT, type ColGeo, type DragUi } from "./drag";
+import { CARD_GAP, COL_BOTTOM, COL_HEAD, COL_PAD, COL_TOP, COL_W, HOLD_MS, MOVE_MS, PAGE_PAD, TAB_HIT, type ColGeo, type DragUi } from "./drag";
 import { dueChip } from "./due";
 import type { KbCard, KbColumn } from "./model";
 import { useKbT } from "./strings";
@@ -45,6 +45,7 @@ export type ColumnProps = {
   openId: string | null;
   onTap: (cardId: string) => void;
   onMovePick: (cardId: string) => void;
+  onColumn?: (columnId: string) => void;
 };
 
 /** ความสูงคาดไว้ก่อนวัดจริง (การ์ดยังซ่อนอยู่จนวัดเสร็จ) */
@@ -193,15 +194,25 @@ export const BoardColumn = memo(function BoardColumn(p: ColumnProps) {
   ) : null;
 
   if (!wide) return <View style={{ width: w, height: "100%" }}>{list}</View>;
+  const head = (
+    <>
+      <Text style={[styles.headT, { color: c.text }]} numberOfLines={1}>
+        {column.name}
+      </Text>
+      <Text style={[styles.headN, { color: c.textDim }]}>{p.shownCount}</Text>
+    </>
+  );
   return (
     <View style={styles.wideCol}>
       <ColumnBg ui={ui} index={index} epoch={epoch} full={h - COL_TOP - COL_BOTTOM} end={COL_HEAD + (total === 0 ? 60 : layout.end + 12)} />
-      <View style={styles.head}>
-        <Text style={[styles.headT, { color: c.text }]} numberOfLines={1}>
-          {column.name}
-        </Text>
-        <Text style={[styles.headN, { color: c.textDim }]}>{p.shownCount}</Text>
-      </View>
+      {/* กดค้าง = เมนูของคอลัมน์ · สั้นกว่าท่ายกการ์ดของกระดาน (HOLD_MS) ไม่งั้นถูกแย่งท่า */}
+      {p.onColumn ? (
+        <Pressable testID={`kanban.board.head.${index}`} onLongPress={() => p.onColumn?.(colId)} delayLongPress={HOLD_MS - 60} accessibilityRole="header" accessibilityActions={[{ name: "longpress", label: t("columnMenu") }]} onAccessibilityAction={() => p.onColumn?.(colId)} style={styles.head}>
+          {head}
+        </Pressable>
+      ) : (
+        <View style={styles.head}>{head}</View>
+      )}
       {list}
     </View>
   );

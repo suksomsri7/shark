@@ -12,7 +12,7 @@ import { useKbT } from "./strings";
 import { CtaButton, KbSheet, useSheetPad } from "./ui";
 import type { Bar } from "./useBoard";
 
-/** แบบ MoveSheet.png — แตะคอลัมน์ = ย้ายไปท้ายคอลัมน์นั้น (op cards.move) แล้วปิดแผ่น · ย้ายข้ามบอร์ดยังทำไม่ได้ (CROSS_BOARD) จึงไม่แสดงแถว "บอร์ดอื่น" */
+/** แบบ MoveSheet.png — แตะคอลัมน์ = ย้ายไปท้ายคอลัมน์นั้น (op cards.move) แล้วปิดแผ่น · เซิร์ฟเวอร์ยังไม่มีคำสั่งย้ายข้ามบอร์ด (CROSS_BOARD · คำขอใน K5c-notes) จึงไม่แสดงแถว "บอร์ดอื่น" */
 export function MoveSheet({ open, title, columnId, columns, onPick, onClose }: { open: boolean; title: string; columnId: string | null; columns: KbColumn[]; onPick: (columnId: string) => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
@@ -153,7 +153,7 @@ export function AddCardSheet({
 }
 
 /** แถบเหนือปุ่มหลัก (แบบ Empty.png): ผลการย้าย + ย้อนกลับ · ข้อผิดพลาดใช้แถบเดียวกันมีไอคอนเตือน */
-export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide, bottom }: { bar: Bar<unknown> | null; screen?: "board" | "card" | "home"; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
+export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide, bottom }: { bar: Bar<unknown> | null; screen?: "board" | "card" | "home" | "search" | "archive"; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
   const { c } = useTheme();
   const t = useKbT();
   // accessibilityLiveRegion เป็นของ Android · iOS ต้องสั่งอ่านเอง

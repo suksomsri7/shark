@@ -15,12 +15,12 @@ import { useBarTimer, type Bar } from "./useBoard";
 
 export type CardSheet = "move" | "menu" | "people" | "due" | "labels" | "detail";
 export type CardPane = "card" | "comments" | "files";
-type State = { key: string; data: CardData | null; error: KbLoadFail | null; bar: Bar<CardUndo> | null; sheet: CardSheet | null; pane: CardPane; labels: KbLabel[]; /** เปลี่ยน = ช่องความเห็นอ่านข้อความใหม่ */ rev: number };
-const blank = (key: string): State => ({ key, data: null, error: null, bar: null, sheet: null, pane: "card", labels: [], rev: 0 });
+type State = { key: string; data: CardData | null; error: KbLoadFail | null; bar: Bar<CardUndo> | null; sheet: CardSheet | null; pane: CardPane; labels: KbLabel[]; /** เปลี่ยน = ช่องความเห็นอ่านข้อความใหม่ */ rev: number; /** เพิ่ม = เปิดช่องพิมพ์ขั้นตอน (จากเมนู ⋯) */ stepAsk: number };
+const blank = (key: string): State => ({ key, data: null, error: null, bar: null, sheet: null, pane: "card", labels: [], rev: 0, stepAsk: 0 });
 /** แผ่นไหนต้องมีสิทธิ์อะไร — สิทธิ์หายขณะแผ่นเปิด = แผ่นปิด */
-const NEEDS: Record<CardSheet, keyof CardCan> = { move: "move", menu: "archive", people: "people", due: "edit", labels: "label", detail: "edit" };
+const NEEDS: Record<CardSheet, keyof CardCan> = { move: "move", menu: "menu", people: "people", due: "edit", labels: "label", detail: "edit" };
 
-const DENIED: Record<CardGroup, KbKey> = { move: "cannotMove", edit: "cannotEdit", label: "cannotLabel", comment: "cannotComment", archive: "cannotArchive" };
+const DENIED: Record<CardGroup, KbKey> = { move: "cannotMove", edit: "cannotEdit", label: "cannotLabel", comment: "cannotComment", archive: "cannotArchive", copy: "cannotCopy", watch: "cannotEdit" };
 function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"> {
   switch (n.kind) {
     case "moved":
@@ -37,6 +37,12 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
     case "restored":
     case "commented":
       return { text: t(n.kind) };
+    case "copied":
+      return { text: t("copied"), undo: n.undo };
+    case "copyGone":
+      return { text: t("copyGone") };
+    case "watching":
+      return { text: t(n.on ? "watchedCard" : "unwatchedCard") };
     case "undoGone":
       return { text: t(n.step ? "stepUndoGone" : n.detail ? "detailUndoGone" : "undoGone"), bad: true };
     case "placedEnd":
@@ -199,6 +205,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       Keyboard.dismiss(); // ช่องชื่อ/ขั้นตอนที่พิมพ์ค้างอยู่บันทึกก่อน
       box?.patch({ sheet });
     },
+    askStep: () => box?.patch((s) => ({ stepAsk: s.stepAsk + 1 })),
     setPane: (pane: CardPane) => {
       Keyboard.dismiss();
       box?.patch({ pane });

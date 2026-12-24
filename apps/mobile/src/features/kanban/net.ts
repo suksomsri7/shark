@@ -5,17 +5,26 @@ export const CALL_MS = 15_000;
 /** งานอ่านหนัก (boards.table) */
 export const SLOW_CALL_MS = 30_000;
 
-/** ทำงานให้จบในเวลา · เกิน = ยกเลิกคำขอแล้วโยน (ปลายทางเห็นเป็น "ไม่ได้คำตอบ" เหมือนเน็ตหลุด) */
-export function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+/** ทำงานให้จบในเวลา · เกิน = ยกเลิกคำขอแล้วโยน (ปลายทางเห็นเป็น "ไม่ได้คำตอบ" เหมือนเน็ตหลุด) · `stop` = ผู้เรียกไม่ต้องการคำตอบแล้ว */
+export function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>, stop?: AbortSignal): Promise<T> {
   const ctl = new AbortController();
   return new Promise<T>((ok, no) => {
+    const quit = () => {
+      no(new Error("stopped"));
+      ctl.abort();
+    };
+    if (stop?.aborted) return quit();
+    stop?.addEventListener("abort", quit);
     const h = setTimeout(() => {
       no(new Error("timeout"));
       ctl.abort();
     }, ms);
     run(ctl.signal)
       .then(ok, no)
-      .finally(() => clearTimeout(h));
+      .finally(() => {
+        clearTimeout(h);
+        stop?.removeEventListener("abort", quit);
+      });
   });
 }
 

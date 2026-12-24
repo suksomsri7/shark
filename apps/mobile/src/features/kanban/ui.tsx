@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, type IconName } from "@/src/components/airy";
 import { useLekaaSuppress } from "@/src/components/lekaa/core";
 import { useWideScreen } from "@/src/components/ui/page";
-import { Text } from "@/src/components/ui/text";
+import { Text, TextInput } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 import type { KbLoadFail } from "./api";
@@ -75,6 +75,17 @@ export function KbTabs<K extends string>({ tabs, value, testID, onChange }: { ta
   );
 }
 
+/** ช่องค้นหา (.field 48) — `focus` = ขอบเข้ม (Search.png) */
+export function FindField({ testID, label, value, focus = false, onChange }: { testID: string; label: string; value: string; focus?: boolean; onChange: (x: string) => void }) {
+  const { c } = useTheme();
+  return (
+    <View style={[styles.find, { backgroundColor: c.surface, borderColor: focus ? c.accent : c.divider }]}>
+      <Icon name="search" size={18} color={c.text} />
+      <TextInput testID={testID} accessibilityLabel={label} value={value} onChangeText={onChange} autoFocus={focus} placeholder={label} placeholderTextColor={c.textDim} autoCorrect={false} maxLength={200} returnKeyType="search" clearButtonMode="while-editing" style={[styles.findIn, { color: c.text }, value ? styles.findOn : null]} />
+    </View>
+  );
+}
+
 /** แผ่นล่างชิดขอบจอ มนเฉพาะมุมบน 28 (.dim .sheet) — 🔴 ต้องวางนอก AiryScreen ม่านจึงคลุมเต็มจอรวมแถบบนสุดและรางซ้าย
  *  แท็บเล็ต: กว้างไม่เกิน 560 กลางจอ (ไม่มีแบบ · แถวยาวเต็มจออ่านยาก) */
 export function KbSheet({ visible, onClose, onBack = onClose, testID, children }: { visible: boolean; onClose: () => void; /** ปุ่มย้อนของ Android (แผ่นหลายขั้น = ถอยหนึ่งขั้น) */ onBack?: () => void; testID: string; children?: ReactNode }) {
@@ -130,6 +141,9 @@ const styles = StyleSheet.create({
   seg: { flexDirection: "row", marginTop: 14, marginHorizontal: 20, borderRadius: 16, padding: 4 },
   segIn: { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 12, minHeight: 39, paddingHorizontal: 4 },
   segT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
+  find: { flexDirection: "row", alignItems: "center", gap: 10, height: 48, borderWidth: 1.5, borderRadius: 16, paddingHorizontal: 14 },
+  findIn: { flex: 1, height: 45, fontSize: 17, padding: 0 },
+  findOn: { fontWeight: "600" },
   sheetRoot: { justifyContent: "flex-end" },
   sheet: { maxHeight: "88%", borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 10, paddingHorizontal: 20 },
   sheetWide: { width: "100%", maxWidth: 560, alignSelf: "center" },

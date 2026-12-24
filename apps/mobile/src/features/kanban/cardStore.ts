@@ -40,6 +40,8 @@ export type CardInfo = {
   version?: string;
   /** บอร์ดเจ้าของป้าย (การ์ดสะท้อน = บอร์ดต้นฉบับ) */
   labelBoardId?: string;
+  /** ฉันติดตามการ์ดนี้อยู่ไหม · ไม่มี = ไม่รู้ ⇒ ไม่แสดงแถว */
+  watching?: boolean;
   people: Person[];
   labels: string[];
   /** ข้อความล้วน (ดู richtext.ts) · lossy = มีรูปแบบที่แอปรักษาไม่ได้ ⇒ อ่านอย่างเดียว */
@@ -49,10 +51,10 @@ export type CardInfo = {
   comments: CardComment[];
   files: CardFile[];
 };
-export type CardGroup = "move" | "edit" | "label" | "comment" | "archive";
+export type CardGroup = "move" | "edit" | "label" | "comment" | "archive" | "copy" | "watch";
 /** complete: วงกลมของการ์ดที่ยังไม่เสร็จ (เสร็จแล้ว = move) · people: ผู้รับผิดชอบ
  *  steps: ขั้นตอนงาน — การ์ดสะท้อนของเซิร์ฟเวอร์รุ่นก่อนอ่านอย่างเดียว (ตรวจสิทธิ์ที่บอร์ดต้นฉบับ อาจปฏิเสธทั้งที่แก้ใบนี้ได้) */
-export type CardCan = Record<CardGroup, boolean> & { complete: boolean; people: boolean; restore: boolean; steps: boolean };
+export type CardCan = Record<CardGroup, boolean> & { complete: boolean; people: boolean; restore: boolean; steps: boolean; /** มีอย่างน้อยหนึ่งแถวในเมนู ⋯ */ menu: boolean };
 /** การ์ดสะท้อนที่ไม่รู้คน/ป้ายจริง */
 export const blindMirror = (k: CardInfo): boolean => k.mirror && !k.sourceKnown;
 /** ข้อความที่พิมพ์แล้วยังไม่ได้บันทึก */
@@ -63,7 +65,7 @@ export type Tag = { id: string; name: string };
 export type SetChange = { all: string[]; add: string[]; remove: string[] };
 /** คำตอบของคำสั่งเพิ่ม/เอาออก (รุ่นก่อนไม่มี `changed`) */
 export type SetResult = { changed?: boolean; assigneeUserIds?: string[]; labelIds?: string[] } | null | void;
-export type CardUndo = { kind: "move"; origin: Origin } | { kind: "step"; id: string } | { kind: "detail"; saved: string; back: string };
+export type CardUndo = { kind: "move"; origin: Origin } | { kind: "step"; id: string } | { kind: "detail"; saved: string; back: string } | { kind: "copy"; id: string };
 export type CardNotice =
   | { kind: "moved"; col: string; undo: CardUndo }
   | { kind: "completed"; undo: CardUndo }
@@ -80,6 +82,9 @@ export type CardNotice =
   | { kind: "labelsChanged" }
   | { kind: "restored" }
   | { kind: "commented" }
+  | { kind: "copied"; undo?: CardUndo }
+  | { kind: "copyGone" }
+  | { kind: "watching"; on: boolean }
   | { kind: "denied"; what: CardGroup }
   /** มีคนแก้การ์ดก่อน ยังไม่ได้บันทึก — ข้อความอยู่ใน "ยังไม่ได้บันทึก" */
   | { kind: "conflict" }
@@ -102,6 +107,11 @@ export type CardApi = {
   setLabels(change: SetChange, key: string): Promise<SetResult>;
   archive(key: string): Promise<unknown>;
   restore(key: string): Promise<unknown>;
+  /** op cards.duplicate — สำเนาวางถัดจากใบนี้ */
+  duplicate?(key: string): Promise<{ id: string }>;
+  /** ย้อนการทำสำเนา = เก็บสำเนาเข้าคลัง */
+  dropCopy?(cardId: string, key: string): Promise<unknown>;
+  watch?(on: boolean, key: string): Promise<unknown>;
   addChecklist(title: string, key: string): Promise<{ id: string }>;
   addStep(checklistId: string, text: string, key: string): Promise<{ id: string }>;
   tickStep(stepId: string, done: boolean, key: string): Promise<unknown>;
@@ -124,7 +134,7 @@ export type CardDeps = {
   onLateFail?(cardTitle: string): void;
 };
 
-type Base = { card: CardInfo; columns: KbColumn[]; role: BoardRole; moveOk: boolean; /** อยู่ในคลังตอนโหลด — `card.viewer` คิดจากสถานะนี้ */ stored: boolean };
+type Base = { card: CardInfo; columns: KbColumn[]; role: BoardRole; moveOk: boolean; copyOk: boolean; /** อยู่ในคลังตอนโหลด — `card.viewer` คิดจากสถานะนี้ */ stored: boolean };
 type Apply = (b: Base) => Base;
 /** silent = บอร์ดไม่แสดงสิ่งนี้ (ขั้นตอน ความเห็น) ไม่ต้องให้บอร์ดโหลดใหม่ */
 type Op = { apply: Apply; silent?: boolean; /** ช่องข้อความเดียวกัน อันหลังชนะ */ field?: "title" | "detail"; /** ล้ม = เก็บข้อความที่พิมพ์ไว้ */ keep?: (e: unknown) => void };
@@ -154,6 +164,7 @@ export class CardStore {
   private before: Origin | null = null;
   private usedUndo: CardUndo | null = null;
   private noReopen = false;
+  private copying = false;
   /** ชื่อป้าย → id ที่เคยเห็น */
   private tags = new Map<string, string>();
   private readonly notes: CardNotes;
@@ -181,6 +192,11 @@ export class CardStore {
     const move = ok("move", "move") && (!!w || v.moveOk);
     // เก็บเข้าคลังในรอบนี้: `restore` ที่โหลดมายังเป็นของการ์ดที่ใช้งานอยู่ ⇒ ดูสิทธิ์แก้ซึ่งเป็นสิทธิ์เดียวกัน
     const back = !w || (v.stored ? w.restore : w.update) === true;
+    const archive = ok("archive", "archive");
+    const steps = ok("edit", "update") && !blindMirror(v.card);
+    // ใบสะท้อน: สำเนาจะได้แต่เปลือก (เนื้อหาอยู่ที่ต้นฉบับ) ⇒ ไม่มีแถวนี้
+    const copy = edit && v.copyOk && !v.card.archived && !v.card.mirror && !this.denied.has("copy") && !!this.deps.api.duplicate;
+    const watch = v.card.watching !== undefined && !v.card.archived && !this.denied.has("watch") && !!this.deps.api.watch;
     this.data = {
       card: v.card,
       columns: v.columns,
@@ -191,9 +207,12 @@ export class CardStore {
         people: ok("edit", "assign") && !blindMirror(v.card),
         label: ok("label", "label") && ok("edit", "update") && !blindMirror(v.card),
         comment: ok("comment", "comment"),
-        archive: ok("archive", "archive"),
+        archive,
+        copy,
+        watch,
+        menu: move || steps || archive || copy || watch,
         restore: edit && back && v.card.archived && !this.denied.has("archive"),
-        steps: ok("edit", "update") && !blindMirror(v.card),
+        steps,
       },
       unsent: { title: this.notes.title, detail: this.notes.detail, steps: [...this.notes.steps] },
       now: this.deps.nowMs(),
@@ -236,7 +255,7 @@ export class CardStore {
     if (at !== this.writes) return this.load(quiet);
     this.unsure = false;
     for (const l of r.card.tags ?? []) this.tags.set(l.name, l.id);
-    this.base = { card: r.card, columns: r.board.columns, role: r.card.role ?? r.board.role, stored: r.card.archived, moveOk: !r.board.viewerCan || r.board.viewerCan.moveCard === true };
+    this.base = { card: r.card, columns: r.board.columns, role: r.card.role ?? r.board.role, stored: r.card.archived, moveOk: !r.board.viewerCan || r.board.viewerCan.moveCard === true, copyOk: !r.board.viewerCan || r.board.viewerCan.createCard === true };
     this.deps.onLoadError(null);
     this.emit();
   }
@@ -306,7 +325,7 @@ export class CardStore {
   /** ขาดสิทธิ์รายข้อ = ซ่อนตัวควบคุมกลุ่มนั้น · 403 อื่น (ยศบอร์ด/ร้าน/ระบบ) = อ่านอย่างเดียวทั้งใบ */
   private deny(what: CardGroup, e: unknown): void {
     const first = !this.denied.has(what);
-    for (const g of codeOf(e) === "scope_missing" ? [what] : (["move", "edit", "label", "comment", "archive"] as const)) this.denied.add(g);
+    for (const g of codeOf(e) === "scope_missing" ? [what] : (["move", "edit", "label", "comment", "archive", "copy"] as const)) this.denied.add(g);
     if (first && this.alive) this.deps.onNotice({ kind: "denied", what });
   }
 
@@ -542,6 +561,30 @@ export class CardStore {
     }).catch(() => {});
   }
 
+  // ───────── สำเนา / ติดตาม ─────────
+  /** op cards.duplicate — กดซ้ำระหว่างรอผล = ใบเดียว */
+  duplicate(): void {
+    const api = this.deps.api;
+    if (!this.data?.can.copy || !api.duplicate || this.copying) return;
+    this.copying = true;
+    const send = this.keyed((key) => api.duplicate!(key));
+    void this.write("copy", (b) => b, async () => {
+      const made = await send();
+      this.stale = true; // ใบถัดไปในคอลัมน์เปลี่ยน — ลำดับจริงมาจากเซิร์ฟเวอร์
+      if (this.alive) this.deps.onNotice({ kind: "copied", ...(this.data?.can.archive ? { undo: { kind: "copy", id: made.id } } : {}) });
+    })
+      .catch(() => {})
+      .finally(() => (this.copying = false));
+  }
+  /** op cards.watch / cards.unwatch — ของตัวเอง ผู้ดูก็ทำได้ */
+  watch(on: boolean): void {
+    const api = this.deps.api;
+    if (!this.data?.can.watch || this.data.card.watching === on) return;
+    const send = this.keyed((key) => api.watch!(on, key));
+    this.deps.onNotice({ kind: "watching", on });
+    void this.write("watch", onCard((k) => ({ ...k, watching: on })), async () => void (await send()), undefined, { silent: true }).catch(() => {});
+  }
+
   // ───────── ขั้นตอนงาน ─────────
   /** op checklist-items.create · `checklistId` null = ยังไม่มีเช็กลิสต์ ⇒ สร้างชุดแรกก่อน (checklists.create) */
   addStep(checklistId: string | null, text: string, firstTitle: string, again?: KeptStep): void {
@@ -655,6 +698,16 @@ export class CardStore {
       return;
     }
     const d = this.data;
+    if (u.kind === "copy") {
+      if (!d?.can.archive) return;
+      const send = this.keyed((key) => this.deps.api.dropCopy!(u.id, key));
+      this.deps.onNotice({ kind: "copyGone" });
+      void this.write("archive", (b) => b, async () => {
+        await send();
+        this.stale = true;
+      }).catch(() => {});
+      return;
+    }
     if (u.kind === "detail") {
       // เทียบแบบที่เซิร์ฟเวอร์เก็บ (โหลดใหม่แล้วช่องว่างซ้ำหายไป ไม่ใช่มีคนแก้)
       if (!d?.can.edit || toStored(d.card.text) !== toStored(u.saved)) return this.deps.onNotice({ kind: "undoGone", detail: true });

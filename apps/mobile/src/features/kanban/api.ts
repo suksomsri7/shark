@@ -5,17 +5,19 @@
 import { ApiError, BASE_URL, api } from "@/src/api/client";
 import { getLang } from "@/src/i18n";
 import { getToken } from "@/src/lib/session";
-import type { BoardFetch, ViewerCan } from "./boardStore";
+import type { ArchApi } from "./archiveStore";
+import type { BoardFetch, ManageApi, ViewerCan } from "./boardStore";
 import type { CardApi, CardInfo, Person } from "./cardStore";
 import type { InboxItem } from "./home";
 import type { HomeApi } from "./homeStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
 import { CALL_MS, inProgress, SLOW_CALL_MS, withDeadline } from "./net";
 import { outgoing } from "./richtext";
+import type { SearchQuery } from "./search";
 import { kbTranslate } from "./strings";
-import { boardOf, cardOf, createCaps, tasksOf, torn, updateBody, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiMyTasks, type KbLabel } from "./wire";
+import { archiveOf, boardOf, cardOf, createCaps, hitOf, tasksOf, torn, updateBody, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMyTasks, type KbLabel, type Template } from "./wire";
 
-export type { KbLabel };
+export type { KbLabel, Template };
 
 export class KanbanApiError extends ApiError {
   messageEn?: string;
@@ -34,20 +36,22 @@ export function newKey(): string {
 /** ร้าน + ระบบของบอร์ดที่เปิดอยู่ — จับไว้ตอนเปิดจอ (สลับร้านกลางทาง คำสั่งที่ค้างต้องไปร้านเดิม ไม่ใช่ร้านใหม่) */
 export type Scope = { tenantId: string; systemId: string };
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
-type CallOpts = { scope: Scope; ms?: number; query?: Record<string, string>; body?: unknown; key?: string };
+type CallOpts = { scope: Scope; ms?: number; query?: Record<string, string>; body?: unknown; key?: string; /** ผู้เรียกยกเลิกได้ (ค้นหา) */ stop?: AbortSignal };
 
-const call = <T,>(method: Method, path: string, o: CallOpts): Promise<T> => withDeadline(o.ms ?? CALL_MS, (signal) => send<T>(method, path, o, signal));
+const call = <T,>(method: Method, path: string, o: CallOpts): Promise<T> => withDeadline(o.ms ?? CALL_MS, async (signal) => (await send<T>(method, path, o, signal)).data, o.stop);
+/** ทั้งซอง — ยอดรวมของการค้นหาอยู่ข้าง `data` */
+const callWhole = <T,>(path: string, o: CallOpts) => withDeadline(o.ms ?? CALL_MS, (signal) => send<T>("GET", path, o, signal), o.stop);
 
-async function send<T>(method: Method, path: string, o: CallOpts, signal: AbortSignal): Promise<T> {
+async function send<T>(method: Method, path: string, o: CallOpts, signal: AbortSignal): Promise<{ data: T; total?: number }> {
   const token = await getToken();
   const headers: Record<string, string> = { "content-type": "application/json", "X-Shark-System": o.scope.systemId, "x-tenant-id": o.scope.tenantId };
   if (token) headers.authorization = `Bearer ${token}`;
   if (method !== "GET") headers["Idempotency-Key"] = o.key ?? newKey();
   const qs = o.query ? `?${new URLSearchParams(o.query).toString()}` : "";
   const res = await fetch(`${BASE_URL}/api/mobile/v1/kanban${path}${qs}`, { method, headers, signal, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
-  const json = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string; message_th?: string; message_en?: string } } | null;
+  const json = (await res.json().catch(() => null)) as { data?: T; total?: number; error?: { code?: string; message_th?: string; message_en?: string } } | null;
   if (!res.ok || !json) throw new KanbanApiError(res.status, json?.error?.code ?? "error", json?.error?.message_th, json?.error?.message_en);
-  return json.data as T;
+  return json as { data: T; total?: number };
 }
 
 /** ข้อผิดพลาด → ข้อความในจอ ตามภาษา (ข้อความของเซิร์ฟเวอร์มาก่อน เช่น "คอลัมน์เต็ม (5/5) — ปิดงานที่ค้างก่อน") */
@@ -76,7 +80,7 @@ const id = encodeURIComponent;
 // ───────── ชนิดของคำตอบ (src/lib/modules/kanban/api/serialize.ts — เฉพาะช่องที่จอใช้) ─────────
 type ApiCard = KbCard & { columnId: string };
 type ApiColumn = Omit<KbColumn, "cards"> & { cards: ApiCard[] };
-type ApiBoardOpen = ApiBoard & { role: BoardRole; columns: ApiColumn[]; viewerCan?: ViewerCan | null };
+type ApiBoardOpen = ApiBoard & { watching?: boolean; role: BoardRole; columns: ApiColumn[]; viewerCan?: ViewerCan | null };
 type ApiTable = { rows: { assignees: { userId: string; name: string }[] }[] };
 
 // 🔴 ตัด description ทิ้งตั้งแต่ตรงนี้ (ค่าที่คืนอาจเป็น HTML — ห้ามเรนเดอร์)
@@ -124,6 +128,12 @@ export function cardWrites(scope: () => Scope, cardId: string): Omit<CardApi, "o
     archive: (key) => w("DELETE", c, key, { confirm: true, reason: "เก็บเข้าคลังจากแอป Lekha" }),
     /** op cards.restore */
     restore: (key) => w("POST", `${c}/restore`, key),
+    /** op cards.duplicate */
+    duplicate: (key) => w("POST", `${c}/duplicate`, key),
+    /** op cards.archive (ของสำเนาที่เพิ่งทำ) */
+    dropCopy: (copyId, key) => w("DELETE", `/cards/${id(copyId)}`, key, { confirm: true, reason: "ย้อนกลับการทำสำเนาจากแอป Lekha" }),
+    /** op cards.watch / cards.unwatch */
+    watch: (on, key) => w(on ? "PUT" : "DELETE", `${c}/watch`, key),
     /** op checklists.create */
     addChecklist: (title, key) => w("POST", `${c}/checklists`, key, { title }),
     /** op checklist-items.create */
@@ -216,7 +226,18 @@ export const kanbanApi = {
   /** op boards.get */
   board: async (scope: Scope, boardId: string): Promise<BoardFetch> => {
     const b = await call<ApiBoardOpen>("GET", `/boards/${id(boardId)}`, { scope });
-    return { name: b.name, role: b.role, viewerCan: b.viewerCan ?? null, columns: b.columns.map((x) => ({ id: x.id, name: x.name, isDoneColumn: x.isDoneColumn, cards: x.cards.map(slim) })) };
+    return { name: b.name, role: b.role, viewerCan: b.viewerCan ?? null, ...(typeof b.watching === "boolean" ? { watching: b.watching } : {}), columns: b.columns.map((x) => ({ id: x.id, name: x.name, isDoneColumn: x.isDoneColumn, cards: x.cards.map(slim) })) };
+  },
+  /** ดาวของฉัน — op boards.list (boards.get ตอบ starred เป็น false เสมอ · คำขออยู่ใน K5c-notes) */
+  starred: async (scope: Scope, boardId: string): Promise<boolean | null> => (await kanbanApi.boards(scope)).find((b) => b.id === boardId)?.starred ?? null,
+  /** op boards.create */
+  makeBoard: (scope: Scope, b: { name: string; visibility: "PRIVATE" | "TENANT"; template?: string }, key: string) => call<{ id: string }>("POST", "/boards", { scope, key, body: b }),
+  /** op templates.list — โครงคอลัมน์/การ์ดของแม่แบบไม่ใช้ในจอ */
+  templates: async (scope: Scope): Promise<Template[]> => (await call<Template[]>("GET", "/templates", { scope })).map((x) => ({ id: x.id, key: x.key, name: x.name })),
+  /** op search */
+  search: async (scope: Scope, query: SearchQuery, stop: AbortSignal) => {
+    const r = await callWhole<ApiHit[]>("/search", { scope, query, stop });
+    return { items: r.data.map(hitOf), total: r.total ?? r.data.length };
   },
   /** op labels.list — ใช้สีของป้าย (boards.get คืนแค่ชื่อป้าย) */
   labels: (scope: Scope, boardId: string) => call<KbLabel[]>("GET", `/boards/${id(boardId)}/labels`, { scope }),
@@ -232,6 +253,44 @@ export const kanbanApi = {
   create: async (scope: Scope, boardId: string, columnId: string, title: string, key: string): Promise<KbCard> =>
     slim(await call<ApiCard>("POST", `/boards/${id(boardId)}/cards`, { scope, key, body: { columnId, title } })),
 };
+
+/** เมนูของบอร์ดและคอลัมน์ (ผูกกับ BoardStore) */
+export function manageApi(scope: () => Scope, boardId: string): ManageApi {
+  const b = `/boards/${id(boardId)}`;
+  const w = <T,>(method: Method, path: string, key: string, body?: unknown) => call<T>(method, path, { scope: scope(), key, body });
+  const bye = { confirm: true, reason: "เก็บเข้าคลังจากแอป Lekha" };
+  return {
+    /** op boards.update — ส่งชื่ออย่างเดียว (ช่องอื่นปิดในประตูแอป) */
+    rename: (name, key) => w("PATCH", b, key, { name }),
+    /** op boards.archive */
+    archive: (key) => w("DELETE", b, key, bye),
+    /** op boards.star · boards.watch / boards.unwatch */
+    flag: (f, on, key) => (f === "starred" ? w("PUT", `${b}/star`, key, { starred: on }) : w(on ? "PUT" : "DELETE", `${b}/watch`, key)),
+    /** op columns.create */
+    addColumn: (name, key) => w("POST", `${b}/columns`, key, { name }),
+    /** op columns.update */
+    renameColumn: (c, name, key) => w("PATCH", `/columns/${id(c)}`, key, { name }),
+    /** op columns.move */
+    moveColumn: (c, at, key) => w("POST", `/columns/${id(c)}/move`, key, at),
+    /** op columns.archive */
+    archiveColumn: (c, key) => w("DELETE", `/columns/${id(c)}`, key, bye),
+    /** op columns.restore */
+    restoreColumn: (c, key) => w("POST", `/columns/${id(c)}/restore`, key),
+  };
+}
+
+/** คลังเก็บของบอร์ด (ผูกกับ ArchiveStore) */
+export function archiveApi(scope: Scope, boardId: string): ArchApi {
+  return {
+    board: () => kanbanApi.board(scope, boardId),
+    /** op boards.archived */
+    list: async (q, stop) => archiveOf(await call<ApiArchive>("GET", `/boards/${id(boardId)}/archive`, { scope, stop, ...(q ? { query: { q } } : {}) })),
+    /** op cards.restore */
+    restoreCard: (c, key) => call("POST", `/cards/${id(c)}/restore`, { scope, key }),
+    /** op columns.restore */
+    restoreColumn: (c, key) => call("POST", `/columns/${id(c)}/restore`, { scope, key }),
+  };
+}
 
 export type KanbanSystem = { id: string; label: string };
 

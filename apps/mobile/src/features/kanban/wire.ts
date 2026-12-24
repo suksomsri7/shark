@@ -2,11 +2,13 @@
 //   อ่าน: ช่องใหม่มี = ใช้ · ไม่มี = undefined แล้ว store ใช้ทางเดิม
 //   เขียน (1): เส้นทางใหม่ = ลองก่อน เซิร์ฟเวอร์ไม่รู้จัก ⇒ ทางเดิม แล้วจำไว้จนปิดแอป (`withFallback`)
 //   เขียน (2): ช่องใหม่ในคำสั่งเดิม = ห้ามลอง (schema ของรุ่นก่อนเป็น .strict() ⇒ ช่องเกิน = 422 เหมือนกรอกผิด) ส่งเมื่อคำตอบอ่านพิสูจน์แล้วว่าเป็นรุ่นใหม่
+import type { ArchCard, ArchColumn } from "./archiveStore";
 import type { CardInfo, Person } from "./cardStore";
 import type { HomeBoard, HomeTask } from "./home";
 import type { BoardRole } from "./model";
 import { codeOf, statusOf } from "./net";
 import { htmlToEditable, outgoing, toStored } from "./richtext";
+import type { Hit } from "./search";
 
 // ───────── คำสั่งที่เซิร์ฟเวอร์รุ่นก่อนไม่มี ─────────
 export type NewOp = "cards.assignees.change" | "cards.labels.change" | "cards.reopen" | "inbox.reopen" | "boards.assignees.list";
@@ -61,6 +63,7 @@ export type ApiCardBack = {
   attachments: { id: string; name: string; contentType: string; url: string; isCover: boolean; uploadedBy: { name: string }; createdAt: string }[];
   mirror: { isMirror: boolean; sourceBoardId?: string | null };
   contentVersion?: string;
+  watching?: boolean;
 };
 /** ช่องของ cards.detail (CardFullDetailDto) ที่ cards.get ไม่มี · ตั้งแต่ `role` ลงไป = รุ่นใหม่เท่านั้น */
 export type ApiCardFull = {
@@ -106,6 +109,7 @@ export function cardOf(cardId: string, full: ApiCardFull, back: ApiCardBack): Ca
     ...(full.role ? { role: full.role } : {}),
     ...(full.viewerCan ? { viewer: full.viewerCan } : {}),
     ...(back.contentVersion ? { version: back.contentVersion } : {}),
+    ...(typeof back.watching === "boolean" ? { watching: back.watching } : {}),
     ...(back.mirror.sourceBoardId ? { labelBoardId: back.mirror.sourceBoardId } : {}),
   };
 }
@@ -147,3 +151,13 @@ export const boardOf = (b: ApiBoard): Omit<HomeBoard, "systemId"> => ({
   ...(b.openCount !== undefined ? { count: { open: b.openCount, late: b.overdueCount ?? 0 } } : {}),
   ...(b.viewerCan ? { can: b.viewerCan.createCard === true } : {}),
 });
+
+// ───────── ค้นหา · คลังเก็บ · แม่แบบ (K5c — คำสั่งพวกนี้มีครบทั้งสองรุ่น รูปคำตอบเดียวกัน) ─────────
+export type ApiHit = Omit<Hit, "systemId">;
+export const hitOf = (x: ApiHit): ApiHit => ({ id: x.id, title: x.title, boardId: x.boardId, boardName: x.boardName, columnName: x.columnName, dueAt: x.dueAt, completedAt: x.completedAt });
+export type ApiArchive = { cards: { id: string; title: string; archivedAt: string | null; archivedBy: { name: string } | null; columnName: string | null }[]; columns: { id: string; name: string; archivedAt: string | null; cardCount: number }[] };
+export const archiveOf = (r: ApiArchive): { cards: ArchCard[]; columns: ArchColumn[] } => ({
+  cards: r.cards.map((x) => ({ id: x.id, title: x.title, at: x.archivedAt, by: x.archivedBy?.name ?? null, column: x.columnName })),
+  columns: r.columns.map((x) => ({ id: x.id, name: x.name, at: x.archivedAt, cards: x.cardCount })),
+});
+export type Template = { id: string; key: string | null; name: string };

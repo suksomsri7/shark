@@ -6,15 +6,20 @@
 //   🔴 ระหว่างนิ้วยกการ์ดอยู่ (`busy`) ห้ามเปลี่ยนข้อมูล — ทุกการเปลี่ยนรอใน `later` จนวางเสร็จ
 //   คำสั่งย้ายส่งทีละตัวตามลำดับ (`queue`) เพราะตัวถัดไปอ้างเพื่อนบ้านที่ตัวก่อนหน้าเพิ่งย้าย
 //   `epoch` เพิ่มทุกครั้งที่การ์ดเปลี่ยนที่ ⇒ การ์ดรู้ว่าระยะเลื่อนหลบของการลากรอบก่อนใช้ไม่ได้แล้ว (ดู drag.ts)
-import { applyMove, indexOfOrigin, locate, replayMove, reuseCards, samePlaces, type Anchors, type BoardRole, type KbCard, type KbColumn, type MoveOp, type Origin } from "./model";
+import { applyMove, indexOfOrigin, locate, placeColumn, replayMove, reuseCards, samePlaces, type Anchors, type Beside, type BoardRole, type KbCard, type KbColumn, type MoveOp, type Origin } from "./model";
 import { codeOf, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
 
 /** สิทธิ์ของคนที่เปิดบอร์ด — เซิร์ฟเวอร์จะเพิ่มใน boards.get ภายหลัง (คำขออยู่ใน K4-notes) · ยังไม่มี = ใช้บทบาทบอร์ด */
 export type ViewerCan = { moveCard?: boolean; createCard?: boolean };
-export type BoardFetch = { name: string; role: BoardRole; columns: KbColumn[]; viewerCan?: ViewerCan | null };
+export type BoardFetch = { name: string; role: BoardRole; columns: KbColumn[]; viewerCan?: ViewerCan | null; /** ฉันรับแจ้งเตือนของทั้งบอร์ดอยู่ไหม — เซิร์ฟเวอร์ยังไม่คืน (คำขอใน K5c-notes) */ watching?: boolean };
 export type Can = { move: boolean; create: boolean };
-export type BoardData = { name: string; role: BoardRole; can: Can; columns: KbColumn[]; epoch: number; now: number };
-export type Undo = { cardId: string; origin: Origin };
+/** เมนูของบอร์ด: columns = เพิ่ม/เปลี่ยนชื่อ/เลื่อนคอลัมน์ (ผู้แก้ไข) · ที่เหลือ = ผู้ดูแลบอร์ด · 403 = ปิดข้อนั้น */
+export type Manage = { columns: boolean; dropColumn: boolean; rename: boolean; archive: boolean };
+export type Flag = "starred" | "watching";
+/** starred/watching: null = ยังไม่รู้ ⇒ ไม่แสดงแถว */
+export type BoardData = { name: string; role: BoardRole; can: Can; manage: Manage; starred: boolean | null; watching: boolean | null; columns: KbColumn[]; epoch: number; now: number };
+/** ย้ายการ์ดกลับ · เอาคอลัมน์ที่เพิ่งเก็บกลับมาที่เดิม */
+export type Undo = { cardId: string; origin: Origin } | { column: KbColumn; nextId: string | null; prevId: string | null };
 export type Notice =
   | { kind: "moved"; col: string; undo: Undo }
   | { kind: "reordered"; undo: Undo }
@@ -22,14 +27,31 @@ export type Notice =
   | { kind: "undone" }
   | { kind: "undoGone" }
   | { kind: "added"; col: string }
-  | { kind: "denied"; what: keyof Can }
+  | { kind: "columnGone"; col: string; undo: Undo }
+  | { kind: "columnBack" }
+  | { kind: "columnAdded"; col: string }
+  | { kind: "renamed" }
+  | { kind: "flag"; flag: Flag; on: boolean }
+  | { kind: "denied"; what: keyof Can | keyof Manage }
   | { kind: "failed"; error: unknown };
 
+export type ManageApi = {
+  rename(name: string, key: string): Promise<unknown>;
+  archive(key: string): Promise<unknown>;
+  flag(flag: Flag, on: boolean, key: string): Promise<unknown>;
+  addColumn(name: string, key: string): Promise<{ id: string; name: string }>;
+  renameColumn(columnId: string, name: string, key: string): Promise<unknown>;
+  moveColumn(columnId: string, at: Beside, key: string): Promise<{ placedAt?: "between" | "end" }>;
+  archiveColumn(columnId: string, key: string): Promise<unknown>;
+  restoreColumn(columnId: string, key: string): Promise<unknown>;
+};
 export type StoreDeps = {
   api: {
     board(): Promise<BoardFetch>;
     move(cardId: string, toColumnId: string, anchors: Anchors, key: string): Promise<{ placedAt?: "between" | "end" }>;
     create(columnId: string, title: string, key: string): Promise<KbCard>;
+    /** เมนูของบอร์ด (K5c) — ไม่มี = ไม่มีเมนู */
+    manage?: ManageApi;
   };
   newKey(): string;
   nowMs(): number;
@@ -43,11 +65,12 @@ export type StoreDeps = {
 };
 
 class Dropped extends Error {}
+type Play = (cols: KbColumn[]) => KbColumn[];
 
 export class BoardStore {
   data: BoardData | null = null;
   private base: KbColumn[] = [];
-  private ops: MoveOp[] = [];
+  private ops: Play[] = [];
   private alive = true;
   private busy = false;
   private later: (() => void)[] = [];
@@ -60,6 +83,12 @@ export class BoardStore {
   /** คำสั่งที่เข้าคิวก่อนเน็ตหลุด/ถูกปิดสิทธิ์ ไม่ส่งต่อ */
   private gen = 0;
   private denied: Can = { move: false, create: false };
+  private shut: Manage = { columns: false, dropColumn: false, rename: false, archive: false };
+  /** base = ค่าที่เซิร์ฟเวอร์ยืนยัน · want = ที่เพิ่งแตะ (null = ไม่มีค้าง) · n = ครั้งล่าสุด */
+  private flags: Record<Flag, { base: boolean | null; want: boolean | null; n: number; queue: Promise<void> }> = {
+    starred: { base: null, want: null, n: 0, queue: Promise.resolve() },
+    watching: { base: null, want: null, n: 0, queue: Promise.resolve() },
+  };
   private usedUndo: Undo | null = null;
   private queue: Promise<void> = Promise.resolve();
 
@@ -91,7 +120,7 @@ export class BoardStore {
   private sync(): void {
     this.whenIdle(() => {
       const d = this.data;
-      const cols = this.ops.reduce<KbColumn[]>(replayMove, this.base);
+      const cols = this.ops.reduce<KbColumn[]>((c, play) => play(c), this.base);
       if (d && !samePlaces(d.columns, cols)) this.put({ ...d, columns: reuseCards(d.columns, cols), epoch: d.epoch + 1 });
     });
   }
@@ -101,14 +130,26 @@ export class BoardStore {
     const v = b.viewerCan;
     return { move: edit && (!v || v.moveCard === true) && !this.denied.move, create: edit && (!v || v.createCard === true) && !this.denied.create };
   }
+  private manageOf(role: BoardRole): Manage {
+    const edit = !!this.deps.api.manage && (role === "EDITOR" || role === "ADMIN");
+    const admin = edit && role === "ADMIN";
+    return { columns: edit && !this.shut.columns, dropColumn: admin && !this.shut.dropColumn, rename: admin && !this.shut.rename, archive: admin && !this.shut.archive };
+  }
+  private seen(f: Flag): boolean | null {
+    return this.deps.api.manage ? (this.flags[f].want ?? this.flags[f].base) : null;
+  }
   /** 403 ครั้งแรก ⇒ ปิดปุ่ม/ท่านั้นตลอดรอบที่เปิดบอร์ดอยู่ บอกครั้งเดียว · ขาดสิทธิ์รายข้อ = ปิดข้อนั้น · อย่างอื่น (ยศบอร์ด/ร้าน/ระบบ) = ปิดทั้งคู่ */
-  private deny(what: keyof Can, e: unknown): void {
-    const first = !this.denied[what];
-    if (codeOf(e) === "scope_missing") this.denied[what] = true;
-    else this.denied = { move: true, create: true };
+  private deny(what: keyof Can | keyof Manage, e: unknown): void {
+    const card = what === "move" || what === "create";
+    const first = card ? !this.denied[what] : !this.shut[what];
+    if (codeOf(e) !== "scope_missing") {
+      this.denied = { move: true, create: true };
+      this.shut = { columns: true, dropColumn: true, rename: true, archive: true };
+    } else if (card) this.denied[what] = true;
+    else this.shut[what] = true;
     this.whenIdle(() => {
       const d = this.data;
-      if (d) this.put({ ...d, can: { move: d.can.move && !this.denied.move, create: d.can.create && !this.denied.create } });
+      if (d) this.put({ ...d, can: { move: d.can.move && !this.denied.move, create: d.can.create && !this.denied.create }, manage: this.manageOf(d.role) });
       if (first) this.deps.onNotice({ kind: "denied", what });
     });
   }
@@ -131,6 +172,7 @@ export class BoardStore {
   async load(quiet = false, attempt = 0): Promise<void> {
     const my = ++this.seq;
     const at = this.writes;
+    const taps = this.flags.watching.n;
     let b: BoardFetch;
     try {
       b = await this.deps.api.board();
@@ -160,8 +202,9 @@ export class BoardStore {
       const d = this.data;
       this.unsure = false;
       this.base = reuseCards(d?.columns ?? [], b.columns);
+      if (b.watching !== undefined && taps === this.flags.watching.n && this.flags.watching.want === null) this.flags.watching.base = b.watching;
       this.deps.onLoadError(null);
-      this.put({ name: b.name, role: b.role, can: this.canOf(b), columns: this.base, epoch: (d?.epoch ?? 0) + 1, now: this.deps.nowMs() });
+      this.put({ name: b.name, role: b.role, can: this.canOf(b), manage: this.manageOf(b.role), starred: this.seen("starred"), watching: this.seen("watching"), columns: this.base, epoch: (d?.epoch ?? 0) + 1, now: this.deps.nowMs() });
     });
     await again;
   }
@@ -180,13 +223,14 @@ export class BoardStore {
     const mine = ++this.lastMove;
     const gen = this.gen;
     const key = this.deps.newKey();
-    this.ops.push(full);
+    const play: Play = (cols) => replayMove(cols, full);
+    this.ops.push(play);
     this.put({ ...d, columns: res.cols, epoch: d.epoch + 1 });
     this.deps.onNotice(isUndo ? { kind: "undone" } : from.columnId === toColumnId ? { kind: "reordered", undo } : { kind: "moved", col, undo });
     this.begin();
     this.queue = this.queue.then(async () => {
       const drop = () => {
-        this.ops = this.ops.filter((x) => x !== full);
+        this.ops = this.ops.filter((x) => x !== play);
       };
       try {
         if (gen !== this.gen) throw new Dropped();
@@ -221,6 +265,7 @@ export class BoardStore {
   undo(u: Undo): void {
     if (this.usedUndo === u) return;
     this.usedUndo = u;
+    if ("column" in u) return this.columnBack(u);
     this.whenIdle(() => {
       const d = this.data;
       if (!d?.can.move) return;
@@ -250,5 +295,165 @@ export class BoardStore {
     } finally {
       this.end();
     }
+  }
+
+  // ───────── เมนูของบอร์ด (K5c) ─────────
+  /** คำสั่งคอลัมน์: ขึ้นจอทันที ส่งในคิวเดียวกับการย้ายการ์ด · ล้ม = เอาออก บอก แล้วโหลดของจริง */
+  private change(what: keyof Manage, play: Play, send: () => Promise<{ placedAt?: "between" | "end" } | void>): void {
+    const d = this.data;
+    if (!d) return;
+    const gen = this.gen;
+    this.ops.push(play);
+    this.put({ ...d, columns: play(d.columns), epoch: d.epoch + 1 });
+    this.begin();
+    this.queue = this.queue.then(async () => {
+      const drop = () => {
+        this.ops = this.ops.filter((x) => x !== play);
+      };
+      try {
+        if (gen !== this.gen) throw new Dropped();
+        const r = await send();
+        this.base = play(this.base);
+        drop();
+        if (r?.placedAt === "end") this.stale = true; // เพื่อนบ้านไม่อยู่แล้ว เซิร์ฟเวอร์วางไว้ท้ายบอร์ด
+        this.deps.onWritten?.();
+      } catch (e) {
+        drop();
+        this.stale = true;
+        if (statusOf(e) === 403) {
+          this.gen++;
+          this.deny(what, e);
+        } else if (!(e instanceof Dropped)) {
+          if (unanswered(e)) this.gen++;
+          this.whenIdle(() => this.deps.onNotice({ kind: "failed", error: e }));
+        }
+      } finally {
+        this.sync();
+        this.end();
+      }
+    });
+  }
+  /** op columns.move · dir -1 = ซ้าย, 1 = ขวา · คืนลำดับใหม่ (-1 = เลื่อนไม่ได้) */
+  moveColumn(columnId: string, dir: -1 | 1): number {
+    const api = this.deps.api.manage;
+    const cols = this.data?.columns ?? [];
+    const i = cols.findIndex((x) => x.id === columnId);
+    const next = cols[i + dir];
+    if (!api || i < 0 || !next || !this.data?.manage.columns) return -1;
+    const at: Beside = dir < 0 ? { beforeColumnId: next.id } : { afterColumnId: next.id };
+    const key = this.deps.newKey();
+    const col = cols[i]!;
+    // ถูกเก็บไปแล้วโดยคนอื่น = ห้ามเสกกลับมา
+    this.change("columns", (l) => (l.some((x) => x.id === columnId) ? placeColumn(l, col, at) : l), () => sendKeyed(() => api.moveColumn(columnId, at, key), this.deps.sleep));
+    return i + dir;
+  }
+  /** op columns.archive — เซิร์ฟเวอร์รับเฉพาะคอลัมน์ว่าง และไม่ใช่คอลัมน์สุดท้าย */
+  archiveColumn(columnId: string): void {
+    const api = this.deps.api.manage;
+    const cols = this.data?.columns ?? [];
+    const i = cols.findIndex((x) => x.id === columnId);
+    const col = cols[i];
+    if (!api || !col || col.cards.length || cols.length < 2 || !this.data?.manage.dropColumn) return;
+    const key = this.deps.newKey();
+    this.deps.onNotice({ kind: "columnGone", col: col.name, undo: { column: col, nextId: cols[i + 1]?.id ?? null, prevId: cols[i - 1]?.id ?? null } });
+    this.change("dropColumn", (l) => l.filter((x) => x.id !== columnId), async () => void (await sendKeyed(() => api.archiveColumn(columnId, key), this.deps.sleep)));
+  }
+  /** op columns.restore (กลับมาท้ายบอร์ด) + columns.move (กลับที่เดิม) */
+  private columnBack(u: { column: KbColumn; nextId: string | null; prevId: string | null }): void {
+    const api = this.deps.api.manage;
+    if (!api || !this.data?.manage.dropColumn) return;
+    const at: Beside = u.nextId ? { beforeColumnId: u.nextId } : u.prevId ? { afterColumnId: u.prevId } : {};
+    const [k1, k2] = [this.deps.newKey(), this.deps.newKey()];
+    this.deps.onNotice({ kind: "columnBack" });
+    this.change("dropColumn", (l) => (l.some((x) => x.id === u.column.id) ? l : placeColumn(l, u.column, at)), async () => {
+      await sendKeyed(() => api.restoreColumn(u.column.id, k1), this.deps.sleep);
+      return sendKeyed(() => api.moveColumn(u.column.id, at, k2), this.deps.sleep);
+    });
+  }
+
+  /** คำสั่งที่พิมพ์/ยืนยันในแผ่น: โยน error ให้แผ่นแสดง ข้อความที่พิมพ์ไม่หาย */
+  private async direct<T>(what: keyof Manage, run: (api: ManageApi) => Promise<T>, settle: (r: T) => void): Promise<T | null> {
+    const api = this.deps.api.manage;
+    if (!api || !this.data?.manage[what]) return null;
+    this.begin();
+    try {
+      const r = await run(api);
+      settle(r);
+      this.sync();
+      return r;
+    } catch (e) {
+      this.stale = true;
+      if (statusOf(e) === 403) this.deny(what, e);
+      throw e;
+    } finally {
+      this.end();
+    }
+  }
+  /** op boards.update (ชื่ออย่างเดียว) */
+  async rename(name: string, key: string): Promise<void> {
+    await this.direct("rename", (api) => api.rename(name, key), () => {
+      this.whenIdle(() => this.data && this.put({ ...this.data, name }));
+      this.deps.onNotice({ kind: "renamed" });
+      this.deps.onWritten?.();
+    });
+  }
+  /** op columns.update (ชื่ออย่างเดียว) */
+  async renameColumn(columnId: string, name: string, key: string): Promise<void> {
+    await this.direct("columns", (api) => api.renameColumn(columnId, name, key), () => {
+      this.base = this.base.map((x) => (x.id === columnId ? { ...x, name } : x));
+      this.deps.onNotice({ kind: "renamed" });
+      this.deps.onWritten?.();
+    });
+  }
+  /** op columns.create — ท้ายบอร์ด · คืนลำดับของคอลัมน์ใหม่ (-1 = ไม่ได้เพิ่ม) */
+  async addColumn(name: string, key: string): Promise<number> {
+    const made = await this.direct("columns", (api) => api.addColumn(name, key), (r) => {
+      if (!this.base.some((x) => x.id === r.id)) this.base = [...this.base, { id: r.id, name: r.name, isDoneColumn: false, cards: [] }];
+      this.deps.onNotice({ kind: "columnAdded", col: r.name });
+      this.deps.onWritten?.();
+    });
+    return made ? (this.data?.columns.findIndex((x) => x.id === made.id) ?? -1) : -1;
+  }
+  /** op boards.archive — true = เก็บแล้ว จอต้องออกจากบอร์ด */
+  async archive(key: string): Promise<boolean> {
+    return (await this.direct("archive", async (api) => (await api.archive(key), true), () => {})) === true;
+  }
+
+  /** ดาวอยู่ในคำตอบอื่น (boards.list) — อ่านคาบเกี่ยวกับการแตะ = ไม่ใช้ · อ่านไม่ได้ = ไม่แสดงแถว */
+  async learnStar(read: () => Promise<boolean | null>): Promise<void> {
+    const x = this.flags.starred;
+    const n = x.n;
+    const on = await read().catch(() => null);
+    if (on === null || n !== x.n || x.want !== null) return;
+    x.base = on;
+    this.showFlags();
+  }
+  private showFlags(): void {
+    this.whenIdle(() => {
+      const d = this.data;
+      const [starred, watching] = [this.seen("starred"), this.seen("watching")];
+      if (d && (d.starred !== starred || d.watching !== watching)) this.put({ ...d, starred, watching });
+    });
+  }
+  /** op boards.star · boards.watch / boards.unwatch — แตะรัว = ค่าสุดท้ายชนะ */
+  setFlag(f: Flag, on: boolean): void {
+    const api = this.deps.api.manage;
+    const x = this.flags[f];
+    if (!api || this.seen(f) === null || this.seen(f) === on) return;
+    const mine = ++x.n;
+    const key = this.deps.newKey();
+    x.want = on;
+    this.showFlags();
+    this.deps.onNotice({ kind: "flag", flag: f, on });
+    x.queue = x.queue.then(async () => {
+      try {
+        await sendKeyed(() => api.flag(f, on, key), this.deps.sleep);
+        x.base = on;
+      } catch (e) {
+        if (mine === x.n && this.alive) this.deps.onNotice({ kind: "failed", error: e });
+      }
+      if (mine === x.n) x.want = null;
+      this.showFlags();
+    });
   }
 }

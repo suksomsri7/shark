@@ -40,14 +40,9 @@ export function CardSheets({ ctl }: { ctl: CardCtl }) {
           close();
         }}
       />
-      <MenuSheet
-        open={sheet === "menu" && can.archive}
-        onClose={close}
-        onArchive={() => {
-          store?.archive();
-          close();
-        }}
-      />
+      <KbSheet visible={sheet === "menu" && can.menu} onClose={close} testID="kanban.menu.sheet">
+        <CardMenu ctl={ctl} data={data} onClose={close} />
+      </KbSheet>
       <KbSheet visible={sheet === "people" && can.people} onClose={close} testID="kanban.people.sheet">
         <PeoplePick ctl={ctl} data={data} onClose={close} />
       </KbSheet>
@@ -71,18 +66,39 @@ export function H2({ children }: { children: ReactNode }) {
   );
 }
 
-/** แบบ CardMenu.png — เฉพาะแถวที่มีจอแล้ว · TODO(K5c): แนบไฟล์ · ติดตาม · ทำสำเนา · วันเริ่ม/ทำซ้ำ/เชื่อมข้อมูล */
-function MenuSheet({ open, onArchive, onClose }: { open: boolean; onArchive: () => void; onClose: () => void }) {
+/** แบบ CardMenu.png — เฉพาะแถวที่ทำได้จริง · ยังไม่มีจอ: แนบไฟล์ · เพิ่มรายละเอียด (วันเริ่ม ทำซ้ำ เชื่อมข้อมูล) */
+function CardMenu({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
+  const { store } = ctl;
+  const { can, card } = data;
+  const rows: { id: string; label: string; go: () => void }[] = [
+    ...(can.move ? [{ id: "move", label: t("moveOther"), go: () => ctl.openSheet("move") }] : []), // แผ่นย้าย (op: cards.move)
+    ...(can.steps ? [{ id: "step", label: t("addStepFull"), go: ctl.askStep }] : []), // ช่องพิมพ์ขั้นตอนบนการ์ด (op: checklist-items.create)
+    ...(can.watch ? [{ id: "watch", label: t(card.watching ? "unwatchCard" : "watchCard"), go: () => store?.watch(!card.watching) }] : []), // op: cards.watch / cards.unwatch
+    ...(can.copy ? [{ id: "copy", label: t("duplicate"), go: () => store?.duplicate() }] : []), // op: cards.duplicate
+    ...(can.archive ? [{ id: "archive", label: t("archive"), go: () => store?.archive() }] : []), // op: cards.archive
+  ];
   return (
-    <KbSheet visible={open} onClose={onClose} testID="kanban.menu.sheet">
+    <>
       <H2>{t("cardMenuTitle")}</H2>
-      {/* op: cards.archive */}
-      <Pressable testID="kanban.menu.archive" onPress={onArchive} accessibilityRole="button" style={styles.opt}>
-        <Text style={[styles.optT, { color: c.text }]}>{t("archive")}</Text>
-      </Pressable>
-    </KbSheet>
+      <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+        {rows.map((x, i) => (
+          <Pressable
+            key={x.id}
+            testID={`kanban.menu.${x.id}`}
+            onPress={() => {
+              onClose();
+              x.go();
+            }}
+            accessibilityRole="button"
+            style={[styles.opt, i > 0 && { borderTopWidth: 1, borderTopColor: c.divider }]}
+          >
+            <Text style={[styles.optT, styles.optText, { color: c.text }]}>{x.label}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </>
   );
 }
 
@@ -112,7 +128,7 @@ export const ROLES: Record<string, KbKey> = { OWNER: "roleOWNER", MANAGER: "role
 
 type Load = "loading" | "ok" | { bad: string };
 /** โหลดของแผ่นตอนเปิด · ล้ม = ข้อความ + ลองใหม่ */
-function useSheetLoad(run: () => Promise<void>): { state: Load; again: () => void } {
+export function useSheetLoad(run: () => Promise<void>): { state: Load; again: () => void } {
   const [state, setState] = useState<Load>("loading");
   const again = () => {
     setState("loading");
@@ -126,7 +142,7 @@ function useSheetLoad(run: () => Promise<void>): { state: Load; again: () => voi
   return { state, again };
 }
 /** ยังไม่มีรายการ = ไม่มีอะไรให้เลือกและไม่มีปุ่ม "เสร็จ" */
-function SheetWait({ id, state, again }: { id: string; state: Load; again: () => void }) {
+export function SheetWait({ id, state, again }: { id: string; state: Load; again: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   if (typeof state === "string") return <Loading testID={`kanban.${id}.loading`} />;

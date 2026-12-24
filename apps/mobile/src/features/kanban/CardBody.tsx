@@ -243,7 +243,7 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
                 {col}
               </Text>
             )}
-            {can.archive ? <PlainIconBtn testID="kanban.card.menu" icon="more-horizontal" label={t("cardMenu")} onPress={() => openSheet("menu")} /> : null}
+            {can.menu ? <PlainIconBtn testID="kanban.card.menu" icon="more-horizontal" label={t("cardMenu")} onPress={() => openSheet("menu")} /> : null}
           </>
         }
       />
@@ -326,6 +326,13 @@ function Steps({ ctl, data }: { ctl: CardCtl; data: CardData }) {
   /** ชุดที่กำลังเพิ่มข้อ ("" = ยังไม่มีชุด) */
   const [adding, setAdding] = useState<string | null>(null);
   const { card, can } = data;
+  const asked = useRef(ctl.stepAsk);
+  const firstList = card.checklists[0]?.id ?? "";
+  useEffect(() => {
+    if (asked.current === ctl.stepAsk) return;
+    asked.current = ctl.stepAsk;
+    setAdding(firstList);
+  }, [ctl.stepAsk, firstList]);
   const unsent = data.unsent.steps;
   const lists: (Checklist | null)[] = card.checklists.length ? card.checklists : can.steps || unsent.length ? [null] : [];
   return (

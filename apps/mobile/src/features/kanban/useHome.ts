@@ -42,6 +42,7 @@ export function useHome({ tenantId, beside, counts }: { tenantId: string; beside
   const [bar, setBar] = useState<Bar<HomeUndo> | null>(null);
   const [place, setPlace] = useState<Place | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [noMake, setNoMake] = useState(false);
   const barId = useRef(0);
   const tRef = useRef(t);
   tRef.current = t;
@@ -143,6 +144,24 @@ export function useHome({ tenantId, beside, counts }: { tenantId: string; beside
     place,
     store,
     load,
+    /** สร้างบอร์ดได้ไหม — ยังไม่มีช่องสิทธิ์ให้ถาม (คำขอใน K5c-notes) · เจ้าของ/ผู้จัดการผ่านเสมอ (rbac evaluate) · พนักงาน = ไม่แสดงจนกว่าจะรู้ */
+    canMakeBoard: (role === "OWNER" || role === "MANAGER") && !!data.systems?.length && !noMake,
+    /** เจ้าของร้านเห็นทุกบอร์ด · คนอื่นเห็นบอร์ดเปล่าที่ตัวเองสร้างไม่ได้ (createBoard ไม่ใส่ผู้สร้างเป็นสมาชิก) */
+    canBlankBoard: role === "OWNER",
+    /** op boards.create */
+    makeBoard: async (b: { name: string; visibility: "PRIVATE" | "TENANT"; template?: string }, key: string): Promise<{ id: string; systemId: string }> => {
+      const systemId = data.systems?.[0]?.id ?? "";
+      try {
+        return { id: (await kanbanApi.makeBoard({ tenantId, systemId }, b, key)).id, systemId };
+      } catch (e) {
+        if (statusOf(e) === 403) {
+          setNoMake(true);
+          setBar({ text: tRef.current("cannotMakeBoard"), bad: true, id: ++barId.current });
+        }
+        throw e;
+      }
+    },
+    templates: () => kanbanApi.templates({ tenantId, systemId: data.systems?.[0]?.id ?? "" }),
     focus,
     closeBar,
     me: user ? { userId: user.id, name: user.name ?? user.email ?? "" } : null,

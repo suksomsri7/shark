@@ -2,7 +2,7 @@
 //   params: boardId · ?sys=<systemId> (ไม่มี = หาเอง) · ?col=<ลำดับคอลัมน์ที่เปิดก่อน เริ่ม 0>
 //   เฉพาะ __DEV__: ?demoDrag=1 [&demoOver=<ลำดับคอลัมน์>] = ยกการ์ดใบแรกค้างไว้ (ถ่ายภาพ)
 //   แตะการ์ด: โทรศัพท์ = จอการ์ดเต็มจอ (c/[cardId]) · แท็บเล็ต = แผงขวา บอร์ดหดเหลือคอลัมน์ละหน้าทางซ้าย (แบบ TabTasks.png · ใช้ ui/split ของกลาง)
-//   TODO(K5): ปุ่มค้นหา/กรองบนหัวจอ · TODO(K7): ปุ่ม ⋯ เมนูของบอร์ด — ซ่อนไว้จนกว่าจอปลายทางจะมี (ไม่โชว์ของที่กดไม่ได้)
+//   หัวจอ: ค้นหาและกรอง (search.tsx) · ⋯ เมนูของบอร์ด (boardSheets.tsx) · กดค้างที่ชื่อคอลัมน์ = เมนูของคอลัมน์
 import { useCallback, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -11,6 +11,7 @@ import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { SplitView } from "@/src/components/ui/split";
 import { Text } from "@/src/components/ui/text";
+import { BoardSheets, type BoardMenu } from "@/src/features/kanban/boardSheets";
 import { BoardCanvas } from "@/src/features/kanban/BoardCanvas";
 import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardSheets } from "@/src/features/kanban/cardSheets";
@@ -18,7 +19,7 @@ import { locate } from "@/src/features/kanban/model";
 import { AddCardSheet, MoveSheet, UndoBar } from "@/src/features/kanban/sheets";
 import { useKbT } from "@/src/features/kanban/strings";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
-import { CtaButton, KbLoadError, LIST_PAD, TOAST_BOTTOM } from "@/src/features/kanban/ui";
+import { CtaButton, KbLoadError, LIST_PAD, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/kanban/ui";
 import { useBoard } from "@/src/features/kanban/useBoard";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useLateFails } from "@/src/features/kanban/useLate";
@@ -57,6 +58,8 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
   const [moving, setMoving] = useState<string | null>(null); // การ์ดที่เปิดแผ่นย้ายอยู่
   const [addTo, setAddTo] = useState<string | null>(null); // คอลัมน์ที่กำลังเพิ่มการ์ด
   const [openId, setOpenId] = useState<string | null>(null); // การ์ดที่เปิดในแผงขวา (แท็บเล็ต)
+  const [menu, setMenu] = useState<BoardMenu | null>(null);
+  const [jump, setJump] = useState(0); // เปลี่ยน = กระดานเริ่มใหม่ที่หน้า `page` (คอลัมน์เพิ่งเลื่อน/เพิ่ม)
   const card = useCard({ cardId: openId, sys: b.systemId, tenantId });
   /** เห็นทุกคอลัมน์พร้อมกัน (แท็บเล็ตที่ไม่ได้เปิดแผงการ์ด) */
   const roomy = wide && !openId;
@@ -84,7 +87,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
   const columns = data?.columns ?? [];
   const movingAt = canMove && moving ? locate(columns, moving) : null;
   const addCol = !canCreate ? null : columns.find((x) => x.id === addTo) ?? null;
-  const sheetOpen = !!movingAt || !!addCol || !!card.sheet;
+  const sheetOpen = !!movingAt || !!addCol || !!card.sheet || !!menu;
   // โทรศัพท์ = คอลัมน์ที่เปิดอยู่ · แท็บเล็ต = คอลัมน์แรก แล้วเลือกเปลี่ยนในแผ่น
   const current = columns[roomy ? 0 : Math.min(page, columns.length - 1)];
   const bottomPad = canCreate ? LIST_PAD : 24;
@@ -98,9 +101,31 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
     setOpenId(id);
   };
   const back = () => (router.canGoBack() ? router.back() : router.replace("/kanban"));
+  const canColumns = !!data?.manage.columns;
+  const onColumn = useCallback((id: string) => setMenu({ step: "column", id, direct: true }), []);
+  /** ตามคอลัมน์ที่เพิ่งเลื่อน/เพิ่มไป (คอลัมน์ละหน้า) · เห็นทุกคอลัมน์อยู่แล้ว = ไม่ต้องขยับ */
+  const showColumn = (index: number) => {
+    setPage(index);
+    if (!roomy) setJump((x) => x + 1);
+  };
+  const right =
+    sameShop && data ? (
+      <>
+        <PlainIconBtn testID="kanban.board.search" icon={wide ? "search" : "filter-lines"} label={t("searchTitle")} onPress={() => router.push("/kanban/search")} />
+        <PlainIconBtn
+          testID="kanban.board.menu"
+          icon="more-horizontal"
+          label={t("menu")}
+          onPress={() => {
+            void b.askStar();
+            setMenu({ step: "menu" });
+          }}
+        />
+      </>
+    ) : null;
   const pane = (
     <>
-      <KbTopBar screen="board" title={sameShop ? (data?.name ?? "") : ""} wide={wide} onBack={back} />
+      <KbTopBar screen="board" title={sameShop ? (data?.name ?? "") : ""} wide={wide} onBack={back} right={right} />
       {!sameShop ? (
         <Loading testID="kanban.board.leaving" />
       ) : !data ? (
@@ -108,11 +133,16 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
       ) : columns.length === 0 ? (
         <View testID="kanban.board.empty" style={[styles.state, styles.empty]}>
           <Text style={[styles.emptyT, { color: c.text }]}>{t("noColumns")}</Text>
-          <Text style={[styles.emptyS, { color: c.textDim }]}>{t("noColumnsSub")}</Text>
+          {canColumns ? null : <Text style={[styles.emptyS, { color: c.textDim }]}>{t("noColumnsSub")}</Text>}
+          {canColumns ? (
+            <View style={styles.firstCol}>
+              <CtaButton flat testID="kanban.board.first-column" icon="plus" label={t("addColumn")} onPress={() => setMenu({ step: "add" })} />
+            </View>
+          ) : null}
         </View>
       ) : (
         <BoardCanvas
-          key={roomy ? "wide" : "phone"}
+          key={roomy ? "wide" : `phone${jump}`}
           data={data}
           wide={roomy}
           canMove={canMove}
@@ -129,6 +159,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
           onPick={setMoving}
           onDrop={move} // op: cards.move
           setBusy={b.setBusy}
+          onColumn={canColumns ? onColumn : undefined}
           demoOver={demoOver}
         />
       )}
@@ -143,7 +174,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
           <CtaButton testID="kanban.board.add" icon="plus" label={t("addCard")} onPress={() => setAddTo(current.id)} />
         </View>
       ) : null}
-      {dragging || !sameShop ? null : <UndoBar bar={b.bar} canUndo={canMove} onUndo={b.undo} onClose={b.closeBar} wide={roomy} bottom={canCreate && !roomy ? TOAST_BOTTOM : CTA_BOTTOM} />}
+      {dragging || !sameShop ? null : <UndoBar bar={b.bar} canUndo={b.bar?.undo && "column" in b.bar.undo ? !!data?.manage.dropColumn : canMove} onUndo={b.undo} onClose={b.closeBar} wide={roomy} bottom={canCreate && !roomy ? TOAST_BOTTOM : CTA_BOTTOM} />}
     </>
   );
   const cardPane = openId ? <CardBody key={openId} ctl={card} wide={wide} onClose={() => setOpenId(null)} /> : null;
@@ -177,6 +208,18 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
         onSubmit={b.addCard}
         onLateError={b.fail}
       />
+      {data && sameShop ? (
+        <BoardSheets
+          open={menu}
+          data={data}
+          store={b.store}
+          setOpen={setMenu}
+          onArchiveList={() => (b.systemId ? router.push({ pathname: "/kanban/archive/[boardId]", params: { boardId, sys: b.systemId } }) : undefined)}
+          onShow={showColumn}
+          onLeave={() => router.dismissTo({ pathname: "/kanban", params: { tab: "boards" } })}
+          onLate={b.fail}
+        />
+      ) : null}
       {openId && sameShop ? <CardSheets ctl={card} /> : null}
     </View>
   );
@@ -186,6 +229,7 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   state: { flex: 1, paddingHorizontal: 20 },
   empty: { alignItems: "center", justifyContent: "center", gap: 6, paddingBottom: 120 },
+  firstCol: { width: 240, marginTop: 10 },
   emptyT: { fontSize: 22, lineHeight: 30, fontWeight: "700", textAlign: "center" },
   emptyS: { fontSize: 16, lineHeight: 23, textAlign: "center" },
   // ห้ามล้าง left ด้วย undefined ทับ (react-native-web ไม่ล้างให้ ⇒ ปุ่มไปอยู่ซ้าย)

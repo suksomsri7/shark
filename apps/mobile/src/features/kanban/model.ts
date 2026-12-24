@@ -55,6 +55,17 @@ export function applyMove(cols: readonly KbColumn[], cardId: string, toColumnId:
   };
 }
 
+/** ข้างคอลัมน์ไหน · ไม่มี/หาไม่เจอ = ท้ายบอร์ด (กติกาเดียวกับ moveColumn ใน moves.ts) */
+export type Beside = { beforeColumnId?: string; afterColumnId?: string };
+/** วางคอลัมน์ `col` (มีอยู่แล้ว = ย้าย) */
+export function placeColumn(cols: readonly KbColumn[], col: KbColumn, at: Beside): KbColumn[] {
+  const mine = cols.find((x) => x.id === col.id) ?? col;
+  const rest = cols.filter((x) => x.id !== col.id);
+  const i = rest.findIndex((x) => x.id === (at.beforeColumnId ?? at.afterColumnId));
+  const to = i < 0 ? rest.length : at.beforeColumnId ? i : i + 1;
+  return [...rest.slice(0, to), mine, ...rest.slice(to)];
+}
+
 export type MoveOp = { cardId: string; toColumnId: string; anchors: Anchors; at: string };
 
 /** ทำคำสั่งย้ายซ้ำบนข้อมูลอีกชุด ด้วยกติกาเดียวกับเซิร์ฟเวอร์ (resolveNeighbors ใน moves.ts): อ้างเพื่อนบ้าน · หาไม่เจอ = ท้ายคอลัมน์ */
@@ -66,13 +77,13 @@ export function replayMove(cols: readonly KbColumn[], op: MoveOp): KbColumn[] {
   return applyMove(cols, op.cardId, op.toColumnId, at, op.at)?.cols ?? [...cols];
 }
 
-/** การ์ดชุดเดียวกัน ลำดับเดียวกัน สถานะเสร็จเดียวกัน — ไม่ต้องวาดใหม่ */
+/** การ์ดชุดเดียวกัน ลำดับเดียวกัน สถานะเสร็จเดียวกัน ชื่อคอลัมน์เดิม — ไม่ต้องวาดใหม่ */
 export function samePlaces(a: readonly KbColumn[], b: readonly KbColumn[]): boolean {
   return (
     a.length === b.length &&
     a.every((x, i) => {
       const y = b[i]!;
-      return x.id === y.id && x.cards.length === y.cards.length && x.cards.every((k, j) => k.id === y.cards[j]!.id && k.completedAt === y.cards[j]!.completedAt);
+      return x.id === y.id && x.name === y.name && x.cards.length === y.cards.length && x.cards.every((k, j) => k.id === y.cards[j]!.id && k.completedAt === y.cards[j]!.completedAt);
     })
   );
 }

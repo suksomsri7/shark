@@ -21,7 +21,7 @@ import { CtaButton, KbSheet, PlainIconBtn, useSheetPad } from "./ui";
 import type { HomeCtl } from "./useHome";
 
 /** หัวของขั้นย่อย: ปุ่มถอย + ชื่อ */
-function SubHead({ title, onBack }: { title: string; onBack: () => void }) {
+export function SubHead({ title, onBack }: { title: string; onBack: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   return (
@@ -33,7 +33,7 @@ function SubHead({ title, onBack }: { title: string; onBack: () => void }) {
     </View>
   );
 }
-function Opt({ testID, first, title, sub, go = false, onPress }: { testID: string; first: boolean; title: string; sub?: string; go?: boolean; onPress: () => void }) {
+export function Opt({ testID, first, title, sub, go = false, right, onPress }: { right?: ReactNode; testID: string; first: boolean; title: string; sub?: string; go?: boolean; onPress: () => void }) {
   const { c } = useTheme();
   return (
     <Pressable testID={testID} onPress={onPress} accessibilityRole="button" style={[styles.opt, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
@@ -43,6 +43,7 @@ function Opt({ testID, first, title, sub, go = false, onPress }: { testID: strin
         </Text>
         {sub ? <Text style={[styles.s, { color: c.textDim }]}>{sub}</Text> : null}
       </View>
+      {right}
       {go ? <Icon name="chevron-right" size={18} color={c.textDim} /> : null}
     </Pressable>
   );
@@ -160,10 +161,10 @@ function InboxSteps({ ctl, item, direct, canPlace, onClose }: { ctl: HomeCtl; it
 }
 
 /** แถวตัวเลือก (.opt .lbl .mid) */
-function Field({ testID, label, value, onPress }: { testID: string; label: string; value: string; onPress: () => void }) {
+export function Field({ testID, label, value, first = true, onPress }: { first?: boolean; testID: string; label: string; value: string; onPress: () => void }) {
   const { c } = useTheme();
   return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label} ${value}`} style={styles.opt}>
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label} ${value}`} style={[styles.opt, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
       <Text style={[styles.lbl, { color: c.textDim }]}>{label}</Text>
       <Text style={[styles.val, { color: c.text }]} numberOfLines={1}>
         {value}

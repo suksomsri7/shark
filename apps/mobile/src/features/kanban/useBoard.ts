@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emitChanged, onChanged } from "./bus";
 import { ApiError } from "@/src/api/client";
-import { kanbanApi, kanbanSystems, kbErrorText, kbLoadFail, newKey, type KbLoadFail, type Scope } from "./api";
+import { kanbanApi, kanbanSystems, manageApi, kbErrorText, kbLoadFail, newKey, type KbLoadFail, type Scope } from "./api";
 import { BoardStore, type BoardData, type BoardFetch, type Notice, type Undo } from "./boardStore";
 import { statusOf } from "./net";
-import { useKbT, type KbT } from "./strings";
+import { useKbT, type KbKey, type KbT } from "./strings";
 
 export type { BoardData } from "./boardStore";
 export type Bar<U = Undo> = { id: number; text: string; bad?: boolean; undo?: U };
@@ -27,6 +27,7 @@ export function useBarTimer(bar: { id: number } | null, close: (id: number) => v
 const nameCache = new Map<string, string>();
 const sameMap = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => a[k] === b[k]);
 
+const DENIED: Record<Extract<Notice, { kind: "denied" }>["what"], KbKey> = { move: "cannotMove", create: "cannotCreate", columns: "cannotColumns", dropColumn: "cannotColumns", rename: "cannotRenameBoard", archive: "cannotArchiveBoard" };
 function barOf(n: Notice, t: KbT): Omit<Bar, "id"> {
   switch (n.kind) {
     case "moved":
@@ -41,8 +42,17 @@ function barOf(n: Notice, t: KbT): Omit<Bar, "id"> {
       return { text: t("undone") };
     case "undoGone":
       return { text: t("undoGone"), bad: true };
+    case "columnGone":
+      return { text: t("columnGone", { col: n.col }), undo: n.undo };
+    case "columnAdded":
+      return { text: t("columnAdded", { col: n.col }) };
+    case "columnBack":
+    case "renamed":
+      return { text: t(n.kind) };
+    case "flag":
+      return { text: t(n.flag === "starred" ? (n.on ? "starredNow" : "unstarred") : n.on ? "watchedBoard" : "unwatchedBoard") };
     case "denied":
-      return { text: t(n.what === "move" ? "cannotMove" : "cannotCreate"), bad: true };
+      return { text: t(DENIED[n.what]), bad: true };
     case "failed":
       return { text: kbErrorText(n.error), bad: true };
   }
@@ -122,6 +132,7 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
         },
         move: (cardId, to, anchors, key) => kanbanApi.move(scope(), cardId, to, anchors, key),
         create: (columnId, title, key) => kanbanApi.create(scope(), boardId, columnId, title, key),
+        manage: manageApi(scope, boardId),
       },
       newKey,
       nowMs: () => Date.now(),
@@ -173,6 +184,9 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
     setBusy: useCallback((on: boolean) => store.setBusy(on), [store]),
     move: useCallback((cardId: string, columnId: string, index: number) => store.move(cardId, columnId, index), [store]),
     undo,
+    store,
+    /** เปิดเมนู ⋯: ถามดาวจากรายการบอร์ด */
+    askStar: useCallback(() => (systemId ? void store.learnStar(() => kanbanApi.starred({ tenantId, systemId }, boardId)) : undefined), [store, systemId, tenantId, boardId]),
     addCard: useCallback((columnId: string, title: string, key: string) => store.addCard(columnId, title, key), [store]),
   };
 }

@@ -15,6 +15,7 @@ import { BoardColumn } from "./BoardColumn";
 import { CardView } from "./CardView";
 import { armEdges, cardX, COL_PAD, COL_STRIDE, COL_W, CARD_GAP, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, EDGE_X, EDGE_Y, HOLD_MS, hitCard, listH, listTop, MOVE_MS, PAGE_PAD, slotAt, TAB_HIT, TAP_SLOP, useDragUi, type DragUi } from "./drag";
 import type { KbCard } from "./model";
+import { useKbT } from "./strings";
 import type { BoardData } from "./useBoard";
 
 /** ค้างชิดขอบนานเท่านี้ก่อนเปลี่ยนหน้า · เปลี่ยนแล้วพักก่อนเปลี่ยนต่อ */
@@ -50,6 +51,8 @@ export type CanvasProps = {
   /** วางแล้ว: คอลัมน์ปลายทาง + ลำดับ (นับหลังเอาการ์ดออก) */
   onDrop: (cardId: string, columnId: string, index: number) => void;
   setBusy: (on: boolean) => void;
+  /** กดค้างที่ชื่อคอลัมน์ = เมนูของคอลัมน์ · ไม่ส่ง = ไม่มีสิทธิ์ */
+  onColumn?: (columnId: string) => void;
   /** เฉพาะ __DEV__: ยกการ์ดใบแรกค้างไว้เหนือคอลัมน์นี้ (ถ่ายภาพ) */
   demoOver: number | null;
 };
@@ -428,7 +431,7 @@ export function BoardCanvas(p: CanvasProps) {
 
   return (
     <View style={styles.fill}>
-      {wide ? null : <ColumnTabs names={columns.map((x, i) => `${x.name} ${countOf(i)}`)} ids={columns.map((x) => x.id)} page={page} onPick={(i) => (drag ? undefined : goTo(i))} />}
+      {wide ? null : <ColumnTabs names={columns.map((x, i) => `${x.name} ${countOf(i)}`)} ids={columns.map((x) => x.id)} page={page} onPick={(i) => (drag ? undefined : goTo(i))} onColumn={p.onColumn} />}
       <GestureDetector gesture={pan} touchAction="auto">
         <View
           testID="kanban.board.canvas"
@@ -478,6 +481,7 @@ export function BoardCanvas(p: CanvasProps) {
                   openId={p.openId}
                   onTap={onTap}
                   onMovePick={onMovePick}
+                  onColumn={p.onColumn}
                 />
               ))}
             </Animated.ScrollView>
@@ -529,8 +533,9 @@ function LiftedCard({ ui, card, w, h, wide, now, labelColors, person }: { ui: Dr
 }
 
 /** แถบชื่อคอลัมน์พร้อมจำนวน (.cols) — แตะเพื่อข้ามไปคอลัมน์นั้น · เลื่อนเฉพาะเมื่อชิปที่เปิดอยู่ยังเห็นไม่เต็ม */
-function ColumnTabs({ names, ids, page, onPick }: { names: string[]; ids: string[]; page: number; onPick: (i: number) => void }) {
+function ColumnTabs({ names, ids, page, onPick, onColumn }: { names: string[]; ids: string[]; page: number; onPick: (i: number) => void; onColumn?: (columnId: string) => void }) {
   const { c } = useTheme();
+  const t = useKbT();
   const ref = useRef<ScrollView>(null);
   const at = useRef<Record<number, { x: number; w: number }>>({});
   const view = useRef({ x: 0, w: 0 });
@@ -564,6 +569,9 @@ function ColumnTabs({ names, ids, page, onPick }: { names: string[]; ids: string
             key={ids[i]}
             testID={`kanban.board.tab.${i}`}
             onPress={() => onPick(i)}
+            onLongPress={onColumn ? () => onColumn(ids[i]!) : undefined}
+            accessibilityActions={onColumn ? [{ name: "longpress", label: t("columnMenu") }] : undefined}
+            onAccessibilityAction={onColumn ? () => onColumn(ids[i]!) : undefined}
             accessibilityRole="button"
             accessibilityState={{ selected: i === page }}
             style={styles.tabHit}

@@ -1,7 +1,7 @@
 // หน้าแรกของบอร์ดงาน (K5b · แบบ Main.png · Inbox.png · Boards.png · Empty.png · TabTasks.png)
 //   แท็บบน: งานของฉัน (ค่าเริ่ม) · งานเข้า N · บอร์ด — ?tab=inbox|boards เปิดแท็บนั้นเลย
 //   แตะงาน: โทรศัพท์ = จอการ์ด (c/[cardId]) · แท็บเล็ต = แผงขวา (ui/split ของกลาง)
-//   TODO(K5c): ปุ่มค้นหา (Search.png) · TODO(K7): เมนู ⋯ ของระบบ (SysMenu.png) · ปุ่มสร้างบอร์ด (NewBoard.png) — ซ่อนไว้จนกว่าจอปลายทางจะมี
+//   TODO(K7): เมนู ⋯ ของระบบ (SysMenu.png) — ซ่อนไว้จนกว่าจอปลายทางจะมี
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -17,10 +17,11 @@ import { CardSheets } from "@/src/features/kanban/cardSheets";
 import { BoardList, Empty, InboxList, TaskList } from "@/src/features/kanban/HomeBody";
 import type { InboxItem } from "@/src/features/kanban/home";
 import { InboxSheet, QuickAddSheet } from "@/src/features/kanban/homeSheets";
+import { NewBoardSheet } from "@/src/features/kanban/newBoard";
 import { UndoBar } from "@/src/features/kanban/sheets";
 import { useKbT } from "@/src/features/kanban/strings";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
-import { CtaButton, KbLoadError, KbTabs, LIST_PAD, TOAST_BOTTOM } from "@/src/features/kanban/ui";
+import { CtaButton, KbLoadError, KbTabs, LIST_PAD, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/kanban/ui";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useHome } from "@/src/features/kanban/useHome";
 import { useLateFails } from "@/src/features/kanban/useLate";
@@ -48,6 +49,7 @@ function Home({ tenantId, first }: { tenantId: string; first: Tab }) {
   const [tab, setTab] = useState<Tab>(first);
   const [refreshing, setRefreshing] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [making, setMaking] = useState(false); // แผ่นสร้างบอร์ด
   const [item, setItem] = useState<{ item: InboxItem; place: boolean } | null>(null);
   const [open, setOpen] = useState<{ id: string; sys: string } | null>(null); // การ์ดในแผงขวา (แท็บเล็ต)
   const ctl = useHome({ tenantId, beside: wide && !!open, counts: tab === "boards" });
@@ -89,13 +91,13 @@ function Home({ tenantId, first }: { tenantId: string; first: Tab }) {
   const noSystem = data.systems?.length === 0;
   const rows = data[tab];
   const failed = data.errors[tab];
-  const cta = tab !== "boards" && data.canAdd && !(failed && !rows); // เปิดไม่สำเร็จ = เหลือปุ่ม "ลองใหม่" ปุ่มเดียว
-  const sheetOpen = adding || !!item || !!card.sheet;
+  const cta = (tab === "boards" ? ctl.canMakeBoard : data.canAdd) && !(failed && !rows); // เปิดไม่สำเร็จ = เหลือปุ่ม "ลองใหม่" ปุ่มเดียว
+  const sheetOpen = adding || making || !!item || !!card.sheet;
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
   const pane = (
     <>
-      <KbTopBar screen="home" title={t("title")} wide={wide} onBack={wide ? undefined : back} />
+      <KbTopBar screen="home" title={t("title")} wide={wide} onBack={wide ? undefined : back} right={noSystem ? null : <PlainIconBtn testID="kanban.home.search" icon="search" label={t("searchTitle")} onPress={() => router.push("/kanban/search")} />} />
       {noSystem ? null : (
         <View style={wide && styles.tabsWide}>
           <KbTabs
@@ -127,7 +129,7 @@ function Home({ tenantId, first }: { tenantId: string; first: Tab }) {
           ) : tab === "inbox" ? (
             <Empty testID="kanban.home.empty" title={t("noInbox")} sub={cta ? t("noInboxSub") : undefined} />
           ) : (
-            <Empty testID="kanban.boards.empty" icon="grid" title={t("noBoards")} sub={t("noBoardsSub")} />
+            <Empty testID="kanban.boards.empty" icon="grid" title={t("noBoards")} sub={t(ctl.canMakeBoard ? "noBoardsMine" : "noBoardsSub")} />
           )
         ) : tab === "tasks" ? (
           <TaskList tasks={data.tasks!} now={ctl.now} openId={wide ? (open?.id ?? null) : null} onOpen={onOpen} onDone={onDone} />
@@ -140,7 +142,7 @@ function Home({ tenantId, first }: { tenantId: string; first: Tab }) {
       {cta && !(wide && sheetOpen) ? (
         // แท็บเล็ต: แผ่นไม่เต็มจอ ปุ่มจะโผล่ข้าง ๆ ใต้ม่าน ⇒ ซ่อนระหว่างแผ่นเปิด
         <View style={styles.cta}>
-          <CtaButton testID="kanban.home.add" icon="plus" label={t("quickAdd")} onPress={openAdd} />
+          {tab === "boards" ? <CtaButton testID="kanban.boards.create" icon="plus" label={t("newBoard")} onPress={() => setMaking(true)} /> : <CtaButton testID="kanban.home.add" icon="plus" label={t("quickAdd")} onPress={openAdd} />}
         </View>
       ) : null}
       <UndoBar screen="home" bar={ctl.bar} canUndo onUndo={ctl.undo} onClose={() => ctl.closeBar()} wide={false} bottom={cta ? TOAST_BOTTOM : CTA_BOTTOM} />
@@ -162,6 +164,7 @@ function Home({ tenantId, first }: { tenantId: string; first: Tab }) {
       </AiryScreen>
       {/* แผ่นอยู่นอก AiryScreen: ม่านคลุมเต็มจอรวมแถบบนสุดและรางซ้าย */}
       <QuickAddSheet ctl={ctl} open={adding && data.canAdd} start={tab === "inbox" ? null : ctl.place} onClose={() => setAdding(false)} />
+      <NewBoardSheet ctl={ctl} open={making && ctl.canMakeBoard} onClose={() => setMaking(false)} onMade={(b) => router.push({ pathname: "/kanban/b/[boardId]", params: { boardId: b.id, sys: b.systemId } })} />
       <InboxSheet ctl={ctl} open={item} canPlace={!!item && canPlace(item.item)} onClose={() => setItem(null)} />
       {wide && open ? <CardSheets ctl={card} /> : null}
     </View>

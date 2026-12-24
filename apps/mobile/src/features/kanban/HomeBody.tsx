@@ -14,7 +14,7 @@ import { useKbT, type KbKey } from "./strings";
 
 const GROUP: Record<GroupKey, KbKey> = { overdue: "overdue", today: "today", week: "thisWeek", later: "later", none: "noDate" };
 
-function Sec({ title, n, late = false }: { title: string; n?: number; late?: boolean }) {
+export function Sec({ title, n, late = false }: { title: string; n?: number; late?: boolean }) {
   const { c } = useTheme();
   const color = late ? lateColors(c).fg : c.textDim;
   return (
@@ -24,16 +24,16 @@ function Sec({ title, n, late = false }: { title: string; n?: number; late?: boo
     </View>
   );
 }
-function List({ children }: { children: ReactNode }) {
+export function List({ children }: { children: ReactNode }) {
   const { c } = useTheme();
   return <View style={[styles.list, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>{children}</View>;
 }
-function Chip({ text, late = false, on = false }: { text: string; late?: boolean; /** อยู่บนแถวที่เลือก (พื้นเทา) */ on?: boolean }) {
+export function Chip({ text, late = false, line = false, on = false }: { text: string; late?: boolean; /** กรอบบาง ไม่มีพื้น (.chip.line) */ line?: boolean; /** อยู่บนแถวที่เลือก (พื้นเทา) */ on?: boolean }) {
   const { c } = useTheme();
   const red = lateColors(c);
   return (
-    <View style={[styles.chip, { backgroundColor: late ? red.bg : on ? c.surface : c.chip.bg }]}>
-      <Text style={[styles.chipT, { color: late ? red.fg : c.text }]}>{text}</Text>
+    <View style={[styles.chip, line ? { borderWidth: 1, borderColor: c.divider } : { backgroundColor: late ? red.bg : on ? c.surface : c.chip.bg }]}>
+      <Text style={[styles.chipT, { color: late ? red.fg : line ? c.textDim : c.text }]}>{text}</Text>
     </View>
   );
 }
