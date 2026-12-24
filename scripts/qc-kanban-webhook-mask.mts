@@ -23,7 +23,7 @@ const chk = (id: string, n: string, ok: unknown, act: unknown = "", s: Sev = "CR
 const rand = randomBytes(4).toString("hex");
 const TAG = `qc-whmask-${rand}`;
 const S = (k: string) => `zz${k}${rand}`; // ชิ้นส่วนลับ 1 ชิ้น
-const SECRETS = ["path", "query", "user", "pass", "frag", "idn", "up", "port", "sp"].map(S);
+const SECRETS = ["path", "query", "user", "pass", "frag", "idn", "up", "port", "sp", "free", "wss"].map(S);
 const leaksIn = (t: string) => SECRETS.filter((s) => t.toLowerCase().includes(s) || t.toLowerCase().includes(encodeURIComponent(s)));
 const TENANTS: string[] = [], USERS: string[] = [], KEY_IDS: string[] = [];
 
@@ -68,19 +68,21 @@ try {
   };
   await mkPerson("owner", "OWNER", {});
   await mkPerson("adm", "STAFF", ALL);
+  await mkPerson("admR", "STAFF", { "kanban.board.read": true }); // ผู้ดูแลบอร์ดที่ไม่ได้รับสิทธิ์ตั้งกฎ
   await mkPerson("ed", "STAFF", ALL);
   await mkPerson("vw", "STAFF", ALL); // ผู้ดูโดยปริยาย (บอร์ดทั้งร้าน)
   await mkPerson("read", "STAFF", { "kanban.board.read": true, "ai.chat.send": true });
   const base = { tenantId: T, systemId: SYS };
   const B = (await P.kanbanBoard.create({ data: { ...base, name: `บอร์ด ${rand}`, visibility: "TENANT" } })).id as string;
   const COL = (await P.kanbanColumn.create({ data: { ...base, boardId: B, name: "รอทำ", position: "a0" } })).id as string;
-  await P.kanbanBoardMember.createMany({ data: [["adm", "ADMIN"], ["ed", "EDITOR"]].map(([n, role]) => ({ tenantId: T, boardId: B, userId: who[n!]!.id, role })) });
+  await P.kanbanBoardMember.createMany({ data: [["adm", "ADMIN"], ["admR", "ADMIN"], ["ed", "EDITOR"]].map(([n, role]) => ({ tenantId: T, boardId: B, userId: who[n!]!.id, role })) });
   const hook = (url: string) => ({ type: "webhook", params: { url } });
   const mkRule = (name: string, actions: Any[], x: Any = {}) => P.automationRule.create({ data: { ...base, boardId: B, name, kind: "RULE", event: "kanban.card.created", conditions: [{ field: "column", op: "is", value: COL }], actions, actionType: "NOTIFY", actionConfig: {}, enabled: false, ...x } });
   const multi = await mkRule("หลายการกระทำ", [{ type: "move_column", params: { columnId: COL } }, hook(U.plain[0]), { type: "notify", params: { to: "admins", message: `ส่งเข้า ${U.user[0]} แล้ว` } }, hook(U.user[0])]);
   await mkRule(`ยิงไป ${U.plain[0]}`, [hook(U.idn[0]), hook(U.bare[0])]); // ชื่อกฎมี URL ของกฎอีกใบ
   await mkRule("ปุ่ม", [hook(U.upper[0]), hook(U.space[0])], { kind: "CARD_BUTTON", event: "" });
-  await mkRule("ไม่มีเว็บฮุค", [{ type: "comment", params: { text: "ดู https://example.com/a?b=c" } }]);
+  const free = [`https://docs.example.com/a/${S("free")}?b=c`, "https://docs.example.com/…"], wss = [`wss://u:${S("wss")}@live.example.com/x`, "wss://live.example.com/…"]; // URL ที่ไม่ใช่เว็บฮุคของกฎไหน
+  await mkRule(`ไม่มีเว็บฮุค ${wss[0]}`, [{ type: "comment", params: { text: `ดู ${free[0]} แล้วทำต่อ` } }]);
 
   // ═══ ผู้เรียก ═══
   let seq = 0;
@@ -113,14 +115,14 @@ try {
   const dto = (r: Any, sentence: string, actions: Any) => ({ id: r.id, name: r.name, kind: r.kind, event: r.event || null, enabled: r.enabled, runsThisMonth: 0, sentence, conditions: au.readConditions(r.conditions), actions, scheduleCron: null, dueOffsetDays: null });
   const names = { columns: { [COL]: "รอทำ" } };
   const FULL = rows.map((r) => dto(r, au.describeRule(r, names), au.readActions(r.actions)));
-  const swap = (s: string) => Object.values(U).filter((u) => u !== U.bare).reduce((t, [raw, m]) => t.split(raw).join(m).split(raw.trim()).join(m), s).replace(/https:\/\/hooks\.example\.com(?!\/)/g, U.bare[1]);
+  const swap = (s: string) => [...Object.values(U).filter((u) => u !== U.bare), free, wss].reduce((t, [raw, m]: Any) => t.split(raw).join(m).split(raw.trim()).join(m), s).replace(/https:\/\/hooks\.example\.com(?!\/)/g, U.bare[1]);
   const MASKED = JSON.parse(JSON.stringify(FULL), (_k, v) => (typeof v === "string" ? swap(v) : v)) as Any[];
   chk("WM-0.1", "ข้อสอบพิสูจน์ได้: แถวดิบมีชิ้นส่วนลับครบ · ฉบับปิดบังที่คาดไม่มีเลย", leaksIn(JSON.stringify(FULL)).length === SECRETS.length && leaksIn(JSON.stringify(MASKED)).length === 0, { full: leaksIn(JSON.stringify(FULL)), masked: leaksIn(JSON.stringify(MASKED)) });
   const list = (r: Out) => (Array.isArray(r.data) ? r.data : (r.data?.data ?? r.data?.ผล ?? r.data));
   const isFull = (r: Out) => r.status === 200 && JSON.stringify(r.data) === JSON.stringify(FULL);
   const isMasked = (r: Out) => r.status === 200 && leaksIn(r.text).length === 0 && JSON.stringify(r.data) === JSON.stringify(MASKED);
-  // ทางผู้ช่วยตัดช่องที่เป็น null ออกและอาจปิดเลขยาวใน id (ของเดิม) ⇒ เทียบทุกช่องที่เหลือ
-  const slim = (d: Any) => (Array.isArray(d) ? d.map((x: Any) => Object.fromEntries(Object.entries(x).filter(([k, v]) => k !== "id" && v !== null))) : d);
+  // ทางผู้ช่วยตัดช่องที่เป็น null ออก (ของเดิม) ⇒ เทียบทุกช่องที่เหลือ รวม id
+  const slim = (d: Any) => (Array.isArray(d) ? d.map((x: Any) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null))) : d);
   const isMaskedAi = (r: Out) => r.status === 200 && leaksIn(r.text).length === 0 && JSON.stringify(slim(list(r))) === JSON.stringify(slim(MASKED));
   const show = (r: Out) => ({ s: r.status, leaks: leaksIn(r.text), t: cut(r.text, 500) });
   const PATH = `/boards/${B}/automation/rules`;
@@ -136,11 +138,12 @@ try {
   // ═══ 2 REST คีย์ — บทบาทตาม D18 ═══
   for (const b of ["kanban-read", "kanban-edit"]) { const r = await rest(await mkKey(expandBundles([b])), "GET", PATH); chk(`WM-2.${b}`, `REST คีย์ ${b} (ไม่ใช่ ADMIN) = ปิดบัง`, isMasked(r), show(r)); }
   { const r = await rest(await mkKey(["kanban.board.read", "kanban.automation.manage"]), "GET", PATH); chk("WM-2.manage", "REST คีย์ที่มี automation.manage แต่ไม่ใช่ ADMIN ของบอร์ด (EDITOR) = ปิดบัง (เท่าบันทึกการทำงานที่คีย์นี้อ่านไม่ได้)", isMasked(r), show(r)); }
+  { const r = await rest(await mkKey(["kanban.board.read", "kanban.board.member.manage"]), "GET", PATH); chk("WM-2.noManage", "REST คีย์ ADMIN ของบอร์ดที่ไม่มี automation.manage = ปิดบัง (เท่าบันทึกการทำงาน)", isMasked(r), show(r)); }
   const kAdm = await mkKey(expandBundles(["kanban-admin"]));
   { const r = await rest(kAdm, "GET", PATH); chk("WM-2.kanban-admin", "REST คีย์ผู้ดูแล = เหมือนเดิมทุกไบต์", isFull(r), show(r)); }
 
   // ═══ 3 คน — ทางแอป + บริการที่หน้าจอเรียก ═══
-  for (const p of ["ed", "vw", "read"]) {
+  for (const p of ["ed", "vw", "read", "admR"]) {
     const g = await app(p, "GET", PATH); chk(`WM-3.gate.${p}`, `ทางเข้าแอป (${p}) = 403 (ด่านหน้าเดิม) ไม่มีรหัสลับ`, g.status === 403 && leaksIn(g.text).length === 0, show(g));
     const o = await runOp(p, "app", "automation.rules.list", { id: B }); chk(`WM-3.op.${p}`, `ตัวคำสั่งเอง (${p}) = ปิดบัง ไม่พึ่งด่านหน้า`, isMasked(o), show(o));
     const s = await au.listRules({ ...base, actorUserId: who[p]!.id }, toActor(who[p]!.id, { role: who[p]!.role, unitAccess: [], permissions: who[p]!.permissions }), B); chk(`WM-3.svc.${p}`, `บริการ listRules (${p}) = ปิดบัง`, JSON.stringify(s) === JSON.stringify(MASKED), cut(s));
@@ -163,11 +166,63 @@ try {
     const [r, p] = [await rest(kAdm, "POST", `${PATH}/dry-run`, body), await runOp("owner", undefined, "automation.rules.dryRun", { id: B }, body)];
     chk("WM-4.4", "ทดลองกฎ: คีย์ผู้ดูแล = URL เต็มเหมือนเดิม · ผู้ช่วย = ปิดบัง", r.data?.matched?.[0]?.actions?.[0] === `ยิงเว็บฮุคไป ${U.plain[0]}` && p.data?.matched?.[0]?.actions?.[0] === `ยิงเว็บฮุคไป ${U.plain[1]}`, [show(r), show(p)]); }
 
+  await cool();
+  // วงจรผู้ดูแล: อ่าน → ส่ง actions กลับ → ฐานเท่าเดิม
+  for (const [door, get, patch] of [
+    ["คีย์", () => rest(kAdm, "GET", PATH), (id: string, b: Any) => rest(kAdm, "PATCH", `/automation/rules/${id}`, b)],
+    ["แอป", () => app("adm", "GET", PATH), (id: string, b: Any) => app("adm", "PATCH", `/automation/rules/${id}`, b)],
+  ] as const) {
+    const raws = async () => JSON.stringify(((await P.automationRule.findMany({ where: { id: { in: rows.map((x) => x.id) } }, orderBy: { createdAt: "asc" } })) as Any[]).map((x) => x.actions));
+    const [b0, l] = [await raws(), await get()]; const st: number[] = [];
+    for (const x of (l.data as Any[]).filter((y) => rows.some((z) => z.id === y.id))) st.push((await patch(x.id, { actions: x.actions })).status);
+    const b1 = await raws();
+    chk(`WM-4.5.${door}`, `วงจรผู้ดูแล (${door}): อ่าน → PATCH actions ที่ได้ → ค่าในฐานเท่าเดิมทุกกฎ`, st.length === rows.length && st.every((x) => x === 200) && b0 === b1, { st, same: b0 === b1 });
+  }
+  { const k = await mkKey(expandBundles(["kanban-edit"])); const r = await rest(k, "PATCH", `/automation/rules/${multi.id}`, { name: "แฮก" }); const row = await P.automationRule.findUnique({ where: { id: multi.id } });
+    chk("WM-4.6", "คีย์ kanban-edit แก้กฎ = 403 · กฎไม่เปลี่ยน", r.status === 403 && row.name === multi.name && JSON.stringify(row.actions) === raw && leaksIn(r.text).length === 0, show(r)); }
+
+  await cool();
+  // ค่าปิดบังห้ามถูกบันทึกทับของจริง
+  { const MSG = "ที่อยู่เว็บฮุคนี้เป็นฉบับปิดบัง ใส่ที่อยู่เต็ม หรือไม่ต้องส่งช่องการกระทำ"; const bad: Any[] = []; const n0 = await P.automationRule.count({ where: { tenantId: T } });
+    const seen = (await rest(await mkKey(expandBundles(["kanban-read"])), "GET", PATH)).data as Any[];
+    const tries = [["จากรายการที่ปิดบัง", seen.find((x) => x.id === multi.id).actions], ...["https://hooks.example.com/…", " HTTPS://Hooks.Example.com/%E2%80%A6 ", "https://hooks.example.com:8443/%e2%80%a6?x=1", U.idn[1], "https://…"].map((u) => [u, [hook(u)]])] as [string, Any][];
+    for (const [why, actions] of tries) for (const [door, r] of [["PATCH", await rest(kAdm, "PATCH", `/automation/rules/${multi.id}`, { actions })], ["แอป", await app("adm", "PATCH", `/automation/rules/${multi.id}`, { actions })], ["POST", await rest(kAdm, "POST", PATH, { name: "x", kind: "CARD_BUTTON", actions })]] as const) if (r.status < 400 || r.status >= 500 || !r.text.includes(MSG)) bad.push([why, door, r.status, cut(r.text, 160)]);
+    const row = await P.automationRule.findUnique({ where: { id: multi.id } });
+    chk("WM-6.1", "ส่ง URL ฉบับปิดบังกลับ (แก้ · สร้าง · คีย์ · แอป) = ปฏิเสธพร้อมข้อความ · ฐานไม่เปลี่ยน", bad.length === 0 && JSON.stringify(row.actions) === raw && (await P.automationRule.count({ where: { tenantId: T } })) === n0, bad);
+    const ok = await rest(kAdm, "POST", PATH, { name: "มีจุดไข่ปลากลาง path", kind: "CARD_BUTTON", actions: [hook("https://hooks.example.com/a…b")] });
+    chk("WM-6.2", "URL จริงที่มี … อยู่กลาง path ยังบันทึกได้", ok.status === 200, show(ok)); }
+
+  // ═══ 7 ตัวรันจริงยังยิง URL เต็ม (ตัวส่งปลอม — ไม่ออกเครือข่าย) ═══
+  { const B2 = (await P.kanbanBoard.create({ data: { ...base, name: `บอร์ดยิง ${rand}`, visibility: "TENANT" } })).id as string;
+    const col2 = (await P.kanbanColumn.create({ data: { ...base, boardId: B2, name: "รอ", position: "a0" } })).id as string;
+    const c2 = (await P.kanbanCard.create({ data: { ...base, boardId: B2, columnId: col2, title: "การ์ดยิง", position: "a0V", cardNo: 1 } })).id as string;
+    const urls = [U.plain[0], U.user[0], U.idn[0], U.upper[0]]; const mk = (kind: string) => P.automationRule.create({ data: { ...base, boardId: B2, name: kind, kind, event: kind === "RULE" ? "kanban.card.created" : "", conditions: [], actions: urls.map(hook), actionType: "NOTIFY", actionConfig: {}, enabled: true } });
+    await mk("RULE"); const btn = await mk("CARD_BUTTON"); const sent: string[] = [];
+    const fired = await au.runForKanbanEvent({ tenantId: T, type: "kanban.card.created", payload: { boardId: B2, cardId: c2 } }, { post: async (u: string) => { sent.push(u); } });
+    const fails = async () => ((await P.automationRun.findMany({ where: { tenantId: T, boardId: B2, status: "FAILED" } })) as Any[]).map((x) => x.detail);
+    chk("WM-7.1", "กฎจากเหตุการณ์: ตัวส่งได้ URL เต็มเท่าที่บันทึกทุกไบต์ ครบทุกการกระทำ", fired === 1 && JSON.stringify(sent) === JSON.stringify(urls), { fired, sent, f: await fails() });
+    const hit: string[] = []; const real = globalThis.fetch;
+    globalThis.fetch = (async (u: Any, i: Any) => { const x = String(u?.url ?? u); if (!x.toLowerCase().includes("example")) return real(u, i); hit.push(x); return new Response("ok"); }) as Any;
+    let err = ""; try { await au.runButton({ ...base, actorUserId: who.ed!.id }, toActor(who.ed!.id, { role: "STAFF", unitAccess: [], permissions: ALL }), btn.id, { cardId: c2 }); } catch (e) { err = String(e); } finally { globalThis.fetch = real; }
+    chk("WM-7.2", "ปุ่มบนการ์ด: ตัวส่งได้ URL เต็มเท่าที่บันทึกทุกไบต์", err === "" && JSON.stringify(hit) === JSON.stringify(urls), { err, hit });
+  }
+
   // ═══ 5 แถวที่เกิดระหว่างทาง ═══
+  { // แชทจริงด้วยโมเดลจำลองที่อ่านรายการกฎแล้วทวนผลเครื่องมือทั้งก้อนลงคำตอบ
+    const { sendMessage } = (await import("@/lib/ai/service" as string)) as Any; let step = 0;
+    const provider = { chat: async (ms: Any[]) => { const last = ms[ms.length - 1]; const meta = { tokensIn: 1, tokensOut: 1, model: "qc" }; step++;
+      if (step === 1) return { text: "", toolCalls: [{ id: "a", name: "load_skill", args: { skills: ["tasks"] } }], ...meta };
+      if (step === 2) return { text: "", toolCalls: [{ id: "b", name: "kanban_list_rules", args: { boardId: B } }], ...meta };
+      return { text: `ผล: ${last.content}`, ...meta }; } };
+    const m = await sendMessage({ tenantId: T, actor: aiMemberActor(T, who.owner!.id, who.owner!) }, { text: "มีกฎอะไรบ้าง" }, { provider });
+    const ms = (await P.aiMessage.findMany({ where: { tenantId: T, role: "ASSISTANT" } })) as Any[];
+    chk("WM-5.0", "แชทในแอป (เจ้าของร้าน): คำตอบที่บันทึกใน AiMessage มีกฎจริงแต่ URL ปิดบัง", ms.some((x) => x.content.includes(U.user[1])) && leaksIn(JSON.stringify(ms)).length === 0, { m: cut(m, 300), ms: cut(ms, 300) }); }
   const pr = await mcp(await oauth("owner"), "kanban_create_card", { boardId: B, columnId: COL, title: "งานจากผู้ช่วย" });
   const props = (await P.aiProposal.findMany({ where: { tenantId: T } })) as Any[];
-  const trail = JSON.stringify([props, await P.aiMessage.findMany({ where: { tenantId: T } }), await P.mcpCallLog.findMany({ where: { tenantId: T } }), await P.auditLog.findMany({ where: { tenantId: T } })]);
-  chk("WM-5.1", "ข้อเสนอเกิดจริงอย่างน้อย 1 แถว · AiProposal/AiMessage/บันทึก MCP/บันทึกตรวจสอบ ไม่มีรหัสลับ", props.length >= 1 && leaksIn(trail).length === 0, { props: props.length, leaks: leaksIn(trail), pr: cut(pr.text, 300) });
+  const [msgs, logs, audits] = [await P.aiMessage.findMany({ where: { tenantId: T } }), await P.mcpCallLog.findMany({ where: { tenantId: T } }), await P.auditLog.findMany({ where: { tenantId: T } })] as Any[][];
+  const has = { props: props.length, msgs: msgs.length, logs: logs.filter((l) => l.tool === "kanban_list_rules" && l.ok).length, audits: audits.length };
+  const trail = JSON.stringify([props, msgs, logs, audits]);
+  chk("WM-5.1", "มีแถวจริงทั้ง 4 ตาราง (บันทึก MCP ของการอ่านกฎครบ 6 ครั้ง) · AiProposal/AiMessage/บันทึก MCP/บันทึกตรวจสอบ ไม่มีรหัสลับ", has.props >= 1 && has.msgs >= 2 && has.logs === 6 && has.audits >= 1 && leaksIn(trail).length === 0, { ...has, leaks: leaksIn(trail), pr: cut(pr.text, 300) });
   const tools = KANBAN_OPS.filter((o) => o.id.startsWith("automation.") && o.tool).map((o) => o.id);
   chk("WM-5.2", "คำสั่งกฎที่เปิดเป็นเครื่องมือ AI มีตัวเดียว (อ่านรายการ) — เพิ่มเมื่อไรต้องมาเพิ่มข้อสอบปิดบังที่นี่", tools.join() === "automation.rules.list", tools, "MAJOR");
   await cool();
