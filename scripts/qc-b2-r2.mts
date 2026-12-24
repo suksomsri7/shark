@@ -309,7 +309,8 @@ try {
       delete KANBAN_RISK.rows["cards.create"].immediate;
       KANBAN_RISK.immediateReady = ready;
     }
-    const t = (id: string, input: Any) => tierOf(kop(id), { input });
+    const plain = new Set(["linkedCard", "dormRepairCard"]); // F6 (B2d): การ์ดธรรมดา ไม่ผูกระบบอื่น ไม่แจ้งซ่อม
+    const t = (id: string, input: Any) => tierOf(kop(id), { input, cleared: plain });
     const text: [string, Any][] = [["boards.update", { name: "x" }], ["boards.update", { description: "x" }], ["columns.update", { name: "x" }], ["labels.update", { name: "x" }], ["checklists.update", { title: "x" }], ["checklist-items.update", { text: "x" }], ["fields.update", { name: "x" }], ["templates.cards.update", { description: "x" }], ["templates.cards.update", { title: "x" }], ["templates.cards.update", { name: "x" }], ["views.update", { name: "x" }]];
     const low = text.filter(([id, input]) => t(id, input) !== 3).map(([id, i]) => `${id} ${Object.keys(i)[0]}=${t(id, i)}`);
     chk("F8.2", `แก้ชื่อหรือข้อความที่ทีมเขียน (${text.length} แบบ) = ชั้น 3 เท่ากันหมด`, low.length === 0, low);
