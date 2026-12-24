@@ -5,7 +5,7 @@
 //   HIDEWEB-4  ต้นทาง (static): จุดซ่อนทุกจุดอ่านสวิตช์ · ไม่มีการอ่าน env ฝั่งไคลเอนต์ · ไม่มีคำต้องห้ามในหน้าใหม่ · ภาพ/DOM จริงอยู่ที่ visual-hide-own-ai.mts
 //   (รอบแก้ H2-R1 · เขียนก่อนตัวแก้) HIDEWEB-5 แผนหลายขั้น · -6 ยอด/ค่าบนการ์ดบัญชีและบิลขาย · -7 action ที่ซ่อนถูกยิงตรง + การ์ดวงเงิน ·
 //   (รอบแก้ H2-R2) HIDEWEB-12 สกุลต่างประเทศ · -13 ยอดของทุกงานลงเงิน · -14 ชื่อสิ่งที่อ้างถึง · -15 แก้ก่อนอนุมัติ · -16 ปลอมบรรทัด/ชื่อสมุด · -17 CRM/สมาชิก/opId/แผนของแอป · -18 กดพร้อมกัน · -19 ข้อความ
-//   (รอบแก้ H2-R3) HIDEWEB-20 ทุกงานเขียนของบัญชีถูกจัดประเภท + ยอดของงานที่เพิ่ม · -21 ค่าธรรมเนียม · -22 ชื่อ/ไม่พบ/อ่านไม่ได้ ของสมาชิก-CRM · -23 ข้อความยาว/อักขระขึ้นบรรทัด · -24 แก้ใบที่ไม่ใช่บัญชี · -25 ข้ามสมุด · -26 MCP รายการ · -27 VAT บนการ์ด
+//   (รอบแก้ H2-R3) HIDEWEB-20 ทุกงานเขียนของบัญชีถูกจัดประเภท + ยอดของงานที่เพิ่ม · -21 ค่าธรรมเนียม · -22 ชื่อ/ไม่พบ/อ่านไม่ได้ ของสมาชิก-CRM · -23 ข้อความยาว/อักขระขึ้นบรรทัด · -24 แก้ใบที่ไม่ใช่บัญชี · -25 ข้ามสมุด · -26 MCP รายการ · -27 VAT บนการ์ด · -28 (H2-R3b) หัวภายใน/ภายนอก
 //   HIDEWEB-8 ใบท่วม 201 ใบ · -9 ชุด/สลับร้าน/ใบจบแล้ว/คนถูกถอด/การเชื่อมถูกตัด/หมดอายุ · -10 ข้อความตามสวิตช์ · -11 ตัวเลขเมนู
 // ทุกข้อรันทั้งสวิตช์ปิด (ค่าเริ่มต้น) และเปิดเมื่อเกี่ยวข้อง · สร้างร้านของตัวเอง ลบเมื่อจบ · fetch ออกนอกถูกกั้น
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-hide-own-ai-web.mts
@@ -1181,8 +1181,9 @@ try {
     const priv = await MS("segment_update", { segmentId: w.segP, name: "x" });
     const unitStaff = await w.mt.runMemberTool({ tenantId: w.t, systemId: w.ms, userId: w.s1, role: "STAFF", unitAccess: ["unit-of-nobody"], permissions: { "member.customer.read": true, "member.customer.update": true } }, "member_set_status", { customerId: w.cust, status: "SUSPENDED", reason: "ทดสอบ" });
     chk("HIDEWEB-22.4", "สมาชิก: กลุ่มส่วนตัวของคนอื่น · สมาชิกนอกสาขาของคนถาม = ไม่บอกชื่อ (ทั้งการ์ดและหัวที่คืน AI)", priv.mode === "propose" && !/กลุ่มส่วนตัว/.test(priv.summary) && unitStaff.mode === "propose" && !/สมาชิกตัวจริง/.test(unitStaff.summary), [priv, unitStaff]);
+    // ORACLE-EDIT (H2-R3b · มติเจ้าของ: เปิดสวิตช์ = เหมือนเดิม): หัวที่เก็บไว้ (การ์ด/บันทึกภายใน) มีชื่อเหมือนเดิม — ตัดเฉพาะหัวที่คืน AI ภายนอก (publicHead)
     const heads = [await M("member_set_status", { customerId: w.cust, status: "SUSPENDED", reason: "ทดสอบ" }), cards[0]![1], cards[8]![1]];
-    chk("HIDEWEB-22.5", "ชื่อแถว/ยอดที่มาจากการค้นรหัสไม่อยู่ในบรรทัดหัว (ที่คืน AI ภายนอก) แต่อยู่บนการ์ด", heads.every((r) => r.mode === "propose") && !/สมาชิกตัวจริง/.test(headOf(heads[0].summary)) && /สมาชิกตัวจริง/.test(heads[0].summary) && !/กลุ่มลูกค้าประจำ/.test(headOf(heads[1].summary)) && !/987/.test(headOf(heads[2].summary)), heads.map((r) => r.summary));
+    chk("HIDEWEB-22.5", "หัวที่คืน AI ภายนอกไม่มีชื่อแถว/ยอดที่มาจากการค้นรหัส · การ์ดมี", heads.every((r) => r.mode === "propose" && typeof r.publicHead === "string" && r.publicHead.length > 5) && !/สมาชิกตัวจริง/.test(heads[0].publicHead) && /สมาชิกตัวจริง/.test(headOf(heads[0].summary)) && !/กลุ่มลูกค้าประจำ/.test(heads[1].publicHead) && !/987/.test(heads[2].publicHead) && /987/.test(headOf(heads[2].summary)), heads.map((r) => [r.publicHead, r.summary]));
     // บัญชี: ช่องที่ path คำแรกค้นได้ แต่ {id} เป็นตารางอื่น
     const x = await acct();
     const al = await P.accountBankContactAlias.create({ data: { ...x.ctx, contactId: x.shop.cust.id, alias: "นายโอนเก่ง" } });
@@ -1195,10 +1196,15 @@ try {
   await group("HIDEWEB-23", "ก2 + ต1 + ต2 ข้อความยาว · ตัวขึ้นบรรทัดทุกชนิด · อักขระล่องหน", async () => {
     const ct: Any = await imp("@/lib/core/card-text");
     const ms = (f: () => unknown) => { const t0 = performance.now(); f(); return performance.now() - t0; };
+    // ORACLE-EDIT (H2-R3b): เทียบอัตราส่วน 200,000 ต่อ 20,000 ตัว (เชิงเส้น ≈ 10 เท่า · กำลังสอง ≈ 100 เท่า) — เกณฑ์มิลลิวินาทีคงที่แดงเองเมื่อเครื่องหนัก
     const slow: Any[] = [];
-    const big: [string, string][] = [["ช่องว่าง", " ".repeat(200_000)], ["ก+ช่องว่าง+ข", `ก${" ".repeat(200_000)}ข`], ["แท็บ", "\t".repeat(200_000)], ["ขึ้นบรรทัด+ช่องว่าง", `ก\n${" ".repeat(199_990)}ข`], ["ขึ้นบรรทัดสลับช่องว่าง", "\n ".repeat(100_000)], ["ก ข ค สลับบรรทัด", "กขค \u2028".repeat(40_000)]];
-    for (const [n, v] of big) { const a = ms(() => ct.cardText(v)), b = ms(() => ct.safeCardSummary(`หัว ${v}`, { v })), c = ms(() => ct.card`x ${v}`); if (Math.max(a, b, c) >= 200) slow.push([n, Math.round(a), Math.round(b), Math.round(c)]); }
-    chk("HIDEWEB-23.1", "ข้อความ 200,000 ตัว 6 แบบ × 3 ฟังก์ชัน: ไม่มีครั้งใดเกิน 200 มิลลิวินาที", slow.length === 0, slow);
+    const make: [string, (n: number) => string][] = [["ช่องว่าง", (n) => " ".repeat(n)], ["ก+ช่องว่าง+ข", (n) => `ก${" ".repeat(n)}ข`], ["แท็บ", (n) => "\t".repeat(n)], ["ขึ้นบรรทัด+ช่องว่าง", (n) => `ก\n${" ".repeat(n)}ข`], ["ขึ้นบรรทัดสลับช่องว่าง", (n) => "\n ".repeat(n / 2)], ["ก ข ค สลับบรรทัด", (n) => "กขค \u2028".repeat(n / 5)], ["บรรทัดไม่ซ้ำ", (n) => Array.from({ length: n / 10 }, (_, i) => `บรรทัด ${i}`).join("\n")]];
+    for (const [n, f] of make) for (const [fn, run] of [["cardText", (v: string) => ct.cardText(v)], ["cardBody", (v: string) => ct.cardBody(v)], ["ตาข่าย", (v: string) => ct.safeCardSummary(`หัว ${v}`, { v })]] as const) {
+      const best = (len: number) => Math.min(...[0, 1, 2].map(() => ms(() => run(f(len)))));
+      const [small, big] = [Math.max(best(20_000), 2), best(200_000)];
+      if (big / small > 40) slow.push([n, fn, small, big]);
+    }
+    chk("HIDEWEB-23.1", `ข้อความ 7 แบบ × 3 ฟังก์ชัน: ยาวขึ้น 10 เท่า เวลาโตไม่เกิน 40 เท่า (ไม่ใช่กำลังสอง)`, slow.length === 0, slow);
     const NL = ["\n", "\r", "\r\n", "\u2028", "\u2029", "\u0085", "\u000b", "\u000c"], HID = ["\u3164", "\u00ad", "\u180e", "\u2800", "\ufe0f", "\u200b", "\u202e", "\u2066", "\u0007", "\ufeff"];
     const badC = [...NL.filter((n) => ct.cardText(`กาแฟ  ${n} \t สาขา: ปลอม`) !== "กาแฟ ⏎ สาขา: ปลอม"), ...HID.filter((h) => ct.cardText(`ก${h}ข`) !== "กข")].map((s) => s.codePointAt(0)!.toString(16));
     chk("HIDEWEB-23.2", "ตัวขึ้นบรรทัด 8 แบบ = ' ⏎ ' · อักขระล่องหน 10 ตัวถูกตัด · ช่องว่าง/แท็บ/ช่องว่างกว้างต่อเนื่องเหลือช่องเดียว", badC.length === 0 && ct.cardText("ก  \t\u3000\u2003\u00a0 ข") === "ก ข", { badC, w: ct.cardText("ก  \t\u3000\u2003\u00a0 ข") });
@@ -1278,11 +1284,11 @@ try {
         outs.push([n, JSON.stringify(j).slice(0, 600), pid ? (await P.aiProposal.findUnique({ where: { id: pid } })).summary : ""]);
       }
       chk("HIDEWEB-25.1", "คีย์ที่ผูกสมุด ก. ส่งรหัสของสมุด ข. 4 งาน: คำตอบและการ์ดไม่มีเลขเอกสาร ผู้ติดต่อ ธนาคาร หรือยอดของสมุด ข.", outs.length === 4 && outs.every(([, j, s]) => !SECRET.test(j) && !SECRET.test(s)), outs);
-      const c = await x.card("account_update_contact", { contactId: x.shop.cust.id, phone: "0800000001" });
+      // ORACLE-EDIT (H2-R3b): หัวของการ์ดกลับมามีเลขเอกสาร/ชื่อ (บันทึกภายในอ่านจากหัวนี้) — ข้อความที่คืน AI ภายนอกตรวจในข้อ 28
       const bill = await x.bill(123_400);
       const v = await x.card("account_void_document", { documentId: bill, reason: "ออกผิดใบ" });
       const no = (await P.accountDocument.findUnique({ where: { id: bill } })).docNo;
-      chk("HIDEWEB-25.2", "ของสมุดตัวเอง: ชื่อผู้ติดต่อ/เลขเอกสารอยู่บนการ์ด แต่ไม่อยู่ในบรรทัดหัวที่คืน AI ภายนอก", /ลูกค้าหักเรา/.test(c.db.summary) && !/ลูกค้าหักเรา/.test(headOf(c.db.summary)) && v.db.summary.includes(no) && !headOf(v.db.summary).includes(no) && headOf(v.db.summary).includes(baht2(123_400)), [c.db.summary, v.db.summary]);
+      chk("HIDEWEB-25.2", "ของสมุดตัวเอง: หัวการ์ดบอกเลขเอกสาร ผู้ติดต่อ และยอด", [no, "รับเหมา", baht2(123_400)].every((q) => headOf(v.db.summary).includes(q)), v.db.summary);
     } finally {
       await P.appSystem.update({ where: { id: b2 }, data: { active: false } }).catch(() => null);
     }
@@ -1321,6 +1327,65 @@ try {
     } finally {
       await P.accountSettings.updateMany({ where: { ...x.ctx }, data: { vatRegistered: true } });
     }
+  });
+  await group("HIDEWEB-28", "H2-R3b: บันทึกภายในแยกใบออก · AI ภายนอกไม่ได้ชื่อจากการค้นรหัส · ยอดของการรับข้อเสนอ statement · VAT เอกสารประจำ", async () => {
+    const x = await acct();
+    const { T, SYS, ctx, today, bank } = x;
+    const mcpText = async (bearer: string, name: string, a: Any): Promise<{ id: string; head: string; raw: string }> => { rl.resetRateLimit(`apiv1:${x.k.id}`); const r: Response = await mcpRoute.POST(new Request("http://qc.invalid/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++rid, method: "tools/call", params: { name, arguments: a } }) })); const j: Any = await r.json(); const sc = j?.result?.structuredContent ?? {}; return { id: sc.proposalId, head: String(sc.summary ?? ""), raw: JSON.stringify(j) }; };
+    const toolsMod: Any = await imp("@/lib/ai/tools");
+    const oc = await P.aiConversation.create({ data: { id: `u~${x.shop.owner.id}~${TAG}r28`, tenantId: T, title: "x" } });
+    const inApp = async (name: string, a: Any) => JSON.parse(await toolsMod.runTool({ tenantId: T, actor: { kind: "member", tenantId: T, userId: x.shop.owner.id, membership: { role: "OWNER", unitAccess: ["*"], permissions: {} } }, conversationId: oc.id }, name, a));
+    const got: Any[] = [];
+    for (const [sw, set] of [["ปิด", OFF], ["เปิด", ON]] as const) {
+      set();
+      const bill = await x.bill(222_200);
+      const no = (await P.accountDocument.findUnique({ where: { id: bill } })).docNo as string;
+      const m = await mcpText(x.k.rawKey, "account_void_document", { documentId: bill, reason: "ออกผิดใบ" });
+      const ok = await x.confirm(m.id);
+      const logRow = await P.aiActionLog.findFirst({ where: { tenantId: T, proposalId: m.id } });
+      const bill2 = await x.bill(222_300);
+      const no2 = (await P.accountDocument.findUnique({ where: { id: bill2 } })).docNo as string;
+      const mine = await inApp("account_void_document", { documentId: bill2, reason: "ออกผิดใบ" });
+      got.push({ sw, no, ok: ok.ok, log: logRow?.summary ?? null, head: m.head, raw: m.raw.includes(no) || /รับเหมา/.test(m.raw), mine: mine.summary, no2 });
+    }
+    OFF();
+    chk("HIDEWEB-28.1", "ยกเลิกเอกสารผ่าน AI ภายนอก (สวิตช์ปิด/เปิด): บันทึกการกระทำมีเลขเอกสาร", got.every((g) => g.ok && String(g.log).includes(g.no)), got);
+    chk("HIDEWEB-28.2", "ข้อความที่คืน AI ภายนอกไม่มีเลขเอกสาร/ผู้ติดต่อ แต่ยังบอกชื่องานและยอด", got.every((g) => !g.raw && /ยกเลิกเอกสาร/.test(g.head) && g.head.includes(baht2(222_200))), got);
+    chk("HIDEWEB-28.3", "ผู้ช่วยในแชทของเรา: หัวที่คืนโมเดลมีเลขเอกสารและผู้ติดต่อเหมือนเดิม", got.every((g) => String(g.mine).includes(g.no2) && /รับเหมา/.test(g.mine)), got.map((g) => g.mine));
+    const w = await cms();
+    const kM = await mkKey2("คีย์สมาชิก 28", { scopes: [...(await imp("@/lib/api-keys/scopes")).MEMBER_SCOPE_KEYS], systemId: w.ms }, w.t);
+    rl.resetRateLimit(`apiv1:${kM.id}`);
+    const mm = await mcpText(kM.rawKey, "member_set_status", { customerId: w.cust, status: "SUSPENDED", reason: "ทดสอบ" });
+    const mRow = await P.aiProposal.findUnique({ where: { id: mm.id ?? "-" } });
+    as(w.ow, w.t);
+    const mOk = await act.confirmProposalAction(mm.id, { confirm2x: true });
+    const mLog = await P.aiActionLog.findFirst({ where: { tenantId: w.t, proposalId: mm.id } });
+    chk("HIDEWEB-28.4", "สมาชิก: AI ภายนอกไม่ได้ชื่อ · การ์ดและบันทึกการกระทำมีชื่อ", !!mRow && !/สมาชิกตัวจริง/.test(mm.raw) && /สมาชิกตัวจริง/.test(mRow.summary) && mOk.ok && /สมาชิกตัวจริง/.test(mLog?.summary ?? ""), { mm, mOk, log: mLog?.summary });
+    // ก-1 รับข้อเสนอของแถว statement แล้วตัวจับคู่ลงเงินแถวอื่นต่อ
+    const inv = async (satang: number) => { const d = await x.acc.createDocument({ ...ctx, docType: "INVOICE", contactId: x.shop.cust.id, vatMode: "NONE", lines: [{ description: "ทริป", qty: 1, unitPrice: satang, vatRateBp: 0 }] }); const i = await x.acc.issueDocument(T, SYS, d.id); if (!i.ok) throw new Error(i.reason); return { id: d.id as string, no: (await P.accountDocument.findUnique({ where: { id: d.id } })).docNo as string }; };
+    const [d1, d2] = [await inv(111_100), await inv(9_999_900)];
+    const fin2 = (await x.fin.createFinanceAccount({ ...ctx, type: "BANK", name: "ออมทรัพย์ 28", bankName: "ไทยพาณิชย์" })).id as string;
+    await P.accountPaymentRequest.create({ data: { ...ctx, documentId: d2.id, financeId: fin2, token: `${TAG}-r28req`, amountSatang: 9_999_900, method: "PROMPTPAY_STATIC", expiresAt: new Date(Date.now() + 86400_000) } });
+    const st = await P.accountBankStatement.create({ data: { ...ctx, financeId: fin2, periodKey: today.slice(0, 7), source: "GENERIC", fileName: "r28.csv", closingBalanceSatang: 0 } });
+    const ln = (seq: number, description: string, amountSatang: number, extra: Any = {}) => P.accountBankStatementLine.create({ data: { ...ctx, statementId: st.id, financeId: fin2, seq, txDate: new Date(), description, amountSatang, fingerprint: `${TAG}-r28-${seq}`, ...extra } });
+    const l1 = await ln(1, "โอนเข้า", 111_100, { suggestedKind: "DOCUMENT", suggestedDocumentId: d1.id, suggestedConfidence: 90 });
+    await ln(2, `โอนค่า ${d2.no}`, 9_999_900);
+    const fee = await ln(3, "ค่าธรรมเนียม", -2_000, { suggestedKind: "FEE", suggestedConfidence: 80 });
+    const amt = (id: string) => x.fence.postingAmountOf("reconcile.accept-proposal", {}, { id }, T, SYS);
+    const [a1, aFee] = [await amt(l1.id), await amt(fee.id)];
+    await x.limits({ MANAGER: 1_000_000 });
+    const tn = (x.ops.accountToolInfos() as Any[]).find((i) => i.opId === "reconcile.accept-proposal");
+    const lineArg = tn.parameters.required[0] as string;
+    const asked = await x.asPerson(tn.name, { [lineArg]: l1.id });
+    await x.limits({});
+    const c = await x.card(tn.name, { [lineArg]: l1.id });
+    const done = await x.confirm(c.id);
+    const paid = (await P.accountDocumentPayment.aggregate({ where: { documentId: { in: [d1.id, d2.id] }, voidedAt: null }, _sum: { amount: true } }))._sum.amount;
+    chk("HIDEWEB-28.5", "รับข้อเสนอแถว 1,111 ที่ทำให้ระบบลงรับ 99,999 ของแถวอื่นต่อ: ยอด = ผลรวม = เงินที่ลงจริง · วงเงิน 10,000 เสนอไม่ได้ · แถวค่าธรรมเนียมนับแค่ตัวเอง", a1?.satang === 10_111_000 && aFee?.satang === 2_000 && asked.mode === "error" && /เกินวงเงิน/.test(asked.error) && c.fence?.amountSatang === 10_111_000 && done.ok === true && paid === 10_111_000, { a1, aFee, asked, c: c.summary, done, paid });
+    // ต-3 เอกสารประจำ
+    const tpl = (priceMode: string) => ({ name: "ค่าเช่า", docType: "INVOICE", contactId: x.shop.cust.id, frequency: "MONTHLY", dayOfMonth: 1, startDate: today, leadDays: 0, active: true, autoApprove: true, template: { priceMode, lines: [{ name: "ค่าเช่าเรือ", qty: 1, unitPriceSatang: 1_000_000, vatRateBp: 700 }] } });
+    const [n1, n2] = [await x.card("account_create_recurring", tpl("NO_VAT")), await x.card("account_create_recurring", tpl("EXCL_VAT"))];
+    chk("HIDEWEB-28.6", "เอกสารประจำแบบไม่มี VAT: การ์ดไม่แสดงอัตรา 7% และยอดไม่รวม VAT · แบบก่อน VAT ยังแสดง", /ไม่มี VAT/.test(n1.summary) && !/7%/.test(n1.summary) && n1.fence?.amountSatang === 1_000_000 && /7%/.test(n2.summary) && n2.fence?.amountSatang === 1_070_000, [n1.summary, n2.summary]);
   });
 } finally {
   OFF();
