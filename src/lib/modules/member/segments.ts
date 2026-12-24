@@ -24,7 +24,6 @@ import { writeAudit } from "@/lib/core/audit";
 import { consentChannels, getChannel } from "@/lib/core/channels";
 import { systemForUnit, unitsForSystem } from "@/lib/modules/system";
 import { canReadMember, hasMemberPerm, isUnitScoped, type MemberActor } from "./access";
-import { seesAllBranches } from "./visibility";
 import { prisma } from "./db";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import { MEMBER_LIMITS, memberLimitError } from "./limits";
@@ -798,7 +797,7 @@ function requireManage(actor: MemberActor): void {
   }
 }
 
-/** ขอบเขตสาขาของผู้ใช้ (§6.1) — ผสมกับเงื่อนไขของกลุ่มด้วย AND เสมอ */
+/** ขอบเขตสาขาของผู้ใช้ (§6.1) — ผสมกับเงื่อนไขของกลุ่มด้วย AND เสมอ (สวิตช์ "เห็นทุกสาขา" ไม่ขยายกลุ่มลูกค้า) */
 function scopeWhere(actor: MemberActor): Prisma.CustomerWhereInput | null {
   if (!isUnitScoped(actor)) return null;
   return { homeUnitId: { in: actor.unitAccess } };
@@ -807,7 +806,7 @@ function scopeWhere(actor: MemberActor): Prisma.CustomerWhereInput | null {
 async function whereForActor(ctx: MemberCtx, actor: MemberActor, definition: unknown): Promise<Prisma.CustomerWhereInput> {
   const where = await evaluateSegment(ctx, definition);
   const scope = scopeWhere(actor);
-  return scope && !(await seesAllBranches(ctx)) ? { AND: [where, scope] } : where;
+  return scope ? { AND: [where, scope] } : where;
 }
 
 const SAMPLE_ORDER: Prisma.CustomerOrderByWithRelationInput[] = [{ lastActivityAt: { sort: "desc", nulls: "last" } }, { id: "asc" }];

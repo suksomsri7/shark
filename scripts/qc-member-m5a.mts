@@ -844,8 +844,7 @@ try {
     const [near, visit] = [await app(mgrA, "GET", `/members/${memA}`), await app(mgrA, "GET", `/members/${memVisit}`)];
     chk("21.3", "เปิด: ดูโปรไฟล์คนสาขา ข ได้ แต่ข้อมูลอ่อนไหวปิด (โปรไฟล์ · ตาราง) · คนสาขาตัวเอง/เคยมาใช้บริการเห็นเหมือนเดิม", p1.far.status === 200 && hidden(p1.far) && !!p1.row && !JSON.stringify(p1.row).includes(SECRET) && near.text.includes(SECRET) && visit.text.includes(SECRET), "ปิด/เห็น", [sum(p1.far), p1.row, near.text.includes(SECRET), visit.text.includes(SECRET)]);
     chk("21.4", "เปิด: กรองด้วยฟิลด์อ่อนไหวไม่เจอคนสาขา ข (เดาค่าไม่ได้) · กลุ่มลูกค้ายังจำกัดสาขา", !p1.byIll.includes(memFar) && !p1.bySalary.includes(memFar) && p1.byIll.includes(memA) && p1.segN === p0.segN, "ไม่เจอ", [p1.byIll, p1.bySalary, p0.segN, p1.segN]);
-    const c = await mkCard(S.key, "ข้ามสาขารอบสาม");
-    const [e, st] = [await earn(staffA, memFar, 100_000), await app(staffA, "POST", `/members/${memFar}/stamps`, { cardId: c })];
+    const [e, st] = [await earn(staffA, memFar, 100_000), await app(staffA, "POST", `/members/${memFar}/stamps`, { cardId: cardFree })];
     const vd = await app(staffA, "POST", `/stamps/events/${st.body?.data?.eventId}/void`, {});
     chk("21.5", "เปิด: ให้แต้ม ประทับ ย้อนตรา คนสาขา ข ได้", e.body?.data?.points === 40 && st.status === 200 && vd.body?.data?.voided === 1, "200", [e, st, vd].map(sum));
     await setAll(false);

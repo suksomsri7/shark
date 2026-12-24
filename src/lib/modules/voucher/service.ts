@@ -566,7 +566,7 @@ type VoucherSpec = {
   validDays: number;
 };
 
-async function resolveSpec(ctx: VoucherCtx, input: IssueInput): Promise<VoucherSpec> {
+async function resolveSpec(ctx: VoucherCtx, input: Pick<IssueInput, "templateId" | "adhoc">): Promise<VoucherSpec> {
   if (input.templateId) {
     const tpl = await prisma.voucherTemplate.findFirst({
       where: { id: input.templateId, tenantId: ctx.tenantId, systemId: ctx.systemId },
@@ -606,6 +606,24 @@ async function nextCode(db: Db, tenantId: string): Promise<string> {
   }
   // ชนกัน 8 ครั้งติด = ร้านใหญ่มาก → ยาวขึ้นอีก 4 ตัว (โอกาสชนต่ำจนไม่ต้องวนต่อ)
   return `V-${randomCode(10, CODE_ALPHABET)}`;
+}
+
+/** ของที่ `issue` ต้องอ่านก่อนเขียน — ผู้เรียกที่ถือ tx + ล็อกอยู่ต้องเตรียมไว้ก่อนเปิด tx (อ่านกลาง tx = ขอการเชื่อมต่อที่สอง ⇒ ค้างเมื่อ pool เต็ม) */
+export type PreparedIssue = { spec: VoucherSpec; names: Map<string, string> };
+
+/** ตรวจแบบ + ผู้รับ (ผู้รับต้องเป็นสมาชิกของระบบนี้และอยู่ในสาขาของผู้ออก · นอกขอบเขต = ไม่พบ §6.4) — อ่านอย่างเดียว */
+export async function prepareIssue(ctx: VoucherCtx, actor: MemberActor, input: Pick<IssueInput, "customerIds" | "templateId" | "adhoc" | "origin">): Promise<PreparedIssue> {
+  const spec = await resolveSpec(ctx, input);
+  const memberCtx = { tenantId: ctx.tenantId, systemId: ctx.systemId, actorUserId: ctx.actorUserId ?? null };
+  // ออกของมีมูลค่า = ทางเขียน ⇒ สาขาของตัวเองเท่านั้น แม้ร้านเปิดให้เห็นสมาชิกทุกสาขา
+  const briefs = await briefFor(memberCtx, actor, input.customerIds, { ownBranches: true });
+  if (briefs.length !== input.customerIds.length) {
+    const missing = input.customerIds.length - briefs.length;
+    throw new VoucherNotFoundError(
+      `ไม่พบสมาชิก ${missing} คนในรายชื่อผู้รับ (อาจอยู่คนละสาขาหรือถูกรวมไปแล้ว) — ยังไม่ได้ออก voucher ให้ใคร ตรวจรายชื่อแล้วลองใหม่`,
+    );
+  }
+  return { spec, names: new Map(briefs.map((b) => [b.id, b.name])) };
 }
 
 type IssueOptions = {
@@ -648,7 +666,7 @@ async function writeVouchers(
     customerId,
     key: idempotencyKeyFor(origin, keyRef, customerId, salt),
   }));
-  const existing = await prisma.voucher.findMany({
+  const existing = await (opts.tx ?? prisma).voucher.findMany({
     where: { tenantId: ctx.tenantId, idempotencyKey: { in: keys.map((k) => k.key) } },
     select: { idempotencyKey: true },
   });
@@ -734,7 +752,7 @@ async function writeVouchers(
  * ตรวจทุกอย่างให้ครบ **ก่อน** เขียนแถวแรก — รายชื่อมีคนที่ไม่มีจริงปนอยู่ = ไม่ออกให้ใครเลย
  * (ครึ่ง ๆ กลาง ๆ คือสิ่งที่หน้าร้านแก้ยากที่สุด: ไม่รู้ว่าใครได้ไปแล้วบ้าง)
  */
-export async function issue(ctx: VoucherCtx, actor: MemberActor, input: IssueInput, tx?: Tx): Promise<IssueResult> {
+export async function issue(ctx: VoucherCtx, actor: MemberActor, input: IssueInput, tx?: Tx, prepared?: PreparedIssue): Promise<IssueResult> {
   assertIssue(actor);
 
   const customerIds = [...new Set((input?.customerIds ?? []).filter((x) => typeof x === "string" && x))];
@@ -742,18 +760,7 @@ export async function issue(ctx: VoucherCtx, actor: MemberActor, input: IssueInp
     throw new VoucherInputError("ยังไม่ได้เลือกผู้รับ — เลือกสมาชิกอย่างน้อย 1 คนก่อนออก voucher");
   }
   const origin = assertOrigin(input.origin);
-  const spec = await resolveSpec(ctx, input);
-
-  // ผู้รับต้องเป็นสมาชิกของระบบนี้ + อยู่ในขอบเขตสาขาของผู้ออก (นอกขอบเขต = ไม่พบ §6.4)
-  const memberCtx = { tenantId: ctx.tenantId, systemId: ctx.systemId, actorUserId: ctx.actorUserId ?? null };
-  const briefs = await briefFor(memberCtx, actor, customerIds);
-  if (briefs.length !== customerIds.length) {
-    const missing = customerIds.length - briefs.length;
-    throw new VoucherNotFoundError(
-      `ไม่พบสมาชิก ${missing} คนในรายชื่อผู้รับ (อาจอยู่คนละสาขาหรือถูกรวมไปแล้ว) — ยังไม่ได้ออก voucher ให้ใคร ตรวจรายชื่อแล้วลองใหม่`,
-    );
-  }
-  const names = new Map(briefs.map((b) => [b.id, b.name]));
+  const { spec, names } = prepared ?? (await prepareIssue(ctx, actor, { ...input, customerIds, origin }));
 
   // §11.6 — กฎอัตโนมัติ (journey) ออกให้คนเดียวกันได้ไม่เกิน N ใบต่อวันไทย (กันวนซ้ำ)
   if (origin === "JOURNEY") {

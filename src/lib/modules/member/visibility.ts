@@ -1,13 +1,16 @@
 // visibility.ts — สวิตช์ "พนักงานทุกสาขาเห็นสมาชิกทั้งกิจการ" ของระบบสมาชิก (native M5a รอบ 2 · มติเจ้าของ 24 ธ.ค. · M5A-DECISIONS ข้อ 2)
 //
 // เก็บที่ `AppSystem.settings.member.visibility.allBranches` · ไม่มีค่า = ปิด = ขอบเขตสาขาเดิม (§6.1)
-// 🔴 สวิตช์นี้ขยาย "การเห็นสมาชิก" อย่างเดียว: ด่านมองเห็นถามที่นี่ **หลัง** เกณฑ์สาขาเดิมไม่ผ่านแล้วเท่านั้น
-//    ไม่แตะ: สิทธิ์ (คีย์ `member.*`) · สาขาที่ลงรายการ/ตั้งสาขาหลักได้ · นโยบายข้อมูลอ่อนไหว (`sameUnitOnly`) · ไฟล์ส่งออก · ตัวเลขรายงาน
+// 🔴 มีสองด่าน ห้ามปนกัน:
+//    "มองเห็น"  = สาขาตน (`inOwnBranches`) หรือสวิตช์เปิด — ค้น/เปิดดูสมาชิก · ให้แต้ม · ประทับ/ย้อนตรา · ส่งมอบ/ยกเลิกการแลก · ดูกระเป๋าสิทธิ์
+//    "แก้ไขได้" = สาขาตนเท่านั้น ไม่ถามสวิตช์ — แก้ข้อมูล · สถานะ · ผู้ดูแล · แท็ก · รวมคน · ผูกช่องทาง · ออก voucher
+//    ข้อมูลอ่อนไหวของสมาชิกนอกสาขาตนปิดเสมอ แม้นโยบายปริยาย `sameUnitOnly: false` (ก่อนมีสวิตช์ ด่านสาขากันไว้ก่อนถึงนโยบาย)
+//    ไม่แตะ: สิทธิ์ (คีย์ `member.*`) · สาขาที่ลงรายการ/ตั้งสาขาหลักได้ · ไฟล์ส่งออก · รายงาน · กลุ่มลูกค้า · แผงสมาชิกในแชท
 // ไฟล์ปลายทาง (ไม่ import บริการอื่นของโมดูล) — โมดูลสแตมป์ใช้ร่วมได้โดยไม่เกิดวงโหลด
 
 import type { Prisma } from "@prisma/client";
 import { writeAudit } from "@/lib/core/audit";
-import { canManagePrivacy, type MemberActor } from "./access";
+import { canManagePrivacy, coversUnit, isUnitScoped, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
 import { prisma } from "./db";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 
@@ -15,6 +18,20 @@ type Ctx = { tenantId: string; systemId: string; actorUserId?: string | null };
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const read = (settings: unknown): boolean => obj(obj(obj(settings).member).visibility).allBranches === true;
+
+/** สมาชิกคนนี้อยู่ในสาขาของคนนี้ไหม: เห็นทั้งร้าน · สาขาหลักอยู่ในสิทธิ์ตน · หรือเคยมาใช้บริการที่สาขาตน (ไม่ขึ้นกับสวิตช์) */
+export async function inOwnBranches(
+  ctx: Pick<Ctx, "tenantId">,
+  actor: MemberActor,
+  customer: { id: string; homeUnitId: string | null },
+  db: Pick<Prisma.TransactionClient, "memberActivity"> = prisma,
+): Promise<boolean> {
+  if (!isUnitScoped(actor) || coversUnit(actor, customer.homeUnitId)) return true;
+  const seen = await db.memberActivity.count({
+    where: { tenantId: ctx.tenantId, customerId: customer.id, unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } },
+  });
+  return seen > 0;
+}
 
 /** ร้านเปิดให้พนักงานที่จำกัดสาขาเห็นสมาชิกทุกคนของระบบสมาชิกนี้ไหม */
 export async function seesAllBranches(ctx: Pick<Ctx, "tenantId" | "systemId">, db: Pick<Prisma.TransactionClient, "appSystem"> = prisma): Promise<boolean> {

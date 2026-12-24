@@ -23,8 +23,8 @@ import * as point from "@/lib/modules/point";
 import * as approval from "@/lib/modules/approval/service";
 import { systemForUnit, unitsForSystem } from "@/lib/modules/system/service";
 import { prisma } from "./db";
-import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
-import { seesAllBranches } from "./visibility";
+import { canReadMember, coversUnit, hasMemberPerm, type MemberActor } from "./access";
+import { inOwnBranches, seesAllBranches } from "./visibility";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import * as fields from "./fields";
 import * as sources from "./sources";
@@ -471,22 +471,26 @@ async function loadCustomer(ctx: MemberCtx, id: string, tx?: Tx): Promise<Custom
   return row;
 }
 
+/** ลูกค้าที่ล็อกอินเอง = ของตัวเองเท่านั้น · พนักงาน = สมาชิกในสาขาตน (`inOwnBranches`) */
+async function isOwn(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow): Promise<boolean> {
+  if (actor.role === "CUSTOMER") return actor.customerId === customer.id;
+  return inOwnBranches(ctx, actor, customer);
+}
+
 /**
- * ขอบเขตสาขา (§6.1): STAFF/MANAGER ที่ถูกจำกัดสาขา เห็นสมาชิกที่ **สาขาหลัก** อยู่ในสิทธิ์ตน
+ * ด่าน **มองเห็น** (§6.1): STAFF/MANAGER ที่ถูกจำกัดสาขา เห็นสมาชิกที่ **สาขาหลัก** อยู่ในสิทธิ์ตน
  * หรือสมาชิกที่ **เคยมาใช้บริการที่สาขาตน** (MemberActivity.unitId) — นอกนั้น = ไม่พบ (ไม่ใช่ 403)
- * เว้นแต่ร้านเปิดสวิตช์ให้เห็นทุกสาขา (`visibility.ts`)
+ * เว้นแต่ร้านเปิดสวิตช์ให้เห็นทุกสาขา (`visibility.ts`) · คืน `own: false` = เห็นเพราะสวิตช์ ⇒ ผู้เรียกต้องปิดข้อมูลอ่อนไหว
  */
-async function assertVisible(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow, tx?: Tx): Promise<void> {
-  if (actor.role === "CUSTOMER") {
-    if (actor.customerId !== customer.id) throw new MemberNotFoundError(NOT_FOUND_MSG);
-    return;
-  }
-  if (!isUnitScoped(actor)) return;
-  if (coversUnit(actor, customer.homeUnitId)) return;
-  const seen = await db(tx).memberActivity.count({
-    where: { tenantId: ctx.tenantId, customerId: customer.id, unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } },
-  });
-  if (seen === 0 && !(await seesAllBranches(ctx, db(tx)))) throw new MemberNotFoundError(NOT_FOUND_MSG);
+async function assertVisible(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow): Promise<{ own: boolean }> {
+  const own = await isOwn(ctx, actor, customer);
+  if (!own && (actor.role === "CUSTOMER" || !(await seesAllBranches(ctx)))) throw new MemberNotFoundError(NOT_FOUND_MSG);
+  return { own };
+}
+
+/** ด่าน **แก้ไขได้** — ทางเขียนข้อมูลสมาชิกใช้ตัวนี้เสมอ: สวิตช์ "เห็นทุกสาขา" ไม่ทำให้แก้สมาชิกสาขาอื่นได้ */
+async function assertEditable(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow): Promise<void> {
+  if (!(await isOwn(ctx, actor, customer))) throw new MemberNotFoundError(NOT_FOUND_MSG);
 }
 
 /**
@@ -669,6 +673,11 @@ async function findExisting(ctx: MemberCtx, keys: { phone?: string | null; email
     if (byEmail) return byEmail;
   }
   return null;
+}
+
+/** native M5a — id ของสมาชิกที่ใช้เบอร์/อีเมลนี้อยู่ในระบบนี้ (ผู้เรียกต้องตรวจการมองเห็นเอง) */
+export async function memberIdByContact(ctx: MemberCtx, keys: { phone?: string | null; email?: string | null }): Promise<string | null> {
+  return (await findExisting(ctx, { phone: normPhone(keys.phone), email: normEmail(keys.email) }))?.id ?? null;
 }
 
 /**
@@ -1041,7 +1050,7 @@ async function mutate(
     requirePerm(actor, "member.customer.update", "แก้ไขข้อมูลสมาชิก");
   }
   const customer = await loadCustomer(ctx, id);
-  await assertVisible(ctx, actor, customer);
+  await assertEditable(ctx, actor, customer);
 
   const outcome = await prisma.$transaction(
     async (tx) => {
@@ -1123,7 +1132,7 @@ export async function setTags(
   input: { add?: string[]; remove?: string[] },
 ): Promise<MemberBrief> {
   const customer = await loadCustomer(ctx, id);
-  await assertVisible(ctx, actor, customer);
+  await assertEditable(ctx, actor, customer);
   const remove = new Set((input.remove ?? []).map((t) => String(t).trim()));
   const current = tagsOf(customer).filter((t) => !remove.has(t));
   for (const raw of input.add ?? []) {
@@ -1179,7 +1188,7 @@ async function connectionsOf(ctx: MemberCtx, customer: CustomerRow): Promise<Mem
  */
 export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: string): Promise<Member360> {
   const customer = await loadCustomer(ctx, id);
-  await assertVisible(ctx, actor, customer);
+  const { own } = await assertVisible(ctx, actor, customer);
 
   const [layout, values, tier, identities, consents, attributions, connections, points, owner, homeUnitRow] = await Promise.all([
     fields.listLayout(ctx),
@@ -1246,7 +1255,7 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
     };
     if (s.sensitive) {
       const decision = await evaluateSensitiveAccess(ctx, actor, { targetType: "SECTION", targetId: s.id, customerId: customer.id });
-      if (!decision.allowed) {
+      if (!own || !decision.allowed) {
         sections.push({ ...base, visible: false, fields: [] });
         continue;
       }
@@ -1267,7 +1276,7 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
         const ok = await evaluateSensitiveAccess(ctx, actor, { targetType: "FIELD", targetId: f.id, customerId: customer.id });
         // M1.7 — ดูไม่ได้ ≠ ไม่มีฟิลด์: ส่งหัวฟิลด์ไปให้หน้าจอวาดกล่อง "ซ่อน" ได้ (§6.4)
         //   แต่ **ค่าไม่ถูกใส่ลง DTO เลย** (null) เหมือนกติกาของส่วนอ่อนไหวทั้งกล่อง
-        if (!ok.allowed) {
+        if (!own || !ok.allowed) {
           list.push({ id: f.id, key: f.key, label: f.label, type: f.type, hidden: true, value: null, display: "ซ่อน" });
           continue;
         }
@@ -1398,8 +1407,11 @@ export async function memberRefs(ctx: MemberCtx, customerIds: string[]): Promise
   }));
 }
 
-/** การ์ดย่อของสมาชิกหลายคน (กรองตามขอบเขตสาขาของ actor) — facade ให้แผงข้างของโมดูลอื่น */
-export async function briefFor(ctx: MemberCtx, actor: MemberActor, customerIds: string[]): Promise<MemberBrief[]> {
+/**
+ * การ์ดย่อของสมาชิกหลายคน (กรองตามขอบเขตสาขาของ actor) — facade ให้แผงข้างของโมดูลอื่น
+ * `ownBranches` = ผู้เรียกกำลังจะเขียน/ผูกของให้คนนี้ ⇒ ใช้ด่านแก้ไขได้ (ไม่ถามสวิตช์ "เห็นทุกสาขา")
+ */
+export async function briefFor(ctx: MemberCtx, actor: MemberActor, customerIds: string[], opts: { ownBranches?: boolean } = {}): Promise<MemberBrief[]> {
   const ids = [...new Set((customerIds ?? []).filter((x) => typeof x === "string" && x))];
   if (ids.length === 0) return [];
   // CRM C5.5-fix14 r3 (รีวิว RV14-1) ▸ ด่านซ้อน: อ่านโมดูลสมาชิกไม่ได้ = ไม่เห็นใครเลย (เดิมตรวจแค่ขอบเขตสาขา ⇒ ผู้เรียกจากโมดูลอื่น
@@ -1411,7 +1423,7 @@ export async function briefFor(ctx: MemberCtx, actor: MemberActor, customerIds: 
   const visible: CustomerRow[] = [];
   for (const row of rows) {
     try {
-      await assertVisible(ctx, actor, row);
+      await (opts.ownBranches ? assertEditable : assertVisible)(ctx, actor, row);
       visible.push(row);
     } catch {
       // มองไม่เห็น = ไม่อยู่ในผลลัพธ์ (เงียบ — ไม่บอกว่ามีคนนี้อยู่จริง §6.4)
@@ -1618,7 +1630,7 @@ export async function findDuplicates(
   const visible: CustomerRow[] = [];
   for (const c of customers) {
     try {
-      await assertVisible(ctx, actor, c);
+      await assertEditable(ctx, actor, c);
       visible.push(c);
     } catch {
       // นอกขอบเขตสาขา — ไม่โผล่ในรายการคนซ้ำ
@@ -1689,8 +1701,8 @@ async function doMerge(
   if (merge.status === "MERGED" || keep.status === "MERGED") {
     throw new MemberInputError("สมาชิกคู่นี้ถูกรวมไปแล้ว — เปิดโปรไฟล์ของคนที่เก็บไว้เพื่อดูข้อมูลรวม");
   }
-  await assertVisible(ctx, actor, keep);
-  await assertVisible(ctx, actor, merge);
+  await assertEditable(ctx, actor, keep);
+  await assertEditable(ctx, actor, merge);
 
   const pointSystemId = await pointSystemOf(ctx);
   const mergeBalance = pointSystemId ? await point.getBalance(pointSystemId, merge.id) : 0;
@@ -1904,8 +1916,8 @@ export async function mergeMembers(ctx: MemberCtx, actor: MemberActor, input: Me
     // ตรวจให้ครบก่อนยื่น (ยื่นคำขอที่ทำไม่ได้อยู่แล้ว = ผู้อนุมัติเสียเวลาเปล่า)
     const keep = await loadCustomer(ctx, input.keepId);
     const merge = await loadCustomer(ctx, input.mergeId);
-    await assertVisible(ctx, actor, keep);
-    await assertVisible(ctx, actor, merge);
+    await assertEditable(ctx, actor, keep);
+    await assertEditable(ctx, actor, merge);
     if (merge.status === "MERGED" || keep.status === "MERGED") {
       throw new MemberInputError("สมาชิกคู่นี้ถูกรวมไปแล้ว — เปิดโปรไฟล์ของคนที่เก็บไว้เพื่อดูข้อมูลรวม");
     }

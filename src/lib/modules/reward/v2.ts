@@ -482,7 +482,7 @@ export async function redeemV2(ctx: RewardCtx, actor: MemberActor, input: Redeem
 
 export type FulfilV2Input = { redemptionId: string; unitId: string };
 /** `already` = ส่งมอบไปก่อนแล้ว (ครั้งนี้ไม่ได้เปลี่ยนอะไร) + ใคร เมื่อไร · ไม่มีช่องนี้ = เพิ่งส่งมอบในครั้งนี้ */
-export type FulfilV2Result = { ok: true; already?: true; fulfilledBy?: { name: string }; fulfilledAt?: Date };
+export type FulfilV2Result = { ok: true; already?: true; fulfilledBy?: { name: string | null }; fulfilledAt?: Date };
 
 /** ใบแลกถูกยกเลิก (คืนแต้มแล้ว) — ห้ามให้ของ */
 export class RewardCancelledError extends Error {
@@ -495,9 +495,9 @@ export class RewardCancelledError extends Error {
 const DELIVERED_MSG = "รายการนี้ส่งมอบแล้ว — ยกเลิกคืนแต้มไม่ได้";
 
 async function alreadyFulfilled(r: RedemptionRow): Promise<FulfilV2Result> {
-  const by = r.fulfilledById ? await prisma.user.findFirst({ where: { id: r.fulfilledById }, select: { name: true, email: true } }) : null;
-  // ใบที่จบแล้วไม่มีใครแก้อีก ⇒ updatedAt = เวลาส่งมอบ
-  return { ok: true, already: true, ...(by ? { fulfilledBy: { name: by.name ?? by.email } } : {}), fulfilledAt: r.updatedAt };
+  const by = r.fulfilledById ? await prisma.user.findFirst({ where: { id: r.fulfilledById }, select: { name: true } }) : null;
+  // ชื่อว่าง = null (ห้ามใช้อีเมลแทนชื่อ) · ใบที่จบแล้วไม่มีใครแก้อีก ⇒ updatedAt = เวลาส่งมอบ
+  return { ok: true, already: true, ...(by ? { fulfilledBy: { name: by.name } } : {}), fulfilledAt: r.updatedAt };
 }
 
 /** ส่งมอบของหน้าร้าน (สแกน QR/พิมพ์รหัสแล้วกดยืนยัน) — idempotent เมื่อส่งมอบซ้ำ */

@@ -16,7 +16,7 @@ import { writeAudit } from "@/lib/core/audit";
 import { csvRow } from "@/lib/core/csv";
 import { prisma } from "./db";
 import { coversUnit, hasMemberPerm, isUnitScoped, canReadMember, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
-import { seesAllBranches } from "./visibility";
+import { inOwnBranches, seesAllBranches } from "./visibility";
 import { evaluateSensitiveAccess, logAccessMany, type MemberCtx, type SensitiveDecision, type SensitiveTarget } from "./privacy";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import * as fields from "./fields";
@@ -128,11 +128,13 @@ function sensitiveFieldsOf(layout: { sections: { id: string; sensitive: boolean;
  * 🔴 actor ที่เห็นทุกสาขาอยู่แล้ว (ไม่ถูกจำกัดสาขา · ไม่ใช่ลูกค้า) ⇒ คำตอบไม่ขึ้นกับตัวสมาชิก
  *    (เงื่อนไขเดียวที่ขึ้นกับสมาชิกคือ `sameUnitOnly` ซึ่ง `coversUnit` ผ่านเสมอสำหรับคนแบบนี้)
  *    ⇒ ตัดสินครั้งเดียวต่อเป้าหมาย ไม่ยิงนโยบาย 2 คิวรีต่อแถว (ไฟล์ส่งออกมีได้ถึงหลักหมื่นแถว)
+ * `own` = สมาชิกในสาขาตน (มีเมื่อสวิตช์ "เห็นทุกสาขา" ทำให้แถวมีคนนอกสาขาปนได้) — คนนอกชุดนี้ = ไม่ให้เห็นค่าอ่อนไหวเลย
  */
-function sensitiveJudge(ctx: MemberCtx, actor: MemberActor) {
+function sensitiveJudge(ctx: MemberCtx, actor: MemberActor, own: ReadonlySet<string> | null = null) {
   const perTarget = actor.role !== "CUSTOMER" && !isUnitScoped(actor);
   const cache = new Map<string, SensitiveDecision>();
   return async (f: SensitiveField, customerId: string): Promise<SensitiveDecision> => {
+    if (own && !own.has(customerId)) return { allowed: false, shouldLog: false, hrEmployeeId: null, hrPosition: null };
     const cacheKey = perTarget ? `${f.targetType}:${f.targetId}` : `${f.targetType}:${f.targetId}:${customerId}`;
     const hit = cache.get(cacheKey);
     if (hit) return hit;
@@ -162,6 +164,14 @@ export function actorScopeWhere(actor: MemberActor): Prisma.CustomerWhereInput |
 async function visibleWhere(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor): Promise<Prisma.CustomerWhereInput | null> {
   const scope = actorScopeWhere(actor);
   return scope && (await seesAllBranches(ctx)) ? null : scope;
+}
+
+/** ใน id ที่ให้มา ใครอยู่ในสาขาตน (ไม่ขึ้นกับสวิตช์) · เห็นทั้งร้านอยู่แล้ว = null (ไม่ต้องกรอง) */
+async function ownMemberIds(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor, ids: string[]): Promise<Set<string> | null> {
+  const scope = actorScopeWhere(actor);
+  if (!scope) return null;
+  const rows = await prisma.customer.findMany({ where: { id: { in: ids }, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, AND: [scope] }, select: { id: true } });
+  return new Set(rows.map((r) => r.id));
 }
 
 /** native M5a — ใน id ที่ให้มา คนนี้มองเห็นใครบ้าง (ด่านเดียวกับหน้ารายชื่อ/โปรไฟล์) — โมดูลอื่นใช้กรองรายการของตัวเอง */
@@ -225,6 +235,14 @@ async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersO
   if (opts.f && Object.keys(opts.f).length > 0) {
     const fieldCtx: fields.FieldCtx = { tenantId: ctx.tenantId, systemId: ctx.systemId, actorUserId: ctx.actorUserId };
     AND.push(await fields.fieldFilterWhere(fieldCtx, opts.f));
+    // กรองด้วยฟิลด์อ่อนไหว = ถามค่าของคนที่มองไม่เห็นค่าได้ ⇒ คนนอกสาขาตนไม่อยู่ในผล แม้สวิตช์ "เห็นทุกสาขา" เปิด
+    const own = scope ? null : actorScopeWhere(actor);
+    if (own) {
+      const layout = await fields.listLayout(fieldCtx);
+      const known = new Set(layout.sections.flatMap((s) => s.fields).map((f) => f.key));
+      const secret = sensitiveFieldsOf(layout);
+      if (Object.keys(opts.f).some((k) => secret.has(k) || !known.has(k))) AND.push(own);
+    }
   }
 
   if (scope) AND.push(scope);
@@ -289,7 +307,7 @@ async function toRows(ctx: MemberCtx, actor: MemberActor, rows: ListRow[]): Prom
   const listFieldDefs = layout.sections.flatMap((s) => s.fields).filter((f) => f.showInList && !f.isSystem);
   // 🔴 AUDIT H2: คอลัมน์ท้ายตารางที่เป็นฟิลด์อ่อนไหว ต้องผ่านนโยบาย D8 ของ actor คนนี้ก่อนจึงจะมีค่า
   const sensitiveByKey = sensitiveFieldsOf(layout);
-  const judge = sensitiveJudge(ctx, actor);
+  const judge = sensitiveJudge(ctx, actor, listFieldDefs.some((f) => sensitiveByKey.has(f.key)) ? await ownMemberIds(ctx, actor, ids) : null);
   const hiddenPerCustomer = new Map<string, Set<string>>();
   for (const r of rows) {
     const hidden = new Set<string>();
@@ -478,12 +496,10 @@ export async function bulkSetTags(ctx: MemberCtx, actor: MemberActor, ids: strin
       skipped++;
       continue;
     }
-    if (isUnitScoped(actor) && !coversUnit(actor, row.homeUnitId)) {
-      const seen = await prisma.memberActivity.count({ where: { tenantId: ctx.tenantId, customerId: row.id, unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } } });
-      if (seen === 0 && !(await seesAllBranches(ctx))) {
-        skipped++;
-        continue;
-      }
+    // แก้ไข = สาขาตนเท่านั้น (ไม่ถามสวิตช์ "เห็นทุกสาขา")
+    if (!(await inOwnBranches(ctx, actor, row))) {
+      skipped++;
+      continue;
     }
     const current = tagsOf(row);
     const next = [...new Set([...current.filter((t) => !remove.has(t)), ...add])];

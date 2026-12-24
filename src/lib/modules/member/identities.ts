@@ -31,7 +31,7 @@ export async function linkIdentityToMember(
   customerId: string,
   input: LinkToMemberInput,
 ): Promise<LinkIdentityResult> {
-  const [brief] = await briefFor(ctx, actor, [customerId]);
+  const [brief] = await briefFor(ctx, actor, [customerId], { ownBranches: true });
   if (!brief) throw new MemberNotFoundError();
 
   const customer = await prisma.customer.findFirst({

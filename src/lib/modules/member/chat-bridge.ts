@@ -218,7 +218,7 @@ async function nameCandidates(ctx: MemberCtx, actor: MemberActor, displayName: s
     take: 5,
     select: { id: true },
   });
-  return briefFor(ctx, actor, rows.map((r) => r.id));
+  return briefFor(ctx, actor, rows.map((r) => r.id), { ownBranches: true });
 }
 
 /** สมาชิกอีกคนที่เบอร์/อีเมลตรงกับห้องนี้ แต่ยังไม่ผูกกับห้องนี้ (เสนอ "ผูกรวม") — อ่านอย่างเดียว */
@@ -306,7 +306,7 @@ export async function chatPanelFor(
 
   if (contact.customerId) {
     const [brief, identities, benefits, cardFields, history] = await Promise.all([
-      briefFor(ctx, actor, [contact.customerId]),
+      briefFor(ctx, actor, [contact.customerId], { ownBranches: true }), // แผงนี้มีปุ่มผูกห้อง + ฟิลด์บนการ์ด ⇒ สาขาตนเท่านั้น
       listIdentities(ctx, contact.customerId),
       benefitsFor(ctx, contact.customerId).catch(() => null),
       cardFieldsFor(ctx, contact.customerId).catch(() => []),

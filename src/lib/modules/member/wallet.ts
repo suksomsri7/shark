@@ -26,8 +26,8 @@ import * as stamp from "@/lib/modules/stamp";
 import * as voucher from "@/lib/modules/voucher";
 import { getUnitSystems, listSystems, systemForUnit, unitsForSystem } from "@/lib/modules/system";
 import type { Prisma } from "@prisma/client";
-import { canReadMember, coversUnit, isUnitScoped, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
-import { seesAllBranches } from "./visibility";
+import { canReadMember, type MemberActor } from "./access";
+import { inOwnBranches, seesAllBranches } from "./visibility";
 import { prisma } from "./db";
 import { MemberInputError, MemberNotFoundError } from "./errors";
 import { MEMBER_LIMITS } from "./limits";
@@ -242,12 +242,7 @@ async function assertVisible(ctx: MemberCtx, actor: MemberActor, customer: Custo
     if (actor.customerId !== customer.id) throw new MemberNotFoundError(NOT_FOUND_MSG);
     return;
   }
-  if (!isUnitScoped(actor)) return;
-  if (coversUnit(actor, customer.homeUnitId)) return;
-  const seen = await prisma.memberActivity.count({
-    where: { tenantId: ctx.tenantId, customerId: customer.id, unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } },
-  });
-  if (seen === 0 && !(await seesAllBranches(ctx))) throw new MemberNotFoundError(NOT_FOUND_MSG);
+  if (!(await inOwnBranches(ctx, actor, customer)) && !(await seesAllBranches(ctx))) throw new MemberNotFoundError(NOT_FOUND_MSG);
 }
 
 /** ระบบแต้ม/คูปอง/POS/รางวัล ที่ผูก "สาขาของบิลนี้" (ไม่มีสาขา = สาขาแรกของระบบสมาชิก) */

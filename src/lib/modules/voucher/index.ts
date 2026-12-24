@@ -14,6 +14,7 @@ export type {
   AdhocInput,
   IssueInput,
   IssueResult,
+  PreparedIssue,
   IssueDone,
   IssuePending,
   ManualIssueVerdict,
@@ -38,6 +39,8 @@ export {
   listTemplates,
   /** ออกใบให้ลูกค้าหลายคน — มูลค่ารวมเกินเพดาน = เข้าสายอนุมัติแทนการออกทันที */
   issue,
+  /** อ่านแบบ + ผู้รับไว้ก่อนเปิด tx แล้วส่งให้ `issue` (ผู้เรียกที่ถือล็อก — native M5a) */
+  prepareIssue,
   // CRM C5.5 ▸ H55-2 r1b: คำตัดสินของประตูมือ "ออก voucher" (ใช้ร่วมกับกฎอัตโนมัติ CRM ผ่าน facade สมาชิก) ◂
   manualIssueVerdict,
   /** ผลของการอนุมัติ "ออก voucher เกินเพดาน" — เรียกจาก approval-effects เท่านั้น */

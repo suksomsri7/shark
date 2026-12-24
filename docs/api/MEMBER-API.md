@@ -840,7 +840,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/points/quote-burn" \
 
 #### `points.quoteEarn`
 
-**POST /points/quote-earn** - How many points this cart would earn this member, with the rule by rule breakdown. Writes nothing, so call it as often as the cart changes. · scope: `member.point.read` · read · AI tool: `member_points_quote_earn`
+**POST /points/quote-earn** - How many points this cart would earn this member, with the rule by rule breakdown, the base rate (`satangPerPoint`, null when the shop has turned points off) and today's daily cap (`daily.cap`, `daily.earned`, `daily.remaining`; null when there is none). Writes nothing, so call it as often as the cart changes. · scope: `member.point.read` · read · AI tool: `member_points_quote_earn`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2344,7 +2344,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/points/credit" \
 
 #### `points.earnPurchase`
 
-**POST /members/{id}/points/earn-purchase** - Give a member the points a purchase earns. Send the amount spent, never a number of points: the shop's own earning rules, tier multiplier, daily cap and expiry apply exactly as they do at the register. Not tied to a bill, so do not use it for a sale the register already rewarded. An amount that earns nothing answers 409 with the reason in `hint` (`below_minimum`, `daily_cap` or `points_off`). · scope: `member.point.adjust` · write
+**POST /members/{id}/points/earn-purchase** - Give a member the points a purchase earns. Send the amount spent, never a number of points: the shop's own earning rules, tier multiplier, daily cap and expiry apply exactly as they do at the register. Not tied to a bill, so do not use it for a sale the register already rewarded. An amount that earns nothing answers 409 with the reason in `hint` (`below_minimum`, `daily_cap` or `points_off`). Above the shop's manual adjustment ceiling the answer is `{ pending: true, approvalRequestId, points }` and nothing moves until it is approved; a staff member of a shop without an approval chain gets 409 `over_limit`. · scope: `member.point.adjust` · write
 
 Path parameters: `id` (required).
 
@@ -3809,7 +3809,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/segments/123" \
 
 #### `settings.visibility.set`
 
-**PUT /settings/visibility** - Let staff of every branch see all members of this member system, or limit them to their own branches again. This widens who can see personal data. It does not change what staff may do, which branch their work is recorded at, or who can open sensitive fields. · scope: `member.privacy.manage` · danger
+**PUT /settings/visibility** - Let staff of every branch see all members of this member system, or limit them to their own branches again. This widens who can see personal data: staff can find and open every member, give points, stamp cards and hand over rewards. Editing, tagging, suspending, merging and linking members of other branches stays refused, their sensitive fields stay hidden, and work is still recorded at the staff member's own branch. · scope: `member.privacy.manage` · danger
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |

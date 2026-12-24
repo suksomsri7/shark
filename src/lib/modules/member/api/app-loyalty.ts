@@ -10,11 +10,12 @@ import type { AppGuard, AppOpen } from "@/lib/api/app-access";
 import { ApiError } from "@/lib/api/respond";
 import * as reward from "@/lib/modules/reward";
 import * as stamp from "@/lib/modules/stamp";
-import { coversUnit, isUnitScoped } from "../access";
-import { prisma } from "../db";
+import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
+import { isUnitScoped } from "../access";
 import { MemberNotFoundError } from "../errors";
 import { loadVisibleMember } from "../profile";
 import { clearStaffPinAttempts, takeStaffPinAttempt } from "../staff-app";
+import { actionUnits } from "../units";
 import { memberActorOf, memberCtxOf } from "./actor";
 import { loyaltyCtx, memberScopedCtx, rewardCtx } from "./loyalty";
 
@@ -63,11 +64,12 @@ export function recordedUnitOf(actor: ApiActor, sent: string | null | undefined)
   return isUnitScoped(m) && m.unitAccess.length === 1 ? m.unitAccess[0]! : null;
 }
 
-/** สาขาที่ส่งมาต้องเป็นของร้านนี้และคนนี้ดูแล */
-async function assertOwnUnit(actor: ApiActor, unitId: string): Promise<void> {
+/** สาขาที่จะบันทึก (ส่งมาเอง หรือระบบใส่ให้) ต้องอยู่ในชุดเดียวกับ `units.mine`: ผูกกับระบบสมาชิกนี้ และคนนี้ดูแล */
+async function assertOwnUnit(actor: ApiActor, sent: string): Promise<void> {
+  const unitId = recordedUnitOf(actor, sent);
   if (!unitId) return;
-  const found = coversUnit(memberActorOf(actor), unitId) && (await prisma.businessUnit.count({ where: { id: unitId, tenantId: actor.tenantId } })) > 0;
-  if (!found) throw notFound("ไม่พบสาขานี้ในสาขาที่คุณดูแล — เลือกสาขาใหม่อีกครั้ง");
+  const { items } = await actionUnits(memberCtxOf(actor), memberActorOf(actor));
+  if (!items.some((u) => u.id === unitId)) throw notFound("ไม่พบสาขานี้ในสาขาที่คุณดูแล — เลือกสาขาใหม่อีกครั้ง");
 }
 
 /** สาขาที่ส่งมาต้องเป็นของคนนี้ · ดูแลหลายสาขาแต่ไม่ใช่ทั้งร้านแล้วไม่ส่ง = ให้เลือก (ห้ามเดา) · เห็นทั้งร้านไม่ส่งได้ */
@@ -80,7 +82,14 @@ async function assertBranchChosen(actor: ApiActor, field: "unitId" | "homeUnitId
 
 // ───────────────────────── เงื่อนไขต่อคำสั่ง ─────────────────────────
 
-export const createGuard: AppGuard = ({ actor, input }) => assertBranchChosen(actor, "homeUnitId", text(input.homeUnitId), "เลือกสาขาของสมาชิกใหม่ก่อน");
+/** คำตอบ "เบอร์นี้เป็นสมาชิกแล้ว" ใช้ไล่ตรวจเบอร์ได้ ⇒ เพดานต่อคนต่ำกว่างานเขียนทั่วไป (นับก่อนรู้ผล ทุกครั้งที่ส่ง) */
+const CREATE_RATE = { limit: 30, windowMs: 60_000 } as const;
+
+export const createGuard: AppGuard = async ({ actor, input }) => {
+  const rl = await checkRateLimitDb(`member:app-create:${actor.tenantId}:${actor.userId ?? "unknown"}`, CREATE_RATE);
+  if (!rl.ok) throw new ApiError(429, "rate_limited", `สมัครสมาชิกถี่เกินไป — รออีกประมาณ ${rl.retryAfterSec ?? 60} วินาทีแล้วลองใหม่อีกครั้ง`, "Too many sign-ups in a minute from this account.");
+  await assertBranchChosen(actor, "homeUnitId", text(input.homeUnitId), "เลือกสาขาของสมาชิกใหม่ก่อน");
+};
 
 export const earnPurchaseGuard: AppGuard = async (c) => {
   await visibleMember(c);
@@ -123,6 +132,9 @@ export const cancelGuard = visibleRedemption;
 
 // ───────────────────────── คำตอบ ─────────────────────────
 
+/** ชื่อพนักงานที่ออกจอ: บริการใช้อีเมลแทนเมื่อไม่ได้ตั้งชื่อ (หน้าเว็บแสดงแบบนั้น) — ทางแอปไม่ส่งอีเมลออก ให้จอเขียน "พนักงานอีกคน" */
+const staffName = (v: unknown): string | null => (typeof v === "string" && v !== "" && !v.includes("@") ? v : null);
+
 /** รหัสรับของเห็นเฉพาะคนที่ส่งมอบได้ — ใครถือรหัส = รับของได้ */
 const canSeeCode = (actor: ApiActor): boolean => actor.can("member.loyalty.fulfil");
 
@@ -145,7 +157,7 @@ export const redemptionsForApp: Filter = (data, { actor }) => {
   const d = data as Row;
   const codes = canSeeCode(actor);
   return {
-    items: rows(d.items).map((r) => ({ ...pick(r, ["id", "rewardName", "memberName", "status", "unitName", "fulfilledByName", "createdAt", "expiresAt"]), code: codes ? r.code : null })),
+    items: rows(d.items).map((r) => ({ ...pick(r, ["id", "rewardName", "memberName", "status", "unitName", "createdAt", "expiresAt"]), ...(r.fulfilledByName === undefined ? {} : { fulfilledByName: staffName(r.fulfilledByName) }), code: codes ? r.code : null })),
     total: d.total,
   };
 };
@@ -158,6 +170,6 @@ export const lookupForApp: Filter = async (data, { actor }) => {
     redemption: pick(d.redemption, ["id", "status", "expiresAt", "createdAt", "pointsCost", "stampsCost"]),
     reward: pick(d.reward, ["id", "name", "kind"]),
     member: pick(d.member, ["customerId", "name", "memberCode", "tierName"]),
-    ...(d.fulfilledBy ? { fulfilledBy: pick(d.fulfilledBy, ["name"]) } : {}),
+    ...(d.fulfilledBy ? { fulfilledBy: { name: staffName((d.fulfilledBy as Row).name) } } : {}),
   };
 };

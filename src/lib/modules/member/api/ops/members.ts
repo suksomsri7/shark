@@ -351,7 +351,7 @@ const membersCreate = defineMemberOp({
   test: "M1.11-S2.4",
   async handler({ actor, input, idempotencyKey }) {
     const { marketingConsent, ...fields } = input;
-    const res = await profile.createMember(memberCtxOf(actor), memberActorOf(actor), {
+    const create = async () => profile.createMember(memberCtxOf(actor), memberActorOf(actor), {
       ...fields,
       ...(marketingConsent ? { consents: await consentEverywhere(actor.tenantId, input.consents ?? []) } : {}),
       // native M5a: คนในแอปที่ดูแลสาขาเดียว = สมาชิกของสาขานั้น (ไม่เติม = สมัครเสร็จแล้วคนสมัครเปิดดูไม่ได้) · คีย์ API/ข้อเสนอ = ค่าที่ส่งมา
@@ -359,6 +359,13 @@ const membersCreate = defineMemberOp({
       // ที่มาแบบละเอียด: บันทึกชื่อคีย์ไว้เสมอ ⇒ ย้อนอ่านได้ว่า "แอปไหนพาคนนี้เข้ามา"
       sourceDetail: { ...(input.sourceDetail ?? {}), apiKeyName: actor.keyName },
       idempotencyKey: idempotencyKey ?? null,
+    });
+    const res = await create().catch(async (e: unknown) => {
+      // native M5a: คนอื่นสมัครเบอร์/อีเมลนี้สำเร็จระหว่างที่คำขอนี้กำลังเขียน (ชน unique) — บอกตามจริงแทน 422 กว้าง ๆ · ธุรกรรมย้อนแล้ว ไม่มีอะไรค้าง
+      const taken = actor.via === "app" && !(e instanceof Error && "status" in e) ? await profile.memberIdByContact(memberCtxOf(actor), input) : null;
+      if (!taken) throw e;
+      if (!(await seesMember(actor, taken))) return { created: false as const, customerId: taken };
+      throw nothingWritten(new ApiError(409, "duplicate", "เบอร์หรืออีเมลนี้เป็นสมาชิกอยู่แล้ว", "This phone or email is already a member.", "already_member"));
     });
     // native M5a: ซ้ำกับคนที่ผู้สมัครมองไม่เห็น — ห้ามคืนชื่อ/รหัส/แต้ม (พิมพ์เบอร์ไล่ดูลูกค้าสาขาอื่นได้) · ไม่มีอะไรถูกเขียน
     if (actor.via === "app" && !res.created && !(await seesMember(actor, res.customerId))) {

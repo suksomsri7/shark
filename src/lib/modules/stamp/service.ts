@@ -20,7 +20,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { Prisma, StampCard as StampCardRow, StampCardProgress as StampProgressRow, StampRewardKind, StampRuleKind } from "@prisma/client";
 import { emitOutbox } from "@/lib/core/outbox";
-import { earnWithLot } from "@/lib/modules/point";
+import { earnWithLot, lotExpiryFor } from "@/lib/modules/point";
 import { coversUnit, hasMemberPerm, type MemberActor } from "@/lib/modules/member/access";
 import { MEMBER_LIMITS, memberLimitError } from "@/lib/modules/member/limits";
 import { seesAllBranches } from "@/lib/modules/member/visibility";
@@ -28,6 +28,7 @@ import { prisma } from "./db";
 import { StampForbiddenError, StampInputError, StampNotFoundError, StampStateError } from "./errors";
 
 type Tx = Prisma.TransactionClient;
+type PreparedIssue = import("@/lib/modules/voucher").PreparedIssue;
 type Db = Tx | typeof prisma;
 
 /** ใช้ tx ที่ส่งมาตรง ๆ ถ้ามี (ให้ผู้เรียกคุมอะตอมมิกร่วมกับงานของตัวเอง) ไม่งั้นเปิด tx ใหม่ของตัวเอง */
@@ -39,7 +40,8 @@ async function withTx<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
 }
 
 /**
- * เรียงคิวทุกงานที่ขยับยอดตราของ (บัตร, สมาชิก) คู่เดียวกันจนจบ tx
+ * เรียงคิวงานที่ขยับยอดตราของ (บัตร, สมาชิก) คู่เดียวกันจนจบ tx: ประทับ · ยกเลิกตรา · ใช้แลก · คืนตรา
+ * ⚠️ ยังไม่ครอบ `mergeProgress` (รวมสมาชิก) และ `expireDue` (ใบหมดอายุ) — WEB-BUGS W30
  * 🔴 ยอดบนใบ · โควตาต่อวัน · การเปิด/ปิดใบ เป็น "อ่านแล้วค่อยเขียน" — ไม่ล็อก = กดพร้อมกันได้ตราเกินโควตาหรือยอดหาย · ต้องเรียก **ก่อน** อ่านแถวความคืบหน้า
  */
 async function lockHolder(tx: Tx, cardId: string, customerId: string): Promise<void> {
@@ -587,6 +589,41 @@ async function openProgress(tx: Tx, ctx: StampCtx, card: StampCardRow, customerI
   });
 }
 
+/** ของที่ "ครบใบ" ต้องใช้ อ่านไว้ก่อนเปิด tx (`prepareReward`) */
+type RewardPrep = {
+  points?: { systemId: string; amount: number; expiresAt: Date | null };
+  voucher?: { templateId: string; prepared: PreparedIssue };
+  /** เตรียมไม่ได้ (เช่นแบบ voucher ถูกปิด) — โยนเฉพาะดวงที่ทำให้ครบใบ ดวงอื่นประทับได้ตามปกติ */
+  error?: unknown;
+};
+
+/**
+ * 🔴 เรียก **ก่อน** เปิด tx เสมอ: ทุกคำขอที่ประทับใบเดียวกันถือการเชื่อมต่อคนละเส้นรอ `lockHolder` — ถ้าคนถือล็อกต้องขอเส้นที่สองกลาง tx
+ *    (สิทธิ์ระดับ · แบบ voucher · การ์ดย่อสมาชิก อ่านผ่านฐานกลาง) แล้ว pool เต็ม = ค้างทั้งระบบจนหมดเวลา
+ */
+async function prepareReward(ctx: StampCtx, card: StampCardRow, customerId: string): Promise<RewardPrep> {
+  try {
+    if (card.rewardKind === "POINTS") {
+      const amount = Number(rewardConfigOf(card).points);
+      const systemId = Number.isInteger(amount) && amount > 0 ? await resolvePointSystemId(prisma, ctx) : null;
+      if (!systemId) return {};
+      const expiresAt = await lotExpiryFor({ tenantId: ctx.tenantId, systemId, memberSystemId: ctx.systemId }, customerId);
+      return { points: { systemId, amount, expiresAt } };
+    }
+    if (card.rewardKind === "VOUCHER") {
+      const templateId = rewardConfigOf(card).templateId;
+      if (typeof templateId !== "string" || !templateId) return {};
+      const voucher = await import("@/lib/modules/voucher");
+      const vctx = { tenantId: ctx.tenantId, systemId: ctx.systemId, actorUserId: ctx.actorUserId ?? null };
+      const prepared = await voucher.prepareIssue(vctx, voucher.VOUCHER_SYSTEM_ACTOR, { customerIds: [customerId], templateId, origin: "STAMP" });
+      return { voucher: { templateId, prepared } };
+    }
+    return {};
+  } catch (error) {
+    return { error };
+  }
+}
+
 /**
  * ครบใบ → ปิดใบ + จ่ายรางวัล + เริ่มใบใหม่ (ถ้าตั้งไว้)
  * รางวัล: POINTS  ทำงานจริงผ่าน facade แต้ม (ledger EARN + ล็อตหมดอายุของตัวเอง)
@@ -604,7 +641,9 @@ async function completeCycle(
   stamps: number,
   now: Date,
   unitId: string | null,
+  prep: RewardPrep,
 ): Promise<{ rewardVoucherId: string | null }> {
+  if (prep.error) throw prep.error;
   let current = progress;
   let carry = stamps;
   let firstVoucherId: string | null = null;
@@ -623,24 +662,21 @@ async function completeCycle(
       },
     });
 
-    if (card.rewardKind === "POINTS") {
-      const points = Number(rewardConfigOf(card).points);
-      const pointSystemId = Number.isInteger(points) && points > 0 ? await resolvePointSystemId(tx, ctx) : null;
-      if (pointSystemId) {
-        await earnWithLot(
-          { tenantId: ctx.tenantId, systemId: pointSystemId, memberSystemId: ctx.systemId, actorUserId: ctx.actorUserId ?? null },
-          {
-            customerId: current.customerId,
-            points,
-            refType: "STAMP",
-            refId: current.id,
-            idempotencyKey: `stamp:${current.id}`,
-            unitId,
-            reason: `สะสมครบ ${card.slots} ตรา — ${card.name}`,
-          },
-          tx,
-        );
-      }
+    if (prep.points) {
+      await earnWithLot(
+        { tenantId: ctx.tenantId, systemId: prep.points.systemId, memberSystemId: ctx.systemId, actorUserId: ctx.actorUserId ?? null },
+        {
+          customerId: current.customerId,
+          points: prep.points.amount,
+          refType: "STAMP",
+          refId: current.id,
+          idempotencyKey: `stamp:${current.id}`,
+          unitId,
+          expiresAt: prep.points.expiresAt,
+          reason: `สะสมครบ ${card.slots} ตรา — ${card.name}`,
+        },
+        tx,
+      );
     }
 
     // M2.5 — รางวัลเป็น voucher: ออกใบจริงผ่าน facade voucher (เส้น stamp→voucher · fitness F2)
@@ -648,27 +684,25 @@ async function completeCycle(
     //    `member/index` และโมดูลสมาชิกก็เรียกสแตมป์ตอนรวมคน — ผูกแบบ static เสี่ยงวงกลมตอนโหลดโมดูล
     //    (วิธีเดียวกับที่ `member/profile.ts` ใช้กับบัตรกำนัล/สแตมป์)
     // 🔴 ออกใน `tx` เดียวกับตราที่เพิ่งประทับ ⇒ ใบครบ = มี voucher เสมอ (พังตัวใดตัวหนึ่ง = ไม่ครบเลย)
-    if (card.rewardKind === "VOUCHER") {
-      const templateId = rewardConfigOf(card).templateId;
-      if (typeof templateId === "string" && templateId) {
-        const voucher = await import("@/lib/modules/voucher");
-        const res = await voucher.issue(
-          { tenantId: ctx.tenantId, systemId: ctx.systemId, actorUserId: ctx.actorUserId ?? null },
-          voucher.VOUCHER_SYSTEM_ACTOR,
-          {
-            customerIds: [current.customerId],
-            templateId,
-            origin: "STAMP",
-            originRef: { stampProgressId: current.id },
-            reason: `สะสมครบ ${card.slots} ตรา — ${card.name}`,
-          },
-          tx,
-        );
-        const issuedId = res.pending === true ? null : (res.vouchers[0]?.id ?? null);
-        if (issuedId) {
-          await tx.stampCardProgress.update({ where: { id: current.id }, data: { rewardVoucherId: issuedId } });
-          if (!firstVoucherId) firstVoucherId = issuedId;
-        }
+    if (prep.voucher) {
+      const voucher = await import("@/lib/modules/voucher");
+      const res = await voucher.issue(
+        { tenantId: ctx.tenantId, systemId: ctx.systemId, actorUserId: ctx.actorUserId ?? null },
+        voucher.VOUCHER_SYSTEM_ACTOR,
+        {
+          customerIds: [current.customerId],
+          templateId: prep.voucher.templateId,
+          origin: "STAMP",
+          originRef: { stampProgressId: current.id },
+          reason: `สะสมครบ ${card.slots} ตรา — ${card.name}`,
+        },
+        tx,
+        prep.voucher.prepared,
+      );
+      const issuedId = res.pending === true ? null : (res.vouchers[0]?.id ?? null);
+      if (issuedId) {
+        await tx.stampCardProgress.update({ where: { id: current.id }, data: { rewardVoucherId: issuedId } });
+        if (!firstVoucherId) firstVoucherId = issuedId;
       }
     }
 
@@ -721,6 +755,7 @@ type AddArgs = {
   idempotencyKey: string;
   /** ทางอัตโนมัติ (บิล/นัด) ตัดจำนวนลงให้พอดีโควตาวันนี้แทนการปฏิเสธทั้งก้อน */
   clampToDailyCap?: boolean;
+  prep: RewardPrep;
 };
 
 async function addStampInTx(tx: Tx, ctx: StampCtx, a: AddArgs, now: Date): Promise<AddStampResult | null> {
@@ -777,7 +812,7 @@ async function addStampInTx(tx: Tx, ctx: StampCtx, a: AddArgs, now: Date): Promi
   if (stamps < a.card.slots) {
     return { progressId: progress.id, stamps, cycle: progress.cycle, completed: false, rewardVoucherId: null, eventId: ev.id };
   }
-  const done = await completeCycle(tx, ctx, a.card, progress, stamps, now, a.unitId);
+  const done = await completeCycle(tx, ctx, a.card, progress, stamps, now, a.unitId, a.prep);
   return {
     progressId: progress.id,
     stamps,
@@ -834,6 +869,7 @@ export async function addStamp(ctx: StampCtx, actor: MemberActor, input: AddStam
   assertCanStamp(actor, card, cfg, customer, input.byPin ?? null, input.requireStaffPin === true, allBranches);
   assertEligible(card, customer, unitId);
 
+  const prep = await prepareReward(ctx, card, customer.id);
   const now = new Date();
   const isCustomer = actor.role === "CUSTOMER";
   const res = await prisma.$transaction(
@@ -851,6 +887,7 @@ export async function addStamp(ctx: StampCtx, actor: MemberActor, input: AddStam
           unitId,
           byUserId: isCustomer ? null : (actor.userId ?? ctx.actorUserId ?? null),
           idempotencyKey: key,
+          prep,
         },
         now,
       ),
@@ -903,6 +940,9 @@ async function voidEventInTx(tx: Tx, ctx: StampCtx, eventId: string, byUserId: s
   if (already) throw new StampStateError("ตรารายการนี้ถูกยกเลิกไปแล้ว — ไม่ต้องทำซ้ำ");
   if (ev.progress.completedAt) {
     throw new StampStateError("ใบนี้ถูกปิดและจ่ายรางวัลไปแล้ว — ยกเลิกตราย้อนหลังไม่ได้ ให้ปรับที่รางวัลแทน");
+  }
+  if (ownerUserId !== undefined && ev.progress.stamps < ev.count) {
+    throw new StampStateError("ตรานี้ถูกใช้แลกของไปแล้ว ย้อนกลับไม่ได้ — ให้ยกเลิกการแลกก่อน หรือให้ผู้จัดการร้านตรวจสอบ");
   }
   await tx.stampEvent.create({
     data: {
@@ -1175,6 +1215,7 @@ async function runAuto(
     if (await replayOf(key, ctx.tenantId)) continue; // ทำไปแล้วรอบก่อน → ไม่นับเป็นของใหม่
     try {
       assertEligible(c.card, customer, unitId);
+      const prep = await prepareReward(ctx, c.card, customer.id);
       const res = await prisma.$transaction(
         (tx) =>
           addStampInTx(
@@ -1191,6 +1232,7 @@ async function runAuto(
               byUserId: ctx.actorUserId ?? null,
               idempotencyKey: key,
               clampToDailyCap: true,
+              prep,
             },
             now,
           ),
@@ -1447,7 +1489,8 @@ export async function mergeProgress(
         await db.stampCardProgress.delete({ where: { id: p.id } });
         merged += 1;
         if (stamps >= p.card.slots) {
-          await completeCycle(db, ctx, p.card, { ...open, stamps }, stamps, now, null);
+          // รวมคนเกิดทีละครั้งและไม่ได้ถือ `lockHolder` — เตรียมกลาง tx เหมือนเดิมได้ (ไม่รู้ล่วงหน้าว่าใบไหนจะครบ)
+          await completeCycle(db, ctx, p.card, { ...open, stamps }, stamps, now, null, await prepareReward(ctx, p.card, input.keepId));
         }
         continue;
       }

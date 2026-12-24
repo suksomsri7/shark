@@ -245,9 +245,13 @@ export type ComputeEarnResult = {
   breakdown: EarnBreakdownRow[];
   base: { satang: number; points: number };
   cappedBy?: "dailyCap";
+  /** อัตราฐานที่ใช้คิด (สตางค์ต่อ 1 แต้ม · ก่อนตัวคูณ) — null = ร้านปิดการให้แต้ม */
+  satangPerPoint: number | null;
+  /** เพดานต่อวันของคนนี้ ณ ก่อนรายการนี้ — null = ร้านไม่ตั้งเพดาน (หรือคิดเฉพาะโบนัสเหตุการณ์) */
+  daily: { cap: number; earned: number; remaining: number } | null;
 };
 
-const EMPTY_RESULT: ComputeEarnResult = { points: 0, breakdown: [], base: { satang: 0, points: 0 } };
+const EMPTY_RESULT: ComputeEarnResult = { points: 0, breakdown: [], base: { satang: 0, points: 0 }, satangPerPoint: null, daily: null };
 
 /**
  * คิดแต้มที่สมาชิกจะได้จากบิล/เหตุการณ์ — **อ่านอย่างเดียว ไม่เขียนอะไรลงฐานข้อมูล**
@@ -379,7 +383,8 @@ export async function computeEarn(ctx: PointCtx, input: ComputeEarnInput, client
 
   // ── 6. เพดานต่อวัน (นับเฉพาะแต้มจากการขาย) ──
   let cappedBy: "dailyCap" | undefined;
-  if (settings.dailyCap !== null && salePoints > 0) {
+  let daily: ComputeEarnResult["daily"] = null;
+  if (settings.dailyCap !== null && sale) {
     const earnedToday = await client.pointLedger.aggregate({
       where: {
         tenantId: ctx.tenantId,
@@ -392,6 +397,7 @@ export async function computeEarn(ctx: PointCtx, input: ComputeEarnInput, client
     });
     const already = earnedToday._sum.delta ?? 0;
     const room = Math.max(0, settings.dailyCap - already);
+    daily = { cap: settings.dailyCap, earned: already, remaining: room };
     if (salePoints > room) {
       breakdown.push({
         kind: "DAILY_CAP",
@@ -422,5 +428,7 @@ export async function computeEarn(ctx: PointCtx, input: ComputeEarnInput, client
     breakdown,
     base: { satang: baseSatang, points: basePoints },
     ...(cappedBy ? { cappedBy } : {}),
+    satangPerPoint,
+    daily,
   };
 }
