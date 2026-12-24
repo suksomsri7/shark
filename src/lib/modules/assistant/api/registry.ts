@@ -93,4 +93,69 @@ const connectionsImmediateSet = defineOp({
   },
 });
 
-export const ASSISTANT_OPS: ApiOp[] = withRisk([immediateGet, immediateSet, connectionsList, connectionsImmediateSet], ASSISTANT_RISK);
+const LOG_TEST = "IL-1.1";
+const viewer = (actor: ApiActor) => ({ tenantId: actor.tenantId, userId: personInApp(actor) });
+
+const actionsList = defineOp({
+  id: "actions.list",
+  module: "assistant",
+  method: "GET",
+  path: "/actions",
+  kind: "read",
+  action: ACTION,
+  summary: "What connected AI apps did at once in this shop, newest first: your own connections, or everyone's for the shop owner. Includes which app (host and whether it is recognised), who connected it, the state and whether it can be undone.",
+  label: "งานที่ AI ทำไปแล้ว",
+  input: z
+    .object({
+      take: z.coerce.number().int().min(1).max(100).optional().describe("How many to return. Default 30."),
+      cursor: z.string().max(60).optional().describe("nextCursor of the previous page."),
+      connectionId: z.string().max(60).optional().describe("Only this connection."),
+      state: z.enum(["done", "undone", "unknown", "working"]).optional().describe("Only actions in this state. unknown = it ran but the result is not known."),
+    })
+    .strict(),
+  test: LOG_TEST,
+  async handler({ actor, input }) {
+    const v = viewer(actor);
+    const { listAtOnce } = await import("@/lib/ai/immediate-log");
+    return listAtOnce(v, input);
+  },
+});
+
+const actionsUndo = defineOp({
+  id: "actions.undo",
+  module: "assistant",
+  method: "POST",
+  path: "/actions/undo",
+  kind: "write",
+  action: ACTION,
+  auditAction: "assistant.api.actions.undo",
+  summary: "Undo changes an AI app did at once (up to 50, all of one connection, within 24 hours). Works even after immediate actions were turned off. Each id gets its own result. Notifications, webhooks and automation effects are not taken back.",
+  label: "ย้อนงานที่ AI ทำ",
+  input: z.object({ ids: z.array(z.string().min(1).max(60)).min(1).max(50).describe("Action ids from GET /actions.") }).strict(),
+  test: LOG_TEST,
+  async handler({ actor, input }) {
+    const v = viewer(actor);
+    const { undoAtOnce } = await import("@/lib/ai/immediate-log");
+    return undoAtOnce(v, input.ids);
+  },
+});
+
+const actionsSummary = defineOp({
+  id: "actions.summary",
+  module: "assistant",
+  method: "GET",
+  path: "/actions/summary",
+  kind: "read",
+  action: ACTION,
+  summary: "How many changes AI apps did at once on one day (Thailand time), how many were undone and how many have an unknown result.",
+  label: "สรุปงานที่ AI ทำของวัน",
+  input: z.object({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Day as YYYY-MM-DD. Default today.") }).strict(),
+  test: LOG_TEST,
+  async handler({ actor, input }) {
+    const v = viewer(actor);
+    const { atOnceSummary } = await import("@/lib/ai/immediate-log");
+    return atOnceSummary(v, input.day);
+  },
+});
+
+export const ASSISTANT_OPS: ApiOp[] = withRisk([immediateGet, immediateSet, connectionsList, connectionsImmediateSet, actionsList, actionsUndo, actionsSummary], ASSISTANT_RISK);

@@ -300,7 +300,7 @@ async function undoLevelGate(tenantId: string, kind: string): Promise<{ ok: true
  *   ระดับต่อระบบ → claim อะตอมมิก → ตรวจสภาพปัจจุบัน + ลงมือ (ล้ม = คืน claim) → แถว `undo:<kind>`
  * 🔴 `now` ใช้เฉพาะทดสอบ — route/แอป (S1.14) ห้ามรับค่านี้จากไคลเอนต์
  */
-export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Date()): Promise<{ ok: true; note: string } | { ok: false; note: string }> {
+export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Date(), opts: { /** AI เป็นคนสั่งย้อน (MCP leka_undo) */ agent?: boolean } = {}): Promise<{ ok: true; note: string } | { ok: false; note: string }> {
   const v = viewerOf(ctx);
   const id = typeof logId === "string" ? logId.trim() : "";
   if (!v || !id || ctx.actor.kind !== "member") return NOT_FOUND;
@@ -325,7 +325,9 @@ export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Da
     if (e instanceof ForbiddenError) return { ok: false, note: NO_UNDO_PERM_NOTE };
     throw e;
   }
-  const level = await undoLevelGate(ctx.tenantId, row.kind);
+  // native B2e (G5) ▸ งานที่ AI ทำทันที: คนย้อนได้เสมอแม้ร้านปิดระบบนี้จากผู้ช่วยแล้ว (ปิดเพราะไม่ไว้ใจ = ยิ่งต้องย้อนได้) · AI สั่งเองยังติดด่านเดิม ◂
+  const byAi = !opts.agent && row.proposalId ? await db.aiProposal.findFirst({ where: { id: row.proposalId, autoGrantId: { not: null } }, select: { id: true } }) : null;
+  const level = byAi ? ({ ok: true } as const) : await undoLevelGate(ctx.tenantId, row.kind);
   if (!level.ok) return { ok: false, note: level.reason };
 
   // claim อะตอมมิก — ผู้ชนะเท่านั้นลงมือ

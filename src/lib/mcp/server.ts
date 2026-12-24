@@ -29,6 +29,7 @@ import { LIMITS as OAUTH_LIMITS } from "@/lib/oauth/config";
 import type { ToolCtx } from "@/lib/ai/tools";
 import { clientOf } from "./call-log";
 import { isHrSecretTool } from "@/lib/modules/hr/api/tools"; // HRAPI-INT-2 ◂
+import { AT_ONCE_TOOLS, AT_ONCE_TOOL_NAMES, didAtOnce, runAtOnceTool } from "./at-once-tools"; // native B2e ◂
 import { FEEDBACK_TOOLS, FEEDBACK_TOOL_NAMES, bkkDateTime, captureInternalError, feedbackCaseStatus, isInternalError, openFeedbackCase, type FeedbackKey, type FeedbackOutcome } from "./feedback";
 
 export const LEKA_SERVER_INFO = { name: "leka", title: "Leka", version: "1.0.0" };
@@ -346,7 +347,9 @@ async function handleOAuthRpc(req: Request, id: JsonRpcId, method: string, param
 
   const [access, systems] = await Promise.all([getAccess(p.tenantId), tenantDb({ tenantId: p.tenantId }).appSystem.findMany({ where: { active: true }, select: { type: true } })]);
   const pc: McpPersonCtx = { tenantId: p.tenantId, actor: p.actor, access, openedSystemTypes: systems.map((s) => s.type), propose: p.propose, grantSkills: p.skills ? new Set(p.skills) : null };
-  if (method === "tools/list") return rpcResult(id, { tools: [...(await immediateSurface(p, listPersonSurface(pc, filter), WRITE_NOTE)), ...FEEDBACK_TOOLS] });
+  /** native B2e ▸ การเชื่อมที่ทำทันทีได้ตอนนี้ หรือเคยทำ (ปิดไปแล้วก็ยังดูและย้อนได้) ◂ */
+  const atOnceTools = async () => (await didAtOnce(p)) || (await atOnceOn(p));
+  if (method === "tools/list") return rpcResult(id, { tools: [...(await immediateSurface(p, listPersonSurface(pc, filter), WRITE_NOTE)), ...((await atOnceTools()) ? AT_ONCE_TOOLS.filter((t) => t.annotations.readOnlyHint || (p.propose && !filter.readOnly)) : []), ...FEEDBACK_TOOLS] });
 
   const name = toolName;
   const rawArgs = params.arguments;
@@ -364,6 +367,11 @@ async function handleOAuthRpc(req: Request, id: JsonRpcId, method: string, param
       const out: FeedbackOutcome = name === "leka_case_status" ? await feedbackCaseStatus(fbKey, a) : await openFeedbackCase(name === "leka_report_problem" ? "problem" : "feature", fbKey, a, intent);
       await log({ write: out.write, ok: out.ok, errorCode: out.ok ? null : out.code, caseId: out.ok ? (out.caseId ?? null) : null, signature: out.signature ?? null, secretOf: typeof a.tool === "string" ? a.tool.trim() : null }); // secretOf: HRAPI-FINAL-FIX N3 ◂
       return toolResult(id, out.ok ? { text: out.text, structured: { ok: true, ...out.data }, isError: false } : refusal(out.code, out.message));
+    }
+    if (AT_ONCE_TOOL_NAMES.has(name) && (await atOnceTools())) {
+      const o = await runAtOnceTool({ ...p, propose: p.propose && !filter.readOnly }, name, argsObj ?? {});
+      await log({ write: o.write, ok: o.ok, errorCode: o.ok ? null : o.code });
+      return toolResult(id, o.ok ? { text: o.text, structured: { ok: true, ...o.data }, isError: false } : refusal(o.code, o.message));
     }
     const v = personSurfaceVerdict(name, pc, filter);
     if (!v.ok) {
