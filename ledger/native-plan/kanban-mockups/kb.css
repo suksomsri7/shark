@@ -59,6 +59,13 @@
 
 /* ปุ่มหลักล่างจอ */
 .cta { position: absolute; left: 20px; right: 20px; bottom: 26px; height: 58px; border-radius: 29px; background: var(--acc); color: var(--onacc); font-size: 17px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 10px 24px rgba(0,0,0,0.2); }
+/* ปุ่มเพิ่ม = วงกลม + มุมล่างขวา (มติเจ้าของ 24 ธ.ค. แทนแถบยาว) */
+.fab { position: absolute; right: 20px; bottom: 26px; width: 60px; height: 60px; border-radius: 30px; display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 24px rgba(0,0,0,0.2); }
+.tb .fab { right: 24px; }
+.ph .fab, .tb .fab { color: var(--onacc); background: var(--acc); }
+.fab .i { width: 28px; height: 28px; }
+/* แท็บเล็ต: แผงการ์ดเลื่อนเข้าจากขวาทับจอเดิม (ไม่ใช่สองคอลัมน์ถาวร) */
+.slide { position: absolute; right: 0; top: 0; bottom: 0; width: 556px; background: var(--bg); border-left: 1px solid var(--line); box-shadow: var(--shadow); }
 .ph .cta, .tb .cta { color: var(--onacc); background: var(--acc); }
 .btn2 { height: 48px; border-radius: 24px; background: var(--chip); font-size: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; }
 

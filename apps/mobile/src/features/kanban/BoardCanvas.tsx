@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import Animated, { scrollTo, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useFrameCallback, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, { scrollTo, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useFrameCallback, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
@@ -15,6 +15,7 @@ import { BoardColumn } from "./BoardColumn";
 import { CardView } from "./CardView";
 import { armEdges, cardX, COL_PAD, COL_STRIDE, COL_W, CARD_GAP, EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, EDGE_X, EDGE_Y, HOLD_MS, hitCard, listH, listTop, MOVE_MS, PAGE_PAD, slotAt, TAB_HIT, TAP_SLOP, useDragUi, type DragUi } from "./drag";
 import type { KbCard } from "./model";
+import { revealX } from "./panel";
 import type { BoardData } from "./useBoard";
 
 /** ค้างชิดขอบนานเท่านี้ก่อนเปลี่ยนหน้า · เปลี่ยนแล้วพักก่อนเปลี่ยนต่อ */
@@ -43,6 +44,9 @@ export type CanvasProps = {
   onDragging: (on: boolean) => void;
   /** การ์ดที่เปิดอยู่ในแผงขวา */
   openId: string | null;
+  /** แท็บเล็ต: แผงการ์ดบังขอบขวาอยู่เท่านี้ (0 = ไม่มี) · ที่เผื่อท้ายแถวให้เลื่อนคอลัมน์สุดท้ายพ้นแผง (คงไว้จนแผงเลื่อนออกจบ) */
+  cover?: number;
+  tail?: number;
   /** แตะการ์ด */
   onOpen: (cardId: string) => void;
   /** กดค้างแล้วปล่อยโดยไม่ลาก · คำสั่งของโปรแกรมอ่านจอ */
@@ -70,6 +74,8 @@ export function BoardCanvas(p: CanvasProps) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const heights = useRef(new Map<string, number>()).current;
+  const cover = wide ? (p.cover ?? 0) : 0;
+  const tail = wide ? (p.tail ?? 0) : 0;
   const latest = useRef(p);
   latest.current = p;
 
@@ -144,6 +150,51 @@ export function BoardCanvas(p: CanvasProps) {
     return () => cancelAnimationFrame(h);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- เฉพาะขนาดเปลี่ยน
   }, [box.w, wide]);
+
+  // ── แผงการ์ดบังขอบขวา (แท็บเล็ต) ── W = ความกว้างที่เห็นจริง ⇒ เขตชิดขอบของท่าลากอยู่ที่ขอบแผง
+  const still = useReducedMotion();
+  const rowW = PAGE_PAD * 2 + n * COL_STRIDE - 12;
+  /** ความกว้างเนื้อหาที่เครื่องวาดแล้ว — ที่เผื่อท้ายแถวต้องมาก่อน ไม่งั้นเลื่อนไปไม่ถึง */
+  const drawnW = useRef(0);
+  const waiting = useRef(false);
+  /** ยกการ์ดขณะแผงเปิด = แผงปิด แต่ที่เผื่อท้ายแถวอยู่ต่อจนวางเสร็จ — บอร์ดเลื่อนใต้นิ้วแล้วการ์ดจะลงผิดคอลัมน์ */
+  const [spare, setSpare] = useState(0);
+  const room = Math.max(tail, spare);
+  const slideTo = useRef(() => {});
+  slideTo.current = () => {
+    const { openId } = p;
+    const i = cover ? columns.findIndex((x) => x.cards.some((k) => k.id === openId)) : -1;
+    if (cover && i < 0) return;
+    const view = box.w - cover;
+    const max = Math.max(0, rowW + (cover ? tail : 0) - box.w);
+    const colX = PAGE_PAD + i * COL_STRIDE;
+    const x = Math.min(max, i < 0 ? hx.value : revealX(hx.value, colX, COL_W, PAGE_PAD, view));
+    if (Math.abs(x - hx.value) > 1) hRef.current?.scrollTo({ x, animated: !still });
+  };
+  useEffect(() => {
+    if (!wide || !box.w) return;
+    W.value = box.w - cover;
+    if (!cover && dragRef.current) {
+      setSpare(tail);
+      return;
+    }
+    // เปิด: คอลัมน์ของการ์ดที่แตะต้องไม่ถูกแผงบัง · ปิด: เลื่อนกลับเข้าขอบไปพร้อมกับแผง
+    if (drawnW.current >= rowW + tail - 2) slideTo.current();
+    else waiting.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- เฉพาะตอนเปิด/ปิด/เปลี่ยนการ์ด/หมุนจอ (ข้อมูลบอร์ดเปลี่ยนห้ามดึงจอผู้ใช้)
+  }, [wide, box.w, cover, p.openId]);
+  useEffect(() => {
+    if (drag || !spare) return;
+    slideTo.current(); // วางเสร็จแล้วค่อยเลื่อนกลับเข้าขอบ
+    const h = setTimeout(() => setSpare(0), 400);
+    return () => clearTimeout(h);
+  }, [drag, spare]);
+  const onRowSize = useCallback((w: number) => {
+    drawnW.current = w;
+    if (!waiting.current) return;
+    waiting.current = false;
+    slideTo.current();
+  }, []);
 
   // ── จังหวะที่ JS ต้องรู้ ──
   const onLift = useCallback((id: string, c: number, i: number, height: number) => {
@@ -436,7 +487,7 @@ export function BoardCanvas(p: CanvasProps) {
           style={styles.fill}
           onLayout={(e: LayoutChangeEvent) => {
             const { width, height } = e.nativeEvent.layout; // อ่านทันที (บทเรียน build 28)
-            W.value = width;
+            W.value = width - cover;
             H.value = height;
             setBox((b) => (b.w === width && b.h === height ? b : { w: width, h: height }));
           }}
@@ -450,6 +501,7 @@ export function BoardCanvas(p: CanvasProps) {
               onScroll={onHScroll}
               scrollEventThrottle={16}
               showsHorizontalScrollIndicator={false}
+              onContentSizeChange={onRowSize}
               contentContainerStyle={wide ? styles.wideRow : undefined}
             >
               {columns.map((col, i) => (
@@ -480,6 +532,7 @@ export function BoardCanvas(p: CanvasProps) {
                   onMovePick={onMovePick}
                 />
               ))}
+              {room ? <View style={{ width: room }} /> : null}
             </Animated.ScrollView>
           ) : null}
           {drag ? <LiftedCard key={drag.card.id} ui={ui} card={drag.card} w={cw} h={drag.h} wide={wide} now={now} labelColors={p.labelColors} person={drag.card.assigneeUserId ? p.people[drag.card.assigneeUserId] : undefined} /> : null}
