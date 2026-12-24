@@ -344,7 +344,9 @@ try {
     const clobbered = async (times: number, over: Record<string, string | undefined>) => {
       switchOn(A, "KANBAN");
       const stale = await raw(SA.KANBAN);
-      const n0 = (await audits()).length;
+      // ร้าน A มีบอร์ดงานสองใบแล้ว (NSW-3.6) — นับเฉพาะใบที่ถูกเขียนทับ
+      const rows = async () => (await audits()).filter((x) => x.targetId === SA.KANBAN).length;
+      const n0 = await rows();
       const p = spawn("pnpm", [...ARGV, "set", A, "KANBAN", "off"], { env: env(over) });
       let out = "";
       let code: number | null | undefined;
@@ -357,7 +359,7 @@ try {
         await new Promise((r) => setTimeout(r, 150));
       }
       await end;
-      return { code, out, hits, native: (await raw(SA.KANBAN)).native, audits: (await audits()).length - n0 };
+      return { code, hits, audits: (await rows()) - n0, native: (await raw(SA.KANBAN)).native, out };
     };
     const once = await clobbered(1, { NATIVE_SWITCH_VERIFY_MS: undefined }); // เวลารอจริง
     chk("NSW-5.9", "ถูกเขียนทับหนึ่งครั้งหลังสั่ง off: ตรวจซ้ำเจอ เขียนใหม่ จบที่ WebView · exit 0 · audit ทั้งสองครั้ง", once.hits === 1 && once.code === 0 && once.native === undefined && /ถูกเขียนทับ/.test(once.out) && once.audits === 2, once);
