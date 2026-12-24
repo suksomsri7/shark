@@ -3,11 +3,13 @@
 // บริการตัวเดียวกับปุ่มเว็บ (`subscription.ts` ← `subscription-actions.ts`): ราคา ใบเสร็จ VAT และการลงบัญชีทั้งหมดมาจาก
 // `pos.createSale` ที่บริการเรียกอยู่แล้ว — ที่นี่ไม่มีสูตรเงินใด ๆ
 // 🔴 สิ่งที่ op ตรวจเพิ่มจากปุ่มเว็บ (action ของเว็บไม่ตรวจ): ลูกค้าต้องเป็นสมาชิกของระบบนี้ที่ผู้เรียกมองเห็น (ร้านอื่น/นอกสาขา = ไม่พบ) ·
-//    แพ็กเกจต้องเปิดขาย · สมาชิกที่ถูกรวมไปแล้วสมัครไม่ได้ · เก็บเงินไม่ผ่าน = ไม่ทิ้งแพ็กเกจที่ใช้งานได้โดยไม่มีบิล
+//    แพ็กเกจต้องเปิดขายและรอบยังไม่หมดอายุ · สมาชิกที่ถูกรวม/ปิดบัญชีแล้วสมัครไม่ได้ · ยกเลิกแทรกตอนกำลังเก็บเงินไม่ได้ · เก็บเงินไม่ผ่าน = ไม่ทิ้งแพ็กเกจที่ใช้งานได้โดยไม่มีบิล
 // 🔴 ตัวเลขเงินใช้ `z.number()` ไม่ใช่ `z.coerce`: null/"" จะกลายเป็น 0 = แพ็กเกจฟรีเงียบ ๆ
 
 import { z } from "zod";
-import { isUnitScoped } from "../../access";
+import { actorAuditId, actorAuditType } from "@/lib/api/actor";
+import { writeAudit } from "@/lib/core/audit";
+import { coversUnit, isUnitScoped } from "../../access";
 import { MemberConflictError, MemberNotFoundError } from "../../errors";
 import { actorScopeWhere } from "../../list";
 import { loadVisibleMember, memberRefs } from "../../profile";
@@ -129,7 +131,7 @@ const subsCreate = defineMemberOp({
   kind: "write",
   action: "member.subscription.create",
   summary:
-    "Subscribe a member to a package and record the payment. This is real money: when the package has a price and the shop has a POS, a paid bill is issued and posted to the books at once, so call it only after the money was received. One active package per member; a second one answers 409. If the bill cannot be issued the subscription is cancelled and the reason is returned. `bill` null in the reply means no money was recorded.",
+    "Subscribe a member to a package and record the payment. This is real money: when the package has a price and the shop has a POS, a paid bill is issued and posted to the books at once, so call it only after the money was received. One active package per member; a second one answers 409. If the bill cannot be issued the subscription is cancelled and the reason is returned. `bill` null in the reply means no money was recorded; `status` is the state after billing. A refused or failed answer is remembered with its Idempotency-Key for 24 hours: after fixing the cause (for example opening the shift), send the request again with a new Idempotency-Key.",
   label: "สมัครแพ็กเกจให้ลูกค้า (รับเงิน)",
   input: z
     .object({
@@ -138,19 +140,51 @@ const subsCreate = defineMemberOp({
       startAt: z
         .union([z.iso.date(), z.iso.datetime({ offset: true })])
         .optional()
-        .describe("First day as YYYY-MM-DD or an ISO-8601 instant. Default now."),
+        .describe("First day as YYYY-MM-DD or an ISO-8601 instant. Default now. The period must not be over already."),
+      unitId: z.string().trim().min(1).max(40).optional().describe("Branch that issues the bill. It must use this member system and have a POS. Default: the shop's first such branch."),
     })
     .strict(),
   test: "M21.1-S8.1",
-  async handler({ actor, params, input }) {
+  async handler({ actor, params, input, requestId }) {
     const ctx = memberCtxOf(actor);
-    const member = await loadVisibleMember(ctx, memberActorOf(actor), idOf(params.id));
-    const { row, plan, bill } = await plans.subscribeWithBill(ctx, {
-      customerId: member.id,
-      planId: input.planId,
-      payMethod: input.payMethod,
-      startAt: input.startAt ? new Date(input.startAt) : undefined,
-    });
+    const who = memberActorOf(actor);
+    const member = await loadVisibleMember(ctx, who, idOf(params.id));
+    if (input.unitId && !coversUnit(who, input.unitId)) throw new MemberNotFoundError(plans.UNIT_NOT_FOUND);
+    const { row, plan, bill } = await plans.subscribeWithBill(
+      ctx,
+      {
+        customerId: member.id,
+        planId: input.planId,
+        payMethod: input.payMethod,
+        startAt: input.startAt ? new Date(input.startAt) : undefined,
+        billUnitId: input.unitId,
+      },
+      // เก็บเงินไม่ผ่าน: แกนกลางไม่เขียน audit ให้คำสั่งที่ล้ม แต่แถวการสมัครที่ถูกเปิดแล้วยกเลิกอยู่ในฐานจริง ⇒ ต้องมีร่องรอยของมัน
+      (f) =>
+        writeAudit({
+          tenantId: ctx.tenantId,
+          actorType: actorAuditType(actor),
+          actorId: actorAuditId(actor),
+          action: "member.api.subscriptions.create.failed",
+          targetType: "MemberSubscription",
+          targetId: f.subscriptionId,
+          after: {
+            opId: "subscriptions.create",
+            requestId,
+            keyName: actor.keyName,
+            outcome: f.outcome,
+            reason: f.reason,
+            customerId: member.id,
+            planId: f.planId,
+            priceSatang: f.priceSatang,
+            payMethod: input.payMethod,
+            unitId: input.unitId ?? null,
+            saleId: null,
+            startAt: f.startAt.toISOString(),
+            endAt: f.endAt.toISOString(),
+          },
+        }),
+    );
     const data = jsonSafe({
       id: row.id,
       status: row.status,
@@ -160,7 +194,18 @@ const subsCreate = defineMemberOp({
       plan: { id: plan.id, name: plan.name, priceSatang: plan.priceSatang, periodDays: plan.periodDays },
       bill,
     });
-    return audited(data, "MemberSubscription", row.id, { customerId: row.customerId, planId: plan.id, saleId: bill?.saleId ?? null });
+    return audited(data, "MemberSubscription", row.id, {
+      customerId: row.customerId,
+      planId: plan.id,
+      priceSatang: plan.priceSatang,
+      payMethod: input.payMethod,
+      unitId: input.unitId ?? null,
+      saleId: bill?.saleId ?? null,
+      totalSatang: bill?.totalSatang ?? null,
+      status: row.status,
+      startAt: row.startAt.toISOString(),
+      endAt: row.endAt.toISOString(),
+    });
   },
 });
 
@@ -172,7 +217,7 @@ const subsCancel = defineMemberOp({
   kind: "danger",
   action: "member.subscription.cancel",
   summary:
-    "End a member's package now. The rest of the period is lost, no money is refunded and the bill stays as it is; refund the bill in the POS separately when that was agreed. It cannot be switched back on, only sold again. Not active any more answers 409.",
+    "End a member's package now. The rest of the period is lost, no money is refunded and the bill stays as it is; refund the bill in the POS separately when that was agreed. It cannot be switched back on, only sold again. Not active any more answers 409, and so does a package whose bill is being issued right now: try again a little later.",
   label: "ยกเลิกแพ็กเกจของลูกค้า",
   input: z.object({ reason: z.string().trim().min(5).max(200).describe("Why. Stored in the audit log.") }).strict(),
   test: "M21.1-S9.1",
@@ -187,7 +232,7 @@ const subsCancel = defineMemberOp({
         throw e instanceof MemberNotFoundError ? new MemberNotFoundError(SUB_NOT_FOUND) : e;
       });
     }
-    if (!(await plans.cancelSubscription(ctx, sub.id))) throw new MemberConflictError("แพ็กเกจนี้ไม่ได้ใช้งานอยู่แล้ว (หมดอายุหรือยกเลิกไปก่อนหน้า)");
+    if (!(await plans.cancelSubscriptionWhenBilled(ctx, sub))) throw new MemberConflictError("แพ็กเกจนี้ไม่ได้ใช้งานอยู่แล้ว (หมดอายุหรือยกเลิกไปก่อนหน้า)");
     return audited({ id: sub.id, status: "CANCELLED" }, "MemberSubscription", sub.id, {
       customerId: sub.customerId,
       planId: sub.planId,

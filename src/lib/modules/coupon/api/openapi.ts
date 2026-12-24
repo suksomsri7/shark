@@ -16,7 +16,7 @@ export const COUPON_DOC_INFO: ApiDocInfo = {
     "3. Personal codes issued to one member are hidden unless the key also holds `member.promo.manage`.",
     "4. Money is in satang (100 satang = 1 baht). Timestamps are ISO-8601; send an offset when you write.",
     "5. Every write needs an `Idempotency-Key` header. The same key with the same body replays the first answer; with a different body it fails with 409 `idempotency_conflict`.",
-    `6. Limits per key and minute: ${API_RATE_LIMITS.read.limit} reads, ${API_RATE_LIMITS.write.limit} writes.`,
+    `6. Limits per key and minute: ${API_RATE_LIMITS.read.limit} reads, ${API_RATE_LIMITS.write.limit} writes, ${API_RATE_LIMITS.report.limit} discount checks (POST /coupons/validate).`,
     "7. Success is `{ data, requestId }`. Failure is `{ error: { code, message_th, message_en, hint?, details? }, requestId }`.",
   ].join("\n"),
   securityDescription: "API key bound to the shop's coupon system. Send it as `Authorization: Bearer <key>`.",

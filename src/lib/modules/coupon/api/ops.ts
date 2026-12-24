@@ -133,7 +133,7 @@ const create = defineCouponOp({
   kind: "write",
   action: "coupon.coupon.create",
   summary:
-    "Create a discount code. It works straight away, or from `startAt`. The code is stored in capitals, must be unique in this coupon system and may only use A-Z, digits, hyphen and underscore. Send `percent` for PERCENT and `valueSatang` for FIXED.",
+    "Create a discount code. It works straight away, or from `startAt`. The code is stored in capitals, must be unique in this coupon system and may only use A-Z, digits, hyphen and underscore. Send `percent` for PERCENT and `valueSatang` for FIXED. A refused or failed answer is remembered with its Idempotency-Key for 24 hours: after fixing the cause (for example choosing a free code), send the request again with a new Idempotency-Key.",
   label: "สร้างคูปอง",
   input: z
     .object({
@@ -163,7 +163,7 @@ const update = defineCouponOp({
   path: "/coupons/{id}",
   kind: "write",
   action: "coupon.coupon.create",
-  summary: "Change a coupon's amount, limits, window or name. Send only what changes; null clears a limit. The code and the discount type never change, because customers already hold them.",
+  summary: "Change a coupon's amount, limits, window or name. Send only what changes; null clears a limit. The code and the discount type never change, because customers already hold them. A refused or failed answer is remembered with its Idempotency-Key for 24 hours: after fixing the cause, send the request again with a new Idempotency-Key.",
   label: "แก้ไขคูปอง",
   input: z
     .object({
@@ -214,6 +214,8 @@ const validate = defineCouponOp({
   method: "POST",
   path: "/coupons/validate",
   kind: "read",
+  // เดาโค้ดได้ทีละคำขอ ⇒ ถังเข้มสุดของแกน (30/นาที) ไม่ใช่ถังอ่าน (300/นาที)
+  rate: "report",
   action: COUPON_READ,
   summary:
     "Can this code be used on this amount, and how much does it take off? Answers `ok: true` with `discountSatang`, or `ok: false` with `reason` and a Thai `message_th`. Writes nothing and never reserves the code.",

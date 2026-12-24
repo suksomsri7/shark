@@ -11,7 +11,7 @@ REST API for one coupon system of a shop. It works for shops that use coupons wi
 3. Personal codes issued to one member are hidden unless the key also holds `member.promo.manage`.
 4. Money is in satang (100 satang = 1 baht). Timestamps are ISO-8601; send an offset when you write.
 5. Every write needs an `Idempotency-Key` header. The same key with the same body replays the first answer; with a different body it fails with 409 `idempotency_conflict`.
-6. Limits per key and minute: 300 reads, 60 writes.
+6. Limits per key and minute: 300 reads, 60 writes, 30 discount checks (POST /coupons/validate).
 7. Success is `{ data, requestId }`. Failure is `{ error: { code, message_th, message_en, hint?, details? }, requestId }`.
 
 ## Operations
@@ -46,7 +46,7 @@ Scope `member.promo.read`
 
 ### POST /coupons
 
-Create a discount code. It works straight away, or from `startAt`. The code is stored in capitals, must be unique in this coupon system and may only use A-Z, digits, hyphen and underscore. Send `percent` for PERCENT and `valueSatang` for FIXED.
+Create a discount code. It works straight away, or from `startAt`. The code is stored in capitals, must be unique in this coupon system and may only use A-Z, digits, hyphen and underscore. Send `percent` for PERCENT and `valueSatang` for FIXED. A refused or failed answer is remembered with its Idempotency-Key for 24 hours: after fixing the cause (for example choosing a free code), send the request again with a new Idempotency-Key.
 
 Scope `coupon.coupon.create` · needs `Idempotency-Key`
 
@@ -67,7 +67,7 @@ Scope `coupon.coupon.create` · needs `Idempotency-Key`
 
 ### PATCH /coupons/{id}
 
-Change a coupon's amount, limits, window or name. Send only what changes; null clears a limit. The code and the discount type never change, because customers already hold them.
+Change a coupon's amount, limits, window or name. Send only what changes; null clears a limit. The code and the discount type never change, because customers already hold them. A refused or failed answer is remembered with its Idempotency-Key for 24 hours: after fixing the cause, send the request again with a new Idempotency-Key.
 
 Scope `coupon.coupon.create` · needs `Idempotency-Key`
 

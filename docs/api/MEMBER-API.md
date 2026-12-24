@@ -2578,7 +2578,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/members/123/status" \
 
 #### `subscriptions.create`
 
-**POST /members/{id}/subscriptions** - Subscribe a member to a package and record the payment. This is real money: when the package has a price and the shop has a POS, a paid bill is issued and posted to the books at once, so call it only after the money was received. One active package per member; a second one answers 409. If the bill cannot be issued the subscription is cancelled and the reason is returned. `bill` null in the reply means no money was recorded. · scope: `member.subscription.create` · write
+**POST /members/{id}/subscriptions** - Subscribe a member to a package and record the payment. This is real money: when the package has a price and the shop has a POS, a paid bill is issued and posted to the books at once, so call it only after the money was received. One active package per member; a second one answers 409. If the bill cannot be issued the subscription is cancelled and the reason is returned. `bill` null in the reply means no money was recorded; `status` is the state after billing. A refused or failed answer is remembered with its Idempotency-Key for 24 hours: after fixing the cause (for example opening the shift), send the request again with a new Idempotency-Key. · scope: `member.subscription.create` · write
 
 Path parameters: `id` (required).
 
@@ -2586,7 +2586,8 @@ Path parameters: `id` (required).
 | --- | --- | --- | --- |
 | `planId` | string | yes | Package id from GET /plans. It must be on sale. · min length 1 · max length 40 |
 | `payMethod` | enum("CASH", "PROMPTPAY") | yes | How the money was received. |
-| `startAt` | one of several shapes | no | First day as YYYY-MM-DD or an ISO-8601 instant. Default now. · format date |
+| `startAt` | one of several shapes | no | First day as YYYY-MM-DD or an ISO-8601 instant. Default now. The period must not be over already. · format date |
+| `unitId` | string | no | Branch that issues the bill. It must use this member system and have a POS. Default: the shop's first such branch. · min length 1 · max length 40 |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/subscriptions" \
@@ -4112,7 +4113,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/segments/123" \
 
 #### `subscriptions.cancel`
 
-**POST /subscriptions/{id}/cancel** - End a member's package now. The rest of the period is lost, no money is refunded and the bill stays as it is; refund the bill in the POS separately when that was agreed. It cannot be switched back on, only sold again. Not active any more answers 409. · scope: `member.subscription.cancel` · danger
+**POST /subscriptions/{id}/cancel** - End a member's package now. The rest of the period is lost, no money is refunded and the bill stays as it is; refund the bill in the POS separately when that was agreed. It cannot be switched back on, only sold again. Not active any more answers 409, and so does a package whose bill is being issued right now: try again a little later. · scope: `member.subscription.cancel` · danger
 
 Path parameters: `id` (required).
 
