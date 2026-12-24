@@ -49,6 +49,7 @@ const en: Record<I18nKey, string> = {
   "sec.panel.close": "Close systems panel",
   "sec.panel.reorderA11y": "Press and hold, then drag to move {name}",
   "sec.top.systems": "Enabled systems",
+  "sys.openWeb": "Open web version",
   "sec.role.OWNER": "Owner",
   "sec.role.MANAGER": "Manager",
   "sec.role.STAFF": "Staff",
