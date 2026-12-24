@@ -5,7 +5,7 @@
 //   HIDEWEB-4  ต้นทาง (static): จุดซ่อนทุกจุดอ่านสวิตช์ · ไม่มีการอ่าน env ฝั่งไคลเอนต์ · ไม่มีคำต้องห้ามในหน้าใหม่ · ภาพ/DOM จริงอยู่ที่ visual-hide-own-ai.mts
 //   (รอบแก้ H2-R1 · เขียนก่อนตัวแก้) HIDEWEB-5 แผนหลายขั้น · -6 ยอด/ค่าบนการ์ดบัญชีและบิลขาย · -7 action ที่ซ่อนถูกยิงตรง + การ์ดวงเงิน ·
 //   (รอบแก้ H2-R2) HIDEWEB-12 สกุลต่างประเทศ · -13 ยอดของทุกงานลงเงิน · -14 ชื่อสิ่งที่อ้างถึง · -15 แก้ก่อนอนุมัติ · -16 ปลอมบรรทัด/ชื่อสมุด · -17 CRM/สมาชิก/opId/แผนของแอป · -18 กดพร้อมกัน · -19 ข้อความ
-//   (รอบแก้ H2-R3) HIDEWEB-20 ทุกงานเขียนของบัญชีถูกจัดประเภท + ยอดของงานที่เพิ่ม · -21 ค่าธรรมเนียม · -22 ชื่อ/ไม่พบ/อ่านไม่ได้ ของสมาชิก-CRM · -23 ข้อความยาว/อักขระขึ้นบรรทัด · -24 แก้ใบที่ไม่ใช่บัญชี · -25 ข้ามสมุด · -26 MCP รายการ · -27 VAT บนการ์ด · -28 (H2-R3b) หัวภายใน/ภายนอก
+//   (รอบแก้ H2-R3) HIDEWEB-20 ทุกงานเขียนของบัญชีถูกจัดประเภท + ยอดของงานที่เพิ่ม · -21 ค่าธรรมเนียม · -22 ชื่อ/ไม่พบ/อ่านไม่ได้ ของสมาชิก-CRM · -23 ข้อความยาว/อักขระขึ้นบรรทัด · -24 แก้ใบที่ไม่ใช่บัญชี · -25 ข้ามสมุด · -26 MCP รายการ · -27 VAT บนการ์ด · -28 (H2-R3b) หัวภายใน/ภายนอก · -29 (H2-R3c) ใบเงินเดือนกับการเชื่อมที่ไม่ติ๊กเงินเดือน
 //   HIDEWEB-8 ใบท่วม 201 ใบ · -9 ชุด/สลับร้าน/ใบจบแล้ว/คนถูกถอด/การเชื่อมถูกตัด/หมดอายุ · -10 ข้อความตามสวิตช์ · -11 ตัวเลขเมนู
 // ทุกข้อรันทั้งสวิตช์ปิด (ค่าเริ่มต้น) และเปิดเมื่อเกี่ยวข้อง · สร้างร้านของตัวเอง ลบเมื่อจบ · fetch ออกนอกถูกกั้น
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-hide-own-ai-web.mts
@@ -1346,7 +1346,7 @@ try {
       const bill2 = await x.bill(222_300);
       const no2 = (await P.accountDocument.findUnique({ where: { id: bill2 } })).docNo as string;
       const mine = await inApp("account_void_document", { documentId: bill2, reason: "ออกผิดใบ" });
-      got.push({ sw, no, ok: ok.ok, log: logRow?.summary ?? null, head: m.head, raw: m.raw.includes(no) || /รับเหมา/.test(m.raw), mine: mine.summary, no2 });
+      got.push({ sw, no, ok: ok.ok, log: logRow?.summary ?? null, head: m.head, raw: /บันทึกค่าใช้จ่าย EX-/.test(m.raw) || m.raw.includes(no) || /รับเหมา/.test(m.raw), mine: mine.summary, no2 });
     }
     OFF();
     chk("HIDEWEB-28.1", "ยกเลิกเอกสารผ่าน AI ภายนอก (สวิตช์ปิด/เปิด): บันทึกการกระทำมีเลขเอกสาร", got.every((g) => g.ok && String(g.log).includes(g.no)), got);
@@ -1386,6 +1386,49 @@ try {
     const tpl = (priceMode: string) => ({ name: "ค่าเช่า", docType: "INVOICE", contactId: x.shop.cust.id, frequency: "MONTHLY", dayOfMonth: 1, startDate: today, leadDays: 0, active: true, autoApprove: true, template: { priceMode, lines: [{ name: "ค่าเช่าเรือ", qty: 1, unitPriceSatang: 1_000_000, vatRateBp: 700 }] } });
     const [n1, n2] = [await x.card("account_create_recurring", tpl("NO_VAT")), await x.card("account_create_recurring", tpl("EXCL_VAT"))];
     chk("HIDEWEB-28.6", "เอกสารประจำแบบไม่มี VAT: การ์ดไม่แสดงอัตรา 7% และยอดไม่รวม VAT · แบบก่อน VAT ยังแสดง", /ไม่มี VAT/.test(n1.summary) && !/7%/.test(n1.summary) && n1.fence?.amountSatang === 1_000_000 && /7%/.test(n2.summary) && n2.fence?.amountSatang === 1_070_000, [n1.summary, n2.summary]);
+  });
+  await group("HIDEWEB-29", "H2-R3c: การเชื่อมที่ไม่ได้ติ๊กเงินเดือน เสนองานกับใบเงินเดือน — ข้อความที่คืนไม่มียอด (การ์ดในแอปเต็มเหมือนเดิม)", async () => {
+    const x = await acct();
+    const { T, SYS, ctx, today } = x;
+    const { SKILLS }: Any = await imp("@/lib/ai/skills");
+    const { HR_CONSENT_MARK }: Any = await imp("@/lib/modules/hr/api/consent");
+    const { PAYROLL_MASK_LABEL: LABEL }: Any = await imp("@/lib/modules/account/payroll-mask");
+    const NAMES = ["account_reverse_journal", (x.ops.accountToolInfos() as Any[]).find((i) => i.opId === "reconcile.accept-proposal").name as string];
+    const book = [...new Set((SKILLS as Any[]).filter((k) => NAMES.some((n) => k.tools.includes(n))).map((k) => k.id as string))];
+    const link = async (clientName: string, skills: string[]) => {
+      const g = await P.mcpOAuthGrant.create({ data: { tenantId: T, userId: x.shop.owner.id, clientId: `${TAG}-${clientName}`, clientName, redirectHost: "qc.invalid", scope: "leka:read leka:propose", resource: ocfg.mcpResource(origin.origin), skills } });
+      return (await otok.issueTokens(prisma, { grantId: g.id, tenantId: T, clientId: g.clientId, scope: g.scope, resource: g.resource, grantCreatedAt: g.createdAt })).access_token as string;
+    };
+    const [noPay, withPay] = [await link("ไม่ติ๊กเงินเดือน", book), await link("ติ๊กเงินเดือน", [...book, HR_CONSENT_MARK, "hr_payroll"])];
+    const call = async (bearer: string, name: string, a: Any) => { const r: Response = await mcpRoute.POST(new Request("http://qc.invalid/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++rid, method: "tools/call", params: { name, arguments: a } }) })); const j: Any = await r.json(); const sc = j?.result?.structuredContent ?? {}; return { id: sc.proposalId as string | undefined, head: String(sc.summary ?? ""), raw: JSON.stringify(j), card: String((sc.proposalId ? await P.aiProposal.findUnique({ where: { id: sc.proposalId } }) : null)?.summary ?? "") }; };
+    const AMT = 4_500_000;
+    const [dr, cr] = await P.accountLedger.findMany({ where: { ...ctx }, take: 2, orderBy: { code: "asc" } });
+    let no = 0;
+    const entry = async (memo: string, refType: string | null) => (await P.accountJournalEntry.create({ data: { ...ctx, docNo: `PV-${today.slice(0, 7)}-29${String(++no).padStart(2, "0")}`, book: "PAYMENTS", journal: "PAYMENT", date: new Date(), periodKey: today.slice(0, 7), source: "AUTO", memo, refType, ...(refType ? { refId: `${TAG}-run` } : {}), lines: { create: [{ ...ctx, accountId: dr.id, debit: AMT, note: memo }, { ...ctx, accountId: cr.id, credit: AMT, note: memo }] } } })).id as string;
+    const info = (n: string) => (x.ops.accountToolInfos() as Any[]).find((i) => i.name === n).parameters.required[0] as string;
+    const rev = (id: string) => ({ [info(NAMES[0]!)]: id, reason: "ลงผิดใบ" });
+    const leaks = (t: string) => t.includes(baht2(AMT)) || t.includes(String(AMT)) || /เงินเดือน\s*งวด/.test(t);
+    const got: Any[] = [];
+    for (const [sw, set] of [["ปิด", OFF], ["เปิด", ON]] as const) {
+      set();
+      const [p1, p2, rent] = [await entry("จ่ายเงินเดือนงวด 2026-12", "hr-payroll"), await entry("จ่ายเงินเดือนงวด 2026-12", "hr-payroll"), await entry("ค่าเช่าร้าน", null)];
+      got.push({ sw, hid: await call(noPay, NAMES[0]!, rev(p1)), open: await call(withPay, NAMES[0]!, rev(p2)), rent: await call(noPay, NAMES[0]!, rev(rent)) });
+    }
+    OFF();
+    chk("HIDEWEB-29.1", "ไม่ติ๊กเงินเดือน + กลับรายการใบเงินเดือน: ข้อเสนอเกิด การ์ดมียอด แต่คำตอบมีแค่ป้ายจำกัดสิทธิ์", got.every((g) => !!g.hid.id && g.hid.card.includes(baht2(AMT)) && !leaks(g.hid.raw) && g.hid.head === LABEL), got.map((g) => [g.sw, g.hid.head, g.hid.raw.slice(0, 300)]));
+    chk("HIDEWEB-29.2", "ติ๊กเงินเดือน: ได้หัวปกติพร้อมยอด · ใบที่ไม่ใช่เงินเดือนของแอปที่ไม่ติ๊ก: ได้หัวปกติพร้อมยอด", got.every((g) => [g.open, g.rent].every((r) => !!r.id && /กลับรายการ/.test(r.head) && r.head.includes(baht2(AMT)))), got.map((g) => [g.sw, g.open.head, g.rent.head, g.rent.raw.slice(0, 200)]));
+    // แถว statement ที่คำอธิบายเป็นเงินเดือน · แถวที่คำอธิบายไม่บอกแต่ผูก/เสนอผูกกับใบเงินเดือน · แถวทั่วไป
+    const pay3 = await entry("จ่ายเงินเดือนงวด 2026-12", "hr-payroll");
+    const fin3 = (await x.fin.createFinanceAccount({ ...ctx, type: "BANK", name: "ออมทรัพย์ 29", bankName: "กรุงไทย" })).id as string;
+    const st = await P.accountBankStatement.create({ data: { ...ctx, financeId: fin3, periodKey: today.slice(0, 7), source: "GENERIC", fileName: "r29.csv", closingBalanceSatang: 0 } });
+    const ln = async (seq: number, description: string, extra: Any = {}) => (await P.accountBankStatementLine.create({ data: { ...ctx, statementId: st.id, financeId: fin3, seq, txDate: new Date(), description, amountSatang: -AMT, fingerprint: `${TAG}-r29-${seq}`, suggestedKind: "FEE", suggestedConfidence: 80, ...extra } })).id as string;
+    const arg = info(NAMES[1]!);
+    const [s1, s2, s3] = [await call(noPay, NAMES[1]!, { [arg]: await ln(1, "จ่ายเงินเดือนงวด 2026-12") }), await call(noPay, NAMES[1]!, { [arg]: await ln(2, "BULK PAYMENT", { suggestedEntryId: pay3 }) }), await call(noPay, NAMES[1]!, { [arg]: await ln(3, "ค่าธรรมเนียม") })];
+    chk("HIDEWEB-29.3", "รับข้อเสนอแถว statement ที่เป็นเงินเดือน (จากคำอธิบาย / จากใบที่ผูก): ไม่มียอดในคำตอบ · แถวทั่วไปมียอด", [s1, s2].every((r) => !!r.id && r.card.includes(baht2(AMT)) && !leaks(r.raw) && r.head === LABEL) && s3.head.includes(baht2(AMT)), [s1, s2, s3]);
+    await x.limits({ OWNER: 1_000_000 });
+    const [o1, o2, o3] = [await call(noPay, NAMES[0]!, rev(await entry("จ่ายเงินเดือนงวด 2026-12", "hr-payroll"))), await call(withPay, NAMES[0]!, rev(await entry("จ่ายเงินเดือนงวด 2026-12", "hr-payroll"))), await call(noPay, NAMES[0]!, rev(await entry("ค่าเช่าร้าน", null)))];
+    await x.limits({});
+    chk("HIDEWEB-29.4", "ข้อความเกินวงเงินของใบเงินเดือน: ยังบอกว่าเกินวงเงิน แต่ไม่มียอดของใบ · ผู้มีหัวข้อเงินเดือน/ใบทั่วไปยังเห็นยอด", [o1, o2, o3].every((r) => !r.id && /เกินวงเงิน/.test(r.raw)) && !leaks(o1.raw) && [o2, o3].every((r) => r.raw.includes(baht2(AMT))), [o1.raw, o2.raw, o3.raw]);
   });
 } finally {
   OFF();
