@@ -3,6 +3,7 @@
 //   เขียน (1): เส้นทางใหม่ = ลองก่อน เซิร์ฟเวอร์ไม่รู้จัก ⇒ ทางเดิม แล้วจำไว้จนปิดแอป (`withFallback`)
 //   เขียน (2): ช่องใหม่ในคำสั่งเดิม = ห้ามลอง (schema ของรุ่นก่อนเป็น .strict() ⇒ ช่องเกิน = 422 เหมือนกรอกผิด) ส่งเมื่อคำตอบอ่านพิสูจน์แล้วว่าเป็นรุ่นใหม่
 import type { ArchCard, ArchColumn } from "./archiveStore";
+import type { ViewerCan } from "./boardStore";
 import type { CardInfo, Person } from "./cardStore";
 import type { HomeBoard, HomeTask } from "./home";
 import type { BoardRole } from "./model";
@@ -160,4 +161,17 @@ export const archiveOf = (r: ApiArchive): { cards: ArchCard[]; columns: ArchColu
   cards: r.cards.map((x) => ({ id: x.id, title: x.title, at: x.archivedAt, by: x.archivedBy?.name ?? null, column: x.columnName })),
   columns: r.columns.map((x) => ({ id: x.id, name: x.name, at: x.archivedAt, cards: x.cardCount })),
 });
-export type Template = { id: string; key: string | null; name: string };
+/** columns/cards = จำนวนคอลัมน์และงานตัวอย่างในแม่แบบ · ไม่มี = เซิร์ฟเวอร์ไม่บอก */
+export type Template = { id: string; key: string | null; name: string; columns?: number; cards?: number };
+export type ApiTemplate = { id: string; key: string | null; name: string; structure?: { columns?: unknown; cards?: unknown } | null };
+export function templateOf(x: ApiTemplate): Template {
+  const { columns, cards } = x.structure ?? {};
+  return { id: x.id, key: x.key, name: x.name, ...(Array.isArray(columns) ? { columns: columns.length } : {}), ...(Array.isArray(cards) ? { cards: cards.length } : {}) };
+}
+
+/** boards.get.viewerCan: รุ่นก่อน K3 = ไม่มี · K3 = moveCard/createCard · รุ่นถัดไป (K3d) เพิ่มแถวเมนู — ช่องที่ไม่มี = ไม่รู้ ให้ store ใช้บทบาทบอร์ดแล้วปิดเมื่อ 403 */
+const CAN_KEYS = ["moveCard", "createCard", "rename", "archive", "createColumn", "renameColumn", "moveColumn", "archiveColumn", "restoreColumn", "restoreCard"] as const;
+export function boardCanOf(v: Partial<Record<string, unknown>> | null | undefined): ViewerCan | null {
+  if (!v) return null;
+  return Object.fromEntries(CAN_KEYS.flatMap((k) => (typeof v[k] === "boolean" ? [[k, v[k]]] : [])));
+}

@@ -1,0 +1,58 @@
+// ตรรกะของแผ่นเมนูบอร์ด/คอลัมน์ และแผ่นสร้างบอร์ด — ล้วน ไม่แตะ React (ข้อสอบ: apps/mobile/qc/kanban-k5c-logic.mjs)
+import type { BoardData, Manage } from "./boardStore";
+import type { KbColumn } from "./model";
+import type { KbKey } from "./strings";
+import type { Template } from "./wire";
+
+/** TODO(K5c-notes คำขอ 7): เปิดเมื่อ `boards.restore` เปิดในประตูแอปและมีที่ให้กู้บอร์ด — วันนี้เก็บแล้วเอากลับจากที่ไหนไม่ได้เลย จึงไม่แสดงแถว */
+export const BOARD_RESTORABLE: boolean = false;
+
+/** มีอะไรให้ทำกับคอลัมน์ไหม */
+export const canColumns = (m: Manage): boolean => m.addColumn || m.renameColumn || m.moveColumn || m.doneColumn || m.dropColumn;
+
+export type BoardRow = "star" | "watch" | "columns" | "archived" | "rename" | "archive";
+/** แถวของเมนู ⋯ ตามลำดับในแบบ BoardMenu.png */
+export function boardRows({ manage, starred, watching }: Pick<BoardData, "manage" | "starred" | "watching">): BoardRow[] {
+  const on: [BoardRow, boolean][] = [
+    ["star", starred !== null],
+    ["watch", watching !== null], // ขึ้นเมื่อเซิร์ฟเวอร์บอกสถานะปัจจุบันเท่านั้น
+    ["columns", canColumns(manage)],
+    ["archived", true],
+    ["rename", manage.rename],
+    ["archive", manage.archive && BOARD_RESTORABLE],
+  ];
+  return on.flatMap(([id, show]) => (show ? [id] : []));
+}
+
+export type ColumnRow = "rename" | "left" | "right" | "done" | "add" | "archive";
+/** แถวของเมนูคอลัมน์ตามลำดับในแบบ ColumnMenu.png · เซิร์ฟเวอร์รับเก็บเฉพาะคอลัมน์ว่างที่ไม่ใช่คอลัมน์สุดท้าย */
+export function columnRows({ manage: m, columns }: Pick<BoardData, "manage" | "columns">, index: number): ColumnRow[] {
+  const on: [ColumnRow, boolean][] = [
+    ["rename", m.renameColumn],
+    ["left", m.moveColumn && index > 0],
+    ["right", m.moveColumn && index < columns.length - 1],
+    ["done", m.doneColumn],
+    ["add", m.addColumn],
+    ["archive", m.dropColumn && columns.length > 1 && !columns[index]?.cards.length],
+  ];
+  return on.flatMap(([id, show]) => (show ? [id] : []));
+}
+/** ปิดธงเสร็จของคอลัมน์ที่มีการ์ด = วันที่ทำเสร็จหายถาวร (เปิดกลับได้วันใหม่) ⇒ ถามก่อน */
+export const asksUndone = (col: KbColumn): boolean => col.isDoneColumn && col.cards.length > 0;
+
+/** แม่แบบที่ใช้ได้ทุกธุรกิจ (scripts/seed-kanban-templates) */
+const GENERAL = "weekly";
+/** `picked`: undefined = ยังไม่ได้เลือกเอง · null = บอร์ดเปล่า · `blank` = คนนี้สร้างบอร์ดเปล่าได้
+ *  ไม่มีแม่แบบให้เลือก: เจ้าของร้านยังสร้างบอร์ดเปล่าได้ คนอื่นต้องรอแม่แบบ */
+export function templatePick(list: Template[] | null | "bad", picked: string | null | undefined, blank: boolean): { all: Template[]; chosen: Template | null; ready: boolean } {
+  const all = Array.isArray(list) ? list : [];
+  const auto = all.find((x) => x.key === GENERAL) ?? all[0];
+  const chosen = picked === null ? null : (all.find((x) => x.id === picked) ?? auto ?? null);
+  return { all, chosen, ready: list !== null && (!!chosen || blank) };
+}
+/** แม่แบบใส่อะไรลงบอร์ดบ้าง — บอกจำนวนงานตัวอย่างตรง ๆ · เซิร์ฟเวอร์ไม่บอกจำนวน = "มีงานตัวอย่าง" */
+export function templateWords(x: Template): { note: KbKey; sub: KbKey; vars: { cols: number; n: number } } {
+  const vars = { cols: x.columns ?? 0, n: x.cards ?? 0 };
+  if (!x.columns || x.cards === undefined) return { note: "templateNoteSome", sub: "templateSubSome", vars };
+  return x.cards ? { note: "templateNote", sub: "templateSub", vars } : { note: "templateNoteNone", sub: "templateSubNone", vars };
+}

@@ -20,7 +20,7 @@ const STUB = {
   "@/src/api/client": "export class ApiError extends Error { constructor(s, c, d) { super(c); this.status = s; this.code = c; this.detail = d; } } export const BASE_URL = 'http://x'; export const api = async () => ({ items: [] });",
 };
 await build({
-  stdin: { contents: ["lookup", "search", "archiveStore", "boardStore", "cardStore", "wire", "net", "model", "api"].map((f) => `export * from "./${f}.ts";`).join("\n"), resolveDir: SRC, loader: "ts" },
+  stdin: { contents: ["lookup", "search", "archiveStore", "boardStore", "cardStore", "wire", "net", "model", "menus", "bus", "strings", "api"].map((f) => `export * from "./${f}.ts";`).join("\n"), resolveDir: SRC, loader: "ts" },
   bundle: true, format: "esm", platform: "node", outfile: join(dir, "m.mjs"), logLevel: "error",
   plugins: [{ name: "app", setup(b) {
     b.onResolve({ filter: /./ }, (a) => (a.path in STUB ? { path: a.path, namespace: "stub" } : null));
@@ -30,7 +30,7 @@ await build({
 });
 const M = await import(pathToFileURL(join(dir, "m.mjs")).href);
 rmSync(dir, { recursive: true, force: true });
-const { Lookup, NO_FILTER, isBlank, queriesOf, sortHits, runSearch, mergeLabels, ArchiveStore, BoardStore, CardStore, placeColumn, withDeadline, cardOf, archiveOf, manageApi, archiveApi, cardWrites, kanbanApi } = M;
+const { Lookup, NO_FILTER, isBlank, queriesOf, sortHits, runSearch, mergeLabels, ArchiveStore, BoardStore, CardStore, placeColumn, withDeadline, cardOf, archiveOf, manageApi, archiveApi, cardWrites, kanbanApi, templateOf, boardCanOf, boardRows, columnRows, asksUndone, canColumns, templatePick, templateWords, kbTranslate, onChanged, emitRestored } = M;
 const from = (f) => import(pathToFileURL(join(SERVER, "src/lib", f)).href);
 const { KANBAN_OPS } = await from("modules/kanban/api/registry.ts");
 const { KANBAN_APP_ACCESS } = await from("modules/kanban/api/app-access.ts");
@@ -81,16 +81,21 @@ await test("ถามใหม่ = ยกเลิกคำขอเก่า�
   r.runs[2].ok("Rค"); await flush(); r.runs[0].ok("Rก"); r.runs[1].no(new Error("aborted")); await flush();
   eq([r.st().q, r.st().result, r.st().error, r.st().busy], ["ค", "Rค", null, false], "ผล");
 });
-await test("พิมพ์คำใหม่ระหว่างรอ: ผลเดิมยังอยู่บนจอ · ผลเก่าที่มาระหว่างหน่วงก็ไม่ทับ · ล้างช่อง = ล้างผล และคำตอบที่ค้างไม่โผล่", async () => {
+await test("พิมพ์คำใหม่ระหว่างรอ: ผลของคำถามเก่าหายทันที · ผลเก่าที่มาระหว่างหน่วงก็ไม่โผล่ · ล้างช่อง = ล้างผล และคำตอบที่ค้างไม่โผล่", async () => {
   const r = lookRig(); r.look.ask("ก"); await flush(); r.runs[0].ok("Rก"); await flush();
-  r.look.ask("กข"); await flush(); r.look.ask("กขค", 350); eq([r.st().result, r.st().busy], ["Rก", true], "ค้างผลเดิม");
-  r.runs[1].ok("Rกข"); await flush(); eq(r.st().result, "Rก", "ระหว่างหน่วง"); await r.tick(); r.look.clear(); r.runs[2].ok("Rกขค"); await flush();
+  r.look.ask("กข"); await flush(); r.look.ask("กขค", 350); eq([r.st().result, r.st().busy], [null, true], "ไม่ค้างผลเดิม");
+  r.runs[1].ok("Rกข"); await flush(); eq(r.st().result, null, "ระหว่างหน่วง"); await r.tick(); r.look.clear(); r.runs[2].ok("Rกขค"); await flush();
   eq([r.st().q, r.st().result], [null, null], "ล้าง");
 });
 await test("ล้ม: คำถามใหม่ล้ม = ล้างผลของคำถามเก่า + ข้อผิดพลาด · โหลดซ้ำเงียบล้ม = ผลเดิมอยู่ต่อ", async () => {
   const r = lookRig(); r.look.ask("ก"); await flush(); r.runs[0].ok("Rก"); await flush();
   void r.look.again(); await flush(); r.runs[1].no(new Error("net")); await flush(); eq([r.st().result, r.st().error], ["Rก", null], "เงียบ");
   r.look.ask("ข"); await flush(); r.runs[2].no(err(500)); await flush(); eq([r.st().result, r.st().error.status], [null, 500], "คำถามใหม่");
+});
+await test("ข5 โหลดซ้ำขณะถามคำถามใหม่แล้วล้ม (กลับจากจอการ์ดตอนเน็ตไม่ดี) = ข้อผิดพลาด ไม่ใช่ผลของตัวกรองเก่า · ลองใหม่แล้วได้ผลของคำถามปัจจุบัน", async () => {
+  const r = lookRig(); r.look.ask("เลยกำหนด"); await flush(); r.runs[0].ok("Rเลย"); await flush(); r.look.ask("ของฉัน"); await flush();
+  void r.look.again(); await flush(); eq(r.runs[1].signal.aborted, true, "ยกเลิกตัวแรก"); r.runs[2].no(new Error("net")); await flush(); eq([r.st().q, r.st().result, r.st().error?.message, r.st().busy], ["ของฉัน", null, "net", false], "ล้ม");
+  r.look.ask("ของฉัน"); await flush(); r.runs[3].ok("Rฉัน"); await flush(); eq([r.st().result, r.st().error], ["Rฉัน", null], "ลองใหม่");
 });
 await test("คำขอที่ถูกยกเลิก: fetch จริงถูกตัดด้วย (signal) และไม่ค้างเวลา", async () => {
   const stop = new AbortController(); let inner; const p = withDeadline(60_000, (s) => { inner = s; return new Promise(() => {}); }, stop.signal).catch((e) => e.message);
@@ -124,15 +129,18 @@ const kcard = (id) => ({ id, title: id, dueAt: null, completedAt: null, labels: 
 const board = (o, extra = {}) => ({ name: "บอร์ด", role: "ADMIN", columns: Object.entries(o).map(([id, ks]) => ({ id, name: id, isDoneColumn: false, cards: ks.map(kcard) })), ...extra });
 async function boardRig(b) {
   const w = wires(["board", "move", "create"]);
-  const m = wires(["rename", "archive", "flag", "addColumn", "renameColumn", "moveColumn", "archiveColumn", "restoreColumn"]);
+  const m = wires(["rename", "archive", "flag", "addColumn", "renameColumn", "doneColumn", "moveColumn", "archiveColumn", "restoreColumn"]);
   const notices = [], sleeps = []; let k = 0;
   const s = new BoardStore({ api: { ...w.api, manage: m.api }, newKey: () => `key${++k}`, nowMs: () => 0, sleep: (ms) => new Promise((ok) => sleeps.push({ ms, ok })), onData: () => {}, onNotice: (n) => notices.push(n), onLoadError: () => {} });
   void s.load(); await flush(); await w.ok("board", b);
   return { s, w, m, notices, cols: () => s.data.columns.map((c) => c.id).join(""), kinds: () => notices.map((n) => n.kind).join(",") };
 }
+const ALL = "addColumn,renameColumn,moveColumn,doneColumn,dropColumn,restoreColumn,rename,archive";
+/** สิทธิ์เมนูที่เปิดอยู่ */
+const may = (r) => Object.entries(r.s.data.manage).filter(([, on]) => on).map(([k]) => k).join(",");
 await test("สิทธิ์เมนู: ผู้ดู = ไม่มีเลย · ผู้แก้ไข = คอลัมน์ (ไม่มีเก็บ) · ผู้ดูแล = ครบ · ผู้ดูยิงตรงก็ไม่ส่ง", async () => {
-  const want = { VIEWER: [false, false, false, false], EDITOR: [true, false, false, false], ADMIN: [true, true, true, true], ODD: [false, false, false, false] };
-  for (const [role, w] of Object.entries(want)) { const r = await boardRig(board({ A: [], B: [] }, { role })); const { columns, dropColumn, rename, archive } = r.s.data.manage; eq([columns, dropColumn, rename, archive], w, role); }
+  const want = { VIEWER: "", EDITOR: "addColumn,renameColumn,moveColumn", ADMIN: ALL, ODD: "" };
+  for (const [role, w] of Object.entries(want)) { const r = await boardRig(board({ A: [], B: [] }, { role })); eq(may(r), w, role); }
   const v = await boardRig(board({ A: [], B: [] }, { role: "VIEWER" })); v.s.moveColumn("A", 1); v.s.archiveColumn("A"); await v.s.rename("x", "k"); await v.s.addColumn("x", "k"); eq([await v.s.archive("k"), v.m.waiting(), v.cols()], [false, "", "AB"], "ไม่ส่ง");
 });
 await test("เลื่อนคอลัมน์: ขึ้นจอทันที ส่งเพื่อนบ้านถูกข้าง · ขอบบอร์ดไม่ส่ง · ล้ม = กลับที่เดิม บอก และโหลดใหม่", async () => {
@@ -164,8 +172,37 @@ await test("เพิ่ม/เปลี่ยนชื่อ: ขึ้นจ�
 });
 await test("ขาดสิทธิ์รายข้อ = ปิดข้อนั้นข้อเดียว บอกครั้งเดียว โหลดใหม่ยังปิด · 403 ยศบอร์ด = ปิดทั้งเมนูและการ์ด", async () => {
   const r = await boardRig(board({ A: [], B: [] })); const p = r.s.rename("x", "k").catch(() => {}); await flush(); await r.m.no("rename", err(403, "scope_missing")); await p;
-  await r.w.ok("board", board({ A: [], B: [] })); eq([r.s.data.manage, r.s.data.can, r.kinds()], [{ columns: true, dropColumn: true, rename: false, archive: true }, { move: true, create: true }, "denied"], "ข้อเดียว");
-  r.s.moveColumn("A", 1); await flush(); await r.m.no("moveColumn", err(403, "forbidden")); eq([r.s.data.manage, r.s.data.can, r.cols()], [{ columns: false, dropColumn: false, rename: false, archive: false }, { move: false, create: false }, "AB"], "ทั้งหมด");
+  await r.w.ok("board", board({ A: [], B: [] })); eq([may(r), r.s.data.can, r.kinds()], [ALL.replace(",rename,", ","), { move: true, create: true }, "denied"], "ข้อเดียว");
+  r.s.moveColumn("A", 1); await flush(); await r.m.no("moveColumn", err(403, "forbidden")); eq([may(r), r.s.data.can, r.cols()], ["", { move: false, create: false }, "AB"], "ทั้งหมด");
+});
+await test("สิทธิ์รายข้อเดียวกัน (จัดการคอลัมน์): ถูกปฏิเสธครั้งเดียว = แถวชุดนั้นหายทั้งชุดตลอดรอบ บอกครั้งเดียว · เก็บคอลัมน์/เปลี่ยนชื่อบอร์ดยังอยู่ · ดาวถูกปฏิเสธ = แถวหาย", async () => {
+  const r = await boardRig(board({ A: [], B: [] })); r.s.setDoneColumn("A", true); await flush(); r.s.setDoneColumn("B", true); await r.m.no("doneColumn", err(403, "scope_missing")); await flush();
+  eq([may(r), r.kinds().replaceAll("doneColumn", "d"), r.m.waiting()], ["dropColumn,rename,archive", "d,d,denied", ""], "ชุดเดียว"); await r.w.ok("board", board({ A: [], B: [] })); eq(may(r), "dropColumn,rename,archive", "โหลดใหม่ยังปิด"); eq(columnRows(r.s.data, 0), ["archive"], "แถว");
+  await r.s.learnStar(async () => false); r.s.setFlag("starred", true); await flush(); await r.m.no("flag", err(403, "scope_missing")); await r.s.learnStar(async () => false); eq([r.s.data.starred, r.notices.at(-1), boardRows(r.s.data).includes("star")], [null, { kind: "denied", what: "flag" }, false], "ดาว");
+});
+await test("viewerCan ของเมนูบอร์ด: มีช่อง = ใช้ทันที · ไม่มีช่อง (สองรุ่นวันนี้) = ตามยศ · ไม่ใช่บูลีน = ไม่รู้ · ยศไม่ถึงแต่บอกว่าได้ = ไม่ได้", async () => {
+  eq([boardCanOf(undefined), boardCanOf(null), boardCanOf({ moveCard: true, createCard: false, rename: "yes", x: true })], [null, null, { moveCard: true, createCard: false }], "อ่าน");
+  const go = async (v, role = "ADMIN") => may(await boardRig(board({ A: [], B: [] }, { role, viewerCan: boardCanOf(v) }))); const k3 = { moveCard: true, createCard: true };
+  eq([await go(null), await go(k3)], [ALL, ALL], "รุ่นวันนี้");
+  eq(await go({ ...k3, rename: false, archive: false, createColumn: true, renameColumn: false, moveColumn: true, archiveColumn: false, restoreColumn: false, restoreCard: true }), "addColumn,moveColumn", "รุ่นใหม่");
+  eq(await go({ ...k3, rename: true, archive: true, archiveColumn: true, createColumn: true, renameColumn: true, moveColumn: true, restoreColumn: true }, "EDITOR"), "addColumn,renameColumn,moveColumn", "ยศ");
+});
+await test("แถวเมนูบอร์ด: ไม่มีแถวเก็บบอร์ดแม้เป็นผู้ดูแล (ยังกู้ไม่ได้จากที่ไหน) · ไม่รู้ดาว/ติดตาม = ไม่แสดง · ผู้ดูเหลือคลังเก็บ", async () => {
+  const d = async (o) => (await boardRig(board({ A: [] }, o))).s.data; const a = await d({ watching: false });
+  eq(boardRows({ ...a, starred: true }), ["star", "watch", "columns", "archived", "rename"], "ผู้ดูแล"); eq(boardRows(await d({ role: "EDITOR" })), ["columns", "archived"], "ผู้แก้ไข"); eq(boardRows(await d({ role: "VIEWER" })), ["archived"], "ผู้ดู");
+});
+await test("แถวเมนูคอลัมน์: ลำดับตามแบบ · ขอบบอร์ดไม่มีเลื่อน · เก็บเฉพาะคอลัมน์ว่างที่ไม่ใช่คอลัมน์สุดท้าย · ธงเสร็จเฉพาะผู้ดูแล", async () => {
+  const { data } = (await boardRig(board({ A: ["a"], B: [], C: [] }))).s; eq([0, 1, 2].map((i) => columnRows(data, i)), [["rename", "right", "done", "add"], ["rename", "left", "right", "done", "add", "archive"], ["rename", "left", "done", "add", "archive"]], "ผู้ดูแล");
+  eq(columnRows((await boardRig(board({ Z: [] }))).s.data, 0), ["rename", "done", "add"], "คอลัมน์เดียว"); const e = (await boardRig(board({ A: [], B: [] }, { role: "EDITOR" }))).s.data; eq([columnRows(e, 0), canColumns(e.manage)], [["rename", "right", "add"], true], "ผู้แก้ไข"); eq(canColumns((await boardRig(board({ A: [] }, { role: "VIEWER" }))).s.data.manage), false, "ผู้ดู");
+});
+await test("ข4 คอลัมน์งานเสร็จ: สลับแล้วขึ้นจอทันที การ์ดในคอลัมน์เสร็จ/ไม่เสร็จตาม · ส่งในคิวเดียวกับการย้าย · ค่าเดิมไม่ส่ง · ล้ม = กลับ · ปิดธงคอลัมน์ที่มีการ์ดต้องถามก่อน", async () => {
+  const r = await boardRig(board({ A: ["a"], B: [] })); const at = (i) => [r.s.data.columns[i].isDoneColumn, ...r.s.data.columns[i].cards.map((k) => !!k.completedAt)];
+  r.s.setDoneColumn("B", false); r.s.setDoneColumn("B", true); await flush(); eq([at(1), r.m.sent("doneColumn").map((c) => c.args.slice(0, 2)), r.notices], [[true], [["B", true]], [{ kind: "doneColumn", col: "B", on: true }]], "ตั้ง");
+  r.s.move("a", "B", 0); await flush(); eq([at(1), r.w.waiting()], [[true, true], ""], "ลากเข้า = เสร็จ รอคิว"); await r.m.ok("doneColumn"); await r.w.ok("move", { placedAt: "end" });
+  eq([asksUndone(r.s.data.columns[1]), asksUndone(r.s.data.columns[0]), asksUndone({ ...r.s.data.columns[1], cards: [] })], [true, false, false], "ถาม");
+  r.s.setDoneColumn("B", false); await flush(); eq(at(1), [false, false], "เอาออก"); await r.m.no("doneColumn", err(500)); eq([at(1), r.notices.at(-1).kind, r.w.waiting()], [[true, true], "failed", "board"], "ล้ม");
+  const one = await boardRig(board({ A: [], B: [] })); one.s.setDoneColumn("A", true); await flush(); await one.m.no("doneColumn", err(500)); eq(one.s.data.columns[0].isDoneColumn, false, "คอลัมน์ว่างล้มก็กลับ");
+  const e = await boardRig(board({ A: [] }, { role: "EDITOR" })); e.s.setDoneColumn("A", true); await flush(); eq(e.m.waiting(), "", "ผู้แก้ไขไม่ส่ง");
 });
 await test("เก็บบอร์ด: สำเร็จ = จอต้องออก · ล้ม = โยนให้แผ่น", async () => {
   const r = await boardRig(board({ A: [] })); const p = r.s.archive("k1").catch((e) => e.status); await flush(); await r.m.no("archive", err(500)); eq(await p, 500, "ล้ม"); const q = r.s.archive("k2"); await flush(); await r.m.ok("archive"); eq(await q, true, "สำเร็จ");
@@ -209,16 +246,20 @@ await test("ทำสำเนาล้ม/403: บอกเหตุ กดใ�
   const r = await cardRig(); r.s.duplicate(); await flush(); await r.no("duplicate", err(500)); await r.ok("open", r.p); r.s.duplicate(); await flush(); await r.no("duplicate", err(403, "scope_missing")); eq([r.kinds(), r.can().copy, r.can().edit], ["failed,denied", false, true], "ผล");
   const q = await cardRig({ info: { viewer: { update: true, move: true, complete: true, archive: false, restore: false, comment: true, assign: true, label: true } } }); q.s.duplicate(); await flush(); await q.ok("duplicate", { id: "x" }); eq(q.notices, [{ kind: "copied" }], "ไม่มีย้อน");
 });
+await test("ข4 วงกลมบนบอร์ดที่ไม่มีคอลัมน์งานเสร็จ: ไม่ส่ง ไม่เงียบ บอกว่าต้องตั้งที่ไหน · มีคอลัมน์แล้ว = ส่งตามปกติ", async () => {
+  const r = await cardRig(); eq(r.can().complete, true, "มีวงกลม"); r.s.toggleDone(); await flush(); eq([r.kinds(), r.waiting(), r.s.data.card.completedAt], ["noDoneColumn", "", null], "บอก"); eq(kbTranslate("th", "noDoneColumn").includes("จัดการคอลัมน์"), true, "บอกทาง");
+  const b = board({ A: ["c"], D: [] }); b.columns[1].isDoneColumn = true; const q = await cardRig({ board: b }); q.s.toggleDone(); await flush(); eq([q.kinds(), q.waiting()], ["completed", "complete"], "ส่ง");
+});
 await test("ติดตาม: ขึ้นจอทันที · ผู้ดูทำได้ · ล้ม = กลับ · ไม่ทำให้บอร์ดโหลดใหม่", async () => {
   const r = await cardRig({ role: "VIEWER" }); r.s.watch(true); await flush(); eq([r.s.data.card.watching, r.sent("watch")[0].args[0]], [true, true], "ทันที"); await r.no("watch", err(500)); eq([r.s.data.card.watching, r.kinds()], [false, "watching,failed"], "ล้ม"); r.s.watch(true); await flush(); await r.ok("watch"); eq(r.written, [], "เงียบ");
 });
 
 // ───────── คลังเก็บ ─────────
-const ROWS = () => ({ cards: [{ id: "1", title: "ก", at: null, by: null, column: "A" }, { id: "2", title: "ข", at: null, by: null, column: "A" }], columns: [{ id: "k", name: "K", at: null, cards: 0 }] });
-async function archRig(b = board({ A: [] })) {
+const ROWS = (n = 2) => ({ cards: ["1", "2", "3"].map((id) => ({ id, title: id, at: null, by: null, column: "A" })).slice(0, n), columns: [{ id: "k", name: "K", at: null, cards: 0 }] });
+async function archRig(b = board({ A: [] }), n = 2) {
   const w = wires(["board", "list", "restoreCard", "restoreColumn"]); const notices = [], written = [], timers = []; let k = 0;
   const s = new ArchiveStore({ api: w.api, newKey: () => `key${++k}`, sleep: async () => {}, after: (ms, fn) => { const x = { fn, on: true }; timers.push(x); return () => (x.on = false); }, onData: () => {}, onNotice: (n) => notices.push(n), onWritten: () => written.push(1) });
-  void s.load(); await flush(); if (b) await w.ok("board", b); await w.ok("list", ROWS());
+  void s.load(); await flush(); if (b) await w.ok("board", b); await w.ok("list", ROWS(n));
   return { ...w, s, notices, written, tick: async () => { for (const x of timers.splice(0)) if (x.on) x.fn(); await flush(); }, ids: () => s.data.rows?.cards.map((x) => x.id).join(""), kinds: () => notices.map((n) => n.kind).join(",") };
 }
 await test("คลัง สิทธิ์: ผู้ดู/ยังไม่รู้บทบาท = ไม่มีปุ่ม และยิงตรงไม่ส่ง · ผู้แก้ไข = การ์ด · ผู้ดูแล = คอลัมน์ด้วย", async () => {
@@ -234,9 +275,38 @@ await test("กู้คืนล้ม: แถวกลับ บอกเห�
   r.s.restoreCard("1"); await flush(); await r.no("restoreCard", err(403, "scope_missing")); eq([r.s.data.can, r.kinds(), new Set(r.sent("restoreCard").map((c) => c.args[1])).size], [{ cards: false, columns: true }, "failed,denied", 2], "สิทธิ์");
   r.s.restoreColumn("k"); await flush(); await r.ok("restoreColumn"); eq([r.s.data.rows.columns.length, r.notices.at(-1).kind], [0, "columnBack"], "คอลัมน์");
 });
+await test("ข1 กู้หลายแถวติดกัน: แถวหายทันทีทุกแถว แต่ส่งทีละคำสั่งตามลำดับที่กด ทั้งการ์ดและคอลัมน์ · คีย์คนละตัว", async () => {
+  const r = await archRig(undefined, 3); r.s.restoreCard("1"); r.s.restoreColumn("k"); r.s.restoreCard("3"); r.s.restoreCard("2"); await flush(); eq([r.ids(), r.s.data.rows.columns.length, r.waiting()], ["", 0, "restoreCard"], "คำขอค้างครั้งละหนึ่ง");
+  await r.ok("restoreCard", { columnId: "A" }); eq(r.waiting(), "restoreColumn", "ลำดับสอง"); await r.ok("restoreColumn"); eq(r.waiting(), "restoreCard", "ลำดับสาม"); await r.ok("restoreCard", { columnId: "A" }); await r.ok("restoreCard", { columnId: "A" });
+  eq([r.sent("restoreCard").map((c) => c.args[0]), new Set([...r.sent("restoreCard"), ...r.sent("restoreColumn")].map((c) => c.args[1])).size, r.written.length, r.waiting()], [["1", "3", "2"], 4, 4, ""], "ครบ");
+});
+await test("ข1 ล้มกลางคิว: แถวที่ล้มกลับมา แถวถัดไปส่งต่อ ข้อความล้มไม่ถูกข้อความสำเร็จทับ โหลดใหม่ครั้งเดียวตอนจบ · เน็ตหลุด = ที่เหลือกลับมาหมดพร้อมจำนวน · 403 = บอกครั้งเดียว ที่เหลือไม่ส่ง", async () => {
+  const three = async () => { const r = await archRig(undefined, 3); for (const id of ["1", "2", "3"]) r.s.restoreCard(id); await flush(); return r; };
+  const a = await three(); await a.ok("restoreCard", { columnId: "A" }); await a.no("restoreCard", err(500)); eq([a.ids(), a.waiting()], ["2", "restoreCard"], "ส่งต่อ"); await a.ok("restoreCard", { columnId: "A" }); eq([a.ids(), a.kinds(), a.notices.at(-1).n, a.waiting()], ["2", "cardBack,failed", 1, "list"], "ล้มหนึ่ง");
+  const b = await three(); await b.ok("restoreCard", { columnId: "A" }); await b.no("restoreCard", new Error("net")); await b.no("restoreCard", new Error("net")); eq([b.ids(), b.kinds(), b.notices.at(-1).n, b.sent("restoreCard").length, b.waiting()], ["23", "cardBack,failed", 2, 3, "list"], "เน็ตหลุด"); await b.ok("list", { cards: ROWS(3).cards.slice(1), columns: [] }); b.s.restoreCard("2"); await flush(); await b.ok("restoreCard", { columnId: "A" }); eq(b.notices.at(-1).kind, "cardBack", "กดใหม่ได้");
+  const c = await three(); await c.no("restoreCard", err(403, "scope_missing")); eq([c.ids(), c.kinds(), c.sent("restoreCard").length, c.s.data.can], ["123", "denied", 1, { cards: false, columns: true }], "403");
+});
+await test("คลัง viewerCan: เซิร์ฟเวอร์บอกว่ากู้การ์ด/คอลัมน์ไม่ได้ = ไม่มีปุ่มตั้งแต่แรก · ไม่บอก = ตามยศ", async () => {
+  for (const [v, want] of [[{ moveCard: true, createCard: true }, [true, true]], [{ restoreCard: false, restoreColumn: true }, [false, true]], [{ restoreCard: true, restoreColumn: false }, [true, false]]]) { const { can } = (await archRig(board({ A: [] }, { viewerCan: boardCanOf(v) }))).s.data; eq([can.cards, can.columns], want, JSON.stringify(v)); }
+});
+await test("แท็บเล็ต: กู้จากแถวซ้าย จอบอร์ดข้างหลัง (ฟัง card) และแผงการ์ดขวา (ฟัง board) ได้ข่าวทั้งคู่ เฉพาะบอร์ดนั้น", () => {
+  const got = []; const offs = [["card", "b"], ["board", "b"], ["board", "z"], ["home", "b"]].map(([f, b]) => onChanged(f, b, () => got.push(`${f}:${b}`))); emitRestored("b"); offs.forEach((x) => x()); eq(got, ["card:b", "board:b"], "ข่าว");
+});
 await test("ค้นในคลัง: หน่วงพิมพ์ ผลเก่าไม่ทับ · กู้ระหว่างค้นแถวไม่โผล่กลับ · ปิดจอแล้วคำตอบไม่ถึงจอ", async () => {
   const r = await archRig(); r.s.find("ก", 350); r.s.find("กข", 350); await flush(); eq(r.sent("list").length, 1, "ยังไม่ส่ง"); await r.tick(); eq(r.sent("list")[1].args[0], "กข", "คำสุดท้าย"); r.s.restoreCard("2"); await flush(); await r.ok("list", ROWS()); eq(r.ids(), "1", "ระหว่างกู้");
   void r.s.refresh(); await flush(); const before = r.s.data; r.s.setAlive(false); await r.ok("list", { cards: [], columns: [] }); eq(r.s.data === before, true, "ปิดจอ");
+});
+
+// ───────── สร้างบอร์ด ─────────
+await test("ข3 แม่แบบ: นับคอลัมน์/งานตัวอย่างจากคำตอบ · ไม่มีจำนวน = บอกว่ามีงานตัวอย่าง · ไม่มีงาน = บอกว่าไม่มี", () => {
+  const say = (structure) => { const x = templateOf({ id: "t", key: "weekly", name: "n", structure }); const w = templateWords(x); return [kbTranslate("th", w.note, w.vars), kbTranslate("th", w.sub, w.vars)]; };
+  eq(say({ columns: [1, 2, 3, 4], cards: [1, 2, 3, 4], labels: [] }), ["แม่แบบนี้ใส่ 4 คอลัมน์และงานตัวอย่าง 4 ใบให้ แก้หรือเก็บเข้าคลังทีหลังได้", "4 คอลัมน์ · งานตัวอย่าง 4 ใบ"], "มี");
+  for (const s of [undefined, null, {}, { columns: "x" }]) eq(say(s), ["แม่แบบนี้ใส่คอลัมน์ให้ และมีงานตัวอย่าง แก้หรือเก็บเข้าคลังทีหลังได้", "มีงานตัวอย่าง"], "ไม่รู้จำนวน");
+  eq(say({ columns: [1], cards: [] })[1], "1 คอลัมน์ · ไม่มีงานตัวอย่าง", "ไม่มี");
+});
+await test("เลือกแม่แบบ: ค่าเริ่มต้นยังเป็นงานประจำสัปดาห์ · เลือกเองชนะ · บอร์ดเปล่าเมื่อเลือกเอง · ยังโหลดอยู่/ไม่มีแม่แบบ = เฉพาะเจ้าของสร้างได้", () => {
+  const l = [{ id: "1", key: "hotel", name: "h" }, { id: "2", key: "weekly", name: "w" }]; const p = (...a) => { const r = templatePick(...a); return [r.chosen?.id ?? null, r.ready]; };
+  eq([p(l, undefined, true), p(l, "1", true), p(l, null, true), p(l, "หาย", true), p([l[0]], undefined, false)], [["2", true], ["1", true], [null, true], ["2", true], ["1", true]], "เลือก"); eq([p(null, undefined, true), p("bad", undefined, true), p("bad", undefined, false), p([], undefined, false)], [[null, false], [null, true], [null, false], [null, false]], "ไม่มีแม่แบบ");
 });
 
 // ───────── คำขอจริงของ api.ts กับทะเบียน op ─────────
@@ -245,7 +315,7 @@ globalThis.fetch = async (url, o) => { const u = new URL(url); asked.push({ m: o
 const opOf = (a) => KANBAN_OPS.filter((o) => o.method === a.m && new RegExp(`^${o.path.replace(/\{\w+\}/g, "[^/]+")}$`).test(a.path)).map((o) => o.id);
 await test(`ทุกคำสั่งของใบนี้: เส้นทางตรง op · เปิดในประตูแอป · ช่องที่ส่งไม่ถูกปิด · ผ่าน schema · มีคีย์+ร้าน+ระบบ (รุ่น ${gen})`, async () => {
   const scope = { tenantId: "t", systemId: "s" }, m = manageApi(() => scope, "b"), a = archiveApi(scope, "b"), w = cardWrites(() => scope, "c"), stop = new AbortController().signal;
-  const run = [["boards.update", () => m.rename("x", "k")], ["boards.archive", () => m.archive("k")], ["boards.star", () => m.flag("starred", true, "k")], ["boards.watch", () => m.flag("watching", true, "k")], ["boards.unwatch", () => m.flag("watching", false, "k")], ["columns.create", () => m.addColumn("x", "k")], ["columns.update", () => m.renameColumn("x", "y", "k")], ["columns.move", () => m.moveColumn("x", { beforeColumnId: "z" }, "k")], ["columns.archive", () => m.archiveColumn("x", "k")], ["columns.restore", () => m.restoreColumn("x", "k")], ["boards.archived", () => a.list("ก", stop)], ["boards.archived", () => a.list("", stop)], ["cards.restore", () => a.restoreCard("c", "k")], ["columns.restore", () => a.restoreColumn("c", "k")], ["cards.duplicate", () => w.duplicate("k")], ["cards.archive", () => w.dropCopy("c2", "k")], ["cards.watch", () => w.watch(true, "k")], ["cards.unwatch", () => w.watch(false, "k")], ["templates.list", () => kanbanApi.templates(scope)], ["boards.create", () => kanbanApi.makeBoard(scope, { name: "x", visibility: "TENANT", template: "t1" }, "k")], ["search", () => kanbanApi.search(scope, queriesOf({ ...NO_FILTER, q: "x" })[0], stop)]];
+  const run = [["boards.update", () => m.rename("x", "k")], ["boards.archive", () => m.archive("k")], ["boards.star", () => m.flag("starred", true, "k")], ["boards.watch", () => m.flag("watching", true, "k")], ["boards.unwatch", () => m.flag("watching", false, "k")], ["columns.create", () => m.addColumn("x", "k")], ["columns.update", () => m.renameColumn("x", "y", "k")], ["columns.update", () => m.doneColumn("x", true, "k")], ["columns.move", () => m.moveColumn("x", { beforeColumnId: "z" }, "k")], ["columns.archive", () => m.archiveColumn("x", "k")], ["columns.restore", () => m.restoreColumn("x", "k")], ["boards.archived", () => a.list("ก", stop)], ["boards.archived", () => a.list("", stop)], ["cards.restore", () => a.restoreCard("c", "k")], ["columns.restore", () => a.restoreColumn("c", "k")], ["cards.duplicate", () => w.duplicate("k")], ["cards.archive", () => w.dropCopy("c2", "k")], ["cards.watch", () => w.watch(true, "k")], ["cards.unwatch", () => w.watch(false, "k")], ["templates.list", () => kanbanApi.templates(scope)], ["boards.create", () => kanbanApi.makeBoard(scope, { name: "x", visibility: "TENANT", template: "t1" }, "k")], ["search", () => kanbanApi.search(scope, queriesOf({ ...NO_FILTER, q: "x" })[0], stop)]];
   for (const [id, go] of run) {
     asked.length = 0; await go(); const q = asked[0], op = KANBAN_OPS.find((o) => o.id === id), rule = KANBAN_APP_ACCESS.open[id];
     eq([opOf(q).includes(id), !!rule], [true, true], id);

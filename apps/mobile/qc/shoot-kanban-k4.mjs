@@ -394,7 +394,7 @@ const ARCH = () => ({
   cards: [["a1", "ส่งชุดเว็ตสูทไปซ่อม", "2024-12-21", "ธนา"], ["a2", "สั่งซื้อโอริงล็อตเก่า", "2024-12-18", "สมชาย"], ["a3", "ทำป้ายราคาหน้าร้าน", "2024-12-15", "ปุ๊ก"], ["a4", "จองรถรับส่งลูกค้ากลุ่มญี่ปุ่น", "2024-12-12", "ธนา"]].map(([id, title, d, name], i) => ({ id, cardNo: i, title, archivedAt: D(`${d}T10:00:00+07:00`), archivedBy: { userId: "u", name }, columnName: "รอทำ" })),
   columns: [{ id: "k9", name: "รอของเข้า", archivedAt: D("2024-12-10T10:00:00+07:00"), cardCount: 2 }],
 });
-const TPL = [["dive-shop", "ร้านดำน้ำ/ทัวร์ทางน้ำ"], ["hotel", "โรงแรม/ที่พัก"], ["restaurant", "ร้านอาหาร"], ["clinic", "คลินิก/สถานพยาบาล"], ["retail", "ร้านค้าปลีก"], ["weekly", "งานประจำสัปดาห์ (ใช้ได้ทุกธุรกิจ)"]].map(([key, name], i) => ({ id: `t${i}`, key, name, scope: "PLATFORM", structure: { columns: [], cards: [], labels: [] } }));
+const TPL = [["dive-shop", "ร้านดำน้ำ/ทัวร์ทางน้ำ"], ["hotel", "โรงแรม/ที่พัก"], ["restaurant", "ร้านอาหาร"], ["clinic", "คลินิก/สถานพยาบาล"], ["retail", "ร้านค้าปลีก"], ["weekly", "งานประจำสัปดาห์ (ใช้ได้ทุกธุรกิจ)"]].map(([key, name], i) => ({ id: `t${i}`, key, name, scope: "PLATFORM", structure: { columns: Array(i > 3 ? 4 : 5).fill({}), cards: Array([3, 2, 2, 2, 3, 4][i]).fill({}), labels: [] } })); // จำนวนจาก scripts/seed-kanban-templates.mts
 /** คืน [status, body] · "hang" · null = ให้ตัวจำลองเดิมทำต่อ — รูปคำตอบคัดจาก ops/{misc,boards,columns,watch,cards}.ts */
 function k5cApi(m, r, q, raw, spec, st, boardOf, live) {
   const ok = (data, extra) => [200, { data, ...extra }];
@@ -404,6 +404,7 @@ function k5cApi(m, r, q, raw, spec, st, boardOf, live) {
   const body = raw ? JSON.parse(raw) : {};
   const danger = () => (body.confirm === true && body.reason?.length >= 5 ? null : [422, { error: { code: "confirm_required", message_th: "ขาด confirm" } }]);
   let x;
+  if (m === "GET" && r === "/search" && spec.failMine && q.assignee === "me") return [500, { error: { code: "internal", message_th: "ทดสอบ" } }];
   if (m === "GET" && r === "/search") { (st.q ??= []).push(q); const l = (spec.hits === "mixed" ? MIXED : HITS).filter((h) => !q.q || h.title.includes(q.q)).filter((h) => !q.due || (q.due === "today" ? h.id === "r1" : q.due === "overdue" ? h.id === "h4" : false)); return ok(l, { total: spec.total ?? l.length, nextCursor: null }); }
   if (m === "GET" && r === "/templates") return ok(TPL);
   if (m === "GET" && r === "/boards" && spec.unstar) return ok(BOARD_LIST.filter((b) => !st.gone?.includes(b.id)).map((b) => ({ ...b, starred: false })));
@@ -411,6 +412,8 @@ function k5cApi(m, r, q, raw, spec, st, boardOf, live) {
   if (m === "POST" && r === "/boards") { live.n9 = { id: "n9", name: body.name, unitId: null, cardCount: 0, starred: false, role: "ADMIN", columns: [col("k1", "สัปดาห์นี้", []), col("k2", "กำลังทำ", []), col("k3", "เสร็จ", [], true)] }; return ok({ id: "n9", name: body.name }); }
   if ((x = /^\/boards\/([^/]+)$/.exec(r))) {
     const b = boardOf(x[1]);
+    if (spec.nodone) for (const k of b.columns) k.isDoneColumn = false;
+    if (m === "GET" && spec.menuCan) return ok({ ...b, viewerCan: { moveCard: true, createCard: true, ...spec.menuCan } });
     if (m === "GET" && spec.nocol) return ok({ ...b, columns: st.made ?? [] });
     if (m === "GET" && spec.watch !== undefined) return ok({ ...b, watching: spec.watch });
     if (m === "PATCH") { b.name = body.name; return ok({ ...b }); }
@@ -424,7 +427,7 @@ function k5cApi(m, r, q, raw, spec, st, boardOf, live) {
   if ((x = /^\/columns\/([^/]+)(\/\w+)?$/.exec(r))) {
     const b = Object.values(live).find((y) => y.columns.some((k) => k.id === x[1])) ?? Object.values(live)[0];
     const i = b.columns.findIndex((k) => k.id === x[1]);
-    if (m === "PATCH") { b.columns[i].name = body.name; return ok(b.columns[i]); }
+    if (m === "PATCH") { if (body.name) b.columns[i].name = body.name; if (body.isDoneColumn !== undefined) { b.columns[i].isDoneColumn = body.isDoneColumn; for (const k of b.columns[i].cards) k.completedAt = body.isDoneColumn ? D(NOW) : null; } return ok(b.columns[i]); }
     if (m === "DELETE") { const no = danger(); if (no) return no; [st.col] = b.columns.splice(i, 1); return ok({ ok: true }); }
     if (x[2] === "/restore") { if (st.arch) st.arch.columns = []; if (st.col) b.columns.push(st.col); return ok({ ok: true }); }
     if (x[2] === "/move") { const [k] = b.columns.splice(i, 1); const at = b.columns.findIndex((y) => y.id === (body.beforeColumnId ?? body.afterColumnId)); b.columns.splice(body.beforeColumnId ? at : at + 1, 0, k); return ok({ ok: true, placedAt: "between" }); }
@@ -432,7 +435,7 @@ function k5cApi(m, r, q, raw, spec, st, boardOf, live) {
   if ((x = /^\/cards\/([^/]+)\/(duplicate|watch|restore)$/.exec(r))) {
     if (x[2] === "duplicate") return ok({ id: "copy1", title: "สำเนา" });
     if (x[2] === "watch") { st.watching = m === "PUT"; return ok({ ok: true, watching: st.watching }); }
-    if (st.arch) { st.arch.cards = st.arch.cards.filter((y) => y.id !== x[1]); return ok({ id: x[1], columnId: "k2" }); }
+    if (st.arch) { delete st.rich[x[1]]?.archivedCard; const was = st.arch.cards.find((y) => y.id === x[1]); if (was) for (const b of Object.values(live)) b.columns[1].cards.push(card(was.id, "k2", was.title)); st.arch.cards = st.arch.cards.filter((y) => y.id !== x[1]); return ok({ id: x[1], columnId: "k2" }); }
   }
   if (m === "DELETE" && r === "/cards/copy1") return danger() ?? ok({ id: "copy1" });
   return null;
@@ -452,6 +455,7 @@ const K5C = [
   { name: "search-week-th-light", route: S, expect: "พบ 1 งาน", searches: 2, steps: [{ wait: "kanban.search.week" }, { tap: "kanban.search.week" }, { sleep: 600 }] },
   { name: "search-none-th-light", route: S, expect: "ไม่พบงานที่ตรงกัน", steps: [{ wait: "kanban.search.input" }, { type: ["kanban.search.input", "zzz"] }, { wait: "kanban.search.empty" }] },
   { name: "search-error-th-light", route: S, fail: { "GET /search": 500 }, steps: [{ wait: "kanban.search.open" }, { tap: "kanban.search.open" }, { wait: "kanban.search.error" }] },
+  { name: "search-refilter-failed-th-light", route: S, failMine: true, absent: ["kanban.search.hit.r1"], steps: [...typed, { wait: "kanban.search.hit.r1" }, { tap: "kanban.search.mine" }, { wait: "kanban.search.error" }, { sleep: 400 }] },
   { name: "search-label-th-light", route: S, steps: [{ wait: "kanban.search.label" }, { tap: "kanban.search.label" }, { wait: "kanban.search.label.l1" }, { sleep: 500 }] },
   { name: "search-labelled-th-light", route: S, expect: "ด่วน", searches: 1, steps: [{ wait: "kanban.search.label" }, { tap: "kanban.search.label" }, { tap: "kanban.search.label.l1" }, { sleep: 600 }] },
   { name: "search-person-th-light", route: S, absent: ["kanban.search.person.u1"], steps: [{ wait: "kanban.search.person" }, { tap: "kanban.search.person" }, { wait: "kanban.search.person.u2" }, { sleep: 500 }] },
@@ -459,11 +463,11 @@ const K5C = [
   { name: "search-back-th-light", route: H, expect: "พบ 3 งาน", steps: [...home, { tap: "kanban.home.search" }, ...typed, { tap: "kanban.search.hit.r1" }, ...onCard(), { tap: "kanban.card.back" }, { gone: "kanban.card.title" }, { sleep: 700 }] },
   { name: "tab-search-th-light", route: S, tab: true, steps: [...typed, { tap: "kanban.search.hit.r1" }, ...onCard()] },
   { name: "tab-search-th-dark", route: S, tab: true, dark: true, steps: typed },
-  { name: "boardmenu-th-light", route: B1, unstar: true, writes: [], expect: "ติดดาวบอร์ดนี้", steps: bm },
+  { name: "boardmenu-th-light", route: B1, unstar: true, writes: [], absent: ["kanban.board-menu.archive"], expect: "ติดดาวบอร์ดนี้", steps: bm },
   { name: "boardmenu-th-dark", route: B1, dark: true, unstar: true, steps: bm },
   { name: "boardmenu-en-light", route: B1, lang: "en", unstar: true, steps: bm },
   { name: "boardmenu-watch-th-light", route: B1, unstar: true, watch: false, writes: ["PUT /boards/b1/watch"], expect: "จะแจ้งเตือนทุกความเคลื่อนไหว", steps: [...bm, { shot: true }, { tap: "kanban.board-menu.watch" }, { outside: true }] },
-  { name: "boardmenu-viewer-th-light", route: "/kanban/b/b5?sys=kb1&col=1", absent: ["kanban.board-menu.columns", "kanban.board-menu.rename", "kanban.board-menu.archive"], expect: "คลังเก็บ", steps: bm },
+  { name: "boardmenu-viewer-th-light", route: "/kanban/b/b5?sys=kb1&col=1", absent: ["kanban.board-menu.columns", "kanban.board-menu.rename"], expect: "คลังเก็บ", steps: bm },
   { name: "boardmenu-editor-th-light", route: B1, roles: { b1: "EDITOR" }, absent: ["kanban.board-menu.rename", "kanban.board-menu.archive"], expect: "จัดการคอลัมน์", steps: bm },
   { name: "boardmenu-star-th-light", route: B1, unstar: true, writes: ["PUT /boards/b1/star"], expect: "ติดดาวแล้ว", steps: [...bm, { tap: "kanban.board-menu.star" }, { wait: "kanban.board.toast" }, { sleep: 400 }] },
   { name: "tab-boardmenu-th-light", route: TB, tab: true, steps: bm },
@@ -472,6 +476,12 @@ const K5C = [
   { name: "columnmenu-th-dark", route: B1, dark: true, steps: colMenu },
   { name: "columnmenu-empty-th-light", route: "/kanban/b/b3?sys=kb1&col=1", expect: "เก็บคอลัมน์เข้าคลัง", steps: [{ wait: "kanban.board.tab.1" }, { sleep: 900 }, { hold: ["kanban.board.tab.1", 700] }, { wait: "kanban.column-menu.archive" }, { sleep: 400 }] },
   { name: "tab-columnmenu-th-light", route: TB, tab: true, expect: "คอลัมน์ กำลังทำ", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { hold: ["kanban.board.head.2", 500] }, { wait: "kanban.column-menu.rename" }, { sleep: 400 }] },
+  { name: "columnmenu-done-th-light", route: B1, writes: ["PATCH /columns/k3"], expect: "งานที่เข้าคอลัมน์นี้ถือว่าเสร็จ", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { hold: ["kanban.board.tab.2", 700] }, { tap: "kanban.column-menu.done" }, { sleep: 500 }] },
+  { name: "columnmenu-undone-th-light", route: B1, writes: ["PATCH /columns/k4"], expect: "ไม่นับว่าเสร็จแล้ว", steps: [...bm, { tap: "kanban.board-menu.columns" }, { tap: "kanban.board-menu.column.3" }, { tap: "kanban.column-menu.done" }, { wait: "kanban.board-menu.confirm" }, { sleep: 400 }, { shot: true }, { tap: "kanban.board-menu.confirm" }, { sleep: 400 }, { outside: true }] },
+  { name: "columnmenu-done-denied-th-light", route: B1, fail: { "PATCH /columns/k3": 403 }, absent: ["kanban.column-menu.done", "kanban.board-menu.sheet"], expect: "คุณยังไม่มีสิทธิ์จัดการคอลัมน์", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { hold: ["kanban.board.tab.2", 700] }, { tap: "kanban.column-menu.done" }, { sleep: 300 }, { outside: true }, { wait: "kanban.board.error" }, { sleep: 300 }] },
+  { name: "columnmenu-en-light", route: B1, lang: "en", steps: colMenu },
+  { name: "boardmenu-can-th-light", route: B1, unstar: true, menuCan: { rename: false, createColumn: false, renameColumn: false, moveColumn: false, archiveColumn: false }, absent: ["kanban.board-menu.rename", "kanban.board-menu.columns"], expect: "คลังเก็บ", steps: bm },
+  { name: "card-no-done-column-th-light", route: B1, nodone: true, writes: [], expect: "ยังไม่มีคอลัมน์งานเสร็จ", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { tap: "kanban.board.card.r1" }, ...onCard(), { tap: "kanban.card.done" }, { wait: "kanban.card.error" }, { sleep: 400 }] },
   { name: "column-moved-th-light", route: B1, writes: ["POST /columns/k2/move"], steps: [...colMenu, { tap: "kanban.column-menu.right" }, { sleep: 900 }] },
   { name: "column-renamed-th-light", route: B1, writes: ["PATCH /columns/k2"], expect: "เปลี่ยนชื่อแล้ว", steps: [...colMenu, { tap: "kanban.column-menu.rename" }, { fill: ["kanban.board-menu.name", "ต้องทำ"] }, { shot: true }, { tap: "kanban.board-menu.save" }, { gone: "kanban.board-menu.sheet" }, { sleep: 400 }] },
   { name: "column-added-th-light", route: B1, writes: ["POST /boards/b1/columns"], expect: "เพิ่มคอลัมน์ “รอตรวจ” แล้ว", steps: [...colMenu, { tap: "kanban.column-menu.add" }, { type: ["kanban.board-menu.name", "รอตรวจ"] }, { tap: "kanban.board-menu.save" }, { gone: "kanban.board-menu.sheet" }, { sleep: 700 }] },
@@ -480,11 +490,9 @@ const K5C = [
   { name: "column-first-added-th-light", route: B1, nocol: true, writes: ["POST /boards/b1/columns"], steps: [{ tap: "kanban.board.first-column" }, { type: ["kanban.board-menu.name", "รอทำ"] }, { tap: "kanban.board-menu.save" }, { gone: "kanban.board-menu.sheet" }, { sleep: 700 }] },
   { name: "board-rename-failed-th-light", route: B1, fail: { "PATCH /boards/b1": 500 }, value: ["kanban.board-menu.name", "งานร้านใหม่"], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...bm, { tap: "kanban.board-menu.rename" }, { fill: ["kanban.board-menu.name", "งานร้านใหม่"] }, { tap: "kanban.board-menu.save" }, { wait: "kanban.board-menu.error" }, { sleep: 300 }] },
   { name: "board-rename-denied-th-light", route: B1, fail: { "PATCH /boards/b1": 403 }, absent: ["kanban.board-menu.sheet"], expect: "คุณยังไม่มีสิทธิ์เปลี่ยนชื่อบอร์ดนี้", steps: [...bm, { tap: "kanban.board-menu.rename" }, { fill: ["kanban.board-menu.name", "งานร้านใหม่"] }, { tap: "kanban.board-menu.save" }, { wait: "kanban.board.error" }, { sleep: 300 }] },
-  { name: "board-archive-ask-th-light", route: B1, writes: [], steps: [...bm, { tap: "kanban.board-menu.archive" }, { wait: "kanban.board-menu.confirm" }, { sleep: 400 }] },
-  { name: "board-archived-th-light", route: `${H}?tab=boards`, writes: ["DELETE /boards/b1"], absent: ["kanban.boards.open.b1"], steps: [{ wait: "kanban.boards.open.b1" }, { sleep: 500 }, { tap: "kanban.boards.open.b1" }, { wait: "kanban.board.menu" }, { sleep: 700 }, { tap: "kanban.board.menu" }, { tap: "kanban.board-menu.archive" }, { tap: "kanban.board-menu.confirm" }, { wait: "kanban.boards.open.b7" }, { sleep: 900 }] },
   { name: "cardmenu-viewer-th-light", route: "/kanban/c/v1?sys=kb1", absent: ["kanban.menu.move", "kanban.menu.copy", "kanban.menu.archive"], expect: "ติดตามการ์ดนี้", steps: sheet("kanban.card.menu", "kanban.menu.sheet") },
   { name: "card-watched-th-light", route: C1, writes: ["PUT /cards/r1/watch"], expect: "ติดตามแล้ว", steps: [...sheet("kanban.card.menu", "kanban.menu.sheet"), { tap: "kanban.menu.watch" }, { wait: "kanban.card.toast" }, { sleep: 300 }] },
-  { name: "card-copied-th-light", route: C1, writes: ["POST /cards/r1/duplicate", "DELETE /cards/copy1"], expect: "เอาสำเนาออกแล้ว", steps: [...sheet("kanban.card.menu", "kanban.menu.sheet"), { tap: "kanban.menu.copy" }, { wait: "kanban.card.undo" }, { sleep: 300 }, { shot: true }, { tap: "kanban.card.undo" }, { sleep: 500 }] },
+  { name: "card-copied-th-light", route: C1, writes: ["POST /cards/r1/duplicate", "DELETE /cards/copy1"], expect: "เก็บสำเนาเข้าคลังแล้ว", steps: [...sheet("kanban.card.menu", "kanban.menu.sheet"), { tap: "kanban.menu.copy" }, { wait: "kanban.card.undo" }, { sleep: 300 }, { shot: true }, { tap: "kanban.card.undo" }, { sleep: 500 }] },
   { name: "card-menu-step-th-light", route: C1, writes: [], steps: [...sheet("kanban.card.menu", "kanban.menu.sheet"), { tap: "kanban.menu.step" }, { wait: "kanban.card.step-input" }, { sleep: 400 }] },
   { name: "archive-th-light", route: AR, writes: [], steps: arch },
   { name: "archive-th-dark", route: AR, dark: true, steps: arch },
@@ -493,6 +501,8 @@ const K5C = [
   { name: "archive-columns-th-light", route: AR, expect: "2 การ์ด", steps: [...arch, { tap: "kanban.archive.tab.columns" }, { sleep: 400 }] },
   { name: "archive-find-th-light", route: AR, absent: ["kanban.archive.open.a2"], expect: "ทำป้ายราคาหน้าร้าน", steps: [...arch, { type: ["kanban.archive.find", "ป้าย"] }, { sleep: 1000 }] },
   { name: "archive-restored-th-light", route: AR, writes: ["POST /cards/a1/restore"], absent: ["kanban.archive.open.a1"], expect: "กู้คืนแล้ว ไว้ท้าย “รอทำ”", steps: [...arch, { tap: "kanban.archive.restore.a1" }, { wait: "kanban.archive.toast" }, { sleep: 400 }] },
+  { name: "archive-restored-many-th-light", route: AR, writes: ["POST /cards/a1/restore", "POST /cards/a2/restore", "POST /cards/a3/restore"], absent: ["kanban.archive.open.a1", "kanban.archive.open.a2", "kanban.archive.open.a3"], expect: "การ์ด 1", steps: [...arch, { all: ["kanban.archive.restore.a1", "kanban.archive.restore.a2", "kanban.archive.restore.a3"] }, { wait: "kanban.archive.toast" }, { sleep: 600 }] },
+  { name: "tab-archive-restored-th-light", route: AR, tab: true, writes: ["POST /cards/a1/restore"], absent: ["kanban.archive.open.a1", "kanban.card.undo"], archCard: true, steps: [...arch, { tap: "kanban.archive.open.a1" }, ...onCard(), { see: "การ์ดนี้อยู่ในคลัง" }, { tap: "kanban.archive.restore.a1" }, { wait: "kanban.card.comment" }, { sleep: 700 }] },
   { name: "archive-restore-failed-th-light", route: AR, fail: { "POST /cards/a1/restore": 500 }, expect: "ทดสอบ: ระบบขัดข้อง", steps: [...arch, { tap: "kanban.archive.restore.a1" }, { wait: "kanban.archive.error" }, { wait: "kanban.archive.open.a1" }, { sleep: 400 }] },
   { name: "archive-column-back-th-light", route: AR, writes: ["POST /columns/k9/restore"], expect: "กู้คืนคอลัมน์แล้ว", steps: [...arch, { tap: "kanban.archive.tab.columns" }, { tap: "kanban.archive.restore.k9" }, { sleep: 600 }] },
   { name: "archive-viewer-th-light", route: AR, roles: { b1: "VIEWER" }, absent: ["kanban.archive.restore.a1"], steps: arch },
@@ -501,10 +511,10 @@ const K5C = [
   { name: "tab-archive-th-light", route: AR, tab: true, steps: arch },
   { name: "newboard-cta-th-light", route: `${H}?tab=boards`, steps: [{ wait: "kanban.boards.create" }, { sleep: 700 }] },
   { name: "newboard-staff-th-light", route: `${H}?tab=boards`, role: "STAFF", absent: ["kanban.boards.create"], steps: [{ wait: "kanban.boards.open.b1" }, { sleep: 700 }] },
-  { name: "newboard-th-light", route: `${H}?tab=boards`, steps: [...nb, { type: ["kanban.new-board.name", "งานเปิดสาขาราไวย์"] }, { sleep: 400 }] },
+  { name: "newboard-th-light", route: `${H}?tab=boards`, expect: "งานตัวอย่าง 4 ใบ", steps: [...nb, { type: ["kanban.new-board.name", "งานเปิดสาขาราไวย์"] }, { sleep: 400 }] },
   { name: "newboard-th-dark", route: `${H}?tab=boards`, dark: true, steps: nb },
   { name: "newboard-sees-th-light", route: `${H}?tab=boards`, steps: [...nb, { tap: "kanban.new-board.sees" }, { wait: "kanban.new-board.sees.TENANT" }, { sleep: 300 }] },
-  { name: "newboard-template-th-light", route: `${H}?tab=boards`, expect: "บอร์ดเปล่า", steps: [...nb, { tap: "kanban.new-board.template" }, { wait: "kanban.new-board.template.0" }, { sleep: 300 }] },
+  { name: "newboard-template-th-light", route: `${H}?tab=boards`, expect: "4 คอลัมน์ · งานตัวอย่าง 4 ใบ", steps: [...nb, { tap: "kanban.new-board.template" }, { wait: "kanban.new-board.template.0" }, { sleep: 300 }] },
   { name: "newboard-manager-th-light", route: `${H}?tab=boards`, role: "MANAGER", absent: ["kanban.new-board.template.blank"], steps: [...nb, { tap: "kanban.new-board.template" }, { wait: "kanban.new-board.template.0" }, { sleep: 300 }] },
   { name: "newboard-made-th-light", route: `${H}?tab=boards`, writes: ["POST /boards"], body: { name: "งานเปิดสาขาราไวย์", visibility: "TENANT", template: "t5" }, expect: "งานเปิดสาขาราไวย์", steps: [...nb, { type: ["kanban.new-board.name", "งานเปิดสาขาราไวย์"] }, { tap: "kanban.new-board.sees" }, { tap: "kanban.new-board.sees.TENANT" }, { tap: "kanban.new-board.save" }, { wait: "kanban.board.menu" }, { sleep: 800 }] },
   { name: "newboard-failed-th-light", route: `${H}?tab=boards`, fail: { "POST /boards": 500 }, value: ["kanban.new-board.name", "งานใหม่"], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...nb, { type: ["kanban.new-board.name", "งานใหม่"] }, { tap: "kanban.new-board.save" }, { wait: "kanban.new-board.error" }, { sleep: 300 }] },
@@ -619,8 +629,9 @@ try {
     await page.setRequestInterception(true);
     const unmocked = [], posts = [], writes = [], reqs = [], consoleErr = [];
     // ข้อมูลบอร์ดต่อเพจ (ย้ายแล้วจำไว้)
-    const k3h = {}, k5c = {};
-    const live = {}, rich = spec.rich ? { r1: { ...RICH(), ...spec.rich } } : {}, hm = {};
+    const k3h = {};
+    const live = {}, rich = spec.rich ? { r1: { ...RICH(), ...spec.rich } } : {}, hm = {}, k5c = { rich };
+    if (spec.archCard) rich.a1 = { description: null, people: null, checklists: [], comments: [], attachments: [], archivedCard: card("a1", "k2", "ส่งชุดเว็ตสูทไปซ่อม"), boardId: "b1", columnId: "k2" };
     const boardOf = (id) => (live[id] ??= structuredClone(BOARDS[id]?.(spec.roles?.[id])));
     page.on("request", (req) => {
       const u = new URL(req.url());
@@ -782,6 +793,8 @@ try {
         if (st.twice) { await page.evaluate((id) => { const el = document.querySelector(`[data-testid="${id}"]`); el.click(); el.click(); }, st.twice); await sleep(600); }
         if (st.same) { const b = await (await page.waitForSelector(`[data-testid="${st.same}"]`, { timeout: 20000 })).boundingBox(); for (let i = 0; i < 2; i++) { await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await sleep(150); } } // จุดเดิมบนจอสองครั้ง ไม่ว่าแถวไหนอยู่ตรงนั้น
         if (st.outside) { await page.mouse.click(200, 60); await sleep(600); }
+        if (st.all) await page.evaluate((ids) => { for (const id of ids) document.querySelector(`[data-testid="${id}"]`).click(); }, st.all); // แตะรัวก่อนคำตอบแรกมา
+        if (st.see) { const x = await page.evaluate(() => document.body.innerText); if (!x.includes(st.see)) throw new Error(`ยังไม่พบ "${st.see}"`); }
         if (st.key) { await page.keyboard.press(st.key); await sleep(400); }
         if (st.shot) { await page.screenshot({ path: join(outDir, `${spec.name}.png`) }); shotTaken = true; } // ถ่ายตรงนี้ แล้วเดินต่อเพื่อตรวจคำขอ
         if (st.sleep) await sleep(st.sleep);

@@ -137,20 +137,18 @@ function Search({ tenantId }: { tenantId: string }) {
           <KbLoadError testID="kanban.search.error" fail={kbLoadFail(st.error)} onRetry={() => look.ask(f)} />
         ) : !result ? (
           <Loading testID="kanban.search.loading" />
-        ) : !result.hits.length && !st.busy ? (
+        ) : !result.hits.length ? (
           <Empty testID="kanban.search.empty" icon="search" title={t("noHits")} sub={t("noHitsSub")} />
         ) : (
           <>
             <View accessibilityLiveRegion="polite">
-              <Sec title={st.busy ? t("finding") : t("found", { n: result.total })} />
+              <Sec title={t("found", { n: result.total })} />
             </View>
-            {result.hits.length ? (
-              <List>
-                {result.hits.map((h, i) => (
-                  <HitRow key={h.id} hit={h} first={i === 0} last={i === result.hits.length - 1} on={wide && h.id === open?.id} now={now} lang={lang} onOpen={go} />
-                ))}
-              </List>
-            ) : null}
+            <List>
+              {result.hits.map((h, i) => (
+                <HitRow key={h.id} hit={h} first={i === 0} last={i === result.hits.length - 1} on={wide && h.id === open?.id} now={now} lang={lang} onOpen={go} />
+              ))}
+            </List>
             <Text style={[styles.note, { color: c.textDim }]}>{result.total > result.hits.length ? t("foundSome", { n: result.hits.length, total: result.total }) : t("searchNote")}</Text>
           </>
         )}

@@ -6,7 +6,7 @@ import { ApiError, BASE_URL, api } from "@/src/api/client";
 import { getLang } from "@/src/i18n";
 import { getToken } from "@/src/lib/session";
 import type { ArchApi } from "./archiveStore";
-import type { BoardFetch, ManageApi, ViewerCan } from "./boardStore";
+import type { BoardFetch, ManageApi } from "./boardStore";
 import type { CardApi, CardInfo, Person } from "./cardStore";
 import type { InboxItem } from "./home";
 import type { HomeApi } from "./homeStore";
@@ -15,7 +15,7 @@ import { CALL_MS, inProgress, SLOW_CALL_MS, withDeadline } from "./net";
 import { outgoing } from "./richtext";
 import type { SearchQuery } from "./search";
 import { kbTranslate } from "./strings";
-import { archiveOf, boardOf, cardOf, createCaps, hitOf, tasksOf, torn, updateBody, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMyTasks, type KbLabel, type Template } from "./wire";
+import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hitOf, tasksOf, templateOf, torn, updateBody, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMyTasks, type ApiTemplate, type KbLabel, type Template } from "./wire";
 
 export type { KbLabel, Template };
 
@@ -80,7 +80,7 @@ const id = encodeURIComponent;
 // ───────── ชนิดของคำตอบ (src/lib/modules/kanban/api/serialize.ts — เฉพาะช่องที่จอใช้) ─────────
 type ApiCard = KbCard & { columnId: string };
 type ApiColumn = Omit<KbColumn, "cards"> & { cards: ApiCard[] };
-type ApiBoardOpen = ApiBoard & { watching?: boolean; role: BoardRole; columns: ApiColumn[]; viewerCan?: ViewerCan | null };
+type ApiBoardOpen = Omit<ApiBoard, "viewerCan"> & { watching?: boolean; role: BoardRole; columns: ApiColumn[]; viewerCan?: Record<string, unknown> | null };
 type ApiTable = { rows: { assignees: { userId: string; name: string }[] }[] };
 
 // 🔴 ตัด description ทิ้งตั้งแต่ตรงนี้ (ค่าที่คืนอาจเป็น HTML — ห้ามเรนเดอร์)
@@ -226,14 +226,14 @@ export const kanbanApi = {
   /** op boards.get */
   board: async (scope: Scope, boardId: string): Promise<BoardFetch> => {
     const b = await call<ApiBoardOpen>("GET", `/boards/${id(boardId)}`, { scope });
-    return { name: b.name, role: b.role, viewerCan: b.viewerCan ?? null, ...(typeof b.watching === "boolean" ? { watching: b.watching } : {}), columns: b.columns.map((x) => ({ id: x.id, name: x.name, isDoneColumn: x.isDoneColumn, cards: x.cards.map(slim) })) };
+    return { name: b.name, role: b.role, viewerCan: boardCanOf(b.viewerCan), ...(typeof b.watching === "boolean" ? { watching: b.watching } : {}), columns: b.columns.map((x) => ({ id: x.id, name: x.name, isDoneColumn: x.isDoneColumn, cards: x.cards.map(slim) })) };
   },
   /** ดาวของฉัน — op boards.list (boards.get ตอบ starred เป็น false เสมอ · คำขออยู่ใน K5c-notes) */
   starred: async (scope: Scope, boardId: string): Promise<boolean | null> => (await kanbanApi.boards(scope)).find((b) => b.id === boardId)?.starred ?? null,
   /** op boards.create */
   makeBoard: (scope: Scope, b: { name: string; visibility: "PRIVATE" | "TENANT"; template?: string }, key: string) => call<{ id: string }>("POST", "/boards", { scope, key, body: b }),
-  /** op templates.list — โครงคอลัมน์/การ์ดของแม่แบบไม่ใช้ในจอ */
-  templates: async (scope: Scope): Promise<Template[]> => (await call<Template[]>("GET", "/templates", { scope })).map((x) => ({ id: x.id, key: x.key, name: x.name })),
+  /** op templates.list */
+  templates: async (scope: Scope): Promise<Template[]> => (await call<ApiTemplate[]>("GET", "/templates", { scope })).map(templateOf),
   /** op search */
   search: async (scope: Scope, query: SearchQuery, stop: AbortSignal) => {
     const r = await callWhole<ApiHit[]>("/search", { scope, query, stop });
@@ -270,6 +270,8 @@ export function manageApi(scope: () => Scope, boardId: string): ManageApi {
     addColumn: (name, key) => w("POST", `${b}/columns`, key, { name }),
     /** op columns.update */
     renameColumn: (c, name, key) => w("PATCH", `/columns/${id(c)}`, key, { name }),
+    /** op columns.update (ธงคอลัมน์เสร็จ · ผู้ดูแลบอร์ด) */
+    doneColumn: (c, on, key) => w("PATCH", `/columns/${id(c)}`, key, { isDoneColumn: on }),
     /** op columns.move */
     moveColumn: (c, at, key) => w("POST", `/columns/${id(c)}/move`, key, at),
     /** op columns.archive */

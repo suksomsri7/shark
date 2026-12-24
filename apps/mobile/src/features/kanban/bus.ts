@@ -13,6 +13,12 @@ export function emitChanged(from: Source, boardId: string): void {
   for (const s of [...subs]) if (s.from === from && (s.boardId === null || s.boardId === boardId)) s.fn();
 }
 
+/** กู้คืนจากคลังแล้ว: จอบอร์ดข้างหลังฟัง "card" · แผงการ์ดที่เปิดอยู่ข้าง ๆ (แท็บเล็ต) ฟัง "board" */
+export function emitRestored(boardId: string): void {
+  emitChanged("card", boardId);
+  emitChanged("board", boardId);
+}
+
 /** การ์ดที่ปิดจอไปแล้วคำสั่งเพิ่งล้ม · owner = คน+ร้าน */
 export type Late = { owner: string; cardId: string; title: string };
 type Ear = { owner: string; cardId: string | null; fn: (l: Late[]) => void };

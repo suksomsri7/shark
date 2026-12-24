@@ -11,7 +11,7 @@ import { SplitView } from "@/src/components/ui/split";
 import { Text } from "@/src/components/ui/text";
 import { archiveApi, kbErrorText, kbLoadFail, newKey } from "@/src/features/kanban/api";
 import { ArchiveStore, type ArchNotice } from "@/src/features/kanban/archiveStore";
-import { emitChanged, onChanged } from "@/src/features/kanban/bus";
+import { emitRestored, onChanged } from "@/src/features/kanban/bus";
 import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardSheets } from "@/src/features/kanban/cardSheets";
 import { whenText } from "@/src/features/kanban/due";
@@ -55,7 +55,7 @@ function barOf(n: ArchNotice, t: KbT): Omit<Bar, "id"> {
     case "denied":
       return { text: t("cannotRestore"), bad: true };
     case "failed":
-      return { text: kbErrorText(n.error), bad: true };
+      return { text: [kbErrorText(n.error), n.n > 1 ? t("unrestoredN", { n: n.n }) : ""].filter(Boolean).join(" · "), bad: true };
   }
 }
 
@@ -90,7 +90,7 @@ function Archive({ boardId, sys, activeTenantId }: { boardId: string; sys: strin
         },
         onData: (d) => put.current(d),
         onNotice: (n) => say(barOf(n, tRef.current)),
-        onWritten: () => emitChanged("card", boardId), // จอบอร์ดข้างหลังโหลดใหม่
+        onWritten: () => emitRestored(boardId), // จอบอร์ดข้างหลัง + แผงการ์ดข้าง ๆ โหลดใหม่
       }),
   );
   const [data, setData] = useState(store.data);

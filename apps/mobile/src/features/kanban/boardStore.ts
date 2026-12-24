@@ -9,12 +9,16 @@
 import { applyMove, indexOfOrigin, locate, placeColumn, replayMove, reuseCards, samePlaces, type Anchors, type Beside, type BoardRole, type KbCard, type KbColumn, type MoveOp, type Origin } from "./model";
 import { codeOf, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
 
-/** สิทธิ์ของคนที่เปิดบอร์ด — เซิร์ฟเวอร์จะเพิ่มใน boards.get ภายหลัง (คำขออยู่ใน K4-notes) · ยังไม่มี = ใช้บทบาทบอร์ด */
-export type ViewerCan = { moveCard?: boolean; createCard?: boolean };
+/** สิทธิ์จริงของคนที่เปิดบอร์ด (boards.get.viewerCan · อ่านใน wire.ts) · ช่องที่ไม่มี = เซิร์ฟเวอร์ไม่บอก ใช้บทบาทบอร์ด */
+export type ViewerCan = Partial<Record<"moveCard" | "createCard" | "rename" | "archive" | "createColumn" | "renameColumn" | "moveColumn" | "archiveColumn" | "restoreColumn" | "restoreCard", boolean>>;
 export type BoardFetch = { name: string; role: BoardRole; columns: KbColumn[]; viewerCan?: ViewerCan | null; /** ฉันรับแจ้งเตือนของทั้งบอร์ดอยู่ไหม — เซิร์ฟเวอร์ยังไม่คืน (คำขอใน K5c-notes) */ watching?: boolean };
 export type Can = { move: boolean; create: boolean };
-/** เมนูของบอร์ด: columns = เพิ่ม/เปลี่ยนชื่อ/เลื่อนคอลัมน์ (ผู้แก้ไข) · ที่เหลือ = ผู้ดูแลบอร์ด · 403 = ปิดข้อนั้น */
-export type Manage = { columns: boolean; dropColumn: boolean; rename: boolean; archive: boolean };
+/** เมนูของบอร์ด: เพิ่ม/เปลี่ยนชื่อ/เลื่อนคอลัมน์ = ผู้แก้ไข · ที่เหลือ = ผู้ดูแลบอร์ด · 403 = ปิดข้อนั้นตลอดรอบ */
+const MANAGE = ["addColumn", "renameColumn", "moveColumn", "doneColumn", "dropColumn", "restoreColumn", "rename", "archive"] as const;
+export type Manage = Record<(typeof MANAGE)[number], boolean>;
+const manageAll = (on: (k: keyof Manage) => boolean): Manage => Object.fromEntries(MANAGE.map((k) => [k, on(k)])) as Manage;
+/** สิทธิ์รายข้อเดียวกัน (kanban.column.create · ประตูแอปใช้กับ columns.move ด้วย) — ขาดหนึ่งข้อ = ขาดทั้งชุด บอกครั้งเดียว */
+const ONE_SCOPE: (keyof Manage)[] = ["addColumn", "renameColumn", "doneColumn", "restoreColumn", "moveColumn"];
 export type Flag = "starred" | "watching";
 /** starred/watching: null = ยังไม่รู้ ⇒ ไม่แสดงแถว */
 export type BoardData = { name: string; role: BoardRole; can: Can; manage: Manage; starred: boolean | null; watching: boolean | null; columns: KbColumn[]; epoch: number; now: number };
@@ -31,8 +35,9 @@ export type Notice =
   | { kind: "columnBack" }
   | { kind: "columnAdded"; col: string }
   | { kind: "renamed" }
+  | { kind: "doneColumn"; col: string; on: boolean }
   | { kind: "flag"; flag: Flag; on: boolean }
-  | { kind: "denied"; what: keyof Can | keyof Manage }
+  | { kind: "denied"; what: keyof Can | keyof Manage | "flag" }
   | { kind: "failed"; error: unknown };
 
 export type ManageApi = {
@@ -41,6 +46,7 @@ export type ManageApi = {
   flag(flag: Flag, on: boolean, key: string): Promise<unknown>;
   addColumn(name: string, key: string): Promise<{ id: string; name: string }>;
   renameColumn(columnId: string, name: string, key: string): Promise<unknown>;
+  doneColumn(columnId: string, on: boolean, key: string): Promise<unknown>;
   moveColumn(columnId: string, at: Beside, key: string): Promise<{ placedAt?: "between" | "end" }>;
   archiveColumn(columnId: string, key: string): Promise<unknown>;
   restoreColumn(columnId: string, key: string): Promise<unknown>;
@@ -83,9 +89,10 @@ export class BoardStore {
   /** คำสั่งที่เข้าคิวก่อนเน็ตหลุด/ถูกปิดสิทธิ์ ไม่ส่งต่อ */
   private gen = 0;
   private denied: Can = { move: false, create: false };
-  private shut: Manage = { columns: false, dropColumn: false, rename: false, archive: false };
+  private shut: Manage = manageAll(() => false);
+  private viewer: ViewerCan | null = null;
   /** base = ค่าที่เซิร์ฟเวอร์ยืนยัน · want = ที่เพิ่งแตะ (null = ไม่มีค้าง) · n = ครั้งล่าสุด */
-  private flags: Record<Flag, { base: boolean | null; want: boolean | null; n: number; queue: Promise<void> }> = {
+  private flags: Record<Flag, { base: boolean | null; want: boolean | null; n: number; queue: Promise<void>; /** ถูกปฏิเสธไปแล้ว = ไม่แสดงแถวตลอดรอบ */ shut?: boolean }> = {
     starred: { base: null, want: null, n: 0, queue: Promise.resolve() },
     watching: { base: null, want: null, n: 0, queue: Promise.resolve() },
   };
@@ -133,10 +140,21 @@ export class BoardStore {
   private manageOf(role: BoardRole): Manage {
     const edit = !!this.deps.api.manage && (role === "EDITOR" || role === "ADMIN");
     const admin = edit && role === "ADMIN";
-    return { columns: edit && !this.shut.columns, dropColumn: admin && !this.shut.dropColumn, rename: admin && !this.shut.rename, archive: admin && !this.shut.archive };
+    const v = this.viewer;
+    const may: Record<keyof Manage, boolean> = {
+      addColumn: edit && v?.createColumn !== false,
+      renameColumn: edit && v?.renameColumn !== false,
+      moveColumn: edit && v?.moveColumn !== false,
+      doneColumn: admin && v?.renameColumn !== false, // คำสั่งเดียวกับเปลี่ยนชื่อ แต่ต้องเป็นผู้ดูแลบอร์ด
+      dropColumn: admin && v?.archiveColumn !== false,
+      restoreColumn: admin && v?.restoreColumn !== false,
+      rename: admin && v?.rename !== false,
+      archive: admin && v?.archive !== false,
+    };
+    return manageAll((k) => may[k] && !this.shut[k]);
   }
   private seen(f: Flag): boolean | null {
-    return this.deps.api.manage ? (this.flags[f].want ?? this.flags[f].base) : null;
+    return this.deps.api.manage && !this.flags[f].shut ? (this.flags[f].want ?? this.flags[f].base) : null;
   }
   /** 403 ครั้งแรก ⇒ ปิดปุ่ม/ท่านั้นตลอดรอบที่เปิดบอร์ดอยู่ บอกครั้งเดียว · ขาดสิทธิ์รายข้อ = ปิดข้อนั้น · อย่างอื่น (ยศบอร์ด/ร้าน/ระบบ) = ปิดทั้งคู่ */
   private deny(what: keyof Can | keyof Manage, e: unknown): void {
@@ -144,9 +162,9 @@ export class BoardStore {
     const first = card ? !this.denied[what] : !this.shut[what];
     if (codeOf(e) !== "scope_missing") {
       this.denied = { move: true, create: true };
-      this.shut = { columns: true, dropColumn: true, rename: true, archive: true };
+      this.shut = manageAll(() => true);
     } else if (card) this.denied[what] = true;
-    else this.shut[what] = true;
+    else for (const k of what !== "moveColumn" && ONE_SCOPE.includes(what) ? ONE_SCOPE : [what]) this.shut[k] = true;
     this.whenIdle(() => {
       const d = this.data;
       if (d) this.put({ ...d, can: { move: d.can.move && !this.denied.move, create: d.can.create && !this.denied.create }, manage: this.manageOf(d.role) });
@@ -201,6 +219,7 @@ export class BoardStore {
       }
       const d = this.data;
       this.unsure = false;
+      this.viewer = b.viewerCan ?? null;
       this.base = reuseCards(d?.columns ?? [], b.columns);
       if (b.watching !== undefined && taps === this.flags.watching.n && this.flags.watching.want === null) this.flags.watching.base = b.watching;
       this.deps.onLoadError(null);
@@ -339,12 +358,12 @@ export class BoardStore {
     const cols = this.data?.columns ?? [];
     const i = cols.findIndex((x) => x.id === columnId);
     const next = cols[i + dir];
-    if (!api || i < 0 || !next || !this.data?.manage.columns) return -1;
+    if (!api || i < 0 || !next || !this.data?.manage.moveColumn) return -1;
     const at: Beside = dir < 0 ? { beforeColumnId: next.id } : { afterColumnId: next.id };
     const key = this.deps.newKey();
     const col = cols[i]!;
     // ถูกเก็บไปแล้วโดยคนอื่น = ห้ามเสกกลับมา
-    this.change("columns", (l) => (l.some((x) => x.id === columnId) ? placeColumn(l, col, at) : l), () => sendKeyed(() => api.moveColumn(columnId, at, key), this.deps.sleep));
+    this.change("moveColumn", (l) => (l.some((x) => x.id === columnId) ? placeColumn(l, col, at) : l), () => sendKeyed(() => api.moveColumn(columnId, at, key), this.deps.sleep));
     return i + dir;
   }
   /** op columns.archive — เซิร์ฟเวอร์รับเฉพาะคอลัมน์ว่าง และไม่ใช่คอลัมน์สุดท้าย */
@@ -358,14 +377,24 @@ export class BoardStore {
     this.deps.onNotice({ kind: "columnGone", col: col.name, undo: { column: col, nextId: cols[i + 1]?.id ?? null, prevId: cols[i - 1]?.id ?? null } });
     this.change("dropColumn", (l) => l.filter((x) => x.id !== columnId), async () => void (await sendKeyed(() => api.archiveColumn(columnId, key), this.deps.sleep)));
   }
+  /** op columns.update (ธงคอลัมน์เสร็จ) — ตั้ง = การ์ดในคอลัมน์นับว่าเสร็จ · เอาออก = เวลาที่เสร็จของการ์ดในคอลัมน์ถูกล้าง (setColumnDone ใน moves.ts) */
+  setDoneColumn(columnId: string, on: boolean): void {
+    const api = this.deps.api.manage;
+    const col = this.data?.columns.find((x) => x.id === columnId);
+    if (!api || !col || col.isDoneColumn === on || !this.data?.manage.doneColumn) return;
+    const key = this.deps.newKey();
+    const at = new Date(this.deps.nowMs()).toISOString();
+    this.deps.onNotice({ kind: "doneColumn", col: col.name, on });
+    this.change("doneColumn", (l) => l.map((x) => (x.id === columnId ? { ...x, isDoneColumn: on, cards: x.cards.map((k) => ({ ...k, completedAt: on ? (k.completedAt ?? at) : null })) } : x)), async () => void (await sendKeyed(() => api.doneColumn(columnId, on, key), this.deps.sleep)));
+  }
   /** op columns.restore (กลับมาท้ายบอร์ด) + columns.move (กลับที่เดิม) */
   private columnBack(u: { column: KbColumn; nextId: string | null; prevId: string | null }): void {
     const api = this.deps.api.manage;
-    if (!api || !this.data?.manage.dropColumn) return;
+    if (!api || !this.data?.manage.restoreColumn) return;
     const at: Beside = u.nextId ? { beforeColumnId: u.nextId } : u.prevId ? { afterColumnId: u.prevId } : {};
     const [k1, k2] = [this.deps.newKey(), this.deps.newKey()];
     this.deps.onNotice({ kind: "columnBack" });
-    this.change("dropColumn", (l) => (l.some((x) => x.id === u.column.id) ? l : placeColumn(l, u.column, at)), async () => {
+    this.change("restoreColumn", (l) => (l.some((x) => x.id === u.column.id) ? l : placeColumn(l, u.column, at)), async () => {
       await sendKeyed(() => api.restoreColumn(u.column.id, k1), this.deps.sleep);
       return sendKeyed(() => api.moveColumn(u.column.id, at, k2), this.deps.sleep);
     });
@@ -399,7 +428,7 @@ export class BoardStore {
   }
   /** op columns.update (ชื่ออย่างเดียว) */
   async renameColumn(columnId: string, name: string, key: string): Promise<void> {
-    await this.direct("columns", (api) => api.renameColumn(columnId, name, key), () => {
+    await this.direct("renameColumn", (api) => api.renameColumn(columnId, name, key), () => {
       this.base = this.base.map((x) => (x.id === columnId ? { ...x, name } : x));
       this.deps.onNotice({ kind: "renamed" });
       this.deps.onWritten?.();
@@ -407,7 +436,7 @@ export class BoardStore {
   }
   /** op columns.create — ท้ายบอร์ด · คืนลำดับของคอลัมน์ใหม่ (-1 = ไม่ได้เพิ่ม) */
   async addColumn(name: string, key: string): Promise<number> {
-    const made = await this.direct("columns", (api) => api.addColumn(name, key), (r) => {
+    const made = await this.direct("addColumn", (api) => api.addColumn(name, key), (r) => {
       if (!this.base.some((x) => x.id === r.id)) this.base = [...this.base, { id: r.id, name: r.name, isDoneColumn: false, cards: [] }];
       this.deps.onNotice({ kind: "columnAdded", col: r.name });
       this.deps.onWritten?.();
@@ -450,7 +479,10 @@ export class BoardStore {
         await sendKeyed(() => api.flag(f, on, key), this.deps.sleep);
         x.base = on;
       } catch (e) {
-        if (mine === x.n && this.alive) this.deps.onNotice({ kind: "failed", error: e });
+        if (statusOf(e) === 403) {
+          if (!x.shut && this.alive) this.deps.onNotice({ kind: "denied", what: "flag" });
+          x.shut = true;
+        } else if (mine === x.n && this.alive) this.deps.onNotice({ kind: "failed", error: e });
       }
       if (mine === x.n) x.want = null;
       this.showFlags();

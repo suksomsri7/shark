@@ -90,6 +90,8 @@ export type CardNotice =
   | { kind: "conflict" }
   /** ไม่รู้คอลัมน์เดิม ให้จอเปิดแผ่นเลือกคอลัมน์ */
   | { kind: "pickColumn" }
+  /** บอร์ดยังไม่มีคอลัมน์งานเสร็จ (บอร์ดเปล่าที่เพิ่งสร้าง) — ไม่ได้ส่งอะไร */
+  | { kind: "noDoneColumn" }
   /** n = จำนวนคำสั่งที่ไม่ได้บันทึกรวมที่ค้างคิว */
   | { kind: "failed"; error: unknown; n?: number };
 
@@ -325,7 +327,7 @@ export class CardStore {
   /** ขาดสิทธิ์รายข้อ = ซ่อนตัวควบคุมกลุ่มนั้น · 403 อื่น (ยศบอร์ด/ร้าน/ระบบ) = อ่านอย่างเดียวทั้งใบ */
   private deny(what: CardGroup, e: unknown): void {
     const first = !this.denied.has(what);
-    for (const g of codeOf(e) === "scope_missing" ? [what] : (["move", "edit", "label", "comment", "archive", "copy"] as const)) this.denied.add(g);
+    for (const g of codeOf(e) === "scope_missing" ? [what] : ([what, "move", "edit", "label", "comment", "archive", "copy"] as const)) this.denied.add(g);
     if (first && this.alive) this.deps.onNotice({ kind: "denied", what });
   }
 
@@ -511,6 +513,7 @@ export class CardStore {
     }
     const to = d.columns.find((x) => x.isDoneColumn);
     const from = locate(d.columns, d.card.id);
+    if (!to) this.deps.onNotice({ kind: "noDoneColumn" });
     if (!to || !from) return "ok";
     const at = this.now();
     const op = { cardId: d.card.id, toColumnId: to.id, anchors: {}, at };

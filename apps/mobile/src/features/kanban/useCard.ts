@@ -51,6 +51,8 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
       return { text: t("labelsChanged"), bad: true };
     case "conflict":
       return { text: t("conflict"), bad: true };
+    case "noDoneColumn":
+      return { text: t("noDoneColumn"), bad: true };
     case "pickColumn":
       return { text: "" }; // ไม่ขึ้นแถบ (เปิดแผ่นแทน)
     case "denied":

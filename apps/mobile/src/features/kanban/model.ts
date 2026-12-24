@@ -77,13 +77,13 @@ export function replayMove(cols: readonly KbColumn[], op: MoveOp): KbColumn[] {
   return applyMove(cols, op.cardId, op.toColumnId, at, op.at)?.cols ?? [...cols];
 }
 
-/** การ์ดชุดเดียวกัน ลำดับเดียวกัน สถานะเสร็จเดียวกัน ชื่อคอลัมน์เดิม — ไม่ต้องวาดใหม่ */
+/** การ์ดชุดเดียวกัน ลำดับเดียวกัน สถานะเสร็จเดียวกัน ชื่อและธงเสร็จของคอลัมน์เดิม — ไม่ต้องวาดใหม่ */
 export function samePlaces(a: readonly KbColumn[], b: readonly KbColumn[]): boolean {
   return (
     a.length === b.length &&
     a.every((x, i) => {
       const y = b[i]!;
-      return x.id === y.id && x.name === y.name && x.cards.length === y.cards.length && x.cards.every((k, j) => k.id === y.cards[j]!.id && k.completedAt === y.cards[j]!.completedAt);
+      return x.id === y.id && x.name === y.name && x.isDoneColumn === y.isDoneColumn && x.cards.length === y.cards.length && x.cards.every((k, j) => k.id === y.cards[j]!.id && k.completedAt === y.cards[j]!.completedAt);
     })
   );
 }

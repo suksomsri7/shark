@@ -7,13 +7,12 @@ import { useTheme } from "@/src/theme/index";
 import { kbErrorText, newKey, type Template } from "./api";
 import { Choice, H2 } from "./cardSheets";
 import { Field, SubHead } from "./homeSheets";
+import { templatePick, templateWords } from "./menus";
 import { addAttempt, statusOf } from "./net";
 import { useKbT } from "./strings";
 import { CtaButton, KbSheet, useSheetPad } from "./ui";
 import type { HomeCtl } from "./useHome";
 
-/** แม่แบบที่ใช้ได้ทุกธุรกิจ (scripts/seed-kanban-templates) */
-const GENERAL = "weekly";
 type Sees = "PRIVATE" | "TENANT";
 
 export function NewBoardSheet({ ctl, open, onClose, onMade }: { ctl: HomeCtl; open: boolean; onClose: () => void; onMade: (b: { id: string; systemId: string }) => void }) {
@@ -44,12 +43,9 @@ export function NewBoardSheet({ ctl, open, onClose, onMade }: { ctl: HomeCtl; op
     return () => void (visit.current = 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ตอนเปิดเท่านั้น
   }, [open]);
-  const all = Array.isArray(list) ? list : [];
   const blank = ctl.canBlankBoard;
-  const auto = all.find((x) => x.key === GENERAL) ?? all[0];
-  const chosen = picked === null ? null : (all.find((x) => x.id === picked) ?? auto ?? null);
-  /** ไม่มีแม่แบบให้เลือก: เจ้าของร้านยังสร้างบอร์ดเปล่าได้ คนอื่นต้องรอแม่แบบ */
-  const ready = list !== null && (!!chosen || blank);
+  const { all, chosen, ready } = templatePick(list, picked, blank);
+  const words = chosen && templateWords(chosen);
   const text = name.trim();
   const submit = async () => {
     if (!text || busy || !ready) return;
@@ -91,9 +87,10 @@ export function NewBoardSheet({ ctl, open, onClose, onMade }: { ctl: HomeCtl; op
       <>
         <SubHead title={t("fromTemplate")} onBack={main} />
         <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
-          {all.map((x, i) => (
-            <Choice key={x.id} testID={`kanban.new-board.template.${i}`} first={i === 0} on={chosen?.id === x.id} lead={null} title={x.name} onPress={() => (setPicked(x.id), main())} />
-          ))}
+          {all.map((x, i) => {
+            const w = templateWords(x);
+            return <Choice key={x.id} testID={`kanban.new-board.template.${i}`} first={i === 0} on={chosen?.id === x.id} lead={null} title={x.name} sub={t(w.sub, w.vars)} onPress={() => (setPicked(x.id), main())} />;
+          })}
           {blank ? <Choice testID="kanban.new-board.template.blank" first={!all.length} on={!chosen} lead={null} title={t("blankBoard")} onPress={() => (setPicked(null), main())} /> : null}
         </ScrollView>
       </>
@@ -116,7 +113,7 @@ export function NewBoardSheet({ ctl, open, onClose, onMade }: { ctl: HomeCtl; op
         <View style={styles.cta}>
           <CtaButton flat testID="kanban.new-board.save" label={busy ? t("creating") : t("newBoard")} disabled={!text || busy || !ready} onPress={() => void submit()} />
         </View>
-        {chosen ? <Text style={[styles.note, { color: c.textDim }]}>{t("templateNote")}</Text> : null}
+        {words ? <Text testID="kanban.new-board.note" style={[styles.note, { color: c.textDim }]}>{t(words.note, words.vars)}</Text> : null}
       </KeyboardFrame>
     );
   }

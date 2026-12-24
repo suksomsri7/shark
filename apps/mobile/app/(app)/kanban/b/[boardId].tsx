@@ -15,6 +15,7 @@ import { BoardSheets, type BoardMenu } from "@/src/features/kanban/boardSheets";
 import { BoardCanvas } from "@/src/features/kanban/BoardCanvas";
 import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardSheets } from "@/src/features/kanban/cardSheets";
+import { canColumns } from "@/src/features/kanban/menus";
 import { locate } from "@/src/features/kanban/model";
 import { AddCardSheet, MoveSheet, UndoBar } from "@/src/features/kanban/sheets";
 import { useKbT } from "@/src/features/kanban/strings";
@@ -101,7 +102,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
     setOpenId(id);
   };
   const back = () => (router.canGoBack() ? router.back() : router.replace("/kanban"));
-  const canColumns = !!data?.manage.columns;
+  const canAddColumn = !!data?.manage.addColumn;
   const onColumn = useCallback((id: string) => setMenu({ step: "column", id, direct: true }), []);
   /** ตามคอลัมน์ที่เพิ่งเลื่อน/เพิ่มไป (คอลัมน์ละหน้า) · เห็นทุกคอลัมน์อยู่แล้ว = ไม่ต้องขยับ */
   const showColumn = (index: number) => {
@@ -133,8 +134,8 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
       ) : columns.length === 0 ? (
         <View testID="kanban.board.empty" style={[styles.state, styles.empty]}>
           <Text style={[styles.emptyT, { color: c.text }]}>{t("noColumns")}</Text>
-          {canColumns ? null : <Text style={[styles.emptyS, { color: c.textDim }]}>{t("noColumnsSub")}</Text>}
-          {canColumns ? (
+          {canAddColumn ? null : <Text style={[styles.emptyS, { color: c.textDim }]}>{t("noColumnsSub")}</Text>}
+          {canAddColumn ? (
             <View style={styles.firstCol}>
               <CtaButton flat testID="kanban.board.first-column" icon="plus" label={t("addColumn")} onPress={() => setMenu({ step: "add" })} />
             </View>
@@ -159,7 +160,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
           onPick={setMoving}
           onDrop={move} // op: cards.move
           setBusy={b.setBusy}
-          onColumn={canColumns ? onColumn : undefined}
+          onColumn={canColumns(data.manage) ? onColumn : undefined}
           demoOver={demoOver}
         />
       )}
@@ -174,7 +175,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
           <CtaButton testID="kanban.board.add" icon="plus" label={t("addCard")} onPress={() => setAddTo(current.id)} />
         </View>
       ) : null}
-      {dragging || !sameShop ? null : <UndoBar bar={b.bar} canUndo={b.bar?.undo && "column" in b.bar.undo ? !!data?.manage.dropColumn : canMove} onUndo={b.undo} onClose={b.closeBar} wide={roomy} bottom={canCreate && !roomy ? TOAST_BOTTOM : CTA_BOTTOM} />}
+      {dragging || !sameShop ? null : <UndoBar bar={b.bar} canUndo={b.bar?.undo && "column" in b.bar.undo ? !!data?.manage.restoreColumn : canMove} onUndo={b.undo} onClose={b.closeBar} wide={roomy} bottom={canCreate && !roomy ? TOAST_BOTTOM : CTA_BOTTOM} />}
     </>
   );
   const cardPane = openId ? <CardBody key={openId} ctl={card} wide={wide} onClose={() => setOpenId(null)} /> : null;

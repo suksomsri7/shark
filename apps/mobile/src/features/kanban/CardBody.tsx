@@ -149,8 +149,7 @@ function Main({ ctl, data, wide, onClose }: { ctl: CardCtl; data: CardData | nul
   }
   const { card, can, columns, now, unsent } = data;
   const col = columns.find((x) => x.id === card.columnId)?.name ?? "";
-  const hasDone = columns.some((x) => x.isDoneColumn);
-  const doneBtn = card.completedAt ? can.move : can.complete && hasDone;
+  const doneBtn = card.completedAt ? can.move : can.complete; // ไม่มีคอลัมน์งานเสร็จ = แตะแล้วบอกทาง (noDoneColumn)
   const blind = blindMirror(card);
   const late = card.completedAt ? null : dueChip(card.dueAt, null, now, lang);
   const isLate = late?.tone === "late";

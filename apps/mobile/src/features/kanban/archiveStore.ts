@@ -1,15 +1,16 @@
 // ตัวเก็บสถานะของคลังเก็บของบอร์ดหนึ่งใบ — ไม่แตะ React/เครือข่าย (ข้อสอบ: apps/mobile/qc/kanban-k5c-logic.mjs)
 //   จอ = ผลที่โหลดล่าสุด − แถวที่กดกู้คืนไปแล้ว (`gone`) ⇒ ล้มก็แค่เอาออกจาก gone
 //   🔴 ผลที่อ่านก่อนกู้คืนสำเร็จยังมีแถวนั้นอยู่ ⇒ แถวออกจาก `gone` ได้เมื่อผลที่ **เริ่มอ่านหลังกู้สำเร็จ** มาถึงเท่านั้น
+//   🔴 กู้คืนส่งทีละคำสั่งตามลำดับ (`queue` การ์ดและคอลัมน์คิวเดียวกัน): เซิร์ฟเวอร์อ่านตำแหน่งท้ายสุดนอกธุรกรรม ส่งพร้อมกัน = ตำแหน่งชนกัน (คำขอใน K5c-notes)
 import type { BoardFetch } from "./boardStore";
 import { Lookup, type LookDeps } from "./lookup";
-import { codeOf, sendKeyed, statusOf } from "./net";
+import { codeOf, sendKeyed, statusOf, unanswered } from "./net";
 
 export type ArchCard = { id: string; title: string; at: string | null; by: string | null; column: string | null };
 export type ArchColumn = { id: string; name: string; at: string | null; cards: number };
 export type ArchRows = { cards: ArchCard[]; columns: ArchColumn[] };
 export type ArchData = { board: string; q: string; busy: boolean; rows: ArchRows | null; error: unknown | null; /** กู้คืนได้ไหม: การ์ด = ผู้แก้ไข · คอลัมน์ = ผู้ดูแลบอร์ด */ can: { cards: boolean; columns: boolean } };
-export type ArchNotice = { kind: "cardBack"; col: string | null } | { kind: "columnBack" } | { kind: "denied"; what: "cards" | "columns" } | { kind: "failed"; error: unknown };
+export type ArchNotice = { kind: "cardBack"; col: string | null } | { kind: "columnBack" } | { kind: "denied"; what: "cards" | "columns" } | { kind: "failed"; error: unknown; /** จำนวนแถวที่ยังไม่ได้กู้คืนในคิวนี้ */ n: number };
 export type ArchApi = {
   board(): Promise<BoardFetch>;
   list(q: string, signal: AbortSignal): Promise<ArchRows>;
@@ -17,6 +18,8 @@ export type ArchApi = {
   restoreColumn(id: string, key: string): Promise<unknown>;
 };
 export type ArchDeps = { api: ArchApi; newKey(): string; sleep(ms: number): Promise<void>; after: LookDeps<string, ArchRows>["after"]; onData(d: ArchData): void; onNotice(n: ArchNotice): void; onWritten(): void };
+
+class Dropped extends Error {}
 
 export class ArchiveStore {
   data: ArchData = { board: "", q: "", busy: false, rows: null, error: null, can: { cards: false, columns: false } };
@@ -27,6 +30,12 @@ export class ArchiveStore {
   private clock = 0;
   /** id → เวลาที่กู้สำเร็จ (null = ยังไม่รู้ผล) */
   private gone = new Map<string, number | null>();
+  private queue: Promise<void> = Promise.resolve();
+  /** คำสั่งที่เข้าคิวก่อนเน็ตหลุดไม่ส่งต่อ */
+  private gen = 0;
+  /** ในคิวรวมตัวที่กำลังส่ง · failed = ที่ล้มไปแล้วในคิวรอบนี้ */
+  private waiting = 0;
+  private failed = 0;
 
   constructor(private readonly deps: ArchDeps) {
     this.look = new Lookup({
@@ -50,13 +59,14 @@ export class ArchiveStore {
     const s = this.look.state;
     const left = <T extends { id: string }>(l: T[]) => l.filter((x) => !this.gone.has(x.id));
     const role = this.info?.role;
+    const v = this.info?.viewerCan;
     this.data = {
       board: this.info?.name ?? "",
       q: s.q ?? "",
       busy: s.busy,
       rows: s.result && { cards: left(s.result.rows.cards), columns: left(s.result.rows.columns) },
       error: s.error,
-      can: { cards: (role === "EDITOR" || role === "ADMIN") && !this.denied.cards, columns: role === "ADMIN" && !this.denied.columns },
+      can: { cards: (role === "EDITOR" || role === "ADMIN") && v?.restoreCard !== false && !this.denied.cards, columns: role === "ADMIN" && v?.restoreColumn !== false && !this.denied.columns },
     };
     this.deps.onData(this.data);
   }
@@ -82,29 +92,44 @@ export class ArchiveStore {
     await this.look.again();
   }
 
+  /** แถวหายทันที · ส่งทีละคำสั่ง · ล้มกลางคิว = แถวที่ยังไม่สำเร็จกลับมา · ข้อความล้มไม่ถูกข้อความสำเร็จของแถวถัดไปทับ */
   private restore(what: "cards" | "columns", id: string, send: (key: string) => Promise<ArchNotice>): void {
     if (!this.data.can[what] || this.gone.has(id)) return;
     const key = this.deps.newKey();
+    const gen = this.gen;
+    const say = (n: ArchNotice) => {
+      if (this.alive) this.deps.onNotice(n);
+    };
     this.gone.set(id, null);
+    this.waiting++;
     this.emit();
-    void sendKeyed(() => send(key), this.deps.sleep)
-      .then(
-        (n) => {
-          this.gone.set(id, ++this.clock);
-          this.deps.onWritten();
-          if (this.alive) this.deps.onNotice(n);
-        },
-        (e) => {
-          this.gone.delete(id);
-          if (statusOf(e) === 403) {
-            if (codeOf(e) === "scope_missing") this.denied[what] = true;
-            else this.denied = { cards: true, columns: true };
-          }
-          if (this.alive) this.deps.onNotice(statusOf(e) === 403 ? { kind: "denied", what } : { kind: "failed", error: e });
-          if (this.alive) void this.look.again(); // อาจกู้ไปแล้วแต่คำตอบไม่ถึง
-        },
-      )
-      .finally(() => this.emit());
+    this.queue = this.queue.then(async () => {
+      try {
+        if (gen !== this.gen || this.denied[what]) throw new Dropped();
+        const n = await sendKeyed(() => send(key), this.deps.sleep);
+        this.gone.set(id, ++this.clock);
+        this.deps.onWritten();
+        if (!this.failed) say(n);
+      } catch (e) {
+        this.gone.delete(id);
+        this.failed++;
+        if (statusOf(e) === 403) {
+          if (codeOf(e) === "scope_missing") this.denied[what] = true;
+          else this.denied = { cards: true, columns: true };
+          say({ kind: "denied", what });
+        } else if (!(e instanceof Dropped)) {
+          const lost = unanswered(e);
+          if (lost) this.gen++; // เน็ตตาย: ที่ค้างคิวไม่ต้องรอหมดเวลาทีละแถว
+          say({ kind: "failed", error: e, n: this.failed + (lost ? this.waiting - 1 : 0) });
+        }
+      } finally {
+        if (--this.waiting === 0) {
+          if (this.failed && this.alive) void this.look.again(); // อาจกู้ไปแล้วแต่คำตอบไม่ถึง
+          this.failed = 0;
+        }
+        this.emit();
+      }
+    });
   }
   /** op cards.restore — กลับท้ายคอลัมน์เดิม (คอลัมน์เดิมไม่อยู่ = คอลัมน์แรก) */
   restoreCard(id: string): void {

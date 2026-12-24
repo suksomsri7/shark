@@ -27,7 +27,7 @@ export function useBarTimer(bar: { id: number } | null, close: (id: number) => v
 const nameCache = new Map<string, string>();
 const sameMap = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => a[k] === b[k]);
 
-const DENIED: Record<Extract<Notice, { kind: "denied" }>["what"], KbKey> = { move: "cannotMove", create: "cannotCreate", columns: "cannotColumns", dropColumn: "cannotColumns", rename: "cannotRenameBoard", archive: "cannotArchiveBoard" };
+const DENIED: Record<Extract<Notice, { kind: "denied" }>["what"], KbKey> = { move: "cannotMove", create: "cannotCreate", addColumn: "cannotColumns", renameColumn: "cannotColumns", moveColumn: "cannotColumns", doneColumn: "cannotColumns", dropColumn: "cannotColumns", restoreColumn: "cannotColumns", flag: "cannotFlag", rename: "cannotRenameBoard", archive: "cannotArchiveBoard" };
 function barOf(n: Notice, t: KbT): Omit<Bar, "id"> {
   switch (n.kind) {
     case "moved":
@@ -49,6 +49,8 @@ function barOf(n: Notice, t: KbT): Omit<Bar, "id"> {
     case "columnBack":
     case "renamed":
       return { text: t(n.kind) };
+    case "doneColumn":
+      return { text: t(n.on ? "doneColumnOn" : "doneColumnOff", { col: n.col }) };
     case "flag":
       return { text: t(n.flag === "starred" ? (n.on ? "starredNow" : "unstarred") : n.on ? "watchedBoard" : "unwatchedBoard") };
     case "denied":
