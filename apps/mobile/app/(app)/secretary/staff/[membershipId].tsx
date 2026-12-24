@@ -10,6 +10,7 @@
 //   B27 แชททีม ▸ เปิดจาก ⚙ ในห้องแชท 1:1 · บทบาท 3 ทาง: คุยอย่างเดียว / พนักงาน / ผู้จัดการ (MANAGER ตั้งได้ 2 ทางแรก)
 //     คุยอย่างเดียว = STAFF ไม่มีสิทธิ์ระบบ/สาขา (staff DTO `chatOnly`) · บันทึก = PUT secretary/team/members/[id]/chat-only · ซ่อนสาขา/กริดสิทธิ์ ◂
 import { useCallback, useMemo, useRef, useState } from "react";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -103,7 +104,9 @@ export default function StaffPermissionScreen() {
     }, [load, activeTenantId]),
   );
 
-  const modules = useMemo(() => gridModules(access, person?.levels ?? {}), [access, person]);
+  const ownAi = useOwnAi();
+  // ใบ H3: AI ของเราปิด ⇒ ไม่มีแถว "ผู้ช่วย AI" (ระดับของ AI ภายนอกตั้งที่ "AI ภายนอกทำอะไรได้" ของกิจการ) · ระบบอื่นครบเหมือนเดิม
+  const modules = useMemo(() => gridModules(access, person?.levels ?? {}).filter((m) => ownAi || m !== "ai"), [access, person, ownAi]);
   // ใครแก้ได้: OWNER แก้ทุกคนยกเว้นเจ้าของ/ตัวเอง · MANAGER แก้ได้เฉพาะพนักงาน (เซิร์ฟเวอร์ตรวจซ้ำ)
   const editable = !!person && !person.me && person.role !== "OWNER" && (owner || (actorRole === "MANAGER" && person.role === "STAFF"));
   const roleOptions: Role[] = owner ? ["CHAT_ONLY", "STAFF", "MANAGER"] : ["CHAT_ONLY", "STAFF"];
@@ -277,7 +280,7 @@ export default function StaffPermissionScreen() {
                 onChange={(m, l) => setForm((f) => (f ? { ...f, levels: { ...f.levels, [m]: l } } : f))}
               />
             </View>
-            <Text style={[styles.foot, { color: c.textMuted }]}>{t("perm.foot", { name })}</Text>
+            <Text style={[styles.foot, { color: c.textMuted }]}>{t(ownAi ? "perm.foot" : "ownai.perm.foot", { name })}</Text>
               </>
             )}
 

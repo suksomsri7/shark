@@ -1,0 +1,3520 @@
+{
+ "total": 338,
+ "hiddenHits": [],
+ "all": [
+  {
+   "route": "/secretary/inbox",
+   "id": "drawer-member",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "drawer-crm",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-top-biz",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-top-sys-approvals",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-top-calendar",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-top-sys-s-chat",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-top-team",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-top-sys-settings",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-inbox-tab-all",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-inbox-tab-money",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-inbox-tab-customer",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-inbox-tab-delete",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-inbox-item",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-inbox-origin",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-inbox-summary",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-inbox-why",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-inbox-open",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-inbox-reject",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox",
+   "id": "sec-inbox-approve",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "drawer-member",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "drawer-crm",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "sec-top-biz",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "sec-top-sys-approvals",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "sec-top-calendar",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "sec-top-sys-s-chat",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "sec-top-team",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "sec-top-sys-settings",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "sec-top-new",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-settings",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar",
+    "/secretary/calendar/settings"
+   ],
+   "now": "/secretary/calendar/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-seg-day",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-seg-month",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-seg-remind",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-week-2026-12-20",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-week-2026-12-21",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-week-2026-12-22",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-week-2026-12-23",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-week-2026-12-24",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-week-2026-12-25",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-week-2026-12-26",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-row-account:due:fx-acc:2026-12-24",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar",
+    "/?open=%2Fapp%2Fsys%2Ffx-acc%2Faccount%2Fdocuments&t=1798077139462"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-row-booking:fx-b1",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar",
+    "/?open=%2Fapp%2Fu%2Fsiam%2Fbooking%2Fday%3Fdate%3D2026-12-24&t=1798077143349"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-row-booking:fx-b2",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar",
+    "/?open=%2Fapp%2Fu%2Fsiam%2Fbooking%2Fday%3Fdate%3D2026-12-24&t=1798077147356"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-row-reminder:fx-call-ek",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar",
+    "/secretary/calendar?day=2026-12-24",
+    "/secretary/calendar?day=2026-12-24"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-row-reminder:fx-call-ek-check",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-row-kanban:fx-c1",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar",
+    "/?open=%2Fapp%2Fsys%2Ffx-kb%2Fkanban%2Fb%2Ffx-board%3Fcard%3Dfx-c1&t=1798077159614"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
+   "id": "cal-row-kanban:fx-c1-check",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "drawer-member",
+   "nav": [
+    "/customers",
+    "/customers",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "drawer-crm",
+   "nav": [
+    "/customers",
+    "/customers",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "sec-top-biz",
+   "nav": [
+    "/customers",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "sec-top-sys-approvals",
+   "nav": [
+    "/customers",
+    "/customers",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "sec-top-calendar",
+   "nav": [
+    "/customers",
+    "/customers",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "sec-top-sys-s-chat",
+   "nav": [
+    "/customers",
+    "/customers",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "sec-top-team",
+   "nav": [
+    "/customers",
+    "/customers",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "sec-top-sys-settings",
+   "nav": [
+    "/customers",
+    "/customers",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "cust-system-chip",
+   "nav": [
+    "/customers",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "cust-tab-all",
+   "nav": [
+    "/customers",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "cust-tab-unanswered",
+   "nav": [
+    "/customers",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "cust-tab-mine",
+   "nav": [
+    "/customers",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "cust-tab-closed",
+   "nav": [
+    "/customers",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "cust-channel-chip",
+   "nav": [
+    "/customers",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "cust-row-swipe-delete",
+   "nav": [
+    "/customers",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "cust-row",
+   "nav": [
+    "/customers",
+    "/customers",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "cust-row-unassigned",
+   "nav": [
+    "/customers",
+    "/customers",
+    "/customers/x2?s=cs1"
+   ],
+   "now": "/customers/x2",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers",
+   "id": "cust-row-waiting",
+   "nav": [
+    "/customers",
+    "/customers",
+    "/customers/x5?s=cs1"
+   ],
+   "now": "/customers/x5",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "drawer-member",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "drawer-crm",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "sec-top-biz",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "sec-top-sys-approvals",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "sec-top-calendar",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "sec-top-sys-s-chat",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "sec-top-team",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "sec-top-sys-settings",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-system-chip",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-tab-all",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-tab-unanswered",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-tab-mine",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-tab-closed",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-channel-chip",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-row-swipe-delete",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-row",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-row-unassigned",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1",
+    "/customers/x2?s=cs1"
+   ],
+   "now": "/customers/x2",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-row-waiting",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1",
+    "/customers/x5?s=cs1"
+   ],
+   "now": "/customers/x5",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-room-back",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1",
+    "/customers?id=x1"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-room-helper",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1",
+    "/customers/x1/info?s=cs1&open=helpers"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-room-info",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-att-image",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-att-audio",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-bubble-resend",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-att-file",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-quick",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-attach",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-internal-toggle",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1?s=cs1",
+   "id": "cust-send",
+   "nav": [
+    "/customers/x1?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "drawer-member",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "drawer-crm",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "sec-top-biz",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "sec-top-sys-approvals",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "sec-top-calendar",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "sec-top-sys-s-chat",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "sec-top-team",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "sec-top-sys-settings",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-system-chip",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-tab-all",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-tab-unanswered",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-tab-mine",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-tab-closed",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-channel-chip",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-row-swipe-delete",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-row",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1",
+    "/customers/x1?s=cs1"
+   ],
+   "now": "/customers/x1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-row-unassigned",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1",
+    "/customers/x2?s=cs1"
+   ],
+   "now": "/customers/x2",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-row-waiting",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1",
+    "/customers/x5?s=cs1"
+   ],
+   "now": "/customers/x5",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-info-back",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1",
+    "/customers?id=x1"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-info-member",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1",
+    "/member/mem1"
+   ],
+   "now": "/member/mem1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-info-link",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-info-unlink",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-info-assign",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-info-helpers",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-info-status",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-info-handoff",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-info-task",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/customers/x1/info?s=cs1",
+   "id": "cust-info-close",
+   "nav": [
+    "/customers/x1/info?s=cs1",
+    "/customers/x1/info?s=cs1"
+   ],
+   "now": "/customers/x1/info",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "drawer-member",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "drawer-crm",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "sec-top-biz",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "sec-top-sys-approvals",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "sec-top-calendar",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "sec-top-sys-s-chat",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "sec-top-team",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "sec-top-sys-settings",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "team-plus",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "team-row",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff",
+    "/secretary/team/g1"
+   ],
+   "now": "/secretary/team/g1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "team-row-tag",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff",
+    "/secretary/team/g1"
+   ],
+   "now": "/secretary/team/g1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "team-row-preview",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff",
+    "/secretary/team/g1"
+   ],
+   "now": "/secretary/team/g1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "team-row-unread",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff",
+    "/secretary/team/g1"
+   ],
+   "now": "/secretary/team/g1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "team-person",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "team-person-tag",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "team-person-preview",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "team-pending",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff",
+   "id": "team-pending-preview",
+   "nav": [
+    "/secretary/staff",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "drawer-member",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "drawer-crm",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "sec-top-biz",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "sec-top-sys-approvals",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "sec-top-calendar",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "sec-top-sys-s-chat",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "sec-top-team",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "sec-top-sys-settings",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "sec-settings-row-account",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "sec-settings-row-theme",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings",
+    "/secretary/settings/theme"
+   ],
+   "now": "/secretary/settings/theme",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "sec-settings-row-help",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings",
+    "/secretary/help"
+   ],
+   "now": "/secretary/help",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "sec-settings-tenant",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "biz-set-logo",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "biz-set-photo-link",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "biz-set-row-basic",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "biz-set-row-docs",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "biz-set-row-hours",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "biz-set-row-access",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings",
+    "/secretary/settings/access"
+   ],
+   "now": "/secretary/settings/access",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "biz-set-row-customers",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings",
+    "/secretary/settings/customers"
+   ],
+   "now": "/secretary/settings/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "biz-set-row-log",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings",
+    "/secretary/settings/log"
+   ],
+   "now": "/secretary/settings/log",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "biz-set-cal-booking-export-toggle",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "biz-set-row-export",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings",
+   "id": "biz-set-row-delete",
+   "nav": [
+    "/secretary/settings",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account",
+   "id": "drawer-member",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account",
+   "id": "drawer-crm",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account",
+   "id": "acct-top-back",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account",
+    "/",
+    "/"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account",
+   "id": "acct-phone",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account",
+   "id": "acct-notify",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account",
+   "id": "acct-lang-seg-th",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account",
+   "id": "acct-lang-seg-en",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account",
+   "id": "acct-error-retry",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account",
+   "id": "acct-logout",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account",
+   "id": "acct-delete",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "drawer-member",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "drawer-crm",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "sec-access-top-back",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access",
+    "/",
+    "/"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "sec-access-level-booking-OFF",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access"
+   ],
+   "now": "/secretary/settings/access",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "sec-access-level-booking-READ",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access"
+   ],
+   "now": "/secretary/settings/access",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "sec-access-level-booking-DRAFT",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access"
+   ],
+   "now": "/secretary/settings/access",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "sec-access-level-account-OFF",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access"
+   ],
+   "now": "/secretary/settings/access",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "sec-access-level-account-READ",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access"
+   ],
+   "now": "/secretary/settings/access",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "sec-access-level-account-DRAFT",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access"
+   ],
+   "now": "/secretary/settings/access",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "sec-access-level-crm-OFF",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access"
+   ],
+   "now": "/secretary/settings/access",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "sec-access-level-crm-READ",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access"
+   ],
+   "now": "/secretary/settings/access",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "sec-access-level-crm-DRAFT",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access"
+   ],
+   "now": "/secretary/settings/access",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "sec-access-level-kanban-OFF",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access"
+   ],
+   "now": "/secretary/settings/access",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "sec-access-level-kanban-READ",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access"
+   ],
+   "now": "/secretary/settings/access",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/access",
+   "id": "sec-access-level-kanban-DRAFT",
+   "nav": [
+    "/secretary/settings/access",
+    "/secretary/settings/access"
+   ],
+   "now": "/secretary/settings/access",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "drawer-member",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "drawer-crm",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "sec-cust-top-back",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers",
+    "/",
+    "/"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "cust-set-channels-web",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers",
+    "/?open=%2Fapp%2F&t=1798077809440"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "cust-set-quick-web",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers",
+    "/?open=%2Fapp%2F&t=1798077813307"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "cust-set-notify-ALL",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers"
+   ],
+   "now": "/secretary/settings/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "cust-set-notify-ASSIGNED",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers"
+   ],
+   "now": "/secretary/settings/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "cust-set-notify-OFF",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers"
+   ],
+   "now": "/secretary/settings/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "cust-set-rule-channel",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers"
+   ],
+   "now": "/secretary/settings/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "cust-set-rule-up",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers"
+   ],
+   "now": "/secretary/settings/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "cust-set-rule-down",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers"
+   ],
+   "now": "/secretary/settings/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "cust-set-rule-remove",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers"
+   ],
+   "now": "/secretary/settings/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "cust-set-rule-toggle",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers"
+   ],
+   "now": "/secretary/settings/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "cust-set-rule-add",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers"
+   ],
+   "now": "/secretary/settings/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "cust-set-routing-save",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers"
+   ],
+   "now": "/secretary/settings/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/customers",
+   "id": "cust-set-shift-toggle",
+   "nav": [
+    "/secretary/settings/customers",
+    "/secretary/settings/customers"
+   ],
+   "now": "/secretary/settings/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/log",
+   "id": "drawer-member",
+   "nav": [
+    "/secretary/settings/log",
+    "/secretary/settings/log",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/log",
+   "id": "drawer-crm",
+   "nav": [
+    "/secretary/settings/log",
+    "/secretary/settings/log",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/log",
+   "id": "sec-log-top-back",
+   "nav": [
+    "/secretary/settings/log",
+    "/secretary/settings/log",
+    "/",
+    "/"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/log",
+   "id": "sec-log-filter-all",
+   "nav": [
+    "/secretary/settings/log",
+    "/secretary/settings/log"
+   ],
+   "now": "/secretary/settings/log",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/log",
+   "id": "sec-log-filter-today",
+   "nav": [
+    "/secretary/settings/log",
+    "/secretary/settings/log"
+   ],
+   "now": "/secretary/settings/log",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/log",
+   "id": "sec-log-filter-undo",
+   "nav": [
+    "/secretary/settings/log",
+    "/secretary/settings/log"
+   ],
+   "now": "/secretary/settings/log",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/help",
+   "id": "drawer-member",
+   "nav": [
+    "/secretary/help",
+    "/secretary/help",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/help",
+   "id": "drawer-crm",
+   "nav": [
+    "/secretary/help",
+    "/secretary/help",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/help",
+   "id": "sec-top-biz",
+   "nav": [
+    "/secretary/help",
+    "/secretary/help"
+   ],
+   "now": "/secretary/help",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/help",
+   "id": "sec-top-sys-approvals",
+   "nav": [
+    "/secretary/help",
+    "/secretary/help",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/help",
+   "id": "sec-top-calendar",
+   "nav": [
+    "/secretary/help",
+    "/secretary/help",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/help",
+   "id": "sec-top-sys-s-chat",
+   "nav": [
+    "/secretary/help",
+    "/secretary/help",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/help",
+   "id": "sec-top-team",
+   "nav": [
+    "/secretary/help",
+    "/secretary/help",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/help",
+   "id": "sec-top-sys-settings",
+   "nav": [
+    "/secretary/help",
+    "/secretary/help",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/help",
+   "id": "sec-top-new",
+   "nav": [
+    "/secretary/help",
+    "/secretary/help"
+   ],
+   "now": "/secretary/help",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/help",
+   "id": "help-filter-all",
+   "nav": [
+    "/secretary/help",
+    "/secretary/help"
+   ],
+   "now": "/secretary/help",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/help",
+   "id": "help-filter-active",
+   "nav": [
+    "/secretary/help",
+    "/secretary/help"
+   ],
+   "now": "/secretary/help",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/help",
+   "id": "help-filter-you",
+   "nav": [
+    "/secretary/help",
+    "/secretary/help"
+   ],
+   "now": "/secretary/help",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/help",
+   "id": "help-filter-closed",
+   "nav": [
+    "/secretary/help",
+    "/secretary/help"
+   ],
+   "now": "/secretary/help",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/theme",
+   "id": "drawer-member",
+   "nav": [
+    "/secretary/settings/theme",
+    "/secretary/settings/theme",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/theme",
+   "id": "drawer-crm",
+   "nav": [
+    "/secretary/settings/theme",
+    "/secretary/settings/theme",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/theme",
+   "id": "theme-top-back",
+   "nav": [
+    "/secretary/settings/theme",
+    "/secretary/settings/theme",
+    "/",
+    "/"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/theme",
+   "id": "theme-mode-system",
+   "nav": [
+    "/secretary/settings/theme",
+    "/secretary/settings/theme"
+   ],
+   "now": "/secretary/settings/theme",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/theme",
+   "id": "theme-mode-light",
+   "nav": [
+    "/secretary/settings/theme",
+    "/secretary/settings/theme"
+   ],
+   "now": "/secretary/settings/theme",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/theme",
+   "id": "theme-mode-dark",
+   "nav": [
+    "/secretary/settings/theme",
+    "/secretary/settings/theme"
+   ],
+   "now": "/secretary/settings/theme",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/theme",
+   "id": "theme-card-mono",
+   "nav": [
+    "/secretary/settings/theme",
+    "/secretary/settings/theme"
+   ],
+   "now": "/secretary/settings/theme",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/theme",
+   "id": "theme-edit",
+   "nav": [
+    "/secretary/settings/theme",
+    "/secretary/settings/theme",
+    "/secretary/settings/theme-edit?from=mono"
+   ],
+   "now": "/secretary/settings/theme-edit",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/theme",
+   "id": "theme-use",
+   "nav": [
+    "/secretary/settings/theme",
+    "/secretary/settings/theme"
+   ],
+   "now": "/secretary/settings/theme",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/theme",
+   "id": "theme-new",
+   "nav": [
+    "/secretary/settings/theme",
+    "/secretary/settings/theme",
+    "/secretary/settings/theme-edit?from=mono"
+   ],
+   "now": "/secretary/settings/theme-edit",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/theme",
+   "id": "theme-per-system",
+   "nav": [
+    "/secretary/settings/theme",
+    "/secretary/settings/theme"
+   ],
+   "now": "/secretary/settings/theme",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/t1/settings",
+   "id": "drawer-member",
+   "nav": [
+    "/business/t1/settings",
+    "/business/t1/settings",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/t1/settings",
+   "id": "drawer-crm",
+   "nav": [
+    "/business/t1/settings",
+    "/business/t1/settings",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/t1/settings",
+   "id": "biz-set-top-back",
+   "nav": [
+    "/business/t1/settings",
+    "/business/t1/settings",
+    "/"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/t1/settings",
+   "id": "biz-set-logo",
+   "nav": [
+    "/business/t1/settings",
+    "/business/t1/settings"
+   ],
+   "now": "/business/t1/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/t1/settings",
+   "id": "biz-set-photo-link",
+   "nav": [
+    "/business/t1/settings",
+    "/business/t1/settings"
+   ],
+   "now": "/business/t1/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/t1/settings",
+   "id": "biz-set-row-basic",
+   "nav": [
+    "/business/t1/settings",
+    "/business/t1/settings"
+   ],
+   "now": "/business/t1/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/t1/settings",
+   "id": "biz-set-row-docs",
+   "nav": [
+    "/business/t1/settings",
+    "/business/t1/settings"
+   ],
+   "now": "/business/t1/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/t1/settings",
+   "id": "biz-set-row-hours",
+   "nav": [
+    "/business/t1/settings",
+    "/business/t1/settings"
+   ],
+   "now": "/business/t1/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/t1/settings",
+   "id": "biz-set-row-access",
+   "nav": [
+    "/business/t1/settings",
+    "/business/t1/settings",
+    "/secretary/settings/access"
+   ],
+   "now": "/secretary/settings/access",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/t1/settings",
+   "id": "biz-set-row-customers",
+   "nav": [
+    "/business/t1/settings",
+    "/business/t1/settings",
+    "/secretary/settings/customers"
+   ],
+   "now": "/secretary/settings/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/t1/settings",
+   "id": "biz-set-row-log",
+   "nav": [
+    "/business/t1/settings",
+    "/business/t1/settings",
+    "/secretary/settings/log"
+   ],
+   "now": "/secretary/settings/log",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/t1/settings",
+   "id": "biz-set-cal-booking-export-toggle",
+   "nav": [
+    "/business/t1/settings",
+    "/business/t1/settings"
+   ],
+   "now": "/business/t1/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/t1/settings",
+   "id": "biz-set-row-export",
+   "nav": [
+    "/business/t1/settings",
+    "/business/t1/settings"
+   ],
+   "now": "/business/t1/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/t1/settings",
+   "id": "biz-set-row-delete",
+   "nav": [
+    "/business/t1/settings",
+    "/business/t1/settings"
+   ],
+   "now": "/business/t1/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "drawer-member",
+   "nav": [
+    "/business/new",
+    "/business/new",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "drawer-crm",
+   "nav": [
+    "/business/new",
+    "/business/new",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-close",
+   "nav": [
+    "/business/new",
+    "/business/new",
+    "/"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-type-restaurant",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-type-retail",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-type-service",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-type-dorm",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-type-clinic",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-type-education",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-type-other",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-system-POS",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-system-CRM",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-system-MEMBER",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-system-ACCOUNT",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-system-KANBAN",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-system-CHAT",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-system-BOOKING",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-system-INVENTORY",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/business/new",
+   "id": "biz-new-submit",
+   "nav": [
+    "/business/new",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/crm",
+   "id": "drawer-member",
+   "nav": [
+    "/crm",
+    "/crm",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/crm",
+   "id": "drawer-crm",
+   "nav": [
+    "/crm",
+    "/crm",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/crm",
+   "id": "crm-deal-filter-all",
+   "nav": [
+    "/crm",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/crm",
+   "id": "crm-tab-deals",
+   "nav": [
+    "/crm",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/crm",
+   "id": "crm-tab-tasks",
+   "nav": [
+    "/crm",
+    "/crm",
+    "/crm/tasks"
+   ],
+   "now": "/crm/tasks",
+   "hiddenHit": []
+  },
+  {
+   "route": "/crm",
+   "id": "crm-tab-menu",
+   "nav": [
+    "/crm",
+    "/crm",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/crm/tasks",
+   "id": "drawer-member",
+   "nav": [
+    "/crm/tasks",
+    "/crm/tasks",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/crm/tasks",
+   "id": "drawer-crm",
+   "nav": [
+    "/crm/tasks",
+    "/crm/tasks",
+    "/crm/tasks"
+   ],
+   "now": "/crm/tasks",
+   "hiddenHit": []
+  },
+  {
+   "route": "/crm/tasks",
+   "id": "crm-task-check-tk1",
+   "nav": [
+    "/crm/tasks",
+    "/crm/tasks"
+   ],
+   "now": "/crm/tasks",
+   "hiddenHit": []
+  },
+  {
+   "route": "/crm/tasks",
+   "id": "crm-tab-deals",
+   "nav": [
+    "/crm/tasks",
+    "/crm/tasks",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/crm/tasks",
+   "id": "crm-tab-tasks",
+   "nav": [
+    "/crm/tasks",
+    "/crm/tasks"
+   ],
+   "now": "/crm/tasks",
+   "hiddenHit": []
+  },
+  {
+   "route": "/crm/tasks",
+   "id": "crm-tab-menu",
+   "nav": [
+    "/crm/tasks",
+    "/crm/tasks",
+    "/crm/tasks"
+   ],
+   "now": "/crm/tasks",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "drawer-member",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "drawer-crm",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-back",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1",
+    "/",
+    "/"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-role-OWNER",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-unit-all",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-chat-NONE",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-chat-VIEW",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-chat-REPLY",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-booking-OFF",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-booking-VIEW",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-booking-USE",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-account-OFF",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-account-VIEW",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-account-USE",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-crm-OFF",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-crm-VIEW",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-crm-USE",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-kanban-OFF",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-kanban-VIEW",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-kanban-USE",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-pos-OFF",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-pos-VIEW",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/staff/m1",
+   "id": "perm-level-pos-USE",
+   "nav": [
+    "/secretary/staff/m1",
+    "/secretary/staff/m1"
+   ],
+   "now": "/secretary/staff/m1",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox > sec-top-biz",
+   "id": "sec-switcher-dim",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox > sec-top-biz",
+   "id": "sec-switch-tenant-t1",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox > sec-top-biz",
+   "id": "sec-switch-add",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox",
+    "/business/new"
+   ],
+   "now": "/business/new",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox > sec-top-biz",
+   "id": "sec-switch-systems",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox > sec-top-biz",
+   "id": "sec-switch-settings",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox > sec-top-biz",
+   "id": "sec-switch-logout",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox > sec-inbox-item",
+   "id": "sec-inbox-detail-dim",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox > sec-inbox-item",
+   "id": "sec-inbox-detail-close",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox > sec-inbox-item",
+   "id": "sec-inbox-detail-reject",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox > sec-inbox-item",
+   "id": "sec-inbox-detail-approve",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox > sec-inbox-reject",
+   "id": "sec-inbox-reject-sheet-dim",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/inbox > sec-inbox-reject",
+   "id": "sec-inbox-reject-sheet-job",
+   "nav": [
+    "/secretary/inbox",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar > sec-top-new",
+   "id": "cal-add-dim",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar > sec-top-new",
+   "id": "cal-add-close",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar > sec-top-new",
+   "id": "cal-add-kind-REMINDER",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar > sec-top-new",
+   "id": "cal-add-kind-EVENT",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar > sec-top-new",
+   "id": "cal-add-when-in1h",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar > sec-top-new",
+   "id": "cal-add-when-tonight",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar > sec-top-new",
+   "id": "cal-add-when-tomorrow9",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar > sec-top-new",
+   "id": "cal-add-when-custom",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar > sec-top-new",
+   "id": "cal-add-repeat",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar > sec-top-new",
+   "id": "cal-add-link",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar > sec-top-new",
+   "id": "cal-add-lead",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar > sec-top-new",
+   "id": "cal-add-save",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account > acct-notify",
+   "id": "acct-notify-sheet-dim",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account > acct-notify",
+   "id": "acct-notify-approval-ALL",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account > acct-notify",
+   "id": "acct-notify-approval-ASSIGNED",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account > acct-notify",
+   "id": "acct-notify-approval-OFF",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account > acct-notify",
+   "id": "acct-notify-inbox-ALL",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account > acct-notify",
+   "id": "acct-notify-inbox-ASSIGNED",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account > acct-notify",
+   "id": "acct-notify-inbox-OFF",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account > acct-notify",
+   "id": "acct-notify-help-ALL",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account > acct-notify",
+   "id": "acct-notify-help-ASSIGNED",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account > acct-notify",
+   "id": "acct-notify-help-OFF",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account > acct-delete",
+   "id": "acct-delete-sheet-dim",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account > acct-delete",
+   "id": "acct-delete-cancel",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/settings/account > acct-delete",
+   "id": "acct-delete-confirm",
+   "nav": [
+    "/secretary/settings/account",
+    "/secretary/settings/account"
+   ],
+   "now": "/secretary/settings/account",
+   "hiddenHit": []
+  }
+ ]
+}

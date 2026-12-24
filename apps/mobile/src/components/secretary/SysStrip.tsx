@@ -73,10 +73,19 @@ export function SysStrip(p: SysStripProps) {
   const dragX = useSharedValue(0);
   const lastTo = useSharedValue(-1);
   const count = useSharedValue(n);
+  // ใบ H3: ช่องปัก (tile.pinned) อยู่หัว/ท้ายแถบ ลากไม่ได้และไม่ถูกดันออก — ช่องที่ลากได้อยู่ระหว่าง lo..hi เท่านั้น (ไม่มีช่องปัก = 0..n-1 เหมือนเดิม)
+  let firstFree = 0;
+  while (firstFree < n && tiles[firstFree]!.pinned) firstFree++;
+  let lastFree = n - 1;
+  while (lastFree > firstFree && tiles[lastFree]!.pinned) lastFree--;
+  const lo = useSharedValue(firstFree);
+  const hi = useSharedValue(lastFree);
   useEffect(() => {
     cw.value = contentW;
     count.value = n;
-  }, [contentW, n, cw, count]);
+    lo.value = firstFree;
+    hi.value = lastFree;
+  }, [contentW, n, cw, count, lo, hi, firstFree, lastFree]);
 
   const boxRef = useRef<View>(null);
   const measureBox = useCallback(() => {
@@ -96,11 +105,11 @@ export function SysStrip(p: SysStripProps) {
       const k = dragKeyRef.current;
       if (!k) return;
       const keys = keysRef.current.filter((x) => x !== k);
-      keys.splice(Math.max(0, Math.min(keys.length, to)), 0, k);
+      keys.splice(Math.max(firstFree, Math.min(lastFree, keys.length, to)), 0, k);
       keysRef.current = keys;
       onMove(keys);
     },
-    [onMove],
+    [onMove, firstFree, lastFree],
   );
 
   // ทุกเฟรมระหว่างลาก: เลื่อนแถบเมื่อนิ้วชิดขอบ + คำนวณตำแหน่งไอคอนที่ลาก + ช่องที่จะวาง
@@ -118,7 +127,7 @@ export function SysStrip(p: SysStripProps) {
     }
     const x = start0.value + trans.value + (scrollX.value - scroll0.value);
     dragX.value = Math.min(cw.value - BTN, Math.max(0, x));
-    const to = Math.min(count.value - 1, Math.max(0, Math.round((dragX.value - PAD_L) / STRIDE)));
+    const to = Math.min(hi.value, Math.max(lo.value, Math.round((dragX.value - PAD_L) / STRIDE)));
     if (to !== lastTo.value) {
       lastTo.value = to;
       scheduleOnRN(moveTo, to);
@@ -180,7 +189,7 @@ export function SysStrip(p: SysStripProps) {
               index={i}
               on={x.key === p.activeKey}
               editing={editing}
-              canEdit={canEdit}
+              canEdit={canEdit && !x.pinned}
               dragging={dragKey === x.key}
               drag={drag}
               onOpen={p.onOpen}

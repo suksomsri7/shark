@@ -62,7 +62,7 @@ export default function AccountScreen() {
   const { user, tenants, activeTenantId, signOut } = useAuth();
   const sec = useSecretaryMe();
   const ownAi = useOwnAi();
-  const kinds = ownAi ? NOTIFY_KINDS : NOTIFY_KINDS.filter((k) => k !== "room"); // ใบ H3: AI ของเราปิด = ไม่มีห้องเลขาให้แจ้ง
+  const kinds = useMemo(() => (ownAi ? NOTIFY_KINDS : NOTIFY_KINDS.filter((k) => k !== "room")), [ownAi]); // ใบ H3: AI ของเราปิด = ไม่มีห้องเลขาให้แจ้ง
   const [langBusy, setLangBusy] = useState(false);
 
   const [prefs, setPrefs] = useState<NotifyPrefs | null>(null);
@@ -257,14 +257,17 @@ export default function AccountScreen() {
     if (!prefs) return "";
     const on = kinds.filter((k) => prefs[k] !== "OFF").map((k) => t(KIND_LABEL[k]));
     return on.length ? on.join(" · ") : t("acct.notify.allOff");
-  }, [prefs, t]);
+  }, [prefs, t, kinds]);
   const shiftText = !shift ? "" : !shift.can ? t("acct.shift.cannot") : shift.on ? (shift.at ? t("acct.shift.onAt", { time: hhmmBkk(shift.at) }) : t("acct.shift.on")) : t("acct.shift.off");
   const saveLang = async (l: string) => {
-    if (langBusy || !sec || l === (sec.languages?.[0] ?? "th")) return;
+    if (langBusy || (sec && l === (sec.languages?.[0] ?? "th"))) return;
     setLangBusy(true);
     setNote(null);
     try {
-      await secPut("secretary", { name: sec.name, suffix: sec.suffix, tone: sec.tone ?? "polite", languages: [l] });
+      // ใบ H3: ภาษาเก็บในค่าเดิมของเส้น secretary/me — ยังไม่โหลด (หรือโหลดพลาดตอนเปิดแอป) = โหลดตอนนี้ ไม่ปล่อยให้ปุ่มกดแล้วเงียบ
+      const cur = sec ?? (await loadSecretaryMe(user?.id, true));
+      if (!cur) throw new Error("secretary_me_unavailable");
+      await secPut("secretary", { name: cur.name, suffix: cur.suffix, tone: cur.tone ?? "polite", languages: [l] });
       await loadSecretaryMe(user?.id, true);
     } catch (e) {
       setNote({ text: serverNote(e) ?? t("sec.set.saveFail"), warn: true });
@@ -303,14 +306,27 @@ export default function AccountScreen() {
           <SettingRow testID="acct-lang" title={t("acct.lang")} value={lang} onPress={() => router.push("/secretary/settings/secretary")} />
         ) : (
           // ใบ H3: AI ของเราปิด ⇒ ไม่มีจอเลขา — เลือกภาษาในจอนี้ บันทึกผ่านเส้นเดิม PUT secretary {languages}
-          <SettingRow testID="acct-lang" title={t("acct.lang")}>
-            <Segment
-              testID="acct-lang-seg"
-              value={(sec?.languages?.[0] ?? "th") === "en" ? "en" : "th"}
-              onChange={(l) => void saveLang(l)}
-              options={[{ key: "th", label: t("sec.me.lang.th") }, { key: "en", label: t("sec.me.lang.en") }]}
-            />
-          </SettingRow>
+          <View testID="acct-lang" style={styles.langBox}>
+            <Text style={[styles.langT, { color: c.text }]}>{t("acct.lang")}</Text>
+            <View style={styles.langRow}>
+              {(["th", "en"] as const).map((l) => {
+                const on = (sec?.languages?.[0] ?? "th") === "en" ? l === "en" : l === "th";
+                return (
+                  <Pressable
+                    key={l}
+                    testID={`acct-lang-seg-${l}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on, disabled: langBusy }}
+                    disabled={langBusy}
+                    onPress={() => void saveLang(l)}
+                    style={[styles.langBtn, on ? { backgroundColor: c.accent } : glassStyle(c, 24)]}
+                  >
+                    <Text style={[styles.langBtnT, { color: on ? c.onAccent : c.text }]}>{t(l === "th" ? "sec.me.lang.th" : "sec.me.lang.en")}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
         )}
         {activeTenantId && !shiftFailed ? (
           <SettingRow testID="acct-shift" title={t("acct.shift")} value={shiftText}>
@@ -333,7 +349,7 @@ export default function AccountScreen() {
             <Text style={[styles.btnT, { color: c.bad.fg }]}>{t("acct.delete")}</Text>
           </Pressable>
         </View>
-        <Text style={[styles.foot, { color: c.textMuted }]}>{t("acct.deleteFoot")}</Text>
+        <Text style={[styles.foot, { color: c.textMuted }]}>{t(ownAi ? "acct.deleteFoot" : "ownai.acct.deleteFoot")}</Text>
       </ScrollView>
 
       <Sheet visible={notifyOpen} onClose={() => setNotifyOpen(false)} testID="acct-notify-sheet" top={300}>
@@ -360,7 +376,7 @@ export default function AccountScreen() {
                     })
                   : null,
                 preview.tenantsLeftAlone?.length ? t("acct.delete.leftAlone", { list: list(preview.tenantsLeftAlone) }) : null,
-                t("acct.delete.personal"),
+                t(ownAi ? "acct.delete.personal" : "ownai.acct.deletePersonal"),
               ]
                 .filter(Boolean)
                 .join("\n")}
@@ -455,6 +471,11 @@ const styles = StyleSheet.create({
   sub: { fontSize: T.sub - 0.5, marginTop: 4, textAlign: "center" },
   label: { fontSize: T.cap, marginTop: F.v(26), marginBottom: 6, marginLeft: 2 },
   gap: { height: 4 },
+  langBox: { marginTop: 10, marginBottom: 4 },
+  langT: { fontSize: T.body, fontWeight: "700", marginBottom: 8, marginLeft: 4 },
+  langRow: { flexDirection: "row", gap: 10 },
+  langBtn: { flex: 1, minHeight: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
+  langBtnT: { fontSize: 17, fontWeight: "700" },
   acts: { flexDirection: "row", gap: 10, marginTop: spacing.lg },
   btn: { flex: 1, height: size.iconBtn + 2, borderRadius: (size.iconBtn + 2) / 2, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 },
   main: { flex: 1.4 },

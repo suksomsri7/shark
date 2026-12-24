@@ -164,7 +164,7 @@ export function SecTopBar(props: SecTopBarProps) {
   const drag = switcher.drag;
   // ── จัดลำดับบนแถบ (12 ธ.ค. แบบ A) ──
   const [editing, setEditing] = useState(false);
-  const canEdit = !!drag && !inPanel && ownAi; // ใบ H3: เมนูใหม่ปักหน้า 4 ช่อง — ยังไม่เปิดลากจัดลำดับ
+  const canEdit = !!drag && !inPanel; // ใบ H3: ช่องปัก (รออนุมัติ·ปฏิทิน·แชท·ทีม·⚙) ลากไม่ได้ (SysStrip) — ระบบของร้านจัดลำดับได้เหมือนเดิม
   const liveRef = useRef<string[] | null>(null);
   const editRef = useRef(false);
   const finishEdit = useCallback(() => {
@@ -183,7 +183,8 @@ export function SecTopBar(props: SecTopBarProps) {
     setEditing(true);
     switcher.edit({ measure, onDone: finishEdit });
   }, [switcher, measure, finishEdit]);
-  const onMove = useCallback((keys: string[]) => {
+  const onMove = useCallback((all: string[]) => {
+    const keys = all.filter((k) => k !== APPROVALS_KEY && k !== SETTINGS_KEY); // ช่องปักของเมนูใหม่ไม่ใช่ช่องของเซิร์ฟเวอร์ — ไม่ส่งไปบันทึก
     liveRef.current = keys;
     setLiveOrder(keys);
   }, []);

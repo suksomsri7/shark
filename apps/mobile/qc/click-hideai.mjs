@@ -16,14 +16,32 @@ const BASE = `http://127.0.0.1:${PORT}`;
 // ใช้ชุด endpoint เดียวกับ shoot-hideai (ดึงด้วยการ import ไม่ได้ เพราะสคริปต์นั้นรันเลย — อ่านผ่านตัวแปรสภาพแวดล้อม QC_EP_FROM ไม่จำเป็น: ประกอบซ้ำแบบย่อ)
 const FX = (f) => JSON.parse(readFileSync(join(HERE, "fixtures", f), "utf8")).endpoints ?? {};
 const base = { ...FX("secretary/s2.20.json"), ...FX("team/team.json"), ...FX("calendar/cal.json"), ...FX("help/help.json"), ...FX("secretary/s2.5.json") };
+const BIZ = { profile: { name: "The Bean Café", businessType: "restaurant", logoUrl: null, docs: { address: "99", phone: "0812345678", taxId: "0105551234567", branchCode: "00000", branchName: null }, hours: { available: true, days: [] } }, can: { editTax: true, editCalendarPolicy: true }, calendar: { allowBookingExport: false } };
 const ep = {
   ...base,
   "GET /api/mobile/me": { features: { ownAi: false }, user: { id: "u-qc-owner", email: "owner@qc.invalid", name: "QC", phone: "0812345678" }, memberships: [{ tenantId: "t1", name: "The Bean Café", role: "OWNER", branding: null }] },
   "GET /api/mobile/secretary/inbox": { items: [{ tenantId: "t1", tenantName: "The Bean Café", type: "proposal", id: "p1", roomId: null, conversationId: "k~p1", summary: "ใบเสนอราคา Q-0012 ฿12,500", kind: "account.documents.create", risk: "WRITE", canApprove: true, why: "ต้องให้คนยืนยัน", createdAt: "2026-12-23T03:00:00.000Z", expiresAt: "2026-12-24T03:00:00.000Z", origin: { kind: "external_key", label: "x", name: "Claude Desktop" } }] },
   "GET /api/mobile/secretary/systems": { items: [{ key: "s-chat", code: "CHAT", label: "แชทลูกค้า", href: "/app/sys/cs1/chat", badge: 0 }], order: ["team", "calendar", "s-chat", "home"] },
   "GET /api/mobile/inbox/ai-settings": { __status: 403, __body: { error: "ai_disabled" } },
+  "GET /api/mobile/secretary/theme": { theme: null },
+  "GET /api/mobile/secretary/proposals/p1": { proposal: { id: "p1", status: "PENDING", summary: "ใบเสนอราคา Q-0012 ฿12,500\n\nรายละเอียดทั้งใบ", summaryLength: 40, kindLabel: "account.documents.create", origin: { kind: "external_key", label: "x", name: "Claude Desktop" } } },
+  "GET /api/mobile/secretary/business": BIZ,
+  "GET /api/mobile/secretary/business/t1": BIZ,
+  "GET /api/mobile/business/t1": BIZ,
+  "GET /api/mobile/crm/tasks": { items: [{ id: "tk1", title: "โทรติดตามใบเสนอราคา Q-0012", type: "call", dueAt: "2026-12-23T03:00:00.000Z", done: false, contactId: "c1", dealId: "d1", context: "เครื่องชง 2 ชุด" }, { id: "tk2", title: "ส่งใบแจ้งหนี้", type: "task", dueAt: null, done: true, contactId: null, dealId: null }], counts: { today: 1, overdue: 0, done: 1 } },
+  "GET /api/mobile/crm/deals": { items: [], stages: [] },
 };
-const SCREENS = ["/secretary/inbox", "/secretary/calendar", "/customers", "/customers/x1?s=cs1", "/customers/x1/info?s=cs1", "/secretary/staff", "/secretary/settings", "/secretary/settings/account", "/secretary/settings/access", "/secretary/settings/customers", "/secretary/settings/log", "/secretary/help", "/secretary/settings/theme"];
+const SCREENS = ["/secretary/inbox", "/secretary/calendar", "/customers", "/customers/x1?s=cs1", "/customers/x1/info?s=cs1", "/secretary/staff", "/secretary/settings", "/secretary/settings/account", "/secretary/settings/access", "/secretary/settings/customers", "/secretary/settings/log", "/secretary/help", "/secretary/settings/theme", "/business/t1/settings", "/business/new", "/crm", "/crm/tasks", "/secretary/staff/m1"];
+// ชั้นที่ 2: เปิดแผ่น/ใบก่อน แล้วกดทุกปุ่มที่เพิ่มขึ้นมา
+const OPENERS = [
+  { route: "/secretary/inbox", open: "sec-top-biz" },
+  { route: "/secretary/inbox", open: "sec-inbox-item" },
+  { route: "/secretary/inbox", open: "sec-inbox-reject" },
+  { route: "/secretary/calendar", open: "sec-top-new" },
+  { route: "/secretary/settings/account", open: "acct-notify" },
+  { route: "/secretary/settings/account", open: "acct-delete" },
+  { route: "/customers/x1/info?s=cs1", open: "cust-info-ask" },
+];
 const HIDDEN = [/^\/secretary$/, /^\/secretary\/new/, /^\/secretary\/scheduled/, /^\/secretary\/room\//, /^\/secretary\/onboarding/, /^\/sessions/, /^\/chat\//, /^\/secretary\/settings\/(rules|knowledge|quota|secretary)/, /scan-card/];
 const hidden = (p) => HIDDEN.some((re) => re.test(p.split("?")[0]));
 
@@ -57,6 +75,30 @@ try {
       await pg.close();
     }
     console.log(route, ids.length, "buttons ·", rep.filter((r) => r.route === route && r.hiddenHit.length).length, "hit hidden");
+  }
+  const idsOf = (pg) => pg.evaluate(() => [...new Set([...document.querySelectorAll('[data-testid]')].filter((e) => e.matches('[role="button"],button,[tabindex="0"],a') || e.querySelector('[role="button"]') === null && getComputedStyle(e).cursor === "pointer").map((e) => e.getAttribute("data-testid")))]);
+  for (const o of OPENERS) {
+    const p0 = await load(o.route);
+    const before = new Set(await idsOf(p0));
+    await p0.evaluate((i) => document.querySelector(`[data-testid="${i}"]`)?.click(), o.open).catch(() => {});
+    await new Promise((r) => setTimeout(r, 900));
+    const added = (await idsOf(p0)).filter((i) => !before.has(i));
+    await p0.close();
+    let hit = 0;
+    for (const id of added.slice(0, 40)) {
+      const pg = await load(o.route);
+      await pg.evaluate((i) => document.querySelector(`[data-testid="${i}"]`)?.click(), o.open).catch(() => {});
+      await new Promise((r) => setTimeout(r, 900));
+      await pg.evaluate((i) => document.querySelector(`[data-testid="${i}"]`)?.click(), id).catch(() => {});
+      await new Promise((r) => setTimeout(r, 900));
+      const nav = await pg.evaluate(() => window.__nav).catch(() => []);
+      const now = new URL(pg.url()).pathname;
+      const bad = [...nav, now].filter((u) => hidden(u.replace(BASE, "")));
+      if (bad.length) hit++;
+      rep.push({ route: o.route + " > " + o.open, id, nav, now, hiddenHit: bad });
+      await pg.close();
+    }
+    console.log(o.route, ">", o.open, added.length, "new buttons ·", hit, "hit hidden");
   }
 } finally {
   await close();

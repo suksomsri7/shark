@@ -35,11 +35,11 @@ const SYSTEMS = [
   { key: "s-hr", code: "HR", label: "พนักงาน", href: "/app/sys/hr1", badge: 0 },
 ];
 const BIZ = {
-  profile: { name: "The Bean Café", businessType: "RESTAURANT", logoUrl: null, docs: { address: "99 ถ.นิมมาน เชียงใหม่", phone: "0812345678", taxId: "0105551234567", branchCode: "00000", branchName: null }, hours: { available: true, days: [{ d: 1, open: "08:00", close: "18:00" }, { d: 2, open: "08:00", close: "18:00" }] } },
+  profile: { name: "The Bean Café", businessType: "restaurant", logoUrl: null, docs: { address: "99 ถ.นิมมาน เชียงใหม่", phone: "0812345678", taxId: "0105551234567", branchCode: "00000", branchName: null }, hours: { available: true, days: [{ d: 1, open: "08:00", close: "18:00" }, { d: 2, open: "08:00", close: "18:00" }] } },
   can: { editTax: true, editCalendarPolicy: true },
   calendar: { allowBookingExport: false },
 };
-const CRM_TASKS = { today: [{ id: "tk1", title: "โทรติดตามใบเสนอราคา Q-0012", dueAt: T, done: false, deal: { id: "d1", title: "เครื่องชง 2 ชุด" } }], overdue: [], done: [], counts: { today: 1, overdue: 0, done: 0 } };
+const CRM_TASKS = { items: [{ id: "tk1", title: "โทรติดตามใบเสนอราคา Q-0012", type: "call", dueAt: "2026-12-23T03:00:00.000Z", done: false, contactId: "c1", dealId: "d1", context: "เครื่องชง 2 ชุด" }, { id: "tk2", title: "ส่งใบแจ้งหนี้", type: "task", dueAt: null, done: true, contactId: null, dealId: null }], counts: { today: 1, overdue: 0, done: 1 } };
 
 /** endpoints ของรอบ: ownAi · ภาษา · ว่างรายการหรือไม่ */
 function endpoints({ ownAi, lang, emptyInbox = false }) {
@@ -49,6 +49,9 @@ function endpoints({ ownAi, lang, emptyInbox = false }) {
   const o = {
     ...base,
     "GET /api/mobile/me": me,
+    "GET /api/mobile/secretary/theme": { theme: null },
+    ...Object.fromEntries(ITEMS.map((i) => [`GET /api/mobile/secretary/proposals/${i.id}`, { proposal: { id: i.id, status: "PENDING", summary: i.summary + "\n\nรายละเอียดทั้งใบ: ตรวจรายการ จำนวน และยอดรวมก่อนอนุมัติ", summaryLength: i.summary.length + 60, kindLabel: i.kind, origin: i.origin } }])),
+    "PUT /api/mobile/secretary/theme": { ok: true },
     "GET /api/mobile/secretary/me": { name: "เลขา", suffix: "ครับ", tone: "polite", languages: [lang], stats: { jobs: 0, approvedClean: 0, edited: 0, rejected: 0 } },
     "GET /api/mobile/secretary/badges": { approvals: items.length, customers: 3, team: { invites: 0, help: 0, support: 0 }, calendar: 2, total: items.length },
     "GET /api/mobile/secretary/inbox/count": { total: items.length, canApprove: items.length },
@@ -88,6 +91,7 @@ function endpoints({ ownAi, lang, emptyInbox = false }) {
 }
 
 const VIEWS = { phone: [390, 844], tabP: [820, 1180], tabL: [1180, 820] };
+const VLABEL = { phone: "390", tabP: "820", tabL: "1180" }; // ชื่อไฟล์ใช้ความกว้างจอ (inbox-390-light-th-off.png)
 // จอ: name → { route, act?(page) }
 const clickN = (testId, n = 0) => async (page) => {
   await page.evaluate((id, i) => document.querySelectorAll(`[data-testid="${id}"]`)[i]?.click(), testId, n);
@@ -103,7 +107,13 @@ const SCREENS = {
   customers: { route: "/customers" },
   room: { route: "/customers/x1?s=cs1" },
   info: { route: "/customers/x1/info?s=cs1" },
+  "inbox-stripend": { route: "/secretary/inbox", act: async (page) => { await page.evaluate(() => { const e = document.querySelector('[data-testid="sec-top-strip"]'); if (e) e.scrollLeft = e.scrollWidth; }); await new Promise((r) => setTimeout(r, 600)); } },
+  "inbox-reject": { route: "/secretary/inbox", act: clickN("sec-inbox-reject", 0) },
   team: { route: "/secretary/staff" },
+  perm: { route: "/secretary/staff/m1" },
+  bizset: { route: "/business/t1/settings" },
+  theme: { route: "/secretary/settings/theme" },
+  "account-notify": { route: "/secretary/settings/account", act: clickN("acct-notify", 0) },
   settings: { route: "/secretary/settings" },
   account: { route: "/secretary/settings/account" },
   access: { route: "/secretary/settings/access" },
@@ -115,7 +125,18 @@ const SCREENS = {
   drawer: { route: "/crm", act: async (page) => { await page.mouse.click(30, 25); await new Promise((r) => setTimeout(r, 900)); } },
   redirect: { route: "/secretary/room/r1" }, // ปิด = ต้องพาไป "/" (ไม่ใช่จอเลขา)
 };
+const FULL = ["inbox", "calendar", "settings", "bizset"]; // ครบทุกชุด: 2 ขนาด × สว่าง/มืด × ไทย/อังกฤษ × ปิด/เปิด
+const BASIC = Object.keys(SCREENS).filter((k) => !FULL.includes(k) && k !== "redirect" && k !== "drawer");
+const grid = (screens, full) =>
+  screens.flatMap((s) =>
+    (full ? ["phone", "tabL"] : ["phone", "tabL"]).flatMap((v) =>
+      (full ? [false, true] : [false]).flatMap((dark) =>
+        (full ? ["th", "en"] : ["th"]).flatMap((lang) => [false, true].map((on) => ({ s, v, dark, lang, on }))),
+      ),
+    ),
+  );
 const SETS = {
+  app: [...grid(FULL, true), ...grid(BASIC, false), { s: "redirect", v: "phone", dark: false, lang: "th", on: false }],
   more: ["crm-tasks", "drawer"].flatMap((s) => [{ s, v: "phone", dark: false, lang: "th", on: false }, { s, v: "tabP", dark: false, lang: "th", on: false }, { s, v: "phone", dark: false, lang: "th", on: true }]),
   min: Object.keys(SCREENS).flatMap((s) => ["phone", "tabP"].map((v) => ({ s, v, dark: false, lang: "th", on: false }))),
   extra: ["inbox", "customers", "settings", "calendar", "team", "access"].flatMap((s) => [
@@ -127,7 +148,8 @@ const SETS = {
   ]),
 };
 const want = process.env.SET ?? "all";
-let jobs = want === "more" ? SETS.more : want === "min" ? SETS.min : want === "extra" ? SETS.extra : [...SETS.min, ...SETS.extra];
+let jobs = want === "app" ? SETS.app : want === "more" ? SETS.more : want === "min" ? SETS.min : want === "extra" ? SETS.extra : [...SETS.min, ...SETS.extra];
+if (process.env.ONLYON) jobs = jobs.filter((j) => j.on);
 if (process.env.ONLY) {
   const only = new Set(process.env.ONLY.split(","));
   jobs = jobs.filter((j) => only.has(j.s));
@@ -140,7 +162,7 @@ try {
     const sc = SCREENS[j.s];
     const [w, h] = VIEWS[j.v];
     const fx = { endpoints: endpoints({ ownAi: j.on, lang: j.lang, emptyInbox: !!sc.empty }), noAuth: [] };
-    const name = `${j.s}-${j.v}-${j.dark ? "dark" : "light"}-${j.lang}-${j.on ? "on" : "off"}`;
+    const name = `${j.s}-${VLABEL[j.v]}-${j.dark ? "dark" : "light"}-${j.lang}-${j.on ? "on" : "off"}`;
     const { page, log } = await openPage(browser, { base: BASE, route: sc.route, fx, dark: j.dark, w, h, scale: 1 });
     await page.evaluateOnNewDocument((l) => localStorage.setItem("shark_lang", l), j.lang);
     await goto(page, BASE, sc.route, { waitMs: 1800 });
@@ -148,8 +170,9 @@ try {
     await new Promise((r) => setTimeout(r, 500));
     await page.screenshot({ path: join(OUT, `${name}.png`) });
     const url = page.url().replace(BASE, "");
-    const text = String(await page.evaluate(() => document.body.innerText).catch(() => "")).slice(0, 3000);
-    sum.push({ name, route: sc.route, finalUrl: url, errors: log.errors, unmocked: [...new Set(log.unmocked)], text });
+    const text = String(await page.evaluate(() => document.body.innerText + "\n" + [...document.querySelectorAll("[aria-label],[placeholder],[title]")].map((e) => ["aria-label", "placeholder", "title"].map((a) => e.getAttribute(a)).filter(Boolean).join(" ")).join("\n")).catch(() => "")).slice(0, 12000);
+    const words = j.on ? [] : [...text.matchAll(/ผู้ช่วย ?AI|เลขา[ก-๙]*|Shark|Lekaa|Lekha|secretary|assistant|\bAI\b|ร่างคำตอบ|สั่งงาน/gi)].map((m) => m[0]);
+    sum.push({ name, route: sc.route, finalUrl: url, errors: log.errors, unmocked: [...new Set(log.unmocked)], words: [...new Set(words)], text });
     console.log(name, "→", url, log.errors.length ? "ERR " + log.errors[0] : "", log.unmocked.length ? "UNMOCKED " + [...new Set(log.unmocked)].join(",") : "");
     await page.close();
   }
