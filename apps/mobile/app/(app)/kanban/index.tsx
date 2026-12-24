@@ -162,7 +162,7 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
         {pane}
         {wide && open ? (
           <CardPanel ctl={panel}>
-            <CardBody key={open.id} ctl={card} wide onClose={panel.open ? panel.close : back} />
+            <CardBody key={open.id} ctl={card} wide onClose={panel.close} />
           </CardPanel>
         ) : null}
       </AiryScreen>

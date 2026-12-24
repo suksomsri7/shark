@@ -155,7 +155,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
       )}
     </>
   );
-  const cardPane = openId ? <CardBody key={openId} ctl={card} wide={wide} onClose={wide && !panel.open ? back : panel.close} /> : null; // แผงกำลังเลื่อนออก = ปุ่มย้อนของ Android ออกจากบอร์ดเลย ไม่ถูกกลืน
+  const cardPane = openId ? <CardBody key={openId} ctl={card} wide={wide} onClose={panel.close} /> : null; // แตะ x ซ้ำระหว่างแผงเลื่อนออกต้องไม่พาออกจากบอร์ด
   return (
     <View style={styles.root}>
       {/* iOS 26 ปัดย้อนกลับได้ทั้งจอ — ปิดระหว่างยกการ์ด ไม่งั้นลากไปทางขวาอาจกลายเป็นออกจากบอร์ด · แผงการ์ดเปิดอยู่ก็เช่นกัน (ปิดด้วย x) */}
