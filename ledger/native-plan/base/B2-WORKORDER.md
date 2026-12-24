@@ -318,3 +318,10 @@ worktree แยก `/root/projects/shark-native-b2` สาขา `wip/b2-immedia
 ข้อสอบที่ต้องเพิ่ม: F5 สองกรณี · ข้อเสนอปลอมชนิด `assistant.*` ผ่าน `executeProposal` · ตรวจคนอ่าน `level === "AUTO"` ตรง ๆ เป็น fitness ถาวร · F1 แบบตั้งวงเงิน · F2 · คำสั่งอื่นที่จุดกฎจนการ์ดเสร็จ · พิสูจน์เครื่องมืออ่านที่ยกเว้นทั้งหมดไม่เขียนฐาน: รันบนฐาน QC ด้วยการเชื่อม `default_transaction_read_only=on` + ดัก SQL + ดัก `resolveProvider` ให้ล้ม
 เงื่อนไขของ B2d: (1) ผู้อ่านสวิตช์รายเดียว อ่านสองชั้นสดก่อนจอง ตรวจ `revokedAt`/อายุ 365 วัน/`grantBeforeRejoin`/`leka:propose`/สมาชิกภาพ (2) `kanbanRiskCleared` โยน error หรือไม่ครบ = ข้อเสนอ (3) ตรวจ "ปลายทางไม่ใช่คอลัมน์เสร็จ + การ์ดไม่ผูกระบบอื่น" ซ้ำในธุรกรรมของ `moveCard` (4) F5
 ก่อนเปิดคำสั่งทำทันทีตัวแรก: `immediateReady` ของบอร์ดงานต้องมีผู้ตรวจรับรอง · R1-2 ส่วนบอร์ดงานเข้าแล้ว · ชุดแรกมีแค่ `cards.create` (ไม่ส่งป้าย) กับ `cards.move` · F1–F4 ปิด
+
+## หมายเหตุฐาน QC
+- **ฐาน `wo-native-qc` มีแถวกำพร้าหนึ่งแถวใน `_prisma_migrations`: `20270126100000_mcp_immediate_switch`** (24 ธ.ค.) — ใบเดิมถูกแยกเป็นสองใบก่อนขึ้น main (F7 · คำตัดสินผู้คุมทาง ก): `20270126110000_mcp_immediate_switch_columns` และ `20270126110100_mcp_immediate_switch_index` · ทั้งสองใบ apply แล้วโดยไม่เปลี่ยนอะไร (`IF NOT EXISTS`)
+- **ห้ามลบหรือแก้แถวนั้นเอง** · ผลที่เห็นจริงหลัง apply: `prisma migrate deploy` ผ่าน · `prisma migrate status` ตอบ "Database schema is up to date!" ไม่มีคำเตือน (Prisma 7 ในสาขานี้)
+- `prisma migrate dev` ยังไม่ได้ลอง แต่ตามการออกแบบของ prisma จะเห็นว่าใบที่ apply แล้วหายจากโฟลเดอร์และชวนล้างฐาน — **ห้ามใช้ `migrate dev` กับฐานร่วมนี้ และห้ามตอบตกลงให้ล้าง**
+- สาขาที่ยังไม่มีสองใบใหม่: ฐานมีใบที่โฟลเดอร์ไม่มี = ปกติ ไม่ใช่ความเสียหาย
+- ความต่างของ schema ที่มีอยู่ก่อนงานนี้: `DormUtilityRate` (unique index) ไม่เกี่ยวกับสวิตช์

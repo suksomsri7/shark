@@ -1,9 +1,8 @@
 -- native B2c: "let the connected AI act at once" switch, second level (per connection). Additive only: every column is nullable, nothing is rewritten.
 -- First level (per shop system) reuses "AiSystemAccess"."level" = 'AUTO', which older code already reads as DRAFT.
-ALTER TABLE "McpOAuthGrant" ADD COLUMN "immediateAt" TIMESTAMP(3);
+-- IF NOT EXISTS: the QC branch wo-native-qc already has these from 20270126100000_mcp_immediate_switch (never released; split into two files).
+ALTER TABLE "McpOAuthGrant" ADD COLUMN IF NOT EXISTS "immediateAt" TIMESTAMP(3);
 
 -- Which connection an immediately executed proposal came from (written by B2d; null = a person confirmed it, or still pending).
-ALTER TABLE "AiProposal" ADD COLUMN "autoGrantId" TEXT,
-ADD COLUMN "autoClientName" TEXT;
-
-CREATE INDEX "AiProposal_tenantId_autoGrantId_executedAt_idx" ON "AiProposal"("tenantId", "autoGrantId", "executedAt");
+ALTER TABLE "AiProposal" ADD COLUMN IF NOT EXISTS "autoGrantId" TEXT,
+ADD COLUMN IF NOT EXISTS "autoClientName" TEXT;

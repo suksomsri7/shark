@@ -14,6 +14,7 @@ export const ACCOUNT_RISK: RiskTable = {
     "documents.send-preview": { tier: 1, why: "อ่าน · ลิงก์สาธารณะถูกตัดที่ชั้นเครื่องมือ (ai/account-ops.ts PUBLIC_LINK_OPS)" },
     "documents.create": { tier: 3, why: "เอกสารเงิน/ภาษี" },
     "documents.void": { tier: 4, why: "ยกเลิกเอกสาร ย้อนไม่ได้" },
+    "payment-requests.list": { tier: 3, why: "คืนลิงก์จ่ายเงินที่ส่งออกนอกร้านได้และเปิดได้โดยไม่ล็อกอิน (คงลิงก์ไว้ตามคำตัดสินผู้คุม — ไม่ถูกตัดที่ชั้นเครื่องมือ)" },
     "contacts.list": { tier: 1, why: "อ่าน" },
     "contacts.get": { tier: 1, why: "อ่าน" },
     "contacts.create": { tier: 2, why: "ผู้ติดต่อใหม่ เก็บเข้าคลังได้", undo: "contacts.archive" },
