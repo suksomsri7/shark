@@ -129,6 +129,35 @@ export function KbSheet({ visible, onClose, onBack = onClose, testID, children }
   );
 }
 
+/** หัวของขั้นย่อย: ปุ่มถอย + ชื่อ */
+export function SubHead({ title, onBack }: { title: string; onBack: () => void }) {
+  const { c } = useTheme();
+  const t = useKbT();
+  return (
+    <View style={styles.subHead}>
+      <PlainIconBtn testID="kanban.sheet.back" icon="chevron-left" label={t("back")} onPress={onBack} />
+      <Text accessibilityRole="header" style={[styles.subT, { color: c.text }]} numberOfLines={1}>
+        {title}
+      </Text>
+    </View>
+  );
+}
+export function Opt({ testID, first, title, sub, go = false, right, onPress }: { right?: ReactNode; testID: string; first: boolean; title: string; sub?: string; go?: boolean; onPress: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" style={[styles.opt, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+      <View style={styles.optMid}>
+        <Text style={[styles.optT, { color: c.text }]} numberOfLines={1}>
+          {title}
+        </Text>
+        {sub ? <Text style={[styles.optS, { color: c.textDim }]}>{sub}</Text> : null}
+      </View>
+      {right}
+      {go ? <Icon name="chevron-right" size={18} color={c.textDim} /> : null}
+    </Pressable>
+  );
+}
+
 /** เปิดจอไม่สำเร็จ: ข้อความ + ลองใหม่ · ไอคอน "ไม่มีเน็ต" เฉพาะตอนต่อเซิร์ฟเวอร์ไม่ได้จริง */
 export function KbLoadError({ fail, testID, onRetry }: { fail: KbLoadFail; testID: string; onRetry: () => void }) {
   const { c } = useTheme();
@@ -145,6 +174,12 @@ export function KbLoadError({ fail, testID, onRetry }: { fail: KbLoadFail; testI
 }
 
 const styles = StyleSheet.create({
+  subHead: { flexDirection: "row", alignItems: "center", gap: 2, marginLeft: -12, paddingBottom: 6 },
+  subT: { flex: 1, fontSize: 19, lineHeight: 27, fontWeight: "700" },
+  opt: { minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12 },
+  optMid: { flex: 1, minWidth: 0 },
+  optT: { fontSize: 16, lineHeight: 23 },
+  optS: { fontSize: 14, lineHeight: 20 },
   ib: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   lines: { width: 22, height: 22, alignItems: "center", justifyContent: "center", gap: 3.5 },
   line: { height: 2, borderRadius: 1 },

@@ -11,11 +11,10 @@ import { useTheme } from "@/src/theme/index";
 import { kbErrorText, newKey } from "./api";
 import type { BoardData, BoardStore } from "./boardStore";
 import { H2 } from "./cardSheets";
-import { Opt, SubHead } from "./homeSheets";
 import { boardRows, canColumns, columnRows, doneAsk, type BoardRow, type ColumnRow } from "./menus";
 import { addAttempt, statusOf } from "./net";
 import { useKbT, type KbKey } from "./strings";
-import { CtaButton, KbSheet, useSheetPad } from "./ui";
+import { CtaButton, KbSheet, Opt, SubHead, useSheetPad } from "./ui";
 
 /** direct = เปิดจากกดค้างที่ชื่อคอลัมน์ (ไม่มีขั้นก่อนหน้า) */
 export type BoardMenu = { step: "menu" | "rename" | "archive" | "columns" | "add" } | { step: "column" | "renameColumn" | "flip"; id: string; direct?: boolean };

@@ -1,16 +1,16 @@
-// แผ่นสร้างบอร์ด (NewBoard.png) · op boards.create + templates.list — ไม่มีแถว "สาขา": ยังไม่มีคำสั่งอ่านรายชื่อสาขาในประตูแอป (คำขอใน K5c-notes)
+// แผ่นสร้างบอร์ด (NewBoard.png) · op boards.create + templates.list + units.list (แถว "สาขา" ขึ้นเมื่อเซิร์ฟเวอร์ให้รายชื่อมา)
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
-import { kbErrorText, newKey, type Template } from "./api";
+import { kbErrorText, newKey, type Template, type Unit } from "./api";
 import { Choice, H2 } from "./cardSheets";
-import { Field, SubHead } from "./homeSheets";
+import { Field } from "./homeSheets";
 import { templatePick, templateWords } from "./menus";
 import { addAttempt, statusOf } from "./net";
 import { useKbT } from "./strings";
-import { CtaButton, KbSheet, useSheetPad } from "./ui";
+import { CtaButton, KbSheet, SubHead, useSheetPad } from "./ui";
 import type { HomeCtl } from "./useHome";
 
 type Sees = "PRIVATE" | "TENANT";
@@ -19,9 +19,11 @@ export function NewBoardSheet({ ctl, open, onClose, onMade }: { ctl: HomeCtl; op
   const { c } = useTheme();
   const t = useKbT();
   const pad = useSheetPad();
-  const [step, setStep] = useState<"main" | "sees" | "template">("main");
+  const [step, setStep] = useState<"main" | "unit" | "sees" | "template">("main");
   const [name, setName] = useState("");
   const [sees, setSees] = useState<Sees>("PRIVATE");
+  const [units, setUnits] = useState<Unit[]>([]);
+  const [unit, setUnit] = useState<Unit | null>(null); // null = ทั้งกิจการ
   const [list, setList] = useState<Template[] | null | "bad">(null);
   /** undefined = ยังไม่ได้เลือกเอง · null = บอร์ดเปล่า */
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
@@ -40,6 +42,7 @@ export function NewBoardSheet({ ctl, open, onClose, onMade }: { ctl: HomeCtl; op
     setStep("main");
     setError(null);
     if (!Array.isArray(list)) load();
+    if (!units.length) ctl.units().then(setUnits, () => {}); // โหลดไม่ได้ = ไม่มีแถว สร้างได้ตามเดิม
     return () => void (visit.current = 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ตอนเปิดเท่านั้น
   }, [open]);
@@ -50,7 +53,7 @@ export function NewBoardSheet({ ctl, open, onClose, onMade }: { ctl: HomeCtl; op
   const submit = async () => {
     if (!text || busy || !ready) return;
     const mine = visit.current;
-    const body = { name: text, visibility: sees, ...(chosen ? { template: chosen.id } : {}) };
+    const body = { name: text, visibility: sees, ...(chosen ? { template: chosen.id } : {}), ...(unit ? { unitId: unit.id } : {}) };
     setBusy(true);
     setError(null);
     try {
@@ -59,6 +62,7 @@ export function NewBoardSheet({ ctl, open, onClose, onMade }: { ctl: HomeCtl; op
       setName("");
       setPicked(undefined);
       setSees("PRIVATE");
+      setUnit(null);
       if (visit.current === mine) {
         onClose();
         onMade(made);
@@ -82,6 +86,18 @@ export function NewBoardSheet({ ctl, open, onClose, onMade }: { ctl: HomeCtl; op
         ))}
       </>
     );
+  } else if (step === "unit") {
+    body = (
+      <>
+        <SubHead title={t("unit")} onBack={main} />
+        <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+          <Choice testID="kanban.new-board.unit.all" first on={!unit} lead={null} title={t("wholeShop")} onPress={() => (setUnit(null), main())} />
+          {units.map((x) => (
+            <Choice key={x.id} testID={`kanban.new-board.unit.${x.id}`} first={false} on={unit?.id === x.id} lead={null} title={x.name} onPress={() => (setUnit(x), main())} />
+          ))}
+        </ScrollView>
+      </>
+    );
   } else if (step === "template") {
     body = (
       <>
@@ -101,7 +117,8 @@ export function NewBoardSheet({ ctl, open, onClose, onMade }: { ctl: HomeCtl; op
         <H2>{t("newBoard")}</H2>
         <TextInput testID="kanban.new-board.name" accessibilityLabel={t("newBoard")} value={name} onChangeText={setName} autoFocus={!name} maxLength={120} placeholder={t("boardPlaceholder")} placeholderTextColor={c.placeholder} returnKeyType="done" onSubmitEditing={() => void submit()} style={[styles.field, { color: c.text, borderColor: c.accent }]} />
         <ScrollView style={styles.list} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <Field testID="kanban.new-board.sees" label={t("whoSees")} value={t(sees === "PRIVATE" ? "seeMembers" : "seeAll")} onPress={() => setStep("sees")} />
+          {units.length ? <Field testID="kanban.new-board.unit" label={t("unit")} value={unit?.name ?? t("wholeShop")} onPress={() => setStep("unit")} /> : null}
+          <Field testID="kanban.new-board.sees" first={!units.length} label={t("whoSees")} value={t(sees === "PRIVATE" ? "seeMembers" : "seeAll")} onPress={() => setStep("sees")} />
           <Field testID="kanban.new-board.template" first={false} label={t("fromTemplate")} value={list === null ? t("loadingWord") : list === "bad" ? t("noTemplates") : (chosen?.name ?? t("blankBoard"))} onPress={() => (list === "bad" ? load() : list && setStep("template"))} />
         </ScrollView>
         {error ? (

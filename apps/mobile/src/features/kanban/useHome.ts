@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useAuth } from "@/src/lib/auth-context";
 import { getToken } from "@/src/lib/session";
-import { homeApi, kanbanApi, kbErrorText, newKey } from "./api";
+import { homeApi, kanbanApi, kbErrorText, newKey, type NewBoard, type Unit } from "./api";
 import { emitChanged, onChanged } from "./bus";
 import type { Place } from "./home";
 import { HomeStore, type HomeData, type HomeNotice, type HomeUndo, type NewTask } from "./homeStore";
@@ -144,13 +144,13 @@ export function useHome({ tenantId, sys, beside, counts }: { tenantId: string; s
     place,
     store,
     load,
-    /** สร้างบอร์ดได้ไหม — ยังไม่มีช่องสิทธิ์ให้ถาม (คำขอใน K5c-notes) · เจ้าของ/ผู้จัดการผ่านเสมอ (rbac evaluate) · พนักงาน = ไม่แสดงจนกว่าจะรู้ */
-    canMakeBoard: (role === "OWNER" || role === "MANAGER") && !!data.systems?.length && !noMake,
-    /** เจ้าของร้านเห็นทุกบอร์ด · คนอื่นเห็นบอร์ดเปล่าที่ตัวเองสร้างไม่ได้ (createBoard ไม่ใส่ผู้สร้างเป็นสมาชิก) */
-    canBlankBoard: role === "OWNER",
+    /** สร้างบอร์ดได้ไหม — เซิร์ฟเวอร์บอก (boards.list viewerCan.createBoard) · รุ่นก่อนไม่บอก: เจ้าของ/ผู้จัดการผ่านเสมอ (rbac evaluate) พนักงาน = ไม่แสดง */
+    canMakeBoard: !!data.make && (data.make.can ?? (role === "OWNER" || role === "MANAGER")) && !noMake,
+    /** รุ่นที่บอกสิทธิ์ใส่ผู้สร้างเป็นผู้ดูแลบอร์ดแล้ว · รุ่นก่อน: คนที่ไม่ใช่เจ้าของจะเปิดบอร์ดเปล่าที่ตัวเองสร้างไม่ได้ */
+    canBlankBoard: data.make?.can === true || role === "OWNER",
     /** op boards.create */
-    makeBoard: async (b: { name: string; visibility: "PRIVATE" | "TENANT"; template?: string }, key: string): Promise<{ id: string; systemId: string }> => {
-      const systemId = data.systems?.[0]?.id ?? "";
+    makeBoard: async (b: NewBoard, key: string): Promise<{ id: string; systemId: string }> => {
+      const systemId = data.make?.systemId ?? "";
       try {
         return { id: (await kanbanApi.makeBoard({ tenantId, systemId }, b, key)).id, systemId };
       } catch (e) {
@@ -161,7 +161,9 @@ export function useHome({ tenantId, sys, beside, counts }: { tenantId: string; s
         throw e;
       }
     },
-    templates: () => kanbanApi.templates({ tenantId, systemId: data.systems?.[0]?.id ?? "" }),
+    templates: () => kanbanApi.templates({ tenantId, systemId: data.make?.systemId ?? "" }),
+    /** สาขาที่เลือกได้ · [] = ไม่แสดงแถว */
+    units: (): Promise<Unit[]> => kanbanApi.units({ tenantId, systemId: data.make?.systemId ?? "" }),
     focus,
     closeBar,
     me: user ? { userId: user.id, name: user.name ?? user.email ?? "" } : null,

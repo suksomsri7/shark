@@ -11,6 +11,7 @@ import { useLang } from "@/src/i18n";
 import { addDays, addMonths, dayOfMs, isoAt, minuteText, monthYear, shortDate, ymOf } from "@/src/lib/cal-date";
 import { useTheme } from "@/src/theme/index";
 import { kbLoadFail } from "./api";
+import { BoardMove } from "./boardMove";
 import { Avatar } from "./CardBody";
 import type { CardData, Person } from "./cardStore";
 import { dotColor } from "./colors";
@@ -34,6 +35,7 @@ export function CardSheets({ ctl }: { ctl: CardCtl }) {
         title={card.title}
         columnId={card.columnId}
         columns={data.columns}
+        onOther={can.toBoard ? () => ctl.openSheet("board") : undefined}
         onClose={close}
         onPick={(to) => {
           store?.move(to);
@@ -42,6 +44,9 @@ export function CardSheets({ ctl }: { ctl: CardCtl }) {
       />
       <KbSheet visible={sheet === "menu" && can.menu} onClose={close} testID="kanban.menu.sheet">
         <CardMenu ctl={ctl} data={data} onClose={close} />
+      </KbSheet>
+      <KbSheet visible={sheet === "board" && can.toBoard} onClose={close} testID="kanban.to-board.sheet">
+        <BoardMove ctl={ctl} onBack={() => ctl.openSheet("menu")} onClose={close} />
       </KbSheet>
       <KbSheet visible={sheet === "people" && can.people} onClose={close} testID="kanban.people.sheet">
         <PeoplePick ctl={ctl} data={data} onClose={close} />
@@ -74,6 +79,7 @@ function CardMenu({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClos
   const { can, card } = data;
   const rows: { id: string; label: string; go: () => void }[] = [
     ...(can.move ? [{ id: "move", label: t("moveOther"), go: () => ctl.openSheet("move") }] : []), // แผ่นย้าย (op: cards.move)
+    ...(can.toBoard ? [{ id: "board", label: t("moveBoardTitle"), go: () => ctl.openSheet("board") }] : []), // แผ่นเลือกบอร์ด (op: cards.moveToBoard)
     ...(can.steps ? [{ id: "step", label: t("addStepFull"), go: ctl.askStep }] : []), // ช่องพิมพ์ขั้นตอนบนการ์ด (op: checklist-items.create)
     ...(can.watch ? [{ id: "watch", label: t(card.watching ? "unwatchCard" : "watchCard"), go: () => store?.watch(!card.watching) }] : []), // op: cards.watch / cards.unwatch
     ...(can.copy ? [{ id: "copy", label: t("duplicate"), go: () => store?.duplicate() }] : []), // op: cards.duplicate

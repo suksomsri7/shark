@@ -9,19 +9,21 @@ import { statusOf } from "./net";
 import { useKbT, type KbKey, type KbT } from "./strings";
 
 export type { BoardData } from "./boardStore";
-export type Bar<U = Undo> = { id: number; text: string; bad?: boolean; undo?: U };
+export type Bar<U = Undo> = { id: number; text: string; bad?: boolean; undo?: U; /** ข้อความหลายเรื่อง = ค้างนานขึ้น */ long?: boolean };
 
 const BAR_MS = 5000;
+const LONG_BAR_MS = 12_000;
 /** แถบข้อความหายเอง · `close` ได้ id ของแถบที่หมดเวลา */
-export function useBarTimer(bar: { id: number } | null, close: (id: number) => void) {
+export function useBarTimer(bar: { id: number; long?: boolean } | null, close: (id: number) => void) {
   const id = bar?.id;
+  const ms = bar?.long ? LONG_BAR_MS : BAR_MS;
   const ref = useRef(close);
   ref.current = close;
   useEffect(() => {
     if (id === undefined) return;
-    const h = setTimeout(() => ref.current(id), BAR_MS);
+    const h = setTimeout(() => ref.current(id), ms);
     return () => clearTimeout(h);
-  }, [id]);
+  }, [id, ms]);
 }
 /** ชื่อคนที่เคยโหลดแล้ว (อยู่ในหน่วยความจำ) — boards.table หนักกว่า boards.get จึงเรียกเฉพาะเมื่อเจอคนที่ยังไม่รู้จัก */
 const nameCache = new Map<string, string>();

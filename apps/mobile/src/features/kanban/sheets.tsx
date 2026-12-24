@@ -9,11 +9,11 @@ import { kbErrorText, newKey } from "./api";
 import type { KbColumn } from "./model";
 import { addAttempt, statusOf } from "./net";
 import { useKbT } from "./strings";
-import { CtaButton, KbSheet, useSheetPad } from "./ui";
+import { CtaButton, KbSheet, Opt, useSheetPad } from "./ui";
 import type { Bar } from "./useBoard";
 
-/** แบบ MoveSheet.png — แตะคอลัมน์ = ย้ายไปท้ายคอลัมน์นั้น (op cards.move) แล้วปิดแผ่น · เซิร์ฟเวอร์ยังไม่มีคำสั่งย้ายข้ามบอร์ด (CROSS_BOARD · คำขอใน K5c-notes) จึงไม่แสดงแถว "บอร์ดอื่น" */
-export function MoveSheet({ open, title, columnId, columns, onPick, onClose }: { open: boolean; title: string; columnId: string | null; columns: KbColumn[]; onPick: (columnId: string) => void; onClose: () => void }) {
+/** แบบ MoveSheet.png — แตะคอลัมน์ = ย้ายไปท้ายคอลัมน์นั้น (op cards.move) แล้วปิดแผ่น · "บอร์ดอื่น" (boardMove.tsx) เฉพาะจอการ์ดที่ย้ายข้ามบอร์ดได้ */
+export function MoveSheet({ open, title, columnId, columns, onOther, onPick, onClose }: { open: boolean; title: string; columnId: string | null; columns: KbColumn[]; onOther?: () => void; onPick: (columnId: string) => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   return (
@@ -42,6 +42,7 @@ export function MoveSheet({ open, title, columnId, columns, onPick, onClose }: {
             </Pressable>
           );
         })}
+        {onOther ? <Opt testID="kanban.move.other" first={!columns.length} title={t("otherBoard")} go onPress={onOther} /> : null}
       </ScrollView>
       <Text style={[styles.note, { color: c.textDim }]}>{t("moveNote")}</Text>
     </KbSheet>
@@ -166,7 +167,7 @@ export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide,
   return (
     <View testID={`kanban.${screen}.${bar.bad ? "error" : "toast"}`} accessibilityLiveRegion="polite" style={[styles.bar, wide ? styles.barWide : styles.barPhone, { bottom, backgroundColor: c.accent }, shadow(c.accentShadow)]}>
       {bar.bad ? <Icon name="alert-circle" size={20} color={c.onAccent} /> : null}
-      <Text style={[styles.barT, { color: c.onAccent }]} numberOfLines={3}>
+      <Text style={[styles.barT, { color: c.onAccent }]} numberOfLines={bar.long ? 7 : 3}>
         {bar.text}
       </Text>
       {bar.undo && canUndo ? (

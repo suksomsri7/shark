@@ -116,7 +116,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
   };
   const right = sameShop ? (
     <>
-      {data ? <PlainIconBtn testID="kanban.board.search" icon={wide ? "search" : "filter-lines"} label={t("searchTitle")} onPress={() => router.push("/kanban/search")} /> : null}
+      {data ? <PlainIconBtn testID="kanban.board.search" icon={wide ? "search" : "filter-lines"} label={t("searchTitle")} onPress={() => router.push({ pathname: "/kanban/search", params: b.systemId ? { sys: b.systemId, board: boardId, name: data.name } : {} })} /> : null}
       <MoreBtn screen="board" onPress={more} />
     </>
   ) : undefined;

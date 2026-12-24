@@ -17,37 +17,8 @@ import { agoText, newTaskOf, usablePlace, type HomeBoard, type InboxItem, type P
 import { addAttempt, statusOf } from "./net";
 import { htmlToEditable, plainOf } from "./richtext";
 import { useKbT } from "./strings";
-import { CtaButton, KbSheet, PlainIconBtn, useSheetPad } from "./ui";
+import { CtaButton, KbSheet, Opt, SubHead, useSheetPad } from "./ui";
 import type { HomeCtl } from "./useHome";
-
-/** หัวของขั้นย่อย: ปุ่มถอย + ชื่อ */
-export function SubHead({ title, onBack }: { title: string; onBack: () => void }) {
-  const { c } = useTheme();
-  const t = useKbT();
-  return (
-    <View style={styles.sub}>
-      <PlainIconBtn testID="kanban.sheet.back" icon="chevron-left" label={t("back")} onPress={onBack} />
-      <Text accessibilityRole="header" style={[styles.h2, styles.subT, { color: c.text }]} numberOfLines={1}>
-        {title}
-      </Text>
-    </View>
-  );
-}
-export function Opt({ testID, first, title, sub, go = false, right, onPress }: { right?: ReactNode; testID: string; first: boolean; title: string; sub?: string; go?: boolean; onPress: () => void }) {
-  const { c } = useTheme();
-  return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" style={[styles.opt, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
-      <View style={styles.fill}>
-        <Text style={[styles.optT, { color: c.text }]} numberOfLines={1}>
-          {title}
-        </Text>
-        {sub ? <Text style={[styles.s, { color: c.textDim }]}>{sub}</Text> : null}
-      </View>
-      {right}
-      {go ? <Icon name="chevron-right" size={18} color={c.textDim} /> : null}
-    </Pressable>
-  );
-}
 
 type BoardRow = HomeBoard & { add: boolean | null };
 

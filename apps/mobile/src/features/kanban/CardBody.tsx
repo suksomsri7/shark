@@ -567,7 +567,7 @@ function Foot({ ctl, data, wide }: { ctl: CardCtl; data: CardData; wide: boolean
       {bar ? (
         // ลอยเหนือแถบพิมพ์ ไม่ดันเนื้อหา (การ์ดในคลังไม่มีแถบพิมพ์ ⇒ จองที่ให้)
         <View style={showInput ? [styles.float, { bottom: h + 10 }] : styles.keep}>
-          <UndoBar screen="card" bar={bar} canUndo={ctl.bar ? can.move || can.edit : can.restore} onUndo={ctl.bar ? ctl.undo : () => ctl.store?.restore()} onClose={() => ctl.closeBar()} wide={false} bottom={showInput ? 0 : pad} />
+          <UndoBar screen="card" bar={bar} canUndo={ctl.bar ? can.move || can.edit || can.toBoard : can.restore} onUndo={ctl.bar ? ctl.undo : () => ctl.store?.restore()} onClose={() => ctl.closeBar()} wide={false} bottom={showInput ? 0 : pad} />
         </View>
       ) : null}
       {showInput ? (

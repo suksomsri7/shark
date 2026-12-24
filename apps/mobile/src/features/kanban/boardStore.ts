@@ -10,8 +10,8 @@ import { applyMove, indexOfOrigin, locate, placeColumn, replayMove, reuseCards, 
 import { codeOf, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
 
 /** สิทธิ์จริงของคนที่เปิดบอร์ด (boards.get.viewerCan · อ่านใน wire.ts) · ช่องที่ไม่มี = เซิร์ฟเวอร์ไม่บอก ใช้บทบาทบอร์ด */
-export type ViewerCan = Partial<Record<"moveCard" | "createCard" | "rename" | "archive" | "createColumn" | "renameColumn" | "moveColumn" | "archiveColumn" | "restoreColumn" | "restoreCard", boolean>>;
-export type BoardFetch = { name: string; role: BoardRole; columns: KbColumn[]; viewerCan?: ViewerCan | null; /** ฉันรับแจ้งเตือนของทั้งบอร์ดอยู่ไหม — เซิร์ฟเวอร์ยังไม่คืน (คำขอใน K5c-notes) */ watching?: boolean };
+export type ViewerCan = Partial<Record<"moveCard" | "createCard" | "rename" | "archive" | "createColumn" | "renameColumn" | "configureColumn" | "moveColumn" | "archiveColumn" | "restoreColumn" | "restoreCard", boolean>>;
+export type BoardFetch = { name: string; role: BoardRole; columns: KbColumn[]; viewerCan?: ViewerCan | null; /** ฉันรับแจ้งเตือนของทั้งบอร์ดอยู่ไหม · ติดดาวไหม — เซิร์ฟเวอร์ก่อน K3d ไม่บอก */ watching?: boolean; starred?: boolean };
 export type Can = { move: boolean; create: boolean };
 /** เมนูของบอร์ด: เพิ่ม/เปลี่ยนชื่อ/เลื่อนคอลัมน์ = ผู้แก้ไข · ที่เหลือ = ผู้ดูแลบอร์ด · 403 = ปิดข้อนั้นตลอดรอบ */
 const MANAGE = ["addColumn", "renameColumn", "moveColumn", "doneColumn", "dropColumn", "restoreColumn", "rename", "archive"] as const;
@@ -96,6 +96,8 @@ export class BoardStore {
     starred: { base: null, want: null, n: 0, queue: Promise.resolve() },
     watching: { base: null, want: null, n: 0, queue: Promise.resolve() },
   };
+  /** boards.get บอกดาวจริงแล้ว ไม่ต้องอ่านจากรายการบอร์ด */
+  private starKnown = false;
   private usedUndo: Undo | null = null;
   private queue: Promise<void> = Promise.resolve();
 
@@ -145,7 +147,7 @@ export class BoardStore {
       addColumn: edit && v?.createColumn !== false,
       renameColumn: edit && v?.renameColumn !== false,
       moveColumn: edit && v?.moveColumn !== false,
-      doneColumn: admin && v?.renameColumn !== false, // คำสั่งเดียวกับเปลี่ยนชื่อ แต่ต้องเป็นผู้ดูแลบอร์ด
+      doneColumn: admin && (v?.configureColumn ?? v?.renameColumn) !== false, // คำสั่งเดียวกับเปลี่ยนชื่อ แต่ต้องเป็นผู้ดูแลบอร์ด
       dropColumn: admin && v?.archiveColumn !== false,
       restoreColumn: admin && v?.restoreColumn !== false,
       rename: admin && v?.rename !== false,
@@ -190,7 +192,7 @@ export class BoardStore {
   async load(quiet = false, attempt = 0): Promise<void> {
     const my = ++this.seq;
     const at = this.writes;
-    const taps = this.flags.watching.n;
+    const taps = { starred: this.flags.starred.n, watching: this.flags.watching.n };
     let b: BoardFetch;
     try {
       b = await this.deps.api.board();
@@ -221,7 +223,11 @@ export class BoardStore {
       this.unsure = false;
       this.viewer = b.viewerCan ?? null;
       this.base = reuseCards(d?.columns ?? [], b.columns);
-      if (b.watching !== undefined && taps === this.flags.watching.n && this.flags.watching.want === null) this.flags.watching.base = b.watching;
+      for (const f of ["starred", "watching"] as const) {
+        const on = b[f];
+        if (on !== undefined && taps[f] === this.flags[f].n && this.flags[f].want === null) this.flags[f].base = on;
+      }
+      this.starKnown = b.starred !== undefined;
       this.deps.onLoadError(null);
       this.put({ name: b.name, role: b.role, can: this.canOf(b), manage: this.manageOf(b.role), starred: this.seen("starred"), watching: this.seen("watching"), columns: this.base, epoch: (d?.epoch ?? 0) + 1, now: this.deps.nowMs() });
     });
@@ -453,8 +459,9 @@ export class BoardStore {
     return (await this.direct("archive", async (api) => (await api.archive(key), true), () => {})) === true;
   }
 
-  /** ดาวอยู่ในคำตอบอื่น (boards.list) — อ่านคาบเกี่ยวกับการแตะ = ไม่ใช้ · อ่านไม่ได้ = ไม่แสดงแถว */
+  /** เซิร์ฟเวอร์ก่อน K3d: ดาวอยู่ในคำตอบอื่น (boards.list) — อ่านคาบเกี่ยวกับการแตะ = ไม่ใช้ · อ่านไม่ได้ = ไม่แสดงแถว */
   async learnStar(read: () => Promise<boolean | null>): Promise<void> {
+    if (this.starKnown) return;
     const x = this.flags.starred;
     const n = x.n;
     const on = await read().catch(() => null);

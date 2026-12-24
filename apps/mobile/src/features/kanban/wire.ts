@@ -12,7 +12,7 @@ import { htmlToEditable, outgoing, toStored } from "./richtext";
 import type { Hit } from "./search";
 
 // ───────── คำสั่งที่เซิร์ฟเวอร์รุ่นก่อนไม่มี ─────────
-export type NewOp = "cards.assignees.change" | "cards.labels.change" | "cards.reopen" | "inbox.reopen" | "boards.assignees.list";
+export type NewOp = "cards.assignees.change" | "cards.labels.change" | "cards.reopen" | "inbox.reopen" | "boards.assignees.list" | "units.list";
 
 /** ประตูแอปบอกว่าไม่มีเส้นทางนี้ (src/lib/api/dispatch.ts · app-gateway.ts)
  *  405 method_not_allowed = มีเส้นทางแต่คนละ method · 404 not_found = ไม่มีเส้นทาง
@@ -27,6 +27,7 @@ export function isUnknownOp(e: unknown): boolean {
 export function createCaps() {
   const missing = new Set<NewOp>();
   let k3b = false;
+  let k3d = false;
   return {
     /** ลองคำสั่งใหม่ · ไม่รู้จัก = ทางเดิม และครั้งต่อไปไม่ลองอีก · ผิดพลาดแบบอื่น (403/409/422/เน็ต) = โยนต่อ ห้ามถอย */
     async withFallback<T>(op: NewOp, run: () => Promise<T>, old: () => Promise<T>): Promise<T> {
@@ -41,6 +42,9 @@ export function createCaps() {
     },
     /** คำตอบอ่านล่าสุดมีช่องของรุ่นใหม่ไหม */
     saw: (on: boolean): void => void (k3b = on),
+    /** คำตอบอ่าน (boards.list · boards.get · search) มีช่องของ K3d ไหม ⇒ search รับ boardId/sort/this_week */
+    sawSearch: (on: boolean): void => void (k3d = on),
+    search: (): boolean => k3d,
     /** inbox.quickAdd รับ `note` */
     note: (): boolean => k3b,
     /** ทิ้งงานเข้าแล้วเปิดคืนได้ — ต้องรู้ก่อนทิ้ง ลองทีหลังไม่ได้ (ทิ้งไปแล้วคืนไม่ได้) */
@@ -52,7 +56,7 @@ export type Caps = ReturnType<typeof createCaps>;
 // ───────── การ์ด ─────────
 export type KbLabel = { id: string; name: string; color: string };
 /** สิ่งที่ผู้ใช้คนนี้ทำกับการ์ดได้จริง (สิทธิ์ ∩ บทบาท ∩ สถานะการ์ด) */
-export type CardViewer = Record<"update" | "move" | "complete" | "archive" | "restore" | "comment" | "assign" | "label", boolean>;
+export type CardViewer = Record<"update" | "move" | "complete" | "archive" | "restore" | "comment" | "assign" | "label", boolean> & { /** K3d · ไม่มี = เซิร์ฟเวอร์ย้ายข้ามบอร์ดไม่ได้ */ moveToBoard?: boolean };
 
 /** ช่องของ cards.get (CardDetailDto) ที่จอใช้ */
 export type ApiCardBack = {
@@ -135,6 +139,25 @@ export function updateBody({ title, description, unmark, version }: CardPatch): 
   return out;
 }
 
+/** คำตอบของ cards.moveToBoard (K3d/K3e) */
+export type ApiMoved = {
+  boardId: string;
+  boardName: string;
+  columnId: string;
+  completedAt: string | null;
+  createdLabels?: { id: string; name: string }[];
+  droppedLabels?: string[];
+  hiddenFields?: string[];
+  /** คนที่ยังรับผิดชอบแต่เปิดการ์ดไม่ได้แล้ว · null = นับไม่ได้ */
+  unseenAssignees?: { userId: string; name: string }[] | null;
+  /** ใบสะท้อนบนบอร์ดอื่นที่ยังแสดงอยู่ */
+  activeMirrors?: number;
+  undoToken: string | null;
+};
+/** ผลข้างเคียงของการย้ายที่คนย้ายต้องรู้ */
+export type MovedNews = { unseen: string[]; dropped: string[]; hidden: string[]; created: string[]; mirrors: number };
+export const movedNews = (r: ApiMoved): MovedNews => ({ unseen: (r.unseenAssignees ?? []).map((x) => x.name), dropped: r.droppedLabels ?? [], hidden: r.hiddenFields ?? [], created: (r.createdLabels ?? []).map((x) => x.name), mirrors: r.activeMirrors ?? 0 });
+
 // ───────── หน้าแรก ─────────
 /** `sys` = ระบบที่แตะไอคอนเข้ามา (ร้านหนึ่งมีบอร์ดงานได้หลายใบ) ⇒ ใบนั้นใบเดียว · ไม่มี หรือไม่ใช่ใบของร้านนี้ (สลับร้านขณะจอเปิดค้าง · ใบถูกลบ) = ทุกใบ */
 export function systemsShown<T extends { id: string }>(all: T[], sys: string | null): T[] {
@@ -174,9 +197,14 @@ export function templateOf(x: ApiTemplate): Template {
   return { id: x.id, key: x.key, name: x.name, ...(Array.isArray(columns) ? { columns: columns.length } : {}), ...(Array.isArray(cards) ? { cards: cards.length } : {}) };
 }
 
-/** boards.get.viewerCan: รุ่นก่อน K3 = ไม่มี · K3 = moveCard/createCard · รุ่นถัดไป (K3d) เพิ่มแถวเมนู — ช่องที่ไม่มี = ไม่รู้ ให้ store ใช้บทบาทบอร์ดแล้วปิดเมื่อ 403 */
-const CAN_KEYS = ["moveCard", "createCard", "rename", "archive", "createColumn", "renameColumn", "moveColumn", "archiveColumn", "restoreColumn", "restoreCard"] as const;
+/** boards.get.viewerCan: รุ่นก่อน K3 = ไม่มี · K3 = moveCard/createCard · K3d เพิ่มแถวเมนู — ช่องที่ไม่มี = ไม่รู้ ให้ store ใช้บทบาทบอร์ดแล้วปิดเมื่อ 403 */
+const CAN_KEYS = ["moveCard", "createCard", "rename", "archive", "createColumn", "renameColumn", "configureColumn", "moveColumn", "archiveColumn", "restoreColumn", "restoreCard"] as const;
 export function boardCanOf(v: Partial<Record<string, unknown>> | null | undefined): ViewerCan | null {
   if (!v) return null;
   return Object.fromEntries(CAN_KEYS.flatMap((k) => (typeof v[k] === "boolean" ? [[k, v[k]]] : [])));
 }
+/** รุ่น K3d: มีสิทธิ์ของเมนู ⇒ `starred` เป็นค่าจริงด้วย (รุ่นก่อนตอบ false เสมอ) */
+export const hasMenuCan = (v: Partial<Record<string, unknown>> | null | undefined): boolean => typeof v?.rename === "boolean";
+
+/** สาขา (units.list) */
+export type Unit = { id: string; name: string };
