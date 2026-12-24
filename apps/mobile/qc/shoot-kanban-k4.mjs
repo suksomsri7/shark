@@ -1,4 +1,4 @@
-// ถ่ายภาพจอบอร์ดงาน native (K4) บน Expo web — แบบเดียวกับ shoot-cal.mjs · mock คำขอ shark.in.th ทั้งหมดในเบราว์เซอร์
+// ถ่ายภาพจอบอร์ดงาน native (K4 + จอการ์ด K5a) บน Expo web — แบบเดียวกับ shoot-cal.mjs · mock คำขอ shark.in.th ทั้งหมดในเบราว์เซอร์
 // ใช้ (จากรากรีโป):
 //   ISO_MEM=8G bash scripts/iso.sh env QC_PREPARE=1 node apps/mobile/qc/shoot-kanban-k4.mjs            (export --dev + ถ่ายทุกภาพ)
 //   bash scripts/iso.sh env QC_PREPARE=1 QC_SKIP_EXPORT=1 SHOTS=board-th-light node apps/mobile/qc/shoot-kanban-k4.mjs
@@ -23,7 +23,7 @@ mkdirSync(OUT, { recursive: true });
 const D = (s) => new Date(s).toISOString();
 const card = (id, columnId, title, o = {}) => ({ id, columnId, title, description: null, dueAt: o.due ? D(o.due) : null, completedAt: o.done ? D(o.done) : null, labels: o.l ?? [], assigneeUserId: o.u ?? null });
 const PEOPLE = [{ userId: "u1", name: "ธนา" }, { userId: "u2", name: "สมชาย" }, { userId: "u3", name: "ปราณี" }];
-const LABELS = [{ name: "ด่วน", color: "AMBER" }, { name: "เอกสาร", color: "BLUE" }, { name: "งานขาย", color: "GREEN" }, { name: "ทีมงาน", color: "PURPLE" }, { name: "ลูกค้า", color: "BLUE" }, { name: "ซ่อม", color: "SLATE" }];
+const LABELS = [{ id: "l1", name: "ด่วน", color: "AMBER" }, { id: "l2", name: "เอกสาร", color: "BLUE" }, { id: "l3", name: "งานขาย", color: "GREEN" }, { id: "l4", name: "ทีมงาน", color: "PURPLE" }, { id: "l5", name: "ลูกค้า", color: "BLUE" }, { id: "l6", name: "ซ่อม", color: "SLATE" }];
 const col = (id, name, cards, isDoneColumn = false) => ({ id, name, isDoneColumn, cards });
 function filler(prefix, columnId, n, from, titles, done) {
   return Array.from({ length: n }, (_, i) => card(`${prefix}${from + i}`, columnId, titles[i % titles.length] + (i >= titles.length ? ` (${i + 1})` : ""), done ? { done: "2024-12-22T10:00:00+07:00", u: ["u1", "u2", "u3"][i % 3] } : { u: ["u1", "u2", "u3"][i % 3] }));
@@ -57,6 +57,23 @@ const BOARDS = {
   b3: () => ({ id: "b3", name: "งานร้าน ป่าตอง", unitId: null, cardCount: 14, starred: true, role: "ADMIN", columns: [col("k1", "งานเข้า", INBOX(5)), col("k2", "รอทำ", []), col("k3", "กำลังทำ", DOING), col("k4", "เสร็จแล้ว", DONE(12), true)] }),
   b5: () => BOARDS.b1("VIEWER"),
 };
+// ───────── จอการ์ด (K5a) ─────────
+const TEAM = [{ userId: "u1", name: "ธนา", tenantRole: "OWNER" }, { userId: "u2", name: "สมชาย", tenantRole: "MANAGER" }, { userId: "u3", name: "ปุ๊ก", tenantRole: "STAFF" }, { userId: "u4", name: "นิด", tenantRole: "STAFF" }];
+/** ของในการ์ด r1 ตามแบบ Card/Comments/Files · ใบอื่นว่าง */
+const RICH = () => ({
+  description: "<p>ใช้ถัง 12 ลิตร เช็กวาล์วทุกใบ<br>ก่อนขนขึ้นรถ <strong>ห้ามลืมใบตรวจ</strong></p>",
+  people: ["u1", "u2"],
+  checklists: [{ id: "cl1", title: "ขั้นตอนงาน", items: [{ id: "s1", text: "นับถังเปล่าในห้องอุปกรณ์", done: true }, { id: "s2", text: "เติมและวัดแรงดันทุกใบ", done: false }, { id: "s3", text: "ขนขึ้นรถไปท่าเรือ", done: false }] }],
+  comments: [
+    { id: "m1", body: "ถังเปล่ามี 14 ใบ พอสำหรับทริปนี้ @[สมชาย](u2) ช่วยเช็กวาล์วให้ด้วยนะ", author: { userId: "u1", name: "ธนา" }, createdAt: D("2024-12-23T15:20:00+07:00"), automationRuleId: null, aiGenerated: false },
+    { id: "m2", body: "ได้ครับ เย็นนี้เช็กให้", author: { userId: "u2", name: "สมชาย" }, createdAt: D("2024-12-23T15:32:00+07:00"), automationRuleId: null, aiGenerated: false },
+    { id: "m3", body: "เช็กกับกัปตันแล้ว เรือออก 7 โมงตรง ต้องขนถังขึ้นรถก่อน 6 โมง", author: { userId: "u3", name: "ปุ๊ก" }, createdAt: D("2024-12-24T08:40:00+07:00"), automationRuleId: null, aiGenerated: false },
+  ],
+  attachments: [
+    { id: "f1", name: "ถังที่ต้องเติม.jpg", contentType: "image/jpeg", url: "https://cdn.example.com/a.jpg", isCover: true, uploadedBy: { name: "ธนา" }, createdAt: D("2024-12-24T08:00:00+07:00") },
+    { id: "f2", name: "ใบตรวจแรงดัน.pdf", contentType: "application/pdf", url: "https://cdn.example.com/b.pdf", isCover: false, uploadedBy: { name: "สมชาย" }, createdAt: D("2024-12-23T10:00:00+07:00") },
+  ],
+});
 const BOARD_LIST = [
   { id: "b1", name: "งานร้าน ป่าตอง", unitId: null, cardCount: 26, starred: true },
   { id: "b6", name: "งานขาย", unitId: null, cardCount: 9, starred: true },
@@ -74,6 +91,56 @@ const ME = { user: { id: "u1", email: "qc@example.com", name: "ธนา", phone
 // steps: {wait} {tap} {hold:[testID,ms]} {sleep} {end:testID = เลื่อนรายการลงสุดด้วยล้อเมาส์}
 const P = { w: 390, h: 844 }, T = { w: 1180, h: 820 };
 const B1 = "/kanban/b/b1?sys=kb1&col=1";
+// writes: ลำดับคำขอเขียนที่ต้องยิง ("METHOD ทาง") · mock.card: {"METHOD ทางย่อย": "403"|"hang"|"500"}
+const C1 = "/kanban/c/r1?sys=kb1";
+const onCard = () => [{ wait: "kanban.card.title" }, { sleep: 500 }];
+const sheet = (id, name) => [...onCard(), { tap: id }, { wait: name }, { sleep: 500 }];
+const TB = "/kanban/b/b2?sys=kb1";
+const K5 = [
+  { name: "card-th-light", route: C1, writes: [], steps: onCard() },
+  { name: "card-th-dark", route: C1, dark: true, steps: onCard() },
+  { name: "card-en-light", route: C1, lang: "en", steps: onCard() },
+  { name: "card-open-th-light", route: B1, writes: [], steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, ...onCard()] },
+  { name: "card-back-th-light", route: B1, writes: ["PATCH /cards/r1"], expect: "เติมถังออกซิเจน", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, ...onCard(), { tap: "kanban.card.title" }, { fill: ["kanban.card.title-input", "เติมถังออกซิเจน"] }, { tap: "kanban.card.back" }, { gone: "kanban.card.title" }, { sleep: 1500 }] },
+  { name: "card-move-th-light", route: C1, steps: sheet("kanban.card.column", "kanban.move.sheet") },
+  { name: "card-moved-th-light", route: C1, writes: ["POST /cards/r1/move"], expect: "ย้ายไป “กำลังทำ” แล้ว", steps: [...onCard(), { tap: "kanban.card.column" }, { tap: "kanban.move.column.2" }, { wait: "kanban.card.undo" }, { sleep: 400 }] },
+  { name: "card-done-th-light", route: C1, writes: ["POST /cards/r1/complete"], expect: "ทำเสร็จแล้ว", steps: [...onCard(), { tap: "kanban.card.done" }, { wait: "kanban.card.undo" }, { sleep: 400 }] },
+  { name: "card-undone-th-light", route: C1, writes: ["POST /cards/r1/complete", "POST /cards/r1/move"], expect: "ย้ายกลับที่เดิมแล้ว", steps: [...onCard(), { tap: "kanban.card.done" }, { tap: "kanban.card.undo" }, { sleep: 500 }] },
+  { name: "card-menu-th-light", route: C1, steps: sheet("kanban.card.menu", "kanban.menu.sheet") },
+  { name: "card-archived-th-light", route: C1, writes: ["DELETE /cards/r1"], expect: "การ์ดนี้อยู่ในคลัง", steps: [...onCard(), { tap: "kanban.card.menu" }, { tap: "kanban.menu.archive" }, { gone: "kanban.card.comment" }, { sleep: 500 }] },
+  { name: "card-restored-th-light", route: C1, writes: ["DELETE /cards/r1", "POST /cards/r1/restore"], expect: "เอากลับมาไว้บนบอร์ดแล้ว", steps: [...onCard(), { tap: "kanban.card.menu" }, { tap: "kanban.menu.archive" }, { tap: "kanban.card.undo" }, { wait: "kanban.card.comment" }, { sleep: 500 }] },
+  { name: "card-due-th-light", route: C1, steps: sheet("kanban.card.due", "kanban.due.sheet") },
+  { name: "card-due-day-th-light", route: C1, steps: [...sheet("kanban.card.due", "kanban.due.sheet"), { tap: "kanban.due.pick" }, { tap: "kanban.due.day-2024-12-28" }, { sleep: 300 }] },
+  { name: "card-due-time-th-light", route: C1, steps: [...sheet("kanban.card.due", "kanban.due.sheet"), { tap: "kanban.due.time" }, { sleep: 300 }] },
+  { name: "card-due-saved-th-light", route: C1, writes: ["POST /cards/r1/due"], expect: "พรุ่งนี้ 09:30", steps: [...sheet("kanban.card.due", "kanban.due.sheet"), { tap: "kanban.due.tomorrow" }, { tap: "kanban.due.time" }, { tap: "kanban.due.hour.9" }, { tap: "kanban.due.minute.30" }, { tap: "kanban.due.save" }, { sleep: 500 }] },
+  { name: "card-people-th-light", route: C1, steps: sheet("kanban.card.people", "kanban.people.pick.u4") },
+  { name: "card-people-saved-th-light", route: C1, writes: ["PUT /cards/r1/assignees"], steps: [...sheet("kanban.card.people", "kanban.people.pick.u4"), { tap: "kanban.people.pick.u3" }, { tap: "kanban.people.save" }, { sleep: 500 }] },
+  { name: "card-labels-th-light", route: C1, steps: sheet("kanban.card.labels", "kanban.labels.sheet") },
+  { name: "card-labels-saved-th-light", route: C1, writes: ["PUT /cards/r1/labels"], steps: [...sheet("kanban.card.labels", "kanban.labels.sheet"), { tap: "kanban.labels.pick.l2" }, { tap: "kanban.labels.save" }, { sleep: 500 }] },
+  { name: "card-detail-th-light", route: C1, steps: sheet("kanban.card.detail", "kanban.detail.sheet") },
+  { name: "card-title-th-light", route: C1, steps: [...onCard(), { tap: "kanban.card.title" }, { wait: "kanban.card.title-input" }, { sleep: 300 }] },
+  { name: "card-steps-th-light", route: C1, writes: ["POST /checklists/cl1/items", "POST /checklists/cl1/items", "PATCH /checklist-items/s2"], expect: "2 จาก 5", steps: [...onCard(), { tap: "kanban.card.step-add.0" }, { fill: ["kanban.card.step-input", "เช็กวาล์ว"] }, { key: "Enter" }, { fill: ["kanban.card.step-input", "ติดป้ายถัง"] }, { key: "Enter" }, { tap: "kanban.card.step.s2" }, { sleep: 500 }] },
+  { name: "card-step-gone-th-light", route: C1, writes: ["DELETE /checklist-items/s3"], expect: "1 จาก 2", steps: [...onCard(), { hold: ["kanban.card.step.s3", 700] }, { wait: "kanban.card.undo" }, { sleep: 300 }, { shot: true }, { sleep: 5500 }] },
+  { name: "card-step-undo-th-light", route: C1, writes: [], expect: "1 จาก 3", steps: [...onCard(), { hold: ["kanban.card.step.s3", 700] }, { tap: "kanban.card.undo" }, { sleep: 5500 }] },
+  { name: "card-comments-th-light", route: C1, steps: [...onCard(), { tap: "kanban.card.comments" }, { wait: "kanban.comments.list" }, { sleep: 500 }] },
+  { name: "card-comments-sent-th-light", route: C1, writes: ["POST /cards/r1/comments"], expect: "เรียบร้อยแล้วครับ", steps: [...onCard(), { tap: "kanban.card.comments" }, { fill: ["kanban.card.comment", "เรียบร้อยแล้วครับ"] }, { tap: "kanban.card.send" }, { sleep: 600 }] },
+  { name: "card-comment-failed-th-light", route: C1, mock: { card: { "POST /comments": "500" } }, expect: "ทดสอบ: ระบบขัดข้อง", steps: [...onCard(), { fill: ["kanban.card.comment", "พรุ่งนี้มารับของ"] }, { tap: "kanban.card.send" }, { wait: "kanban.card.error" }, { sleep: 500 }] },
+  { name: "card-files-th-light", route: C1, steps: [...onCard(), { tap: "kanban.card.files" }, { wait: "kanban.files.list" }, { sleep: 500 }] },
+  { name: "card-viewer-th-light", route: "/kanban/c/v1?sys=kb1", absent: ["kanban.card.done", "kanban.card.column", "kanban.card.menu", "kanban.card.step-add.0", "kanban.card.comment"], steps: onCard() },
+  { name: "card-empty-th-light", route: "/kanban/c/r5?sys=kb1", steps: onCard() },
+  { name: "card-late-th-light", route: "/kanban/c/r2?sys=kb1", expect: "เลย 2 วัน", steps: onCard() },
+  { name: "card-error-th-light", route: "/kanban/c/boom?sys=kb1", steps: [{ wait: "kanban.card.load-error" }] },
+  { name: "card-missing-th-light", route: "/kanban/c/none?sys=kb1", expect: "ไม่พบการ์ดนี้", steps: [{ wait: "kanban.card.load-error" }] },
+  { name: "card-denied-th-light", route: C1, mock: { card: { "PATCH ": "403" } }, writes: ["PATCH /cards/r1"], expect: "คุณยังไม่มีสิทธิ์แก้การ์ดนี้", steps: [...onCard(), { tap: "kanban.card.title" }, { fill: ["kanban.card.title-input", "ชื่อใหม่"] }, { key: "Enter" }, { wait: "kanban.card.error" }, { sleep: 500 }] },
+  { name: "card-offline-th-light", route: C1, mock: { card: { "POST /due": "hang" } }, expect: "เชื่อมต่อไม่ได้", steps: [...sheet("kanban.card.due", "kanban.due.sheet"), { tap: "kanban.due.tomorrow" }, { tap: "kanban.due.save" }, { sleep: 28000 }, { wait: "kanban.card.error" }, { sleep: 400 }] },
+  { name: "tab-card-th-light", route: TB, tab: true, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, ...onCard()] },
+  { name: "tab-card-th-dark", route: TB, tab: true, dark: true, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, ...onCard()] },
+  { name: "tab-card-sheet-th-light", route: TB, tab: true, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, ...sheet("kanban.card.people", "kanban.people.pick.u4")] },
+  { name: "tab-card-switch-th-light", route: TB, tab: true, writes: ["POST /cards/r2/move"], expect: "ย้ายไป “กำลังทำ” แล้ว", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, ...onCard(), { tap: "kanban.board.card.r2" }, { sleep: 1200 }, { tap: "kanban.card.column" }, { tap: "kanban.move.column.2" }, { wait: "kanban.card.undo" }, { sleep: 700 }] },
+  { name: "tab-card-closed-th-light", route: TB, tab: true, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, ...onCard(), { tap: "kanban.card.back" }, { gone: "kanban.card.title" }, { sleep: 800 }] },
+  { name: "tab-card-portrait-th-light", route: TB, size: { w: 800, h: 1180 }, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, ...onCard()] },
+  { name: "tab-card-link-th-light", route: "/kanban/c/r1?sys=kb1", tab: true, steps: onCard() },
+];
 const SHOTS = [
   { name: "boards-th-light", route: "/kanban", steps: [{ wait: "kanban.boards.open.b1" }] },
   { name: "board-th-light", route: B1, steps: [{ wait: "kanban.board.card.r1" }] },
@@ -94,13 +161,13 @@ const SHOTS = [
   { name: "tab-board-th-dark", route: "/kanban/b/b2?sys=kb1", tab: true, dark: true, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }] },
   { name: "tab-drag-th-light", route: "/kanban/b/b2?sys=kb1&demoDrag=1&demoOver=2", tab: true, steps: [{ wait: "kanban.board.lifted" }, { sleep: 1500 }] },
   // ── รอบแก้ตามผู้ตรวจ ──
-  { name: "tap-move-th-light", route: B1, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, { wait: "kanban.move.sheet" }, { sleep: 600 }] },
+  { name: "hold-move-th-light", route: B1, steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { hold: ["kanban.board.card.r1", 450] }, { wait: "kanban.move.sheet" }, { sleep: 600 }] },
   { name: "added-th-light", route: B1, posts: 1, expect: "เพิ่มการ์ดไว้ท้าย “รอทำ” แล้ว", steps: [{ wait: "kanban.board.card.r1" }, { tap: "kanban.board.add" }, { type: ["kanban.add.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.add.submit" }, { gone: "kanban.add.sheet" }, { sleep: 400 }, { end: "kanban.board.column.1" }] },
   { name: "tab-add-th-light", route: "/kanban/b/b2?sys=kb1", tab: true, steps: [{ wait: "kanban.board.card.r1" }, { tap: "kanban.board.add" }, { wait: "kanban.add.column.0" }, { sleep: 600 }] },
   { name: "tab-added-th-light", route: "/kanban/b/b2?sys=kb1", tab: true, posts: 1, expect: "เพิ่มการ์ดไว้ท้าย “กำลังทำ” แล้ว", steps: [{ wait: "kanban.board.card.r1" }, { tap: "kanban.board.add" }, { tap: "kanban.add.column.2" }, { type: ["kanban.add.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.add.submit" }, { gone: "kanban.add.sheet" }, { sleep: 400 }] },
-  { name: "denied-th-light", route: B1, mock: { move: "403" }, posts: 1, expect: "คุณยังไม่มีสิทธิ์ย้ายการ์ดในบอร์ดนี้", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, { tap: "kanban.move.column.2" }, { wait: "kanban.board.error" }, { sleep: 400 }, { tap: "kanban.board.card.r2" }, { gone: "kanban.move.sheet" }] },
+  { name: "denied-th-light", route: B1, mock: { move: "403" }, posts: 1, expect: "คุณยังไม่มีสิทธิ์ย้ายการ์ดในบอร์ดนี้", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { hold: ["kanban.board.card.r1", 450] }, { tap: "kanban.move.column.2" }, { wait: "kanban.board.error" }, { sleep: 400 }, { gone: "kanban.move.sheet" }] },
   { name: "denied-add-th-light", route: B1, mock: { create: "403" }, posts: 1, expect: "คุณยังไม่มีสิทธิ์เพิ่มการ์ดในบอร์ดนี้", steps: [{ wait: "kanban.board.card.r1" }, { tap: "kanban.board.add" }, { type: ["kanban.add.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.add.submit" }, { wait: "kanban.board.error" }, { gone: "kanban.board.add" }, { sleep: 300 }] },
-  { name: "timeout-move-th-light", route: B1, mock: { move: "hang" }, posts: 2, expect: "เชื่อมต่อไม่ได้", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.card.r1" }, { tap: "kanban.move.column.2" }, { sleep: 28000 }, { wait: "kanban.board.error" }, { sleep: 400 }] },
+  { name: "timeout-move-th-light", route: B1, mock: { move: "hang" }, posts: 2, expect: "เชื่อมต่อไม่ได้", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { hold: ["kanban.board.card.r1", 450] }, { tap: "kanban.move.column.2" }, { sleep: 28000 }, { wait: "kanban.board.error" }, { sleep: 400 }] },
   { name: "timeout-add-th-light", route: B1, mock: { create: "hang" }, posts: 1, expect: "เชื่อมต่อไม่ได้", steps: [{ wait: "kanban.board.card.r1" }, { tap: "kanban.board.add" }, { type: ["kanban.add.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.add.submit" }, { wait: "kanban.add.error" }, { sleep: 400 }] },
   { name: "placed-end-th-light", route: B1, mock: { move: "end" }, posts: 1, expect: "วางไว้ท้าย “รอทำ” ให้แล้ว", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { drag: ["kanban.board.card.r3", 0, -110] }, { wait: "kanban.board.toast" }, { sleep: 500 }] },
   { name: "dragged-th-light", route: B1, posts: 1, expect: "จัดลำดับการ์ดแล้ว", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { drag: ["kanban.board.card.r1", 0, 220] }, { wait: "kanban.board.undo" }, { sleep: 500 }] },
@@ -111,6 +178,8 @@ const SHOTS = [
   { name: "tab-col3-th-light", route: "/kanban/b/b2?sys=kb1&col=3", tab: true, steps: [{ wait: "kanban.board.card.i1" }, { sleep: 600 }] },
   // จอแคบลงข้ามเกณฑ์แท็บเล็ตระหว่างยกการ์ด: ปุ่มเพิ่มต้องกลับมา และเพิ่มการ์ดได้จริง
   { name: "resize-drag-th-light", route: "/kanban/b/b2?sys=kb1", tab: true, posts: 1, expect: "เพิ่มการ์ดไว้ท้าย", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { drag: ["kanban.board.card.r1", 60, 40], resize: { w: 600, h: 820 } }, { sleep: 800 }, { tap: "kanban.board.add" }, { type: ["kanban.add.title", "ซื้อเชือกใหม่"] }, { tap: "kanban.add.submit" }, { gone: "kanban.add.sheet" }, { sleep: 400 }] },
+  // ───── K5a จอการ์ด (ภาพลง ../k5a) ─────
+  ...K5.map((x) => ({ k5: true, ...x })),
 ];
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 
@@ -137,6 +206,46 @@ function prepare() {
   const login = readFileSync(loginPath, "utf8");
   if (!login.includes("QC ONLY PATCH")) writeFileSync(loginPath, login.replace(/GoogleSignin\.configure\(\{[\s\S]*?\}\);/, (m) => `// QC ONLY PATCH\ntry {\n  ${m}\n} catch {\n  /* web */\n}`));
   sh("npx expo export --platform web --dev --output-dir dist --clear", COPY);
+}
+
+/** คำสั่งของจอการ์ด (K5a) — คืน [status, body] หรือ null ให้ตัวจำลองเดิมทำต่อ (เช่น /move) */
+function cardApi(m, r, raw, { live, boardOf, rich }) {
+  const body = raw ? JSON.parse(raw) : {};
+  const ok = (data) => [200, { data }];
+  const gone = [404, { error: { code: "not_found", message_th: "ไม่พบการ์ดนี้" } }];
+  let x;
+  const back = (id) => (rich[id] ??= id === "r1" || id === "v1" ? RICH() : { description: null, people: null, checklists: [], comments: [], attachments: [] });
+  const steps = () => Object.values(rich).flatMap((k) => k.checklists);
+  if ((x = /^\/cards\/([^/]+)(\/.*)?$/.exec(r))) {
+    const id = x[1], sub = x[2] ?? "";
+    if (id === "boom") return [500, { error: { code: "internal", message_th: "ขัดข้อง" } }];
+    if (!Object.keys(live).length) boardOf(id === "v1" ? "b5" : "b1");
+    let at = null;
+    for (const [bid, b] of Object.entries(live)) for (const cl of b.columns) { const k = cl.cards.find((q) => q.id === (id === "v1" ? "r1" : id)); if (k) at = { b, bid, cl, k }; }
+    const k = at?.k ?? back(id).archivedCard;
+    if (!k) return gone;
+    const more = back(id);
+    const names = (ids) => ids.map((u) => TEAM.find((p) => p.userId === u)).map((p) => ({ userId: p.userId, name: p.name }));
+    const row = () => ok({ ...k, description: more.description });
+    if (m === "GET" && sub === "/detail") return ok({ cardId: id, title: k.title, board: { id: more.boardId ?? at.bid, name: "งานร้าน ป่าตอง" }, column: { id: more.columnId ?? at.cl.id }, completedAt: k.completedAt, assignees: names(more.people ?? (k.assigneeUserId ? [k.assigneeUserId] : [])), labels: k.labels });
+    if (m === "GET" && !sub) return ok({ id, description: more.description, dueAt: k.dueAt, status: more.archivedCard ? "ARCHIVED" : "ACTIVE", checklists: more.checklists, comments: more.comments, attachments: more.attachments, mirror: { isMirror: false } });
+    if (m === "PATCH" && !sub) { if (body.title) k.title = body.title; if ("description" in body) more.description = body.description; return row(); }
+    if (m === "POST" && sub === "/due") { k.dueAt = body.dueAt; return row(); }
+    if (m === "PUT" && sub === "/assignees") { more.people = body.userIds; k.assigneeUserId = body.userIds[0] ?? null; return ok({ ok: true }); }
+    if (m === "PUT" && sub === "/labels") { k.labels = LABELS.filter((l) => body.labelIds.includes(l.id)).map((l) => l.name); return ok({ ok: true }); }
+    if (m === "POST" && sub === "/complete") { const to = at.b.columns.find((cl) => cl.isDoneColumn); at.cl.cards = at.cl.cards.filter((q) => q !== k); k.completedAt = D(NOW); to.cards.push(k); return ok({ ok: true }); }
+    if (m === "DELETE" && !sub) { if (body.confirm !== true || !(body.reason?.length >= 5)) return [422, { error: { code: "confirm_required", message_th: "ขาด confirm" } }]; at.cl.cards = at.cl.cards.filter((q) => q !== k); Object.assign(more, { archivedCard: k, boardId: at.bid, columnId: at.cl.id }); return row(); }
+    if (m === "POST" && sub === "/restore") { live[more.boardId].columns.find((cl) => cl.id === more.columnId).cards.push(k); delete more.archivedCard; return row(); }
+    if (m === "POST" && sub === "/comments") { const c = { id: `m${more.comments.length + 1}`, body: body.body, author: { userId: "u1", name: "ธนา" }, createdAt: D(NOW), automationRuleId: null, aiGenerated: false }; more.comments.push(c); return ok({ ...c, authorName: null }); }
+    if (m === "POST" && sub === "/checklists") { const l = { id: `cl${more.checklists.length + 1}`, title: body.title, items: [] }; more.checklists.push(l); return ok(l); }
+    return null;
+  }
+  if (m === "POST" && (x = /^\/checklists\/([^/]+)\/items$/.exec(r))) { const l = steps().find((q) => q.id === x[1]); const s = { id: `s${l.items.length + 1}`, text: body.text, done: false }; l.items.push(s); return ok(s); }
+  if ((x = /^\/checklist-items\/([^/]+)$/.exec(r))) {
+    for (const l of steps()) { const i = l.items.findIndex((q) => q.id === x[1]); if (i < 0) continue; if (m === "DELETE") l.items.splice(i, 1); else l.items[i].done = body.done; return ok({ ok: true }); }
+    return gone;
+  }
+  return null;
 }
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "application/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".ttf": "font/ttf", ".otf": "font/otf", ".woff": "font/woff", ".woff2": "font/woff2", ".ico": "image/x-icon" };
@@ -169,15 +278,17 @@ try {
   for (const spec of SHOTS) {
     if (ONLY && !ONLY.has(spec.name)) continue;
     const dark = !!spec.dark;
-    const size = spec.tab ? T : P;
+    const size = spec.size ?? (spec.tab ? T : P);
+    const outDir = spec.k5 ? join(OUT, "../k5a") : OUT;
+    mkdirSync(outDir, { recursive: true });
     const page = await browser.newPage();
     await page.setViewport({ width: size.w, height: size.h, deviceScaleFactor: 2 });
     await page.emulateTimezone("Asia/Bangkok");
     await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }]);
     await page.setRequestInterception(true);
-    const unmocked = [], posts = [], reqs = [], consoleErr = [];
+    const unmocked = [], posts = [], writes = [], reqs = [], consoleErr = [];
     // ข้อมูลบอร์ดต่อเพจ (ย้ายแล้วจำไว้)
-    const live = {};
+    const live = {}, rich = {};
     const boardOf = (id) => (live[id] ??= structuredClone(BOARDS[id]?.()));
     page.on("request", (req) => {
       const u = new URL(req.url());
@@ -200,6 +311,18 @@ try {
       }
       if (m === "GET" && /^\/boards\/[^/]+\/labels$/.test(r)) return j(200, { data: LABELS });
       if (m === "GET" && /^\/boards\/[^/]+\/table$/.test(r)) return j(200, { data: { rows: PEOPLE.map((p2) => ({ assignees: [p2] })) } });
+      if (spec.k5 && m !== "GET") {
+        writes.push({ what: `${m} ${r}`, key: req.headers()["idempotency-key"], tenant: req.headers()["x-tenant-id"], body: req.postData() });
+        const h = spec.mock?.card?.[`${m} ${r.replace(/^\/cards\/[^/]+/, "")}`];
+        if (h === "hang") return;
+        if (h === "403") return j(403, { error: { code: "scope_missing", message_th: "ไม่มีสิทธิ์ทำรายการนี้" } });
+        if (h === "500") return j(500, { error: { code: "internal", message_th: "ทดสอบ: ระบบขัดข้อง ลองใหม่อีกครั้ง" } });
+      }
+      if (m === "GET" && /^\/boards\/[^/]+\/members$/.test(r)) return j(200, { data: TEAM });
+      if (spec.k5) {
+        const got = cardApi(m, r, req.postData(), { live, boardOf, rich });
+        if (got) return j(got[0], got[1]);
+      }
       const how = m === "POST" ? spec.mock?.[r.endsWith("/move") ? "move" : "create"] : undefined;
       if (m === "POST") posts.push({ path: r, key: req.headers()["idempotency-key"], tenant: req.headers()["x-tenant-id"], body: req.postData() });
       if (how === "hang") return; // เงียบ: ไม่ตอบเลย
@@ -249,6 +372,7 @@ try {
       NOW,
     );
     const errors = [];
+    let shotTaken = false;
     page.on("pageerror", (e) => errors.push("pageerror: " + String(e.message).slice(0, 300)));
     page.on("console", (msg) => { if (msg.type() === "error") consoleErr.push(msg.text().slice(0, 300)); });
     await page.goto(BASE + spec.route, { waitUntil: "networkidle0", timeout: 90000 }).catch((e) => errors.push("goto " + String(e.message).slice(0, 100)));
@@ -286,20 +410,25 @@ try {
           for (let i = 0; i < 12; i++) { await page.mouse.wheel({ deltaY: 400 }); await sleep(60); }
           await sleep(400);
         }
+        if (st.fill) { await (await page.waitForSelector(`[data-testid="${st.fill[0]}"]`, { timeout: 20000 })).click({ count: 3 }); await page.type(`[data-testid="${st.fill[0]}"]`, st.fill[1]); }
+        if (st.key) { await page.keyboard.press(st.key); await sleep(400); }
+        if (st.shot) { await page.screenshot({ path: join(outDir, `${spec.name}.png`) }); shotTaken = true; } // ถ่ายตรงนี้ แล้วเดินต่อเพื่อตรวจคำขอ
         if (st.sleep) await sleep(st.sleep);
       } catch (e) { errors.push("step " + JSON.stringify(st) + " " + String(e.message).slice(0, 100)); }
     }
     await page.evaluate(() => document.fonts.ready).catch(() => {});
     await sleep(800);
-    const file = join(OUT, `${spec.name}.png`);
-    await page.screenshot({ path: file });
+    if (!shotTaken) await page.screenshot({ path: join(outDir, `${spec.name}.png`) });
     const texts = String(await page.evaluate(() => document.body.innerText).catch(() => "")).slice(0, 600).replace(/\n+/g, " | ");
     const all = String(await page.evaluate(() => document.body.innerText).catch(() => ""));
-    if (spec.expect && !all.includes(spec.expect)) errors.push(`ไม่พบข้อความ "${spec.expect}"`);
+    if (spec.expect && !all.replace(/\u00a0/g, " ").includes(spec.expect)) errors.push(`ไม่พบข้อความ "${spec.expect}"`);
     if (spec.posts !== undefined && posts.length !== spec.posts) errors.push(`POST ${posts.length} ครั้ง ควรเป็น ${spec.posts}`);
-    if (new Set(posts.map((q) => q.key)).size > 1) errors.push("ส่งซ้ำด้วยคีย์ต่างกัน");
+    if (spec.writes && JSON.stringify(writes.map((q) => q.what)) !== JSON.stringify(spec.writes)) errors.push(`คำขอเขียน ${JSON.stringify(writes.map((q) => q.what))} ควรเป็น ${JSON.stringify(spec.writes)}`);
+    if (writes.some((q) => !q.key || !q.tenant)) errors.push("คำขอเขียนไม่มีคีย์กันซ้ำ/ร้าน");
+    if (!spec.k5 && new Set(posts.map((q) => q.key)).size > 1) errors.push("ส่งซ้ำด้วยคีย์ต่างกัน");
+    for (const x of spec.absent ?? []) if (await page.$(`[data-testid="${x}"]`)) errors.push(`ต้องไม่มี ${x}`);
     await page.close();
-    results.push({ name: spec.name, errors, consoleErr: [...new Set(consoleErr)], unmocked: [...new Set(unmocked)], posts, texts });
+    results.push({ name: spec.name, errors, consoleErr: [...new Set(consoleErr)], unmocked: [...new Set(unmocked)], posts, writes, texts });
     console.log(`${errors.length ? "FAIL" : "ok  "} ${spec.name}${errors.length ? " · " + errors.join(" | ") : ""}${unmocked.length ? " · unmocked: " + [...new Set(unmocked)].join(",") : ""}`);
   }
 } finally {
@@ -311,10 +440,11 @@ writeFileSync(join(OUT, "summary.json"), JSON.stringify({ generatedAt: new Date(
 
 // ───────── แผ่นเทียบคู่: ซ้าย = แบบ · ขวา = จอจริง ─────────
 const MOCK = join(REPO_MOBILE, "../../ledger/native-plan/kanban-mockups/png");
+const PAIRS5 = [["card", "Card", "card-th-light"], ["card-dark", "CardDark", "card-th-dark"], ["menu", "CardMenu", "card-menu-th-light"], ["move", "MoveSheet", "card-move-th-light"], ["due", "DueSheet", "card-due-th-light"], ["people", "PickPeople", "card-people-th-light"], ["labels", "PickLabels", "card-labels-th-light"], ["comments", "Comments", "card-comments-th-light"], ["files", "Files", "card-files-th-light"], ["tab", "TabTasks", "tab-card-th-light"]];
 const PAIRS = [["board", "Board", "board-th-light"], ["drag", "BoardDrag", "drag-th-light"], ["move", "MoveSheet", "move-th-light"], ["dark", "BoardDark", "board-th-dark"], ["tab", "TabBoard", "tab-board-th-light"], ["boards", "Boards", "boards-th-light"]];
-for (const [name, mock, shot] of PAIRS) {
+for (const [name, mock, shot, dir] of [...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")])]) {
   if (ONLY && !ONLY.has(shot)) continue;
-  const a = join(MOCK, `${mock}.png`), b = join(OUT, `${shot}.png`);
+  const a = join(MOCK, `${mock}.png`), b = join(dir, `${shot}.png`);
   if (!existsSync(a) || !existsSync(b)) continue;
-  execSync(`convert \\( "${a}" -resize 200% -background gray50 -gravity east -splice 8x0 \\) "${b}" +append "${join(OUT, `pair-${name}.png`)}"`);
+  execSync(`convert \\( "${a}" -resize 200% -background gray50 -gravity east -splice 8x0 \\) "${b}" +append "${join(dir, `pair-${name}.png`)}"`);
 }

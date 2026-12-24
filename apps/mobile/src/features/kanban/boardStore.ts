@@ -7,7 +7,7 @@
 //   คำสั่งย้ายส่งทีละตัวตามลำดับ (`queue`) เพราะตัวถัดไปอ้างเพื่อนบ้านที่ตัวก่อนหน้าเพิ่งย้าย
 //   `epoch` เพิ่มทุกครั้งที่การ์ดเปลี่ยนที่ ⇒ การ์ดรู้ว่าระยะเลื่อนหลบของการลากรอบก่อนใช้ไม่ได้แล้ว (ดู drag.ts)
 import { applyMove, indexOfOrigin, locate, replayMove, reuseCards, samePlaces, type Anchors, type BoardRole, type KbCard, type KbColumn, type MoveOp, type Origin } from "./model";
-import { codeOf, inProgress, statusOf, unanswered } from "./net";
+import { codeOf, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
 
 /** สิทธิ์ของคนที่เปิดบอร์ด — เซิร์ฟเวอร์จะเพิ่มใน boards.get ภายหลัง (คำขออยู่ใน K4-notes) · ยังไม่มี = ใช้บทบาทบอร์ด */
 export type ViewerCan = { moveCard?: boolean; createCard?: boolean };
@@ -38,13 +38,9 @@ export type StoreDeps = {
   onNotice(n: Notice): void;
   /** โหลดครั้งแรกไม่สำเร็จ (ยังไม่มีข้อมูลบนจอ) · null = โหลดได้แล้ว */
   onLoadError(e: unknown | null): void;
+  /** ย้ายสำเร็จที่เซิร์ฟเวอร์แล้ว — จอการ์ดที่เปิดอยู่ข้าง ๆ ต้องโหลดใหม่ */
+  onWritten?(): void;
 };
-
-/** เซิร์ฟเวอร์ยังทำคำสั่งเดิมอยู่ ⇒ ถามซ้ำด้วยคีย์เดิม */
-const POLL_MS = 2000;
-const POLLS = 3;
-/** โหลดของจริงหลังคำสั่งล้มไม่สำเร็จ (เน็ตยังไม่กลับ) ⇒ ลองเองเป็นระยะ */
-const RESYNC_MS = [3000, 6000, 12_000, 30_000, 30_000, 30_000];
 
 class Dropped extends Error {}
 
@@ -170,23 +166,6 @@ export class BoardStore {
     await again;
   }
 
-  /** ไม่ได้คำตอบ ⇒ ส่งซ้ำด้วยคีย์เดิมหนึ่งครั้ง · เซิร์ฟเวอร์ยังทำอยู่ ⇒ รอแล้วถามผล */
-  private async send(op: MoveOp, key: string) {
-    const go = () => this.deps.api.move(op.cardId, op.toColumnId, op.anchors, key);
-    let resent = false;
-    for (let polls = 0; ; ) {
-      try {
-        return await go();
-      } catch (e) {
-        if (unanswered(e) && !resent) resent = true;
-        else if (inProgress(e) && polls < POLLS) {
-          polls++;
-          await this.deps.sleep(POLL_MS);
-        } else throw e;
-      }
-    }
-  }
-
   /** op cards.move — ขึ้นจอทันที แล้วส่งตามคิว · `isUndo` = ย้ายกลับ (ไม่มีปุ่มย้อนซ้อน) */
   move(cardId: string, toColumnId: string, index: number, isUndo = false): void {
     const d = this.data;
@@ -211,11 +190,12 @@ export class BoardStore {
       };
       try {
         if (gen !== this.gen) throw new Dropped();
-        const r = await this.send(full, key);
+        const r = await sendKeyed(() => this.deps.api.move(cardId, toColumnId, full.anchors, key), this.deps.sleep);
         // เพื่อนบ้านที่อ้างไม่อยู่แล้ว (คนอื่นเพิ่งย้าย/เก็บ) ⇒ เซิร์ฟเวอร์วางไว้ท้ายคอลัมน์ — จอต้องตาม แล้วโหลดของจริง
         const atEnd = r.placedAt === "end" && !!(full.anchors.beforeCardId ?? full.anchors.afterCardId);
         this.base = replayMove(this.base, atEnd ? { ...full, anchors: {} } : full);
         drop();
+        this.deps.onWritten?.();
         if (atEnd) {
           this.stale = true;
           if (mine === this.lastMove) this.whenIdle(() => this.deps.onNotice(isUndo ? { kind: "placedEnd", col } : { kind: "placedEnd", col, undo }));

@@ -1,6 +1,7 @@
 // ต่อ BoardStore เข้ากับ React: เรียก API · ข้อความบนแถบ · ของประกอบการ์ด (สีป้าย ชื่อคน)
 //   ตรรกะ โหลด/ย้าย/ถอย/ย้อนกลับ/เพิ่มการ์ด/ปิดสิทธิ์ อยู่ใน boardStore.ts ทั้งหมด
 import { useCallback, useEffect, useRef, useState } from "react";
+import { emitChanged, onChanged } from "./bus";
 import { ApiError } from "@/src/api/client";
 import { kanbanApi, kanbanSystems, kbErrorText, kbLoadFail, newKey, type KbLoadFail, type Scope } from "./api";
 import { BoardStore, type BoardData, type BoardFetch, type Notice, type Undo } from "./boardStore";
@@ -8,9 +9,20 @@ import { statusOf } from "./net";
 import { useKbT, type KbT } from "./strings";
 
 export type { BoardData } from "./boardStore";
-export type Bar = { id: number; text: string; bad?: boolean; undo?: Undo };
+export type Bar<U = Undo> = { id: number; text: string; bad?: boolean; undo?: U };
 
 const BAR_MS = 5000;
+/** แถบข้อความหายเอง · `close` ได้ id ของแถบที่หมดเวลา */
+export function useBarTimer(bar: { id: number } | null, close: (id: number) => void) {
+  const id = bar?.id;
+  const ref = useRef(close);
+  ref.current = close;
+  useEffect(() => {
+    if (id === undefined) return;
+    const h = setTimeout(() => ref.current(id), BAR_MS);
+    return () => clearTimeout(h);
+  }, [id]);
+}
 /** ชื่อคนที่เคยโหลดแล้ว (อยู่ในหน่วยความจำ) — boards.table หนักกว่า boards.get จึงเรียกเฉพาะเมื่อเจอคนที่ยังไม่รู้จัก */
 const nameCache = new Map<string, string>();
 const sameMap = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => a[k] === b[k]);
@@ -51,11 +63,7 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
   const tRef = useRef(t);
   tRef.current = t;
   const show = useCallback((n: Notice) => setBar({ ...barOf(n, tRef.current), id: ++barId.current }), []);
-  useEffect(() => {
-    if (!bar) return;
-    const h = setTimeout(() => setBar((b) => (b?.id === bar.id ? null : b)), BAR_MS);
-    return () => clearTimeout(h);
-  }, [bar]);
+  useBarTimer(bar, (id) => setBar((b) => (b?.id === id ? null : b)));
 
   // ── ตัวเก็บสถานะหนึ่งตัวต่อหนึ่งจอ (จอผูก key กับ boardId · ร้านจับไว้ตอนเปิด) ──
   const [store] = useState(() => {
@@ -121,13 +129,19 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
       onData: setData,
       onNotice: show,
       onLoadError: (e) => setError(e === null ? null : kbLoadFail(e)),
+      onWritten: () => emitChanged("board", boardId),
     });
     return st;
   });
   useEffect(() => {
     store.setAlive(true);
-    return () => store.setAlive(false);
-  }, [store]);
+    // จอการ์ดบันทึกสำเร็จ (ข้าง ๆ หรือทับอยู่) ⇒ บอร์ดตามของจริง
+    const off = onChanged("card", boardId, () => void store.load(true));
+    return () => {
+      off();
+      store.setAlive(false);
+    };
+  }, [store, boardId]);
 
   const load = useCallback((quiet = false) => store.load(quiet), [store]);
   const refresh = useCallback(async () => {

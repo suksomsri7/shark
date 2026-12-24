@@ -6,8 +6,10 @@ import { ApiError, BASE_URL, api } from "@/src/api/client";
 import { getLang } from "@/src/i18n";
 import { getToken } from "@/src/lib/session";
 import type { BoardFetch, ViewerCan } from "./boardStore";
+import type { CardApi, CardInfo, Person } from "./cardStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
 import { CALL_MS, inProgress, SLOW_CALL_MS, withDeadline } from "./net";
+import { htmlToEditable } from "./richtext";
 import { kbTranslate } from "./strings";
 
 export class KanbanApiError extends ApiError {
@@ -26,11 +28,12 @@ export function newKey(): string {
 
 /** ร้าน + ระบบของบอร์ดที่เปิดอยู่ — จับไว้ตอนเปิดจอ (สลับร้านกลางทาง คำสั่งที่ค้างต้องไปร้านเดิม ไม่ใช่ร้านใหม่) */
 export type Scope = { tenantId: string; systemId: string };
+type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 type CallOpts = { scope: Scope; ms?: number; query?: Record<string, string>; body?: unknown; key?: string };
 
-const call = <T,>(method: "GET" | "POST", path: string, o: CallOpts): Promise<T> => withDeadline(o.ms ?? CALL_MS, (signal) => send<T>(method, path, o, signal));
+const call = <T,>(method: Method, path: string, o: CallOpts): Promise<T> => withDeadline(o.ms ?? CALL_MS, (signal) => send<T>(method, path, o, signal));
 
-async function send<T>(method: "GET" | "POST", path: string, o: CallOpts, signal: AbortSignal): Promise<T> {
+async function send<T>(method: Method, path: string, o: CallOpts, signal: AbortSignal): Promise<T> {
   const token = await getToken();
   const headers: Record<string, string> = { "content-type": "application/json", "X-Shark-System": o.scope.systemId, "x-tenant-id": o.scope.tenantId };
   if (token) headers.authorization = `Bearer ${token}`;
@@ -81,7 +84,94 @@ const slim = (k: ApiCard): KbCard => ({
   assigneeUserId: k.assigneeUserId ?? null,
 });
 
+export type KbLabel = { id: string; name: string; color: string };
+/** ช่องของ cards.get (CardDetailDto) ที่จอใช้ */
+type ApiCardBack = {
+  description: string | null;
+  dueAt: string | null;
+  status: "ACTIVE" | "ARCHIVED";
+  checklists: { id: string; title: string; items: { id: string; text: string; done: boolean }[] }[];
+  comments: { id: string; body: string; author: { name: string }; createdAt: string; automationRuleId: string | null; aiGenerated: boolean }[];
+  attachments: { id: string; name: string; contentType: string; url: string; isCover: boolean; uploadedBy: { name: string }; createdAt: string }[];
+  mirror: { isMirror: boolean };
+};
+/** ช่องของ cards.detail (CardFullDetailDto) ที่ cards.get ไม่มี */
+type ApiCardFull = { title: string; board: { id: string; name: string }; column: { id: string }; completedAt: string | null; assignees: Person[]; labels: string[] };
+
+/** การ์ดทั้งใบ = cards.detail (ชื่อ บอร์ด คอลัมน์ คน ป้าย) + cards.get (id ของขั้นตอน ความเห็น ไฟล์) */
+async function readCard(scope: Scope, cardId: string): Promise<CardInfo> {
+  const path = `/cards/${id(cardId)}`;
+  const [full, back] = await Promise.all([call<ApiCardFull>("GET", `${path}/detail`, { scope }), call<ApiCardBack>("GET", path, { scope })]);
+  const d = htmlToEditable(back.description);
+  return {
+    id: cardId, // การ์ดสะท้อน: cards.get คืน id ของต้นฉบับ — จอต้องใช้ใบที่เปิด
+    title: full.title,
+    boardId: full.board.id,
+    boardName: full.board.name,
+    columnId: full.column.id,
+    completedAt: full.completedAt,
+    dueAt: back.dueAt,
+    archived: back.status === "ARCHIVED",
+    mirror: back.mirror.isMirror,
+    people: full.assignees,
+    labels: full.labels,
+    text: d.text,
+    lossy: d.lossy,
+    checklists: back.checklists.map((l) => ({ id: l.id, title: l.title, items: l.items.map((s) => ({ id: s.id, text: s.text, done: s.done })) })),
+    comments: back.comments.map((x) => ({ id: x.id, name: x.author.name, body: x.body, at: x.createdAt, by: x.automationRuleId ? "rule" : x.aiGenerated ? "assistant" : "person" })),
+    files: back.attachments.map((f) => ({ id: f.id, name: f.name, image: f.contentType.startsWith("image/"), url: f.url, by: f.uploadedBy.name, at: f.createdAt, cover: f.isCover })),
+  };
+}
+
+/** คำสั่งเขียนของการ์ดใบเดียว (ผูกกับ CardStore) */
+export function cardWrites(scope: () => Scope, cardId: string): Omit<CardApi, "open"> {
+  const c = `/cards/${id(cardId)}`;
+  const w = <T,>(method: Method, path: string, key: string, body?: unknown) => call<T>(method, path, { scope: scope(), key, body });
+  return {
+    /** op cards.move */
+    move: (toColumnId, anchors, key) => w("POST", `${c}/move`, key, { toColumnId, ...anchors }),
+    /** op cards.complete */
+    complete: (key) => w("POST", `${c}/complete`, key),
+    /** op cards.update */
+    update: (patch, key) => w("PATCH", c, key, patch),
+    /** op cards.setDue */
+    setDue: (dueAt, key) => w("POST", `${c}/due`, key, { dueAt }),
+    /** op cards.assignees.set */
+    setPeople: (userIds, key) => w("PUT", `${c}/assignees`, key, { userIds }),
+    /** op cards.labels.set */
+    setLabels: (labelIds, key) => w("PUT", `${c}/labels`, key, { labelIds }),
+    /** op cards.archive */
+    archive: (key) => w("DELETE", c, key, { confirm: true, reason: "เก็บเข้าคลังจากแอป Lekha" }),
+    /** op cards.restore */
+    restore: (key) => w("POST", `${c}/restore`, key),
+    /** op checklists.create */
+    addChecklist: (title, key) => w("POST", `${c}/checklists`, key, { title }),
+    /** op checklist-items.create */
+    addStep: (listId, text, key) => w("POST", `/checklists/${id(listId)}/items`, key, { text }),
+    /** op checklist-items.update */
+    tickStep: (stepId, done, key) => w("PATCH", `/checklist-items/${id(stepId)}`, key, { done }),
+    /** op checklist-items.delete */
+    dropStep: (stepId, key) => w("DELETE", `/checklist-items/${id(stepId)}`, key),
+    /** op comments.create */
+    comment: (body, key) => w("POST", `${c}/comments`, key, { body }),
+  };
+}
+
 export const kanbanApi = {
+  /** op cards.detail + cards.get */
+  card: readCard,
+  /** op boards.members.list (ผู้ดูแลบอร์ดเท่านั้น) + boards.table — คนที่เลือกเป็นผู้รับผิดชอบได้ · ยังไม่มีคำสั่งที่คืนพนักงานทั้งร้านให้ผู้แก้ไข (คำขอใน K5a-notes) */
+  assignable: async (scope: Scope, boardId: string): Promise<(Person & { role?: string })[]> => {
+    const [m, p] = await Promise.allSettled([
+      call<{ userId: string; name: string; tenantRole: string }[]>("GET", `/boards/${id(boardId)}/members`, { scope }),
+      kanbanApi.people(scope, boardId),
+    ]);
+    if (m.status === "rejected" && p.status === "rejected") throw p.reason;
+    const out = new Map<string, Person & { role?: string }>();
+    if (m.status === "fulfilled") for (const x of m.value) out.set(x.userId, { userId: x.userId, name: x.name, role: x.tenantRole });
+    if (p.status === "fulfilled") for (const x of p.value) if (!out.has(x.userId)) out.set(x.userId, { userId: x.userId, name: x.name });
+    return [...out.values()];
+  },
   /** op boards.list */
   boards: (scope: Scope) => call<ApiBoard[]>("GET", "/boards", { scope }),
   /** op boards.get */
@@ -90,7 +180,7 @@ export const kanbanApi = {
     return { name: b.name, role: b.role, viewerCan: b.viewerCan ?? null, columns: b.columns.map((x) => ({ id: x.id, name: x.name, isDoneColumn: x.isDoneColumn, cards: x.cards.map(slim) })) };
   },
   /** op labels.list — ใช้สีของป้าย (boards.get คืนแค่ชื่อป้าย) */
-  labels: (scope: Scope, boardId: string) => call<{ name: string; color: string }[]>("GET", `/boards/${id(boardId)}/labels`, { scope }),
+  labels: (scope: Scope, boardId: string) => call<KbLabel[]>("GET", `/boards/${id(boardId)}/labels`, { scope }),
   /** op boards.table — ใช้ชื่อผู้รับผิดชอบ (boards.get คืนแค่ userId) */
   people: async (scope: Scope, boardId: string): Promise<{ userId: string; name: string }[]> => {
     const r = await call<ApiTable>("GET", `/boards/${id(boardId)}/table`, { scope, ms: SLOW_CALL_MS, query: { pageSize: "500" } });

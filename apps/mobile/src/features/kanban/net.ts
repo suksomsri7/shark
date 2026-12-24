@@ -31,6 +31,27 @@ export function unanswered(e: unknown): boolean {
 /** เซิร์ฟเวอร์ยังทำคำสั่งคีย์นี้อยู่ */
 export const inProgress = (e: unknown) => codeOf(e) === "idempotency_in_progress";
 
+const POLL_MS = 2000;
+const POLLS = 3;
+/** โหลดของจริงหลังคำสั่งล้มไม่สำเร็จ (เน็ตยังไม่กลับ) ⇒ ลองเองเป็นระยะ */
+export const RESYNC_MS = [3000, 6000, 12_000, 30_000, 30_000, 30_000];
+
+/** ส่งคำสั่งเขียน (`go` ต้องใช้คีย์เดิมทุกครั้ง): ไม่ได้คำตอบ ⇒ ส่งซ้ำหนึ่งครั้ง · เซิร์ฟเวอร์ยังทำอยู่ ⇒ รอแล้วถามผล */
+export async function sendKeyed<T>(go: () => Promise<T>, sleep: (ms: number) => Promise<void>): Promise<T> {
+  let resent = false;
+  for (let polls = 0; ; ) {
+    try {
+      return await go();
+    } catch (e) {
+      if (unanswered(e) && !resent) resent = true;
+      else if (inProgress(e) && polls < POLLS) {
+        polls++;
+        await sleep(POLL_MS);
+      } else throw e;
+    }
+  }
+}
+
 /** คีย์กันซ้ำของแผ่นเพิ่มการ์ด: หนึ่งคีย์ต่อ "คอลัมน์ + ข้อความ" หนึ่งความพยายาม
  *  คงคีย์เดิมเฉพาะเมื่อยังไม่รู้ผล (ส่งซ้ำแล้วไม่ได้การ์ดซ้ำ) · ได้คำตอบแล้วไม่ว่าสำเร็จหรือล้ม = คีย์ใหม่ (เซิร์ฟเวอร์เก็บผลล้มไว้ตอบซ้ำ 24 ชม.) */
 export function addAttempt(newKey: () => string) {

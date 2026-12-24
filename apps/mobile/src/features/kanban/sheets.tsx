@@ -153,7 +153,7 @@ export function AddCardSheet({
 }
 
 /** แถบเหนือปุ่มหลัก (แบบ Empty.png): ผลการย้าย + ย้อนกลับ · ข้อผิดพลาดใช้แถบเดียวกันมีไอคอนเตือน */
-export function UndoBar({ bar, canUndo, onUndo, onClose, wide, bottom }: { bar: Bar | null; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
+export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide, bottom }: { bar: Bar<unknown> | null; screen?: "board" | "card"; canUndo: boolean; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
   const { c } = useTheme();
   const t = useKbT();
   // accessibilityLiveRegion เป็นของ Android · iOS ต้องสั่งอ่านเอง
@@ -164,18 +164,18 @@ export function UndoBar({ bar, canUndo, onUndo, onClose, wide, bottom }: { bar: 
   }, [say, sayId]);
   if (!bar) return null;
   return (
-    <View testID={bar.bad ? "kanban.board.error" : "kanban.board.toast"} accessibilityLiveRegion="polite" style={[styles.bar, wide ? styles.barWide : styles.barPhone, { bottom, backgroundColor: c.accent }, shadow(c.accentShadow)]}>
+    <View testID={`kanban.${screen}.${bar.bad ? "error" : "toast"}`} accessibilityLiveRegion="polite" style={[styles.bar, wide ? styles.barWide : styles.barPhone, { bottom, backgroundColor: c.accent }, shadow(c.accentShadow)]}>
       {bar.bad ? <Icon name="alert-circle" size={20} color={c.onAccent} /> : null}
       <Text style={[styles.barT, { color: c.onAccent }]} numberOfLines={3}>
         {bar.text}
       </Text>
       {bar.undo && canUndo ? (
         // op: cards.move (กลับที่เดิม)
-        <Pressable testID="kanban.board.undo" onPress={onUndo} accessibilityRole="button" style={styles.barBtn}>
+        <Pressable testID={`kanban.${screen}.undo`} onPress={onUndo} accessibilityRole="button" style={styles.barBtn}>
           <Text style={[styles.barB, { color: c.onAccent }]}>{t("undo")}</Text>
         </Pressable>
       ) : (
-        <Pressable testID="kanban.board.toast-close" onPress={onClose} accessibilityRole="button" accessibilityLabel={t("close")} style={styles.barBtn}>
+        <Pressable testID={`kanban.${screen}.toast-close`} onPress={onClose} accessibilityRole="button" accessibilityLabel={t("close")} style={styles.barBtn}>
           <Icon name="x" size={20} color={c.onAccent} />
         </Pressable>
       )}

@@ -41,7 +41,11 @@ export type CanvasProps = {
   initialPage: number;
   onPage: (i: number) => void;
   onDragging: (on: boolean) => void;
-  /** แตะการ์ด · กดค้างแล้วปล่อยโดยไม่ลาก · คำสั่งของโปรแกรมอ่านจอ */
+  /** การ์ดที่เปิดอยู่ในแผงขวา */
+  openId: string | null;
+  /** แตะการ์ด */
+  onOpen: (cardId: string) => void;
+  /** กดค้างแล้วปล่อยโดยไม่ลาก · คำสั่งของโปรแกรมอ่านจอ */
   onPick: (cardId: string) => void;
   /** วางแล้ว: คอลัมน์ปลายทาง + ลำดับ (นับหลังเอาการ์ดออก) */
   onDrop: (cardId: string, columnId: string, index: number) => void;
@@ -209,6 +213,9 @@ export function BoardCanvas(p: CanvasProps) {
 
   /** แตะครั้งเดียว · ระหว่างลาก/เพิ่งวาง ไม่นับ (เว็บยิง click ตามหลังการปล่อยเมาส์) */
   const onTap = useCallback((id: string) => {
+    if (!dragRef.current) latest.current.onOpen(id);
+  }, []);
+  const onMovePick = useCallback((id: string) => {
     if (!dragRef.current) latest.current.onPick(id);
   }, []);
   const onPull = useCallback((i: number) => {
@@ -468,7 +475,9 @@ export function BoardCanvas(p: CanvasProps) {
                   ui={ui}
                   refreshing={p.refreshing && i === (pulled < 0 ? page : pulled)}
                   onRefresh={onPull}
+                  openId={p.openId}
                   onTap={onTap}
+                  onMovePick={onMovePick}
                 />
               ))}
             </Animated.ScrollView>

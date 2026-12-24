@@ -22,9 +22,11 @@ type Props = {
   /** ชื่อผู้รับผิดชอบ (ยังไม่รู้ = undefined → วงกลมเปล่า) */
   person?: string;
   lifted?: boolean;
+  /** เปิดอยู่ในแผงขวาของแท็บเล็ต */
+  selected?: boolean;
 };
 
-export const CardView = memo(function CardView({ card, now, labelColors, person, lifted = false }: Props) {
+export const CardView = memo(function CardView({ card, now, labelColors, person, lifted = false, selected = false }: Props) {
   const { c } = useTheme();
   const lang = useLang();
   const due = dueChip(card.dueAt, card.completedAt, now, lang);
@@ -36,7 +38,7 @@ export const CardView = memo(function CardView({ card, now, labelColors, person,
     </View>
   ) : null;
   return (
-    <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.glass.border }, lifted ? shadow(c.topPanel.lift) : SOFT_SHADOW ? shadow(c.topPanel.btnShadow) : null]}>
+    <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.glass.border }, selected ? { backgroundColor: c.chip.bg } : null, lifted ? shadow(c.topPanel.lift) : selected ? null : SOFT_SHADOW ? shadow(c.topPanel.btnShadow) : null]}>
       <View style={styles.head}>
         <Text style={[styles.title, { color: card.completedAt ? c.textDim : c.text }, card.completedAt ? styles.strike : null]} numberOfLines={2}>
           {card.title}

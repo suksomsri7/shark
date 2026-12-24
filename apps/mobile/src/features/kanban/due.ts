@@ -2,6 +2,26 @@
 import { addDays, dayOfIso, dayOfMs, hhmm, shortDate, type CalLang } from "@/src/lib/cal-date";
 import { kbTranslate } from "./strings";
 
+const plainTime = (iso: string) => {
+  const h = hhmm(iso);
+  return h === "23:59" ? "" : ` ${h}`; // 23:59 = ตั้งแค่วัน ไม่ได้ตั้งเวลา
+};
+/** กำหนดส่งแบบเต็มบนจอการ์ด: "วันนี้ 18:00" · "พฤ. 26 ธ.ค. 12:00" */
+export function dueText(dueAt: string, now: number, lang: CalLang): string {
+  const day = dayOfIso(dueAt);
+  const today = dayOfMs(now);
+  return `${day === today ? kbTranslate(lang, "today") : day === addDays(today, 1) ? kbTranslate(lang, "tomorrow") : shortDate(day, lang)}${plainTime(dueAt)}`;
+}
+/** เวลาของความเห็น: "วันนี้ 09:40" · "เมื่อวาน 15:20" · "21 ธ.ค. 15:20" */
+export function whenText(iso: string, now: number, lang: CalLang, withTime = true): string {
+  const day = dayOfIso(iso);
+  if (!day) return "";
+  const today = dayOfMs(now);
+  const full = shortDate(day, lang);
+  const d = day === today ? kbTranslate(lang, "today") : day === addDays(today, -1) ? kbTranslate(lang, "yesterday") : full.slice(full.indexOf(" ") + 1);
+  return withTime ? `${d} ${hhmm(iso)}` : d;
+}
+
 export type DueChip = { text: string; tone: "plain" | "late" | "done" };
 
 export function dueChip(dueAt: string | null, completedAt: string | null, now: number, lang: CalLang): DueChip | null {

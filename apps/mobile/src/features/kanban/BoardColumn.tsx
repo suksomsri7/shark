@@ -42,7 +42,9 @@ export type ColumnProps = {
   ui: DragUi;
   refreshing: boolean;
   onRefresh: (index: number) => void;
+  openId: string | null;
   onTap: (cardId: string) => void;
+  onMovePick: (cardId: string) => void;
 };
 
 /** ความสูงคาดไว้ก่อนวัดจริง (การ์ดยังซ่อนอยู่จนวัดเสร็จ) */
@@ -181,7 +183,9 @@ export const BoardColumn = memo(function BoardColumn(p: ColumnProps) {
             person={card.assigneeUserId ? p.people[card.assigneeUserId] : undefined}
             canMove={p.canMove}
             onHeight={onHeight}
+            selected={p.openId === card.id}
             onTap={p.onTap}
+            onMovePick={p.onMovePick}
           />
         ))}
       </View>
@@ -240,13 +244,15 @@ type SlotProps = {
   labelColors: Record<string, string>;
   person?: string;
   canMove: boolean;
+  selected: boolean;
   onHeight: (cardId: string, h: number) => void;
   onTap: (cardId: string) => void;
+  onMovePick: (cardId: string) => void;
 };
 
 /** ที่อยู่ของการ์ดหนึ่งใบ: home (จาก React) + ระยะหลบ (จากค่าบนเธรด UI ของการลากรอบที่ epoch ตรงกัน)
  *  ข้อมูลเปลี่ยนหลังวาง = epoch ใหม่ + home ใหม่มาพร้อมกันใน closure เดียว และเท่ากับตำแหน่งที่หลบอยู่พอดี ⇒ ไม่กระตุก */
-const CardSlot = memo(function CardSlot({ card, index, home, ready, col, colId, epoch, pad, ui, now, labelColors, person, canMove, onHeight, onTap }: SlotProps) {
+const CardSlot = memo(function CardSlot({ card, index, home, ready, col, colId, epoch, pad, ui, now, labelColors, person, canMove, selected, onHeight, onTap, onMovePick }: SlotProps) {
   const t = useKbT();
   const lang = useLang();
   const id = card.id;
@@ -290,18 +296,19 @@ const CardSlot = memo(function CardSlot({ card, index, home, ready, col, colId, 
       style={[styles.slot, { left: pad, right: pad }, st]}
       onLayout={(e: LayoutChangeEvent) => onHeight(id, e.nativeEvent.layout.height)}
     >
-      {/* TODO(K5): แตะ = เปิดจอการ์ด (หลังการ์ด) · K4 ยังไม่มีจอนั้น จึงเปิดแผ่น "ย้ายการ์ดไปที่" (op: cards.move) */}
+      {/* แตะ = เปิดจอการ์ด (op: cards.get) · กดค้างแล้วปล่อย / คำสั่งของโปรแกรมอ่านจอ = แผ่น "ย้ายการ์ดไปที่" (op: cards.move) */}
       <Pressable
         style={ready ? undefined : styles.unmeasured}
-        onPress={canMove ? () => onTap(id) : undefined}
+        onPress={() => onTap(id)}
         accessible
-        accessibilityRole={canMove ? "button" : undefined}
+        accessibilityRole="button"
+        accessibilityState={{ selected }}
         accessibilityLabel={spoken}
-        accessibilityHint={canMove ? t("moveHint") : undefined}
+        accessibilityHint={t("openHint")}
         accessibilityActions={canMove ? [{ name: "longpress", label: t("moveAction") }] : undefined}
-        onAccessibilityAction={canMove ? () => onTap(id) : undefined}
+        onAccessibilityAction={canMove ? () => onMovePick(id) : undefined}
       >
-        <CardView card={card} now={now} labelColors={labelColors} person={person} />
+        <CardView card={card} now={now} labelColors={labelColors} person={person} selected={selected} />
       </Pressable>
     </Animated.View>
   );
