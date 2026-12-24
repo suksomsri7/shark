@@ -1,11 +1,11 @@
 // ตัวช่วยของจอสมาชิก: จัดรูปตัวเลข/วันที่ (ไม่พึ่ง Intl) · ที่เก็บ "เปิดล่าสุด" · หาระบบสมาชิก · เปิดแบบเว็บ
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { useRouter } from "expo-router";
 import { useAuth } from "@/src/lib/auth-context";
 import { useLang, type Lang } from "@/src/i18n";
-import { memberApi, memberSystemId, type Quote, type Unit } from "./api";
+import { earnDeniedVersion, earnKey, isEarnDenied, markEarnDenied, memberApi, memberSystemId, subscribeEarnDenied, type Quote, type Unit } from "./api";
 import { mbTranslate } from "./strings";
 
 export const fmtNum = (n: number): string => String(Math.round(Number.isFinite(n) ? n : 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
@@ -149,7 +149,7 @@ export function useOpenWeb(systemId: string | null) {
 // ───────── สาขาที่ทำรายการได้ (units.mine) + จำสาขาล่าสุดต่อ บัญชี+ร้าน+ระบบ ─────────
 export type UnitPick = {
   items: Unit[];
-  /** สาขาที่เลือก (ค่าที่จะส่ง) · null = ไม่ส่ง (โหลดไม่ได้ หรือไม่มีสาขา) */
+  /** สาขาที่เลือก (ค่าที่จะส่ง) · null = ยังไม่เลือก (หลายสาขาและไม่เคยเลือกบนเครื่องนี้) หรือไม่มีสาขา */
   unitId: string | null;
   setUnit: (id: string) => void;
   /** แสดงตัวเลือกเมื่อมีมากกว่า 1 สาขา (สาขาเดียว = ส่งให้เองโดยไม่ถาม) */
@@ -157,11 +157,17 @@ export type UnitPick = {
   /** ต้องเลือก (ถูกจำกัดสาขา + หลายสาขา) */
   scoped: boolean;
   loaded: boolean;
+  /** โหลดรายชื่อสาขาไม่ได้ — บอกในจอ + ลองใหม่ */
+  failed: boolean;
+  /** ต้องเลือกสาขาก่อนทำรายการ (หลายสาขาแต่ยังไม่มีชิปไหนถูกเลือก) */
+  needPick: boolean;
+  /** ปุ่มทำรายการใช้ไม่ได้: ยังโหลดไม่เสร็จ · โหลดไม่ได้ · ต้องเลือกสาขา */
+  blocked: boolean;
   reload: () => void;
 };
 export function useUnits(systemId: string | null): UnitPick {
   const { activeTenantId, user } = useAuth();
-  const [st, setSt] = useState<{ items: Unit[]; scoped: boolean; loaded: boolean }>({ items: [], scoped: false, loaded: false });
+  const [st, setSt] = useState<{ items: Unit[]; scoped: boolean; loaded: boolean; failed: boolean }>({ items: [], scoped: false, loaded: false, failed: false });
   const [pick, setPick] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
   const key = systemId ? `lekha_member_unit_${recentScope(user?.id, activeTenantId, systemId)}` : "";
@@ -172,10 +178,11 @@ export function useUnits(systemId: string | null): UnitPick {
       try {
         const [u, last] = await Promise.all([memberApi.units(systemId), kvGet(key)]);
         if (!live) return;
-        setSt({ items: u.items, scoped: u.scoped, loaded: true });
-        setPick(u.items.find((x) => x.id === last)?.id ?? u.items[0]?.id ?? null);
+        setSt({ items: u.items, scoped: u.scoped, loaded: true, failed: false });
+        // สาขาเดียว = ส่งให้เอง · หลายสาขา = ใช้เฉพาะค่าที่เคยเลือกเองบนเครื่องนี้ (ห้ามเลือกสาขาแรกให้)
+        setPick(u.items.length === 1 ? u.items[0]!.id : (u.items.find((x) => x.id === last)?.id ?? null));
       } catch {
-        if (live) setSt({ items: [], scoped: false, loaded: true }); // ถามสาขาไม่ได้ = ไม่ส่ง (ถ้าเซิร์ฟเวอร์ 422 ค่อยเรียกใหม่)
+        if (live) setSt({ items: [], scoped: false, loaded: true, failed: true });
       }
     })();
     return () => {
@@ -189,26 +196,21 @@ export function useUnits(systemId: string | null): UnitPick {
     },
     [key],
   );
-  return { items: st.items, unitId: pick, setUnit, show: st.items.length > 1, scoped: st.scoped, loaded: st.loaded, reload: () => setNonce((n) => n + 1) };
+  const show = st.items.length > 1;
+  const needPick = show && !pick;
+  return { items: st.items, unitId: pick, setUnit, show, scoped: st.scoped, loaded: st.loaded, failed: st.failed, needPick, blocked: !st.loaded || st.failed || needPick, reload: () => (setSt((x) => ({ ...x, loaded: false, failed: false })), setNonce((n) => n + 1)) };
 }
 
-/** กติกาแต้มจากตัวเลขของคำตอบ quote-earn (ไม่ตัดข้อความ): บาทต่อ 1 แต้ม (null = บอกไม่ได้แน่) + แต้มเพิ่มจากระดับสมาชิก
- *  base.points ปัดเศษลง ⇒ สตางค์/แต้ม ต้องอยู่ในช่วง (base.satang/(points+1), base.satang/points] · เลือกค่าที่เป็นบาทเต็มถ้ามีค่าเดียว */
-export function earnRule(q: Quote): { bahtPerPoint: number | null; tierPoints: number } {
-  const { satang, points } = q.base;
-  let bahtPerPoint: number | null = null;
-  if (points > 0 && satang > 0) {
-    const lo = satang / (points + 1);
-    const hi = satang / points;
-    const all: number[] = [];
-    for (let n = Math.floor(lo) + 1; n <= Math.floor(hi) && all.length < 400; n++) all.push(n);
-    const whole = all.filter((n) => n % 100 === 0);
-    const pick = whole.length === 1 ? whole[0] : all.length === 1 ? all[0] : undefined;
-    bahtPerPoint = pick ? pick / 100 : null;
-  }
-  const tierPoints = q.breakdown.filter((b) => b.kind === "TIER_MULTIPLIER").reduce((s, b) => s + b.points, 0);
-  return { bahtPerPoint, tierPoints };
+/** ผู้ใช้นี้ให้แต้มได้ไหม — true จนกว่าจะเคยได้ 403 จากคำสั่งคิดแต้ม/ให้แต้ม (จำตลอด session ของแอป) */
+export function useEarnAllowed(systemId: string | null): { allowed: boolean; deny: () => void } {
+  const { activeTenantId, user } = useAuth();
+  const k = earnKey(activeTenantId, systemId ?? "-", user?.id);
+  useSyncExternalStore(subscribeEarnDenied, earnDeniedVersion, earnDeniedVersion);
+  return { allowed: !isEarnDenied(k), deny: useCallback(() => markEarnDenied(k), [k]) };
 }
+
+/** แต้มเพิ่มจากระดับสมาชิกในคำตอบ quote-earn (ข้อความกติกาใช้ `satangPerPoint` ของเซิร์ฟเวอร์ ไม่คำนวณย้อน) */
+export const tierBonus = (q: Quote): number => q.breakdown.filter((b) => b.kind === "TIER_MULTIPLIER").reduce((s, b) => s + b.points, 0);
 export const fmtRate = (n: number): string => (Number.isInteger(n) ? fmtNum(n) : String(Number(n.toFixed(2))));
 /** รหัสวันที่เวลาไทย YYYY-MM-DD */
 export const bkkDay = (): string => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);

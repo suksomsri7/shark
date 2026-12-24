@@ -30,7 +30,7 @@ const CAMERA = loadCamera();
 const NO_OUTLINE = { outlineStyle: "none" } as object;
 const QR_PREFIX = "SHARK-MC:";
 
-export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = false, onBack }: { sys?: string; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
+export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = false, onBack, refreshKey = 0 }: { sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการฝั่งขวาแล้วฝั่งซ้ายต้องตรงกัน) */ refreshKey?: number; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
   const { c } = useTheme();
   const t = useMbT();
   const { activeTenantId, user } = useAuth();
@@ -78,6 +78,11 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = fa
     }, [loadHome]),
   );
 
+  useEffect(() => {
+    if (refreshKey > 0) void loadHome();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
+
   // ค้นแบบหน่วง 350ms · ผลของคำค้นเก่าที่มาช้าถูกทิ้ง
   useEffect(() => {
     const text = q.trim();
@@ -102,7 +107,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = fa
       }
     }, 350);
     return () => clearTimeout(h);
-  }, [q, systemId]);
+  }, [q, systemId, refreshKey]);
 
   async function lookupToken(raw: string) {
     const token = raw.trim();

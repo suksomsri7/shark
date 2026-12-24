@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Chip, Glass, Icon, Loading, PrimaryButton } from "@/src/components/airy";
-import { Avatar, Field, GhostButton, MbTopBar, Msg, UnitChips, UnsureBox } from "@/src/components/member/parts";
+import { Avatar, Field, GhostButton, MbTopBar, Msg, UnitBlock, UnsureBox } from "@/src/components/member/parts";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
-import { intentKey, intentPending, intentSettle, isUnsure, mbErrorText, memberApi, missingField, type MemberRow, type Section } from "@/src/features/member/api";
+import { MemberApiError, type Pinned, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinGet, pinOpen, pinSettle, type MemberRow, type Section } from "@/src/features/member/api";
 import { useMbT } from "@/src/features/member/strings";
 import { tierLine, useMemberSystem, useUnits } from "@/src/features/member/util";
 import { type } from "@/src/theme/tokens";
@@ -36,8 +36,9 @@ export default function NewMemberScreen() {
   const [msg, setMsg] = useState<string | null>(null);
   const [dup, setDup] = useState<MemberRow | null>(null);
   const units = useUnits(systemId);
-  const [needUnit, setNeedUnit] = useState(false); // เซิร์ฟเวอร์ 422 ต้องเลือกสาขา ⇒ บังคับแสดงแถวสาขา
-  const [unsure, setUnsure] = useState(false);
+  const [pend, setPend] = useState<Pinned<Record<string, unknown>> | null>(null); // คำขอสมัครที่ยังไม่รู้ผล (เนื้อ+รหัสถูกตรึง)
+  const [stuck, setStuck] = useState(false);
+  const [fact, setFact] = useState<string | null>(null);
   const scroller = useRef<ScrollView>(null);
   const unitY = useRef(0);
 
@@ -69,34 +70,51 @@ export default function NewMemberScreen() {
     if (Object.keys(custom).length) body.fields = custom;
     return body;
   };
-  const scope = `create|${systemId}|${JSON.stringify(buildBody())}`;
+  // scope ต่อระบบ — เนื้อที่ส่งจริงถูกตรึงตอนกดครั้งแรก (แก้ฟอร์มทีหลังไม่ทำให้รหัสหลุดหรือชนกับเนื้อใหม่)
+  const scope = `create|${systemId}`;
   useEffect(() => {
-    setUnsure(intentPending(scope));
-  }, [scope]);
+    setPend(systemId ? pinGet<Record<string, unknown>>(scope) : null);
+  }, [scope, systemId]);
 
   const submit = async () => {
     if (busy || !systemId) return;
-    if (!name.trim() || !phone.trim()) return setMsg(t("needBoth"));
-    const body = buildBody();
+    const recheck = !!pend;
+    if (!recheck && (!name.trim() || !phone.trim())) return setMsg(t("needBoth"));
+    if (!recheck && units.blocked) return;
+    const p = pinGet<Record<string, unknown>>(scope) ?? pinOpen(scope, buildBody());
     setBusy(true);
     setMsg(null);
     setDup(null);
     try {
-      const r = await memberApi.create(systemId, body, intentKey(scope)); // op members.create
-      intentSettle(scope);
-      setUnsure(false);
+      let r;
+      try {
+        r = await memberApi.create(systemId, p.body, p.key); // op members.create
+      } catch (e) {
+        // สมัครเบอร์เดียวกันพร้อมกัน: คนแพ้ได้ 409 already_member — ส่งซ้ำด้วยรหัสเดิมจะได้ created:false + การ์ดของคนนั้น
+        if (!(e instanceof MemberApiError && e.status === 409 && e.hint === "already_member")) throw e;
+        r = await memberApi.create(systemId, p.body, p.key);
+      }
+      pinClear(scope);
+      setPend(null);
+      setStuck(false);
       if (!r.created) {
         setDup(r.duplicate ?? { id: r.customerId, memberCode: "", name: "", phoneMasked: "", tier: null, points: 0 });
         return;
       }
       router.replace({ pathname: "/member/[customerId]", params: { customerId: r.customerId, sys: systemId } });
     } catch (e) {
-      intentSettle(scope, e);
-      if (isUnsure(e)) setUnsure(true);
-      else {
+      pinSettle(scope, e);
+      if (isUnsure(e)) {
+        setPend(p);
+        setStuck(recheck);
+        // ตัวเลขจริง: มีสมาชิกเบอร์นี้ในระบบแล้วหรือยัง
+        const ph = String(p.body.phone ?? "").replace(/\D/g, "");
+        if (ph.length >= 2) void memberApi.search(systemId, ph).then((rs) => setFact(rs[0] ? t("factMember", { name: rs[0].name }) : null), () => setFact(null));
+      } else {
+        setPend(null);
+        setStuck(false);
         if (missingField(e, "homeUnitId")) {
-          // ต้องเลือกสาขา: แสดงแถวสาขา (โหลดใหม่ถ้ายังไม่มี) แล้วพาเลื่อนไปที่แถวนั้น
-          setNeedUnit(true);
+          // ต้องเลือกสาขา: โหลดรายชื่อสาขาใหม่แล้วพาเลื่อนไปที่แถวนั้น
           units.reload();
           setTimeout(() => scroller.current?.scrollTo({ y: Math.max(0, unitY.current - 12), animated: true }), 60);
         }
@@ -106,6 +124,12 @@ export default function NewMemberScreen() {
       setBusy(false);
     }
   };
+  const settled = () => {
+    pinClear(scope);
+    setPend(null);
+    setStuck(false);
+    setFact(null);
+  };
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/member"));
   return (
@@ -113,13 +137,12 @@ export default function NewMemberScreen() {
       <MbTopBar testID="member.new" title={t("newTitle")} wide={wide} onBack={back} backLabel={t("back")} />
       <View style={[styles.fill, wide && styles.col]}>
       <ScrollView ref={scroller} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <View pointerEvents={pend ? "none" : "auto"} style={[styles.formWrap, pend ? { opacity: 0.45 } : null]}>
         <Field testID="member.new.name" label={t("name")} value={name} onChangeText={setName} placeholder={t("namePlaceholder")} />
         <Field testID="member.new.phone" label={t("phone")} value={phone} onChangeText={setPhone} placeholder={t("phonePlaceholder")} keyboardType="phone-pad" />
-        {units.show || needUnit ? (
-          <View testID="member.new.unit-row" onLayout={(e) => (unitY.current = e.nativeEvent.layout.y)}>
-            <UnitChips testID="member.new.unit" label={t("unitLabel")} items={units.items} value={units.unitId} onPick={units.setUnit} />
-          </View>
-        ) : null}
+        <View testID="member.new.unit-row" onLayout={(e) => (unitY.current = e.nativeEvent.layout.y)}>
+          <UnitBlock testID="member.new.unit" units={units} label={t("unitLabel")} failText={t("unitsFail")} retryLabel={t("retry")} />
+        </View>
         {/* แตะได้ทั้งแถว (พื้นที่แตะ ≥44) */}
         <Pressable testID="member.new.consent-row" onPress={() => setConsent((v) => !v)} accessibilityRole="switch" accessibilityState={{ checked: consent }} accessibilityLabel={t("consent")}>
           <Glass style={styles.consent}>
@@ -174,8 +197,22 @@ export default function NewMemberScreen() {
             )}
           </View>
         ) : null}
+        </View>
         <Msg testID="member.new.msg" text={msg} tone="bad" />
-        {unsure ? <UnsureBox testID="member.new.unsure" text={t("unsure")} label={t("recheck")} busyLabel={t("rechecking")} busy={busy} onRecheck={() => void submit()} /> : null}
+        {pend ? (
+          <UnsureBox
+            testID="member.new.unsure"
+            text={t("unsure")}
+            stuckText={t("stuckHint")}
+            stuck={stuck}
+            fact={fact ?? `${String(pend.body.name ?? "")} · ${String(pend.body.phone ?? "")}`}
+            doneLabel={t("doneClose")}
+            retryLabel={t("retryNew")}
+            busy={busy}
+            onDone={() => (settled(), back())}
+            onRetry={settled}
+          />
+        ) : null}
         {dup ? (
           <Glass testID="member.new.dup" style={styles.dup}>
             <View style={styles.dupHead}>
@@ -191,7 +228,7 @@ export default function NewMemberScreen() {
       </ScrollView>
       <View style={styles.foot}>
         {/* op: members.create */}
-        <PrimaryButton testID="member.new.submit" label={busy ? t("registering") : t("register")} disabled={busy || !systemId} onPress={() => void submit()} />
+        <PrimaryButton testID={pend ? "member.new.recheck" : "member.new.submit"} label={pend ? (busy ? t("rechecking") : t("recheck")) : units.needPick ? t("chooseUnit") : busy ? t("registering") : t("register")} disabled={busy || !systemId || (!pend && units.blocked)} onPress={() => void submit()} />
       </View>
       </View>
     </AiryScreen>
@@ -200,6 +237,7 @@ export default function NewMemberScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  formWrap: { gap: 16 },
   col: { width: "100%", maxWidth: 640, alignSelf: "center" },
   page: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24, gap: 16 },
   consent: { flexDirection: "row", alignItems: "center", gap: 12 },

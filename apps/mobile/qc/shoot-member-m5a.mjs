@@ -37,6 +37,7 @@ const REDS = () => [
   { id: "r2", code: "RC-1002", qrCode: "QR-1002", rewardName: "แก้วน้ำร้าน", memberName: "ธนา วงศ์ทอง", status: "PENDING", createdAt: "2026-12-20T10:00:00+07:00", expiresAt: "2027-01-20T10:00:00+07:00" },
   { id: "r3", code: "RC-1003", qrCode: "QR-1003", rewardName: "เค้ก 1 ชิ้น", memberName: "มาลี ศรีสุข", status: "PENDING", createdAt: "2026-12-19T10:00:00+07:00", expiresAt: "2026-12-25T18:00:00+07:00" },
 ];
+const REDS8 = () => [...REDS(), ...[4, 5, 6, 7, 8].map((n) => ({ id: "r" + n, code: "RC-100" + n, qrCode: "QR-100" + n, rewardName: ["กาแฟฟรี 1 แก้ว", "แก้วน้ำร้าน", "เค้ก 1 ชิ้น", "คุกกี้ 2 ชิ้น", "ส่วนลด 20 บาท"][n - 4], memberName: ["วิชัย สองสาขา", "มาลี พนักงานเต็ม", "นภา เชียงใหม่", "อรทัย เชียงใหม่สาม", "สมหญิง เจ้าของ"][n - 4], status: "PENDING", createdAt: "2026-12-24T07:00:00+07:00", expiresAt: "2027-01-23T10:00:00+07:00" }))];
 const WALLET = { points: { balance: 1240, expiringSoon: [] }, vouchers: [], coupons: [], giftCards: [{ id: "g1", numberMasked: "GC-xxxx", balanceSatang: 50000, expiresAt: null, status: "ACTIVE" }], rewardsPending: [{ redemptionId: "r1", rewardName: "กาแฟฟรี 1 แก้ว", qrCode: "QR-1001", expiresAt: null }, { redemptionId: "r4", rewardName: "ส่วนลดเครื่องดื่ม 20 บาท", qrCode: "QR-1004", expiresAt: "2026-12-31T18:00:00+07:00" }], stamps: [], tierBenefits: {}, paidPlan: null };
 const LAYOUT = { sections: [
   { id: "s0", key: "system", label: "ข้อมูลส่วนตัว", sensitive: false, fields: [
@@ -59,8 +60,8 @@ const P = { w: 390, h: 844 }, T = { w: 1180, h: 820 };
 const mk = (screen, route, steps, o = {}) => ["light", "dark"].filter((m) => !o.only || o.only.includes(m)).flatMap((mode) => [["th"], ...(o.en ? [["en"]] : [])].map(([lang]) => ({ name: `${screen}-${o.tab ? "tablet" : "phone"}-${mode}-${lang}`, route, dark: mode === "dark", lang, tab: !!o.tab, flags: o.flags ?? {}, steps })));
 const D = `?sys=${SYS}`;
 const SHOTS = [
-  ...mk("home", `/member${D}`, [{ wait: "member.home.scan" }, { wait: "member.home.recent.m1" }]),
-  ...mk("detail", `/member/m1${D}`, [{ wait: "member.detail.earn" }, { wait: "member.detail.stat.points" }, { sleep: 600 }]),
+  ...mk("home", `/member${D}`, [{ wait: "member.home.scan" }, { wait: "member.home.recent.m1" }], { en: true }),
+  ...mk("detail", `/member/m1${D}`, [{ wait: "member.detail.earn" }, { wait: "member.detail.stat.points" }, { sleep: 600 }], { en: true }),
   ...mk("earn", `/member/m1${D}`, [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { wait: "member.earn.submit" }, { sleep: 1500 }], { en: true }),
   ...mk("stamp", `/member/m1${D}`, [{ wait: "member.detail.stamp" }, { tap: "member.detail.stamp" }, { wait: "member.stamp.submit" }, { sleep: 700 }]),
   ...mk("fulfil", `/member/fulfil${D}`, [{ wait: "member.fulfil.item.r1" }, { tap: "member.fulfil.item.r1" }, { wait: "member.fulfil.detail" }, { sleep: 500 }]),
@@ -73,28 +74,45 @@ const SHOTS = [
   { name: "detail-denied-phone-light-th", route: `/member/m1${D}`, flags: { denied: 1 }, steps: [{ wait: "member.detail.load-error" }] },
   { name: "detail-norights-phone-light-th", route: `/member/m2${D}`, steps: [{ wait: "member.detail.rights-empty" }, { sleep: 400 }] },
   { name: "new-dup-phone-light-th", route: `/member/new${D}`, steps: [{ wait: "member.new.name" }, { type: ["member.new.name", "สมหญิง"] }, { type: ["member.new.phone", "0814444412"] }, { tap: "member.new.submit" }, { wait: "member.new.dup" }, { sleep: 400 }] },
+  { name: "new-units-unset-phone-light-th", route: `/member/new${D}`, flags: { units: 1 }, steps: [{ wait: "member.new.unit.u1" }, { type: ["member.new.name", "มาลี ศรีสุข"] }, { type: ["member.new.phone", "0812345678"] }, { sleep: 500 }] },
+  { name: "new-unsure-phone-light-th", route: `/member/new${D}`, flags: { unsureCreate: 1 }, steps: [{ wait: "member.new.name" }, { type: ["member.new.name", "มาลี ศรีสุข"] }, { type: ["member.new.phone", "0812345678"] }, { tap: "member.new.submit" }, { wait: "member.new.unsure" }, { sleep: 600 }] },
   { name: "new-units-phone-light-th", route: `/member/new${D}`, flags: { units: 1 }, steps: [{ wait: "member.new.unit.u1" }, { tap: "member.new.unit.u2" }, { type: ["member.new.name", "มาลี ศรีสุข"] }, { type: ["member.new.phone", "0812345678"] }, { tap: "member.new.consent-row" }, { sleep: 500 }] },
   { name: "new-created-units-phone-light-th", route: `/member/new${D}`, flags: { units: 1 }, steps: [{ wait: "member.new.unit.u1" }, { tap: "member.new.unit.u2" }, { type: ["member.new.name", "มาลี ศรีสุข"] }, { type: ["member.new.phone", "0812345678"] }, { tap: "member.new.consent-row" }, { tap: "member.new.submit" }, { wait: "member.detail.earn" }, { sleep: 500 }] },
   { name: "fulfil-units-phone-light-th", route: `/member/fulfil${D}`, flags: { units: 1 }, steps: [{ wait: "member.fulfil.item.r1" }, { wait: "member.fulfil.unit.u1" }, { tap: "member.fulfil.unit.u2" }, { tap: "member.fulfil.item.r1" }, { sleep: 500 }] },
+  { name: "fulfil-units-unset-phone-light-th", route: `/member/fulfil${D}`, flags: { units: 1 }, steps: [{ wait: "member.fulfil.item.r1" }, { wait: "member.fulfil.unit.u1" }, { tap: "member.fulfil.item.r1" }, { sleep: 500 }] },
+  { name: "fulfil-already-other-phone-light-th", route: `/member/fulfil${D}`, flags: { alreadyOther: 1 }, steps: [{ wait: "member.fulfil.item.r1" }, { tap: "member.fulfil.item.r1" }, { tap: "member.fulfil.deliver" }, { wait: "member.fulfil.toast" }, { sleep: 400 }] },
   { name: "fulfil-already-phone-light-th", route: `/member/fulfil${D}`, flags: { already: 1 }, steps: [{ wait: "member.fulfil.item.r1" }, { tap: "member.fulfil.item.r1" }, { tap: "member.fulfil.deliver" }, { wait: "member.fulfil.toast" }, { sleep: 400 }] },
   { name: "fulfil-cancelled-phone-light-th", route: `/member/fulfil${D}`, flags: { cancelledRace: 1 }, steps: [{ wait: "member.fulfil.item.r1" }, { tap: "member.fulfil.item.r1" }, { tap: "member.fulfil.deliver" }, { wait: "member.fulfil.msg" }, { sleep: 400 }] },
   { name: "fulfil-unsure-phone-light-th", route: `/member/fulfil${D}`, flags: { unsureFulfil: 1 }, steps: [{ wait: "member.fulfil.item.r1" }, { tap: "member.fulfil.item.r1" }, { tap: "member.fulfil.deliver" }, { wait: "member.fulfil.unsure" }, { sleep: 400 }] },
-  { name: "fulfil-cancel-phone-light-th", route: `/member/fulfil${D}`, steps: [{ wait: "member.fulfil.item.r1" }, { tap: "member.fulfil.item.r1" }, { tap: "member.fulfil.cancel" }, { wait: "member.fulfil.cancel-box" }, { sleep: 400 }] },
+  { name: "fulfil-unsure-stuck-phone-light-th", route: `/member/fulfil${D}`, flags: { unsureFulfil: 1 }, steps: [{ wait: "member.fulfil.item.r1" }, { tap: "member.fulfil.item.r1" }, { tap: "member.fulfil.deliver" }, { wait: "member.fulfil.unsure" }, { tap: "member.fulfil.recheck" }, { wait: "member.fulfil.unsure.done" }, { sleep: 400 }] },
+  { name: "fulfil-cancel-phone-light-th", route: `/member/fulfil${D}`, flags: { manyReds: 1, units: 1 }, steps: [{ wait: "member.fulfil.item.r8" }, { wait: "member.fulfil.unit.u1" }, { tap: "member.fulfil.unit.u2" }, { tap: "member.fulfil.item.r8" }, { tap: "member.fulfil.cancel" }, { wait: "member.fulfil.cancel-box" }, { sleep: 400 }] },
   { name: "fulfil-cancel-done-phone-light-th", route: `/member/fulfil${D}`, steps: [{ wait: "member.fulfil.item.r1" }, { tap: "member.fulfil.item.r1" }, { tap: "member.fulfil.cancel" }, { tap: "member.fulfil.cancel-confirm" }, { wait: "member.fulfil.toast" }, { sleep: 400 }] },
   { name: "earn-unsure-phone-light-th", route: `/member/m1${D}`, flags: { unsureEarn: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }, { wait: "member.earn.unsure" }, { sleep: 600 }] },
-  { name: "earn-recheck-phone-light-th", route: `/member/m1${D}`, flags: { unsureEarnOnce: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }, { wait: "member.earn.unsure" }, { tap: "member.earn.unsure.recheck" }, { wait: "member.detail.toast" }, { sleep: 500 }] },
+  { name: "earn-recheck-phone-light-th", route: `/member/m1${D}`, flags: { unsureEarnOnce: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }, { wait: "member.earn.unsure" }, { tap: "member.earn.recheck" }, { wait: "member.detail.toast" }, { sleep: 500 }] },
+  { name: "earn-approval-phone-light-th", route: `/member/m1${D}`, flags: { approval: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "9000"] }, { sleep: 1500 }, { tap: "member.earn.submit" }, { wait: "member.detail.toast" }, { sleep: 500 }] },
+  { name: "earn-unsure-refresh-phone-light-th", route: `/member/m1${D}`, flags: { unsureApplied: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }, { wait: "member.earn.unsure" }, { sleep: 1500 }] },
+  { name: "earn-unsure-stuck-phone-light-th", route: `/member/m1${D}`, flags: { unsureStuck: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }, { wait: "member.earn.unsure" }, { sleep: 800 }, { tap: "member.earn.recheck" }, { wait: "member.earn.unsure.done" }, { sleep: 1200 }] },
+  { name: "earn-units-unset-phone-light-th", route: `/member/m1${D}`, flags: { units: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.unit.u1" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }] },
+  { name: "earn-units-fail-phone-light-th", route: `/member/m1${D}`, flags: { unitsFail: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.unit-fail" }, { type: ["member.earn.amount", "1200"] }, { sleep: 800 }] },
+  { name: "earn-capfull-phone-light-th", route: `/member/m1${D}`, flags: { capFull: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { wait: "member.earn.capped" }, { sleep: 600 }] },
+  { name: "earn-denied-phone-light-th", route: `/member/m1${D}`, flags: { noEarn: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { wait: "member.earn.denied" }, { sleep: 500 }] },
+  { name: "detail-noearn-phone-light-th", route: `/member/m1${D}`, flags: { noEarn: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { wait: "member.earn.denied" }, { tap: "member.earn.denied-close" }, { wait: "member.detail.stamp" }, { sleep: 600 }] },
   { name: "earn-capped-phone-light-th", route: `/member/m1${D}`, flags: { capped: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "5000"] }, { wait: "member.earn.capped" }, { sleep: 600 }] },
   { name: "earn-capped-done-phone-light-th", route: `/member/m1${D}`, flags: { capped: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "5000"] }, { wait: "member.earn.capped" }, { tap: "member.earn.submit" }, { wait: "member.detail.toast" }, { sleep: 500 }] },
   { name: "earn-units-phone-light-th", route: `/member/m1${D}`, flags: { units: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.unit.u1" }, { tap: "member.earn.unit.u2" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1500 }] },
   { name: "stamp-done-phone-light-th", route: `/member/m1${D}`, steps: [{ wait: "member.detail.stamp" }, { tap: "member.detail.stamp" }, { wait: "member.stamp.submit" }, { tap: "member.stamp.submit" }, { wait: "member.detail.toast" }, { sleep: 2500 }] },
   { name: "stamp-pin6-phone-light-th", route: `/member/m1${D}`, flags: { units: 1 }, steps: [{ wait: "member.detail.stamp" }, { tap: "member.detail.stamp" }, { wait: "member.stamp.unit.u2" }, { tap: "member.stamp.unit.u2" }, { wait: "member.stamp.pick.1" }, { tap: "member.stamp.pick.1" }, { wait: "member.stamp.pin" }, { type: ["member.stamp.pin", "123456"] }, { sleep: 500 }] },
   { name: "stamp-pin-wrong-phone-light-th", route: `/member/m1${D}`, flags: { units: 1 }, steps: [{ wait: "member.detail.stamp" }, { tap: "member.detail.stamp" }, { wait: "member.stamp.unit.u2" }, { tap: "member.stamp.unit.u2" }, { wait: "member.stamp.pick.1" }, { tap: "member.stamp.pick.1" }, { wait: "member.stamp.pin" }, { type: ["member.stamp.pin", "999999"] }, { tap: "member.stamp.submit" }, { wait: "member.stamp.error" }, { sleep: 400 }] },
+  { name: "stamp-worst-phone-light-th", route: `/member/m1${D}`, flags: { units: 1, longNames: 1 }, steps: [{ wait: "member.detail.stamp" }, { tap: "member.detail.stamp" }, { wait: "member.stamp.unit.u2" }, { tap: "member.stamp.unit.u2" }, { wait: "member.stamp.pick.1" }, { tap: "member.stamp.pick.1" }, { wait: "member.stamp.pin" }, { type: ["member.stamp.pin", "999999"] }, { tap: "member.stamp.submit" }, { wait: "member.stamp.error" }, { sleep: 500 }] },
+  { name: "stamp-units-unset-phone-light-th", route: `/member/m1${D}`, flags: { units: 1 }, steps: [{ wait: "member.detail.stamp" }, { tap: "member.detail.stamp" }, { wait: "member.stamp.unit.u1" }, { sleep: 600 }] },
+  { name: "stamp-unsure-pin-recheck-phone-light-th", route: `/member/m1${D}`, flags: { units: 1, unsureStampApplied: 1 }, steps: [{ wait: "member.detail.stamp" }, { tap: "member.detail.stamp" }, { wait: "member.stamp.unit.u2" }, { tap: "member.stamp.unit.u2" }, { wait: "member.stamp.pick.1" }, { tap: "member.stamp.pick.1" }, { wait: "member.stamp.pin" }, { type: ["member.stamp.pin", "123456"] }, { tap: "member.stamp.submit" }, { wait: "member.stamp.unsure" }, { sleep: 800 }, { tap: "member.stamp.recheck" }, { wait: "member.detail.toast" }, { sleep: 500 }] },
   { name: "stamp-unsure-phone-light-th", route: `/member/m1${D}`, flags: { unsureStamp: 1 }, steps: [{ wait: "member.detail.stamp" }, { tap: "member.detail.stamp" }, { wait: "member.stamp.submit" }, { tap: "member.stamp.submit" }, { wait: "member.stamp.unsure" }, { sleep: 400 }] },
   // แท็บเล็ต 1024+ (สว่าง) — 1 ภาพต่อจอที่แตะ
   { name: "home-tablet-light-th", route: `/member${D}&pick=m1`, tab: true, flags: {}, steps: [{ wait: "member.detail.earn" }, { wait: "member.home.recent.m1" }, { sleep: 800 }] },
   { name: "earn-tablet-light-th", route: `/member${D}&pick=m1`, tab: true, flags: {}, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1500 }] },
   { name: "stamp-tablet-light-th", route: `/member${D}&pick=m1`, tab: true, flags: {}, steps: [{ wait: "member.detail.stamp" }, { tap: "member.detail.stamp" }, { wait: "member.stamp.submit" }, { sleep: 800 }] },
   { name: "fulfil-tablet-light-th", route: `/member/fulfil${D}`, tab: true, flags: { units: 1 }, steps: [{ wait: "member.fulfil.item.r1" }, { tap: "member.fulfil.item.r1" }, { sleep: 600 }] },
+  { name: "earn-tablet-done-light-th", route: `/member${D}&pick=m1`, tab: true, flags: {}, steps: [{ wait: "member.detail.earn" }, { type: ["member.home.search", "สมหญิง"] }, { wait: "member.home.result.m1" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1500 }, { tap: "member.earn.submit" }, { wait: "member.detail.toast" }, { sleep: 2500 }] },
   { name: "new-tablet-light-th", route: `/member/new${D}`, tab: true, flags: { units: 1 }, steps: [{ wait: "member.new.name" }, { sleep: 500 }] },
 ];
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
@@ -161,8 +179,11 @@ try {
     await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: spec.dark ? "dark" : "light" }]);
     await page.setRequestInterception(true);
     const unmocked = [], consoleErr = [], calls = [];
-    let reds = REDS();
-    const state = {};
+    let reds = flags.manyReds ? REDS8() : REDS();
+    const state = { add: {}, seen: {} };
+    const mem = (id) => (M[id] ? { ...M[id], points: M[id].points + (state.add[id] ?? 0) } : null);
+    const longNames = !!flags.longNames;
+    const cards = longNames ? CARDS.map((c2) => ({ ...c2, name: c2.id === "c1" ? "LIVE-บัตรกาแฟ ครบ 10 รับ 50 แต้ม" : "LIVE-บัตรขนมปัง (ใส่รหัสพนักงาน)" })) : CARDS;
     page.on("request", (req) => {
       const u = new URL(req.url());
       if (u.host !== "shark.in.th") return void req.continue();
@@ -188,40 +209,58 @@ try {
       if (WRITE && !key) return err(400, "validation", "ต้องมีรหัสกันกดซ้ำ", "Missing idempotency key");
       const many = !!flags.units;
       let x;
-      if (r === "/units/mine") return ok(many ? UNITS_MANY : UNITS_ONE);
+      if (r === "/units/mine") return flags.unitsFail ? err(500, "internal", "เซิร์ฟเวอร์ขัดข้อง", "Server error") : ok(many ? (longNames ? { ...UNITS_MANY, items: [{ id: "u1", name: "LIVE-สาขาสยาม b88a4b" }, { id: "u2", name: "LIVE-สาขาเชียงใหม่ b88a4b" }] } : UNITS_MANY) : UNITS_ONE);
       if (flags.denied && /^\/members\/[^/]+$/.test(r)) return err(404, "not_found", "ไม่พบ", "Not found");
       if (flags.errHome && (r === "/members/brief" || r === "/rewards/redemptions")) return err(500, "internal", "เซิร์ฟเวอร์ขัดข้อง ลองใหม่อีกครั้ง", "Server error");
       if (flags.noRedPerm && r === "/rewards/redemptions") return err(403, "scope_missing", "บัญชีนี้ยังไม่มีสิทธิ์", "No permission");
-      if (m === "GET" && r === "/members/brief") return ok({ items: (q.get("ids") ?? "").split(",").map((i) => M[i]).filter(Boolean), total: 0 });
+      if (m === "GET" && r === "/members/brief") return ok({ items: (q.get("ids") ?? "").split(",").map((i) => mem(i)).filter(Boolean), total: 0 });
       if (m === "GET" && r === "/members/search") {
         const s = q.get("q") ?? "";
-        return ok({ items: Object.values(M).filter((v) => v.name.includes(s) || v.memberCode.includes(s)), total: 0 });
+        return ok({ items: Object.keys(M).map(mem).filter((v) => v.name.includes(s) || v.memberCode.includes(s)), total: 0 });
       }
-      if (m === "GET" && (x = /^\/members\/([^/]+)$/.exec(r))) return M[x[1]] ? ok({ profile: M[x[1]], stats: { points: M[x[1]].points }, sections: [] }) : err(404, "not_found", "ไม่พบ", "Not found");
-      if (m === "GET" && (x = /^\/members\/([^/]+)\/wallet$/.exec(r))) return ok(x[1] === "m2" ? { ...WALLET, rewardsPending: [], giftCards: [] } : WALLET);
+      if (m === "GET" && (x = /^\/members\/([^/]+)$/.exec(r))) return M[x[1]] ? ok({ profile: mem(x[1]), stats: { points: mem(x[1]).points }, sections: [] }) : err(404, "not_found", "ไม่พบ", "Not found");
+      if (m === "GET" && (x = /^\/members\/([^/]+)\/wallet$/.exec(r))) return ok({ ...(x[1] === "m2" ? { ...WALLET, rewardsPending: [], giftCards: [] } : WALLET), points: { balance: mem(x[1]).points, expiringSoon: [] } });
       if (m === "GET" && /\/stamps$/.test(r)) return ok({ items: PROG, total: 2 });
-      if (m === "GET" && r === "/stamps/cards") return ok({ items: CARDS, total: 2 });
+      if (m === "GET" && r === "/stamps/cards") return ok({ items: cards, total: 2 });
       if (m === "POST" && r === "/points/quote-earn") {
         const bad2 = extra(["customerId", "cart"]);
         if (bad2.length) return bad(bad2);
+        if (flags.noEarn) return err(403, "scope_missing", "บัญชีนี้ยังไม่มีสิทธิ์", "No permission");
         const sat = body.cart?.netSatang ?? 0;
         const raw = Math.floor(sat / 2500); // 25 บาท = 1 แต้ม
         const tier = Math.floor(raw / 4); // ตัวคูณระดับทอง ×1.25
         const capped = !!flags.capped;
-        const pts = capped ? Math.min(raw + tier, 12) : raw + tier;
+        const full = !!flags.capFull;
+        const pts = full ? 0 : capped ? Math.min(raw + tier, 12) : raw + tier;
         const breakdown = [{ kind: "BASE", ruleId: "r", points: raw, note: `${sat} สตางค์ ÷ 2500 สตางค์/แต้ม` }];
         if (tier) breakdown.push({ kind: "TIER_MULTIPLIER", ruleId: "t", points: tier, note: "ตัวคูณระดับ ×1.25" });
-        if (capped) breakdown.push({ kind: "DAILY_CAP", ruleId: null, points: pts - raw - tier, note: "เพดานวันละ 100 แต้ม" });
-        return ok({ points: pts, base: { satang: sat, points: raw }, breakdown, ...(capped ? { cappedBy: "dailyCap" } : {}) });
+        if (capped || full) breakdown.push({ kind: "DAILY_CAP", ruleId: null, points: pts - raw - tier, note: "เพดานวันละ 100 แต้ม" });
+        const daily = full ? { cap: 100, earned: 100, remaining: 0 } : capped ? { cap: 100, earned: 88, remaining: 12 } : { cap: 100, earned: 40, remaining: 60 };
+        return ok({ points: pts, base: { satang: sat, points: raw }, breakdown, ...(capped || full ? { cappedBy: "dailyCap" } : {}), satangPerPoint: 2500, daily });
       }
       if (m === "POST" && (x = /^\/members\/([^/]+)\/points\/earn-purchase$/.exec(r))) {
         const bad2 = extra(["amountSatang", "unitId", "note"]);
         if (bad2.length || !Number.isInteger(body.amountSatang) || body.amountSatang < 1) return bad(bad2.length ? bad2 : ["amountSatang"]);
-        if (flags.unsureEarn) return req.abort("failed");
+        if (flags.noEarn) return err(403, "scope_missing", "บัญชีนี้ยังไม่มีสิทธิ์", "No permission");
+        if (many && !body.unitId) return bad(["unitId"], "ต้องเลือกสาขาก่อน");
+        if (flags.unsureEarn) return req.abort("failed"); // ไม่เคยถึงเซิร์ฟเวอร์
         if (flags.unsureEarnOnce && !state.earnTried) { state.earnTried = 1; return req.abort("failed"); }
-        const raw = Math.floor(body.amountSatang / 2500);
-        const pts = raw + Math.floor(raw / 4);
-        return ok(flags.capped ? { points: 12, balanceAfter: 1252, capped: true, expiresAt: null, ledgerId: "l1" } : { points: pts, balanceAfter: 1240 + pts, capped: false, expiresAt: null, ledgerId: "l1" });
+        const bj = JSON.stringify(body);
+        const prev = state.seen[key];
+        if (prev && prev.body !== bj) return err(409, "idempotency_conflict", "รหัสนี้ใช้กับรายการอื่นแล้ว", "Idempotency conflict");
+        let res = prev?.res;
+        if (!res) {
+          const raw = Math.floor(body.amountSatang / 2500);
+          const pts = raw + Math.floor(raw / 4);
+          if (flags.approval) res = { pending: true, approvalRequestId: "ap1", points: pts };
+          else if (flags.capped) { res = { points: 12, balanceAfter: mem("m1").points + 12, capped: true, expiresAt: null, ledgerId: "l1" }; state.add.m1 = (state.add.m1 ?? 0) + 12; }
+          else { res = { points: pts, balanceAfter: mem("m1").points + pts, capped: false, expiresAt: null, ledgerId: "l1" }; state.add.m1 = (state.add.m1 ?? 0) + pts; }
+          state.seen[key] = { body: bj, res };
+        }
+        // ถึงเซิร์ฟเวอร์และบันทึกแล้ว แต่คำตอบหายระหว่างทาง
+        if (flags.unsureApplied && !state.lost) { state.lost = 1; return req.abort("failed"); }
+        if (flags.unsureStuck) return req.abort("failed");
+        return ok(res);
       }
       if (m === "POST" && /\/points\/credit$/.test(r)) return err(404, "not_found", "ไม่พบ", "Not found");
       if (m === "POST" && (x = /^\/members\/([^/]+)\/stamps$/.exec(r))) {
@@ -229,9 +268,15 @@ try {
         if (bad2.length) return bad(bad2);
         if (flags.unsureStamp) return req.abort("failed");
         const card = CARDS.find((c) => c.id === body.cardId);
+        const bj = JSON.stringify(body);
+        const prev = state.seen[key];
+        if (prev && prev.body !== bj) return err(409, "idempotency_conflict", "รหัสนี้ใช้กับรายการอื่นแล้ว", "Idempotency conflict");
         if (card?.pinRequired && !body.byPin) return err(409, "state_conflict", "บัตรนี้ต้องใส่รหัสพนักงาน", "PIN required", { hint: "pin_required" });
-        if (card?.pinRequired && body.byPin !== PIN) return err(409, "state_conflict", "รหัสพนักงานไม่ถูกต้อง", "Wrong PIN", { hint: "pin_incorrect" });
-        return ok({ progressId: "p1", stamps: 8, cycle: 1, completed: false, rewardKind: null, rewardVoucherId: null, eventId: "ev1", undoUntil: new Date(Date.parse(NOW) + 120_000).toISOString() });
+        if (card?.pinRequired && body.byPin !== PIN) return err(409, "state_conflict", "PIN ไม่ถูกต้อง — ตรวจ PIN กับผู้จัดการร้านแล้วลองอีกครั้ง", "Wrong PIN", { hint: "pin_incorrect" });
+        const res = prev?.res ?? { progressId: "p1", stamps: 8, cycle: 1, completed: false, rewardKind: null, rewardVoucherId: null, eventId: "ev1", undoUntil: new Date(Date.parse(NOW) + 120_000).toISOString() };
+        state.seen[key] = { body: bj, res };
+        if (flags.unsureStampApplied && !state.lost) { state.lost = 1; return req.abort("failed"); }
+        return ok(res);
       }
       if (m === "POST" && /^\/stamps\/events\/[^/]+\/void$/.test(r)) return ok({ voided: 1 });
       if (m === "GET" && r === "/rewards/redemptions") return ok({ items: flags.emptyHome ? [] : reds, total: reds.length });
@@ -243,7 +288,7 @@ try {
         if (flags.unsureFulfil) return req.abort("failed");
         if (flags.cancelledRace) return err(409, "state_conflict", "รายการนี้ถูกยกเลิกแล้ว", "Cancelled", { hint: "redemption_cancelled" });
         reds = reds.filter((v) => v.id !== x[1]);
-        return ok(flags.already ? { ok: true, already: true, fulfilledBy: { name: "สมศรี" }, fulfilledAt: "2026-12-24T08:40:00+07:00" } : { ok: true });
+        return ok(flags.alreadyOther ? { ok: true, already: true, fulfilledBy: { name: null }, fulfilledAt: "2026-12-24T08:40:00+07:00" } : flags.already ? { ok: true, already: true, fulfilledBy: { name: "สมศรี" }, fulfilledAt: "2026-12-24T08:40:00+07:00" } : { ok: true });
       }
       if (m === "POST" && (x = /^\/rewards\/redemptions\/([^/]+)\/cancel$/.exec(r))) {
         const bad2 = extra(["reason"]);
@@ -256,6 +301,7 @@ try {
         const bad2 = extra(["firstName", "lastName", "name", "nickname", "birthDate", "gender", "email", "phone", "source", "homeUnitId", "marketingConsent", "tags", "referralCode", "fields"]);
         if (bad2.length) return bad(bad2);
         if (many && !body.homeUnitId) return bad(["homeUnitId"], "ต้องเลือกสาขาหลักของสมาชิก");
+        if (flags.unsureCreate) return err(500, "internal", "เซิร์ฟเวอร์ขัดข้อง", "Server error");
         return body.phone === "0814444412" ? ok({ created: false, customerId: "m1", memberCode: "M-00124", duplicate: M.m1 }) : ok({ created: true, customerId: "m1", memberCode: "M-9" });
       }
       unmocked.push(`${m} ${p}`);

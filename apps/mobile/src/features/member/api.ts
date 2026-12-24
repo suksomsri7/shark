@@ -36,7 +36,7 @@ export class MemberApiError extends ApiError {
   hint?: string;
   /** `error.details` ของเซิร์ฟเวอร์ (422 validation: [{ path, … }]) */
   details?: unknown;
-  /** งานเขียนที่ยังไม่รู้ผล: เครือข่ายล้ม/หมดเวลา/5xx/idempotency_in_progress/idempotency_outcome_unknown */
+  /** งานเขียนที่ยังไม่รู้ผล: เครือข่ายล้ม/หมดเวลา/5xx/idempotency_in_progress/idempotency_outcome_unknown/idempotency_conflict */
   unsure: boolean;
   constructor(status: number, code: string, messageTh?: string, messageEn?: string, hint?: string, unsure = false, details?: unknown) {
     super(status, code, messageTh);
@@ -52,19 +52,25 @@ export const isUnsure = (e: unknown): boolean => e instanceof MemberApiError && 
 /** 422 ที่ชี้ว่าขาดช่องนี้ (details[].path) */
 export const missingField = (e: unknown, path: string): boolean => e instanceof MemberApiError && e.status === 422 && Array.isArray(e.details) && (e.details as { path?: unknown }[]).some((d) => d?.path === path || (Array.isArray(d?.path) && (d.path as unknown[]).join(".") === path));
 
-// ───────── รหัสกันกดซ้ำที่อยู่รอดข้ามการปิด/เปิดแผ่น (หน่วยความจำของ session แอป) ─────────
-// ต่อ "ชนิดรายการ + ระบบ + ตัวตน + ค่าที่ส่ง" · มีรหัสค้าง = ยังไม่รู้ผล ⇒ เปิดใหม่ด้วยค่าเดิมต้องใช้รหัสเดิม · ค่าต่าง = scope ต่าง = รหัสใหม่
-const pendingKeys = new Map<string, string>();
-export function intentKey(scope: string): string {
-  let k = pendingKeys.get(scope);
-  if (!k) pendingKeys.set(scope, (k = newKey()));
-  return k;
+// ───────── รายการที่ยังไม่รู้ผล (หน่วยความจำของ session แอป) ─────────
+// ตรึง "รหัสกันกดซ้ำ + เนื้อคำขอ" ตั้งแต่กดครั้งแรกจนได้คำตอบชัดเจน (สำเร็จ / ปฏิเสธแน่นอน) · scope ห้ามมียอดแต้ม จำนวนตรา หรือวัน
+// (ยอดใหม่เข้ามาระหว่างยังไม่รู้ผลแล้ว scope เปลี่ยน = รหัสหลุด = ให้ซ้ำได้) · เนื้อ (รวมรหัสพนักงานของบัตร) อยู่ที่นี่เท่านั้น และล้างเมื่อรู้ผล
+export type Pinned<B> = { key: string; body: B; meta?: Record<string, number | string> };
+const pinned = new Map<string, Pinned<unknown>>();
+/** รายการที่ค้างอยู่ของ scope นี้ (ไม่มี = null) */
+export const pinGet = <B,>(scope: string): Pinned<B> | null => (pinned.get(scope) as Pinned<B> | undefined) ?? null;
+/** ตรึงรายการใหม่ (ถ้ามีอยู่แล้วคืนของเดิม — ห้ามทับ) */
+export function pinOpen<B>(scope: string, body: B, meta?: Pinned<B>["meta"]): Pinned<B> {
+  const cur = pinned.get(scope);
+  if (cur) return cur as Pinned<B>;
+  const p: Pinned<B> = { key: newKey(), body, meta };
+  pinned.set(scope, p);
+  return p;
 }
-/** รู้ผลแล้ว (สำเร็จ หรือถูกปฏิเสธชัดเจน) — ปล่อยรหัส */
-export const intentDone = (scope: string): void => void pendingKeys.delete(scope);
-export const intentPending = (scope: string): boolean => pendingKeys.has(scope);
-/** จบงานเขียน: ยังไม่รู้ผล = เก็บรหัสไว้ · อย่างอื่น = ปล่อย */
-export const intentSettle = (scope: string, e?: unknown): void => (isUnsure(e) ? void 0 : intentDone(scope));
+/** รู้ผลแล้ว (สำเร็จ หรือถูกปฏิเสธชัดเจน) หรือพนักงานเลือกทำรายการใหม่ — ปล่อยรหัสและล้างเนื้อ */
+export const pinClear = (scope: string): void => void pinned.delete(scope);
+/** จบงานเขียน: ยังไม่รู้ผล = คงไว้ · อย่างอื่น = ปล่อย */
+export const pinSettle = (scope: string, e?: unknown): void => (isUnsure(e) ? void 0 : pinClear(scope));
 const TIMEOUT_MS = 20_000;
 
 /** รหัสกันกดซ้ำ — ออกใหม่ 1 ตัวต่อการกด 1 ครั้ง · ลองใหม่ของการกดเดิมใช้ตัวเดิม */
@@ -98,7 +104,8 @@ async function call<T>(op: OpDef, o: CallOpts): Promise<T> {
   const json = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string; message_th?: string; message_en?: string; hint?: string; details?: unknown } } | null;
   if (!res.ok || !json) {
     const code = json?.error?.code ?? "error";
-    const unsure = write && (res.status >= 500 || code === "idempotency_in_progress" || code === "idempotency_outcome_unknown");
+    // idempotency_conflict = รหัสนี้เคยถูกใช้กับเนื้ออื่น ⇒ ไม่รู้ผลของรายการเดิม (ไม่ใช่ล้มเหลว) — จอยิงเนื้อเดิมซ้ำ ไม่ปล่อยรหัส
+    const unsure = write && (res.status >= 500 || code === "idempotency_in_progress" || code === "idempotency_outcome_unknown" || code === "idempotency_conflict");
     throw new MemberApiError(res.status, code, json?.error?.message_th, json?.error?.message_en, json?.error?.hint, unsure, json?.error?.details);
   }
   return json.data as T;
@@ -111,21 +118,39 @@ export const isNotFound = (e: unknown): boolean => e instanceof ApiError && e.st
 /** ซ่อนแถว/ส่วนนั้นเงียบ ๆ ได้ (ไม่มีสิทธิ์ หรือคำสั่งนั้นยังไม่เปิดให้แอป) */
 export const isHidden = (e: unknown): boolean => isDenied(e) || isNotFound(e);
 
-/** ข้อผิดพลาด → ข้อความในจอ ตามภาษา · ข้อความดิบเรื่อง Idempotency-Key ไม่ขึ้นจอ */
+/** ข้อผิดพลาด → ข้อความในจอ ตามภาษา · ข้อความดิบเรื่อง Idempotency-Key ไม่ขึ้นจอ · คำว่า PIN ไม่ขึ้นจอ (ใช้ "รหัสพนักงาน") */
 export function mbErrorText(e: unknown): string {
   const lang = getLang();
   if (!(e instanceof ApiError)) return mbTranslate(lang, "offline");
   if (e instanceof MemberApiError && e.unsure) return mbTranslate(lang, "unsure");
+  if (e instanceof MemberApiError && e.hint === "pin_incorrect") return mbTranslate(lang, "pinWrong");
+  if (e instanceof MemberApiError && e.hint === "pin_required") return mbTranslate(lang, "pinNeeded");
   if (e.status === 0) return mbTranslate(lang, "offline");
   if (e.status === 401) return mbTranslate(lang, "signedOut");
   if (e.status === 403) return mbTranslate(lang, "denied");
   if (e.status === 404) return mbTranslate(lang, "notFound");
   if (e.status === 409 || e.status === 422 || e.status === 429) {
     const own = lang === "en" ? (e instanceof MemberApiError ? e.messageEn : undefined) : e.detail;
-    if (own && !/idempotency/i.test(own)) return own;
+    if (own && !/idempotency/i.test(own)) return own.replace(/\bPIN\b/g, lang === "en" ? "staff code" : "รหัสพนักงาน");
   }
   return mbTranslate(lang, "failed");
 }
+
+// ───────── จำว่าใครให้แต้มไม่ได้ (ต่อ ร้าน+ระบบ+ผู้ใช้ · อยู่ถึงปิดแอป) ─────────
+// ไม่มีคำสั่งกลางบอก "งานที่ฉันทำได้" และห้ามใช้ค่าบทบาทจาก ping (CONTRACT 8.1) ⇒ รอ 403 ครั้งแรกจากคำสั่งคิดแต้ม/ให้แต้มแล้วจำไว้ (ดู REQUESTS)
+const noEarn = new Set<string>();
+let noEarnVer = 0;
+const noEarnSubs = new Set<() => void>();
+export const earnKey = (tenantId: string | null | undefined, systemId: string, userId: string | null | undefined): string => `${tenantId ?? "-"}|${systemId}|${userId ?? "-"}`;
+export function markEarnDenied(k: string): void {
+  if (noEarn.has(k)) return;
+  noEarn.add(k);
+  noEarnVer++;
+  noEarnSubs.forEach((f) => f());
+}
+export const isEarnDenied = (k: string): boolean => noEarn.has(k);
+export const subscribeEarnDenied = (f: () => void): (() => void) => (noEarnSubs.add(f), () => void noEarnSubs.delete(f));
+export const earnDeniedVersion = (): number => noEarnVer;
 
 // ───────── ชนิดของคำตอบ (เฉพาะช่องที่จอใช้ · ไม่ใช้ partyId / referredById / attribution) ─────────
 export type Tier = { name: string; color?: string } | null;
@@ -135,11 +160,14 @@ export type WalletReward = { redemptionId: string; rewardName: string; qrCode: s
 export type Wallet = { points: number; rewards: WalletReward[]; giftSatang: number; giftCount: number };
 export type StampCard = { id: string; name: string; slots: number; pinRequired: boolean; rewardKind: string; rewardPoints: number | null; active: boolean; staffOk: boolean; unitIds: string[] };
 export type StampProg = { cardId: string; stamps: number; slots: number; cycle: number };
-export type Quote = { points: number; base: { satang: number; points: number }; breakdown: { kind: string; points: number }[]; capped: boolean };
-export type EarnResult = { points: number; balanceAfter: number | null; capped: boolean };
+/** satangPerPoint: อัตราฐานจากเซิร์ฟเวอร์ (null = ร้านปิดการให้แต้ม) · daily: เพดานของวันนี้ก่อนรายการนี้ (null = ไม่ตั้งเพดาน) */
+export type Quote = { points: number; base: { satang: number; points: number }; breakdown: { kind: string; points: number }[]; capped: boolean; satangPerPoint: number | null; daily: { cap: number; earned: number; remaining: number } | null };
+/** pending = ส่งขออนุมัติ ยังไม่มีแต้มเข้า (points = จำนวนที่ขอ) */
+export type EarnResult = { pending: boolean; points: number; balanceAfter: number | null; capped: boolean };
 export type Unit = { id: string; name: string };
 export type Units = { items: Unit[]; scoped: boolean };
-export type FulfilResult = { already: boolean; by: string | null; at: string | null };
+/** by = ชื่อคนที่ส่งมอบ · byOther = มีคนส่งมอบแต่ไม่มีชื่อ (name: null) ⇒ "พนักงานอีกคน" */
+export type FulfilResult = { already: boolean; by: string | null; byOther: boolean; at: string | null };
 export type CancelResult = { already: boolean; refundedPoints: number; refundedStamps: number };
 export type StampResult = { stamps: number; cycle: number; completed: boolean; eventId: string; undoUntil: string | null };
 export type Redemption = { id: string; code: string; qrCode: string | null; rewardName: string; memberName: string; status: string; createdAt: string; expiresAt: string | null };
@@ -221,12 +249,14 @@ export const memberApi = {
       base: { satang: Number(r.base?.satang ?? 0), points: Number(r.base?.points ?? 0) },
       breakdown: Array.isArray(r.breakdown) ? r.breakdown.map((b: Raw) => ({ kind: String(b.kind ?? ""), points: Number(b.points ?? 0) })) : [],
       capped: r.cappedBy != null,
+      satangPerPoint: typeof r.satangPerPoint === "number" && r.satangPerPoint > 0 ? r.satangPerPoint : null,
+      daily: r.daily && typeof r.daily.remaining === "number" ? { cap: Number(r.daily.cap ?? 0), earned: Number(r.daily.earned ?? 0), remaining: Number(r.daily.remaining) } : null,
     };
   },
   /** op points.earnPurchase — ส่งยอดซื้ออย่างเดียว เซิร์ฟเวอร์คิดและบันทึก · คืนแต้มที่ให้จริง */
   earnPurchase: async (systemId: string, id: string, satang: number, unitId: string | null, note: string, key: string): Promise<EarnResult> => {
     const r = await call<Raw>(OP.earnPurchase, { systemId, params: { id }, key, body: { amountSatang: satang, ...(unitId ? { unitId } : {}), ...(note ? { note } : {}) } });
-    return { points: Number(r.points ?? 0), balanceAfter: typeof r.balanceAfter === "number" ? r.balanceAfter : null, capped: r.capped === true };
+    return { pending: r.pending === true, points: Number(r.points ?? 0), balanceAfter: typeof r.balanceAfter === "number" ? r.balanceAfter : null, capped: r.capped === true };
   },
   /** op units.mine — สาขาที่คนนี้ทำรายการได้ */
   units: async (systemId: string): Promise<Units> => {
@@ -249,7 +279,8 @@ export const memberApi = {
   /** op rewards.fulfil — already = มีคนส่งมอบไปก่อนแล้ว */
   fulfil: async (systemId: string, id: string, unitId: string | null, key: string): Promise<FulfilResult> => {
     const r = await call<Raw>(OP.fulfil, { systemId, params: { id }, key, body: unitId ? { unitId } : {} });
-    return { already: r.already === true, by: typeof r.fulfilledBy?.name === "string" ? r.fulfilledBy.name : null, at: typeof r.fulfilledAt === "string" ? r.fulfilledAt : null };
+    const named = typeof r.fulfilledBy?.name === "string" && r.fulfilledBy.name.trim() !== "";
+    return { already: r.already === true, by: named ? r.fulfilledBy.name : null, byOther: r.already === true && !named && r.fulfilledBy != null, at: typeof r.fulfilledAt === "string" ? r.fulfilledAt : null };
   },
   /** op rewards.cancel — already = ยกเลิกไปก่อนแล้ว (ตัวเลข = ที่คืนไปตอนแรก) */
   cancel: async (systemId: string, id: string, reason: string, key: string): Promise<CancelResult> => {

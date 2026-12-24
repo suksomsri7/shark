@@ -1,7 +1,7 @@
 // ชิ้นส่วนเล็กของจอสมาชิก native (M5a) — ประกอบจากชิ้นส่วนกลาง (airy) + โทเคนธีมล้วน ไม่มีสีฝัง
 // ของกลางที่ยังขาด (จดใน REQUESTS): ปุ่มรอง · แถวรายการ · แถบแจ้งผล — ที่นี่เป็นของชั่วคราวจนฐานย้ายเข้ากลาง
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Glass, Icon, IconBtn, TopBar, type IconName } from "@/src/components/airy";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
@@ -122,13 +122,22 @@ export function Msg({ text, tone = "info", testID }: { text: string | null; tone
   );
 }
 
-/** เลือกสาขา: ชิปแถวเดียวพับบรรทัดได้ · แต่ละชิปสูง ≥44 · เลือกได้ทีละสาขา */
+/** แถวชิปแนวนอนเลื่อนได้ (แถวเดียว ไม่พับบรรทัด) */
+export function ChipScroll({ children, testID }: { children: ReactNode; testID?: string }) {
+  return (
+    <ScrollView testID={testID} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.chipScroll} contentContainerStyle={styles.chipRow}>
+      {children}
+    </ScrollView>
+  );
+}
+
+/** เลือกสาขา: ชิปแถวเดียวเลื่อนแนวนอน · แต่ละชิปสูง ≥44 · เลือกได้ทีละสาขา · ไม่มีชิปไหนถูกเลือกเมื่อยังไม่เคยเลือก */
 export function UnitChips({ label, items, value, onPick, testID }: { label: string; items: { id: string; name: string }[]; value: string | null; onPick: (id: string) => void; testID: string }) {
   const { c } = useTheme();
   return (
-    <View testID={testID} style={styles.field}>
+    <View testID={testID} style={styles.unitBlock}>
       <Text style={[styles.label, { color: c.textDim }]}>{label}</Text>
-      <View style={styles.chipRow}>
+      <ChipScroll>
         {items.map((u) => {
           const on = u.id === value;
           return (
@@ -139,17 +148,42 @@ export function UnitChips({ label, items, value, onPick, testID }: { label: stri
             </Pressable>
           );
         })}
-      </View>
+      </ChipScroll>
     </View>
   );
 }
 
-/** ผลไม่แน่นอน (เน็ตหลุด/หมดเวลา): บอกตรง ๆ + "ตรวจอีกครั้ง" (ยิงซ้ำด้วยรหัสเดิม — ผู้เรียกเป็นคนถือรหัส) */
-export function UnsureBox({ text, label, busyLabel, busy, onRecheck, testID }: { text: string; label: string; busyLabel: string; busy?: boolean; onRecheck: () => void; testID: string }) {
+/** ส่วนสาขาของทุกจอที่ทำรายการ: โหลดไม่ได้ = บอก + ลองใหม่ · หลายสาขา = ชิป · สาขาเดียว/ไม่มี = ไม่แสดง */
+export function UnitBlock({ units, label, failText, retryLabel, testID }: { units: { items: { id: string; name: string }[]; unitId: string | null; setUnit: (id: string) => void; show: boolean; failed: boolean; reload: () => void }; label: string; failText: string; retryLabel: string; testID: string }) {
+  if (units.failed) {
+    return (
+      <View testID={`${testID}-fail`} style={styles.unsure}>
+        <Msg testID={`${testID}-fail.text`} text={failText} tone="bad" />
+        <GhostButton testID={`${testID}-fail.retry`} label={retryLabel} icon="refresh-cw" onPress={units.reload} />
+      </View>
+    );
+  }
+  return units.show ? <UnitChips testID={testID} label={label} items={units.items} value={units.unitId} onPick={units.setUnit} /> : null;
+}
+
+/** ผลยังไม่รู้ (เน็ตหลุด/หมดเวลา/5xx): บอกตรง ๆ + ตัวเลขจริงล่าสุด · ปุ่มหลักของจอเปลี่ยนเป็น "ตรวจอีกครั้ง" (ผู้เรียกถือรหัสและเนื้อเดิม)
+ *  ตรวจแล้วยังไม่รู้ (stuck) = ปุ่มรอง 2 ปุ่ม: "รายการเข้าแล้ว ปิด" / "ยังไม่เข้า ทำรายการใหม่" (อันหลังออกรหัสใหม่) */
+export function UnsureBox({ text, fact, stuckText, stuck, doneLabel, retryLabel, onDone, onRetry, busy, testID }: { text: string; fact?: string | null; stuckText?: string; stuck?: boolean; doneLabel: string; retryLabel: string; onDone: () => void; onRetry: () => void; busy?: boolean; testID: string }) {
+  const { c } = useTheme();
   return (
     <View testID={testID} style={styles.unsure}>
-      <Msg testID={`${testID}.text`} text={text} tone="bad" />
-      <GhostButton testID={`${testID}.recheck`} label={busy ? busyLabel : label} icon="refresh-cw" disabled={busy} onPress={onRecheck} />
+      <Msg testID={`${testID}.text`} text={stuck && stuckText ? stuckText : text} tone="bad" />
+      {fact ? (
+        <Text testID={`${testID}.fact`} style={[styles.fact, { color: c.text }]}>
+          {fact}
+        </Text>
+      ) : null}
+      {stuck ? (
+        <View style={styles.stuckBtns}>
+          <GhostButton testID={`${testID}.done`} label={doneLabel} icon="check" disabled={busy} onPress={onDone} />
+          <GhostButton testID={`${testID}.retry`} label={retryLabel} icon="rotate-ccw" disabled={busy} onPress={onRetry} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -217,8 +251,12 @@ const styles = StyleSheet.create({
   toastBtn: { minWidth: 44, height: 44, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
   toastB: { fontSize: 16, fontWeight: "700" },
   unsure: { gap: 10 },
-  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  unitChip: { minHeight: 44, borderRadius: 22, paddingHorizontal: 16, justifyContent: "center", maxWidth: "100%" },
+  chipScroll: { flexGrow: 0 },
+  chipRow: { flexDirection: "row", gap: 8, paddingRight: 4 },
+  unitBlock: { gap: 8, paddingTop: 6 },
+  fact: { fontSize: 17, lineHeight: 24, fontWeight: "600" },
+  stuckBtns: { gap: 10 },
+  unitChip: { minHeight: 44, borderRadius: 22, paddingHorizontal: 16, justifyContent: "center" },
   unitChipT: { fontSize: 16, fontWeight: "600" },
   empty: { alignItems: "center", paddingTop: 56, paddingHorizontal: 12, gap: 6 },
   emptyT: { fontSize: 20, lineHeight: 28, fontWeight: "700", textAlign: "center" },

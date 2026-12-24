@@ -1,7 +1,7 @@
 // สมาชิกรายคน (จอ 2 · แท็บเล็ตจอ 13 ฝั่งขวา) — ใช้ซ้ำทั้งจอโทรศัพท์ [customerId] และช่องขวาของหน้าแรกบนแท็บเล็ต
-// ปุ่มหลัก "ให้แต้ม" ปุ่มรอง "ประทับตรา" (แสดงเมื่อร้านมีบัตรสะสมตรา) · "⋯" = เปิดแบบเว็บ
+// ปุ่มหลัก "ให้แต้ม" ปุ่มรอง "ประทับตรา" (แสดงเมื่อร้านมีบัตรสะสมตรา) · คนที่เคยได้ 403 ตอนให้แต้ม = "ประทับตรา" เป็นปุ่มหลัก ไม่แสดง "ให้แต้ม" · ชื่อลูกค้าแสดงที่เดียว (ใต้รูป) แถบบนไม่ซ้ำ · "⋯" = เปิดแบบเว็บ
 // ตัวเลข 3 ตัว: แต้ม (wallet.get/members.get) · ตราสะสม (stamps.progress) · เงินในบัตร (wallet.get) — ร้านไม่มีให้ซ่อน
-// ปุ่ม → คำสั่ง: ให้แต้ม=points.quoteEarn+points.credit · ประทับ=stamps.add · ย้อนกลับ=stamps.void · แตะสิทธิ์=ไปจอรอรับของ
+// ปุ่ม → คำสั่ง: ให้แต้ม=points.quoteEarn+points.earnPurchase · ประทับ=stamps.add · ย้อนกลับ=stamps.void · แตะสิทธิ์=ไปจอรอรับของ
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
@@ -10,16 +10,16 @@ import { Avatar, GhostButton, Heading, List, MbTopBar, Row, Toast } from "@/src/
 import { Text } from "@/src/components/ui/text";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
-import { MemberApiError, intentKey, intentSettle, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, type MemberFull, type StampCard, type StampProg, type Wallet } from "./api";
+import { MemberApiError, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, pinClear, pinGet, pinOpen, pinSettle, type MemberFull, type StampCard, type StampProg, type Wallet } from "./api";
 import { PointsSheet, StampSheet, type Done } from "./sheets";
 import { useMbT } from "./strings";
-import { fmtBaht, fmtNum, pushRecent, recentScope, useOpenWeb, useUnits, useWhen } from "./util";
+import { fmtBaht, fmtNum, pushRecent, recentScope, useEarnAllowed, useOpenWeb, useUnits, useWhen } from "./util";
 import { type } from "@/src/theme/tokens";
 
 type Data = { m: MemberFull; wallet: Wallet | null; cards: StampCard[]; prog: StampProg[]; progOk: boolean };
 const clock = (ms: number): string => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")}`;
 
-export function MemberDetail({ systemId, id, embedded = false, onBack, wide = false, open }: { systemId: string; id: string; embedded?: boolean; onBack?: () => void; wide?: boolean; open?: "earn" | "stamp" }) {
+export function MemberDetail({ systemId, id, embedded = false, onBack, wide = false, open, onChanged }: { systemId: string; id: string; embedded?: boolean; onBack?: () => void; wide?: boolean; open?: "earn" | "stamp"; /** ทำรายการสำเร็จ/ย้อนแล้ว — ให้รายการฝั่งซ้ายของแท็บเล็ตอัปเดตตาม */ onChanged?: () => void }) {
   const { c } = useTheme();
   const t = useMbT();
   const router = useRouter();
@@ -31,9 +31,11 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
   const [refreshing, setRefreshing] = useState(false);
   const [sheet, setSheet] = useState<"earn" | "stamp" | null>(open ?? null);
   const [menu, setMenu] = useState(false);
-  const [toast, setToast] = useState<{ text: string; bad?: boolean; eventId?: string; until?: number; unsure?: boolean } | null>(null);
+  const [toast, setToast] = useState<{ text: string; bad?: boolean; eventId?: string; until?: number; unsure?: boolean; stuck?: boolean } | null>(null);
+  const dataRef = useRef<Data | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const units = useUnits(systemId);
+  const earn = useEarnAllowed(systemId);
   const seq = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -47,6 +49,7 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
       return;
     }
     setError(null);
+    dataRef.current = { m: m.value, wallet: w.status === "fulfilled" ? w.value : null, prog: p.status === "fulfilled" ? p.value : [], progOk: p.status === "fulfilled", cards: k.status === "fulfilled" ? k.value : [] };
     setData({ m: m.value, wallet: w.status === "fulfilled" ? w.value : null, prog: p.status === "fulfilled" ? p.value : [], progOk: p.status === "fulfilled", cards: k.status === "fulfilled" ? k.value : [] });
     void pushRecent(recentScope(user?.id, activeTenantId, systemId), id);
   }, [systemId, id, activeTenantId, user?.id]);
@@ -66,6 +69,7 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
     // แถบ "ย้อนกลับ" อยู่ถึง undoUntil ของเซิร์ฟเวอร์ · อย่างอื่น 6 วินาที
     timer.current = setTimeout(() => setToast(null), d.undo ? Math.max(0, d.undo.until - Date.now()) : 6000);
     void load();
+    onChanged?.();
   };
   // นับถอยหลังของ "ย้อนกลับ" (ทุกวินาที · เฉพาะตอนมีแถบ)
   useEffect(() => {
@@ -77,18 +81,29 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
     const eventId = toast?.eventId;
     if (!eventId) return;
     if (timer.current) clearTimeout(timer.current);
-    const scope = `void|${systemId}|${eventId}`; // รหัสเดียวต่อเหตุการณ์ — กดซ้ำ/ตรวจอีกครั้งใช้รหัสเดิม
+    const scope = `void|${systemId}|${eventId}`; // ตรึงรหัสต่อเหตุการณ์ — กดซ้ำ/ตรวจอีกครั้งใช้รหัสเดิม
+    if (toast?.stuck) {
+      // ตรวจแล้วยังไม่รู้ผล: ปุ่มบนแถบ = ปิด (ปล่อยรหัส) หลังเห็นตราล่าสุดแล้ว
+      pinClear(scope);
+      setToast(null);
+      void load();
+      return;
+    }
+    const again = !!pinGet(scope);
+    const p = pinGet<Record<string, never>>(scope) ?? pinOpen<Record<string, never>>(scope, {});
     try {
-      await memberApi.stampVoid(systemId, eventId, intentKey(scope)); // op stamps.void
-      intentSettle(scope);
+      await memberApi.stampVoid(systemId, eventId, p.key); // op stamps.void
+      pinClear(scope);
       setToast({ text: t("undone") });
       void load();
+      onChanged?.();
     } catch (e) {
-      intentSettle(scope, e);
+      pinSettle(scope, e);
       if (isUnsure(e)) {
-        setToast({ text: t("unsure"), bad: true, eventId, until: toast?.until, unsure: true });
+        const b = dataRef.current?.prog.map((x) => x).sort((x, y) => y.stamps / (y.slots || 1) - x.stamps / (x.slots || 1))[0];
+        setToast(again ? { text: t("undoStuck", { facts: b ? t("factStampsNow", { n: b.stamps, slots: b.slots }) : "" }), bad: true, eventId, until: toast?.until, unsure: true, stuck: true } : { text: t("unsure"), bad: true, eventId, until: toast?.until, unsure: true });
         void load();
-        return; // อยู่บนแถบจนกว่าจะรู้ผล (ปุ่ม "ตรวจอีกครั้ง")
+        return; // อยู่บนแถบจนกว่าจะรู้ผล (ปุ่ม "ตรวจอีกครั้ง" · ตรวจแล้วยังไม่รู้ = ปุ่ม "ปิด")
       }
       setToast({ text: e instanceof MemberApiError && e.status === 403 ? t("undoDenied") : mbErrorText(e), bad: true });
     }
@@ -96,7 +111,7 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
   };
 
   const topRight = <IconBtn testID="member.detail.menu" icon="more-horizontal" label={t("menu")} onPress={() => setMenu((v) => !v)} />;
-  const bar = <MbTopBar testID="member.detail" title={data?.m.name ?? t("title")} wide={wide || embedded} onBack={embedded ? undefined : onBack} backLabel={t("back")} right={topRight} />;
+  const bar = <MbTopBar testID="member.detail" title={data ? "" : t("title")} wide={wide || embedded} onBack={embedded ? undefined : onBack} backLabel={t("back")} right={topRight} />;
 
   if (error && !data) {
     return (
@@ -184,12 +199,19 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
         )}
       </ScrollView>
       <View style={styles.foot}>
-        {shopCards.some((x) => x.active) ? <GhostButton testID="member.detail.stamp" label={t("stamp")} icon="check-square" onPress={() => setSheet("stamp")} /> : null}
-        {/* sheet ให้แต้ม: points.quoteEarn → points.credit */}
-        <PrimaryButton testID="member.detail.earn" label={t("earn")} onPress={() => setSheet("earn")} />
+        {/* ให้แต้มไม่ได้ (เคยได้ 403) = ประทับตราเป็นปุ่มหลัก · ให้แต้มไม่แสดง */}
+        {earn.allowed ? (
+          <>
+            {shopCards.some((x) => x.active) ? <GhostButton testID="member.detail.stamp" label={t("stamp")} icon="check-square" onPress={() => setSheet("stamp")} /> : null}
+            {/* sheet ให้แต้ม: points.quoteEarn → points.earnPurchase */}
+            <PrimaryButton testID="member.detail.earn" label={t("earn")} onPress={() => setSheet("earn")} />
+          </>
+        ) : shopCards.some((x) => x.active) ? (
+          <PrimaryButton testID="member.detail.stamp" label={t("stamp")} onPress={() => setSheet("stamp")} />
+        ) : null}
       </View>
       {toast ? <Toast testID="member.detail.toast" text={toast.text} bad={toast.bad} action={toast.eventId ? (toast.unsure ? t("recheck") : toast.until ? `${t("undo")} ${clock(Math.max(0, toast.until - now))}` : t("undo")) : undefined} onAction={() => void undo()} onClose={() => setToast(null)} closeLabel={t("close")} bottom={wide || embedded ? 150 : 170} wide={embedded} /> : null}
-      <PointsSheet open={sheet === "earn"} onClose={() => setSheet(null)} systemId={systemId} who={who} units={units} onDone={show} onRefresh={() => void load()} />
+      <PointsSheet open={sheet === "earn"} onClose={() => setSheet(null)} systemId={systemId} who={who} units={units} allowed={earn.allowed} onDenied={earn.deny} onDone={show} onRefresh={() => void load()} />
       <StampSheet open={sheet === "stamp"} onClose={() => setSheet(null)} systemId={systemId} who={who} cards={usable} progress={prog} units={units} onOpenWeb={() => (setSheet(null), openWeb("/stamps"))} onDone={show} onRefresh={() => void load()} />
     </View>
   );

@@ -16,6 +16,7 @@ export default function MemberIndexScreen() {
   const router = useRouter();
   const wide = useWideScreen();
   const t = useMbT();
+  const [rev, setRev] = useState(0); // ทำรายการฝั่งขวาแล้ว ⇒ รายการฝั่งซ้ายโหลดตัวเลขใหม่
   const [selected, setSelected] = useState<{ id: string; systemId: string } | null>(pick && sys ? { id: String(pick), systemId: String(sys) } : null);
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
@@ -23,6 +24,7 @@ export default function MemberIndexScreen() {
     <MemberHome
       sys={sys ? String(sys) : undefined}
       wide={wide}
+      refreshKey={rev}
       onBack={wide ? undefined : back}
       selectedId={wide ? selected?.id : null}
       onOpen={(id, systemId) => (wide ? setSelected({ id, systemId }) : router.push({ pathname: "/member/[customerId]", params: { customerId: id, sys: systemId } }))}
@@ -36,7 +38,7 @@ export default function MemberIndexScreen() {
       <SplitView
         testID="member.split"
         list={home}
-        detail={selected ? <MemberDetail key={selected.id} embedded wide systemId={selected.systemId} id={selected.id} /> : <Empty testID="member.split.pick" title={t("pickOne")} />}
+        detail={selected ? <MemberDetail key={selected.id} embedded wide onChanged={() => setRev((v) => v + 1)} systemId={selected.systemId} id={selected.id} /> : <Empty testID="member.split.pick" title={t("pickOne")} />}
       />
     </AiryScreen>
   );
