@@ -20,7 +20,7 @@ export type Who = { id: string; name: string; tier: { name: string } | null; poi
 export type Done = { text: string; bad?: boolean; undo?: { eventId: string; until: number } };
 
 /** กรอบแผ่น: หัวติดบน · เนื้อกลางเลื่อน · ท้ายติดล่าง (flexShrink ให้เนื้อกลางหดแทนที่จะดันหัว/ปุ่มตกขอบ) */
-function Frame({ head, foot, children, bottomInset }: { head: ReactNode; foot: ReactNode; children: ReactNode; bottomInset: number }) {
+export function Frame({ head, foot, children, bottomInset }: { head: ReactNode; foot: ReactNode; children: ReactNode; bottomInset: number }) {
   return (
     <KeyboardFrame inSheet bottomInset={bottomInset} style={styles.frame}>
       <View style={styles.head}>{head}</View>

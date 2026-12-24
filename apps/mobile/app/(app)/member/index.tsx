@@ -30,6 +30,7 @@ export default function MemberIndexScreen() {
       onOpen={(id, systemId) => (wide ? setSelected({ id, systemId }) : router.push({ pathname: "/member/[customerId]", params: { customerId: id, sys: systemId } }))}
       onNew={(systemId) => router.push({ pathname: "/member/new", params: { sys: systemId } })}
       onFulfil={(systemId) => router.push({ pathname: "/member/fulfil", params: { sys: systemId } })}
+      onGift={(systemId) => router.push({ pathname: "/member/giftcard", params: { sys: systemId } })}
     />
   );
   if (!wide) return <AiryScreen testID="member.index">{home}</AiryScreen>;

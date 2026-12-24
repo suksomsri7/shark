@@ -1,4 +1,4 @@
-// ชิ้นส่วนเล็กของจอสมาชิก native (M5a) — ประกอบจากชิ้นส่วนกลาง (airy) + โทเคนธีมล้วน ไม่มีสีฝัง
+// ชิ้นส่วนเล็กของจอสมาชิก native (M5a · M5b) — ประกอบจากชิ้นส่วนกลาง (airy) + โทเคนธีมล้วน ไม่มีสีฝัง
 // ของกลางที่ยังขาด (จดใน REQUESTS): ปุ่มรอง · แถวรายการ · แถบแจ้งผล — ที่นี่เป็นของชั่วคราวจนฐานย้ายเข้ากลาง
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -35,13 +35,13 @@ export function Avatar({ name, size = 44 }: { name: string; size?: number }) {
 }
 
 /** แถวรายการ: หลัก · รอง · (ป้ายสถานะ) — ไม่เกิน 3 ชิ้น/แถว */
-export function Row({ title, sub, left, badge, chevron = true, onPress, testID, selected, first }: { title: string; sub?: string; left?: ReactNode; badge?: string; chevron?: boolean; onPress?: () => void; testID: string; selected?: boolean; first?: boolean }) {
+export function Row({ title, sub, left, badge, good = false, quiet = false, chevron = true, onPress, testID, selected, first }: { title: string; sub?: string; left?: ReactNode; badge?: string; /** ป้ายเขียว (ทำได้) แทนสีเตือน */ good?: boolean; /** แถวที่ทำต่อไม่ได้: ชื่อจาง ป้ายเทา */ quiet?: boolean; chevron?: boolean; onPress?: () => void; testID: string; selected?: boolean; first?: boolean }) {
   const { c } = useTheme();
   return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: !!selected }} style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }, selected && { backgroundColor: c.chip.bg }]}>
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: !!selected, disabled: quiet }} style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }, selected && { backgroundColor: c.chip.bg }]}>
       {left}
       <View style={styles.mid}>
-        <Text style={[styles.rowT, { color: c.text }]} numberOfLines={1}>
+        <Text style={[styles.rowT, { color: quiet ? c.textDim : c.text }]} numberOfLines={1}>
           {title}
         </Text>
         {sub ? (
@@ -51,8 +51,8 @@ export function Row({ title, sub, left, badge, chevron = true, onPress, testID, 
         ) : null}
       </View>
       {badge ? (
-        <View style={[styles.badge, { backgroundColor: c.warn.bg }]}>
-          <Text style={[styles.badgeT, { color: c.warn.fg }]}>{badge}</Text>
+        <View style={[styles.badge, { backgroundColor: good ? c.status.runHalo : quiet ? c.chip.bg : c.warn.bg }]}>
+          <Text style={[styles.badgeT, { color: good ? c.text : quiet ? c.textDim : c.warn.fg }]}>{badge}</Text>
         </View>
       ) : null}
       {selected ? <Icon name="check" /> : chevron && onPress ? <Icon name="chevron-right" size={18} color={c.textDim} /> : null}
@@ -65,6 +65,43 @@ export function List({ children }: { children: ReactNode }) {
     <Glass pad={false} style={styles.list}>
       {children}
     </Glass>
+  );
+}
+
+/** ข้อเท็จจริงแบบ ป้ายซ้าย ค่าขวา (ตัวเลขชิดขวา) — big = ตัวเลขหลักของแผ่น */
+export function Facts({ rows, testID }: { rows: { k: string; v: string; big?: boolean }[]; testID: string }) {
+  const { c } = useTheme();
+  return (
+    <View testID={testID} style={[styles.facts, { backgroundColor: c.chip.bg }]}>
+      {rows.map((r) => (
+        <View key={r.k} style={styles.factRow}>
+          <Text style={[styles.factK, { color: c.textDim }]}>{r.k}</Text>
+          <Text style={[r.big ? styles.factBig : styles.factV, { color: c.text }]}>{r.v}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** ชิปเลือกหนึ่งอย่าง แถวเดียวเลื่อนได้ (วิธีรับเงิน · ผู้รับ · ยอดที่ตั้งไว้) */
+export function PickChips<T extends string>({ label, items, value, onPick, testID }: { label?: string; items: { id: T; name: string }[]; value: T | null; onPick: (id: T) => void; testID: string }) {
+  const { c } = useTheme();
+  return (
+    <View testID={testID} style={styles.unitBlock}>
+      {label ? <Text style={[styles.label, { color: c.textDim }]}>{label}</Text> : null}
+      <ChipScroll>
+        {items.map((u) => {
+          const on = u.id === value;
+          return (
+            <Pressable key={u.id} testID={`${testID}.${u.id}`} onPress={() => onPick(u.id)} accessibilityRole="button" accessibilityState={{ selected: on }} style={[styles.unitChip, { backgroundColor: on ? c.accent : c.chip.bg }]}>
+              <Text style={[styles.unitChipT, { color: on ? c.onAccent : c.chip.fg }]} numberOfLines={1}>
+                {u.name}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ChipScroll>
+    </View>
   );
 }
 
@@ -284,6 +321,11 @@ const styles = StyleSheet.create({
   stuckBtns: { gap: 10 },
   unitChip: { minHeight: 44, borderRadius: 22, paddingHorizontal: 16, justifyContent: "center" },
   unitChipT: { fontSize: 16, fontWeight: "600" },
+  facts: { borderRadius: 18, paddingVertical: 14, paddingHorizontal: 16, gap: 10 },
+  factRow: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 12 },
+  factK: { fontSize: 16, lineHeight: 22, flexShrink: 0 },
+  factV: { fontSize: 16, lineHeight: 22, fontWeight: "600", textAlign: "right", flexShrink: 1 },
+  factBig: { fontSize: 24, lineHeight: 32, fontWeight: "700", textAlign: "right", flexShrink: 1 },
   empty: { alignItems: "center", paddingTop: 56, paddingHorizontal: 12, gap: 6 },
   emptyT: { fontSize: 20, lineHeight: 28, fontWeight: "700", textAlign: "center" },
   emptyS: { fontSize: 16, lineHeight: 23, textAlign: "center", marginBottom: 10 },

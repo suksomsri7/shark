@@ -32,7 +32,7 @@ const CAMERA = loadCamera();
 const NO_OUTLINE = { outlineStyle: "none" } as object;
 const QR_PREFIX = "SHARK-MC:";
 
-export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = false, onBack, refreshKey = 0 }: { sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการฝั่งขวาแล้วฝั่งซ้ายต้องตรงกัน) */ refreshKey?: number; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
+export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, wide = false, onBack, refreshKey = 0 }: { sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการฝั่งขวาแล้วฝั่งซ้ายต้องตรงกัน) */ refreshKey?: number; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; onGift: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
   const { c } = useTheme();
   const t = useMbT();
   const { activeTenantId, user } = useAuth();
@@ -184,7 +184,8 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = fa
       {menu ? (
         <View style={styles.menuWrap}>
           <Glass pad={false} style={styles.menu}>
-            <Row first chevron={false} testID={openWeb.testID} title={openWeb.label} onPress={() => (setMenu(false), openWeb.open())} />
+            <Row first chevron={false} testID="member.home.gift" title={t("giftTitle")} onPress={() => (setMenu(false), onGift(systemId))} />
+            <Row chevron={false} testID={openWeb.testID} title={openWeb.label} onPress={() => (setMenu(false), openWeb.open())} />
           </Glass>
         </View>
       ) : null}

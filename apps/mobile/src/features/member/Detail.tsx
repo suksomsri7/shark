@@ -1,20 +1,23 @@
 // สมาชิกรายคน (จอ 2 · แท็บเล็ตจอ 13 ฝั่งขวา) — ใช้ซ้ำทั้งจอโทรศัพท์ [customerId] และช่องขวาของหน้าแรกบนแท็บเล็ต
 // ปุ่มหลัก "ให้แต้ม" ปุ่มรอง "ประทับตรา" (แสดงเมื่อร้านมีบัตรสะสมตรา) · คนที่เคยได้ 403 ตอนให้แต้ม = "ประทับตรา" เป็นปุ่มหลัก ไม่แสดง "ให้แต้ม" · ชื่อลูกค้าแสดงที่เดียว (ใต้รูป) แถบบนไม่ซ้ำ · "⋯" = เปิดแบบเว็บ
 // ตัวเลข 3 ตัว: แต้ม (wallet.get/members.get) · ตราสะสม (stamps.progress) · เงินในบัตร (wallet.get) — ร้านไม่มีให้ซ่อน
-// ปุ่ม → คำสั่ง: ให้แต้ม=points.quoteEarn+points.earnPurchase · ประทับ=stamps.add · ย้อนกลับ=stamps.void · แตะสิทธิ์=ไปจอรอรับของ
+// M5b: สิทธิ์ที่ใช้ได้ (rights.tsx · ดูอย่างเดียว) · ปุ่มรอง "แลกรางวัล" (redeem.tsx) · "⋯" › ขายบัตรของขวัญ (จอ giftcard)
+// ปุ่ม → คำสั่ง: ให้แต้ม=points.quoteEarn+points.earnPurchase · ประทับ=stamps.add · ย้อนกลับ=stamps.void · แลก=rewards.list+rewards.redeem · แตะของที่รอรับ=ไปจอรอรับของ
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Glass, IconBtn, LoadError, Loading, PrimaryButton } from "@/src/components/airy";
-import { Avatar, GhostButton, Heading, List, MbTopBar, Row, Toast } from "@/src/components/member/parts";
+import { Avatar, GhostButton, MbTopBar, Row, Toast } from "@/src/components/member/parts";
 import { Text } from "@/src/components/ui/text";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
 import { MemberApiError, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, pinClear, pinGet, pinOpen, pinSettle, recheckText, clearEarnDenied, type MemberFull, type StampCard, type StampProg, type Wallet } from "./api";
+import { RedeemSheet } from "./redeem";
+import { RightSheet, RightsList, type Right } from "./rights";
 import { PointsSheet, StampSheet, type Done } from "./sheets";
 import { useMbT } from "./strings";
 import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
-import { fmtBaht, fmtNum, pushRecent, recentScope, useEarnAllowed, useUnits, useWhen } from "./util";
+import { fmtBaht, fmtNum, pushRecent, recentScope, useEarnAllowed, useUnits } from "./util";
 import { type } from "@/src/theme/tokens";
 
 type Data = { m: MemberFull; wallet: Wallet | null; cards: StampCard[]; prog: StampProg[]; progOk: boolean };
@@ -24,17 +27,18 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
   const { c } = useTheme();
   const t = useMbT();
   const router = useRouter();
-  const when = useWhen();
   const { activeTenantId, user } = useAuth();
   const openWeb = useOpenAsWeb(systemId);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [sheet, setSheet] = useState<"earn" | "stamp" | null>(open ?? null);
+  const [sheet, setSheet] = useState<"earn" | "stamp" | "redeem" | null>(open ?? null);
   const [menu, setMenu] = useState(false);
   const [toast, setToast] = useState<{ text: string; bad?: boolean; eventId?: string; until?: number; unsure?: boolean; stuck?: boolean } | null>(null);
   const dataRef = useRef<Data | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [right, setRight] = useState<Right | null>(null);
+  const [noRedeem, setNoRedeem] = useState(false);
   const units = useUnits(systemId);
   const earn = useEarnAllowed(systemId);
   const seq = useRef(0);
@@ -152,7 +156,8 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
     ...(showStamps ? [{ key: "stamps", label: t("statStamps"), value: best ? `${Math.min(best.stamps, best.slots)}/${best.slots}` : `0/${(usable[0] ?? shopCards.find((x) => x.active)!).slots}` }] : []),
     ...(showMoney ? [{ key: "wallet", label: t("statWallet"), value: fmtBaht(wallet!.giftSatang) }] : []),
   ];
-  const rewards = wallet?.rewards ?? [];
+  // ปุ่มแลกแสดงเมื่อเซิร์ฟเวอร์บอกว่าคนนี้แลกให้ลูกค้าได้เท่านั้น (Q4: ต้องส่งมอบของได้) · เคยได้ 403 = ซ่อน
+  const canRedeem = !!wallet?.can.redeem && !noRedeem;
   const who = { id: m.id, name: m.name, tier: m.tier, points };
 
   return (
@@ -161,11 +166,12 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
       {menu ? (
         <View style={styles.menuWrap}>
           <Glass pad={false} style={styles.menu}>
-            <Row first testID={openWeb.testID} title={openWeb.label} chevron={false} left={null} onPress={() => (setMenu(false), openWeb.open())} />
+            {data?.wallet?.can.sellGiftCard ? <Row first testID="member.detail.gift" title={t("giftSellTo")} chevron={false} onPress={() => (setMenu(false), router.push({ pathname: "/member/giftcard", params: { sys: systemId, customerId: id, open: "sell" } }))} /> : null}
+            <Row first={!data?.wallet?.can.sellGiftCard} testID={openWeb.testID} title={openWeb.label} chevron={false} left={null} onPress={() => (setMenu(false), openWeb.open())} />
           </Glass>
         </View>
       ) : null}
-      <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (clearEarnDenied(), setRefreshing(true), await load(), setRefreshing(false))} tintColor={c.textMuted} />}>
+      <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (clearEarnDenied(), setNoRedeem(false), setRefreshing(true), await load(), setRefreshing(false))} tintColor={c.textMuted} />}>
         <View testID="member.detail.head" style={styles.head}>
           <Avatar name={m.name} size={64} />
           <Text style={[styles.name, { color: c.text }]} numberOfLines={2}>
@@ -183,40 +189,32 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
             </View>
           ))}
         </Glass>
-        <Heading>{t("rights")}</Heading>
-        {rewards.length === 0 ? (
-          <Text testID="member.detail.rights-empty" style={[styles.sub, { color: c.textDim, paddingHorizontal: 4 }]}>
-            {t("noRights")}
-          </Text>
-        ) : (
-          <List>
-            {rewards.map((r, i) => (
-              <Row
-                key={r.redemptionId}
-                first={i === 0}
-                testID={`member.detail.right.${r.redemptionId}`}
-                title={r.rewardName}
-                sub={r.expiresAt ? t("rightExpire", { d: when(r.expiresAt) }) : t("rightReward")}
-                onPress={() => router.push({ pathname: "/member/fulfil", params: { sys: systemId, code: r.qrCode || r.redemptionId } })}
-              />
-            ))}
-          </List>
-        )}
+        <RightsList wallet={wallet} onReward={(r) => router.push({ pathname: "/member/fulfil", params: { sys: systemId, code: r.qrCode || r.redemptionId } })} onRight={setRight} />
       </ScrollView>
       <View style={styles.foot}>
         {/* ให้แต้มไม่ได้ (เคยได้ 403) = ประทับตราเป็นปุ่มหลัก · ให้แต้มไม่แสดง */}
         {earn.allowed ? (
           <>
-            {shopCards.some((x) => x.active) ? <GhostButton testID="member.detail.stamp" label={t("stamp")} icon="check-square" onPress={() => setSheet("stamp")} /> : null}
+            {showStamps || canRedeem ? (
+              <View style={styles.pair}>
+                {showStamps ? <View style={styles.half}><GhostButton testID="member.detail.stamp" label={t("stamp")} icon="check-square" onPress={() => setSheet("stamp")} /></View> : null}
+                {canRedeem ? <View style={styles.half}><GhostButton testID="member.detail.redeem" label={t("redeem")} icon="gift" onPress={() => setSheet("redeem")} /></View> : null}
+              </View>
+            ) : null}
             {/* sheet ให้แต้ม: points.quoteEarn → points.earnPurchase */}
             <PrimaryButton testID="member.detail.earn" label={t("earn")} onPress={() => setSheet("earn")} />
           </>
-        ) : shopCards.some((x) => x.active) ? (
-          <PrimaryButton testID="member.detail.stamp" label={t("stamp")} onPress={() => setSheet("stamp")} />
-        ) : null}
+        ) : (
+          <>
+            {canRedeem && showStamps ? <GhostButton testID="member.detail.redeem" label={t("redeem")} icon="gift" onPress={() => setSheet("redeem")} /> : null}
+            {showStamps ? <PrimaryButton testID="member.detail.stamp" label={t("stamp")} onPress={() => setSheet("stamp")} /> : canRedeem ? <PrimaryButton testID="member.detail.redeem" label={t("redeem")} onPress={() => setSheet("redeem")} /> : null}
+          </>
+        )}
       </View>
       {toast ? <Toast testID="member.detail.toast" text={toast.text} bad={toast.bad} action={toast.eventId ? (toast.unsure ? t("recheck") : toast.until ? `${t("undo")} ${clock(Math.max(0, toast.until - now))}` : t("undo")) : undefined} onAction={() => void undo()} onClose={() => setToast(null)} closeLabel={t("close")} bottom={wide || embedded ? 150 : 170} wide={embedded} /> : null}
       <PointsSheet open={sheet === "earn"} onClose={() => setSheet(null)} systemId={systemId} who={who} units={units} allowed={earn.allowed} onDenied={earn.deny} onDone={show} onRefresh={() => load()} />
+      <RedeemSheet open={sheet === "redeem"} onClose={() => setSheet(null)} systemId={systemId} who={who} tierId={m.tier?.id ?? null} progress={prog} progOk={progOk} units={units} onDenied={() => setNoRedeem(true)} onDone={show} onRefresh={() => load("prog").then((ok) => (onChanged?.(), ok))} />
+      <RightSheet right={right} onClose={() => setRight(null)} />
       <StampSheet open={sheet === "stamp"} onClose={() => setSheet(null)} systemId={systemId} who={who} cards={usable} progress={prog} units={units} onOpenWeb={() => (setSheet(null), openWeb.open())} onDone={show} onRefresh={() => load("prog")} />
     </View>
   );
@@ -233,6 +231,8 @@ const styles = StyleSheet.create({
   stat: { flex: 1, alignItems: "center", gap: 2 },
   statN: { fontSize: 28, lineHeight: 36, fontWeight: "700", alignSelf: "stretch", textAlign: "center" },
   statL: { fontSize: type.sub, lineHeight: 20 },
+  pair: { flexDirection: "row", gap: 10 },
+  half: { flex: 1 },
   foot: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14, gap: 10 },
   menuWrap: { position: "absolute", top: 56, right: 16, width: 220, zIndex: 5 },
   menu: { overflow: "hidden" },

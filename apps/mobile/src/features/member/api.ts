@@ -5,7 +5,7 @@
 import { ApiError, BASE_URL, api } from "@/src/api/client";
 import { getLang } from "@/src/i18n";
 import { getTenantId, getToken } from "@/src/lib/session";
-import { mbTranslate } from "./strings";
+import { mbTranslate, type MbKey } from "./strings";
 
 type OpDef = { id: string; method: "GET" | "POST"; path: string };
 const def = (id: string, method: OpDef["method"], path: string): OpDef => ({ id, method, path });
@@ -28,6 +28,12 @@ export const OP = {
   wallet: def("wallet.get", "GET", "/members/{id}/wallet"),
   earnPurchase: def("points.earnPurchase", "POST", "/members/{id}/points/earn-purchase"),
   units: def("units.mine", "GET", "/units/mine"),
+  rewardList: def("rewards.list", "GET", "/rewards"),
+  redeem: def("rewards.redeem", "POST", "/members/{id}/rewards/redeem"),
+  giftSettings: def("giftcards.settings.get", "GET", "/giftcards/settings"),
+  giftSell: def("giftcards.sell", "POST", "/giftcards"),
+  giftBalance: def("giftcards.balance", "GET", "/giftcards/{number}/balance"),
+  giftReload: def("giftcards.reload", "POST", "/giftcards/{number}/reload"),
 } as const;
 
 export class MemberApiError extends ApiError {
@@ -98,6 +104,8 @@ export function recheckText(e: unknown): string {
   return mbErrorText(e);
 }
 const TIMEOUT_MS = 20_000;
+/** ขาย/เติมบัตรของขวัญ: เซิร์ฟเวอร์เปิดบิลในธุรกรรมเดียว (เพดาน 30 วินาที) และ PIN ส่งมาครั้งเดียว ⇒ รอนานกว่างานอื่น ไม่ตัดสายก่อนเซิร์ฟเวอร์ตอบ */
+const GIFT_TIMEOUT_MS = 50_000;
 
 /** รหัสกันกดซ้ำ — ออกใหม่ 1 ตัวต่อการกด 1 ครั้ง · ลองใหม่ของการกดเดิมใช้ตัวเดิม */
 export function newKey(): string {
@@ -105,7 +113,7 @@ export function newKey(): string {
   return `mb-${Date.now().toString(36)}-${r()}${r()}`;
 }
 
-type CallOpts = { systemId: string; params?: Record<string, string>; query?: Record<string, string>; body?: unknown; key?: string };
+type CallOpts = { systemId: string; params?: Record<string, string>; query?: Record<string, string>; body?: unknown; key?: string; timeoutMs?: number };
 
 async function call<T>(op: OpDef, o: CallOpts): Promise<T> {
   const [token, tenantId] = await Promise.all([getToken(), getTenantId()]);
@@ -117,7 +125,7 @@ async function call<T>(op: OpDef, o: CallOpts): Promise<T> {
   const qs = o.query ? `?${new URLSearchParams(o.query).toString()}` : "";
   const write = op.method !== "GET";
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctl.abort(), o.timeoutMs ?? TIMEOUT_MS);
   let res: Response;
   try {
     res = await fetch(`${BASE_URL}/api/mobile/v1/member${path}${qs}`, { method: op.method, headers, body: o.body === undefined ? undefined : JSON.stringify(o.body), signal: ctl.signal });
@@ -146,10 +154,22 @@ export const isNotFound = (e: unknown): boolean => e instanceof ApiError && e.st
 /** ซ่อนแถว/ส่วนนั้นเงียบ ๆ ได้ (ไม่มีสิทธิ์ หรือคำสั่งนั้นยังไม่เปิดให้แอป) */
 export const isHidden = (e: unknown): boolean => isDenied(e) || isNotFound(e);
 
+/** `error.hint` ที่ขอจากเซิร์ฟเวอร์ (M5B-SCREENS.md ข้อ 4) → ข้อความของจอ · ไม่มี hint = ข้อความของเซิร์ฟเวอร์ */
+const HINT_TEXT: Record<string, MbKey> = {
+  points_not_enough: "noPoints",
+  stamps_not_enough: "noStamps",
+  reward_out_of_stock: "rewardGone",
+  reward_monthly_limit: "rewardMonthly",
+  reward_tier_required: "rewardTier",
+  reward_unit_mismatch: "rewardUnit",
+  reward_closed: "rewardClosed",
+};
 /** ข้อผิดพลาด → ข้อความในจอ ตามภาษา · ข้อความดิบเรื่อง Idempotency-Key ไม่ขึ้นจอ · คำว่า PIN ไม่ขึ้นจอ (ใช้ "รหัสพนักงาน") */
 export function mbErrorText(e: unknown): string {
   const lang = getLang();
   if (!(e instanceof ApiError)) return mbTranslate(lang, "offline");
+  const known = e instanceof MemberApiError && !e.unsure ? HINT_TEXT[e.hint ?? ""] : undefined;
+  if (known) return mbTranslate(lang, known);
   if (e instanceof MemberApiError && e.unsure) return mbTranslate(lang, "unsure");
   if (e instanceof MemberApiError && e.hint === "pin_incorrect") return mbTranslate(lang, "pinWrong");
   if (e instanceof MemberApiError && e.hint === "pin_required") return mbTranslate(lang, "pinNeeded");
@@ -188,11 +208,26 @@ export const subscribeEarnDenied = (f: () => void): (() => void) => (noEarnSubs.
 export const earnDeniedVersion = (): number => noEarnVer;
 
 // ───────── ชนิดของคำตอบ (เฉพาะช่องที่จอใช้ · ไม่ใช้ partyId / referredById / attribution) ─────────
-export type Tier = { name: string; color?: string } | null;
+export type Tier = { id?: string; name: string; color?: string } | null;
 export type MemberRow = { id: string; memberCode: string; name: string; phoneMasked: string; tier: Tier; points: number };
 export type MemberFull = { id: string; memberCode: string; name: string; phoneMasked: string; tier: Tier; points: number };
 export type WalletReward = { redemptionId: string; rewardName: string; qrCode: string; expiresAt: string | null };
-export type Wallet = { points: number; rewards: WalletReward[]; giftSatang: number; giftCount: number };
+/** ใช้เฉพาะช่องที่จอแสดง · ไม่มีช่องโค้ดของ voucher/คูปอง (จอไม่อ่านแม้เซิร์ฟเวอร์ส่งมา) */
+export type WalletVoucher = { id: string; name: string; kind: string; value: number; minSatang: number | null; expiresAt: string | null };
+export type WalletCoupon = { id: string; name: string; type: string; percent: number | null; valueSatang: number | null; minSatang: number | null; endAt: string | null };
+export type WalletGift = { id: string; numberMasked: string; balanceSatang: number; expiresAt: string | null };
+/** can = งานที่คนนี้ทำได้ (เซิร์ฟเวอร์ตัดสิน) — ไม่มีช่องนี้ = ทำไม่ได้ ⇒ ไม่แสดงปุ่ม */
+export type Wallet = { points: number; rewards: WalletReward[]; vouchers: WalletVoucher[]; coupons: WalletCoupon[]; gifts: WalletGift[]; giftSatang: number; giftCount: number; can: { redeem: boolean; sellGiftCard: boolean } };
+export type Reward = { id: string; name: string; description: string | null; pointsCost: number; stampCardId: string | null; stampsCost: number; stock: number | null; tierDefIds: string[]; unitIds: string[]; pickupDays: number };
+/** รหัสรับของ: ใครถือรหัส = รับของได้ ⇒ อยู่ในแผ่นผลเท่านั้น ไม่เก็บ */
+export type RedeemResult = { redemptionId: string; qrCode: string; code: string; expiresAt: string | null };
+export type PayType = "CASH" | "TRANSFER" | "PROMPTPAY";
+export type GiftShop = { enabled: boolean; reloadable: boolean; posReady: boolean; denominations: number[]; expiryMonths: number; canSell: boolean };
+export type GiftCardInfo = { numberMasked: string; balanceSatang: number; expiresAt: string | null; status: string; reloadable: boolean };
+/** pin = null เมื่อเป็นคำตอบซ้ำของรายการเดิม (เซิร์ฟเวอร์ไม่เก็บ PIN) */
+export type GiftSold = { number: string; pin: string | null; expiresAt: string | null };
+export type GiftSellBody = { satang: number; pay: PayType; unitId: string; buyerId: string | null; forOther: boolean; otherName: string };
+export type GiftReloadBody = { satang: number; pay: PayType; unitId: string };
 export type StampCard = { id: string; name: string; slots: number; pinRequired: boolean; rewardKind: string; rewardPoints: number | null; active: boolean; staffOk: boolean; unitIds: string[] };
 export type StampProg = { cardId: string; stamps: number; slots: number; cycle: number };
 /** satangPerPoint: อัตราฐานจากเซิร์ฟเวอร์ (null = ร้านปิดการให้แต้ม) · daily: เพดานของวันนี้ก่อนรายการนี้ (null = ไม่ตั้งเพดาน) */
@@ -220,6 +255,9 @@ const rowOf = (m: Raw): MemberRow => ({
   points: Number(m.points ?? 0),
 });
 
+const posOrNull = (v: unknown): number | null => (typeof v === "number" && v > 0 ? v : null);
+const past = (v: unknown): boolean => typeof v === "string" && new Date(v).getTime() < Date.now();
+
 export const memberApi = {
   /** op members.search */
   search: async (systemId: string, q: string): Promise<MemberRow[]> => {
@@ -236,15 +274,19 @@ export const memberApi = {
   get: async (systemId: string, id: string): Promise<MemberFull> => {
     const r = await call<Raw>(OP.get, { systemId, params: { id } });
     const p = r.profile ?? {};
-    return { id: String(p.id ?? id), memberCode: String(p.memberCode ?? ""), name: String(p.name ?? ""), phoneMasked: String(p.phoneMasked ?? ""), tier: p.tier ? { name: String(p.tier.name), color: p.tier.color } : null, points: Number(r.stats?.points ?? 0) };
+    return { id: String(p.id ?? id), memberCode: String(p.memberCode ?? ""), name: String(p.name ?? ""), phoneMasked: String(p.phoneMasked ?? ""), tier: p.tier ? { id: p.tier.id ? String(p.tier.id) : undefined, name: String(p.tier.name), color: p.tier.color } : null, points: Number(r.stats?.points ?? 0) };
   },
   /** op wallet.get */
   wallet: async (systemId: string, id: string): Promise<Wallet> => {
     const r = await call<Raw>(OP.wallet, { systemId, params: { id } });
-    const gifts = (Array.isArray(r.giftCards) ? r.giftCards : []).filter((g: Raw) => String(g.status ?? "ACTIVE").toUpperCase() === "ACTIVE");
+    const gifts = (Array.isArray(r.giftCards) ? r.giftCards : []).filter((g: Raw) => String(g.status ?? "ACTIVE").toUpperCase() === "ACTIVE" && !past(g.expiresAt));
     return {
       points: Number(r.points?.balance ?? 0),
       rewards: (Array.isArray(r.rewardsPending) ? r.rewardsPending : []).map((x: Raw) => ({ redemptionId: String(x.redemptionId), rewardName: String(x.rewardName ?? ""), qrCode: String(x.qrCode ?? ""), expiresAt: x.expiresAt ?? null })),
+      vouchers: (Array.isArray(r.vouchers) ? r.vouchers : []).filter((v: Raw) => v.status === "ACTIVE" && !past(v.expiresAt)).map((v: Raw) => ({ id: String(v.id), name: String(v.name ?? ""), kind: String(v.kind ?? ""), value: Number(v.value ?? 0), minSatang: posOrNull(v.minSatang), expiresAt: v.expiresAt ?? null })),
+      coupons: (Array.isArray(r.coupons) ? r.coupons : []).map((x: Raw) => ({ id: String(x.id), name: String(x.name ?? ""), type: String(x.type ?? ""), percent: posOrNull(x.percent), valueSatang: posOrNull(x.valueSatang), minSatang: posOrNull(x.minSpendSatang), endAt: x.endAt ?? null })),
+      gifts: gifts.map((g: Raw) => ({ id: String(g.id), numberMasked: String(g.numberMasked ?? ""), balanceSatang: Number(g.balanceSatang ?? 0), expiresAt: g.expiresAt ?? null })),
+      can: { redeem: r.can?.redeem === true, sellGiftCard: r.can?.sellGiftCard === true },
       giftSatang: gifts.reduce((s: number, g: Raw) => s + Number(g.balanceSatang ?? 0), 0),
       giftCount: gifts.length,
     };
@@ -322,6 +364,40 @@ export const memberApi = {
     const r = await call<Raw>(OP.cancel, { systemId, params: { id }, key, body: { reason } });
     return { already: r.already === true, refundedPoints: Number(r.refundedPoints ?? 0), refundedStamps: Number(r.refundedStamps ?? 0) };
   },
+  /** op rewards.list — เฉพาะที่ลูกค้าแลกได้ตอนนี้ (เปิดอยู่ · แสดงกับลูกค้า · อยู่ในช่วงวันที่) */
+  rewards: async (systemId: string): Promise<Reward[]> => {
+    const r = await call<{ items: Raw[] }>(OP.rewardList, { systemId });
+    return (r.items ?? [])
+      .filter((x) => x.active !== false && x.showToCustomer !== false && !past(x.endAt) && !(typeof x.startAt === "string" && new Date(x.startAt).getTime() > Date.now()))
+      .map((x) => ({ id: String(x.id), name: String(x.name ?? ""), description: x.description ? String(x.description) : null, pointsCost: Number(x.pointsCost ?? 0), stampCardId: x.stampCardId ?? null, stampsCost: Number(x.stampsCost ?? 0), stock: typeof x.stock === "number" ? x.stock : null, tierDefIds: Array.isArray(x.tierDefIds) ? x.tierDefIds.map(String) : [], unitIds: Array.isArray(x.unitIds) ? x.unitIds.map(String) : [], pickupDays: Number(x.pickupDays ?? 0) }));
+  },
+  /** op rewards.redeem — ยิงซ้ำรหัสเดิม = ใบแลกเดิม (ไม่ตัดแต้มซ้ำ) */
+  redeem: async (systemId: string, id: string, rewardId: string, unitId: string | null, key: string): Promise<RedeemResult> => {
+    const r = await call<Raw>(OP.redeem, { systemId, params: { id }, key, body: { rewardId, ...(unitId ? { unitId } : {}) } });
+    return { redemptionId: String(r.redemptionId ?? ""), qrCode: String(r.qrCode ?? ""), code: String(r.code ?? ""), expiresAt: r.expiresAt ?? null };
+  },
+  /** op giftcards.settings.get — เท่าที่หน้าร้านต้องรู้ */
+  giftShop: async (systemId: string): Promise<GiftShop> => {
+    const r = await call<Raw>(OP.giftSettings, { systemId });
+    return { enabled: r.enabled === true, reloadable: r.reloadable === true, posReady: r.posReady !== false, denominations: (Array.isArray(r.denominations) ? r.denominations : []).map(Number).filter((n: number) => n > 0), expiryMonths: Number(r.expiryMonths ?? 0), canSell: r.can?.sell === true };
+  },
+  /** op giftcards.balance — ไม่พบ = null */
+  giftBalance: async (systemId: string, number: string): Promise<GiftCardInfo | null> => {
+    const r = await call<Raw | null>(OP.giftBalance, { systemId, params: { number } });
+    if (!r) return null;
+    return { numberMasked: String(r.numberMasked ?? maskGift(number)), balanceSatang: Number(r.balanceSatang ?? 0), expiresAt: r.expiresAt ?? null, status: String(r.status ?? ""), reloadable: r.reloadable === true };
+  },
+  /** op giftcards.sell — 🔴 คำตอบมี PIN ครั้งเดียว: ผู้เรียกเก็บไว้ใน state ของแผ่นผลเท่านั้น ห้ามเข้า pin store/ที่เก็บในเครื่อง/ล็อก */
+  giftSell: async (systemId: string, b: GiftSellBody, key: string): Promise<GiftSold> => {
+    const recipient = !b.buyerId ? { print: true } : b.forOther ? { contact: b.otherName ? { name: b.otherName } : {} } : { customerId: b.buyerId };
+    const r = await call<Raw>(OP.giftSell, { systemId, key, timeoutMs: GIFT_TIMEOUT_MS, body: { satang: b.satang, ...(b.buyerId ? { buyerCustomerId: b.buyerId } : {}), recipient, payMethods: [{ type: b.pay, amountSatang: b.satang }], unitId: b.unitId } });
+    return { number: String(r.number ?? ""), pin: typeof r.pin === "string" && r.pin ? r.pin : null, expiresAt: r.expiresAt ?? null };
+  },
+  /** op giftcards.reload */
+  giftReload: async (systemId: string, number: string, b: GiftReloadBody, key: string): Promise<{ balanceAfter: number }> => {
+    const r = await call<Raw>(OP.giftReload, { systemId, params: { number }, key, timeoutMs: GIFT_TIMEOUT_MS, body: { satang: b.satang, payMethods: [{ type: b.pay, amountSatang: b.satang }], unitId: b.unitId } });
+    return { balanceAfter: Number(r.balanceAfter ?? 0) };
+  },
   /** op fields.layout */
   layout: async (systemId: string): Promise<Section[]> => {
     const r = await call<{ sections: Raw[] }>(OP.layout, { systemId });
@@ -346,6 +422,13 @@ export const memberApi = {
 };
 
 const redOf = (x: Raw): Redemption => ({ id: String(x.id), code: String(x.code ?? ""), qrCode: x.qrCode ?? null, rewardName: String(x.rewardName ?? ""), memberName: String(x.memberName ?? ""), status: String(x.status ?? "PENDING"), createdAt: String(x.createdAt ?? ""), expiresAt: x.expiresAt ?? null });
+
+/** เลขบัตรที่พิมพ์/ยิงมา → รูปที่ระบบใช้ (พิมพ์แค่ 8 หลัก = เติม GC-) */
+export function giftNumberOf(raw: string): string {
+  const v = raw.replace(/\s+/g, "").toUpperCase();
+  return /^\d{8}$/.test(v) ? `GC-${v}` : v.replace(/^GC(?=\d)/, "GC-");
+}
+export const maskGift = (number: string): string => `GC-****${number.slice(-4)}`;
 
 // ───────── ระบบสมาชิกของร้าน (ทะเบียนเดียวกับแถบบน · GET secretary/systems) ─────────
 export async function memberSystemId(): Promise<string | null> {

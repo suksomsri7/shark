@@ -22,6 +22,9 @@ export function amountToSatang(text: string): number {
 }
 export const fmtBaht = (satang: number): string => `฿${fmtNum(satang / 100)}`;
 
+/** เงินที่ต้องเห็นเศษสตางค์ (ยอดบัตรของขวัญ · ยอดรับเงิน) */
+export const fmtMoney = (satang: number): string => (satang % 100 === 0 ? fmtBaht(satang) : `฿${fmtNum(Math.floor(satang / 100))}.${String(satang % 100).padStart(2, "0")}`);
+
 const TH_M = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const EN_M = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY = 86_400_000;
@@ -38,6 +41,19 @@ export function whenText(iso: string | null | undefined, lang: Lang): string {
   if (diff === 1) return mbTranslate(lang, "yesterday");
   return lang === "en" ? `${EN_M[d.getUTCMonth()]} ${d.getUTCDate()}` : `${d.getUTCDate()} ${TH_M[d.getUTCMonth()]}`;
 }
+/** วันหมดอายุ: "31 ธ.ค." · คนละปีกับวันนี้ = ใส่ปี (ไทย พ.ศ. · อังกฤษ ค.ศ.) */
+export function dayText(iso: string | null | undefined, lang: Lang): string {
+  const t = iso ? new Date(iso).getTime() : NaN;
+  if (Number.isNaN(t)) return "";
+  const d = bkk(t);
+  const y = d.getUTCFullYear();
+  const yr = y === bkk(Date.now()).getUTCFullYear() ? "" : lang === "en" ? `, ${y}` : ` ${y + 543}`;
+  return lang === "en" ? `${EN_M[d.getUTCMonth()]} ${d.getUTCDate()}${yr}` : `${d.getUTCDate()} ${TH_M[d.getUTCMonth()]}${yr}`;
+}
+export const useDay = () => {
+  const lang = useLang();
+  return useCallback((iso: string | null | undefined) => dayText(iso, lang), [lang]);
+};
 export const useWhen = () => {
   const lang = useLang();
   return useCallback((iso: string | null | undefined) => whenText(iso, lang), [lang]);
