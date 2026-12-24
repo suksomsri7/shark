@@ -763,14 +763,15 @@ export async function archiveCard(ctx: KanbanCtx, cardId: string): Promise<Kanba
 /**
  * กู้คืนการ์ดจากคลัง — คอลัมน์เดิมยังใช้งานได้ → กลับไปคอลัมน์เดิม (ท้ายคอลัมน์)
  * คอลัมน์เดิมถูกเก็บไปแล้ว → ไปคอลัมน์แรกของบอร์ด (เรียงเหมือน `getBoard`)
+ * ไม่ได้อยู่ในคลัง (กู้ซ้ำ) = คืนการ์ดตามที่เป็นอยู่ ไม่ขยับ ไม่มีประวัติ/สัญญาณ (K3d · เท่า `archive.restoreColumn`)
  */
 export async function restoreCard(ctx: KanbanCtx, cardId: string): Promise<KanbanCard> {
   await assertCardRole(ctx, cardId, "EDITOR");
   const card = await prisma.kanbanCard.findFirst({
     where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
-    select: { id: true, boardId: true, columnId: true },
   });
   if (!card) throw new KanbanNotFoundError("ไม่พบการ์ดนี้");
+  if (card.status !== "ARCHIVED") return card;
 
   const originalColumn = await prisma.kanbanColumn.findFirst({
     where: { id: card.columnId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" },
@@ -790,6 +791,9 @@ export async function restoreCard(ctx: KanbanCtx, cardId: string): Promise<Kanba
   const restored = await prisma.$transaction(async (tx) => {
     // K3d: คิดตำแหน่งหลังได้ล็อกคอลัมน์ (จุดเดียวกับ `moveCard`) — เดิมอ่านนอกธุรกรรม กู้หลายใบพร้อมกันได้คีย์ซ้ำ แล้วลากแทรก/ทำสำเนาตรงคู่นั้นพัง
     await lockColumns(tx, ctx, [targetColumnId]);
+    await tx.$queryRaw`SELECT "id" FROM "KanbanCard" WHERE "id" = ${card.id} FOR UPDATE`;
+    const now = await tx.kanbanCard.findUniqueOrThrow({ where: { id: card.id } });
+    if (now.status !== "ARCHIVED") return { row: now, changed: false }; // อีกคำขอกู้ไปแล้วระหว่างรอล็อก
     const last = await tx.kanbanCard.findFirst({
       where: { columnId: targetColumnId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE", position: { not: null }, id: { not: card.id } },
       orderBy: { position: "desc" },
@@ -808,10 +812,11 @@ export async function restoreCard(ctx: KanbanCtx, cardId: string): Promise<Kanba
       type: "CARD_RESTORED",
       data: { columnId: targetColumnId },
     });
-    return tx.kanbanCard.findFirstOrThrow({ where: { id: card.id, tenantId: ctx.tenantId, systemId: ctx.systemId } });
+    return { row: await tx.kanbanCard.findUniqueOrThrow({ where: { id: card.id } }), changed: true };
   }, TX_OPTS);
+  if (!restored.changed) return restored.row;
   await publishBoardSignal(ctx, card.boardId, boardSignal({ type: "card.restored", boardId: card.boardId, cardId: card.id, columnId: targetColumnId }));
-  return restored;
+  return restored.row;
 }
 
 export type ArchivedCardRow = {

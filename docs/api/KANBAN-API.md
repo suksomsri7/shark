@@ -1703,7 +1703,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/reopen" \
 
 #### `cards.restore`
 
-**POST /cards/{id}/restore** - Bring an archived card back onto the board. · scope: `kanban.card.delete` · write
+**POST /cards/{id}/restore** - Bring an archived card back onto the board, at the end of its column. A card that is not archived is left exactly as it is. · scope: `kanban.card.delete` · write
 
 Path parameters: `id` (required).
 

@@ -453,7 +453,7 @@ const cardsRestore = defineKanbanOp({
   path: "/cards/{id}/restore",
   kind: "write",
   action: "kanban.card.delete",
-  summary: "Bring an archived card back onto the board.",
+  summary: "Bring an archived card back onto the board, at the end of its column. A card that is not archived is left exactly as it is.",
   label: "กู้การ์ดคืน",
   // tool: CARD_RESTORE_TOOL,
   test: "K1.15-S1.3",
