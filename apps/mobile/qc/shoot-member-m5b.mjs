@@ -20,7 +20,11 @@ const NOW = "2026-12-24T09:00:00+07:00";
 mkdirSync(OUT, { recursive: true });
 
 // ───────── ข้อมูล mock ─────────
+// 🔴 รูปเดียวกับคำตอบจริงของทางเข้าแอปทุกช่อง (ชื่อ ชนิด รหัสสถานะ รูป error): src/lib/modules/member/api/{app-loyalty,ops/*}.ts · lib/api/{respond,dispatch,app-gateway}.ts
+//    สัญญาเปลี่ยน = แก้ที่นี่ด้วย · วันที่เป็น ISO UTC เหมือน JSON ของเซิร์ฟเวอร์
 const SYS = "ms1";
+/** เวลาไทย → ISO UTC (รูปที่ JSON ของเซิร์ฟเวอร์ส่ง) */
+const iso = (th) => new Date(th.replace(" ", "T") + "+07:00").toISOString();
 const TIER = (n) => ({ id: "t" + n, key: n, name: n, color: "AMBER" });
 const M = {
   m1: { id: "m1", memberCode: "M-00124", name: "สมหญิง ใจดี", phoneMasked: "081-xxx-4412", tier: TIER("ทอง"), points: 1240, status: "ACTIVE" },
@@ -29,20 +33,20 @@ const M = {
 };
 const CARDS = [{ id: "c1", name: "บัตรกาแฟ ครบ 10 ฟรี 1", slots: 10, pinRequired: false, rewardKind: "REWARD", rewardConfig: {}, active: true, ruleConfig: { allowStaffScan: true } }];
 const PROG = [{ cardId: "c1", name: "บัตรกาแฟ ครบ 10 ฟรี 1", slots: 10, stamps: 7, cycle: 1 }];
-// โค้ดที่ไม่ควรถึงจอ: ใส่ไว้ในคำตอบจำลองโดยตั้งใจ แล้วตรวจว่าไม่โผล่ใน DOM (SECRET_CODES)
+// เซิร์ฟเวอร์ไม่ส่งโค้ด voucher/คูปองแล้ว · ภาพที่ตั้ง flag `leaky` ใส่โค้ดเข้าไปโดยตั้งใจ เพื่อตรวจว่าจอไม่แสดงแม้หลุดมา
 const SECRET_CODES = ["V-SECRET1", "BDAY-SECRET"];
 const VOUCHERS = [
-  { id: "v1", code: SECRET_CODES[0], name: "ส่วนลด 50 บาท", kind: "FIXED", value: 5000, minSatang: 30000, expiresAt: "2026-12-31T23:59:00+07:00", status: "ACTIVE" },
-  { id: "v2", name: "เค้กวันเกิดฟรี 1 ชิ้น", kind: "FREE_ITEM", value: 0, minSatang: null, expiresAt: "2027-01-15T23:59:00+07:00", status: "ACTIVE" },
-  { id: "v3", name: "ใบที่ใช้ไปแล้ว", kind: "FIXED", value: 1000, minSatang: null, expiresAt: "2027-01-15T23:59:00+07:00", status: "USED" },
-  { id: "v4", name: "ใบที่หมดอายุ", kind: "FIXED", value: 1000, minSatang: null, expiresAt: "2026-11-15T23:59:00+07:00", status: "EXPIRED" },
+  { id: "v1", name: "ส่วนลด 50 บาท", kind: "FIXED", value: 5000, minSatang: 30000, expiresAt: iso("2026-12-31 23:59:00"), status: "ACTIVE" },
+  { id: "v2", name: "เค้กวันเกิดฟรี 1 ชิ้น", kind: "FREE_ITEM", value: 0, minSatang: null, expiresAt: iso("2027-01-15 23:59:00"), status: "ACTIVE" },
+  { id: "v3", name: "ใบที่ใช้ไปแล้ว", kind: "FIXED", value: 1000, minSatang: null, expiresAt: iso("2027-01-15 23:59:00"), status: "USED" },
+  { id: "v4", name: "ใบที่หมดอายุ", kind: "FIXED", value: 1000, minSatang: null, expiresAt: iso("2026-11-15 23:59:00"), status: "EXPIRED" },
 ];
 const COUPONS = [
-  { id: "k1", code: SECRET_CODES[1], name: "ปีใหม่ลด 15%", type: "PERCENT", percent: 15, valueSatang: null, minSpendSatang: 50000, endAt: "2027-01-05T23:59:00+07:00" },
+  { id: "k1", name: "ปีใหม่ลด 15%", type: "PERCENT", percent: 15, valueSatang: null, minSpendSatang: 50000, endAt: iso("2027-01-05 23:59:00") },
   { id: "k2", name: "ลดค่าส่ง 40 บาท", type: "FIXED", percent: null, valueSatang: 4000, minSpendSatang: null, endAt: null },
 ];
-const WALLET = { points: { balance: 1240, expiringSoon: [] }, vouchers: VOUCHERS, coupons: COUPONS, giftCards: [{ id: "g1", numberMasked: "GC-****4821", balanceSatang: 50000, expiresAt: "2028-12-24T23:59:00+07:00", status: "ACTIVE" }, { id: "g2", numberMasked: "GC-****0007", balanceSatang: 0, expiresAt: null, status: "DEPLETED" }], rewardsPending: [{ redemptionId: "r1", rewardName: "กาแฟฟรี 1 แก้ว", qrCode: "QR-1001", expiresAt: "2026-12-31T18:00:00+07:00" }], stamps: [], tierBenefits: {} };
-const RW = (o) => ({ description: null, kind: "ITEM", pointsCost: 0, stampCardId: null, stampsCost: null, stock: null, active: true, tierDefIds: [], perMemberMonthly: null, startAt: null, endAt: null, unitIds: [], pickupDays: 14, showToCustomer: true, ...o });
+const WALLET = { points: { balance: 1240, expiringSoon: [] }, vouchers: VOUCHERS, coupons: COUPONS, giftCards: [{ id: "g1", numberMasked: "GC-****4821", balanceSatang: 50000, expiresAt: iso("2028-12-24 23:59:00"), status: "ACTIVE" }, { id: "g2", numberMasked: "GC-****0007", balanceSatang: 0, expiresAt: null, status: "DEPLETED" }], rewardsPending: [{ redemptionId: "r1", rewardName: "กาแฟฟรี 1 แก้ว", qrCode: "QR-1001", expiresAt: iso("2026-12-31 18:00:00") }], stamps: PROG.map(({ cardId, name, stamps, slots, cycle }) => ({ cardId, name, stamps, slots, cycle })), tierBenefits: { tier: TIER("ทอง"), discountPct: 5, discountMaxSatang: 0, discountFixedSatang: 0, pointMultiplier: 1.5, priorityBookingDays: 0, noPointExpiry: false, cancelFeeDiscountPct: 0, freeServices: [] } };
+const RW = (o) => ({ description: null, pointsCost: 0, stampCardId: null, stampsCost: null, stock: null, active: true, tierDefIds: [], startAt: null, endAt: null, unitIds: [], pickupDays: 14, showToCustomer: true, ...o });
 const REWARDS = [
   RW({ id: "w1", name: "แก้วน้ำร้าน", pointsCost: 500, stock: 3, description: "แก้วเก็บความเย็น 500 มล. เลือกสีได้ที่เคาน์เตอร์" }),
   RW({ id: "w2", name: "เสื้อยืดลายพิเศษ", pointsCost: 2000, stock: 10 }),
@@ -54,10 +58,22 @@ const REWARDS = [
   RW({ id: "w8", name: "ของที่ซ่อนจากลูกค้า", pointsCost: 1, showToCustomer: false }),
   RW({ id: "w9", name: "ของเฉพาะเชียงใหม่", pointsCost: 50, unitIds: ["u2"] }),
 ];
-const RED = { redemptionId: "r9", qrCode: "aB3_x-Zk91QwErTy", code: "K7M3QX", expiresAt: "2027-01-07T09:00:00+07:00", pointsCost: 500, stampsCost: 0 };
-const GC = { "GC-12344821": { balanceSatang: 50000, status: "ACTIVE", expiresAt: "2028-12-24T23:59:00+07:00", reloadable: true }, "GC-55550007": { balanceSatang: 0, status: "EXPIRED", expiresAt: "2026-11-01T23:59:00+07:00", reloadable: false } };
-const GIFT_PIN = "738105", GIFT_NO = "GC-90417736";
-const GIFT_SHOP = { enabled: true, reloadable: true, posReady: true, denominations: [50000, 100000, 200000, 500000], expiryMonths: 24, can: { sell: true } };
+const RED = { redemptionId: "r9", qrCode: "aB3_x-Zk91QwErTy", code: "K7M3QX", expiresAt: iso("2027-01-07 09:00:00") };
+const GC = { "GC-12344821": { balanceSatang: 50000, status: "ACTIVE", expiresAt: iso("2028-12-24 23:59:00"), reloadable: true }, "GC-55550007": { balanceSatang: 0, status: "EXPIRED", expiresAt: iso("2026-11-01 23:59:00"), reloadable: false } };
+const GIFT_PIN = "738105", GIFT_NO = "GC-90417736", NEW_PIN = "264951";
+const CARD_NO = { g1: "GC-12344821", g9: GIFT_NO }; // id → เลขเต็ม (รู้เฉพาะเซิร์ฟเวอร์)
+const DENY = "บัญชีของคุณยังไม่มีสิทธิ์ทำรายการนี้ — ขอสิทธิ์จากเจ้าของร้าน";
+const REFUSE = {
+  points_not_enough: ["แต้มคงเหลือไม่พอ (มี 240 แต้ม ต้องใช้ 500 แต้ม)", "The member does not have enough points for this reward."],
+  stamps_not_enough: ["ตราไม่พอสำหรับแลกรางวัลนี้ (มี 3 ตรา ต้องใช้ 5 ตรา) — สะสมเพิ่มก่อนแล้วลองใหม่", "The member does not have enough stamps for this reward."],
+  reward_out_of_stock: ["ของรางวัลนี้หมดแล้ว — รอร้านเติมสต็อกใหม่", "This reward is out of stock."],
+  reward_monthly_limit: ["ของรางวัลนี้แลกได้ไม่เกิน 1 ชิ้น/คน/เดือน — เดือนนี้แลกครบแล้ว", "The member has already redeemed this reward as often as allowed this month."],
+  reward_tier_required: ["สมาชิกคนนี้ยังไม่ถึงระดับที่ของรางวัลนี้กำหนดไว้", "The member's tier is not eligible for this reward."],
+  reward_unit_mismatch: ["ของรางวัลนี้รับได้เฉพาะบางสาขา — เลือกสาขาที่ร่วมรายการ", "This reward is not available at this branch."],
+  reward_closed: ["ของรางวัลนี้ปิดใช้งานอยู่ — เลือกรายการอื่นแทน", "This reward is not open for redemption right now."],
+};
+const GIFT_SHOP = { enabled: true, reloadable: true, posReady: true, denominations: [50000, 100000, 200000, 500000], expiryMonths: 24, can: { sell: true, reissuePin: false } };
+const PIN_PROBE = "member.sell.new-pin";
 const ME = { user: { id: "u1", email: "qc@example.com", name: "ธนา", phone: "0800000000" }, memberships: [{ tenantId: "t1", name: "SHARK DIVE", role: "OWNER", logoUrl: null, businessType: null, branding: null }] };
 const UNITS_ONE = { items: [{ id: "u1", name: "สาขาสยาม" }], total: 1, scoped: false };
 const UNITS_MANY = { items: [{ id: "u1", name: "สาขาสยาม" }, { id: "u2", name: "สาขาเชียงใหม่" }], total: 2, scoped: true };
@@ -78,19 +94,25 @@ const SELL_FORM = [{ wait: "member.sell.amount" }, { tap: "member.sell.preset.10
 const SELL_CONF = [...SELL_FORM, { tap: "member.sell.next" }, { wait: "member.sell.submit" }, { sleep: 300 }];
 const SELL_GO = [...SELL_CONF, { tap: "member.sell.submit" }];
 const SELL_DONE = [...SELL_GO, { wait: "member.sell.result" }, { sleep: 500 }];
+const SELL_LOST = [...SELL_GO, { wait: "member.sell.unsure" }, { tap: "member.sell.recheck" }, { wait: "member.sell.pin-lost" }, { sleep: 500 }];
 const G = `/member/giftcard${D}`;
 const BAL = [{ wait: "member.gift.number" }, { type: ["member.gift.number", "12344821"] }, { tap: "member.gift.check" }, { wait: "member.gift.card" }, { sleep: 400 }];
 const REL_FORM = [...BAL, { tap: "member.gift.reload" }, { wait: "member.reload.amount" }, { type: ["member.reload.amount", "300"] }, { sleep: 300 }];
 const REL_GO = [...REL_FORM, { tap: "member.reload.next" }, { wait: "member.reload.submit" }, { tap: "member.reload.submit" }];
+const PIN_FORM_0 = [...BAL, { tap: "member.gift.pin" }, { wait: "member.pin.reason" }, { sleep: 300 }];
+const PIN_FORM = [...PIN_FORM_0, { tap: "member.pin.quick.lost" }, { sleep: 300 }];
+const PIN_GO = [...PIN_FORM, { tap: "member.pin.submit" }];
+const PIN_DONE = [...PIN_GO, { wait: "member.pin.result" }, { sleep: 500 }];
 const one = (screen, route, steps, flags = {}, o = {}) => ({ name: `${screen}-${o.tab ? "tablet" : "phone"}-light-th`, route, flags, steps, ...o });
 const M1 = `/member/m1${D}`;
 const SHOTS = [
   // 1) สิทธิ์ที่ใช้ได้
   ...mk("rights", M1, RIGHTS, { en: true }),
-  one("rights-all", M1, [...RIGHTS, { tap: "member.detail.rights-all" }, { sleep: 400 }, { secrets: 1 }]),
-  ...mk("right-voucher", M1, [...RIGHTS, { tap: "member.detail.right.v-v1" }, { wait: "member.right.facts" }, { sleep: 400 }, { secrets: 1 }], { only: ["light"] }),
-  one("right-coupon", M1, [...RIGHTS, { tap: "member.detail.rights-all" }, { tap: "member.detail.right.c-k1" }, { wait: "member.right.facts" }, { sleep: 400 }, { secrets: 1 }]),
-  one("right-gift", M1, [...RIGHTS, { tap: "member.detail.right.g-g1" }, { wait: "member.right.facts" }, { sleep: 400 }]),
+  one("rights-all", M1, [...RIGHTS, { tap: "member.detail.rights-all" }, { sleep: 400 }, { secrets: 1 }], { leaky: 1 }),
+  ...mk("right-voucher", M1, [...RIGHTS, { tap: "member.detail.right.v-v1" }, { wait: "member.right.facts" }, { sleep: 400 }, { secrets: 1 }], { only: ["light"], flags: { leaky: 1 } }),
+  one("right-coupon", M1, [...RIGHTS, { tap: "member.detail.rights-all" }, { tap: "member.detail.right.c-k1" }, { wait: "member.right.facts" }, { sleep: 400 }, { secrets: 1 }], { leaky: 1 }),
+  one("right-gift", M1, [...RIGHTS, { tap: "member.detail.right.g-g1" }, { wait: "member.right.facts" }, { sleep: 400 }, { probe: "member.right.new-pin" }]),
+  one("right-gift-pin", M1, [...RIGHTS, { tap: "member.detail.right.g-g1" }, { wait: "member.right.new-pin" }, { sleep: 400 }], { canPin: 1 }),
   one("rights-empty", `/member/m2${D}`, [{ wait: "member.detail.rights-empty" }, { sleep: 400 }]),
   one("rights-fail", M1, [{ wait: "member.detail.rights-fail" }, { sleep: 400 }], { walletFail: 1 }),
   one("detail-noredeem", M1, [...RIGHTS, { probe: "member.detail.redeem" }], { noCan: 1 }),
@@ -104,8 +126,11 @@ const SHOTS = [
   one("redeem-loadfail", M1, [{ wait: "member.detail.redeem" }, { tap: "member.detail.redeem" }, { wait: "member.redeem.load-error" }, { sleep: 400 }], { rewardsFail: 1 }),
   one("redeem-units-unset", M1, [...RED_OPEN, { tap: "member.redeem.item.w1" }, { sleep: 400 }], { units: 1 }),
   one("redeem-units", M1, [{ wait: "member.detail.redeem" }, { tap: "member.detail.redeem" }, { tap: "member.redeem.unit.u2" }, { wait: "member.redeem.item.w9" }, { sleep: 400 }], { units: 1 }),
-  one("redeem-nopoints", M1, [...RED_GO, { wait: "member.redeem.error" }, { sleep: 800 }], { rejectPoints: 1 }),
-  one("redeem-outofstock", M1, [...RED_GO, { wait: "member.redeem.error" }, { sleep: 800 }], { rejectStock: 1 }),
+  one("redeem-nopoints", M1, [...RED_GO, { wait: "member.redeem.error" }, { sleep: 800 }], { reject: "points_not_enough" }),
+  one("redeem-outofstock", M1, [...RED_GO, { wait: "member.redeem.error" }, { sleep: 800 }], { reject: "reward_out_of_stock" }),
+  ...["stamps_not_enough", "reward_monthly_limit", "reward_tier_required", "reward_unit_mismatch", "reward_closed"].flatMap((h) => mk(`redeem-${h.replace(/^reward_|_not_enough$/g, "").replace(/_.*/, "")}`, M1, [...RED_GO, { wait: "member.redeem.error" }, { sleep: 800 }], { only: ["light"], en: h === "reward_monthly_limit", flags: { reject: h } })),
+  one("redeem-busy", M1, [...RED_GO, { wait: "member.redeem.unsure" }, { sleep: 1000 }], { busyRedeem: 1 }),
+  one("redeem-busy-recheck", M1, [...RED_GO, { wait: "member.redeem.unsure" }, { sleep: 800 }, { tap: "member.redeem.recheck" }, { wait: "member.redeem.qr" }, { sleep: 500 }], { busyRedeem: 1 }),
   one("redeem-nohint", M1, [...RED_GO, { wait: "member.redeem.error" }, { sleep: 800 }], { rejectPlain: 1 }),
   one("redeem-denied", M1, [...RED_GO, { wait: "member.redeem.denied" }, { sleep: 400 }], { redeemDenied: 1 }),
   one("redeem-denied-closed", M1, [...RED_GO, { wait: "member.redeem.denied" }, { tap: "member.redeem.denied-close" }, { sleep: 400 }, { probe: "member.detail.redeem" }], { redeemDenied: 1 }),
@@ -121,6 +146,8 @@ const SHOTS = [
   ...mk("gift-balance", G, BAL),
   one("gift-balance-expired", G, [{ wait: "member.gift.number" }, { type: ["member.gift.number", "gc-55550007"] }, { tap: "member.gift.check" }, { wait: "member.gift.card" }, { sleep: 400 }]),
   one("gift-notfound", G, [{ wait: "member.gift.number" }, { type: ["member.gift.number", "GC-00000000"] }, { tap: "member.gift.check" }, { wait: "member.gift.msg" }, { sleep: 400 }]),
+  one("gift-nopos", G, [{ wait: "member.gift.why" }, { sleep: 400 }, { probe: "member.gift.sell" }], { noPos: 1 }),
+  one("gift-toomany", G, [{ wait: "member.gift.number" }, { type: ["member.gift.number", "12344821"] }, { tap: "member.gift.check" }, { wait: "member.gift.msg" }, { sleep: 400 }], { tooMany: 1 }),
   one("gift-off", G, [{ wait: "member.gift.why" }, { sleep: 400 }], { giftOff: 1 }),
   one("gift-viewonly", G, [...BAL, { probe: "member.gift.sell" }, { probe: "member.gift.reload" }], { giftViewOnly: 1 }),
   ...mk("sell", SELL, SELL_FORM, { en: true }),
@@ -132,11 +159,33 @@ const SHOTS = [
   one("sell-done-hold", SELL, [...SELL_DONE, { tapXY: [190, 80] }, { wait: "member.sell.hold" }, { sleep: 400 }]),
   one("sell-closed", SELL, [...SELL_DONE, { tap: "member.sell.close" }, { gone: "member.sell.sheet" }, { sleep: 400 }, { pinGone: 1 }]),
   one("sell-unsure", SELL, [...SELL_GO, { wait: "member.sell.unsure" }, { sleep: 500 }], { lostSell: 1 }),
-  one("sell-pinlost", SELL, [...SELL_GO, { wait: "member.sell.unsure" }, { tap: "member.sell.recheck" }, { wait: "member.sell.pin-lost" }, { sleep: 500 }], { lostSell: 1 }),
+  one("sell-pinlost", SELL, [...SELL_LOST, { probe: PIN_PROBE }], { lostSell: 1 }),
+  ...mk("sell-pinlost-fix", SELL, SELL_LOST, { only: ["light"], en: true, flags: { lostSell: 1, canPin: 1 } }),
+  one("sell-pinlost-form", SELL, [...SELL_LOST, { tap: PIN_PROBE }, { wait: "member.pin.submit" }, { sleep: 400 }], { lostSell: 1, canPin: 1 }),
+  one("sell-pinlost-cancel", SELL, [...SELL_LOST, { tap: PIN_PROBE }, { tap: "member.pin.cancel" }, { wait: "member.sell.pin-lost" }, { sleep: 400 }], { lostSell: 1, canPin: 1 }),
+  one("sell-pinlost-done", SELL, [...SELL_LOST, { tap: PIN_PROBE }, { tap: "member.pin.submit" }, { wait: "member.pin.result" }, { sleep: 500 }], { lostSell: 1, canPin: 1 }),
+  one("sell-pinlost-closed", SELL, [...SELL_LOST, { tap: PIN_PROBE }, { tap: "member.pin.submit" }, { wait: "member.pin.result" }, { tap: "member.pin.close" }, { gone: "member.pin.sheet" }, { sleep: 400 }, { probe: "member.sell.sheet" }, { pinGone: 1 }], { lostSell: 1, canPin: 1 }),
+  one("sell-unknown", SELL, [...SELL_GO, { wait: "member.sell.unsure" }, { tap: "member.sell.recheck" }, { wait: "member.sell.unsure.done" }, { sleep: 500 }], { unknownSell: 1 }),
+  // ออก PIN ใหม่ (ชั้น 4)
+  one("gift-balance-pin", G, [...BAL, { wait: "member.gift.pin" }], { canPin: 1 }),
+  ...mk("pin-form", G, PIN_FORM, { en: true, flags: { canPin: 1 } }),
+  one("pin-short", G, [...PIN_FORM_0, { type: ["member.pin.reason", "หาย"] }, { probe: "member.pin.submit" }], { canPin: 1 }),
+  ...mk("pin-done", G, PIN_DONE, { en: true, flags: { canPin: 1 } }),
+  one("pin-hold", G, [...PIN_DONE, { tapXY: [190, 80] }, { wait: "member.pin.hold" }, { sleep: 400 }], { canPin: 1 }),
+  one("pin-closed", G, [...PIN_DONE, { tap: "member.pin.close" }, { gone: "member.pin.sheet" }, { sleep: 400 }, { pinGone: 1 }], { canPin: 1 }),
+  one("pin-from-member", M1, [...RIGHTS, { tap: "member.detail.right.g-g1" }, { tap: "member.right.new-pin" }, { wait: "member.pin.quick.lost" }, { tap: "member.pin.quick.lost" }, { tap: "member.pin.submit" }, { wait: "member.pin.result" }, { sleep: 500 }], { canPin: 1 }),
+  one("pin-from-member-closed", M1, [...RIGHTS, { tap: "member.detail.right.g-g1" }, { tap: "member.right.new-pin" }, { wait: "member.pin.quick.lost" }, { tap: "member.pin.quick.lost" }, { tap: "member.pin.submit" }, { wait: "member.pin.result" }, { tap: "member.pin.close" }, { gone: "member.pin.sheet" }, { sleep: 800 }, { pinGone: 1 }], { canPin: 1 }),
+  one("pin-notfound", G, [...PIN_GO, { wait: "member.pin.error" }, { sleep: 400 }], { canPin: 1, pinFail: "gone" }),
+  one("pin-denied", G, [...PIN_GO, { wait: "member.pin.error" }, { sleep: 400 }], { canPin: 1, pinFail: "denied" }),
+  one("pin-frozen", G, [...PIN_GO, { wait: "member.pin.error" }, { sleep: 400 }], { canPin: 1, pinFail: "frozen" }),
+  one("pin-unsure", G, [...PIN_GO, { wait: "member.pin.unsure" }, { sleep: 400 }], { canPin: 1, lostPin: 1 }),
+  one("pin-unsure-again", G, [...PIN_GO, { wait: "member.pin.unsure" }, { tap: "member.pin.recheck" }, { wait: "member.pin.submit" }, { sleep: 400 }], { canPin: 1, lostPin: 1 }),
+  one("pin-unsure-stuck", G, [...PIN_GO, { wait: "member.pin.unsure" }, { tap: "member.pin.recheck" }, { wait: "member.pin.unsure.done" }, { sleep: 400 }], { canPin: 1, deadPin: 1 }),
   one("sell-unsure-stuck", SELL, [...SELL_GO, { wait: "member.sell.unsure" }, { tap: "member.sell.recheck" }, { wait: "member.sell.unsure.done" }, { sleep: 500 }], { deadSell: 1 }),
   one("sell-refused", SELL, [...SELL_GO, { wait: "member.sell.error" }, { sleep: 500 }], { sellRefused: 1 }),
   ...mk("reload", G, REL_FORM, { only: ["light"] }),
   one("reload-confirm", G, [...REL_FORM, { tap: "member.reload.next" }, { wait: "member.reload.submit" }, { sleep: 300 }]),
+  one("reload-refused", G, [...REL_GO, { wait: "member.reload.error" }, { sleep: 500 }], { reloadRefused: 1 }),
   one("reload-done", G, [...REL_GO, { wait: "member.gift.toast" }, { sleep: 900 }]),
   one("reload-unsure", G, [...REL_GO, { wait: "member.reload.unsure" }, { sleep: 1000 }], { lostReload: 1 }),
   // แท็บเล็ต
@@ -231,15 +280,22 @@ try {
       const hd = req.headers();
       const key = hd["idempotency-key"] ?? null;
       calls.push(`${m} ${r}${body ? " " + JSON.stringify(body).slice(0, 110) : ""}${key ? " key=" + key : ""}`);
-      const ok = (data) => j(200, { data, requestId: "q" });
-      const err = (status, code, th, en, extra = {}) => j(status, { error: { code, message_th: th, message_en: en, ...extra }, requestId: "q" });
-      const bad = (paths, th = "ข้อมูลไม่ถูกต้อง") => err(422, "validation", th, "Invalid request", { details: paths.map((p) => ({ path: p })) });
+      const RID = "req_0123456789abcdef";
+      const ok = (data) => j(200, { data, requestId: RID });
+      const err = (status, code, th, en, extra = {}) => j(status, { error: { code, message_th: th, message_en: en, ...extra }, requestId: RID });
+      const bad = (paths, th = "ข้อมูลที่ส่งมาไม่ถูกต้องตามรูปแบบที่กำหนด", en = "Request payload failed validation.", message = "ไม่ถูกต้อง") => err(422, "validation", th, en, { details: paths.map((p) => ({ path: p, message })) });
+      const missing = (th) => err(404, "not_found", th, "The requested resource was not found.");
+      const denied = (action) => err(403, "scope_missing", DENY, "Your account does not have the permission required for this operation.", { hint: `ต้องการสิทธิ์ ${action}` });
+      const conflict = (th) => err(409, "state_conflict", th, "The record is not in a state that allows this operation."); // ข้อความอังกฤษกลางของเซิร์ฟเวอร์
       // ตรวจรูปคำขอเข้มเหมือนเซิร์ฟเวอร์: header ระบบ · ช่องเกิน = 422 · งานเขียนต้องมีรหัสกันกดซ้ำ (บทเรียนรอบก่อน: mock หลวมทำให้ภาพผ่านทั้งที่คำสั่งจริง 422)
-      if (hd["x-shark-system"] !== SYS) return err(404, "not_found", "ไม่พบระบบ", "Not found");
+      if (hd["x-shark-system"] !== SYS) return err(403, "system_mismatch", "ระบบที่ระบุใช้กับร้านนี้ไม่ได้", "The requested system is not available in this shop.");
       const extra = (allowed) => Object.keys(body ?? {}).filter((k) => !allowed.includes(k));
-      if (m === "POST" && !key) return err(400, "validation", "ต้องมีรหัสกันกดซ้ำ", "Missing idempotency key");
+      if (m === "POST" && !key) return err(400, "idempotency_required", "คำสั่งที่เปลี่ยนข้อมูลต้องส่งส่วนหัว Idempotency-Key (ค่าที่ไม่ซ้ำต่อ 1 คำสั่ง) เพื่อกันรายการซ้ำ", "Write operations require an Idempotency-Key header with a value unique per logical request.");
       const many = !!flags.units;
-      const fail = () => err(500, "internal", "เซิร์ฟเวอร์ขัดข้อง", "Server error");
+      const fail = () => err(503, "upstream_unavailable", "ระบบไม่ว่างชั่วคราว — กรุณาลองใหม่อีกครั้งในอีกสักครู่", "Temporarily unavailable. Please try again shortly.");
+      /** งานเขียนที่ฐานสะดุด (`retrySafe`): ส่งรหัสเดิมซ้ำได้ */
+      const busyWrite = () => err(503, "upstream_unavailable", "ระบบไม่ว่างชั่วคราว ยังยืนยันผลไม่ได้ — กดตรวจอีกครั้ง", "Temporarily unavailable; the result is not confirmed. Send the same request again with the same Idempotency-Key.");
+      const unknown = () => err(409, "idempotency_outcome_unknown", "ระบบสะดุดชั่วคราวระหว่างทำรายการนี้ จึงยืนยันไม่ได้ว่ารายการถูกบันทึกแล้วหรือยัง", "A temporary database or network failure happened while this request was running, so it is unknown whether it took effect.");
       const lost = () => req.abort("failed");
       /** รหัสเดิม+เนื้อเดิม = ผลเดิม (ตัดค่าลับ) · รหัสเดิม+เนื้อใหม่ = 409 */
       const once = (make, secrets = []) => {
@@ -250,30 +306,32 @@ try {
         state.seen[key] = { body: bj, res };
         return { res };
       };
-      const answer = (o) => (o.conflict ? err(409, "idempotency_conflict", "รหัสนี้ใช้กับรายการอื่นแล้ว", "Idempotency conflict") : ok(o.res));
+      const answer = (o) => (o.conflict ? err(409, "idempotency_conflict", "ค่า Idempotency-Key นี้เคยใช้กับคำสั่งอื่นไปแล้ว", "This Idempotency-Key was already used with a different request.") : ok(o.res));
       const money = (b) => Number.isInteger(b.satang) && b.satang > 0 && b.unitId && Array.isArray(b.payMethods) && b.payMethods.every((x) => ["CASH", "TRANSFER", "PROMPTPAY"].includes(x.type) && Object.keys(x).length === 2) && b.payMethods.reduce((n, x) => n + x.amountSatang, 0) === b.satang;
       let x;
       if (r === "/units/mine") return ok(many ? UNITS_MANY : UNITS_ONE);
       if (m === "GET" && r === "/members/brief") return ok({ items: (q.get("ids") ?? "").split(",").map((i) => mem(i)).filter(Boolean), total: 0 });
       if (m === "GET" && r === "/rewards/redemptions") return ok({ items: [], total: 0 });
-      if (m === "GET" && (x = /^\/members\/([^/]+)$/.exec(r))) return M[x[1]] ? ok({ profile: mem(x[1]), stats: { points: mem(x[1]).points }, sections: [] }) : err(404, "not_found", "ไม่พบ", "Not found");
+      if (m === "GET" && (x = /^\/members\/([^/]+)$/.exec(r))) return M[x[1]] ? ok({ profile: mem(x[1]), stats: { points: mem(x[1]).points }, sections: [], identities: [], history: [] }) : missing("ไม่พบสมาชิกคนนี้");
       if (m === "GET" && (x = /^\/members\/([^/]+)\/wallet$/.exec(r))) {
         if (flags.walletFail) return fail();
         const pendingNew = state.redeemed ? [{ redemptionId: "r9", rewardName: "แก้วน้ำร้าน", qrCode: RED.qrCode, expiresAt: RED.expiresAt }] : [];
-        const w = x[1] === "m2" ? { ...WALLET, vouchers: [], coupons: [], giftCards: [], rewardsPending: [] } : { ...WALLET, rewardsPending: [...pendingNew, ...WALLET.rewardsPending] };
-        return ok({ ...w, points: { balance: mem(x[1]).points, expiringSoon: [] }, ...(flags.noCan ? {} : { can: { redeem: true, sellGiftCard: true } }) });
+        const w = x[1] === "m2" ? { ...WALLET, vouchers: [], coupons: [], giftCards: [], rewardsPending: [], stamps: [] } : { ...WALLET, rewardsPending: [...pendingNew, ...WALLET.rewardsPending] };
+        if (flags.leaky) (w.vouchers = w.vouchers.map((v) => ({ ...v, code: SECRET_CODES[0] })), w.coupons = w.coupons.map((c) => ({ ...c, code: SECRET_CODES[1] })));
+        const can = !flags.noCan;
+        return ok({ ...w, can: { redeem: can, sellGiftCard: can }, points: { balance: mem(x[1]).points, expiringSoon: [] }, rewardsPending: w.rewardsPending.map((y) => ({ ...y, qrCode: can ? y.qrCode : null })) });
       }
       if (m === "GET" && /\/stamps$/.test(r)) return ok({ items: PROG, total: 1 });
       if (m === "GET" && r === "/stamps/cards") return ok({ items: CARDS, total: 1 });
-      if (m === "GET" && r === "/rewards") return flags.rewardsFail ? fail() : ok({ items: flags.noRewards ? [] : REWARDS, total: REWARDS.length });
+      if (m === "GET" && r === "/rewards") return flags.rewardsFail ? fail() : ok({ items: flags.noRewards ? [] : REWARDS, total: flags.noRewards ? 0 : REWARDS.length });
       if (m === "POST" && (x = /^\/members\/([^/]+)\/rewards\/redeem$/.exec(r))) {
         const bad2 = extra(["rewardId", "unitId"]);
         if (bad2.length) return bad(bad2);
-        if (many && !body.unitId) return bad(["unitId"], "เลือกสาขาก่อน");
-        if (flags.redeemDenied) return err(403, "scope_missing", "ไม่มีสิทธิ์", "No permission");
-        if (flags.rejectPoints) { state.add.m1 = -1000; return err(422, "unprocessable", "แต้มคงเหลือไม่พอ (มี 240 แต้ม ต้องใช้ 500 แต้ม)", "The request could not be completed.", { hint: "points_not_enough" }); }
-        if (flags.rejectStock) return err(422, "unprocessable", "ของรางวัลนี้หมดแล้ว — รอร้านเติมสต็อกใหม่", "The request could not be completed.", { hint: "reward_out_of_stock" });
-        if (flags.rejectPlain) return err(422, "unprocessable", "ของรางวัลนี้แลกได้ไม่เกิน 1 ชิ้น/คน/เดือน — เดือนนี้แลกครบแล้ว", "The request could not be completed.");
+        if (many && !body.unitId) return bad(["unitId"], "เลือกสาขาที่แลกก่อน", "Choose which of your branches this belongs to.", "เลือกสาขา");
+        if (flags.redeemDenied) return denied("member.loyalty.fulfil");
+        if (flags.reject) { if (flags.reject === "points_not_enough") state.add.m1 = -1000; return err(409, "state_conflict", ...REFUSE[flags.reject], { hint: flags.reject }); }
+        if (flags.rejectPlain) return bad(["rewardId"], "ของรางวัลนี้แลกไม่ได้ในตอนนี้ — เลือกรายการอื่นแทน");
+        if (flags.busyRedeem && !state.lost) { state.lost = 1; return busyWrite(); }
         if (flags.deadRedeem) return lost();
         const o = once(() => { state.add.m1 = (state.add.m1 ?? 0) - 500; state.redeemed = 1; return RED; });
         if (flags.lostRedeem && !state.lost) { state.lost = 1; return lost(); }
@@ -286,30 +344,47 @@ try {
         state.redeemed = 0;
         return ok({ ok: true });
       }
-      if (m === "GET" && r === "/giftcards/settings") return ok({ ...GIFT_SHOP, ...(flags.giftOff ? { enabled: false } : {}), ...(flags.giftViewOnly ? { can: { sell: false } } : {}) });
+      if (m === "GET" && r === "/giftcards/settings") return ok({ ...GIFT_SHOP, ...(flags.giftOff ? { enabled: false } : {}), ...(flags.noPos ? { posReady: false } : {}), can: { sell: !flags.giftViewOnly, reissuePin: !!flags.canPin } });
       if (m === "GET" && (x = /^\/giftcards\/([^/]+)\/balance$/.exec(r))) {
+        if (flags.tooMany) return err(429, "rate_limited", "ค้นเลขบัตรถี่เกินไป — รออีกประมาณ 40 วินาทีแล้วลองใหม่อีกครั้ง", "Too many gift card lookups. Wait and try again.");
         const no = decodeURIComponent(x[1]), g = GC[no];
-        return ok(g ? { ...g, balanceSatang: g.balanceSatang + (state.gc ?? 0), numberMasked: `GC-****${no.slice(-4)}` } : null);
+        return ok(g ? { numberMasked: `GC-****${no.slice(-4)}`, balanceSatang: g.balanceSatang + (state.gc ?? 0), expiresAt: g.expiresAt, status: g.status, reloadable: g.reloadable } : null);
       }
       if (m === "POST" && r === "/giftcards") {
         const bad2 = extra(["satang", "buyerCustomerId", "recipient", "message", "expiresAt", "payMethods", "unitId"]);
         const rk = Object.keys(body.recipient ?? {});
         if (bad2.length || !money(body) || rk.length !== 1 || !["customerId", "contact", "print"].includes(rk[0])) return bad(bad2.length ? bad2 : ["recipient"]);
-        if (flags.sellRefused) return err(409, "state_conflict", "ยังไม่ได้ผูกระบบขายหน้าร้านกับระบบสมาชิก — ผูกก่อนจึงจะรับเงินค่าบัตรได้", "The register is not linked yet.");
+        if (flags.sellRefused) return conflict("ยังไม่ได้ผูกระบบขายหน้าร้าน (POS) กับระบบสมาชิก — ผูกก่อนจึงจะรับเงินค่าบัตรได้");
+        if (flags.unknownSell) return unknown();
         if (flags.deadSell) return lost();
-        const o = once(() => ({ giftCardId: "g9", number: GIFT_NO, pin: GIFT_PIN, saleId: "s1", expiresAt: "2028-12-24T09:00:00+07:00", accountingDocId: null }), ["pin"]);
+        const o = once(() => ({ giftCardId: "g9", cardNumber: GIFT_NO, numberMasked: `GC-****${GIFT_NO.slice(-4)}`, pin: GIFT_PIN, expiresAt: iso("2028-12-24 09:00:00") }), ["pin", "cardNumber"]);
         if (flags.lostSell && !state.lost) { state.lost = 1; return lost(); }
         return answer(o);
       }
       if (m === "POST" && (x = /^\/giftcards\/([^/]+)\/reload$/.exec(r))) {
         const bad2 = extra(["satang", "payMethods", "unitId"]);
         if (bad2.length || !money(body)) return bad(bad2.length ? bad2 : ["payMethods"]);
-        const o = once(() => { state.gc = (state.gc ?? 0) + body.satang; return { txnId: "t1", saleId: "s2", balanceAfter: 50000 + state.gc }; });
+        if (flags.reloadRefused) return conflict("ร้านปิดการเติมเงินเข้าบัตรกำนัลไว้ — เปิดที่หน้าตั้งค่าบัตรกำนัลก่อน");
+        const o = once(() => { state.gc = (state.gc ?? 0) + body.satang; return { balanceAfter: 50000 + state.gc }; });
         if (flags.lostReload && !state.lost) { state.lost = 1; return lost(); }
         return answer(o);
       }
+      if (m === "POST" && (x = /^\/giftcards\/([^/]+)\/pin\/reissue$/.exec(r))) {
+        if (!flags.canPin || flags.pinFail === "denied") return denied("member.giftcard.manage");
+        if (body.confirm !== true) return err(409, "confirm_required", "คำสั่งนี้ย้อนกลับยาก — ต้องส่ง confirm: true (ค่าตรรกะ ไม่ใช่ข้อความ) มาด้วย", "This operation is irreversible. Send confirm: true (boolean) to proceed.");
+        if (typeof body.reason !== "string" || body.reason.trim().length < 5) return bad(["reason"], "ต้องระบุเหตุผล (reason) อย่างน้อย 5 ตัวอักษร", "A reason of at least 5 characters is required.", "ต้องมีอย่างน้อย 5 ตัวอักษร");
+        const bad2 = extra(["confirm", "reason"]);
+        if (bad2.length || body.reason.length > 300) return bad(bad2.length ? bad2 : ["reason"]);
+        const ref = decodeURIComponent(x[1]), id = CARD_NO[ref] ? ref : Object.keys(CARD_NO).find((k) => CARD_NO[k] === ref);
+        if (!id || flags.pinFail === "gone") return missing("ไม่พบบัตรของขวัญนี้ — ตรวจเลขบนบัตรอีกครั้ง");
+        if (flags.pinFail === "frozen") return conflict("บัตรใบนี้ถูกระงับอยู่ — ปลดระงับก่อนจึงจะออก PIN ใหม่ได้");
+        if (flags.deadPin) return lost();
+        const o = once(() => ({ giftCardId: id, cardNumber: CARD_NO[id], numberMasked: `GC-****${CARD_NO[id].slice(-4)}`, pin: NEW_PIN }), ["pin", "cardNumber"]);
+        if (flags.lostPin && !state.lost) { state.lost = 1; return lost(); }
+        return answer(o);
+      }
       unmocked.push(`${m} ${p}`);
-      return err(404, "not_found", "ไม่พบ", "Not found");
+      return missing("ไม่พบคำสั่งนี้");
     });
     await page.evaluateOnNewDocument(
       (mode, lang, nowIso, recents) => {
@@ -334,7 +409,7 @@ try {
     );
     const errors = [];
     page.on("pageerror", (e) => errors.push("pageerror: " + String(e.message).slice(0, 300)));
-    page.on("console", (msg) => { if (msg.type() === "error") consoleErr.push(msg.text().slice(0, 300)); if (msg.text().includes(GIFT_PIN)) errors.push("PIN IN CONSOLE"); });
+    page.on("console", (msg) => { if (msg.type() === "error") consoleErr.push(msg.text().slice(0, 300)); if ([GIFT_PIN, NEW_PIN].some((w) => msg.text().includes(w))) errors.push("PIN IN CONSOLE"); });
     await page.goto(BASE + spec.route, { waitUntil: "networkidle0", timeout: 90000 }).catch((e) => errors.push("goto " + String(e.message).slice(0, 100)));
     await sleep(4000);
     for (const st of spec.steps ?? []) {
@@ -349,7 +424,7 @@ try {
         // โค้ด voucher/คูปองต้องไม่โผล่ในจอแม้เซิร์ฟเวอร์ส่งมา · PIN ต้องไม่เหลือในจอ/ที่เก็บ/ลิงก์หลังปิดแผ่น
         const leak = (words) => page.evaluate((ws) => { const all = [document.body.innerHTML, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), location.href, JSON.stringify(history.state)].join("\n"); return ws.filter((w) => all.includes(w)); }, words);
         if (st.secrets) { const l = await leak(SECRET_CODES); probes.push(`codes-in-page: ${l.length ? l.join(",") : "none"}`); if (l.length) errors.push("LEAK " + l.join(",")); }
-        if (st.pinGone) { const l = await leak([GIFT_PIN]); probes.push(`pin-after-close: ${l.length ? "FOUND" : "none"}`); if (l.length) errors.push("PIN LEAK"); }
+        if (st.pinGone) { const l = await leak([GIFT_PIN, NEW_PIN]); probes.push(`pin-after-close: ${l.length ? "FOUND" : "none"}`); if (l.length) errors.push("PIN LEAK"); }
         if (st.switchUser) { curUser = st.switchUser; await page.evaluate(() => window.__qcRefreshMe()); await sleep(800); }
       } catch (e) { errors.push("step " + JSON.stringify(st) + " " + String(e.message).slice(0, 100)); }
     }

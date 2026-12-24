@@ -1,7 +1,7 @@
 # M5b — จอแอปสมาชิกชุดที่สอง: สิทธิ์ที่ใช้ได้ · แลกรางวัล · บัตรของขวัญ (สัญญาระหว่างจอกับคำสั่ง · 24 ธ.ค. 2026)
 
-สาขา `wip/native-member-screens` · **ยังไม่มีคำสั่งใหม่ตัวไหนเปิดในตารางทางเข้าแอป** — จอทดสอบกับคำตอบจำลองตามเอกสารนี้เท่านั้น
-โค้ด: `apps/mobile/src/features/member/{rights,redeem,giftcards}.tsx` · `apps/mobile/app/(app)/member/giftcard.tsx` · `apps/mobile/src/components/member/qr.tsx` · ชั้นเรียกคำสั่ง `features/member/api.ts` (`OP`)
+สาขา `wip/native-member-screens` · คำสั่งเปิดในตารางทางเข้าแอปแล้ว (`M5B-COMMANDS.md` = สัญญาจริง) · จอปรับตรงแล้ว · **ภาพยังมาจากคำตอบจำลอง** ที่คัดรูปจากโค้ดคำสั่ง ไม่ได้ยิงเซิร์ฟเวอร์จริง
+โค้ด: `apps/mobile/src/features/member/{rights,redeem,giftcards,giftpin}.tsx` · `apps/mobile/app/(app)/member/giftcard.tsx` · `apps/mobile/src/components/member/qr.tsx` · ชั้นเรียกคำสั่ง `features/member/api.ts` (`OP`)
 ภาพ: `m5b-shots/` (Expo web ไม่ใช่เครื่องจริง) · รันซ้ำ: `bash scripts/iso.sh bash scripts/with-gate-lock.sh env QC_PREPARE=1 node apps/mobile/qc/shoot-member-m5b.mjs` (บางภาพ: เพิ่ม `QC_SKIP_EXPORT=1 SHOTS=<ชื่อ,ชื่อ>`)
 
 มติที่ใช้: Q1=A · Q2=A (ไม่มี "ใช้เลย"/ตัดยอดในแอป) · Q4=A (แลกต้องมี `member.loyalty.fulfil`) · Q5=B (ไม่มีรายการบัตรทั้งร้าน)
@@ -19,57 +19,33 @@
 | | ดูยอด | `giftcards.balance` | 1 |
 | | รับเงินแล้ว ออกบัตร | `giftcards.sell` | 3 |
 | | รับเงินแล้ว เติมเงิน | `giftcards.reload` | 3 |
+| ออก PIN ใหม่ (แผ่น) | ยืนยัน ออก PIN ใหม่ | `giftcards.pin.reissue` | 4 |
+| รายละเอียดบัตรในสิทธิ์ | เปิดแผ่น (ดู `can.reissuePin`) | `giftcards.settings.get` | 1 |
 
-งานเขียนทุกตัวส่ง `Idempotency-Key` จากกลไกตรึงเดิม (`pinOpen/pinGet/pinSettle/pinBind`) · scope: `redeem|ระบบ|สมาชิก` · `fulfil|ระบบ|ใบแลก` (ชุดเดียวกับจอรอรับของ) · `gcsell|ระบบ|ผู้ซื้อ` · `gcreload|ระบบ|เลขบัตร`
+งานเขียนทุกตัวส่ง `Idempotency-Key` จากกลไกตรึงเดิม (`pinOpen/pinGet/pinSettle/pinBind`) · scope: `redeem|ระบบ|สมาชิก` · `fulfil|ระบบ|ใบแลก` (ชุดเดียวกับจอรอรับของ) · `gcsell|ระบบ|ผู้ซื้อ` · `gcreload|ระบบ|เลขบัตร` · `gcpin|ระบบ|บัตร`
 
-## 2. สัญญาต่อคำสั่ง (ฝั่งคำสั่งทำตามนี้)
-ช่องที่ไม่อยู่ในรายการ "จออ่าน" = จอไม่ใช้ ให้ตัดออกจากคำตอบทางแอป · **[เพิ่ม]** = ยังไม่มีในคำตอบวันนี้
+## 2. สัญญา: ช่องที่จออ่าน (รายละเอียดเต็ม = `M5B-COMMANDS.md`)
+| คำสั่ง | จอส่ง | จออ่าน |
+|---|---|---|
+| `wallet.get` | – | `can.{redeem,sellGiftCard}` · `points.balance` · `vouchers[{id,name,kind,value,minSatang,expiresAt,status}]` · `coupons[{id,name,type,percent,valueSatang,minSpendSatang,endAt}]` · `giftCards[{id,numberMasked,balanceSatang,expiresAt,status}]` · `rewardsPending[]` |
+| `rewards.list` | – | `items[]` ทุกช่องที่ทางแอปส่ง |
+| `rewards.redeem` | `{ rewardId, unitId? }` | `redemptionId` `qrCode` `code` `expiresAt` · ปฏิเสธ = 409 + `hint` 7 แบบ → ข้อความของจอทั้งไทย/อังกฤษ · 503 = ยังไม่รู้ผล ส่งรหัสเดิมซ้ำ |
+| `giftcards.settings.get` | – | `enabled` `denominations[]` `posReady` `can.{sell,reissuePin}` (403/404 = ดูยอดได้อย่างเดียว) |
+| `giftcards.balance` | เลขใน path (จอเติม `GC-`) | `numberMasked` `balanceSatang` `expiresAt` `status` `reloadable` · ไม่พบ = `null` · 429 = ข้อความของเซิร์ฟเวอร์ |
+| `giftcards.sell` | `{ satang, buyerCustomerId?, recipient, payMethods:[1 ตัว], unitId }` | `giftCardId` `cardNumber` `numberMasked` `pin` `expiresAt` |
+| `giftcards.reload` | `{ satang, payMethods:[1 ตัว], unitId }` | `balanceAfter` |
+| `giftcards.pin.reissue` | path = `giftCardId` (จอดูยอดไม่มี id จึงส่งเลขเต็ม) · `{ confirm: true, reason }` | `giftCardId` `cardNumber` `numberMasked` `pin` |
 
-### `wallet.get` — `GET /members/{id}/wallet`
-- ส่ง: ไม่มี
-- จออ่าน: `points.balance` · `vouchers[{id,name,kind,value,expiresAt,status}]` + **[เพิ่ม]** `minSatang` (จาก `config.minSatang` ของใบ · ไม่มี = null) · `coupons[{id,name,type,percent,valueSatang,minSpendSatang,endAt}]` · `giftCards[{id,numberMasked,balanceSatang,expiresAt,status}]` · `rewardsPending[{redemptionId,rewardName,qrCode,expiresAt}]`
-- **[เพิ่ม · จำเป็น]** `can: { redeem: boolean, sellGiftCard: boolean }` = คนที่เรียกมีสิทธิ์ `member.loyalty.fulfil` / `member.giftcard.sell` · **ไม่มีช่องนี้ = จอไม่แสดงปุ่ม "แลกรางวัล" และเมนู "ขายบัตรของขวัญ"** (ปิดไว้ก่อน) — เป็นการบอกเพื่อซ่อนปุ่ม ประตูของคำสั่งเขียนต้องตรวจเองเหมือนเดิม
-- ขอตัด: `coupons[].code` (จอไม่อ่าน แม้ส่งมาก็ไม่แสดง — ตรวจในชุดภาพแล้ว)
-- จอกรองเอง: voucher เฉพาะ `ACTIVE` ที่ยังไม่หมดอายุ (บริการคืนใบ `USED`/`EXPIRED` มาด้วย) · บัตรเฉพาะ `ACTIVE` และยอด > 0
-
-### `rewards.list` — `GET /rewards`
-- ส่ง: ไม่มี · สิทธิ์ที่เสนอ: เท่าคนแลก (`member.loyalty.fulfil`) หรือ `member.loyalty.read` ตามเดิม
-- จออ่าน: `items[{id,name,description,pointsCost,stampCardId,stampsCost,stock,active,showToCustomer,startAt,endAt,tierDefIds,unitIds,pickupDays}]` · ขอตัด: `stats` `imageFileId` `sortOrder` `perMemberMonthly` `kind`
-- จอแสดงเฉพาะ `active` + `showToCustomer` + อยู่ในช่วงวันที่ · ของเฉพาะสาขาที่ไม่ตรงสาขาที่เลือก = ไม่แสดง
-- **พอ/ไม่พอ:** ไม่ขอช่องใหม่ — จอเทียบราคากับ `wallet.points.balance` · `stamps.progress` · `members.get → profile.tier.id` เพื่อขึ้นป้าย "แลกได้ / ยังไม่พอ ขาดอีก N / หมด / ระดับไม่ถึง" เท่านั้น ตัวตัดสินคือ `rewards.redeem` (โควตาต่อเดือนรู้ได้จากที่นั่นที่เดียว)
-
-### `rewards.redeem` — `POST /members/{id}/rewards/redeem`
-- ส่ง: `{ rewardId, unitId? }` (หลายสาขา = ส่งเสมอหลังเลือก · สาขาเดียว = ส่งสาขานั้น)
-- จออ่าน: `redemptionId` · `qrCode` · `code` · `expiresAt`
-- ประตู: `can: ["member.loyalty.fulfil"]` (Q4) · guard มองเห็นสมาชิก + สาขาเป็นของคนนี้ (หลายสาขาไม่ส่ง = 422 `details:[{path:"unitId"}]`)
-- **ยิงซ้ำรหัสเดิมต้องได้ใบเดิมพร้อม `qrCode`/`code`** (จอใช้ "ตรวจอีกครั้ง" แล้วเปิดแผ่นผลจากคำตอบนี้)
-- **[เพิ่ม]** `error.hint` เมื่อปฏิเสธ (วันนี้ได้ 422 `unprocessable` + ข้อความไทย และภาษาอังกฤษเป็นข้อความกลาง): `points_not_enough` · `stamps_not_enough` · `reward_out_of_stock` · `reward_monthly_limit` · `reward_tier_required` · `reward_unit_mismatch` · `reward_closed` · ไม่มี hint = จอแสดงข้อความของเซิร์ฟเวอร์ (ใช้ได้ แต่ฝั่งอังกฤษจะไม่บอกเหตุ)
-- ข้อผิดพลาดของฐาน (deadlock/timeout) ต้องเป็น 5xx/503 ไม่ใช่ 422 — 422 = จอถือว่า "ปฏิเสธแน่นอน" และปล่อยรหัสกันซ้ำ
-
-### `giftcards.settings.get` — `GET /giftcards/settings`
-- วันนี้ op ใช้ `member.giftcard.manage` (คนขายหน้าร้านไม่มี) ⇒ **ขอเปิดทางแอปด้วย `can: ["member.customer.read"]` + filter** ให้เหลือเฉพาะช่องที่จออ่าน
-- จออ่าน: `enabled` · `reloadable` · `denominations[]` (สตางค์) + **[เพิ่ม]** `posReady: boolean` (ผูกระบบขายแล้ว) + **[เพิ่ม · จำเป็น]** `can: { sell: boolean }` (`member.giftcard.sell`) · ห้ามส่ง `accountingLink`/`vatTiming`
-- 403/404 = จอยังดูยอดได้ แต่ไม่มีปุ่มขาย/เติม
-
-### `giftcards.balance` — `GET /giftcards/{number}/balance`
-- ส่ง: เลขบัตรใน path (จอเติม `GC-` ให้เมื่อพิมพ์แค่ 8 หลัก และแปลงเป็นตัวใหญ่)
-- จออ่าน: `balanceSatang` · `expiresAt` · `status` + **[เพิ่ม · จำเป็นสำหรับปุ่มเติม]** `reloadable: boolean` = ร้านเปิดเติม **และ** บัตรใบนี้เติมได้ (ไม่ใช่ `SPECIFIED_SERVICE` · ไม่ระงับ · ไม่หมดอายุ · ไม่ใช่เครดิตร้าน) · ไม่มี = ไม่แสดงปุ่มเติม + **[เพิ่ม]** `numberMasked` (ไม่มี = จอปิดบังเองจากเลขที่พิมพ์)
-- ขอตัด: `ownerCustomerId` · ไม่พบ = `null` หรือ 404 (จอแสดงเหมือนกัน) · ขอถังกันไล่เดาเลข (`report`) — 429 จอแสดงข้อความของเซิร์ฟเวอร์
-
-### `giftcards.sell` — `POST /giftcards`
-- ส่ง: `{ satang, buyerCustomerId?, recipient, payMethods:[{type,amountSatang}] (1 ตัว ยอดเต็ม), unitId }` · `type` = `CASH | TRANSFER | PROMPTPAY` เท่านั้น · จอไม่ส่ง `message`/`expiresAt`
-  - เปิดจากสมาชิก + ให้ตัวเอง: `recipient:{customerId}` · ให้คนอื่น: `recipient:{contact:{name}}` หรือ `{contact:{}}` (ไม่ส่ง `phone` เพราะบริการทิ้งช่องนี้) · เปิดจากหน้าแรก: `recipient:{print:true}` ไม่มีผู้ซื้อ
-- จออ่าน: `number` (เลขเต็ม ต้องแสดงให้จด) · `pin` · `expiresAt` · ขอตัด: `giftCardId` `saleId` `accountingDocId`
-- `pin` มีครั้งเดียว: คำตอบซ้ำของรหัสเดิม = `pin: null` (มีอยู่แล้วด้วย `replaySecrets`) · ถ้าใช้ filter ทางแอป ต้องไม่ทำให้ `replaySecrets` หลุด (มีข้อสอบ) และห้ามลง audit/log
-- guard: ผู้ซื้อ/ผู้รับที่เป็นสมาชิกต้องมองเห็นได้ · `unitId` เป็นสาขาของคนนี้
-- 🔴 **ช่องว่างที่จอแก้เองไม่ได้ — ขอมติผู้คุม:** เน็ตหลุดหลังเซิร์ฟเวอร์ออกบัตรแล้ว ⇒ "ตรวจอีกครั้ง" ได้เลขบัตรแต่ `pin: null` ⇒ ลูกค้าจ่ายเงินแล้วแต่บัตรใช้ไม่ได้ (ไม่มีคำสั่งออก PIN ใหม่ และการคืนบิลของ POS ไม่รับบิลที่ผูกบัตร — `pos/refund.ts:247`) · ตอนนี้จอบอกให้จดเลขบัตรแล้วแจ้งผู้จัดการ ห้ามเก็บเงินซ้ำ · เสนอ: คำสั่งใหม่ "ออก PIN ใหม่" (`member.giftcard.manage` · ชั้น 4 · PIN เดิมใช้ไม่ได้ทันที · audit)
-
-### `giftcards.reload` — `POST /giftcards/{number}/reload`
-- ส่ง: `{ satang, payMethods:[1 ตัว], unitId }` · จออ่าน: `balanceAfter` · ขอตัด: `txnId` `saleId` · guard: สาขาของคนนี้ · ยิงซ้ำรหัสเดิม = ผลเดิม
+- จอกรองเอง: voucher/บัตรเฉพาะ `ACTIVE` ที่ยังไม่หมดอายุ (กระเป๋ายังส่ง `ACTIVE` ที่เลยวันได้) · ของรางวัลเฉพาะ `active` + `showToCustomer` + ในช่วงวัน + สาขาที่เลือก · ป้ายพอ/ไม่พอเทียบเอง ตัวตัดสินคือเซิร์ฟเวอร์
+- ชื่อผู้รับที่ไม่ใช่สมาชิกส่งแค่ `contact.name` (เซิร์ฟเวอร์รับ `phone` แล้ว แต่จอยังไม่ถาม — ไม่เพิ่มช่องให้ฟอร์มยาว)
+- ข้อความ 409 ของบัตรไม่มี `hint`: ไทยแสดงข้อความของเซิร์ฟเวอร์ (คำว่า "บัตรกำนัล" จอเปลี่ยนเป็น "บัตรของขวัญ") · อังกฤษได้ประโยคกลาง (คำขอข้อ 8)
 
 ## 3. พฤติกรรมของจอ
-- **PIN:** อยู่ใน state ของแผ่นขายที่เดียว · ไม่เข้าที่เก็บในเครื่อง ตัวตรึงรหัส แคช หรือ console · ระหว่างรอผลและตอน PIN แสดงอยู่ แตะพื้นหลัง/ปุ่มย้อน Android/ปัดกลับ iOS ไม่ปิด · ปิดได้จากปุ่ม "จดให้ลูกค้าแล้ว ปิด" เท่านั้น · รอคำตอบขาย/เติม 50 วินาที (งานอื่น 20) เพราะธุรกรรมฝั่งเซิร์ฟเวอร์มีเพดาน 30
+- **PIN:** อยู่ใน state ของแผ่นขาย/แผ่นออก PIN ใหม่เท่านั้น · ไม่เข้าที่เก็บในเครื่อง ตัวตรึงรหัส แคช หรือ console · ระหว่างรอผลและตอน PIN แสดงอยู่ แตะพื้นหลัง/ปุ่มย้อน Android/ปัดกลับ iOS ไม่ปิด · ปิดได้จากปุ่ม "จดให้ลูกค้าแล้ว ปิด" เท่านั้น · รอคำตอบขาย/เติม 50 วินาที (งานอื่น 20) เพราะธุรกรรมฝั่งเซิร์ฟเวอร์มีเพดาน 30
 - **ผลไม่แน่นอน:** เหมือน M5a (ตรวจอีกครั้ง → ทางออก 2 ทางพร้อมตัวเลขจริง) · การขายไม่มีตัวเลขให้เทียบ จึงให้เปิดดูบิลล่าสุดที่หน้าขายก่อนเลือก
+- **ขายแล้วคำตอบหาย:** ตรวจอีกครั้งได้ 200 แต่ `cardNumber`/`pin` เป็น `null` → แสดงเลขปิดบัง บอกว่า PIN ไม่ได้แสดงและอย่าเก็บเงินซ้ำ · `can.reissuePin` = ปุ่ม "ออก PIN ใหม่" · ไม่มีสิทธิ์ = ให้แจ้งผู้จัดการ · ยังได้ 409 `idempotency_outcome_unknown` = กล่อง "ยังไม่แน่ใจ" เดิม จอไม่ออกรหัสใหม่เอง
+- **ออก PIN ใหม่:** เข้าได้ 3 ทาง (ขายแล้ว PIN ไม่แสดง · จอดูยอด · บัตรในสิทธิ์ของสมาชิก) เฉพาะ `can.reissuePin` · แผ่นเดียวมีคำเตือน + เหตุผล (ชิปเหตุผลที่ใช้บ่อย) + ปุ่มยืนยัน · 404 = ไม่พบบัตร/เจ้าของอยู่นอกสาขา · คำตอบหายแล้วตรวจได้ `null` = บอกว่า PIN เดิมใช้ไม่ได้แล้ว ให้คนกดยืนยันอีกครั้ง (รหัสกันซ้ำใหม่) · จอไม่ออกซ้ำเอง
+- **สถานะบัตร:** ใช้ค่าจากเซิร์ฟเวอร์ตรง ๆ · บัตรที่ใช้ไม่ได้ไม่ขึ้นคำว่า "ใช้ที่หน้าขาย"
 - **ปฏิเสธแน่นอน** (แต้มไม่พอ ของหมด ฯลฯ): กลับไปที่รายการพร้อมเหตุผล และโหลดยอด/สต็อกใหม่ · 403 = แผ่นบอกไม่มีสิทธิ์ และปุ่มแลกหายจนกว่าจะดึงรีเฟรช
 - **QR รับของ:** วาดในแอปเอง (ไม่เพิ่มไลบรารี/ไม่ต้อง build) ดำบนขาวเสมอทั้งโหมดมืด · เนื้อใน QR = `qrCode` ตรง ๆ · รหัสสั้นอยู่ใต้ QR
 - **สาขา:** หลายสาขาต้องเลือกก่อนเหมือน M5a · จำสาขาล่าสุดชุดเดียวกัน
@@ -95,8 +71,13 @@
 - ตัวเรียกกลาง (B5): คำตอบของ `giftcards.sell` ห้ามถูกจำ/ลงล็อก และต้องตั้งเวลารอรายคำสั่งได้
 
 ## 7. ภาพและผลตรวจ
-77 ภาพใน `m5b-shots/` (72 โทรศัพท์ · 5 แท็บเล็ต) เปิดดูครบ · `summary.json` เก็บคำขอที่จอยิงจริงต่อคำตอบจำลอง · `tsc --noEmit` ของ `apps/mobile` EXIT=0
-- QR ในภาพผลแลก 5 ใบ ถอดรหัสกลับได้ตรง `qrCode` (OpenCV) ทั้งสว่างและมืด · ยังไม่ได้ลองกับกล้องเครื่องจริง
-- โค้ด voucher/คูปองที่ใส่ในคำตอบจำลองโดยตั้งใจ ไม่โผล่ใน DOM · หลังปิดแผ่นขาย ไม่พบ PIN ใน DOM/localStorage/sessionStorage/URL และไม่มีใน console
-- ตรวจอีกครั้ง (แลก · ขาย) ส่งรหัสกันซ้ำและเนื้อเดิมทั้งสองครั้ง
-- **ยังไม่ได้ตรวจ:** คำสั่งจริงกับเซิร์ฟเวอร์ · เครื่องจริง iOS/Android (ปัดกลับ ปุ่มย้อน แป้นพิมพ์บังแผ่น) · ชุดภาพ M5a ไม่ได้ถ่ายซ้ำหลังแก้ `Detail.tsx`/`parts.tsx`/`Home.tsx`
+116 ภาพใน `m5b-shots/` (111 โทรศัพท์ · 5 แท็บเล็ต) ทุกขั้นผ่าน EXIT=0 เปิดดูครบ · `summary.json` เก็บคำขอที่จอยิงจริงต่อคำตอบจำลอง · `tsc --noEmit` ของ `apps/mobile` EXIT=0
+- คำตอบจำลองคัดรูปจากโค้ดคำสั่ง (ชื่อช่อง ชนิด วันที่ ISO UTC รหัสสถานะ ซอง error) · ช่องเกิน/ขาดหัวคำขอ = ปฏิเสธเหมือนเซิร์ฟเวอร์
+- หลังปิดแผ่นขาย/แผ่นออก PIN ไม่พบ PIN ใน DOM/localStorage/sessionStorage/URL และไม่มีใน console
+- ตรวจอีกครั้ง (แลก · ขาย · ออก PIN) ส่งรหัสกันซ้ำเดิมทั้งสองครั้ง
+- โค้ด voucher/คูปอง: เซิร์ฟเวอร์ไม่ส่งแล้ว · ภาพที่ตั้งใจใส่เข้าไป (`leaky`) ไม่โผล่ในจอ
+- **ยังไม่ได้ตรวจ:** คำสั่งจริงกับเซิร์ฟเวอร์ · เครื่องจริง iOS/Android (ปัดกลับ ปุ่มย้อน แป้นพิมพ์บังแผ่น) · แผ่นออก PIN บนแท็บเล็ต · ชุดภาพ M5a ไม่ได้ถ่ายซ้ำหลังแก้ `Detail.tsx`/`api.ts`
+
+## 8. คำขอถึงฝั่งคำสั่ง (ไม่บล็อกจอ)
+1. `giftcards.balance` ทางแอป: ส่ง `giftCardId` เมื่อผู้เรียกมี `member.giftcard.manage` — จอดูยอดจะได้ไม่ต้องใส่เลขเต็มใน path ของ `pin/reissue`
+2. `giftcards.{sell,reload,pin.reissue}` 409: เพิ่ม `error.hint` (ปิดขาย · ปิดเติม · สาขาไม่ผูกระบบขาย · ระงับ · หมดอายุ · บัตรแลกบริการ) — วันนี้ภาษาอังกฤษได้แค่ประโยคกลาง

@@ -1,5 +1,5 @@
 // บัตรของขวัญ (M5b) — มติ Q5=B: ไม่มีรายการบัตรทั้งร้าน ทำงานด้วยเลขบัตร · Q2=A: ไม่มีตัดยอดในแอป (จ่ายที่หน้าขาย)
-// ปุ่ม → คำสั่ง: โหลดจอ=giftcards.settings.get (+members.brief เมื่อขายให้สมาชิก) · ดูยอด=giftcards.balance · ขาย=giftcards.sell · เติม=giftcards.reload
+// ปุ่ม → คำสั่ง: โหลดจอ=giftcards.settings.get (+members.brief เมื่อขายให้สมาชิก) · ดูยอด=giftcards.balance · ขาย=giftcards.sell · เติม=giftcards.reload · ออก PIN ใหม่=giftcards.pin.reissue (giftpin.tsx)
 // 🔴 PIN: อยู่ใน state `sold` ของแผ่นขายที่เดียว ล้างเมื่อปิด · ไม่เข้า pin store / ที่เก็บในเครื่อง / แคช / console / พารามิเตอร์ของจอ
 //    ระหว่างรอผลและตอน PIN แสดงอยู่ แตะพื้นหลัง/ปุ่มย้อนไม่ปิดแผ่น — ปิดได้จากปุ่ม "จดให้ลูกค้าแล้ว ปิด" เท่านั้น
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -11,18 +11,19 @@ import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { MemberApiError, giftNumberOf, isHidden, isNotFound, isUnsure, maskGift, mbErrorText, memberApi, missingField, pinClear, pinGet, pinMine, pinOpen, pinOwnerId, pinSettle, recheckText, type GiftCardInfo, type GiftReloadBody, type GiftSellBody, type GiftShop, type GiftSold, type PayType, type Pinned } from "./api";
+import { GiftSecretView, PinSheet, type PinCard } from "./giftpin";
 import { Frame } from "./sheets";
 import { useMbT } from "./strings";
 import { amountToSatang, fmtAmountInput, fmtMoney, useDay, useMemberSystem, useUnits, type UnitPick } from "./util";
 
-const NO_SHOP: GiftShop = { enabled: false, reloadable: false, posReady: true, denominations: [], expiryMonths: 0, canSell: false };
+const NO_SHOP: GiftShop = { enabled: false, reloadable: false, posReady: false, denominations: [], canSell: false, canReissuePin: false };
 const PAYS: PayType[] = ["CASH", "TRANSFER", "PROMPTPAY"];
 const STATUS = { ACTIVE: "giftActive", DEPLETED: "giftEmpty", EXPIRED: "giftExpired", SUSPENDED: "giftFrozen" } as const;
 /** ระหว่างรอผล: แตะพื้นหลัง/ปุ่มย้อนของเครื่องไม่ทำอะไร (ส่งเป็นฟังก์ชัน ไม่ใช่ undefined — ไม่งั้นปุ่มย้อน Android ออกจากจอ) */
 const stay = () => undefined;
 type Buyer = { id: string; name: string };
 
-export function GiftCards({ sys, customerId, openSell, wide, onBack, onLock }: { sys?: string; customerId?: string; openSell: boolean; wide: boolean; onBack: () => void; onLock: (v: boolean) => void }) {
+export function GiftCards({ sys, customerId, openSell, pinCard, wide, onBack, onLock }: { sys?: string; customerId?: string; openSell: boolean; /** เปิดมาเพื่อออก PIN ใหม่ให้บัตรใบนี้ (จากสิทธิ์ของสมาชิก) — ปิดแผ่นแล้วกลับจอเดิม */ pinCard?: PinCard; wide: boolean; onBack: () => void; onLock: (v: boolean) => void }) {
   const { c } = useTheme();
   const t = useMbT();
   const day = useDay();
@@ -40,7 +41,9 @@ export function GiftCards({ sys, customerId, openSell, wide, onBack, onLock }: {
   const [msg, setMsg] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"sell" | "reload" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [pin, setPin] = useState<PinCard | null>(null);
   const auto = useRef(openSell);
+  const autoPin = useRef(pinCard ?? null);
   const checkSeq = useRef(0);
 
   const load = useCallback(async () => {
@@ -58,10 +61,12 @@ export function GiftCards({ sys, customerId, openSell, wide, onBack, onLock }: {
       setBuyer(b);
       if (auto.current && g.canSell && g.enabled && g.posReady && b) setSheet("sell");
       auto.current = false;
+      if (autoPin.current) g.canReissuePin ? setPin(autoPin.current) : setMsg(t("giftPinDenied"));
+      autoPin.current = null;
     } catch (e) {
       setError(e);
     }
-  }, [systemId, customerId]);
+  }, [systemId, customerId, t]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -101,6 +106,7 @@ export function GiftCards({ sys, customerId, openSell, wide, onBack, onLock }: {
   const why = shop.canSell ? (!shop.enabled ? t("giftOff") : !shop.posReady ? t("giftNoPos") : null) : null;
   const typed = giftNumberOf(text);
   const fresh = !!card && card.number === typed; // เลขในช่องเปลี่ยนแล้ว = ยอดของใบเก่าไม่แสดง
+  const canPin = !!card && shop.canReissuePin && (card.status === "ACTIVE" || card.status === "DEPLETED"); // ระงับ/หมดอายุ = เซิร์ฟเวอร์ไม่ออก PIN ให้
   const sellLabel = t("giftSellNew");
   return (
     <View style={styles.fill}>
@@ -120,8 +126,9 @@ export function GiftCards({ sys, customerId, openSell, wide, onBack, onLock }: {
           {fresh && card ? (
             <>
               <Facts testID="member.gift.card" rows={[{ k: t("giftLeft"), v: fmtMoney(card.balanceSatang), big: true }, { k: card.numberMasked, v: card.status in STATUS ? t(STATUS[card.status as keyof typeof STATUS]) : card.status }, { k: t("expiryLabel"), v: card.expiresAt ? day(card.expiresAt) : t("noExpiry") }]} />
-              <Msg testID="member.gift.where" text={`${t("useAtPos")}\n${t("giftAtPosSub")}`} />
+              {card.status === "ACTIVE" ? <Msg testID="member.gift.where" text={`${t("useAtPos")}\n${t("giftAtPosSub")}`} /> : null}
               {shop.canSell && !card.reloadable ? <Text testID="member.gift.no-reload" style={[styles.hint, { color: c.textDim }]}>{t("giftNoReload")}</Text> : null}
+              {canPin ? <GhostButton testID="member.gift.pin" label={t("giftPinNew")} icon="key" onPress={() => setPin({ ref: card.number, masked: card.numberMasked })} /> : null}
             </>
           ) : !typed ? (
             <Text style={[styles.hint, { color: c.textDim }]}>{t("giftHint")}</Text>
@@ -143,6 +150,7 @@ export function GiftCards({ sys, customerId, openSell, wide, onBack, onLock }: {
         {toast ? <Toast testID="member.gift.toast" text={toast} onClose={() => setToast(null)} closeLabel={t("close")} bottom={170} wide={wide} /> : null}
       </View>
       {sheet === "sell" ? <SellSheet systemId={systemId} shop={shop} buyer={buyer} units={units} onLock={onLock} onClose={() => setSheet(null)} /> : null}
+      {pin ? <PinSheet systemId={systemId} card={pin} onLock={onLock} onClose={() => (setPin(null), pinCard && onBack())} onDone={() => (setPin(null), pinCard && onBack())} /> : null}
       {sheet === "reload" && card ? (
         <ReloadSheet
           systemId={systemId}
@@ -194,6 +202,7 @@ function SellSheet({ systemId, shop, buyer, units, onClose, onLock }: { systemId
   const [error, setError] = useState<string | null>(null);
   const [stuck, setStuck] = useState(false);
   const [sold, setSold] = useState<(GiftSold & { satang: number }) | null>(null); // 🔴 PIN อยู่ที่นี่ที่เดียว
+  const [renew, setRenew] = useState(false); // ออก PIN ใหม่แทนใบที่ PIN ไม่ได้แสดง
   const [hold, setHold] = useState(false); // พยายามปิดทั้งที่ PIN ยังแสดงอยู่
   const scope = `gcsell|${systemId}|${buyer?.id ?? "-"}`;
   const [pend, setPend] = useState<Pinned<GiftSellBody> | null>(() => pinGet<GiftSellBody>(scope));
@@ -244,6 +253,9 @@ function SellSheet({ systemId, shop, buyer, units, onClose, onLock }: { systemId
   };
 
   if (sold) {
+    // คำตอบแรกหาย: ตรวจอีกครั้งได้ id + เลขปิดบัง ไม่มีเลขเต็มและ PIN
+    const canFix = !sold.pin && shop.canReissuePin && !!sold.giftCardId;
+    if (renew) return <PinSheet systemId={systemId} card={{ ref: sold.giftCardId, masked: sold.numberMasked }} firstReason={t("giftPinWhySell")} onLock={stay} onClose={() => setRenew(false)} onDone={() => (setSold(null), onClose())} />;
     return (
       <Sheet visible onClose={() => setHold(true)} testID="member.sell.sheet" fit>
         <Frame
@@ -252,21 +264,19 @@ function SellSheet({ systemId, shop, buyer, units, onClose, onLock }: { systemId
           foot={
             <>
               <Msg testID="member.sell.hold" text={hold ? t(sold.pin ? "giftPinHold" : "giftLostHold") : null} tone="bad" />
-              <PrimaryButton testID="member.sell.close" label={t(sold.pin ? "giftPinClose" : "giftLostClose")} onPress={() => (setSold(null), onClose())} />
+              {canFix ? (
+                <>
+                  <GhostButton testID="member.sell.close" label={t("giftLostClose")} onPress={() => (setSold(null), onClose())} />
+                  <PrimaryButton testID="member.sell.new-pin" label={t("giftPinNew")} onPress={() => setRenew(true)} />
+                </>
+              ) : (
+                <PrimaryButton testID="member.sell.close" label={t(sold.pin ? "giftPinClose" : "giftLostClose")} onPress={() => (setSold(null), onClose())} />
+              )}
             </>
           }
         >
-          <View testID="member.sell.result" style={[styles.secret, { backgroundColor: c.chip.bg }]}>
-            <Text style={[styles.body, { color: c.textDim }]}>{t("giftNumber")}</Text>
-            <Text selectable style={[styles.number, { color: c.text }]}>{sold.number}</Text>
-            {sold.pin ? (
-              <>
-                <Text style={[styles.body, { color: c.textDim }]}>{t("giftPin")}</Text>
-                <Text testID="member.sell.pin" style={[styles.pin, { color: c.text }]}>{sold.pin}</Text>
-              </>
-            ) : null}
-          </View>
-          <Msg testID={sold.pin ? "member.sell.once" : "member.sell.pin-lost"} text={sold.pin ? t("giftPinOnce") : t("giftPinLost")} tone="bad" />
+          <GiftSecretView testID="member.sell" secret={sold} />
+          <Msg testID={sold.pin ? "member.sell.once" : "member.sell.pin-lost"} text={t(sold.pin ? "giftPinOnce" : canFix ? "giftPinLostFix" : "giftPinLost")} tone="bad" />
           {sold.expiresAt ? <Text style={[styles.body, { color: c.textDim }]}>{t("until", { d: day(sold.expiresAt) })}</Text> : null}
         </Frame>
       </Sheet>
@@ -444,7 +454,4 @@ const styles = StyleSheet.create({
   menu: { overflow: "hidden" },
   h2: { fontSize: 19, lineHeight: 26, fontWeight: "700" },
   body: { fontSize: 16, lineHeight: 22 },
-  secret: { borderRadius: 18, padding: 18, gap: 4, alignItems: "center" },
-  number: { fontSize: 28, lineHeight: 36, fontWeight: "700", letterSpacing: 1 },
-  pin: { fontSize: 44, lineHeight: 54, fontWeight: "700", letterSpacing: 10 },
 });

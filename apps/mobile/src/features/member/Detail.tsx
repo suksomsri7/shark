@@ -221,7 +221,7 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
       {toast ? <Toast testID="member.detail.toast" text={toast.text} bad={toast.bad} action={toast.eventId ? (toast.unsure ? t("recheck") : toast.until ? `${t("undo")} ${clock(Math.max(0, toast.until - now))}` : t("undo")) : undefined} onAction={() => void undo()} onClose={() => setToast(null)} closeLabel={t("close")} bottom={wide || embedded ? 150 : 170} wide={embedded} /> : null}
       <PointsSheet open={sheet === "earn"} onClose={() => setSheet(null)} systemId={systemId} who={who} units={units} allowed={earn.allowed} onDenied={earn.deny} onDone={show} onRefresh={() => load()} />
       <RedeemSheet open={sheet === "redeem"} onClose={() => setSheet(null)} systemId={systemId} who={who} tierId={m.tier?.id ?? null} progress={prog} progOk={progOk} units={units} onDenied={() => setNoRedeem(true)} onDone={show} onRefresh={() => load("prog").then((ok) => (onChanged?.(), ok))} />
-      <RightSheet right={right} onClose={() => setRight(null)} />
+      <RightSheet systemId={systemId} right={right} onClose={() => setRight(null)} onNewPin={(card, masked) => (setRight(null), router.push({ pathname: "/member/giftcard", params: { sys: systemId, open: "pin", card, masked } }))} />
       <StampSheet open={sheet === "stamp"} onClose={() => setSheet(null)} systemId={systemId} who={who} cards={usable} progress={prog} units={units} onOpenWeb={() => (setSheet(null), openWeb.open())} onDone={show} onRefresh={() => load("prog")} />
     </View>
   );
