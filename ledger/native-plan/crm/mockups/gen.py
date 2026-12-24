@@ -59,7 +59,8 @@ def callbtn(): return f'<button class="ib call" aria-label="โทร">{PHONE}</
 def seg(a, n_today="4"):
     items = [("วันนี้ " + n_today, 0), ("ดีล", 1), ("ลูกค้า", 2)]
     return '<div class="seg">' + "".join(f'<span class="{"a" if i == a else ""}">{t}</span>' for t, i in items) + '</div>'
-def home_top(): return top("งานขาย", left=None, right=ib(SRCH, "ค้นหา") + ib(DOTS, "เมนูของระบบ"))
+SYS = "ขายทริปและคอร์ส"  # ชื่อที่ร้านตั้งให้ระบบ · ไม่ได้ตั้ง = "CRM" (มติเจ้าของ 25 ธ.ค.)
+def home_top(name=None): return top(name or SYS, left=None, right=ib(SRCH, "ค้นหา") + ib(DOTS, "เมนูของระบบ"))
 def stages(a, drop=None):
     names = [("ลูกค้าใหม่", 4), ("เสนอราคา", 3), ("ต่อรอง", 2), ("ชนะ", None), ("แพ้", None)]
     out = ""
@@ -159,10 +160,10 @@ S["QuickLeadDup"] = ("18 เจอคนที่น่าจะซ้ำ", "ph"
     cta("เปิดดูคนนี้", "in"), '<button class="btn2" style="width: 100%; margin-top: 10px">ไม่ใช่คนเดียวกัน — บันทึกเป็นคนใหม่</button>', sub="เบอร์โทรตรงกับลูกค้าที่มีอยู่"))
 S["NewDeal"] = ("19 เปิดดีลใหม่", "ph", top("ดีลใหม่", left=X, ll="ปิด") + '<div class="body">' + field("ทริปดำน้ำ 2 วัน", focus=True, label="ชื่อดีล") + field("คุณมานพ ศรีสุข · อันดามัน ทัวร์", label="ลูกค้า", right=CH) + field("0", ph=True, label="มูลค่า (บาท)") + field("ยังไม่กำหนด", ph=True, label="คาดว่าปิดได้เมื่อไร", right=CAL) + MORE + '<p class="note" style="text-align: left; padding-top: 14px">ดีลจะเริ่มที่ขั้น ลูกค้าใหม่ และคุณเป็นผู้ดูแล</p></div>' + cta("บันทึก"))
 S["NewTask"] = ("20 เพิ่มงานติดตาม", "ph", TODAY.replace(fab("เพิ่มงานติดตาม"), "") + sheet("งานติดตามใหม่", pills(["โทร", "นัดพบ", "ส่งข้อความ", "งานอื่น"], 0), '<div style="height: 12px"></div>', field("โทรตามผล", focus=True), opt("เมื่อไร", "พรุ่งนี้ 10:00", ch=True), opt("เกี่ยวกับ", "เลือกลูกค้าหรือดีล", ch=True), cta("บันทึก", "in")))
-S["CrmMenu"] = ("21 เมนู ⋯ ของระบบ — ของนาน ๆ ใช้", "ph", TODAY.replace(fab("เพิ่มงานติดตาม"), "") + sheet("งานขาย", opt("ปฏิทินนัดหมาย", ch=True, pre=CAL), opt("อีเมลลูกค้า", ch=True, pre=MAIL), opt("รายงานและยอดคาดการณ์", ch=True, pre=CHART), opt("ค่าคอมมิชชันของฉัน", ch=True, pre=COIN), opt("ข้อมูลอื่นของร้าน", ch=True, pre=BOX), opt("ตั้งค่างานขาย", ch=True, pre=GEAR), opt("เปิดแบบเว็บ", pre=WEB)))
+S["CrmMenu"] = ("21 เมนู ⋯ ของระบบ — ของนาน ๆ ใช้", "ph", TODAY.replace(fab("เพิ่มงานติดตาม"), "") + sheet(SYS, opt("ปฏิทินนัดหมาย", ch=True, pre=CAL), opt("อีเมลลูกค้า", ch=True, pre=MAIL), opt("รายงานและยอดคาดการณ์", ch=True, pre=CHART), opt("ค่าคอมมิชชันของฉัน", ch=True, pre=COIN), opt("ข้อมูลอื่นของร้าน", ch=True, pre=BOX), opt("ตั้งค่า", ch=True, pre=GEAR), opt("เปิดแบบเว็บ", pre=WEB)))
 S["Search"] = ("22 ค้นหาทั้งระบบ", "ph", '<div class="top">' + ib(BACK, "กลับ") + f'<div class="srch" style="flex: 1; margin-right: 8px">{SRCHS}<span style="font-weight: 600">มานพ</span></div></div><div class="body">' +
     sec("ลูกค้า", "1") + lst(crow("คุณมานพ ศรีสุข", "อันดามัน ทัวร์", "", "ม")) + sec("ดีล", "2") + lst(row("ทริปดำน้ำกรุ๊ป 12 คน", "คุณมานพ · เสนอราคา", '<p class="amt">฿96,000</p>'), row("ทริปบริษัทประจำปี", "คุณมานพ · ลูกค้าใหม่", '<p class="amt">฿60,000</p>')) + sec("บริษัท", "0") + '<p class="s" style="padding: 0 4px">ไม่พบบริษัทที่ตรงกับคำนี้</p></div>')
-S["Empty"] = ("23 จอว่าง — บอกขั้นถัดไป", "ph", home_top() + seg(1, "0") + '<div class="body" style="align-items: center; justify-content: center; text-align: center; padding-bottom: 120px"><p class="big">ยังไม่มีดีล</p><p class="s" style="font-size: 16px; padding-top: 8px">ดีลคือโอกาสขายหนึ่งงาน เปิดดีลแรกเพื่อเริ่มติดตามลูกค้า</p><button class="cta in" style="width: auto; padding: 0 28px">เปิดดีลแรก</button></div>')
+S["Empty"] = ("23 จอว่าง — บอกขั้นถัดไป (ร้านที่ไม่ได้ตั้งชื่อระบบ ขึ้น CRM)", "ph", home_top("CRM") + seg(1, "0") + '<div class="body" style="align-items: center; justify-content: center; text-align: center; padding-bottom: 120px"><p class="big">ยังไม่มีดีล</p><p class="s" style="font-size: 16px; padding-top: 8px">ดีลคือโอกาสขายหนึ่งงาน เปิดดีลแรกเพื่อเริ่มติดตามลูกค้า</p><button class="cta in" style="width: auto; padding: 0 28px">เปิดดีลแรก</button></div>')
 S["TodayDark"] = ("24 วันนี้ — โหมดมืด", "ph dark", TODAY)
 S["DealsDark"] = ("25 ดีล — โหมดมืด", "ph dark", DEALS_BODY + fab("เปิดดีลใหม่"))
 S["DealDark"] = ("26 ดีล — โหมดมืด", "ph dark", deal_body(1))
@@ -175,7 +176,7 @@ def rail(a=3):
     out = '<span class="av" style="width: 44px; height: 44px; border-radius: 22px; background: var(--acc); color: var(--onacc)">SD</span>'
     for i, (d, l) in enumerate(icons): out += f'<button class="ib{" a" if i == a else ""}" aria-label="{l}">{ic(d)}</button>'
     return f'<div class="rail">{out}</div>'
-def ttop(a): return '<div class="top" style="height: 64px; padding: 8px 20px 0 20px"><div class="tt" style="font-size: 22px; flex: none; padding-right: 20px">งานขาย</div><div class="seg" style="margin: 0; width: 360px">' + \
+def ttop(a): return '<div class="top" style="height: 64px; padding: 8px 20px 0 20px"><div class="tt" style="font-size: 22px; flex: none; padding-right: 20px">' + SYS + '</div><div class="seg" style="margin: 0; width: 360px">' + \
     "".join(f'<span class="{"a" if i == a else ""}">{t}</span>' for i, t in enumerate(["วันนี้ 4", "ดีล", "ลูกค้า"])) + '</div><span style="flex: 1"></span>' + ib(SRCH, "ค้นหา") + ib(DOTS, "เมนูของระบบ") + '</div>'
 def kcol(name, n, total, *cards): return f'<div class="kcol"><div class="hd">{name} <span>{n}</span><span style="flex: 1"></span><span>{total}</span></div>' + "".join(cards) + '</div>'
 def sdeal(t, who, amt, c): return f'<div class="kc"><p class="t">{t}</p><p class="s">{who}</p><div class="meta">{c}<span class="sp"></span><p class="amt">{amt}</p></div></div>'
