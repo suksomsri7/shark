@@ -3,7 +3,7 @@
 //   RG-7    เจ้าของ (OAuth) และคีย์ API ได้คำตอบเท่าเดิม
 //   RG-8    G1: คำสั่งอ่านชั้น ≥ 3 เป็นข้อเสนอ · เครื่องมืออ่านที่เปิดอยู่วันนี้คงเดิมทุกตัวผ่านรายชื่อยกเว้น
 //   RG-9    G2: agent ในนามคน ≠ คนกดเอง · เข็มขัดใน runOpAsActor
-//   RG-10   REST คีย์และประตูแอปไม่เปลี่ยน
+//   RG-10   REST คีย์และประตูแอปไม่เปลี่ยน · RG-11 คีย์ที่ผูกระบบ: งานของฉันเฉพาะระบบนั้น (ร4)
 // ร้านชั่วคราวของตัวเอง ลบเมื่อจบ · รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-mcp-read-guard.mts
 process.env.SHARK_AI_MOCK = "1";
 process.env.LEKA_OAUTH_ORIGIN = "http://127.0.0.1:3999";
@@ -228,6 +228,27 @@ try {
   for (const p of [`boards/${V.id}/export`, "settings/api-keys", "settings/notifications"]) st.push((await get(gw, `/api/mobile/v1/kanban/${p}`, mt, { module: "kanban", path: p.split("/") }, { "x-tenant-id": T, "x-shark-system": SYS })).status);
   const kr = await get(rest, "/api/v1/kanban/settings/api-keys", key.rawKey, { path: ["settings", "api-keys"] });
   chk("10", "คีย์ REST และคนในแอป: คำสั่งอ่านชั้น 4 ยังตอบ 200 · คีย์ดูรายการคีย์ยังได้ 403 เดิม", st.every((s) => s === 200) && kr.status === 403, [st, kr.status]);
+
+  // ═══ RG-11 ร4: งานของฉัน — คีย์ที่ผูกระบบได้เฉพาะระบบนั้น (ร้านมีบอร์ดงาน 2 ระบบ) ═══
+  const SYS2 = (await P.appSystem.create({ data: { tenantId: T, type: "KANBAN", name: `บอร์ดงานสอง ${rand}`, active: true } })).id as string;
+  const b2 = await P.kanbanBoard.create({ data: { tenantId: T, systemId: SYS2, name: "สอง", visibility: "TENANT" } });
+  const col2 = await P.kanbanColumn.create({ data: { tenantId: T, systemId: SYS2, boardId: b2.id, name: "ทำ", sortOrder: 0, position: "a0" } });
+  const two = `งานระบบสอง${rand}`;
+  await createCard({ tenantId: T, systemId: SYS2, columnId: col2.id, title: two, assigneeUserId: OWNER, createdById: OWNER });
+  await createCard({ tenantId: T, systemId: SYS, columnId: V.col, title: `งานระบบแรก${rand}`, assigneeUserId: OWNER, createdById: OWNER });
+  const mkKey = async (systemId: string) => {
+    const k = await ak.createApiKey({ tenantId: T, actorUserId: OWNER }, `คีย์ ${systemId}`, { scopes: ["kanban.board.read"], systemId });
+    await P.apiKey.update({ where: { id: k.id }, data: { mcpEnabledAt: new Date() } });
+    return k.rawKey as string;
+  };
+  const key2 = await mkKey(SYS2);
+  const mine2 = [await tool(key2, "kanban_my_tasks", {}), await tool(key2, "kanban_my_tasks", { assignee: `คน owner ${rand}` })];
+  const mine1 = [await tool(key.rawKey, "kanban_my_tasks", {}), await tool(key.rawKey, "kanban_my_tasks", { assignee: `คน owner ${rand}` })];
+  chk("11.1", "คีย์ของระบบที่สอง: เห็นงานของระบบตัวเอง ไม่เห็นงานของระบบแรก (รวมบอร์ดลับ)", mine2.every((s) => s.includes(two) && !s.includes("งานระบบแรก") && !s.includes("งานเปิด") && !s.includes(SECRET)), mine2);
+  chk("11.2", "ตัวเทียบ: คีย์ของระบบแรกและเจ้าของที่ไม่ได้ผูกระบบ ได้ระบบแรกเหมือนเดิม", mine1.every((s) => s.includes(`งานระบบแรก${rand}`) && !s.includes(two)) && (await tool(tOwner, "kanban_my_tasks", {})).includes(`งานระบบแรก${rand}`), mine1);
+  await P.appSystem.update({ where: { id: SYS2 }, data: { active: false } });
+  const off = await tool(key2, "kanban_my_tasks", {});
+  chk("11.3", "ระบบที่คีย์ผูกถูกปิด → ไม่ตกไปใช้ระบบอื่น", !off.includes("งานระบบแรก") && !off.includes(SECRET) && !off.includes("งานเปิด"), off);
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: ${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("qc-mcp-read-guard")).slice(0, 2).join(" ")}` : String(e));
 } finally {
