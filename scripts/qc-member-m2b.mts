@@ -3,10 +3,12 @@
 //   รหัสข้อสอบขึ้นต้น M21.1 (= ใบ M2b ของโครงการ native) · เทียบกับ server action ตัวจริงทุกข้อที่มีปุ่มเว็บ (แถวในฐาน ไม่ใช่แค่คำตอบ)
 //   S1 ทะเบียน + สิทธิ์ · S2 คูปอง: แยกร้าน/คีย์ · S3 สร้าง/แก้/เปิดปิดเท่าปุ่มเว็บ · S4 เช็คส่วนลดเท่าปุ่มเว็บ · S5 โค้ดเฉพาะคน · S6 `coupons.*` เดิมไม่เปลี่ยน
 //   S7 แพ็กเกจ: เพิ่ม/เปิดปิด · S8 สมัคร (เงิน): ทุกตารางเท่าปุ่มเว็บ · กันซ้ำ · พร้อมกัน · เก็บเงินไม่ได้ · S9 ยกเลิก · S10 ร้านอื่น/สาขา · S11 ปีลบอัตโนมัติ
+//   S12 แก้ตามผู้ตรวจ: ฐานช้า/สะดุดระหว่างเก็บเงิน · ส่วนลดระดับ · ยกเลิกแทรก · audit เงิน · สาขาของบิล · สมาชิกปิดบัญชี · เริ่มย้อนหลัง · ร้านไม่มี POS · คีย์/เพดานของ /coupon
 // requires: member-seed (scripts/seed-member-qc.mts) · ฐาน QC เท่านั้น
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-member-m2b.mts
 //
 // 🔴 แทน 2 ของรอบนอกเท่านั้น (เหมือน qc-member-m2a): `requireTenant` (คืน Membership จริงจากฐาน) กับ `next/cache`
+//    + S12: `SALE_HOOK` จำลองฐานหลุดรอบ `pos.createSale` ตัวจริง (ไม่ตั้ง = เรียกตัวจริงตรง ๆ)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 process.env.SHARK_AI_MOCK = "1";
@@ -17,6 +19,8 @@ process.env.SHARK_AI_MOCK = "1";
 
 let WEB: Any = null;
 let webHits = 0;
+let SALE_HOOK: ((real: (...a: Any[]) => Promise<Any>, args: Any[]) => Promise<Any>) | null = null;
+let posProxy: Any = null;
 {
   const M = Module as Any;
   const orig = M._load;
@@ -25,6 +29,10 @@ let webHits = 0;
     const real = orig.call(this, req, ...rest);
     if (/(^|\/)core\/context(\.ts)?$/.test(req)) {
       return { ...real, getAuth: async () => WEB, requireTenant: async () => { webHits++; if (!WEB) throw new Error("ยังไม่ได้ตั้งคนกดปุ่ม"); return WEB; } };
+    }
+    if (/(^|\/)modules\/pos\/service(\.ts)?$/.test(req)) {
+      posProxy ??= new Proxy(real, { get: (t: Any, k) => (k === "createSale" ? (...a: Any[]) => (SALE_HOOK ? SALE_HOOK(t.createSale, a) : t.createSale(...a)) : t[k]) });
+      return posProxy;
     }
     return real;
   };
@@ -77,9 +85,14 @@ const dump = async (tid: string) => {
   }
   return out;
 };
-/** แถวที่เกิดใหม่/ถูกแก้ระหว่างสองภาพ — ตัดของที่ต่างกันโดยธรรมชาติ (id · เวลา · เลขรัน) ให้เทียบเนื้อหาได้ */
-const scrub = (s: string) => s
-  .replace(/\bc[a-z0-9]{24}\b/g, "ID")
+/**
+ * แถวที่เกิดใหม่/ถูกแก้ระหว่างสองภาพ — เทียบ **ความสัมพันธ์** ของ id ไม่ใช่ค่าดิบ:
+ *   id ของแถวที่เกิดในรอบนี้ → `NEW:<ตาราง>` · ของที่ต่างกันโดยธรรมชาติของรอบ (ลูกค้า/การสมัคร) → ชื่อใน `names`
+ *   id อื่นทั้งหมด (สาขา ระบบ แพ็กเกจ บัญชีแยกประเภท …) คงค่าดิบ ⇒ บิลที่ลงผิดสาขา/ผิดระบบ/ผิดลูกค้าทำให้เทียบไม่ผ่าน
+ * ส่วนเวลาและเลขรันตัดทิ้งเหมือนเดิม
+ */
+const scrub = (s: string, idName: Map<string, string>) => s
+  .replace(/c[a-z0-9]{24}(?![a-z0-9])/g, (id) => idName.get(id) ?? id)
   .replace(/\d{4}-\d{2}-\d{2}T[\d:.+Z]+/g, "TIME")
   .replace(/"(seq|entryNo|usedNo)":\d+/g, '"$1":0')
   .replace(/\d{4,}-\d{2,}(-\d+)?/g, "NO")
@@ -88,14 +101,18 @@ const scrub = (s: string) => s
   .replace(/"C\d{5}"/g, '"CONTACT"')
   .replace(new RegExp(`${TAG}-\\d+`, "g"), "MEMBERCODE")
   .replace(/ลูกค้า \d+/g, "ลูกค้า");
-const delta = (a: Map<string, Set<string>>, b: Map<string, Set<string>>) => {
-  const out: Record<string, string[]> = {};
+const delta = (a: Map<string, Set<string>>, b: Map<string, Set<string>>, names: Record<string, string> = {}) => {
+  const freshOf = new Map<string, string[]>();
+  const idName = new Map<string, string>();
   for (const [t, rows] of b) {
     const old = a.get(t) ?? new Set<string>();
-    const fresh = [...rows].filter((r) => !old.has(r)).map(scrub).sort();
-    if (fresh.length) out[t] = fresh;
+    const oldIds = new Set([...old].map((r) => (JSON.parse(r) as Any).id));
+    const fresh = [...rows].filter((r) => !old.has(r));
+    if (fresh.length) freshOf.set(t, fresh);
+    for (const r of fresh) { const id = (JSON.parse(r) as Any).id; if (typeof id === "string" && !oldIds.has(id)) idName.set(id, `NEW:${t}`); }
   }
-  return out;
+  for (const [id, n] of Object.entries(names)) idName.set(id, n);
+  return Object.fromEntries([...freshOf].map(([t, rows]) => [t, rows.map((r) => scrub(r, idName)).sort()])) as Record<string, string[]>;
 };
 
 console.log(`\n═══ QC M2b · คูปองไม่มีสมาชิก + แพ็กเกจสมาชิก v1 (tag ${TAG}) ═══\n`);
@@ -394,7 +411,7 @@ try {
     await drainAll(); const d1 = await dump(S);
     const o = await mem(kS, "POST", `/members/${co}/subscriptions`, { planId: pid, payMethod: pay, ...(start ? { startAt: start } : {}) });
     await drainAll(); const d2 = await dump(S);
-    const [dw, dop] = [delta(d0, d1), delta(d1, d2)];
+    const [dw, dop] = [delta(d0, d1, { [cw]: "CUSTOMER" }), delta(d1, d2, { [co]: "CUSTOMER" })];
     const [sw, so] = [(await subsOf(cw))[0], (await subsOf(co))[0]];
     const span = (s: Any) => s && [s.status, s.planId, +s.endAt - +s.startAt, start ? +s.startAt : 0];
     const tables = Object.keys(dw);
@@ -455,7 +472,7 @@ try {
   const o9r = await mem(kS, "POST", `/subscriptions/${idO}/cancel`, cB, `${TAG}-cx`);
   const o9b = await mem(kS, "POST", `/subscriptions/${idO}/cancel`, cB);
   const aC = await auditOf(S, "member.api.subscriptions.cancel", "MemberSubscription", idO);
-  chk("M21.1-S9.1", "ยกเลิก: ไม่ confirm = 409 ยังใช้งาน · ยืนยัน = แถวที่เปลี่ยนทุกตารางเท่าปุ่มเว็บ (สถานะ+เวลา · บิลเดิมไม่ถูกคืนเงิน) · ยิงซ้ำตอบของเดิม · ยกเลิกแล้วสั่งใหม่ = 409 · audit มีเหตุผล", n9.status === 409 && st9 === "ACTIVE" && o9.status === 200 && o9.data?.status === "CANCELLED" && eq(delta(g0, g1), delta(g1, g2)) && Object.keys(delta(g1, g2)).join() === "MemberSubscription" && o9r.replay && o9b.status === 409 && (await bills(coC))[0].status === "PAID" && aC?.after?.reason === cB.reason && aC?.after?.customerId === coC, { n9: n9.status, o9, o9b: o9b.status, dw: delta(g0, g1), dop: delta(g1, g2), aC: aC?.after });
+  chk("M21.1-S9.1", "ยกเลิก: ไม่ confirm = 409 ยังใช้งาน · ยืนยัน = แถวที่เปลี่ยนทุกตารางเท่าปุ่มเว็บ (สถานะ+เวลา · บิลเดิมไม่ถูกคืนเงิน) · ยิงซ้ำตอบของเดิม · ยกเลิกแล้วสั่งใหม่ = 409 · audit มีเหตุผล", n9.status === 409 && st9 === "ACTIVE" && o9.status === 200 && o9.data?.status === "CANCELLED" && eq(delta(g0, g1, { [idW]: "SUB", [cwC]: "CUSTOMER" }), delta(g1, g2, { [idO]: "SUB", [coC]: "CUSTOMER" })) && Object.keys(delta(g1, g2)).join() === "MemberSubscription" && o9r.replay && o9b.status === 409 && (await bills(coC))[0].status === "PAID" && aC?.after?.reason === cB.reason && aC?.after?.customerId === coC, { n9: n9.status, o9, o9b: o9b.status, dw: delta(g0, g1), dop: delta(g1, g2), aC: aC?.after });
   const live = (await subsOf(cI))[0]?.id;
   const x9 = [await mem(kN, "POST", `/subscriptions/${live}/cancel`, cB), await mem(kS, "POST", "/subscriptions/nope/cancel", cB), await personMem(sMgr2, sM, "subscriptions.cancel", { reason: cB.reason }, { id: live }), await mem(kSop, "POST", `/subscriptions/${live}/cancel`, cB), await personMem(sNo, sM, "subscriptions.cancel", { reason: cB.reason }, { id: live })];
   chk("M21.1-S9.2", "ยกเลิกของร้านอื่น / ไม่มีจริง / ลูกค้านอกสาขา = 404 · ไม่มีสิทธิ์ = 403 · แพ็กเกจยังใช้งาน", eq(x9.map((r) => r.status), [404, 404, 404, 403, 403]) && (await subsOf(cI))[0]?.status === "ACTIVE", x9.map((r) => r.status));
@@ -481,6 +498,108 @@ try {
   const y1 = await mem(kS, "GET", "/privacy/auto-erase");
   const x11 = [await mem(kSop, "GET", "/privacy/auto-erase"), await personMem(sMgr2, sM, "privacy.autoErase.get"), await mem(kN, "GET", "/privacy/auto-erase")];
   chk("M21.1-S11.1", "อ่านปีลบอัตโนมัติ: ยังไม่ตั้ง = 0 · ตั้งแล้วได้ค่าเดียวกับหน้าเว็บ · ไม่มี member.privacy.manage = 403 · ร้านอื่นเห็นของตัวเอง", eq(y0.data, { years: 0 }) && eq(y1.data, { years: 6 }) && (await priv.getAutoEraseYears({ tenantId: S, systemId: sM })) === 6 && x11[0].status === 403 && x11[1].status === 403 && eq(x11[2].data, { years: 0 }), { y0, y1, x11: x11.map((r) => [r.status, r.data]) });
+
+  // ═══ S12 แก้ตามผู้ตรวจ ═══
+  const sub12 = (c: string, body: Any = {}, idem?: string, key = kS) => mem(key, "POST", `/members/${c}/subscriptions`, { planId: plan, payMethod: "CASH", ...body }, idem);
+  /** (สถานะของทุกแถวการสมัคร · จำนวนบิล · แพ็กเกจใช้งานที่ไม่มีบิล) ของลูกค้าหนึ่งคน */
+  const state = async (c: string) => { const [ss, bs] = [await subsOf(c), await bills(c)]; return { subs: ss.map((x: Any) => x.status), bills: bs.length, naked: ss.filter((x: Any) => x.status === "ACTIVE" && !bs.some((b: Any) => b.sourceId === x.id)).length }; };
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  /** จับล็อกแถวตัวนับใบเสร็จของร้าน S ⇒ createSale ตัวจริงค้างกลางธุรกรรม */
+  const holdReceipt = <R,>(ms: number, during: () => Promise<R>) => prisma.$transaction(async (tx: Any) => { await tx.$queryRaw`SELECT 1 AS x FROM "PosReceiptCounter" WHERE "tenantId" = ${S} FOR UPDATE`; const r = await during(); await wait(ms); return r; }, { timeout: 90_000 });
+  const openSubOf = async (c: string) => { for (let i = 0; i < 80; i++) { const r = (await subsOf(c))[0]; if (r) return r.id as string; await wait(100); } return ""; };
+  const lost = () => Object.assign(new Error("Server has closed the connection."), { code: "P1017" });
+
+  // ข้อ 1 ก — ธุรกรรมบิลหมดเวลาจริง (> 20 วิ)
+  const c1 = await mkCust(sU1.id); let p12: Promise<Any> | null = null;
+  await holdReceipt(26_000, async () => { p12 = sub12(c1, {}, `${TAG}-slow`); });
+  const s1 = await p12!; const st1 = await state(c1);
+  const s1b = await sub12(c1, {}, `${TAG}-slow`); const st1b = await state(c1);
+  const s1c = await sub12(c1, {}, `${TAG}-slow2`); const st1c = await state(c1);
+  chk("M21.1-S12.1", "ธุรกรรมบิลหมดเวลา: ตอบล้มเหลวชัดเจน (ไม่ใช่ไม่รู้ผล) · ไม่มีแพ็กเกจใช้งานที่ไม่มีบิล · ยิงคีย์เดิมไม่เกิดอะไรเพิ่ม · คีย์ใหม่ = แพ็กเกจเดียว บิลเดียว", s1.status === 503 && /ยังไม่ได้เก็บเงิน/.test(String(s1.th)) && eq(st1, { subs: ["CANCELLED"], bills: 0, naked: 0 }) && s1b.status === 503 && eq(st1b, st1) && s1c.status === 200 && eq(st1c, { subs: ["CANCELLED", "ACTIVE"], bills: 1, naked: 0 }), { s1: [s1.status, s1.code, s1.th], st1, s1b: s1b.status, st1b, s1c: [s1c.status, s1c.th], st1c });
+  // ข้อ 1 ข — บิล commit แล้วแต่การเชื่อมต่อหลุดก่อนได้คำตอบ
+  const c1d = await mkCust(sU1.id); SALE_HOOK = async (real, a) => { await real(...a); throw lost(); };
+  const s1d = await sub12(c1d, {}, `${TAG}-lost`); SALE_HOOK = null;
+  const s1e = await sub12(c1d, {}, `${TAG}-lost`);
+  chk("M21.1-S12.2", "บิลออกแล้วแต่การเชื่อมต่อหลุด: อ่านบิลเจอ ⇒ ตอบสำเร็จพร้อมบิล · ยิงซ้ำได้ของเดิม บิลเดียว", s1d.status === 200 && s1d.data?.bill?.totalSatang === 59950 && s1e.replay && eq(await state(c1d), { subs: ["ACTIVE"], bills: 1, naked: 0 }), { s1d: s1d.raw, st: await state(c1d) });
+  // ข้อ 1 ค — ขอล็อก/อ่านบิลไม่ได้จริง ๆ
+  const c1f = await mkCust(sU1.id); let free: () => void = () => undefined; let holder: Promise<Any> = Promise.resolve();
+  SALE_HOOK = async (_real, a) => {
+    let ready: () => void = () => undefined; const got = new Promise<void>((r) => { ready = r; });
+    const gate = new Promise<void>((r) => { free = r; });
+    holder = prisma.$transaction(async (tx: Any) => { await tx.$queryRaw`SELECT 1 AS x FROM (SELECT pg_advisory_xact_lock(hashtext(${S}::text || ':' || ${a[0].idempotencyKey}::text))) l`; ready(); await gate; }, { timeout: 180_000 });
+    await got; throw lost();
+  };
+  const s1f = await sub12(c1f, {}, `${TAG}-unk`); SALE_HOOK = null; free(); await holder;
+  const s1g = await sub12(c1f, {}, `${TAG}-unk`); const s1h = await sub12(c1f, {}, `${TAG}-unk2`);
+  const li = (await mem(kS, "GET", `/subscriptions?customerId=${c1f}`)).data?.items?.[0];
+  chk("M21.1-S12.3", "ขอล็อกไม่ได้จริง: ตอบ \"ไม่รู้ผล\" ชี้ให้ดูช่อง bill ใน subscriptions.list · คีย์เดิมตอบเดิม · คีย์ใหม่ไม่เก็บเงินซ้ำ · รายการบอกว่าไม่มีบิล", s1f.status === 409 && s1f.code === "idempotency_outcome_unknown" && /subscriptions\.list/.test(String(s1f.th)) && /bill/.test(String(s1f.th)) && s1g.replay && s1h.status === 409 && (await bills(c1f)).length === 0 && li?.status === "ACTIVE" && li?.bill === null, { s1f: [s1f.status, s1f.code, s1f.th], s1h: [s1h.status, s1h.th], li });
+
+  // ข้อ 2 — ระดับที่มีส่วนลดอัตโนมัติ
+  const tier = await P.memberTierDef.create({ data: { tenantId: S, systemId: sM, key: `gold${TAG}`, name: "ทอง" } });
+  await P.memberTierBenefit.create({ data: { tenantId: S, tierDefId: tier.id, type: "DISCOUNT_PCT", config: { pct: 10 } } });
+  const c2t = await mkCust(sU1.id); await P.customer.update({ where: { id: c2t }, data: { tierDefId: tier.id } });
+  const t12 = await sub12(c2t);
+  chk("M21.1-S12.4", "สมาชิกระดับมีส่วนลด: บอกเหตุเป็นภาษาคน (ไม่มี PAYMENT_MISMATCH) · ไม่มีแพ็กเกจค้าง ไม่มีบิล", t12.status === 422 && /ส่วนลดอัตโนมัติ/.test(String(t12.th)) && !/MISMATCH/.test(JSON.stringify(t12.raw)) && eq(await state(c2t), { subs: ["CANCELLED"], bills: 0, naked: 0 }), { t: [t12.status, t12.th], st: await state(c2t) });
+
+  // ข้อ 3 — ยกเลิกแทรกระหว่างเก็บเงิน
+  const c3 = await mkCust(sU1.id); let id3 = "";
+  const k3 = `${TAG}-mid`;
+  const x3c = await holdReceipt(300, async () => { p12 = sub12(c3); id3 = await openSubOf(c3); await wait(1500); return mem(kS, "POST", `/subscriptions/${id3}/cancel`, cB, k3); });
+  const r3c = await p12!; const st3 = await state(c3);
+  const again3 = await mem(kS, "POST", `/subscriptions/${id3}/cancel`, cB, k3);
+  chk("M21.1-S12.5", "op ยกเลิกแทรกตอนกำลังเก็บเงิน = 409 บอกให้ลองใหม่ · การสมัครสำเร็จมีบิล · ส่งคีย์เดิมอีกครั้งหลังเก็บเงินเสร็จ = ยกเลิกได้", x3c.status === 409 && /กำลังเก็บเงิน/.test(String(x3c.th)) && r3c.status === 200 && r3c.data?.status === "ACTIVE" && eq(st3, { subs: ["ACTIVE"], bills: 1, naked: 0 }) && again3.status === 200, { x3c: [x3c.status, x3c.th], r3c: r3c.data, st3, again3: again3.status });
+  const c3g = await mkCust(sU1.id); let gapX: Any = null; // ช่วงก่อนที่การออกบิลจะได้ล็อก
+  SALE_HOOK = async (real, a) => { gapX = await mem(kS, "POST", `/subscriptions/${a[0].sourceId}/cancel`, cB); return real(...a); };
+  const r3g = await sub12(c3g); SALE_HOOK = null;
+  const c3w = await mkCust(sU1.id); // ปุ่มเว็บยังยกเลิกแทรกได้เหมือนเดิม ⇒ คำตอบต้องบอกสถานะจริง
+  SALE_HOOK = async (real, a) => { await as(sOwner, () => subActions.cancelSubscriptionAction(fd({ systemId: sM, subId: a[0].sourceId }))); return real(...a); };
+  const r3w = await sub12(c3w); SALE_HOOK = null;
+  chk("M21.1-S12.6", "ยกเลิกในช่วงก่อนออกบิล = 409 เช่นกัน · ปุ่มเว็บยกเลิกแทรก: คำตอบของการสมัครบอกสถานะจริง (CANCELLED + บิล)", gapX?.status === 409 && r3g.data?.status === "ACTIVE" && r3w.status === 200 && r3w.data?.status === "CANCELLED" && r3w.data?.bill?.totalSatang === 59950, { gapX: [gapX?.status, gapX?.th], r3g: r3g.data?.status, r3w: r3w.data });
+  await P.memberSubscription.updateMany({ where: { customerId: { in: [cFw, c1f] } }, data: { createdAt: new Date(Date.now() - 3_600_000) } });
+  const old3 = [await mem(kS, "POST", `/subscriptions/${unpaid}/cancel`, cB), await mem(kS, "POST", `/subscriptions/${li?.id}/cancel`, cB)];
+  chk("M21.1-S12.7", "แพ็กเกจค้างไม่มีบิลที่เก่าแล้ว ยังยกเลิกได้", old3.every((r) => r.status === 200), old3.map((r) => [r.status, r.th]));
+
+  // ข้อ 4 — audit ของเงิน
+  const sOk = (await subsOf(c1)).find((x: Any) => x.status === "ACTIVE"); const aOk = (await auditOf(S, "member.api.subscriptions.create", "MemberSubscription", sOk?.id))?.after;
+  chk("M21.1-S12.8", "audit ทางสำเร็จ: ราคา วิธีจ่าย ยอดบิล วันเริ่ม/สิ้นสุด บิล", aOk?.priceSatang === 59950 && aOk?.payMethod === "CASH" && aOk?.totalSatang === 59950 && aOk?.startAt === sOk?.startAt.toISOString() && aOk?.endAt === sOk?.endAt.toISOString() && aOk?.saleId === s1c.data?.bill?.saleId, aOk);
+  const failRows = await Promise.all([[cF, /กะ/], [c1, /ยังไม่ได้เก็บเงิน/], [c2t, /ส่วนลดอัตโนมัติ/]].map(async ([c, re]: Any) => { const x = (await subsOf(c)).find((y: Any) => y.status === "CANCELLED"); const a = await P.auditLog.findMany({ where: { tenantId: S, targetType: "MemberSubscription", targetId: x?.id ?? "-" } }); const f = a[0]?.after; return { ok: a.length === 1 && a[0].actorId === kS.id && a[0].actorType === "API_KEY" && f?.outcome === "CANCELLED" && f?.customerId === c && f?.planId === plan && f?.priceSatang === 59950 && f?.payMethod === "CASH" && f?.saleId === null && re.test(String(f?.reason)) && !!f?.requestId, a: a.map((y: Any) => [y.action, y.after]) }; }));
+  chk("M21.1-S12.9", "audit ทางชดเชย (กะยังไม่เปิด · บิลหมดเวลา · ส่วนลดระดับ): ชี้การสมัครที่ถูกยกเลิก พร้อมเหตุผล ราคา ใครสั่ง", failRows.every((f) => f.ok), failRows);
+
+  // ข้อ 5 — สาขาของบิล
+  const c5 = await mkCust(sU1.id); const u5 = await sub12(c5, { unitId: sU2.id }); const b5 = (await bills(c5))[0];
+  const pay5 = b5 ? await P.posPayment.findMany({ where: { saleId: b5.id } }) : [];
+  const c5m = await mkCust(sU2.id); const m5 = await personMem(sMgr2, sM, "subscriptions.create", { ...pB, unitId: sU2.id }, { id: c5m });
+  const c5n = await mkCust(sU1.id); await sub12(c5n); const b5n = (await bills(c5n))[0];
+  chk("M21.1-S12.10", "ระบุสาขา = บิลและการชำระลงสาขานั้น (ระบบ POS ลูกค้า การสมัคร ชี้ถูกตัว) · ผู้จัดการสาขา 2 ขายลงสาขาตน · ไม่ส่ง = สาขาเดิมเหมือนปุ่มเว็บ", u5.status === 200 && b5?.unitId === sU2.id && b5?.systemId === sPos && b5?.memberId === c5 && b5?.sourceId === u5.data?.id && pay5.length === 1 && pay5[0].unitId === sU2.id && m5.status === 200 && (await bills(c5m))[0]?.unitId === sU2.id && b5n?.unitId === sU1.id, { u5: u5.raw?.error ?? u5.status, b5: b5?.unitId, m5, b5n: b5n?.unitId });
+  const uX = await mkUnit(S, "s3"); const uP = await mkUnit(S, "s4"); await sys.linkUnit(S, sM, uP.id); // s3 = ไม่ผูกระบบสมาชิก · s4 = ผูกแต่ไม่มี POS
+  const c5x = await mkCust(sU2.id); const n5 = (await bills()).length;
+  const x5u = [await sub12(c5x, { unitId: nU.id }), await sub12(c5x, { unitId: "ไม่มีจริง" }), await personMem(sMgr2, sM, "subscriptions.create", { ...pB, unitId: sU1.id }, { id: c5x }), await sub12(c5x, { unitId: uP.id }), await sub12(c5x, { unitId: uX.id })];
+  chk("M21.1-S12.11", "สาขาร้านอื่น/ไม่มีจริง/นอกขอบเขตของผู้เรียก = 404 คำตอบเดียวกัน · สาขาไม่มี POS/ไม่ผูกระบบสมาชิก = 422 · ไม่เกิดแพ็กเกจหรือบิล", eq(x5u.map((r) => r.status), [404, 404, 404, 422, 422]) && x5u[0]!.th === x5u[1]!.th && x5u[2]!.raw === x5u[0]!.th && (await subsOf(c5x)).length === 0 && (await bills()).length === n5, x5u.map((r) => [r.status, r.th ?? r.raw]));
+
+  // ข้อ 6 · 7
+  const c6 = await mkCust(sU1.id); await P.customer.update({ where: { id: c6 }, data: { status: "CLOSED" } });
+  const r6 = await sub12(c6);
+  chk("M21.1-S12.12", "สมาชิกที่ปิดบัญชี/ถูกลบข้อมูลแล้ว = 409 พร้อมเหตุผล ไม่เกิดอะไร", r6.status === 409 && /ปิด/.test(String(r6.th)) && (await subsOf(c6)).length === 0, [r6.status, r6.th]);
+  const c7 = await mkCust(sU1.id); const r7 = await sub12(c7, { startAt: "2020-01-01" }); const n7 = (await subsOf(c7)).length;
+  const r7b = await sub12(c7, { startAt: new Date(Date.now() - 5 * 86_400_000).toISOString() });
+  chk("M21.1-S12.13", "เริ่มย้อนหลังจนหมดอายุไปแล้ว = 422 บอกวิธีแก้ ไม่เกิดอะไร · ย้อนหลังที่ยังไม่หมดอายุ = ทำได้เหมือนเดิม", r7.status === 422 && /startAt/.test(String(r7.th)) && n7 === 0 && r7b.status === 200, [r7.status, r7.th, n7, r7b.status]);
+
+  // ร้านมีสมาชิกแต่ไม่มี POS (ร้าน N)
+  const cNp = await mkCust(nU.id, N, nM); const np = await sub12(cNp, { planId: nPlan.id }, undefined, kN);
+  const npX = await mem(kN, "POST", `/subscriptions/${np.data?.id}/cancel`, cB);
+  chk("M21.1-S12.14", "ร้านไม่มี POS: สมัครได้ คำตอบบอกว่าไม่มีบิล (bill = null) ไม่เกิดบิล · audit ไม่อ้างยอดบิล · ยกเลิกได้ทันที", np.status === 200 && np.data?.status === "ACTIVE" && np.data?.bill === null && (await P.posSale.count({ where: { tenantId: N } })) === 0 && (await auditOf(N, "member.api.subscriptions.create", "MemberSubscription", np.data?.id))?.after?.totalSatang === null && npX.status === 200, { np: np.raw, npX: npX.status });
+
+  // ข้อ 8 · คีย์ของ /coupon
+  const [kRev, kExp, kRate] = [await mkKey(C, cS, W), await mkKey(C, cS, W), await mkKey(C, cS, ["member.promo.read"])];
+  await P.apiKey.update({ where: { id: kRev.id }, data: { revokedAt: new Date() } }); await P.apiKey.update({ where: { id: kExp.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+  const nK = await nC(); const deadBody = { code: "DEADKEY", type: "FIXED", valueSatang: 100 };
+  const dead = []; for (const k of [{ rawKey: "" }, { rawKey: "shark_nope" }, kRev, kExp]) dead.push(await cpn(k, "GET", "/coupons"), await cpn(k, "POST", "/coupons", deadBody), await cpn(k, "POST", "/coupons/validate", { code: "V-FIX", amountSatang: 1 }));
+  chk("M21.1-S12.15", "/coupon: ไม่มีคีย์ / คีย์มั่ว / คีย์ถอนแล้ว / คีย์หมดอายุ = 401 ทั้งอ่าน เขียน เช็คส่วนลด · ไม่เกิดแถว", dead.length === 12 && dead.every((r) => r.status === 401) && (await nC()) === nK, dead.map((r) => [r.status, r.code]));
+  const rate: number[] = []; for (let i = 0; i < 31; i++) rate.push((await cpn(kRate, "POST", "/coupons/validate", { code: `GUESS${i}`, amountSatang: 100 })).status);
+  chk("M21.1-S12.16", "เช็คส่วนลดใช้เพดานเข้ม 30 ครั้ง/นาที (กันเดาโค้ด) · อ่านรายการยังใช้เพดานปกติ", cpnOp.get("validate")?.rate === "report" && rate.slice(0, 29).every((x) => x === 200) && rate.includes(429) && (await cpn(kRate, "GET", "/coupons")).status === 200, rate);
+  // ข้อ 9
+  const sums = [memOp.get("subscriptions.create"), cpnOp.get("create"), cpnOp.get("update")].map((o: Any) => o?.summary ?? "");
+  chk("M21.1-S12.17", "คู่มือของ op ที่แตะเงินบอกว่าคำตอบล้มถูกจำไว้กับรหัสกันซ้ำ 24 ชม. ต้องใช้รหัสใหม่", sums.every((x) => /24 hours/.test(x) && /new Idempotency-Key/.test(x)) && /`?unitId`?/.test(JSON.stringify((await import("zod")).z.toJSONSchema(memOp.get("subscriptions.create").input, { unrepresentable: "any" } as Any))), sums, "MAJOR");
   void dOwner;
 } catch (e) {
   console.error(e);
