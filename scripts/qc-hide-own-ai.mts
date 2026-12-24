@@ -715,12 +715,19 @@ try {
     const e2 = await rest("REST 2");
     const restNotes = await bodiesOf(tE, "ระบบภายนอก REST");
     chk("HIDEAI-7.13", "ข้อเสนอทาง REST /api/v1/ai/tools/<name>: push + ใบในแอปถึงเจ้าของร้าน · คำขอที่ 2 (คนละห้อง) ไม่ push ซ้ำ ใบเดิมยอด 2 · คำตอบ REST รูปเดิม", e1.status === 200 && e1.j?.pendingConfirmation === true && e1.j.conversationId !== e2.j?.conversationId && JSON.stringify(pushTo(push1r)) === JSON.stringify(["owner", "owner2"]) && net.push.length === pE + push1r.length && restNotes.length === 2 && restNotes.every((n) => / 2 รายการ$/.test(n.body)), { e1, push: pushTo(net.push.slice(pE)), notes: restNotes.map((n) => n.body) });
-    // แผนหลายขั้นทาง REST ก็เป็นรายการรออนุมัติ
+    // ORACLE-EDIT (H2-R1 ข้อ 1 · 24 ธ.ค.): propose_plan ปิดที่ประตู REST แล้ว (เหมือน MCP — AI ภายนอกเสนอทีละรายการ) · ตัวแจ้งเตือนยังต้องรู้จักแผนที่มีอยู่ ⇒ สร้างแผนในห้องคีย์ตรง ๆ
     const kPlan = await mkKey(tid, "คีย์แผน");
-    const tP = new Date();
+    const planConv = (await proposalOf(pidOf(await tool(kPlan.rawKey, "kb_create_article", { title: "เปิดห้องแผน", body: "x" }, kPlan.id)))).conversationId as string;
+    await P.aiProposal.deleteMany({ where: { conversationId: planConv } });
+    await clearWindow(planConv);
     rl.resetRateLimit(`apiv1:${kPlan.id}`);
     const plan = await js(await restTool.POST(new Request("http://qc.invalid/api/v1/ai/tools/propose_plan", { method: "POST", headers: { authorization: `Bearer ${kPlan.rawKey}`, "content-type": "application/json" }, body: JSON.stringify({ args: { title: "QC แผน", steps: [{ kind: "kb_create_article", summary: "บทความ", payload: { title: "QC", body: "x" } }] } }) }), pr({ name: "propose_plan" })));
-    chk("HIDEAI-7.14", "แผน (propose_plan) ทาง REST แจ้งผู้อนุมัติ 1 รายการ", plan.status === 200 && (await bodiesOf(tP, "คีย์แผน")).length === 2 && (await bodiesOf(tP, "คีย์แผน")).every((n) => / 1 รายการ$/.test(n.body)), plan);
+    const plansN = await P.aiPlan.count({ where: { tenantId: tid } });
+    const tP = new Date();
+    const pl = await (await imp("@/lib/ai/plans")).createPlan({ tenantId: tid }, { conversationId: planConv, title: "QC แผน", steps: [{ kind: "kb_create_article", summary: "บทความ", payload: { title: "QC", body: "x" } }] });
+    await notify.notifyExternalProposals({ tenantId: tid, conversationId: planConv, proposalIds: [], planIds: [pl.id] });
+    const planNotes = await bodiesOf(tP, "คีย์แผน");
+    chk("HIDEAI-7.14", "propose_plan ทาง REST = 403 ไม่มีแผนเกิด · แผนที่มีอยู่ในห้องคีย์ยังแจ้งผู้อนุมัติ 1 รายการ", plan.status === 403 && plansN === 0 && planNotes.length === 2 && planNotes.every((n) => / 1 รายการ$/.test(n.body)), { plan, plansN, planNotes: planNotes.map((n) => n.body) });
     // ไม่มีใบค้าง = ออกทันที ไม่กินหน้าต่างของห้อง
     const kDone = await mkKey(tid, "คีย์ปิดแล้ว");
     const tD = new Date();
@@ -1034,6 +1041,9 @@ try {
     chk("HIDEAI-12.1", `ปิด: ${sites.length} จุดเรียกแล้วไม่เรียกโมเดล ไม่หักเครดิต ไม่เกิดแถวของ AI`, bad.length === 0, bad);
     chk("HIDEAI-12.2", "ปิด: ผลที่ได้คือ \"ใช้ไม่ได้\" แบบเดิมของแต่ละจอ (ไม่ใช่พังก่อนถึงด่าน) · กิจกรรมแชทใน CRM ยังเกิดตามปกติ", offRes["CRM ผู้ช่วยในดีล"].code === "NOT_CONFIGURED" && offRes["CRM สแกนนามบัตร"].code === "NOT_CONFIGURED" && !offRes["CRM สรุปแชทที่ปิด"].err && (await P.crmActivity.count({ where: { tenantId: D.tid, sourceRef: roomOff } })) === 1 && offRes["หอพัก อ่านมิเตอร์"].v?.manualReason === "NO_PROVIDER" && offRes["โรงแรม อ่านบัตร"].v?.code === "NO_PROVIDER" && offRes["DNA เล่าเอง"].v?.enabled === false && (await dnaAct.interviewEnabledAction()) === false && ["บอร์ดงาน สรุปการ์ด", "บอร์ดงาน แตกเช็คลิสต์", "บอร์ดงาน ร่างตอบ"].every((n) => /[ก-๙]/.test(offRes[n].err ?? "")) && kanAi.isKanbanAiConfigured() === false && meterAi.defaultMeterReader({ tenantId: D.tid }) === null && (await importAi.defaultColumnGuesser({ tenantId: D.tid })) === null, offRes);
     chk("HIDEAI-12.3", "ปิด: ผู้ช่วยหน้าสมาชิกปฏิเสธด้วยข้อความที่ไม่พูดถึง \"ผู้ช่วย AI\"", offRes["ผู้ช่วยหน้าสมาชิก"].v?.ok === false && politeOff(offRes["ผู้ช่วยหน้าสมาชิก"].v.reason), offRes["ผู้ช่วยหน้าสมาชิก"]);
+    // H2-R1 ข้อ 6: ข้อความที่ได้ตอนปิดไม่อ้างผู้ช่วย AI ของเรา และไม่บอกทางไปหน้าที่ซ่อน
+    const words = Object.entries(offRes).filter(([, r]) => /ผู้ช่วย AI(?! ภายนอก)|เครดิต AI|เลขา/.test(JSON.stringify(r))).map(([n, r]) => [n, r]);
+    chk("HIDEAI-12.4", "ปิด: ข้อความที่ได้จากทุกจุดไม่พูดถึง ผู้ช่วย AI / เครดิต AI / เลขา", words.length === 0, words);
     // ตัวคุมบวก: ชุดเดียวกันตอนเปิด ต้องเรียกโมเดลจริงทุกจุด (พิสูจน์ว่าเส้นทางของข้อสอบไปถึงโมเดล)
     ON();
     const roomOn = await mkRoom(2);
