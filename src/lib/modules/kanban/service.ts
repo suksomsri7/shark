@@ -581,7 +581,7 @@ export async function createCard(input: {
   // ── K1.2 dual-write: ช่องเดิม + ตารางใหม่ต้องตรงกันเสมอ ──
   const ctx = { tenantId: input.tenantId, systemId: input.systemId, actorUserId: input.createdById ?? null };
   if (input.assigneeUserId) {
-    await syncSingleAssignee(ctx, card.id, input.assigneeUserId);
+    await syncSingleAssignee(ctx, card.id, input.assigneeUserId, true);
   }
   // ผู้เรียกเดิม (seed · AI · actions) ส่งป้ายมาเป็น "ชื่อ" — สร้าง/ผูก KanbanLabel ของบอร์ดให้อัตโนมัติ
   if (input.labels && input.labels.length > 0) {

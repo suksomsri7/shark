@@ -45,11 +45,14 @@ async function outbound(db: Prisma.TransactionClient, tenantId: string, boardIds
   return columns.length > 0 && (await db.kanbanColumn.count({ where: { tenantId, id: { in: columns }, isDoneColumn: false } })) !== columns.length;
 }
 
-/** การ์ดที่มีการทำงานต่อหลังถูกสร้าง (ประวัติอื่นนอกจากการสร้าง · ไม่นับที่ AI ทำทันที/ย้อนเอง) — B2-R4 N3 */
+/**
+ * การ์ดที่**คน**ทำงานต่อหลังถูกสร้าง — B2-R4 N3 · B2-R5 R2
+ *   ไม่นับ: การสร้างและการมอบหมายที่เกิดตอนสร้าง (`onCreate`) · ที่ AI ทำทันที/ย้อนเอง · ที่ระบบหรือกฎทำเอง (ไม่มีผู้กระทำ — ปุ่มกฎที่คนกดมีผู้กระทำ จึงนับ)
+ */
 export async function touchedCards(tenantId: string, cardIds: string[], db: Prisma.TransactionClient = prisma as unknown as Prisma.TransactionClient): Promise<ReadonlySet<string>> {
   if (cardIds.length === 0) return new Set();
-  const rows = await db.kanbanActivity.findMany({ where: { tenantId, cardId: { in: cardIds }, type: { not: "CARD_CREATED" } }, select: { cardId: true, data: true } });
-  const own = (d: unknown): boolean => { const ref = (d as { ref?: unknown } | null)?.ref; return typeof ref === "string" && (ref.startsWith(AT_ONCE_REF) || ref.startsWith(AT_ONCE_UNDO_REF)); };
+  const rows = await db.kanbanActivity.findMany({ where: { tenantId, cardId: { in: cardIds }, type: { not: "CARD_CREATED" }, actorUserId: { not: null } }, select: { cardId: true, data: true } });
+  const own = (d: unknown): boolean => { const { ref, onCreate } = (d ?? {}) as { ref?: unknown; onCreate?: unknown }; return onCreate === true || typeof ref === "string" && (ref.startsWith(AT_ONCE_REF) || ref.startsWith(AT_ONCE_UNDO_REF)); };
   return new Set(rows.filter((r) => !own(r.data)).map((r) => r.cardId!));
 }
 

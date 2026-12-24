@@ -144,9 +144,12 @@ async function sameRequest(p: OAuthPrincipal, op: ApiOp, conversationId: string,
 /** ผลของใบนี้ไม่อยู่แล้วไหม: ย้าย = การ์ดอยู่คอลัมน์อื่น · สร้าง = ถูกย้อนหรือถูกเก็บเข้าคลัง (B2-R4 N5) */
 async function resultGone(tenantId: string, row: { id: string; kind: string; payload: unknown }): Promise<boolean> {
   if (row.kind === kindOf("cards.create")) {
-    const made = await landedOf({ ...row, tenantId });
-    const card = made ? await prisma.kanbanCard.findFirst({ where: { id: made.entity.id, tenantId }, select: { status: true } }) : null;
-    return card?.status !== "ACTIVE" || (await tenantDb({ tenantId }).aiActionLog.count({ where: { proposalId: row.id, undoneAt: { not: null } } })) > 0;
+    // บันทึกการกระทำก่อน (มีทั้งใบที่ AI ทำและใบที่**คน**กดยืนยัน) แล้วค่อยรหัสที่ผูกกับการ์ด (มีเฉพาะที่ AI ทำ)
+    const log = await tenantDb({ tenantId }).aiActionLog.findFirst({ where: { proposalId: row.id, kind: row.kind }, select: { entityId: true, undoneAt: true } });
+    if (log?.undoneAt) return true;
+    const cardId = log?.entityId ?? (await landedOf({ ...row, tenantId }))?.entity.id;
+    // 🔴 ไม่รู้ว่าการ์ดใบไหน = ถือว่ายังอยู่ (ใช้ใบเดิม) — ตัดสินว่าหายแล้ว = สร้างใบที่สอง (B2-R5 R1)
+    return !!cardId && (await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId }, select: { status: true } }))?.status !== "ACTIVE";
   }
   if (row.kind !== kindOf("cards.move")) return false;
   const payload = isObj(row.payload) ? row.payload : {};

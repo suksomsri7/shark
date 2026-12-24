@@ -154,6 +154,8 @@ export async function syncSingleAssignee(
   ctx: KanbanCtx,
   cardId: string,
   assigneeUserId: string | null,
+  /** การมอบหมายที่เป็นส่วนหนึ่งของการสร้างการ์ด — จดในประวัติ ไม่ให้นับเป็น "มีคนทำต่อ" (native B2-R5) */
+  onCreate = false,
 ): Promise<void> {
   const card = await prisma.kanbanCard.findFirst({
     where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
@@ -176,7 +178,7 @@ export async function syncSingleAssignee(
     await logAssigneeChange(tx, ctx, card, {
       added: assigneeUserId && !had.includes(assigneeUserId) ? [assigneeUserId] : [],
       removed: had.filter((u) => u !== assigneeUserId),
-    });
+    }, onCreate);
   });
 }
 
@@ -189,10 +191,11 @@ async function logAssigneeChange(
   ctx: KanbanCtx,
   card: { id: string; boardId: string },
   change: { added: string[]; removed: string[] },
+  onCreate = false,
 ): Promise<void> {
   const base = { tenantId: ctx.tenantId, boardId: card.boardId, cardId: card.id, actorUserId: ctx.actorUserId ?? null, automation: ctx.automation };
   if (change.added.length > 0) {
-    await logActivity(tx, { ...base, type: "CARD_ASSIGNED", data: { userIds: change.added } });
+    await logActivity(tx, { ...base, type: "CARD_ASSIGNED", data: { userIds: change.added, ...(onCreate ? { onCreate: true } : {}) } });
   }
   if (change.removed.length > 0) {
     await logActivity(tx, { ...base, type: "CARD_UNASSIGNED", data: { userIds: change.removed } });

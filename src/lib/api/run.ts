@@ -76,12 +76,15 @@ export async function runOpAsActor(op: ApiOp, actor: ApiActor, args: RunOpArgs):
   return ticket ? outsideImmediate(() => runAtOnce(ticket, op, actor, args)) : runOp(op, actor, args);
 }
 
+/** คำสั่งที่ตั๋วแบบย้อน (`undo`) รันได้ — ชื่อตายตัวที่นี่ ผู้ออกตั๋วเพิ่มเองไม่ได้ (B2-R5 R3) */
+const UNDO_TICKET_OPS: ReadonlySet<string> = new Set(["kanban:cards.archive", "kanban:cards.move"]);
+
 /**
  * native B2d ▸ AI ทำทันทีด้วยตั๋วจาก `lib/ai/immediate.ts`: ตั๋วใช้ครั้งเดียว ต้องตรงคำสั่ง ร้าน ระบบ คน และข้อเสนอทุกช่อง ·
  *   ลงมือด้วย op ฉบับประตูแอป (ด่านของปุ่มแอปทุกข้อ) · handler ทำงานนอกบริบทตั๋ว · ปฏิเสธโดยยังไม่เขียน = จดที่ตั๋วให้ใบกลับไปรอคน ◂
  */
 async function runAtOnce(t: ImmediateTicket, op: ApiOp, actor: ApiActor, args: RunOpArgs): Promise<RunOpResult> {
-  const fits = !t.used && t.opId === op.id && t.op.id === op.id && (op.kind === "write" || (t.undo === true && op.kind === "danger")) && actor.kind === "user" && !actor.via && t.module === actor.module && t.tenantId === actor.tenantId && t.systemId === actor.systemId && t.userId === actor.userId && args.audit?.proposalId === t.proposalId && t.expiresAt > Date.now() && t.inputHash === inputHashOf(args.params, args.input);
+  const fits = !t.used && t.opId === op.id && t.op.id === op.id && (t.undo === true ? UNDO_TICKET_OPS.has(`${t.module}:${op.id}`) : op.kind === "write") && actor.kind === "user" && !actor.via && t.module === actor.module && t.tenantId === actor.tenantId && t.systemId === actor.systemId && t.userId === actor.userId && args.audit?.proposalId === t.proposalId && t.expiresAt > Date.now() && t.inputHash === inputHashOf(args.params, args.input);
   t.used = true;
   let started = false;
   try {
