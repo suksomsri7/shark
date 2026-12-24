@@ -50,22 +50,25 @@ logline() { echo "$(date -u +%FT%TZ) $W $(git -C "$ROOT" rev-parse --short HEAD)
 
 # ── ทางถอย: VPS ผ่านคิวเดิม ──
 run_vps() {
-  trap - USR1; exec 9>&-; unset STUDIO_SLOT_HELD
+  trap - USR1; exec 8>&- 9>&-; unset STUDIO_SLOT_HELD
   if [ -n "$NOFB" ]; then say "ไม่ได้รัน ($1) · --no-fallback"; logline "norun reason=$1"; exit 75; fi
   say "ทาง = VPS ($1)"
   cd "$ROOT" || exit 2
   local iso=(bash scripts/iso.sh) gate=(bash scripts/with-gate-lock.sh) rc t=$SECONDS
   case "$MODE" in qc|exec) ;; *) export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=12288}" ISO_MEM="${ISO_MEM:-14000M}" ;; esac
+  # ป้าย "ได้คิวแล้ว": flock หมดเวลาออก 1 เงียบ ๆ ซึ่งแยกไม่ออกจากคำสั่งล้มจริง
+  local got; got="$(mktemp -u "$LOGDIR/.got-XXXXXX")"; local mark=(bash -c ': > "$0"; exec "$@"' "$got")
   case "$MODE" in
-    typecheck) "${iso[@]}" "${gate[@]}" pnpm typecheck "${ARGS[@]}" ;;
-    typecheck-app) "${iso[@]}" "${gate[@]}" bash -c 'cd apps/mobile && npx tsc --noEmit "$@"' tsc "${ARGS[@]}" ;;
-    build) "${iso[@]}" env SHARK_TSC_PREBUILD_OK="${SHARK_TSC_PREBUILD_OK:-}" bash -c 'set -a; . "$1"; set +a; shift; exec "$@"' env "$SELF/studio-build.env" "${gate[@]}" pnpm exec next build --webpack "${ARGS[@]}" ;;
+    typecheck) "${iso[@]}" "${gate[@]}" "${mark[@]}" pnpm typecheck "${ARGS[@]}" ;;
+    typecheck-app) "${iso[@]}" "${gate[@]}" "${mark[@]}" bash -c 'cd apps/mobile && npx tsc --noEmit "$@"' tsc "${ARGS[@]}" ;;
+    build) "${iso[@]}" env SHARK_TSC_PREBUILD_OK="${SHARK_TSC_PREBUILD_OK:-}" bash -c 'set -a; . "$1"; set +a; shift; exec "$@"' env "$SELF/studio-build.env" "${gate[@]}" "${mark[@]}" pnpm exec next build --webpack "${ARGS[@]}" ;;
     expo-export) [ ${#ARGS[@]} -gt 0 ] || ARGS=(--platform ios --platform android)
-      "${iso[@]}" "${gate[@]}" bash -c 'cd apps/mobile && npx expo export "$@"' export "${ARGS[@]}" ;;
-    exec) "${iso[@]}" "${gate[@]}" "${ARGS[@]}" ;;
-    qc) say "ล็อกฐาน=$LOCK"; "${iso[@]}" env "${SETS[@]}" "${gate[@]}" node "$SELF/qc-db-lock.mjs" "--$LOCK" --wait "$DBWAIT" -- bash "$SELF/studio-remote.sh" qcrun "${ARGS[@]}" ;;
+      "${iso[@]}" "${gate[@]}" "${mark[@]}" bash -c 'cd apps/mobile && npx expo export "$@"' export "${ARGS[@]}" ;;
+    exec) "${iso[@]}" "${gate[@]}" "${mark[@]}" "${ARGS[@]}" ;;
+    qc) say "ล็อกฐาน=$LOCK"; "${iso[@]}" env "${SETS[@]}" "${gate[@]}" "${mark[@]}" node "$SELF/qc-db-lock.mjs" "--$LOCK" --wait "$DBWAIT" -- bash "$SELF/studio-remote.sh" qcrun "${ARGS[@]}" ;;
   esac
   rc=$?
+  if [ -e "$got" ]; then rm -f "$got"; else say "ยังไม่ได้รันคำสั่ง — รอคิว VPS เกินเวลา หรือเข้าคิวไม่ได้ (รหัส $rc)"; logline "path=vps norun rc=$rc s=$((SECONDS-t)) reason=$1"; exit 75; fi
   say "จบ · ทาง=VPS โหมด=$MODE รหัสออก=$rc เวลา=$((SECONDS-t))วิ (รวมคิว)"; logline "path=vps rc=$rc s=$((SECONDS-t)) reason=$1"
   exit $rc
 }
