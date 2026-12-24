@@ -42,9 +42,6 @@ export const LEGACY_READ_TOOLS: Readonly<Record<string, ReadonlySet<string>>> = 
     "settings.get", "shifts.list", "stockCharges.list", "stockCharges.mine", "swaps.list", "taxCerts.list", "taxCerts.summary", "units.list", "workEntries.days",
     "workEntries.preview",
   ]),
-  kanban: new Set([
-    "automation.rules.list",
-  ]),
   member: new Set([
     "campaigns.get", "campaigns.list", "campaigns.preview", "channels.list", "giftcards.balance", "journeys.get", "journeys.list", "journeys.presets",
     "members.activity", "members.duplicates.compare", "members.duplicates.list", "members.history", "members.identities.list",

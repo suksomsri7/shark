@@ -236,9 +236,6 @@
   "workEntries.days",
   "workEntries.preview"
  ],
- "kanban": [
-  "automation.rules.list"
- ],
  "member": [
   "campaigns.get",
   "campaigns.list",
