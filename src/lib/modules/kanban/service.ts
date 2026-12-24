@@ -508,6 +508,8 @@ export async function createCard(input: {
    */
   sourceKey?: string | null;
   createdById?: string | null;
+  /** native B2-R3 ▸ เรียกก่อนเขียนอะไรในธุรกรรม — โยน = ไม่มีการ์ดเกิด ◂ */
+  guardInTx?: (tx: Prisma.TransactionClient) => Promise<void>;
 }): Promise<KanbanCard | null> {
   const col = await prisma.kanbanColumn.findFirst({
     where: { id: input.columnId, tenantId: input.tenantId, systemId: input.systemId, status: "ACTIVE" },
@@ -525,6 +527,7 @@ export async function createCard(input: {
   //    ใน transaction เดียวกับการสร้างการ์ด — คำสั่งเดียวจบ ⇒ สร้างพร้อมกันหลายใบก็ไม่ได้เลขซ้ำ
   //    (อ่านมานับเองแล้วค่อยเขียนคือรูปแบบที่นับพลาดตอนยิงพร้อมกัน)
   const card = await prisma.$transaction(async (tx) => {
+    await input.guardInTx?.(tx);
     const seq = await tx.$queryRaw<{ cardNoSeq: number }[]>`
       UPDATE "KanbanBoard" SET "cardNoSeq" = "cardNoSeq" + 1 WHERE id = ${col.boardId} RETURNING "cardNoSeq"
     `;
@@ -578,7 +581,7 @@ export async function createCard(input: {
   // ── K1.2 dual-write: ช่องเดิม + ตารางใหม่ต้องตรงกันเสมอ ──
   const ctx = { tenantId: input.tenantId, systemId: input.systemId, actorUserId: input.createdById ?? null };
   if (input.assigneeUserId) {
-    await syncSingleAssignee(ctx, card.id, input.assigneeUserId);
+    await syncSingleAssignee(ctx, card.id, input.assigneeUserId, true);
   }
   // ผู้เรียกเดิม (seed · AI · actions) ส่งป้ายมาเป็น "ชื่อ" — สร้าง/ผูก KanbanLabel ของบอร์ดให้อัตโนมัติ
   if (input.labels && input.labels.length > 0) {

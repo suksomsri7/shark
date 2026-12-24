@@ -17,6 +17,7 @@
 import { prisma } from "@/lib/core/db";
 import { consumePhoneOtp, isPhonePlaceholderEmail, verifyPhoneOtp } from "@/lib/core/phone-auth";
 import { requestTenantDeletion } from "./pdpa";
+import { clearImmediateInTx } from "@/lib/oauth/revoke"; // native B2-R2 (F5) ◂
 
 export type AccountDeletionImpact = {
   /** ร้านที่จะถูกส่งเข้าคิวลบ (ไม่เหลือสมาชิกอื่นเลย) */
@@ -137,7 +138,13 @@ export async function deleteAccount(userId: string): Promise<DeleteAccountResult
   for (const t of impact.tenantsHandedOver) {
     const successor = await findSuccessor(t.id, userId);
     if (!successor) continue; // สมาชิกคนสุดท้ายเพิ่งออกไประหว่างนี้ → ตกไปเข้าเคสลบร้านด้านล่าง
-    await prisma.membership.update({ where: { id: successor.membershipId }, data: { role: "OWNER" } });
+    // native B2-R2 (F5) ▸ เลื่อนเป็นเจ้าของ = ดับสวิตช์ทำทันทีที่ผู้สืบทอดเคยเปิดไว้ในบทบาทเดิม (เป็นเจ้าของอยู่แล้ว = ไม่แตะ) ◂
+    await prisma.$transaction(async (tx) => {
+      const heir = await tx.membership.findUniqueOrThrow({ where: { id: successor.membershipId }, select: { userId: true, role: true } });
+      if (heir.role === "OWNER") return;
+      await tx.membership.update({ where: { id: successor.membershipId }, data: { role: "OWNER" } });
+      await clearImmediateInTx(tx, { tenantId: t.id, userId: heir.userId }, { actorId: userId, reason: "role_changed" });
+    });
   }
 
   // 2) ร้านที่ไม่เหลือใคร → เข้าช่วงพักลบ 30 วัน (ไม่ลบทันที)

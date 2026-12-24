@@ -530,7 +530,8 @@ export function describeCron(raw: string): string {
 
 // ═══════════════════════════ โหลดชื่อของบอร์ด (สำหรับประโยค) ═══════════════════════════
 
-async function loadNames(ctx: KanbanCtx, boardId: string): Promise<KanbanRuleNames> {
+/** `hideEmail` = ผู้เรียกเป็นผู้ช่วย AI: คนที่ไม่ได้ตั้งชื่อแสดงเป็น "พนักงาน" ไม่ใช่อีเมล */
+async function loadNames(ctx: KanbanCtx, boardId: string, hideEmail = false): Promise<KanbanRuleNames> {
   const [columns, labels, fields, members] = await Promise.all([
     prisma.kanbanColumn.findMany({ where: { boardId, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
     prisma.kanbanLabel.findMany({ where: { boardId, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
@@ -542,7 +543,7 @@ async function loadNames(ctx: KanbanCtx, boardId: string): Promise<KanbanRuleNam
     columns: dict(columns),
     labels: dict(labels),
     fields: dict(fields),
-    users: Object.fromEntries(members.map((m) => [m.userId, m.user.name ?? m.user.email ?? "พนักงาน"])),
+    users: Object.fromEntries(members.map((m) => [m.userId, m.user.name ?? (hideEmail ? null : m.user.email) ?? "พนักงาน"])),
   };
 }
 
@@ -633,7 +634,7 @@ export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: str
   const { role } = await assertBoardRole({ ...ctx, actor }, boardId, "VIEWER");
   const [rows, names] = await Promise.all([
     prisma.automationRule.findMany({ where: { tenantId: ctx.tenantId, boardId }, orderBy: { createdAt: "asc" } }),
-    loadNames(ctx, boardId),
+    loadNames(ctx, boardId, opts.hideWebhooks),
   ]);
   const since = bkkMonthStart(new Date());
   const counts = await prisma.automationRun.groupBy({

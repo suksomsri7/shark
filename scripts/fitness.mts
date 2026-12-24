@@ -1362,6 +1362,98 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
   chk("F13.41", "หลักฐานฝั่งเว็บของ op ที่เปิดในประตูแอปยังมีอยู่จริง", stale.length === 0, stale.slice(0, 6).join(" | "));
 }
 
+// native B2a ▸ F13.42 / F13.43 — ชั้นความเสี่ยงของคำสั่ง (`src/lib/modules/<โมดูล>/api/risk-tiers.ts` · CONTRACT 8.6)
+//   F13.42 โมดูลใน `RISK_COMPLETE` (scripts/risk-modules.mts) มีชั้นครบทุก op · โมดูลอื่นที่ยังไม่ประกาศ = พิมพ์จำนวนในชื่อข้อ (ตอนรันถือเป็นชั้น 4) ไม่แดง
+//   F13.43 การประกาศทุกแถวถูกรูป: ชื่อ op มีจริง · ชั้นไม่ขัดกับ kind · ชั้น 2 มีคำสั่งย้อน · เงื่อนไข/ช่องที่ตัดมีจริง · "ทำทันทีได้" มีหลักฐานครบ · โค้ดใน src อ่านชั้นผ่าน `tierOf` เท่านั้น ◂
+{
+  const missing: string[] = [];
+  const problems: string[] = [];
+  const tally: string[] = [];
+  try {
+    const { loadRiskModules, RISK_COMPLETE } = await import("./risk-modules.mjs");
+    const { riskProblems, toolInputNotEnforced, undeclaredOf } = await import("@/lib/api/risk-problems");
+    const mods = await loadRiskModules();
+    for (const name of RISK_COMPLETE) if (!mods.some((m) => m.name === name)) missing.push(`${name}: ไม่มีตาราง`);
+    for (const m of mods) {
+      const left = undeclaredOf(m.ops, m.table);
+      if (m.complete) missing.push(...left.map((id) => `${m.name}:${id}`));
+      problems.push(...riskProblems({ ...m, complete: false }).map((p) => `${m.name}:${p}`));
+      const soft = toolInputNotEnforced(m).length;
+      tally.push(`${m.name} ${m.ops.length - left.length}/${m.ops.length}${m.complete ? " (ต้องครบ)" : ` ยังไม่ประกาศ ${left.length}`}${soft ? ` · ตัดช่องที่ยังไม่บังคับ ${soft}` : ""}`);
+    }
+    for (const f of walk(join(ROOT, "src"), (x) => /\.tsx?$/.test(x))) {
+      if (/\/lib\/api\/risk(-problems)?\.ts$/.test(f)) continue;
+      if (/\brisk\??\.(tier|byInput|byState|immediate)\b/.test(readFileSync(f, "utf8"))) problems.push(`${f.slice(ROOT.length + 1)}: อ่านชั้นตรง ๆ — ใช้ tierOf`);
+    }
+  } catch (e) {
+    problems.push(e instanceof Error ? e.message.slice(0, 300) : String(e));
+    missing.push("ตรวจไม่ได้ (โหลดตารางล้ม)");
+  }
+  chk("F13.42", `ชั้นความเสี่ยง: โมดูลที่ต้องครบมีชั้นทุกคำสั่ง (${tally.join(" · ")})`, missing.length === 0, missing.slice(0, 6).join(" | "), "CRITICAL");
+  chk("F13.43", "ชั้นความเสี่ยง: การประกาศถูกรูปทุกแถว และโค้ดอ่านชั้นผ่าน tierOf ที่เดียว", problems.length === 0, problems.slice(0, 6).join(" | "), "CRITICAL");
+}
+
+// native B2-R2 ▸ F13.45 — สวิตช์ "ให้ AI ทำทันที": คอลัมน์ `AiSystemAccess.level = AUTO` และ `McpOAuthGrant.immediateAt` อ่าน/เขียนได้เฉพาะไฟล์เจ้าของ
+//   ที่อื่นต้องถามผ่าน `liveImmediateModules` (ซึ่งตรวจว่าคนที่เปิดยังเป็นเจ้าของร้าน) — อ่านเองตรง ๆ = ข้ามด่านนั้น ◂
+{
+  const OWNERS = /^src\/lib\/(ai\/secretary\/(immediate|access|access-rules)|oauth\/(immediate|revoke))\.ts$/;
+  const direct = (s: string): boolean =>
+    /\bimmediateAt\b/.test(s) || (/aiSystemAccess/i.test(s) && /["']AUTO["']/.test(s)) || /\blevel\s*[!=]==?\s*["']AUTO["']|["']AUTO["']\s*[!=]==?\s*[\w.?!]*\blevel\b|\blevel:\s*["']AUTO["']/.test(s);
+  const bad: string[] = [];
+  let seen = 0;
+  for (const f of walk(join(ROOT, "src"), (x) => /\.tsx?$/.test(x))) {
+    const rel = f.slice(ROOT.length + 1);
+    if (!direct(readFileSync(f, "utf8"))) continue;
+    if (OWNERS.test(rel)) seen += 1;
+    else bad.push(rel);
+  }
+  chk("F13.45", `สวิตช์ทำทันทีถูกอ่านตรง ๆ เฉพาะไฟล์เจ้าของ (${seen} ไฟล์)`, bad.length === 0 && seen >= 4, bad.slice(0, 6).join(" | ") || `เจอไฟล์เจ้าของแค่ ${seen}`, "CRITICAL");
+}
+
+// native B2d ▸ F13.46 — ทางเดียวของ "AI ทำทันที": ผู้เรียก `ai/immediate.ts` = ทาง OAuth ของ MCP เท่านั้น · ผู้ออกตั๋ว = `ai/immediate.ts` · ผู้อ่านตั๋ว = `api/run.ts` ·
+//   ช่องทาง `mcp-auto` · ตัวเลือก `auto` ของ executeProposal · ตัวอ่านสวิตช์เพื่อลงมือ มีผู้ใช้ตามรายชื่อใน scripts/at-once-paths.mts (แปลง import ทุกแบบเป็น path จริงก่อนเทียบ) ◂
+{
+  const { atOnceViolations, AT_ONCE_USERS, usesAtOnce } = await import("./at-once-paths.mjs");
+  const bad: string[] = [];
+  const seen = new Set<string>();
+  for (const f of walk(join(ROOT, "src"), (x) => /\.tsx?$/.test(x))) {
+    const rel = f.slice(ROOT.length + 1);
+    const s = readFileSync(f, "utf8");
+    bad.push(...atOnceViolations(rel, s));
+    if (AT_ONCE_USERS.includes(rel) && usesAtOnce(rel, s)) seen.add(rel);
+  }
+  const gone = AT_ONCE_USERS.filter((f) => !seen.has(f));
+  chk("F13.46", "AI ทำทันทีมีทางเดียว: ทาง OAuth ของ MCP → ตัวทำทันที → ตั๋ว → run.ts", bad.length === 0 && gone.length === 0, bad.slice(0, 6).join(" | ") || `ผู้ใช้ที่คาดไว้หาย: ${gone.join(" ")}`, "CRITICAL");
+}
+
+// native B2b ▸ F13.44 — เครื่องมืออ่านที่ยังตอบทันทีทั้งที่ชั้น ≥ 3 / ยังไม่ประกาศ (รายชื่อยกเว้นชั่วคราว `src/lib/api/risk-legacy-reads.ts`)
+//   แดงเมื่อ: เครื่องมืออ่านชั้น ≥ 3 นอกรายชื่อ (ผู้ช่วยได้ข้อเสนอที่ยังไม่มีทางส่งผลให้คน จน B2g) · รายชื่อไม่ตรงกับที่ตรึงไว้ · ชื่อไม่ใช่เครื่องมืออ่านที่มีจริง ◂
+{
+  // B2-R1 (R1-9): ตรึง **รายชื่อ** ไม่ใช่จำนวน — เอาตัวหนึ่งออกแล้วใส่อีกตัวแทนไม่ได้ · ถอดออกแล้วลบจากไฟล์นี้ด้วย
+  const FROZEN = JSON.parse(readFileSync(join(ROOT, "scripts", "risk-legacy-frozen.json"), "utf8")) as Record<string, string[]>;
+  const problems: string[] = [];
+  const tally: string[] = [];
+  let live = 0;
+  try {
+    const { LEGACY_READ_TOOLS, needsProposal, tierOf } = await import("@/lib/api/risk");
+    for (const name of new Set(["account", "crm", "hr", "kanban", "member", "pos", ...Object.keys(FROZEN), ...Object.keys(LEGACY_READ_TOOLS)])) {
+      const list = LEGACY_READ_TOOLS[name] ?? new Set<string>();
+      const ops = ((await import(`@/lib/modules/${name}/api/registry`)) as Record<string, import("../src/lib/api/op").ApiOp[]>)[`${name.toUpperCase()}_OPS`]!;
+      for (const id of list) if (!FROZEN[name]?.includes(id)) problems.push(`${name}:${id} ไม่อยู่ในรายชื่อที่ตรึงไว้ — เพิ่มข้อยกเว้นใหม่ไม่ได้ ให้ประกาศชั้น`);
+      for (const id of FROZEN[name] ?? []) if (!list.has(id)) problems.push(`${name}:${id} ถอดออกแล้ว — ลบจาก scripts/risk-legacy-frozen.json ด้วย`);
+      for (const id of list) if (!ops.some((o) => o.id === id && o.kind === "read" && o.tool)) problems.push(`${name}:${id} ไม่ใช่เครื่องมืออ่าน — เอาออกจากรายชื่อ`);
+      for (const o of ops) if (o.kind === "read" && o.tool && needsProposal(name, o)) problems.push(`${name}:${o.id} เครื่องมืออ่านชั้น ${tierOf(o)} — ประกาศชั้นให้ถูก หรือรอ B2g`);
+      const inEffect = ops.filter((o) => list.has(o.id) && tierOf(o) >= 3);
+      const decided = inEffect.filter((o) => o.risk).map((o) => o.id);
+      live += inEffect.length;
+      tally.push(`${name} ${inEffect.length}${decided.length ? ` (ประกาศแล้ว รอผู้คุม: ${decided.join(" ")})` : ""}`);
+    }
+  } catch (e) {
+    problems.push(e instanceof Error ? e.message.slice(0, 300) : String(e));
+  }
+  chk("F13.44", `เครื่องมืออ่านชั้น ≥ 3/ยังไม่ประกาศ ที่ยังตอบทันทีชั่วคราว ${live} ตัว (${tally.join(" · ")})`, problems.length === 0, problems.slice(0, 6).join(" | "), "CRITICAL");
+}
+
 // POS P2.13 ▸ F13 (ต่อ): ทะเบียน API ของระบบขายหน้าร้าน — เงื่อนไขเดียวกับบัญชี/บอร์ดงาน/สมาชิก/CRM
 //   F13.13 ทุก op มี test id ที่อ้างถึงจริงใน scripts/qc-pos-*.mts · F13.14 docs/api/POS-API.md ตรงกับ generator (gen-pos-api-docs · import ฟังก์ชันบริสุทธิ์)
 //   F13.15 op ที่ประกาศ tool = ชื่อในสกิล `sales` (ORACLE-EDIT ผู้คุม POS 17 ต.ค. (P3.9 F13.15) — สลับ tool แล้ว: 11 op · เดิม "ไม่มี op ไหนประกาศ tool" มติ 7 P2.13)

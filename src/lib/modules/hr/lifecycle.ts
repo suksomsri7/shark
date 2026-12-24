@@ -14,7 +14,7 @@ import { tenantDb } from "@/lib/core/db";
 import { lockHrSettings, writeHrSettingsKeys } from "./settings-lock"; // HR-SET-1 ◂
 import { emitOutbox, emitOutboxMany } from "@/lib/core/outbox";
 import { writeAudit } from "@/lib/core/audit";
-import { revokeGrantsInTx } from "@/lib/oauth/revoke"; // HRAPI-FINAL-FIX (F5) ◂
+import { clearImmediateInTx, revokeGrantsInTx } from "@/lib/oauth/revoke"; // HRAPI-FINAL-FIX (F5) ◂
 import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { thaiDateKey } from "@/lib/ui/date";
 import { cancelRequest } from "@/lib/modules/approval/service";
@@ -560,6 +560,7 @@ export async function offboardEmployee(ctx: Ctx, viewer: LifeViewer, employeeId:
         // HRAPI-FINAL-FIX (F5) ▸ ตัดการเชื่อมผู้ช่วยภายนอก (OAuth) ในธุรกรรมเดียวกับการถอนสมาชิกภาพ — ล้ม = ไม่สิ้นสุดการจ้าง (เดิมตัดหลัง commit แล้วกลืน error
         //   ⇒ เชิญกลับภายใน 60 วัน การเชื่อมเดิมฟื้นได้) ◂
         await revokeGrantsInTx(tx, { tenantId: ctx.tenantId, userId: linked }, { actorId: actor, reason: "membership_removed" });
+        await clearImmediateInTx(tx, { tenantId: ctx.tenantId, userId: linked }, { actorId: actor, reason: "membership_removed" }); // native B2-R2 (F5) ◂
         await markTask(tx, id, "app_access", now, actor);
         await auditTx(tx, ctx, actor, "hr.employee.link", "HrEmployee", id, { employeeId: id, userId: linked, approvedById: null, unlinked: true, viaOffboard: true });
         if (member?.acceptedAt) await auditTx(tx, ctx, actor, "membership.access.revoke", "Membership", member.id, { active: false, viaOffboard: id });

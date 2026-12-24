@@ -15,6 +15,7 @@ import type { AiActionLog, Prisma } from "@prisma/client";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { assertCan, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { errDetail, logOps } from "@/lib/core/ops";
+import { AT_ONCE_VIA } from "@/lib/api/actor";
 import * as kanbanSvc from "@/lib/modules/kanban/service";
 import { boardRoleOf } from "@/lib/modules/kanban/members";
 import * as bookingSvc from "@/lib/modules/booking/service";
@@ -280,7 +281,7 @@ const NOT_FOUND = { ok: false as const, note: "ไม่พบรายการ
 const APPROVER_ROLES = new Set(["OWNER", "MANAGER"]);
 const ROOM_UNDO_NOTE = "รายการจากห้องเลขาต้องให้เจ้าของหรือผู้จัดการเป็นผู้ย้อน";
 const NO_UNDO_PERM_NOTE = "คุณยังไม่มีสิทธิ์ย้อนรายการนี้ ให้ผู้มีสิทธิ์ของระบบนั้นเป็นผู้กด";
-const UNDO_REASON = "ย้อนการกระทำของเลขา AI";
+export const UNDO_REASON = "ย้อนการกระทำของเลขา AI";
 /** ป้ายผู้กระทำใน AuditLog.after ของการย้อน (ผู้กระทำจริง = ผู้ย้อน · actorId ของ audit = userId ของเขา) */
 const UNDO_AUDIT_ACTOR = "ai-undo";
 
@@ -294,13 +295,16 @@ async function undoLevelGate(tenantId: string, kind: string): Promise<{ ok: true
   }
 }
 
+/** AI เป็นคนสั่งย้อน (native B2e/B2-R4 · ออกให้โดย `ai/immediate.ts` เท่านั้น): `run` = รันในบริบทตั๋ว · `by` ลงแถวย้อนให้รู้ว่าไม่ใช่คนกด */
+export type AgentUndo = { by: { grantId: string; host: string }; run: <T>(fn: () => Promise<T>) => Promise<T> };
+
 /**
  * ย้อนรายการในบันทึก (≤ 24 ชม.) ด้วยสิทธิ์ของคนกด
  * ลำดับ: มองเห็น → ย้อนแล้ว → ย้อนได้ไหม → เกิน 24 ชม. → ห้องเลขา = OWNER/MANAGER → สิทธิ์กลับทาง (`undoPermission`) →
  *   ระดับต่อระบบ → claim อะตอมมิก → ตรวจสภาพปัจจุบัน + ลงมือ (ล้ม = คืน claim) → แถว `undo:<kind>`
  * 🔴 `now` ใช้เฉพาะทดสอบ — route/แอป (S1.14) ห้ามรับค่านี้จากไคลเอนต์
  */
-export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Date()): Promise<{ ok: true; note: string } | { ok: false; note: string }> {
+export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Date(), opts: { agent?: AgentUndo } = {}): Promise<{ ok: true; note: string } | { ok: false; note: string }> {
   const v = viewerOf(ctx);
   const id = typeof logId === "string" ? logId.trim() : "";
   if (!v || !id || ctx.actor.kind !== "member") return NOT_FOUND;
@@ -325,7 +329,9 @@ export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Da
     if (e instanceof ForbiddenError) return { ok: false, note: NO_UNDO_PERM_NOTE };
     throw e;
   }
-  const level = await undoLevelGate(ctx.tenantId, row.kind);
+  // native B2e (G5) ▸ งานที่ AI ทำทันที: คนย้อนได้เสมอแม้ร้านปิดระบบนี้จากผู้ช่วยแล้ว (ปิดเพราะไม่ไว้ใจ = ยิ่งต้องย้อนได้) · AI สั่งเองยังติดด่านเดิม ◂
+  const byAi = !opts.agent && row.proposalId ? await db.aiProposal.findFirst({ where: { id: row.proposalId, autoGrantId: { not: null } }, select: { id: true } }) : null;
+  const level = byAi ? ({ ok: true } as const) : await undoLevelGate(ctx.tenantId, row.kind);
   if (!level.ok) return { ok: false, note: level.reason };
 
   // claim อะตอมมิก — ผู้ชนะเท่านั้นลงมือ
@@ -337,7 +343,8 @@ export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Da
 
   let note: string;
   try {
-    note = await runUndo(ctx.tenantId, m, v.userId, row, now);
+    const act = () => runUndo(ctx.tenantId, m, v.userId, row, now);
+    note = await (opts.agent ? opts.agent.run(act) : act());
   } catch (e) {
     await db.aiActionLog.updateMany({ where: { id, undoneAt: now, undoneById: v.userId }, data: { undoneAt: null, undoneById: null } });
     // SEC S3a.1-S2 ▸ R-Z26: ข้อความไทยของ service เท่านั้น — ข้อความของฐาน/ระบบ (อังกฤษ · Prisma) ไม่ออกไปถึงผู้ใช้ ◂
@@ -358,7 +365,7 @@ export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Da
       entity: row.entityType && row.entityId ? { type: row.entityType, id: row.entityId } : null,
       undoable: false,
       executedAt: now,
-      extraIds: { undoOf: row.id },
+      extraIds: { undoOf: row.id, ...(opts.agent ? { via: AT_ONCE_VIA, grantId: opts.agent.by.grantId, clientHost: opts.agent.by.host } : {}) }, // B2-R4 (N4) ◂
     });
   } catch {
     /* แถว undo: ล้ม ไม่ย้อนการย้อน — undoneAt ของแถวเดิมคือหลักฐานหลัก */

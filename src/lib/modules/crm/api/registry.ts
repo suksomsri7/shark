@@ -8,6 +8,7 @@
 import { API_SCOPE_BUNDLES } from "@/lib/api-keys/scopes";
 import { allowedMethodsIn, matchOpIn } from "@/lib/api/dispatch";
 import type { ApiOp } from "@/lib/api/op";
+import { withRisk } from "@/lib/api/risk";
 import { ACTIVITIES_OPS } from "./ops/activities";
 import { COMPANIES_OPS } from "./ops/companies";
 import { CONTACTS_OPS } from "./ops/contacts";
@@ -34,11 +35,12 @@ import { RECORDS_DYNAMIC_OPS } from "./ops/records-dynamic";
 import { SALES_OPS } from "./ops/sales";
 // AI-COVERAGE (20 ธ.ค.) ▸ ออกใบแจ้งหนี้จากดีล · ไปป์ไลน์/ขั้น (สร้าง แก้ เพิ่ม เรียง) · แก้กิจกรรม ◂
 import { AI_COVERAGE_OPS } from "./ops/ai-coverage";
+import { CRM_RISK } from "./risk-tiers";
 
 export * from "./op";
 
 /** ทุก op ของ REST CRM — เรียงตามหมวดของ `docs/api/CRM-API.md` */
-export const CRM_OPS: ApiOp[] = [
+export const CRM_OPS: ApiOp[] = withRisk([
   // CRM C1.10 ▸ ชุดแรก (ผู้ติดต่อ · บริษัท · ดีล · กิจกรรม · วัตถุ · ทีม · ตั้งค่า)
   ...CORE_OPS,
   ...CONTACTS_OPS,
@@ -71,7 +73,7 @@ export const CRM_OPS: ApiOp[] = [
   ...RECORDS_DYNAMIC_OPS,
   ...INTEGRATIONS_OPS,
   ...AI_COVERAGE_OPS,
-];
+], CRM_RISK);
 
 // CRM C2.11 ▸ MINOR 12 (ผู้ตรวจอิสระ 25 ก.ย. 2569) — "POST ที่เป็น kind read" ปลอดภัยเพราะอะไร ◂
 //

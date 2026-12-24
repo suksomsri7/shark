@@ -23,10 +23,11 @@ import { chatTaskButtonConfig } from "@/lib/modules/kanban/integrations";
 // 🔴 import แบบขี้เกียจ: task-from-chat → chat/guard → core/context → lib/env (parse process.env ตอน import)
 //    ถ้า import static ทะเบียน tool จะโหลดไม่ได้ในบริบทที่ไม่มี env (fitness F10.1 ใน pre-commit hook)
 const chatTask = () => import("@/lib/modules/chat/task-from-chat");
-import type { KanbanToolAdapter } from "./kanban-adapter";
+import { boardsSeenBy, type KanbanToolAdapter, type KanbanToolViewer } from "./kanban-adapter";
 
-const SWITCH_OFF_TH =
-  'ยังไม่ได้เปิด "สร้างงานจากแชท" — เปิดได้ที่ บอร์ดงาน › ตั้งค่า › การเชื่อมต่อ แล้วสั่งอีกครั้ง';
+/** B2-R1 (R1-10) ▸ ประโยคเดียวทุกเหตุ (ปิดสวิตช์ · บอร์ดปลายทางถูกลบ · ผู้ถามมองไม่เห็นบอร์ดนั้น) — ไม่บอกใบ้ว่าร้านมีบอร์ดที่เขาไม่เห็น ◂ */
+const UNAVAILABLE_TH =
+  'ยังสร้างงานจากแชทให้ไม่ได้ — ร้านยังไม่ได้เปิด "สร้างงานจากแชท" หรือบอร์ดปลายทางที่ตั้งไว้ใช้ไม่ได้ · ระบุชื่อบอร์ดที่คุณใช้ หรือให้ผู้ดูแลตั้งที่ บอร์ดงาน › ตั้งค่า › การเชื่อมต่อ แล้วสั่งอีกครั้ง';
 
 // ───────────────────────── สคีมาที่ผู้ช่วยกรอก (ตอนเสนอ) ─────────────────────────
 
@@ -43,6 +44,10 @@ const fromChatArgs = z
       .optional()
       .describe("Board the card should land on. Omit to use the board the shop configured for chat tasks."),
     columnName: z.string().max(120).optional().describe("Column on that board. Omit to use the configured or first column."),
+    title: z.string().trim().min(1).max(300).optional().describe("Card title you wrote after reading the conversation. Omit to use the customer's first line."),
+    description: z.string().max(4000).optional().describe("What needs to be done, in your own words. Omit to copy the customer's messages."),
+    dueAt: z.iso.datetime({ offset: true }).optional().describe("Due date and time with offset. Omit to use a day the customer mentioned, if any."),
+    checklist: z.array(z.string().trim().min(1).max(200)).max(10).optional().describe("Steps to tick off. Omit to use a list the customer typed, if any."),
   })
   .strict();
 
@@ -78,17 +83,18 @@ async function resolveBoard(
   systemId: string,
   boardName: string | undefined,
   fallbackBoardId: string,
+  viewer: KanbanToolViewer | null,
 ): Promise<{ id: string; name: string }> {
   const db = tenantDb({ tenantId, systemId });
   const want = boardName?.trim().toLowerCase();
   if (want) {
-    const boards = await db.kanbanBoard.findMany({ where: { status: "ACTIVE" }, select: { id: true, name: true } });
+    const boards = await db.kanbanBoard.findMany({ where: { AND: [{ status: "ACTIVE" }, boardsSeenBy(viewer)] }, select: { id: true, name: true } });
     const hit = boards.find((b) => b.name.toLowerCase().includes(want));
     if (!hit) throw new Error(`ไม่พบบอร์ดชื่อ "${boardName}" ในระบบบอร์ดงานนี้`);
     return hit;
   }
-  const board = await db.kanbanBoard.findFirst({ where: { id: fallbackBoardId }, select: { id: true, name: true } });
-  if (!board) throw new Error("บอร์ดปลายทางที่ตั้งไว้ในการเชื่อมต่อถูกลบไปแล้ว — เลือกบอร์ดใหม่ที่ ตั้งค่า › การเชื่อมต่อ");
+  const board = await db.kanbanBoard.findFirst({ where: { AND: [{ id: fallbackBoardId }, boardsSeenBy(viewer)] }, select: { id: true, name: true } });
+  if (!board) throw new Error(UNAVAILABLE_TH);
   return board;
 }
 
@@ -120,17 +126,17 @@ async function resolveColumn(
 export const CARD_FROM_CHAT_ADAPTER: KanbanToolAdapter = {
   args: fromChatArgs,
   description:
-    "Turn a customer chat conversation into ONE task card: reads the last messages of the thread, drafts a Thai title, description, due date and checklist, then asks the user to confirm.",
-  toCall: async (raw, tenantId, systemId) => {
+    "Turn a customer chat conversation into ONE task card linked to the thread. Read the conversation yourself and send the title, description, due date and checklist; anything you leave out is filled from the customer's own messages. The user confirms before the card is created.",
+  toCall: async (raw, tenantId, systemId, viewer) => {
     const args = fromChatArgs.parse(raw);
     // ด่านที่ 1 — สวิตช์ของร้าน (ผู้ช่วยข้ามไม่ได้ ไม่ว่าใครสั่ง)
     const cfg = await chatTaskButtonConfig(tenantId);
-    if (!cfg) throw new Error(SWITCH_OFF_TH);
+    if (!cfg) throw new Error(UNAVAILABLE_TH);
 
     const conv = await findConversation(tenantId, args.conversationId);
     if (!conv) throw new Error("ไม่พบบทสนทนานี้ในร้านนี้");
 
-    const board = await resolveBoard(tenantId, systemId, args.boardName, cfg.boardId);
+    const board = await resolveBoard(tenantId, systemId, args.boardName, cfg.boardId, viewer);
     const columnId = await resolveColumn(
       tenantId,
       systemId,
@@ -139,8 +145,16 @@ export const CARD_FROM_CHAT_ADAPTER: KanbanToolAdapter = {
       board.id === cfg.boardId ? cfg.columnId : null,
     );
 
-    // ผู้ช่วยยังไม่มีตัวตนของคน ⇒ ไม่มี userId ให้ลงบันทึกการใช้เครดิต (ตัวร่างสำรองทำงานได้เสมอ)
-    const draft = await (await chatTask()).draftTaskFromChat({ tenantId, systemId: conv.systemId, actorUserId: "" }, conv.id);
+    // B2-R2 (F3) ▸ ผู้ช่วยที่เรียกเครื่องมือนี้เป็นโมเดลอยู่แล้ว — ให้มันเขียนเอง ช่องที่ไม่ส่งใช้ตัวร่างที่คำนวณจากข้อความ
+    //   🔴 ห้ามเรียกโมเดลของเรา/ตัดเครดิตร้านจากทางนี้ (`complete` ตอบว่าง = ตกไปตัวร่างสำรองเสมอ) ◂
+    const base = await (await chatTask()).draftTaskFromChat({ tenantId, systemId: conv.systemId, actorUserId: "" }, conv.id, { deps: { complete: async () => "" } });
+    const draft = {
+      title: args.title ?? base.title,
+      summary: args.description ?? base.summary,
+      dueAt: args.dueAt ? new Date(args.dueAt) : base.dueAt,
+      checklist: args.checklist ?? base.checklist,
+      readCount: base.readCount,
+    };
 
     return {
       input: {

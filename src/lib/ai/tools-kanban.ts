@@ -120,7 +120,11 @@ function legacyMyTasks(description: string): AiTool {
       if (bad) return JSON.stringify({ error: bad });
       const hide = await hrOnBoard(ctx); // HRAPI-FINAL-FIX (B1) ◂
       const say = async (body: Record<string, unknown>) => JSON.stringify(hide ? withoutHrCards(body, hide, await hrCardsIn(ctx.tenantId, hide, body)) : body);
-      const kanban = await prisma.appSystem.findFirst({ where: { tenantId: ctx.tenantId, type: "KANBAN", active: true }, select: { id: true } });
+      // native ร4 ▸ ระบบที่คีย์ผูกไว้/หัวระบบของคำขอชนะเสมอ — ใช้ไม่ได้ = ปฏิเสธคีย์ ไม่ตกไปใช้ระบบแรก · คนในแอปที่เปิดหน้าระบบชนิดอื่นอยู่ = ระบบแรกแบบเดิม ◂
+      const systems = await prisma.appSystem.findMany({ where: { tenantId: ctx.tenantId, type: "KANBAN", active: true }, orderBy: { createdAt: "asc" }, select: { id: true } });
+      const bound = ctx.systemId ? systems.find((s) => s.id === ctx.systemId) : undefined;
+      if (ctx.systemId && !bound && ctx.actor.kind === "apiKey") return JSON.stringify({ error: "ระบบบอร์ดงานที่ระบุใช้กับคีย์นี้ไม่ได้ — ตรวจหัว X-Shark-System หรือระบบที่ผูกกับคีย์" });
+      const kanban = bound ?? systems[0];
       if (!kanban) return JSON.stringify({ error: "ร้านนี้ยังไม่ได้เปิดระบบบอร์ดงาน (Kanban)" });
       const assignee = String((args as { assignee?: unknown } | null)?.assignee ?? "").trim();
       const include = { board: { select: { name: true } }, column: { select: { name: true } } } as const;

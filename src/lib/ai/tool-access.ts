@@ -342,6 +342,9 @@ const EXTRA_MODULE_TOOL_NEEDS: Readonly<Record<string, readonly AccessQuery[]>> 
   kanban_card_from_chat: [{ module: "chat", action: "chat.conversation.read" }],
 };
 
+/** B2-R1 (R1-10) ▸ โมดูลที่สองที่เครื่องมือนี้อ่านมาประกอบ — การเชื่อม MCP ต้องได้หัวข้อนั้นด้วย (mcp/tools.ts personSurfaceVerdict) ◂ */
+export const secondModulesOf = (name: string): readonly string[] => (Object.hasOwn(EXTRA_MODULE_TOOL_NEEDS, name) ? EXTRA_MODULE_TOOL_NEEDS[name]!.map((q) => q.module) : []);
+
 /** คนในร้าน/งานภายใน ทำ action นี้ได้ไหม — ตัวตัดสินของโมดูลนั้นเอง (ความหมายเดียวกับหน้าจอ) */
 export function membershipCan(m: MembershipCtx, q: AccessQuery, userId = ""): boolean {
   switch (q.module) {

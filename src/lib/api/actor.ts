@@ -13,6 +13,7 @@
 
 import type { ActorType } from "@prisma/client";
 import type { MembershipCtx } from "@/lib/core/rbac";
+import type { Prisma } from "@prisma/client";
 
 /**
  * ใครเป็นคนสั่ง op นี้ (3 แบบ — ทางเดินโค้ดเดียวกันทั้งหมด):
@@ -29,9 +30,16 @@ export type ApiActor = {
   systemId: string;
   /**
    * native B1 — ช่องทางของ kind `user`: `"app"` = คนที่ล็อกอินกดเองในแอป (`/api/mobile/v1/*` · app-gateway.ts)
+   *   `"assistant"` (B2b) = ผู้ช่วย/MCP อ่านในนามคนนี้ (หรือด้วยคีย์นี้ — kind `apikey` ของ POS/HR ทางเครื่องมือ) — สิทธิ์เป็นของคน แต่ไม่ใช่คนกดเอง (`isAgentActor`)
+   *   `"mcp-auto"` (B2d) = AI ที่เชื่อมไว้ทำทันทีในนามคนนี้ ไม่มีคนกด — ออกให้โดย `run.ts` เมื่อมีตั๋ว (`immediate-ticket.ts`) เท่านั้น
    * ไม่มีค่า = ยืนยันข้อเสนอของผู้ช่วย AI (พฤติกรรมเดิม) ⇒ ห้ามอ่าน kind `user` ว่า "มาจาก AI" โดยไม่ดูช่องนี้
    */
-  via?: "app";
+  via?: "app" | "assistant" | "mcp-auto";
+  /**
+   * B2d ▸ มากับ `mcp-auto` เท่านั้น: `recheckInTx` ต้องเรียกในธุรกรรมที่ลงมือก่อนเขียน (false = ห้ามเขียน) ·
+   *   `ref` ต้องเขียนลงกับผลในธุรกรรมเดียวกัน ⇒ รู้ผลจริงได้แม้ล้มหลังเขียน (`ai/immediate-outcome.ts`) ◂
+   */
+  atOnce?: { ref: string; recheckInTx: (tx: Prisma.TransactionClient) => Promise<boolean> };
   /** 🔴 มีเฉพาะ kind `apikey` — โค้ดที่เขียน audit/กันซ้ำห้ามสมมติว่ามีเสมอ (ใช้ actorAuditId/actorRefId) */
   keyId?: string;
   /** มีเฉพาะ kind `user` — id ของคนที่กดยืนยัน (ผู้ช่วย AI ไม่มีตัวตนของตัวเอง) */
@@ -66,6 +74,18 @@ export type ApiActor = {
   leaveHidden?: boolean;
   asker?: { userId: string; role: MembershipCtx["role"] | "CUSTOMER"; unitAccess: string[]; permissions: Record<string, unknown>; apiRole?: string; keyId?: string; customerId?: string; /** HRAPI-FINAL-FIX (B1) ▸ ผู้ถามมาทางแอปที่เชื่อมโดยไม่ได้ติ๊กหัวข้อเงินเดือน ⇒ รายการเงินเดือนในบัญชีปิดเหมือนคนไม่มี hr.payroll.read ◂ */ payHidden?: boolean } | null;
 };
+
+/** คำนำหน้ารหัสที่ผูกผลกับข้อเสนอที่ AI ทำทันที — ต่อด้วยรหัสข้อเสนอ */
+export const AT_ONCE_REF = "mcp-auto:";
+/** ป้ายช่องทางสำหรับ**อ่าน/จดร่องรอย** (ไม่ใช่การออกสิทธิ์ — ออกได้ที่ `run.ts` เมื่อมีตั๋วเท่านั้น) */
+export const AT_ONCE_VIA = "mcp-auto" as const;
+/** รหัสในประวัติของการย้อนที่ AI สั่ง — คนละคำนำหน้า ตัวหาหลักฐานของ "ทำ" ต้องไม่เจอการย้อน */
+export const AT_ONCE_UNDO_REF = "mcp-auto-undo:";
+
+/** ผู้ช่วย/MCP เป็นคนเรียก (ไม่มีคนกดคำสั่งนี้เอง) — native B2b */
+export function isAgentActor(actor: ApiActor): boolean {
+  return actor.kind === "assistant" || actor.via === "assistant" || actor.via === "mcp-auto";
+}
 
 /** id ที่ลง `AuditLog.actorId` — คีย์ = id คีย์ · คนกดยืนยัน = userId · ผู้ช่วยล้วน = null */
 export function actorAuditId(actor: ApiActor): string | null {

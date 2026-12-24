@@ -9,6 +9,7 @@
 
 import { allowedMethodsIn, matchOpIn } from "@/lib/api/dispatch";
 import type { ApiOp } from "@/lib/api/op";
+import { withRisk } from "@/lib/api/risk";
 import { ATTACHMENTS_OPS } from "./ops/attachments";
 import { AUTOMATION_OPS } from "./ops/automation";
 import { BOARDS_OPS } from "./ops/boards";
@@ -29,11 +30,12 @@ import { SETTINGS_OPS } from "./ops/settings";
 import { TEMPLATES_CARDS_OPS } from "./ops/templates";
 import { VIEWS_OPS } from "./ops/views";
 import { WATCH_OPS } from "./ops/watch";
+import { KANBAN_RISK } from "./risk-tiers";
 
 export * from "./op";
 
 /** ทุก op ของ API บอร์ดงาน — เรียงตามไฟล์ที่มา */
-export const KANBAN_OPS: ApiOp[] = [
+export const KANBAN_OPS: ApiOp[] = withRisk([
   ...CORE_OPS,
   ...BOARDS_OPS,
   ...COLUMNS_OPS,
@@ -58,7 +60,7 @@ export const KANBAN_OPS: ApiOp[] = [
   ...OVERVIEW_OPS,
   ...BOARDS_EMAIL_OPS,
   ...SETTINGS_OPS,
-];
+], KANBAN_RISK);
 
 /** หา op ที่ตรงทั้ง method และ path · เจอหลายตัว → เลือกตัวที่ "คงที่มากที่สุด" (param น้อยสุด) */
 export function matchOp(method: string, segments: string[]): { op: ApiOp; params: Record<string, string> } | null {
