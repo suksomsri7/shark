@@ -111,6 +111,7 @@ export {
   isBoardEmailKey,
   rotateEmailKey,
 } from "./boards-email";
+import { personName } from "./people";
 export type { BoardByEmailKey, BoardEmailKey } from "./boards-email";
 
 export { listSystemCalendar } from "./system-calendar";
@@ -232,6 +233,14 @@ export async function listBoardsFor(
   return boards
     .map((b) => ({ ...b, starred: b.stars.length > 0 }))
     .sort((a, b) => Number(b.starred) - Number(a.starred));
+}
+
+/** ชื่อสาขาของบอร์ดในรายการ (K3b) — id ที่ไม่ใช่สาขาของร้านนี้ไม่อยู่ในผล */
+export async function unitNamesOf(tenantId: string, unitIds: readonly (string | null)[]): Promise<Map<string, string>> {
+  const ids = [...new Set(unitIds)].filter((v): v is string => v !== null);
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.businessUnit.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, name: true } });
+  return new Map(rows.map((u) => [u.id, u.name]));
 }
 
 /** เปิดบอร์ดพร้อมบทบาทของผู้เปิด — มองไม่เห็น = `KanbanNotFoundError` (404 ไม่ใช่ 403) */
@@ -919,10 +928,10 @@ export async function getBoardView(
   const users = peopleIds.length
     ? await prisma.user.findMany({
         where: { id: { in: peopleIds } },
-        select: { id: true, name: true, email: true },
+        select: { id: true, name: true },
       })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   // K2.11 — "ฉันติดตามบอร์ด/คอลัมน์ไหนบ้าง" (คิวรีเดียวต่อการเปิดบอร์ด — ไม่ยิงต่อคอลัมน์)
   const watchState = await boardWatchState(ctx, board.id, board.columns.map((c) => c.id));
@@ -1077,7 +1086,7 @@ export async function listCardAssigneeDtos(ctx: KanbanCtx, cardId: string): Prom
   });
   if (rows.length === 0) return [];
   const userIds = rows.map((r) => r.userId);
-  const users = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true } });
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const users = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } });
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
   return userIds.map((userId) => ({ userId, name: nameOf.get(userId) ?? userId }));
 }

@@ -7,8 +7,10 @@
 //    `assertBoardRole`/`assertColumnRole` ซ้ำที่นี่
 
 import { z } from "zod";
+import type { ApiOpTool } from "@/lib/api/op";
+import { ApiError } from "@/lib/api/respond";
 import { assertAssignable } from "../../cards";
-import { dismiss, listInbox, moveToBoard, quickAdd } from "../../inbox";
+import { dismiss, listInbox, moveToBoard, quickAdd, reopenInboxItem } from "../../inbox";
 import { kanbanCtxOf } from "../actor";
 import { assertKeyScope } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
@@ -90,7 +92,7 @@ const inboxDismiss = defineKanbanOp({
   path: "/inbox/{id}/dismiss",
   kind: "write",
   action: "kanban.board.read",
-  summary: "Close an inbox item without making a card. Only the owner of the inbox can do this, and only while the item is open; anything else is 404. A key also needs the scope kanban.card.create, and there is no command that reopens the item.",
+  summary: "Close an inbox item without making a card. Only the owner of the inbox can do this, and only while the item is open; anything else is 404. A key also needs the scope kanban.card.create, and POST /inbox/{id}/reopen brings the item back.",
   label: "ไม่เอาแล้ว (ปิดรายการในกล่องงานเข้า)",
   test: "NK2A-15.S1",
   async handler({ actor, params }) {
@@ -100,4 +102,26 @@ const inboxDismiss = defineKanbanOp({
   },
 });
 
-export const INBOX_OPS: ApiOp[] = [inboxList, inboxQuickAdd, inboxMove, inboxDismiss];
+/** เครื่องมือของเลขา/MCP (K3b) — ชั้นความเสี่ยง 2: คู่ย้อนกลับของ `inbox.dismiss` */
+export const INBOX_REOPEN_TOOL: ApiOpTool = { name: "kanban_inbox_reopen", hint: "Use this to bring back an inbox item that was dismissed by mistake." };
+
+const inboxReopen = defineKanbanOp({
+  id: "inbox.reopen",
+  method: "POST",
+  path: "/inbox/{id}/reopen",
+  kind: "write",
+  action: "kanban.board.read",
+  summary: "Bring a dismissed inbox item back. Only the owner of the inbox can do this; anything else is 404. An item that is already open is returned as it is; one that became a card is 409. A key also needs the scope kanban.card.create.",
+  label: "เปิดรายการในกล่องงานเข้าคืน",
+  // 🔴 เปิดเครื่องมือ = เอา `//` หน้าบรรทัดล่างออก **พร้อมกับ** เติม "kanban_inbox_reopen" ในสกิล `tasks` ของ `src/lib/ai/skills.ts` (ไฟล์กลางของฐาน)
+  // tool: INBOX_REOPEN_TOOL,
+  test: "NK3B-6.1",
+  async handler({ actor, params }) {
+    assertKeyScope(actor, inboxQuickAdd.action); // เท่า `inbox.dismiss`
+    const item = await reopenInboxItem(kanbanCtxOf(actor), params.id!);
+    if (!item) throw new ApiError(409, "state_conflict", "รายการนี้ถูกส่งเข้าบอร์ดเป็นการ์ดไปแล้ว — เปิดคืนไม่ได้", "This item already became a card.");
+    return { ok: true, itemId: item.id, status: item.status, item };
+  },
+});
+
+export const INBOX_OPS: ApiOp[] = [inboxList, inboxQuickAdd, inboxMove, inboxDismiss, inboxReopen];

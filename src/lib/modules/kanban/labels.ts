@@ -202,11 +202,16 @@ export async function deleteLabel(ctx: KanbanCtx, labelId: string): Promise<{ ca
 }
 
 /**
- * ตั้งชุดป้ายของการ์ด (แทนที่ทั้งชุด)
- * - ป้ายทุกใบต้องเป็นของ "บอร์ดเดียวกับการ์ด" ไม่งั้นโยน และไม่เขียนอะไรเลย
- * - เขียน `labels` Json คู่กันในทรานแซกชันเดียว
+ * ตัวจริงของการเปลี่ยนป้ายทุกแบบ (K3b): ตั้งทั้งชุด · ติด 1 ใบ · เอาออก 1 ใบ — `next` คิดชุดใหม่จากชุดล่าสุดหลังได้ล็อก
+ * - `mustBelong` = ป้ายที่ต้องเป็นของ "บอร์ดเดียวกับการ์ด (ต้นฉบับ)" ไม่งั้นโยน และไม่เขียนอะไรเลย
+ * - เขียน `labels` Json คู่กันในทรานแซกชันเดียว · `next` คืนชุดเดิม (อ้างอิงเดียวกัน) = ไม่เขียนอะไร
  */
-export async function setCardLabels(ctx: KanbanCtx, cardId: string, labelIds: string[]): Promise<string[]> {
+async function changeCardLabels(
+  ctx: KanbanCtx,
+  cardId: string,
+  mustBelong: string[],
+  next: (current: string[]) => string[],
+): Promise<{ names: string[]; labelIds: string[]; changed: boolean }> {
   const asGiven = await prisma.kanbanCard.findFirst({
     where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
     select: { id: true, boardId: true },
@@ -216,24 +221,26 @@ export async function setCardLabels(ctx: KanbanCtx, cardId: string, labelIds: st
   if (mirror.isMirror && mirror.sourceArchived) throw new Error(MIRROR_SOURCE_ARCHIVED_TH);
   const card = { id: mirror.effectiveCardId, boardId: mirror.effectiveBoardId };
 
-  const ids = [...new Set(labelIds)];
-  if (ids.length > 0) {
+  if (mustBelong.length > 0) {
     const labels = await prisma.kanbanLabel.findMany({
-      where: { id: { in: ids }, tenantId: ctx.tenantId, systemId: ctx.systemId },
+      where: { id: { in: mustBelong }, tenantId: ctx.tenantId, systemId: ctx.systemId },
       select: { id: true, boardId: true },
     });
     // ตรวจให้ครบ **ก่อน** เขียนสักแถว — ป้ายของบอร์ดอื่น/ร้านอื่น = ปฏิเสธทั้งชุด
-    const missing = ids.filter((id) => !labels.some((l) => l.id === id));
+    const missing = mustBelong.filter((id) => !labels.some((l) => l.id === id));
     if (missing.length > 0) throw new Error("ไม่พบป้ายกำกับที่เลือกบางใบในบอร์ดนี้");
     const foreign = labels.filter((l) => l.boardId !== card.boardId);
     if (foreign.length > 0) throw new Error("ป้ายกำกับที่เลือกไม่ได้อยู่ในบอร์ดเดียวกับการ์ด");
   }
 
-  const next = await prisma.$transaction(async (tx) => {
+  const res = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "KanbanCard" WHERE "id" = ${card.id} FOR UPDATE`;
     // K1.10: อ่าน "ป้ายเดิม" ในทรานแซกชันเดียวกันก่อนเขียน แล้วบันทึกส่วนต่างเป็นกิจกรรม
     const had = (await tx.kanbanCardLabel.findMany({ where: { cardId: card.id }, select: { labelId: true } })).map(
       (r) => r.labelId,
     );
+    const ids = next(had);
+    if (ids === had) return { names: [], labelIds: ids, changed: false };
     await tx.kanbanCardLabel.deleteMany({ where: { cardId: card.id, labelId: { notIn: ids.length ? ids : ["__none__"] } } });
     if (ids.length > 0) {
       await tx.kanbanCardLabel.createMany({
@@ -242,15 +249,36 @@ export async function setCardLabels(ctx: KanbanCtx, cardId: string, labelIds: st
       });
     }
     await logLabelChange(tx, ctx, card, had, ids);
-    return syncCardLabelJson(tx, card.id);
+    return { names: await syncCardLabelJson(tx, card.id), labelIds: ids, changed: true };
   });
+  if (!res.changed) return res;
 
   // K1.14 — หลัง commit เท่านั้น (ดูหัวไฟล์ realtime.ts) · ส่งแค่ id ไม่ส่งชื่อป้าย
   await publishBoardSignal(ctx, card.boardId, boardSignal({ type: "card.labels", boardId: card.boardId, cardId: card.id }));
   if (mirror.isMirror) {
     await publishBoardSignal(ctx, asGiven.boardId, boardSignal({ type: "card.labels", boardId: asGiven.boardId, cardId: asGiven.id }));
   }
-  return next;
+  return res;
+}
+
+/** ตั้งชุดป้ายของการ์ด (แทนที่ทั้งชุด) — คืนชื่อป้ายที่ติดอยู่ */
+export async function setCardLabels(ctx: KanbanCtx, cardId: string, labelIds: string[]): Promise<string[]> {
+  const ids = [...new Set(labelIds)];
+  return (await changeCardLabels(ctx, cardId, ids, () => ids)).names;
+}
+
+/** ติดป้าย 1 ใบ โดยไม่แตะป้ายอื่น (K3b) — ติดอยู่แล้ว = ไม่เปลี่ยนอะไร · ผู้เรียกตรวจบทบาทบอร์ดเอง (เท่า `setCardLabels`) */
+export function addCardLabel(ctx: KanbanCtx, cardId: string, labelId: string) {
+  return changeCardLabels(ctx, cardId, [labelId], (now) => {
+    if (now.includes(labelId)) return now;
+    if (now.length >= KANBAN_LIMITS.labelsPerCard) throw new Error(`การ์ดนี้มีป้ายครบ ${KANBAN_LIMITS.labelsPerCard} ใบแล้ว — เอาป้ายอื่นออกก่อน`);
+    return [...now, labelId];
+  });
+}
+
+/** เอาป้ายออก 1 ใบ (K3b) — ไม่ได้ติดอยู่ = ไม่เปลี่ยนอะไร */
+export function removeCardLabel(ctx: KanbanCtx, cardId: string, labelId: string) {
+  return changeCardLabels(ctx, cardId, [], (now) => (now.includes(labelId) ? now.filter((id) => id !== labelId) : now));
 }
 
 /**

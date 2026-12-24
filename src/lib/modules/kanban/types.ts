@@ -533,6 +533,8 @@ export type MyTasksOverviewDto = {
   /** K1.7: รายการเช็คลิสต์ที่มอบหมายให้ฉัน (ข้ามทุกบอร์ด) — มาจาก `listMyChecklistItems` เดิม */
   checklistItems: MyChecklistItemDto[];
   /** K2.11: การ์ดที่ฉันติดตามแต่ไม่ได้รับผิดชอบ (บล็อก "ที่ฉันติดตาม") */
+  /** งานค้างเกินเพดานต่อครั้ง ⇒ รายการนี้ไม่ครบ (K3b) */
+  truncated: boolean;
   watching: MyWatchingCardDto[];
 };
 
@@ -908,8 +910,19 @@ export type ReportKind = "overdue" | "workload" | "throughput" | "aging";
 // 🔴 "ข้อความล้วน" คือหัวใจของ DTO ชุดนี้: ปลายทางคือโมเดลภาษาและผู้เชื่อมต่อภายนอก ซึ่งไม่ควรได้ HTML
 //    (โมเดลจะลอก markup ออกไปในคำตอบ · ผู้เชื่อมต่อจะเอาไปโชว์ดิบ ๆ) ⇒ แปลงที่ต้นทางที่เดียว
 
-export type CardFullChecklistDto = { title: string; items: { text: string; done: boolean }[] };
-export type CardFullCommentDto = { author: string; body: string; at: string; byAi: boolean };
+export type CardFullChecklistDto = { id: string; title: string; items: { id: string; text: string; done: boolean }[] };
+export type CardFullCommentDto = {
+  id: string;
+  authorUserId: string;
+  author: string;
+  body: string;
+  at: string;
+  editedAt: string | null;
+  /** ผู้ช่วยเขียน (คนสั่งคือ `author`) */
+  byAi: boolean;
+  /** กฎอัตโนมัติเขียน ไม่ใช่คน */
+  byRule: boolean;
+};
 
 export type CardFullDetailDto = {
   cardId: string;
@@ -926,6 +939,16 @@ export type CardFullDetailDto = {
   reminderMinutesBefore: number | null;
   completedAt: string | null;
   labels: string[];
+  /** ป้ายชุดเดียวกับ `labels` พร้อม id/สี (K3b) · การ์ดสะท้อน = ป้ายของต้นฉบับ */
+  labelItems: BoardLabelDto[];
+  /** คอลัมน์ที่ใช้งานอยู่ของบอร์ดที่เปิดการ์ดนี้ เรียงซ้ายไปขวา (K3b) */
+  columns: { id: string; name: string; isDoneColumn: boolean }[];
+  /** K3b — ใบนี้เป็นการ์ดสะท้อน: เนื้อหา คน ป้าย มาจากต้นฉบับ · `sourceArchived` = ต้นฉบับอยู่ในคลัง แก้เนื้อหาไม่ได้ */
+  isMirror: boolean;
+  sourceArchived: boolean;
+  attachments: KanbanAttachmentDto[];
+  /** ความเห็นทั้งหมด (`comments` คืนแค่ล่าสุด) */
+  commentCount: number;
   checklists: CardFullChecklistDto[];
   /** ความเห็นล่าสุด ≤ 20 ใบ (ไม่รวมที่ลบแล้ว) เรียงเก่า→ใหม่ */
   comments: CardFullCommentDto[];

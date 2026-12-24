@@ -81,6 +81,23 @@ export async function boardRoleOf(ctx: KanbanCtx, boardId: string): Promise<Boar
   return boardRole(actor, board, members);
 }
 
+/** บทบาทของผู้เรียกในหลายบอร์ดพร้อมกัน (K3b · รายการที่ต้องบอกสิทธิ์ต่อแถว) — บอร์ดที่มองไม่เห็นไม่อยู่ในผล · คิวรีเดียวไม่ใช่ต่อบอร์ด */
+export async function boardRolesOf(ctx: KanbanCtx, boardIds: readonly string[]): Promise<Map<string, Exclude<BoardRole, null>>> {
+  const out = new Map<string, Exclude<BoardRole, null>>();
+  const ids = [...new Set(boardIds)];
+  const actor = ids.length ? await loadActor(ctx) : null;
+  if (!actor) return out;
+  const boards = await prisma.kanbanBoard.findMany({
+    where: { id: { in: ids }, tenantId: ctx.tenantId, systemId: ctx.systemId },
+    select: { id: true, unitId: true, visibility: true, members: { where: { userId: actor.userId }, select: { userId: true, role: true } } },
+  });
+  for (const b of boards) {
+    const role = boardRole(actor, b, b.members);
+    if (role) out.set(b.id, role);
+  }
+  return out;
+}
+
 /**
  * ด่านของทุก mutation: คืนบอร์ด + บทบาท เมื่อผ่าน
  * มองไม่เห็น → 404 · เห็นแต่ยศไม่ถึง → 403 (§6.3)

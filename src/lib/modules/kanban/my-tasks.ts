@@ -27,6 +27,9 @@ import { moveCard, type MoveCardFailCode } from "./moves";
 import { myWatched } from "./watch";
 import type { KanbanActor, KanbanCtx, KanbanTagColor, MyTaskCardDto, MyTasksOverviewDto } from "./types";
 
+/** งานค้างที่คืนต่อครั้ง — เกินนี้ตัดใบที่กำหนดส่งไกลสุด และบอกด้วย `truncated` */
+const MY_TASKS_MAX = 300;
+
 const UNDO_TTL_MS = 5 * 60 * 1000; // 5 นาที (เท่า AccountUndoToken) — toast บนจอโชว์แค่ 5 วิ แต่ token อยู่ได้นานกว่านั้น
 
 // ───────────────────────── myTasksOverview ─────────────────────────
@@ -59,27 +62,35 @@ export async function myTasksOverview(
   });
   const assignedIds = assigned.map((a) => a.cardId);
 
-  const cards = await prisma.kanbanCard.findMany({
-    where: {
-      tenantId: ctx.tenantId,
-      systemId: ctx.systemId,
-      status: "ACTIVE",
-      OR: [{ assigneeUserId: actor.userId }, ...(assignedIds.length ? [{ id: { in: assignedIds } }] : [])],
-      board: visibleBoardsWhere(actor),
-    },
-    include: {
-      board: { select: { name: true } },
-      column: { select: { name: true } },
-      cardLabels: { include: { label: { select: { id: true, name: true, color: true } } } },
-    },
-    orderBy: [
-      { dueAt: { sort: "asc", nulls: "last" } },
-      { position: { sort: "asc", nulls: "first" } },
-      { sortOrder: "asc" },
-      { createdAt: "asc" },
-    ],
-    take: 300,
-  });
+  const mine = {
+    tenantId: ctx.tenantId,
+    systemId: ctx.systemId,
+    status: "ACTIVE",
+    OR: [{ assigneeUserId: actor.userId }, ...(assignedIds.length ? [{ id: { in: assignedIds } }] : [])],
+    board: visibleBoardsWhere(actor),
+  } satisfies Prisma.KanbanCardWhereInput;
+  const { startMs: weekStartMs, endMs: weekEndMs } = currentWeekRangeMs(nowMs);
+
+  // 🔴 K3b: กรอง "ยังไม่เสร็จ" ที่ฐาน — เดิมดึงรวมงานที่เสร็จแล้วแล้วตัดที่ 300 ⇒ คนที่ปิดงานสะสมเยอะ (กำหนดส่งเก่าเรียงมาก่อน) งานค้างหายจากหน้า
+  const [found, doneThisWeek] = await Promise.all([
+    prisma.kanbanCard.findMany({
+      where: { ...mine, completedAt: null },
+      include: {
+        board: { select: { name: true } },
+        column: { select: { name: true } },
+        cardLabels: { include: { label: { select: { id: true, name: true, color: true } } } },
+      },
+      orderBy: [
+        { dueAt: { sort: "asc", nulls: "last" } },
+        { position: { sort: "asc", nulls: "first" } },
+        { sortOrder: "asc" },
+        { createdAt: "asc" },
+      ],
+      take: MY_TASKS_MAX + 1,
+    }),
+    prisma.kanbanCard.count({ where: { ...mine, completedAt: { gte: new Date(weekStartMs), lt: new Date(weekEndMs) } } }),
+  ]);
+  const cards = found.slice(0, MY_TASKS_MAX);
 
   // K1.7: ตราความคืบหน้าเช็คลิสต์ — คิวรีเดียว (group by cardId) ไม่ใช่ต่อการ์ด (กัน N+1 แบบ getBoardView)
   const cardIds = cards.map((c) => c.id);
@@ -108,15 +119,7 @@ export async function myTasksOverview(
   };
 
   const groups: MyTasksOverviewDto["groups"] = { overdue: [], today: [], week: [], later: [], none: [] };
-  const { startMs: weekStartMs, endMs: weekEndMs } = currentWeekRangeMs(nowMs);
-  let doneThisWeek = 0;
-
   for (const c of cards) {
-    if (c.completedAt) {
-      const t = c.completedAt.getTime();
-      if (t >= weekStartMs && t < weekEndMs) doneThisWeek++;
-      continue; // เสร็จแล้ว — ไม่อยู่ในกลุ่มไหนเลย (สัญญา §K1.13)
-    }
     const bucket = dueBucketOf({ id: c.id, title: c.title, dueAt: c.dueAt, completedAt: null }, nowMs);
     const dto = toDto(c);
     if (bucket === "overdue") groups.overdue.push(dto);
@@ -141,6 +144,7 @@ export async function myTasksOverview(
       doneThisWeek,
     },
     groups,
+    truncated: found.length > MY_TASKS_MAX,
     checklistItems,
     watching,
   };
@@ -199,6 +203,46 @@ export async function completeCard(ctx: KanbanCtx, cardId: string): Promise<Comp
   });
 
   return { ok: true, fromColumnId, undoToken: token.id };
+}
+
+export type ReopenCardResult =
+  | { ok: true; changed: boolean; columnId: string; columnName: string }
+  | { ok: false; code: "NO_OPEN_COLUMN" | MoveCardFailCode; message: string };
+
+/** ย้อนดูประวัติการย้ายล่าสุดกี่แถวเพื่อหาคอลัมน์ก่อนเสร็จ (เกินนี้ใช้คอลัมน์แรก) */
+const REOPEN_LOOKBACK = 50;
+
+/**
+ * ยกเลิก "ทำเสร็จ" ของการ์ดที่เสร็จไปแล้วนานเท่าไรก็ได้ (K3b · คำสั่งตรงข้ามของ `completeCard` — ไม่ต้องมี undo token)
+ * กลับไปคอลัมน์ล่าสุดที่ยังไม่เสร็จตามประวัติการย้าย · ไม่มีประวัติ/คอลัมน์นั้นถูกเก็บไปแล้ว → คอลัมน์แรกที่ไม่ใช่คอลัมน์เสร็จ
+ * ย้ายผ่าน `moveCard` เดิม (WIP/กิจกรรม/เหตุการณ์/`completedAt` ชุดเดียวกัน) · การ์ดที่ยังไม่เสร็จ = ไม่ทำอะไร ตอบสำเร็จ
+ */
+export async function reopenCard(ctx: KanbanCtx, cardId: string): Promise<ReopenCardResult> {
+  const { boardId } = await assertCardRole(ctx, cardId, "EDITOR");
+  const card = await prisma.kanbanCard.findFirst({
+    where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
+    select: { status: true, completedAt: true, columnId: true, column: { select: { name: true } } },
+  });
+  if (!card) throw new KanbanNotFoundError("ไม่พบการ์ดนี้");
+  if (card.status !== "ACTIVE") return { ok: false, code: "CARD_ARCHIVED", message: "การ์ดนี้ถูกเก็บเข้าคลังไปแล้ว — กู้คืนก่อนจึงเปิดงานใหม่ได้" };
+  if (!card.completedAt) return { ok: true, changed: false, columnId: card.columnId, columnName: card.column.name };
+
+  const [open, moves] = await Promise.all([
+    prisma.kanbanColumn.findMany({
+      where: { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE", isDoneColumn: false },
+      orderBy: [{ position: { sort: "asc", nulls: "first" } }, { sortOrder: "asc" }, { createdAt: "asc" }],
+      select: { id: true, name: true },
+    }),
+    prisma.kanbanActivity.findMany({ where: { tenantId: ctx.tenantId, cardId, type: "CARD_MOVED" }, orderBy: { createdAt: "desc" }, take: REOPEN_LOOKBACK, select: { data: true } }),
+  ]);
+  const openById = new Map(open.map((c) => [c.id, c]));
+  const before = moves.map((m) => (m.data as { fromColumnId?: string } | null)?.fromColumnId).find((id) => id !== undefined && openById.has(id));
+  const target = openById.get(before ?? "") ?? open[0];
+  if (!target) return { ok: false, code: "NO_OPEN_COLUMN", message: "บอร์ดนี้ไม่มีคอลัมน์ที่ยังไม่เสร็จให้ย้ายกลับไป — เพิ่มคอลัมน์ก่อน" };
+
+  const moved = await moveCard(ctx, { cardId, toColumnId: target.id });
+  if (!moved.ok) return { ok: false, code: moved.code, message: moved.message };
+  return { ok: true, changed: true, columnId: target.id, columnName: target.name };
 }
 
 export type ArchiveWithUndoResult = { ok: true; undoToken: string };

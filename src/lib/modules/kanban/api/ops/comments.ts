@@ -157,4 +157,7 @@ const commentsDelete = defineKanbanOp({
   },
 });
 
+/** ให้ `viewerCan.comment` (cards.ts) อ่านสิทธิ์จาก op ตัวจริง */
+export const COMMENTS_CREATE = commentsCreate;
+
 export const COMMENTS_OPS: ApiOp[] = [commentsList, commentsCreate, commentsUpdate, commentsDelete];

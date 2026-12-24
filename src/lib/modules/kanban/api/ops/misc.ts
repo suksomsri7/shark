@@ -5,11 +5,13 @@
 import { z } from "zod";
 import { ApiError } from "@/lib/api/respond";
 import { withExtra } from "@/lib/api/respond";
+import { boardRolesOf } from "../../members";
 import { myTasksOverview } from "../../my-tasks";
 import { searchCards } from "../../search";
 import { listTemplates } from "../../templates";
 import { boardRoleForScopes, kanbanActorOf, kanbanCtxOf } from "../actor";
 import { defineKanbanOp, type ApiOp } from "../op";
+import { taskViewerCan } from "./cards";
 
 const searchInput = z
   .object({
@@ -67,7 +69,8 @@ const myTasks = defineKanbanOp({
   path: "/my-tasks",
   kind: "read",
   action: "kanban.board.read",
-  summary: "The task inbox of one user: cards grouped by due date, checklist items assigned to them and the weekly counters.",
+  summary:
+    "The task inbox of one user: open cards grouped by due date, checklist items assigned to them, cards they watch and the weekly counters. At most 300 open cards, the soonest due first; `truncated` is true when there are more. Every card row has its `id` and `viewerCan` (whether the caller can complete it and edit it; null when the caller is not known).",
   label: "งานของฉัน",
   tool: { name: "kanban_my_tasks", hint: "Use this to answer 'what do I have to do' or to list someone's open tasks." },
   input: myTasksInput,
@@ -99,7 +102,16 @@ const myTasks = defineKanbanOp({
       );
     }
     const target = input.userId ? { ...self, userId: input.userId } : self;
-    return myTasksOverview(ctx, target, { now: new Date() });
+    const data = await myTasksOverview(ctx, target, { now: new Date() });
+    // K3b: สิทธิ์ต่อแถวเป็นของ **ผู้เรียก** (ctx) ไม่ใช่ของพนักงานที่กำลังถูกดูงาน · คิวรีบทบาทครั้งเดียวทุกบอร์ด
+    const roles = await boardRolesOf(ctx, [...Object.values(data.groups).flat(), ...data.watching].map((c) => c.boardId));
+    const withCan = <T extends { boardId: string }>(rows: T[]) => rows.map((c) => ({ ...c, viewerCan: taskViewerCan(actor, roles.get(c.boardId) ?? null) }));
+    const { overdue, today, week, later, none } = data.groups;
+    return {
+      ...data,
+      groups: { overdue: withCan(overdue), today: withCan(today), week: withCan(week), later: withCan(later), none: withCan(none) },
+      watching: withCan(data.watching),
+    };
   },
 });
 

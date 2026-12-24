@@ -16,6 +16,7 @@ import type { BoardFilters } from "../../filters";
 import {
   addMember,
   assertBoardRole,
+  boardRolesOf,
   listMembers,
   removeMember,
   setBoardVisibility,
@@ -30,8 +31,10 @@ import {
   listBoardsFor,
   renameBoard,
   unarchiveBoard,
+  unitNamesOf,
   updateBoardFields,
 } from "../../service";
+import { openCountsByBoard } from "../../overview";
 import { exportCardsCsv } from "../../reports";
 import { listBoardTable } from "../../table";
 import { listBoardTimeline, TIMELINE_ZOOMS, timelineWindow } from "../../timeline";
@@ -41,6 +44,7 @@ import { assertKeyScope } from "../guards";
 import type { ApiOpTool } from "@/lib/api/op";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { boardRow, cardRow, columnRow, csvFile } from "../serialize";
+import { boardViewerCan } from "./cards";
 
 /**
  * ตัวกรองการ์ด — ใช้ร่วมกันระหว่าง `boards.table`/`boards.calendar` (ทะเบียนเดียวกับ `filters.ts`
@@ -86,7 +90,8 @@ const boardsList = defineKanbanOp({
   path: "/boards",
   kind: "read",
   action: "kanban.board.read",
-  summary: "List every board of this task board system with its card count.",
+  summary:
+    "List every board of this task board system with its card count, branch name, how many cards are open (`openCount`) and overdue (`overdueCount`; mirrored cards are counted on their source board only), and whether the caller can add cards to it (`viewerCan.createCard`; null when the caller is not known).",
   label: "รายการบอร์ด",
   tool: { name: "kanban_list_boards", hint: "Use this first to turn a board name into the boardId other tools need." },
   input: boardsListInput,
@@ -94,7 +99,19 @@ const boardsList = defineKanbanOp({
   async handler({ actor, input }) {
     const ctx = kanbanCtxOf(actor);
     const rows = await listBoardsFor(ctx, kanbanActorOf(actor), input.includeArchived === true);
-    return rows.map((b) => boardRow(b));
+    const ids = rows.map((b) => b.id);
+    const [counts, units, roles] = await Promise.all([openCountsByBoard(ctx, ids, new Date()), unitNamesOf(ctx.tenantId, rows.map((b) => b.unitId)), boardRolesOf(ctx, ids)]);
+    return rows.map((b) => {
+      const n = counts.get(b.id);
+      const can = boardViewerCan(actor, roles.get(b.id) ?? null);
+      return {
+        ...boardRow(b),
+        unitName: b.unitId ? (units.get(b.unitId) ?? null) : null,
+        openCount: n?.open ?? 0,
+        overdueCount: n?.overdue ?? 0,
+        viewerCan: can && { createCard: can.createCard },
+      };
+    });
   },
 });
 
@@ -104,7 +121,7 @@ const boardsGet = defineKanbanOp({
   path: "/boards/{id}",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Open one board with its active columns and the cards inside each column, plus the role this key has on it.",
+  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it and `viewerCan` (whether the caller can actually move and create cards here, permission and role together; null when the caller is not known).",
   label: "เปิดบอร์ด",
   tool: { name: "kanban_get_board", hint: "Use this to see the columns of a board and what is currently on it." },
   test: "K1.15-S2.4",
@@ -114,6 +131,7 @@ const boardsGet = defineKanbanOp({
     return {
       ...boardRow(board, { cardCount: board.columns.reduce((n, c) => n + c.cards.length, 0) }),
       role: board.role,
+      viewerCan: boardViewerCan(actor, board.role),
       columns: board.columns.map((c) => ({ ...columnRow(c), cards: c.cards.map(cardRow) })),
     };
   },

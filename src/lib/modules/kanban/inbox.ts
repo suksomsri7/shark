@@ -108,18 +108,23 @@ export async function listInbox(ctx: KanbanCtx, userId: string): Promise<InboxIt
 
 // ───────────────────────── เขียน — จดเร็ว ─────────────────────────
 
+/** กล่องยังรับรายการเปิดเพิ่มได้ไหม (เพดานเดียวของจดใหม่และเปิดคืน) */
+async function assertInboxRoom(ctx: KanbanCtx, ownerUserId: string, what: string): Promise<void> {
+  const openCount = await prisma.kanbanInboxItem.count({
+    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, ownerUserId, status: "OPEN" },
+  });
+  if (openCount >= KANBAN_LIMITS.inboxOpenMax) {
+    throw new Error(`กล่องงานเข้าเต็มแล้ว (สูงสุด ${KANBAN_LIMITS.inboxOpenMax} รายการ) — จัดรายการเก่าก่อนจึง${what}ได้`);
+  }
+}
+
 /** จดงานเร็วจากช่อง Enter บนหน้า "งานของฉัน" — เจ้าของ = คนกด · source = MANUAL เสมอ */
 export async function quickAdd(ctx: KanbanCtx, input: { title: string }): Promise<InboxItemDto> {
   const actorUserId = requireActor(ctx);
   const title = input.title.trim();
   if (!title) throw new Error("พิมพ์ชื่องานก่อนกด Enter");
 
-  const openCount = await prisma.kanbanInboxItem.count({
-    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, ownerUserId: actorUserId, status: "OPEN" },
-  });
-  if (openCount >= KANBAN_LIMITS.inboxOpenMax) {
-    throw new Error(`กล่องงานเข้าเต็มแล้ว (สูงสุด ${KANBAN_LIMITS.inboxOpenMax} รายการ) — จัดรายการเก่าก่อนจึงจดใหม่ได้`);
-  }
+  await assertInboxRoom(ctx, actorUserId, "จดใหม่");
 
   const row = await prisma.kanbanInboxItem.create({
     data: { tenantId: ctx.tenantId, systemId: ctx.systemId, ownerUserId: actorUserId, title, source: "MANUAL" },
@@ -330,6 +335,23 @@ export async function dismiss(ctx: KanbanCtx, itemId: string): Promise<{ ok: tru
   });
   if (res.count === 0) throw new KanbanNotFoundError("ไม่พบรายการนี้ในกล่องงานเข้าของคุณ");
   return { ok: true };
+}
+
+/**
+ * เปิดรายการที่กด "ไม่เอาแล้ว" คืน (K3b · คำสั่งตรงข้ามของ `dismiss`) — ของตัวเองเท่านั้น · เปิดอยู่แล้ว = ไม่ทำอะไร
+ * คืน `null` = รายการนี้กลายเป็นการ์ดไปแล้ว (เปิดคืนจะได้งานซ้ำสองที่)
+ */
+export async function reopenInboxItem(ctx: KanbanCtx, itemId: string): Promise<InboxItemDto | null> {
+  const ownerUserId = requireActor(ctx);
+  const mine = { id: itemId, tenantId: ctx.tenantId, systemId: ctx.systemId, ownerUserId };
+  const row = await prisma.kanbanInboxItem.findFirst({ where: mine });
+  if (!row) throw new KanbanNotFoundError("ไม่พบรายการนี้ในกล่องงานเข้าของคุณ");
+  if (row.status === "MOVED") return null;
+  if (row.status === "DISMISSED") {
+    await assertInboxRoom(ctx, ownerUserId, "เปิดรายการคืน");
+    await prisma.kanbanInboxItem.updateMany({ where: { ...mine, status: "DISMISSED" }, data: { status: "OPEN" } });
+  }
+  return toDto({ ...row, status: "OPEN" });
 }
 
 // ───────────────────────── บอร์ด/คอลัมน์ปลายทางของปุ่ม "ส่งเข้าบอร์ด" ─────────────────────────

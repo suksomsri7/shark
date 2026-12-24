@@ -32,6 +32,7 @@ import { describeRecurrence } from "./recurrence";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import { descriptionForUpdate, sanitizeDescription } from "./sanitize";
 import type { CardDetailDto, CardFullDetailDto, CardMirrorRefDto, KanbanCtx } from "./types";
+import { personName } from "./people";
 
 type Tx = Prisma.TransactionClient;
 
@@ -74,18 +75,18 @@ async function writeAssignees(
   tx: Tx,
   ctx: KanbanCtx,
   cardId: string,
+  before: string[],
   userIds: string[],
 ): Promise<{ added: string[]; removed: string[] }> {
-  const before = await tx.kanbanCardAssignee.findMany({ where: { cardId }, select: { userId: true } });
-  const had = new Set(before.map((r) => r.userId));
+  const had = new Set(before);
   await tx.kanbanCardAssignee.deleteMany({
     where: { cardId, userId: { notIn: userIds.length ? userIds : ["__none__"] } },
   });
   const added = userIds.filter((u) => !had.has(u));
   const removed = [...had].filter((u) => !userIds.includes(u));
-  if (added.length > 0) {
+  if (userIds.length > 0) {
     await tx.kanbanCardAssignee.createMany({
-      data: added.map((userId) => ({
+      data: userIds.map((userId) => ({
         cardId,
         userId,
         tenantId: ctx.tenantId,
@@ -99,30 +100,46 @@ async function writeAssignees(
 }
 
 /**
- * ตั้งผู้รับผิดชอบของการ์ด (แทนที่ทั้งชุด)
- * - ลำดับในลิสต์มีความหมาย: คนแรก = ค่าที่เขียนลง `assigneeUserId` (ช่องเดิม)
- * - แจ้งเตือนเฉพาะ "คนที่เพิ่งถูกเพิ่ม" — คนเดิมที่ยังอยู่ในลิสต์ไม่โดนแจ้งซ้ำ
+ * ผู้รับผิดชอบปัจจุบัน — คนหลัก (`assigneeUserId`) มาก่อนเสมอ ที่เหลือตามเวลาที่ถูกมอบหมาย (K3b)
+ * แถวเก่าที่มีแค่ช่องเดิม (ยังไม่ backfill) นับด้วย ไม่งั้นเพิ่มคนที่สองแล้วคนแรกหาย
  */
-export async function setCardAssignees(
+async function assigneeIdsOf(db: Tx, cardId: string, primary: string | null): Promise<string[]> {
+  const rows = await db.kanbanCardAssignee.findMany({ where: { cardId }, orderBy: [{ assignedAt: "asc" }, { userId: "asc" }], select: { userId: true } });
+  const ids = rows.map((r) => r.userId);
+  return primary ? [primary, ...ids.filter((u) => u !== primary)] : ids;
+}
+
+/**
+ * ตัวจริงของการเปลี่ยนผู้รับผิดชอบทุกแบบ (K3b): ตั้งทั้งชุด · เพิ่ม 1 คน · เอาออก 1 คน — `next` คิดชุดใหม่จาก "ชุดล่าสุดหลังได้ล็อก"
+ * 🔴 ล็อกแถวการ์ดก่อนอ่าน: สองคนเพิ่มพร้อมกันต้องได้ครบทั้งสองคน ไม่ใช่คนหลังทับคนแรก
+ * `next` คืนชุดเดิม (อ้างอิงเดียวกัน) = ไม่มีอะไรเปลี่ยน ⇒ ไม่เขียน/ไม่แจ้ง/ไม่มีประวัติ
+ */
+async function changeAssignees(
   ctx: KanbanCtx,
   cardId: string,
-  userIds: string[],
+  mustBeStaff: string[],
+  next: (current: string[]) => string[],
   opts?: { notify?: boolean },
-): Promise<{ assigneeUserIds: string[]; added: string[] }> {
+): Promise<{ assigneeUserIds: string[]; added: string[]; changed: boolean }> {
   const card = await requireCard(ctx, cardId);
   // K3.7 — ผู้รับผิดชอบเป็น "เนื้อหาการ์ด" (สัญญา §K3.7) → เขียนที่ต้นฉบับเสมอ ถ้า cardId ที่ส่งมาเป็นตัวสะท้อน
   const mirror = await resolveMirror(ctx, cardId);
   if (mirror.isMirror && mirror.sourceArchived) throw new Error(MIRROR_SOURCE_ARCHIVED_TH);
   const effective = { id: mirror.effectiveCardId, title: card.title, boardId: mirror.effectiveBoardId };
-  const ids = [...new Set(userIds)];
-  await assertMembers(ctx.tenantId, ids);
+  await assertMembers(ctx.tenantId, mustBeStaff);
 
   // K1.10: กิจกรรมเขียนใน tx เดียวกับการมอบหมาย — มอบหมายสำเร็จแต่ประวัติหายเกิดไม่ได้
-  const { added } = await prisma.$transaction(async (tx) => {
-    const result = await writeAssignees(tx, ctx, effective.id, ids);
+  const { ids, added, changed } = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "KanbanCard" WHERE "id" = ${effective.id} FOR UPDATE`;
+    const row = await tx.kanbanCard.findUniqueOrThrow({ where: { id: effective.id }, select: { assigneeUserId: true } });
+    const before = await assigneeIdsOf(tx, effective.id, row.assigneeUserId);
+    const ids = next(before);
+    if (ids === before) return { ids, added: [], changed: false };
+    const result = await writeAssignees(tx, ctx, effective.id, before, ids);
     await logAssigneeChange(tx, ctx, effective, result);
-    return result;
+    return { ids, added: result.added, changed: true };
   });
+  if (!changed) return { assigneeUserIds: ids, added, changed };
   // K2.9 — กฎอัตโนมัติปิดการแจ้ง "ได้รับมอบหมายงาน" ของขั้นนี้ (`notify: false`)
   // 🔴 ไม่ใช่การกลืนแจ้งเตือน แต่เพราะกฎมีการกระทำ `notify` ของตัวเองให้ผู้ตั้งกฎเลือกข้อความเอง
   //    ปล่อยให้ยิงทั้งคู่ = ผู้รับได้ 2 ใบเรื่องเดียวกันทุกครั้งที่กฎวิ่ง (เรื่องที่ผู้ใช้ปิดเองไม่ได้)
@@ -135,7 +152,37 @@ export async function setCardAssignees(
   if (mirror.isMirror) {
     await publishBoardSignal(ctx, card.boardId, boardSignal({ type: "card.assignees", boardId: card.boardId, cardId: card.id }));
   }
-  return { assigneeUserIds: ids, added };
+  return { assigneeUserIds: ids, added, changed };
+}
+
+/**
+ * ตั้งผู้รับผิดชอบของการ์ด (แทนที่ทั้งชุด)
+ * - ลำดับในลิสต์มีความหมาย: คนแรก = ค่าที่เขียนลง `assigneeUserId` (ช่องเดิม)
+ * - แจ้งเตือนเฉพาะ "คนที่เพิ่งถูกเพิ่ม" — คนเดิมที่ยังอยู่ในลิสต์ไม่โดนแจ้งซ้ำ
+ */
+export async function setCardAssignees(
+  ctx: KanbanCtx,
+  cardId: string,
+  userIds: string[],
+  opts?: { notify?: boolean },
+): Promise<{ assigneeUserIds: string[]; added: string[] }> {
+  const ids = [...new Set(userIds)];
+  const { assigneeUserIds, added } = await changeAssignees(ctx, cardId, ids, () => ids, opts);
+  return { assigneeUserIds, added };
+}
+
+/** เพิ่มผู้รับผิดชอบ 1 คน โดยไม่แตะคนอื่น (K3b) — มีอยู่แล้ว = ไม่เปลี่ยนอะไร · ผู้เรียกตรวจบทบาทบอร์ดเอง (เท่า `setCardAssignees`) */
+export function addCardAssignee(ctx: KanbanCtx, cardId: string, userId: string) {
+  return changeAssignees(ctx, cardId, [userId], (now) => {
+    if (now.includes(userId)) return now;
+    if (now.length >= KANBAN_LIMITS.assigneesPerCard) throw new Error(`การ์ดนี้มีผู้รับผิดชอบครบ ${KANBAN_LIMITS.assigneesPerCard} คนแล้ว — เอาคนอื่นออกก่อน`);
+    return [...now, userId];
+  });
+}
+
+/** เอาผู้รับผิดชอบออก 1 คน (K3b) — ไม่ได้อยู่บนการ์ด = ไม่เปลี่ยนอะไร · คนที่ออกจากร้านไปแล้วก็เอาออกได้ */
+export function removeCardAssignee(ctx: KanbanCtx, cardId: string, userId: string) {
+  return changeAssignees(ctx, cardId, [], (now) => (now.includes(userId) ? now.filter((u) => u !== userId) : now));
 }
 
 /** ผู้รับผิดชอบของการ์ด (เรียงตามเวลาที่ถูกมอบหมาย — คนแรก = เจ้าของช่องเดิม) */
@@ -359,6 +406,9 @@ const FULL_DETAIL_COMMENTS = 20;
  */
 export async function getCardFullDetail(ctx: KanbanCtx, cardId: string): Promise<CardFullDetailDto> {
   const detail = await getCardDetail(ctx, cardId);
+  // K3b — การ์ดสะท้อนไม่มีคน/ป้ายของตัวเอง: อ่านจากต้นฉบับ (`detail.id`) · ชื่อบอร์ด/คอลัมน์/เวลาเสร็จ = ใบที่เปิด (ที่นั่งนี้)
+  //   🔴 คืนเฉพาะคน/ป้ายที่ติดอยู่บนการ์ดใบนี้ ไม่คืนชื่อหรือ id ของบอร์ดต้นฉบับ (ผู้เรียกอาจมองไม่เห็นบอร์ดนั้น)
+  const contentId = detail.id;
   const card = await prisma.kanbanCard.findFirst({
     where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
     select: {
@@ -368,16 +418,23 @@ export async function getCardFullDetail(ctx: KanbanCtx, cardId: string): Promise
       completedAt: true,
       board: { select: { id: true, name: true } },
       column: { select: { id: true, name: true } },
-      assignees: { select: { userId: true } },
-      cardLabels: { select: { label: { select: { name: true } } } },
     },
   });
   if (!card) throw new KanbanNotFoundError("ไม่พบการ์ดนี้");
-  const userIds = card.assignees.map((a) => a.userId);
+  const [source, labels, columns] = await Promise.all([
+    prisma.kanbanCard.findFirst({ where: { id: contentId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { assigneeUserId: true } }),
+    prisma.kanbanLabel.findMany({ where: { tenantId: ctx.tenantId, cards: { some: { cardId: contentId } } }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true, color: true } }),
+    prisma.kanbanColumn.findMany({
+      where: { boardId: card.board.id, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" },
+      orderBy: [{ position: { sort: "asc", nulls: "first" } }, { sortOrder: "asc" }, { createdAt: "asc" }],
+      select: { id: true, name: true, isDoneColumn: true },
+    }),
+  ]);
+  const userIds = await assigneeIdsOf(prisma, contentId, source?.assigneeUserId ?? null);
   const users = userIds.length
-    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
   return {
     cardId: card.id,
     cardNo: card.cardNo,
@@ -391,12 +448,23 @@ export async function getCardFullDetail(ctx: KanbanCtx, cardId: string): Promise
     startAt: detail.startAt,
     reminderMinutesBefore: detail.reminderMinutesBefore,
     completedAt: card.completedAt ? card.completedAt.toISOString() : null,
-    labels: card.cardLabels.map((l) => l.label.name),
+    labels: labels.map((l) => l.name),
+    labelItems: labels,
+    columns,
+    isMirror: detail.mirror.isMirror,
+    sourceArchived: detail.mirror.sourceArchived,
     checklists: detail.checklists.map((c) => ({
+      id: c.id,
       title: c.title,
-      items: c.items.map((i) => ({ text: i.text, done: i.done })),
+      items: c.items.map((i) => ({ id: i.id, text: i.text, done: i.done })),
     })),
+    attachments: detail.attachments,
+    commentCount: detail.comments.length,
     comments: detail.comments.slice(-FULL_DETAIL_COMMENTS).map((c) => ({
+      id: c.id,
+      authorUserId: c.author.userId,
+      editedAt: c.editedAt,
+      byRule: c.automationRuleId !== null,
       author: c.author.name,
       body: c.body,
       at: c.createdAt,
@@ -504,13 +572,16 @@ export async function updateCardFields(
   return updated;
 }
 
-/** รายละเอียดที่ผู้เรียก op ส่งมาแก้ → ค่าที่ส่งให้ `updateCardFields` (`undefined` = เท่าที่อ่านไป ไม่ต้องเขียน) · เทียบกับต้นฉบับเมื่อเป็นการ์ดสะท้อน */
-export async function descriptionPatchOf(ctx: KanbanCtx, cardId: string, text: string | null): Promise<string | null | undefined> {
+/**
+ * รายละเอียดที่ผู้เรียก op ส่งมาแก้ → ค่าที่ส่งให้ `updateCardFields` (`undefined` = เท่าที่อ่านไป ไม่ต้องเขียน) · เทียบกับต้นฉบับเมื่อเป็นการ์ดสะท้อน
+ * `plain` (K3b) = ผู้เรียกบอกว่าเป็นข้อความที่คนพิมพ์ ⇒ `<b>` เป็นตัวอักษร ไม่เดาว่าเป็น HTML
+ */
+export async function descriptionPatchOf(ctx: KanbanCtx, cardId: string, text: string | null, plain = false): Promise<string | null | undefined> {
   await assertCardRole(ctx, cardId, "EDITOR");
   const { effectiveCardId } = await resolveMirror(ctx, cardId);
   const row = await prisma.kanbanCard.findFirst({ where: { id: effectiveCardId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { description: true } });
   const stored = row?.description ?? null;
-  return descriptionForUpdate(text, stored, descriptionToText(sanitizeDescription(stored))); // `cards.detail` ล้างก่อนแปลงเป็นข้อความ
+  return descriptionForUpdate(text, stored, descriptionToText(sanitizeDescription(stored)), plain); // `cards.detail` ล้างก่อนแปลงเป็นข้อความ
 }
 
 /**
@@ -773,9 +844,6 @@ export async function assertAssignable(ctx: KanbanCtx, userIds: readonly string[
   await assertMembers(ctx.tenantId, [...new Set(userIds)]);
 }
 
-/** ชื่อที่เป็นอีเมลหรือเบอร์โทรทั้งช่อง (ล็อกอินบางทางใส่มาแทนชื่อ) = ถือว่ายังไม่ตั้งชื่อ */
-const CONTACT_AS_NAME = /@|^[\d\s()+-]{6,}$/;
-
 /**
  * รายชื่อคนที่ `assertAssignable` จะยอมรับสำหรับบอร์ดนี้ (K3a · แผ่นเลือกผู้รับผิดชอบของแอป + ผู้ช่วยภายนอก)
  * 🔴 ต้องมองเห็นบอร์ดก่อน (ไม่ใช่ช่องดูดรายชื่อพนักงาน) · ไม่มีอีเมล/เบอร์โทร: คนที่ยังไม่ตั้งชื่อได้ชื่อแทน + ท้าย id ให้แยกกันออก
@@ -785,10 +853,7 @@ export async function listAssignable(ctx: KanbanCtx, boardId: string, opts: { q?
   const rows = await prisma.membership.findMany({ where: assignableWhere(ctx.tenantId), select: { userId: true, user: { select: { name: true } } } });
   const q = opts.q?.trim().toLowerCase();
   return rows
-    .map((r) => {
-      const name = r.user.name?.trim() ?? "";
-      return { userId: r.userId, name: name && !CONTACT_AS_NAME.test(name) ? name : `พนักงานที่ยังไม่ตั้งชื่อ (${r.userId.slice(-4)})` };
-    })
+    .map((r) => ({ userId: r.userId, name: personName(r.userId, r.user.name) }))
     .filter((p) => !q || p.name.toLowerCase().includes(q))
     .sort((a, b) => a.name.localeCompare(b.name, "th"));
 }

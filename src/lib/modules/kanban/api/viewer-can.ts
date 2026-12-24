@@ -1,0 +1,29 @@
+// api/viewer-can.ts — "ผู้เรียกคนนี้กดได้จริงไหม" ที่คำตอบอ่านแนบไปให้จอแอป/ผู้ช่วยภายนอก (K3b)
+//
+// ค่าจริง = สองชั้นของคำสั่งนั้นพร้อมกัน: (1) สิทธิ์ของผู้เรียก ณ ทางที่เขาเข้ามา (2) บทบาทในบอร์ด
+// 🔴 ไม่พิมพ์คีย์สิทธิ์ซ้ำที่นี่: อ่านจาก `op.action` ของ op ตัวจริง + ตารางประตูแอป ⇒ เปลี่ยนสิทธิ์ของ op เมื่อไร ค่านี้เปลี่ยนตาม
+// 🔴 เป็นคำบอกให้ซ่อนปุ่มเท่านั้น ไม่ใช่ด่าน — ทุกคำสั่งยังตรวจเองทุกครั้ง (ข้อสอบ NK3B-2.3 เทียบกับผลจริงทุกคู่)
+
+import { actorCanOp, type ApiActor } from "@/lib/api/actor";
+import { evaluate } from "@/lib/core/rbac";
+import { hasBoardRole, type BoardRole } from "../access";
+import { KANBAN_APP_ACCESS } from "./app-access";
+import type { ApiOp } from "./op";
+
+/**
+ * ชั้นที่ 1 — ผู้เรียกผ่านด่านสิทธิ์ของ op นี้ไหม
+ * คนในแอป = สิทธิ์ของปุ่มเว็บตามตาราง (`can`) · คนผ่านผู้ช่วย = สิทธิ์ของคนนั้นตอนกดยืนยัน (ตัวอ่านของผู้ช่วยถูกตัดเหลือสิทธิ์อ่าน จึงถาม `actor.can` ไม่ได้) · คีย์ = scope
+ */
+export function callerMay(actor: ApiActor, op: Pick<ApiOp, "id" | "action" | "altActions">): boolean {
+  if (actor.kind !== "user") return actorCanOp(actor, op);
+  const rule = actor.via === "app" ? KANBAN_APP_ACCESS.open[op.id] : undefined;
+  if (actor.via === "app" && !rule) return false;
+  const keys = rule?.can ?? [op.action, ...(op.altActions ?? [])];
+  return keys.some((action) => evaluate(actor.membership, { module: "kanban", action }));
+}
+
+/** เครื่องมือที่เรียกผ่านคีย์ API: ชั้นนี้ไม่เห็น scope ของคีย์ ⇒ ตอบ `null` (ไม่รู้) ไม่ใช่ `false` ที่ทำให้ผู้ช่วยเข้าใจว่าทำไม่ได้ */
+export const callerUnknown = (actor: ApiActor): boolean => actor.kind === "assistant";
+
+/** ชั้นที่ 2 — แก้ของในบอร์ดได้ */
+export const isEditor = (role: BoardRole | undefined): boolean => hasBoardRole(role ?? null, "EDITOR");

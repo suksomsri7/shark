@@ -50,6 +50,24 @@ export type {
   CrossBoardSort,
   CrossBoardTotalsDto,
 } from "./types";
+import { personName } from "./people";
+
+/** "งานค้าง" ของภาพรวมและรายการบอร์ด: ใช้งานอยู่ · ยังไม่เสร็จ · ไม่นับตัวสะท้อน (K3.7) — ที่มาเดียว */
+const openCardsWhere = (ctx: KanbanCtx, boardIds: string[]) =>
+  ({ tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE", boardId: { in: boardIds }, completedAt: null, mirrorOfId: null }) satisfies Prisma.KanbanCardWhereInput;
+
+/** จำนวนค้าง/เลยกำหนดต่อบอร์ด (K3b · `boards.list`) — นับที่ฐาน ไม่อ่านการ์ดทั้งร้าน · บอร์ดที่ไม่มีงานค้างไม่อยู่ในผล · ผู้เรียกกรองบอร์ดที่มองเห็นมาแล้ว */
+export async function openCountsByBoard(ctx: KanbanCtx, boardIds: string[], now: Date): Promise<Map<string, { open: number; overdue: number }>> {
+  if (boardIds.length === 0) return new Map();
+  const where = openCardsWhere(ctx, boardIds);
+  const [open, late] = await Promise.all([
+    prisma.kanbanCard.groupBy({ by: ["boardId"], where, _count: { _all: true } }),
+    // เงื่อนไขเดียวกับถัง "overdue" ของ `dueBucketOf` (เลยเวลาส่งแล้วแม้เป็นวันนี้)
+    prisma.kanbanCard.groupBy({ by: ["boardId"], where: { ...where, dueAt: { lt: now } }, _count: { _all: true } }),
+  ]);
+  const lateOf = new Map(late.map((r) => [r.boardId, r._count._all]));
+  return new Map(open.map((r) => [r.boardId, { open: r._count._all, overdue: lateOf.get(r.boardId) ?? 0 }]));
+}
 
 const MAX_PAGE_SIZE = 200;
 const DEFAULT_PAGE_SIZE = 50;
@@ -140,12 +158,7 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
   // ขอบเขตคงที่ = ค้างเท่านั้น (completedAt null) + ไม่นับตัวสะท้อน (mirrorOfId null — K3.7) — ดูหัวไฟล์
   const cards = await prisma.kanbanCard.findMany({
     where: {
-      tenantId: ctx.tenantId,
-      systemId: ctx.systemId,
-      status: "ACTIVE",
-      boardId: { in: scopedBoardIds },
-      completedAt: null,
-      mirrorOfId: null,
+      ...openCardsWhere(ctx, scopedBoardIds),
     },
     orderBy: [{ position: { sort: "asc", nulls: "first" } }, { sortOrder: "asc" }, { createdAt: "asc" }],
     select: {
@@ -175,12 +188,7 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
     const rest = await prisma.kanbanCard.groupBy({
       by: ["boardId"],
       where: {
-        tenantId: ctx.tenantId,
-        systemId: ctx.systemId,
-        status: "ACTIVE",
-        boardId: { in: uncounted.map((b) => b.id) },
-        completedAt: null,
-        mirrorOfId: null,
+        ...openCardsWhere(ctx, uncounted.map((b) => b.id)),
       },
       _count: { _all: true },
     });
@@ -236,9 +244,9 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
 
   const matchedAssigneeIds = Array.from(new Set(cardIds.flatMap((id) => assigneeIdsOfCard.get(id) ?? [])));
   const users = matchedAssigneeIds.length
-    ? await prisma.user.findMany({ where: { id: { in: matchedAssigneeIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: matchedAssigneeIds } }, select: { id: true, name: true } })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   const labelsOfCard = new Map<string, { id: string; name: string; color: KanbanTagColor }[]>();
   for (const row of labelRows) {
@@ -301,12 +309,7 @@ export async function crossBoardTotals(ctx: KanbanCtx, actor: KanbanActor, opts:
 
   const cards = await prisma.kanbanCard.findMany({
     where: {
-      tenantId: ctx.tenantId,
-      systemId: ctx.systemId,
-      status: "ACTIVE",
-      boardId: { in: boards.map((b) => b.id) },
-      completedAt: null,
-      mirrorOfId: null,
+      ...openCardsWhere(ctx, boards.map((b) => b.id)),
     },
     select: { id: true, dueAt: true },
   });

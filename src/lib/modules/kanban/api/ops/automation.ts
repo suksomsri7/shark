@@ -83,7 +83,9 @@ const automationRulesCreate = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
-    return createRule(ctx, kanbanActorOf(actor), { ...input, boardId: params.id! });
+    // 🔴 ไม่คืน tenantId/systemId — กติกาข้อ 2 ของ serialize.ts (K3b)
+    const { tenantId: _t, systemId: _s, ...rule } = await createRule(ctx, kanbanActorOf(actor), { ...input, boardId: params.id! });
+    return rule;
   },
 });
 
