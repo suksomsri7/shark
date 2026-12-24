@@ -17,7 +17,7 @@ import * as giftcard from "@/lib/modules/giftcard";
 import type { ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { memberActorOf } from "../actor";
-import { assertGiftSale, countCardLookup, giftKeys } from "../app-loyalty";
+import { assertGiftReload, assertGiftSale, assertKnownCard, countCardLookup, giftKeys } from "../app-loyalty";
 import { retrySafe } from "../http-errors";
 import { giftCardCtx, loyaltyCtx } from "../loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
@@ -30,6 +30,10 @@ const PAY_TYPES = ["CASH", "TRANSFER", "PROMPTPAY"] as const;
 
 const ONCE = ["pin", "cardNumber"] as const;
 const isApp = (actor: ApiActor): boolean => actor.via === "app";
+/** ด่านก่อนทำงานของทางที่ไม่ใช่แอป (ทางแอปตรวจใน guard ก่อนแถวกันซ้ำแล้ว) — ปฏิเสธที่นี่ = ยังไม่มีอะไรถูกบันทึก */
+const unlessApp = async (actor: ApiActor, check: () => Promise<void>): Promise<void> => {
+  if (!isApp(actor)) await check().catch((e) => { throw nothingWritten(e as Error); });
+};
 
 const payMethods = z
   .array(z.object({ type: z.enum(PAY_TYPES), amountSatang: z.coerce.number().int().min(1) }).strict())
@@ -100,7 +104,7 @@ const sell = defineMemberOp({
   test: "M2.10-S2.4",
   async handler({ actor, input, idempotencyKey }) {
     // คีย์ API และคนที่กดยืนยันข้อเสนอ: ผู้ซื้อ/ผู้รับต้องมองเห็นได้ และสาขาต้องเป็นของตน — เท่ากับทางแอป (ซึ่งตรวจก่อนแถวกันซ้ำแล้ว)
-    if (!isApp(actor)) await assertGiftSale(actor, input).catch((e) => { throw nothingWritten(e as Error); });
+    await unlessApp(actor, () => assertGiftSale(actor, input));
     const res = await retrySafe(actor, async () =>
       giftcard.sell(giftCardCtx(await loyaltyCtx(actor, input.unitId)), memberActorOf(actor), {
         satang: input.satang,
@@ -141,7 +145,7 @@ const use = defineMemberOp({
   path: "/giftcards/{number}/use",
   kind: "write",
   action: "member.giftcard.sell",
-  summary: "Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. What is booked depends on the card's type, fixed when it was sold (`vatTiming`): a money-value card (MONEY_VALUE) is booked with output VAT at use when the shop's book is VAT registered, but no tax invoice is issued by this call - the calling system must issue the tax invoice for the sale itself; a specified-service card (SPECIFIED_SERVICE) already carried output VAT and its tax invoice when it was sold, so the use books no VAT and needs no second tax invoice. A specified-service card sold while the book was not VAT registered and used after it registered is refused (409) until the owner chooses, per card, whether its use carries VAT (`giftcards.preRegVat`): CHARGE books it like a money-value card, NO_VAT books the full amount as revenue without output VAT. For a sale made in SHARK POS, pay with the gift card as a tender at the register instead.",
+  summary: "Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. What is booked depends on the card's type, fixed when it was sold (`vatTiming`): a money-value card (MONEY_VALUE) is booked with output VAT at use when the shop's book is VAT registered, but no tax invoice is issued by this call - the calling system must issue the tax invoice for the sale itself; a specified-service card (SPECIFIED_SERVICE) already carried output VAT and its tax invoice when it was sold, so the use books no VAT and needs no second tax invoice. A specified-service card sold while the book was not VAT registered and used after it registered is refused (409) until the owner chooses, per card, whether its use carries VAT (`giftcards.preRegVat`): CHARGE books it like a money-value card, NO_VAT books the full amount as revenue without output VAT. For a sale made in SHARK POS, pay with the gift card as a tender at the register instead. Each call counts as a card lookup (same caps as `giftcards.balance`, 429 above them) and a number that is not a card of this member system answers 404.",
   label: "ตัดยอดจากบัตรกำนัล",
   input: z
     .object({
@@ -152,8 +156,9 @@ const use = defineMemberOp({
     .strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input, idempotencyKey }) {
-    const b = await loyaltyCtx(actor);
     const number = numberOf(params.number);
+    await unlessApp(actor, () => assertKnownCard(actor, number));
+    const b = await loyaltyCtx(actor);
     return jsonSafe(
       await giftcard.use(giftCardCtx(b), {
         number,
@@ -172,12 +177,13 @@ const reload = defineMemberOp({
   path: "/giftcards/{number}/reload",
   kind: "write",
   action: "member.giftcard.sell",
-  summary: "Top a card up with more money, taken through POS like a sale. Only works when the shop allows reloading, and only for money-value cards: a specified-service card (`vatTiming` SPECIFIED_SERVICE) cannot be topped up - sell a new card instead.",
+  summary: "Top a card up with more money, taken through POS like a sale. Only works when the shop allows reloading, and only for money-value cards: a specified-service card (`vatTiming` SPECIFIED_SERVICE) cannot be topped up - sell a new card instead. The branch must be one the caller works in. Each call counts as a card lookup (same caps as `giftcards.balance`, 429 above them) and a number that is not a card of this member system answers 404.",
   label: "เติมเงินบัตรกำนัล",
   input: z.object({ satang: z.coerce.number().int().min(1), payMethods, unitId: z.string().trim().min(1).max(40) }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input, idempotencyKey }) {
     const number = numberOf(params.number);
+    await unlessApp(actor, () => assertGiftReload(actor, number, input.unitId));
     const res = await retrySafe(actor, async () =>
       giftcard.reload(giftCardCtx(await loyaltyCtx(actor, input.unitId)), memberActorOf(actor), {
         number,
@@ -271,7 +277,7 @@ const pinReissue = defineMemberOp({
   },
 });
 
-// native M5b ▸ ชั้น 1: รับเงินแล้วแต่ยังไม่ลงบัญชี — งานรายวันลงให้เอง · ที่ต้องมีคนแก้ (งวดปิด · ไม่เชื่อมสมุด) ให้ร้าน/AI ภายนอกเห็นเหตุผล ◂
+// native M5b ▸ ชั้น 1: รับเงินแล้วแต่ยังไม่ลงบัญชี — งานรายวันลงให้เอง · ที่ต้องมีคนแก้/ตัดสิน ให้ร้านและ AI ภายนอกเห็นเหตุผล ◂
 const postingsPending = defineMemberOp({
   id: "giftcards.postings.pending",
   method: "GET",
@@ -280,11 +286,68 @@ const postingsPending = defineMemberOp({
   rate: "report",
   action: "member.giftcard.manage",
   summary:
-    "Gift card sales and top-ups whose money was taken but which are not in the accounting book yet, oldest first (up to 200; `total` counts them all). The daily job keeps retrying each one. `reason` says why it is still open (`not_tried`, `temporary`, `waiting_sale`, `period_closed`, `legal_ack`, `book_unlinked`, `rejected`), `attempts` and `lastTriedAt` how often and when it was last tried, and `needsAction: true` means a person has to fix the cause first. Cards sold while posting to the book was off are not listed: they are never posted.",
+    "Gift card sales and top-ups whose money was taken but which are not in the accounting book yet, oldest first (up to 200; `total` counts them all). `reason` says why: `not_tried`, `temporary` and `waiting_sale` are retried by the daily job; `period_closed`, `legal_ack`, `book_unlinked` and `rejected` need a person to fix the cause (the job keeps retrying, at most 7 days apart); `needs_decision` is an older sale or top-up that is never posted on its own, because the shop may already have booked it by hand; `sale_excluded` is a top-up of a card whose sale was marked as not to be posted. `needsAction: true` means a person has to act. Answer a row with `giftcards.postings.post` or `giftcards.postings.dismiss`. `status=dismissed` lists the rows marked as not to be posted, with the reason given in `message`. Cards sold while posting to the book was off, or before the point of sale was linked to a book, are not listed: they are never posted.",
   label: "รายการบัตรที่ยังไม่ลงบัญชี",
+  input: z.object({ status: z.enum(["open", "dismissed"]).optional().describe("Default `open`.") }).strict(),
   test: "M5.2-S7",
-  async handler({ actor }) {
-    return jsonSafe(await giftcard.listUnposted(giftCardCtx(await loyaltyCtx(actor)), memberActorOf(actor)));
+  async handler({ actor, input }) {
+    return jsonSafe(await giftcard.listUnposted(giftCardCtx(await loyaltyCtx(actor)), memberActorOf(actor), { dismissed: input.status === "dismissed" }));
+  },
+});
+
+/** ข้อมูลประกอบ audit ของคำสั่งต่อรายการค้าง (แถวผูกกับบัตร เขียนในธุรกรรมเดียวกับการเปลี่ยน) */
+const postingAudit = (opId: string, actor: ApiActor, requestId: string) => ({ opId, requestId, ...(actor.via ? { via: actor.via } : {}), ...(actor.keyId ? { keyId: actor.keyId } : {}) });
+
+// ชั้น 3: ลงรายการบัญชีจริงหนึ่งใบ (แก้ได้ที่สมุดบัญชีเท่านั้น)
+const postingsPost = defineMemberOp({
+  id: "giftcards.postings.post",
+  method: "POST",
+  path: "/giftcards/postings/{id}/post",
+  kind: "write",
+  action: "member.giftcard.manage",
+  summary:
+    "Post one row of `giftcards.postings.pending` to the accounting book now, dated the day the money was taken. Check first that the shop has not booked it by hand. Answers `posted: true` when it is in the book (also when it already was - it is never posted twice), or `posted: false` with `reason` and `message` when the book refuses it for now; the daily job then keeps trying, so do not send it again. A top-up can only be posted after the sale of its card (409 until then), and a row marked as not to be posted must be restored first (409).",
+  label: "ลงบัญชีรายการบัตรที่ค้าง",
+  test: "M5.2-S7",
+  async handler({ actor, params, requestId }) {
+    return retrySafe(actor, async () =>
+      jsonSafe(await giftcard.postNow(giftCardCtx(await loyaltyCtx(actor)), memberActorOf(actor), { id: numberOf(params.id), audit: postingAudit("giftcards.postings.post", actor, requestId) })),
+    );
+  },
+});
+
+// ชั้น 3: ระบบจะไม่ลงรายการนี้อีกเลย · คำสั่งคู่ = restore
+const postingsDismiss = defineMemberOp({
+  id: "giftcards.postings.dismiss",
+  method: "POST",
+  path: "/giftcards/postings/{id}/dismiss",
+  kind: "write",
+  action: "member.giftcard.manage",
+  summary:
+    "Mark one row of `giftcards.postings.pending` as already booked by hand, or not to be booked: the daily job and every other path then skip it. A reason is required and kept in the audit log (for example the voucher number). When the row is the sale of a card, the system also stops posting that card's top-ups, use and expiry, so the accountant looks after the whole card. Undo with `giftcards.postings.restore`. Refused (409) when the row is already in the book.",
+  label: "ทำเครื่องหมายว่าลงบัญชีเองแล้ว/ไม่ต้องลง",
+  input: z.object({ reason: z.string().trim().min(5).max(300).describe("Why the system must not post it. Kept in the audit log.") }).strict(),
+  test: "M5.2-S7",
+  async handler({ actor, params, input, requestId }) {
+    return retrySafe(actor, async () =>
+      jsonSafe(await giftcard.dismissPosting(giftCardCtx(await loyaltyCtx(actor)), memberActorOf(actor), { id: numberOf(params.id), reason: input.reason, audit: postingAudit("giftcards.postings.dismiss", actor, requestId) })),
+    );
+  },
+});
+
+const postingsRestore = defineMemberOp({
+  id: "giftcards.postings.restore",
+  method: "POST",
+  path: "/giftcards/postings/{id}/restore",
+  kind: "write",
+  action: "member.giftcard.manage",
+  summary: "Undo `giftcards.postings.dismiss`: the row goes back to what it was before - retried by the daily job, or waiting for a decision when it is an older row.",
+  label: "ย้อนเครื่องหมายไม่ต้องลงบัญชี",
+  test: "M5.2-S7",
+  async handler({ actor, params, requestId }) {
+    return retrySafe(actor, async () =>
+      jsonSafe(await giftcard.restorePosting(giftCardCtx(await loyaltyCtx(actor)), memberActorOf(actor), { id: numberOf(params.id), audit: postingAudit("giftcards.postings.restore", actor, requestId) })),
+    );
   },
 });
 
@@ -380,4 +443,4 @@ const preRegVat = defineMemberOp({
   },
 });
 
-export const GIFTCARDS_OPS: ApiOp[] = [list, sell, balance, use, reload, transfer, suspend, pinReissue, postingsPending, settingsGet, settingsSet, preRegVat];
+export const GIFTCARDS_OPS: ApiOp[] = [list, sell, balance, use, reload, transfer, suspend, pinReissue, postingsPending, postingsPost, postingsDismiss, postingsRestore, settingsGet, settingsSet, preRegVat];

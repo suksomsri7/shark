@@ -1208,6 +1208,8 @@ export async function progressFor(ctx: StampCtx, customerId: string): Promise<Pr
 // ───────────────────────── อัตโนมัติจากบิล / จากนัด (§9.1 §9.2) ─────────────────────────
 
 type AutoCandidate = { card: StampCardRow; cfg: StampRuleConfig; count: number };
+/** `missing` = ใบที่ควรได้ตราแต่ไม่ได้ (id ชื่อ จำนวนดวง) · `who` = ให้คนตามไปประทับเองได้ */
+type AutoRun = AutoStampResult & { failure?: unknown; missing?: string[]; who?: string };
 
 /** ฐานสะดุดชั่วขณะ (ชนล็อก) ลองใหม่เองได้กี่ครั้ง และเลิกลองเมื่อใช้เวลาไปเท่านี้แล้ว (ฐานล่มจริง = ปล่อยให้คิวจัดการ) */
 const AUTO_TRIES = 3;
@@ -1226,18 +1228,24 @@ async function runAuto(
   refId: string,
   candidates: AutoCandidate[],
   keyOf: (cardId: string) => string,
-): Promise<AutoStampResult & { failure?: unknown }> {
+): Promise<AutoRun> {
   const events: { cardId: string; eventId: string; stamps: number }[] = [];
+  const todo = (cs: AutoCandidate[]) => cs.map((c) => `${c.card.id} "${c.card.name}" x${c.count}`);
   if (candidates.length === 0) return { events };
   let customer: CustomerLite;
   try {
     customer = await loadCustomer(prisma, ctx, customerId);
   } catch (e) {
-    if (isDatabaseError(e)) return { events, failure: e };
+    if (isDatabaseError(e)) return { events, failure: e, missing: todo(candidates) };
     return { events }; // ลูกค้าคนนี้ไม่ใช่สมาชิกของระบบนี้ → ไม่ใช่เรื่องผิด แค่ไม่มีอะไรให้ทำ
   }
   const now = new Date();
   let failure: unknown;
+  const missing: AutoCandidate[] = [];
+  const miss = (c: AutoCandidate, e: unknown): void => {
+    failure ??= e;
+    missing.push(c);
+  };
   const stampOne = async (c: AutoCandidate): Promise<void> => {
     const key = keyOf(c.card.id);
     if (await replayOf(key, ctx.tenantId)) return; // ทำไปแล้วรอบก่อน → ไม่นับเป็นของใหม่
@@ -1276,37 +1284,39 @@ async function runAuto(
         if (!isDatabaseError(e)) break; // ใบนี้ไม่เข้าเกณฑ์ → ข้ามใบนี้ ใบอื่นต้องได้ตราตามปกติ
         if (!isDbError(e)) {
           // ลองใหม่ไม่ช่วย · เหตุการณ์เดียวกันที่วิ่งคู่กันประทับไปแล้ว (คีย์ซ้ำ) = ได้ตราครบ ไม่ใช่ความผิด
-          if (!(await replayOf(keyOf(c.card.id), ctx.tenantId).catch(() => null))) failure ??= e;
+          if (!(await replayOf(keyOf(c.card.id), ctx.tenantId).catch(() => null))) miss(c, e);
           break;
         }
         if (attempt >= AUTO_TRIES || Date.now() - now.getTime() > AUTO_RETRY_BUDGET_MS) {
-          failure ??= e;
+          miss(c, e);
           break;
         }
         await new Promise((r) => setTimeout(r, 50 * attempt));
       }
     }
   }
-  return { events, ...(failure === undefined ? {} : { failure }) };
+  return { events, ...(failure === undefined ? {} : { failure, missing: todo(missing) }) };
 }
 
 /**
  * 🔴 ตราอัตโนมัติ **ไม่โยนออกนอกโมดูล** — ผู้เรียก (สะพานสมาชิก) มีขั้นถัดไปของบิล/นัดเดียวกันต่อท้าย (ไทม์ไลน์ · ซื้อครั้งแรก · ระดับ ·
  *    แนะนำเพื่อน · โบนัสมาตามนัด · เก็บกวาดบิลที่ถูกยกเลิก) ซึ่งต้องไม่หายเพราะตราล้ม · ตราที่หาย = บันทึก ERROR พร้อมเลขอ้างอิง + `failed`
  */
-async function guardAuto(tenantId: string, ref: string, fn: () => Promise<AutoStampResult & { failure?: unknown }>): Promise<AutoStampResult> {
+async function guardAuto(tenantId: string, ref: string, fn: () => Promise<AutoRun>): Promise<AutoStampResult> {
   let events: AutoStampResult["events"] = [];
   let failure: unknown;
+  let whom = "";
   try {
     const r = await fn();
     if (r.failure === undefined) return { events: r.events };
     ({ events, failure } = r);
+    whom = ` ${r.who ?? ""} missing=[${(r.missing ?? []).join(", ")}]`;
   } catch (e) {
     failure = e;
   }
-  await logOps("ERROR", "stamp-auto", "ตราอัตโนมัติไม่ได้ประทับ — ฐานข้อมูลล้มระหว่างทำ (ขั้นอื่นของบิล/นัดทำต่อ) · เล่นเหตุการณ์ซ้ำหรือประทับเองได้", {
+  await logOps("ERROR", "stamp-auto", "ตราอัตโนมัติไม่ได้ประทับ — ฐานข้อมูลล้มระหว่างทำ และระบบจะไม่ตามประทับให้อีก (ขั้นอื่นของบิล/นัดทำต่อ) · เปิดประวัติตราของสมาชิกคนนี้: ถ้ายังไม่มีตราของบิล/นัดนี้ ให้ประทับเองตามใบและจำนวนดวงในรายละเอียด", {
     tenantId,
-    detail: `${ref} error=${failure instanceof Error ? `${failure.name} ${(failure as { code?: unknown }).code ?? ""}: ${failure.message.trim().split("\n").at(-1)?.slice(0, 200)}` : "unknown"}`,
+    detail: `shop=${tenantId} ${ref}${whom} error=${failure instanceof Error ? `${failure.name} ${(failure as { code?: unknown }).code ?? ""}: ${failure.message.trim().split("\n").at(-1)?.slice(0, 200)}` : "unknown"}`,
   });
   return { events, failed: true };
 }
@@ -1320,11 +1330,12 @@ export async function autoStampFromSale(ctx: StampCtx, input: { saleId: string }
   return guardAuto(ctx.tenantId, `saleId=${input.saleId} systemId=${ctx.systemId}`, () => stampSale(ctx, input));
 }
 
-async function stampSale(ctx: StampCtx, input: { saleId: string }): Promise<AutoStampResult & { failure?: unknown }> {
+async function stampSale(ctx: StampCtx, input: { saleId: string }): Promise<AutoRun> {
   const sale = await prisma.posSale.findFirst({
     where: { id: input.saleId, tenantId: ctx.tenantId },
     select: {
       id: true,
+      receiptNo: true,
       unitId: true,
       memberId: true,
       status: true,
@@ -1369,7 +1380,7 @@ async function stampSale(ctx: StampCtx, input: { saleId: string }): Promise<Auto
     const ids = [...new Set([...sale.stampEventIds, ...res.events.map((e) => e.eventId)])];
     await prisma.posSale.update({ where: { id: sale.id }, data: { stampEventIds: ids } });
   }
-  return res;
+  return { ...res, who: `receiptNo=${sale.receiptNo ?? "-"} customerId=${sale.memberId}` };
 }
 
 // ───────────────────────── ตัวอย่างจากตะกร้า (M2.7 · wallet.quoteApply) ─────────────────────────
@@ -1436,7 +1447,7 @@ export async function autoStampFromVisit(ctx: StampCtx, input: { appointmentId: 
   return guardAuto(ctx.tenantId, `appointmentId=${input.appointmentId} systemId=${ctx.systemId}`, () => stampVisit(ctx, input));
 }
 
-async function stampVisit(ctx: StampCtx, input: { appointmentId: string }): Promise<AutoStampResult & { failure?: unknown }> {
+async function stampVisit(ctx: StampCtx, input: { appointmentId: string }): Promise<AutoRun> {
   const appt = await prisma.appointment.findFirst({
     where: { id: input.appointmentId, tenantId: ctx.tenantId },
     select: { id: true, unitId: true, customerId: true, serviceId: true, status: true, stampEventId: true },
@@ -1458,7 +1469,7 @@ async function stampVisit(ctx: StampCtx, input: { appointmentId: string }): Prom
   if (res.events.length > 0 && !appt.stampEventId) {
     await prisma.appointment.update({ where: { id: appt.id }, data: { stampEventId: res.events[0].eventId } });
   }
-  return res;
+  return { ...res, who: `customerId=${appt.customerId}` };
 }
 
 // ───────────────────────── หมดอายุ (cron รายวัน §7.5) ─────────────────────────

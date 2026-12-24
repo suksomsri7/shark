@@ -114,3 +114,5 @@ export {
 
 /** native M5b — cron รายวัน: ลงบัญชีรายการขาย/เติมที่ค้าง แล้วกวาดบัตรที่ถึงวันหมดอายุทุกร้าน · รายการที่ค้างลงบัญชีให้อ่าน */
 export { expireDue, listUnposted, type UnpostedRow } from "./postings";
+/** native M5b รอบแก้ที่สอง — คำสั่งของคนต่อรายการค้าง: ลงเลย · ไม่ต้องลง (ลงเองแล้ว) · ย้อน */
+export { postNow, dismissPosting, restorePosting, type PostNowResult } from "./postings";

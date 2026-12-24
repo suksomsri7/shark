@@ -26,7 +26,8 @@ import * as account from "@/lib/modules/account";
 import * as pos from "@/lib/modules/pos";
 import { hasMemberPerm, memberRefs, type MemberActor } from "@/lib/modules/member";
 import { prisma } from "./db";
-import { clearNote, noteFailure, noteOf, openNote } from "./posting-notes"; // native M5b ◂
+import { clearNote, lockCard, noteFailure, noteOf, openNote, type PostReason } from "./posting-notes"; // native M5b ◂
+import { receiptEntryId, salePostingOf } from "./pending"; // native M5b ◂
 import { recordLegalAckInTx } from "@/lib/core/legal-ack";
 import { LegalAckRequiredError, legalWarning, unacknowledged } from "@/lib/core/settings/legal/warnings";
 import {
@@ -336,7 +337,7 @@ function assertSell(actor: MemberActor): void {
   }
 }
 
-function assertManage(actor: MemberActor): void {
+export function assertManage(actor: MemberActor): void {
   if (!hasMemberPerm(actor, "member.giftcard.manage")) {
     throw new GiftCardForbiddenError("งานนี้ต้องมีสิทธิ์ดูแลบัตรกำนัล — ขอสิทธิ์จากเจ้าของร้านก่อน");
   }
@@ -550,24 +551,33 @@ export async function ensureGiftCardSalePosted(
   opts: { accountingLink: boolean },
 ): Promise<string | null> {
   if (!opts.accountingLink) return null;
+  const sold = await prisma.giftCardTxn.findFirst({ where: { tenantId, giftCardId, type: "SELL" }, select: { id: true, tenantId: true, giftCardId: true, balanceAfter: true } });
   const card0 = await prisma.giftCard.findFirst({ where: { id: giftCardId, tenantId }, select: { id: true, accountingDocId: true, saleId: true } });
   if (!card0) return null;
-  if (card0.accountingDocId) return card0.accountingDocId;
+  if (card0.accountingDocId) {
+    if (sold) await clearNote(tenantId, sold.id);
+    return card0.accountingDocId;
+  }
   const posSystemId = await posSystemIdOf(null, card0);
   if (!posSystemId || !card0.saleId) return null;
-  // native M5b ▸ ล้ม = จดไว้ให้อ่านได้และให้งานรายวันลงซ้ำ (posting-notes.ts · postings.ts) แล้วโยนต่อเหมือนเดิม · สำเร็จ = ล้างที่จด ◂
-  const sold = await prisma.giftCardTxn.findFirst({ where: { tenantId, giftCardId, type: "SELL" }, select: { id: true, tenantId: true, giftCardId: true, balanceAfter: true } });
+  // native M5b ▸ ล้ม = จดไว้ให้อ่านได้และให้งานรายวันลงซ้ำ (posting-notes.ts · postings.ts) แล้วโยนต่อเหมือนเดิม · สำเร็จ = ล้างที่จดในธุรกรรมเดียวกัน ◂
   try {
-    const entryId = await postCardSale(tenantId, card0.id, card0.saleId, posSystemId);
-    if (sold && entryId) await clearNote(tenantId, sold.id);
-    return entryId;
+    return await postCardSale(tenantId, card0.id, card0.saleId, posSystemId, sold?.id ?? null);
   } catch (e) {
-    if (sold) await noteFailure(sold, e);
+    if (sold) await noteFailure(sold, e instanceof PostingClashError ? "temporary" : e);
     throw e;
   }
 }
 
-async function postCardSale(tenantId: string, giftCardId: string, saleId: string, posSystemId: string): Promise<string | null> {
+/** native M5b — ชนค่าไม่ซ้ำของสมุดบัญชีโดยที่รายการนี้ยังไม่มีใบสำคัญ (สองรายการแย่งเลขที่ใบสำคัญเดียวกัน) — ลองใหม่ได้ */
+class PostingClashError extends Error {
+  constructor() {
+    super("ลงบัญชีชนกับรายการอื่นพอดี — ลองใหม่อีกครั้ง");
+    this.name = "PostingClashError";
+  }
+}
+
+async function postCardSale(tenantId: string, giftCardId: string, saleId: string, posSystemId: string, soldTxnId: string | null): Promise<string | null> {
   // TAXOPT-REVIEW ข้อ 1 ▸ ตัดสิน + ลง + ผูก accountingDocId ใต้ล็อกแถวบัตร (การใช้ POS/REST ล็อกแถวเดียวกันก่อนอ่าน carriesSaleVat) ⇒
   //   บัตร SS ที่ถูกใช้ไปแล้วก่อน JV ขายลง (ถูกใช้แบบมูลค่าเงิน: VAT ตอนใช้) = ลงแบบมูลค่าเงิน + saleVat/VAT บิลขาย = 0 (ไม่มีภาษีซ้ำ) ◂
   return prisma.$transaction(
@@ -578,6 +588,8 @@ async function postCardSale(tenantId: string, giftCardId: string, saleId: string
         select: { id: true, number: true, accountingDocId: true, saleId: true, initialSatang: true, createdAt: true, vatTiming: true, saleVatSatang: true },
       }))!;
       if (card.accountingDocId) return card.accountingDocId;
+      // native M5b ▸ คนทำเครื่องหมายว่าลงเองแล้ว/ไม่ต้องลง = ไม่ลงไม่ว่าเรียกจากทางไหน (ตัวกวาด · consumer · ขายซ้ำคีย์เดิม) ◂
+      if (soldTxnId && (await noteOf(tenantId, soldTxnId, tx))?.hold === "DISMISSED") return null;
       // TAXOPT F1 ▸ บัตรแลกบริการที่ระบุ: JV คีย์ PosSale#<บิลขายบัตร>#GIFTCARD_SOLD (Dr เงิน / Cr 2110 สุทธิ / Cr ภาษีขาย) + ใบกำกับอย่างย่อของบิล (ชั้นเอกสาร POS เดิม) ◂
       let svc = card.vatTiming === "SPECIFIED_SERVICE";
       if (svc && card.saleVatSatang > 0 && (await tx.giftCardTxn.count({ where: { giftCardId: card.id, type: "USE" } })) > 0) {
@@ -593,6 +605,7 @@ async function postCardSale(tenantId: string, giftCardId: string, saleId: string
         ? { tenantId, sourceSystemId: posSystemId, refType: "PosSale" as const, refId: saleId }
         : { tenantId, sourceSystemId: posSystemId, refType: "GiftCard" as const, refId: card.id };
       let entryId: string | null = null;
+      let clash: unknown;
       try {
         const posted = svc
           ? await account.postGiftCardServiceSale({
@@ -619,10 +632,15 @@ async function postCardSale(tenantId: string, giftCardId: string, saleId: string
         entryId = posted.entryId ?? null;
       } catch (e) {
         if (!isUniqueViolation(e)) throw e; // อีกทางลงไปพร้อมกันแล้ว → อ่านตามอ้างอิงข้างล่าง
+        clash = e;
       }
       entryId ??= await account.giftCardSaleEntryId(ref);
+      // native M5b ▸ ชนคีย์แต่ไม่มีใบสำคัญของการขายนี้ = ชนอย่างอื่น (เช่นเลขที่ใบสำคัญ) ไม่ใช่ลงแล้ว ⇒ ยังค้าง ◂
+      if (!entryId && clash) entryId = await receiptEntryId(tenantId, ref.refType, ref.refId);
+      if (!entryId && clash) throw new PostingClashError();
       if (!entryId) return null;
       await tx.giftCard.updateMany({ where: { id: card.id, accountingDocId: null }, data: { accountingDocId: entryId } });
+      if (soldTxnId) await clearNote(tenantId, soldTxnId, tx);
       return entryId;
     },
     { timeout: 30_000, maxWait: 15_000 },
@@ -788,6 +806,8 @@ export async function sell(ctx: GiftCardCtx, actor: MemberActor, input: SellInpu
   const vatTiming: GiftCardVatTiming = settings.vatTiming; // TAXOPT F1 ▸ ค่าของร้าน ณ ตอนขาย → สำเนาบนบัตร ◂
   if (vatTiming === "SPECIFIED_SERVICE" && !settings.accountingLink) throw new GiftCardStateError(SPECIFIED_SERVICE_NEEDS_LINK_MSG); // TAXOPT-REVIEW ข้อ 1 ▸ ค่าร้านเดิม (ก่อนรอบแก้) ◂
 
+  const toPost = settings.accountingLink && !!(await account.posBookId(ctx.tenantId, posSystemId)); // native M5b ◂
+
   // 🔴 บิล POS + ตัวบัตร + ธง `PosSale.giftCardId` ต้องอยู่ใน transaction เดียวกัน
   //    ไม่งั้น event `pos.sale.paid` อาจถูกระบายก่อนที่ธงจะถูกตั้ง ⇒ บัญชีบันทึก "ขายสินค้า" ให้บิล
   //    ขายบัตรไปแล้ว (รายได้เกิดสองรอบ: ตอนขายบัตร + ตอนใช้บัตร)
@@ -839,7 +859,7 @@ export async function sell(ctx: GiftCardCtx, actor: MemberActor, input: SellInpu
           } else {
             await tx.posSale.update({ where: { id: sale.saleId }, data: { giftCardId: card.id, vatSatang: 0 } });
           }
-          await tx.giftCardTxn.create({
+          const txn = await tx.giftCardTxn.create({
             data: {
               tenantId: ctx.tenantId,
               giftCardId: card.id,
@@ -852,6 +872,7 @@ export async function sell(ctx: GiftCardCtx, actor: MemberActor, input: SellInpu
               idempotencyKey: key,
             },
           });
+          if (toPost) await openNote(tx, txn); // native M5b ▸ เครื่องตายหลังรับเงินก่อนลงบัญชี = ยังรู้ว่าโค้ดรุ่นนี้ต้องลง (pending.ts) ◂
           await emitOutbox(tx, {
             tenantId: ctx.tenantId,
             type: "giftcard.sold",
@@ -1142,42 +1163,47 @@ export type ReloadInput = {
  * ใช้ 3 ทาง: หลังเติมสำเร็จ · ส่งรหัสเดิมซ้ำ · งานรายวัน · คืน true = ไม่ค้างแล้ว
  */
 export async function postReload(tenantId: string, txnId: string): Promise<boolean> {
-  const note = await noteOf(tenantId, txnId);
-  if (!note) return true;
-  const t = await prisma.giftCardTxn.findFirst({ where: { id: txnId, tenantId, type: "RELOAD" }, include: { giftCard: { select: { accountingDocId: true } } } });
-  const sale = t?.refId ? await prisma.posSale.findFirst({ where: { id: t.refId, tenantId }, select: { id: true, systemId: true, status: true } }) : null;
-  if (!t || !sale || sale.status !== "PAID") {
-    await clearNote(tenantId, txnId); // บิลเติมถูกยกเลิก = ไม่มีเงินให้ลง
-    return true;
-  }
-  if (!t.giftCard.accountingDocId) {
-    await noteFailure(t, "waiting_sale"); // หนี้สินของบัตรยังไม่เกิดในสมุด — การขายต้องลงก่อน
-    return false;
-  }
-  const pays = await prisma.posPayment.findMany({ where: { tenantId, saleId: sale.id }, select: { type: true, amountSatang: true }, orderBy: { id: "asc" } });
+  const t = await prisma.giftCardTxn.findFirst({ where: { id: txnId, tenantId, type: "RELOAD" } });
+  if (!t) return true;
+  const sale = t.refId ? await prisma.posSale.findFirst({ where: { id: t.refId, tenantId }, select: { id: true, systemId: true, status: true } }) : null;
+  const pays = sale ? await prisma.posPayment.findMany({ where: { tenantId, saleId: sale.id }, select: { type: true, amountSatang: true }, orderBy: { id: "asc" } }) : [];
+  let out: "done" | "held" | PostReason;
   try {
-    const res = await account.postGiftCardSale({
-      tenantId,
-      sourceSystemId: sale.systemId,
-      refType: "GiftCardTxn",
-      refId: t.id,
-      occurredAt: t.createdAt,
-      satang: t.satang,
-      payMethods: pays.map((p) => ({ channel: accountChannel(p.type), amountSatang: p.amountSatang })),
-    });
-    // ไม่เชื่อมบัญชีตั้งแต่ตอนรับเงิน = ไม่ลง (กติกาเดิม) · เคยลองแล้วล้มก่อนถูกตัดการเชื่อม = ยังค้าง ให้คนตัดสิน
-    if (res.reason === "unlinked" && note.attempts > 0) {
-      await noteFailure(t, "book_unlinked");
-      return false;
-    }
+    // ตัดสิน + ลง + ลบแถวช่วยจำ ใต้ล็อกแถวบัตรในธุรกรรมเดียว ⇒ คนกด "ไม่ต้องลง" พร้อมกัน = เกิดอย่างใดอย่างหนึ่ง
+    out = await prisma.$transaction(
+      async (tx) => {
+        const card = await lockCard(tx, t.giftCardId);
+        const note = await noteOf(tenantId, txnId, tx);
+        if (!note) return "done";
+        if (note.hold === "DISMISSED") return "held";
+        if (!sale || sale.status !== "PAID") {
+          await clearNote(tenantId, txnId, tx); // บิลเติมถูกยกเลิก = ไม่มีเงินให้ลง
+          return "done";
+        }
+        if (!card?.accountingDocId) return "waiting_sale"; // หนี้สินของบัตรยังไม่เกิดในสมุด — การขายต้องลงก่อน
+        const res = await account.postGiftCardSale(
+          { tenantId, sourceSystemId: sale.systemId, refType: "GiftCardTxn", refId: t.id, occurredAt: t.createdAt, satang: t.satang, payMethods: pays.map((p) => ({ channel: accountChannel(p.type), amountSatang: p.amountSatang })) },
+          tx,
+        );
+        if (res.reason === "unlinked") return "book_unlinked";
+        await clearNote(tenantId, txnId, tx);
+        return "done";
+      },
+      { timeout: 30_000, maxWait: 15_000 },
+    );
   } catch (e) {
-    if (!isUniqueViolation(e)) { // ชนคีย์ = อีกทางลงไปพร้อมกันแล้ว
-      await noteFailure(t, e);
-      throw e;
+    // 🔴 ชนค่าไม่ซ้ำ ≠ ลงแล้ว (เลขที่ใบสำคัญก็ชนได้) — ลบแถวช่วยจำเฉพาะเมื่อมีใบสำคัญของรายการนี้จริง
+    const clash = isUniqueViolation(e);
+    if (clash && (await receiptEntryId(tenantId, "GiftCardTxn", t.id))) {
+      await clearNote(tenantId, txnId);
+      return true;
     }
+    await noteFailure(t, clash ? "temporary" : e);
+    throw e;
   }
-  await clearNote(tenantId, txnId);
-  return true;
+  if (out === "done") return true;
+  if (out !== "held") await noteFailure(t, out);
+  return false;
 }
 
 /** เติมด้วยคีย์นี้ไปแล้ว → ผลเดิม · ยังไม่มี = null — ใช้ทั้งตอนเข้า และตอนลองใหม่หลัง P2002 */
@@ -1229,8 +1255,9 @@ export async function reload(
     );
   }
   const posSystemId = ctx.posSystemId;
-  // ลงบัญชีการเติมไหม ตัดสินตอนรับเงิน: ร้านเปิดลงบัญชี และการขายบัตรใบนี้ลงแล้ว (หรือขายตอนเปิดแต่ยังลงไม่สำเร็จ) · บัตรที่ขายตอนปิด = ไม่ลงตลอดอายุบัตร
-  const toPost = settings.accountingLink && (!!card.accountingDocId || (await soldWithAccountingLink(ctx.tenantId, card.id)));
+  // ลงบัญชีการเติมไหม ตัดสินตอนรับเงิน: ร้านเปิดลงบัญชี · จุดขายเชื่อมสมุดอยู่ · การขายของบัตรใบนี้ลงแล้วหรือยังค้าง (เกณฑ์เดียวกับตัวกวาด — `pending.ts`)
+  //   บัตรที่ขายตอนปิดลงบัญชี/ตอนจุดขายยังไม่เชื่อมสมุด = การขายไม่มีวันถูกลง ⇒ ไม่ลงตลอดอายุบัตร และไม่เปิดรายการค้าง
+  const toPost = settings.accountingLink && !!(await account.posBookId(ctx.tenantId, posSystemId)) && (await salePostingOf(ctx.tenantId, card.id)) !== null;
 
   const saleInput: pos.CreateSaleInput = {
     tenantId: ctx.tenantId,

@@ -58,7 +58,11 @@ export const MEMBER_APP_ACCESS: AppAccessTable = {
     // เว็บไม่มีปุ่ม — คีย์ดูแลบัตร (ผู้จัดการไม่ได้โดยปริยาย) + ยืนยัน + เหตุผล + บัตรของสาขา/สมาชิกที่มองเห็น
     "giftcards.pin.reissue": { input: "reason", web: "lib/modules/giftcard/giftcard-actions.ts:202 suspendGiftCardAction", guard: giftPinGuard }, // ชั้น 4 (PIN เดิมใช้ไม่ได้ทันที — ย้อนไม่ได้)
     // รับเงินแล้วแต่ยังไม่ลงบัญชี — หน้ารายการบัตรบนเว็บ (คีย์ดูแลบัตร) ไม่แสดงสถานะนี้ · คำตอบไม่มีเลขเต็ม/ชื่อเจ้าของ · คนจำกัดสาขาเห็นเฉพาะสาขาตน (บริการกรอง)
-    "giftcards.postings.pending": { input: "", web: "lib/modules/giftcard/giftcard-actions.ts:239 listGiftCardsAction" }, // ชั้น 1
+    "giftcards.postings.pending": { input: "status", web: "lib/modules/giftcard/giftcard-actions.ts:239 listGiftCardsAction" }, // ชั้น 1
+    // คำสั่งต่อรายการค้าง — คีย์ดูแลบัตร · สาขาที่ไม่ได้ดูแล = 404 (บริการตรวจ) · ทำซ้ำได้ ไม่ลงซ้ำ
+    "giftcards.postings.post": { input: "", web: "lib/modules/giftcard/giftcard-actions.ts:202 suspendGiftCardAction" }, // ชั้น 3
+    "giftcards.postings.dismiss": { input: "reason", web: "lib/modules/giftcard/giftcard-actions.ts:202 suspendGiftCardAction" }, // ชั้น 3 · คู่ = restore
+    "giftcards.postings.restore": { input: "", web: "lib/modules/giftcard/giftcard-actions.ts:202 suspendGiftCardAction" }, // ชั้น 3 · คู่ = dismiss
     "segments.delete": { input: "reason", web: "lib/modules/member/segments-actions.ts:99 deleteSegmentAction", can: ["member.customer.read"] },
   },
   closed: {

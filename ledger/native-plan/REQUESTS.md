@@ -108,5 +108,10 @@
 4. **ตัวตนของผู้เรียกเครื่องมืออ่าน:** `assistantActor` ไม่ใส่ `userId` ⇒ เพดานกันไล่เลขบัตร (30/นาที · 500/วัน) ของผู้ช่วย/MCP รวมเป็นถังเดียวต่อร้าน — ขอส่ง `userId` ของคนที่เชื่อมต่อ (`MemberToolCtx.userId`) ถึง actor
 5. **`src/lib/api/idempotency.ts` / `dispatch.ts`:** (ก) ขอให้ op ประกาศตัวอ่าน "ผลที่เกิดแล้วของรหัสนี้" (เช่น `op.recover(key)`) ให้แกนกลางใช้แทนการตอบ `idempotency_outcome_unknown` — สมาชิกทำเองที่ `member/api/lost-answer.ts` ได้เฉพาะทางแอป และต้องลอกสูตร `serviceIdempotencyKey` + เขียนแถว `ApiIdempotency` เอง · คีย์ API ขายบัตร/แลกแล้วคำตอบหายยังได้คำแนะนำ "ส่งด้วยรหัสใหม่" = ขายซ้ำได้ (ข) export `serviceIdempotencyKey`
 6. **เครื่องมือใหม่ที่ขอ:** `giftcards.postings.pending` ชั้น 1 = `member_giftcards_unposted` (ลงทะเบียนใน `src/lib/ai/skills.ts`)
-7. **บัญชี:** ขอตัวอ่านของ facade ว่า "จุดขายนี้เชื่อมสมุดตั้งแต่เมื่อไร" — วันนี้ `giftcard/postings.ts` อ่านตาราง `AccountSystemLink` ตรง
+7. **บัญชี:** ขอตัวอ่านของ facade ว่า "จุดขายนี้เชื่อมสมุดตั้งแต่เมื่อไร" — วันนี้ `giftcard/pending.ts` อ่านตาราง `AccountSystemLink` ตรง · รอบแก้ที่สองอ่าน `AccountJournalEntry` ตามคีย์ตรงด้วย (ต้องรู้ว่ามีใบสำคัญในสมุดเล่มไหนก็ตามของร้าน)
+
+## 25 ธ.ค. — สมาชิก → ฐาน : ใบ M5b รอบแก้ที่สอง
+1. **เครื่องมือใหม่ที่ขอ (ลงทะเบียนใน `src/lib/ai/skills.ts` + ชั้น):** `giftcards.postings.post` = `member_giftcard_posting_post` · `giftcards.postings.dismiss` = `member_giftcard_posting_dismiss` · `giftcards.postings.restore` = `member_giftcard_posting_restore` — ชั้น 3 ทั้งสาม (คู่ย้อน: dismiss ↔ restore · post ไม่มีคู่ แก้ที่สมุดบัญชี) · การ์ดยืนยันของ post ต้องมีประโยค "ตรวจสมุดแล้วว่ายังไม่มีรายการนี้"
+2. **`src/lib/platform/cron.ts` / `src/app/api/cron/tick/route.ts`:** งานรายวันทำทุกอย่างต่อกันในคำขอเดียวโดยไม่มีงบเวลาต่อขั้น และ `tick` ไม่ได้ประกาศ `maxDuration` — สมาชิกจำกัดตัวกวาดบัตรไว้ที่ 10 วินาทีในเขตตัวเองแล้ว ขอให้ฐานประกาศ `maxDuration` และพิจารณางบเวลาต่อขั้น (ขั้นหนึ่งค้าง ขั้นท้าย ๆ ไม่ได้ทำ)
+3. **จอรายการค้างของบัตร (ถ้าทำ):** คำสั่งพร้อมแล้ว 4 ตัว (`giftcards.postings.*`) — วันนี้ทางเดียวที่ร้านเห็นรายการ `needs_decision` คือคีย์ API จนกว่าจะมีจอหรือเครื่องมือข้อ 1
 

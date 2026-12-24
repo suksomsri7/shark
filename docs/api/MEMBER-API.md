@@ -1,7 +1,7 @@
 # Lekaa Member API
 
 Machine readable contract: `/api/v1/member/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 219 operations.
+Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 222 operations.
 Generated from the operation registry by `scripts/gen-member-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -130,7 +130,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 101 of the 219 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 101 of the 222 operations.
 
 #### `apikeys.list`
 
@@ -265,9 +265,11 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/giftcards/123/balance" \
 
 #### `giftcards.postings.pending`
 
-**GET /giftcards/postings/pending** - Gift card sales and top-ups whose money was taken but which are not in the accounting book yet, oldest first (up to 200; `total` counts them all). The daily job keeps retrying each one. `reason` says why it is still open (`not_tried`, `temporary`, `waiting_sale`, `period_closed`, `legal_ack`, `book_unlinked`, `rejected`), `attempts` and `lastTriedAt` how often and when it was last tried, and `needsAction: true` means a person has to fix the cause first. Cards sold while posting to the book was off are not listed: they are never posted. · scope: `member.giftcard.manage` · read
+**GET /giftcards/postings/pending** - Gift card sales and top-ups whose money was taken but which are not in the accounting book yet, oldest first (up to 200; `total` counts them all). `reason` says why: `not_tried`, `temporary` and `waiting_sale` are retried by the daily job; `period_closed`, `legal_ack`, `book_unlinked` and `rejected` need a person to fix the cause (the job keeps retrying, at most 7 days apart); `needs_decision` is an older sale or top-up that is never posted on its own, because the shop may already have booked it by hand; `sale_excluded` is a top-up of a card whose sale was marked as not to be posted. `needsAction: true` means a person has to act. Answer a row with `giftcards.postings.post` or `giftcards.postings.dismiss`. `status=dismissed` lists the rows marked as not to be posted, with the reason given in `message`. Cards sold while posting to the book was off, or before the point of sale was linked to a book, are not listed: they are never posted. · scope: `member.giftcard.manage` · read
 
-No query parameters.
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `status` | enum("open", "dismissed") | no | Default `open`. |
 
 ```bash
 curl -sS -X GET "https://shark.in.th/api/v1/member/giftcards/postings/pending" \
@@ -1481,7 +1483,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 108 of the 219 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 111 of the 222 operations.
 
 #### `apikeys.create`
 
@@ -1890,7 +1892,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/fields" \
 
 #### `giftcards.reload`
 
-**POST /giftcards/{number}/reload** - Top a card up with more money, taken through POS like a sale. Only works when the shop allows reloading, and only for money-value cards: a specified-service card (`vatTiming` SPECIFIED_SERVICE) cannot be topped up - sell a new card instead. · scope: `member.giftcard.sell` · write
+**POST /giftcards/{number}/reload** - Top a card up with more money, taken through POS like a sale. Only works when the shop allows reloading, and only for money-value cards: a specified-service card (`vatTiming` SPECIFIED_SERVICE) cannot be topped up - sell a new card instead. The branch must be one the caller works in. Each call counts as a card lookup (same caps as `giftcards.balance`, 429 above them) and a number that is not a card of this member system answers 404. · scope: `member.giftcard.sell` · write
 
 Path parameters: `number` (required).
 
@@ -1948,7 +1950,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/123/transfer" \
 
 #### `giftcards.use`
 
-**POST /giftcards/{number}/use** - Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. What is booked depends on the card's type, fixed when it was sold (`vatTiming`): a money-value card (MONEY_VALUE) is booked with output VAT at use when the shop's book is VAT registered, but no tax invoice is issued by this call - the calling system must issue the tax invoice for the sale itself; a specified-service card (SPECIFIED_SERVICE) already carried output VAT and its tax invoice when it was sold, so the use books no VAT and needs no second tax invoice. A specified-service card sold while the book was not VAT registered and used after it registered is refused (409) until the owner chooses, per card, whether its use carries VAT (`giftcards.preRegVat`): CHARGE books it like a money-value card, NO_VAT books the full amount as revenue without output VAT. For a sale made in SHARK POS, pay with the gift card as a tender at the register instead. · scope: `member.giftcard.sell` · write
+**POST /giftcards/{number}/use** - Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. What is booked depends on the card's type, fixed when it was sold (`vatTiming`): a money-value card (MONEY_VALUE) is booked with output VAT at use when the shop's book is VAT registered, but no tax invoice is issued by this call - the calling system must issue the tax invoice for the sale itself; a specified-service card (SPECIFIED_SERVICE) already carried output VAT and its tax invoice when it was sold, so the use books no VAT and needs no second tax invoice. A specified-service card sold while the book was not VAT registered and used after it registered is refused (409) until the owner chooses, per card, whether its use carries VAT (`giftcards.preRegVat`): CHARGE books it like a money-value card, NO_VAT books the full amount as revenue without output VAT. For a sale made in SHARK POS, pay with the gift card as a tender at the register instead. Each call counts as a card lookup (same caps as `giftcards.balance`, 429 above them) and a number that is not a card of this member system answers 404. · scope: `member.giftcard.sell` · write
 
 Path parameters: `number` (required).
 
@@ -1964,6 +1966,52 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/123/use" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"pin":"example pin","satang":1,"saleId":"example saleId"}'
+```
+
+#### `giftcards.postings.dismiss`
+
+**POST /giftcards/postings/{id}/dismiss** - Mark one row of `giftcards.postings.pending` as already booked by hand, or not to be booked: the daily job and every other path then skip it. A reason is required and kept in the audit log (for example the voucher number). When the row is the sale of a card, the system also stops posting that card's top-ups, use and expiry, so the accountant looks after the whole card. Undo with `giftcards.postings.restore`. Refused (409) when the row is already in the book. · scope: `member.giftcard.manage` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | yes | Why the system must not post it. Kept in the audit log. · min length 5 · max length 300 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/postings/123/dismiss" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"reason for the audit log"}'
+```
+
+#### `giftcards.postings.post`
+
+**POST /giftcards/postings/{id}/post** - Post one row of `giftcards.postings.pending` to the accounting book now, dated the day the money was taken. Check first that the shop has not booked it by hand. Answers `posted: true` when it is in the book (also when it already was - it is never posted twice), or `posted: false` with `reason` and `message` when the book refuses it for now; the daily job then keeps trying, so do not send it again. A top-up can only be posted after the sale of its card (409 until then), and a row marked as not to be posted must be restored first (409). · scope: `member.giftcard.manage` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/postings/123/post" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `giftcards.postings.restore`
+
+**POST /giftcards/postings/{id}/restore** - Undo `giftcards.postings.dismiss`: the row goes back to what it was before - retried by the daily job, or waiting for a decision when it is an older row. · scope: `member.giftcard.manage` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/postings/123/restore" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
 ```
 
 #### `giftcards.preRegVat`
@@ -3677,7 +3725,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Danger operations
 
-Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 10 of the 219 operations.
+Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 10 of the 222 operations.
 
 #### `apikeys.revoke`
 

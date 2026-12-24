@@ -214,13 +214,23 @@ export const giftSellGuard: AppGuard = async (c) => {
   });
 };
 
-/** บัตรใช้ได้ทุกสาขา ⇒ เติมให้บัตรที่ขายจากสาขาอื่นได้ แต่เงินต้องลงสาขาของคนที่รับ */
+/** คำสั่งที่รับเลขบัตรแล้วเขียน (เติม · ใช้): นับการค้นก่อนรู้ผล แล้วบัตรต้องเป็นของระบบสมาชิกนี้ — ตอบเหมือน `balance` ทุกทางเข้า */
+export async function assertKnownCard(actor: ApiActor, number: string): Promise<void> {
+  await countCardLookup(actor);
+  if (!(await giftcard.staffCard(await cardCtx(actor), number))) throw cardNotFound();
+}
+
+/** บัตรใช้ได้ทุกสาขา ⇒ เติมให้บัตรที่ขายจากสาขาอื่นได้ แต่เงินต้องลงสาขาของคนที่รับ — ด่านเดียวของทุกทาง (แอป · คีย์ API · ข้อเสนอที่คนกดยืนยัน) */
+export async function assertGiftReload(actor: ApiActor, number: string, unitId: unknown): Promise<void> {
+  await countCardLookup(actor);
+  await assertOwnUnit(actor, text(unitId));
+  if (!(await giftcard.staffCard(await cardCtx(actor), number))) throw cardNotFound();
+}
+
 export const giftReloadGuard: AppGuard = async (c) => {
   const { actor, params, input } = c;
-  await countCardLookup(actor);
-  await assertOwnUnit(actor, text(input.unitId));
+  await assertGiftReload(actor, params.number ?? "", input.unitId);
   capAmount(input.satang);
-  if (!(await giftcard.staffCard(await cardCtx(actor), params.number ?? ""))) throw cardNotFound();
   await restoreLostAnswer(c, async (k) => {
     const r = await giftcard.reloadedBy(actor.tenantId, giftKeys.reload(k));
     return r && { balanceAfter: r.balanceAfter };

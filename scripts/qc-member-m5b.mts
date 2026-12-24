@@ -786,6 +786,8 @@ try {
     // ── ม2(ค): รายการก่อนขึ้นรุ่นนี้ = ไม่ลงเองจนกว่ามีคนสั่ง ──
     await cool();
     const OLD = new Date("2026-12-10T05:00:00Z");
+    // ฉากนี้ย้อนวันที่เชื่อมสมุด ⇒ บัตรของข้อ 7.25 (ขายตอนยังไม่เชื่อม) จะดูเหมือนเชื่อมก่อนขาย — ยกเลิกบิลใบนั้นก่อน (บิลยกเลิก = ไม่ค้าง)
+    await P.posSale.updateMany({ where: { tenantId: S.t, giftCardId: unId }, data: { status: "VOIDED" } });
     await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01', "createdAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
     const age = async (cardId: string) => {
       await P.$executeRaw`UPDATE "GiftCardTxn" SET "createdAt" = ${OLD} WHERE "giftCardId" = ${cardId}`;
