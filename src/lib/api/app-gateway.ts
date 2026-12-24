@@ -14,7 +14,7 @@ import { tenantDb } from "@/lib/core/db";
 import type { MembershipCtx } from "@/lib/core/rbac";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { actorCanOp, type ApiActor } from "./actor";
-import { appOpsOf, meetsAppRequirements, type AppAccessTable } from "./app-access";
+import { appOpsOf, meetsAppRequirements, type AppAccessTable, type AppOp } from "./app-access";
 import { dispatch, matchOpIn } from "./dispatch";
 import { rateKindOf, type ApiMethod, type ApiOp } from "./op";
 import { API_RATE_LIMITS, HEADER_SYSTEM, requestIpOf, type ApiModuleConfig, type FrontDoor, type RequireResult } from "./require";
@@ -104,7 +104,7 @@ function requireAppPerson(m: AppModule): FrontDoor {
     // ── 5. เงื่อนไขของระบบ (คนไม่มีสิทธิ์ไม่ได้คำตอบของขั้นนี้) ──
     const refused = await m.refuse?.({ op, actor, requestId });
     if (refused) return { ok: false, response: refused };
-    return { ok: true, actor, requestId, rateRemaining: Math.max(0, spec.limit - (rl.count ?? 0)), rateLimit: spec.limit };
+    return { ok: true, actor, requestId, rateRemaining: Math.max(0, spec.limit - (rl.count ?? 0)), rateLimit: spec.limit, beforeRun: (op as AppOp).beforeRun };
   };
 }
 
