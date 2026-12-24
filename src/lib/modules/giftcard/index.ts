@@ -16,6 +16,9 @@ export type {
   UseResult,
   ReloadInput,
   CustomerGiftCardDto,
+  StaffCard,
+  StaffBalanceDto,
+  ReissuePinResult,
 } from "./service";
 
 export {
@@ -72,6 +75,10 @@ export {
   ensureGiftCardSalePosted,
   /** ยอดคงเหลือ/สถานะของบัตร — ไม่ต้องใช้ PIN */
   balance,
+  /** native M5b — บัตรของระบบสมาชิกนี้จาก id/เลข · ยอดที่หน้าร้านเห็น · ออก PIN ใหม่ */
+  staffCard,
+  staffBalance,
+  reissuePin,
   /** ตัดยอดจากบัตร (ใส่ `tx` เพื่อให้อยู่ใน transaction ของบิลผู้เรียก) */
   use,
   /** เติมเงินเข้าบัตรผ่าน POS */

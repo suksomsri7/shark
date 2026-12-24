@@ -630,7 +630,7 @@ async function soldWithAccountingLink(tenantId: string, giftCardId: string): Pro
 
 export type SellRecipient =
   | { customerId: string }
-  | { contact: { name?: string | null; line?: string | null; email?: string | null } }
+  | { contact: { name?: string | null; line?: string | null; email?: string | null; phone?: string | null } }
   | { print: true };
 
 export type SellInput = {
@@ -672,6 +672,23 @@ async function sellReplay(tenantId: string, key: string): Promise<SellResult | n
   };
 }
 
+/**
+ * งานหลังรับเงิน/ออกบัตร commit แล้ว (ระบายคิว · ลงบัญชี) — ล้มแล้ว **ห้ามโยน** (native M5b)
+ * 🔴 เดิมโยนต่อ ⇒ ผู้ขายได้คำตอบ "ไม่สำเร็จ" ทั้งที่บัตรกับบิลเกิดแล้ว และ PIN ที่คืนครั้งเดียวหายไป → ขายซ้ำ เก็บเงินลูกค้าสองรอบ
+ *    บัญชีของการ **ขาย** ลงให้ภายหลังโดย consumer `giftcard.sold` · ของการ **เติม** ไม่มีตาข่าย ⇒ ลองซ้ำหนึ่งครั้ง (ลงซ้ำไม่ได้ — คีย์ต่อรายการ) แล้วแจ้ง ops
+ */
+async function afterMoneyTaken<T>(tenantId: string, what: string, fn: () => Promise<T>): Promise<T | null> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (attempt < 2) continue;
+      await logOps("ERROR", "giftcard-post", "บัตรกำนัล: รับเงินและบันทึกบัตรแล้ว แต่งานต่อท้าย (ลงบัญชี/ระบายคิว) ไม่สำเร็จ", { tenantId, detail: `${what} error=${e instanceof Error ? e.message.slice(0, 160) : "unknown"}` });
+      return null;
+    }
+  }
+}
+
 export async function sell(ctx: GiftCardCtx, actor: MemberActor, input: SellInput): Promise<SellResult> {
   assertSell(actor);
   const idem = String(input.idempotencyKey ?? "").trim();
@@ -684,7 +701,9 @@ export async function sell(ctx: GiftCardCtx, actor: MemberActor, input: SellInpu
   const replayed = async (): Promise<SellResult | null> => {
     const r = await sellReplay(ctx.tenantId, key);
     if (r && !r.accountingDocId) {
-      r.accountingDocId = await ensureGiftCardSalePosted(ctx.tenantId, r.giftCardId, { accountingLink: await soldWithAccountingLink(ctx.tenantId, r.giftCardId) });
+      r.accountingDocId = await afterMoneyTaken(ctx.tenantId, `giftCardId=${r.giftCardId}`, async () =>
+        ensureGiftCardSalePosted(ctx.tenantId, r.giftCardId, { accountingLink: await soldWithAccountingLink(ctx.tenantId, r.giftCardId) }),
+      );
     }
     return r;
   };
@@ -736,6 +755,7 @@ export async function sell(ctx: GiftCardCtx, actor: MemberActor, input: SellInpu
       name: recipient.contact.name ?? null,
       line: recipient.contact.line ?? null,
       email: recipient.contact.email ?? null,
+      ...(recipient.contact.phone ? { phone: recipient.contact.phone } : {}), // native M5b ▸ เดิมเบอร์ที่ REST รับมาหายเงียบ ◂
     } as Prisma.InputJsonValue;
   }
 
@@ -834,14 +854,89 @@ export async function sell(ctx: GiftCardCtx, actor: MemberActor, input: SellInpu
       if (replay) return replay;
     }
   }
-  await pos.afterSaleCommitted(created.saleInput, created.saleId); // HF-TX ▸ ระบายคิว (+ ตัดสต็อกถ้ามี) หลัง commit ◂
+  const { card: newCard, saleInput: soldInput, saleId: soldSaleId } = created;
+  await afterMoneyTaken(ctx.tenantId, `giftCardId=${newCard.id}`, () => pos.afterSaleCommitted(soldInput, soldSaleId)); // HF-TX ▸ ระบายคิว (+ ตัดสต็อกถ้ามี) หลัง commit ◂
 
   // ── บัญชี (D3) — เปิดสวิตช์ + ร้านเชื่อมบัญชีกับ POS แล้วเท่านั้น ──
   // POS HF-GC ▸ H2(a): ลงทันทีผ่านตัวช่วยเดียว (มติ §9 ข้อ 1 — เร็ว · ผลรูปเดิม) · พังตรงนี้ = consumer giftcard.sold / ขายซ้ำ ลงให้ภายหลัง ◂
-  const accountingDocId = await ensureGiftCardSalePosted(ctx.tenantId, created.card.id, { accountingLink: settings.accountingLink });
+  const accountingDocId = await afterMoneyTaken(ctx.tenantId, `giftCardId=${newCard.id}`, () => ensureGiftCardSalePosted(ctx.tenantId, newCard.id, { accountingLink: settings.accountingLink }));
 
   // POS HF-TX ▸ หมายเลข/PIN มาจากรอบที่ commit จริง (ออกใหม่ทุกรอบที่ลองซ้ำ) ◂
   return { giftCardId: created.card.id, number: created.number, pin: created.pin, saleId: created.saleId, expiresAt, accountingDocId };
+}
+
+// ───────────────────────── ทางเข้าแอปของพนักงาน (native M5b) ─────────────────────────
+
+const lapsed = (card: { status: GiftCardStatus; expiresAt: Date | null }, now = new Date()): boolean =>
+  card.status === "EXPIRED" || (!!card.expiresAt && card.expiresAt.getTime() <= now.getTime());
+
+export type StaffCard = { id: string; number: string; ownerCustomerId: string | null; buyerCustomerId: string | null; /** สาขาที่ขาย */ unitId: string | null };
+
+/** บัตรของ **ระบบสมาชิกนี้** จาก id หรือเลขบัตร (ไม่สนตัวพิมพ์) · ร้านอื่น/ระบบอื่น/ไม่มีจริง = null เหมือนกัน */
+export async function staffCard(ctx: GiftCardCtx, ref: string): Promise<StaffCard | null> {
+  const v = String(ref ?? "").trim();
+  if (!v) return null;
+  const card = await prisma.giftCard.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, OR: [{ id: v }, { number: v.toUpperCase() }] } });
+  if (!card) return null;
+  const sale = card.saleId ? await prisma.posSale.findUnique({ where: { id: card.saleId }, select: { unitId: true } }) : null;
+  return { id: card.id, number: card.number, ownerCustomerId: card.ownerCustomerId, buyerCustomerId: card.buyerCustomerId, unitId: sale?.unitId ?? null };
+}
+
+export type StaffBalanceDto = { numberMasked: string; balanceSatang: number; expiresAt: Date | null; status: GiftCardStatus; reloadable: boolean };
+
+/** ยอดบัตรที่หน้าร้านเห็น: ไม่บอกว่าเป็นของใคร · เลยวันหมดอายุแต่งานประจำวันยังไม่กวาด = EXPIRED · `reloadable` = เงื่อนไขเดียวกับที่ `reload` ตรวจ */
+export async function staffBalance(ctx: GiftCardCtx, number: string): Promise<StaffBalanceDto | null> {
+  const n = String(number ?? "").trim().toUpperCase();
+  const card = n ? await prisma.giftCard.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, number: n } }) : null;
+  if (!card) return null;
+  const gone = lapsed(card);
+  const { reloadable } = await getSettings(ctx);
+  return {
+    numberMasked: maskNumber(card.number),
+    balanceSatang: card.balanceSatang,
+    expiresAt: card.expiresAt,
+    status: gone ? "EXPIRED" : card.status,
+    reloadable: reloadable && !gone && card.kind === "GIFT" && card.vatTiming !== "SPECIFIED_SERVICE" && card.status !== "SUSPENDED",
+  };
+}
+
+export type ReissuePinResult = { giftCardId: string; number: string; /** คืนครั้งเดียว — ยิงซ้ำด้วยคีย์เดิมได้ `null` */ pin: string | null };
+
+/**
+ * ออก PIN ใหม่ให้บัตรใบเดิม (ลูกค้าไม่ได้รับ/ทำหาย) — PIN เดิมใช้ไม่ได้ทันทีที่ commit · ล้างการล็อกจากการใส่ผิด · ยอดเงินไม่เปลี่ยน
+ * ร่องรอย: รายการ ADJUST `refType: "PIN_REISSUE"` บนบัตร (ใคร เมื่อไร) + AuditLog ของผู้เรียก (เหตุผล) · ไม่เก็บ PIN ที่ไหน
+ */
+export async function reissuePin(ctx: GiftCardCtx, actor: MemberActor, input: { giftCardId: string; idempotencyKey: string }): Promise<ReissuePinResult> {
+  assertManage(actor);
+  const idem = String(input.idempotencyKey ?? "").trim();
+  if (!idem) throw new GiftCardInputError("รายการนี้ไม่มีรหัสกันซ้ำ — เริ่มรายการใหม่อีกครั้ง");
+  const key = `giftcard-pin-${idem}`;
+  return prisma.$transaction(async (tx) => {
+    // ล็อกแถวก่อน: ออกพร้อมกันหลายเครื่องต่อคิวกัน ⇒ PIN ที่ใช้ได้มีตัวเดียวคือตัวล่าสุด
+    await tx.$queryRaw`SELECT id FROM "GiftCard" WHERE id = ${input.giftCardId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+    const card = await tx.giftCard.findFirst({ where: { id: input.giftCardId, tenantId: ctx.tenantId, systemId: ctx.systemId } });
+    if (!card || card.kind !== "GIFT") throw new GiftCardNotFoundError();
+    const done = await tx.giftCardTxn.findUnique({ where: { tenantId_idempotencyKey: { tenantId: ctx.tenantId, idempotencyKey: key } }, select: { id: true } });
+    if (done) return { giftCardId: card.id, number: card.number, pin: null };
+    if (card.status === "SUSPENDED") throw new GiftCardStateError("บัตรใบนี้ถูกระงับอยู่ — ปลดระงับก่อนจึงจะออก PIN ใหม่ได้");
+    if (lapsed(card)) throw new GiftCardStateError("บัตรใบนี้หมดอายุแล้ว — ออก PIN ใหม่ไม่ได้");
+    let pin = randomCode(6, DIGITS);
+    while (sha256(`${card.number}:${pin}`) === card.pinHash) pin = randomCode(6, DIGITS);
+    await tx.giftCard.update({ where: { id: card.id }, data: { pinHash: sha256(`${card.number}:${pin}`), pinFailedCount: 0, pinLockedUntil: null } });
+    await tx.giftCardTxn.create({
+      data: {
+        tenantId: ctx.tenantId,
+        giftCardId: card.id,
+        type: "ADJUST",
+        satang: 0,
+        balanceAfter: card.balanceSatang,
+        refType: "PIN_REISSUE",
+        byUserId: ctx.actorUserId ?? actor.userId ?? null,
+        idempotencyKey: key,
+      },
+    });
+    return { giftCardId: card.id, number: card.number, pin };
+  });
 }
 
 // ───────────────────────── ดูยอด ─────────────────────────
@@ -1007,6 +1102,8 @@ export type ReloadInput = {
   satang: number;
   payMethods: { type: PosPayType; amountSatang: number }[];
   unitId: string;
+  /** native M5b (ทางเข้าแอป) — บัตรที่เลยวันหมดอายุแต่งานประจำวันยังไม่กวาด = เติมไม่ได้ (ไม่งั้นเงินที่เพิ่งเติมหายตอนกวาด) · ไม่ส่ง = เดิม */
+  refuseLapsed?: boolean;
   idempotencyKey: string;
 };
 
@@ -1043,7 +1140,7 @@ export async function reload(
   if (card.status === "SUSPENDED") {
     throw new GiftCardStateError("บัตรใบนี้ถูกระงับอยู่ — ปลดระงับก่อนจึงจะเติมเงินได้");
   }
-  if (card.status === "EXPIRED") {
+  if (card.status === "EXPIRED" || (input.refuseLapsed && lapsed(card))) {
     throw new GiftCardStateError("บัตรใบนี้หมดอายุแล้ว — ออกบัตรใบใหม่ให้ลูกค้าแทนการเติมเงิน");
   }
 
@@ -1121,18 +1218,21 @@ export async function reload(
       if (replay) return replay;
     }
   }
-  await pos.afterSaleCommitted(saleInput, res.saleId); // HF-TX ▸ ระบายคิว (+ ตัดสต็อกถ้ามี) หลัง commit ◂
+  const { txnId, saleId } = res;
+  await afterMoneyTaken(ctx.tenantId, `giftCardTxnId=${txnId}`, () => pos.afterSaleCommitted(saleInput, saleId)); // HF-TX ▸ ระบายคิว (+ ตัดสต็อกถ้ามี) หลัง commit ◂
 
   if (settings.accountingLink && card.accountingDocId) {
-    await account.postGiftCardSale({
-      tenantId: ctx.tenantId,
-      sourceSystemId: posSystemId,
-      refType: "GiftCardTxn",
-      refId: res.txnId,
-      occurredAt: now,
-      satang,
-      payMethods: payMethods.map((p) => ({ channel: accountChannel(p.type), amountSatang: p.amountSatang })),
-    });
+    await afterMoneyTaken(ctx.tenantId, `giftCardTxnId=${txnId} (เติมเงิน ${satang} สตางค์ — ต้องลงบัญชีรับล่วงหน้าเอง)`, () =>
+      account.postGiftCardSale({
+        tenantId: ctx.tenantId,
+        sourceSystemId: posSystemId,
+        refType: "GiftCardTxn",
+        refId: txnId,
+        occurredAt: now,
+        satang,
+        payMethods: payMethods.map((p) => ({ channel: accountChannel(p.type), amountSatang: p.amountSatang })),
+      }),
+    );
   }
   return res;
 }

@@ -115,6 +115,9 @@ export {
   notifyExpiring,
 } from "./lots";
 
+/** native M5b — แต้มไม่พอสำหรับตัด (`burnFifo`) */
+export { PointShortError } from "./internal";
+
 // ── ให้แต้มจากยอดซื้อที่พนักงานกรอกเอง (native M5a) ──
 export type { EarnFromPurchaseInput, EarnFromPurchasePending, EarnFromPurchaseResult, PurchaseEarnRefusal } from "./purchase";
 export { earnFromPurchase, MAX_PURCHASE_SATANG, PurchaseEarnRefused } from "./purchase";

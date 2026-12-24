@@ -1,4 +1,4 @@
-// app-loyalty.ts — เงื่อนไขเฉพาะทางเข้าแอปของตรา/แต้ม/ของรางวัล/กระเป๋าสิทธิ์ (native M5a) · ใช้จาก `app-access.ts` + ops
+// app-loyalty.ts — เงื่อนไขเฉพาะทางเข้าแอปของตรา/แต้ม/ของรางวัล/กระเป๋าสิทธิ์/บัตรของขวัญ (native M5a · M5b) · ใช้จาก `app-access.ts` + ops
 //
 // บริการของตรา แต้ม และของรางวัลเขียนให้ผู้เรียกที่เห็นทั้งร้าน (หน้าขาย · คีย์ API) — ไม่ตรวจว่าพนักงานคนนี้มองเห็นสมาชิกคนนั้นไหม
 // 🔴 id ที่ไม่ใช่สมาชิก (เหตุการณ์ตรา · ใบแลก): หาเจ้าของก่อน แล้วใช้การมองเห็นตัวเดียวกับหน้าโปรไฟล์ (`loadVisibleMember`)
@@ -9,16 +9,19 @@ import type { ApiActor } from "@/lib/api/actor";
 import type { AppGuard, AppOpen } from "@/lib/api/app-access";
 import { ApiError } from "@/lib/api/respond";
 import * as coupon from "@/lib/modules/coupon";
+import * as giftcard from "@/lib/modules/giftcard";
 import * as reward from "@/lib/modules/reward";
 import * as stamp from "@/lib/modules/stamp";
+import { getUnitSystems } from "@/lib/modules/system";
+import * as voucher from "@/lib/modules/voucher";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
-import { isUnitScoped } from "../access";
+import { coversUnit, isUnitScoped } from "../access";
 import { MemberNotFoundError } from "../errors";
 import { loadVisibleMember } from "../profile";
 import { clearStaffPinAttempts, takeStaffPinAttempt } from "../staff-app";
 import { actionUnits } from "../units";
 import { memberActorOf, memberCtxOf } from "./actor";
-import { loyaltyCtx, memberScopedCtx, rewardCtx } from "./loyalty";
+import { giftCardCtx, loyaltyCtx, memberScopedCtx, rewardCtx } from "./loyalty";
 
 type Filter = NonNullable<AppOpen["filter"]>;
 type Row = Record<string, unknown>;
@@ -131,6 +134,70 @@ export const fulfilGuard: AppGuard = async (c) => {
 };
 export const cancelGuard = visibleRedemption;
 
+export const redeemGuard: AppGuard = async (c) => {
+  await visibleMember(c);
+  await assertBranchChosen(c.actor, "unitId", text(c.input.unitId), "เลือกสาขาที่แลกก่อน");
+};
+
+// ───────────────────────── บัตรของขวัญ ─────────────────────────
+
+/** ยอดขาย/เติมต่อครั้งจากแอป (สตางค์) = 1 ล้านบาท เท่ากับเพดานยอดซื้อของการให้แต้ม — เกินนี้คือพิมพ์ผิด */
+const MAX_GIFT_SATANG = 100_000_000;
+const capAmount = (satang: unknown): void => {
+  if (Number(satang) > MAX_GIFT_SATANG) throw new ApiError(422, "validation", "ยอดต่อครั้งต้องไม่เกิน 1 ล้านบาท — ตรวจตัวเลขแล้วลองใหม่", "The amount is above the 1,000,000 baht limit per request.", undefined, [{ path: "satang", message: "ไม่เกิน 1 ล้านบาท" }]);
+};
+
+/**
+ * คำสั่งที่รับ "เลขบัตร" ตอบได้ว่าเลขนั้นมีจริงไหม ⇒ จำกัดครั้งที่ลองต่อคน และรวมทั้งร้าน (หลายบัญชีช่วยกันไล่) · นับทุกครั้งก่อนรู้ผล
+ * หน้าร้านจริงดูยอดไม่กี่ใบต่อนาที · เลขมี 10⁸ แบบ ⇒ เพดานต่อวันทำให้ไล่ไม่ไหว
+ */
+const CARD_LOOKUPS = [
+  { who: "user", limit: 30, windowMs: 60_000 },
+  { who: "user", limit: 500, windowMs: 86_400_000 },
+  { who: "shop", limit: 3_000, windowMs: 86_400_000 },
+] as const;
+
+async function countCardLookup(actor: ApiActor): Promise<void> {
+  for (const r of CARD_LOOKUPS) {
+    const scope = r.who === "user" ? `${actor.tenantId}:u:${actor.userId ?? "unknown"}` : actor.tenantId;
+    const rl = await checkRateLimitDb(`member:app-giftcard:${scope}:${r.windowMs}`, r);
+    if (rl.ok) continue;
+    const sec = rl.retryAfterSec ?? r.windowMs / 1000;
+    throw new ApiError(429, "rate_limited", `ค้นเลขบัตรถี่เกินไป — รออีกประมาณ ${sec > 90 ? `${Math.ceil(sec / 60)} นาที` : `${sec} วินาที`}แล้วลองใหม่อีกครั้ง`, "Too many gift card lookups. Wait and try again.");
+  }
+}
+
+const cardNotFound = () => notFound("ไม่พบบัตรของขวัญนี้ — ตรวจเลขบนบัตรอีกครั้ง");
+const cardCtx = async (actor: ApiActor) => giftCardCtx(await loyaltyCtx(actor));
+
+export const giftBalanceGuard: AppGuard = async ({ actor }) => countCardLookup(actor);
+
+export const giftSellGuard: AppGuard = async ({ actor, input }) => {
+  const to = text((input.recipient as Row | undefined)?.customerId);
+  for (const id of new Set([text(input.buyerCustomerId), to].filter(Boolean))) await loadVisibleMember(memberCtxOf(actor), memberActorOf(actor), id);
+  await assertOwnUnit(actor, text(input.unitId));
+  capAmount(input.satang);
+};
+
+/** บัตรใช้ได้ทุกสาขา ⇒ เติมให้บัตรที่ขายจากสาขาอื่นได้ แต่เงินต้องลงสาขาของคนที่รับ */
+export const giftReloadGuard: AppGuard = async ({ actor, params, input }) => {
+  await countCardLookup(actor);
+  await assertOwnUnit(actor, text(input.unitId));
+  capAmount(input.satang);
+  if (!(await giftcard.staffCard(await cardCtx(actor), params.number ?? ""))) throw cardNotFound();
+};
+
+/** ออก PIN = ให้สิทธิ์ใช้เงินในบัตร ⇒ คนที่ถูกจำกัดสาขาทำได้เฉพาะบัตรที่ขายจากสาขาตน หรือของสมาชิกที่ตนมองเห็น · นอกนั้น = ไม่มีจริง */
+export const giftPinGuard: AppGuard = async ({ actor, params }) => {
+  await countCardLookup(actor);
+  const card = await giftcard.staffCard(await cardCtx(actor), params.number ?? "");
+  if (!card) throw cardNotFound();
+  const who = memberActorOf(actor);
+  if (!isUnitScoped(who) || (card.unitId && coversUnit(who, card.unitId))) return;
+  if (card.ownerCustomerId && (await seesMember(actor, card.ownerCustomerId))) return;
+  throw cardNotFound();
+};
+
 // ───────────────────────── คำตอบ ─────────────────────────
 
 /** ชื่อพนักงานที่ออกจอ: บริการใช้อีเมลแทนเมื่อไม่ได้ตั้งชื่อ (หน้าเว็บแสดงแบบนั้น) — ทางแอปไม่ส่งอีเมลออก ให้จอเขียน "พนักงานอีกคน" */
@@ -141,19 +208,37 @@ const canSeeCode = (actor: ApiActor): boolean => actor.can("member.loyalty.fulfi
 
 /** กระเป๋าสิทธิ์เท่าที่แท็บ "กระเป๋าสิทธิ์" บนเว็บวาด (`components/member/MemberWallet.tsx`): ไม่มีโค้ด voucher · รหัสรับของเข้มกว่าเว็บ
  * 🔴 คูปอง: บริการคืนทุกใบที่เปิดอยู่ของร้าน รวมโค้ดเฉพาะคนของลูกค้าคนอื่น ⇒ ที่นี่ส่งเฉพาะคูปองทั่วไป และไม่ส่งโค้ด */
-export const walletForApp: Filter = async (data, { actor }) => {
+export const walletForApp: Filter = async (data, { actor, params }) => {
   const w = data as Row;
   const anyCoupon = text(rows(w.coupons)[0]?.id);
   const shared = anyCoupon ? await coupon.listSharedCouponsBeside(actor.tenantId, anyCoupon) : [];
   const codes = canSeeCode(actor);
+  const minOf = new Map(rows(w.vouchers).length ? (await voucher.listForCustomer(memberScopedCtx(memberCtxOf(actor)), params.id ?? "")).map((v) => [v.id, v.config.minSatang ?? null]) : []);
   return {
+    can: { redeem: codes, sellGiftCard: actor.can("member.giftcard.sell") }, // ซ่อนปุ่มในจอเท่านั้น — ประตูของคำสั่งเขียนตรวจเอง
     points: { balance: (w.points as Row).balance, expiringSoon: rows((w.points as Row).expiringSoon).map((e) => pick(e, ["points", "expiresAt"])) },
-    vouchers: rows(w.vouchers).map((v) => pick(v, ["id", "name", "kind", "value", "expiresAt", "status"])),
+    vouchers: rows(w.vouchers).map((v) => ({ ...pick(v, ["id", "name", "kind", "value", "expiresAt", "status"]), minSatang: minOf.get(text(v.id)) ?? null })),
     coupons: shared.map((c) => pick(c, ["id", "name", "type", "percent", "valueSatang", "minSpendSatang", "endAt"])),
     giftCards: rows(w.giftCards).map((g) => pick(g, ["id", "numberMasked", "balanceSatang", "expiresAt", "status"])),
     rewardsPending: rows(w.rewardsPending).map((r) => ({ ...pick(r, ["redemptionId", "rewardName", "expiresAt"]), qrCode: codes ? r.qrCode : null })),
     stamps: rows(w.stamps).map((s) => pick(s, ["cardId", "name", "stamps", "slots", "cycle"])),
     tierBenefits: pick(w.tierBenefits, ["tier", "discountPct", "discountMaxSatang", "discountFixedSatang", "pointMultiplier", "priorityBookingDays", "noPointExpiry", "cancelFeeDiscountPct", "freeServices"]),
+  };
+};
+
+export const rewardsForApp: Filter = (data) => {
+  const d = data as Row;
+  return { items: rows(d.items).map((r) => pick(r, ["id", "name", "description", "pointsCost", "stampCardId", "stampsCost", "stock", "active", "showToCustomer", "startAt", "endAt", "tierDefIds", "unitIds", "pickupDays"])), total: d.total };
+};
+
+/** ค่าตั้งบัตรที่หน้าร้านต้องรู้ — ไม่มีค่าบัญชี/ภาษี · `posReady` = มีสาขาที่คนนี้ดูแลอย่างน้อยหนึ่งสาขาที่ผูกระบบขาย (ไม่มี = รับเงินไม่ได้) */
+export const giftSettingsForApp: Filter = async (data, { actor }) => {
+  const { items } = await actionUnits(memberCtxOf(actor), memberActorOf(actor));
+  const linked = await Promise.all(items.map((u) => getUnitSystems(actor.tenantId, u.id)));
+  return {
+    ...pick(data, ["enabled", "reloadable", "denominations", "expiryMonths"]),
+    posReady: linked.some((s) => !!s.POS),
+    can: { sell: actor.can("member.giftcard.sell"), reissuePin: actor.can("member.giftcard.manage") },
   };
 };
 

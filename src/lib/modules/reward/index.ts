@@ -22,6 +22,7 @@ export type {
   RedemptionRowV2,
   PendingRedemptionDto,
   CatalogItem,
+  RewardRefusal,
 } from "./v2";
 
 export {
@@ -42,6 +43,8 @@ export {
   cancelV2,
   /** native M5a — ส่งมอบใบที่ถูกยกเลิก (คืนแต้มแล้ว) */
   RewardCancelledError,
+  /** native M5b — แลกไม่ได้ + รหัสเหตุ (`reason`) */
+  RewardRefusedError,
   /** cron รายวัน — รายการที่หมดอายุรับของทุกร้าน */
   expireDue,
   /** หารายการด้วย qrCode หรือ code (v1) — ใช้ที่แผงรับของหน้าร้าน */

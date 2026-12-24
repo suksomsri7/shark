@@ -21,6 +21,7 @@ import {
   endOfBkkYear,
   getSettings,
   pointError,
+  PointShortError,
   prisma,
   readSettings,
   withTx,
@@ -251,7 +252,7 @@ export async function burnFifo(ctx: PointCtx, input: BurnFifoInput, client: Clie
     });
     if (claimed.count !== 1) {
       const current = await balanceIn(tx, ctx.systemId, input.customerId);
-      throw pointError(`แต้มคงเหลือไม่พอ (มี ${current} แต้ม ต้องใช้ ${input.points} แต้ม)`);
+      throw new PointShortError(current, input.points);
     }
     // คืนยอดที่เพิ่ง "จอง" ไว้ เพราะตัวเขียน ledger (`writeLedger`) จะหักยอดให้อีกครั้งใน tx เดียวกันนี้
     // (แถวยอดถูกล็อกไว้ตั้งแต่คำสั่งจองจนจบ tx ⇒ ไม่มีคำขออื่นเห็น/แทรกยอดระหว่างกลางได้)
@@ -301,7 +302,7 @@ export async function burnFifo(ctx: PointCtx, input: BurnFifoInput, client: Clie
       if (cut.count !== 1) {
         // ล็อตถูกตัด/หมดอายุไปก่อนโดยคำสั่งอื่นที่เพิ่ง commit ⇒ ถอยทั้งรายการ (tx rollback) แล้วบอกเป็นภาษาคน
         const current = (await balanceIn(tx, ctx.systemId, input.customerId)) + input.points; // +คืนยอดที่ tx นี้หักไปแล้ว
-        throw pointError(`แต้มคงเหลือไม่พอ (มี ${current} แต้ม ต้องใช้ ${input.points} แต้ม)`);
+        throw new PointShortError(current, input.points);
       }
     }
     await emitOutbox(tx, {

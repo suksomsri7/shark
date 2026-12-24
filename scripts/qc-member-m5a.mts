@@ -170,8 +170,8 @@ try {
     const want = ["members.search", "members.brief", "members.get", "members.create", "fields.layout", "stamps.progress", "stamps.cards.list", "stamps.add", "stamps.void", "points.quoteEarn", "points.earnPurchase", "units.mine", "settings.visibility.get", "rewards.redemptions.list", "rewards.redemptions.lookup", "rewards.fulfil", "rewards.cancel", "wallet.get"];
     const missing = want.filter((id) => !t.open[id] || t.closed[id]);
     chk("0.1", `คำสั่งของจอชุดแรก ${want.length} ตัวอยู่ใน open`, missing.length === 0, "ครบ", missing);
-    const notYet = ["points.credit", "settings.visibility.set", "wallet.apply", "points.adjust", "rewards.redeem", "points.expiring", "reviews.list", ...MEMBER_OPS.map((o: Any) => o.id).filter((id: string) => id.startsWith("vouchers."))].filter((id) => t.open[id]);
-    chk("0.2", "ของชุดถัดไป (ให้แต้มตามจำนวน · ตั้งค่าการเห็นข้ามสาขา · voucher · หักแต้ม · แลกให้ · ใกล้หมดอายุ · รีวิว) ยังปิด", notYet.length === 0, "ปิด", notYet);
+    const notYet = ["points.credit", "settings.visibility.set", "wallet.apply", "points.adjust", "points.expiring", "reviews.list", ...MEMBER_OPS.map((o: Any) => o.id).filter((id: string) => id.startsWith("vouchers."))].filter((id) => t.open[id]);
+    chk("0.2", "ของชุดถัดไป (ให้แต้มตามจำนวน · ตั้งค่าการเห็นข้ามสาขา · voucher · หักแต้ม · ใกล้หมดอายุ · รีวิว) ยังปิด", notYet.length === 0, "ปิด", notYet);
     const p = appAccessProblems(MEMBER_OPS, t);
     chk("0.3", "ตารางตรงกับทะเบียน", p.length === 0, "ไม่มีปัญหา", p);
   }
@@ -205,7 +205,7 @@ try {
     chk("2.1", "เจ้าของเห็นยอดแต้มจริง + รางวัลรอรับพร้อมรหัส", o.status === 200 && d?.points?.balance === (await balance(memA)) && d.rewardsPending?.[0]?.redemptionId === redA.id && d.rewardsPending[0].qrCode === redA.qr, "ตรงฐาน", sum(o));
     chk("2.2", "ไม่มีโค้ด voucher ในคำตอบของใครเลย (หน้าเว็บไม่แสดง)", [o, r, f].every((x) => x.status === 200 && x.body.data.vouchers?.length === 1 && !x.text.includes(vCode)), "ไม่มี", [sum(o), sum(r)]);
     chk("2.3", "ไม่มีสิทธิ์ส่งมอบ → รหัสรับของเป็น null · มีสิทธิ์ → เห็น", r.body?.data?.rewardsPending?.[0]?.qrCode === null && !r.text.includes(redA.qr) && f.body?.data?.rewardsPending?.[0]?.qrCode === redA.qr, "null/เห็น", [r.body?.data?.rewardsPending, f.body?.data?.rewardsPending]);
-    chk("2.4", "ช่องในคำตอบ = รายการที่ตกลงเท่านั้น", keysOf(d) === "coupons giftCards points rewardsPending stamps tierBenefits vouchers" && keysOf(d?.vouchers?.[0]) === "expiresAt id kind name status value" && keysOf(d?.rewardsPending?.[0]) === "expiresAt qrCode redemptionId rewardName", "allowlist", [keysOf(d), keysOf(d?.vouchers?.[0])]);
+    chk("2.4", "ช่องในคำตอบ = รายการที่ตกลงเท่านั้น", keysOf(d) === "can coupons giftCards points rewardsPending stamps tierBenefits vouchers" && keysOf(d?.vouchers?.[0]) === "expiresAt id kind minSatang name status value" && keysOf(d?.rewardsPending?.[0]) === "expiresAt qrCode redemptionId rewardName", "allowlist", [keysOf(d), keysOf(d?.vouchers?.[0])]);
     chk("2.5", "คนที่เคยมาใช้บริการที่สาขา ก (บ้านอยู่ ข) เห็นได้ · ไม่มีสิทธิ์สมาชิก → 403", v.status === 200 && denied(n, 403), "200/403", [sum(v), sum(n)]);
   }
 

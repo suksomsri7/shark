@@ -5,21 +5,30 @@
 //
 // 🔴 PIN คืน **ครั้งเดียว** ตอนขายสำเร็จ: ระบบไม่เก็บ PIN ดิบไว้ที่ไหนเลย ⇒ ยิงซ้ำด้วย
 //    `Idempotency-Key` เดิมได้บัตรใบเดิมแต่ `pin: null` (ประกาศผ่าน `replaySecrets` — ดู `api/op.ts`)
-//    ถ้าลูกค้าทำ PIN หาย ทางเดียวคือออกบัตรใบใหม่ ไม่มีทางอ่านของเดิมกลับมา
+//    ถ้าลูกค้าทำ PIN หาย ไม่มีทางอ่านของเดิมกลับมา — ผู้ดูแลบัตรออก PIN ใหม่ให้ใบเดิม (`giftcards.pin.reissue`)
+// 🔴 ทางเข้าแอป (native M5b): เลขเต็มส่งในช่อง `cardNumber` ซึ่งไม่ถูกเก็บในแถวกันซ้ำเหมือน `pin` — ตอบซ้ำเหลือ `giftCardId` + เลขปิดบัง
+//    (คีย์ API ใช้ช่อง `number` ตามสัญญาเดิม — ห้ามเปลี่ยน)
 // 🔴 `giftcards.balance` เปิดให้คีย์ระดับอ่านใช้ได้ (ต้องรู้หมายเลขเต็มอยู่แล้วถึงจะถามได้) แต่การ
 //    **ตัดยอด** ต้องมี PIN เสมอ — ยอดคงเหลือไม่ใช่ความลับ ความลับคือสิทธิ์ใช้เงินในบัตร
 
 import { z } from "zod";
 import { LEGAL_WARNING_CODES } from "@/lib/core/settings/legal/warnings";
 import * as giftcard from "@/lib/modules/giftcard";
+import type { ApiActor } from "@/lib/api/actor";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { memberActorOf } from "../actor";
+import { retrySafe } from "../http-errors";
 import { giftCardCtx, loyaltyCtx } from "../loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
 
 const numberOf = (v: string | undefined): string => (v ?? "").trim();
 
-const PAY_TYPES = ["CASH", "TRANSFER", "PROMPTPAY", "DEPOSIT", "ROOM_CHARGE"] as const;
+// เงินจริงเท่านั้น — มัดจำ/ลงห้องพักบริการไม่รับ (giftcard/service.ts `GIFT_CARD_SALE_PAY_TYPES`)
+const PAY_TYPES = ["CASH", "TRANSFER", "PROMPTPAY"] as const;
+
+const ONCE = ["pin", "cardNumber"] as const;
+const isApp = (actor: ApiActor): boolean => actor.via === "app";
 
 const payMethods = z
   .array(z.object({ type: z.enum(PAY_TYPES), amountSatang: z.coerce.number().int().min(1) }).strict())
@@ -62,7 +71,7 @@ const sell = defineMemberOp({
   path: "/giftcards",
   kind: "write",
   action: "member.giftcard.sell",
-  replaySecrets: ["pin"],
+  replaySecrets: ONCE,
   summary:
     "Sell a gift card. Money is taken through POS, so the branch and the payment methods are required. The PIN is returned once and only once - store it or hand it to the buyer immediately.",
   label: "ขายบัตรกำนัล",
@@ -90,8 +99,8 @@ const sell = defineMemberOp({
   test: "M2.10-S2.4",
   async handler({ actor, input, idempotencyKey }) {
     const b = await loyaltyCtx(actor, input.unitId);
-    return jsonSafe(
-      await giftcard.sell(giftCardCtx(b), memberActorOf(actor), {
+    const res = await retrySafe(actor, () =>
+      giftcard.sell(giftCardCtx(b), memberActorOf(actor), {
         satang: input.satang,
         ...(input.buyerCustomerId === undefined ? {} : { buyerCustomerId: input.buyerCustomerId }),
         recipient: input.recipient,
@@ -102,6 +111,8 @@ const sell = defineMemberOp({
         idempotencyKey: `api.giftcards.sell:${idempotencyKey ?? `${input.unitId}:${Date.now()}`}`,
       }),
     );
+    if (!isApp(actor)) return jsonSafe(res);
+    return jsonSafe({ giftCardId: res.giftCardId, cardNumber: res.number, numberMasked: giftcard.maskNumber(res.number), pin: res.pin, expiresAt: res.expiresAt });
   },
 });
 
@@ -117,6 +128,7 @@ const balance = defineMemberOp({
   test: "M2.10-S5.3",
   async handler({ actor, params }) {
     const b = await loyaltyCtx(actor);
+    if (isApp(actor)) return jsonSafe(await giftcard.staffBalance(giftCardCtx(b), numberOf(params.number)));
     const row = await giftcard.balance(giftCardCtx(b), { number: numberOf(params.number) }, memberActorOf(actor));
     return jsonSafe(row);
   },
@@ -166,15 +178,17 @@ const reload = defineMemberOp({
   async handler({ actor, params, input, idempotencyKey }) {
     const b = await loyaltyCtx(actor, input.unitId);
     const number = numberOf(params.number);
-    return jsonSafe(
-      await giftcard.reload(giftCardCtx(b), memberActorOf(actor), {
+    const res = await retrySafe(actor, () =>
+      giftcard.reload(giftCardCtx(b), memberActorOf(actor), {
         number,
         satang: input.satang,
         payMethods: input.payMethods,
         unitId: input.unitId,
+        ...(isApp(actor) ? { refuseLapsed: true } : {}),
         idempotencyKey: `api.giftcards.reload:${idempotencyKey ?? `${number}:${Date.now()}`}`,
       }),
     );
+    return jsonSafe(isApp(actor) ? { balanceAfter: res.balanceAfter } : res);
   },
 });
 
@@ -222,6 +236,31 @@ const suspend = defineMemberOp({
     const who = memberActorOf(actor);
     if (input.suspended === false) return jsonSafe(await giftcard.unsuspend(gctx, who, { number }));
     return jsonSafe(await giftcard.suspend(gctx, who, { number, ...(input.reason === undefined ? {} : { reason: input.reason }) }));
+  },
+});
+
+// native M5b ▸ ชั้น 4: ให้สิทธิ์ใช้เงินในบัตรแก่คนที่ถือ PIN ใหม่ และตัดสิทธิ์ของ PIN เดิมทันที ◂
+const pinReissue = defineMemberOp({
+  id: "giftcards.pin.reissue",
+  method: "POST",
+  path: "/giftcards/{number}/pin/reissue",
+  kind: "danger",
+  action: "member.giftcard.manage",
+  replaySecrets: ONCE,
+  summary:
+    "Issue a new PIN for an existing gift card, for when the buyer never received it or lost it. `{number}` is the card number or its `giftCardId`. The old PIN stops working immediately, a lock caused by wrong PINs is lifted, and the balance does not change. The new PIN and the full card number (`cardNumber`) are returned once: a replay with the same Idempotency-Key answers `null` for both, so send a new request to issue another PIN. Refused for a frozen or expired card. Send `confirm: true` and a `reason`; who asked and why is kept in the audit log. Only a person signed in to the app can do this: an API key gets 403 `human_confirmation_required`.",
+  label: "ออก PIN ใหม่ของบัตรกำนัล",
+  input: z.object({ reason: z.string().trim().min(5).max(300).describe("Why a new PIN is needed. Kept in the audit log.") }).strict(),
+  test: "M5.2-S10",
+  auditTarget: ({ data }) => ({ targetType: "GiftCard", targetId: (data as { giftCardId: string }).giftCardId }),
+  async handler({ actor, params, idempotencyKey }) {
+    // ชั้น 4 ต้องมีคนยืนยันบนจอ และคำตอบมี PIN ใช้เงินได้ทันที ⇒ คีย์ API เรียกตรงไม่ได้
+    if (actor.kind === "apikey") throw nothingWritten(new ApiError(403, "human_confirmation_required", "ออก PIN ใหม่ต้องให้คนที่ดูแลบัตรทำในแอป — คีย์ API ทำแทนไม่ได้", "A new PIN can only be issued by a person in the app, not with an API key."));
+    const gctx = giftCardCtx(await loyaltyCtx(actor));
+    const card = await giftcard.staffCard(gctx, numberOf(params.number));
+    if (!card) throw new giftcard.GiftCardNotFoundError();
+    const res = await retrySafe(actor, () => giftcard.reissuePin(gctx, memberActorOf(actor), { giftCardId: card.id, idempotencyKey: `api.giftcards.pin:${idempotencyKey ?? `${card.id}:${Date.now()}`}` }));
+    return { giftCardId: res.giftCardId, cardNumber: res.number, numberMasked: giftcard.maskNumber(res.number), pin: res.pin };
   },
 });
 
@@ -317,4 +356,4 @@ const preRegVat = defineMemberOp({
   },
 });
 
-export const GIFTCARDS_OPS: ApiOp[] = [list, sell, balance, use, reload, transfer, suspend, settingsGet, settingsSet, preRegVat];
+export const GIFTCARDS_OPS: ApiOp[] = [list, sell, balance, use, reload, transfer, suspend, pinReissue, settingsGet, settingsSet, preRegVat];

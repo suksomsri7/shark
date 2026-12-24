@@ -1707,8 +1707,12 @@ async function doMerge(
   const pointSystemId = await pointSystemOf(ctx);
   const mergeBalance = pointSystemId ? await point.getBalance(pointSystemId, merge.id) : 0;
 
+  // `await import` ด้วยเหตุผลเดียวกับ `mergeProgress` ข้างล่าง (วงกลมตอนโหลดโมดูล)
+  const { lockStampsForMerge } = await import("@/lib/modules/stamp");
   await prisma.$transaction(
     async (tx) => {
+      await lockStampsForMerge(ctx, { keepId: keep.id, mergeId: merge.id }, tx); // 🔴 ก่อนแตะแถวสมาชิก/แต้ม — ลำดับล็อกเดียวกับการประทับ (stamp/service.ts `lockHolder`)
+
       // (1) ค่าฟิลด์ที่คนเลือกให้ใช้ของฝั่ง B
       const chosen = Object.entries(input.fieldChoices ?? {}).filter(([, side]) => side === "B").map(([key]) => key);
       if (chosen.length > 0) {

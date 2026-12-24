@@ -68,7 +68,7 @@ function assertManage(actor: MemberActor): void {
   }
 }
 
-/** แลกให้ลูกค้า = พนักงานที่มี `member.loyalty.read` · หรือ CUSTOMER แลกให้ตัวเองเท่านั้น */
+/** แลกให้ลูกค้า = พนักงานที่มี `member.loyalty.read` หรือ `member.loyalty.fulfil` (คนยืนจ่ายของ · ทางเข้าแอปบังคับตัวหลัง) · หรือ CUSTOMER แลกให้ตัวเองเท่านั้น */
 function assertRedeem(actor: MemberActor, customerId: string): void {
   if (actor.role === "CUSTOMER") {
     if (!actor.customerId || actor.customerId !== customerId) {
@@ -76,7 +76,7 @@ function assertRedeem(actor: MemberActor, customerId: string): void {
     }
     return;
   }
-  if (!hasMemberPerm(actor, "member.loyalty.read")) {
+  if (!hasMemberPerm(actor, "member.loyalty.read") && !hasMemberPerm(actor, "member.loyalty.fulfil")) {
     throw new Error("บัญชีของคุณยังไม่ได้รับสิทธิ์แลกของรางวัลให้สมาชิก — ขอสิทธิ์จากเจ้าของร้านก่อน");
   }
 }
@@ -369,6 +369,19 @@ export async function listRewardsV2(ctx: RewardCtx): Promise<RewardDto[]> {
 
 // ───────────────────────── แลก ─────────────────────────
 
+/** เหตุที่ของรางวัลชิ้นนี้แลกไม่ได้ (แต้ม/ตราไม่พอ = `PointShortError` / `StampShortError` ของโมดูลเจ้าของ) */
+export type RewardRefusal = "reward_closed" | "reward_out_of_stock" | "reward_tier_required" | "reward_unit_mismatch" | "reward_monthly_limit";
+
+/** แลกไม่ได้ (ไม่มีอะไรถูกเขียน) — ข้อความเดิม + รหัสเหตุ */
+export class RewardRefusedError extends Error {
+  constructor(readonly reason: RewardRefusal, message: string) {
+    super(message);
+    this.name = "RewardRefusedError";
+  }
+}
+const outOfStock = () => new RewardRefusedError("reward_out_of_stock", "ของรางวัลนี้หมดแล้ว — รอร้านเติมสต็อกใหม่");
+const monthlyLimit = (max: number) => new RewardRefusedError("reward_monthly_limit", `ของรางวัลนี้แลกได้ไม่เกิน ${max} ชิ้น/คน/เดือน — เดือนนี้แลกครบแล้ว`);
+
 export type RedeemV2Input = { rewardId: string; customerId: string; unitId?: string | null; idempotencyKey: string };
 export type RedeemV2Result = { redemptionId: string; qrCode: string; code: string; expiresAt: Date; pointsCost: number; stampsCost: number };
 
@@ -394,22 +407,22 @@ export async function redeemV2(ctx: RewardCtx, actor: MemberActor, input: Redeem
   }
 
   const reward = await loadReward(ctx, input.rewardId);
-  if (!reward.active) throw new Error("ของรางวัลนี้ปิดใช้งานอยู่ — เลือกรายการอื่นแทน");
+  if (!reward.active) throw new RewardRefusedError("reward_closed", "ของรางวัลนี้ปิดใช้งานอยู่ — เลือกรายการอื่นแทน");
   const now = new Date();
-  if (reward.startAt && reward.startAt > now) throw new Error("ของรางวัลนี้ยังไม่เปิดให้แลก — รอถึงวันเริ่มก่อน");
-  if (reward.endAt && reward.endAt < now) throw new Error("ของรางวัลนี้หมดเขตแลกแล้ว — เลือกรายการอื่นแทน");
-  if (reward.stock !== null && reward.stock <= 0) throw new Error("ของรางวัลนี้หมดแล้ว — รอร้านเติมสต็อกใหม่");
+  if (reward.startAt && reward.startAt > now) throw new RewardRefusedError("reward_closed", "ของรางวัลนี้ยังไม่เปิดให้แลก — รอถึงวันเริ่มก่อน");
+  if (reward.endAt && reward.endAt < now) throw new RewardRefusedError("reward_closed", "ของรางวัลนี้หมดเขตแลกแล้ว — เลือกรายการอื่นแทน");
+  if (reward.stock !== null && reward.stock <= 0) throw outOfStock();
 
   const customer = await loadCustomerLite(ctx, input.customerId);
   if (reward.tierDefIds.length > 0 && (!customer.tierDefId || !reward.tierDefIds.includes(customer.tierDefId))) {
-    throw new Error("สมาชิกคนนี้ยังไม่ถึงระดับที่ของรางวัลนี้กำหนดไว้");
+    throw new RewardRefusedError("reward_tier_required", "สมาชิกคนนี้ยังไม่ถึงระดับที่ของรางวัลนี้กำหนดไว้");
   }
   const unitId = input.unitId ?? customer.homeUnitId ?? null;
   if (reward.unitIds.length > 0 && (!unitId || !reward.unitIds.includes(unitId))) {
-    throw new Error("ของรางวัลนี้รับได้เฉพาะบางสาขา — เลือกสาขาที่ร่วมรายการ");
+    throw new RewardRefusedError("reward_unit_mismatch", "ของรางวัลนี้รับได้เฉพาะบางสาขา — เลือกสาขาที่ร่วมรายการ");
   }
-  if (reward.perMemberMonthly) {
-    const count = await prisma.rewardRedemption.count({
+  const usedThisMonth = (db: Tx | typeof prisma) =>
+    db.rewardRedemption.count({
       where: {
         tenantId: ctx.tenantId,
         rewardId: reward.id,
@@ -418,10 +431,7 @@ export async function redeemV2(ctx: RewardCtx, actor: MemberActor, input: Redeem
         createdAt: { gte: bkkMonthStart(now), lt: bkkMonthEnd(now) },
       },
     });
-    if (count >= reward.perMemberMonthly) {
-      throw new Error(`ของรางวัลนี้แลกได้ไม่เกิน ${reward.perMemberMonthly} ชิ้น/คน/เดือน — เดือนนี้แลกครบแล้ว`);
-    }
-  }
+  if (reward.perMemberMonthly && (await usedThisMonth(prisma)) >= reward.perMemberMonthly) throw monthlyLimit(reward.perMemberMonthly);
 
   const code = genCode();
   const qrCode = genQrCode();
@@ -429,10 +439,6 @@ export async function redeemV2(ctx: RewardCtx, actor: MemberActor, input: Redeem
 
   const redemption = await prisma.$transaction(
     async (tx) => {
-      if (reward.stock !== null) {
-        const upd = await tx.reward.updateMany({ where: { id: reward.id, stock: { gt: 0 } }, data: { stock: { decrement: 1 } } });
-        if (upd.count === 0) throw new Error("ของรางวัลนี้หมดแล้ว — รอร้านเติมสต็อกใหม่");
-      }
       const row = await tx.rewardRedemption.create({
         data: {
           tenantId: ctx.tenantId,
@@ -447,6 +453,14 @@ export async function redeemV2(ctx: RewardCtx, actor: MemberActor, input: Redeem
           idempotencyKey: key,
         },
       });
+      // 🔴 ลำดับล็อก: ตรา → ยอดแต้ม → ของรางวัล (เหตุผลที่ stamp/service.ts `lockHolder`) — ห้ามสลับ
+      if (reward.stampsCost && reward.stampCardId) {
+        await useStamps(
+          { tenantId: ctx.tenantId, systemId: ctx.memberSystemId, actorUserId: ctx.actorUserId },
+          { cardId: reward.stampCardId, customerId: input.customerId, count: reward.stampsCost, refType: "REWARD", refId: row.id, idempotencyKey: `reward:${row.id}` },
+          tx,
+        );
+      }
       if (reward.pointsCost > 0) {
         if (!ctx.pointSystemId) throw new Error("ยังไม่ได้ผูกระบบแต้มกับระบบรางวัลนี้ — ติดต่อผู้ดูแลร้าน");
         await burnFifo(
@@ -455,12 +469,11 @@ export async function redeemV2(ctx: RewardCtx, actor: MemberActor, input: Redeem
           tx,
         );
       }
-      if (reward.stampsCost && reward.stampCardId) {
-        await useStamps(
-          { tenantId: ctx.tenantId, systemId: ctx.memberSystemId, actorUserId: ctx.actorUserId },
-          { cardId: reward.stampCardId, customerId: input.customerId, count: reward.stampsCost, refType: "REWARD", refId: row.id, idempotencyKey: `reward:${row.id}` },
-          tx,
-        );
+      // โควตาต่อเดือนนับซ้ำที่นี่: ของรางวัลทุกชิ้นตัดตราหรือแต้มของคนนี้ ⇒ คำขอพร้อมกันของคนเดียวกันมาถึงตรงนี้ทีละตัว (รวมแถวของตัวเองแล้ว)
+      if (reward.perMemberMonthly && (await usedThisMonth(tx)) > reward.perMemberMonthly) throw monthlyLimit(reward.perMemberMonthly);
+      if (reward.stock !== null) {
+        const upd = await tx.reward.updateMany({ where: { id: reward.id, stock: { gt: 0 } }, data: { stock: { decrement: 1 } } });
+        if (upd.count === 0) throw outOfStock();
       }
       await emitOutbox(tx, {
         tenantId: ctx.tenantId,
@@ -572,14 +585,7 @@ async function applyRefund(
 ): Promise<{ ok: true; refundedPoints: number; refundedStamps: number }> {
   let refundedPoints = 0;
   let refundedStamps = 0;
-  if (redemption.pointsCost > 0 && pointSystemId) {
-    const r = await reverseWithLots(
-      { tenantId, systemId: pointSystemId, memberSystemId: memberSystemId ?? undefined, actorUserId },
-      { refType: "RewardRedemption", refId: redemption.id, idempotencyKey: `reward-cancel:${redemption.id}`, reason: "ยกเลิกแลกของรางวัล" },
-      tx,
-    );
-    if (r.reversed > 0) refundedPoints = redemption.pointsCost;
-  }
+  // 🔴 ลำดับล็อกเดียวกับตอนแลก: ตรา → ยอดแต้ม → ของรางวัล
   if (reward?.stampsCost && reward.stampCardId && memberSystemId) {
     await refundStamps(
       { tenantId, systemId: memberSystemId, actorUserId },
@@ -594,6 +600,14 @@ async function applyRefund(
       tx,
     );
     refundedStamps = reward.stampsCost;
+  }
+  if (redemption.pointsCost > 0 && pointSystemId) {
+    const r = await reverseWithLots(
+      { tenantId, systemId: pointSystemId, memberSystemId: memberSystemId ?? undefined, actorUserId },
+      { refType: "RewardRedemption", refId: redemption.id, idempotencyKey: `reward-cancel:${redemption.id}`, reason: "ยกเลิกแลกของรางวัล" },
+      tx,
+    );
+    if (r.reversed > 0) refundedPoints = redemption.pointsCost;
   }
   if (reward && reward.stock !== null) {
     await tx.reward.update({ where: { id: reward.id }, data: { stock: { increment: 1 } } });

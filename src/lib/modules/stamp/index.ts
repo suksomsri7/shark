@@ -25,7 +25,7 @@ export type {
   RefundStampsInput,
 } from "./service";
 
-export { StampNotFoundError, StampForbiddenError, StampInputError, StampStateError } from "./errors";
+export { StampNotFoundError, StampForbiddenError, StampInputError, StampShortError, StampStateError } from "./errors";
 
 export {
   /** สแตมป์การ์ดทั้งหมดของระบบสมาชิกนี้ + สถิติต่อใบ */
@@ -65,6 +65,8 @@ export {
   expireDue,
   /** รวมสมาชิกซ้ำ → ย้าย/บวกตราไปคนที่เก็บไว้ (เรียกจาก member/profile.ts) */
   mergeProgress,
+  /** native M5b — ขอคิวตราของทั้งสองคนก่อนแตะแต้มใน tx ของการรวมสมาชิก */
+  lockStampsForMerge,
   /** สะพานจากคิว outbox — รู้แค่ tenant + id ของบิล/นัด แล้วหาระบบสมาชิกเอง */
   autoStampFromSaleEvent,
   voidStampsForSaleEvent,

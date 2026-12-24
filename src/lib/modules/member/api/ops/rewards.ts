@@ -7,11 +7,14 @@
 //    (ถ้ารวมเป็นขั้นเดียว ลูกค้าที่จองของไว้แล้วมารับวันหลังจะโดนคนอื่นแย่งสต็อกไปก่อน)
 
 import { z } from "zod";
+import { PointShortError } from "@/lib/modules/point";
 import * as reward from "@/lib/modules/reward";
+import { StampShortError } from "@/lib/modules/stamp";
 import { memberActorOf } from "../actor";
 import { apiRoleOf } from "../../access";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { recordedUnitOf } from "../app-loyalty";
+import { retrySafe } from "../http-errors";
 import { loyaltyCtx, rewardCtx } from "../loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
@@ -122,6 +125,19 @@ const toggle = defineMemberOp({
   },
 });
 
+/** native M5b — เหตุที่แลกไม่ได้ → `error.hint` ของจอ (ข้อความไทยของบริการส่งต่อเหมือนเดิม) */
+const REFUSED_EN: Record<string, string> = {
+  points_not_enough: "The member does not have enough points for this reward.",
+  stamps_not_enough: "The member does not have enough stamps for this reward.",
+  reward_closed: "This reward is not open for redemption right now.",
+  reward_out_of_stock: "This reward is out of stock.",
+  reward_tier_required: "The member's tier is not eligible for this reward.",
+  reward_unit_mismatch: "This reward is not available at this branch.",
+  reward_monthly_limit: "The member has already redeemed this reward as often as allowed this month.",
+};
+const refusalOf = (e: unknown): string | null =>
+  e instanceof PointShortError ? "points_not_enough" : e instanceof StampShortError ? "stamps_not_enough" : e instanceof reward.RewardRefusedError ? e.reason : null;
+
 const redeem = defineMemberOp({
   id: "rewards.redeem",
   method: "POST",
@@ -149,15 +165,25 @@ const redeem = defineMemberOp({
       );
     }
     const customerId = idOf(params.id);
-    const b = await loyaltyCtx(actor, input.unitId ?? null);
-    return jsonSafe(
-      await reward.redeemV2(rewardCtx(b), memberActorOf(actor), {
-        rewardId: input.rewardId,
-        customerId,
-        ...(input.unitId === undefined ? {} : { unitId: input.unitId }),
-        idempotencyKey: `api.rewards.redeem:${idempotencyKey ?? `${customerId}:${input.rewardId}:${Date.now()}`}`,
-      }),
-    );
+    const app = actor.via === "app";
+    // native M5b: ในแอป ระบบรางวัล/แต้มเป็นตัวเดียวกับที่ `rewards.list` และกระเป๋าแสดง · สาขาที่ส่งมา = ที่บันทึกและที่ใช้ตรวจ "เฉพาะบางสาขา"
+    const b = await loyaltyCtx(actor, app ? null : (input.unitId ?? null));
+    const unitId = app ? recordedUnitOf(actor, input.unitId) : input.unitId;
+    try {
+      const res = await retrySafe(actor, () =>
+        reward.redeemV2(rewardCtx(b), memberActorOf(actor), {
+          rewardId: input.rewardId,
+          customerId,
+          ...(unitId === undefined ? {} : { unitId }),
+          idempotencyKey: `api.rewards.redeem:${idempotencyKey ?? `${customerId}:${input.rewardId}:${Date.now()}`}`,
+        }),
+      );
+      return jsonSafe(app ? { redemptionId: res.redemptionId, qrCode: res.qrCode, code: res.code, expiresAt: res.expiresAt } : res);
+    } catch (e) {
+      const why = app ? refusalOf(e) : null;
+      if (!why) throw e;
+      throw nothingWritten(new ApiError(409, "state_conflict", (e as Error).message, REFUSED_EN[why]!, why)); // ธุรกรรมย้อนทั้งก้อนแล้ว — แก้เหตุแล้วส่งรหัสเดิมได้
+    }
   },
 });
 

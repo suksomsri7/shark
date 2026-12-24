@@ -1,7 +1,7 @@
 # Lekaa Member API
 
 Machine readable contract: `/api/v1/member/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 217 operations.
+Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 218 operations.
 Generated from the operation registry by `scripts/gen-member-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -130,7 +130,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 100 of the 217 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 100 of the 218 operations.
 
 #### `apikeys.list`
 
@@ -1470,7 +1470,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 108 of the 217 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 108 of the 218 operations.
 
 #### `apikeys.create`
 
@@ -3666,7 +3666,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Danger operations
 
-Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 9 of the 217 operations.
+Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 10 of the 218 operations.
 
 #### `apikeys.revoke`
 
@@ -3704,6 +3704,25 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/send" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"confirm":true,"reason":"reason for the audit log"}'
+```
+
+#### `giftcards.pin.reissue`
+
+**POST /giftcards/{number}/pin/reissue** - Issue a new PIN for an existing gift card, for when the buyer never received it or lost it. `{number}` is the card number or its `giftCardId`. The old PIN stops working immediately, a lock caused by wrong PINs is lifted, and the balance does not change. The new PIN and the full card number (`cardNumber`) are returned once: a replay with the same Idempotency-Key answers `null` for both, so send a new request to issue another PIN. Refused for a frozen or expired card. Send `confirm: true` and a `reason`; who asked and why is kept in the audit log. Only a person signed in to the app can do this: an API key gets 403 `human_confirmation_required`. · scope: `member.giftcard.manage` · danger
+
+Path parameters: `number` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | yes | Why a new PIN is needed. Kept in the audit log. · min length 5 · max length 300 |
+| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/123/pin/reissue" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"reason for the audit log","confirm":true}'
 ```
 
 #### `members.merge`

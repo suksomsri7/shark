@@ -5,7 +5,7 @@
 // 🔴 `undecided` = ยังไม่มีใครเทียบกับปุ่มเว็บ (งานของ session สมาชิก) — ประตูตอบ 404
 
 import type { AppAccessTable } from "@/lib/api/app-access";
-import { cancelGuard, createGuard, earnPurchaseGuard, fulfilGuard, lookupForApp, quoteEarnGuard, redemptionsForApp, stampAddGuard, stampPin, stampVoidGuard, visibleMember, walletForApp } from "./app-loyalty";
+import { cancelGuard, createGuard, earnPurchaseGuard, fulfilGuard, giftBalanceGuard, giftPinGuard, giftReloadGuard, giftSellGuard, giftSettingsForApp, lookupForApp, quoteEarnGuard, redeemGuard, redemptionsForApp, rewardsForApp, stampAddGuard, stampPin, stampVoidGuard, visibleMember, walletForApp } from "./app-loyalty";
 import { profileAsOnWeb } from "./app-profile";
 
 const COUPONS = "M3: op ใช้ member.promo.* แต่ปุ่มเว็บของคูปองใช้ coupon.coupon.* — แก้คีย์สิทธิ์ก่อนเปิด";
@@ -44,6 +44,19 @@ export const MEMBER_APP_ACCESS: AppAccessTable = {
     "rewards.redemptions.lookup": { input: "code", web: "lib/modules/reward/reward-actions.ts:123 lookupRedemptionAction", filter: lookupForApp }, // ชั้น 1
     "rewards.fulfil": { input: "unitId", web: "lib/modules/reward/reward-actions.ts:134 fulfilRewardAction", guard: fulfilGuard }, // ชั้น 3
     "rewards.cancel": { input: "reason", web: "lib/modules/reward/reward-actions.ts:147 cancelRewardAction", guard: cancelGuard }, // ชั้น 4 (คืนแต้ม/ตรา/สต็อก — ย้อนไม่ได้)
+    // ── M5b: จอชุดที่สอง (คู่มือจอ ledger/native-plan/member/M5B-COMMANDS.md · ข้อสอบ scripts/qc-member-m5b.mts) ──
+    // แลกให้ลูกค้า = คนที่ส่งมอบของได้ (มติผู้คุม: เข้มกว่าเว็บซึ่งใช้ member.loyalty.read)
+    "rewards.list": { input: "", web: "app/app/sys/[id]/member/rewards/page.tsx:33 listRewardsV2", can: ["member.loyalty.fulfil"], filter: rewardsForApp }, // ชั้น 1
+    "rewards.redeem": { input: "rewardId unitId", web: "lib/modules/reward/reward-actions.ts:100 redeemRewardAction", can: ["member.loyalty.fulfil"], guard: redeemGuard }, // ชั้น 3
+    // เว็บอ่านค่านี้ได้ทุกคนที่เปิดหน้าบัตรได้ — ทางแอปเหลือเฉพาะช่องของหน้าร้าน
+    "giftcards.settings.get": { input: "", web: "lib/modules/giftcard/giftcard-actions.ts:189 getGiftCardSettingsAction", can: ["member.customer.read"], filter: giftSettingsForApp }, // ชั้น 1
+    // เว็บค้นยอดได้จากรายการบัตร (สิทธิ์อ่านสมาชิก) — ทางแอปต้องพิมพ์เลขเต็ม + จำกัดครั้งกันไล่เลข
+    "giftcards.balance": { input: "", web: "lib/modules/giftcard/giftcard-actions.ts:239 listGiftCardsAction", guard: giftBalanceGuard }, // ชั้น 1
+    "giftcards.sell": { input: "buyerCustomerId expiresAt message payMethods recipient satang unitId", web: "lib/modules/giftcard/giftcard-actions.ts:90 sellGiftCardAction", fields: { expiresAt: [] }, guard: giftSellGuard }, // ชั้น 3
+    // เว็บมี action แต่ไม่มีปุ่ม — สิทธิ์เดียวกับการขาย + เงินลงสาขาของคนรับ
+    "giftcards.reload": { input: "payMethods satang unitId", web: "lib/modules/giftcard/giftcard-actions.ts:123 reloadGiftCardAction", guard: giftReloadGuard }, // ชั้น 3
+    // เว็บไม่มีปุ่ม — คีย์ดูแลบัตร (ผู้จัดการไม่ได้โดยปริยาย) + ยืนยัน + เหตุผล + บัตรของสาขา/สมาชิกที่มองเห็น
+    "giftcards.pin.reissue": { input: "reason", web: "lib/modules/giftcard/giftcard-actions.ts:202 suspendGiftCardAction", guard: giftPinGuard }, // ชั้น 4 (PIN เดิมใช้ไม่ได้ทันที — ย้อนไม่ได้)
     "segments.delete": { input: "reason", web: "lib/modules/member/segments-actions.ts:99 deleteSegmentAction", can: ["member.customer.read"] },
   },
   closed: {
@@ -101,11 +114,11 @@ export const MEMBER_APP_ACCESS: AppAccessTable = {
     "tiers.setManual", "tiers.history", "tiers.reviewNow", "points.quoteBurn", "points.adjust",
     "points.transfer", "points.reverse", "points.expiring", "points.rules.list", "points.rules.upsert", "points.rules.toggle", "points.settings.get",
     "points.settings.set", "stamps.cards.create", "stamps.cards.update", "stamps.cards.toggle",
-    "stamps.stats", "rewards.list", "rewards.create", "rewards.update", "rewards.toggle", "rewards.redeem",
+    "stamps.stats", "rewards.create", "rewards.update", "rewards.toggle",
     "wallet.quote", "vouchers.templates.list", "vouchers.templates.create",
     "vouchers.templates.update", "vouchers.templates.toggle", "vouchers.list", "vouchers.issue", "vouchers.validate", "vouchers.cancel",
-    "giftcards.list", "giftcards.sell", "giftcards.balance", "giftcards.use", "giftcards.reload", "giftcards.transfer", "giftcards.suspend",
-    "giftcards.settings.get", "giftcards.settings.set", "giftcards.preRegVat", "members.summary", "members.recommendOffer", "members.history",
+    "giftcards.list", "giftcards.use", "giftcards.transfer", "giftcards.suspend",
+    "giftcards.settings.set", "giftcards.preRegVat", "members.summary", "members.recommendOffer", "members.history",
     "segments.fields", "segments.list", "segments.get", "segments.create", "segments.update", "segments.count", "segments.members",
     "campaigns.list", "campaigns.get", "campaigns.create", "campaigns.update", "campaigns.preview", "campaigns.testSend", "campaigns.send",
     "campaigns.cancel", "campaigns.stats", "journeys.list", "journeys.presets", "journeys.get", "journeys.create", "journeys.update",
