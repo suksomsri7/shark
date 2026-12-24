@@ -39,6 +39,8 @@ import {
   POSTING_OPS,
   assistantLimitFor,
   fenceAmountOf,
+  postingAmountOf,
+  unreadableAmountMessage,
   fenceOf,
   fenceWarningsOf,
   filedMonthsAmong,
@@ -52,6 +54,9 @@ import { isLegalWarningCode } from "@/lib/core/settings/legal/warnings";
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ◂
 import { neutralAiWords } from "./neutral-words"; // H2-R1 ◂
 import { detailLines, idNamesOf, payloadFields } from "./payload-detail"; // H2-R1 ◂
+import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
+import { fcText } from "@/lib/modules/account/fx-shared"; // H2-R2 (S1) ◂
+import { OP_KIND_MISMATCH_TH } from "./op-kind-match"; // H2-R2 (M5) ◂
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. ผู้กระทำ (actor) ของฝั่ง AI
@@ -914,12 +919,19 @@ async function documentLabelOf(
   };
 }
 
+/** ทรัพยากรแรกของ path ที่ `{id}` ชี้ — ค้นชื่อได้ครบ (payload-detail) ⇒ ไม่เจอ = "ไม่พบในร้าน" จริง */
+const ID_LOOKED_UP = new Set(["documents", "contacts", "products", "finance-accounts", "cheques", "payment-requests", "assets", "goods-receipts", "stock-documents", "marketplace", "reconcile", "payment-files", "recurring-rules", "deferrals"]);
+
+/**
+ * คำสรุปบนการ์ด (H2-R2 จัดลำดับใหม่ · M1): บรรทัดหัว = ชื่องาน · เอกสาร · **ยอด** · ผู้ติดต่อ · "ชื่อ" →
+ *   บรรทัดของเซิร์ฟเวอร์ (สมุด · ขยายความยอด · จาก→ไป · เดบิต/เครดิต) → ช่องที่จะบันทึก → ค่าอิสระ (เหตุผล ชื่อ หมายเหตุ) ท้ายสุด ·
+ *   ทุกค่าที่ไม่ใช่ข้อความของเราผ่าน `cardText` (ปลอมบรรทัด/ซ่อนอักขระไม่ได้)
+ */
 async function summarize(prepared: Prepared, tenantId: string, systemId: string): Promise<string> {
   const { op, input, params, args } = prepared;
   const body = rec(input);
-  const label = ownAiEnabled() ? op.label : neutralAiWords(op.label);
-  const parts: string[] = [label];
-  const shown = new Set<string>(); // ช่องที่บรรทัดหัวบอกแล้ว — ที่เหลือทุกช่องต้องอยู่ในบรรทัดรายละเอียด
+  const parts: string[] = [ownAiEnabled() ? op.label : neutralAiWords(op.label)];
+  const shown = new Set<string>(); // ช่องที่บอกไปแล้ว — ที่เหลือทุกช่องต้องอยู่ในบรรทัดรายละเอียด
 
   const docType = typeof body.type === "string" ? body.type : typeof body.docType === "string" ? body.docType : null;
   if (docType && DOC_TYPES.includes(docType as (typeof DOC_TYPES)[number])) {
@@ -930,46 +942,58 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
     shown.add("toType");
   }
 
+  const fields: Record<string, unknown> = { ...params, ...body };
+  const names = await idNamesOf(tenantId, fields);
+  names.idSearched = ID_LOOKED_UP.has(op.path.split("/").filter(Boolean)[0] ?? "");
+  const nameOf = (id: unknown) => (typeof id === "string" ? (names.get(id) ?? "ไม่พบในสมุด") : "—");
+
   const docId = params.id ?? body.documentId ?? args.documentId;
   const doc = await documentLabelOf(tenantId, systemId, docId);
   if (doc) {
-    parts.push(doc.text);
+    parts.push(cardText(doc.text));
     for (const k of ["documentId", "id"]) if ((params[k] ?? body[k]) === docId) shown.add(k);
   }
-  if (params.paymentId) parts.push(`รายการชำระ ${String(params.paymentId).slice(-6)}`);
-  if (params.key) parts.push(`งวด ${params.key}`);
-  if (typeof body.period === "string") parts.push(`งวด ${body.period}`);
-  for (const [k, on] of [["paymentId", params.paymentId], ["key", params.key], ["period", typeof body.period === "string"], ["reason", typeof body.reason === "string"]] as const) if (on) shown.add(k);
+  if (params.paymentId) {
+    parts.push(names.has(params.paymentId) ? `รายการชำระ ${names.get(params.paymentId)}` : `รายการชำระ — ไม่พบในร้าน (รหัสลงท้าย ${cardText(params.paymentId.slice(-6))})`); // H2-R2 (S3) ◂
+    shown.add("paymentId");
+  }
+  if (params.key) parts.push(`งวด ${cardText(params.key)}`), shown.add("key");
+  if (typeof body.period === "string") parts.push(`งวด ${cardText(body.period)}`), shown.add("period");
+
+  // ยอดบนหัว = ยอดเดียวกับที่รั้วนับ · งานลงเงินที่อ่านยอดไม่ได้ = บอกตรง ๆ (ไม่ใส่ยอดที่ผู้เรียกส่งมาแทน) ◂
+  const posting = POSTING_OPS.has(op.id);
+  const post = posting ? await postingAmountOf(op.id, input, params, tenantId, systemId) : null;
+  const rows = arr(body.rows).map(rec);
+  const hasFx = op.id === "payments.record" && rows.some((r) => r.fx);
+  const money = rows.reduce((t, r) => t + num(r.amountSatang), 0);
+  const wht = rows.reduce((t, r) => t + num(r.whtAmountSatang), 0);
+  const amount = posting ? (post?.satang ?? 0) : (await fenceAmountOf(op.id, input, params, tenantId, systemId)) || (op.id === "documents.get" ? 0 : (doc?.amountSatang ?? 0));
+  if (posting && !post) parts.push("ยอด: ระบบอ่านยอดไม่ได้");
+  else if (amount > 0) {
+    parts.push(`ยอด ${bahtText(amount)} บาท${!hasFx && wht > 0 && money + wht === amount ? ` (เงิน ${bahtText(money)} + หัก ณ ที่จ่าย ${bahtText(wht)})` : ""}`);
+    for (const k of ["amountSatang", "amount", "tieOffSatang", "costSatang", "totalSatang"]) if (body[k] === amount) shown.add(k);
+  }
 
   const contactId = body.contactId ?? body.keepId ?? args.contactId ?? params.id;
   const ownContact = await contactNameOf(tenantId, systemId, contactId);
   const contactName = ownContact ?? doc?.contact ?? null;
-  if (contactName) parts.push(`ผู้ติดต่อ ${contactName}`);
+  if (contactName) parts.push(`ผู้ติดต่อ ${cardText(contactName)}`);
   if (ownContact) for (const k of ["contactId", "keepId", "id"]) if ((body[k] ?? params[k]) === contactId) shown.add(k);
-  if (typeof body.name === "string") {
-    parts.push(`"${body.name}"`);
-    if (op.id !== "contacts.update") shown.add("name");
-  }
   if (typeof body.mergeId === "string") {
     const other = await contactNameOf(tenantId, systemId, body.mergeId);
-    if (other) {
-      parts.push(`รวมกับ "${other}"`);
-      shown.add("mergeId");
-    }
+    if (other) parts.push(`รวมกับ "${cardText(other)}"`), shown.add("mergeId");
+  }
+  if (typeof body.name === "string") {
+    parts.push(`"${cardText(body.name)}"`);
+    if (op.id !== "contacts.update") shown.add("name");
   }
 
-  // H2-R1 ข้อ 2 ▸ ยอดบนหัว = ยอดเดียวกับที่รั้วนับ (ทุกแถวรวมกัน ไม่ใช่แถวแรก · JV = เดบิตรวม) ◂
-  const rows = arr(body.rows).map(rec);
-  const money = rows.reduce((s, r) => s + num(r.amountSatang), 0);
-  const wht = rows.reduce((s, r) => s + num(r.whtAmountSatang), 0);
-  const own = typeof body.amountSatang === "number" ? body.amountSatang : 0;
-  const amount = (await fenceAmountOf(op.id, input, params, tenantId, systemId)) || own || (op.id === "documents.get" ? 0 : (doc?.amountSatang ?? 0));
-  if (amount > 0) {
-    parts.push(`ยอด ${bahtText(amount)} บาท${wht > 0 && money + wht === amount ? ` (เงิน ${bahtText(money)} + หัก ณ ที่จ่าย ${bahtText(wht)})` : ""}`);
-    if (amount === own) shown.add("amountSatang");
-  }
+  const lines: string[] = [];
+  // H2-R2 (M2) ▸ ร้านมีหลายสมุด: บอกเล่มที่จะลงมือจริง (จาก systemId ไม่ใช่ชื่อที่ผู้เรียกส่ง) ◂
+  const books = await tenantDb({ tenantId }).appSystem.findMany({ where: { type: "ACCOUNT" }, select: { id: true, name: true } });
+  if (books.length > 1) lines.push(`สมุด: ${cardText(books.find((b) => b.id === systemId)?.name) || "ไม่พบสมุดนี้ในร้าน"}`);
+  lines.push(...(post?.lines ?? []).map(cardText));
 
-  if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
   // TAXOPT2 ▸ วิธีปัด VAT: การ์ดยืนยันแสดง ก่อน → หลัง + ผลที่ตามมาเป็นภาษาไทย ◂
   if (op.id === "settings.vat-rounding.update" && (body.vatRounding === "LINE" || body.vatRounding === "DOCUMENT")) {
     const { getSettings } = await import("@/lib/modules/account/service");
@@ -979,17 +1003,11 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
     parts.push(VAT_ROUNDING_EFFECT_TH);
     shown.add("vatRounding");
   }
-
-  // H2-R1 ข้อ 2 ▸ รายละเอียดใต้หัว: ทุกช่องที่จะบันทึกต้องอยู่บนการ์ด (รหัสแถว = ชื่อจริงในร้าน) ◂
-  const fields = { ...params, ...body };
-  const names = await idNamesOf(tenantId, fields);
-  const nameOf = (id: unknown) => (typeof id === "string" ? (names.get(id) ?? "ไม่พบในสมุด") : "—");
-  const lines: string[] = [];
   if (op.id === "journal.create") {
     for (const raw of arr(body.lines)) {
       const l = rec(raw);
       const [side, v] = num(l.debitSatang) > 0 ? ["เดบิต", num(l.debitSatang)] : ["เครดิต", num(l.creditSatang)];
-      lines.push(`${side} ${nameOf(l.accountId)} ${bahtText(v as number)} บาท${l.contactId ? ` · ผู้ติดต่อ ${nameOf(l.contactId)}` : ""}${typeof l.memo === "string" && l.memo ? ` · ${l.memo}` : ""}`);
+      lines.push(`${side} ${nameOf(l.accountId)} ${bahtText(v as number)} บาท${l.contactId ? ` · ผู้ติดต่อ ${nameOf(l.contactId)}` : ""}${typeof l.memo === "string" && l.memo ? ` · ${cardText(l.memo)}` : ""}`);
     }
     shown.add("lines");
   } else if (op.id === "finance.transfer") {
@@ -999,10 +1017,16 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
     const { assistantLimitsView } = await import("@/lib/modules/account/assistant-limits");
     const cur = new Map((await assistantLimitsView({ tenantId, systemId })).rows.map((r) => [r.roleKey, r]));
     const text = (v: unknown) => (v === undefined || v === "default" ? "ตามเพดานอนุมัติของแต่ละคน" : v === null ? "ไม่จำกัด" : `${bahtText(num(v))} บาท`);
-    for (const [role, v] of Object.entries(rec(body.limits))) lines.push(`${cur.get(role)?.roleName ?? role}: ${text(cur.get(role)?.limitSatang)} → ${text(v)}`);
+    for (const [role, v] of Object.entries(rec(body.limits))) lines.push(`${cardText(cur.get(role)?.roleName ?? role)}: ${text(cur.get(role)?.limitSatang)} → ${text(v)}`);
     shown.add("limits");
   }
-  lines.push(...detailLines(payloadFields(fields), names, shown).map((d) => `${d.label}: ${d.value}`));
+  // H2-R1 ข้อ 2 ▸ ทุกช่องที่จะบันทึกต้องอยู่บนการ์ด (รหัสแถว = ชื่อจริงในร้าน) · H2-R2 (S1) ▸ สกุลต่างประเทศ: ตัดยอดบาทที่ตัวลงมือไม่ใช้ และหน่วยย่อยดิบ ◂
+  const view = payloadFields(fields);
+  if (hasFx) {
+    if (!post) for (const r of rows) if (r.fx) lines.push(`ที่ส่งมา: ${fcText(num(rec(r.fx).fcAmount), "(สกุลต่างประเทศ)")} อัตรา ${cardText(rec(r.fx).rate)}`);
+    view.rows = rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !(r.fx && (k === "amountSatang" || k === "fx")))));
+  }
+  lines.push(...detailLines(view, names, shown).map((d) => `${d.label}: ${d.value}`));
   return [parts.join(" · "), ...lines].join("\n");
 }
 
@@ -1114,16 +1138,43 @@ async function fenceProposal(
     void _drop;
     prepared.input = rest;
   }
-  const amountSatang = await fenceAmountOf(op.id, prepared.input, prepared.params, tenantId, systemId);
+  const facts = await accountFenceFacts(op.id, prepared.input, prepared.params, tenantId, systemId);
   let limit: ProposalFence["limit"] = null;
-  if (opts.viewer && POSTING_OPS.has(op.id) && amountSatang > 0) {
+  if (opts.viewer && POSTING_OPS.has(op.id) && (facts.fence.amountSatang > 0 || facts.fence.amountUnknown)) {
     const lim = await assistantLimitFor(tenantId, systemId, opts.viewer, opts.askerUserId ?? null);
     limit = { roleName: lim.roleName, limitSatang: lim.limitSatang };
-    if (lim.limitSatang !== null && amountSatang > lim.limitSatang) return { error: overLimitMessage("asker", amountSatang, lim) };
+    if (lim.limitSatang !== null && facts.fence.amountUnknown) return { error: unreadableAmountMessage("asker", lim) }; // H2-R2 (S2) ◂
+    if (lim.limitSatang !== null && facts.fence.amountSatang > lim.limitSatang) return { error: overLimitMessage("asker", facts.fence.amountSatang, lim) };
   }
+  const fence: ProposalFence = {
+    askedBy: opts.viewer ? { userId: opts.askerUserId ?? null, role: opts.viewer.role ?? null } : null,
+    ...facts.fence,
+    limit,
+    modelAckIgnored,
+    ...(opts.external ? { external: opts.external } : {}),
+  };
+  return { fence, twoStep: facts.twoStep };
+}
+
+/**
+ * H2-R2 (S4 · M3) ▸ ส่วนของรั้วที่คิดจาก "สิ่งที่จะลงมือ" ล้วน ๆ (ยอด · กลับไม่ได้ · เดือนที่ยื่นแล้ว · คำเตือน) — ตัวเดียวทั้งตอนเสนอและตอนแก้ก่อนอนุมัติ
+ *   (ผู้ถาม · วงเงินของผู้ถาม · ที่มา · ชุด ไม่ขึ้นกับค่าที่แก้ — ผู้เรียกคงของเดิม) ◂
+ */
+export async function accountFenceFacts(
+  opId: string,
+  input: unknown,
+  params: Record<string, string>,
+  tenantId: string,
+  systemId: string,
+): Promise<{ fence: Pick<ProposalFence, "irreversible" | "filedMonths" | "amountSatang" | "amountUnknown" | "warnings">; twoStep: boolean }> {
+  const op = opOf(opId);
+  if (!op) throw new Error("ไม่รู้จักคำสั่งบัญชีของข้อเสนอนี้");
+  const posting = POSTING_OPS.has(op.id);
+  const post = posting ? await postingAmountOf(op.id, input, params, tenantId, systemId) : null;
+  const amountSatang = posting ? (post?.satang ?? 0) : await fenceAmountOf(op.id, input, params, tenantId, systemId);
   // เดือนที่ยื่นแล้ว: เฉพาะงานที่ "ลงบัญชี" (ร่างเอกสารลงวันที่ย้อนเดือนยังไม่แตะตัวเลขที่ยื่น — ตอนออกเอกสารจึงตรวจ) ◂
   const baseCat = irreversibleCategoryOf(op);
-  const months = POSTING_OPS.has(op.id) || baseCat ? await monthsTouched(op.id, prepared.input, prepared.params, tenantId, systemId) : [];
+  const months = posting || baseCat ? await monthsTouched(op.id, input, params, tenantId, systemId) : [];
   const filedMonths = await filedMonthsAmong(tenantId, systemId, months);
   const cat = baseCat ?? (filedMonths.length > 0 ? "FILED_MONTH" : null);
   const irreversible = cat
@@ -1134,18 +1185,8 @@ async function fenceProposal(
         cannotUndoTh: filedMonths.length && cat !== "FILED_MONTH" ? `${IRREVERSIBLE_TEXT[cat].cannotUndoTh} · ${IRREVERSIBLE_TEXT.FILED_MONTH.cannotUndoTh}` : IRREVERSIBLE_TEXT[cat].cannotUndoTh,
       }
     : null;
-  const warnings = await knownWarningsOf(op.id, prepared.params, tenantId, systemId);
-  const fence: ProposalFence = {
-    askedBy: opts.viewer ? { userId: opts.askerUserId ?? null, role: opts.viewer.role ?? null } : null,
-    irreversible,
-    filedMonths,
-    amountSatang,
-    limit,
-    warnings,
-    modelAckIgnored,
-    ...(opts.external ? { external: opts.external } : {}),
-  };
-  return { fence, twoStep: irreversible !== null };
+  const warnings = await knownWarningsOf(op.id, params, tenantId, systemId);
+  return { fence: { irreversible, filedMonths, amountSatang, ...(posting && !post ? { amountUnknown: true as const } : {}), warnings }, twoStep: irreversible !== null };
 }
 
 /**
@@ -1172,10 +1213,12 @@ export async function accountPreConfirm(
   }
   if (systemId && POSTING_OPS.has(op.id)) {
     // audit 1214 S2-A (R2 ต่ำ) ▸ ยอด ณ ตอนยืนยัน (เอกสารอาจถูกแก้หลังเสนอ) — ใช้ค่าที่สูงกว่าระหว่างยอดตอนเสนอกับยอดตอนนี้ ◂
-    const now = await fenceAmountOf(op.id, payload.input, rec(payload.params) as Record<string, string>, tenantId, systemId);
-    const amount = Math.max(fence?.amountSatang ?? 0, now);
-    if (amount > 0) {
+    //   H2-R2 (S2) ▸ อ่านยอด ณ ตอนนี้ไม่ได้ (แถวหาย/ค่าไม่ครบ) = คนที่มีวงเงินยืนยันไม่ได้ แม้ตอนเสนอเคยอ่านได้ ◂
+    const now = await postingAmountOf(op.id, payload.input, rec(payload.params) as Record<string, string>, tenantId, systemId);
+    const amount = Math.max(fence?.amountSatang ?? 0, now?.satang ?? 0);
+    if (amount > 0 || !now) {
       const lim = await assistantLimitFor(tenantId, systemId, m, userId);
+      if (lim.limitSatang !== null && !now) return { note: unreadableAmountMessage("confirmer", lim) };
       if (lim.limitSatang !== null && amount > lim.limitSatang) return { note: overLimitMessage("confirmer", amount, lim) };
     }
   }
@@ -1217,6 +1260,7 @@ export async function dispatchAccountKind(
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
   const op = accountToolOps().find((o) => o.id === opId);
   if (!op || op.kind === "read") throw new Error("ไม่รู้จักคำสั่งบัญชีของข้อเสนอนี้");
+  if (accountKindOf(op.id) !== kind) throw new Error(OP_KIND_MISMATCH_TH); // H2-R2 (M5) ◂
 
   const boundSystemId = typeof payload.systemId === "string" ? payload.systemId : undefined;
   const system = await findAccountSystem(tenantId, { systemId: boundSystemId });

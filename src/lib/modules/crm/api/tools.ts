@@ -10,6 +10,9 @@
 //    ที่ยังเสนอ "kind เดิม" (`crm_create_lead` · payload name/phone/email) ให้ทางเดิมของ proposals.ts สร้างผู้ติดต่อเหมือนก่อน C1.10
 // 🔴 ไฟล์นี้อยู่ในโมดูล จึงห้าม import `@/lib/ai/*` (วงกลม + เส้นข้ามโมดูล)
 
+import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
+import { detailLines, idNamesOf } from "@/lib/ai/payload-detail"; // H2-R2 (M4) ◂
+import { OP_KIND_MISMATCH_TH } from "@/lib/ai/op-kind-match"; // H2-R2 (M5) ◂
 import { createHash } from "node:crypto";
 import { tenantDb } from "@/lib/core/db";
 import type { MembershipCtx } from "@/lib/core/rbac";
@@ -285,30 +288,40 @@ function trimResult(value: unknown): unknown {
 
 const baht = (satang: number) => `฿${(satang / 100).toLocaleString("th-TH")}`;
 
-/** สรุปภาษาไทยของข้อเสนอ (การ์ดยืนยัน) — บอกว่ากำลังจะทำอะไร ไม่อ่านข้อมูลของร้านเพิ่ม */
+/** ช่องที่บรรทัดหัวแสดงค่าเต็มแล้ว (ที่เหลือทุกช่องอยู่ในบรรทัดรายละเอียด) · `rows` = นำเข้าทีละหลายร้อยแถว บอกจำนวน */
+const HEAD_KEYS = ["firstName", "lastName", "name", "title", "valueSatang", "expectedCloseAt", "nextStep", "subject", "body", "note", "description", "optOut", "targetSatang", "targetDeals", "enabled", "rows"];
+
+/**
+ * สรุปภาษาไทยของข้อเสนอ (การ์ดยืนยัน) — ทำอะไรกับใคร + **ค่าใหม่ทุกช่องที่จะเปลี่ยน** (H2-R2 M4: เบอร์ · อีเมล · ชื่อขั้น · ชื่อผู้ดูแล)
+ *   ค่าติดต่ออยู่ในบรรทัดรายละเอียดเท่านั้น: โมเดล/บันทึกการกระทำได้แค่บรรทัดแรก (`summaryHead`) · คนที่ยืนยันงานนี้ไม่ได้เห็นแบบปิดเบอร์/อีเมล (ai/pii-view.ts)
+ */
 async function summarize(p: Prepared, tenantId: string, systemId: string): Promise<string> {
   const b = isRecord(p.input) ? p.input : {};
-  const parts: string[] = [p.op.label];
+  const names = await idNamesOf(tenantId, p.params, b);
+  names.idSearched = true; // {id} ของ op CRM ชี้ผู้ติดต่อ/ดีล/บริษัท/ลำดับ ซึ่งค้นครบ
+  const parts: string[] = [p.op.label]; // ข้อเท็จจริงของเซิร์ฟเวอร์ (มาก่อน)
+  const target = p.params.id ? names.get(p.params.id) : undefined;
+  if (target) parts.push(`ของ "${target}"`);
+  const free: string[] = []; // ค่าที่ผู้เรียกพิมพ์ (อยู่ท้าย)
   const name = [b.firstName, b.lastName].filter((x) => typeof x === "string" && x).join(" ");
-  if (name) parts.push(`"${name}"`);
-  if (typeof b.name === "string" && b.name) parts.push(`"${b.name}"`);
-  if (typeof b.title === "string" && b.title) parts.push(`"${b.title}"`);
+  if (name) free.push(`"${name}"`);
+  if (typeof b.name === "string" && b.name) free.push(`"${b.name}"`);
+  if (typeof b.title === "string" && b.title) free.push(`"${b.title}"`);
   if (typeof b.valueSatang === "number") parts.push(`มูลค่า ${baht(b.valueSatang)}`);
-  if (typeof b.type === "string") parts.push(`ชนิด ${b.type}`);
-  if (typeof b.stageId === "string") parts.push("ไปขั้นที่เลือก");
+  if (typeof b.stageId === "string") parts.push(`ไปขั้น "${names.get(b.stageId) ?? "ที่เลือก"}"`);
   if (typeof b.expectedCloseAt === "string") parts.push(`คาดว่าปิด ${b.expectedCloseAt}`);
-  if (typeof b.nextStep === "string" && b.nextStep) parts.push(`ขั้นถัดไป: ${b.nextStep}`);
-  if (isRecord(b.deal) && typeof b.deal.title === "string") parts.push(`เปิดดีล "${b.deal.title}"`);
-  if (isRecord(b.company) && isRecord(b.company.new) && typeof b.company.new.name === "string") parts.push(`สร้างบริษัท "${b.company.new.name}"`);
+  if (typeof b.nextStep === "string" && b.nextStep) free.push(`ขั้นถัดไป: ${b.nextStep}`);
+  if (isRecord(b.deal) && typeof b.deal.title === "string") free.push(`เปิดดีล "${b.deal.title}"`);
+  if (isRecord(b.company) && isRecord(b.company.new) && typeof b.company.new.name === "string") free.push(`สร้างบริษัท "${b.company.new.name}"`);
   // CRM C2.11 ▸ ข้อเสนอของชุดที่สอง: หัวข้อจดหมาย · ลำดับที่จะใส่ · ผู้ดูแลที่จะมอบให้ (การ์ดยืนยันต้องบอกว่ากำลังจะทำอะไรกับใคร) ◂
-  if (typeof b.subject === "string" && b.subject) parts.push(`หัวข้อ "${b.subject}"`);
+  if (typeof b.subject === "string" && b.subject) free.push(`หัวข้อ "${b.subject}"`);
   // ข้อความที่จะถูกบันทึกแสดงทั้งหมด (ไม่ตัด) — คนอนุมัติต้องอ่านได้ครบ
   for (const [k, label] of [["body", "เนื้อหา"], ["note", "หมายเหตุ"], ["description", "รายละเอียด"]] as const) {
     const v = b[k];
-    if (typeof v === "string" && v.trim()) parts.push(`${label}: ${v.trim()}`);
+    if (typeof v === "string" && v.trim()) free.push(`${label}: ${v.trim()}`);
   }
-  if (typeof b.sequenceId === "string" && b.sequenceId) parts.push("เข้าลำดับการติดตามที่เลือก");
-  if (typeof b.userId === "string" && b.userId) parts.push("มอบให้ผู้ดูแลที่เลือก");
+  if (typeof b.sequenceId === "string" && b.sequenceId) parts.push(`เข้าลำดับการติดตาม "${names.get(b.sequenceId) ?? "ที่เลือก"}"`);
+  if (typeof b.userId === "string" && b.userId) parts.push(`มอบให้ผู้ดูแล "${names.get(b.userId) ?? "ที่เลือก"}"`);
   if (b.userId === null) parts.push("เอาผู้ดูแลออก");
   // REVIEW-FIX S2 ▸ การ์ดต้องบอก "ค่าที่ตัดสินใจ" ให้ชัด — ไม่ใช่แค่ชื่อคำสั่ง (ภาษาคนทั่วไป ไม่ใช้ศัพท์เทคนิค) ◂
   if (typeof b.optOut === "boolean") {
@@ -325,7 +338,12 @@ async function summarize(p: Prepared, tenantId: string, systemId: string): Promi
     if (row) parts.push(`ยอดค่าคอมมิชชัน ${baht(Number(row.amountSatang))}`);
   }
   if (typeof b.enabled === "boolean") parts.push(b.enabled ? "เปิดใช้งาน" : "ปิดไว้");
-  return parts.join(" · ");
+  // ช่องที่หัวแสดงชื่อจริงแล้วไม่ซ้ำ · หาชื่อไม่เจอ = ให้บรรทัดรายละเอียดบอกว่าไม่พบ
+  const skip = new Set(HEAD_KEYS);
+  for (const k of ["stageId", "sequenceId", "userId"]) if (typeof b[k] === "string" && names.has(b[k] as string)) skip.add(k);
+  if (b.userId === null) skip.add("userId");
+  const lines = detailLines({ ...(target ? {} : p.params), ...b }, names, skip).map((d) => `${d.label}: ${d.value}`);
+  return [[...parts, ...free].map(cardText).join(" · "), ...lines].join("\n");
 }
 
 function flatPayload(p: Prepared): Record<string, unknown> {
@@ -429,7 +447,7 @@ function legacyLeadProposal(rawArgs: unknown): CrmToolOutcome {
   if (email) payload.email = email;
   if (note) payload.note = note;
   const contact = phone ? ` (เบอร์ ${phone})` : email ? ` (อีเมล ${email})` : "";
-  return { mode: "propose", kind: LEGACY_LEAD, summary: `บันทึกลูกค้ามุ่งหวัง "${name}"${contact}`, payload };
+  return { mode: "propose", kind: LEGACY_LEAD, summary: cardText(`บันทึกลูกค้ามุ่งหวัง "${name}"${contact}`), payload };
 }
 
 /**
@@ -479,7 +497,8 @@ export async function dispatchCrmKind(ctx: CrmToolCtx, kind: string, rawPayload:
     ctx.proposalId && ctx.proposalId.length > 0 ? ctx.proposalId : `kind-${createHash("sha256").update(`${kind}\n${JSON.stringify(payload)}`).digest("hex").slice(0, 24)}`;
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
   const op = crmToolOps().find((o) => o.id === opId);
-  if (!op || op.kind === "read" || crmKindOf(op.id) !== kind) throw new Error("ไม่รู้จักคำสั่งของ CRM ในข้อเสนอนี้");
+  if (op && crmKindOf(op.id) !== kind) throw new Error(OP_KIND_MISMATCH_TH); // H2-R2 (M5) ◂
+  if (!op || op.kind === "read") throw new Error("ไม่รู้จักคำสั่งของ CRM ในข้อเสนอนี้");
   const system = await findCrmSystem(ctx.tenantId, typeof payload.systemId === "string" ? payload.systemId : ctx.systemId);
   if (!system) throw new Error(NO_SYSTEM);
   if (!system.v2) throw new Error(V1_TH);

@@ -104,8 +104,8 @@ const SOURCE_OPTS: Opt[] = [
   { id: "AI", name: "ผู้ช่วย AI" },
 ];
 
-// H2 ▸ ปิด AI ของเราเอง: การ์ดที่มาจาก AI = AI ภายนอกที่เชื่อมไว้ (ค่า id เดิม) ◂
-const SOURCE_OPTS_EXTERNAL: Opt[] = SOURCE_OPTS.map((o) => (o.id === "AI" ? { ...o, name: "AI ภายนอก" } : o));
+// H2 ▸ ปิด AI ของเราเอง: ใช้คำกลาง "AI" (H2-R2 L4 · ค่า id เดิม) ◂
+const SOURCE_OPTS_EXTERNAL: Opt[] = SOURCE_OPTS.map((o) => (o.id === "AI" ? { ...o, name: "AI" } : o));
 
 type ActDef = { type: string; label: string; value: ValueKind; extra?: "message" | "checklist" | "createCard" | "amount" };
 

@@ -75,7 +75,7 @@ function toDto(row: InboxRow): InboxItemDto {
     title: row.title,
     note: row.note,
     source: VALID_SOURCES.has(row.source as KanbanInboxSource) ? (row.source as KanbanInboxSource) : "MANUAL",
-    sourceLabel: (row.source === "AI" && !ownAiEnabled() ? "AI ภายนอก" : SOURCE_LABEL[row.source]) ?? "จดไว้เอง",
+    sourceLabel: (row.source === "AI" && !ownAiEnabled() ? "จาก AI" : SOURCE_LABEL[row.source]) ?? "จดไว้เอง",
     fileIds: fileIdsOf(row.fileIds),
     status: row.status,
     movedCardId: row.movedCardId,

@@ -15,6 +15,9 @@
 // 🔴 ไฟล์นี้อยู่ในโมดูล จึงห้าม import `@/lib/ai/*` (จะกลายเป็นวงกลม + เส้นข้ามโมดูล)
 
 // 🔴 ใช้ `tenantDb` เท่านั้น (ผูก tenant ให้แล้ว) — โมดูลนี้ไม่ import `prisma` ดิบ (ด่าน F5)
+import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
+import { detailLines, idNamesOf } from "@/lib/ai/payload-detail"; // H2-R2 (M4) ◂
+import { OP_KIND_MISMATCH_TH } from "@/lib/ai/op-kind-match"; // H2-R2 (M5) ◂
 import { createHash } from "node:crypto";
 import { tenantDb } from "@/lib/core/db";
 import { htmlToText } from "@/lib/core/sanitize";
@@ -430,6 +433,11 @@ async function nameOfMember(tenantId: string, systemId: string, customerId: unkn
   return name || row.memberCode || null;
 }
 
+/** ช่องที่บรรทัดหัวแสดงค่าเต็มแล้ว — ที่เหลือทุกช่องอยู่ในบรรทัดรายละเอียด (H2-R2 M4) */
+const HEAD_KEYS = ["firstName", "lastName", "name", "status", "channel", "granted", "add", "remove", "points", "delta", "satang", "count", "content", "variantB", "body", "description", "enabled", "scheduledAt", "reason", "channels", "number", "decision"];
+/** การ์ดของ op เหล่านี้เขียน ก่อน → หลัง ครบทุกช่องเองแล้ว */
+const FULL_CARD_OPS = new Set(["giftcards.settings.set", "giftcards.preRegVat", "points.settings.set"]);
+
 async function summarize(prepared: Prepared, tenantId: string, systemId: string): Promise<string> {
   const { op, input, params } = prepared;
   const body = isRecord(input) ? input : {};
@@ -576,7 +584,18 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
     }
   }
   if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
-  return parts.join(" · ");
+  const head = parts.map(cardText).join(" · ");
+  if (FULL_CARD_OPS.has(op.id)) return head;
+  // H2-R2 (M4) ▸ ค่าใหม่ทุกช่องที่จะเปลี่ยน (เบอร์ · อีเมล · ผู้ดูแล · สาขา · ฟิลด์ที่ร้านสร้าง) — ค่าติดต่ออยู่เฉพาะบรรทัดรายละเอียด:
+  //   โมเดล/บันทึกได้แค่บรรทัดแรก · คนที่ยืนยันงานนี้ไม่ได้เห็นแบบปิดเบอร์/อีเมล (ai/pii-view.ts) ◂
+  const names = await idNamesOf(tenantId, params, body);
+  names.idSearched = true;
+  const skip = new Set(HEAD_KEYS);
+  if (who) skip.add("id");
+  if (typeof params.key === "string") skip.add("key");
+  if (Array.isArray(body.customerIds) && body.customerIds.length > 10) skip.add("customerIds"); // หัวบอกจำนวนแล้ว
+  const lines = detailLines({ ...params, ...body }, names, skip).map((d) => `${d.label}: ${d.value}`);
+  return [head, ...lines].join("\n");
 }
 
 /**
@@ -745,6 +764,7 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
   const op = memberToolOps().find((o) => o.id === opId);
   if (!op || op.kind === "read") throw new Error("ไม่รู้จักคำสั่งของระบบสมาชิกในข้อเสนอนี้");
+  if (memberKindOf(op.id) !== kind) throw new Error(OP_KIND_MISMATCH_TH); // H2-R2 (M5) ◂
 
   const boundSystemId = typeof payload.systemId === "string" ? payload.systemId : (ctx.systemId ?? undefined);
   const system = await findMemberSystem(tenantId, { systemId: boundSystemId });

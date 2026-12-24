@@ -2904,6 +2904,7 @@
     "emptyAction": "Connect an external AI",
     "netError": "That did not work. Please try again.",
     "amount": "Amount",
+    "amountUnknown": "The system cannot read this amount",
     "baht": "{amount} baht",
     "planHeading": "{count} jobs in one go",
     "aiSays": "The AI wrote: {text}",

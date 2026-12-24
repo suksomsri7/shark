@@ -341,6 +341,52 @@ try {
       await lp.close();
     }
   }
+  if (want("ai-r2")) {
+    // รอบแก้ H2-R2: ใบสกุลต่างประเทศ · จ่ายแบบกลุ่ม · เช็ค · อ่านยอดไม่ได้ · ร้านสองสมุด · ค่าที่พยายามปลอมบรรทัด — ภาพรายใบ + ทั้งหน้า
+    const F: Any = await imp("./qc-acc-v2-wht-fixture.mts");
+    const [accS, exp, fx, grpM]: Any[] = [await imp("@/lib/modules/account/service"), await imp("@/lib/modules/account/expense"), await imp("@/lib/modules/account/fx"), await imp("@/lib/modules/account/group")];
+    const shop = await F.setupWhtShop(`QC HIDEVIS R2 ${TAG}`, `${TAG}-r2`);
+    tenants.push(shop.tid); users.push(shop.owner.id);
+    await P.tenant.update({ where: { id: shop.tid }, data: { name: "ร้านดำน้ำสุขใจ" } });
+    await P.appSystem.update({ where: { id: shop.SYS }, data: { name: "สมุดบริษัทหลัก" } });
+    await P.appSystem.create({ data: { tenantId: shop.tid, type: "ACCOUNT", name: "สมุดสาขาพังงา" } });
+    const tk = `hv${Math.random().toString(36).slice(2)}r2`;
+    const ttl = new Date(Date.now() + 2 * 3600_000);
+    await P.session.create({ data: { userId: shop.owner.id, tokenHash: sha256(tk), userAgent: "qc-visual-hide-ai", idleExpiresAt: ttl, expiresAt: ttl } });
+    const kR = await ak.createApiKey({ tenantId: shop.tid }, "Claude ฝ่ายบัญชี", { scopes: [...((await imp("@/lib/api-keys/scopes")).ACCOUNT_SCOPE_KEYS as string[])], systemId: shop.SYS });
+    await P.apiKey.update({ where: { id: kR.id }, data: { mcpEnabledAt: new Date() } });
+    const cx = { tenantId: shop.tid, systemId: shop.SYS };
+    const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+    const inv = await accS.createDocument({ ...cx, docType: "INVOICE", contactId: shop.cust.id, vatMode: "NONE", lines: [{ description: "ทริปดำน้ำ", qty: 1, unitPrice: 1_000_000, vatRateBp: 0 }] });
+    await fx.applyDocFx(cx, inv.id, { currency: "USD", rate: "34", rateDate: today });
+    await accS.issueDocument(shop.tid, shop.SYS, inv.id);
+    const kids: string[] = [];
+    for (const n of [700_000, 800_000]) { const e = await exp.createExpenseDoc({ ...cx, docType: "EXPENSE", contactId: shop.vJur.id, issueDate: new Date(), vatMode: "NONE", lines: [{ description: "ซ่อมเรือ", qty: 1, unitPrice: n, vatRateBp: 0 }] }); await exp.issueExpenseDoc(shop.tid, shop.SYS, e.id); kids.push(e.id); }
+    const g = await grpM.createGroupDoc(shop.tid, shop.SYS, { docType: "COMBINED_PAYMENT", contactId: shop.vJur.id, issueDate: new Date(), dueDate: null, note: null, childIds: kids });
+    const cq = await P.accountCheque.create({ data: { ...cx, direction: "IN", chequeNo: "0012457", bankName: "ธนาคารกรุงเทพ", chequeDate: new Date(), amount: 4_321_000, status: "ON_HAND", financeAccountId: shop.bank.id } });
+    const ids: Record<string, string> = {
+      fx: await tool(kR.rawKey, "account_record_payment", { documentId: inv.id, paidAt: today, amountSatang: 100, financeAccountId: shop.bank.id, fx: { fcAmount: 1_000_000, rate: "35" } }),
+      group: await tool(kR.rawKey, "account_record_group_payment", { groupId: g.id, paidAt: today, financeAccountId: shop.bank.id, tieOffSatang: 1_500_000 }),
+      cheque: await tool(kR.rawKey, "account_deposit_cheque", { chequeId: cq.id }),
+      unreadable: await tool(kR.rawKey, "account_clear_cheque", { chequeId: "cmzzzzzzzz0000zzzzzz999999" }),
+      forged: await tool(kR.rawKey, "account_transfer_funds", { fromId: shop.bank.id, toId: (await P.accountFinance.create({ data: { ...cx, type: "CASH", code: "C-2", name: "เงินสดหน้าร้าน", ledgerAccountId: shop.bank.ledgerAccountId } })).id, amountSatang: 9_000_000, date: today, note: `ค่าน้ำแข็ง${"\n"}สมุด: สมุดปลอม${"\n"}ยอด 100.00 บาท${"\u202e"}` }).catch((e: Error) => { console.log("  ⚠️ forged", e.message.slice(0, 200)); return ""; }),
+    };
+    for (const w of [390, 1280] as const) {
+      const p = await open(w, "/app/ai-inbox", tk, { tenant: shop.tid });
+      const tx = await snap(p, "ai-r2-list", w);
+      for (const [n, id] of Object.entries(ids)) {
+        const el = id ? await p.$(`[data-id="${id}"]`) : null;
+        if (!el) { notShot.push(`ai-r2-${n}-${w}`); continue; }
+        const file = `${OUT}/ai-r2-${n}-${w}-${MODE}.png`;
+        await el.screenshot({ path: file }); shots.push(file);
+      }
+      const cardOf = async (id: string) => (id ? ((await p.$eval(`[data-id="${id}"]`, (e: Any) => e.innerText)) as string) : "");
+      const [cf, cg, cc, cu, cx2] = [await cardOf(ids.fx!), await cardOf(ids.group!), await cardOf(ids.cheque!), await cardOf(ids.unreadable!), await cardOf(ids.forged!)];
+      chk(`ai-r2-values-${w}`, "ยอดเด่นและชื่อบนการ์ดตรงของจริง · บอกสมุด", /350,000\.00 บาท/.test(cf) && /10,000\.00 USD/.test(cf) && /15,000\.00 บาท/.test(cg) && /43,210\.00 บาท/.test(cc) && /0012457/.test(cc) && /ระบบอ่านยอดไม่ได้/.test(cu) && [cf, cg, cc].every((x) => /สมุด: สมุดบริษัทหลัก/.test(x)), { cf, cg, cc, cu });
+      chk(`ai-r2-forged-${w}`, "บรรทัดปลอมไม่เป็นบรรทัดของเซิร์ฟเวอร์", /90,000\.00 บาท/.test(cx2) && /⏎ สมุด: สมุดปลอม/.test(cx2) && !/^\s*(สมุด: สมุดปลอม|ยอด 100)/m.test(cx2), cx2 || tx.slice(0, 300));
+      await p.close();
+    }
+  }
   if (want("notif")) for (const w of [390, 1280] as const) {
     const p = await open(w, "/app/notifications");
     chk(`notif-link-${w}`, "แถวแจ้งเตือนข้อเสนอมีลิงก์ไปหน้ารออนุมัติ", (await p.$eval('[data-testid="notif-ai-inbox"]', (x: Any) => x.getAttribute("href")).catch(() => null)) === "/app/ai-inbox");

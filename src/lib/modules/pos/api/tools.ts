@@ -15,6 +15,8 @@
 // 🔴 ไฟล์นี้อยู่ในโมดูล ⇒ ห้าม import `@/lib/ai/*` (วงกลม + เส้นข้ามโมดูล · ข้อสอบ qc-pos-p3.9 ST2/ST3) · ห้าม prisma ดิบ (ใช้ tenantDb)
 // 🔴 ผลของ tool ≤ 8 KB (R2): ตัดแถวตามชนิด + ตัดซ้ำจนพอดี · ตัดคีย์ติดต่อ/เงินเดือนทิ้งเสมอ (ไม่มี tool ไหนอ่านค่าคอมฯ พนักงาน — P3.5 · R2)
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R2 ▸ ข้อความตามสวิตช์ ◂
+import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { tenantDb } from "@/lib/core/db";
 import { evaluate, canAccessUnit, type MembershipCtx } from "@/lib/core/rbac";
 import type { ApiActor } from "@/lib/api/actor";
@@ -302,7 +304,7 @@ async function summarize(p: Prepared, t: Target, tenantId: string): Promise<stri
   if (scopeUnit) parts.push(`สาขา ${await unitName(scopeUnit)}`);
   else if (t.kind === "product") parts.push("ทุกสาขา");
   if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
-  return parts.join(" · ");
+  return parts.map(cardText).join(" · ");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -363,7 +365,8 @@ export async function runPosTool(ctx: PosToolCtx, name: string, rawArgs: unknown
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** CD-4: ข้อเสนอ `void_sale` รุ่นเดิมไม่มีเหตุผล — ใช้ข้อความนี้ลง audit (ทางเดียวกับ sales.void) */
-export const POS_LEGACY_VOID_REASON = "ยกเลิกบิลผ่านผู้ช่วย AI (คำขอเดิม)";
+const POS_LEGACY_VOID_REASON = "ยกเลิกบิลผ่านผู้ช่วย AI (คำขอเดิม)";
+export const posLegacyVoidReason = (): string => (ownAiEnabled() ? POS_LEGACY_VOID_REASON : "ยกเลิกบิลตามข้อเสนอจาก AI (คำขอเดิม)");
 
 export type PosConfirmCtx = PosToolPerson & { tenantId: string; proposalId: string };
 
@@ -394,7 +397,7 @@ export async function dispatchPosKind(ctx: PosConfirmCtx, kind: string, rawPaylo
     }
     if (!sale) throw new Error("ไม่พบบิลนี้");
     opId = "sales.void";
-    input = { reason: typeof payload.reason === "string" && payload.reason.trim().length >= 5 ? payload.reason.trim() : POS_LEGACY_VOID_REASON };
+    input = { reason: typeof payload.reason === "string" && payload.reason.trim().length >= 5 ? payload.reason.trim() : posLegacyVoidReason() };
     params = { id: saleId };
     systemId = sale.systemId;
   } else {

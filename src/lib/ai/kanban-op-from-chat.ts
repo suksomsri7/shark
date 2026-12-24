@@ -15,6 +15,7 @@
 // 🔴 สวิตช์รายร้าน `openTaskFromChat` คือด่านจริงทั้งสองจังหวะ — ปิดอยู่ = ผู้ช่วยเสนอไม่ได้เลย
 //    (ไม่ใช่ "เสนอได้แต่กดแล้วพัง") ⇒ AI ไม่มีทางข้ามสวิตช์ที่เจ้าของร้านปิดไว้
 
+import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { z } from "zod";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { ApiError } from "@/lib/api/respond";
@@ -157,7 +158,7 @@ export const CARD_FROM_CHAT_ADAPTER: KanbanToolAdapter = {
         `จากแชทของ ${conv.contactName ?? "ลูกค้า"}`,
         `ลงบอร์ด ${board.name}`,
         `(อ่าน ${draft.readCount} ข้อความล่าสุด)`,
-      ].join(" · "),
+      ].map(cardText).join(" · "),
     };
   },
 };

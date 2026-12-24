@@ -11,11 +11,14 @@
 import { prisma, tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
 import type { MembershipCtx } from "@/lib/core/rbac";
-import * as crmSvc from "@/lib/modules/crm";
 import { aiMemberActor } from "../actor";
 import { canSeeConversationId, conversationCreatorOf, likePrefix, sightOfConfirmer } from "../conversation-owner";
 import { canConfirmerSeeConversation, canSeeConversationById } from "../conversations";
+import { cardText } from "@/lib/core/card-text"; // H2-R2 ◂
+import type { DetailLine } from "../payload-detail";
+import { toPlanSteps } from "../pending-view";
 import { summaryNeedsFullView } from "../full-view";
+import { maskPiiLines } from "../pii-view"; // H2-R2 (M4) ▸ ย้ายออกไปใช้ร่วม ◂
 import { keyRoomOrigins, type ProposalOrigin } from "../key-room-pending";
 import { DESTRUCTIVE_KINDS, kindAccessOf } from "../kind-tables";
 import { actorCanConfirmKind } from "../tool-access";
@@ -64,26 +67,9 @@ const SUMMARY_MAX = 200;
 export const INBOX_SUMMARY_MAX = SUMMARY_MAX;
 const SIGHT_BATCH = 8; // ตรวจการมองเห็นทีละ 8 ห้อง (ไม่แย่ง pool)
 
-/** ปิดเบอร์/อีเมลในข้อความ (ตัวปิดล้ม = ปิดแบบหยาบไว้ก่อน) — ฉบับเต็ม (ยังไม่ตัด) */
-function maskFull(raw: unknown): string {
-  const s = String(raw ?? "");
-  // MOBILE-CARDS 22 ธ.ค. ▸ ปิดทีละบรรทัด: รูปแบบเบอร์โทรนับช่องว่าง (รวมขึ้นบรรทัดใหม่) เป็นตัวคั่น — ปิดทั้งก้อนกินข้ามบรรทัดของการ์ดหลายบรรทัดได้ ◂
-  return s
-    .split("\n")
-    .map((line) => {
-      try {
-        const m = crmSvc.crmApi.maskPiiDeep(line);
-        return typeof m === "string" ? m : line;
-      } catch {
-        return line.replace(/\S+@\S+/g, "***").replace(/\+?\d[\d\s.-]{7,}\d/g, "***");
-      }
-    })
-    .join("\n");
-}
-
 /** summary ของกล่องรวม: ข้อความที่ส่ง (ตัดที่ INBOX_SUMMARY_MAX) + ถูกตัดไหม + มีเบอร์/อีเมลที่ถูกปิดไหม + ความยาวเต็ม + หลายบรรทัด/ยาวไหม (full-view.ts) */
 export function inboxSummaryOf(raw: unknown): { text: string; truncated: boolean; masked: boolean; length: number; long: boolean } {
-  const full = maskFull(raw);
+  const full = maskPiiLines(raw);
   const truncated = full.length > SUMMARY_MAX;
   return { text: full.slice(0, SUMMARY_MAX), truncated, masked: full !== String(raw ?? ""), length: full.length, long: truncated || summaryNeedsFullView(raw) };
 }
@@ -194,7 +180,7 @@ export async function inboxProposalFull(tenantId: string, m: MembershipCtx, user
   if (status !== "PENDING") return { id: row.id, kind: row.kind, status };
   const origin = await liveOriginOf(tenantId, userId, row.conversationId);
   const verdict = await proposalApprovable(tenantId, m, userId, await getAccess(tenantId), await hasRoom(tenantId, row.conversationId), row);
-  const summary = verdict.ok ? row.summary : maskFull(row.summary);
+  const summary = verdict.ok ? row.summary : maskPiiLines(row.summary);
   return {
     id: row.id,
     kind: row.kind,
@@ -209,7 +195,7 @@ export async function inboxProposalFull(tenantId: string, m: MembershipCtx, user
 }
 
 /** ขั้นของแผนในหน้าอ่านเต็ม (ไม่มี payload) — ป้ายชนิด/ระบบใส่ที่ route (`kindLabelsOf`) */
-export type InboxPlanStep = { kind: string; module: string; risk: "NORMAL" | "DESTRUCTIVE"; summary: string };
+export type InboxPlanStep = { kind: string; module: string; risk: "NORMAL" | "DESTRUCTIVE"; summary: string; /** H2-R2 (M6) ▸ ค่าจริงจาก payload — เฉพาะคนที่อนุมัติได้ ◂ */ details?: DetailLine[] };
 
 /**
  * MCP มือถือ (20 ธ.ค. รอบ 2) ▸ แผนเดียวแบบเต็ม (GET secretary/plans/[id]) — ชื่อแผน + ทุกขั้น (kind · risk · summary ไม่ตัด · คนที่อนุมัติไม่ได้ = ปิดเบอร์/อีเมล) ·
@@ -227,11 +213,12 @@ export async function inboxPlanFull(tenantId: string, m: MembershipCtx, userId: 
   const origin = await liveOriginOf(tenantId, userId, row.conversationId);
   const rawSteps = Array.isArray(row.stepsJson) ? row.stepsJson : [];
   const approvable = await planApprovable(tenantId, m, userId, await getAccess(tenantId), await hasRoom(tenantId, row.conversationId), row.conversationId, rawSteps as { kind?: unknown }[]);
-  const show = (v: unknown) => (approvable ? String(v ?? "") : maskFull(v));
-  const steps: InboxPlanStep[] = rawSteps.map((x) => {
+  const show = (v: unknown) => (approvable ? String(v ?? "") : maskPiiLines(v));
+  const real = approvable ? await toPlanSteps(tenantId, rawSteps) : null; // H2-R2 (M6) ◂
+  const steps: InboxPlanStep[] = rawSteps.map((x, n) => {
     const o = x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : {};
     const kind = typeof o.kind === "string" ? o.kind : "";
-    return { kind, module: kindAccessOf(kind)?.module ?? "", risk: DESTRUCTIVE_KINDS.has(kind) ? "DESTRUCTIVE" : "NORMAL", summary: show(o.summary) };
+    return { kind, module: kindAccessOf(kind)?.module ?? "", risk: DESTRUCTIVE_KINDS.has(kind) ? "DESTRUCTIVE" : "NORMAL", summary: cardText(show(o.summary)), ...(real?.[n] ? { details: real[n].details } : {}) };
   });
   return {
     id: row.id,

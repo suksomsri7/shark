@@ -287,7 +287,7 @@ export async function fxTaxMonthWarnings(ctx: Ctx, periodKey: string): Promise<L
  * audit 1214 กลาง 13 ▸ ผลต่างที่ลงไว้แล้วต่อเอกสาร (คีย์ `AR|<เลขที่>` / `AP|<เลขที่>` · ทิศเดียวกับ diff: บวก = กำไร = เดบิตลูกหนี้/เจ้าหนี้)
  *   จากใบ FxRevaluation ก่อนวันนี้ที่ยังมีผล (ไม่ถูกกลับ ไม่ใช่ใบกลับ) — บรรทัดลูกหนี้/เจ้าหนี้ของใบเหล่านี้มีบันทึก "ปรับมูลค่า <เลขที่> …" (รุ่นเดิมด้วย) ◂
  */
-async function fxPostedDiffByDocNo(ctx: Ctx, asOfYmd: string): Promise<Map<string, number>> {
+export async function fxPostedDiffByDocNo(ctx: Ctx, asOfYmd: string): Promise<Map<string, number>> {
   const { resolveMapping } = await import("./gl");
   const [ar, ap] = await Promise.all([resolveMapping(ctx, "AR"), resolveMapping(ctx, "AP")]);
   const db = dbOf(ctx);

@@ -170,8 +170,8 @@ export function Card({
   registerRef?: (el: HTMLElement | null) => void;
 }) {
   const due = dueBadgeOf(card, nowMs);
-  const ownAi = useOwnAi(); // H2-R1 ข้อ 6 ▸ ปิด AI ของเราเอง = การ์ดที่มาจาก AI คือ AI ภายนอกที่ร้านเชื่อม ◂
-  const source = (card.sourceKind ? SOURCE_KIND_LABEL[card.sourceKind] : null) ?? (card.sourceType === "AI" && !ownAi ? { text: "จาก AI ภายนอก", icon: "spark" } : SOURCE_LABEL[card.sourceType]);
+  const ownAi = useOwnAi(); // H2-R1 ข้อ 6 ▸ ปิด AI ของเราเอง = ป้ายกลาง "จาก AI" (H2-R2 L4) ◂
+  const source = (card.sourceKind ? SOURCE_KIND_LABEL[card.sourceKind] : null) ?? (card.sourceType === "AI" && !ownAi ? { text: "จาก AI", icon: "spark" } : SOURCE_LABEL[card.sourceType]);
   const badges: { icon: string; text: string }[] = [];
   if (card.checklistTotal > 0) badges.push({ icon: "cklist", text: `${card.checklistDone}/${card.checklistTotal}` });
   if (card.attachmentCount > 0) badges.push({ icon: "clip", text: String(card.attachmentCount) });

@@ -5,6 +5,8 @@
 // 🔴 ห้าม import `./account-ops` หรือ `./proposals` (วงโหลด) — อ่านทะเบียน op ตรงจาก registry
 // 🔴 ไม่ใช่ด่านกฎหมาย: วงเงิน = การควบคุมภายในของร้าน · คำเตือนกฎหมายยังเป็นแบบ "เตือน + คนกดรับทราบ" ตาม T0.4
 
+import { postingAmountOf } from "./account-amounts"; // H2-R2 (S1–S2) ◂
+export { POSTING_AMOUNT, postingAmountOf, type PostingAmount } from "./account-amounts";
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import { tenantDb } from "@/lib/core/db";
 import { evaluate, permissionValue, type MembershipCtx } from "@/lib/core/rbac";
@@ -133,14 +135,13 @@ export function estimateLinesTotal(input: unknown): number | null {
 }
 
 /**
- * ยอดเงินที่ข้อเสนอจะลง (สตางค์) — 0 = ไม่มียอดที่อ่านได้
- * ลำดับ: บรรทัดเอกสาร → ผลรวม debitSatang ของ JV → ผลรวม amountSatang ของ rows/items → amountSatang → ยอดของเอกสารที่อ้าง
+ * ยอดที่แสดงบนการ์ด (สตางค์) — 0 = ไม่มียอดที่อ่านได้
+ *   op ลงเงิน = ตารางยอดของ account-amounts (ตัวเดียวกับรั้ว · อ่านไม่ได้ = 0 และการ์ดบอกว่าอ่านไม่ได้) ·
+ *   op อื่น (ร่างเอกสาร ฯลฯ ไม่ลงเงิน) = บรรทัดเอกสาร → rows/items → amountSatang → ยอดของเอกสารที่อ้าง
  */
 export async function fenceAmountOf(opId: string, input: unknown, params: Record<string, string>, tenantId: string, systemId: string): Promise<number> {
+  if (POSTING_OPS.has(opId)) return (await postingAmountOf(opId, input, params, tenantId, systemId))?.satang ?? 0;
   const d = rec(input);
-  const lines = Array.isArray(d.lines) ? d.lines.map(rec) : [];
-  const jv = lines.reduce((s, l) => s + num(l.debitSatang), 0);
-  if (jv > 0) return jv;
   const est = estimateLinesTotal(d);
   if (est && est > 0) return est;
   let rows = 0;
@@ -150,7 +151,7 @@ export async function fenceAmountOf(opId: string, input: unknown, params: Record
   if (rows > 0) return rows;
   if (num(d.amountSatang) > 0) return num(d.amountSatang);
   const docId = params.id ?? (typeof d.documentId === "string" ? d.documentId : null);
-  if (docId && (opId.startsWith("documents.") || opId.startsWith("bad-debt.") || opId === "wht.issue-cert")) {
+  if (docId && opId.startsWith("documents.")) {
     const doc = await tenantDb({ tenantId, systemId }).accountDocument.findFirst({ where: { id: docId }, select: { grandTotal: true } });
     return doc?.grandTotal ?? 0;
   }
@@ -201,6 +202,13 @@ export function overLimitMessage(who: "asker" | "confirmer", amount: number, lim
   }
   const head = who === "asker" ? "เลขาเสนอรายการนี้แทนคุณไม่ได้" : "คุณยืนยันรายการนี้แทนเลขาไม่ได้";
   return `${head} — ยอด ${bahtTh(amount)} เกินวงเงินที่ร้านตั้งให้เลขาสำหรับบทบาท "${lim.roleName}" (${bahtTh(lim.limitSatang ?? 0)} ต่อรายการ) · ให้ผู้ที่มีวงเงินสูงกว่าเป็นผู้สั่ง/ยืนยัน หรือทำรายการเองบนหน้าจอ`;
+}
+
+/** H2-R2 (S2) ▸ งานลงเงินที่ระบบอ่านยอดไม่ได้ + คนนั้นมีวงเงิน = ไม่ผ่าน (ปิดไว้ก่อน) ◂ */
+export function unreadableAmountMessage(who: "asker" | "confirmer", lim: AssistantLimit): string {
+  const own = ownAiEnabled();
+  const head = who === "asker" ? `${own ? "เลขา" : "AI ภายนอก"}เสนอรายการนี้แทนคุณไม่ได้` : own ? "คุณยืนยันรายการนี้แทนเลขาไม่ได้" : "คุณยืนยันรายการที่ AI ภายนอกเสนอนี้ไม่ได้";
+  return `${head} — ระบบอ่านยอดเงินของรายการนี้ไม่ได้ จึงตรวจไม่ได้ว่าเกินวงเงินของบทบาท "${lim.roleName}" (${bahtTh(lim.limitSatang ?? 0)} ต่อรายการ) หรือไม่ · ตรวจว่ารายการที่อ้างยังอยู่ หรือให้ผู้ที่ไม่จำกัดวงเงินเป็นผู้สั่ง/ยืนยัน หรือทำเองบนหน้าจอ`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -295,6 +303,8 @@ export type ProposalFence = {
   irreversible: { category: IrreversibleCategory; titleTh: string; whatTh: string; cannotUndoTh: string } | null;
   filedMonths: string[];
   amountSatang: number;
+  /** H2-R2 (S2) ▸ งานลงเงินที่อ่านยอดไม่ได้ (การ์ดบอกตรง ๆ · คนมีวงเงินยืนยันไม่ได้) ◂ */
+  amountUnknown?: true;
   limit: { roleName: string; limitSatang: number | null } | null;
   warnings: FenceWarning[];
   /** โมเดลส่ง `acknowledge` มาเอง — ถูกตัดทิ้ง (บันทึกไว้ตรวจย้อน) */

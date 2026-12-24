@@ -12,6 +12,8 @@
 //
 // ไฟล์นี้ห้าม import `./proposals` (proposals ต้อง import ที่นี่เพื่อ derive KIND_ACCESS — จะเป็นวงกลม)
 
+import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
+import { OP_KIND_MISMATCH_TH } from "./op-kind-match"; // H2-R2 (M5) ◂
 import { htmlToText } from "@/lib/core/sanitize";
 import { z } from "zod";
 import { prisma, tenantDb } from "@/lib/core/db";
@@ -505,7 +507,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   if (Array.isArray(body.userIds)) parts.push(`ผู้รับผิดชอบ ${body.userIds.length} คน`);
   if (typeof body.dueAt === "string") parts.push(`กำหนดส่ง ${thaiDayTime(body.dueAt)}`);
   if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
-  return parts.join(" · ");
+  return parts.map(cardText).join(" · ");
 }
 
 /**
@@ -625,6 +627,7 @@ export async function dispatchKanbanKind(
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
   const op = kanbanToolOps().find((o) => o.id === opId);
   if (!op || op.kind === "read") throw new Error("ไม่รู้จักคำสั่งบอร์ดงานของข้อเสนอนี้");
+  if (kanbanKindOf(op.id) !== kind) throw new Error(OP_KIND_MISMATCH_TH); // H2-R2 (M5) ▸ ป้าย/สิทธิ์/สองชั้นตัดสินจาก kind ⇒ ต้องเป็นคำสั่งเดียวกัน ◂
 
   const boundSystemId = typeof payload.systemId === "string" ? payload.systemId : undefined;
   const system = await findKanbanSystem(tenantId, { systemId: boundSystemId });

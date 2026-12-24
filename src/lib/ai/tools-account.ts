@@ -6,6 +6,7 @@
 // ⇒ เพิ่มเครื่องมือบัญชีใหม่ = ใส่ `tool: { name, hint }` ให้ op ในทะเบียน แล้วเติมชื่อใน skills.ts
 //   (ด่าน fitness F13.3 + assertSkillRegistryComplete จะจับให้เองถ้าลืม)
 
+import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { accountToolInfos, runAccountTool } from "./account-ops";
 import { createProposal, type ProposalKind } from "./proposals";
 import { summaryHead } from "./summary-head";
@@ -132,7 +133,7 @@ export async function proposeBatch(
   for (const item of list) {
     pos += 1;
     const name = typeof item.tool === "string" ? item.tool : "";
-    const itemTitle = typeof item.title === "string" ? item.title : name;
+    const itemTitle = cardText(typeof item.title === "string" ? item.title : name); // H2-R2 (M1) ◂
     const declared = Array.isArray(item.dependsOn) ? (item.dependsOn as unknown[]).filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n > 0 && n < pos) : [];
     const isClose = name === "account_close_period";
     const deps = isClose ? Array.from({ length: pos - 1 }, (_, i) => i + 1) : declared;

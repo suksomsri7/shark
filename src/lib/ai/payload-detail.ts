@@ -1,7 +1,10 @@
 // payload-detail.ts — "สิ่งที่จะลงมือจริง" ของข้อเสนอ/ขั้นของแผน เป็นบรรทัดไทย {label, value} ที่เซิร์ฟเวอร์อ่านจาก payload เอง (H2-R1 ข้อ 1–2)
 //   ทำไม: `summary` ของขั้นแผนเป็นข้อความที่ AI เขียน — คนกดต้องเห็นค่าจริง (จำนวน · ยอด · ผู้รับ · รายการที่ถูกลบ) ไม่ใช่คำบอกเล่า
 //   กติกา: ทุกช่องใน payload ต้องออกมา (ช่องที่ไม่รู้จัก = ใช้ชื่อช่องตรง ๆ) · ตัดเฉพาะช่องภายใน · ค่ายาว/แถวยาวตัดแล้วบอกว่าตัด ·
-//   รหัสแถว = หาชื่อจากฐานในร้านเดียวกัน · หาไม่เจอ = "ไม่พบในร้าน (…6 ตัวท้าย)" · ผู้เรียกตัดสินเองว่าใครเห็น (คนที่กดยืนยันได้เท่านั้น)
+//   รหัสแถว = หาชื่อจากฐานในร้านเดียวกัน · ค้นแล้วไม่มีจริง = "ไม่พบในร้าน" · ไม่มีตารางให้ค้น/ค้นล้ม = "ระบบอ่านชื่อไม่ได้" (H2-R2 S3) ·
+//   ทุกค่าและทุกชื่อผ่าน `cardText` (H2-R2 M1: ขึ้นบรรทัดเอง/สลับทิศตัวอักษรไม่ได้) · ค่าอิสระ (เหตุผล ชื่อ หมายเหตุ) อยู่ท้ายสุด ·
+//   ผู้เรียกตัดสินเองว่าใครเห็น (คนที่กดยืนยันได้เท่านั้น)
+import { cardText } from "@/lib/core/card-text";
 import { prisma } from "@/lib/core/db";
 
 export type DetailLine = { label: string; value: string };
@@ -18,6 +21,8 @@ const LABEL: Record<string, string> = {
   amountSatang: "ยอด", unitPriceSatang: "ราคาต่อหน่วย", costSatang: "ต้นทุน", newCostSatang: "ต้นทุนใหม่", valueSatang: "มูลค่า", totalSatang: "ยอดรวม", discountSatang: "ส่วนลด", feeSatang: "ค่าธรรมเนียม", whtAmountSatang: "หัก ณ ที่จ่าย", vatSatang: "ภาษีมูลค่าเพิ่ม",
   debitSatang: "เดบิต", creditSatang: "เครดิต", salePriceSatang: "ราคาขาย", buyPriceSatang: "ราคาซื้อ", minAmountSatang: "ยอดขั้นต่ำ", limitSatang: "วงเงิน", unitCostSatang: "ต้นทุนต่อหน่วย", proceedsSatang: "เงินที่ได้รับ", priceSatang: "ราคา", depositSatang: "มัดจำ",
   payType: "รับเงินทาง", channel: "ช่องทาง", unitName: "สาขา", unitId: "สาขา", vendor: "ผู้ขาย", vendorName: "ผู้ขาย", date: "วันที่", dateStr: "วันที่", startMin: "เวลา", issueDate: "วันที่เอกสาร", dueDate: "ครบกำหนด", paidAt: "วันที่จ่าย/รับ", payDate: "วันที่จ่าย",
+  firstName: "ชื่อ", lastName: "นามสกุล", nickname: "ชื่อเล่น", jobTitle: "ตำแหน่งงาน", birthDate: "วันเกิด", gender: "เพศ", fields: "ข้อมูลที่แก้", stageId: "ไปขั้น", ownerUserId: "ผู้ดูแล", userId: "ผู้ดูแล", assigneeUserId: "ผู้ดูแล", tierDefId: "ระดับสมาชิก", companyId: "บริษัท", pipelineId: "ขั้นตอนการขาย", homeUnitId: "สาขาประจำ", customerIds: "สมาชิก", userIds: "ผู้รับผิดชอบ", toColumnId: "ไปคอลัมน์", expectedCloseAt: "คาดว่าปิด", nextStep: "ขั้นถัดไป", add: "เพิ่ม", remove: "เอาออก", points: "แต้ม", mobile: "มือถือ",
+  paymentId: "รายการชำระ", chequeId: "เช็ค", fileId: "ไฟล์", groupId: "ใบวางบิล/ใบรวมจ่าย", childDocId: "เอกสาร", tieOffSatang: "ยอดที่ตัดหนี้", salvageValueSatang: "ราคาซาก", usefulLifeMonths: "อายุใช้งาน (เดือน)", acquiredDate: "วันที่ได้มา", startDepDate: "เริ่มคิดค่าเสื่อม", assetAccountId: "บัญชีสินทรัพย์", accumAccountId: "บัญชีค่าเสื่อมสะสม", depositedAt: "วันที่นำฝาก", clearedDate: "วันที่เรียกเก็บได้", startMonth: "เดือนเริ่ม", months: "จำนวนเดือน", incomeAccountCode: "บัญชีรายได้", deferredAccountCode: "บัญชีรายได้รับล่วงหน้า", targetSatang: "ยอดเป้าหมาย", picks: "มัดจำ", depositId: "ใบมัดจำ",
   startDate: "เริ่ม", endDate: "ถึง", checkInDate: "เข้าพัก", checkOutDate: "ออก", customerName: "ลูกค้า", customerPhone: "เบอร์ลูกค้า", guestName: "ผู้เข้าพัก", guestPhone: "เบอร์ผู้เข้าพัก", studentName: "นักเรียน", studentPhone: "เบอร์นักเรียน", buyerName: "ผู้ซื้อ", buyerPhone: "เบอร์ผู้ซื้อ",
   recipient: "ผู้รับ", to: "ถึง", toEmail: "ถึงอีเมล", phone: "โทรศัพท์", email: "อีเมล", address: "ที่อยู่", addressLine: "ที่อยู่", subdistrict: "ตำบล/แขวง", district: "อำเภอ/เขต", province: "จังหวัด", postcode: "รหัสไปรษณีย์", country: "ประเทศ", website: "เว็บไซต์", lineId: "LINE ID",
   contactPerson: "ผู้ประสานงาน", creditTermDays: "เครดิต (วัน)", taxId: "เลขผู้เสียภาษี", taxIdCountry: "ประเทศของเลขภาษี", branchCode: "รหัสสาขา", branchName: "ชื่อสาขา", legalType: "ประเภทบุคคล", whtRecipient: "ประเภทผู้รับเงิน (หัก ณ ที่จ่าย)", whtAgent: "เป็นตัวแทนหักภาษี", groupIds: "กลุ่ม",
@@ -40,12 +45,26 @@ const STR_MAX = 400;
 const ROWS_MAX = 60;
 const BLOB_MIN = 600; // สตริงยาวไม่มีช่องว่าง = ข้อมูลไฟล์
 
+/** ชื่อของรหัสแถว + บอกได้ว่า "ค้นแล้วไม่เจอ" หรือ "ไม่ได้ค้น/ค้นไม่ได้" */
+export class IdNameMap extends Map<string, string> {
+  /** `id` ลอย ๆ (path ของ op): ผู้เรียกรู้ว่าชี้ไปตารางที่ค้นแล้วไหม */
+  idSearched = false;
+  /** ตารางที่อ่านล้ม */
+  failed = false;
+}
 export type IdNames = ReadonlyMap<string, string>;
 const isIdKey = (key: string) => key === "id" || /Ids?$/.test(key);
 /** ช่องที่ลงท้าย Id แต่เป็นค่าที่คนพิมพ์ */
 const NOT_ROW_ID = new Set(["taxId", "lineId", "promptpayId"]);
 
-const labelOf = (key: string): string => LABEL[key] ?? (key.endsWith("Satang") ? key.slice(0, -6) : key);
+const labelOf = (key: string): string => LABEL[key] ?? cardText(key.endsWith("Satang") ? key.slice(0, -6) : key);
+
+/** รหัสที่ไม่มีชื่อ */
+function missingName(key: string, id: string, names: IdNames): string {
+  const n = names instanceof IdNameMap ? names : null;
+  const searched = !!n && !n.failed && (key === "id" ? n.idSearched : TABLES.some((t) => t.keys.test(key)));
+  return `${searched ? "ไม่พบในร้าน" : "ระบบอ่านชื่อไม่ได้"} (รหัสลงท้าย ${cardText(id.slice(-6))})`;
+}
 
 function scalar(key: string, v: unknown, names: IdNames): string {
   if (v === null || v === undefined) return "(ล้างค่า)";
@@ -57,10 +76,11 @@ function scalar(key: string, v: unknown, names: IdNames): string {
     if (key === "startMin") return `${String(Math.floor(v / 60)).padStart(2, "0")}:${String(v % 60).padStart(2, "0")} น.`;
     return v.toLocaleString("th-TH");
   }
-  const s = String(v);
-  if (isIdKey(key) && !NOT_ROW_ID.has(key) && s) return names.get(s) ?? (s.length >= 16 ? `ไม่พบในร้าน (รหัสลงท้าย ${s.slice(-6)})` : s);
+  const raw = String(v);
+  if (isIdKey(key) && !NOT_ROW_ID.has(key) && raw) return names.get(raw) ?? (raw.length >= 16 ? missingName(key, raw, names) : cardText(raw));
+  if (raw.length > BLOB_MIN && !/\s/.test(raw.slice(0, BLOB_MIN))) return `ข้อมูลไฟล์ (${raw.length.toLocaleString("th-TH")} ตัวอักษร)`;
+  const s = cardText(raw);
   if (s === "") return "(ว่าง)";
-  if (s.length > BLOB_MIN && !/\s/.test(s.slice(0, BLOB_MIN))) return `ข้อมูลไฟล์ (${s.length.toLocaleString("th-TH")} ตัวอักษร)`;
   if (/^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s))) return dayTh(new Date(`${s}T00:00:00+07:00`));
   const t = VALUE[key]?.[s] ?? s;
   return t.length > STR_MAX ? `${t.slice(0, STR_MAX)}… (ตัดไว้ อีก ${(t.length - STR_MAX).toLocaleString("th-TH")} ตัวอักษร)` : t;
@@ -90,10 +110,14 @@ export function payloadFields(payload: unknown): Record<string, unknown> {
   return Object.fromEntries(Object.entries(fields).filter(([k, v]) => !k.startsWith("_") && !INTERNAL.has(k) && v !== undefined));
 }
 
+/** ค่าอิสระที่ผู้เรียกพิมพ์ได้ทุกอย่าง — แสดงหลังช่องอื่นเสมอ (ไม่ให้ข้อความยาวดันค่าจริงลงไป) */
+const FREE_TEXT = new Set(["name", "nameEn", "firstName", "lastName", "nickname", "title", "subject", "reason", "note", "notes", "memo", "body", "detail", "description", "text"]);
+
 /** ช่องทั้งหมด → บรรทัด (pure) · `skip` = ช่องที่ผู้เรียกแสดงเองแล้ว */
 export function detailLines(fields: Record<string, unknown>, names: IdNames, skip: ReadonlySet<string> = new Set()): DetailLine[] {
   const out: DetailLine[] = [];
-  for (const [k, v] of Object.entries(fields)) {
+  const entries = Object.entries(fields);
+  for (const [k, v] of [...entries.filter(([k]) => !FREE_TEXT.has(k)), ...entries.filter(([k]) => FREE_TEXT.has(k))]) {
     if (skip.has(k) || INTERNAL.has(k)) continue;
     if (Array.isArray(v) && v.length > 0 && v.every((x) => x && typeof x === "object")) {
       v.slice(0, ROWS_MAX).forEach((x, i) => out.push({ label: `${labelOf(k)} ${i + 1}`, value: rowText(x, names) }));
@@ -109,10 +133,10 @@ export function detailLines(fields: Record<string, unknown>, names: IdNames, ski
   return out;
 }
 
-/** รหัสแถวทั้งหมดในก้อนข้อมูล (ทุกชั้น) */
-function collectIds(v: unknown, key: string, out: Set<string>): void {
+/** รหัสแถวทั้งหมดในก้อนข้อมูล (ทุกชั้น) + ช่องที่พบ */
+function collectIds(v: unknown, key: string, out: Map<string, Set<string>>): void {
   if (typeof v === "string") {
-    if (isIdKey(key) && !NOT_ROW_ID.has(key) && v.length >= 16 && v.length <= 64) out.add(v);
+    if (isIdKey(key) && !NOT_ROW_ID.has(key) && v.length >= 16 && v.length <= 64) out.set(v, (out.get(v) ?? new Set()).add(key));
   } else if (Array.isArray(v)) for (const x of v) collectIds(x, key, out);
   else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) if (!INTERNAL.has(k)) collectIds(x, k, out);
 }
@@ -120,34 +144,73 @@ function collectIds(v: unknown, key: string, out: Set<string>): void {
 const dayTh = (d: Date) => d.toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" });
 const timeTh = (d: Date) => d.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" });
 
-/** ชื่อของรหัสแถว **ในร้านนี้เท่านั้น** (ผูก tenantId ทุก query) — ไม่มีรหัส = ไม่ query · ตารางที่อ่านล้ม = ข้าม (แสดงเป็น "ไม่พบในร้าน") */
-export async function idNamesOf(tenantId: string, ...values: unknown[]): Promise<Map<string, string>> {
-  const ids = new Set<string>();
+type Where = { tenantId: string; id: { in: string[] } };
+type Named = { id: string; text: string };
+const named = { id: true, name: true } as const;
+const docSel = { select: { docNo: true, contact: { select: { name: true } } } } as const;
+const docText = (d: { docNo: string | null; contact: { name: string } | null }) => `${d.docNo ?? "ฉบับร่าง"}${d.contact ? ` · ${d.contact.name}` : ""}`;
+
+/**
+ * ตารางที่ค้นชื่อได้ — `keys` = ช่องที่รหัสชี้มาตารางนี้ (แหล่งเดียวของ "ค้นแล้ว" · ช่องที่ไม่ตรงสักตาราง = "ระบบอ่านชื่อไม่ได้")
+ *   ทุก query ผูก tenantId · ช่อง `id` (ไม่รู้ชนิด) ค้นทุกตาราง
+ */
+const TABLES: { keys: RegExp; read: (where: Where) => Promise<Named[]> }[] = [
+  { keys: /^(customerIds?|memberIds?|mergeId|keepId)$/, read: async (where) => (await prisma.customer.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name ?? "สมาชิก" })) },
+  { keys: /^(itemIds?|invItemId|productIds?)$/, read: async (where) => (await prisma.invItem.findMany({ where, select: { ...named, sku: true } })).map((r) => ({ id: r.id, text: `${r.name} (${r.sku})` })) },
+  { keys: /^(fromLocationId|toLocationId|locationId)$/, read: async (where) => (await prisma.invLocation.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+  { keys: /^(unitIds?|homeUnitId)$/, read: async (where) => (await prisma.businessUnit.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+  { keys: /^appointmentId$/, read: async (where) => (await prisma.appointment.findMany({ where, select: { id: true, customerName: true, startAt: true, service: { select: { name: true } } } })).map((r) => ({ id: r.id, text: `${r.customerName} · ${r.service.name} · ${dayTh(r.startAt)} ${timeTh(r.startAt)}` })) },
+  { keys: /^reservationId$/, read: async (where) => (await prisma.hotelReservation.findMany({ where, select: { id: true, code: true, guestName: true, checkInDate: true, checkOutDate: true } })).map((r) => ({ id: r.id, text: `${r.code} · ${r.guestName} · ${dayTh(r.checkInDate)}–${dayTh(r.checkOutDate)}` })) },
+  { keys: /^cardIds?$/, read: async (where) => (await prisma.kanbanCard.findMany({ where, select: { id: true, title: true } })).map((r) => ({ id: r.id, text: r.title })) },
+  { keys: /^(columnId|toColumnId|fromColumnId)$/, read: async (where) => (await prisma.kanbanColumn.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+  { keys: /^boardIds?$/, read: async (where) => (await prisma.kanbanBoard.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+  { keys: /^(contactIds?|mergeId|keepId)$/, read: async (where) => (await prisma.crmContact.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+  { keys: /^dealIds?$/, read: async (where) => (await prisma.crmDeal.findMany({ where, select: { id: true, title: true } })).map((r) => ({ id: r.id, text: r.title })) },
+  { keys: /^(stageId|toStageId)$/, read: async (where) => (await prisma.crmStage.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+  { keys: /^pipelineId$/, read: async (where) => (await prisma.crmPipeline.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+  { keys: /^companyId$/, read: async (where) => (await prisma.crmCompany.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+  { keys: /^sequenceId$/, read: async (where) => (await prisma.crmSequence.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+  { keys: /^tierDefId$/, read: async (where) => (await prisma.memberTierDef.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+  // คนในร้าน: เฉพาะสมาชิกของร้านนี้ (ไม่ใช่ผู้ใช้ทั้งระบบ)
+  { keys: /^(userIds?|ownerUserId|assigneeUserId|ownerId)$/, read: async (where) => (await prisma.membership.findMany({ where: { tenantId: where.tenantId, userId: where.id }, select: { userId: true, user: { select: { name: true } } } })).map((r) => ({ id: r.userId, text: r.user.name?.trim() || "คนในร้าน (ยังไม่ตั้งชื่อ)" })) },
+  { keys: /^(contactIds?|mergeId|keepId)$/, read: async (where) => (await prisma.accountContact.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+  { keys: /^groupIds$/, read: async (where) => (await prisma.accountContactGroup.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+  { keys: /^(productIds?|itemId)$/, read: async (where) => (await prisma.accountProduct.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+  { keys: /^(financeAccountId|sourceFinanceAccountId|bankFinanceId|financeId|fromId|toId|pettyId)$/, read: async (where) => (await prisma.accountFinance.findMany({ where, select: { ...named, bankName: true } })).map((r) => ({ id: r.id, text: `${r.name}${r.bankName ? ` (${r.bankName})` : ""}` })) },
+  { keys: /^(accountId|(?!finance|sourceFinance)\w+AccountId)$/, read: async (where) => (await prisma.accountLedger.findMany({ where, select: { ...named, code: true } })).map((r) => ({ id: r.id, text: `${r.code} ${r.name}` })) },
+  { keys: /^(documentIds?|sourceDocumentId|depositId|childDocId|childIds|groupId)$/, read: async (where) => (await prisma.accountDocument.findMany({ where, select: { id: true, docNo: true } })).map((r) => ({ id: r.id, text: r.docNo ?? "ฉบับร่าง" })) },
+  // H2-R2 (S3) ▸ ของบัญชีที่อ้างด้วยรหัส: เลขที่ + ยอด + คู่ค้า ◂
+  {
+    keys: /^paymentIds?$/,
+    read: async (where) => (await prisma.accountDocumentPayment.findMany({ where, select: { id: true, amount: true, whtAmountSatang: true, paidAt: true, document: docSel } })).map((r) => ({ id: r.id, text: `${docText(r.document)} · ${bahtText2(r.amount)} บาท${r.whtAmountSatang ? ` (+ หัก ณ ที่จ่าย ${bahtText2(r.whtAmountSatang)})` : ""} · ${dayTh(r.paidAt)}` })),
+  },
+  { keys: /^chequeId$/, read: async (where) => (await prisma.accountCheque.findMany({ where, select: { id: true, chequeNo: true, bankName: true, amount: true, chequeDate: true } })).map((r) => ({ id: r.id, text: `เช็คเลขที่ ${r.chequeNo} · ${r.bankName} · ${bahtText2(r.amount)} บาท · ${dayTh(r.chequeDate)}` })) },
+  { keys: /^(paymentRequestId|requestId)$/, read: async (where) => (await prisma.accountPaymentRequest.findMany({ where, select: { id: true, amountSatang: true, document: docSel } })).map((r) => ({ id: r.id, text: `คำขอชำระของ ${docText(r.document)} · ${bahtText2(r.amountSatang)} บาท` })) },
+  { keys: /^assetId$/, read: async (where) => (await prisma.accountFixedAsset.findMany({ where, select: { ...named, code: true, cost: true } })).map((r) => ({ id: r.id, text: `${r.code} ${r.name} · ราคาทุน ${bahtText2(r.cost)} บาท` })) },
+  { keys: /^(fileIds?|attachmentIds?)$/, read: async (where) => (await prisma.accountAttachment.findMany({ where, select: { id: true, fileName: true } })).map((r) => ({ id: r.id, text: r.fileName })) },
+  { keys: /^lineIds$/, read: async (where) => (await prisma.accountBankStatementLine.findMany({ where, select: { id: true, description: true, amountSatang: true, txDate: true } })).map((r) => ({ id: r.id, text: `${r.description} · ${r.amountSatang < 0 ? "เงินออก" : "เงินเข้า"} ${bahtText2(Math.abs(r.amountSatang))} บาท · ${dayTh(r.txDate)}` })) },
+  { keys: /^deferralId$/, read: async (where) => (await prisma.accountDeferral.findMany({ where, select: { id: true, description: true, totalSatang: true } })).map((r) => ({ id: r.id, text: `${r.description} · ${bahtText2(r.totalSatang)} บาท` })) },
+  { keys: /^importId$/, read: async (where) => (await prisma.accountMarketplaceImport.findMany({ where, select: { id: true, platform: true, fileName: true } })).map((r) => ({ id: r.id, text: `${r.platform} · ${r.fileName}` })) },
+  { keys: /^paymentFileId$/, read: async (where) => (await prisma.accountPaymentFile.findMany({ where, select: { id: true, batchNo: true, totalSatang: true } })).map((r) => ({ id: r.id, text: `ไฟล์โอน ${r.batchNo} · ${bahtText2(r.totalSatang)} บาท` })) },
+  { keys: /^ruleId$/, read: async (where) => (await prisma.accountRecurringRule.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+];
+
+/** ชื่อของรหัสแถว **ในร้านนี้เท่านั้น** (ผูก tenantId ทุก query) — ไม่มีรหัส = ไม่ query · ค้นเฉพาะตารางที่ช่องนั้นชี้ไปได้ */
+export async function idNamesOf(tenantId: string, ...values: unknown[]): Promise<IdNameMap> {
+  const ids = new Map<string, Set<string>>();
   for (const v of values) collectIds(v, "", ids);
-  const out = new Map<string, string>();
+  const out = new IdNameMap();
   if (!tenantId || ids.size === 0) return out;
-  const where = { tenantId, id: { in: [...ids] } };
-  const take = async <T extends { id: string }>(rows: Promise<T[]>, text: (r: T) => string) => {
-    for (const r of await rows.catch(() => [] as T[])) out.set(r.id, text(r));
-  };
-  const named = { id: true, name: true } as const;
-  await Promise.all([
-    take(prisma.customer.findMany({ where, select: named }), (r) => r.name ?? "สมาชิก"),
-    take(prisma.invItem.findMany({ where, select: { ...named, sku: true } }), (r) => `${r.name} (${r.sku})`),
-    take(prisma.businessUnit.findMany({ where, select: named }), (r) => r.name),
-    take(prisma.appointment.findMany({ where, select: { id: true, customerName: true, startAt: true, service: { select: { name: true } } } }), (r) => `${r.customerName} · ${r.service.name} · ${dayTh(r.startAt)} ${timeTh(r.startAt)}`),
-    take(prisma.hotelReservation.findMany({ where, select: { id: true, code: true, guestName: true, checkInDate: true, checkOutDate: true } }), (r) => `${r.code} · ${r.guestName} · ${dayTh(r.checkInDate)}–${dayTh(r.checkOutDate)}`),
-    take(prisma.kanbanCard.findMany({ where, select: { id: true, title: true } }), (r) => r.title),
-    take(prisma.kanbanColumn.findMany({ where, select: named }), (r) => r.name),
-    take(prisma.kanbanBoard.findMany({ where, select: named }), (r) => r.name),
-    take(prisma.crmContact.findMany({ where, select: named }), (r) => r.name),
-    take(prisma.crmDeal.findMany({ where, select: { id: true, title: true } }), (r) => r.title),
-    take(prisma.accountContact.findMany({ where, select: named }), (r) => r.name),
-    take(prisma.accountContactGroup.findMany({ where, select: named }), (r) => r.name),
-    take(prisma.accountProduct.findMany({ where, select: named }), (r) => r.name),
-    take(prisma.accountFinance.findMany({ where, select: { ...named, bankName: true } }), (r) => `${r.name}${r.bankName ? ` (${r.bankName})` : ""}`),
-    take(prisma.accountLedger.findMany({ where, select: { ...named, code: true } }), (r) => `${r.code} ${r.name}`),
-    take(prisma.accountDocument.findMany({ where, select: { id: true, docNo: true } }), (r) => r.docNo ?? "ฉบับร่าง"),
-  ]);
+  await Promise.all(
+    TABLES.map(async (t) => {
+      const want = [...ids].filter(([, keys]) => [...keys].some((k) => k === "id" || t.keys.test(k))).map(([id]) => id);
+      if (want.length === 0) return;
+      try {
+        for (const r of await t.read({ tenantId, id: { in: want } })) out.set(r.id, cardText(r.text));
+      } catch {
+        out.failed = true;
+      }
+    }),
+  );
   return out;
 }

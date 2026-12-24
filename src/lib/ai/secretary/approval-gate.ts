@@ -6,6 +6,7 @@
 // - R-K4: ด่านผู้อนุมัติ (OWNER/MANAGER) ใช้เฉพาะข้อเสนอที่บทสนทนามีแถว `AiRoom` · ห้อง AI เดิม = ผ่านทันที (พฤติกรรมเดิม)
 //   ผู้อนุมัติยังต้องผ่าน `assertCan` + ระดับต่อระบบเดิมใน executeProposal ด้วยสิทธิ์ตัวเอง (ด่านนี้เพิ่มเท่านั้น ไม่แทน)
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R2 ▸ ข้อความตามสวิตช์ ◂
 import { prisma, tenantDb } from "@/lib/core/db";
 import { ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { HR_SELF_ONLY_TH, isHrSelfKind } from "@/lib/modules/hr/api/tools"; // HRAPI-INT ◂
@@ -21,8 +22,10 @@ export const DEFAULT_RULES: RuleMap = Object.freeze({
   "pii.export": Object.freeze({ enabled: true, limitSatang: null }),
 }) as RuleMap;
 
+/** ปิด AI ของเราเอง = ข้อเสนอมาจาก AI ที่ร้านเชื่อมไว้ (H2-R2) */
+export const approverNote = (): string => (ownAiEnabled() ? APPROVER_NOTE : "ข้อเสนอจาก AI ต้องให้เจ้าของหรือผู้จัดการอนุมัติ");
 const APPROVER_ROLES = new Set(["OWNER", "MANAGER"]);
-export const APPROVER_NOTE = "ข้อเสนอของเลขาต้องให้เจ้าของหรือผู้จัดการอนุมัติ";
+const APPROVER_NOTE = "ข้อเสนอของเลขาต้องให้เจ้าของหรือผู้จัดการอนุมัติ";
 
 function cloneDefaults(): RuleMap {
   const out = {} as RuleMap;
@@ -84,7 +87,7 @@ export type GateResult = { ok: true; why?: string } | { ok: false; note: string 
 
 /** ผู้กดผ่านด่านผู้อนุมัติของห้องเลขาไหม (pure · ใช้ทั้งข้อเสนอและทุกขั้นของแผน) */
 function approverVerdict(m: MembershipCtx, kind: string, userId: string | null | undefined): string | null {
-  if (!APPROVER_ROLES.has(String(m?.role ?? ""))) return APPROVER_NOTE;
+  if (!APPROVER_ROLES.has(String(m?.role ?? ""))) return approverNote();
   const access = kindAccessOf(kind);
   if (!access || !membershipCanKind(m, kind, userId ?? "")) return NO_PERM_NOTE; // MCP batch B ▸ คีย์ใดคีย์หนึ่งของ kind (ชุดเดียว = เดิม) ◂
   return null;

@@ -2,6 +2,7 @@
 //   แยกจาก actions.ts (ไฟล์ "use server" ส่งออกได้เฉพาะ async) — ตรรกะเดิมทุกบรรทัด
 import { fenceOf } from "./account-fence"; // ACC T7.6 ◂
 import { DESTRUCTIVE_KINDS } from "./kind-tables";
+import { cardText } from "@/lib/core/card-text"; // H2-R2 ◂
 import { opKindLabelTh } from "./op-kind-label"; // H2-R1 ◂
 import { detailLines, idNamesOf, payloadFields, type DetailLine } from "./payload-detail"; // H2-R1 ◂
 import { hrOpKindLabel } from "@/lib/modules/hr/api/tools"; // HRAPI-INT ◂
@@ -15,6 +16,8 @@ export type PendingFence = {
   warnings: { code: string; messageTh: string; lawTh: string | null; needsAck: boolean }[];
   batch: { id: string; title: string; index: number; count: number } | null;
   amountSatang: number;
+  /** H2-R2 (S2) ▸ งานลงเงินที่ระบบอ่านยอดไม่ได้ ◂ */
+  amountUnknown?: true;
 };
 
 export function toPending(p: { id: string; kind: string; summary: string; risk: string; payload: unknown }): PendingProposal {
@@ -32,6 +35,7 @@ export function toPending(p: { id: string; kind: string; summary: string; risk: 
             warnings: (f.warnings ?? []).map((w) => ({ code: w.code, messageTh: w.messageTh, lawTh: w.lawTh ?? null, needsAck: w.needsAck === true })),
             batch: f.batch ?? null,
             amountSatang: typeof f.amountSatang === "number" ? f.amountSatang : 0,
+            ...(f.amountUnknown ? { amountUnknown: true as const } : {}),
           },
         }
       : {}),
@@ -57,6 +61,6 @@ export async function toPlanSteps(tenantId: string, v: unknown): Promise<Pending
   const names = await idNamesOf(tenantId, ...steps.map((s) => s.payload));
   return steps.map((o) => {
     const kind = String(o.kind ?? "");
-    return { summary: String(o.summary ?? ""), kind, label: opKindLabelTh(kind) ?? "งานที่ระบบไม่รู้จัก", danger: DESTRUCTIVE_KINDS.has(kind), details: detailLines(payloadFields(o.payload), names) };
+    return { summary: cardText(o.summary), kind, label: opKindLabelTh(kind) ?? "งานที่ระบบไม่รู้จัก", danger: DESTRUCTIVE_KINDS.has(kind), details: detailLines(payloadFields(o.payload), names) };
   });
 }

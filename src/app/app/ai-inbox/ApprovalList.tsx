@@ -191,6 +191,12 @@ export function ApprovalList({ items, tenantId }: { items: ExternalApproval[]; t
                       <span className="text-right text-2xl font-semibold tabular-nums">{t("baht", { amount: money(i.fence!.amountSatang) })}</span>
                     </p>
                   )}
+                  {i.fence?.amountUnknown && (
+                    <p className="mt-1 flex items-baseline justify-between gap-3" data-testid="ai-inbox-amount-unknown">
+                      <span className={`text-base ${muted}`}>{t("amount")}</span>
+                      <span className="text-right text-base font-semibold" style={{ color: "var(--color-danger)" }}>{t("amountUnknown")}</span>
+                    </p>
+                  )}
                   {i.type === "plan" && i.steps.length > 0 && <h2 className="text-base font-semibold">{t("planHeading", { count: i.steps.length })}</h2>}
                   <p className={`mt-1 whitespace-pre-wrap break-words text-base ${i.type === "plan" ? muted : ""}`}>
                     {i.type === "plan" ? t("aiSays", { text: i.summary }) : i.kindLabel && i.summary.startsWith(`${i.kindLabel} · `) ? i.summary.slice(i.kindLabel.length + 3) : i.summary}

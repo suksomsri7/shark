@@ -8,6 +8,8 @@
 // - ต้องเรียก service เดิมเท่านั้น (invSvc.receive / hrSvc.decideLeave / mktSvc.createCampaign) — ห้ามแตะ DB ข้าม service เพื่อ mutate
 // - AiProposal เป็น tenant-scoped → tenantDb({ tenantId }) inject tenantId ให้ทุก query (กันข้ามร้าน)
 
+import { safeCardSummary } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
+import { opKindProblem } from "./op-kind-match"; // H2-R2 (M5) ◂
 import { prisma, tenantDb } from "@/lib/core/db";
 import { assertCan, evaluate, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { Prisma as PrismaNs, type Prisma, type SystemType, type UnitType, type PosPayType } from "@prisma/client";
@@ -247,6 +249,8 @@ export async function createProposal(
   ctx: Ctx,
   input: { conversationId: string; kind: ProposalKind; summary: string; payload: Record<string, unknown>; risk?: "DESTRUCTIVE" },
 ): Promise<{ id: string }> {
+  const mismatch = opKindProblem(input.kind, input.payload); // H2-R2 (M5) ◂
+  if (mismatch) throw new Error(mismatch);
   const tcKey = currentToolCallKey();
   // ACC T7.6 ▸ ชุดข้อเสนอ: หลายใบ kind เดียวกันในเครื่องมือเดียว ⇒ ใส่ลำดับในชุดเข้ากุญแจ (ไม่มีชุด = กุญแจเดิมทุกไบต์) ◂
   const bt = fenceOf(input.payload)?.batch;
@@ -262,7 +266,7 @@ export async function createProposal(
       tenantId: ctx.tenantId,
       conversationId: input.conversationId,
       kind: input.kind,
-      summary: input.summary,
+      summary: safeCardSummary(input.summary, input.payload), // H2-R2 (M1) ▸ ตาข่ายสุดท้ายของทุกเครื่องมือ ◂
       payload: input.payload as Prisma.InputJsonValue,
       // ลบ/void/ยกเลิก → DESTRUCTIVE (ยืนยัน 2 ชั้น) · อื่น ๆ NORMAL (ชั้นเดียว เหมือนเดิม)
       // ACC T7.6 ▸ ผู้สร้างยกระดับเป็นสองชั้นได้ (งานบัญชีที่กลับไม่ได้) — ลดระดับไม่ได้ ◂
@@ -295,10 +299,14 @@ export async function listPendingProposals(ctx: ConvCtx, conversationId: string)
   const conv = await findVisibleConversation(ctx, conversationId);
   if (!conv) return [];
   const since = conv.room ? await visibleSinceFor(ctx, conv.id) : null; // S1.6 R-S1.6a: สมาชิก seeHistory=false ไม่เห็นข้อเสนอก่อน addedAt
-  return tenantDb({ tenantId: ctx.tenantId }).aiProposal.findMany({
+  const rows = await tenantDb({ tenantId: ctx.tenantId }).aiProposal.findMany({
     where: { conversationId: conv.id, status: "PENDING", expiresAt: { gt: new Date() }, ...(since ? { createdAt: since } : {}) },
     orderBy: { createdAt: "asc" },
   });
+  // H2-R2 (M4) ▸ การ์ด CRM/สมาชิกแสดงเบอร์/อีเมลที่จะบันทึก — เฉพาะคนที่ยืนยันงานนี้ได้ · คนอื่นในห้องได้ฉบับปิด (ทุกจอของห้องผ่านฟังก์ชันนี้) ◂
+  if (!rows.some((r) => /^(crm|member)\./.test(r.kind))) return rows;
+  const [{ actorCanConfirmKind }, { maskedForNonConfirmer }] = await Promise.all([import("./tool-access"), import("./pii-view")]);
+  return rows.map((r) => (actorCanConfirmKind(ctx.actor, r.kind) ? r : maskedForNonConfirmer(r)));
 }
 
 // ── ยกเลิกข้อเสนอ — PENDING→REJECTED เท่านั้น (สถานะอื่น/ไม่พบ → false) ──
@@ -389,6 +397,10 @@ export async function executeProposal(
     });
     return { ok: false, note: "ข้อเสนอนี้หมดอายุแล้ว ลองสั่งใหม่อีกครั้งได้เลย" };
   }
+
+  // H2-R2 (M5) ▸ คำสั่งใน payload ไม่ใช่คำสั่งเดียวกับชื่องาน/สิทธิ์/ชั้นยืนยันของใบ ⇒ ไม่ลงมือ (ตีกลับได้) ◂
+  const mismatch = opKindProblem(row.kind, row.payload);
+  if (mismatch) return { ok: false, note: mismatch };
 
   // ตรวจสิทธิ์ของคนที่กดยืนยัน ณ ตอนนี้ — ไม่ผ่าน = คง PENDING (คนมีสิทธิ์มากดทีหลังได้)
   const access = KIND_ACCESS[row.kind as ProposalKind];
@@ -641,6 +653,8 @@ export async function runKind(
 ): Promise<string> {
   const access = KIND_ACCESS[kind];
   if (!access) throw new Error("ไม่รู้จักประเภทงานนี้");
+  const mismatch = opKindProblem(kind, payload); // H2-R2 (M5) ◂
+  if (mismatch) throw new Error(mismatch);
   // ACC T7c ▸ งานบัญชีไม่มีทางลัดนอกรั้ว: runKind ไม่มีด่านผู้สั่ง/วงเงิน/สองชั้น/คำเตือนของบัญชี ⇒ ปฏิเสธเสมอ (แผนปฏิเสธตั้งแต่ตอนสร้าง — นี่คือด่านสุดท้ายของแถวที่เขียนตรงลงฐาน) ◂
   if (isAccountKind(kind)) throw new Error("ทำรายการบัญชีผ่านแผนงานไม่ได้ — ให้เสนอทีละรายการ (หรือเป็นชุดข้อเสนอของบัญชี) แล้วผู้มีสิทธิ์กดยืนยันเอง");
   try {
@@ -1835,7 +1849,7 @@ async function resolveQuoteDoc(tenantId: string, conversationId: string, payload
   if (explicit) {
     if (!(await docLoggedInConversation(tenantId, conversationId, explicit))) throw new ChatSendNotReady(QUOTE_NOT_IN_ROOM_NOTE);
     row = await prisma.accountDocument.findFirst({ where: { id: explicit, tenantId }, select });
-    if (!row) throw new ChatSendNotReady("ไม่พบเอกสารที่ข้อความนี้อ้างถึง — สั่งเลขาใหม่อีกครั้ง");
+    if (!row) throw new ChatSendNotReady(ownAiEnabled() ? "ไม่พบเอกสารที่ข้อความนี้อ้างถึง — สั่งเลขาใหม่อีกครั้ง" : "ไม่พบเอกสารที่ข้อความนี้อ้างถึง — ให้เสนอใหม่อีกครั้ง");
   } else {
     const approved = await tenantDb({ tenantId }).aiProposal.findFirst({
       where: { conversationId, kind: "account.documents.create", status: "EXECUTED" },
@@ -1970,7 +1984,7 @@ async function dispatchBookingRefundDeposit(tenantId: string, payload: Record<st
   if (!appointmentId) throw new Error("ต้องระบุนัดหมายที่จะคืนมัดจำ");
   const appt = await prisma.appointment.findFirst({ where: { tenantId, id: appointmentId }, select: { unitId: true } });
   if (!appt) throw new Error("ไม่พบนัดหมายนี้");
-  const reason = typeof payload.reason === "string" && payload.reason.trim() ? payload.reason.trim() : "คืนมัดจำตามที่อนุมัติผ่านเลขา";
+  const reason = typeof payload.reason === "string" && payload.reason.trim() ? payload.reason.trim() : (ownAiEnabled() ? "คืนมัดจำตามที่อนุมัติผ่านเลขา" : "คืนมัดจำตามข้อเสนอที่อนุมัติแล้ว");
   const { refundDepositByShop } = await import("@/lib/modules/booking/deposit");
   const r = await refundDepositByShop({ tenantId, actorUserId: userId }, { unitId: appt.unitId, appointmentId, reason });
   if (r.ok === false) throw new Error(r.reason);

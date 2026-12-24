@@ -2904,6 +2904,7 @@
     "emptyAction": "เชื่อม AI ภายนอก",
     "netError": "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง",
     "amount": "ยอดเงิน",
+    "amountUnknown": "ระบบอ่านยอดไม่ได้",
     "baht": "{amount} บาท",
     "planHeading": "ขอทำ {count} งานในครั้งเดียว",
     "aiSays": "AI เขียนไว้ว่า: {text}",

@@ -10,6 +10,8 @@
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import { tenantDb } from "@/lib/core/db";
 import { neutralAiWords } from "./neutral-words";
+import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
+import { opKindProblem } from "./op-kind-match"; // H2-R2 (M5) ◂
 import { type MembershipCtx } from "@/lib/core/rbac";
 import type { Prisma } from "@prisma/client";
 import { closedRoomNote, DESTRUCTIVE_KINDS, isKnownKind, runKind, type ProposalKind } from "./proposals";
@@ -89,12 +91,14 @@ export async function createPlan(
     if (!isKnownKind(String(s.kind ?? ""))) throw new Error(`ไม่รู้จักประเภทงาน "${s.kind}" ในแผน`);
     const why = humanOnlyNote(s.kind); // HF-HR-0 ▸ R5.4 ◂
     if (why) throw new Error(`แผนงานนี้มีขั้นที่ต้องให้คนตัดสินเอง — ${why}`);
+    const mismatch = opKindProblem(s.kind, s.payload); // H2-R2 (M5) ◂
+    if (mismatch) throw new Error(mismatch);
   }
   // hasDestructive = มี step ใด ๆ เป็น kind ที่ลบ/ยกเลิกถาวร → ยืนยัน 2 ชั้นระดับแผน (ใช้ค่าเดียวกับ proposal เดี่ยว)
   const hasDestructive = steps.some((s) => DESTRUCTIVE_KINDS.has(s.kind as ProposalKind));
   const stepsJson: StepState[] = steps.map((s) => ({
     kind: s.kind as ProposalKind,
-    summary: String(s.summary ?? "").trim() || "ทำรายการ",
+    summary: cardText(s.summary) || "ทำรายการ",
     payload: (s.payload ?? {}) as Record<string, unknown>,
     status: "PENDING",
   }));
@@ -110,7 +114,7 @@ export async function createPlan(
       ...(fixedId ? { id: fixedId } : {}),
       tenantId: ctx.tenantId,
       conversationId: input.conversationId,
-      title: String(input.title ?? "").trim() || "แผนงาน",
+      title: cardText(input.title) || "แผนงาน",
       hasDestructive,
       stepsJson: stepsJson as unknown as Prisma.InputJsonValue,
       expiresAt: new Date(Date.now() + TTL_MS),
@@ -165,10 +169,11 @@ export async function executePlan(
 
   // HF-HR-0 ▸ รอบ 5 (R5.4): ตรวจทุกขั้นก่อนเริ่มขั้นแรก — มีขั้นที่ทำผ่านแผนไม่ได้ ⇒ ปิดแผน FAILED โดยไม่ทำสักขั้น (ทุกขั้นคง PENDING)
   const preSteps = (Array.isArray(row.stepsJson) ? row.stepsJson : []) as unknown as StepState[];
-  const blocked = preSteps.find((st) => humanOnlyNote(st?.kind) !== null);
+  const whyNot = (st: StepState) => humanOnlyNote(st?.kind) ?? opKindProblem(st?.kind, st?.payload); // H2-R2 (M5) ▸ + opId ไม่ตรง kind ◂
+  const blocked = preSteps.find((st) => whyNot(st) !== null);
   if (blocked) {
     await tenantDb(ctx).aiPlan.updateMany({ where: { id: planId, status: "PENDING" }, data: { status: "FAILED" } });
-    return { ok: false, results: [{ summary: String(blocked.summary ?? ""), ok: false, note: humanOnlyNote(blocked.kind)! }], doneCount: 0 };
+    return { ok: false, results: [{ summary: String(blocked.summary ?? ""), ok: false, note: whyNot(blocked)! }], doneCount: 0 };
   }
   // ◂ HF-HR-0
 
