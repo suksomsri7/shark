@@ -621,9 +621,10 @@ try {
     const rep = await sell(staffA, { buyerCustomerId: memA, recipient: { customerId: memA } }, `${TAG}-sell-1`);
     const fix = await re(cardMgrA, rep.body?.data?.giftCardId ?? "-");
     chk("10.14", "ขายแล้วเน็ตหลุด: ตรวจอีกครั้งได้ id → ผู้ดูแลสาขาเดียวกันออก PIN + เห็นเลขเต็ม", fix.status === 200 && fix.body.data.cardNumber === num && (await pinOf(fix.body.data.pin)), "200", [sum(rep), fix.status]);
+    const last = fix.body?.data?.pin as string;
     const key = await api(S.key, "POST", `/giftcards/${id}/pin/reissue`, why);
     const mc = (await import("@/lib/modules/member/api/assistant-coverage")) as Any;
-    chk("10.15", "คีย์ผู้ดูแลเรียกทาง REST ได้ตามสิทธิ์ดูแลบัตร · ตารางเครื่องมือมีเหตุผลที่ยังไม่เปิด", key.status === 200 && typeof key.body.data.pin === "string" && !!(mc.MEMBER_OPS_NOT_EXPOSED["giftcards.pin.reissue"] ?? mc.MEMBER_COVERAGE.prefixRules.find((r: Any) => "giftcards.pin.reissue".startsWith(r.prefix))), "200", sum(key).slice(0, 80), "MAJOR");
+    chk("10.15", "คีย์ API (แม้ชุดผู้ดูแล) ออก PIN ไม่ได้ — ต้องคนยืนยันในแอป · ตารางเครื่องมือมีเหตุผลที่ยังไม่เปิด", denied(key, 403, "human_confirmation_required") && (await pinOf(last)) && !!(mc.MEMBER_OPS_NOT_EXPOSED["giftcards.pin.reissue"] ?? mc.MEMBER_COVERAGE.prefixRules.find((r: Any) => "giftcards.pin.reissue".startsWith(r.prefix))), "403", sum(key).slice(0, 160));
   }
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, "จบ", e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("qc-member-m5b")).slice(0, 2).join(" ")}` : String(e));
