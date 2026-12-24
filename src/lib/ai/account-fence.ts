@@ -264,9 +264,15 @@ export function estimateLinesTotal(input: unknown): number | null {
  *   (`createDocument` `updateDocument` `createExpenseDoc` `updateExpenseDoc` · โหมด NONE ⇒ `computeTotals` ไม่ใช้อัตราต่อบรรทัดเลย) · null = op อื่น ◂
  */
 export async function docVatModeOf(opId: string, input: unknown, params: Record<string, string>, tenantId: string, systemId: string): Promise<string | null> {
-  if (opId !== "documents.create" && opId !== "documents.update") return null;
   const d = rec(input);
   const db = tenantDb({ tenantId, systemId });
+  if (opId === "recurring.create" || opId === "recurring.update") {
+    // เอกสารประจำ (H2-R3b): `computeDocTotals` → `vatModeOf(priceMode, vatRegistered)` — ไม่จด VAT หรือ NO_VAT = ไม่คิด VAT
+    if (!d.template) return null;
+    const st = await db.accountSettings.findFirst({ where: { systemId }, select: { vatRegistered: true } });
+    return st?.vatRegistered === false || rec(d.template).priceMode === "NO_VAT" ? "NONE" : null;
+  }
+  if (opId !== "documents.create" && opId !== "documents.update") return null;
   const [st, cur] = await Promise.all([
     db.accountSettings.findFirst({ where: { systemId }, select: { vatRegistered: true } }),
     opId === "documents.update" && params.id ? db.accountDocument.findFirst({ where: { id: params.id }, select: { docType: true, vatMode: true } }) : null,

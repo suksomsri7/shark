@@ -9,7 +9,7 @@
 import { cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { accountToolInfos, runAccountTool } from "./account-ops";
 import { createProposal, type ProposalKind } from "./proposals";
-import { summaryHead } from "./summary-head";
+import { headForCaller, isOutsideCaller, summaryHead } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { hrHiddenFrom } from "./tools-hr"; // HRAPI-FINAL-FIX (B1) ◂
 import { withoutPayroll } from "@/lib/modules/account/payroll-tool-mask"; // HRAPI-INT-3 (X1) ◂
@@ -90,7 +90,7 @@ export function accountTools(): AiTool[] {
       // waiting: user_confirm = ยังไม่ทำ ต้องรอ user กดยืนยัน (รูปแบบเดียวกับ action tool เดิมทุกตัว)
       // HRAPI-INT-3 (X1) ▸ การ์ดในแอปเต็มเหมือนเดิม — ข้อความที่คืนแอปภายนอกไม่บอกรายการเงินเดือน ◂
       const book = (outcome.payload as { systemId?: string }).systemId ?? "";
-      const told = (runOpts.asker as { payHidden?: boolean } | null)?.payHidden ? await withoutPayroll({ tenantId: ctx.tenantId, systemId: book }, { summary: outcome.summary }) : { summary: outcome.summary };
+      const told = (runOpts.asker as { payHidden?: boolean } | null)?.payHidden ? await withoutPayroll({ tenantId: ctx.tenantId, systemId: book }, { summary: headForCaller(ctx, outcome) }) : { summary: headForCaller(ctx, outcome) };
       return JSON.stringify({ proposalId: p.id, summary: summaryHead(told.summary), waiting: "user_confirm" });
     },
   }));
@@ -119,7 +119,7 @@ export async function proposeBatch(
     const existing = await listBatchProposals(ctx.tenantId, batchId);
     if (existing.length === 0) break;
     if (existing.some((r) => r.status === "PENDING" && r.expiresAt > new Date())) {
-      return { batchId, proposals: existing.map((r) => ({ proposalId: r.id, title: summaryHead(r.summary) })), waiting: "user_confirm" };
+      return { batchId, proposals: existing.map((r) => ({ proposalId: r.id, title: summaryHead(isOutsideCaller(ctx) ? r.summary.split(" — ")[0]! : r.summary) })), waiting: "user_confirm" };
     }
     batchId = `${baseId}-${gen + 1}`;
   }

@@ -320,7 +320,7 @@ async function visibleNames(tenantId: string, systemId: string, viewers: readonl
  * สรุปภาษาไทยของข้อเสนอ (การ์ดยืนยัน) — ทำอะไรกับใคร + **ค่าใหม่ทุกช่องที่จะเปลี่ยน** (H2-R2 M4: เบอร์ · อีเมล · ชื่อขั้น · ชื่อผู้ดูแล)
  *   ค่าติดต่ออยู่ในบรรทัดรายละเอียดเท่านั้น: โมเดล/บันทึกการกระทำได้แค่บรรทัดแรก (`summaryHead`) · คนที่ยืนยันงานนี้ไม่ได้เห็นแบบปิดเบอร์/อีเมล (ai/pii-view.ts)
  */
-async function summarize(p: Prepared, tenantId: string, systemId: string, viewers: readonly Viewer[]): Promise<string> {
+async function summarize(p: Prepared, tenantId: string, systemId: string, viewers: readonly Viewer[]): Promise<{ text: string; publicHead: string }> {
   const b = isRecord(p.input) ? p.input : {};
   // H2-R3 (ก1) ▸ รหัสใน path ใช้ชื่อช่องที่บอกชนิดแถว (activityId · commissionId …) ⇒ รู้ว่าต้องค้นตารางไหน ◂
   const own = Object.fromEntries(pathArgsOf(p.op).filter(({ param }) => p.params[param] !== undefined).map(({ arg, param }) => [arg in b ? param : arg, p.params[param]!]));
@@ -364,8 +364,11 @@ async function summarize(p: Prepared, tenantId: string, systemId: string, viewer
   for (const k of ["stageId", "sequenceId", "userId"]) if (typeof b[k] === "string" && names.has(b[k] as string)) skip.add(k);
   if (b.userId === null) skip.add("userId");
   const lines = detailLines({ ...own, ...b }, names, skip).map((d) => `${d.label}: ${d.value}`);
+  // H2-R3b ▸ ค่าคอมมิชชัน: หัวของการ์ด/บันทึกภายในบอกยอดเหมือนเดิม · AI ภายนอกไม่ได้ยอดที่อ่านจากฐาน ◂
+  const publicHead = [...parts, ...free].map(cardBody).join(" · ");
+  if (p.op.id === "commissions.approve" && target) return { text: [`${publicHead} · ${target}`, ...lines].join("\n"), publicHead };
   // ชื่อแถวของร้านอยู่บรรทัดที่สองเสมอ — บรรทัดหัวกลับไปถึง AI ที่เสนอ (คีย์ API ไม่มีคนให้ตัดสินการมองเห็น) ◂
-  return [[...parts, ...free].map(cardBody).join(" · "), ...(target ? [`ของ: ${target}`] : []), ...lines].join("\n");
+  return { text: [publicHead, ...(target ? [`ของ: ${target}`] : []), ...lines].join("\n"), publicHead };
 }
 
 /**
@@ -374,7 +377,7 @@ async function summarize(p: Prepared, tenantId: string, systemId: string, viewer
  */
 export async function summarizeCrmPayload(tenantId: string, viewers: readonly Viewer[], payload: { opId: string; input: unknown; params: Record<string, string>; systemId: string }): Promise<string | null> {
   const op = crmToolOps().find((o) => o.id === payload.opId);
-  return op ? summarize({ op, input: payload.input, params: payload.params }, tenantId, payload.systemId, viewers) : null;
+  return op ? (await summarize({ op, input: payload.input, params: payload.params }, tenantId, payload.systemId, viewers)).text : null;
 }
 
 function flatPayload(p: Prepared): Record<string, unknown> {
@@ -391,7 +394,7 @@ function flatPayload(p: Prepared): Record<string, unknown> {
 export type CrmToolOutcome =
   | { mode: "error"; error: string }
   | { mode: "read"; result: unknown }
-  | { mode: "propose"; kind: string; summary: string; payload: Record<string, unknown> };
+  | { mode: "propose"; kind: string; summary: string; publicHead: string; payload: Record<string, unknown> };
 
 const NO_SYSTEM = "ร้านนี้ยังไม่ได้เปิดระบบ CRM — เปิดระบบ CRM ก่อนแล้วค่อยสั่งอีกครั้ง";
 const V1_TH = "ระบบ CRM นี้ยังใช้หน้าจอรุ่นเดิม — ผู้ช่วยทำรายการนี้ให้ได้เมื่อเจ้าของร้านเปิดใช้ CRM ใหม่แล้ว";
@@ -420,10 +423,12 @@ export async function runCrmTool(ctx: CrmToolCtx, name: string, rawArgs: unknown
 
     if (prepared.op.kind !== "read") {
       // ผู้ช่วยไม่เคยเขียนเอง — สิทธิ์ตรวจตอนคนกดยืนยัน ไม่ใช่ตอนนี้
+      const { text: summary, publicHead } = await summarize(prepared, ctx.tenantId, system.id, [await viewerOf(ctx)].filter((v): v is Viewer => v !== null));
       return {
         mode: "propose",
         kind: crmKindOf(prepared.op.id),
-        summary: await summarize(prepared, ctx.tenantId, system.id, [await viewerOf(ctx)].filter((v): v is Viewer => v !== null)),
+        summary,
+        publicHead,
         payload: { ...flatPayload(prepared), opId: prepared.op.id, input: prepared.input, params: prepared.params, systemId: system.id },
       };
     }
@@ -478,7 +483,8 @@ function legacyLeadProposal(rawArgs: unknown): CrmToolOutcome {
   if (email) payload.email = email;
   if (note) payload.note = note;
   const contact = phone ? ` (เบอร์ ${phone})` : email ? ` (อีเมล ${email})` : "";
-  return { mode: "propose", kind: LEGACY_LEAD, summary: cardText(`บันทึกลูกค้ามุ่งหวัง "${name}"${contact}`), payload };
+  const summary = cardText(`บันทึกลูกค้ามุ่งหวัง "${name}"${contact}`); // ค่าที่ผู้เรียกพิมพ์เองทั้งหมด
+  return { mode: "propose", kind: LEGACY_LEAD, summary, publicHead: summary, payload };
 }
 
 /**

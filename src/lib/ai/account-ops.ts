@@ -939,12 +939,15 @@ function namedParams(op: ApiOp, params: Record<string, string>, taken: Record<st
  * คำสรุปบนการ์ด (H2-R2 จัดลำดับใหม่ · M1): บรรทัดหัว = ชื่องาน · เอกสาร · **ยอด** · ผู้ติดต่อ · "ชื่อ" →
  *   บรรทัดของเซิร์ฟเวอร์ (สมุด · ขยายความยอด · จาก→ไป · เดบิต/เครดิต) → ช่องที่จะบันทึก → ค่าอิสระ (เหตุผล ชื่อ หมายเหตุ) ท้ายสุด ·
  *   ทุกค่าที่ไม่ใช่ข้อความของเราผ่าน `cardText` (ปลอมบรรทัด/ซ่อนอักขระไม่ได้)
- *   H2-R3 (ต3) ▸ ชื่อ/เลขที่ที่ได้จากการค้นรหัส อยู่ในบรรทัดรายละเอียดเท่านั้น (บรรทัดหัวกลับไปถึง AI ภายนอก) และค้นเฉพาะสมุดที่จะลงมือ ◂
+ *   H2-R3 (ต3) ▸ ชื่อค้นเฉพาะสมุดที่จะลงมือ · H2-R3b ▸ คืนสองหัว: `text` (การ์ด + บันทึกภายใน — หัวมีเลขเอกสาร/ชื่อ) และ
+ *   `publicHead` (คืนให้ AI ภายนอก — ไม่มีชื่อ/เลขที่ที่ได้จากการค้นรหัส) ◂
  */
-async function summarize(prepared: Prepared, tenantId: string, systemId: string): Promise<string> {
+async function summarize(prepared: Prepared, tenantId: string, systemId: string): Promise<{ text: string; publicHead: string }> {
   const { op, input, params, args } = prepared;
   const body = rec(input);
   const parts: string[] = [ownAiEnabled() ? op.label : neutralAiWords(op.label)];
+  const looked = new Set<number>(); // ตำแหน่งใน parts ที่มาจากการค้นรหัส (ตัดออกจาก publicHead)
+  const pushLooked = (t: string) => void (looked.add(parts.length), parts.push(t));
   const shown = new Set<string>(); // ช่องที่บอกไปแล้ว — ที่เหลือทุกช่องต้องอยู่ในบรรทัดรายละเอียด
 
   const docType = typeof body.type === "string" ? body.type : typeof body.docType === "string" ? body.docType : null;
@@ -961,14 +964,14 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   if (op.path.startsWith("/products") && "unitId" in fields) (fields.productUnitId = fields.unitId), delete fields.unitId; // หน่วยนับ ไม่ใช่สาขา
   const names = await idNamesWithin(tenantId, ["account", "org"], { account: systemId }, fields);
   const nameOf = (id: unknown, key = "accountId") => (typeof id === "string" ? (names.get(id) ?? (names.searched.has(key) ? "ไม่พบในสมุด" : "ระบบอ่านชื่อไม่ได้")) : "—");
-  const refs: string[] = []; // ชื่อที่ค้นจากรหัส → บรรทัดรายละเอียดบนสุด
 
   const docId = params.id ?? body.documentId ?? args.documentId;
   const doc = await documentLabelOf(tenantId, systemId, docId);
   if (doc) {
-    refs.push(`เอกสาร: ${cardText(doc.text)}`);
+    pushLooked(cardText(doc.text));
     for (const [k, v] of Object.entries(fields)) if (v === docId) shown.add(k);
   }
+  if (params.paymentId && names.has(params.paymentId)) pushLooked(`รายการชำระ ${names.get(params.paymentId)}`), shown.add("paymentId");
   if (params.key) parts.push(`งวด ${cardText(params.key)}`), shown.add("key");
   if (typeof body.period === "string") parts.push(`งวด ${cardText(body.period)}`), shown.add("period");
 
@@ -991,11 +994,11 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   const contactId = body.contactId ?? body.keepId ?? args.contactId ?? params.id;
   const ownContact = await contactNameOf(tenantId, systemId, contactId);
   const contactName = ownContact ?? doc?.contact ?? null;
-  if (contactName) refs.push(`ผู้ติดต่อ: ${cardText(contactName)}`);
+  if (contactName) pushLooked(`ผู้ติดต่อ ${cardText(contactName)}`);
   if (ownContact) for (const [k, v] of Object.entries(fields)) if (v === contactId) shown.add(k);
   if (typeof body.mergeId === "string") {
     const other = await contactNameOf(tenantId, systemId, body.mergeId);
-    if (other) refs.push(`รวมกับ: ${cardText(other)}`), shown.add("mergeId");
+    if (other) pushLooked(`รวมกับ "${cardText(other)}"`), shown.add("mergeId");
   }
   if (typeof body.name === "string") {
     parts.push(`"${cardText(body.name)}"`);
@@ -1007,7 +1010,6 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   const books = await tenantDb({ tenantId }).appSystem.findMany({ where: { type: "ACCOUNT" }, select: { id: true, name: true } });
   if (books.length > 1) lines.push(`สมุด: ${cardText(books.find((b) => b.id === systemId)?.name) || "ไม่พบสมุดนี้ในร้าน"}`);
   lines.push(...(post?.lines ?? []).map((l) => cardText(l)));
-  lines.push(...refs);
 
   // TAXOPT2 ▸ วิธีปัด VAT: การ์ดยืนยันแสดง ก่อน → หลัง + ผลที่ตามมาเป็นภาษาไทย ◂
   if (op.id === "settings.vat-rounding.update" && (body.vatRounding === "LINE" || body.vatRounding === "DOCUMENT")) {
@@ -1044,17 +1046,19 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   // H2-R3 ▸ เอกสารที่ตัวลงมือไม่คิด VAT: บอก "ไม่มี VAT" และไม่แสดงอัตราต่อบรรทัด (ค่าที่ส่งมา/ที่ระบบเติมถูกละเลยจริง) ◂
   if ((Array.isArray(view.lines) || "vatMode" in view) && (await docVatModeOf(op.id, input, params, tenantId, systemId)) === "NONE") {
     view.vatMode = "NONE";
-    if (Array.isArray(view.lines)) view.lines = view.lines.map((l) => (isRecord(l) ? Object.fromEntries(Object.entries(l).filter(([k]) => k !== "vatRateBp")) : l));
+    if (Array.isArray(view.lines)) view.lines = noRates(view.lines);
   }
+  if (isRecord(view.template) && (await docVatModeOf(op.id, input, params, tenantId, systemId)) === "NONE") view.template = { ...view.template, priceMode: "NO_VAT", lines: noRates(arr(view.template.lines)) }; // เอกสารประจำ (H2-R3b) ◂
   lines.push(...detailLines(view, names, shown).map((d) => `${d.label}: ${d.value}`));
-  return [parts.join(" · "), ...lines].join("\n");
+  return { text: [parts.join(" · "), ...lines].join("\n"), publicHead: parts.filter((_p, i) => !looked.has(i)).join(" · ") };
 }
+const noRates = (lines: unknown[]): unknown[] => lines.map((l) => (isRecord(l) ? Object.fromEntries(Object.entries(l).filter(([k]) => k !== "vatRateBp")) : l));
 
 /** คำสรุปบนการ์ดของ op หนึ่งจาก input/params ตรง ๆ (ข้อสอบ · payload หลายแถวที่ไม่ได้มาจากเครื่องมือแชท) */
 export async function summarizeAccountOp(opId: string, input: Record<string, unknown>, params: Record<string, string>, tenantId: string, systemId: string): Promise<string> {
   const op = ACCOUNT_OPS.find((o) => o.id === opId);
   if (!op) throw new Error(`ไม่รู้จักคำสั่งบัญชี ${opId}`);
-  return summarize({ op, input, params, args: {} } as Prepared, tenantId, systemId);
+  return (await summarize({ op, input, params, args: {} } as Prepared, tenantId, systemId)).text;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1064,7 +1068,7 @@ export async function summarizeAccountOp(opId: string, input: Record<string, unk
 export type AccountToolOutcome =
   | { mode: "error"; error: string }
   | { mode: "read"; result: unknown; data?: unknown }
-  | { mode: "propose"; kind: string; summary: string; payload: Record<string, unknown>; risk?: "DESTRUCTIVE" };
+  | { mode: "propose"; kind: string; summary: string; publicHead: string; payload: Record<string, unknown>; risk?: "DESTRUCTIVE" };
 
 const NO_SYSTEM = "ยังไม่ได้เปิดระบบบัญชี — เปิดระบบบัญชีให้ร้านนี้ก่อนแล้วค่อยสั่งอีกครั้ง";
 
@@ -1101,11 +1105,12 @@ export async function runAccountTool(
     // ACC T7.6 ▸ รั้ว: ผู้ถามต้องทำ op นี้ได้เอง · วงเงินของบทบาท · งานกลับไม่ได้ = สองชั้น · `acknowledge` ของโมเดลถูกตัด ◂
     const fenced = await fenceProposal(prepared, tenantId, system.id, opts);
     if ("error" in fenced) return { mode: "error", error: fenced.error };
-    const summary = await summarize(prepared, tenantId, system.id);
+    const { text: summary, publicHead } = await summarize(prepared, tenantId, system.id);
     return {
       mode: "propose",
       kind: accountKindOf(prepared.op.id),
       summary,
+      publicHead,
       // systemId ติดไปกับข้อเสนอ: ร้านที่มีหลายเล่มต้องลงมือกับ "เล่มที่เสนอ" ไม่ใช่เล่มแรกเสมอ
       payload: { opId: prepared.op.id, input: prepared.input, params: prepared.params, systemId: system.id, _fence: fenced.fence },
       ...(fenced.twoStep ? { risk: "DESTRUCTIVE" as const } : {}),

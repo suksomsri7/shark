@@ -31,7 +31,7 @@ const LABEL: Record<string, string> = {
   accountId: "บัญชี", financeAccountId: "ช่องทางเงิน", sourceFinanceAccountId: "เงินออกจาก", fromId: "จาก", toId: "ไป", pettyId: "กล่องเงินสดย่อย", contactId: "ผู้ติดต่อ", documentId: "เอกสาร", productId: "สินค้า", itemId: "สินค้า", memberId: "สมาชิก", customerId: "ลูกค้า", appointmentId: "นัดหมาย", reservationId: "การจอง",
   // H2-R3 (ก1) ▸ รหัสใน path ของ op ใช้ชื่อช่องที่บอกชนิดแถว (ไม่ใช่ `id` ลอย ๆ) ◂
   activityId: "กิจกรรม", recordId: "ระเบียน", commissionId: "ค่าคอมมิชชัน", enrollmentId: "การติดตาม", sequenceId: "ลำดับติดตาม", segmentId: "กลุ่มลูกค้า", campaignId: "แคมเปญ", couponId: "คูปอง", voucherId: "Voucher", templateId: "แบบ", journeyId: "งานอัตโนมัติ (journey)", reviewId: "รีวิว", rewardId: "รางวัล", redemptionId: "รายการแลก", tierId: "ระดับสมาชิก", ruleId: "กฎ", referralId: "การแนะนำเพื่อน", linkId: "ลิงก์", sectionId: "หมวดข้อมูล", fieldId: "ช่องข้อมูล", eventId: "รายการแสตมป์", pairId: "คู่ที่ซ้ำ", identityId: "บัญชีแชท", objectKey: "วัตถุ", teamId: "ทีม",
-  mode: "วิธี", openingSatang: "ยอดยกมา", asDraft: "บันทึกเป็นร่าง", findingId: "ข้อค้นพบ",
+  outcome: "ผลลัพธ์", priceMode: "วิธีคิด VAT", template: "แม่แบบ", mode: "วิธี", openingSatang: "ยอดยกมา", asDraft: "บันทึกเป็นร่าง", findingId: "ข้อค้นพบ",
   statementId: "รายการเดินบัญชี", statementLineId: "แถวรายการเดินบัญชี", aliasId: "ชื่อผู้โอนที่จำไว้", assetId: "สินทรัพย์", journalId: "ใบสำคัญ", journalLineId: "บรรทัดสมุดรายวัน", chartId: "บัญชี", paymentRequestId: "คำขอชำระ", goodsReceiptId: "ใบรับสินค้า", purchaseOrderId: "ใบสั่งซื้อ", stockDocumentId: "เอกสารสต็อก", deferralId: "รายได้รับล่วงหน้า", importId: "ไฟล์นำเข้า", paymentFileId: "ไฟล์รายการโอน", recurringId: "เอกสารประจำ", certId: "หนังสือรับรองหัก ณ ที่จ่าย", creditId: "50 ทวิ ที่ได้รับ", recoveryId: "หนี้สูญที่ได้รับคืน", productUnitId: "หน่วยนับ", attId: "ไฟล์แนบ",
   cardId: "การ์ด", columnId: "คอลัมน์", boardId: "บอร์ด", dealId: "ดีล", expenseAccountId: "บัญชีค่าใช้จ่าย", incomeAccountId: "บัญชีรายได้", mergeId: "รวมจาก", keepId: "เก็บไว้", id: "รายการ",
   bankName: "ธนาคาร", bankCode: "ธนาคาร", bankBranch: "สาขาธนาคาร", accountNo: "เลขที่บัญชี", accountName: "ชื่อบัญชี", promptpayId: "พร้อมเพย์", accountCode: "รหัสบัญชี", openingDate: "วันที่ยกมา", vatMode: "วิธีคิด VAT", vatRateBp: "อัตรา VAT", whtRateBp: "อัตราหัก ณ ที่จ่าย", whtIncomeType: "ประเภทเงินได้",
@@ -40,6 +40,7 @@ const LABEL: Record<string, string> = {
 const VALUE: Record<string, Record<string, string>> = {
   payType: { CASH: "เงินสด", TRANSFER: "โอน", PROMPTPAY: "พร้อมเพย์" },
   decision: { APPROVED: "อนุมัติ", REJECTED: "ไม่อนุมัติ", APPROVE: "อนุมัติ", REJECT: "ตีกลับ" },
+  priceMode: { EXCL_VAT: "ราคาก่อน VAT", INCL_VAT: "ราคารวม VAT", NO_VAT: "ไม่มี VAT" },
   vatMode: { EXCLUDE: "แยก VAT", INCLUDE: "รวม VAT", NONE: "ไม่มี VAT" },
   type: { PERCENT: "ลดเป็นเปอร์เซ็นต์", FIXED: "ลดเป็นจำนวนเงิน", COST_ADJUSTMENT: "ปรับต้นทุน", GOODS_ISSUE: "เบิกสินค้า", GOODS_ISSUE_RETURN: "คืนสินค้าที่เบิก", CASH: "เงินสด", BANK: "บัญชีธนาคาร", E_WALLET: "กระเป๋าเงิน", PETTY_CASH: "เงินสดย่อย" },
   mode: { SELL: "ขาย", WRITE_OFF: "ตัดจำหน่าย (ไม่มีเงินรับ)" },

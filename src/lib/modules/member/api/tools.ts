@@ -458,14 +458,20 @@ const HEAD_KEYS = ["firstName", "lastName", "name", "status", "channel", "grante
 /** การ์ดของ op เหล่านี้เขียน ก่อน → หลัง ครบทุกช่องเองแล้ว */
 const FULL_CARD_OPS = new Set(["giftcards.settings.set", "giftcards.preRegVat", "points.settings.set"]);
 
-async function summarize(prepared: Prepared, tenantId: string, systemId: string, viewers: readonly AssistantViewer[]): Promise<string> {
+async function summarize(prepared: Prepared, tenantId: string, systemId: string, viewers: readonly AssistantViewer[]): Promise<{ text: string; publicHead: string }> {
   const { op, input, params } = prepared;
   const body = isRecord(input) ? input : {};
   const parts: string[] = [op.label];
-  // H2-R3 (ก1 · ต3) ▸ ชื่อที่ได้จากการค้นรหัส (สมาชิก ระดับ แบบ voucher กลุ่ม …) อยู่ในบรรทัดรายละเอียดเท่านั้น — บรรทัดหัวกลับไปถึง AI ที่เสนอ ·
-  //   รหัสใน path ใช้ชื่อช่องที่บอกชนิดแถว (customerId · segmentId …) ⇒ รู้ว่าต้องค้นตารางไหน ◂
+  // H2-R3 (ก1) ▸ รหัสใน path ใช้ชื่อช่องที่บอกชนิดแถว (customerId · segmentId …) ⇒ รู้ว่าต้องค้นตารางไหน · แสดงชื่อเฉพาะแถวที่คนถามมองเห็น ◂
+  // H2-R3b ▸ หัวของการ์ด/บันทึกภายในมีชื่อสมาชิก/ระดับ/แบบเหมือนเดิม · `publicHead` (คืน AI ภายนอก) ไม่มีชื่อที่ได้จากการค้นรหัส ◂
+  const looked = new Set<number>();
+  const pushLooked = (t: string) => void (looked.add(parts.length), parts.push(t));
   const own = Object.fromEntries(pathArgsOf(op).filter(({ param }) => params[param] !== undefined).map(({ arg, param }) => [arg in body ? param : arg, params[param]!]));
   const names = await visibleNames(tenantId, systemId, viewers, own, body);
+  const nameAt = (id: unknown): string | null => (typeof id === "string" ? (names.get(id) ?? null) : null);
+  const shownIds = new Set<string>(); // ช่องที่หัวบอกชื่อแล้ว
+  const who = own.customerId ? nameAt(own.customerId) : null;
+  if (who) pushLooked(`สมาชิก "${who}"`), shownIds.add("customerId");
 
   if (typeof body.firstName === "string" || typeof body.phone === "string") {
     const label = [body.firstName, body.lastName].filter((x) => typeof x === "string").join(" ").trim();
@@ -477,6 +483,8 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   if (typeof body.granted === "boolean") parts.push(body.granted ? "ยินยอมรับข่าวสาร" : "ไม่ยินยอมรับข่าวสาร");
   if (Array.isArray(body.add) && body.add.length > 0) parts.push(`เพิ่มแท็ก ${body.add.join(", ")}`);
   if (Array.isArray(body.remove) && body.remove.length > 0) parts.push(`เอาแท็กออก ${body.remove.join(", ")}`);
+  if (nameAt(body.tierDefId)) pushLooked(`เป็นระดับ "${nameAt(body.tierDefId)}"`), shownIds.add("tierDefId");
+  if (nameAt(body.mergeId)) pushLooked(`รวมกับ "${nameAt(body.mergeId)}"`), shownIds.add("mergeId");
   // M2.10 — ชุดสอง: การ์ดยืนยันต้องบอก "เท่าไหร่" ให้ชัด (แต้ม/เงิน/จำนวนตรา) ก่อนคนกดยืนยัน
   if (typeof body.points === "number") parts.push(`${body.points.toLocaleString("th-TH")} แต้ม`);
   if (typeof body.delta === "number") parts.push(`${body.delta > 0 ? "+" : ""}${body.delta.toLocaleString("th-TH")} แต้ม`);
@@ -506,6 +514,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
       typeof body.templateId === "string" && body.templateId
         ? await tenantDb({ tenantId, systemId }).voucherTemplate.findFirst({ where: { id: body.templateId }, select: { kind: true, value: true } })
         : null;
+    if (nameAt(body.templateId)) pushLooked(`แบบ "${nameAt(body.templateId)}"`), shownIds.add("templateId");
     const kind = tpl?.kind ?? (typeof adhoc?.kind === "string" ? adhoc.kind : null);
     const value = tpl?.value ?? (typeof adhoc?.value === "number" ? adhoc.value : null);
     if (kind === "FIXED" && typeof value === "number" && count > 0) {
@@ -594,20 +603,21 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   }
   if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
   const head = parts.map(cardBody).join(" · ");
-  if (FULL_CARD_OPS.has(op.id)) return head;
+  const publicHead = parts.filter((_p, i) => !looked.has(i)).map(cardBody).join(" · ");
+  if (FULL_CARD_OPS.has(op.id)) return { text: head, publicHead };
   // H2-R2 (M4) ▸ ค่าใหม่ทุกช่องที่จะเปลี่ยน (เบอร์ · อีเมล · ผู้ดูแล · สาขา · ฟิลด์ที่ร้านสร้าง) — ค่าติดต่ออยู่เฉพาะบรรทัดรายละเอียด:
   //   โมเดล/บันทึกได้แค่บรรทัดแรก · คนที่ยืนยันงานนี้ไม่ได้เห็นแบบปิดเบอร์/อีเมล (ai/pii-view.ts) ◂
-  const skip = new Set(HEAD_KEYS);
+  const skip = new Set([...HEAD_KEYS, ...shownIds]);
   if (typeof params.key === "string") skip.add("key");
   if (Array.isArray(body.customerIds)) skip.add("customerIds"); // หัวบอกจำนวนแล้ว
   const lines = detailLines({ ...own, ...body }, names, skip).map((d) => `${d.label}: ${d.value}`);
-  return [head, ...lines].join("\n");
+  return { text: [head, ...lines].join("\n"), publicHead };
 }
 
 /** H2-R3 (ก4) ▸ คำสรุปของข้อเสนอที่ถูกแก้ก่อนอนุมัติ — ตัวเดียวกับตอนเสนอ · null = ไม่รู้จักคำสั่ง ◂ */
 export async function summarizeMemberPayload(tenantId: string, viewers: readonly AssistantViewer[], payload: { opId: string; input: unknown; params: Record<string, string>; systemId: string }): Promise<string | null> {
   const op = memberToolOps().find((o) => o.id === payload.opId);
-  return op ? summarize({ op, input: payload.input, params: payload.params }, tenantId, payload.systemId, viewers) : null;
+  return op ? (await summarize({ op, input: payload.input, params: payload.params }, tenantId, payload.systemId, viewers)).text : null;
 }
 
 /**
@@ -631,7 +641,7 @@ function flatPayload(prepared: Prepared): Record<string, unknown> {
 export type MemberToolOutcome =
   | { mode: "error"; error: string }
   | { mode: "read"; result: unknown }
-  | { mode: "propose"; kind: string; summary: string; payload: Record<string, unknown> };
+  | { mode: "propose"; kind: string; summary: string; publicHead: string; payload: Record<string, unknown> };
 
 const NO_SYSTEM = "ร้านนี้ยังไม่ได้เปิดระบบสมาชิก — เปิดระบบสมาชิกก่อนแล้วค่อยสั่งอีกครั้ง";
 const NO_BOUND_SYSTEM = "ระบบสมาชิกที่ระบุใช้กับคีย์นี้ไม่ได้ — ตรวจหัว X-Shark-System หรือระบบที่ผูกกับคีย์";
@@ -695,11 +705,12 @@ export async function runMemberTool(
   if (prepared.op.kind !== "read") {
     // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด ไม่ใช่ตอนนี้)
     const viewer = await viewerOf(target, tenantId);
-    const summary = await summarize(prepared, tenantId, system.id, viewer ? [viewer] : []);
+    const { text: summary, publicHead } = await summarize(prepared, tenantId, system.id, viewer ? [viewer] : []);
     return {
       mode: "propose",
       kind: memberKindOf(prepared.op.id),
       summary,
+      publicHead,
       payload: {
         ...flatPayload(prepared),
         opId: prepared.op.id,

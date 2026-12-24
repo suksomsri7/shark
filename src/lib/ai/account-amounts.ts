@@ -204,18 +204,35 @@ const inputVat: Reader = async ({ params, ctx, db }) => {
   return known(Math.max(0, (await pendingInputVatOf(ctx, [doc.sourceDocId])).get(doc.sourceDocId) ?? 0));
 };
 
-/** จับคู่ statement อัตโนมัติ: บันทึกรับเงินของคำขอ QR นิ่งที่แถวผูกกันชัด (กติกาเดียวกับ `settleStaticRequestsFromStatement`) · ไม่มีคู่ = 0 */
-const autoMatch: Reader = async ({ params, db }) => {
-  const st = params.id ? await db.accountBankStatement.findFirst({ where: { id: params.id }, select: { financeId: true, lines: { where: { matchedLineId: null, amountSatang: { gt: 0 }, status: { in: ["UNMATCHED", "SUGGESTED"] } }, select: { amountSatang: true, txDate: true, description: true, refNo: true } } } }) : null;
+/**
+ * จับคู่ statement อัตโนมัติ: บันทึกรับเงินของคำขอ QR นิ่งที่แถวผูกกันชัด (กติกาเดียวกับ `settleStaticRequestsFromStatement`) · ไม่มีคู่ = 0 ·
+ *   `paid` = คำขอที่ถูกปิดไปแล้วก่อนตัวจับคู่ทำงาน (รับข้อเสนอของเอกสารนั้น) — ตัดออกก่อนนับว่าคู่ไหน "ชัด"
+ */
+const settledByMatch = async (db: Args["db"], statementId: string, paid?: { documentId: string; amountSatang: number }): Promise<number | null> => {
+  const st = await db.accountBankStatement.findFirst({ where: { id: statementId }, select: { financeId: true, lines: { where: { matchedLineId: null, amountSatang: { gt: 0 }, status: { in: ["UNMATCHED", "SUGGESTED"] } }, select: { amountSatang: true, txDate: true, description: true, refNo: true } } } });
   if (!st) return null;
-  const reqs = await db.accountPaymentRequest.findMany({ where: { financeId: st.financeId, status: "PENDING", method: "PROMPTPAY_STATIC" }, select: { id: true, token: true, amountSatang: true, createdAt: true, expiresAt: true, document: { select: { docNo: true } } } });
+  const all = await db.accountPaymentRequest.findMany({ where: { financeId: st.financeId, status: "PENDING", method: "PROMPTPAY_STATIC" }, select: { id: true, token: true, documentId: true, amountSatang: true, createdAt: true, expiresAt: true, document: { select: { docNo: true } } } });
+  const closed = paid ? all.filter((r) => r.documentId === paid.documentId && r.amountSatang === paid.amountSatang) : [];
+  const reqs = closed.length === 1 ? all.filter((r) => r.id !== closed[0]!.id) : all;
   const { statementLineTiesToRequest, MATCH_DAY_WINDOW } = await import("@/lib/modules/account/payment-request");
   const gap = MATCH_DAY_WINDOW * 86_400_000;
   const fits = (r: (typeof reqs)[number], l: (typeof st.lines)[number]) => r.amountSatang === l.amountSatang && l.txDate.getTime() >= r.createdAt.getTime() - gap && l.txDate.getTime() <= r.expiresAt.getTime() + gap;
-  return known(st.lines.reduce((s, l) => {
+  return st.lines.reduce((s, l) => {
     const c = reqs.filter((r) => fits(r, l));
     return c.length === 1 && st.lines.filter((x) => fits(c[0]!, x)).length === 1 && statementLineTiesToRequest(l, c[0]!, c[0]!.document.docNo) ? s + l.amountSatang : s;
-  }, 0));
+  }, 0);
+};
+const autoMatch: Reader = async ({ params, db }) => known(params.id ? await settledByMatch(db, params.id) : null);
+
+/** รับข้อเสนอของแถว (`acceptProposal`): ยอดแถว + (เอกสาร/โอน) เงินของแถวอื่นที่ตัวจับคู่อัตโนมัติจะลงต่อในคำสั่งเดียวกัน (H2-R3b) */
+const acceptProposal: Reader = async ({ params, db }) => {
+  const l = params.id ? await db.accountBankStatementLine.findFirst({ where: { id: params.id }, select: { amountSatang: true, statementId: true, status: true, suggestedKind: true, suggestedDocumentId: true } }) : null;
+  if (!l) return null;
+  const own = Math.abs(l.amountSatang);
+  if (l.status !== "UNMATCHED" || (l.suggestedKind !== "DOCUMENT" && l.suggestedKind !== "TRANSFER")) return known(own);
+  const more = await settledByMatch(db, l.statementId, l.suggestedKind === "DOCUMENT" && l.suggestedDocumentId ? { documentId: l.suggestedDocumentId, amountSatang: own } : undefined);
+  if (more === null) return null;
+  return { satang: own + more, ...(more > 0 ? { lines: [`แถวนี้ ${baht(own)} บาท + เงินเข้าแถวอื่นของรายการเดินบัญชีเดียวกันที่ระบบจะบันทึกรับให้ต่อ ${baht(more)} บาท`] } : {}) };
 };
 
 const marketplaceTotals = async (a: Args) => {
@@ -291,7 +308,7 @@ export const POSTING_AMOUNT: Readonly<Record<string, Reader>> = {
   },
   "journal.create": journal,
   "reconcile.create-entry": statementAmount,
-  "reconcile.accept-proposal": statementAmount,
+  "reconcile.accept-proposal": acceptProposal,
   "assets.register": field("costSatang"),
   "assets.depreciation-run": async ({ d, ctx }) => {
     const { previewDepreciation } = await import("@/lib/modules/account/asset-v2");
