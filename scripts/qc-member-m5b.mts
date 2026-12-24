@@ -354,21 +354,25 @@ try {
     // ยิงจริงพร้อมกันหลายรอบ
     const bads: string[] = [];
     let wins = 0;
-    for (let i = 0; i < 25; i++) {
+    let fulls = 0;
+    /** เหลื่อมเวลาเริ่มให้สองฝั่งได้ล็อกก่อนสลับกัน (ทางประทับสั้นกว่าทางแลก — เริ่มพร้อมกันเป๊ะ ประทับชนะทุกรอบ) */
+    const late = <T,>(ms: number, fn: () => Promise<T>) => new Promise((r) => setTimeout(r, ms)).then(fn);
+    for (let i = 0; i < 40; i++) {
       if (i % 8 === 0) await cool();
       const who = await mkMember(S.key, `รอบ${i}ย${rand}`, UA);
       await credit(S.key, who, 100);
       await stampOnce(who); await stampOnce(who); // 2/3
-      const [r, s, r2] = await Promise.all([redeem(staffA, who, { rewardId: rwBoth }), api(S.key, "POST", `/members/${who}/stamps`, { cardId: both }), redeem(staffA, who, { rewardId: rwBoth })]);
+      const [r, s, r2] = await Promise.all([redeem(staffA, who, { rewardId: rwBoth }), late((i % 10) * 12, () => api(S.key, "POST", `/members/${who}/stamps`, { cardId: both })), redeem(staffA, who, { rewardId: rwBoth })]);
       const okR = [r, r2].filter((x) => x.status === 200).length;
       wins += okR;
       const legal = [r, r2].every((x) => x.status === 200 || refused(x, "stamps_not_enough")) && s.status === 200;
       const done = s.body?.data?.completed === true ? 1 : 0;
+      fulls += done;
       const pts = (await balance(who)) === 100 - 10 * okR + 7 * done && (await balanceRow(who)) === (await balance(who));
       const left = await stampsOf(who, both);
       if (!legal || !pts || left !== 3 - okR - 3 * done) bads.push(`#${i} ${r.status}/${r2.status}/${s.status} hint=${hint(r)}/${hint(r2)} แต้ม=${await balance(who)} ตรา=${left} ครบ=${done} ${s.status !== 200 ? sum(s) : ""}`);
     }
-    chk("4.5", "แลก 2 เครื่อง + ประทับดวงที่ครบใบ พร้อมกัน 25 รอบ: ไม่มีข้อผิดของฐาน ยอดแต้มและตราตรงสูตรทุกรอบ", bads.length === 0 && wins > 0, "0 เพี้ยน", [wins, bads]);
+    chk("4.5", "แลก 2 เครื่อง + ประทับดวงที่ครบใบ พร้อมกัน 40 รอบ (ทั้งสองฝั่งมีรอบที่ชนะ): ไม่มีข้อผิดของฐาน ยอดแต้มและตราตรงสูตรทุกรอบ", bads.length === 0 && wins > 0 && fulls > 0, "0 เพี้ยน", [wins, fulls, bads]);
   }
 
   // ═══ 5 ตราจากบิลอัตโนมัติ ═══
