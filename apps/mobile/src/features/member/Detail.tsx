@@ -10,7 +10,7 @@ import { Avatar, GhostButton, Heading, List, MbTopBar, Row, Toast } from "@/src/
 import { Text } from "@/src/components/ui/text";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
-import { MemberApiError, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, pinClear, pinGet, pinOpen, pinSettle, type MemberFull, type StampCard, type StampProg, type Wallet } from "./api";
+import { MemberApiError, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, pinClear, pinGet, pinOpen, pinSettle, recheckText, clearEarnDenied, type MemberFull, type StampCard, type StampProg, type Wallet } from "./api";
 import { PointsSheet, StampSheet, type Done } from "./sheets";
 import { useMbT } from "./strings";
 import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
@@ -40,19 +40,22 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
   const seq = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const load = useCallback(async () => {
+  /** คืน true เมื่อโหลดสมาชิกสำเร็จ (need="prog": ต้องได้ความคืบหน้าตราด้วย) */
+  const load = useCallback(async (need?: "prog"): Promise<boolean> => {
     const my = ++seq.current;
     // สมาชิก (ต้องมี) + ส่วนเสริม (ล้มได้ ไม่ทำให้จอพัง: ซ่อนตัวเลขนั้นเฉย ๆ)
     const [m, w, p, k] = await Promise.allSettled([memberApi.get(systemId, id), memberApi.wallet(systemId, id), memberApi.stampProgress(systemId, id), memberApi.stampCards(systemId)]);
-    if (my !== seq.current) return;
+    const ok = m.status === "fulfilled" && (need !== "prog" || p.status === "fulfilled");
+    if (my !== seq.current) return ok;
     if (m.status === "rejected") {
       setError(m.reason);
-      return;
+      return false;
     }
     setError(null);
     dataRef.current = { m: m.value, wallet: w.status === "fulfilled" ? w.value : null, prog: p.status === "fulfilled" ? p.value : [], progOk: p.status === "fulfilled", cards: k.status === "fulfilled" ? k.value : [] };
     setData({ m: m.value, wallet: w.status === "fulfilled" ? w.value : null, prog: p.status === "fulfilled" ? p.value : [], progOk: p.status === "fulfilled", cards: k.status === "fulfilled" ? k.value : [] });
     void pushRecent(recentScope(user?.id, activeTenantId, systemId), id);
+    return ok;
   }, [systemId, id, activeTenantId, user?.id]);
 
   useEffect(() => {
@@ -99,11 +102,12 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
       void load();
       onChanged?.();
     } catch (e) {
-      pinSettle(scope, e);
-      if (isUnsure(e)) {
-        const b = dataRef.current?.prog.map((x) => x).sort((x, y) => y.stamps / (y.slots || 1) - x.stamps / (x.slots || 1))[0];
-        setToast(again ? { text: t("undoStuck", { facts: b ? t("factStampsNow", { n: b.stamps, slots: b.slots }) : "" }), bad: true, eventId, until: toast?.until, unsure: true, stuck: true } : { text: t("unsure"), bad: true, eventId, until: toast?.until, unsure: true });
-        void load();
+      if (pinSettle(scope, e, again)) {
+        const fresh = await load("prog"); // ตัวเลขช่วยตัดสินใช้ได้เมื่อโหลดล่าสุดสำเร็จหลังตรวจเท่านั้น
+        const b = fresh ? dataRef.current?.prog.map((x) => x).sort((x, y) => y.stamps / (y.slots || 1) - x.stamps / (x.slots || 1))[0] : undefined;
+        const facts = fresh ? (b ? t("factStampsNow", { n: b.stamps, slots: b.slots }) : "") : t("factStale");
+        const lead = isUnsure(e) ? "" : `${recheckText(e)} · `;
+        setToast(again ? { text: lead + t("undoStuck", { facts }), bad: true, eventId, until: toast?.until, unsure: true, stuck: true } : { text: t("unsure"), bad: true, eventId, until: toast?.until, unsure: true });
         return; // อยู่บนแถบจนกว่าจะรู้ผล (ปุ่ม "ตรวจอีกครั้ง" · ตรวจแล้วยังไม่รู้ = ปุ่ม "ปิด")
       }
       setToast({ text: e instanceof MemberApiError && e.status === 403 ? t("undoDenied") : mbErrorText(e), bad: true });
@@ -161,7 +165,7 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
           </Glass>
         </View>
       ) : null}
-      <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (setRefreshing(true), await load(), setRefreshing(false))} tintColor={c.textMuted} />}>
+      <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (clearEarnDenied(), setRefreshing(true), await load(), setRefreshing(false))} tintColor={c.textMuted} />}>
         <View testID="member.detail.head" style={styles.head}>
           <Avatar name={m.name} size={64} />
           <Text style={[styles.name, { color: c.text }]} numberOfLines={2}>
@@ -212,8 +216,8 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
         ) : null}
       </View>
       {toast ? <Toast testID="member.detail.toast" text={toast.text} bad={toast.bad} action={toast.eventId ? (toast.unsure ? t("recheck") : toast.until ? `${t("undo")} ${clock(Math.max(0, toast.until - now))}` : t("undo")) : undefined} onAction={() => void undo()} onClose={() => setToast(null)} closeLabel={t("close")} bottom={wide || embedded ? 150 : 170} wide={embedded} /> : null}
-      <PointsSheet open={sheet === "earn"} onClose={() => setSheet(null)} systemId={systemId} who={who} units={units} allowed={earn.allowed} onDenied={earn.deny} onDone={show} onRefresh={() => void load()} />
-      <StampSheet open={sheet === "stamp"} onClose={() => setSheet(null)} systemId={systemId} who={who} cards={usable} progress={prog} units={units} onOpenWeb={() => (setSheet(null), openWeb.open())} onDone={show} onRefresh={() => void load()} />
+      <PointsSheet open={sheet === "earn"} onClose={() => setSheet(null)} systemId={systemId} who={who} units={units} allowed={earn.allowed} onDenied={earn.deny} onDone={show} onRefresh={() => load()} />
+      <StampSheet open={sheet === "stamp"} onClose={() => setSheet(null)} systemId={systemId} who={who} cards={usable} progress={prog} units={units} onOpenWeb={() => (setSheet(null), openWeb.open())} onDone={show} onRefresh={() => load("prog")} />
     </View>
   );
 }

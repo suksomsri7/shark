@@ -192,7 +192,7 @@ export function UnitBlock({ units, label, failText, retryLabel, testID, hot, hot
 
 /** ผลยังไม่รู้ (เน็ตหลุด/หมดเวลา/5xx): บอกตรง ๆ + ตัวเลขจริงล่าสุด · ปุ่มหลักของจอเปลี่ยนเป็น "ตรวจอีกครั้ง" (ผู้เรียกถือรหัสและเนื้อเดิม)
  *  ตรวจแล้วยังไม่รู้ (stuck) = ปุ่มรอง 2 ปุ่ม: "รายการเข้าแล้ว ปิด" / "ยังไม่เข้า ทำรายการใหม่" (อันหลังออกรหัสใหม่) */
-export function UnsureBox({ text, fact, stuckText, stuck, doneLabel, retryLabel, onDone, onRetry, busy, testID }: { text: string; fact?: string | null; stuckText?: string; stuck?: boolean; doneLabel: string; retryLabel: string; onDone: () => void; onRetry: () => void; busy?: boolean; testID: string }) {
+export function UnsureBox({ text, fact, stuckText, stuck, doneLabel, retryLabel, onDone, onRetry, busy, testID, note, retryDisabled }: { text: string; fact?: string | null; note?: string | null; retryDisabled?: boolean; stuckText?: string; stuck?: boolean; doneLabel: string; retryLabel: string; onDone: () => void; onRetry: () => void; busy?: boolean; testID: string }) {
   const { c } = useTheme();
   return (
     <View testID={testID} style={styles.unsure}>
@@ -202,10 +202,11 @@ export function UnsureBox({ text, fact, stuckText, stuck, doneLabel, retryLabel,
           {fact}
         </Text>
       ) : null}
+      {note ? <Text testID={`${testID}.note`} style={[styles.fact, { color: c.textDim }]}>{note}</Text> : null}
       {stuck ? (
         <View style={styles.stuckBtns}>
           <GhostButton testID={`${testID}.done`} label={doneLabel} icon="check" disabled={busy} onPress={onDone} />
-          <GhostButton testID={`${testID}.retry`} label={retryLabel} icon="rotate-ccw" disabled={busy} onPress={onRetry} />
+          <GhostButton testID={`${testID}.retry`} label={retryLabel} icon="rotate-ccw" disabled={busy || retryDisabled} onPress={onRetry} />
         </View>
       ) : null}
     </View>

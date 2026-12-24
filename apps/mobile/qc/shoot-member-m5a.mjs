@@ -97,6 +97,12 @@ const SHOTS = [
   { name: "earn-approval-phone-light-th", route: `/member/m1${D}`, flags: { approval: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "9000"] }, { sleep: 1500 }, { tap: "member.earn.submit" }, { wait: "member.detail.toast" }, { sleep: 500 }] },
   { name: "earn-unsure-refresh-phone-light-th", route: `/member/m1${D}`, flags: { unsureApplied: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }, { wait: "member.earn.unsure" }, { sleep: 1500 }] },
   { name: "earn-unsure-stuck-phone-light-th", route: `/member/m1${D}`, flags: { unsureStuck: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }, { wait: "member.earn.unsure" }, { sleep: 800 }, { tap: "member.earn.recheck" }, { wait: "member.earn.unsure.done" }, { sleep: 1200 }] },
+  // รอบ 4: (ก) ตอบ 200 เนื้อว่าง ⇒ ยังไม่แน่ใจ · (ข) ตรวจอีกครั้งได้ 429 ⇒ รายการค้าง · (ค) ตรวจแล้วโหลดยอดไม่ได้ ⇒ ปุ่ม "ยังไม่เข้า" ปิด · (ง) สลับผู้ใช้ ⇒ ไม่มีรายการค้างของคนก่อน + รหัสใหม่
+  { name: "r4-earn-empty200-phone-light-th", route: `/member/m1${D}`, flags: { emptyBody: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }, { wait: "member.earn.unsure" }, { sleep: 800 }] },
+  { name: "r4-earn-recheck-429-phone-light-th", route: `/member/m1${D}`, flags: { unsureThen429: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }, { wait: "member.earn.unsure" }, { sleep: 800 }, { tap: "member.earn.recheck" }, { wait: "member.earn.unsure.done" }, { sleep: 1200 }, { probe: "member.earn.unsure.retry" }] },
+  { name: "r4-earn-recheck-stale-phone-light-th", route: `/member/m1${D}`, flags: { unsureTwice: 1, loadFailAfter: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }, { wait: "member.earn.unsure" }, { sleep: 800 }, { tap: "member.earn.recheck" }, { wait: "member.earn.unsure.done" }, { sleep: 1200 }, { probe: "member.earn.unsure.retry" }] },
+  { name: "r4-earn-ok-numbers-phone-light-th", route: `/member/m1${D}`, flags: { unsureTwice: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }, { wait: "member.earn.unsure" }, { sleep: 800 }, { tap: "member.earn.recheck" }, { wait: "member.earn.unsure.done" }, { sleep: 1200 }, { probe: "member.earn.unsure.retry" }] },
+  { name: "r4-earn-switch-user-phone-light-th", route: `/member/m1${D}`, flags: { unsureEarn: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }, { wait: "member.earn.unsure" }, { sleep: 600 }, { switchUser: "u2" }, { gone: "member.earn.unsure" }, { sleep: 1500 }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1500 }, { tap: "member.earn.submit" }, { wait: "member.earn.unsure" }, { sleep: 600 }] },
   { name: "earn-units-unset-phone-light-th", route: `/member/m1${D}`, flags: { units: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.unit.u1" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }] },
   { name: "earn-units-fail-phone-light-th", route: `/member/m1${D}`, flags: { unitsFail: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.unit-fail" }, { type: ["member.earn.amount", "1200"] }, { sleep: 800 }] },
   { name: "earn-capfull-phone-light-th", route: `/member/m1${D}`, flags: { capFull: 1 }, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { wait: "member.earn.capped" }, { sleep: 600 }] },
@@ -141,6 +147,9 @@ function prepare() {
   sh(`rsync -a --delete --exclude node_modules --exclude dist --exclude .expo --exclude 'credentials*' --exclude 'qc/shots*' "${REPO_MOBILE}/" "${COPY}/"`);
   if (!existsSync(join(COPY, "node_modules"))) symlinkSync(BASE_MODULES, join(COPY, "node_modules"), "dir");
   writeFileSync(join(COPY, "src/lib/session.ts"), SESSION_WEB);
+  const acPath = join(COPY, "src/lib/auth-context.tsx");
+  const ac = readFileSync(acPath, "utf8");
+  if (!ac.includes("__qcRefreshMe")) writeFileSync(acPath, ac.replace("  const value = useMemo(", '  if (typeof window !== "undefined") (window as any).__qcRefreshMe = refreshMe; // QC ONLY PATCH\n  const value = useMemo('));
   const loginPath = join(COPY, "app/login.tsx");
   const login = readFileSync(loginPath, "utf8");
   if (!login.includes("QC ONLY PATCH")) writeFileSync(loginPath, login.replace(/GoogleSignin\.configure\(\{[\s\S]*?\}\);/, (m) => `// QC ONLY PATCH\ntry {\n  ${m}\n} catch {\n  /* web */\n}`));
@@ -183,9 +192,10 @@ try {
     await page.emulateTimezone("Asia/Bangkok");
     await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: spec.dark ? "dark" : "light" }]);
     await page.setRequestInterception(true);
-    const unmocked = [], consoleErr = [], calls = [];
+    const unmocked = [], consoleErr = [], calls = [], probes = [];
     let reds = flags.manyReds ? REDS8() : REDS();
-    const state = { add: {}, seen: {} };
+    const state = { add: {}, seen: {}, n: 0 };
+    let curUser = "u1";
     const mem = (id) => (M[id] ? { ...M[id], points: M[id].points + (state.add[id] ?? 0) } : null);
     const longNames = !!flags.longNames;
     const cards = longNames ? CARDS.map((c2) => ({ ...c2, name: c2.id === "c1" ? "LIVE-บัตรกาแฟ ครบ 10 รับ 50 แต้ม" : "LIVE-บัตรขนมปัง (ใส่รหัสพนักงาน)" })) : CARDS;
@@ -195,7 +205,7 @@ try {
       const j = (status, body) => req.respond({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) });
       const m = req.method(), p = u.pathname;
       if (m === "OPTIONS") return req.respond({ status: 204, headers: cors, body: "" });
-      if (p === "/api/mobile/me") return j(200, ME);
+      if (p === "/api/mobile/me") return j(200, { ...ME, user: { ...ME.user, id: curUser } });
       if (p === "/api/mobile/secretary/systems") return j(200, SYSTEMS);
       const K = "/api/mobile/v1/member";
       if (!p.startsWith(K)) { unmocked.push(`${m} ${p}`); return j(404, { error: "not_found" }); }
@@ -214,6 +224,7 @@ try {
       if (WRITE && !key) return err(400, "validation", "ต้องมีรหัสกันกดซ้ำ", "Missing idempotency key");
       const many = !!flags.units;
       let x;
+      if (flags.loadFailAfter && state.n >= 1 && m === "GET" && /^\/members\//.test(r)) return err(500, "internal", "เซิร์ฟเวอร์ขัดข้อง", "Server error");
       if (r === "/units/mine") return flags.unitsFail ? err(500, "internal", "เซิร์ฟเวอร์ขัดข้อง", "Server error") : ok(many ? (longNames ? { ...UNITS_MANY, items: [{ id: "u1", name: "LIVE-สาขาสยาม b88a4b" }, { id: "u2", name: "LIVE-สาขาเชียงใหม่ b88a4b" }] } : UNITS_MANY) : UNITS_ONE);
       if (flags.denied && /^\/members\/[^/]+$/.test(r)) return err(404, "not_found", "ไม่พบ", "Not found");
       if (flags.errHome && (r === "/members/brief" || r === "/rewards/redemptions")) return err(500, "internal", "เซิร์ฟเวอร์ขัดข้อง ลองใหม่อีกครั้ง", "Server error");
@@ -249,6 +260,10 @@ try {
         if (flags.noEarn) return err(403, "scope_missing", "บัญชีนี้ยังไม่มีสิทธิ์", "No permission");
         if (many && !body.unitId) return bad(["unitId"], "ต้องเลือกสาขาก่อน");
         if (flags.unsureEarn) return req.abort("failed"); // ไม่เคยถึงเซิร์ฟเวอร์
+        state.n++;
+        if (flags.emptyBody) return req.respond({ status: 200, headers: cors, contentType: "application/json", body: "" }); // 200 แต่ไม่มีเนื้อ
+        if (flags.unsureThen429) { if (state.n === 1) return req.abort("failed"); if (state.n === 2) return err(429, "rate_limited", "คำขอถี่เกินไป", "Too many requests"); }
+        if (flags.unsureTwice && state.n <= 2) return req.abort("failed");
         if (flags.unsureEarnOnce && !state.earnTried) { state.earnTried = 1; return req.abort("failed"); }
         const bj = JSON.stringify(body);
         const prev = state.seen[key];
@@ -344,6 +359,9 @@ try {
         if (st.tap) { await page.waitForSelector(`[data-testid="${st.tap}"]`, { timeout: 20000 }); await page.click(`[data-testid="${st.tap}"]`); await sleep(700); }
         if (st.type) { const el = await page.waitForSelector(`[data-testid="${st.type[0]}"]`, { timeout: 20000 }); await el.click(); await page.keyboard.type(st.type[1], { delay: 30 }); await sleep(400); }
         if (st.sleep) await sleep(st.sleep);
+        if (st.probe) probes.push(`${st.probe}: ` + (await page.evaluate((id) => { const e = document.querySelector(`[data-testid="${id}"]`); return e ? `exists disabled=${e.getAttribute("aria-disabled") ?? e.disabled ?? "none"}` : "absent"; }, st.probe)));
+        if (st.gone) await page.waitForFunction((id) => !document.querySelector(`[data-testid="${id}"]`), { timeout: 15000 }, st.gone);
+        if (st.switchUser) { curUser = st.switchUser; await page.evaluate(() => window.__qcRefreshMe()); await sleep(800); }
       } catch (e) { errors.push("step " + JSON.stringify(st) + " " + String(e.message).slice(0, 100)); }
     }
     await page.evaluate(() => document.fonts.ready).catch(() => {});
@@ -351,7 +369,7 @@ try {
     await page.screenshot({ path: join(OUT, `${spec.name}.png`) });
     const texts = String(await page.evaluate(() => document.body.innerText).catch(() => "")).slice(0, 700).replace(/\n+/g, " | ");
     await page.close();
-    results.push({ name: spec.name, errors, consoleErr: [...new Set(consoleErr)], unmocked: [...new Set(unmocked)], calls, texts });
+    results.push({ name: spec.name, probes, errors, consoleErr: [...new Set(consoleErr)], unmocked: [...new Set(unmocked)], calls, texts });
     console.log(`${errors.length ? "FAIL" : "ok  "} ${spec.name}${errors.length ? " · " + errors.join(" | ") : ""}${unmocked.length ? " · unmocked: " + [...new Set(unmocked)].join(",") : ""}`);
   }
 } finally {

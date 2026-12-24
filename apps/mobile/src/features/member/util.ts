@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { useAuth } from "@/src/lib/auth-context";
 import { useLang, type Lang } from "@/src/i18n";
-import { earnDeniedVersion, earnKey, isEarnDenied, markEarnDenied, memberApi, memberSystemId, subscribeEarnDenied, type Quote, type Unit } from "./api";
+import { pinBind, earnDeniedVersion, earnKey, isEarnDenied, markEarnDenied, memberApi, memberSystemId, subscribeEarnDenied, type Quote, type Unit } from "./api";
 import { mbTranslate } from "./strings";
 
 export const fmtNum = (n: number): string => String(Math.round(Number.isFinite(n) ? n : 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
@@ -110,7 +110,8 @@ export async function clearMemberLocal(): Promise<void> {
 export type SysState = { systemId: string | null; loading: boolean; error: unknown };
 /** `sys` จากพารามิเตอร์ของจอ · ไม่มี = หาเองจากทะเบียนระบบของร้าน */
 export function useMemberSystem(sys?: string): SysState & { reload: () => void } {
-  const { activeTenantId } = useAuth();
+  const { activeTenantId, user } = useAuth();
+  pinBind(user?.id, activeTenantId); // ผู้ใช้/ร้านเปลี่ยน = ล้างรายการตรึงทั้งหมด
   const [st, setSt] = useState<SysState>({ systemId: sys || null, loading: !sys, error: null });
   const seq = useRef(0);
   const load = useCallback(async () => {
@@ -154,6 +155,7 @@ export type UnitPick = {
 };
 export function useUnits(systemId: string | null): UnitPick {
   const { activeTenantId, user } = useAuth();
+  pinBind(user?.id, activeTenantId);
   const [st, setSt] = useState<{ items: Unit[]; scoped: boolean; loaded: boolean; failed: boolean }>({ items: [], scoped: false, loaded: false, failed: false });
   const [pick, setPick] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
@@ -191,6 +193,7 @@ export function useUnits(systemId: string | null): UnitPick {
 /** ผู้ใช้นี้ให้แต้มได้ไหม — true จนกว่าจะเคยได้ 403 จากคำสั่งคิดแต้ม/ให้แต้ม (จำตลอด session ของแอป) */
 export function useEarnAllowed(systemId: string | null): { allowed: boolean; deny: () => void } {
   const { activeTenantId, user } = useAuth();
+  pinBind(user?.id, activeTenantId);
   const k = earnKey(activeTenantId, systemId ?? "-", user?.id);
   useSyncExternalStore(subscribeEarnDenied, earnDeniedVersion, earnDeniedVersion);
   return { allowed: !isEarnDenied(k), deny: useCallback(() => markEarnDenied(k), [k]) };

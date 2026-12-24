@@ -11,7 +11,7 @@ import { Avatar, ChipScroll, Field, GhostButton, Msg, TapGuard, UnitBlock, Unsur
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { type } from "@/src/theme/tokens";
-import { MemberApiError, isDenied, isUnsure, mbErrorText, memberApi, pinClear, pinGet, pinOpen, pinSettle, type Pinned, type Quote, type StampCard, type StampProg } from "./api";
+import { MemberApiError, isDenied, isUnsure, mbErrorText, memberApi, pinClear, pinGet, pinOpen, pinOwnerId, pinSettle, recheckText, type Pinned, type Quote, type StampCard, type StampProg } from "./api";
 import { useMbT } from "./strings";
 import { amountToSatang, fmtAmountInput, fmtNum, fmtRate, tierBonus, tierLine, type UnitPick } from "./util";
 
@@ -35,11 +35,12 @@ function Frame({ head, foot, children, bottomInset }: { head: ReactNode; foot: R
 // ───────────────────────── ให้แต้ม ─────────────────────────
 type EarnBody = { amountSatang: number; unitId: string | null; note: string };
 
-export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDenied, onDone, onRefresh }: { open: boolean; onClose: () => void; systemId: string; who: Who; units: UnitPick; allowed: boolean; onDenied: () => void; onDone: (d: Done) => void; onRefresh: () => void }) {
+export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDenied, onDone, onRefresh }: { open: boolean; onClose: () => void; systemId: string; who: Who; units: UnitPick; allowed: boolean; onDenied: () => void; onDone: (d: Done) => void; onRefresh: () => Promise<boolean> }) {
   const { c } = useTheme();
   const t = useMbT();
   const insets = useSafeAreaInsets();
   const un = useUnitNudge();
+  const [numsOk, setNumsOk] = useState(false); // ยอดล่าสุดโหลดสำเร็จหลังกดตรวจครั้งล่าสุดแล้ว
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
@@ -67,8 +68,12 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
       setStuck(false);
       return;
     }
-    setPend(pinGet<EarnBody>(scope)); // เปิดแผ่นใหม่แล้วมีรายการค้าง = บอกทันที (รหัสเดิมยังอยู่)
-  }, [open, scope]);
+    const cur = pinGet<EarnBody>(scope);
+    setPend(cur); // เปิดแผ่นใหม่แล้วมีรายการค้าง = บอกทันที (รหัสเดิมยังอยู่)
+    setNumsOk(false);
+    if (cur) void onRefresh().then(setNumsOk);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, scope, pinOwnerId()]);
 
   // ขอจำนวนแต้ม "ล่วงหน้า" จากเซิร์ฟเวอร์ (หน่วง 350ms) — ล้างผลทันทีเมื่อยอดเปลี่ยน (ผลเก่าใช้กับยอดใหม่ไม่ได้)
   useEffect(() => {
@@ -105,11 +110,13 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
   const give = async () => {
     if (busy) return;
     const recheck = !!pend;
+    if (recheck && !pinGet(scope)) return setPend(null); // รายการถูกล้างไปแล้ว (เปลี่ยนผู้ใช้/ร้าน) — ห้ามออกรหัสใหม่แทน
     if (!recheck && (!valid || units.blocked)) return;
     // เนื้อ+รหัสถูกตรึงตั้งแต่ครั้งแรก — ตรวจอีกครั้งยิงเนื้อเดิม รหัสเดิมเสมอ (ไม่อ่านจากช่องที่อาจเปลี่ยนไปแล้ว)
     const p = pinGet<EarnBody>(scope) ?? pinOpen<EarnBody>(scope, { amountSatang: satang, unitId: unit, note: note.trim() }, { before: who.points });
     setBusy(true);
     setError(null);
+    if (recheck) setNumsOk(false);
     try {
       const r = await memberApi.earnPurchase(systemId, who.id, p.body.amountSatang, p.body.unitId, p.body.note, p.key); // op points.earnPurchase
       pinClear(scope);
@@ -122,11 +129,12 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
       }
       onClose();
     } catch (e) {
-      pinSettle(scope, e);
-      if (isUnsure(e)) {
+      if (pinSettle(scope, e, recheck)) {
         setPend(p);
         setStuck(recheck);
-        onRefresh(); // โหลดยอดจริงใหม่ให้พนักงานเห็น — กล่องนี้อยู่จนกว่าจะรู้ผล
+        if (!isUnsure(e)) setError(recheckText(e)); // ตรวจซ้ำแต่ยังไม่ชี้ขาด (429/401/403/404/5xx) — รายการยังค้าง
+        setNumsOk(false);
+        void onRefresh().then(setNumsOk); // โหลดยอดจริงใหม่ให้พนักงานเห็น — กล่องนี้อยู่จนกว่าจะรู้ผล
       } else {
         setPend(null);
         setStuck(false);
@@ -177,7 +185,9 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
           text={t("unsure")}
           stuckText={t("stuckHint")}
           stuck={stuck}
-          fact={pend.meta?.before !== undefined ? t("factPoints", { b: fmtNum(Number(pend.meta.before)), n: fmtNum(who.points) }) : t("factPointsNow", { n: fmtNum(who.points) })}
+          fact={!numsOk ? t("factStale") : pend.meta?.before !== undefined ? t("factPoints", { b: fmtNum(Number(pend.meta.before)), n: fmtNum(who.points) }) : t("factPointsNow", { n: fmtNum(who.points) })}
+          note={t("earnCapWarn")}
+          retryDisabled={!numsOk}
           doneLabel={t("doneClose")}
           retryLabel={t("retryNew")}
           busy={busy}
@@ -267,11 +277,12 @@ function Dots({ slots, filled }: { slots: number; filled: number }) {
 
 type StampBody = { cardId: string; byPin: string | null; unitId: string | null };
 
-export function StampSheet({ open, onClose, systemId, who, cards, progress, units, onOpenWeb, onDone, onRefresh }: { open: boolean; onClose: () => void; systemId: string; who: Who; cards: StampCard[]; progress: StampProg[]; units: UnitPick; onOpenWeb: () => void; onDone: (d: Done) => void; onRefresh: () => void }) {
+export function StampSheet({ open, onClose, systemId, who, cards, progress, units, onOpenWeb, onDone, onRefresh }: { open: boolean; onClose: () => void; systemId: string; who: Who; cards: StampCard[]; progress: StampProg[]; units: UnitPick; onOpenWeb: () => void; onDone: (d: Done) => void; onRefresh: () => Promise<boolean> }) {
   const { c } = useTheme();
   const t = useMbT();
   const insets = useSafeAreaInsets();
   const un = useUnitNudge();
+  const [numsOk, setNumsOk] = useState(false);
   // บัตรที่ประทับไม่ได้ในสาขาที่เลือก (unitIds ไม่ว่าง และไม่มีสาขานี้) = ไม่แสดง
   const usable = cards.filter((x) => !units.unitId || x.unitIds.length === 0 || x.unitIds.includes(units.unitId));
   const [idx, setIdx] = useState(0);
@@ -297,9 +308,13 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
     setStuck(false);
   }, [open]);
   useEffect(() => {
-    setPend(open && scope ? pinGet<StampBody>(scope) : null);
+    const cur = open && scope ? pinGet<StampBody>(scope) : null;
+    setPend(cur);
     setStuck(false);
-  }, [open, scope]);
+    setNumsOk(false);
+    if (cur) void onRefresh().then(setNumsOk);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, scope, pinOwnerId()]);
 
   const go = (i: number) => {
     const n = Math.max(0, Math.min(usable.length - 1, i));
@@ -313,10 +328,12 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
   const stamp = async () => {
     if (!card || busy) return;
     const recheck = !!pend;
+    if (recheck && !pinGet(scope)) return setPend(null);
     if (!recheck && (units.blocked || (needPin && pin.length < 4))) return;
     const p = pinGet<StampBody>(scope) ?? pinOpen<StampBody>(scope, { cardId: card.id, byPin: needPin ? pin : null, unitId: units.unitId }, { before: have(card), slots: card.slots });
     setBusy(true);
     setError(null);
+    if (recheck) setNumsOk(false);
     try {
       const r = await memberApi.stampAdd(systemId, who.id, p.body.cardId, p.body.byPin, p.body.unitId, p.key); // op stamps.add
       pinClear(scope);
@@ -330,11 +347,12 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
       onDone(r.completed ? { text: t("stampedFull", { slots: card.slots }) } : { text: t("stamped", { n: shown, slots: card.slots }), undo });
       onClose();
     } catch (e) {
-      pinSettle(scope, e);
-      if (isUnsure(e)) {
+      if (pinSettle(scope, e, recheck)) {
         setPend(p);
         setStuck(recheck);
-        onRefresh();
+        if (!isUnsure(e)) setError(recheckText(e));
+        setNumsOk(false);
+        void onRefresh().then(setNumsOk);
       } else {
         setPend(null);
         setStuck(false);
@@ -376,7 +394,8 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
           text={t("unsure")}
           stuckText={t("stuckHint")}
           stuck={stuck}
-          fact={pend.meta?.before !== undefined ? t("factStamps", { b: Number(pend.meta.before), n: cur, slots: card.slots }) : t("factStampsNow", { n: cur, slots: card.slots })}
+          retryDisabled={!numsOk}
+          fact={!numsOk ? t("factStale") : pend.meta?.before !== undefined ? t("factStamps", { b: Number(pend.meta.before), n: cur, slots: card.slots }) : t("factStampsNow", { n: cur, slots: card.slots })}
           doneLabel={t("doneClose")}
           retryLabel={t("retryNew")}
           busy={busy}

@@ -9,7 +9,7 @@ import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
-import { MemberApiError, type Pinned, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinGet, pinOpen, pinSettle, type MemberRow, type Section } from "@/src/features/member/api";
+import { MemberApiError, type Pinned, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinGet, pinOpen, pinOwnerId, pinSettle, recheckText, type MemberRow, type Section } from "@/src/features/member/api";
 import { useMbT } from "@/src/features/member/strings";
 import { tierLine, useMemberSystem, useUnits } from "@/src/features/member/util";
 import { type } from "@/src/theme/tokens";
@@ -41,6 +41,7 @@ export default function NewMemberScreen() {
   const [pend, setPend] = useState<Pinned<Record<string, unknown>> | null>(null); // คำขอสมัครที่ยังไม่รู้ผล (เนื้อ+รหัสถูกตรึง)
   const [stuck, setStuck] = useState(false);
   const [fact, setFact] = useState<string | null>(null);
+  const [factOk, setFactOk] = useState(true);
   const scroller = useRef<ScrollView>(null);
   const unitY = useRef(0);
 
@@ -75,12 +76,20 @@ export default function NewMemberScreen() {
   // scope ต่อระบบ — เนื้อที่ส่งจริงถูกตรึงตอนกดครั้งแรก (แก้ฟอร์มทีหลังไม่ทำให้รหัสหลุดหรือชนกับเนื้อใหม่)
   const scope = `create|${systemId}`;
   useEffect(() => {
-    setPend(systemId ? pinGet<Record<string, unknown>>(scope) : null);
-  }, [scope, systemId]);
+    const cur = systemId ? pinGet<Record<string, unknown>>(scope) : null;
+    setPend(cur);
+    const ph = String((cur?.body as Record<string, unknown> | undefined)?.phone ?? "").replace(/\D/g, "");
+    if (cur && systemId && ph.length >= 2) {
+      setFactOk(false);
+      void memberApi.search(systemId, ph).then((rs) => (setFactOk(true), setFact(rs[0] ? t("factMember", { name: rs[0].name }) : null)), () => setFactOk(false));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope, systemId, pinOwnerId()]);
 
   const submit = async () => {
     if (busy || !systemId) return;
     const recheck = !!pend;
+    if (recheck && !pinGet(scope)) return setPend(null);
     if (!recheck && (!name.trim() || !phone.trim())) return setMsg(t("needBoth"));
     if (!recheck && units.blocked) return;
     const p = pinGet<Record<string, unknown>>(scope) ?? pinOpen(scope, buildBody());
@@ -105,13 +114,14 @@ export default function NewMemberScreen() {
       }
       router.replace({ pathname: "/member/[customerId]", params: { customerId: r.customerId, sys: systemId } });
     } catch (e) {
-      pinSettle(scope, e);
-      if (isUnsure(e)) {
+      if (pinSettle(scope, e, recheck)) {
         setPend(p);
         setStuck(recheck);
-        // ตัวเลขจริง: มีสมาชิกเบอร์นี้ในระบบแล้วหรือยัง
+        if (!isUnsure(e)) setMsg(recheckText(e));
+        // ตัวเลขจริง: มีสมาชิกเบอร์นี้ในระบบแล้วหรือยัง — ค้นไม่สำเร็จ = บอกว่ายังโหลดไม่ได้ และปุ่ม "ยังไม่เข้า" ใช้ไม่ได้
         const ph = String(p.body.phone ?? "").replace(/\D/g, "");
-        if (ph.length >= 2) void memberApi.search(systemId, ph).then((rs) => setFact(rs[0] ? t("factMember", { name: rs[0].name }) : null), () => setFact(null));
+        setFactOk(false);
+        if (ph.length >= 2) void memberApi.search(systemId, ph).then((rs) => (setFactOk(true), setFact(rs[0] ? t("factMember", { name: rs[0].name }) : null)), () => (setFactOk(false), setFact(null)));
       } else {
         setPend(null);
         setStuck(false);
@@ -131,6 +141,7 @@ export default function NewMemberScreen() {
     setPend(null);
     setStuck(false);
     setFact(null);
+    setFactOk(false);
   };
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/member"));
@@ -207,7 +218,8 @@ export default function NewMemberScreen() {
             text={t("unsure")}
             stuckText={t("stuckHint")}
             stuck={stuck}
-            fact={fact ?? `${String(pend.body.name ?? "")} · ${String(pend.body.phone ?? "")}`}
+            retryDisabled={!factOk}
+            fact={!factOk ? t("factStale") : (fact ?? `${String(pend.body.name ?? "")} · ${String(pend.body.phone ?? "")}`)}
             doneLabel={t("doneClose")}
             retryLabel={t("retryNew")}
             busy={busy}

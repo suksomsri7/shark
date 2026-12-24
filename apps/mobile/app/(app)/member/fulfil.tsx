@@ -9,7 +9,7 @@ import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
-import { MemberApiError, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinGet, pinOpen, pinSettle, type Redemption } from "@/src/features/member/api";
+import { MemberApiError, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, missingField, pinClear, pinGet, pinOpen, pinSettle, recheckText, type Redemption } from "@/src/features/member/api";
 import { useMbT } from "@/src/features/member/strings";
 import { fmtNum, useMemberSystem, useUnits, useWhen } from "@/src/features/member/util";
 import { type } from "@/src/theme/tokens";
@@ -40,15 +40,18 @@ export default function FulfilScreen() {
   const un = useUnitNudge();
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [unsure, setUnsure] = useState<Unsure | null>(null); // รายการที่ยังไม่รู้ผล (เนื้อ+รหัสถูกตรึงใน pin store)
+  const [rowsOk, setRowsOk] = useState(true); // รายการรอรับโหลดสำเร็จหลังกดตรวจครั้งล่าสุดแล้ว
   const preset = useRef(code ? String(code) : "");
 
   const load = useCallback(async () => {
-    if (!systemId) return;
+    if (!systemId) return false;
     try {
       setRows(await memberApi.pending(systemId));
       setError(null);
+      return true;
     } catch (e) {
       setError(e);
+      return false;
     }
   }, [systemId]);
   useEffect(() => {
@@ -124,6 +127,7 @@ export default function FulfilScreen() {
     if (!x || !systemId || busy || (!unsure && units.blocked)) return;
     const scope = fScope(x);
     const recheck = !!pinGet(scope);
+    if (recheck) setRowsOk(false);
     const p = pinGet<{ unitId: string | null }>(scope) ?? pinOpen(scope, { unitId: units.unitId });
     setBusy(true);
     setMsg(null);
@@ -133,10 +137,11 @@ export default function FulfilScreen() {
       if (r.already) done(x, t("alreadyDelivered", { who: r.by ? t("byWho", { name: r.by }) : r.byOther ? t("byOtherStaff") : "", when: r.at ? (/\d/.test(when(r.at)) ? t("onDay", { d: when(r.at) }) : t("atDay", { d: when(r.at) })) : "" }), true);
       else done(x, t("delivered", { name: x.rewardName, who: x.memberName }));
     } catch (e) {
-      pinSettle(scope, e);
-      if (isUnsure(e)) {
+      if (pinSettle(scope, e, recheck)) {
         setUnsure({ kind: "fulfil", row: x, stuck: recheck });
-        void load();
+        if (!isUnsure(e)) setMsg({ text: recheckText(e), bad: true });
+        setRowsOk(false);
+        void load().then(setRowsOk);
       } else if (e instanceof MemberApiError && e.hint === "redemption_cancelled") {
         // ถูกยกเลิกไปแล้ว: ห้ามให้ของ · บอกชัดและรีเฟรชรายการ
         setMsg({ text: t("deliverCancelled"), bad: true });
@@ -158,6 +163,7 @@ export default function FulfilScreen() {
     if (!x || !systemId || busy) return;
     const scope = cScope(x);
     const recheck = !!pinGet(scope);
+    if (recheck) setRowsOk(false);
     const p = pinGet<{ reason: string }>(scope) ?? pinOpen(scope, { reason: t("cancelReason") });
     setBusy(true);
     setMsg(null);
@@ -167,11 +173,12 @@ export default function FulfilScreen() {
       const back = r.refundedPoints > 0 || r.refundedStamps > 0 ? [r.refundedPoints > 0 ? t("refundPoints", { n: fmtNum(r.refundedPoints) }) : "", r.refundedStamps > 0 ? t("refundStamps", { n: fmtNum(r.refundedStamps) }) : ""].filter(Boolean).join(" ") : "";
       done(x, r.already ? (back ? t("cancelledBefore", { back }) : t("cancelledBeforeNone")) : back ? t("cancelledBack", { back }) : t("cancelledNone"));
     } catch (e) {
-      pinSettle(scope, e);
-      if (isUnsure(e)) {
+      if (pinSettle(scope, e, recheck)) {
         setAsking(false);
         setUnsure({ kind: "cancel", row: x, stuck: recheck });
-        void load();
+        if (!isUnsure(e)) setMsg({ text: recheckText(e), bad: true });
+        setRowsOk(false);
+        void load().then(setRowsOk);
       } else {
         setUnsure(null);
         setMsg({ text: mbErrorText(e), bad: true });
@@ -212,7 +219,8 @@ export default function FulfilScreen() {
                 text={t("unsure")}
                 stuckText={t("stuckHint")}
                 stuck={unsure.stuck}
-                fact={`${unsure.row.rewardName} · ${rows?.some((r) => r.id === unsure.row.id) ? t("factWait") : t("factGone")}`}
+                retryDisabled={!rowsOk}
+                fact={!rowsOk ? t("factStale") : `${unsure.row.rewardName} · ${rows?.some((r) => r.id === unsure.row.id) ? t("factWait") : t("factGone")}`}
                 doneLabel={t("doneClose")}
                 retryLabel={t("retryNew")}
                 busy={busy}

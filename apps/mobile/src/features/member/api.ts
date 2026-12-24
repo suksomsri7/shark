@@ -56,21 +56,47 @@ export const missingField = (e: unknown, path: string): boolean => e instanceof 
 // ตรึง "รหัสกันกดซ้ำ + เนื้อคำขอ" ตั้งแต่กดครั้งแรกจนได้คำตอบชัดเจน (สำเร็จ / ปฏิเสธแน่นอน) · scope ห้ามมียอดแต้ม จำนวนตรา หรือวัน
 // (ยอดใหม่เข้ามาระหว่างยังไม่รู้ผลแล้ว scope เปลี่ยน = รหัสหลุด = ให้ซ้ำได้) · เนื้อ (รวมรหัสพนักงานของบัตร) อยู่ที่นี่เท่านั้น และล้างเมื่อรู้ผล
 export type Pinned<B> = { key: string; body: B; meta?: Record<string, number | string> };
+// ตัวตรึงผูกกับ "ผู้ใช้ + ร้าน" ที่ใช้งานอยู่: ผู้ใช้/ร้านเปลี่ยน = ล้างทั้งหมดในหน่วยความจำ · รายการของคนอื่นไม่ถูกแสดงหรือยิงซ้ำ
+// (เซิร์ฟเวอร์ผูกรหัสกันกดซ้ำกับคนที่เรียก — รหัสเดิมจากอีกคน = รายการใหม่) · เรียก pinBind ตอนเปิดจอสมาชิกทุกครั้ง (hook ใน util.ts)
 const pinned = new Map<string, Pinned<unknown>>();
+let pinOwner = "-|-";
+/** ระบุผู้ใช้+ร้านปัจจุบัน — ถ้าต่างจากครั้งก่อนล้างรายการตรึงทั้งหมด */
+export function pinBind(userId: string | null | undefined, tenantId: string | null | undefined): void {
+  const o = `${userId ?? "-"}|${tenantId ?? "-"}`;
+  if (o === pinOwner) return;
+  pinned.clear();
+  pinOwner = o;
+}
+export const pinOwnerId = (): string => pinOwner;
+const pk = (scope: string): string => `${pinOwner}§${scope}`;
 /** รายการที่ค้างอยู่ของ scope นี้ (ไม่มี = null) */
-export const pinGet = <B,>(scope: string): Pinned<B> | null => (pinned.get(scope) as Pinned<B> | undefined) ?? null;
+export const pinGet = <B,>(scope: string): Pinned<B> | null => (pinned.get(pk(scope)) as Pinned<B> | undefined) ?? null;
 /** ตรึงรายการใหม่ (ถ้ามีอยู่แล้วคืนของเดิม — ห้ามทับ) */
 export function pinOpen<B>(scope: string, body: B, meta?: Pinned<B>["meta"]): Pinned<B> {
-  const cur = pinned.get(scope);
+  const cur = pinned.get(pk(scope));
   if (cur) return cur as Pinned<B>;
   const p: Pinned<B> = { key: newKey(), body, meta };
-  pinned.set(scope, p);
+  pinned.set(pk(scope), p);
   return p;
 }
 /** รู้ผลแล้ว (สำเร็จ หรือถูกปฏิเสธชัดเจน) หรือพนักงานเลือกทำรายการใหม่ — ปล่อยรหัสและล้างเนื้อ */
-export const pinClear = (scope: string): void => void pinned.delete(scope);
-/** จบงานเขียน: ยังไม่รู้ผล = คงไว้ · อย่างอื่น = ปล่อย */
-export const pinSettle = (scope: string, e?: unknown): void => (isUnsure(e) ? void 0 : pinClear(scope));
+export const pinClear = (scope: string): void => void pinned.delete(pk(scope));
+/** ตรวจซ้ำ (ยิงรหัสเดิม) แล้วได้คำตอบที่ "ไม่ใช่ผลชี้ขาด": 401/403/404/429 · 5xx · เน็ตหลุด · idempotency_* */
+export const isInconclusive = (e: unknown): boolean =>
+  e instanceof MemberApiError && (e.status === 0 || e.status >= 500 || e.status === 401 || e.status === 403 || e.status === 404 || e.status === 429 || /^idempotency_/.test(e.code ?? ""));
+/** จบงานเขียน: ยังไม่รู้ผล = คงไว้ · ตรวจซ้ำแล้วไม่ใช่ผลชี้ขาด = คงไว้ · อย่างอื่น = ปล่อย · คืน true ถ้าคงรายการไว้ */
+export function pinSettle(scope: string, e?: unknown, recheck = false): boolean {
+  if (isUnsure(e) || (recheck && isInconclusive(e))) return true;
+  pinClear(scope);
+  return false;
+}
+/** ข้อความของการตรวจซ้ำที่ยังไม่ชี้ขาด (รายการยังค้าง) */
+export function recheckText(e: unknown): string {
+  const lang = getLang();
+  if (e instanceof MemberApiError && e.status === 429) return mbTranslate(lang, "recheckBusy");
+  if (e instanceof MemberApiError && e.status === 401) return mbTranslate(lang, "recheckSignIn");
+  return mbErrorText(e);
+}
 const TIMEOUT_MS = 20_000;
 
 /** รหัสกันกดซ้ำ — ออกใหม่ 1 ตัวต่อการกด 1 ครั้ง · ลองใหม่ของการกดเดิมใช้ตัวเดิม */
@@ -102,10 +128,12 @@ async function call<T>(op: OpDef, o: CallOpts): Promise<T> {
     clearTimeout(timer);
   }
   const json = (await res.json().catch(() => null)) as { data?: T; error?: { code?: string; message_th?: string; message_en?: string; hint?: string; details?: unknown } } | null;
-  if (!res.ok || !json) {
-    const code = json?.error?.code ?? "error";
+  // ตอบสำเร็จแต่ไม่มีเนื้อที่อ่านได้ (ว่าง/ไม่ใช่ JSON/ไม่มี data) ของงานเขียน = ยังไม่รู้ผล ห้ามปล่อยรหัส
+  const emptyOk = write && res.ok && (!json || json.data === undefined);
+  if (!res.ok || !json || emptyOk) {
+    const code = json?.error?.code ?? (emptyOk ? "empty_response" : "error");
     // idempotency_conflict = รหัสนี้เคยถูกใช้กับเนื้ออื่น ⇒ ไม่รู้ผลของรายการเดิม (ไม่ใช่ล้มเหลว) — จอยิงเนื้อเดิมซ้ำ ไม่ปล่อยรหัส
-    const unsure = write && (res.status >= 500 || code === "idempotency_in_progress" || code === "idempotency_outcome_unknown" || code === "idempotency_conflict");
+    const unsure = write && (emptyOk || res.status >= 500 || code === "idempotency_in_progress" || code === "idempotency_outcome_unknown" || code === "idempotency_conflict");
     throw new MemberApiError(res.status, code, json?.error?.message_th, json?.error?.message_en, json?.error?.hint, unsure, json?.error?.details);
   }
   return json.data as T;
@@ -145,6 +173,13 @@ export const earnKey = (tenantId: string | null | undefined, systemId: string, u
 export function markEarnDenied(k: string): void {
   if (noEarn.has(k)) return;
   noEarn.add(k);
+  noEarnVer++;
+  noEarnSubs.forEach((f) => f());
+}
+/** ผู้ใช้ดึงรีเฟรชจอสมาชิก = ลองใหม่ (ล้างค่าที่จำว่าให้แต้มไม่ได้) */
+export function clearEarnDenied(): void {
+  if (noEarn.size === 0) return;
+  noEarn.clear();
   noEarnVer++;
   noEarnSubs.forEach((f) => f());
 }

@@ -12,6 +12,7 @@ import { useTheme } from "@/src/theme/index";
 import { isDenied, isHidden, mbErrorText, memberApi, memberSystemId, type MemberRow } from "./api";
 import { useMbT } from "./strings";
 import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
+import { clearEarnDenied } from "./api";
 import { loadRecent, recentScope, tierLine, useMemberSystem } from "./util";
 
 type CameraViewProps = { style?: object; facing?: "back" | "front"; barcodeScannerSettings?: { barcodeTypes: string[] }; onBarcodeScanned?: (e: { data: string }) => void };
@@ -210,7 +211,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = fa
           ) : null}
         </Glass>
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (setRefreshing(true), await loadHome(), setRefreshing(false))} tintColor={c.textMuted} />}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (clearEarnDenied(), setRefreshing(true), await loadHome(), setRefreshing(false))} tintColor={c.textMuted} />}>
         <Msg testID="member.home.msg" text={msg} tone="bad" />
         {error && !showResults ? <LoadError testID="member.home.load-error" denied={isDenied(error)} message={isDenied(error) ? t("denied") : mbErrorText(error)} onRetry={() => void loadHome()} /> : null}
         {showResults ? (
