@@ -36,7 +36,7 @@ const dropTrigger = async (t: { name: string; table: string }) => {
   await P.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${t.name}"()`);
 };
 /** id ที่ทะเบียน op อ้าง (`op.test` · fitness F13.7) — M5.2 = ใบ M5b · S<n> = หมวดของชุดนี้ (M5B-<n>.*) */
-console.log(`op ใหม่ที่ชุดนี้ครอบ: ${["M5.2-S10"].join(" ")}`);
+console.log(`op ใหม่ที่ชุดนี้ครอบ: ${["M5.2-S10", "M5.2-S7"].join(" ")}`);
 
 type Handler = (req: Request, ctx: { params: Promise<Any> }) => Promise<Response>;
 type Res = { status: number; body: Any; text: string };
@@ -163,12 +163,25 @@ try {
     }
   };
 
+  /** ค่าลับโผล่เดี่ยว ๆ ไหม — มีหรือไม่มีเครื่องหมายคำพูดก็นับ (ไม่นับที่บังเอิญเป็นส่วนหนึ่งของ id/แฮช) */
+  const leaks = (hay: string, secret: string) => new RegExp(`(?<![0-9A-Za-z])${secret}(?![0-9A-Za-z])`).test(hay);
+  /** ให้คำสั่งอ่านของฐานล้มชั่วคราวหนึ่งครั้ง ณ ครั้งที่ `nth` ของตาราง/คำสั่งนั้น (อ่านล้วน — trigger จำลองไม่ได้) */
+  const readFault = async <T,>(model: string, method: string, nth: number, fn: () => Promise<T>): Promise<{ out: T; hit: boolean }> => {
+    const orig = P[model][method].bind(P[model]);
+    let n = 0;
+    P[model][method] = (...a: Any[]) => {
+      if (++n === nth) return Promise.reject(Object.assign(new Error("Timed out fetching a new connection from the connection pool (qc)"), { name: "PrismaClientKnownRequestError", code: "P2024" }));
+      return orig(...a);
+    };
+    try { return { out: await fn(), hit: n >= nth }; } finally { delete P[model][method]; if (typeof P[model][method] !== "function") P[model][method] = orig; }
+  };
+
   const { MEMBER_APP_ACCESS: T } = await import("@/lib/modules/member/api/app-access");
   const { MEMBER_OPS } = await import("@/lib/modules/member/api/registry");
   // ═══ 0 ตาราง ═══
   {
     const { appAccessProblems } = await import("@/lib/api/app-access");
-    const want = ["wallet.get", "rewards.list", "rewards.redeem", "giftcards.settings.get", "giftcards.balance", "giftcards.sell", "giftcards.reload", "giftcards.pin.reissue"];
+    const want = ["wallet.get", "rewards.list", "rewards.redeem", "giftcards.settings.get", "giftcards.balance", "giftcards.sell", "giftcards.reload", "giftcards.pin.reissue", "giftcards.postings.pending"];
     const missing = want.filter((id) => !T.open[id] || T.closed[id]);
     chk("0.1", `คำสั่งของจอชุดที่สอง ${want.length} ตัวอยู่ใน open`, missing.length === 0, "ครบ", missing);
     const notYet = MEMBER_OPS.map((o: Any) => o.id).filter((id: string) => (/^(vouchers|coupons)\./.test(id) || ["wallet.apply", "wallet.quote", "giftcards.list", "giftcards.use", "giftcards.transfer", "giftcards.suspend", "giftcards.settings.set", "giftcards.preRegVat", "rewards.create", "rewards.update", "rewards.toggle"].includes(id)) && T.open[id]);
@@ -375,6 +388,39 @@ try {
     chk("4.5", "แลก 2 เครื่อง + ประทับดวงที่ครบใบ พร้อมกัน 40 รอบ (ทั้งสองฝั่งมีรอบที่ชนะ): ไม่มีข้อผิดของฐาน ยอดแต้มและตราตรงสูตรทุกรอบ", bads.length === 0 && wins > 0 && fulls > 0, "0 เพี้ยน", [wins, fulls, bads]);
   }
 
+  // ═══ 4ข ยกเลิกการแลก = คืนตราเท่าที่ตัดจริง ลงใบที่ตัดจริง ═══
+  await cool();
+  {
+    const [c1, c2] = [await mkCard(S.key, "ตัดจริง"), await mkCard(S.key, "ใบที่เปลี่ยนทีหลัง")];
+    const fresh = async (name: string, rw: Any) => {
+      const who = await mkMember(S.key, `${name}${rand}`, UA);
+      await credit(S.key, who, 100);
+      for (const c of [c1, c2]) must(await api(S.key, "POST", `/members/${who}/stamps`, { cardId: c, count: 5 }), "stamps 5");
+      const id = await mkReward(S.key, name, rw);
+      const r = must(await redeem(staffA, who, { rewardId: id }), `redeem ${name}`);
+      return { who, id, rid: r.redemptionId as string };
+    };
+    const both = async (who: string) => [await stampsOf(who, c1), await stampsOf(who, c2), await balance(who)];
+    const cancel = (rid: string) => app(staffA, "POST", `/rewards/redemptions/${rid}/cancel`, { reason: "ทดสอบ" });
+    const up = await fresh("ขึ้นราคา", { stampCardId: c1, stampsCost: 2 });
+    await P.reward.update({ where: { id: up.id }, data: { stampsCost: 4 } });
+    const a = await cancel(up.rid);
+    chk("4.6", "ร้านขึ้นราคาตราระหว่างรอรับ → ยกเลิกคืนเท่าที่ตัด (2) ไม่ใช่ราคาใหม่ (4)", a.status === 200 && a.body.data.refundedStamps === 2 && isDeepStrictEqual(await both(up.who), [5, 5, 100]), "2 · 5/5/100", [sum(a), await both(up.who)]);
+    const sw = await fresh("เปลี่ยนใบ", { stampCardId: c1, stampsCost: 2 });
+    await P.reward.update({ where: { id: sw.id }, data: { stampCardId: c2, stampsCost: 1 } });
+    const b = await cancel(sw.rid);
+    chk("4.7", "ร้านเปลี่ยนใบสะสมตราของรางวัล → คืนลงใบที่ตัดจริง", b.status === 200 && b.body.data.refundedStamps === 2 && isDeepStrictEqual(await both(sw.who), [5, 5, 100]), "5/5/100", [sum(b), await both(sw.who)]);
+    const no = await fresh("เพิ่มราคาตราทีหลัง", {});
+    await P.reward.update({ where: { id: no.id }, data: { stampCardId: c1, stampsCost: 3 } });
+    const n = await cancel(no.rid);
+    chk("4.8", "ตอนแลกไม่ได้ตัดตรา → ยกเลิกไม่แจกตรา", n.status === 200 && n.body.data.refundedStamps === 0 && isDeepStrictEqual(await both(no.who), [5, 5, 100]), "0", [sum(n), await both(no.who)]);
+    const ex = await fresh("หมดอายุรับของ", { stampCardId: c1, stampsCost: 2 });
+    await P.reward.update({ where: { id: ex.id }, data: { stampCardId: null, stampsCost: null } });
+    await P.rewardRedemption.update({ where: { id: ex.rid }, data: { expiresAt: new Date(Date.now() - 1_000) } });
+    await rewardMod.expireDue();
+    chk("4.9", "ใบแลกหมดอายุหลังร้านเลิกคิดตรา → ยังคืนตราที่ตัดไป", isDeepStrictEqual(await both(ex.who), [5, 5, 100]) && (await P.rewardRedemption.findUnique({ where: { id: ex.rid } })).status === "CANCELLED", "5/5/100", await both(ex.who));
+  }
+
   // ═══ 5 ตราจากบิลอัตโนมัติ ═══
   await cool();
   {
@@ -399,7 +445,8 @@ try {
     const boom = await faulty("StampEvent", `NEW."progressId" = '${prog}'`, () => run(s2));
     const after = await evs(s2);
     const trace = (await P.posSale.findUnique({ where: { id: s2 } })).stampEventIds as string[];
-    chk("5.3", "ฐานสะดุดที่ใบหนึ่ง → โยนให้คิวรู้ (ไม่เงียบ) · ใบอื่นได้ตราและบิลจำร่องรอยไว้", !boom.ok && after.length === 1 && after[0].progress.cardId === auto2 && isDeepStrictEqual(trace, [after[0].id]), "โยน + 1 ใบ", [boom, after.length, trace]);
+    const alarms = (ref: string) => P.opsEvent.count({ where: { tenantId: S.t, level: "ERROR", source: "stamp-auto", detail: { contains: ref } } }) as Promise<number>;
+    chk("5.3", "ฐานสะดุดที่ใบหนึ่งจนหมดรอบลอง → ไม่โยนออกนอกโมดูลตรา แต่มีบันทึก ERROR และบอกผู้เรียก (failed) · ใบอื่นได้ตราและบิลจำร่องรอยไว้", boom.ok && boom.r.failed === true && (await alarms(s2)) === 1 && after.length === 1 && after[0].progress.cardId === auto2 && isDeepStrictEqual(trace, [after[0].id]), "failed + ERROR 1 + 1 ใบ", [boom, await alarms(s2), after.length, trace]);
     const retry = await run(s2);
     const all = await evs(s2);
     const trace2 = (await P.posSale.findUnique({ where: { id: s2 } })).stampEventIds as string[];
@@ -410,6 +457,49 @@ try {
     const once = await faulty("StampEvent", `NEW."progressId" = '${prog}' AND nextval('"qcm5b_seq_${rand}"') = 1`, () => run(s3));
     await P.$executeRawUnsafe(`DROP SEQUENCE IF EXISTS "qcm5b_seq_${rand}"`);
     chk("5.5", "สะดุดครั้งเดียว → ลองใหม่เองทันที ได้ตราครบ ไม่ซ้ำ", once.ok && (await evs(s3)).length === 2, "2", [once, (await evs(s3)).length]);
+    // เส้นเต็มของบิล: ตราล้ม ขั้นอื่นของบิลต้องครบ
+    const bridges = (await import("@/lib/member-bridges" as string)) as Any;
+    const mB = await mkMember(S.key, `ทั้งเส้น${rand}`, UA);
+    const s4 = await sale(mB);
+    let threw: string | null = null;
+    await faulty("StampEvent", "true", async () => { try { await bridges.onPosSalePaid(S.t, s4); } catch (e) { threw = String((e as Error)?.message ?? e).slice(0, 160); } });
+    const st4 = async () => ({
+      buys: await P.memberActivity.findMany({ where: { tenantId: S.t, customerId: mB, type: "PURCHASE", refId: s4 } }),
+      cust: await P.customer.findUnique({ where: { id: mB } }),
+      pts: await balance(mB),
+      stamps: (await evs(s4)).length,
+    });
+    const z = await st4();
+    chk("5.6", "บิลปิดแล้วตราล้ม: แต้ม ไทม์ไลน์ (เติมแต้มที่ได้) และซื้อครั้งแรกยังทำครบ · มีบันทึก ERROR", threw === null && z.pts === 4 && z.buys.length === 1 && z.buys[0].data?.pointsEarned === 4 && z.cust?.sourceDetail?.firstPurchaseSaleId === s4 && z.stamps === 0 && (await alarms(s4)) >= 1, "ครบ", [threw, z.pts, z.buys.map((x: Any) => x.data), z.cust?.sourceDetail, z.stamps]);
+    await bridges.onPosSalePaid(S.t, s4);
+    const y = await st4();
+    chk("5.7", "ฐานกลับมา เล่นเหตุการณ์ซ้ำ → ได้ตราที่ขาด อย่างอื่นไม่ซ้ำ", y.stamps === 2 && y.buys.length === 1 && y.pts === 4, "2/1/4", [y.stamps, y.buys.length, y.pts]);
+    // บิลถูกยกเลิกพอดีระหว่างที่ตราล้ม: ตัวเก็บกวาดท้ายต้องได้ทำงาน
+    const s5 = await sale(mB);
+    const paid0 = await balance(mB);
+    let flipped = false;
+    await faulty("StampEvent", "true", async () => {
+      const w = (async () => { for (let i = 0; i < 100 && !flipped; i++) { await new Promise((r) => setTimeout(r, 50)); if ((await balance(mB)) > paid0) { await P.posSale.update({ where: { id: s5 }, data: { status: "VOIDED" } }); flipped = true; } } })();
+      await bridges.onPosSalePaid(S.t, s5).catch(() => {});
+      await w;
+    });
+    chk("5.8", "บิลถูกยกเลิกระหว่างที่ตราล้ม → เก็บกวาดท้ายคืนแต้มของบิลนั้น", flipped && (await balance(mB)) === paid0, String(paid0), [flipped, await balance(mB)]);
+    // นัดที่มาจริง
+    const visit = await mkCard(S.key, "มาตามนัด", { ruleKind: "PER_VISIT", rewardConfig: { points: 5 } });
+    must(await api(S.key, "POST", "/points/rules", { kind: "EVENT_BONUS", config: { event: "CHECKIN", points: 9 } }), "checkin rule");
+    const svc = await P.bookingService.create({ data: { tenantId: S.t, unitId: UA, name: `ตัดผม ${rand}`, durationMin: 30, priceSatang: 10_000 } });
+    const stf = await P.bookingStaff.create({ data: { tenantId: S.t, unitId: UA, name: `ช่าง ${rand}` } });
+    const mV = await mkMember(S.key, `นัด${rand}`, UA);
+    const appt = await P.appointment.create({ data: { tenantId: S.t, unitId: UA, customerId: mV, staffId: stf.id, serviceId: svc.id, startAt: new Date(Date.now() - 3_600_000), endAt: new Date(Date.now() - 1_800_000), status: "DONE", customerName: "นัด", customerPhone: "0800000000" } });
+    let threwV: string | null = null;
+    await faulty("StampEvent", "true", async () => { try { await bridges.onBookingCompleted(S.t, appt.id); } catch (e) { threwV = String((e as Error)?.message ?? e).slice(0, 160); } });
+    const vst = await stampsOf(mV, visit);
+    chk("5.9", "ฝั่งนัด: ตราล้ม โบนัสแต้มมาตามนัดยังได้ · ฐานกลับมาเล่นซ้ำได้ตรา แต้มไม่ซ้ำ", threwV === null && vst === 0 && (await balance(mV)) === 9 && (await alarms(appt.id)) >= 1 && (await bridges.onBookingCompleted(S.t, appt.id), await stampsOf(mV, visit)) === 1 && (await balance(mV)) === 9, "9 แต้ม → 1 ตรา", [threwV, vst, await balance(mV), await stampsOf(mV, visit)]);
+    const { isDbError } = (await import("@/lib/modules/member/db-errors")) as Any;
+    const pe = (code: string, meta?: Any) => Object.assign(new Error("x"), { name: "PrismaClientKnownRequestError", code, meta });
+    const real: Any = await P.$transaction(async (tx: Any) => { await tx.$executeRaw`INSERT INTO "StampEvent" SELECT * FROM "StampEvent" WHERE "tenantId" = ${S.t} LIMIT 1`; }).then(() => null, (e: Any) => e);
+    const got = { dup: isDbError(pe("P2002")), fk: isDbError(pe("P2003")), realDup: isDbError(real), rawCheck: isDbError(pe("P2010", { code: "23514" })), dead: isDbError(pe("P2034")), pool: isDbError(pe("P2024")), rawDead: isDbError(pe("P2010", { code: "40P01" })), thai: isDbError(new Error("แต้มไม่พอ")) };
+    chk("5.10", "ซ้ำคีย์/ผิดเงื่อนไขของตาราง = ข้อผิดถาวร ไม่ใช่ฐานสะดุด · ชนล็อก/คิวเต็ม = สะดุด", !!real && isDeepStrictEqual(got, { dup: false, fk: false, realDup: false, rawCheck: false, dead: true, pool: true, rawDead: true, thai: false }), "ตามชนิด", [got, real?.code]);
   }
 
   // ═══ 6 บัตรของขวัญ: ตั้งค่าที่หน้าร้านเห็น ═══
@@ -459,7 +549,32 @@ try {
     chk("7.5", "ขายให้สมาชิก → เลขเต็ม + PIN 6 หลัก · บิลลงสาขานั้น · ช่องในคำตอบ = ที่ตกลง", a.status === 200 && keysOf(sold) === "cardNumber expiresAt giftCardId numberMasked pin" && /^GC-\d{8}$/.test(sold.cardNumber) && /^\d{6}$/.test(sold.pin) && row?.number === sold.cardNumber && row.ownerCustomerId === memA && row.balanceSatang === 50_000 && bill?.unitId === UA && bill.grandTotalSatang === 50_000, "200", [sum(a), row?.balanceSatang]);
     chk("7.6", "ส่งซ้ำรหัสเดิม = บัตรใบเดิม ไม่มี PIN/เลขเต็มซ้ำ (เหลือ id + เลขปิดบังไว้ออก PIN ใหม่) · บัตร 1 บิล 1", again.status === 200 && again.body.data.giftCardId === sold?.giftCardId && again.body.data.pin === null && again.body.data.cardNumber === null && again.body.data.numberMasked === sold?.numberMasked && (await cards()) === 1, "ใบเดิม", sum(again));
     const st = await stores();
-    chk("7.7", "เลขเต็มและ PIN ไม่ค้างในแถวกันซ้ำ audit ถังจำกัดอัตรา", !!sold && !st.includes(sold.cardNumber) && !st.includes(`"${sold.pin}"`), "ไม่มี", "พบ");
+    chk("7.7", "เลขเต็มและ PIN ไม่ค้างในแถวกันซ้ำ audit ถังจำกัดอัตรา", !!sold && !st.includes(sold.cardNumber) && !leaks(st, sold.pin), "ไม่มี", "พบ");
+    // คำตอบหาย: ขายสำเร็จแล้วแต่แถวกันซ้ำไม่มีผล (เครื่องตายก่อนเขียน / เขียนไม่ได้ / ถูกตีเป็น "ไม่รู้ผล")
+    const claim = { tenantId: S.t, keyId: `u:${staffA.userId}:${S.t}`, idemKey: K };
+    const lost: string[] = [];
+    const unknown = { error: { code: "idempotency_outcome_unknown", message_th: "ไม่รู้ผล", message_en: "unknown" }, requestId: "qc" };
+    const { Prisma } = (await import("@prisma/client" as string)) as Any;
+    for (const [name, data] of [["เพิ่งหาย", { status: null, responseJson: Prisma.DbNull, createdAt: new Date() }], ["ค้างเกิน 6 นาที", { status: null, responseJson: Prisma.DbNull, createdAt: new Date(Date.now() - 10 * 60_000) }], ["ไม่รู้ผล", { status: 409, responseJson: unknown }]] as [string, Any][]) {
+      const upd = await P.apiIdempotency.updateMany({ where: claim, data });
+      for (let i = 0; i < 2; i++) {
+        const r = await sell(staffA, { buyerCustomerId: memA, recipient: { customerId: memA } }, K);
+        if (upd.count !== 1 || r.status !== 200 || keysOf(r.body.data) !== "cardNumber expiresAt giftCardId numberMasked pin" || r.body.data.giftCardId !== sold?.giftCardId || r.body.data.numberMasked !== sold?.numberMasked || r.body.data.pin !== null || r.body.data.cardNumber !== null) lost.push(`${name}#${i}: แถว=${upd.count} ${sum(r)}`);
+      }
+    }
+    await P.apiIdempotency.updateMany({ where: claim, data: { status: null, responseJson: Prisma.DbNull } });
+    const otherBody = await sell(staffA, { satang: 100_000 }, K);
+    if (!denied(otherBody, 409, "idempotency_conflict")) lost.push(`เนื้อต่างรหัสเดิม: ${sum(otherBody)}`);
+    await P.apiIdempotency.updateMany({ where: claim, data: { status: 409, responseJson: unknown } });
+    await sell(staffA, { buyerCustomerId: memA, recipient: { customerId: memA } }, K);
+    chk("7.16", "ขายสำเร็จแต่คำตอบหาย → ส่งรหัสเดิมได้ id + เลขปิดบังทุกแบบ (ไม่มี PIN/เลขเต็ม) ไม่ติด 409 · เนื้อต่างยัง 409 · บัตรใบเดียว", lost.length === 0 && (await cards()) === 1, "200", lost);
+    const KU = `${TAG}-sell-notdone`;
+    await sell(staffA, {}, KU).catch(() => null);
+    const nU = await cards();
+    await P.giftCardTxn.updateMany({ where: { tenantId: S.t, type: "SELL", giftCard: { ownerCustomerId: null } }, data: { idempotencyKey: `${TAG}-moved` } });
+    await P.apiIdempotency.updateMany({ where: { ...claim, idemKey: KU }, data: { status: 409, responseJson: unknown } });
+    const still = await sell(staffA, {}, KU);
+    chk("7.17", "ไม่รู้ผลและไม่มีหลักฐานว่าขายแล้ว → ยังตอบไม่รู้ผล ไม่ขายซ้ำเอง", denied(still, 409, "idempotency_outcome_unknown") && (await cards()) === nU, "409", sum(still));
     const c = await sell(staffA, { recipient: { contact: { name: "คุณแม่", phone: "0891234567" } }, payMethods: pay(50_000, "PROMPTPAY") });
     const cr = c.body?.data?.giftCardId ? await P.giftCard.findUnique({ where: { id: c.body.data.giftCardId } }) : null;
     chk("7.8", "ผู้รับที่ไม่ใช่สมาชิก: ชื่อ + เบอร์ถูกบันทึก (เดิมเบอร์หายเงียบ) · ชื่อว่างได้", c.status === 200 && cr?.recipientContact?.name === "คุณแม่" && cr.recipientContact.phone === "0891234567" && cr.ownerCustomerId === null && (await sell(staffA, { recipient: { contact: {} } })).status === 200, "บันทึก", [sum(c), cr?.recipientContact]);
@@ -491,20 +606,64 @@ try {
     await gl.ensureAccounting({ tenantId: S.t, systemId: accSys });
     await P.accountSystemLink.create({ data: { tenantId: S.t, systemId: accSys, linkedKind: "POS", linkedId: S.sys.POS } });
     await setG({ accountingLink: true });
+    const { giftCardExpire } = (await import("@/lib/platform/cron" as string)) as Any; // งานรายวันตัวจริง (ห้ามเรียกตัวรับเหตุการณ์เองในหมวดนี้)
+    const pend = async (w: Who = owner) => app(w, "GET", "/giftcards/postings/pending");
+    const jv = (refType: string, refId: string) => P.accountJournalEntry.count({ where: { tenantId: S.t, refType, refId } }) as Promise<number>;
+    const cardOf = (id?: string) => P.giftCard.findUnique({ where: { id: id ?? "" } });
+    await setG({ accountingLink: false });
+    const offline = await sell(staffA); // ขายตอนปิดลงบัญชี = ไม่ใช่รายการค้าง และห้ามลงย้อนหลัง
+    await setG({ accountingLink: true });
     const good = await sell(staffA);
-    const goodRow = await P.giftCard.findUnique({ where: { id: good.body?.data?.giftCardId ?? "" } });
+    const goodRow = await cardOf(good.body?.data?.giftCardId);
+    const none = await pend();
     const n0 = await cards();
     const K = `${TAG}-sell-acc`;
     const a = await faulty("AccountJournalEntry", "true", () => sell(staffA, {}, K), "P0001");
-    chk("7.13", "รับเงินแล้วแต่ลงบัญชีล้ม → ยังตอบสำเร็จพร้อม PIN (ห้ามบอกว่าล้ม ไม่งั้นขายซ้ำ) · บัตร 1 ใบ", !!goodRow?.accountingDocId && a.status === 200 && /^\d{6}$/.test(a.body.data.pin ?? "") && (await cards()) === n0 + 1, "200 + PIN", [goodRow?.accountingDocId, sum(a).slice(0, 60)]);
-    const cons = ((await import("@/lib/outbox-consumers" as string)) as Any).consumers?.["giftcard.sold"];
-    const ev = await P.outboxEvent.findFirst({ where: { tenantId: S.t, idempotencyKey: `giftcard.sold#${a.body?.data?.giftCardId}` } });
-    if (cons && ev) await cons(ev);
-    const net = await P.giftCard.findUnique({ where: { id: a.body?.data?.giftCardId ?? "" } });
-    chk("7.14", "งานหลังบ้านลงบัญชีให้ภายหลัง", !!net?.accountingDocId, "มี", net?.accountingDocId ?? null);
-    const rel = await faulty("AccountJournalEntry", "true", () => app(staffA, "POST", `/giftcards/${goodRow?.number}/reload`, { satang: 10_000, payMethods: pay(10_000), unitId: UA }, `${TAG}-rel-acc`), "P0001");
-    const rel2 = await app(staffA, "POST", `/giftcards/${goodRow?.number}/reload`, { satang: 10_000, payMethods: pay(10_000), unitId: UA }, `${TAG}-rel-acc`);
-    chk("7.15", "เติมเงิน: รับเงินแล้วลงบัญชีล้ม → ตอบสำเร็จ ยอดเข้าครั้งเดียว", rel.status === 200 && rel2.status === 200 && rel.body.data.balanceAfter === 60_000 && (await P.giftCard.findUnique({ where: { id: goodRow.id } })).balanceSatang === 60_000, "60000", [sum(rel), sum(rel2)]);
+    const aid = a.body?.data?.giftCardId as string;
+    const p1 = await pend();
+    const row1 = (p1.body?.data?.items ?? [])[0];
+    chk("7.13", "รับเงินแล้วแต่ลงบัญชีล้ม → ยังตอบสำเร็จพร้อม PIN (ห้ามบอกว่าล้ม ไม่งั้นขายซ้ำ) · บัตร 1 ใบ · ขึ้นรายการค้างให้อ่าน (นับครั้ง + เหตุผล)", !!goodRow?.accountingDocId && a.status === 200 && /^\d{6}$/.test(a.body.data.pin ?? "") && (await cards()) === n0 + 1 && none.body?.data?.total === 0 && p1.status === 200 && p1.body.data.total === 1 && row1?.giftCardId === aid && row1.type === "SELL" && row1.satang === 50_000 && row1.attempts >= 1 && typeof row1.reason === "string" && !!row1.lastTriedAt, "200 + PIN + ค้าง 1", [goodRow?.accountingDocId, sum(a).slice(0, 60), sum(none), sum(p1)]);
+    chk("7.14ก", "ช่องของรายการค้าง = ที่ตกลง ไม่มีเลขเต็ม/PIN", keysOf(row1) === "attempts giftCardId id lastTriedAt message needsAction numberMasked reason satang soldAt type unitId" && !p1.text.includes((await cardOf(aid)).number), "allowlist", keysOf(row1));
+    await giftCardExpire();
+    const net = await cardOf(aid);
+    chk("7.14", "งานรายวันลงบัญชีให้เอง ครั้งเดียว ไม่มีใครเรียกตัวรับเหตุการณ์ · หายจากรายการค้าง · ใบที่ขายตอนปิดลงบัญชีไม่ถูกลงย้อนหลัง", !!net?.accountingDocId && (await jv("GiftCard", aid)) === 1 && (await pend()).body?.data?.total === 0 && (await cardOf(offline.body?.data?.giftCardId))?.accountingDocId === null && (await jv("GiftCard", offline.body?.data?.giftCardId)) === 0, "1", [net?.accountingDocId ?? null, await jv("GiftCard", aid), sum(await pend())]);
+    const rl = (idem: string, satang = 10_000) => app(staffA, "POST", `/giftcards/${goodRow?.number}/reload`, { satang, payMethods: pay(satang), unitId: UA }, idem);
+    const rel = await faulty("AccountJournalEntry", "true", () => rl(`${TAG}-rel-acc`), "P0001");
+    const rel2 = await rl(`${TAG}-rel-acc`);
+    const p2 = await pend();
+    const rt = await P.giftCardTxn.findFirst({ where: { giftCardId: goodRow.id, type: "RELOAD" } });
+    const row2 = (p2.body?.data?.items ?? [])[0];
+    await giftCardExpire();
+    await giftCardExpire();
+    chk("7.15", "เติมเงิน: รับเงินแล้วลงบัญชีล้ม → ตอบสำเร็จ ยอดเข้าครั้งเดียว · ขึ้นรายการค้าง · งานรายวันลงให้ครั้งเดียว", rel.status === 200 && rel2.status === 200 && rel.body.data.balanceAfter === 60_000 && (await cardOf(goodRow.id)).balanceSatang === 60_000 && p2.body?.data?.total === 1 && row2?.type === "RELOAD" && row2.satang === 10_000 && row2.giftCardId === goodRow.id && (await jv("GiftCardTxn", rt.id)) === 1 && (await pend()).body?.data?.total === 0, "60000 + ค้าง 1 → 0", [sum(rel), sum(rel2), sum(p2), await jv("GiftCardTxn", rt.id), sum(await pend())]);
+    const okRel = await rl(`${TAG}-rel-ok`);
+    chk("7.18", "เติมปกติ: ลงบัญชีทันที ไม่มีรายการค้าง และไม่มีแถวช่วยจำค้างบนบัตร", okRel.status === 200 && (await pend()).body?.data?.total === 0 && (await P.giftCardTxn.count({ where: { giftCardId: goodRow.id, type: "ADJUST" } })) === 0, "0", [sum(okRel), sum(await pend())]);
+    // ข้อผิดถาวร: งวดบัญชีปิดจริง
+    const periodKey = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 7);
+    const period = (status: string) => P.accountPeriod.upsert({ where: { systemId_periodKey: { systemId: accSys, periodKey } }, create: { tenantId: S.t, systemId: accSys, periodKey, status }, update: { status } });
+    await period("CLOSED");
+    const shut = await sell(staffA);
+    const shutId = shut.body?.data?.giftCardId as string;
+    const shutRel = await app(staffA, "POST", `/giftcards/${shut.body?.data?.cardNumber}/reload`, { satang: 10_000, payMethods: pay(10_000), unitId: UA });
+    const h1 = await pend();
+    await giftCardExpire();
+    await giftCardExpire();
+    const h2 = await pend();
+    const by = (r: Res, type: string) => (r.body?.data?.items ?? []).find((x: Any) => x.type === type && x.giftCardId === shutId);
+    chk("7.19", "งวดบัญชีปิด: ขายได้ แต่รายการค้างบอกเหตุผลชัดและให้คนแก้ · งานรายวันนับครั้งที่ลองเพิ่ม ไม่วนเงียบ · เติมของบัตรใบนั้นก็ขึ้นค้าง", shut.status === 200 && shutRel.status === 200 && by(h1, "SELL")?.reason === "period_closed" && by(h1, "SELL").needsAction === true && /งวด/.test(by(h1, "SELL").message ?? "") && by(h2, "SELL")?.attempts >= by(h1, "SELL").attempts + 2 && !!by(h1, "RELOAD") && !!by(h2, "RELOAD") && h2.body.data.total === 2, "period_closed", [sum(shut).slice(0, 40), sum(shutRel), h1.body?.data, h2.body?.data]);
+    const [pr, pf, pk] = [await pend(staffA), await pend(cardMgrB), await api(S.key, "GET", "/giftcards/postings/pending")];
+    chk("7.20", "รายการค้าง: ไม่มีสิทธิ์ดูแลบัตร → 403 · ผู้ดูแลสาขาอื่นไม่เห็น · คีย์ API ชุดผู้ดูแลอ่านได้เท่ากัน", denied(pr, 403, "scope_missing") && pf.status === 200 && pf.body.data.total === 0 && pk.status === 200 && isDeepStrictEqual(pk.body.data, h2.body?.data), "403/0/เท่ากัน", [sum(pr), sum(pf), sum(pk)]);
+    await period("OPEN");
+    await giftCardExpire();
+    const shutTx = await P.giftCardTxn.findFirst({ where: { giftCardId: shutId, type: "RELOAD" } });
+    chk("7.21", "เปิดงวดแล้ว งานรายวันลงครบทั้งขายและเติม", !!(await cardOf(shutId))?.accountingDocId && (await jv("GiftCard", shutId)) === 1 && (await jv("GiftCardTxn", shutTx?.id ?? "-")) === 1 && (await pend()).body?.data?.total === 0, "ครบ", [await cardOf(shutId).then((c: Any) => c?.accountingDocId), sum(await pend())]);
+    // เครื่องตายหลังรับเงินก่อนลงบัญชี (ไม่มีใครได้บันทึกว่าล้ม): งานรายวันยังต้องเจอ
+    const dead = await sell(staffA);
+    const deadId = dead.body?.data?.giftCardId as string;
+    await P.giftCard.update({ where: { id: deadId }, data: { accountingDocId: null } });
+    const h3 = await pend();
+    await giftCardExpire();
+    chk("7.22", "เครื่องตายก่อนลงบัญชี (ไม่มีบันทึกการล้ม) → ยังขึ้นค้าง และผูกกับรายการบัญชีเดิมโดยไม่ลงซ้ำ", h3.body?.data?.total === 1 && h3.body.data.items[0].giftCardId === deadId && !!(await cardOf(deadId))?.accountingDocId && (await jv("GiftCard", deadId)) === 1, "1", [sum(h3), await jv("GiftCard", deadId)]);
     await setG({ accountingLink: false });
   }
 
@@ -540,6 +699,23 @@ try {
     const blocked = await bal(g1, num);
     const free = await bal(staffA, num);
     chk("8.5", "ไล่เดาเลขบัตร: คนนั้นโดนจำกัดภายใน 30 ครั้ง/นาที (พร้อมเวลาให้รอ) · คนอื่นยังดูได้", okN <= 30 && okN >= 10 && tries.filter((x) => x.status === 429).length === 40 - okN && denied(blocked, 429, "rate_limited") && /\d+/.test(blocked.body.error.message_th) && free.status === 200, "≤30", [okN, sum(blocked), sum(free)]);
+  }
+
+  // เพดานต่อวันของคน และของทั้งร้าน
+  await cool();
+  {
+    const num = sold.cardNumber as string;
+    const bump = async (scope: string, count: number) => {
+      const rows = await P.chatRateBucket.findMany({ where: { key: { contains: S.t, startsWith: "member:" } } });
+      const row = rows.find((r: Any) => /giftcard/.test(r.key) && r.key.endsWith(":86400000") && (scope ? r.key.includes(scope) : !/:[uka]:/.test(r.key)));
+      if (row) await P.chatRateBucket.update({ where: { id: row.id }, data: { count } });
+      return !!row;
+    };
+    await bal(staffA, num); await bal(staffB, num);
+    const [u499, okLast, over, other] = [await bump(staffA.userId, 499), await bal(staffA, num), await bal(staffA, num), await bal(staffB, num)];
+    chk("8.6", "เพดาน 500 ครั้ง/วันต่อคน (แม้ไม่เกินต่อนาที) · คนอื่นยังดูได้", u499 && okLast.status === 200 && denied(over, 429, "rate_limited") && other.status === 200, "200/429/200", [u499, sum(okLast), sum(over), sum(other)]);
+    const [s2999, lastShop, overB, overRe, overKey] = [await bump("", 2_999), await bal(staffB, num), await bal(owner, num), await app(cardMgrA, "POST", `/giftcards/${sold.giftCardId}/pin/reissue`, { confirm: true, reason: "ทดสอบเพดานทั้งร้าน" }), await api(S.key, "GET", `/giftcards/${num}/balance`)];
+    chk("8.7", "เพดาน 3,000 ครั้ง/วันทั้งร้าน ใช้ถังเดียวกันทุกคำสั่งและทุกทางเข้า", s2999 && lastShop.status === 200 && [overB, overRe, overKey].every((r) => denied(r, 429, "rate_limited")), "200/429×3", [s2999, sum(lastShop), sum(overB), sum(overRe), sum(overKey)]);
   }
 
   // ═══ 9 เติมเงิน ═══
@@ -591,6 +767,10 @@ try {
     chk("10.2", "ไม่ยืนยัน → 409 · ไม่มีเหตุผล/สั้นไป → 422", denied(nc, 409, "confirm_required") && denied(nr, 422) && denied(sh, 422), "409/422", [sum(nc), sum(nr), sum(sh)]);
     const far = [await re(cardMgrB), await re(cardMgrB, num), await re(owner, "GC-00000001"), await re(owner, "GC-00000002"), await re(owner, `c${rand}ghost`)];
     chk("10.3", "บัตรที่ขายสาขาอื่นให้สมาชิกสาขาอื่น · ร้านอื่น · ระบบอื่น · ไม่มีจริง → 404 ข้อความเดียวกัน", far.every((r) => denied(r, 404, "not_found")) && new Set(far.map((r) => r.body.error.message_th)).size === 1, "404", far.map(sum));
+    const mixed = await sell(owner, { recipient: { customerId: memFar } }); // ขายที่สาขา ก · เจ้าของเป็นสมาชิกสาขา ข
+    const mid = mixed.body?.data?.giftCardId as string;
+    const [mA, mB2] = [await re(cardMgrA, mid), await re(cardMgrB, mid)];
+    chk("10.16", "บัตรขายจากสาขาตน แต่เจ้าของเป็นสมาชิกที่มองไม่เห็น → ออก PIN ไม่ได้ (404 ข้อความเดียวกัน) · คนที่เห็นเจ้าของทำได้", denied(mA, 404, "not_found") && mA.body.error.message_th === far[0]!.body.error.message_th && mB2.status === 200, "404/200", [sum(mA), mB2.status]);
     chk("10.4", "ที่ปฏิเสธไม่เปลี่ยน PIN เดิม", await pinOf(sold.pin), "PIN เดิมใช้ได้", "ใช้ไม่ได้");
     await setCard(id, { pinFailedCount: 5, pinLockedUntil: new Date(Date.now() + 600_000) });
     const K = `${TAG}-pin-1`;
@@ -605,7 +785,7 @@ try {
     const tx = (await P.giftCardTxn.findMany({ where: { giftCardId: id, refType: "PIN_REISSUE" } })) as Any[];
     chk("10.8", "มีบันทึกว่าใคร ทำไม ทางไหน 1 แถว + ร่องรอยบนบัตร", au.length === 1 && au[0].actorId === cardMgrA.userId && au[0].after?.reason === why.reason && au[0].after?.via === "app" && tx.length === 1 && tx[0].byUserId === cardMgrA.userId && tx[0].satang === 0, "1/1", [au.length, au[0]?.after, tx.length]);
     const st = await stores();
-    chk("10.9", "PIN และเลขเต็มไม่ค้างในแถวกันซ้ำ audit", !st.includes(`"${p1}"`) && !st.includes(num), "ไม่มี", "พบ");
+    chk("10.9", "PIN และเลขเต็มไม่ค้างในแถวกันซ้ำ audit", !leaks(st, p1) && !st.includes(num), "ไม่มี", "พบ");
     const byNum = await re(owner, num.toLowerCase());
     chk("10.10", "อ้างด้วยเลขบัตรเต็ม (จากใบเสร็จ) ได้ · เจ้าของทำได้", byNum.status === 200 && (await pinOf(byNum.body.data.pin)) && !(await pinOf(p1)), "200", sum(byNum).slice(0, 80));
     const bad: Res[] = [];
@@ -621,6 +801,18 @@ try {
     const d = await faulty("GiftCardTxn", "true", () => re(owner, id, why, KD));
     const d2 = await re(owner, id, why, KD);
     chk("10.13", "ฐานสะดุด → 503 · รหัสเดิมลองใหม่ได้ PIN", denied(d, 503, "upstream_unavailable") && /^\d{6}$/.test(d2.body?.data?.pin ?? ""), "503→PIN", [sum(d), d2.status]);
+    const KA = `${TAG}-pin-audit`;
+    const nTx = () => P.giftCardTxn.count({ where: { giftCardId: id, refType: "PIN_REISSUE" } }) as Promise<number>;
+    const t0 = await nTx();
+    const aud = await faulty("AuditLog", `NEW."targetType" = 'GiftCard'`, () => re(owner, id, why, KA));
+    const kept = await pinOf(d2.body?.data?.pin ?? "-");
+    const t1 = await nTx();
+    const aud2 = await re(owner, id, why, KA);
+    chk("10.17", "บันทึกว่าใครออก PIN ไม่ได้ → ไม่ออก PIN (503 · PIN เดิมยังใช้ได้) · ฐานกลับมาส่งรหัสเดิมได้ PIN", denied(aud, 503, "upstream_unavailable") && kept && t1 === t0 && /^\d{6}$/.test(aud2.body?.data?.pin ?? "") && (await nTx()) === t0 + 1, "503→PIN", [sum(aud), kept, t0, t1, sum(aud2).slice(0, 60)]);
+    const KR = `${TAG}-pin-read`;
+    const rf = await readFault("giftCard", "findFirst", 2, () => re(owner, id, why, KR));
+    const rf2 = await re(owner, id, why, KR);
+    chk("10.18", "ฐานสะดุดตอนค้นบัตรในคำสั่ง → 503 แล้วส่งรหัสเดิมได้ PIN (ไม่ติดไม่รู้ผล)", rf.hit && denied(rf.out, 503, "upstream_unavailable") && /^\d{6}$/.test(rf2.body?.data?.pin ?? ""), "503→PIN", [rf.hit, sum(rf.out), sum(rf2).slice(0, 80)]);
     // ทางออกตอนเน็ตหลุดหลังขาย: คำตอบซ้ำของการขายมี id → ผู้ดูแลออก PIN ให้
     const rep = await sell(staffA, { buyerCustomerId: memA, recipient: { customerId: memA } }, `${TAG}-sell-1`);
     const fix = await re(cardMgrA, rep.body?.data?.giftCardId ?? "-");
@@ -629,6 +821,61 @@ try {
     const key = await api(S.key, "POST", `/giftcards/${id}/pin/reissue`, why);
     const mc = (await import("@/lib/modules/member/api/assistant-coverage")) as Any;
     chk("10.15", "คีย์ API (แม้ชุดผู้ดูแล) ออก PIN ไม่ได้ — ต้องคนยืนยันในแอป · ตารางเครื่องมือมีเหตุผลที่ยังไม่เปิด", denied(key, 403, "human_confirmation_required") && (await pinOf(last)) && !!(mc.MEMBER_OPS_NOT_EXPOSED["giftcards.pin.reissue"] ?? mc.MEMBER_COVERAGE.prefixRules.find((r: Any) => "giftcards.pin.reissue".startsWith(r.prefix))), "403", sum(key).slice(0, 160));
+  }
+
+  // ═══ 11 ทางคีย์ API และข้อเสนอของผู้ช่วย ต้องเข้มเท่าทางแอป ═══
+  await cool();
+  {
+    const mkKey = async (scopes: string[]) => {
+      const k = await ak.createApiKey({ tenantId: S.t }, `QC M5B ${scopes.length}`, { scopes, systemId: S.sys.MEMBER, createdById: uOwner });
+      KEY_IDS.push(k.id);
+      return { raw: k.rawKey as string, sys: S.sys.MEMBER };
+    };
+    const kNoFulfil = await mkKey(["member.loyalty.read", "member.loyalty.stamp", "member.customer.read"]);
+    const kSell = await mkKey(["member.giftcard.sell", "member.customer.read"]);
+    const sys2 = (await createSystem(S.t, "MEMBER", `สมาชิกสาม ${rand}`)).id as string;
+    const mem2 = (await P.customer.findUnique({ where: { id: memA } })) as Any;
+    const other2 = (await P.customer.create({ data: { tenantId: S.t, memberSystemId: sys2, name: `อีกระบบ${rand}`, memberCode: `Z${rand}`, source: mem2.source } })).id as string;
+    const n0 = [await nRed({}), await cards(), await balance(memA)];
+    const rr = (k: Any, m: string, b: Any) => api(k, "POST", `/members/${m}/rewards/redeem`, { rewardId: rwAny, ...b });
+    const r1 = await rr(kNoFulfil, memA, {});
+    chk("11.1", "คีย์ที่ไม่มีสิทธิ์ส่งมอบ แลกให้ลูกค้าไม่ได้", denied(r1, 403, "scope_missing"), "403", sum(r1));
+    const rs = [await rr(S.key, memX, {}), await rr(S.key, other2, {}), await rr(S.key, memA, { unitId: X.units[0] })];
+    chk("11.2", "คีย์แลก: สมาชิกร้านอื่น · ระบบสมาชิกอื่น · สาขาร้านอื่น → 404", rs.every((r) => denied(r, 404, "not_found")), "404", rs.map(sum));
+    const ss = [];
+    for (const x of [{ buyerCustomerId: memX }, { buyerCustomerId: other2 }, { recipient: { customerId: memX } }, { unitId: X.units[0] }]) ss.push(await api(kSell, "POST", "/giftcards", sellBody(x)));
+    chk("11.3", "คีย์ขายบัตร: ผู้ซื้อ/ผู้รับร้านอื่น-ระบบอื่น · สาขาร้านอื่น → 404", ss.every((r) => denied(r, 404, "not_found")), "404", ss.map(sum));
+    // ข้อเสนอที่คนกดยืนยัน (สิทธิ์ = คนกด)
+    const { dispatchMemberKind, runMemberTool, memberToolScope } = (await import("@/lib/modules/member/api/tools")) as Any;
+    const as = (userId: string, unitAccess: string[], keys: string[]) => ({ tenantId: S.t, systemId: S.sys.MEMBER, userId, role: "STAFF", unitAccess, permissions: Object.fromEntries(keys.map((k) => [k, true])) });
+    const confirm = async (who: Any, kind: string, input: Any, params: Any = {}) => {
+      try { return `ok ${await dispatchMemberKind({ ...who, proposalId: `${TAG}-${++seq}` }, kind, { opId: kind.slice(7), systemId: S.sys.MEMBER, input, params })}`; } catch (e) { return `ปฏิเสธ ${(e as Error).message}`; }
+    };
+    const A = as(staffA.userId, [UA], STAFF);
+    const cs = [
+      await confirm(A, "member.rewards.redeem", { rewardId: rwAny }, { id: memFar }),
+      await confirm(A, "member.rewards.redeem", { rewardId: rwAny, unitId: UB }, { id: memA }),
+      await confirm(as(reader.userId, [UA], ["member.loyalty.read", "member.customer.read"]), "member.rewards.redeem", { rewardId: rwAny }, { id: memA }),
+      await confirm(A, "member.giftcards.sell", sellBody({ buyerCustomerId: memFar })),
+      await confirm(A, "member.giftcards.sell", sellBody({ unitId: UB })),
+    ];
+    chk("11.4", "คนกดยืนยันข้อเสนอ: สมาชิกสาขาอื่น · สาขาไม่ใช่ของตน · ไม่มีสิทธิ์ส่งมอบ → ปฏิเสธ", cs.every((x) => x.startsWith("ปฏิเสธ")) && !cs.join().includes(FAR), "ปฏิเสธ 5", cs);
+    chk("11.5", "ที่ปฏิเสธไม่มีใบแลก บัตร หรือแต้มขยับ", isDeepStrictEqual([await nRed({}), await cards(), await balance(memA)], n0), JSON.stringify(n0), [await nRed({}), await cards(), await balance(memA)]);
+    const good = await confirm(A, "member.rewards.redeem", { rewardId: rwAny }, { id: memA });
+    chk("11.6", "ข้อเสนอที่ถูกต้องยังทำได้ · เครื่องมือแลกประกาศสิทธิ์ส่งมอบ", good.startsWith("ok") && memberToolScope("member_rewards_redeem") === "member.loyalty.fulfil" && (await nRed({})) === n0[0]! + 1, "ok", good);
+    // ดูยอด
+    const num = sold.cardNumber as string;
+    const kb = await api(S.key, "GET", `/giftcards/${num}/balance`);
+    const [kx, ks] = [await api(S.key, "GET", "/giftcards/GC-00000001/balance"), await api(S.key, "GET", "/giftcards/GC-00000002/balance")];
+    chk("11.7", "คีย์ดูยอด: ช่องเท่าทางแอป ไม่มีเจ้าของบัตร · ไม่ค้นข้ามระบบสมาชิก", kb.status === 200 && keysOf(kb.body.data) === "balanceSatang expiresAt numberMasked reloadable status" && !kb.text.includes(memA) && kx.body?.data === null && ks.body?.data === null, "allowlist/null", [sum(kb), sum(kx), sum(ks)]);
+    const tool = await runMemberTool(A, "member_giftcard_balance", { number: num });
+    chk("11.8", "เครื่องมือดูยอด: ไม่มีเจ้าของบัตร", tool.mode === "read" && !JSON.stringify(tool).includes(memA) && tool.result?.balanceSatang === kb.body?.data?.balanceSatang, "read", tool);
+    const tries = await Promise.all(Array.from({ length: 40 }, (_, i) => api(kSell, "GET", `/giftcards/GC-${20_000_000 + i}/balance`)));
+    const okN = tries.filter((x) => x.status === 200).length;
+    const tt: Any[] = [];
+    for (let i = 0; i < 40; i++) tt.push(await runMemberTool(A, "member_giftcard_balance", { number: `GC-${30_000_000 + i}` }));
+    const okT = tt.filter((x) => x.mode === "read").length;
+    chk("11.9", "ไล่เดาเลขทางคีย์และทางเครื่องมือโดนจำกัดเท่าทางแอป · คีย์อื่นยังดูได้", okN <= 30 && okN >= 10 && tries.some((x) => denied(x, 429, "rate_limited")) && okT <= 30 && okT >= 10 && (await api(S.key, "GET", `/giftcards/${num}/balance`)).status === 200, "≤30", [okN, okT, tt.at(-1)]);
   }
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, "จบ", e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("qc-member-m5b")).slice(0, 2).join(" ")}` : String(e));
