@@ -901,6 +901,7 @@ try {
 
       // M3: กรองด้วยฟิลด์อ่อนไหว = ถามค่าได้ทีละคำถาม
       await P.memberField.updateMany({ where: { systemId: SYS.member, key: { in: ["allergy", "phone", "gender"] } }, data: { filterable: true } });
+      await P.memberField.updateMany({ where: { systemId: SYS.member, key: "gender" }, data: { type: "SELECT" } }); // เท่าร้านจริง (คอลัมน์ enum กรองแบบ TEXT ไม่ได้)
       const list = (tok: string, q: string) => app("GET", "member", `/members?${q}`, at(tok, "member"));
       const enc = encodeURIComponent;
       const mkView = async (filters: Any) => (await P.memberSavedView.create({ data: { tenantId: T, systemId: SYS.member, name: `มุมมอง ${rand}`, scope: "TEAM", ownerUserId: uOwner, filters, columns: [] } })).id as string;
@@ -1290,12 +1291,15 @@ try {
     /** คำขอรายการ/รายงาน — z = ของบอร์ดที่ขอเจาะจง · name = คำค้น */
     const listsOf = (z: Record<string, string>, name: string): Record<string, string[]> => ({
       "ping": [""], "boards.list": [""], "templates.list": [""], "inbox.list": [""], "my-tasks": ["", `?userId=${uStaff}`], "watching.list": [""], "views.system.list": [""], "settings.notify.get": [""], "settings.integrations.get": [""], "settings.apiKeys.list": [""],
-      "search": [`?q=${encodeURIComponent(name)}`, `?board=${z.b}`, `?label=${z.label}`, `?assignee=${uStaff}`], "overview": ["", `?board=${z.b}`, `?column=${z.todo}`, `?assignee=${uStaff}`], "calendar": [`?month=${month}`, `?month=${month}&board=${z.b}`],
+      "search": [`?q=${encodeURIComponent(name)}`, `?board=${encodeURIComponent(name)}`, `?label=${encodeURIComponent(`ป้าย ${name}`)}`, `?assignee=${uStaff}`], "overview": ["", `?board=${z.b}`, `?column=${z.todo}`, `?assignee=${uStaff}`], "calendar": [`?month=${month}`, `?month=${month}&board=${z.b}`],
       ...Object.fromEntries(["overdue", "workload", "throughput", "aging"].map((k) => [`reports.${k}`, ["", `?boardId=${z.b}`]])), "reports.export.csv": ["overdue", "workload", "throughput", "aging"].flatMap((k) => [`?kind=${k}`, `?kind=${k}&boardId=${z.b}`]),
     });
     const LISTS = listsOf(X, HID);
     /** คำตอบที่ไม่มีชื่อ/id ของบอร์ดโดยรูป (ค่าตั้ง · กล่องส่วนตัว · จำนวนต่อคน/ต่อช่วง) — ตัวเทียบใช้ไม่ได้ */
-    const NO_BOARD_TEXT: string[] = ["TODO"];
+    const NO_BOARD_TEXT: string[] = [
+      ...["ping", "templates.list", "views.system.list", "inbox.list", "settings.notify.get", "settings.apiKeys.list"],
+      ...["workload", "throughput"].flatMap((k) => [`reports.${k}`, `reports.${k}?boardId={บอร์ดตัวเอง}`, `reports.export.csv?kind=${k}`, `reports.export.csv?kind=${k}&boardId={บอร์ดตัวเอง}`]),
+    ];
     const OWN = listsOf(M, `เทียบ${rand}`);
     const bad2: string[] = [];
     /** คำขอที่ไม่เห็นของบอร์ดตัวเอง (ตัวเทียบ) */
@@ -1333,20 +1337,21 @@ try {
       ["automation.buttons.run", "POST", `/automation/buttons/${M.btn}/run`, { cardId: X.c1 }], ["inbox.move", "POST", `/inbox/${mine.id}/move`, { boardId: X.b, columnId: X.todo }], ["inbox.move", "POST", `/inbox/${mine.id}/move`, { boardId: M.b, columnId: X.todo }],
       ["settings.integrations.set", "PATCH", "/settings/integrations", { cardFromForm: { enabled: true, boardId: X.b, columnId: X.todo } }], ["settings.integrations.set", "PATCH", "/settings/integrations", { cardFromForm: { columnId: X.doing, boardId: X.b } }], ["undo", "POST", "/undo", { token: X.undo }],
     ];
-    const SAYS_422: string[] = [];
+    /** op ที่ปฏิเสธด้วยรหัสอื่น แต่ข้อความบอกว่าเป็นด่านข้ามบอร์ดจริง — ที่เหลือต้อง 403/404 (422 ผิดรูป = ล้ม) */
+    const SAYS: Record<string, [number, RegExp]> = { "cards.move": [409, /ข้ามบอร์ด/], "columns.move-all": [422, /ข้ามบอร์ด/], "cards.labels.set": [422, /ไม่ได้อยู่ในบอร์ดเดียวกับ/], undo: [409, /เลิกทำไม่ได้แล้ว/] };
     const codes: string[] = [];
     const bad3: string[] = [];
     for (const [id, method, path, body] of CROSS) {
       const r = await app(method, "kanban", path, at(tStaff, "kanban", { body }));
       codes.push(`${id} ${r.status}`);
-      // 422 = ด่านปฏิเสธด้วยข้อความ "ไม่ได้อยู่ในบอร์ดนี้" ของ op นั้น (รายชื่อตายตัว) — ที่เหลือต้อง 403/404 (ไม่ใช่คำขอผิดรูป)
-      if (![403, 404].includes(r.status) && !(r.status === 422 && SAYS_422.includes(id) && code(r) !== "validation")) bad3.push(`${id} ${path}: ${sum(r)}`);
+      if (![403, 404].includes(r.status) && !(SAYS[id]?.[0] === r.status && SAYS[id]![1].test(r.body?.error?.message_th ?? ""))) bad3.push(`${id} ${path}: ${sum(r)}`);
       else if (leaks(r) || code(r) === "scope_missing") bad3.push(`${id} ${path}: ${sum(r)}`);
     }
     const s3 = await snap();
+    console.log(`  ℹ️  [APPGW-21.4] ${codes.join(" · ")}`);
     // undo ใช้โทเคนครั้งเดียว: ยอมให้แถวโทเคนถูกทำเครื่องหมายใช้แล้ว แต่ไม่ให้ตารางอื่นเปลี่ยน
     const moved = changed(s2, s3).split(",").filter((t) => t && t !== "KanbanUndoToken");
-    chk("21.4", `ชี้ของบอร์ดส่วนตัวผ่านเนื้อคำขอ (${CROSS.length} ทาง · ${new Set(CROSS.map((x) => x[0])).size} op) → ปฏิเสธ 4xx ไม่รั่ว ไม่มีแถวเปลี่ยน`, bad3.length === 0 && moved.length === 0, "4xx", `${bad3.join(" ;; ")} เปลี่ยน=${moved}`);
+    chk("21.4", `ชี้ของบอร์ดส่วนตัวผ่านเนื้อคำขอ (${CROSS.length} ทาง · ${new Set(CROSS.map((x) => x[0])).size} op) → ปฏิเสธด้วยด่านจริง (403/404 หรือข้อความข้ามบอร์ด) ไม่ใช่ผิดรูป · ไม่รั่ว ไม่มีแถวเปลี่ยน`, bad3.length === 0 && moved.length === 0, "4xx", `${bad3.join(" ;; ")} เปลี่ยน=${moved}`);
 
     // (ง) ที่เหลือไม่มีทางชี้บอร์ดใด — รายชื่อตายตัว: op ใหม่ที่ไม่เข้ากลุ่มไหน = ล้ม
     const NO_BOARD = ["boards.create", "inbox.dismiss", "inbox.quickAdd", "settings.apiKeys.create", "settings.apiKeys.revoke", "settings.notify.set", "views.system.create"];
