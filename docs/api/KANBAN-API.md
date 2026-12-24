@@ -1,7 +1,7 @@
 # Lekaa Task Board API
 
 Machine readable contract: `/api/v1/kanban/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 127 operations.
+Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 133 operations.
 Generated from the operation registry by `scripts/gen-kanban-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -102,7 +102,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 44 of the 127 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 44 of the 133 operations.
 
 #### `boards.activity`
 
@@ -418,7 +418,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/views" \
 
 #### `boards.get`
 
-**GET /boards/{id}** - Open one board with its active columns and the cards inside each column, plus the role this key has on it. · scope: `kanban.board.read` · read · AI tool: `kanban_get_board`
+**GET /boards/{id}** - Open one board with its active columns and the cards inside each column, plus the role of the caller on it and `viewerCan` (whether the caller can actually move and create cards here, permission and role together; null when the caller is not known). · scope: `kanban.board.read` · read · AI tool: `kanban_get_board`
 
 Path parameters: `id` (required).
 
@@ -431,7 +431,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123" \
 
 #### `boards.list`
 
-**GET /boards** - List every board of this task board system with its card count. · scope: `kanban.board.read` · read · AI tool: `kanban_list_boards`
+**GET /boards** - List every board of this task board system with its card count, branch name, how many cards are open (`openCount`) and overdue (`overdueCount`; mirrored cards are counted on their source board only), and whether the caller can add cards to it (`viewerCan.createCard`; null when the caller is not known). · scope: `kanban.board.read` · read · AI tool: `kanban_list_boards`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -502,7 +502,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/cards/123/comments" \
 
 #### `cards.detail`
 
-**GET /cards/{id}/detail** - Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, recent comments and the Lekaa records the card is linked to. · scope: `kanban.board.read` · read · AI tool: `kanban_card_detail`
+**GET /cards/{id}/detail** - Read one card in full: description as plain text, board and column, assignees, due date, labels, checklists with their items, the 20 latest comments, attachments, the columns of the board and the Lekha records the card is linked to. Checklists, items, comments and attachments carry the ids other calls need. `role` is the caller's role on the board and `viewerCan` says what the caller can actually do with this card (permission and role together); both are null when the caller is not known. On a mirrored card (`isMirror`) the content, people and labels are those of the source card, while board, column and completion are of the card you opened; `sourceArchived` means the content cannot be changed. · scope: `kanban.board.read` · read · AI tool: `kanban_card_detail`
 
 Path parameters: `id` (required).
 
@@ -528,7 +528,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/cards/123/links" \
 
 #### `cards.get`
 
-**GET /cards/{id}** - Read one card with its description, checklists, comments and attachments. · scope: `kanban.board.read` · read
+**GET /cards/{id}** - Read one card with its description, checklists, comments and attachments. `role` and `viewerCan` have the same meaning as in GET /cards/{id}/detail. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -552,7 +552,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/inbox" \
 
 #### `my-tasks`
 
-**GET /my-tasks** - The task inbox of one user: cards grouped by due date, checklist items assigned to them and the weekly counters. · scope: `kanban.board.read` · read · AI tool: `kanban_my_tasks`
+**GET /my-tasks** - The task inbox of one user: open cards grouped by due date, checklist items assigned to them, cards they watch and the weekly counters. At most 300 open cards, the soonest due first; `truncated` is true when there are more. Every card row has its `id` and `viewerCan` (whether the caller can complete it and edit it; null when the caller is not known). · scope: `kanban.board.read` · read · AI tool: `kanban_my_tasks`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -752,7 +752,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/watching" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 75 of the 127 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 81 of the 133 operations.
 
 #### `attachments.delete`
 
@@ -1260,6 +1260,38 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/card-templates/123" \
   -d '{}'
 ```
 
+#### `cards.assignees.remove`
+
+**DELETE /cards/{id}/assignees/{userId}** - Take one person off a card; everyone else stays. Removing someone who is not on the card changes nothing (`changed: false`). On a mirrored card the change is made on the source card. · scope: `kanban.card.update` · write
+
+Path parameters: `id`, `userId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/cards/123/assignees/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `cards.assignees.add`
+
+**POST /cards/{id}/assignees** - Add one person to the people responsible for a card; everyone already there stays. The person is notified. Adding someone who is already there changes nothing (`changed: false`). On a mirrored card the change is made on the source card. · scope: `kanban.card.update` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `userId` | string | yes | User id of a staff member of this shop (from GET /boards/{id}/assignees). · min length 1 · max length 40 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/assignees" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"userId":"usr_123"}'
+```
+
 #### `cards.assignees.set`
 
 **PUT /cards/{id}/assignees** - Replace the list of people responsible for a card. Everyone newly added is notified. · scope: `kanban.card.update` · write · AI tool: `kanban_assign_card`
@@ -1436,6 +1468,38 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/cards/123/fields/123" \
   -d '{"value":"example value"}'
 ```
 
+#### `cards.labels.remove`
+
+**DELETE /cards/{id}/labels/{labelId}** - Take one label off a card; the other labels stay. Removing a label that is not on the card changes nothing (`changed: false`). On a mirrored card the change is made on the source card. · scope: `kanban.card.update` · write
+
+Path parameters: `id`, `labelId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/cards/123/labels/123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+#### `cards.labels.add`
+
+**POST /cards/{id}/labels** - Put one label on a card; the labels already there stay. Adding a label that is already there changes nothing (`changed: false`). On a mirrored card the label must belong to the board of the source card. · scope: `kanban.card.update` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `labelId` | string | yes | Label id of this board (from GET /boards/{id}/labels). · min length 1 · max length 40 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/labels" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"labelId":"example labelId"}'
+```
+
 #### `cards.labels.set`
 
 **PUT /cards/{id}/labels** - Replace the labels on a card. · scope: `kanban.card.update` · write · AI tool: `kanban_set_labels`
@@ -1551,6 +1615,20 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/cards/123/recurrence" \
   -d '{"rule":"example rule"}'
 ```
 
+#### `cards.reopen`
+
+**POST /cards/{id}/reopen** - Take back 'done' on a card, however long ago it was completed. The card goes back to the last column it was in before the done column, or to the first column that is not a done column when that one is gone; the completion time is cleared. A card that is not done is left as it is (`changed: false`). 409 when that column is at its WIP limit or the card is archived: use POST /cards/{id}/move or /restore. · scope: `kanban.card.move` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/reopen" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
 #### `cards.restore`
 
 **POST /cards/{id}/restore** - Bring an archived card back onto the board. · scope: `kanban.card.delete` · write
@@ -1603,6 +1681,7 @@ Path parameters: `id` (required).
 | --- | --- | --- | --- |
 | `title` | string | no | min length 1 · max length 300 |
 | `description` | string or null | no | Same format as in POST /boards/{id}/cards. null clears it. Sending back the value you read leaves it unchanged. · max length 20000 |
+| `descriptionFormat` | enum("auto", "text") | no | How to read `description`. auto (default): HTML when it contains HTML tags, otherwise plain text. text: always plain text as a person typed it, so <b> stays on the card as those characters; - lists, **bold**, *italic* and links still work. |
 | `dueAt` | string or null | no | ISO-8601 timestamp in UTC, for example 2026-10-05T10:00:00.000Z · format date-time |
 | `startAt` | string or null | no | ISO-8601 timestamp in UTC, for example 2026-10-05T10:00:00.000Z · format date-time |
 | `reminderMinutesBefore` | integer or null | no | Remind this many minutes before the due time. · min 0 · max 43200 |
@@ -1888,7 +1967,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/fields/123" \
 
 #### `inbox.dismiss`
 
-**POST /inbox/{id}/dismiss** - Close an inbox item without making a card. Only the owner of the inbox can do this, and only while the item is open; anything else is 404. A key also needs the scope kanban.card.create, and there is no command that reopens the item. · scope: `kanban.board.read` · write
+**POST /inbox/{id}/dismiss** - Close an inbox item without making a card. Only the owner of the inbox can do this, and only while the item is open; anything else is 404. A key also needs the scope kanban.card.create, and POST /inbox/{id}/reopen brings the item back. · scope: `kanban.board.read` · write
 
 Path parameters: `id` (required).
 
@@ -1919,6 +1998,20 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox/123/move" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"boardId":"example boardId","columnId":"col_123"}'
+```
+
+#### `inbox.reopen`
+
+**POST /inbox/{id}/reopen** - Bring a dismissed inbox item back. Only the owner of the inbox can do this; anything else is 404. An item that is already open is returned as it is; one that became a card is 409. A key also needs the scope kanban.card.create. · scope: `kanban.board.read` · write
+
+Path parameters: `id` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox/123/reopen" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
 ```
 
 #### `inbox.quickAdd`
@@ -2096,7 +2189,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/views" \
 
 ### Danger operations
 
-Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 127 operations.
+Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 133 operations.
 
 #### `automation.rules.delete`
 
