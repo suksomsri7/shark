@@ -15,6 +15,8 @@ export type ImmediateTicket = {
   systemId: string;
   userId: string;
   proposalId: string;
+  /** B2-R4 (N6) ▸ ตั๋วของการย้อนโดย AI: ให้รันคำสั่งเก็บเข้าคลัง (`danger`) ได้ และเขียนรหัสหลักฐานคนละตัวกับการทำ ◂ */
+  undo?: true;
   grantId: string;
   /** ชื่อที่แอปอ้างเอง — ต้องแสดงคู่กับโฮสต์และป้ายรู้จัก/ไม่รู้จักเสมอ */
   clientName: string;

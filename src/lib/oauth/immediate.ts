@@ -8,7 +8,7 @@ import { ApiError } from "@/lib/api/respond";
 import type { Prisma } from "@prisma/client";
 import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { allowedImmediateSystems } from "@/lib/core/immediate-shops";
-import { knownConnection, scopeAllowsPropose } from "./config";
+import { connectionName, scopeAllowsPropose } from "./config";
 import { grantTooOld, listConnections } from "./grants";
 import { grantBeforeRejoin, lockedMember } from "./revoke";
 
@@ -83,15 +83,24 @@ export async function connectionsWithSwitch(tenantId: string, userId: string) {
   const role = await liveRole(tenantId, userId);
   if (!role) return [];
   const rows = await listConnections(tenantId, { userId, role });
-  const more = new Map((await prisma.mcpOAuthGrant.findMany({ where: { tenantId, id: { in: rows.map((r) => r.id) } }, select: { id: true, clientId: true, redirectHost: true, immediateAt: true } })).map((g) => [g.id, g]));
-  return rows.map((r) => ({
-    ...r,
-    createdAt: r.createdAt.toISOString(),
-    lastUsedAt: r.lastUsedAt?.toISOString() ?? null,
-    /** ชื่อแอปเป็นคำที่แอปอ้างเอง — จอต้องแสดง `redirectHost` และป้ายนี้คู่กันเสมอ (B2-R3 M5) */
-    known: more.has(r.id) && knownConnection(more.get(r.id)!),
-    immediate: !!more.get(r.id)?.immediateAt,
-    canTurnOn: r.mine && !r.readOnly,
-    canTurnOff: r.mine || role === "OWNER",
-  }));
+  const grants = await prisma.mcpOAuthGrant.findMany({ where: { tenantId, id: { in: rows.map((r) => r.id) } }, select: { id: true, userId: true, clientId: true, redirectHost: true, immediateAt: true } });
+  const people = new Map((await prisma.user.findMany({ where: { id: { in: [...new Set(grants.map((g) => g.userId))] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name?.trim() || "คนในร้าน"])); // ไม่ส่งอีเมล (B2-R2 F8)
+  return rows.flatMap(({ clientName, ...r }) => {
+    const g = grants.find((x) => x.id === r.id);
+    if (!g) return []; // เพิ่งถูกลบ
+    // 🔴 แอปที่ไม่รู้จัก: `appName` เป็นคำที่แอปอ้างเอง — จอต้องแสดง `redirectHost` และป้าย `known` คู่กันเสมอ (B2-R3 M5)
+    const { name, known, vendor } = connectionName({ ...g, clientName });
+    return [{
+      ...r,
+      userLabel: people.get(g.userId) ?? "คนในร้าน",
+      createdAt: r.createdAt.toISOString(),
+      lastUsedAt: r.lastUsedAt?.toISOString() ?? null,
+      appName: name,
+      known,
+      vendor,
+      immediate: !!g.immediateAt,
+      canTurnOn: r.mine && !r.readOnly,
+      canTurnOff: r.mine || role === "OWNER",
+    }];
+  });
 }

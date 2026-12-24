@@ -12,7 +12,7 @@
 import type { ZodType } from "zod";
 import { writeAudit } from "@/lib/core/audit";
 import { withLegalAck } from "@/lib/core/legal-ambient";
-import { AT_ONCE_REF, actorAuditId, actorAuditType, actorCanOp, actorVia, isAgentActor, type ApiActor } from "./actor";
+import { AT_ONCE_REF, AT_ONCE_UNDO_REF, actorAuditId, actorAuditType, actorCanOp, actorVia, isAgentActor, type ApiActor } from "./actor";
 import type { ApiOp } from "./op";
 import { currentImmediateTicket, inputHashOf, outsideImmediate, type ImmediateTicket } from "./immediate-ticket";
 import { needsProposal } from "./risk";
@@ -81,12 +81,12 @@ export async function runOpAsActor(op: ApiOp, actor: ApiActor, args: RunOpArgs):
  *   ลงมือด้วย op ฉบับประตูแอป (ด่านของปุ่มแอปทุกข้อ) · handler ทำงานนอกบริบทตั๋ว · ปฏิเสธโดยยังไม่เขียน = จดที่ตั๋วให้ใบกลับไปรอคน ◂
  */
 async function runAtOnce(t: ImmediateTicket, op: ApiOp, actor: ApiActor, args: RunOpArgs): Promise<RunOpResult> {
-  const fits = !t.used && t.opId === op.id && t.op.id === op.id && op.kind === "write" && actor.kind === "user" && !actor.via && t.module === actor.module && t.tenantId === actor.tenantId && t.systemId === actor.systemId && t.userId === actor.userId && args.audit?.proposalId === t.proposalId && t.expiresAt > Date.now() && t.inputHash === inputHashOf(args.params, args.input);
+  const fits = !t.used && t.opId === op.id && t.op.id === op.id && (op.kind === "write" || (t.undo === true && op.kind === "danger")) && actor.kind === "user" && !actor.via && t.module === actor.module && t.tenantId === actor.tenantId && t.systemId === actor.systemId && t.userId === actor.userId && args.audit?.proposalId === t.proposalId && t.expiresAt > Date.now() && t.inputHash === inputHashOf(args.params, args.input);
   t.used = true;
   let started = false;
   try {
     if (!fits) throw new ApiError(403, "human_confirmation_required", "รายการนี้ต้องมีคนในร้านกดยืนยันก่อน", "A person in the shop must confirm this operation.");
-    const who: ApiActor = { ...actor, via: "mcp-auto", atOnce: { ref: `${AT_ONCE_REF}${t.proposalId}`, recheckInTx: t.recheckInTx ?? (async () => true) } };
+    const who: ApiActor = { ...actor, via: "mcp-auto", atOnce: { ref: `${t.undo ? AT_ONCE_UNDO_REF : AT_ONCE_REF}${t.proposalId}`, recheckInTx: t.recheckInTx ?? (async () => true) } };
     await t.check({ actor: who, params: args.params ?? {}, input: args.input, requestId: args.requestId, idempotencyKey: args.idempotencyKey ?? null });
     started = true;
     return await runOp(t.op, who, { ...args, audit: { ...args.audit, grantId: t.grantId, clientName: t.clientName, clientHost: t.clientHost, clientKnown: t.clientKnown } }, true);

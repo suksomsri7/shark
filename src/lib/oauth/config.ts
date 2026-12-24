@@ -89,10 +89,18 @@ export const KNOWN_CIMD_CLIENTS: Readonly<Record<string, KnownVendor>> = {
   "https://claude.ai/oauth/claude-code-client-metadata": { name: "Claude Code", vendor: "Anthropic" },
 };
 
-const KNOWN_HOSTS: ReadonlySet<string> = new Set([...Object.keys(KNOWN_CALLBACKS).map((u) => new URL(u).host), "chatgpt.com"]);
-/** การเชื่อมที่บันทึกไว้มาจากแอปที่ยืนยันได้ไหม (B2-R3 M5) — ดูปลายทางจริง ไม่ดูชื่อที่แอปอ้าง */
-export function knownConnection(g: { clientId: string; redirectHost: string }): boolean {
-  return KNOWN_HOSTS.has(g.redirectHost) || Object.prototype.hasOwnProperty.call(KNOWN_CIMD_CLIENTS, g.clientId);
+const KNOWN_HOSTS: ReadonlyMap<string, KnownVendor> = new Map(Object.entries(KNOWN_CALLBACKS).map(([u, v]) => [new URL(u).host, v]));
+/**
+ * ผู้ให้บริการของการเชื่อมที่บันทึกไว้ (B2-R3 M5 · B2-R4 N9) — ดูปลายทางจริง ไม่ดูชื่อที่แอปอ้าง · null = ไม่รู้จัก
+ *   แถวการเชื่อมเก็บแค่โฮสต์ (path ถูกตรวจตอนเชื่อม) — รหัสเข้าใช้ถูกส่งไปที่โฮสต์นั้นเท่านั้น
+ */
+export function knownVendorOf(g: { clientId: string; redirectHost: string }): KnownVendor | null {
+  return KNOWN_HOSTS.get(g.redirectHost) ?? (Object.prototype.hasOwnProperty.call(KNOWN_CIMD_CLIENTS, g.clientId) ? KNOWN_CIMD_CLIENTS[g.clientId]! : null);
+}
+/** ชื่อที่จอแสดง: รู้จัก = ชื่อจากตารางของเรา · ไม่รู้จัก = ชื่อที่แอปอ้าง (ต้องแสดงโฮสต์และป้ายคู่กันเสมอ) */
+export function connectionName(g: { clientId: string; redirectHost: string; clientName: string }): { name: string; known: boolean; vendor: string | null } {
+  const v = knownVendorOf(g);
+  return { name: v?.name ?? g.clientName, known: v !== null, vendor: v?.vendor ?? null };
 }
 
 export function isLoopbackHost(hostname: string): boolean {

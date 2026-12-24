@@ -20,12 +20,14 @@ import { declaredAtOnce, tierOf, type RiskTable } from "@/lib/api/risk";
 import { validateOpInput } from "@/lib/api/run";
 import { KANBAN_OPS } from "@/lib/modules/kanban/api/registry";
 import { KANBAN_RISK } from "@/lib/modules/kanban/api/risk-tiers";
-import { knownConnection } from "@/lib/oauth/config";
+import { connectionName } from "@/lib/oauth/config";
 import type { OAuthPrincipal } from "@/lib/oauth/grants";
 import { lockLiveSwitches, type LiveSwitches } from "@/lib/oauth/immediate";
-import { closeLanded } from "./immediate-outcome";
-import { kanbanRiskCleared } from "./kanban-risk-state";
+import type { UndoRow } from "./immediate-log";
+import { closeLanded, landedOf } from "./immediate-outcome";
+import { kanbanRiskCleared, touchedCards } from "./kanban-risk-state";
 import { executeProposal } from "./proposals";
+import { UNDO_REASON, type AgentUndo } from "./secretary/actions";
 import { requestKey, toolCallRowId } from "./tool-call-key";
 
 type Obj = Record<string, unknown>;
@@ -123,7 +125,7 @@ async function guarded(p: OAuthPrincipal, op: ApiOp, id: string, fn: () => Promi
   }
 }
 
-/** รหัสแถวของคำขอที่ไม่มีกุญแจ: คำขอเดิมที่ยังรอ หรือเพิ่งทำใน 2 นาที = แถวนั้น · เว้นแต่ผลของมันถูกย้ายไปที่อื่นแล้ว (ก→ข→ก→ข = คำขอใหม่จริง) */
+/** รหัสแถวของคำขอที่ไม่มีกุญแจ: คำขอเดิมที่ยังรอ หรือเพิ่งทำใน 2 นาที = แถวนั้น · เว้นแต่ผลของมันไม่อยู่แล้ว (ก→ข→ก→ข · สร้างแล้วถูกย้อน/เก็บ = คำขอใหม่จริง) */
 async function sameRequest(p: OAuthPrincipal, op: ApiOp, conversationId: string, print: string, rowId: (kind: string, key: string) => string): Promise<string> {
   const now = new Date();
   const since = new Date(now.getTime() - REPEAT_WINDOW_MS);
@@ -135,12 +137,17 @@ async function sameRequest(p: OAuthPrincipal, op: ApiOp, conversationId: string,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true, status: true, kind: true, payload: true },
   });
-  if (recent && !(recent.status === "EXECUTED" && (await movedElsewhere(p.tenantId, recent)))) return recent.id;
+  if (recent && !(recent.status === "EXECUTED" && (await resultGone(p.tenantId, recent)))) return recent.id;
   return rowId(kindOf(op.id), `w:${print}:${recent ? `after:${recent.id}` : Math.floor(now.getTime() / REPEAT_WINDOW_MS)}`);
 }
 
-/** การ์ดที่ใบนี้ย้ายไว้ ตอนนี้อยู่คอลัมน์อื่นแล้วไหม */
-async function movedElsewhere(tenantId: string, row: { kind: string; payload: unknown }): Promise<boolean> {
+/** ผลของใบนี้ไม่อยู่แล้วไหม: ย้าย = การ์ดอยู่คอลัมน์อื่น · สร้าง = ถูกย้อนหรือถูกเก็บเข้าคลัง (B2-R4 N5) */
+async function resultGone(tenantId: string, row: { id: string; kind: string; payload: unknown }): Promise<boolean> {
+  if (row.kind === kindOf("cards.create")) {
+    const made = await landedOf({ ...row, tenantId });
+    const card = made ? await prisma.kanbanCard.findFirst({ where: { id: made.entity.id, tenantId }, select: { status: true } }) : null;
+    return card?.status !== "ACTIVE" || (await tenantDb({ tenantId }).aiActionLog.count({ where: { proposalId: row.id, undoneAt: { not: null } } })) > 0;
+  }
   if (row.kind !== kindOf("cards.move")) return false;
   const payload = isObj(row.payload) ? row.payload : {};
   const [params, input] = [isObj(payload.params) ? payload.params : {}, isObj(payload.input) ? payload.input : {}];
@@ -176,10 +183,10 @@ async function attempt(p: OAuthPrincipal, op: ApiOp, conversationId: string, pro
 
   const same = (now: LiveSwitches | null): boolean => now !== null && canonical(now.membership) === canonical(before.membership);
   const mine = { id: row.id, tenantId: p.tenantId };
-  const known = knownConnection({ clientId: p.clientId, redirectHost: before.redirectHost });
+  const shown = connectionName({ clientId: p.clientId, redirectHost: before.redirectHost, clientName: p.clientName });
   const ticket: ImmediateTicket = {
     module: MODULE, opId: op.id, tenantId: p.tenantId, systemId, userId: p.userId, proposalId: row.id,
-    grantId: p.grantId, clientName: p.clientName, clientHost: before.redirectHost, clientKnown: known,
+    grantId: p.grantId, clientName: p.clientName, clientHost: before.redirectHost, clientKnown: shown.known,
     inputHash: inputHashOf(params, input), expiresAt: Date.now() + TICKET_MS, op: appOp,
     check: async (ctx) => {
       if (!meetsAppRequirements(ctx.actor, appOp)) throw new ApiError(403, "scope_missing", "ไม่มีสิทธิ์ทำรายการนี้", "The person does not have the permission required for this operation.");
@@ -202,7 +209,7 @@ async function attempt(p: OAuthPrincipal, op: ApiOp, conversationId: string, pro
           }
           // คำขอเดิมที่ไม่มีกุญแจ ซึ่งแถวอื่นเพิ่งลงมือไประหว่างที่คำขอนี้กำลังเตรียม
           if (repeat && (await tx.aiProposal.count({ where: { tenantId: p.tenantId, id: { not: row.id }, autoGrantId: p.grantId, status: "EXECUTED", payload: { path: ["_request"], equals: repeat.print }, executedAt: { gte: repeat.since } } })) > 0) return false;
-          const won = await tx.aiProposal.updateMany({ where: { ...mine, status: "PENDING" }, data: { status: "EXECUTED", executedAt: new Date(), autoGrantId: p.grantId, autoClientName: `${p.clientName} · ${before.redirectHost}`.slice(0, 200) } });
+          const won = await tx.aiProposal.updateMany({ where: { ...mine, status: "PENDING" }, data: { status: "EXECUTED", executedAt: new Date(), autoGrantId: p.grantId, autoClientName: `${shown.name} · ${before.redirectHost}`.slice(0, 200) } });
           if (won.count !== 1) return false;
           // ใบคู่แฝดของการเชื่อมนี้ที่ยังรอคน (เนื้อเดียวกัน) ปิดไปพร้อมกัน — ไม่งั้นคนกดทีหลังได้ผลสองครั้ง
           await tx.$executeRaw`
@@ -213,13 +220,14 @@ async function attempt(p: OAuthPrincipal, op: ApiOp, conversationId: string, pro
           return true;
         }),
       run: (fn) => withImmediateTicket(ticket, fn),
-      /** ปฏิเสธก่อนเขียนอะไร = คืนใบให้คนยืนยัน · เขียนไปแล้ว (ดูจากหลักฐานในฐาน) = สำเร็จ · นอกนั้น = ไม่ทราบผล */
+      /** เขียนไปแล้ว (ดูจากหลักฐานในฐานก่อนเสมอ — คำสั่งตอบ 4xx หลังเขียนก็ได้) = สำเร็จ · ปฏิเสธก่อนเขียนอะไร = คืนใบให้คนยืนยัน · นอกนั้น = ไม่ทราบผล */
       recover: async () => {
+        if (await closeLanded({ ...row, executedAt: new Date() }, p.userId)) return "landed";
         if (!ticket.used || ticket.refused === true) {
           const back = await prisma.aiProposal.updateMany({ where: { ...mine, status: "EXECUTED", autoGrantId: p.grantId }, data: { status: "PENDING", executedAt: null, autoGrantId: null, autoClientName: null } });
           if (back.count === 1) return "released";
         }
-        return (await closeLanded({ ...row, executedAt: new Date() }, p.userId)) ? "landed" : null;
+        return null;
       },
     },
   });
@@ -245,12 +253,14 @@ function doneReply(actionId: string, repeated: boolean, entity: { type: string; 
 
 /** ใบที่ไม่ได้รออยู่แล้ว → คำตอบตามจริง · ยังรอ = null (ตอบแบบข้อเสนอเดิม) */
 async function settled(p: OAuthPrincipal, proposalId: string): Promise<ImmediateReply | null> {
-  const row = await tenantDb({ tenantId: p.tenantId }).aiProposal.findFirst({ where: { id: proposalId }, select: { status: true, resultNote: true, kind: true, payload: true } });
+  const row = await tenantDb({ tenantId: p.tenantId }).aiProposal.findFirst({ where: { id: proposalId }, select: { id: true, status: true, resultNote: true, kind: true, payload: true } });
   if (!row || row.status === "PENDING") return null;
   if (row.status === "EXECUTED") {
     if (row.resultNote === null) return { text: "คำขอเดิมนี้กำลังทำอยู่ — ตรวจที่รายการจริงก่อนสั่งใหม่ (The same request is still being processed. Check the record before trying again.)", structured: { done: false, inProgress: true, actionId: proposalId }, isError: false };
-    if (!(await movedElsewhere(p.tenantId, row))) return doneReply(proposalId, true, await entityOf(p.tenantId, proposalId));
-    return { text: "คำขอเดิมนี้ทำไปแล้ว แต่ตอนนี้การ์ดอยู่คอลัมน์อื่น — ไม่ได้ย้ายซ้ำ สั่งใหม่ให้ส่ง idempotency_key ใหม่ (It was done before, but the card has been moved since. Nothing was done now.)", structured: { done: false, alreadyDone: true, changedSince: true, actionId: proposalId }, isError: false };
+    if (!(await resultGone(p.tenantId, row))) return doneReply(proposalId, true, await entityOf(p.tenantId, proposalId));
+    return { text: row.kind === kindOf("cards.create")
+      ? "คำขอเดิมนี้ทำไปแล้ว แต่การ์ดถูกย้อนหรือถูกเก็บเข้าคลังไปแล้ว — ไม่ได้สร้างซ้ำ สั่งใหม่ให้ส่ง idempotency_key ใหม่ (It was created before, but the card has been undone or archived since. Nothing was done now.)"
+      : "คำขอเดิมนี้ทำไปแล้ว แต่ตอนนี้การ์ดอยู่คอลัมน์อื่น — ไม่ได้ย้ายซ้ำ สั่งใหม่ให้ส่ง idempotency_key ใหม่ (It was done before, but the card has been moved since. Nothing was done now.)", structured: { done: false, alreadyDone: true, changedSince: true, actionId: proposalId }, isError: false };
   }
   // ใบนี้ถูกปิดเพราะใบเนื้อเดียวกันของการเชื่อมนี้เพิ่งทำไป (แข่งกันด้วยกุญแจต่างกัน) — ไม่ใช่การปฏิเสธ แอปต้องไม่ลองใหม่เอง
   if (row.status === "EXPIRED" && row.resultNote === TWIN_NOTE) {
@@ -281,3 +291,62 @@ export async function atOnceOn(p: OAuthPrincipal): Promise<boolean> {
   if (!p.propose || !KANBAN_OPS.some((o) => o.tool && readyOp(o.tool.name))) return false;
   return (await live(p).catch(() => null)) !== null;
 }
+
+// ─────────────────────────────── AI ย้อนงานของตัวเอง (B2-R4) ───────────────────────────────
+
+/** 🔴 ปิดไว้จนเจ้าของตัดสิน (เกินมติเดิม) — env เท่านั้น คำขอและฐานเปิดไม่ได้ */
+export const agentUndoOn = (): boolean => process.env.LEKHA_MCP_AGENT_UNDO === "1";
+
+const UNDO_OFF = "ตอนนี้แอปนี้ย้อนเองไม่ได้ (ทำทันทีถูกปิดอยู่ หรือทำถี่เกินไป) — ให้คนในร้านเป็นคนย้อน (This connection cannot undo now; a person in the shop must do it.)";
+const UNDO_NEEDS_PERSON = "มีคนทำงานต่อในการ์ดนี้แล้ว หรือการย้อนมีผลออกนอกบอร์ด (ลูกค้า ระบบอื่น หรือเว็บฮุค) — ให้คนในร้านเป็นคนย้อน (A person must undo this one.)";
+
+/**
+ * ด่านของการย้อนที่ AI สั่ง: เปิดครบสี่ชั้นเหมือนตอนทำ · อยู่ในเพดานถังเดียวกัน · การ์ดยังเป็นอย่างที่ AI ทิ้งไว้ ไม่มีคนทำต่อ ไม่มีผลออกนอกบอร์ด
+ * ผ่าน = ตั๋วใช้ครั้งเดียวที่ตรวจทุกข้อซ้ำในธุรกรรมที่ย้อน · ไม่ผ่าน = ข้อความ
+ */
+export const agentUndoGate = (p: OAuthPrincipal) => async (row: UndoRow, log: { id: string; entityId: string | null; payload: unknown }): Promise<AgentUndo | string> => {
+  const did = KANBAN_OPS.find((o) => kindOf(o.id) === row.kind);
+  const cardId = log.entityId;
+  if (!agentUndoOn() || !did?.tool || !readyOp(did.tool.name)) return UNDO_OFF;
+  const card = cardId ? await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId: p.tenantId }, select: { systemId: true } }) : null;
+  if (!cardId || !card) return "ไม่พบการ์ดนี้แล้ว";
+  const systemId = card.systemId;
+  const before = await live(p, systemId);
+  if (!before) return UNDO_OFF;
+
+  const made = did.id === "cards.create";
+  const saved = isObj(log.payload) ? log.payload : {};
+  const [was, left] = [isObj(saved.before) ? saved.before.columnId : null, isObj(saved.after) ? saved.after.columnId : null];
+  if (!made && (typeof was !== "string" || typeof left !== "string")) return "ไม่พบตำแหน่งเดิมของการ์ด ย้อนไม่ได้";
+  const op = KANBAN_OPS.find((o) => o.id === (made ? "cards.archive" : "cards.move"))!;
+  const app = await loadAppModule(MODULE);
+  const appOp: AppOp | undefined = app ? appOpsOf(app).find((o) => o.id === op.id) : undefined;
+  const parsed = validateOpInput(op, made ? { reason: UNDO_REASON } : { toColumnId: was });
+  if (!appOp || !parsed.ok) return UNDO_OFF;
+
+  const safe = async (db: Prisma.TransactionClient = prisma as unknown as Prisma.TransactionClient): Promise<boolean> => {
+    const now = await db.kanbanCard.findFirst({ where: { id: cardId, tenantId: p.tenantId, status: "ACTIVE" }, select: { columnId: true } });
+    if (!now || (made ? (await touchedCards(p.tenantId, [cardId], db)).size > 0 : now.columnId !== left)) return false;
+    const cleared = await kanbanRiskCleared({ tenantId: p.tenantId, systemId, userId: p.userId }, "cards.move", { id: cardId }, { toColumnId: made ? now.columnId : was }, db);
+    return ["linkedCard", "dormRepairCard", "doneColumn", "outboundEffect"].every((c) => cleared.has(c));
+  };
+  if (!(await safe())) return UNDO_NEEDS_PERSON;
+  const counts = await checkRateLimitDbMany(immediateLimits(p), { chain: true });
+  if (!counts.every((c) => c.ok && typeof c.count === "number")) return UNDO_OFF;
+
+  const params = { id: cardId };
+  const ticket: ImmediateTicket = {
+    undo: true, module: MODULE, opId: op.id, tenantId: p.tenantId, systemId, userId: p.userId, proposalId: `undo-${log.id}`,
+    grantId: p.grantId, clientName: p.clientName, clientHost: before.redirectHost, clientKnown: connectionName({ clientId: p.clientId, redirectHost: before.redirectHost, clientName: p.clientName }).known,
+    inputHash: inputHashOf(params, parsed.input), expiresAt: Date.now() + TICKET_MS, op: appOp,
+    check: async (ctx) => {
+      if (!meetsAppRequirements(ctx.actor, appOp)) throw new ApiError(403, "scope_missing", "ไม่มีสิทธิ์ทำรายการนี้", "The person does not have the permission required for this operation.");
+      await appOp.beforeRun?.(ctx);
+    },
+    recheckInTx: async (tx) => {
+      const now = agentUndoOn() && readyOp(did.tool!.name) ? await switches(tx, p, systemId) : null;
+      return now !== null && canonical(now.membership) === canonical(before.membership) && (await safe(tx));
+    },
+  };
+  return { by: { grantId: p.grantId, host: before.redirectHost }, run: (fn) => withImmediateTicket(ticket, fn) };
+};

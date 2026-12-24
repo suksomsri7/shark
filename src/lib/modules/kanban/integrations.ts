@@ -245,29 +245,33 @@ export async function setIntegrations(
   if (p.cardOnVoidedSale?.boardId) await assertTarget(ctx, actor, p.cardOnVoidedSale.boardId, null);
   if (p.cardFromEmail?.boardId) await assertTarget(ctx, actor, p.cardFromEmail.boardId, null);
 
-  const sys = await prisma.appSystem.findFirst({
-    where: { id: ctx.systemId, tenantId: ctx.tenantId, type: "KANBAN" },
-    select: { id: true, settings: true },
+  // B2-R4 (N13): อ่านหลังล็อกแถว — `settings` มีผู้เขียนอื่น (รายชื่อร้านที่ให้ AI ทำทันที) เขียนทั้งก้อนจากค่าเก่า = ลบคีย์ของเขา
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "AppSystem" WHERE "id" = ${ctx.systemId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+    const sys = await tx.appSystem.findFirst({
+      where: { id: ctx.systemId, tenantId: ctx.tenantId, type: "KANBAN" },
+      select: { id: true, settings: true },
+    });
+    if (!sys) throw new Error("ไม่พบระบบบอร์ดงานของร้านนี้");
+
+    const settings = settingsObject(sys.settings);
+    const currentRaw = RawIntegrationsSchema.safeParse(settings.integrations ?? {});
+    const current = normalize(currentRaw.success ? currentRaw.data : {});
+
+    const merged: KanbanIntegrations = {
+      openTaskFromChat: { ...current.openTaskFromChat, ...stripUndefined(p.openTaskFromChat) },
+      cardFromForm: { ...current.cardFromForm, ...stripUndefined(p.cardFromForm) },
+      cardFromApproval: { ...current.cardFromApproval, ...stripUndefined(p.cardFromApproval) },
+      closeCardOnDocApproved: { ...current.closeCardOnDocApproved, ...stripUndefined(p.closeCardOnDocApproved) },
+      cardOnLeave: { ...current.cardOnLeave, ...stripUndefined(p.cardOnLeave) },
+      cardOnVoidedSale: { ...current.cardOnVoidedSale, ...stripUndefined(p.cardOnVoidedSale) },
+      cardFromEmail: { ...current.cardFromEmail, ...stripUndefined(p.cardFromEmail) },
+    };
+
+    settings.integrations = merged;
+    await tx.appSystem.update({ where: { id: sys.id }, data: { settings: settings as never } });
+    return merged;
   });
-  if (!sys) throw new Error("ไม่พบระบบบอร์ดงานของร้านนี้");
-
-  const settings = settingsObject(sys.settings);
-  const currentRaw = RawIntegrationsSchema.safeParse(settings.integrations ?? {});
-  const current = normalize(currentRaw.success ? currentRaw.data : {});
-
-  const merged: KanbanIntegrations = {
-    openTaskFromChat: { ...current.openTaskFromChat, ...stripUndefined(p.openTaskFromChat) },
-    cardFromForm: { ...current.cardFromForm, ...stripUndefined(p.cardFromForm) },
-    cardFromApproval: { ...current.cardFromApproval, ...stripUndefined(p.cardFromApproval) },
-    closeCardOnDocApproved: { ...current.closeCardOnDocApproved, ...stripUndefined(p.closeCardOnDocApproved) },
-    cardOnLeave: { ...current.cardOnLeave, ...stripUndefined(p.cardOnLeave) },
-    cardOnVoidedSale: { ...current.cardOnVoidedSale, ...stripUndefined(p.cardOnVoidedSale) },
-    cardFromEmail: { ...current.cardFromEmail, ...stripUndefined(p.cardFromEmail) },
-  };
-
-  settings.integrations = merged;
-  await prisma.appSystem.update({ where: { id: sys.id }, data: { settings: settings as never } });
-  return merged;
 }
 
 /** คีย์ที่ผู้เรียก "ไม่ได้ส่ง" ต้องไม่ไปทับของเดิมด้วย `undefined` ตอน spread */

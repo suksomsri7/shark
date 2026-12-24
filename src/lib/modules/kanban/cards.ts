@@ -613,9 +613,14 @@ export async function duplicateCard(ctx: KanbanCtx, cardId: string): Promise<Kan
 }
 
 /** เก็บการ์ดเข้าคลัง (ห้ามใช้คำว่า "ลบ" — §12.3) */
-export async function archiveCard(ctx: KanbanCtx, cardId: string): Promise<KanbanCard> {
+export async function archiveCard(ctx: KanbanCtx, cardId: string, opts: { /** native B2-R4 ▸ AI ย้อนการสร้าง: ตรวจซ้ำหลังล็อกแถวการ์ด (โยน = ไม่เก็บ) ◂ */ guardInTx?: (tx: Prisma.TransactionClient) => Promise<void> } = {}): Promise<KanbanCard> {
   const { boardId } = await assertCardRole(ctx, cardId, "EDITOR");
   const archived = await prisma.$transaction(async (tx) => {
+    if (opts.guardInTx) {
+      // ความเห็น/ลิงก์/ประวัติมี FK มาที่แถวนี้ ⇒ แทรกเข้ามาระหว่างตรวจกับเก็บไม่ได้
+      await tx.$queryRaw`SELECT "id" FROM "KanbanCard" WHERE "id" = ${cardId} FOR UPDATE`;
+      await opts.guardInTx(tx);
+    }
     await tx.kanbanCard.updateMany({
       where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" },
       data: { status: "ARCHIVED", archivedAt: new Date(), archivedById: ctx.actorUserId ?? null },

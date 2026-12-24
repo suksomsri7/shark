@@ -2,19 +2,21 @@
 //
 // เครื่องมือระดับ MCP แบบเดียวกับเครื่องมือแจ้งทีม (feedback.ts) — ไม่อยู่ในทะเบียนของแชทเรา · คีย์ API ไม่มี
 // เห็นเฉพาะการเชื่อมที่ทำทันทีได้ตอนนี้หรือเคยทำ (การเชื่อมอื่นได้รายการเครื่องมือเดิมทุกไบต์)
+// 🔴 `leka_undo` ปิดไว้ก่อน (B2-R4 · รอเจ้าของตัดสิน): ไม่ประกาศและเรียกไม่ได้จนตั้ง env `LEKHA_MCP_AGENT_UNDO=1` — โค้ดและด่านอยู่ครบ
 // 🔴 คำตอบไม่มีชื่องาน ชื่อบอร์ด หรือชื่อคน (การ์ดอาจมีข้อมูลที่แอปนี้ไม่ได้รับอนุญาตให้เห็น)
 import { prisma } from "@/lib/core/db";
+import { agentUndoGate, agentUndoOn } from "@/lib/ai/immediate";
 import { AT_ONCE_STATES, UNDO_MAX, listAtOnce, undoAtOnce, type AtOnceState } from "@/lib/ai/immediate-log";
 import type { OAuthPrincipal } from "@/lib/oauth/grants";
 import type { McpToolDef } from "./protocol";
 import { INTENT_PROPERTY } from "./tools";
 
-export const AT_ONCE_TOOLS: McpToolDef[] = [
+const AT_ONCE_TOOLS: McpToolDef[] = [
   {
     name: "leka_actions",
     title: "What this connection did at once",
     description:
-      "List what this connection did in the shop without waiting for a person (newest first): the action id, what kind of change, when, its state (done, undone, unknown result, still working) and whether it can still be undone. Use the action id with leka_undo. Proposals that wait for a person are not listed.",
+      "List what this connection did in the shop without waiting for a person (newest first): the action id, what kind of change, when, its state (done, undone, unknown result, still working) and whether a person in the shop can still undo it. Proposals that wait for a person are not listed.",
     inputSchema: {
       type: "object",
       properties: {
@@ -44,11 +46,16 @@ export const AT_ONCE_TOOLS: McpToolDef[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
 ];
-export const AT_ONCE_TOOL_NAMES: ReadonlySet<string> = new Set(AT_ONCE_TOOLS.map((t) => t.name));
+/** เครื่องมือที่ประกาศและเรียกได้ตอนนี้ */
+export const atOnceTools = (): McpToolDef[] => (agentUndoOn() ? AT_ONCE_TOOLS : AT_ONCE_TOOLS.filter((t) => t.annotations.readOnlyHint));
 
-/** การเชื่อมนี้เคยทำทันทีไหม */
+/** การเชื่อมนี้เคยทำทันทีไหม · 🔴 ถามไม่ได้ (คอลัมน์ยังไม่มี/ฐานล้ม) = ไม่ — รายการเครื่องมือของทุกร้านต้องไม่พังเพราะข้อนี้ (B2-R4 N1) */
 export async function didAtOnce(p: Pick<OAuthPrincipal, "tenantId" | "grantId">): Promise<boolean> {
-  return (await prisma.aiProposal.findFirst({ where: { tenantId: p.tenantId, autoGrantId: p.grantId }, select: { id: true } })) !== null;
+  try {
+    return (await prisma.aiProposal.findFirst({ where: { tenantId: p.tenantId, autoGrantId: p.grantId }, select: { id: true } })) !== null;
+  } catch {
+    return false;
+  }
 }
 
 export type AtOnceOut = { ok: true; write: boolean; text: string; data: Record<string, unknown> } | { ok: false; write: boolean; code: string; message: string };
@@ -64,7 +71,7 @@ export async function runAtOnceTool(p: OAuthPrincipal, name: string, args: Recor
   if (write) {
     const ids = args.ids;
     if (!Array.isArray(ids) || ids.length === 0 || ids.length > UNDO_MAX || !ids.every((x) => typeof x === "string" && x.length > 0 && x.length <= 60)) return bad(`ids ต้องเป็นรายการรหัส 1–${UNDO_MAX} รายการ`);
-    const r = await undoAtOnce(v, ids as string[], { agent: true });
+    const r = await undoAtOnce(v, ids as string[], { byAgent: agentUndoGate(p) });
     return { ok: true, write, text: `ย้อนสำเร็จ ${r.undone} จาก ${r.items.length} รายการ · ${r.warning} (Undone ${r.undone} of ${r.items.length}. Notifications, webhooks and automation effects are not taken back.)`, data: { ...r } };
   }
   const { state, take, cursor } = args;

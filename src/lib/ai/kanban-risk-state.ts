@@ -5,7 +5,7 @@
 // 🔴 ผู้เรียกคือ `ai/immediate.ts` (ทำทันที): ก่อนลงมือ และซ้ำในธุรกรรมของ `moveCard` (ส่ง `db`)
 
 import type { Prisma } from "@prisma/client";
-import { AT_ONCE_REF } from "@/lib/api/actor";
+import { AT_ONCE_REF, AT_ONCE_UNDO_REF } from "@/lib/api/actor";
 import { prisma } from "@/lib/core/db";
 
 /** `sourceKey` ของการ์ดแจ้งซ่อมหอ (= `REPAIR_CARD_PREFIX` ของ platform/kanban-bridges.ts) */
@@ -43,6 +43,14 @@ async function outbound(db: Prisma.TransactionClient, tenantId: string, boardIds
   if (actions.some((a) => typeof a?.type !== "string" || !CALM_ACTIONS.has(a.type))) return true;
   const columns = [...new Set(actions.filter((a) => a?.type === "move_column").map((a) => String(a?.params?.columnId ?? "")))];
   return columns.length > 0 && (await db.kanbanColumn.count({ where: { tenantId, id: { in: columns }, isDoneColumn: false } })) !== columns.length;
+}
+
+/** การ์ดที่มีการทำงานต่อหลังถูกสร้าง (ประวัติอื่นนอกจากการสร้าง · ไม่นับที่ AI ทำทันที/ย้อนเอง) — B2-R4 N3 */
+export async function touchedCards(tenantId: string, cardIds: string[], db: Prisma.TransactionClient = prisma as unknown as Prisma.TransactionClient): Promise<ReadonlySet<string>> {
+  if (cardIds.length === 0) return new Set();
+  const rows = await db.kanbanActivity.findMany({ where: { tenantId, cardId: { in: cardIds }, type: { not: "CARD_CREATED" } }, select: { cardId: true, data: true } });
+  const own = (d: unknown): boolean => { const ref = (d as { ref?: unknown } | null)?.ref; return typeof ref === "string" && (ref.startsWith(AT_ONCE_REF) || ref.startsWith(AT_ONCE_UNDO_REF)); };
+  return new Set(rows.filter((r) => !own(r.data)).map((r) => r.cardId!));
 }
 
 export async function kanbanRiskCleared(ctx: { tenantId: string; systemId: string; userId?: string }, opId: string, params: Record<string, string>, input: Input, db: Prisma.TransactionClient = prisma as unknown as Prisma.TransactionClient): Promise<ReadonlySet<string>> {

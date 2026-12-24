@@ -77,6 +77,10 @@ export type ApiActor = {
 
 /** คำนำหน้ารหัสที่ผูกผลกับข้อเสนอที่ AI ทำทันที — ต่อด้วยรหัสข้อเสนอ */
 export const AT_ONCE_REF = "mcp-auto:";
+/** ป้ายช่องทางสำหรับ**อ่าน/จดร่องรอย** (ไม่ใช่การออกสิทธิ์ — ออกได้ที่ `run.ts` เมื่อมีตั๋วเท่านั้น) */
+export const AT_ONCE_VIA = "mcp-auto" as const;
+/** รหัสในประวัติของการย้อนที่ AI สั่ง — คนละคำนำหน้า ตัวหาหลักฐานของ "ทำ" ต้องไม่เจอการย้อน */
+export const AT_ONCE_UNDO_REF = "mcp-auto-undo:";
 
 /** ผู้ช่วย/MCP เป็นคนเรียก (ไม่มีคนกดคำสั่งนี้เอง) — native B2b */
 export function isAgentActor(actor: ApiActor): boolean {
