@@ -29,6 +29,7 @@ import type {
   TableRowDto,
   TableSort,
 } from "./types";
+import { personName } from "./people";
 // re-export ให้ผู้เรียกนอกโมดูล (service.ts/page.tsx) ใช้ชื่อเดิมได้จากที่นี่เหมือนเดิม
 export type { TableGroupBy, TableSort } from "./types";
 
@@ -146,9 +147,9 @@ export async function listBoardTable(
 
   const matchedAssigneeIds = Array.from(new Set(cardIds.flatMap((id) => assigneeIdsOfCard.get(id) ?? [])));
   const users = matchedAssigneeIds.length
-    ? await prisma.user.findMany({ where: { id: { in: matchedAssigneeIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: matchedAssigneeIds } }, select: { id: true, name: true } })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   const labelsOfCard = new Map<string, BoardLabelDto[]>();
   for (const row of labelRows) {

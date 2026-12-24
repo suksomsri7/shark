@@ -16,6 +16,7 @@ import { emitOutbox } from "@/lib/core/outbox";
 import { sendPushToUsers } from "@/lib/core/push";
 import { scheduleDrain } from "@/lib/outbox-consumers";
 import { prisma } from "./db";
+import { personName } from "./people";
 
 /** ลิงก์ลึกไปหลังการ์ดใบนั้นโดยตรง (หน้าบอร์ดอ่าน `?card=` แล้วเปิดหลังการ์ดให้เลย · K1.6) */
 export function cardLink(systemId: string, boardId: string, cardId: string): string {
@@ -187,7 +188,7 @@ export async function notifyCardAssigned(
     prisma.kanbanBoard.findFirst({ where: { id: card.boardId, tenantId }, select: { name: true } }),
     prisma.membership.findFirst({ where: { tenantId, userId: assigneeUserId }, include: { user: true } }),
   ]);
-  const who = membership?.user.name ?? membership?.user.email ?? "พนักงาน";
+  const who = membership ? personName(assigneeUserId, membership.user.name) : "พนักงาน";
   const link = cardLink(systemId, card.boardId, card.id);
   await prisma.$transaction(async (tx) => {
     await emitOutbox(tx, {

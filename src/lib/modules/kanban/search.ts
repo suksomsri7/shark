@@ -36,6 +36,7 @@ export type {
   SearchAssigneeDto,
   SearchCardsResult,
 } from "./filters";
+import { personName } from "./people";
 
 function encodeCursor(row: { createdAt: Date; id: string }): string {
   return Buffer.from(JSON.stringify({ c: row.createdAt.toISOString(), i: row.id })).toString("base64");
@@ -164,9 +165,9 @@ export async function searchCards(
   const page = rows.slice(0, take);
   const assigneeIds = Array.from(new Set(page.flatMap((r) => r.assignees.map((a) => a.userId))));
   const users = assigneeIds.length
-    ? await prisma.user.findMany({ where: { id: { in: assigneeIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: assigneeIds } }, select: { id: true, name: true } })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   const items: SearchCardDto[] = page.map((r) => ({
     id: r.id,

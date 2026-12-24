@@ -24,6 +24,7 @@ import { assertBoardRole, assertCardRole, grantViewerForMention } from "./member
 import { MIRROR_SOURCE_ARCHIVED_TH, resolveMirror } from "./mirror";
 import { cardLink, notifyKanbanUser, notifyWatchers, shortenForNotice } from "./notify";
 import type { KanbanCommentDto, KanbanCtx } from "./types";
+import { personName } from "./people";
 
 /** `@[ชื่อ](userId)` — ชื่อห้ามมี `]` และห้ามข้ามบรรทัด · userId เป็น cuid (ตัวอักษร/เลข/-/_) */
 const MENTION_RE = /@\[([^\]\n]{1,80})\]\(([A-Za-z0-9_-]{1,64})\)/g;
@@ -94,9 +95,9 @@ async function notifyMentions(
   const [card, board, author] = await Promise.all([
     prisma.kanbanCard.findFirst({ where: { id: args.cardId, tenantId: ctx.tenantId }, select: { title: true } }),
     prisma.kanbanBoard.findFirst({ where: { id: args.boardId, tenantId: ctx.tenantId }, select: { name: true } }),
-    prisma.user.findUnique({ where: { id: args.authorUserId }, select: { name: true, email: true } }),
+    prisma.user.findUnique({ where: { id: args.authorUserId }, select: { name: true } }),
   ]);
-  const who = author?.name ?? author?.email ?? "เพื่อนร่วมงาน";
+  const who = author ? personName(args.authorUserId, author.name) : "เพื่อนร่วมงาน";
   const link = cardLink(ctx.systemId, args.boardId, args.cardId);
   for (const userId of targets) {
     // ให้สิทธิ์ก่อนแจ้ง — ถ้าให้ไม่ได้ (บอร์ดเต็ม/ไม่มีสิทธิ์โมดูล) ก็ยังแจ้งตามปกติ
@@ -247,9 +248,9 @@ export async function listComments(ctx: KanbanCtx, cardId: string): Promise<Kanb
   const userIds = Array.from(new Set(rows.map((r) => r.authorUserId)));
   const users = await prisma.user.findMany({
     where: { id: { in: userIds } },
-    select: { id: true, name: true, email: true },
+    select: { id: true, name: true },
   });
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
   return rows.map((r) => ({
     id: r.id,
     body: r.body,
@@ -280,9 +281,9 @@ export async function listMentionTargets(
   await assertBoardRole(ctx, boardId, "VIEWER");
   const rows = await prisma.membership.findMany({
     where: { tenantId: ctx.tenantId, acceptedAt: { not: null } },
-    select: { userId: true, user: { select: { name: true, email: true } } },
+    select: { userId: true, user: { select: { name: true } } },
   });
   return rows
-    .map((r) => ({ userId: r.userId, name: r.user.name ?? r.user.email ?? r.userId }))
+    .map((r) => ({ userId: r.userId, name: personName(r.userId, r.user.name) }))
     .sort((a, b) => a.name.localeCompare(b.name, "th"));
 }

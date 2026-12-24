@@ -13,6 +13,7 @@ import { prisma } from "./db";
 import { visibleBoardsWhere } from "./access";
 import { BKK_OFFSET_MS } from "./filters";
 import type { KanbanActor, KanbanCtx, KanbanTagColor, SystemCalCardDto, SystemCalDayDto, SystemCalendarDto } from "./types";
+import { personName } from "./people";
 
 export type { SystemCalCardDto, SystemCalDayDto, SystemCalendarBoardDto, SystemCalendarDto } from "./types";
 
@@ -116,9 +117,9 @@ export async function listSystemCalendar(
   }
   const assigneeUserIds = Array.from(new Set(assigneeRows.map((r) => r.userId)));
   const users = assigneeUserIds.length
-    ? await prisma.user.findMany({ where: { id: { in: assigneeUserIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: assigneeUserIds } }, select: { id: true, name: true } })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   const nowMs = opts.now.getTime();
   const days: Record<string, SystemCalDayDto> = {};

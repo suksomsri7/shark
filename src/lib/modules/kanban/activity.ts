@@ -23,6 +23,7 @@ import type {
   KanbanTimelineFilter,
   KanbanTimelineItemDto,
 } from "./types";
+import { personName } from "./people";
 
 // ประโยคไทย/ไอคอนอยู่ไฟล์บริสุทธิ์แยก (client component import ไฟล์นี้ไม่ได้ — มี prisma ติดมา)
 // re-export ไว้ให้ฝั่ง server เรียกชื่อเดียวกันตามสัญญา §K1.10
@@ -124,7 +125,7 @@ async function toDtos(ctx: KanbanCtx, rows: ActivityRow[]): Promise<KanbanActivi
 
   const [users, columns, labels, cards] = await Promise.all([
     userIds.size > 0
-      ? prisma.user.findMany({ where: { id: { in: [...userIds] } }, select: { id: true, name: true, email: true } })
+      ? prisma.user.findMany({ where: { id: { in: [...userIds] } }, select: { id: true, name: true } })
       : Promise.resolve([]),
     columnIds.size > 0
       ? prisma.kanbanColumn.findMany({
@@ -146,7 +147,7 @@ async function toDtos(ctx: KanbanCtx, rows: ActivityRow[]): Promise<KanbanActivi
       : Promise.resolve([]),
   ]);
 
-  const nameOfUser = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOfUser = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
   const nameOfColumn = new Map(columns.map((c) => [c.id, c.name]));
   const nameOfLabel = new Map(labels.map((l) => [l.id, l.name]));
   const titleOfCard = new Map(cards.map((c) => [c.id, c.cardNo ? `#${c.cardNo} ${c.title}` : c.title]));
@@ -303,11 +304,11 @@ export async function listCardTimeline(
   const authorIds = [...new Set(commentRows.map((c) => c.authorUserId))];
   const [authors, activityDtos] = await Promise.all([
     authorIds.length > 0
-      ? prisma.user.findMany({ where: { id: { in: authorIds } }, select: { id: true, name: true, email: true } })
+      ? prisma.user.findMany({ where: { id: { in: authorIds } }, select: { id: true, name: true } })
       : Promise.resolve([]),
     toDtos(ctx, activityRows),
   ]);
-  const nameOfAuthor = new Map(authors.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOfAuthor = new Map(authors.map((u) => [u.id, personName(u.id, u.name)]));
 
   const merged: (KanbanTimelineItemDto & { createdAtMs: number })[] = [
     ...commentRows.map((row) => {

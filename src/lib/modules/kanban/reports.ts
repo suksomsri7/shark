@@ -28,6 +28,7 @@ import type {
   ReportWorkloadDto,
   ReportWorkloadRowDto,
 } from "./types";
+import { personName } from "./people";
 
 const CSV_BOM = "﻿";
 const CSV_HEADER = ["#", "การ์ด", "คอลัมน์", "ผู้รับผิดชอบ", "กำหนดส่ง", "เช็คลิสต์", "ป้ายกำกับ", "แก้ไขล่าสุด"];
@@ -203,9 +204,9 @@ export async function overdue(ctx: KanbanCtx, actor: KanbanActor, opts: ReportBa
 
   const userIds = Array.from(new Set(cards.flatMap((c) => c.assignees.map((a) => a.userId))));
   const users = userIds.length
-    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   const nowDay = dayIndexOf(opts.now.getTime());
   const rows: ReportOverdueRowDto[] = cards.map((c) => ({
@@ -272,9 +273,9 @@ export async function workload(ctx: KanbanCtx, actor: KanbanActor, opts: ReportB
 
   const userIds = [...stat.keys()].filter((k) => k !== NONE_KEY);
   const users = userIds.length
-    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   const rows: ReportWorkloadRowDto[] = [...stat.entries()]
     .map(([userId, rec]) => ({

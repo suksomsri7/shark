@@ -23,6 +23,7 @@ import { assertCardRole } from "./members";
 // K3.7 — ไฟล์แนบเป็น "เนื้อหาการ์ด": เขียน/อ่านผ่าน cardId ที่ส่งมาต้อง resolve ไปต้นฉบับก่อนเสมอ
 import { MIRROR_SOURCE_ARCHIVED_TH, resolveMirror } from "./mirror";
 import type { KanbanAttachmentDto, KanbanCtx, KanbanNewAttachmentDto } from "./types";
+import { personName } from "./people";
 
 export type AddAttachmentInput = {
   filename: string;
@@ -164,7 +165,7 @@ export async function addAttachment(
   });
 
   const uploader = ctx.actorUserId
-    ? await prisma.user.findUnique({ where: { id: ctx.actorUserId }, select: { name: true, email: true } })
+    ? await prisma.user.findUnique({ where: { id: ctx.actorUserId }, select: { name: true } })
     : null;
 
   return {
@@ -175,7 +176,7 @@ export async function addAttachment(
     bytes: row.bytes,
     url: uploaded.cdnUrl,
     isCover: false,
-    uploadedBy: { name: uploader?.name ?? uploader?.email ?? "—" },
+    uploadedBy: { name: uploader && ctx.actorUserId ? personName(ctx.actorUserId, uploader.name) : "—" },
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -253,11 +254,11 @@ export async function listAttachments(ctx: KanbanCtx, cardId: string): Promise<K
     prisma.fileAsset.findMany({ where: { id: { in: rows.map((r) => r.fileId) } }, select: { id: true, cdnUrl: true } }),
     prisma.user.findMany({
       where: { id: { in: Array.from(new Set(rows.map((r) => r.uploadedById).filter((v): v is string => !!v))) } },
-      select: { id: true, name: true, email: true },
+      select: { id: true, name: true },
     }),
   ]);
   const urlOf = new Map(files.map((f) => [f.id, f.cdnUrl]));
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   return rows.map((r) => ({
     id: r.id,

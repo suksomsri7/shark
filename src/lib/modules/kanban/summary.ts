@@ -28,6 +28,7 @@ import {
   type FilterableCard,
 } from "./filters";
 import type { BoardSummaryDto, KanbanActor, KanbanCtx, KanbanTagColor, SummaryLabelTileDto, SummaryThroughputWeekDto, SummaryTileDto } from "./types";
+import { personName } from "./people";
 // re-export ให้ผู้เรียกนอกโมดูล (service.ts/page.tsx) ใช้ชื่อเดิมได้จากที่นี่เหมือนเดิม
 export type { BoardSummaryDto, SummaryLabelTileDto, SummaryThroughputWeekDto, SummaryTileDto } from "./types";
 
@@ -162,9 +163,9 @@ export async function boardSummary(
   const cardIds = matched.map((c) => c.id);
   const matchedAssigneeIds = Array.from(new Set(cardIds.flatMap((id) => assigneeIdsOfCard.get(id) ?? [])));
   const users = matchedAssigneeIds.length
-    ? await prisma.user.findMany({ where: { id: { in: matchedAssigneeIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: matchedAssigneeIds } }, select: { id: true, name: true } })
     : [];
-  const nameOfUser = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOfUser = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
   const byAssigneeCount = new Map<string, number>();
   let noneAssigneeCount = 0;
   for (const c of matched) {

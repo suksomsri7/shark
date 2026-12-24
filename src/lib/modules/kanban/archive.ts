@@ -14,6 +14,7 @@ import { keyBetween } from "./ordering";
 import { logActivity } from "./activity-log";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import type { ArchivedCardDto, ArchivedColumnDto, ArchiveListDto, KanbanCtx } from "./types";
+import { personName } from "./people";
 
 /**
  * รายการในคลังของบอร์ด — การ์ดและคอลัมน์ที่ถูกเก็บ เรียง "ล่าสุดก่อน"
@@ -65,9 +66,9 @@ export async function listArchived(
   // ชื่อคนที่กดเก็บ — ดึงเป็นก้อนเดียว (N+1 บนหน้าที่มีของเป็นร้อยใบคือคำขอ DB เป็นร้อยครั้ง)
   const byIds = [...new Set(cardRows.map((c) => c.archivedById).filter((v): v is string => !!v))];
   const users = byIds.length
-    ? await prisma.user.findMany({ where: { id: { in: byIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: byIds } }, select: { id: true, name: true } })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name?.trim() || u.email]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   const cards: ArchivedCardDto[] = cardRows.map((c) => ({
     id: c.id,

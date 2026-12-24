@@ -21,6 +21,7 @@ import type {
   TimelineGroupBy,
   TimelineRowDto,
 } from "./types";
+import { personName } from "./people";
 // re-export ให้ผู้เรียกนอกโมดูล (service.ts/page.tsx) ใช้ชื่อเดิมได้จากที่นี่เหมือนเดิม
 export type { BoardTimelineDto, TimelineBarDto, TimelineGroupBy, TimelineRowDto } from "./types";
 
@@ -158,7 +159,7 @@ export async function listBoardTimeline(
     (() => {
       const assigneeUserIds = Array.from(new Set(cardIds.flatMap((id) => assigneeIdsOfCard.get(id) ?? [])));
       return assigneeUserIds.length
-        ? prisma.user.findMany({ where: { id: { in: assigneeUserIds } }, select: { id: true, name: true, email: true } })
+        ? prisma.user.findMany({ where: { id: { in: assigneeUserIds } }, select: { id: true, name: true } })
         : Promise.resolve([]);
     })(),
   ]);
@@ -173,7 +174,7 @@ export async function listBoardTimeline(
   }
   for (const list of labelsOfCard.values()) list.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, "th"));
 
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
   const columnIdOfCard = new Map(inRange.map((c) => [c.id, c.columnId]));
 
   const nowMs = opts.now.getTime();

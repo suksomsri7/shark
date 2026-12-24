@@ -45,6 +45,7 @@ import { moveCard } from "./moves";
 import { cardLink, notifyKanbanUsers } from "./notify";
 import { createCard } from "./service";
 import type { KanbanActor, KanbanCtx } from "./types";
+import { personName } from "./people";
 
 export { KANBAN_AUTOMATION_EVENTS } from "@/lib/automation/labels";
 
@@ -530,14 +531,14 @@ async function loadNames(ctx: KanbanCtx, boardId: string): Promise<KanbanRuleNam
     prisma.kanbanColumn.findMany({ where: { boardId, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
     prisma.kanbanLabel.findMany({ where: { boardId, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
     prisma.kanbanCustomField.findMany({ where: { boardId, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
-    prisma.membership.findMany({ where: { tenantId: ctx.tenantId }, select: { userId: true, user: { select: { name: true, email: true } } } }),
+    prisma.membership.findMany({ where: { tenantId: ctx.tenantId }, select: { userId: true, user: { select: { name: true } } } }),
   ]);
   const dict = (rows: { id: string; name: string }[]) => Object.fromEntries(rows.map((r) => [r.id, r.name]));
   return {
     columns: dict(columns),
     labels: dict(labels),
     fields: dict(fields),
-    users: Object.fromEntries(members.map((m) => [m.userId, m.user.name ?? m.user.email ?? "พนักงาน"])),
+    users: Object.fromEntries(members.map((m) => [m.userId, personName(m.userId, m.user.name)])),
   };
 }
 
