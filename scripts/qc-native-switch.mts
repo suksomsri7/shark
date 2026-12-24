@@ -7,9 +7,10 @@ type Any = any;
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 import { AsyncLocalStorage } from "node:async_hooks";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { isDeepStrictEqual } from "node:util";
 (globalThis as Any).AsyncLocalStorage ??= AsyncLocalStorage;
 
@@ -106,10 +107,15 @@ try {
   /** ค่าดิบในฐาน — ไม่ผ่านตัวอ่านของโค้ดที่กำลังทดสอบ */
   const raw = async (id: string) => ((await P.appSystem.findUnique({ where: { id } }))?.settings ?? {}) as Any;
   const others = async () => { const rows = (await P.$queryRawUnsafe(`SELECT md5(coalesce(string_agg(id || settings::text || active::text, '|' ORDER BY id), '')) AS h FROM "AppSystem" WHERE "tenantId" NOT IN ('${A}','${B}') AND "settings" ? 'native'`)) as Any[]; return rows[0].h as string; };
-  const script = (...args: string[]) => {
-    const r = spawnSync("pnpm", ["exec", "tsx", "scripts/native-switch.mts", ...args], { encoding: "utf8", env: process.env, timeout: 120_000 });
+  const ARGV = ["exec", "tsx", "scripts/native-switch.mts"];
+  const env = (over: Record<string, string | undefined> = {}) => ({ ...process.env, NATIVE_SWITCH_VERIFY_MS: "200", ...over }) as NodeJS.ProcessEnv; // ฐานข้อสอบย่นเวลารอตรวจซ้ำได้ (production ย่นไม่ได้)
+  const runWith = (over: Record<string, string | undefined>, args: string[]) => {
+    const r = spawnSync("pnpm", [...ARGV, ...args], { encoding: "utf8", env: env(over), timeout: 120_000 });
     return { code: r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
   };
+  const script = (...args: string[]) => runWith({}, args);
+  /** เปิดสวิตช์ในข้อสอบ — จอของชนิดนั้นในแอปยังไม่พร้อมก็เปิดได้ */
+  const switchOn = (t: string, k: string, ...more: string[]) => script("set", t, k, "on", "--allow-not-ready", ...more);
   const audits = () => P.auditLog.findMany({ where: { tenantId: { in: [A, B] }, action: "platform.native_switch.set" }, orderBy: { createdAt: "asc" } }) as Promise<Any[]>;
   const others0 = await others();
 
@@ -136,27 +142,58 @@ try {
     const snap = async () => JSON.stringify([await P.appSystem.findMany({ where: { tenantId: { in: [A, B] } }, orderBy: { id: "asc" } }), (await audits()).length]);
     const s0 = await snap();
     const slugA = `${TAG}-a`;
-    const cases: [string, string[]][] = [
-      ["ร้านไม่มีจริง", ["set", `ไม่มี-${rand}`, "KANBAN", "on"]],
-      ["ระบบไม่มีจริง", ["set", slugA, "ZZZ", "on"]],
-      ["ระบบที่ร้านยังไม่เปิด", ["set", slugA, "ACCOUNT", "on"]],
-      ["ระบบแบบสาขา", ["set", slugA, "BOOKING", "on"]],
-      ["ไม่ระบุร้าน", ["set", "KANBAN", "on"]],
-      ["ขอทั้งหมด", ["set", "--all", "KANBAN", "on"]],
-      ["ดอกจัน", ["set", "*", "KANBAN", "on"]],
-      ["ค่าแปลก", ["set", slugA, "KANBAN", "true"]],
-      ["ธงแปลก", ["set", slugA, "KANBAN", "on", "--force"]],
-      ["ไม่มีคำสั่ง", []],
+    const twin = await mkTenant("c"); // ร้านที่ตั้ง slug เท่ากับ id ของร้าน A
+    await P.tenant.update({ where: { id: twin }, data: { slug: A } });
+    const N = "--allow-not-ready";
+    // [ชื่อ, คำสั่ง, exit, เหตุที่ต้องบอก]
+    const cases: [string, string[], number, RegExp][] = [
+      ["ร้านไม่มีจริง", ["set", `ไม่มี-${rand}`, "KANBAN", "on", N], 2, /ไม่พบร้าน/],
+      ["ดอกจัน", ["set", "*", "KANBAN", "on", N], 2, /ไม่พบร้าน/],
+      ["slug ของร้านหนึ่ง = id ของอีกร้าน", ["set", A, "KANBAN", "on", N], 2, /ตรงกับหลายร้าน/],
+      ["ระบบไม่มีจริง", ["set", slugA, "ZZZ", "on", N], 2, /ไม่รู้จักชนิดระบบ/],
+      ["ระบบแบบสาขา", ["set", slugA, "BOOKING", "on", N], 2, /แบบสาขา/],
+      ["ระบบที่ร้านยังไม่เปิด", ["set", slugA, "ACCOUNT", "on", N], 3, /ยังไม่เปิดระบบ ACCOUNT/],
+      ["แอปยังไม่มีจอ (CRM) และไม่ใส่ --allow-not-ready", ["set", slugA, "CRM", "on"], 5, /ยังไม่มีจอ native.*--allow-not-ready/],
+      ["ไม่ระบุร้าน", ["set", "KANBAN", "on", N], 2, /ใช้: /],
+      ["ค่าแปลก", ["set", slugA, "KANBAN", "true", N], 2, /ใช้: /],
+      ["ไม่มีคำสั่ง", [], 2, /ใช้: /],
+      ["ขอทั้งหมด", ["set", "--all", "KANBAN", "on", N], 2, /ไม่รู้จักธง --all/],
+      ["ธงแปลก", ["set", slugA, "KANBAN", "on", "--force"], 2, /ไม่รู้จักธง --force/],
+      ["--by ว่าง", ["set", slugA, "KANBAN", "on", N, "--by=", "--reason=x"], 2, /--by/],
     ];
-    const bad = cases.map(([n, a]) => ({ n, ...script(...a) })).filter((r) => !r.code || r.out.includes("ERR_MODULE_NOT_FOUND"));
-    chk("NSW-5.1", `สคริปต์ปฏิเสธ (exit ≠ 0) และไม่เขียน: ${cases.map((c) => c[0]).join(" · ")}`, bad.length === 0 && (await snap()) === s0 && existsSync("scripts/native-switch.mts"), bad);
-    const dry = script("set", slugA, "KANBAN", "on", "--dry-run");
+    const bad = cases.map(([n, a, code, why]) => ({ n, code, why, r: script(...a) })).filter((x) => x.r.code !== x.code || !x.why.test(x.r.out)).map((x) => ({ n: x.n, want: x.code, why: String(x.why), got: x.r }));
+    chk("NSW-5.1", `สคริปต์ปฏิเสธด้วยเหตุที่ถูกต้อง และไม่เขียน: ${cases.map((c) => c[0]).join(" · ")}`, bad.length === 0 && (await snap()) === s0, bad);
+    await P.tenant.update({ where: { id: twin }, data: { slug: `${TAG}-c` } });
+    const dry = switchOn(slugA, "KANBAN", "--dry-run");
+    // ด่าน production — host ปลอมที่ไม่มีจริง ทุกกรณีต้องถูกปฏิเสธก่อนต่อฐาน
+    const { dryRunMarkerPath, writeDryRunMarker } = (await import("./lib/pos-prod-writer-guard.mjs" as string)) as Any;
+    const url = (host: string) => ({ DATABASE_URL: `postgresql://${host}.example.neon.tech:5432/db`, DIRECT_URL: `postgresql://${host}.example.neon.tech:5432/db`, ALLOW_PROD_BACKFILL: "1" });
+    const prod = url("ep-royal-night-000000");
+    const ref = `${TAG}-prod`;
+    const set = ["set", ref, "KANBAN", "on", N];
+    const who1 = ["--by", "ผู้คุม", "--reason=ร้านทดสอบ"];
+    const mark = (value: string) => dryRunMarkerPath(`native-switch-KANBAN-${value}`, "ep-royal-night…", { all: false, tenants: [ref] }) as string;
+    const gates: [string, Record<string, string | undefined>, string[], number, RegExp, (() => void)?][] = [
+      ["ไม่มี DATABASE_URL", { DATABASE_URL: undefined, DIRECT_URL: undefined }, ["list"], 2, /NO_URL/],
+      ["host ไม่รู้จัก", url("ep-other-000000"), ["list"], 4, /NOT_ALLOWLISTED/],
+      ["ไม่ตั้ง ALLOW", { ...prod, ALLOW_PROD_BACKFILL: undefined }, [...set, "--dry-run"], 4, /NO_ALLOW/],
+      ["pooler", url("ep-royal-night-000000-pooler"), [...set, "--dry-run"], 4, /POOLER/],
+      ["ไม่มี --by --reason", prod, set, 2, /--by.*--reason/],
+      ["ขาด --reason", prod, [...set, "--by=ผู้คุม"], 2, /--by.*--reason/],
+      ["ไม่เคย dry-run", prod, [...set, ...who1], 4, /--dry-run ก่อน/],
+      ["dry-run คนละค่า (off)", prod, [...set, ...who1], 4, /--dry-run ก่อน/, () => writeDryRunMarker(mark("off"), {})],
+      ["dry-run เก่า 25 ชม.", prod, [...set, ...who1], 4, /--dry-run ก่อน/, () => writeFileSync(mark("on"), JSON.stringify({ at: new Date(Date.now() - 25 * 3600_000).toISOString() }))],
+    ];
+    const open: Any[] = [];
+    for (const [n, over, args, code, why, prep] of gates) { prep?.(); const r = runWith(over, args); if (r.code !== code || !why.test(r.out)) open.push({ n, code, why: String(why), r }); }
+    for (const v of ["on", "off"]) rmSync(mark(v), { force: true });
+    chk("NSW-5.8", `ด่าน production ปฏิเสธก่อนต่อฐาน: ${gates.map((g) => g[0]).join(" · ")}`, open.length === 0, open);
     chk("NSW-5.2", "--dry-run พิมพ์ก่อน/หลังแต่ไม่เขียน", dry.code === 0 && dry.out.includes(SA.KANBAN) && (await snap()) === s0, dry);
   }
 
   // ═══ NSW-2 เปิดร้าน A บอร์ดงาน ═══
   await P.appSystem.update({ where: { id: SA.KANBAN }, data: { settings: { integrations: { closeCardOnDocApproved: { enabled: true } } } } });
-  const on1 = script("set", `${TAG}-a`, "KANBAN", "on");
+  const on1 = switchOn(`${TAG}-a`, "KANBAN", "--by=ทีมข้อสอบ", "--reason", "ทดสอบสวิตช์");
   const afterOn = await raw(SA.KANBAN);
   chk("NSW-5.3", "ตั้ง on ด้วย slug: exit 0 · พิมพ์ก่อน/หลัง · settings.native = { enabled: true } · คีย์อื่นของ settings คงเดิม", on1.code === 0 && /ก่อน/.test(on1.out) && /หลัง/.test(on1.out) && same(afterOn.native, { enabled: true }) && same(afterOn.integrations, { closeCardOnDocApproved: { enabled: true } }), { on1, afterOn });
   const [a1, b1, x1, x2, st1] = [await systems("owner", A), await systems("ownerB", B), await systems("both", A), await systems("both", B), await systems("staff", A)];
@@ -171,10 +208,10 @@ try {
   {
     const l = script("list");
     const lt = script("list", `${TAG}-a`);
-    chk("NSW-5.4", "list: ร้านที่เปิดอยู่มีร้าน A บอร์ดงาน ไม่มีร้าน B · list <ร้าน> แสดงทุกระบบของร้านพร้อมสถานะ", l.code === 0 && l.out.includes(SA.KANBAN) && !l.out.includes(SB.KANBAN) && lt.code === 0 && FEATURES.every((k) => lt.out.includes(SA[k])), { l: l.out, lt: lt.out });
-    const again = script("set", A, "kanban", "on");
+    chk("NSW-5.4", "list: ร้านที่เปิดอยู่มีร้าน A บอร์ดงาน ไม่มีร้าน B · list <ร้าน> แสดงทุกระบบของร้านพร้อมสถานะ และบอกชนิดที่แอปยังไม่มีจอ", /CRM.*แอปยังไม่มีจอ/.test(lt.out) && l.code === 0 && l.out.includes(SA.KANBAN) && !l.out.includes(SB.KANBAN) && lt.code === 0 && FEATURES.every((k) => lt.out.includes(SA[k])), { l: l.out, lt: lt.out });
+    const again = switchOn(A, "kanban");
     const au = await audits();
-    chk("NSW-5.5", "AuditLog หนึ่งแถว: ผู้กระทำ SYSTEM · ชี้ระบบที่ถูก · ก่อน/หลัง · ตั้งซ้ำค่าเดิม = ไม่เขียนเพิ่ม", again.code === 0 && au.length === 1 && au[0].tenantId === A && au[0].actorType === "SYSTEM" && au[0].targetType === "AppSystem" && au[0].targetId === SA.KANBAN && au[0].before?.native === false && au[0].after?.native === true, au);
+    chk("NSW-5.5", "AuditLog หนึ่งแถว: ผู้กระทำ SYSTEM + ใครสั่ง/เหตุผล · ชี้ระบบที่ถูก · ก่อน/หลัง · ตั้งซ้ำค่าเดิม = ไม่เขียนเพิ่ม", again.code === 0 && au.length === 1 && au[0].tenantId === A && au[0].actorType === "SYSTEM" && au[0].targetType === "AppSystem" && au[0].targetId === SA.KANBAN && au[0].before?.native === false && au[0].after?.native === true && au[0].after?.by === "ทีมข้อสอบ" && au[0].after?.reason === "ทดสอบสวิตช์", au);
   }
 
   // ═══ NSW-3 ร้านตั้ง/ลบ/แก้ไม่ได้ + NSW-4 บันทึกอย่างอื่นแล้วสวิตช์ไม่หาย ═══
@@ -213,7 +250,7 @@ try {
     const au = await audits();
     chk("NSW-5.6", "ตั้ง off: คีย์ native หาย · คีย์อื่นคงเดิม · systems กลับเป็นรูปเดิม · audit แถวที่สอง true→false", off.native === undefined && off.integrations && natives(await systems("owner", A)).length === 0 && au.length === 2 && au[1].before?.native === true && au[1].after?.native === false, { off, au: au.length });
     const got = [await rest("GET", "/settings/integrations"), await app("GET", "/settings/integrations")];
-    script("set", A, "KANBAN", "on");
+    switchOn(A, "KANBAN");
     const got2 = [await rest("GET", "/settings/integrations"), await app("GET", "/settings/integrations")];
     chk("NSW-3.2", "คำตอบ op อ่านตั้งค่าไม่มีสวิตช์ และเท่ากันทั้งเปิดและปิด", got.every((r) => r.status === 200) && got.every((r, i) => same(r.j?.data, got2[i]!.j?.data)) && !JSON.stringify(got2.map((r) => r.j?.data)).includes("native"), got2.map((r) => cut(r.text, 200)));
   }
@@ -222,9 +259,9 @@ try {
     const c0 = await mob(catRoute, "POST", "owner", A, { code: "KANBAN", on: false, native: true });
     const cOff = await mob(catRoute, "POST", "owner", A, { code: "KANBAN", on: false });
     const gone = natives(await systems("owner", A));
-    const refuse = script("set", A, "KANBAN", "on");
+    const refuse = switchOn(A, "KANBAN");
     const cOn = await mob(catRoute, "POST", "owner", A, { code: "KANBAN", on: true });
-    chk("NSW-3.3", "catalog: ส่ง native = 400 · ปิดระบบ = ไม่มีแถว (สคริปต์ on ปฏิเสธ) · เปิดคืน = แถวเดิม ค่าที่แพลตฟอร์มตั้งไว้คงอยู่ (เปิด → เปิด)", c0.status === 400 && cOff.status === 200 && gone.length === 0 && refuse.code !== 0 && cOn.status === 200 && same(natives(await systems("owner", A)), ["KANBAN:true"]) && !cOn.text.includes("native"), { c0: c0.status, off: cOff.status, gone, refuse: refuse.code, on: cOn.status });
+    chk("NSW-3.3", "catalog: ส่ง native = 400 · ปิดระบบ = ไม่มีแถว (สคริปต์ on ปฏิเสธ) · เปิดคืน = แถวเดิม ค่าที่แพลตฟอร์มตั้งไว้คงอยู่ (เปิด → เปิด)", c0.status === 400 && cOff.status === 200 && gone.length === 0 && refuse.code === 3 && cOn.status === 200 && same(natives(await systems("owner", A)), ["KANBAN:true"]) && !cOn.text.includes("native"), { c0: c0.status, off: cOff.status, gone, refuse: refuse.code, on: cOn.status });
     await mob(catRoute, "POST", "owner", A, { code: "KANBAN", on: false });
     const offClosed = script("set", A, "KANBAN", "off");
     await mob(catRoute, "POST", "owner", A, { code: "KANBAN", on: true });
@@ -232,7 +269,7 @@ try {
     await mob(catRoute, "POST", "owner", A, { code: "KANBAN", on: false });
     await mob(catRoute, "POST", "owner", A, { code: "KANBAN", on: true });
     chk("NSW-3.5", "ปิดแล้วเปิดระบบตอนสวิตช์ปิด = ยังปิด", natives(await systems("owner", A)).length === 0);
-    script("set", A, "KANBAN", "on");
+    switchOn(A, "KANBAN");
     const fd = new FormData();
     for (const [k, v] of Object.entries({ code: "KANBAN", name: `บอร์ดใบสอง ${rand}`, native: "true", settings: '{"native":{"enabled":true}}' })) fd.set(k, v);
     const red = await inScope(cookie, () => sysAct.addSystemAction({ status: "idle" }, fd)).then((x: Any) => cut(x), (e: Any) => String(e?.digest ?? e));
@@ -242,7 +279,7 @@ try {
   }
   // ตัวเขียน settings ของโมดูลอื่น — ตัวแทนของทุกแบบ (อ่าน-แก้-เขียนทั้งก้อนครบทุกตัว · jsonb_set ตัวแทนโมดูลละตัว)
   {
-    for (const k of ["MEMBER", "CRM", "POS", "HR"]) script("set", A, k, "on");
+    for (const k of ["MEMBER", "CRM", "POS", "HR"]) switchOn(A, k);
     const mp = (await import("@/lib/modules/member/privacy" as string)) as Any;
     const mn = (await import("@/lib/modules/member/notifications" as string)) as Any;
     const mr = (await import("@/lib/modules/member/reports" as string)) as Any;
@@ -301,6 +338,57 @@ try {
     chk("NSW-3.7", "ไม่มีโค้ดใน src ที่เขียนคีย์ native (มีแต่ตัวอ่าน src/lib/core/native-switch.ts)", nativeWord.filter((f) => f !== "lib/core/native-switch.ts").length === 0, nativeWord);
   }
 
+  // ═══ NSW-5.9 เส้นของโมดูลอื่นเขียน settings ทับทั้งก้อนด้วยค่าที่อ่านไว้ก่อน ⇒ สคริปต์ต้องจับได้ ═══
+  {
+    /** รัน off พร้อมตัวเขียนทับ: เห็นคีย์ native หายเมื่อไร เขียนก้อนเก่ากลับ (ไม่เกิน `times` ครั้ง) */
+    const clobbered = async (times: number, over: Record<string, string | undefined>) => {
+      switchOn(A, "KANBAN");
+      const stale = await raw(SA.KANBAN);
+      const n0 = (await audits()).length;
+      const p = spawn("pnpm", [...ARGV, "set", A, "KANBAN", "off"], { env: env(over) });
+      let out = "";
+      let code: number | null | undefined;
+      p.stdout.on("data", (d) => (out += d));
+      p.stderr.on("data", (d) => (out += d));
+      const end = new Promise<void>((ok) => p.on("close", (c) => { code = c; ok(); }));
+      let hits = 0;
+      while (code === undefined) {
+        if (hits < times && (await raw(SA.KANBAN)).native === undefined) { await P.appSystem.update({ where: { id: SA.KANBAN }, data: { settings: stale } }); hits++; }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      await end;
+      return { code, out, hits, native: (await raw(SA.KANBAN)).native, audits: (await audits()).length - n0 };
+    };
+    const once = await clobbered(1, { NATIVE_SWITCH_VERIFY_MS: undefined }); // เวลารอจริง
+    chk("NSW-5.9", "ถูกเขียนทับหนึ่งครั้งหลังสั่ง off: ตรวจซ้ำเจอ เขียนใหม่ จบที่ WebView · exit 0 · audit ทั้งสองครั้ง", once.hits === 1 && once.code === 0 && once.native === undefined && /ถูกเขียนทับ/.test(once.out) && once.audits === 2, once);
+    const always = await clobbered(99, { NATIVE_SWITCH_VERIFY_MS: "4000" });
+    chk("NSW-5.10", "ถูกเขียนทับทุกครั้ง: เขียนใหม่ครั้งเดียวแล้วหยุด · exit 6 พร้อมข้อความชัด ไม่รายงานว่าสำเร็จ", always.hits === 2 && always.code === 6 && same(always.native, { enabled: true }) && /ยังไม่เป็นค่าที่สั่ง/.test(always.out) && always.audits === 2, always);
+  }
+
+  // ═══ NSW-2.8 อ่านสวิตช์ล้ม = WebView ═══
+  {
+    const Client = createRequire(import.meta.url)("pg").Client.prototype as Any;
+    const query = Client.query;
+    let hits = 0;
+    Client.query = function (this: Any, q: Any, v: Any, ...x: Any[]) {
+      const text = `${typeof q === "string" ? q : q?.text} ${JSON.stringify([q?.values, v], (_k, y) => (typeof y === "bigint" ? String(y) : y))}`;
+      if (/"AppSystem"/.test(text) && /settings/.test(text) && /native/.test(text)) {
+        hits++;
+        const err = new Error("QC: อ่านสวิตช์ล้ม");
+        const cb = [v, ...x].find((y) => typeof y === "function"); // pg-pool เรียกแบบ callback
+        if (!cb) return Promise.reject(err);
+        setImmediate(cb, err);
+        return undefined;
+      }
+      return query.call(this, q, v, ...x);
+    };
+    let r: Any;
+    try { r = await systems("owner", A); } finally { Client.query = query; }
+    const log = await P.opsEvent.count({ where: { tenantId: A, source: "native-switch" } });
+    const back = natives(await systems("owner", A));
+    chk("NSW-2.8", "อ่านสวิตช์ล้ม: รายการระบบยังตอบ 200 ครบทุกแถว ทุกระบบเป็น WebView · ลง log · หายแล้วกลับเป็น native", hits > 0 && back.length > 0 && r.status === 200 && r.j.items.length > FEATURES.length && natives(r).length === 0 && log === 1, { hits, back, st: r?.status, n: natives(r), log });
+  }
+
   // ═══ NSW-6 ด่านเดิม ═══
   {
     const x = await systems("ownerB", A);
@@ -312,6 +400,88 @@ try {
     chk("NSW-6", "ร้านถูกระงับ · คนถูกถอดจากร้าน · คนร้านอื่น = 403 ไม่มีรายการระบบ", [x, s, r].every((v) => v.status === 403 && !v.j?.items && !v.text.includes("native")), [x, s, r].map((v) => [v.status, cut(v.text, 80)]));
   }
   chk("NSW-5.7", "สคริปต์ไม่แตะสวิตช์ของร้านอื่นในฐาน", (await others()) === others0);
+
+  /** รัน navSystems.ts + openSystem.ts ตัวจริง (มัดรวมด้วย esbuild · แทนเฉพาะ React/RN/เครือข่าย) */
+  async function storeSuite() {
+    const req = createRequire(import.meta.url);
+    const { build } = createRequire(req.resolve("tsx"))("esbuild") as Any;
+    const dir = `${process.cwd()}/apps/mobile/src`;
+    const real: Record<string, string> = { "./navSystems": `${dir}/components/secretary/navSystems.ts`, "./openSystem": `${dir}/components/secretary/openSystem.ts`, "@/src/lib/native-systems": `${dir}/lib/native-systems.ts` };
+    const out = await build({
+      stdin: { contents: 'export * from "./navSystems"; export * from "./openSystem"; export { NATIVE_SYSTEMS } from "@/src/lib/native-systems";', resolveDir: `${dir}/components/secretary`, loader: "ts" },
+      bundle: true, write: false, format: "cjs", platform: "node", logLevel: "silent",
+      plugins: [{ name: "stub", setup(b: Any) {
+        b.onResolve({ filter: /.*/ }, (a: Any) => (a.kind === "entry-point" ? undefined : real[a.path] ? { path: real[a.path] } : { path: a.path, namespace: "stub" }));
+        b.onLoad({ filter: /.*/, namespace: "stub" }, (a: Any) => ({ contents: `module.exports = stub(${JSON.stringify(a.path)})`, loader: "js" }));
+      } }],
+    });
+    const any: Any = new Proxy(() => undefined, { get: (_t, k) => (k === Symbol.toPrimitive ? () => "x" : any) });
+    const reqs: { tenant: string; done: (items: Any[]) => Promise<void> }[] = [];
+    const auth = { user: { id: "u1" }, activeTenantId: "A" };
+    const went: Any[] = [];
+    const focus: (() => void)[] = [];
+    const appState: ((s: string) => void)[] = [];
+    const effect = (cb: () => void) => void cb();
+    const stubs: Record<string, Any> = {
+      react: { useMemo: (f: Any) => f(), useCallback: (f: Any) => f, useEffect: effect, useSyncExternalStore: (_s: Any, g: Any) => g() },
+      "react-native": { AppState: { addEventListener: (_e: string, f: Any) => { appState.push(f); return { remove() {} }; } } },
+      "expo-router": { useRouter: () => ({ navigate: (x: Any) => went.push(x) }), useFocusEffect: (cb: Any) => { focus.push(cb); cb(); } },
+      "@/src/lib/auth-context": { useAuth: () => auth },
+      "@/src/api/secretary": { secGet: (_p: string, _q: Any, o: Any) => new Promise((ok) => reqs.push({ tenant: o?.tenantId, done: async (items) => { ok({ items, order: [] }); await new Promise((r) => setImmediate(r)); } })), secPut: async () => ({}), useZoneBadgeCounts: () => ({}) },
+      "@/src/i18n": { useT: () => (k: string) => k },
+      "@/src/theme/index": { useTheme: () => ({ c: any, scheme: "light" }), themePalette: () => ({ accent: "x" }) },
+      "@/src/theme/custom": { MONO_ID: "mono" },
+      "@/src/lib/custom-theme-store": { themeForSystem: () => ({ id: "mono" }), useThemeState: () => ({}) },
+      "./BusinessSwitcherSheet": { useBusinessSwitcher: () => ({ close() {} }) },
+    };
+    const mod = { exports: {} as Any };
+    new Function("module", "exports", "stub", out.outputFiles[0].text)(mod, mod.exports, (n: string) => { if (!stubs[n]) throw new Error(`ข้อสอบยังไม่มีตัวแทนของ ${n}`); return stubs[n]; });
+    const S = mod.exports;
+    S.NATIVE_SYSTEMS.KANBAN.ready = true; // ทดสอบเสมือนจอรวมแล้ว
+    const kb = (t: string, on: boolean) => ({ key: `s-${t}`, kind: "system", code: "KANBAN", href: `/app/sys/${t}`, label: "บอร์ดงาน", badge: 0, ...(on ? { native: true } : {}) });
+    const tap = (t: string) => { went.length = 0; S.useOpenSystem()(`/app/sys/${t}`, "KANBAN"); return went[0]?.pathname as string; };
+    const labels = () => S.useNavTiles().tiles.filter((x: Any) => x.code === "KANBAN").map((x: Any) => x.href);
+    const clock = Date.now;
+    let now = clock();
+    Date.now = () => now;
+    const min = (n: number) => { now += n * 60_000; };
+    try {
+      S.useNavTiles(); // จอหนึ่งเปิดแล้ว mount ค้างใน Drawer ตลอดข้อสอบ
+      const onFocus = focus[0]!;
+      await reqs[0]?.done([kb("A", true)]);
+      const first = tap("A");
+      min(1); onFocus?.(); tap("A");
+      const quiet = reqs.length;
+      min(6); onFocus?.();
+      const onF = reqs.length;
+      await reqs[1]?.done([kb("A", false)]);
+      chk("NSW-7.7", "จอที่ mount ค้าง: กลับมาอยู่หน้าหลังรายการเก่าเกิน 5 นาที = โหลดใหม่ เห็นสวิตช์ปิด · ภายใน 5 นาที focus/แตะไม่ยิงเพิ่ม", first === "/kanban" && quiet === 1 && onF === 2 && tap("A") === "/" && reqs.length === 2, { first, quiet, onF, n: reqs.length });
+      min(6);
+      const stale = tap("A");
+      const onTap = reqs.length;
+      tap("A"); // คำขอยังค้าง = ใช้คำขอเดิม
+      const dup = reqs.length;
+      await reqs[2]?.done([kb("A", true)]);
+      chk("NSW-7.8", "แตะไอคอนเมื่อรายการเก่าเกิน 5 นาที = โหลดใหม่ (การแตะครั้งนั้นใช้ค่าที่มี · ครั้งถัดไปค่าใหม่) · แตะซ้ำไม่ยิงซ้อน", stale === "/" && onTap === 3 && dup === 3 && tap("A") === "/kanban", { stale, onTap, dup });
+      min(6);
+      for (const f of appState) f("active");
+      chk("NSW-7.9", "กลับเข้าแอป: ตัวฟังตัวเดียว · รายการเก่า = โหลดใหม่หนึ่งครั้ง", appState.length === 1 && reqs.length === 4, { l: appState.length, n: reqs.length });
+      // A (คำขอค้าง) → B (คำขอค้าง) → A แล้วคำตอบมาสลับลำดับ
+      auth.activeTenantId = "B"; S.useNavTiles();
+      auth.activeTenantId = "A"; S.useNavTiles();
+      const waiting = tap("A"); // สลับกลับมา ค่าเก่าเชื่อไม่ได้จนเซิร์ฟเวอร์ตอบ
+      const tenants = reqs.slice(3).map((x) => x.tenant).join();
+      await reqs[4]?.done([kb("B", true)]);
+      const mixed = [labels().join(), tap("A")];
+      await reqs[3]?.done([kb("A", false)]);
+      const a = [labels().join(), tap("A")];
+      auth.activeTenantId = "B"; S.useNavTiles();
+      const bWait = tap("B");
+      await reqs[5]?.done([kb("B", true)]);
+      const b2 = [labels().join(), tap("B")];
+      chk("NSW-7.10", "สลับ A→B→A ขณะคำขอค้าง: คำขอระบุร้านของตัวเอง · คำตอบของ B ไม่ปนกับ A · ระหว่างรอ = WebView · จบที่ค่าของร้านที่เปิดอยู่", tenants === "A,B" && waiting === "/" && same(mixed, ["/app/sys/A", "/"]) && same(a, ["/app/sys/A", "/"]) && bWait === "/" && same(b2, ["/app/sys/B", "/kanban"]) && reqs[5]?.tenant === "B", { tenants, waiting, mixed, a, bWait, b2, n: reqs.length });
+    } finally { Date.now = clock; }
+  }
 
   // ═══ NSW-7 ฝั่งแอป (ตรรกะบริสุทธิ์) ═══
   {
@@ -337,9 +507,7 @@ try {
       const stripped = M.withoutNative(items);
       chk("NSW-7.5", "ตัดค่า native: ทุกแถวเป็น WebView · ช่องอื่นเดิม · ไม่แก้ของเดิมในที่", stripped.every((x: Any) => M.nativeRoute(x, REG) === null) && same(stripped, [row(), row({ key: "s-2", code: "CRM" })]) && items[0].native === true, stripped);
       chk("NSW-7.6", "เปิดแบบเว็บ: ได้หน้าระบบเดียวกันใน WebView (พาธผ่าน OPEN_PATH_RE) · id เพี้ยน = หน้าหลัก", same(M.webRoute(M.webSystemHref("abc123"), "9"), { pathname: "/", params: { open: "/app/sys/abc123", t: "9" } }) && M.webSystemHref("../x") === "/app" && M.webSystemHref("") === "/app", M.webSystemHref("../x"));
-      const open = readFileSync("apps/mobile/src/components/secretary/openSystem.ts", "utf8");
-      const nav = readFileSync("apps/mobile/src/components/secretary/navSystems.ts", "utf8");
-      chk("NSW-7.7", "โค้ดแอปใช้ตรรกะชุดนี้จริง · คำขอระบุร้านตามคีย์แคช (สลับร้านกลางทางไม่ปนกัน)", /nativeRoute\(/.test(open) && /navLoadPlan\(/.test(nav) && /withoutNative\(/.test(nav) && /secGet\("secretary\/systems", undefined, \{ tenantId/.test(nav), "ไม่พบ", "MAJOR");
+      await storeSuite();
     }
   }
   void board;
