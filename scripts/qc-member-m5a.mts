@@ -1,4 +1,4 @@
-// QC — ใบ M5a: คำสั่งชุดแรกของจอแอปสมาชิก ผ่านทางเข้าแอป `/api/mobile/v1/member/*` (M5A-0…12)
+// QC — ใบ M5a: คำสั่งชุดแรกของจอแอปสมาชิก ผ่านทางเข้าแอป `/api/mobile/v1/member/*` (M5A-0…17 · รอบ 2: 7 และ 13–17)
 // เกณฑ์: ledger/native-plan/CONTRACT.md ข้อ 8.1 · คู่มือจอ: ledger/native-plan/member/M5A-COMMANDS.md
 //
 // ยิงผ่าน handler ของ route จริง (ไม่มี server) บนฐาน QC · ร้านชั่วคราว `qc-m5a-<rand>-*` สร้างเองลบเองเมื่อจบ
@@ -30,6 +30,8 @@ const PIN = "4321";
 const TENANTS: string[] = [];
 const USERS: string[] = [];
 const KEY_IDS: string[] = [];
+/** id ที่ทะเบียน op อ้าง (`op.test` · fitness F13.7) */
+console.log(`op ใหม่ที่ชุดนี้ครอบ: ${["M5A-7.4", "M5A-16.1", "M5A-17.1"].join(" ")}`);
 
 type Handler = (req: Request, ctx: { params: Promise<Any> }) => Promise<Response>;
 type Res = { status: number; body: Any; text: string };
@@ -165,11 +167,11 @@ try {
     const { MEMBER_APP_ACCESS: t } = await import("@/lib/modules/member/api/app-access");
     const { MEMBER_OPS } = await import("@/lib/modules/member/api/registry");
     const { appAccessProblems } = await import("@/lib/api/app-access");
-    const want = ["members.search", "members.brief", "members.get", "members.create", "fields.layout", "stamps.progress", "stamps.cards.list", "stamps.add", "stamps.void", "points.quoteEarn", "points.credit", "rewards.redemptions.list", "rewards.redemptions.lookup", "rewards.fulfil", "rewards.cancel", "wallet.get"];
+    const want = ["members.search", "members.brief", "members.get", "members.create", "fields.layout", "stamps.progress", "stamps.cards.list", "stamps.add", "stamps.void", "points.quoteEarn", "points.earnPurchase", "units.mine", "settings.visibility.get", "rewards.redemptions.list", "rewards.redemptions.lookup", "rewards.fulfil", "rewards.cancel", "wallet.get"];
     const missing = want.filter((id) => !t.open[id] || t.closed[id]);
     chk("0.1", `คำสั่งของจอชุดแรก ${want.length} ตัวอยู่ใน open`, missing.length === 0, "ครบ", missing);
-    const notYet = ["wallet.apply", "points.adjust", "rewards.redeem", "points.expiring", "reviews.list", ...MEMBER_OPS.map((o: Any) => o.id).filter((id: string) => id.startsWith("vouchers."))].filter((id) => t.open[id]);
-    chk("0.2", "ของชุดถัดไป (voucher · หักแต้ม · แลกให้ · ใกล้หมดอายุ · รีวิว) ยังปิด", notYet.length === 0, "ปิด", notYet);
+    const notYet = ["points.credit", "settings.visibility.set", "wallet.apply", "points.adjust", "rewards.redeem", "points.expiring", "reviews.list", ...MEMBER_OPS.map((o: Any) => o.id).filter((id: string) => id.startsWith("vouchers."))].filter((id) => t.open[id]);
+    chk("0.2", "ของชุดถัดไป (ให้แต้มตามจำนวน · ตั้งค่าการเห็นข้ามสาขา · voucher · หักแต้ม · แลกให้ · ใกล้หมดอายุ · รีวิว) ยังปิด", notYet.length === 0, "ปิด", notYet);
     const p = appAccessProblems(MEMBER_OPS, t);
     chk("0.3", "ตารางตรงกับทะเบียน", p.length === 0, "ไม่มีปัญหา", p);
   }
@@ -285,13 +287,46 @@ try {
     const s0 = await snap();
     const v = (w: Who, id: string, idem?: string) => app(w, "POST", `/stamps/events/${id}/void`, {}, idem);
     const [noMgr, ...hidden] = [await v(stamper, evA), await v(mgrA, evFar), await v(staffA, evFar), await v(owner, evX), await v(owner, ev2), await v(owner, `c${rand}ghost`)];
-    chk("5.1", "มีแค่สิทธิ์ประทับ → 403", denied(noMgr!, 403, "scope_missing"), "403", sum(noMgr!));
+    chk("5.1", "มีแค่สิทธิ์ประทับ ยกเลิกตราที่คนอื่นประทับ → 403", denied(noMgr!, 403, "scope_missing"), "403", sum(noMgr!));
     chk("5.2", "เหตุการณ์ตราของสาขา ข · ร้านอื่น · ระบบสมาชิกอื่น · ไม่มีจริง → 404 ข้อความเดียวกัน", hidden.every((r) => denied(r, 404, "not_found")) && new Set(hidden.map((r) => r.body?.error?.message_th)).size === 1, "404", hidden.map(sum));
     chk("5.3", "ไม่มีแถวเปลี่ยน", (await snap()) === s0, "เท่าเดิม", "เปลี่ยน");
     const n0 = await stampsOf(memA, cardFree);
     const [a, b] = [await v(mgrA, evA, `${TAG}-v1`), await v(mgrA, evA, `${TAG}-v1`)];
     const twice = await v(mgrA, evA);
     chk("5.4", "ผู้จัดการสาขา ก ยกเลิกได้ · ส่งซ้ำรหัสเดิม = ผลเดียว · รหัสใหม่ → 409", a.status === 200 && b.status === 200 && (await stampsOf(memA, cardFree)) === n0 - 1 && denied(twice, 409), "−1", [sum(a), sum(b), sum(twice), n0]);
+
+    // ยกเลิกตราของตัวเอง
+    await cool();
+    const mv = await mkMember(S.key, `ย้อน${rand}`, UA, 31);
+    const card = await mkCard(S.key, "ย้อนกลับ");
+    const add = (w: Who, c = card) => app(w, "POST", `/members/${mv}/stamps`, { cardId: c });
+    const other = await person("stamper2", "STAFF", ["member.loyalty.stamp"], [UA]);
+    const t0 = Date.now();
+    const mine = await add(stamper);
+    const left = Date.parse(mine.body?.data?.undoUntil ?? "") - t0;
+    chk("5.5", "ประทับแล้วได้ undoUntil = 2 นาทีข้างหน้า", mine.status === 200 && left > 115_000 && left < 135_000, "~120 วิ", [sum(mine), left]);
+    const id = mine.body?.data?.eventId as string;
+    const [byOther, own, ownAgain] = [await v(other, id), await v(stamper, id), await v(stamper, id)];
+    chk("5.6", "คนประทับด้วยกันแต่ไม่ใช่ตราตัวเอง → 403 · เจ้าของตรายกเลิกได้ · ซ้ำ → 409", denied(byOther, 403, "scope_missing") && own.body?.data?.voided === 1 && denied(ownAgain, 409) && (await stampsOf(mv, card)) === 0, "403/1/409", [sum(byOther), sum(own), sum(ownAgain)]);
+    const old = (await add(stamper)).body?.data?.eventId as string;
+    await P.stampEvent.update({ where: { id: old }, data: { createdAt: new Date(Date.now() - 121_000) } });
+    const late = await v(stamper, old);
+    chk("5.7", "เลย 2 นาที → 403 ตรายังอยู่ · ผู้จัดการยังยกเลิกได้", denied(late, 403, "scope_missing") && (await stampsOf(mv, card)) === 1 && (await v(mgrA, old)).status === 200, "403", sum(late));
+    const lost = (await add(stamper)).body?.data?.eventId as string;
+    await P.membership.updateMany({ where: { userId: stamper.userId }, data: { permissions: { "member.loyalty.read": true } } });
+    const noPerm = await v(stamper, lost);
+    await P.membership.updateMany({ where: { userId: stamper.userId }, data: { permissions: { "member.loyalty.stamp": true } } });
+    chk("5.8", "ถูกถอนสิทธิ์ประทับแล้ว ยกเลิกตราตัวเองไม่ได้", denied(noPerm, 403, "scope_missing"), "403", sum(noPerm));
+    const c3 = await mkCard(S.key, "ครบแล้วย้อน", { slots: 3 });
+    await add(stamper, c3); await add(stamper, c3);
+    const full = await add(stamper, c3);
+    const b1 = await balance(mv);
+    const paid = await v(stamper, full.body?.data?.eventId);
+    chk("5.9", "ตราที่ทำให้ครบใบ: undoUntil null · ยกเลิก → 409 รางวัลไม่ขยับ", full.body?.data?.completed === true && full.body.data.undoUntil === null && denied(paid, 409, "state_conflict") && (await balance(mv)) === b1, "null/409", [sum(full), sum(paid)]);
+    await cool();
+    const evs = (await add(mgrA)).body?.data?.eventId as string;
+    const many = await Promise.all(Array.from({ length: 5 }, () => v(mgrA, evs)));
+    chk("5.10", "ยกเลิกตราเดียวพร้อมกัน 5 → สำเร็จ 1 ที่เหลือ 409", many.filter((x) => x.status === 200).length === 1 && many.filter((x) => x.status === 409).length === 4, "1/4", many.map(sum));
   }
 
   // ═══ 6 คิดแต้มที่จะได้ ═══
@@ -303,35 +338,71 @@ try {
     chk("6.2", "สมาชิกสาขา ข · ร้านอื่น · ไม่มีจริง · สาขาที่ไม่ได้ดูแล → 404 · ไม่มีสิทธิ์ดูแต้ม → 403", bad.every((r) => denied(r, 404)) && denied(st, 403), "404/403", [...bad.map(sum), sum(st)]);
   }
 
-  // ═══ 7 ให้แต้ม ═══
+  // ═══ 7 ให้แต้มจากยอดซื้อ ═══
   await cool();
   {
-    const approval = (await import("@/lib/modules/approval/service" as string)) as Any;
-    await approval.createPolicy({ tenantId: S.t }, { name: "QC M5A ปรับแต้ม", entityType: "member.point.adjust", steps: [{ order: 1, approverRole: "OWNER" }] });
-    const cr = (w: Who, m: string, points: number, idem?: string) => app(w, "POST", `/members/${m}/points/credit`, { points, reason: "ชดเชย" }, idem);
+    const ep = (w: Who, m: string, amountSatang: unknown, x: Any = {}, idem?: string) => app(w, "POST", `/members/${m}/points/earn-purchase`, { amountSatang, ...x }, idem);
+    const settings = (data: Any) => P.pointSettings.update({ where: { tenantId: S.t }, data });
     const s0 = await snap();
-    const bad = [await cr(staffA, memFar, 5), await cr(mgrA, memFar, 5), await cr(staffA, memX, 5), await cr(owner, memX, 5), await cr(owner, `c${rand}ghost`, 5)];
+    const bad = [await ep(staffA, memFar, 100_000), await ep(mgrA, memFar, 100_000), await ep(staffA, memX, 100_000), await ep(owner, memX, 100_000), await ep(owner, `c${rand}ghost`, 100_000)];
     chk("7.1", "สมาชิกสาขา ข · ร้านอื่น · ไม่มีจริง → 404", bad.every((r) => denied(r, 404, "not_found")), "404", bad.map(sum));
-    const no = [await cr(stamper, memA, 5), await cr(reader, memA, 5), await cr(nobody, memA, 5)];
+    const no = [await ep(stamper, memA, 100_000), await ep(reader, memA, 100_000), await ep(nobody, memA, 100_000)];
     chk("7.2", "ไม่มี member.point.adjust → 403", no.every((r) => denied(r, 403, "scope_missing")), "403", no.map(sum));
-    const over = await cr(staffA, memA, 501);
-    const shape = [await app(staffA, "POST", `/members/${memA}/points/credit`, { points: -5, reason: "x" }), await app(staffA, "POST", `/members/${memA}/points/credit`, { points: 5 })];
-    chk("7.3", "พนักงานเกินเพดาน 500 → 422 · ติดลบ/ไม่มีเหตุผล → 422 · ทั้งหมดไม่มีแถวเปลี่ยน", denied(over, 422) && shape.every((r) => denied(r, 422, "validation")) && (await snap()) === s0, "422", [sum(over), ...shape.map(sum)]);
+    const shape = [];
+    for (const v of [-100, 0, 1.5, 100_000_001, 9e18, "abc", null]) shape.push(await ep(staffA, memA, v));
+    shape.push(await ep(staffA, memA, 100_000, { points: 999 }), await ep(staffA, memA, 100_000, { expiresAt: "2099-01-01" }));
+    const units = [await ep(staffA, memA, 100_000, { unitId: UB }), await ep(owner, memA, 100_000, { unitId: X.units[0] })];
+    const ask = await ep(staffBC, memFar, 100_000);
+    chk("7.3", "ยอดติดลบ/ศูนย์/ทศนิยม/เกิน 1 ล้านบาท/ส่งจำนวนแต้มเอง → 422 · สาขาที่ไม่ได้ดูแล → 404 · หลายสาขาไม่บอกสาขา → 422 unitId · ไม่มีแถวเปลี่ยน", shape.every((r) => denied(r, 422, "validation")) && units.every((r) => denied(r, 404)) && denied(ask, 422, "validation") && ask.body.error.details?.[0]?.path === "unitId" && (await snap()) === s0, "422/404", [...shape, ...units, ask].map(sum));
+    await cool();
     const b0 = await balance(memA);
-    const [p1, p2] = [await cr(mgrA, memA, 800, `${TAG}-big`), await cr(mgrA, memA, 800, `${TAG}-big`)];
-    const reqs = await P.pointAdjustRequest.count({ where: { tenantId: S.t, customerId: memA } });
-    chk("7.4", "ผู้จัดการเกินเพดาน → pending เข้าสายอนุมัติใบเดียว แต้มไม่ขยับ", p1.body?.data?.pending === true && !!p1.body.data.approvalRequestId && p2.body?.data?.approvalRequestId === p1.body.data.approvalRequestId && reqs === 1 && (await balance(memA)) === b0, "pending", [sum(p1), sum(p2), reqs]);
-    const [c1, c2] = [await cr(staffA, memA, 120, `${TAG}-c1`), await cr(staffA, memA, 120, `${TAG}-c1`)];
+    const [c1, c2] = [await ep(staffA, memA, 100_000, { note: "บิลมือ 12" }, `${TAG}-e1`), await ep(staffA, memA, 100_000, { note: "บิลมือ 12" }, `${TAG}-e1`)];
     const led = await P.pointLedger.findFirst({ where: { customerId: memA }, orderBy: { createdAt: "desc" } });
-    chk("7.5", "ภายในเพดาน → +120 ทันทีครั้งเดียว · สมุดแต้มบันทึกคนสั่ง", c1.body?.data?.applied === true && isDeepStrictEqual(c1.body.data, c2.body?.data) && (await balance(memA)) === b0 + 120 && c1.body.data.balance === b0 + 120 && JSON.stringify(led).includes(staffA.userId), "+120", [sum(c1), sum(c2), led]);
-    const o = await cr(owner, memFar, 900);
-    chk("7.6", "เจ้าของไม่จำกัดเพดาน", o.body?.data?.applied === true, "applied", sum(o));
-    // ร้านที่สาขาแรกไม่มีระบบแต้ม (WEB-BUGS W15) — เว็บทำได้ แอปต้องทำได้
+    const lot = led?.lotId ? await P.pointLot.findUnique({ where: { id: led.lotId } }) : null;
+    const aud = await P.auditLog.findMany({ where: { tenantId: S.t, action: "member.api.points.earnPurchase" } });
+    chk("7.4", "1,000 บาท → +40 ครั้งเดียว · ชนิด EARN + ล็อตมีวันหมดอายุ + สาขาของพนักงาน · audit บอกคน", c1.body?.data?.points === 40 && c1.body.data.capped === false && c1.body.data.balanceAfter === b0 + 40 && isDeepStrictEqual(c1.body.data, c2.body?.data) && (await balance(memA)) === b0 + 40 && led?.type === "EARN" && led.unitId === UA && /บิลมือ 12/.test(led.reason ?? "") && lot?.remaining === 40 && !!lot.expiresAt && aud.length === 1 && aud[0].actorId === staffA.userId && aud[0].targetId === memA, "+40", [sum(c1), sum(c2), led, aud.length]);
+    const small = await ep(staffA, memA, 2_499, {}, `${TAG}-small`);
+    const small2 = await ep(staffA, memA, 2_500, {}, `${TAG}-small`);
+    chk("7.5", "ยอดไม่ถึง 1 แต้ม → 409 below_minimum · แก้ยอดแล้วส่งรหัสเดิมได้", denied(small, 409, "state_conflict") && small.body.error.hint === "below_minimum" && small2.body?.data?.points === 1, "409", [sum(small), sum(small2)]);
+
+    // เพดานต่อวัน
+    await settings({ dailyCap: 60 });
+    const [mc, mr] = [await mkMember(S.key, `เพดาน${rand}`, UA, 41), await mkMember(S.key, `เพดานชน${rand}`, UA, 42)];
+    must(await api(S.key, "POST", `/members/${mc}/points/credit`, { points: 400, reason: "ปรับมือไม่นับเพดาน" }), "credit");
+    const rounds = [await ep(staffA, mc, 100_000), await ep(staffA, mc, 100_000), await ep(staffA, mc, 100_000)];
+    chk("7.6", "เพดานวันละ 60: ทำซ้ำ 3 รอบ → 40 · 20 (capped) · 409 daily_cap · รวม 60", rounds[0]!.body?.data?.points === 40 && rounds[1]!.body?.data?.points === 20 && rounds[1]!.body.data.capped === true && denied(rounds[2]!, 409, "state_conflict") && rounds[2]!.body.error.hint === "daily_cap" && (await balance(mc)) === 460, "40/20/409", rounds.map(sum));
+    await cool();
+    const par = await Promise.all(Array.from({ length: 6 }, (_, i) => ep(i % 2 ? staffA : mgrA, mr, 100_000)));
+    chk("7.7", "ยิงพร้อมกัน 6 → รวมไม่เกินเพดาน 60", (await balance(mr)) === 60 && par.filter((r) => r.status === 200).length === 2 && par.every((r) => r.status === 200 || r.body?.error?.hint === "daily_cap"), "60", [await balance(mr), par.map(sum)]);
+    await settings({ dailyCap: null, active: false });
+    const off = await ep(staffA, memA, 100_000);
+    await settings({ active: true });
+    chk("7.8", "ร้านปิดการให้แต้ม → 409 points_off", denied(off, 409, "state_conflict") && off.body.error.hint === "points_off", "409", sum(off));
+    await cool();
+    const [oNo, oB, bc] = [await ep(owner, memFar, 100_000), await ep(owner, memFar, 100_000, { unitId: UB }), await ep(staffBC, memFar, 100_000, { unitId: UC })];
+    const lu = async (r: Res) => (r.body?.data?.ledgerId ? (await P.pointLedger.findUnique({ where: { id: r.body.data.ledgerId } })).unitId : "?");
+    chk("7.9", "เจ้าของไม่ส่งสาขา = ไม่ลงสาขา (ไม่เดา) · ส่งสาขา = ลงสาขานั้น · คนหลายสาขาระบุสาขาตัวเองได้", oNo.body?.data?.points === 40 && (await lu(oNo)) === null && (await lu(oB)) === UB && (await lu(bc)) === UC, "null/UB/UC", [sum(oNo), sum(oB), sum(bc)]);
+    // ร้านที่สาขาแรกไม่มีระบบแต้ม (WEB-BUGS W15)
     const W = await mkShop("w", ["หนึ่ง", "สอง"], (u) => [u[1]!]);
     const mw = await mkMember(W.key, `หลายสาขา${rand}`, W.units[1]!, 9);
     const wo: Who = { tok: tOwner, tenant: W.t, sys: W.sys.MEMBER };
-    const [wa, wk] = [await app(wo, "POST", `/members/${mw}/points/credit`, { points: 7, reason: "ชดเชย" }), await api(W.key, "POST", `/members/${mw}/points/credit`, { points: 7, reason: "ชดเชย" })];
-    chk("7.7", "สาขาแรกไม่มีระบบแต้ม: แอปให้แต้มได้ (เท่าเว็บ) · REST ของคีย์ตอบ 422 เหมือนเดิม", wa.body?.data?.applied === true && wk.status === 422 && (await balance(mw)) === 7, "200/422", [sum(wa), sum(wk)], "MAJOR");
+    const [wa, wk] = [await ep(wo, mw, 100_000), await api(W.key, "POST", `/members/${mw}/points/credit`, { points: 7, reason: "ชดเชย" })];
+    chk("7.10", "สาขาแรกไม่มีระบบแต้ม: แอปให้แต้มได้ · REST ของคีย์ตอบ 422 เหมือนเดิม", wa.body?.data?.points === 40 && wk.status === 422 && (await balance(mw)) === 40, "200/422", [sum(wa), sum(wk)], "MAJOR");
+    const b1 = await balance(memA);
+    const closed = [await app(owner, "POST", `/members/${memA}/points/credit`, { points: 5, reason: "x" }), await app(owner, "POST", `/members/${memA}/points/credit`, { points: 5, reason: "x", expiresAt: "2020-01-01" })];
+    chk("7.11", "points.credit ปิดในแอป (รวมที่ส่งวันหมดอายุในอดีต) → 404 แต้มไม่ขยับ", closed.every((r) => denied(r, 404)) && (await balance(memA)) === b1, "404", closed.map(sum));
+
+    // รหัสกันซ้ำ: ข้ามคน / หลังย้ายสาขา / หลังถอนสิทธิ์
+    await cool();
+    const K = `${TAG}-xperson`;
+    const [p1, p2] = [await person("p1", "STAFF", ALL, [UA]), await person("p2", "STAFF", ALL, [UB])];
+    const n0 = await balance(memA);
+    const [r1, r2] = [await ep(p1, memA, 50_000, {}, K), await ep(p2, memA, 50_000, {}, K)];
+    await P.membership.updateMany({ where: { userId: p1.userId }, data: { unitAccess: [UB] } });
+    const moved = await ep(p1, memA, 50_000, {}, K);
+    await P.membership.updateMany({ where: { userId: p1.userId }, data: { unitAccess: [UA], permissions: { "member.customer.read": true } } });
+    const lost = await ep(p1, memA, 50_000, {}, K);
+    chk("7.12", "รหัสเดิม: คนสาขา ข → 404 · เจ้าของรหัสถูกย้ายสาขา → 404 · ถูกถอนสิทธิ์ → 403 · แต้มเข้าครั้งเดียว", r1.body?.data?.points === 20 && denied(r2, 404) && denied(moved, 404) && denied(lost, 403) && (await balance(memA)) === n0 + 20, "200/404/404/403", [r1, r2, moved, lost].map(sum));
   }
 
   // ═══ 8 รายการแลก ═══
@@ -381,7 +452,7 @@ try {
     const [g1, g2, g3] = [await f(staffA, redA.id, {}, `${TAG}-f1`), await f(staffA, redA.id, {}, `${TAG}-f1`), await f(staffA, redA.id)];
     const row = await P.rewardRedemption.findUnique({ where: { id: redA.id } });
     const evs = await P.outboxEvent.count({ where: { tenantId: S.t, type: "reward.fulfilled", idempotencyKey: `reward.fulfilled#${redA.id}` } });
-    chk("10.5", "ส่งมอบได้ · กดซ้ำทั้งรหัสเดิม/ใหม่ = ผลเดียว · บันทึกคน + สาขาของพนักงาน", g1.status === 200 && g2.status === 200 && g3.status === 200 && row.status === "FULFILLED" && row.fulfilledUnitId === UA && row.fulfilledById === staffA.userId && evs === 1, "ครั้งเดียว", [sum(g1), sum(g2), sum(g3), row, evs]);
+    chk("10.5", "ส่งมอบได้ · กดซ้ำทั้งรหัสเดิม/ใหม่ = ผลเดียว · บันทึกคน + สาขาของพนักงาน", g1.status === 200 && g2.status === 200 && g3.status === 200 && row.status === "FULFILLED" && row.fulfilledUnitId === UA && row.fulfilledById === staffA.userId && evs === 1 && g1.body.data.already === undefined && g3.body.data.already === true && g3.body.data.fulfilledBy?.name === `คน staff-a ${rand}` && Date.parse(g3.body.data.fulfilledAt) > 0, "ครั้งเดียว + already", [sum(g1), sum(g2), sum(g3), row, evs]);
     const bc = await f(staffBC, visitB.id, { unitId: UC });
     chk("10.6", "ดูแลหลายสาขา ระบุสาขาตัวเอง → 200 บันทึกสาขานั้น", bc.status === 200 && (await P.rewardRedemption.findUnique({ where: { id: visitB.id } })).fulfilledUnitId === UC, "UC", sum(bc));
   }
@@ -396,9 +467,34 @@ try {
     chk("11.1", "สาขา ข · ร้านอื่น · ไม่มีจริง → 404 · ไม่มีสิทธิ์ → 403 · ไม่บอกเหตุผล → 422 · ไม่มีแถวเปลี่ยน", hidden.every((r) => denied(r, 404, "not_found")) && no.every((r) => denied(r, 403)) && denied(noReason, 422) && (await snap()) === s0, "404/403/422", [...hidden, ...no, noReason].map(sum));
     const b0 = await balance(memVisit);
     const [a, b, d] = [await c(staffA, redVisit.id, `${TAG}-x1`), await c(staffA, redVisit.id, `${TAG}-x1`), await c(staffA, redVisit.id)];
-    chk("11.2", "ยกเลิก → คืน 10 แต้มครั้งเดียว · รหัสเดิมตอบเดิม · รหัสใหม่คืน 0", a.body?.data?.refundedPoints === 10 && b.body?.data?.refundedPoints === 10 && d.body?.data?.refundedPoints === 0 && (await balance(memVisit)) === b0 + 10 && (await statusOf(redVisit.id)) === "CANCELLED", "+10", [sum(a), sum(b), sum(d)]);
+    chk("11.2", "ยกเลิก → คืน 10 แต้มครั้งเดียว · รหัสเดิมตอบเดิม · รหัสใหม่ = already + จำนวนที่คืนไปแล้ว ไม่คืนซ้ำ", a.body?.data?.refundedPoints === 10 && a.body.data.already === undefined && isDeepStrictEqual(b.body?.data, a.body.data) && d.body?.data?.already === true && d.body.data.refundedPoints === 10 && Date.parse(d.body.data.cancelledAt) > 0 && (await balance(memVisit)) === b0 + 10 && (await statusOf(redVisit.id)) === "CANCELLED", "+10", [sum(a), sum(b), sum(d)]);
     const done = await c(staffA, redA.id);
     chk("11.3", "ส่งมอบแล้วยกเลิกไม่ได้", denied(done, 422), "422", sum(done));
+    const gone = await app(staffA, "POST", `/rewards/redemptions/${redVisit.id}/fulfil`, {});
+    chk("11.4", "ส่งมอบใบที่ถูกยกเลิกแล้ว → 409 redemption_cancelled", denied(gone, 409, "state_conflict") && gone.body.error.hint === "redemption_cancelled", "409", sum(gone));
+    // ส่งมอบชนกับยกเลิก
+    const mx = await mkMember(S.key, `ชน${rand}`, UA, 51);
+    must(await api(S.key, "POST", `/members/${mx}/points/credit`, { points: 1000, reason: "ตั้งต้น" }), "credit");
+    const lies: string[] = [];
+    const outs: string[] = [];
+    for (let i = 0; i < 16; i++) {
+      await cool();
+      const rd = await redeem(S.key, mx, rwAny);
+      const before = await balance(mx);
+      const [fu, ca] = await Promise.all([app(staffA, "POST", `/rewards/redemptions/${rd.id}/fulfil`, {}), app(mgrA, "POST", `/rewards/redemptions/${rd.id}/cancel`, { reason: "ชนกัน" })]);
+      const st = await statusOf(rd.id);
+      const back = (await balance(mx)) - before;
+      outs.push(`f${fu.status} c${ca.status} ${st} +${back}`);
+      const okF = fu.status === 200 && ca.status === 422 && st === "FULFILLED" && back === 0;
+      const okC = fu.status === 409 && fu.body?.error?.hint === "redemption_cancelled" && ca.body?.data?.refundedPoints === 10 && ca.body.data.already === undefined && st === "CANCELLED" && back === 10;
+      if (!okF && !okC) lies.push(`${outs.at(-1)} ${sum(fu)} | ${sum(ca)}`);
+    }
+    chk("11.5", "ส่งมอบชนยกเลิก 16 รอบ: ผู้ชนะคนเดียว ผู้แพ้ได้คำตอบตามจริง ไม่ได้ทั้งของทั้งแต้ม", lies.length === 0, "0", [lies.slice(0, 4), outs]);
+    await cool();
+    const rd = await redeem(S.key, mx, rwAny);
+    const bx = await balance(mx);
+    const cs = await Promise.all(Array.from({ length: 4 }, () => c(staffA, rd.id)));
+    chk("11.6", "ยกเลิกพร้อมกัน 4 → คืนครั้งเดียว · ที่แพ้บอก already + จำนวนจริง", cs.every((r) => r.body?.data?.refundedPoints === 10) && cs.filter((r) => !r.body.data.already).length === 1 && (await balance(mx)) === bx + 10, "10", cs.map(sum));
   }
 
   // ═══ 12 REST ของคีย์เท่าเดิม ═══
@@ -422,9 +518,145 @@ try {
     const c = await api(k, "POST", `/rewards/redemptions/${redFar2.id}/cancel`, { reason: "ทดสอบ" });
     const firstUnit = (await P.appSystemUnit.findMany({ where: { tenantId: S.t, systemId: S.sys.MEMBER }, select: { unitId: true } }))[0].unitId;
     chk("12.4", "คีย์: ยกเลิกตรา · ค้นรหัส · ส่งมอบ (สาขาแรกของระบบ) · ยกเลิกการแลก = เดิม", v.body?.data?.voided === 1 && lk.body?.data?.member?.name === FAR && f.status === 200 && fr.fulfilledUnitId === firstUnit && c.body?.data?.refundedPoints === 10, "เดิม", [sum(v), sum(lk), sum(f), sum(c)]);
+    const [f2, c2, fx] = [await api(k, "POST", `/rewards/redemptions/${redFar.id}/fulfil`, {}), await api(k, "POST", `/rewards/redemptions/${redFar2.id}/cancel`, { reason: "ทดสอบ" }), await api(k, "POST", `/rewards/redemptions/${redFar2.id}/fulfil`, {})];
+    chk("12.6", "คีย์: ทำซ้ำ = ช่องเพิ่ม already อย่างเดียว (คืน 0 เหมือนเดิม) · ส่งมอบใบที่ยกเลิก 422 เหมือนเดิม", f2.body?.data?.ok === true && f2.body.data.already === true && c2.body?.data?.refundedPoints === 0 && c2.body.data.already === true && fx.status === 422, "เดิม", [sum(f2), sum(c2), sum(fx)]);
     const q = await api(k, "POST", "/points/quote-earn", { customerId: memFar, cart: { netSatang: 100_000, lines: [] } });
     const cards = await api(k, "GET", "/stamps/cards");
-    chk("12.5", "คีย์: คิดแต้ม · รายการบัตร = เดิม", q.body?.data?.points === 40 && cards.body?.data?.total === 5, "40/5", [sum(q), cards.body?.data?.total]);
+    chk("12.5", "คีย์: คิดแต้ม · รายการบัตร = เดิม", q.body?.data?.points === 40 && cards.body?.data?.total === 7, "40/7", [sum(q), cards.body?.data?.total]);
+  }
+
+  // ═══ 13 สมัครสมาชิก ═══
+  await cool();
+  {
+    const reg = (w: Who, i: number, x: Any = {}, idem?: string) => app(w, "POST", "/members", { name: `ใหม่${i}${rand}`, phone: phone(i), source: "WALK_IN", ...x }, idem);
+    const home = async (r: Res) => (r.body?.data?.customerId ? (await P.customer.findUnique({ where: { id: r.body.data.customerId } })).homeUnitId : "?");
+    const one = await reg(staffA, 101);
+    const id = one.body?.data?.customerId;
+    const [g, q] = [await app(staffA, "GET", `/members/${id}`), await app(staffA, "GET", `/members/search?q=${encodeURIComponent(`ใหม่101${rand}`)}`)];
+    chk("13.1", "ดูแลสาขาเดียว ไม่ส่งสาขา → ลงสาขาตัวเอง · เปิดคนนั้นได้ · ค้นเจอ", one.body?.data?.created === true && (await home(one)) === UA && g.status === 200 && q.body?.data?.total === 1, "UA/200/1", [sum(one), sum(g), sum(q)]);
+    const c0 = await P.customer.count({ where: { tenantId: S.t } });
+    const [many, far, alien, farMulti] = [await reg(staffBC, 102), await reg(staffA, 103, { homeUnitId: UB }), await reg(owner, 104, { homeUnitId: X.units[0] }), await reg(staffBC, 105, { homeUnitId: UA })];
+    chk("13.2", "หลายสาขาไม่บอกสาขา → 422 homeUnitId · สาขาที่ไม่ได้ดูแล/ร้านอื่น → 404 · ไม่มีคนใหม่", denied(many, 422, "validation") && many.body.error.details?.[0]?.path === "homeUnitId" && [far, alien, farMulti].every((r) => denied(r, 404)) && (await P.customer.count({ where: { tenantId: S.t } })) === c0, "422/404", [many, far, alien, farMulti].map(sum));
+    const [bc, own, ownU] = [await reg(staffBC, 106, { homeUnitId: UC }), await reg(owner, 107), await reg(owner, 108, { homeUnitId: UB })];
+    chk("13.3", "หลายสาขาส่งสาขาตัวเอง → ลงสาขานั้น · เจ้าของไม่ส่ง = ไม่มีสาขาหลัก (ไม่เดา) · เจ้าของเลือกได้ทุกสาขา", (await home(bc)) === UC && own.body?.data?.created === true && (await home(own)) === null && (await home(ownU)) === UB, "UC/null/UB", [sum(bc), sum(own), sum(ownU)]);
+    const no = [await reg(stamper, 109), await reg(nobody, 110)];
+    chk("13.4", "ไม่มีสิทธิ์เพิ่มสมาชิก → 403", no.every((r) => denied(r, 403)), "403", no.map(sum));
+    // เบอร์ซ้ำ
+    const K = `${TAG}-dup`;
+    const hidden = [await reg(staffA, 2, {}, K), await reg(staffA, 2, {}, K), await reg(mgrA, 2)];
+    chk("13.5", "เบอร์ซ้ำกับคนที่มองไม่เห็น → 409 duplicate ไม่มีชื่อ/รหัส/แต้ม/id", hidden.every((r) => denied(r, 409, "duplicate") && r.body.error.hint === "member_of_other_branch" && !r.text.includes(memFar) && !/xxx|"points"|"name"/.test(r.text)), "409", hidden.map(sum));
+    const [seen, all] = [await reg(staffA, 1), await reg(owner, 2)];
+    chk("13.6", "ซ้ำกับคนที่มองเห็น → created:false + การ์ดย่อ", seen.body?.data?.created === false && seen.body.data.duplicate?.id === memA && all.body?.data?.duplicate?.id === memFar, "memA/memFar", [sum(seen), cut(all.text, 200)]);
+    // ความยินยอม
+    await cool();
+    const cons = async (r: Res) => (await P.memberConsent.findMany({ where: { customerId: r.body?.data?.customerId ?? "-" }, orderBy: { channel: "asc" } })).map((x: Any) => `${x.channel}:${x.granted}:${x.source}`).join(" ");
+    const [yes, off, none] = [await reg(staffA, 111, { marketingConsent: true }), await reg(staffA, 112, { marketingConsent: false }), await reg(staffA, 113)];
+    const [cy, co, cn] = [await cons(yes), await cons(off), await cons(none)];
+    chk("13.7", "ยินยอมสวิตช์เดียว → ทุกช่องทางที่ร้านใช้ (ยังไม่ต่อไลน์ = ไม่มีไลน์) · ปิด/ไม่ส่ง = ไม่มีแถว", cy === "EMAIL:true:SIGNUP_FORM PUSH:true:SIGNUP_FORM SMS:true:SIGNUP_FORM" && co === "" && cn === "" && (await P.customer.findUnique({ where: { id: yes.body?.data?.customerId ?? "-" } }))?.marketingConsent === true, "EMAIL PUSH SMS", [sum(yes), cy, co, cn]);
+    const chat = (await createSystem(S.t, "CHAT", `แชท ${rand}`)).id as string;
+    await P.chatChannelConnection.create({ data: { tenantId: S.t, systemId: chat, type: "LINE", displayName: "ไลน์ร้าน", externalAccountId: `U${rand}`, credentials: {}, status: "CONNECTED" } });
+    const line = await reg(staffA, 114, { marketingConsent: true, consents: [{ channel: "SMS", granted: false }] });
+    chk("13.8", "ต่อไลน์แล้ว → มีไลน์ด้วย · ช่องที่ระบุรายช่องมาชนะสวิตช์รวม", (await cons(line)) === "EMAIL:true:SIGNUP_FORM LINE:true:SIGNUP_FORM PUSH:true:SIGNUP_FORM SMS:false:SIGNUP_FORM", "+LINE", [sum(line), await cons(line)]);
+    const k1 = await api(S.key, "POST", "/members", { name: `คีย์${rand}`, phone: phone(115), source: "API" });
+    const k2 = await api(S.key, "POST", "/members", { name: "x", phone: phone(2), source: "API" });
+    chk("13.9", "คีย์: ไม่ส่งสาขา = ไม่มีสาขาหลัก · เบอร์ซ้ำคืนการ์ดย่อ = เดิม", k1.body?.data?.created === true && (await home(k1)) === null && k2.body?.data?.duplicate?.name === FAR, "เดิม", [sum(k1), cut(k2.text, 200)]);
+  }
+
+  // ═══ 14 ประทับพร้อมกัน ═══
+  {
+    await cool();
+    const m = await mkMember(S.key, `พร้อมกัน${rand}`, UA, 61);
+    const add = (w: Who, c: string, idem?: string) => app(w, "POST", `/members/${m}/stamps`, { cardId: c }, idem);
+    const total = async (c: string) => (await P.stampEvent.aggregate({ where: { progress: { customerId: m, cardId: c }, type: "ADD" }, _sum: { count: true } }))._sum.count ?? 0;
+    const bad: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const c = await mkCard(S.key, `วันละหนึ่ง ${i}`, { ruleConfig: { perDayMax: 1 } });
+      await cool();
+      // รอบคี่: มีแถวความคืบหน้าอยู่ก่อนแล้ว · รอบคู่: แข่งสร้างแถวแรก
+      if (i % 2) await P.stampCardProgress.create({ data: { tenantId: S.t, cardId: c, customerId: m, stamps: 0 } });
+      const rs = await Promise.all(Array.from({ length: 6 }, (_, j) => add(j % 2 ? stamper : staffA, c)));
+      if (rs.filter((r) => r.status === 200).length !== 1 || rs.filter((r) => denied(r, 409, "state_conflict")).length !== 5 || (await total(c)) !== 1 || (await stampsOf(m, c)) !== 1) bad.push(`รอบ ${i}: ${rs.map((r) => r.status)} ตรา ${await total(c)}`);
+    }
+    chk("14.1", "วันละ 1 ดวง ยิงพร้อมกัน 6 (3 รอบ) → ได้ 1 ดวงเสมอ ที่เหลือ 409", bad.length === 0, "1/409×5", bad);
+    await cool();
+    const c3 = await mkCard(S.key, "ครบพร้อมกัน", { slots: 3 });
+    const b0 = await balance(m);
+    const rs = await Promise.all(Array.from({ length: 7 }, (_, j) => add(j % 2 ? stamper : staffA, c3)));
+    const pr = await P.stampCardProgress.findMany({ where: { customerId: m, cardId: c3 }, orderBy: { cycle: "asc" } });
+    chk("14.2", "ใบ 3 ช่อง ยิงพร้อมกัน 7 → ครบ 2 ใบ จ่าย 2 ครั้ง เหลือ 1 ดวงในใบที่สาม · ไม่มี 422/500", rs.every((r) => r.status === 200) && rs.filter((r) => r.body.data.completed).length === 2 && (await balance(m)) === b0 + 10 && (await total(c3)) === 7 && isDeepStrictEqual(pr.map((p: Any) => p.stamps), [3, 3, 1]), "3,3,1", [rs.map(sum), pr.map((p: Any) => p.stamps), (await balance(m)) - b0]);
+    await cool();
+    const c4 = await mkCard(S.key, "ประทับชนย้อน");
+    let drift = 0;
+    for (let i = 0; i < 6; i++) {
+      await cool();
+      const ev = must(await add(mgrA, c4), "seed").eventId;
+      const n0 = await stampsOf(m, c4);
+      const [a, v] = await Promise.all([add(staffA, c4), app(mgrA, "POST", `/stamps/events/${ev}/void`, {})]);
+      if (a.status !== 200 || v.status !== 200 || (await stampsOf(m, c4)) !== n0) drift++;
+    }
+    chk("14.3", "ประทับชนกับยกเลิกตราอื่นในใบเดียวกัน 6 รอบ → ยอดบนใบไม่เพี้ยน", drift === 0, "0", drift);
+  }
+
+  // ═══ 16 สาขาที่ทำรายการได้ ═══
+  {
+    await cool();
+    const u = async (w: Who) => await app(w, "GET", "/units/mine");
+    const ids = (r: Res) => (r.body?.data?.items ?? []).map((x: Any) => x.id).sort();
+    const loose = await mkUnit(S.t, "ไม่ผูก"); // สาขาของร้านที่ไม่ได้ผูกกับระบบสมาชิกนี้
+    const [a, bc, o, m, st, n, kb] = [await u(staffA), await u(staffBC), await u(owner), await u(mgr), await u(stamper), await u(nobody), await u(kanbanOnly)];
+    chk("16.1", "จำกัดสาขา = เฉพาะที่ดูแล · เจ้าของ/คนเห็นทั้งร้าน = ทุกสาขาของระบบสมาชิก (ไม่มีสาขาที่ไม่ผูก/ร้านอื่น)", isDeepStrictEqual(ids(a), [UA]) && a.body.data.scoped === true && isDeepStrictEqual(ids(st), [UA]) && isDeepStrictEqual(ids(bc), [UB, UC].sort()) && isDeepStrictEqual(ids(o), [UA, UB, UC].sort()) && o.body.data.scoped === false && isDeepStrictEqual(ids(m), ids(o)) && !ids(o).includes(loose), "ตามสิทธิ์", [a, bc, o, m, st].map(sum));
+    chk("16.2", "ช่อง = id + name เท่านั้น · ไม่มีสิทธิ์สมาชิก → 403", keysOf(a.body?.data?.items?.[0]) === "id name" && a.body.data.items[0].name === `สาขา a-ก ${rand}` && denied(n, 403) && denied(kb, 403), "id name", [sum(a), sum(n), sum(kb)]);
+  }
+
+  // ═══ 17 สวิตช์เห็นสมาชิกข้ามสาขา ═══
+  {
+    const V = "/settings/visibility";
+    const ids = (r: Res) => (r.body?.data?.items ?? []).map((i: Any) => i.id);
+    const q = encodeURIComponent(FAR);
+    const card = await mkCard(S.key, "ข้ามสาขา");
+    /** ผลของคนสาขา ก ต่อสมาชิกสาขา ข ในทุกทาง */
+    const probe = async () => {
+      await cool();
+      const [search, get, wallet, prog, reds, lk, brief] = [await app(staffA, "GET", `/members/search?q=${q}`), await app(staffA, "GET", `/members/${memFar}`), await app(staffA, "GET", `/members/${memFar}/wallet`), await app(staffA, "GET", `/members/${memFar}/stamps`), await app(staffA, "GET", "/rewards/redemptions"), await app(staffA, "GET", `/rewards/redemptions/lookup?code=${redFar.code}`), await app(staffA, "GET", `/members/brief?ids=${memFar}`)];
+      const [st, ep, dup, seg] = [await app(staffA, "POST", `/members/${memFar}/stamps`, { cardId: card }), await app(staffA, "POST", `/members/${memFar}/points/earn-purchase`, { amountSatang: 100_000 }), await app(staffA, "POST", "/members", { name: "ซ้ำ", phone: phone(2), source: "WALK_IN" }), await app(staffA, "GET", `/members?unit=${UB}`)];
+      return { search, get, wallet, prog, reds, lk, brief, st, ep, dup, seg };
+    };
+    const allHidden = (p: Awaited<ReturnType<typeof probe>>) => ids(p.search).length === 0 && denied(p.get, 404) && denied(p.wallet, 404) && denied(p.prog, 404) && !ids(p.reds).includes(redFar.id) && p.reds.status === 200 && p.lk.body?.data === null && ids(p.brief).length === 0 && denied(p.st, 404) && denied(p.ep, 404) && denied(p.dup, 409, "duplicate") && !ids(p.seg).includes(memFar) && Object.values(p).every(clean);
+    const outline = (p: Any) => Object.entries(p).map(([k, r]) => `${k}=${sum(r as Res).slice(0, 70)}`);
+    const before = await app(staffA, "GET", V);
+    const p0 = await probe();
+    chk("17.1", "ค่าเริ่มต้นปิด · ทุกทาง (ค้น · โปรไฟล์ · กระเป๋า · ตรา · รายการแลก · ค้นรหัส · ประทับ · ให้แต้ม · เบอร์ซ้ำ) มองไม่เห็นเหมือนเดิม", before.body?.data?.allBranches === false && allHidden(p0), "ปิด/404", [sum(before), ...outline(p0)]);
+    // ตั้งค่า
+    const set = (k: Any, body: Any) => api(k, "PUT", V, body);
+    const viaApp = await app(owner, "PUT", V, { confirm: true, reason: "เปิดให้ทุกสาขา", allBranches: true });
+    const kOp = await ak.createApiKey({ tenantId: S.t }, "QC M5A operate", { scopes: expandBundles(["member-operate"]), systemId: S.sys.MEMBER, createdById: uOwner });
+    KEY_IDS.push(kOp.id);
+    const weak = await set({ raw: kOp.rawKey, sys: S.sys.MEMBER }, { confirm: true, reason: "เปิดให้ทุกสาขา", allBranches: true });
+    const noConfirm = await set(S.key, { allBranches: true, reason: "เปิดให้ทุกสาขา" });
+    const notBool = await set(S.key, { confirm: true, allBranches: "yes", reason: "เปิดให้ทุกสาขา" });
+    chk("17.2", "ตั้งค่า: แอปยังไม่เปิด (404) · คีย์ที่ไม่มี member.privacy.manage → 403 · ไม่ยืนยัน → 409 · ค่าไม่ใช่ตรรกะ → 422 · ค่ายังปิด", denied(viaApp, 404) && denied(weak, 403) && denied(noConfirm, 409, "confirm_required") && denied(notBool, 422) && (await app(staffA, "GET", V)).body?.data?.allBranches === false, "404/403/409/422", [viaApp, weak, noConfirm, notBool].map(sum));
+    const vis = (await import("@/lib/modules/member/visibility" as string).catch(() => null)) as Any;
+    const refused = await vis?.setSeesAllBranches({ tenantId: S.t, systemId: S.sys.MEMBER, actorUserId: mgr.userId }, { userId: mgr.userId, role: "MANAGER", unitAccess: ["*"], permissions: {} }, true).then(() => "ผ่าน", (e: Any) => e.status);
+    chk("17.3", "ผู้จัดการที่ไม่ได้รับ member.privacy.manage ตั้งไม่ได้ (ชั้นบริการ)", refused === 403, "403", String(refused));
+    await P.appSystem.update({ where: { id: S.sys.MEMBER }, data: { settings: { keep: 1, member: { privacy: { autoEraseYears: 3 }, notifications: { respectConsent: true } } } } });
+    const on = await set(S.key, { confirm: true, reason: "เปิดให้ทุกสาขา", allBranches: true });
+    const saved = (await P.appSystem.findUnique({ where: { id: S.sys.MEMBER } })).settings;
+    const aud = await P.auditLog.findFirst({ where: { tenantId: S.t, action: "member.visibility.all_branches" }, orderBy: { createdAt: "desc" } });
+    chk("17.4", "เปิดได้ · ค่าตั้งอื่นในก้อนเดียวกันอยู่ครบ · audit ค่าเดิม→ใหม่", on.body?.data?.allBranches === true && saved.keep === 1 && saved.member.privacy.autoEraseYears === 3 && saved.member.notifications.respectConsent === true && aud?.before?.allBranches === false && aud?.after?.allBranches === true, "เปิด", [sum(on), saved, aud]);
+    const p1 = await probe();
+    const ev = p1.st.body?.data?.eventId ? await P.stampEvent.findUnique({ where: { id: p1.st.body.data.eventId } }) : null;
+    const lg = p1.ep.body?.data?.ledgerId ? await P.pointLedger.findUnique({ where: { id: p1.ep.body.data.ledgerId } }) : null;
+    chk("17.5", "เปิด → คนสาขา ก เห็นและทำรายการกับสมาชิกสาขา ข ได้ทุกทาง", ids(p1.search).includes(memFar) && [p1.get, p1.wallet, p1.prog, p1.st, p1.ep].every((r) => r.status === 200) && ids(p1.reds).includes(redFar.id) && p1.lk.body?.data?.member?.customerId === memFar && ids(p1.brief).includes(memFar) && p1.dup.body?.data?.duplicate?.id === memFar && ids(p1.seg).includes(memFar), "200", outline(p1));
+    chk("17.6", "รายการยังลงสาขาของพนักงาน (ก) ไม่ใช่สาขาของสมาชิก", ev?.unitId === UA && lg?.unitId === UA, "UA", [ev?.unitId, lg?.unitId]);
+    const still = [await app(staffA, "POST", `/members/${memFar}/stamps`, { cardId: card, unitId: UB }), await app(staffA, "POST", `/members/${memFar}/points/earn-purchase`, { amountSatang: 100_000, unitId: UB }), await app(staffA, "GET", `/members/${memX}`)];
+    const mine = await app(staffA, "GET", "/units/mine");
+    chk("17.7", "เปิดแล้วก็ยังลงสาขาที่ไม่ได้ดูแลไม่ได้ · ร้านอื่นยัง 404 · สาขาที่ทำรายการได้ไม่เพิ่ม", still.every((r) => denied(r, 404)) && isDeepStrictEqual(ids(mine), [UA]), "404/UA", [...still.map(sum), sum(mine)]);
+    const other = await app({ ...staffA, sys: X.sys.MEMBER }, "GET", `/members/${memX}`);
+    const no = [await app(nobody, "GET", `/members/${memFar}`), await app(reader, "POST", `/members/${memFar}/stamps`, { cardId: card })];
+    chk("17.8", "เปิดแล้วไม่ให้สิทธิ์เพิ่ม: คนไม่มีคีย์สมาชิก 403 · ไม่มีสิทธิ์ประทับ 403 · ระบบของร้านอื่นเข้าไม่ได้", no.every((r) => denied(r, 403)) && other.status >= 400 && clean(other), "403", [...no.map(sum), sum(other)]);
+    const back = await set(S.key, { confirm: true, reason: "ปิดกลับตามเดิม", allBranches: false });
+    const p2 = await probe();
+    chk("17.9", "ปิดกลับ → มองไม่เห็นเหมือนก่อนเปิดทุกทาง", back.body?.data?.allBranches === false && allHidden(p2), "404", [sum(back), ...outline(p2)]);
   }
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, "จบ", e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("qc-member-m5a")).slice(0, 2).join(" ")}` : String(e));
