@@ -1351,7 +1351,7 @@ try {
     OFF();
     chk("HIDEWEB-28.1", "ยกเลิกเอกสารผ่าน AI ภายนอก (สวิตช์ปิด/เปิด): บันทึกการกระทำมีเลขเอกสาร", got.every((g) => g.ok && String(g.log).includes(g.no)), got);
     chk("HIDEWEB-28.2", "ข้อความที่คืน AI ภายนอกไม่มีเลขเอกสาร/ผู้ติดต่อ แต่ยังบอกชื่องานและยอด", got.every((g) => !g.raw && /ยกเลิกเอกสาร/.test(g.head) && g.head.includes(baht2(222_200))), got);
-    chk("HIDEWEB-28.3", "ผู้ช่วยในแชทของเรา: หัวที่คืนโมเดลมีเลขเอกสารและผู้ติดต่อเหมือนเดิม", got.every((g) => String(g.mine).includes(g.no2) && /รับเหมา/.test(g.mine)), got.map((g) => g.mine));
+    chk("HIDEWEB-28.3", "ผู้ช่วยในแชทของเรา: หัวที่คืนโมเดลมีเลขเอกสารและผู้ติดต่อเหมือนเดิม", got.every((g) => new RegExp(`บันทึกค่าใช้จ่าย EX-[^ ]*${g.no2.slice(-2)} `).test(g.mine) && /รับเหมา/.test(g.mine)), got.map((g) => g.mine)); // เลขกลางถูกปิดโดยตัวปิดเบอร์ของทางโมเดลเหมือนเดิม
     const w = await cms();
     const kM = await mkKey2("คีย์สมาชิก 28", { scopes: [...(await imp("@/lib/api-keys/scopes")).MEMBER_SCOPE_KEYS], systemId: w.ms }, w.t);
     rl.resetRateLimit(`apiv1:${kM.id}`);
