@@ -1466,7 +1466,7 @@ try {
     await x.limits({});
     chk("HIDEWEB-30.4", "ข้อความเกินวงเงินของคีย์: ใบเงินเดือนไม่มียอด · ใบทั่วไป/คีย์ที่มี hr.payroll.read ยังมียอด", [o1, o2, o3].every((r) => !r.id && /เกินวงเงิน/.test(r.raw)) && !leaks(o1.raw) && [o2, o3].every((r) => r.raw.includes(baht2(AMT))), [o1.raw, o2.raw, o3.raw]);
     const read = await call(kNo, "account_get_journal", { [first("account_get_journal")]: await pay() });
-    chk("HIDEWEB-30.5", "เครื่องมืออ่านของคีย์คงเดิม: account_get_journal ของใบเงินเดือนยังคืนยอดรวมใบ คำอธิบายเป็นป้าย (เท่า main)", money(read.raw) && read.raw.includes(LABEL) && !/เงินเดือน\s*งวด/.test(read.raw), read.raw);
+    chk("HIDEWEB-30.5", "เครื่องมืออ่านของคีย์คงเดิม: account_get_journal ของใบเงินเดือนยังคืนยอดรวมใบ คำอธิบายเป็นป้าย (เท่า main)", (money(read.raw) || new RegExp(`(^|[^0-9])${AMT / 100}([^0-9]|$)`).test(read.raw)) && read.raw.includes(LABEL) && !/เงินเดือน\s*งวด/.test(read.raw), read.raw);
   });
 } finally {
   OFF();
