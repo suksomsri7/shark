@@ -153,8 +153,8 @@ try {
     await add("REST อ่าน", viaKey("GET", "/boards"));
     const made1 = await add("REST เขียน", viaKey("POST", `/boards/${board.id}/cards`, { columnId: cols.id, title: "งาน" }));
     const card = JSON.parse(made1.text).data?.id as string;
-    await add("REST อ่านชั้น 4 (ส่งออก)", viaKey("GET", `/boards/${board.id}/export.csv`));
-    await add("REST danger ไม่ส่งเหตุผล", viaKey("DELETE", `/cards/${card}`, {}));
+    await add("REST อ่านชั้น 4 (ส่งออก)", viaKey("GET", `/boards/${board.id}/export`));
+    await add("REST danger ไม่ยืนยัน", viaKey("DELETE", `/cards/${card}`, {}));
     await add("REST danger", viaKey("DELETE", `/cards/${card}`, { confirm: true, reason: "ข้อสอบชั้นความเสี่ยง" }));
     await add("แอป อ่าน", viaApp("GET", "/boards"));
     const made2 = await add("แอป เขียน", viaApp("POST", `/boards/${board.id}/cards`, { columnId: cols.id, title: "งาน" }));
@@ -171,7 +171,7 @@ try {
     return out;
   };
   // สิ่งที่ต่างทุกคำขอโดยธรรมชาติ: รหัสแถว · เวลา · รหัสคำขอ · เลขการ์ด · โทเคนเลิกทำ
-  const norm = (s: string) => s.replace(/\bc[a-z0-9]{24}\b/g, "<id>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<t>").replace(/(\\?"requestId\\?":\\?")[^"\\]+/g, "$1<r>").replace(/(\\?"(?:cardNo|cardCount)\\?":)\d+/g, "$1<n>").replace(/(\\?"undoToken\\?":\\?")[^"\\]+/g, "$1<u>").replace(/#\d+/g, "#<n>");
+  const norm = (s: string) => s.replace(/\bc[a-z0-9]{24}\b/g, "<id>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<t>").replace(/(\\?"requestId\\?":\\?")[^"\\]+/g, "$1<r>").replace(/(\\?"(?:cardNo|cardCount)\\?":)\d+/g, "$1<n>").replace(/(\\?"undoToken\\?":\\?")[^"\\]+/g, "$1<u>").replace(/#\d+/g, "#<n>").replace(/\d\d\/\d\d\/\d{4} \d\d:\d\d/g, "<t>").replace(/(\\n)\d+,/g, "$1<n>,"); // สองตัวท้าย = เวลา/เลขการ์ดในไฟล์ CSV
   const saved = KANBAN_OPS.map((o: Any) => o.risk);
   await round(); // รอบอุ่นเครื่อง (ห้องของคีย์ · แคช)
   const a = await round();
@@ -180,7 +180,7 @@ try {
   KANBAN_OPS.forEach((o: Any, i: number) => { o.risk = { tier: saved[i].tier >= 3 ? 1 : 4, why: "พลิก" }; });
   const c = await round();
   KANBAN_OPS.forEach((o: Any, i: number) => { o.risk = saved[i]; });
-  const want: Record<string, number> = { "REST อ่าน": 200, "REST อ่านชั้น 4 (ส่งออก)": 200, "REST danger ไม่ส่งเหตุผล": 422, "REST danger": 200, "แอป อ่าน": 200, "แอป อ่านชั้น 4 (คีย์)": 200, "แอป คำสั่งที่ปิด": 404, "แอป danger": 200, "MCP รายการเครื่องมือ": 200, "MCP อ่าน": 200, "MCP อ่านชั้น 4 ที่เปิดอยู่เดิม": 200, "MCP เขียน": 200 };
+  const want: Record<string, number> = { "REST อ่าน": 200, "REST อ่านชั้น 4 (ส่งออก)": 200, "REST danger ไม่ยืนยัน": 409, "REST danger": 200, "แอป อ่าน": 200, "แอป อ่านชั้น 4 (คีย์)": 200, "แอป คำสั่งที่ปิด": 404, "แอป danger": 200, "MCP รายการเครื่องมือ": 200, "MCP อ่าน": 200, "MCP อ่านชั้น 4 ที่เปิดอยู่เดิม": 200, "MCP เขียน": 200 };
   const wrong = Object.entries(want).filter(([k, s]) => a[k]!.status !== s).map(([k]) => `${k}: ${a[k]!.status} ${cut(a[k]!.text, 200)}`);
   if (![200, 201].includes(a["REST เขียน"]!.status) || ![200, 201].includes(a["แอป เขียน"]!.status)) wrong.push("เขียนไม่สำเร็จ");
   if (/"isError":true/.test(a["MCP อ่าน"]!.text + a["MCP อ่านชั้น 4 ที่เปิดอยู่เดิม"]!.text + a["MCP เขียน"]!.text)) wrong.push(`MCP error ${cut(a["MCP เขียน"]!.text, 300)}`);
