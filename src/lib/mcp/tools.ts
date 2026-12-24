@@ -8,7 +8,7 @@
 // รูปเครื่องมือ (annotations) มาจากทะเบียน: `AiTool.action` · `toolIsWrite` · op.kind ของทะเบียน 5 โมดูล (danger/batch) · kind ของเครื่องมือเขียนมือ × DESTRUCTIVE_KINDS
 import { toolRegistry, type AiTool } from "@/lib/ai/tools";
 import { CORE_TOOLS, SKILLS, estimateTokens, expandSkillIds, skillOfTool, skillsForTenant, toolAllowedForApiKey, toolNamesOfSkills } from "@/lib/ai/skills";
-import { HAND_ACTION_KIND, HAND_TOOL_ACCESS, toolIsWrite, toolVerdict } from "@/lib/ai/tool-access";
+import { HAND_ACTION_KIND, HAND_TOOL_ACCESS, toolIsWrite, toolVerdict, secondModulesOf } from "@/lib/ai/tool-access";
 import { irreversibleCategoryOf } from "@/lib/ai/account-fence";
 import { ACCOUNT_OPS } from "@/lib/modules/account/api/registry";
 import { DESTRUCTIVE_KINDS } from "@/lib/ai/kind-tables";
@@ -62,9 +62,10 @@ function registryByName(): Map<string, AiTool> {
 /**
  * รอบแก้ MCP (19 ธ.ค. · A4) ▸ เครื่องมือของแชทในแอปที่ไม่มีความหมายนอกแอป — ไม่อยู่ในรายการ และเรียกไม่ได้ทาง MCP (ประตู REST ไม่เปลี่ยน)
  *   ask_clarify (ปุ่มตัวเลือกในแผงแชท) · propose_plan (การ์ดแผนในแชท) · open_system (ลิงก์เปิดหน้าในแอป) · list_memories (ความจำของผู้ช่วยในแอป)
+ *   review_summary (B2-R1) = โมเดลของเราเขียนสรุปรีวิวและตัดเครดิตร้าน — ขัดมติ "ไม่มีเครื่องมือที่คิดแทน" (CONTRACT 2ก) · AI ภายนอกอ่าน `member_reviews…`/`reviews.list` แล้วสรุปเอง
  *   load_skill ไม่อยู่ในทะเบียน (เป็นเครื่องมือเทียมของแชทในแอป) จึงไม่ต้องตัด · list_systems คงไว้ (อ่านว่าร้านเปิดระบบอะไร — มีประโยชน์กับผู้ช่วยภายนอก)
  */
-export const MCP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set(["ask_clarify", "propose_plan", "open_system", "list_memories"]);
+export const MCP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set(["ask_clarify", "propose_plan", "open_system", "list_memories", "review_summary"]);
 
 /** ชื่อระบบ (ไทย) ของเครื่องมือที่ต้องใช้คีย์ของระบบนั้น — null = ไม่ใช่เครื่องมือของ 5 โมดูลที่มีคีย์ของตัวเอง */
 const MODULE_LABEL: [() => { name: string }[], string][] = [
@@ -198,6 +199,8 @@ export function personSurfaceVerdict(name: string, p: McpPersonCtx, filter: McpS
   if (p.grantSkills) {
     const sid = skillIdOf(name);
     if (sid !== CORE_SKILL_ID && !p.grantSkills.has(sid)) return { ok: false, code: "not_in_connection", message: NOT_IN_CONNECTION_MESSAGE };
+    // B2-R1 (R1-10) ▸ เครื่องมือที่อ่านระบบที่สองมาประกอบ (งานจากแชท → แชท): ไม่ได้ติ๊กระบบนั้น = ใช้ไม่ได้ (รหัสหัวข้อ "chat" = ชื่อโมดูล) ◂
+    if (secondModulesOf(name).some((m) => !p.grantSkills!.has(m))) return { ok: false, code: "not_in_connection", message: NOT_IN_CONNECTION_MESSAGE };
   }
   const v = toolVerdict(p.actor, name, { access: p.access });
   if (!v.ok) return { ok: false, code: "not_allowed", message: v.reason };

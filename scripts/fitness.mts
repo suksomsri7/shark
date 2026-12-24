@@ -1393,18 +1393,20 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
 }
 
 // native B2b ▸ F13.44 — เครื่องมืออ่านที่ยังตอบทันทีทั้งที่ชั้น ≥ 3 / ยังไม่ประกาศ (รายชื่อยกเว้นชั่วคราว `src/lib/api/risk-legacy-reads.ts`)
-//   แดงเมื่อ: เครื่องมืออ่านชั้น ≥ 3 นอกรายชื่อ (ผู้ช่วยได้ข้อเสนอที่ยังไม่มีทางส่งผลให้คน จน B2g) · รายชื่อโตเกินเพดานตรึง · ชื่อไม่ใช่เครื่องมืออ่านที่มีจริง ◂
+//   แดงเมื่อ: เครื่องมืออ่านชั้น ≥ 3 นอกรายชื่อ (ผู้ช่วยได้ข้อเสนอที่ยังไม่มีทางส่งผลให้คน จน B2g) · รายชื่อไม่ตรงกับที่ตรึงไว้ · ชื่อไม่ใช่เครื่องมืออ่านที่มีจริง ◂
 {
-  const FROZEN: Record<string, number> = { account: 126, crm: 42, hr: 67, kanban: 1, member: 64, pos: 8 };
+  // B2-R1 (R1-9): ตรึง **รายชื่อ** ไม่ใช่จำนวน — เอาตัวหนึ่งออกแล้วใส่อีกตัวแทนไม่ได้ · ถอดออกแล้วลบจากไฟล์นี้ด้วย
+  const FROZEN = JSON.parse(readFileSync(join(ROOT, "scripts", "risk-legacy-frozen.json"), "utf8")) as Record<string, string[]>;
   const problems: string[] = [];
   const tally: string[] = [];
   let live = 0;
   try {
     const { LEGACY_READ_TOOLS, needsProposal, tierOf } = await import("@/lib/api/risk");
-    for (const name of new Set([...Object.keys(FROZEN), ...Object.keys(LEGACY_READ_TOOLS)])) {
+    for (const name of new Set(["account", "crm", "hr", "kanban", "member", "pos", ...Object.keys(FROZEN), ...Object.keys(LEGACY_READ_TOOLS)])) {
       const list = LEGACY_READ_TOOLS[name] ?? new Set<string>();
       const ops = ((await import(`@/lib/modules/${name}/api/registry`)) as Record<string, import("../src/lib/api/op").ApiOp[]>)[`${name.toUpperCase()}_OPS`]!;
-      if (list.size > (FROZEN[name] ?? 0)) problems.push(`${name}: รายชื่อยกเว้น ${list.size} เกินเพดาน ${FROZEN[name] ?? 0}`);
+      for (const id of list) if (!FROZEN[name]?.includes(id)) problems.push(`${name}:${id} ไม่อยู่ในรายชื่อที่ตรึงไว้ — เพิ่มข้อยกเว้นใหม่ไม่ได้ ให้ประกาศชั้น`);
+      for (const id of FROZEN[name] ?? []) if (!list.has(id)) problems.push(`${name}:${id} ถอดออกแล้ว — ลบจาก scripts/risk-legacy-frozen.json ด้วย`);
       for (const id of list) if (!ops.some((o) => o.id === id && o.kind === "read" && o.tool)) problems.push(`${name}:${id} ไม่ใช่เครื่องมืออ่าน — เอาออกจากรายชื่อ`);
       for (const o of ops) if (o.kind === "read" && o.tool && needsProposal(name, o)) problems.push(`${name}:${o.id} เครื่องมืออ่านชั้น ${tierOf(o)} — ประกาศชั้นให้ถูก หรือรอ B2g`);
       const inEffect = ops.filter((o) => list.has(o.id) && tierOf(o) >= 3);

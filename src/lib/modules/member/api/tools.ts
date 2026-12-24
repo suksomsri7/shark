@@ -431,6 +431,39 @@ async function nameOfMember(tenantId: string, systemId: string, customerId: unkn
   return name || row.memberCode || null;
 }
 
+/** สมาชิกทุกคนที่คำสั่งนี้อ้าง (path `/members/{id}` · customerId/mergeId/customerIds รวมที่ซ้อนหนึ่งชั้น เช่นผู้รับโอน) */
+function memberTargets({ op, input, params }: Prepared): string[] {
+  const out = new Set<string>();
+  if (/^\/members\/\{id\}(\/|$)/.test(op.path) && params.id) out.add(params.id);
+  const walk = (v: unknown, depth: number): void => {
+    if (!isRecord(v)) return;
+    for (const [k, x] of Object.entries(v)) {
+      if ((k === "customerId" || k === "mergeId") && typeof x === "string" && x) out.add(x);
+      else if (k === "customerIds" && Array.isArray(x)) for (const id of x) if (typeof id === "string") out.add(id);
+      else if (depth === 0) walk(x, 1);
+    }
+  };
+  walk(input, 0);
+  return [...out];
+}
+
+/**
+ * B2-R1 (R1-5) ▸ คนที่เสนอต้องมองเห็นสมาชิกทุกคนที่อ้าง (สาขา/เคยใช้บริการ — ตัวตัดสินเดียวกับหน้าโปรไฟล์) ก่อนสรุปหรือสร้างข้อเสนอ
+ *   ไม่เห็น = ไม่มีจริง · คีย์ API (ไม่มีคน) = เห็นทั้งร้านแบบเดิม ◂
+ */
+async function seesTargets(target: MemberToolCtx | string, prepared: Prepared, tenantId: string, systemId: string): Promise<boolean> {
+  if (typeof target === "string" || !target.userId) return true;
+  const ids = memberTargets(prepared);
+  if (ids.length === 0) return true;
+  const { visibleCustomerIds } = await import("../service");
+  const m = membershipOf(target);
+  const seen = new Set<string>();
+  for (let i = 0; i < ids.length; i += 50) {
+    for (const id of await visibleCustomerIds(tenantId, systemId, { userId: target.userId, role: m.role, unitAccess: m.unitAccess, permissions: m.permissions }, ids.slice(i, i + 50))) seen.add(id);
+  }
+  return ids.every((id) => seen.has(id));
+}
+
 async function summarize(prepared: Prepared, tenantId: string, systemId: string): Promise<string> {
   const { op, input, params } = prepared;
   const body = isRecord(input) ? input : {};
@@ -664,6 +697,7 @@ export async function runMemberTool(
 
   if (needsProposal("member", prepared.op)) {
     // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด ไม่ใช่ตอนนี้)
+    if (!(await seesTargets(target, prepared, tenantId, system.id))) return { mode: "error", error: "ไม่พบสมาชิกนี้" };
     const summary = await summarize(prepared, tenantId, system.id);
     return {
       mode: "propose",

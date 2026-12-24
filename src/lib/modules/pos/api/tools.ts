@@ -160,6 +160,9 @@ export type PosToolCtx = { tenantId: string; systemId?: string | null; person?: 
 
 const memOf = (p: PosToolPerson): MembershipCtx => ({ role: p.role, unitAccess: p.role === "OWNER" ? ["*"] : [...p.unitAccess], permissions: { ...p.permissions } });
 
+/** B2-R1 (R1-4) ▸ คีย์ API ทางเครื่องมือ = ผู้ช่วย (เข็มขัดใน runOpAsActor) — คีย์ทาง REST ใช้ `posApiKeyActor` ตรง ๆ ◂ */
+export const posToolKeyActor = (input: Parameters<typeof posApiKeyActor>[0]): ApiActor => ({ ...posApiKeyActor(input), via: "assistant" });
+
 function personActor(kind: "assistant" | "user", tenantId: string, systemId: string, p: PosToolPerson): ApiActor {
   const m = memOf(p);
   return {
@@ -334,7 +337,7 @@ export async function runPosTool(ctx: PosToolCtx, name: string, rawArgs: unknown
   if (ctx.key) {
     // CD-7: คีย์กลางรุ่นเดิม (scope ว่าง) อ่านชื่อเดิมได้ด้วยสิทธิ์อ่านรายงานเท่านั้น · คีย์ปกติ = scope ของคีย์ตรงตัว
     const scopes = ctx.key.scopes.length === 0 && ctx.key.general && SCOPELESS_LEGACY.has(name) ? ["pos.report.view"] : ctx.key.scopes;
-    actor = posApiKeyActor({ tenantId: ctx.tenantId, systemId: system.id, keyId: ctx.key.keyId, keyName: "ผู้ช่วย AI ภายนอก", scopes });
+    actor = posToolKeyActor({ tenantId: ctx.tenantId, systemId: system.id, keyId: ctx.key.keyId, keyName: "ผู้ช่วย AI ภายนอก", scopes });
   } else actor = personActor("assistant", ctx.tenantId, system.id, ctx.person!);
 
   if (needsProposal("pos", op)) {

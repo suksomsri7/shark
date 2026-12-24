@@ -116,6 +116,7 @@ function immediateProblems(m: RiskModule, op: ApiOp, row: RiskRow, imm: RiskImme
   if (row.tier !== 2) out.push(no(`ต้องเป็นชั้น 2 (นี่ชั้น ${row.tier})`));
   if (op.kind !== "write") out.push(no("ต้องเป็นคำสั่งเขียนธรรมดา (ไม่ใช่ read/danger)"));
   if (undo.length === 0) out.push(no("ไม่มีคำสั่งย้อนกลับ"));
+  else if (undo.every((u) => (m.table.rows[u]?.tier ?? 4) === 4)) out.push(no("คำสั่งย้อนกลับเป็นชั้น 4 — ผู้ช่วยย้อนงานของตัวเองไม่ได้"));
   if (!m.undoableKinds.has(`${m.name}.${op.id}`)) out.push(no("ยังไม่มีตัวย้อนใน UNDOABLE_KINDS"));
   if (row.many) out.push(no("แตะหลายรายการต่อคำสั่ง"));
   if (m.table.immediateReady === null) out.push(no("โมดูลยังไม่ผ่านการตรวจระดับแถว (immediateReady)"));

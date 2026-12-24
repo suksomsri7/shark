@@ -33,6 +33,9 @@ import { vatRateBpAt } from "@/lib/modules/account/legal-values";
 import { publicCitationTh, publicNoteTh } from "@/lib/core/settings/legal/warnings"; // ACC T4 Job 0 ◂
 import { withoutPayroll } from "@/lib/modules/account/payroll-tool-mask"; // HRAPI-INT-3 (X1) ◂
 import { needsProposal } from "@/lib/api/risk";
+import { withoutLinks } from "@/lib/core/mask-url";
+import { isDocScopedOp } from "@/lib/modules/account/api/side-guard";
+import { EXPENSE_VIEW, isExpenseSideDoc } from "@/lib/modules/account/doc-side";
 import { detailsMessageTh, runOpAsActor, validateOpInput, validateWith } from "@/lib/modules/account/api/run";
 import {
   FenceAckNeeded,
@@ -871,6 +874,14 @@ const RENDERERS: Record<string, (data: unknown) => unknown> = {
   "reports.aging": renderAging,
 };
 
+/** B2-R1 (R1-6) ▸ ผลที่มีลิงก์สาธารณะของเอกสารลูกค้า (เปิดได้โดยไม่ล็อกอิน) — ผู้ช่วยเห็นข้อความแต่ไม่เห็นลิงก์ ◂ */
+const PUBLIC_LINK_OPS: ReadonlySet<string> = new Set(["documents.send-status", "documents.send-preview"]);
+
+/** exported for qc-b2-r1 R1-6.4 */
+export function renderToolResult(op: ApiOp, env: { data: unknown; page?: unknown; extra?: Record<string, unknown> }): unknown {
+  return PUBLIC_LINK_OPS.has(op.id) ? withoutLinks(renderResult(op, env)) : renderResult(op, env);
+}
+
 function renderResult(op: ApiOp, env: { data: unknown; page?: unknown; extra?: Record<string, unknown> }): unknown {
   const custom = RENDERERS[op.id];
   if (custom) return custom(env.data);
@@ -898,13 +909,14 @@ async function documentLabelOf(
   tenantId: string,
   systemId: string,
   id: unknown,
+  can: (action: string) => boolean,
 ): Promise<{ text: string; amountSatang: number; contact: string | null } | null> {
   if (typeof id !== "string" || !id) return null;
   const row = await tenantDb({ tenantId, systemId }).accountDocument.findFirst({
     where: { id },
-    select: { docNo: true, docType: true, grandTotal: true, contact: { select: { name: true } } },
+    select: { docNo: true, docType: true, direction: true, grandTotal: true, contact: { select: { name: true } } },
   });
-  if (!row) return null;
+  if (!row || !can(isExpenseSideDoc(row.docType, row.direction) ? EXPENSE_VIEW : "account.doc.view")) return null; // B2-R1 (R1-5): ดูฝั่งนั้นไม่ได้ = ไม่มีจริง
   return {
     text: `${docTypeLabel(row.docType)}${row.docNo ? ` ${row.docNo}` : " (ร่าง)"}`,
     amountSatang: row.grandTotal,
@@ -928,7 +940,14 @@ function estimateDocTotal(input: unknown): number | null {
   return Math.round(total - num(d.discountSatang));
 }
 
-async function summarize(prepared: Prepared, tenantId: string, systemId: string): Promise<string> {
+/** B2-R1 (R1-5) ▸ สรุปบอกเลข/ชื่อ/ยอดเฉพาะที่ผู้ถามเปิดดูเองได้ · คำสั่งที่ทำกับเอกสารหรือผู้ติดต่อใบเดียวซึ่งเขาดูไม่ได้ = ปฏิเสธเหมือนไม่มีจริง ◂ */
+async function unseenTarget(p: Prepared, tenantId: string, systemId: string, can: (action: string) => boolean): Promise<string | null> {
+  if (isDocScopedOp(p.op) && !(await documentLabelOf(tenantId, systemId, p.params.id, can))) return "ไม่พบเอกสารนี้";
+  if (/^\/contacts\/\{id\}(\/|$)/.test(p.op.path) && !(can("account.contact.view") && (await contactNameOf(tenantId, systemId, p.params.id)))) return "ไม่พบผู้ติดต่อนี้";
+  return null;
+}
+
+async function summarize(prepared: Prepared, tenantId: string, systemId: string, can: (action: string) => boolean): Promise<string> {
   const { op, input, params, args } = prepared;
   const body = rec(input);
   const parts: string[] = [op.label];
@@ -941,17 +960,18 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   }
 
   const docId = params.id ?? body.documentId ?? args.documentId;
-  const doc = await documentLabelOf(tenantId, systemId, docId);
+  const doc = await documentLabelOf(tenantId, systemId, docId, can);
   if (doc) parts.push(doc.text);
   if (params.paymentId) parts.push(`รายการชำระ ${String(params.paymentId).slice(-6)}`);
   if (params.key) parts.push(`งวด ${params.key}`);
   if (typeof body.period === "string") parts.push(`งวด ${body.period}`);
 
   const contactId = body.contactId ?? body.keepId ?? args.contactId ?? params.id;
-  const contactName = (await contactNameOf(tenantId, systemId, contactId)) ?? doc?.contact ?? null;
+  const seeContacts = can("account.contact.view");
+  const contactName = (seeContacts ? await contactNameOf(tenantId, systemId, contactId) : null) ?? doc?.contact ?? null;
   if (contactName) parts.push(`ผู้ติดต่อ ${contactName}`);
   if (typeof body.name === "string") parts.push(`"${body.name}"`);
-  if (typeof body.mergeId === "string") {
+  if (typeof body.mergeId === "string" && seeContacts) {
     const other = await contactNameOf(tenantId, systemId, body.mergeId);
     if (other) parts.push(`รวมกับ "${other}"`);
   }
@@ -1021,7 +1041,10 @@ export async function runAccountTool(
     // ACC T7.6 ▸ รั้ว: ผู้ถามต้องทำ op นี้ได้เอง · วงเงินของบทบาท · งานกลับไม่ได้ = สองชั้น · `acknowledge` ของโมเดลถูกตัด ◂
     const fenced = await fenceProposal(prepared, tenantId, system.id, opts);
     if ("error" in fenced) return { mode: "error", error: fenced.error };
-    const summary = await summarize(prepared, tenantId, system.id);
+    const can = (action: string): boolean => !opts.viewer || membershipCanAccount(opts.viewer, action);
+    const unseen = await unseenTarget(prepared, tenantId, system.id, can);
+    if (unseen) return { mode: "error", error: unseen };
+    const summary = await summarize(prepared, tenantId, system.id, can);
     return {
       mode: "propose",
       kind: accountKindOf(prepared.op.id),
@@ -1045,7 +1068,7 @@ export async function runAccountTool(
     // HRAPI-INT-3 (X1) ▸ แอปที่เชื่อมโดยไม่ได้ติ๊กเงินเดือน: แถวของใบสำคัญเงินเดือนไม่บอกคำอธิบาย ยอด และรหัสรอบ — ทุกตัวอ่านของสมุด ◂
     const env = opts.asker?.payHidden ? await withoutPayroll({ tenantId, systemId: system.id }, full) : full;
     // ข้อมูลดิบของ op (ชุดข้อเสนอ T7.6 · ข้อสอบ) — ไม่ enumerable: ไม่หลุดไปกับ JSON ของผลเครื่องมือ (มี citation/path ภายในได้) ◂
-    const out: AccountToolOutcome = { mode: "read", result: renderResult(prepared.op, env) };
+    const out: AccountToolOutcome = { mode: "read", result: renderToolResult(prepared.op, env) };
     Object.defineProperty(out, "data", { value: env.data, enumerable: false });
     return out;
   } catch (e) {

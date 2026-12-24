@@ -16,7 +16,9 @@ import { spawnSync } from "node:child_process";
 
 if (process.argv[2] === "--lifted") {
   const { LEGACY_READ_TOOLS } = (await import("@/lib/api/risk" as string)) as Any;
-  (LEGACY_READ_TOOLS.kanban as Set<string>).delete("automation.rules.list");
+  void LEGACY_READ_TOOLS;
+  const { KANBAN_RISK } = (await import("@/lib/modules/kanban/api/risk-tiers" as string)) as Any;
+  KANBAN_RISK.rows["automation.rules.list"] = { tier: 4, why: "ข้อสอบ" };
   const route = (await import("@/app/api/v1/mcp/route" as string)) as Any;
   const send = async (method: string, params: Any) =>
     (await route.POST(new Request("http://127.0.0.1:3999/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${process.env.RG_TOKEN}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }))).text() as Promise<string>;
@@ -168,7 +170,7 @@ try {
   const c4 = await chat({}, viewer(OWNER, "OWNER", {}));
   const c5 = await chat({}, null);
   chk("4.1", "งานจากแชท: เดาชื่อบอร์ดลับ = ไม่พบ เหมือนบอร์ดที่ไม่มี", c1.mode === "error" && c0.mode === "error" && c1.error.replace("บอร์ดชื่อ \"บอร์ด\"", "X") === c0.error.replace("บอร์ดชื่อ \"ไม่มีเลย\"", "X"), [c1, c0]);
-  chk("4.2", "บอร์ดปลายทางของร้านที่คนนี้มองไม่เห็น → ยังเสนอได้แต่ไม่บอกชื่อ · เดาชื่อคอลัมน์ไม่ได้", c2.mode === "propose" && !c2.summary.includes(SECRET) && c3.mode === "error" && !c3.error.includes(SECRET), [c2, c3]);
+  chk("4.2", "บอร์ดปลายทางของร้านที่คนนี้มองไม่เห็น → ปฏิเสธ ไม่บอกชื่อ (B2-R1 ข้อ R1-3) · เดาชื่อคอลัมน์ไม่ได้", c2.mode === "error" && !c2.error.includes(SECRET) && c3.mode === "error" && c3.error === c2.error, [c2, c3]);
   chk("4.3", "ตัวเทียบ: เจ้าของและคีย์ API ยังเห็นชื่อบอร์ด", c4.mode === "propose" && c4.summary.includes(SECRET) && c5.mode === "propose" && c5.summary.includes(SECRET), [c4, c5]);
 
   // ═══ RG-7 เจ้าของ / คีย์ API เท่าเดิม ═══
@@ -194,17 +196,18 @@ try {
   const URL_SECRET = `https://hook.example/${SECRET}`;
   await P.automationRule.create({ data: { tenantId: T, systemId: SYS, boardId: V.id, name: "กฎ", kind: "RULE", event: "kanban.card.created", actionType: "NOTIFY", enabled: false, conditions: [], actions: [{ type: "webhook", params: { url: URL_SECRET } }] } });
   const before = await tool(tOwner, "kanban_list_rules", { boardId: V.id });
-  chk("8.3", "ยกเว้นอยู่: kanban_list_rules ยังตอบข้อมูลทันทีเหมือนเดิม", !isProposal(before) && before.includes(SECRET), before);
-  // โพรเซสใหม่ที่ถอดยกเว้นก่อนโหลดทะเบียนเครื่องมือ = สภาพจริงเมื่อผู้คุมลบแถว (ป้ายเครื่องมือ · ห้องของการเชื่อม · ข้อเสนอ ครบทาง)
+  chk("8.3", "kanban_list_rules ยังตอบทันที แต่ไม่มีที่อยู่เว็บฮุคเต็ม (B2-R1 ข้อ R1-2 — เดิมข้อนี้ตรึงการรั่วเป็นผ่าน)", !isProposal(before) && before.includes("กฎ") && before.includes("hook.example") && !before.includes(SECRET), before);
+  // โพรเซสใหม่ที่ตั้งชั้นเป็น 4 ก่อนโหลดทะเบียนเครื่องมือ = สภาพจริงของเครื่องมืออ่านชั้น 4 (ป้ายเครื่องมือ · ห้องของการเชื่อม · ข้อเสนอ ครบทาง)
   const child = spawnSync("pnpm", ["exec", "tsx", "scripts/qc-mcp-read-guard.mts", "--lifted", V.id], { encoding: "utf8", env: { ...process.env, RG_TOKEN: tOwner } });
   const lifted = JSON.parse(/^LIFTED (.*)$/m.exec(child.stdout)?.[1] ?? "{}") as { def?: Any; call?: string };
   const row = await lastProposal();
-  chk("8.4", "ถอดยกเว้น: เครื่องมือบอกว่าเป็นข้อเสนอ · เรียกแล้วได้ข้อเสนอ ไม่มีที่อยู่ลับทั้งในคำตอบและในแถว", lifted.def?.annotations?.readOnlyHint === false && isProposal(lifted.call ?? "") && !(lifted.call ?? SECRET).includes(SECRET) && row?.kind === "kanban.automation.rules.list" && !JSON.stringify(row).includes(SECRET), [lifted, child.stderr?.slice(-300)]);
-  const list = risk.LEGACY_READ_TOOLS.kanban as Set<string>;
-  list.delete("automation.rules.list");
+  chk("8.4", "เครื่องมืออ่านชั้น 4: เครื่องมือบอกว่าเป็นข้อเสนอ · เรียกแล้วได้ข้อเสนอ ไม่มีที่อยู่ลับทั้งในคำตอบและในแถว", lifted.def?.annotations?.readOnlyHint === false && isProposal(lifted.call ?? "") && !(lifted.call ?? SECRET).includes(SECRET) && row?.kind === "kanban.automation.rules.list" && !JSON.stringify(row).includes(SECRET), [lifted, child.stderr?.slice(-300)]);
+  const ruleOp = kop("automation.rules.list");
+  const tier1 = ruleOp.risk;
+  ruleOp.risk = { tier: 4, why: "ข้อสอบ" };
   const access8 = kops.kanbanKindAccess()["kanban.automation.rules.list"];
   const note = await kops.dispatchKanbanKind({ role: "OWNER", unitAccess: ["*"], permissions: {} }, T, `${TAG}-p`, "kanban.automation.rules.list", row?.payload, OWNER).catch((e: Error) => `ล้ม ${e.message}`);
-  list.add("automation.rules.list");
+  ruleOp.risk = tier1;
   chk("8.5", "คนยืนยันแล้ว: ตรวจสิทธิ์ของคำสั่งนั้น · ข้อความผลบอกแค่ว่าเสร็จ ไม่มีข้อมูลที่อ่าน", access8?.action === "kanban.board.read" && /เรียบร้อยแล้ว$/.test(note) && !note.includes(SECRET), [access8, note]);
 
   // ═══ RG-9 agent ≠ คน ═══
@@ -214,7 +217,7 @@ try {
   const run = async (id: string, actor: Any, params: Any = {}, input: Any = {}) => runOpAsActor(kop(id), actor, { input, params, requestId: TAG }).then(() => "ok", (e: Any) => e.code ?? e.message);
   const belt = [await run("boards.export.csv", agent, { id: V.id }), await run("settings.apiKeys.list", agent), await run("cards.archive", agent, { id: openCard.id }, { reason: "ทดสอบ" }), await run("cards.move", pure, { id: openCard.id }, { toColumnId: V.col })];
   chk("9.1", "เข็มขัด: agent รันคำสั่งอ่านชั้น 4 หรือคำสั่งเขียนตรง ๆ ไม่ได้ ไม่ว่าผู้เรียกจะลืมตรวจ", belt.every((x) => x === "human_confirmation_required") && (await P.kanbanCard.findUnique({ where: { id: openCard.id } })).status === "ACTIVE", belt);
-  chk("9.2", "ตัวเทียบ: คนยืนยันเอง และคนในแอป รันได้ · agent อ่านชั้น 1 และรายชื่อยกเว้นได้", [await run("boards.export.csv", person, { id: V.id }), await run("boards.export.csv", { ...person, via: "app" }, { id: V.id }), await run("settings.apiKeys.list", person), await run("boards.get", agent, { id: V.id }), await run("automation.rules.list", agent, { id: V.id })].every((x) => x === "ok"));
+  chk("9.2", "ตัวเทียบ: คนยืนยันเอง และคนในแอป รันได้ · agent อ่านชั้น 1 และกฎของบอร์ดได้", [await run("boards.export.csv", person, { id: V.id }), await run("boards.export.csv", { ...person, via: "app" }, { id: V.id }), await run("settings.apiKeys.list", person), await run("boards.get", agent, { id: V.id }), await run("automation.rules.list", agent, { id: V.id })].every((x) => x === "ok"));
   chk("9.3", "ค่าส่วนตัวที่ต้องเป็นคน (requirePerson): agent ถูกปฏิเสธ · คนผ่าน", (await run("settings.notify.get", agent)) === "person_required" && (await run("settings.notify.get", person)) === "ok", [await run("settings.notify.get", agent)]);
 
   // ═══ RG-10 REST คีย์ + ประตูแอป ═══

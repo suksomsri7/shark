@@ -1,6 +1,6 @@
 // risk-tiers.ts — ชั้นความเสี่ยงของคำสั่งระบบสมาชิก (native B2a · วิธีเติม: ledger/native-plan/base/RISK-TIERS-HOWTO.md)
 //
-// 🔴 ตอนนี้มีเฉพาะคำสั่งที่เปิดในประตูแอป — ที่เหลือยังไม่ประกาศ = ชั้น 4 ตอนรัน (fitness F13.42 นับจำนวน ไม่แดง)
+// 🔴 ตอนนี้มีเฉพาะคำสั่งที่เปิดในประตูแอป (+ ที่ผู้ตรวจ B2-R1 ชี้) — ที่เหลือยังไม่ประกาศ = ชั้น 4 ตอนรัน (fitness F13.42 นับจำนวน ไม่แดง)
 //    session สมาชิกเติมจาก `member/M3-RISK-TIERS.md` แล้วขอฐานใส่ `member` ใน `RISK_COMPLETE` (scripts/risk-modules.mts)
 
 import type { RiskTable } from "@/lib/api/risk";
@@ -19,6 +19,7 @@ export const MEMBER_RISK: RiskTable = {
     "consents.get": { tier: 1, why: "อ่าน" },
     "tiers.evaluate": { tier: 2, why: "อ่านที่เขียนแคชยอดของสมาชิก — คำนวณซ้ำได้ (M3 ข้อ D15)" },
     "stamps.progress": { tier: 1, why: "อ่าน" },
+    "points.settings.get": { tier: 2, why: "อ่านที่สร้างแถวค่าเริ่มต้นเมื่อยังไม่มี — ผลเหมือนเดิมทุกครั้ง" },
     "segments.delete": { tier: 4, why: "ลบ (M3 ข้อ D14)" },
   },
 };

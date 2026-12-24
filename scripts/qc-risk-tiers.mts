@@ -58,7 +58,7 @@ try {
   chk("2.2", "ชั้นไม่ขัดกับชนิดของคำสั่ง (danger ≥ 3 · เขียน ≥ 2)", vsKind.length === 0, vsKind);
   chk("2.3", "ยังไม่มีคำสั่งไหนทำทันทีได้ (ค่าเริ่มต้น = ไม่)", mods.every((m) => m.table.immediateReady === null && Object.values(m.table.rows).every((r: Any) => r.immediate === undefined)));
   chk("2.4", "ชั้นตามค่า input: แก้ชื่อบอร์ด = 2 · ส่ง visibility/unitId (รวม null) = 4 · ไม่บอก input = ชั้นสูงสุดที่เป็นได้", tierOf(kop("boards.update"), { input: { name: "ก" } }) === 2 && tierOf(kop("boards.update"), { input: { visibility: "TENANT" } }) === 4 && tierOf(kop("boards.update"), { input: { unitId: null } }) === 4 && tierOf(kop("boards.update")) === 4 && tierOf(kop("columns.update"), { input: { isDoneColumn: false } }) === 4 && tierOf(kop("columns.update"), { input: { name: "ก" } }) === 2);
-  chk("2.5", "ชั้นตามสภาพข้อมูล: ย้ายการ์ด = ชั้นสูงไว้ก่อน จนผู้เรียกยืนยันว่าไม่ใช่การ์ดแจ้งซ่อมหอ", tierOf(kop("cards.move"), { input: { toColumnId: "x" } }) > 2 && tierOf(kop("cards.move"), { input: { toColumnId: "x" }, cleared: new Set(["dormRepairCard"]) }) === 2 && tierOf(kop("cards.move"), { input: {}, cleared: new Set(["อย่างอื่น"]) }) > 2);
+  chk("2.5", "ชั้นตามสภาพข้อมูล: ย้ายการ์ด = ชั้นสูงไว้ก่อน จนผู้เรียกยืนยันว่าไม่ใช่การ์ดแจ้งซ่อมหอ", tierOf(kop("cards.move"), { input: { toColumnId: "x" } }) > 2 && tierOf(kop("cards.move"), { input: { toColumnId: "x" }, cleared: new Set(["dormRepairCard", "doneColumn", "linkedCard"]) }) === 2 && tierOf(kop("cards.move"), { input: {}, cleared: new Set(["อย่างอื่น"]) }) > 2);
 
   // ═══ RISK-3…6 การประกาศผิดรูปทุกแบบถูกจับ (ทะเบียนจำลอง) ═══
   const op = (id: string, kind: string, input?: Any, tool?: Any) => ({ id, method: kind === "read" ? "GET" : "POST", path: `/${id}`, kind, action: "a", summary: id, label: id, test: "RISK", ...(input ? { input } : {}), ...(tool ? { tool: { name: `x_${id}`, ...tool } } : {}), handler: async () => ({}) });
@@ -171,7 +171,7 @@ try {
     return out;
   };
   // สิ่งที่ต่างทุกคำขอโดยธรรมชาติ: รหัสแถว · เวลา · รหัสคำขอ · เลขการ์ด · โทเคนเลิกทำ
-  const norm = (s: string) => s.replace(/\bc[a-z0-9]{24}\b/g, "<id>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<t>").replace(/(\\?"requestId\\?":\\?")[^"\\]+/g, "$1<r>").replace(/(\\?"(?:cardNo|cardCount)\\?":)\d+/g, "$1<n>").replace(/(\\?"undoToken\\?":\\?")[^"\\]+/g, "$1<u>").replace(/#\d+/g, "#<n>").replace(/\d\d\/\d\d\/\d{4} \d\d:\d\d/g, "<t>").replace(/(\\n)\d+,/g, "$1<n>,"); // สองตัวท้าย = เวลา/เลขการ์ดในไฟล์ CSV
+  const norm = (s: string) => s.replace(/\bc[a-z0-9]{24}\b/g, "<id>").replace(/\d{4}-\d\d-\d\dT\d\d:\d\d[\d:.]*Z?/g, "<t>").replace(/(\\?"requestId\\?":\\?")[^"\\]+/g, "$1<r>").replace(/(\\?"(?:cardNo|cardCount)\\?":)\d+/g, "$1<n>").replace(/(\\?"undoToken\\?":\\?")[^"\\]+/g, "$1<u>").replace(/#\d+/g, "#<n>").replace(/\d\d\/\d\d\/\d{4} \d\d:\d\d/g, "<t>").replace(/(\\n)\d+,/g, "$1<n>,"); // สองตัวท้าย = เวลา/เลขการ์ดในไฟล์ CSV
   const saved = KANBAN_OPS.map((o: Any) => o.risk);
   await round(); // รอบอุ่นเครื่อง (ห้องของคีย์ · แคช)
   const a = await round();
@@ -188,8 +188,8 @@ try {
   const diff = (x: typeof a, y: typeof a) => Object.keys(x).filter((k) => x[k]!.status !== y[k]!.status || norm(x[k]!.text) !== norm(y[k]!.text)).map((k) => `${k}: ${cut(norm(x[k]!.text), 250)} ≠ ${cut(norm(y[k]!.text), 250)}`);
   // อ่านทาง MCP คือทางเดียวที่ดูชั้น (B2b) — เทียบแยก
   const MCP_READ = "MCP อ่าน";
-  const others = (x: typeof a) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== MCP_READ && k !== "ข้อเสนอที่รอ"));
-  chk("8.2", "ถอดชั้นออกทั้งหมด: REST คีย์ · ประตูแอป · รายการเครื่องมือ · MCP เขียน · เครื่องมืออ่านในรายชื่อยกเว้น ตอบเหมือนเดิม", diff(others(a), others(b)).length === 0, diff(others(a), others(b)));
+  const others = (x: typeof a) => Object.fromEntries(Object.entries(x).filter(([k]) => !k.startsWith(MCP_READ) && k !== "ข้อเสนอที่รอ"));
+  chk("8.2", "ถอดชั้นออกทั้งหมด: REST คีย์ · ประตูแอป · รายการเครื่องมือ · MCP เขียน ตอบเหมือนเดิม", diff(others(a), others(b)).length === 0, diff(others(a), others(b)));
   chk("8.3", "พลิกชั้นทุกตัว: ทางเดิมทั้งหมดนั้นยังตอบเหมือนเดิม ⇒ ไม่อ่านชั้น", diff(others(a), others(c)).length === 0, diff(others(a), others(c)));
   chk("8.4", "เครื่องมืออ่านทาง MCP: มีชั้น 1 = ตอบทันที · ไม่มีชั้น/ชั้น 4 = ไม่ได้ข้อมูล (ข้อเสนอเต็มทาง: qc-mcp-read-guard RG-8.4)", a[MCP_READ]!.text.includes(board.id) && [b, c].every((x) => /เสนอ/.test(x[MCP_READ]!.text) && !x[MCP_READ]!.text.includes(board.id)), [a[MCP_READ], b[MCP_READ], c[MCP_READ]]);
 } catch (e) {

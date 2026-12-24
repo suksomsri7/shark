@@ -475,6 +475,27 @@ async function nameOfCard(tenantId: string, systemId: string, cardId: unknown, v
   return row ? `${row.cardNo ? `#${row.cardNo} ` : ""}${row.title}` : null;
 }
 
+/**
+ * B2-R1 (R1-3) ▸ ข้อเสนออ้างของที่ผู้ถามมองไม่เห็น = ปฏิเสธตั้งแต่ตอนเสนอ ด้วยประโยคเดียวกับรหัสที่ไม่มีจริง
+ *   (เดิมสร้างใบไม่มีชื่อ — ในห้องร่วม คนที่เห็นบอร์ดนั้นอาจกดยืนยันโดยไม่รู้ว่าเป็นของอะไร) · null = ครบทุกตัว ◂
+ */
+async function unseenTarget(p: Prepared, tenantId: string, systemId: string, viewer: KanbanToolViewer): Promise<string | null> {
+  const body = isRecord(p.input) ? p.input : {};
+  const ids = (...vs: unknown[]) => [...new Set(vs.flat().filter((v): v is string => typeof v === "string" && v !== ""))];
+  const own = (prefix: string) => (p.op.path === prefix || p.op.path.startsWith(`${prefix}/`) ? p.params.id : undefined);
+  const cards = ids(own("/cards/{id}"), body.beforeCardId, body.afterCardId, body.cardIds);
+  const boards = ids(own("/boards/{id}"), body.boardId, body.toBoardId);
+  const columns = ids(body.columnId, body.toColumnId);
+  const labels = ids(body.labelIds);
+  const db = tenantDb({ tenantId, systemId });
+  const board = boardsSeenBy(viewer);
+  if (cards.length > 0 && (await db.kanbanCard.count({ where: { id: { in: cards }, board } })) !== cards.length) return "ไม่พบการ์ดนี้";
+  if (boards.length > 0 && (await db.kanbanBoard.count({ where: { AND: [{ id: { in: boards } }, board] } })) !== boards.length) return "ไม่พบบอร์ดนี้";
+  if (columns.length > 0 && (await db.kanbanColumn.count({ where: { id: { in: columns }, board } })) !== columns.length) return "ไม่พบคอลัมน์นี้";
+  if (labels.length > 0 && (await db.kanbanLabel.count({ where: { id: { in: labels }, board } })) !== labels.length) return "ไม่พบป้ายนี้";
+  return null;
+}
+
 async function summarize(prepared: Prepared, tenantId: string, systemId: string, viewer: KanbanToolViewer | null): Promise<string> {
   if (prepared.summary) return prepared.summary;
   const { op, input, params } = prepared;
@@ -558,7 +579,9 @@ export async function runKanbanTool(
   const prepared = prep.prepared;
 
   if (needsProposal("kanban", prepared.op)) {
-    // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด ไม่ใช่ตอนนี้)
+    // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด · ตอนนี้ตรวจแค่ว่ามองเห็นของที่อ้างครบ)
+    const unseen = viewer ? await unseenTarget(prepared, tenantId, system.id, viewer) : null;
+    if (unseen) return { mode: "error", error: unseen };
     const summary = await summarize(prepared, tenantId, system.id, viewer);
     return {
       mode: "propose",

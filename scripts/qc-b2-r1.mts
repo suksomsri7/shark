@@ -65,7 +65,7 @@ try {
     return { id: b, todo: await col("รอทำ"), doing: await col("กำลังทำ", false, 1), done: await col("เสร็จ", true, 2) };
   };
   const B = await board("เปิด");
-  await P.kanbanBoardMember.create({ data: { boardId: B.id, tenantId: T, userId: EDIT.userId, role: "EDITOR" } }).catch(async () => P.kanbanBoardMember.create({ data: { boardId: B.id, userId: EDIT.userId, role: "EDITOR" } }));
+  await P.kanbanBoardMember.create({ data: { boardId: B.id, tenantId: T, userId: EDIT.userId, role: "EDITOR" } });
   const mkCard = (title: string, columnId = B.todo) => createCard({ tenantId: T, systemId: KB, columnId, title, createdById: OWNER.userId });
   const member = (w: Any) => aiMemberActor(T, w.userId, { role: w.role, unitAccess: w.unitAccess, permissions: w.permissions });
   const resource = oc.mcpResource(oc.oauthOrigin().origin);
@@ -216,10 +216,10 @@ try {
     const call = async (w: Any, name: string, args: Any) => JSON.parse(await runTool({ tenantId: T, actor: member(w), systemId: MEM, conversationId: `u~${w.userId}~${rand}` }, name, args));
     const ghost = `c${randomBytes(12).toString("hex")}`;
     const cases: [string, string, (id: string) => Any][] = [
-      ["แท็ก", "member_set_tags", (id) => ({ memberId: id, add: ["x"] })],
-      ["รวม (ตัวที่ถูกรวม)", "member_merge", (id) => ({ memberId: a.id, mergeId: id, reason: "ซ้ำกันจริง ๆ" })],
-      ["ให้แต้ม", "member_points_credit", (id) => ({ memberId: id, points: 1, reason: "ทดสอบให้แต้ม" })],
-      ["ออก voucher หลายคน", "member_voucher_issue", (id) => ({ templateId: "t", customerIds: [a.id, id] })],
+      ["แท็ก", "member_set_tags", (id) => ({ customerId: id, add: ["x"] })],
+      ["รวม (ตัวที่ถูกรวม)", "member_merge", (id) => ({ customerId: a.id, mergeId: id, reason: "ซ้ำกันจริง ๆ" })],
+      ["ให้แต้ม", "member_points_credit", (id) => ({ customerId: id, points: 1, reason: "ทดสอบให้แต้ม" })],
+      ["ออก voucher หลายคน", "member_vouchers_issue", (id) => ({ templateId: "t", customerIds: [a.id, id] })],
     ];
     const bad: string[] = [];
     for (const [n, t, args] of cases) {
@@ -227,11 +227,11 @@ try {
       if (x.proposalId || JSON.stringify(x).includes(rand) || JSON.stringify(x) !== JSON.stringify(y)) bad.push(`${n}: ${cut(x, 250)} | ${cut(y, 250)}`);
     }
     chk("5.1", `สมาชิกสาขาอื่น (${cases.length} แบบ): ไม่มีชื่อ ไม่มีข้อเสนอ ตอบเหมือนรหัสที่ไม่มีจริง`, bad.length === 0, bad);
-    const okA = await call(SA, "member_set_tags", { memberId: a.id, add: ["x"] });
-    const okO = await call(OWNER, "member_set_tags", { memberId: b.id, add: ["x"] });
+    const okA = await call(SA, "member_set_tags", { customerId: a.id, add: ["x"] });
+    const okO = await call(OWNER, "member_set_tags", { customerId: b.id, add: ["x"] });
     chk("5.2", "ตัวเทียบ: สมาชิกสาขาตัวเอง และเจ้าของ ยังเสนอได้พร้อมชื่อ", !!okA.proposalId && okA.summary.includes("ลูกค้าสาขาเอ") && !!okO.proposalId && okO.summary.includes(`ลูกค้าลับ${rand}`), [okA, okO]);
     const kMem = await mkKey([...SC.MEMBER_SCOPE_KEYS], MEM);
-    const kOut = await tool(kMem.raw, "member_set_tags", { memberId: b.id, add: ["x"] });
+    const kOut = await tool(kMem.raw, "member_set_tags", { customerId: b.id, add: ["x"] });
     chk("5.3", "คีย์ API (เห็นทั้งร้าน) เหมือนเดิม", /proposalId/.test(kOut) && kOut.includes(`ลูกค้าลับ${rand}`), kOut);
 
     // บัญชี: คนที่ทำรายการได้แต่ดูเอกสาร/ผู้ติดต่อฝั่งนั้นไม่ได้
@@ -287,7 +287,7 @@ try {
     chk("6.4", "สถานะ/ตัวอย่างการส่งเอกสาร: ผู้ช่วยไม่เห็นลิงก์สาธารณะ แต่ยังเห็นข้อความ · คำสั่งเดิมไม่เปลี่ยน", !r1.includes("secret") && !r2.includes("secret") && r2.includes("สวัสดีค่ะ") && tierOf(st) === 1 && !LEGACY_READ_TOOLS.account.has("documents.send-preview") && !(person instanceof Error), [r1, r2, String(person)]);
 
     // คำสั่งในรายชื่อยกเว้นไม่เขียนฐาน — นับแถวจริงก่อน/หลัง ไม่ใช่ดูจากชื่อ
-    const tables = ((await P.$queryRawUnsafe(`select c.table_name from information_schema.columns c join information_schema.tables t on t.table_name=c.table_name and t.table_schema=c.table_schema where c.table_schema='public' and c.column_name='tenantId' and t.table_type='BASE TABLE'`)) as Any[]).map((r) => r.table_name as string).filter((t) => /^[A-Za-z_]+$/.test(t));
+    const tables = ((await P.$queryRawUnsafe(`select c.table_name from information_schema.columns c join information_schema.tables t on t.table_name=c.table_name and t.table_schema=c.table_schema where c.table_schema='public' and c.column_name='tenantId' and t.table_type='BASE TABLE'`)) as Any[]).map((r) => r.table_name as string).filter((t) => /^[A-Za-z_]+$/.test(t) && t !== "AuditLog"); // งานบุคคลจดว่าใครเปิดดูเงินเดือนโดยตั้งใจ (บันทึกการดู ไม่ใช่การเปลี่ยนข้อมูล)
     const count = async () => new Map(((await P.$queryRawUnsafe(tables.map((t) => `SELECT '${t}' AS t, count(*)::int AS n FROM "${t}" WHERE "tenantId" = '${T}'`).join(" UNION ALL "))) as Any[]).map((r) => [r.t as string, r.n as number]));
     const regs: Record<string, Any[]> = {};
     for (const m of Object.keys(LEGACY_READ_TOOLS)) regs[m] = ((await import(`@/lib/modules/${m}/api/registry` as string)) as Any)[`${m.toUpperCase()}_OPS`];
@@ -298,7 +298,7 @@ try {
     let total = 0;
     const one = async (m: string, name: string) => JSON.parse(await runTool({ tenantId: T, actor: member(OWNER), systemId: sys[m], conversationId: `u~${OWNER.userId}~${rand}` }, name, {}));
     for (const [m, list] of Object.entries(LEGACY_READ_TOOLS) as [string, Set<string>][]) {
-      const names = [...list].map((id) => regs[m]!.find((o) => o.id === id)).filter(Boolean).map((o: Any) => ({ id: o.id as string, name: o.tool.name as string }));
+      const names = [...list].map((id) => regs[m]!.find((o) => o.id === id)).filter((o) => o && !mt.MCP_EXCLUDED_TOOLS.has(o.tool.name)).map((o: Any) => ({ id: o.id as string, name: o.tool.name as string }));
       total += names.length;
       for (let i = 0; i < names.length; i += 12) {
         const part = names.slice(i, i + 12);
@@ -311,7 +311,7 @@ try {
         wrote.push(`${m} ชุด ${part.map((x) => x.id).join(" ")} → ${grew.map(([t, n]) => `${t}${n - (before.get(t) ?? 0) > 0 ? "+" : ""}${n - (before.get(t) ?? 0)}`).join(",")}`);
       }
     }
-    chk("6.5", `เครื่องมืออ่านในรายชื่อยกเว้น (ตอบสำเร็จโดยไม่ต้องมีพารามิเตอร์ ${ran}/${total}) ไม่เพิ่ม/ลบแถวใดของร้าน รวมตารางเครดิต AI`, wrote.length === 0 && ran > 100, wrote);
+    chk("6.5", `เครื่องมืออ่านในรายชื่อยกเว้น (ตอบสำเร็จโดยไม่ต้องมีพารามิเตอร์ ${ran}/${total}) ไม่เพิ่ม/ลบแถวใดของร้าน รวมตารางเครดิต AI (นอกจากบันทึกการดูใน AuditLog)`, wrote.length === 0 && ran > 100, wrote);
   });
 
   // ═══ R1-7 ตารางชั้น + ตัวตรวจ ═══

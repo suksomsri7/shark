@@ -15,9 +15,17 @@ const pair = (undo: string | readonly string[], why: string): RiskRow => ({ tier
  * การ์ดแจ้งซ่อมหอ (`sourceKey` ขึ้นต้น `dorm.repair#` · ดูตัวการ์ดเองและต้นฉบับของการ์ดสะท้อน):
  * ย้ายไปคอลัมน์ไหนก็เปลี่ยนสถานะคำแจ้งซ่อมแบบถอยไม่ได้ และเข้าคอลัมน์เสร็จ = ส่งข้อความถึงผู้เช่า (`platform/kanban-bridges.ts` onDormRepairCard*)
  */
-const REPAIR: readonly RiskByState[] = [{ check: "dormRepairCard", tier: 4, why: "การ์ดแจ้งซ่อมหอ: เปลี่ยนสถานะคำแจ้งซ่อมแบบถอยไม่ได้ และแจ้งผู้เช่าเมื่อเสร็จ" }];
+const REPAIR_CARD: RiskByState = { check: "dormRepairCard", tier: 4, why: "การ์ดแจ้งซ่อมหอ: เปลี่ยนสถานะคำแจ้งซ่อมแบบถอยไม่ได้ และแจ้งผู้เช่าเมื่อเสร็จ" };
+/**
+ * B2-R1 (R1-1) ▸ การ์ดเข้าคอลัมน์เสร็จ = event `kanban.card.completed` ซึ่งย้ายกลับแล้วไม่ถอยตาม: ปิดกิจกรรม CRM (แล้วกฎ CRM อาจส่งอีเมล/LINE) ·
+ * เขียนประวัติลูกค้า · โน้ตในห้องแชท · รอยในเอกสารบัญชี ◂ ตัวตรวจ: `lib/ai/kanban-risk-state.ts`
+ */
+const MOVE_STATE: readonly RiskByState[] = [
+  REPAIR_CARD,
+  { check: "doneColumn", tier: 3, why: "ปลายทางเป็นคอลัมน์เสร็จ: ผลต่อในระบบอื่นไม่ถอยตามเมื่อย้ายกลับ" },
+  { check: "linkedCard", tier: 3, why: "การ์ดผูกกับลูกค้า CRM แชท หรือเอกสารของระบบอื่น" },
+];
 
-const WEBHOOK_URL = "คืนที่อยู่เว็บฮุคของกฎ (มักมีรหัสลับในลิงก์) — ลดเป็น 1 ได้เมื่อปิดบังที่อยู่ · ต่างจาก K3 (1)";
 const DANGER = "กู้คืนได้ แต่ทะเบียนตั้งเป็น danger (ต้องยืนยันพร้อมเหตุผล) · ต่างจาก K3 (2)";
 
 export const KANBAN_RISK: RiskTable = {
@@ -29,7 +37,7 @@ export const KANBAN_RISK: RiskTable = {
     "boards.list": read(),
     "boards.get": read(),
     "boards.summary": read(),
-    "boards.create": pair("boards.archive", "บอร์ดใหม่ เก็บเข้าคลังได้"),
+    "boards.create": { tier: 3, why: "คำสั่งย้อน (เก็บบอร์ด) เป็นชั้น 4 · ต่างจาก K3 (2)", undo: "boards.archive" },
     "boards.update": {
       ...self("boards.update", "ชื่อ/รายละเอียด/สี ส่งค่าเดิมกลับได้"),
       byInput: [
@@ -38,9 +46,9 @@ export const KANBAN_RISK: RiskTable = {
       ],
     },
     "boards.archive": forever("ทั้งทีมเสียบอร์ดพร้อมกัน และยังไม่มีปุ่มกู้ให้คน"),
-    "boards.restore": pair("boards.archive", "กลับมาเห็นเท่าเดิม"),
+    "boards.restore": { tier: 3, why: "คำสั่งย้อน (เก็บบอร์ด) เป็นชั้น 4 · ต่างจาก K3 (2)", undo: "boards.archive" },
     "boards.star": self("boards.star", "ดาวส่วนตัว"),
-    "boards.members.list": read("อ่าน · มีอีเมลพนักงาน"),
+    "boards.members.list": { tier: 3, why: "คืนอีเมลพนักงาน — ลดเป็น 1 ได้เมื่อปิดบังอีเมลให้ผู้ช่วย · ต่างจาก K3 (1)" },
     "boards.members.add": forever("สิทธิ์"),
     "boards.members.update": forever("สิทธิ์"),
     "boards.members.remove": forever("สิทธิ์"),
@@ -73,16 +81,25 @@ export const KANBAN_RISK: RiskTable = {
 
     // ── การ์ด ──
     "cards.list": read(),
-    "cards.get": read(),
+    "cards.get": { tier: 3, why: "มีลิงก์สาธารณะของไฟล์แนบ — ใช้ `cards.detail` แทน จนมีทางส่งไฟล์ตามสิทธิ์ · ต่างจาก K3 (1)" },
     "cards.detail": read(),
     "cards.activity": read(),
-    "cards.create": pair("cards.archive", "การ์ดใหม่ เก็บเข้าคลังได้"),
+    "cards.create": {
+      ...pair("cards.archive", "การ์ดใหม่ เก็บเข้าคลังได้"),
+      byInput: [{ field: "labels", sent: true, tier: 3, why: "ป้ายที่ยังไม่มีถูกสร้างในบอร์ดด้วย — เก็บการ์ดแล้วป้ายไม่หาย" }],
+    },
     "cards.createFromTemplate": pair("cards.archive", "การ์ดใหม่ เก็บเข้าคลังได้"),
     "cards.duplicate": pair("cards.archive", "การ์ดใหม่ เก็บเข้าคลังได้"),
-    "cards.update": self("cards.update"),
+    "cards.update": {
+      ...self("cards.update", "วันและการเตือน ส่งค่าเดิมกลับได้"),
+      byInput: [
+        { field: "title", sent: true, tier: 3, why: "ระบบไม่เก็บข้อความเดิม" },
+        { field: "description", sent: true, tier: 3, why: "ระบบไม่เก็บข้อความเดิม" },
+      ],
+    },
     "cards.setDue": self("cards.setDue"),
-    "cards.move": { ...self("cards.move", "ย้ายกลับได้"), byState: REPAIR, toolInput: { omit: ["force"] } },
-    "cards.complete": { ...pair(["undo", "cards.move"], "เลิกทำได้ใน 5 นาที หรือย้ายกลับ"), byState: REPAIR },
+    "cards.move": { ...self("cards.move", "ย้ายกลับได้"), byState: MOVE_STATE, toolInput: { omit: ["force"] } },
+    "cards.complete": { tier: 3, why: "เข้าคอลัมน์เสร็จเสมอ — ผลต่อในระบบอื่นไม่ถอยตามเมื่อเลิกทำ (ดู MOVE_STATE) · ต่างจาก K3 (2)", undo: ["undo", "cards.move"], byState: [REPAIR_CARD] },
     "cards.archive": { tier: 3, why: DANGER, undo: ["undo", "cards.restore"] },
     "cards.restore": pair("cards.archive", "เก็บกลับเข้าคลังได้"),
     "undo": pair(["cards.complete", "cards.archive"], "เป็นคำสั่งย้อนกลับเอง"),
@@ -93,9 +110,9 @@ export const KANBAN_RISK: RiskTable = {
     "cards.assignees.set": self("cards.assignees.set", "ส่งชุดเดิมกลับได้ · แจ้งเฉพาะพนักงาน"),
     "cards.labels.set": self("cards.labels.set", "ส่งชุดเดิมกลับได้"),
     "cards.fields.set": self("cards.fields.set"),
-    "cards.recurrence.set": self("cards.recurrence.set", "ล้างหรือส่งกฎเดิมกลับได้"),
+    "cards.recurrence.set": { tier: 3, why: "การ์ดลูกที่เกิดแล้วไม่หายตามเมื่อล้าง · ต่างจาก K3 (2)" },
     "cards.cover": self("cards.cover"),
-    "cards.bulk": { tier: 3, why: "สูงสุด 200 ใบที่ค่าเดิมต่างกัน ไม่มีคำสั่งเดียวที่คืนได้ · ต่างจาก K3 (2)", byState: REPAIR, many: true },
+    "cards.bulk": { tier: 3, why: "สูงสุด 200 ใบที่ค่าเดิมต่างกัน ไม่มีคำสั่งเดียวที่คืนได้ · ต่างจาก K3 (2)", byState: [REPAIR_CARD], many: true },
     "cards.bulkArchive": { ...forever("กู้ได้ทีละใบเท่านั้น"), many: true },
     "cards.watch": pair("cards.unwatch", "ติดตามส่วนตัว"),
     "cards.unwatch": pair("cards.watch", "ติดตามส่วนตัว"),
@@ -117,9 +134,9 @@ export const KANBAN_RISK: RiskTable = {
     "checklist-items.move": self("checklist-items.move", "ย้ายกลับได้"),
     "comments.list": read(),
     "comments.create": pair("comments.delete", "ลบได้ · แจ้งเฉพาะพนักงานที่ถูกเรียกชื่อ"),
-    "comments.update": self("comments.update", "ส่งข้อความเดิมกลับได้ (ผู้เรียกต้องอ่านไว้ก่อน — ระบบไม่เก็บของเก่า)"),
+    "comments.update": { tier: 3, why: "ระบบไม่เก็บข้อความเดิม · ต่างจาก K3 (2)" },
     "comments.delete": forever("ไม่มีคำสั่งกู้"),
-    "attachments.list": read("อ่าน · ลิงก์ไฟล์เปิดได้โดยไม่ต้องล็อกอิน"),
+    "attachments.list": { tier: 3, why: "คืนลิงก์ไฟล์ที่เปิดได้โดยไม่ต้องล็อกอิน — ลดเป็น 1 ได้เมื่อมีทางส่งไฟล์ตามสิทธิ์ · ต่างจาก K3 (1)" },
     "attachments.create": { tier: 3, why: "ไฟล์ได้ลิงก์สาธารณะ และลบแล้วไฟล์จริงยังอยู่ ⇒ ย้อนไม่หมด · ต่างจาก K3 (2)", undo: "attachments.delete" },
     "attachments.delete": forever("ไม่มีคำสั่งกู้"),
 
@@ -160,7 +177,7 @@ export const KANBAN_RISK: RiskTable = {
     "reports.export.csv": forever("ส่งออก มีชื่อพนักงาน"),
 
     // ── กฎอัตโนมัติ · ตั้งค่า ──
-    "automation.rules.list": forever(WEBHOOK_URL),
+    "automation.rules.list": read("อ่าน · ที่อยู่เว็บฮุคถูกปิดบังเหลือโดเมน ยกเว้นผู้ดูแลบอร์ดที่เรียกเอง"),
     "automation.rules.dryRun": read("ลองดูว่าจับการ์ดใบไหน ไม่เขียนอะไร"),
     "automation.rules.create": forever("ทำงานต่อเนื่องเองทั้งบอร์ด · ตั้งเว็บฮุคได้"),
     "automation.rules.update": forever("ทำงานต่อเนื่องเองทั้งบอร์ด · ตั้งเว็บฮุคได้"),

@@ -371,6 +371,13 @@ export async function runCrmTool(ctx: CrmToolCtx, name: string, rawArgs: unknown
     const prepared = prep.prepared;
 
     if (needsProposal("crm", prepared.op)) {
+      // B2-R1 (R1-5) ▸ สรุปของการอนุมัติค่าคอมมียอดเงิน ⇒ คนที่เสนอต้องเห็นแถวนั้น (ดีลในขอบเขตของเขา) · ไม่เห็น = ไม่มีจริง ◂
+      const asker = prepared.op.id === "commissions.approve" ? await viewerOf(ctx) : null;
+      if (asker) {
+        const { get } = await import("../commissions");
+        const seen = await get({ tenantId: ctx.tenantId, systemId: system.id, actorUserId: asker.userId }, memberActorOfViewer(asker), prepared.params.id ?? "").then(() => true, () => false);
+        if (!seen) return { mode: "error", error: "ไม่พบค่าคอมมิชชันนี้" };
+      }
       // ผู้ช่วยไม่เคยเขียนเอง — สิทธิ์ตรวจตอนคนกดยืนยัน ไม่ใช่ตอนนี้
       return {
         mode: "propose",

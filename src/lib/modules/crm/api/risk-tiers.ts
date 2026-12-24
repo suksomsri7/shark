@@ -17,6 +17,7 @@ export const CRM_RISK: RiskTable = {
       byInput: [{ field: "moveOpenDeals", in: [true], tier: 3, why: "ย้ายดีลที่เปิดอยู่ทั้งหมดไปบริษัทใหม่ ไม่มีคำสั่งเดียวที่ย้อนได้" }],
     },
     "contacts.setTags": { tier: 2, why: "สลับ add/remove กลับได้", undo: "contacts.setTags" },
+    "automation.rules.list": { tier: 1, why: "อ่าน · ที่อยู่เว็บฮุคถูกปิดบังให้ผู้ช่วยแล้ว" },
     "contacts.archive": { tier: 4, why: "ไม่มีคำสั่งกู้คืนในทะเบียน" },
   },
 };

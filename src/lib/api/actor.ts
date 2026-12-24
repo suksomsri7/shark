@@ -29,7 +29,7 @@ export type ApiActor = {
   systemId: string;
   /**
    * native B1 — ช่องทางของ kind `user`: `"app"` = คนที่ล็อกอินกดเองในแอป (`/api/mobile/v1/*` · app-gateway.ts)
-   *   `"assistant"` (B2b) = ผู้ช่วย/MCP อ่านในนามคนนี้ — สิทธิ์เป็นของคน แต่ไม่ใช่คนกดเอง (`isAgentActor`)
+   *   `"assistant"` (B2b) = ผู้ช่วย/MCP อ่านในนามคนนี้ (หรือด้วยคีย์นี้ — kind `apikey` ของ POS/HR ทางเครื่องมือ) — สิทธิ์เป็นของคน แต่ไม่ใช่คนกดเอง (`isAgentActor`)
    * ไม่มีค่า = ยืนยันข้อเสนอของผู้ช่วย AI (พฤติกรรมเดิม) ⇒ ห้ามอ่าน kind `user` ว่า "มาจาก AI" โดยไม่ดูช่องนี้
    */
   via?: "app" | "assistant";

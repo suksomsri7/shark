@@ -118,7 +118,10 @@ export async function proposeBatch(
     const existing = await listBatchProposals(ctx.tenantId, batchId);
     if (existing.length === 0) break;
     if (existing.some((r) => r.status === "PENDING" && r.expiresAt > new Date())) {
-      return { batchId, proposals: existing.map((r) => ({ proposalId: r.id, title: summaryHead(r.summary) })), waiting: "user_confirm" };
+      // B2-R1 (R1-5) ▸ เรียกซ้ำคืนสรุปของใบเดิม — แอปที่ไม่ได้ติ๊กเงินเดือนต้องไม่เห็นใบเงินเดือนทางนี้ด้วย ◂
+      const heads = existing.map((r) => ({ proposalId: r.id, title: summaryHead(r.summary) }));
+      const book = (existing[0]?.payload as { systemId?: string } | null)?.systemId ?? "";
+      return { batchId, proposals: (runOpts?.asker as { payHidden?: boolean } | null)?.payHidden ? await withoutPayroll({ tenantId: ctx.tenantId, systemId: book }, heads) : heads, waiting: "user_confirm" };
     }
     batchId = `${baseId}-${gen + 1}`;
   }
