@@ -35,7 +35,8 @@ const CODE = /\b(?:V|GC)-[A-Z0-9]{4,}\b/g;
 /** ไทม์ไลน์ (ทุกโมดูล — Journey เขียนโค้ด voucher ลงแถวของตัวเอง): โค้ด voucher/เลขบัตรกำนัล · id ของช่องทาง · เบอร์/อีเมลที่ดูไม่ได้ ในข้อความปิดบัง (เข้มกว่าแท็บประวัติบนเว็บ) */
 function historyRow(h: Row, externalIds: string[], hidden: HiddenContact): Row {
   const d = (h.data ?? {}) as Row;
-  const codes = [d.code, d.number].filter((c): c is string => typeof c === "string" && c.length >= 4);
+  // `data.code` ของโมดูลอื่นไม่ใช่โค้ดที่ใช้แลก (แถวซื้อออนไลน์ = เลขออเดอร์) — โค้ด voucher ในข้อความของทุกแถวจับด้วย CODE ข้างล่าง
+  const codes = (h.module === "voucher" || h.module === "giftcard" ? [d.code, d.number] : []).filter((c): c is string => typeof c === "string" && c.length >= 4);
   const hide = (v: unknown): unknown => {
     if (typeof v !== "string") return null;
     const s = [...codes, ...externalIds].reduce((t, c) => t.replaceAll(c, maskExternalId(c)), v);
