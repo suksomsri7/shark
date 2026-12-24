@@ -11,13 +11,13 @@ import { kbErrorText, newKey } from "./api";
 import type { BoardData, BoardStore } from "./boardStore";
 import { H2 } from "./cardSheets";
 import { Opt, SubHead } from "./homeSheets";
-import { asksUndone, boardRows, canColumns, columnRows, type BoardRow, type ColumnRow } from "./menus";
+import { boardRows, canColumns, columnRows, doneAsk, type BoardRow, type ColumnRow } from "./menus";
 import { addAttempt, statusOf } from "./net";
-import { useKbT } from "./strings";
+import { useKbT, type KbKey } from "./strings";
 import { CtaButton, KbSheet, useSheetPad } from "./ui";
 
 /** direct = เปิดจากกดค้างที่ชื่อคอลัมน์ (ไม่มีขั้นก่อนหน้า) */
-export type BoardMenu = { step: "menu" | "rename" | "archive" | "columns" | "add" } | { step: "column" | "renameColumn" | "undone"; id: string; direct?: boolean };
+export type BoardMenu = { step: "menu" | "rename" | "archive" | "columns" | "add" } | { step: "column" | "renameColumn" | "flip"; id: string; direct?: boolean };
 type Props = {
   open: BoardMenu | null;
   data: BoardData;
@@ -37,24 +37,39 @@ export function BoardSheets(p: Props) {
   const t = useKbT();
   const close = () => setOpen(null);
   const { manage } = data;
+  // สวิตช์ล้มขณะแผ่นเปิด: แถบของจอถูกแผ่นบัง ⇒ บอกในแผ่น · at = "watch" หรือ id ของคอลัมน์
+  const [fail, setFail] = useState<{ at: string; text: string } | null>(null);
+  const turn = useRef(0);
+  useEffect(() => {
+    if (open) return;
+    turn.current++;
+    setFail(null);
+  }, [open]);
+  const flip = (at: string, denied: KbKey, sent: Promise<unknown>) => {
+    const mine = ++turn.current;
+    setFail(null);
+    void sent.then((e) => {
+      if (e !== null && mine === turn.current) setFail({ at, text: statusOf(e) === 403 ? t(denied) : kbErrorText(e) });
+    });
+  };
   if (!open) return null;
   const col = "id" in open ? data.columns.find((x) => x.id === open.id) : undefined;
   const back = (): void => {
     if (open.step === "menu" || (open.step === "column" && open.direct)) close();
     else if (open.step === "column" || (open.step === "add" && data.columns.length)) setOpen({ step: "columns" });
-    else if (open.step === "renameColumn" || open.step === "undone") setOpen({ ...open, step: "column" });
+    else if (open.step === "renameColumn" || open.step === "flip") setOpen({ ...open, step: "column" });
     else if (open.step === "add") close();
     else setOpen({ step: "menu" });
   };
   /** สิทธิ์หาย/คอลัมน์หายขณะแผ่นเปิด = ปิดแผ่น */
-  const may: Record<BoardMenu["step"], boolean> = { menu: true, rename: manage.rename, archive: manage.archive, columns: canColumns(manage), add: manage.addColumn, column: canColumns(manage), renameColumn: manage.renameColumn, undone: manage.doneColumn };
+  const may: Record<BoardMenu["step"], boolean> = { menu: true, rename: manage.rename, archive: manage.archive, columns: canColumns(manage), add: manage.addColumn, column: canColumns(manage), renameColumn: manage.renameColumn, flip: manage.doneColumn };
   const gone = !may[open.step] || ("id" in open && !col);
   if (gone) return <CloseNow run={close} />;
   const name = (title: string, initial: string, placeholder: string, max: number, save: (text: string, key: string) => Promise<unknown>) => <NameStep title={title} initial={initial} placeholder={placeholder} max={max} onSave={save} onBack={back} onDone={close} onLate={p.onLate} />;
   return (
     <KbSheet visible onClose={close} onBack={back} testID="kanban.board-menu.sheet">
       {open.step === "menu" ? (
-        <Menu {...p} />
+        <Menu {...p} flip={flip} error={fail?.at === "watch" ? fail.text : null} />
       ) : open.step === "rename" ? (
         // op: boards.update
         name(t("renameBoard"), data.name, t("boardPlaceholder"), 120, (text, key) => store.rename(text, key))
@@ -79,11 +94,10 @@ export function BoardSheets(p: Props) {
       ) : open.step === "renameColumn" ? (
         // op: columns.update
         name(t("renameColumn"), col!.name, t("columnPlaceholder"), 60, (text, key) => store.renameColumn(col!.id, text, key))
-      ) : open.step === "undone" ? (
-        // op: columns.update
-        <Ask title={t("undoneAsk")} note={t("undoneNote", { n: col!.cards.length })} yes={t("undoneYes")} onBack={back} onYes={() => (store.setDoneColumn(col!.id, false), back())} />
+      ) : open.step === "flip" ? (
+        <FlipAsk col={col!} onBack={back} onYes={(on) => (flip(col!.id, "cannotColumns", store.setDoneColumn(col!.id, on)), back())} />
       ) : (
-        <ColumnSteps {...p} index={data.columns.indexOf(col!)} onBack={open.step === "column" && open.direct ? undefined : back} />
+        <ColumnSteps {...p} flip={flip} error={fail?.at === col!.id ? fail.text : null} index={data.columns.indexOf(col!)} onBack={open.step === "column" && open.direct ? undefined : back} />
       )}
     </KbSheet>
   );
@@ -95,13 +109,15 @@ function CloseNow({ run }: { run: () => void }) {
   return null;
 }
 
-function Menu({ data, store, setOpen, onArchiveList }: Props) {
+type Switches = { flip: (at: string, denied: KbKey, sent: Promise<unknown>) => void; error: string | null };
+
+function Menu({ data, store, setOpen, onArchiveList, flip, error }: Props & Switches) {
   const t = useKbT();
   const { starred, watching } = data;
   const close = () => setOpen(null);
   const rows: Record<BoardRow, { title: string; go?: boolean; on?: boolean; press: () => void }> = {
-    star: { title: t(starred ? "unstar" : "star"), press: () => (store.setFlag("starred", !starred), close()) }, // op: boards.star
-    watch: { title: t("watchBoard"), on: !!watching, press: () => store.setFlag("watching", !watching) }, // op: boards.watch / boards.unwatch — แผ่นค้างไว้
+    star: { title: t(starred ? "unstar" : "star"), press: () => (void store.setFlag("starred", !starred), close()) }, // op: boards.star
+    watch: { title: t("watchBoard"), on: !!watching, press: () => flip("watch", "cannotFlag", store.setFlag("watching", !watching)) }, // op: boards.watch / boards.unwatch — แผ่นค้างไว้
     columns: { title: t("manageColumns"), go: true, press: () => setOpen({ step: "columns" }) },
     archived: { title: t("archiveBox"), go: true, press: () => (close(), onArchiveList()) },
     rename: { title: t("renameBoard"), press: () => setOpen({ step: "rename" }) },
@@ -115,6 +131,7 @@ function Menu({ data, store, setOpen, onArchiveList }: Props) {
           <Row key={id} testID={`kanban.board-menu.${id}`} first={i === 0} {...rows[id]} />
         ))}
       </ScrollView>
+      <ErrorLine text={error} />
     </>
   );
 }
@@ -123,7 +140,7 @@ function Row({ testID, first, title, go, on, press }: { testID: string; first: b
   return <Opt testID={testID} first={first} title={title} go={go} right={on === undefined ? undefined : <Toggle testID={`${testID}-switch`} label={title} value={on} onChange={press} />} onPress={press} />;
 }
 
-function ColumnSteps({ data, store, setOpen, onShow, index, onBack }: Props & { index: number; onBack?: () => void }) {
+function ColumnSteps({ data, store, setOpen, onShow, index, onBack, flip, error }: Props & Switches & { index: number; onBack?: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const { manage, columns } = data;
@@ -138,7 +155,7 @@ function ColumnSteps({ data, store, setOpen, onShow, index, onBack }: Props & { 
     rename: { title: t("rename"), press: () => setOpen({ step: "renameColumn", id: col.id }) },
     left: { title: t("moveLeft"), press: move(-1) }, // op: columns.move
     right: { title: t("moveRight"), press: move(1) }, // op: columns.move
-    done: { title: t("doneColumn"), on: col.isDoneColumn, press: () => (asksUndone(col) ? setOpen({ step: "undone", id: col.id, direct: !onBack }) : store.setDoneColumn(col.id, !col.isDoneColumn)) }, // op: columns.update — แผ่นค้างไว้
+    done: { title: t("doneColumn"), on: col.isDoneColumn, press: () => (doneAsk(col) ? setOpen({ step: "flip", id: col.id, direct: !onBack }) : flip(col.id, "cannotColumns", store.setDoneColumn(col.id, !col.isDoneColumn))) }, // op: columns.update — แผ่นค้างไว้
     add: { title: t("addColumn"), press: () => setOpen({ step: "add" }) },
     archive: { title: t("archiveColumn"), press: () => (store.archiveColumn(col.id), close()) }, // op: columns.archive
   };
@@ -151,6 +168,7 @@ function ColumnSteps({ data, store, setOpen, onShow, index, onBack }: Props & { 
           <Row key={id} testID={`kanban.column-menu.${id}`} first={i === 0} {...rows[id]} />
         ))}
       </ScrollView>
+      <ErrorLine text={error} />
       {manage.dropColumn && columns.length > 1 && col.cards.length ? <Text style={[styles.note, { color: c.textDim }]}>{t("archiveColumnNote")}</Text> : null}
     </>
   );
@@ -232,7 +250,19 @@ function ArchiveAsk({ data, store, setOpen, onLeave, onLate, onBack }: Props & {
   return <Ask title={t("archiveBoardAsk")} note={t("archiveBoardNote", { n: data.columns.reduce((n, x) => n + x.cards.length, 0) })} error={error} yes={busy ? t("saving") : t("archive")} busy={busy} onBack={onBack} onYes={go} />;
 }
 
-/** ถามก่อนทำสิ่งที่ย้อนไม่ได้ */
+/** op columns.update — บอกจำนวนการ์ดที่จะเปลี่ยนก่อนสลับธงเสร็จ */
+function FlipAsk({ col, onBack, onYes }: { col: BoardData["columns"][number]; onBack: () => void; onYes: (on: boolean) => void }) {
+  const t = useKbT();
+  const ask = doneAsk(col);
+  if (!ask) return <CloseNow run={onBack} />; // คอลัมน์เปลี่ยนไปแล้วระหว่างถาม
+  return ask.on ? (
+    <Ask title={t("doneAsk")} note={t("doneNote", { n: ask.n })} yes={t("doneYes")} onBack={onBack} onYes={() => onYes(true)} />
+  ) : (
+    <Ask title={t("undoneAsk")} note={t("undoneNote", { n: ask.n })} yes={t("undoneYes")} onBack={onBack} onYes={() => onYes(false)} />
+  );
+}
+
+/** ถามก่อนทำสิ่งที่กระทบของเดิม */
 function Ask({ title, note, error = null, yes, busy = false, onBack, onYes }: { title: string; note: string; error?: string | null; yes: string; busy?: boolean; onBack: () => void; onYes: () => void }) {
   const { c } = useTheme();
   const t = useKbT();

@@ -399,7 +399,7 @@ const TPL = [["dive-shop", "ร้านดำน้ำ/ทัวร์ทาง
 function k5cApi(m, r, q, raw, spec, st, boardOf, live) {
   const ok = (data, extra) => [200, { data, ...extra }];
   const bad = spec.fail?.[`${m} ${r}`];
-  if (bad === "hang") return "hang";
+  if (bad === "hang" || bad === "off") return bad;
   if (bad) return [bad, { error: bad === 403 ? { code: "scope_missing", message_th: "ไม่มีสิทธิ์ทำรายการนี้" } : { code: "internal", message_th: "ทดสอบ: ระบบขัดข้อง ลองใหม่อีกครั้ง" } }];
   const body = raw ? JSON.parse(raw) : {};
   const danger = () => (body.confirm === true && body.reason?.length >= 5 ? null : [422, { error: { code: "confirm_required", message_th: "ขาด confirm" } }]);
@@ -476,9 +476,15 @@ const K5C = [
   { name: "columnmenu-th-dark", route: B1, dark: true, steps: colMenu },
   { name: "columnmenu-empty-th-light", route: "/kanban/b/b3?sys=kb1&col=1", expect: "เก็บคอลัมน์เข้าคลัง", steps: [{ wait: "kanban.board.tab.1" }, { sleep: 900 }, { hold: ["kanban.board.tab.1", 700] }, { wait: "kanban.column-menu.archive" }, { sleep: 400 }] },
   { name: "tab-columnmenu-th-light", route: TB, tab: true, expect: "คอลัมน์ กำลังทำ", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { hold: ["kanban.board.head.2", 500] }, { wait: "kanban.column-menu.rename" }, { sleep: 400 }] },
-  { name: "columnmenu-done-th-light", route: B1, writes: ["PATCH /columns/k3"], expect: "งานที่เข้าคอลัมน์นี้ถือว่าเสร็จ", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { hold: ["kanban.board.tab.2", 700] }, { tap: "kanban.column-menu.done" }, { sleep: 500 }] },
+  { name: "columnmenu-done-th-light", route: B1, writes: ["PATCH /columns/k3"], expect: "งานที่เข้าคอลัมน์นี้ถือว่าเสร็จ", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { hold: ["kanban.board.tab.2", 700] }, { tap: "kanban.column-menu.done" }, { wait: "kanban.board-menu.confirm" }, { tap: "kanban.board-menu.confirm" }, { wait: "kanban.column-menu.done" }, { sleep: 500 }] },
+  { name: "columnmenu-done-ask-th-light", route: B1, writes: [], expect: "การ์ด 3 ใบในคอลัมน์นี้จะนับเป็นงานเสร็จทันที", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { hold: ["kanban.board.tab.2", 700] }, { tap: "kanban.column-menu.done" }, { wait: "kanban.board-menu.confirm" }, { sleep: 400 }] },
+  { name: "columnmenu-done-ask-en-light", route: B1, lang: "en", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { hold: ["kanban.board.tab.2", 700] }, { tap: "kanban.column-menu.done" }, { wait: "kanban.board-menu.confirm" }, { sleep: 400 }] },
+  { name: "columnmenu-done-failed-th-light", route: "/kanban/b/b3?sys=kb1&col=1", fail: { "PATCH /columns/k2": 500 }, writes: ["PATCH /columns/k2"], expect: "ทดสอบ: ระบบขัดข้อง", steps: [{ wait: "kanban.board.tab.1" }, { sleep: 900 }, { hold: ["kanban.board.tab.1", 700] }, { tap: "kanban.column-menu.done" }, { wait: "kanban.board-menu.error" }, { sleep: 400 }] },
+  { name: "columnmenu-done-failed-th-dark", route: "/kanban/b/b3?sys=kb1&col=1", dark: true, fail: { "PATCH /columns/k2": 500 }, steps: [{ wait: "kanban.board.tab.1" }, { sleep: 900 }, { hold: ["kanban.board.tab.1", 700] }, { tap: "kanban.column-menu.done" }, { wait: "kanban.board-menu.error" }, { sleep: 400 }] },
+  { name: "columnmenu-done-offline-th-light", route: B1, fail: { "PATCH /columns/k3": "off" }, writes: ["PATCH /columns/k3", "PATCH /columns/k3"], expect: "เชื่อมต่อไม่ได้", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { hold: ["kanban.board.tab.2", 700] }, { tap: "kanban.column-menu.done" }, { tap: "kanban.board-menu.confirm" }, { wait: "kanban.board-menu.error" }, { sleep: 400 }] },
+  { name: "boardmenu-watch-failed-th-light", route: B1, unstar: true, watch: false, fail: { "PUT /boards/b1/watch": 500 }, expect: "ทดสอบ: ระบบขัดข้อง", steps: [...bm, { tap: "kanban.board-menu.watch" }, { wait: "kanban.board-menu.error" }, { sleep: 400 }] },
   { name: "columnmenu-undone-th-light", route: B1, writes: ["PATCH /columns/k4"], expect: "ไม่นับว่าเสร็จแล้ว", steps: [...bm, { tap: "kanban.board-menu.columns" }, { tap: "kanban.board-menu.column.3" }, { tap: "kanban.column-menu.done" }, { wait: "kanban.board-menu.confirm" }, { sleep: 400 }, { shot: true }, { tap: "kanban.board-menu.confirm" }, { sleep: 400 }, { outside: true }] },
-  { name: "columnmenu-done-denied-th-light", route: B1, fail: { "PATCH /columns/k3": 403 }, absent: ["kanban.column-menu.done", "kanban.board-menu.sheet"], expect: "คุณยังไม่มีสิทธิ์จัดการคอลัมน์", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { hold: ["kanban.board.tab.2", 700] }, { tap: "kanban.column-menu.done" }, { sleep: 300 }, { outside: true }, { wait: "kanban.board.error" }, { sleep: 300 }] },
+  { name: "columnmenu-done-denied-th-light", route: B1, fail: { "PATCH /columns/k3": 403 }, absent: ["kanban.column-menu.done", "kanban.board-menu.sheet"], expect: "คุณยังไม่มีสิทธิ์จัดการคอลัมน์", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { hold: ["kanban.board.tab.2", 700] }, { tap: "kanban.column-menu.done" }, { tap: "kanban.board-menu.confirm" }, { wait: "kanban.board-menu.error" }, { sleep: 300 }, { shot: true }, { outside: true }, { wait: "kanban.board.error" }, { sleep: 300 }] },
   { name: "columnmenu-en-light", route: B1, lang: "en", steps: colMenu },
   { name: "boardmenu-can-th-light", route: B1, unstar: true, menuCan: { rename: false, createColumn: false, renameColumn: false, moveColumn: false, archiveColumn: false }, absent: ["kanban.board-menu.rename", "kanban.board-menu.columns"], expect: "คลังเก็บ", steps: bm },
   { name: "card-no-done-column-th-light", route: B1, nodone: true, writes: [], expect: "ยังไม่มีคอลัมน์งานเสร็จ", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { tap: "kanban.board.card.r1" }, ...onCard(), { tap: "kanban.card.done" }, { wait: "kanban.card.error" }, { sleep: 400 }] },
@@ -650,6 +656,7 @@ try {
       if (spec.k5c) {
         const got = k5cApi(m, r, Object.fromEntries(u.searchParams), req.postData(), spec, k5c, boardOf, live);
         if (got === "hang") return;
+        if (got === "off") return void req.abort("internetdisconnected");
         if (got) return j(got[0], got[1]);
       }
       const old = () => homeApi(m, r, req.postData(), { ...spec, k5b: true }, hm, () => cardApi(m, r, req.postData(), { live, boardOf, rich })) ?? cardApi(m, r, req.postData(), { live, boardOf, rich });

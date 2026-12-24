@@ -317,10 +317,12 @@ export class BoardStore {
   }
 
   // ───────── เมนูของบอร์ด (K5c) ─────────
-  /** คำสั่งคอลัมน์: ขึ้นจอทันที ส่งในคิวเดียวกับการย้ายการ์ด · ล้ม = เอาออก บอก แล้วโหลดของจริง */
-  private change(what: keyof Manage, play: Play, send: () => Promise<{ placedAt?: "between" | "end" } | void>): void {
+  /** คืน error ที่ทำให้ไม่สำเร็จ (null = สำเร็จ) — แผ่นที่ยังเปิดอยู่บังแถบของจอ ต้องบอกในแผ่นเอง
+   *  คำสั่งคอลัมน์: ขึ้นจอทันที ส่งในคิวเดียวกับการย้ายการ์ด · ล้ม = เอาออก บอก แล้วโหลดของจริง */
+  private change(what: keyof Manage, play: Play, send: () => Promise<{ placedAt?: "between" | "end" } | void>): Promise<unknown> {
     const d = this.data;
-    if (!d) return;
+    if (!d) return Promise.resolve(null);
+    let failed: unknown = null;
     const gen = this.gen;
     this.ops.push(play);
     this.put({ ...d, columns: play(d.columns), epoch: d.epoch + 1 });
@@ -337,6 +339,7 @@ export class BoardStore {
         if (r?.placedAt === "end") this.stale = true; // เพื่อนบ้านไม่อยู่แล้ว เซิร์ฟเวอร์วางไว้ท้ายบอร์ด
         this.deps.onWritten?.();
       } catch (e) {
+        failed = e;
         drop();
         this.stale = true;
         if (statusOf(e) === 403) {
@@ -351,6 +354,7 @@ export class BoardStore {
         this.end();
       }
     });
+    return this.queue.then(() => failed);
   }
   /** op columns.move · dir -1 = ซ้าย, 1 = ขวา · คืนลำดับใหม่ (-1 = เลื่อนไม่ได้) */
   moveColumn(columnId: string, dir: -1 | 1): number {
@@ -363,7 +367,7 @@ export class BoardStore {
     const key = this.deps.newKey();
     const col = cols[i]!;
     // ถูกเก็บไปแล้วโดยคนอื่น = ห้ามเสกกลับมา
-    this.change("moveColumn", (l) => (l.some((x) => x.id === columnId) ? placeColumn(l, col, at) : l), () => sendKeyed(() => api.moveColumn(columnId, at, key), this.deps.sleep));
+    void this.change("moveColumn", (l) => (l.some((x) => x.id === columnId) ? placeColumn(l, col, at) : l), () => sendKeyed(() => api.moveColumn(columnId, at, key), this.deps.sleep));
     return i + dir;
   }
   /** op columns.archive — เซิร์ฟเวอร์รับเฉพาะคอลัมน์ว่าง และไม่ใช่คอลัมน์สุดท้าย */
@@ -375,17 +379,17 @@ export class BoardStore {
     if (!api || !col || col.cards.length || cols.length < 2 || !this.data?.manage.dropColumn) return;
     const key = this.deps.newKey();
     this.deps.onNotice({ kind: "columnGone", col: col.name, undo: { column: col, nextId: cols[i + 1]?.id ?? null, prevId: cols[i - 1]?.id ?? null } });
-    this.change("dropColumn", (l) => l.filter((x) => x.id !== columnId), async () => void (await sendKeyed(() => api.archiveColumn(columnId, key), this.deps.sleep)));
+    void this.change("dropColumn", (l) => l.filter((x) => x.id !== columnId), async () => void (await sendKeyed(() => api.archiveColumn(columnId, key), this.deps.sleep)));
   }
   /** op columns.update (ธงคอลัมน์เสร็จ) — ตั้ง = การ์ดในคอลัมน์นับว่าเสร็จ · เอาออก = เวลาที่เสร็จของการ์ดในคอลัมน์ถูกล้าง (setColumnDone ใน moves.ts) */
-  setDoneColumn(columnId: string, on: boolean): void {
+  setDoneColumn(columnId: string, on: boolean): Promise<unknown> {
     const api = this.deps.api.manage;
     const col = this.data?.columns.find((x) => x.id === columnId);
-    if (!api || !col || col.isDoneColumn === on || !this.data?.manage.doneColumn) return;
+    if (!api || !col || col.isDoneColumn === on || !this.data?.manage.doneColumn) return Promise.resolve(null);
     const key = this.deps.newKey();
     const at = new Date(this.deps.nowMs()).toISOString();
     this.deps.onNotice({ kind: "doneColumn", col: col.name, on });
-    this.change("doneColumn", (l) => l.map((x) => (x.id === columnId ? { ...x, isDoneColumn: on, cards: x.cards.map((k) => ({ ...k, completedAt: on ? (k.completedAt ?? at) : null })) } : x)), async () => void (await sendKeyed(() => api.doneColumn(columnId, on, key), this.deps.sleep)));
+    return this.change("doneColumn", (l) => l.map((x) => (x.id === columnId ? { ...x, isDoneColumn: on, cards: x.cards.map((k) => ({ ...k, completedAt: on ? (k.completedAt ?? at) : null })) } : x)), async () => void (await sendKeyed(() => api.doneColumn(columnId, on, key), this.deps.sleep)));
   }
   /** op columns.restore (กลับมาท้ายบอร์ด) + columns.move (กลับที่เดิม) */
   private columnBack(u: { column: KbColumn; nextId: string | null; prevId: string | null }): void {
@@ -394,9 +398,10 @@ export class BoardStore {
     const at: Beside = u.nextId ? { beforeColumnId: u.nextId } : u.prevId ? { afterColumnId: u.prevId } : {};
     const [k1, k2] = [this.deps.newKey(), this.deps.newKey()];
     this.deps.onNotice({ kind: "columnBack" });
-    this.change("restoreColumn", (l) => (l.some((x) => x.id === u.column.id) ? l : placeColumn(l, u.column, at)), async () => {
+    void this.change("restoreColumn", (l) => (l.some((x) => x.id === u.column.id) ? l : placeColumn(l, u.column, at)), async () => {
       await sendKeyed(() => api.restoreColumn(u.column.id, k1), this.deps.sleep);
-      return sendKeyed(() => api.moveColumn(u.column.id, at, k2), this.deps.sleep);
+      // กู้สำเร็จแล้ว แค่ย้ายกลับที่เดิมไม่ได้ (เช่นไม่มีสิทธิ์ย้าย) = คอลัมน์อยู่ท้ายบอร์ด โหลดของจริง — ไม่ใช่การกู้ล้ม
+      return sendKeyed(() => api.moveColumn(u.column.id, at, k2), this.deps.sleep).catch(() => ({ placedAt: "end" as const }));
     });
   }
 
@@ -465,10 +470,11 @@ export class BoardStore {
     });
   }
   /** op boards.star · boards.watch / boards.unwatch — แตะรัว = ค่าสุดท้ายชนะ */
-  setFlag(f: Flag, on: boolean): void {
+  setFlag(f: Flag, on: boolean): Promise<unknown> {
     const api = this.deps.api.manage;
     const x = this.flags[f];
-    if (!api || this.seen(f) === null || this.seen(f) === on) return;
+    if (!api || this.seen(f) === null || this.seen(f) === on) return Promise.resolve(null);
+    let failed: unknown = null;
     const mine = ++x.n;
     const key = this.deps.newKey();
     x.want = on;
@@ -479,13 +485,18 @@ export class BoardStore {
         await sendKeyed(() => api.flag(f, on, key), this.deps.sleep);
         x.base = on;
       } catch (e) {
+        failed = e;
         if (statusOf(e) === 403) {
           if (!x.shut && this.alive) this.deps.onNotice({ kind: "denied", what: "flag" });
           x.shut = true;
         } else if (mine === x.n && this.alive) this.deps.onNotice({ kind: "failed", error: e });
       }
-      if (mine === x.n) x.want = null;
+      if (mine === x.n) {
+        x.want = null;
+        x.n++; // การอ่านที่เริ่มก่อนคำสั่งจบอาจเห็นค่าเก่า ห้ามใช้
+      }
       this.showFlags();
     });
+    return x.queue.then(() => failed);
   }
 }

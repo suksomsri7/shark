@@ -4,7 +4,7 @@
 //   🔴 กู้คืนส่งทีละคำสั่งตามลำดับ (`queue` การ์ดและคอลัมน์คิวเดียวกัน): เซิร์ฟเวอร์อ่านตำแหน่งท้ายสุดนอกธุรกรรม ส่งพร้อมกัน = ตำแหน่งชนกัน (คำขอใน K5c-notes)
 import type { BoardFetch } from "./boardStore";
 import { Lookup, type LookDeps } from "./lookup";
-import { codeOf, sendKeyed, statusOf, unanswered } from "./net";
+import { codeOf, inProgress, sendKeyed, statusOf, unanswered } from "./net";
 
 export type ArchCard = { id: string; title: string; at: string | null; by: string | null; column: string | null };
 export type ArchColumn = { id: string; name: string; at: string | null; cards: number };
@@ -30,6 +30,8 @@ export class ArchiveStore {
   private clock = 0;
   /** id → เวลาที่กู้สำเร็จ (null = ยังไม่รู้ผล) */
   private gone = new Map<string, number | null>();
+  /** คีย์ของแถวที่ส่งแล้วไม่รู้ผล — แตะซ้ำใช้คีย์เดิม เซิร์ฟเวอร์ไม่กู้ซ้ำ */
+  private keys = new Map<string, string>();
   private queue: Promise<void> = Promise.resolve();
   /** คำสั่งที่เข้าคิวก่อนเน็ตหลุดไม่ส่งต่อ */
   private gen = 0;
@@ -46,6 +48,8 @@ export class ArchiveStore {
       },
       onState: (s) => {
         if (s.result) for (const [id, t] of this.gone) if (t !== null && s.result.at > t) this.gone.delete(id);
+        // ไม่อยู่ในคลังแล้ว = ครั้งนั้นสำเร็จ · ถูกเก็บใหม่ทีหลังต้องเป็นคีย์ใหม่
+        if (s.result && s.q === "") for (const id of this.keys.keys()) if (![...s.result.rows.cards, ...s.result.rows.columns].some((x) => x.id === id)) this.keys.delete(id);
         this.emit();
       },
     });
@@ -95,7 +99,7 @@ export class ArchiveStore {
   /** แถวหายทันที · ส่งทีละคำสั่ง · ล้มกลางคิว = แถวที่ยังไม่สำเร็จกลับมา · ข้อความล้มไม่ถูกข้อความสำเร็จของแถวถัดไปทับ */
   private restore(what: "cards" | "columns", id: string, send: (key: string) => Promise<ArchNotice>): void {
     if (!this.data.can[what] || this.gone.has(id)) return;
-    const key = this.deps.newKey();
+    const key = this.keys.get(id) ?? this.deps.newKey();
     const gen = this.gen;
     const say = (n: ArchNotice) => {
       if (this.alive) this.deps.onNotice(n);
@@ -107,12 +111,15 @@ export class ArchiveStore {
       try {
         if (gen !== this.gen || this.denied[what]) throw new Dropped();
         const n = await sendKeyed(() => send(key), this.deps.sleep);
+        this.keys.delete(id);
         this.gone.set(id, ++this.clock);
         this.deps.onWritten();
         if (!this.failed) say(n);
       } catch (e) {
         this.gone.delete(id);
         this.failed++;
+        if (!(e instanceof Dropped) && (unanswered(e) || inProgress(e))) this.keys.set(id, key);
+        else if (!(e instanceof Dropped)) this.keys.delete(id);
         if (statusOf(e) === 403) {
           if (codeOf(e) === "scope_missing") this.denied[what] = true;
           else this.denied = { cards: true, columns: true };

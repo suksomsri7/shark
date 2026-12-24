@@ -37,8 +37,13 @@ export function columnRows({ manage: m, columns }: Pick<BoardData, "manage" | "c
   ];
   return on.flatMap(([id, show]) => (show ? [id] : []));
 }
-/** ปิดธงเสร็จของคอลัมน์ที่มีการ์ด = วันที่ทำเสร็จหายถาวร (เปิดกลับได้วันใหม่) ⇒ ถามก่อน */
-export const asksUndone = (col: KbColumn): boolean => col.isDoneColumn && col.cards.length > 0;
+/** สลับธงเสร็จแล้วกระทบการ์ดที่อยู่ในคอลัมน์ ⇒ ถามก่อนพร้อมจำนวน (null = ไม่ต้องถาม)
+ *  เปิด = การ์ดที่ยังไม่เสร็จนับว่าเสร็จทันที · ปิด = วันที่ทำเสร็จหายถาวร (เปิดกลับได้วันใหม่) */
+export function doneAsk(col: KbColumn): { on: boolean; n: number } | null {
+  const on = !col.isDoneColumn;
+  const n = on ? col.cards.filter((k) => !k.completedAt).length : col.cards.length;
+  return n ? { on, n } : null;
+}
 
 /** แม่แบบที่ใช้ได้ทุกธุรกิจ (scripts/seed-kanban-templates) */
 const GENERAL = "weekly";

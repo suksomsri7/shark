@@ -30,7 +30,7 @@ await build({
 });
 const M = await import(pathToFileURL(join(dir, "m.mjs")).href);
 rmSync(dir, { recursive: true, force: true });
-const { Lookup, NO_FILTER, isBlank, queriesOf, sortHits, runSearch, mergeLabels, ArchiveStore, BoardStore, CardStore, placeColumn, withDeadline, cardOf, archiveOf, manageApi, archiveApi, cardWrites, kanbanApi, templateOf, boardCanOf, boardRows, columnRows, asksUndone, canColumns, templatePick, templateWords, kbTranslate, onChanged, emitRestored } = M;
+const { Lookup, NO_FILTER, isBlank, queriesOf, sortHits, runSearch, mergeLabels, ArchiveStore, BoardStore, CardStore, placeColumn, withDeadline, cardOf, archiveOf, manageApi, archiveApi, cardWrites, kanbanApi, templateOf, boardCanOf, boardRows, columnRows, doneAsk, canColumns, templatePick, templateWords, kbTranslate, onChanged, emitRestored } = M;
 const from = (f) => import(pathToFileURL(join(SERVER, "src/lib", f)).href);
 const { KANBAN_OPS } = await from("modules/kanban/api/registry.ts");
 const { KANBAN_APP_ACCESS } = await from("modules/kanban/api/app-access.ts");
@@ -195,14 +195,30 @@ await test("แถวเมนูคอลัมน์: ลำดับตาม
   const { data } = (await boardRig(board({ A: ["a"], B: [], C: [] }))).s; eq([0, 1, 2].map((i) => columnRows(data, i)), [["rename", "right", "done", "add"], ["rename", "left", "right", "done", "add", "archive"], ["rename", "left", "done", "add", "archive"]], "ผู้ดูแล");
   eq(columnRows((await boardRig(board({ Z: [] }))).s.data, 0), ["rename", "done", "add"], "คอลัมน์เดียว"); const e = (await boardRig(board({ A: [], B: [] }, { role: "EDITOR" }))).s.data; eq([columnRows(e, 0), canColumns(e.manage)], [["rename", "right", "add"], true], "ผู้แก้ไข"); eq(canColumns((await boardRig(board({ A: [] }, { role: "VIEWER" }))).s.data.manage), false, "ผู้ดู");
 });
-await test("ข4 คอลัมน์งานเสร็จ: สลับแล้วขึ้นจอทันที การ์ดในคอลัมน์เสร็จ/ไม่เสร็จตาม · ส่งในคิวเดียวกับการย้าย · ค่าเดิมไม่ส่ง · ล้ม = กลับ · ปิดธงคอลัมน์ที่มีการ์ดต้องถามก่อน", async () => {
+await test("ข4 คอลัมน์งานเสร็จ: สลับแล้วขึ้นจอทันที การ์ดในคอลัมน์เสร็จ/ไม่เสร็จตาม · ส่งในคิวเดียวกับการย้าย · ค่าเดิมไม่ส่ง · ล้ม = กลับ · สลับธงคอลัมน์ที่มีการ์ดต้องถามก่อนพร้อมจำนวน", async () => {
   const r = await boardRig(board({ A: ["a"], B: [] })); const at = (i) => [r.s.data.columns[i].isDoneColumn, ...r.s.data.columns[i].cards.map((k) => !!k.completedAt)];
   r.s.setDoneColumn("B", false); r.s.setDoneColumn("B", true); await flush(); eq([at(1), r.m.sent("doneColumn").map((c) => c.args.slice(0, 2)), r.notices], [[true], [["B", true]], [{ kind: "doneColumn", col: "B", on: true }]], "ตั้ง");
   r.s.move("a", "B", 0); await flush(); eq([at(1), r.w.waiting()], [[true, true], ""], "ลากเข้า = เสร็จ รอคิว"); await r.m.ok("doneColumn"); await r.w.ok("move", { placedAt: "end" });
-  eq([asksUndone(r.s.data.columns[1]), asksUndone(r.s.data.columns[0]), asksUndone({ ...r.s.data.columns[1], cards: [] })], [true, false, false], "ถาม");
+  const c = (done, ...at) => ({ isDoneColumn: done, cards: at.map((completedAt) => ({ completedAt })) }); eq([doneAsk(r.s.data.columns[1]), doneAsk(c(true)), doneAsk(c(false, null, "t", null)), doneAsk(c(false, "t")), doneAsk(c(false))], [{ on: false, n: 1 }, null, { on: true, n: 2 }, null, null], "ถาม");
   r.s.setDoneColumn("B", false); await flush(); eq(at(1), [false, false], "เอาออก"); await r.m.no("doneColumn", err(500)); eq([at(1), r.notices.at(-1).kind, r.w.waiting()], [[true, true], "failed", "board"], "ล้ม");
   const one = await boardRig(board({ A: [], B: [] })); one.s.setDoneColumn("A", true); await flush(); await one.m.no("doneColumn", err(500)); eq(one.s.data.columns[0].isDoneColumn, false, "คอลัมน์ว่างล้มก็กลับ");
   const e = await boardRig(board({ A: [] }, { role: "EDITOR" })); e.s.setDoneColumn("A", true); await flush(); eq(e.m.waiting(), "", "ผู้แก้ไขไม่ส่ง");
+});
+await test("ค1 สวิตช์ล้ม: คืนเหตุให้แผ่นแสดง (500 · เน็ตหลุด · 403) · สำเร็จ/ไม่ได้ส่ง = null", async () => {
+  const r = await boardRig(board({ A: [], B: [] }, { watching: false })); const got = async (p, end) => { let v = "ค้าง"; void p.then((e) => (v = e)); await flush(); await end?.(); await flush(); return v === null ? null : (v.status ?? v.message ?? v); };
+  eq(await got(r.s.setDoneColumn("A", true), () => r.m.ok("doneColumn")), null, "สำเร็จ"); eq(await got(r.s.setDoneColumn("A", true)), null, "ค่าเดิม"); eq(await got(r.s.setDoneColumn("B", true), () => r.m.no("doneColumn", err(500))), 500, "500"); await r.w.ok("board", board({ A: [], B: [] }, { watching: false }));
+  eq(await got(r.s.setDoneColumn("B", true), async () => { await r.m.no("doneColumn", new Error("net")); await r.m.no("doneColumn", new Error("net")); }), "net", "เน็ตหลุด"); await r.w.ok("board", board({ A: [], B: [] }, { watching: false })); eq(await got(r.s.setDoneColumn("B", true), () => r.m.no("doneColumn", err(403, "scope_missing"))), 403, "403");
+  eq(await got(r.s.setFlag("watching", true), () => r.m.no("flag", err(500))), 500, "แจ้งเตือน"); eq([await got(r.s.setFlag("watching", true), () => r.m.ok("flag")), r.s.data.watching], [null, true], "แจ้งเตือนสำเร็จ");
+});
+await test("จ1 ดาว/แจ้งเตือน: อ่านที่เริ่มระหว่างคำสั่งค้าง ตอบค่าเก่ามาหลังคำสั่งสำเร็จ = ไม่ทับ · อ่านใหม่หลังจบใช้ได้", async () => {
+  const r = await boardRig(board({ A: [] }, { watching: false })); await r.s.learnStar(async () => false); r.s.setFlag("starred", true); r.s.setFlag("watching", true); await flush(); let late; const p = r.s.learnStar(() => new Promise((ok) => (late = ok))); void r.s.load(); await flush();
+  await r.m.ok("flag"); await r.m.ok("flag"); late(false); await p; await r.w.ok("board", board({ A: [] }, { watching: false })); eq([r.s.data.starred, r.s.data.watching], [true, true], "ค่าเก่าไม่ทับ");
+  await r.s.learnStar(async () => false); void r.s.load(); await flush(); await r.w.ok("board", board({ A: [] }, { watching: false })); eq([r.s.data.starred, r.s.data.watching], [false, false], "อ่านใหม่");
+});
+await test("จ2 ย้อนการเก็บคอลัมน์: กู้สำเร็จแต่ย้ายกลับไม่ได้ (403) = คอลัมน์กลับมา สิทธิ์อื่นไม่หาย ไม่บอกว่าไม่มีสิทธิ์ โหลดตำแหน่งจริง · กู้เองถูก 403 = ปิดตามเดิม", async () => {
+  const b = board({ A: ["a"], B: [], C: [] }); const r = await boardRig(b); r.s.archiveColumn("B"); await flush(); await r.m.ok("archiveColumn"); r.s.undo(r.notices[0].undo); await flush(); await r.m.ok("restoreColumn"); await r.m.no("moveColumn", err(403, "scope_missing"));
+  eq([may(r), r.kinds(), r.w.waiting()], [ALL, "columnGone,columnBack", "board"], "ผล"); await r.w.ok("board", board({ A: ["a"], C: [], B: [] })); eq(r.cols(), "ACB", "ท้ายบอร์ด");
+  const q = await boardRig(b); q.s.archiveColumn("B"); await flush(); await q.m.ok("archiveColumn"); q.s.undo(q.notices[0].undo); await flush(); await q.m.no("restoreColumn", err(403, "scope_missing")); eq([may(q), q.notices.at(-1).kind], ["dropColumn,rename,archive", "denied"], "กู้ถูกปฏิเสธ");
 });
 await test("เก็บบอร์ด: สำเร็จ = จอต้องออก · ล้ม = โยนให้แผ่น", async () => {
   const r = await boardRig(board({ A: [] })); const p = r.s.archive("k1").catch((e) => e.status); await flush(); await r.m.no("archive", err(500)); eq(await p, 500, "ล้ม"); const q = r.s.archive("k2"); await flush(); await r.m.ok("archive"); eq(await q, true, "สำเร็จ");
@@ -285,6 +301,11 @@ await test("ข1 ล้มกลางคิว: แถวที่ล้มก�
   const a = await three(); await a.ok("restoreCard", { columnId: "A" }); await a.no("restoreCard", err(500)); eq([a.ids(), a.waiting()], ["2", "restoreCard"], "ส่งต่อ"); await a.ok("restoreCard", { columnId: "A" }); eq([a.ids(), a.kinds(), a.notices.at(-1).n, a.waiting()], ["2", "cardBack,failed", 1, "list"], "ล้มหนึ่ง");
   const b = await three(); await b.ok("restoreCard", { columnId: "A" }); await b.no("restoreCard", new Error("net")); await b.no("restoreCard", new Error("net")); eq([b.ids(), b.kinds(), b.notices.at(-1).n, b.sent("restoreCard").length, b.waiting()], ["23", "cardBack,failed", 2, 3, "list"], "เน็ตหลุด"); await b.ok("list", { cards: ROWS(3).cards.slice(1), columns: [] }); b.s.restoreCard("2"); await flush(); await b.ok("restoreCard", { columnId: "A" }); eq(b.notices.at(-1).kind, "cardBack", "กดใหม่ได้");
   const c = await three(); await c.no("restoreCard", err(403, "scope_missing")); eq([c.ids(), c.kinds(), c.sent("restoreCard").length, c.s.data.can], ["123", "denied", 1, { cards: false, columns: true }], "403");
+});
+await test("จ4 กู้แล้วไม่รู้ผล แตะซ้ำ = คีย์เดิม · ได้คำตอบล้มแล้ว = คีย์ใหม่ · แถวหายจากคลังไปแล้วถูกเก็บใหม่ = คีย์ใหม่", async () => {
+  const keys = (r) => r.sent("restoreCard").map((c) => c.args[1]); const lost = async (r) => { r.s.restoreCard("1"); await flush(); await r.no("restoreCard", new Error("net")); await r.no("restoreCard", new Error("net")); };
+  const r = await archRig(); await lost(r); await r.no("list", new Error("net")); r.s.restoreCard("1"); await flush(); eq(keys(r), ["key1", "key1", "key1"], "ไม่รู้ผล"); await r.no("restoreCard", err(500)); await r.ok("list", ROWS()); r.s.restoreCard("1"); await flush(); eq(keys(r).at(-1), "key2", "รู้ผลแล้ว");
+  const q = await archRig(); await lost(q); await q.ok("list", { cards: [], columns: [] }); void q.s.refresh(); await flush(); await q.ok("list", ROWS()); q.s.restoreCard("1"); await flush(); eq(keys(q).at(-1), "key2", "เก็บใหม่");
 });
 await test("คลัง viewerCan: เซิร์ฟเวอร์บอกว่ากู้การ์ด/คอลัมน์ไม่ได้ = ไม่มีปุ่มตั้งแต่แรก · ไม่บอก = ตามยศ", async () => {
   for (const [v, want] of [[{ moveCard: true, createCard: true }, [true, true]], [{ restoreCard: false, restoreColumn: true }, [false, true]], [{ restoreCard: true, restoreColumn: false }, [true, false]]]) { const { can } = (await archRig(board({ A: [] }, { viewerCan: boardCanOf(v) }))).s.data; eq([can.cards, can.columns], want, JSON.stringify(v)); }
