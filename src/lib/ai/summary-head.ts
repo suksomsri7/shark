@@ -9,6 +9,7 @@ export function summaryHead(summary: string): string {
 
 /**
  * H2-R3b ▸ บรรทัดหัวที่คืนให้ผู้เรียกเครื่องมือ: AI ภายนอก (MCP · คีย์ API) = `publicHead` ซึ่งไม่มีชื่อ/เลขที่ที่ได้จากการค้นรหัส ·
+ *   ครอบเครื่องมือบัญชี · สมาชิก · CRM เท่านั้น — ยังไม่ครอบทุกทาง (`tools-write-kit.ts` · `tools.ts` · `tools-pos.ts` คืนสรุปเดิม · หัว CRM ยังมีชื่อขั้น/พนักงาน — ledger/hide-ai/FOLLOWUPS.md) ·
  *   โมเดลของเราเองในแชทของคน = หัวเต็มเหมือนเดิม · บันทึกภายใน (การกระทำ · บทสรุปชุด · จอทีมงาน) อ่านหัวเต็มจาก `summary` ที่เก็บไว้ ◂
  */
 export function headForCaller(ctx: { external?: unknown; actor?: { kind?: string } | null }, o: { summary: string; publicHead: string }): string {

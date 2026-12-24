@@ -12,7 +12,7 @@ import { createProposal, type ProposalKind } from "./proposals";
 import { headForCaller, isOutsideCaller, summaryHead } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { hrHiddenFrom } from "./tools-hr"; // HRAPI-FINAL-FIX (B1) ◂
-import { withoutPayroll } from "@/lib/modules/account/payroll-tool-mask"; // HRAPI-INT-3 (X1) ◂
+import { proposalWithoutPayroll } from "@/lib/modules/account/payroll-tool-mask"; // HRAPI-INT-3 (X1) ◂
 import { actorProblem, aiActorMembership, aiActorUserId, keyPermissions, type AiActor } from "./actor";
 import { toMemberActor } from "@/lib/modules/member/access";
 import { createHash } from "node:crypto";
@@ -89,9 +89,11 @@ export function accountTools(): AiTool[] {
       );
       // waiting: user_confirm = ยังไม่ทำ ต้องรอ user กดยืนยัน (รูปแบบเดียวกับ action tool เดิมทุกตัว)
       // HRAPI-INT-3 (X1) ▸ การ์ดในแอปเต็มเหมือนเดิม — ข้อความที่คืนแอปภายนอกไม่บอกรายการเงินเดือน ◂
-      const book = (outcome.payload as { systemId?: string }).systemId ?? "";
-      const told = (runOpts.asker as { payHidden?: boolean } | null)?.payHidden ? await withoutPayroll({ tenantId: ctx.tenantId, systemId: book }, { summary: headForCaller(ctx, outcome) }) : { summary: headForCaller(ctx, outcome) };
-      return JSON.stringify({ proposalId: p.id, summary: summaryHead(told.summary), waiting: "user_confirm" });
+      //   H2-R3c ▸ ซ่อนจากสรุปเต็ม + รหัสที่อ้างก่อน แล้วค่อยเลือกหัว (หัวของ AI ภายนอกไม่มีเลขใบให้ตัวซ่อนจับ) ◂
+      const { systemId: book, input, params } = outcome.payload as { systemId?: string; input?: unknown; params?: unknown };
+      const told = { summary: outcome.summary, publicHead: outcome.publicHead };
+      const seen = (runOpts.asker as { payHidden?: boolean } | null)?.payHidden ? await proposalWithoutPayroll({ tenantId: ctx.tenantId, systemId: book ?? "" }, [input, params], told) : told;
+      return JSON.stringify({ proposalId: p.id, summary: headForCaller(ctx, seen), waiting: "user_confirm" });
     },
   }));
 }

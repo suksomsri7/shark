@@ -31,13 +31,14 @@ import { ACCOUNT_OPS } from "@/lib/modules/account/api/registry";
 import { mapError } from "@/lib/modules/account/api/respond";
 import { vatRateBpAt } from "@/lib/modules/account/legal-values";
 import { publicCitationTh, publicNoteTh } from "@/lib/core/settings/legal/warnings"; // ACC T4 Job 0 ◂
-import { withoutPayroll } from "@/lib/modules/account/payroll-tool-mask"; // HRAPI-INT-3 (X1) ◂
+import { proposalWithoutPayroll, withoutPayroll } from "@/lib/modules/account/payroll-tool-mask"; // HRAPI-INT-3 (X1) ◂
 import { detailsMessageTh, runOpAsActor, validateOpInput, validateWith } from "@/lib/modules/account/api/run";
 import {
   FenceAckNeeded,
   IRREVERSIBLE_TEXT,
   POSTING_OPS,
   assistantLimitFor,
+  bahtTh,
   docVatModeOf,
   fenceAmountOf,
   postingAmountOf,
@@ -1104,7 +1105,16 @@ export async function runAccountTool(
     // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ของคนกดตรวจซ้ำตอนกด)
     // ACC T7.6 ▸ รั้ว: ผู้ถามต้องทำ op นี้ได้เอง · วงเงินของบทบาท · งานกลับไม่ได้ = สองชั้น · `acknowledge` ของโมเดลถูกตัด ◂
     const fenced = await fenceProposal(prepared, tenantId, system.id, opts);
-    if ("error" in fenced) return { mode: "error", error: fenced.error };
+    if ("error" in fenced) {
+      // H2-R3c ▸ ข้อความเกินวงเงินบอกยอดของใบ — ใบเงินเดือนสำหรับแอปที่ไม่ได้ติ๊กเงินเดือน: ป้ายจำกัดสิทธิ์แทนยอด ◂
+      if (fenced.amountText && opts.asker?.payHidden) {
+        const amount = fenced.amountText;
+        const { text } = await summarize(prepared, tenantId, system.id);
+        const seen = await proposalWithoutPayroll({ tenantId, systemId: system.id }, [prepared.input, prepared.params, text.split("\n")], { amount });
+        return { mode: "error", error: fenced.error.replace(amount, () => seen.amount) };
+      }
+      return { mode: "error", error: fenced.error };
+    }
     const { text: summary, publicHead } = await summarize(prepared, tenantId, system.id);
     return {
       mode: "propose",
@@ -1150,7 +1160,7 @@ async function fenceProposal(
   tenantId: string,
   systemId: string,
   opts: { viewer?: MembershipCtx | null; askerUserId?: string | null; external?: ProposalFence["external"] },
-): Promise<{ error: string } | { fence: ProposalFence; twoStep: boolean }> {
+): Promise<{ error: string; amountText?: string } | { fence: ProposalFence; twoStep: boolean }> {
   const op = prepared.op;
   if (opts.viewer && !membershipCanAccount(opts.viewer, op.action) && !(op.altActions ?? []).some((a) => membershipCanAccount(opts.viewer!, a))) {
     return { error: `คุณไม่มีสิทธิ์ "${ownAiEnabled() ? op.label : neutralAiWords(op.label)}" ในระบบบัญชีเอง — ${ownAiEnabled() ? "เลขา" : "AI ภายนอก"}จึงเสนอรายการนี้แทนคุณไม่ได้ (ต้องมีสิทธิ์ ${op.action}) ขอให้เจ้าของร้านเปิดสิทธิ์ หรือให้ผู้มีสิทธิ์เป็นผู้สั่ง` };
@@ -1169,7 +1179,7 @@ async function fenceProposal(
     const lim = await assistantLimitFor(tenantId, systemId, opts.viewer, opts.askerUserId ?? null);
     limit = { roleName: lim.roleName, limitSatang: lim.limitSatang };
     if (lim.limitSatang !== null && facts.fence.amountUnknown) return { error: unreadableAmountMessage("asker", lim) }; // H2-R2 (S2) ◂
-    if (lim.limitSatang !== null && facts.fence.amountSatang > lim.limitSatang) return { error: overLimitMessage("asker", facts.fence.amountSatang, lim) };
+    if (lim.limitSatang !== null && facts.fence.amountSatang > lim.limitSatang) return { error: overLimitMessage("asker", facts.fence.amountSatang, lim), amountText: `ยอด ${bahtTh(facts.fence.amountSatang)}` };
   }
   const fence: ProposalFence = {
     askedBy: opts.viewer ? { userId: opts.askerUserId ?? null, role: opts.viewer.role ?? null } : null,
