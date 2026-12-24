@@ -7,13 +7,15 @@
 
 import { z } from "zod";
 import { csvRow } from "@/lib/core/csv";
-import { ApiError } from "@/lib/api/respond";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { listActivity } from "../../activity";
 import * as importer from "../../import";
 import { linkIdentityToMember } from "../../identities";
 import { exportMembers, listMembers, type ListMembersOptions, type MemberSort } from "../../list";
+import { channelsWithStatus } from "../../channels-status";
 import * as profile from "../../profile";
 import { memberActorOf, memberCtxOf } from "../actor";
+import { recordedUnitOf, seesMember } from "../app-loyalty";
 import { identityRow, jsonSafe } from "../serialize";
 import { defineMemberOp, type ApiOp } from "../op";
 
@@ -310,6 +312,10 @@ const createInput = z
       .max(20)
       .optional()
       .describe("Marketing consent per channel, using the keys from GET /channels."),
+    marketingConsent: z
+      .boolean()
+      .optional()
+      .describe("One switch for the whole shop: true records consent for every channel the shop can actually send on today. A channel listed in `consents` keeps the value given there."),
     source: z.enum(SOURCES).describe("How this person reached the shop. An API key that does not know should send API."),
     sourceDetail: z.record(z.string(), z.string()).optional().describe("Free form detail of the source, for example { linkCode: 'fb-sep' }."),
     sourceChannel: z.string().trim().max(30).nullish().describe("Channel key from GET /channels, when the source is a channel."),
@@ -318,6 +324,13 @@ const createInput = z
     tags: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
   })
   .strict();
+
+/** ความยินยอมของทุกช่องทางที่ร้านส่งได้จริงวันนี้ (`channelsWithStatus`) — ช่องที่ระบุมาเองคงค่าเดิม */
+async function consentEverywhere(tenantId: string, given: { channel: string; granted: boolean; source?: string }[]) {
+  const named = new Set(given.map((c) => c.channel.toUpperCase()));
+  const rest = (await channelsWithStatus(tenantId)).filter((c) => c.canConsent && c.connected && !named.has(c.key));
+  return [...given, ...rest.map((c) => ({ channel: c.key, granted: true }))];
+}
 
 const membersCreate = defineMemberOp({
   id: "members.create",
@@ -337,12 +350,20 @@ const membersCreate = defineMemberOp({
   input: createInput,
   test: "M1.11-S2.4",
   async handler({ actor, input, idempotencyKey }) {
+    const { marketingConsent, ...fields } = input;
     const res = await profile.createMember(memberCtxOf(actor), memberActorOf(actor), {
-      ...input,
+      ...fields,
+      ...(marketingConsent ? { consents: await consentEverywhere(actor.tenantId, input.consents ?? []) } : {}),
+      // native M5a: คนในแอปที่ดูแลสาขาเดียว = สมาชิกของสาขานั้น (ไม่เติม = สมัครเสร็จแล้วคนสมัครเปิดดูไม่ได้) · คีย์ API/ข้อเสนอ = ค่าที่ส่งมา
+      homeUnitId: recordedUnitOf(actor, input.homeUnitId),
       // ที่มาแบบละเอียด: บันทึกชื่อคีย์ไว้เสมอ ⇒ ย้อนอ่านได้ว่า "แอปไหนพาคนนี้เข้ามา"
       sourceDetail: { ...(input.sourceDetail ?? {}), apiKeyName: actor.keyName },
       idempotencyKey: idempotencyKey ?? null,
     });
+    // native M5a: ซ้ำกับคนที่ผู้สมัครมองไม่เห็น — ห้ามคืนชื่อ/รหัส/แต้ม (พิมพ์เบอร์ไล่ดูลูกค้าสาขาอื่นได้) · ไม่มีอะไรถูกเขียน
+    if (actor.via === "app" && !res.created && !(await seesMember(actor, res.customerId))) {
+      throw nothingWritten(new ApiError(409, "duplicate", "เบอร์หรืออีเมลนี้เป็นสมาชิกของสาขาอื่นแล้ว — ให้สาขานั้นหรือเจ้าของร้านช่วยตรวจสอบ", "This phone or email already belongs to a member of another branch.", "member_of_other_branch"));
+    }
     return jsonSafe(res);
   },
 });

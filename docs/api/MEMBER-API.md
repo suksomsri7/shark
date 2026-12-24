@@ -1,7 +1,7 @@
 # Lekaa Member API
 
 Machine readable contract: `/api/v1/member/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 213 operations.
+Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 217 operations.
 Generated from the operation registry by `scripts/gen-member-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -130,7 +130,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 98 of the 213 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 100 of the 217 operations.
 
 #### `apikeys.list`
 
@@ -1272,6 +1272,17 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/segments" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `settings.visibility.get`
+
+**GET /settings/visibility** - Whether staff who are limited to a branch can see every member of this member system (`allBranches`). Off by default: they see members of their own branches and members who have visited them. · scope: `member.customer.read` · read
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/member/settings/visibility" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `settings.get`
 
 **GET /settings** - Settings of this member system in one call: reviews, the referral programme, member notifications (templates, quiet hours, consent switches), gift cards and the scheduled report email. · scope: `member.settings.manage` · read · AI tool: `member_settings`
@@ -1374,6 +1385,17 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/tiers" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `units.mine`
+
+**GET /units/mine** - Branches of this member system the caller can record work at (id and name). Use the ids as `unitId` or `homeUnitId`. `scoped: true` means the caller is limited to these branches, so one of them has to be sent when there is more than one. · scope: `member.customer.read` · read
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/member/units/mine" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `vouchers.templates.list`
 
 **GET /vouchers/templates** - The voucher templates the shop has set up, with how many were issued from each. · scope: `member.promo.manage` · read · AI tool: `member_voucher_templates`
@@ -1448,7 +1470,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 107 of the 213 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 108 of the 217 operations.
 
 #### `apikeys.create`
 
@@ -2320,6 +2342,26 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/points/credit" \
   -d '{"points":1,"reason":"reason for the audit log"}'
 ```
 
+#### `points.earnPurchase`
+
+**POST /members/{id}/points/earn-purchase** - Give a member the points a purchase earns. Send the amount spent, never a number of points: the shop's own earning rules, tier multiplier, daily cap and expiry apply exactly as they do at the register. Not tied to a bill, so do not use it for a sale the register already rewarded. An amount that earns nothing answers 409 with the reason in `hint` (`below_minimum`, `daily_cap` or `points_off`). · scope: `member.point.adjust` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `amountSatang` | integer | yes | Amount spent, in satang. · min 1 · max 100000000 |
+| `unitId` | string or null | no | Branch of the purchase. Decides which point system applies. · max length 40 |
+| `note` | string or null | no | Shown on the member's point history, for example a paper receipt number. · max length 200 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/points/earn-purchase" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"amountSatang":1}'
+```
+
 #### `points.transfer`
 
 **POST /members/{id}/points/transfer** - Move points from this member to another one. Only the member themself may do this, from a customer session and with a one time code they just received; a shop key is refused on purpose. · scope: `member.point.transfer` · write
@@ -2610,6 +2652,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/resolve" \
 | `gender` | string or null | no | max length 20 |
 | `fields` | object | no | Custom field values keyed by field key, as listed by GET /fields/layout. |
 | `consents` | array of object | no | Marketing consent per channel, using the keys from GET /channels. · max 20 items |
+| `marketingConsent` | boolean | no | One switch for the whole shop: true records consent for every channel the shop can actually send on today. A channel listed in `consents` keeps the value given there. |
 | `source` | enum("WALK_IN", "POS", "BOOKING", "LINE_OA", "LIFF", "WEB_FORM", "CHAT", "REFERRAL", "IMPORT", "CRM", "CAMPAIGN", "API", "MARKETPLACE", "APP", "OTHER") | yes | How this person reached the shop. An API key that does not know should send API. |
 | `sourceDetail` | object | no | Free form detail of the source, for example { linkCode: 'fb-sep' }. |
 | `sourceChannel` | string or null | no | Channel key from GET /channels, when the source is a channel. · max length 30 |
@@ -3010,7 +3053,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/rewards/123" \
 
 #### `rewards.cancel`
 
-**POST /rewards/redemptions/{id}/cancel** - Cancel a redemption and give the points, stamps and stock back to the member. · scope: `member.loyalty.fulfil` · write · AI tool: `member_reward_cancel`
+**POST /rewards/redemptions/{id}/cancel** - Cancel a redemption and give the points, stamps and stock back to the member. Cancelling again refunds nothing more and says `already: true`. · scope: `member.loyalty.fulfil` · write · AI tool: `member_reward_cancel`
 
 Path parameters: `id` (required).
 
@@ -3028,7 +3071,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/rewards/redemptions/123/canc
 
 #### `rewards.fulfil`
 
-**POST /rewards/redemptions/{id}/fulfil** - Mark a redemption as collected. Calling it twice is safe; the second call changes nothing. · scope: `member.loyalty.fulfil` · write · AI tool: `member_reward_fulfil`
+**POST /rewards/redemptions/{id}/fulfil** - Mark a redemption as collected. Calling it twice is safe: the second call changes nothing and says `already: true` with who handed it over and when. · scope: `member.loyalty.fulfil` · write · AI tool: `member_reward_fulfil`
 
 Path parameters: `id` (required).
 
@@ -3623,7 +3666,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Danger operations
 
-Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 213 operations.
+Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 9 of the 217 operations.
 
 #### `apikeys.revoke`
 
@@ -3762,6 +3805,24 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/segments/123" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"reason":"reason for the audit log","confirm":true}'
+```
+
+#### `settings.visibility.set`
+
+**PUT /settings/visibility** - Let staff of every branch see all members of this member system, or limit them to their own branches again. This widens who can see personal data. It does not change what staff may do, which branch their work is recorded at, or who can open sensitive fields. · scope: `member.privacy.manage` · danger
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `allBranches` | boolean | yes | - |
+| `reason` | string | yes | Why the setting is changing. Stored in the audit log. · min length 5 · max length 200 |
+| `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/member/settings/visibility" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"allBranches":true,"reason":"reason for the audit log","confirm":true}'
 ```
 
 #### `webhooks.delete`

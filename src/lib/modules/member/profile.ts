@@ -24,6 +24,7 @@ import * as approval from "@/lib/modules/approval/service";
 import { systemForUnit, unitsForSystem } from "@/lib/modules/system/service";
 import { prisma } from "./db";
 import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
+import { seesAllBranches } from "./visibility";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import * as fields from "./fields";
 import * as sources from "./sources";
@@ -473,6 +474,7 @@ async function loadCustomer(ctx: MemberCtx, id: string, tx?: Tx): Promise<Custom
 /**
  * ขอบเขตสาขา (§6.1): STAFF/MANAGER ที่ถูกจำกัดสาขา เห็นสมาชิกที่ **สาขาหลัก** อยู่ในสิทธิ์ตน
  * หรือสมาชิกที่ **เคยมาใช้บริการที่สาขาตน** (MemberActivity.unitId) — นอกนั้น = ไม่พบ (ไม่ใช่ 403)
+ * เว้นแต่ร้านเปิดสวิตช์ให้เห็นทุกสาขา (`visibility.ts`)
  */
 async function assertVisible(ctx: MemberCtx, actor: MemberActor, customer: CustomerRow, tx?: Tx): Promise<void> {
   if (actor.role === "CUSTOMER") {
@@ -484,7 +486,7 @@ async function assertVisible(ctx: MemberCtx, actor: MemberActor, customer: Custo
   const seen = await db(tx).memberActivity.count({
     where: { tenantId: ctx.tenantId, customerId: customer.id, unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } },
   });
-  if (seen === 0) throw new MemberNotFoundError(NOT_FOUND_MSG);
+  if (seen === 0 && !(await seesAllBranches(ctx, db(tx)))) throw new MemberNotFoundError(NOT_FOUND_MSG);
 }
 
 /**

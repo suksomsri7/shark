@@ -11,8 +11,11 @@
 
 import { z } from "zod";
 import * as point from "@/lib/modules/point";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
+import { loadVisibleMember } from "../../profile";
 import { quoteApply } from "../../wallet";
 import { memberActorOf, memberCtxOf } from "../actor";
+import { recordedUnitOf } from "../app-loyalty";
 import { loyaltyCtx, pointCtx } from "../loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
@@ -169,6 +172,50 @@ const quoteBurn = defineMemberOp({
       note: line?.note ?? null,
       reason: conflict?.message ?? null,
     });
+  },
+});
+
+const EARN_REFUSED_EN: Record<point.PurchaseEarnRefusal, string> = {
+  points_off: "This shop has turned off earning points.",
+  below_minimum: "This amount is too small to earn a single point.",
+  daily_cap: "This member has already earned the daily maximum.",
+};
+
+const earnPurchase = defineMemberOp({
+  id: "points.earnPurchase",
+  method: "POST",
+  path: "/members/{id}/points/earn-purchase",
+  kind: "write",
+  // คีย์ปรับแต้ม ไม่ใช่คีย์ประทับตรา: ยอดซื้อมาจากคนกรอก (ไม่มีบิลยืนยัน) — ความเสี่ยงเท่ากับการให้แต้มด้วยมือ
+  action: "member.point.adjust",
+  summary:
+    "Give a member the points a purchase earns. Send the amount spent, never a number of points: the shop's own earning rules, tier multiplier, daily cap and expiry apply exactly as they do at the register. Not tied to a bill, so do not use it for a sale the register already rewarded. An amount that earns nothing answers 409 with the reason in `hint` (`below_minimum`, `daily_cap` or `points_off`).",
+  label: "ให้แต้มจากยอดซื้อ",
+  input: z
+    .object({
+      amountSatang: z.number().int().min(1).max(point.MAX_PURCHASE_SATANG).describe("Amount spent, in satang."),
+      unitId: z.string().trim().max(40).nullish().describe("Branch of the purchase. Decides which point system applies."),
+      note: z.string().trim().max(200).nullish().describe("Shown on the member's point history, for example a paper receipt number."),
+    })
+    .strict(),
+  test: "M5.1-S7",
+  async handler({ actor, params, input, idempotencyKey }) {
+    const member = await loadVisibleMember(memberCtxOf(actor), memberActorOf(actor), idOf(params.id));
+    const b = await loyaltyCtx(actor, input.unitId ?? null);
+    try {
+      return jsonSafe(
+        await point.earnFromPurchase(pointCtx(b), {
+          customerId: member.id,
+          amountSatang: input.amountSatang,
+          unitId: recordedUnitOf(actor, input.unitId),
+          note: input.note ?? null,
+          idempotencyKey: `api.points.earnPurchase:${idempotencyKey}`,
+        }),
+      );
+    } catch (e) {
+      if (!(e instanceof point.PurchaseEarnRefused)) throw e;
+      throw nothingWritten(new ApiError(409, "state_conflict", e.message, EARN_REFUSED_EN[e.reason], e.reason));
+    }
   },
 });
 
@@ -432,6 +479,7 @@ export const POINTS_OPS: ApiOp[] = [
   ledger,
   quoteEarn,
   quoteBurn,
+  earnPurchase,
   credit,
   adjust,
   transfer,

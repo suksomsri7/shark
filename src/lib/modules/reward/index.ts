@@ -40,6 +40,8 @@ export {
   /** ส่งมอบ / ยกเลิก (คืนแต้ม/สแตมป์/สต็อก) — ต้องมีสิทธิ์ `member.loyalty.fulfil` */
   fulfilV2,
   cancelV2,
+  /** native M5a — ส่งมอบใบที่ถูกยกเลิก (คืนแต้มแล้ว) */
+  RewardCancelledError,
   /** cron รายวัน — รายการที่หมดอายุรับของทุกร้าน */
   expireDue,
   /** หารายการด้วย qrCode หรือ code (v1) — ใช้ที่แผงรับของหน้าร้าน */

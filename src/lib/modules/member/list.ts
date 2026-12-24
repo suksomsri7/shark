@@ -16,6 +16,7 @@ import { writeAudit } from "@/lib/core/audit";
 import { csvRow } from "@/lib/core/csv";
 import { prisma } from "./db";
 import { coversUnit, hasMemberPerm, isUnitScoped, canReadMember, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
+import { seesAllBranches } from "./visibility";
 import { evaluateSensitiveAccess, logAccessMany, type MemberCtx, type SensitiveDecision, type SensitiveTarget } from "./privacy";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import * as fields from "./fields";
@@ -157,19 +158,27 @@ export function actorScopeWhere(actor: MemberActor): Prisma.CustomerWhereInput |
   return { OR: [{ homeUnitId: { in: actor.unitAccess } }, { activities: { some: { unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } } } }] };
 }
 
+/** ขอบเขตที่ใช้กับ "การเห็นสมาชิก" ของระบบนี้ = `actorScopeWhere` เว้นแต่ร้านเปิดสวิตช์ให้เห็นทุกสาขา (`visibility.ts`) */
+async function visibleWhere(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor): Promise<Prisma.CustomerWhereInput | null> {
+  const scope = actorScopeWhere(actor);
+  return scope && (await seesAllBranches(ctx)) ? null : scope;
+}
+
 /** native M5a — ใน id ที่ให้มา คนนี้มองเห็นใครบ้าง (ด่านเดียวกับหน้ารายชื่อ/โปรไฟล์) — โมดูลอื่นใช้กรองรายการของตัวเอง */
 export async function visibleMemberIds(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor, customerIds: string[]): Promise<Set<string>> {
   const ids = [...new Set(customerIds)];
   if (ids.length === 0 || !canReadMember(actor)) return new Set();
   const rows = await prisma.customer.findMany({
-    where: { id: { in: ids }, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, AND: [actorScopeWhere(actor) ?? {}] },
+    where: { id: { in: ids }, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, AND: [(await visibleWhere(ctx, actor)) ?? {}] },
     select: { id: true },
   });
   return new Set(rows.map((r) => r.id));
 }
 
-async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersOptions): Promise<Prisma.CustomerWhereInput> {
+/** `ownBranches` = ไม่ใช้สวิตช์ "เห็นทุกสาขา" (ไฟล์ส่งออก: ข้อมูลส่วนบุคคลจำนวนมากออกนอกระบบ — ไม่ใช่แค่การเห็น) */
+async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersOptions, ownBranches = false): Promise<Prisma.CustomerWhereInput> {
   const AND: Prisma.CustomerWhereInput[] = [];
+  const scope = ownBranches ? actorScopeWhere(actor) : await visibleWhere(ctx, actor);
 
   if (opts.status) {
     if (!STATUS_VALUES.includes(opts.status)) throw new MemberInputError(`สถานะ "${opts.status}" ไม่ถูกต้อง`);
@@ -203,7 +212,7 @@ async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersO
   if (opts.unit) {
     // ขอสาขาที่ actor เองไม่มีสิทธิ์ดูแล → ไม่มีทางเจอ (ไม่รั่วว่าใครอยู่สาขานั้นผ่านการ "เคยมีกิจกรรม" ข้ามสาขา
     // ของ actor เอง — ต่างจาก scope ปริยายด้านล่างที่ตั้งใจ OR กับกิจกรรมของ "สาขาตน" เมื่อไม่ได้ระบุ unit เอง)
-    if (isUnitScoped(actor) && !coversUnit(actor, opts.unit)) AND.push({ id: "__unit_outside_actor_scope__" });
+    if (scope && !coversUnit(actor, opts.unit)) AND.push({ id: "__unit_outside_actor_scope__" });
     else AND.push({ homeUnitId: opts.unit });
   }
   if (opts.tag) AND.push({ tags: { array_contains: [opts.tag] } });
@@ -218,7 +227,6 @@ async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersO
     AND.push(await fields.fieldFilterWhere(fieldCtx, opts.f));
   }
 
-  const scope = actorScopeWhere(actor);
   if (scope) AND.push(scope);
 
   return { tenantId: ctx.tenantId, memberSystemId: ctx.systemId, AND };
@@ -413,7 +421,7 @@ export async function listMembers(ctx: MemberCtx, actor: MemberActor, opts: List
 
 export async function getMemberKpis(ctx: MemberCtx, actor: MemberActor): Promise<MemberKpis> {
   requireCanRead(actor);
-  const scope = actorScopeWhere(actor);
+  const scope = await visibleWhere(ctx, actor);
   const base: Prisma.CustomerWhereInput = {
     tenantId: ctx.tenantId,
     memberSystemId: ctx.systemId,
@@ -472,7 +480,7 @@ export async function bulkSetTags(ctx: MemberCtx, actor: MemberActor, ids: strin
     }
     if (isUnitScoped(actor) && !coversUnit(actor, row.homeUnitId)) {
       const seen = await prisma.memberActivity.count({ where: { tenantId: ctx.tenantId, customerId: row.id, unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } } });
-      if (seen === 0) {
+      if (seen === 0 && !(await seesAllBranches(ctx))) {
         skipped++;
         continue;
       }
@@ -521,7 +529,7 @@ export async function exportMembers(ctx: MemberCtx, actor: MemberActor, opts: Ex
     throw new MemberForbiddenError("บัญชีของคุณยังไม่ได้รับสิทธิ์ส่งออกรายชื่อสมาชิก — ขอสิทธิ์ member.customer.export จากเจ้าของร้านก่อน");
   }
   const requested = opts.columns?.length ? opts.columns : ["memberCode", "name", "phone"];
-  const where = await buildWhere(ctx, actor, opts.filters ?? {});
+  const where = await buildWhere(ctx, actor, opts.filters ?? {}, true);
 
   const total = await prisma.customer.count({ where });
   if (total > MEMBER_LIMITS.exportRows) {

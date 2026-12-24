@@ -27,6 +27,7 @@ import * as voucher from "@/lib/modules/voucher";
 import { getUnitSystems, listSystems, systemForUnit, unitsForSystem } from "@/lib/modules/system";
 import type { Prisma } from "@prisma/client";
 import { canReadMember, coversUnit, isUnitScoped, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
+import { seesAllBranches } from "./visibility";
 import { prisma } from "./db";
 import { MemberInputError, MemberNotFoundError } from "./errors";
 import { MEMBER_LIMITS } from "./limits";
@@ -246,7 +247,7 @@ async function assertVisible(ctx: MemberCtx, actor: MemberActor, customer: Custo
   const seen = await prisma.memberActivity.count({
     where: { tenantId: ctx.tenantId, customerId: customer.id, unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } },
   });
-  if (seen === 0) throw new MemberNotFoundError(NOT_FOUND_MSG);
+  if (seen === 0 && !(await seesAllBranches(ctx))) throw new MemberNotFoundError(NOT_FOUND_MSG);
 }
 
 /** ระบบแต้ม/คูปอง/POS/รางวัล ที่ผูก "สาขาของบิลนี้" (ไม่มีสาขา = สาขาแรกของระบบสมาชิก) */

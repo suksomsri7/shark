@@ -5,7 +5,7 @@
 // 🔴 `undecided` = ยังไม่มีใครเทียบกับปุ่มเว็บ (งานของ session สมาชิก) — ประตูตอบ 404
 
 import type { AppAccessTable } from "@/lib/api/app-access";
-import { cancelGuard, fulfilGuard, lookupForApp, quoteEarnGuard, redemptionsForApp, stampAddGuard, stampPin, stampVoidGuard, visibleMember, walletForApp } from "./app-loyalty";
+import { cancelGuard, createGuard, earnPurchaseGuard, fulfilGuard, lookupForApp, quoteEarnGuard, redemptionsForApp, stampAddGuard, stampPin, stampVoidGuard, visibleMember, walletForApp } from "./app-loyalty";
 import { profileAsOnWeb } from "./app-profile";
 
 const COUPONS = "M3: op ใช้ member.promo.* แต่ปุ่มเว็บของคูปองใช้ coupon.coupon.* — แก้คีย์สิทธิ์ก่อนเปิด";
@@ -19,7 +19,7 @@ export const MEMBER_APP_ACCESS: AppAccessTable = {
     "members.search": { input: "q take", web: "app/app/sys/[id]/member/members/page.tsx:81 listMembers" }, // ชั้น 1
     "members.brief": { input: "ids", web: "lib/modules/member/members-actions.ts:76 briefForAction" }, // ชั้น 1
     "members.get": { input: "", web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:50 getMember360", filter: profileAsOnWeb }, // ชั้น 1
-    "members.create": { input: "birthDate consents email fields firstName gender homeUnitId lastName name nickname phone referralCode source sourceChannel sourceDetail tags", web: "lib/modules/member/members-actions.ts:40 createMemberAction" }, // ชั้น 3
+    "members.create": { input: "birthDate consents email fields firstName gender homeUnitId lastName marketingConsent name nickname phone referralCode source sourceChannel sourceDetail tags", web: "lib/modules/member/members-actions.ts:40 createMemberAction", guard: createGuard }, // ชั้น 3
     "members.setTags": { input: "add remove", web: "lib/modules/member/members-list-actions.ts:37 bulkSetTagsAction" },
     "fields.layout": { input: "audience includeArchived", web: "app/app/sys/[id]/member/members/new/page.tsx:30 listLayout", fields: { includeArchived: ["member.settings.manage"] } }, // ชั้น 1
     "consents.get": { input: "", web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:50 getMember360", guard: visibleMember },
@@ -30,12 +30,16 @@ export const MEMBER_APP_ACCESS: AppAccessTable = {
     "stamps.cards.list": { input: "", web: "app/app/sys/[id]/member/stamps/page.tsx:31 listCards", can: ["member.customer.read"] }, // ชั้น 1
     // เว็บไม่มีปุ่มประทับ — เกณฑ์ของจอแอปเดิม: สิทธิ์ประทับ + มองเห็นสมาชิก + PIN ของใบ + ครั้งละ 1 ดวง
     "stamps.add": { input: "byPin cardId count unitId", web: "lib/modules/member/staff-app.ts:221 staffStamp", fields: { count: [] }, guard: stampAddGuard, precondition: stampPin }, // ชั้น 3
-    // เว็บมี action แต่ไม่มีปุ่ม · จอเดิมไม่มี — ถือคีย์จัดการตรา (สูงกว่าคีย์ประทับ)
-    "stamps.void": { input: "", web: "lib/modules/stamp/stamp-actions.ts:135 voidStampEventAction", guard: stampVoidGuard }, // ชั้น 3
+    // เว็บมี action แต่ไม่มีปุ่ม · จอเดิมไม่มี — คีย์จัดการตรา = ของใครก็ได้ · คีย์ประทับ = เฉพาะตราที่ตัวเองเพิ่งประทับ ≤ 2 นาที (op แยกทางเองด้วย `voidOwnStamp`)
+    "stamps.void": { input: "", web: "lib/modules/stamp/stamp-actions.ts:135 voidStampEventAction", can: ["member.loyalty.manage", "member.loyalty.stamp"], guard: stampVoidGuard }, // ชั้น 3
     // เว็บไม่มีปุ่ม (ใช้ตอนขาย) — อ่านล้วน ถือคีย์ดูแต้มของ op
     "points.quoteEarn": { input: "cart customerId event", web: "lib/modules/point/rules.ts:255 computeEarn", guard: quoteEarnGuard }, // ชั้น 1
-    // เข้มกว่าเว็บ (เว็บ = อ่านสมาชิกได้ + เพดาน): คงคีย์ `member.point.adjust` ของ op · เพดาน/สายอนุมัติอยู่ในบริการตัวเดียวกัน
-    "points.credit": { input: "expiresAt points reason", web: "lib/modules/point/points-actions.ts:145 adjustPointsAction", guard: visibleMember }, // ชั้น 3
+    // เว็บไม่มีปุ่ม (ใกล้สุด = ปรับแต้มด้วยมือ ซึ่งเว็บให้คนที่อ่านสมาชิกได้) — ถือคีย์ปรับแต้ม · จำนวนแต้มคิดที่เซิร์ฟเวอร์จากยอดเงิน ใต้เพดานต่อวัน
+    "points.earnPurchase": { input: "amountSatang note unitId", web: "lib/modules/point/points-actions.ts:145 adjustPointsAction", guard: earnPurchaseGuard }, // ชั้น 3
+    // ตัวเลือกสาขาของจอ — id + ชื่อ ของสาขาที่คนนี้ดูแลอยู่แล้ว (ชุดเดียวกับตัวกรองสาขาของแท็บประวัติ)
+    "units.mine": { input: "", web: "lib/modules/member/history.ts:740 historyUnitOptions" }, // ชั้น 1
+    // เว็บยังไม่มีสวิตช์นี้ — คำตอบมีธงเดียว ไม่มีข้อมูลสมาชิก
+    "settings.visibility.get": { input: "", web: "lib/modules/member/visibility.ts:23 seesAllBranches" }, // ชั้น 1
     "rewards.redemptions.list": { input: "status take unitId", web: "app/app/sys/[id]/member/rewards/redemptions/page.tsx:25 listRedemptionsV2", can: ["member.loyalty.read", "member.loyalty.fulfil"], filter: redemptionsForApp }, // ชั้น 1
     "rewards.redemptions.lookup": { input: "code", web: "lib/modules/reward/reward-actions.ts:123 lookupRedemptionAction", filter: lookupForApp }, // ชั้น 1
     "rewards.fulfil": { input: "unitId", web: "lib/modules/reward/reward-actions.ts:134 fulfilRewardAction", guard: fulfilGuard }, // ชั้น 3
@@ -43,6 +47,8 @@ export const MEMBER_APP_ACCESS: AppAccessTable = {
     "segments.delete": { input: "reason", web: "lib/modules/member/segments-actions.ts:99 deleteSegmentAction", can: ["member.customer.read"] },
   },
   closed: {
+    "points.credit": "จอให้แต้มใช้ points.earnPurchase (คิดจากยอดเงินที่เซิร์ฟเวอร์) — ตัวนี้รับจำนวนแต้มจากแอปและไม่นับเพดานต่อวัน · รอแบบจอ \"ชดเชยแต้ม\"",
+    "settings.visibility.set": "ขยายการเห็นข้อมูลส่วนบุคคล (ชั้น 4 · member.privacy.manage) — รอจอตั้งค่าของระบบสมาชิก",
     "members.update": "เว็บไม่มีปุ่มนี้ (แก้ข้อมูลสมาชิกได้เฉพาะแท็กจากหน้ารายชื่อ และการนำเข้า) — ต้องออกแบบสิทธิ์รายช่องก่อน",
     "members.setStatus": "เว็บไม่มีปุ่มนี้",
     "members.setOwner": "เว็บไม่มีปุ่มนี้",

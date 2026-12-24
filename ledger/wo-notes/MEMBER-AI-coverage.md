@@ -5,10 +5,10 @@
 
 ## สรุป
 
-- คำสั่งทั้งหมด **213**
+- คำสั่งทั้งหมด **217**
 - เปิดเป็นเครื่องมือของตัวเอง **144** — อ่าน 71 · เขียน (ข้อเสนอ) 68 · ยืนยันสองชั้น 5
 - ใช้ผ่านเครื่องมืออื่น **5**
-- ไม่เปิด (มีเหตุผล) **64** — test 1 · dup_summary 1 · people_export 1 · layout 5 · policy_text 3 · access 3 · pdpa 4 · beacon 1 · customer_only 1 · document_flow 1 · checkout 4 · dup_voucher_issue 2 · giftcard_lane 6 · bulk_send 1 · dup_source_report 1 · dup_report_csv 1 · settings_blob 1 · credentials 3 · developer 6 · public_lane 4 · customer_lane 14
+- ไม่เปิด (มีเหตุผล) **68** — test 1 · native_pending 3 · dup_summary 1 · people_export 1 · layout 5 · policy_text 3 · access 4 · pdpa 4 · beacon 1 · customer_only 1 · document_flow 1 · checkout 4 · dup_voucher_issue 2 · giftcard_lane 6 · bulk_send 1 · dup_source_report 1 · dup_report_csv 1 · settings_blob 1 · credentials 3 · developer 6 · public_lane 4 · customer_lane 14
 - ยังไม่ตัดสิน **0**
 - สกิล: `members` 64 · `members_loyalty` 21 · `members_offers` 16 · `members_marketing` 19 · `members_setup` 19 · `members_records` 13
 
@@ -33,6 +33,7 @@
 - `dup_voucher_issue` — ออกโค้ดคูปองเฉพาะคนซ้ำกับ member_vouchers_issue (สิทธิ์เฉพาะคนผ่าน voucher ที่มีบันทึกเจ้าของ)
 - `layout` — จัดลำดับ/ลบหมวด/แทนตัวเลือกทั้งชุดบนหน้าจัดฟอร์ม (ลากวาง) — งานจัดหน้าจอที่ต้องเห็นผลทันที
 - `settings_blob` — ตั้งค่ารวมทั้งระบบในก้อนเดียว (ปนค่าบัตรกำนัลและรอบส่งรายงาน) — แต่ละเรื่องมีเครื่องมือของตัวเอง (review_settings_set · referral_program_set · notification_settings_set · member_point_settings_set)
+- `native_pending` — คำสั่งใหม่ของจอแอป (M5a) — ชื่อเครื่องมือยื่นขอ session ฐานแล้ว (ledger/native-plan/REQUESTS.md) จะเปิดพร้อมการประกาศชั้นความเสี่ยง
 - `beacon` — ตัวนับการเปิดลิงก์สมัคร (หน้าสมัครเรียกเอง) — ไม่ใช่คำสั่งของคน
 - `giftcard_lane` — บัตรกำนัล (ขายแล้วถือเป็นเงินรับล่วงหน้า · ภาษีตอนขาย/ตอนใช้) — งานตัดยอด/เติม/โอน/ระงับบัตรทำที่หน้าจอหรือจุดขาย (มี PIN · เงินจริง) · ขาย/เช็กยอด + ตั้งค่าบัตร + การเลือกการคิด VAT ของบัตรที่ขายก่อนจด VAT มีเครื่องมือแล้ว (ข้อเสนอให้คนยืนยัน — เลนภาษีบัตรกำนัล TAXOPT2)
 - op ที่ขึ้นต้น `giftcards.` และยังไม่มี tool → `giftcard_lane`
@@ -43,6 +44,7 @@
 |---|---|---|---|
 | `ping` | GET `/ping` | read | ไม่เปิด · `test` |
 | `channels.list` | GET `/channels` | read | `member_channels` (members) · อ่าน — ทำทันที |
+| `units.mine` | GET `/units/mine` | read | ไม่เปิด · `native_pending` |
 | `members.list` | GET `/members` | read | `member_list` (members) · อ่าน — ทำทันที |
 | `members.search` | GET `/members/search` | read | `member_search` (members) · อ่าน — ทำทันที |
 | `members.brief` | GET `/members/brief` | read | ไม่เปิด · `dup_summary` |
@@ -110,6 +112,7 @@
 | `points.ledger` | GET `/members/{id}/points/ledger` | read | `member_points_ledger` (members_loyalty) · อ่าน — ทำทันที |
 | `points.quoteEarn` | POST `/points/quote-earn` | read | `member_points_quote_earn` (members_loyalty) · อ่าน — ทำทันที |
 | `points.quoteBurn` | POST `/points/quote-burn` | read | `member_points_quote_burn` (members_loyalty) · อ่าน — ทำทันที |
+| `points.earnPurchase` | POST `/members/{id}/points/earn-purchase` | write | ไม่เปิด · `native_pending` |
 | `points.credit` | POST `/members/{id}/points/credit` | write | `member_points_credit` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `points.adjust` | POST `/members/{id}/points/adjust` | danger | ผ่าน `point_adjust` |
 | `points.transfer` | POST `/members/{id}/points/transfer` | write | ไม่เปิด · `customer_only` |
@@ -227,6 +230,8 @@
 | `reports.export` | GET `/reports/{tab}/csv` | read | ไม่เปิด · `dup_report_csv` |
 | `settings.get` | GET `/settings` | read | `member_settings` (members_records) · อ่าน — ทำทันที |
 | `settings.set` | PUT `/settings` | write | ไม่เปิด · `settings_blob` |
+| `settings.visibility.get` | GET `/settings/visibility` | read | ไม่เปิด · `native_pending` |
+| `settings.visibility.set` | PUT `/settings/visibility` | danger | ไม่เปิด · `access` |
 | `apikeys.list` | GET `/api-keys` | read | ไม่เปิด · `credentials` |
 | `apikeys.create` | POST `/api-keys` | write | ไม่เปิด · `credentials` |
 | `apikeys.revoke` | DELETE `/api-keys/{id}` | danger | ไม่เปิด · `credentials` |

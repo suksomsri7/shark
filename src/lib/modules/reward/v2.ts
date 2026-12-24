@@ -17,8 +17,8 @@ import type { Prisma, Reward as RewardRow, RewardKind as RewardKindT, RewardRede
 import { randomCode, randomToken } from "@/lib/core/hash";
 import { emitOutbox } from "@/lib/core/outbox";
 import { MEMBER_LIMITS, hasMemberPerm, memberLimitError, visibleMemberIds, type MemberActor } from "@/lib/modules/member";
-import { burnFifo, getBalance, reverseWithLots } from "@/lib/modules/point";
-import { useStamps, refundStamps } from "@/lib/modules/stamp";
+import { burnFifo, getBalance, refundedPointsOf, reverseWithLots } from "@/lib/modules/point";
+import { useStamps, refundStamps, refundedStampsOf } from "@/lib/modules/stamp";
 // 🔴 prisma ผ่าน `./service` (ไม่ใช่ `@/lib/core/db` ตรง) — กัน fitness F5 เพิ่มไฟล์ใหม่ที่แตะ prisma ดิบ
 //    (v1 `service.ts` import ตัวจริงไว้แล้ว นับเป็น 1 ไฟล์ในเพดานเดิม — ที่นี่แค่ยืมมาใช้ต่อ)
 import { prisma, resolveMemberSystemIds, resolvePointSystemId } from "./service";
@@ -481,15 +481,32 @@ export async function redeemV2(ctx: RewardCtx, actor: MemberActor, input: Redeem
 // ───────────────────────── ส่งมอบ / ยกเลิก ─────────────────────────
 
 export type FulfilV2Input = { redemptionId: string; unitId: string };
-export type FulfilV2Result = { ok: true };
+/** `already` = ส่งมอบไปก่อนแล้ว (ครั้งนี้ไม่ได้เปลี่ยนอะไร) + ใคร เมื่อไร · ไม่มีช่องนี้ = เพิ่งส่งมอบในครั้งนี้ */
+export type FulfilV2Result = { ok: true; already?: true; fulfilledBy?: { name: string }; fulfilledAt?: Date };
+
+/** ใบแลกถูกยกเลิก (คืนแต้มแล้ว) — ห้ามให้ของ */
+export class RewardCancelledError extends Error {
+  constructor() {
+    super("รายการนี้ถูกยกเลิกไปแล้ว — ส่งมอบไม่ได้");
+    this.name = "RewardCancelledError";
+  }
+}
+
+const DELIVERED_MSG = "รายการนี้ส่งมอบแล้ว — ยกเลิกคืนแต้มไม่ได้";
+
+async function alreadyFulfilled(r: RedemptionRow): Promise<FulfilV2Result> {
+  const by = r.fulfilledById ? await prisma.user.findFirst({ where: { id: r.fulfilledById }, select: { name: true, email: true } }) : null;
+  // ใบที่จบแล้วไม่มีใครแก้อีก ⇒ updatedAt = เวลาส่งมอบ
+  return { ok: true, already: true, ...(by ? { fulfilledBy: { name: by.name ?? by.email } } : {}), fulfilledAt: r.updatedAt };
+}
 
 /** ส่งมอบของหน้าร้าน (สแกน QR/พิมพ์รหัสแล้วกดยืนยัน) — idempotent เมื่อส่งมอบซ้ำ */
 export async function fulfilV2(ctx: RewardCtx, actor: MemberActor, input: FulfilV2Input): Promise<FulfilV2Result> {
   assertFulfil(actor);
   const redemption = await prisma.rewardRedemption.findFirst({ where: { id: input.redemptionId, tenantId: ctx.tenantId, systemId: ctx.systemId } });
   if (!redemption) throw new Error("ไม่พบรายการแลกของรางวัลนี้ — รีเฟรชแล้วลองใหม่อีกครั้ง");
-  if (redemption.status === "FULFILLED") return { ok: true };
-  if (redemption.status === "CANCELLED") throw new Error("รายการนี้ถูกยกเลิกไปแล้ว — ส่งมอบไม่ได้");
+  if (redemption.status === "FULFILLED") return alreadyFulfilled(redemption);
+  if (redemption.status === "CANCELLED") throw new RewardCancelledError();
   if (redemption.expiresAt && redemption.expiresAt.getTime() < Date.now()) {
     throw new Error("รายการนี้หมดอายุรับของแล้ว — แนะนำให้กดยกเลิก (คืนแต้ม) แทน");
   }
@@ -498,12 +515,12 @@ export async function fulfilV2(ctx: RewardCtx, actor: MemberActor, input: Fulfil
     throw new Error("ของรางวัลนี้รับได้เฉพาะสาขาที่ร้านกำหนดไว้ — ส่งมอบที่สาขาที่ร่วมรายการแทน");
   }
 
-  await prisma.$transaction(async (tx) => {
+  const won = await prisma.$transaction(async (tx) => {
     const claimed = await tx.rewardRedemption.updateMany({
       where: { id: redemption.id, tenantId: ctx.tenantId, status: "PENDING" },
       data: { status: "FULFILLED", fulfilledById: actor.userId ?? null, fulfilledUnitId: input.unitId },
     });
-    if (claimed.count === 0) return; // แข่งกันกด — อีกคนส่งมอบไปก่อนแล้ว
+    if (claimed.count === 0) return false;
     await emitOutbox(tx, {
       tenantId: ctx.tenantId,
       type: "reward.fulfilled",
@@ -512,12 +529,36 @@ export async function fulfilV2(ctx: RewardCtx, actor: MemberActor, input: Fulfil
       unitId: input.unitId,
       payload: { customerId: redemption.customerId, rewardId: redemption.rewardId, redemptionId: redemption.id },
     });
+    return true;
   });
-  return { ok: true };
+  if (won) return { ok: true };
+  // 🔴 แย่งไม่ได้ ≠ "อีกคนส่งมอบไปก่อน": อาจถูกยกเลิกคืนแต้มพอดี — ตอบ ok ทั้งที่คืนแต้มแล้ว = ลูกค้าได้ทั้งของทั้งแต้ม
+  const now = await prisma.rewardRedemption.findUniqueOrThrow({ where: { id: redemption.id } });
+  if (now.status !== "FULFILLED") throw new RewardCancelledError();
+  return alreadyFulfilled(now);
 }
 
 export type CancelV2Input = { redemptionId: string; reason: string };
-export type CancelV2Result = { ok: true; refundedPoints: number; refundedStamps: number };
+/**
+ * `refundedPoints`/`refundedStamps` = ที่คืน **ในครั้งนี้** · `already` = ยกเลิกไปก่อนแล้ว (ครั้งนี้คืน 0) + เคยคืนเท่าไร เมื่อไร
+ * (ระบบไม่ได้เก็บว่าใครยกเลิก)
+ */
+export type CancelV2Result = {
+  ok: true;
+  refundedPoints: number;
+  refundedStamps: number;
+  already?: true;
+  previouslyRefunded?: { points: number; stamps: number };
+  cancelledAt?: Date;
+};
+
+async function alreadyCancelled(ctx: RewardCtx, r: RedemptionRow): Promise<CancelV2Result> {
+  const [points, stamps] = await Promise.all([
+    refundedPointsOf(ctx, { refType: "RewardRedemption", refId: r.id }),
+    refundedStampsOf(ctx, `reward-cancel:${r.id}`),
+  ]);
+  return { ok: true, refundedPoints: 0, refundedStamps: 0, already: true, previouslyRefunded: { points, stamps }, cancelledAt: r.updatedAt };
+}
 
 /** คืนแต้ม/สแตมป์/สต็อกของรายการที่ถูกหักไปตอนแลก (ผ่าน `reverseWithLots`/`refundStamps` — ไม่ติดเพดานต่อวัน) */
 async function applyRefund(
@@ -565,23 +606,27 @@ export async function cancelV2(ctx: RewardCtx, actor: MemberActor, input: Cancel
   assertFulfil(actor);
   const redemption = await prisma.rewardRedemption.findFirst({ where: { id: input.redemptionId, tenantId: ctx.tenantId, systemId: ctx.systemId } });
   if (!redemption) throw new Error("ไม่พบรายการแลกของรางวัลนี้ — รีเฟรชแล้วลองใหม่อีกครั้ง");
-  if (redemption.status === "FULFILLED") throw new Error("รายการนี้ส่งมอบแล้ว — ยกเลิกคืนแต้มไม่ได้");
-  if (redemption.status === "CANCELLED") return { ok: true, refundedPoints: 0, refundedStamps: 0 };
+  if (redemption.status === "FULFILLED") throw new Error(DELIVERED_MSG);
+  if (redemption.status === "CANCELLED") return alreadyCancelled(ctx, redemption);
 
   const reward = await prisma.reward.findFirst({ where: { id: redemption.rewardId, tenantId: ctx.tenantId } });
   const reason = typeof input.reason === "string" && input.reason.trim() ? input.reason.trim() : "ยกเลิก";
 
-  return prisma.$transaction(
+  const done = await prisma.$transaction(
     async (tx) => {
       const claimed = await tx.rewardRedemption.updateMany({
         where: { id: redemption.id, tenantId: ctx.tenantId, status: "PENDING" },
         data: { status: "CANCELLED", cancelReason: reason },
       });
-      if (claimed.count === 0) return { ok: true as const, refundedPoints: 0, refundedStamps: 0 };
+      if (claimed.count === 0) return null;
       return applyRefund(tx, ctx.tenantId, ctx.pointSystemId || null, ctx.memberSystemId, ctx.actorUserId ?? null, redemption, reward);
     },
     { timeout: 30_000, maxWait: 15_000 },
   );
+  if (done) return done;
+  const now = await prisma.rewardRedemption.findUniqueOrThrow({ where: { id: redemption.id } });
+  if (now.status === "FULFILLED") throw new Error(DELIVERED_MSG);
+  return alreadyCancelled(ctx, now);
 }
 
 /** cron รายวัน — รายการ PENDING ที่ถึงวันหมดอายุรับของของ **ทุกร้าน** → CANCELLED + คืนแต้ม/สแตมป์/สต็อก */

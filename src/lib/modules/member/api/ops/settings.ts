@@ -19,6 +19,7 @@ import * as referrals from "../../referrals";
 import * as reports from "../../reports";
 import * as reviews from "../../reviews";
 import { REPORT_TABS } from "../../reports-shared";
+import { seesAllBranches, setSeesAllBranches } from "../../visibility";
 import { memberActorOf, memberCtxOf } from "../actor";
 import { as400 } from "../http-errors";
 import { giftCardCtx, loyaltyCtx } from "../loyalty";
@@ -125,6 +126,40 @@ const settingsSet = defineMemberOp({
   },
 });
 
+// ───────────────────────── การเห็นสมาชิกข้ามสาขา (native M5a รอบ 2) ─────────────────────────
+
+const visibilityGet = defineMemberOp({
+  id: "settings.visibility.get",
+  method: "GET",
+  path: "/settings/visibility",
+  kind: "read",
+  action: "member.customer.read",
+  summary: "Whether staff who are limited to a branch can see every member of this member system (`allBranches`). Off by default: they see members of their own branches and members who have visited them.",
+  label: "การเห็นสมาชิกข้ามสาขา",
+  test: "M5.1-S17",
+  async handler({ actor }) {
+    return { allBranches: await seesAllBranches(memberCtxOf(actor)) };
+  },
+});
+
+const visibilitySet = defineMemberOp({
+  id: "settings.visibility.set",
+  method: "PUT",
+  path: "/settings/visibility",
+  kind: "danger",
+  action: "member.privacy.manage",
+  summary:
+    "Let staff of every branch see all members of this member system, or limit them to their own branches again. This widens who can see personal data. It does not change what staff may do, which branch their work is recorded at, or who can open sensitive fields.",
+  label: "ตั้งการเห็นสมาชิกข้ามสาขา",
+  input: z
+    .object({ allBranches: z.boolean(), reason: z.string().trim().min(5).max(200).describe("Why the setting is changing. Stored in the audit log.") })
+    .strict(),
+  test: "M5.1-S17",
+  async handler({ actor, input }) {
+    return setSeesAllBranches(memberCtxOf(actor), memberActorOf(actor), input.allBranches);
+  },
+});
+
 // ───────────────────────── คีย์ API ─────────────────────────
 
 type KeyView = {
@@ -223,4 +258,4 @@ const keysRevoke = defineMemberOp({
   },
 });
 
-export const SETTINGS_OPS: ApiOp[] = [settingsGet, settingsSet, keysList, keysCreate, keysRevoke];
+export const SETTINGS_OPS: ApiOp[] = [settingsGet, settingsSet, visibilityGet, visibilitySet, keysList, keysCreate, keysRevoke];

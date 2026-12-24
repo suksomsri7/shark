@@ -76,3 +76,9 @@
 3. **สวิตช์ยินยอมข่าวสาร:** จอส่ง `marketingConsent: true` อย่างเดียว (ไม่ส่ง `consents` / `source`) ตามคู่มือรอบ 2 — ข้อ 7 ของรายการรอบแรกปิดแล้ว
 4. **ข้อสอบเก่า `scripts/qc-member-m3.11.mts` ข้อ S4.2:** ตัวอ้างอิง testID/ไฟล์จอเปลี่ยนตามจอใหม่ 1:1 (จดเป็น ORACLE-EDIT ในไฟล์) · ปุ่ม "ใช้สิทธิ์/ออก voucher/ประวัติ" ถูกถอดจากชุดแรกตามใบ จึงไม่อยู่ในรายการตรวจแล้ว
 
+
+## 24 ธ.ค. — สมาชิก → ฐาน : ใบ M5a รอบ 2 (ฝั่งคำสั่ง)
+1. **ชื่อเครื่องมือใหม่ใน `src/lib/ai/skills.ts`** (คำสั่งยังไม่มี `tool` · จดเหตุ `native_pending` ใน `member/api/assistant-coverage.ts`): `member_points_earn_purchase` = `points.earnPurchase` (ชั้น 3) · `member_units_mine` = `units.mine` (ชั้น 1) · `member_visibility_get` = `settings.visibility.get` (ชั้น 1) · `member_visibility_set` = `settings.visibility.set` (ชั้น 4 — วันนี้อยู่หมวด `access` ห้ามเปิดจนกว่าจะมีการประกาศชั้น)
+2. **ข้อ 2 ของรอบแรกเปลี่ยน:** `points.credit` ปิดในแอปแล้ว (ใช้ `points.earnPurchase` แทน) · `stamps.void` รับคีย์ `member.loyalty.stamp` เฉพาะตราที่ตัวเองประทับ ≤ 2 นาที (ทางแอปเท่านั้น)
+3. **ข้อเสนอของเลขา/MCP** `member_stamp_void` ยังใช้คีย์ `member.loyalty.manage` และ `member_reward_cancel` ซ้ำยังคืน 0 (มีช่อง `already` เพิ่ม) — ไม่เปลี่ยน
+4. **สแกนบัตรของระบบสมาชิกที่สอง** (`/api/mobile/member/scan` ใช้ระบบแรกของร้านเสมอ) และ **ร้านที่แต่ละสาขาใช้ระบบแต้ม/รางวัลคนละตัว** ยังไม่แก้ในใบนี้

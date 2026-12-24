@@ -28,7 +28,8 @@ const pick = (o: unknown, keys: readonly string[]): Row => Object.fromEntries(ke
 
 // ───────────────────────── ใคร ─────────────────────────
 
-const visible = async (actor: ApiActor, customerId: string): Promise<boolean> => {
+/** คนนี้มองเห็นสมาชิกคนนี้ไหม (ตัวตัดสินเดียวกับหน้าโปรไฟล์) */
+export const seesMember = async (actor: ApiActor, customerId: string): Promise<boolean> => {
   try {
     await loadVisibleMember(memberCtxOf(actor), memberActorOf(actor), customerId);
     return true;
@@ -45,12 +46,12 @@ export const visibleMember: AppGuard = async ({ actor, params }) => {
 
 const visibleStampEvent: AppGuard = async ({ actor, params }) => {
   const owner = await stamp.customerOfStampEvent(memberScopedCtx(memberCtxOf(actor)), params.id ?? "");
-  if (!owner || !(await visible(actor, owner))) throw notFound("ไม่พบรายการตราที่จะยกเลิก — รีเฟรชแล้วลองใหม่อีกครั้ง");
+  if (!owner || !(await seesMember(actor, owner))) throw notFound("ไม่พบรายการตราที่จะยกเลิก — รีเฟรชแล้วลองใหม่อีกครั้ง");
 };
 
 const visibleRedemption: AppGuard = async ({ actor, params }) => {
   const owner = await reward.customerOfRedemption(rewardCtx(await loyaltyCtx(actor)), params.id ?? "");
-  if (!owner || !(await visible(actor, owner))) throw notFound("ไม่พบรายการแลกของรางวัลนี้ — รีเฟรชแล้วลองใหม่อีกครั้ง");
+  if (!owner || !(await seesMember(actor, owner))) throw notFound("ไม่พบรายการแลกของรางวัลนี้ — รีเฟรชแล้วลองใหม่อีกครั้ง");
 };
 
 // ───────────────────────── สาขาไหน ─────────────────────────
@@ -69,7 +70,22 @@ async function assertOwnUnit(actor: ApiActor, unitId: string): Promise<void> {
   if (!found) throw notFound("ไม่พบสาขานี้ในสาขาที่คุณดูแล — เลือกสาขาใหม่อีกครั้ง");
 }
 
+/** สาขาที่ส่งมาต้องเป็นของคนนี้ · ดูแลหลายสาขาแต่ไม่ใช่ทั้งร้านแล้วไม่ส่ง = ให้เลือก (ห้ามเดา) · เห็นทั้งร้านไม่ส่งได้ */
+async function assertBranchChosen(actor: ApiActor, field: "unitId" | "homeUnitId", sent: string, th: string): Promise<void> {
+  await assertOwnUnit(actor, sent);
+  if (!recordedUnitOf(actor, sent) && isUnitScoped(memberActorOf(actor))) {
+    throw new ApiError(422, "validation", th, "Choose which of your branches this belongs to.", undefined, [{ path: field, message: "เลือกสาขา" }]);
+  }
+}
+
 // ───────────────────────── เงื่อนไขต่อคำสั่ง ─────────────────────────
+
+export const createGuard: AppGuard = ({ actor, input }) => assertBranchChosen(actor, "homeUnitId", text(input.homeUnitId), "เลือกสาขาของสมาชิกใหม่ก่อน");
+
+export const earnPurchaseGuard: AppGuard = async (c) => {
+  await visibleMember(c);
+  await assertBranchChosen(c.actor, "unitId", text(c.input.unitId), "เลือกสาขาที่ลูกค้าซื้อก่อน");
+};
 
 export const stampAddGuard: AppGuard = async (c) => {
   await visibleMember(c);
@@ -101,12 +117,7 @@ export const quoteEarnGuard: AppGuard = async ({ actor, input }) => {
 
 export const fulfilGuard: AppGuard = async (c) => {
   await visibleRedemption(c);
-  const sent = text(c.input.unitId);
-  await assertOwnUnit(c.actor, sent);
-  // ดูแลหลายสาขาแต่ไม่ใช่ทั้งร้าน: ห้ามเดาสาขา (ค่าปริยายของบริการ = สาขาแรกของระบบ ซึ่งอาจไม่ใช่ของคนนี้)
-  if (!recordedUnitOf(c.actor, sent) && isUnitScoped(memberActorOf(c.actor))) {
-    throw new ApiError(422, "validation", "เลือกสาขาที่ส่งมอบก่อน", "Send the branch that hands the item over.", undefined, [{ path: "unitId", message: "เลือกสาขาที่ส่งมอบ" }]);
-  }
+  await assertBranchChosen(c.actor, "unitId", text(c.input.unitId), "เลือกสาขาที่ส่งมอบก่อน");
 };
 export const cancelGuard = visibleRedemption;
 
@@ -142,7 +153,7 @@ export const redemptionsForApp: Filter = (data, { actor }) => {
 /** ค้นจากรหัส: ใบของสมาชิกที่มองไม่เห็น = null เท่ากับรหัสที่ไม่มีจริง */
 export const lookupForApp: Filter = async (data, { actor }) => {
   const d = data as { redemption: unknown; reward: unknown; member: Row; fulfilledBy?: unknown } | null;
-  if (!d || !(await visible(actor, text(d.member.customerId)))) return null;
+  if (!d || !(await seesMember(actor, text(d.member.customerId)))) return null;
   return {
     redemption: pick(d.redemption, ["id", "status", "expiresAt", "createdAt", "pointsCost", "stampsCost"]),
     reward: pick(d.reward, ["id", "name", "kind"]),

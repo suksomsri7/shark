@@ -215,7 +215,7 @@ const fulfil = defineMemberOp({
   path: "/rewards/redemptions/{id}/fulfil",
   kind: "write",
   action: "member.loyalty.fulfil",
-  summary: "Mark a redemption as collected. Calling it twice is safe; the second call changes nothing.",
+  summary: "Mark a redemption as collected. Calling it twice is safe: the second call changes nothing and says `already: true` with who handed it over and when.",
   label: "ส่งมอบของรางวัล",
   tool: { name: "member_reward_fulfil", hint: "Use to mark a redemption as handed over (find it with member_reward_lookup). Needs a human to confirm." },
   input: z.object({ unitId: z.string().trim().max(40).optional().describe("Branch that handed the item over.") }).strict(),
@@ -223,12 +223,20 @@ const fulfil = defineMemberOp({
   async handler({ actor, params, input }) {
     // native M5a: ในแอป สาขาที่ส่งมา = ที่บันทึกว่าส่งมอบ (ระบบรางวัลหาแบบเดียวกับหน้าเว็บ) · คีย์ API = เดิม
     const b = await loyaltyCtx(actor, actor.via === "app" ? null : (input.unitId ?? null));
-    return jsonSafe(
-      await reward.fulfilV2(rewardCtx(b), memberActorOf(actor), {
-        redemptionId: idOf(params.id),
-        unitId: recordedUnitOf(actor, input.unitId) ?? b.systems.unitId ?? "",
-      }),
-    );
+    try {
+      return jsonSafe(
+        await reward.fulfilV2(rewardCtx(b), memberActorOf(actor), {
+          redemptionId: idOf(params.id),
+          unitId: recordedUnitOf(actor, input.unitId) ?? b.systems.unitId ?? "",
+        }),
+      );
+    } catch (e) {
+      // จอต้องแยก "ถูกยกเลิกแล้ว ห้ามให้ของ" ออกจากข้อมูลผิด · คีย์ API ได้ 422 เหมือนเดิม
+      if (actor.via === "app" && e instanceof reward.RewardCancelledError) {
+        throw new ApiError(409, "state_conflict", "รายการนี้ถูกยกเลิกแล้ว — ห้ามส่งมอบของ", "This redemption was cancelled and refunded. Do not hand the item over.", "redemption_cancelled");
+      }
+      throw e;
+    }
   },
 });
 
@@ -238,16 +246,18 @@ const cancel = defineMemberOp({
   path: "/rewards/redemptions/{id}/cancel",
   kind: "write",
   action: "member.loyalty.fulfil",
-  summary: "Cancel a redemption and give the points, stamps and stock back to the member.",
+  summary: "Cancel a redemption and give the points, stamps and stock back to the member. Cancelling again refunds nothing more and says `already: true`.",
   label: "ยกเลิกการแลกของรางวัล",
   tool: { name: "member_reward_cancel", hint: "Use to cancel a redemption and give the points or stamps and stock back. Needs a human to confirm; say why." },
   input: z.object({ reason: z.string().trim().min(1).max(300) }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
     const b = await loyaltyCtx(actor);
-    return jsonSafe(
-      await reward.cancelV2(rewardCtx(b), memberActorOf(actor), { redemptionId: idOf(params.id), reason: input.reason }),
-    );
+    const res = await reward.cancelV2(rewardCtx(b), memberActorOf(actor), { redemptionId: idOf(params.id), reason: input.reason });
+    if (actor.via !== "app" || !res.previouslyRefunded) return jsonSafe(res);
+    // ในแอป: ยกเลิกซ้ำ = บอกจำนวนที่คืนไปจริงตอนยกเลิกครั้งแรก · คีย์ API คง 0 (ผู้เชื่อมต่อบวกยอดคืนจากช่องนี้ได้)
+    const { previouslyRefunded: before, ...rest } = res;
+    return jsonSafe({ ...rest, refundedPoints: before.points, refundedStamps: before.stamps });
   },
 });
 

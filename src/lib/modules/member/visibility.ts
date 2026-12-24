@@ -1,0 +1,51 @@
+// visibility.ts — สวิตช์ "พนักงานทุกสาขาเห็นสมาชิกทั้งกิจการ" ของระบบสมาชิก (native M5a รอบ 2 · มติเจ้าของ 24 ธ.ค. · M5A-DECISIONS ข้อ 2)
+//
+// เก็บที่ `AppSystem.settings.member.visibility.allBranches` · ไม่มีค่า = ปิด = ขอบเขตสาขาเดิม (§6.1)
+// 🔴 สวิตช์นี้ขยาย "การเห็นสมาชิก" อย่างเดียว: ด่านมองเห็นถามที่นี่ **หลัง** เกณฑ์สาขาเดิมไม่ผ่านแล้วเท่านั้น
+//    ไม่แตะ: สิทธิ์ (คีย์ `member.*`) · สาขาที่ลงรายการ/ตั้งสาขาหลักได้ · นโยบายข้อมูลอ่อนไหว (`sameUnitOnly`) · ไฟล์ส่งออก · ตัวเลขรายงาน
+// ไฟล์ปลายทาง (ไม่ import บริการอื่นของโมดูล) — โมดูลสแตมป์ใช้ร่วมได้โดยไม่เกิดวงโหลด
+
+import type { Prisma } from "@prisma/client";
+import { writeAudit } from "@/lib/core/audit";
+import { canManagePrivacy, type MemberActor } from "./access";
+import { prisma } from "./db";
+import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
+
+type Ctx = { tenantId: string; systemId: string; actorUserId?: string | null };
+
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const read = (settings: unknown): boolean => obj(obj(obj(settings).member).visibility).allBranches === true;
+
+/** ร้านเปิดให้พนักงานที่จำกัดสาขาเห็นสมาชิกทุกคนของระบบสมาชิกนี้ไหม */
+export async function seesAllBranches(ctx: Pick<Ctx, "tenantId" | "systemId">, db: Pick<Prisma.TransactionClient, "appSystem"> = prisma): Promise<boolean> {
+  const sys = await db.appSystem.findFirst({ where: { id: ctx.systemId, tenantId: ctx.tenantId, type: "MEMBER" }, select: { settings: true } });
+  return read(sys?.settings);
+}
+
+/** เปิด/ปิดสวิตช์ — ขยายการเห็นข้อมูลส่วนบุคคล ⇒ ต้องมี `member.privacy.manage` (ผู้จัดการไม่ได้โดยปริยาย) */
+export async function setSeesAllBranches(ctx: Ctx, actor: MemberActor, allBranches: boolean): Promise<{ allBranches: boolean; previous: boolean }> {
+  if (!canManagePrivacy(actor)) {
+    throw new MemberForbiddenError("บัญชีของคุณยังไม่ได้รับสิทธิ์ตั้งการเห็นสมาชิกข้ามสาขา — ขอสิทธิ์ \"จัดการความเป็นส่วนตัว\" จากเจ้าของร้านก่อน");
+  }
+  if (typeof allBranches !== "boolean") throw new MemberInputError("เลือกเปิดหรือปิดการเห็นสมาชิกข้ามสาขา");
+  // ล็อกแถว: ค่าตั้งทุกเรื่องของระบบอยู่ก้อนเดียวกัน — อ่านแล้วเขียนทับโดยไม่ล็อกจะลบค่าที่เรื่องอื่นเพิ่งบันทึก
+  const previous = await prisma.$transaction(async (tx) => {
+    const [row] = await tx.$queryRaw<{ settings: unknown }[]>`SELECT "settings" FROM "AppSystem" WHERE "id" = ${ctx.systemId} AND "tenantId" = ${ctx.tenantId} AND "type" = 'MEMBER' FOR UPDATE`;
+    if (!row) throw new MemberNotFoundError("ไม่พบระบบสมาชิกนี้ในร้านนี้");
+    const root = obj(row.settings);
+    const member = obj(root.member);
+    const settings = { ...root, member: { ...member, visibility: { ...obj(member.visibility), allBranches } } };
+    await tx.appSystem.update({ where: { id: ctx.systemId }, data: { settings: settings as Prisma.InputJsonValue } });
+    return read(row.settings);
+  });
+  await writeAudit({
+    tenantId: ctx.tenantId,
+    actorId: ctx.actorUserId ?? (actor.userId || null),
+    action: "member.visibility.all_branches",
+    targetType: "AppSystem",
+    targetId: ctx.systemId,
+    before: { allBranches: previous },
+    after: { allBranches },
+  });
+  return { allBranches, previous };
+}

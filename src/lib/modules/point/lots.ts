@@ -113,6 +113,12 @@ async function resolveExpiry(
   return addMonths(earnedAt, settings.expiryMonths);
 }
 
+/** วันหมดอายุที่ล็อตใหม่ของสมาชิกคนนี้จะได้ถ้าให้แต้มตอนนี้ — ผู้เรียกที่ถือ tx คิดไว้ก่อน (ตัวคิดอ่านสิทธิ์ระดับผ่านอีก connection) */
+export async function lotExpiryFor(ctx: PointCtx, customerId: string): Promise<Date | null> {
+  const [customer, settings] = await Promise.all([findCustomer(prisma, ctx, customerId), getSettings(prisma, ctx.tenantId)]);
+  return resolveExpiry(ctx, customer, settings, new Date(), undefined);
+}
+
 // ───────────────────────── ได้แต้ม ─────────────────────────
 
 /**
@@ -415,6 +421,12 @@ export async function reverseWithLots(
     }
     return { reversed };
   });
+}
+
+/** native M5a — แต้มที่คืนกลับไปแล้วจากการยกเลิก ref นี้ (ผลรวม REVERSE ฝั่งบวก) */
+export async function refundedPointsOf(ctx: Pick<PointCtx, "tenantId">, ref: { refType: string; refId: string }): Promise<number> {
+  const sum = await prisma.pointLedger.aggregate({ where: { tenantId: ctx.tenantId, type: "REVERSE", refType: ref.refType, refId: ref.refId, delta: { gt: 0 } }, _sum: { delta: true } });
+  return sum._sum.delta ?? 0;
 }
 
 // ───────────────────────── POS P1.8 — คืนเงินบางส่วน (D5: โมดูลแต้มคิดแต้มเอง · POS ส่งแค่ยอดเงิน) ─────────────────────────

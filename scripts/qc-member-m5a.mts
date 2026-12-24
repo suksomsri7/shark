@@ -30,8 +30,8 @@ const PIN = "4321";
 const TENANTS: string[] = [];
 const USERS: string[] = [];
 const KEY_IDS: string[] = [];
-/** id ที่ทะเบียน op อ้าง (`op.test` · fitness F13.7) */
-console.log(`op ใหม่ที่ชุดนี้ครอบ: ${["M5A-7.4", "M5A-16.1", "M5A-17.1"].join(" ")}`);
+/** id ที่ทะเบียน op อ้าง (`op.test` · fitness F13.7) — M5.1 = ใบ M5a · S<n> = หมวดของชุดนี้ (M5A-<n>.*) */
+console.log(`op ใหม่ที่ชุดนี้ครอบ: ${["M5.1-S7", "M5.1-S16", "M5.1-S17"].join(" ")}`);
 
 type Handler = (req: Request, ctx: { params: Promise<Any> }) => Promise<Response>;
 type Res = { status: number; body: Any; text: string };
