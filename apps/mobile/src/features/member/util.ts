@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
-import { useRouter } from "expo-router";
 import { useAuth } from "@/src/lib/auth-context";
 import { useLang, type Lang } from "@/src/i18n";
 import { earnDeniedVersion, earnKey, isEarnDenied, markEarnDenied, memberApi, memberSystemId, subscribeEarnDenied, type Quote, type Unit } from "./api";
@@ -132,18 +131,6 @@ export function useMemberSystem(sys?: string): SysState & { reload: () => void }
     void load();
   }, [load, activeTenantId]);
   return { ...st, reload: () => void load() };
-}
-
-/** เปิดหน้าเว็บของระบบสมาชิกในแอป (WebView หน้าระบบ) — รอ useOpenAsWeb ของฐาน (ดู REQUESTS) */
-export function useOpenWeb(systemId: string | null) {
-  const router = useRouter();
-  return useCallback(
-    (sub = "") => {
-      if (!systemId) return;
-      router.navigate({ pathname: "/", params: { open: `/app/sys/${systemId}/member${sub}`, t: String(Date.now()) } });
-    },
-    [router, systemId],
-  );
 }
 
 // ───────── สาขาที่ทำรายการได้ (units.mine) + จำสาขาล่าสุดต่อ บัญชี+ร้าน+ระบบ ─────────

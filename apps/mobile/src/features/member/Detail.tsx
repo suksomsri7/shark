@@ -13,7 +13,8 @@ import { useTheme } from "@/src/theme/index";
 import { MemberApiError, isDenied, isNotFound, isUnsure, mbErrorText, memberApi, pinClear, pinGet, pinOpen, pinSettle, type MemberFull, type StampCard, type StampProg, type Wallet } from "./api";
 import { PointsSheet, StampSheet, type Done } from "./sheets";
 import { useMbT } from "./strings";
-import { fmtBaht, fmtNum, pushRecent, recentScope, useEarnAllowed, useOpenWeb, useUnits, useWhen } from "./util";
+import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
+import { fmtBaht, fmtNum, pushRecent, recentScope, useEarnAllowed, useUnits, useWhen } from "./util";
 import { type } from "@/src/theme/tokens";
 
 type Data = { m: MemberFull; wallet: Wallet | null; cards: StampCard[]; prog: StampProg[]; progOk: boolean };
@@ -25,7 +26,7 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
   const router = useRouter();
   const when = useWhen();
   const { activeTenantId, user } = useAuth();
-  const openWeb = useOpenWeb(systemId);
+  const openWeb = useOpenAsWeb(systemId);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -156,7 +157,7 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
       {menu ? (
         <View style={styles.menuWrap}>
           <Glass pad={false} style={styles.menu}>
-            <Row first testID="member.detail.open-web" title={t("openWeb")} chevron={false} left={null} onPress={() => (setMenu(false), openWeb(`/members/${m.id}`))} />
+            <Row first testID={openWeb.testID} title={openWeb.label} chevron={false} left={null} onPress={() => (setMenu(false), openWeb.open())} />
           </Glass>
         </View>
       ) : null}
@@ -212,7 +213,7 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
       </View>
       {toast ? <Toast testID="member.detail.toast" text={toast.text} bad={toast.bad} action={toast.eventId ? (toast.unsure ? t("recheck") : toast.until ? `${t("undo")} ${clock(Math.max(0, toast.until - now))}` : t("undo")) : undefined} onAction={() => void undo()} onClose={() => setToast(null)} closeLabel={t("close")} bottom={wide || embedded ? 150 : 170} wide={embedded} /> : null}
       <PointsSheet open={sheet === "earn"} onClose={() => setSheet(null)} systemId={systemId} who={who} units={units} allowed={earn.allowed} onDenied={earn.deny} onDone={show} onRefresh={() => void load()} />
-      <StampSheet open={sheet === "stamp"} onClose={() => setSheet(null)} systemId={systemId} who={who} cards={usable} progress={prog} units={units} onOpenWeb={() => (setSheet(null), openWeb("/stamps"))} onDone={show} onRefresh={() => void load()} />
+      <StampSheet open={sheet === "stamp"} onClose={() => setSheet(null)} systemId={systemId} who={who} cards={usable} progress={prog} units={units} onOpenWeb={() => (setSheet(null), openWeb.open())} onDone={show} onRefresh={() => void load()} />
     </View>
   );
 }

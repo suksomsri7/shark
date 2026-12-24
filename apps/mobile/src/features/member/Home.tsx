@@ -11,7 +11,8 @@ import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
 import { isDenied, isHidden, mbErrorText, memberApi, memberSystemId, type MemberRow } from "./api";
 import { useMbT } from "./strings";
-import { loadRecent, recentScope, tierLine, useMemberSystem, useOpenWeb } from "./util";
+import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
+import { loadRecent, recentScope, tierLine, useMemberSystem } from "./util";
 
 type CameraViewProps = { style?: object; facing?: "back" | "front"; barcodeScannerSettings?: { barcodeTypes: string[] }; onBarcodeScanned?: (e: { data: string }) => void };
 type PermissionFn = () => Promise<{ granted: boolean }>;
@@ -36,7 +37,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = fa
   const { activeTenantId, user } = useAuth();
   const sysState = useMemberSystem(sys);
   const systemId = sysState.systemId;
-  const openWeb = useOpenWeb(systemId);
+  const openWeb = useOpenAsWeb(systemId);
   const input = useRef<RNTextInput>(null);
 
   const [q, setQ] = useState("");
@@ -182,7 +183,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = fa
       {menu ? (
         <View style={styles.menuWrap}>
           <Glass pad={false} style={styles.menu}>
-            <Row first chevron={false} testID="member.home.open-web" title={t("openWeb")} onPress={() => (setMenu(false), openWeb())} />
+            <Row first chevron={false} testID={openWeb.testID} title={openWeb.label} onPress={() => (setMenu(false), openWeb.open())} />
           </Glass>
         </View>
       ) : null}
