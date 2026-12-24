@@ -24,8 +24,13 @@ import {
 } from "../../checklists";
 import { kanbanCtxOf } from "../actor";
 import { hideNotFound } from "../guards";
+import type { ApiOpTool } from "@/lib/api/op";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { iso } from "../serialize";
+
+// 🔴 K3d: `// tool:` = เครื่องมือที่เตรียมไว้ให้ฐานเปิด — วิธีเปิด: หัวไฟล์ `ops/misc.ts` · ตารางรวม K3d-notes.md
+/** ชั้น 2 */
+export const CHECKLIST_ITEM_CREATE_TOOL: ApiOpTool = { name: "kanban_add_checklist_item", hint: "Use this to add a step to a checklist that already exists on a task. Get the checklist id from kanban_card_detail." };
 
 /** ขั้นตอนของการ์ดในบอร์ดที่มองไม่เห็น = คำตอบเดียวกับไม่มีจริง (K3c) */
 const LIST_NOT_FOUND_TH = "ไม่พบเช็คลิสต์นี้";
@@ -167,6 +172,7 @@ const itemsCreate = defineKanbanOp({
   action: "kanban.card.update",
   summary: "Add one item to the end of a checklist, optionally assigned to a person and with its own due date.",
   label: "เพิ่มรายการในเช็คลิสต์",
+  // tool: CHECKLIST_ITEM_CREATE_TOOL,
   input: itemCreateInput,
   test: "K1.15-S1.2",
   async handler({ actor, params, input }) {

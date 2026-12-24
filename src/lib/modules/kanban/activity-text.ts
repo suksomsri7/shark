@@ -144,6 +144,9 @@ export function describeActivity(item: Pick<KanbanActivityDto, "type" | "data" |
       return f ? `แก้ไข ${f}` : "แก้ไขการ์ด";
     }
     case "CARD_MOVED": {
+      // K3d — ย้ายข้ามบอร์ด: ไม่บอกชื่ออีกบอร์ด (คนอ่านอาจมองไม่เห็นบอร์ดนั้น)
+      if (data.crossBoard === "out") return `ย้ายการ์ด ${[typeof data.cardNo === "number" ? `#${data.cardNo}` : null, str(data.title)].filter(Boolean).join(" ")} ไปบอร์ดอื่น`;
+      if (data.crossBoard === "in") return names.toColumn ? `ย้ายมาจากบอร์ดอื่น เข้าคอลัมน์ ${names.toColumn}` : "ย้ายมาจากบอร์ดอื่น";
       const from = names.fromColumn;
       const to = names.toColumn;
       if (from && to) return `ย้ายจาก ${from} ไป ${to}`;

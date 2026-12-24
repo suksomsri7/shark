@@ -295,6 +295,41 @@ async function logLabelChange(
   if (removed.length > 0) await logActivity(tx, { ...base, type: "CARD_UNLABELED", data: { labelIds: removed } });
 }
 
+/**
+ * ป้ายของการ์ดที่กำลังย้ายไปบอร์ดอื่น (K3d) — ป้ายเป็นของบอร์ด ⇒ เทียบด้วยชื่อกับป้ายของบอร์ดปลายทาง (กติกาชื่อเดียวกับ `applyCardLabelNames`)
+ * ไม่มีชื่อนั้น: `mayCreate` และยังไม่เต็มเพดาน = สร้างให้สีเดิม · นอกนั้น = เอาออกจากการ์ด (คืนใน `dropped`)
+ * `restoreIds` = ป้ายของบอร์ดปลายทางที่ต้องติดกลับ (ย้อนกลับ) · เรียกใน tx ที่ล็อกบอร์ดปลายทางไว้แล้ว
+ */
+export async function carryCardLabels(
+  tx: Tx,
+  ctx: KanbanCtx,
+  cardId: string,
+  toBoardId: string,
+  opts: { mayCreate: boolean; restoreIds?: readonly string[] },
+): Promise<{ created: { id: string; name: string }[]; dropped: { id: string; name: string }[] }> {
+  const had = (await tx.kanbanCardLabel.findMany({ where: { cardId }, select: { label: { select: { id: true, name: true, color: true, sortOrder: true } } } }))
+    .map((r) => r.label)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const restore = [...(opts.restoreIds ?? [])];
+  if (had.length === 0 && restore.length === 0) return { created: [], dropped: [] };
+  const find = () => tx.kanbanLabel.findMany({ where: { boardId: toBoardId, OR: [{ name: { in: had.map((l) => l.name) } }, { id: { in: restore } }] }, select: { id: true, name: true } });
+  let there = await find();
+  const missing = had.filter((l) => !there.some((t) => t.name === l.name));
+  let created: { id: string; name: string }[] = [];
+  if (missing.length > 0 && opts.mayCreate) {
+    const count = await tx.kanbanLabel.count({ where: { boardId: toBoardId } });
+    const fit = missing.slice(0, Math.max(0, KANBAN_LIMITS.labelsPerBoard - count));
+    // skipDuplicates: คนอื่นสร้างชื่อเดียวกันพอดี = ใช้ของเขา ไม่ทำให้การย้ายล้ม
+    await tx.kanbanLabel.createMany({ data: fit.map((l, i) => ({ tenantId: ctx.tenantId, systemId: ctx.systemId, boardId: toBoardId, name: l.name, color: l.color, sortOrder: count + i })), skipDuplicates: true });
+    there = await find();
+    created = there.filter((t) => fit.some((l) => l.name === t.name));
+  }
+  await tx.kanbanCardLabel.deleteMany({ where: { cardId } });
+  await tx.kanbanCardLabel.createMany({ data: there.map((l) => ({ cardId, labelId: l.id, tenantId: ctx.tenantId })), skipDuplicates: true });
+  await syncCardLabelJson(tx, cardId);
+  return { created, dropped: had.filter((l) => !there.some((t) => t.name === l.name)).map((l) => ({ id: l.id, name: l.name })) };
+}
+
 /** ชื่อที่ `applyCardLabelNames` จะต้องสร้างเป็นป้ายใหม่บนบอร์ดนี้ — ให้ผู้เรียกตรวจสิทธิ์ **ก่อน** สร้างการ์ด (เทียบชื่อแบบเดียวกัน) */
 export async function missingLabelNames(boardId: string, names: readonly string[]): Promise<string[]> {
   const wanted = [...new Set(names.map((n) => n.trim()).filter(Boolean))];

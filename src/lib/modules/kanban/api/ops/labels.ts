@@ -11,7 +11,12 @@ import { z } from "zod";
 import { createLabel, deleteLabel, listLabels, updateLabel } from "../../labels";
 import { assertBoardRole, assertLabelRole } from "../../members";
 import { kanbanCtxOf } from "../actor";
+import type { ApiOpTool } from "@/lib/api/op";
 import { defineKanbanOp, type ApiOp } from "../op";
+
+// 🔴 K3d: `// tool:` = เครื่องมือที่เตรียมไว้ให้ฐานเปิด — วิธีเปิด: หัวไฟล์ `ops/misc.ts` · ตารางรวม K3d-notes.md
+/** ชั้น 1 */
+export const LABELS_LIST_TOOL: ApiOpTool = { name: "kanban_list_labels", hint: "Use this to turn a label name into the label id that kanban_set_labels needs." };
 
 /** 6 สีตามดีไซน์ (D9) — ตรงกับ `KanbanLabelColor` ใน schema · เขียนเป็น literal เพื่อให้ OpenAPI เห็นค่าที่รับได้ */
 const LABEL_COLORS = ["SLATE", "BLUE", "GREEN", "AMBER", "RED", "PURPLE"] as const;
@@ -24,6 +29,7 @@ const labelsList = defineKanbanOp({
   action: "kanban.board.read",
   summary: "List the labels of a board with how many cards carry each one.",
   label: "รายการป้ายกำกับ",
+  // tool: LABELS_LIST_TOOL,
   test: "K1.15-S1.2",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);

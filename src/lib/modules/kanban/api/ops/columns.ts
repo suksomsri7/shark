@@ -23,8 +23,18 @@ import {
 } from "../../moves";
 import { createColumn, getBoardFor } from "../../service";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
+import type { ApiOpTool } from "@/lib/api/op";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { columnRow } from "../serialize";
+
+// 🔴 K3d: `// tool:` = เครื่องมือที่เตรียมไว้ให้ฐานเปิด — วิธีเปิด: หัวไฟล์ `ops/misc.ts` · ตารางรวม K3d-notes.md
+/** ชั้น 2 ทั้งห้า */
+export const COLUMN_CREATE_TOOL: ApiOpTool = { name: "kanban_create_column", hint: "Use this to add a step to a board, for example 'waiting for parts'." };
+/** → 4 เมื่อส่ง isDoneColumn (เขียนเวลาเสร็จของการ์ดทั้งคอลัมน์ทับ) */
+export const COLUMN_UPDATE_TOOL: ApiOpTool = { name: "kanban_update_column", hint: "Use this to rename a column or set how many tasks it may hold. isDoneColumn marks every task in the column as done or not done." };
+export const COLUMN_MOVE_TOOL: ApiOpTool = { name: "kanban_move_column", hint: "Use this to change the order of the columns on a board." };
+export const COLUMN_ARCHIVE_TOOL: ApiOpTool = { name: "kanban_archive_column", hint: "Use this when an empty column is no longer needed. Move its tasks away first.", risk: "DESTRUCTIVE" };
+export const COLUMN_RESTORE_TOOL: ApiOpTool = { name: "kanban_restore_column", hint: "Use this to bring a column back from the archive. Find it with kanban_list_archived." };
 
 const columnsList = defineKanbanOp({
   id: "columns.list",
@@ -56,6 +66,7 @@ const columnsCreate = defineKanbanOp({
   action: "kanban.column.create",
   summary: "Add a column to the end of a board.",
   label: "เพิ่มคอลัมน์",
+  // tool: COLUMN_CREATE_TOOL,
   input: columnsCreateInput,
   test: "K1.15-S1.3",
   async handler({ actor, params, input }) {
@@ -99,6 +110,7 @@ const columnsUpdate = defineKanbanOp({
   action: "kanban.column.create",
   summary: "Rename a column, set its work-in-progress limit, or turn it into the done column.",
   label: "แก้ไขคอลัมน์",
+  // tool: COLUMN_UPDATE_TOOL,
   input: columnsUpdateInput,
   test: "K1.15-S1.2",
   async handler({ actor, params, input }) {
@@ -138,6 +150,7 @@ const columnsMove = defineKanbanOp({
   action: "kanban.card.move",
   summary: "Move a column left or right. Without an anchor the column goes to the end of the board.",
   label: "ย้ายคอลัมน์",
+  // tool: COLUMN_MOVE_TOOL,
   input: columnsMoveInput,
   test: "K1.15-S1.3",
   async handler({ actor, params, input }) {
@@ -162,6 +175,7 @@ const columnsArchive = defineKanbanOp({
   action: "kanban.column.delete",
   summary: "Archive a column. The column must be empty first: move its cards away with POST /columns/{id}/move-all.",
   label: "เก็บคอลัมน์เข้าคลัง",
+  // tool: COLUMN_ARCHIVE_TOOL,
   input: dangerInput,
   test: "K1.15-S1.4",
   async handler({ actor, params }) {
@@ -180,6 +194,7 @@ const columnsRestore = defineKanbanOp({
   action: "kanban.column.create",
   summary: "Bring an archived column back. It returns to the end of the board with the cards still attached to it.",
   label: "กู้คอลัมน์คืน",
+  // tool: COLUMN_RESTORE_TOOL,
   test: "K1.15-S1.2",
   async handler({ actor, params }) {
     // `restoreColumn` ตรวจ ADMIN เอง (D16) · กดซ้ำไม่ error (idempotent)
@@ -211,6 +226,9 @@ const columnsMoveAll = defineKanbanOp({
     return { ok: true, moved: res.moved, toColumnId: input.toColumnId };
   },
 });
+
+/** ใช้คิด `viewerCan` ของ boards.get */
+export const COLUMN_WRITES = { create: columnsCreate, update: columnsUpdate, move: columnsMove, archive: columnsArchive, restore: columnsRestore };
 
 export const COLUMNS_OPS: ApiOp[] = [
   columnsList,

@@ -493,6 +493,11 @@ export async function listStarredBoardIds(ctx: KanbanCtx): Promise<string[]> {
   return rows.map((r) => r.boardId);
 }
 
+/** ฉันติดดาวบอร์ดนี้ไหม (K3d) — ไม่ตรวจสิทธิ์: ผู้เรียกเปิดบอร์ดผ่านแล้ว */
+export async function isBoardStarred(ctx: KanbanCtx, boardId: string): Promise<boolean> {
+  return ctx.actorUserId ? (await prisma.kanbanBoardStar.count({ where: { boardId, tenantId: ctx.tenantId, userId: ctx.actorUserId } })) > 0 : false;
+}
+
 // ───────────────────────── การมองเห็นของบอร์ด ─────────────────────────
 
 /** เปลี่ยน PRIVATE ↔ TENANT (ADMIN ของบอร์ดเท่านั้น) — มีผลทันทีกับทุกคนที่เคยเห็น/ไม่เคยเห็น */

@@ -363,6 +363,28 @@ export async function getCardFieldValues(ctx: KanbanCtx, actor: KanbanActor | un
   });
 }
 
+/**
+ * ค่าช่องข้อมูลของการ์ดที่กำลังย้ายจาก `from` ไป `to` (K3d) — ช่องเป็นของบอร์ด ⇒ เทียบด้วยชื่อ + ชนิด (ตัวเลือกต้องมีจริง)
+ * ตรงกัน = ย้ายแถวค่าไปช่องของบอร์ดใหม่ · ไม่ตรง = **คงแถวไว้กับช่องของบอร์ดเดิม** (ทุกจุดอ่านตามช่องของบอร์ดที่การ์ดอยู่ จึงมองไม่เห็นจนกว่าจะย้ายกลับ)
+ * คืนชื่อช่องที่มองไม่เห็นบนบอร์ดใหม่
+ */
+export async function carryCardFields(tx: Prisma.TransactionClient, cardId: string, from: string, to: string): Promise<string[]> {
+  const values = await tx.kanbanCustomFieldValue.findMany({ where: { cardId, field: { boardId: from } }, include: { field: true }, orderBy: { field: { sortOrder: "asc" } } });
+  if (values.length === 0) return [];
+  const targets = await tx.kanbanCustomField.findMany({ where: { boardId: to } });
+  const hidden: string[] = [];
+  for (const v of values) {
+    const t = targets.find((f) => f.name === v.field.name && f.type === v.field.type);
+    if (!t || (t.type === "SELECT" && !(optionsOf(t).choices ?? []).includes(v.valueOption ?? ""))) {
+      hidden.push(v.field.name);
+      continue;
+    }
+    await tx.kanbanCustomFieldValue.deleteMany({ where: { cardId, fieldId: t.id } }); // ค่าเก่าที่ค้างจากคราวก่อนที่การ์ดเคยอยู่บอร์ดนี้
+    await tx.kanbanCustomFieldValue.update({ where: { id: v.id }, data: { fieldId: t.id } });
+  }
+  return hidden;
+}
+
 // ───────────────────────── ชิปบนการ์ด/แถวตาราง (ใช้จาก service.ts/table.ts) ─────────────────────────
 
 /** ชื่อฟิลด์ที่ `showOnCard=true` ของบอร์ด เรียงตาม sortOrder — คอลัมน์เพิ่มของมุมมองตาราง (K2.1) */

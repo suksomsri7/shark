@@ -210,7 +210,7 @@ export async function createBoardAction(formData: FormData) {
   const systemId = String(formData.get("systemId") ?? "");
   const name = String(formData.get("name") ?? "").trim();
   if (!systemId || name.length < 1) return;
-  const board = await createBoard({ tenantId: auth.active.tenantId, systemId, name });
+  const board = await createBoard({ tenantId: auth.active.tenantId, systemId, name, createdById: auth.user.id });
   revalidatePath(`/app/sys/${systemId}`);
   redirect(boardPath(systemId, board.id));
 }

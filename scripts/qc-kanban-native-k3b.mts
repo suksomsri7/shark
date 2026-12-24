@@ -173,7 +173,7 @@ try {
     chk("NK3B-1.7", "คีย์ผู้ดูแลดูแทนพนักงาน = สิทธิ์ของคีย์ (ได้) · คีย์อ่าน = เท็จทุกใบ", can(ke)[oV]?.complete === true && Object.keys(can(kr)).length > 0 && Object.values(can(kr)).every((v: Any) => v?.complete === false && v.update === false), [can(ke), can(kr)]);
     const [tp, tk] = [await tool("busy", "kanban_my_tasks", { userId: uid.busy }), await tool(null, "kanban_my_tasks", { userId: uid.busy })];
     const tc = (t: Any) => (Object.values(t.result?.groups ?? {}).flat() as Any[]).map((x) => x.viewerCan);
-    chk("NK3B-1.8", "ทางเครื่องมือ: เชื่อมในนามคน = สิทธิ์จริงของคนนั้น · ผ่านคีย์ = ไม่มีค่า (ไม่รู้) ไม่ใช่เท็จ", tp.mode === "read" && tc(tp).some((v) => v?.complete === true) && tk.mode === "read" && tc(tk).length > 0 && tc(tk).every((v) => v == null), [tc(tp), tc(tk)]);
+    chk("NK3B-1.8", "ทางเครื่องมือ: เชื่อมในนามคน = สิทธิ์จริงของคนนั้น · ผ่านคีย์ถามงานคนอื่น = ปฏิเสธเท่า REST (K3d N1)", tp.mode === "read" && tc(tp).some((v) => v?.complete === true) && tk.mode === "error", [tc(tp), tk]);
     await P.kanbanWatcher.create({ data: { tenantId: T, systemId: SYS, userId: uid.busy, targetType: "CARD", targetId: cR } });
     const w = (await app("busy", "GET", "/my-tasks")).data?.watching?.find((x: Any) => x.id === cR);
     chk("NK3B-1.9", "งานที่ติดตามก็มี id + viewerCan", same(w?.viewerCan, { complete: true, update: true }), w);
@@ -338,7 +338,7 @@ try {
     for (const [n, go] of [...["owner", "adm", "ed", "edR", "edU", "mgr", "vw"].map((x) => [x, (m: string, p: string, b?: unknown) => app(x, m, p, b)] as const), ["kRead", (m: string, p: string, b?: unknown) => rest(kRead, m, p, b)] as const, ["kEdit", (m: string, p: string, b?: unknown) => rest(kEdit, m, p, b)] as const]) {
       const v = (await go("GET", `/boards/${M.id}`)).data?.viewerCan; const li = (await go("GET", "/boards")).data?.find((x: Any) => x.id === M.id);
       const real = { moveCard: ok(await go("POST", `/cards/${await mkCard(M)}/move`, { toColumnId: M.doing })), createCard: ok(await go("POST", `/boards/${M.id}/cards`, { columnId: M.todo, title: "ลอง" })) };
-      if (!same(v, real) || !same(li?.viewerCan, { createCard: real.createCard })) bad.push([n, v, li?.viewerCan, real]);
+      const two = v && { moveCard: v.moveCard, createCard: v.createCard }; /* ช่องที่เหลือ = NK3D-6.3 */ if (!same(two, real) || !same(li?.viewerCan, { createCard: real.createCard })) bad.push([n, v, li?.viewerCan, real]);
     }
     chk("NK3B-5.1", "viewerCan ของ boards.get และ boards.list ตรงกับผลจริง (9 ผู้เรียก)", bad.length === 0, bad);
     const past = new Date(Date.now() - 9e7); await mkCard(U, { dueAt: past }); await mkCard(U, { dueAt: past, completedAt: new Date(), columnId: U.done }); await mirrorOf(await mkCard(M), U); await mkCard(U, { status: "ARCHIVED", dueAt: past });
@@ -347,7 +347,7 @@ try {
     chk("NK3B-5.2", "ชื่อสาขา · จำนวนค้าง · เลยกำหนด ถูก (ไม่นับเสร็จ/ในคลัง/ใบสะท้อน) และเท่ากับ overview ทุกบอร์ด", u?.unitName === `สาขาป่าตอง ${rand}` && u.openCount === 2 && u.overdueCount === 1 && m?.unitName === null && li.data.every((b: Any) => b.openCount === openOf.get(b.id) && b.overdueCount === (lateOf.get(b.id) ?? 0)), [u, m?.openCount, openOf.get(M.id)]);
     chk("NK3B-5.3", "บอร์ดลับไม่อยู่ในรายการของคนนอก · ช่องเดิมยังอยู่", !li.text.includes(HIDDEN) && u?.unitId === unit.id && typeof u.cardCount === "number" && typeof u.starred === "boolean", u);
     const tk = [await tool(null, "kanban_get_board", { boardId: M.id }), await tool(null, "kanban_list_boards", {}), await tool("ed", "kanban_get_board", { boardId: M.id })];
-    chk("NK3B-5.4", "ทางเครื่องมือ: ผ่านคีย์ = ไม่มีค่า · ในนามผู้แก้ = จริง", tk[0].result?.role !== undefined && tk[0].result.viewerCan == null && tk[1].result?.length > 0 && tk[1].result[0].viewerCan == null && same(tk[2].result?.viewerCan, { moveCard: true, createCard: true }), tk.map((t) => t.result?.viewerCan ?? t.result?.[0]?.viewerCan));
+    chk("NK3B-5.4", "ทางเครื่องมือ: ผ่านคีย์ = ไม่มีค่า · ในนามผู้แก้ = จริง", tk[0].result?.role !== undefined && tk[0].result.viewerCan == null && tk[1].result?.length > 0 && tk[1].result[0].viewerCan == null && tk[2].result?.viewerCan?.moveCard === true && tk[2].result.viewerCan.createCard === true, tk.map((t) => t.result?.viewerCan ?? t.result?.[0]?.viewerCan));
   });
 
   // ═══ 6 inbox.reopen ═══

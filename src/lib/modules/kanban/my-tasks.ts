@@ -23,6 +23,7 @@ import { listMyChecklistItems } from "./checklists";
 import { prisma } from "./db";
 import { BKK_OFFSET_MS, bkkDayStartMs, dayIndexOf, dueBucketOf } from "./filters";
 import { assertCardRole } from "./members";
+import { moveCardToBoard, type MoveToBoardUndo } from "./move-to-board";
 import { moveCard, type MoveCardFailCode } from "./moves";
 import { myWatched } from "./watch";
 import type { KanbanActor, KanbanCtx, KanbanTagColor, MyTaskCardDto, MyTasksOverviewDto } from "./types";
@@ -275,6 +276,15 @@ export async function issueArchiveUndoToken(ctx: KanbanCtx, userId: string, card
   return token.id;
 }
 
+/** ออก token เลิกทำของการย้ายข้ามบอร์ดที่ **ทำสำเร็จไปแล้ว** (K3d) */
+export async function issueMoveToBoardUndoToken(ctx: KanbanCtx, userId: string, payload: MoveToBoardUndo): Promise<string> {
+  const token = await prisma.kanbanUndoToken.create({
+    data: { tenantId: ctx.tenantId, systemId: ctx.systemId, userId, kind: "card.moveToBoard", payload: payload satisfies Prisma.InputJsonValue, expiresAt: new Date(Date.now() + UNDO_TTL_MS) },
+    select: { id: true },
+  });
+  return token.id;
+}
+
 export type UndoResult = { ok: true } | { ok: false };
 
 /**
@@ -318,6 +328,11 @@ export async function undoDetailed(ctx: KanbanCtx, token: string, beforeClaim?: 
     if (row.kind === "card.complete" && payload.fromColumnId) {
       // ย้ายกลับคอลัมน์เดิม (ต่อท้าย) ผ่าน moveCard เดิม — ปลายทางไม่ใช่คอลัมน์เสร็จ ⇒ completedAt เป็น null ให้เอง
       const moved = await moveCard(ctx, { cardId: payload.cardId, toColumnId: payload.fromColumnId });
+      if (!moved.ok) return { ok: false, code: "MOVE_REJECTED", message: moved.message };
+    } else if (row.kind === "card.moveToBoard") {
+      // ผู้แก้ทั้งสองบอร์ดตรวจซ้ำในตัว · ป้ายที่เคยหลุดติดกลับด้วย id เดิม จึงไม่ต้องสร้างป้าย
+      const u = row.payload as MoveToBoardUndo;
+      const moved = await moveCardToBoard(ctx, { cardId: u.cardId, toBoardId: u.boardId, toColumnId: u.columnId, beforeCardId: u.beforeCardId, mayCreateLabels: false, restore: u });
       if (!moved.ok) return { ok: false, code: "MOVE_REJECTED", message: moved.message };
     } else if (row.kind === "card.archive") {
       await restoreCard(ctx, payload.cardId);

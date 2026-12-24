@@ -17,6 +17,7 @@ import {
   addMember,
   assertBoardRole,
   boardRolesOf,
+  isBoardStarred,
   listMembers,
   removeMember,
   setBoardVisibility,
@@ -28,6 +29,7 @@ import {
   archiveBoard,
   createBoard,
   getBoardFor,
+  listBoardUnits,
   listBoardsFor,
   renameBoard,
   unarchiveBoard,
@@ -41,10 +43,27 @@ import { listBoardTimeline, TIMELINE_ZOOMS, timelineWindow } from "../../timelin
 import { createBoardFromTemplate, saveBoardAsTemplate } from "../../templates";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import { assertKeyScope } from "../guards";
+import type { ApiActor } from "@/lib/api/actor";
 import type { ApiOpTool } from "@/lib/api/op";
+import { withExtra } from "@/lib/api/respond";
+import { hasBoardRole, type BoardRole } from "../../access";
+import { boardWatchState } from "../../watch";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { boardRow, cardRow, columnRow, csvFile } from "../serialize";
-import { boardViewerCan } from "./cards";
+import { callerMay, isEditor, viaAssistant } from "../viewer-can";
+import { boardViewerCan, CARDS_RESTORE } from "./cards";
+import { COLUMN_WRITES } from "./columns";
+
+// 🔴 K3d: `// tool:` = เครื่องมือที่เตรียมไว้ให้ฐานเปิด — วิธีเปิด: หัวไฟล์ `ops/misc.ts` · ตารางรวม K3d-notes.md
+/** ชั้น 1 = อ่าน */
+export const BOARD_ARCHIVED_TOOL: ApiOpTool = { name: "kanban_list_archived", hint: "Use this to find a task or a column that was put in the archive, before restoring it." };
+export const UNITS_LIST_TOOL: ApiOpTool = { name: "kanban_list_units", hint: "Use this to turn a branch name into the unitId that kanban_create_board accepts." };
+/** ชั้น 2 */
+export const BOARD_STAR_TOOL: ApiOpTool = { name: "kanban_star_board", hint: "Use this when someone wants a board at the top of their own list, or no longer wants it there." };
+/** ชั้น 2 → 4 เมื่อส่ง visibility / unitId (เปลี่ยนว่าใครเห็นบอร์ด) */
+export const BOARD_UPDATE_TOOL: ApiOpTool = { name: "kanban_update_board", hint: "Use this to rename a board or change its description or colour. Changing visibility or the branch changes who can see the board." };
+/** ชั้น 4 */
+export const BOARD_ARCHIVE_TOOL: ApiOpTool = { name: "kanban_archive_board", hint: "Use this when a whole board should disappear for the entire team. For one task use kanban_archive_card.", risk: "DESTRUCTIVE" };
 
 /**
  * ตัวกรองการ์ด — ใช้ร่วมกันระหว่าง `boards.table`/`boards.calendar` (ทะเบียนเดียวกับ `filters.ts`
@@ -91,7 +110,7 @@ const boardsList = defineKanbanOp({
   kind: "read",
   action: "kanban.board.read",
   summary:
-    "List every board of this task board system with its card count, branch name, how many cards are open (`openCount`) and overdue (`overdueCount`; mirrored cards are counted on their source board only), and whether the caller can add cards to it (`viewerCan.createCard`; null when the caller is not known).",
+    "List every board of this task board system with its card count, branch name, how many cards are open (`openCount`) and overdue (`overdueCount`; mirrored cards are counted on their source board only), and whether the caller can add cards to it (`viewerCan.createCard`; null when the caller is not known). Next to `data`, the answer has `viewerCan.createBoard`: whether the caller may create boards here (not sent through assistant tools).",
   label: "รายการบอร์ด",
   tool: { name: "kanban_list_boards", hint: "Use this first to turn a board name into the boardId other tools need." },
   input: boardsListInput,
@@ -101,7 +120,7 @@ const boardsList = defineKanbanOp({
     const rows = await listBoardsFor(ctx, kanbanActorOf(actor), input.includeArchived === true);
     const ids = rows.map((b) => b.id);
     const [counts, units, roles] = await Promise.all([openCountsByBoard(ctx, ids, new Date()), unitNamesOf(ctx.tenantId, rows.map((b) => b.unitId)), boardRolesOf(ctx, ids)]);
-    return rows.map((b) => {
+    const list = rows.map((b) => {
       const n = counts.get(b.id);
       const can = boardViewerCan(actor, roles.get(b.id) ?? null, b.status === "ARCHIVED");
       return {
@@ -112,8 +131,27 @@ const boardsList = defineKanbanOp({
         viewerCan: can && { createCard: can.createCard },
       };
     });
+    // ช่องระดับบนทำให้ผลของเครื่องมือเปลี่ยนรูป (`runKanbanTool` ห่อเป็น {data, …}) ⇒ ทางเครื่องมือยังได้รายการล้วนเหมือนเดิม
+    return viaAssistant(actor) ? list : withExtra(list, { viewerCan: { createBoard: callerMay(actor, boardsCreate) } });
   },
 });
+
+/** เมนูบอร์ด/คอลัมน์ (K3d) — สิทธิ์ของคำสั่งนั้น ∩ บทบาทที่ service ขอ · บอร์ดในคลังไม่ปิดพวกนี้ (คำสั่งยังยอม) · ข้อสอบ NK3D-6.3 เทียบกับผลจริงทุกคู่ */
+function boardMenuCan(actor: ApiActor, role: BoardRole) {
+  const admin = hasBoardRole(role, "ADMIN");
+  const { create, update, move, archive, restore } = COLUMN_WRITES;
+  return {
+    restoreCard: isEditor(role) && callerMay(actor, CARDS_RESTORE),
+    createColumn: isEditor(role) && callerMay(actor, create),
+    renameColumn: isEditor(role) && callerMay(actor, update),
+    configureColumn: admin && callerMay(actor, update),
+    moveColumn: isEditor(role) && callerMay(actor, move),
+    archiveColumn: admin && callerMay(actor, archive),
+    restoreColumn: admin && callerMay(actor, restore),
+    rename: admin && callerMay(actor, boardsUpdate),
+    archive: admin && callerMay(actor, boardsArchive),
+  };
+}
 
 const boardsGet = defineKanbanOp({
   id: "boards.get",
@@ -121,17 +159,20 @@ const boardsGet = defineKanbanOp({
   path: "/boards/{id}",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it and `viewerCan` (whether the caller can actually move and create cards here, permission and role together; null when the caller is not known).",
+  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column) and the board itself (`rename`, `archive`). `watching` and `viewerCan` are null when the caller is not known.",
   label: "เปิดบอร์ด",
   tool: { name: "kanban_get_board", hint: "Use this to see the columns of a board and what is currently on it." },
   test: "K1.15-S2.4",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
     const board = await getBoardFor(ctx, kanbanActorOf(actor), params.id!);
+    const [starred, watch] = await Promise.all([isBoardStarred(ctx, board.id), boardWatchState(ctx, board.id, [])]);
+    const can = boardViewerCan(actor, board.role, board.status === "ARCHIVED");
     return {
-      ...boardRow(board, { cardCount: board.columns.reduce((n, c) => n + c.cards.length, 0) }),
+      ...boardRow(board, { cardCount: board.columns.reduce((n, c) => n + c.cards.length, 0), starred }),
       role: board.role,
-      viewerCan: boardViewerCan(actor, board.role, board.status === "ARCHIVED"),
+      watching: ctx.actorUserId ? watch.board : null,
+      viewerCan: can && { ...can, ...boardMenuCan(actor, board.role) },
       columns: board.columns.map((c) => ({ ...columnRow(c), cards: c.cards.map(cardRow) })),
     };
   },
@@ -191,7 +232,7 @@ const boardsCreate = defineKanbanOp({
   path: "/boards",
   kind: "write",
   action: "kanban.board.create",
-  summary: "Create a board, optionally from a template.",
+  summary: "Create a board, optionally from a template. The caller becomes an ADMIN of it (for a key: the user who created the key). Without a template it gets three columns and none of them is the done column: set `isDoneColumn` with PATCH /columns/{id} before completing cards.",
   label: "สร้างบอร์ด",
   tool: { name: "kanban_create_board", hint: "Use this when the shop asks for a new board of work." },
   input: boardsCreateInput,
@@ -220,6 +261,22 @@ const boardsCreate = defineKanbanOp({
   },
 });
 
+// K3d — ช่อง "สาขา" ตอนสร้างบอร์ด · ไม่มีคำสั่งกลางของแพลตฟอร์มที่คนมีแค่สิทธิ์บอร์ดงานเรียกได้ (hr/pos `units.list` ผูกระบบและสิทธิ์ของตัวเอง)
+const unitsList = defineKanbanOp({
+  id: "units.list",
+  method: "GET",
+  path: "/units",
+  kind: "read",
+  action: "kanban.board.create",
+  summary: "Branches (business units) a new board can belong to: the active ones of this shop, id and name only. Use an id as `unitId` in POST /boards. Managers of that branch can then edit the board.",
+  label: "สาขาที่เลือกได้ตอนสร้างบอร์ด",
+  // tool: UNITS_LIST_TOOL,
+  test: "NK3D-7.7",
+  async handler({ actor }) {
+    return listBoardUnits(actor.tenantId);
+  },
+});
+
 const boardsUpdateInput = z
   .object({
     name: z.string().trim().min(1).max(120).optional(),
@@ -238,6 +295,7 @@ const boardsUpdate = defineKanbanOp({
   action: "kanban.board.rename",
   summary: "Change the name, description, colour, branch or visibility of a board. Requires the ADMIN role on that board.",
   label: "แก้ไขบอร์ด",
+  // tool: BOARD_UPDATE_TOOL,
   input: boardsUpdateInput,
   test: "K1.15-S1.3",
   async handler({ actor, params, input }) {
@@ -253,7 +311,7 @@ const boardsUpdate = defineKanbanOp({
     });
     if (input.visibility !== undefined) await setBoardVisibility(ctx, boardId, input.visibility);
     const board = await getBoardFor(ctx, kanbanActorOf(actor), boardId);
-    return { ...boardRow(board, { cardCount: board.columns.reduce((n, c) => n + c.cards.length, 0) }), role: board.role };
+    return { ...boardRow(board, { cardCount: board.columns.reduce((n, c) => n + c.cards.length, 0), starred: await isBoardStarred(ctx, boardId) }), role: board.role };
   },
 });
 
@@ -268,6 +326,7 @@ const boardsArchive = defineKanbanOp({
   action: "kanban.board.delete",
   summary: "Archive a whole board. The board and everything on it disappears from the app until it is restored.",
   label: "เก็บบอร์ดเข้าคลัง",
+  // tool: BOARD_ARCHIVE_TOOL,
   input: dangerInput,
   test: "K1.15-S1.4",
   async handler({ actor, params }) {
@@ -305,6 +364,7 @@ const boardsStar = defineKanbanOp({
   action: "kanban.board.read",
   summary: "Star or unstar a board. The star belongs to the user who created this API key.",
   label: "ติดดาวบอร์ด",
+  // tool: BOARD_STAR_TOOL,
   input: boardsStarInput,
   test: "K1.15-S1.3",
   async handler({ actor, params, input }) {
@@ -452,6 +512,7 @@ const boardsArchived = defineKanbanOp({
   action: "kanban.board.read",
   summary: "What is in the archive of this board: archived cards and archived columns.",
   label: "คลังเก็บของบอร์ด",
+  // tool: BOARD_ARCHIVED_TOOL,
   input: archivedInput,
   test: "K1.15-S1.3",
   async handler({ actor, params, input }) {
@@ -640,6 +701,7 @@ export const BOARDS_OPS: ApiOp[] = [
   boardsGet,
   boardsSummary,
   boardsCreate,
+  unitsList,
   boardsUpdate,
   boardsArchive,
   boardsRestore,

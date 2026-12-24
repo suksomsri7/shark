@@ -10,6 +10,7 @@
 import { prisma } from "./db";
 import { KANBAN_LIMITS } from "./limits";
 import { assertBoardRole, assertColumnRole } from "./members";
+import { lockBoard, TX_OPTS } from "./moves";
 import { keyBetween } from "./ordering";
 import { logActivity } from "./activity-log";
 import { publishBoardSignal, boardSignal } from "./realtime";
@@ -99,14 +100,15 @@ export async function listArchived(
 export async function restoreColumn(ctx: KanbanCtx, columnId: string): Promise<{ ok: true; boardId: string }> {
   const { boardId } = await assertColumnRole(ctx, columnId, "ADMIN");
 
-  const last = await prisma.kanbanColumn.findFirst({
-    where: { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE", position: { not: null } },
-    orderBy: { position: "desc" },
-    select: { position: true },
-  });
-  const position = keyBetween(last?.position ?? null, null);
-
   await prisma.$transaction(async (tx) => {
+    // K3d: ล็อกบอร์ดก่อนคิดตำแหน่ง (จุดเดียวกับ `moveColumn`) — เดิมอ่านนอกธุรกรรม กู้หลายคอลัมน์พร้อมกันได้คีย์ซ้ำ
+    await lockBoard(tx, ctx, boardId);
+    const last = await tx.kanbanColumn.findFirst({
+      where: { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE", position: { not: null } },
+      orderBy: { position: "desc" },
+      select: { position: true },
+    });
+    const position = keyBetween(last?.position ?? null, null);
     const col = await tx.kanbanColumn.findFirst({
       where: { id: columnId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ARCHIVED" },
       select: { id: true, name: true },
@@ -128,7 +130,7 @@ export async function restoreColumn(ctx: KanbanCtx, columnId: string): Promise<{
       type: "COLUMN_UPDATED",
       data: { columnId, name: col.name, restored: true },
     });
-  });
+  }, TX_OPTS);
 
   // หลัง commit เท่านั้น (ดูหัวไฟล์ realtime.ts ข้อ 2)
   await publishBoardSignal(ctx, boardId, boardSignal({ type: "column.changed", boardId, columnId }));

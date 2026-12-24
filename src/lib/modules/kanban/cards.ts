@@ -25,7 +25,7 @@ import { assertBoardOpen, assertBoardRole, assertCardRole, loadActor } from "./m
 import { listComments } from "./comments";
 // K3.7 — ประตูเดียวของ "แก้ที่ไหนก็เห็นเหมือนกัน" (mirror.ts ไม่ import ไฟล์นี้กลับ — ไม่มี import วงกลม)
 import { MIRROR_SOURCE_ARCHIVED_TH, resolveMirror } from "./mirror";
-import { moveCard } from "./moves";
+import { lockColumns, moveCard, TX_OPTS } from "./moves";
 import { cardLink, notifyCardAssigned, notifyWatchers } from "./notify";
 import { cardWatchState } from "./watch";
 import { keyBetween } from "./ordering";
@@ -147,7 +147,7 @@ async function changeAssignees(
   //    ปล่อยให้ยิงทั้งคู่ = ผู้รับได้ 2 ใบเรื่องเดียวกันทุกครั้งที่กฎวิ่ง (เรื่องที่ผู้ใช้ปิดเองไม่ได้)
   if (opts?.notify !== false) {
     for (const userId of added) {
-      await notifyCardAssigned(ctx.tenantId, ctx.systemId, effective, userId);
+      await notifyCardAssigned(ctx.tenantId, ctx.systemId, effective, userId, mirror.isMirror ? { id: card.id, boardId: card.boardId } : undefined);
     }
   }
   await publishBoardSignal(ctx, effective.boardId, boardSignal({ type: "card.assignees", boardId: effective.boardId, cardId: effective.id }));
@@ -787,14 +787,15 @@ export async function restoreCard(ctx: KanbanCtx, cardId: string): Promise<Kanba
     targetColumnId = firstColumn.id;
   }
 
-  const last = await prisma.kanbanCard.findFirst({
-    where: { columnId: targetColumnId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE", position: { not: null } },
-    orderBy: { position: "desc" },
-    select: { position: true },
-  });
-  const position = keyBetween(last?.position ?? null, null);
-
   const restored = await prisma.$transaction(async (tx) => {
+    // K3d: คิดตำแหน่งหลังได้ล็อกคอลัมน์ (จุดเดียวกับ `moveCard`) — เดิมอ่านนอกธุรกรรม กู้หลายใบพร้อมกันได้คีย์ซ้ำ แล้วลากแทรก/ทำสำเนาตรงคู่นั้นพัง
+    await lockColumns(tx, ctx, [targetColumnId]);
+    const last = await tx.kanbanCard.findFirst({
+      where: { columnId: targetColumnId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE", position: { not: null }, id: { not: card.id } },
+      orderBy: { position: "desc" },
+      select: { position: true },
+    });
+    const position = keyBetween(last?.position ?? null, null);
     await tx.kanbanCard.updateMany({
       where: { id: card.id, tenantId: ctx.tenantId, systemId: ctx.systemId },
       data: { status: "ACTIVE", archivedAt: null, archivedById: null, columnId: targetColumnId, position },
@@ -808,7 +809,7 @@ export async function restoreCard(ctx: KanbanCtx, cardId: string): Promise<Kanba
       data: { columnId: targetColumnId },
     });
     return tx.kanbanCard.findFirstOrThrow({ where: { id: card.id, tenantId: ctx.tenantId, systemId: ctx.systemId } });
-  });
+  }, TX_OPTS);
   await publishBoardSignal(ctx, card.boardId, boardSignal({ type: "card.restored", boardId: card.boardId, cardId: card.id, columnId: targetColumnId }));
   return restored;
 }

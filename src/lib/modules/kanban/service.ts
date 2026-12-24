@@ -243,6 +243,11 @@ export async function unitNamesOf(tenantId: string, unitIds: readonly (string | 
   return new Map(rows.map((u) => [u.id, u.name]));
 }
 
+/** สาขาที่เลือกได้ตอนสร้างบอร์ด (K3d) — ชุดเดียวกับช่อง "สาขา" ของหน้ารวมบอร์ด */
+export async function listBoardUnits(tenantId: string): Promise<{ id: string; name: string }[]> {
+  return prisma.businessUnit.findMany({ where: { tenantId, status: "ACTIVE" }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true } });
+}
+
 /** เปิดบอร์ดพร้อมบทบาทของผู้เปิด — มองไม่เห็น = `KanbanNotFoundError` (404 ไม่ใช่ 403) */
 export async function getBoardFor(
   ctx: KanbanCtx,
@@ -270,6 +275,7 @@ export async function createBoard(input: {
   /** ไม่ระบุ = PRIVATE ตาม default ของ schema (บอร์ดใหม่ปิดก่อน — D2) */
   visibility?: KanbanBoardVisibility;
   color?: KanbanLabelColor;
+  /** ผู้สร้าง = ผู้ดูแลบอร์ดเสมอ เท่าทางแม่แบบ (K3d · เดิมไม่ใส่ ⇒ ผู้จัดการ/พนักงานเปิดบอร์ดส่วนตัวที่ตัวเองสร้างไม่ได้) · ไม่ใช่พนักงานของร้าน = ไม่ใส่ */
   createdById?: string | null;
 }): Promise<KanbanBoard> {
   const count = await prisma.kanbanBoard.count({
@@ -301,6 +307,10 @@ export async function createBoard(input: {
       },
       },
     });
+    const creator = input.createdById ? await tx.membership.findFirst({ where: { tenantId: input.tenantId, userId: input.createdById, acceptedAt: { not: null } }, select: { userId: true } }) : null;
+    if (creator) {
+      await tx.kanbanBoardMember.create({ data: { tenantId: input.tenantId, boardId: board.id, userId: creator.userId, role: "ADMIN", invitedById: creator.userId } });
+    }
     await logActivity(tx, {
       tenantId: input.tenantId,
       boardId: board.id,

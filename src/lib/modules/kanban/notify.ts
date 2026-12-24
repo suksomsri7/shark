@@ -16,6 +16,7 @@ import { emitOutbox } from "@/lib/core/outbox";
 import { sendPushToUsers } from "@/lib/core/push";
 import { scheduleDrain } from "@/lib/outbox-consumers";
 import { prisma } from "./db";
+import { boardRoleOfUser } from "./members";
 import { personName } from "./people";
 
 /** ลิงก์ลึกไปหลังการ์ดใบนั้นโดยตรง (หน้าบอร์ดอ่าน `?card=` แล้วเปิดหลังการ์ดให้เลย · K1.6) */
@@ -177,19 +178,25 @@ export async function notifyKanbanUser(input: KanbanNotifyInput): Promise<void> 
  * — ตั้งใจ: คนถูกถอดออกแล้วใส่กลับต้องรู้ตัว ส่วน event ฝั่งระบบไม่ควรวิ่งซ้ำ
  *
  * K1.8: ตัวนี้เดินผ่าน `notifyKanbanUser` แล้ว ⇒ ได้ push รายคน + อีเมลไปด้วยโดยไม่ต้องแก้ผู้เรียก
+ *
+ * 🔴 `seat` (K3d) = ใบสะท้อนที่ผู้มอบหมายเปิดอยู่ (`card` = ต้นฉบับ) — ลิงก์/ชื่อบอร์ดในใบแจ้งเป็นของใบนั้น ไม่ใช่ต้นฉบับ (ต้นฉบับอาจอยู่บอร์ดลับ)
+ *    ยกเว้นผู้รับที่เห็นแต่ต้นฉบับ = ลิงก์ต้นฉบับ (กติกาเดียวกับ `notifyMentions`) · event ยังเป็นของต้นฉบับเสมอ (กฎ/เว็บฮุคของบอร์ดนั้น)
  */
 export async function notifyCardAssigned(
   tenantId: string,
   systemId: string,
   card: { id: string; title: string; boardId: string },
   assigneeUserId: string,
+  seat?: { id: string; boardId: string },
 ): Promise<void> {
+  const sees = async (boardId: string) => (await boardRoleOfUser({ tenantId, systemId }, boardId, assigneeUserId)) !== null;
+  const at = seat && ((await sees(seat.boardId)) || !(await sees(card.boardId))) ? seat : card;
   const [board, membership] = await Promise.all([
-    prisma.kanbanBoard.findFirst({ where: { id: card.boardId, tenantId }, select: { name: true } }),
+    prisma.kanbanBoard.findFirst({ where: { id: at.boardId, tenantId }, select: { name: true } }),
     prisma.membership.findFirst({ where: { tenantId, userId: assigneeUserId }, include: { user: true } }),
   ]);
   const who = membership ? personName(assigneeUserId, membership.user.name) : "พนักงาน";
-  const link = cardLink(systemId, card.boardId, card.id);
+  const link = cardLink(systemId, at.boardId, at.id);
   await prisma.$transaction(async (tx) => {
     await emitOutbox(tx, {
       tenantId,
@@ -205,7 +212,7 @@ export async function notifyCardAssigned(
     recipientUserId: assigneeUserId,
     title: "ได้รับมอบหมายงาน",
     body: `${who}: "${card.title}"${board ? ` · บอร์ด ${board.name}` : ""} · ดูงาน ${link}`,
-    data: { cardId: card.id, boardId: card.boardId, systemId },
+    data: { cardId: at.id, boardId: at.boardId, systemId },
   });
   scheduleDrain();
 }

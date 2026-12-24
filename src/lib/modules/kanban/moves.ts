@@ -1,7 +1,7 @@
 // moves.ts — ย้ายการ์ด/คอลัมน์ (K1.4 · พิมพ์เขียว 13-kanban-v2 §5.5 · §11.1–§11.4 · D10/D16)
 //
 // ไฟล์นี้เป็น "ที่เดียว" ที่เขียน `position` ของการ์ด/คอลัมน์เวลาผู้ใช้สั่งย้าย
-// (คีย์ทุกตัวมาจาก `ordering.ts` — ห้ามคิดอัลกอริทึมเองตาม §11.1)
+// (คีย์ทุกตัวมาจาก `ordering.ts` — ห้ามคิดอัลกอริทึมเองตาม §11.1) · ย้ายข้ามบอร์ดอยู่ `move-to-board.ts` ใช้ตัวช่วยชุดเดียวกันจากที่นี่ (K3d)
 //
 // 🔴 กติกาที่ถือไว้ทั้งไฟล์
 //  1. client ส่งได้แค่ **id ของเพื่อนบ้าน** — server อ่าน `position` จริงใน transaction แล้วค่อย gen คีย์
@@ -29,10 +29,10 @@ import { keyBetween, keysBetween, rebalanceKeys } from "./ordering";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import type { KanbanCtx } from "./types";
 
-type Tx = Prisma.TransactionClient;
+export type Tx = Prisma.TransactionClient;
 
 /** งานย้ายทั้งหมดใช้ tx แบบ interactive — ตั้งเวลาให้เผื่อคิวล็อกตอนหลายคนลากพร้อมกัน */
-const TX_OPTS = { maxWait: 30_000, timeout: 30_000 } as const;
+export const TX_OPTS = { maxWait: 30_000, timeout: 30_000 } as const;
 
 // ───────────────────────── ชนิดของผลลัพธ์ (สัญญา K1.4) ─────────────────────────
 
@@ -61,7 +61,7 @@ const fail = (code: MoveCardFailCode, message: string): MoveCardResult => ({ ok:
  * ล็อกแถวคอลัมน์ (จุด serialize ของการย้าย) — เรียง id ก่อนล็อกเสมอ
  * 🔴 ล็อกไม่เรียง = ย้าย A→B พร้อมกับ B→A แล้ว deadlock (Postgres จะ abort ตัวหนึ่งทิ้ง)
  */
-async function lockColumns(tx: Tx, ctx: KanbanCtx, columnIds: readonly string[]): Promise<void> {
+export async function lockColumns(tx: Tx, ctx: KanbanCtx, columnIds: readonly string[]): Promise<void> {
   for (const id of [...new Set(columnIds)].sort()) {
     await tx.$queryRaw`
       SELECT "id" FROM "KanbanColumn"
@@ -72,7 +72,7 @@ async function lockColumns(tx: Tx, ctx: KanbanCtx, columnIds: readonly string[])
 }
 
 /** ล็อกแถวบอร์ด — ใช้ตอนย้าย "คอลัมน์" (ลำดับคอลัมน์เป็นของบอร์ด ไม่ใช่ของคอลัมน์ใดคอลัมน์หนึ่ง) */
-async function lockBoard(tx: Tx, ctx: KanbanCtx, boardId: string): Promise<void> {
+export async function lockBoard(tx: Tx, ctx: KanbanCtx, boardId: string): Promise<void> {
   await tx.$queryRaw`
     SELECT "id" FROM "KanbanBoard"
      WHERE "id" = ${boardId} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId}
@@ -84,7 +84,7 @@ async function lockBoard(tx: Tx, ctx: KanbanCtx, boardId: string): Promise<void>
  * dual-write `sortOrder` = ลำดับจริงในคอลัมน์ 0..n-1 (D10) — **คำสั่งเดียว**
  * เรียงแบบเดียวกับ `getBoard()` (position ก่อน · แถวที่ยังไม่ backfill อยู่หน้า · แล้ว createdAt)
  */
-async function renumberCardSortOrder(tx: Tx, ctx: KanbanCtx, columnId: string): Promise<void> {
+export async function renumberCardSortOrder(tx: Tx, ctx: KanbanCtx, columnId: string): Promise<void> {
   await tx.$executeRaw`
     WITH ord AS (
       SELECT "id",
@@ -113,7 +113,7 @@ async function renumberColumnSortOrder(tx: Tx, ctx: KanbanCtx, boardId: string):
 }
 
 /** ความยาวคีย์ที่ยาวที่สุดในคอลัมน์ (ตัวชี้ว่าถึงเวลา rebalance หรือยัง) — 1 คำสั่ง ไม่ต้องดึงทุกแถว */
-async function maxKeyLength(tx: Tx, ctx: KanbanCtx, columnId: string): Promise<number> {
+export async function maxKeyLength(tx: Tx, ctx: KanbanCtx, columnId: string): Promise<number> {
   const rows = await tx.$queryRaw<{ len: number | null }[]>`
     SELECT COALESCE(max(length("position")), 0)::int AS len
       FROM "KanbanCard"
@@ -127,7 +127,7 @@ async function maxKeyLength(tx: Tx, ctx: KanbanCtx, columnId: string): Promise<n
  * rewrite คีย์ทั้งคอลัมน์เป็นคีย์สั้นที่สุดที่ห่างเท่ากัน (a0, a1, …) โดย **ลำดับเดิมไม่เปลี่ยน**
  * เขียนกลับด้วย `UPDATE … FROM (VALUES …)` คำสั่งเดียว (คอลัมน์ 300 ใบ = 1 round trip ไม่ใช่ 300)
  */
-async function rebalanceColumnCards(tx: Tx, ctx: KanbanCtx, columnId: string): Promise<Map<string, string>> {
+export async function rebalanceColumnCards(tx: Tx, ctx: KanbanCtx, columnId: string): Promise<Map<string, string>> {
   const rows = await tx.kanbanCard.findMany({
     where: { columnId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" },
     orderBy: [{ position: { sort: "asc", nulls: "first" } }, { sortOrder: "asc" }, { createdAt: "asc" }],
@@ -157,7 +157,7 @@ type Neighbors = { prev: string | null; next: string | null; placedAt: "between"
  * - ไม่ส่งเพื่อนบ้าน / เพื่อนบ้านหาย-ถูกเก็บ-ย้ายไปคอลัมน์อื่น → ต่อท้าย (`placedAt:"end"`) ไม่ error (§11.1)
  * 🔴 กันการ์ดที่กำลังย้ายออกจากการคิดเสมอ (ย้ายในคอลัมน์เดิม คีย์ของตัวเองยังอยู่ในคอลัมน์)
  */
-async function resolveNeighbors(
+export async function resolveNeighbors(
   tx: Tx,
   ctx: KanbanCtx,
   columnId: string,

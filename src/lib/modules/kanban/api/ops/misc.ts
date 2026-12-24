@@ -1,8 +1,12 @@
 // ops/misc.ts — op ที่ไม่ผูกกับบอร์ดใบเดียว: ค้นหาข้ามบอร์ด · งานของคนหนึ่งคน · เทมเพลตบอร์ด
 //
 // กติกาเดียวกับ `ops/boards.ts` (อ่านหัวไฟล์นั้นก่อน)
+//
+// 🔴 เปิดเครื่องมือที่เตรียมไว้ (ทุกบรรทัด `// tool: …_TOOL,` ในไฟล์ `ops/*`) = เอา `//` หน้าบรรทัดนั้นออก **พร้อมกับ** เติมชื่อในสกิลของ
+//    `src/lib/ai/skills.ts` (ไฟล์กลางของฐาน) — เปิดฝั่งเดียว `assertSkillRegistryComplete` และ fitness F13.6 แดงทันที · ตารางรวม: K3d-notes.md
 
 import { z } from "zod";
+import type { ApiOpTool } from "@/lib/api/op";
 import { ApiError } from "@/lib/api/respond";
 import { withExtra } from "@/lib/api/respond";
 import { boardRolesOf } from "../../members";
@@ -18,9 +22,11 @@ const searchInput = z
     q: z.string().max(200).optional().describe("Free text on the card title."),
     assignee: z.string().max(40).optional().describe("User id, or the literal `me` for the user who created this key."),
     label: z.string().max(60).optional().describe("Label name."),
-    due: z.enum(["overdue", "today", "week", "none"]).optional().describe("Due bucket."),
+    due: z.enum(["overdue", "today", "week", "this_week", "none"]).optional().describe("Due bucket. today and week do not overlap: week is the rest of the week after today. this_week is today plus the rest of the week up to Sunday, without overdue cards."),
     status: z.enum(["open", "done"]).optional().describe("open = not completed, done = completed."),
     board: z.string().max(120).optional().describe("Only boards whose name contains this text."),
+    boardId: z.string().max(40).optional().describe("Only this board. A board the caller cannot see gives an empty list."),
+    sort: z.enum(["created", "due"]).optional().describe("created (default) = oldest card first. due = what needs attention first: overdue, then the soonest due date, then cards without a due date, then completed cards."),
     take: z.coerce.number().int().min(1).max(100).optional().describe("How many cards to return. Default 20."),
     cursor: z.string().max(400).optional().describe("`nextCursor` of the previous page."),
   })
@@ -32,7 +38,7 @@ const search = defineKanbanOp({
   path: "/search",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Search cards across every board this key can see, with the same filters as the app.",
+  summary: "Search cards across every board this key can see, with the same filters as the app. `total` counts every match; `truncated` is true when more cards match than this page holds (continue with `nextCursor`, keeping the same filters and sort).",
   label: "ค้นหาการ์ดข้ามบอร์ด",
   tool: { name: "kanban_search_cards", hint: "Use this to find a task when the board is unknown, or to list overdue work." },
   input: searchInput,
@@ -45,11 +51,13 @@ const search = defineKanbanOp({
       ...(input.due ? { due: input.due } : {}),
       ...(input.status ? { status: input.status } : {}),
       ...(input.board ? { board: input.board } : {}),
+      ...(input.boardId ? { boardId: input.boardId } : {}),
+      ...(input.sort ? { sort: input.sort } : {}),
       ...(input.take ? { take: input.take } : {}),
       cursor: input.cursor ?? null,
     });
     // `data` = รายการการ์ดล้วน ๆ · ยอดรวม/cursor อยู่ระดับบนสุดของซอง (ไม่ใช่ในรายการ)
-    return withExtra(res.items, { total: res.total, nextCursor: res.nextCursor ?? null });
+    return withExtra(res.items, { total: res.total, nextCursor: res.nextCursor ?? null, truncated: res.nextCursor !== undefined });
   },
 });
 
@@ -86,7 +94,9 @@ const myTasks = defineKanbanOp({
     if (other && actor.via === "app") {
       throw new ApiError(403, "forbidden", "ดูงานของคนอื่นจากหน้านี้ไม่ได้ — ดูได้เฉพาะงานของคุณ", "Only your own tasks are available here.");
     }
-    if (actor.kind === "apikey" && other && boardRoleForScopes(actor.scopes) !== "ADMIN") {
+    //    K3d (N1): ทุกผู้เรียกที่ไม่ใช่คน ใช้กฎเดียวกับ REST — คีย์ที่มาทางเครื่องมือเป็น kind `assistant` เคยหลุดด่านนี้
+    //    วันนี้ชั้นเครื่องมือไม่ส่งผู้ออกคีย์/ระดับคีย์มา ⇒ ถามใครก็ 403 · ฐานส่ง `userId` + `scopes` ของคีย์มาเมื่อไร ได้ผลเท่า REST เอง
+    if (actor.kind !== "user" && other && boardRoleForScopes(actor.scopes) !== "ADMIN") {
       throw new ApiError(
         403,
         "forbidden",
@@ -119,6 +129,9 @@ const myTasks = defineKanbanOp({
   },
 });
 
+/** ชั้น 1 */
+export const TEMPLATES_LIST_TOOL: ApiOpTool = { name: "kanban_list_board_templates", hint: "Use this to pick a template before kanban_create_board, for example when someone asks for a ready-made board." };
+
 const templatesList = defineKanbanOp({
   id: "templates.list",
   method: "GET",
@@ -127,6 +140,7 @@ const templatesList = defineKanbanOp({
   action: "kanban.board.read",
   summary: "Board templates available to this shop (platform templates first, then the shop's own).",
   label: "รายการเทมเพลตบอร์ด",
+  // tool: TEMPLATES_LIST_TOOL,
   test: "K1.15-S1.3",
   async handler({ actor }) {
     return listTemplates(kanbanCtxOf(actor));

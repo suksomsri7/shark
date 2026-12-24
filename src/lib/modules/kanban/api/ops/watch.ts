@@ -6,7 +6,15 @@
 import { myWatched, unwatch, watch } from "../../watch";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import { hideNotFound } from "../guards";
+import type { ApiOpTool } from "@/lib/api/op";
 import { defineKanbanOp, type ApiOp } from "../op";
+
+// 🔴 K3d: `// tool:` = เครื่องมือที่เตรียมไว้ให้ฐานเปิด — วิธีเปิด: หัวไฟล์ `ops/misc.ts` · ตารางรวม K3d-notes.md
+/** ชั้น 2 ทั้งสี่ — ของส่วนตัวของผู้เชื่อมต่อ */
+export const CARD_WATCH_TOOL: ApiOpTool = { name: "kanban_watch_card", hint: "Use this when someone wants to be told about changes on a task that is not theirs." };
+export const CARD_UNWATCH_TOOL: ApiOpTool = { name: "kanban_unwatch_card", hint: "Use this when someone no longer wants notifications about a task." };
+export const BOARD_WATCH_TOOL: ApiOpTool = { name: "kanban_watch_board", hint: "Use this when someone wants to be told about everything that happens on a board." };
+export const BOARD_UNWATCH_TOOL: ApiOpTool = { name: "kanban_unwatch_board", hint: "Use this when someone no longer wants notifications about a whole board." };
 
 const cardsWatch = defineKanbanOp({
   id: "cards.watch",
@@ -16,6 +24,7 @@ const cardsWatch = defineKanbanOp({
   action: "kanban.board.read",
   summary: "Start watching a card: get notified of its activity even when not assigned to it. Watching again is a no-op.",
   label: "ติดตามการ์ด",
+  // tool: CARD_WATCH_TOOL,
   test: "K2.12-S3.1",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
@@ -32,6 +41,7 @@ const cardsUnwatch = defineKanbanOp({
   action: "kanban.board.read",
   summary: "Stop watching a card. Unwatching a card that was not watched is a no-op.",
   label: "เลิกติดตามการ์ด",
+  // tool: CARD_UNWATCH_TOOL,
   test: "K2.12-S3.1",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
@@ -48,6 +58,7 @@ const boardsWatch = defineKanbanOp({
   action: "kanban.board.read",
   summary: "Start watching a board: get notified of activity on every card in it. Watching again is a no-op.",
   label: "ติดตามบอร์ด",
+  // tool: BOARD_WATCH_TOOL,
   test: "NK2A-5.S1",
   async handler({ actor, params }) {
     await hideNotFound("ไม่พบบอร์ดนี้", () => watch(kanbanCtxOf(actor), kanbanActorOf(actor), { targetType: "BOARD", targetId: params.id! }));
@@ -63,6 +74,7 @@ const boardsUnwatch = defineKanbanOp({
   action: "kanban.board.read",
   summary: "Stop watching a board. Unwatching a board that was not watched is a no-op.",
   label: "เลิกติดตามบอร์ด",
+  // tool: BOARD_UNWATCH_TOOL,
   test: "NK2A-5.S1",
   async handler({ actor, params }) {
     await hideNotFound("ไม่พบบอร์ดนี้", () => unwatch(kanbanCtxOf(actor), kanbanActorOf(actor), { targetType: "BOARD", targetId: params.id! }));
