@@ -316,7 +316,8 @@ try {
 
   // ═══ R1-7 ตารางชั้น + ตัวตรวจ ═══
   await section("7", async () => {
-    const t = (id: string, input: Any) => tierOf(kop(id), { input });
+    const plain = new Set(["linkedCard", "dormRepairCard", "outboundEffect"]); // การ์ดธรรมดาในบอร์ดที่ไม่มีผลต่อเนื่อง (B2d · B2-R3)
+    const t = (id: string, input: Any) => tierOf(kop(id), { input, cleared: plain });
     chk("7.1", "ย้อนไม่จริง = ชั้น 3: งานประจำ · แก้ความเห็น · สร้าง/กู้บอร์ด · แก้ชื่อหรือรายละเอียดการ์ด · สร้างการ์ดที่สร้างป้ายใหม่", t("cards.recurrence.set", { rule: null }) === 3 && t("comments.update", { body: "x" }) === 3 && t("boards.create", { name: "x" }) === 3 && t("boards.restore", {}) === 3 && t("cards.update", { title: "x" }) === 3 && t("cards.update", { description: null }) === 3 && t("cards.create", { columnId: "c", title: "x", labels: ["ด่วน"] }) === 3);
     chk("7.2", "ตัวเทียบ: แก้แค่วัน · สร้างการ์ดธรรมดา = ชั้น 2", t("cards.update", { dueAt: null }) === 2 && t("cards.create", { columnId: "c", title: "x" }) === 2);
     const { riskProblems } = (await import("@/lib/api/risk-problems" as string)) as Any;

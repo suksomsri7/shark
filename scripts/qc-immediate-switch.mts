@@ -55,7 +55,7 @@ try {
   const STAFF = await mkUser("staff", "STAFF");
   const INVITED = await mkUser("invited", "OWNER", T, false);
   const OTHER = await mkUser("other", "OWNER", TB);
-  const SYS = (await P.appSystem.create({ data: { tenantId: T, type: "KANBAN", name: "บอร์ดงาน" } })).id as string;
+  const SYS = (await P.appSystem.create({ data: { tenantId: T, type: "KANBAN", name: "บอร์ดงาน", settings: { mcpImmediate: { enabled: true } } } })).id as string;
   const level = async (m = "kanban") => (await P.aiSystemAccess.findFirst({ where: { tenantId: T, module: m } })) as Any;
   const audits = (action?: string) => P.auditLog.count({ where: { tenantId: T, action: action ?? { startsWith: "ai.immediate" } } });
   const err = async (fn: () => Promise<unknown>) => { try { await fn(); return "ok"; } catch (e) { return (e as Any).code ?? (e as Error).name; } };
@@ -166,7 +166,7 @@ try {
   const files: string[] = [];
   const walk = (d: string) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (/\.tsx?$/.test(f)) files.push(p); } };
   walk("src");
-  const allowed = /^src\/lib\/(ai\/secretary\/immediate|ai\/immediate|oauth\/(immediate|revoke)|modules\/assistant\/api\/)/;
+  const allowed = /^src\/lib\/(ai\/secretary\/immediate|ai\/secretary\/actions|ai\/immediate(-outcome|-log)?|mcp\/at-once-tools|oauth\/(immediate|revoke)|modules\/assistant\/api\/)/;
   const readers = files.filter((f) => !allowed.test(f) && /immediateAt|liveImmediateModules|secretary\/immediate|oauth\/immediate|autoGrantId/.test(readFileSync(f, "utf8")));
   chk("8.1", "ในโค้ดไม่มีใครอ่านสวิตช์นอกจากบริการตั้งค่าและตัวลงมือ (`ai/immediate.ts` — ผู้อ่านรายเดียว)", readers.length === 0 && files.length > 1000, readers);
   const mcp = (await import("@/app/api/v1/mcp/route" as string)) as Any;

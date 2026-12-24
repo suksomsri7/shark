@@ -47,7 +47,7 @@ try {
   };
   const mkSys = async (type: string, settings?: Any) => (await P.appSystem.create({ data: { tenantId: T, type, name: `${type} ${rand}`, active: true, ...(settings ? { settings } : {}) } })).id as string;
   const OWNER = await mkUser("owner", "OWNER");
-  const KB = await mkSys("KANBAN");
+  const KB = await mkSys("KANBAN", { mcpImmediate: { enabled: true } });
   const board = await P.kanbanBoard.create({ data: { tenantId: T, systemId: KB, name: "เปิด", visibility: "TENANT" } });
   const col = async (name: string, i: number, isDoneColumn = false) => (await P.kanbanColumn.create({ data: { tenantId: T, systemId: KB, boardId: board.id, name, sortOrder: i, position: `a${i}`, isDoneColumn } })).id as string;
   const [TODO, DONE] = [await col("รอทำ", 0), await col("เสร็จ", 1, true)];

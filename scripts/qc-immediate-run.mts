@@ -60,7 +60,7 @@ try {
   const OWNER = await mkUser("owner", "OWNER");
   const BOSS = await mkUser("boss", "OWNER");
   const WORK = await mkUser("work", "STAFF", EDIT);
-  const SYS = (await P.appSystem.create({ data: { tenantId: T, type: "KANBAN", name: "บอร์ดงาน", active: true } })).id as string;
+  const SYS = (await P.appSystem.create({ data: { tenantId: T, type: "KANBAN", name: "บอร์ดงาน", active: true, settings: { mcpImmediate: { enabled: true } } /* รายชื่อร้านที่อนุญาต (B2-R3) */ } })).id as string;
   const board = async (name: string, visibility = "TENANT") => {
     const b = (await P.kanbanBoard.create({ data: { tenantId: T, systemId: SYS, name, visibility } })).id as string;
     const col = async (n: string, i: number, isDoneColumn = false) => (await P.kanbanColumn.create({ data: { tenantId: T, systemId: SYS, boardId: b, name: n, sortOrder: i, position: `a${i}`, isDoneColumn } })).id as string;
@@ -148,7 +148,7 @@ try {
       const noGrant = await tour(G.tk, key);
       await P.mcpOAuthGrant.update({ where: { id: G.id }, data: { immediateAt: new Date() } });
       for (const [what, t] of Object.entries({ noEnv, noReady, noShop, noGrant })) for (const k of Object.keys(off)) {
-        if (k === "unknownField" && (what === "noShop" || what === "noGrant")) continue; // ฟีเจอร์พร้อมแล้วแต่สวิตช์ปิด: กุญแจกันซ้ำที่ AI จำไว้ถูกตัดทิ้งแทนที่จะฟ้องว่าไม่รู้จักช่อง
+        if (k === "unknownField" && (what === "noShop" || what === "noGrant")) continue; // ฟีเจอร์พร้อมและร้านได้รับอนุญาตแล้วแต่สวิตช์ปิด: กุญแจยังใช้กันข้อเสนอซ้ำ (B2-R3 M3)
         if (t[k] !== off[k]) parts.push(`${what}/${k}: ${cut(t[k], 200)} ≠ ${cut(off[k], 200)}`);
       }
       chk("1.2", "สวิตช์ใดปิดก็ตาม (แพลตฟอร์ม · ระบบยังไม่พร้อม · ร้าน · การเชื่อม) MCP ตอบเหมือนเดิมทุกคำตอบ ทั้งการเชื่อมและคีย์ (12 คำตอบ × 4 แบบ)", parts.length === 0 && (await cardsNamed("ทัวร์")) === 0, parts);
@@ -162,7 +162,7 @@ try {
       const row = S(r).actionId ? await rowOf(S(r).actionId) : null;
       const card = await P.kanbanCard.findFirst({ where: { tenantId: T, title: `ทำเลย ${rand}` } });
       chk("2.1", "สร้างการ์ด: ทำทันที การ์ดเกิดใบเดียวในนามคนที่เชื่อม ที่มา = AI", isDone(r) && !r.result.isError && card?.columnId === B.todo && card.createdById === WORK.userId && card.sourceType === "AI" && (await cardsNamed(`ทำเลย ${rand}`)) === 1 && S(r).entity?.id === card.id, [r, card]);
-      chk("2.2", "ข้อเสนอถูกทำเครื่องหมายว่าการเชื่อมไหนทำ พร้อมชื่อแอป", row?.status === "EXECUTED" && row.autoGrantId === G.id && row.autoClientName === "แอปทดสอบ" && !!row.executedAt, row);
+      chk("2.2", "ข้อเสนอถูกทำเครื่องหมายว่าการเชื่อมไหนทำ พร้อมชื่อแอป", row?.status === "EXECUTED" && row.autoGrantId === G.id && row.autoClientName === "แอปทดสอบ · 127.0.0.1" && !!row.executedAt, row);
       const log = await P.auditLog.findFirst({ where: { tenantId: T, action: { contains: "cards.create" } }, orderBy: { createdAt: "desc" } });
       chk("2.3", "ประวัติบอกช่องทาง mcp-auto การเชื่อม และแอป", log?.actorId === WORK.userId && log.after?.via === "mcp-auto" && log.after?.grantId === G.id && log.after?.clientName === "แอปทดสอบ" && log.after?.proposalId === row?.id, log);
       chk("2.4", "คำตอบไม่มีชื่อการ์ดหรือชื่อบอร์ดกลับไป", !JSON.stringify(r).includes("ทำเลย") && !JSON.stringify(r).includes("งานร้าน"), r);
@@ -328,7 +328,7 @@ try {
       await mid("เจ้าของที่เปิดถูกลดบทบาท", (t) => t.membership.update({ where: { id: OWNER.membershipId }, data: { role: "MANAGER" } }), () => P.membership.update({ where: { id: OWNER.membershipId }, data: { role: "OWNER" } }));
       await mid("คนที่เชื่อมถูกลดสิทธิ์", (t) => t.membership.update({ where: { id: WORK.membershipId }, data: { permissions: { "ai.chat.send": true, "kanban.board.read": true } } }), () => P.membership.update({ where: { id: WORK.membershipId }, data: { permissions: EDIT } }));
       await mid("คนที่เชื่อมถูกถอดจากร้าน", (t) => t.membership.update({ where: { id: WORK.membershipId }, data: { acceptedAt: null } }), () => P.membership.update({ where: { id: WORK.membershipId }, data: { acceptedAt: new Date(Date.now() - 60_000) } }));
-      await mid("ร้านถูกระงับ", (t) => t.$executeRawUnsafe(`UPDATE "Tenant" SET "status"='SUSPENDED' WHERE "id"=$1`, T), () => P.tenant.update({ where: { id: T }, data: { status: "ACTIVE" } }));
+      await mid("ร้านถูกระงับ", async (t) => { await t.$executeRawUnsafe(`UPDATE "Tenant" SET "status"='SUSPENDED' WHERE "id"=$1`, T); await t.$queryRawUnsafe(`SELECT "id" FROM "Membership" WHERE "id"=$1 FOR UPDATE`, WORK.membershipId); }, () => P.tenant.update({ where: { id: T }, data: { status: "ACTIVE" } }));
       const gx = await connect(WORK);
       await mid("การเชื่อมถูกเพิกถอน", (t) => t.mcpOAuthGrant.update({ where: { id: gx.id }, data: { revokedAt: new Date() } }), async () => undefined, gx);
       chk("5.1", `เปลี่ยนระหว่างตรวจกับจอง (${n} แบบ): ไม่ทำ ใบยังรอคนยืนยัน`, bad.length === 0, bad);
@@ -403,11 +403,11 @@ try {
     await section("7", async () => {
       const plan = await call(G.tk, "propose_plan", { title: "แผน", steps: [{ kind: "kanban.cards.create", summary: "x", payload: { opId: "cards.create", input: { columnId: B.todo, title: `แผน ${rand}` }, params: { id: B.id }, systemId: SYS } }] });
       chk("7.1", "แผนหลายขั้นทาง MCP: เรียกไม่ได้ ไม่มีอะไรเกิด", !isDone(plan) && (await cardsNamed(`แผน ${rand}`)) === 0, plan);
-      const { withImmediateTicket } = (await import("@/lib/api/immediate-ticket" as string)) as Any;
+      const { withImmediateTicket, inputHashOf } = (await import("@/lib/api/immediate-ticket" as string)) as Any;
       const { runOpAsActor } = (await import("@/lib/api/run" as string)) as Any;
       const kops = (await import("@/lib/ai/kanban-ops" as string)) as Any;
       const actor = kops.userActor(T, SYS, { role: "OWNER", unitAccess: ["*"], permissions: {} }, OWNER.userId);
-      const make = () => ({ module: "kanban", opId: "cards.create", tenantId: T, systemId: SYS, userId: OWNER.userId, proposalId: "p1", grantId: "g", clientName: "x", op: kop("cards.create"), check: async () => undefined });
+      const make = () => ({ module: "kanban", opId: "cards.create", tenantId: T, systemId: SYS, userId: OWNER.userId, proposalId: "p1", grantId: "g", clientName: "x", clientHost: "h", clientKnown: false, inputHash: inputHashOf({ id: B.id }, { columnId: B.todo, title: `ตั๋ว ${rand}` }), expiresAt: Date.now() + 30_000, op: kop("cards.create"), check: async () => undefined });
       const run = (t: Any, over: Any = {}) => withImmediateTicket(t, () => runOpAsActor(over.op ?? kop("cards.create"), over.actor ?? actor, { params: { id: B.id }, input: { columnId: B.todo, title: `ตั๋ว ${rand}` }, requestId: TAG, audit: { proposalId: "p1" } })).then(() => "ok", (e: Any) => e.code ?? e.message);
       const wrong = [await run({ ...make(), tenantId: "อื่น" }), await run({ ...make(), systemId: "อื่น" }), await run({ ...make(), userId: "อื่น" }), await run({ ...make(), proposalId: "p2" }), await run({ ...make(), opId: "cards.move", op: kop("cards.move") }), await run(make(), { actor: { ...actor, kind: "apikey", keyId: "k" } }), await run({ ...make(), used: true })];
       const before = await cardsNamed(`ตั๋ว ${rand}`);

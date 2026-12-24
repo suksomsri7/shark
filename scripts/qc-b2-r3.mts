@@ -8,7 +8,7 @@ accEnv.loadQcEnv();
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-type Any = import("./qc-immediate-lib.mts").Any;
+type Any = import("./qc-immediate-lib.mjs").Any;
 const { P, cut, makeRunner, openShop, sleep } = await import("./qc-immediate-lib.mts");
 const { chk, section, end } = makeRunner("R3", "qc-b2-r3");
 
