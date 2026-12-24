@@ -1020,7 +1020,7 @@ try {
     const d = on.far.body?.data;
     chk("24.2", "สวิตช์เปิด: โปรไฟล์สมาชิกสาขา ข ทางแอป ไม่มีเบอร์/อีเมล/ไลน์/เฟซบุ๊กเต็มที่ใดเลย (รวมฟิลด์กำหนดเอง · ช่องทางที่ผูก · ไทม์ไลน์)", on.far.status === 200 && leaks(on.far.text, far.v).length === 0, "ไม่มี", [sum(on.far).slice(0, 60), leaks(on.far.text, far.v)]);
     const shown = [...sysFields.map(([k]) => k).filter((k) => k === "lineUserId" || k === "facebook"), "phone", "phone2", "email", "work_mobile", "biz_email", "line_nick", "memo", "alt_no"].map((k) => [k, pick(d, k)] as const);
-    chk("24.3", "จอยังมีแบบปิดบังให้แสดงทุกช่อง (display ไม่ว่าง · value ไม่มีค่า) · เบอร์หลักรูปเดียวกับรายชื่อ · ข้อความอื่นในโน้ตอยู่ครบ · ฟิลด์ที่ไม่ใช่ช่องทางติดต่อเหมือนเดิม", shown.every(([, f]) => f && f.hidden === false && f.masked === true && f.value === null && f.display) && d?.profile?.phoneMasked === profile.maskPhone(far.v.phone) && pick(d, "phone").display === d.profile.phoneMasked && d.profile.phone === null && d.profile.email === null && pick(d, "email").display.endsWith("@qc.invalid") && /แม่ชื่อสมใจ.*ชอบสีฟ้า/.test(pick(d, "memo").display) && pick(d, "shirt").value === "XL" && pick(d, "shirt").masked === undefined && d.identities?.length === 1, "ครบ", shown.map(([k, f]) => `${k}=${cut(f, 160)}`));
+    chk("24.3", "จอยังมีแบบปิดบังให้แสดงทุกช่อง (display ไม่ว่าง · value ไม่มีค่า) · เบอร์หลักเห็นแค่ 4 ตัวท้าย (รอบแก้ที่สาม: เดิมต้น 3 ท้าย 4) · ข้อความอื่นในโน้ตอยู่ครบ · ฟิลด์ที่ไม่ใช่ช่องทางติดต่อเหมือนเดิม", shown.every(([, f]) => f && f.hidden === false && f.masked === true && f.value === null && f.display) && d?.profile?.phoneMasked === `xxx-xxx-${far.v.phone.slice(-4)}` && pick(d, "phone").display === d.profile.phoneMasked && d.profile.phone === null && d.profile.email === null && pick(d, "email").display.endsWith("@qc.invalid") && /แม่ชื่อสมใจ.*ชอบสีฟ้า/.test(pick(d, "memo").display) && pick(d, "shirt").value === "XL" && pick(d, "shirt").masked === undefined && d.identities?.length === 1, "ครบ", shown.map(([k, f]) => `${k}=${cut(f, 160)}`));
     chk("24.4", "สวิตช์เปิดไม่เปลี่ยนคำตอบของ: สมาชิกสาขาตัวเอง (แอป · บริการที่หน้าเว็บใช้ · แถวรายชื่อ) · เจ้าของ · ผู้จัดการทุกสาขา", isDeepStrictEqual(on.mine.body?.data, off.mine.body?.data) && isDeepStrictEqual(on.ownerFar.body?.data, off.ownerFar.body?.data) && isDeepStrictEqual(on.mgrFar.body?.data, off.mgrFar.body?.data) && isDeepStrictEqual(on.svcMine, off.svcMine) && isDeepStrictEqual(on.list, off.list), "เท่าเดิม", [sum(on.mine), sum(on.ownerFar)]);
 
     // บริการที่หน้าเว็บ/ผู้ช่วยเรียกตรง
@@ -1105,6 +1105,96 @@ try {
     await profile.updateMember(...who, mine.id, { fields: { phone2: np } });
     const csv = await list.exportMembers(...who, { columns: ["memberCode", "phone", "email", "work_mobile"] });
     chk("24.10", "คนสาขาตัวเองแก้ได้ตามเดิม · ไฟล์ส่งออกมีเฉพาะสมาชิกสาขาตัวเอง (ค่าเต็มตามเดิม)", (await P.customer.findUnique({ where: { id: mine.id } })).phone2 === np && leaks(csv.csv, far.v).length === 0 && !csv.csv.includes(far.code) && leaks(csv.csv, mine.v).includes("phone"), "ตามเดิม", [leaks(csv.csv, far.v), csv.rows]);
+
+    // ── รอบแก้ที่สาม (ผู้ตรวจอิสระ) ──
+    await cool();
+    const digitsOf = (x: unknown) => String(x ?? "").replace(/\D/g, "");
+    const listed = async (id: string, w = who) => (await list.listMembers(...w, { take: 100, sort: "-createdAt" })).items.find((x: Any) => x.id === id);
+    const shortBad: string[] = [];
+    for (const [i, len] of [[471, 7], [473, 8], [475, 9], [477, 10]] as const) {
+      const base = phone(i).slice(1).padEnd(10, "7");
+      const [pf, po] = [`0${base.slice(1, len - 1)}1`, `0${base.slice(1, len - 1)}2`];
+      const f = await mkMember(S.key, `สั้นไกล${len}${rand}`, UB, i);
+      const o = await mkMember(S.key, `สั้นใกล้${len}${rand}`, UA, i + 1);
+      await P.customer.update({ where: { id: f }, data: { phone: pf } });
+      await P.customer.update({ where: { id: o }, data: { phone: po } });
+      const masks = [(await listed(f))?.phoneMasked, (await profile.briefFor(...who, [f]))[0]?.phoneMasked, (await profile.getMember360(...who, f)).profile.phoneMasked];
+      if (new Set(masks).size !== 1 || masks.some((m) => { const v = digitsOf(m); return v.length < 2 || v.length > Math.min(4, Math.floor(len / 2)) || !pf.endsWith(v); })) shortBad.push(`${len}: ${masks.join(" ")}`);
+      const mineM = [(await listed(o))?.phoneMasked, (await profile.briefFor(...who, [o]))[0]?.phoneMasked, (await profile.getMember360(...who, o)).profile.phoneMasked];
+      if (mineM.some((m) => m !== profile.maskPhone(po))) shortBad.push(`own ${len}: ${mineM.join(" ")}`);
+      if (len < 10 && (await list.listMembers(...who, { q: pf.slice(-4) })).items.some((x: Any) => x.id === f)) shortBad.push(`${len}: ค้น 4 ตัวท้ายเจอ (จอแสดงน้อยกว่านั้น)`);
+      await P.customer.update({ where: { id: f }, data: { name: pf, firstName: null } });
+      if (digitsOf((await listed(f))?.name).includes(pf)) shortBad.push(`${len}: ชื่อ = เบอร์ หลุด`);
+    }
+    chk("24.12", "เบอร์ 7/8/9/10 หลักของคนสาขาอื่น: เห็นแค่ท้าย ไม่เกิน 4 และไม่เกินครึ่ง (รายชื่อ · การ์ดย่อ · โปรไฟล์ · ชื่อที่เป็นเบอร์) · คนสาขาตัวเองรูปเดิม", shortBad.length === 0, "ไม่เกินครึ่ง", shortBad);
+
+    const mkField = async (key: string, label: string, type: string, x: Any = {}) => (await P.memberField.create({ data: { tenantId: S.t, systemId: S.sys.MEMBER, sectionId: secId, key, label, type, filterable: true, ...x } })).id as string;
+    const [fNote, fNum, fRef] = [await mkField("remark", "หมายเหตุสั้น", "TEXT"), await mkField("ref_no", "เลขอ้างอิง", "NUMBER"), await mkField("introducer", "แนะนำโดย", "LOOKUP", { options: { target: "CUSTOMER" } })];
+    const [secret, secretOwn] = [`koala${rand}xyz`, `koala${rand}own`];
+    for (const [id, note, num] of [[far.id, secret, Number(far.v.alt)], [mine.id, secretOwn, 55]] as const) {
+      await P.memberFieldValue.create({ data: { tenantId: S.t, customerId: id, fieldId: fNote, valueText: note } });
+      await P.memberFieldValue.create({ data: { tenantId: S.t, customerId: id, fieldId: fNum, valueNumber: num } });
+    }
+    const hitF = async (f: Any, id: string) => (await list.listMembers(...who, { f, take: 100 })).items.some((x: Any) => x.id === id);
+    await P.memberFieldValue.create({ data: { tenantId: S.t, customerId: farBare, fieldId: fNote, valueText: far.v.wa } });
+    const probe = [await hitF({ remark: `koala${rand}` }, far.id), await hitF({ remark: secret.slice(3) }, far.id), await hitF({ remark: `=${far.v.wa}` }, farBare), await hitF({ remark: far.v.wa }, farBare), await hitF({ ref_no: `${Number(far.v.alt) - 5}..${Number(far.v.alt) + 5}` }, far.id), await hitF({ firstName: `ครบ421` }, far.id).catch(() => false)];
+    const works = [await hitF({ remark: `koala${rand}` }, mine.id), await hitF({ remark: secret }, far.id), await hitF({ remark: `=${secret}` }, far.id), await hitF({ ref_no: "50..60" }, mine.id)];
+    chk("24.13", "กรองบางส่วนของฟิลด์ข้อความที่ชื่อไม่บอกว่าเป็นช่องทางติดต่อ · ไล่ช่วงตัวเลขยาว · ถามด้วยเบอร์เต็ม → ไม่จับคนสาขาอื่น · เต็มค่าเจอ · คนสาขาตัวเองกรองบางส่วนได้เหมือนเดิม", probe.every((x) => x === false) && works.every((x) => x === true), "ไม่เจอ/เจอ", [probe, works]);
+
+    await P.memberFieldValue.create({ data: { tenantId: S.t, customerId: mine.id, fieldId: fRef, valueRef: farBare } });
+    await P.memberFieldValue.create({ data: { tenantId: S.t, customerId: mineBare, fieldId: fRef, valueRef: mineBare } });
+    const refShown = async (id: string, w: readonly [Any, Any] = who) => String(pick(await profile.getMember360(...w, id), "introducer")?.display ?? "");
+    const refs = [await refShown(mine.id), await refShown(mineBare), await refShown(mine.id, [mctx(uOwner), asOwner])];
+    chk("24.14", "ฟิลด์อ้างอิงลูกค้าอีกคนที่ชื่อเป็นเบอร์: ปลายทางสาขาอื่นปิดบัง · ปลายทางสาขาตัวเอง/คนดูคือเจ้าของ เห็นเต็ม", refs[0] !== "" && !digitsOf(refs[0]).includes(phone(442)) && refs[1] === phone(441) && refs[2] === phone(442), "ปิด/เต็ม/เต็ม", refs);
+
+    const { maskContactText } = (await import("@/lib/modules/member/contact-mask")) as Any;
+    const thai = (s: string) => s.replace(/\d/g, (c) => String.fromCharCode(0x0e50 + Number(c)));
+    const latinD = (s: string) => s.replace(/[๐-๙]/g, (c) => String(c.charCodeAt(0) - 0x0e50));
+    const tel = "0812345678";
+    const hideAll = [`โทร ${thai(dash(tel))} นะ`, `โทร ${thai(tel)}`, "081/234/5678", "081_234_5678", "081,234,5678", "โทร 081.234.5678", "+66 81 234 5678", "08 12 34 56 78", "(081) 234-5678", `ไซซ์ 10 12 โทร ${tel}`, `นัด 2026-12-24 10:30 โทร ${tel}`, `ยอด 1234567.50 โทร ${tel}`, `ยอด 1,234,567 ${tel}`, "1101700203451"];
+    const links = [["แอดไลน์ https://line.me/ti/p/~nongmay99 ได้", "nongmay99"], ["line.me/ti/p/%40shopx", "shopx"], ["lin.ee/AbCd123", "AbCd123"], ["https://www.facebook.com/somchai.jaidee", "somchai"], ["m.me/somchai.j", "somchai"], ["https://instagram.com/may_dive?hl=th", "may_dive"], ["fb.com/profile.php?id=100012", "100012"], ["wa.me/66812345678", "5678"]];
+    const keep = ["นัด 2026-12-24 10:30", "24/12/2569 10:30 น.", "24.12.2026", "ยอด 1234567.50 บาท", "ยอด 1,234,567,890.00 บาท", "ไซซ์ 10 12 14 16 18", "10,12,14,16,18,20", "ห้อง 101/102/103", "มา 3 ครั้ง ใช้ 12,500 บาท", "ดูที่ https://siamdive.com/th/boats/12", "2026-12-24", "สมใจ ใจดี", "นัด ๒๕๖๙-๑๒-๒๔ ๑๐:๓๐"];
+    const slips = [
+      ...hideAll.filter((x) => { const m = latinD(maskContactText(x)); const all = digitsOf(m); return all.includes("8123456") || all.includes("12345678") || all.includes("0812") || all.includes("110170020"); }),
+      ...links.filter(([x, id]) => maskContactText(x as string).includes(id as string)).map(([x]) => x),
+    ];
+    const over = keep.filter((x) => maskContactText(x) !== x).map((x) => `${x} → ${maskContactText(x)}`);
+    chk("24.15", "ข้อความอิสระ: เลขไทย · ตัวคั่น / _ , · ลิงก์ไลน์/เฟซบุ๊ก/IG · เลขบัตรประชาชน 13 หลัก ถูกปิด แม้อยู่ติดวันที่/ยอดเงิน", slips.length === 0, "ปิดหมด", slips.map((x) => `${String(x)} → ${maskContactText(String(x))}`));
+    chk("24.16", "ไม่ปิดเกิน: วันที่-เวลา · ยอดเงินไม่มีลูกน้ำ · ชุดเลขไซซ์ · ลิงก์ทั่วไป คงเดิมทุกตัวอักษร", over.length === 0, "คงเดิม", over);
+
+    await cool();
+    const twoBranch = await person("staff-ab24", "STAFF", ALL, [UA, UB]);
+    const twoView = await get(twoBranch, far.id);
+    const noHome = await mkFull(UB, 481);
+    await P.customer.update({ where: { id: noHome.id }, data: { homeUnitId: null } });
+    const nh = [await get(staffA, noHome.id), await get(owner, noHome.id)];
+    chk("24.17", "คนดูแลสองสาขาเห็นสมาชิกทั้งสองสาขาเต็ม · สมาชิกที่ไม่มีสาขาหลัก: คนจำกัดสาขาเห็นแบบปิดบัง เจ้าของเห็นเต็ม", has(twoView.text, far.v) && nh[0]!.status === 200 && leaks(nh[0]!.text, noHome.v).length === 0 && has(nh[1]!.text, noHome.v), "เต็ม/ปิด/เต็ม", [leaks(twoView.text, far.v), leaks(nh[0]!.text, noHome.v), sum(nh[1]!).slice(0, 40)]);
+
+    await cool();
+    const qs = async (q: string, w: readonly [Any, Any] = who) => (await list.listMembers(...w, { q, take: 20 })).items.map((x: Any) => x.id) as string[];
+    const guess: string[] = [];
+    for (let i = 0; i < 31; i++) guess.push(...(await qs(`0999${String(100_000 + i)}`)));
+    const capped = [await qs(noHome.v.phone), await qs(noHome.v.email)];
+    const still = [(await qs(mine.v.phone)).includes(mine.id), (await qs(`ครบ421${rand}`)).includes(far.id), (await qs(far.v.phone, [mctx(uOwner), asOwner])).includes(far.id)];
+    await cool();
+    const again = (await qs(noHome.v.phone2)).includes(noHome.id);
+    chk("24.18", "ไล่เดาเบอร์เต็ม 31 ครั้งในหนึ่งนาที → เบอร์/อีเมลเต็มของคนสาขาอื่นไม่ถูกจับคู่ ไม่มี error · คนสาขาตัวเอง ชื่อ และเจ้าของค้นได้ปกติ · พ้นช่วงแล้วค้นได้อีก", guess.length === 0 && capped.every((x) => x.length === 0) && still.every(Boolean) && again, "ไม่เจอ", [guess, capped, still, again]);
+    await cool();
+    for (let i = 0; i < 40; i++) await qs(mine.v.phone);
+    chk("24.19", "ค้นเบอร์เต็มของสมาชิกสาขาตัวเอง 40 ครั้ง ไม่กินเพดาน", (await qs(far.v.phone2)).includes(far.id), "เจอ", null, "MAJOR");
+
+    must(await api(S.key, "POST", "/vouchers", { customerIds: [farBare, mineBare], origin: "API", adhoc: { kind: "FIXED", value: 5_000, validDays: 30 } }), "voucher24");
+    for (const [i, id] of [farBare, mineBare].entries()) await P.giftCard.create({ data: { tenantId: S.t, systemId: S.sys.MEMBER, number: `GC-24${rand}${i}`.toUpperCase(), pinHash: "x", initialSatang: 1000, balanceSatang: 1000, buyerCustomerId: id, ownerCustomerId: id, status: "ACTIVE" } });
+    const run2 = (id: string, a: Any, input: Any = {}) => (MEMBER_OPS as Any[]).find((o) => o.id === id).handler({ actor: a, params: {}, input, idempotencyKey: null });
+    const ownerActor = { ...apiActor, userId: uOwner, membership: { role: "OWNER", unitAccess: [], permissions: {} } };
+    const names: Record<string, unknown> = { v: await run2("vouchers.list", apiActor), vq: await run2("vouchers.list", apiActor, { q: phone(442).slice(0, 8) }), g: await run2("giftcards.list", apiActor) };
+    const lk = Object.entries(names).filter(([, r]) => leaks(r, farName).length).map(([k]) => k);
+    const ownN = [leaks(names.v, { name: phone(441) }).length, leaks(names.g, { name: phone(441) }).length, leaks(await run2("vouchers.list", ownerActor), farName).length, leaks(await run2("giftcards.list", ownerActor), farName).length];
+    chk("24.20", "รายการ voucher/บัตรของขวัญ: ชื่อที่เป็นเบอร์ของคนสาขาอื่นปิดบัง ค้นด้วยบางส่วนของเบอร์ไม่เจอ · คนสาขาตัวเองและเจ้าของเห็นเต็ม", lk.length === 0 && ((names.vq as Any).items ?? []).length === 0 && ownN.every((n) => n === 1), "ปิด/เต็ม", [lk, (names.vq as Any).items?.length, ownN]);
+    await setAll(false);
+    const offSame = [await refShown(mine.id), leaks(await run2("vouchers.list", apiActor), farName).length, (await listed(mine.id))?.phoneMasked];
+    await setAll(true);
+    chk("24.21", "สวิตช์ปิด: ฟิลด์อ้างอิง รายการ voucher และรูปเบอร์ของคนสาขาตัวเอง เหมือนเดิมทุกประการ", offSame[0] === phone(442) && offSame[1] === 1 && offSame[2] === profile.maskPhone(mine.v.phone), "เดิม", offSame);
 
     // เคยมาใช้บริการที่สาขา ก แล้ว = สมาชิกของสาขาตัวเอง ⇒ เห็นเต็ม
     await P.memberActivity.create({ data: { tenantId: S.t, customerId: far.id, module: "pos", type: "VISIT", summary: "ซื้อของ", unitId: UA } });
