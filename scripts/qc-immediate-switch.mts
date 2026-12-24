@@ -166,9 +166,9 @@ try {
   const files: string[] = [];
   const walk = (d: string) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (/\.tsx?$/.test(f)) files.push(p); } };
   walk("src");
-  const allowed = /^src\/lib\/(ai\/secretary\/immediate|oauth\/(immediate|revoke)|modules\/assistant\/api\/)/;
+  const allowed = /^src\/lib\/(ai\/secretary\/immediate|ai\/immediate|oauth\/(immediate|revoke)|modules\/assistant\/api\/)/;
   const readers = files.filter((f) => !allowed.test(f) && /immediateAt|liveImmediateModules|secretary\/immediate|oauth\/immediate|autoGrantId/.test(readFileSync(f, "utf8")));
-  chk("8.1", "ในโค้ดไม่มีใครอ่านสวิตช์นอกจากบริการตั้งค่า (B2d จะเพิ่มผู้อ่านรายเดียว)", readers.length === 0 && files.length > 1000, readers);
+  chk("8.1", "ในโค้ดไม่มีใครอ่านสวิตช์นอกจากบริการตั้งค่าและตัวลงมือ (`ai/immediate.ts` — ผู้อ่านรายเดียว)", readers.length === 0 && files.length > 1000, readers);
   const mcp = (await import("@/app/api/v1/mcp/route" as string)) as Any;
   const b = await P.kanbanBoard.create({ data: { tenantId: T, systemId: SYS, name: "บอร์ด", visibility: "TENANT" } });
   const c = await P.kanbanColumn.create({ data: { tenantId: T, systemId: SYS, boardId: b.id, name: "ทำ", sortOrder: 0, position: "a0" } });
