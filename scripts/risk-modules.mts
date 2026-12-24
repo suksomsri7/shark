@@ -8,9 +8,9 @@ import type { RiskModule } from "@/lib/api/risk-problems";
 const ROOT = join(import.meta.dirname, "..");
 
 /** 🔴 โมดูลที่ทุกคำสั่งต้องมีชั้น (ขาดหนึ่งแถว = แดง) — เพิ่มได้อย่างเดียว เมื่อ session ของระบบนั้นเติมตารางครบ */
-export const RISK_COMPLETE: readonly string[] = ["kanban"];
+export const RISK_COMPLETE: readonly string[] = ["kanban", "assistant"];
 
-const TABLES = ["kanban", "member", "coupon", "crm", "account"] as const;
+const TABLES = ["kanban", "member", "coupon", "crm", "account", "assistant"] as const;
 
 /** หลักฐานของ `immediate` ยังมีอยู่จริงไหม: row = ไฟล์ใต้ src/ ที่ยังมีชื่อฟังก์ชัน · test = รหัสข้อสอบในไฟล์ scripts/ (`<ไฟล์>#<รหัส>`) · review = ไฟล์จากรากรีโป */
 function evidenceOk(what: "row" | "test" | "review", ref: string): boolean {

@@ -3,9 +3,10 @@
 // ทางเข้าเดียวของเรื่องนี้: ส่วนฐานข้อมูล (`getAccess` · `setAccess`) อยู่ที่นี่ · กติกา pure อยู่ที่ ./access-rules.ts ·
 // การแปลงชื่อเครื่องมือ → โมดูล/เขียน อยู่ที่ ../tool-access.ts (ตารางสิทธิ์ชุดเดียวกับด่าน membership)
 // ไม่มีแถว = ค่าเริ่มต้น (ทุกโมดูล DRAFT · แชทลูกค้า READ · แชทภายในองค์กร OFF) ⇒ ร้านที่ไม่เคยตั้ง = พฤติกรรมเดิมทุกประการ
-// 🔴 ค่าในตารางนี้เปลี่ยนได้ทางเดียว = `setAccess` โดย OWNER — ผลของโมเดล/ความจำ/ข้อความลูกค้าไม่มีทางมาถึงที่นี่ (COMMON §C.3)
+// 🔴 ค่าในตารางนี้เปลี่ยนได้โดย OWNER ผ่าน `setAccess` (ระดับ) และ `setImmediate` ของ ./immediate.ts (AUTO = ทำทันที) เท่านั้น — ผลของโมเดล/ความจำ/ข้อความลูกค้าไม่มีทางมาถึงที่นี่ (COMMON §C.3)
 
 import { prisma, tenantDb } from "@/lib/core/db";
+import { writeAudit } from "@/lib/core/audit";
 import { ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { accessFromRows, isAccessLevel, isAiModule, type AccessLevel, type AccessMap } from "./access-rules";
 
@@ -47,12 +48,15 @@ function assertModuleLevel(module: string, level: string): asserts level is Acce
 
 // prisma ตรง: guard ของ tenantDb ห่อ where ของ upsert ด้วย AND ซึ่งใช้กับคีย์ unique ผสมไม่ได้ —
 //   tenantId อยู่ในคีย์ unique เองแล้ว (แบบเดียวกับ aiUsage.upsert ใน service.ts)
-async function writeLevel(tenantId: string, module: string, level: AccessLevel, setById: string): Promise<AccessMap> {
+async function writeLevel(tenantId: string, module: string, level: AccessLevel, setById: string, by: { actorType: "USER" | "PLATFORM_USER"; actorId: string }): Promise<AccessMap> {
+  const before = await prisma.aiSystemAccess.findUnique({ where: { tenantId_module: { tenantId, module } }, select: { level: true, setById: true } });
   await prisma.aiSystemAccess.upsert({
     where: { tenantId_module: { tenantId, module } },
     create: { tenantId, module, level, setById },
     update: { level, setById },
   });
+  // native B2c (G9) ▸ เดิมเก็บแค่ผู้ตั้งล่าสุด — ใครเปลี่ยนจากอะไรเป็นอะไรต้องย้อนดูได้ · level เดิม AUTO = การตั้งนี้ปิดทำทันทีไปด้วย ◂
+  await writeAudit({ tenantId, ...by, action: "ai.access.set", targetType: "AiSystemAccess", targetId: module, before: before ?? null, after: { level } });
   return getAccess(tenantId);
 }
 
@@ -78,7 +82,7 @@ export async function setAccess(
     throw new ForbiddenError({ module: "ai", action: "ai.secretary.access.set" });
   }
   assertModuleLevel(module, level);
-  return writeLevel(tenantId, module, level, by.userId);
+  return writeLevel(tenantId, module, level, by.userId, { actorType: "USER", actorId: by.userId });
 }
 
 /**
@@ -88,5 +92,5 @@ export async function setAccess(
 export async function setAccessAsPlatform(tenantId: string, module: string, level: string, platformUserId: string): Promise<AccessMap> {
   if (!platformUserId) throw new Error("ต้องระบุทีมงานแพลตฟอร์มผู้ตั้งค่า");
   assertModuleLevel(module, level);
-  return writeLevel(tenantId, module, level, `platform:${platformUserId}`);
+  return writeLevel(tenantId, module, level, `platform:${platformUserId}`, { actorType: "PLATFORM_USER", actorId: platformUserId });
 }
