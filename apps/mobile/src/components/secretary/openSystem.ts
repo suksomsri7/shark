@@ -5,14 +5,21 @@
 //   แผ่นเปิดอยู่ = ปิดก่อนแล้วค่อยไป
 // 17 พ.ย. (เจ้าของสั่งจากเครื่องจริง: ทีม/ปฏิทิน จัดลำดับได้ · เว้นที่เหนือแถวแรก): ช่อง TEAM / CALENDAR (NATIVE_CODES) = จอ native ของโซน
 //   href = /secretary/staff · /secretary/calendar (router.navigate แบบปุ่มโซนเดิม)
-import { useCallback } from "react";
+// B4/F3 (โครงการ native): ระบบที่แพลตฟอร์มเปิดจอ native ให้ร้านนี้ + แอปรุ่นนี้มีจอ = จอ native พร้อม ?sys=<systemId> · นอกนั้น WebView ตามเดิม (src/lib/native-systems.ts)
+//   ลิงก์จากแจ้งเตือน/ปฏิทินที่ชี้ /app/sys/… ไม่ผ่านที่นี่ ⇒ ยังเปิดใน WebView (งานถัดไป)
+import { useCallback, useMemo } from "react";
 import { useRouter } from "expo-router";
+import { useAuth } from "@/src/lib/auth-context";
+import { nativeRoute, webRoute, webSystemHref } from "@/src/lib/native-systems";
+import { useT } from "@/src/i18n";
 import { useBusinessSwitcher } from "./BusinessSwitcherSheet";
-import { NATIVE_CODES } from "./navSystems";
+import { NATIVE_CODES, navKey, navRowOf } from "./navSystems";
 
 export function useOpenSystem(): (href: string, code?: string) => void {
   const router = useRouter();
   const switcher = useBusinessSwitcher();
+  const { user, activeTenantId } = useAuth();
+  const key = navKey(user?.id, activeTenantId);
   return useCallback(
     (href: string, code?: string) => {
       switcher.close();
@@ -24,8 +31,20 @@ export function useOpenSystem(): (href: string, code?: string) => void {
         router.navigate("/customers");
         return;
       }
-      router.navigate({ pathname: "/", params: { open: encodeURI(href), t: String(Date.now()) } });
+      router.navigate(nativeRoute(navRowOf(key, href)) ?? webRoute(href, String(Date.now())));
     },
-    [router, switcher],
+    [router, switcher, key],
   );
+}
+
+/**
+ * ทางถอยของจอ native: "เปิดแบบเว็บ" = หน้าเดียวกันของระบบนี้ใน WebView — จอ native ของทุกระบบใส่เป็นรายการในเมนู ⋯ (CONTRACT 4ก: ไม่ใช่ปุ่มหลัก)
+ *   ใช้: const web = useOpenAsWeb(systemId); <แถวเมนู testID={web.testID} label={web.label} onPress={web.open} />
+ *   แตะไอคอนระบบครั้งถัดไปยังไปจอ native (ปิดถาวร = แพลตฟอร์มปิดสวิตช์ของร้าน)
+ */
+export function useOpenAsWeb(systemId: string | null | undefined): { label: string; testID: string; open: () => void } {
+  const router = useRouter();
+  const t = useT();
+  const label = t("sys.openWeb");
+  return useMemo(() => ({ label, testID: "sys-open-web", open: () => router.navigate(webRoute(webSystemHref(systemId ?? ""), String(Date.now()))) }), [label, router, systemId]);
 }

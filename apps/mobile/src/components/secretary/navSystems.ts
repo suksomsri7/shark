@@ -9,10 +9,14 @@
 //   ลำดับที่ไม่มี 2 คีย์นี้ (ไม่เคยบันทึก/บันทึกก่อน 17 พ.ย./เซิร์ฟเวอร์รุ่นเก่า) = ขึ้นหน้าสุด ทีม → ปฏิทิน (กติกาเดียวกับ orderNavKeys ของเซิร์ฟเวอร์)
 //   แตะ = จอ native ของโซน (useOpenSystem รู้จักรหัส TEAM/CALENDAR) · สีธีม c.navSys.TEAM / CALENDAR
 //   ช่อง "home" (คีย์/href /app เดิม) ชื่อใหม่ "Dashboard" (th/en · sec.sheet.home) ไอคอน grid · ระบบรหัสที่ไม่รู้จัก = package แทน grid
+// B4/F3 (โครงการ native): แถวอาจมี native: true (สวิตช์ต่อระบบต่อร้านของแพลตฟอร์ม) ⇒ ค่าเก่าต้องไม่ค้าง: โหลดใหม่เมื่อเข้าร้าน (สลับร้าน) และเมื่อรายการเก่าเกิน 5 นาที
+//   ตอนเปลี่ยนจอ/กลับเข้าแอป · ระหว่างรอหลังสลับร้าน = WebView (กติกา navLoadPlan ใน src/lib/native-systems.ts)
 import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { AppState } from "react-native";
 import type { IconName } from "@/src/components/airy";
 import { secGet, secPut, type NavSystemRow } from "@/src/api/secretary";
 import { useAuth } from "@/src/lib/auth-context";
+import { navLoadPlan, withoutNative } from "@/src/lib/native-systems";
 import { useZoneBadgeCounts, type ZoneCounts } from "@/src/api/secretary";
 import { useT } from "@/src/i18n";
 import { themePalette, useTheme } from "@/src/theme/index";
@@ -65,11 +69,14 @@ export const SYS_ICON: Record<string, IconName> = {
 
 export type NavTile = { key: string; label: string; icon: IconName; fg: string; bg: string; badge: number; href: string; code: string };
 
-type Entry = { items: NavSystemRow[]; order: string[] };
+type Entry = { items: NavSystemRow[]; order: string[]; /** เวลาที่โหลดสำเร็จ */ at: number };
 type State = { cache: Record<string, Entry>; failed: Record<string, boolean>; live: string[] | null; v: number };
 let state: State = { cache: {}, failed: {}, live: null, v: 0 };
 const listeners = new Set<() => void>();
 const inflight = new Map<string, Promise<void>>();
+/** คีย์ที่ใช้อยู่ล่าสุด — ต่างจากคีย์ที่ขอ = เพิ่งสลับร้าน/ผู้ใช้ */
+let current: string | null = null;
+let watching = false;
 function emit(next: Partial<State>) {
   state = { ...state, ...next, v: state.v + 1 };
   for (const l of listeners) l();
@@ -97,22 +104,38 @@ export function navKey(userId: string | null | undefined, tenantId: string | nul
   return tenantId ? `${userId ?? ""}|${tenantId}` : null;
 }
 
-/** โหลดระบบของกิจการ active (ซ้ำซ้อนกันได้ = ใช้คำขอเดียว) · `force` = โหลดแม้มีแคช · key = navKey(ผู้ใช้, กิจการ) */
+/** โหลดระบบของกิจการ active (ซ้ำซ้อนกันได้ = ใช้คำขอเดียว) · `force` = โหลดแม้แคชยังใหม่ · key = navKey(ผู้ใช้, กิจการ) · null = ออกจากระบบ */
 export function loadNavSystems(key: string | null, force = false): Promise<void> {
-  if (!key) return Promise.resolve();
+  if (!watching) {
+    watching = true;
+    AppState.addEventListener("change", (s) => {
+      if (s === "active") void loadNavSystems(current);
+    });
+  }
+  const cached = key ? state.cache[key] : undefined;
+  const plan = key ? navLoadPlan({ key, current, at: cached?.at, now: Date.now() }) : null;
+  current = key;
+  if (!key || !plan) return Promise.resolve();
   const tenantId = key;
-  if (!force && state.cache[tenantId]) return Promise.resolve();
+  if (plan.strip && cached) emit({ cache: { ...state.cache, [tenantId]: { ...cached, items: withoutNative(cached.items) } } });
+  if (!force && !plan.load) return Promise.resolve();
   const running = inflight.get(tenantId);
   if (running) return running;
-  const p = secGet("secretary/systems")
+  // ระบุร้านของคีย์นี้เอง — สลับร้านระหว่างส่งคำขอ คำตอบของอีกร้านจะไม่ลงแคชผิดคีย์
+  const p = secGet("secretary/systems", undefined, { tenantId: key.slice(key.indexOf("|") + 1) })
     .then((r) => {
       const items = Array.isArray(r?.items) ? r.items : [];
-      emit({ cache: { ...state.cache, [tenantId]: { items, order: fullOrder(items, r?.order) } }, failed: { ...state.failed, [tenantId]: false } });
+      emit({ cache: { ...state.cache, [tenantId]: { items, order: fullOrder(items, r?.order), at: Date.now() } }, failed: { ...state.failed, [tenantId]: false } });
     })
     .catch(() => emit({ failed: { ...state.failed, [tenantId]: true } }))
     .finally(() => inflight.delete(tenantId));
   inflight.set(tenantId, p);
   return p;
+}
+
+/** แถวของระบบที่ href นี้ชี้ (ร้านที่ใช้อยู่) */
+export function navRowOf(key: string | null, href: string): NavSystemRow | undefined {
+  return key ? state.cache[key]?.items.find((x) => x.href === href) : undefined;
 }
 
 /** ระหว่างลากในแผ่น: ลำดับชั่วคราว (แถบบนเรียงตามทันที) · null = เลิก (กลับลำดับที่บันทึก) */
@@ -202,5 +225,6 @@ export function activeTileKey(tiles: readonly NavTile[], path: string | undefine
 /** QC/ทดสอบ: ล้าง store (เปลี่ยนผู้ใช้) */
 export function resetNavSystems() {
   inflight.clear();
+  current = null;
   emit({ cache: {}, failed: {}, live: null });
 }
