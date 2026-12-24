@@ -267,7 +267,7 @@ export default function AccountScreen() {
       // ใบ H3: ภาษาเก็บในค่าเดิมของเส้น secretary/me — ยังไม่โหลด (หรือโหลดพลาดตอนเปิดแอป) = โหลดตอนนี้ ไม่ปล่อยให้ปุ่มกดแล้วเงียบ
       const cur = sec ?? (await loadSecretaryMe(user?.id, true));
       if (!cur) throw new Error("secretary_me_unavailable");
-      await secPut("secretary", { name: cur.name, suffix: cur.suffix, tone: cur.tone ?? "polite", languages: [l] });
+      await secPut("secretary", { name: cur.name, suffix: cur.suffix, tone: cur.tone ?? "polite", languages: [l, ...(cur.languages ?? []).filter((x) => x !== l)] }); // ภาษาหลัก = ตัวแรก · ภาษาอื่นที่เลือกไว้เดิมคงอยู่
       await loadSecretaryMe(user?.id, true);
     } catch (e) {
       setNote({ text: serverNote(e) ?? t("sec.set.saveFail"), warn: true });

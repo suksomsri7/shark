@@ -96,6 +96,14 @@ export function fullOrder(items: readonly NavSystemRow[], order: readonly string
   return out;
 }
 
+/** H3-R1: ลากจัดลำดับตอนมีช่องปัก — เรียงเฉพาะคีย์ที่ลากได้ลงในช่องเดิมของลำดับเต็ม (คีย์ที่ปัก/ซ่อนไม่ขยับ) */
+export function mergeMovedOrder(full: readonly string[], moved: readonly string[]): string[] {
+  const set = new Set(moved.filter((k) => full.includes(k)));
+  const next = moved.filter((k) => set.has(k));
+  let i = 0;
+  return full.map((k) => (set.has(k) ? next[i++]! : k));
+}
+
 /** คีย์แคช = ผู้ใช้ + กิจการ */
 export function navKey(userId: string | null | undefined, tenantId: string | null | undefined): string | null {
   return tenantId ? `${userId ?? ""}|${tenantId}` : null;

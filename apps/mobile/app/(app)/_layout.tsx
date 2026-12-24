@@ -12,7 +12,7 @@ import { useAuth } from "@/src/lib/auth-context";
 import { getOwnAi, useOwnAi } from "@/src/lib/own-ai";
 import { registerPush, conversationIdFromNotification } from "@/src/lib/push-register";
 // S2.6 เลขา AI ▸ แตะแจ้งเตือนของเลขา (data.link /secretary/… · /customers/<id>) → สลับกิจการตาม data.tenantId แล้วเปิดจอ · badge ไอคอนแอป ◂
-import { handleSecretaryPush, openLastSecretaryPush, syncAppBadge, type SecretaryPushDeps } from "@/src/lib/push-register";
+import { handleSecretaryPush, makePushWaiter, openLastSecretaryPush, syncAppBadge, type SecretaryPushDeps } from "@/src/lib/push-register";
 import { fetchAppBadge } from "@/src/api/secretary";
 import { useRef } from "react";
 import { AppState } from "react-native";
@@ -158,7 +158,7 @@ function DrawerBody(props: { navigation: DrawerNav }) {
 export default function AppLayout() {
   const router = useRouter();
   // S2.6 ▸ สถานะล่าสุดของ auth ให้ตัวจัดการแจ้งเตือน (listener ผูกครั้งเดียว · อ่านค่าสดผ่าน ref) ◂
-  const { activeTenantId: secActive, tenants: secTenants, switchTenant: secSwitch } = useAuth();
+  const { ready: secReady, activeTenantId: secActive, tenants: secTenants, switchTenant: secSwitch } = useAuth();
   const secDeps = useRef<SecretaryPushDeps>({ activeTenantId: null, tenantIds: [], switchTenant: secSwitch, push: (href) => router.push(href) });
   secDeps.current = { activeTenantId: secActive, tenantIds: secTenants.map((x) => x.tenantId), switchTenant: secSwitch, push: (href) => router.push(href) };
   useEffect(() => {
@@ -170,10 +170,13 @@ export default function AppLayout() {
     });
     return () => sub.remove();
   }, [secActive, secTenants.length]);
+  // H3-R1: แตะแจ้งเตือนก่อน /me ตอบ ⇒ รอรู้ค่าสวิตช์ AI ของเราก่อนเลือกปลายทาง (เฉพาะใบที่ขึ้นกับสวิตช์)
+  const openPush = useRef<(resp: Notifications.NotificationResponse) => void>(() => {});
+  const waiter = useRef(makePushWaiter((resp) => openPush.current(resp)));
   // ลงทะเบียน push ครั้งเดียวหลังเข้าโซนกิจการ + แตะแจ้งเตือน → เปิดห้องแชทที่เกี่ยว
   useEffect(() => {
     void registerPush();
-    const sub = Notifications.addNotificationResponseReceivedListener((resp) => {
+    openPush.current = (resp) => {
       // S2.6 ▸ ลิงก์ของเลขามาก่อน (ห้องเลขาส่ง conversationId มาด้วยเพื่อ build เก่า — build นี้เปิดห้องเลขา ไม่ใช่ /chat) ◂
       if (handleSecretaryPush(resp, secDeps.current)) return;
       const cid = conversationIdFromNotification(resp);
@@ -185,9 +188,13 @@ export default function AppLayout() {
       const link = (resp.notification.request.content.data as { link?: unknown } | undefined)?.link;
       const crm = typeof link === "string" ? crmRouteFromLink(link) : null;
       if (crm) router.push(crm);
-    });
+    };
+    const sub = Notifications.addNotificationResponseReceivedListener((resp) => waiter.current.tap(resp));
     return () => sub.remove();
   }, [router]);
+  useEffect(() => {
+    if (secReady) waiter.current.ready(); // ต้องอยู่หลัง effect ข้างบน (openPush ตั้งแล้ว)
+  }, [secReady]);
   return (
     <LekaaFabHost>
     <Drawer

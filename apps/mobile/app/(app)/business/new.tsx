@@ -5,7 +5,7 @@
 //      กิจการที่ 2–3 ไปห้องแรก /secretary/room/<roomId> ถ้าเซิร์ฟเวอร์เปิดให้ ไม่งั้น /secretary
 //   เข้าจาก BusinessSwitcherSheet "+ เพิ่มกิจการ" (S2.1) และจากยามหน้าประตูหลังสมัครใหม่ที่ยังไม่มีร้าน (RESOLUTIONS R-S2.12a · ธงสลับในใบนี้)
 //   ผู้ที่มีคำเชิญค้างถึงเบอร์ตัวเอง เห็นการ์ด "คุณได้รับคำเชิญจาก <ร้าน>" ด้านบน (R-S1.25b · กดรับแทนการสร้างร้านใหม่)
-import { getOwnAi, secretaryHomeNow } from "@/src/lib/own-ai";
+import { getOwnAi, secretaryHomeNow, useOwnAi } from "@/src/lib/own-ai";
 import { useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
@@ -38,6 +38,7 @@ const PRESET: Record<TenantType, string[]> = {
 };
 
 export default function BusinessNewScreen() {
+  const ownAi = useOwnAi();
   const { c } = useTheme();
   const t = useT();
   const router = useRouter();
@@ -148,7 +149,7 @@ export default function BusinessNewScreen() {
         </View>
         <Text style={[styles.hint, { color: c.textMuted }]}>{t("biz.systemsMax", { n: TENANT_SYSTEMS_MAX, k: systems.length })}</Text>
         <Text testID="biz-new-explain" style={[styles.explain, { color: c.textMuted }]}>
-          {t("biz.explain")}
+          {t(ownAi ? "biz.explain" : "ownai.biz.explain")}
         </Text>
         {first ? (
           // R-S2.21d: สมัครใหม่ยังไม่มีกิจการ = ทางออกเดียวของจอนี้

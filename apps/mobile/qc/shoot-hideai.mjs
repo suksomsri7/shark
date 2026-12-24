@@ -2,8 +2,9 @@
 // API ถูก mock ทั้งหมด (ไม่แตะ prod · ไม่มี token จริง) · สวิตช์ = features.ownAi ใน GET /api/mobile/me (on = true · off = ไม่ใส่ช่อง/false)
 // ชื่อไฟล์: <จอ>-<phone|tabP|tabL>-<light|dark>-<th|en>-<on|off>.png  (phone 390×844 · tabP 820×1180 · tabL 1180×820)
 // รัน: QC_BASE=http://127.0.0.1:4731 QC_OUT=<โฟลเดอร์> [SET=core|min|all] [ONLY=a,b] node apps/mobile/qc/shoot-hideai.mjs
+//   H3-R1: SET=owner (ชุดที่เจ้าของดู · สว่าง/ไทย · 390+1180 · ปิด/เปิด) · SCALE=2 = ภาพคม 2 เท่า · summary.json รวมกับของเดิมตามชื่อภาพ
 //   (เสิร์ฟ dist ของสำเนา QC เองด้วย QC_DIST=/root/qc-hideai/dist QC_PORT=4731)
-import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { launch, openPage, goto, serveDist } from "./sec-harness.mjs";
@@ -68,6 +69,17 @@ function endpoints({ ownAi, lang, emptyInbox = false }) {
     "GET /api/mobile/crm/tasks": CRM_TASKS,
     "GET /api/mobile/crm/deals": { items: [], stages: [] },
   };
+  // H3-R1: ปฏิทิน/ประวัติ/ช่วยเหลือ/ห้องของ AI ภายนอก มีข้อมูลตัวอย่าง (เดิมไม่ mock ⇒ ภาพขึ้น "เกิดข้อผิดพลาด"/ว่าง ทั้งที่จอปกติ)
+  const day = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  const ev = (id, source, colorKey, label, title, sub, h, extra = {}) => ({ id, source, title, sub, label, startAt: `${day}T${h}:00+07:00`, allDay: false, timeHint: null, deepLink: null, checkable: false, done: false, mine: true, colorKey, ...extra });
+  o["GET /api/mobile/secretary/calendar/agenda"] = { items: [ev("a1", "booking", "booking", "จองคิว", "โต๊ะ 6 ที่ · คุณมานี", "โซนสวน", "11:00"), ev("a2", "crm", "crm", "CRM", "โทรติดตามใบเสนอราคา Q-0012", "คุณสมชาย · ร้านดอยช้าง", "14:00"), ev("a3", "reminder", "remind", "เตือนฉัน", "ต่ออายุใบอนุญาตร้าน", null, "16:30", { checkable: true })], conflicts: [], notes: [] };
+  o["GET /api/mobile/secretary/calendar/month"] = { ym: day.slice(0, 7), days: { [day]: ["booking", "crm", "remind"] } };
+  o["GET /api/mobile/secretary/calendar/prefs"] = { tenantName: "The Bean Café", morning: { on: true, minute: 480 }, evening: { on: false, minute: 1080 }, travelMinutes: 30, sources: [], google: { status: "NONE", email: null } };
+  o["GET /api/mobile/secretary/calendar/travel/rules"] = { rules: [] };
+  o["GET /api/mobile/secretary/log"] = { items: [{ id: "lg1", kind: "account.documents.create", module: "account", summary: "ออกใบเสนอราคา Q-0011 ฿8,900 · คุณมานี", userId: "u-qc-owner", approverId: "u-qc-owner", createdAt: new Date(Date.now() - 3600e3).toISOString(), canUndo: false }] };
+  o["GET /api/mobile/conversations/k~p-quote/messages"] = { messages: [{ id: "km1", role: "assistant", content: "ร่างใบเสนอราคา Q-0012 ให้แล้ว รอคุณอนุมัติ" }] };
+  const helpCases = FX("help/help.json")["GET /api/mobile/secretary/support/cases"];
+  if (helpCases) o["GET /api/mobile/secretary/support/cases"] = helpCases;
   // ธุรกิจ
   o["GET /api/mobile/secretary/business"] = BIZ;
   o["GET /api/mobile/secretary/business/t1"] = BIZ;
@@ -111,6 +123,13 @@ const SCREENS = {
   "inbox-reject": { route: "/secretary/inbox", act: clickN("sec-inbox-reject", 0) },
   team: { route: "/secretary/staff" },
   perm: { route: "/secretary/staff/m1" },
+  // H3-R1: พนักงานที่แก้ได้ (เลื่อนให้เห็นแถว ai) · ชีตยืนยันเอาออก · จอก่อนล็อกอิน (ไม่มี /me ⇒ ปิดเสมอ) · สร้างกิจการ
+  "perm-staff": { route: "/secretary/staff/m3", act: async (page) => { await page.evaluate(() => document.querySelector('[data-testid="perm-level-ai"]')?.scrollIntoView({ block: "center" })); await new Promise((r) => setTimeout(r, 500)); } },
+  "perm-remove": { route: "/secretary/staff/m3", act: clickN("perm-remove", 0) },
+  "bizset-ai": { route: "/business/t1/settings", act: async (page) => { await page.evaluate(() => [...document.querySelectorAll('[data-testid]')].find((e) => /access$/.test(e.getAttribute("data-testid")))?.scrollIntoView({ block: "center" })); await new Promise((r) => setTimeout(r, 500)); } },
+  login: { route: "/login", offOnly: true },
+  signup: { route: "/signup", offOnly: true },
+  biznew: { route: "/business/new", act: async (page) => { await page.evaluate(() => document.querySelector('[data-testid="biz-new-explain"]')?.scrollIntoView({ block: "center" })); await new Promise((r) => setTimeout(r, 400)); } },
   bizset: { route: "/business/t1/settings" },
   theme: { route: "/secretary/settings/theme" },
   "account-notify": { route: "/secretary/settings/account", act: clickN("acct-notify", 0) },
@@ -131,11 +150,13 @@ const grid = (screens, full) =>
   screens.flatMap((s) =>
     (full ? ["phone", "tabL"] : ["phone", "tabL"]).flatMap((v) =>
       (full ? [false, true] : [false]).flatMap((dark) =>
-        (full ? ["th", "en"] : ["th"]).flatMap((lang) => [false, true].map((on) => ({ s, v, dark, lang, on }))),
+        (full ? ["th", "en"] : ["th"]).flatMap((lang) => (SCREENS[s].offOnly ? [false] : [false, true]).map((on) => ({ s, v, dark, lang, on }))),
       ),
     ),
   );
+const OWNER = ["inbox", "inbox-stripend", "inbox-full", "calendar", "customers", "room", "team", "perm", "perm-staff", "perm-remove", "settings", "account", "bizset", "bizset-ai", "access", "custset", "log", "help", "login", "signup", "biznew"];
 const SETS = {
+  owner: grid(OWNER, false),
   app: [...grid(FULL, true), ...grid(BASIC, false), { s: "redirect", v: "phone", dark: false, lang: "th", on: false }],
   more: ["crm-tasks", "drawer"].flatMap((s) => [{ s, v: "phone", dark: false, lang: "th", on: false }, { s, v: "tabP", dark: false, lang: "th", on: false }, { s, v: "phone", dark: false, lang: "th", on: true }]),
   min: Object.keys(SCREENS).flatMap((s) => ["phone", "tabP"].map((v) => ({ s, v, dark: false, lang: "th", on: false }))),
@@ -148,7 +169,7 @@ const SETS = {
   ]),
 };
 const want = process.env.SET ?? "all";
-let jobs = want === "app" ? SETS.app : want === "more" ? SETS.more : want === "min" ? SETS.min : want === "extra" ? SETS.extra : [...SETS.min, ...SETS.extra];
+let jobs = want === "app" ? SETS.app : want === "owner" ? SETS.owner : want === "more" ? SETS.more : want === "min" ? SETS.min : want === "extra" ? SETS.extra : [...SETS.min, ...SETS.extra];
 if (process.env.ONLYON) jobs = jobs.filter((j) => j.on);
 if (process.env.ONLY) {
   const only = new Set(process.env.ONLY.split(","));
@@ -161,9 +182,9 @@ try {
   for (const j of jobs) {
     const sc = SCREENS[j.s];
     const [w, h] = VIEWS[j.v];
-    const fx = { endpoints: endpoints({ ownAi: j.on, lang: j.lang, emptyInbox: !!sc.empty }), noAuth: [] };
+    const fx = { endpoints: endpoints({ ownAi: j.on, lang: j.lang, emptyInbox: !!sc.empty }), noAuth: ["/login", "/signup"] };
     const name = `${j.s}-${VLABEL[j.v]}-${j.dark ? "dark" : "light"}-${j.lang}-${j.on ? "on" : "off"}`;
-    const { page, log } = await openPage(browser, { base: BASE, route: sc.route, fx, dark: j.dark, w, h, scale: 1 });
+    const { page, log } = await openPage(browser, { base: BASE, route: sc.route, fx, dark: j.dark, w, h, scale: Number(process.env.SCALE ?? 1) });
     await page.evaluateOnNewDocument((l) => localStorage.setItem("shark_lang", l), j.lang);
     await goto(page, BASE, sc.route, { waitMs: 1800 });
     if (sc.act) await sc.act(page).catch((e) => log.errors.push("act " + String(e.message).slice(0, 100)));
@@ -179,5 +200,7 @@ try {
 } finally {
   await close();
   if (server) server.close();
-  writeFileSync(join(OUT, "summary.json"), JSON.stringify({ generatedAt: new Date().toISOString(), base: BASE, shots: sum }, null, 1));
+  const old = existsSync(join(OUT, "summary.json")) ? (JSON.parse(readFileSync(join(OUT, "summary.json"), "utf8")).shots ?? []) : [];
+  const names = new Set(sum.map((x) => x.name));
+  writeFileSync(join(OUT, "summary.json"), JSON.stringify({ generatedAt: new Date().toISOString(), base: BASE, shots: [...old.filter((x) => !names.has(x.name)), ...sum] }, null, 1));
 }

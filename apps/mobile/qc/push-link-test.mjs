@@ -220,6 +220,37 @@ try {
     chk("P-14", "ปิด: push มีแต่ conversationId (ไม่มี link) ⇒ false ไม่ push (ตัวจัดการใน _layout พาไป \"/\" เอง)", r === false && log.length === 0, JSON.stringify(log));
     M.setOwnAi(true);
   }
+  // ───── H3-R1: แตะก่อน /me ตอบ (ยังไม่รู้ค่าสวิตช์) ─────
+  {
+    const cases = [
+      [{ link: "/secretary/room/r1" }, true],
+      [{ link: "/secretary/scheduled" }, true],
+      [{ conversationId: "c1" }, true],
+      [{ link: "/secretary/inbox", conversationId: "c1" }, false],
+      [{ link: "/customers/x1?e=helper" }, false],
+      [{ link: "/secretary/calendar?day=2026-12-24" }, false],
+      [{ link: "/app/sys/s1/crm/deals/d1" }, false],
+      [{}, false],
+    ];
+    const got = cases.map(([d]) => M.pushNeedsOwnAi(resp(d)));
+    chk("P-15", "pushNeedsOwnAi: ห้องเลขา/งานประจำ/ห้องแชท AI เก่า = รอ · อื่น = ไม่รอ", JSON.stringify(got) === JSON.stringify(cases.map((c) => c[1])), JSON.stringify(got));
+  }
+  for (const on of [true, false]) {
+    M.setOwnAi(false); // ค่าก่อน /me ตอบ
+    const { log, deps } = mkDeps("t1");
+    const w = M.makePushWaiter((r) => M.handleSecretaryPush(r, deps));
+    w.tap(resp({ link: "/secretary/room/r7" }));
+    w.tap(resp({ link: "/customers/x9" }));
+    await tick();
+    const before = JSON.stringify(log);
+    M.setOwnAi(on); // /me ตอบ
+    w.ready();
+    w.ready(); // ซ้ำ = ไม่เปิดซ้ำ
+    w.tap(resp({ link: "/secretary/scheduled" })); // หลังพร้อม = เปิดทันที
+    await tick();
+    const want = [["push", "/customers/x9"], ["push", on ? "/secretary/room/r7" : "/"], ["push", on ? "/secretary/scheduled" : "/"]];
+    chk(on ? "P-16" : "P-17", `แตะก่อน /me ตอบ แล้วเซิร์ฟเวอร์บอก${on ? "เปิด ⇒ ห้องเลขา (ไม่ใช่ /)" : "ปิด ⇒ /"} · ใบที่ไม่ขึ้นกับสวิตช์เปิดทันที · ไม่เปิดซ้ำ`, before === JSON.stringify([["push", "/customers/x9"]]) && JSON.stringify(log) === JSON.stringify(want), JSON.stringify({ before, log }));
+  }
   const failed = cks.filter((c) => !c.ok).map((c) => c.id);
   console.log("RESULT " + JSON.stringify(res));
   console.log("JSON_SUMMARY " + JSON.stringify({ total: cks.length, passed: cks.length - failed.length, failed }));

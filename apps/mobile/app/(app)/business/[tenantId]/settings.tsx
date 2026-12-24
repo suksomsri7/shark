@@ -136,7 +136,7 @@ export default function BusinessSettingsScreen({ embed }: { embed?: BusinessSett
       ]).then(([acc, rules, ah]) => {
         if (!live) return;
         setSummary({
-          access: acc ? (acc.items ?? []).filter((i) => i.level !== "OFF").length : null,
+          access: acc ? (acc.items ?? []).filter((i) => i.level !== "OFF" && (ownAi || !i.alwaysOn)).length : null,
           rules: rules ? Object.values(rules.rules ?? {}).filter((r) => r?.enabled).length : null,
           afterHours: ah ? !!ah.reply : null,
         });

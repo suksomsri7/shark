@@ -139,6 +139,30 @@ function routeFromLink(link: unknown, systemId?: unknown): string | null {
   return null;
 }
 
+/** ปลายทางของใบนี้ขึ้นกับสวิตช์ AI ของเราไหม (ห้องเลขา/งานประจำ/ห้องแชท AI เก่า) — ปุ่มลัดปฏิทินและลิงก์อื่น = ไม่ขึ้น */
+export function pushNeedsOwnAi(resp: Notifications.NotificationResponse): boolean {
+  if (calActionOf(resp?.actionIdentifier)) return false;
+  const data = (resp?.notification?.request?.content?.data ?? {}) as { link?: unknown; systemId?: unknown };
+  const r = routeFromLink(data.link, data.systemId);
+  return r ? isHiddenWhenOff(r) : conversationIdFromNotification(resp) !== null;
+}
+
+/** H3-R1: แตะแจ้งเตือนก่อน /me ตอบ = ยังไม่รู้ค่าสวิตช์ ⇒ พักเฉพาะใบที่ปลายทางขึ้นกับสวิตช์ แล้วเปิดเมื่อ auth พร้อม (`ready()`) */
+export function makePushWaiter(open: (resp: Notifications.NotificationResponse) => void): { tap: (resp: Notifications.NotificationResponse) => void; ready: () => void } {
+  let known = false;
+  const waiting: Notifications.NotificationResponse[] = [];
+  return {
+    tap: (resp) => {
+      if (!known && pushNeedsOwnAi(resp)) waiting.push(resp);
+      else open(resp);
+    },
+    ready: () => {
+      known = true;
+      for (const resp of waiting.splice(0)) open(resp);
+    },
+  };
+}
+
 export type SecretaryPushDeps = {
   activeTenantId: string | null;
   tenantIds: readonly string[];

@@ -1,6 +1,7 @@
 // สถานะ auth กลางของแอป — token/กิจการ active/รายชื่อกิจการ + bootstrap จาก SecureStore ตอนเปิดแอป
 // กติกา flow (คำสั่งเจ้าของ): เปิดแอปบังคับ login → มี token แต่ไม่มีกิจการ → DNA Wizard สร้างกิจการแรก
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { AppState } from "react-native";
 import { api, ApiError } from "@/src/api/client";
 import {
   clearSession,
@@ -23,6 +24,9 @@ export type Branding = {
   accentFg: string;
   navTone: "LIGHT" | "BRAND" | "DARK";
 };
+
+/** กลับเข้าแอป = อ่านค่าสวิตช์ใหม่ ไม่ถี่กว่านี้ */
+const SWITCH_REFRESH_MS = 5 * 60_000;
 
 export type TenantRow = {
   tenantId: string;
@@ -170,6 +174,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     return !!me;
   }, [loadMe, activeTenantId]);
+
+  // H3-R1: กลับเข้าแอป (≥ 5 นาทีจากครั้งก่อน) ⇒ อ่าน /me ใหม่ "เฉพาะค่าสวิตช์ AI ของเรา"
+  //   ไม่เรียก refreshMe: ไม่แตะผู้ใช้/รายชื่อกิจการ/กิจการ active และไม่ออกจากระบบเมื่อ 401 — ล้ม = คงค่าเดิม
+  useEffect(() => {
+    if (!ready || !token) return;
+    let live = true;
+    let last = Date.now();
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s !== "active" || Date.now() - last < SWITCH_REFRESH_MS) return;
+      last = Date.now();
+      api<Me>("/api/mobile/me", { tenant: false })
+        .then((me) => {
+          if (live) setOwnAi(me.features?.ownAi); // ออกจากระบบ/เปลี่ยนบัญชีระหว่างรอ = ทิ้งผล
+        })
+        .catch(() => {});
+    });
+    return () => {
+      live = false;
+      sub.remove();
+    };
+  }, [ready, token]);
 
   const value = useMemo(
     () => ({ ready, token, user, tenants, activeTenantId, activeBranding, signIn, signOut, switchTenant, refreshMe }),

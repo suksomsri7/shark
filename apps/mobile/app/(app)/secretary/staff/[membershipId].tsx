@@ -105,8 +105,8 @@ export default function StaffPermissionScreen() {
   );
 
   const ownAi = useOwnAi();
-  // ใบ H3: AI ของเราปิด ⇒ ไม่มีแถว "ผู้ช่วย AI" (ระดับของ AI ภายนอกตั้งที่ "AI ภายนอกทำอะไรได้" ของกิจการ) · ระบบอื่นครบเหมือนเดิม
-  const modules = useMemo(() => gridModules(access, person?.levels ?? {}).filter((m) => ownAi || m !== "ai"), [access, person, ownAi]);
+  // H3-R1: คงแถว `ai` เสมอ — คีย์ ai.chat.send ยังเป็นด่านเชื่อม/อนุมัติ/ตีกลับของ AI ภายนอก และตอนลดบทบาทต้องส่ง ai: OFF · ปิด AI ของเรา = เปลี่ยนแค่ป้าย (LevelGrid)
+  const modules = useMemo(() => gridModules(access, person?.levels ?? {}), [access, person]);
   // ใครแก้ได้: OWNER แก้ทุกคนยกเว้นเจ้าของ/ตัวเอง · MANAGER แก้ได้เฉพาะพนักงาน (เซิร์ฟเวอร์ตรวจซ้ำ)
   const editable = !!person && !person.me && person.role !== "OWNER" && (owner || (actorRole === "MANAGER" && person.role === "STAFF"));
   const roleOptions: Role[] = owner ? ["CHAT_ONLY", "STAFF", "MANAGER"] : ["CHAT_ONLY", "STAFF"];
@@ -310,7 +310,7 @@ export default function StaffPermissionScreen() {
 
       <Sheet visible={!!confirm} onClose={() => setConfirm(null)} testID="perm-confirm" top={470}>
         <Text style={[styles.sh, { color: c.text }]}>{t(ct.title, { name })}</Text>
-        <Text style={[styles.sb, { color: c.textMuted }]}>{t(ct.body)}</Text>
+        <Text style={[styles.sb, { color: c.textMuted }]}>{t(confirm === "remove" && !ownAi ? "ownai.perm.removeBody" : ct.body)}</Text>
         <View style={styles.acts}>
           <Pressable testID="perm-confirm-no" accessibilityRole="button" onPress={() => setConfirm(null)} style={[glassStyle(c, size.iconBtn / 2), styles.btn]}>
             <Text style={[styles.btnT, { color: c.text }]}>{t("perm.keep")}</Text>

@@ -47,7 +47,7 @@ import { useT, type I18nKey } from "@/src/i18n";
 import { F, bgImage, linear, shadow, useTheme, type ZoneKey } from "@/src/theme/index";
 import { size, type as T } from "@/src/theme/tokens";
 import { useBusinessSwitcher } from "./BusinessSwitcherSheet";
-import { APPROVALS_KEY, CAL_KEY, SETTINGS_KEY, TEAM_KEY, type NavTile, activeTileKey, loadNavSystems, saveNavOrder, setLiveOrder, useNavTiles } from "./navSystems";
+import { APPROVALS_KEY, CAL_KEY, SETTINGS_KEY, TEAM_KEY, type NavTile, activeTileKey, loadNavSystems, mergeMovedOrder, saveNavOrder, setLiveOrder, useNavTiles } from "./navSystems";
 import { SysStrip } from "./SysStrip";
 /** 12 ธ.ค. (เจ้าของสั่ง): ปุ่ม ? (ช่วยเหลือ) ยังไม่เปิดให้บริการ — ซ่อนจากแถบบน · เปิดคืน = true */
 const SHOW_HELP = false;
@@ -115,7 +115,7 @@ export function SecTopBar(props: SecTopBarProps) {
   const shared = useZoneBadgeCounts(); // R-S2.1e: store กลาง (โหลดที่ layout ของโซน) ไม่ยิงต่อ mount
   const counts = badges ?? shared;
   const plus = !showPlus ? null : onPlus ? { path: "", label: plusLabel ?? PLUS[zone]?.label ?? "sec.top.new" } : PLUS[zone];
-  const { tiles: baseTiles, key: navK } = useNavTiles(counts);
+  const { tiles: baseTiles, order: navOrder, key: navK } = useNavTiles(counts);
   // ใบ H3 (AI ของเราปิด): โทรศัพท์ = แถบเลื่อนมี ⚙ ตั้งค่าเป็นช่องท้ายสุด (แท็บเล็ตมี ⚙ ท้ายรางเดิมอยู่แล้ว) · เปิด = แถบเดิมทุกอย่าง
   const settingsTile = useMemo<NavTile>(
     () => ({ pinned: true, key: SETTINGS_KEY, label: t("sec.title.settings"), icon: "settings", fg: c.tab.fg, bg: c.surface, badge: 0, href: "/secretary/settings", code: "SETTINGS" }),
@@ -183,8 +183,13 @@ export function SecTopBar(props: SecTopBarProps) {
     setEditing(true);
     switcher.edit({ measure, onDone: finishEdit });
   }, [switcher, measure, finishEdit]);
+  const orderRef = useRef({ order: navOrder, tiles });
+  orderRef.current = { order: navOrder, tiles };
   const onMove = useCallback((all: string[]) => {
-    const keys = all.filter((k) => k !== APPROVALS_KEY && k !== SETTINGS_KEY); // ช่องปักของเมนูใหม่ไม่ใช่ช่องของเซิร์ฟเวอร์ — ไม่ส่งไปบันทึก
+    const { order, tiles: cur } = orderRef.current;
+    const pinned = new Set(cur.filter((x) => x.pinned).map((x) => x.key));
+    // ไม่มีช่องปัก (AI ของเราเปิด) = ลำดับที่ลากตรง ๆ แบบเดิม · มีช่องปัก = เรียงเฉพาะช่องที่ลากได้ลงที่เดิม (ทีม/แชท/ปฏิทินในลำดับที่เก็บไม่ขยับ)
+    const keys = pinned.size ? mergeMovedOrder(order, all.filter((k) => !pinned.has(k))) : all;
     liveRef.current = keys;
     setLiveOrder(keys);
   }, []);
