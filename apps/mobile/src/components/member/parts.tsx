@@ -1,0 +1,189 @@
+// ชิ้นส่วนเล็กของจอสมาชิก native (M5a) — ประกอบจากชิ้นส่วนกลาง (airy) + โทเคนธีมล้วน ไม่มีสีฝัง
+// ของกลางที่ยังขาด (จดใน REQUESTS): ปุ่มรอง · แถวรายการ · แถบแจ้งผล — ที่นี่เป็นของชั่วคราวจนฐานย้ายเข้ากลาง
+import type { ReactNode } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Glass, Icon, IconBtn, TopBar, type IconName } from "@/src/components/airy";
+import { Text, TextInput } from "@/src/components/ui/text";
+import { shadow, useTheme } from "@/src/theme/index";
+
+/** หัวจอ: ปุ่มกลับ (ไม่ใส่ = ไม่มี) · ชื่อชิดซ้าย · ปุ่มขวา */
+export function MbTopBar({ title, wide, onBack, backLabel, right, testID }: { title: string; wide?: boolean; onBack?: () => void; backLabel?: string; right?: ReactNode; testID: string }) {
+  const { c } = useTheme();
+  return (
+    <View style={[styles.top, wide && styles.topWide]}>
+      <TopBar
+        left={onBack ? <IconBtn testID={`${testID}.back`} icon="chevron-left" label={backLabel} onPress={onBack} /> : <View />}
+        center={
+          <Text accessibilityRole="header" style={[styles.title, wide && styles.titleWide, { color: c.text }]} numberOfLines={1}>
+            {title}
+          </Text>
+        }
+        right={right}
+      />
+    </View>
+  );
+}
+
+export function Avatar({ name, size = 44 }: { name: string; size?: number }) {
+  const { c } = useTheme();
+  return (
+    <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2, backgroundColor: c.chip.bg }]}>
+      <Text style={{ color: c.text, fontSize: size * 0.4, fontWeight: "600" }}>{Array.from(name.trim())[0] ?? "?"}</Text>
+    </View>
+  );
+}
+
+/** แถวรายการ: หลัก · รอง · (ป้ายสถานะ) — ไม่เกิน 3 ชิ้น/แถว */
+export function Row({ title, sub, left, badge, chevron = true, onPress, testID, selected, first }: { title: string; sub?: string; left?: ReactNode; badge?: string; chevron?: boolean; onPress?: () => void; testID: string; selected?: boolean; first?: boolean }) {
+  const { c } = useTheme();
+  return (
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: !!selected }} style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }, selected && { backgroundColor: c.chip.bg }]}>
+      {left}
+      <View style={styles.mid}>
+        <Text style={[styles.rowT, { color: c.text }]} numberOfLines={1}>
+          {title}
+        </Text>
+        {sub ? (
+          <Text style={[styles.rowS, { color: c.textDim }]} numberOfLines={2}>
+            {sub}
+          </Text>
+        ) : null}
+      </View>
+      {badge ? (
+        <View style={[styles.badge, { backgroundColor: c.warn.bg }]}>
+          <Text style={[styles.badgeT, { color: c.warn.fg }]}>{badge}</Text>
+        </View>
+      ) : null}
+      {selected ? <Icon name="check" /> : chevron && onPress ? <Icon name="chevron-right" size={18} color={c.textDim} /> : null}
+    </Pressable>
+  );
+}
+
+export function List({ children }: { children: ReactNode }) {
+  return (
+    <Glass pad={false} style={styles.list}>
+      {children}
+    </Glass>
+  );
+}
+
+export function Heading({ children }: { children: string }) {
+  const { c } = useTheme();
+  return <Text style={[styles.h, { color: c.textDim }]}>{children}</Text>;
+}
+
+/** ปุ่มรอง (พื้นกระจก) — ปุ่มหลักใช้ PrimaryButton กลางเท่านั้น */
+export function GhostButton({ label, icon, onPress, testID, danger, disabled }: { label: string; icon?: IconName; onPress?: () => void; testID: string; danger?: boolean; disabled?: boolean }) {
+  const { c } = useTheme();
+  const fg = danger ? c.status.fail : c.text;
+  return (
+    <Pressable testID={testID} onPress={disabled ? undefined : onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} style={[styles.ghost, { backgroundColor: c.chip.bg, opacity: disabled ? 0.5 : 1 }]}>
+      {icon ? <Icon name={icon} size={18} color={fg} /> : null}
+      <Text style={[styles.ghostT, { color: fg }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** ช่องกรอกพร้อมป้าย */
+export function Field({ label, value, onChangeText, placeholder, testID, keyboardType, multiline, secure, maxLength, autoFocus, large, hint }: { label?: string; value: string; onChangeText: (v: string) => void; placeholder?: string; testID: string; keyboardType?: "default" | "phone-pad" | "decimal-pad" | "number-pad"; multiline?: boolean; secure?: boolean; maxLength?: number; autoFocus?: boolean; large?: boolean; hint?: string }) {
+  const { c } = useTheme();
+  return (
+    <View style={styles.field}>
+      {label ? <Text style={[styles.label, { color: c.textDim }]}>{label}</Text> : null}
+      <TextInput
+        testID={testID}
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={c.placeholder}
+        keyboardType={keyboardType}
+        multiline={multiline}
+        secureTextEntry={secure}
+        maxLength={maxLength}
+        autoFocus={autoFocus}
+        autoCorrect={false}
+        style={[styles.input, large && styles.inputLarge, multiline && { minHeight: 90, textAlignVertical: "top" }, { color: c.text, borderColor: c.divider, backgroundColor: c.surface }]}
+      />
+      {hint ? <Text style={[styles.hint, { color: c.textDim }]}>{hint}</Text> : null}
+    </View>
+  );
+}
+
+/** ข้อความผลในจอ (ผิดพลาด/แจ้ง) — ห้ามใช้ Alert */
+export function Msg({ text, tone = "info", testID }: { text: string | null; tone?: "info" | "bad" | "ok"; testID: string }) {
+  const { c } = useTheme();
+  if (!text) return null;
+  return (
+    <View testID={testID} accessibilityLiveRegion="polite" style={[styles.msg, { backgroundColor: tone === "bad" ? c.warn.bg : c.chip.bg }]}>
+      <Icon name={tone === "bad" ? "alert-circle" : tone === "ok" ? "check-circle" : "info"} size={20} color={tone === "bad" ? c.status.fail : c.text} />
+      <Text style={[styles.msgT, { color: tone === "bad" ? c.status.fail : c.text }]}>{text}</Text>
+    </View>
+  );
+}
+
+/** แถบแจ้งผลลอยเหนือปุ่มหลัก (+ ปุ่ม เช่น ย้อนกลับ) */
+export function Toast({ text, bad, action, onAction, onClose, closeLabel, bottom, testID, wide }: { text: string; bad?: boolean; action?: string; onAction?: () => void; onClose: () => void; closeLabel: string; bottom: number; testID: string; wide?: boolean }) {
+  const { c } = useTheme();
+  return (
+    <View testID={testID} accessibilityLiveRegion="polite" style={[styles.toast, wide && styles.toastWide, { bottom, backgroundColor: c.accent }, shadow(c.accentShadow)]}>
+      {bad ? <Icon name="alert-circle" size={20} color={c.onAccent} /> : null}
+      <Text style={[styles.toastT, { color: c.onAccent }]} numberOfLines={3}>
+        {text}
+      </Text>
+      {action ? (
+        <Pressable testID={`${testID}-action`} onPress={onAction} accessibilityRole="button" style={styles.toastBtn}>
+          <Text style={[styles.toastB, { color: c.onAccent }]}>{action}</Text>
+        </Pressable>
+      ) : (
+        <Pressable testID={`${testID}-close`} onPress={onClose} accessibilityRole="button" accessibilityLabel={closeLabel} style={styles.toastBtn}>
+          <Icon name="x" size={20} color={c.onAccent} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/** ช่องว่าง: คำอธิบายหนึ่งบรรทัด + (ปุ่มเริ่มส่งเข้ามาเป็น children) */
+export function Empty({ title, sub, testID, children }: { title: string; sub?: string; testID: string; children?: ReactNode }) {
+  const { c } = useTheme();
+  return (
+    <View testID={testID} style={styles.empty}>
+      <Text style={[styles.emptyT, { color: c.text }]}>{title}</Text>
+      {sub ? <Text style={[styles.emptyS, { color: c.textDim }]}>{sub}</Text> : null}
+      {children}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  top: { paddingHorizontal: 12 },
+  topWide: { height: 64, justifyContent: "center", paddingRight: 20 },
+  title: { alignSelf: "stretch", fontSize: 19, lineHeight: 26, fontWeight: "700" },
+  titleWide: { fontSize: 22, lineHeight: 30 },
+  avatar: { alignItems: "center", justifyContent: "center" },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64, paddingVertical: 10, paddingHorizontal: 16 },
+  mid: { flex: 1, minWidth: 0 },
+  rowT: { fontSize: 17, lineHeight: 23, fontWeight: "600" },
+  rowS: { fontSize: 15, lineHeight: 21 },
+  badge: { borderRadius: 999, paddingVertical: 4, paddingHorizontal: 10 },
+  badgeT: { fontSize: 14, fontWeight: "600" },
+  list: { overflow: "hidden" },
+  h: { fontSize: 15, lineHeight: 20, fontWeight: "600", paddingTop: 22, paddingBottom: 8, paddingHorizontal: 4 },
+  ghost: { minHeight: 48, borderRadius: 24, paddingHorizontal: 20, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  ghostT: { fontSize: 16, fontWeight: "600" },
+  field: { gap: 6 },
+  label: { fontSize: 15, lineHeight: 20, fontWeight: "600" },
+  input: { borderWidth: 1.5, borderRadius: 16, minHeight: 54, paddingHorizontal: 16, paddingVertical: 12, fontSize: 17 },
+  inputLarge: { fontSize: 34, minHeight: 74, fontWeight: "700", textAlign: "right" },
+  hint: { fontSize: 14, lineHeight: 20 },
+  msg: { flexDirection: "row", alignItems: "flex-start", gap: 10, borderRadius: 16, paddingVertical: 12, paddingHorizontal: 14 },
+  msgT: { flex: 1, fontSize: 16, lineHeight: 22 },
+  toast: { position: "absolute", left: 20, right: 20, minHeight: 52, borderRadius: 18, paddingLeft: 18, paddingRight: 8, flexDirection: "row", alignItems: "center", gap: 8 },
+  toastWide: { right: undefined, width: 440 },
+  toastT: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: "500", paddingVertical: 12 },
+  toastBtn: { minWidth: 44, height: 44, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+  toastB: { fontSize: 16, fontWeight: "700" },
+  empty: { alignItems: "center", paddingTop: 56, paddingHorizontal: 12, gap: 6 },
+  emptyT: { fontSize: 20, lineHeight: 28, fontWeight: "700", textAlign: "center" },
+  emptyS: { fontSize: 16, lineHeight: 23, textAlign: "center", marginBottom: 10 },
+});

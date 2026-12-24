@@ -1,0 +1,289 @@
+// หน้าแรกสมาชิก (จอ 1 · แท็บเล็ตจอ 13 ฝั่งซ้าย) — ค้นหา · ต้องทำวันนี้ · เปิดล่าสุด · ปุ่มหลัก "สแกนบัตรสมาชิก"
+// ปุ่ม → คำสั่ง: ค้น=members.search · รอรับของ=rewards.redemptions.list · เปิดล่าสุด=members.brief · สแกน=/api/mobile/member/scan (ทางเดิม)
+// 🔴 กล้อง (expo-camera) เป็นของเสริม: แอปรุ่นนี้ยังไม่มี native module ⇒ โหลดแบบ optional ไม่มี = โฟกัสช่องค้นหาให้พิมพ์รหัสบัตร
+import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
+import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View, type TextInput as RNTextInput } from "react-native";
+import { useFocusEffect } from "expo-router";
+import { Glass, Icon, IconBtn, LoadError, Loading, PrimaryButton } from "@/src/components/airy";
+import { Avatar, Empty, GhostButton, Heading, List, MbTopBar, Msg, Row } from "@/src/components/member/parts";
+import { Text, TextInput } from "@/src/components/ui/text";
+import { useAuth } from "@/src/lib/auth-context";
+import { useTheme } from "@/src/theme/index";
+import { isDenied, mbErrorText, memberApi, type MemberRow } from "./api";
+import { useMbT } from "./strings";
+import { loadRecent, tierLine, useMemberSystem, useOpenWeb } from "./util";
+
+type CameraViewProps = { style?: object; facing?: "back" | "front"; barcodeScannerSettings?: { barcodeTypes: string[] }; onBarcodeScanned?: (e: { data: string }) => void };
+type PermissionFn = () => Promise<{ granted: boolean }>;
+type CameraModule = { CameraView?: ComponentType<CameraViewProps>; Camera?: { requestCameraPermissionsAsync?: PermissionFn }; requestCameraPermissionsAsync?: PermissionFn };
+function loadCamera(): { View: ComponentType<CameraViewProps>; ask: PermissionFn | null } | null {
+  try {
+    const mod = require("expo-camera") as CameraModule;
+    if (!mod?.CameraView) return null;
+    return { View: mod.CameraView, ask: mod.Camera?.requestCameraPermissionsAsync ?? mod.requestCameraPermissionsAsync ?? null };
+  } catch {
+    return null;
+  }
+}
+const CAMERA = loadCamera();
+const QR_PREFIX = "SHARK-MC:";
+
+export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, wide = false, onBack }: { sys?: string; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
+  const { c } = useTheme();
+  const t = useMbT();
+  const { activeTenantId } = useAuth();
+  const sysState = useMemberSystem(sys);
+  const systemId = sysState.systemId;
+  const openWeb = useOpenWeb(systemId);
+  const input = useRef<RNTextInput>(null);
+
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<MemberRow[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [recent, setRecent] = useState<MemberRow[] | null>(null);
+  const [pending, setPending] = useState<number | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [camOpen, setCamOpen] = useState(false);
+  const lock = useRef(false);
+  const seq = useRef(0);
+
+  const loadHome = useCallback(async () => {
+    if (!systemId) return;
+    const my = ++seq.current;
+    const ids = await loadRecent(activeTenantId);
+    const [r, p] = await Promise.allSettled([memberApi.brief(systemId, ids), memberApi.pending(systemId)]);
+    if (my !== seq.current) return;
+    if (r.status === "rejected" && p.status === "rejected") {
+      setError(r.reason);
+      return;
+    }
+    setError(null);
+    // brief ไม่รับประกันลำดับ — เรียงตามลำดับที่เปิดล่าสุด
+    setRecent(r.status === "fulfilled" ? ids.map((i) => r.value.find((x) => x.id === i)).filter((x): x is MemberRow => !!x) : []);
+    setPending(p.status === "fulfilled" ? p.value.length : null);
+  }, [systemId, activeTenantId]);
+  useFocusEffect(
+    useCallback(() => {
+      void loadHome();
+    }, [loadHome]),
+  );
+
+  // ค้นแบบหน่วง 350ms · ผลของคำค้นเก่าที่มาช้าถูกทิ้ง
+  useEffect(() => {
+    const text = q.trim();
+    if (text.length < 2 || !systemId) {
+      setResults(null);
+      setSearching(false);
+      return;
+    }
+    const my = ++seq.current;
+    setSearching(true);
+    const h = setTimeout(async () => {
+      try {
+        const r = await memberApi.search(systemId, text);
+        if (my !== seq.current) return;
+        setResults(r);
+        setMsg(null);
+      } catch (e) {
+        if (my === seq.current) setMsg(mbErrorText(e));
+      } finally {
+        if (my === seq.current) setSearching(false);
+      }
+    }, 350);
+    return () => clearTimeout(h);
+  }, [q, systemId]);
+
+  async function lookupToken(raw: string) {
+    const token = raw.trim();
+    if (!token || !systemId) return;
+    try {
+      const r = await memberApi.scan(token.startsWith(QR_PREFIX) ? token : `${QR_PREFIX}${token}`);
+      setMsg(null);
+      setQ("");
+      onOpen(r.id, systemId);
+    } catch (e) {
+      setMsg(mbErrorText(e));
+    } finally {
+      lock.current = false;
+    }
+  }
+  async function scan() {
+    setMsg(null);
+    if (!CAMERA) {
+      setMsg(t("scanNoCam"));
+      input.current?.focus();
+      return;
+    }
+    try {
+      const perm = CAMERA.ask ? await CAMERA.ask() : { granted: true };
+      if (!perm.granted) {
+        setMsg(t("scanNoPerm"));
+        input.current?.focus();
+        return;
+      }
+      lock.current = false;
+      setCamOpen(true);
+    } catch {
+      setMsg(t("scanNoCam"));
+      input.current?.focus();
+    }
+  }
+
+  const bar = (
+    <MbTopBar
+      testID="member.home"
+      title={t("title")}
+      wide={wide}
+      onBack={onBack}
+      backLabel={t("back")}
+      right={
+        <>
+          <IconBtn testID="member.home.new" icon="plus" label={t("newMember")} onPress={() => systemId && onNew(systemId)} />
+          <IconBtn testID="member.home.menu" icon="more-horizontal" label={t("menu")} onPress={() => setMenu((v) => !v)} />
+        </>
+      }
+    />
+  );
+
+  if (sysState.loading) return <View style={styles.fill}>{bar}<Loading testID="member.home.loading" label={t("loading")} /></View>;
+  if (!systemId) {
+    return (
+      <View style={styles.fill}>
+        {bar}
+        {sysState.error ? <View style={styles.pad}><LoadError testID="member.home.load-error" message={mbErrorText(sysState.error)} onRetry={sysState.reload} /></View> : <Empty testID="member.home.no-system" title={t("noSystem")} sub={t("noSystemSub")} />}
+      </View>
+    );
+  }
+
+  const showResults = q.trim().length >= 2;
+  const open = (m: MemberRow) => onOpen(m.id, systemId);
+  const CameraView = CAMERA?.View;
+  return (
+    <View style={styles.fill}>
+      {bar}
+      {menu ? (
+        <View style={styles.menuWrap}>
+          <Glass pad={false} style={styles.menu}>
+            <Row first chevron={false} testID="member.home.open-web" title={t("openWeb")} onPress={() => (setMenu(false), openWeb())} />
+          </Glass>
+        </View>
+      ) : null}
+      <View style={styles.pad}>
+        <Glass pad={false} radius={22} style={styles.search}>
+          <Icon name="search" size={20} color={c.iconDim} />
+          <TextInput
+            {...({ ref: input } as object)} // ตัวห่อ TextInput กลางส่ง ref ต่อ (React 19) แต่ชนิดยังไม่ประกาศ
+            testID="member.home.search"
+            value={q}
+            onChangeText={setQ}
+            placeholder={t("searchPlaceholder")}
+            placeholderTextColor={c.placeholder}
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="search"
+            onSubmitEditing={() => q.trim().startsWith(QR_PREFIX) && void lookupToken(q)}
+            style={[styles.searchIn, { color: c.text }]}
+          />
+          {q ? (
+            <Pressable testID="member.home.search-clear" onPress={() => setQ("")} accessibilityRole="button" accessibilityLabel={t("searchClear")} hitSlop={10} style={styles.clear}>
+              <Icon name="x" size={20} color={c.iconDim} />
+            </Pressable>
+          ) : null}
+        </Glass>
+      </View>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (setRefreshing(true), await loadHome(), setRefreshing(false))} tintColor={c.textMuted} />}>
+        <Msg testID="member.home.msg" text={msg} tone="bad" />
+        {error && !showResults ? <LoadError testID="member.home.load-error" denied={isDenied(error)} message={isDenied(error) ? t("denied") : mbErrorText(error)} onRetry={() => void loadHome()} /> : null}
+        {showResults ? (
+          <>
+            {searching && !results ? <Loading testID="member.home.searching" label={t("loading")} /> : null}
+            {results && results.length > 0 ? (
+              <>
+                <Heading>{t("results")}</Heading>
+                <List>
+                  {results.map((m, i) => (
+                    <Row key={m.id} first={i === 0} testID={`member.home.result.${m.id}`} left={<Avatar name={m.name} />} title={m.name} sub={tierLine(t, m.tier, m.points, m.phoneMasked)} selected={selectedId === m.id} onPress={() => open(m)} />
+                  ))}
+                </List>
+              </>
+            ) : null}
+            {results && results.length === 0 ? (
+              <Empty testID="member.home.no-result" title={t("noResult", { q: q.trim() })} sub={t("noResultSub")}>
+                <GhostButton testID="member.home.no-result-new" label={t("newMember")} icon="user-plus" onPress={() => onNew(systemId)} />
+              </Empty>
+            ) : null}
+          </>
+        ) : !error ? (
+          <>
+            <Heading>{t("today")}</Heading>
+            {pending && pending > 0 ? (
+              <List>
+                <Row first testID="member.home.pending" title={t("pendingRow")} sub={`${t("pendingSub")} · ${t("pendingCount", { n: pending })}`} onPress={() => onFulfil(systemId)} />
+              </List>
+            ) : (
+              <Text testID="member.home.nothing" style={[styles.plain, { color: c.textDim }]}>
+                {pending === null ? t("loading") : t("nothingToday")}
+              </Text>
+            )}
+            <Heading>{t("recent")}</Heading>
+            {recent && recent.length > 0 ? (
+              <List>
+                {recent.map((m, i) => (
+                  <Row key={m.id} first={i === 0} testID={`member.home.recent.${m.id}`} left={<Avatar name={m.name} />} title={m.name} sub={tierLine(t, m.tier, m.points)} selected={selectedId === m.id} onPress={() => open(m)} />
+                ))}
+              </List>
+            ) : recent ? (
+              <Empty testID="member.home.empty" title={t("recentEmpty")} sub={t("recentEmptySub")} />
+            ) : (
+              <Loading testID="member.home.recent-loading" label={t("loading")} />
+            )}
+          </>
+        ) : null}
+      </ScrollView>
+      <View style={styles.foot}>
+        {/* ทางเดิม /api/mobile/member/scan */}
+        <PrimaryButton testID="member.home.scan" label={t("scan")} onPress={() => void scan()} />
+      </View>
+      {CameraView ? (
+        <Modal visible={camOpen} animationType="slide" onRequestClose={() => setCamOpen(false)}>
+          <View style={[styles.cam, { backgroundColor: c.bg.base }]}>
+            <CameraView
+              style={StyleSheet.absoluteFill}
+              facing="back"
+              barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+              onBarcodeScanned={({ data }) => {
+                if (lock.current) return;
+                lock.current = true;
+                setCamOpen(false);
+                void lookupToken(String(data ?? ""));
+              }}
+            />
+            <View style={styles.camBar}>
+              <IconBtn testID="member.home.cam-close" icon="x" label={t("close")} onPress={() => setCamOpen(false)} />
+              <Glass radius={16} style={styles.camHint}><Text style={{ color: c.text, fontSize: 16 }}>{t("scanHint")}</Text></Glass>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  pad: { paddingHorizontal: 20 },
+  page: { paddingHorizontal: 20, paddingBottom: 24 },
+  search: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 56, paddingLeft: 16, paddingRight: 6 },
+  searchIn: { flex: 1, fontSize: 17, minHeight: 54 },
+  clear: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  plain: { fontSize: 16, lineHeight: 22, paddingHorizontal: 4 },
+  foot: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14 },
+  menuWrap: { position: "absolute", top: 56, right: 16, width: 220, zIndex: 5 },
+  menu: { overflow: "hidden" },
+  cam: { flex: 1 },
+  camBar: { position: "absolute", left: 0, right: 0, top: 0, padding: 20, paddingTop: 52, gap: 12, alignItems: "flex-start" },
+  camHint: { alignSelf: "stretch" },
+});
