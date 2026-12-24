@@ -89,6 +89,12 @@ export const KNOWN_CIMD_CLIENTS: Readonly<Record<string, KnownVendor>> = {
   "https://claude.ai/oauth/claude-code-client-metadata": { name: "Claude Code", vendor: "Anthropic" },
 };
 
+const KNOWN_HOSTS: ReadonlySet<string> = new Set([...Object.keys(KNOWN_CALLBACKS).map((u) => new URL(u).host), "chatgpt.com"]);
+/** การเชื่อมที่บันทึกไว้มาจากแอปที่ยืนยันได้ไหม (B2-R3 M5) — ดูปลายทางจริง ไม่ดูชื่อที่แอปอ้าง */
+export function knownConnection(g: { clientId: string; redirectHost: string }): boolean {
+  return KNOWN_HOSTS.has(g.redirectHost) || Object.prototype.hasOwnProperty.call(KNOWN_CIMD_CLIENTS, g.clientId);
+}
+
 export function isLoopbackHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   return h === "localhost" || h === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);

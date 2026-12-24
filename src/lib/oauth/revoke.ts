@@ -33,8 +33,9 @@ export async function clearImmediateInTx(tx: SwitchTx, w: { tenantId: string; us
   const on = { tenantId: w.tenantId, userId: w.userId, immediateAt: { not: null } };
   const systems = await tx.aiSystemAccess.findMany({ where: mine, select: { module: true } });
   const grants = await tx.mcpOAuthGrant.findMany({ where: on, select: { id: true, clientName: true } });
-  if (systems.length) await tx.aiSystemAccess.updateMany({ where: mine, data: { level: "DRAFT" } });
+  // ลำดับล็อกเดียวกับตัวอ่านสวิตช์เพื่อลงมือ (oauth/immediate.ts): สมาชิก → การเชื่อม → สวิตช์ร้าน
   if (grants.length) await tx.mcpOAuthGrant.updateMany({ where: on, data: { immediateAt: null } });
+  if (systems.length) await tx.aiSystemAccess.updateMany({ where: mine, data: { level: "DRAFT" } });
   const who = { tenantId: w.tenantId, actorType: by.actorId ? ("USER" as const) : ("SYSTEM" as const), actorId: by.actorId, before: { enabled: true } };
   const data = [
     ...systems.map((s) => ({ ...who, action: "ai.immediate.system.set", targetType: "AiSystemAccess", targetId: s.module, after: { enabled: false, level: "DRAFT", ofUser: w.userId, reason: by.reason } })),

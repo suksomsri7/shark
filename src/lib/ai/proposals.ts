@@ -11,7 +11,7 @@
 import { prisma, tenantDb } from "@/lib/core/db";
 import { assertCan, evaluate, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { Prisma as PrismaNs, type Prisma, type SystemType, type UnitType, type PosPayType } from "@prisma/client";
-import { currentToolCallKey, toolCallRowId } from "./tool-call-key"; // SEC S3a.1-S1 R-Z7
+import { currentToolCallKey, parseRequestKey, toolCallRowId } from "./tool-call-key"; // SEC S3a.1-S1 R-Z7
 import * as invSvc from "@/lib/modules/inventory/service";
 import * as hrSvc from "@/lib/modules/hr/service";
 import * as mktSvc from "@/lib/modules/marketing/service";
@@ -44,6 +44,7 @@ import { logOps } from "@/lib/core/ops";
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
 import { originRevokedNote } from "./key-room-pending"; // รอบแก้ 21 ธ.ค. (a) ◂
 import { summaryHead } from "./summary-head";
+import { UNKNOWN_RESULT_NOTE } from "./immediate-outcome"; // native B2-R3 ◂
 import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/members";
 import {
   accountDestructiveKinds,
@@ -247,10 +248,23 @@ export async function createProposal(
   const tcKey = currentToolCallKey();
   // ACC T7.6 ▸ ชุดข้อเสนอ: หลายใบ kind เดียวกันในเครื่องมือเดียว ⇒ ใส่ลำดับในชุดเข้ากุญแจ (ไม่มีชุด = กุญแจเดิมทุกไบต์) ◂
   const bt = fenceOf(input.payload)?.batch;
-  const fixedId = tcKey ? toolCallRowId("tc", [ctx.tenantId, input.conversationId, tcKey, input.kind, ...(bt ? [`${bt.id}#${bt.index}`] : [])]) : null;
+  const request = parseRequestKey(tcKey); // native B2-R3 ◂
+  const fixedId = request ? request.id : tcKey ? toolCallRowId("tc", [ctx.tenantId, input.conversationId, tcKey, input.kind, ...(bt ? [`${bt.id}#${bt.index}`] : [])]) : null;
   if (fixedId) {
     const existing = await tenantDb(ctx).aiProposal.findFirst({ where: { id: fixedId }, select: { id: true } });
     if (existing) return { id: existing.id };
+  }
+  if (request?.reuse) {
+    // native B2-R3 (H2) ▸ ใบเนื้อเดียวกันที่ยังรอคนในห้องนี้ = ใบเดียวกัน (สองใบ = AI ทำใบหนึ่ง คนกดอีกใบ = ผลสองครั้ง) ◂
+    const [twin] = await prisma.$queryRaw<{ id: string }[]>`
+      UPDATE "AiProposal" SET "payload" = "payload" || jsonb_build_object('_request', ${request.print}::text)
+       WHERE "id" = (SELECT "id" FROM "AiProposal"
+                      WHERE "tenantId" = ${ctx.tenantId} AND "conversationId" = ${input.conversationId} AND "kind" = ${input.kind} AND "status" = 'PENDING' AND "expiresAt" > now()
+                        AND ("payload" - '_request') = ${JSON.stringify(input.payload)}::jsonb
+                      ORDER BY "createdAt" LIMIT 1)
+         AND "status" = 'PENDING'
+      RETURNING "id"`;
+    if (twin) return { id: twin.id };
   }
   // tenantId ใส่ตรง ๆ ให้ตรง type (guard inject ค่าเดียวกันซ้ำ — convention repo นี้) · status = PENDING (default schema)
   const row = await tenantDb(ctx).aiProposal.create({
@@ -260,7 +274,7 @@ export async function createProposal(
       conversationId: input.conversationId,
       kind: input.kind,
       summary: input.summary,
-      payload: input.payload as Prisma.InputJsonValue,
+      payload: { ...input.payload, ...(request ? { _request: request.print } : {}) } as Prisma.InputJsonValue,
       // ลบ/void/ยกเลิก → DESTRUCTIVE (ยืนยัน 2 ชั้น) · อื่น ๆ NORMAL (ชั้นเดียว เหมือนเดิม)
       // ACC T7.6 ▸ ผู้สร้างยกระดับเป็นสองชั้นได้ (งานบัญชีที่กลับไม่ได้) — ลดระดับไม่ได้ ◂
       risk: DESTRUCTIVE_KINDS.has(input.kind) || input.risk === "DESTRUCTIVE" ? "DESTRUCTIVE" : "NORMAL",
@@ -319,7 +333,7 @@ export async function rejectProposal(ctx: ConvCtx, id: string): Promise<boolean>
 
 // ── ลงมือทำจริง — อ่าน proposal จาก DB, ตรวจสิทธิ์คนกด, เรียก service เดิม ──
 /** native B2d ▸ AI ทำทันที: จุดจอง การลงมือ และการคืนใบ เป็นของ `lib/ai/immediate.ts` — ด่านอื่นทุกข้อเดินทางเดียวกับคนกด ◂ */
-export type AutoRun = { claim: () => Promise<boolean>; run: <T>(fn: () => Promise<T>) => Promise<T>; release: () => Promise<boolean> };
+export type AutoRun = { claim: () => Promise<boolean>; run: <T>(fn: () => Promise<T>) => Promise<T>; recover: () => Promise<"released" | "landed" | null> };
 
 export async function executeProposal(
   m: MembershipCtx,
@@ -509,7 +523,14 @@ export async function executeProposal(
       });
       return { ok: false, note: "รายการนี้มีคำเตือนที่ต้องกดรับทราบก่อน — อ่านคำเตือนบนการ์ด ติ๊กรับทราบ แล้วกดยืนยันอีกครั้ง", needsAck: true, warnings: merged };
     }
-    if (opts?.auto && (await opts.auto.release())) return { ok: false, note: "ยังทำทันทีไม่ได้ — รอคนยืนยัน" }; // native B2d ◂
+    // native B2d/B2-R3 ▸ AI ทำทันที: ยังไม่ได้เขียน = คืนใบให้คน · เขียนไปแล้วล้มทีหลัง = สำเร็จตามหลักฐาน · ไม่รู้ผล = FAILED ที่ยังรู้ว่า AI เป็นคนลอง ◂
+    if (opts?.auto) {
+      const end = await opts.auto.recover();
+      if (end === "released") return { ok: false, note: "ยังทำทันทีไม่ได้ — รอคนยืนยัน" };
+      if (end === "landed") return { ok: true, note: "ทำแล้ว" };
+      await tenantDb(ctx).aiProposal.updateMany({ where: { id, status: "EXECUTED" }, data: { status: "FAILED", resultNote: UNKNOWN_RESULT_NOTE } });
+      return { ok: false, note: UNKNOWN_RESULT_NOTE };
+    }
     // service โยน → FAILED + เหตุผลไทย (rollback สถานะจาก EXECUTED)
     const note = e instanceof Error && e.message ? e.message : "ทำรายการไม่สำเร็จ";
     await tenantDb(ctx).aiProposal.update({

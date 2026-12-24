@@ -1411,28 +1411,19 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
 }
 
 // native B2d ▸ F13.46 — ทางเดียวของ "AI ทำทันที": ผู้เรียก `ai/immediate.ts` = ทาง OAuth ของ MCP เท่านั้น · ผู้ออกตั๋ว = `ai/immediate.ts` · ผู้อ่านตั๋ว = `api/run.ts` ·
-//   ช่องทาง `mcp-auto` ออกให้ที่ `api/run.ts` ที่เดียว (ที่อื่นอ่านได้: ชนิด + ตารางที่มาของการ์ด) · ตัวเลือก `auto` ของ executeProposal มีผู้ส่งรายเดียว ◂
+//   ช่องทาง `mcp-auto` · ตัวเลือก `auto` ของ executeProposal · ตัวอ่านสวิตช์เพื่อลงมือ มีผู้ใช้ตามรายชื่อใน scripts/at-once-paths.mts (แปลง import ทุกแบบเป็น path จริงก่อนเทียบ) ◂
 {
-  const only: [RegExp, string, readonly string[]][] = [
-    [/["']@\/lib\/ai\/immediate["']|["']\.\.\/ai\/immediate["']/, "เรียกตัวทำทันที", ["src/lib/mcp/server.ts"]],
-    [/immediate-ticket["']/, "แตะตั๋ว", ["src/lib/ai/immediate.ts", "src/lib/api/run.ts"]],
-    [/["']mcp-auto["']/, "ใช้ช่องทาง mcp-auto", ["src/lib/api/run.ts", "src/lib/api/actor.ts", "src/lib/modules/kanban/api/ops/cards.ts"]],
-    [/\bauto:\s*\{\s*(?:\/\*[\s\S]*?\*\/\s*)?claim\b/, "ส่งตัวเลือก auto", ["src/lib/ai/immediate.ts"]],
-    [/\block(?:LiveSwitches)\b/, "อ่านสวิตช์เพื่อลงมือ", ["src/lib/ai/immediate.ts", "src/lib/oauth/immediate.ts"]],
-  ];
+  const { atOnceViolations, AT_ONCE_USERS, usesAtOnce } = await import("./at-once-paths.mjs");
   const bad: string[] = [];
-  const seen = only.map(() => 0);
+  const seen = new Set<string>();
   for (const f of walk(join(ROOT, "src"), (x) => /\.tsx?$/.test(x))) {
     const rel = f.slice(ROOT.length + 1);
     const s = readFileSync(f, "utf8");
-    if (/^src\/lib\/ai\/[^/]+\.ts$/.test(rel) && /["']\.\/immediate["']/.test(s)) bad.push(`${rel}: เรียกตัวทำทันที`);
-    only.forEach(([re, what, allowed], i) => {
-      if (!re.test(s)) return;
-      if (allowed.includes(rel)) seen[i]! += 1;
-      else bad.push(`${rel}: ${what}`);
-    });
+    bad.push(...atOnceViolations(rel, s));
+    if (AT_ONCE_USERS.includes(rel) && usesAtOnce(rel, s)) seen.add(rel);
   }
-  chk("F13.46", "AI ทำทันทีมีทางเดียว: ทาง OAuth ของ MCP → ตัวทำทันที → ตั๋ว → run.ts", bad.length === 0 && seen.every((n, i) => n === only[i]![2].length), bad.slice(0, 6).join(" | ") || `ผู้ใช้ที่คาดไว้หาย: ${JSON.stringify(seen)}`, "CRITICAL");
+  const gone = AT_ONCE_USERS.filter((f) => !seen.has(f));
+  chk("F13.46", "AI ทำทันทีมีทางเดียว: ทาง OAuth ของ MCP → ตัวทำทันที → ตั๋ว → run.ts", bad.length === 0 && gone.length === 0, bad.slice(0, 6).join(" | ") || `ผู้ใช้ที่คาดไว้หาย: ${gone.join(" ")}`, "CRITICAL");
 }
 
 // native B2b ▸ F13.44 — เครื่องมืออ่านที่ยังตอบทันทีทั้งที่ชั้น ≥ 3 / ยังไม่ประกาศ (รายชื่อยกเว้นชั่วคราว `src/lib/api/risk-legacy-reads.ts`)

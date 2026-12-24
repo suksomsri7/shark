@@ -20,6 +20,8 @@ const text = (...fields: string[]): RiskByInput[] => fields.map((field) => ({ fi
  */
 const REPAIR_CARD: RiskByState = { check: "dormRepairCard", tier: 4, why: "การ์ดแจ้งซ่อมหอ: เปลี่ยนสถานะคำแจ้งซ่อมแบบถอยไม่ได้ และแจ้งผู้เช่าเมื่อเสร็จ" };
 const LINKED_CARD: RiskByState = { check: "linkedCard", tier: 3, why: "การ์ดผูกกับลูกค้า CRM แชท หรือเอกสารของระบบอื่น" };
+/** H1 (B2-R3) ▸ ตัวตรวจ: `lib/ai/kanban-risk-state.ts` outbound ◂ */
+const OUTBOUND: RiskByState = { check: "outboundEffect", tier: 3, why: "มีผลออกนอกบอร์ดที่ย้อนไม่ตาม: เว็บฮุค กฎที่เปิดคำขออนุมัติ/สร้างการ์ด/เก็บ/ปิดงาน หรือแจ้งเตือนถึงคนอื่น" };
 /** F6 ▸ คำสั่งที่ยิง event ของการ์ด: กฎอัตโนมัติของร้านต่อจาก event นั้นจนการ์ดเสร็จได้ ⇒ การ์ดที่ผูกระบบอื่น/แจ้งซ่อม ต้องให้คนยืนยัน (F13.43 บังคับ) ◂ */
 const EVENT_STATE: readonly RiskByState[] = [REPAIR_CARD, LINKED_CARD];
 /**
@@ -28,8 +30,9 @@ const EVENT_STATE: readonly RiskByState[] = [REPAIR_CARD, LINKED_CARD];
  */
 const MOVE_STATE: readonly RiskByState[] = [
   REPAIR_CARD,
-  { check: "doneColumn", tier: 3, why: "ปลายทางเป็นคอลัมน์เสร็จ: ผลต่อในระบบอื่นไม่ถอยตามเมื่อย้ายกลับ" },
+  { check: "doneColumn", tier: 3, why: "เข้าหรือออกจากคอลัมน์เสร็จ: ผลต่อในระบบอื่นไม่ถอยตาม และเวลาเสร็จเดิมหาย" },
   LINKED_CARD,
+  OUTBOUND,
 ];
 
 const DANGER = "กู้คืนได้ แต่ทะเบียนตั้งเป็น danger (ต้องยืนยันพร้อมเหตุผล) · ต่างจาก K3 (2)";
@@ -94,6 +97,7 @@ export const KANBAN_RISK: RiskTable = {
     "cards.create": {
       ...pair("cards.archive", "การ์ดใหม่ เก็บเข้าคลังได้"),
       byInput: [{ field: "labels", sent: true, tier: 3, why: "ป้ายที่ยังไม่มีถูกสร้างในบอร์ดด้วย — เก็บการ์ดแล้วป้ายไม่หาย" }],
+      byState: [OUTBOUND],
     },
     "cards.createFromTemplate": pair("cards.archive", "การ์ดใหม่ เก็บเข้าคลังได้"),
     "cards.duplicate": pair("cards.archive", "การ์ดใหม่ เก็บเข้าคลังได้"),

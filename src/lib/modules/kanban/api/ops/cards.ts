@@ -188,6 +188,8 @@ const cardsCreate = defineKanbanOp({
       labels,
       sourceType: SOURCE_OF_VIA[actorVia(actor)] ?? "AUTOMATION",
       createdById: ctx.actorUserId ?? null,
+      // B2-R3 ▸ AI ทำทันที: ผูกรหัสข้อเสนอกับการ์ด + ตรวจสวิตช์และผลต่อเนื่องซ้ำในธุรกรรมที่สร้าง ◂
+      ...(actor.atOnce ? { sourceKey: actor.atOnce.ref, guardInTx: async (tx) => { if (!(await actor.atOnce!.recheckInTx(tx))) throw moveFailure("NEEDS_PERSON", "เงื่อนไขเพิ่งเปลี่ยน — ต้องให้คนยืนยันรายการนี้"); } } : {}),
     });
     if (!card) throw new KanbanNotFoundError(COLUMN_NOT_FOUND_TH); // ถูกเก็บเข้าคลังระหว่างตรวจกับสร้าง
     return cardRow(card);
@@ -267,7 +269,7 @@ const cardsMove = defineKanbanOp({
       beforeCardId: input.beforeCardId ?? null,
       afterCardId: input.afterCardId ?? null,
       ...(input.force !== undefined ? { force: input.force } : {}),
-      ...(actor.recheckInTx ? { recheckInTx: actor.recheckInTx } : {}), // B2d ◂
+      ...(actor.atOnce ? { atOnce: actor.atOnce } : {}), // B2d ◂
     });
     if (!res.ok) throw moveFailure(res.code, res.message);
     return {

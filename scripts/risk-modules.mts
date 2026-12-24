@@ -19,8 +19,8 @@ const TABLES = ["kanban", "member", "coupon", "crm", "account", "assistant"] as 
 export const KANBAN_EVENT_OPS: readonly string[] = ["cards.move", "cards.assignees.set", "cards.mirror", "checklist-items.update", "comments.create"];
 const ON_EXISTING_CARD = /^\/(cards|checklists|checklist-items|comments|attachments)\//;
 export const kanbanGuards: NonNullable<RiskModule["guards"]> = (op) => ({
-  checks: ON_EXISTING_CARD.test(op.path) ? ["linkedCard", "dormRepairCard", ...(op.id === "cards.move" ? ["doneColumn"] : [])] : [],
-  always: KANBAN_EVENT_OPS.includes(op.id),
+  checks: op.id === "cards.create" ? ["outboundEffect"] : ON_EXISTING_CARD.test(op.path) ? ["linkedCard", "dormRepairCard", ...(op.id === "cards.move" ? ["doneColumn", "outboundEffect"] : [])] : [],
+  always: op.id === "cards.create" || KANBAN_EVENT_OPS.includes(op.id),
   ...(op.id === "undo" ? { never: "คำสั่งย้อนกลับ" } : {}),
 });
 

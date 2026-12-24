@@ -7,7 +7,8 @@ import { prisma } from "@/lib/core/db";
 import { ApiError } from "@/lib/api/respond";
 import type { Prisma } from "@prisma/client";
 import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
-import { scopeAllowsPropose } from "./config";
+import { allowedImmediateSystems } from "@/lib/core/immediate-shops";
+import { knownConnection, scopeAllowsPropose } from "./config";
 import { grantTooOld, listConnections } from "./grants";
 import { grantBeforeRejoin, lockedMember } from "./revoke";
 
@@ -39,40 +40,42 @@ export async function setGrantImmediate(tenantId: string, grantId: string, userI
   return { id: g.id, enabled: on };
 }
 
-export type LiveSwitches = { membership: MembershipCtx };
+export type LiveSwitches = { membership: MembershipCtx; redirectHost: string };
 
 /**
  * สวิตช์ทำทันทีของการเชื่อมนี้มีผล **ตอนนี้** ไหม (B2d) — อ่านสดและล็อกทุกแถวที่ตัดสินจนจบธุรกรรม: คนอื่นปิดสวิตช์ ลดบทบาท ถอดคน ตัดการเชื่อม
  * หรือระงับร้านสวนกัน = รอผลของธุรกรรมนี้ หรือธุรกรรมนี้เห็นค่าใหม่ของเขา · ข้อใดไม่ครบ = null
  *   ชั้นการเชื่อม: ยังไม่ถูกตัด ไม่เกินอายุ เปิดสวิตช์ มีสิทธิ์เสนอ เกิดหลังรับเข้าร้านครั้งล่าสุด · คนที่เชื่อม: ยังเป็นสมาชิกและใช้ผู้ช่วยได้ ·
- *   ชั้นร้าน: ระบบนี้เปิด และคนที่เปิดยังเป็นเจ้าของร้าน · ร้าน: ใช้งานปกติ
- * ลำดับล็อก: สมาชิก (เรียง id) → การเชื่อม → สวิตช์ร้าน = ลำดับเดียวกับทางเปลี่ยนบทบาท/ถอนสิทธิ์ (กันล็อกค้างกันเอง) · แถวการเชื่อมล็อกแบบเขียน ⇒ คำขอของการเชื่อมเดียวกันจองทีละใบ
+ *   ชั้นร้าน: แพลตฟอร์มอนุญาตร้านนี้ (ส่ง `systemId` = ใบของระบบที่จะลงมือ) ระบบนี้เปิด และคนที่เปิดยังเป็นเจ้าของร้าน · ร้าน: ใช้งานปกติ
+ * ลำดับล็อก: สมาชิก (เรียง id) → การเชื่อม → สวิตช์ร้าน = ลำดับเดียวกับ `clearImmediateInTx` ของทางเปลี่ยนบทบาท/ถอนสิทธิ์ (กันล็อกค้างกันเอง) · แถวร้านไม่ล็อก (คนบันทึกตั้งค่าร้านอยู่ไม่ทำให้รอ) อ่านสถานะหลังได้ล็อกอื่นครบ · แถวการเชื่อมล็อกแบบเขียน ⇒ คำขอของการเชื่อมเดียวกันจองทีละใบ
  */
-export async function lockLiveSwitches(tx: Prisma.TransactionClient, w: { tenantId: string; grantId: string; userId: string; module: string }): Promise<LiveSwitches | null> {
+export async function lockLiveSwitches(tx: Prisma.TransactionClient, w: { tenantId: string; grantId: string; userId: string; module: string; systemId?: string }): Promise<LiveSwitches | null> {
   const setter = (await tx.aiSystemAccess.findUnique({ where: { tenantId_module: { tenantId: w.tenantId, module: w.module } }, select: { setById: true } }))?.setById;
   if (!setter) return null;
-  const members = await tx.$queryRaw<{ userId: string; role: MembershipCtx["role"]; unitAccess: unknown; permissions: unknown; acceptedAt: Date | null; status: string }[]>`
-    SELECT m."userId", m."role"::text AS "role", m."unitAccess", m."permissions", m."acceptedAt", t."status"::text AS "status"
-      FROM "Membership" m JOIN "Tenant" t ON t."id" = m."tenantId"
-     WHERE m."tenantId" = ${w.tenantId} AND m."userId" IN (${w.userId}, ${setter})
-     ORDER BY m."userId" FOR SHARE`;
+  const members = await tx.$queryRaw<{ userId: string; role: MembershipCtx["role"]; unitAccess: unknown; permissions: unknown; acceptedAt: Date | null }[]>`
+    SELECT "userId", "role"::text AS "role", "unitAccess", "permissions", "acceptedAt" FROM "Membership"
+     WHERE "tenantId" = ${w.tenantId} AND "userId" IN (${w.userId}, ${setter})
+     ORDER BY "id" FOR SHARE`;
   const me = members.find((m) => m.userId === w.userId);
   const owner = members.find((m) => m.userId === setter);
-  if (!me?.acceptedAt || !owner?.acceptedAt || owner.role !== "OWNER" || me.status !== "ACTIVE") return null;
-  const [g] = await tx.$queryRaw<{ createdAt: Date; scope: string }[]>`
-    SELECT "createdAt", "scope" FROM "McpOAuthGrant"
+  if (!me?.acceptedAt || !owner?.acceptedAt || owner.role !== "OWNER") return null;
+  const [g] = await tx.$queryRaw<{ createdAt: Date; scope: string; redirectHost: string }[]>`
+    SELECT "createdAt", "scope", "redirectHost" FROM "McpOAuthGrant"
      WHERE "id" = ${w.grantId} AND "tenantId" = ${w.tenantId} AND "userId" = ${w.userId} AND "revokedAt" IS NULL AND "immediateAt" IS NOT NULL
      FOR UPDATE`;
   if (!g || grantTooOld(g.createdAt) || grantBeforeRejoin(g.createdAt, me.acceptedAt) || !scopeAllowsPropose(g.scope)) return null;
   const [s] = await tx.$queryRaw<{ ok: number }[]>`
     SELECT 1 AS ok FROM "AiSystemAccess" WHERE "tenantId" = ${w.tenantId} AND "module" = ${w.module} AND "level" = 'AUTO' AND "setById" = ${setter} FOR SHARE`;
   if (!s) return null;
+  const allowed = await allowedImmediateSystems(tx, w.tenantId, w.module);
+  if (allowed.length === 0 || (w.systemId && !allowed.includes(w.systemId))) return null;
+  if ((await tx.tenant.findUnique({ where: { id: w.tenantId }, select: { status: true } }))?.status !== "ACTIVE") return null;
   const membership: MembershipCtx = {
     role: me.role,
     unitAccess: Array.isArray(me.unitAccess) ? me.unitAccess.map(String) : [],
     permissions: me.permissions && typeof me.permissions === "object" && !Array.isArray(me.permissions) ? (me.permissions as Record<string, unknown>) : {},
   } as MembershipCtx;
-  return evaluate(membership, { module: "ai", action: "ai.chat.send" }) ? { membership } : null;
+  return evaluate(membership, { module: "ai", action: "ai.chat.send" }) ? { membership, redirectHost: g.redirectHost } : null;
 }
 
 /** การเชื่อมที่คนนี้เห็น (กติกาเดียวกับหน้าเว็บ) + สวิตช์ + คนนี้เปิด/ปิดได้ไหม */
@@ -80,12 +83,14 @@ export async function connectionsWithSwitch(tenantId: string, userId: string) {
   const role = await liveRole(tenantId, userId);
   if (!role) return [];
   const rows = await listConnections(tenantId, { userId, role });
-  const on = new Set((await prisma.mcpOAuthGrant.findMany({ where: { tenantId, id: { in: rows.map((r) => r.id) }, immediateAt: { not: null } }, select: { id: true } })).map((g) => g.id));
+  const more = new Map((await prisma.mcpOAuthGrant.findMany({ where: { tenantId, id: { in: rows.map((r) => r.id) } }, select: { id: true, clientId: true, redirectHost: true, immediateAt: true } })).map((g) => [g.id, g]));
   return rows.map((r) => ({
     ...r,
     createdAt: r.createdAt.toISOString(),
     lastUsedAt: r.lastUsedAt?.toISOString() ?? null,
-    immediate: on.has(r.id),
+    /** ชื่อแอปเป็นคำที่แอปอ้างเอง — จอต้องแสดง `redirectHost` และป้ายนี้คู่กันเสมอ (B2-R3 M5) */
+    known: more.has(r.id) && knownConnection(more.get(r.id)!),
+    immediate: !!more.get(r.id)?.immediateAt,
     canTurnOn: r.mine && !r.readOnly,
     canTurnOff: r.mine || role === "OWNER",
   }));

@@ -47,8 +47,8 @@ export type MoveCardInput = {
   afterCardId?: string | null;
   /** ADMIN ของบอร์ดเท่านั้น — ข้ามเพดาน WIP (§11.4) */
   force?: boolean;
-  /** native B2d ▸ AI ทำทันที: ตรวจสภาพซ้ำหลังได้ล็อกคอลัมน์และการ์ด (ปลายทางถูกตั้งเป็นเสร็จ/การ์ดเพิ่งถูกผูก = ไม่ย้าย) ◂ */
-  recheckInTx?: (tx: Prisma.TransactionClient, s: { cardId: string; toColumnId: string }) => Promise<boolean>;
+  /** native B2d ▸ AI ทำทันที: ตรวจสวิตช์และสภาพซ้ำหลังได้ล็อกคอลัมน์และการ์ด (ปลายทางถูกตั้งเป็นเสร็จ/การ์ดเพิ่งถูกผูก = ไม่ย้าย) · `ref` ลงประวัติเพื่อรู้ผลจริง ◂ */
+  atOnce?: { ref: string; recheckInTx: (tx: Prisma.TransactionClient) => Promise<boolean> };
 };
 
 export type MoveCardResult =
@@ -257,10 +257,10 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
     if (!col || col.status !== "ACTIVE") return fail("NOT_FOUND", "คอลัมน์ปลายทางถูกเก็บเข้าคลังแล้ว");
     if (col.boardId !== fresh.boardId) return fail("CROSS_BOARD", "ย้ายการ์ดข้ามบอร์ดไม่ได้");
 
-    if (input.recheckInTx) {
+    if (input.atOnce) {
       // ล็อกแถวการ์ด: การผูกกับระบบอื่น (KanbanCardLink มี FK มาที่แถวนี้) แทรกเข้ามาก่อนย้ายเสร็จไม่ได้
       await tx.$queryRaw`SELECT "id" FROM "KanbanCard" WHERE "id" = ${fresh.id} FOR UPDATE`;
-      if (!(await input.recheckInTx(tx, { cardId: fresh.id, toColumnId: col.id }))) return fail("NEEDS_PERSON", "การ์ดหรือคอลัมน์เพิ่งเปลี่ยน — ต้องให้คนยืนยันการย้ายนี้");
+      if (!(await input.atOnce.recheckInTx(tx))) return fail("NEEDS_PERSON", "การ์ดหรือคอลัมน์เพิ่งเปลี่ยน — ต้องให้คนยืนยันการย้ายนี้");
     }
 
     const crossColumn = fresh.columnId !== col.id;
@@ -314,7 +314,7 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
         cardId: fresh.id,
         actorUserId: ctx.actorUserId ?? null,
         type: "CARD_MOVED",
-        data: { fromColumnId: fresh.columnId, toColumnId: col.id },
+        data: { fromColumnId: fresh.columnId, toColumnId: col.id, ...(input.atOnce ? { ref: input.atOnce.ref } : {}) },
       });
     }
     if (justCompleted && completedAt) {

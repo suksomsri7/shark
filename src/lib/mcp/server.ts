@@ -235,6 +235,10 @@ async function runAndRespond(
   /** native B2d ▸ เฉพาะทาง OAuth: ทำทันที (คีย์ API ไม่มีวันส่งช่องนี้) ◂ */
   plan: ImmediatePlan | null = null,
 ): Promise<Response> {
+  if (plan?.refuse) {
+    await log({ write, ok: false, errorCode: plan.refuse.code });
+    return toolResult(id, refusal(plan.refuse.code, plan.refuse.message));
+  }
   {
     const { runTool } = await import("@/lib/ai/tools");
     const th: { hit: boolean; e?: unknown } = { hit: false };
@@ -271,7 +275,7 @@ async function runAndRespond(
     // B2d ▸ ใบเดียวเท่านั้น (ไม่ใช่ชุด/แผน) · null = ยังเป็นข้อเสนอ ตอบแบบเดิม ◂
     const atOnce = plan?.act && proposalIds.length === 1 && parsed.proposals === undefined ? await plan.act(proposalIds[0]!) : null;
     const pending = proposalIds.length > 0;
-    await log({ write, ok: true, proposalId: proposalIds[0] ?? null });
+    await log({ write, ok: !atOnce?.isError, ...(atOnce?.isError ? { errorCode: "at_once_not_done" } : {}), proposalId: proposalIds[0] ?? null });
     if (atOnce) return toolResult(id, atOnce);
     if (!pending) return toolResult(id, { text: raw, structured: parsed, isError: false });
     // A1 ▸ บอกที่ยืนยัน + เวลาหมดอายุจริงของข้อเสนอ (AiProposal.expiresAt · 24 ชม.)

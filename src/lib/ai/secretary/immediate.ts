@@ -1,6 +1,6 @@
 // immediate.ts — สวิตช์ชั้นร้านของ "ให้ AI ทำทันที" (native B2c · CONTRACT 8.6 · ใบงาน B2 ข้อ 3.4)
 //
-// สองชั้น ขาดชั้นใด = ข้อเสนอ: (1) เจ้าของร้านเปิดรายระบบ = ที่นี่ (2) เจ้าของการเชื่อมเปิดของตัวเอง = `lib/oauth/immediate.ts`
+// แพลตฟอร์มต้องอนุญาตร้านนี้ก่อน (`core/immediate-shops.ts`) · จากนั้นสองชั้น ขาดชั้นใด = ข้อเสนอ: (1) เจ้าของร้านเปิดรายระบบ = ที่นี่ (2) เจ้าของการเชื่อมเปิดของตัวเอง = `lib/oauth/immediate.ts`
 // เก็บที่ `AiSystemAccess.level = "AUTO"` — ตัวอ่านเดิม (`getAccess`) แปลงเป็น DRAFT ⇒ โค้ดเก่า/ถอยรุ่น/จอเดิม = ข้อเสนอเสมอ
 // 🔴 ตั้ง AUTO ได้ทางเดียว = `setImmediate` · ตั้งระดับอื่นจากจอเดิม = ปิดทำทันทีไปด้วย
 // 🔴 ผู้อ่านที่ลงมือจริงมีได้รายเดียว (B2d) และต้องใช้ `liveImmediateModules` — ห้ามอ่านคอลัมน์เอง
@@ -9,6 +9,7 @@ import { prisma, tenantDb } from "@/lib/core/db";
 import type { ApiOp } from "@/lib/api/op";
 import { ApiError } from "@/lib/api/respond";
 import type { RiskTable } from "@/lib/api/risk";
+import { allowedImmediateSystems } from "@/lib/core/immediate-shops";
 import { lockedMember } from "@/lib/oauth/revoke";
 import { defaultLevelOf, isAiModule, moduleLabel } from "./access-rules";
 
@@ -23,6 +24,8 @@ const RISK_OF: Readonly<Record<string, () => Promise<ModuleRisk>>> = {
 };
 
 const NOT_READY_TH = "ระบบนี้ยังเปิดให้ AI ทำทันทีไม่ได้ — ทีมงานยังตรวจความปลอดภัยไม่ครบ ตอนนี้ทุกงานยังเป็นข้อเสนอให้คุณกดยืนยัน";
+
+const NOT_ALLOWED_TH = "ร้านนี้ยังไม่ได้เปิดให้ AI ทำทันที — ตอนนี้ทุกงานยังเป็นข้อเสนอให้คุณกดยืนยัน";
 
 /** ชื่อคำสั่งที่ทำทันทีได้ของระบบ · [] = ยังไม่พร้อม */
 async function immediateCommands(module: string): Promise<string[]> {
@@ -45,6 +48,7 @@ export async function setImmediate(tenantId: string, userId: string, module: str
   const m = userId ? await prisma.membership.findUnique({ where: { userId_tenantId: { userId, tenantId } }, select: { role: true, acceptedAt: true } }) : null;
   if (m?.role !== "OWNER" || !m.acceptedAt) throw ownerOnly();
   if (on && (await immediateCommands(module)).length === 0) throw conflict(NOT_READY_TH, "This system is not ready for immediate actions yet.");
+  if (on && (await allowedImmediateSystems(prisma, tenantId, module)).length === 0) throw conflict(NOT_ALLOWED_TH, "Immediate actions are not available for this shop yet.");
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -102,12 +106,14 @@ export async function immediateView(tenantId: string): Promise<ImmediateRow[]> {
       const level = row?.level ?? defaultLevelOf(module as Parameters<typeof defaultLevelOf>[0]);
       const commands = await immediateCommands(module);
       const auto = level === "AUTO";
-      const enabled = auto && live.has(module);
+      const allowed = (await allowedImmediateSystems(prisma, tenantId, module)).length > 0;
+      const enabled = auto && allowed && live.has(module);
       const reason = commands.length === 0 ? NOT_READY_TH
+        : !allowed ? NOT_ALLOWED_TH
         : auto && !enabled ? "คนที่เปิดไว้ไม่ได้เป็นเจ้าของร้านแล้ว — เจ้าของร้านปัจจุบันต้องเปิดใหม่"
         : !auto && level !== "DRAFT" ? "ระบบนี้ตั้งไว้ให้เลขาใช้ไม่ได้หรือดูได้อย่างเดียว — ปรับเป็นร่างให้อนุมัติก่อน"
         : "";
-      return { module, label: moduleLabel(module), enabled, ready: commands.length > 0, reason, commands, setBy: auto ? (names.get(row?.setById ?? "") ?? null) : null, setAt: auto && row ? row.updatedAt.toISOString() : null };
+      return { module, label: moduleLabel(module), enabled, ready: commands.length > 0 && allowed, reason, commands, setBy: auto ? (names.get(row?.setById ?? "") ?? null) : null, setAt: auto && row ? row.updatedAt.toISOString() : null };
     }),
   );
 }

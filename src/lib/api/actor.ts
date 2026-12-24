@@ -35,8 +35,11 @@ export type ApiActor = {
    * ไม่มีค่า = ยืนยันข้อเสนอของผู้ช่วย AI (พฤติกรรมเดิม) ⇒ ห้ามอ่าน kind `user` ว่า "มาจาก AI" โดยไม่ดูช่องนี้
    */
   via?: "app" | "assistant" | "mcp-auto";
-  /** B2d ▸ มากับ `mcp-auto`: คำสั่งที่ผลขึ้นกับสภาพข้อมูลต้องเรียกในธุรกรรมที่ลงมือ — false = ห้ามเขียน ◂ */
-  recheckInTx?: (tx: Prisma.TransactionClient, s: { cardId: string; toColumnId: string }) => Promise<boolean>;
+  /**
+   * B2d ▸ มากับ `mcp-auto` เท่านั้น: `recheckInTx` ต้องเรียกในธุรกรรมที่ลงมือก่อนเขียน (false = ห้ามเขียน) ·
+   *   `ref` ต้องเขียนลงกับผลในธุรกรรมเดียวกัน ⇒ รู้ผลจริงได้แม้ล้มหลังเขียน (`ai/immediate-outcome.ts`) ◂
+   */
+  atOnce?: { ref: string; recheckInTx: (tx: Prisma.TransactionClient) => Promise<boolean> };
   /** 🔴 มีเฉพาะ kind `apikey` — โค้ดที่เขียน audit/กันซ้ำห้ามสมมติว่ามีเสมอ (ใช้ actorAuditId/actorRefId) */
   keyId?: string;
   /** มีเฉพาะ kind `user` — id ของคนที่กดยืนยัน (ผู้ช่วย AI ไม่มีตัวตนของตัวเอง) */
@@ -72,9 +75,12 @@ export type ApiActor = {
   asker?: { userId: string; role: MembershipCtx["role"] | "CUSTOMER"; unitAccess: string[]; permissions: Record<string, unknown>; apiRole?: string; keyId?: string; customerId?: string; /** HRAPI-FINAL-FIX (B1) ▸ ผู้ถามมาทางแอปที่เชื่อมโดยไม่ได้ติ๊กหัวข้อเงินเดือน ⇒ รายการเงินเดือนในบัญชีปิดเหมือนคนไม่มี hr.payroll.read ◂ */ payHidden?: boolean } | null;
 };
 
+/** คำนำหน้ารหัสที่ผูกผลกับข้อเสนอที่ AI ทำทันที — ต่อด้วยรหัสข้อเสนอ */
+export const AT_ONCE_REF = "mcp-auto:";
+
 /** ผู้ช่วย/MCP เป็นคนเรียก (ไม่มีคนกดคำสั่งนี้เอง) — native B2b */
 export function isAgentActor(actor: ApiActor): boolean {
-  return actor.kind === "assistant" || actor.via === "assistant";
+  return actor.kind === "assistant" || actor.via === "assistant" || actor.via === "mcp-auto";
 }
 
 /** id ที่ลง `AuditLog.actorId` — คีย์ = id คีย์ · คนกดยืนยัน = userId · ผู้ช่วยล้วน = null */
