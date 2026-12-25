@@ -85,6 +85,14 @@ const SHOTS = [
   { name: "NewDeal-en", lang: "en", route: "/crm/n/new-deal?sys=crm1", steps: [{ wait: "crm.new-deal.title" }, { tap: "crm.new-deal.customer" }, { wait: "crm.pick.search" }, { type: ["crm.pick.search", "Manop"] }, { tap: "crm.pick.contact.c1" }, { sleep: 600 }, { type: ["crm.new-deal.title", "Two-day dive trip"] }, { sleep: 500 }] },
   { name: "TabDeals", mock: "TabDeals", tab: true, route: "/crm/n?sys=crm1&col=1", steps: [{ wait: "crm.deals.card.d1" }, { sleep: 1000 }] },
   { name: "TabDealOpen", mock: "TabDealOpen", tab: true, route: "/crm/n?sys=crm1&col=1", steps: [{ wait: "crm.deals.card.d1" }, { sleep: 800 }, { tap: "crm.deals.card.d1" }, { wait: "crm.deal.title" }, { sleep: 1200 }] },
+  { name: "TabDeals-scrolled", tab: true, route: "/crm/n?sys=crm1&col=1", steps: [{ wait: "crm.deals.card.d1" }, { sleep: 1000 }, { scroll: "crm.deals.stage.3" }, { sleep: 800 }] },
+  { name: "LateReject", route: "/crm/n?sys=crm1&col=1", mockApi: "lateReject", steps: [{ wait: "crm.deals.card.d1" }, { tap: "crm.deals.card.d1" }, { wait: "crm.deal.title" }, { tap: "crm.deal.stage.2" }, { wait: "crm.deal.undo" }, { tap: "crm.deal.back" }, { sleep: 4200 }] },
+  { name: "TabLateReject", tab: true, route: "/crm/n?sys=crm1&col=1", mockApi: "lateReject", steps: [{ wait: "crm.deals.card.d1" }, { sleep: 800 }, { tap: "crm.deals.card.d1" }, { wait: "crm.deal.title" }, { sleep: 800 }, { tap: "crm.deal.stage.2" }, { wait: "crm.deal.undo" }, { tap: "crm.deal.back" }, { sleep: 800 }, { shotNow: "TabLateReject-closed" }, { sleep: 3600 }] },
+  { name: "NewDealStuck", route: "/crm/n/new-deal?sys=crm1", mockApi: "pipe500once", steps: [{ wait: "crm.new-deal.stuck" }, { sleep: 600 }] },
+  { name: "NewDealRetried", route: "/crm/n/new-deal?sys=crm1", mockApi: "pipe500once", steps: [{ wait: "crm.new-deal.stuck" }, { tap: "crm.new-deal.retry" }, { sleep: 1500 }, { tap: "crm.new-deal.customer" }, { wait: "crm.pick.search" }, { type: ["crm.pick.search", "มานพ"] }, { tap: "crm.pick.contact.c1" }, { sleep: 600 }, { type: ["crm.new-deal.title", "ทริปดำน้ำ 2 วัน"] }, { sleep: 500 }] },
+  { name: "Need409Plain", route: D, mockApi: "need409plain", steps: [{ wait: "crm.deal.title" }, { tap: "crm.deal.stage.2" }, { sleep: 2500 }] },
+  { name: "MineEmptyTeamHas", route: "/crm/n?sys=crm1&col=1", mockApi: "mineEmpty", steps: [{ sleep: 3500 }] },
+  { name: "TabMineEmptyTeamHas", tab: true, route: "/crm/n?sys=crm1&col=1", mockApi: "mineEmpty", steps: [{ sleep: 3500 }] },
   { name: "TabDealsDark", mock: "TabDealsDark", tab: true, mode: "dark", route: "/crm/n?sys=crm1&col=1", steps: [{ wait: "crm.deals.card.d1" }, { sleep: 1000 }] },
 ];
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
@@ -153,7 +161,7 @@ try {
     await page.setRequestInterception(true);
     const unmocked = [], consoleErr = [], reqs = [], errors = [];
     const cols = COLS();
-    let all = null;
+    let pipeFailed = false;
     const mineCols = () => structuredClone(cols);
     const teamCols = () => { const c = structuredClone(cols); c[4].cards.push(EXTRA_LOST); c[4].count = 5; c[4].sumSatang = 10500000; return c; };
     const find = (id) => { for (const c of cols) { const k = c.cards.find((q) => q.id === id); if (k) return { c, k }; } return null; };
@@ -175,6 +183,7 @@ try {
         if (spec.mockApi === "hang") return;
         if (spec.mockApi === "e500") return j(500, { error: { code: "internal", message_th: "ขัดข้อง" } });
         const own = u.searchParams.get("owner");
+        if (spec.mockApi === "mineEmpty" && own) { const z = mineCols(); for (const c of z) { c.cards = []; c.count = 0; c.sumSatang = 0; } return ok({ pipeline: { id: "p1", name: "ขาย", isDefault: true, archivedAt: null, stages: STAGES }, columns: z }); }
         const src = own ? mineCols() : teamCols();
         if (spec.mockApi === "empty") for (const c of src) { c.cards = []; c.count = 0; c.sumSatang = 0; }
         return ok({ pipeline: { id: "p1", name: "ขาย", isDefault: true, archivedAt: null, stages: STAGES }, columns: src.map((c) => ({ ...c })) });
@@ -189,11 +198,14 @@ try {
       if (m === "GET" && r !== "/contacts/search" && /^\/contacts\/[^/]+$/.test(r)) return ok({ contact: { phone: "081 234 5678" } });
       if (m === "GET" && r === "/deals/lost-reasons") return ok({ items: LOST_REASONS });
       if (m === "GET" && r === "/deals/stage-fields") return ok({ items: FIELDS });
+      if (m === "GET" && r === "/pipelines" && spec.mockApi === "pipe500once" && !pipeFailed) { pipeFailed = true; return j(500, { error: { code: "internal", message_th: "ขัดข้อง" } }); }
       if (m === "GET" && r === "/pipelines") return ok({ items: [{ id: "p1", name: "ขาย", isDefault: true, archivedAt: null, openDeals: 9, stages: STAGES.map((s, i) => ({ ...s, sortOrder: i })) }] });
       if (m === "GET" && r === "/contacts/search") return ok({ items: FOUND, nextCursor: null });
       if (m === "PUT" && (x = /^\/deals\/([^/]+)\/stage$/.exec(r))) {
         const body = JSON.parse(req.postData() ?? "{}");
         if (spec.mockApi === "move403") return j(403, { error: { code: "scope_missing", message_th: "ไม่มีสิทธิ์ทำรายการนี้", message_en: "No permission" } });
+        if (spec.mockApi === "lateReject") return void setTimeout(() => j(422, { error: { code: "validation", message_th: "ย้ายดีลนี้ไปขั้นนั้นไม่ได้", message_en: "Cannot move" } }), 2200);
+        if (spec.mockApi === "need409plain") return j(409, { error: { code: "stage_requirements", message_th: "ขั้นนี้ต้องกรอกข้อมูลที่ระบบอ่านชื่อช่องให้ไม่ได้ก่อน", message_en: "Required fields missing", hint: "see stage settings" } });
         if (spec.mockApi === "need" && !body.requireFieldsValues) return j(409, { error: { code: "stage_requirements", message_th: "ขั้นนี้ต้องมีข้อมูลก่อน", message_en: "Missing", hint: "missing: expectedCloseAt, budget" } });
         const f = find(x[1]), to = cols.find((c) => c.stageId === body.stageId);
         if (f && to && f.c !== to) { f.c.cards = f.c.cards.filter((q) => q !== f.k); f.c.count--; f.c.sumSatang -= f.k.valueSatang; to.cards.unshift({ ...f.k, kind: to.kind, stalledAt: null }); to.count++; to.sumSatang += f.k.valueSatang; }
@@ -234,6 +246,9 @@ try {
         if (st.tap) { await page.waitForSelector(sel(st.tap), { timeout: 20000 }); await page.click(sel(st.tap)); await sleep(700); }
         if (st.click) { await page.waitForSelector(sel(st.click), { timeout: 20000 }); await page.click(sel(st.click)); await sleep(300); }
         if (st.type) { await page.waitForSelector(sel(st.type[0]), { timeout: 20000 }); await page.click(sel(st.type[0])); await page.type(sel(st.type[0]), st.type[1]); await sleep(500); }
+        if (st.scroll) { const r = await page.evaluate((id) => { const root = document.querySelector(`[data-testid="${id}"]`); if (!root) return "noroot"; const out = []; for (const e of [root, ...root.querySelectorAll("*")]) { if (e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) { e.scrollTop = e.scrollHeight; out.push(`${e.clientHeight}/${e.scrollHeight}`); } } return out.join(",") || "noscrollable"; }, st.scroll); errors.push("info scroll " + r); }
+        if (st.clickAt) { await page.mouse.click(st.clickAt[0], st.clickAt[1]); await sleep(700); }
+        if (st.shotNow) await page.screenshot({ path: join(OUT, `${st.shotNow}.png`) });
         if (st.sleep) await sleep(st.sleep);
       } catch (e) { errors.push("step " + JSON.stringify(st) + " " + String(e.message).slice(0, 100)); }
     }
