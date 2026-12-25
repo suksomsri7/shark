@@ -1,0 +1,134 @@
+// ชิ้นส่วนเล็กของแผ่นล่างชุด C4 (เมนู · ตัวเลือก · ช่องพิมพ์ · ข้อความผิดพลาด) — ขนาดตามแบบ NewTask/ContactMenu/QuickLead
+import type { ReactNode } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Icon } from "@/src/components/airy";
+import { Text, TextInput } from "@/src/components/ui/text";
+import { useTheme } from "@/src/theme/index";
+
+export function SheetTitle({ title, sub }: { title: string; sub?: string }) {
+  const { c } = useTheme();
+  return (
+    <View style={styles.head}>
+      <Text accessibilityRole="header" style={[styles.h2, { color: c.text }]}>
+        {title}
+      </Text>
+      {sub ? <Text style={[styles.sub, { color: c.textDim }]}>{sub}</Text> : null}
+    </View>
+  );
+}
+
+/** แถวเมนู (.row ในแผ่น) — มีลูกศรเมื่อเปิดแผ่นต่อ · `danger` = ตัวแดง */
+export function MenuRow({ label, value, testID, danger = false, arrow = true, first = false, onPress }: { label: string; value?: string; testID: string; danger?: boolean; arrow?: boolean; first?: boolean; onPress: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={value ? `${label} ${value}` : label} style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+      <Text style={[styles.rowT, { color: danger ? c.status.fail : c.text }]} numberOfLines={1}>
+        {label}
+      </Text>
+      {value ? (
+        <Text style={[styles.rowV, { color: c.textDim }]} numberOfLines={1}>
+          {value}
+        </Text>
+      ) : null}
+      {arrow ? <Icon name="chevron-right" size={18} color={c.textDim} /> : null}
+    </Pressable>
+  );
+}
+
+/** ตัวเลือกเดียวในรายการ (เลือกแล้วมีเครื่องหมายถูก) */
+export function ChoiceRow({ label, sub, on, testID, first = false, onPress }: { label: string; sub?: string; on: boolean; testID: string; first?: boolean; onPress: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+      <View style={styles.fill}>
+        <Text style={[styles.rowT, on && styles.bold, { color: c.text }]} numberOfLines={1}>
+          {label}
+        </Text>
+        {sub ? <Text style={[styles.sub, { color: c.textDim }]}>{sub}</Text> : null}
+      </View>
+      {on ? <Icon name="check" /> : null}
+    </Pressable>
+  );
+}
+
+/** ชิปเลือกชนิด (NewTask · CallLog) — เลือกแล้วพื้นดำ */
+export function PickChip({ label, on, testID, onPress }: { label: string; on: boolean; testID: string; onPress: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} style={[styles.chip, on ? { backgroundColor: c.accent, borderColor: c.accent } : { borderColor: c.divider }]}>
+      <Text style={[styles.chipT, { color: on ? c.onAccent : c.text }]}>{label}</Text>
+    </Pressable>
+  );
+}
+export function ChipWrap({ children }: { children: ReactNode }) {
+  return <View style={styles.wrap}>{children}</View>;
+}
+
+export function FieldLabel({ text }: { text: string }) {
+  const { c } = useTheme();
+  return <Text style={[styles.lbl, { color: c.textDim }]}>{text}</Text>;
+}
+
+export function Box({ value, onChangeText, testID, label, placeholder, focused, onFocus, onBlur, multiline = false, keyboardType, maxLength = 200, autoFocus = false, editable = true, bad = false, noCaps = false }: { value: string; onChangeText: (x: string) => void; testID: string; label: string; placeholder?: string; focused?: boolean; onFocus?: () => void; onBlur?: () => void; multiline?: boolean; keyboardType?: "default" | "phone-pad" | "email-address" | "decimal-pad"; maxLength?: number; autoFocus?: boolean; editable?: boolean; bad?: boolean; noCaps?: boolean }) {
+  const { c } = useTheme();
+  return (
+    <TextInput
+      testID={testID}
+      accessibilityLabel={label}
+      value={value}
+      onChangeText={onChangeText}
+      placeholder={placeholder}
+      placeholderTextColor={c.textDim}
+      multiline={multiline}
+      keyboardType={keyboardType}
+      autoCapitalize={keyboardType === "email-address" || noCaps ? "none" : undefined}
+      autoCorrect={false}
+      maxLength={maxLength}
+      autoFocus={autoFocus}
+      editable={editable}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      style={[styles.field, multiline && styles.multi, value ? styles.set : null, { color: editable ? c.text : c.textDim, borderColor: bad ? c.status.fail : focused ? c.accent : c.divider }]}
+    />
+  );
+}
+
+/** ข้อความผิดพลาดในแผ่น (ไม่ใช้ Alert) */
+export function ErrorText({ text, testID }: { text: string | null | undefined; testID: string }) {
+  const { c } = useTheme();
+  return text ? (
+    <Text testID={testID} accessibilityLiveRegion="polite" style={[styles.err, { color: c.status.fail }]}>
+      {text}
+    </Text>
+  ) : null;
+}
+
+export function TextLink({ label, testID, disabled = false, onPress }: { label: string; testID: string; disabled?: boolean; onPress?: () => void }) {
+  const { c } = useTheme();
+  return (
+    <Pressable testID={testID} disabled={disabled || !onPress} onPress={onPress} accessibilityRole="button" accessibilityState={{ disabled: disabled || !onPress }} style={styles.link}>
+      <Text style={[styles.linkT, { color: disabled || !onPress ? c.btnOff.fg : c.text }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1, minWidth: 0 },
+  head: { paddingTop: 2, paddingBottom: 8 },
+  h2: { fontSize: 22, lineHeight: 30, fontWeight: "700" },
+  sub: { fontSize: 15, lineHeight: 22, paddingTop: 2 },
+  row: { minHeight: 54, flexDirection: "row", alignItems: "center", gap: 10 },
+  rowT: { flexShrink: 1, fontSize: 16, lineHeight: 23 },
+  rowV: { flex: 1, fontSize: 15, lineHeight: 21, textAlign: "right" },
+  bold: { fontWeight: "700" },
+  wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingVertical: 6 },
+  chip: { minHeight: 44, borderRadius: 22, borderWidth: 1.5, paddingHorizontal: 18, justifyContent: "center" },
+  chipT: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
+  lbl: { fontSize: 14, lineHeight: 20, fontWeight: "600", paddingTop: 12, paddingBottom: 6, paddingHorizontal: 4 },
+  field: { borderWidth: 1.5, borderRadius: 16, minHeight: 54, paddingHorizontal: 16, paddingVertical: 14, fontSize: 17 },
+  multi: { minHeight: 96, maxHeight: 180, textAlignVertical: "top" },
+  set: { fontWeight: "600" },
+  err: { fontSize: 15, lineHeight: 21, paddingTop: 8, paddingHorizontal: 4 },
+  link: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start", marginTop: 4 },
+  linkT: { fontSize: 15, lineHeight: 21, fontWeight: "600", textDecorationLine: "underline" },
+});

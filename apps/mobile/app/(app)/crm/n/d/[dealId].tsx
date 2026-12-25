@@ -10,6 +10,7 @@ import { useWideScreen } from "@/src/components/ui/page";
 import { DealBody } from "@/src/features/crm/DealBody";
 import { MoveSheets } from "@/src/features/crm/MoveSheets";
 import { useDeal } from "@/src/features/crm/useDeal";
+import { useNav } from "@/src/features/crm/useNav";
 import { useAuth } from "@/src/lib/auth-context";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -27,8 +28,9 @@ function DealScreen({ dealId, sys, activeTenantId }: { dealId: string; sys: stri
   const wide = useWideScreen();
   const [tenantId] = useState(activeTenantId); // ดีลเป็นของร้านที่เปิดอยู่ตอนเข้าจอ
   const sameShop = tenantId === activeTenantId;
-  const close = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/crm/n", params: sys ? { sys } : {} }));
+  const close = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/crm/n/deals", params: sys ? { sys } : {} }));
   const ctl = useDeal({ dealId, sys, tenantId, onGone: close });
+  const nav = useNav(sys ?? ctl.scope?.systemId ?? null);
   // แผ่นย้ายขั้นเปิดอยู่ = ปัดย้อนกลับไม่ได้ (iOS ปัดออกได้ระหว่าง "กำลังปิดดีล…") · โซนซ้อนสองชั้น ปิดของตัวแม่ด้วย
   const still = !!ctl.ask;
   const parent = useNavigation().getParent();
@@ -40,7 +42,7 @@ function DealScreen({ dealId, sys, activeTenantId }: { dealId: string; sys: stri
   useLekaaFabHidden(true);
   useFocusEffect(
     useCallback(() => {
-      if (!sameShop) router.dismissTo("/crm/n");
+      if (!sameShop) router.dismissTo("/crm/n/deals");
     }, [sameShop, router]),
   );
   if (!sameShop) return null;
@@ -48,7 +50,7 @@ function DealScreen({ dealId, sys, activeTenantId }: { dealId: string; sys: stri
     <View style={styles.root}>
       <Stack.Screen options={{ gestureEnabled: !still }} />
       <AiryScreen testID="crm.deal" topBar={wide ? <SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} /> : undefined}>
-        <DealBody ctl={ctl} wide={wide} onClose={close} />
+        <DealBody ctl={ctl} wide={wide} onClose={close} onOpenContact={nav.contact} />
       </AiryScreen>
       <MoveSheets ask={ctl.ask} scope={ctl.scope} onConfirm={ctl.confirm} onClose={ctl.closeAsk} />
     </View>

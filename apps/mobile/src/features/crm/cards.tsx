@@ -1,0 +1,96 @@
+// ชิ้นส่วนหน้ารายตัว (ลูกค้า · บริษัท) ที่ซ้ำกับ DealBody — รายการมุมมน · แถวข้อมูล · แถวที่ยังไม่เปิดใช้ · หัวหมวด · ปุ่มโทรกลม
+import type { ReactNode } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Icon } from "@/src/components/airy";
+import { Text } from "@/src/components/ui/text";
+import { shadow, useTheme } from "@/src/theme/index";
+import { useCrmT } from "./strings";
+
+export function List({ children, style }: { children: ReactNode; style?: object }) {
+  const { c } = useTheme();
+  return <View style={[styles.list, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow), style]}>{children}</View>;
+}
+
+/** แถวข้อมูล (.row .lbl) · `onPress` = มีลูกศร */
+export function Field({ label, value, empty, first = false, testID, dim = false, onPress }: { label: string; value: string | null; empty: string; first?: boolean; testID: string; dim?: boolean; onPress?: () => void }) {
+  const { c } = useTheme();
+  const body = (
+    <>
+      <Text style={[styles.lbl, { color: c.textDim }]}>{label}</Text>
+      <Text style={[value && !dim ? styles.t : styles.val, styles.fill, { color: value && !dim ? c.text : c.textDim }]} numberOfLines={1}>
+        {value ?? empty}
+      </Text>
+      {onPress ? <Icon name="chevron-right" size={18} color={c.textDim} /> : null}
+    </>
+  );
+  const edge = !first && { borderTopWidth: 1, borderTopColor: c.divider };
+  return onPress ? (
+    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label} ${value ?? empty}`} style={[styles.row, edge]}>
+      {body}
+    </Pressable>
+  ) : (
+    <View testID={testID} accessible accessibilityLabel={`${label} ${value ?? empty}`} style={[styles.row, edge]}>
+      {body}
+    </View>
+  );
+}
+
+/** แถวที่ยังไม่เปิดใช้ — เห็นว่ามี จางและกดไม่ได้ */
+export function SoonRow({ label, value, first = false, testID }: { label: string; value: string; first?: boolean; testID: string }) {
+  const { c } = useTheme();
+  const t = useCrmT();
+  return (
+    <Pressable testID={testID} disabled accessibilityRole="button" accessibilityState={{ disabled: true }} accessibilityLabel={`${label} ${value}`} accessibilityHint={t("soon")} style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+      <Text style={[styles.t, styles.fill, { color: c.btnOff.fg }]}>{label}</Text>
+      <Text style={[styles.val, { color: c.btnOff.fg }]}>{value}</Text>
+      <Icon name="chevron-right" size={18} color={c.btnOff.fg} />
+    </Pressable>
+  );
+}
+
+export function Section({ title, n }: { title: string; n?: number }) {
+  const { c } = useTheme();
+  return (
+    <Text accessibilityRole="header" style={[styles.sec, { color: c.textDim }]}>
+      {n ? `${title}  ${n}` : title}
+    </Text>
+  );
+}
+
+export function CallBtn({ onPress, label, testID, disabled = false }: { onPress: () => void; label: string; testID: string; disabled?: boolean }) {
+  const { c } = useTheme();
+  return (
+    <Pressable testID={testID} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} style={[styles.call, { backgroundColor: c.chip.bg }]}>
+      <Icon name="phone" size={20} color={disabled ? c.btnOff.fg : undefined} />
+    </Pressable>
+  );
+}
+
+export function Chip({ text, tone = "plain", testID }: { text: string; tone?: "plain" | "red"; testID?: string }) {
+  const { c } = useTheme();
+  return (
+    <View testID={testID} style={[styles.chip, { backgroundColor: tone === "red" ? c.status.failHalo : c.chip.bg }]}>
+      <Text style={[styles.chipT, { color: tone === "red" ? c.status.fail : c.text }]} numberOfLines={1}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+export const cardStyles = StyleSheet.create({
+  fill: { flex: 1 },
+  mid: { flex: 1, minWidth: 0 },
+  t: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
+  s: { fontSize: 14, lineHeight: 20 },
+  row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 52, paddingVertical: 6, paddingLeft: 16, paddingRight: 14 },
+});
+const styles = StyleSheet.create({
+  ...cardStyles,
+  list: { borderRadius: 20 },
+  lbl: { width: 108, fontSize: 15, lineHeight: 21 },
+  val: { fontSize: 15, lineHeight: 21 },
+  sec: { fontSize: 14, lineHeight: 20, fontWeight: "600", paddingTop: 18, paddingBottom: 8, paddingHorizontal: 4 },
+  call: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  chip: { minHeight: 32, borderRadius: 12, paddingHorizontal: 12, justifyContent: "center", alignSelf: "flex-start" },
+  chipT: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
+});

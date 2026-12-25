@@ -10,6 +10,7 @@ import { Text, TextInput } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { shadow, useTheme } from "@/src/theme/index";
 import { Avatar } from "./DealCardView";
+import { dialOut } from "./callStore";
 import type { Deal, DealData, Task } from "./dealStore";
 import { dayText, lateDays, money, whenText } from "./format";
 import { UndoBar } from "./sheets";
@@ -122,7 +123,7 @@ function TaskRow({ task, done, first, now, canTick, onTick }: { task: Task; done
   );
 }
 
-export function DealBody({ ctl, wide, onClose }: { ctl: DealCtl; wide: boolean; onClose: () => void }) {
+export function DealBody({ ctl, wide, onClose, onOpenContact }: { ctl: DealCtl; wide: boolean; onClose: () => void; /** แตะแถวผู้ติดต่อ = เปิดลูกค้ารายคน */ onOpenContact?: (contactId: string) => void }) {
   const t = useCrmT();
   const insets = useSafeAreaInsets();
   const { data } = ctl;
@@ -143,7 +144,7 @@ export function DealBody({ ctl, wide, onClose }: { ctl: DealCtl; wide: boolean; 
       <CrmTopBar quiet screen="deal" title={t("deal")} wide={wide} onBack={onClose} right={<PlainIconBtn testID="crm.deal.menu" icon="more-horizontal" label={t("dealMenu")} />} />
       {data ? (
         <>
-          <Main ctl={ctl} data={data} />
+          <Main ctl={ctl} data={data} onOpenContact={onOpenContact} />
           <Foot ctl={ctl} data={data} wide={wide} />
         </>
       ) : (
@@ -153,7 +154,7 @@ export function DealBody({ ctl, wide, onClose }: { ctl: DealCtl; wide: boolean; 
   );
 }
 
-function Main({ ctl, data }: { ctl: DealCtl; data: DealData }) {
+function Main({ ctl, data, onOpenContact }: { ctl: DealCtl; data: DealData; onOpenContact?: (contactId: string) => void }) {
   const { c } = useTheme();
   const t = useCrmT();
   const lang = useLang();
@@ -162,9 +163,10 @@ function Main({ ctl, data }: { ctl: DealCtl; data: DealData }) {
   const closed = deal.stages.find((x) => x.id === deal.stageId)?.kind !== "OPEN";
   const { phone } = ctl;
   const left = tasks?.filter((x) => !data.done.has(x.id)).length ?? 0;
-  // ไม่จำสายไว้เปิดแผ่นบันทึก (แผ่นเดิมใช้เส้นเขียนมือ) — แผ่นบันทึกสายใหม่ = C4
+  // จำสายไว้ที่ callStore ของ CRM ใหม่ (ไม่ใช่ markPendingCall ของจอเดิม) ⇒ กลับเข้าแอปแล้วแผ่นบันทึกสายใหม่เด้งเอง · แผ่นเดิมไม่เด้งซ้อน
   const call = () => {
-    Linking.openURL(`tel:${phone}`).catch(() => ctl.warn(t("cannotCall")));
+    if (!ctl.scope || !phone) return;
+    void dialOut((u) => Linking.openURL(u), { tenantId: ctl.scope.tenantId, systemId: ctl.scope.systemId, contactId: deal.contact.id, dealId: deal.id }, phone).then((ok) => ok || ctl.warn(t("cannotCall")));
   };
   return (
     <ScrollView
@@ -195,11 +197,14 @@ function Main({ ctl, data }: { ctl: DealCtl; data: DealData }) {
 
       <List style={styles.gap14}>
         <View style={[styles.row, styles.person]}>
-          <Avatar name={deal.contact.name} />
-          <View style={styles.mid}>
-            <Text style={[styles.t, { color: c.text }]}>{deal.contact.name}</Text>
-            <Text style={[styles.s, { color: c.textDim }]}>{[deal.company, t("primaryContact")].filter(Boolean).join(" · ")}</Text>
-          </View>
+          {/* แตะแถว = เปิดลูกค้ารายคน (op contacts.get) */}
+          <Pressable testID="crm.deal.contact" disabled={!onOpenContact} onPress={() => onOpenContact?.(deal.contact.id)} accessibilityRole="button" accessibilityLabel={deal.contact.name} style={styles.personHit}>
+            <Avatar name={deal.contact.name} />
+            <View style={styles.mid}>
+              <Text style={[styles.t, { color: c.text }]}>{deal.contact.name}</Text>
+              <Text style={[styles.s, { color: c.textDim }]}>{[deal.company, t("primaryContact")].filter(Boolean).join(" · ")}</Text>
+            </View>
+          </Pressable>
           {phone ? (
             // เบอร์จาก op contacts.get · เปิดหน้าโทรของเครื่อง
             <Pressable testID="crm.deal.call" onPress={call} accessibilityRole="button" accessibilityLabel={`${t("call")} ${deal.contact.name}`} style={[styles.call, { backgroundColor: c.chip.bg }]}>
@@ -305,6 +310,7 @@ const styles = StyleSheet.create({
   list: { borderRadius: 20 },
   row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 52, paddingVertical: 6, paddingLeft: 16, paddingRight: 14 },
   person: { minHeight: 62, paddingVertical: 9 },
+  personHit: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
   task: { paddingLeft: 8 },
   lbl: { width: 108, fontSize: 15, lineHeight: 21 },
   mid: { flex: 1, minWidth: 0 },

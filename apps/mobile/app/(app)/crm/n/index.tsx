@@ -1,193 +1,213 @@
-// จอดีล (C3 · แบบ Deals.png · DealDrag.png · Empty.png · TabDeals.png · TabDealOpen.png)
-//   params: ?sys=<systemId> (ไม่มี = ระบบ CRM ใบแรกที่เปิดได้) · ?col=<ลำดับขั้นที่เปิดก่อน เริ่ม 0>
-//   เฉพาะ __DEV__: ?demoDrag=1 [&demoOver=<ลำดับขั้น>] = ยกการ์ดใบแรกค้างไว้ (ถ่ายภาพ)
-//   แตะการ์ด: โทรศัพท์ = จอดีลเต็มจอ (n/d/[dealId]) · แท็บเล็ต = แผงเลื่อนเข้าจากขวาทับจอนี้ (DealPanel)
-//   TODO(C4): แท็บ วันนี้/ลูกค้า · ค้นหา · เมนู ⋯ — ตอนนี้เห็นแต่ยังไม่เปิดใช้
-import { useCallback, useEffect, useState } from "react";
-import { AppState, Pressable, StyleSheet, View } from "react-native";
-import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+// วันนี้ — หน้าแรกของระบบ CRM (C4 · แบบ Today.png · TodayDark.png · TabToday.png · NewTask.png)
+//   params: ?sys=<systemId> (ไม่มี = ระบบ CRM ใบแรกที่เปิดได้)
+//   หมวด: เลยกำหนด · วันนี้ · ลูกค้าใหม่ที่ยังไม่ได้ติดต่อ (ของฉัน · สถานะใหม่) · ติ๊กเสร็จ (หน่วงส่ง 5 วินาที + ย้อนกลับ) · โทร · ปุ่ม + = งานติดตามใหม่
+import { useCallback, useState } from "react";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Icon, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
+import { useLang } from "@/src/i18n";
 import { onSay } from "@/src/features/crm/bus";
-import { DealBody } from "@/src/features/crm/DealBody";
-import { DealPanel, useDealPanel } from "@/src/features/crm/DealPanel";
-import { DealsCanvas } from "@/src/features/crm/DealsCanvas";
-import { money } from "@/src/features/crm/format";
-import { openCount, totalOf } from "@/src/features/crm/model";
-import { MoveSheets } from "@/src/features/crm/MoveSheets";
-import { fabShown } from "@/src/features/crm/panel";
-import { UndoBar, WhoseSheet } from "@/src/features/crm/sheets";
+import { CallBtn, Chip, List, Section, cardStyles } from "@/src/features/crm/cards";
+import { Avatar } from "@/src/features/crm/DealCardView";
+import { agoText, taskChip } from "@/src/features/crm/format";
+import { NewTaskSheet } from "@/src/features/crm/NewTaskSheet";
+import { UndoBar } from "@/src/features/crm/sheets";
 import { useCrmT } from "@/src/features/crm/strings";
+import { CrmTabBar } from "@/src/features/crm/TabBar";
 import { CrmTopBar } from "@/src/features/crm/TopBar";
-import { AddFab, CrmTabs, CtaButton, LIST_PAD, LoadErrorView, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/crm/ui";
-import { useDeal } from "@/src/features/crm/useDeal";
-import { useDeals } from "@/src/features/crm/useDeals";
+import { AddFab, CtaButton, LoadErrorView, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/crm/ui";
+import { useHome, useTodayCount } from "@/src/features/crm/useHome";
+import { useNav } from "@/src/features/crm/useNav";
+import { useToday, type TodayCtl } from "@/src/features/crm/useToday";
 import { useAuth } from "@/src/lib/auth-context";
-import { shadow, useTheme } from "@/src/theme/index";
+import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
+import type { Person, TodayTask } from "@/src/features/crm/wire";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-const num = (v: string | string[] | undefined) => {
-  const x = Number.parseInt(one(v), 10);
-  return Number.isFinite(x) && x >= 0 ? x : null;
-};
 
-export default function CrmDealsNativeScreen() {
-  const params = useLocalSearchParams<{ sys?: string; col?: string; demoDrag?: string; demoOver?: string }>();
+export default function CrmTodayScreen() {
+  const params = useLocalSearchParams<{ sys?: string }>();
   const { activeTenantId } = useAuth();
   if (!activeTenantId) return null; // ลิงก์ตรงตอนเปิดแอป: รอรู้ร้านก่อน
-  const sys = one(params.sys) || null;
-  const col = num(params.col);
   // ร้านใหม่/ระบบใหม่ = จอใหม่ทั้งชุด (ของร้านเดิมห้ามค้างบนจอ)
-  return <Deals key={`${activeTenantId}:${sys ?? ""}`} tenantId={activeTenantId} sys={sys} col={col} demoOver={__DEV__ && one(params.demoDrag) === "1" ? (num(params.demoOver) ?? (col ?? 0) + 1) : null} />;
+  return <Today key={`${activeTenantId}:${one(params.sys)}`} tenantId={activeTenantId} sys={one(params.sys) || null} />;
 }
 
-function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string | null; col: number | null; demoOver: number | null }) {
+function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
   const { c } = useTheme();
   const t = useCrmT();
   const wide = useWideScreen();
   const router = useRouter();
   const { user } = useAuth();
-  const owner = `${user?.id ?? ""}:${tenantId}`;
-  const d = useDeals(tenantId, sys, owner);
-  const { data, load, say } = d;
-  const [page, setPage] = useState(col ?? 0);
-  const [dragging, setDragging] = useState(false);
-  const [choosing, setChoosing] = useState(false);
-  const panel = useDealPanel<string>(); // ดีลในแผงขวา (แท็บเล็ต)
-  const openId = panel.item;
-  const deal = useDeal({ dealId: openId, sys: d.systemId, tenantId, onGone: panel.close });
+  const who = `${user?.id ?? ""}:${tenantId}`;
+  const h = useHome(tenantId, sys);
+  const ctl = useToday(h.home, tenantId, who);
+  const nav = useNav(h.home?.scope.systemId ?? sys);
+  const count = useTodayCount(h.home?.scope ?? null, who, false);
+  const [adding, setAdding] = useState(false);
   useLekaaFabHidden(true);
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-      const sub = AppState.addEventListener("change", (s) => {
-        if (s === "active") void load(true);
-      });
-      return () => sub.remove();
-    }, [load]),
-  );
-  useFocusEffect(useCallback(() => onSay(owner, (s) => say(s.text, s.bad)), [owner, say]));
-
-  // iOS 26 ปัดย้อนกลับได้ทั้งจอ — ปิดระหว่างยกการ์ด (ลากไปทางขวาจะกลายเป็นออกจากจอ) และขณะแผงเปิด (ปิดด้วย x)
-  //   แผ่นย้ายขั้นเปิดอยู่ก็ปิดด้วย: ปัดออกกลางการส่ง = ไม่เห็นผล · จอแคบที่ดีลเต็มจออยู่: ปัดแล้วต้องไม่ออกจากโซน
-  //   โซนนี้ซ้อนอยู่ใน Stack ของ crm/_layout เดิม ⇒ ต้องปิดของตัวแม่ด้วย
-  const still = dragging || panel.open || (!!openId && !wide) || !!d.ask || !!deal.ask;
-  const parent = useNavigation().getParent();
-  useEffect(() => {
-    parent?.setOptions({ gestureEnabled: !still } as object);
-  }, [parent, still]);
-
-  const cols = data?.cols ?? [];
-  const stage = cols[Math.min(page, cols.length - 1)];
-  const sheetOpen = choosing || !!d.ask || !!deal.ask;
-  // ไม่มีดีลให้เห็นเลยสักใบ (รวมของคนอื่นที่คนนี้มองเห็น) = จอว่างพร้อมปุ่มเริ่ม
-  const blank = !!data && cols.length > 0 && totalOf(cols) === 0 && !d.canTeam;
-  const add = () => router.push({ pathname: "/crm/n/new-deal", params: { ...(d.systemId ? { sys: d.systemId } : {}), ...(data ? { pl: data.pipelineId } : {}) } });
-  const open = (id: string) => {
-    if (wide) {
-      setPage(Math.max(0, cols.findIndex((x) => x.cards.some((k) => k.id === id)))); // จอแคบลงทีหลัง = เปิดขั้นของดีลนั้น
-      panel.show(id);
-    } else router.push({ pathname: "/crm/n/d/[dealId]", params: { dealId: id, ...(d.systemId ? { sys: d.systemId } : {}) } });
-  };
+  useFocusEffect(useCallback(() => onSay(who, (s) => ctl.say(s.text, s.bad)), [who, ctl.say])); // eslint-disable-line react-hooks/exhaustive-deps -- ctl.say คงที่
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
-
-  const tabs = <CrmTabs testID="crm.tab" inline={wide} value="deals" onChange={() => {}} tabs={[{ key: "today", label: t("tabToday"), off: true }, { key: "deals", label: t("tabDeals") }, { key: "customers", label: t("tabCustomers"), off: true }]} />;
-  // ยอดเงินจากเซิร์ฟเวอร์เท่านั้น · เพิ่งย้าย = ยังไม่แสดงจนได้ตัวเลขใหม่ · แท็บเล็ต: ยอดรวมทุกขั้นเซิร์ฟเวอร์ยังไม่ส่ง จึงบอกแค่จำนวน
-  const summary = wide ? t("openCount", { n: openCount(cols) }) : stage ? [t("stageCount", { n: stage.count }), stage.sumSatang === null ? null : money(stage.sumSatang)].filter(Boolean).join(" · ") : "";
-  const filter = (
-    <View style={styles.filter}>
-      {/* op: deals.board */}
-      <Pressable testID="crm.deals.whose" disabled={!d.canTeam} onPress={() => setChoosing(true)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${t("whose")} ${t(d.whose)}`} style={[styles.whose, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
-        <Text style={[styles.whoseT, { color: c.text }]}>{t(d.whose)}</Text>
-        {d.canTeam ? <Icon name="chevron-down" size={18} /> : null}
-      </Pressable>
-      <Text testID="crm.deals.summary" style={[styles.sum, { color: c.textDim }]} numberOfLines={1}>
-        {summary}
-      </Text>
-    </View>
-  );
+  const d = ctl.data;
+  const empty = !!d && !d.overdue.length && !d.today.length && !d.leads.length;
 
   const pane = (
     <>
       <CrmTopBar
-        screen="deals"
-        title={d.title}
+        screen="today"
+        title={h.home?.title ?? "CRM"}
         wide={wide}
         onBack={wide ? undefined : back}
-        middle={wide ? tabs : undefined}
+        middle={wide ? <CrmTabBar at="today" count={count} nav={nav} wide /> : undefined}
         right={
           <>
-            <PlainIconBtn testID="crm.deals.search" icon="search" label={t("search")} />
-            <PlainIconBtn testID="crm.deals.menu" icon="more-horizontal" label={t("sysMenu")} />
+            <PlainIconBtn testID="crm.today.search" icon="search" label={t("search")} />
+            <PlainIconBtn testID="crm.today.menu" icon="more-horizontal" label={t("sysMenu")} />
           </>
         }
       />
-      {wide ? null : tabs}
-      {!data ? (
-        <View style={styles.state}>{d.error ? <LoadErrorView testID="crm.deals.load-error" fail={d.error} onRetry={d.retry} /> : <Loading testID="crm.deals.loading" />}</View>
-      ) : blank || !cols.length ? (
-        <View testID="crm.deals.empty" style={[styles.state, styles.empty]}>
-          <Text style={[styles.emptyT, { color: c.text }]}>{t(cols.length ? "noDeals" : "noStages")}</Text>
-          <Text style={[styles.emptyS, { color: c.textDim }]}>{t(cols.length ? "noDealsSub" : "noStagesSub")}</Text>
-          <View style={styles.emptyB}>{cols.length ? <CtaButton flat testID="crm.deals.first" label={t("firstDeal")} onPress={add} /> : <CtaButton flat testID="crm.deals.reload" label={t("retry")} onPress={() => void load()} />}</View>
+      {wide ? null : <CrmTabBar at="today" count={count} nav={nav} wide={false} />}
+      {!d ? (
+        <View style={styles.state}>
+          {h.error || ctl.error ? <LoadErrorView testID="crm.today.load-error" fail={(h.error ?? ctl.error)!} onRetry={h.error ? h.retry : ctl.retry} /> : <Loading testID="crm.today.loading" />}
+        </View>
+      ) : empty ? (
+        <View testID="crm.today.empty" style={[styles.state, styles.empty]}>
+          <Text style={[styles.emptyT, { color: c.text }]}>{t("todayEmpty")}</Text>
+          <Text style={[styles.emptyS, { color: c.textDim }]}>{t("todayEmptySub")}</Text>
+          <View style={styles.emptyB}>
+            <CtaButton flat testID="crm.today.first" label={t("newTask")} onPress={() => setAdding(true)} />
+          </View>
         </View>
       ) : (
-        <DealsCanvas
-          key={wide ? "wide" : "phone"}
-          data={data}
-          wide={wide}
-          bottomPad={LIST_PAD}
-          refreshing={d.refreshing}
-          onRefresh={() => void d.refresh()}
-          initialPage={page}
-          onPage={setPage}
-          onDragging={setDragging}
-          openId={panel.open ? openId : null}
-          cover={panel.cover}
-          tail={panel.tail}
-          onOpen={open}
-          onDrop={d.move} // op: deals.move
-          setBusy={d.setBusy}
-          demoOver={demoOver}
-        >
-          {filter}
-        </DealsCanvas>
+        <Content ctl={ctl} nav={nav} wide={wide} />
       )}
-      {dragging ? (
-        <View pointerEvents="none" testID="crm.deals.drag-hint" style={styles.hint}>
-          <Text style={[styles.hintT, { color: c.textDim, backgroundColor: c.bg.base }]}>{t(wide ? "dragHintWide" : "dragHint")}</Text>
-        </View>
-      ) : data && !blank && cols.length && fabShown({ canAdd: true, panelOpen: panel.open, dragging, wide, sheetOpen }) ? (
-        <AddFab testID="crm.deals.add" label={t("addDeal")} wide={wide} onPress={add} />
-      ) : null}
-      {dragging ? null : <UndoBar screen="deals" bar={d.bar} onUndo={d.undo} onClose={d.closeBar} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />}
+      {d && !empty ? <AddFab testID="crm.today.add" label={t("newTask")} wide={wide} onPress={() => setAdding(true)} /> : null}
+      <UndoBar screen="today" bar={ctl.bar} onUndo={ctl.undo} onClose={ctl.closeBar} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />
     </>
   );
-  const body = openId ? <DealBody key={openId} ctl={deal} wide={wide} onClose={panel.close} /> : null;
   return (
     <View style={styles.root}>
-      <Stack.Screen options={{ gestureEnabled: !still }} />
-      <AiryScreen testID="crm.deals" topBar={wide ? <SecTopBar zone="systems" activePath={d.systemId ? `/app/sys/${d.systemId}` : null} showPlus={false} /> : undefined}>
-        {/* จอแคบลงขณะแผงเปิดอยู่ (แบ่งจอ/พับเครื่อง) ⇒ ดีลเต็มจอ */}
-        {body && !wide ? body : pane}
-        {body && wide ? <DealPanel ctl={panel}>{body}</DealPanel> : null}
+      <Stack.Screen options={{ gestureEnabled: !adding }} />
+      <AiryScreen testID="crm.today" topBar={wide ? <SecTopBar zone="systems" activePath={h.home ? `/app/sys/${h.home.scope.systemId}` : null} showPlus={false} /> : undefined}>
+        {pane}
       </AiryScreen>
-      {/* แผ่นอยู่นอก AiryScreen: ม่านคลุมเต็มจอรวมแถบบนสุดและรางซ้าย */}
-      <WhoseSheet
-        open={choosing}
-        whose={d.whose}
-        onClose={() => setChoosing(false)}
-        onPick={(w) => {
-          setChoosing(false);
-          void d.pickWhose(w);
+      {/* op: activities.log */}
+      <NewTaskSheet
+        open={adding}
+        scope={h.home?.scope ?? null}
+        about={null}
+        onClose={() => setAdding(false)}
+        onSaved={() => {
+          ctl.say(t("taskSaved"), false);
+          void ctl.reload(false);
         }}
       />
-      <MoveSheets ask={d.ask} scope={d.scope} onConfirm={d.confirm} onClose={d.closeAsk} />
-      <MoveSheets ask={deal.ask} scope={deal.scope} onConfirm={deal.confirm} onClose={deal.closeAsk} />
+    </View>
+  );
+}
+
+function Content({ ctl, nav, wide }: { ctl: TodayCtl; nav: ReturnType<typeof useNav>; wide: boolean }) {
+  const { c } = useTheme();
+  const t = useCrmT();
+  const d = ctl.data!;
+  const mid = (list: TodayTask[]) => list.map((x, i) => <Row key={x.id} task={x} first={i === 0} ctl={ctl} nav={nav} />);
+  return (
+    <ScrollView
+      testID="crm.today.scroll"
+      style={cardStyles.fill}
+      contentContainerStyle={[styles.page, wide && styles.pageWide]}
+      showsVerticalScrollIndicator={false}
+      refreshControl={<RefreshControl refreshing={ctl.refreshing} tintColor={c.textMuted} onRefresh={() => void ctl.refresh()} />}
+    >
+      {d.overdue.length ? (
+        <>
+          <Text testID="crm.today.overdue-title" accessibilityRole="header" style={[styles.sec, { color: c.status.fail }]}>{`${t("overdue")}  ${d.overdue.length}${d.moreOverdue ? "+" : ""}`}</Text>
+          <List>{mid(d.overdue)}</List>
+        </>
+      ) : null}
+      {d.today.length ? (
+        <>
+          <Section title={t("today")} n={d.today.length} />
+          <List>{mid(d.today)}</List>
+        </>
+      ) : null}
+      {d.leads.length ? (
+        <>
+          <Section title={t("newLeads")} n={d.leads.length} />
+          <List>
+            {d.leads.map((x, i) => (
+              <Lead key={x.id} p={x} first={i === 0} now={d.now} nav={nav} ctl={ctl} />
+            ))}
+          </List>
+        </>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+/** แถวงาน: วงกลมติ๊ก (op activities.complete หน่วงส่ง) · ชิปเวลา · โทร (เมื่อมีเบอร์ให้เห็น) · แตะแถว = เปิดดีล/ลูกค้าที่ผูก */
+function Row({ task: x, first, ctl, nav }: { task: TodayTask; first: boolean; ctl: TodayCtl; nav: ReturnType<typeof useNav> }) {
+  const { c } = useTheme();
+  const t = useCrmT();
+  const lang = useLang();
+  const d = ctl.data!;
+  const done = d.done.has(x.id);
+  const chip = done ? null : taskChip(x.at, d.now, lang);
+  const phone = x.contactId ? ctl.phones[x.contactId] : null;
+  const sub = [x.contactName, x.dealTitle ?? x.companyName].filter(Boolean).join(" · ");
+  const open = x.dealId ? () => nav.deal(x.dealId!) : x.contactId ? () => nav.contact(x.contactId!) : undefined;
+  return (
+    <View style={[cardStyles.row, styles.task, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+      <Pressable testID={`crm.today.tick.${x.id}`} disabled={!d.canTick} onPress={() => ctl.tick(x.id)} accessibilityRole="checkbox" accessibilityState={{ checked: done, disabled: !d.canTick }} accessibilityLabel={x.title} style={styles.ck}>
+        <View style={[styles.tick, done ? { backgroundColor: c.accent, borderColor: c.accent } : { borderColor: d.canTick ? c.textDim : c.btnOff.bg }]}>{done ? <Icon name="check" size={16} color={c.onAccent} /> : null}</View>
+      </Pressable>
+      <Pressable testID={`crm.today.task.${x.id}`} disabled={!open} onPress={open} accessibilityRole="button" accessibilityLabel={`${x.title} ${sub}`} style={styles.body}>
+        <View style={cardStyles.mid}>
+          <Text style={[styles.title, done && styles.strike, { color: done ? c.textDim : c.text }]} numberOfLines={2}>
+            {x.title}
+          </Text>
+          {sub ? (
+            <Text style={[cardStyles.s, { color: c.textDim }]} numberOfLines={1}>
+              {sub}
+            </Text>
+          ) : null}
+        </View>
+        {chip ? <Chip testID={`crm.today.chip.${x.id}`} text={chip.text} tone={chip.late ? "red" : "plain"} /> : null}
+      </Pressable>
+      {phone && x.contactId ? <CallBtn testID={`crm.today.call.${x.id}`} label={`${t("call")} ${x.contactName ?? ""}`} onPress={() => void ctl.call(x.contactId!, x.dealId, phone)} /> : null}
+    </View>
+  );
+}
+
+/** แถวลูกค้าใหม่ — มาจากไหน · เมื่อไร · โทร (เบอร์ที่คำตอบให้เห็นเท่านั้น) */
+function Lead({ p, first, now, nav, ctl }: { p: Person; first: boolean; now: number; nav: ReturnType<typeof useNav>; ctl: TodayCtl }) {
+  const { c } = useTheme();
+  const t = useCrmT();
+  const lang = useLang();
+  const src = p.source ? t(`src_${p.source}` as never) : null;
+  const sub = [src ? t("fromSrc", { src }) : null, agoText(p.createdAt, now, lang)].filter(Boolean).join(" · ");
+  return (
+    <View style={[cardStyles.row, styles.lead, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+      <Pressable testID={`crm.today.lead.${p.id}`} onPress={() => nav.contact(p.id)} accessibilityRole="button" accessibilityLabel={`${p.name} ${sub}`} style={styles.body}>
+        <Avatar name={p.name} />
+        <View style={cardStyles.mid}>
+          <Text style={[cardStyles.t, { color: c.text }]} numberOfLines={1}>
+            {p.name}
+          </Text>
+          {sub ? (
+            <Text style={[cardStyles.s, { color: c.textDim }]} numberOfLines={1}>
+              {sub}
+            </Text>
+          ) : null}
+        </View>
+      </Pressable>
+      {p.phone ? <CallBtn testID={`crm.today.lead-call.${p.id}`} label={`${t("call")} ${p.name}`} onPress={() => void ctl.call(p.id, null, p.phone!)} /> : null}
     </View>
   );
 }
@@ -198,11 +218,15 @@ const styles = StyleSheet.create({
   empty: { alignItems: "center", justifyContent: "center", gap: 6, paddingBottom: 120 },
   emptyT: { fontSize: 22, lineHeight: 30, fontWeight: "700", textAlign: "center" },
   emptyS: { fontSize: 16, lineHeight: 23, textAlign: "center" },
-  emptyB: { minWidth: 128, marginTop: 14 },
-  filter: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 9, paddingHorizontal: 20, paddingBottom: 2 },
-  whose: { height: 36, borderRadius: 10, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 5 },
-  whoseT: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
-  sum: { flex: 1, fontSize: 14, lineHeight: 20, textAlign: "right" },
-  hint: { position: "absolute", left: 20, right: 20, bottom: 30, alignItems: "center" },
-  hintT: { fontSize: 14, lineHeight: 20, textAlign: "center", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, overflow: "hidden" },
+  emptyB: { minWidth: 180, marginTop: 14 },
+  page: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 130 },
+  pageWide: { width: "100%", maxWidth: 720, alignSelf: "center" },
+  sec: { fontSize: 15, lineHeight: 21, fontWeight: "700", paddingTop: 18, paddingBottom: 8, paddingHorizontal: 4 },
+  task: { paddingLeft: 6, minHeight: 62, gap: 6 },
+  lead: { paddingLeft: 12, minHeight: 62, gap: 6 },
+  ck: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  tick: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  body: { flex: 1, minWidth: 0, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10 },
+  title: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
+  strike: { textDecorationLine: "line-through", fontWeight: "500" },
 });
