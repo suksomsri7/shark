@@ -209,7 +209,7 @@ try {
     chk("8.1", "ทุกคำสั่งของโมดูลมีแถวในตารางทางเข้าแอป ช่อง input ตรง", probs.length === 0 && Object.keys(ASSISTANT_APP_ACCESS.open).length === ASSISTANT_OPS.length, probs);
     chk("8.2", "ชั้นความเสี่ยง: อ่าน = 1 · ย้อน = 3 (AI ทำทันทีผ่านคำสั่งนี้ไม่ได้) · ไม่มีตัวไหนเป็นเครื่องมือของทะเบียน", tierOf(op("actions.list")) === 1 && tierOf(op("actions.summary")) === 1 && tierOf(op("actions.undo"), { input: { ids: ["x"] } }) === 3 && ASSISTANT_OPS.every((o: Any) => !o.tool && o.risk));
     const { loadAppModule } = (await import("@/lib/api/app-modules" as string)) as Any;
-    chk("8.3", "ยังไม่ต่อประตูแอป (รอ B2f)", loadAppModule("assistant") === null);
+    chk("8.3", "ต่อทางเข้าแอปแล้ว (B2f · ข้อสอบ qc-b2f)", (await loadAppModule("assistant"))?.ops === ASSISTANT_OPS);
   });
   void rowOf; void cut;
 } catch (e) {

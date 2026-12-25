@@ -160,7 +160,7 @@ try {
   chk("7.5", "ชั้นที่ประกาศ: เปิด = 4 · ปิด = 3 (AI เสนอได้ในอนาคต ไม่มีวันทำทันที) · ไม่บอกค่า = 4 · ไม่มีคำสั่งไหนเป็นเครื่องมือ", ["immediate.set", "connections.immediate.set"].every((id) => tierOf(op(id), { input: { enabled: true } }) === 4 && tierOf(op(id), { input: { enabled: false } }) === 3 && tierOf(op(id)) === 4) && ASSISTANT_OPS.every((o: Any) => !o.tool && o.risk));
   const { loadAppModule } = (await import("@/lib/api/app-modules" as string)) as Any;
   const dirs = readdirSync("src/app/api/v1");
-  chk("7.6", "ยังไม่ต่อเข้าประตูใด: ไม่มีทาง REST ของคีย์ · ประตูแอปยังไม่รู้จัก (B2f)", !dirs.includes("assistant") && loadAppModule("assistant") === null, dirs);
+  chk("7.6", "ทางเข้าเดียว = ประตูแอป (B2f · qc-b2f): ไม่มีทาง REST ของคีย์", !dirs.includes("assistant") && (await loadAppModule("assistant"))?.ops === ASSISTANT_OPS, dirs);
 
   // ═══ ยังไม่มีอะไรอ่านสวิตช์ไปลงมือ ═══
   const files: string[] = [];
