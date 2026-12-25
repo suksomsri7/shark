@@ -1,5 +1,5 @@
 // api/guards.ts — ด่านเสริมของชั้น REST ที่ใช้ร่วมกันหลายไฟล์ op (K2a-fix)
-import type { ApiActor } from "@/lib/api/actor";
+import { isAgentActor, type ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { KanbanNotFoundError } from "../access";
 import { assertCardRole } from "../members";
@@ -40,11 +40,11 @@ export function assertCardEditor(actor: ApiActor, cardId: string): Promise<unkno
 
 /**
  * ผู้เรียกที่ไม่ใช่คีย์ และรู้ว่าเป็นคนไหน (K2b)
- * 🔴 ไม่แยก "คนกดเอง" กับ "agent ในนามคน" (`lib/ai/kanban-ops.ts` assistantActor ก็เป็น kind `user`) — ต้องปิดที่ K3 ก่อนประกาศ tool
+ * agent ที่อ่านในนามคน (`via: "assistant"` — `lib/ai/kanban-ops.ts` assistantActor) ไม่ใช่คนกดเอง ⇒ ไม่ผ่าน (native B2b)
  * — ใช้กับสิ่งที่คีย์ API ทำแทนไม่ได้ไม่ว่าจะติ๊กสิทธิ์อะไรไว้
- * ผ่านเฉพาะ kind `user` + มี `userId` + ไม่พ่วง `keyId` · REST สร้างผู้เรียกจาก `kanbanApiKeyActor` ทางเดียว (kind `apikey` เสมอ) จึงถูกปฏิเสธทุกคำขอ
+ * ผ่านเฉพาะ kind `user` + มี `userId` + ไม่พ่วง `keyId` + ไม่ใช่ผู้ช่วย · REST สร้างผู้เรียกจาก `kanbanApiKeyActor` ทางเดียว (kind `apikey` เสมอ) จึงถูกปฏิเสธทุกคำขอ
  */
 export function requirePerson(actor: ApiActor, code: "person_required" | "human_confirmation_required", th: string, en: string): string {
-  if (actor.kind === "user" && actor.userId && !actor.keyId) return actor.userId;
+  if (actor.kind === "user" && actor.userId && !actor.keyId && !isAgentActor(actor)) return actor.userId;
   throw nothingWritten(new ApiError(403, code, th, en));
 }

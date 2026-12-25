@@ -58,6 +58,7 @@ model McpOAuthGrant {
   skills         Json? // รอบแก้ 20 ธ.ค. (B1) ▸ string[] ระบบ (สกิล) ที่แอปนี้ใช้ได้ — null = การเชื่อมรุ่นก่อนมีตัวเลือก (ทุกระบบที่คนนั้นใช้ได้) · แก้ = เชื่อมใหม่
   createdAt      DateTime  @default(now()) // A10 ▸ อายุการเชื่อมสูงสุด 365 วันนับจากนี้ (config.GRANT_MAX_AGE_MS)
   lastUsedAt     DateTime?
+  immediateAt    DateTime? // native B2c ▸ เจ้าของการเชื่อมเปิด "ให้แอปนี้ทำทันทีในนามฉัน" เมื่อไร · null = ปิด (ค่าเริ่มต้น · เชื่อมใหม่ = ปิดเสมอ) — ต้องคู่กับสวิตช์ของร้าน (AiSystemAccess.level = AUTO)
   revokedAt      DateTime?
   revokedById    String? // User.id คนกดตัดการเชื่อม · null = ระบบ (เช่น ใช้ refresh token ซ้ำ)
   revokeReason   String? // "user" | "owner" | "refresh_reuse" | "code_reuse" | "client_revoke" | "max_age" | "cap" | "membership_removed" | "ai_permission_removed" | "account_deleted"

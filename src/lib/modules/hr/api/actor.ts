@@ -46,6 +46,7 @@ export function hrApiKeyActor(input: ActorInput): ApiActor {
   const scopes = input.bound ? [...input.scopes] : [];
   const actor: ApiActor = {
     kind: "apikey",
+    ...(input.via === "tool" ? { via: "assistant" as const } : {}), // B2-R1 (R1-4) ▸ คีย์ทางเครื่องมือ = ผู้ช่วย (เข็มขัดใน runOpAsActor) · REST ไม่เปลี่ยน ◂
     module: "hr",
     tenantId: input.tenantId,
     systemId: input.systemId,

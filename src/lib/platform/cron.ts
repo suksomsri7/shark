@@ -438,6 +438,12 @@ export async function runDailyCron(
     // sweep เลยกำหนดพัง → -1 ไปต่อ (try/catch แยกของตัวเองตามสัญญา K2.11)
   }
   try {
+    // native B2e: สรุปงานที่ AI ทำทันทีเมื่อวาน ถึงเจ้าของร้าน (ไม่มีรายการ = ไม่ส่ง · รันซ้ำไม่ส่งซ้ำ)
+    await (await import("@/lib/ai/immediate-log")).sweepAtOnceDaily(now);
+  } catch {
+    // สรุปล้ม → ไปต่อ (ไม่กระทบงานอื่นของรอบนี้)
+  }
+  try {
     // K2.11: อีเมลสรุปงานรายวัน/รายสัปดาห์ (WEEKLY ส่งเฉพาะวันจันทร์ไทย · ไม่มีรายการ = ไม่ส่ง)
     kanbanDigests = await sweepKanbanDigest(now);
   } catch {

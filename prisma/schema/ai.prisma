@@ -60,8 +60,11 @@ model AiProposal {
   expiresAt      DateTime // TTL 24 ชม.
   executedAt     DateTime?
   createdAt      DateTime         @default(now())
+  autoGrantId    String? // native B2c ▸ การเชื่อม (McpOAuthGrant.id) ที่ทำทันทีโดยไม่มีคนกด — เขียนโดย B2d · null = คนกดยืนยัน/ยังรอ
+  autoClientName String? // ชื่อแอป ณ ตอนทำ
 
   @@index([tenantId, conversationId, status, createdAt])
+  @@index([tenantId, autoGrantId, executedAt])
 }
 
 // เพดานการใช้ต่อ tenant ต่อวัน (วัน = Asia/Bangkok) — upsert เพิ่มยอด

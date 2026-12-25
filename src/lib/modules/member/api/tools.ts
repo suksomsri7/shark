@@ -16,7 +16,7 @@
 
 // 🔴 ใช้ `tenantDb` เท่านั้น (ผูก tenant ให้แล้ว) — โมดูลนี้ไม่ import `prisma` ดิบ (ด่าน F5)
 import { cardBody } from "@/lib/core/card-text"; // H2-R2 (M1) · H2-R3 ◂
-import { detailLines, idNamesWithin, type IdNameMap } from "@/lib/api/payload-detail"; // H2-R2 (M4) ◂
+import { detailLines, idNamesWithin, missingIds, type IdNameMap } from "@/lib/api/payload-detail"; // H2-R2 (M4) ◂
 import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { createHash } from "node:crypto";
 import { tenantDb } from "@/lib/core/db";
@@ -26,6 +26,7 @@ import { membershipFromScopes, type ApiActor } from "@/lib/api/actor";
 import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
 import type { ApiOp } from "@/lib/api/op";
 import { mapError } from "@/lib/api/respond";
+import { needsProposal } from "@/lib/api/risk";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { MEMBER_DENY_TH, memberApiRoleForScopes, memberScopesCan } from "./actor";
 import { MEMBER_OPS } from "./registry";
@@ -282,7 +283,7 @@ export function memberToolInfos(): MemberToolInfo[] {
     return {
       name: tool.name,
       opId: op.id,
-      write: op.kind !== "read",
+      write: needsProposal("member", op),
       danger: op.kind === "danger" || tool.risk === "DESTRUCTIVE",
       description: [op.summary, tool.hint ?? ""].filter(Boolean).join(" "),
       parameters: parametersOf(op),
@@ -310,7 +311,7 @@ export function isMemberKind(kind: string): boolean {
 export function memberKindAccess(): Record<string, { module: string; action: string }> {
   const out: Record<string, { module: string; action: string }> = {};
   for (const op of memberToolOps()) {
-    if (op.kind === "read") continue; // read ไม่เคยกลายเป็นข้อเสนอ
+    if (!needsProposal("member", op)) continue; // อ่านทันที = ไม่ใช่ข้อเสนอ
     out[memberKindOf(op.id)] = { module: "member", action: op.action };
   }
   return out;
@@ -451,6 +452,47 @@ async function visibleNames(tenantId: string, systemId: string, viewers: readonl
     }
   }
   return names;
+}
+
+/** Q2 (รวม B2) ▸ รหัสที่คนแก้ใบใส่มาใหม่ แต่คนนั้นมองไม่เห็นหรือไม่มีจริง (แยกไม่ออกโดยตั้งใจ) ◂ */
+export async function unseenMemberIds(viewer: AssistantViewer, added: Record<string, unknown>, tenantId: string, systemId: string): Promise<string[]> {
+  return missingIds(await visibleNames(tenantId, systemId, [viewer], added), added);
+}
+
+/** `{id}` ใน path คือรหัสสมาชิก (ไม่ใช่คูปอง แคมเปญ ฯลฯ) */
+const memberInPath = (op: Prepared["op"]): boolean => /^\/members\/\{id\}(\/|$)/.test(op.path);
+
+/** สมาชิกทุกคนที่คำสั่งนี้อ้าง (path `/members/{id}` · customerId/mergeId/toCustomerId/customerIds รวมที่ซ้อนหนึ่งชั้น เช่นผู้รับโอน) · exported for qc-b2-r2 */
+export function memberTargets({ op, input, params }: Prepared): string[] {
+  const out = new Set<string>();
+  if (memberInPath(op) && params.id) out.add(params.id);
+  const walk = (v: unknown, depth: number): void => {
+    if (!isRecord(v)) return;
+    for (const [k, x] of Object.entries(v)) {
+      if ((k === "customerId" || k === "mergeId" || k === "toCustomerId") && typeof x === "string" && x) out.add(x);
+      else if (k === "customerIds" && Array.isArray(x)) for (const id of x) if (typeof id === "string") out.add(id);
+      else if (depth === 0) walk(x, 1);
+    }
+  };
+  walk(input, 0);
+  return [...out];
+}
+
+/**
+ * B2-R1 (R1-5) ▸ คนที่เสนอต้องมองเห็นสมาชิกทุกคนที่อ้าง (สาขา/เคยใช้บริการ — ตัวตัดสินเดียวกับหน้าโปรไฟล์) ก่อนสรุปหรือสร้างข้อเสนอ
+ *   ไม่เห็น = ไม่มีจริง · คีย์ API (ไม่มีคน) = เห็นทั้งร้านแบบเดิม ◂
+ */
+async function seesTargets(target: MemberToolCtx | string, prepared: Prepared, tenantId: string, systemId: string): Promise<boolean> {
+  if (typeof target === "string" || !target.userId) return true;
+  const ids = memberTargets(prepared);
+  if (ids.length === 0) return true;
+  const { visibleCustomerIds } = await import("../service");
+  const m = membershipOf(target);
+  const seen = new Set<string>();
+  for (let i = 0; i < ids.length; i += 50) {
+    for (const id of await visibleCustomerIds(tenantId, systemId, { userId: target.userId, role: m.role, unitAccess: m.unitAccess, permissions: m.permissions }, ids.slice(i, i + 50))) seen.add(id);
+  }
+  return ids.every((id) => seen.has(id));
 }
 
 /** ช่องที่บรรทัดหัวแสดงค่าเต็มแล้ว — ที่เหลือทุกช่องอยู่ในบรรทัดรายละเอียด (H2-R2 M4) */
@@ -702,8 +744,9 @@ export async function runMemberTool(
   if (!prep.ok) return { mode: "error", error: prep.error };
   const prepared = prep.prepared;
 
-  if (prepared.op.kind !== "read") {
+  if (needsProposal("member", prepared.op)) {
     // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด ไม่ใช่ตอนนี้)
+    if (!(await seesTargets(target, prepared, tenantId, system.id))) return { mode: "error", error: "ไม่พบสมาชิกนี้" };
     const viewer = await viewerOf(target, tenantId);
     const { text: summary, publicHead } = await summarize(prepared, tenantId, system.id, viewer ? [viewer] : []);
     return {
@@ -787,7 +830,7 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
       : `kind-${createHash("sha256").update(`${kind}\n${JSON.stringify(payload)}`).digest("hex").slice(0, 24)}`;
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
   const op = memberToolOps().find((o) => o.id === opId);
-  if (!op || op.kind === "read") throw new Error("ไม่รู้จักคำสั่งของระบบสมาชิกในข้อเสนอนี้");
+  if (!op || !needsProposal("member", op)) throw new Error("ไม่รู้จักคำสั่งของระบบสมาชิกในข้อเสนอนี้");
   if (memberKindOf(op.id) !== kind) throw new Error(OP_KIND_MISMATCH_TH); // H2-R2 (M5) ◂
 
   const boundSystemId = typeof payload.systemId === "string" ? payload.systemId : (ctx.systemId ?? undefined);
@@ -821,7 +864,7 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
       reason,
       audit: { proposalId, actor: "ai-assistant" },
     });
-    return noteOf(op, env.data);
+    return noteOf(op, op.kind === "read" ? null : env.data);
   } catch (e) {
     throw new Error(mapError(e).message_th);
   }

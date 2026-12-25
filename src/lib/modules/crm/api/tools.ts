@@ -11,7 +11,7 @@
 // 🔴 ไฟล์นี้อยู่ในโมดูล จึงห้าม import `@/lib/ai/*` (วงกลม + เส้นข้ามโมดูล)
 
 import { cardBody, cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
-import { detailLines, idNamesWithin, type IdNameMap } from "@/lib/api/payload-detail"; // H2-R2 (M4) ◂
+import { detailLines, idNamesWithin, missingIds, type IdNameMap } from "@/lib/api/payload-detail"; // H2-R2 (M4) ◂
 import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { createHash } from "node:crypto";
 import { tenantDb } from "@/lib/core/db";
@@ -20,6 +20,7 @@ import type { ApiActor } from "@/lib/api/actor";
 import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
 import type { ApiOp } from "@/lib/api/op";
 import { mapError } from "@/lib/api/respond";
+import { needsProposal } from "@/lib/api/risk";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { crmCan } from "../access";
 import { getCrmSettings } from "../settings";
@@ -194,7 +195,7 @@ export function crmToolInfos(): CrmToolInfo[] {
   toolCache = crmToolOps().map((op) => ({
     name: op.tool!.name,
     opId: op.id,
-    write: op.kind !== "read",
+    write: needsProposal("crm", op),
     danger: op.kind === "danger" || op.tool!.risk === "DESTRUCTIVE",
     description: [op.summary, op.tool!.hint ?? ""].filter(Boolean).join(" "),
     parameters: parametersOf(op),
@@ -214,13 +215,13 @@ export function crmKindOf(opId: string): string {
 }
 
 export function isCrmKind(kind: string): boolean {
-  return kind.startsWith(KIND_PREFIX) && crmToolOps().some((o) => o.kind !== "read" && crmKindOf(o.id) === kind);
+  return kind.startsWith(KIND_PREFIX) && crmToolOps().some((o) => needsProposal("crm", o) && crmKindOf(o.id) === kind);
 }
 
 /** สิทธิ์ต่อ kind (ด่าน `assertCan` ของ proposals.ts ตอนกดยืนยัน) — ดึงจาก `op.action` ตรง ๆ */
 export function crmKindAccess(): Record<string, { module: string; action: string }> {
   const out: Record<string, { module: string; action: string }> = {};
-  for (const op of crmToolOps()) if (op.kind !== "read") out[crmKindOf(op.id)] = { module: "crm", action: op.action };
+  for (const op of crmToolOps()) if (needsProposal("crm", op)) out[crmKindOf(op.id)] = { module: "crm", action: op.action };
   return out;
 }
 
@@ -380,6 +381,11 @@ export async function summarizeCrmPayload(tenantId: string, viewers: readonly Vi
   return op ? (await summarize({ op, input: payload.input, params: payload.params }, tenantId, payload.systemId, viewers)).text : null;
 }
 
+/** Q2 (รวม B2) ▸ รหัสที่คนแก้ใบใส่มาใหม่ แต่คนนั้นมองไม่เห็นหรือไม่มีจริง (แยกไม่ออกโดยตั้งใจ) ◂ */
+export async function unseenCrmIds(viewer: Viewer, added: Record<string, unknown>, tenantId: string, systemId: string): Promise<string[]> {
+  return missingIds(await visibleNames(tenantId, systemId, [viewer], added), added);
+}
+
 function flatPayload(p: Prepared): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const { arg, param } of pathArgsOf(p.op)) if (p.params[param] !== undefined) out[arg] = p.params[param];
@@ -421,7 +427,14 @@ export async function runCrmTool(ctx: CrmToolCtx, name: string, rawArgs: unknown
     if (!prep.ok) return { mode: "error", error: prep.error };
     const prepared = prep.prepared;
 
-    if (prepared.op.kind !== "read") {
+    if (needsProposal("crm", prepared.op)) {
+      // B2-R1 (R1-5) ▸ สรุปของการอนุมัติค่าคอมมียอดเงิน ⇒ คนที่เสนอต้องเห็นแถวนั้น (ดีลในขอบเขตของเขา) · ไม่เห็น = ไม่มีจริง ◂
+      const asker = prepared.op.id === "commissions.approve" ? await viewerOf(ctx) : null;
+      if (asker) {
+        const { get } = await import("../commissions");
+        const seen = await get({ tenantId: ctx.tenantId, systemId: system.id, actorUserId: asker.userId }, memberActorOfViewer(asker), prepared.params.id ?? "").then(() => true, () => false);
+        if (!seen) return { mode: "error", error: "ไม่พบค่าคอมมิชชันนี้" };
+      }
       // ผู้ช่วยไม่เคยเขียนเอง — สิทธิ์ตรวจตอนคนกดยืนยัน ไม่ใช่ตอนนี้
       const { text: summary, publicHead } = await summarize(prepared, ctx.tenantId, system.id, [await viewerOf(ctx)].filter((v): v is Viewer => v !== null));
       return {
@@ -535,7 +548,7 @@ export async function dispatchCrmKind(ctx: CrmToolCtx, kind: string, rawPayload:
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
   const op = crmToolOps().find((o) => o.id === opId);
   if (op && crmKindOf(op.id) !== kind) throw new Error(OP_KIND_MISMATCH_TH); // H2-R2 (M5) ◂
-  if (!op || op.kind === "read") throw new Error("ไม่รู้จักคำสั่งของ CRM ในข้อเสนอนี้");
+  if (!op || !needsProposal("crm", op)) throw new Error("ไม่รู้จักคำสั่งของ CRM ในข้อเสนอนี้");
   const system = await findCrmSystem(ctx.tenantId, typeof payload.systemId === "string" ? payload.systemId : ctx.systemId);
   if (!system) throw new Error(NO_SYSTEM);
   if (!system.v2) throw new Error(V1_TH);
@@ -554,7 +567,7 @@ export async function dispatchCrmKind(ctx: CrmToolCtx, kind: string, rawPayload:
       reason: typeof body.reason === "string" ? body.reason : undefined,
       audit: { proposalId, actor: ctx.auditActor ?? "ai-assistant" },
     });
-    const d = isRecord(env.data) ? env.data : {};
+    const d = op.kind !== "read" && isRecord(env.data) ? env.data : {};
     const title = isRecord(d.deal) && typeof d.deal.title === "string" ? d.deal.title : isRecord(d.contact) && typeof d.contact.name === "string" ? d.contact.name : null;
     return title ? `${op.label}เรียบร้อยแล้ว — "${title}"` : `${op.label}เรียบร้อยแล้ว`;
   } catch (e) {

@@ -350,7 +350,7 @@ try {
     // จ่ายชำระ + หัก ณ ที่จ่าย
     const pay = await card("account_record_payment", { documentId: e.id, paidAt: today, amountSatang: 970_000, whtAmountSatang: 30_000, whtRateBp: 300, financeAccountId: shop.bank.id });
     chk("HIDEWEB-6.1", "payments.record: หัวชื่องาน · ยอดเด่น = ยอดใน payload (เงิน + หัก ณ ที่จ่าย) · สรุปแยกเงิน/ภาษี/ช่องทาง", pay.kindLabel === "บันทึกรับ/จ่ายชำระ" && pay.fence?.amountSatang === 1_000_000 && pay.summary.includes(baht2(1_000_000)) && pay.summary.includes(baht2(970_000)) && pay.summary.includes(baht2(30_000)) && /กระแสรายวัน/.test(pay.summary), pay);
-    const multi: string = await ops.summarizeAccountOp("payments.record", { documentId: e.id, rows: [{ paidAt: today, amountSatang: 100_000, financeAccountId: shop.bank.id }, { paidAt: today, amountSatang: 250_050, financeAccountId: cash.id }] }, {}, T, SYS);
+    const multi: string = await ops.summarizeAccountOp("payments.record", { documentId: e.id, rows: [{ paidAt: today, amountSatang: 100_000, financeAccountId: shop.bank.id }, { paidAt: today, amountSatang: 250_050, financeAccountId: cash.id }] }, {}, T, SYS, []);
     chk("HIDEWEB-6.2", "payments.record หลายแถว: ยอดรวมทุกแถว (ไม่ใช่แถวแรก) + แจกแจงทุกแถว", multi.includes(baht2(350_050)) && multi.includes(baht2(100_000)) && multi.includes(baht2(250_050)) && /เงินสดหน้าร้าน/.test(multi), multi);
     const jv = await card("account_post_journal", { date: today, memo: "ปรับปรุง QC", lines: [{ accountId: dr.id, debitSatang: 77_700, creditSatang: 0 }, { accountId: cr.id, debitSatang: 0, creditSatang: 77_700 }] });
     chk("HIDEWEB-6.3", "journal.create: ยอด + ชื่อบัญชีเดบิต/เครดิตจริง", jv.fence?.amountSatang === 77_700 && new RegExp(`เดบิต[^\\n]*${dr.code}[^\\n]*777\\.00`).test(jv.summary) && new RegExp(`เครดิต[^\\n]*${cr.code}[^\\n]*777\\.00`).test(jv.summary) && jv.summary.includes(dr.name) && jv.summary.includes(cr.name) && /ปรับปรุง QC/.test(jv.summary), { dr, cr, s: jv.summary, f: jv.fence });
@@ -365,7 +365,7 @@ try {
     const s = JSON.stringify([pay, jv, tr, cu, lim].map(({ payload: _p, ...r }) => r));
     chk("HIDEWEB-6.7", "ทุกใบมีหัวชื่องาน · ไม่มี payload/รหัสภายในหลุดในข้อความ", [pay, jv, tr, cu, lim].every((x) => typeof x.kindLabel === "string" && x.kindLabel) && !/"payload"|opId|_fence/.test(s) && ![dr.id, cr.id, shop.bank.id, cash.id].some((x) => s.includes(x)), s);
     // op ที่ไม่มีคำสรุปเฉพาะ: ค่าที่จะบันทึกต้องไม่หายเงียบ
-    const bankChange: string = await ops.summarizeAccountOp("contacts.payee-bank", { bankCode: "KBANK", accountNo: "123-4-56789-0", accountName: "บัญชีปลอม" }, { id: shop.vJur.id }, T, SYS);
+    const bankChange: string = await ops.summarizeAccountOp("contacts.payee-bank", { bankCode: "KBANK", accountNo: "123-4-56789-0", accountName: "บัญชีปลอม" }, { id: shop.vJur.id }, T, SYS, []);
     chk("HIDEWEB-6.8", "op อื่น: ช่องที่ AI ส่งมาทุกช่องอยู่บนการ์ด (เช่น เลขบัญชีผู้รับเงิน)", /123-4-56789-0/.test(bankChange) && /บัญชีปลอม/.test(bankChange), bankChange);
     // บิลขาย
     const unit = await P.businessUnit.create({ data: { tenantId: T, type: "SHOP", name: "สาขาริมน้ำ", slug: `${TAG}-shop`, status: "ACTIVE" } });
@@ -775,7 +775,7 @@ try {
     chk("HIDEWEB-13.10", "เช็ค/คำขอชำระ: ยอดเด่นจากแถวในฐาน · คำขอชำระลงจริงเท่าการ์ด", ch.fence?.amountSatang === 4_321_000 && pq.fence?.amountSatang === 2_500_000 && pqOk.ok === true && paid?.amount === 2_500_000, { ch: ch.fence, pq: pq.fence, pqOk, paid });
 
     await group("HIDEWEB-14", "S3 ชื่อ/เลขที่/ยอดของสิ่งที่อ้างถึง · ไม่บอกว่าไม่พบกับของที่มีจริง", async () => {
-      const sum = (op: string, input: Any, params: Any) => x.ops.summarizeAccountOp(op, input, params, T, SYS) as Promise<string>;
+      const sum = (op: string, input: Any, params: Any) => x.ops.summarizeAccountOp(op, input, params, T, SYS, []) as Promise<string>;
       const docNo = (await P.accountDocument.findUnique({ where: { id: invBaht.id } })).docNo;
       const as1 = await P.accountFixedAsset.create({ data: { ...ctx, code: "FA-7788", name: "เรือยาง", acquiredDate: new Date(), startDepDate: new Date(), cost: 9_000_000, usefulLifeMonths: 60, assetAccountId: asset.assetAccountId, accumAccountId: asset.accumAccountId, expenseAccountId: asset.expenseAccountId } });
       const cases: [string, string, RegExp[]][] = [
@@ -790,7 +790,7 @@ try {
       const badN = cases.filter(([, t, rs]) => /ไม่พบในร้าน|ไม่พบในสมุด|อ่านชื่อไม่ได้/.test(t) || rs.some((r) => !r.test(t)));
       chk("HIDEWEB-14.1", `${cases.length} ชนิดแสดงเลขที่/ชื่อ/ยอดจริง ไม่มีคำว่าไม่พบ`, badN.length === 0 && cases.length === 7, badN.map(([n, t]) => [n, t]));
       const gone = await sum("cheques.deposit", {}, { id: "cmzzzzzzzz0000zzzzzzzzzz9" });
-      const alien = await x.ops.summarizeAccountOp("cheques.deposit", {}, { id: cheque }, tid, A.sys.MEMBER).catch((e: Any) => String(e));
+      const alien = await x.ops.summarizeAccountOp("cheques.deposit", {}, { id: cheque }, tid, A.sys.MEMBER, []).catch((e: Any) => String(e));
       const unk = x.pd.detailLines({ widgetId: "cmzzzzzzzz0000zzzzzzabc123" }, new Map()).map((l: Any) => l.value).join();
       chk("HIDEWEB-14.2", 'ค้นแล้วไม่มีจริง = "ไม่พบในร้าน" · ร้านอื่น = ไม่พบ (ไม่หลุดข้อมูล) · รหัสที่ไม่มีตารางให้ค้น = "ระบบอ่านชื่อไม่ได้"', /ไม่พบในร้าน/.test(gone) && !/CHQ-778899|ธนาคารกรุงเทพ/.test(alien) && /ระบบอ่านชื่อไม่ได้ \(รหัสลงท้าย abc123\)/.test(unk) && !/ไม่พบในร้าน/.test(unk), { gone, alien, unk });
     });
@@ -863,7 +863,7 @@ try {
     const t2 = await x.card("account_transfer_funds", { fromId: x.bank, toId: x.cash, amountSatang: 100, date: x.today, note: "x", systemName: "สมุดสาขาสอง" });
     const viaKey = t2.db.payload.systemId;
     const want = viaKey === x.SYS ? real : "สมุดสาขาสอง";
-    const other = await x.ops.summarizeAccountOp("contacts.create", { name: "ก", kind: "CUSTOMER" }, {}, x.T, b2.id);
+    const other = await x.ops.summarizeAccountOp("contacts.create", { name: "ก", kind: "CUSTOMER" }, {}, x.T, b2.id, []);
     chk("HIDEWEB-16.7", "หลายสมุด: การ์ดบอกชื่อสมุดที่จะลงมือจริง (จาก systemId) ไม่ใช่ชื่อที่ผู้เรียกส่ง · อยู่ก่อนค่าอิสระ", t2.summary.split("\n").includes(`สมุด: ${want}`) && at(t2.summary, "สมุด:") < at(t2.summary, "หมายเหตุ") && other.split("\n").includes("สมุด: สมุดสาขาสอง"), { t2: t2.summary, other });
     await P.appSystem.update({ where: { id: b2.id }, data: { active: false } }).catch(() => null);
     await P.appSystem.delete({ where: { id: b2.id } }).catch(() => null);
@@ -1188,7 +1188,7 @@ try {
     const x = await acct();
     const al = await P.accountBankContactAlias.create({ data: { ...x.ctx, contactId: x.shop.cust.id, alias: "นายโอนเก่ง" } });
     const st = await P.accountBankStatement.findFirst({ where: { ...x.ctx } }) ?? await P.accountBankStatement.create({ data: { ...x.ctx, financeId: x.bank, periodKey: "2026-01", source: "GENERIC", fileName: "ธนาคาร-ม.ค.csv", closingBalanceSatang: 0 } });
-    const sum = (op: string, input: Any, params: Any) => x.ops.summarizeAccountOp(op, input, params, x.T, x.SYS) as Promise<string>;
+    const sum = (op: string, input: Any, params: Any) => x.ops.summarizeAccountOp(op, input, params, x.T, x.SYS, []) as Promise<string>;
     const [q1, q2, q3] = [await sum("reconcile.aliases.remove", {}, { id: al.id }), await sum("reconcile.auto-match", {}, { id: st.id }), await sum("audit.dismiss", { reason: "ตรวจแล้ว", findingId: gone }, {})];
     chk("HIDEWEB-22.6", "บัญชี: ชื่อผู้โอนที่จำไว้และ statement แสดงชื่อจริง · รหัสที่ไม่มีตารางให้ค้น = อ่านชื่อไม่ได้", /นายโอนเก่ง/.test(q1) && q2.includes(st.fileName) && ![q1, q2].some((s) => /ไม่พบในร้าน|อ่านชื่อไม่ได้/.test(s)) && !/ไม่พบในร้าน/.test(q3), [q1, q2, q3]);
   });

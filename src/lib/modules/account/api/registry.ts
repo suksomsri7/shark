@@ -36,11 +36,13 @@ import { T6B_OPS } from "./ops/t6b"; // ACC T6.1 T6.3 T6.4 T6.8 T6.9 (เลน 
 import { T6C_OPS } from "./ops/t6c"; // ACC T6.13 T6.10 (งานปิดท้าย RUN ภาษี) ◂
 import { AI_COVERAGE_OPS } from "./ops/ai-coverage"; // AI-COVERAGE (20 ธ.ค.) ▸ คิวลงบัญชี · PDF เอกสาร ◂
 import { withDocSideGuard } from "./side-guard";
+import { withRisk } from "@/lib/api/risk";
+import { ACCOUNT_RISK } from "./risk-tiers";
 
 export * from "./op";
 
 /** ทุก op ของ API บัญชี — เรียงตามไฟล์ที่มา */
-export const ACCOUNT_OPS: ApiOp[] = [
+export const ACCOUNT_OPS: ApiOp[] = withRisk([
   ...CORE_OPS,
   ...DOCUMENTS_READ_OPS,
   ...DOCUMENTS_WRITE_OPS,
@@ -69,7 +71,7 @@ export const ACCOUNT_OPS: ApiOp[] = [
   ...T6B_OPS,
   ...T6C_OPS,
   ...AI_COVERAGE_OPS,
-].map(withDocSideGuard); // audit 1214 รอบ 2 (A) ▸ op ที่ทำกับเอกสารใบเดียว: เอกสารฝั่งจ่ายต้องมีคีย์ฝั่งรายจ่าย (side-guard.ts) ◂
+].map(withDocSideGuard), ACCOUNT_RISK); // audit 1214 รอบ 2 (A) ▸ op ที่ทำกับเอกสารใบเดียว: เอกสารฝั่งจ่ายต้องมีคีย์ฝั่งรายจ่าย (side-guard.ts) ◂
 
 // ── การจับคู่ path (ตรรกะจริงอยู่แกนกลาง `src/lib/api/dispatch.ts` ตั้งแต่ K1.15) ──────────
 

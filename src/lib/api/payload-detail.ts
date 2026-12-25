@@ -52,7 +52,7 @@ const ROWS_MAX = 60;
 const BLOB_MIN = 600; // สตริงยาวไม่มีช่องว่าง = ข้อมูลไฟล์
 
 /** แถวที่การมองเห็นขึ้นกับคน: ชื่อของรหัสหนึ่งแสดงได้เมื่อคนที่ถามมองเห็น "แถวที่กำกับ" (ตัวเอง หรือลูกค้า/ดีลที่แถวนั้นสังกัด) */
-export type GuardKind = "CONTACT" | "COMPANY" | "DEAL" | "ACTIVITY" | "RECORD" | "COMMISSION" | "CUSTOMER" | "SEGMENT";
+export type GuardKind = "CONTACT" | "COMPANY" | "DEAL" | "ACTIVITY" | "RECORD" | "COMMISSION" | "CUSTOMER" | "SEGMENT" | "ACC_CONTACT" | "ACC_DOC";
 export type RowGuard = { kind: GuardKind; id: string };
 
 /** ชื่อของรหัสแถว + จำว่า **ช่องไหนถูกค้นในตารางของมันจริง** (ช่องที่ไม่ได้ค้น ห้ามบอกว่า "ไม่พบ") */
@@ -154,6 +154,13 @@ function collectIds(v: unknown, key: string, out: Map<string, Set<string>>): voi
   else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) if (!INTERNAL.has(k)) collectIds(x, k, out);
 }
 
+/** รหัสในก้อนนี้ที่ค้นตารางของช่องนั้นแล้วไม่ได้ชื่อ (ไม่มีจริง หรือคนที่กรองไว้มองไม่เห็น — แยกไม่ออกโดยตั้งใจ) */
+export function missingIds(names: IdNameMap, value: unknown): string[] {
+  const ids = new Map<string, Set<string>>();
+  collectIds(value, "", ids);
+  return [...ids].filter(([id, keys]) => !names.has(id) && [...keys].some((k) => names.searched.has(k))).map(([id]) => id);
+}
+
 const dayTh = (d: Date) => d.toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" });
 const timeTh = (d: Date) => d.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" });
 
@@ -205,20 +212,20 @@ const TABLES: { area: NameArea; keys: RegExp; read: (where: Where) => Promise<Na
   { area: "member", keys: /^(tierDefId|tierId)$/, read: async (where) => (await prisma.memberTierDef.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
   // คนในร้าน: เฉพาะสมาชิกของร้านนี้ (ไม่ใช่ผู้ใช้ทั้งระบบ)
   { area: "org", keys: /^(userIds?|ownerUserId|assigneeUserId|ownerId)$/, read: async (where) => (await prisma.membership.findMany({ where: { tenantId: where.tenantId, userId: where.id }, select: { userId: true, user: { select: { name: true } } } })).map((r) => ({ id: r.userId, text: r.user.name?.trim() || "คนในร้าน (ยังไม่ตั้งชื่อ)" })) },
-  { area: "account", keys: /^(contactIds?|mergeId|keepId)$/, read: async (where) => (await prisma.accountContact.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
+  { area: "account", keys: /^(contactIds?|mergeId|keepId)$/, read: async (where) => (await prisma.accountContact.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name, guard: { kind: "ACC_CONTACT" as const, id: r.id } })) },
   { area: "account", keys: /^groupIds$/, read: async (where) => (await prisma.accountContactGroup.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
   { area: "account", keys: /^(productIds?|itemId)$/, read: async (where) => (await prisma.accountProduct.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
   { area: "account", keys: /^(unitId|productUnitId)$/, read: async (where) => (await prisma.accountUnit.findMany({ where, select: named })).map((r) => ({ id: r.id, text: r.name })) },
   { area: "account", keys: /^(financeAccountId|sourceFinanceAccountId|bankFinanceId|financeId|fromId|toId|pettyId)$/, read: async (where) => (await prisma.accountFinance.findMany({ where, select: { ...named, bankName: true } })).map((r) => ({ id: r.id, text: `${r.name}${r.bankName ? ` (${r.bankName})` : ""}` })) },
   { area: "account", keys: /^(accountId|chartId|(?!finance|sourceFinance)\w+AccountId)$/, read: async (where) => (await prisma.accountLedger.findMany({ where, select: { ...named, code: true } })).map((r) => ({ id: r.id, text: `${r.code} ${r.name}` })) },
-  { area: "account", keys: /^(documentIds?|sourceDocumentId|depositId|childDocId|childIds|groupId|goodsReceiptId|purchaseOrderId|stockDocumentId)$/, read: async (where) => (await prisma.accountDocument.findMany({ where, ...docSel })).map((r) => ({ id: r.id, text: docText(r) })) },
+  { area: "account", keys: /^(documentIds?|sourceDocumentId|depositId|childDocId|childIds|groupId|goodsReceiptId|purchaseOrderId|stockDocumentId)$/, read: async (where) => (await prisma.accountDocument.findMany({ where, ...docSel })).map((r) => ({ id: r.id, text: docText(r), guard: { kind: "ACC_DOC" as const, id: r.id } })) },
   // H2-R2 (S3) ▸ ของบัญชีที่อ้างด้วยรหัส: เลขที่ + ยอด + คู่ค้า ◂
   {
     area: "account", keys: /^paymentIds?$/,
-    read: async (where) => (await prisma.accountDocumentPayment.findMany({ where, select: { id: true, amount: true, whtAmountSatang: true, paidAt: true, document: docSel } })).map((r) => ({ id: r.id, text: `${docText(r.document)} · ${bahtText2(r.amount)} บาท${r.whtAmountSatang ? ` (+ หัก ณ ที่จ่าย ${bahtText2(r.whtAmountSatang)})` : ""} · ${dayTh(r.paidAt)}` })),
+    read: async (where) => (await prisma.accountDocumentPayment.findMany({ where, select: { id: true, amount: true, whtAmountSatang: true, paidAt: true, document: docSel } })).map((r) => ({ id: r.id, text: `${docText(r.document)} · ${bahtText2(r.amount)} บาท${r.whtAmountSatang ? ` (+ หัก ณ ที่จ่าย ${bahtText2(r.whtAmountSatang)})` : ""} · ${dayTh(r.paidAt)}`, guard: { kind: "ACC_DOC" as const, id: r.document.id } })),
   },
   { area: "account", keys: /^chequeId$/, read: async (where) => (await prisma.accountCheque.findMany({ where, select: { id: true, chequeNo: true, bankName: true, amount: true, chequeDate: true } })).map((r) => ({ id: r.id, text: `เช็คเลขที่ ${r.chequeNo} · ${r.bankName} · ${bahtText2(r.amount)} บาท · ${dayTh(r.chequeDate)}` })) },
-  { area: "account", keys: /^(paymentRequestId|requestId)$/, read: async (where) => (await prisma.accountPaymentRequest.findMany({ where, select: { id: true, amountSatang: true, document: docSel } })).map((r) => ({ id: r.id, text: `คำขอชำระของ ${docText(r.document)} · ${bahtText2(r.amountSatang)} บาท` })) },
+  { area: "account", keys: /^(paymentRequestId|requestId)$/, read: async (where) => (await prisma.accountPaymentRequest.findMany({ where, select: { id: true, amountSatang: true, document: docSel } })).map((r) => ({ id: r.id, text: `คำขอชำระของ ${docText(r.document)} · ${bahtText2(r.amountSatang)} บาท`, guard: { kind: "ACC_DOC" as const, id: r.document.id } })) },
   { area: "account", keys: /^assetId$/, read: async (where) => (await prisma.accountFixedAsset.findMany({ where, select: { ...named, code: true, cost: true } })).map((r) => ({ id: r.id, text: `${r.code} ${r.name} · ราคาทุน ${bahtText2(r.cost)} บาท` })) },
   { area: "account", keys: /^(fileIds?|attachmentIds?)$/, read: async (where) => (await prisma.accountAttachment.findMany({ where, select: { id: true, fileName: true } })).map((r) => ({ id: r.id, text: r.fileName })) },
   { area: "account", keys: /^(lineIds|statementLineId)$/, read: async (where) => (await prisma.accountBankStatementLine.findMany({ where, select: { id: true, description: true, amountSatang: true, txDate: true } })).map((r) => ({ id: r.id, text: `${r.description} · ${r.amountSatang < 0 ? "เงินออก" : "เงินเข้า"} ${bahtText2(Math.abs(r.amountSatang))} บาท · ${dayTh(r.txDate)}` })) },

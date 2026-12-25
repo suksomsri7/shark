@@ -17,9 +17,9 @@ import { prisma, tenantDb } from "@/lib/core/db";
 import { isPhonePlaceholderEmail } from "@/lib/core/phone-auth";
 import { logOps } from "@/lib/core/ops";
 import * as crmSvc from "@/lib/modules/crm";
-import { memberToolOps, summarizeMemberPayload } from "@/lib/modules/member/api/tools"; // H2-R3 (ก4) ◂
+import { memberToolOps, summarizeMemberPayload, unseenMemberIds } from "@/lib/modules/member/api/tools"; // H2-R3 (ก4) ◂
 import { posToolOps, summarizePosPayload } from "@/lib/modules/pos/api/tools"; // H2-R3 (ก4) ◂
-import { accountFenceFacts, accountToolOps, fillDocVatDefaults, summarizeAccountOp } from "../account-ops"; // H2-R1 · H2-R2 (S4) ◂
+import { accountFenceFacts, accountToolOps, fillDocVatDefaults, summarizeAccountOp, unseenAccountIds } from "../account-ops"; // H2-R1 · H2-R2 (S4) ◂
 import { cardText, safeCardSummary } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { detailLines, IdNameMap } from "@/lib/api/payload-detail"; // H2-R3 (ก4) ◂
 import { DESTRUCTIVE_KINDS } from "../kind-tables"; // H2-R2 (M3) ◂
@@ -27,7 +27,7 @@ import { actorProblem, type AiMemberActor } from "../actor";
 import { contactDataRefusal, findContactData } from "../contact-data";
 import { canForgetMemory, canSeeMemory, conversationCreatorOf, memoryAuthorOf, memorySightOf, type ConvCtx } from "../conversation-owner";
 import { canActOnApproval } from "../conversations";
-import { kanbanToolOps, summarizeKanbanPayload } from "../kanban-ops";
+import { kanbanToolOps, summarizeKanbanPayload, unseenInKanbanEdit } from "../kanban-ops";
 import { MEMORY_PENDING, rememberFact } from "../memory";
 import { CARD_BODY_MAX } from "../proposals-batch-b";
 import { isHrPrivateProposal } from "./hr-private"; // HRAPI-FINAL-FIX (N6) ◂
@@ -44,6 +44,7 @@ const MSG = {
   empty: "บอกเหตุผลที่ตีกลับสั้น ๆ ก่อน เลขาจะได้แก้ให้ถูก",
   not_editable: "แก้ก่อนอนุมัติได้เฉพาะงานของระบบบัญชี บอร์ดงาน สมาชิก CRM และขายหน้าร้าน — งานนี้ให้ตีกลับแล้วสั่งใหม่",
   invalid: "ข้อมูลที่แก้ไม่ถูกต้อง",
+  unseen: "ไม่พบรายการที่อ้างถึง",
   forbidden: "บัญชีนี้ยกเลิกข้อเสนอนี้ไม่ได้ — ต้องเป็นผู้ที่มีสิทธิ์ยืนยันรายการนี้",
 } as const;
 
@@ -270,6 +271,30 @@ function staleValues(before: Record<string, unknown>, after: Record<string, unkn
   return Object.keys(after).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k])).flatMap((k) => leaves(before[k])).filter((x) => x && !keep.has(x));
 }
 
+/** ส่วนของช่องที่แก้ซึ่งเป็น **ค่าใหม่จริง** (ค่าที่มีอยู่ในใบเดิมแล้วตัดออก — คนที่เสนอเป็นคนอ้างไว้ ไม่ใช่คนแก้) */
+function addedValues(before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown> {
+  const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : isRec(v) ? Object.values(v).flatMap(strings) : []);
+  const old = new Set(strings(before));
+  const prune = (v: unknown): unknown =>
+    typeof v === "string" ? (old.has(v) ? undefined : v) : Array.isArray(v) ? v.map(prune).filter((x) => x !== undefined) : isRec(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, prune(x)]).filter(([, x]) => x !== undefined)) : v;
+  return prune(Object.fromEntries(Object.entries(after).filter(([k, v]) => JSON.stringify(before[k]) !== JSON.stringify(v)))) as Record<string, unknown>;
+}
+
+/**
+ * Q2 (รวม B2) ▸ แก้ใบให้ชี้ของที่ **คนแก้** มองไม่เห็น = ปฏิเสธ (คนนั้นทำเองบนจอไม่ได้) — ตอบเหมือนรหัสที่ไม่มีจริง · ตัวตัดสินการมองเห็นของแต่ละโมดูลเอง ·
+ *   ขายหน้าร้านไม่มีของที่มองเห็นรายคนในช่องที่แก้ได้ (ปลายทางอยู่ใน path ซึ่งแก้ไม่ได้) ◂
+ */
+async function pointsAtUnseen(tenantId: string, actor: AiMemberActor, kind: string, op: ApiOp, systemId: string, added: Record<string, unknown>): Promise<boolean> {
+  if (Object.keys(added).length === 0) return false;
+  const { role, unitAccess, permissions } = actor.membership;
+  const viewer = { userId: actor.userId, role, unitAccess, permissions };
+  if (kind.startsWith("account.")) return (await unseenAccountIds(op.id, actor.membership, added, tenantId, systemId)).length > 0;
+  if (kind.startsWith("kanban.")) return (await unseenInKanbanEdit(op.id, { userId: actor.userId, membership: actor.membership }, added, tenantId, systemId)) !== null;
+  if (kind.startsWith("member.")) return (await unseenMemberIds(viewer, added, tenantId, systemId)).length > 0;
+  if (kind.startsWith("crm.")) return (await crmSvc.crmApi.unseenCrmIds(viewer, added, tenantId, systemId)).length > 0;
+  return false;
+}
+
 /**
  * H2-R3 (ก4) ▸ คำสรุปของงานที่ไม่ใช่บัญชีหลังแก้ = ตัวสร้างคำสรุปของโมดูลนั้นเอง (ตัวเดียวกับตอนเสนอ) จากค่าที่แก้แล้ว ·
  *   โมดูล/แถวที่สร้างไม่ได้ = ชื่องาน + ทุกช่องของค่าใหม่ — ไม่มีทางไหนคงบรรทัดที่ขัดกับค่าที่จะลงมือ ◂
@@ -284,11 +309,12 @@ async function rebuiltSummary(ctx: ConvCtx, actor: AiMemberActor, row: { kind: s
     else if (row.kind.startsWith("member.")) text = await summarizeMemberPayload(ctx.tenantId, await cardViewers(ctx, actor, row.conversationId), p);
     else {
       const m = actor.membership;
-      const head = row.kind.startsWith("kanban.") ? await summarizeKanbanPayload(ctx.tenantId, p) : row.kind.startsWith("pos.") ? await summarizePosPayload(ctx.tenantId, { userId: actor.userId, role: m.role, unitAccess: m.unitAccess, permissions: m.permissions }, p) : null;
+      const head = row.kind.startsWith("kanban.") ? await summarizeKanbanPayload(ctx.tenantId, (await cardViewers(ctx, actor, row.conversationId)).map(({ userId, ...membership }) => ({ userId, membership })), p) : row.kind.startsWith("pos.") ? await summarizePosPayload(ctx.tenantId, { userId: actor.userId, role: m.role, unitAccess: m.unitAccess, permissions: m.permissions }, p) : null;
       // ตัวสร้างของสองโมดูลนี้ให้บรรทัดเดียว — บรรทัดถัดไปของใบเดิม (ถ้ามี) คงไว้เฉพาะที่ไม่มีค่าเก่า
+      //   การ์ดจากแชท (Q6) สร้างครบทุกบรรทัดเองแล้ว ⇒ ไม่ต่อของเดิม
       const stale = staleValues(before, input);
       const cut = row.summary.lastIndexOf(" (แก้แล้ว: ");
-      if (head) text = [head, ...(cut >= 0 ? row.summary.slice(0, cut) : row.summary).split("\n").slice(1).filter((l) => !stale.some((v) => l.includes(v)))].join("\n");
+      if (head) text = op.id === "cards.fromChat" ? head : [head, ...(cut >= 0 ? row.summary.slice(0, cut) : row.summary).split("\n").slice(1).filter((l) => !stale.some((v) => l.includes(v)))].join("\n");
     }
   } catch (e) {
     await logOps("WARN", "ai", "secretary.teach: สร้างคำสรุปใหม่หลังแก้ไม่สำเร็จ — ใช้รายละเอียดจากค่าที่แก้แทน", { tenantId: ctx.tenantId, detail: String(e).slice(0, 300) }).catch(() => {});
@@ -318,6 +344,10 @@ export async function editProposal(
   const checked = validateProposalInput(row.kind, merged);
   if (!checked.ok) return { ok: false, error: checked.error, message: checked.message };
 
+  if (typeof payload.systemId === "string" && (await pointsAtUnseen(ctx.tenantId, actor, row.kind, op, payload.systemId, addedValues(before, isRec(checked.input) ? checked.input : merged)))) {
+    return { ok: false, error: "invalid", message: `${MSG.invalid} — ${MSG.unseen}` };
+  }
+
   const prevEdited = isRec(payload._edited) ? payload._edited : null;
   const next: Record<string, unknown> = { ...payload, input: merged };
   // ช่องที่ทะเบียนแตกไว้ชั้นบนของ payload (การ์ดแสดงผล) ให้ตรงกับ input ใหม่
@@ -338,7 +368,7 @@ export async function editProposal(
     const { acknowledge: _ack, ...real } = (await fillDocVatDefaults(op.id, ctx.tenantId, payload.systemId, merged)) as Record<string, unknown>; // = input ที่จะลงมือจริง
     void _ack;
     const prefix = isRec(payload._fence) && isRec(payload._fence.batch) ? /^(.{1,300}?) — /.exec(row.summary)?.[1] : undefined; // ใบในชุด: หัวข้อของรายการนำหน้าคำสรุป (proposeBatch)
-    base = `${prefix ? `${prefix} — ` : ""}${await summarizeAccountOp(op.id, real, params, ctx.tenantId, payload.systemId)}`;
+    base = `${prefix ? `${prefix} — ` : ""}${await summarizeAccountOp(op.id, real, params, ctx.tenantId, payload.systemId, await cardViewers(ctx, actor, row.conversationId))}`;
     const facts = await accountFenceFacts(op.id, real, params, ctx.tenantId, payload.systemId);
     const { amountUnknown: _old, ...kept } = isRec(payload._fence) ? payload._fence : {};
     void _old;
