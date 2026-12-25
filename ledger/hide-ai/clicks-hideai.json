@@ -1,8 +1,95 @@
 {
  "ownAi": false,
- "total": 360,
+ "total": 368,
  "hiddenHits": [],
  "all": [
+  {
+   "route": "/",
+   "id": "drawer-member",
+   "nav": [
+    "/",
+    "/",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/",
+   "id": "drawer-crm",
+   "nav": [
+    "/",
+    "/",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/",
+   "id": "sec-top-biz",
+   "nav": [
+    "/",
+    "/"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/",
+   "id": "sec-top-sys-approvals",
+   "nav": [
+    "/",
+    "/",
+    "/secretary/inbox"
+   ],
+   "now": "/secretary/inbox",
+   "hiddenHit": []
+  },
+  {
+   "route": "/",
+   "id": "sec-top-calendar",
+   "nav": [
+    "/",
+    "/",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/",
+   "id": "sec-top-sys-s-chat",
+   "nav": [
+    "/",
+    "/",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
+  {
+   "route": "/",
+   "id": "sec-top-team",
+   "nav": [
+    "/",
+    "/",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/",
+   "id": "sec-top-sys-settings",
+   "nav": [
+    "/",
+    "/",
+    "/secretary/settings"
+   ],
+   "now": "/secretary/settings",
+   "hiddenHit": []
+  },
   {
    "route": "/secretary/inbox",
    "id": "drawer-member",
@@ -278,6 +365,16 @@
   },
   {
    "route": "/secretary/calendar",
+   "id": "sec-top-new",
+   "nav": [
+    "/secretary/calendar",
+    "/secretary/calendar"
+   ],
+   "now": "/secretary/calendar",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/calendar",
    "id": "sec-top-sys-settings",
    "nav": [
     "/secretary/calendar",
@@ -285,16 +382,6 @@
     "/secretary/settings"
    ],
    "now": "/secretary/settings",
-   "hiddenHit": []
-  },
-  {
-   "route": "/secretary/calendar",
-   "id": "sec-top-new",
-   "nav": [
-    "/secretary/calendar",
-    "/secretary/calendar"
-   ],
-   "now": "/secretary/calendar",
    "hiddenHit": []
   },
   {
@@ -1935,7 +2022,7 @@
    "nav": [
     "/secretary/settings/customers",
     "/secretary/settings/customers",
-    "/?open=%2Fapp%2F&t=1798087753830"
+    "/?open=%2Fapp%2F&t=1798161338495"
    ],
    "now": "/",
    "hiddenHit": []
@@ -1946,7 +2033,7 @@
    "nav": [
     "/secretary/settings/customers",
     "/secretary/settings/customers",
-    "/?open=%2Fapp%2F&t=1798087757843"
+    "/?open=%2Fapp%2F&t=1798161342278"
    ],
    "now": "/",
    "hiddenHit": []
@@ -2203,6 +2290,16 @@
   },
   {
    "route": "/secretary/help",
+   "id": "sec-top-new",
+   "nav": [
+    "/secretary/help",
+    "/secretary/help"
+   ],
+   "now": "/secretary/help",
+   "hiddenHit": []
+  },
+  {
+   "route": "/secretary/help",
    "id": "sec-top-sys-settings",
    "nav": [
     "/secretary/help",
@@ -2210,16 +2307,6 @@
     "/secretary/settings"
    ],
    "now": "/secretary/settings",
-   "hiddenHit": []
-  },
-  {
-   "route": "/secretary/help",
-   "id": "sec-top-new",
-   "nav": [
-    "/secretary/help",
-    "/secretary/help"
-   ],
-   "now": "/secretary/help",
    "hiddenHit": []
   },
   {

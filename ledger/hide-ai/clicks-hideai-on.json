@@ -1,6 +1,6 @@
 {
  "ownAi": true,
- "total": 385,
+ "total": 390,
  "hiddenHits": [
   {
    "route": "/secretary/inbox",
@@ -270,6 +270,60 @@
   }
  ],
  "all": [
+  {
+   "route": "/",
+   "id": "drawer-member",
+   "nav": [
+    "/",
+    "/",
+    "/member"
+   ],
+   "now": "/member",
+   "hiddenHit": []
+  },
+  {
+   "route": "/",
+   "id": "drawer-crm",
+   "nav": [
+    "/",
+    "/",
+    "/crm"
+   ],
+   "now": "/crm",
+   "hiddenHit": []
+  },
+  {
+   "route": "/",
+   "id": "sec-top-biz",
+   "nav": [
+    "/",
+    "/"
+   ],
+   "now": "/",
+   "hiddenHit": []
+  },
+  {
+   "route": "/",
+   "id": "sec-top-team",
+   "nav": [
+    "/",
+    "/",
+    "/secretary/staff"
+   ],
+   "now": "/secretary/staff",
+   "hiddenHit": []
+  },
+  {
+   "route": "/",
+   "id": "sec-top-sys-s-chat",
+   "nav": [
+    "/",
+    "/",
+    "/customers"
+   ],
+   "now": "/customers",
+   "hiddenHit": []
+  },
   {
    "route": "/secretary/inbox",
    "id": "drawer-member",
@@ -2265,7 +2319,7 @@
    "nav": [
     "/secretary/settings/customers",
     "/secretary/settings/customers",
-    "/?open=%2Fapp%2F&t=1798089509108"
+    "/?open=%2Fapp%2F&t=1798162884997"
    ],
    "now": "/",
    "hiddenHit": []
@@ -2316,7 +2370,7 @@
    "nav": [
     "/secretary/settings/customers",
     "/secretary/settings/customers",
-    "/?open=%2Fapp%2F&t=1798089529688"
+    "/?open=%2Fapp%2F&t=1798162904181"
    ],
    "now": "/",
    "hiddenHit": []
@@ -2327,7 +2381,7 @@
    "nav": [
     "/secretary/settings/customers",
     "/secretary/settings/customers",
-    "/?open=%2Fapp%2F&t=1798089533633"
+    "/?open=%2Fapp%2F&t=1798162908099"
    ],
    "now": "/",
    "hiddenHit": []

@@ -56,7 +56,7 @@ const boxOf = (page, id) =>
       const r = e.getBoundingClientRect();
       if (!r.width) continue;
       const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-      if (top && (e === top || e.contains(top))) return { x: Math.round(r.x), y: Math.round(r.y), r: Math.round(r.right), b: Math.round(r.bottom), cx: r.x + r.width / 2, cy: r.y + r.height / 2, inStrip: !!e.closest('[data-testid="sec-top-strip"]'), selected: e.getAttribute("aria-selected") };
+      if (top && (e === top || e.contains(top))) return { x: Math.round(r.x), y: Math.round(r.y), r: Math.round(r.right), b: Math.round(r.bottom), cx: r.x + r.width / 2, cy: r.y + r.height / 2, inStrip: !!e.closest('[data-testid="sec-top-strip"]'), bg: getComputedStyle(e).backgroundColor };
     }
     return null;
   }, id);
@@ -129,9 +129,12 @@ try {
   }
   {
     const { page } = await open("/");
+    const idle = await boxOf(page, SET);
     await tap(page, SET);
     const b = await boxOf(page, SET);
-    chk("B2", "ปิด: แตะ ⚙ จากหน้าหลัก (ไม่เลื่อนแถบ) ⇒ หน้าตั้งค่า และ ⚙ ทึบ", at(page) === "/secretary/settings" && b?.selected === "true", JSON.stringify({ at: at(page), b }));
+    // react-native-web ไม่แปลง accessibilityState เป็น aria-selected ⇒ ดูสีพื้นปุ่มจริง: พัก = ขาว · อยู่หน้าตั้งค่า = ทึบเข้ม
+    const lum = (x) => (x?.bg.match(/[\d.]+/g) ?? []).slice(0, 3).reduce((q, v) => q + Number(v) / 3, 0);
+    chk("B2", "ปิด: แตะ ⚙ จากหน้าหลัก (ไม่เลื่อนแถบ) ⇒ หน้าตั้งค่า และ ⚙ ทึบ", at(page) === "/secretary/settings" && !!idle && !!b && lum(idle) > 200 && lum(b) < 80, JSON.stringify({ at: at(page), idle: idle?.bg, on: b?.bg }));
     await page.close();
   }
   {
