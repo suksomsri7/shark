@@ -22,6 +22,7 @@ import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { crmCan } from "../access";
 import { getCrmSettings } from "../settings";
 import { CRM_DENY_TH, crmScopesCan } from "./actor";
+import { NAMED_TARGET_OPS, proposalTargets } from "./proposal-targets";
 import { CRM_OPS } from "./registry";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -293,9 +294,9 @@ const thaiWhen = (v: unknown): string => {
 };
 
 /** สรุปภาษาไทยของข้อเสนอ (การ์ดยืนยัน) — บอกว่ากำลังจะทำอะไร ไม่อ่านข้อมูลของร้านเพิ่ม */
-async function summarize(p: Prepared, tenantId: string, systemId: string): Promise<string> {
+async function summarize(p: Prepared, tenantId: string, systemId: string, targets: readonly string[] = []): Promise<string> {
   const b = isRecord(p.input) ? p.input : {};
-  const parts: string[] = [p.op.label];
+  const parts: string[] = [p.op.label, ...targets];
   const name = [b.firstName, b.lastName].filter((x) => typeof x === "string" && x).join(" ");
   if (name) parts.push(`"${name}"`);
   if (typeof b.name === "string" && b.name) parts.push(`"${b.name}"`);
@@ -341,8 +342,8 @@ async function summarize(p: Prepared, tenantId: string, systemId: string): Promi
     if (isRecord(b.nextTask)) parts.push(`งานถัดไป "${String(b.nextTask.title)}" กำหนด ${thaiWhen(b.nextTask.dueAt)}`);
   }
   if (p.op.id === "contacts.consents.set") parts.push(`ช่องทาง ${String(b.channel)}`, b.granted ? "ลูกค้ายินยอมให้ติดต่อ" : "ลูกค้าถอนความยินยอม");
-  if (p.op.id === "deals.pipeline.set") parts.push("ไปขั้นแรกของสายงานที่เลือก");
-  if (p.op.id === "companies.setParent") parts.push(b.parentCompanyId === null ? "เอาบริษัทแม่ออก" : "ตั้งเป็นบริษัทที่เลือก");
+  if (p.op.id === "deals.pipeline.set") parts.push("ไปขั้นแรกของสายงานนั้น");
+  if (p.op.id === "companies.setParent" && b.parentCompanyId === null) parts.push("เอาบริษัทแม่ออก");
   return parts.join(" · ");
 }
 
@@ -360,7 +361,7 @@ function flatPayload(p: Prepared): Record<string, unknown> {
 export type CrmToolOutcome =
   | { mode: "error"; error: string }
   | { mode: "read"; result: unknown }
-  | { mode: "propose"; kind: string; summary: string; payload: Record<string, unknown> };
+  | { mode: "propose"; kind: string; summary: string; payload: Record<string, unknown>; /** สรุปที่ส่งกลับผู้เรียก เมื่อต่างจากการ์ดของคนอนุมัติ (คีย์ API ไม่ได้ชื่อลูกค้า) */ reply?: string };
 
 const NO_SYSTEM = "ร้านนี้ยังไม่ได้เปิดระบบ CRM — เปิดระบบ CRM ก่อนแล้วค่อยสั่งอีกครั้ง";
 const V1_TH = "ระบบ CRM นี้ยังใช้หน้าจอรุ่นเดิม — ผู้ช่วยทำรายการนี้ให้ได้เมื่อเจ้าของร้านเปิดใช้ CRM ใหม่แล้ว";
@@ -395,11 +396,16 @@ export async function runCrmTool(ctx: CrmToolCtx, name: string, rawArgs: unknown
         const seen = await get({ tenantId: ctx.tenantId, systemId: system.id, actorUserId: asker.userId }, memberActorOfViewer(asker), prepared.params.id ?? "").then(() => true, () => false);
         if (!seen) return { mode: "error", error: "ไม่พบค่าคอมมิชชันนี้" };
       }
+      // S1/S2 ▸ การ์ดบอกชื่อเป้าหมาย ⇒ คนที่เสนอต้องเห็นเป้าหมายก่อน · คีย์ API (ไม่มีคน): การ์ดมีชื่อ แต่คำตอบถึงคีย์ไม่มี ◂
+      const who = NAMED_TARGET_OPS.has(prepared.op.id) ? await viewerOf(ctx) : null;
+      const t = await proposalTargets({ tenantId: ctx.tenantId, systemId: system.id }, who ? memberActorOfViewer(who) : null, prepared.op.id, prepared.input, prepared.params);
+      if (!t.ok) return { mode: "error", error: t.error };
       // ผู้ช่วยไม่เคยเขียนเอง — สิทธิ์ตรวจตอนคนกดยืนยัน ไม่ใช่ตอนนี้
       return {
         mode: "propose",
         kind: crmKindOf(prepared.op.id),
-        summary: await summarize(prepared, ctx.tenantId, system.id),
+        summary: await summarize(prepared, ctx.tenantId, system.id, t.names),
+        ...(t.names.length > 0 && !who ? { reply: await summarize(prepared, ctx.tenantId, system.id) } : {}),
         payload: { ...flatPayload(prepared), opId: prepared.op.id, input: prepared.input, params: prepared.params, systemId: system.id },
       };
     }
@@ -525,6 +531,12 @@ export async function dispatchCrmKind(ctx: CrmToolCtx, kind: string, rawPayload:
     });
     const d = op.kind !== "read" && isRecord(env.data) ? env.data : {};
     const title = isRecord(d.deal) && typeof d.deal.title === "string" ? d.deal.title : isRecord(d.contact) && typeof d.contact.name === "string" ? d.contact.name : null;
+    if (!title && NAMED_TARGET_OPS.has(op.id)) {
+      // บันทึกไปแล้ว ⇒ อ่านชื่อไม่สำเร็จ (หรือคนกดมองไม่เห็นแล้ว) ห้ามทำให้ผลเป็นล้มเหลว
+      const viewer = { userId: ctx.userId ?? "", role: ctx.role ?? "STAFF", unitAccess: ctx.unitAccess ?? [], permissions: ctx.permissions ?? {} };
+      const t = await proposalTargets({ tenantId: ctx.tenantId, systemId: system.id }, memberActorOfViewer(viewer), op.id, parsed.input, params).catch(() => null);
+      if (t?.ok && t.names.length > 0) return `${op.label}เรียบร้อยแล้ว — ${t.names.join(" · ")}`;
+    }
     return title ? `${op.label}เรียบร้อยแล้ว — "${title}"` : `${op.label}เรียบร้อยแล้ว`;
   } catch (e) {
     throw new Error(mapError(e).message_th);

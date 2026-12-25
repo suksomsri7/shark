@@ -73,11 +73,15 @@ export const contactsFound: Filter = async (data, ctx) => {
   return asAllowed({ items: rows, nextCursor: null }, ctx);
 };
 
-/** คำสั่งเขียนที่คืนลูกค้าทั้งแถว: หน้าเว็บบอกแค่ว่า "ผูกจากแชทแล้ว" ⇒ ไม่ส่งรหัส LINE และรหัสตัวตนกลาง */
+/** ลูกค้าทั้งแถว (รายคน/รายการ): หน้าเว็บบอกแค่ว่า "ผูกจากแชทแล้ว" ⇒ ไม่ส่งรหัส LINE และรหัสตัวตนกลาง · ส่งธง `hasLine` แทน */
+const contactRow = (v: unknown): unknown => {
+  if (!isRow(v) || !("lineUserId" in v || "partyId" in v)) return v;
+  const { partyId: _party, lineUserId, ...contact } = v;
+  return { ...contact, hasLine: !!lineUserId };
+};
 export const contactAsOnWeb: Filter = async (data, ctx) => {
-  if (!isRow(data) || !isRow(data.contact)) return asAllowed(data, ctx);
-  const { partyId: _party, lineUserId: _line, ...contact } = data.contact;
-  return asAllowed({ ...data, contact }, ctx);
+  if (!isRow(data)) return asAllowed(data, ctx);
+  return asAllowed({ ...data, ...("contact" in data ? { contact: contactRow(data.contact) } : {}), ...(Array.isArray(data.items) ? { items: data.items.map(contactRow) } : {}) }, ctx);
 };
 
 /** บริษัท: รหัสตัวตนกลางและรหัสผู้ติดต่อบัญชีเป็นของภายใน — หน้าเว็บไม่แสดง */

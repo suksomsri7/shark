@@ -53,7 +53,7 @@ export function crmTools(): AiTool[] {
         { tenantId: ctx.tenantId },
         { conversationId: ctx.conversationId, kind: outcome.kind as ProposalKind, summary: outcome.summary, payload: outcome.payload },
       );
-      return JSON.stringify({ proposalId: p.id, summary: summaryHead(outcome.summary), waiting: pendingConfirmation });
+      return JSON.stringify({ proposalId: p.id, summary: summaryHead(outcome.reply ?? outcome.summary), waiting: pendingConfirmation });
     },
     };
   });
