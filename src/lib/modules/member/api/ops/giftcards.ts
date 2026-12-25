@@ -62,6 +62,7 @@ const list = defineMemberOp({
   async handler({ actor, input }) {
     const b = await loyaltyCtx(actor);
     const res = await giftcard.list(giftCardCtx(b), {
+      viewer: memberActorOf(actor),
       ...(input.status ? { status: input.status } : {}),
       ...(input.q ? { q: input.q } : {}),
       ...(input.take ? { take: input.take } : {}),
@@ -286,7 +287,7 @@ const postingsPending = defineMemberOp({
   rate: "report",
   action: "member.giftcard.manage",
   summary:
-    "Gift card sales and top-ups whose money was taken but which are not in the accounting book yet, oldest first (up to 200; `total` counts them all). `reason` says why: `not_tried`, `temporary` and `waiting_sale` are retried by the daily job; `period_closed`, `legal_ack`, `book_unlinked` and `rejected` need a person to fix the cause (the job keeps retrying, at most 7 days apart); `needs_decision` is an older sale or top-up that is never posted on its own, because the shop may already have booked it by hand; `sale_excluded` is a top-up of a card whose sale was marked as not to be posted. `needsAction: true` means a person has to act. Answer a row with `giftcards.postings.post` or `giftcards.postings.dismiss`. `status=dismissed` lists the rows marked as not to be posted, with the reason given in `message`. Cards sold while posting to the book was off, or before the point of sale was linked to a book, are not listed: they are never posted.",
+    "Gift card sales and top-ups whose money was taken but which are not in the accounting book yet, oldest first (up to 200; `total` counts them all). `reason` says why: `not_tried`, `temporary` and `waiting_sale` are retried by the daily job; `period_closed`, `legal_ack`, `book_unlinked` and `rejected` need a person to fix the cause (the job keeps retrying, at most 7 days apart); `needs_decision` is never posted on its own, because the shop may already have booked it by hand, there is no proof it was meant to be booked, or its point of sale was linked to another book after the money was taken (`message` says so); `sale_excluded` is a top-up of a card whose sale was marked as not to be posted. `needsAction: true` means a person has to act. Answer a row with `giftcards.postings.post` or `giftcards.postings.dismiss`. `status=dismissed` lists the rows marked as not to be posted, with the reason given in `message`. Cards sold while posting to the book was off, or before the point of sale was linked to a book, are not listed: they are never posted.",
   label: "รายการบัตรที่ยังไม่ลงบัญชี",
   input: z.object({ status: z.enum(["open", "dismissed"]).optional().describe("Default `open`.") }).strict(),
   test: "M5.2-S7",
@@ -306,7 +307,7 @@ const postingsPost = defineMemberOp({
   kind: "write",
   action: "member.giftcard.manage",
   summary:
-    "Post one row of `giftcards.postings.pending` to the accounting book now, dated the day the money was taken. Check first that the shop has not booked it by hand. Answers `posted: true` when it is in the book (also when it already was - it is never posted twice), or `posted: false` with `reason` and `message` when the book refuses it for now; the daily job then keeps trying, so do not send it again. A top-up can only be posted after the sale of its card (409 until then), and a row marked as not to be posted must be restored first (409).",
+    "Post one row of `giftcards.postings.pending` to the accounting book now, dated the day the money was taken. Check first that the shop has not booked it by hand. It goes to the book the point of sale is linked to now. Answers `posted: true` when it is in the book (also when it already was - it is never posted twice), or `posted: false` with `reason` and `message` when the book refuses it for now; the daily job then keeps trying, so do not send it again. A top-up can only be posted after the sale of its card (409 until then), and a row marked as not to be posted must be restored first (409).",
   label: "ลงบัญชีรายการบัตรที่ค้าง",
   test: "M5.2-S7",
   async handler({ actor, params, requestId }) {
@@ -324,7 +325,7 @@ const postingsDismiss = defineMemberOp({
   kind: "write",
   action: "member.giftcard.manage",
   summary:
-    "Mark one row of `giftcards.postings.pending` as already booked by hand, or not to be booked: the daily job and every other path then skip it. A reason is required and kept in the audit log (for example the voucher number). When the row is the sale of a card, the system also stops posting that card's top-ups, use and expiry, so the accountant looks after the whole card. Undo with `giftcards.postings.restore`. Refused (409) when the row is already in the book.",
+    "Mark one row of `giftcards.postings.pending` as already booked by hand, or not to be booked: the daily job and every other path then skip it. A reason is required and kept in the audit log (for example the voucher number). When the row is the sale of a card, the system also stops posting that card's top-ups, its expiry and use through `giftcards.use` or `wallet.apply`: the accountant books those by hand. It does NOT stop a SHARK POS bill paid with the card: that bill is still booked as usual and takes the amount off prepaid gift cards (Dr 2110), so nothing is booked by hand for it, and the liability of the sale (Cr 2110) must really be in the book or 2110 goes negative. Undo with `giftcards.postings.restore`. Refused (409) when the row is already in the book, or when it is the sale of a specified-service card that carried VAT: without that sale in the book, VAT would be charged again when the card is used. The shop owner gets an in-app notice.",
   label: "ทำเครื่องหมายว่าลงบัญชีเองแล้ว/ไม่ต้องลง",
   input: z.object({ reason: z.string().trim().min(5).max(300).describe("Why the system must not post it. Kept in the audit log.") }).strict(),
   test: "M5.2-S7",

@@ -20,7 +20,8 @@ import { inOwnBranches, seesAllBranches } from "./visibility";
 import { evaluateSensitiveAccess, logAccessMany, type MemberCtx, type SensitiveDecision, type SensitiveTarget } from "./privacy";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import * as fields from "./fields";
-import { isContactField, maskContactText, maskContactValue, maskPhone } from "./contact-mask";
+import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
+import { isContactField, latin, looksLikeContact, maskContactText, maskContactValue, maskPhone, maskStrangerPhone } from "./contact-mask";
 import { displayOf, phoneVariants, pointsOfMany } from "./profile";
 import { getTierRules, type RuleCondition } from "./tiers";
 import { memberSourceLabel } from "./member-source-labels";
@@ -187,19 +188,61 @@ export async function visibleMemberIds(ctx: Pick<MemberCtx, "tenantId" | "system
 }
 
 /**
- * คำค้นที่ใช้กับสมาชิกซึ่งเห็นได้เพราะสวิตช์เท่านั้น: ชื่อ · รหัสสมาชิก · เบอร์/อีเมลเต็ม · 4 ตัวท้ายของเบอร์ (ส่วนที่จอแสดงอยู่แล้ว)
+ * ชื่อที่จะออกจอของคนดูคนนี้ — คนดูจำกัดสาขาและสวิตช์ "เห็นทุกสาขา" เปิด: ชื่อที่เป็นเบอร์/อีเมลของสมาชิกสาขาอื่นถูกปิดบัง · นอกนั้นคืนเดิม
+ * (โมดูลที่ถือของมีมูลค่าอ่านชื่อด้วย `memberRefs` ซึ่งไม่รู้จักคนดู)
+ */
+export async function namesForViewer(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor, names: Map<string, string>): Promise<Map<string, string>> {
+  if (names.size === 0 || !isUnitScoped(actor) || !(await seesAllBranches(ctx))) return names;
+  const own = await ownMemberIds(ctx, actor, [...names.keys()]);
+  return new Map([...names].map(([id, name]) => [id, own && !own.has(id) ? maskContactText(name) : name]));
+}
+
+/** เพดานค้นด้วยเบอร์/อีเมลเต็มต่อคน ในร้านที่เปิดสวิตช์ — จอเห็นเบอร์แบบปิดบัง การ "เจอ/ไม่เจอ" จึงใช้ไล่หลักที่เหลือได้ */
+const CONTACT_LOOKUPS = [
+  { limit: 30, windowMs: 60_000 },
+  { limit: 500, windowMs: 86_400_000 },
+] as const;
+/** คำค้นเดิมภายในหนึ่งนาทีนับครั้งเดียว (หน้าขายค้นเบอร์เดียวกันหลายรูปพร้อมกัน) */
+const recentLookups = new Map<string, { at: number; ok: Promise<boolean> }>();
+
+/** คำค้นเป็นเบอร์/อีเมลเต็มไหม → รูปมาตรฐานไว้นับ · ไม่ใช่ = null */
+function fullContact(q: string): string | null {
+  const v = latin(q).trim();
+  if (/^\S+@\S+$/.test(v)) return v.toLowerCase();
+  const digits = v.replace(/\D/g, "");
+  return digits.length >= 7 && /^\+?[\d\s().-]+$/.test(v) ? digits.replace(/^66(?=\d{8,9}$)/, "0") : null;
+}
+
+/** ยังค้นเบอร์/อีเมลเต็มของคนสาขาอื่นได้ไหม — นับทุกครั้งก่อนรู้ผล (รวมที่ไม่เจอ ไม่งั้นไล่เดาได้ไม่จำกัด) · คนสาขาตัวเองมีเบอร์นี้ = ไม่นับ */
+async function mayAskStrangers(ctx: MemberCtx, actor: MemberActor, own: Prisma.CustomerWhereInput, contact: string, match: Prisma.CustomerWhereInput[]): Promise<boolean> {
+  if ((await prisma.customer.count({ where: { tenantId: ctx.tenantId, memberSystemId: ctx.systemId, AND: [own, { OR: match }] } })) > 0) return true;
+  const who = `${ctx.tenantId}:${actor.keyId ? `k:${actor.keyId}` : `u:${actor.userId || "assistant"}`}`;
+  const now = Date.now();
+  for (const [k, r] of recentLookups) if (now - r.at > 60_000) recentLookups.delete(k);
+  const seen = recentLookups.get(`${who}:${contact}`);
+  if (seen) return seen.ok;
+  const ok = (async () => {
+    for (const r of CONTACT_LOOKUPS) if (!(await checkRateLimitDb(`member:contact-lookup:${who}:${r.windowMs}`, r)).ok) return false;
+    return true;
+  })();
+  recentLookups.set(`${who}:${contact}`, { at: now, ok });
+  return ok;
+}
+
+/**
+ * คำค้นที่ใช้กับสมาชิกซึ่งเห็นได้เพราะสวิตช์เท่านั้น: ชื่อ · รหัสสมาชิก · เบอร์/อีเมลเต็ม (มีเพดานต่อคน เกิน = ไม่เจอเฉย ๆ) · 4 ตัวท้ายของเบอร์ ≥ 10 หลัก (ส่วนที่จอแสดงอยู่แล้ว)
  * 🔴 เบอร์/อีเมลเทียบแบบเท่ากันตรง ๆ — ห้ามใช้ `mode: "insensitive"` (กลายเป็น ILIKE ⇒ `%`/`_` ในคำค้นถามบางส่วนได้อีก)
  */
-function strangerMatch(q: string): Prisma.CustomerWhereInput[] {
+async function strangerMatch(ctx: MemberCtx, actor: MemberActor, own: Prisma.CustomerWhereInput, q: string): Promise<Prisma.CustomerWhereInput[]> {
   const phones = phoneVariants(q);
+  const exact: Prisma.CustomerWhereInput[] = [{ phone: { in: phones } }, { phone2: { in: phones } }, { email: { in: [q, q.toLowerCase()] } }];
+  const contact = fullContact(q);
   // ชื่อเป็นเบอร์/อีเมลได้ (สมัครด้วยช่องทางเดียว บริการใช้ช่องทางนั้นเป็นชื่อ) ⇒ คำค้นที่ไม่มีตัวอักษรเทียบเฉพาะรหัสสมาชิก · ชื่อที่เป็นอีเมลไม่เทียบบางส่วน
   const lettered = /\p{L}/u.test(q);
   return [
     ...nameMatch(q).filter((w) => lettered || "memberCode" in w).map((w) => ({ AND: [w, { OR: [{ name: null }, { NOT: { name: { contains: "@" } } }] }] })),
-    { phone: { in: phones } },
-    { phone2: { in: phones } },
-    { email: { in: [q, q.toLowerCase()] } },
-    ...(/^\d{4}$/.test(q) ? [{ phone: { endsWith: q } }] : []),
+    ...(contact && (await mayAskStrangers(ctx, actor, own, contact, exact)) ? exact : []),
+    ...(/^\d{4}$/.test(q) ? [{ phone: { endsWith: `______${q}` } }] : []), // `_` = ตัวใดก็ได้หนึ่งตัว ⇒ เบอร์สั้นกว่า 10 หลัก (จอแสดงท้ายไม่ถึง 4) ไม่ตอบ
   ];
 }
 
@@ -228,7 +271,7 @@ async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersO
   const q = opts.q?.trim();
   if (q) {
     const any: Prisma.CustomerWhereInput = { OR: [...nameMatch(q), { phone: { contains: q } }, { phone2: { contains: q } }, { email: { contains: q, mode: "insensitive" } }] };
-    AND.push(own ? { OR: [{ AND: [own, any] }, ...strangerMatch(q)] } : any);
+    AND.push(own ? { OR: [{ AND: [own, any] }, ...(await strangerMatch(ctx, actor, own, q))] } : any);
   }
 
   if (opts.tier) {
@@ -252,17 +295,23 @@ async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersO
 
   if (opts.f && Object.keys(opts.f).length > 0) {
     const fieldCtx: fields.FieldCtx = { tenantId: ctx.tenantId, systemId: ctx.systemId, actorUserId: ctx.actorUserId };
-    AND.push(await fields.fieldFilterWhere(fieldCtx, opts.f));
+    const where = await fields.fieldFilterWhere(fieldCtx, opts.f);
+    AND.push(where);
     // กรองด้วยฟิลด์อ่อนไหว/เบอร์/อีเมล = ถามค่าของคนที่มองไม่เห็นค่าได้ ⇒ คนนอกสาขาตนไม่อยู่ในผล แม้สวิตช์ "เห็นทุกสาขา" เปิด
+    // ฟิลด์ข้อความอื่นมีเบอร์/ไอดีปนได้โดยชื่อฟิลด์ไม่บอก ⇒ คนนอกสาขาตนต้องตรงเต็มค่า (`=ค่า`) และค่าที่ถามต้องไม่ใช่รูปช่องทางติดต่อ — กรองบางส่วน/ไล่ช่วงตัวเลขไม่ได้
     if (own) {
       const layout = await fields.listLayout(fieldCtx);
       const byKey = new Map(layout.sections.flatMap((s) => s.fields).map((f) => [f.key, f]));
       const secret = sensitiveFieldsOf(layout);
       const closed = (k: string): boolean => {
         const f = byKey.get(k);
-        return !f || secret.has(k) || isContactField(f) || f.type === "LONG_TEXT"; // โน้ตยาวมีเบอร์/อีเมลปนได้
+        if (!f || secret.has(k) || isContactField(f) || f.type === "LONG_TEXT") return true; // โน้ตยาวมีเบอร์/อีเมลปนได้
+        const asked = String(opts.f?.[k] ?? "");
+        return (f.type === "TEXT" && looksLikeContact(asked)) || (f.type === "NUMBER" && asked.split("..").some(looksLikeContact)); // ช่วง "จาก..ถึง"
       };
+      const texts = Object.keys(opts.f).filter((k) => byKey.get(k)?.type === "TEXT" && !String(opts.f![k]).trim().startsWith("="));
       if (Object.keys(opts.f).some(closed)) AND.push(own);
+      else if (texts.length) AND.push({ OR: [own, await fields.fieldFilterWhere(fieldCtx, Object.fromEntries(texts.map((k) => [k, `=${String(opts.f![k]).trim()}`])))] });
     }
   }
 
@@ -395,7 +444,7 @@ async function toRows(ctx: MemberCtx, actor: MemberActor, rows: ListRow[]): Prom
       id: r.id,
       memberCode: r.memberCode ?? "",
       name: stranger ? maskContactText(displayNameOf(r)) : displayNameOf(r),
-      phoneMasked: maskPhone(r.phone),
+      phoneMasked: stranger ? maskStrangerPhone(r.phone) : maskPhone(r.phone),
       tier: t ? { key: t.key, name: t.name, color: t.color } : null,
       spent12mSatang: Number(r.spent12mSatang),
       visits12m: r.visits12m,

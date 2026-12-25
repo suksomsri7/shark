@@ -7,6 +7,7 @@
 import { Prisma } from "@prisma/client";
 import { logOps } from "@/lib/core/ops";
 import { coversUnit, isUnitScoped, type MemberActor } from "@/lib/modules/member/access";
+import * as account from "@/lib/modules/account";
 import { prisma } from "./db";
 import { GiftCardInputError, GiftCardNotFoundError, GiftCardStateError } from "./errors";
 import { pendingReloads, pendingSales, receiptEntryId, type PendingLoader, type PendingRow } from "./pending";
@@ -48,9 +49,7 @@ type SweepResult = { posted: number; left: number; timedOut: boolean };
 /** ลงบัญชีหนึ่งรายการผ่านทางเดียวกับตอนขาย/เติม (ลงซ้ำไม่ได้) · false = ยังค้าง (จดเหตุผลไว้แล้ว) */
 async function postRow(r: PendingRow): Promise<boolean> {
   if (r.type === "RELOAD") return service.postReload(r.tenantId, r.id);
-  if (await service.ensureGiftCardSalePosted(r.tenantId, r.giftCardId, { accountingLink: true })) return true;
-  await noteFailure(r, "book_unlinked");
-  return false;
+  return !!(await service.ensureGiftCardSalePosted(r.tenantId, r.giftCardId, { accountingLink: true }));
 }
 
 /** ลองไม่ผ่าน: เลื่อนรอบหน้าออกไปตามจำนวนรอบที่ลอง */
@@ -131,10 +130,10 @@ const sees = (actor: MemberActor, unitId: string): boolean => !isUnitScoped(acto
 function whyOpen(r: PendingRow, n: PostNote): { reason: PostReason; message: string | null; needsAction: boolean } {
   const as = (reason: PostReason, message = POST_MESSAGE[reason]) => ({ reason, message, needsAction: NEEDS_ACTION.has(reason) });
   if (r.state === "dismissed") return as("dismissed", n.why ?? null);
-  if (r.state === "decide") return as("needs_decision");
+  if (r.state === "decide") return as("needs_decision", r.moved ? "จุดขายนี้ถูกผูกเข้าสมุดบัญชีเล่มอื่นหลังรับเงิน ระบบจึงไม่ลงให้เอง — ให้ผู้ทำบัญชีดูว่ารายการนี้ต้องอยู่เล่มไหน: ลงในเล่มที่ผูกอยู่ตอนนี้ให้สั่งลง · ลงมือในเล่มเดิมแล้วให้ทำเครื่องหมายว่าไม่ต้องลง" : undefined);
   if (r.type === "RELOAD" && r.saleState !== "posted") {
     if (r.saleState === "auto") return as("waiting_sale");
-    if (r.saleState === "decide") return { reason: "waiting_sale", message: "การขายของบัตรใบนี้เป็นรายการเก่าที่รอคนตัดสิน — ตัดสินรายการขายก่อน แล้วรายการเติมนี้จึงจะลงได้", needsAction: true };
+    if (r.saleState === "decide") return { reason: "waiting_sale", message: "การขายของบัตรใบนี้รอคนตัดสิน — ตัดสินรายการขายก่อน แล้วรายการเติมนี้จึงจะลงได้", needsAction: true };
     return as("sale_excluded");
   }
   return as(n.reason, n.message ?? POST_MESSAGE[n.reason]);
@@ -184,31 +183,80 @@ async function rowFor(ctx: GiftCardCtx, actor: MemberActor, id: string): Promise
 }
 
 const ALREADY_POSTED = "รายการนี้ลงบัญชีแล้ว — ถ้าไม่ถูกต้อง ให้ผู้ทำบัญชีแก้ที่สมุดบัญชี";
+const HAS_ENTRY = "พบใบสำคัญของรายการนี้ในสมุดบัญชีแล้ว จึงทำเครื่องหมายไม่ได้ — สั่งลงรายการนี้เพื่อให้ระบบผูกใบที่มีอยู่ (ไม่ลงซ้ำ)";
+const VAT_CARD = "ทำเครื่องหมายไม่ได้: บัตรแลกบริการใบนี้ออกภาษีขายไปแล้วตอนขาย ถ้าระบบไม่ลงการขาย ภาษีจะถูกคิดซ้ำตอนใช้บัตร — ให้สั่งลงรายการนี้ ถ้าผู้ทำบัญชีลงใบสำคัญเองไว้แล้ว ให้กลับใบนั้นก่อน";
 
-/** เปลี่ยนแถวช่วยจำของรายการ + เขียน AuditLog (ใคร เหตุผล ช่องทาง) ในธุรกรรมเดียวใต้ล็อกแถวบัตร · ลงบัญชีไปแล้วระหว่างรอล็อก = ปฏิเสธ */
-async function decide(ctx: GiftCardCtx, actor: MemberActor, r: PendingRow, audit: PostingAudit, next: (n: PostNote) => PostNote | null): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+type Act = "post" | "dismiss" | "restore";
+/** ชื่อการกระทำใน AuditLog ต่อคำสั่ง (แยกจากการออก PIN ใหม่ซึ่งใช้ `member.giftcard.manage`) */
+const ACTION: Record<Act, string> = { post: "member.giftcard.posting.post", dismiss: "member.giftcard.posting.dismiss", restore: "member.giftcard.posting.restore" };
+
+/** ใบสำคัญรับล่วงหน้าของรายการนี้ที่มีอยู่จริงในสมุดเล่มใดก็ได้ของร้าน (การขายบัตรแลกบริการใช้คีย์ของบิล) */
+async function entryOf(r: PendingRow, saleId: string | null): Promise<string | null> {
+  if (r.type === "RELOAD") return receiptEntryId(r.tenantId, "GiftCardTxn", r.id);
+  return (await receiptEntryId(r.tenantId, "GiftCard", r.giftCardId)) ?? (saleId ? receiptEntryId(r.tenantId, "PosSale", saleId) : null);
+}
+
+/**
+ * เปลี่ยนแถวช่วยจำของรายการ + เขียน AuditLog (ใคร เหตุผล ยอด ช่องทาง) ในธุรกรรมเดียวใต้ล็อกแถวบัตร
+ * คืน `posted` = ลงสมุดไปแล้วระหว่างรอล็อก (สั่งลง = ถือว่าสำเร็จ · ทำเครื่องหมาย/ย้อน = ปฏิเสธ)
+ */
+async function decide(ctx: GiftCardCtx, actor: MemberActor, r: PendingRow, act: Act, input: { audit?: PostingAudit; reason?: string }, next: (n: PostNote) => PostNote | null): Promise<"ok" | "posted"> {
+  return prisma.$transaction(async (tx) => {
     const card = await lockCard(tx, r.giftCardId);
-    if (r.type === "SELL" ? card?.accountingDocId : await receiptEntryId(r.tenantId, "GiftCardTxn", r.id)) throw new GiftCardStateError(ALREADY_POSTED);
-    const note = next((await noteOf(r.tenantId, r.id, tx)) ?? parseNote(null));
-    if (!note) return;
+    const linked = r.type === "SELL" && !!card?.accountingDocId;
+    const entry = linked || (await entryOf(r, card?.saleId ?? null));
+    // การขายที่มีใบแล้วแต่ยังไม่ผูกกับบัตร: สั่งลง/ย้อนต้องผ่านได้ (การลงจะผูกใบที่มีให้) — ห้ามเฉพาะทำเครื่องหมายว่าไม่ต้องลง
+    if (linked || (entry && (act === "dismiss" || r.type === "RELOAD"))) {
+      if (act === "post") return "posted";
+      throw new GiftCardStateError(linked || r.type === "RELOAD" ? ALREADY_POSTED : HAS_ENTRY);
+    }
+    // ภาษีขายของบัตรชนิดนี้ออกพร้อมบิลขาย และ "ใช้แล้วไม่คิด VAT ซ้ำ" เชื่อได้เฉพาะเมื่อการขายอยู่ในสมุด (`carriesSaleVat`)
+    if (act === "dismiss" && r.type === "SELL" && card?.vatTiming === "SPECIFIED_SERVICE" && card.saleVatSatang > 0) throw new GiftCardStateError(VAT_CARD);
+    const was = (await noteOf(r.tenantId, r.id, tx)) ?? parseNote(null);
+    const note = next(was);
+    if (!note) return "ok";
     await saveNote(tx, r, note);
+    const keyId = typeof input.audit?.keyId === "string" ? input.audit.keyId : null;
+    const userId = ctx.actorUserId ?? actor.userId ?? null;
+    const row = { txnId: r.id, type: r.type, satang: r.satang };
     await tx.auditLog.create({
-      data: { tenantId: ctx.tenantId, unitId: r.unitId, actorType: "USER", actorId: ctx.actorUserId ?? actor.userId ?? null, action: "member.giftcard.manage", targetType: "GiftCard", targetId: r.giftCardId, after: { ...audit, txnId: r.id, satang: r.satang } as Prisma.InputJsonValue },
+      data: {
+        tenantId: ctx.tenantId,
+        unitId: r.unitId,
+        ...(keyId ? { actorType: "API_KEY" as const, actorId: keyId } : { actorType: "USER" as const, actorId: userId }),
+        action: ACTION[act],
+        targetType: "GiftCard",
+        targetId: r.giftCardId,
+        before: { state: r.state, reason: was.reason },
+        after: { ...input.audit, ...row, ...(keyId && userId ? { keyOwnerId: userId } : {}), reason: input.reason ?? null } as Prisma.InputJsonValue,
+      },
     });
+    if (act === "dismiss") await tellOwners(tx, r, input.reason ?? "", keyId ? null : userId);
+    return "ok";
   });
+}
+
+/** แจ้งเจ้าของร้าน (กล่องแจ้งเตือนในแอป) ว่ามีคนสั่งไม่ให้ระบบลงบัญชี — ในธุรกรรมเดียวกัน · คนสั่งเป็นเจ้าของเอง = ไม่แจ้งตัวเอง */
+async function tellOwners(tx: Prisma.TransactionClient, r: PendingRow, reason: string, byUserId: string | null): Promise<void> {
+  const owners = await tx.membership.findMany({ where: { tenantId: r.tenantId, role: "OWNER", acceptedAt: { not: null } }, select: { userId: true } });
+  const to = [...new Set(owners.map((o) => o.userId))].filter((id) => id !== byUserId);
+  const what = `${r.type === "SELL" ? "การขาย" : "การเติมเงิน"}บัตร ${service.maskNumber(r.number)} ยอด ${(r.satang / 100).toLocaleString("th-TH")} บาท`;
+  if (to.length) await tx.appNotification.createMany({ data: to.map((recipientUserId) => ({ tenantId: r.tenantId, recipientUserId, title: "มีคนสั่งไม่ให้ลงบัญชีรายการบัตรกำนัล", body: `${what} · เหตุผล: ${reason}` })) });
 }
 
 /** ก่อนถูกกันไว้ รายการนี้เป็นแบบไหน (ใช้ตอนย้อน): ที่รอคนตัดสิน ต้องกลับไปรอคนตัดสิน ห้ามกลายเป็นลงเอง */
 const holdBefore = (r: PendingRow, n: PostNote): PostHold | undefined => (r.state === "decide" ? "ASK" : n.hold);
 
-/** "ลงเองแล้ว/ไม่ต้องลง": ระบบจะไม่ลงรายการนี้อีกไม่ว่าทางไหน จนกว่าจะย้อน · ทำซ้ำได้ */
+/**
+ * "ลงเองแล้ว/ไม่ต้องลง": ระบบจะไม่ลงรายการนี้อีกไม่ว่าทางไหน จนกว่าจะย้อน · ทำซ้ำได้
+ * 🔴 การขายที่ถูกกันไว้: การใช้บัตรเป็นวิธีชำระที่หน้าขายยังลง Dr 2110 ตามบิล (`pos/account-bridge.ts`) ⇒ คนที่ลงเองต้องลงหนี้สิน 2110 ของการขายไว้จริง
+ */
 export async function dismissPosting(ctx: GiftCardCtx, actor: MemberActor, input: { id: string; reason: string; audit?: PostingAudit }): Promise<{ id: string; dismissed: true }> {
   const why = String(input.reason ?? "").trim();
   if (why.length < 5) throw new GiftCardInputError("ใส่เหตุผลอย่างน้อย 5 ตัวอักษร เช่น เลขใบสำคัญที่ลงไว้แล้ว");
   const r = await rowFor(ctx, actor, input.id);
   if (!r) throw new GiftCardStateError(ALREADY_POSTED);
-  await decide(ctx, actor, r, { ...input.audit, reason: why }, (n) => {
+  await decide(ctx, actor, r, "dismiss", { ...input, reason: why }, (n) => {
     if (n.hold === "DISMISSED") return null;
     const was = holdBefore(r, n);
     return { ...n, hold: "DISMISSED", why: why.slice(0, 300), ...(was ? { was } : {}) };
@@ -220,7 +268,7 @@ export async function dismissPosting(ctx: GiftCardCtx, actor: MemberActor, input
 export async function restorePosting(ctx: GiftCardCtx, actor: MemberActor, input: { id: string; audit?: PostingAudit }): Promise<{ id: string; dismissed: false }> {
   const r = await rowFor(ctx, actor, input.id);
   if (!r) throw new GiftCardStateError(ALREADY_POSTED);
-  await decide(ctx, actor, r, input.audit ?? {}, (n) => {
+  await decide(ctx, actor, r, "restore", { audit: input.audit, reason: parseNote(r.note).why }, (n) => {
     if (n.hold !== "DISMISSED") return null;
     const { hold: _h, was, why: _w, nextAt: _n, ...rest } = n;
     return { ...rest, ...(was ? { hold: was } : {}) };
@@ -231,8 +279,8 @@ export async function restorePosting(ctx: GiftCardCtx, actor: MemberActor, input
 export type PostNowResult = { id: string; posted: boolean; reason: PostReason | null; message: string | null };
 
 /**
- * "ลงรายการนี้เลย": คนยืนยันแล้วว่ายังไม่มีในสมุด ⇒ ลงทันที · ยังลงไม่ได้ (งวดปิด ฯลฯ) = `posted: false` พร้อมเหตุ และงานรายวันรับช่วงต่อจนสำเร็จ
- * ทำซ้ำได้: ลงแล้ว = `posted: true` โดยไม่ลงซ้ำ
+ * "ลงรายการนี้เลย": คนยืนยันแล้วว่ายังไม่มีในสมุด ⇒ ลงทันทีเข้าสมุดที่จุดขายผูกอยู่ตอนสั่ง · ยังลงไม่ได้ (งวดปิด ฯลฯ) = `posted: false` พร้อมเหตุ และงานรายวันรับช่วงต่อจนสำเร็จ
+ * ทำซ้ำ/สั่งพร้อมกันสองคนได้: ลงแล้ว = `posted: true` โดยไม่ลงซ้ำ
  */
 export async function postNow(ctx: GiftCardCtx, actor: MemberActor, input: { id: string; audit?: PostingAudit }): Promise<PostNowResult> {
   const done: PostNowResult = { id: input.id, posted: true, reason: null, message: null };
@@ -240,11 +288,13 @@ export async function postNow(ctx: GiftCardCtx, actor: MemberActor, input: { id:
   if (!r) return done;
   if (r.state === "dismissed") throw new GiftCardStateError("รายการนี้ถูกทำเครื่องหมายว่าไม่ต้องลง — ย้อนเครื่องหมายก่อนจึงจะสั่งลงได้");
   if (r.type === "RELOAD" && r.saleState !== "posted") throw new GiftCardStateError(r.saleState === "auto" || r.saleState === "decide" ? "การขายของบัตรใบนี้ยังไม่ลงบัญชี — สั่งลงรายการขายก่อน แล้วค่อยลงรายการเติม" : (POST_MESSAGE.sale_excluded as string));
-  await decide(ctx, actor, r, input.audit ?? {}, (n) => {
+  const book = await account.posBookId(r.tenantId, r.posSystemId);
+  const out = await decide(ctx, actor, r, "post", { audit: input.audit }, (n) => {
     if (n.hold === "DISMISSED") throw new GiftCardStateError("รายการนี้เพิ่งถูกทำเครื่องหมายว่าไม่ต้องลง — โหลดรายการใหม่อีกครั้ง");
-    const { nextAt: _n, sweeps: _s, ...rest } = n;
-    return { ...rest, hold: "APPROVED" };
+    const { nextAt: _n, sweeps: _s, book: old, ...rest } = n;
+    return { ...rest, hold: "APPROVED", ...(book ?? old ? { book: book ?? old } : {}) };
   });
+  if (out === "posted") return done;
   const ok = await postRow(r).catch(() => false); // เหตุผลถูกจดไว้บนรายการแล้ว
   if (ok) return done;
   const note = await noteOf(r.tenantId, r.id);

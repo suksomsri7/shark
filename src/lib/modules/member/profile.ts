@@ -25,7 +25,7 @@ import { systemForUnit, unitsForSystem } from "@/lib/modules/system/service";
 import { prisma } from "./db";
 import { canReadMember, coversUnit, hasMemberPerm, type MemberActor } from "./access";
 import { inOwnBranches, seesAllBranches } from "./visibility";
-import { maskContactText, maskContactValue, maskIdentity, maskPhone } from "./contact-mask";
+import { maskContactText, maskContactValue, maskIdentity, maskPhone, maskStrangerPhone } from "./contact-mask";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import * as fields from "./fields";
 import * as sources from "./sources";
@@ -386,9 +386,9 @@ export function displayOf(
  * ตีกลับรอบ 2 ข้อ 2 — resolve id→ชื่อของฟิลด์ LOOKUP แบบ batch (1 query ต่อ target ที่ใช้จริงในหน้านั้น
  * ไม่ใช่ 1 query ต่อฟิลด์) ใช้ได้ทั้งฟิลด์ระบบ (homeUnitId target UNIT · ownerUserId target USER) และ
  * ฟิลด์กำหนดเอง (เช่น instructorId target EMPLOYEE) — id ที่หาไม่เจอ (ถูกลบไปแล้ว) ไม่ใส่ลง map
- * (`displayOf` คืน "(ถูกลบ)" เอง) · อ่านอย่างเดียวข้ามโมดูล (แบบเดียวกับ `connectionsOf`/`privacy.ts` — ดูหมายเหตุหัวไฟล์)
+ * (`displayOf` คืน "(ถูกลบ)" เอง) · `viewer` = คนดู: ปลายทางที่เป็นสมาชิกสาขาอื่น (เห็นเพราะสวิตช์) ชื่อที่เป็นเบอร์/อีเมลถูกปิดบัง · อ่านอย่างเดียวข้ามโมดูล (แบบเดียวกับ `connectionsOf`/`privacy.ts` — ดูหมายเหตุหัวไฟล์)
  */
-export async function resolveLookupNames(ctx: MemberCtx, entries: { target: string | undefined; id: string }[]): Promise<Map<string, string>> {
+export async function resolveLookupNames(ctx: MemberCtx, entries: { target: string | undefined; id: string }[], viewer?: MemberActor): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const byTarget = new Map<string, string[]>();
   for (const e of entries) {
@@ -429,8 +429,12 @@ export async function resolveLookupNames(ctx: MemberCtx, entries: { target: stri
           return;
         }
         case "CUSTOMER": {
-          const rows = await prisma.customer.findMany({ where: { tenantId: ctx.tenantId, id: { in: ids } }, select: { id: true, name: true, firstName: true, lastName: true, memberCode: true } });
-          for (const r of rows) out.set(r.id, r.name ?? ([r.firstName, r.lastName].filter(Boolean).join(" ") || r.memberCode || r.id));
+          const rows = await prisma.customer.findMany({ where: { tenantId: ctx.tenantId, id: { in: ids } }, select: { id: true, name: true, firstName: true, lastName: true, memberCode: true, homeUnitId: true } });
+          const hide = !!viewer && (await seesAllBranches(ctx));
+          for (const r of rows) {
+            const name = r.name ?? ([r.firstName, r.lastName].filter(Boolean).join(" ") || r.memberCode || r.id);
+            out.set(r.id, hide && !(await inOwnBranches(ctx, viewer, r)) ? maskContactText(name) : name);
+          }
           return;
         }
         default:
@@ -1251,6 +1255,7 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
       .flatMap((s) => s.fields)
       .filter((f) => f.type === "LOOKUP")
       .map((f) => ({ target: f.options.target, id: typeof bag[f.key] === "string" ? (bag[f.key] as string) : "" })),
+    actor.role === "CUSTOMER" ? undefined : actor,
   );
   const sections: Member360Section[] = [];
   for (const s of layout.sections) {
@@ -1333,7 +1338,7 @@ export async function getMember360(ctx: MemberCtx, actor: MemberActor, id: strin
       lastName: typedOrNull(customer.lastName),
       nickname: typedOrNull(customer.nickname),
       phone: own ? customer.phone : null,
-      phoneMasked: maskPhone(customer.phone),
+      phoneMasked: own ? maskPhone(customer.phone) : maskStrangerPhone(customer.phone),
       email: own ? customer.email : null,
       birthDate: customer.birthDate,
       gender: customer.gender,
@@ -1442,7 +1447,8 @@ export async function briefFor(ctx: MemberCtx, actor: MemberActor, customerIds: 
       // มองไม่เห็น = ไม่อยู่ในผลลัพธ์ (เงียบ — ไม่บอกว่ามีคนนี้อยู่จริง §6.4)
     }
   }
-  return (await briefsOf(ctx, visible)).map((b) => (strangers.has(b.id) ? { ...b, name: maskContactText(b.name) } : b));
+  const phoneOf = new Map(visible.map((r) => [r.id, r.phone]));
+  return (await briefsOf(ctx, visible)).map((b) => (strangers.has(b.id) ? { ...b, name: maskContactText(b.name), phoneMasked: maskStrangerPhone(phoneOf.get(b.id)) } : b));
 }
 
 // ───────────────────────── ตัวตนหลายช่องทาง (D18) ─────────────────────────

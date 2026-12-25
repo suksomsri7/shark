@@ -9,6 +9,7 @@
 
 import { z } from "zod";
 import { memberActorOf, memberCtxOf } from "../actor";
+import { countCardLookup } from "../app-loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
 import { applyOnSaleStandalone, getWallet, quoteApply } from "../../wallet";
@@ -96,7 +97,7 @@ const apply = defineMemberOp({
   kind: "write",
   action: "member.customer.update",
   summary:
-    "Actually spend the chosen rights on an open sale: vouchers are marked used, points are burned, the gift card is charged. Everything happens inside the sale's transaction, so if one right cannot be used nothing at all is spent.",
+    "Actually spend the chosen rights on an open sale: vouchers are marked used, points are burned, the gift card is charged. Everything happens inside the sale's transaction, so if one right cannot be used nothing at all is spent. A gift card in `choices` counts as a card lookup (same caps as `giftcards.balance`, 429 above them).",
   label: "ใช้สิทธิ์กับบิล",
   input: z
     .object({
@@ -108,6 +109,7 @@ const apply = defineMemberOp({
     .strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
+    if (input.choices.giftCard) await countCardLookup(actor); // คำตอบบอกได้ว่าเลขบัตรมีจริงไหม — ถังเดียวกับ balance/use/reload
     return jsonSafe(
       await applyOnSaleStandalone(memberCtxOf(actor), {
         saleId: input.saleId,

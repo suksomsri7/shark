@@ -163,6 +163,7 @@ const list = defineMemberOp({
   test: "M2.10-S1.1",
   async handler({ actor, input }) {
     const res = await voucher.listVouchers(memberScopedCtx(memberCtxOf(actor)), {
+      viewer: memberActorOf(actor),
       ...(input.status ? { status: input.status } : {}),
       ...(input.origin ? { origin: input.origin } : {}),
       ...(input.customerId ? { customerId: input.customerId } : {}),

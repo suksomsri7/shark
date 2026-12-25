@@ -27,6 +27,7 @@ import {
   logActivity,
   memberLimitError,
   memberRefs,
+  namesForViewer,
   type MemberActor,
 } from "@/lib/modules/member";
 import { prisma } from "./db";
@@ -222,6 +223,8 @@ export type ListVouchersOptions = {
   customerId?: string | null;
   q?: string | null;
   take?: number;
+  /** native M5a ▸ คนดู: ชื่อที่เป็นเบอร์/อีเมลของสมาชิกสาขาอื่นปิดบัง (ไม่ส่ง = งานเบื้องหลัง/หน้าเดิม) ◂ */
+  viewer?: MemberActor;
 };
 
 // ───────────────────────── ตัวช่วยพื้นฐาน ─────────────────────────
@@ -1265,7 +1268,9 @@ export async function listVouchers(ctx: VoucherCtx, opts: ListVouchersOptions = 
     { tenantId: ctx.tenantId, systemId: ctx.systemId, actorUserId: ctx.actorUserId ?? null },
     scan.map((r) => r.customerId),
   );
-  const nameById = new Map(refs.map((r) => [r.id, r.name]));
+  const names = new Map(refs.map((r) => [r.id, r.name]));
+  // native M5a ▸ ปิดก่อนค้น: คำค้นเทียบกับชื่อที่คนดูเห็น (ค้นบางส่วนของเบอร์ที่เป็นชื่อไม่ได้) ◂
+  const nameById = opts.viewer ? await namesForViewer(ctx, opts.viewer, names) : names;
 
   const all = scan.map((r) => {
     const config = configOf(r.config);

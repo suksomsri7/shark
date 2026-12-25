@@ -4,6 +4,8 @@
 // แถวช่วยจำหนึ่งแถวต่อรายการ: `GiftCardTxn` ชนิด ADJUST ยอด 0 (แบบเดียวกับแถว SUSPEND/PIN_REISSUE) `refType: POST_PENDING`
 //   · คีย์ `giftcard-post-<id ของรายการขาย/เติม>` ⇒ หนึ่งแถวต่อรายการ · `refId` = JSON ของ `PostNote`
 //   · เปิดในธุรกรรมเดียวกับเงิน เมื่อร้านเปิดลงบัญชีและจุดขายเชื่อมสมุดอยู่ตอนนั้น = หลักฐานว่า "โค้ดรุ่นนี้ต้องลงรายการนี้" · ลงสำเร็จ = ลบแถวทิ้ง
+//   · `book` = สมุดที่จุดขายผูกอยู่ตอนรับเงิน (หรือตอนคนสั่งลง) — ผูกเข้าสมุดอื่นทีหลัง = คนตัดสิน ไม่ลงผิดเล่มเงียบ ๆ
+//   · เติมตอนร้านปิดลงบัญชี = แถว `hold: OFF` (หลักฐานว่าตั้งใจไม่ลง ไม่งั้นแยกไม่ออกจากรายการที่หาย)
 //   · คนสั่ง "ลงเองแล้ว/ไม่ต้องลง" (`hold: DISMISSED`) = แถวอยู่ต่อ และทุกทางที่ลงบัญชีต้องข้ามรายการนั้น
 // 🔴 ทุกการเปลี่ยนแถวทำใต้ล็อกแถวบัตร (ตัวลงบัญชีถือล็อกเดียวกันตอนตัดสิน) ⇒ "ลง" กับ "ไม่ต้องลง" ชนกันไม่ได้
 
@@ -24,20 +26,22 @@ export const noteKeyOf = (txnId: string): string => `${NOTE_KEY}${txnId}`;
 /**
  * ทำไมยังไม่ลง: `not_tried` ยังไม่ได้ลอง · `temporary` ระบบสะดุด (รอบหน้าลองเอง) · `waiting_sale` รอการขายของบัตรใบนั้นลงก่อน ·
  * `period_closed` งวดบัญชีปิด · `legal_ack` ต้องยืนยันคำเตือน (เดือนที่ยื่นภาษีแล้ว) · `book_unlinked` จุดขายไม่ได้เชื่อมสมุดบัญชี · `rejected` บัญชีไม่รับด้วยเหตุอื่น ·
- * `needs_decision` รายการเก่าที่ระบบไม่ลงเองจนกว่าจะมีคนสั่ง · `sale_excluded` การขายของบัตรใบนั้นถูกกันไว้ไม่ให้ลง · `dismissed` คนทำเครื่องหมายว่าไม่ต้องลง
+ * `needs_decision` ระบบไม่ลงเองจนกว่าจะมีคนสั่ง (รับเงินก่อนจุดตัด · ไม่มีหลักฐาน · จุดขายย้ายไปสมุดอื่น) · `sale_excluded` การขายของบัตรใบนั้นถูกกันไว้ไม่ให้ลง · `dismissed` คนทำเครื่องหมายว่าไม่ต้องลง
  */
 export type PostReason = "not_tried" | "temporary" | "waiting_sale" | "period_closed" | "legal_ack" | "book_unlinked" | "rejected" | "needs_decision" | "sale_excluded" | "dismissed";
 /**
- * คำสั่งของคนต่อรายการ: `DISMISSED` ไม่ต้องลง · `APPROVED` สั่งลงแล้ว (ระบบลองให้จนสำเร็จ แม้เป็นรายการเก่า) · `ASK` ต้องมีคนตัดสินก่อน (แม้ใหม่)
- * 🔴 ชื่อช่อง `hold` `nextAt` ถูกอ่านจากข้อความ JSON ใน SQL ของ `pending.ts` — ห้ามเปลี่ยน
+ * คำสั่งของคนต่อรายการ: `DISMISSED` ไม่ต้องลง · `APPROVED` สั่งลงแล้ว (ระบบลองให้จนสำเร็จ แม้เป็นรายการเก่า) · `ASK` ต้องมีคนตัดสินก่อน (แม้ใหม่) · `OFF` (ระบบจดเอง) เติมตอนร้านปิดลงบัญชี = ไม่ลง ไม่ค้าง
+ * 🔴 ชื่อช่อง `hold` `nextAt` `book` ถูกอ่านจากข้อความ JSON ใน SQL ของ `pending.ts` — ห้ามเปลี่ยน
  */
-export type PostHold = "DISMISSED" | "APPROVED" | "ASK";
+export type PostHold = "DISMISSED" | "APPROVED" | "ASK" | "OFF";
 export type PostNote = {
   attempts: number;
   reason: PostReason;
   message: string | null;
   at: string | null;
   hold?: PostHold;
+  /** สมุดบัญชี (AppSystem.id) ที่รายการนี้ต้องลง */
+  book?: string;
   /** ค่า `hold` ก่อนถูกทำเครื่องหมายไม่ต้องลง (ใช้ตอนย้อน) · เหตุผลของคนทำเครื่องหมาย */
   was?: PostHold;
   why?: string;
@@ -67,7 +71,7 @@ export const POST_MESSAGE: Record<PostReason, string | null> = {
   legal_ack: "เดือนนี้ยื่นภาษีแล้ว ต้องให้ผู้ทำบัญชียืนยันก่อนลงรายการ",
   book_unlinked: "จุดขายที่รับเงินไม่ได้เชื่อมกับสมุดบัญชี — เชื่อมแล้วสั่งลงรายการนี้ได้เลย หรือรอให้ระบบลองใหม่เองภายใน 7 วัน",
   rejected: "บัญชีไม่รับรายการนี้ — ให้ผู้ทำบัญชีตรวจ",
-  needs_decision: "รายการเก่าที่ยังไม่พบในสมุดบัญชี ระบบจะไม่ลงให้จนกว่าจะมีคนสั่ง — ตรวจสมุดก่อน: ยังไม่มีให้สั่งลง · มีอยู่แล้วให้ทำเครื่องหมายว่าไม่ต้องลง",
+  needs_decision: "ยังไม่พบรายการนี้ในสมุดบัญชี และระบบไม่แน่ใจว่าร้านลงเองไว้หรือยัง จึงไม่ลงให้จนกว่าจะมีคนสั่ง — ตรวจสมุดก่อน: ยังไม่มีให้สั่งลง · มีอยู่แล้วให้ทำเครื่องหมายว่าไม่ต้องลง",
   sale_excluded: "การขายของบัตรใบนี้ถูกทำเครื่องหมายว่าไม่ต้องลง ระบบจึงไม่ลงรายการเติมนี้ — ให้ผู้ทำบัญชีดูแลรายการนี้ แล้วทำเครื่องหมายไว้เหมือนกัน",
   dismissed: null,
 };
@@ -85,9 +89,9 @@ const createNote = (tx: Tx, t: NotedTxn, note: PostNote) =>
     data: { tenantId: t.tenantId, giftCardId: t.giftCardId, type: "ADJUST", satang: 0, balanceAfter: t.balanceAfter, refType: POST_NOTE_REF, refId: JSON.stringify(note), idempotencyKey: noteKeyOf(t.id) },
   });
 
-/** เปิดแถวช่วยจำในธุรกรรมเดียวกับเงิน (ขาย/เติมตอนที่ต้องลงบัญชี) */
-export async function openNote(tx: Tx, t: NotedTxn): Promise<void> {
-  await createNote(tx, t, UNTRIED);
+/** เปิดแถวช่วยจำในธุรกรรมเดียวกับเงิน: ต้องลงบัญชีเข้าสมุด `book` · หรือ `hold: "OFF"` = ร้านปิดลงบัญชีอยู่ */
+export async function openNote(tx: Tx, t: NotedTxn, how: { book: string } | { hold: "OFF" }): Promise<void> {
+  await createNote(tx, t, { ...UNTRIED, ...how });
 }
 
 export async function noteOf(tenantId: string, txnId: string, db: Db = prisma): Promise<PostNote | null> {
@@ -96,8 +100,8 @@ export async function noteOf(tenantId: string, txnId: string, db: Db = prisma): 
 }
 
 /** ล็อกแถวบัตร (แถวเดียวกับที่การใช้/ลงบัญชีล็อก) แล้วคืนว่าการขายลงสมุดแล้วหรือยัง */
-export async function lockCard(tx: Tx, giftCardId: string): Promise<{ accountingDocId: string | null } | null> {
-  const rows = await tx.$queryRaw<{ accountingDocId: string | null }[]>`SELECT "accountingDocId" FROM "GiftCard" WHERE id = ${giftCardId} FOR UPDATE`;
+export async function lockCard(tx: Tx, giftCardId: string): Promise<{ accountingDocId: string | null; saleId: string | null; vatTiming: string; saleVatSatang: number } | null> {
+  const rows = await tx.$queryRaw<{ accountingDocId: string | null; saleId: string | null; vatTiming: string; saleVatSatang: number }[]>`SELECT "accountingDocId", "saleId", "vatTiming"::text AS "vatTiming", "saleVatSatang" FROM "GiftCard" WHERE id = ${giftCardId} FOR UPDATE`;
   return rows[0] ?? null;
 }
 
