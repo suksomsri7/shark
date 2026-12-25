@@ -11,6 +11,7 @@
 import { prisma } from "@/lib/core/db";
 import { createCardFromExternal } from "@/lib/modules/kanban/links";
 import { cardSubjectOf, getLifecyclePolicy, linkTaskCard, openTasksOf, type LifecyclePolicy } from "@/lib/modules/hr/lifecycle";
+import { lifeCardTitle } from "./hr-card-titles";
 import type { BridgeEvent } from "./kanban-bridges";
 
 const BKK_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -70,12 +71,11 @@ export async function onMilestoneDue(evt: BridgeEvent): Promise<void> {
   if (!employeeId || !dueDate || (milestone !== "PROBATION_END" && milestone !== "CONTRACT_END")) return;
   const who = await cardSubjectOf(t.hr, employeeId);
   if (!who) return;
-  const head = milestone === "PROBATION_END" ? "ครบทดลองงาน" : "สัญญาจ้างใกล้หมด";
   await createCardFromExternal(
     { tenantId: evt.tenantId, systemId: t.kanbanSystemId, actorUserId: null },
     {
       boardId: t.boardId,
-      title: `${head}: ${who.name} · ${dayLabel(dueDate)}`,
+      title: lifeCardTitle(milestone, who.name, dayLabel(dueDate)),
       dueAt: morningOf(dueDate),
       assigneeUserIds: await assigneeOf(evt.tenantId, who.unitId, who.linkedUserId, t.policy),
       sourceType: "AUTOMATION",
@@ -91,13 +91,12 @@ async function cardsForTasks(evt: BridgeEvent, t: Target, employeeId: string, ki
   const tasks = await openTasksOf(t.hr, employeeId, kind);
   if (tasks.length === 0) return;
   const assignees = await assigneeOf(evt.tenantId, who.unitId, who.linkedUserId, t.policy);
-  const head = kind === "ONBOARDING" ? "รับพนักงานใหม่" : "ออกจากงาน";
   for (const task of tasks) {
     const card = await createCardFromExternal(
       { tenantId: evt.tenantId, systemId: t.kanbanSystemId, actorUserId: null },
       {
         boardId: t.boardId,
-        title: `${head}: ${who.name} · ${task.label}`,
+        title: lifeCardTitle(kind, who.name, task.label),
         dueAt: morningOfDate(task.dueDate),
         assigneeUserIds: assignees,
         sourceType: "AUTOMATION",

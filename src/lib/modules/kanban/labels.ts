@@ -30,7 +30,7 @@ export const KANBAN_LABEL_COLORS: readonly KanbanLabelColor[] = [
   KanbanLabelColor.PURPLE,
 ] as const;
 
-const LABEL_NAME_MAX = 40;
+export const LABEL_NAME_MAX = 40;
 /** เปลี่ยนชื่อ/ลบป้ายไล่เขียนการ์ดทุกใบที่ติด — ป้ายที่ใช้หลายร้อยใบเกิน 5 วิของค่าปริยาย แล้วล้มทั้งคำสั่ง (K3i) */
 const LABEL_TX = { maxWait: 15_000, timeout: 60_000 } as const;
 

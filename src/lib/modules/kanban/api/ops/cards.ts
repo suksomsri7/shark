@@ -12,7 +12,7 @@ import { z } from "zod";
 import { csvRow } from "@/lib/core/csv";
 import { GENERIC_ACTION_FAILED, isSafeUserMessage } from "@/lib/core/errors";
 import { evaluate } from "@/lib/core/rbac";
-import type { KanbanCardSourceType } from "@prisma/client";
+import type { KanbanCardSourceType, Prisma } from "@prisma/client";
 import { actorVia, type ApiActor } from "@/lib/api/actor";
 import type { ApiOpTool } from "@/lib/api/op";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
@@ -41,7 +41,7 @@ import {
   type BulkUpdateResult,
 } from "../../cards";
 import { getCardFieldValues, setCardFieldValue } from "../../fields";
-import { changeCardLabelSet, missingLabelNames, setCardLabels } from "../../labels";
+import { changeCardLabelSet, LABEL_NAME_MAX, missingLabelNames, setCardLabels } from "../../labels";
 import type { ListChange } from "../../list-change";
 import { assertBoardOpen, assertBoardRole, assertCardRole, boardOfActiveColumn, boardRoleOf } from "../../members";
 // K3.7 — การ์ดสะท้อน (mirror)
@@ -191,13 +191,13 @@ const cardsCreateInput = z
     assigneeUserId: z.string().max(40).nullable().optional().describe("User id responsible for the card. Must be a member of this shop, otherwise 422 and no card is created."),
     dueAt: isoDate.nullable().optional().describe("Due date and time."),
     startAt: isoDate.nullable().optional().describe("Start date and time."),
-    labels: z.array(z.string().min(1).max(60)).max(10).optional().describe("Label names. Labels that do not exist yet are created on the board, which needs the permission kanban.label.manage; without it 403 and no card is created."),
+    labels: z.array(z.string().min(1).max(60)).max(10).optional().describe("Label names, cut to 40 characters. Labels that do not exist yet are created on the board, which needs the permission kanban.label.manage; without it 403 and no card is created."),
   })
   .strict();
 
 const COLUMN_NOT_FOUND_TH = "ไม่พบคอลัมน์ปลายทางในบอร์ดนี้";
 /** ที่มาของการ์ดตามช่องทางที่สั่ง (K2c ก4) · enum ยังไม่มีค่า `API` ⇒ คีย์ใช้ `AUTOMATION` = "ระบบภายนอกเป็นคนสร้าง" (ค่าเดิม) */
-const SOURCE_OF_VIA: Record<string, KanbanCardSourceType> = { rest: "AUTOMATION", app: "MANUAL", "ai-proposal": "AI" };
+const SOURCE_OF_VIA: Record<string, KanbanCardSourceType> = { rest: "AUTOMATION", app: "MANUAL", "ai-proposal": "AI", "mcp-auto": "AI" };
 
 const LABEL_ACTION = "kanban.label.manage";
 /** สิทธิ์จัดการป้ายเท่าปุ่มเว็บ (`createLabelAction` / `setCardLabelsAction`) */
@@ -239,7 +239,9 @@ const cardsCreate = defineKanbanOp({
     }
     if (input.assigneeUserId) await assertAssignable(ctx, [input.assigneeUserId]);
     // `createCard` สร้างป้ายที่ยังไม่มีให้เอง ⇒ ต้องมีสิทธิ์เดียวกับปุ่มสร้างป้าย · ติดป้ายที่มีอยู่แล้วใช้สิทธิ์เดิม
-    const newLabels = await missingLabelNames(boardId, input.labels ?? []);
+    // ป้ายเก็บชื่อได้ 40 ตัว ⇒ ตัดก่อนเทียบ ไม่งั้นชื่อที่ยาวกว่านั้นหาป้ายเดิมของตัวเองไม่เจอ (ติดป้ายไม่ได้ + ถูกนับเป็นป้ายใหม่ทุกครั้ง)
+    const labels = [...new Set((input.labels ?? []).map((n) => n.trim().slice(0, LABEL_NAME_MAX).trim()))];
+    const newLabels = await missingLabelNames(boardId, labels);
     if (newLabels.length > 0) assertLabelManage(actor, `ยังไม่มีป้าย “${newLabels.join("” “")}” ในบอร์ดนี้ และไม่มีสิทธิ์สร้างป้ายใหม่ — เลือกป้ายที่มีอยู่แล้ว`);
     const card = await createCard({
       tenantId: ctx.tenantId,
@@ -250,9 +252,11 @@ const cardsCreate = defineKanbanOp({
       assigneeUserId: input.assigneeUserId ?? null,
       dueAt: toDate(input.dueAt) ?? null,
       startAt: toDate(input.startAt) ?? null,
-      labels: input.labels ?? [],
+      labels,
       sourceType: SOURCE_OF_VIA[actorVia(actor)] ?? "AUTOMATION",
       createdById: ctx.actorUserId ?? null,
+      // B2-R3 ▸ AI ทำทันที: ผูกรหัสข้อเสนอกับการ์ด + ตรวจสวิตช์และผลต่อเนื่องซ้ำในธุรกรรมที่สร้าง ◂
+      ...(actor.atOnce ? { sourceKey: actor.atOnce.ref, guardInTx: atOnceGuard(actor.atOnce) } : {}),
     });
     if (!card) throw new KanbanNotFoundError(COLUMN_NOT_FOUND_TH); // ถูกเก็บเข้าคลังระหว่างตรวจกับสร้าง
     return cardRow(card);
@@ -346,6 +350,11 @@ function moveFailure(code: string, message: string): ApiError {
   return new ApiError(409, "state_conflict", message, "The card is not in a state that allows this move.");
 }
 
+/** AI ทำ/ย้อนทันที: เงื่อนไขเปลี่ยนก่อนเขียน = ไม่เขียน */
+const atOnceGuard = (at: NonNullable<ApiActor["atOnce"]>) => async (tx: Prisma.TransactionClient): Promise<void> => {
+  if (!(await at.recheckInTx(tx))) throw moveFailure("NEEDS_PERSON", "เงื่อนไขเพิ่งเปลี่ยน — ต้องให้คนยืนยันรายการนี้");
+};
+
 const cardsMove = defineKanbanOp({
   id: "cards.move",
   method: "POST",
@@ -365,6 +374,7 @@ const cardsMove = defineKanbanOp({
       beforeCardId: input.beforeCardId ?? null,
       afterCardId: input.afterCardId ?? null,
       ...(input.force !== undefined ? { force: input.force } : {}),
+      ...(actor.atOnce ? { atOnce: actor.atOnce } : {}), // B2d ◂
     });
     if (!res.ok) throw moveFailure(res.code, res.message);
     // K3f: ย้ายข้ามคอลัมน์ย้อนได้ตรงที่เดิมพร้อมเวลาเสร็จเดิม (ย้ายกลับเองด้วยคำสั่งนี้ = เวลาเสร็จเป็นตอนที่ย้าย) · ย้ายแล้ว ⇒ ออก token ไม่ได้ไม่ทำให้ล้ม
@@ -456,7 +466,7 @@ const cardsArchive = defineKanbanOp({
   test: "K1.15-S2.12",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
-    const card = await archiveCard(ctx, params.id!);
+    const card = await archiveCard(ctx, params.id!, actor.atOnce ? { guardInTx: atOnceGuard(actor.atOnce) } : {}); // B2-R4: AI ย้อนการสร้างของตัวเอง ◂
     // K2a: token เลิกทำแบบเดียวกับปุ่มเว็บ (ช่องใหม่ช่องเดียว) · คีย์รุ่นเก่าที่ไม่รู้ผู้ออก = null
     //   🔴 การ์ดถูกเก็บไปแล้ว ⇒ ออก token ไม่สำเร็จต้องไม่ทำให้คำสั่งดูเหมือนล้ม (กู้ด้วย cards.restore ได้เสมอ)
     const undoToken = ctx.actorUserId ? await issueArchiveUndoToken(ctx, ctx.actorUserId, card.id).catch(() => null) : null;

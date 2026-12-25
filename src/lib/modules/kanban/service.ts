@@ -540,6 +540,8 @@ export async function createCard(input: {
   labels?: string[];
   sourceType?: KanbanCardSourceType;
   sourceId?: string | null;
+  /** การ์ดที่ชื่อถูกคัดมา (กฎอัตโนมัติ) — จดในประวัติ ให้รู้ที่มาได้แม้ชื่อเปลี่ยน */
+  copiedFromCardId?: string | null;
   /**
    * K3.1 — กุญแจกันสร้างซ้ำของการ์ดที่เกิดจากภายนอก (`unique(tenantId, sourceKey)` แบบ partial ที่ DB)
    * 🔴 ผู้เรียกที่ส่งค่านี้ต้องพร้อมรับ error จากการชน unique (ยิงพร้อมกัน) — `links.createCardFromExternal`
@@ -547,6 +549,8 @@ export async function createCard(input: {
    */
   sourceKey?: string | null;
   createdById?: string | null;
+  /** native B2-R3 ▸ เรียกก่อนเขียนอะไรในธุรกรรม — โยน = ไม่มีการ์ดเกิด ◂ */
+  guardInTx?: (tx: Prisma.TransactionClient) => Promise<void>;
 }): Promise<KanbanCard | null> {
   const col = await prisma.kanbanColumn.findFirst({
     // K3c: บอร์ดในคลัง = คอลัมน์ในคลัง (คืน null ทางเดียวกัน — ผู้เรียกทุกตัวรับ null อยู่แล้ว) · เดิมการ์ดไปเกิดในบอร์ดที่ไม่มีใครเปิดดู
@@ -565,6 +569,7 @@ export async function createCard(input: {
   //    ใน transaction เดียวกับการสร้างการ์ด — คำสั่งเดียวจบ ⇒ สร้างพร้อมกันหลายใบก็ไม่ได้เลขซ้ำ
   //    (อ่านมานับเองแล้วค่อยเขียนคือรูปแบบที่นับพลาดตอนยิงพร้อมกัน)
   const card = await prisma.$transaction(async (tx) => {
+    await input.guardInTx?.(tx);
     const seq = await tx.$queryRaw<{ cardNoSeq: number }[]>`
       UPDATE "KanbanBoard" SET "cardNoSeq" = "cardNoSeq" + 1 WHERE id = ${col.boardId} RETURNING "cardNoSeq"
     `;
@@ -595,7 +600,7 @@ export async function createCard(input: {
       cardId: created.id,
       actorUserId: input.createdById ?? null,
       type: "CARD_CREATED",
-      data: { title: created.title, columnId: col.id, sourceType: created.sourceType },
+      data: { title: created.title, columnId: col.id, sourceType: created.sourceType, ...(input.copiedFromCardId ? { copiedFromCardId: input.copiedFromCardId } : {}) },
     });
     // K1.15 — เหตุการณ์ `kanban.card.created` ใน tx เดียวกับการสร้างการ์ด (ฮุคขาออก/กฎอัตโนมัติของร้าน)
     // idempotencyKey ผูกกับ id ของการ์ด ⇒ การ์ด 1 ใบ = event 1 ใบตลอดกาล
@@ -618,7 +623,7 @@ export async function createCard(input: {
   // ── K1.2 dual-write: ช่องเดิม + ตารางใหม่ต้องตรงกันเสมอ ──
   const ctx = { tenantId: input.tenantId, systemId: input.systemId, actorUserId: input.createdById ?? null };
   if (input.assigneeUserId) {
-    await syncSingleAssignee(ctx, card.id, input.assigneeUserId);
+    await syncSingleAssignee(ctx, card.id, input.assigneeUserId, true);
   }
   // ผู้เรียกเดิม (seed · AI · actions) ส่งป้ายมาเป็น "ชื่อ" — สร้าง/ผูก KanbanLabel ของบอร์ดให้อัตโนมัติ
   if (input.labels && input.labels.length > 0) {

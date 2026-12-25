@@ -2,9 +2,9 @@
 //
 // ประตูเว็บที่เลียนแบบ: `/app/sys/[id]/coupon/list` (CouponContent — รายการ + ทดลองเช็คส่วนลด) = `requireTenant` อย่างเดียว ไม่มีคีย์อ่าน ·
 //   ปุ่ม "ทดลองเช็ค" = `testValidateAction` (requireTenant · เรียก `validate` ซึ่งอ่านอย่างเดียว ไม่จอง/ไม่ล็อกโค้ด)
-//   ⇒ tool-access.ts แถว OPEN แบบ reward_list_redemptions · ทุก query ผูก tenantId + systemId ของระบบ COUPON ของร้านนี้
+//   ⇒ tool-access.ts แถว OPEN · ทุก query ผูก tenantId + systemId ของระบบ COUPON ของร้านนี้
 //   (หมายเหตุ: REST ของสมาชิก `coupons.list` ใช้คีย์ member.promo.manage — คนละประตูกับหน้าเว็บ ดูรายงานใบงาน)
-//   โค้ดเฉพาะคน (perMemberCode) = สิทธิ์ของลูกค้ารายคน ⇒ ไม่แสดงในรายการเว้นแต่ขอ (includePersonal) — หน้าเว็บแสดงอยู่แล้ว
+//   โค้ดเฉพาะคน (perMemberCode) = สิทธิ์ของลูกค้ารายคน ⇒ ไม่แสดงในรายการเว้นแต่ขอ (includePersonal) และมีสิทธิ์ — หน้าเว็บก็ปิดโค้ดไว้ (coupon/ui.tsx)
 
 import { prisma } from "@/lib/core/db";
 import { aiActorMembership, aiActorUserId } from "./actor";

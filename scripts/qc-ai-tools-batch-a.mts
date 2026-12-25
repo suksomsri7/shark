@@ -108,7 +108,7 @@ console.log("── R2p: สิทธิ์ (ด่านคีย์ ไม่�
   chk("R2p.4", "ข้อเสนอคลังเดิมไม่เปลี่ยน: inventory.movement.receive อย่างเดียวยังเสนอ inventory_adjust ไม่ได้ (evaluate เดิม)", !v(invW, "inventory_adjust") && v(invW, "inventory_receive"), "ตามเดิม", `${v(invW, "inventory_adjust")}/${v(invW, "inventory_receive")}`);
   chk("R2p.5", "นัด/คิว: คนที่ไม่มีสาขาเลย = ปฏิเสธ (BRANCH) · มีสาขา = ใช้ได้", [...fam("booking_"), ...fam("queue_")].every((n) => !v(noUnit, n) && v(none, n)), "ตามนั้น", "ไม่ตรง");
   chk("R2p.6", "แชทภายใน: คีย์ API ทุกแบบ + งานภายใน = ปฏิเสธ · คนในร้าน = ใช้ได้", fam("meeting_").every((n) => !v(gk, n) && !v(sk2, n) && !v(bound, n) && !v(job, n) && v(none, n)), "ตามนั้น", "ไม่ตรง");
-  const sib: Record<string, string> = { booking: "today_appointments", queue: "queue_waiting", chat: "chat_unread_conversations", kb: "kb_search", coupon: "reward_list_redemptions", inventory: "low_stock" };
+  const sib: Record<string, string> = { booking: "today_appointments", queue: "queue_waiting", chat: "chat_unread_conversations", kb: "kb_search", coupon: "kb_search", inventory: "low_stock" };
   const diff = NEW.filter((n) => !n.startsWith("meeting_") && !n.startsWith("inventory_")).filter((n) => [gk, sk2, bound, job].some((a) => v(a, n) !== v(a, sib[n.split("_")[0]])));
   chk("R2p.7", "คีย์กลาง/คีย์มี scope/คีย์ผูกระบบ/งานภายใน ได้ผลเท่าพี่น้องเดิม (นัด/คิว/แชท/kb/คูปอง · คลังแคบกว่า low_stock ตามหน้าเว็บ)", diff.length === 0, "0", diff.join(","));
   chk("R2p.8", "คีย์ API: คีย์กลาง = ใช้ได้ (นอกจากแชทภายใน) · คีย์มี scope / ผูกระบบ = ปฏิเสธทุกตัว (generalToolGate เดิม)", NEW.filter((n) => !n.startsWith("meeting_")).every((n) => v(gk, n)) && NEW.every((n) => !v(sk2, n) && !v(bound, n)), "ตามนั้น", NEW.filter((n) => v(sk2, n) || v(bound, n)).join(","));
@@ -284,9 +284,9 @@ if (lag.length > 0) {
     const memberNames = NEW.filter((n) => n.startsWith("meeting_"));
     chk("R2.5", "แชทภายใน: คีย์ API กลาง/คีย์มี scope/งานภายใน = ปฏิเสธ · คนในร้าน = ใช้ได้", memberNames.every((n) => !v(generalKey, n) && !v(scopedKey, n) && !v(job, n) && v(outRoom, n)), "ตามนั้น", "ไม่ตรง");
     // คีย์ API กลาง = เท่ากับพี่น้องเดิมของโมดูลเดียวกัน (ไม่หลวมกว่า/ไม่แคบกว่า)
-    const sib: Record<string, string> = { booking: "today_appointments", queue: "queue_waiting", chat: "chat_unread_conversations", kb: "kb_search", coupon: "reward_list_redemptions", inventory: "low_stock" };
+    const sib: Record<string, string> = { booking: "today_appointments", queue: "queue_waiting", chat: "chat_unread_conversations", kb: "kb_search", coupon: "kb_search", inventory: "low_stock" };
     const diff = NEW.filter((n) => !n.startsWith("meeting_")).filter((n) => v(generalKey, n) !== v(generalKey, sib[n.split("_")[0]]) || v(scopedKey, n) !== v(scopedKey, sib[n.split("_")[0]]));
-    chk("R2.6", "คีย์ API (กลาง/มี scope) ได้ผลเท่าพี่น้องเดิม (today_appointments · queue_waiting · chat_unread_conversations · kb_search · reward_list_redemptions · low_stock)", diff.length === 0, "0", diff.join(","));
+    chk("R2.6", "คีย์ API (กลาง/มี scope) ได้ผลเท่าพี่น้องเดิม (today_appointments · queue_waiting · chat_unread_conversations · kb_search · low_stock)", diff.length === 0, "0", diff.join(","));
     chk("R2.7", "คีย์ API ที่มี scope ของโมดูลอื่น = ปฏิเสธทุกตัว", NEW.every((n) => !v(scopedKey, n)), "ปฏิเสธ", NEW.filter((n) => v(scopedKey, n)).join(","));
     const jobOk = NEW.filter((n) => v(job, n) && !n.startsWith("kb_") && !n.startsWith("coupon_"));
     chk("R2.8", "งานภายใน (scheduled-task · ผู้อ่านสิทธิ์น้อยสุด) = ปฏิเสธนัด/คิว/แชท/คลัง/แชทภายใน (เหลือเฉพาะ OPEN แบบ kb_search)", jobOk.length === 0, "0", jobOk.join(","));

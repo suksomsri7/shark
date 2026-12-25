@@ -14,7 +14,7 @@ import { verifyApiKeyDetailed } from "@/lib/api-keys/service";
 import { tenantDb } from "@/lib/core/db";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { actorCanOp, type ApiActor } from "./actor";
-import { rateKindOf, type ApiOp, type ApiRateKind } from "./op";
+import { rateKindOf, type ApiOp, type ApiOpCtx, type ApiRateKind } from "./op";
 import { fail, newRequestId } from "./respond";
 
 /**
@@ -94,6 +94,11 @@ export type RequireOk = {
    * ถ้าไม่รู้ว่าเพดานคือ 60 หรือ 600 — และเพดานต่างกันตามชนิดงาน (read/write/report) ต่อโมดูล
    */
   rateLimit: number;
+  /**
+   * native B1-R2 — เงื่อนไขของประตูแอปที่ต้องผ่านก่อนทุกคำตอบ (รวมคำตอบซ้ำจากแถวกันซ้ำ) · dispatch เรียกหลังตรวจ input · ไม่ผ่าน = โยน error
+   * คีย์ API (`requireApi`) ไม่เคยคืนช่องนี้
+   */
+  beforeRun?: (ctx: ApiOpCtx<unknown>) => Promise<void>;
 };
 export type RequireResult = RequireOk | { ok: false; response: Response };
 

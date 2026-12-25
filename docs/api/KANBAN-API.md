@@ -106,7 +106,7 @@ Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is a
 
 #### `boards.access.preview`
 
-**GET /boards/{id}/access-preview** - What would happen if the visibility or the branch of this board changed: how many staff members would lose (`losing`) or gain (`gaining`) the board, how many of those who lose it are still responsible for open cards on it (`losingAssignees`; they stay on the cards), and how many of its cards are mirrored on other boards (`mirrorsElsewhere`; people there keep seeing them). Changes nothing. Requires the ADMIN role on that board and the permission kanban.board.member.manage. · scope: `kanban.board.read` · read
+**GET /boards/{id}/access-preview** - What would happen if the visibility or the branch of this board changed: how many staff members would lose (`losing`) or gain (`gaining`) the board, how many of those who lose it are still responsible for open cards on it (`losingAssignees`; they stay on the cards), and how many of its cards are mirrored on other boards (`mirrorsElsewhere`; people there keep seeing them). Changes nothing; without a parameter it compares the board with itself, so nobody loses or gains it. Requires the ADMIN role on that board and the permission kanban.board.member.manage. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -192,7 +192,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/automation/rules/
 
 #### `automation.rules.list`
 
-**GET /boards/{id}/automation/rules** - List the automation rules of a board with their plain-language sentence, whether they are enabled, and how many times each ran this month. Rules can contain webhook addresses, so this requires the ADMIN role on the board and the automation.manage permission; a key needs both kanban.board.member.manage and kanban.automation.manage. · scope: `kanban.board.read` · read · AI tool: `kanban_list_rules`
+**GET /boards/{id}/automation/rules** - List the automation rules of a board with their plain-language sentence, whether they are enabled, and how many times each ran this month. Webhook addresses are cut down to their domain unless the caller has the ADMIN role on the board and the automation.manage permission (a key needs both kanban.board.member.manage and kanban.automation.manage); assistant tools always get the domain only. · scope: `kanban.board.read` · read · AI tool: `kanban_list_rules`
 
 Path parameters: `id` (required).
 
@@ -938,7 +938,7 @@ Path parameters: `id` (required).
 | `assigneeUserId` | string or null | no | User id responsible for the card. Must be a member of this shop, otherwise 422 and no card is created. · max length 40 |
 | `dueAt` | string or null | no | Due date and time. · format date-time |
 | `startAt` | string or null | no | Start date and time. · format date-time |
-| `labels` | array of string | no | Label names. Labels that do not exist yet are created on the board, which needs the permission kanban.label.manage; without it 403 and no card is created. · max 10 items |
+| `labels` | array of string | no | Label names, cut to 40 characters. Labels that do not exist yet are created on the board, which needs the permission kanban.label.manage; without it 403 and no card is created. · max 10 items |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/cards" \

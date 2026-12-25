@@ -12,6 +12,7 @@ export { CRM_OPS } from "./registry";
 export { CRM_API_CONFIG, crmV1Refusal } from "./config";
 // native B1 ▸ ประตูแอป (`src/lib/api/app-modules.ts`): op ที่เปิด · ผู้กระทำแบบคน · เพดาน body เดียวกับ REST ◂
 export { CRM_APP_ACCESS } from "./app-access";
+export { CRM_RISK } from "./risk-tiers"; // native B2c ▸ จอตั้งค่า "ให้ AI ทำทันที" ◂
 export { userActor as crmUserActor } from "./tools";
 export { CRM_BODY_MAX_BYTES, CRM_IMPORT_BODY_MAX_BYTES } from "./dispatch";
 export {

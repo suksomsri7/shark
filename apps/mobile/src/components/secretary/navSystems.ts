@@ -2,17 +2,23 @@
 //   แถบบนทุกจอ (SecTopBar · แถบเลื่อนไอคอนระบบ) และแผ่นดึงลง (BusinessSwitcherSheet · ตาราง "ระบบของร้าน") อ่านชุดเดียวกันจากที่นี่
 //   ⇒ ลากจัดลำดับในแผ่น = `setLiveOrder` ทุกครั้งที่ตำแหน่งวางเปลี่ยน → แถบบนเรียงตามทันที (ไม่ต้องรอ "เสร็จ") · "เสร็จ" = `saveNavOrder` (PUT systems/order)
 //   ที่มา: GET secretary/systems (items เรียงตามลำดับของผู้ใช้แล้ว + `order` รวมช่อง "home") · เซิร์ฟเวอร์รุ่นเก่าไม่มี `order` = หน้าหลักขึ้นก่อน
-//   แคชต่อ "ผู้ใช้ + กิจการ" (วาดทันทีตอนเปลี่ยนจอ · คนละคนบนเครื่องเดียว = คนละลำดับ) · โหลดใหม่: ครั้งแรกของกิจการ + ทุกครั้งที่เปิดแผ่น (badge สด) · พลาด = คงของเดิม (แถบยังมีทีม/ปฏิทิน/?)
+//   แคชต่อ "ผู้ใช้ + กิจการ" (วาดทันทีตอนเปลี่ยนจอ · คนละคนบนเครื่องเดียว = คนละลำดับ) · โหลดใหม่: ครั้งแรก/ทุกครั้งที่เข้ากิจการ + รายการเก่าเกิน 5 นาที (ดู B4/F3 ข้างล่าง) + เปิด/ปิดระบบในแผ่น · พลาด = คงของเดิม (แถบยังมีทีม/ปฏิทิน/?)
 //   ไอคอน Feather ตามรหัสระบบ (SYS_ICON) · สีจากธีม c.navSys[รหัส] (light/dark · ห้าม hex ในไฟล์นี้)
 // 17 พ.ย. (เจ้าของสั่งจากเครื่องจริง: ทีม/ปฏิทิน จัดลำดับได้ · เว้นที่เหนือแถวแรก): ปุ่มโซน "ทีม" (/secretary/staff) "ปฏิทิน" (/secretary/calendar)
 //   เป็นช่องในตัว (built-in) แบบเดียวกับ "home" — อยู่ในลำดับเดียวกัน · อยู่ในตารางของแผ่น · ลากจัดได้ · badge = badges.team / badges.calendar (store โซน)
 //   ลำดับที่ไม่มี 2 คีย์นี้ (ไม่เคยบันทึก/บันทึกก่อน 17 พ.ย./เซิร์ฟเวอร์รุ่นเก่า) = ขึ้นหน้าสุด ทีม → ปฏิทิน (กติกาเดียวกับ orderNavKeys ของเซิร์ฟเวอร์)
 //   แตะ = จอ native ของโซน (useOpenSystem รู้จักรหัส TEAM/CALENDAR) · สีธีม c.navSys.TEAM / CALENDAR
 //   ช่อง "home" (คีย์/href /app เดิม) ชื่อใหม่ "Dashboard" (th/en · sec.sheet.home) ไอคอน grid · ระบบรหัสที่ไม่รู้จัก = package แทน grid
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+// B4/F3 (โครงการ native): แถวอาจมี native: true (สวิตช์ต่อระบบต่อร้านของแพลตฟอร์ม) ⇒ ค่าเก่าต้องไม่ค้าง: โหลดใหม่เมื่อเข้าร้าน (สลับร้าน) และเมื่อรายการเก่าเกิน 5 นาที
+//   โดยตรวจอายุ 3 จังหวะ: จอที่มีแถบบนได้ focus (รวมจอที่ mount ค้างใน Drawer) · แตะไอคอนระบบ (useOpenSystem — การแตะครั้งนั้นใช้ค่าที่มี ครั้งถัดไปได้ค่าใหม่) · กลับเข้าแอป
+//   ระหว่างรอหลังสลับร้าน = WebView (กติกา navLoadPlan ใน src/lib/native-systems.ts)
+import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { AppState } from "react-native";
+import { useFocusEffect } from "expo-router";
 import type { IconName } from "@/src/components/airy";
 import { secGet, secPut, type NavSystemRow } from "@/src/api/secretary";
 import { useAuth } from "@/src/lib/auth-context";
+import { navLoadPlan, withoutNative } from "@/src/lib/native-systems";
 import { useZoneBadgeCounts, type ZoneCounts } from "@/src/api/secretary";
 import { useT } from "@/src/i18n";
 import { themePalette, useTheme } from "@/src/theme/index";
@@ -65,11 +71,14 @@ export const SYS_ICON: Record<string, IconName> = {
 
 export type NavTile = { key: string; label: string; icon: IconName; fg: string; bg: string; badge: number; href: string; code: string };
 
-type Entry = { items: NavSystemRow[]; order: string[] };
+type Entry = { items: NavSystemRow[]; order: string[]; /** เวลาที่โหลดสำเร็จ */ at: number };
 type State = { cache: Record<string, Entry>; failed: Record<string, boolean>; live: string[] | null; v: number };
 let state: State = { cache: {}, failed: {}, live: null, v: 0 };
 const listeners = new Set<() => void>();
 const inflight = new Map<string, Promise<void>>();
+/** คีย์ที่ใช้อยู่ล่าสุด — ต่างจากคีย์ที่ขอ = เพิ่งสลับร้าน/ผู้ใช้ */
+let current: string | null = null;
+let watching = false;
 function emit(next: Partial<State>) {
   state = { ...state, ...next, v: state.v + 1 };
   for (const l of listeners) l();
@@ -97,22 +106,38 @@ export function navKey(userId: string | null | undefined, tenantId: string | nul
   return tenantId ? `${userId ?? ""}|${tenantId}` : null;
 }
 
-/** โหลดระบบของกิจการ active (ซ้ำซ้อนกันได้ = ใช้คำขอเดียว) · `force` = โหลดแม้มีแคช · key = navKey(ผู้ใช้, กิจการ) */
+/** โหลดระบบของกิจการ active (ซ้ำซ้อนกันได้ = ใช้คำขอเดียว) · `force` = โหลดแม้แคชยังใหม่ · key = navKey(ผู้ใช้, กิจการ) · null = ออกจากระบบ */
 export function loadNavSystems(key: string | null, force = false): Promise<void> {
-  if (!key) return Promise.resolve();
+  if (!watching) {
+    watching = true;
+    AppState.addEventListener("change", (s) => {
+      if (s === "active") void loadNavSystems(current);
+    });
+  }
+  const cached = key ? state.cache[key] : undefined;
+  const plan = key ? navLoadPlan({ key, current, at: cached?.at, now: Date.now() }) : null;
+  current = key;
+  if (!key || !plan) return Promise.resolve();
   const tenantId = key;
-  if (!force && state.cache[tenantId]) return Promise.resolve();
+  if (plan.strip && cached) emit({ cache: { ...state.cache, [tenantId]: { ...cached, items: withoutNative(cached.items) } } });
+  if (!force && !plan.load) return Promise.resolve();
   const running = inflight.get(tenantId);
   if (running) return running;
-  const p = secGet("secretary/systems")
+  // ระบุร้านของคีย์นี้เอง — สลับร้านระหว่างส่งคำขอ คำตอบของอีกร้านจะไม่ลงแคชผิดคีย์
+  const p = secGet("secretary/systems", undefined, { tenantId: key.slice(key.indexOf("|") + 1) })
     .then((r) => {
       const items = Array.isArray(r?.items) ? r.items : [];
-      emit({ cache: { ...state.cache, [tenantId]: { items, order: fullOrder(items, r?.order) } }, failed: { ...state.failed, [tenantId]: false } });
+      emit({ cache: { ...state.cache, [tenantId]: { items, order: fullOrder(items, r?.order), at: Date.now() } }, failed: { ...state.failed, [tenantId]: false } });
     })
     .catch(() => emit({ failed: { ...state.failed, [tenantId]: true } }))
     .finally(() => inflight.delete(tenantId));
   inflight.set(tenantId, p);
   return p;
+}
+
+/** แถวของระบบที่ href นี้ชี้ (ร้านที่ใช้อยู่) */
+export function navRowOf(key: string | null, href: string): NavSystemRow | undefined {
+  return key ? state.cache[key]?.items.find((x) => x.href === href) : undefined;
 }
 
 /** ระหว่างลากในแผ่น: ลำดับชั่วคราว (แถบบนเรียงตามทันที) · null = เลิก (กลับลำดับที่บันทึก) */
@@ -144,9 +169,12 @@ export function useNavTiles(zoneBadges?: Partial<ZoneCounts>): { tiles: NavTile[
   const { user, activeTenantId } = useAuth();
   const key = navKey(user?.id, activeTenantId);
   const s = useSyncExternalStore(subscribe, () => state, () => state);
-  useEffect(() => {
-    void loadNavSystems(key);
-  }, [key]);
+  // จอใน Drawer/Stack mount ค้าง ⇒ ผูกกับ focus ไม่ใช่ mount (รายการยังใหม่ = ไม่ยิง)
+  useFocusEffect(
+    useCallback(() => {
+      void loadNavSystems(key);
+    }, [key]),
+  );
   const entry = key ? s.cache[key] : undefined;
   const failed = !!(key && s.failed[key]);
   return useMemo(() => {
@@ -202,5 +230,6 @@ export function activeTileKey(tiles: readonly NavTile[], path: string | undefine
 /** QC/ทดสอบ: ล้าง store (เปลี่ยนผู้ใช้) */
 export function resetNavSystems() {
   inflight.clear();
+  current = null;
   emit({ cache: {}, failed: {}, live: null });
 }

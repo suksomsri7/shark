@@ -205,6 +205,8 @@ export async function syncSingleAssignee(
   ctx: KanbanCtx,
   cardId: string,
   assigneeUserId: string | null,
+  /** การมอบหมายที่เป็นส่วนหนึ่งของการสร้างการ์ด — จดในประวัติ ไม่ให้นับเป็น "มีคนทำต่อ" (native B2-R5) */
+  onCreate = false,
 ): Promise<void> {
   const card = await prisma.kanbanCard.findFirst({
     where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
@@ -227,7 +229,7 @@ export async function syncSingleAssignee(
     await logAssigneeChange(tx, ctx, card, {
       added: assigneeUserId && !had.includes(assigneeUserId) ? [assigneeUserId] : [],
       removed: had.filter((u) => u !== assigneeUserId),
-    });
+    }, onCreate);
   });
 }
 
@@ -240,10 +242,11 @@ async function logAssigneeChange(
   ctx: KanbanCtx,
   card: { id: string; boardId: string },
   change: { added: string[]; removed: string[] },
+  onCreate = false,
 ): Promise<void> {
   const base = { tenantId: ctx.tenantId, boardId: card.boardId, cardId: card.id, actorUserId: ctx.actorUserId ?? null, automation: ctx.automation };
   if (change.added.length > 0) {
-    await logActivity(tx, { ...base, type: "CARD_ASSIGNED", data: { userIds: change.added } });
+    await logActivity(tx, { ...base, type: "CARD_ASSIGNED", data: { userIds: change.added, ...(onCreate ? { onCreate: true } : {}) } });
   }
   if (change.removed.length > 0) {
     await logActivity(tx, { ...base, type: "CARD_UNASSIGNED", data: { userIds: change.removed } });
@@ -723,9 +726,14 @@ export async function duplicateCard(ctx: KanbanCtx, cardId: string): Promise<Kan
 }
 
 /** เก็บการ์ดเข้าคลัง (ห้ามใช้คำว่า "ลบ" — §12.3) */
-export async function archiveCard(ctx: KanbanCtx, cardId: string): Promise<KanbanCard> {
+export async function archiveCard(ctx: KanbanCtx, cardId: string, opts: { /** native B2-R4 ▸ AI ย้อนการสร้าง: ตรวจซ้ำหลังล็อกแถวการ์ด (โยน = ไม่เก็บ) ◂ */ guardInTx?: (tx: Prisma.TransactionClient) => Promise<void> } = {}): Promise<KanbanCard> {
   const { boardId } = await assertCardRole(ctx, cardId, "EDITOR");
   const archived = await prisma.$transaction(async (tx) => {
+    if (opts.guardInTx) {
+      // ความเห็น/ลิงก์/ประวัติมี FK มาที่แถวนี้ ⇒ แทรกเข้ามาระหว่างตรวจกับเก็บไม่ได้
+      await tx.$queryRaw`SELECT "id" FROM "KanbanCard" WHERE "id" = ${cardId} FOR UPDATE`;
+      await opts.guardInTx(tx);
+    }
     await tx.kanbanCard.updateMany({
       where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" },
       data: { status: "ARCHIVED", archivedAt: new Date(), archivedById: ctx.actorUserId ?? null },

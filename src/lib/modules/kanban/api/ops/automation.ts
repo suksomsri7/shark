@@ -24,14 +24,19 @@ import {
   usageThisMonth,
   type KanbanRuleAction,
 } from "../../automation";
-import { kanbanActorOf, kanbanCtxOf } from "../actor";
+import { maskRuleUrls } from "../../webhook-mask";
+import { isAssistantCaller, kanbanActorOf, kanbanCtxOf } from "../actor";
 import { assertKeyScope, hideNotFound } from "../guards";
+import type { ApiActor } from "@/lib/api/actor";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { CARDS_OPS } from "./cards";
 import { CHECKLISTS_OPS } from "./checklists";
 import { COMMENTS_OPS } from "./comments";
 
 const RULE_KINDS = ["RULE", "CARD_BUTTON", "BOARD_BUTTON", "SCHEDULED", "DUE_DATE"] as const;
+
+/** ผลของ op ที่ผ่านด่านผู้ดูแลแล้ว: คน/คีย์ = เดิมทุกไบต์ · ผู้ช่วย AI = ปิดบัง URL */
+const forCaller = <T>(actor: ApiActor, value: T, actions: unknown): T => (isAssistantCaller(actor) ? maskRuleUrls(value, actions) : value);
 
 /** ก้อนซอด (shape) ของกฎ ใช้ร่วมกันระหว่าง create/dryRun — ไม่ใช่ ZodObject (spread เข้า `.object()` ทีหลัง) */
 const ruleBodyShape = {
@@ -56,16 +61,15 @@ const automationRulesList = defineKanbanOp({
   method: "GET",
   path: "/boards/{id}/automation/rules",
   kind: "read",
-  // ด่านจริงอยู่ใน `listRules` (ผู้ดูแลบอร์ด + สิทธิ์ตั้งกฎ · K3a) — คง action นี้ไว้เพราะชุดอ่านของผู้ช่วย (`ASSISTANT_READ_SCOPES`)
-  //   ไม่มี `kanban.automation.manage`: เปลี่ยนตรงนี้อย่างเดียว = เจ้าของร้านใช้ `kanban_list_rules` ไม่ได้
+  // ใครเห็นบอร์ดอ่านได้ · ที่อยู่เว็บฮุคเหลือแค่โดเมน เว้นแต่คนที่ตั้งกฎได้ (`listRules` + `webhook-mask.ts`) · ผู้ช่วย = ปิดเสมอ
   action: "kanban.board.read",
-  summary: "List the automation rules of a board with their plain-language sentence, whether they are enabled, and how many times each ran this month. Rules can contain webhook addresses, so this requires the ADMIN role on the board and the automation.manage permission; a key needs both kanban.board.member.manage and kanban.automation.manage.",
+  summary: "List the automation rules of a board with their plain-language sentence, whether they are enabled, and how many times each ran this month. Webhook addresses are cut down to their domain unless the caller has the ADMIN role on the board and the automation.manage permission (a key needs both kanban.board.member.manage and kanban.automation.manage); assistant tools always get the domain only.",
   label: "รายการกฎอัตโนมัติ",
   tool: { name: "kanban_list_rules", hint: "Use this to answer 'what automations does this board have' or to find a rule's id before toggling it." },
   test: "K2.12-S3.1",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
-    return listRules(ctx, kanbanActorOf(actor), params.id!);
+    return listRules(ctx, kanbanActorOf(actor), params.id!, { hideWebhooks: isAssistantCaller(actor) });
   },
 });
 
@@ -85,7 +89,7 @@ const automationRulesCreate = defineKanbanOp({
     const ctx = kanbanCtxOf(actor);
     // 🔴 ไม่คืน tenantId/systemId — กติกาข้อ 2 ของ serialize.ts (K3b)
     const { tenantId: _t, systemId: _s, ...rule } = await createRule(ctx, kanbanActorOf(actor), { ...input, boardId: params.id! });
-    return rule;
+    return forCaller(actor, rule, rule.actions);
   },
 });
 
@@ -129,7 +133,7 @@ const automationRulesDryRun = defineKanbanOp({
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
     const { days, ...rule } = input;
-    return dryRun(ctx, kanbanActorOf(actor), { ...rule, boardId: params.id! }, days !== undefined ? { days } : undefined);
+    return forCaller(actor, await dryRun(ctx, kanbanActorOf(actor), { ...rule, boardId: params.id! }, days !== undefined ? { days } : undefined), rule.actions);
   },
 });
 
@@ -156,7 +160,7 @@ const automationRulesUpdate = defineKanbanOp({
   async handler({ actor, params, input }) {
     const r = await hideNotFound(RULE_NOT_FOUND_TH, () => updateRule(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, input));
     // 🔴 ไม่คืนแถวดิบ (tenantId/systemId) — กติกาข้อ 2 ของ serialize.ts
-    return {
+    const out = {
       id: r.id,
       boardId: r.boardId,
       name: r.name,
@@ -168,6 +172,7 @@ const automationRulesUpdate = defineKanbanOp({
       scheduleCron: r.scheduleCron,
       dueOffsetDays: r.dueOffsetDays,
     };
+    return forCaller(actor, out, r.actions);
   },
 });
 

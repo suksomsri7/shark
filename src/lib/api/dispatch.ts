@@ -218,6 +218,9 @@ export async function dispatch(
       idempotencyKey: serviceIdempotencyKey(req, actor),
     };
 
+    // native B1-R2 ▸ เฉพาะประตูแอป (คีย์ API ไม่มีช่องนี้) ◂
+    if (auth.beforeRun) await auth.beforeRun(ctx);
+
     // ── อ่านอย่างเดียว: ไม่กันซ้ำ ไม่เขียน audit (อ่านไม่เปลี่ยนอะไร) ─────────────
     if (op.kind === "read") {
       // handler คืน `paged(...)` ได้ (รายการที่แบ่งหน้า) — แกะเป็น { data, page, ...extra } ที่นี่ที่เดียว

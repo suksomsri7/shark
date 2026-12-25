@@ -12,9 +12,11 @@
 import type { ZodType } from "zod";
 import { writeAudit } from "@/lib/core/audit";
 import { withLegalAck } from "@/lib/core/legal-ambient";
-import { actorAuditId, actorAuditType, actorCanOp, actorVia, type ApiActor } from "./actor";
+import { AT_ONCE_REF, AT_ONCE_UNDO_REF, actorAuditId, actorAuditType, actorCanOp, actorVia, isAgentActor, type ApiActor } from "./actor";
 import type { ApiOp } from "./op";
-import { ApiError, unwrapEnvelope, type ApiErrorDetail, type PagedInfo } from "./respond";
+import { currentImmediateTicket, inputHashOf, outsideImmediate, type ImmediateTicket } from "./immediate-ticket";
+import { needsProposal } from "./risk";
+import { ApiError, nothingWritten, unwrapEnvelope, type ApiErrorDetail, type PagedInfo } from "./respond";
 
 type ZodIssueLike = { path: readonly PropertyKey[]; message: string };
 
@@ -70,6 +72,36 @@ export type RunOpResult = { data: unknown; page?: PagedInfo; extra?: Record<stri
  * โยน `ApiError` เมื่อสิทธิ์ไม่พอ · error ของ service ปล่อยผ่านขึ้นไปให้ผู้เรียกแปลเอง (`mapError`)
  */
 export async function runOpAsActor(op: ApiOp, actor: ApiActor, args: RunOpArgs): Promise<RunOpResult> {
+  const ticket = currentImmediateTicket();
+  return ticket ? outsideImmediate(() => runAtOnce(ticket, op, actor, args)) : runOp(op, actor, args);
+}
+
+/** คำสั่งที่ตั๋วแบบย้อน (`undo`) รันได้ — ชื่อตายตัวที่นี่ ผู้ออกตั๋วเพิ่มเองไม่ได้ (B2-R5 R3) */
+const UNDO_TICKET_OPS: ReadonlySet<string> = new Set(["kanban:cards.archive", "kanban:cards.move"]);
+
+/**
+ * native B2d ▸ AI ทำทันทีด้วยตั๋วจาก `lib/ai/immediate.ts`: ตั๋วใช้ครั้งเดียว ต้องตรงคำสั่ง ร้าน ระบบ คน และข้อเสนอทุกช่อง ·
+ *   ลงมือด้วย op ฉบับประตูแอป (ด่านของปุ่มแอปทุกข้อ) · handler ทำงานนอกบริบทตั๋ว · ปฏิเสธโดยยังไม่เขียน = จดที่ตั๋วให้ใบกลับไปรอคน ◂
+ */
+async function runAtOnce(t: ImmediateTicket, op: ApiOp, actor: ApiActor, args: RunOpArgs): Promise<RunOpResult> {
+  const fits = !t.used && t.opId === op.id && t.op.id === op.id && (t.undo === true ? UNDO_TICKET_OPS.has(`${t.module}:${op.id}`) : op.kind === "write") && actor.kind === "user" && !actor.via && t.module === actor.module && t.tenantId === actor.tenantId && t.systemId === actor.systemId && t.userId === actor.userId && args.audit?.proposalId === t.proposalId && t.expiresAt > Date.now() && t.inputHash === inputHashOf(args.params, args.input);
+  t.used = true;
+  let started = false;
+  try {
+    if (!fits) throw new ApiError(403, "human_confirmation_required", "รายการนี้ต้องมีคนในร้านกดยืนยันก่อน", "A person in the shop must confirm this operation.");
+    const who: ApiActor = { ...actor, via: "mcp-auto", atOnce: { ref: `${t.undo ? AT_ONCE_UNDO_REF : AT_ONCE_REF}${t.proposalId}`, recheckInTx: t.recheckInTx ?? (async () => true) } };
+    await t.check({ actor: who, params: args.params ?? {}, input: args.input, requestId: args.requestId, idempotencyKey: args.idempotencyKey ?? null });
+    started = true;
+    return await runOp(t.op, who, { ...args, audit: { ...args.audit, grantId: t.grantId, clientName: t.clientName, clientHost: t.clientHost, clientKnown: t.clientKnown } }, true);
+  } catch (e) {
+    // ยังไม่ถึง handler หรือ handler ปฏิเสธด้วย error ที่ประกาศสถานะ 4xx เอง = ยังไม่ได้เขียนอะไร · นอกนั้น (รวม error ไม่มีสถานะ) = ไม่รู้ผล
+    const status = (e as { status?: unknown } | null)?.status;
+    t.refused = !started || (typeof status === "number" && status >= 400 && status < 500);
+    throw e;
+  }
+}
+
+async function runOp(op: ApiOp, actor: ApiActor, args: RunOpArgs, ticketed = false): Promise<RunOpResult> {
   const assertScope = (): void => {
     if (!actorCanOp(actor, op)) {
       throw new ApiError(
@@ -84,6 +116,10 @@ export async function runOpAsActor(op: ApiOp, actor: ApiActor, args: RunOpArgs):
   // CRM C5.5 ▸ RV-3: ด่าน scope อยู่ในเขต beforeHandler เมื่อผู้เรียกส่งมา (REST) — ไม่ส่ง = ตรวจตรงเหมือนเดิมทุกตัวอักษรของผล ◂
   if (args.beforeHandler) await args.beforeHandler(assertScope);
   else assertScope();
+  // native B2b ▸ เข็มขัดเส้นที่สอง: ผู้ช่วยรันคำสั่งที่ต้องมีคนยืนยันเองไม่ได้ แม้ทางเรียกลืมตรวจ (คีย์ REST · คนในแอป · คนยืนยันข้อเสนอ ไม่เข้าเงื่อนไข) ◂
+  if (!ticketed && isAgentActor(actor) && needsProposal(actor.module ?? op.module ?? "", op)) {
+    throw nothingWritten(new ApiError(403, "human_confirmation_required", "รายการนี้ต้องมีคนในร้านกดยืนยันก่อน", "A person in the shop must confirm this operation."));
+  }
   const callHandler = async () =>
     unwrapEnvelope(
       await op.handler({

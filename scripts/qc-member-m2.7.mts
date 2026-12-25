@@ -100,6 +100,11 @@ try {
   const vOther = (await V.issue(ctx, owner, { customerIds: [K], templateId: T200.id, origin: "MANUAL" })).vouchers[0];
   const cpn = await coupon.createCoupon({ tenantId: tid, systemId: CP, code: `WL${tag}`.toUpperCase(), name: "คูปอง 5%", type: "PERCENT", percent: 5, maxDiscountSatang: 20_000 });
   if (cpn?.ok) made.coupons.push(cpn.couponId);
+  // คูปองเฉพาะคนที่ออกให้ K และคูปองที่ร้านปิด "แสดงในกระเป๋า" ต้องไม่โผล่ในกระเป๋าของ X
+  const personal = cpn?.ok ? await coupon.issuePerMemberCodes({ tenantId: tid, systemId: CP, couponId: cpn.couponId, customerIds: [K] }) : null;
+  if (personal?.ok) { const pids = personal.coupons.map((c: Any) => c.couponId); made.coupons.push(...pids); await P.coupon.updateMany({ where: { id: { in: pids } }, data: { saveToWallet: true } }); } // ตั้งให้ "แสดงในกระเป๋า" เพื่อพิสูจน์ว่าโค้ดเฉพาะคนถูกกันด้วยตัวมันเอง
+  const hidden = await coupon.createCoupon({ tenantId: tid, systemId: CP, code: `WH${tag}`.toUpperCase(), name: "คูปองลับ", type: "PERCENT", percent: 5 });
+  if (hidden?.ok) { made.coupons.push(hidden.couponId); await P.coupon.update({ where: { id: hidden.couponId }, data: { saveToWallet: false } }); }
   const gc = await G.sell(gctx, owner, { satang: 100_000, payMethods: [{ type: "CASH", amountSatang: 100_000 }], unitId: E.units.patong, buyerCustomerId: X, recipient: { customerId: X }, idempotencyKey: key("gc1") });
   if (gc?.saleId) made.sales.push(gc.saleId);
   const card = await ST.createCard(ctx, owner, { name: `ดำน้ำครบ 5 ${tag}`, slots: 5, ruleKind: "PER_SALE_MIN", ruleConfig: { minSatang: 100_000, perDayMax: 1, allowAutoFromSale: true }, rewardKind: "POINTS", rewardConfig: { points: 10 }, autoRestart: true, tierDefIds: [], unitIds: [] });
@@ -119,6 +124,13 @@ try {
   const t0 = Date.now();
   const w = await M.getWallet(ctx, owner, X, {});
   const ms = Date.now() - t0;
+  {
+    const mine = (w?.coupons ?? []) as Any[];
+    const personalCodes = personal?.ok ? personal.coupons.map((c: Any) => c.code) : ["<ออกโค้ดเฉพาะคนไม่สำเร็จ>"];
+    chk("M2.7-S1.0", "กระเป๋าของ X: มีคูปองทั่วไป · ไม่มีโค้ดเฉพาะคนของ K · ไม่มีคูปองที่ปิดแสดงในกระเป๋า",
+      personal?.ok === true && hidden?.ok === true && mine.some((c) => c.id === cpn.couponId) && !mine.some((c) => personalCodes.includes(c.code)) && !mine.some((c) => c.id === hidden.couponId),
+      "ทั่วไป 1 · เฉพาะคน 0 · ปิดแสดง 0", JSON.stringify(mine.map((c) => c.code)));
+  }
   chk("M2.7-S1.1", "getWallet(X): points {balance 1000, expiringSoon[]} · vouchers 4 ใบของ X (ไม่มีของ K) · coupons [] · giftCards 1 (numberMasked GC-**** · balance 100000 · ACTIVE) · rewardsPending 1 (หมวก · qrCode · expiresAt) · stamps 1 (2/5 cycle 1) · tierBenefits.discountPct 10 · paidPlan null",
     w?.points?.balance === 1000 && Array.isArray(w.points.expiringSoon) && Array.isArray(w.vouchers) && w.vouchers.length === 4 && !w.vouchers.some((v: Any) => v.id === vOther.id) && Array.isArray(w.coupons) && w.giftCards?.length === 1 && /^GC-\*{4}\d{4}$/.test(w.giftCards[0].numberMasked ?? "") && w.giftCards[0].balanceSatang === 100_000 && w.giftCards[0].status === "ACTIVE" && w.rewardsPending?.length === 1 && /หมวก/.test(w.rewardsPending[0].rewardName) && !!w.rewardsPending[0].qrCode && !!w.rewardsPending[0].expiresAt && w.stamps?.length === 1 && w.stamps[0].stamps === 2 && w.stamps[0].slots === 5 && w.tierBenefits?.discountPct === 10 && w.paidPlan === null,
     "DTO ครบ", `w=${JSON.stringify({ pts: w?.points?.balance, v: w?.vouchers?.length, gc: w?.giftCards?.[0], rp: w?.rewardsPending?.length, st: w?.stamps?.[0], tb: w?.tierBenefits?.discountPct, plan: w?.paidPlan })}`);

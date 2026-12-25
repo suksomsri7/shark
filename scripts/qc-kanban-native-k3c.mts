@@ -211,13 +211,16 @@ try {
     await P.kanbanWatcher.createMany({ data: [["BOARD", Q.id], ["CARD", watchedM]].map(([targetType, targetId]) => ({ ...base, systemId: SYS, targetType, targetId, userId: uid.busy })) });
     const ids = (r: Any) => Object.values((r.result ?? r.data ?? r).groups ?? {}).flat().map((x: Any) => x.id) as string[];
     const body = (r: Any) => r.result ?? r.data ?? r;
+    // รวม main: ฐาน (B2-R1 R1-8) ให้ผู้ช่วยในนามคนถามได้เฉพาะงานของตัวเอง ⇒ การมองเห็นของตัว op ทดสอบผ่านทางคนยืนยัน (`prop`)
+    const ask = async (n: string) => ({ ...(await prop(n, "my-tasks", {}, { userId: uid.busy })), mode: "read" as const }); const refused = await tool("vw", "kanban_my_tasks", { userId: uid.busy });
+    chk("NK3C-3.0", "ผู้ช่วยในนามคนถามงานคนอื่น = ปฏิเสธ (กติกาของฐาน)", refused.mode === "error" && !JSON.stringify(refused).includes(HIDDEN), refused);
     for (const [i, n] of ["vw", "mgr"].entries()) {
-      const r = await tool(n, "kanban_my_tasks", { userId: uid.busy }); const s = JSON.stringify(r);
+      const r = await ask(n); const s = JSON.stringify(r);
       chk(`NK3C-3.${i + 1}`, `${n} ถามงานของ busy ผ่านเครื่องมือ → เห็นเฉพาะบอร์ดที่ตัวเองเห็น ไม่มีงาน/ข้อย่อย/ชื่อบอร์ด/ตัวนับจากบอร์ดลับ`, r.mode === "read" && ids(r).includes(open) && !ids(r).includes(hid) && !s.includes(HIDDEN) && !s.includes("งานลับ") && !s.includes("ข้อลับ") && body(r).counts.doneThisWeek === 0, [ids(r).length, body(r).counts, s.includes(HIDDEN)]);
     }
-    const w = await tool("vw", "kanban_my_tasks", { userId: uid.busy });
+    const w = await ask("vw");
     chk("NK3C-3.3", "รายการที่เขาติดตามไว้ = ของส่วนตัว ไม่ออกให้คนอื่น", Array.isArray(body(w).watching) && body(w).watching.length === 0, body(w).watching);
-    const me = await tool("busy", "kanban_my_tasks", { userId: uid.busy }); const mine = await app("busy", "GET", "/my-tasks"); const boss = await tool("owner", "kanban_my_tasks", { userId: uid.busy });
+    const me = await tool("busy", "kanban_my_tasks", { userId: uid.busy }); const mine = await app("busy", "GET", "/my-tasks"); const boss = await ask("owner");
     chk("NK3C-3.4", "ของตัวเอง = ครบเหมือนเดิม (รวมบอร์ดลับ ข้อย่อย ติดตาม) · เจ้าของร้านเห็นครบทุกบอร์ด", [me, mine, boss].every((r) => ids(r).includes(open) && ids(r).includes(hid) && body(r).checklistItems.length === 1 && body(r).counts.doneThisWeek === 1) && body(mine).watching.some((x: Any) => x.id === watchedM), [ids(me), ids(mine), ids(boss), body(mine).watching]);
     const op = KANBAN_OPS.find((o) => o.id === "my-tasks"); let st = 0; try { await runOpAsActor(op, { ...userActor(T, SYS, mctx("vw"), uid.vw), via: "app" }, { input: { userId: uid.busy }, params: {}, requestId: TAG }); st = 200; } catch (e) { st = mapError(e).status; }
     chk("NK3C-3.5", "คนในแอปถามงานคนอื่น → 403 จากตัว op เอง (ไม่พึ่งด่านของประตู) และผ่านประตูจริง", st === 403 && (await app("vw", "GET", `/my-tasks?userId=${uid.busy}`)).status === 403, st);

@@ -1,0 +1,19 @@
+// โซนบอร์ดงาน (native K4) — Stack ซ้อนใน Drawer ของกิจการ แบบเดียวกับ customers/_layout · เข้าจากไอคอนระบบเมื่อแพลตฟอร์มเปิดสวิตช์ native ให้ร้าน (src/lib/native-systems.ts)
+import { Stack } from "expo-router";
+import { useSecretaryZone } from "@/src/api/secretary";
+import { ThemedStatusBar } from "@/src/components/airy";
+import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitcherSheet";
+import { useTheme } from "@/src/theme/index";
+
+export const unstable_settings = { initialRouteName: "index" };
+
+export default function KanbanLayout() {
+  const { c } = useTheme();
+  useSecretaryZone(); // ภาษา + badge ของรางซ้าย
+  return (
+    <BusinessSwitcherHost>
+      <ThemedStatusBar />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg.base }, animation: "slide_from_right" }} />
+    </BusinessSwitcherHost>
+  );
+}
