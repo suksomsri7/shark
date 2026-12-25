@@ -27,7 +27,7 @@ export const LABEL_UPDATE_TOOL: ApiOpTool = { name: "kanban_update_label", hint:
 export const LABEL_DELETE_TOOL: ApiOpTool = { name: "kanban_delete_label", hint: "Use this only when a label should disappear from every card for good. To take it off one card use kanban_set_labels.", risk: "DESTRUCTIVE" };
 
 /** ป้ายของบอร์ดที่มองไม่เห็น = ไม่มีป้ายนี้ (ข้อความเดียวกัน · K3i) */
-const labelEditor = (actor: ApiActor, labelId: string) => hideNotFound("ไม่พบป้ายกำกับนี้", () => assertLabelRole(kanbanCtxOf(actor), labelId, "EDITOR"));
+const labelRole = (actor: ApiActor, labelId: string, need: "EDITOR" | "ADMIN") => hideNotFound("ไม่พบป้ายกำกับนี้", () => assertLabelRole(kanbanCtxOf(actor), labelId, need));
 
 /** 6 สีตามดีไซน์ (D9) — ตรงกับ `KanbanLabelColor` ใน schema · เขียนเป็น literal เพื่อให้ OpenAPI เห็นค่าที่รับได้ */
 const LABEL_COLORS = ["SLATE", "BLUE", "GREEN", "AMBER", "RED", "PURPLE"] as const;
@@ -102,7 +102,7 @@ const labelsUpdate = defineKanbanOp({
     const ctx = kanbanCtxOf(actor);
     const labelId = params.id!;
     // ป้ายอยู่บอร์ดไหน หาเองจากตัวป้าย (path ไม่มี boardId) แล้วค่อยตรวจบทบาท EDITOR — 404 ถ้ามองไม่เห็น
-    await labelEditor(actor, labelId);
+    await labelRole(actor, labelId, "EDITOR");
     const label = await updateLabel(ctx, labelId, {
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.color !== undefined ? { color: input.color } : {}),
@@ -119,15 +119,16 @@ const labelsDelete = defineKanbanOp({
   // (ของที่ย้อนกลับยาก เช่น เก็บบอร์ด/คอลัมน์/การ์ด จึงจะเป็น danger ที่ต้อง confirm + reason)
   kind: "write",
   action: "kanban.label.manage",
-  summary: "Delete a label for good. It is removed from every card that carried it (`cardsTouched`); no card is deleted. It cannot be restored.",
+  summary: "Delete a label for good. It is removed from every card that carried it (`cardsTouched`); no card is deleted. It cannot be restored. People, in the app or confirming a proposal, need the ADMIN role on the board.",
   label: "ลบป้ายกำกับ",
   // tool: LABEL_DELETE_TOOL,
   test: "K1.15-S1.2",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
     const labelId = params.id!;
-    // ป้ายอยู่บอร์ดไหน หาเองจากตัวป้าย (path ไม่มี boardId) แล้วค่อยตรวจบทบาท EDITOR — 404 ถ้ามองไม่เห็น
-    await labelEditor(actor, labelId);
+    // ป้ายอยู่บอร์ดไหน หาเองจากตัวป้าย (path ไม่มี boardId) แล้วค่อยตรวจบทบาท — 404 ถ้ามองไม่เห็น
+    // K3j: คน (แอป · ยืนยันข้อเสนอของ AI/MCP) = ผู้ดูแลบอร์ด · คีย์ REST = ผู้แก้ไขเหมือนเดิม รอเจ้าของตัดสิน
+    await labelRole(actor, labelId, actor.kind === "apikey" ? "EDITOR" : "ADMIN");
     const res = await deleteLabel(ctx, labelId);
     return { ok: true, labelId, cardsTouched: res.cardsTouched };
   },

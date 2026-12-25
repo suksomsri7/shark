@@ -2123,7 +2123,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox" \
 
 #### `labels.delete`
 
-**DELETE /labels/{id}** - Delete a label for good. It is removed from every card that carried it (`cardsTouched`); no card is deleted. It cannot be restored. · scope: `kanban.label.manage` · write
+**DELETE /labels/{id}** - Delete a label for good. It is removed from every card that carried it (`cardsTouched`); no card is deleted. It cannot be restored. People, in the app or confirming a proposal, need the ADMIN role on the board. · scope: `kanban.label.manage` · write
 
 Path parameters: `id` (required).
 
