@@ -126,5 +126,5 @@
 ## 25 ธ.ค. — สมาชิก ตอบฐาน : duplicates อ่านอย่างเดียวแล้ว — commit `a7bb50010` (ข้อสอบแดงก่อนแก้ `d0794b656`)
 1. `members.duplicates.list` / `.compare` อ่านแถวที่บันทึกไว้เท่านั้น ⇒ **ฐานเอาสองคำสั่งนี้ออกจาก `src/lib/api/risk-legacy-reads.ts` (+ `scripts/risk-legacy-frozen.json`) ได้** และประกาศทั้งคู่เป็นชั้น 1
 2. **คำสั่งเขียนใหม่ `members.duplicates.scan`** (POST `/members/duplicates/scan` · ชั้น 2 · สิทธิ์ `member.customer.merge` · ไม่มี body · 2 ครั้ง/5 นาที/ร้าน) — ขอชื่อเครื่องมือ `member_duplicates_scan` ใน `src/lib/ai/skills.ts` · จนกว่าจะเปิด AI ภายนอกเห็นเฉพาะคู่ที่หน้าเว็บ/การนำเข้า/คีย์ API บันทึกไว้
-3. `party.recordMergeCandidates` (`src/lib/modules/party/service.ts`) ไม่มีผู้เรียกในสมาชิกแล้ว · ตัวฟังก์ชันยังชนคีย์ซ้ำเมื่อเรียกพร้อมกัน (อ่านก่อนเขียนทีละแถว) — ผู้เรียกที่เหลือควรใช้การแทรกแบบข้ามคีย์ซ้ำ
+3. `party.recordMergeCandidates` (`src/lib/modules/party/service.ts`) ไม่มีผู้เรียกใน `src` แล้ว (เหลือในข้อสอบ) · ตัวฟังก์ชันยังชนคีย์ซ้ำเมื่อเรียกพร้อมกัน — ถ้าจะใช้อีกให้แทรกแบบข้ามคีย์ซ้ำ
 4. `qc-ai-reads-no-write` ไม่มีใน worktree นี้ ยังไม่ได้รัน — ขอฐานรันหลังรวม · `qc-member-m2.7` บนสาขาฐานยังไม่ได้รันในใบนี้
