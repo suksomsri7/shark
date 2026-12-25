@@ -935,7 +935,7 @@ try {
   const fenceExt = (x: Record<string, unknown>) => ({ _fence: { external: x }, systemId: A.sys.ACCOUNT });
   const pU = await prisma.aiProposal.create({ data: { tenantId: A.tid, conversationId: `u~${staffMeet.id}~qc${RUN}`, kind: "account.op", summary: `ส่วนตัวของพนักงาน ${RUN}`, payload: fenceExt({ grantId: "g", clientName: "Claude", channel: "mcp" }) as never, expiresAt: new Date(Date.now() + 3600_000) } }).catch((e: unknown) => ({ id: "", err: String(e) }));
   const pK = await prisma.aiProposal.create({ data: { tenantId: A.tid, conversationId: `k~qckey${RUN}~x`, kind: "account.op", summary: `จากคีย์ ${RUN}`, payload: fenceExt({ keyId: "k", keyName: "คีย์", channel: "mcp" }) as never, expiresAt: new Date(Date.now() + 3600_000) } }).catch((e: unknown) => ({ id: "", err: String(e) }));
-  const pend = await mcpPending.pendingExternalProposals(A.tid, A.sys.ACCOUNT, 30);
+  const pend = (await mcpPending.pendingExternalProposals({ userId: "owner", membership: { role: "OWNER", unitAccess: ["*"], permissions: {} } }, A.tid, A.sys.ACCOUNT, 30)).items; // ผู้ดูบังคับส่ง: รายการเต็มเฉพาะเจ้าของร้าน
   chk("A7.1", "หน้าการเชื่อมต่อของบัญชี (pendingExternalProposals): เห็นข้อเสนอจากห้องคีย์ (k~) · ไม่เห็นข้อเสนอจากห้องส่วนตัวของสมาชิก (OAuth · u~) แม้ป้าย channel mcp", !!pU.id && !!pK.id && pend.some((x: Any) => x.id === pK.id) && !pend.some((x: Any) => x.id === pU.id), "เฉพาะคีย์", JSON.stringify({ pU, pK, pend: pend.map((x: Any) => x.summary) }));
   const accTool = ownerList.find((n: string) => n === "account_create_tag");
   const accW = accTool ? await callTool(tokLive, accTool, { name: `แท็ก QC ${RUN}`.slice(0, 40), color: "blue", docTypes: [] }) : null;

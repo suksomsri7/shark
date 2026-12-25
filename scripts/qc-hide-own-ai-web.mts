@@ -1555,6 +1555,15 @@ try {
     const f1 = (await props.createProposal({ tenantId: tid }, { conversationId: rO, kind: r.kind, summary: r.summary, payload: r.payload })).id as string;
     const e3 = await teach.editProposal(O.ctx, f1, { checklist: ["โทรกลับ"], description: "ใหม่ล้วน" });
     const s3 = (await row(f1)).summary as string;
+    // ห้องแชทต้นทางเปลี่ยนไม่ได้ (คนแก้อาจไม่มีสิทธิ์อ่านห้องนั้น)
+    const ct2 = await P.chatContact.create({ data: { tenantId: tid, systemId: CH, channel: "LINE", externalUserId: `${TAG}-32b`, displayName: "คุณห้องลับ32" } });
+    const cv2 = await P.chatConversation.create({ data: { tenantId: tid, systemId: CH, channel: "LINE", contactId: ct2.id, status: "OPEN" } });
+    const [c1, c2] = [await teach.editProposal(O.ctx, f1, { conversationId: cv2.id }), await teach.editProposal(O.ctx, f1, { conversationId: GHOST })];
+    chk("HIDEWEB-32.5", "แก้การ์ดจากแชทให้ชี้ห้องแชทอื่น = ปฏิเสธเหมือนรหัสที่ไม่มีจริง ใบไม่เปลี่ยน", c1.ok === false && c1.error === "invalid" && JSON.stringify(c1) === JSON.stringify(c2) && (await row(f1)).summary === s3 && (await row(f1)).payload.input.conversationId === cv.id, { c1, c2 });
+    // แก้สองครั้ง: ฝากรหัสไว้ในช่องข้อความก่อน แล้วค่อยย้ายไปช่องรหัส
+    const m2 = await prop(Sv, "kanban_create_card", { boardId: open.b, columnId: open.c1, title: "ฝากรหัส", description: "เดิม" }, rS);
+    const [t1, t2] = [await teach.editProposal(S.ctx, m2, { description: priv.c1 }), await teach.editProposal(S.ctx, m2, { columnId: priv.c1 })];
+    chk("HIDEWEB-32.6", "แก้สองครั้ง (ฝากรหัสที่มองไม่เห็นในช่องข้อความก่อน) ข้ามด่านไม่ได้", t1.ok === true && t2.ok === false && t2.error === "invalid" && (await row(m2)).payload.input.columnId === open.c1, { t1, t2 });
     chk("HIDEWEB-32.4", "แก้การ์ดจากแชทก่อนอนุมัติ: เห็นค่าใหม่ครั้งเดียว ไม่เหลือเช็กลิสต์/รายละเอียดเดิม ยังบอกว่ามาจากแชทของใครและลงบอร์ดไหน", e3.ok === true && /เช็กลิสต์ 1: โทรกลับ/.test(s3) && !/เช็กที่ว่าง|คิดราคา|ส่งราคาทริป/.test(s3) && (s3.match(/รายละเอียด:/g) ?? []).length === 1 && /คุณแชท32/.test(s3) && /บอร์ดเปิด32/.test(s3), { e3, s3 });
   });
 
@@ -1632,6 +1641,27 @@ try {
     }
   });
 
+  await group("HIDEWEB-36", "รวม B2 · หน้าการเชื่อมต่อของบัญชี: ข้อเสนอของคีย์เห็นเนื้อหาเฉพาะเจ้าของร้าน คนอื่นได้แค่จำนวน", async () => {
+    const x = await acct();
+    const { T, SYS, ctx, today } = x;
+    const page: Any = (await imp("@/app/app/sys/[id]/account/settings/connections/page")).default;
+    const setter = await mkUser("m36-set", [{ tid: T, role: "STAFF", permissions: { "account.settings.manage": true } }]);
+    const NAME = `ผู้ขายลับ36${TAG}`, AMT = 4_936_900;
+    const ven = (await P.accountContact.create({ data: { ...ctx, kind: "VENDOR", name: NAME } })).id as string;
+    const [dr, cr] = await P.accountLedger.findMany({ where: { ...ctx }, take: 2, orderBy: { code: "asc" } });
+    const pay = (await P.accountJournalEntry.create({ data: { ...ctx, docNo: `PV-${today.slice(0, 7)}-3601`, book: "PAYMENTS", journal: "PAYMENT", date: new Date(), periodKey: today.slice(0, 7), source: "AUTO", memo: "จ่ายเงินเดือนงวด 2026-12", refType: "hr-payroll", refId: `${TAG}-run36`, lines: { create: [{ ...ctx, accountId: dr.id, debit: AMT }, { ...ctx, accountId: cr.id, credit: AMT }] } } })).id as string;
+    const rev = (x.ops.accountToolInfos() as Any[]).find((i) => i.name === "account_reverse_journal").parameters.required[0] as string;
+    const ids = [await mcpCall(x.k, "account_update_contact", { contactId: ven, phone: "0899993636" }), await mcpCall(x.k, "account_reverse_journal", { [rev]: pay, reason: "ลงผิดใบ" })];
+    const view = async (u: string) => { as(u, T); const el = await page({ params: Promise.resolve({ id: SYS }), searchParams: Promise.resolve({ s: "api" }) }); return el.props.mcpCard.props as Any; };
+    const [vS, vM, vO] = [await view(setter), await view(x.mgr), await view(x.shop.owner.id)];
+    const SECRET = new RegExp([NAME, baht2(AMT), "0899993636", ...ids].join("|"));
+    const only = (v: Any) => Array.isArray(v.pending) && v.pending.length === 0 && v.pendingHidden === true && v.pendingCount === vO.pendingCount && !SECRET.test(JSON.stringify(v));
+    chk("HIDEWEB-36.1", "พนักงานที่มีแค่สิทธิ์ตั้งค่า และผู้จัดการ: ได้จำนวน ไม่ได้สรุป ชื่อ ยอด หรือรหัสใบ", vO.pendingCount >= 2 && only(vS) && only(vM), { vS: vS.pending, vM: vM.pending, n: [vS.pendingCount, vO.pendingCount] });
+    chk("HIDEWEB-36.2", "เจ้าของร้าน: เห็นรายการเต็มเหมือนเดิม", vO.pendingHidden === false && ids.every((i) => vO.pending.some((p: Any) => p.id === i)) && JSON.stringify(vO.pending).includes(NAME) && JSON.stringify(vO.pending).includes(baht2(AMT)), vO.pending);
+    const src = readFileSync(join(ROOT, "src/components/account-v2/McpCard.tsx"), "utf8");
+    chk("HIDEWEB-36.3", "การ์ดบอกคนที่ไม่ใช่เจ้าของว่ามีกี่รายการและใครดูได้", /เฉพาะเจ้าของร้านดูได้/.test(src) && /pendingHidden/.test(src));
+  });
+
   await group("HIDEWEB-35", "รวม B2 · ข้อความใหม่ของทำทันที: สวิตช์ปิด = ไม่อ้างเลขา/ผู้ช่วยของเรา · เปิด = คำเดิม", async () => {
     const { KANBAN_RISK }: Any = await imp("@/lib/modules/kanban/api/risk-tiers");
     const im: Any = await imp("@/lib/ai/secretary/immediate"), at: Any = await imp("@/lib/mcp/at-once-tools"), sa: Any = await imp("@/lib/ai/secretary/actions"), reg: Any = await imp("@/lib/modules/assistant/api/registry");
@@ -1654,6 +1684,10 @@ try {
       OFF(); const off = await all();
       ON(); const onn = await all(); OFF();
       chk("HIDEWEB-35.1", "ปิด: 5 ข้อความใช้คำกลาง ไม่มีคำว่า เลขา/ผู้ช่วย", Object.values(off).every((t) => t.length > 5 && !/เลขา|ผู้ช่วย/.test(t)) && [off.set, off.view, off.why, off.human].every((t) => /AI ภายนอก/.test(t)), off);
+      const GATE = "ตรวจสิทธิ์ของเลขาไม่ได้ชั่วคราว ลองใหม่อีกครั้ง", APPT = "ย้อนแล้ว — ยกเลิกนัดที่เลขาจองให้เรียบร้อย";
+      const off3 = [GATE, APPT].map((t) => sa.aiWords(t) as string); ON(); const on3 = [GATE, APPT].map((t) => sa.aiWords(t) as string); OFF();
+      const raw = readFileSync(join(ROOT, "src/lib/ai/secretary/actions.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").split("\n").map((l) => l.replace(/\/\/.*$/, "")).filter((l) => /เลขา/.test(l) && !/aiWords\(|ownAiEnabled\(\)/.test(l));
+      chk("HIDEWEB-35.3", "ข้อความของการย้อนทุกข้อผ่านตัวเปลี่ยนคำ: ปิด = คำกลาง (รวมตรวจสิทธิ์ไม่ได้ · ยกเลิกนัด) · เปิด = คำเดิม", off3.every((t) => /AI ภายนอก/.test(t) && !/เลขา/.test(t)) && on3[0] === GATE && on3[1] === APPT && raw.length === 0, { off3, raw });
       chk("HIDEWEB-35.2", "เปิด: คำเดิม", /ให้เลขาใช้ไม่ได้.*"ร่างให้อนุมัติ"/.test(onn.set) && /ให้เลขาใช้ไม่ได้/.test(onn.view) && /แอปเลขา/.test(onn.undo) && onn.why === "ย้อนการกระทำของเลขา AI" && /และผู้ช่วยตั้งค่านี้ไม่ได้/.test(onn.human), onn);
     } finally { OFF(); KANBAN_RISK.immediateReady = real; delete KANBAN_RISK.rows["cards.create"].immediate; }
   });
