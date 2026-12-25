@@ -44,7 +44,7 @@ export function useSettings({ boardId, sys, tenantId, sameShop, parts }: { board
       onLoadError: (e) => setError(e === null ? null : kbLoadFail(e)),
       onGone: () => here.current && ref.current.router.dismissTo({ pathname: "/kanban", params: { tab: "boards", sys } }),
       onWritten: () => emitChanged("board", boardId, st), // จอบอร์ดและจอตั้งค่าข้างหลังโหลดใหม่
-      onLate: (n, board) => emitLate({ owner, cardId: `settings:${boardId}`, title: board, text: `“${board}” ${textOf(n, ref.current.t)}` }),
+      onLate: (n, board) => emitLate({ owner, cardId: `settings:${boardId}`, title: board, text: `${ref.current.t("lateSetting", { board })} · ${textOf(n, ref.current.t)}` }),
     });
     return st;
   });

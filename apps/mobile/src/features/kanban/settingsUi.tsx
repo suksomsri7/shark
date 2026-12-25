@@ -69,7 +69,7 @@ export function SettingsScreen({ boardId, sys, activeTenantId, screen, parts, ti
 }
 
 /** แถวของรายการ (.row.pad ใน .list.tight) · ไม่ส่ง onPress = ดูได้อย่างเดียว */
-export function SetRow({ testID, first, lead, title, value, onPress }: { testID: string; first: boolean; lead?: ReactNode; title: string; value?: string | null; onPress?: () => void }) {
+export function SetRow({ testID, first, flat = false, lead, title, value, onPress }: { testID: string; first: boolean; /** ในแผ่น (ไม่มีพื้นขาวครอบ) */ flat?: boolean; lead?: ReactNode; title: string; value?: string | null; onPress?: () => void }) {
   const { c } = useTheme();
   const body = (
     <>
@@ -83,7 +83,7 @@ export function SetRow({ testID, first, lead, title, value, onPress }: { testID:
       {onPress ? <Icon name="chevron-right" size={18} color={c.textDim} /> : null}
     </>
   );
-  const line = !first && { borderTopWidth: 1, borderTopColor: c.divider };
+  const line = [flat && styles.flat, !first && { borderTopWidth: 1, borderTopColor: c.divider }];
   return onPress ? (
     <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={value ? `${title} ${value}` : title} style={[styles.row, line]}>
       {body}
@@ -105,6 +105,7 @@ const styles = StyleSheet.create({
   state: { flex: 1, paddingHorizontal: 20 },
   page: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 8 },
   row: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 16, paddingRight: 14, paddingVertical: 6 },
+  flat: { minHeight: 54, paddingLeft: 0, paddingRight: 0 },
   t: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 22, fontWeight: "600" },
   v: { flexShrink: 1, maxWidth: "55%", fontSize: 15, lineHeight: 21 },
   note: { fontSize: 14, lineHeight: 20, textAlign: "center", paddingTop: 14 },

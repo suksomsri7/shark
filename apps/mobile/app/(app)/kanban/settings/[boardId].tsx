@@ -60,11 +60,11 @@ function AboutSheet({ ctl, d, sys, step, setStep }: { ctl: SettingsCtl; d: SetDa
       {at === "main" ? (
         <>
           <H2>{t("nameAndSees")}</H2>
-          <View style={styles.flat}>
-            <SetRow testID="kanban.settings.name" first title={t("boardNameWord")} value={d.name} onPress={can.rename ? () => setStep("rename") : undefined} />
-            {d.sees ? <SetRow testID="kanban.settings.sees" first={false} title={t("whoSees")} value={seesText(d.sees)} onPress={can.sees ? () => setStep("sees") : undefined} /> : null}
+          <View>
+            <SetRow testID="kanban.settings.name" flat first title={t("boardNameWord")} value={d.name} onPress={can.rename ? () => setStep("rename") : undefined} />
+            {d.sees ? <SetRow testID="kanban.settings.sees" flat first={false} title={t("whoSees")} value={seesText(d.sees)} onPress={can.sees ? () => setStep("sees") : undefined} /> : null}
             {/* มีสาขาแต่เซิร์ฟเวอร์ไม่บอกชื่อ = ไม่แสดง */}
-            {d.unitId && !d.unitName ? null : <SetRow testID="kanban.settings.unit" first={false} title={t("unit")} value={d.unitName ?? whole} onPress={can.unit ? () => setStep("unit") : undefined} />}
+            {d.unitId && !d.unitName ? null : <SetRow testID="kanban.settings.unit" flat first={false} title={t("unit")} value={d.unitName ?? whole} onPress={can.unit ? () => setStep("unit") : undefined} />}
           </View>
         </>
       ) : at === "rename" ? (
@@ -121,6 +121,5 @@ function UnitPick({ d, scope, onBack, onPick }: { d: SetData; scope: { tenantId:
 
 const styles = StyleSheet.create({
   gap: { height: 14 },
-  flat: { marginHorizontal: -16 },
   list: { flexGrow: 0, flexShrink: 1 },
 });
