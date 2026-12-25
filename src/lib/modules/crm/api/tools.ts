@@ -306,13 +306,18 @@ async function visibleNames(tenantId: string, systemId: string, viewers: readonl
   for (const viewer of viewers) {
     const m = memberActorOfViewer(viewer);
     const actor = toMemberActor(viewer.userId, m);
-    for (const entity of ["CONTACT", "COMPANY", "DEAL", "ACTIVITY", "RECORD", "COMMISSION"] as const) {
+    for (const entity of ["CONTACT", "COMPANY", "DEAL", "ACTIVITY", "RECORD"] as const) {
       const rows = [...names.guards].filter(([, g]) => g.kind === entity);
       if (rows.length === 0) continue;
-      const allowed = entity !== "COMMISSION" || crmCan(m, "crm.commission.approve");
-      const seen = allowed ? await visibleIdsAmong(tenantId, actor, entity === "COMMISSION" ? "DEAL" : entity, rows.map(([, g]) => g.id), { systemId }) : new Set<string>();
+      const seen = await visibleIdsAmong(tenantId, actor, entity, rows.map(([, g]) => g.id), { systemId });
       names.hide(rows.filter(([, g]) => !seen.has(g.id)).map(([id]) => id));
     }
+    // ค่าคอมมิชชัน: ตัวตัดสินเดียวกับด่านตอนเสนอและจออนุมัติ (`commissions.get`) + สิทธิ์อนุมัติ — เดิมเทียบแถวดีลเอง ⇒ ดีลหายไปแล้วเจ้าของร้านไม่เห็นยอดที่กำลังจะอนุมัติ ◂
+    const comms = [...names.guards].filter(([, g]) => g.kind === "COMMISSION").map(([id]) => id);
+    if (comms.length === 0) continue;
+    const { get } = await import("../commissions");
+    const ok = await Promise.all(comms.map((id) => (crmCan(m, "crm.commission.approve") ? get({ tenantId, systemId, actorUserId: viewer.userId }, m, id).then(() => true, () => false) : false)));
+    names.hide(comms.filter((_id, i) => !ok[i]));
   }
   return names;
 }
