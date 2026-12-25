@@ -4,6 +4,12 @@
 ใบงาน: `ledger/native-plan/base/HIDE-AI-WORKORDER.md` (อยู่บนสาขา `session/native-base`) · ใบเริ่มงาน: `shark-native-plan/ledger/native-plan/KICKOFF-hideai.md`
 ไฟล์นี้แยกจาก `ledger/native-plan/STATUS.md` ของฐาน เพื่อไม่ให้ชนกันตอนรวมสาขา
 
+- 25 ธ.ค. · **เจ้าของเลือกลำดับขึ้น: ชุดที่สาม (B2) ก่อน แล้วซ่อน AI ตาม** (พิมพ์ในห้องซ่อน AI) ⇒ ซ่อน AI **รอ B2 ขึ้น main** · เมื่อ B2 อยู่บน `origin/main` แล้ว: รวม main ใหม่ → แก้ 7 ไฟล์ที่ชนด้วยมือทีละจุด (ห้ามเลือกข้างทั้งไฟล์ · รายการในบล็อกฐาน) → ผู้ตรวจอิสระอ่านจุดรวม → ด่านรวมซ้ำ + ภาพ → แจ้งเจ้าของ → รอเจ้าของพิมพ์สั่งขึ้น · **ฐาน: ช่วยแจ้งในบล็อกของฐานเมื่อ B2 ขึ้น main**
+
+## Lekha AI ขั้น 1 (สำรวจและออกแบบ · เจ้าของสั่งเริ่ม 25 ธ.ค.)
+- ใบเริ่มงาน `shark-native-plan/ledger/native-plan/KICKOFF-lekha-ai.md` · สาขา `wip/lekha-ai-design` worktree `/root/projects/shark-native-lekha-ai` (แตกจาก `740141d4c`) · อ่านและวาดเท่านั้น ไม่แก้โค้ดผลิตภัณฑ์ · งานขึ้นระบบซ่อน AI มาก่อนเสมอ
+- L1 สำรวจ: ตัวแทน 2 ตัวกำลังอ่านโค้ด (`ledger/lekha-ai/L1-A-GATES.md` ประตูเครื่องมือ/ทางลัด/ทะเบียนระบบ · `L1-B-SWITCH-JOBS.md` จุดเรียกสวิตช์/งานเบื้องหลัง/เครดิต) → ผู้คุมรวมเป็น `L1-SURVEY.md` → L2 แบบ → L3 ภาพร่าง (มีผู้ตรวจภาพอิสระ) → L4 ขนาดงาน
+
 - 25 ธ.ค. บ่าย · **รวม `origin/main` `5fdf223ab` เข้าสาขาแล้ว (merge `e4627258f` · tree เท่ากับผลลองรวมของฐาน `83b5ee02a` · ไม่ push)** · สำรองก่อนรวมที่ `backup/hide-own-ai-pre-merge-1225` (= `9fd7fc014`)
   - แก้ข้อ 43/44 ของฐานแล้ว: `scripts/qc-native-switch.mts` เพิ่มตัวแทนของ `@/src/lib/own-ai` (`d48f1eb5a`) · ผู้คุมรันเอง: ปิด AI 47/47 · เปิด AI (`QC_OWN_AI=1`) 47/47
   - ผลด่านบนผลรวม = ของตัวแทนฐาน (ดูบล็อกฐานใน `ledger/native-plan/STATUS.md` 25 ธ.ค. บ่าย) ผู้คุมซ่อน AI รันซ้ำเองเฉพาะ `qc-native-switch`
