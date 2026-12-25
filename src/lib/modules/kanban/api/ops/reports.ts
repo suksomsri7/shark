@@ -5,9 +5,10 @@
 //    "kanban.report.view"` ตรง ๆ (มีเฉพาะชุดคีย์ `kanban-admin` — ตรงกับที่หน้าจอ/K2.10 ออกแบบไว้)
 
 import { z } from "zod";
-import { aging, overdue, throughput, workload } from "../../reports";
+import { aging, exportReportCsv, overdue, throughput, workload } from "../../reports";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import { defineKanbanOp, type ApiOp } from "../op";
+import { csvFile } from "../serialize";
 
 const reportBaseInput = z
   .object({ boardId: z.string().max(40).optional().describe("Limit to one board. Omit for every board this key can see.") })
@@ -91,4 +92,22 @@ const reportsAging = defineKanbanOp({
   },
 });
 
-export const REPORTS_OPS: ApiOp[] = [reportsOverdue, reportsWorkload, reportsThroughput, reportsAging];
+const reportsExportCsv = defineKanbanOp({
+  id: "reports.export.csv",
+  method: "GET",
+  path: "/reports/export",
+  kind: "read",
+  rate: "report",
+  action: "kanban.report.view",
+  summary: "One report as a CSV file (Thai headers, UTF-8 with BOM), identical to the Export CSV button of the Reports page. Send Accept: text/csv to get the file itself; otherwise the answer is { filename, csv }. kind=overdue holds at most 500 cards, oldest overdue first. Contains staff names.",
+  label: "ส่งออกรายงานเป็น CSV",
+  input: reportBaseInput.extend({ kind: z.enum(["overdue", "workload", "throughput", "aging"]).describe("Which report.") }).strict(),
+  test: "NK2B-2.S1",
+  csv: (_ctx, data) => (data as { csv: string }).csv,
+  async handler({ actor, input }) {
+    const csv = await exportReportCsv(kanbanCtxOf(actor), kanbanActorOf(actor), input.kind, { now: new Date(), ...(input.boardId ? { boardId: input.boardId } : {}) });
+    return csvFile(`kanban-report-${input.kind}`, csv);
+  },
+});
+
+export const REPORTS_OPS: ApiOp[] = [reportsOverdue, reportsWorkload, reportsThroughput, reportsAging, reportsExportCsv];

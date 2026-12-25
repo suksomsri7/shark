@@ -6,10 +6,12 @@
 //
 // ลำดับ: จับคู่ path → ด่านหน้า (คีย์/สมุด/เพดาน/สิทธิ์) → แปลง input → กันซ้ำ → handler → audit → ตอบ
 
+import { createHash } from "node:crypto";
+import { idempotencyOwnerOf, type ApiActor } from "./actor";
 import { withIdempotency, type RunControl, type RunResult } from "./idempotency";
 import { API_METHODS, type ApiMethod, type ApiOp } from "./op";
 import { csvResponse, fail, failBody, mapError, newRequestId, ok, okBody, unwrapEnvelope, wantsCsv } from "./respond";
-import { requireApi, type ApiModuleConfig } from "./require";
+import { requireApi, type ApiModuleConfig, type FrontDoor } from "./require";
 import { runOpAsActor, validateOpInput } from "./run";
 
 // ── การจับคู่ path (ทะเบียนไหนก็ใช้ตัวนี้) ─────────────────────────────────
@@ -81,12 +83,25 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+/**
+ * คีย์กันซ้ำที่ส่งต่อให้ชั้นบริการ — คีย์ API ส่งค่าดิบเหมือนเดิม
+ * native B1: บริการบางตัวกันซ้ำด้วยค่านี้ "ต่อร้าน" โดยไม่รู้ว่าใครส่ง (แต้ม · สมัครสมาชิก · แปลงลีด) ⇒ ค่าของคนในแอปต้องพก
+ *   ขอบเขต คน × ร้าน × ระบบ ไปด้วย ไม่งั้นคนที่สองที่ใช้ค่าเดียวกันได้ผลของคนแรก · คงที่ต่อความพยายามเดิม ⇒ ลองซ้ำหลัง 24 ชม. ยังกันได้
+ */
+function serviceIdempotencyKey(req: Request, actor: ApiActor): string | null {
+  const raw = req.headers.get("idempotency-key")?.trim() || null;
+  if (!raw || actor.via !== "app") return raw;
+  return `app-${createHash("sha256").update(`${idempotencyOwnerOf(actor)}:${actor.systemId}:${raw}`).digest("hex").slice(0, 40)}`;
+}
+
 export async function dispatch(
   ops: readonly ApiOp[],
   method: ApiMethod,
   req: Request,
   params: { path?: string[] },
   cfg: ApiModuleConfig,
+  /** ด่านตัวตน — ทุกขั้นหลังจากนี้เป็นโค้ดชุดเดียวกันไม่ว่าใครเรียก */
+  frontDoor: FrontDoor = requireApi,
 ): Promise<Response> {
   const requestId = newRequestId();
   try {
@@ -110,7 +125,7 @@ export async function dispatch(
     const op: ApiOp = matched.op;
 
     // ── ด่านหน้า ──────────────────────────────────────────────────────────
-    const auth = await requireApi(req, op, cfg, requestId);
+    const auth = await frontDoor(req, op, cfg, requestId);
     if (!auth.ok) return auth.response;
     const { actor, rateRemaining, rateLimit } = auth;
     // เพดาน + ที่เหลือ มาคู่กันเสมอ: ผู้เรียกจะได้ชะลอเองก่อนชน 429 (เพดานต่างกันตามโมดูล/ชนิดงาน)
@@ -200,8 +215,11 @@ export async function dispatch(
       input,
       requestId,
       // ส่งต่อให้ handler ใช้เป็นคีย์กันซ้ำของชั้นบริการ (WO C2) — read ไม่มี header นี้อยู่แล้ว
-      idempotencyKey: req.headers.get("idempotency-key")?.trim() || null,
+      idempotencyKey: serviceIdempotencyKey(req, actor),
     };
+
+    // native B1-R2 ▸ เฉพาะประตูแอป (คีย์ API ไม่มีช่องนี้) ◂
+    if (auth.beforeRun) await auth.beforeRun(ctx);
 
     // ── อ่านอย่างเดียว: ไม่กันซ้ำ ไม่เขียน audit (อ่านไม่เปลี่ยนอะไร) ─────────────
     if (op.kind === "read") {

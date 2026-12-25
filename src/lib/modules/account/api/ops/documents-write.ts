@@ -91,7 +91,7 @@ import { ApiError, legalAckApiError } from "../respond";
 import { permissionValue, type MembershipCtx } from "@/lib/core/rbac";
 import { APPROVE_CAP_KEY } from "../../permissions-matrix";
 import { checkPersonCapForDoc, isCappedDocType, LEGACY_KEY_CAP_TEXT, membershipCtxOfUser } from "../../approval-cap"; // audit 1214 S2-A (S4-M3) · RV2 (SF5) ◂
-import { actorAuditId, actorAuditType } from "@/lib/api/actor";
+import { actorAuditId, actorAuditType, actorVia } from "@/lib/api/actor";
 import { LEGAL_WARNING_CODES, type LegalAckRequired } from "@/lib/core/settings/legal/warnings";
 import { ADJUST_NOTE_REASONS, INPUT_VAT_NONCLAIM_REASONS } from "@/lib/core/settings/legal/th-tax-2569";
 import { docRow, ymd } from "../serialize";
@@ -622,7 +622,7 @@ const documentsIssue = defineOp({
     }
     // T0.4 — คำเตือนกฎหมาย (ไม่จด VAT · ไม่มีเลขผู้ขาย · ใบลด/เพิ่มหนี้ไม่มีสาเหตุ) = 409 legal_ack_required + warnings
     //   ผู้เรียกส่งซ้ำพร้อม `acknowledge` ⇒ ออกได้ + บันทึกผู้ยืนยัน (API key / ผู้ใช้ที่กดยืนยันข้อเสนอของเลขา) ◂
-    const ack = { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "rest" : "ai-proposal" };
+    const ack = { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actorVia(actor) };
     // audit 1214 S2-A (S4-M3) ▸ เพดานอนุมัติของคนจริงเบื้องหลัง (ผู้ออกคีย์ / ผู้ยืนยัน) ก่อนออกเอกสารชนิดที่มีเพดาน ◂
     if (!PURCHASE_ORDER_TYPES.includes(current.docType)) await assertPersonCap(actor, id);
     const res = PURCHASE_ORDER_TYPES.includes(current.docType)
@@ -836,7 +836,7 @@ const documentsReceive = defineOp({
     const current = await getDocRef(tenantId, systemId, id);
     if (!current) throw notFound();
     if (current.docType === "PURCHASE_TAX_INVOICE") {
-      const ack = { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "rest" : "ai-proposal" };
+      const ack = { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actorVia(actor) };
       const res = await receivePurchaseTaxInvoice(tenantId, systemId, id, {
         vendorInvoiceDate: input.vendorInvoiceDate ? dayToDate(input.vendorInvoiceDate) : null,
         vendorInvoiceNo: input.vendorInvoiceNo,
@@ -1548,7 +1548,7 @@ const documentsReleaseVat = defineOp({
     const id = params.id ?? "";
     const current = await getDocRef(tenantId, systemId, id);
     if (!current || current.docType !== "INVOICE") throw notFound();
-    const ack = { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "rest" : "ai-proposal" };
+    const ack = { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actorVia(actor) };
     const res = await releaseParkedVat({ tenantId, systemId }, [id], { date: input.date, kinds: { goods: input.goods ?? true, service: input.services ?? false }, ack });
     if (!res.ok && res.legal) throw legalAckApiError(res.legal.warnings);
     if (!res.ok) failWith(res.reason);
@@ -1604,7 +1604,7 @@ const documentsReplaceTaxInvoice = defineOp({
     const id = params.id ?? "";
     const current = await getDocRef(tenantId, systemId, id);
     if (!current || current.docType !== "TAX_INVOICE") throw notFound();
-    const ack = { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "rest" : "ai-proposal" };
+    const ack = { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actorVia(actor) };
     const key = createHash("sha256").update(`api:${actorRefId(actor)}:${idempotencyKey ?? requestId}`).digest("hex").slice(0, 40);
     const res = await replaceTaxInvoice({ tenantId, systemId }, id, { reason: input.reason, buyer: input.buyer ?? null, lines: input.lines ?? null, key, ack, createdById: actorHumanId(actor) });
     if (!res.ok && res.legal) throw legalAckApiError(res.legal.warnings);

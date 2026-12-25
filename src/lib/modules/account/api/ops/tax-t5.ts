@@ -5,7 +5,7 @@ import { z } from "zod";
 import { csvRow } from "@/lib/core/csv";
 import { TAX_ADD_BACK_NONE, TAX_ADD_BACK_SECTIONS } from "@/lib/core/settings/legal/th-tax-2569";
 import { ackField } from "../ack-field";
-import { actorAuditId, actorAuditType, actorRefId, type ApiActor } from "../actor";
+import { actorAuditId, actorAuditType, actorRefId, actorVia, type ApiActor } from "../actor";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError, legalAckApiError } from "../respond";
 import { RECOVERY_CHANNELS, badDebtSummary, recoverBadDebt, setDoubtfulAllowance, voidBadDebtRecovery, writeOffBadDebt } from "../../bad-debt";
@@ -20,7 +20,7 @@ const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const ymdField = (what: string) => z.string().regex(YMD, `${what} ต้องเป็นวันที่รูปแบบ YYYY-MM-DD`).describe(`${what} (Thai calendar day, YYYY-MM-DD).`);
 const ctxOf = (a: ApiActor) => ({ tenantId: a.tenantId, systemId: a.systemId });
 const dayOf = (v: string) => new Date(`${v}T12:00:00+07:00`);
-const ackOf = (a: ApiActor, codes: readonly string[] | undefined) => ({ codes: codes ?? [], actorId: actorAuditId(a), actorType: actorAuditType(a), via: a.kind === "apikey" ? "rest" : "ai-proposal" });
+const ackOf = (a: ApiActor, codes: readonly string[] | undefined) => ({ codes: codes ?? [], actorId: actorAuditId(a), actorType: actorAuditType(a), via: actorVia(a) });
 const warnView = (ws: readonly { code: string; messageTh: string; citation?: string; tag?: string; checkedAt?: string; ack?: boolean }[]) =>
   ws.map((w) => ({ code: w.code, message_th: w.messageTh, citation: w.citation ?? null, tag: w.tag ?? null, checkedAt: w.checkedAt ?? null, needsAcknowledge: !!w.ack }));
 const failWith = (reason: string): never => {

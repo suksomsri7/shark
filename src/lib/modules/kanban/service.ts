@@ -6,6 +6,7 @@ import { logActivity } from "./activity-log";
 import { keyBetween, keysBetween } from "./ordering";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import { applyCardLabelNames } from "./labels";
+import { sanitizeDescription } from "./sanitize";
 import { syncSingleAssignee } from "./cards";
 import { notifyCardAssigned } from "./notify";
 import { fieldsOnCardForCards } from "./fields";
@@ -534,7 +535,7 @@ export async function createCard(input: {
         boardId: col.boardId,
         columnId: col.id,
         title: input.title,
-        description: input.description ?? null,
+        description: input.description == null ? null : sanitizeDescription(input.description), // K2c ก5: ไม่เก็บ HTML ดิบไม่ว่าใครเรียก
         assigneeUserId: input.assigneeUserId ?? null,
         dueAt: input.dueAt ?? null,
         startAt: input.startAt ?? null,

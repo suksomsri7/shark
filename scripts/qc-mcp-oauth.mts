@@ -306,6 +306,15 @@ try {
   const c1again = await clients.resolveClient(CC_URL, { fetch: stubFetch({ broken: true }), lookup: publicDns });
   chk("C1", "CIMD (เอกสารจริงของ Claude Code ผ่าน fetch ปลอม) → ลูกข่าย cimd · loopback 2 ตัว · แคช ≥ 5 นาที (max-age=60 ถูกยกขึ้นเป็นขั้นต่ำ) · ครั้งที่สองใช้แคช ไม่ดึงซ้ำ",
     c1.ok && c1.client.kind === "cimd" && c1.client.name === "Claude Code" && c1.client.redirectUris.length === 2 && !!c1row?.cacheUntil && c1row.cacheUntil.getTime() - Date.now() > 4 * 60_000 && c1again.ok && fetched.length === 1, "ok", JSON.stringify({ c1, fetched }));
+  const CA_URL = "https://claude.ai/oauth/mcp-oauth-client-metadata";
+  const caDoc = { client_id: CA_URL, client_name: "Claude", client_uri: "https://claude.ai", redirect_uris: [CLAUDE_CB], grant_types: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"], response_types: ["code"], token_endpoint_auth_method: "none" };
+  await prisma.mcpOAuthClient.deleteMany({ where: { clientId: CA_URL } });
+  clientIds.push(CA_URL);
+  const c1b = await clients.resolveClient(CA_URL, { fetch: stubFetch(caDoc), lookup: publicDns });
+  fetched.length = 0;
+  const jwtOnly = clients.validateClientMetadata({ ...caDoc, grant_types: ["urn:ietf:params:oauth:grant-type:jwt-bearer"] });
+  chk("C1b", "CIMD ของ claude.ai/Duet (มี grant เสริม jwt-bearer) → รับ · มีแต่ jwt-bearer → ปฏิเสธ",
+    c1b.ok && c1b.client.kind === "cimd" && c1b.client.name === "Claude" && !jwtOnly.ok, "รับ/ปฏิเสธ", JSON.stringify({ c1b, jwtOnly }));
   const ssrf: [string, string, Any][] = [
     ["IP ภายใน 10/8", "https://cimd.example/a.json", { lookup: async () => "10.0.0.5" }],
     ["metadata ของคลาวด์", "https://cimd.example/b.json", { lookup: async () => "169.254.169.254" }],

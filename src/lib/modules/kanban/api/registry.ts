@@ -12,6 +12,7 @@ import type { ApiOp } from "@/lib/api/op";
 import { ATTACHMENTS_OPS } from "./ops/attachments";
 import { AUTOMATION_OPS } from "./ops/automation";
 import { BOARDS_OPS } from "./ops/boards";
+import { BOARDS_EMAIL_OPS } from "./ops/boards-email";
 import { CARDS_OPS } from "./ops/cards";
 import { CHECKLISTS_OPS } from "./ops/checklists";
 import { COLUMNS_OPS } from "./ops/columns";
@@ -22,7 +23,9 @@ import { INBOX_OPS } from "./ops/inbox";
 import { LABELS_OPS } from "./ops/labels";
 import { LINKS_OPS } from "./ops/links";
 import { MISC_OPS } from "./ops/misc";
+import { OVERVIEW_OPS } from "./ops/overview";
 import { REPORTS_OPS } from "./ops/reports";
+import { SETTINGS_OPS } from "./ops/settings";
 import { TEMPLATES_CARDS_OPS } from "./ops/templates";
 import { VIEWS_OPS } from "./ops/views";
 import { WATCH_OPS } from "./ops/watch";
@@ -51,6 +54,10 @@ export const KANBAN_OPS: ApiOp[] = [
   ...WATCH_OPS,
   // K3.1 — เชื่อมข้อมูล SHARK (ผูกการ์ดกับวัตถุของโมดูลอื่น)
   ...LINKS_OPS,
+  // K2b (โครงการ native) — ภาพรวม/ปฏิทินข้ามบอร์ด · อีเมลเข้าบอร์ด · ตั้งค่า (แจ้งเตือน · การเชื่อมต่อ · คีย์ API)
+  ...OVERVIEW_OPS,
+  ...BOARDS_EMAIL_OPS,
+  ...SETTINGS_OPS,
 ];
 
 /** หา op ที่ตรงทั้ง method และ path · เจอหลายตัว → เลือกตัวที่ "คงที่มากที่สุด" (param น้อยสุด) */

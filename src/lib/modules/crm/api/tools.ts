@@ -110,8 +110,8 @@ function assistantActor(tenantId: string, systemId: string, v: Viewer, leaveHidd
   };
 }
 
-/** actor ของ "คนกดยืนยันข้อเสนอ" — สิทธิ์ = Membership จริง (K3.5) ตัดสินด้วย crmCan เดียวกับหน้าจอ */
-function userActor(tenantId: string, systemId: string, ctx: CrmToolCtx): ApiActor {
+/** actor ของ "คนกดยืนยันข้อเสนอ" — สิทธิ์ = Membership จริง (K3.5) ตัดสินด้วย crmCan เดียวกับหน้าจอ · native B1: ประตูแอปใช้ตัวนี้ด้วย */
+export function userActor(tenantId: string, systemId: string, ctx: CrmToolCtx): ApiActor {
   const m = { userId: ctx.userId ?? "", role: ctx.role ?? "STAFF", unitAccess: ctx.unitAccess ?? [], permissions: ctx.permissions ?? {} };
   return {
     kind: "user",

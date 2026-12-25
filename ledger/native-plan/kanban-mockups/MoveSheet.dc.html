@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>ย้ายการ์ดด้วยการแตะ</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./kb.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="ph">
+  <div class="top">
+    <button class="ib" aria-label="กลับ"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></button>
+    <div class="tt">งานร้าน ป่าตอง</div>
+  </div>
+  <div class="cols"><span>งานเข้า 5</span><span class="a">รอทำ 6</span><span>กำลังทำ 3</span><span>เสร็จแล้ว 12</span></div>
+  <div class="body" style="padding-top: 4px">
+    <div class="kc">
+      <p class="t">เติมถังอากาศ 12 ใบ ก่อนทริปพรุ่งนี้เช้า</p>
+      <div class="meta"><span class="chip">วันนี้ 18:00</span><span class="chip lb o">ด่วน</span><span class="sp"></span><span class="av">ธ</span></div>
+    </div>
+    <div class="kc">
+      <p class="t">ต่อทะเบียนเรือ Sea Fox</p>
+      <div class="meta"><span class="chip red">เลย 2 วัน</span><span class="sp"></span><span class="av">ส</span></div>
+    </div>
+  </div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <h2>ย้ายการ์ดไปที่</h2>
+    <p class="s" style="padding-bottom: 8px">เติมถังอากาศ 12 ใบ ก่อนทริปพรุ่งนี้เช้า</p>
+    <button class="opt" style="width: 100%; text-align: left"><span class="mid">งานเข้า</span></button>
+    <button class="opt" style="width: 100%; text-align: left"><span class="mid" style="font-weight: 700">รอทำ</span><span class="s">อยู่ที่นี่</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></button>
+    <button class="opt" style="width: 100%; text-align: left"><span class="mid">กำลังทำ</span></button>
+    <button class="opt" style="width: 100%; text-align: left"><span class="mid">เสร็จแล้ว</span></button>
+    <button class="opt" style="width: 100%; text-align: left"><span class="mid">บอร์ดอื่น</span><svg class="i sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg></button>
+    <p class="note">ใช้แทนการลากได้ทุกครั้ง · ย้ายแล้วมีปุ่ม ย้อนกลับ</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

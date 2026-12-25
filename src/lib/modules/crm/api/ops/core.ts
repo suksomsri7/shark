@@ -24,6 +24,8 @@ const ping = defineCrmOp({
   input: z.object({}).strict(),
   test: "C1.10-S2.1",
   async handler({ actor }) {
+    // คนในแอป: ไม่มีชุดสิทธิ์ของคีย์ — บอกบทบาทในร้านแทน
+    if (actor.via === "app") return { ok: true, systemId: actor.systemId, keyName: actor.keyName, role: actor.membership.role };
     return {
       ok: true,
       systemId: actor.systemId,

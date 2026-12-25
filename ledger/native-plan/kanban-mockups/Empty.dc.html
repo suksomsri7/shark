@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>จอว่างและแถบย้อนกลับ</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./kb.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="ph">
+  <div class="top">
+    <div class="tt">บอร์ดงาน</div>
+    <button class="ib" aria-label="ค้นหา"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg></button>
+    <button class="ib" aria-label="เมนูเพิ่มเติม"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.3"></circle><circle cx="12" cy="12" r="1.3"></circle><circle cx="19" cy="12" r="1.3"></circle></svg></button>
+  </div>
+  <div class="seg"><span class="a">งานของฉัน</span><span>งานเข้า</span><span>บอร์ด</span></div>
+  <div class="body" style="align-items: center; justify-content: center; text-align: center; padding-bottom: 190px">
+    <div style="width: 72px; height: 72px; border-radius: 36px; background: var(--card); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center"><svg class="i" style="width: 30px; height: 30px" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></div>
+    <p class="big" style="padding-top: 18px">วันนี้ไม่มีงานค้าง</p>
+    <p class="s" style="padding-top: 6px; font-size: 16px">มีอะไรต้องทำ จดไว้ตรงนี้ได้เลย</p>
+  </div>
+  <div class="toast">ทำเสร็จแล้ว "เติมถังอากาศ 12 ใบ"<b>ย้อนกลับ</b></div>
+  <button class="fab" aria-label="จดงาน"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

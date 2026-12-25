@@ -78,6 +78,15 @@ async function isV2(tenantId: string, systemId: string): Promise<boolean | null>
   return row ? parseCrmSettings(row.settings).uiVersion === 2 : null;
 }
 
+/**
+ * native B1 — ประตูรุ่น (R-E.14) ของผู้เรียกที่ไม่ใช่คีย์ API: ระบบรุ่นเดิม = 409 ก่อนเพดานอัตรา/การอ่าน body เหมือน `altAuth` ข้างล่าง
+ * (เรียกหลังรู้แล้วว่าผู้เรียกมีสิทธิ์ของ op — คนไม่มีสิทธิ์ยังได้ 403) · null = ผ่าน
+ */
+export async function crmV1Refusal(at: { tenantId: string; systemId: string }, op: ApiOp, requestId: string): Promise<Response | null> {
+  if (V1_ALLOWED_OPS.has(op.id)) return null;
+  return (await isV2(at.tenantId, at.systemId)) === true ? null : v1Response(requestId);
+}
+
 export const CRM_API_CONFIG: ApiModuleConfig = {
   ...CORE_CONFIG,
   /**

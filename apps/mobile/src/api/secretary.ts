@@ -176,7 +176,7 @@ export type InboxCount = { total: number; canApprove: number };
 export type ZoneBadgesRes = { approvals: number; customers: number; team: { invites: number; help: number; support: number; /** B27 ข้อความแชททีมที่ยังไม่อ่าน · เซิร์ฟเวอร์เก่าไม่ส่ง = 0 */ messages?: number }; total: number; /** CAL (R-CAL-19 · สัญญา 32 §8.1): เรื่องวันนี้ที่ยังไม่เสร็จ · ไม่รวมใน total · เซิร์ฟเวอร์เก่าไม่ส่ง = 0 */ calendar?: number };
 
 /** GET secretary/systems — 1 แถว = 1 ระบบในเมนูเว็บ (ลำดับเดียวกัน) · href ขึ้นต้น /app (เปิดใน WebView หน้าระบบ) · badge = แชทลูกค้าที่ยังไม่อ่าน (ระบบแชท) */
-export type NavSystemRow = { key: string; kind: "unit" | "system" | "fixed"; code: string; href: string; label: string; badge: number };
+export type NavSystemRow = { key: string; kind: "unit" | "system" | "fixed"; code: string; href: string; label: string; badge: number; /** B4/F3: แพลตฟอร์มเปิดจอ native ของระบบนี้ให้ร้านนี้ · ไม่มีช่อง = WebView (ตัดสินใน src/lib/native-systems.ts) */ native?: boolean };
 
 /** ชื่อเลขาปริยายก่อนโหลด/เมื่อโหลดไม่ได้ (ค่าเริ่มต้นของระบบ · C1)
  *  17 พ.ย. (เจ้าของสั่ง): ผู้ช่วยเปลี่ยนชื่อจาก "Shark" เป็น Lekaa — ภาษาไทยเรียก "เลขา" ⇒ ค่าปริยาย = "เลขา" */

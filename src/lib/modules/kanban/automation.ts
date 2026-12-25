@@ -26,7 +26,7 @@
 
 import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import { z } from "zod";
-import type { AutomationRule, Prisma } from "@prisma/client";
+import type { AutomationRule, AutomationRun, Prisma } from "@prisma/client";
 import { KANBAN_AUTOMATION_EVENTS } from "@/lib/automation/labels";
 import { logOps } from "@/lib/core/ops";
 // 🔴 เส้น `kanban→approval` — Fable อนุมัติล่วงหน้าใน ledger/KANBAN-RUN.md (ท้าย §K3.2) สำหรับ K2.9
@@ -34,6 +34,7 @@ import { logOps } from "@/lib/core/ops";
 import { submitForApproval } from "@/lib/modules/approval/service";
 import { outboundFetch, redirectWarning, webhookSaveProblem } from "@/lib/webhooks/service";
 import { KanbanForbiddenError, KanbanNotFoundError } from "./access";
+import { decodeCursor, encodeCursor, olderThan } from "./activity";
 import { logActivity } from "./activity-log";
 import { archiveCard, setCardAssignees, updateCardFields } from "./cards";
 import { addItem as addChecklistItem, createChecklist } from "./checklists";
@@ -45,6 +46,7 @@ import { moveCard } from "./moves";
 import { cardLink, notifyKanbanUsers } from "./notify";
 import { createCard } from "./service";
 import type { KanbanActor, KanbanCtx } from "./types";
+import { isMaskedWebhookUrl, maskRuleUrls } from "./webhook-mask";
 
 export { KANBAN_AUTOMATION_EVENTS } from "@/lib/automation/labels";
 
@@ -330,6 +332,10 @@ async function assertRefsBelongToBoard(ctx: KanbanCtx, input: KanbanRuleInput): 
     if (a.type === "create_card" && a.params.assigneeUserId) userIds.add(a.params.assigneeUserId);
     if (a.type === "webhook" && !/^https:\/\//i.test(a.params.url.trim())) {
       throw new Error("ที่อยู่เว็บฮุคต้องขึ้นต้นด้วย https:// เท่านั้น");
+    }
+    // ค่าที่อ่านมาจาก `listRules` ฉบับปิดบัง — ไม่เติมค่าเดิมให้เอง ผู้เรียกต้องตัดสินใจ
+    if (a.type === "webhook" && isMaskedWebhookUrl(a.params.url)) {
+      throw new Error("ที่อยู่เว็บฮุคนี้เป็นฉบับปิดบัง ใส่ที่อยู่เต็ม หรือไม่ต้องส่งช่องการกระทำ");
     }
   }
 
@@ -620,9 +626,12 @@ export async function deleteRule(ctx: KanbanCtx, actor: KanbanActor, ruleId: str
   await prisma.automationRule.delete({ where: { id: current.id } });
 }
 
-/** รายการกฎของบอร์ด (VIEWER+ อ่านได้ — เห็นว่าอะไรทำงานอยู่เบื้องหลังการ์ดของตัวเอง) */
-export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: string): Promise<KanbanRuleDto[]> {
-  await assertBoardRole({ ...ctx, actor }, boardId, "VIEWER");
+/**
+ * รายการกฎของบอร์ด (VIEWER+ อ่านได้ — เห็นว่าอะไรทำงานอยู่เบื้องหลังการ์ดของตัวเอง)
+ * 🔴 URL เต็มเห็นเฉพาะคนที่จัดการกฎได้ (ด่านเดียวกับ `assertRuleAdmin`) · `hideWebhooks` = ผู้เรียกเป็นผู้ช่วย AI (ปิดบังแม้คนที่ถามเป็นผู้ดูแล)
+ */
+export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: string, opts: { hideWebhooks?: boolean } = {}): Promise<KanbanRuleDto[]> {
+  const { role } = await assertBoardRole({ ...ctx, actor }, boardId, "VIEWER");
   const [rows, names] = await Promise.all([
     prisma.automationRule.findMany({ where: { tenantId: ctx.tenantId, boardId }, orderBy: { createdAt: "asc" } }),
     loadNames(ctx, boardId),
@@ -634,7 +643,7 @@ export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: str
     _count: { _all: true },
   });
   const byRule = new Map(counts.map((c) => [c.ruleId, c._count._all]));
-  return rows.map((r) => ({
+  const dtos = rows.map((r) => ({
     id: r.id,
     name: r.name,
     kind: (KANBAN_RULE_KINDS as readonly string[]).includes(r.kind) ? (r.kind as KanbanRuleKind) : "RULE",
@@ -647,6 +656,8 @@ export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: str
     scheduleCron: r.scheduleCron,
     dueOffsetDays: r.dueOffsetDays,
   }));
+  if (role === "ADMIN" && canManageAutomation(actor) && !opts.hideWebhooks) return dtos;
+  return dtos.map((d, i) => maskRuleUrls(d, rows[i]?.actions));
 }
 
 /** บันทึกการทำงานล่าสุดของบอร์ด (ใหม่ก่อน) — ผู้ดูแลบอร์ดเท่านั้น (detail มี URL ปลายทาง/ข้อความระบบ) */
@@ -663,6 +674,35 @@ export async function listRuns(
     orderBy: { createdAt: "desc" },
     take,
   });
+  return runDtos(runs);
+}
+
+/**
+ * บันทึกการทำงานแบบแบ่งหน้า (K2a · REST/แอป) — ด่านสิทธิ์และรูปแถวเดียวกับ `listRuns` ของหน้าเว็บ
+ * cursor = (เวลา, id) แบบเดียวกับประวัติกิจกรรม ⇒ หลายแถวในมิลลิวินาทีเดียวกันไม่ซ้ำ/ไม่ตกหล่นข้ามหน้า
+ */
+export async function listRunsPage(
+  ctx: KanbanCtx,
+  actor: KanbanActor,
+  boardId: string,
+  opts: { take?: number; cursor?: string | null } = {},
+): Promise<{ items: KanbanRuleRunDto[]; nextCursor: string | null }> {
+  await assertRuleAdmin(ctx, actor, boardId);
+  const take = Math.min(Math.max(opts.take ?? 50, 1), 200);
+  const rows = await prisma.automationRun.findMany({
+    where: { tenantId: ctx.tenantId, boardId, ...olderThan(decodeCursor(opts.cursor)) },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: take + 1,
+  });
+  const runs = rows.slice(0, take);
+  const last = runs[runs.length - 1];
+  return {
+    items: await runDtos(runs),
+    nextCursor: rows.length > take && last ? encodeCursor({ at: last.createdAt, id: last.id }) : null,
+  };
+}
+
+async function runDtos(runs: AutomationRun[]): Promise<KanbanRuleRunDto[]> {
   const ruleIds = [...new Set(runs.map((r) => r.ruleId))];
   const cardIds = [...new Set(runs.map((r) => r.cardId).filter((v): v is string => !!v))];
   const [rules, cards] = await Promise.all([
@@ -1364,6 +1404,17 @@ export async function sweepDueDateRules(now: Date): Promise<number> {
   return fired;
 }
 
+/**
+ * การ์ดใบนี้อยู่บนบอร์ดของปุ่ม **และ** เป็นตัวสะท้อนไหม (K2b · N1) — เรียกหลัง `assertButtonRunnable` เสมอ (สิทธิ์บนบอร์ดของปุ่มผ่านแล้ว)
+ * ไม่อยู่บนบอร์ดของปุ่ม = "ไม่พบ" ข้อความเดียวกับ `runButton` ⇒ ไม่บอกว่ามีการ์ดสะท้อนอยู่ในบอร์ดที่ผู้เรียกมองไม่เห็น
+ */
+export async function buttonCardIsMirror(ctx: KanbanCtx, ruleId: string, cardId: string): Promise<boolean> {
+  const { boardId } = await requireRule(ctx, ruleId);
+  const card = await prisma.kanbanCard.findFirst({ where: { id: cardId, boardId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { mirrorOfId: true } });
+  if (!card) throw new KanbanNotFoundError("ไม่พบการ์ดนี้ในบอร์ดของปุ่ม");
+  return card.mirrorOfId !== null;
+}
+
 // ═══════════════════════════ ปุ่ม (CARD_BUTTON / BOARD_BUTTON) ═══════════════════════════
 
 /**
@@ -1398,6 +1449,22 @@ export async function runButton(
     throw new Error(last?.detail ?? "ทำรายการของปุ่มนี้ไม่สำเร็จ");
   }
   return { ok: true };
+}
+
+/**
+ * ด่านบทบาทของปุ่ม **ก่อน** ดูสถานะปุ่ม (K2a · REST/แอป) — `runButton` ตรวจ "ปิดอยู่/ไม่ใช่ปุ่ม" ก่อนบทบาทบอร์ด
+ * ⇒ คนที่มองไม่เห็นบอร์ดจะได้คำตอบต่างกันตามสถานะปุ่ม (= ยืนยันว่ามีปุ่มนั้นอยู่จริง) · ตัวเดิมไม่แตะ
+ */
+export async function assertButtonRunnable(ctx: KanbanCtx, actor: KanbanActor, ruleId: string): Promise<{ enabled: boolean; onCard: boolean; actions: { type?: string }[] }> {
+  const rule = await requireRule(ctx, ruleId);
+  await assertBoardRole({ ...ctx, actor }, rule.boardId, "EDITOR");
+  if (rule.kind !== "CARD_BUTTON" && rule.kind !== "BOARD_BUTTON") throw new KanbanNotFoundError("กฎนี้ไม่ใช่ปุ่มอัตโนมัติ");
+  // ชนิดดิบตามที่เก็บ (ไม่ผ่าน `readActions` ที่ทิ้งของที่อ่านไม่ออก) — ผู้เรียกใช้ตัดสินสิทธิ์ ชนิดที่ไม่รู้จักต้องมองเห็น
+  const actions = (Array.isArray(rule.actions) ? rule.actions : []).map((a) => {
+    const type = a && typeof a === "object" && !Array.isArray(a) ? a.type : undefined;
+    return typeof type === "string" ? { type } : {};
+  });
+  return { enabled: rule.enabled, onCard: rule.kind === "CARD_BUTTON", actions };
 }
 
 /** ปุ่มของบอร์ด/การ์ดที่ควรแสดงบนจอ (VIEWER อ่านได้ แต่กดต้อง EDITOR — ปุ่มโชว์เฉพาะคนที่กดได้) */

@@ -38,13 +38,13 @@ export { logActivity, type ActivityDb, type LogActivityInput } from "./activity-
 //    เทียบแบบ keyset: `createdAt < t OR (createdAt = t AND id < lastId)` — ข้ามหน้าไม่ซ้ำ/ไม่ตกหล่น
 //    แม้หลายแถวจะเกิดในมิลลิวินาทีเดียวกัน
 
-type CursorPos = { at: Date; id: string };
+export type CursorPos = { at: Date; id: string };
 
-function encodeCursor(pos: CursorPos): string {
+export function encodeCursor(pos: CursorPos): string {
   return Buffer.from(`${pos.at.toISOString()}|${pos.id}`, "utf8").toString("base64url");
 }
 
-function decodeCursor(cursor: string | null | undefined): CursorPos | null {
+export function decodeCursor(cursor: string | null | undefined): CursorPos | null {
   if (!cursor) return null;
   try {
     const raw = Buffer.from(cursor, "base64url").toString("utf8");
@@ -60,7 +60,7 @@ function decodeCursor(cursor: string | null | undefined): CursorPos | null {
 }
 
 /** เงื่อนไข "เก่ากว่า cursor" (เรียงล่าสุดก่อน) — ใช้ได้กับทั้ง KanbanActivity และ KanbanComment */
-function olderThan(pos: CursorPos | null) {
+export function olderThan(pos: CursorPos | null) {
   if (!pos) return {};
   return { OR: [{ createdAt: { lt: pos.at } }, { createdAt: pos.at, id: { lt: pos.id } }] };
 }

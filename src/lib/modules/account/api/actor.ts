@@ -23,13 +23,15 @@ import { IMPLIES } from "../access";
  *   `assistant` ผู้ช่วย AI อ่านข้อมูลเอง (อ่านอย่างเดียวเสมอ — เขียนต้องผ่าน proposal ให้คนกด)
  */
 export type { ApiActor, ApiActorKind } from "@/lib/api/actor";
-export { actorAuditId, actorAuditType, actorHumanId, actorRefId, membershipFromScopes } from "@/lib/api/actor";
+export { actorAuditId, actorAuditType, actorHumanId, actorRefId, actorVia, membershipFromScopes } from "@/lib/api/actor";
 
 /**
  * ที่มาของเอกสารที่เกิดจาก actor นี้ (`AccountDocSource`)
  * คีย์ภายนอก = `API` · ผู้ช่วย AI (ไม่ว่าคนไหนกดยืนยัน) = `AI` — ในบัญชีต้องแยกออกจากกันเสมอ
+ * คนกดเองในแอป (`via: "app"`) = `MANUAL` เหมือนฟอร์มบนเว็บ
  */
-export function actorDocSource(actor: ApiActor): "API" | "AI" {
+export function actorDocSource(actor: ApiActor): "API" | "AI" | "MANUAL" {
+  if (actor.via === "app") return "MANUAL";
   return actor.kind === "apikey" ? "API" : "AI";
 }
 

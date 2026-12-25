@@ -53,7 +53,7 @@ import {
 } from "../../connections";
 import { listApiKeys } from "@/lib/api-keys/service";
 import { bundleLabelForScopes } from "@/lib/api-keys/scopes";
-import { actorAuditId, actorAuditType, actorCan, actorHumanId, actorRefId, type ApiActor } from "../actor";
+import { actorAuditId, actorAuditType, actorCan, actorHumanId, actorRefId, actorVia, type ApiActor } from "../actor";
 import { ackField } from "../ack-field"; // ACC T2c ◂
 import { legalAckApiError } from "../respond"; // ACC T2c ◂
 import { bookTaxView, ENTITY_KINDS, saveBookTax, type BookTaxPatch } from "../../legal-values";
@@ -311,7 +311,7 @@ const settingsDocumentsUpdate = defineOp({
     if (input.autoReceiptOnPayment !== undefined) patch.receipt = { autoOnPayment: input.autoReceiptOnPayment };
     if (input.depositForfeit !== undefined) patch.deposit = { forfeit: input.depositForfeit };
 
-    const res = await saveDocSettings(ctx, patch, { ack: { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "rest" : "ai-proposal" } });
+    const res = await saveDocSettings(ctx, patch, { ack: { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actorVia(actor) } });
     if (!res.ok && "legal" in res && res.legal) throw legalAckApiError(res.legal.warnings);
     if (!res.ok) throw invalid(res.reason);
 

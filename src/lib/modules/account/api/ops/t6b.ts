@@ -360,6 +360,7 @@ const accountantInvite = defineOp({
   label: "เชิญนักบัญชี",
   input: z.object({ name: z.string().min(1).max(60), phone: z.string().min(9).max(20), firmName: z.string().max(120).optional(), roleKey: z.string().max(40).optional() }).strict(),
   test: "T64-W1",
+  replaySecrets: ["link"], // ลิงก์เชิญเห็นครั้งเดียว — ไม่เก็บลงแถวกันซ้ำ
   async handler({ actor, input }) {
     const uid = actor.userId;
     if (!uid) throw new ApiError(403, "forbidden", "เชิญนักบัญชีได้เฉพาะเจ้าของร้าน/ผู้จัดการบนหน้าจอหรือผ่านเลขา", "Inviting needs a signed-in owner or manager.");

@@ -1,11 +1,11 @@
-// ops/watch.ts — op ของ "ติดตามการ์ด" (K2.11 · เปิดผ่าน REST ใน K2.12)
+// ops/watch.ts — op ของ "ติดตามการ์ด/คอลัมน์/บอร์ด" (K2.11 · การ์ดเปิดผ่าน REST ใน K2.12 · บอร์ด/คอลัมน์/รายการใน K2a)
 //
-// 🔴 มีแค่เป้าหมาย CARD ผ่าน REST วันนี้ (COLUMN/BOARD ยังเป็นของหน้าจอเท่านั้น — ไม่มีในสัญญา K2.12)
-//    `watch.ts#requireTargetBoard` ตรวจ VIEWER ของบอร์ดที่การ์ดสังกัดเองแล้ว (มองไม่เห็น = 404) ⇒
+// 🔴 `watch.ts#requireTargetBoard` ตรวจ VIEWER ของบอร์ดที่เป้าหมายสังกัดเองแล้ว (มองไม่เห็น = 404) ⇒
 //    ไม่ต้อง `assertCardRole` ซ้ำที่นี่ · ซ้ำ/เลิกติดตามซ้ำ = เงียบ (idempotent ตามสัญญา K2.11)
 
-import { watch, unwatch } from "../../watch";
+import { myWatched, unwatch, watch } from "../../watch";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
+import { hideNotFound } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 
 const cardsWatch = defineKanbanOp({
@@ -40,4 +40,78 @@ const cardsUnwatch = defineKanbanOp({
   },
 });
 
-export const WATCH_OPS: ApiOp[] = [cardsWatch, cardsUnwatch];
+const boardsWatch = defineKanbanOp({
+  id: "boards.watch",
+  method: "PUT",
+  path: "/boards/{id}/watch",
+  kind: "write",
+  action: "kanban.board.read",
+  summary: "Start watching a board: get notified of activity on every card in it. Watching again is a no-op.",
+  label: "ติดตามบอร์ด",
+  test: "NK2A-5.S1",
+  async handler({ actor, params }) {
+    await hideNotFound("ไม่พบบอร์ดนี้", () => watch(kanbanCtxOf(actor), kanbanActorOf(actor), { targetType: "BOARD", targetId: params.id! }));
+    return { ok: true, boardId: params.id!, watching: true };
+  },
+});
+
+const boardsUnwatch = defineKanbanOp({
+  id: "boards.unwatch",
+  method: "DELETE",
+  path: "/boards/{id}/watch",
+  kind: "write",
+  action: "kanban.board.read",
+  summary: "Stop watching a board. Unwatching a board that was not watched is a no-op.",
+  label: "เลิกติดตามบอร์ด",
+  test: "NK2A-5.S1",
+  async handler({ actor, params }) {
+    await hideNotFound("ไม่พบบอร์ดนี้", () => unwatch(kanbanCtxOf(actor), kanbanActorOf(actor), { targetType: "BOARD", targetId: params.id! }));
+    return { ok: true, boardId: params.id!, watching: false };
+  },
+});
+
+const columnsWatch = defineKanbanOp({
+  id: "columns.watch",
+  method: "PUT",
+  path: "/columns/{id}/watch",
+  kind: "write",
+  action: "kanban.board.read",
+  summary: "Start watching a column: get notified of activity on every card in it. Watching again is a no-op.",
+  label: "ติดตามคอลัมน์",
+  test: "NK2A-6.S1",
+  async handler({ actor, params }) {
+    await hideNotFound("ไม่พบคอลัมน์นี้", () => watch(kanbanCtxOf(actor), kanbanActorOf(actor), { targetType: "COLUMN", targetId: params.id! }));
+    return { ok: true, columnId: params.id!, watching: true };
+  },
+});
+
+const columnsUnwatch = defineKanbanOp({
+  id: "columns.unwatch",
+  method: "DELETE",
+  path: "/columns/{id}/watch",
+  kind: "write",
+  action: "kanban.board.read",
+  summary: "Stop watching a column. Unwatching a column that was not watched is a no-op.",
+  label: "เลิกติดตามคอลัมน์",
+  test: "NK2A-6.S1",
+  async handler({ actor, params }) {
+    await hideNotFound("ไม่พบคอลัมน์นี้", () => unwatch(kanbanCtxOf(actor), kanbanActorOf(actor), { targetType: "COLUMN", targetId: params.id! }));
+    return { ok: true, columnId: params.id!, watching: false };
+  },
+});
+
+const watchingList = defineKanbanOp({
+  id: "watching.list",
+  method: "GET",
+  path: "/watching",
+  kind: "read",
+  action: "kanban.board.read",
+  summary: "Open cards the calling user watches (directly, or through a column or a board) without being assigned to them, by due date. At most 100. Cards on boards the user can no longer see are left out.",
+  label: "การ์ดที่ฉันติดตาม",
+  test: "NK2A-7.S1",
+  async handler({ actor }) {
+    return myWatched(kanbanCtxOf(actor), kanbanActorOf(actor));
+  },
+});
+
+export const WATCH_OPS: ApiOp[] = [cardsWatch, cardsUnwatch, boardsWatch, boardsUnwatch, columnsWatch, columnsUnwatch, watchingList];

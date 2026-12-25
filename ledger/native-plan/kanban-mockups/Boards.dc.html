@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>บอร์ดทั้งหมด</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./kb.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="ph">
+  <div class="top">
+    <div class="tt">บอร์ดงาน</div>
+    <button class="ib" aria-label="ค้นหา"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg></button>
+    <button class="ib" aria-label="เมนูเพิ่มเติม"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.3"></circle><circle cx="12" cy="12" r="1.3"></circle><circle cx="19" cy="12" r="1.3"></circle></svg></button>
+  </div>
+  <div class="seg"><span>งานของฉัน</span><span>งานเข้า 7</span><span class="a">บอร์ด</span></div>
+  <div class="body">
+    <div class="sec"><b>ติดดาว</b></div>
+    <div class="list">
+      <div class="row pad">
+        <div class="mid"><p class="t">งานร้าน ป่าตอง</p><p class="s">ค้าง 14 งาน</p></div>
+        <span class="chip red">เลยกำหนด 2</span>
+        <svg class="i sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>
+      </div>
+      <div class="row pad">
+        <div class="mid"><p class="t">งานขาย</p><p class="s">ค้าง 9 งาน</p></div>
+        <svg class="i sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>
+      </div>
+    </div>
+    <div class="sec"><b>สาขาป่าตอง</b></div>
+    <div class="list">
+      <div class="row pad">
+        <div class="mid"><p class="t">ซ่อมบำรุงเรือ</p><p class="s">ค้าง 6 งาน</p></div>
+        <span class="chip red">เลยกำหนด 1</span>
+        <svg class="i sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>
+      </div>
+      <div class="row pad">
+        <div class="mid"><p class="t">อบรมพนักงานใหม่</p><p class="s">ค้าง 3 งาน</p></div>
+        <svg class="i sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>
+      </div>
+    </div>
+    <div class="sec"><b>สาขากะตะ</b></div>
+    <div class="list">
+      <div class="row pad">
+        <div class="mid"><p class="t">งานร้าน กะตะ</p><p class="s">ค้าง 8 งาน</p></div>
+        <svg class="i sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>
+      </div>
+    </div>
+    <div class="sec"><b>ทั้งกิจการ</b></div>
+    <div class="list">
+      <div class="row pad">
+        <div class="mid"><p class="t">การตลาดและคอนเทนต์</p><p class="s">ค้าง 11 งาน</p></div>
+        <svg class="i sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>
+      </div>
+    </div>
+  </div>
+  <button class="cta"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>สร้างบอร์ด</button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

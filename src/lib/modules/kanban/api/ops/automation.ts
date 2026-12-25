@@ -7,11 +7,36 @@
 //    (ข้อความ error ไทยเดิมเป๊ะ ๆ ไม่ต้องเขียนซ้ำที่นี่)
 
 import { z } from "zod";
-import { createRule, dryRun, listRules, toggleRule } from "../../automation";
-import { kanbanActorOf, kanbanCtxOf } from "../actor";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
+import { isSafeUserMessage } from "@/lib/core/errors";
+import {
+  assertButtonRunnable,
+  buttonCardIsMirror,
+  createRule,
+  deleteRule,
+  describeAction,
+  dryRun,
+  listRules,
+  listRunsPage,
+  runButton,
+  toggleRule,
+  updateRule,
+  usageThisMonth,
+  type KanbanRuleAction,
+} from "../../automation";
+import { maskRuleUrls } from "../../webhook-mask";
+import { isAssistantCaller, kanbanActorOf, kanbanCtxOf } from "../actor";
+import { assertKeyScope, hideNotFound } from "../guards";
+import type { ApiActor } from "@/lib/api/actor";
 import { defineKanbanOp, type ApiOp } from "../op";
+import { CARDS_OPS } from "./cards";
+import { CHECKLISTS_OPS } from "./checklists";
+import { COMMENTS_OPS } from "./comments";
 
 const RULE_KINDS = ["RULE", "CARD_BUTTON", "BOARD_BUTTON", "SCHEDULED", "DUE_DATE"] as const;
+
+/** ผลของ op ที่ผ่านด่านผู้ดูแลแล้ว: คน/คีย์ = เดิมทุกไบต์ · ผู้ช่วย AI = ปิดบัง URL */
+const forCaller = <T>(actor: ApiActor, value: T, actions: unknown): T => (isAssistantCaller(actor) ? maskRuleUrls(value, actions) : value);
 
 /** ก้อนซอด (shape) ของกฎ ใช้ร่วมกันระหว่าง create/dryRun — ไม่ใช่ ZodObject (spread เข้า `.object()` ทีหลัง) */
 const ruleBodyShape = {
@@ -43,7 +68,7 @@ const automationRulesList = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
-    return listRules(ctx, kanbanActorOf(actor), params.id!);
+    return listRules(ctx, kanbanActorOf(actor), params.id!, { hideWebhooks: isAssistantCaller(actor) });
   },
 });
 
@@ -61,7 +86,8 @@ const automationRulesCreate = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
-    return createRule(ctx, kanbanActorOf(actor), { ...input, boardId: params.id! });
+    const r = await createRule(ctx, kanbanActorOf(actor), { ...input, boardId: params.id! });
+    return forCaller(actor, r, r.actions);
   },
 });
 
@@ -105,8 +131,179 @@ const automationRulesDryRun = defineKanbanOp({
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
     const { days, ...rule } = input;
-    return dryRun(ctx, kanbanActorOf(actor), { ...rule, boardId: params.id! }, days !== undefined ? { days } : undefined);
+    return forCaller(actor, await dryRun(ctx, kanbanActorOf(actor), { ...rule, boardId: params.id! }, days !== undefined ? { days } : undefined), rule.actions);
   },
 });
 
-export const AUTOMATION_OPS: ApiOp[] = [automationRulesList, automationRulesCreate, automationRulesToggle, automationRulesDryRun];
+// ───────────────────────── K2a: แก้/ลบกฎ · บันทึกการทำงาน · กดปุ่ม ─────────────────────────
+
+const RULE_NOT_FOUND_TH = "ไม่พบกฎอัตโนมัตินี้";
+
+const automationRulesUpdateInput = z
+  .object(ruleBodyShape)
+  .partial()
+  .strict()
+  .refine((v) => Object.values(v).some((x) => x !== undefined), "Send at least one field to change.");
+
+const automationRulesUpdate = defineKanbanOp({
+  id: "automation.rules.update",
+  method: "PATCH",
+  path: "/automation/rules/{id}",
+  kind: "write",
+  action: "kanban.automation.manage",
+  summary: "Change an automation rule. Fields that are not sent keep their value, and the whole rule is validated again. Requires the ADMIN role on the board and the automation.manage permission.",
+  label: "แก้ไขกฎอัตโนมัติ",
+  input: automationRulesUpdateInput,
+  test: "NK2A-2.S1",
+  async handler({ actor, params, input }) {
+    const r = await hideNotFound(RULE_NOT_FOUND_TH, () => updateRule(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, input));
+    // 🔴 ไม่คืนแถวดิบ (tenantId/systemId) — กติกาข้อ 2 ของ serialize.ts
+    const out = {
+      id: r.id,
+      boardId: r.boardId,
+      name: r.name,
+      kind: r.kind,
+      event: r.event || null,
+      enabled: r.enabled,
+      conditions: r.conditions,
+      actions: r.actions,
+      scheduleCron: r.scheduleCron,
+      dueOffsetDays: r.dueOffsetDays,
+    };
+    return forCaller(actor, out, r.actions);
+  },
+});
+
+const automationRulesDelete = defineKanbanOp({
+  id: "automation.rules.delete",
+  method: "DELETE",
+  path: "/automation/rules/{id}",
+  kind: "danger",
+  action: "kanban.automation.manage",
+  summary: "Delete an automation rule for good. Its past runs stay in the run log. To stop a rule without losing it, turn it off instead.",
+  label: "ลบกฎอัตโนมัติ",
+  input: z.object({ reason: z.string().min(5).describe("Why the rule is being deleted. Stored in the audit log.") }).strict(),
+  test: "NK2A-3.S1",
+  async handler({ actor, params }) {
+    await hideNotFound(RULE_NOT_FOUND_TH, () => deleteRule(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!));
+    return { ok: true, ruleId: params.id! };
+  },
+});
+
+const automationRunsList = defineKanbanOp({
+  id: "automation.runs.list",
+  method: "GET",
+  path: "/boards/{id}/automation/runs",
+  kind: "read",
+  action: "kanban.automation.manage",
+  summary: "Run log of a board's automation rules, newest first, with this month's usage against the quota. Requires the ADMIN role on the board.",
+  label: "บันทึกการทำงานของกฎอัตโนมัติ",
+  input: z
+    .object({
+      take: z.coerce.number().int().min(1).max(200).optional().describe("How many runs to return. Default 50."),
+      cursor: z.string().max(200).optional().describe("`nextCursor` of the previous page."),
+    })
+    .strict(),
+  test: "NK2A-4.S1",
+  async handler({ actor, params, input }) {
+    const ctx = kanbanCtxOf(actor);
+    // ด่านสิทธิ์อยู่ใน listRunsPage — ต้องผ่านก่อนจึงอ่านโควตา
+    const page = await listRunsPage(ctx, kanbanActorOf(actor), params.id!, { take: input.take, cursor: input.cursor ?? null });
+    return {
+      items: page.items.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
+      nextCursor: page.nextCursor,
+      usage: await usageThisMonth(ctx, params.id!),
+    };
+  },
+});
+
+/**
+ * การกระทำของกฎ → op ที่ทำสิ่งเดียวกันตรง ๆ (R2) — คีย์ API กดปุ่มได้ต่อเมื่อถือสิทธิ์ของ op นั้นครบทุกการกระทำ
+ * สิทธิ์อ่านจาก `op.action` ของทะเบียนจริง ไม่พิมพ์ซ้ำ ⇒ op ตรงเปลี่ยนสิทธิ์เมื่อไร ปุ่มเปลี่ยนตาม
+ * `null` = ไม่มี op ตรงเทียบได้ (แจ้งเตือนพนักงาน · เปิดคำขออนุมัติ · ยิงข้อมูลออกนอกระบบ) ⇒ `kanban.automation.manage`
+ */
+const DIRECT_OP: Record<KanbanRuleAction["type"], string | null> = {
+  move_column: "cards.move",
+  add_label: "cards.labels.set",
+  remove_label: "cards.labels.set",
+  assign: "cards.assignees.set",
+  unassign_all: "cards.assignees.set",
+  set_due: "cards.setDue",
+  add_checklist: "checklists.create",
+  archive: "cards.archive",
+  comment: "comments.create",
+  create_card: "cards.create",
+  notify: null,
+  open_approval: null,
+  webhook: null,
+};
+const DIRECT_OP_BY_TYPE = new Map<string, string | null>(Object.entries(DIRECT_OP));
+const DIRECT_SCOPES = new Map([...CARDS_OPS, ...CHECKLISTS_OPS, ...COMMENTS_OPS].map((op) => [op.id, op.action]));
+
+/** ป้ายของขั้นเว็บฮุคใน `AutomationRun.detail` (คำแรกของ `describeAction`) */
+const WEBHOOK_LABEL = describeAction({ type: "webhook", params: { url: "" } }).split(" ")[0];
+
+/** สิทธิ์ที่คีย์ต้องมีเพื่อให้ปุ่มทำการกระทำนี้ · ชนิดที่ไม่รู้จัก/เพิ่มทีหลัง = ปิดไว้ก่อน */
+export function scopeForAction(type: string | undefined): string {
+  const opId = DIRECT_OP_BY_TYPE.get(type ?? "");
+  return (opId ? DIRECT_SCOPES.get(opId) : undefined) || "kanban.automation.manage";
+}
+
+/**
+ * ข้อความที่ `runButton` โยนเมื่อขั้นหนึ่งล้ม = `AutomationRun.detail` ซึ่งต่อท้ายด้วย error ดิบ (ชั้นเครือข่าย/ฐานข้อมูล)
+ * บอกผู้กดแค่ขั้นที่ล้ม + เหตุผลเฉพาะที่เป็นข้อความของเราเอง · เว็บฮุคไม่บอกเหตุเลย (อาจมีโฮสต์/IP ปลายทาง)
+ * คืน `null` = ไม่ใช่ข้อความรูปนี้ · รายละเอียดเต็มอยู่ที่ `automation.runs.list` (ADMIN)
+ */
+export function buttonStepMessage(detail: string): string | null {
+  const m = /^การกระทำที่ (\d+) \(([^)]*)\): ([\s\S]*)$/.exec(detail);
+  if (!m) return null;
+  const why = m[3]!;
+  const ours = m[2] !== WEBHOOK_LABEL && isSafeUserMessage(why) && !/[\r\n`]/.test(why);
+  return `ปุ่มทำงานไม่สำเร็จที่การกระทำที่ ${m[1]}${ours ? ` — ${why}` : " — ให้ผู้ดูแลบอร์ดดูรายละเอียดในบันทึกการทำงานของกฎ"}`;
+}
+
+/** การกระทำที่อ่าน/แทนที่ผู้รับผิดชอบหรือป้ายทั้งชุด — ใช้กับการ์ดสะท้อนไม่ได้ */
+const TOUCHES_PEOPLE_OR_LABELS = new Set<string>(["assign", "unassign_all", "add_label", "remove_label"] satisfies KanbanRuleAction["type"][]);
+
+const automationButtonsRun = defineKanbanOp({
+  id: "automation.buttons.run",
+  method: "POST",
+  path: "/automation/buttons/{id}/run",
+  kind: "write",
+  action: "kanban.card.update",
+  summary: "Press an automation button (a rule of kind CARD_BUTTON or BOARD_BUTTON). The caller is recorded as the person who did it. Requires the EDITOR role on the board. If one step fails, the steps before it stay done and the answer names the step; the full reason is in the run log. A mirrored card is refused (409, nothing changed) when the button changes assignees or labels: run it on the source card. A key also needs the scope of every action in the rule (for example kanban.card.delete when the button archives), and kanban.automation.manage when the rule notifies people, opens an approval request or calls a webhook; otherwise 403 and nothing runs.",
+  label: "กดปุ่มอัตโนมัติ",
+  input: z.object({ cardId: z.string().min(1).max(40).optional().describe("Card to act on. Required for CARD_BUTTON, ignored for BOARD_BUTTON.") }).strict(),
+  test: "NK2A-1.S1",
+  async handler({ actor, params, input }) {
+    const ctx = kanbanCtxOf(actor);
+    const self = kanbanActorOf(actor);
+    const { enabled, onCard, actions } = await hideNotFound(RULE_NOT_FOUND_TH, () => assertButtonRunnable(ctx, self, params.id!));
+    assertKeyScope(actor, ...actions.map((a) => scopeForAction(a.type)));
+    if (!enabled) throw new ApiError(409, "state_conflict", "ปุ่มนี้ถูกปิดใช้งานอยู่", "This button is turned off.");
+    // ตัวสะท้อน: กฎอ่านคน/ป้ายเดิมจาก id ตัวสะท้อน (ว่างเสมอ) — มอบหมายจะแทนที่ทั้งชุดที่ต้นฉบับ (คนเดิมหาย) · ปลดคน/ปลดป้ายจะตอบสำเร็จทั้งที่ไม่ทำอะไร
+    //   ⇒ ปฏิเสธทั้งคนและคีย์ (N1) · ปุ่มเว็บเรียก `runButton` ตรง ไม่ผ่านที่นี่
+    if (onCard && input.cardId && actions.some((a) => TOUCHES_PEOPLE_OR_LABELS.has(a.type ?? "")) && (await buttonCardIsMirror(ctx, params.id!, input.cardId))) {
+      throw nothingWritten(new ApiError(409, "state_conflict", "การ์ดนี้เป็นการ์ดสะท้อน — ปุ่มที่แตะผู้รับผิดชอบหรือป้ายต้องกดที่ต้นฉบับ", "This card is a mirror. Buttons that change assignees or labels must be run on the source card. Nothing was changed."));
+    }
+    try {
+      await runButton(ctx, self, params.id!, input.cardId ? { cardId: input.cardId } : {});
+    } catch (e) {
+      const message = e instanceof Error ? buttonStepMessage(e.message) : null;
+      if (!message) throw e;
+      throw new ApiError(422, "unprocessable", message, "One step of this button failed. Steps before it stay done. A board ADMIN can read the reason in GET /boards/{id}/automation/runs.");
+    }
+    return { ok: true, ruleId: params.id! };
+  },
+});
+
+export const AUTOMATION_OPS: ApiOp[] = [
+  automationRulesList,
+  automationRulesCreate,
+  automationRulesToggle,
+  automationRulesDryRun,
+  automationRulesUpdate,
+  automationRulesDelete,
+  automationRunsList,
+  automationButtonsRun,
+];

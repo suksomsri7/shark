@@ -16,6 +16,8 @@ const ping = defineKanbanOp({
   label: "ทดสอบการเชื่อมต่อ",
   test: "K1.15-S2.1",
   async handler({ actor }) {
+    // คนในแอป: บทบาทต่างกันรายบอร์ด (อ่านจาก `GET /boards/{id}`) ⇒ บอกแค่บทบาทในร้าน ไม่เดาจาก scope ที่คนไม่มี
+    if (actor.via === "app") return { ok: true, systemId: actor.systemId, keyName: actor.keyName, role: actor.membership.role };
     return {
       ok: true,
       systemId: actor.systemId,

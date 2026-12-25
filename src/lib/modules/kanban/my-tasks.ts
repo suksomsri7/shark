@@ -209,20 +209,23 @@ export async function archiveWithUndo(ctx: KanbanCtx, cardId: string): Promise<A
   if (!actorUserId) throw new KanbanForbiddenError("ต้องเข้าสู่ระบบก่อน");
   await assertCardRole(ctx, cardId, "EDITOR");
   await archiveCard(ctx, cardId);
+  return { ok: true, undoToken: await issueArchiveUndoToken(ctx, actorUserId, cardId) };
+}
 
+/** ออก token เลิกทำของการเก็บการ์ดที่ **ทำสำเร็จไปแล้ว** (เว็บเรียกผ่าน `archiveWithUndo` · REST `cards.archive` เรียกตรง) */
+export async function issueArchiveUndoToken(ctx: KanbanCtx, userId: string, cardId: string): Promise<string> {
   const token = await prisma.kanbanUndoToken.create({
     data: {
       tenantId: ctx.tenantId,
       systemId: ctx.systemId,
-      userId: actorUserId,
+      userId,
       kind: "card.archive",
       payload: { cardId } satisfies Prisma.InputJsonValue,
       expiresAt: new Date(Date.now() + UNDO_TTL_MS),
     },
     select: { id: true },
   });
-
-  return { ok: true, undoToken: token.id };
+  return token.id;
 }
 
 export type UndoResult = { ok: true } | { ok: false };
@@ -233,34 +236,49 @@ export type UndoResult = { ok: true } | { ok: false };
  * ใช้ไปแล้ว/หมดอายุ → `{ok:false}` เงียบ ๆ (ไม่ throw — ฝั่งจอโชว์แค่ว่าเลิกทำไม่ได้)
  */
 export async function undo(ctx: KanbanCtx, token: string): Promise<UndoResult> {
+  const res = await undoDetailed(ctx, token);
+  // ย้ายกลับไม่ได้ (เช่น คอลัมน์เดิมเต็ม WIP): หน้าเว็บเดิมตอบว่าสำเร็จ — คงพฤติกรรมไว้ (ผู้เรียกใหม่ใช้ `undoDetailed`)
+  return res.ok || res.code === "MOVE_REJECTED" ? { ok: true } : { ok: false };
+}
+
+export type UndoDetailedResult =
+  | { ok: true; kind: string; cardId: string }
+  | { ok: false; code: "UNUSABLE" }
+  | { ok: false; code: "MOVE_REJECTED"; message: string };
+
+/** ตัวจริงของ `undo` แต่บอกความจริงเมื่อการ์ดย้ายกลับไม่ได้ (K2a · REST/แอป) — token ถูกใช้ไปแล้วทั้งสองกรณี */
+export async function undoDetailed(ctx: KanbanCtx, token: string, beforeClaim?: (kind: string) => void): Promise<UndoDetailedResult> {
   const actorUserId = ctx.actorUserId;
-  if (!actorUserId) return { ok: false };
+  if (!actorUserId) return { ok: false, code: "UNUSABLE" };
 
   const row = await prisma.kanbanUndoToken.findFirst({ where: { id: token } });
-  if (!row) return { ok: false };
-  if (row.tenantId !== ctx.tenantId || row.systemId !== ctx.systemId) return { ok: false };
-  if (row.userId !== actorUserId) return { ok: false };
-  if (row.usedAt) return { ok: false };
-  if (row.expiresAt.getTime() < Date.now()) return { ok: false };
+  if (!row) return { ok: false, code: "UNUSABLE" };
+  if (row.tenantId !== ctx.tenantId || row.systemId !== ctx.systemId) return { ok: false, code: "UNUSABLE" };
+  if (row.userId !== actorUserId) return { ok: false, code: "UNUSABLE" };
+  if (row.usedAt) return { ok: false, code: "UNUSABLE" };
+  if (row.expiresAt.getTime() < Date.now()) return { ok: false, code: "UNUSABLE" };
+
+  beforeClaim?.(row.kind); // K2a-fix: ด่านสิทธิ์ของคีย์ — โยนก่อน token ถูกใช้ (หน้าเว็บไม่ส่ง)
 
   // อะตอมมิก: claim ก่อนทำจริง กันกดเลิกทำพร้อมกัน 2 ครั้ง (เช่น 2 แท็บ) แย่งกันย้อนสภาพซ้ำ
   const claim = await prisma.kanbanUndoToken.updateMany({ where: { id: token, usedAt: null }, data: { usedAt: new Date() } });
-  if (claim.count === 0) return { ok: false };
+  if (claim.count === 0) return { ok: false, code: "UNUSABLE" };
 
   const payload = row.payload as { cardId?: string; fromColumnId?: string };
-  if (!payload.cardId) return { ok: false };
+  if (!payload.cardId) return { ok: false, code: "UNUSABLE" };
 
   try {
     if (row.kind === "card.complete" && payload.fromColumnId) {
       // ย้ายกลับคอลัมน์เดิม (ต่อท้าย) ผ่าน moveCard เดิม — ปลายทางไม่ใช่คอลัมน์เสร็จ ⇒ completedAt เป็น null ให้เอง
-      await moveCard(ctx, { cardId: payload.cardId, toColumnId: payload.fromColumnId });
+      const moved = await moveCard(ctx, { cardId: payload.cardId, toColumnId: payload.fromColumnId });
+      if (!moved.ok) return { ok: false, code: "MOVE_REJECTED", message: moved.message };
     } else if (row.kind === "card.archive") {
       await restoreCard(ctx, payload.cardId);
     } else {
-      return { ok: false };
+      return { ok: false, code: "UNUSABLE" };
     }
   } catch {
-    return { ok: false };
+    return { ok: false, code: "UNUSABLE" };
   }
-  return { ok: true };
+  return { ok: true, kind: row.kind, cardId: payload.cardId };
 }

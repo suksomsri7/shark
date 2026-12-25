@@ -10,7 +10,11 @@
 //   เมนูเว็บไม่อ่านลำดับนี้ (ลำดับเว็บคงเดิม)
 // 17 พ.ย. (เจ้าของสั่งจากเครื่องจริง: ทีม/ปฏิทิน จัดลำดับได้ · เว้นที่เหนือแถวแรก): "team" "calendar" เป็นคีย์ที่ถูกต้องแบบ "home"
 //   ลำดับที่ยังไม่มี 2 คีย์นี้ (ผู้ใช้เดิม/ไม่เคยจัด/แอปรุ่นเก่าส่งมา) = ขึ้นหน้าสุด ทีม → ปฏิทิน (orderNavKeys) · wire เดิม (items ไม่มี 2 ช่องนี้ · แอปรุ่นเก่าตัดคีย์ที่ไม่รู้จัก)
+// B4/F3 (โครงการ native): แถวมี `native: true` เมื่อแพลตฟอร์มเปิดจอ native ของระบบนั้นให้ร้านนี้ (scripts/native-switch.mts) · ไม่เปิด = ไม่มีช่อง
+//   แอปรุ่นเก่า/รุ่นที่ยังไม่มีจอของระบบนั้นเมินช่องนี้ = WebView ตามเดิม · อ่านสวิตช์ล้ม = WebView ทุกระบบ + logOps (รายการระบบต้องไม่ล้มตาม)
 import { getSystemOrder } from "@/lib/core/user-preferences";
+import { nativeNavKeys } from "@/lib/core/native-switch";
+import { errDetail, logOps } from "@/lib/core/ops";
 import { orderNavKeys } from "@/lib/core/nav-systems";
 import { READ, can, unreadFor, type InboxCtx } from "../../inbox/_shared";
 import { gate, ok, thrown, withRateLimit, withErrors } from "../_shared";
@@ -23,7 +27,10 @@ async function GET_(req: Request) {
   const rl = await withRateLimit(`${tenantId}:${userId}`, "systems", 60);
   if (rl) return rl;
   try {
-    const [{ nav, appSystems, keys }, saved] = await Promise.all([loadNav(a.c), getSystemOrder(userId, tenantId)]);
+    const [{ nav, appSystems, keys }, saved, native] = await Promise.all([loadNav(a.c), getSystemOrder(userId, tenantId), nativeNavKeys(tenantId).catch(async (e) => {
+      await logOps("WARN", "native-switch", "systems: อ่านสวิตช์ native ล้ม — ใช้ WebView", { tenantId, detail: errDetail(e) }).catch(() => undefined);
+      return new Set<string>();
+    })]);
     const order = orderNavKeys(keys, saved);
     const rank = new Map(order.map((k, i) => [k, i]));
     nav.sort((x, y) => (rank.get(x.key) ?? 0) - (rank.get(y.key) ?? 0));
@@ -35,7 +42,7 @@ async function GET_(req: Request) {
       nav.map((n) => (chatRead && n.kind === "system" && chatIds.has(n.ref) ? unreadFor(ic, n.ref).catch(() => 0) : Promise.resolve(0))),
     );
     return ok({
-      items: nav.map((n, i) => ({ key: n.key, kind: n.kind, code: n.code, href: n.href, label: n.label, badge: badges[i] })),
+      items: nav.map((n, i) => ({ key: n.key, kind: n.kind, code: n.code, href: n.href, label: n.label, badge: badges[i], ...(native.has(n.key) ? { native: true } : {}) })),
       order,
     });
   } catch (e) {
