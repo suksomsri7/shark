@@ -176,7 +176,7 @@ try {
   const audits = (targetId: string) => P.auditLog.findMany({ where: { tenantId: T, action: { startsWith: "ai.immediate." }, targetId }, orderBy: { createdAt: "asc" } });
   await section("5", async () => {
     KANBAN_RISK.immediateReady = "ข้อสอบ";
-    KANBAN_RISK.rows["cards.create"].immediate = { row: "x", input: "x", test: "x", review: "x" };
+    KANBAN_RISK.rows["cards.create"].immediate = { row: "x", input: "x", test: "x", review: "x", since: "2026-01-01T00:00:00Z" };
     try {
       const B = await mkUser("co", "OWNER");
       const role = (w: Any, r: string, by = OWNER) => staff.updateStaffAccess({ tenantId: T, actorUserId: by.userId, membershipId: w.membershipId, role: r });
@@ -297,7 +297,7 @@ try {
   // ═══ F8 ═══
   await section("8", async () => {
     KANBAN_RISK.immediateReady = "ข้อสอบ";
-    KANBAN_RISK.rows["cards.create"].immediate = { row: "x", input: "x", test: "x", review: "x" };
+    KANBAN_RISK.rows["cards.create"].immediate = { row: "x", input: "x", test: "x", review: "x", since: "2026-01-01T00:00:00Z" };
     try {
       const N = await mkUser("noname", "OWNER", {}, ["*"], null);
       await sw.setImmediate(T, N.userId, "kanban", true);

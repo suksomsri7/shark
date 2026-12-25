@@ -67,7 +67,7 @@ try {
   chk("2.1", "ระบบที่ยังไม่พร้อม: แม้เจ้าของก็เปิดไม่ได้ ไม่เขียน", notReady === "state_conflict" && !(await level()) && (await audits()) === 0, notReady);
   // จำลองว่าผู้ตรวจอิสระผ่านบอร์ดงานแล้ว
   KANBAN_RISK.immediateReady = "ข้อสอบ";
-  KANBAN_RISK.rows["cards.create"].immediate = { row: "x", input: "x", test: "x", review: "x" };
+  KANBAN_RISK.rows["cards.create"].immediate = { row: "x", input: "x", test: "x", review: "x", since: "2026-01-01T00:00:00Z" };
 
   // ═══ ชั้นร้าน ═══
   const denied: string[] = [];

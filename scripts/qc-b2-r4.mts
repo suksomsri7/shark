@@ -133,7 +133,7 @@ try {
     const { one, u } = await undo(G.tk, a);
     chk("N3.1", "มีคนแสดงความเห็นในการ์ดที่ AI สร้าง: AI ย้อน (เก็บการ์ด) ไม่ได้", one?.ok === false && (await statusOf(a)) === "ACTIVE", u);
     const row = await listed(WORK, S(a).actionId);
-    const man = await run("actions.undo", WORK, { ids: [S(a).actionId] });
+    const man = await run("actions.undo", WORK, { ids: [S(a).actionId], confirmChanged: [S(a).actionId] }); // B2-R6 B-4: ต้องรับทราบก่อน
     chk("N3.2", "คน: รายการเตือนก่อนกดว่ามีคนทำต่อแล้ว ย้อนได้ และผลบอกซ้ำพร้อมวิธีกู้ · ตัวเทียบ: ยังไม่มีใครแตะ = ไม่เตือน", plain?.changedSince === false && row?.changedSince === true && row.undoable === true && /ทำต่อ/.test(row.undoNote ?? "") && man.items?.[0]?.ok === true && /คลัง/.test(man.items[0].note) && /ทำต่อ/.test(man.items[0].note), [plain, row, man]);
     const b = await create(G.tk, B, `แทรกความเห็น ${rand}`);
     const mid = await during(async (t: Any) => { await t.$queryRawUnsafe(`SELECT "id" FROM "KanbanCard" WHERE "id"=$1 FOR UPDATE`, S(b).entity.id); await t.kanbanActivity.create({ data: { tenantId: T, boardId: B.id, cardId: S(b).entity.id, actorUserId: OWNER.userId, type: "COMMENT_ADDED", data: {} } }); }, () => call(G.tk, "leka_undo", { ids: [S(b).actionId] }));
@@ -186,7 +186,7 @@ try {
     const [a, b] = [await create(good.tk, B, `รู้จัก ${rand}`), await create(bad.tk, B, `ไม่รู้จัก ${rand}`)];
     const [x, y] = [await listed(WORK, S(a).actionId), await listed(WORK, S(b).actionId)];
     const { connectionsWithSwitch } = (await import("@/lib/oauth/immediate" as string)) as Any;
-    const rows = (await connectionsWithSwitch(T, WORK.userId)) as Any[];
+    const rows = (await connectionsWithSwitch(T, WORK.userId, { take: 100 })).items as Any[];
     const [r1, r2] = [rows.find((r) => r.id === good.id), rows.find((r) => r.id === bad.id)];
     chk("N8.1", "แอปที่รู้จัก: แสดงชื่อผู้ให้บริการจากตาราง ไม่ใช่ชื่อที่อ้าง · ไม่รู้จัก: ชื่อที่อ้าง + โฮสต์ + ป้ายไม่รู้จัก (ทั้งรายการงานและรายการการเชื่อม)", x?.app.known === true && x.app.name === "ChatGPT" && !JSON.stringify(x.app).includes("ธนาคาร") && y?.app.known === false && y.app.host === "chatgpt.com.evil.example" && r1?.known === true && r1.appName === "ChatGPT" && r2?.known === false && r2.appName === "ChatGPT" && /ChatGPT/.test((await rowOf(S(a).actionId)).autoClientName), [x?.app, y?.app, r1, r2]);
     const nodel = await mkUser("nodel", "STAFF", { "ai.chat.send": true, "kanban.board.read": true, "kanban.card.create": true, "kanban.card.move": true });

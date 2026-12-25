@@ -65,7 +65,7 @@ try {
   const S = z.object({ name: z.string(), at: z.string().optional(), on: z.boolean().optional() }).strict();
   const OPS = [op("r", "read"), op("w", "write", S), op("back", "write"), op("d", "danger", S), op("cut", "write", S, { omit: ["at"] })];
   const good: Any = { r: { tier: 1, why: "อ่าน" }, w: { tier: 2, why: "แก้", undo: "back" }, back: { tier: 2, why: "ย้อน", undo: "w" }, d: { tier: 4, why: "ลบ" }, cut: { tier: 3, why: "ส่ง", toolInput: { omit: ["at"] } } };
-  const IMM = { row: "lib/api/risk.ts:1 tierOf", input: "at name on", test: "RISK-7.1", review: "ledger/native-plan/CONTRACT.md" };
+  const IMM = { row: "lib/api/risk.ts:1 tierOf", input: "at name on", test: "RISK-7.1", review: "ledger/native-plan/CONTRACT.md", since: "2026-01-01T00:00:00Z" };
   const base: Any = { name: "x", ops: OPS, table: { rows: good, immediateReady: null }, complete: true, open: new Set(["w", "back"]), undoableKinds: new Set(["x.w"]), evidenceOk: () => true };
   const probs = (rows: Any, over: Any = {}, table: Any = {}) => riskProblems({ ...base, ...over, table: { ...base.table, rows: { ...good, ...rows }, ...table } }) as string[];
   const w = (x: Any) => ({ w: { ...good.w, ...x } });
@@ -102,6 +102,7 @@ try {
     ["คำสั่งอ่าน", { r: { tier: 2, why: "x", undo: "back", immediate: { ...IMM, input: "" } } }, { open: new Set(["r"]), undoableKinds: new Set(["x.r"]) }, ready],
     ["โมดูลยังไม่พร้อม", w({ immediate: IMM })], ["ปิดในประตูแอป", w({ immediate: IMM }), { open: new Set() }, ready], ["ไม่มีตัวย้อน", w({ immediate: IMM }), { undoableKinds: new Set() }, ready],
     ["หลายแถวต่อคำสั่ง", w({ many: true, immediate: IMM }), {}, ready], ["ช่อง input เปลี่ยน", w({ immediate: { ...IMM, input: "name" } }), {}, ready], ["หลักฐานไม่มีจริง", w({ immediate: IMM }), { evidenceOk: () => false }, ready],
+    ...([undefined, "", "เมื่อวาน", "2026-01-01"].map((since) => [`วันเริ่มผิดรูป ${since}`, w({ immediate: { ...IMM, since } }), {}, ready]) as [string, Any, Any, Any][]),
     ...(["row", "test", "review"] as const).map((k) => [`ไม่มี ${k}`, w({ immediate: { ...IMM, [k]: "" } }), {}, ready] as [string, Any, Any, Any]),
   ]);
   const only2 = probs({ w: { tier: 2, why: "x", immediate: IMM } }, {}, ready);

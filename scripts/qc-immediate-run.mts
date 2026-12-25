@@ -121,7 +121,7 @@ try {
     writeFileSync(SNAP, JSON.stringify(snap));
     chk("SNAP", `เก็บคำตอบ ${Object.keys(snap).length} แบบ`, true);
   } else {
-    const imm = { row: "x", input: "x", test: "x", review: "x" };
+    const imm = { row: "x", input: "x", test: "x", review: "x", since: "2026-01-01T00:00:00Z" };
     const real = { ready: KANBAN_RISK.immediateReady, env: process.env.LEKHA_MCP_IMMEDIATE };
     const ready = (on: boolean) => {
       KANBAN_RISK.immediateReady = on ? "ข้อสอบ" : real.ready;

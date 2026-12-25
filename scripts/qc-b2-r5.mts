@@ -67,8 +67,8 @@ try {
     const n = await P.kanbanActivity.count({ where: { cardId: id, type: "CARD_ASSIGNED" } });
     const row = await listed(S(a).actionId);
     const act = (x: Any) => P.kanbanActivity.create({ data: { tenantId: T, boardId: B.id, cardId: id, data: {}, ...x } });
-    // กฎในบอร์ดทำต่อเอง: ย้าย (ไม่มีรหัสกฎ) และติดป้าย (มีรหัสกฎ) — ไม่มีคนกด
-    await act({ actorUserId: null, type: "CARD_MOVED" });
+    // กฎในบอร์ดทำต่อเอง: ย้ายและติดป้าย (มีรหัสกฎ — B2-R6 A-1: การย้ายของกฎเขียนรหัสแล้ว) — ไม่มีคนกด
+    await act({ actorUserId: null, type: "CARD_MOVED", data: { automation: { ruleId: "r" } } });
     await act({ actorUserId: null, type: "CARD_LABELED", data: { labelIds: [], automation: { ruleId: "r" } } });
     const auto = await listed(S(a).actionId);
     chk("R2.1", "มอบหมายให้ตัวเองตอนสร้าง และผลของกฎ ไม่นับว่ามีคนทำต่อ", isDone(a) && n === 1 && row?.changedSince === false && auto?.changedSince === false, [a, n, row, auto]);

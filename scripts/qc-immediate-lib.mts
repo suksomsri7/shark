@@ -78,7 +78,7 @@ export async function openShop(tag: string) {
   const setLevel = (level: string, setById: string = OWNER.userId) => P.aiSystemAccess.upsert({ where: { tenantId_module: { tenantId: T, module: "kanban" } }, create: { tenantId: T, module: "kanban", level, setById }, update: { level, setById } });
   const allow = (on: boolean) => P.appSystem.update({ where: { id: SYS }, data: { settings: on ? { mcpImmediate: { enabled: true } } : {} } });
   const realReady = KANBAN_RISK.immediateReady;
-  const imm = { row: "x", input: "x", test: "x", review: "x" };
+  const imm = { row: "x", input: "x", test: "x", review: "x", since: "2026-01-01T00:00:00Z" };
   const ready = (on: boolean) => {
     KANBAN_RISK.immediateReady = on ? "ข้อสอบ" : realReady;
     for (const id of ["cards.create", "cards.move"]) if (on) KANBAN_RISK.rows[id].immediate = imm; else delete KANBAN_RISK.rows[id].immediate;
@@ -119,4 +119,23 @@ export async function openShop(tag: string) {
     return { ok: tn === 0 && us === 0, left: `${left.join(" ")} ${tn} ${us}` };
   };
   return { rand, TAG, T, TENANTS, USERS, OWNER, WORK, EDIT, SYS, KANBAN_RISK, KANBAN_OPS, kop: (id: string) => KANBAN_OPS.find((o: Any) => o.id === id)!, mkUser, board, mkCard, connect, rpc, call, S, isDone, isOffer, pending, rowOf, create, move, cardsNamed, colOf, setLevel, allow, ready, during, cleanup, oc };
+}
+
+/** ยิงประตูแอปของโมดูล assistant ด้วย session ของคน (route จริง) */
+export async function appDoor(TAG: string, T: string) {
+  const gw = (await import("@/app/api/mobile/v1/[module]/[...path]/route" as string)) as Any;
+  const { issueMobileToken } = (await import("@/lib/mobile/auth" as string)) as Any;
+  let seq = 0;
+  const tok = async (w: { userId: string }) => (await issueMobileToken(w.userId)).token as string;
+  const hit = async (bearer: string, method: string, path: string, body?: unknown, o: { tenant?: string; idem?: string | null } = {}) => {
+    const h: Record<string, string> = { authorization: `Bearer ${bearer}`, "x-tenant-id": o.tenant ?? T };
+    if (method !== "GET" && o.idem !== null) h["idempotency-key"] = o.idem ?? `${TAG}-${++seq}`;
+    if (body !== undefined) h["content-type"] = "application/json";
+    const url = new URL(`http://qc.local/api/mobile/v1/assistant/${path}`);
+    const res = (await gw[method](new Request(url, { method, headers: h, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }), { params: Promise.resolve({ module: "assistant", path: url.pathname.split("/").slice(5) }) })) as Response;
+    const text = await res.text();
+    let json: Any = null; try { json = JSON.parse(text); } catch { /* ไม่ใช่ JSON */ }
+    return { status: res.status, data: json?.data, code: json?.error?.code as string | undefined, th: json?.error?.message_th as string | undefined, text };
+  };
+  return { tok, hit };
 }

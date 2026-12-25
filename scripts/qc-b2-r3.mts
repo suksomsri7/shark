@@ -257,9 +257,9 @@ try {
     const log = await P.auditLog.findFirst({ where: { tenantId: T, after: { path: ["proposalId"], equals: row.id } } });
     chk("M5.1", "แอปตั้งชื่อตัวเองว่า \"เจ้าของร้าน\": แถวและประวัติมีโฮสต์จริง คนที่เชื่อม และบอกว่าไม่รู้จักแอปนี้", isDone(r) && row.autoClientName.includes("evil.example") && log?.after?.clientHost === "evil.example" && log.after.clientKnown === false && log.actorId === WORK.userId, [row.autoClientName, log?.after]);
     const { connectionsWithSwitch } = (await import("@/lib/oauth/immediate" as string)) as Any;
-    const list = (await connectionsWithSwitch(T, WORK.userId)) as Any[];
+    const list = (await connectionsWithSwitch(T, WORK.userId, { take: 100 })).items as Any[];
     const known = await connect(WORK, { clientName: "Claude", redirectHost: "claude.ai" });
-    const list2 = (await connectionsWithSwitch(T, WORK.userId)) as Any[];
+    const list2 = (await connectionsWithSwitch(T, WORK.userId, { take: 100 })).items as Any[];
     chk("M5.2", "รายการการเชื่อมบอกโฮสต์และรู้จัก/ไม่รู้จัก", list.find((x) => x.id === g.id)?.known === false && list.find((x) => x.id === g.id)?.redirectHost === "evil.example" && list2.find((x) => x.id === known.id)?.known === true, [list.find((x) => x.id === g.id), list2.find((x) => x.id === known.id)]);
   });
 
