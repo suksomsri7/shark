@@ -37,6 +37,7 @@
 // Run: bash scripts/iso.sh bash -c "set -a; . ./.env.qc.local; set +a; SHARK_AI_MOCK=1 bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-mobile-inbox-mcp.mts"
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
+process.env.SHARK_AI_MOCK = "1"; // C1b ใช้โมเดลจำลองเสมอ — เดิมขึ้นกับคนรันตั้งค่าให้ (ไม่ตั้ง = ไม่มีผู้ให้บริการ ⇒ แดงโดยไม่เกี่ยวกับโค้ด)
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 const { prisma } = await import("@/lib/core/db");
