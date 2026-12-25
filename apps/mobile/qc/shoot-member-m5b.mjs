@@ -216,7 +216,7 @@ const SHOTS = [
   one("x-sell", SELL, [...SELL_GO, { view: P }, { absent: ["member.sell.amount", "member.sell.result"] }, { tapXY: [190, 60] }, { wait: "member.sell.pin" }, { sleep: 400 }], { slow: 5000 }, { tab: true }),
   one("x-sell-grow", SELL, [...SELL_GO, { view: T }, { absent: ["member.sell.amount", "member.sell.result"] }, { wait: "member.sell.pin" }, { sleep: 400 }], { slow: 5000 }),
   one("x-sell-closed", SELL, [...SELL_GO, { view: P }, { wait: "member.sell.pin" }, { tap: "member.sell.close" }, { gone: "member.sell.sheet" }, { wait: "member.gift.sell" }, { sleep: 2000 }, { absent: ["member.sell.sheet"] }, { view: T }, { wait: "member.gift.sell" }, { sleep: 2000 }, { absent: ["member.sell.sheet"] }, { pinGone: 1 }], { slow: 4000 }, { tab: true }),
-  one("x-reload", G, [...REL_GO, { view: P }, { absent: ["member.gift.toast"] }, { wait: "member.gift.toast" }, { sleep: 300 }], { slow: 4000 }, { tab: true }),
+  one("x-reload", G, [...REL_GO, { view: P }, { absent: ["member.gift.toast"] }, { wait: "member.gift.toast" }, { inside: "member.gift.toast-close" }, { sleep: 300 }], { slow: 4000 }, { tab: true }),
   one("x-redeem", TAB, [...OPEN, ...RED_GO, { view: P }, { absent: ["member.redeem.qr"] }, { wait: "member.redeem.qr" }, { sleep: 400 }], { slow: 4000 }, { tab: true }),
 ];
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
@@ -445,6 +445,7 @@ try {
         if (st.type) { const el = await page.waitForSelector(`[data-testid="${st.type[0]}"]`, { timeout: 20000 }); await el.click(); await page.keyboard.type(st.type[1], { delay: 30 }); await sleep(400); }
         if (st.sleep) await sleep(st.sleep);
         if (st.probe) probes.push(`${st.probe}: ` + (await page.evaluate((id) => { const e = document.querySelector(`[data-testid="${id}"]`); return e ? `exists disabled=${e.getAttribute("aria-disabled") ?? e.disabled ?? "none"}` : "absent"; }, st.probe)));
+        if (st.inside) { const ok = await page.evaluate((id) => { const r = document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }, st.inside); if (!ok) throw new Error("ล้นขอบจอ"); }
         if (st.absent) { const l = await page.evaluate((ids) => ids.filter((id) => document.querySelector(`[data-testid="${id}"]`)), st.absent); if (l.length) throw new Error(`ยังอยู่: ${l}`); }
         if (st.apart) { const hit = await page.evaluate(([a, b]) => { const [x, y] = [a, b].map((id) => document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect()); return x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1; }, st.apart); if (hit) throw new Error("ทับกัน"); }
         // แผ่นอยู่เหนือทั้งจอ: ม่านเต็มจอ (รวมรางซ้าย+แผง) และเป็นของบนสุดที่มุมทุกมุม

@@ -326,7 +326,7 @@ const styles = StyleSheet.create({
   msg: { flexDirection: "row", alignItems: "flex-start", gap: 10, borderRadius: 16, paddingVertical: 12, paddingHorizontal: 14 },
   msgT: { flex: 1, fontSize: 16, lineHeight: 22 },
   toast: { position: "absolute", left: 20, right: 20, minHeight: 52, borderRadius: 18, paddingLeft: 18, paddingRight: 8, flexDirection: "row", alignItems: "center", gap: 8 },
-  toastWide: { right: undefined, width: 440 },
+  toastWide: { maxWidth: 440 },
   toastT: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: "500", paddingVertical: 12 },
   toastBtn: { minWidth: 44, height: 44, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
   toastB: { fontSize: 16, fontWeight: "700" },
