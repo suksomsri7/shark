@@ -1,3 +1,4 @@
+// (รอบสอง หลัง C4-R1: พอร์ต 3268 · ฉาก consent/company2/thana-company เพิ่ม · ตัวแทรกคำตอบล้ม/หน่วง (rules) · log เนื้อคำขอความยินยอม)
 // ทดสอบจอ CRM native (C4) กับเซิร์ฟเวอร์จริงบนฐาน QC — Expo web (export โดย shoot-crm-c4.mjs) + chromium
 // ไม่ดักคำขอ /api/mobile/v1/crm/* : ส่งต่อไปเซิร์ฟเวอร์จริง (LIVE_API ปริยาย http://127.0.0.1:3266) พร้อม session จริง
 // ไม่เก็บชื่อ/เบอร์ลูกค้าลง log (เก็บ คำสั่ง · สถานะ · รหัสผิดพลาด)
@@ -12,7 +13,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(process.env.QC_OUT ?? join(HERE, "../c4-shots"));
 const DIST = process.env.QC_DIST ?? "/tmp/crm-c4-shoot/app/dist";
 const TMP = "/tmp/crm-c4-live";
-const API = process.env.LIVE_API ?? "http://127.0.0.1:3266";
+const API = process.env.LIVE_API ?? "http://127.0.0.1:3268";
 const PORT = Number(process.env.QC_PORT ?? 4784);
 const CTX = JSON.parse(readFileSync(join(TMP, "ctx.json"), "utf8"));
 const CREATED = join(TMP, "created.json");
@@ -55,10 +56,17 @@ async function open(scene, role, { tab = false, lang = "th", dark = false } = {}
   await page.emulateTimezone("Asia/Bangkok");
   await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }]);
   await page.setRequestInterception(true);
+  const rules = [], held = [];
   page.on("request", async (req) => {
     const u = new URL(req.url());
     if (u.host !== "shark.in.th") return void req.continue();
     if (req.method() === "OPTIONS") return req.respond({ status: 204, headers: cors, body: "" });
+    const rl = rules.find((z) => z.re.test(`${req.method()} ${u.pathname.replace("/api/mobile/v1/crm", "")}${u.search}`));
+    if (rl) {
+      const go = () => { S.reqs.push({ m: req.method(), p: u.pathname.replace("/api/mobile/", ""), status: rl.status, code: "INJECTED" }); try { req.respond({ status: rl.status, headers: cors, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message_th: "ขัดข้อง", message_en: "error" } }) }); } catch {} };
+      if (rl.hold) held.push(go); else go();
+      return;
+    }
     const hs = {};
     for (const [k, v] of Object.entries(req.headers())) if (["authorization", "content-type", "x-tenant-id", "x-shark-system", "idempotency-key", "accept-language"].includes(k)) hs[k] = v;
     const t0 = Date.now();
@@ -68,6 +76,8 @@ async function open(scene, role, { tab = false, lang = "th", dark = false } = {}
       if (u.pathname === "/api/mobile/me" && r.status === 200) { try { const mj = JSON.parse(buf.toString("utf8")); if (mj.user && mj.user.phone === null) { mj.user.phone = "0800000000"; buf = Buffer.from(JSON.stringify(mj)); } } catch {} }
       let j = null; try { j = JSON.parse(buf.toString("utf8")); } catch {}
       const ent = { t: new Date().toISOString().slice(11, 23), ms: Date.now() - t0, m: req.method(), p: u.pathname.replace("/api/mobile/", "") + (u.search ? u.search.replace(/(q=)[^&]*/, "$1…") : ""), status: r.status };
+      if (/\/(opt-out|tracking-opt-out|consents)$/.test(u.pathname) && req.method() === "PUT") { try { const b = JSON.parse(req.postData() ?? "{}"); ent.body = { optOut: b.optOut, channel: b.channel, granted: b.granted, source: b.source }; } catch {} }
+      if (req.method() === "POST" && /\/crm\/companies$/.test(u.pathname) && j?.data) ent.resp = { created: j.data.created, duplicateOf: !!j.data.duplicateOf, candidates: (j.data.candidates ?? []).length };
       if (j?.error) { ent.code = j.error.code; if (j.error.hint) ent.hint = String(j.error.hint).slice(0, 80); }
       for (const [re, m, k, bag] of TRACK) if (req.method() === m && re.test(u.pathname) && r.status < 300) { const id = j?.data?.[k]; if (id) { ent.created = id; (created[bag] ??= []).push(id); saveCreated(); } }
       S.reqs.push(ent);
@@ -91,12 +101,12 @@ async function open(scene, role, { tab = false, lang = "th", dark = false } = {}
   page.on("pageerror", (e) => S.pageErrors.push(String(e.message).slice(0, 300)));
   page.on("console", (m) => { if (m.type() === "error") S.console.push(m.text().slice(0, 240)); });
   S.mark = 0;
-  return { page, S };
+  return { page, S, rules, release: () => held.splice(0).forEach((f) => f()), held };
 }
 const jsClick = async (page, id) => { await page.waitForSelector(sel(id), { timeout: 20000 }); await page.evaluate((s) => document.querySelector(s).click(), sel(id)); await sleep(700); };
 const sel = (id) => `[data-testid="${id}"]`;
 const note = (S, s) => { S.steps.push(s); console.log("  ·", s); };
-const rq = (r) => `${r.m} ${r.p.replace(/\/[a-z0-9]{20,}/g, "/<id>").replace(/\?.*/, "")} ${r.status}${r.code ? " " + r.code : ""}`;
+const rq = (r) => `${r.m} ${r.p.replace(/\/[a-z0-9]{20,}/g, "/<id>").replace(/\?.*/, "")} ${r.status}${r.code ? " " + r.code : ""}${r.body ? " " + JSON.stringify(r.body) : ""}${r.resp ? " " + JSON.stringify(r.resp) : ""}`;
 /** บันทึก "ทำอะไร → คำขอใหม่ตั้งแต่ครั้งก่อน" */
 const did = (S, label) => { const n = S.reqs.slice(S.mark ?? 0); S.mark = S.reqs.length; note(S, `${label} ⇒ คำขอ: ${n.length ? n.map(rq).join(" ; ") : "(ไม่มี)"}`); return n; };
 async function snap(page, name) { await page.evaluate(() => document.fonts.ready).catch(() => {}); await sleep(500); await page.screenshot({ path: join(OUT, `live-${name}.png`) }); }
@@ -189,9 +199,20 @@ const SCENES = {
       await snap(page, "today-ticked-done");
       note(S, "ป้ายเลขแท็บหลังติ๊ก: " + (await text(page, "crm.tab.today")));
     }
+    // R1 ก2: ขอเบอร์ตอนกดโทรเท่านั้น
+    const gets = () => S.reqs.filter((r) => r.m === "GET" && /crm\/contacts\/[a-z0-9]{20,}$/.test(r.p.replace(/\?.*/, ""))).length;
+    note(S, `คำขอ contacts/<id> ตั้งแต่เปิดหน้าจนถึงตอนนี้ = ${gets()} (คาด 0)`);
+    const callId = (await ids(page, "crm.today.call."))[0];
+    if (callId) {
+      const g0 = gets();
+      await jsClick(page, callId); await sleep(2500);
+      note(S, `กดโทรในแถว 1 ครั้ง: คำขอ contacts/<id> เพิ่ม ${gets() - g0} (คาด 1) · tel ที่เปิด ${JSON.stringify(await page.evaluate(() => window.__opened))}`);
+      did(S, "กดโทรในจอวันนี้");
+      await snap(page, "today-call-pressed");
+    } else note(S, "ไม่พบปุ่มโทรในแถวงาน (crm.today.call.*)");
     // แตะแถวงานที่ผูกลูกค้า → เปิดลูกค้า
     const t1 = (await ids(page, "crm.today.task.")).find((x) => !x.includes(tUndo?.id ?? "-") ) ?? null;
-    if (tUndo) { await tap(page, `crm.today.task.${tUndo.id}`); await sleep(2500); note(S, "แตะแถวงานที่ผูกลูกค้า → URL " + page.url().replace(/sys=[^&]+/, "sys=…").replace(/\/c\/[a-z0-9]+/, "/c/<id>") + " · จอลูกค้า = " + (await has(page, "crm.contact.name"))); did(S, "แตะแถวงาน"); await snap(page, "today-task-open-contact"); }
+    if (tUndo) { await jsClick(page, `crm.today.task.${tUndo.id}`); await sleep(2500); note(S, "แตะแถวงานที่ผูกลูกค้า → URL " + page.url().replace(/sys=[^&]+/, "sys=…").replace(/\/c\/[a-z0-9]+/, "/c/<id>") + " · จอลูกค้า = " + (await has(page, "crm.contact.name"))); did(S, "แตะแถวงาน"); await snap(page, "today-task-open-contact"); }
     await page.close();
   },
   async "owner-today-tab"() {
@@ -200,6 +221,14 @@ const SCENES = {
     await sleep(2000);
     await snap(page, "today-tab");
     note(S, "ข้อความ: " + (await body(page)).slice(0, 300));
+    const row = (await ids(page, "crm.today.task."))[0];
+    if (row) {
+      await tap(page, row); await sleep(2000);
+      note(S, `แตะแถวงาน: แผง=${await has(page, "crm.panel")} · ปุ่ม + (crm.today.add)=${await has(page, "crm.today.add")} (คาด false) · URL ${page.url().replace(/sys=[^&]+/, "sys=…").replace(/\/[cdo]+\/[a-z0-9]{20,}/, "/…")}`);
+      await snap(page, "today-tab-panel");
+      await page.evaluate(() => document.querySelector('[data-testid="crm.panel.dim"]')?.click()); await sleep(1200);
+      note(S, `แตะม่าน: แผง=${await has(page, "crm.panel")} (คาด false) · ปุ่ม +=${await has(page, "crm.today.add")}`);
+    } else note(S, "ไม่มีแถวงานให้แตะ");
     await page.close();
   },
 };
@@ -356,19 +385,6 @@ Object.assign(SCENES, {
     await type(page, "crm.contact.tag-input", "c4ทดสอบ"); await tap(page, "crm.contact.tag-add"); await sleep(2000); await snap(page, "contact-tags");
     did(S, "ใส่ป้าย"); d = await g(); note(S, `เซิร์ฟเวอร์ tags มีป้ายทดสอบ = ${(d.contact.tags ?? []).includes("c4ทดสอบ")}`);
     await page.mouse.click(195, 60); await sleep(800);
-    // ความยินยอม
-    await menu("crm.contact.menu.consent"); await wait(page, "crm.contact.consent-sheet"); await snap(page, "contact-consent-before");
-    note(S, "แถวความยินยอม: " + (await ids(page, "crm.contact.")).filter((x) => /optout|tracking|consent\./.test(x)).join(" "));
-    const before = { opt: d.contact.marketingOptOut, trk: d.contact.trackingOptOut };
-    S.mark = S.reqs.length;
-    await tap(page, "crm.contact.optout"); await sleep(2000);
-    did(S, "สลับรับข่าวสาร"); d = await g(); note(S, `เซิร์ฟเวอร์ marketingOptOut ${before.opt} → ${d.contact.marketingOptOut} (คาดสลับ) · จอหลังสลับ: ${(await text(page, "crm.contact.optout"))?.replace(/\n/g, " ")}`);
-    await tap(page, "crm.contact.tracking"); await sleep(2000);
-    did(S, "สลับติดตามการกดลิงก์"); d = await g(); note(S, `เซิร์ฟเวอร์ trackingOptOut ${before.trk} → ${d.contact.trackingOptOut} (คาดสลับ)`);
-    await snap(page, "contact-consent-after");
-    const ch = (await ids(page, "crm.contact.consent."))[0];
-    if (ch) { await tap(page, ch); await sleep(2000); did(S, "สลับช่องทาง " + ch.split(".").pop()); note(S, "ข้อความ error ในแผ่น: " + ((await text(page, "crm.contact.consent.error")) ?? "(ไม่มี)")); }
-    await page.mouse.click(195, 60); await sleep(800);
     // เปลี่ยนผู้ดูแล → thana
     await menu("crm.contact.menu.owner"); await wait(page, "crm.contact.owner-sheet");
     const owners = await ids(page, "crm.contact.owner.");
@@ -462,11 +478,15 @@ Object.assign(SCENES, {
     const { page, S } = await open("call", "owner");
     await to(page, `/crm/n/c/${id}`); await wait(page, "crm.contact.name");
     note(S, `CALL ที่มีอยู่ก่อน = ${n0} · ปุ่มโทรใช้ได้ = ${await page.evaluate((s) => !document.querySelector(s)?.disabled, sel("crm.contact.call"))}`);
-    await tap(page, "crm.contact.call"); await sleep(2500);
+    await tap(page, "crm.contact.call"); await sleep(1500);
     note(S, "tel: ที่ถูกเปิด (ตัวเลขแทน #): " + JSON.stringify(await page.evaluate(() => window.__opened)));
     await page.evaluate(() => window.__vis("visible")); await sleep(800);
     note(S, "สลับ visible โดยไม่เคย hidden → แผ่นเด้ง = " + (await has(page, "crm.call.sheet")) + " (คาด false)");
-    await page.evaluate(() => window.__vis("hidden")); await sleep(1200);
+    await page.evaluate(() => window.__vis("hidden")); await sleep(1000);
+    await page.evaluate(() => window.__vis("visible")); await sleep(1500);
+    note(S, "ลงพื้นหลังแค่ 1 วิแล้วกลับ → แผ่นเด้ง = " + (await has(page, "crm.call.sheet")) + " (คาด false)");
+    await jsClick(page, "crm.contact.call"); await sleep(1500);
+    await page.evaluate(() => window.__vis("hidden")); await sleep(3600);
     await page.evaluate(() => window.__vis("visible"));
     await wait(page, "crm.call.sheet", 15000).catch(() => note(S, "แผ่นบันทึกสายไม่เด้ง"));
     await sleep(1500); S.mark = 0; did(S, "กลับเข้าแอป");
@@ -565,7 +585,7 @@ Object.assign(SCENES, {
     await page.close();
   },
   async "thana-perm"() {
-    const id = lastContact();
+    const id = created.contacts[33]; // ลูกค้าของ thana (seed)
     const { page, S } = await open("thana-perm", "thana");
     await to(page, `/crm/n/c/${id}`); await wait(page, "crm.contact.name");
     const menu = async (item) => { await tap(page, "crm.contact.menu"); await wait(page, "crm.contact.menu-sheet"); await tap(page, item); };
@@ -582,7 +602,7 @@ Object.assign(SCENES, {
     await page.close();
   },
   async "thana-noupdate"() {
-    const id = created.contacts[33];
+    const id = created.contacts[34];
     const { page, S } = await open("thana-noupdate", "thana");
     await to(page, `/crm/n/c/${id}`); await wait(page, "crm.contact.name");
     await tap(page, "crm.contact.menu"); await wait(page, "crm.contact.menu-sheet");
@@ -602,6 +622,185 @@ Object.assign(SCENES, {
     console.log("deals", JSON.stringify(out.deals));
   },
 });
+
+// ───────── รอบสอง: ความยินยอมทุกตัว · บริษัท (ชื่อคล้าย · กู้คืน · ผู้ดูแล) ─────────
+const mkContact = async (role, tag, extra = {}) => {
+  const r = await direct(role, "POST", "/contacts", { firstName: `C4ทดสอบ`, lastName: `${tag}${RUN}`, phone: PHONE(), ...extra });
+  const id = r.body?.data?.contactId;
+  if (id) { created.contacts.push(id); saveCreated(); }
+  return id;
+};
+const readConsentScreen = (page) => page.evaluate(() => {
+  const g = (id) => document.querySelector(`[data-testid="${id}"]`);
+  const bgOf = (e) => getComputedStyle(e).backgroundColor;
+  const sw = (id) => { const e = g(id); if (!e) return null; const tr = e.lastElementChild, kn = tr?.firstElementChild; const t = tr.getBoundingClientRect(), k = kn.getBoundingClientRect(); const parts = e.innerText.split("\n"); return { label: parts[0], state: parts[1] ?? "", on: k.x + k.width / 2 > t.x + t.width / 2 }; };
+  const out = { marketing: sw("crm.contact.optout"), tracking: sw("crm.contact.tracking"), channels: {}, error: g("crm.contact.consent.error")?.innerText ?? null };
+  for (const r of document.querySelectorAll('[data-testid^="crm.contact.consent."]')) {
+    const m = /^crm\.contact\.consent\.([A-Z_]+)$/.exec(r.getAttribute("data-testid")); if (!m) continue;
+    const ch = m[1], y = g(`crm.contact.consent.${ch}.yes`), n = g(`crm.contact.consent.${ch}.no`); const on = (e) => e && bgOf(e) !== "rgba(0, 0, 0, 0)";
+    out.channels[ch] = { label: r.innerText.split("\n")[0], state: r.innerText.split("\n")[1] ?? "", picked: on(y) ? "ยินยอม" : on(n) ? "ไม่ยินยอม" : "ไม่เลือก" };
+  }
+  return out;
+});
+/** ค่าที่เซิร์ฟเวอร์ตอบ (contacts.get) ในรูปเดียวกับจอ */
+const serverConsent = async (role, id) => {
+  const d = (await direct(role, "GET", `/contacts/${id}`)).body?.data;
+  const c = d?.consent ?? {};
+  return { optOut: c.optOut, trackingOptOut: c.trackingOptOut, memberLinked: c.memberLinked, flagOnContact: [d?.contact?.marketingOptOut, d?.contact?.trackingOptOut], channels: Object.fromEntries((c.channels ?? []).map((x) => [x.channel, x.granted])) };
+};
+/** จอเข้ากับเซิร์ฟเวอร์ไหม (ตามความหมาย: สวิตช์เปิด = ไม่ opt-out · ปุ่มที่เลือก = granted) */
+const agrees = (scr, srv) => {
+  const bad = [];
+  if (scr.marketing && scr.marketing.on !== !srv.optOut) bad.push(`รับข่าวสาร: จอ ${scr.marketing.on ? "เปิด" : "ปิด"} แต่เซิร์ฟเวอร์ optOut=${srv.optOut}`);
+  if (scr.tracking && scr.tracking.on !== !srv.trackingOptOut) bad.push(`ติดตาม: จอ ${scr.tracking.on ? "เปิด" : "ปิด"} แต่เซิร์ฟเวอร์ trackingOptOut=${srv.trackingOptOut}`);
+  for (const [ch, v] of Object.entries(scr.channels)) { const g = srv.channels[ch]; const want = g === true ? "ยินยอม" : g === false ? "ไม่ยินยอม" : "ไม่เลือก"; if (v.picked !== want) bad.push(`${ch}: จอเลือก "${v.picked}" แต่เซิร์ฟเวอร์ granted=${g}`); }
+  return bad;
+};
+const sumScr = (x) => `รับ[${x.marketing?.on ? "เปิด" : "ปิด"}|${x.marketing?.state?.slice(0, 16)}] ติดตาม[${x.tracking?.on ? "เปิด" : "ปิด"}|${x.tracking?.state?.slice(0, 14)}] ` + Object.entries(x.channels).map(([k, v]) => `${k}:${v.picked}(${v.state})`).join(" ") + (x.error ? ` ERR:${x.error.slice(0, 40)}` : "");
+const sumSrv = (x) => `optOut=${x.optOut} trackingOptOut=${x.trackingOptOut} ช่อง:${JSON.stringify(x.channels)}`;
+Object.assign(SCENES, {
+  async consent() {
+    const id = await mkContact("owner", "ยินยอม");
+    if (!id) throw new Error("สร้างลูกค้าทดสอบไม่ได้");
+    const { page, S, rules } = await open("consent", "owner");
+    const ROWS = (S.table = []);
+    await to(page, `/crm/n/c/${id}`); await wait(page, "crm.contact.name");
+    await tap(page, "crm.contact.menu"); await wait(page, "crm.contact.menu-sheet"); await tap(page, "crm.contact.menu.consent"); await wait(page, "crm.contact.consent-sheet"); await sleep(1500);
+    await snap(page, "consent-open");
+    let scr = await readConsentScreen(page), srv = await serverConsent("owner", id);
+    note(S, `ตั้งต้น — จอ: ${sumScr(scr)} · เซิร์ฟเวอร์: ${sumSrv(srv)} · ไม่เข้ากัน: ${JSON.stringify(agrees(scr, srv))}`);
+    const chs = Object.keys(scr.channels);
+    note(S, "ช่องทางที่ร้านนี้มีบนจอ: " + (chs.join(",") || "(ไม่มี)"));
+    const stepList = [["รับข่าวสาร: แตะ ปิด", "crm.contact.optout"], ["รับข่าวสาร: แตะ เปิดกลับ", "crm.contact.optout"], ["ติดตาม: แตะ ปิด", "crm.contact.tracking"], ["ติดตาม: แตะ เปิดกลับ", "crm.contact.tracking"]];
+    for (const ch of chs) { stepList.push([`${ch}: ไม่ยินยอม`, `crm.contact.consent.${ch}.no`], [`${ch}: ยินยอม`, `crm.contact.consent.${ch}.yes`], [`${ch}: ไม่ยินยอม (อีกครั้ง)`, `crm.contact.consent.${ch}.no`], [`${ch}: แตะตัวที่เลือกอยู่ซ้ำ (ต้องไม่ส่ง)`, `crm.contact.consent.${ch}.no`]); }
+    stepList.push(["รับข่าวสาร: แตะ ปิด (ปิดท้าย)", "crm.contact.optout"]);
+    let n = 0;
+    for (const [what, tid] of stepList) {
+      const before = await readConsentScreen(page); S.mark = S.reqs.length;
+      if (!(await has(page, tid))) { note(S, `✗ ${what}: ไม่พบ ${tid}`); continue; }
+      await page.click(sel(tid)).catch(() => {}); await sleep(2200);
+      const sent = S.reqs.slice(S.mark).filter((r) => r.m !== "GET").map((r) => `${r.m} ${r.p.replace(/\/[a-z0-9]{20,}/, "/<id>")} ${r.status}${r.body ? " " + JSON.stringify(r.body) : ""}`);
+      const gets = S.reqs.slice(S.mark).filter((r) => r.m === "GET").length;
+      const after = await readConsentScreen(page), sv = await serverConsent("owner", id), bad = agrees(after, sv);
+      ROWS.push({ what, before: sumScr(before), sent, extraGets: gets, after: sumScr(after), server: sumSrv(sv), mismatch: bad });
+      note(S, `${what} ⇒ ส่ง: ${sent.join(" ; ") || "(ไม่มี)"} · GET เพิ่ม ${gets} · จอหลัง: ${sumScr(after)} · เซิร์ฟเวอร์: ${sumSrv(sv)}${bad.length ? " · ✗ ไม่เข้ากัน: " + bad.join(" / ") : " · ✓ เข้ากัน"}`);
+      if (++n === 2) await snap(page, "consent-optedout-example");
+    }
+    await snap(page, "consent-final");
+    // โหลดใหม่ทั้งหน้า: จอต้องตรงเซิร์ฟเวอร์ที่อ่านจากฐาน
+    await to(page, `/crm/n/c/${id}`); await wait(page, "crm.contact.name");
+    await tap(page, "crm.contact.menu"); await tap(page, "crm.contact.menu.consent"); await wait(page, "crm.contact.consent-sheet"); await sleep(1500);
+    scr = await readConsentScreen(page); srv = await serverConsent("owner", id);
+    note(S, `โหลดหน้าใหม่ — จอ: ${sumScr(scr)} · เซิร์ฟเวอร์: ${sumSrv(srv)} · ไม่เข้ากัน: ${JSON.stringify(agrees(scr, srv))}`);
+    await snap(page, "consent-reloaded");
+    // จำลองคำตอบล้ม (แทรกที่ตัวกลาง ไม่ถึงเซิร์ฟเวอร์): จอต้องคงค่าเดิม
+    rules.push({ re: /^PUT \/contacts\/[^/]+\/(opt-out|tracking-opt-out|consents)/, status: 500 });
+    for (const [what, tid] of [["(ล้ม) รับข่าวสาร", "crm.contact.optout"], ["(ล้ม) ติดตาม", "crm.contact.tracking"], ...chs.slice(0, 1).map((c) => [`(ล้ม) ${c}: ยินยอม`, `crm.contact.consent.${c}.yes`])]) {
+      const before = await readConsentScreen(page); await page.click(sel(tid)).catch(() => {}); await sleep(1800);
+      const after = await readConsentScreen(page); const same = JSON.stringify({ ...before, error: null }) === JSON.stringify({ ...after, error: null });
+      note(S, `${what}: จอไม่เปลี่ยน = ${same} · ข้อความ: ${after.error ?? "(ไม่มี)"} · เซิร์ฟเวอร์ยังเหมือนเดิม = ${JSON.stringify(await serverConsent("owner", id)) === JSON.stringify(srv)}`);
+    }
+    await snap(page, "consent-fail");
+    await page.close();
+    writeFileSync(join(OUT, "consent-live.json"), JSON.stringify({ contact: "<ทดสอบ>", rows: ROWS }, null, 1));
+  },
+  async company2() {
+    // บริษัทเดิมของเรา (สร้างตรง) แล้วเพิ่มชื่อคล้ายผ่านจอ → คำเตือนซ้ำ · เก็บ/กู้คืน · เปลี่ยนผู้ดูแล
+    const base = NAME("บริษัทซ้ำ");
+    const r0 = await direct("owner", "POST", "/companies", { name: base });
+    const id0 = r0.body?.data?.companyId; if (id0) { created.companies.push(id0); saveCreated(); }
+    note({ steps: [] }, `สร้างบริษัทเดิมตรง: ${r0.status} ${id0 ? "ok" : JSON.stringify(r0.body?.error?.code)}`);
+    const { page, S } = await open("company2", "owner");
+    await to(page, "/crm/n/customers"); await wait(page, "crm.customers.kind.firms"); await tap(page, "crm.customers.kind.firms"); await sleep(1500);
+    await tap(page, "crm.customers.add"); await wait(page, "crm.company-new.sheet");
+    await type(page, "crm.company-new.name", base.toUpperCase() === base ? base + " จำกัด" : base + " จำกัด");
+    S.mark = S.reqs.length; await tap(page, "crm.company-new.save"); await sleep(3000);
+    did(S, "เพิ่มบริษัทชื่อคล้าย (ต่อท้าย จำกัด)");
+    const idsNew = await ids(page, "crm.company-new.");
+    note(S, "องค์ประกอบ: " + idsNew.join(",") + " · ข้อความ: " + (await body(page)).slice(0, 260).replace(/\d{6,}/g, "#"));
+    await snap(page, "company-similar-warning");
+    if (await has(page, "crm.company-new.open-like.0")) { await tap(page, "crm.company-new.open-like.0"); await sleep(2500); note(S, "เปิดดูบริษัทที่คล้าย → จอบริษัท = " + (await has(page, "crm.company.name")) + " · URL " + page.url().replace(/sys=[^&]+/, "sys=…").replace(/\/co\/[a-z0-9]+/, "/co/<id>")); await snap(page, "company-similar-opened"); }
+    else if (await has(page, "crm.company-new.keep")) { await tap(page, "crm.company-new.keep"); await sleep(1500); note(S, "กด 'เก็บไว้' แล้วแผ่นปิด = " + !(await has(page, "crm.company-new.sheet"))); }
+    // เพิ่มชื่อเดียวกันเป๊ะ (ผ่านจอ)
+    await to(page, "/crm/n/customers"); await tap(page, "crm.customers.kind.firms"); await sleep(1500);
+    await tap(page, "crm.customers.add"); await wait(page, "crm.company-new.sheet"); await type(page, "crm.company-new.name", base);
+    S.mark = S.reqs.length; await tap(page, "crm.company-new.save"); await sleep(3000); did(S, "เพิ่มบริษัทชื่อเดียวกันเป๊ะ");
+    note(S, "องค์ประกอบ: " + (await ids(page, "crm.company-new.")).join(",") + " · ข้อความ: " + (await body(page)).slice(0, 220).replace(/\d{6,}/g, "#")); await snap(page, "company-same-name");
+    // เก็บ → กู้คืนบริษัทเดิม
+    const id = id0; await to(page, `/crm/n/co/${id}`); await wait(page, "crm.company.name");
+    const g = async () => (await direct("owner", "GET", `/companies/${id}`)).body?.data;
+    const menu = async (item) => { await tap(page, "crm.company.menu"); await wait(page, "crm.company.menu-sheet"); await tap(page, item); };
+    await menu("crm.company.menu.archive"); await wait(page, "crm.company.archive-sheet"); await type(page, "crm.company.archive.reason", "C4ทดสอบ เก็บเข้าคลัง"); S.mark = S.reqs.length; await tap(page, "crm.company.archive.save"); await sleep(3000); did(S, "เก็บบริษัทเข้าคลัง");
+    let d = await g(); note(S, `เซิร์ฟเวอร์ archivedAt = ${d?.company?.archivedAt ? "มี" : "ไม่มี"} · จอมีป้ายเก็บแล้ว = ${await has(page, "crm.company.archived")}`); await snap(page, "company2-archived");
+    await menu("crm.company.menu.restore"); await wait(page, "crm.company.archive-sheet"); await snap(page, "company2-restore-sheet");
+    await type(page, "crm.company.archive.reason", "C4ทดสอบ กู้คืน"); S.mark = S.reqs.length; await tap(page, "crm.company.archive.save"); await sleep(3000); did(S, "กู้คืนบริษัท");
+    d = await g(); note(S, `เซิร์ฟเวอร์ archivedAt = ${d?.company?.archivedAt ? "มี" : "ไม่มี (กู้คืนแล้ว)"} · จอไม่มีป้ายเก็บแล้ว = ${!(await has(page, "crm.company.archived"))}`); await snap(page, "company2-restored");
+    // เปลี่ยนผู้ดูแล → thana (OWNER ยังเห็น = visible:true)
+    await menu("crm.company.menu.owner"); await wait(page, "crm.company.owner-sheet");
+    const th = `crm.company.owner.${me("thana")}`; await wait(page, th);
+    S.mark = S.reqs.length; await tap(page, th); await sleep(3000); did(S, "เปลี่ยนผู้ดูแลบริษัทเป็น thana (OWNER)");
+    d = await g(); note(S, `เซิร์ฟเวอร์ ผู้ดูแล = ${d?.owner?.id === me("thana") ? "thana (ตรง)" : "ไม่ตรง"} · จอ: ผู้ดูแล "${await text(page, "crm.company.owner")}" · ยังเปิดจอบริษัท = ${await has(page, "crm.company.name")}`); await snap(page, "company2-owner-changed");
+    await page.close();
+  },
+  async "thana-company"() {
+    // thana สร้างบริษัทของตัวเอง → ในแอปโอนให้ OWNER → thana มองไม่เห็นอีก (visible:false)
+    const r0 = await direct("thana", "POST", "/companies", { name: NAME("บริษัทธนา") });
+    const id = r0.body?.data?.companyId;
+    note({ steps: [] }, `thana สร้างบริษัท: ${r0.status} ${id ? "ok" : r0.body?.error?.code}`);
+    if (!id) throw new Error("thana สร้างบริษัทไม่ได้ (สิทธิ์ crm.company.create)");
+    created.companies.push(id); saveCreated();
+    const seeBefore = (await direct("thana", "GET", `/companies/${id}`)).status;
+    const { page, S } = await open("thana-company", "thana");
+    await to(page, `/crm/n/co/${id}`); await wait(page, "crm.company.name"); await sleep(1000);
+    note(S, `thana เห็นบริษัทก่อนโอน (คำสั่งตรง) = ${seeBefore}`);
+    await snap(page, "thana-company-open");
+    await tap(page, "crm.company.menu"); await wait(page, "crm.company.menu-sheet"); await tap(page, "crm.company.menu.owner"); await wait(page, "crm.company.owner-sheet");
+    const target = `crm.company.owner.${me("owner")}`; await wait(page, target);
+    S.mark = S.reqs.length; await tap(page, target); await sleep(3500);
+    const n = did(S, "thana โอนบริษัทให้ OWNER");
+    const after = (await direct("thana", "GET", `/companies/${id}`));
+    note(S, `คำตอบ PUT owner: ${n.filter((r) => /owner/.test(r.p)).map((r) => r.status).join(",")} · thana อ่านต่อ = ${after.status} ${after.body?.error?.code ?? ""} (คาด 404) · จอ: ${page.url().replace(/sys=[^&]+/, "sys=…").replace(/\/co\/[a-z0-9]+/, "/co/<id>")} · จอบริษัทยังอยู่ = ${await has(page, "crm.company.name")} · ข้อความ: ${(await body(page)).slice(0, 220).replace(/\d{6,}/g, "#")}`);
+    await snap(page, "thana-company-handed");
+    // 404 ของบริษัทที่ไม่เห็น + ดีลที่ไม่มี
+    await to(page, `/crm/n/co/${id}`); await sleep(2500);
+    note(S, `เปิดบริษัทที่โอนไปแล้ว: ข้อความ ${(await body(page)).slice(0, 160)} · มีปุ่มกลับ=${await has(page, "crm.company.load-error-back")} · ปุ่มลองใหม่ในข้อความ=${(await body(page)).includes("ลองใหม่")}`);
+    await snap(page, "thana-company-404");
+    await to(page, "/crm/n/d/zzzzzzzzzzzzzzzzzzzzzzzzz"); await sleep(2500);
+    note(S, `ดีลที่ไม่มี: ข้อความ ${(await body(page)).slice(0, 160)} · มีปุ่มกลับ=${await has(page, "crm.deal.load-error-back")} · ลองใหม่=${(await body(page)).includes("ลองใหม่")}`);
+    await snap(page, "thana-deal-404");
+    await page.close();
+  },
+});
+
+
+Object.assign(SCENES, {
+  async "consent-member"() {
+    const m = JSON.parse(readFileSync(join(TMP, "member-created.json"), "utf8"));
+    const id = m.contactId;
+    const { page, S } = await open("consent-member", "owner");
+    const ROWS = (S.table = []);
+    await to(page, `/crm/n/c/${id}`); await wait(page, "crm.contact.name");
+    await tap(page, "crm.contact.menu"); await wait(page, "crm.contact.menu-sheet"); await tap(page, "crm.contact.menu.consent"); await wait(page, "crm.contact.consent-sheet"); await sleep(1800);
+    await snap(page, "consent-member-open");
+    let scr = await readConsentScreen(page), srv = await serverConsent("owner", id);
+    note(S, `ผูกสมาชิก ตั้งต้น — memberLinked(เซิร์ฟเวอร์)=${srv.memberLinked} · จอ: ${sumScr(scr)} · เซิร์ฟเวอร์: ${sumSrv(srv)} · ไม่เข้ากัน: ${JSON.stringify(agrees(scr, srv))}`);
+    note(S, "หัวแผ่นมีข้อความเรื่องสมาชิก = " + (await body(page)).includes("เป็นสมาชิก"));
+    for (const [what, tid] of [["(ผูกสมาชิก) รับข่าวสาร: แตะ ปิด", "crm.contact.optout"], ["(ผูกสมาชิก) รับข่าวสาร: แตะ เปิดกลับ", "crm.contact.optout"], ["(ผูกสมาชิก) EMAIL: ยินยอม", "crm.contact.consent.EMAIL.yes"], ["(ผูกสมาชิก) EMAIL: ไม่ยินยอม", "crm.contact.consent.EMAIL.no"], ["(ผูกสมาชิก) ติดตาม: แตะ ปิด", "crm.contact.tracking"]]) {
+      if (!(await has(page, tid))) { note(S, `✗ ไม่พบ ${tid}`); continue; }
+      const before = await readConsentScreen(page); S.mark = S.reqs.length;
+      await page.click(sel(tid)).catch(() => {}); await sleep(2500);
+      const sent = S.reqs.slice(S.mark).filter((r) => r.m !== "GET").map((r) => `${r.m} ${r.p.replace(/\/[a-z0-9]{20,}/, "/<id>")} ${r.status}${r.code ? " " + r.code : ""}${r.body ? " " + JSON.stringify(r.body) : ""}`);
+      const gets = S.reqs.slice(S.mark).filter((r) => r.m === "GET").length;
+      const after = await readConsentScreen(page), sv = await serverConsent("owner", id), bad = agrees(after, sv);
+      ROWS.push({ what, before: sumScr(before), sent, after: sumScr(after), server: sumSrv(sv), mismatch: bad });
+      note(S, `${what} ⇒ ส่ง: ${sent.join(" ; ") || "(ไม่มี)"} · GET เพิ่ม ${gets} · จอหลัง: ${sumScr(after)} · เซิร์ฟเวอร์: ${sumSrv(sv)}${bad.length ? " · ✗ ไม่เข้ากัน: " + bad.join(" / ") : " · ✓ เข้ากัน"}`);
+    }
+    await snap(page, "consent-member-final");
+    await page.close();
+    writeFileSync(join(OUT, "consent-member-live.json"), JSON.stringify({ rows: ROWS }, null, 1));
+  },
+});
+
 const ctxApi = {};
 const want = (process.argv[2] ?? "").split(",").filter(Boolean);
 try {
