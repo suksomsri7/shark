@@ -1182,9 +1182,10 @@ ok("R3-3 the sheet's own rows: highlight = server value, press = that button's v
   await act("tags", async () => {}); assert.equal(I.canEditContact("p:t", "STAFF"), true); assert.equal(I.canEditContact("p:other", "STAFF"), false, "คนละร้าน");
   await act("lead", async () => { throw err(422, "validation"); }); assert.equal(I.canEditContact("p:t", "STAFF"), true); await act("lead", async () => { throw err(403, "scope_missing"); }); assert.equal(I.canEditContact("p:t", "MANAGER"), false, "เพิ่งถูกปฏิเสธ = ไม่ชวน");
   // กด "เปลี่ยน": ดูค่าจริงก่อนเขียน
-  let writes = 0; const mark = (lead, o = {}) => I.markContacted({ tried: false, read: async () => now(lead), write: async () => { writes++; return null; }, whyRead: m.api.whyOf, ...o });
-  assert.deepEqual(await mark("NEW"), { why: null, moved: false }); assert.equal(writes, 1);
-  assert.deepEqual(await mark("CONTACTED"), { why: null, moved: false }); assert.deepEqual(await mark("QUALIFIED"), { why: null, moved: true }); assert.equal(writes, 1, "คนอื่นเลื่อนไปแล้ว = ไม่ดึงกลับ");
+  let writes = 0; const mark = (lead, o = {}) => I.markContacted({ tried: false, read: async () => now(lead), write: async () => { writes++; return null; }, whyRead: m.api.whyOf, tell: (p) => told.push(p && p.lead), ...o }), told = [];
+  assert.deepEqual(await mark("NEW"), { why: null, moved: null }); assert.equal(writes, 1);
+  assert.deepEqual(await mark("CONTACTED"), { why: null, moved: null }); assert.deepEqual(await mark("QUALIFIED"), { why: null, moved: "status" }); assert.deepEqual(await mark("NEW", { read: async () => now("NEW", true) }), { why: null, moved: "archived" }); assert.deepEqual(told, ["CONTACTED", "CONTACTED", "QUALIFIED", "NEW"], "จอข้างหลังรู้ค่าจริงทุกทางที่จบ รวมครั้งก่อนสำเร็จแต่คำตอบหาย");
+  await mark("NEW", { write: async () => unsure }); assert.equal(told.at(-1), null, "ไม่รู้ผล = ให้จอถามเอง"); await mark("NEW", { write: async () => ({ text: "", unsure: false }) }); assert.equal(told.length, 5, "ถูกปฏิเสธ = ไม่มีอะไรเปลี่ยน"); assert.equal(writes, 1, "คนอื่นเลื่อนไปแล้ว = ไม่ดึงกลับ");
   const down = async () => { throw offline(); }; assert.equal((await mark("NEW", { read: down })).why.unsure, false, "ยังไม่ได้ส่งอะไร"); assert.equal((await mark("NEW", { read: down, tried: true })).why.unsure, true); assert.equal(writes, 1);
   ok("R4 after a saved call: invite only when the customer is still new, once, and never without the right");
 }
@@ -1217,4 +1218,16 @@ for (const kind of ["people", "firms"]) {
   }
 }
 { for (const l of ["th", "en"]) for (const k of ["editNotYet", "editClash"]) assert.ok(tr(l)(k, { label: "x" }).length > 20); ok("R4-1 edit sheet reopened while a field is still unknown: loads the real value first and never sends what was not typed"); }
+// ต่ำ: รายการงานไม่ค้างเมื่อเปิดแผ่นทันทีหลังบันทึกสาย · ร่างบันทึกสายไม่ถูกทิ้งตอนยังไม่รู้ว่าใคร · ชื่อไม่ติดคำไทย · การต่อสายในจอ
+{
+  const parts = []; let gate = null, down = false; const st = new m.entityStore.EntityStore({ open: async (part) => { parts.push(part); if (gate) await gate; if (down) throw offline(); return { part }; }, titleOf: () => "", sleep: () => new Promise(() => {}), onData() {}, onLoadError() {}, onGone() {} });
+  await st.live.load(); let go; gate = new Promise((yes) => (go = yes)); void st.live.load(true); const off = st.fresh(() => {}); go(); await settle(); off(); assert.deepEqual(parts, ["all", "all", "all"], "คำขอทั้งใบที่ถูกแทน = ขอทั้งใบ");
+  gate = null; parts.length = 0; st.fresh(() => {})(); await settle(); assert.deepEqual(parts, ["self"], "ไม่มีอะไรค้าง = เฉพาะตัว"); down = true; void st.live.load(true); await settle(); down = false; st.fresh(() => {})(); await settle(); st.fresh(() => {})(); await settle(); assert.deepEqual(parts.slice(1), ["all", "all", "self"], "โหลดทั้งใบล้ม = ยังค้างอยู่ จนได้คำตอบ");
+  const cs = m.callStore, O = "g1:t", d = { n: 9 }; cs.keepCallDraftsOf(O, "g"); cs.returnCall(O, d); for (const [o, l] of [[":", null], ["g1:", "g"], [":t", "g"]]) cs.keepCallDraftsOf(o, l); assert.equal(cs.takeCallDraft(O), d, "ผู้ใช้/ร้านยังว่าง = ยังไม่ทิ้ง");
+  cs.returnCall(O, { n: 1 }); cs.keepCallDraftsOf(":", null); cs.keepCallDraftsOf(O, "g2"); assert.equal(cs.takeCallDraft(O), null, "ออกแล้วเข้าใหม่ ยังทิ้ง"); cs.returnCall(O, { n: 1 }); cs.keepCallDraftsOf("g1:", "g2"); cs.keepCallDraftsOf("g1:t2", "g2"); assert.equal(cs.takeCallDraft(O), null, "สลับร้าน ยังทิ้ง");
+  const words = ["strings.ts", "strings2.ts"].map((f) => readFileSync(join(CRM, f), "utf8")).join("\n"); assert.deepEqual(words.match(/[ก-๙]\{\w+\}|\{\w+\}[ก-๙]/g), null, "ค่าที่แทรกต้องเว้นวรรคจากคำไทย"); assert.equal(tr("th")("callTitle", { name: "John" }), "คุยกับ John เป็นอย่างไร");
+  const has = (f, ...w) => { const s = readFileSync(join(CRM, f), "utf8"); for (const x of w) assert.ok(s.includes(x), `${f}: ${x}`); };
+  has("CallHost.tsx", 'crmApi.setLead(scope, contactId, "CONTACTED", key)', "canEditContact(who,", "keepCallDraftsOf(who, login)", "tried: s.unsure", "if (p) emitRow(", 'emitChanged("deal", scope.tenantId)'); has("useContact.ts", "learnConsent(deskOf("); has("useEntity.ts", "learnEntity({"); has("useFresh.ts", 'useState<Fresh["state"]>("wait")'); has("ContactSheets.tsx", 'disabled={s.busy || fresh.state !== "ok"}');
+  ok("R4-2 behind-screen refresh after the invite, whole reload not lost, drafts kept while signed-in user is unknown, spacing around names");
+}
 console.log(n, "groups passed");

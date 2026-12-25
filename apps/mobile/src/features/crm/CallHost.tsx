@@ -119,7 +119,7 @@ function CallLogSheet({ ask, draft, who, onSend, onClose }: { ask: CallBack; dra
       {prompt && invite ? (
         <Invite scope={scope} contactId={ask.contactId} name={prompt.contact.name} who={who} onClose={onClose} />
       ) : prompt ? (
-        <Form scope={scope} ask={ask} prompt={prompt} draft={draft} who={who} picking={picking} setPicking={setPicking} onSend={onSend} onInvite={() => setInvite(true)} onClose={onClose} />
+        <Form scope={scope} ask={ask} prompt={prompt} draft={draft} who={who} picking={picking} setPicking={setPicking} onSend={onSend} onInvite={() => (setPicking(false), setInvite(true))} onClose={onClose} />
       ) : fail ? (
         fail.gone ? (
           <View>
@@ -257,7 +257,7 @@ function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onSen
       </ChipWrap>
       <ErrorText testID="crm.call.no-outcomes" text={prompt.outcomes.length ? null : t("noOutcomes")} />
       <Box testID="crm.call.note" label={t("callNote")} value={note} onChangeText={setNote} placeholder={t("callNote")} maxLength={8000} />
-      <MenuRow first testID="crm.call.next" label={t("nextTask")} value={next ? `${dayText(next.day, Date.now(), lang)} ${next.time.trim()}` : t("noDate")} onPress={() => setPicking(true)} />
+      <MenuRow first testID="crm.call.next" label={t("nextTask")} value={next ? `${dayText(next.day, Date.now(), lang)} ${next.time.trim()}` : t("noDate")} onPress={() => !busy && setPicking(true)} />
       {more ? (
         <View testID="crm.call.more-box">
           <FieldLabel text={t("direction")} />
@@ -294,6 +294,8 @@ function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onSen
 function Invite({ scope, contactId, name, who, onClose }: { scope: Scope; contactId: string; name: string; who: string; onClose: () => void }) {
   const t = useCrmT();
   const s = useSend({ who, what: t("status"), title: name, okText: t("saved") });
+  /** เปลี่ยนไม่ได้อีกแล้ว (คนอื่นเปลี่ยนไปก่อน/ถูกเก็บเข้าคลัง) = ไม่มีปุ่มให้กดซ้ำ */
+  const [over, setOver] = useState(false);
   const change = () =>
     s.run(async () => {
       const at = { who, kind: "people", id: contactId };
@@ -302,12 +304,14 @@ function Invite({ scope, contactId, name, who, onClose }: { scope: Scope; contac
         tried: s.unsure,
         read,
         whyRead: whyOf,
+        tell: (p) => {
+          if (p) emitRow(scope.tenantId, { kind: "people", id: contactId, row: personRow(p) });
+          emitChanged("deal", scope.tenantId); // จอลูกค้าที่เปิดอยู่ · วันนี้ · จอดีล โหลดค่าใหม่
+        },
         write: async () => {
           try {
             await keyed({ ...at, name: "lead", body: "CONTACTED" }, (key) => sendKeyed(() => crmApi.setLead(scope, contactId, "CONTACTED", key), sleep), slotOf(at, "lead"));
             learnEditRight(who, true);
-            void read().then((p) => emitRow(scope.tenantId, { kind: "people", id: contactId, row: personRow(p) }), () => undefined);
-            emitChanged("deal", scope.tenantId); // จอลูกค้าที่เปิดอยู่ · วันนี้ · จอดีล โหลดค่าใหม่
             return null;
           } catch (e) {
             if (isDenied(e)) learnEditRight(who, false);
@@ -315,18 +319,23 @@ function Invite({ scope, contactId, name, who, onClose }: { scope: Scope; contac
           }
         },
       });
-      if (r.moved) return t("callAskMoved");
+      if (r.moved) {
+        setOver(true);
+        return t(r.moved === "archived" ? "callAskArchived" : "callAskMoved");
+      }
       return r.why;
     }, onClose);
   return (
     <View testID="crm.call.invite">
       <SheetTitle title={t("callSaved")} sub={t("callAskLead", { name })} />
       <ErrorText testID="crm.call.invite.error" text={s.error} />
+      {over ? null : (
+        <View style={styles.cta}>
+          <CtaButton flat testID="crm.call.invite.yes" label={t(s.busy ? "saving" : "callAskYes")} disabled={s.busy} onPress={() => void change()} />
+        </View>
+      )}
       <View style={styles.cta}>
-        <CtaButton flat testID="crm.call.invite.yes" label={t(s.busy ? "saving" : "callAskYes")} disabled={s.busy} onPress={() => void change()} />
-      </View>
-      <View style={styles.cta}>
-        <CtaButton flat quiet testID="crm.call.invite.no" label={t("callAskNo")} onPress={onClose} />
+        <CtaButton flat quiet testID="crm.call.invite.no" label={t(over ? "close" : "callAskNo")} onPress={onClose} />
       </View>
     </View>
   );

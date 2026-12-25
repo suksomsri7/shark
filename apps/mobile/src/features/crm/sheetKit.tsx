@@ -1,5 +1,5 @@
 // ชิ้นส่วนเล็กของแผ่นล่างชุด C4 (เมนู · ตัวเลือก · ช่องพิมพ์ · ข้อความผิดพลาด) — ขนาดตามแบบ NewTask/ContactMenu/QuickLead
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Icon } from "@/src/components/airy";
 import { Text, TextInput } from "@/src/components/ui/text";
@@ -102,6 +102,39 @@ export function FreshNote({ fresh, testID, children }: { fresh: Fresh; testID: s
   );
 }
 
+const FADE = 8; // แถบไล่สี 8 ชั้น (ไม่พึ่งโมดูล native ที่ตัวแอปที่ติดตั้งไปแล้วอาจไม่มี)
+/** รายการเลื่อนที่ยาวถึงขอบล่างจอ (`pad` = ระยะล่างของแผ่นที่กินเข้าไป): ยังมีต่อ = จางลงที่ขอบล่าง · เลื่อนสุดแล้ว = หาย */
+export function FadeList({ testID, pad, children }: { testID: string; pad: number; children: ReactNode }) {
+  const { c } = useTheme();
+  const [view, setView] = useState(0);
+  const [all, setAll] = useState(0);
+  const [end, setEnd] = useState(false);
+  const more = view > 0 && all > view + 4 && !end;
+  return (
+    <View style={[styles.fadeBox, { marginBottom: -pad }]}>
+      <ScrollView
+        testID={testID}
+        style={styles.fadeList}
+        contentContainerStyle={{ paddingBottom: pad }}
+        persistentScrollbar
+        scrollEventThrottle={32}
+        onLayout={(e) => setView(e.nativeEvent.layout.height)}
+        onContentSizeChange={(_w, h) => setAll(h)}
+        onScroll={({ nativeEvent: e }) => setEnd(e.contentOffset.y + e.layoutMeasurement.height >= e.contentSize.height - 4)}
+      >
+        {children}
+      </ScrollView>
+      {more ? (
+        <View testID={`${testID}.more`} style={[styles.fade, { height: pad + 40 }]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+          {Array.from({ length: FADE }, (_, i) => (
+            <View key={i} style={[styles.fadeIn, { backgroundColor: c.surface, opacity: (i + 1) / FADE }]} />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export function FieldLabel({ text }: { text: string }) {
   const { c } = useTheme();
   return <Text style={[styles.lbl, { color: c.textDim }]}>{text}</Text>;
@@ -171,6 +204,10 @@ const styles = StyleSheet.create({
   err: { fontSize: 15, lineHeight: 21, paddingTop: 8, paddingHorizontal: 4 },
   note: { fontSize: 14, lineHeight: 21 },
   noteRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  fadeBox: { flexGrow: 0, flexShrink: 1 },
+  fadeList: { flexGrow: 0, flexShrink: 1 },
+  fade: { position: "absolute", left: 0, right: 0, bottom: 0, pointerEvents: "none" },
+  fadeIn: { flex: 1 },
   link: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start", marginTop: 4 },
   linkT: { fontSize: 15, lineHeight: 21, fontWeight: "600", textDecorationLine: "underline" },
 });

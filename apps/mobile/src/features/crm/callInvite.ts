@@ -30,16 +30,22 @@ export async function logThenAsk(d: { log(): Promise<{ activityId: string } | Wh
 }
 
 /** กด "เปลี่ยน": ดูค่าจริงก่อน — คนอื่นเลื่อนไปไกลกว่านั้นแล้วต้องไม่ถูกดึงกลับ · เป็น "ติดต่อแล้ว" อยู่แล้ว (ครั้งก่อนสำเร็จแต่ไม่ได้คำตอบ) = จบ
- *  `tried` = เคยส่งแล้วไม่รู้ผล ⇒ อ่านไม่ได้ก็ยังพูดไม่ได้ว่ายังไม่ได้บันทึก */
-export async function markContacted(d: { tried: boolean; read(): Promise<LeadNow>; write(): Promise<Why | null>; whyRead(e: unknown): Why }): Promise<{ why: Why | null; moved: boolean }> {
-  let now: LeadNow;
+ *  `tried` = เคยส่งแล้วไม่รู้ผล ⇒ อ่านไม่ได้ก็ยังพูดไม่ได้ว่ายังไม่ได้บันทึก
+ *  🔴 `tell` = บอกจอข้างหลังทุกทางที่ค่าบนจออาจไม่ตรงแล้ว: ค่าจริงที่รู้ (แถวใหม่) หรือ null = ไม่รู้ผล ให้จอถามเอง */
+export async function markContacted<P extends LeadNow>(d: { tried: boolean; read(): Promise<P>; write(): Promise<Why | null>; whyRead(e: unknown): Why; tell(now: P | null): void }): Promise<{ why: Why | null; moved: "status" | "archived" | null }> {
+  let now: P;
   try {
     now = await d.read();
   } catch (e) {
     const w = d.whyRead(e);
-    return { why: d.tried ? w : { ...w, unsure: false }, moved: false };
+    return { why: d.tried ? w : { ...w, unsure: false }, moved: null };
   }
-  if (now.lead === "CONTACTED") return { why: null, moved: false };
-  if (now.lead !== "NEW" || now.archived) return { why: null, moved: true };
-  return { why: await d.write(), moved: false };
+  if (now.lead !== "NEW" || now.archived) {
+    d.tell(now);
+    return { why: null, moved: now.lead === "CONTACTED" ? null : now.lead === "NEW" ? "archived" : "status" };
+  }
+  const why = await d.write();
+  if (!why) d.tell({ ...now, lead: "CONTACTED" });
+  else if (why.unsure) d.tell(null);
+  return { why, moved: null };
 }

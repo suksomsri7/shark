@@ -28,17 +28,24 @@ export class EntityStore<T> {
   data: T | null = null;
   readonly live: Live<T>;
   private want: Part | null = null;
+  /** ส่วนที่คำขอล่าสุดถาม */
+  private asked: Part = "all";
+  /** เคยขอทั้งใบแล้วยังไม่ได้คำตอบ ⇒ คำขอ "เฉพาะตัว" ที่มาแทนต้องขอทั้งใบ ไม่งั้นงานติดตามบนจอค้างค่าเก่า */
+  private owed = false;
   private readonly seers = new Set<Seen>();
   constructor(private readonly deps: EntityDeps<T>) {
     this.live = new Live<T>({
       fetch: () => {
-        const part = this.data && this.want ? this.want : "all";
+        const part = this.data && this.want && !this.owed ? this.want : "all";
         this.want = null;
+        this.asked = part;
+        this.owed ||= part === "all";
         return deps.open(part, this.data);
       },
       sleep: deps.sleep,
       accept: (v) => {
         this.data = v;
+        if (this.asked === "all") this.owed = false;
         deps.onLoadError(null);
         deps.onData(v);
         deps.onLoaded?.(v);

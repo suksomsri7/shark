@@ -10,7 +10,7 @@ import { say } from "./bus";
 import { choicesOf } from "./consent";
 import { consentRows, type SheetRow } from "./consentSheet";
 import { NewTaskSheet } from "./NewTaskSheet";
-import { Box, BusyText, ChoiceRow, ErrorText, FieldLabel, FreshNote, MenuRow, SheetTitle } from "./sheetKit";
+import { Box, BusyText, ChoiceRow, ErrorText, FadeList, FieldLabel, FreshNote, MenuRow, SheetTitle } from "./sheetKit";
 import { dropDraft } from "./sheetSend";
 import { useCrmT } from "./strings";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
@@ -270,8 +270,8 @@ function Consent({ ctl, p }: { ctl: ContactCtl; p: ContactFull }) {
           </Text>
         </FreshNote>
       </View>
-      {/* รายการยาวถึงขอบล่างจอ: ยังมีต่อ = เห็นว่าถูกขอบจอตัด ไม่มีพื้นว่างใต้รายการ */}
-      <ScrollView testID="crm.contact.consent.list" style={[styles.scroll, { marginBottom: -pad }]} contentContainerStyle={{ paddingBottom: pad }} persistentScrollbar>
+      {/* รายการยาวถึงขอบล่างจอ: ยังมีต่อ = จางลงที่ขอบ ไม่มีพื้นว่างใต้รายการ */}
+      <FadeList testID="crm.contact.consent.list" pad={pad}>
         {main.map((x, i) => (
           <View key={x.row} testID={`crm.contact.${x.row}`} style={[styles.mainRow, i > 0 && edge]}>
             <Text style={[styles.tagT, { color: c.text }]}>{nameOf(x)}</Text>
@@ -293,7 +293,7 @@ function Consent({ ctl, p }: { ctl: ContactCtl; p: ContactFull }) {
             </View>
           );
         })}
-      </ScrollView>
+      </FadeList>
     </CrmSheet>
   );
 }

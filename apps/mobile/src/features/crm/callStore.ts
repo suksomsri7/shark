@@ -136,6 +136,7 @@ let lastLogin: string | null = null;
 /** เข้าโซน: เหลือเฉพาะของคน+ร้านนี้ (`owner`) ในการเข้าสู่ระบบครั้งนี้ — สลับร้าน/คนอื่นใช้เครื่อง/ออกจากระบบแล้วเข้าใหม่ = ทิ้ง
  *  `login` = ตัวแทนของการเข้าสู่ระบบ (loginTag) ไม่ใช่กุญแจเอง */
 export function keepCallDraftsOf(owner: string, login: string | null): void {
+  if (/^:|:$/.test(owner)) return; // ยังไม่รู้ว่าเป็นใคร/ร้านไหน (แอปกำลังประกอบจอ) = ยังตัดสินไม่ได้ · รู้เมื่อไรค่อยทิ้งของคนอื่น
   if (login !== lastLogin) callDrafts.clear();
   lastLogin = login;
   for (const k of [...callDrafts.keys()]) if (k !== owner) callDrafts.delete(k);
