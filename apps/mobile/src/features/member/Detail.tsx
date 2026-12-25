@@ -24,7 +24,10 @@ import { type } from "@/src/theme/tokens";
 type Data = { m: MemberFull; wallet: Wallet | null; cards: StampCard[]; prog: StampProg[]; progOk: boolean };
 const clock = (ms: number): string => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")}`;
 
-export function MemberDetail({ systemId, id, embedded = false, onBack, wide = false, slot, open, onChanged }: { systemId: string; id: string; embedded?: boolean; onBack?: () => void; wide?: boolean; /** แท็บเล็ต: ที่วาดแผ่นเหนือทั้งจอ (SheetLayer) · ไม่ส่ง = วาดในจอนี้ */ slot?: ReturnType<typeof useSheetSlot>; open?: "earn" | "stamp"; /** ทำรายการสำเร็จ/ย้อนแล้ว — ให้รายการข้างหลังแผงของแท็บเล็ตอัปเดตตาม */ onChanged?: () => void }) {
+/** สิ่งที่ค้างอยู่บนจอ: แผ่นเปิด (รวมคำขอที่วิ่งอยู่) · แถบแจ้งผล/ย้อนกลับ */
+export type Hold = "sheet" | "toast" | null;
+
+export function MemberDetail({ systemId, id, embedded = false, onBack, wide = false, slot, open, onChanged, onHold }: { systemId: string; id: string; embedded?: boolean; onBack?: () => void; wide?: boolean; /** แท็บเล็ต: ที่วาดแผ่นเหนือทั้งจอ (SheetLayer) · ไม่ส่ง = วาดในจอนี้ */ slot?: ReturnType<typeof useSheetSlot>; open?: "earn" | "stamp"; /** ทำรายการสำเร็จ/ย้อนแล้ว — ให้รายการข้างหลังแผงของแท็บเล็ตอัปเดตตาม */ onChanged?: () => void; /** มีของค้างบนจอ = ห้ามจัดโครงจอใหม่ (useHeldWide) */ onHold?: (h: Hold) => void }) {
   const { c } = useTheme();
   const t = useMbT();
   const router = useRouter();
@@ -41,6 +44,11 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
   const [right, setRight] = useState<Right | null>(null);
   const [noRedeem, setNoRedeem] = useState(false);
   const units = useUnits(systemId);
+  const hold: Hold = sheet || right ? "sheet" : toast ? "toast" : null;
+  useEffect(() => {
+    onHold?.(hold);
+    return () => onHold?.(null);
+  }, [hold, onHold]);
   const earn = useEarnAllowed(systemId);
   const seq = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);

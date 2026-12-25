@@ -1,14 +1,13 @@
 // หน้าแรกสมาชิก — โทรศัพท์: จอ 1 · แท็บเล็ต: รายการเต็มจอ (คอลัมน์อ่านสบาย) แตะสมาชิก = แผงเลื่อนเข้าจากขวา (แนวเดียวกับบอร์ดงาน)
 // `?sys=<รหัสระบบ>` = แสดงเฉพาะระบบนั้น · ไม่มี = หาระบบสมาชิกของร้านเอง · `?pick=<สมาชิก>` (แท็บเล็ต) = เปิดแผงคนนั้นเลย
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen } from "@/src/components/airy";
-import { SheetLayer, useSheetSlot } from "@/src/components/member/sheetLayer";
+import { SheetLayer, useHeldWide, useSheetSlot } from "@/src/components/member/sheetLayer";
 import { SidePanel, useListColumn, useSidePanel } from "@/src/components/member/SidePanel";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
-import { useWideScreen } from "@/src/components/ui/page";
-import { MemberDetail } from "@/src/features/member/Detail";
+import { MemberDetail, type Hold } from "@/src/features/member/Detail";
 import { MemberHome } from "@/src/features/member/Home";
 import { useAuth } from "@/src/lib/auth-context";
 
@@ -18,6 +17,7 @@ export default function MemberIndexScreen() {
   const { sys: s, pick } = useLocalSearchParams<{ sys?: string; pick?: string }>();
   const router = useRouter();
   const { activeTenantId } = useAuth();
+  const [wide, hold] = useHeldWide();
   const sys = s ? String(s) : undefined;
   const nav: Nav = {
     sys,
@@ -26,7 +26,7 @@ export default function MemberIndexScreen() {
     onGift: (systemId) => router.push({ pathname: "/member/giftcard", params: { sys: systemId } }),
   };
   // เปลี่ยนร้าน = แผงใหม่ (สมาชิกของร้านเดิมห้ามค้างในแผง)
-  if (useWideScreen()) return <Wide key={activeTenantId ?? ""} nav={nav} first={pick && sys ? { id: String(pick), systemId: sys } : null} />;
+  if (wide) return <Wide key={activeTenantId ?? ""} nav={nav} hold={hold} first={pick && sys ? { id: String(pick), systemId: sys } : null} />;
   return (
     <AiryScreen testID="member.index">
       <MemberHome {...nav} onBack={() => (router.canGoBack() ? router.back() : router.replace("/"))} onOpen={(id, systemId) => router.push({ pathname: "/member/[customerId]", params: { customerId: id, sys: systemId } })} />
@@ -34,20 +34,22 @@ export default function MemberIndexScreen() {
   );
 }
 
-function Wide({ nav, first }: { nav: Nav; first: { id: string; systemId: string } | null }) {
+function Wide({ nav, hold, first }: { nav: Nav; hold: (v: boolean) => void; first: { id: string; systemId: string } | null }) {
   const [rev, setRev] = useState(0); // ทำรายการในแผงแล้ว ⇒ รายการข้างหลังโหลดตัวเลขใหม่
   const panel = useSidePanel(first);
   const col = useListColumn(panel);
   const slot = useSheetSlot();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const onHold = useCallback((h: Hold) => (setSheetOpen(h === "sheet"), hold(!!h)), [hold]);
   const at = panel.item;
   const sys = at?.systemId ?? nav.sys;
   return (
     <View style={styles.root}>
       <AiryScreen testID="member.index" topBar={<SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} />}>
-        <MemberHome {...nav} wide col={col} refreshKey={rev} selectedId={panel.open ? at?.id : null} onOpen={(id, systemId) => panel.show({ id, systemId })} />
+        <MemberHome {...nav} wide col={col} refreshKey={rev} sheetOpen={sheetOpen} selectedId={panel.open ? at?.id : null} onOpen={(id, systemId) => panel.show({ id, systemId })} />
         {at ? (
           <SidePanel ctl={panel} testID="member.panel">
-            <MemberDetail key={at.id} embedded wide slot={slot} onBack={panel.close} onChanged={() => setRev((v) => v + 1)} systemId={at.systemId} id={at.id} />
+            <MemberDetail key={at.id} embedded wide slot={slot} onHold={onHold} onBack={panel.close} onChanged={() => setRev((v) => v + 1)} systemId={at.systemId} id={at.id} />
           </SidePanel>
         ) : null}
       </AiryScreen>

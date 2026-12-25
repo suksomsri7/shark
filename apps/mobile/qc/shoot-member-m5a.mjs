@@ -65,6 +65,7 @@ const D = `?sys=${SYS}`;
 const M1 = `/member/m1${D}`;
 const EOPEN = [{ wait: "member.detail.earn" }, { sleep: 500 }, { tap: "member.detail.earn" }];
 const EARN = [...EOPEN, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }];
+const SCAN3 = [{ type: ["member.home.search", "SHARK-MC:m3"] }, { press: "Enter" }];
 const FUL = [{ wait: "member.fulfil.item.r1" }, { tap: "member.fulfil.item.r1" }, { tap: "member.fulfil.deliver" }];
 /** แท็บเล็ต: แนวนอน/แนวตั้ง × สว่าง/มืด */
 const HOME = { wait: "member.home.recent.m1" };
@@ -163,6 +164,19 @@ const SHOTS = [
   tab1("detail-direct-earn", [{ wait: "member.detail.earn" }, { sleep: 600 }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { overAll: "member.earn.sheet" }, { sleep: 500 }], { route: M1 }),
   { name: "fulfil-tablet-light-th", route: `/member/fulfil${D}`, tab: true, flags: { units: 1 }, steps: [{ wait: "member.fulfil.item.r1" }, { tap: "member.fulfil.item.r1" }, { sleep: 600 }] },
   { name: "new-tablet-light-th", route: `/member/new${D}`, tab: true, flags: { units: 1 }, steps: [{ wait: "member.new.name" }, { sleep: 500 }] },
+  // แตะม่านระหว่างรอผล = แผ่นไม่ปิด · ข้ามเส้น 700 ระหว่างรอ = ผลยังขึ้นจอ
+  tab1("x-earn-dim", [...OPEN, ...EARN, { tapXY: [5, 5] }, { still: "member.earn.sheet" }, { absent: ["member.detail.toast"] }, { wait: "member.detail.toast" }, { gone: "member.earn.sheet" }, { sleep: 300 }], { flags: { slow: 4000 } }),
+  tab1("x-stamp-dim", [...OPEN, { tap: "member.detail.stamp" }, { wait: "member.stamp.submit" }, { tap: "member.stamp.submit" }, { tapXY: [5, 5] }, { still: "member.stamp.sheet" }, { absent: ["member.detail.toast"] }, { sleep: 200 }], { flags: { slow: 6000 } }),
+  { name: "x-earn-dim-phone-light-th", route: M1, flags: { slow: 4000 }, steps: [...EARN, { tapXY: [190, 60] }, { still: "member.earn.sheet" }, { absent: ["member.detail.toast"] }, { wait: "member.detail.toast" }] },
+  tab1("x-earn", [...OPEN, ...EARN, { view: P }, { still: "member.earn.sheet" }, { wait: "member.detail.toast" }, { sleep: 300 }], { flags: { slow: 4000 } }),
+  tab1("x-stamp", [...OPEN, { tap: "member.detail.stamp" }, { wait: "member.stamp.submit" }, { tap: "member.stamp.submit" }, { view: P }, { wait: "member.detail.toast" }, { gone: "member.stamp.sheet" }, { sleep: 300 }], { flags: { slow: 4000 } }),
+  tab1("x-direct", [{ wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }, { view: P }, { still: "member.earn.sheet" }, { wait: "member.detail.toast" }, { sleep: 8500 }, { wait: "member.detail.earn" }, { absent: ["member.earn.sheet", "member.detail.toast"] }], { route: `${M1}&open=earn`, flags: { slow: 4000 } }),
+  tab1("x-new", [{ wait: "member.new.name" }, { type: ["member.new.name", "มานี"] }, { type: ["member.new.phone", "0899999999"] }, { tap: "member.new.submit" }, { view: P }, { wait: "member.new.unsure" }, { value: ["member.new.name", "มานี"] }, { sleep: 400 }], { route: `/member/new${D}`, flags: { slow: 3000, unsureCreate: 1 } }),
+  tab1("x-fulfil", [...FUL, { view: P }, { wait: "member.fulfil.toast" }, { sleep: 300 }], { route: `/member/fulfil${D}`, flags: { slow: 3000 } }),
+  // ผลสแกนที่มาช้า: ไม่มีอะไรแทรก = เปิดแผง · เปิดคนอื่น/เปิดแผ่นแล้ว = ทิ้ง
+  tab1("scan-late", [...OPEN, ...SCAN3, { waitText: ["member.detail.head", "มาลี"] }, { sleep: 400 }], { flags: { slow: 3000 } }),
+  tab1("scan-late-other", [HOME, ...SCAN3, { tap: "member.home.search-clear" }, { tap: "member.home.recent.m2" }, { waitText: ["member.detail.head", "ธนา"] }, { sleep: 5000 }, { waitText: ["member.detail.head", "ธนา"] }], { flags: { slow: 4000 } }),
+  tab1("scan-late-sheet", [...OPEN, ...SCAN3, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { sleep: 5000 }, { still: "member.earn.sheet" }, { waitText: ["member.detail.head", "สมหญิง"] }], { flags: { slow: 4000 } }),
 ];
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 
@@ -240,12 +254,15 @@ try {
     page.on("request", (req) => {
       const u = new URL(req.url());
       if (u.host !== "shark.in.th") return void req.continue();
-      const j = (status, body) => req.respond({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) });
+      const send = (status, body) => req.respond({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) }).catch(() => undefined);
+      // slow = งานเขียน/สแกนตอบช้า (มิลลิวินาที) — ไว้ลองย่อจอ/แตะม่านระหว่างรอผล
+      const j = (status, body) => (flags.slow && req.method() === "POST" && !u.pathname.endsWith("/quote-earn") ? void setTimeout(() => send(status, body), flags.slow) : send(status, body));
       const m = req.method(), p = u.pathname;
       if (m === "OPTIONS") return req.respond({ status: 204, headers: cors, body: "" });
       if (p === "/api/mobile/me") return j(200, { ...ME, user: { ...ME.user, id: curUser }, memberships: flags.twoShops ? [...ME.memberships, { ...ME.memberships[0], tenantId: "t2", name: "SHARK 2" }] : ME.memberships });
       if (p === "/api/mobile/auth/logout") return j(200, { ok: true });
       if (p === "/api/mobile/secretary/systems") return j(200, SYSTEMS);
+      if (p === "/api/mobile/member/scan") return j(200, { member: { id: JSON.parse(req.postData()).token.replace("SHARK-MC:", "") } });
       const K = "/api/mobile/v1/member";
       if (!p.startsWith(K)) { unmocked.push(`${m} ${p}`); return j(404, { error: "not_found" }); }
       const r = p.slice(K.length), q = u.searchParams;
@@ -403,9 +420,12 @@ try {
       try {
         if (st.wait) await page.waitForSelector(`[data-testid="${st.wait}"]`, { timeout: 25000 });
         if (st.tap) { await page.waitForSelector(`[data-testid="${st.tap}"]`, { timeout: 20000 }); await page.click(`[data-testid="${st.tap}"]`); await sleep(700); }
+        if (st.press) { await page.keyboard.press(st.press); await sleep(300); }
         if (st.type) { const el = await page.waitForSelector(`[data-testid="${st.type[0]}"]`, { timeout: 20000 }); await el.click(); await page.keyboard.type(st.type[1], { delay: 30 }); await sleep(400); }
         if (st.sleep) await sleep(st.sleep);
         if (st.probe) probes.push(`${st.probe}: ` + (await page.evaluate((id) => { const e = document.querySelector(`[data-testid="${id}"]`); return e ? `exists disabled=${e.getAttribute("aria-disabled") ?? e.disabled ?? "none"}` : "absent"; }, st.probe)));
+        if (st.still && !(await page.$(`[data-testid="${st.still}"]`))) throw new Error("หายไปแล้ว");
+        if (st.waitText) await page.waitForFunction(([id, w]) => document.querySelector(`[data-testid="${id}"]`)?.textContent.includes(w), { timeout: 12000 }, st.waitText);
         if (st.absent) { const l = await page.evaluate((ids) => ids.filter((id) => document.querySelector(`[data-testid="${id}"]`)), st.absent); if (l.length) throw new Error(`ยังอยู่: ${l}`); }
         if (st.apart) { const hit = await page.evaluate(([a, b]) => { const [x, y] = [a, b].map((id) => document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect()); return x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1; }, st.apart); if (hit) throw new Error("ทับกัน"); }
         // แผ่นอยู่เหนือทั้งจอ: ม่านเต็มจอ (รวมรางซ้าย+แผง) และเป็นของบนสุดที่มุมทุกมุม

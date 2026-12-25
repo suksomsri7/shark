@@ -210,6 +210,14 @@ const SHOTS = [
   one("reload-done", G, [...REL_GO, { wait: "member.gift.toast" }, { sleep: 900 }], {}, { tab: true, size: PT }),
   one("pin", G, [...PIN_FORM, { overAll: "member.pin.sheet" }], { canPin: 1 }, { tab: true }),
   one("pin-done", G, [...PIN_DONE], { canPin: 1 }, { tab: true, size: PT, dark: true }),
+  // ข้ามเส้น 700 ขณะมีแผ่น/คำขอค้าง: PIN และผลต้องไม่หาย · แผ่นขายต้องไม่เปิดใหม่เอง
+  one("x-pin", G, [...PIN_DONE, { view: P }, { wait: "member.pin.pin" }, { view: T }, { wait: "member.pin.pin" }, { view: P }, { wait: "member.pin.pin" }], { canPin: 1 }, { tab: true }),
+  one("x-pin-grow", G, [...PIN_DONE, { view: T }, { wait: "member.pin.pin" }, { sleep: 300 }], { canPin: 1 }),
+  one("x-sell", SELL, [...SELL_GO, { view: P }, { absent: ["member.sell.amount", "member.sell.result"] }, { tapXY: [190, 60] }, { wait: "member.sell.pin" }, { sleep: 400 }], { slow: 5000 }, { tab: true }),
+  one("x-sell-grow", SELL, [...SELL_GO, { view: T }, { absent: ["member.sell.amount", "member.sell.result"] }, { wait: "member.sell.pin" }, { sleep: 400 }], { slow: 5000 }),
+  one("x-sell-closed", SELL, [...SELL_GO, { view: P }, { wait: "member.sell.pin" }, { tap: "member.sell.close" }, { gone: "member.sell.sheet" }, { wait: "member.gift.sell" }, { sleep: 2000 }, { absent: ["member.sell.sheet"] }, { view: T }, { wait: "member.gift.sell" }, { sleep: 2000 }, { absent: ["member.sell.sheet"] }, { pinGone: 1 }], { slow: 4000 }, { tab: true }),
+  one("x-reload", G, [...REL_GO, { view: P }, { absent: ["member.gift.toast"] }, { wait: "member.gift.toast" }, { sleep: 300 }], { slow: 4000 }, { tab: true }),
+  one("x-redeem", TAB, [...OPEN, ...RED_GO, { view: P }, { absent: ["member.redeem.qr"] }, { wait: "member.redeem.qr" }, { sleep: 400 }], { slow: 4000 }, { tab: true }),
 ];
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 
@@ -284,7 +292,9 @@ try {
     page.on("request", (req) => {
       const u = new URL(req.url());
       if (u.host !== "shark.in.th") return void req.continue();
-      const j = (status, body) => req.respond({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) });
+      const send = (status, body) => req.respond({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) }).catch(() => undefined);
+      // slow = งานเขียน/สแกนตอบช้า (มิลลิวินาที) — ไว้ลองย่อจอ/แตะม่านระหว่างรอผล
+      const j = (status, body) => (flags.slow && req.method() === "POST" && !u.pathname.endsWith("/quote-earn") ? void setTimeout(() => send(status, body), flags.slow) : send(status, body));
       const m = req.method(), p = u.pathname;
       if (m === "OPTIONS") return req.respond({ status: 204, headers: cors, body: "" });
       if (p === "/api/mobile/me") return j(200, { ...ME, user: { ...ME.user, id: curUser } });

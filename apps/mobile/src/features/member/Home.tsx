@@ -33,7 +33,7 @@ const CAMERA = loadCamera();
 const NO_OUTLINE = { outlineStyle: "none" } as object;
 const QR_PREFIX = "SHARK-MC:";
 
-export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, wide = false, col, onBack, refreshKey = 0 }: { /** แท็บเล็ต: ความกว้าง+การเลื่อนของคอลัมน์รายการ (useListColumn) · พื้นที่เลื่อนยังเต็มความกว้างจอ */ col?: StyleProp<AnimatedStyle<ViewStyle>>; sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการในแผงแล้วรายการข้างหลังต้องตรงกัน) */ refreshKey?: number; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; onGift: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
+export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, wide = false, col, onBack, refreshKey = 0, sheetOpen = false }: { /** แท็บเล็ต: ความกว้าง+การเลื่อนของคอลัมน์รายการ (useListColumn) · พื้นที่เลื่อนยังเต็มความกว้างจอ */ col?: StyleProp<AnimatedStyle<ViewStyle>>; sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการในแผงแล้วรายการข้างหลังต้องตรงกัน) */ refreshKey?: number; /** แท็บเล็ต: แผ่นของคนในแผงเปิดอยู่ (ผลสแกนที่มาช้าห้ามสลับแผง) */ sheetOpen?: boolean; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; onGift: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
   const { c } = useTheme();
   const t = useMbT();
   const { activeTenantId, user } = useAuth();
@@ -80,6 +80,11 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
       void loadHome();
     }, [loadHome]),
   );
+  // ผลสแกนใช้ได้เฉพาะเมื่อพนักงานยังไม่ได้ไปทำอย่างอื่น: เปิดคนอื่น (scanSeq) · เปิดแผ่น · ออกจากจอนี้ = ทิ้งผลที่มาช้า
+  const scanSeq = useRef(0);
+  const sheetRef = useRef(sheetOpen);
+  sheetRef.current = sheetOpen;
+  useFocusEffect(useCallback(() => () => void scanSeq.current++, []));
 
   useEffect(() => {
     if (refreshKey > 0) void loadHome();
@@ -115,14 +120,18 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
   async function lookupToken(raw: string) {
     const token = raw.trim();
     if (!token || !systemId) return;
+    const my = ++scanSeq.current;
+    const late = () => my !== scanSeq.current || sheetRef.current;
     try {
       const r = await memberApi.scan(token.startsWith(QR_PREFIX) ? token : `${QR_PREFIX}${token}`);
+      if (late()) return;
       setMsg(null);
       setQ("");
       onOpen(r.id, systemId);
     } catch (e) {
       // ทางสแกนเดิมรองรับเฉพาะระบบสมาชิกตัวแรกของร้าน — ถ้าจอนี้เป็นระบบอื่น บอกทางพิมพ์รหัสแทน
       const first = await memberSystemId().catch(() => null);
+      if (late()) return;
       setMsg(first && first !== systemId ? `${mbErrorText(e)} · ${t("scanOtherSys")}` : mbErrorText(e));
     } finally {
       lock.current = false;
@@ -176,7 +185,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
   }
 
   const showResults = q.trim().length >= 2;
-  const open = (m: MemberRow) => onOpen(m.id, systemId);
+  const open = (m: MemberRow) => (scanSeq.current++, onOpen(m.id, systemId));
   const CameraView = CAMERA?.View;
   return (
     <View style={styles.fill}>

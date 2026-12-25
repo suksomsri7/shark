@@ -16,6 +16,9 @@ import { MemberApiError, isDenied, isUnsure, mbErrorText, memberApi, pinClear, p
 import { useMbT } from "./strings";
 import { amountToSatang, fmtAmountInput, fmtNum, fmtRate, tierBonus, tierLine, type UnitPick } from "./util";
 
+/** ระหว่างรอผล: แตะพื้นหลัง/ปุ่มย้อนไม่ปิดแผ่นและไม่ออกจากจอ (ผลต้องขึ้นให้พนักงานเห็น) */
+const stay = () => undefined;
+
 export type Who = { id: string; name: string; tier: { name: string } | null; points: number };
 /** undo.until = เวลา (ms) ที่ย้อนกลับเองได้ถึง — มาจาก undoUntil ของเซิร์ฟเวอร์ */
 export type Done = { text: string; bad?: boolean; undo?: { eventId: string; until: number } };
@@ -206,7 +209,7 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
     </>
   );
   return (
-    <MbSheet visible={open} onClose={onClose} testID="member.earn.sheet">
+    <MbSheet visible={open} onClose={busy ? stay : onClose} testID="member.earn.sheet">
       <Frame bottomInset={insets.bottom} head={head} foot={foot}>
         {pend ? (
           <Text testID="member.earn.pending" style={[styles.body16, { color: c.text }]}>
@@ -417,7 +420,7 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
   ) : null;
 
   return (
-    <MbSheet visible={open} onClose={onClose} testID="member.stamp.sheet">
+    <MbSheet visible={open} onClose={busy ? stay : onClose} testID="member.stamp.sheet">
       <Frame bottomInset={insets.bottom} head={head} foot={foot}>
         <UnitBlock testID="member.stamp.unit" units={{ ...units, setUnit: (id) => (units.setUnit(id), setIdx(0), setPin("")) }} label={t("unitLabel")} failText={t("unitsFail")} retryLabel={t("retry")} hot={un.hot} hotLabel={t("pickUnitDo")} />
         {usable.length === 0 ? (

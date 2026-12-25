@@ -6,7 +6,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { PAGE_MAX_WIDTH, useWideScreen } from "@/src/components/ui/page";
+import { PAGE_MAX_WIDTH } from "@/src/components/ui/page";
 import { RAIL_W } from "@/src/components/ui/rail";
 import { shadow, useTheme } from "@/src/theme/index";
 
@@ -23,12 +23,14 @@ const easeOut = (t: number) => {
 /** ขอบบนที่ AiryScreen เว้นอย่างน้อย */
 const SCREEN_MIN_TOP = 47;
 /** แผงกว้างครึ่งจอ 400–600 · ข้างซ้ายเหลืออย่างน้อย 294 · รายการกว้างไม่เกิน 720 */
+const WIDE_MIN = 700; // เส้นเดียวกับ useWideScreen
 const PANEL_MIN = 400;
 const PANEL_MAX = 600;
 const LIST_MIN = 294;
 const LIST_MAX = 720;
 
-const panelWidth = (area: number) => Math.min(Math.max(PANEL_MIN, Math.min(PANEL_MAX, Math.round(area / 2))), Math.max(0, area - LIST_MIN));
+// จอถูกย่อเป็นความกว้างโทรศัพท์ขณะโครงแท็บเล็ตถูกตรึงไว้ (useHeldWide) = แผงเต็มพื้นที่ (แถบแจ้งผล/ย้อนกลับในแผงต้องอ่านได้)
+const panelWidth = (area: number) => area + RAIL_W < WIDE_MIN ? area : Math.min(Math.max(PANEL_MIN, Math.min(PANEL_MAX, Math.round(area / 2))), Math.max(0, area - LIST_MIN));
 /** คอลัมน์รายการ: กลางที่ว่างที่เหลือจากแผง */
 const listBox = (area: number, cover: number) => {
   const free = Math.max(0, area - cover);
@@ -50,11 +52,10 @@ export type SidePanelCtl<T> = {
 };
 
 export function useSidePanel<T>(first: T | null = null): SidePanelCtl<T> {
-  const wide = useWideScreen();
   const { width: win } = useWindowDimensions();
   const [s, setS] = useState<{ item: T | null; closing: boolean }>({ item: first, closing: false });
   const progress = useSharedValue(0);
-  const open = wide && !!s.item && !s.closing;
+  const open = !!s.item && !s.closing;
   const area = Math.min(win - RAIL_W, PAGE_MAX_WIDTH);
   // เปิดคนใหม่ระหว่างเลื่อนออก = ไม่ใช่การปิดอีกต่อไป
   const done = useCallback(() => setS((x) => (x.closing ? { item: null, closing: false } : x)), []);
@@ -65,7 +66,7 @@ export function useSidePanel<T>(first: T | null = null): SidePanelCtl<T> {
     });
   }, [open, progress, done]);
   const show = useCallback((item: T) => setS({ item, closing: false }), []);
-  const close = useCallback(() => setS((x) => (wide && x.item ? { ...x, closing: true } : { item: null, closing: false })), [wide]);
+  const close = useCallback(() => setS((x) => (x.item ? { ...x, closing: true } : x)), []);
   return { item: s.item, open, area, width: panelWidth(area), progress, show, close };
 }
 

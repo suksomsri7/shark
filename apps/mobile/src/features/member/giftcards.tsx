@@ -24,7 +24,7 @@ const STATUS = { ACTIVE: "giftActive", DEPLETED: "giftEmpty", EXPIRED: "giftExpi
 const stay = () => undefined;
 type Buyer = { id: string; name: string };
 
-export function GiftCards({ sys, customerId, openSell, pinCard, wide, slot, onBack, onLock }: { /** แท็บเล็ต: ที่วาดแผ่นเหนือทั้งจอ (SheetLayer) */ slot?: ReturnType<typeof useSheetSlot>; sys?: string; customerId?: string; openSell: boolean; /** เปิดมาเพื่อออก PIN ใหม่ให้บัตรใบนี้ (จากสิทธิ์ของสมาชิก) — ปิดแผ่นแล้วกลับจอเดิม */ pinCard?: PinCard; wide: boolean; onBack: () => void; onLock: (v: boolean) => void }) {
+export function GiftCards({ sys, customerId, openSell, pinCard, auto: first, wide, slot, onBack, onLock, onHold }: { /** แท็บเล็ต: ที่วาดแผ่นเหนือทั้งจอ (SheetLayer) */ slot?: ReturnType<typeof useSheetSlot>; sys?: string; customerId?: string; openSell: boolean; /** เปิดมาเพื่อออก PIN ใหม่ให้บัตรใบนี้ (จากสิทธิ์ของสมาชิก) — ปิดแผ่นแล้วกลับจอเดิม */ pinCard?: PinCard; /** จอนี้ยังไม่เคยเปิดแผ่น (จอถูกสร้างใหม่ห้ามเปิดแผ่นขาย/ออก PIN ซ้ำเอง) */ auto: boolean; wide: boolean; onBack: () => void; onLock: (v: boolean) => void; /** มีแผ่น/แถบแจ้งผลค้างอยู่ = ห้ามจัดโครงจอใหม่ (useHeldWide) */ onHold: (v: boolean) => void }) {
   const { c } = useTheme();
   const t = useMbT();
   const day = useDay();
@@ -49,8 +49,13 @@ export function GiftCards({ sys, customerId, openSell, pinCard, wide, slot, onBa
     const h = setTimeout(() => setToast(null), 6000);
     return () => clearTimeout(h);
   }, [toast]);
-  const auto = useRef(openSell);
-  const autoPin = useRef(pinCard ?? null);
+  const hold = !!sheet || !!pin || !!toast;
+  useEffect(() => {
+    onHold(hold);
+    return () => onHold(false);
+  }, [hold, onHold]);
+  const auto = useRef(first && openSell);
+  const autoPin = useRef((first && pinCard) || null);
   const checkSeq = useRef(0);
 
   const load = useCallback(async () => {
