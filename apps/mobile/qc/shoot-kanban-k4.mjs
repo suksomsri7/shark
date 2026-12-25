@@ -965,6 +965,120 @@ const K6B = [
 ];
 SHOTS.push(...K6B.map((x) => ({ k5: true, k5b: true, k5c: true, k6: true, k6b: true, sets: true, ...x, name: `7-${x.name}` })));
 SHOTS.push(...K6A.map((x) => ({ k5: true, k5b: true, k5c: true, k6: true, ...x, name: `6-${x.name}` })));
+// ───────── ตั้งค่าบอร์ด · สมาชิก · ป้าย (K7a) ─────────
+// srv: "now" (K3h — ปริยาย) · "full" (เซิร์ฟเวอร์บอกว่าเปิดคำสั่งครบ — ยังไม่มีจริง) · "old" (ไม่มี viewerCan) · fail: {"METHOD ทาง": 403|500|422|"hang"}
+const SB = "/kanban/settings/b1?sys=kb1", MB = "/kanban/members/b1?sys=kb1", LBL = "/kanban/labels/b1?sys=kb1";
+const T7 = (o = {}) => [["u1", "ธนา", "ADMIN", "OWNER"], ["u2", "สมชาย", "EDITOR", "MANAGER"], ["u3", "ปุ๊ก", "EDITOR", "STAFF"], ["u4", "นิด", "VIEWER", "STAFF"]].map(([userId, name, role, tenantRole]) => ({ userId, name, email: `${userId}@example.com`, role, tenantRole, ...o[userId] }));
+const L7 = () => [4, 3, 7, 2, 5, 6].map((cardCount, i) => ({ ...LABELS[i], name: ["ด่วน", "เอกสาร", "งานขาย", "ทีมงาน", "ซ่อม", "ลูกค้า"][i], color: ["AMBER", "BLUE", "GREEN", "PURPLE", "RED", "SLATE"][i], cardCount }));
+function k7Api(m, r, raw, spec, h, boardOf) {
+  const ok = (data, x = {}) => [200, { data, ...x }];
+  const body = raw ? JSON.parse(raw) : {};
+  const srv = spec.srv ?? "now";
+  h.k7 ??= { members: spec.team7 ?? T7(), labels: spec.labels7 ?? L7(), name: "งานร้าน ป่าตอง", visibility: spec.sees7 ?? "PRIVATE", unitId: spec.unit7 ? "n1" : null, n: 0 };
+  const d = h.k7, role = spec.roles?.b1 ?? "ADMIN", U = { n1: "สาขาป่าตอง", n2: "สาขากะตะ" };
+  const f = spec.fail?.[`${m} ${r}`];
+  if (f === "hang") return "hang";
+  if (f === "off") return "off";
+  if (f === "late") return "late-off";
+  if (f) return [f, { error: { code: f === 403 ? "scope_missing" : f === 422 ? "validation" : "internal", message_th: spec.why ?? "ทดสอบ: ระบบขัดข้อง ลองใหม่อีกครั้ง", message_en: "Something went wrong" } }];
+  if (m === "GET" && r === "/boards/b1") {
+    const admin = role === "ADMIN", edit = role !== "VIEWER", full = srv === "full";
+    const viewerCan = { moveCard: edit, createCard: edit, restoreCard: edit, bulkUpdate: edit, bulkArchive: edit, createColumn: edit, renameColumn: edit, moveColumn: edit, configureColumn: admin, archiveColumn: admin, restoreColumn: admin, rename: admin, archive: admin, ...(full ? { setVisibility: admin, setUnit: admin, manageMembers: admin, createLabel: edit, editLabel: edit, deleteLabel: edit } : {}) };
+    return ok({ ...boardOf("b1"), name: d.name, visibility: d.visibility, unitId: d.unitId, role, ...(srv === "old" ? {} : { watching: false, starred: true, viewerCan }) });
+  }
+  if (m === "GET" && r === "/boards") return ok(BOARD_LIST.map((b) => (b.id === "b1" ? { ...b, name: d.name, unitId: d.unitId, ...(srv === "old" ? {} : { unitName: U[d.unitId] ?? null }) } : b)));
+  if (m === "GET" && r === "/units") return ok(Object.entries(U).map(([id, name]) => ({ id, name })));
+  if (m === "GET" && r === "/boards/b1/members") return role === "ADMIN" ? ok(d.members) : [403, { error: { code: "forbidden", message_th: "ต้องเป็นผู้ดูแลบอร์ด" } }];
+  if (m === "GET" && r === "/boards/b1/assignees") return ok([...T7().map(({ userId, name }) => ({ userId, name })), { userId: "u5", name: "กล้า" }, { userId: "u6", name: "ฝน" }, { userId: "u7", name: "พนักงานที่ยังไม่ตั้งชื่อ (9k2c)" }]);
+  if (m === "GET" && r === "/boards/b1/labels") return ok(d.labels);
+  let x;
+  if (m === "PATCH" && r === "/boards/b1") { Object.assign(d, body); return ok({ ok: true }); }
+  if (m === "POST" && r === "/boards/b1/members") { d.members.push({ userId: body.userId, name: body.userId === "u5" ? "กล้า" : "ฝน", role: body.role, tenantRole: "STAFF" }); return ok({ ok: true }); }
+  if ((x = /^\/boards\/b1\/members\/(.+)$/.exec(r))) { if (m === "PATCH") d.members.find((q) => q.userId === x[1]).role = body.role; else d.members = d.members.filter((q) => q.userId !== x[1]); return ok({ ok: true }); }
+  if (m === "POST" && r === "/boards/b1/labels") { const l = { id: `ln${++d.n}`, ...body, cardCount: 0 }; d.labels.push(l); return ok(l); }
+  if ((x = /^\/labels\/(.+)$/.exec(r))) { if (m === "PATCH") Object.assign(d.labels.find((q) => q.id === x[1]), body); else d.labels = d.labels.filter((q) => q.id !== x[1]); return ok({ ok: true }); }
+  return null;
+}
+const st7 = [{ wait: "kanban.settings.about" }, { sleep: 600 }], mb7 = [{ wait: "kanban.members.row.u1" }, { sleep: 600 }], lb7 = [{ wait: "kanban.labels.row.l1" }, { sleep: 600 }];
+const F7 = { srv: "full" }, NOADD = ["kanban.members.add", "kanban.members.access.u2"];
+const about = [...st7, { tap: "kanban.settings.about" }, { wait: "kanban.settings.name" }, { sleep: 400 }];
+const yes7 = { tap: "kanban.board-menu.confirm" };
+const K7A = [
+  // ── ตั้งค่าบอร์ด ──
+  ...both("settings", { route: SB, writes: [], expect: "4 คน", steps: st7 }),
+  { name: "settings-en-light", route: SB, lang: "en", expect: "Members and access", steps: st7 },
+  { name: "tab-settings-th-light", route: SB, tab: true, steps: st7 },
+  { name: "tab-settings-th-dark", route: SB, tab: true, dark: true, steps: st7 },
+  { name: "settings-old-th-light", route: SB, srv: "old", expect: "เฉพาะสมาชิก", steps: st7 },
+  { name: "settings-editor-th-light", route: SB, roles: { b1: "EDITOR" }, noGet: /members$/, absent: ["kanban.settings.members"], steps: st7 },
+  { name: "settings-viewer-th-light", route: SB, roles: { b1: "VIEWER" }, noGet: /members$/, absent: ["kanban.settings.members"], steps: st7 },
+  { name: "settings-part-th-light", route: SB, fail: { "GET /boards/b1/members": 500 }, absent: ["kanban.settings.load-error"], steps: st7 },
+  { name: "settings-error-th-light", route: SB, fail: { "GET /boards/b1": "off" }, expect: "เชื่อมต่อไม่ได้", steps: [{ wait: "kanban.settings.load-error" }, { sleep: 400 }] },
+  { name: "menu-th-light", route: B1, expect: "ตั้งค่าบอร์ด", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.menu" }, { wait: "kanban.board-menu.settings" }, { sleep: 500 }] },
+  { name: "menu-viewer-th-light", route: B1, roles: { b1: "VIEWER" }, absent: ["kanban.board-menu.settings"], steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.menu" }, { wait: "kanban.board-menu.archived" }, { sleep: 500 }] },
+  { name: "menu-open-th-light", route: B1, writes: [], steps: [{ wait: "kanban.board.card.r1" }, { sleep: 800 }, { tap: "kanban.board.menu" }, { tap: "kanban.board-menu.settings" }, ...st7] },
+  ...both("about", { route: SB, absent: ["kanban.settings.sees.TENANT"], expect: "ทั้งกิจการ", steps: about }),
+  { name: "about-editor-th-light", route: SB, roles: { b1: "EDITOR" }, writes: [], absent: ["kanban.board-menu.name"], steps: [...about, { tap: "kanban.settings.name" }] },
+  { name: "about-full-th-light", route: SB, ...F7, unit7: true, expect: "สาขาป่าตอง", steps: about },
+  { name: "rename-th-light", route: SB, steps: [...about, { tap: "kanban.settings.name" }, { wait: "kanban.board-menu.name" }, { sleep: 400 }] },
+  { name: "renamed-th-light", route: SB, writes: ["PATCH /boards/b1"], body: { name: "งานร้าน กะตะ" }, expect: "งานร้าน กะตะ", steps: [...about, { tap: "kanban.settings.name" }, { fill: ["kanban.board-menu.name", "งานร้าน กะตะ"] }, { twice: "kanban.board-menu.save" }, { wait: "kanban.settings.name" }, { sleep: 500 }] },
+  { name: "rename-failed-th-light", route: SB, fail: { "PATCH /boards/b1": 500 }, value: ["kanban.board-menu.name", "งานร้าน กะตะ"], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...about, { tap: "kanban.settings.name" }, { fill: ["kanban.board-menu.name", "งานร้าน กะตะ"] }, { tap: "kanban.board-menu.save" }, { sleep: 700 }] },
+  { name: "sees-th-light", route: SB, ...F7, steps: [...about, { tap: "kanban.settings.sees" }, { wait: "kanban.settings.sees.TENANT" }, { sleep: 400 }] },
+  ...both("ask-open", { route: SB, ...F7, writes: [], expect: "ให้ทุกคนในร้านเห็นบอร์ดนี้ใช่ไหม", steps: [...about, { tap: "kanban.settings.sees" }, { tap: "kanban.settings.sees.TENANT" }, { sleep: 400 }] }),
+  { name: "ask-close-th-light", route: SB, ...F7, sees7: "TENANT", unit7: true, writes: [], expect: "ผู้จัดการของสาขานี้", steps: [...about, { tap: "kanban.settings.sees" }, { tap: "kanban.settings.sees.PRIVATE" }, { sleep: 400 }] },
+  { name: "opened-th-light", route: SB, ...F7, writes: ["PATCH /boards/b1"], body: { visibility: "TENANT" }, expect: "ทุกคนในร้าน", steps: [...about, { tap: "kanban.settings.sees" }, { tap: "kanban.settings.sees.TENANT" }, yes7, { sleep: 600 }] },
+  { name: "open-failed-th-light", route: SB, ...F7, fail: { "PATCH /boards/b1": 500 }, expect: "ทดสอบ: ระบบขัดข้อง", steps: [...about, { tap: "kanban.settings.sees" }, { tap: "kanban.settings.sees.TENANT" }, yes7, { sleep: 900 }] },
+  { name: "unit-th-light", route: SB, ...F7, unit7: true, steps: [...about, { tap: "kanban.settings.unit" }, { wait: "kanban.settings.unit.n2" }, { sleep: 400 }] },
+  { name: "ask-unit-th-light", route: SB, ...F7, unit7: true, writes: [], expect: "เปลี่ยนสาขาของบอร์ดใช่ไหม", steps: [...about, { tap: "kanban.settings.unit" }, { tap: "kanban.settings.unit.n2" }, { sleep: 400 }] },
+  // ── สมาชิก ──
+  ...both("members", { route: MB, writes: [], absent: NOADD, expect: "ดูอย่างเดียว", steps: mb7 }),
+  { name: "members-en-light", route: MB, lang: "en", absent: NOADD, steps: mb7 },
+  { name: "tab-members-th-light", route: MB, tab: true, absent: NOADD, steps: mb7 },
+  { name: "members-old-th-light", route: MB, srv: "old", absent: NOADD, steps: mb7 },
+  { name: "members-editor-th-light", route: MB, roles: { b1: "EDITOR" }, noGet: /members$/, expect: "ดูรายชื่อได้เฉพาะผู้ดูแลบอร์ด", absent: ["kanban.members.row.u1", ...NOADD], steps: [{ wait: "kanban.members.hidden" }, { sleep: 400 }] },
+  { name: "members-empty-th-light", route: MB, team7: [], steps: [{ wait: "kanban.members.empty" }, { sleep: 400 }] },
+  { name: "members-error-th-light", route: MB, fail: { "GET /boards/b1/members": 500 }, steps: [{ wait: "kanban.members.load-error" }, { sleep: 400 }] },
+  ...both("members-full", { route: MB, ...F7, absent: ["kanban.members.access.u1"], steps: mb7 }),
+  { name: "members-full-en-light", route: MB, ...F7, lang: "en", steps: mb7 },
+  { name: "tab-members-full-th-light", route: MB, ...F7, tab: true, steps: mb7 },
+  { name: "tab-members-full-th-dark", route: MB, ...F7, tab: true, dark: true, steps: mb7 },
+  ...both("role", { route: MB, ...F7, steps: [...mb7, { tap: "kanban.members.access.u4" }, { wait: "kanban.members.role.EDITOR" }, { sleep: 400 }] }),
+  { name: "role-set-th-light", route: MB, ...F7, writes: ["PATCH /boards/b1/members/u4"], body: { role: "EDITOR" }, absent: ["kanban.members.sheet"], steps: [...mb7, { tap: "kanban.members.access.u4" }, { tap: "kanban.members.role.EDITOR" }, { sleep: 600 }] },
+  { name: "last-admin-th-light", route: MB, ...F7, team7: T7({ u1: { role: "EDITOR" }, u2: { role: "ADMIN" } }), absent: ["kanban.members.drop", "kanban.members.role.EDITOR"], expect: "เป็นผู้ดูแลคนเดียวในรายชื่อ", steps: [...mb7, { tap: "kanban.members.access.u2" }, { wait: "kanban.members.last-admin" }, { sleep: 400 }] },
+  { name: "ask-lower-th-light", route: MB, ...F7, role: "STAFF", team7: T7({ u1: { tenantRole: "STAFF" }, u2: { role: "ADMIN" } }), writes: [], expect: "ลดสิทธิ์ของตัวเองใช่ไหม", steps: [...mb7, { tap: "kanban.members.access.u1" }, { tap: "kanban.members.role.EDITOR" }, { sleep: 400 }] },
+  { name: "ask-leave-th-light", route: MB, ...F7, role: "STAFF", team7: T7({ u1: { tenantRole: "STAFF" }, u2: { role: "ADMIN" } }), writes: [], expect: "เอาตัวเองออกจากบอร์ดใช่ไหม", steps: [...mb7, { tap: "kanban.members.access.u1" }, { tap: "kanban.members.drop" }, { sleep: 400 }] },
+  ...both("ask-drop", { route: MB, ...F7, writes: [], expect: "เอา นิด ออกจากบอร์ดใช่ไหม", steps: [...mb7, { tap: "kanban.members.access.u4" }, { tap: "kanban.members.drop" }, { sleep: 400 }] }),
+  { name: "ask-drop-en-light", route: MB, ...F7, lang: "en", sees7: "TENANT", expect: "can still look", steps: [...mb7, { tap: "kanban.members.access.u4" }, { tap: "kanban.members.drop" }, { sleep: 400 }] },
+  { name: "dropped-th-light", route: MB, ...F7, writes: ["DELETE /boards/b1/members/u4"], absent: ["kanban.members.row.u4", "kanban.members.sheet"], steps: [...mb7, { tap: "kanban.members.access.u4" }, { tap: "kanban.members.drop" }, yes7, { sleep: 600 }] },
+  { name: "drop-failed-th-light", route: MB, ...F7, fail: { "DELETE /boards/b1/members/u4": 500 }, expect: "ทดสอบ: ระบบขัดข้อง", steps: [...mb7, { tap: "kanban.members.access.u4" }, { tap: "kanban.members.drop" }, yes7, { wait: "kanban.members.error" }, { wait: "kanban.members.row.u4" }, { sleep: 500 }] },
+  ...both("add", { route: MB, ...F7, absent: ["kanban.members.pick.u4"], expect: "เพิ่ม 2 คน", steps: [...mb7, { tap: "kanban.members.add" }, { tap: "kanban.members.pick.u5" }, { tap: "kanban.members.pick.u6" }, { sleep: 400 }] }),
+  { name: "tab-add-th-light", route: MB, ...F7, tab: true, absent: ["kanban.members.add"], steps: [...mb7, { tap: "kanban.members.add" }, { tap: "kanban.members.pick.u5" }, { sleep: 400 }] },
+  { name: "added-th-light", route: MB, ...F7, writes: ["POST /boards/b1/members", "POST /boards/b1/members"], body: { userId: "u6", role: "VIEWER" }, steps: [...mb7, { tap: "kanban.members.add" }, { tap: "kanban.members.pick.u5" }, { tap: "kanban.members.pick.u6" }, { tap: "kanban.members.as.VIEWER" }, { twice: "kanban.members.save" }, { wait: "kanban.members.row.u6" }, { sleep: 600 }] },
+  { name: "add-denied-th-light", route: MB, ...F7, fail: { "POST /boards/b1/members": 403 }, writes: ["POST /boards/b1/members"], absent: [...NOADD, "kanban.members.row.u5"], expect: "คุณยังไม่มีสิทธิ์จัดการสมาชิกของบอร์ดนี้", steps: [...mb7, { tap: "kanban.members.add" }, { tap: "kanban.members.pick.u5" }, { tap: "kanban.members.save" }, { wait: "kanban.members.error" }, { sleep: 500 }] },
+  // ── ป้าย ──
+  ...both("labels", { route: LBL, writes: [], expect: "7 การ์ด", steps: lb7 }),
+  { name: "labels-viewer-th-light", route: LBL, roles: { b1: "VIEWER" }, absent: ["kanban.labels.add"], steps: lb7 },
+  { name: "labels-editor-th-light", route: LBL, roles: { b1: "EDITOR" }, steps: [...lb7, { wait: "kanban.labels.add" }] },
+  { name: "labels-old-th-light", route: LBL, srv: "old", steps: [...lb7, { wait: "kanban.labels.add" }] },
+  { name: "labels-empty-th-light", route: LBL, labels7: [], steps: [{ wait: "kanban.labels.empty" }, { sleep: 400 }] },
+  { name: "labels-full-th-light", route: LBL, ...F7, expect: "แตะป้ายเพื่อแก้ชื่อ", steps: lb7 },
+  { name: "labels-full-en-light", route: LBL, ...F7, lang: "en", steps: lb7 },
+  { name: "tab-labels-th-light", route: LBL, tab: true, steps: lb7 },
+  { name: "tab-labels-full-th-dark", route: LBL, ...F7, tab: true, dark: true, steps: lb7 },
+  ...both("label-add", { route: LBL, steps: [...lb7, { tap: "kanban.labels.add" }, { type: ["kanban.labels.name", "รอลูกค้า"] }, { tap: "kanban.labels.color.PURPLE" }, { sleep: 400 }] }),
+  { name: "label-added-th-light", route: LBL, writes: ["POST /boards/b1/labels"], body: { name: "รอลูกค้า", color: "PURPLE" }, expect: "รอลูกค้า", absent: ["kanban.labels.sheet"], steps: [...lb7, { tap: "kanban.labels.add" }, { type: ["kanban.labels.name", "รอลูกค้า"] }, { tap: "kanban.labels.color.PURPLE" }, { twice: "kanban.labels.submit" }, { wait: "kanban.labels.row.ln1" }, { sleep: 500 }] },
+  { name: "label-same-th-light", route: LBL, writes: [], expect: "มีป้ายชื่อนี้ในบอร์ดแล้ว", steps: [...lb7, { tap: "kanban.labels.add" }, { type: ["kanban.labels.name", "ด่วน"] }, { tap: "kanban.labels.submit" }, { sleep: 400 }] },
+  { name: "label-add-failed-th-light", route: LBL, fail: { "POST /boards/b1/labels": 422 }, why: "ป้ายกำกับได้สูงสุด 30 ป้ายต่อบอร์ด — ลบป้ายที่ไม่ได้ใช้ก่อน", value: ["kanban.labels.name", "รอลูกค้า"], expect: "สูงสุด 30 ป้าย", steps: [...lb7, { tap: "kanban.labels.add" }, { type: ["kanban.labels.name", "รอลูกค้า"] }, { tap: "kanban.labels.submit" }, { sleep: 700 }] },
+  { name: "label-denied-th-light", route: LBL, fail: { "POST /boards/b1/labels": 403 }, absent: ["kanban.labels.add", "kanban.labels.sheet"], expect: "คุณยังไม่มีสิทธิ์จัดการป้ายของบอร์ดนี้", steps: [...lb7, { tap: "kanban.labels.add" }, { type: ["kanban.labels.name", "รอลูกค้า"] }, { tap: "kanban.labels.submit" }, { wait: "kanban.labels.error" }, { sleep: 500 }] },
+  { name: "label-late-th-light", route: SB, fail: { "POST /boards/b1/labels": "late" }, expect: "“งานร้าน ป่าตอง” เชื่อมต่อไม่ได้", steps: [...st7, { tap: "kanban.settings.labels" }, ...lb7, { tap: "kanban.labels.add" }, { type: ["kanban.labels.name", "รอลูกค้า"] }, { all: ["kanban.labels.submit"] }, { all: ["kanban.labels.back"] }, { wait: "kanban.settings.error" }, { sleep: 500 }] },
+  ...both("label-edit", { route: LBL, ...F7, steps: [...lb7, { tap: "kanban.labels.row.l3" }, { wait: "kanban.labels.name" }, { sleep: 400 }] }),
+  { name: "label-edited-th-light", route: LBL, ...F7, writes: ["PATCH /labels/l3"], body: { name: "ขายหน้าร้าน" }, expect: "ขายหน้าร้าน", steps: [...lb7, { tap: "kanban.labels.row.l3" }, { fill: ["kanban.labels.name", "ขายหน้าร้าน"] }, { tap: "kanban.labels.submit" }, { sleep: 700 }] },
+  ...both("ask-label", { route: LBL, ...F7, writes: [], expect: "ลบป้าย “งานขาย” ใช่ไหม", steps: [...lb7, { tap: "kanban.labels.row.l3" }, { tap: "kanban.labels.drop" }, { sleep: 400 }] }),
+  { name: "label-dropped-th-light", route: LBL, ...F7, writes: ["DELETE /labels/l3"], absent: ["kanban.labels.row.l3", "kanban.labels.sheet"], steps: [...lb7, { tap: "kanban.labels.row.l3" }, { tap: "kanban.labels.drop" }, yes7, { sleep: 600 }] },
+  { name: "label-drop-failed-th-light", route: LBL, ...F7, fail: { "DELETE /labels/l3": 500 }, expect: "ทดสอบ: ระบบขัดข้อง", steps: [...lb7, { tap: "kanban.labels.row.l3" }, { tap: "kanban.labels.drop" }, yes7, { wait: "kanban.labels.error" }, { wait: "kanban.labels.row.l3" }, { sleep: 500 }] },
+  { name: "tab-label-edit-th-light", route: LBL, ...F7, tab: true, steps: [...lb7, { tap: "kanban.labels.row.l3" }, { wait: "kanban.labels.name" }, { sleep: 400 }] },
+];
+SHOTS.push(...K7A.map((x) => ({ k5: true, k5b: true, k5c: true, k7: true, ...x, name: `8-${x.name}` })));
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 
 const SESSION_WEB = `// QC ONLY PATCH: web export ไม่มี SecureStore → localStorage
@@ -1064,7 +1178,7 @@ try {
     if (ONLY && !ONLY.has(spec.name)) continue;
     const dark = !!spec.dark;
     const size = spec.size ?? (spec.tab ? T : P);
-    const outDir = spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
+    const outDir = spec.k7 ? join(OUT, "../k7a") : spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
     mkdirSync(outDir, { recursive: true });
     const page = await browser.newPage();
     await page.setViewport({ width: size.w, height: size.h, deviceScaleFactor: 2 });
@@ -1093,6 +1207,13 @@ try {
       if (spec.two && m === "GET" && r === "/boards" && req.headers()["x-shark-system"] === "kb1") return j(200, { data: [{ id: "k1b", name: "งานคลังสินค้า", unitId: null, cardCount: 4, starred: false }] });
       let x;
       if (spec.k5b && m !== "GET") writes.push({ what: `${m} ${r}`, key: req.headers()["idempotency-key"], tenant: req.headers()["x-tenant-id"], body: req.postData() });
+      if (spec.k7) {
+        const got = k7Api(m, r, req.postData(), spec, k5c, boardOf);
+        if (got === "late-off") return void setTimeout(() => req.abort("internetdisconnected").catch(() => {}), 1500);
+        if (got === "off") return void req.abort("internetdisconnected");
+        if (got === "hang") return;
+        if (got) return j(got[0], got[1]);
+      }
       if (spec.d) {
         const got = k3dApi(m, r, req.postData(), spec, k5c, boardOf, live);
         if (got) return j(got[0], got[1]);
@@ -1321,8 +1442,9 @@ const PAIRS5B = [["home", "Main", "home-th-light"], ["home-dark", "MyTasksDark",
 const PAIRS5C = [["search", "Search", "search-th-light"], ["boardmenu", "BoardMenu", "boardmenu-th-light"], ["columnmenu", "ColumnMenu", "columnmenu-th-light"], ["cardmenu", "CardMenu", "card-menu-th-light"], ["archive", "Archive", "archive-th-light"], ["newboard", "NewBoard", "newboard-th-light"], ["boards", "Boards", "newboard-cta-th-light"]];
 const PAIRS5D = [["search", "TabSearch", "d-tab-search-th-light"], ["search-card", "TabSearchCard", "d-tab-search-card-th-light"], ["archive", "TabArchive", "d-tab-archive-th-light"], ["boards", "TabBoards", "d-tab-boards-th-light"], ["phone-boards", "Boards", "d-boards-th-light"], ["cardmenu", "CardMenu", "d-menu-th-light"], ["move", "MoveSheet", "d-move-other-th-light"], ["newboard", "NewBoard", "d-newboard-th-light"], ["boardmenu", "BoardMenu", "d-boardmenu-th-light"]];
 const PAIRS6 = [["list", "ListView", "6-list-th-light"], ["select", "ListSelect", "6-select-th-light"], ["people", "PickPeople", "6-many-people-th-light"], ["labels", "PickLabels", "6-many-labels-th-light"], ["due", "DueSheet", "6-many-due-th-light"], ["summary", "Summary", "6-summary-th-light"], ["overview", "Overview", "6-overview-th-light"], ["overview-filtered", "Overview", "6-overview-filtered-th-light"], ["sysmenu", "SysMenu", "6-home-menu-th-light"], ["boardmenu", "BoardMenu", "6-list-from-menu-th-light"]];
+const PAIRS7 = [["settings", "BoardSettings", "8-settings-th-light"], ["settings-dark", "BoardSettingsDark", "8-settings-th-dark"], ["members", "Members", "8-members-th-light"], ["members-full", "Members", "8-members-full-th-light"], ["labels", "Labels", "8-labels-th-light"], ["labels-full", "Labels", "8-labels-full-th-light"], ["boardmenu", "BoardMenu", "8-menu-th-light"]];
 const PAIRS3 = [["boards", "Boards", "k3-boards-th-light"]];
-for (const [name, mock, shot, dir] of [...PAIRS3.map((x) => [...x, join(OUT, "../k3")]), ...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")]), ...PAIRS5B.map((x) => [...x, join(OUT, "../k5b")]), ...PAIRS5C.map((x) => [...x, join(OUT, "../k5c")]), ...PAIRS5D.map((x) => [...x, join(OUT, "../k5d")]), ...PAIRS6.map((x) => [...x, join(OUT, "../k6a")])]) {
+for (const [name, mock, shot, dir] of [...PAIRS3.map((x) => [...x, join(OUT, "../k3")]), ...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")]), ...PAIRS5B.map((x) => [...x, join(OUT, "../k5b")]), ...PAIRS5C.map((x) => [...x, join(OUT, "../k5c")]), ...PAIRS5D.map((x) => [...x, join(OUT, "../k5d")]), ...PAIRS6.map((x) => [...x, join(OUT, "../k6a")]), ...PAIRS7.map((x) => [...x, join(OUT, "../k7a")])]) {
   if (ONLY && !ONLY.has(shot)) continue;
   const a = join(MOCK, `${mock}.png`), b = join(dir, `${shot}.png`);
   if (!existsSync(a) || !existsSync(b)) continue;
