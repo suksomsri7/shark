@@ -48,3 +48,13 @@ export class MemberConflictError extends Error {
     this.name = "MemberConflictError";
   }
 }
+
+/** ขอถี่เกินเพดานของบริการ — ปฏิเสธก่อนเขียนอะไร (`as400` ของ REST แปลงเป็น 429 `rate_limited`) */
+export class MemberRateLimitError extends Error {
+  readonly status = 429;
+  readonly code = "RATE_LIMITED";
+  constructor(message: string) {
+    super(message);
+    this.name = "MemberRateLimitError";
+  }
+}

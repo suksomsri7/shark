@@ -96,6 +96,7 @@ export const MEMBER_OPS_NOT_EXPOSED: Readonly<Record<string, MemberNotExposedRea
   "fields.choices.replace": "layout",
   "settings.set": "settings_blob",
   "sources.touch": "beacon",
+  "members.duplicates.scan": "native_pending",
   "points.earnPurchase": "native_pending",
   "units.mine": "native_pending",
   "settings.visibility.get": "native_pending",

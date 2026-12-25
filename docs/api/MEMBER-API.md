@@ -1,7 +1,7 @@
 # Lekaa Member API
 
 Machine readable contract: `/api/v1/member/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 222 operations.
+Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 223 operations.
 Generated from the operation registry by `scripts/gen-member-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -130,7 +130,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 101 of the 222 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 101 of the 223 operations.
 
 #### `apikeys.list`
 
@@ -725,7 +725,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/duplicates/123" \
 
 #### `members.duplicates.list`
 
-**GET /members/duplicates** - Pairs of members the system believes are the same person, newest first, with the reason and a confidence score. · scope: `member.customer.merge` · read · AI tool: `member_duplicates`
+**GET /members/duplicates** - Pairs of members the system believes are the same person, newest first, with the reason and a confidence score. Reads what earlier scans, imports and staff already recorded and never scans by itself: call POST /members/duplicates/scan to look for new pairs. · scope: `member.customer.merge` · read · AI tool: `member_duplicates`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1483,7 +1483,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 111 of the 222 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 112 of the 223 operations.
 
 #### `apikeys.create`
 
@@ -2637,6 +2637,18 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/duplicates/123/dismi
   -H "Idempotency-Key: $(uuidgen)"
 ```
 
+#### `members.duplicates.scan`
+
+**POST /members/duplicates/scan** - Scan the shop's contacts for people who look like the same person (same tax id, same phone, or a very similar name) and record the new pairs, so GET /members/duplicates can list them. Pairs already merged or dismissed are left alone and no member is changed. Returns `newPairs` and `openPairs`, counting only pairs the caller can see (up to the 200 newest). Limited to 2 scans per shop every 5 minutes (429 `rate_limited`). · scope: `member.customer.merge` · write
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/members/duplicates/scan" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
 #### `members.export`
 
 **POST /members/export** - Export the members matching a filter as CSV. The file comes back inline in `csv` (UTF-8, no BOM) together with the row count; exporting is audited because it takes personal data out of the shop. · scope: `member.customer.export` · write
@@ -3725,7 +3737,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Danger operations
 
-Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 10 of the 222 operations.
+Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 10 of the 223 operations.
 
 #### `apikeys.revoke`
 

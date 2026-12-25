@@ -110,7 +110,7 @@ export const MEMBER_APP_ACCESS: AppAccessTable = {
     "me.pushDevices.remove": CUSTOMER_LANE,
   },
   undecided: [
-    "channels.list", "members.activity", "members.identities.list", "members.duplicates.list", "members.duplicates.compare", "members.duplicates.dismiss",
+    "channels.list", "members.activity", "members.identities.list", "members.duplicates.list", "members.duplicates.compare", "members.duplicates.scan", "members.duplicates.dismiss",
     "members.identities.unlink", "members.import.start", "members.import.status", "members.export", "members.merge", "fields.sections.create",
     "fields.sections.update", "fields.sections.reorder", "fields.sections.delete", "fields.create", "fields.update", "fields.reorder",
     "fields.archive", "fields.choices.replace", "fields.templates.apply", "privacy.policies.list", "privacy.policies.create", "privacy.policies.publish",

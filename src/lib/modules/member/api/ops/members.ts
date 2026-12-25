@@ -17,6 +17,7 @@ import * as profile from "../../profile";
 import { maskIdentity } from "../../contact-mask";
 import { memberActorOf, memberCtxOf } from "../actor";
 import { recordedUnitOf, seesMember } from "../app-loyalty";
+import { as400 } from "../http-errors";
 import { identityRow, jsonSafe } from "../serialize";
 import { defineMemberOp, type ApiOp } from "../op";
 
@@ -255,7 +256,7 @@ const membersDuplicates = defineMemberOp({
   path: "/members/duplicates",
   kind: "read",
   action: "member.customer.merge",
-  summary: "Pairs of members the system believes are the same person, newest first, with the reason and a confidence score.",
+  summary: "Pairs of members the system believes are the same person, newest first, with the reason and a confidence score. Reads what earlier scans, imports and staff already recorded and never scans by itself: call POST /members/duplicates/scan to look for new pairs.",
   label: "รายการคนซ้ำ",
   tool: { name: "member_duplicates", hint: "Use this to answer 'do we have duplicate customers' before proposing a merge." },
   input: z
@@ -263,7 +264,7 @@ const membersDuplicates = defineMemberOp({
     .strict(),
   test: "M1.11-S1.2",
   async handler({ actor, input }) {
-    const pairs = await profile.findDuplicates(memberCtxOf(actor), memberActorOf(actor), {
+    const pairs = await profile.listDuplicates(memberCtxOf(actor), memberActorOf(actor), {
       ...(input.status ? { status: input.status } : {}),
     });
     return jsonSafe({ items: pairs, total: pairs.length });
@@ -284,7 +285,7 @@ const membersDuplicatesCompare = defineMemberOp({
     const pairId = idParam(params.pairId, "คู่ที่อาจซ้ำ");
     const ctx = memberCtxOf(actor);
     const me = memberActorOf(actor);
-    const pair = (await profile.findDuplicates(ctx, me, { status: "OPEN" })).find((p) => p.id === pairId);
+    const [pair] = await profile.listDuplicates(ctx, me, { status: "OPEN", pairId });
     if (!pair) {
       throw new ApiError(404, "not_found", "ไม่พบคู่ที่อาจซ้ำคู่นี้ (อาจถูกตัดสินไปแล้ว)", "Duplicate pair not found.");
     }
@@ -460,6 +461,22 @@ const membersSetOwner = defineMemberOp({
   async handler({ actor, params, input }) {
     const res = await profile.setOwner(memberCtxOf(actor), memberActorOf(actor), idParam(params.id), input.ownerUserId);
     return jsonSafe(res);
+  },
+});
+
+// ชั้น 2: เพิ่มเฉพาะรายการ "น่าจะซ้ำ" ให้คนตัดสิน — ไม่แตะสมาชิก ไม่ส่งอะไรออก · คู่ที่ตัดสินแล้วไม่ถูกเปิดใหม่
+const membersDuplicatesScan = defineMemberOp({
+  id: "members.duplicates.scan",
+  method: "POST",
+  path: "/members/duplicates/scan",
+  kind: "write",
+  action: "member.customer.merge",
+  summary:
+    "Scan the shop's contacts for people who look like the same person (same tax id, same phone, or a very similar name) and record the new pairs, so GET /members/duplicates can list them. Pairs already merged or dismissed are left alone and no member is changed. Returns `newPairs` and `openPairs`, counting only pairs the caller can see (up to the 200 newest). Limited to 2 scans per shop every 5 minutes (429 `rate_limited`).",
+  label: "สแกนหาคนซ้ำ",
+  test: "M5.3-S4",
+  async handler({ actor }) {
+    return as400(() => profile.scanDuplicates(memberCtxOf(actor), memberActorOf(actor)));
   },
 });
 
@@ -705,6 +722,7 @@ export const MEMBERS_OPS: ApiOp[] = [
   membersSetStatus,
   membersSetTags,
   membersSetOwner,
+  membersDuplicatesScan,
   membersDuplicatesDismiss,
   membersIdentitiesLink,
   membersIdentitiesUnlink,

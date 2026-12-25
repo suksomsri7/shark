@@ -22,11 +22,12 @@ import * as party from "@/lib/modules/party";
 import * as point from "@/lib/modules/point";
 import * as approval from "@/lib/modules/approval/service";
 import { systemForUnit, unitsForSystem } from "@/lib/modules/system/service";
+import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { prisma } from "./db";
 import { canReadMember, coversUnit, hasMemberPerm, type MemberActor } from "./access";
 import { inOwnBranches, seesAllBranches } from "./visibility";
 import { maskContactText, maskContactValue, maskIdentity, maskPhone, maskStrangerPhone } from "./contact-mask";
-import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
+import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError, MemberRateLimitError } from "./errors";
 import * as fields from "./fields";
 import * as sources from "./sources";
 import * as tiers from "./tiers";
@@ -1623,17 +1624,60 @@ export async function unlinkIdentity(ctx: MemberCtx, actor: MemberActor, identit
 
 // ───────────────────────── คนซ้ำ / รวมคน ─────────────────────────
 
-/** คู่สมาชิกที่ระบบสงสัยว่าเป็นคนเดียวกัน (สแกนผ่านตัวตนกลางแล้วแปลงกลับเป็นสมาชิกของระบบนี้) */
-export async function findDuplicates(
+/** เพดานการสแกนต่อร้าน — เทียบชื่อทุกคู่ของผู้ติดต่อทั้งร้าน (ทางหน้าเว็บไม่นับ เหมือนเดิม) */
+const DUP_SCAN_RATE = { limit: 2, windowMs: 5 * 60_000 } as const;
+
+/**
+ * สแกนผู้ติดต่อทั้งร้านแล้วบันทึกคู่ที่ยังไม่เคยเจอ → id ของแถวใหม่ · แถวเดิม (รวมที่ตัดสินแล้ว) ไม่ถูกแตะ
+ * แทรกแบบข้ามคีย์ซ้ำ ⇒ สแกนพร้อมกันหลายคำขอไม่ชน (`party.recordMergeCandidates` อ่านก่อนเขียนทีละแถว จึงชนได้)
+ */
+async function recordDuplicatePairs(tenantId: string): Promise<Set<string>> {
+  const pairs = await party.findDuplicateCandidates(tenantId);
+  const made = new Set<string>();
+  for (let i = 0; i < pairs.length; i += 1000) {
+    const rows = await prisma.partyMergeCandidate.createManyAndReturn({
+      data: pairs.slice(i, i + 1000).map((p) => ({ tenantId, ...p })),
+      skipDuplicates: true,
+      select: { id: true },
+    });
+    for (const r of rows) made.add(r.id);
+  }
+  return made;
+}
+
+/** ทางของหน้าเว็บ "ตัวซ้ำ": สแกนก่อนแล้วคืนรายการสด — **เขียนฐาน** ⇒ คำสั่งอ่านของ API/เครื่องมือห้ามใช้ ให้ใช้ `listDuplicates` */
+export async function findDuplicates(ctx: MemberCtx, actor: MemberActor, opts: { status?: string } = {}): Promise<DuplicatePairDto[]> {
+  requirePerm(actor, "member.customer.merge", "รวมสมาชิกที่ซ้ำกัน");
+  await recordDuplicatePairs(ctx.tenantId);
+  return listDuplicates(ctx, actor, opts);
+}
+
+/** สแกนหาคู่ซ้ำใหม่ (คำสั่งเขียน · จำกัดความถี่ต่อร้าน) — ตัวเลขนับเฉพาะคู่ที่ผู้เรียกมองเห็นใน `listDuplicates` */
+export async function scanDuplicates(ctx: MemberCtx, actor: MemberActor): Promise<{ newPairs: number; openPairs: number }> {
+  requirePerm(actor, "member.customer.merge", "สแกนหาสมาชิกที่ซ้ำกัน");
+  const rl = await checkRateLimitDb(`member:dup-scan:${ctx.tenantId}`, DUP_SCAN_RATE);
+  if (!rl.ok) {
+    const min = Math.max(1, Math.ceil((rl.retryAfterSec ?? 60) / 60));
+    throw new MemberRateLimitError(`ร้านนี้เพิ่งสแกนหาสมาชิกซ้ำไป — ดูรายการที่มีอยู่ได้เลย หรือรออีกประมาณ ${min} นาทีแล้วสแกนใหม่`);
+  }
+  const made = await recordDuplicatePairs(ctx.tenantId);
+  const open = await listDuplicates(ctx, actor);
+  return { newPairs: open.filter((p) => made.has(p.id)).length, openPairs: open.length };
+}
+
+/**
+ * คู่สมาชิกที่ระบบสงสัยว่าเป็นคนเดียวกัน — 🔴 **อ่านแถวที่บันทึกไว้แล้วเท่านั้น ไม่สแกน ไม่เขียน**
+ * `pairId` = เจาะจงคู่เดียว (ไม่ติดเพดาน 200 แถวล่าสุดของร้าน)
+ */
+export async function listDuplicates(
   ctx: MemberCtx,
   actor: MemberActor,
-  opts: { status?: string } = {},
+  opts: { status?: string; pairId?: string } = {},
 ): Promise<DuplicatePairDto[]> {
   requirePerm(actor, "member.customer.merge", "รวมสมาชิกที่ซ้ำกัน");
   const status = (opts.status ?? "OPEN").toUpperCase();
-  await party.recordMergeCandidates(ctx.tenantId);
   const rows = await prisma.partyMergeCandidate.findMany({
-    where: { tenantId: ctx.tenantId, status: status as "OPEN" },
+    where: { tenantId: ctx.tenantId, status: status as "OPEN", ...(opts.pairId ? { id: opts.pairId } : {}) },
     orderBy: { createdAt: "desc" },
     take: 200,
   });

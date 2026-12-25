@@ -5,10 +5,10 @@
 
 ## สรุป
 
-- คำสั่งทั้งหมด **222**
+- คำสั่งทั้งหมด **223**
 - เปิดเป็นเครื่องมือของตัวเอง **144** — อ่าน 71 · เขียน (ข้อเสนอ) 68 · ยืนยันสองชั้น 5
 - ใช้ผ่านเครื่องมืออื่น **5**
-- ไม่เปิด (มีเหตุผล) **73** — test 1 · native_pending 3 · dup_summary 1 · people_export 1 · layout 5 · policy_text 3 · access 4 · pdpa 4 · beacon 1 · customer_only 1 · document_flow 1 · checkout 4 · dup_voucher_issue 2 · giftcard_lane 10 · giftcard_pin 1 · bulk_send 1 · dup_source_report 1 · dup_report_csv 1 · settings_blob 1 · credentials 3 · developer 6 · public_lane 4 · customer_lane 14
+- ไม่เปิด (มีเหตุผล) **74** — test 1 · native_pending 4 · dup_summary 1 · people_export 1 · layout 5 · policy_text 3 · access 4 · pdpa 4 · beacon 1 · customer_only 1 · document_flow 1 · checkout 4 · dup_voucher_issue 2 · giftcard_lane 10 · giftcard_pin 1 · bulk_send 1 · dup_source_report 1 · dup_report_csv 1 · settings_blob 1 · credentials 3 · developer 6 · public_lane 4 · customer_lane 14
 - ยังไม่ตัดสิน **0**
 - สกิล: `members` 64 · `members_loyalty` 21 · `members_offers` 16 · `members_marketing` 19 · `members_setup` 19 · `members_records` 13
 
@@ -59,6 +59,7 @@
 | `members.setStatus` | PUT `/members/{id}/status` | write | `member_set_status` (members_records) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `members.setTags` | PUT `/members/{id}/tags` | write | `member_set_tags` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `members.setOwner` | PUT `/members/{id}/owner` | write | `member_set_owner` (members_records) · เขียน — ข้อเสนอให้คนยืนยัน |
+| `members.duplicates.scan` | POST `/members/duplicates/scan` | write | ไม่เปิด · `native_pending` |
 | `members.duplicates.dismiss` | POST `/members/duplicates/{pairId}/dismiss` | write | `member_duplicate_dismiss` (members_records) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `members.identities.link` | POST `/members/{id}/identities` | write | `member_link_identity` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `members.identities.unlink` | DELETE `/members/{id}/identities/{identityId}` | write | `member_unlink_identity` (members_records) · เขียน — ข้อเสนอให้คนยืนยัน |

@@ -55,6 +55,8 @@ export {
   unlinkIdentity,
   /** คนซ้ำ/รวมคน */
   findDuplicates,
+  listDuplicates,
+  scanDuplicates,
   dismissDuplicate,
   mergeMembers,
   mergeMembersApproved,
