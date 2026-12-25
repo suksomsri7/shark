@@ -21,7 +21,7 @@ const STUB = {
   "@/src/api/client": "export class ApiError extends Error { constructor(s, c, d) { super(c); this.status = s; this.code = c; this.detail = d; } } export const BASE_URL = 'http://x'; export const api = async () => ({ items: [] });",
 };
 await build({
-  stdin: { contents: ["lookup", "search", "archiveStore", "boardStore", "cardStore", "wire", "net", "model", "menus", "bus", "strings", "movedText", "homeStore", "home", "api", "listView", "summary", "overview"].map((f) => `export * from "./${f}.ts";`).join("\n"), resolveDir: SRC, loader: "ts" },
+  stdin: { contents: ["lookup", "search", "archiveStore", "boardStore", "bar", "cardStore", "wire", "net", "model", "menus", "bus", "strings", "movedText", "homeStore", "home", "api", "listView", "summary", "overview"].map((f) => `export * from "./${f}.ts";`).join("\n"), resolveDir: SRC, loader: "ts" },
   bundle: true, format: "esm", platform: "node", outfile: join(dir, "m.mjs"), logLevel: "error",
   plugins: [{ name: "app", setup(b) {
     b.onResolve({ filter: /./ }, (a) => (a.path in STUB ? { path: a.path, namespace: "stub" } : null));
@@ -31,7 +31,7 @@ await build({
 });
 const M = await import(pathToFileURL(join(dir, "m.mjs")).href);
 rmSync(dir, { recursive: true, force: true });
-const { BoardStore, CardStore, MAX_MANY, MAX_SETS, SET, becomesDone, mirrorsIn, knownDue, summarize, summaryOf, runOverview, OV_ALL, overviewOf, manyApi, undoSet, readSummary, kanbanApi, cardWrites, boardCanOf, asBefore, cardOf, sendKeyed } = M;
+const { nextBar, BoardStore, CardStore, MAX_MANY, MAX_SETS, SET, becomesDone, mirrorsIn, knownDue, summarize, summaryOf, runOverview, OV_ALL, overviewOf, manyApi, undoSet, readSummary, kanbanApi, cardWrites, boardCanOf, asBefore, cardOf, sendKeyed } = M;
 const from = (f) => import(pathToFileURL(join(SERVER, "src/lib", f)).href);
 const { KANBAN_OPS } = await from("modules/kanban/api/registry.ts");
 const { KANBAN_APP_ACCESS } = await from("modules/kanban/api/app-access.ts");
@@ -158,6 +158,14 @@ await test("ค1 ทุกการกระทำที่รหัสหมด
   const L = [{ id: "ด่วน", name: "ด่วน" }], P = [{ userId: "u", name: "u" }]; const run = async (act, tamper) => { const w = await start({ a: ["1", "2", kcard("3", { dueAt: "เดิม", labels: ["เก่า"] })], b: [] }); w.api.many = w.api.many; const ch = w.api.many.change; w.api.many.change = (ids, p, k, s) => (p.removeAssigneeUserIds ? (ids.forEach((id) => { const x = w.find(id); if (p.removeAssigneeUserIds.includes(x.assigneeUserId)) x.assigneeUserId = null; }), w.log.push(["unassign", k]), Promise.resolve({ ok: true, skipped: [], remaining: [], undoToken: null })) : ch(ids, p, k, s)); const before = w.real(); act(w.s); await w.go(); w.tick(400_000); tamper?.(w); await w.undo(); await w.go(); w.same(); return [w.real() === before, w.last().kind, w.last().left ?? 0]; }; const all = new Set(["1", "2", "3"]);
   eq([await run((s) => s.dueMany(["1", "2", "3"], "ใหม่", all)), await run((s) => s.labelMany(["1", "2", "3"], L)), await run((s) => s.assignMany(["1", "2", "3"], P, { 1: [], 2: [], 3: [] })), await run((s) => s.dueMany(["1", "2", "3"], "ใหม่", new Set(["1", "2"])))], [[true, "manyBack", 0], [true, "manyBack", 0], [true, "manyBack", 0], [false, "backLeft", 1]], "ครบ"); eq(await run((s) => s.dueMany(["1", "2", "3"], "ใหม่", all), (w) => (w.find("1").dueAt = "คนอื่น")), [false, "backLeft", 1], "คนอื่นแก้");
   const m = await start({ a: ["1", kcard("m", { mirror: true })] }); m.s.dueMany(["1", "m"], "ใหม่", new Set(["1"])); await m.go(); const { board } = m.api; m.api.board = async () => { const b = await board(); b.columns[0].cards[1].dueAt = null; return b; }; m.tick(400_000); await m.undo(); await m.go(); eq([m.last().kind, m.last().kept, m.find("1").dueAt], ["backLeft", 1, null], "ใบสะท้อนไม่บอกวัน = ไม่บอกว่ากลับแล้ว");
+});
+await test("ข1 แถบเตือนจากจอที่ปิดไปแล้วค้างอยู่: โหลดบอร์ดไม่ได้ = ไม่ทับ · ลาก/ย้อน/คอลัมน์/ดาว/ทั้งชุด/เพิ่มการ์ดที่ล้ม = ขึ้นเสมอ (การ์ดไม่เด้งกลับเงียบ ๆ) · ไม่มีแถบนั้น = ขึ้นทุกอย่าง", async () => {
+  const late = { id: 1, text: "จอที่ปิดไปแล้ว", bad: true, late: true, long: true }; const shows = (n, old = late) => nextBar(old, n, { text: "ใหม่", bad: true }, 2).text === "ใหม่";
+  const fails = async (act, o = {}) => { const w = await start({ a: ["1", "2"], b: [], done: [] }, { ...o, cut: () => "500" }); const at = w.notices.length; await act(w); await w.go(); const got = w.notices.slice(at).filter((n) => n.kind === "failed"); if (!got.length) throw new Error("ไม่มีแถบล้มเหลว"); return got.map((n) => [!!n.load, shows(n), shows(n, null), shows(n, { ...late, late: undefined })]); }; const heard = [[false, true, true, true]];
+  eq([await fails((w) => w.s.move("1", "b", 0)), await fails((w) => w.s.move("1", "b", 0), { old: true }), await fails((w) => w.s.move("1", "a", 1)), await fails((w) => w.s.archiveMany(["1", "2"]))], [heard, heard, heard, heard], "คำสั่งของผู้ใช้");
+  const u = await start({ a: ["1"], b: [] }); u.s.move("1", "b", 0); await u.go(); u.cut = () => "500"; u.s.undo(u.notices[0].undo); await u.go(); eq([u.last().kind, shows(u.last())], ["failed", true], "ย้อน");
+  eq(await fails(async (w) => { w.api.board = async () => { throw err(null); }; await w.s.load(); }), [[true, false, true, true]], "โหลดบอร์ด"); const net = await fails((w) => { w.api.board = async () => { throw err(null); }; w.s.move("1", "b", 0); }); eq(net, heard, "เน็ตหลุดตอนลาก (โหลดซ้ำเบื้องหลังไม่ขึ้นแถบ)");
+  eq(nextBar({ id: 7, text: "ใหม่", sticky: true }, { kind: "undone" }, { text: "ใหม่" }, 9).id, 7, "ข้อความเดิม = แถบเดิม");
 });
 /** เซิร์ฟเวอร์ทำแล้วแต่คำตอบหายทุกครั้งในช่วง [a, b) ของคำสั่งนั้น */
 const deaf = (w, box, name, a, b, on) => { let c = 0; const f = box[name]; box[name] = async (...x) => { const i = c++; if (i < a || i >= b) return f(...x); if (i === a) on?.(); await f(...x).catch(() => {}); throw err(null); }; };
