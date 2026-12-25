@@ -6,12 +6,13 @@ import { ApiError } from "@/src/api/client";
 import { useAuth } from "@/src/lib/auth-context";
 import { kanbanApi, kanbanSystems, manageApi, manyApi, kbErrorText, kbLoadFail, newKey, undoSet, type KbLoadFail, type Scope } from "./api";
 import { BoardStore, type BoardData, type BoardFetch, type ManyWhat, type Notice, type Undo } from "./boardStore";
+import { nextBar, type Bar } from "./bar";
 import { statusOf } from "./net";
 import { useKbT, type KbKey, type KbT } from "./strings";
 import { getLang } from "@/src/i18n";
 
 export type { BoardData } from "./boardStore";
-export type Bar<U = Undo> = { id: number; text: string; bad?: boolean; undo?: U; /** ปุ่มของ `undo` เขียนว่า "ลองอีกครั้ง" */ again?: boolean; /** ข้อความหลายเรื่อง = ค้างนานขึ้น */ long?: boolean; /** อยู่จนมีแถบใหม่หรือกดปิด */ sticky?: boolean; /** ผลของคำสั่งจากจอที่ปิดไปแล้ว (บอกครั้งเดียว) */ late?: boolean };
+export type { Bar } from "./bar";
 
 const BAR_MS = 5000;
 const LONG_BAR_MS = 12_000;
@@ -109,9 +110,7 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
   const show = useCallback((n: Notice) => {
     const next = barOf(n, tRef.current, maxRef.current);
     const id = ++barId.current;
-    // รู้ผลแล้วข้อความเดิม = แถบเดิม แค่เริ่มนับเวลา (โปรแกรมอ่านจอไม่อ่านซ้ำ)
-    // โหลดบอร์ดไม่ได้ (มักเป็นเน็ตเดียวกัน) ไม่ทับผลของงานที่ยังไม่ได้เอากลับ
-    setBar((old) => (old?.late && n.kind === "failed" && !n.many ? old : { ...next, id: old?.sticky && old.text === next.text ? old.id : id }));
+    setBar((old) => nextBar(old, n, next, id));
   }, []);
   useBarTimer(bar, (id) => setBar((b) => (b?.id === id ? null : b)));
 

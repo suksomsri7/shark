@@ -67,7 +67,8 @@ export type Notice =
   | { kind: "same" }
   | { kind: "denied"; what: keyof Can | keyof CanMany | keyof Manage | "flag" }
   /** many = ทั้งชุดไม่ได้ทำ (การกระทำ · จำนวน) */
-  | { kind: "failed"; error: unknown; many?: { what: ManyWhat; n: number } };
+  /** load = โหลดบอร์ดไม่ได้ (ไม่ใช่คำสั่งของผู้ใช้) */
+  | { kind: "failed"; error: unknown; load?: true; many?: { what: ManyWhat; n: number } };
 export type ManyWhat = "moved" | "done" | "dropped" | "due" | "labels" | "people";
 
 export type ManageApi = {
@@ -297,7 +298,7 @@ export class BoardStore {
     } catch (e) {
       if (!this.alive || my !== this.seq) return;
       if (!this.data) this.deps.onLoadError(e);
-      else if (!quiet) this.deps.onNotice({ kind: "failed", error: e });
+      else if (!quiet) this.deps.onNotice({ kind: "failed", error: e, load: true });
       if (this.data && this.unsure && attempt < RESYNC_MS.length) {
         void this.deps.sleep(RESYNC_MS[attempt]!).then(() => {
           if (this.alive && this.unsure && my === this.seq) void this.load(true, attempt + 1);
