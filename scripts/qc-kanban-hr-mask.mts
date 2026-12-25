@@ -83,7 +83,7 @@ try {
     ["kanban_add_checklist", (g) => ({ cardId: mine, title: g })],
     ["kanban_archive_card", (g) => ({ cardId: mine, reason: g })],
     ["kanban_create_board", (g) => ({ name: g })],
-    ["kanban_inbox_add", (g) => ({ text: g })],
+    ["kanban_inbox_add", (g) => ({ title: g })],
   ];
   const told: string[] = [];
   for (const [t, a] of writes) {
