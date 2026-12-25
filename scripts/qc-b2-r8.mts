@@ -47,6 +47,7 @@ try {
     chk("1.2", "ย้ายเหมือนกัน", (await pending(again)) && (await colOf(c.id)) === B.todo, again);
     await wipe();
     await P.aiActionLog.updateMany({ where: { proposalId: S(a).actionId, kind: "kanban.cards.create" }, data: { undoneAt: new Date(Date.now() - 49 * H) } });
+    await P.kanbanCard.update({ where: { id: S(a).entity.id }, data: { archivedAt: new Date(Date.now() - 49 * H) } }); // B2-R9: การ์ดที่คนเก็บก็นับจากเวลาที่เก็บ
     const late = await create(G.tk, B, t, { description: "เดิม", ...key() });
     process.env.LEKHA_MCP_AGENT_UNDO = "1";
     const t2 = `AI ย้อนเอง ${rand}`;
