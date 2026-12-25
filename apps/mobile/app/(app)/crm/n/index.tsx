@@ -2,7 +2,7 @@
 //   params: ?sys=<systemId> (ไม่มี = ระบบ CRM ใบแรกที่เปิดได้) · ?col=<ลำดับขั้นที่เปิดก่อน เริ่ม 0>
 //   เฉพาะ __DEV__: ?demoDrag=1 [&demoOver=<ลำดับขั้น>] = ยกการ์ดใบแรกค้างไว้ (ถ่ายภาพ)
 //   แตะการ์ด: โทรศัพท์ = จอดีลเต็มจอ (n/d/[dealId]) · แท็บเล็ต = แผงเลื่อนเข้าจากขวาทับจอนี้ (DealPanel)
-//   TODO(C4): แท็บ วันนี้/ลูกค้า · ค้นหา · เมนู ⋯ — ตอนนี้เห็นแต่ยังไม่เปิดใช้
+//   TODO(C4): แท็บ วันนี้/ลูกค้า · ค้นหา — ตอนนี้เห็นแต่ยังไม่เปิดใช้ · เมนู ⋯ = เปิดแบบเว็บ (ทางถอยของสวิตช์)
 import { useCallback, useEffect, useState } from "react";
 import { AppState, Pressable, StyleSheet, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -25,6 +25,7 @@ import { CrmTopBar } from "@/src/features/crm/TopBar";
 import { AddFab, CrmTabs, CtaButton, LIST_PAD, LoadErrorView, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/crm/ui";
 import { useDeal } from "@/src/features/crm/useDeal";
 import { useDeals } from "@/src/features/crm/useDeals";
+import { WebMenuSheet } from "@/src/features/crm/WebMenu";
 import { useAuth } from "@/src/lib/auth-context";
 import { shadow, useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
@@ -57,6 +58,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
   const [page, setPage] = useState(col ?? 0);
   const [dragging, setDragging] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  const [menu, setMenu] = useState(false);
   const panel = useDealPanel<string>(); // ดีลในแผงขวา (แท็บเล็ต)
   const openId = panel.item;
   const deal = useDeal({ dealId: openId, sys: d.systemId, tenantId, onGone: panel.close });
@@ -83,7 +85,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
 
   const cols = data?.cols ?? [];
   const stage = cols[Math.min(page, cols.length - 1)];
-  const sheetOpen = choosing || !!d.ask || !!deal.ask;
+  const sheetOpen = choosing || menu || !!d.ask || !!deal.ask;
   // ไม่มีดีลให้เห็นเลยสักใบ (รวมของคนอื่นที่คนนี้มองเห็น) = จอว่างพร้อมปุ่มเริ่ม
   const blank = !!data && cols.length > 0 && totalOf(cols) === 0 && !d.canTeam;
   const add = () => router.push({ pathname: "/crm/n/new-deal", params: { ...(d.systemId ? { sys: d.systemId } : {}), ...(data ? { pl: data.pipelineId } : {}) } });
@@ -122,7 +124,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
         right={
           <>
             <PlainIconBtn testID="crm.deals.search" icon="search" label={t("search")} />
-            <PlainIconBtn testID="crm.deals.menu" icon="more-horizontal" label={t("sysMenu")} />
+            <PlainIconBtn testID="crm.deals.menu" icon="more-horizontal" label={t("sysMenu")} onPress={() => setMenu(true)} />
           </>
         }
       />
@@ -186,6 +188,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
           void d.pickWhose(w);
         }}
       />
+      <WebMenuSheet open={menu} title={d.title} systemId={d.systemId} onClose={() => setMenu(false)} />
       <MoveSheets ask={d.ask} scope={d.scope} onConfirm={d.confirm} onClose={d.closeAsk} />
       <MoveSheets ask={deal.ask} scope={deal.scope} onConfirm={deal.confirm} onClose={deal.closeAsk} />
     </View>
