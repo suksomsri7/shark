@@ -1,0 +1,4502 @@
+{
+ "generatedAt": "2026-12-25T12:33:43.271Z",
+ "scenes": {
+  "owner-today": {
+   "reqs": [
+    {
+     "t": "12:14:00.942",
+     "ms": 233,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:14:01.088",
+     "ms": 49,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:14:01.263",
+     "ms": 219,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:14:01.264",
+     "ms": 222,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:14:01.338",
+     "ms": 290,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:14:01.339",
+     "ms": 293,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:14:01.372",
+     "ms": 100,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:14:01.794",
+     "ms": 346,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:14:01.856",
+     "ms": 416,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:14:01.868",
+     "ms": 421,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:14:02.318",
+     "ms": 182,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:14:02.482",
+     "ms": 152,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:14:15.396",
+     "ms": 154,
+     "m": "GET",
+     "p": "v1/crm/contacts/search?q=…&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:14:17.181",
+     "ms": 300,
+     "m": "POST",
+     "p": "v1/crm/activities",
+     "status": 200,
+     "created": "cmy2yd1b9009h0zkzys9sf8b7"
+    },
+    {
+     "t": "12:14:17.380",
+     "ms": 190,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:14:17.393",
+     "ms": 205,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:14:17.455",
+     "ms": 266,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:14:17.703",
+     "ms": 198,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    },
+    {
+     "t": "12:14:25.669",
+     "ms": 165,
+     "m": "GET",
+     "p": "v1/crm/contacts/search?q=…&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:14:27.482",
+     "ms": 303,
+     "m": "POST",
+     "p": "v1/crm/activities",
+     "status": 200,
+     "created": "cmy2yd99f009m0zkzzficoki9"
+    },
+    {
+     "t": "12:14:27.625",
+     "ms": 133,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:14:27.638",
+     "ms": 148,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:14:27.641",
+     "ms": 153,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:14:46.897",
+     "ms": 271,
+     "m": "POST",
+     "p": "v1/crm/activities/cmy2yd99f009m0zkzzficoki9/complete",
+     "status": 200
+    },
+    {
+     "t": "12:14:47.116",
+     "ms": 211,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:14:47.127",
+     "ms": 224,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:14:47.190",
+     "ms": 286,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:14:51.433",
+     "ms": 171,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2y171l008f0zkzfjp6c8tk&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:14:51.459",
+     "ms": 202,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "URL: http://127.0.0.1:4784/crm/n?sys=… · มีจอวันนี้ = true",
+    "เปิด /crm/n ⇒ คำขอ: GET me 200 ; GET secretary/theme 200 ; GET secretary/me 200 ; GET v1/crm/deals/owners 200 ; GET secretary/badges 200 ; GET secretary/badges 200 ; GET secretary/systems 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/contacts/<id> 200",
+    "คำตอบ: เลยกำหนด 1 · วันนี้ 1 · ลูกค้าใหม่ 20 ⇒ จอ: แถวงานรวม 2 (คาด 2) · แถวลูกค้าใหม่ 20 (คาด 20) · ป้ายเลขแท็บวันนี้ = \"วันนี้ 2\" (คาด 2)",
+    "ข้อความจอ: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | <email> | ออกจากระบบ |  | CRM · CRM QC |  |  | วันนี้ 2 | ดีล | ลูกค้า | เลยกำหนด  1 | C4ทดสอบ seed เลยกำหนด | C4ทดสอบ ลูกค้า01 | เลย 2 วัน |  | วันนี้  1 | C4ทดสอบ seed วันนี้ | C4ทดสอบ ลูกค้า02 | 22:30 |  | ลูกค้าใหม่ที่ยังไม่ได้ติดต่อ  20 | C | C4ทดสอบ ลูกค้า33 | มาจากเพิ่มเองใน CRM · 9 นาทีที่แล้ว | ",
+    "จอว่างตั้งต้น = false",
+    "สร้างงาน \"C4ทดสอบ ย้อน…\" ผ่านแผ่น ⇒ คำขอ: GET v1/crm/contacts/search 200 ; POST v1/crm/activities 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200",
+    "สร้างงาน \"C4ทดสอบ ติ๊ก…\" ผ่านแผ่น ⇒ คำขอ: GET v1/crm/contacts/search 200 ; POST v1/crm/activities 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200",
+    "งานทดสอบบนเซิร์ฟเวอร์ (status=today) 3 งาน",
+    "ติ๊กงานย้อน แล้วกดย้อนกลับ รอ 7.5 วิ ⇒ คำขอ: (ไม่มี)",
+    "ย้อนกลับ: มีคำสั่ง complete ถูกส่ง = false (คาด false) · งานบนเซิร์ฟเวอร์ยังค้าง = true",
+    "หลังติ๊ก 1.5 วิ: ส่ง complete แล้ว = false (คาด false — หน่วง 5 วิ)",
+    "รอแถบหมดเวลา ⇒ คำขอ: POST v1/crm/activities/<id>/complete 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200",
+    "หลังรอ: complete ส่งแล้ว = true · งานบนเซิร์ฟเวอร์เสร็จ/หายจากรายการ = true",
+    "ป้ายเลขแท็บหลังติ๊ก: วันนี้ 3",
+    "แตะแถวงานที่ผูกลูกค้า → URL http://127.0.0.1:4784/crm/n/c/<id>?sys=… · จอลูกค้า = true",
+    "แตะแถวงาน ⇒ คำขอ: GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200"
+   ],
+   "mark": 29,
+   "fatal": "Waiting for selector `[data-testid=\"crm.task.save\"]` failed"
+  },
+  "owner-today-tab": {
+   "reqs": [
+    {
+     "t": "12:13:44.181",
+     "ms": 61,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:13:44.381",
+     "ms": 50,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:13:44.384",
+     "ms": 51,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:13:44.437",
+     "ms": 104,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:13:44.451",
+     "ms": 116,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:13:44.456",
+     "ms": 121,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:13:44.466",
+     "ms": 134,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:13:44.555",
+     "ms": 77,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:13:44.720",
+     "ms": 121,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:13:44.739",
+     "ms": 142,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:13:44.743",
+     "ms": 145,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:13:45.008",
+     "ms": 144,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:13:45.166",
+     "ms": 153,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "ข้อความ: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | <email> | ออกจากระบบ | SD |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | CRM · CRM QC | วันนี้ 2 | ดีล | ลูกค้า |  |  | เลยกำหนด  1 | C4ทดสอบ seed เลยกำหนด | C4ทดสอบ ลูกค้า01 | เลย 2 วัน | "
+   ],
+   "mark": 0
+  },
+  "owner-customers": {
+   "reqs": [
+    {
+     "t": "12:15:07.210",
+     "ms": 290,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:15:07.436",
+     "ms": 53,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:15:07.565",
+     "ms": 173,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:15:07.655",
+     "ms": 267,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:15:07.705",
+     "ms": 309,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:15:07.728",
+     "ms": 339,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:15:07.752",
+     "ms": 357,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:15:07.813",
+     "ms": 145,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:15:07.820",
+     "ms": 79,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:15:07.926",
+     "ms": 102,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:15:08.081",
+     "ms": 169,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&take=30",
+     "status": 200
+    },
+    {
+     "t": "12:15:08.099",
+     "ms": 186,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:15:08.104",
+     "ms": 190,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:15:08.131",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:15:08.149",
+     "ms": 178,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:15:08.152",
+     "ms": 180,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:15:08.394",
+     "ms": 164,
+     "m": "GET",
+     "p": "v1/crm/contacts?take=30",
+     "status": 200
+    },
+    {
+     "t": "12:15:08.589",
+     "ms": 158,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:15:08.837",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:15:09.024",
+     "ms": 169,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    },
+    {
+     "t": "12:15:17.540",
+     "ms": 133,
+     "m": "GET",
+     "p": "v1/crm/contacts?take=30",
+     "status": 200
+    },
+    {
+     "t": "12:15:20.890",
+     "ms": 137,
+     "m": "GET",
+     "p": "v1/crm/contacts?cursor=cmy2y012f001u0zkzz4pj246g&take=30",
+     "status": 200
+    },
+    {
+     "t": "12:15:29.531",
+     "ms": 157,
+     "m": "GET",
+     "p": "v1/crm/contacts?q=…&take=30",
+     "status": 200
+    },
+    {
+     "t": "12:15:29.790",
+     "ms": 163,
+     "m": "GET",
+     "p": "v1/crm/contacts?q=…&cursor=cmy2y012f001u0zkzz4pj246g&take=30",
+     "status": 200
+    },
+    {
+     "t": "12:15:33.287",
+     "ms": 133,
+     "m": "GET",
+     "p": "v1/crm/contacts?take=30",
+     "status": 200
+    },
+    {
+     "t": "12:15:33.511",
+     "ms": 131,
+     "m": "GET",
+     "p": "v1/crm/contacts?cursor=cmy2y012f001u0zkzz4pj246g&take=30",
+     "status": 200
+    },
+    {
+     "t": "12:15:35.245",
+     "ms": 144,
+     "m": "GET",
+     "p": "v1/crm/contacts?q=…&take=30",
+     "status": 200
+    },
+    {
+     "t": "12:15:38.795",
+     "ms": 140,
+     "m": "GET",
+     "p": "v1/crm/contacts?take=30",
+     "status": 200
+    },
+    {
+     "t": "12:15:41.221",
+     "ms": 139,
+     "m": "GET",
+     "p": "v1/crm/companies?take=30",
+     "status": 200
+    },
+    {
+     "t": "12:15:50.899",
+     "ms": 388,
+     "m": "POST",
+     "p": "v1/crm/contacts",
+     "status": 200,
+     "created": "cmy2yf1lt009w0zkz88j1upav"
+    },
+    {
+     "t": "12:15:51.135",
+     "ms": 225,
+     "m": "GET",
+     "p": "v1/crm/contacts?take=30",
+     "status": 200
+    },
+    {
+     "t": "12:15:57.052",
+     "ms": 261,
+     "m": "POST",
+     "p": "v1/crm/contacts",
+     "status": 200,
+     "created": "cmy2yf1lt009w0zkz88j1upav"
+    },
+    {
+     "t": "12:16:01.718",
+     "ms": 199,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yf1lt009w0zkz88j1upav&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:16:01.840",
+     "ms": 326,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yf1lt009w0zkz88j1upav",
+     "status": 200
+    },
+    {
+     "t": "12:16:05.868",
+     "ms": 95,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.121",
+     "ms": 66,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.134",
+     "ms": 75,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.168",
+     "ms": 112,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.207",
+     "ms": 141,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.218",
+     "ms": 160,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.242",
+     "ms": 174,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.316",
+     "ms": 86,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.350",
+     "ms": 134,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.481",
+     "ms": 99,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.567",
+     "ms": 188,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&take=30",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.583",
+     "ms": 204,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.585",
+     "ms": 204,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.693",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.713",
+     "ms": 181,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.724",
+     "ms": 191,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:16:06.787",
+     "ms": 136,
+     "m": "GET",
+     "p": "v1/crm/contacts?take=30",
+     "status": 200
+    },
+    {
+     "t": "12:16:07.016",
+     "ms": 157,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:16:07.185",
+     "ms": 156,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:16:07.349",
+     "ms": 152,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    },
+    {
+     "t": "12:16:13.745",
+     "ms": 256,
+     "m": "POST",
+     "p": "v1/crm/contacts",
+     "status": 200,
+     "created": "cmy2yf1lt009w0zkz88j1upav"
+    },
+    {
+     "t": "12:16:14.639",
+     "ms": 395,
+     "m": "POST",
+     "p": "v1/crm/contacts",
+     "status": 200,
+     "created": "cmy2yfjx100a60zkz1ml8x2z7"
+    },
+    {
+     "t": "12:16:14.786",
+     "ms": 140,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&take=30",
+     "status": 200
+    },
+    {
+     "t": "12:16:18.747",
+     "ms": 131,
+     "m": "GET",
+     "p": "v1/crm/companies?owner=cmy2o6t3m000ro8jm7ni4t36k&take=30",
+     "status": 200
+    },
+    {
+     "t": "12:16:18.927",
+     "ms": 150,
+     "m": "GET",
+     "p": "v1/crm/companies?take=30",
+     "status": 200
+    },
+    {
+     "t": "12:16:22.615",
+     "ms": 353,
+     "m": "POST",
+     "p": "v1/crm/companies",
+     "status": 200,
+     "created": "cmy2yfq2w00ad0zkz8mc5o77e"
+    },
+    {
+     "t": "12:16:22.742",
+     "ms": 122,
+     "m": "GET",
+     "p": "v1/crm/companies?owner=cmy2o6t3m000ro8jm7ni4t36k&take=30",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "เปิด /crm/n/customers ⇒ คำขอ: GET me 200 ; GET secretary/theme 200 ; GET secretary/me 200 ; GET secretary/systems 200 ; GET secretary/badges 200 ; GET v1/crm/deals/owners 200 ; GET secretary/badges 200 ; GET v1/crm/deals/owners 200 ; GET secretary/systems 200 ; GET secretary/systems 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/contacts/<id> 200",
+    "รายการ ของฉัน: คำตอบ 30 · จอ 30 แถว · ข้อความหัว: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | <email> | ออกจากระบบ |  | CRM · CRM QC |  |  | วันนี้ 3 | ดีล | ลูก",
+    "ปุ่มทั้งทีม (whose) ใช้ได้ = true",
+    "ตัวเลือก: crm.whose.sheet crm.whose.sheet-dim crm.whose.mine crm.whose.team",
+    "สลับทั้งทีม ⇒ คำขอ: GET v1/crm/contacts 200",
+    "ทั้งทีม: คำตอบหน้าแรก 30 · จอ 30 แถว",
+    "เลื่อนท้ายรอบ 1: 546/2061 · แถว 37",
+    "เลื่อนท้ายรอบ 2: 546/2516 · แถว 37",
+    "เลื่อนท้ายรอบ 3: 546/2516 · แถว 37",
+    "เลื่อนถึงท้าย ⇒ คำขอ: GET v1/crm/contacts 200",
+    "หน้าถัดไปส่ง cursor = true",
+    "พิมพ์คำค้น (ไม่เก็บคำ) ⇒ คำขอ: GET v1/crm/contacts 200 ; GET v1/crm/contacts 200",
+    "ค้น: คำขอ q 2 ครั้ง · คำตอบ 30 · จอ 37 แถว",
+    "ค้นไม่เจอ: จอว่าง = true · กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | <email> | ออกจากระบบ |  | CRM · CRM QC |  |  | วันนี้ 3 | ดีล | ลูกค้า |  |  | ทั้งทีม |  | คน | บริษัท ",
+    "สลับบริษัท ⇒ คำขอ: GET v1/crm/companies 200",
+    "บริษัท: คำตอบของฉัน 1 · ทั้งทีม 21 · จอ 21 แถว",
+    "บันทึกลูกค้าใหม่ ⇒ คำขอ: POST v1/crm/contacts 200 ; GET v1/crm/contacts 200",
+    "หลังบันทึก: แผ่นปิด = true · แผ่นซ้ำ = false · URL http://127.0.0.1:4784/crm/n/customers?sys=…",
+    "เพิ่มซ้ำด้วยเบอร์เดิม ⇒ คำขอ: POST v1/crm/contacts 200",
+    "เจอแผ่นซ้ำ = true · ข้อความ: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | <email> | ออกจากระบบ |  | CRM · CRM QC |  |  | วันนี้ 3 | ดีล | ลูกค้า |  | ทั้งทีม |  | คน | บริษัท | C | C4ทดสอบ ลูกค้า # | มาจากเพิ่มเองใน CRM | ใหม่ |  | C | C4ทดสอบ ลูกค้า44 | มาจากเพิ่มเองใน CR",
+    "เปิดดูคนนี้ ⇒ คำขอ: GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200",
+    "จอลูกค้า = true · URL http://127.0.0.1:4784/crm/n/c/<id>?sys=…",
+    "ไม่ใช่คนเดียวกัน (force) ⇒ คำขอ: POST v1/crm/contacts 200 ; GET v1/crm/contacts 200",
+    "หลัง force: แผ่นปิด = true · ข้อความ กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | <email> | ออกจากระบบ |  | CRM · CRM QC |  |  | วันนี้ 3 | ดีล | ลูก",
+    "เพิ่มบริษัท ⇒ คำขอ: POST v1/crm/companies 200 ; GET v1/crm/companies 200",
+    "หลังบันทึกบริษัท URL http://127.0.0.1:4784/crm/n/customers?sys=… · จอบริษัท = false",
+    "สร้างแล้ว: {\"contacts\":41,\"companies\":2}"
+   ],
+   "mark": 61
+  },
+  "owner-customers-tab": {
+   "reqs": [
+    {
+     "t": "12:16:27.312",
+     "ms": 78,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:16:27.607",
+     "ms": 52,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:16:27.623",
+     "ms": 60,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:16:27.673",
+     "ms": 109,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:16:27.709",
+     "ms": 146,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:16:27.733",
+     "ms": 171,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:16:27.788",
+     "ms": 219,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:16:27.811",
+     "ms": 97,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:16:27.837",
+     "ms": 267,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:16:27.867",
+     "ms": 126,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:16:28.029",
+     "ms": 80,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:16:28.059",
+     "ms": 131,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&take=30",
+     "status": 200
+    },
+    {
+     "t": "12:16:28.069",
+     "ms": 140,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:16:28.097",
+     "ms": 167,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:16:28.212",
+     "ms": 130,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:16:28.227",
+     "ms": 148,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:16:28.232",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:16:28.310",
+     "ms": 138,
+     "m": "GET",
+     "p": "v1/crm/contacts?take=30",
+     "status": 200
+    },
+    {
+     "t": "12:16:28.639",
+     "ms": 144,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:16:28.792",
+     "ms": 148,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:16:28.954",
+     "ms": 154,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    },
+    {
+     "t": "12:16:35.979",
+     "ms": 127,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:16:36.001",
+     "ms": 152,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "แผงเปิด = true · ปุ่ม + (crm.customers.add) = false (คาด false)"
+   ],
+   "mark": 0
+  },
+  "owner-contact": {
+   "reqs": [
+    {
+     "t": "12:18:24.326",
+     "ms": 240,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:18:24.521",
+     "ms": 55,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:18:24.612",
+     "ms": 140,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:18:24.641",
+     "ms": 174,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:18:24.725",
+     "ms": 251,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:18:24.759",
+     "ms": 288,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:24.767",
+     "ms": 294,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:18:24.771",
+     "ms": 303,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:18:24.809",
+     "ms": 157,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:18:24.917",
+     "ms": 76,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:18:25.094",
+     "ms": 138,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:18:25.100",
+     "ms": 146,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:25.104",
+     "ms": 149,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:25.367",
+     "ms": 148,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:18:25.516",
+     "ms": 144,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:18:25.689",
+     "ms": 161,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    },
+    {
+     "t": "12:18:33.778",
+     "ms": 283,
+     "m": "PATCH",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:18:33.937",
+     "ms": 149,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:33.964",
+     "ms": 173,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:18:33.966",
+     "ms": 177,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:33.971",
+     "ms": 184,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:18:33.981",
+     "ms": 191,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:44.775",
+     "ms": 272,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7/tags",
+     "status": 200
+    },
+    {
+     "t": "12:18:44.956",
+     "ms": 172,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:44.972",
+     "ms": 184,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:18:44.974",
+     "ms": 191,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:18:44.980",
+     "ms": 195,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:44.982",
+     "ms": 196,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:51.368",
+     "ms": 282,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7/opt-out",
+     "status": 200
+    },
+    {
+     "t": "12:18:51.546",
+     "ms": 163,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:51.553",
+     "ms": 172,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:18:51.571",
+     "ms": 185,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:18:51.575",
+     "ms": 191,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:51.579",
+     "ms": 194,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:54.256",
+     "ms": 277,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7/tracking-opt-out",
+     "status": 200
+    },
+    {
+     "t": "12:18:54.408",
+     "ms": 141,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:54.411",
+     "ms": 140,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:18:54.425",
+     "ms": 157,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:54.426",
+     "ms": 161,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:18:54.431",
+     "ms": 161,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:57.742",
+     "ms": 244,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7/consents",
+     "status": 200
+    },
+    {
+     "t": "12:18:57.909",
+     "ms": 148,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:57.925",
+     "ms": 166,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:18:57.931",
+     "ms": 167,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:18:57.943",
+     "ms": 181,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:18:57.946",
+     "ms": 183,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:02.453",
+     "ms": 189,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:19:04.087",
+     "ms": 420,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7/owner",
+     "status": 200
+    },
+    {
+     "t": "12:19:04.428",
+     "ms": 307,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:04.439",
+     "ms": 320,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:19:04.454",
+     "ms": 320,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:19:04.461",
+     "ms": 329,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:04.471",
+     "ms": 338,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:09.918",
+     "ms": 294,
+     "m": "POST",
+     "p": "v1/crm/activities",
+     "status": 200,
+     "created": "cmy2yjb6w00cd0zkzfmzjxdvc"
+    },
+    {
+     "t": "12:19:10.061",
+     "ms": 136,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:10.075",
+     "ms": 145,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:19:10.081",
+     "ms": 156,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:19:10.085",
+     "ms": 156,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:10.105",
+     "ms": 175,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:14.785",
+     "ms": 323,
+     "m": "POST",
+     "p": "v1/crm/activities",
+     "status": 200,
+     "created": "cmy2yjexu00ci0zkz90yfie4v"
+    },
+    {
+     "t": "12:19:14.936",
+     "ms": 144,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:19:14.944",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:18.768",
+     "ms": 127,
+     "m": "GET",
+     "p": "v1/crm/pipelines",
+     "status": 200
+    },
+    {
+     "t": "12:19:25.586",
+     "ms": 447,
+     "m": "POST",
+     "p": "v1/crm/deals",
+     "status": 200,
+     "created": "cmy2yjn8000cn0zkzvjzbsdhy"
+    },
+    {
+     "t": "12:19:25.873",
+     "ms": 186,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:25.934",
+     "ms": 248,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:19:30.417",
+     "ms": 76,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:19:30.567",
+     "ms": 35,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:19:30.583",
+     "ms": 48,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:19:30.614",
+     "ms": 81,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:19:30.658",
+     "ms": 122,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:19:30.666",
+     "ms": 129,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:19:30.722",
+     "ms": 188,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:19:30.733",
+     "ms": 198,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:30.766",
+     "ms": 146,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:19:30.879",
+     "ms": 74,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:19:31.084",
+     "ms": 158,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:19:31.093",
+     "ms": 173,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:31.098",
+     "ms": 173,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:31.404",
+     "ms": 158,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:19:31.568",
+     "ms": 155,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:19:31.721",
+     "ms": 147,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    },
+    {
+     "t": "12:19:38.950",
+     "ms": 221,
+     "m": "POST",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7/archive",
+     "status": 200
+    },
+    {
+     "t": "12:19:39.104",
+     "ms": 143,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:19:39.113",
+     "ms": 154,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:19:39.119",
+     "ms": 160,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:39.127",
+     "ms": 167,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:39.130",
+     "ms": 170,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:45.620",
+     "ms": 288,
+     "m": "POST",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7/restore",
+     "status": 200
+    },
+    {
+     "t": "12:19:45.779",
+     "ms": 148,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:19:45.785",
+     "ms": 158,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:19:45.788",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:45.794",
+     "ms": 167,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:19:45.801",
+     "ms": 171,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "เปิดลูกค้าทดสอบ ⇒ คำขอ: GET me 200 ; GET secretary/theme 200 ; GET secretary/me 200 ; GET secretary/systems 200 ; GET secretary/badges 200 ; GET v1/crm/activities 200 ; GET secretary/badges 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/deals/owners 200 ; GET secretary/systems 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/contacts/<id> 200",
+    "ตรงคำตอบ: ชื่อ ตรง · เบอร์บนจอมี = true · ผู้ดูแลบนจอ = \"ผู้ดูแล\nเจ้าของร้าน (MB QC)\n\" คำตอบ \"เจ้าของร้าน (MB QC)\"",
+    "แก้ข้อมูล (ตำแหน่ง) ⇒ คำขอ: PATCH v1/crm/contacts/<id> 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/activities 200",
+    "หลังแก้: เซิร์ฟเวอร์ jobTitle = ไม่ตรง · แผ่นปิด = true",
+    "เปลี่ยนสถานะเป็น CONTACTED ⇒ คำขอ: (ไม่มี)",
+    "เซิร์ฟเวอร์ leadStatus = CONTACTED",
+    "ใส่ป้าย ⇒ คำขอ: PUT v1/crm/contacts/<id>/tags 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200",
+    "เซิร์ฟเวอร์ tags มีป้ายทดสอบ = true",
+    "แถวความยินยอม: crm.contact.optout crm.contact.tracking crm.contact.consent.LINE crm.contact.consent.WHATSAPP crm.contact.consent.EMAIL crm.contact.consent.SMS crm.contact.consent.PHONE crm.contact.consent.PUSH",
+    "สลับรับข่าวสาร ⇒ คำขอ: PUT v1/crm/contacts/<id>/opt-out 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200",
+    "เซิร์ฟเวอร์ marketingOptOut false → true (คาดสลับ) · จอหลังสลับ: ไม่รับข่าวสารการตลาด ลูกค้าขอไม่รับข่าวสาร",
+    "สลับติดตามการกดลิงก์ ⇒ คำขอ: PUT v1/crm/contacts/<id>/tracking-opt-out 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/activities 200",
+    "เซิร์ฟเวอร์ trackingOptOut true → false (คาดสลับ)",
+    "สลับช่องทาง LINE ⇒ คำขอ: PUT v1/crm/contacts/<id>/consents 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200",
+    "ข้อความ error ในแผ่น: (ไม่มี)",
+    "ตัวเลือกผู้ดูแล 4 คน",
+    "โอนให้ thana ⇒ คำขอ: GET v1/crm/deals/owners 200 ; PUT v1/crm/contacts/<id>/owner 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200",
+    "เซิร์ฟเวอร์ ผู้ดูแล = thana (ตรง) · จอ: \"ผู้ดูแล\nธนา ศรีสมบัติ\n\" · ยังเปิดจอได้ = true",
+    "จดโน้ต ⇒ คำขอ: POST v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200",
+    "โน้ตบนเซิร์ฟเวอร์ = true",
+    "เพิ่มงานจากจอลูกค้า (ค่าปริยาย) ⇒ คำขอ: POST v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/activities 200",
+    "เปิดดีลใหม่ → URL http://127.0.0.1:4784/crm/n/new-deal?sys=…&cid=<id>&cn=…",
+    "บันทึกดีลใหม่ ⇒ คำขอ: POST v1/crm/deals 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200",
+    "หลังบันทึก URL http://127.0.0.1:4784/crm/n/c/cmy2yfjx100a60zkz1ml8x2z7?sys=…",
+    "เก็บเข้าคลัง ⇒ คำขอ: POST v1/crm/contacts/<id>/archive 200 ; GET v1/crm/contacts 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200",
+    "เซิร์ฟเวอร์ archivedAt = มี · จอมีป้ายเก็บแล้ว = true",
+    "กู้คืน ⇒ คำขอ: POST v1/crm/contacts/<id>/restore 200 ; GET v1/crm/contacts 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200",
+    "เซิร์ฟเวอร์ archivedAt = ไม่มี (กู้คืนแล้ว)"
+   ],
+   "mark": 94,
+   "fatal": "Waiting for selector `[data-testid=\"crm.contact.menu-sheet\"]` failed"
+  },
+  "call": {
+   "reqs": [
+    {
+     "t": "12:30:53.644",
+     "ms": 74,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:30:53.955",
+     "ms": 66,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:30:54.148",
+     "ms": 254,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:30:54.155",
+     "ms": 264,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:30:54.182",
+     "ms": 289,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:30:54.202",
+     "ms": 310,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:30:54.246",
+     "ms": 344,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:30:54.253",
+     "ms": 356,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:30:54.376",
+     "ms": 188,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:30:54.507",
+     "ms": 101,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:30:54.769",
+     "ms": 165,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:30:54.783",
+     "ms": 191,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:30:54.791",
+     "ms": 189,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:30:55.143",
+     "ms": 165,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:30:55.314",
+     "ms": 162,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:30:55.480",
+     "ms": 155,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    },
+    {
+     "t": "12:31:03.059",
+     "ms": 125,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:31:03.133",
+     "ms": 202,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:31:03.143",
+     "ms": 210,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:05.061",
+     "ms": 106,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:31:05.124",
+     "ms": 169,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:05.127",
+     "ms": 173,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:31:05.130",
+     "ms": 145,
+     "m": "GET",
+     "p": "v1/crm/activities/calls/prompt?contactId=cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:31:09.744",
+     "ms": 375,
+     "m": "POST",
+     "p": "v1/crm/activities/calls",
+     "status": 200,
+     "created": "cmy2yyqlk00de0zkzxzau5o3t"
+    },
+    {
+     "t": "12:31:09.936",
+     "ms": 145,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:31:09.952",
+     "ms": 164,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:09.967",
+     "ms": 178,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:09.972",
+     "ms": 177,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:31:09.979",
+     "ms": 188,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:09.987",
+     "ms": 195,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "CALL ที่มีอยู่ก่อน = 1 · ปุ่มโทรใช้ได้ = true",
+    "tel: ที่ถูกเปิด (ตัวเลขแทน #): []",
+    "สลับ visible โดยไม่เคย hidden → แผ่นเด้ง = false (คาด false)",
+    "กลับเข้าแอป ⇒ คำขอ: GET me 200 ; GET secretary/theme 200 ; GET secretary/me 200 ; GET secretary/systems 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200 ; GET secretary/badges 200 ; GET secretary/badges 200 ; GET v1/crm/deals/owners 200 ; GET secretary/systems 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/contacts/<id> 200 ; GET secretary/badges 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/activities 200 ; GET secretary/badges 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/activities/calls/prompt 200",
+    "ข้อความแผ่น: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | <email> | ออกจากระบบ |  | ลูกค้า |  | C | C4ทดสอบ ซ้ำ # | ผู้ทดสอบผู้ทดสอบ | ติดต่อแล้ว | c4ทดสอบ | เบอร์โทร | # | อีเมล | ไม่มี | ผู้ดูแล | ธนา ศรีสมบัติ |  | ดีล  1 | C4ทดสอบ ดีล # | ผู้",
+    "ผลสายบนจอ 6 ข้อ · เซิร์ฟเวอร์ 6 ข้อ (สนใจ / รับสาย / ไม่รับ / ฝากข้อความ / เบอร์ผิด / ไม่สนใจ)",
+    "องค์ประกอบที่จุดกลางชิปแรก: {\"rect\":[20,482,72,44],\"top\":[\"DIV/auto\",\"crm.call.outcome.0/auto\",\"DIV/auto\",\"DIV/auto\",\"DIV/auto\"],\"sameNode\":true}",
+    "หลังแตะผลสายข้อแรก: aria-selected = [null,null,null,null,null,null]",
+    "ปุ่มบันทึก disabled = null · ข้อความผิดพลาดในแผ่น = (ไม่มี)",
+    "กดบันทึกสาย (คลิกสองครั้งติด ด้วย JS click เพราะ tel: ทำให้เมาส์ค้างใน headless) ⇒ คำขอ: POST v1/crm/activities/calls 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200",
+    "CALL หลังบันทึก = 2 (คาดเพิ่ม 1 จาก 1) · POST calls 1 ครั้ง · แผ่นปิด = true"
+   ],
+   "mark": 30
+  },
+  "owner-company": {
+   "reqs": [
+    {
+     "t": "12:20:19.730",
+     "ms": 74,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:20:20.147",
+     "ms": 65,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:20:20.169",
+     "ms": 83,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:20:20.647",
+     "ms": 558,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:20:20.653",
+     "ms": 570,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:20:20.678",
+     "ms": 590,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:20:20.739",
+     "ms": 654,
+     "m": "GET",
+     "p": "v1/crm/companies/cmy2yfq2w00ad0zkz8mc5o77e",
+     "status": 200
+    },
+    {
+     "t": "12:20:20.870",
+     "ms": 178,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:20:21.226",
+     "ms": 121,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:20:21.741",
+     "ms": 222,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:20:21.755",
+     "ms": 239,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:20:21.762",
+     "ms": 262,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:20:22.154",
+     "ms": 163,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:20:22.346",
+     "ms": 176,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:20:22.503",
+     "ms": 150,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    },
+    {
+     "t": "12:20:30.644",
+     "ms": 362,
+     "m": "PATCH",
+     "p": "v1/crm/companies/cmy2yfq2w00ad0zkz8mc5o77e",
+     "status": 200
+    },
+    {
+     "t": "12:20:30.840",
+     "ms": 171,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:20:30.856",
+     "ms": 196,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:20:30.868",
+     "ms": 207,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:20:30.904",
+     "ms": 246,
+     "m": "GET",
+     "p": "v1/crm/companies/cmy2yfq2w00ad0zkz8mc5o77e",
+     "status": 200
+    },
+    {
+     "t": "12:20:34.700",
+     "ms": 117,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:20:38.660",
+     "ms": 332,
+     "m": "POST",
+     "p": "v1/crm/activities",
+     "status": 200,
+     "created": "cmy2yl7n600d50zkzlj8d1y9f"
+    },
+    {
+     "t": "12:20:38.822",
+     "ms": 144,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:20:38.847",
+     "ms": 170,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:20:38.849",
+     "ms": 172,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:20:38.887",
+     "ms": 211,
+     "m": "GET",
+     "p": "v1/crm/companies/cmy2yfq2w00ad0zkz8mc5o77e",
+     "status": 200
+    },
+    {
+     "t": "12:20:44.801",
+     "ms": 313,
+     "m": "POST",
+     "p": "v1/crm/companies/cmy2yfq2w00ad0zkz8mc5o77e/archive",
+     "status": 200
+    },
+    {
+     "t": "12:20:44.976",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:20:44.987",
+     "ms": 168,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:20:44.994",
+     "ms": 181,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:20:45.024",
+     "ms": 212,
+     "m": "GET",
+     "p": "v1/crm/companies/cmy2yfq2w00ad0zkz8mc5o77e",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "เปิดบริษัททดสอบ ⇒ คำขอ: GET me 200 ; GET secretary/theme 200 ; GET secretary/me 200 ; GET secretary/badges 200 ; GET secretary/systems 200 ; GET secretary/badges 200 ; GET v1/crm/companies/<id> 200 ; GET v1/crm/deals/owners 200 ; GET secretary/systems 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/contacts/<id> 200",
+    "ข้อความ: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | <email> | ออกจากระบบ |  | บริษัท |  | C | C4ทดสอบ บริษัท # | 0 | ดีลที่เปิดอยู่ | ฿0 | ยอดที่ปิดได้แล้ว | คนในบริษัท | ยังไม่มีคนในบริษัทนี้ | ดีล | ยังไม่มีดีล | เอกสารและยอดค้าง | 0 |  | ความเคลื่อนไห",
+    "แก้บริษัท ⇒ คำขอ: PATCH v1/crm/companies/<id> 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/companies/<id> 200",
+    "เซิร์ฟเวอร์ industry = ตรง",
+    "ตัวเลือกผู้ดูแล 4 คน",
+    "จดโน้ตบริษัท ⇒ คำขอ: GET v1/crm/deals/owners 200 ; POST v1/crm/activities 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/companies/<id> 200",
+    "เก็บบริษัทเข้าคลัง ⇒ คำขอ: POST v1/crm/companies/<id>/archive 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/companies/<id> 200",
+    "เซิร์ฟเวอร์ archivedAt = มี · จอ: true"
+   ],
+   "mark": 31
+  },
+  "owner-company-tab": {
+   "reqs": [
+    {
+     "t": "12:20:49.825",
+     "ms": 79,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.182",
+     "ms": 63,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.225",
+     "ms": 106,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.261",
+     "ms": 141,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.282",
+     "ms": 160,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.324",
+     "ms": 198,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.326",
+     "ms": 199,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.332",
+     "ms": 211,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.413",
+     "ms": 146,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.460",
+     "ms": 82,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.502",
+     "ms": 84,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.721",
+     "ms": 144,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&take=30",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.744",
+     "ms": 166,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.745",
+     "ms": 167,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.770",
+     "ms": 136,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.781",
+     "ms": 147,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:20:50.785",
+     "ms": 152,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:20:51.009",
+     "ms": 153,
+     "m": "GET",
+     "p": "v1/crm/contacts?take=30",
+     "status": 200
+    },
+    {
+     "t": "12:20:51.354",
+     "ms": 165,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:20:51.553",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:20:51.721",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    },
+    {
+     "t": "12:20:56.104",
+     "ms": 138,
+     "m": "GET",
+     "p": "v1/crm/companies?owner=cmy2o6t3m000ro8jm7ni4t36k&take=30",
+     "status": 200
+    },
+    {
+     "t": "12:20:56.284",
+     "ms": 134,
+     "m": "GET",
+     "p": "v1/crm/companies?take=30",
+     "status": 200
+    },
+    {
+     "t": "12:20:58.464",
+     "ms": 201,
+     "m": "GET",
+     "p": "v1/crm/companies/cmy2y0agz007n0zkzg6qqo1ov",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "แผงบริษัทเปิด = true · ปุ่ม + หาย = true"
+   ],
+   "mark": 0
+  },
+  "owner-deals": {
+   "reqs": [
+    {
+     "t": "12:33:26.320",
+     "ms": 94,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:33:26.640",
+     "ms": 58,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:33:26.757",
+     "ms": 167,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:33:26.784",
+     "ms": 190,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:33:26.795",
+     "ms": 208,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:33:26.854",
+     "ms": 255,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:33:26.884",
+     "ms": 281,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:33:26.889",
+     "ms": 283,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:33:26.917",
+     "ms": 316,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:33:26.943",
+     "ms": 347,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:33:26.954",
+     "ms": 154,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:33:27.046",
+     "ms": 69,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:33:27.074",
+     "ms": 148,
+     "m": "GET",
+     "p": "v1/crm/deals/board?owner=cmy2o6t3m000ro8jm7ni4t36k",
+     "status": 200
+    },
+    {
+     "t": "12:33:27.228",
+     "ms": 145,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:33:27.242",
+     "ms": 161,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:33:27.246",
+     "ms": 163,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:33:27.257",
+     "ms": 167,
+     "m": "GET",
+     "p": "v1/crm/deals/board",
+     "status": 200
+    },
+    {
+     "t": "12:33:27.568",
+     "ms": 169,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:33:27.726",
+     "ms": 152,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:33:27.894",
+     "ms": 160,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    },
+    {
+     "t": "12:33:36.573",
+     "ms": 121,
+     "m": "GET",
+     "p": "v1/crm/activities?dealId=cmy2yjn8000cn0zkzvjzbsdhy&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:33:36.659",
+     "ms": 208,
+     "m": "GET",
+     "p": "v1/crm/deals/cmy2yjn8000cn0zkzvjzbsdhy",
+     "status": 200
+    },
+    {
+     "t": "12:33:36.866",
+     "ms": 155,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:33:39.587",
+     "ms": 147,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:33:39.593",
+     "ms": 152,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "เปิด /crm/n/deals ⇒ คำขอ: GET me 200 ; GET secretary/theme 200 ; GET secretary/systems 200 ; GET secretary/me 200 ; GET secretary/systems 200 ; GET v1/crm/activities 200 ; GET secretary/badges 200 ; GET secretary/badges 200 ; GET v1/crm/deals/owners 200 ; GET v1/crm/activities 200 ; GET v1/crm/deals/owners 200 ; GET secretary/systems 200 ; GET v1/crm/deals/board 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/deals/board 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/contacts/<id> 200",
+    "ดีลของ OWNER เอง = 0 · ข้อความจอ: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | <email> | ออกจากระบบ |  | CRM · CRM QC |  |  | วันนี้ 3 | ดีล | ลูกค้า | ผู้สนใจใหม่ 4 | ติดต่อแล้ว 0 | เสนอราคา 0 | ปิดการขายไ",
+    "ป้ายตัวกรองบนจอ: ทั้งทีม\n",
+    "เปิดดีล ⇒ คำขอ: GET v1/crm/activities 200 ; GET v1/crm/deals/<id> 200 ; GET v1/crm/contacts/<id> 200",
+    "แถวผู้ติดต่อ (crm.deal.contact) มี = true",
+    "แตะแถวผู้ติดต่อในดีล ⇒ คำขอ: GET v1/crm/contacts/<id> 200 ; GET v1/crm/activities 200",
+    "เปิดลูกค้ารายคน = true · URL http://127.0.0.1:4784/crm/n/c/<id>?sys=…"
+   ],
+   "mark": 25
+  },
+  "call-dbg": {
+   "reqs": [
+    {
+     "t": "12:23:24.154",
+     "ms": 270,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:23:24.346",
+     "ms": 52,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:23:24.461",
+     "ms": 162,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:23:24.492",
+     "ms": 197,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:23:24.518",
+     "ms": 217,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:23:24.545",
+     "ms": 245,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:23:24.580",
+     "ms": 282,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:23:24.590",
+     "ms": 293,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:23:24.625",
+     "ms": 127,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:23:24.739",
+     "ms": 78,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:23:24.914",
+     "ms": 130,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:23:24.931",
+     "ms": 149,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:23:24.937",
+     "ms": 154,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:23:25.210",
+     "ms": 155,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:23:25.397",
+     "ms": 176,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:23:25.568",
+     "ms": 162,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    },
+    {
+     "t": "12:23:33.108",
+     "ms": 99,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:23:33.157",
+     "ms": 141,
+     "m": "GET",
+     "p": "v1/crm/activities/calls/prompt?contactId=cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:23:33.159",
+     "ms": 158,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:23:33.165",
+     "ms": 158,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "จำนวนองค์ประกอบ: {\"sheets\":1,\"chips\":1,\"saves\":1}",
+    "ก่อนแตะ: {\"bg\":\"rgba(0, 0, 0, 0)\",\"sel\":null,\"cls\":\"css-view-g5y9jx r-cursor-1loqt21 r-touch\",\"inner\":[\"rgb(26, 26, 24)\"]}",
+    "หลังแตะ 120ms: {\"bg\":\"rgba(0, 0, 0, 0)\",\"sel\":null,\"cls\":\"css-view-g5y9jx r-cursor-1loqt21 r-touch\",\"inner\":[\"rgb(26, 26, 24)\"]}",
+    "หลังแตะ 1.6s: {\"bg\":\"rgba(0, 0, 0, 0)\",\"sel\":null,\"cls\":\"css-view-g5y9jx r-cursor-1loqt21 r-touch\",\"inner\":[\"rgb(26, 26, 24)\"]}",
+    "จำนวนองค์ประกอบหลังแตะ: {\"sheets\":1,\"chips\":1,\"saves\":1}",
+    "คลิกด้วยเมาส์ตรง ๆ ชิปที่ 2 → จอ: rgba(0, 0, 0, 0)"
+   ],
+   "mark": 0,
+   "fatal": "No element found for selector: [data-testid=\"crm.call.when\"]"
+  },
+  "vis-dbg": {
+   "reqs": [
+    {
+     "t": "12:24:11.858",
+     "ms": 172,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:24:12.120",
+     "ms": 53,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:24:12.261",
+     "ms": 184,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:24:12.404",
+     "ms": 324,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:24:12.425",
+     "ms": 355,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:24:12.434",
+     "ms": 356,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:24:12.452",
+     "ms": 377,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:24:12.455",
+     "ms": 383,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:24:12.560",
+     "ms": 120,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:24:12.642",
+     "ms": 76,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:24:12.801",
+     "ms": 122,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:24:12.825",
+     "ms": 148,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:24:12.828",
+     "ms": 150,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:24:13.098",
+     "ms": 153,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:24:13.264",
+     "ms": 157,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:24:13.432",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    },
+    {
+     "t": "12:24:18.673",
+     "ms": 100,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:24:18.731",
+     "ms": 160,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:24:18.732",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:24:19.784",
+     "ms": 69,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:24:20.010",
+     "ms": 51,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:24:20.036",
+     "ms": 63,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:24:20.056",
+     "ms": 97,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:24:20.103",
+     "ms": 123,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:24:20.104",
+     "ms": 129,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:24:20.137",
+     "ms": 177,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:24:20.157",
+     "ms": 191,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:24:20.193",
+     "ms": 128,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:24:20.304",
+     "ms": 74,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:24:20.486",
+     "ms": 137,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:24:20.493",
+     "ms": 146,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:24:20.504",
+     "ms": 155,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:24:20.760",
+     "ms": 155,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:24:20.931",
+     "ms": 164,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:24:21.083",
+     "ms": 146,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    },
+    {
+     "t": "12:24:28.947",
+     "ms": 74,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:24:29.083",
+     "ms": 41,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:24:29.100",
+     "ms": 55,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:24:29.131",
+     "ms": 89,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:24:29.172",
+     "ms": 126,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:24:29.175",
+     "ms": 129,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:24:29.212",
+     "ms": 168,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:24:29.219",
+     "ms": 175,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:24:29.256",
+     "ms": 120,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:24:29.350",
+     "ms": 73,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:24:29.507",
+     "ms": 125,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:24:29.521",
+     "ms": 140,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:24:29.528",
+     "ms": 147,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:24:29.792",
+     "ms": 157,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:24:29.959",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:24:30.124",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "หลังแตะโทร (ยังไม่ลงพื้นหลัง) แตะ ⋯ → เมนูเปิด = false",
+    "หลังสลับ hidden/visible (ไม่มีสาย) แตะ ⋯ → เมนูเปิด = false"
+   ],
+   "mark": 0,
+   "fatal": "Input.dispatchTouchEvent timed out. Increase the 'protocolTimeout' setting in launch/connect calls for a higher timeout if needed."
+  },
+  "vis-dbg-control": {
+   "reqs": [
+    {
+     "t": "12:25:09.589",
+     "ms": 202,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:25:09.954",
+     "ms": 51,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:25:10.135",
+     "ms": 221,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:25:10.152",
+     "ms": 245,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:25:10.215",
+     "ms": 300,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:25:10.219",
+     "ms": 303,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:25:10.276",
+     "ms": 365,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:25:10.283",
+     "ms": 374,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:25:10.340",
+     "ms": 175,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:25:10.558",
+     "ms": 101,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:25:10.817",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:25:10.845",
+     "ms": 185,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:25:10.850",
+     "ms": 189,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:25:11.204",
+     "ms": 170,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:25:11.375",
+     "ms": 165,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:25:11.539",
+     "ms": 154,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "control: แตะ ⋯ → เมนูเปิด = true"
+   ],
+   "mark": 0
+  },
+  "vis-dbg-after-call": {
+   "reqs": [
+    {
+     "t": "12:25:20.085",
+     "ms": 70,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:25:20.515",
+     "ms": 89,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:25:20.522",
+     "ms": 91,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:25:20.597",
+     "ms": 170,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:25:20.640",
+     "ms": 207,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:25:20.662",
+     "ms": 228,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:25:20.695",
+     "ms": 265,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:25:20.698",
+     "ms": 269,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:25:20.763",
+     "ms": 155,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:25:20.873",
+     "ms": 84,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:25:21.081",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:25:21.106",
+     "ms": 183,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:25:21.115",
+     "ms": 189,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:25:21.432",
+     "ms": 165,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:25:21.608",
+     "ms": 154,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:25:21.768",
+     "ms": 150,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "after-call: แตะ ⋯ → เมนูเปิด = false"
+   ],
+   "mark": 0
+  },
+  "vis-dbg-after-call-touch": {
+   "reqs": [
+    {
+     "t": "12:29:16.437",
+     "ms": 253,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:29:16.607",
+     "ms": 54,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:29:16.719",
+     "ms": 161,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:29:16.772",
+     "ms": 218,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:29:16.815",
+     "ms": 256,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:29:16.833",
+     "ms": 273,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:29:16.864",
+     "ms": 309,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:29:16.872",
+     "ms": 315,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:29:16.915",
+     "ms": 134,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:29:17.034",
+     "ms": 77,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:29:17.226",
+     "ms": 139,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:29:17.233",
+     "ms": 147,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:29:17.236",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:29:17.541",
+     "ms": 158,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:29:17.717",
+     "ms": 162,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:29:17.875",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [],
+   "mark": 0
+  },
+  "vis-dbg-after-call-evaluate": {
+   "reqs": [
+    {
+     "t": "12:30:20.804",
+     "ms": 251,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:30:20.981",
+     "ms": 45,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:30:21.039",
+     "ms": 98,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:30:21.191",
+     "ms": 254,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:30:21.244",
+     "ms": 300,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:30:21.262",
+     "ms": 320,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:30:21.277",
+     "ms": 337,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:30:21.283",
+     "ms": 344,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:30:21.346",
+     "ms": 148,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:30:21.436",
+     "ms": 75,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:30:21.626",
+     "ms": 152,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:30:21.659",
+     "ms": 186,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:30:21.664",
+     "ms": 192,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:30:21.963",
+     "ms": 149,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:30:22.142",
+     "ms": 171,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:30:22.297",
+     "ms": 149,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "after-call-evaluate: แตะ ⋯ → เมนูเปิด = true"
+   ],
+   "mark": 0
+  },
+  "vis-dbg-after-call-keyboard": {
+   "reqs": [
+    {
+     "t": "12:30:32.165",
+     "ms": 70,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:30:32.432",
+     "ms": 56,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:30:32.532",
+     "ms": 152,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:30:32.601",
+     "ms": 219,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:30:32.641",
+     "ms": 265,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:30:32.641",
+     "ms": 260,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:30:32.663",
+     "ms": 285,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:30:32.671",
+     "ms": 292,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:30:32.775",
+     "ms": 126,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:30:32.857",
+     "ms": 77,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:30:33.051",
+     "ms": 143,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t3m000ro8jm7ni4t36k&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:30:33.059",
+     "ms": 155,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:30:33.062",
+     "ms": 157,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:30:33.321",
+     "ms": 154,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyal000h0zkzdbu49smc",
+     "status": 200
+    },
+    {
+     "t": "12:30:33.492",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2xzyq2000o0zkz9ps9xl84",
+     "status": 200
+    },
+    {
+     "t": "12:30:33.669",
+     "ms": 165,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y171l008f0zkzfjp6c8tk",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "after-call-keyboard: แตะ ⋯ → เมนูเปิด = false"
+   ],
+   "mark": 0
+  },
+  "thana": {
+   "reqs": [
+    {
+     "t": "12:31:21.204",
+     "ms": 120,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:31:21.398",
+     "ms": 37,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:31:21.404",
+     "ms": 41,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:31:21.494",
+     "ms": 132,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:31:21.576",
+     "ms": 211,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:31:21.577",
+     "ms": 212,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:31:21.579",
+     "ms": 75,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:31:21.760",
+     "ms": 140,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t8e000vo8jm623rznxt&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:31:21.769",
+     "ms": 152,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:21.807",
+     "ms": 188,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:22.032",
+     "ms": 155,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y14px007u0zkztg76rlvr",
+     "status": 200
+    },
+    {
+     "t": "12:31:29.510",
+     "ms": 71,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:31:29.733",
+     "ms": 36,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:31:29.746",
+     "ms": 45,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:31:29.771",
+     "ms": 73,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:31:29.808",
+     "ms": 104,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:31:29.816",
+     "ms": 113,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:31:29.827",
+     "ms": 128,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:31:29.895",
+     "ms": 113,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:31:29.903",
+     "ms": 68,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:31:29.971",
+     "ms": 70,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:31:30.104",
+     "ms": 131,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t8e000vo8jm623rznxt&take=30",
+     "status": 200
+    },
+    {
+     "t": "12:31:30.133",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:30.142",
+     "ms": 123,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t8e000vo8jm623rznxt&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:31:30.165",
+     "ms": 152,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:30.188",
+     "ms": 213,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:30.216",
+     "ms": 198,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:30.295",
+     "ms": 124,
+     "m": "GET",
+     "p": "v1/crm/contacts?take=30",
+     "status": 200
+    },
+    {
+     "t": "12:31:30.426",
+     "ms": 152,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y14px007u0zkztg76rlvr",
+     "status": 200
+    },
+    {
+     "t": "12:31:39.770",
+     "ms": 75,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:31:40.045",
+     "ms": 40,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:31:40.063",
+     "ms": 53,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:31:40.081",
+     "ms": 74,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:31:40.108",
+     "ms": 100,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yf1lt009w0zkz88j1upav",
+     "status": 404,
+     "code": "not_found"
+    },
+    {
+     "t": "12:31:40.115",
+     "ms": 105,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:31:40.123",
+     "ms": 112,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:31:40.181",
+     "ms": 172,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yf1lt009w0zkz88j1upav&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:40.207",
+     "ms": 117,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:31:40.277",
+     "ms": 65,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:31:40.441",
+     "ms": 127,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t8e000vo8jm623rznxt&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:31:40.459",
+     "ms": 147,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:40.494",
+     "ms": 181,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:40.709",
+     "ms": 163,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y14px007u0zkztg76rlvr",
+     "status": 200
+    },
+    {
+     "t": "12:31:48.350",
+     "ms": 71,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:31:48.553",
+     "ms": 38,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:31:48.563",
+     "ms": 44,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:31:48.587",
+     "ms": 71,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:31:48.620",
+     "ms": 100,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:31:48.625",
+     "ms": 105,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:31:48.668",
+     "ms": 150,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:48.670",
+     "ms": 153,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:31:48.713",
+     "ms": 115,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:31:48.802",
+     "ms": 68,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:31:48.975",
+     "ms": 137,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t8e000vo8jm623rznxt&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:31:48.988",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:49.031",
+     "ms": 193,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:31:49.237",
+     "ms": 156,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y14px007u0zkztg76rlvr",
+     "status": 200
+    },
+    {
+     "t": "12:31:54.924",
+     "ms": 117,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "thana เปิดวันนี้ ⇒ คำขอ: GET me 200 ; GET secretary/theme 200 ; GET secretary/me 200 ; GET v1/crm/deals/owners 200 ; GET secretary/badges 200 ; GET secretary/badges 200 ; GET secretary/systems 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200",
+    "คำตอบของ thana: เลยกำหนด 0 · วันนี้ 1 · งานของคนอื่นปน 0 · จอ แถวงาน 1 · ป้ายแท็บ \"วันนี้ 1\"",
+    "thana เปิดลูกค้า ⇒ คำขอ: GET me 200 ; GET secretary/theme 200 ; GET secretary/me 200 ; GET secretary/systems 200 ; GET secretary/badges 200 ; GET secretary/badges 200 ; GET v1/crm/deals/owners 200 ; GET v1/crm/deals/owners 200 ; GET secretary/systems 200 ; GET secretary/systems 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts 200 ; GET v1/crm/contacts/<id> 200",
+    "ลูกค้าของ thana: คำตอบ 5 · จอ 5 แถว · มีตัวเลือกทั้งทีม (ปุ่มกดได้) = false",
+    "ตัวเลือก: ",
+    "ลูกค้าที่ thana มองไม่เห็น: พบ (คำสั่งตรงตอบ 404 not_found)",
+    "เปิดลูกค้าคนอื่นด้วยเส้นทางตรง ⇒ คำขอ: GET me 200 ; GET secretary/theme 200 ; GET secretary/me 200 ; GET secretary/systems 200 ; GET v1/crm/contacts/<id> 404 not_found ; GET secretary/badges 200 ; GET secretary/badges 200 ; GET v1/crm/activities 200 ; GET v1/crm/deals/owners 200 ; GET secretary/systems 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200",
+    "จอ: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | <email> | ออกจากระบบ |  | ลูกค้า |  |  | ไม่พบผู้ติดต่อนี้ในระบบ CRM ที่เปิดอยู่ (อาจถูกลบหรืออยู่คนละระบบ) · มีชื่อ/ข้อมูลลูกค้า (crm.contact.name) = false",
+    "แถวในเมนู: crm.contact.menu.edit crm.contact.menu.new-deal crm.contact.menu.status crm.contact.menu.tags crm.contact.menu.owner crm.contact.menu.consent crm.contact.menu.archive",
+    "crm.contact.menu.owner: ข้อความ กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | <email> | ออกจากระบบ |  | ลูกค้า |  | C | C4ทดสอบ ซ้ำ # | ผู้ทดสอบผู้ทดสอบ | ติดต่อแล้ว | c4ทดสอบ | เบอร์โทร | # |",
+    "ลองเมนู thana ⇒ คำขอ: GET me 200 ; GET secretary/theme 200 ; GET secretary/me 200 ; GET secretary/systems 200 ; GET secretary/badges 200 ; GET secretary/badges 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/deals/owners 200 ; GET secretary/systems 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/deals/owners 200"
+   ],
+   "mark": 58
+  },
+  "thana-perm": {
+   "reqs": [
+    {
+     "t": "12:32:15.050",
+     "ms": 184,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:32:15.313",
+     "ms": 61,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:32:15.469",
+     "ms": 211,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:32:15.543",
+     "ms": 290,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:32:15.569",
+     "ms": 309,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:32:15.596",
+     "ms": 335,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:32:15.644",
+     "ms": 387,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:32:15.648",
+     "ms": 393,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:32:15.698",
+     "ms": 143,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:32:15.818",
+     "ms": 76,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:32:16.000",
+     "ms": 134,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t8e000vo8jm623rznxt&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:32:16.014",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:32:16.060",
+     "ms": 194,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:32:16.273",
+     "ms": 156,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y14px007u0zkztg76rlvr",
+     "status": 200
+    },
+    {
+     "t": "12:32:22.529",
+     "ms": 365,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7/opt-out",
+     "status": 200
+    },
+    {
+     "t": "12:32:22.709",
+     "ms": 163,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t8e000vo8jm623rznxt&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:32:22.716",
+     "ms": 174,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 200
+    },
+    {
+     "t": "12:32:22.724",
+     "ms": 181,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:32:22.732",
+     "ms": 188,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:32:22.788",
+     "ms": 243,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:32:27.379",
+     "ms": 120,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:32:28.519",
+     "ms": 493,
+     "m": "PUT",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7/owner",
+     "status": 200
+    },
+    {
+     "t": "12:32:28.687",
+     "ms": 139,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2yfjx100a60zkz1ml8x2z7",
+     "status": 404,
+     "code": "not_found"
+    },
+    {
+     "t": "12:32:28.739",
+     "ms": 179,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t8e000vo8jm623rznxt&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:32:28.755",
+     "ms": 206,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2yfjx100a60zkz1ml8x2z7&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:32:28.780",
+     "ms": 230,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:32:28.867",
+     "ms": 308,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:32:29.052",
+     "ms": 149,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t8e000vo8jm623rznxt&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:32:29.083",
+     "ms": 184,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:32:29.112",
+     "ms": 211,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "thana สลับรับข่าวสาร ⇒ คำขอ: PUT v1/crm/contacts/<id>/opt-out 200 ; GET v1/crm/contacts 200 ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200",
+    "ข้อความ error ในแผ่นความยินยอม: (ไม่มี)",
+    "ตัวเลือกผู้ดูแลที่ thana เห็น 4 คน",
+    "thana โอนให้คนอื่น ⇒ คำขอ: GET v1/crm/deals/owners 200 ; PUT v1/crm/contacts/<id>/owner 200 ; GET v1/crm/contacts/<id> 404 not_found ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200 ; GET v1/crm/contacts 200 ; GET v1/crm/activities 200 ; GET v1/crm/activities 200",
+    "error: (ไม่มี) · อยู่ที่จอลูกค้าต่อ = false · ข้อความ: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | <email> | ออกจากระบบ |  | CRM · CRM QC |  |  | วันนี้ 1 | ดีล | ลูก"
+   ],
+   "mark": 30
+  },
+  "thana-noupdate": {
+   "reqs": [
+    {
+     "t": "12:32:48.091",
+     "ms": 240,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "12:32:48.261",
+     "ms": 44,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "12:32:48.362",
+     "ms": 139,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "12:32:48.371",
+     "ms": 152,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:32:48.472",
+     "ms": 247,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:32:48.485",
+     "ms": 265,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y14px007u0zkztg76rlvr",
+     "status": 200
+    },
+    {
+     "t": "12:32:48.506",
+     "ms": 282,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "12:32:48.515",
+     "ms": 137,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "12:32:48.521",
+     "ms": 299,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2y14px007u0zkztg76rlvr&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:32:48.582",
+     "ms": 63,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "12:32:48.763",
+     "ms": 138,
+     "m": "GET",
+     "p": "v1/crm/contacts?owner=cmy2o6t8e000vo8jm623rznxt&leadStatus=NEW&take=20",
+     "status": 200
+    },
+    {
+     "t": "12:32:48.764",
+     "ms": 142,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=overdue&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:32:48.812",
+     "ms": 188,
+     "m": "GET",
+     "p": "v1/crm/activities?scope=mine&status=today&take=100",
+     "status": 200
+    },
+    {
+     "t": "12:32:49.019",
+     "ms": 151,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y14px007u0zkztg76rlvr",
+     "status": 200
+    },
+    {
+     "t": "12:32:55.413",
+     "ms": 81,
+     "m": "PATCH",
+     "p": "v1/crm/contacts/cmy2y14px007u0zkztg76rlvr",
+     "status": 403,
+     "code": "scope_missing",
+     "hint": "ต้องการสิทธิ์ crm.contact.update"
+    },
+    {
+     "t": "12:32:55.585",
+     "ms": 160,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2y14px007u0zkztg76rlvr",
+     "status": 200
+    },
+    {
+     "t": "12:32:55.628",
+     "ms": 201,
+     "m": "GET",
+     "p": "v1/crm/activities?contactId=cmy2y14px007u0zkztg76rlvr&status=pending&take=100",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4784/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4784/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "แถวในเมนูเมื่อไม่มีสิทธิ์ crm.contact.update: crm.contact.menu.edit crm.contact.menu.new-deal crm.contact.menu.status crm.contact.menu.tags crm.contact.menu.owner crm.contact.menu.consent crm.contact.menu.archive",
+    "thana แก้ข้อมูล (ไม่มีสิทธิ์ update) ⇒ คำขอ: PATCH v1/crm/contacts/<id> 403 scope_missing ; GET v1/crm/contacts/<id> 200 ; GET v1/crm/activities 200",
+    "ข้อความ error ในแผ่น: คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน · แผ่นยังเปิด = true"
+   ],
+   "mark": 17
+  }
+ }
+}

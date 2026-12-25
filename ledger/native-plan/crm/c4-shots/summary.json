@@ -1,0 +1,619 @@
+{
+ "generatedAt": "2026-12-25T12:11:12.853Z",
+ "now": "2024-12-25T09:00:00+07:00",
+ "results": [
+  {
+   "name": "Today",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ 4 | ดีล | ลูกค้า | เลยกำหนด  1 | โทรตามใบเสนอราคา | คุณศิริพร ใจดี · คอร์ส Open Water | เลย 2 วัน |  | วันนี้  3 | โทรยืนยันจำนวนคน | คุณมานพ ศรีสุข · ทริปดำน้ำกรุ๊ป | 14:00 |  | ส่งใบเสนอราคาเรือเหมาลำ | บลูโอเชียน จำกัด | 16:00 | นัดพบที่ร้าน ดูอุปกรณ์ | คุณวิทยา | 17:30 |  | ลูกค้าใหม่ที่ยังไม่ได้ติดต่อ  2 | จ | คุณเจน | มาจากฟอร์มหน้าเว็บ · เมื่อวาน |  | อ | คุณอาทิตย์ | มาจากแชท · 2 ชม. ที่แล้ว |  | "
+  },
+  {
+   "name": "TodayEmpty",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ | ดีล | ลูกค้า | วันนี้ไม่มีงานค้าง | เพิ่มงานติดตามให้ลูกค้าคนสำคัญ เช่น โทรตามใบเสนอราคา แล้วจะเตือนในหน้านี้ | งานติดตามใหม่"
+  },
+  {
+   "name": "TodayTicked",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ 3 | ดีล | ลูกค้า | เลยกำหนด  1 | โทรตามใบเสนอราคา | คุณศิริพร ใจดี · คอร์ส Open Water | เลย 2 วัน |  | วันนี้  3 | โทรยืนยันจำนวนคน | คุณมานพ ศรีสุข · ทริปดำน้ำกรุ๊ป | 14:00 |  |  | ส่งใบเสนอราคาเรือเหมาลำ | บลูโอเชียน จำกัด | นัดพบที่ร้าน ดูอุปกรณ์ | คุณวิทยา | 17:30 |  | ลูกค้าใหม่ที่ยังไม่ได้ติดต่อ  2 | จ | คุณเจน | มาจากฟอร์มหน้าเว็บ · เมื่อวาน |  | อ | คุณอาทิตย์ | มาจากแชท · 2 ชม. ที่แล้ว |  |  | ทำเสร็จแล้ว | ย้อนกลับ"
+  },
+  {
+   "name": "NewTask",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ 4 | ดีล | ลูกค้า | เลยกำหนด  1 | โทรตามใบเสนอราคา | คุณศิริพร ใจดี · คอร์ส Open Water | เลย 2 วัน |  | วันนี้  3 | โทรยืนยันจำนวนคน | คุณมานพ ศรีสุข · ทริปดำน้ำกรุ๊ป | 14:00 |  | ส่งใบเสนอราคาเรือเหมาลำ | บลูโอเชียน จำกัด | 16:00 | นัดพบที่ร้าน ดูอุปกรณ์ | คุณวิทยา | 17:30 |  | ลูกค้าใหม่ที่ยังไม่ได้ติดต่อ  2 | จ | คุณเจน | มาจากฟอร์มหน้าเว็บ · เมื่อวาน |  | อ | คุณอาทิตย์ | มาจากแชท · 2 ชม. ที่แล้ว |  |  | งานติดตามใหม่ | โทร | นัดพบ | ส่งข้อความ | งานอื่น | เมื่อไร | 26 ธ.ค. 10:00 |  | เกี่ยวกับ | เลือกลูกค้า |  | บันทึก"
+  },
+  {
+   "name": "TodayLoading",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ | ดีล | ลูกค้า | กำลังโหลด…"
+  },
+  {
+   "name": "TodayError",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ | ดีล | ลูกค้า |  | เปิดไม่สำเร็จ ลองใหม่อีกครั้ง | ลองใหม่"
+  },
+  {
+   "name": "Today403",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ | ดีล | ลูกค้า |  | คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน | ลองใหม่"
+  },
+  {
+   "name": "Contacts",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ 4 | ดีล | ลูกค้า |  | ของฉัน |  | คน | บริษัท | จ | คุณเจน | มาจากฟอร์มหน้าเว็บ | ใหม่ |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | มีโอกาส |  | ศ | คุณศิริพร ใจดี | ลูกค้าทั่วไป | คุยแล้ว |  | ค | คุณเค็น ทานากะ | บลูโอเชียน จำกัด | คุยแล้ว |  | ว | คุณวิทยา | ลูกค้าทั่วไป | คุยแล้ว |  | อ | คุณอาทิตย์ | มาจากแชท | ใหม่ |  | "
+  },
+  {
+   "name": "ContactsSearch",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ 4 | ดีล | ลูกค้า |  |  | ของฉัน |  | คน | บริษัท | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | มีโอกาส |  | "
+  },
+  {
+   "name": "ContactsSearchNone",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ 4 | ดีล | ลูกค้า |  |  | ของฉัน |  | คน | บริษัท | ไม่พบลูกค้าชื่อนี้ | ลองพิมพ์ชื่ออื่น หรือเปลี่ยนเป็น “ทั้งทีม” | "
+  },
+  {
+   "name": "Companies",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ 4 | ดีล | ลูกค้า |  | ของฉัน |  | คน | บริษัท | อ | อันดามัน ทัวร์ | บริษัททัวร์ · 2 ดีลเปิดอยู่ | บ | บลูโอเชียน จำกัด | 1 ดีลเปิดอยู่ | ร | โรงแรมกะตะ ซีวิว | โรงแรม · ยังไม่มีดีล | ภ | ภูเก็ต อินเตอร์ สคูล | โรงเรียน · ยังไม่มีดีล | "
+  },
+  {
+   "name": "QuickLead",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ 4 | ดีล | ลูกค้า |  | ของฉัน |  | คน | บริษัท | จ | คุณเจน | มาจากฟอร์มหน้าเว็บ | ใหม่ |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | มีโอกาส |  | ศ | คุณศิริพร ใจดี | ลูกค้าทั่วไป | คุยแล้ว |  | ค | คุณเค็น ทานากะ | บลูโอเชียน จำกัด | คุยแล้ว |  | ว | คุณวิทยา | ลูกค้าทั่วไป | คุยแล้ว |  | อ | คุณอาทิตย์ | มาจากแชท | ใหม่ |  |  | ลูกค้าใหม่ | ใส่แค่ชื่อกับช่องทางติดต่อก็บันทึกได้ | ชื่อ | เบอร์โทร หรือ อีเมล (อย่างใดอย่างหนึ่ง) | เพิ่มรายละเอียด | บันทึก"
+  },
+  {
+   "name": "QuickLeadDup",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ 4 | ดีล | ลูกค้า |  | ของฉัน |  | คน | บริษัท | จ | คุณเจน | มาจากฟอร์มหน้าเว็บ | ใหม่ |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | มีโอกาส |  | ศ | คุณศิริพร ใจดี | ลูกค้าทั่วไป | คุยแล้ว |  | ค | คุณเค็น ทานากะ | บลูโอเชียน จำกัด | คุยแล้ว |  | ว | คุณวิทยา | ลูกค้าทั่วไป | คุยแล้ว |  | อ | คุณอาทิตย์ | มาจากแชท | ใหม่ |  |  | มีคนนี้อยู่แล้วหรือเปล่า | เบอร์โทรตรงกับลูกค้าที่มีอยู่ | ม | คุณมานพ ศรีสุข | เบอร์ลงท้าย 5678 · ผู้ดูแล ธนา | เปิดดูคนนี้ | ไม่ใช่คนเดียวกัน — บันทึกเป็นคนใหม่"
+  },
+  {
+   "name": "CompanyNew",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ 4 | ดีล | ลูกค้า |  | ของฉัน |  | คน | บริษัท | อ | อันดามัน ทัวร์ | บริษัททัวร์ · 2 ดีลเปิดอยู่ | บ | บลูโอเชียน จำกัด | 1 ดีลเปิดอยู่ | ร | โรงแรมกะตะ ซีวิว | โรงแรม · ยังไม่มีดีล | ภ | ภูเก็ต อินเตอร์ สคูล | โรงเรียน · ยังไม่มีดีล |  | บริษัทใหม่ | ชื่อบริษัท | เพิ่มรายละเอียด | บันทึก"
+  },
+  {
+   "name": "CustomersLoading",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ | ดีล | ลูกค้า | กำลังโหลด…"
+  },
+  {
+   "name": "CustomersError",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ | ดีล | ลูกค้า |  | ของฉัน | คน | บริษัท |  | ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง | ลองใหม่ | "
+  },
+  {
+   "name": "Customers403",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ | ดีล | ลูกค้า |  | ของฉัน | คน | บริษัท |  | คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้จัดการเปิดสิทธิ์ก่อน | ลองใหม่ | "
+  },
+  {
+   "name": "Contact",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ · ผู้จัดการ | มีโอกาส | สนใจมาก | เบอร์โทร | 0812345678 | อีเมล | manop@andaman.co | ผู้ดูแล | ธนา |  | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | ลูกค้าใหม่ | ฿60,000 | งานติดตาม  1 | โทรยืนยันจำนวนคน | วันนี้ 14:00 |  | งานติดตามใหม่ | ความเคลื่อนไหวและไฟล์ | 12 |  |  | จดโน้ต |  | โทร"
+  },
+  {
+   "name": "ContactHidden",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | ล | คุณลับ ปิดสิทธิ์ | ติดต่อแล้ว | เบอร์โทร | ซ่อนตามสิทธิ์ | อีเมล | ซ่อนตามสิทธิ์ | ผู้ดูแล | ธนา |  | ดีล | ยังไม่มีดีล | งานติดตาม  1 | โทรยืนยันจำนวนคน | วันนี้ 14:00 |  | งานติดตามใหม่ | ความเคลื่อนไหวและไฟล์ | 3 |  |  | จดโน้ต |  | โทร"
+  },
+  {
+   "name": "ContactMenu",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ · ผู้จัดการ | มีโอกาส | สนใจมาก | เบอร์โทร | 0812345678 | อีเมล | manop@andaman.co | ผู้ดูแล | ธนา |  | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | ลูกค้าใหม่ | ฿60,000 | งานติดตาม  1 | โทรยืนยันจำนวนคน | วันนี้ 14:00 |  | งานติดตามใหม่ | ความเคลื่อนไหวและไฟล์ | 12 |  |  | จดโน้ต |  | โทร | คุณมานพ ศรีสุข | แก้ไขข้อมูล |  | เปิดดีลใหม่กับคนนี้ |  | สถานะ | มีโอกาส |  | ป้าย | สนใจมาก |  | เปลี่ยนผู้ดูแล | ธนา |  | การรับข่าวสารและความยินยอม |  | เก็บเข้าคลัง"
+  },
+  {
+   "name": "ContactEdit",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ · ผู้จัดการ | มีโอกาส | สนใจมาก | เบอร์โทร | 0812345678 | อีเมล | manop@andaman.co | ผู้ดูแล | ธนา |  | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | ลูกค้าใหม่ | ฿60,000 | งานติดตาม  1 | โทรยืนยันจำนวนคน | วันนี้ 14:00 |  | งานติดตามใหม่ | ความเคลื่อนไหวและไฟล์ | 12 |  |  | จดโน้ต |  | โทร | แก้ไขข้อมูล | ชื่อ | นามสกุล | เบอร์โทร | อีเมล | ตำแหน่ง | บันทึก"
+  },
+  {
+   "name": "ContactConsent",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ · ผู้จัดการ | มีโอกาส | สนใจมาก | เบอร์โทร | 0812345678 | อีเมล | manop@andaman.co | ผู้ดูแล | ธนา |  | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | ลูกค้าใหม่ | ฿60,000 | งานติดตาม  1 | โทรยืนยันจำนวนคน | วันนี้ 14:00 |  | งานติดตามใหม่ | ความเคลื่อนไหวและไฟล์ | 12 |  |  | จดโน้ต |  | โทร | การรับข่าวสารและความยินยอม | ไม่รับข่าวสารการตลาด | ส่งข่าวสารได้ | ไม่ให้ติดตามการเปิดอ่าน/คลิก | ติดตามได้ | อีเมล | ยินยอม | LINE | ยังไม่เคยถาม"
+  },
+  {
+   "name": "ContactConsent403",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ · ผู้จัดการ | มีโอกาส | สนใจมาก | เบอร์โทร | 0812345678 | อีเมล | manop@andaman.co | ผู้ดูแล | ธนา |  | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | ลูกค้าใหม่ | ฿60,000 | งานติดตาม  1 | โทรยืนยันจำนวนคน | วันนี้ 14:00 |  | งานติดตามใหม่ | ความเคลื่อนไหวและไฟล์ | 12 |  |  | จดโน้ต |  | โทร | การรับข่าวสารและความยินยอม | ไม่รับข่าวสารการตลาด | ส่งข่าวสารได้ | ไม่ให้ติดตามการเปิดอ่าน/คลิก | ติดตามได้ | อีเมล | ยินยอม | LINE | ยังไม่เคยถาม | ลูกค้านี้ผูกกับสมาชิก แก้ความยินยอมจากจอนี้ไม่ได้"
+  },
+  {
+   "name": "ContactArchive",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ · ผู้จัดการ | มีโอกาส | สนใจมาก | เบอร์โทร | 0812345678 | อีเมล | manop@andaman.co | ผู้ดูแล | ธนา |  | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | ลูกค้าใหม่ | ฿60,000 | งานติดตาม  1 | โทรยืนยันจำนวนคน | วันนี้ 14:00 |  | งานติดตามใหม่ | ความเคลื่อนไหวและไฟล์ | 12 |  |  | จดโน้ต |  | โทร | เก็บ คุณมานพ ศรีสุข เข้าคลัง | จะไม่ขึ้นในรายการ ประวัติทั้งหมดยังอยู่ กู้คืนได้ภายหลัง | เหตุผล (อย่างน้อย 5 ตัวอักษร) | เก็บเข้าคลัง"
+  },
+  {
+   "name": "ContactNotFound",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  |  | ไม่พบลูกค้า | ลองใหม่"
+  },
+  {
+   "name": "Company",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "In HTML, %s cannot be a descendant of <%s>.\nThis will cause a hydration error.%s <button> button \n\n  ...\n    <w testID=\"crm.compan...\" style={{flex:1}} contentContainerStyle={{...}} showsVerticalScrollIndicator={false} ...>\n      <s refreshing={false} tintColor=\"#8e8e93\" onRefresh={function onRefres",
+    "<%s> cannot contain a nested %s.\nSee this log for the ancestor stack trace. button <button>"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | บริษัท |  | อ | อันดามัน ทัวร์ | บริษัททัวร์ | 2 | ดีลที่เปิดอยู่ | ฿38,500 | ยอดค้างชำระ | คนในบริษัท  3 | ม | คุณมานพ ศรีสุข | ผู้จัดการ · ผู้ติดต่อหลัก |  | น | คุณนิดา | บัญชี |  | ป | คุณปรีชา | ผู้ติดต่อ | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | ลูกค้าใหม่ | ฿60,000 | เอกสารและยอดค้าง | 4 |  | ความเคลื่อนไหวและไฟล์ | 21 |  |  | จดโน้ต"
+  },
+  {
+   "name": "CompanyMenu",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "In HTML, %s cannot be a descendant of <%s>.\nThis will cause a hydration error.%s <button> button \n\n  ...\n    <w testID=\"crm.compan...\" style={{flex:1}} contentContainerStyle={{...}} showsVerticalScrollIndicator={false} ...>\n      <s refreshing={false} tintColor=\"#8e8e93\" onRefresh={function onRefres",
+    "<%s> cannot contain a nested %s.\nSee this log for the ancestor stack trace. button <button>"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | บริษัท |  | อ | อันดามัน ทัวร์ | บริษัททัวร์ | 2 | ดีลที่เปิดอยู่ | ฿38,500 | ยอดค้างชำระ | คนในบริษัท  3 | ม | คุณมานพ ศรีสุข | ผู้จัดการ · ผู้ติดต่อหลัก |  | น | คุณนิดา | บัญชี |  | ป | คุณปรีชา | ผู้ติดต่อ | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | ลูกค้าใหม่ | ฿60,000 | เอกสารและยอดค้าง | 4 |  | ความเคลื่อนไหวและไฟล์ | 21 |  |  | จดโน้ต | อันดามัน ทัวร์ | แก้ไขข้อมูล |  | เปลี่ยนผู้ดูแล | ธนา |  | เก็บเข้าคลัง"
+  },
+  {
+   "name": "CallLog",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ · ผู้จัดการ | มีโอกาส | สนใจมาก | เบอร์โทร | 0812345678 | อีเมล | manop@andaman.co | ผู้ดูแล | ธนา |  | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | ลูกค้าใหม่ | ฿60,000 | งานติดตาม  1 | โทรยืนยันจำนวนคน | วันนี้ 14:00 |  | งานติดตามใหม่ | ความเคลื่อนไหวและไฟล์ | 12 |  |  | จดโน้ต |  | โทร | คุยกับคุณมานพ ศรีสุขเป็นอย่างไร | โทรออก · 0 นาที 4 วินาที · ทริปดำน้ำกรุ๊ป 12 คน | ติดต่อได้ — คุยแล้ว | ไม่รับสาย | ฝากข้อความ | เบอร์ผิด | นัดงานถัดไป | ยังไม่กำหนด |  | เพิ่มรายละเอียด | บันทึก"
+  },
+  {
+   "name": "DealsTeamAuto",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ 4 | ดีล | ลูกค้า | ลูกค้าใหม่ 1 | ทั้งทีม |  | 1 ดีล · ฿60,000 | ทริปบริษัทประจำปี | ฿60,000 | อันดามัน ทัวร์ | ยังไม่มีงานนัด | ป | "
+  },
+  {
+   "name": "TodayDark",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ 4 | ดีล | ลูกค้า | เลยกำหนด  1 | โทรตามใบเสนอราคา | คุณศิริพร ใจดี · คอร์ส Open Water | เลย 2 วัน |  | วันนี้  3 | โทรยืนยันจำนวนคน | คุณมานพ ศรีสุข · ทริปดำน้ำกรุ๊ป | 14:00 |  | ส่งใบเสนอราคาเรือเหมาลำ | บลูโอเชียน จำกัด | 16:00 | นัดพบที่ร้าน ดูอุปกรณ์ | คุณวิทยา | 17:30 |  | ลูกค้าใหม่ที่ยังไม่ได้ติดต่อ  2 | จ | คุณเจน | มาจากฟอร์มหน้าเว็บ · เมื่อวาน |  | อ | คุณอาทิตย์ | มาจากแชท · 2 ชม. ที่แล้ว |  | "
+  },
+  {
+   "name": "ContactsDark",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | วันนี้ 4 | ดีล | ลูกค้า |  | ของฉัน |  | คน | บริษัท | จ | คุณเจน | มาจากฟอร์มหน้าเว็บ | ใหม่ |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | มีโอกาส |  | ศ | คุณศิริพร ใจดี | ลูกค้าทั่วไป | คุยแล้ว |  | ค | คุณเค็น ทานากะ | บลูโอเชียน จำกัด | คุยแล้ว |  | ว | คุณวิทยา | ลูกค้าทั่วไป | คุยแล้ว |  | อ | คุณอาทิตย์ | มาจากแชท | ใหม่ |  | "
+  },
+  {
+   "name": "ContactDark",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ลูกค้า |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ · ผู้จัดการ | มีโอกาส | สนใจมาก | เบอร์โทร | 0812345678 | อีเมล | manop@andaman.co | ผู้ดูแล | ธนา |  | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | ลูกค้าใหม่ | ฿60,000 | งานติดตาม  1 | โทรยืนยันจำนวนคน | วันนี้ 14:00 |  | งานติดตามใหม่ | ความเคลื่อนไหวและไฟล์ | 12 |  |  | จดโน้ต |  | โทร"
+  },
+  {
+   "name": "Today-en",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | Today 4 | Deals | Customers | Overdue  1 | โทรตามใบเสนอราคา | คุณศิริพร ใจดี · คอร์ส Open Water | 2 days late |  | Today  3 | โทรยืนยันจำนวนคน | คุณมานพ ศรีสุข · ทริปดำน้ำกรุ๊ป | 14:00 |  | ส่งใบเสนอราคาเรือเหมาลำ | บลูโอเชียน จำกัด | 16:00 | นัดพบที่ร้าน ดูอุปกรณ์ | คุณวิทยา | 17:30 |  | New customers not contacted yet  2 | จ | คุณเจน | From the website form · Yesterday |  | อ | คุณอาทิตย์ | From chat · 2 hr ago |  | "
+  },
+  {
+   "name": "Contacts-en",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | CRM |  |  | Today 4 | Deals | Customers |  | Mine |  | People | Companies | จ | คุณเจน | From the website form | New |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | Qualified |  | ศ | คุณศิริพร ใจดี | General customer | Talked |  | ค | คุณเค็น ทานากะ | บลูโอเชียน จำกัด | Talked |  | ว | คุณวิทยา | General customer | Talked |  | อ | คุณอาทิตย์ | From chat | New |  | "
+  },
+  {
+   "name": "Contact-en",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | Customers |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ · ผู้จัดการ | Qualified | สนใจมาก | Phone | 0812345678 | Email | manop@andaman.co | Owner | ธนา |  | Deals  2 | ทริปดำน้ำกรุ๊ป 12 คน | เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | ลูกค้าใหม่ | ฿60,000 | Tasks  1 | โทรยืนยันจำนวนคน | Today 14:00 |  | New follow-up | Activity and files | 12 |  |  | Write note |  | Call"
+  },
+  {
+   "name": "Company-en",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "In HTML, %s cannot be a descendant of <%s>.\nThis will cause a hydration error.%s <button> button \n\n  ...\n    <w testID=\"crm.compan...\" style={{flex:1}} contentContainerStyle={{...}} showsVerticalScrollIndicator={false} ...>\n      <s refreshing={false} tintColor=\"#8e8e93\" onRefresh={function onRefres",
+    "<%s> cannot contain a nested %s.\nSee this log for the ancestor stack trace. button <button>"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | Company |  | อ | อันดามัน ทัวร์ | บริษัททัวร์ | 2 | Open deals | ฿38,500 | Amount owed | People  3 | ม | คุณมานพ ศรีสุข | ผู้จัดการ · Main contact |  | น | คุณนิดา | บัญชี |  | ป | คุณปรีชา | ผู้ติดต่อ | Deals  2 | ทริปดำน้ำกรุ๊ป 12 คน | เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | ลูกค้าใหม่ | ฿60,000 | Documents and balance | 4 |  | Activity and files | 21 |  |  | Write note"
+  },
+  {
+   "name": "TabToday",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | CRM | วันนี้ 4 | ดีล | ลูกค้า |  |  | เลยกำหนด  1 | โทรตามใบเสนอราคา | คุณศิริพร ใจดี · คอร์ส Open Water | เลย 2 วัน |  | วันนี้  3 | โทรยืนยันจำนวนคน | คุณมานพ ศรีสุข · ทริปดำน้ำกรุ๊ป | 14:00 |  | ส่งใบเสนอราคาเรือเหมาลำ | บลูโอเชียน จำกัด | 16:00 | นัดพบที่ร้าน ดูอุปกรณ์ | คุณวิทยา | 17:30 |  | ลูกค้าใหม่ที่ยังไม่ได้ติดต่อ  2 | จ | คุณเจน | มาจากฟอร์มหน้าเว็บ · เมื่อวาน |  | อ | คุณอาทิตย์ | มาจากแชท · 2 ชม. ที่แล้ว |  | "
+  },
+  {
+   "name": "TabContacts",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | CRM | วันนี้ 4 | ดีล | ลูกค้า |  |  |  | ของฉัน |  | คน | บริษัท | จ | คุณเจน | มาจากฟอร์มหน้าเว็บ | ใหม่ |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | มีโอกาส |  | ศ | คุณศิริพร ใจดี | ลูกค้าทั่วไป | คุยแล้ว |  | ค | คุณเค็น ทานากะ | บลูโอเชียน จำกัด | คุยแล้ว |  | ว | คุณวิทยา | ลูกค้าทั่วไป | คุยแล้ว |  | อ | คุณอาทิตย์ | มาจากแชท | ใหม่ |  | "
+  },
+  {
+   "name": "TabContactOpen",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | CRM | วันนี้ 4 | ดีล | ลูกค้า |  |  |  | ของฉัน |  | คน | บริษัท | จ | คุณเจน | มาจากฟอร์มหน้าเว็บ | ใหม่ |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ | มีโอกาส |  | ศ | คุณศิริพร ใจดี | ลูกค้าทั่วไป | คุยแล้ว |  | ค | คุณเค็น ทานากะ | บลูโอเชียน จำกัด | คุยแล้ว |  | ว | คุณวิทยา | ลูกค้าทั่วไป | คุยแล้ว |  | อ | คุณอาทิตย์ | มาจากแชท | ใหม่ |  |  | ลูกค้า |  | ม | คุณมานพ ศรีสุข | อันดามัน ทัวร์ · ผู้จัดการ | มีโอกาส | สนใจมาก | เบอร์โทร | 0812345678 | อีเมล | manop@andaman.co | ผู้ดูแล | ธนา |  | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | ลูกค้าใหม่ | ฿60,000 | งานติดตาม  1 | โทรยืนยันจำนวนคน | วันนี้ 14:00 |  | งานติดตามใหม่ | ความเคลื่อนไหวและไฟล์ | 12 |  |  | จดโน้ต |  | โทร"
+  },
+  {
+   "name": "TabCompanyOpen",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4783/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4783/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "In HTML, %s cannot be a descendant of <%s>.\nThis will cause a hydration error.%s <button> button \n\n  ...\n    <w testID=\"crm.compan...\" style={{flex:1}} contentContainerStyle={{...}} showsVerticalScrollIndicator={false} ...>\n      <s refreshing={false} tintColor=\"#8e8e93\" onRefresh={function onRefres",
+    "<%s> cannot contain a nested %s.\nSee this log for the ancestor stack trace. button <button>"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | CRM | วันนี้ 4 | ดีล | ลูกค้า |  |  |  | ของฉัน |  | คน | บริษัท | อ | อันดามัน ทัวร์ | บริษัททัวร์ · 2 ดีลเปิดอยู่ | บ | บลูโอเชียน จำกัด | 1 ดีลเปิดอยู่ | ร | โรงแรมกะตะ ซีวิว | โรงแรม · ยังไม่มีดีล | ภ | ภูเก็ต อินเตอร์ สคูล | โรงเรียน · ยังไม่มีดีล |  | บริษัท |  | อ | อันดามัน ทัวร์ | บริษัททัวร์ | 2 | ดีลที่เปิดอยู่ | ฿38,500 | ยอดค้างชำระ | คนในบริษัท  3 | ม | คุณมานพ ศรีสุข | ผู้จัดการ · ผู้ติดต่อหลัก |  | น | คุณนิดา | บัญชี |  | ป | คุณปรีชา | ผู้ติดต่อ | ดีล  2 | ทริปดำน้ำกรุ๊ป 12 คน | เสนอราคา | ฿96,000 | ทริปบริษัทประจำปี | ลูกค้าใหม่ | ฿60,000 | เอกสารและยอดค้าง | 4 |  | ความเคลื่อนไหวและไฟล์ | 21 |  |  | จดโน้ต"
+  }
+ ]
+}
