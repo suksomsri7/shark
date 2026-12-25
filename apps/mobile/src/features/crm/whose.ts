@@ -19,6 +19,8 @@ export class WhoseReader {
   /** ที่อยู่บนจอ */
   private seen: Whose | null = null;
   private team = false;
+  /** ผู้ใช้เลือกเองในรอบใช้งานนี้ ⇒ ไม่เปิด "ทั้งทีม" ให้อัตโนมัติอีก */
+  private chosen = false;
   constructor(private readonly deps: WhoseDeps) {}
 
   /** ลองระบบใหม่ ⇒ รหัสของตัวเองต้องถามใหม่ */
@@ -27,6 +29,7 @@ export class WhoseReader {
   }
   /** คืน false = ขอแบบนี้อยู่แล้ว */
   pick(w: Whose): boolean {
+    this.chosen = true;
     if (w === this.view) return false;
     this.view = w;
     return true;
@@ -43,19 +46,24 @@ export class WhoseReader {
       if (!this.me) return { ...(await this.deps.board()), whose: "team", canTeam: false }; // ไม่มี "ของฉัน"
       if (view === "team") return { ...(await this.deps.board()), whose: view, canTeam: true };
       const mine = await this.deps.board(this.me);
+      // 🔴 ของตัวเองเป็นศูนย์: ห้ามบอกว่า "ยังไม่มีดีล" ก่อนรู้ว่าทั้งทีมก็ไม่มี — ถามไม่ได้ = โหลดไม่สำเร็จทั้งครั้ง (มีปุ่มลองใหม่)
+      //   ทีมมีดีลแต่ของตัวเองไม่มี และผู้ใช้ยังไม่ได้เลือกเอง = เปิดเป็น "ทั้งทีม" ให้เลย (มติเจ้าของ 26 ธ.ค.)
+      if (totalOf(mine.cols) === 0) {
+        const all = await this.deps.board();
+        const more = totalOf(all.cols) > 0;
+        if (more) this.team = true;
+        if (more && !this.chosen) return { ...all, whose: "team", canTeam: true };
+        return { ...mine, whose: view, canTeam: this.team };
+      }
       if (!this.team) {
-        const ask = this.deps.board().then((all) => totalOf(all.cols) > totalOf(mine.cols));
-        // 🔴 ของตัวเองเป็นศูนย์: ห้ามบอกว่า "ยังไม่มีดีล" ก่อนรู้ว่าทั้งทีมก็ไม่มี — ถามไม่ได้ = โหลดไม่สำเร็จทั้งครั้ง (มีปุ่มลองใหม่)
-        if (totalOf(mine.cols) === 0) this.team = await ask;
-        else
-          ask.then(
-            (more) => {
-              if (!more) return;
-              this.team = true;
-              this.deps.onTeam();
-            },
-            () => {}, // ตัวเลือก "ทั้งทีม" แค่ยังไม่ขึ้น · โหลดครั้งหน้าถามใหม่
-          );
+        this.deps.board().then(
+          (all) => {
+            if (totalOf(all.cols) <= totalOf(mine.cols)) return;
+            this.team = true;
+            this.deps.onTeam();
+          },
+          () => {}, // ตัวเลือก "ทั้งทีม" แค่ยังไม่ขึ้น · โหลดครั้งหน้าถามใหม่
+        );
       }
       return { ...mine, whose: view, canTeam: this.team };
     } catch (e) {
