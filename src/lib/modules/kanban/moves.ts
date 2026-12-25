@@ -50,7 +50,14 @@ export type MoveCardInput = {
 };
 
 export type MoveCardResult =
-  | { ok: true; position: string; placedAt: "between" | "end"; card: KanbanCard }
+  | {
+      ok: true;
+      position: string;
+      placedAt: "between" | "end";
+      card: KanbanCard;
+      /** ที่เดิมก่อนย้าย อ่านหลังได้ล็อก (K3f · ใช้ย้อนกลับ) */
+      from: { columnId: string; position: string | null; completedAt: Date | null };
+    }
   | { ok: false; code: MoveCardFailCode; message: string };
 
 const fail = (code: MoveCardFailCode, message: string): MoveCardResult => ({ ok: false, code, message });
@@ -243,7 +250,7 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
     // อ่านซ้ำ "หลังได้ล็อก" — ระหว่างที่รอคิว คนอื่นอาจเก็บการ์ด/คอลัมน์ไปแล้ว
     const fresh = await tx.kanbanCard.findFirst({
       where: { id: card.id, tenantId: ctx.tenantId, systemId: ctx.systemId },
-      select: { id: true, columnId: true, boardId: true, status: true, cardNo: true, title: true, completedAt: true },
+      select: { id: true, columnId: true, boardId: true, status: true, cardNo: true, title: true, completedAt: true, position: true },
     });
     if (!fresh) return fail("NOT_FOUND", "ไม่พบการ์ดนี้");
     if (fresh.status !== "ACTIVE") return fail("CARD_ARCHIVED", "การ์ดนี้ถูกเก็บเข้าคลังไปแล้ว");
@@ -362,7 +369,7 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
     // rebalance/renumber เขียนทับ position+sortOrder ด้วย SQL ดิบไปแล้ว (Prisma ไม่รู้)
     // → อ่านแถวจริงกลับมาให้ผู้เรียกเสมอ ไม่ส่งค่าที่ค้างอยู่ใน `updated` กลับไปหลอกจอ
     const finalCard = await tx.kanbanCard.findFirstOrThrow({ where: { id: fresh.id } });
-    return { ok: true as const, position: finalCard.position ?? position, placedAt: nb.placedAt, card: finalCard };
+    return { ok: true as const, position: finalCard.position ?? position, placedAt: nb.placedAt, card: finalCard, from: { columnId: fresh.columnId, position: fresh.position, completedAt: fresh.completedAt } };
   }, TX_OPTS);
 
   // K1.14 — สัญญาณ "บอร์ดนี้มีของใหม่" ยิง **หลัง commit** เท่านั้น และไม่บล็อกผลลัพธ์ที่ผู้ใช้รอ

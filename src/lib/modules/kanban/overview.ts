@@ -69,6 +69,23 @@ export async function openCountsByBoard(ctx: KanbanCtx, boardIds: string[], now:
   return new Map(open.map((r) => [r.boardId, { open: r._count._all, overdue: lateOf.get(r.boardId) ?? 0 }]));
 }
 
+/** งานค้างที่ไม่มีใครรับ (K3f · `boards.summary`) — นิยามเดียวกับตัวกรอง `assignee=none` ของภาพรวม: ไม่มีทั้งช่องเดิมและตารางผู้รับผิดชอบ */
+export function openUnassignedCount(ctx: KanbanCtx, boardId: string): Promise<number> {
+  return prisma.kanbanCard.count({ where: { ...openCardsWhere(ctx, [boardId]), assigneeUserId: null, assignees: { none: {} } } });
+}
+
+/** ตัวเลข 4 ค่าจากชุดงานค้าง (หัวหน้าเพจ + `filteredTotals`) */
+function totalsOf(cards: readonly { id: string; dueAt: Date | null }[], now: Date): CrossBoardTotalsDto {
+  const totals: CrossBoardTotalsDto = { open: cards.length, overdue: 0, dueToday: 0, dueWeek: 0 };
+  for (const c of cards) {
+    const bucket = dueBucketOf({ id: c.id, title: "", dueAt: c.dueAt, completedAt: null }, now.getTime());
+    if (bucket === "overdue") totals.overdue++;
+    else if (bucket === "today") totals.dueToday++;
+    else if (bucket === "week") totals.dueWeek++;
+  }
+  return totals;
+}
+
 const MAX_PAGE_SIZE = 200;
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -121,7 +138,7 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
   });
 
-  const empty = (): CrossBoardResult => ({ rows: [], total: 0, page, pageSize, boards: [] });
+  const empty = (): CrossBoardResult => ({ rows: [], total: 0, page, pageSize, boards: [], filteredTotals: totalsOf([], opts.now) });
   if (boards.length === 0) return empty();
 
   const boardNameOf = new Map(boards.map((b) => [b.id, b.name]));
@@ -289,7 +306,7 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
   const chips = await linkChipsOfCards(ctx, actor, rows.map((r) => r.id));
   for (const row of rows) row.links = chips.get(row.id) ?? [];
 
-  const result: CrossBoardResult = { rows, total: sorted.length, page, pageSize, boards: boardDtos };
+  const result: CrossBoardResult = { rows, total: sorted.length, page, pageSize, boards: boardDtos, filteredTotals: totalsOf(matched, opts.now) };
   if (opts.group) result.groups = groupCrossBoardRows(sorted, opts.group, opts.now);
   return result;
 }
@@ -314,15 +331,7 @@ export async function crossBoardTotals(ctx: KanbanCtx, actor: KanbanActor, opts:
     select: { id: true, dueAt: true },
   });
 
-  const nowMs = opts.now.getTime();
-  const totals: CrossBoardTotalsDto = { open: cards.length, overdue: 0, dueToday: 0, dueWeek: 0 };
-  for (const c of cards) {
-    const bucket = dueBucketOf({ id: c.id, title: "", dueAt: c.dueAt, completedAt: null }, nowMs);
-    if (bucket === "overdue") totals.overdue++;
-    else if (bucket === "today") totals.dueToday++;
-    else if (bucket === "week") totals.dueWeek++;
-  }
-  return totals;
+  return totalsOf(cards, opts.now);
 }
 
 /** เรียงแถวข้ามบอร์ด — `position` = ลำดับบอร์ด→คอลัมน์→ตำแหน่งเดิม (คงลำดับที่ประกอบมา) ตัวอื่นเรียงใหม่แบบเสถียร */

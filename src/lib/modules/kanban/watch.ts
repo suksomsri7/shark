@@ -200,8 +200,9 @@ async function whoCanOpen(tenantId: string, cardId: string, userIds: string[]): 
 
 /** ผู้รับผิดชอบที่มองไม่เห็นบอร์ดของการ์ดนี้ (K3e) — บอกคนที่ย้ายการ์ด · ไม่ถอดใครออก ไม่เพิ่มใครเข้าบอร์ด */
 export async function assigneesWhoCannotOpen(ctx: KanbanCtx, cardId: string): Promise<{ userId: string; name: string }[]> {
-  const card = await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { assigneeUserId: true, assignees: { select: { userId: true }, orderBy: { assignedAt: "asc" } } } });
-  const ids = [...new Set([...(card?.assigneeUserId ? [card.assigneeUserId] : []), ...(card?.assignees ?? []).map((a) => a.userId)])];
+  const card = await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { assigneeUserId: true, assignees: { select: { userId: true }, orderBy: { assignedAt: "asc" } }, checklists: { select: { items: { where: { done: false, assigneeUserId: { not: null } }, select: { assigneeUserId: true } } } } } });
+  const onSteps = (card?.checklists ?? []).flatMap((c) => c.items.map((i) => i.assigneeUserId!)); // คนที่รับเฉพาะขั้นตอนที่ยังไม่ติ๊ก (K3f r3)
+  const ids = [...new Set([...(card?.assigneeUserId ? [card.assigneeUserId] : []), ...(card?.assignees ?? []).map((a) => a.userId), ...onSteps])];
   if (ids.length === 0) return [];
   const open = await whoCanOpen(ctx.tenantId, cardId, ids);
   const out = ids.filter((id) => !open.has(id));
@@ -215,7 +216,9 @@ export async function assigneesWhoCannotOpen(ctx: KanbanCtx, cardId: string): Pr
  */
 export async function reminderTargets(tenantId: string, cardId: string, userIds: string[]): Promise<string[]> {
   if (userIds.length === 0) return userIds;
-  const moved = await prisma.kanbanActivity.count({ where: { tenantId, cardId, type: "CARD_MOVED", data: { path: ["crossBoard"], equals: "in" } } });
+  // งานประจำ: ลูกที่สร้างรอบถัดไปไม่มีประวัติย้ายของตัวเอง — ดูของแม่ด้วย (K3f r1)
+  const card = await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId }, select: { recurrenceParentId: true } });
+  const moved = await prisma.kanbanActivity.count({ where: { tenantId, cardId: { in: [cardId, ...(card?.recurrenceParentId ? [card.recurrenceParentId] : [])] }, type: "CARD_MOVED", data: { path: ["crossBoard"], equals: "in" } } });
   if (moved === 0) return userIds;
   const open = await whoCanOpen(tenantId, cardId, userIds);
   return userIds.filter((u) => open.has(u));

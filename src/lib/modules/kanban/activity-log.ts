@@ -56,6 +56,12 @@ function stamp(): Date {
  * });
  * ```
  */
+/** หลายรายการในคำสั่งเดียว (K3f · ย้อนทั้งชุด) — เวลาไล่ลำดับเดียวกับเรียก `logActivity` ทีละแถว */
+export async function logActivities(db: ActivityDb, inputs: readonly LogActivityInput[]): Promise<void> {
+  if (inputs.length === 0) return;
+  await db.kanbanActivity.createMany({ data: inputs.map(activityRow) });
+}
+
 /** ผสม `automation` เข้า data โดยไม่ทับคีย์เดิม (data ปกติเป็น object; ถ้าไม่ใช่ก็ปล่อยผ่าน) */
 function mergeAutomation(
   data: Prisma.InputJsonValue | undefined,
@@ -70,16 +76,18 @@ function mergeAutomation(
 }
 
 export async function logActivity(db: ActivityDb, input: LogActivityInput): Promise<void> {
-  await db.kanbanActivity.create({
-    data: {
-      tenantId: input.tenantId,
-      boardId: input.boardId,
-      cardId: input.cardId ?? null,
-      actorUserId: input.actorUserId ?? null,
-      type: input.type,
-      data: mergeAutomation(input.data, input.automation),
-      createdAt: input.createdAt ?? stamp(),
-    },
-  });
+  await db.kanbanActivity.create({ data: activityRow(input) });
+}
+
+function activityRow(input: LogActivityInput) {
+  return {
+    tenantId: input.tenantId,
+    boardId: input.boardId,
+    cardId: input.cardId ?? null,
+    actorUserId: input.actorUserId ?? null,
+    type: input.type,
+    data: mergeAutomation(input.data, input.automation),
+    createdAt: input.createdAt ?? stamp(),
+  } satisfies Prisma.KanbanActivityCreateManyInput;
 }
 

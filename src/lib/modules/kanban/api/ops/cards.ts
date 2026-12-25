@@ -31,6 +31,7 @@ import {
   findBulkProblem,
   getCardDetail,
   getCardFullDetail,
+  moveTrail,
   descriptionToText,
   restoreCard,
   setCardAssignees,
@@ -46,8 +47,9 @@ import { assertBoardOpen, assertBoardRole, assertCardRole, boardOfActiveColumn, 
 import { mirrorCard } from "../../mirror";
 import { moveCard } from "../../moves";
 import { moveCardToBoard, type MoveToBoardFailCode } from "../../move-to-board";
-import { completeCard, issueArchiveUndoToken, issueMoveToBoardUndoToken, reopenCard, undoDetailed } from "../../my-tasks";
+import { completeCard, issueArchiveUndoToken, issueCardSetUndoToken, issueMoveToBoardUndoToken, reopenCard, undoDetailed } from "../../my-tasks";
 import { describeRecurrence, setCardRecurrence } from "../../recurrence";
+import type { CardSetUndo, CardTrail } from "../../undo-set";
 import { assigneesWhoCannotOpen } from "../../watch";
 import { KANBAN_LIMITS } from "../../limits";
 import { descriptionFromInput } from "../../sanitize";
@@ -345,13 +347,14 @@ const cardsMove = defineKanbanOp({
   path: "/cards/{id}/move",
   kind: "write",
   action: "kanban.card.move",
-  summary: "Move a card to another column and/or another position, by naming its new neighbours.",
+  summary: "Move a card to another column and/or another position, by naming its new neighbours. `undoToken` for POST /undo (5 minutes, single use) puts it back in its old column and place with its old completion time; null when the card stayed in its column or the key has no owning user.",
   label: "ย้ายการ์ดงาน",
   tool: { name: "kanban_move_card", hint: "Use this to move a task to another column, for example into 'doing' or 'done'." },
   input: cardsMoveInput,
   test: "K1.15-S2.7",
   async handler({ actor, params, input }) {
-    const res = await moveCard(kanbanCtxOf(actor), {
+    const ctx = kanbanCtxOf(actor);
+    const res = await moveCard(ctx, {
       cardId: params.id!,
       toColumnId: input.toColumnId,
       beforeCardId: input.beforeCardId ?? null,
@@ -359,6 +362,8 @@ const cardsMove = defineKanbanOp({
       ...(input.force !== undefined ? { force: input.force } : {}),
     });
     if (!res.ok) throw moveFailure(res.code, res.message);
+    // K3f: ย้ายข้ามคอลัมน์ย้อนได้ตรงที่เดิมพร้อมเวลาเสร็จเดิม (ย้ายกลับเองด้วยคำสั่งนี้ = เวลาเสร็จเป็นตอนที่ย้าย) · ย้ายแล้ว ⇒ ออก token ไม่ได้ไม่ทำให้ล้ม
+    const undo = res.from.columnId === res.card.columnId ? [] : [{ id: res.card.id, move: moveTrail(res.from, res.card.columnId) }];
     return {
       ok: true,
       cardId: res.card.id,
@@ -366,6 +371,7 @@ const cardsMove = defineKanbanOp({
       position: res.position,
       placedAt: res.placedAt,
       completedAt: res.card.completedAt ? res.card.completedAt.toISOString() : null,
+      undoToken: await issueCardSetUndoToken(ctx, "card.move", { boardId: res.card.boardId, cards: undo }).catch(() => null),
     };
   },
 });
@@ -909,6 +915,21 @@ const cardsSetDue = defineKanbanOp({
 
 // ───────────────────────── K2a: เลิกทำ · หลายใบพร้อมกัน ─────────────────────────
 
+// K3f: เตรียมไว้ให้ฐานเปิด (วิธีเปิด: หัวไฟล์ `ops/misc.ts`) · ชั้นของ `undo` ตาม `KanbanUndoToken.kind` — ตารางใน K3f-notes.md
+export const UNDO_TOOL: ApiOpTool = { name: "kanban_undo", hint: "Use this right after a change that returned an undoToken, when the person says it was a mistake." };
+/** ชั้น 2 → 3 */
+export const CARDS_BULK_TOOL: ApiOpTool = { name: "kanban_bulk_update_cards", hint: "Use this to move, assign, label or set the due date of many tasks of one board at once. For one task use the single-task tools." };
+/** ชั้น 4 */
+export const CARDS_BULK_ARCHIVE_TOOL: ApiOpTool = { name: "kanban_bulk_archive_cards", hint: "Use this to put many tasks of one board in the archive at once.", risk: "DESTRUCTIVE" };
+
+/** สิทธิ์ของคนที่ย้อนชุด (ตรวจซ้ำ เผื่อถูกถอนใน 5 นาที) = สิทธิ์ของคำสั่งไป · คีย์ต้องมีเท่าคำสั่งไปด้วย (ย้าย/เก็บ) */
+function assertMayUndoSet(actor: ApiActor, kind: string, payload: unknown): void {
+  const main = kind === "card.move" ? "kanban.card.move" : "kanban.card.update";
+  if (!actor.can(main)) throw nothingWritten(new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "Undoing this needs the permission of the command being undone.", `ต้องการสิทธิ์ ${main}`));
+  if (kind === "cards.bulkArchive") assertKeyScope(actor, "kanban.card.delete");
+  if (kind === "cards.bulk" && (payload as CardSetUndo).cards.some((c) => c.move)) assertKeyScope(actor, "kanban.card.move");
+}
+
 const undoOp = defineKanbanOp({
   id: "undo",
   method: "POST",
@@ -917,12 +938,17 @@ const undoOp = defineKanbanOp({
   // เท่าปุ่ม "เลิกทำ" บนเว็บ: ชั้น 1 แค่อ่านบอร์ดได้ — ด่านจริงคือเจ้าของ token + บทบาท EDITOR ใน moveCard/restoreCard
   action: "kanban.board.read",
   summary:
-    "Undo completing or archiving a card, or moving it to another board, with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. A key also needs the scope of the command being undone: kanban.card.move for complete, kanban.card.delete for archive, kanban.card.move, kanban.card.create and kanban.card.delete for a move to another board (people need these too).",
+    "Undo completing, archiving or moving a card, moving it to another board, or a whole bulk change (`restored` counts the cards taken back; `skipped` lists cards somebody changed since, which are left alone), with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. A key also needs the scope of the command being undone: kanban.card.move for complete, kanban.card.delete for archive, kanban.card.move, kanban.card.create and kanban.card.delete for a move to another board (people need these too).",
   label: "เลิกทำ",
-  input: z.object({ token: z.string().min(1).max(100).describe("`undoToken` from POST /cards/{id}/complete, POST /cards/{id}/move-to-board or DELETE /cards/{id}.") }).strict(),
+  // tool: UNDO_TOOL,
+  input: z.object({ token: z.string().min(1).max(100).describe("`undoToken` from POST /cards/{id}/complete, POST /cards/{id}/move, POST /cards/{id}/move-to-board, DELETE /cards/{id} or the two bulk calls.") }).strict(),
   test: "NK2A-13.S1",
   async handler({ actor, input }) {
-    const res = await undoDetailed(kanbanCtxOf(actor), input.token, (kind) => (kind === "card.moveToBoard" ? assertMayMoveToBoard(actor) : assertKeyScope(actor, kind === "card.archive" ? "kanban.card.delete" : "kanban.card.move")));
+    const res = await undoDetailed(kanbanCtxOf(actor), input.token, (kind, payload) => {
+      if (kind === "card.moveToBoard") assertMayMoveToBoard(actor);
+      else if (kind === "card.archive" || kind === "card.complete") assertKeyScope(actor, kind === "card.archive" ? "kanban.card.delete" : "kanban.card.move");
+      else assertMayUndoSet(actor, kind, payload);
+    });
     if (res.ok) return res;
     if (res.code === "MOVE_REJECTED") {
       throw new ApiError(409, "state_conflict", `เลิกทำไม่ได้ — ${res.message}`, "The card could not be moved back to its previous place. Move it with POST /cards/{id}/move or /move-to-board instead.");
@@ -935,9 +961,15 @@ const bulkIds = z
   .array(z.string().min(1).max(40))
   .min(1)
   .max(KANBAN_LIMITS.bulkMax)
-  .describe(`Cards to change, all on this board. Up to ${KANBAN_LIMITS.bulkMax}. One id that is not on the board rejects the whole call.`);
+  .describe(`Cards to change, all on this board. Up to ${KANBAN_LIMITS.bulkMax}. One id that is not on the board rejects the whole call, unless skipProblems is true.`);
 const userIdList = z.array(z.string().min(1).max(40)).min(1).max(20);
 const labelIdList = z.array(z.string().min(1).max(40)).min(1).max(20);
+
+/** K3f — ใบที่ทำไม่ได้: ปริยาย = ปฏิเสธทั้งคำสั่ง (สัญญาเดิม) · `true` = ข้ามใบนั้น บอกเหตุใน `skipped` */
+const skipProblems = z
+  .boolean()
+  .optional()
+  .describe("false (default): one card that cannot take the change rejects the whole call. true: such cards are left alone and listed in `skipped` with the reason, the rest are changed. A card that is not on this board, whatever the cause, is reported the same way.");
 
 const cardsBulkInput = z
   .object({
@@ -948,16 +980,26 @@ const cardsBulkInput = z
     addLabelIds: labelIdList.optional().describe("Labels of this board to add to every card."),
     removeLabelIds: labelIdList.optional().describe("Labels to take off every card."),
     dueAt: isoDate.nullable().optional().describe("Due date and time for every card. null clears it."),
+    skipProblems,
   })
   .strict()
-  .refine((v) => Object.entries(v).some(([k, x]) => k !== "cardIds" && x !== undefined), "Send at least one change besides cardIds.");
+  .refine((v) => Object.entries(v).some(([k, x]) => k !== "cardIds" && k !== "skipProblems" && x !== undefined), "Send at least one change besides cardIds.");
 
 /** ตรวจครบก่อน (`assertBulkTargets` + `findBulkProblem`) แล้วเรียกตัวเดียวกับหน้าเว็บ · เหตุผลรายใบกรองข้อความเทคนิคออก */
-async function runBulk(actor: ApiActor, boardId: string, cardIds: string[], patch: BulkUpdatePatch): Promise<BulkUpdateResult & { ok: true }> {
+async function runBulk(actor: ApiActor, boardId: string, cardIds: string[], patch: BulkUpdatePatch, skip = false): Promise<BulkUpdateResult & { ok: true; undoToken: string | null }> {
   const ctx = kanbanCtxOf(actor);
-  const ids = [...new Set(cardIds)];
-  const cards = await assertBulkTargets(ctx, boardId, ids, patch);
-  const problem = await findBulkProblem(ctx, cards, patch);
+  const wanted = [...new Set(cardIds)];
+  const onBoard = new Map((await assertBulkTargets(ctx, boardId, wanted, patch, { allowMissing: skip })).map((c) => [c.id, c]));
+  const left: BulkUpdateResult["skipped"] = wanted.filter((id) => !onBoard.has(id)).map((id) => ({ id, reason: "ไม่พบการ์ดนี้ในบอร์ดนี้" }));
+  let cards = wanted.flatMap((id) => onBoard.get(id) ?? []);
+  let problem = await findBulkProblem(ctx, cards, patch);
+  while (skip && problem) {
+    const out = new Set(cards.filter((c) => problem!.cardIds.includes(c.id)).slice(problem.room ?? 0).map((c) => c.id));
+    left.push(...[...out].map((id) => ({ id, reason: problem!.reasonTh })));
+    cards = cards.filter((c) => !out.has(c.id));
+    problem = out.size > 0 && cards.length > 0 ? await findBulkProblem(ctx, cards, patch) : null;
+  }
+  const ids = cards.map((c) => c.id);
   if (problem) {
     const details = problem.cardIds.map((id) => ({ path: "cardIds", message: id }));
     const [status, code] = problem.kind === "invalid" ? ([422, "validation"] as const) : ([409, "state_conflict"] as const);
@@ -966,11 +1008,15 @@ async function runBulk(actor: ApiActor, boardId: string, cardIds: string[], patc
   }
   // ใบที่อยู่ในคลังแล้ว: ไม่ส่งเข้า `archiveCard` ซ้ำ (จะได้ประวัติ "เก็บเข้าคลัง" สองแถว)
   const already = new Set(patch.archive ? cards.filter((c) => c.status === "ARCHIVED").map((c) => c.id) : []);
-  const res = await bulkUpdate(ctx, ids.filter((id) => !already.has(id)), patch);
+  const trails: CardTrail[] = [];
+  const res = await bulkUpdate(ctx, ids.filter((id) => !already.has(id)), patch, trails);
+  const undoToken = await issueCardSetUndoToken(ctx, patch.archive ? "cards.bulkArchive" : "cards.bulk", { boardId, cards: trails }).catch(() => null);
   return {
     ok: true,
     updated: res.updated,
+    undoToken,
     skipped: [
+      ...left,
       ...[...already].map((id) => ({ id, reason: "การ์ดนี้อยู่ในคลังอยู่แล้ว" })),
       ...res.skipped.map((s) => ({ id: s.id, reason: isSafeUserMessage(s.reason) ? s.reason : GENERIC_ACTION_FAILED })),
     ],
@@ -984,14 +1030,15 @@ const cardsBulk = defineKanbanOp({
   kind: "write",
   action: "kanban.card.update",
   summary:
-    "Change many cards of one board at once: move, assign, label or set the due date. Everything is checked before anything is written: if one card cannot take the change (target column without room under its WIP limit, start date after the new due date, archived card in a move, people or labels of a mirror card), the whole call is rejected, nothing changes and `details` lists the cards. `skipped` is only for cards that someone else changed while the call was running; read such a card again before retrying, because part of the change may already be on it.",
+    "Change many cards of one board at once: move, assign, label or set the due date. Everything is checked before anything is written: if one card cannot take the change (target column without room under its WIP limit, start date after the new due date, archived card in a move, people or labels of a mirror card), the whole call is rejected, nothing changes and `details` lists the cards. `skipped` is only for cards that someone else changed while the call was running; read such a card again before retrying, because part of the change may already be on it. Set `skipProblems` to change the cards that can take it and list the others in `skipped`. `undoToken` for POST /undo (5 minutes, single use; null when nothing changed or the key has no owning user) takes the whole call back in one request: column, place, people, labels, due date with its reminder and the old completion time. Cards that were changed again since are left alone. Automation rules and notifications run per card, exactly as if each card had been changed by hand.",
   label: "แก้ไขการ์ดหลายใบพร้อมกัน",
+  // tool: CARDS_BULK_TOOL,
   input: cardsBulkInput,
   test: "NK2A-14.S1",
   async handler({ actor, params, input }) {
     if (input.toColumnId) assertKeyScope(actor, "kanban.card.move");
-    const { cardIds, dueAt, ...rest } = input;
-    return runBulk(actor, params.id!, cardIds, { ...rest, ...(dueAt !== undefined ? { dueAt: toDate(dueAt) ?? null } : {}) });
+    const { cardIds, dueAt, skipProblems: skip, ...rest } = input;
+    return runBulk(actor, params.id!, cardIds, { ...rest, ...(dueAt !== undefined ? { dueAt: toDate(dueAt) ?? null } : {}) }, skip);
   },
 });
 
@@ -1002,18 +1049,20 @@ const cardsBulkArchive = defineKanbanOp({
   // แยกจาก `cards.bulk` เพื่อให้ชั้นความเสี่ยงเท่ากับ `cards.archive` (danger) — ไม่ใช่ทางลัดเลี่ยง confirm/reason
   kind: "danger",
   action: "kanban.card.update",
-  summary: "Archive many cards of one board at once. Each can be brought back with POST /cards/{id}/restore. Cards that are already archived are left as they are and listed in `skipped`. A key also needs the scope kanban.card.delete.",
+  summary: "Archive many cards of one board at once. Each can be brought back with POST /cards/{id}/restore. Cards that are already archived are left as they are and listed in `skipped`. `undoToken` for POST /undo (5 minutes, single use; null when nothing changed or the key has no owning user) takes the whole call back in one request: the cards return to their old place. A key also needs the scope kanban.card.delete.",
   label: "เก็บการ์ดหลายใบเข้าคลัง",
-  input: z.object({ cardIds: bulkIds, reason: z.string().min(5).describe("Why the cards are being archived. Stored in the audit log.") }).strict(),
+  // tool: CARDS_BULK_ARCHIVE_TOOL,
+  input: z.object({ cardIds: bulkIds, skipProblems, reason: z.string().min(5).describe("Why the cards are being archived. Stored in the audit log.") }).strict(),
   test: "NK2A-14.S1c",
   async handler({ actor, params, input }) {
     assertKeyScope(actor, "kanban.card.delete");
-    return runBulk(actor, params.id!, input.cardIds, { archive: true });
+    return runBulk(actor, params.id!, input.cardIds, { archive: true }, input.skipProblems);
   },
 });
 
 /** ใช้คิด `viewerCan` ของ boards.get */
 export const CARDS_RESTORE = cardsRestore;
+export const CARDS_BULK = { update: cardsBulk, archive: cardsBulkArchive };
 
 export const CARDS_OPS: ApiOp[] = [
   cardsList,

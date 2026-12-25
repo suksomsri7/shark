@@ -15,6 +15,13 @@ import { kanbanCtxOf } from "../actor";
 import { assertKeyScope, boardOpenOrRetry } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 
+// K3f: เตรียมไว้ให้ฐานเปิด — วิธีเปิด: หัวไฟล์ `ops/misc.ts`
+/** ชั้น 1 — ของผู้เชื่อมต่อเอง */
+export const INBOX_LIST_TOOL: ApiOpTool = { name: "kanban_list_inbox", hint: "Use this to see what the person jotted down and has not sorted onto a board yet." };
+/** ชั้น 2 ทั้งสอง */
+export const INBOX_MOVE_TOOL: ApiOpTool = { name: "kanban_inbox_to_board", hint: "Use this to turn an inbox item into a task on a board." };
+export const INBOX_DISMISS_TOOL: ApiOpTool = { name: "kanban_inbox_dismiss", hint: "Use this when an inbox item is not needed. kanban_inbox_reopen brings it back." };
+
 const inboxList = defineKanbanOp({
   id: "inbox.list",
   method: "GET",
@@ -23,6 +30,7 @@ const inboxList = defineKanbanOp({
   action: "kanban.board.read",
   summary: "Open items of the task inbox belonging to the user this key was created by, newest first.",
   label: "รายการกล่องงานเข้า",
+  // tool: INBOX_LIST_TOOL,
   test: "K2.12-S3.1",
   async handler({ actor }) {
     const ctx = kanbanCtxOf(actor);
@@ -71,6 +79,7 @@ const inboxMove = defineKanbanOp({
   action: "kanban.card.create",
   summary: "Turn an inbox item into a real card on a board and close the inbox item. 409 when the board is archived; the item stays in the inbox.",
   label: "ส่งเข้าบอร์ด",
+  // tool: INBOX_MOVE_TOOL,
   input: inboxMoveInput,
   test: "K2.12-S3.1",
   async handler({ actor, params, input }) {
@@ -95,6 +104,7 @@ const inboxDismiss = defineKanbanOp({
   action: "kanban.board.read",
   summary: "Close an inbox item without making a card. Only the owner of the inbox can do this, and only while the item is open; anything else is 404. A key also needs the scope kanban.card.create, and POST /inbox/{id}/reopen brings the item back.",
   label: "ไม่เอาแล้ว (ปิดรายการในกล่องงานเข้า)",
+  // tool: INBOX_DISMISS_TOOL,
   test: "NK2A-15.S1",
   async handler({ actor, params }) {
     assertKeyScope(actor, inboxQuickAdd.action); // คนเท่าเว็บ · คีย์อ่านอย่างเดียวต้องไม่ปิดงานที่รอทำ

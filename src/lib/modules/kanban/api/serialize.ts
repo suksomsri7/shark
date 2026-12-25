@@ -62,6 +62,8 @@ export type ApiCardRow = {
   position: string | null;
   sortOrder: number;
   assigneeUserId: string | null;
+  /** ใบสะท้อน (K3f) — คน/กำหนดส่ง/ป้ายของจริงอยู่ที่ต้นฉบับ ช่องในแถวนี้ว่าง */
+  isMirror: boolean;
   labels: string[];
   dueAt: string | null;
   startAt: string | null;
@@ -88,6 +90,7 @@ export function cardRow(c: KanbanCard): ApiCardRow {
     position: c.position,
     sortOrder: c.sortOrder,
     assigneeUserId: c.assigneeUserId,
+    isMirror: c.mirrorOfId !== null,
     labels: labelNames(c.labels),
     dueAt: iso(c.dueAt),
     startAt: iso(c.startAt),

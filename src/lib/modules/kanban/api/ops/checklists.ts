@@ -32,6 +32,11 @@ import { iso } from "../serialize";
 /** ชั้น 2 */
 export const CHECKLIST_ITEM_CREATE_TOOL: ApiOpTool = { name: "kanban_add_checklist_item", hint: "Use this to add a step to a checklist that already exists on a task. Get the checklist id from kanban_card_detail." };
 
+/** ชั้น 2 (K3f) — แก้ข้อความ = ข้อความเดิมหาย ฐานตั้งเป็นข้อเสนอเอง (`risk-tiers.ts` byInput) */
+export const CHECKLIST_ITEM_UPDATE_TOOL: ApiOpTool = { name: "kanban_update_checklist_item", hint: "Use this to tick or untick a step of a task, or change its text, person or date. Get the item id from kanban_card_detail." };
+/** ชั้น 4 — ลบถาวร */
+export const CHECKLIST_ITEM_DELETE_TOOL: ApiOpTool = { name: "kanban_delete_checklist_item", hint: "Use this only when a step should disappear for good. To mark it done use kanban_update_checklist_item.", risk: "DESTRUCTIVE" };
+
 /** ขั้นตอนของการ์ดในบอร์ดที่มองไม่เห็น = คำตอบเดียวกับไม่มีจริง (K3c) */
 const LIST_NOT_FOUND_TH = "ไม่พบเช็คลิสต์นี้";
 const ITEM_NOT_FOUND_TH = "ไม่พบรายการเช็คลิสต์นี้";
@@ -201,6 +206,7 @@ const itemsUpdate = defineKanbanOp({
   action: "kanban.card.update",
   summary: "Change the text, assignee or due date of one checklist item, and/or tick it off. Sending only done just ticks it.",
   label: "แก้/ติ๊กรายการเช็คลิสต์",
+  // tool: CHECKLIST_ITEM_UPDATE_TOOL,
   input: itemUpdateInput,
   test: "K1.15-S1.3",
   async handler({ actor, params, input }) {
@@ -230,6 +236,7 @@ const itemsDelete = defineKanbanOp({
   action: "kanban.card.update",
   summary: "Delete one checklist item.",
   label: "ลบรายการเช็คลิสต์",
+  // tool: CHECKLIST_ITEM_DELETE_TOOL,
   test: "K1.15-S1.2",
   async handler({ actor, params }) {
     await hideNotFound(ITEM_NOT_FOUND_TH, () => deleteItem(kanbanCtxOf(actor), params.id!));

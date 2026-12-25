@@ -7,7 +7,11 @@ import { z } from "zod";
 import { crossBoardTotals, listCrossBoard } from "../../overview";
 import { calendarMonthWindow, listSystemCalendar } from "../../system-calendar";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
+import type { ApiOpTool } from "@/lib/api/op";
 import { defineKanbanOp, type ApiOp } from "../op";
+
+/** ชั้น 1 (K3f) — วิธีเปิด: หัวไฟล์ `ops/misc.ts` */
+export const OVERVIEW_TOOL: ApiOpTool = { name: "kanban_overview", hint: "Use this to answer what is open or overdue across all boards, for everyone or for one person. For one board use kanban_board_summary." };
 
 const DAY_MS = 86_400_000;
 const MAX_RANGE_DAYS = 366;
@@ -22,8 +26,9 @@ const overview = defineKanbanOp({
   path: "/overview",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Open cards of every board the caller can see in one table, with filters, grouping, sorting and paging, plus four totals (open, overdue, due today, due this week). The totals always cover every visible board and ignore the filters. Completed cards and mirrors are not included.",
+  summary: "Open cards of every board the caller can see in one table, with filters, grouping, sorting and paging, plus four totals (open, overdue, due today, due this week). `totals` always cover every visible board and ignore the filters; `filteredTotals` are the same four numbers for the cards that match the filters, across all pages. Completed cards and mirrors are not included.",
   label: "ภาพรวมข้ามบอร์ด",
+  // tool: OVERVIEW_TOOL,
   input: z
     .object({
       board: boardListInput,

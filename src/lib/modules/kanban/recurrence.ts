@@ -16,6 +16,7 @@ import { keyBetween, keysBetween } from "./ordering";
 import { emitOutbox } from "@/lib/core/outbox";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import type { KanbanActor, KanbanCtx } from "./types";
+import { reminderTargets } from "./watch";
 
 const BKK_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
@@ -353,8 +354,9 @@ async function createRecurringChild(parent: RecurringParent, key: string, dueAt:
       return row;
     });
 
-    for (const a of assigneeRows) {
-      await notifyCardAssigned(parent.tenantId, parent.systemId, { id: child.id, title: child.title, boardId: parent.boardId }, a.userId).catch(() => {});
+    // K3f (r1): แม่ถูกย้ายไปบอร์ดที่ผู้รับมองไม่เห็น = ไม่ส่งชื่อบอร์ดนั้นพร้อมลิงก์ที่เปิดไม่ได้
+    for (const userId of await reminderTargets(parent.tenantId, child.id, assigneeRows.map((a) => a.userId))) {
+      await notifyCardAssigned(parent.tenantId, parent.systemId, { id: child.id, title: child.title, boardId: parent.boardId }, userId).catch(() => {});
     }
     await publishBoardSignal(
       { tenantId: parent.tenantId },
@@ -373,11 +375,12 @@ async function createRecurringChild(parent: RecurringParent, key: string, dueAt:
  * `recurrenceKey = kanban.recur.{parentId}.{yyyy-mm-dd ไทย}` (unique DB กันซ้ำเมื่อ cron ทำงานซ้อน)
  * เรียกจาก `runDailyCron` ใน try/catch ของตัวเอง · **`now` ต้องมาจากผู้เรียกเสมอ ห้ามใช้ `new Date()` ภายใน**
  */
-export async function sweepRecurringCards(now: Date): Promise<number> {
+export async function sweepRecurringCards(now: Date, opts: { parentIds?: string[] } = {}): Promise<number> {
   const nowBkk = bkk(now.getTime());
   const todayKey = bkkDateStrOfIndex(nowBkk.dayIndex);
   const parents = await prisma.kanbanCard.findMany({
     where: {
+      ...(opts.parentIds ? { id: { in: opts.parentIds } } : {}), // เฉพาะข้อสอบบนฐานร่วม — cron ไม่ส่ง
       status: "ACTIVE",
       recurrenceRule: { not: null },
       recurrenceParentId: null,

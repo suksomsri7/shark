@@ -37,7 +37,8 @@ import {
   unitNamesOf,
   updateBoardFields,
 } from "../../service";
-import { openCountsByBoard } from "../../overview";
+import { openCountsByBoard, openUnassignedCount } from "../../overview";
+import { boardThroughput } from "../../summary";
 import { exportCardsCsv } from "../../reports";
 import { listBoardTable } from "../../table";
 import { listBoardTimeline, TIMELINE_ZOOMS, timelineWindow } from "../../timeline";
@@ -52,7 +53,7 @@ import { boardWatchState } from "../../watch";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { boardRow, cardRow, columnRow, csvFile } from "../serialize";
 import { callerMay, isEditor, viaAssistant } from "../viewer-can";
-import { boardViewerCan, CARDS_RESTORE } from "./cards";
+import { boardViewerCan, CARDS_BULK, CARDS_RESTORE } from "./cards";
 import { COLUMN_WRITES } from "./columns";
 
 // 🔴 K3d: `// tool:` = เครื่องมือที่เตรียมไว้ให้ฐานเปิด — วิธีเปิด: หัวไฟล์ `ops/misc.ts` · ตารางรวม K3d-notes.md
@@ -143,6 +144,8 @@ function boardMenuCan(actor: ApiActor, role: BoardRole) {
   const { create, update, move, archive, restore } = COLUMN_WRITES;
   return {
     restoreCard: isEditor(role) && callerMay(actor, CARDS_RESTORE),
+    bulkUpdate: isEditor(role) && callerMay(actor, CARDS_BULK.update),
+    bulkArchive: isEditor(role) && callerMay(actor, CARDS_BULK.archive) && (actor.kind !== "apikey" || actor.can("kanban.card.delete")),
     createColumn: isEditor(role) && callerMay(actor, create),
     renameColumn: isEditor(role) && callerMay(actor, update),
     configureColumn: admin && callerMay(actor, update),
@@ -160,7 +163,7 @@ const boardsGet = defineKanbanOp({
   path: "/boards/{id}",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column) and the board itself (`rename`, `archive`). `watching` and `viewerCan` are null when the caller is not known.",
+  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column) and the board itself (`rename`, `archive`). `watching` and `viewerCan` are null when the caller is not known.",
   label: "เปิดบอร์ด",
   tool: { name: "kanban_get_board", hint: "Use this to see the columns of a board and what is currently on it." },
   test: "K1.15-S2.4",
@@ -185,7 +188,7 @@ const boardsSummary = defineKanbanOp({
   path: "/boards/{id}/summary",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Counts for one board: cards per column, how many are done, overdue or unassigned.",
+  summary: "Counts for one board. `cardCount`, `doneCount`, `unassignedCount` and `columns[].cardCount` count every active card, mirrors and completed ones included. `openCount`, `overdueCount`, `unassignedOpenCount` and `columns[].openCount` count cards that are not completed, without mirrors (they are counted on their source board), so they match GET /boards and GET /overview. `throughput` = cards created and completed per week (Monday to Sunday, Thai time; oldest first, this week last), archived cards included, mirrors not.",
   label: "สรุปบอร์ด",
   tool: { name: "kanban_board_summary", hint: "Use this to answer 'how is board X doing' without listing every card." },
   test: "K1.15-S1.3",
@@ -193,21 +196,27 @@ const boardsSummary = defineKanbanOp({
     const ctx = kanbanCtxOf(actor);
     const board = await getBoardFor(ctx, kanbanActorOf(actor), params.id!);
     const cards = board.columns.flatMap((c) => c.cards);
-    const now = Date.now();
+    const now = new Date();
+    const isOpen = (c: (typeof cards)[number]) => c.completedAt === null && c.mirrorOfId === null;
+    const [counts, unassigned, weeks] = await Promise.all([openCountsByBoard(ctx, [board.id], now), openUnassignedCount(ctx, board.id), boardThroughput(ctx, board.id, now, { mirrors: false })]);
     return {
       boardId: board.id,
       name: board.name,
       cardCount: cards.length,
       doneCount: cards.filter((c) => c.completedAt !== null).length,
-      overdueCount: cards.filter((c) => c.completedAt === null && c.dueAt !== null && c.dueAt.getTime() < now).length,
+      overdueCount: cards.filter((c) => c.completedAt === null && c.dueAt !== null && c.dueAt.getTime() < now.getTime()).length,
       unassignedCount: cards.filter((c) => c.assigneeUserId === null).length,
+      openCount: counts.get(board.id)?.open ?? 0,
+      unassignedOpenCount: unassigned,
       columns: board.columns.map((c) => ({
         id: c.id,
         name: c.name,
         cardCount: c.cards.length,
+        openCount: c.cards.filter(isOpen).length,
         wipLimit: c.wipLimit,
         isDoneColumn: c.isDoneColumn,
       })),
+      throughput: weeks,
     };
   },
 });

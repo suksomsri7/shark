@@ -212,7 +212,7 @@ async function changeCardLabels(
   cardId: string,
   mustBelong: string[],
   next: (current: string[]) => string[],
-): Promise<{ names: string[]; labelIds: string[]; added: string[]; removed: string[]; changed: boolean }> {
+): Promise<{ names: string[]; labelIds: string[]; before: string[]; added: string[]; removed: string[]; changed: boolean }> {
   const asGiven = await prisma.kanbanCard.findFirst({
     where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
     select: { id: true, boardId: true },
@@ -241,7 +241,7 @@ async function changeCardLabels(
       (r) => r.labelId,
     );
     const ids = next(had);
-    if (ids === had) return { names: [], labelIds: ids, added: [], removed: [], changed: false };
+    if (ids === had) return { names: [], labelIds: ids, before: had, added: [], removed: [], changed: false };
     await tx.kanbanCardLabel.deleteMany({ where: { cardId: card.id, labelId: { notIn: ids.length ? ids : ["__none__"] } } });
     if (ids.length > 0) {
       await tx.kanbanCardLabel.createMany({
@@ -250,7 +250,7 @@ async function changeCardLabels(
       });
     }
     await logLabelChange(tx, ctx, card, had, ids);
-    return { names: await syncCardLabelJson(tx, card.id), labelIds: ids, added: ids.filter((id) => !had.includes(id)), removed: had.filter((id) => !ids.includes(id)), changed: true };
+    return { names: await syncCardLabelJson(tx, card.id), labelIds: ids, before: had, added: ids.filter((id) => !had.includes(id)), removed: had.filter((id) => !ids.includes(id)), changed: true };
   });
   if (!res.changed) return res;
 
@@ -264,8 +264,13 @@ async function changeCardLabels(
 
 /** ตั้งชุดป้ายของการ์ด (แทนที่ทั้งชุด) — คืนชื่อป้ายที่ติดอยู่ */
 export async function setCardLabels(ctx: KanbanCtx, cardId: string, labelIds: string[]): Promise<string[]> {
+  return (await replaceCardLabels(ctx, cardId, labelIds)).names;
+}
+
+/** เหมือน `setCardLabels` แต่บอกชุดเดิมด้วย (อ่านหลังได้ล็อก · K3f ใช้ย้อนกลับ) */
+export function replaceCardLabels(ctx: KanbanCtx, cardId: string, labelIds: string[]) {
   const ids = [...new Set(labelIds)];
-  return (await changeCardLabels(ctx, cardId, ids, () => ids)).names;
+  return changeCardLabels(ctx, cardId, ids, () => ids);
 }
 
 /** ติด/เอาออกป้ายโดยไม่แตะป้ายอื่น (K3b) — ทั้งคำสั่งอยู่ในธุรกรรมเดียว · ผู้เรียกตรวจบทบาทบอร์ดเอง (เท่า `setCardLabels`) */

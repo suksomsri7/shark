@@ -1000,6 +1000,8 @@ export type CrossBoardResult = {
   /** บอร์ดทุกใบที่ actor มองเห็น (ACTIVE) พร้อมจำนวนการ์ดค้าง — ใช้ทำตัวกรอง `overview-boards` (ไม่หดตาม `filters.board` ที่เลือกไว้) */
   boards: CrossBoardBoardDto[];
   groups?: CrossBoardGroupDto[];
+  /** ตัวเลข 4 ค่าของงานที่ผ่านตัวกรองทุกหน้า (K3f · `totals` ของ op ไม่ขึ้นกับตัวกรอง) */
+  filteredTotals: CrossBoardTotalsDto;
 };
 
 /** ตัวเลข 4 ค่าหัวหน้าเพจ (ค้าง/เลยกำหนด/วันนี้/สัปดาห์นี้) — ข้ามบอร์ดทั้งหมดที่ actor มองเห็น ไม่ผูกกับตัวกรอง/แบ่งหน้า */

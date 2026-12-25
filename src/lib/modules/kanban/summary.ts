@@ -247,34 +247,7 @@ export async function boardSummary(
 
   // ───────── throughput — 8 สัปดาห์ล่าสุด (จันทร์ไทย) สัปดาห์นี้อยู่ท้าย — ไม่ผูกกับตัวกรองฐาน ─────────
   // (ความเร็วงานของทั้งบอร์ดตามช่วงเวลา ไม่ใช่มุมมองที่ถูกกรองแล้ว — ตรงกับสัญญา "throughput รายสัปดาห์")
-  const nowDay = dayIndexOf(nowMs);
-  const nowWeekday = new Date(nowMs + BKK_OFFSET_MS).getUTCDay(); // 0 = อาทิตย์
-  const mondayOffset = (nowWeekday + 6) % 7;
-  const thisWeekStartDay = nowDay - mondayOffset;
-  const rangeStartDay = thisWeekStartDay - (THROUGHPUT_WEEKS - 1) * 7;
-  const rangeStartMs = bkkDayStartMs(rangeStartDay);
-  const rangeEndMs = bkkDayStartMs(thisWeekStartDay + 7);
-
-  const [createdRows, completedRows] = await Promise.all([
-    prisma.kanbanCard.findMany({
-      where: { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, createdAt: { gte: new Date(rangeStartMs), lt: new Date(rangeEndMs) } },
-      select: { createdAt: true },
-    }),
-    prisma.kanbanCard.findMany({
-      where: { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, completedAt: { gte: new Date(rangeStartMs), lt: new Date(rangeEndMs) } },
-      select: { completedAt: true },
-    }),
-  ]);
-
-  const throughput: SummaryThroughputWeekDto[] = [];
-  for (let i = 0; i < THROUGHPUT_WEEKS; i++) {
-    const weekStartDay = rangeStartDay + i * 7;
-    const weekStartMs = bkkDayStartMs(weekStartDay);
-    const weekEndMs = bkkDayStartMs(weekStartDay + 7);
-    const created = createdRows.filter((r) => r.createdAt.getTime() >= weekStartMs && r.createdAt.getTime() < weekEndMs).length;
-    const completed = completedRows.filter((r) => r.completedAt !== null && r.completedAt.getTime() >= weekStartMs && r.completedAt.getTime() < weekEndMs).length;
-    throughput.push({ weekStart: bkkDateKeyOf(weekStartDay), created, completed });
-  }
+  const throughput = await boardThroughput(ctx, boardId, opts.now, { mirrors: true });
 
   return {
     totals: {
@@ -290,4 +263,42 @@ export async function boardSummary(
     byLabel,
     throughput,
   };
+}
+
+/**
+ * สร้าง/เสร็จรายสัปดาห์ของบอร์ด (จันทร์–อาทิตย์เวลาไทย) สัปดาห์นี้อยู่ท้าย — รวมการ์ดที่เก็บเข้าคลังแล้ว
+ * `mirrors: false` (K3f · `boards.summary`) = ไม่นับใบสะท้อน ให้ตรงกับจำนวนงานค้าง · หน้าสรุปบนเว็บนับรวมมาแต่เดิม
+ */
+export async function boardThroughput(ctx: KanbanCtx, boardId: string, now: Date, opts: { mirrors: boolean }): Promise<SummaryThroughputWeekDto[]> {
+  const nowMs = now.getTime();
+  const where = { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, ...(opts.mirrors ? {} : { mirrorOfId: null }) };
+  const nowDay = dayIndexOf(nowMs);
+  const nowWeekday = new Date(nowMs + BKK_OFFSET_MS).getUTCDay(); // 0 = อาทิตย์
+  const mondayOffset = (nowWeekday + 6) % 7;
+  const thisWeekStartDay = nowDay - mondayOffset;
+  const rangeStartDay = thisWeekStartDay - (THROUGHPUT_WEEKS - 1) * 7;
+  const rangeStartMs = bkkDayStartMs(rangeStartDay);
+  const rangeEndMs = bkkDayStartMs(thisWeekStartDay + 7);
+
+  const [createdRows, completedRows] = await Promise.all([
+    prisma.kanbanCard.findMany({
+      where: { ...where, createdAt: { gte: new Date(rangeStartMs), lt: new Date(rangeEndMs) } },
+      select: { createdAt: true },
+    }),
+    prisma.kanbanCard.findMany({
+      where: { ...where, completedAt: { gte: new Date(rangeStartMs), lt: new Date(rangeEndMs) } },
+      select: { completedAt: true },
+    }),
+  ]);
+
+  const throughput: SummaryThroughputWeekDto[] = [];
+  for (let i = 0; i < THROUGHPUT_WEEKS; i++) {
+    const weekStartDay = rangeStartDay + i * 7;
+    const weekStartMs = bkkDayStartMs(weekStartDay);
+    const weekEndMs = bkkDayStartMs(weekStartDay + 7);
+    const created = createdRows.filter((r) => r.createdAt.getTime() >= weekStartMs && r.createdAt.getTime() < weekEndMs).length;
+    const completed = completedRows.filter((r) => r.completedAt !== null && r.completedAt.getTime() >= weekStartMs && r.completedAt.getTime() < weekEndMs).length;
+    throughput.push({ weekStart: bkkDateKeyOf(weekStartDay), created, completed });
+  }
+  return throughput;
 }

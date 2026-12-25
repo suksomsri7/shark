@@ -345,7 +345,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/members" \
 
 #### `boards.summary`
 
-**GET /boards/{id}/summary** - Counts for one board: cards per column, how many are done, overdue or unassigned. · scope: `kanban.board.read` · read · AI tool: `kanban_board_summary`
+**GET /boards/{id}/summary** - Counts for one board. `cardCount`, `doneCount`, `unassignedCount` and `columns[].cardCount` count every active card, mirrors and completed ones included. `openCount`, `overdueCount`, `unassignedOpenCount` and `columns[].openCount` count cards that are not completed, without mirrors (they are counted on their source board), so they match GET /boards and GET /overview. `throughput` = cards created and completed per week (Monday to Sunday, Thai time; oldest first, this week last), archived cards included, mirrors not. · scope: `kanban.board.read` · read · AI tool: `kanban_board_summary`
 
 Path parameters: `id` (required).
 
@@ -418,7 +418,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/views" \
 
 #### `boards.get`
 
-**GET /boards/{id}** - Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column) and the board itself (`rename`, `archive`). `watching` and `viewerCan` are null when the caller is not known. · scope: `kanban.board.read` · read · AI tool: `kanban_get_board`
+**GET /boards/{id}** - Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column) and the board itself (`rename`, `archive`). `watching` and `viewerCan` are null when the caller is not known. · scope: `kanban.board.read` · read · AI tool: `kanban_get_board`
 
 Path parameters: `id` (required).
 
@@ -565,7 +565,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/my-tasks" \
 
 #### `overview`
 
-**GET /overview** - Open cards of every board the caller can see in one table, with filters, grouping, sorting and paging, plus four totals (open, overdue, due today, due this week). The totals always cover every visible board and ignore the filters. Completed cards and mirrors are not included. · scope: `kanban.board.read` · read
+**GET /overview** - Open cards of every board the caller can see in one table, with filters, grouping, sorting and paging, plus four totals (open, overdue, due today, due this week). `totals` always cover every visible board and ignore the filters; `filteredTotals` are the same four numbers for the cards that match the filters, across all pages. Completed cards and mirrors are not included. · scope: `kanban.board.read` · read
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -885,19 +885,20 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/boards/123/card-templates/ord
 
 #### `cards.bulk`
 
-**POST /boards/{id}/cards/bulk** - Change many cards of one board at once: move, assign, label or set the due date. Everything is checked before anything is written: if one card cannot take the change (target column without room under its WIP limit, start date after the new due date, archived card in a move, people or labels of a mirror card), the whole call is rejected, nothing changes and `details` lists the cards. `skipped` is only for cards that someone else changed while the call was running; read such a card again before retrying, because part of the change may already be on it. · scope: `kanban.card.update` · write
+**POST /boards/{id}/cards/bulk** - Change many cards of one board at once: move, assign, label or set the due date. Everything is checked before anything is written: if one card cannot take the change (target column without room under its WIP limit, start date after the new due date, archived card in a move, people or labels of a mirror card), the whole call is rejected, nothing changes and `details` lists the cards. `skipped` is only for cards that someone else changed while the call was running; read such a card again before retrying, because part of the change may already be on it. Set `skipProblems` to change the cards that can take it and list the others in `skipped`. `undoToken` for POST /undo (5 minutes, single use; null when nothing changed or the key has no owning user) takes the whole call back in one request: column, place, people, labels, due date with its reminder and the old completion time. Cards that were changed again since are left alone. Automation rules and notifications run per card, exactly as if each card had been changed by hand. · scope: `kanban.card.update` · write
 
 Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `cardIds` | array of string | yes | Cards to change, all on this board. Up to 200. One id that is not on the board rejects the whole call. · max 200 items |
+| `cardIds` | array of string | yes | Cards to change, all on this board. Up to 200. One id that is not on the board rejects the whole call, unless skipProblems is true. · max 200 items |
 | `toColumnId` | string | no | Move every card to this column of the same board. A key also needs the scope kanban.card.move. · min length 1 · max length 40 |
 | `addAssigneeUserIds` | array of string | no | People to add to every card. · max 20 items |
 | `removeAssigneeUserIds` | array of string | no | People to take off every card. · max 20 items |
 | `addLabelIds` | array of string | no | Labels of this board to add to every card. · max 20 items |
 | `removeLabelIds` | array of string | no | Labels to take off every card. · max 20 items |
 | `dueAt` | string or null | no | Due date and time for every card. null clears it. · format date-time |
+| `skipProblems` | boolean | no | false (default): one card that cannot take the change rejects the whole call. true: such cards are left alone and listed in `skipped` with the reason, the rest are changed. A card that is not on this board, whatever the cause, is reported the same way. |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/cards/bulk" \
@@ -1650,7 +1651,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/cards/123/move-to-board" \
 
 #### `cards.move`
 
-**POST /cards/{id}/move** - Move a card to another column and/or another position, by naming its new neighbours. · scope: `kanban.card.move` · write · AI tool: `kanban_move_card`
+**POST /cards/{id}/move** - Move a card to another column and/or another position, by naming its new neighbours. `undoToken` for POST /undo (5 minutes, single use) puts it back in its old column and place with its old completion time; null when the card stayed in its column or the key has no owning user. · scope: `kanban.card.move` · write · AI tool: `kanban_move_card`
 
 Path parameters: `id` (required).
 
@@ -2196,11 +2197,11 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/settings/notifications" \
 
 #### `undo`
 
-**POST /undo** - Undo completing or archiving a card, or moving it to another board, with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. A key also needs the scope of the command being undone: kanban.card.move for complete, kanban.card.delete for archive, kanban.card.move, kanban.card.create and kanban.card.delete for a move to another board (people need these too). · scope: `kanban.board.read` · write
+**POST /undo** - Undo completing, archiving or moving a card, moving it to another board, or a whole bulk change (`restored` counts the cards taken back; `skipped` lists cards somebody changed since, which are left alone), with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. A key also needs the scope of the command being undone: kanban.card.move for complete, kanban.card.delete for archive, kanban.card.move, kanban.card.create and kanban.card.delete for a move to another board (people need these too). · scope: `kanban.board.read` · write
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `token` | string | yes | `undoToken` from POST /cards/{id}/complete, POST /cards/{id}/move-to-board or DELETE /cards/{id}. · min length 1 · max length 100 |
+| `token` | string | yes | `undoToken` from POST /cards/{id}/complete, POST /cards/{id}/move, POST /cards/{id}/move-to-board, DELETE /cards/{id} or the two bulk calls. · min length 1 · max length 100 |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/kanban/undo" \
@@ -2286,13 +2287,14 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/automation/rules/123" \
 
 #### `cards.bulkArchive`
 
-**POST /boards/{id}/cards/bulk-archive** - Archive many cards of one board at once. Each can be brought back with POST /cards/{id}/restore. Cards that are already archived are left as they are and listed in `skipped`. A key also needs the scope kanban.card.delete. · scope: `kanban.card.update` · danger
+**POST /boards/{id}/cards/bulk-archive** - Archive many cards of one board at once. Each can be brought back with POST /cards/{id}/restore. Cards that are already archived are left as they are and listed in `skipped`. `undoToken` for POST /undo (5 minutes, single use; null when nothing changed or the key has no owning user) takes the whole call back in one request: the cards return to their old place. A key also needs the scope kanban.card.delete. · scope: `kanban.card.update` · danger
 
 Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `cardIds` | array of string | yes | Cards to change, all on this board. Up to 200. One id that is not on the board rejects the whole call. · max 200 items |
+| `cardIds` | array of string | yes | Cards to change, all on this board. Up to 200. One id that is not on the board rejects the whole call, unless skipProblems is true. · max 200 items |
+| `skipProblems` | boolean | no | false (default): one card that cannot take the change rejects the whole call. true: such cards are left alone and listed in `skipped` with the reason, the rest are changed. A card that is not on this board, whatever the cause, is reported the same way. |
 | `reason` | string | yes | Why the cards are being archived. Stored in the audit log. · min length 5 |
 | `confirm` | enum(true) | yes | Must be exactly true. Proves the caller meant to run an operation that is hard to undo. |
 
