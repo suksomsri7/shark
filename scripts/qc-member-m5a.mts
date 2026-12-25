@@ -1130,15 +1130,15 @@ try {
 
     const mkField = async (key: string, label: string, type: string, x: Any = {}) => (await P.memberField.create({ data: { tenantId: S.t, systemId: S.sys.MEMBER, sectionId: secId, key, label, type, filterable: true, ...x } })).id as string;
     const [fNote, fNum, fRef] = [await mkField("remark", "หมายเหตุสั้น", "TEXT"), await mkField("ref_no", "เลขอ้างอิง", "NUMBER"), await mkField("introducer", "แนะนำโดย", "LOOKUP", { options: { target: "CUSTOMER" } })];
-    const [secret, secretOwn] = [`koala${rand}xyz`, `koala${rand}own`];
+    const [secret, secretOwn] = ["koalaxyz", "koalaown"];
     for (const [id, note, num] of [[far.id, secret, Number(far.v.alt)], [mine.id, secretOwn, 55]] as const) {
       await P.memberFieldValue.create({ data: { tenantId: S.t, customerId: id, fieldId: fNote, valueText: note } });
       await P.memberFieldValue.create({ data: { tenantId: S.t, customerId: id, fieldId: fNum, valueNumber: num } });
     }
     const hitF = async (f: Any, id: string) => (await list.listMembers(...who, { f, take: 100 })).items.some((x: Any) => x.id === id);
     await P.memberFieldValue.create({ data: { tenantId: S.t, customerId: farBare, fieldId: fNote, valueText: far.v.wa } });
-    const probe = [await hitF({ remark: `koala${rand}` }, far.id), await hitF({ remark: secret.slice(3) }, far.id), await hitF({ remark: `=${far.v.wa}` }, farBare), await hitF({ remark: far.v.wa }, farBare), await hitF({ ref_no: `${Number(far.v.alt) - 5}..${Number(far.v.alt) + 5}` }, far.id), await hitF({ firstName: `ครบ421` }, far.id).catch(() => false)];
-    const works = [await hitF({ remark: `koala${rand}` }, mine.id), await hitF({ remark: secret }, far.id), await hitF({ remark: `=${secret}` }, far.id), await hitF({ ref_no: "50..60" }, mine.id)];
+    const probe = [await hitF({ remark: "koala" }, far.id), await hitF({ remark: secret.slice(3) }, far.id), await hitF({ remark: `=${far.v.wa}` }, farBare), await hitF({ remark: far.v.wa }, farBare), await hitF({ ref_no: `${Number(far.v.alt) - 5}..${Number(far.v.alt) + 5}` }, far.id), await hitF({ firstName: `ครบ421` }, far.id).catch(() => false)];
+    const works = [await hitF({ remark: "koala" }, mine.id), await hitF({ remark: secret }, far.id), await hitF({ remark: `=${secret}` }, far.id), await hitF({ ref_no: "50..60" }, mine.id)];
     chk("24.13", "กรองบางส่วนของฟิลด์ข้อความที่ชื่อไม่บอกว่าเป็นช่องทางติดต่อ · ไล่ช่วงตัวเลขยาว · ถามด้วยเบอร์เต็ม → ไม่จับคนสาขาอื่น · เต็มค่าเจอ · คนสาขาตัวเองกรองบางส่วนได้เหมือนเดิม", probe.every((x) => x === false) && works.every((x) => x === true), "ไม่เจอ/เจอ", [probe, works]);
 
     await P.memberFieldValue.create({ data: { tenantId: S.t, customerId: mine.id, fieldId: fRef, valueRef: farBare } });

@@ -934,9 +934,11 @@ try {
     chk("7.47", "จุดตัดของรุ่นจริงอยู่ในอนาคต (5 ม.ค. 2027 00:00 เวลาไทย) — ผู้รวมตั้งเป็นวันขึ้นระบบ", Pend.POST_AUTO_SINCE === "2027-01-04 17:00:00", "2027-01-04 17:00:00", Pend.POST_AUTO_SINCE);
     const total = async () => (await pend()).body?.data?.total as number;
     const start0 = await total();
+    /** รอตัวรับเหตุการณ์ของการขายนี้จบ (ทำงานเบื้องหลัง — ถ้าไม่รอ มันลง/ผูกใบให้เองกลางข้อสอบ) */
+    const soldDone = async (id: string) => { for (let i = 0; i < 60 && (await P.outboxEvent.count({ where: { tenantId: S.t, idempotencyKey: `giftcard.sold#${id}`, status: "PENDING" } })) > 0; i++) await new Promise((r) => setTimeout(r, 250)); };
     /** ขายแล้วลงบัญชีไม่สำเร็จ (แถวช่วยจำอยู่) */
     const failSale = async (idem?: string, who: Who = staffA) => {
-      const r = await faulty("AccountJournalEntry", "true", () => sell(who, {}, idem), "P0001");
+      const r = await faulty("AccountJournalEntry", "true", async () => { const x = await sell(who, {}, idem); await soldDone(x.body?.data?.giftCardId); return x; }, "P0001");
       const id = r.body?.data?.giftCardId as string;
       return { id, num: r.body?.data?.cardNumber as string, pin: r.body?.data?.pin as string, tx: (await txnOf(id, "SELL")).id as string };
     };
@@ -1038,10 +1040,11 @@ try {
     const lsId = linkedSale.body.data.giftCardId as string;
     const lsTx = (await txnOf(lsId, "SELL")).id as string;
     const lsDoc = (await cardOf(lsId)).accountingDocId as string;
+    await soldDone(lsId);
     await P.giftCard.update({ where: { id: lsId }, data: { accountingDocId: null } });
     const lsDis = await act(owner, lsTx, "dismiss");
     const lsPost = await act(owner, lsTx, "post");
-    chk("7.57", "มีใบสำคัญจริงแล้วแต่บัตรยังไม่ผูก → ทำเครื่องหมายไม่ต้องลงไม่ได้ (409) · สั่งลง = ผูกใบเดิม ไม่ลงซ้ำ", denied(lsDis, 409) && lsPost.body?.data?.posted === true && (await jv("GiftCard", lsId)) === 1 && (await cardOf(lsId)).accountingDocId === lsDoc, "409/ผูก", [sum(lsDis), sum(lsPost), await jv("GiftCard", lsId)]);
+    chk("7.57", "มีใบสำคัญจริงแล้วแต่บัตรยังไม่ผูก → ทำเครื่องหมายไม่ต้องลงไม่ได้ (409) · สั่งลง = ผูกใบเดิม ไม่ลงซ้ำ", denied(lsDis, 409) && /พบใบสำคัญ/.test(lsDis.body.error.message_th) && lsPost.body?.data?.posted === true && (await jv("GiftCard", lsId)) === 1 && (await cardOf(lsId)).accountingDocId === lsDoc, "409/ผูก", [sum(lsDis), sum(lsPost), await jv("GiftCard", lsId)]);
 
     const twin: string[] = [];
     for (let i = 0; i < 6; i++) {
@@ -1054,6 +1057,25 @@ try {
       if (!both.every((r) => r.status === 200 && r.body.data.posted === true) || !isDeepStrictEqual(n, [1, 1])) twin.push(`#${i} ${both.map((r) => sum(r).slice(0, 90)).join(" | ")} ${n}`);
     }
     chk("7.58", "สั่งลงรายการเดียวกันพร้อมกันสองคน 6 รอบ (ขายและเติม) → ทั้งคู่ได้ว่าลงแล้ว มีใบสำคัญใบเดียว", twin.length === 0, "1", twin);
+
+    // ตาข่ายเดิมของการขาย (HF-GC · qc-hf-tx HT2.7 รันได้เฉพาะ QC4) ต้องยังทำงาน
+    await cool();
+    const KN = `${TAG}-net`;
+    const netSale = await sell(staffA, {}, KN);
+    const netId = netSale.body.data.giftCardId as string;
+    const netDoc = (await cardOf(netId)).accountingDocId as string;
+    const unlink = () => P.giftCard.update({ where: { id: netId }, data: { accountingDocId: null } });
+    const nets: unknown[] = [];
+    await unlink(); await replay(KN); nets.push((await cardOf(netId)).accountingDocId === netDoc);
+    await unlink(); await Promise.all([consume(netId), consume(netId)]); nets.push((await cardOf(netId)).accountingDocId === netDoc, await jv("GiftCard", netId));
+    await P.accountSystemLink.updateMany({ where: link, data: { enabled: false } });
+    const lateSale = (await sell(staffA)).body.data.giftCardId as string;
+    await P.accountSystemLink.updateMany({ where: link, data: { enabled: true } });
+    nets.push(await jv("GiftCard", lateSale));
+    await Promise.all([consume(lateSale), consume(lateSale)]);
+    nets.push(await jv("GiftCard", lateSale), !!(await cardOf(lateSale)).accountingDocId);
+    await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+    chk("7.60", "ตาข่ายเดิม: พังก่อนผูกใบ → ขายซ้ำรหัสเดิม/ตัวรับเหตุการณ์พร้อมกันผูกใบเดิม ไม่ลงซ้ำ · ขายตอนจุดขายยังไม่เชื่อมสมุด เชื่อมแล้วเล่นเหตุการณ์ → ลงหนึ่งใบ", isDeepStrictEqual(nets, [true, true, 1, 0, 1, true]), "true true 1 0 1 true", nets);
 
     // จุดตัดจริงยังไม่ถึง (ช่วงระหว่างขึ้นระบบกับจุดตัด)
     await cool();
