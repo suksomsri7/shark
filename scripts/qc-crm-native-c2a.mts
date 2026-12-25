@@ -1,5 +1,6 @@
 // QC — CRM ใบ C2a (โครงการ native + API/MCP) · ชุด 1: คำสั่งที่จอ "ดีล" และ "ดีลรายตัว" เรียกผ่านประตูแอป
 // เกณฑ์: ledger/native-plan/crm/briefs/C2a.md (T1–T9) + CONTRACT 8.1
+// รหัสข้อ: `C7.1-S<n>` = ข้อ T<n> ของใบงาน (รูปรหัสที่ C1.10-S0.2 บังคับกับทุก op ของ CRM)
 //
 // ผู้เรียก (route จริงทั้งหมด): `app` = /api/mobile/v1/crm ด้วย session แอป · `rest` = คีย์ API ที่ /api/v1/crm
 // ทุกอย่างอยู่ในร้านชั่วคราว `qc-ncrm-<rand>-*` ที่สร้างเองและลบเมื่อจบ
@@ -202,13 +203,13 @@ try {
   // ════════════════════════════ T1 ปิดเป็นค่าเริ่มต้น ════════════════════════════
   {
     const probs = appAccessProblems(CRM_OPS, CRM_APP_ACCESS) as string[];
-    chk("C2A-T1.1", `ทุก op ของ CRM (${CRM_OPS.length}) มีแถวในตารางประตูแอป · ช่อง input ตรงตอนตัดสิน`, probs.length === 0, probs.slice(0, 6));
+    chk("C7.1-S1.1", `ทุก op ของ CRM (${CRM_OPS.length}) มีแถวในตารางประตูแอป · ช่อง input ตรงตอนตัดสิน`, probs.length === 0, probs.slice(0, 6));
     const notOpen = SET1.filter((id) => !open[id]);
-    chk("C2A-T1.2", `op ของจอดีลทั้ง ${SET1.length} ตัวเปิดที่ประตูแอป`, notOpen.length === 0, notOpen);
+    chk("C7.1-S1.2", `op ของจอดีลทั้ง ${SET1.length} ตัวเปิดที่ประตูแอป`, notOpen.length === 0, notOpen);
     const shut = CRM_OPS.filter((o) => !open[o.id]);
     const s0 = await snap(); const none = await app("owner", "GET", `/zz-${rand}`); const bad: Any[] = [];
     for (const o of shut) { const r = await app("owner", o.method, o.path.replace(/\{[^}]+\}/g, dA), { ...D }); if (!same(why(r), why(none))) bad.push([o.id, why(r)]); }
-    chk("C2A-T1.3", `op ที่ปิด/ยังไม่ตัดสิน (${shut.length}) = 404 เหมือน path ที่ไม่มีจริง แม้เป็นเจ้าของร้าน · ข้อมูลไม่เปลี่ยน`, none.status === 404 && bad.length === 0 && same(s0, await snap()), bad);
+    chk("C7.1-S1.3", `op ที่ปิด/ยังไม่ตัดสิน (${shut.length}) = 404 เหมือน path ที่ไม่มีจริง แม้เป็นเจ้าของร้าน · ข้อมูลไม่เปลี่ยน`, none.status === 404 && bad.length === 0 && same(s0, await snap()), bad);
   }
 
   // ════════════════════════════ T2 สิทธิ์เท่าเว็บ ════════════════════════════
@@ -223,10 +224,10 @@ try {
       const got = (open[id].can ?? [op.action]) as string[]; keyOf[id] = got[0]!;
       if (!src.includes(fn!) || got.length !== 1 || got[0] !== want) mism.push([id, got, want]);
     }
-    chk("C2A-T2.1", "คีย์ที่ประตูตรวจ = คีย์ที่ปุ่มเว็บของงานเดียวกันตรวจ (อ่านจากซอร์ส)", Object.keys(keyOf).length === SET1.length && mism.length === 0, { mism, n: Object.keys(keyOf).length });
+    chk("C7.1-S2.1", "คีย์ที่ประตูตรวจ = คีย์ที่ปุ่มเว็บของงานเดียวกันตรวจ (อ่านจากซอร์ส)", Object.keys(keyOf).length === SET1.length && mism.length === 0, { mism, n: Object.keys(keyOf).length });
     const s0 = await snap(); const bad: Any[] = [];
     for (const id of SET1) { const f = fired(id); const r = await app("nocrm", f.method, f.path, f.body); if (r.status !== 403 || r.code !== "scope_missing") bad.push([id, why(r)]); }
-    chk("C2A-T2.2", "คนของร้านที่ไม่มีสิทธิ์ CRM = 403 ทุก op · ข้อมูลไม่เปลี่ยน", bad.length === 0 && same(s0, await snap()), bad);
+    chk("C7.1-S2.2", "คนของร้านที่ไม่มีสิทธิ์ CRM = 403 ทุก op · ข้อมูลไม่เปลี่ยน", bad.length === 0 && same(s0, await snap()), bad);
     // มีทุกคีย์ CRM ยกเว้นคีย์ของ op นั้น = 403 (คีย์อ่าน 3 ตัวได้โดยนัยจากคีย์อื่น — กติกาเดียวกับเว็บ จึงข้าม)
     const m = await P.membership.findFirst({ where: { userId: uid.nocrm, tenantId: T } }); const bad2: Any[] = []; const skip: string[] = [];
     for (const id of SET1) {
@@ -235,26 +236,26 @@ try {
       const f = fired(id); const r = await app("nocrm", f.method, f.path, f.body); if (r.status !== 403 || r.code !== "scope_missing") bad2.push([id, why(r)]);
     }
     await P.membership.update({ where: { id: m.id }, data: { permissions: perms("kanban.board.read") } });
-    chk("C2A-T2.3", `มีทุกคีย์ยกเว้นคีย์ของปุ่มนั้น = 403 (${SET1.length - skip.length} op เขียน) · ข้อมูลไม่เปลี่ยน`, SET1.length - skip.length === 9 && bad2.length === 0 && same(s0, await snap()), { bad2, skip });
+    chk("C7.1-S2.3", `มีทุกคีย์ยกเว้นคีย์ของปุ่มนั้น = 403 (${SET1.length - skip.length} op เขียน) · ข้อมูลไม่เปลี่ยน`, SET1.length - skip.length === 9 && bad2.length === 0 && same(s0, await snap()), { bad2, skip });
     // พนักงานค่าเริ่มต้น: ทำได้เท่าที่ปุ่มเว็บให้
     const ok: Any[] = [];
     for (const id of ["deals.list", "deals.board", "deals.get", "pipelines.list", "deals.lostReasons.list", "deals.stageFields.list", "deals.owners.list", "activities.list", "activities.due.list", "contacts.search", "deals.nextStep.set", "activities.log", "activities.reschedule", "deals.create", "deals.update"]) { const f = fired(id); const r = await app("a", f.method, f.path, f.body); if (r.status !== 200) ok.push([id, why(r)]); }
-    chk("C2A-T2.4", "พนักงานสิทธิ์ค่าเริ่มต้น: อ่าน/เปิดดีล/แก้ดีล/บันทึก/เลื่อนงาน ของทีมตัวเองได้ (200)", ok.length === 0, ok);
+    chk("C7.1-S2.4", "พนักงานสิทธิ์ค่าเริ่มต้น: อ่าน/เปิดดีล/แก้ดีล/บันทึก/เลื่อนงาน ของทีมตัวเองได้ (200)", ok.length === 0, ok);
     const s1 = await snap();
     const no = {
       reassign: await app("a", "PUT", `/deals/${dA}/owner`, { ownerUserId: uid.ax }), reopen: await app("a", "POST", `/deals/${dA}/reopen`, { ...D }),
       cat: await app("a", "PATCH", `/deals/${dA}`, { title: "ห้ามติด", forecastCategory: "COMMIT" }), arch: await app("a", "GET", "/pipelines?includeArchived=true"),
       team: await app("owner", "PUT", `/deals/${dA}/owner`, { ownerUserId: uid.ax, teamId: TEAMB }), collab: await app("a", "POST", "/deals", { pipelineId: W.p, contactId: cA, title: "ห้ามเกิด", collaboratorUserIds: [uid.b] }),
     };
-    chk("C2A-T2.5", "ที่ปุ่มเว็บไม่ให้: โอนดีล 403 · เปิดดีลใหม่ 403 · หมวดความมั่นใจ 403 (ชื่อที่ส่งมาพร้อมกันต้องไม่ถูกบันทึก) · สายงานที่เก็บแล้ว 403 · เลือกทีม/ผู้ร่วมดูแล (เว็บไม่มีช่อง) 422 · ข้อมูลไม่เปลี่ยน",
+    chk("C7.1-S2.5", "ที่ปุ่มเว็บไม่ให้: โอนดีล 403 · เปิดดีลใหม่ 403 · หมวดความมั่นใจ 403 (ชื่อที่ส่งมาพร้อมกันต้องไม่ถูกบันทึก) · สายงานที่เก็บแล้ว 403 · เลือกทีม/ผู้ร่วมดูแล (เว็บไม่มีช่อง) 422 · ข้อมูลไม่เปลี่ยน",
       no.reassign.status === 403 && no.reopen.status === 403 && no.cat.status === 403 && no.arch.status === 403 && no.team.status === 422 && no.collab.status === 422 && same(s1, await snap()), { r: Object.entries(no).map(([k, r]) => [k, why(r)]), d: diff(s1, await snap()) });
     await P.membership.updateMany({ where: { userId: uid.ax, tenantId: T }, data: { permissions: perms("crm.deal.create", "crm.contact.read") } });
     const ln = await app("ax", "POST", "/deals", { pipelineId: W.p, contactId: cA, title: "ห้ามเกิด", lines: [{ name: "x", qty: 1, unitPriceSatang: 100 }] });
     await P.membership.updateMany({ where: { userId: uid.ax, tenantId: T }, data: { permissions: ALLK } });
-    chk("C2A-T2.6", "เปิดดีลพร้อมรายการสินค้าโดยไม่มีสิทธิ์รายการสินค้า = 403 ไม่มีดีลเกิด", ln.status === 403 && same(s1, await snap()), why(ln));
+    chk("C7.1-S2.6", "เปิดดีลพร้อมรายการสินค้าโดยไม่มีสิทธิ์รายการสินค้า = 403 ไม่มีดีลเกิด", ln.status === 403 && same(s1, await snap()), why(ln));
     const cat = await app("ax", "PATCH", `/deals/${dA}`, { forecastCategory: "COMMIT" });
     const archO = await app("owner", "GET", "/pipelines?includeArchived=true");
-    chk("C2A-T2.7", "ตัวเทียบ: คนที่มีคีย์พยากรณ์ตั้งหมวดได้ · เจ้าของเห็นสายงานที่เก็บแล้วได้", cat.status === 200 && (await deal(dA)).forecastCategory === "COMMIT" && archO.status === 200, [why(cat), why(archO)]);
+    chk("C7.1-S2.7", "ตัวเทียบ: คนที่มีคีย์พยากรณ์ตั้งหมวดได้ · เจ้าของเห็นสายงานที่เก็บแล้วได้", cat.status === 200 && (await deal(dA)).forecastCategory === "COMMIT" && archO.status === 200, [why(cat), why(archO)]);
   }
 
   // ════════════════════════════ T3 ขอบเขตแถว ════════════════════════════
@@ -269,13 +270,13 @@ try {
       for (const [g, x] of list) { const r = await app(who0, method, path(x), body(x)); if (r.status !== 404 || r.msg !== none.msg || leak(r)) bad.push([who0, id, g, why(r), why(none)]); }
     }
     const ro = [await app("ax", "POST", `/deals/${dH}/reopen`, { ...D }), await app("ax", "POST", `/deals/${ghost.d}/reopen`, { ...D })];
-    chk("C2A-T3.1", "ชี้ตรงด้วย id: ทีมอื่น · ระบบ CRM อีกใบ · ร้านอื่น = 404 ข้อความเดียวกับไม่มีจริง ทุก op · ข้อมูลไม่เปลี่ยน", bad.length === 0 && same(why(ro[0]!), why(ro[1]!)) && same(s0, await snap()), { bad, d: diff(s0, await snap()) });
+    chk("C7.1-S3.1", "ชี้ตรงด้วย id: ทีมอื่น · ระบบ CRM อีกใบ · ร้านอื่น = 404 ข้อความเดียวกับไม่มีจริง ทุก op · ข้อมูลไม่เปลี่ยน", bad.length === 0 && same(why(ro[0]!), why(ro[1]!)) && same(s0, await snap()), { bad, d: diff(s0, await snap()) });
 
     const bad2: Any[] = [];
     const lists = ["/deals", "/deals/board", `/deals/board?pipelineId=${W.p}`, `/deals?contactId=${cH}`, `/deals?companyId=${coH}`, `/deals?owner=${uid.b}`, `/deals?q=${encodeURIComponent(SECRET)}`, "/activities", "/activities?scope=team", "/activities/due", "/activities/due?scope=team", `/activities?dealId=${dH}`, `/activities?contactId=${cH}`, `/contacts/search?q=${encodeURIComponent(SECRET)}`, "/contacts/search?q=09", "/pipelines", "/deals/lost-reasons", "/deals/owners", "/deals/stage-fields"];
     for (const p of lists) { const r = await app("a", "GET", p); if (r.status !== 200 || leak(r) || [dH, aH, d2, a2, dB, aB].some((x) => r.text.includes(x))) bad2.push([p, why(r), r.text.slice(Math.max(0, r.text.indexOf(SECRET) - 80), r.text.indexOf(SECRET) + 40)]); }
     const seen = [await app("a", "GET", "/deals"), await app("a", "GET", "/activities"), await app("owner", "GET", `/deals?q=${encodeURIComponent(SECRET)}`)];
-    chk("C2A-T3.2", `รายการ/กระดาน/ค้นหา/ตัวกรองด้วย id ที่มองไม่เห็น (${lists.length} คำขอ): ไม่มีของทีมอื่น ระบบอื่น ร้านอื่น`, bad2.length === 0 && seen[0]!.text.includes(dA) && seen[1]!.text.includes(aA) && seen[2]!.text.includes(dH), bad2);
+    chk("C7.1-S3.2", `รายการ/กระดาน/ค้นหา/ตัวกรองด้วย id ที่มองไม่เห็น (${lists.length} คำขอ): ไม่มีของทีมอื่น ระบบอื่น ร้านอื่น`, bad2.length === 0 && seen[0]!.text.includes(dA) && seen[1]!.text.includes(aA) && seen[2]!.text.includes(dH), bad2);
 
     const s1 = await snap(); const bad3: Any[] = [];
     const body: [string, string, string, Any][] = [
@@ -287,25 +288,25 @@ try {
       ...[{ dealId: dH }, { dealId: d2 }, { dealId: dB }, { contactId: cH }, { contactId: cB }, { companyId: coH }].map((t): [string, string, string, Any] => ["activities.log", "POST", "/activities", { type: "NOTE", title: "ห้ามเกิด", ...t }]),
     ];
     for (const [id, method, path, b] of body) { const r = await app("ax", method, path, b); if (r.status !== 404 || leak(r)) bad3.push([id, b, why(r)]); }
-    chk("C2A-T3.3", `ชี้ผ่านเนื้อคำขอเขียน (${body.length} ทาง) = 404 · ข้อมูลไม่เปลี่ยน`, bad3.length === 0 && same(s1, await snap()), { bad3, d: diff(s1, await snap()) });
+    chk("C7.1-S3.3", `ชี้ผ่านเนื้อคำขอเขียน (${body.length} ทาง) = 404 · ข้อมูลไม่เปลี่ยน`, bad3.length === 0 && same(s1, await snap()), { bad3, d: diff(s1, await snap()) });
     const h2 = await app("ax", "GET", `/deals/${dA}`, undefined, undefined, { "x-shark-system": SYS2 }); const hb = await app("ax", "GET", `/deals/${dB}`, undefined, undefined, { "x-shark-system": SYSB }); const h0 = await app("ax", "GET", `/deals/${dA}`, undefined, undefined, { "x-shark-system": "" });
-    chk("C2A-T3.4", "หัวระบบของ CRM อีกใบ + id ของใบนี้ = 404 · หัวระบบของร้านอื่น = 403 · ไม่ส่งหัวระบบ = 400", h2.status === 404 && hb.status === 403 && h0.status === 400, [h2, hb, h0].map(why));
+    chk("C7.1-S3.4", "หัวระบบของ CRM อีกใบ + id ของใบนี้ = 404 · หัวระบบของร้านอื่น = 403 · ไม่ส่งหัวระบบ = 400", h2.status === 404 && hb.status === 403 && h0.status === 400, [h2, hb, h0].map(why));
     const mx = [await app("a", "GET", `/deals/${dMix}`), await app("a", "GET", "/deals"), await app("a", "GET", "/deals/board")];
-    chk("C2A-T3.5", "ดีลที่เห็นแต่ผู้ติดต่อ/บริษัทอยู่ทีมอื่น: ไม่มีชื่อผู้ติดต่อ/บริษัทนั้นในรายตัว รายการ กระดาน", mx.every((r) => r.status === 200 && r.text.includes(dMix) && !leak(r)) && mx[0]!.data.contact.name === "ผู้ติดต่อที่มองไม่เห็น" && mx[0]!.data.company === null, mx.map(why));
+    chk("C7.1-S3.5", "ดีลที่เห็นแต่ผู้ติดต่อ/บริษัทอยู่ทีมอื่น: ไม่มีชื่อผู้ติดต่อ/บริษัทนั้นในรายตัว รายการ กระดาน", mx.every((r) => r.status === 200 && r.text.includes(dMix) && !leak(r)) && mx[0]!.data.contact.name === "ผู้ติดต่อที่มองไม่เห็น" && mx[0]!.data.company === null, mx.map(why));
   }
 
   // ════════════════════════════ T4 ข้อมูลส่วนบุคคล ════════════════════════════
   {
     const ow = await app("a", "GET", "/deals/owners"); const ids = ((ow.data?.items ?? []) as Any[]).map((x) => x.id).sort();
     const want = ["owner", "mgr", "a", "ax", "b", "noname", "mail"].map((k) => uid[k]).sort();
-    chk("C2A-T4.1", "รายชื่อผู้ดูแลได้ = คนที่รับคำเชิญแล้วและใช้ CRM ได้เท่านั้น · มีแค่ id ชื่อ และธงว่าเป็นตัวเอง · ไม่มีอีเมล/เบอร์พนักงานแม้คนที่ไม่มีชื่อหรือตั้งชื่อเป็นอีเมล",
+    chk("C7.1-S4.1", "รายชื่อผู้ดูแลได้ = คนที่รับคำเชิญแล้วและใช้ CRM ได้เท่านั้น · มีแค่ id ชื่อ และธงว่าเป็นตัวเอง · ไม่มีอีเมล/เบอร์พนักงานแม้คนที่ไม่มีชื่อหรือตั้งชื่อเป็นอีเมล",
       ow.status === 200 && same(ids, want) && !/@/.test(ow.text) && (ow.data.items as Any[]).every((x) => same(Object.keys(x).sort(), ["id", "me", "name"]) && x.name) && (ow.data.items as Any[]).filter((x) => x.me).map((x) => x.id).join() === uid.a, { got: ow.data, n: want.length });
     await P.crmDeal.update({ where: { id: dA }, data: { ownerUserId: uid.noname, collaboratorUserIds: [uid.noname] } });
     const nn = [await app("a", "GET", "/deals"), await app("a", "GET", "/deals/board"), await app("a", "GET", `/deals/${dA}`)];
     await P.crmDeal.update({ where: { id: dA }, data: { ownerUserId: uid.a, collaboratorUserIds: [] } });
-    chk("C2A-T4.2", "ดีลที่ผู้ดูแลไม่มีชื่อ: ไม่ใช้อีเมลพนักงานแทนชื่อ (รายการ · กระดาน · รายตัว)", nn.every((r) => r.status === 200 && r.text.includes(dA) && !r.text.includes("@qc.invalid")), nn.map((r) => [why(r), r.text.match(/[^"]*@qc\.invalid/)?.[0]]));
+    chk("C7.1-S4.2", "ดีลที่ผู้ดูแลไม่มีชื่อ: ไม่ใช้อีเมลพนักงานแทนชื่อ (รายการ · กระดาน · รายตัว)", nn.every((r) => r.status === 200 && r.text.includes(dA) && !r.text.includes("@qc.invalid")), nn.map((r) => [why(r), r.text.match(/[^"]*@qc\.invalid/)?.[0]]));
     const s = await app("a", "GET", `/contacts/search?q=${encodeURIComponent(`ลูกค้าก ${rand}`)}`); const row = (s.data?.items ?? [])[0];
-    chk("C2A-T4.3", "ค้นลูกค้า: คนที่ดูเบอร์ได้เห็นเบอร์/อีเมลเหมือนหน้ารายชื่อ · ไม่มีรหัส LINE และรหัสตัวตนกลาง (เว็บไม่แสดง)", s.status === 200 && row?.id === cA && row.phone === PHONE && !/lineUserId|partyId/.test(s.text) && !s.text.includes(`U${rand}`), row);
+    chk("C7.1-S4.3", "ค้นลูกค้า: คนที่ดูเบอร์ได้เห็นเบอร์/อีเมลเหมือนหน้ารายชื่อ · ไม่มีรหัส LINE และรหัสตัวตนกลาง (เว็บไม่แสดง)", s.status === 200 && row?.id === cA && row.phone === PHONE && !/lineUserId|partyId/.test(s.text) && !s.text.includes(`U${rand}`), row);
 
     // ร้านตั้งเบอร์/อีเมลเป็นข้อมูลอ่อนไหว ⇒ พนักงานดูไม่ได้ (นโยบายปริยาย: เจ้าของ/ผู้จัดการ)
     const flag = (sensitive: boolean) => P.memberField.updateMany({ where: { tenantId: T, systemId: SYS, objectKey: "contact", key: { in: ["phone", "email"] }, isSystem: true }, data: { sensitive } });
@@ -315,9 +316,9 @@ try {
     const q = async (n0: string, term: string) => app(n0, "GET", `/contacts/search?q=${encodeURIComponent(term)}`);
     const [byName, byPhone, byTail, byMail, byMail2] = [await q("a", `ลูกค้าก ${rand}`), await q("a", PHONE), await q("a", PHONE.slice(-4)), await q("a", mail), await q("a", `mine-${rand}`)];
     const hits = (r: Res) => ((r.data?.items ?? []) as Any[]).some((x) => x.id === cA);
-    chk("C2A-T4.4", "เบอร์/อีเมลเป็นข้อมูลอ่อนไหว: ค้นด้วยชื่อได้แต่ค่าถูกปิด · ค้นด้วยเบอร์เต็ม/สี่ตัวท้าย/อีเมล ไม่เจอ (ยืนยันเบอร์ไม่ได้)", hits(byName) && !raw(byName) && [byPhone, byTail, byMail, byMail2].every((r) => r.status === 200 && !hits(r) && !raw(r)), { name: byName.data, h: [byPhone, byTail, byMail, byMail2].map(hits) });
+    chk("C7.1-S4.4", "เบอร์/อีเมลเป็นข้อมูลอ่อนไหว: ค้นด้วยชื่อได้แต่ค่าถูกปิด · ค้นด้วยเบอร์เต็ม/สี่ตัวท้าย/อีเมล ไม่เจอ (ยืนยันเบอร์ไม่ได้)", hits(byName) && !raw(byName) && [byPhone, byTail, byMail, byMail2].every((r) => r.status === 200 && !hits(r) && !raw(r)), { name: byName.data, h: [byPhone, byTail, byMail, byMail2].map(hits) });
     const oq = [await q("owner", PHONE.slice(-4)), await q("mgr", mail)];
-    chk("C2A-T4.5", "ตัวเทียบ: เจ้าของ/ผู้จัดการยังค้นด้วยเบอร์/อีเมลได้และเห็นค่าเต็ม", oq.every((r) => hits(r) && raw(r)), oq.map((r) => r.data));
+    chk("C7.1-S4.5", "ตัวเทียบ: เจ้าของ/ผู้จัดการยังค้นด้วยเบอร์/อีเมลได้และเห็นค่าเต็ม", oq.every((r) => hits(r) && raw(r)), oq.map((r) => r.data));
     // เบอร์ที่โผล่ในข้อความ (ชื่อดีล · โน้ต · ชื่อลูกค้า) ของทุก op รวมคำตอบของคำสั่งเขียน
     await P.crmContact.update({ where: { id: cA }, data: { name: PHONE, firstName: PHONE } });
     const dP = (await app("owner", "POST", "/deals", { pipelineId: W.p, contactId: cA, title: `โทร ${PHONE}`, ownerUserId: uid.a, nextStep: `ส่งที่ ${mail}` })).data?.dealId as string;
@@ -330,14 +331,14 @@ try {
     w.push(["activities.list", await app("a", "GET", "/activities")], ["activities.due.list", await app("a", "GET", "/activities/due")], ["activities.reschedule", await app("a", "PUT", `/activities/${aP}/schedule`, { dueAt: new Date().toISOString() })], ["activities.complete", await app("a", "POST", `/activities/${aP}/complete`, {})]);
     const bad = w.filter(([, r]) => r.status !== 200 || raw(r)).map(([k, r]) => [k, why(r), raw(r)]);
     const own2 = await app("owner", "GET", `/deals/${dP}`);
-    chk("C2A-T4.6", `เบอร์/อีเมลที่พนักงานดูไม่ได้ ไม่ออกในคำตอบของทุก op (${w.length}) รวมคำตอบของคำสั่งเขียน · เจ้าของยังเห็น`, bad.length === 0 && raw(own2), bad);
+    chk("C7.1-S4.6", `เบอร์/อีเมลที่พนักงานดูไม่ได้ ไม่ออกในคำตอบของทุก op (${w.length}) รวมคำตอบของคำสั่งเขียน · เจ้าของยังเห็น`, bad.length === 0 && raw(own2), bad);
     await flag(false);
     await P.crmContact.update({ where: { id: cA }, data: { name: `ลูกค้าก ${rand}`, firstName: `ลูกค้าก ${rand}` } });
     await P.crmDeal.update({ where: { id: dA }, data: { pendingLines: { lines: [{ name: `ร่าง${rand}`, qty: 1, unitPriceSatang: 100 }], discountBp: 0 } } });
     await P.crmDealStageHistory.updateMany({ where: { dealId: dA }, data: { note: `โน้ตย้าย${rand}` } });
     const [g, gr] = [await app("a", "GET", `/deals/${dA}`), await rest(kAdmin, "GET", `/deals/${dA}`)];
     await P.crmDeal.update({ where: { id: dA }, data: { pendingLines: (await import("@prisma/client")).Prisma.DbNull } });
-    chk("C2A-T4.7", "ดีลรายตัวทางแอปไม่ส่งสิ่งที่หน้าเว็บไม่แสดง (รายการที่รออนุมัติ · โน้ตในประวัติขั้น) แต่ยังบอกว่ามีของรออนุมัติ · คีย์ REST ได้เหมือนเดิม", g.status === 200 && !g.text.includes(`ร่าง${rand}`) && !g.text.includes(`โน้ตย้าย${rand}`) && g.data.deal.hasPendingLines === true && gr.text.includes(`ร่าง${rand}`) && gr.text.includes(`โน้ตย้าย${rand}`), { g: why(g), gr: why(gr) });
+    chk("C7.1-S4.7", "ดีลรายตัวทางแอปไม่ส่งสิ่งที่หน้าเว็บไม่แสดง (รายการที่รออนุมัติ · โน้ตในประวัติขั้น) แต่ยังบอกว่ามีของรออนุมัติ · คีย์ REST ได้เหมือนเดิม", g.status === 200 && !g.text.includes(`ร่าง${rand}`) && !g.text.includes(`โน้ตย้าย${rand}`) && g.data.deal.hasPendingLines === true && gr.text.includes(`ร่าง${rand}`) && gr.text.includes(`โน้ตย้าย${rand}`), { g: why(g), gr: why(gr) });
   }
 
   // ════════════════════════════ T5 เงินบนกระดาน ════════════════════════════
@@ -345,36 +346,36 @@ try {
     const mineRows = (await P.crmDeal.findMany({ where: { systemId: SYS, OR: [{ ownerUserId: { in: [uid.a, uid.ax] } }, { teamId: TA }] } })) as Any[]; const allRows = (await P.crmDeal.findMany({ where: { systemId: SYS } })) as Any[];
     const sum = (rows: Any[]) => rows.reduce((x, d) => x + d.valueSatang, 0);
     const [b, bo] = [await app("a", "GET", "/deals/board"), await app("owner", "GET", "/deals/board")]; const tot = (r: Res) => (r.data?.columns ?? []).reduce((x: number, c: Any) => x + c.sumSatang, 0); const cnt = (r: Res) => (r.data?.columns ?? []).reduce((x: number, c: Any) => x + c.count, 0);
-    chk("C2A-T5.1", "ยอดรวม/จำนวนต่อคอลัมน์นับเฉพาะดีลที่คนเรียกเห็น (ดีลทีมอื่นไม่อยู่ในยอด) · เจ้าของได้ยอดทั้งร้าน", tot(b) === sum(mineRows) && cnt(b) === mineRows.length && tot(bo) === sum(allRows) && sum(allRows) - sum(mineRows) >= 7_777_700, { b: tot(b), mine: sum(mineRows), bo: tot(bo), all: sum(allRows) });
+    chk("C7.1-S5.1", "ยอดรวม/จำนวนต่อคอลัมน์นับเฉพาะดีลที่คนเรียกเห็น (ดีลทีมอื่นไม่อยู่ในยอด) · เจ้าของได้ยอดทั้งร้าน", tot(b) === sum(mineRows) && cnt(b) === mineRows.length && tot(bo) === sum(allRows) && sum(allRows) - sum(mineRows) >= 7_777_700, { b: tot(b), mine: sum(mineRows), bo: tot(bo), all: sum(allRows) });
     const r = await app("a", "POST", "/deals", { pipelineId: W.p, contactId: cA, title: `เงิน ${rand}`, valueSatang: 1, lines: [{ name: "คอร์ส", qty: 2, unitPriceSatang: 150_000 }] });
-    chk("C2A-T5.2", "เปิดดีลพร้อมรายการ: มูลค่าคิดที่เซิร์ฟเวอร์จากรายการ ค่ายอดที่ส่งมาไม่มีผล", r.status === 200 && r.data.deal.valueSatang === 300_000 && (await deal(r.data.dealId)).valueSatang === 300_000, why(r));
+    chk("C7.1-S5.2", "เปิดดีลพร้อมรายการ: มูลค่าคิดที่เซิร์ฟเวอร์จากรายการ ค่ายอดที่ส่งมาไม่มีผล", r.status === 200 && r.data.deal.valueSatang === 300_000 && (await deal(r.data.dealId)).valueSatang === 300_000, why(r));
     const idem = `${TAG}-dup`; const b2 = { pipelineId: W.p, contactId: cA, title: `กดซ้ำ ${rand}` };
     const [i1, i2, i3] = [await app("a", "POST", "/deals", b2, idem), await app("a", "POST", "/deals", b2, idem), await app("a", "POST", "/deals", { ...b2, title: "ต่างเนื้อ" }, idem)]; const i0 = await app("a", "POST", "/deals", b2, null);
-    chk("C2A-T5.3", "รหัสกันกดซ้ำเดิม = ดีลใบเดิมใบเดียว · เนื้อต่าง = 409 · ไม่ส่งรหัส = 400", i1.status === 200 && same(i1.data, i2.data) && i3.status === 409 && i3.code === "idempotency_conflict" && i0.status === 400 && (await P.crmDeal.count({ where: { title: b2.title, tenantId: T } })) === 1, [i1, i2, i3, i0].map(why));
+    chk("C7.1-S5.3", "รหัสกันกดซ้ำเดิม = ดีลใบเดิมใบเดียว · เนื้อต่าง = 409 · ไม่ส่งรหัส = 400", i1.status === 200 && same(i1.data, i2.data) && i3.status === 409 && i3.code === "idempotency_conflict" && i0.status === 400 && (await P.crmDeal.count({ where: { title: b2.title, tenantId: T } })) === 1, [i1, i2, i3, i0].map(why));
   }
 
   // ════════════════════════════ T6 ย้ายขั้น ════════════════════════════
   {
     const lr = await app("a", "GET", "/deals/lost-reasons"); const sf = await app("a", "GET", "/deals/stage-fields"); const items = (sf.data?.items ?? []) as Any[];
     const [dbReasons, pl] = [(await P.crmLostReason.findMany({ where: { systemId: SYS, active: true } })) as Any[], await app("a", "GET", "/pipelines")];
-    chk("C2A-T6.1", "จออ่านเหตุผลที่แพ้ได้ (เฉพาะที่ใช้อยู่) · ช่องที่ขั้นบังคับมีป้ายและบอกว่ากรอกในแผ่นได้ไหม · ขั้นใน pipelines.list บอกสิ่งที่บังคับ",
+    chk("C7.1-S6.1", "จออ่านเหตุผลที่แพ้ได้ (เฉพาะที่ใช้อยู่) · ช่องที่ขั้นบังคับมีป้ายและบอกว่ากรอกในแผ่นได้ไหม · ขั้นใน pipelines.list บอกสิ่งที่บังคับ",
       lr.status === 200 && same((lr.data.items as Any[]).map((x) => x.id).sort(), dbReasons.map((x) => x.id).sort()) && (lr.data.items as Any[]).some((x) => x.id === W.lr) && !lr.text.includes(W.lrOff) && ["expectedCloseAt", "LINES", "QUOTATION", "ownerUserId"].every((k) => items.some((x) => x.key === k && x.label && typeof x.fillable === "boolean")) && items.find((x) => x.key === "expectedCloseAt")?.fillable === true && items.find((x) => x.key === "LINES")?.fillable === false && (pl.data?.items as Any[])?.find((x) => x.id === W.p)?.stages.some((s: Any) => s.requireLines && s.requireFields.includes("expectedCloseAt")), { lr: lr.data, sf: sf.data });
     const d1 = await mkDeal({}, W, `ย้าย ${rand}`, cA, own); const mv = (n0: string, body: Any, id = d1, idem?: string) => app(n0, "PUT", `/deals/${id}/stage`, body, idem);
     const s0 = await snap(); const [l0, l1] = [await mv("a", { stageId: W.st["แพ้"] }), await mv("a", { stageId: W.st["แพ้"], lostReasonId: W.lrOff })];
-    chk("C2A-T6.2", "ไปขั้นแพ้โดยไม่มีเหตุผล หรือเหตุผลที่เลิกใช้ = 422 · ดีลไม่ขยับ", l0.status === 422 && l1.status === 422 && same(s0, await snap()), [l0, l1].map(why));
+    chk("C7.1-S6.2", "ไปขั้นแพ้โดยไม่มีเหตุผล หรือเหตุผลที่เลิกใช้ = 422 · ดีลไม่ขยับ", l0.status === 422 && l1.status === 422 && same(s0, await snap()), [l0, l1].map(why));
     const key = `${TAG}-need`; const need = { stageId: W.st["ต้องครบ"] }; const q0 = await mv("a", need, d1, key);
-    chk("C2A-T6.3", "ขั้นที่บังคับข้อมูล = 409 stage_requirements พร้อมรายการช่องที่ขาด · ดีลไม่ขยับ", q0.status === 409 && q0.code === "stage_requirements" && /expectedCloseAt/.test(q0.hint ?? "") && /LINES/.test(q0.hint ?? "") && same(s0, await snap()), { ...why(q0), h: q0.hint });
+    chk("C7.1-S6.3", "ขั้นที่บังคับข้อมูล = 409 stage_requirements พร้อมรายการช่องที่ขาด · ดีลไม่ขยับ", q0.status === 409 && q0.code === "stage_requirements" && /expectedCloseAt/.test(q0.hint ?? "") && /LINES/.test(q0.hint ?? "") && same(s0, await snap()), { ...why(q0), h: q0.hint });
     await P.crmDealLine.create({ data: { tenantId: T, dealId: d1, name: "คอร์ส", qty: 1, unitPriceSatang: 100_000, sortOrder: 0 } });
     const q1 = await mv("a", { ...need, requireFieldsValues: { expectedCloseAt: "2027-03-31" } }); const row1 = await deal(d1);
     await P.crmDeal.update({ where: { id: d1 }, data: { stageId: W.st["เริ่ม"] } }); const q2 = await mv("a", need, d1, key);
-    chk("C2A-T6.4", "กรอกช่องที่ขาดในคำขอเดียวแล้วย้ายได้ · รหัสกันกดซ้ำของครั้งที่ถูกปฏิเสธใช้ต่อได้หลังแก้เหตุ", q1.status === 200 && row1.stageId === W.st["ต้องครบ"] && row1.expectedCloseAt?.toISOString().startsWith("2027-03-31") && q2.status === 200, [why(q1), why(q2)]);
+    chk("C7.1-S6.4", "กรอกช่องที่ขาดในคำขอเดียวแล้วย้ายได้ · รหัสกันกดซ้ำของครั้งที่ถูกปฏิเสธใช้ต่อได้หลังแก้เหตุ", q1.status === 200 && row1.stageId === W.st["ต้องครบ"] && row1.expectedCloseAt?.toISOString().startsWith("2027-03-31") && q2.status === 200, [why(q1), why(q2)]);
     const w1 = await mv("a", { stageId: W.st["ชนะ"] }); const won = await deal(d1); const s1 = await snap();
     const back = [await mv("a", { stageId: W.st["เริ่ม"] }), await mv("mgr", { stageId: W.st["เริ่ม"] }), await app("a", "POST", `/deals/${d1}/reopen`, { ...D }), await app("mgr", "POST", `/deals/${d1}/reopen`, { reason: "ทดสอบเหตุผล" }), await app("mgr", "POST", `/deals/${d1}/reopen`, { confirm: true, reason: "สั้น" }), await app("mgr", "POST", `/deals/${d1}/reopen`, { ...D, stageId: W.st["แพ้"] })];
-    chk("C2A-T6.5", "ออกจากชนะ: พนักงาน 403 · ผู้จัดการย้ายตรง 409 confirm_required · เปิดใหม่โดยพนักงาน 403 · ไม่ยืนยัน 409 · เหตุผลสั้น 422 · ไปขั้นปิด 422 · ข้อมูลไม่เปลี่ยน", w1.status === 200 && won.kind === "WON" && same(back.map((r) => r.status), [403, 409, 403, 409, 422, 422]) && back[1]!.code === "confirm_required" && same(s1, await snap()), back.map(why));
+    chk("C7.1-S6.5", "ออกจากชนะ: พนักงาน 403 · ผู้จัดการย้ายตรง 409 confirm_required · เปิดใหม่โดยพนักงาน 403 · ไม่ยืนยัน 409 · เหตุผลสั้น 422 · ไปขั้นปิด 422 · ข้อมูลไม่เปลี่ยน", w1.status === 200 && won.kind === "WON" && same(back.map((r) => r.status), [403, 409, 403, 409, 422, 422]) && back[1]!.code === "confirm_required" && same(s1, await snap()), back.map(why));
     const rk = `${TAG}-reopen`; const r1 = await app("mgr", "POST", `/deals/${d1}/reopen`, { ...D }, rk); const r2 = await app("mgr", "POST", `/deals/${d1}/reopen`, { ...D }, rk); const re = await deal(d1);
-    chk("C2A-T6.6", "ผู้จัดการเปิดดีลใหม่ได้เมื่อยืนยัน + เหตุผล · กดซ้ำนับครั้งเดียว · เหตุผลอยู่ในบันทึกตรวจสอบ", r1.status === 200 && r2.status === 200 && re.kind === "OPEN" && re.stageId === W.st["เริ่ม"] && re.reopenedCount === 1 && (await P.auditLog.count({ where: { tenantId: T, targetId: d1, action: "crm.api.deals.reopen", after: { path: ["reason"], equals: D.reason } } })) === 1, [why(r1), why(r2), re.kind, re.reopenedCount]);
+    chk("C7.1-S6.6", "ผู้จัดการเปิดดีลใหม่ได้เมื่อยืนยัน + เหตุผล · กดซ้ำนับครั้งเดียว · เหตุผลอยู่ในบันทึกตรวจสอบ", r1.status === 200 && r2.status === 200 && re.kind === "OPEN" && re.stageId === W.st["เริ่ม"] && re.reopenedCount === 1 && (await P.auditLog.count({ where: { tenantId: T, targetId: d1, action: "crm.api.deals.reopen", after: { path: ["reason"], equals: D.reason } } })) === 1, [why(r1), why(r2), re.kind, re.reopenedCount]);
     const lost = await mv("a", { stageId: W.st["แพ้"], lostReasonId: W.lr, lostNote: `ราคา ${rand}` }); const lg = await app("a", "GET", `/deals/${d1}`);
-    chk("C2A-T6.7", "ไปขั้นแพ้พร้อมเหตุผลได้ · ดีลรายตัวแสดงเหตุผล", lost.status === 200 && lg.data?.lostReason?.id === W.lr && lg.data.deal.lostNote === `ราคา ${rand}`, [why(lost), lg.data?.lostReason]);
+    chk("C7.1-S6.7", "ไปขั้นแพ้พร้อมเหตุผลได้ · ดีลรายตัวแสดงเหตุผล", lost.status === 200 && lg.data?.lostReason?.id === W.lr && lg.data.deal.lostNote === `ราคา ${rand}`, [why(lost), lg.data?.lostReason]);
   }
 
   // ════════════════════════════ T7 โอนผู้ดูแล ════════════════════════════
@@ -383,11 +384,11 @@ try {
     for (const k of ["out", "invited", "nocrm"]) { const r = await app("mgr", "PUT", `/deals/${d1}/owner`, { ownerUserId: uid[k] }); if (r.status !== 422) bad.push(["reassign", k, why(r)]); const c = await app("mgr", "POST", "/deals", { pipelineId: W.p, contactId: cA, title: "ห้ามเกิด", ownerUserId: uid[k] }); if (c.status !== 422) bad.push(["create", k, why(c)]); }
     const gone = await P.membership.findFirst({ where: { userId: uid.noname, tenantId: T } }); await P.membership.delete({ where: { id: gone.id } });
     const g = await app("mgr", "PUT", `/deals/${d1}/owner`, { ownerUserId: uid.noname }); const { id: _i, ...again } = gone; await P.membership.create({ data: { ...again } });
-    chk("C2A-T7.1", "ผู้รับที่ใช้ไม่ได้ (คนร้านอื่น · คำเชิญยังไม่รับ · ไม่มีสิทธิ์ CRM · ถูกถอนจากร้าน) = 422 ทั้งโอนและเปิดดีล · ข้อมูลไม่เปลี่ยน", bad.length === 0 && g.status === 422 && same(s0, await snap()), { bad, g: why(g) });
+    chk("C7.1-S7.1", "ผู้รับที่ใช้ไม่ได้ (คนร้านอื่น · คำเชิญยังไม่รับ · ไม่มีสิทธิ์ CRM · ถูกถอนจากร้าน) = 422 ทั้งโอนและเปิดดีล · ข้อมูลไม่เปลี่ยน", bad.length === 0 && g.status === 422 && same(s0, await snap()), { bad, g: why(g) });
     const key = `${TAG}-give`; const r1 = await app("ax", "PUT", `/deals/${d1}/owner`, { ownerUserId: uid.b }, key); const row = await deal(d1); const r2 = await app("ax", "PUT", `/deals/${d1}/owner`, { ownerUserId: uid.b }, key);
-    chk("C2A-T7.2", "โอนข้ามทีมแล้วตัวเองมองไม่เห็นดีล: ส่งซ้ำด้วยรหัสเดิมได้คำตอบเดิม ไม่ใช่ 404", r1.status === 200 && row.ownerUserId === uid.b && same(r1.data, r2.data) && (await app("ax", "GET", `/deals/${d1}`)).status === 404, [why(r1), why(r2)]);
+    chk("C7.1-S7.2", "โอนข้ามทีมแล้วตัวเองมองไม่เห็นดีล: ส่งซ้ำด้วยรหัสเดิมได้คำตอบเดิม ไม่ใช่ 404", r1.status === 200 && row.ownerUserId === uid.b && same(r1.data, r2.data) && (await app("ax", "GET", `/deals/${d1}`)).status === 404, [why(r1), why(r2)]);
     const r3 = await app("mgr", "PUT", `/deals/${d1}/owner`, { ownerUserId: null });
-    chk("C2A-T7.3", "เอาผู้ดูแลออกได้ (เท่าตัวเลือกว่างของเว็บ)", r3.status === 200 && (await deal(d1)).ownerUserId === null, why(r3));
+    chk("C7.1-S7.3", "เอาผู้ดูแลออกได้ (เท่าตัวเลือกว่างของเว็บ)", r3.status === 200 && (await deal(d1)).ownerUserId === null, why(r3));
   }
 
   // ════════════════════════════ งาน/กิจกรรม (ผลจริง) ════════════════════════════
@@ -395,14 +396,14 @@ try {
     const lg = await app("a", "POST", "/activities", { type: "CALL", title: `โทรแล้ว ${rand}`, direction: "OUT", dealId: dA, startAt: new Date().toISOString(), nextTask: { title: `ตาม ${rand}`, dueAt: new Date(Date.now() + 86_400_000).toISOString() } });
     const nt = lg.data?.nextTaskId as string; const du = await app("a", "GET", "/activities/due?status=pending&scope=mine"); const at = new Date(Date.now() + 3 * 86_400_000).toISOString();
     const rs = await app("a", "PUT", `/activities/${nt}/schedule`, { dueAt: at }); const cp = await app("a", "POST", `/activities/${nt}/complete`, {}); const row = await P.crmActivity.findUnique({ where: { id: nt } });
-    chk("C2A-ACT.1", "บันทึกกิจกรรมพร้อมงานถัดไป → อยู่ในงานค้าง → เลื่อน → เสร็จ (ผลในฐานตรง)", lg.status === 200 && du.text.includes(nt) && rs.status === 200 && row.dueAt.toISOString() === at && cp.status === 200 && row.doneAt && row.completedById === uid.a, [lg, du, rs, cp].map(why));
+    chk("C7.1-S8.1", "บันทึกกิจกรรมพร้อมงานถัดไป → อยู่ในงานค้าง → เลื่อน → เสร็จ (ผลในฐานตรง)", lg.status === 200 && du.text.includes(nt) && rs.status === 200 && row.dueAt.toISOString() === at && cp.status === 200 && row.doneAt && row.completedById === uid.a, [lg, du, rs, cp].map(why));
   }
 
   // ════════════════════════════ T9 บันทึกตรวจสอบ ════════════════════════════
   {
     const rows = (await P.auditLog.findMany({ where: { tenantId: T, action: { startsWith: "crm.api." }, NOT: { actorType: "API_KEY" } } })) as Any[];
     const writes = SET1.filter((id) => CRM_OPS.find((o) => o.id === id)?.kind !== "read"); const miss = writes.filter((id) => !rows.some((r) => r.action === `crm.api.${id}`));
-    chk("C2A-T9.1", `คำสั่งเขียนทุกตัว (${writes.length}) ลงบันทึก: ช่องทาง app + คนที่กดจริง`, writes.length === 9 && miss.length === 0 && rows.every((r) => r.actorType === "USER" && r.after?.via === "app" && USERS.includes(r.actorId)), { miss, odd: rows.filter((r) => r.after?.via !== "app").map((r) => r.action) });
+    chk("C7.1-S9.1", `คำสั่งเขียนทุกตัว (${writes.length}) ลงบันทึก: ช่องทาง app + คนที่กดจริง`, writes.length === 9 && miss.length === 0 && rows.every((r) => r.actorType === "USER" && r.after?.via === "app" && USERS.includes(r.actorId)), { miss, odd: rows.filter((r) => r.after?.via !== "app").map((r) => r.action) });
   }
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("c2a")).slice(0, 3).join(" ")}` : String(e));
@@ -423,7 +424,7 @@ try {
     for (const id of TENANTS) await del(() => P.tenant.delete({ where: { id } }));
     for (const id of USERS) await del(() => P.user.delete({ where: { id } }));
     const [tn, us] = [await P.tenant.count({ where: { id: { in: TENANTS } } }), await P.user.count({ where: { id: { in: USERS } } })];
-    chk("C2A-CLEAN", "เก็บกวาดครบ (ร้าน · คน · ทุกตารางที่มี tenantId)", left.length === 0 && tn === 0 && us === 0, `${left.join(" ")} tenants=${tn} users=${us}`, "MAJOR");
+    chk("C7.1-CLEAN", "เก็บกวาดครบ (ร้าน · คน · ทุกตารางที่มี tenantId)", left.length === 0 && tn === 0 && us === 0, `${left.join(" ")} tenants=${tn} users=${us}`, "MAJOR");
   }
   await prisma.$disconnect();
 }

@@ -22,7 +22,7 @@ const lostReasons = defineCrmOp({
   summary: "The active lost reasons of this CRM system (id and label), in the shop's order. Moving a deal to a lost stage needs one of them.",
   label: "เหตุผลที่แพ้",
   input: z.object({}).strict(),
-  test: "C2A-T6.1",
+  test: "C7.1-S6.1",
   async handler({ actor }) {
     return { items: await deals.lostReasonOptions(crmCtxOf(actor), crmActorOf(actor)) };
   },
@@ -43,7 +43,7 @@ const stageFields = defineCrmOp({
     "false means it must be changed on the deal itself first.",
   label: "ช่องที่ขั้นบังคับได้",
   input: z.object({}).strict(),
-  test: "C2A-T6.1",
+  test: "C7.1-S6.1",
   async handler({ actor }) {
     const layout = await deals.dealFieldLayout(crmCtxOf(actor), crmActorOf(actor));
     const system = STAGE_REQUIRABLE_SYSTEM_KEYS.map((key) => {
@@ -70,7 +70,7 @@ const owners = defineCrmOp({
   summary: "The people who can own CRM records: accepted members of this shop who can use the CRM. Id and display name only; me marks the caller. No staff phone or e-mail.",
   label: "รายชื่อผู้ดูแลได้",
   input: z.object({}).strict(),
-  test: "C2A-T4.1",
+  test: "C7.1-S4.1",
   async handler({ actor }) {
     return { items: await deals.assignableOwners(crmCtxOf(actor), crmActorOf(actor)) };
   },
@@ -85,7 +85,7 @@ const reopen = defineCrmOp({
   summary: "Reopen a won or lost deal at an open stage (the first one unless stageId is given). Managers and owners only. Needs confirm: true and a reason.",
   label: "เปิดดีลที่ปิดแล้วใหม่",
   input: z.object({ stageId: optId, reason }).strict(),
-  test: "C2A-T6.6",
+  test: "C7.1-S6.6",
   async handler({ actor, params, input }) {
     const deal = await deals.reopenDeal(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { stageId: input.stageId ?? null, confirm: true, reason: input.reason });
     return { dealId: deal.id, deal };
