@@ -169,7 +169,7 @@ export type ApiMyTasks = { groups: Record<"overdue" | "today" | "week" | "later"
 export const tasksOf = ({ groups: g }: ApiMyTasks): Omit<HomeTask, "ord" | "systemId">[] =>
   [...g.overdue, ...g.today, ...g.week, ...g.later, ...g.none].map((x) => ({ id: x.id, title: x.title, boardId: x.boardId, boardName: x.boardName, columnName: x.columnName, dueAt: x.dueAt, ...(x.viewerCan ? { can: x.viewerCan.complete === true } : {}) }));
 
-export type ApiBoard = { id: string; name: string; unitId: string | null; cardCount: number; starred: boolean; unitName?: string | null; openCount?: number; overdueCount?: number; viewerCan?: { createCard: boolean } | null };
+export type ApiBoard = { id: string; name: string; /** TENANT = ทุกคนในร้านดูได้ */ visibility?: "PRIVATE" | "TENANT"; unitId: string | null; cardCount: number; starred: boolean; unitName?: string | null; openCount?: number; overdueCount?: number; viewerCan?: { createCard: boolean } | null };
 export const boardOf = (b: ApiBoard): Omit<HomeBoard, "systemId"> => ({
   id: b.id,
   name: b.name,

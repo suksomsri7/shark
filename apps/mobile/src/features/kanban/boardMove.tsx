@@ -1,6 +1,6 @@
 // แผ่น "ย้ายไปบอร์ดอื่น" ของการ์ด (op cards.moveToBoard) — บอร์ด → คอลัมน์ แล้วส่ง · แผ่นค้างจนรู้ผล ล้ม = บอกในแผ่น
 //   ปลายทาง = บอร์ดระบบเดียวกันที่เซิร์ฟเวอร์บอกว่าเพิ่มการ์ดได้ (boards.list viewerCan.createCard)
-import { useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { ScrollView, StyleSheet } from "react-native";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
@@ -12,14 +12,16 @@ import { useKbT } from "./strings";
 import { Opt, SubHead } from "./ui";
 import type { CardCtl } from "./useCard";
 
-type To = { id: string; name: string };
+type To = { id: string; name: string; /** ทุกคนในร้านดูบอร์ดนี้ได้ */ open: boolean };
 
-export function BoardMove({ ctl, onBack, onClose }: { ctl: CardCtl; onBack: () => void; onClose: () => void }) {
+/** `step` = ปุ่มย้อนของ Android ถอยทีละขั้น */
+export function BoardMove({ ctl, step, onBack, onClose }: { ctl: CardCtl; step: RefObject<() => void>; onBack: () => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const [boards, setBoards] = useState<To[]>([]);
   const [to, setTo] = useState<To | null>(null);
   const { state, again } = useSheetLoad(async () => setBoards(await ctl.otherBoards()));
+  step.current = to ? () => setTo(null) : onBack;
   if (to) return <Columns key={to.id} ctl={ctl} to={to} onBack={() => setTo(null)} onClose={onClose} />;
   return (
     <>
@@ -43,11 +45,13 @@ function Columns({ ctl, to, onBack, onClose }: { ctl: CardCtl; to: To; onBack: (
   const t = useKbT();
   const [cols, setCols] = useState<KbColumn[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
+  const sent = useRef(false); // แตะสองคอลัมน์ติดกันก่อนจอวาดใหม่ = คำสั่งเดียว
   const [error, setError] = useState<string | null>(null);
   const [attempt] = useState(() => addAttempt(newKey));
   const { state, again } = useSheetLoad(async () => setCols(await ctl.columnsOf(to.id)));
   const move = async (x: KbColumn) => {
-    if (busy) return;
+    if (sent.current) return;
+    sent.current = true;
     setBusy(x.id);
     setError(null);
     try {
@@ -58,6 +62,7 @@ function Columns({ ctl, to, onBack, onClose }: { ctl: CardCtl; to: To; onBack: (
       attempt.settled(e);
       setError(kbErrorText(e));
       setBusy(null);
+      sent.current = false;
     }
   };
   return (
@@ -78,7 +83,7 @@ function Columns({ ctl, to, onBack, onClose }: { ctl: CardCtl; to: To; onBack: (
               {error}
             </Text>
           ) : null}
-          <Text style={[styles.note, { color: c.textDim }]}>{t(cols.length ? "moveBoardNote" : "noColumns")}</Text>
+          <Text style={[styles.note, { color: c.textDim }]}>{cols.length ? t(to.open ? "moveBoardOpen" : "moveBoardNote", { board: to.name }) : t("noColumns")}</Text>
         </>
       )}
     </>

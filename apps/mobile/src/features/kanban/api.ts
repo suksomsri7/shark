@@ -14,7 +14,7 @@ import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
 import { CALL_MS, inProgress, SLOW_CALL_MS, withDeadline } from "./net";
 import { outgoing } from "./richtext";
 import type { SearchQuery } from "./search";
-import { kbTranslate } from "./strings";
+import { kbTranslate, type KbKey } from "./strings";
 import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, systemsShown, tasksOf, templateOf, torn, updateBody, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMoved, type ApiMyTasks, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
 
 export type { KbLabel, Template, Unit };
@@ -56,8 +56,8 @@ async function send<T>(method: Method, path: string, o: CallOpts, signal: AbortS
   return json as Envelope<T>;
 }
 
-/** ข้อผิดพลาด → ข้อความในจอ ตามภาษา (ข้อความของเซิร์ฟเวอร์มาก่อน เช่น "คอลัมน์เต็ม (5/5) — ปิดงานที่ค้างก่อน") */
-export function kbErrorText(e: unknown): string {
+/** ข้อผิดพลาด → ข้อความในจอ ตามภาษา (ข้อความของเซิร์ฟเวอร์มาก่อน เช่น "คอลัมน์เต็ม (5/5) — ปิดงานที่ค้างก่อน") · `other` = ใช้เมื่อเซิร์ฟเวอร์ไม่มีข้อความที่ขึ้นจอได้ */
+export function kbErrorText(e: unknown, other: KbKey = "failed"): string {
   const lang = getLang();
   if (!(e instanceof ApiError)) return kbTranslate(lang, "offline");
   if (e.status === 401) return kbTranslate(lang, "signedOut");
@@ -67,7 +67,7 @@ export function kbErrorText(e: unknown): string {
   if (e.code.startsWith("idempotency_")) return kbTranslate(lang, "failed");
   const own = lang === "en" ? (e instanceof KanbanApiError ? e.messageEn : undefined) : e.detail;
   // ข้อความที่เขียนให้ผู้เชื่อมต่อ API ("… POST /cards/{id}/move") ห้ามถึงจอ
-  return own && !/\b(GET|POST|PATCH|PUT|DELETE) \//.test(own) ? own : kbTranslate(lang, "failed");
+  return own && !/\b(GET|POST|PATCH|PUT|DELETE) \//.test(own) ? own : kbTranslate(lang, other);
 }
 
 /** เปิดจอไม่สำเร็จ — `offline` = ต่อเซิร์ฟเวอร์ไม่ได้ (ไม่มีคำตอบกลับมาเลย) */

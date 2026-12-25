@@ -1,6 +1,6 @@
 // ค้นหาและกรองงานข้ามบอร์ด (K5c · แบบ Search.png) — เปิดจากหน้าแรกและจอบอร์ด
 //   พิมพ์ = หน่วง 350 มิลลิวินาที · แตะตัวกรอง = ถามทันที · คำขอเก่าถูกยกเลิก ผลเก่าไม่ทับผลใหม่ (lookup.ts)
-//   ?sys = เฉพาะบอร์ดงานใบนั้น · ?board&name = มาจากจอบอร์ด: ค้นในบอร์ดนั้นก่อน แตะชิปชื่อบอร์ด = ค้นทุกบอร์ด (ต้องเป็นเซิร์ฟเวอร์ที่กรองด้วย id บอร์ดได้)
+//   ?sys = เฉพาะระบบบอร์ดงานนั้น (ทุกบอร์ดข้างใน · ร้านหนึ่งมีได้หลายระบบ) · ?board&name = มาจากจอบอร์ด: ค้นในบอร์ดนั้นก่อน แตะชิปชื่อบอร์ด = ค้นทุกบอร์ด (ต้องเป็นเซิร์ฟเวอร์ที่กรองด้วย id บอร์ดได้)
 //   แตะผล: โทรศัพท์ = จอการ์ด · แท็บเล็ต = แผงเลื่อนจากขวา · ไม่มี "บันทึกตัวกรอง" (ยังไม่ทำ)
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -22,7 +22,7 @@ import { dueChip } from "@/src/features/kanban/due";
 import { Chip, Empty, List, Sec } from "@/src/features/kanban/HomeBody";
 import { taskChip } from "@/src/features/kanban/home";
 import { Lookup, TYPE_MS, type Look } from "@/src/features/kanban/lookup";
-import { isBlank, mergeLabels, NO_FILTER, runSearch, type Filters, type Found, type Hit } from "@/src/features/kanban/search";
+import { isBlank, mergeLabels, NO_FILTER, limitedTo, runSearch, scopeWords, type Filters, type Found, type Hit } from "@/src/features/kanban/search";
 import { UndoBar } from "@/src/features/kanban/sheets";
 import { useKbT } from "@/src/features/kanban/strings";
 import { systemsShown } from "@/src/features/kanban/wire";
@@ -74,7 +74,14 @@ function Search({ tenantId, only, here: from }: { tenantId: string; only: string
   const [bar, setBar] = useState<Bar | null>(null);
   const card = useCard({ cardId: wide ? (open?.id ?? null) : null, sys: open?.sys ?? null, tenantId });
   const systems = useRef<Awaited<ReturnType<typeof kanbanSystems>> | null>(null);
-  const getSystems = async () => (systems.current ??= systemsShown(await kanbanSystems(tenantId), only));
+  const [limit, setLimit] = useState<string | null>(null); // ชื่อระบบที่ค้นอยู่ เมื่อร้านมีระบบอื่นที่ไม่ได้ค้น
+  const getSystems = async () => {
+    if (systems.current) return systems.current;
+    const all = await kanbanSystems(tenantId);
+    systems.current = systemsShown(all, only);
+    setLimit(limitedTo(all, systems.current));
+    return systems.current;
+  };
   const [look] = useState(
     () =>
       new Lookup<Filters, Found>({
@@ -127,6 +134,7 @@ function Search({ tenantId, only, here: from }: { tenantId: string; only: string
   };
   const back = () => (router.canGoBack() ? router.back() : router.replace("/kanban"));
   const { result } = st;
+  const words = scopeWords(!!f.board, limit);
   const pane = (
     <>
       <Animated.View style={col}>
@@ -152,7 +160,7 @@ function Search({ tenantId, only, here: from }: { tenantId: string; only: string
           ) : !result ? (
             <Loading testID="kanban.search.loading" />
           ) : !result.hits.length ? (
-            <Empty testID="kanban.search.empty" icon="search" title={t("noHits")} sub={t("noHitsSub")} />
+            <Empty testID="kanban.search.empty" icon="search" title={t("noHits")} sub={t(words.none, words.vars)} />
           ) : (
             <>
               <View accessibilityLiveRegion="polite">
@@ -163,7 +171,7 @@ function Search({ tenantId, only, here: from }: { tenantId: string; only: string
                   <HitRow key={h.id} hit={h} first={i === 0} last={i === result.hits.length - 1} on={panel.open && h.id === open?.id} now={now} lang={lang} onOpen={go} />
                 ))}
               </List>
-              <Text style={[styles.note, { color: c.textDim }]}>{result.more ? t("foundSome", { n: result.hits.length, total: result.total }) : t(f.board ? "searchNoteBoard" : "searchNote")}</Text>
+              <Text style={[styles.note, { color: c.textDim }]}>{result.more ? t("foundSome", { n: result.hits.length, total: result.total }) : t(words.note, words.vars)}</Text>
             </>
           )}
         </Animated.View>

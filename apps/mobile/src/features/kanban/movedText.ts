@@ -1,5 +1,5 @@
 // ประโยคบนแถบหลังย้ายการ์ดไปบอร์ดอื่น — ล้วน (ข้อสอบ: apps/mobile/qc/kanban-k5d-logic.mjs)
-//   บอกเฉพาะเรื่องที่เกิดจริง เรียงตามที่คนย้ายต้องทำอะไรต่อ: ใครเปิดไม่ได้แล้ว → ของที่ไม่ตามมา → ยังแสดงที่อื่น → ป้ายที่เพิ่มให้
+//   บรรทัดละเรื่อง · บอกเฉพาะเรื่องที่เกิดจริง เรียงตามที่คนย้ายต้องทำอะไรต่อ: ใครเปิดไม่ได้แล้ว → ของที่ไม่ตามมา → ยังแสดงที่อื่น → ป้ายที่เพิ่มให้
 import type { KbT } from "./strings";
 import type { MovedNews } from "./wire";
 
@@ -14,5 +14,5 @@ export function movedText(t: KbT, board: string, n: MovedNews): { text: string; 
     n.mirrors ? t("movedMirrors", { n: n.mirrors }) : "",
     n.created.length ? t("movedCreated", { names: names(t, n.created) }) : "",
   ].filter(Boolean);
-  return { text: [t("movedBoard", { board }), ...news].join(" · "), long: news.length > 0 };
+  return { text: [t("movedBoard", { board }), ...news].join("\n"), long: news.length > 0 };
 }

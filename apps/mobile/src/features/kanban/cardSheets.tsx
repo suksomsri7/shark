@@ -25,6 +25,7 @@ import type { CardCtl } from "./useCard";
 
 export function CardSheets({ ctl }: { ctl: CardCtl }) {
   const { data, sheet, store } = ctl;
+  const step = useRef<() => void>(() => {});
   const close = () => ctl.openSheet(null);
   if (!data) return null;
   const { card, can } = data;
@@ -45,8 +46,8 @@ export function CardSheets({ ctl }: { ctl: CardCtl }) {
       <KbSheet visible={sheet === "menu" && can.menu} onClose={close} testID="kanban.menu.sheet">
         <CardMenu ctl={ctl} data={data} onClose={close} />
       </KbSheet>
-      <KbSheet visible={sheet === "board" && can.toBoard} onClose={close} testID="kanban.to-board.sheet">
-        <BoardMove ctl={ctl} onBack={() => ctl.openSheet("menu")} onClose={close} />
+      <KbSheet visible={sheet === "board" && can.toBoard} onClose={close} onBack={() => step.current()} testID="kanban.to-board.sheet">
+        <BoardMove ctl={ctl} step={step} onBack={() => ctl.openSheet("menu")} onClose={close} />
       </KbSheet>
       <KbSheet visible={sheet === "people" && can.people} onClose={close} testID="kanban.people.sheet">
         <PeoplePick ctl={ctl} data={data} onClose={close} />

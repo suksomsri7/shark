@@ -2,6 +2,7 @@
 //   ตัวกรองมีเท่าที่คำสั่ง `search` รับ: คำค้น · คนเดียว · ป้ายเดียว · กำหนดส่งช่วงเดียว · สถานะ
 import type { Person } from "./cardStore";
 import { statusOf } from "./net";
+import type { KbKey } from "./strings";
 
 export type Filters = { q: string; /** "me" = ชิป "ของฉัน" */ who: "me" | Person | null; due: "overdue" | "week" | null; open: boolean; label: string | null; /** เฉพาะบอร์ดนี้ (เซิร์ฟเวอร์ที่กรองด้วย id ได้เท่านั้น) */ board: { id: string; name: string } | null };
 export const NO_FILTER: Filters = { q: "", who: null, due: null, open: false, label: null, board: null };
@@ -47,7 +48,12 @@ export function sortHits(hits: readonly Hit[]): Hit[] {
 export async function runSearch(systems: readonly { id: string }[], f: Filters, get: (systemId: string, q: SearchQuery) => Promise<Page>, byId: () => boolean = () => false): Promise<Found> {
   const ask = async (sys: string, modern: boolean) => {
     const pages = await Promise.all(queriesOf(f, modern).map((q) => get(sys, q)));
-    return modern || !f.board ? pages : pages.map((p) => ({ ...p, items: p.items.filter((x) => x.boardId === f.board!.id) }));
+    if (modern || !f.board) return pages;
+    // กรองบอร์ดที่จอ ⇒ ยอดของเซิร์ฟเวอร์นับทุกบอร์ด ใช้จำนวนที่เหลือแทน
+    return pages.map((p) => {
+      const items = p.items.filter((x) => x.boardId === f.board!.id);
+      return { items, total: items.length, truncated: p.truncated ?? p.total > p.items.length };
+    });
   };
   const parts = await Promise.all(
     systems.map(async (s) => {
@@ -67,6 +73,15 @@ export async function runSearch(systems: readonly { id: string }[], f: Filters, 
   const all = parts.flat();
   return { hits: sortHits(all.flatMap((p) => p.hits)), total: all.reduce((n, p) => n + p.total, 0), more: all.some((p) => p.truncated ?? p.total > p.items.length) };
 }
+
+/** ประโยคใต้ผลค้น = ขอบเขตที่ค้นจริง · `only` = ค้นเฉพาะระบบบอร์ดงานใบนี้ทั้งที่ร้านมีหลายใบ (เปิดจากไอคอนของระบบ/จากบอร์ด) */
+export function scopeWords(inBoard: boolean, only: string | null): { note: KbKey; none: KbKey; vars: { name: string } } {
+  const vars = { name: only ?? "" };
+  if (only === null) return { note: inBoard ? "searchNoteBoard" : "searchNote", none: "noHitsSub", vars };
+  return { note: inBoard ? "searchNoteBoardIn" : "searchNoteIn", none: inBoard ? "noHitsSub" : "noHitsIn", vars };
+}
+/** ชื่อระบบที่จำกัดอยู่ · null = ไม่ได้ตัดระบบไหนออก */
+export const limitedTo = (all: readonly unknown[], shown: readonly { label: string }[]): string | null => (shown.length < all.length ? (shown[0]?.label ?? null) : null);
 
 /** ป้ายชื่อเดียวกันของหลายบอร์ด = ตัวเลือกเดียว (คำสั่งค้นรับชื่อป้าย) */
 export function mergeLabels<L extends { name: string }>(lists: readonly (readonly L[])[]): L[] {

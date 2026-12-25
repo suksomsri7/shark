@@ -80,7 +80,9 @@ export type CardNotice =
   | { kind: "described"; undo: CardUndo }
   | { kind: "detailBack" }
   /** step = ขั้นตอนถูกลบจริงไปแล้ว · detail = รายละเอียดถูกแก้ต่อไปแล้ว */
-  | { kind: "undoGone"; step?: boolean; detail?: boolean; board?: boolean }
+  | { kind: "undoGone"; step?: boolean; detail?: boolean }
+  /** ย้อนการย้ายข้ามบอร์ดไม่ได้ — เหตุอยู่ในข้อความของเซิร์ฟเวอร์ (คอลัมน์เต็ม · มีคนย้ายต่อ · หมดเวลา) */
+  | { kind: "boardStays"; error: unknown }
   | { kind: "movedBoard"; board: string; news: MovedNews; undo?: CardUndo }
   | { kind: "peopleChanged" | "labelsSaved"; undo: CardUndo }
   /** ย้ายกลับแล้ว แต่ที่เดิมไม่อยู่ เซิร์ฟเวอร์วางไว้ท้ายคอลัมน์ */
@@ -173,6 +175,10 @@ export class CardStore {
   private denied = new Set<CardGroup>();
   private queue: Promise<void> = Promise.resolve();
   private held: { id: string; op: Op } | null = null;
+  /** แถบย้อนคน/ป้ายที่ผลมาถึงขณะแถบลบขั้นตอนยังย้อนได้ ⇒ รอจนแถบนั้นจบ */
+  private nextBar: CardNotice | null = null;
+  /** คีย์ของการย้ายข้ามบอร์ด → บอร์ดต้นทาง (คำตอบหายแล้วโหลดใหม่ การ์ดอาจอยู่บอร์ดใหม่แล้วตอนกดซ้ำ) */
+  private movedFrom = new Map<string, string>();
   /** ที่เดิมก่อนกดทำเสร็จในรอบนี้ ⇒ กดวงกลมซ้ำ = กลับที่เดิม */
   private before: Origin | null = null;
   private usedUndo: CardUndo | null = null;
@@ -303,7 +309,8 @@ export class CardStore {
         // พิมพ์ช่องเดียวกันใหม่ไปแล้ว = อันใหม่แทน ไม่ต้องคืนอันเก่า
         if (!op.field || !this.ops.some((x) => x.field === op.field)) op.keep?.(e);
         if (!this.alive) this.deps.onLateFail?.(title);
-        if (statusOf(e) === 403) this.deny(group, e);
+        // ย้ายข้ามบอร์ด: 403 ที่ไม่ใช่สิทธิ์รายข้อ = บอร์ดปลายทาง (หรือบอร์ดเดิมตอนย้อน) ไม่รับ — การ์ดใบนี้ยังแก้ได้ตามเดิม โหลดใหม่แล้วเซิร์ฟเวอร์บอกสิทธิ์จริงเอง
+        if (statusOf(e) === 403 && (group !== "toBoard" || codeOf(e) === "scope_missing")) this.deny(group, e);
         else if (!(e instanceof Dropped)) {
           const lost = unanswered(e);
           if (lost) this.gen++; // เน็ตตาย: ที่ค้างคิวไม่ต้องรอหมดเวลาทีละตัว
@@ -435,7 +442,14 @@ export class CardStore {
   /** ย้อนได้เมื่อเซิร์ฟเวอร์บอกว่าอะไรเปลี่ยนจริง (รุ่นก่อนไม่บอก = ไม่มีแถบ เหมือนเดิม) · ย้อน = กลับด้านเฉพาะส่วนนั้น ของที่คนอื่นแก้ระหว่างนั้นอยู่ครบ */
   private offerBack(kind: "peopleChanged" | "labelsSaved", r: SetResult, back: (add: string[], remove: string[]) => CardUndo, quiet: boolean): void {
     if (quiet || !this.alive || !r?.added || !r.removed || !(r.added.length || r.removed.length)) return;
-    this.deps.onNotice({ kind, undo: back(r.removed, r.added) });
+    const n: CardNotice = { kind, undo: back(r.removed, r.added) };
+    if (this.held) this.nextBar = n;
+    else this.deps.onNotice(n);
+  }
+  private showNext(): void {
+    const n = this.nextBar;
+    this.nextBar = null;
+    if (n && this.alive) this.deps.onNotice(n);
   }
   /** `was` = คนที่แสดงตอนเลือก — ส่งเฉพาะที่ต่างกัน วางบนค่าล่าสุด */
   setPeople(next: Person[], was: Person[] = this.data?.card.people ?? [], quiet = false): void {
@@ -608,10 +622,16 @@ export class CardStore {
   /** op cards.moveToBoard — แผ่นค้างจนรู้ผล · โยน error ให้แผ่นแสดง · หลังย้ายจอนี้เป็นการ์ดบนบอร์ดใหม่ */
   async moveToBoard(to: { boardId: string; column: { id: string; name: string; isDoneColumn: boolean } }, key: string): Promise<void> {
     const api = this.deps.api;
-    const from = this.data?.card.boardId;
-    if (!this.data?.can.toBoard || !api.toBoard || !from) return;
+    const here = this.data?.card.boardId;
+    if (!this.data?.can.toBoard || !api.toBoard || !here) return;
+    const from = this.movedFrom.get(key) ?? here;
+    this.movedFrom.set(key, from);
     await this.write("toBoard", (b) => b, async () => {
-      const r = await sendKeyed(() => api.toBoard!(to.boardId, to.column.id, key), this.deps.sleep);
+      const r = await sendKeyed(() => api.toBoard!(to.boardId, to.column.id, key), this.deps.sleep).catch((e) => {
+        if (unanswered(e)) this.deps.onWritten(from); // อาจย้ายไปแล้ว — บอร์ดข้างหลังต้องดูของจริง
+        throw e;
+      });
+      if (from !== here) this.deps.onWritten(from);
       this.before = null;
       this.stale = true; // คอลัมน์ ป้าย เลขการ์ด สิทธิ์ เป็นของบอร์ดใหม่ — โหลดของจริง
       this.deps.onWritten(r.boardId);
@@ -622,7 +642,7 @@ export class CardStore {
       };
     });
   }
-  /** op undo ของการย้ายข้ามบอร์ด · 409 = มีคนย้าย/เก็บต่อไปแล้ว หรือเกิน 5 นาที */
+  /** op undo ของการย้ายข้ามบอร์ด · 409 state_conflict = ย้อนไม่ได้ เหตุอยู่ในข้อความ · 409 idempotency_* = ไม่รู้ผล เป็นข้อผิดพลาดปกติ */
   private boardBack(u: { token: string; from: string }): void {
     const send = this.keyed((key) => this.deps.api.undoToken!(u.token, key));
     void this.write("toBoard", (b) => b, async () => {
@@ -630,8 +650,8 @@ export class CardStore {
       try {
         await send();
       } catch (e) {
-        if (statusOf(e) !== 409) throw e;
-        if (this.alive) this.deps.onNotice({ kind: "undoGone", board: true });
+        if (statusOf(e) !== 409 || codeOf(e) !== "state_conflict") throw e;
+        if (this.alive) this.deps.onNotice({ kind: "boardStays", error: e });
         return;
       }
       this.deps.onWritten(u.from);
@@ -731,6 +751,7 @@ export class CardStore {
       const real = this.idOf(h.id);
       await sendKeyed(() => this.deps.api.dropStep(real, key), this.deps.sleep);
     }, h.op).catch(() => {});
+    this.showNext();
     return true;
   }
 
@@ -757,6 +778,7 @@ export class CardStore {
       this.held = null;
       this.ops = this.ops.filter((x) => x !== op);
       this.emit();
+      this.showNext();
       return;
     }
     const d = this.data;

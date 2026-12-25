@@ -50,7 +50,9 @@ function barOf(n: CardNotice, t: KbT, doneCol: string): Omit<Bar<CardUndo>, "id"
     case "labelsSaved":
       return { text: t(n.kind), undo: n.undo };
     case "undoGone":
-      return { text: t(n.board ? "boardUndoGone" : n.step ? "stepUndoGone" : n.detail ? "detailUndoGone" : "undoGone"), bad: true };
+      return { text: t(n.step ? "stepUndoGone" : n.detail ? "detailUndoGone" : "undoGone"), bad: true };
+    case "boardStays":
+      return { text: kbErrorText(n.error, "boardUndoGone"), bad: true };
     case "placedEnd":
       return { text: t("placedEnd", { col: n.col }) };
     case "labelsChanged":
@@ -190,8 +192,8 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
 
   const closeBar = useCallback(
     (id?: number) => {
-      store?.flush();
       box?.patch((s) => (id === undefined || s.bar?.id === id ? { bar: null } : {}));
+      store?.flush(); // หลังปิดแถบ: แถบที่รออยู่ขึ้นต่อจากนี้
     },
     [store, box],
   );
@@ -254,7 +256,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       box.patch({ labels });
     },
     /** แผ่นย้ายไปบอร์ดอื่น: บอร์ดที่เพิ่มการ์ดได้ (ไม่รวมบอร์ดนี้) · คอลัมน์ของบอร์ดปลายทาง */
-    otherBoards: async () => (box ? (await kanbanApi.boards(box.scope())).filter((b) => b.id !== boardId && b.viewerCan?.createCard === true).map((b) => ({ id: b.id, name: b.name })) : []),
+    otherBoards: async () => (box ? (await kanbanApi.boards(box.scope())).filter((b) => b.id !== boardId && b.viewerCan?.createCard === true).map((b) => ({ id: b.id, name: b.name, open: b.visibility === "TENANT" })) : []),
     columnsOf: async (id: string) => (box ? (await kanbanApi.board(box.scope(), id)).columns : []),
     /** แผ่นผู้รับผิดชอบ: คนที่เลือกได้ + ค่าล่าสุดของการ์ด */
     assignable: () => (box && boardId ? Promise.all([kanbanApi.assignable(box.scope(), boardId), box.store.load(true)]).then(([l]) => l) : Promise.resolve([])),

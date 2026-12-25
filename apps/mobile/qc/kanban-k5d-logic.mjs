@@ -93,10 +93,11 @@ await test("ย้ายสำเร็จ: จอเป็นการ์ดข
   const { card, columns } = r.s.data; eq([card.boardId, card.boardName, card.columnId, columns.map((c) => c.id), r.waiting()], ["b2", "งานขาย", "x1", ["x1"], "open"], "ทันที"); eq([[...r.written].sort(), r.notices.at(-1).undo], [["b1", "b2"], { kind: "board", token: "tk", from: "b1" }], "บอก");
   await r.ok("open", THERE()); r.s.setLabels([], undefined); await flush(); eq(r.sent("setLabels")[0].args[0].remove, ["p2"], "ป้ายบอร์ดใหม่");
 });
-await test("ย้อนการย้าย: ส่ง token ครั้งเดียว กลับบอร์ดเดิม · 409 = บอกว่าย้อนไม่ได้แล้ว ไม่ใช่ข้อผิดพลาดดิบ · เน็ตหลุด = ข้อผิดพลาด · ไม่มี token = ไม่มีปุ่มย้อน", async () => {
+await test("ย้อนการย้าย: ส่ง token ครั้งเดียว กลับบอร์ดเดิม · 409 = เหตุของเซิร์ฟเวอร์ · ไม่รู้ผล = ข้อผิดพลาดปกติ · เน็ตหลุด = ข้อผิดพลาด · ไม่มี token = ไม่มีปุ่มย้อน", async () => {
   const go = async (o = {}) => { const r = await cardRig(); const p = r.s.moveToBoard(TO, "k1"); await flush(); await r.ok("toBoard", { ...MOVED, ...o }); await p; await r.ok("open", THERE()); return r; };
   const a = await go(); const { undo } = a.notices.at(-1); a.s.undo(undo); a.s.undo(undo); await flush(); eq([a.sent("undoToken").length, a.sent("undoToken")[0].args[0]], [1, "tk"], "ครั้งเดียว"); await a.ok("undoToken"); eq([a.kinds(), a.written.includes("b1"), a.waiting()], ["movedBoard,undone", true, "open"], "กลับ"); await a.ok("open", page()); eq(a.s.data.card.boardId, "b1", "บอร์ดเดิม");
-  const b = await go(); b.s.undo(b.notices.at(-1).undo); await flush(); await b.no("undoToken", err(409, "state_conflict")); eq([b.notices.at(-1), b.waiting()], [{ kind: "undoGone", board: true }, "open"], "409");
+  const b = await go(); b.s.undo(b.notices.at(-1).undo); await flush(); await b.no("undoToken", Object.assign(err(409, "state_conflict"), { detail: "เลิกทำไม่ได้ — คอลัมน์เต็ม (5/5)" })); eq([b.notices.at(-1).kind, b.notices.at(-1).error?.detail, b.waiting()], ["boardStays", "เลิกทำไม่ได้ — คอลัมน์เต็ม (5/5)", "open"], "409");
+  const u = await go(); u.s.undo(u.notices.at(-1).undo); await flush(); await u.no("undoToken", err(409, "idempotency_outcome_unknown")); eq([u.notices.at(-1).kind, u.notices.at(-1).error.code], ["failed", "idempotency_outcome_unknown"], "ไม่รู้ผล ไม่ใช่ย้อนไม่ได้");
   const c = await go(); c.s.undo(c.notices.at(-1).undo); await flush(); await c.no("undoToken", err(500)); eq(c.notices.at(-1).kind, "failed", "500"); eq("undo" in (await go({ undoToken: null })).notices.at(-1), false, "ไม่มี token");
 });
 await test("ย้ายล้ม: โยนให้แผ่นแสดง การ์ดอยู่ที่เดิม · 403 = แถวหายตลอดรอบ บอกครั้งเดียว อย่างอื่นยังทำได้", async () => {
@@ -105,8 +106,35 @@ await test("ย้ายล้ม: โยนให้แผ่นแสดง �
 });
 await test("ข้อความหลังย้าย: ไม่มีเรื่อง = ประโยคสั้น · มี = ใครเปิดไม่ได้ก่อน แล้วของที่ไม่ตามไป · ชื่อเกินสองบอกจำนวน · นับไม่ได้ (null) / รุ่นไม่มีช่อง = ไม่พูด", () => {
   const say = (o) => movedText(t, "งานขาย", movedNews({ ...MOVED, ...o })); eq(say({}), { text: "ย้ายไปบอร์ด “งานขาย” แล้ว", long: false }, "สั้น");
-  eq(say({ unseenAssignees: [1, 2, 3].map((n) => ({ userId: `${n}`, name: `คน${n}` })), droppedLabels: ["ด่วน"], hiddenFields: ["ขนาดถัง"], activeMirrors: 1, createdLabels: [{ id: "1", name: "ลูกค้า" }] }).text, "ย้ายไปบอร์ด “งานขาย” แล้ว · คน1, คน2 และอีก 1 จะเปิดงานนี้ไม่ได้แล้ว · ป้าย ด่วน ไม่ได้ตามไป · ช่อง ขนาดถัง ซ่อนอยู่จนกว่าจะย้ายกลับ · ยังแสดงบนบอร์ดอื่นอีก 1 บอร์ด · เพิ่มป้าย ลูกค้า ให้บอร์ดนั้น", "ครบ");
+  eq(say({ unseenAssignees: [1, 2, 3].map((n) => ({ userId: `${n}`, name: `คน${n}` })), droppedLabels: ["ด่วน"], hiddenFields: ["ขนาดถัง"], activeMirrors: 1, createdLabels: [{ id: "1", name: "ลูกค้า" }] }).text, "ย้ายไปบอร์ด “งานขาย” แล้ว\nคน1, คน2 และอีก 1 จะเปิดงานนี้ไม่ได้แล้ว\nป้าย ด่วน ไม่ได้ตามไป\nช่อง ขนาดถัง ซ่อนอยู่จนกว่าจะย้ายกลับ\nยังแสดงบนบอร์ดอื่นอีก 1 บอร์ด\nเพิ่มป้าย ลูกค้า ให้บอร์ดนั้น", "ครบ");
   eq([say({ unseenAssignees: null }).long, movedText(t, "x", movedNews({ boardId: "b", boardName: "x", columnId: "c", completedAt: null, undoToken: null })).long], [false, false], "ไม่รู้");
+});
+
+// ───────── แก้ตามผู้ตรวจ (K5d-review.md) ─────────
+await test("ค1 บอร์ดปลายทางไม่รับ (403 ที่ไม่ใช่สิทธิ์รายข้อ): การ์ดยังแก้ได้ทุกอย่าง แถวบอร์ดอื่นยังอยู่ ไม่ขึ้นว่าไม่มีสิทธิ์ · โยนให้แผ่นบอกและโหลดใหม่", async () => {
+  const r = await cardRig(); const { can } = r.s.data; let e = null; void r.s.moveToBoard(TO, "k").catch((x) => (e = x)); await flush(); await r.no("toBoard", err(403, "forbidden")); eq([e?.status, r.waiting(), r.kinds()], [403, "open", "failed"], "บอก"); await r.ok("open", page()); eq(r.s.data.can, can, "สิทธิ์เดิมทุกช่อง");
+  r.s.rename("ใหม่"); eq(r.s.data.card.title, "ใหม่", "แก้ต่อได้");
+});
+await test("ค2 ข้อความย้อนไม่ได้: ของเซิร์ฟเวอร์มาก่อน · ไม่มี/เป็นข้อความเทคนิค = ประโยคที่ไม่เดาว่าการ์ดอยู่บอร์ดไหน", () => {
+  const api = (detail) => new M.KanbanApiError(409, "state_conflict", detail); eq(M.kbErrorText(api("เลิกทำไม่ได้ — คอลัมน์เต็ม (5/5)"), "boardUndoGone"), "เลิกทำไม่ได้ — คอลัมน์เต็ม (5/5)", "เซิร์ฟเวอร์");
+  for (const x of [undefined, "ใช้ POST /cards/{id}/move"]) eq(M.kbErrorText(api(x), "boardUndoGone"), t("boardUndoGone"), `${x}`); eq(/บอร์ดใหม่/.test(t("boardUndoGone")), false, "ไม่เดา"); eq(M.kbErrorText(api(undefined)), t("failed"), "ที่อื่นเหมือนเดิม");
+});
+await test("ค3 ผลแก้คน/ป้ายมาถึงขณะแถบลบขั้นตอนยังย้อนได้: ไม่มีแถบมาแทนและยังไม่ลบ · แถบลบจบ (หมดเวลา/กดย้อน) แล้วแถบย้อนคนจึงขึ้น · ไม่มีการลบค้าง = ขึ้นทันที", async () => {
+  const STEPS = { checklists: [{ id: "l", title: "x", items: [{ id: "s1", text: "ก", done: false }] }] }; const P = (userId) => ({ userId, name: userId });
+  const go = async () => { const p = page(); p.card = cardOf("c", FULL(), { ...BACK, ...STEPS }); const w = await cardRig(p); w.s.deps.api.dropStep = (...a) => (w.dropped = a, Promise.resolve()); w.s.setPeople([P("z")], [P("u")]); await flush(); w.s.removeStep("s1"); await w.ok("setPeople", { changed: true, assigneeUserIds: ["z"], added: ["z"], removed: ["u"] }); return w; };
+  const a = await go(); eq([a.kinds(), a.dropped], ["stepGone", undefined], "แถบเดิมอยู่"); a.s.flush(); await flush(); eq([a.kinds(), a.dropped?.[0]], ["stepGone,peopleChanged", "s1"], "หมดเวลา"); a.s.flush(); eq(a.kinds(), "stepGone,peopleChanged", "ครั้งเดียว");
+  const b = await go(); b.s.undo(b.notices[0].undo); await flush(); eq([b.kinds(), b.dropped, b.s.data.card.checklists[0].items.length], ["stepGone,peopleChanged", undefined, 1], "ย้อน"); const c = await go(); c.s.setAlive(false); c.s.flush(); eq(c.kinds(), "stepGone", "ปิดจอแล้วไม่ขึ้น");
+});
+await test("ค4 ประโยคใต้ผลค้น = ขอบเขตจริง: ร้านระบบเดียว/ค้นทุกระบบ = ทุกบอร์ด · เปิดจากระบบเดียวในหลายระบบ = บอกชื่อระบบ ทั้งตอนมีผล ไม่มีผล และชิปบอร์ด", () => {
+  const { scopeWords, limitedTo, systemsShown } = M; const S = [{ id: "a", label: "งานร้าน" }, { id: "b", label: "คลังสินค้า" }]; const say = (all, sys, board) => { const w = scopeWords(board, limitedTo(all, systemsShown(all, sys))); return [t(w.note, w.vars), t(w.none, w.vars)]; };
+  eq([say(S.slice(0, 1), "a", false), say(S, null, false), say(S, "zz", false)], Array(3).fill([t("searchNote"), t("noHitsSub")]), "ไม่จำกัด"); eq(say(S, "b", false), ["ค้นจากทุกบอร์ดใน “คลังสินค้า” ที่คุณเห็นได้ · แตะป้ายด้านบนเพื่อกรอง", "ค้นเฉพาะใน “คลังสินค้า” ลองคำอื่น หรือเอาตัวกรองออก"], "จำกัด");
+  eq([say(S, "b", true)[0], say(S.slice(0, 1), "a", true)[0]], ["ค้นเฉพาะบอร์ดนี้ · แตะชื่อบอร์ดด้านบนเพื่อค้นทุกบอร์ดใน “คลังสินค้า”", t("searchNoteBoard")], "ชิปบอร์ด");
+});
+await test("จ1 ย้ายแล้วคำตอบหาย: บอร์ดเดิมได้ข่าวให้โหลดใหม่ · กดซ้ำคีย์เดิมหลังการ์ดโหลดมาอยู่บอร์ดใหม่ = บอกบอร์ดเดิม และย้อนกลับไปบอร์ดเดิม", async () => {
+  const r = await cardRig(); void r.s.moveToBoard(TO, "k").catch(() => {}); await flush(); await r.no("toBoard", err(null)); await r.no("toBoard", err(null)); eq(r.written, ["b1"], "ไม่รู้ผล"); await r.ok("open", THERE()); void r.s.moveToBoard(TO, "k"); await flush(); await r.ok("toBoard", MOVED); eq([r.written.includes("b1"), r.written.filter((x) => x === "b1").length, r.notices.at(-1).undo.from], [true, 2, "b1"], "สำเร็จ");
+});
+await test("จ5 เซิร์ฟเวอร์ถอยรุ่นขณะค้นในบอร์ดเดียว: จำนวนที่พบ = เฉพาะบอร์ดนั้น", async () => {
+  const hit = (id, boardId) => ({ id, title: id, boardId, boardName: "B", columnName: "C", dueAt: null, completedAt: null }); const r = await runSearch([{ id: "s" }], { ...NO_FILTER, q: "x", board: { id: "b1", name: "B" } }, async (_, q) => { if (q.boardId) throw err(422); return { items: [hit("1", "b1"), hit("2", "b9"), hit("3", "b9")], total: 3 }; }, () => true); eq([r.total, r.more], [1, false], "ยอด");
 });
 
 // ───────── ย้อนคน/ป้าย ─────────
