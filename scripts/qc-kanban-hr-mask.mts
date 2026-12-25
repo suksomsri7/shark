@@ -194,7 +194,8 @@ try {
   const keys = ["hrleave:", "hrlife:", "hrlife:", "hrtask:", "hrtask:"];
   const srcIds: string[] = [];
   for (const [i, t] of heads.entries()) srcIds.push(await card(SRC, t, { sourceType: "AUTOMATION", sourceKey: `${keys[i]}${rand}-e${i}` }));
-  const req = (await P.approvalRequest.create({ data: { tenantId: T, policyId: "qc", entityType: "HrLeave", entityId: "x", requestedById: who.owner!.id, idempotencyKey: `qc-${rand}` } })).id as string;
+  const pol = (await P.approvalPolicy.create({ data: { tenantId: T, name: TAG, entityType: "HrLeave", active: false } })).id as string;
+  const req = (await P.approvalRequest.create({ data: { tenantId: T, policyId: pol, entityType: "HrLeave", entityId: "x", requestedById: who.owner!.id, idempotencyKey: `qc-${rand}` } })).id as string;
   srcIds.push(await card(SRC, `คำขออนุมัติ: ใบลา`, { sourceType: "AUTOMATION", sourceKey: `approval:${req}` }));
   const plainOnSrc = await card(SRC, `ล้างแอร์ ${rand}`);
 
