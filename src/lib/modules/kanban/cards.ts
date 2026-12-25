@@ -481,7 +481,7 @@ export async function updateCardFields(
     if (data.title !== undefined) {
       await tx.kanbanCard.updateMany({ where: { mirrorOfId: before.id }, data: { title: data.title as string } });
     }
-    const base = { tenantId: ctx.tenantId, boardId, cardId: before.id, actorUserId: ctx.actorUserId ?? null };
+    const base = { tenantId: ctx.tenantId, boardId, cardId: before.id, actorUserId: ctx.actorUserId ?? null, automation: ctx.automation };
     if (fields.length > 0) {
       await logActivity(tx, { ...base, type: "CARD_UPDATED", data: { fields, ...(mirror.isMirror ? { viaMirror: true } : {}) } });
     }

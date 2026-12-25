@@ -1362,6 +1362,15 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
   chk("F13.41", "หลักฐานฝั่งเว็บของ op ที่เปิดในประตูแอปยังมีอยู่จริง", stale.length === 0, stale.slice(0, 6).join(" | "));
 }
 
+// native B2-R6 ▸ F13.47 — ประตูแอปถามหัวระบบทุกโมดูล เว้นคำสั่งระดับร้านที่ระบุชื่อไว้ (`scripts/app-system-types.mts`) ◂
+{
+  const { APP_MODULES, loadAppModule } = await import("@/lib/api/app-modules");
+  const { systemTypeProblems } = await import("./app-system-types.mjs");
+  const mods = await Promise.all(APP_MODULES.map(async (name) => ({ name, systemType: (await loadAppModule(name))!.cfg.systemType as unknown })));
+  const bad = systemTypeProblems(mods);
+  chk("F13.47", `ประตูแอป: ชนิดระบบประกาศครบ และโหมดไม่ถามระบบมีเฉพาะที่อนุญาต (${mods.length} โมดูล)`, bad.length === 0 && mods.length >= 5, bad.join(" | "), "CRITICAL");
+}
+
 // native B2a ▸ F13.42 / F13.43 — ชั้นความเสี่ยงของคำสั่ง (`src/lib/modules/<โมดูล>/api/risk-tiers.ts` · CONTRACT 8.6)
 //   F13.42 โมดูลใน `RISK_COMPLETE` (scripts/risk-modules.mts) มีชั้นครบทุก op · โมดูลอื่นที่ยังไม่ประกาศ = พิมพ์จำนวนในชื่อข้อ (ตอนรันถือเป็นชั้น 4) ไม่แดง
 //   F13.43 การประกาศทุกแถวถูกรูป: ชื่อ op มีจริง · ชั้นไม่ขัดกับ kind · ชั้น 2 มีคำสั่งย้อน · เงื่อนไข/ช่องที่ตัดมีจริง · "ทำทันทีได้" มีหลักฐานครบ · โค้ดใน src อ่านชั้นผ่าน `tierOf` เท่านั้น ◂

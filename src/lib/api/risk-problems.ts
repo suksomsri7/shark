@@ -4,7 +4,7 @@
 import type { ZodType } from "zod";
 import { inputShapeOf } from "./app-access";
 import type { ApiOp } from "./op";
-import type { RiskImmediate, RiskRow, RiskTable } from "./risk";
+import { immediateSinceOf, type RiskImmediate, type RiskRow, type RiskTable } from "./risk";
 
 export type RiskModule = {
   name: string;
@@ -130,6 +130,7 @@ function immediateProblems(m: RiskModule, op: ApiOp, row: RiskRow, imm: RiskImme
   if (m.table.immediateReady === null) out.push(no("โมดูลยังไม่ผ่านการตรวจระดับแถว (immediateReady)"));
   if (!m.open.has(op.id)) out.push(no("ไม่ได้เปิดในประตูแอป"));
   if (imm.input !== shape) out.push(no("ช่อง input ไม่ตรงกับตอนตรวจ"));
+  if (immediateSinceOf({ risk: row }) === null) out.push(no("ไม่มีเวลาเริ่ม (since) แบบ 2027-01-15T00:00:00Z — ใช้ผูกความยินยอมกับคำสั่ง"));
   for (const k of IMMEDIATE_KEYS) {
     if (k === "input") continue;
     if (blank(imm[k])) out.push(no(`ไม่มีหลักฐาน ${k}`));

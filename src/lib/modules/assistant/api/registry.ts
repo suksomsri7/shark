@@ -64,15 +64,21 @@ const connectionsList = defineOp({
   path: "/connections",
   kind: "read",
   action: ACTION,
-  summary: "AI apps connected to this shop: your own, or everyone's for the shop owner, with the name (ours when recognised), host, who connected it and its switch. `shopOn` = the shop owner has turned immediate actions on for at least one system; without it the switch of a connection has no effect.",
+  summary: "AI apps connected to this shop: your own, or everyone's for the shop owner, with the name (ours when recognised), host, who connected it and its switch. `shopOn` = the shop owner has turned immediate actions on for at least one system; without it the switch of a connection has no effect. Connections that act at once come first.",
   label: "แอป AI ที่เชื่อมไว้",
+  input: z
+    .object({
+      take: z.coerce.number().int().min(1).max(100).optional().describe("How many to return. Default 30."),
+      cursor: z.string().max(60).optional().describe("nextCursor of the previous page."),
+    })
+    .strict(),
   test: TEST,
-  async handler({ actor }) {
+  async handler({ actor, input }) {
     const userId = personInApp(actor);
     const { connectionsWithSwitch } = await import("@/lib/oauth/immediate");
     const { immediateView } = await import("@/lib/ai/secretary/immediate");
-    const [items, shop] = await Promise.all([connectionsWithSwitch(actor.tenantId, userId), immediateView(actor.tenantId)]);
-    return { items, shopOn: shop.some((r) => r.enabled) };
+    const [page, shop] = await Promise.all([connectionsWithSwitch(actor.tenantId, userId, input), immediateView(actor.tenantId)]);
+    return { ...page, shopOn: shop.some((r) => r.enabled) };
   },
 });
 
@@ -92,6 +98,25 @@ const connectionsImmediateSet = defineOp({
     const userId = personInApp(actor);
     const { setGrantImmediate } = await import("@/lib/oauth/immediate");
     return setGrantImmediate(actor.tenantId, params.id ?? "", userId, input.enabled);
+  },
+});
+
+const connectionsRevoke = defineOp({
+  id: "connections.revoke",
+  module: "assistant",
+  method: "POST",
+  path: "/connections/{id}/revoke",
+  kind: "write",
+  action: ACTION,
+  auditAction: "assistant.api.connections.revoke",
+  summary: "Disconnect one AI app: it loses access at once and has to be connected again. Your own connection, or anyone's for the shop owner. What it already did stays in the list and can still be undone.",
+  label: "ตัดการเชื่อมแอป AI",
+  input: z.object({}).strict(),
+  test: "R6-RV.1",
+  async handler({ actor, params }) {
+    const userId = personInApp(actor);
+    const { cutConnection } = await import("@/lib/oauth/immediate");
+    return cutConnection(actor.tenantId, params.id ?? "", userId);
   },
 });
 
@@ -133,12 +158,21 @@ const actionsUndo = defineOp({
   auditAction: "assistant.api.actions.undo",
   summary: "Undo changes an AI app did at once (up to 50, all of one connection, within 24 hours). Works even after immediate actions were turned off. Each id gets its own result. Notifications, webhooks and automation effects are not taken back.",
   label: "ย้อนงานที่ AI ทำ",
-  input: z.object({ ids: z.array(z.string().min(1).max(60)).min(1).max(50).describe("Action ids from GET /actions.") }).strict(),
+  input: z
+    .object({
+      ids: z.array(z.string().min(1).max(60)).min(1).max(50).describe("Action ids from GET /actions."),
+      confirmChanged: z.array(z.string().min(1).max(60)).max(50).optional().describe("Ids the person was warned about: somebody kept working on that card. Without it such an id answers needsConfirm and is not undone."),
+    })
+    .strict(),
   test: LOG_TEST,
   async handler({ actor, input }) {
     const v = viewer(actor);
     const { undoAtOnce } = await import("@/lib/ai/immediate-log");
-    return undoAtOnce(v, input.ids);
+    const r = await undoAtOnce(v, input.ids, { confirmChanged: input.confirmChanged });
+    // ไม่มีใบไหนถูกย้อน และเหตุเป็นเรื่องชั่วคราว = 409 ที่ไม่ถูกเก็บเป็นคำตอบซ้ำ (B2-R6 B-2) · ย้อนได้บางใบ = ต้องเก็บ (มีการเขียนแล้ว) ใบที่เหลือติดธง `retry`
+    const again = r.undone === 0 ? r.items.find((x) => x.retry) : undefined;
+    if (again) throw nothingWritten(new ApiError(409, "state_conflict", again.note, "Nothing was undone. Try again."));
+    return r;
   },
 });
 
@@ -160,4 +194,4 @@ const actionsSummary = defineOp({
   },
 });
 
-export const ASSISTANT_OPS: ApiOp[] = withRisk([immediateGet, immediateSet, connectionsList, connectionsImmediateSet, actionsList, actionsUndo, actionsSummary], ASSISTANT_RISK);
+export const ASSISTANT_OPS: ApiOp[] = withRisk([immediateGet, immediateSet, connectionsList, connectionsImmediateSet, connectionsRevoke, actionsList, actionsUndo, actionsSummary], ASSISTANT_RISK);

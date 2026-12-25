@@ -7,8 +7,8 @@
 
 import { prisma, tenantDb } from "@/lib/core/db";
 import type { ApiOp } from "@/lib/api/op";
-import { ApiError } from "@/lib/api/respond";
-import type { RiskTable } from "@/lib/api/risk";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
+import { declaredAtOnce, immediateSinceOf, type RiskTable } from "@/lib/api/risk";
 import { allowedImmediateSystems } from "@/lib/core/immediate-shops";
 import { lockedMember } from "@/lib/oauth/revoke";
 import { defaultLevelOf, isAiModule, moduleLabel } from "./access-rules";
@@ -27,36 +27,44 @@ const NOT_READY_TH = "ระบบนี้ยังเปิดให้ AI ท
 
 const NOT_ALLOWED_TH = "ร้านนี้ยังไม่ได้เปิดให้ AI ทำทันที — ตอนนี้ทุกงานยังเป็นข้อเสนอให้คุณกดยืนยัน";
 
-/** ชื่อคำสั่งที่ทำทันทีได้ของระบบ · [] = ยังไม่พร้อม */
-async function immediateCommands(module: string): Promise<string[]> {
+type Command = { id: string; label: string; since: number };
+/** คำสั่งที่ทำทันทีได้ของระบบตอนนี้ (เงื่อนไขเดียวกับตัวลงมือ: `declaredAtOnce`) · [] = ยังไม่พร้อม */
+async function immediateCommands(module: string): Promise<Command[]> {
   const load = Object.hasOwn(RISK_OF, module) ? RISK_OF[module] : undefined;
   if (!load) return [];
   const { ops, table } = await load();
-  return table.immediateReady === null ? [] : ops.filter((o) => Object.hasOwn(table.rows, o.id) && table.rows[o.id]!.immediate).map((o) => o.label);
+  return ops.filter((o) => declaredAtOnce(table, o)).map((o) => ({ id: o.id, label: o.label, since: immediateSinceOf(o)! }));
 }
+/** คำสั่งทำทันทีของทุกระบบ — ชั้นการเชื่อมใช้ผูกความยินยอม (B2-R6 B-3) */
+export const allImmediateCommands = async (): Promise<Command[]> => (await Promise.all(Object.keys(RISK_OF).map(immediateCommands))).flat();
+/** คำสั่งที่เพิ่มเข้ามาหลังเวลาที่ยินยอม = ยังไม่ได้ยินยอม */
+export const commandsAfter = (commands: readonly Command[], consentAt: Date): Command[] => commands.filter((c) => c.since >= consentAt.getTime());
 
-const conflict = (th: string, en: string) => new ApiError(409, "state_conflict", th, en);
+// B2-R6 (B-2): 409 ทุกจุดของไฟล์นี้โยนก่อนเขียน หรือในธุรกรรมที่ถอยกลับ ⇒ ไม่เก็บเป็นคำตอบซ้ำ
+const conflict = (th: string, en: string) => nothingWritten(new ApiError(409, "state_conflict", th, en));
 const isDuplicate = (e: unknown): boolean => (e as { code?: string } | null)?.code === "P2002";
 
 /**
  * เปิด/ปิดทำทันทีของระบบหนึ่ง — เจ้าของร้านเท่านั้น (อ่าน Membership จากฐาน ไม่เชื่อผู้เรียก) · audit อยู่ในธุรกรรมเดียวกับการเปลี่ยน
  * เปิดได้เมื่อระบบพร้อมและระดับเดิม = "ร่างให้อนุมัติ" — สวิตช์นี้ไม่ยกระบบที่ตั้งปิด/ดูอย่างเดียวขึ้นมา
+ * เปิดทับของที่เปิดอยู่ = ยินยอมใหม่เมื่อมีคำสั่งที่เพิ่มหลังเปิดครั้งก่อน (เวลายินยอม = `updatedAt` ของแถว AUTO ซึ่งไฟล์นี้เขียนรายเดียว · B2-R6 B-3)
  */
 export async function setImmediate(tenantId: string, userId: string, module: string, on: boolean): Promise<{ module: string; enabled: boolean }> {
   if (!isAiModule(module) || !Object.hasOwn(RISK_OF, module)) throw new ApiError(422, "validation", "ระบบนี้ไม่มีคำสั่งที่ให้ AI ทำทันทีได้", "This system does not support immediate actions.");
   const ownerOnly = () => new ApiError(403, "forbidden", "เปิดหรือปิดได้เฉพาะเจ้าของร้าน", "Only the shop owner can change this switch.");
   const m = userId ? await prisma.membership.findUnique({ where: { userId_tenantId: { userId, tenantId } }, select: { role: true, acceptedAt: true } }) : null;
   if (m?.role !== "OWNER" || !m.acceptedAt) throw ownerOnly();
-  if (on && (await immediateCommands(module)).length === 0) throw conflict(NOT_READY_TH, "This system is not ready for immediate actions yet.");
+  const commands = await immediateCommands(module);
+  if (on && commands.length === 0) throw conflict(NOT_READY_TH, "This system is not ready for immediate actions yet.");
   if (on && (await allowedImmediateSystems(prisma, tenantId, module)).length === 0) throw conflict(NOT_ALLOWED_TH, "Immediate actions are not available for this shop yet.");
 
   try {
     await prisma.$transaction(async (tx) => {
       // B2-R2 (F5): ตรวจซ้ำพร้อมล็อกแถวสมาชิก — ถูกลดบทบาทสวนกัน = ฝั่งนั้นรอแล้วล้างค่าที่เพิ่งเปิด
       if ((await lockedMember(tx, tenantId, userId)) !== "OWNER") throw ownerOnly();
-      const row = await tx.aiSystemAccess.findUnique({ where: { tenantId_module: { tenantId, module } }, select: { level: true, setById: true } });
+      const row = await tx.aiSystemAccess.findUnique({ where: { tenantId_module: { tenantId, module } }, select: { level: true, setById: true, updatedAt: true } });
       const was = row?.level ?? defaultLevelOf(module);
-      if (on ? was === "AUTO" && row?.setById === userId : was !== "AUTO") return;
+      if (on ? was === "AUTO" && row?.setById === userId && commandsAfter(commands, row.updatedAt).length === 0 : was !== "AUTO") return;
       if (on && was !== "DRAFT" && was !== "AUTO") {
         throw conflict(`ระบบ${moduleLabel(module)}ตั้งไว้ให้เลขาใช้ไม่ได้หรือดูได้อย่างเดียว — ปรับเป็น "ร่างให้อนุมัติ" ก่อนแล้วค่อยเปิดทำทันที`, "The access level of this system must be DRAFT first.");
       }
@@ -69,7 +77,7 @@ export async function setImmediate(tenantId: string, userId: string, module: str
       await tx.auditLog.create({
         data: {
           tenantId, actorType: "USER", actorId: userId, action: "ai.immediate.system.set", targetType: "AiSystemAccess", targetId: module,
-          before: { enabled: was === "AUTO", level: was, setById: row?.setById ?? null }, after: { enabled: on, level: next.level },
+          before: { enabled: was === "AUTO", level: was, setById: row?.setById ?? null }, after: { enabled: on, level: next.level, ...(on ? { commands: commands.map((c) => c.id) } : {}) },
         },
       });
     });
@@ -88,7 +96,7 @@ export async function liveImmediateModules(tenantId: string): Promise<ReadonlySe
   return new Set(rows.filter((r) => owners.some((o) => o.userId === r.setById)).map((r) => r.module));
 }
 
-export type ImmediateRow = { module: string; label: string; enabled: boolean; ready: boolean; reason: string; commands: string[]; setBy: string | null; setAt: string | null };
+export type ImmediateRow = { module: string; label: string; enabled: boolean; ready: boolean; reason: string; commands: string[]; /** คำสั่งที่เพิ่มหลังเปิดครั้งล่าสุด — ยังเป็นข้อเสนอจนกว่าเจ้าของจะเปิดซ้ำ */ newCommands: string[]; needsRenewal: boolean; setBy: string | null; setAt: string | null };
 
 /** ข้อมูลจอตั้งค่า: ระบบที่ร้านเปิดใช้ + ทำทันทีเปิดอยู่ไหม + ทำอะไรได้เองบ้าง */
 export async function immediateView(tenantId: string): Promise<ImmediateRow[]> {
@@ -107,13 +115,16 @@ export async function immediateView(tenantId: string): Promise<ImmediateRow[]> {
       const commands = await immediateCommands(module);
       const auto = level === "AUTO";
       const allowed = (await allowedImmediateSystems(prisma, tenantId, module)).length > 0;
-      const enabled = auto && allowed && live.has(module);
+      const added = auto && row ? commandsAfter(commands, row.updatedAt) : [];
+      const enabled = auto && allowed && live.has(module) && added.length < commands.length;
+      const needsRenewal = auto && allowed && live.has(module) && added.length > 0;
       const reason = commands.length === 0 ? NOT_READY_TH
         : !allowed ? NOT_ALLOWED_TH
+        : needsRenewal ? "มีคำสั่งใหม่ที่ AI ทำทันทีได้ — เปิดอีกครั้งเพื่อยืนยัน"
         : auto && !enabled ? "คนที่เปิดไว้ไม่ได้เป็นเจ้าของร้านแล้ว — เจ้าของร้านปัจจุบันต้องเปิดใหม่"
         : !auto && level !== "DRAFT" ? "ระบบนี้ตั้งไว้ให้เลขาใช้ไม่ได้หรือดูได้อย่างเดียว — ปรับเป็นร่างให้อนุมัติก่อน"
         : "";
-      return { module, label: moduleLabel(module), enabled, ready: commands.length > 0 && allowed, reason, commands, setBy: auto ? (names.get(row?.setById ?? "") ?? null) : null, setAt: auto && row ? row.updatedAt.toISOString() : null };
+      return { module, label: moduleLabel(module), enabled, ready: commands.length > 0 && allowed, reason, commands: commands.map((c) => c.label), newCommands: added.map((c) => c.label), needsRenewal, setBy: auto ? (names.get(row?.setById ?? "") ?? null) : null, setAt: auto && row ? row.updatedAt.toISOString() : null };
     }),
   );
 }

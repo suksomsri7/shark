@@ -87,6 +87,7 @@ function requireAppPerson(m: AppModule): FrontDoor {
     //    คำสั่งระดับร้าน (`systemType: null`) = ไม่มีใบระบบ · หัวที่ติดมาถูกเมิน
     let systemId = "";
     if (m.cfg.systemType !== null) {
+      if (!m.cfg.systemType) throw new Error(`app-gateway: โมดูล ${m.cfg.module} ไม่ได้ประกาศ systemType`); // ว่าง = ไม่กรองชนิด รับระบบใดก็ได้ (B2-R6 B-5)
       const wanted = req.headers.get(HEADER_SYSTEM)?.trim();
       if (!wanted) return no(400, "system_required", "ยังไม่ได้ระบุว่าจะทำงานกับระบบไหน", "Send the X-Shark-System header with the AppSystem id.", requestId);
       const system = await tenantDb({ tenantId }).appSystem.findFirst({ where: { id: wanted, type: m.cfg.systemType }, select: { id: true } });

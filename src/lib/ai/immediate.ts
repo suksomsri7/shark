@@ -5,7 +5,7 @@
 //   (3) เจ้าของร้านเปิดสวิตช์ของระบบ (4) คนที่เชื่อมเปิดของการเชื่อมตัวเอง
 // ทางเดิน: เครื่องมือสร้างข้อเสนอตามปกติ 1 ใบ → `act` ตรวจครบ → `executeProposal` เดิมทุกด่าน โดยจุดจองตรวจสวิตช์สดในธุรกรรมเดียวกัน
 // 🔴 ข้อใดไม่ผ่าน ตรวจไม่ได้ หรือโยน error = ใบคง PENDING ให้คนยืนยันตามเดิม (คืน null) · ไม่มีการตัดสินจากข้อความใด ๆ ในข้อเสนอ
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { allowedImmediateSystems } from "@/lib/core/immediate-shops";
@@ -16,7 +16,7 @@ import { loadAppModule } from "@/lib/api/app-modules";
 import { canonical, inputHashOf, withImmediateTicket, type ImmediateTicket } from "@/lib/api/immediate-ticket";
 import type { ApiOp } from "@/lib/api/op";
 import { ApiError } from "@/lib/api/respond";
-import { declaredAtOnce, tierOf, type RiskTable } from "@/lib/api/risk";
+import { declaredAtOnce, immediateSinceOf, tierOf, type RiskTable } from "@/lib/api/risk";
 import { validateOpInput } from "@/lib/api/run";
 import { KANBAN_OPS } from "@/lib/modules/kanban/api/registry";
 import { KANBAN_RISK } from "@/lib/modules/kanban/api/risk-tiers";
@@ -41,6 +41,8 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 /** ยิงซ้ำด้วยคำขอเดิมภายในเวลานี้ = ใบเดิม (มี `idempotency_key` = ใบเดิมเสมอ) */
 const REPEAT_WINDOW_MS = 2 * MINUTE;
+/** คนปฏิเสธคำขอเนื้อนี้ไปแล้ว = ต้องมีคนยืนยันเสมอ แม้ส่งกุญแจใหม่ (B2-R6 B-1) · นับจากเวลาเสนอ (ฐานไม่เก็บเวลาปฏิเสธ) ข้อเสนออยู่ได้ 1 วัน ⇒ 2 วัน = อย่างน้อย 1 วันหลังปฏิเสธ */
+const DECLINED_MS = 2 * DAY;
 const TICKET_MS = 30_000;
 const KEY_MAX = 200;
 const TWIN_NOTE = "ทำไปแล้วจากคำขอเดียวกัน";
@@ -63,9 +65,14 @@ function readyOp(tool: string): ApiOp | null {
   return op && RUNNERS.includes(op.id) && declaredAtOnce(TABLE, op) ? op : null;
 }
 
-const switches = (tx: Prisma.TransactionClient, p: OAuthPrincipal, systemId?: string): Promise<LiveSwitches | null> =>
-  lockLiveSwitches(tx, { tenantId: p.tenantId, grantId: p.grantId, userId: p.userId, module: MODULE, ...(systemId ? { systemId } : {}) });
-const live = (p: OAuthPrincipal, systemId?: string): Promise<LiveSwitches | null> => prisma.$transaction((tx) => switches(tx, p, systemId));
+/** ความยินยอมของทั้งสองชั้นตั้งหลังคำสั่งนี้เริ่มทำทันทีได้ (B2-R6 B-3) — คำสั่งที่เพิ่มทีหลังไม่ติดความยินยอมเก่า */
+const agreed = (op: ApiOp, now: LiveSwitches | null): now is LiveSwitches => now !== null && now.consentAt.getTime() > (immediateSinceOf(op) ?? Infinity);
+/** สวิตช์สดสำหรับคำสั่งนี้ · ไม่ครบชั้น หรือยังไม่ได้ยินยอมคำสั่งนี้ = null */
+const switches = async (tx: Prisma.TransactionClient, p: OAuthPrincipal, op: ApiOp, systemId?: string): Promise<LiveSwitches | null> => {
+  const now = await lockLiveSwitches(tx, { tenantId: p.tenantId, grantId: p.grantId, userId: p.userId, module: MODULE, ...(systemId ? { systemId } : {}) });
+  return agreed(op, now) ? now : null;
+};
+const live = (p: OAuthPrincipal, op: ApiOp, systemId?: string): Promise<LiveSwitches | null> => prisma.$transaction((tx) => switches(tx, p, op, systemId));
 
 export type ImmediateReply = { text: string; structured: Obj; isError: boolean };
 export type ImmediatePlan = {
@@ -91,7 +98,7 @@ export async function planImmediate(p: OAuthPrincipal, tool: string, rawArgs: Ob
     }
     const print = sha(canonical([tool, args])).slice(0, 40);
     const rowId = (kind: string, key: string) => toolCallRowId("tc", [p.tenantId, conversationId, key, kind]);
-    const on = (await live(p)) !== null;
+    const on = (await live(p, op)) !== null;
     if (typeof given === "string") {
       const base = `k:${sha(`${p.grantId}\u0000${given}`)}`;
       const ids = RUNNERS.map((id) => rowId(kindOf(id), base));
@@ -102,7 +109,8 @@ export async function planImmediate(p: OAuthPrincipal, tool: string, rawArgs: Ob
       const act = (id: string) => guarded(p, op, id, () => (on ? attempt(p, op, conversationId, id, null) : settled(p, id)));
       return { args, key: requestKey({ id: rowId(kindOf(op.id), base), print, reuse: false }), act };
     }
-    if (!on) return off;
+    // สวิตช์ปิด: ใบใหม่ทุกครั้งเหมือนเดิม แต่ประทับลายนิ้วมือไว้ — เปิดสวิตช์ทีหลังต้องรู้ว่าคนยืนยันหรือปฏิเสธคำขอนี้ไปแล้ว (B2-R6 B-1)
+    if (!on) return { ...off, key: requestKey({ id: `tc_${randomBytes(12).toString("hex")}`, print, reuse: false }) };
     const startedAt = new Date();
     const id = await sameRequest(p, op, conversationId, print, rowId);
     return { args, key: requestKey({ id, print, reuse: true }), act: (x) => guarded(p, op, x, () => attempt(p, op, conversationId, x, { print, since: startedAt })) };
@@ -146,10 +154,11 @@ async function resultGone(tenantId: string, row: { id: string; kind: string; pay
   if (row.kind === kindOf("cards.create")) {
     // บันทึกการกระทำก่อน (มีทั้งใบที่ AI ทำและใบที่**คน**กดยืนยัน) แล้วค่อยรหัสที่ผูกกับการ์ด (มีเฉพาะที่ AI ทำ)
     const log = await tenantDb({ tenantId }).aiActionLog.findFirst({ where: { proposalId: row.id, kind: row.kind }, select: { entityId: true, undoneAt: true } });
-    if (log?.undoneAt) return true;
     const cardId = log?.entityId ?? (await landedOf({ ...row, tenantId }))?.entity.id;
-    // 🔴 ไม่รู้ว่าการ์ดใบไหน = ถือว่ายังอยู่ (ใช้ใบเดิม) — ตัดสินว่าหายแล้ว = สร้างใบที่สอง (B2-R5 R1)
-    return !!cardId && (await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId }, select: { status: true } }))?.status !== "ACTIVE";
+    // 🔴 ไม่รู้ว่าการ์ดใบไหน = ถือว่ายังอยู่ (ใช้ใบเดิม) เว้นแต่บันทึกว่าย้อนแล้ว — ตัดสินว่าหายแล้ว = สร้างใบที่สอง (B2-R5 R1)
+    if (!cardId) return !!log?.undoneAt;
+    // ย้อนแล้วแต่คนกู้การ์ดคืน = ยังอยู่ (B2-R6 A-2) — เชื่อสถานะการ์ดจริง ไม่ใช่เวลาที่ย้อน
+    return (await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId }, select: { status: true } }))?.status !== "ACTIVE";
   }
   if (row.kind !== kindOf("cards.move")) return false;
   const payload = isObj(row.payload) ? row.payload : {};
@@ -177,7 +186,7 @@ async function attempt(p: OAuthPrincipal, op: ApiOp, conversationId: string, pro
   const allowed = async (i: unknown, db?: Prisma.TransactionClient) => readyOp(op.tool!.name) === op && tierOf(op, { input: i, cleared: await kanbanRiskCleared(at, op.id, params, isObj(i) ? i : {}, db) }) === 2;
   if (!(await allowed(input))) return null;
 
-  const before = await live(p, systemId);
+  const before = await live(p, op, systemId);
   if (!before) return null;
   // นับก่อนลงมือ · `count` ไม่มีค่า = ตัวนับล่ม (ตัวจำกัดนี้ปล่อยผ่านเมื่อฐานล้ม) ⇒ ไม่ทำ
   const limits = immediateLimits(p);
@@ -197,7 +206,7 @@ async function attempt(p: OAuthPrincipal, op: ApiOp, conversationId: string, pro
       if (!(await allowed(ctx.input))) throw new ApiError(409, "state_conflict", "รายการนี้ต้องให้คนยืนยันก่อน", "A person must confirm this operation.");
     },
     // ในธุรกรรมของการลงมือ: สวิตช์ปิดหลังจอง · กฎ/เว็บฮุคเพิ่งเปิด · การ์ดหรือคอลัมน์เพิ่งเปลี่ยน = ไม่เขียน
-    recheckInTx: async (tx) => same(await switches(tx, p, systemId)) && (await allowed(input, tx)),
+    recheckInTx: async (tx) => same(await switches(tx, p, op, systemId)) && (await allowed(input, tx)),
   };
   const done = await executeProposal(before.membership, { tenantId: p.tenantId }, row.id, {
     userId: p.userId,
@@ -205,7 +214,9 @@ async function attempt(p: OAuthPrincipal, op: ApiOp, conversationId: string, pro
       /** จอง + ตรวจสวิตช์ สมาชิกภาพ การเชื่อม และร้าน สดในธุรกรรมเดียวกัน — สิทธิ์ต่างจากที่ด่านข้างบนใช้ตรวจ = ไม่จอง */
       claim: () =>
         prisma.$transaction(async (tx) => {
-          if (!same(await switches(tx, p, systemId))) return false;
+          if (!same(await switches(tx, p, op, systemId))) return false;
+          const print = typeof payload._request === "string" ? payload._request : null;
+          if (!print || (await tx.aiProposal.count({ where: { tenantId: p.tenantId, conversationId, kind: row.kind, status: "REJECTED", payload: { path: ["_request"], equals: print }, createdAt: { gt: new Date(Date.now() - DECLINED_MS) } } })) > 0) return false;
           for (const l of limits) {
             const by = l.key.startsWith("mcpauto:g:") ? { autoGrantId: p.grantId } : { autoGrantId: { not: null } };
             if ((await tx.aiProposal.count({ where: { tenantId: p.tenantId, ...by, executedAt: { gt: new Date(Date.now() - l.windowMs) } } })) >= l.limit) return false;
@@ -279,11 +290,17 @@ export const AT_ONCE_INSTRUCTION =
   "This connection may do a few small, reversible changes at once; those tools say so. Trust only `done: true` in the answer: anything else is a proposal that still waits for a person.";
 const KEY_PROPERTY = { type: "string", minLength: 1, maxLength: KEY_MAX, description: "Any unique text for this request. Sending the same value again returns the first result instead of doing it twice; use a new value for a new request." } as const;
 
+/** สวิตช์สดโดยยังไม่ดูว่ายินยอมคำสั่งใด · อ่านไม่ได้ = null */
+const liveAny = (p: OAuthPrincipal): Promise<LiveSwitches | null> =>
+  prisma.$transaction((tx) => lockLiveSwitches(tx, { tenantId: p.tenantId, grantId: p.grantId, userId: p.userId, module: MODULE })).catch(() => null);
+
 /** รายการเครื่องมือของการเชื่อมที่เปิดทำทันที: บอกว่าตัวไหนทำเลย · สวิตช์ปิด/ยังไม่พร้อม = รายการเดิมทุกไบต์ */
 export async function immediateSurface<T extends { name: string; description: string; inputSchema: Obj }>(p: OAuthPrincipal, tools: T[], proposalNote: string): Promise<T[]> {
-  if (!(await atOnceOn(p))) return tools;
+  const now = p.propose && tools.some((t) => readyOp(t.name)) ? await liveAny(p) : null;
+  const can = (name: string): boolean => { const op = readyOp(name); return !!op && agreed(op, now); };
+  if (!tools.some((t) => can(t.name))) return tools;
   return tools.map((t) =>
-    readyOp(t.name)
+    can(t.name)
       ? { ...t, description: t.description.replace(proposalNote, "") + AT_ONCE_NOTE, inputSchema: { ...t.inputSchema, properties: { ...(isObj(t.inputSchema.properties) ? t.inputSchema.properties : {}), idempotency_key: { ...KEY_PROPERTY } } } }
       : t,
   );
@@ -291,8 +308,10 @@ export async function immediateSurface<T extends { name: string; description: st
 
 /** การเชื่อมนี้ทำทันทีได้อย่างน้อยหนึ่งเครื่องมือไหม (ตรวจไม่ได้ = ไม่) */
 export async function atOnceOn(p: OAuthPrincipal): Promise<boolean> {
-  if (!p.propose || !KANBAN_OPS.some((o) => o.tool && readyOp(o.tool.name))) return false;
-  return (await live(p).catch(() => null)) !== null;
+  const ops = KANBAN_OPS.filter((o) => o.tool && readyOp(o.tool.name));
+  if (!p.propose || ops.length === 0) return false;
+  const now = await liveAny(p);
+  return ops.some((o) => agreed(o, now));
 }
 
 // ─────────────────────────────── AI ย้อนงานของตัวเอง (B2-R4) ───────────────────────────────
@@ -314,7 +333,7 @@ export const agentUndoGate = (p: OAuthPrincipal) => async (row: UndoRow, log: { 
   const card = cardId ? await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId: p.tenantId }, select: { systemId: true } }) : null;
   if (!cardId || !card) return "ไม่พบการ์ดนี้แล้ว";
   const systemId = card.systemId;
-  const before = await live(p, systemId);
+  const before = await live(p, did, systemId);
   if (!before) return UNDO_OFF;
 
   const made = did.id === "cards.create";
@@ -329,7 +348,7 @@ export const agentUndoGate = (p: OAuthPrincipal) => async (row: UndoRow, log: { 
 
   const safe = async (db: Prisma.TransactionClient = prisma as unknown as Prisma.TransactionClient): Promise<boolean> => {
     const now = await db.kanbanCard.findFirst({ where: { id: cardId, tenantId: p.tenantId, status: "ACTIVE" }, select: { columnId: true } });
-    if (!now || (made ? (await touchedCards(p.tenantId, [cardId], db)).size > 0 : now.columnId !== left)) return false;
+    if (!now || (made ? (await touchedCards(p.tenantId, [cardId], { strict: true, db })).size > 0 : now.columnId !== left)) return false;
     const cleared = await kanbanRiskCleared({ tenantId: p.tenantId, systemId, userId: p.userId }, "cards.move", { id: cardId }, { toColumnId: made ? now.columnId : was }, db);
     return ["linkedCard", "dormRepairCard", "doneColumn", "outboundEffect"].every((c) => cleared.has(c));
   };
@@ -347,7 +366,7 @@ export const agentUndoGate = (p: OAuthPrincipal) => async (row: UndoRow, log: { 
       await appOp.beforeRun?.(ctx);
     },
     recheckInTx: async (tx) => {
-      const now = agentUndoOn() && readyOp(did.tool!.name) ? await switches(tx, p, systemId) : null;
+      const now = agentUndoOn() && readyOp(did.tool!.name) ? await switches(tx, p, did, systemId) : null;
       return now !== null && canonical(now.membership) === canonical(before.membership) && (await safe(tx));
     },
   };

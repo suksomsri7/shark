@@ -46,14 +46,28 @@ async function outbound(db: Prisma.TransactionClient, tenantId: string, boardIds
 }
 
 /**
- * การ์ดที่**คน**ทำงานต่อหลังถูกสร้าง — B2-R4 N3 · B2-R5 R2
- *   ไม่นับ: การสร้างและการมอบหมายที่เกิดตอนสร้าง (`onCreate`) · ที่ AI ทำทันที/ย้อนเอง · ที่ระบบหรือกฎทำเอง (ไม่มีผู้กระทำ — ปุ่มกฎที่คนกดมีผู้กระทำ จึงนับ)
+ * การ์ดที่**คน**ทำงานต่อหลังถูกสร้าง — B2-R4 N3 · B2-R5 R2 · B2-R6 A-1
+ *   ดูทั้งประวัติ ความเห็น ไฟล์แนบ และเช็กลิสต์ (สองอย่างหลังมีทางเพิ่มที่ไม่เขียนประวัติ) · การ์ดที่ AI สร้างไม่มีเช็กลิสต์ตั้งต้น
+ *   ไม่นับ: การสร้างและการมอบหมายที่เกิดตอนสร้าง (`onCreate`) · ที่ AI ทำทันที/ย้อนเอง · ที่กฎทำ (`data.automation` / `automationRuleId` · ปุ่มกฎที่คนกดมีผู้กระทำ จึงนับ)
+ *   🔴 เช็กลิสต์ที่กฎเพิ่มแยกจากของคนไม่ได้ (ไม่มีช่องบอกที่มา) = นับว่ามีคนทำต่อ
+ * @param opts.strict ทาง AI ย้อน: ประวัติไร้ผู้กระทำที่ไม่รู้ว่ากฎใดทำ = นับด้วย
  */
-export async function touchedCards(tenantId: string, cardIds: string[], db: Prisma.TransactionClient = prisma as unknown as Prisma.TransactionClient): Promise<ReadonlySet<string>> {
+export async function touchedCards(tenantId: string, cardIds: string[], opts: { strict?: boolean; db?: Prisma.TransactionClient } = {}): Promise<ReadonlySet<string>> {
   if (cardIds.length === 0) return new Set();
-  const rows = await db.kanbanActivity.findMany({ where: { tenantId, cardId: { in: cardIds }, type: { not: "CARD_CREATED" }, actorUserId: { not: null } }, select: { cardId: true, data: true } });
-  const own = (d: unknown): boolean => { const { ref, onCreate } = (d ?? {}) as { ref?: unknown; onCreate?: unknown }; return onCreate === true || typeof ref === "string" && (ref.startsWith(AT_ONCE_REF) || ref.startsWith(AT_ONCE_UNDO_REF)); };
-  return new Set(rows.filter((r) => !own(r.data)).map((r) => r.cardId!));
+  const db = opts.db ?? (prisma as unknown as Prisma.TransactionClient);
+  const on = { tenantId, cardId: { in: cardIds } };
+  const [rows, comments, files, lists] = await Promise.all([
+    db.kanbanActivity.findMany({ where: { ...on, type: { not: "CARD_CREATED" } }, select: { cardId: true, actorUserId: true, data: true } }),
+    db.kanbanComment.findMany({ where: { ...on, automationRuleId: null, deletedAt: null }, select: { cardId: true }, distinct: ["cardId"] }),
+    db.kanbanAttachment.findMany({ where: { ...on, deletedAt: null }, select: { cardId: true }, distinct: ["cardId"] }),
+    db.kanbanChecklist.findMany({ where: on, select: { cardId: true }, distinct: ["cardId"] }),
+  ]);
+  const counts = (r: { actorUserId: string | null; data: unknown }): boolean => {
+    const { ref, onCreate, automation } = (r.data ?? {}) as { ref?: unknown; onCreate?: unknown; automation?: unknown };
+    if (onCreate === true || (typeof ref === "string" && (ref.startsWith(AT_ONCE_REF) || ref.startsWith(AT_ONCE_UNDO_REF)))) return false;
+    return r.actorUserId !== null || (opts.strict === true && !automation);
+  };
+  return new Set([...rows.filter(counts), ...comments, ...files, ...lists].map((r) => r.cardId!));
 }
 
 export async function kanbanRiskCleared(ctx: { tenantId: string; systemId: string; userId?: string }, opId: string, params: Record<string, string>, input: Input, db: Prisma.TransactionClient = prisma as unknown as Prisma.TransactionClient): Promise<ReadonlySet<string>> {

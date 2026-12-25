@@ -313,6 +313,7 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
         boardId: fresh.boardId,
         cardId: fresh.id,
         actorUserId: ctx.actorUserId ?? null,
+        automation: ctx.automation,
         type: "CARD_MOVED",
         data: { fromColumnId: fresh.columnId, toColumnId: col.id, ...(input.atOnce ? { ref: input.atOnce.ref } : {}) },
       });
@@ -323,6 +324,7 @@ export async function moveCard(ctx: KanbanCtx, input: MoveCardInput): Promise<Mo
         boardId: fresh.boardId,
         cardId: fresh.id,
         actorUserId: ctx.actorUserId ?? null,
+        automation: ctx.automation,
         type: "CARD_COMPLETED",
         data: { toColumnId: col.id, completedAt: completedAt.toISOString() },
       });
@@ -664,6 +666,7 @@ export async function moveAllCards(
         boardId,
         cardId: card.id,
         actorUserId: ctx.actorUserId ?? null,
+        automation: ctx.automation,
         type: "CARD_MOVED",
         data: { fromColumnId: input.fromColumnId, toColumnId: target.id, bulk: true },
       });

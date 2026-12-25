@@ -18,6 +18,7 @@ export const ASSISTANT_RISK: RiskTable = {
     "immediate.set": setSwitch("immediate.set", "เปิด = ให้ AI ทำงานในระบบนี้โดยไม่ต้องมีคนกด (สิทธิ์)"),
     "connections.list": { tier: 1, why: "อ่าน" },
     "connections.immediate.set": setSwitch("connections.immediate.set", "เปิด = ให้แอปที่เชื่อมทำงานในนามคนนี้โดยไม่ต้องกด (สิทธิ์)"),
+    "connections.revoke": { tier: 4, why: "ตัดสิทธิ์เข้าถึงของแอป · ต่อกลับด้วยคำสั่งไม่ได้ คนต้องเชื่อมใหม่เอง" },
     "actions.list": { tier: 1, why: "อ่าน · คนกดเองในแอปเท่านั้น (ชื่องานอยู่ในคำตอบ) — ฝั่ง AI ใช้ leka_actions ที่ตัดชื่อออก" },
     "actions.summary": { tier: 1, why: "อ่านตัวเลข" },
     "actions.undo": { tier: 3, why: "คนกดเองในแอป · ย้อนแล้วไม่มีคำสั่งทำกลับ — ฝั่ง AI ใช้ leka_undo ซึ่งย้อนได้เฉพาะงานของการเชื่อมตัวเองที่ไม่มีผลออกนอกบอร์ด", many: true },

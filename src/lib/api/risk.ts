@@ -32,6 +32,11 @@ export type RiskImmediate = {
   test: string;
   /** ไฟล์บันทึกของผู้ตรวจอิสระ (จากรากรีโป) */
   review: string;
+  /**
+   * เวลาที่คำสั่งนี้เริ่มทำทันทีได้ (ISO 8601 UTC เช่น `2027-01-15T00:00:00Z`) — B2-R6 B-3: ความยินยอมทั้งสองชั้นต้องตั้ง**หลัง**เวลานี้
+   * 🔴 ต้องไม่เร็วกว่าเวลาที่รุ่นซึ่งเพิ่มแถวนี้ขึ้น production (เผื่ออย่างน้อย 1 วัน) — เร็วกว่า = คนที่ยินยอมจากจอรุ่นเก่าซึ่งไม่มีคำสั่งนี้ถูกนับว่ายินยอม
+   */
+  since: string;
 };
 
 export type RiskRow = {
@@ -87,9 +92,18 @@ export function tierOf(op: { risk?: RiskRow | null }, seen: { input?: unknown; c
   return hit.reduce<RiskTier>((top, r) => (!isTier(r.tier) ? 4 : r.tier > top ? r.tier : top), row.tier);
 }
 
-/** คำสั่งนี้ "อาจ" ทำทันทีได้ไหม (B2d) — ประกาศครบและโมดูลผ่านการตรวจแล้ว · ชั้นจริงตาม input/สภาพข้อมูลยังต้องถาม `tierOf` แยก */
+/** เวลาเริ่มของแถว `immediate` (มิลลิวินาที) · ไม่มี/ผิดรูป = null */
+export function immediateSinceOf(op: { risk?: RiskRow | null }): number | null {
+  const s = op.risk?.immediate?.since;
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(s)) return null;
+  const t = Date.parse(s);
+  return Number.isNaN(t) ? null : t;
+}
+
+/** คำสั่งนี้ "อาจ" ทำทันทีได้ไหม (B2d) — ประกาศครบ โมดูลผ่านการตรวจแล้ว และถึงเวลาเริ่มแล้ว · ชั้นจริงตาม input/สภาพข้อมูลยังต้องถาม `tierOf` แยก */
 export function declaredAtOnce(table: RiskTable, op: { kind: string; risk?: RiskRow | null }): boolean {
-  return !!table.immediateReady && op.kind === "write" && op.risk?.tier === 2 && !!op.risk.immediate && !op.risk.many;
+  const since = immediateSinceOf(op);
+  return !!table.immediateReady && op.kind === "write" && op.risk?.tier === 2 && !op.risk.many && since !== null && since <= Date.now();
 }
 
 /**

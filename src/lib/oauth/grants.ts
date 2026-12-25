@@ -125,10 +125,10 @@ export type ConnectionView = {
 };
 
 /** การเชื่อมที่ยังใช้งานของร้านนี้ที่ผู้ดูเห็น: ของตัวเองเสมอ · เจ้าของร้าน (OWNER) เห็นของทุกคนในร้าน */
-export async function listConnections(tenantId: string, viewer: { userId: string; role: string }): Promise<ConnectionView[]> {
+export async function listConnections(tenantId: string, viewer: { userId: string; role: string }, /** เฉพาะรหัสเหล่านี้ (จอแอปแบ่งหน้าเอง) */ ids?: string[]): Promise<ConnectionView[]> {
   const owner = viewer.role === "OWNER";
   const rows = await prisma.mcpOAuthGrant.findMany({
-    where: { tenantId, revokedAt: null, ...(owner ? {} : { userId: viewer.userId }) },
+    where: { tenantId, revokedAt: null, ...(owner ? {} : { userId: viewer.userId }), ...(ids ? { id: { in: ids } } : {}) },
     orderBy: { createdAt: "desc" },
     take: 200,
   });

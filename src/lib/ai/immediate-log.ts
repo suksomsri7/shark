@@ -133,10 +133,19 @@ async function itemsOf(v: Viewer, rows: Row[], now: Date): Promise<AtOnceItem[]>
   });
 }
 
-export type UndoResult = { items: { id: string; ok: boolean; note: string }[]; undone: number; warning: string };
+export type UndoItem = {
+  id: string;
+  ok: boolean;
+  note: string;
+  /** มีคนทำต่อในการ์ดนี้ — ส่งรหัสนี้มาใน `confirmChanged` จึงจะย้อน (B2-R6 B-4) */
+  needsConfirm?: true;
+  /** ล้มชั่วคราว ยังไม่ได้ย้อน — ลองใหม่ได้ */
+  retry?: true;
+};
+export type UndoResult = { items: UndoItem[]; undone: number; warning: string };
 
 /** ย้อนหลายใบของการเชื่อมเดียว (≤ 50) ใหม่→เก่า ทีละใบด้วยด่านเดิมของปุ่มย้อน — ใบหนึ่งล้มไม่หยุดใบอื่น · `byAgent` = AI เป็นคนสั่ง: ด่านรายใบ (ข้อความ = ไม่ให้ย้อน) */
-export async function undoAtOnce(v: Viewer, ids: readonly string[], opts: { byAgent?: (r: UndoRow, log: UndoLog) => Promise<AgentUndo | string> } = {}): Promise<UndoResult> {
+export async function undoAtOnce(v: Viewer, ids: readonly string[], opts: { confirmChanged?: readonly string[]; byAgent?: (r: UndoRow, log: UndoLog) => Promise<AgentUndo | string> } = {}): Promise<UndoResult> {
   const wanted = [...new Set(ids)].slice(0, UNDO_MAX);
   const [m, seen] = await Promise.all([memberOf(v), sight(v)]);
   const db = tenantDb({ tenantId: v.tenantId });
@@ -148,7 +157,7 @@ export async function undoAtOnce(v: Viewer, ids: readonly string[], opts: { byAg
   const made = rows.filter((r) => r.kind === "kanban.cards.create").map((r) => r.id);
   const touched = await touchedCards(v.tenantId, made.length ? (await db.aiActionLog.findMany({ where: { proposalId: { in: made }, kind: "kanban.cards.create" }, select: { entityId: true } })).flatMap((l) => l.entityId ?? []) : []);
   for (const r of rows) {
-    out.items.push({ id: r.id, ...(await undoOne(ctx, r, touched, opts.byAgent)) });
+    out.items.push({ id: r.id, ...(await undoOne(ctx, r, touched, opts)) });
   }
   out.undone = out.items.filter((x) => x.ok).length;
   return out;
@@ -157,20 +166,22 @@ export async function undoAtOnce(v: Viewer, ids: readonly string[], opts: { byAg
 export type UndoRow = { id: string; status: string; resultNote: string | null; kind: string };
 export type UndoLog = { id: string; kind: string; entityId: string | null; payload: unknown };
 
-async function undoOne(ctx: Parameters<typeof undoAction>[0], r: UndoRow, touched: ReadonlySet<string>, byAgent?: (r: UndoRow, log: UndoLog) => Promise<AgentUndo | string>): Promise<{ ok: boolean; note: string }> {
+async function undoOne(ctx: Parameters<typeof undoAction>[0], r: UndoRow, touched: ReadonlySet<string>, { confirmChanged = [], byAgent }: NonNullable<Parameters<typeof undoAtOnce>[2]>): Promise<Omit<UndoItem, "id">> {
   if (r.status === "FAILED") return { ok: false, note: UNKNOWN_RESULT_NOTE };
-  if (r.resultNote === null) return { ok: false, note: "รายการนี้กำลังทำอยู่ — รอสักครู่แล้วลองใหม่" };
+  if (r.resultNote === null) return { ok: false, note: "รายการนี้กำลังทำอยู่ — รอสักครู่แล้วลองใหม่", retry: true };
   const log = await tenantDb({ tenantId: ctx.tenantId }).aiActionLog.findFirst({ where: { proposalId: r.id, NOT: { kind: { startsWith: "undo:" } } }, select: { id: true, kind: true, entityId: true, payload: true } });
   if (!log) return { ok: false, note: "ไม่มีข้อมูลสำหรับย้อน — แก้ที่รายการจริง" };
   try {
+    const changed = r.kind === "kanban.cards.create" && !!log.entityId && touched.has(log.entityId);
+    if (changed && !byAgent && !confirmChanged.includes(r.id)) return { ok: false, needsConfirm: true, note: `${CHANGED_SINCE} — ย้อน = เก็บการ์ดพร้อมงานของเขาเข้าคลัง ยืนยันอีกครั้งถ้าต้องการย้อน` };
     const agent = byAgent ? await byAgent(r, log) : undefined;
     if (typeof agent === "string") return { ok: false, note: agent };
     const u = await undoAction(ctx, log.id, new Date(), agent ? { agent } : {});
-    const kept = u.ok && r.kind === "kanban.cards.create" && !!log.entityId && touched.has(log.entityId);
-    return { ok: u.ok, note: kept ? `${u.note} · ${CHANGED_SINCE} — กู้คืนได้จากคลังของบอร์ด` : u.note };
+    if (!u.ok && /ลองใหม่/.test(u.note)) return { ...u, retry: true };
+    return { ok: u.ok, note: u.ok && changed ? `${u.note} · ${CHANGED_SINCE} — กู้คืนได้จากคลังของบอร์ด` : u.note };
   } catch (e) {
     await logOps("WARN", "ai.immediate", "ย้อนงานที่ AI ทำไม่สำเร็จ", { tenantId: ctx.tenantId, detail: `${r.id} ${e instanceof Error ? e.name : typeof e}` }).catch(() => undefined);
-    return { ok: false, note: "ย้อนรายการไม่สำเร็จ ลองใหม่อีกครั้ง" };
+    return { ok: false, note: "ย้อนรายการไม่สำเร็จ ลองใหม่อีกครั้ง", retry: true };
   }
 }
 
