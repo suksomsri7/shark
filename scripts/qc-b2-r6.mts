@@ -237,7 +237,7 @@ try {
     const c = await create(G.tk, B, t2);
     await hit(staff, "POST", "actions/undo", { ids: [S(c).actionId] });
     const d = await create(G.tk, B, t2);
-    chk("A2.2", "ตัวเทียบ: ย้อนแล้วการ์ดอยู่ในคลัง = คำขอใหม่", isDone(d) && S(d).alreadyDone === undefined && (await cardsNamed(t2)) === 2, d);
+    chk("A2.2", "ตัวเทียบ: ย้อนแล้วการ์ดอยู่ในคลัง = คำขอใหม่ที่รอคน (มติ B2-R8: คนย้อน = ปฏิเสธ)", (await pending(d)) && S(d).alreadyDone === undefined && (await cardsNamed(t2)) === 1, d);
   });
 
   // ═══ ตัดการเชื่อมจากแอป ═══

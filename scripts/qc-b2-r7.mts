@@ -72,7 +72,7 @@ try {
     const m3 = await move(G.tk, other.id, B.doing);
     chk("S1.3", "ย้าย: เทียบแค่การ์ดกับคอลัมน์ปลายทาง (เปลี่ยนตำแหน่งวางไม่หลุด) · ตัวเทียบ: การ์ดอื่นย้ายได้", (await pending(m2)) && stay === B.todo && isDone(m3), [m2, stay, m3]);
     const ctl = [await create(G.tk, B, `${t} อีกเรื่อง`), await create(G.tk, B2, t, { description: "รายละเอียด งาน", dueAt: due }), await create(G.tk, B, t, { description: "คนละเนื้อ", dueAt: due })];
-    chk("S1.4", "ตัวเทียบ: ชื่ออื่น บอร์ดอื่น หรือรายละเอียดอื่น = งานใหม่ ทำได้", ctl.every(isDone), ctl);
+    chk("S1.4", "ตัวเทียบ: ชื่ออื่นหรือบอร์ดอื่น = งานใหม่ ทำได้ · เปลี่ยนแค่รายละเอียด = ยังเป็นงานที่ถูกปฏิเสธ (มติ B2-R8: เทียบ ระบบ+บอร์ด+ชื่อ)", isDone(ctl[0]) && isDone(ctl[1]) && (await pending(ctl[2])), ctl);
     await age(no, 49);
     await P.aiProposal.deleteMany({ where: { tenantId: T, status: "PENDING" } });
     const old = await create(G.tk, B, t, { description: "รายละเอียด งาน", dueAt: due });
