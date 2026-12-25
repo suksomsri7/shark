@@ -23,6 +23,7 @@ import * as crmSvc from "@/lib/modules/crm";
 import { actorProblem } from "../actor";
 import { conversationCreatorOf, type ConvCtx } from "../conversation-owner";
 import { dispatchKanbanKind } from "../kanban-ops";
+import { touchedCards } from "../kanban-risk-state";
 import { kindAccessOf } from "../proposals";
 import { getAccess, kindAllowedByAccess } from "./access";
 
@@ -298,13 +299,34 @@ async function undoLevelGate(tenantId: string, kind: string): Promise<{ ok: true
 /** AI เป็นคนสั่งย้อน (native B2e/B2-R4 · ออกให้โดย `ai/immediate.ts` เท่านั้น): `run` = รันในบริบทตั๋ว · `by` ลงแถวย้อนให้รู้ว่าไม่ใช่คนกด */
 export type AgentUndo = { by: { grantId: string; host: string }; run: <T>(fn: () => Promise<T>) => Promise<T> };
 
+export type UndoOpts = {
+  agent?: AgentUndo;
+  /** คนรับทราบแล้วว่ามีคนทำต่อในการ์ดนี้ */
+  confirmChanged?: boolean;
+  /** ผลตรวจ "มีคนทำต่อ" ก่อนเริ่มย้อนทั้งชุด (`immediate-log.ts` — การย้อนใบอื่นในชุดเขียนประวัติเอง) · ไม่ส่ง = ตรวจที่นี่ */
+  changed?: boolean;
+};
+export type UndoOutcome = { ok: true; note: string } | { ok: false; note: string; /** ส่ง `confirmChanged` มาจึงจะย้อน */ needsConfirm?: true };
+export const CHANGED_SINCE = "มีคนทำต่อในการ์ดนี้หลัง AI สร้าง";
+
+/**
+ * การย้อนเกิดขึ้นจริงแล้วไหมทั้งที่ตัวรันโยน error (B2-R7 S-6) — ดูประวัติการ์ดที่คนนี้เขียนหลังเริ่มย้อน · ชนิดอื่น = ไม่รู้ (null)
+ */
+async function undoLanded(tenantId: string, userId: string, row: AiActionLog, since: Date): Promise<string | null> {
+  const back = isRec(row.payload) && isRec(row.payload.before) ? row.payload.before.columnId : null;
+  const mine = { tenantId, cardId: row.entityId!, actorUserId: userId, createdAt: { gte: since } };
+  if (row.kind === "kanban.cards.create" && (await prisma.kanbanActivity.count({ where: { ...mine, type: "CARD_ARCHIVED" } })) > 0) return "ย้อนแล้ว — เก็บการ์ดที่เลขาสร้างเรียบร้อย";
+  if (row.kind === "kanban.cards.move" && typeof back === "string" && (await prisma.kanbanActivity.count({ where: { ...mine, type: "CARD_MOVED", data: { path: ["toColumnId"], equals: back } } })) > 0) return "ย้อนแล้ว — ย้ายการ์ดกลับคอลัมน์เดิมเรียบร้อย";
+  return null;
+}
+
 /**
  * ย้อนรายการในบันทึก (≤ 24 ชม.) ด้วยสิทธิ์ของคนกด
  * ลำดับ: มองเห็น → ย้อนแล้ว → ย้อนได้ไหม → เกิน 24 ชม. → ห้องเลขา = OWNER/MANAGER → สิทธิ์กลับทาง (`undoPermission`) →
  *   ระดับต่อระบบ → claim อะตอมมิก → ตรวจสภาพปัจจุบัน + ลงมือ (ล้ม = คืน claim) → แถว `undo:<kind>`
  * 🔴 `now` ใช้เฉพาะทดสอบ — route/แอป (S1.14) ห้ามรับค่านี้จากไคลเอนต์
  */
-export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Date(), opts: { agent?: AgentUndo } = {}): Promise<{ ok: true; note: string } | { ok: false; note: string }> {
+export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Date(), opts: UndoOpts = {}): Promise<UndoOutcome> {
   const v = viewerOf(ctx);
   const id = typeof logId === "string" ? logId.trim() : "";
   if (!v || !id || ctx.actor.kind !== "member") return NOT_FOUND;
@@ -333,6 +355,10 @@ export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Da
   const byAi = !opts.agent && row.proposalId ? await db.aiProposal.findFirst({ where: { id: row.proposalId, autoGrantId: { not: null } }, select: { id: true } }) : null;
   const level = byAi ? ({ ok: true } as const) : await undoLevelGate(ctx.tenantId, row.kind);
   if (!level.ok) return { ok: false, note: level.reason };
+  // B2-R7 (S-4) ▸ ด่าน "มีคนทำต่อ" อยู่ที่นี่ที่เดียว — ปุ่มย้อนเดิมทุกทาง (เว็บ · มือถือ) ผ่านด่านเดียวกับจอ "AI ทำไปแล้ว" · เฉพาะงานที่ AI ทำทันที ◂
+  if (byAi && row.kind === "kanban.cards.create" && !opts.confirmChanged && (opts.changed ?? (await touchedCards(ctx.tenantId, [row.entityId])).size > 0)) {
+    return { ok: false, needsConfirm: true, note: `${CHANGED_SINCE} — ย้อน = เก็บการ์ดพร้อมงานของเขาเข้าคลัง ยืนยันอีกครั้งถ้าต้องการย้อน` };
+  }
 
   // claim อะตอมมิก — ผู้ชนะเท่านั้นลงมือ
   const claim = await db.aiActionLog.updateMany({
@@ -342,15 +368,18 @@ export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Da
   if (claim.count !== 1) return { ok: false, note: "รายการนี้ย้อนไปแล้ว" };
 
   let note: string;
+  const started = new Date();
   try {
     const act = () => runUndo(ctx.tenantId, m, v.userId, row, now);
     note = await (opts.agent ? opts.agent.run(act) : act());
   } catch (e) {
-    await db.aiActionLog.updateMany({ where: { id, undoneAt: now, undoneById: v.userId }, data: { undoneAt: null, undoneById: null } });
+    const landed = await undoLanded(ctx.tenantId, v.userId, row, started).catch(() => null);
+    if (!landed) await db.aiActionLog.updateMany({ where: { id, undoneAt: now, undoneById: v.userId }, data: { undoneAt: null, undoneById: null } });
     // SEC S3a.1-S2 ▸ R-Z26: ข้อความไทยของ service เท่านั้น — ข้อความของฐาน/ระบบ (อังกฤษ · Prisma) ไม่ออกไปถึงผู้ใช้ ◂
     const thai = e instanceof Error && /[ก-๙]/.test(e.message) && !/prisma|invocation|invalid `/i.test(e.message);
     if (!thai) await logOps("WARN", "ai", `secretary.undo: ย้อนไม่สำเร็จ (${row.kind})`, { tenantId: ctx.tenantId, detail: errDetail(e) }).catch(() => {});
-    return { ok: false, note: thai ? (e as Error).message.split("\n")[0]!.slice(0, 300) : "ย้อนรายการไม่สำเร็จ ลองใหม่อีกครั้ง" };
+    if (!landed) return { ok: false, note: thai ? (e as Error).message.split("\n")[0]!.slice(0, 300) : "ย้อนรายการไม่สำเร็จ ลองใหม่อีกครั้ง" };
+    note = landed; // งานถอยไปแล้ว ล้มทีหลัง (เช่นแจ้งเตือน) = ย้อนสำเร็จ
   }
   try {
     await recordAction({

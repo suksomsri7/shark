@@ -9,17 +9,17 @@ import { ApiError } from "@/lib/api/respond";
 
 export const ASSISTANT_APP_ACCESS: AppAccessTable = {
   open: {
-    "immediate.get": { input: "", web: "lib/modules/assistant/api/registry.ts:19 personInApp" },
+    "immediate.get": { input: "", web: "lib/modules/assistant/api/registry.ts:24 personInApp" },
     "immediate.set": {
-      input: "enabled",
-      web: "lib/ai/secretary/immediate.ts:52 setImmediate",
+      input: "commands enabled",
+      web: "lib/ai/secretary/immediate.ts:63 setImmediate",
       guard: ({ actor }) => {
         if (actor.membership.role !== "OWNER") throw new ApiError(403, "forbidden", "เปิดหรือปิดได้เฉพาะเจ้าของร้าน", "Only the shop owner can change this switch.");
       },
     },
-    "connections.list": { input: "cursor take", web: "lib/oauth/immediate.ts:121 connectionsWithSwitch" },
+    "connections.list": { input: "cursor take", web: "lib/oauth/immediate.ts:131 connectionsWithSwitch" },
     "connections.immediate.set": {
-      input: "enabled",
+      input: "commands enabled",
       web: "lib/oauth/immediate.ts:46 grantForSwitch",
       guard: async ({ actor, params, input }) => {
         const { grantForSwitch } = await import("@/lib/oauth/immediate");
@@ -35,9 +35,9 @@ export const ASSISTANT_APP_ACCESS: AppAccessTable = {
         await assertOwnsConnection(actor.tenantId, params.id ?? "", actor.userId ?? "");
       },
     },
-    "actions.list": { input: "connectionId cursor state take", web: "lib/ai/immediate-log.ts:74 listAtOnce" },
-    "actions.undo": { input: "confirmChanged ids", web: "lib/ai/immediate-log.ts:148 undoAtOnce" },
-    "actions.summary": { input: "day", web: "lib/ai/immediate-log.ts:195 atOnceSummary" },
+    "actions.list": { input: "connectionId cursor state take", web: "lib/ai/immediate-log.ts:73 listAtOnce" },
+    "actions.undo": { input: "confirmChanged ids", web: "lib/ai/immediate-log.ts:151 undoAtOnce" },
+    "actions.summary": { input: "day", web: "lib/ai/immediate-log.ts:197 atOnceSummary" },
   },
   closed: {},
   undecided: [],

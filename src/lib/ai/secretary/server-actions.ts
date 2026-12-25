@@ -289,11 +289,12 @@ export async function secListLogAction(opts?: { module?: string; day?: string; r
   if (lim) return lim;
   return logItemsFor(w, await listLog(w.conv, opts));
 }
-export async function secUndoLogAction(logId: string) {
+/** `confirmChanged` = คนรับทราบแล้วว่ามีคนทำต่อ (ตอบ `needsConfirm` มาก่อน) */
+export async function secUndoLogAction(logId: string, confirmChanged = false) {
   const w = await webAi();
   const lim = await limited(w, "undo");
   if (lim) return lim;
-  const r = await undoAction(w.conv, logId); // 🔴 ไม่รับ now จากผู้เรียก (RESOLUTIONS §K)
+  const r = await undoAction(w.conv, logId, undefined, { confirmChanged: confirmChanged === true }); // 🔴 ไม่รับ now จากผู้เรียก (RESOLUTIONS §K)
   if (r.ok) wakeOutbox();
   return r;
 }

@@ -41,8 +41,14 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 /** ยิงซ้ำด้วยคำขอเดิมภายในเวลานี้ = ใบเดิม (มี `idempotency_key` = ใบเดิมเสมอ) */
 const REPEAT_WINDOW_MS = 2 * MINUTE;
-/** คนปฏิเสธคำขอเนื้อนี้ไปแล้ว = ต้องมีคนยืนยันเสมอ แม้ส่งกุญแจใหม่ (B2-R6 B-1) · นับจากเวลาเสนอ (ฐานไม่เก็บเวลาปฏิเสธ) ข้อเสนออยู่ได้ 1 วัน ⇒ 2 วัน = อย่างน้อย 1 วันหลังปฏิเสธ */
-const DECLINED_MS = 2 * DAY;
+/**
+ * คนตัดสินงานเนื้อนี้ไปแล้ว (ปฏิเสธ หรือกดยืนยันเอง) = ครั้งถัดไปต้องมีคนยืนยัน แม้ส่งกุญแจใหม่ เชื่อมใหม่ หรือเป็นการเชื่อมของคนอื่นในร้าน (B2-R6 B-1 · B2-R7 S-1 S-3)
+ *   ปฏิเสธ: นับจากเวลาเสนอ (ฐานไม่เก็บเวลาปฏิเสธ) ข้อเสนออยู่ได้ 1 วัน ⇒ อย่างน้อย 1 วันหลังปฏิเสธ
+ *   🔴 ด่านนี้**กันพลาด** ไม่ได้กัน AI ที่ตั้งใจเปลี่ยนเนื้อ (เติมคำในชื่อ = งานใหม่)
+ */
+const DECIDED_MS = 2 * DAY;
+/** ใบที่คนตัดสินแล้วของการ์ด/บอร์ดเดียวกันมากกว่านี้ = เทียบไม่ไหว ให้คนยืนยัน */
+const DECIDED_MAX = 500;
 const TICKET_MS = 30_000;
 const KEY_MAX = 200;
 const TWIN_NOTE = "ทำไปแล้วจากคำขอเดียวกัน";
@@ -57,6 +63,24 @@ export const immediateLimits = (w: { tenantId: string; grantId: string }) => [
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
 const kindOf = (opId: string): string => `${MODULE}.${opId}`;
+
+/** ค่าเดียวกันที่เขียนต่างรูป = ค่าเดียวกัน: เว้นวรรค · ช่องว่าง/null/รายการว่าง · ลำดับในรายการ · เวลาเดียวกันคนละเขต */
+function plain(v: unknown): unknown {
+  if (typeof v === "string") {
+    const s = v.normalize("NFC").replace(/\s+/g, " ").trim();
+    return /^\d{4}-\d{2}-\d{2}T/.test(s) && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : s || undefined;
+  }
+  if (Array.isArray(v)) return v.length ? v.map(plain).map(canonical).sort() : undefined;
+  if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)]));
+  return v ?? undefined;
+}
+/** เนื้องานของใบ (หลังตรวจสคีมา) — ใช้เทียบว่าคนเคยตัดสินงานนี้แล้วไหม · ย้าย = การ์ดไหนไปคอลัมน์ไหน (ตำแหน่งวางไม่เกี่ยว) */
+function workOf(op: ApiOp, payload: unknown): string {
+  const p = isObj(payload) ? payload : {};
+  const parsed = validateOpInput(op, p.input);
+  const input = isObj(parsed.ok ? parsed.input : p.input) ? ((parsed.ok ? parsed.input : p.input) as Obj) : {};
+  return canonical([p.systemId, plain(p.params), op.id === "cards.move" ? plain(input.toColumnId) : plain(input)]);
+}
 
 /** คำสั่งของเครื่องมือนี้ที่ระบบพร้อมให้ทำทันที (ยังไม่ดูร้านและสวิตช์) */
 function readyOp(tool: string): ApiOp | null {
@@ -167,6 +191,20 @@ async function resultGone(tenantId: string, row: { id: string; kind: string; pay
   return card?.columnId !== input.toColumnId;
 }
 
+/** มีใบเนื้อเดียวกันในร้านที่คนปฏิเสธหรือกดยืนยันเองไปแล้วไหม · มีมากจนเทียบไม่ครบ = ถือว่ามี */
+async function decidedByPerson(tx: Prisma.TransactionClient, tenantId: string, op: ApiOp, row: { id: string; kind: string; payload: unknown }): Promise<boolean> {
+  const since = { gt: new Date(Date.now() - DECIDED_MS) };
+  const target = isObj(row.payload) && isObj(row.payload.params) ? row.payload.params.id : null;
+  if (typeof target !== "string") return true;
+  const rows = await tx.aiProposal.findMany({
+    where: { tenantId, kind: row.kind, id: { not: row.id }, payload: { path: ["params", "id"], equals: target }, OR: [{ status: "REJECTED", createdAt: since }, { status: "EXECUTED", autoGrantId: null, executedAt: since }] },
+    select: { payload: true },
+    take: DECIDED_MAX + 1,
+  });
+  const work = workOf(op, row.payload);
+  return rows.length > DECIDED_MAX || rows.some((r) => workOf(op, r.payload) === work);
+}
+
 async function attempt(p: OAuthPrincipal, op: ApiOp, conversationId: string, proposalId: string, repeat: { print: string; since: Date } | null): Promise<ImmediateReply | null> {
   const row = await tenantDb({ tenantId: p.tenantId }).aiProposal.findFirst({ where: { id: proposalId } });
   if (!row) return null;
@@ -215,8 +253,7 @@ async function attempt(p: OAuthPrincipal, op: ApiOp, conversationId: string, pro
       claim: () =>
         prisma.$transaction(async (tx) => {
           if (!same(await switches(tx, p, op, systemId))) return false;
-          const print = typeof payload._request === "string" ? payload._request : null;
-          if (!print || (await tx.aiProposal.count({ where: { tenantId: p.tenantId, conversationId, kind: row.kind, status: "REJECTED", payload: { path: ["_request"], equals: print }, createdAt: { gt: new Date(Date.now() - DECLINED_MS) } } })) > 0) return false;
+          if (await decidedByPerson(tx, p.tenantId, op, row)) return false;
           for (const l of limits) {
             const by = l.key.startsWith("mcpauto:g:") ? { autoGrantId: p.grantId } : { autoGrantId: { not: null } };
             if ((await tx.aiProposal.count({ where: { tenantId: p.tenantId, ...by, executedAt: { gt: new Date(Date.now() - l.windowMs) } } })) >= l.limit) return false;

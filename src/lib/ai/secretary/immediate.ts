@@ -27,13 +27,17 @@ const NOT_READY_TH = "ระบบนี้ยังเปิดให้ AI ท
 
 const NOT_ALLOWED_TH = "ร้านนี้ยังไม่ได้เปิดให้ AI ทำทันที — ตอนนี้ทุกงานยังเป็นข้อเสนอให้คุณกดยืนยัน";
 
-type Command = { id: string; label: string; since: number };
+/** `id` = `<โมดูล>.<คำสั่ง>` — รหัสที่จอแสดงและส่งกลับตอนยินยอม */
+type Command = { id: string; label: string; system: string; since: number };
+/** ฉบับที่ส่งให้จอ */
+export type ShownCommand = Omit<Command, "since">;
+export const shownCommands = (commands: readonly Command[]): ShownCommand[] => commands.map(({ id, label, system }) => ({ id, label, system }));
 /** คำสั่งที่ทำทันทีได้ของระบบตอนนี้ (เงื่อนไขเดียวกับตัวลงมือ: `declaredAtOnce`) · [] = ยังไม่พร้อม */
-async function immediateCommands(module: string): Promise<Command[]> {
+export async function immediateCommands(module: string): Promise<Command[]> {
   const load = Object.hasOwn(RISK_OF, module) ? RISK_OF[module] : undefined;
   if (!load) return [];
   const { ops, table } = await load();
-  return ops.filter((o) => declaredAtOnce(table, o)).map((o) => ({ id: o.id, label: o.label, since: immediateSinceOf(o)! }));
+  return ops.filter((o) => declaredAtOnce(table, o)).map((o) => ({ id: `${module}.${o.id}`, label: o.label, system: moduleLabel(module), since: immediateSinceOf(o)! }));
 }
 /** คำสั่งทำทันทีของทุกระบบ — ชั้นการเชื่อมใช้ผูกความยินยอม (B2-R6 B-3) */
 export const allImmediateCommands = async (): Promise<Command[]> => (await Promise.all(Object.keys(RISK_OF).map(immediateCommands))).flat();
@@ -42,6 +46,13 @@ export const commandsAfter = (commands: readonly Command[], consentAt: Date): Co
 
 // B2-R6 (B-2): 409 ทุกจุดของไฟล์นี้โยนก่อนเขียน หรือในธุรกรรมที่ถอยกลับ ⇒ ไม่เก็บเป็นคำตอบซ้ำ
 const conflict = (th: string, en: string) => nothingWritten(new ApiError(409, "state_conflict", th, en));
+/** คนยินยอมตามรายการที่จอแสดง — ไม่ตรงกับของเซิร์ฟเวอร์ตอนนี้ (หรือไม่ส่งมา) = ไม่ใช่ความยินยอมของชุดนี้ (B2-R7 S-2) */
+export function assertShown(commands: readonly Command[], shown: readonly string[] | undefined): void {
+  const [now, seen] = [new Set(commands.map((c) => c.id)), new Set(shown ?? [])];
+  if (!shown || now.size !== seen.size || [...now].some((id) => !seen.has(id))) {
+    throw conflict("รายการที่ AI ทำทันทีได้เปลี่ยนไปแล้ว — เปิดดูรายการล่าสุดแล้วยืนยันอีกครั้ง", "The list of commands you confirmed is not the current one. Read it again and send it back in `commands`.");
+  }
+}
 const isDuplicate = (e: unknown): boolean => (e as { code?: string } | null)?.code === "P2002";
 
 /**
@@ -49,7 +60,7 @@ const isDuplicate = (e: unknown): boolean => (e as { code?: string } | null)?.co
  * เปิดได้เมื่อระบบพร้อมและระดับเดิม = "ร่างให้อนุมัติ" — สวิตช์นี้ไม่ยกระบบที่ตั้งปิด/ดูอย่างเดียวขึ้นมา
  * เปิดทับของที่เปิดอยู่ = ยินยอมใหม่เมื่อมีคำสั่งที่เพิ่มหลังเปิดครั้งก่อน (เวลายินยอม = `updatedAt` ของแถว AUTO ซึ่งไฟล์นี้เขียนรายเดียว · B2-R6 B-3)
  */
-export async function setImmediate(tenantId: string, userId: string, module: string, on: boolean): Promise<{ module: string; enabled: boolean }> {
+export async function setImmediate(tenantId: string, userId: string, module: string, on: boolean, /** รหัสคำสั่งที่จอแสดงตอนกดเปิด */ shown?: readonly string[]): Promise<{ module: string; enabled: boolean }> {
   if (!isAiModule(module) || !Object.hasOwn(RISK_OF, module)) throw new ApiError(422, "validation", "ระบบนี้ไม่มีคำสั่งที่ให้ AI ทำทันทีได้", "This system does not support immediate actions.");
   const ownerOnly = () => new ApiError(403, "forbidden", "เปิดหรือปิดได้เฉพาะเจ้าของร้าน", "Only the shop owner can change this switch.");
   const m = userId ? await prisma.membership.findUnique({ where: { userId_tenantId: { userId, tenantId } }, select: { role: true, acceptedAt: true } }) : null;
@@ -57,6 +68,7 @@ export async function setImmediate(tenantId: string, userId: string, module: str
   const commands = await immediateCommands(module);
   if (on && commands.length === 0) throw conflict(NOT_READY_TH, "This system is not ready for immediate actions yet.");
   if (on && (await allowedImmediateSystems(prisma, tenantId, module)).length === 0) throw conflict(NOT_ALLOWED_TH, "Immediate actions are not available for this shop yet.");
+  if (on) assertShown(commands, shown);
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -96,7 +108,7 @@ export async function liveImmediateModules(tenantId: string): Promise<ReadonlySe
   return new Set(rows.filter((r) => owners.some((o) => o.userId === r.setById)).map((r) => r.module));
 }
 
-export type ImmediateRow = { module: string; label: string; enabled: boolean; ready: boolean; reason: string; commands: string[]; /** คำสั่งที่เพิ่มหลังเปิดครั้งล่าสุด — ยังเป็นข้อเสนอจนกว่าเจ้าของจะเปิดซ้ำ */ newCommands: string[]; needsRenewal: boolean; setBy: string | null; setAt: string | null };
+export type ImmediateRow = { module: string; label: string; enabled: boolean; /** ค่าที่ตั้งไว้ (เปิดอยู่แม้ยังไม่มีผล) — ตำแหน่งสวิตช์บนจอ · มีผลจริงไหม = `enabled` */ switchedOn: boolean; ready: boolean; reason: string; commands: ShownCommand[]; /** คำสั่งที่เพิ่มหลังเปิดครั้งล่าสุด — ยังเป็นข้อเสนอจนกว่าเจ้าของจะเปิดซ้ำ */ newCommands: ShownCommand[]; needsRenewal: boolean; setBy: string | null; setAt: string | null };
 
 /** ข้อมูลจอตั้งค่า: ระบบที่ร้านเปิดใช้ + ทำทันทีเปิดอยู่ไหม + ทำอะไรได้เองบ้าง */
 export async function immediateView(tenantId: string): Promise<ImmediateRow[]> {
@@ -124,7 +136,7 @@ export async function immediateView(tenantId: string): Promise<ImmediateRow[]> {
         : auto && !enabled ? "คนที่เปิดไว้ไม่ได้เป็นเจ้าของร้านแล้ว — เจ้าของร้านปัจจุบันต้องเปิดใหม่"
         : !auto && level !== "DRAFT" ? "ระบบนี้ตั้งไว้ให้เลขาใช้ไม่ได้หรือดูได้อย่างเดียว — ปรับเป็นร่างให้อนุมัติก่อน"
         : "";
-      return { module, label: moduleLabel(module), enabled, ready: commands.length > 0 && allowed, reason, commands: commands.map((c) => c.label), newCommands: added.map((c) => c.label), needsRenewal, setBy: auto ? (names.get(row?.setById ?? "") ?? null) : null, setAt: auto && row ? row.updatedAt.toISOString() : null };
+      return { module, label: moduleLabel(module), enabled, switchedOn: auto, ready: commands.length > 0 && allowed, reason, commands: shownCommands(commands), newCommands: shownCommands(added), needsRenewal, setBy: auto ? (names.get(row?.setById ?? "") ?? null) : null, setAt: auto && row ? row.updatedAt.toISOString() : null };
     }),
   );
 }

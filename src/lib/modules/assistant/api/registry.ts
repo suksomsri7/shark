@@ -14,7 +14,12 @@ import { ASSISTANT_RISK } from "./risk-tiers";
 /** สมาชิกที่ใช้ผู้ช่วยได้ (คีย์เดียวกับแผงผู้ช่วย) */
 const ACTION = "ai.chat.send";
 const TEST = "SW-7.3";
-const enabled = z.object({ enabled: z.boolean().describe("true turns immediate actions on, false turns them off.") }).strict();
+const enabled = z
+  .object({
+    enabled: z.boolean().describe("true turns immediate actions on, false turns them off."),
+    commands: z.array(z.string().min(1).max(80)).max(200).optional().describe("Required when turning on: the ids of every command the person was shown (`commands` of the matching GET). A list that is not the current one answers 409 and changes nothing."),
+  })
+  .strict();
 
 function personInApp(actor: ApiActor): string {
   if (actor.kind === "user" && actor.via === "app" && actor.userId && !actor.keyId) return actor.userId;
@@ -53,7 +58,7 @@ const immediateSet = defineOp({
   async handler({ actor, params, input }) {
     const userId = personInApp(actor);
     const { setImmediate } = await import("@/lib/ai/secretary/immediate");
-    return setImmediate(actor.tenantId, userId, params.module ?? "", input.enabled);
+    return setImmediate(actor.tenantId, userId, params.module ?? "", input.enabled, input.commands);
   },
 });
 
@@ -64,12 +69,12 @@ const connectionsList = defineOp({
   path: "/connections",
   kind: "read",
   action: ACTION,
-  summary: "AI apps connected to this shop: your own, or everyone's for the shop owner, with the name (ours when recognised), host, who connected it and its switch. `shopOn` = the shop owner has turned immediate actions on for at least one system; without it the switch of a connection has no effect. Connections that act at once come first.",
+  summary: "AI apps connected to this shop: your own, or everyone's for the shop owner, with the name (ours when recognised), host, who connected it and its switch. `shopOn` = the shop owner has turned immediate actions on for at least one system; without it the switch of a connection has no effect. Connections that act at once come first. `commands` = everything turning a connection on agrees to, across every system; show it before asking.",
   label: "แอป AI ที่เชื่อมไว้",
   input: z
     .object({
       take: z.coerce.number().int().min(1).max(100).optional().describe("How many to return. Default 30."),
-      cursor: z.string().max(60).optional().describe("nextCursor of the previous page."),
+      cursor: z.string().max(100).optional().describe("nextCursor of the previous page."),
     })
     .strict(),
   test: TEST,
@@ -97,7 +102,7 @@ const connectionsImmediateSet = defineOp({
   async handler({ actor, params, input }) {
     const userId = personInApp(actor);
     const { setGrantImmediate } = await import("@/lib/oauth/immediate");
-    return setGrantImmediate(actor.tenantId, params.id ?? "", userId, input.enabled);
+    return setGrantImmediate(actor.tenantId, params.id ?? "", userId, input.enabled, input.commands);
   },
 });
 
@@ -169,9 +174,8 @@ const actionsUndo = defineOp({
     const v = viewer(actor);
     const { undoAtOnce } = await import("@/lib/ai/immediate-log");
     const r = await undoAtOnce(v, input.ids, { confirmChanged: input.confirmChanged });
-    // ไม่มีใบไหนถูกย้อน และเหตุเป็นเรื่องชั่วคราว = 409 ที่ไม่ถูกเก็บเป็นคำตอบซ้ำ (B2-R6 B-2) · ย้อนได้บางใบ = ต้องเก็บ (มีการเขียนแล้ว) ใบที่เหลือติดธง `retry`
-    const again = r.undone === 0 ? r.items.find((x) => x.retry) : undefined;
-    if (again) throw nothingWritten(new ApiError(409, "state_conflict", again.note, "Nothing was undone. Try again."));
+    // ทุกใบล้มชั่วคราว = 409 ที่ไม่ถูกเก็บเป็นคำตอบซ้ำ (B2-R6 B-2) · มีผลอื่นปน (ย้อนได้ · ต้องรับทราบ · ย้อนไม่ได้) = ตอบรายใบ ใบที่ลองใหม่ได้ติดธง `retry` (B2-R7 S-6)
+    if (r.items.length > 0 && r.items.every((x) => x.retry)) throw nothingWritten(new ApiError(409, "state_conflict", r.items[0]!.note, "The undo did not complete. Read the list again, then retry."));
     return r;
   },
 });

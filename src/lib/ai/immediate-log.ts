@@ -13,7 +13,7 @@ import { connectionName } from "@/lib/oauth/config";
 import { aiMemberActor } from "./actor";
 import { UNKNOWN_RESULT_NOTE } from "./immediate-outcome";
 import { touchedCards } from "./kanban-risk-state";
-import { UNDOABLE_KINDS, undoAction, type AgentUndo } from "./secretary/actions";
+import { CHANGED_SINCE, UNDOABLE_KINDS, undoAction, type AgentUndo } from "./secretary/actions";
 
 export const UNDO_WARNING = "ย้อนได้เฉพาะตัวงาน — การแจ้งเตือนที่ส่งไปแล้ว เว็บฮุค และผลของกฎอัตโนมัติไม่ถอยตาม";
 export const AT_ONCE_STATES = ["done", "undone", "unknown", "working"] as const;
@@ -45,7 +45,6 @@ type Viewer = { tenantId: string; userId: string; /** จำกัดที่�
 const LABELS: Readonly<Record<string, string>> = { "kanban.cards.create": "สร้างการ์ดงาน", "kanban.cards.move": "ย้ายการ์ดงาน" };
 const NOT_FOUND = "ไม่พบรายการนี้";
 const PERSON = "คนในร้าน";
-const CHANGED_SINCE = "มีคนทำต่อในการ์ดนี้หลัง AI สร้าง";
 const idsOf = (payload: unknown): Record<string, unknown> => ((payload as { ids?: Record<string, unknown> } | null)?.ids ?? {});
 
 /** สมาชิกภาพสด (ไม่เชื่อผู้เรียก) */
@@ -100,6 +99,9 @@ async function itemsOf(v: Viewer, rows: Row[], now: Date): Promise<AtOnceItem[]>
   ]);
   const [logs, undos] = [all.filter((l) => !l.kind.startsWith("undo:")), all.filter((l) => l.kind.startsWith("undo:"))];
   const touched = await touchedCards(tenantId, logs.filter((l) => l.kind === "kanban.cards.create" && !l.undoneAt && l.entityId).map((l) => l.entityId!));
+  // การ์ดที่ AI สร้างแล้วไม่อยู่บนบอร์ด (คนเก็บเอง) ย้อนไม่ได้แล้ว
+  const made = logs.filter((l) => l.kind === "kanban.cards.create" && !l.undoneAt && l.entityId).map((l) => l.entityId!);
+  const onBoard = new Set(made.length ? (await prisma.kanbanCard.findMany({ where: { tenantId, id: { in: made }, status: "ACTIVE" }, select: { id: true } })).map((c) => c.id) : []);
   const people = new Map((await prisma.user.findMany({ where: { id: { in: [...new Set([...grants.map((g) => g.userId), ...logs.map((l) => l.undoneById ?? "")])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name?.trim() || PERSON])); // ไม่ส่งอีเมล
   return rows.map((r) => {
     const log = logs.find((l) => l.proposalId === r.id);
@@ -108,7 +110,8 @@ async function itemsOf(v: Viewer, rows: Row[], now: Date): Promise<AtOnceItem[]>
     const open = !!log?.undoableUntil && log.undoableUntil.getTime() >= now.getTime();
     const spec = Object.hasOwn(UNDOABLE_KINDS, r.kind) ? UNDOABLE_KINDS[r.kind] : undefined;
     const may = !!me && !!spec && evaluate(me, spec.undoPermission);
-    const undoable = state === "done" && open && may;
+    const gone = state === "done" && r.kind === "kanban.cards.create" && !!log?.entityId && !onBoard.has(log.entityId);
+    const undoable = state === "done" && open && may && !gone;
     const changedSince = state === "done" && !!log?.entityId && r.kind === "kanban.cards.create" && touched.has(log.entityId);
     const byAi = undos.some((u) => u.proposalId === r.id && idsOf(u.payload).via === AT_ONCE_VIA);
     const app = connectionName({ clientId: g?.clientId ?? "", redirectHost: g?.redirectHost ?? "", clientName: g?.clientName ?? r.autoClientName ?? "" });
@@ -125,7 +128,7 @@ async function itemsOf(v: Viewer, rows: Row[], now: Date): Promise<AtOnceItem[]>
       undoable,
       undoUntil: undoable ? log!.undoableUntil!.toISOString() : null,
       changedSince,
-      undoNote: undoable ? (changedSince ? `${CHANGED_SINCE} — ย้อน = เก็บการ์ดพร้อมงานของเขาเข้าคลัง` : null) : state === "unknown" ? UNKNOWN_RESULT_NOTE : state === "working" ? "กำลังทำอยู่" : state === "undone" ? "ย้อนไปแล้ว" : !log ? "ไม่มีข้อมูลสำหรับย้อน — แก้ที่รายการจริง" : open ? "คุณยังไม่มีสิทธิ์ย้อนรายการนี้ — ให้เจ้าของร้านเป็นคนย้อน" : "เกิน 24 ชั่วโมง ย้อนไม่ได้แล้ว",
+      undoNote: undoable ? (changedSince ? `${CHANGED_SINCE} — ย้อน = เก็บการ์ดพร้อมงานของเขาเข้าคลัง` : null) : state === "unknown" ? UNKNOWN_RESULT_NOTE : state === "working" ? "กำลังทำอยู่" : state === "undone" ? "ย้อนไปแล้ว" : !log ? "ไม่มีข้อมูลสำหรับย้อน — แก้ที่รายการจริง" : gone ? "การ์ดนี้ถูกเก็บเข้าคลังไปแล้ว — ไม่ต้องย้อน" : open ? "คุณยังไม่มีสิทธิ์ย้อนรายการนี้ — ให้เจ้าของร้านเป็นคนย้อน" : "เกิน 24 ชั่วโมง ย้อนไม่ได้แล้ว",
       undoneAt: log?.undoneAt?.toISOString() ?? null,
       undoneBy: log?.undoneAt ? ((name: string) => (byAi ? `AI ย้อน (ในนาม ${name})` : name))(people.get(log.undoneById ?? "") ?? PERSON) : null,
       undoneByAi: !!log?.undoneAt && byAi,
@@ -173,12 +176,11 @@ async function undoOne(ctx: Parameters<typeof undoAction>[0], r: UndoRow, touche
   if (!log) return { ok: false, note: "ไม่มีข้อมูลสำหรับย้อน — แก้ที่รายการจริง" };
   try {
     const changed = r.kind === "kanban.cards.create" && !!log.entityId && touched.has(log.entityId);
-    if (changed && !byAgent && !confirmChanged.includes(r.id)) return { ok: false, needsConfirm: true, note: `${CHANGED_SINCE} — ย้อน = เก็บการ์ดพร้อมงานของเขาเข้าคลัง ยืนยันอีกครั้งถ้าต้องการย้อน` };
     const agent = byAgent ? await byAgent(r, log) : undefined;
     if (typeof agent === "string") return { ok: false, note: agent };
-    const u = await undoAction(ctx, log.id, new Date(), agent ? { agent } : {});
-    if (!u.ok && /ลองใหม่/.test(u.note)) return { ...u, retry: true };
-    return { ok: u.ok, note: u.ok && changed ? `${u.note} · ${CHANGED_SINCE} — กู้คืนได้จากคลังของบอร์ด` : u.note };
+    const u = await undoAction(ctx, log.id, new Date(), agent ? { agent } : { changed, confirmChanged: confirmChanged.includes(r.id) });
+    if (!u.ok) return { ...u, ...(!u.needsConfirm && /ลองใหม่/.test(u.note) ? { retry: true as const } : {}) };
+    return { ok: true, note: changed ? `${u.note} · ${CHANGED_SINCE} — กู้คืนได้จากคลังของบอร์ด` : u.note };
   } catch (e) {
     await logOps("WARN", "ai.immediate", "ย้อนงานที่ AI ทำไม่สำเร็จ", { tenantId: ctx.tenantId, detail: `${r.id} ${e instanceof Error ? e.name : typeof e}` }).catch(() => undefined);
     return { ok: false, note: "ย้อนรายการไม่สำเร็จ ลองใหม่อีกครั้ง", retry: true };

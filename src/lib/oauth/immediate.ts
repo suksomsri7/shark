@@ -52,14 +52,16 @@ export async function grantForSwitch(tenantId: string, grantId: string, userId: 
 }
 
 /** เปิด/ปิดสวิตช์ของการเชื่อมหนึ่ง (สิทธิ์ = `grantForSwitch`) · audit อยู่ในธุรกรรมเดียวกัน */
-export async function setGrantImmediate(tenantId: string, grantId: string, userId: string, on: boolean): Promise<{ id: string; enabled: boolean }> {
+export async function setGrantImmediate(tenantId: string, grantId: string, userId: string, on: boolean, /** รหัสคำสั่งที่จอแสดงตอนกดเปิด (ทุกระบบ) */ shown?: readonly string[]): Promise<{ id: string; enabled: boolean }> {
   const { g, role } = await grantForSwitch(tenantId, grantId, userId, on);
   if (on && !scopeAllowsPropose(g.scope)) throw conflict("แอปนี้เชื่อมไว้แบบอ่านอย่างเดียว — ต้องเชื่อมใหม่โดยไม่เลือกอ่านอย่างเดียวก่อน", "This connection is read only.");
   const joined = on ? (await joinedAt(tenantId, [userId])).get(userId) : undefined;
   if (on && (!joined || grantBeforeRejoin(g.createdAt, joined))) throw conflict("การเชื่อมนี้เกิดก่อนคุณกลับเข้าร้าน จึงใช้ไม่ได้แล้ว — เชื่อมใหม่จากแอป AI", "This connection is older than your current membership. Connect again.");
   // เปิดทับของที่เปิดอยู่ = ยินยอมใหม่ เมื่อมีคำสั่งที่เพิ่มหลังเปิดครั้งก่อน (B2-R6 B-3)
-  const { allImmediateCommands } = await import("@/lib/ai/secretary/immediate");
+  // ความยินยอมชั้นนี้คลุมคำสั่งทำทันทีของ**ทุกระบบ** — ต้องตรงกับรายการที่จอแสดง (B2-R7 S-2)
+  const { allImmediateCommands, assertShown } = await import("@/lib/ai/secretary/immediate");
   const commands = on ? await allImmediateCommands() : [];
+  if (on) assertShown(commands, shown);
   const newest = new Date(Math.max(0, ...commands.map((c) => c.since)));
   await prisma.$transaction(async (tx) => {
     if ((await lockedMember(tx, tenantId, userId)) !== role) throw conflict("สิทธิ์ของคุณเพิ่งเปลี่ยน — เปิดดูใหม่แล้วลองอีกครั้ง", "Your role changed at the same time. Read it again."); // B2-R2 (F5)
@@ -117,24 +119,34 @@ const PAGE = 30;
 /**
  * การเชื่อมที่คนนี้เห็น (กติกาเดียวกับหน้าเว็บ) + สวิตช์ + คนนี้เปิด/ปิดได้ไหม · ที่เปิดทำทันทีมาก่อน แล้วใหม่→เก่า · แบ่งหน้า (B2-R6 B-6)
  *   เรียงจากรายการรหัสทั้งหมดก่อนแล้วค่อยตัดหน้า: `immediateAt` ว่างได้ ใช้ cursor ของฐานตรง ๆ ไม่ได้
+ *   cursor = ตำแหน่ง (เวลาที่เปิด · เวลาที่เชื่อม · รหัส) ไม่ใช่รหัสแถว: แถวท้ายหน้าถูกตัดไปแล้วหน้าถัดไปยังต่อถูกที่ (B2-R7 S-6)
  */
+type Place = { on: number; made: number; id: string };
+const placeOf = (g: { immediateAt: Date | null; createdAt: Date; id: string }): Place => ({ on: g.immediateAt?.getTime() ?? 0, made: g.createdAt.getTime(), id: g.id });
+const after = (a: Place, b: Place): boolean => (a.on !== b.on ? a.on < b.on : a.made !== b.made ? a.made < b.made : a.id < b.id);
+function placeFrom(cursor: string): Place | null {
+  const m = /^(\d{1,15})\.(\d{1,15})\.([\w-]{1,40})$/.exec(cursor);
+  return m ? { on: Number(m[1]), made: Number(m[2]), id: m[3]! } : null;
+}
 export async function connectionsWithSwitch(tenantId: string, userId: string, opts: { take?: number; cursor?: string } = {}) {
   const role = await liveRole(tenantId, userId);
-  if (!role) return { items: [], nextCursor: null };
+  const { allImmediateCommands, commandsAfter, shownCommands } = await import("@/lib/ai/secretary/immediate");
+  const commands = await allImmediateCommands();
+  /** ทุกคำสั่งที่การเปิดสวิตช์ของการเชื่อมคลุม */
+  const all = shownCommands(commands);
+  const from = opts.cursor ? placeFrom(opts.cursor) : null;
+  if (!role || (opts.cursor && !from)) return { items: [], nextCursor: null, commands: all };
   const order = await prisma.mcpOAuthGrant.findMany({
     where: { tenantId, revokedAt: null, ...(role === "OWNER" ? {} : { userId }) },
-    orderBy: [{ immediateAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }, { id: "desc" }],
-    select: { id: true },
+    select: { id: true, immediateAt: true, createdAt: true },
   });
-  const from = opts.cursor ? order.findIndex((g) => g.id === opts.cursor) + 1 : 0;
-  if (opts.cursor && from === 0) return { items: [], nextCursor: null };
+  const rest = order.map(placeOf).filter((g) => !from || after(g, from)).sort((a, b) => (after(a, b) ? 1 : -1));
   const take = Math.min(Math.max(opts.take ?? PAGE, 1), 100);
-  const ids = order.slice(from, from + take).map((g) => g.id);
-  const { allImmediateCommands, commandsAfter } = await import("@/lib/ai/secretary/immediate");
-  const [views, grants, commands] = await Promise.all([
+  const page = rest.slice(0, take);
+  const ids = page.map((g) => g.id);
+  const [views, grants] = await Promise.all([
     listConnections(tenantId, { userId, role }, ids),
     prisma.mcpOAuthGrant.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, userId: true, clientId: true, redirectHost: true, immediateAt: true } }),
-    allImmediateCommands(),
   ]);
   const owners = [...new Set(grants.map((g) => g.userId))];
   const joined = await joinedAt(tenantId, owners);
@@ -147,6 +159,8 @@ export async function connectionsWithSwitch(tenantId: string, userId: string, op
     const { name, known, vendor } = connectionName({ ...g, clientName });
     const since = joined.get(g.userId);
     const expired = grantTooOld(r.createdAt) || !since || grantBeforeRejoin(r.createdAt, since);
+    const switchedOn = !!g.immediateAt && !expired;
+    const added = g.immediateAt && switchedOn ? commandsAfter(commands, g.immediateAt) : [];
     return [{
       ...r,
       userLabel: people.get(g.userId) ?? "คนในร้าน",
@@ -157,13 +171,18 @@ export async function connectionsWithSwitch(tenantId: string, userId: string, op
       vendor,
       /** ใช้ไม่ได้แล้ว (เกินหนึ่งปี หรือเกิดก่อนคนนั้นกลับเข้าร้าน) — ต้องเชื่อมใหม่ */
       expired,
-      immediate: !!g.immediateAt && !expired,
-      /** เปิดไว้ก่อนมีคำสั่งใหม่ — คำสั่งใหม่ยังเป็นข้อเสนอจนกว่าจะเปิดซ้ำ */
-      needsRenewal: !!g.immediateAt && !expired && commandsAfter(commands, g.immediateAt).length > 0,
+      /** ค่าที่ตั้งไว้ — ตำแหน่งสวิตช์บนจอ */
+      switchedOn,
+      /** ยินยอมคำสั่งทำทันทีไว้อย่างน้อยหนึ่งตัว (มีผลเมื่อร้านเปิดด้วย — `shopOn`) */
+      immediate: switchedOn && added.length < commands.length,
+      /** เปิดไว้ก่อนมีคำสั่งเหล่านี้ — ยังเป็นข้อเสนอจนกว่าจะเปิดซ้ำ */
+      newCommands: shownCommands(added),
+      needsRenewal: added.length > 0,
       canTurnOn: r.mine && !r.readOnly && !expired,
       canTurnOff: (r.mine || role === "OWNER") && !expired,
       canRevoke: r.mine || role === "OWNER",
     }];
   });
-  return { items, nextCursor: from + take < order.length ? ids[ids.length - 1]! : null };
+  const last = page[page.length - 1];
+  return { items, nextCursor: last && rest.length > take ? `${last.on}.${last.made}.${last.id}` : null, commands: all };
 }
