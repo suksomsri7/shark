@@ -2,7 +2,7 @@
 
 <!-- Generated from the operation registry (src/lib/modules/crm/api/registry.ts) by `pnpm exec tsx scripts/gen-crm-api-docs.mts`. Do not edit by hand: fitness F13.11 fails when this file and the generator disagree. -->
 
-Base URL: `https://shark.in.th/api/v1/crm` · OpenAPI 3.1: `https://shark.in.th/api/v1/crm/openapi.json` (no key needed) · manifest: `https://shark.in.th/api/v1/crm/manifest.json` · 130 operations (58 read, 56 write, 16 danger) + 16 customer-portal operations · 90 AI tools.
+Base URL: `https://shark.in.th/api/v1/crm` · OpenAPI 3.1: `https://shark.in.th/api/v1/crm/openapi.json` (no key needed) · manifest: `https://shark.in.th/api/v1/crm/manifest.json` · 134 operations (61 read, 56 write, 17 danger) + 16 customer-portal operations · 90 AI tools.
 
 ## Conventions
 
@@ -525,6 +525,10 @@ Body:
 | `pipelines.update` | `PATCH /pipelines/{id}` | write | `crm.settings.manage` | Rename a pipeline, make it the default, or set the stage deals move to when the customer accepts or rejects the quotation (a stage of this pipeline; null = do not move). |
 | `stages.add` | `POST /pipelines/{id}/stages` | write | `crm.settings.manage` | Add a stage to a pipeline (placed before the WON/LOST stages). Use stages.reorder to move it. |
 | `stages.reorder` | `PUT /pipelines/{id}/stage-order` | write | `crm.settings.manage` | Set the order of a pipeline's stages: send every stage id of the pipeline, first stage first. |
+| `deals.lostReasons.list` | `GET /deals/lost-reasons` | read | `crm.deal.read` | The active lost reasons of this CRM system (id and label), in the shop's order. Moving a deal to a lost stage needs one of them. |
+| `deals.stageFields.list` | `GET /deals/stage-fields` | read | `crm.deal.read` | Label and type of every key a stage may require (requireFields, LINES, QUOTATION). fillable = true means the value can be sent in requireFieldsValues of the stage move; false means it must be changed on the deal itself first. |
+| `deals.owners.list` | `GET /deals/owners` | read | `crm.deal.read` | The people who can own CRM records: accepted members of this shop who can use the CRM. Id and display name only; me marks the caller. No staff phone or e-mail. |
+| `deals.reopen` | `POST /deals/{id}/reopen` | **danger** | `crm.deal.move` | Reopen a won or lost deal at an open stage (the first one unless stageId is given). Managers and owners only. Needs confirm: true and a reason. |
 
 #### `GET /deals` — deals.list
 
@@ -783,6 +787,30 @@ Body:
 | Field | Type | Required | Limits |
 | --- | --- | --- | --- |
 | `stageIds` | string[] | yes | max 60 items |
+
+#### `GET /deals/lost-reasons` — deals.lostReasons.list
+
+The active lost reasons of this CRM system (id and label), in the shop's order. Moving a deal to a lost stage needs one of them. (เหตุผลที่แพ้)
+
+#### `GET /deals/stage-fields` — deals.stageFields.list
+
+Label and type of every key a stage may require (requireFields, LINES, QUOTATION). fillable = true means the value can be sent in requireFieldsValues of the stage move; false means it must be changed on the deal itself first. (ช่องที่ขั้นบังคับได้)
+
+#### `GET /deals/owners` — deals.owners.list
+
+The people who can own CRM records: accepted members of this shop who can use the CRM. Id and display name only; me marks the caller. No staff phone or e-mail. (รายชื่อผู้ดูแลได้)
+
+#### `POST /deals/{id}/reopen` — deals.reopen
+
+Reopen a won or lost deal at an open stage (the first one unless stageId is given). Managers and owners only. Needs confirm: true and a reason. (เปิดดีลที่ปิดแล้วใหม่)
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `stageId` | string \| null |  | max 64 chars, min 1 |
+| `reason` | string | yes | max 500 chars, min 5 |
+| `confirm` | boolean `true` | yes | checked before the schema |
 
 ### Activities and calendar
 
@@ -2096,7 +2124,7 @@ These operations are designed but not registered yet; calling them answers 404. 
 | --- | --- | --- |
 | C1.11 / C2.11 | Contacts | `contacts.setLifecycle`, `contacts.timeline`, `contacts.duplicates.dismiss`, `contacts.import.status` |
 | C2.11 | Companies | `companies.setParent`, `companies.contacts.setPrimary`, `companies.contacts.setRole`, `companies.import.start`, `companies.importFromAccount`, `companies.outstanding` |
-| C2.11 | Deals | `deals.reopen`, `deals.setCollaborators`, `deals.history`, `stages.upsert`, `lostReasons.list` |
+| C2.11 | Deals | `deals.setCollaborators`, `deals.history`, `stages.upsert`, `lostReasons.list` |
 | C2.11 | Activities | `activities.outcomes`, `activities.transcribe` |
 | C2.11 | E-mail | `emails.attach`, `emails.sendTest`, `emails.domain.status` |
 | C2.11 | Sequences and assignment | `sequences.update`, `sequences.archive`, `sequences.enrollments.list`, `assignment.rules.update`, `assignment.rules.delete`, `assignment.rules.reorder` |

@@ -5,10 +5,10 @@
 
 ## สรุป
 
-- คำสั่งทั้งหมด **130**
+- คำสั่งทั้งหมด **134**
 - เปิดเป็นเครื่องมือของตัวเอง **90** — อ่าน 43 · เขียน (ข้อเสนอ) 44 · ยืนยันสองชั้น 3
 - ใช้ผ่านเครื่องมืออื่น **0**
-- ไม่เปิด (มีเหตุผล) **40** — test 1 · dup_search 5 · people_export 2 · danger_rule 9 · access 6 · settings_blob 2 · bulk_send 2 · email_setup 4 · credentials 1 · personal_prefs 2 · file_export 2 · portal_access 1 · integration_setup 3
+- ไม่เปิด (มีเหตุผล) **44** — test 1 · dup_search 5 · people_export 2 · danger_rule 10 · access 6 · settings_blob 2 · bulk_send 2 · email_setup 4 · credentials 1 · personal_prefs 2 · file_export 2 · portal_access 1 · integration_setup 3 · awaiting_skill 3
 - ยังไม่ตัดสิน **0**
 - สกิล: `crm` 35 · `crm_records` 12 · `crm_work` 20 · `crm_sales` 12 · `crm_automation` 14
 - op ไดนามิกต่อวัตถุ (`/objects/<key>/records…` ใน OpenAPI ของร้าน · id `<op>.<key>`) = op ต้นแบบ 6 ตัวข้างล่าง (`records.list` `records.export` `records.get` `records.create` `records.update` `records.archive`) ตัวเดียวกัน — สถานะตามต้นแบบ: `records.list` crm_records_query · `records.export` ไม่เปิด (people_export) · `records.get` crm_record_get · `records.create` crm_create_record · `records.update` crm_update_record · `records.archive` crm_archive_record · เครื่องมือรับ `objectKey` จึงใช้ได้กับวัตถุใหม่ทันที
@@ -28,6 +28,7 @@
 - `settings_blob` — ตั้งค่ารวมของระบบ CRM ในก้อนเดียว (รุ่นหน้าจอ · ระยะเก็บข้อมูล · ช่วงคะแนน ฯลฯ) — ตั้งบนหน้าตั้งค่า
 - `danger_rule` — กติกาของ CRM (C2.11-X9.1 · มติผู้คุมงาน 24 ก.ย.): op ชนิด danger (ลบ · รวม · เก็บ · ปฏิเสธคอมมิชชัน · คิดคะแนนใหม่ทั้งร้าน) ไม่เป็นเครื่องมือของผู้ช่วย — คนทำบนจอหรือผ่าน REST (confirm + เหตุผล)
 - `access` — ทีมขายกำหนดว่าใครเห็นข้อมูลของใคร (การมองเห็น) — เจ้าของร้านจัดเองบนจอ เลขาไม่แตะการควบคุมสิทธิ์
+- `awaiting_skill` — คำสั่งใหม่ของแอป (C2a) — ชื่อเครื่องมือต้องลงทะเบียนในสกิลซึ่งเป็นไฟล์กลาง · รอ session ฐานเพิ่ม แล้วย้ายไปประกาศ tool ที่ op
 
 ## ตาราง
 
@@ -163,3 +164,7 @@
 | `stages.update` | PATCH `/stages/{id}` | write | `crm_update_stage` (crm_work) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `stages.reorder` | PUT `/pipelines/{id}/stage-order` | write | `crm_reorder_stages` (crm_work) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `activities.update` | PATCH `/activities/{id}` | write | `crm_update_activity` (crm_work) · เขียน — ข้อเสนอให้คนยืนยัน |
+| `deals.lostReasons.list` | GET `/deals/lost-reasons` | read | ไม่เปิด · `awaiting_skill` |
+| `deals.stageFields.list` | GET `/deals/stage-fields` | read | ไม่เปิด · `awaiting_skill` |
+| `deals.owners.list` | GET `/deals/owners` | read | ไม่เปิด · `awaiting_skill` |
+| `deals.reopen` | POST `/deals/{id}/reopen` | danger | ไม่เปิด · `danger_rule` |
