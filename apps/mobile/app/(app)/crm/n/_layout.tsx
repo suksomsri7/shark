@@ -1,0 +1,20 @@
+// โซน CRM รุ่น native (C3) — Stack ซ้อนใน crm/_layout เดิม · จอเดิม (crm/index · tasks · call-log · scan-card) ไม่เปลี่ยน
+//   เข้าได้ทางลิงก์ตรงเท่านั้นจนกว่าฐานเปิดสวิตช์ (คำขอใน ledger/native-plan/crm/briefs/C3-notes.md)
+import { Stack } from "expo-router";
+import { useSecretaryZone } from "@/src/api/secretary";
+import { ThemedStatusBar } from "@/src/components/airy";
+import { BusinessSwitcherHost } from "@/src/components/secretary/BusinessSwitcherSheet";
+import { useTheme } from "@/src/theme/index";
+
+export const unstable_settings = { initialRouteName: "index" };
+
+export default function CrmNativeLayout() {
+  const { c } = useTheme();
+  useSecretaryZone(); // ภาษา + badge ของรางซ้าย
+  return (
+    <BusinessSwitcherHost>
+      <ThemedStatusBar />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg.base }, animation: "slide_from_right" }} />
+    </BusinessSwitcherHost>
+  );
+}

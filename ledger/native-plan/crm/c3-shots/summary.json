@@ -1,0 +1,22 @@
+{
+ "generatedAt": "2026-12-25T06:42:35.460Z",
+ "now": "2024-12-25T09:00:00+07:00",
+ "results": [
+  {
+   "name": "TabLateReject",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4781/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4781/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ | SD |  |  |  |  |  | ขายทริปและคอร์ส | วันนี้ | ดีล | ลูกค้า |  |  | ของฉัน |  | 9 ดีลเปิดอยู่ | ลูกค้าใหม่ | 4 | ฿224,000 | ทริปบริษัทประจำปี | อันดามัน ทัวร์ | พรุ่งนี้ | ฿60,000 | คอร์ส Advanced 2 คน | คุณเจน | ยังไม่มีงานนัด | ฿28,000 | ทริปครอบครัว 5 คน | คุณอาทิตย์ | ศ. 27 ธ.ค. | ฿40,000 | ทริปรีสอร์ตสิมิลัน 6 คน | คุณนิดา | ส. 28 ธ.ค. | ฿96,000 | เสนอราคา | 3 | ฿218,000 | ทริปดำน้ำกรุ๊ป 12 คน | อันดามัน ทัวร์ · คุณมานพ | วันนี้ 14:00 | ฿96,000 | คอร์ส Open Water 4 คน | คุณศิริพร | นิ่ง 9 วัน | ฿62,000 | เช่าเรือเหมาลำ 2 วัน | บลูโอเชียน จำกัด · คุณเค็น | ศ. 27 ธ.ค. | ฿60,000 | ต่อรอง | 2 | ฿170,000 | แพ็กเกจโรงเรียน 30 คน | ภูเก็ต อินเตอร์ สคูล | จ. 30 ธ.ค. | ฿135,000 | ทริปถ่ายภาพใต้น้ำ | คุณวิทยา | เลย 1 วัน | ฿3"
+  }
+ ]
+}
