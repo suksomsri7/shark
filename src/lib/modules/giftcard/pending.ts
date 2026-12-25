@@ -21,10 +21,13 @@ import { NOTE_KEY } from "./posting-notes";
  *    ช้าไป = รายการที่ลงไม่สำเร็จในช่วงนั้นรอคนตัดสิน ไม่มีการลงผิด · เร็วไป (ก่อนขึ้นจริง) = รายการของรุ่นเก่าถูกถือเป็นของรุ่นนี้ ห้าม
  */
 export const POST_AUTO_SINCE = "2027-01-04 17:00:00"; // = 5 ม.ค. 2027 00:00 เวลาไทย
-/** `GIFTCARD_POST_AUTO_SINCE` (รูปเดียวกัน · UTC) = ทับค่าข้างบน — ชุดข้อสอบใช้เลื่อนจุดตัด · รูปไม่ถูก = ไม่สนใจ */
+/** `GIFTCARD_POST_AUTO_SINCE` (รูปเดียวกัน · UTC) = ทับค่าข้างบน — ชุดข้อสอบใช้เลื่อนจุดตัด · รูปไม่ถูก/ไม่มีวันเวลานั้นจริง = ใช้ค่าในโค้ด */
 export const postAutoSince = (): string => {
   const v = process.env.GIFTCARD_POST_AUTO_SINCE ?? "";
-  return /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(v) ? v : POST_AUTO_SINCE;
+  if (!/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(v)) return POST_AUTO_SINCE;
+  // แปลงไปกลับต้องได้ค่าเดิม: `Date` ปัด 30 ก.พ. เป็น 2 มี.ค. เงียบ ๆ แต่ฐานโยนข้อผิด
+  const at = new Date(`${v.replace(" ", "T")}Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 19).replace("T", " ") === v ? v : POST_AUTO_SINCE;
 };
 
 export type PostState = "auto" | "decide" | "dismissed";
@@ -122,6 +125,9 @@ export async function salePostingOf(tenantId: string, giftCardId: string): Promi
     SELECT CASE WHEN c."accountingDocId" IS NOT NULL THEN 'posted' ELSE ${saleState()} END AS state FROM "GiftCard" c WHERE c.id = ${giftCardId} AND c."tenantId" = ${tenantId}`;
   return rows[0]?.state ?? null;
 }
+
+/** ใบสำคัญนี้อยู่สมุดบัญชีเล่มไหน */
+export const bookOfEntry = async (entryId: string): Promise<string | null> => (await prisma.accountJournalEntry.findUnique({ where: { id: entryId }, select: { systemId: true } }))?.systemId ?? null;
 
 /** ใบสำคัญรับล่วงหน้าของการขาย/เติมนี้ ไม่ว่าอยู่สมุดเล่มไหนของร้าน (คีย์ไม่ซ้ำทั้งร้าน) */
 export async function receiptEntryId(tenantId: string, refType: "GiftCard" | "GiftCardTxn" | "PosSale", refId: string): Promise<string | null> {

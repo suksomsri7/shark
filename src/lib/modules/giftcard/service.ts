@@ -28,7 +28,7 @@ import * as pos from "@/lib/modules/pos";
 import { hasMemberPerm, memberRefs, namesForViewer, type MemberActor } from "@/lib/modules/member";
 import { prisma } from "./db";
 import { clearNote, lockCard, noteFailure, noteOf, openNote, type PostReason } from "./posting-notes"; // native M5b ◂
-import { pendingReloads, pendingSales, postAutoSince, receiptEntryId, salePostingOf } from "./pending"; // native M5b ◂
+import { bookOfEntry, pendingReloads, pendingSales, postAutoSince, receiptEntryId, salePostingOf } from "./pending"; // native M5b ◂
 import { recordLegalAckInTx } from "@/lib/core/legal-ack";
 import { LegalAckRequiredError, legalWarning, unacknowledged } from "@/lib/core/settings/legal/warnings";
 import {
@@ -572,17 +572,29 @@ export async function ensureGiftCardSalePosted(
     }
     return res;
   } catch (e) {
-    if (sold) await noteFailure(sold, e instanceof PostingClashError ? "temporary" : e);
+    if (sold) await noteFailure(sold, e instanceof PostingRetryError ? "temporary" : e);
     throw e;
   }
 }
 
-/** native M5b — ชนค่าไม่ซ้ำของสมุดบัญชีโดยที่รายการนี้ยังไม่มีใบสำคัญ (สองรายการแย่งเลขที่ใบสำคัญเดียวกัน) — ลองใหม่ได้ */
-class PostingClashError extends Error {
-  constructor() {
-    super("ลงบัญชีชนกับรายการอื่นพอดี — ลองใหม่อีกครั้ง");
-    this.name = "PostingClashError";
+/** native M5b — ยังลงบัญชีไม่ครบแต่ลองใหม่ได้: ชนค่าไม่ซ้ำของสมุดโดยที่รายการนี้ยังไม่มีใบสำคัญ · ใบสำคัญลงแล้วแต่ใบกำกับอย่างย่อยังไม่ออก */
+class PostingRetryError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PostingRetryError";
   }
+}
+
+/**
+ * native M5b ▸ การขายบัตรแลกบริการที่มีภาษีขายต้องมีใบกำกับอย่างย่อในสมุด (เกณฑ์เดียวกับ `account.postGiftCardServiceSale`) แต่ยังไม่มี
+ * 🔴 ต้องตรวจเอง: ใบสำคัญกับใบกำกับเป็นคนละธุรกรรม และขั้นออกใบกำกับล้มโดยไม่โยน (คำตอบบอกแค่ว่าใบสำคัญลงแล้ว)
+ */
+async function saleInvoiceMissing(tenantId: string, posSystemId: string, saleId: string, vatSatang: number): Promise<boolean> {
+  const book = vatSatang > 0 ? await account.posBookId(tenantId, posSystemId) : null;
+  if (!book) return false;
+  const [vat, own] = await Promise.all([account.vatConfigOf(book), prisma.accountSettings.findFirst({ where: { systemId: book, tenantId }, select: { taxId: true } })]);
+  if (!vat.vatRegistered || !vat.posAbbreviatedInvoice || !own?.taxId?.trim()) return false;
+  return !(await account.posSaleAccountingRef({ tenantId, sourceSystemId: posSystemId, refId: saleId }));
 }
 
 async function postCardSale(tenantId: string, giftCardId: string, saleId: string, posSystemId: string, soldTxnId: string | null, justSold: boolean): Promise<string | "unlinked" | null> {
@@ -601,23 +613,43 @@ async function postCardSale(tenantId: string, giftCardId: string, saleId: string
       if (bill?.status !== "PAID") return null;
       const [open] = await pendingSales(Prisma.sql`c.id = ${card.id}`, Prisma.sql`true LIMIT 1`, { fresh: justSold, db: tx });
       if (open?.state === "dismissed") return null; // คนทำเครื่องหมายว่าลงเองแล้ว/ไม่ต้องลง
-      // มีใบสำคัญของการขายนี้แล้ว (พังก่อนผูกกับบัตร) = ผูกอย่างเดียว ไม่ใช่การลงใหม่
-      const linked = (await receiptEntryId(tenantId, "GiftCard", card.id)) ?? (await receiptEntryId(tenantId, "PosSale", saleId));
-      if (linked) {
-        await tx.giftCard.updateMany({ where: { id: card.id, accountingDocId: null }, data: { accountingDocId: linked } });
+      const bind = async (entryId: string): Promise<string> => {
+        await tx.giftCard.updateMany({ where: { id: card.id, accountingDocId: null }, data: { accountingDocId: entryId } });
         if (soldTxnId) await clearNote(tenantId, soldTxnId, tx);
-        return linked;
-      }
-      if (open && open.state !== "auto") return null;
-      // ไม่อยู่ในเกณฑ์ค้าง (จุดขายยังไม่เชื่อมสมุดตอนรับเงิน): เฉพาะ consumer/ขายซ้ำของการขายหลังจุดตัดเท่านั้นที่ลงให้ตามเดิม
-      if (!open && !justSold && card.createdAt.getTime() < Date.parse(`${postAutoSince().replace(" ", "T")}Z`)) return null;
-      // TAXOPT F1 ▸ บัตรแลกบริการที่ระบุ: JV คีย์ PosSale#<บิลขายบัตร>#GIFTCARD_SOLD (Dr เงิน / Cr 2110 สุทธิ / Cr ภาษีขาย) + ใบกำกับอย่างย่อของบิล (ชั้นเอกสาร POS เดิม) ◂
-      let svc = card.vatTiming === "SPECIFIED_SERVICE";
-      if (svc && card.saleVatSatang > 0 && (await tx.giftCardTxn.count({ where: { giftCardId: card.id, type: "USE" } })) > 0) {
-        svc = false;
+        return entryId;
+      };
+      /** ลงแบบมูลค่าเงิน: ชนิดบนบัตรและ VAT ของบิลขายต้องตรงกับใบสำคัญ (ไม่งั้นตอนใช้หักภาษีที่ไม่มีในสมุด) */
+      const asMoneyValue = async (): Promise<void> => {
         // TAXOPT2 ▸ ชนิดบนบัตรเป็นมูลค่าเงินด้วย (ถูกใช้แบบมูลค่าเงินแล้ว) — ไม่ใช่ "บัตรแลกบริการที่ขายก่อนจด VAT" (saleVat 0 ของ SS = ต้องให้เจ้าของเลือก) ◂
         await tx.giftCard.update({ where: { id: card.id }, data: { saleVatSatang: 0, vatTiming: "MONEY_VALUE" } });
         await tx.posSale.update({ where: { id: saleId }, data: { vatSatang: 0 } });
+      };
+      const vatCard = card.vatTiming === "SPECIFIED_SERVICE" && card.saleVatSatang > 0;
+      // มีใบสำคัญของการขายนี้แล้ว (พังก่อนผูกกับบัตร) = ทำขั้นที่เหลือให้ครบแล้วผูก ไม่ใช่การลงใหม่ ⇒ ไม่ถามเกณฑ์ค้าง
+      const asMoney = await receiptEntryId(tenantId, "GiftCard", card.id);
+      if (asMoney) {
+        if (vatCard) await asMoneyValue(); // ใบนี้ไม่มีภาษีขาย: ธุรกรรมที่ลดชนิดบัตรถอยไปหลังใบสำคัญลง
+        return bind(asMoney);
+      }
+      const asService = await receiptEntryId(tenantId, "PosSale", saleId);
+      if (asService && !vatCard) return bind(asService);
+      if (asService) {
+        // ใบกำกับออกได้เฉพาะในเล่มที่ใบสำคัญอยู่ — จุดขายผูกเล่มอื่น/ตัดการเชื่อม = ค้างไว้ให้เห็นจนกว่าจะผูกเล่มเดิมกลับ
+        if ((await bookOfEntry(asService)) !== (await account.posBookId(tenantId, posSystemId))) return "unlinked" as const;
+      } else {
+        if (open && open.state !== "auto") return null;
+        // ไม่อยู่ในเกณฑ์ค้าง (จุดขายยังไม่เชื่อมสมุดตอนรับเงิน): เฉพาะ consumer/ขายซ้ำของการขายหลังจุดตัดเท่านั้นที่ลงให้ตามเดิม
+        if (!open && !justSold && card.createdAt.getTime() < Date.parse(`${postAutoSince().replace(" ", "T")}Z`)) return null;
+      }
+      // TAXOPT F1 ▸ บัตรแลกบริการที่ระบุ: JV คีย์ PosSale#<บิลขายบัตร>#GIFTCARD_SOLD (Dr เงิน / Cr 2110 สุทธิ / Cr ภาษีขาย) + ใบกำกับอย่างย่อของบิล (ชั้นเอกสาร POS เดิม) ◂
+      let svc = card.vatTiming === "SPECIFIED_SERVICE";
+      const usedBefore = vatCard && (await tx.giftCardTxn.count({ where: { giftCardId: card.id, type: "USE" } })) > 0;
+      if (usedBefore && asService) {
+        // ภาษีขายของบิลขายอยู่ในสมุดแล้ว ลดชนิดบัตรไม่ได้ — การใช้ที่เกิดก่อนผูกคิด VAT ไปแล้วเช่นกัน ⇒ ให้ผู้ทำบัญชีดู
+        await logOps("WARN", "giftcard-sale-post", "บัตรแลกบริการถูกใช้ระหว่างที่การขายลงบัญชีไม่ครบ — ภาษีขายอาจถูกคิดซ้ำตอนใช้ ให้ผู้ทำบัญชีตรวจ", { tenantId, detail: `giftCardId=${card.id}` });
+      } else if (usedBefore) {
+        svc = false;
+        await asMoneyValue();
         await logOps("WARN", "giftcard-sale-post", "บัตรแลกบริการถูกใช้ก่อนลงบัญชีการขาย — ลงแบบบัตรมูลค่าเงิน (VAT ตอนใช้ · ไม่มีภาษีตอนขาย)", { tenantId, detail: `giftCardId=${card.id}` });
       }
       // ช่องทางเงินจากบิลขายบัตรเอง (แถวเดียวกับที่บิลเก็บ — ไม่พึ่งค่าที่ผู้เรียกส่งมา)
@@ -658,11 +690,10 @@ async function postCardSale(tenantId: string, giftCardId: string, saleId: string
       entryId ??= await account.giftCardSaleEntryId(ref);
       // native M5b ▸ ชนคีย์แต่ไม่มีใบสำคัญของการขายนี้ = ชนอย่างอื่น (เช่นเลขที่ใบสำคัญ) ไม่ใช่ลงแล้ว ⇒ ยังค้าง ◂
       if (!entryId && clash) entryId = await receiptEntryId(tenantId, ref.refType, ref.refId);
-      if (!entryId && clash) throw new PostingClashError();
+      if (!entryId && clash) throw new PostingRetryError("ลงบัญชีชนกับรายการอื่นพอดี — ลองใหม่อีกครั้ง");
       if (!entryId) return null;
-      await tx.giftCard.updateMany({ where: { id: card.id, accountingDocId: null }, data: { accountingDocId: entryId } });
-      if (soldTxnId) await clearNote(tenantId, soldTxnId, tx);
-      return entryId;
+      if (svc && (await saleInvoiceMissing(tenantId, posSystemId, saleId, card.saleVatSatang))) throw new PostingRetryError("ลงใบสำคัญแล้ว แต่ยังออกใบกำกับภาษีอย่างย่อของการขายบัตรไม่สำเร็จ");
+      return bind(entryId);
     },
     { timeout: 30_000, maxWait: 15_000 },
   );
