@@ -106,7 +106,7 @@ Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is a
 
 #### `boards.access.preview`
 
-**GET /boards/{id}/access-preview** - What would happen if the visibility or the branch of this board changed: how many staff members would lose (`losing`) or gain (`gaining`) the board, how many of those who lose it are still responsible for open cards on it (`losingAssignees`; they stay on the cards), and how many of its cards are mirrored on other boards (`mirrorsElsewhere`; people there keep seeing them). Changes nothing. Requires the ADMIN role on that board and the permission kanban.board.member.manage. · scope: `kanban.board.read` · read
+**GET /boards/{id}/access-preview** - What would happen if the visibility or the branch of this board changed: how many staff members would lose (`losing`) or gain (`gaining`) the board, how many of those who lose it are still responsible for open cards on it (`losingAssignees`; they stay on the cards), and how many of its cards are mirrored on other boards (`mirrorsElsewhere`; people there keep seeing them). Changes nothing; without a parameter it compares the board with itself, so nobody loses or gains it. Requires the ADMIN role on that board and the permission kanban.board.member.manage. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 

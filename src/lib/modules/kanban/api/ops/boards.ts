@@ -465,7 +465,7 @@ const boardsAccessPreview = defineKanbanOp({
   kind: "read",
   // สิทธิ์จริงตรวจใน handler (ผู้ดูแลบอร์ด + จัดการสมาชิก) — ชุดอ่านของผู้ช่วยไม่มีสิทธิ์นั้น ตั้งตรงนี้ = เจ้าของร้านใช้เครื่องมือไม่ได้ (เหตุเดียวกับ `automation.rules.list`)
   action: "kanban.board.read",
-  summary: "What would happen if the visibility or the branch of this board changed: how many staff members would lose (`losing`) or gain (`gaining`) the board, how many of those who lose it are still responsible for open cards on it (`losingAssignees`; they stay on the cards), and how many of its cards are mirrored on other boards (`mirrorsElsewhere`; people there keep seeing them). Changes nothing. Requires the ADMIN role on that board and the permission kanban.board.member.manage.",
+  summary: "What would happen if the visibility or the branch of this board changed: how many staff members would lose (`losing`) or gain (`gaining`) the board, how many of those who lose it are still responsible for open cards on it (`losingAssignees`; they stay on the cards), and how many of its cards are mirrored on other boards (`mirrorsElsewhere`; people there keep seeing them). Changes nothing; without a parameter it compares the board with itself, so nobody loses or gains it. Requires the ADMIN role on that board and the permission kanban.board.member.manage.",
   label: "ดูผลก่อนเปลี่ยนว่าใครเห็นบอร์ด",
   // tool: BOARD_ACCESS_PREVIEW_TOOL,
   input: z
@@ -473,8 +473,7 @@ const boardsAccessPreview = defineKanbanOp({
       visibility: z.enum(VISIBILITY).optional().describe("The visibility to try."),
       unitId: z.string().max(40).optional().describe("The branch to try. `none` = whole company."),
     })
-    .strict()
-    .refine((v) => v.visibility !== undefined || v.unitId !== undefined, "Send visibility or unitId."),
+    .strict(),
   test: "NK3I-4.1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
