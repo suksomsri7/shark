@@ -2,6 +2,16 @@
 
 ใบงาน: `C2a.md` · ข้อสอบ: `scripts/qc-crm-native-c2a.mts` · แบ่ง 2 ชุด: ชุด 1 = จอดีล + ดีลรายตัว · ชุด 2 = ที่เหลือ
 
+## สิ่งที่เปลี่ยนสำหรับผู้เขียนจอ (รอบแก้ R1)
+ตารางสัญญาด้านล่างแก้ตามนี้แล้ว
+1. **`companies.setOwner`** ตอบ `{ companyId, ownerUserId, visible: true }` · โอนแล้วตัวเองมองไม่เห็น = **200** `{ companyId, visible: false }` (ไม่มี `ownerUserId` · เดิม 404) ⇒ `visible: false` = บอกว่าโอนแล้ว ปิดแผง โหลดรายการใหม่ · 404 ยังแปลว่ามองไม่เห็นตั้งแต่แรก
+2. **`contacts.setLeadStatus` · `contacts.assign`**: `contact` ไม่มี `lineUserId` และ `partyId` แล้ว (`contacts.list/get/create/update` ยังมี — รอฐาน · จออย่าใช้)
+3. **`contacts.create`**: `ownerUserId` เป็นคนที่ใช้ CRM ไม่ได้ = **422 `validation`** (เดิมรับ) · ใช้รายชื่อจาก `deals.owners.list` · `"auto"` ยังส่งได้
+4. **ค้นหา** (`contacts.search` `contacts.list?q=` `search`): คนที่ดูเบอร์/อีเมลไม่ได้ ค้นเจอจาก**ชื่อที่ตาเห็น**เท่านั้น ค้นเบอร์/อีเมล = ผลว่าง (200) ไม่ใช่ error · หน้าไม่สั้นผิดปกติอีก และ `nextCursor` เชื่อถือได้
+5. **ที่มา**: ลูกค้าที่เพิ่มจากแอปโดยไม่ส่ง `sourceKind` = `CRM` ("เพิ่มใน CRM") · ดีล = `null` · จอไม่ต้องส่ง `sourceKind` เองแล้ว
+6. ไม่เปลี่ยนแต่ต้องรู้: 409 `approval_required` (`deals.lines.set` `deals.reassign`) = **ยื่นคำขอไปแล้ว** ⇒ ห้ามมีปุ่ม "ลองอีกครั้ง" (รหัสใหม่ = คำขออนุมัติอีกใบ) · `contacts.consents.set` ของลูกค้าที่ผูกสมาชิก = 403 `forbidden` ถ้าไม่มีสิทธิ์แก้ความยินยอมของสมาชิก · `deals.quote` ปิดปุ่มระหว่างรอ (ยิงพร้อมกันคนละรหัสได้หลายใบ)
+7. ตัวเลขบริษัท: หน้ารายบริษัทใช้ `kpis` (นับเฉพาะดีลที่คนเปิดเห็น) อย่าใช้ `company.openDealCount/wonValueSatang/outstandingSatang` (ยอดทั้งระบบ)
+
 ## สัญญาสำหรับผู้เขียนจอ
 
 ### ใช้ร่วมกันทุกคำสั่ง
@@ -19,7 +29,7 @@
 | `not_found` | 404 | ของหาย/มองไม่เห็นแล้ว — ปิดแผงแล้วโหลดรายการใหม่ |
 | `stage_requirements` | 409 | เปิดแผ่น "ขั้นนี้ต้องมีข้อมูลก่อน" · รายชื่อช่องอยู่ใน `hint` รูป `missing: expectedCloseAt, LINES` (**ไม่มี `details`** — ดูคำขอถึงฐาน) |
 | `confirm_required` | 409 | ย้ายดีลที่ปิดแล้วกลับไปขั้นเปิด ⇒ เปิดแผ่นยืนยัน + เหตุผล แล้วเรียก `deals.reopen` |
-| `approval_required` | 409 | โอนข้ามทีมเกินเพดานต่อวัน — ส่งคำขออนุมัติแล้ว ดีลยังไม่เปลี่ยน |
+| `approval_required` | 409 | โอนข้ามทีมเกินเพดานต่อวัน หรือส่วนลดเกินเพดาน — ส่งคำขออนุมัติแล้ว ดีลยังไม่เปลี่ยน · อย่าให้กดซ้ำด้วยรหัสใหม่ (ได้คำขออีกใบ) |
 | `state_conflict` · `idempotency_in_progress` · `idempotency_outcome_unknown` | 409 | โหลดข้อมูลใหม่ก่อนให้ลองอีกครั้ง |
 | `crm_v2_disabled` | 409 | ระบบนี้ยังเป็น CRM รุ่นเดิม |
 | `validation` | 422 | แสดง `message_th` ในฟอร์ม |
@@ -92,7 +102,7 @@
 | `contacts.setLeadStatus` | `PUT /contacts/{id}/lead-status` | `leadStatus*(NEW CONTACTED QUALIFIED UNQUALIFIED NURTURE)` | `{ contactId, contact }` | |
 | `contacts.assign` | `PUT /contacts/{id}/owner` | `userId*` (null = เอาออก) | `{ contactId, contact }` | รายชื่อจาก `deals.owners.list` · คนนอกรายชื่อ 422 |
 | `contacts.setOptOut` · `contacts.setTrackingOptOut` | `PUT /contacts/{id}/opt-out` · `/tracking-opt-out` | `optOut* source: "STAFF"*` | `{ contactId, marketingOptOut }` · `{ contactId, trackingOptOut }` | **ต้องส่ง `source: "STAFF"`** ค่าอื่น/ไม่ส่ง = 422 |
-| `contacts.consents.set` (ใหม่) | `PUT /contacts/{id}/consents` | `channel*(EMAIL LINE SMS …) granted*` | `{ contactId, channel, granted }` | สถานะปัจจุบันอยู่ใน `contacts.get` → `consent` |
+| `contacts.consents.set` (ใหม่) | `PUT /contacts/{id}/consents` | `channel*(EMAIL LINE SMS …) granted*` | `{ contactId, channel, granted }` | สถานะปัจจุบันอยู่ใน `contacts.get` → `consent` · ลูกค้าที่ผูกสมาชิก: ต้องมีสิทธิ์แก้ความยินยอมของสมาชิก (403) |
 | `contacts.convert` | `POST /contacts/{id}/convert` | อย่างน้อยหนึ่ง: `member: { systemId } · company: { id role } หรือ { new: { name taxId } role } · deal: { pipelineId title stageId valueSatang }` | `{ contactId customerId companyId dealId replayed reusedCompany }` | พนักงานค่าเริ่มต้นไม่มีสิทธิ์ (403) · แปลงไปแล้ว 409 · **ยังไม่มีคำสั่งอ่านรายชื่อระบบสมาชิก** |
 | `contacts.restore` ⚠ (ใหม่) | `POST /contacts/{id}/restore` | — | `{ contactId, archivedAt: null }` | ผู้จัดการ (สิทธิ์ลบลูกค้า) |
 
@@ -104,7 +114,7 @@
 | `companies.get` | `GET /companies/{id}` | — | `{ company, owner, team, kpis: { openDealCount wonDealCount wonValueSatang outstandingSatang lastActivityAt }, contacts: [{ contactId name role roleLabel jobTitle isPrimary channel startedAt }], deals: [{ id title stageName kind valueSatang wonValueSatang expectedCloseAt closedAt }], documents: [{ id docNo docType docLabel status statusLabel totalSatang issuedAt href }], timeline: [{ id at type title source contactId contactName dealId }], parent, subsidiaries: [{ id name }], objectTabs, accountLinked }` | |
 | `companies.create` | `POST /companies` | `name*` `legalName taxId branchCode industry size website emailDomain phone email note ownerUserId parentCompanyId fields` | `{ companyId, created, company, duplicateOf, candidates: [{ companyId reason }] }` | **`created: false` = ไม่ได้เพิ่ม** มีบริษัทคล้ายกัน ให้เลือกจาก `candidates` · เลขภาษีชนบริษัทที่มองไม่เห็น 409 `duplicate` |
 | `companies.update` | `PATCH /companies/{id}` | เฉพาะที่แก้ | `{ companyId, company }` | |
-| `companies.setOwner` · `companies.setParent` (ใหม่) | `PUT /companies/{id}/owner` · `/parent` | `userId*` · `parentCompanyId*` (null = เอาออก) | `{ companyId, ownerUserId }` · `{ companyId, parentCompanyId }` | ใช้ไม่ได้/วนกลับ = 422 |
+| `companies.setOwner` · `companies.setParent` (ใหม่) | `PUT /companies/{id}/owner` · `/parent` | `userId*` · `parentCompanyId*` (null = เอาออก) | `{ companyId, ownerUserId, visible: true }` หรือ `{ companyId, visible: false }` (โอนแล้วตัวเองมองไม่เห็น) · `{ companyId, parentCompanyId }` | ใช้ไม่ได้/วนกลับ = 422 |
 | `companies.contacts.add` · `.remove` | `POST /companies/{id}/contacts` · `DELETE /companies/{id}/contacts/{contactId}` | `contactId* role(DECISION_MAKER INFLUENCER COORDINATOR BILLING TECHNICAL END_USER OTHER) jobTitle isPrimary` · — | `{ companyId contactId role jobTitle isPrimary created }` · `{ ok }` | เอาออก = ถอนสิทธิ์พอร์ทัลของคนนั้นทันที — จอควรถามยืนยัน |
 | `companies.archive` ⚠ · `companies.restore` ⚠ (ใหม่) | `POST /companies/{id}/archive` · `/restore` | — | `{ companyId, archivedAt }` | ผู้จัดการ (สิทธิ์ลบบริษัท) |
 
@@ -130,7 +140,7 @@
 | ที่ | ทำอะไร | ทำไม |
 |---|---|---|
 | ทุก op ที่คืนข้อมูล | ปิดเบอร์/อีเมล/LINE เมื่อร้านตั้งช่องนั้นเป็นข้อมูลอ่อนไหวและคนเรียกดูไม่ได้ รวมที่พิมพ์ไว้ในชื่อดีล/โน้ต · ไม่ใช้อีเมลพนักงานแทนชื่อ | T4 · **เข้มกว่าเว็บ** (WEB-BUGS #1 #2) · รวม 5 แถวที่ฐานเปิดไว้ก่อน (`contacts.list/get/create/update/setTags`) — ร้านที่ไม่ตั้งข้อมูลอ่อนไหวได้คำตอบเท่าเดิมทุกช่อง |
-| `contacts.search` `contacts.list` `search` | คนที่ดูเบอร์ไม่ได้: เหลือเฉพาะแถวที่ชื่อตรงคำค้น | ค้นเจอ = ยืนยันเบอร์ได้ |
+| `contacts.search` `contacts.list` `search` | คนที่ดูเบอร์ไม่ได้: คำค้นในฐานข้อมูลเทียบเฉพาะชื่อที่ตัดเบอร์/อีเมลออกแล้ว (R1) | ค้นเจอ · จำนวนแถว · `nextCursor` ยืนยันเบอร์ได้ |
 | `deals.get` | ไม่ส่ง `pendingLines` และโน้ตในประวัติขั้น | หน้าเว็บไม่แสดง |
 | `companies.*` | ไม่ส่ง `partyId` `accountContactId` | รหัสภายใน |
 | `deals.create` | `lines discountBp` ต้องมี `crm.deal.lines` · `tags fields probabilityOverride` ต้องมี `crm.deal.update` · ไม่รับ `collaboratorUserIds` | ฟอร์มเว็บไม่มีช่องพวกนี้ |
@@ -163,7 +173,7 @@
 | `activities.log` | `…/activities/_components/actions.ts:64 logActivityAction` | `filter: asAllowed` |
 | `activities.complete` | `…/activities/_components/actions.ts:84 completeActivityAction` | `filter: asAllowed` |
 | `activities.reschedule` | `…/activities/_components/actions.ts:95 rescheduleActivityAction` | `filter: asAllowed` |
-| `contacts.search` | `…/contacts/page.tsx:110 listContacts` | `filter: contactsFound` |
+| `contacts.search` | `…/contacts/page.tsx:110 listContacts` | `precondition: searchWhatIsShown, filter: contactsFound` |
 | `deals.lines.set` | `M/deals-actions.ts:136 setLinesAction` | `filter: asAllowed` |
 | `deals.quote` | `M/deals-actions.ts:147 issueQuotationAction` | — |
 | `deals.invoice` | `M/deals-actions.ts:158 issueInvoiceAction` | — |
@@ -176,10 +186,10 @@
 | `activities.taskCard.open` | `…/activities/_components/actions.ts:140 openTaskCardAction` | `fields: { columnId: [] }` |
 | `activities.calls.prompt` (ใหม่) | `M/calls-actions.ts:92 logCallAction` | `filter: asAllowed` |
 | `activities.calls.log` (ใหม่) | `M/calls-actions.ts:92 logCallAction` | `filter: asAllowed` |
-| `search` | `…/contacts/page.tsx:110 listContacts` | `filter: everythingFound` |
+| `search` | `…/contacts/page.tsx:110 listContacts` | `precondition: searchWhatIsShown, filter: asAllowed` |
 | `contacts.brief` | `…/deals/new/page.tsx:47 contactBrief` | `filter: asAllowed` |
-| `contacts.setLeadStatus` | `M/contacts-actions.ts:107 setStatusAction` | `filter: asAllowed` |
-| `contacts.assign` | `M/contacts-actions.ts:164 assignContactAction` | `precondition: userCanUseCrm, filter: asAllowed` |
+| `contacts.setLeadStatus` | `M/contacts-actions.ts:107 setStatusAction` | `filter: contactAsOnWeb` |
+| `contacts.assign` | `M/contacts-actions.ts:164 assignContactAction` | `precondition: userCanUseCrm, filter: contactAsOnWeb` |
 | `contacts.setOptOut` | `M/contacts-actions.ts:130 setOptOutAction` | `guard: recordedByStaff` |
 | `contacts.setTrackingOptOut` | `M/contacts-actions.ts:142 setTrackingOptOutAction` | `guard: recordedByStaff` |
 | `contacts.consents.set` (ใหม่) | `M/contacts-actions.ts:153 setConsentAction` | — |
@@ -219,7 +229,7 @@
 3. แถว `contacts.list` / `contacts.get` / `contacts.create` ที่ฐานเปิดไว้ยังคืน `lineUserId` และ `partyId` ดิบ (เว็บแสดงแค่ "ผูกจากแชทแล้ว") — ไม่ได้ตัด เพราะ APPGW-7.1 ตรึงว่าต้องเท่า REST ทุกตัวอักษร
 
 ## คำถาม/ข้อสงสัยที่ไม่ได้แก้
-- **ดีลที่เปิดจากแอปได้ที่มา "ระบบภายนอก (API)"** — `ops/deals.ts` ส่ง `sourceKind: "API"` ตายตัว (เว็บไม่ส่ง) · รายงานที่มาของดีลจะนับผิดช่อง · ใบงานห้ามแก้ op เดิม · แก้บรรทัดเดียว: `sourceKind: actor.via === "app" ? null : "API"` · `contacts.create` เหมือนกันถ้าแอปไม่ส่ง `sourceKind` (ให้จอส่ง `"CRM"`)
+- (แก้แล้วใน R1) ที่มาของดีล/ลูกค้าที่เปิดจากแอป
 - `contacts.create`: คนที่ดูเบอร์ไม่ได้ยังยืนยันเบอร์ได้จากผล "มีคนซ้ำ" (เหมือนเว็บ — กันซ้ำต้องบอก) · บริการจำกัด 120 ครั้ง/10 นาทีต่อคน
 - ปุ่มบนเว็บที่ยังไม่มีคำสั่ง (ไม่อยู่ในใบ): ตั้งขั้นลูกค้า (lifecycle) · บทบาท/ผู้ติดต่อหลักในบริษัท · แก้ขั้นบริษัท · ผู้ร่วมดูแลดีล · ตัวเลือกของการแปลง (ระบบสมาชิก)
 - จอไม่มีทางรู้ล่วงหน้าว่าคนนี้มีสิทธิ์ปุ่มไหน (`ping` ห้ามใช้) — ถ้าต้องซ่อนปุ่ม ต้องมีคำสั่งอ่านสิทธิ์ของตัวเอง
@@ -231,3 +241,33 @@
 - ทางข้อเสนอของผู้ช่วย/MCP ของ op เดิมไม่ได้ทดสอบซ้ำนอกจากชุดเดิม · พนักงานที่จำกัดสาขา (`unitAccess`) และหัวหน้าทีมไม่มีในชุดนี้ (มีใน C1.7)
 - ส่วนลดเกินเพดาน → สายอนุมัติ และโอนเกินเพดานต่อวัน ไม่ได้ยิงผ่านประตูแอป (บริการเดียวกัน ทดสอบใน C1.5/C1.7)
 - `contacts.convert` ผ่านแอปทดสอบเฉพาะแบบเปิดดีล (แบบสมาชิก/บริษัทไม่ได้ยิงสำเร็จ — ยิงเฉพาะทางปฏิเสธ)
+
+---
+# รอบแก้ R1 (ตามท้าย `C2a.md` · รีวิว `C2a-review.md`)
+| ข้อ | ผล |
+|---|---|
+| 1 · G1 | แก้ที่คำค้นฐานข้อมูล: แถวของตาราง (`searchWhatIsShown`) ติดธงเฉพาะคำขอนั้น → `contacts.ts` `listSqlWhere` ไม่แตะคอลัมน์เบอร์/อีเมล และตัดเบอร์ไทย/อีเมลที่พิมพ์ในชื่อก่อนเทียบ · ไม่มีธง (เว็บ · คีย์ REST · ผู้ช่วย) = เส้นทางเดิม · ไม่ได้แก้ op · `companies.list` ค้นชื่อ/โดเมน/เลขภาษีซึ่งแสดงในคำตอบอยู่แล้ว ไม่แตะเบอร์/อีเมล จึงไม่ต้องแก้ · ชื่อ**ดีล**ที่พิมพ์เบอร์ไว้ยังค้นเจอ (มติผู้คุม: จด ไม่แก้) |
+| 2 · G2 | บริการใหม่ `handOverCompany` ใช้ไส้ในเดียวกับ `setOwner` · op เลือกทางนี้เมื่อ `via: app` เท่านั้น · คีย์/เว็บยังเรียก `setOwner` ผลเดิม · `deals.reassign` `contacts.assign` ไม่มีอาการนี้ (S7.2 · S11.8) · ฝั่งเว็บจด WEB-BUGS #5 · **ข้อเสนอของผู้ช่วย (ไม่มี `via`) ยังมีอาการเดิม** — นอกคำสั่ง ไม่ได้แก้ |
+| 3 · G3 | `contactAsOnWeb` ตัด `lineUserId` `partyId` ที่ `contacts.setLeadStatus` `contacts.assign` · แถวอื่นที่ใบนี้เปิดไม่มีสองช่องนี้ · 5 แถวของฐานไม่แตะ |
+| 4 · G4 | ไม่แก้ที่นี่ · **ตอนรวม**: `M/api/tools.ts` (สรุปข้อเสนอ `commissions.approve`) ต้องเป็นฉบับของ `session/native-base` ห้ามทับด้วยของสาขานี้ |
+| 5 · L6 | ใช้ค่าเท่าปุ่มเว็บ: ลูกค้า `CRM` · ดีล `null` · ไม่ใช้ `APP` เพราะฟอร์มเว็บของพนักงานใช้ `CRM` และค่านี้คือที่มาของลูกค้า ไม่ใช่หน้าจอที่พนักงานใช้ · ไม่มี migration · คีย์ยังได้ `API` |
+| 6 · L1 | `newContactOwnerCanUseCrm` (ยอมให้ `auto`) |
+| 7 · L2 | รหัสเดิม = คำขอเดียว · **รหัสใหม่ = คำขอใหม่ทุกครั้ง (วัดได้ 2 ใบ ทั้งสองคำสั่ง)** เป็นพฤติกรรมของบริการเดิม เท่าเว็บ (WEB-BUGS #6) · 409 นี้ไม่มีแถว audit `via: app` (มีเฉพาะแถวของบริการ) — ขัด T9 ตามตัวอักษร ต้องแก้ที่บริการ/แกน จึงรายงาน |
+| 8 · L3 | คงไว้: หน้ารายชื่อบริษัทของเว็บแสดงตัวเลขชุดเดียวกันให้ทุกคนที่อ่านบริษัทได้ (`companies/page.tsx:275-278`) · หน้า 360 ของเว็บใช้ `kpis` |
+| 9 · ข้อสอบ | S5.7 เทียบฐานก่อน/หลัง 403 ทันที · เพิ่ม S1.4 S3.6 S4.9 S5.9 S5.10 S7.4 S11.6–S11.10 S12.5 |
+| 10 | L4 เข้มกว่าเว็บ ยอมรับ · L5 (เครื่องมือ MCP ของคำสั่งใหม่) รอฐาน · L7 (เบอร์ต่างประเทศ/LINE id ในข้อความ) · L8 (`portal.access.list` `sequences.stats`) · L9 (กันซ้ำบอกว่ามีเบอร์เต็มนี้) = คำถามถึงผู้คุม |
+
+**พบใหม่ ไม่ได้แก้ (นอกขอบเขต)**: `deals.quote` ยิงพร้อมกัน 5 คำขอคนละรหัส = ใบเสนอราคา **5 ใบต่อดีล** (`quoteCore` ไม่มีล็อกแบบ `issueInvoice`) เกิดทั้งเว็บ REST และแอป · รหัสเดิมพร้อมกันได้ใบเดียว (WEB-BUGS #7)
+
+**C1.3-S0.3 เทียบ main**: ใช้เกณฑ์เดียวกันสแกน `origin/main` `5fdf223ab` และสาขานี้ ได้ไฟล์เดียวกันไฟล์เดียว `pos-seam.ts` (ไฟล์และข้อสอบไม่ต่างจาก main) ⇒ **ของเดิมบน main** · เป็นการสแกนซอร์สตามเกณฑ์ ไม่ได้รันชุด c1.3 บน main
+
+### ผลตรวจรอบ R1 (studio · ฐาน QC ร่วม)
+| ตรวจ | ผล |
+|---|---|
+| `qc-crm-native-c2a` | แดงก่อนแก้ 64/70 → หลังแก้ **70/70** (5 ข้อแดงเพราะโค้ดเดิม · S11.10 แดงเพราะข้อสอบตั้งความคาดหวังผิด แก้ที่ข้อสอบ) |
+| ตรวจชนิด · fitness | ผ่าน · 74/74 |
+| `c1.10` · `c2.11` · `ai-coverage` · `c1.4` | 66/66 · 47/47 · 41/41 · 110/110 |
+| `c1.3` | 88/89 — S0.3 ของเดิมบน main (ดูด้านบน) |
+| `qc-app-gateway` | 129/130 — APPGW-21.6 ข้อเดิม (studio ไม่มีคีย์ที่เก็บไฟล์) |
+
+ไม่ได้ตรวจ: `qc-crm-c51fix-equiv` (เรียกแล้วไม่ยอมเริ่ม รหัส 4) · `c1.5` `c1.7` ไม่ได้รันซ้ำ · พนักงานจำกัดสาขา · นโยบายการมองเห็นราย pipeline · ตัวกรองคำตอบเมื่ออ่านนโยบายล้มหลังบันทึก (อ่านโค้ด: ปิดไว้ก่อน) · การค้นทางผู้ช่วย AI และคีย์ readonly ซึ่งปิดเบอร์ในคำตอบแต่ยังค้นด้วยเบอร์ได้ (ของเดิม นอกขอบเขต) · ไม่ได้เปิดเบราว์เซอร์/แอป

@@ -6,6 +6,7 @@
 // AUDIT-CLASS X9: archive · merge · export = danger (dispatch ของแกนบังคับ confirm:true + reason ≥ 5 ตัว · reason ลง audit)
 
 import { z } from "zod";
+import { actorVia } from "@/lib/api/actor";
 import * as contacts from "../../contacts";
 import { CONSENT_SOURCES, CONTACT_SORTS, CONTACT_SOURCES, IMPORT_DUPLICATE_MODES, LEAD_STATUSES, LIFECYCLE_STAGES, MERGE_CHOICE_FIELDS, SCORE_BANDS } from "../../contacts-shared";
 import { COMPANY_CONTACT_ROLES, type CompanyContactRole } from "../../companies-shared";
@@ -159,7 +160,7 @@ const create = defineCrmOp({
     assertNoTeamFilter(actor, "ผู้ติดต่อ");
     assertOwnerInFilter(actor, input.ownerUserId ?? actor.userId ?? null);
     // C4.3-fix part 2 · round 2 ▸ ผู้เรียก API = คนกรอก ⇒ ฟิลด์กำหนดเองที่ต้องกรอกบังคับเหมือนหน้าจอ ◂
-    const r = await contacts.createContact(crmCtxOf(actor), crmActorOf(actor), { ...input, sourceKind: input.sourceKind ?? "API" }, { requireCustom: true });
+    const r = await contacts.createContact(crmCtxOf(actor), crmActorOf(actor), { ...input, sourceKind: input.sourceKind ?? (actorVia(actor) === "app" ? "CRM" : "API") }, { requireCustom: true });
     return { contactId: r.contact.id, created: r.created, contact: r.contact, duplicates: r.duplicates.map((d) => ({ contactId: d.contactId, reason: d.reason })), warnings: r.warnings };
   },
 });
