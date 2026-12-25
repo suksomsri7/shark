@@ -239,22 +239,31 @@ async function strangerMatch(ctx: MemberCtx, actor: MemberActor, own: Prisma.Cus
   const exact: Prisma.CustomerWhereInput[] = [{ phone: { in: phones } }, { phone2: { in: phones } }, { email: { in: [q, q.toLowerCase()] } }];
   const contact = fullContact(q);
   // ชื่อเป็นเบอร์/อีเมลหรือมีเบอร์ปนได้ ("นก 08…") ⇒ คำค้นที่ไม่มีตัวอักษรเทียบเฉพาะรหัสสมาชิก · มีเลขรวม ≥ 3 หลักเทียบชื่อเต็มค่าเท่านั้น
-  //   (เทียบบางส่วน = ไล่เบอร์ทีละหลัก) และถ้ามีเบอร์เต็มอยู่ในนั้นนับเพดานเดียวกับการค้นเบอร์ · ชื่อที่เป็นอีเมลไม่เทียบ · `%`/`_` เป็นตัวอักษรธรรมดา ไม่ใช่ตัวแทน
+  //   (เทียบบางส่วน = ไล่เบอร์ทีละหลัก) และถ้ามีเบอร์เต็มอยู่ในนั้นนับเพดานเดียวกับการค้นเบอร์ · ช่องชื่อที่เป็นอีเมล/ลิงก์บัญชีไม่เทียบ (`notAccount`) · `%`/`_` เป็นตัวอักษรธรรมดา ไม่ใช่ตัวแทน
   const code: Prisma.CustomerWhereInput = { memberCode: ciContains(q) };
   const byName = async (): Promise<Prisma.CustomerWhereInput[]> => {
     if (!/\p{L}/u.test(q)) return [];
-    if ((q.match(/\p{Nd}/gu) ?? []).length < 3) return nameLike(ciContains(q));
-    const whole = nameLike(ciEquals(q));
+    if ((q.match(/\p{Nd}/gu) ?? []).length < 3) return nameLike(ciContains(q)).map(notAccount);
+    const whole = nameLike(ciEquals(q)).map(notAccount);
     return !looksLikeContact(q) || (await mayAskStrangers(ctx, actor, own, latin(q).toLowerCase(), whole)) ? whole : [];
   };
   return [
-    ...[...(await byName()), code].map((w) => ({ AND: [w, { OR: [{ name: null }, { NOT: { name: { contains: "@" } } }] }] })),
+    ...(await byName()),
+    code,
     ...(contact && (await mayAskStrangers(ctx, actor, own, contact, exact)) ? exact : []),
     ...(/^\d{4}$/.test(q) ? [{ phone: { endsWith: `______${q}` } }] : []), // `_` = ตัวใดก็ได้หนึ่งตัว ⇒ เบอร์สั้นกว่า 10 หลัก (จอแสดงท้ายไม่ถึง 4) ไม่ตอบ
   ];
 }
 
-const nameLike = (f: Prisma.StringNullableFilter): Prisma.CustomerWhereInput[] => [{ name: f }, { firstName: f }, { lastName: f }, { nickname: f }];
+const nameLike = (f: Prisma.StringNullableFilter): NameWhere[] => [{ name: f }, { firstName: f }, { lastName: f }, { nickname: f }];
+type NameWhere = Partial<Record<"name" | "firstName" | "lastName" | "nickname", Prisma.StringNullableFilter>>;
+/** ร่องรอยของอีเมล/ลิงก์บัญชีในช่องชื่อ (โดเมนชุดเดียวกับที่ `contact-mask.ts` ปิดบัง) */
+const ACCOUNT_MARKS = ["@", "\uff20", "http", "line.me", "lin.ee", "facebook.com", "fb.com", "fb.me", "m.me", "messenger.com", "instagram.com", "instagr.am", "ig.me", "wa.me", "whatsapp.com", "t.me/"];
+/** 🔴 กันที่ช่องเดียวกับที่เทียบ — ช่องที่เป็นอีเมล/ลิงก์ค้นบางส่วนได้ = ไล่ค่าที่จอปิดบังได้ทีละตัว · ช่องอื่นของคนเดียวกันยังค้นได้ */
+const notAccount = (w: NameWhere): Prisma.CustomerWhereInput => {
+  const field = Object.keys(w)[0] as keyof NameWhere;
+  return { AND: [w, ...ACCOUNT_MARKS.map((m) => ({ NOT: { [field]: { contains: m, mode: "insensitive" as const } } }))] };
+};
 const nameMatch = (q: string): Prisma.CustomerWhereInput[] => [...nameLike({ contains: q, mode: "insensitive" }), { memberCode: { contains: q, mode: "insensitive" } }];
 
 /** `ownBranches` = ไม่ใช้สวิตช์ "เห็นทุกสาขา" (ไฟล์ส่งออก: ข้อมูลส่วนบุคคลจำนวนมากออกนอกระบบ — ไม่ใช่แค่การเห็น) */
