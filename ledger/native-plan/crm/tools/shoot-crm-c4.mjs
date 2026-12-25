@@ -10,6 +10,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { R3, R3_SHOTS, patchDist, r3Flows, r3Mock } from "./r3-flows.mjs"; // รอบ R3 (SHOTS=r3 · QC_DIST = ผล expo-export ที่ไม่ได้แก้ซอร์ส)
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../../../..");
@@ -140,7 +141,8 @@ const SHOTS = [
   { name: "r2-Contact", mock: "Contact", route: CT, steps: [{ wait: "crm.contact.name" }, { sleep: 900 }] },
   { name: "r2-Company", mock: "Company", route: CO, steps: [{ wait: "crm.company.name" }, { sleep: 900 }] },
 ];
-const ONLY = process.env.SHOTS ? (process.env.SHOTS === "r2" ? { has: (n) => n.startsWith("r2-") } : process.env.SHOTS.startsWith("r2-") ? { has: (n) => process.env.SHOTS.split(",").some((p) => n.startsWith(p.trim())) } : new Set(process.env.SHOTS.split(",").map((s) => s.trim()))) : null;
+SHOTS.push(...R3_SHOTS);
+const ONLY = process.env.SHOTS ? (/^r3/.test(process.env.SHOTS) ? { has: (n) => process.env.SHOTS.split(",").some((p) => n.startsWith(p.trim())) } : process.env.SHOTS === "r2" ? { has: (n) => n.startsWith("r2-") } : process.env.SHOTS.startsWith("r2-") ? { has: (n) => process.env.SHOTS.split(",").some((p) => n.startsWith(p.trim())) } : new Set(process.env.SHOTS.split(",").map((s) => s.trim()))) : null;
 
 const SESSION_WEB = `// QC ONLY PATCH: web export ไม่มี SecureStore → localStorage
 const get = async (k: string) => (typeof localStorage === "undefined" ? null : localStorage.getItem(k));
@@ -574,10 +576,12 @@ const FLOWS = {
   },
 };
 
+Object.assign(FLOWS, r3Flows);
 let server = null;
 if (process.env.QC_PREPARE === "1") {
   if (process.env.QC_SKIP_EXPORT !== "1") prepare();
-  server = await serve(join(COPY, "dist"), PORT);
+  if (process.env.QC_DIST) patchDist(process.env.QC_DIST);
+  server = await serve(process.env.QC_DIST ?? join(COPY, "dist"), PORT);
 }
 const BASE = process.env.QC_BASE ?? `http://127.0.0.1:${PORT}`;
 const UDD = `/tmp/crm-c4-shoot/chr-${process.pid}`;
@@ -610,7 +614,7 @@ try {
       if (m === "OPTIONS") return req.respond({ status: 204, headers: cors, body: "" });
       reqs.push(`${m} ${p}${u.search}`);
       if (m !== "GET") { let b = null; try { b = JSON.parse(req.postData() ?? "null"); } catch {} st.bodies.push({ m, r: p.replace("/api/mobile/v1/crm", ""), body: b, key: req.headers()["idempotency-key"] ?? null, t: Date.now() }); }
-      if (p === "/api/mobile/me") return j(200, ME);
+      if (p === "/api/mobile/me") return j(200, spec.me ?? ME);
       if (p === "/api/mobile/secretary/systems") return j(200, sysList("CRM (ลูกค้า/ดีล)"));
       const K = "/api/mobile/v1/crm";
       if (!p.startsWith(K)) { unmocked.push(`${m} ${p}`); return j(404, { error: { code: "not_found" } }); }
@@ -626,6 +630,7 @@ try {
         if (rule.delay) return void setTimeout(go, rule.delay);
         return go();
       }
+      if (spec.r3 && r3Mock({ st, m, r, req, ok, E, send, spec })) return;
       // ── ความยินยอม (มีสถานะ): คำตอบรูปเดียวกับเซิร์ฟเวอร์จริง ──
       if (m === "PUT" && (x = /^\/contacts\/([^/]+)\/(opt-out|tracking-opt-out|consents)$/.exec(r))) {
         const cs = st.consent[x[1]], body = JSON.parse(req.postData() ?? "{}");
@@ -678,6 +683,7 @@ try {
           const cs = st.consent[c.id];
           const o = cs ? { consent: { memberLinked: cs.memberLinked, optOut: cs.optOut, trackingOptOut: cs.trackingOptOut, channels: JSON.parse(JSON.stringify(cs.channels)) } } : {};
           const d = c360(c, o); if (st.tags[c.id]) d.contact = { ...d.contact, tags: st.tags[c.id] };
+          if (st.over?.[c.id]) d.contact = { ...d.contact, ...st.over[c.id] };
           if (st.archived?.[c.id]) d.contact = { ...d.contact, archivedAt: T("2024-12-25T08:00:00+07:00") };
           return d;
         };
@@ -692,7 +698,7 @@ try {
         const items = FIRMS.filter((f) => !s || f.name.includes(s));
         return ok({ items, total: items.length, nextCursor: null });
       }
-      if (m === "GET" && (x = /^\/companies\/([^/]+)$/.exec(r))) { const f = FIRMS.find((k) => k.id === x[1]); return f ? ok(f360(f)) : E(404, "not_found", "ไม่พบบริษัท"); }
+      if (m === "GET" && (x = /^\/companies\/([^/]+)$/.exec(r))) { const f = FIRMS.find((k) => k.id === x[1]); if (f && spec.r3) { const go = () => { const d = f360(f); return ok({ ...d, company: { ...d.company, ...(st.over?.[f.id] ?? {}) } }); }; if (st.getHold) { st.held.push(() => send(go)); return; } return go(); } return f ? ok(f360(f)) : E(404, "not_found", "ไม่พบบริษัท"); }
       if (m === "GET" && r === "/pipelines") return ok({ items: [{ id: "p1", isDefault: true, archivedAt: null, stages: [{ id: "s1", name: "ลูกค้าใหม่", kind: "OPEN", sortOrder: 1 }] }] });
       if (m === "GET" && r === "/deals/board") {
         const own = q.get("owner");
@@ -728,8 +734,8 @@ try {
         const RD = Date;
         const delta = RD.parse(nowIso) - RD.now();
         class FD extends RD {
-          constructor(...a) { if (a.length === 0) super(RD.now() + delta); else super(...a); }
-          static now() { return RD.now() + delta; }
+          constructor(...a) { if (a.length === 0) super(RD.now() + delta + (globalThis.__jump ?? 0)); else super(...a); }
+          static now() { return RD.now() + delta + (globalThis.__jump ?? 0); }
         }
         globalThis.Date = FD;
         // จำลองสถานะหน้าต่าง (CallLog): __vis('hidden'|'visible')
@@ -763,7 +769,7 @@ try {
     const fid = (id) => `[data-testid="${id}"]`;
     const h = {
       page, st, reqs, sleep, spec, R2,
-      shot: async (n) => { await page.evaluate(() => document.fonts.ready).catch(() => {}); await sleep(400); await page.screenshot({ path: join(OUT, `${n}.png`) }); },
+      shot: async (n) => { (st.shots ??= []).push(n); await page.evaluate(() => document.fonts.ready).catch(() => {}); await sleep(400); await page.screenshot({ path: join(OUT, `${n}.png`) }); },
       tap: async (id) => { await page.waitForSelector(fid(id), { timeout: 20000 }); await page.click(fid(id)); await sleep(700); },
       // คลิกด้วย JS: tel: บนเว็บ = window.location="tel:…" ทำให้เมาส์ของ headless ค้าง (ข้อจำกัดของตัวทดสอบ) ⇒ ปุ่มโทรหลังกดครั้งแรกต้องคลิกด้วย JS
       jtap: async (id) => { await page.waitForSelector(fid(id), { timeout: 20000 }); await page.evaluate((s) => document.querySelector(s).click(), fid(id)); await sleep(700); },
@@ -779,7 +785,7 @@ try {
     if (spec.flow || spec.probe) { try { await FLOWS[spec.flow ?? "probe"](h); } catch (e) { errors.push("flow " + String(e.message).slice(0, 160)); } }
     await page.evaluate(() => document.fonts.ready).catch(() => {});
     await sleep(600);
-    if (!spec.early) await page.screenshot({ path: join(OUT, `${spec.name}.png`) });
+    if (!spec.early && !st.shots?.includes(spec.name)) await page.screenshot({ path: join(OUT, `${spec.name}.png`) });
     const texts = String(await page.evaluate(() => document.body.innerText).catch(() => "")).slice(0, 900).replace(/\n+/g, " | ");
     await page.close();
     results.push({ name: spec.name, errors, consoleErr: [...new Set(consoleErr)], unmocked: [...new Set(unmocked)], texts, notes: st.notes, table: st.table, bodies: st.bodies, reqCount: reqs.length });
@@ -795,6 +801,7 @@ try {
   for (const [k, v] of Object.entries(R2)) { if (Array.isArray(v)) { const names = new Set(v.map((x) => x.key ?? x.shot ?? x.what)); m[k] = [...(old[k] ?? []).filter((x) => !names.has(x.key ?? x.shot ?? x.what)), ...v]; } else if (v) m[k] = v; }
   writeFileSync(f, JSON.stringify(m, null, 1));
 }
+if (R3.length) { const f = join(OUT, "r3-mock.json"); const old = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : []; const names = new Set(R3.map((x) => x.shot)); writeFileSync(f, JSON.stringify([...old.filter((x) => !names.has(x.shot)), ...R3], null, 1)); }
 const prev = existsSync(join(OUT, "summary.json")) ? JSON.parse(readFileSync(join(OUT, "summary.json"), "utf8")).results ?? [] : [];
 const merged = [...prev.filter((p) => !results.some((r) => r.name === p.name)), ...results];
 writeFileSync(join(OUT, "summary.json"), JSON.stringify({ generatedAt: new Date().toISOString(), now: NOW, results: merged }, null, 1));

@@ -12,12 +12,12 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(process.env.QC_OUT ?? join(HERE, "../c4-shots"));
 const DIST = process.env.QC_DIST ?? "/tmp/crm-c4-shoot/app/dist";
-const TMP = "/tmp/crm-c4-live";
+const TMP = process.env.LIVE_TMP ?? "/tmp/crm-c4-live"; // รอบ R3: LIVE_TMP=/tmp/crm-c4-r3 · LIVE_LOG=live-log-r3.json · ฉาก r3-* อยู่ใน r3-live.mjs
 const API = process.env.LIVE_API ?? "http://127.0.0.1:3268";
 const PORT = Number(process.env.QC_PORT ?? 4784);
 const CTX = JSON.parse(readFileSync(join(TMP, "ctx.json"), "utf8"));
 const CREATED = join(TMP, "created.json");
-const LOGF = join(OUT, "live-log.json");
+const LOGF = join(OUT, process.env.LIVE_LOG ?? "live-log.json");
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const created = existsSync(CREATED) ? JSON.parse(readFileSync(CREATED, "utf8")) : { contacts: [], companies: [], activities: [], deals: [], calls: [] };
@@ -48,11 +48,12 @@ export async function direct(role, method, path, body) {
 }
 const TRACK = [[/\/crm\/contacts$/, "POST", "contactId", "contacts"], [/\/crm\/companies$/, "POST", "companyId", "companies"], [/\/crm\/activities$/, "POST", "activityId", "activities"], [/\/crm\/activities\/calls$/, "POST", "activityId", "calls"], [/\/crm\/deals$/, "POST", "dealId", "deals"]];
 
-async function open(scene, role, { tab = false, lang = "th", dark = false } = {}) {
+const trackCreated = (m, path, status, buf) => { try { const d = JSON.parse(buf.toString("utf8"))?.data; for (const [re, mm, k, bag] of TRACK) if (m === mm && re.test(path) && status < 300 && d?.[k]) { (created[bag] ??= []).push(d[k]); saveCreated(); } } catch {} };
+async function open(scene, role, { tab = false, lang = "th", dark = false, size = null } = {}) {
   const page = await browser.newPage();
   const S = (log.scenes[scene] ??= { reqs: [], console: [], pageErrors: [], steps: [] });
   S.reqs.length = 0; S.console.length = 0; S.pageErrors.length = 0; S.steps.length = 0;
-  await page.setViewport(tab ? { width: 1180, height: 820, deviceScaleFactor: 1.5 } : { width: 390, height: 844, deviceScaleFactor: 2 });
+  await page.setViewport(size ?? (tab ? { width: 1180, height: 820, deviceScaleFactor: 1.5 } : { width: 390, height: 844, deviceScaleFactor: 2 }));
   await page.emulateTimezone("Asia/Bangkok");
   await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }]);
   await page.setRequestInterception(true);
@@ -62,7 +63,8 @@ async function open(scene, role, { tab = false, lang = "th", dark = false } = {}
     if (u.host !== "shark.in.th") return void req.continue();
     if (req.method() === "OPTIONS") return req.respond({ status: 204, headers: cors, body: "" });
     const rl = rules.find((z) => z.re.test(`${req.method()} ${u.pathname.replace("/api/mobile/v1/crm", "")}${u.search}`));
-    if (rl) {
+    if (rl && rl.wait) await new Promise((ok) => held.push(ok)); // R3: รอส่งต่อจนปล่อย (คำตอบจริง)
+    else if (rl && !rl.drop) {
       const go = () => { S.reqs.push({ m: req.method(), p: u.pathname.replace("/api/mobile/", ""), status: rl.status, code: "INJECTED" }); try { req.respond({ status: rl.status, headers: cors, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message_th: "ขัดข้อง", message_en: "error" } }) }); } catch {} };
       if (rl.hold) held.push(go); else go();
       return;
@@ -74,9 +76,12 @@ async function open(scene, role, { tab = false, lang = "th", dark = false } = {}
       const r = await fetch(`${API}${u.pathname}${u.search}`, { method: req.method(), headers: hs, body: ["GET", "HEAD"].includes(req.method()) ? undefined : req.postData() });
       let buf = Buffer.from(await r.arrayBuffer());
       if (u.pathname === "/api/mobile/me" && r.status === 200) { try { const mj = JSON.parse(buf.toString("utf8")); if (mj.user && mj.user.phone === null) { mj.user.phone = "0800000000"; buf = Buffer.from(JSON.stringify(mj)); } } catch {} }
+      if (lang === "en" && u.pathname === "/api/mobile/secretary/me" && r.status === 200) buf = Buffer.from(buf.toString("utf8").replace(/"languages":\[[^\]]*\]/, '"languages":["en"]')); // ภาษาแอปมาจากเลขาของร้าน (ร้าน QC = ไทย)
+      if (rl?.drop) { let b = null; try { b = JSON.parse(req.postData() ?? "null"); } catch {} S.reqs.push({ t: new Date().toISOString().slice(11, 23), m: req.method(), p: u.pathname.replace("/api/mobile/", ""), status: r.status, code: "DROPPED", raw: b }); trackCreated(req.method(), u.pathname, r.status, buf); return void req.abort("connectionreset"); } // R3: เซิร์ฟเวอร์จริงทำแล้ว แต่คำตอบไม่ถึงแอป
       let j = null; try { j = JSON.parse(buf.toString("utf8")); } catch {}
       const ent = { t: new Date().toISOString().slice(11, 23), ms: Date.now() - t0, m: req.method(), p: u.pathname.replace("/api/mobile/", "") + (u.search ? u.search.replace(/(q=)[^&]*/, "$1…") : ""), status: r.status };
       if (/\/(opt-out|tracking-opt-out|consents)$/.test(u.pathname) && req.method() === "PUT") { try { const b = JSON.parse(req.postData() ?? "{}"); ent.body = { optOut: b.optOut, channel: b.channel, granted: b.granted, source: b.source }; } catch {} }
+      if (S.keepBody && req.method() !== "GET") { try { ent.raw = JSON.parse(req.postData() ?? "null"); } catch {} }
       if (req.method() === "POST" && /\/crm\/companies$/.test(u.pathname) && j?.data) ent.resp = { created: j.data.created, duplicateOf: !!j.data.duplicateOf, candidates: (j.data.candidates ?? []).length };
       if (j?.error) { ent.code = j.error.code; if (j.error.hint) ent.hint = String(j.error.hint).slice(0, 80); }
       for (const [re, m, k, bag] of TRACK) if (req.method() === m && re.test(u.pathname) && r.status < 300) { const id = j?.data?.[k]; if (id) { ent.created = id; (created[bag] ??= []).push(id); saveCreated(); } }
@@ -801,6 +806,7 @@ Object.assign(SCENES, {
   },
 });
 
+if (/(^|,)r3-/.test(process.argv[2] ?? "")) Object.assign(SCENES, (await import("./r3-live.mjs")).default({ open, direct, created, saveCreated, CTX, OUT, TMP, log, route, me }));
 const ctxApi = {};
 const want = (process.argv[2] ?? "").split(",").filter(Boolean);
 try {
