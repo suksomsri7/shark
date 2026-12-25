@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/core/db";
+import { writeAudit } from "@/lib/core/audit";
 import { emitOutbox } from "@/lib/core/outbox";
 import { Prisma } from "@prisma/client";
 import type { KanbanBoard, KanbanBoardVisibility, KanbanCard, KanbanCardSourceType, KanbanColumn, KanbanLabelColor } from "@prisma/client";
@@ -357,12 +358,12 @@ export async function updateBoardFields(
 ): Promise<void> {
   const fields = Object.keys(patch).filter((k) => patch[k as keyof typeof patch] !== undefined);
   if (fields.length === 0) return;
-  await prisma.$transaction(async (tx) => {
+  const moved = await prisma.$transaction(async (tx) => {
     const before = await tx.kanbanBoard.findFirst({
       where: { id: boardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
-      select: { description: true, color: true, unitId: true },
+      select: { name: true, description: true, color: true, unitId: true },
     });
-    if (!before) return;
+    if (!before) return null;
     await tx.kanbanBoard.updateMany({
       where: { id: boardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
       data: {
@@ -378,7 +379,21 @@ export async function updateBoardFields(
       type: "BOARD_UPDATED",
       data: { fields, from: { description: before.description, color: before.color, unitId: before.unitId } },
     });
+    return patch.unitId !== undefined && patch.unitId !== before.unitId ? before : null;
   });
+  // K3i: สาขาเปลี่ยน = ผู้จัดการคนละชุดเห็นบอร์ด — ลงบันทึกกลางคู่กับ `kanban.board.visibility`
+  if (moved) {
+    await writeAudit({
+      tenantId: ctx.tenantId,
+      actorType: "USER",
+      actorId: ctx.actorUserId ?? null,
+      action: "kanban.board.unit",
+      targetType: "KanbanBoard",
+      targetId: boardId,
+      before: { unitId: moved.unitId },
+      after: { unitId: patch.unitId, boardName: moved.name },
+    });
+  }
 }
 
 export async function archiveBoard(tenantId: string, systemId: string, boardId: string, actorUserId?: string | null) {

@@ -218,16 +218,60 @@ async function assertTenantMember(tenantId: string, userId: string): Promise<voi
   if (!m) throw new Error("เชิญได้เฉพาะพนักงานในร้านนี้ — คนนี้ยังไม่ใช่สมาชิกของร้าน");
 }
 
+const LAST_ADMIN_TH = "ต้องตั้งผู้ดูแลบอร์ดคนใหม่ก่อน — บอร์ดนี้เหลือผู้ดูแลคนสุดท้ายแล้ว";
+
 /**
- * ห้ามให้บอร์ดเหลือ 0 คนที่ประกาศเป็น ADMIN (§6.4 †)
- * 🔴 OWNER เป็น ADMIN โดยนัยอยู่แล้วก็จริง แต่ "โดยนัย" เปลี่ยนได้ตามบทบาทในร้าน (ลาออก/ลดขั้น)
- *    ⇒ ยึดแถวที่ประกาศไว้ชัด ๆ เป็นเกณฑ์: ต้องตั้งคนใหม่ก่อนถึงจะถอด/ลดขั้นคนสุดท้ายได้
+ * ทางเดียวที่แก้แถวสมาชิกโดยคน (K3i) — เชิญ/เปลี่ยนบทบาท/เอาออก/ออกเอง · `to: null` = ลบแถว
+ * 🔴 นับผู้ดูแลหลังล็อกแถวบอร์ด: ผู้ดูแลสองคนลด (หรือเอาออก) กันพร้อมกันต้องสำเร็จคนเดียว — เดิมนับก่อนเข้าธุรกรรม บอร์ดเหลือ 0 ได้
+ * 🔴 บทบาทของผู้สั่งก็คิดใหม่หลังได้ล็อก: คนที่เพิ่งถูกลดไปหมาด ๆ ต้องสั่งต่อไม่ได้
+ * ห้ามเหลือ 0 คนที่ประกาศเป็น ADMIN (§6.4 †): OWNER เป็น ADMIN โดยนัยก็จริง แต่ "โดยนัย" เปลี่ยนตามบทบาทในร้านได้ ⇒ นับแถวที่ประกาศไว้
+ *   และเฉพาะคนที่ยังเป็นพนักงานของร้าน (แถวของคนที่ลาออกไปแล้วดูแลอะไรไม่ได้)
  */
-function assertNotLastAdmin(members: { userId: string; role: KanbanBoardRole }[], userId: string): void {
-  const admins = members.filter((m) => m.role === "ADMIN");
-  if (admins.length === 1 && admins[0]!.userId === userId) {
-    throw new Error("ต้องตั้งผู้ดูแลบอร์ดคนใหม่ก่อน — บอร์ดนี้เหลือผู้ดูแลคนสุดท้ายแล้ว");
-  }
+async function writeMember(
+  ctx: KanbanCtx,
+  boardId: string,
+  userId: string,
+  to: KanbanBoardRole | null,
+  opts: { need: "VIEWER" | "ADMIN"; mustExist?: boolean; self?: boolean },
+): Promise<{ board: BoardRow; before: KanbanBoardRole | null; changed: boolean }> {
+  const { board, actor } = await assertBoardRole(ctx, boardId, opts.need);
+  if (to !== null && !opts.mustExist) await assertTenantMember(ctx.tenantId, userId);
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "KanbanBoard" WHERE "id" = ${board.id} AND "tenantId" = ${ctx.tenantId} FOR NO KEY UPDATE`;
+    const members = await tx.kanbanBoardMember.findMany({ where: { boardId: board.id, tenantId: ctx.tenantId }, select: { userId: true, role: true } });
+    const mine = boardRole(actor, board, members);
+    if (mine === null) throw new KanbanNotFoundError();
+    if (!hasBoardRole(mine, opts.need)) throw new KanbanForbiddenError("ต้องเป็นผู้ดูแลบอร์ดนี้ถึงจะทำรายการนี้ได้");
+
+    const before = members.find((m) => m.userId === userId)?.role ?? null;
+    if (before === null && opts.mustExist) throw new Error("ไม่พบคนนี้ในรายชื่อสมาชิกบอร์ด");
+    if (before === to) return { board, before, changed: false };
+    if (before === null && members.length >= KANBAN_LIMITS.membersPerBoard) {
+      throw new Error(`บอร์ดนี้มีสมาชิกครบ ${KANBAN_LIMITS.membersPerBoard} คนแล้ว — ถอดคนที่ไม่ได้ใช้ก่อน`);
+    }
+    if (before === "ADMIN") {
+      const others = members.filter((m) => m.role === "ADMIN" && m.userId !== userId).map((m) => m.userId);
+      const staying = others.length ? await tx.membership.count({ where: { tenantId: ctx.tenantId, userId: { in: others }, acceptedAt: { not: null } } }) : 0;
+      if (staying === 0) throw new Error(LAST_ADMIN_TH);
+    }
+
+    const where = { boardId_userId: { boardId: board.id, userId } };
+    if (to === null) await tx.kanbanBoardMember.delete({ where });
+    else if (before === null) await tx.kanbanBoardMember.create({ data: { tenantId: ctx.tenantId, boardId: board.id, userId, role: to, invitedById: ctx.actorUserId ?? null } });
+    else await tx.kanbanBoardMember.update({ where, data: { role: to } });
+    // K1.10: แถวสมาชิก + ประวัติกิจกรรมใน tx เดียวกัน · เชิญคนที่อยู่แล้ว = "เปลี่ยนบทบาท" ไม่ใช่ "เพิ่มคน"
+    await logActivity(tx, {
+      tenantId: ctx.tenantId,
+      boardId: board.id,
+      actorUserId: ctx.actorUserId ?? null,
+      ...(to === null
+        ? { type: "MEMBER_REMOVED" as const, data: { userId, role: before, ...(opts.self ? { self: true } : {}) } }
+        : before === null
+          ? { type: "MEMBER_ADDED" as const, data: { userId, role: to } }
+          : { type: "MEMBER_ROLE_CHANGED" as const, data: { userId, from: before, to } }),
+    });
+    return { board, before, changed: true };
+  }, { maxWait: 15_000, timeout: 15_000 });
 }
 
 // ───────────────────────── สมาชิก ─────────────────────────
@@ -263,53 +307,27 @@ export async function listMembers(ctx: KanbanCtx, boardId: string): Promise<Memb
   });
 }
 
-/** เชิญคนเข้าบอร์ด (ต้องเป็น ADMIN ของบอร์ด) — เชิญซ้ำ = อัปเดตบทบาทให้ตามที่ระบุ */
+/** เชิญคนเข้าบอร์ด (ต้องเป็น ADMIN ของบอร์ด) — เชิญซ้ำ = เปลี่ยนบทบาทให้ตามที่ระบุ ภายใต้กติกาผู้ดูแลคนสุดท้ายเดียวกัน (K3i) */
 export async function addMember(
   ctx: KanbanCtx,
   boardId: string,
   userId: string,
   role: KanbanBoardRole = "EDITOR",
 ): Promise<{ userId: string; role: KanbanBoardRole }> {
-  const { board } = await assertBoardRole(ctx, boardId, "ADMIN");
-  await assertTenantMember(ctx.tenantId, userId);
-  const existing = await prisma.kanbanBoardMember.findFirst({
-    where: { boardId: board.id, userId },
-    select: { id: true, role: true },
-  });
-  if (!existing) {
-    const count = await prisma.kanbanBoardMember.count({ where: { boardId: board.id } });
-    if (count >= KANBAN_LIMITS.membersPerBoard) {
-      throw new Error(`บอร์ดนี้มีสมาชิกครบ ${KANBAN_LIMITS.membersPerBoard} คนแล้ว — ถอดคนที่ไม่ได้ใช้ก่อน`);
-    }
-  }
-  // K1.10: แถวสมาชิก + ประวัติกิจกรรมใน tx เดียวกัน · เชิญคนที่อยู่แล้ว = "เปลี่ยนบทบาท" ไม่ใช่ "เพิ่มคน"
-  const row = await prisma.$transaction(async (tx) => {
-    const written = existing
-      ? await tx.kanbanBoardMember.update({ where: { id: existing.id }, data: { role }, select: { userId: true, role: true } })
-      : await tx.kanbanBoardMember.create({
-          data: { tenantId: ctx.tenantId, boardId: board.id, userId, role, invitedById: ctx.actorUserId ?? null },
-          select: { userId: true, role: true },
-        });
-    await logActivity(tx, {
+  const { board, before, changed } = await writeMember(ctx, boardId, userId, role, { need: "ADMIN" });
+  if (changed) {
+    await writeAudit({
       tenantId: ctx.tenantId,
-      boardId: board.id,
-      actorUserId: ctx.actorUserId ?? null,
-      type: existing ? "MEMBER_ROLE_CHANGED" : "MEMBER_ADDED",
-      data: existing ? { userId, from: existing.role, to: role } : { userId, role },
+      actorType: "USER",
+      actorId: ctx.actorUserId ?? null,
+      action: "kanban.board.member.add",
+      targetType: "KanbanBoard",
+      targetId: board.id,
+      before: before ? { userId, role: before } : undefined,
+      after: { userId, role, boardName: board.name },
     });
-    return written;
-  });
-  await writeAudit({
-    tenantId: ctx.tenantId,
-    actorType: "USER",
-    actorId: ctx.actorUserId ?? null,
-    action: "kanban.board.member.add",
-    targetType: "KanbanBoard",
-    targetId: board.id,
-    before: existing ? { userId, role: existing.role } : undefined,
-    after: { userId, role, boardName: board.name },
-  });
-  return row;
+  }
+  return { userId, role };
 }
 
 /**
@@ -381,25 +399,8 @@ export async function setMemberRole(
   userId: string,
   role: KanbanBoardRole,
 ): Promise<void> {
-  const { board } = await assertBoardRole(ctx, boardId, "ADMIN");
-  const members = await loadMembers(board.id, ctx.tenantId);
-  const current = members.find((m) => m.userId === userId);
-  if (!current) throw new Error("ไม่พบคนนี้ในรายชื่อสมาชิกบอร์ด");
-  if (current.role === role) return;
-  if (role !== "ADMIN") assertNotLastAdmin(members, userId);
-  await prisma.$transaction(async (tx) => {
-    await tx.kanbanBoardMember.updateMany({
-      where: { boardId: board.id, tenantId: ctx.tenantId, userId },
-      data: { role },
-    });
-    await logActivity(tx, {
-      tenantId: ctx.tenantId,
-      boardId: board.id,
-      actorUserId: ctx.actorUserId ?? null,
-      type: "MEMBER_ROLE_CHANGED",
-      data: { userId, from: current.role, to: role },
-    });
-  });
+  const { board, before, changed } = await writeMember(ctx, boardId, userId, role, { need: "ADMIN", mustExist: true });
+  if (!changed) return;
   await writeAudit({
     tenantId: ctx.tenantId,
     actorType: "USER",
@@ -407,28 +408,15 @@ export async function setMemberRole(
     action: "kanban.board.member.role",
     targetType: "KanbanBoard",
     targetId: board.id,
-    before: { userId, role: current.role },
+    before: { userId, role: before },
     after: { userId, role, boardName: board.name },
   });
 }
 
 /** ถอดสมาชิก (ADMIN เท่านั้น · ถอด ADMIN คนสุดท้ายไม่ได้) */
 export async function removeMember(ctx: KanbanCtx, boardId: string, userId: string): Promise<void> {
-  const { board } = await assertBoardRole(ctx, boardId, "ADMIN");
-  const members = await loadMembers(board.id, ctx.tenantId);
-  const current = members.find((m) => m.userId === userId);
-  if (!current) return; // ถอดคนที่ไม่ได้อยู่ในบอร์ด = ไม่มีอะไรให้ทำ (idempotent)
-  assertNotLastAdmin(members, userId);
-  await prisma.$transaction(async (tx) => {
-    await tx.kanbanBoardMember.deleteMany({ where: { boardId: board.id, tenantId: ctx.tenantId, userId } });
-    await logActivity(tx, {
-      tenantId: ctx.tenantId,
-      boardId: board.id,
-      actorUserId: ctx.actorUserId ?? null,
-      type: "MEMBER_REMOVED",
-      data: { userId, role: current.role },
-    });
-  });
+  const { board, before, changed } = await writeMember(ctx, boardId, userId, null, { need: "ADMIN" });
+  if (!changed) return; // ถอดคนที่ไม่ได้อยู่ในบอร์ด = ไม่มีอะไรให้ทำ (idempotent)
   await writeAudit({
     tenantId: ctx.tenantId,
     actorType: "USER",
@@ -436,7 +424,7 @@ export async function removeMember(ctx: KanbanCtx, boardId: string, userId: stri
     action: "kanban.board.member.remove",
     targetType: "KanbanBoard",
     targetId: board.id,
-    before: { userId, role: current.role },
+    before: { userId, role: before },
     after: { userId, removed: true, boardName: board.name },
   });
 }
@@ -445,21 +433,8 @@ export async function removeMember(ctx: KanbanCtx, boardId: string, userId: stri
 export async function leaveBoard(ctx: KanbanCtx, boardId: string): Promise<void> {
   const userId = ctx.actorUserId;
   if (!userId) throw new KanbanForbiddenError("ต้องเข้าสู่ระบบก่อน");
-  const { board } = await assertBoardRole(ctx, boardId, "VIEWER");
-  const members = await loadMembers(board.id, ctx.tenantId);
-  const current = members.find((m) => m.userId === userId);
-  if (!current) return;
-  assertNotLastAdmin(members, userId);
-  await prisma.$transaction(async (tx) => {
-    await tx.kanbanBoardMember.deleteMany({ where: { boardId: board.id, tenantId: ctx.tenantId, userId } });
-    await logActivity(tx, {
-      tenantId: ctx.tenantId,
-      boardId: board.id,
-      actorUserId: userId,
-      type: "MEMBER_REMOVED",
-      data: { userId, role: current.role, self: true },
-    });
-  });
+  const { board, before, changed } = await writeMember(ctx, boardId, userId, null, { need: "VIEWER", self: true });
+  if (!changed) return;
   await writeAudit({
     tenantId: ctx.tenantId,
     actorType: "USER",
@@ -467,7 +442,7 @@ export async function leaveBoard(ctx: KanbanCtx, boardId: string): Promise<void>
     action: "kanban.board.member.remove",
     targetType: "KanbanBoard",
     targetId: board.id,
-    before: { userId, role: current.role },
+    before: { userId, role: before },
     after: { userId, removed: true, self: true, boardName: board.name },
   });
 }
@@ -542,4 +517,39 @@ export async function setBoardVisibility(
     before: { visibility: board.visibility },
     after: { visibility, boardName: board.name },
   });
+}
+
+export type BoardAccessPreview = {
+  /** พนักงานที่เปิดบอร์ดนี้ได้วันนี้ แต่จะเปิดไม่ได้ */
+  losing: number;
+  /** พนักงานที่จะเริ่มเปิดได้ */
+  gaining: number;
+  /** ในกลุ่ม `losing`: ยังรับผิดชอบงานค้างอยู่บนบอร์ดนี้ (ชื่อไม่ถูกเอาออก) */
+  losingAssignees: number;
+  /** ใบสะท้อนของงานในบอร์ดนี้ที่อยู่บอร์ดอื่น — คนของบอร์ดนั้นยังเห็นเนื้อหาต่อ */
+  mirrorsElsewhere: number;
+};
+
+/** ก่อนเปลี่ยนการมองเห็น/สาขา (K3i): ใครจะเสียหรือได้การมองเห็น — คิดด้วย `boardRole` ตัวเดียวกับด่านจริง · ผู้ดูแลบอร์ดเท่านั้น · ไม่เขียนอะไร */
+export async function previewBoardAccess(ctx: KanbanCtx, boardId: string, next: { visibility?: KanbanBoardVisibility; unitId?: string | null }): Promise<BoardAccessPreview> {
+  const { board } = await assertBoardRole(ctx, boardId, "ADMIN");
+  const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" as const };
+  const [members, staff, open, mirrorsElsewhere] = await Promise.all([
+    loadMembers(board.id, ctx.tenantId),
+    prisma.membership.findMany({ where: { tenantId: ctx.tenantId, acceptedAt: { not: null } }, select: { userId: true, role: true, unitAccess: true, permissions: true } }),
+    prisma.kanbanCard.findMany({ where: { ...scope, boardId: board.id, completedAt: null }, select: { assigneeUserId: true, assignees: { select: { userId: true } } } }),
+    prisma.kanbanCard.count({ where: { ...scope, boardId: { not: board.id }, mirrorOfId: { in: (await prisma.kanbanCard.findMany({ where: { ...scope, boardId: board.id }, select: { id: true } })).map((c) => c.id) } } }),
+  ]);
+  const after = { visibility: next.visibility ?? board.visibility, unitId: next.unitId === undefined ? board.unitId : next.unitId };
+  const busy = new Set(open.flatMap((c) => [...(c.assigneeUserId ? [c.assigneeUserId] : []), ...c.assignees.map((a) => a.userId)]));
+  const out: BoardAccessPreview = { losing: 0, gaining: 0, losingAssignees: 0, mirrorsElsewhere };
+  for (const m of staff) {
+    const who = toActor(m.userId, m);
+    const [sees, will] = [boardRole(who, board, members) !== null, boardRole(who, after, members) !== null];
+    if (sees && !will) {
+      out.losing++;
+      if (busy.has(m.userId)) out.losingAssignees++;
+    } else if (!sees && will) out.gaining++;
+  }
+  return out;
 }

@@ -11,12 +11,23 @@ import { z } from "zod";
 import { createLabel, deleteLabel, listLabels, updateLabel } from "../../labels";
 import { assertBoardRole, assertLabelRole } from "../../members";
 import { kanbanCtxOf } from "../actor";
+import type { ApiActor } from "@/lib/api/actor";
 import type { ApiOpTool } from "@/lib/api/op";
+import { hideNotFound } from "../guards";
 import { defineKanbanOp, type ApiOp } from "../op";
 
 // 🔴 K3d: `// tool:` = เครื่องมือที่เตรียมไว้ให้ฐานเปิด — วิธีเปิด: หัวไฟล์ `ops/misc.ts` · ตารางรวม K3d-notes.md
 /** ชั้น 1 */
 export const LABELS_LIST_TOOL: ApiOpTool = { name: "kanban_list_labels", hint: "Use this to turn a label name into the label id that kanban_set_labels needs." };
+
+/** ชั้น 2 ทั้งสอง (K3i) */
+export const LABEL_CREATE_TOOL: ApiOpTool = { name: "kanban_create_label", hint: "Use this when a board needs a new label. Check kanban_list_labels first: names are unique inside a board." };
+export const LABEL_UPDATE_TOOL: ApiOpTool = { name: "kanban_update_label", hint: "Use this to rename a label or change its colour. Every card that carries it changes with it." };
+/** ชั้น 4 — ลบถาวรและหลุดจากทุกการ์ด */
+export const LABEL_DELETE_TOOL: ApiOpTool = { name: "kanban_delete_label", hint: "Use this only when a label should disappear from every card for good. To take it off one card use kanban_set_labels.", risk: "DESTRUCTIVE" };
+
+/** ป้ายของบอร์ดที่มองไม่เห็น = ไม่มีป้ายนี้ (ข้อความเดียวกัน · K3i) */
+const labelEditor = (actor: ApiActor, labelId: string) => hideNotFound("ไม่พบป้ายกำกับนี้", () => assertLabelRole(kanbanCtxOf(actor), labelId, "EDITOR"));
 
 /** 6 สีตามดีไซน์ (D9) — ตรงกับ `KanbanLabelColor` ใน schema · เขียนเป็น literal เพื่อให้ OpenAPI เห็นค่าที่รับได้ */
 const LABEL_COLORS = ["SLATE", "BLUE", "GREEN", "AMBER", "RED", "PURPLE"] as const;
@@ -56,6 +67,7 @@ const labelsCreate = defineKanbanOp({
   action: "kanban.label.manage",
   summary: "Create a label on a board. Labels belong to one board, not to the whole shop.",
   label: "สร้างป้ายกำกับ",
+  // tool: LABEL_CREATE_TOOL,
   input: labelsCreateInput,
   test: "K1.15-S1.3",
   async handler({ actor, params, input }) {
@@ -83,13 +95,14 @@ const labelsUpdate = defineKanbanOp({
   action: "kanban.label.manage",
   summary: "Rename a label or change its colour. Renaming updates every card that carries it.",
   label: "แก้ไขป้ายกำกับ",
+  // tool: LABEL_UPDATE_TOOL,
   input: labelsUpdateInput,
   test: "K1.15-S1.2",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
     const labelId = params.id!;
     // ป้ายอยู่บอร์ดไหน หาเองจากตัวป้าย (path ไม่มี boardId) แล้วค่อยตรวจบทบาท EDITOR — 404 ถ้ามองไม่เห็น
-    await assertLabelRole(ctx, labelId, "EDITOR");
+    await labelEditor(actor, labelId);
     const label = await updateLabel(ctx, labelId, {
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.color !== undefined ? { color: input.color } : {}),
@@ -106,17 +119,21 @@ const labelsDelete = defineKanbanOp({
   // (ของที่ย้อนกลับยาก เช่น เก็บบอร์ด/คอลัมน์/การ์ด จึงจะเป็น danger ที่ต้อง confirm + reason)
   kind: "write",
   action: "kanban.label.manage",
-  summary: "Delete a label. The label is removed from every card that carried it; no card is deleted.",
+  summary: "Delete a label for good. It is removed from every card that carried it (`cardsTouched`); no card is deleted. It cannot be restored.",
   label: "ลบป้ายกำกับ",
+  // tool: LABEL_DELETE_TOOL,
   test: "K1.15-S1.2",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
     const labelId = params.id!;
     // ป้ายอยู่บอร์ดไหน หาเองจากตัวป้าย (path ไม่มี boardId) แล้วค่อยตรวจบทบาท EDITOR — 404 ถ้ามองไม่เห็น
-    await assertLabelRole(ctx, labelId, "EDITOR");
+    await labelEditor(actor, labelId);
     const res = await deleteLabel(ctx, labelId);
     return { ok: true, labelId, cardsTouched: res.cardsTouched };
   },
 });
+
+/** ใช้คิด `viewerCan` ของ boards.get (K3i) */
+export const LABEL_WRITES = { create: labelsCreate, update: labelsUpdate, delete: labelsDelete };
 
 export const LABELS_OPS: ApiOp[] = [labelsList, labelsCreate, labelsUpdate, labelsDelete];

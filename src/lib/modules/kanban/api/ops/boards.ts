@@ -19,6 +19,7 @@ import {
   boardRolesOf,
   isBoardStarred,
   listMembers,
+  previewBoardAccess,
   removeMember,
   setBoardVisibility,
   setMemberRole,
@@ -38,6 +39,7 @@ import {
   updateBoardFields,
 } from "../../service";
 import { hrCardIds, hrRowsLast } from "../../hr-cards";
+import { personName } from "../../people";
 import { activeCountsByBoard, openCountsByBoard, openUnassignedCount } from "../../overview";
 import { boardThroughput } from "../../summary";
 import { exportCardsCsv } from "../../reports";
@@ -48,13 +50,15 @@ import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import { assertKeyScope } from "../guards";
 import type { ApiActor } from "@/lib/api/actor";
 import type { ApiOpTool } from "@/lib/api/op";
-import { withExtra } from "@/lib/api/respond";
+import { ApiError, nothingWritten, withExtra } from "@/lib/api/respond";
+import { evaluate } from "@/lib/core/rbac";
 import { hasBoardRole, type BoardRole } from "../../access";
 import { boardWatchState } from "../../watch";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { boardRow, cardRow, columnRow, csvFile } from "../serialize";
-import { callerMay, isEditor, viaAssistant } from "../viewer-can";
+import { BOARD_SETTINGS_BUTTONS, callerMay, isEditor, viaAssistant } from "../viewer-can";
 import { boardViewerCan, CARDS_BULK, CARDS_RESTORE } from "./cards";
+import { LABEL_WRITES } from "./labels";
 import { COLUMN_WRITES } from "./columns";
 
 // 🔴 K3d: `// tool:` = เครื่องมือที่เตรียมไว้ให้ฐานเปิด — วิธีเปิด: หัวไฟล์ `ops/misc.ts` · ตารางรวม K3d-notes.md
@@ -143,6 +147,29 @@ const boardsList = defineKanbanOp({
   },
 });
 
+const ACCESS_ACTION = "kanban.board.member.manage";
+/** เปลี่ยนการมองเห็น/สาขา = เปลี่ยนว่าใครเห็นบอร์ด ⇒ สิทธิ์เดียวกับจัดการสมาชิก (K3i · สิทธิ์เปลี่ยนชื่ออย่างเดียวไม่พอ) */
+const mayChangeAccess = (actor: ApiActor): boolean => (actor.kind === "user" ? evaluate(actor.membership, { module: "kanban", action: ACCESS_ACTION }) : actor.can(ACCESS_ACTION));
+
+function assertMayChangeAccess(actor: ApiActor): void {
+  if (mayChangeAccess(actor)) return;
+  throw nothingWritten(new ApiError(403, "scope_missing", "การเปลี่ยนว่าใครเห็นบอร์ดต้องมีสิทธิ์จัดการสมาชิกบอร์ด", "Changing the visibility or the branch of a board needs the permission to manage board members.", `ต้องการสิทธิ์ ${ACCESS_ACTION}`));
+}
+
+/** จอตั้งค่าบอร์ด/สมาชิก/ป้าย (K3i · ชื่อช่องตามที่จอ K7a รออ่าน) — ส่งเมื่อ `BOARD_SETTINGS_BUTTONS` เปิด */
+function boardSettingsCan(actor: ApiActor, role: BoardRole) {
+  const admin = hasBoardRole(role, "ADMIN");
+  const access = admin && callerMay(actor, boardsUpdate) && mayChangeAccess(actor);
+  return {
+    manageMembers: admin && [boardsMembersAdd, boardsMembersUpdate, boardsMembersRemove].every((op) => callerMay(actor, op)),
+    setVisibility: access,
+    setUnit: access,
+    editLabel: isEditor(role) && callerMay(actor, LABEL_WRITES.update),
+    // มติผู้คุมชั่วคราว: ผู้ดูแลบอร์ดเท่านั้น (หลุดจากทุกการ์ด กู้ไม่ได้) · ประตูแอปบังคับเท่ากัน · คีย์ API ระดับผู้แก้ยังลบได้เท่าเดิม แม้ช่องนี้เป็นเท็จ
+    deleteLabel: admin && callerMay(actor, LABEL_WRITES.delete),
+  };
+}
+
 /** เมนูบอร์ด/คอลัมน์ (K3d) — สิทธิ์ของคำสั่งนั้น ∩ บทบาทที่ service ขอ · บอร์ดในคลังไม่ปิดพวกนี้ (คำสั่งยังยอม) · ข้อสอบ NK3D-6.3 เทียบกับผลจริงทุกคู่ */
 function boardMenuCan(actor: ApiActor, role: BoardRole) {
   const admin = hasBoardRole(role, "ADMIN");
@@ -160,6 +187,8 @@ function boardMenuCan(actor: ApiActor, role: BoardRole) {
     restoreColumn: admin && callerMay(actor, restore),
     rename: admin && callerMay(actor, boardsUpdate),
     archive: admin && callerMay(actor, boardsArchive),
+    createLabel: isEditor(role) && callerMay(actor, LABEL_WRITES.create),
+    ...(BOARD_SETTINGS_BUTTONS.on ? boardSettingsCan(actor, role) : {}),
   };
 }
 
@@ -169,19 +198,20 @@ const boardsGet = defineKanbanOp({
   path: "/boards/{id}",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column) and the board itself (`rename`, `archive`). `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer.",
+  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer.",
   label: "เปิดบอร์ด",
   tool: { name: "kanban_get_board", hint: "Use this to see the columns of a board and what is currently on it." },
   test: "K1.15-S2.4",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
     const board = await getBoardFor(ctx, kanbanActorOf(actor), params.id!);
-    const [starred, watch] = await Promise.all([isBoardStarred(ctx, board.id), boardWatchState(ctx, board.id, [])]);
+    const [starred, watch, units] = await Promise.all([isBoardStarred(ctx, board.id), boardWatchState(ctx, board.id, []), unitNamesOf(ctx.tenantId, [board.unitId])]);
     const can = boardViewerCan(actor, board.role, board.status === "ARCHIVED");
     const hr = viaAssistant(actor) ? await hrCardIds(ctx, [board.id]) : undefined; // K3h: `hr-cards.ts`
     const cardsOf = (c: (typeof board.columns)[number]) => (hr ? hrRowsLast(c.cards, (x) => hr.has(x.id)) : c.cards);
     return {
       ...boardRow(board, { cardCount: board.columns.reduce((n, c) => n + c.cards.filter((x) => !hr?.has(x.id)).length, 0), starred }),
+      unitName: board.unitId ? (units.get(board.unitId) ?? null) : null,
       role: board.role,
       watching: ctx.actorUserId ? watch.board : null,
       viewerCan: can && { ...can, ...boardMenuCan(actor, board.role) },
@@ -314,7 +344,7 @@ const boardsUpdate = defineKanbanOp({
   path: "/boards/{id}",
   kind: "write",
   action: "kanban.board.rename",
-  summary: "Change the name, description, colour, branch or visibility of a board. Requires the ADMIN role on that board.",
+  summary: "Change the name, description, colour, branch or visibility of a board. Requires the ADMIN role on that board; `visibility` and `unitId` change who can see it and also need the permission kanban.board.member.manage. GET /boards/{id}/access-preview tells beforehand how many people would lose or gain the board.",
   label: "แก้ไขบอร์ด",
   // tool: BOARD_UPDATE_TOOL,
   input: boardsUpdateInput,
@@ -324,6 +354,7 @@ const boardsUpdate = defineKanbanOp({
     const boardId = params.id!;
     // ตั้งค่าบอร์ด = ADMIN ของบอร์ดใบนั้น (เหมือน `renameBoardAction`) · มองไม่เห็น = 404
     await assertBoardRole(ctx, boardId, "ADMIN");
+    if (input.visibility !== undefined || input.unitId !== undefined) assertMayChangeAccess(actor);
     await assertUnitOfShop(ctx.tenantId, input.unitId);
     if (input.name !== undefined) await renameBoard(ctx.tenantId, ctx.systemId, boardId, input.name, ctx.actorUserId ?? null);
     await updateBoardFields(ctx, boardId, {
@@ -397,18 +428,61 @@ const boardsStar = defineKanbanOp({
   },
 });
 
+// K3i: สมาชิก + สิทธิ์ของบอร์ด — เตรียมไว้ให้ฐานเปิด (วิธีเปิด: หัวไฟล์ `ops/misc.ts`)
+/** ชั้น 1 — ชื่อและบทบาทเท่านั้น ไม่มีอีเมล */
+export const BOARD_MEMBERS_TOOL: ApiOpTool = { name: "kanban_list_board_members", hint: "Use this to see who was invited to a board and with which role. Only board admins may ask." };
+export const BOARD_ACCESS_PREVIEW_TOOL: ApiOpTool = { name: "kanban_preview_board_access", hint: "Use this before proposing a new visibility or branch with kanban_update_board, to say how many people would lose or gain the board." };
+/** ชั้น 4 ทั้งสาม — ให้/ถอนสิทธิ์เห็นและแก้บอร์ดของคนอื่น */
+export const BOARD_MEMBER_ADD_TOOL: ApiOpTool = { name: "kanban_add_board_member", hint: "Use this to let a staff member see or edit a board. Get the user id from kanban_list_assignees." };
+export const BOARD_MEMBER_ROLE_TOOL: ApiOpTool = { name: "kanban_set_board_member_role", hint: "Use this to change what someone already invited to a board may do there." };
+export const BOARD_MEMBER_REMOVE_TOOL: ApiOpTool = { name: "kanban_remove_board_member", hint: "Use this to take a person off a board. On a private board they stop seeing it at once.", risk: "DESTRUCTIVE" };
+
 const boardsMembersList = defineKanbanOp({
   id: "boards.members.list",
   method: "GET",
   path: "/boards/{id}/members",
   kind: "read",
   action: "kanban.board.read",
-  summary: "List the people explicitly invited to this board and their board role.",
+  summary: "List the people explicitly invited to this board and their board role. People need the ADMIN role on the board; an API key may read it with any scope. `email` is only sent to an API key that may manage board members, never to the app or through an assistant tool.",
   label: "รายชื่อสมาชิกบอร์ด",
+  // tool: BOARD_MEMBERS_TOOL,
   test: "K1.15-S2.15",
   async handler({ actor, params }) {
-    const rows = await listMembers(kanbanCtxOf(actor), params.id!);
-    return rows.map((m) => ({ userId: m.userId, name: m.name, email: m.email, role: m.role, tenantRole: m.tenantRole }));
+    const ctx = kanbanCtxOf(actor);
+    const key = actor.kind === "apikey";
+    // K3i: ด่านอยู่ที่ op (เดิมอยู่แค่ประตูแอป) — เท่าหน้าตั้งค่าบอร์ดบนเว็บ · คีย์ที่ผู้เชื่อมต่อใช้อยู่ยังอ่านรายชื่อได้ แต่อีเมลเฉพาะคีย์ผู้ดูแล
+    if (!key) await assertBoardRole(ctx, params.id!, "ADMIN");
+    const rows = await listMembers(ctx, params.id!);
+    const withEmail = key && actor.can(ACCESS_ACTION);
+    return rows.map((m) => ({ userId: m.userId, name: personName(m.userId, m.name), ...(withEmail ? { email: m.email } : {}), role: m.role, tenantRole: m.tenantRole }));
+  },
+});
+
+const boardsAccessPreview = defineKanbanOp({
+  id: "boards.access.preview",
+  method: "GET",
+  path: "/boards/{id}/access-preview",
+  kind: "read",
+  // สิทธิ์จริงตรวจใน handler (ผู้ดูแลบอร์ด + จัดการสมาชิก) — ชุดอ่านของผู้ช่วยไม่มีสิทธิ์นั้น ตั้งตรงนี้ = เจ้าของร้านใช้เครื่องมือไม่ได้ (เหตุเดียวกับ `automation.rules.list`)
+  action: "kanban.board.read",
+  summary: "What would happen if the visibility or the branch of this board changed: how many staff members would lose (`losing`) or gain (`gaining`) the board, how many of those who lose it are still responsible for open cards on it (`losingAssignees`; they stay on the cards), and how many of its cards are mirrored on other boards (`mirrorsElsewhere`; people there keep seeing them). Changes nothing. Requires the ADMIN role on that board and the permission kanban.board.member.manage.",
+  label: "ดูผลก่อนเปลี่ยนว่าใครเห็นบอร์ด",
+  // tool: BOARD_ACCESS_PREVIEW_TOOL,
+  input: z
+    .object({
+      visibility: z.enum(VISIBILITY).optional().describe("The visibility to try."),
+      unitId: z.string().max(40).optional().describe("The branch to try. `none` = whole company."),
+    })
+    .strict()
+    .refine((v) => v.visibility !== undefined || v.unitId !== undefined, "Send visibility or unitId."),
+  test: "NK3I-4.1",
+  async handler({ actor, params, input }) {
+    const ctx = kanbanCtxOf(actor);
+    await assertBoardRole(ctx, params.id!, "ADMIN");
+    assertMayChangeAccess(actor);
+    const unitId = input.unitId === undefined ? undefined : input.unitId === "none" ? null : input.unitId;
+    await assertUnitOfShop(ctx.tenantId, unitId);
+    return previewBoardAccess(ctx, params.id!, { ...(input.visibility ? { visibility: input.visibility } : {}), ...(unitId !== undefined ? { unitId } : {}) });
   },
 });
 
@@ -449,8 +523,9 @@ const boardsMembersAdd = defineKanbanOp({
   path: "/boards/{id}/members",
   kind: "write",
   action: "kanban.board.member.manage",
-  summary: "Invite a staff member to a board (or change the role of someone already invited).",
+  summary: "Invite a staff member who has joined the shop to a board. Inviting someone who is already on it changes their role; the last declared ADMIN cannot be demoted this way.",
   label: "เพิ่มสมาชิกบอร์ด",
+  // tool: BOARD_MEMBER_ADD_TOOL,
   input: memberAddInput,
   test: "K1.15-S2.15",
   async handler({ actor, params, input }) {
@@ -469,6 +544,7 @@ const boardsMembersUpdate = defineKanbanOp({
   action: "kanban.board.member.manage",
   summary: "Change the board role of one member. The last declared ADMIN of a board cannot be demoted.",
   label: "เปลี่ยนบทบาทสมาชิกบอร์ด",
+  // tool: BOARD_MEMBER_ROLE_TOOL,
   input: memberUpdateInput,
   test: "K1.15-S2.15",
   async handler({ actor, params, input }) {
@@ -488,8 +564,9 @@ const boardsMembersRemove = defineKanbanOp({
   path: "/boards/{id}/members/{userId}",
   kind: "danger",
   action: "kanban.board.member.manage",
-  summary: "Remove a member from a board. On a private board that person immediately stops seeing it.",
+  summary: "Remove a member from a board. On a private board that person immediately stops seeing it. The last declared ADMIN of a board cannot be removed.",
   label: "ถอดสมาชิกออกจากบอร์ด",
+  // tool: BOARD_MEMBER_REMOVE_TOOL,
   input: memberRemoveInput,
   test: "K1.15-S1.4",
   async handler({ actor, params }) {
@@ -729,6 +806,7 @@ export const BOARDS_OPS: ApiOp[] = [
   boardsRestore,
   boardsStar,
   boardsMembersList,
+  boardsAccessPreview,
   boardsAssigneesList,
   boardsMembersAdd,
   boardsMembersUpdate,

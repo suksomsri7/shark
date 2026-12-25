@@ -1,7 +1,7 @@
 # Lekaa Task Board API
 
 Machine readable contract: `/api/v1/kanban/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 137 operations.
+Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 138 operations.
 Generated from the operation registry by `scripts/gen-kanban-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -102,7 +102,23 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 45 of the 137 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 46 of the 138 operations.
+
+#### `boards.access.preview`
+
+**GET /boards/{id}/access-preview** - What would happen if the visibility or the branch of this board changed: how many staff members would lose (`losing`) or gain (`gaining`) the board, how many of those who lose it are still responsible for open cards on it (`losingAssignees`; they stay on the cards), and how many of its cards are mirrored on other boards (`mirrorsElsewhere`; people there keep seeing them). Changes nothing. Requires the ADMIN role on that board and the permission kanban.board.member.manage. · scope: `kanban.board.read` · read
+
+Path parameters: `id` (required).
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `visibility` | enum("PRIVATE", "TENANT") | no | The visibility to try. |
+| `unitId` | string | no | The branch to try. `none` = whole company. · max length 40 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/access-preview" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
 
 #### `boards.activity`
 
@@ -332,7 +348,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/labels" \
 
 #### `boards.members.list`
 
-**GET /boards/{id}/members** - List the people explicitly invited to this board and their board role. · scope: `kanban.board.read` · read
+**GET /boards/{id}/members** - List the people explicitly invited to this board and their board role. People need the ADMIN role on the board; an API key may read it with any scope. `email` is only sent to an API key that may manage board members, never to the app or through an assistant tool. · scope: `kanban.board.read` · read
 
 Path parameters: `id` (required).
 
@@ -418,7 +434,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/views" \
 
 #### `boards.get`
 
-**GET /boards/{id}** - Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column) and the board itself (`rename`, `archive`). `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer. · scope: `kanban.board.read` · read · AI tool: `kanban_get_board`
+**GET /boards/{id}** - Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer. · scope: `kanban.board.read` · read · AI tool: `kanban_get_board`
 
 Path parameters: `id` (required).
 
@@ -765,7 +781,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/watching" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 84 of the 137 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 84 of the 138 operations.
 
 #### `attachments.delete`
 
@@ -1042,7 +1058,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/kanban/boards/123/members/123" \
 
 #### `boards.members.add`
 
-**POST /boards/{id}/members** - Invite a staff member to a board (or change the role of someone already invited). · scope: `kanban.board.member.manage` · write
+**POST /boards/{id}/members** - Invite a staff member who has joined the shop to a board. Inviting someone who is already on it changes their role; the last declared ADMIN cannot be demoted this way. · scope: `kanban.board.member.manage` · write
 
 Path parameters: `id` (required).
 
@@ -1178,7 +1194,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/kanban/boards/123/watch" \
 
 #### `boards.update`
 
-**PATCH /boards/{id}** - Change the name, description, colour, branch or visibility of a board. Requires the ADMIN role on that board. · scope: `kanban.board.rename` · write
+**PATCH /boards/{id}** - Change the name, description, colour, branch or visibility of a board. Requires the ADMIN role on that board; `visibility` and `unitId` change who can see it and also need the permission kanban.board.member.manage. GET /boards/{id}/access-preview tells beforehand how many people would lose or gain the board. · scope: `kanban.board.rename` · write
 
 Path parameters: `id` (required).
 
@@ -2107,7 +2123,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox" \
 
 #### `labels.delete`
 
-**DELETE /labels/{id}** - Delete a label. The label is removed from every card that carried it; no card is deleted. · scope: `kanban.label.manage` · write
+**DELETE /labels/{id}** - Delete a label for good. It is removed from every card that carried it (`cardsTouched`); no card is deleted. It cannot be restored. · scope: `kanban.label.manage` · write
 
 Path parameters: `id` (required).
 
@@ -2264,7 +2280,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/views" \
 
 ### Danger operations
 
-Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 137 operations.
+Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 138 operations.
 
 #### `automation.rules.delete`
 
@@ -2327,7 +2343,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/email/rotate" \
 
 #### `boards.members.remove`
 
-**DELETE /boards/{id}/members/{userId}** - Remove a member from a board. On a private board that person immediately stops seeing it. · scope: `kanban.board.member.manage` · danger
+**DELETE /boards/{id}/members/{userId}** - Remove a member from a board. On a private board that person immediately stops seeing it. The last declared ADMIN of a board cannot be removed. · scope: `kanban.board.member.manage` · danger
 
 Path parameters: `id`, `userId` (required).
 

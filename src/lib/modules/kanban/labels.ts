@@ -9,6 +9,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { KanbanLabelColor } from "@prisma/client";
+import { KanbanNotFoundError } from "./access";
 import { logActivity } from "./activity-log";
 import { prisma } from "./db";
 import { publishBoardSignal, boardSignal } from "./realtime";
@@ -30,6 +31,8 @@ export const KANBAN_LABEL_COLORS: readonly KanbanLabelColor[] = [
 ] as const;
 
 const LABEL_NAME_MAX = 40;
+/** เปลี่ยนชื่อ/ลบป้ายไล่เขียนการ์ดทุกใบที่ติด — ป้ายที่ใช้หลายร้อยใบเกิน 5 วิของค่าปริยาย แล้วล้มทั้งคำสั่ง (K3i) */
+const LABEL_TX = { maxWait: 15_000, timeout: 60_000 } as const;
 
 export type LabelRow = {
   id: string;
@@ -177,6 +180,10 @@ export async function updateLabel(
   if (Object.keys(data).length === 0) return label;
 
   return prisma.$transaction(async (tx) => {
+    // K3i: คนอื่นตั้งชื่อเดียวกัน/ลบป้ายนี้ไปพร้อมกัน = ข้อความไทยเดียวกับด่านข้างบน ไม่ใช่ error ดิบของฐาน
+    await tx.$queryRaw`SELECT "id" FROM "KanbanBoard" WHERE "id" = ${label.boardId} FOR NO KEY UPDATE`;
+    if ((await tx.kanbanLabel.count({ where: { id: label.id } })) === 0) throw new KanbanNotFoundError("ไม่พบป้ายกำกับนี้");
+    if (typeof data.name === "string" && (await tx.kanbanLabel.count({ where: { boardId: label.boardId, name: data.name, id: { not: label.id } } })) > 0) throw new Error(`มีป้ายชื่อ "${data.name}" ในบอร์ดนี้แล้ว`);
     const updated = await tx.kanbanLabel.update({
       where: { id: label.id },
       data,
@@ -187,19 +194,20 @@ export async function updateLabel(
       for (const { cardId } of links) await syncCardLabelJson(tx, cardId);
     }
     return updated;
-  });
+  }, LABEL_TX);
 }
 
 /** ลบป้าย → ปลดจากทุกการ์ด + ลบชื่อออกจาก `labels` Json ของการ์ดเหล่านั้น */
 export async function deleteLabel(ctx: KanbanCtx, labelId: string): Promise<{ cardsTouched: number }> {
   const label = await requireLabel(ctx, labelId);
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "KanbanBoard" WHERE "id" = ${label.boardId} FOR NO KEY UPDATE`;
     const links = await tx.kanbanCardLabel.findMany({ where: { labelId: label.id }, select: { cardId: true } });
     await tx.kanbanCardLabel.deleteMany({ where: { labelId: label.id } });
-    await tx.kanbanLabel.delete({ where: { id: label.id } });
+    if ((await tx.kanbanLabel.deleteMany({ where: { id: label.id } })).count === 0) throw new KanbanNotFoundError("ไม่พบป้ายกำกับนี้");
     for (const { cardId } of links) await syncCardLabelJson(tx, cardId);
     return { cardsTouched: links.length };
-  });
+  }, LABEL_TX);
 }
 
 /**

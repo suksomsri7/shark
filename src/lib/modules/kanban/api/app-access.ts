@@ -8,7 +8,7 @@ import type { AppAccessTable, AppGuard } from "@/lib/api/app-access";
 import { evaluate } from "@/lib/core/rbac";
 import { KanbanForbiddenError } from "../access";
 import { canManageAutomation } from "../automation";
-import { assertBoardRole, assertColumnRole } from "../members";
+import { assertBoardRole, assertColumnRole, assertLabelRole } from "../members";
 import { kanbanActorOf, kanbanCtxOf } from "./actor";
 import { assertCardEditor, hideNotFound } from "./guards";
 
@@ -34,6 +34,12 @@ const boardAdmin: AppGuard = async ({ actor, params }) => {
   await assertBoardRole(kanbanCtxOf(actor), params.id ?? "", "ADMIN");
 };
 
+const ACCESS = "kanban.board.member.manage";
+
+const labelBoardAdmin: AppGuard = async ({ actor, params }) => {
+  await hideNotFound("ไม่พบป้ายกำกับนี้", () => assertLabelRole(kanbanCtxOf(actor), params.id ?? "", "ADMIN"));
+};
+
 /** หน้ากฎอัตโนมัติ: ผู้ดูแลบอร์ด + ได้รับสิทธิ์ตั้งกฎชัด ๆ (ผู้จัดการไม่ได้โดยปริยาย) */
 const rulesAdmin: AppGuard = async (ctx) => {
   await boardAdmin(ctx);
@@ -57,10 +63,15 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "boards.get": { web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:97 getBoardView" },
     "boards.summary": { web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:158 boardSummary" },
     "boards.create": { web: "lib/modules/kanban/actions.ts:1184 createBoardFromTemplateAction", fields: { description: [], color: [] } },
-    "boards.update": { web: "lib/modules/kanban/actions.ts:226 renameBoardAction", fields: { description: [], color: [], unitId: [], visibility: [] } },
+    "boards.update": { web: "lib/modules/kanban/actions.ts:226 renameBoardAction", fields: { description: [], color: [], unitId: [ACCESS], visibility: [ACCESS] } },
     "boards.archive": { web: "lib/modules/kanban/actions.ts:250 archiveBoardAction" },
     "boards.star": { web: "lib/modules/kanban/actions.ts:239 starBoardAction" },
     "boards.members.list": { web: "app/app/sys/[id]/kanban/b/[boardId]/settings/[tab]/page.tsx:129 listMembers", guard: boardAdmin },
+    // K3i: เว็บยังไม่มีปุ่มจัดการสมาชิก ("เร็ว ๆ นี้") — เทียบกับปุ่มของผู้ดูแลบอร์ดที่ใช้คีย์สิทธิ์เดียวกัน · บทบาทผู้ดูแลตรวจใน service หลังล็อก
+    "boards.members.add": { web: "lib/modules/kanban/actions.ts:2168 ensureEmailKeyAction" },
+    "boards.members.update": { web: "lib/modules/kanban/actions.ts:2168 ensureEmailKeyAction" },
+    "boards.members.remove": { web: "lib/modules/kanban/actions.ts:2168 ensureEmailKeyAction" },
+    "boards.access.preview": { web: "app/app/sys/[id]/kanban/b/[boardId]/settings/[tab]/page.tsx:129 listMembers", guard: boardAdmin },
     "boards.assignees.list": { web: "lib/modules/kanban/actions.ts:976 listMentionTargetsAction" },
     "boards.activity": { web: "lib/modules/kanban/actions.ts:1122 listBoardActivityAction" },
     "boards.archived": { web: "lib/modules/kanban/actions.ts:1334 listArchivedAction" },
@@ -92,6 +103,9 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "cards.setDue": { web: "lib/modules/kanban/actions.ts:522 updateCardFieldsAction" },
     "labels.list": { web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:97 getBoardView" },
     "labels.create": { web: "lib/modules/kanban/actions.ts:716 createLabelAction" },
+    "labels.update": { web: "lib/modules/kanban/actions.ts:716 createLabelAction" },
+    // มติผู้คุม (K3i): ทางแอปลบได้เฉพาะผู้ดูแลบอร์ด · ด่านของ op (ผู้แก้ไข) สำหรับคีย์ API คงเดิม รอเจ้าของตัดสิน
+    "labels.delete": { web: "lib/modules/kanban/actions.ts:716 createLabelAction", guard: labelBoardAdmin },
     "checklists.create": { web: "lib/modules/kanban/actions.ts:743 createChecklistAction" },
     "checklists.update": { web: "lib/modules/kanban/actions.ts:762 renameChecklistAction" },
     "checklists.delete": { web: "lib/modules/kanban/actions.ts:782 deleteChecklistAction" },
@@ -192,11 +206,6 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
   },
   closed: {
     "boards.restore": NO_WEB_BUTTON,
-    "boards.members.add": NO_WEB_BUTTON,
-    "boards.members.update": NO_WEB_BUTTON,
-    "boards.members.remove": NO_WEB_BUTTON,
-    "labels.update": NO_WEB_BUTTON,
-    "labels.delete": NO_WEB_BUTTON,
   },
   undecided: [],
 };

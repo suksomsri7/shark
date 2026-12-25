@@ -25,6 +25,14 @@ export function callerMay(actor: ApiActor, op: Pick<ApiOp, "id" | "action" | "al
 /** เครื่องมือที่เรียกผ่านคีย์ API: ชั้นนี้ไม่เห็น scope ของคีย์ ⇒ ตอบ `null` (ไม่รู้) ไม่ใช่ `false` ที่ทำให้ผู้ช่วยเข้าใจว่าทำไม่ได้ */
 export const callerUnknown = (actor: ApiActor): boolean => actor.kind === "assistant";
 
+/**
+ * 🔴 สวิตช์เดียวของปุ่มในจอตั้งค่าบอร์ด/สมาชิก/ป้ายของแอป (มติผู้คุม K3i) — ปิด = `boards.get.viewerCan` ไม่มี 5 ช่อง
+ *   `setVisibility` `setUnit` `manageMembers` `editLabel` `deleteLabel` ⇒ แอปที่ออกไปแล้วซ่อนปุ่มเอง (เปิดเมื่อช่องเป็น `true` เท่านั้น)
+ * ไม่ใช่ด่านสิทธิ์: คำสั่งที่ประตูแอปเปิดอยู่และตรวจครบทุกครั้งไม่ว่าสวิตช์อยู่ตรงไหน
+ * เปิด: เปลี่ยนเป็น `true` หลังลองแอปกับเซิร์ฟเวอร์จริงบน QC แล้ว + แก้ข้อสอบ NK3I-5.0 (จงใจให้แดง กันเปิดโดยไม่ตั้งใจ) · เป็น object เพื่อให้ข้อสอบลองทั้งสองสถานะ
+ */
+export const BOARD_SETTINGS_BUTTONS = { on: false };
+
 /** ชั้นที่ 2 — แก้ของในบอร์ดได้ */
 export const isEditor = (role: BoardRole | undefined): boolean => hasBoardRole(role ?? null, "EDITOR");
 
