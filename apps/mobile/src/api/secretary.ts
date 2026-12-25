@@ -325,7 +325,7 @@ type PostIdMap = {
   "secretary/proposals/[id]/edit": { body: { patch: Record<string, unknown> }; res: { ok: boolean; input?: Record<string, unknown> | null } };
   "secretary/plans/[id]/approve": { body: { confirm2x?: boolean; seenFull?: boolean }; res: ApproveRes };
   "secretary/plans/[id]/reject": { body: Record<string, never>; res: { ok: boolean } };
-  "secretary/log/[id]/undo": { body: Record<string, never>; res: { ok: boolean; note?: string } };
+  "secretary/log/[id]/undo": { body: { confirmChanged?: true }; res: { ok: boolean; note?: string; needsConfirm?: true } };
   "secretary/lessons/[id]/confirm": { body: Record<string, never>; res: { ok: boolean } };
   "secretary/memories/[id]/confirm": { body: Record<string, never>; res: { ok: boolean } };
   "secretary/rooms/[id]/members": { body: { userId: string; seeHistory: boolean }; res: { ok: boolean; member?: unknown } };
