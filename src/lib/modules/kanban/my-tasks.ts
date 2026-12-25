@@ -309,6 +309,9 @@ export type UndoResult = { ok: true } | { ok: false };
  * ใช้ไปแล้ว/หมดอายุ → `{ok:false}` เงียบ ๆ (ไม่ throw — ฝั่งจอโชว์แค่ว่าเลิกทำไม่ได้)
  */
 export async function undo(ctx: KanbanCtx, token: string): Promise<UndoResult> {
+  // K3g (m1): หน้าเว็บออกเองแค่สองชนิดนี้ · ชนิดอื่นมาจาก REST/แอปและมีด่านสิทธิ์ซ้ำที่ op `undo` เท่านั้น
+  const row = await prisma.kanbanUndoToken.findFirst({ where: { id: token, tenantId: ctx.tenantId }, select: { kind: true } });
+  if (row && row.kind !== "card.complete" && row.kind !== "card.archive") return { ok: false };
   const res = await undoDetailed(ctx, token);
   // ย้ายกลับไม่ได้ (เช่น คอลัมน์เดิมเต็ม WIP): หน้าเว็บเดิมตอบว่าสำเร็จ — คงพฤติกรรมไว้ (ผู้เรียกใหม่ใช้ `undoDetailed`)
   return res.ok || res.code === "MOVE_REJECTED" ? { ok: true } : { ok: false };

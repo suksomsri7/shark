@@ -18,8 +18,9 @@ import { defineKanbanOp, type ApiOp } from "../op";
 // K3f: เตรียมไว้ให้ฐานเปิด — วิธีเปิด: หัวไฟล์ `ops/misc.ts`
 /** ชั้น 1 — ของผู้เชื่อมต่อเอง */
 export const INBOX_LIST_TOOL: ApiOpTool = { name: "kanban_list_inbox", hint: "Use this to see what the person jotted down and has not sorted onto a board yet." };
-/** ชั้น 2 ทั้งสอง */
+/** ชั้น 2 แต่เป็นข้อเสนอเสมอ (K3g) — ย้อนได้ครึ่งเดียว และโน้ตส่วนตัวไปอยู่บนบอร์ดที่ทีมเห็น */
 export const INBOX_MOVE_TOOL: ApiOpTool = { name: "kanban_inbox_to_board", hint: "Use this to turn an inbox item into a task on a board." };
+/** ชั้น 2 */
 export const INBOX_DISMISS_TOOL: ApiOpTool = { name: "kanban_inbox_dismiss", hint: "Use this when an inbox item is not needed. kanban_inbox_reopen brings it back." };
 
 const inboxList = defineKanbanOp({

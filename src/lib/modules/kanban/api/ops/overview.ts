@@ -9,6 +9,7 @@ import { calendarMonthWindow, listSystemCalendar } from "../../system-calendar";
 import { kanbanActorOf, kanbanCtxOf } from "../actor";
 import type { ApiOpTool } from "@/lib/api/op";
 import { defineKanbanOp, type ApiOp } from "../op";
+import { viaAssistant } from "../viewer-can";
 
 /** ชั้น 1 (K3f) — วิธีเปิด: หัวไฟล์ `ops/misc.ts` */
 export const OVERVIEW_TOOL: ApiOpTool = { name: "kanban_overview", hint: "Use this to answer what is open or overdue across all boards, for everyone or for one person. For one board use kanban_board_summary." };
@@ -26,7 +27,7 @@ const overview = defineKanbanOp({
   path: "/overview",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Open cards of every board the caller can see in one table, with filters, grouping, sorting and paging, plus four totals (open, overdue, due today, due this week). `totals` always cover every visible board and ignore the filters; `filteredTotals` are the same four numbers for the cards that match the filters, across all pages. Completed cards and mirrors are not included.",
+  summary: "Open cards of every board the caller can see in one table, with filters, grouping, sorting and paging, plus four totals (open, overdue, due today, due this week). `totals` always cover every visible board and ignore the filters; `filteredTotals` are the same four numbers for the cards that match the filters, across all pages. Completed cards and mirrors are not included. Called as a tool, cards the system opened from HR (leave, employment, HR approvals) are left out of the rows and of every number (`hrCardsExcluded: true`).",
   label: "ภาพรวมข้ามบอร์ด",
   // tool: OVERVIEW_TOOL,
   input: z
@@ -50,9 +51,12 @@ const overview = defineKanbanOp({
     const self = kanbanActorOf(actor);
     const now = new Date();
     const board = boardIdsOf(input.board);
+    // K3g C3: ทางเครื่องมือ op ไม่รู้ว่าแอปที่เชื่อมได้รับอนุญาตดูงานบุคคลไหม ⇒ ตัดการ์ดงานบุคคลออกเสมอ แล้วบอกตรง ๆ (ค่าคงที่ — ไม่ขึ้นกับว่ามีจริงไหม)
+    const withoutHr = viaAssistant(actor);
     const [data, totals] = await Promise.all([
       listCrossBoard(ctx, self, {
         now,
+        withoutHr,
         filters: {
           ...(input.assignee ? { assignee: input.assignee } : {}),
           ...(input.label ? { label: input.label } : {}),
@@ -67,9 +71,9 @@ const overview = defineKanbanOp({
         ...(input.page ? { page: input.page } : {}),
         ...(input.pageSize ? { pageSize: input.pageSize } : {}),
       }),
-      crossBoardTotals(ctx, self, { now }),
+      crossBoardTotals(ctx, self, { now, withoutHr }),
     ]);
-    return { ...data, totals };
+    return { ...data, totals, ...(withoutHr ? { hrCardsExcluded: true } : {}) };
   },
 });
 

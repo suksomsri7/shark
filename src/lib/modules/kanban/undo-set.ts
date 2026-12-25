@@ -28,7 +28,7 @@ export type CardTrail = {
   people?: { before: string[]; after: string[] };
   labels?: { before: string[]; after: string[] };
   /** ของต้นฉบับเมื่อเป็นใบสะท้อน (ใบสะท้อนไม่มีกำหนดส่งของตัวเอง) */
-  due?: { before: Due; after: string | null };
+  due?: { before: Due; after: { dueAt: string | null; reminderMinutesBefore: number | null } };
   archive?: { archivedAt: string };
 };
 export type CardSetUndo = { boardId: string; cards: CardTrail[] };
@@ -104,7 +104,8 @@ export async function undoCardSet(ctx: KanbanCtx, undo: CardSetUndo): Promise<Ca
         (!trail.move || card.columnId === trail.move.toColumnId) &&
         (!trail.people || sameSet(people.filter((p) => p.cardId === contentId).map((p) => p.userId), trail.people.after)) &&
         (!trail.labels || sameSet(labels.filter((l) => l.cardId === contentId).map((l) => l.labelId), trail.labels.after)) &&
-        (!trail.due || iso(content.dueAt) === trail.due.after);
+        // เตือนล่วงหน้าผูกกับกำหนดส่ง: คนอื่นตั้งใหม่หลังจากนั้น = ใบนี้ถูกแก้ต่อแล้ว แม้คำสั่งเดิมไม่ได้แตะช่องนั้น (K3g C1)
+        (!trail.due || (iso(content.dueAt) === trail.due.after.dueAt && content.reminderMinutesBefore === trail.due.after.reminderMinutesBefore));
       if (!still) {
         skipped.push({ id: trail.id, reason: CHANGED_TH });
         continue;
@@ -188,8 +189,8 @@ export async function undoCardSet(ctx: KanbanCtx, undo: CardSetUndo): Promise<Ca
     }
     for (const g of go) {
       if (!g.trail.due) continue;
-      const b = g.trail.due.before;
-      await tx.kanbanCard.update({ where: { id: g.contentId }, data: { dueAt: b.dueAt ? new Date(b.dueAt) : null, reminderMinutesBefore: b.reminderMinutesBefore, reminderSentAt: b.reminderSentAt ? new Date(b.reminderSentAt) : null } });
+      const { before: b, after } = g.trail.due;
+      await tx.kanbanCard.update({ where: { id: g.contentId }, data: { dueAt: b.dueAt ? new Date(b.dueAt) : null, ...(after.reminderMinutesBefore !== b.reminderMinutesBefore ? { reminderMinutesBefore: b.reminderMinutesBefore } : {}), reminderSentAt: b.reminderSentAt ? new Date(b.reminderSentAt) : null } });
     }
 
     // ── ประวัติ + เหตุการณ์ — ชนิดเดียวกับการทำด้วยมือ ──

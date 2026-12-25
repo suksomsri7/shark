@@ -879,7 +879,20 @@ export type BulkUpdatePatch = {
   archive?: true;
 };
 
-export type BulkUpdateResult = { updated: number; skipped: { id: string; reason: string }[] };
+export type BulkUpdateResult = {
+  updated: number;
+  /** `partial` = ล้มกลางใบ บางอย่างถูกเปลี่ยนไปแล้ว (K3g m6) */
+  skipped: { id: string; reason: string; partial?: true }[];
+  /** หมดงบเวลาก่อนถึงใบเหล่านี้ — ยังไม่ได้แตะ (K3g · มีเฉพาะเมื่อส่ง `deadline`) */
+  remaining: string[];
+};
+
+/**
+ * งบเวลาของชุดหนึ่งทาง REST/แอป (K3g C2) — ครบแล้วหยุดระหว่างใบ คืนที่เหลือใน `remaining` พร้อม token ของที่ทำแล้ว
+ * 45 วิ = ต่ำกว่าเพดานฟังก์ชันที่ต่ำที่สุดที่เส้นทางใน repo ตั้งไว้ (60) และเวลารอคำตอบปริยายของ iOS (60) · ปริยายของแพลตฟอร์ม = 300
+ * เป็น object เพื่อให้ข้อสอบย่อเวลาได้
+ */
+export const BULK_BUDGET = { ms: 45_000 };
 
 /** ทุกคนต้องเป็นพนักงานของร้าน — ให้ผู้เรียกตรวจ **ก่อน** สร้าง/แก้การ์ดใบแรก (K2a) */
 export async function assertAssignable(ctx: KanbanCtx, userIds: readonly string[]): Promise<void> {
@@ -1021,7 +1034,7 @@ async function applyBulkPatch(ctx: KanbanCtx, cardId: string, patch: BulkUpdateP
   if (patch.toColumnId) {
     const res = await moveCard(ctx, { cardId, toColumnId: patch.toColumnId });
     if (!res.ok) throw new Error(res.message);
-    trail.move = moveTrail(res.from, patch.toColumnId);
+    if (res.from.columnId !== patch.toColumnId || res.from.position !== res.position) trail.move = moveTrail(res.from, patch.toColumnId);
   }
   if ((patch.addAssigneeUserIds?.length ?? 0) > 0 || (patch.removeAssigneeUserIds?.length ?? 0) > 0) {
     const current = await prisma.kanbanCardAssignee.findMany({ where: { cardId }, select: { userId: true } });
@@ -1029,7 +1042,7 @@ async function applyBulkPatch(ctx: KanbanCtx, cardId: string, patch: BulkUpdateP
     for (const u of patch.addAssigneeUserIds ?? []) next.add(u);
     for (const u of patch.removeAssigneeUserIds ?? []) next.delete(u);
     const res = await setCardAssignees(ctx, cardId, [...next]);
-    trail.people = { before: res.before, after: res.assigneeUserIds };
+    if (!sameMembers(res.before, res.assigneeUserIds)) trail.people = { before: res.before, after: res.assigneeUserIds };
   }
   if ((patch.addLabelIds?.length ?? 0) > 0 || (patch.removeLabelIds?.length ?? 0) > 0) {
     const current = await prisma.kanbanCardLabel.findMany({ where: { cardId }, select: { labelId: true } });
@@ -1037,18 +1050,21 @@ async function applyBulkPatch(ctx: KanbanCtx, cardId: string, patch: BulkUpdateP
     for (const l of patch.addLabelIds ?? []) next.add(l);
     for (const l of patch.removeLabelIds ?? []) next.delete(l);
     const res = await replaceCardLabels(ctx, cardId, [...next]);
-    trail.labels = { before: res.before, after: res.labelIds };
+    if (!sameMembers(res.before, res.labelIds)) trail.labels = { before: res.before, after: res.labelIds };
   }
   if ("dueAt" in patch) {
     const { effectiveCardId } = await resolveMirror(ctx, cardId);
     const was = await prisma.kanbanCard.findUniqueOrThrow({ where: { id: effectiveCardId }, select: { dueAt: true, reminderMinutesBefore: true, reminderSentAt: true } });
     const row = await updateCardFields(ctx, cardId, { dueAt: patch.dueAt ?? null });
-    trail.due = {
+    // วันเท่าเดิม = ไม่มีอะไรให้ย้อน (และไม่ไปยุ่งกับช่องเตือนที่คำสั่งนี้ไม่ได้เปลี่ยน)
+    if (was.dueAt?.getTime() !== row.dueAt?.getTime()) trail.due = {
       before: { dueAt: was.dueAt?.toISOString() ?? null, reminderMinutesBefore: was.reminderMinutesBefore, reminderSentAt: was.reminderSentAt?.toISOString() ?? null },
-      after: row.dueAt?.toISOString() ?? null,
+      after: { dueAt: row.dueAt?.toISOString() ?? null, reminderMinutesBefore: row.reminderMinutesBefore },
     };
   }
 }
+
+const sameMembers = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 /** ร่องรอยของการย้ายหนึ่งครั้ง (`cards.move` + ชุด) */
 export function moveTrail(from: { columnId: string; position: string | null; completedAt: Date | null }, toColumnId: string): NonNullable<CardTrail["move"]> {
@@ -1059,6 +1075,7 @@ export function moveTrail(from: { columnId: string; position: string | null; com
  * แก้หลายการ์ดพร้อมกันจากแถบ "เลือกหลายรายการ" ของมุมมองตาราง (K2.1)
  * ผ่านฟังก์ชันย่อยที่มีอยู่แล้ว (`moveCard`/`setCardAssignees`/`setCardLabels`/`updateCardFields`/
  * `archiveCard`) ทั้งหมด — ไม่เขียน query ตรงในนี้ นอกจากอ่านค่าปัจจุบันก่อนรวม add/remove
+ * `deadline` (K3g) = เวลาที่ต้องหยุดเริ่มใบใหม่ (ทำอย่างน้อย 1 ใบเสมอ ไม่งั้นส่งต่อกี่ครั้งก็ไม่คืบ)
  * `trails` (K3f · ทาง REST/แอป) = รายการที่จะถูกเติมร่องรอยสำหรับย้อนกลับ · หน้าเว็บไม่ส่ง
  */
 export async function bulkUpdate(
@@ -1066,6 +1083,7 @@ export async function bulkUpdate(
   cardIds: string[],
   patch: BulkUpdatePatch,
   trails?: CardTrail[],
+  deadline?: number,
 ): Promise<BulkUpdateResult> {
   if (cardIds.length > KANBAN_LIMITS.bulkMax) {
     throw new Error(`เลือกได้ครั้งละไม่เกิน ${KANBAN_LIMITS.bulkMax} การ์ด`);
@@ -1086,14 +1104,20 @@ export async function bulkUpdate(
       break;
     }
   }
-  if (!boardId) return { updated: 0, skipped: cardIds.map((id) => ({ id, reason: "ไม่พบการ์ดนี้" })) };
+  if (!boardId) return { updated: 0, skipped: cardIds.map((id) => ({ id, reason: "ไม่พบการ์ดนี้" })), remaining: [] };
 
   // ด่านสิทธิ์เดียวของทั้งชุด (มองไม่เห็น = 404 · ยศไม่ถึง = 403) — ผ่านแล้วทุกใบที่อยู่บอร์ดนี้ทำได้หมด
   await assertBoardRole(ctx, boardId, "EDITOR");
 
   const skipped: { id: string; reason: string }[] = [];
   let updated = 0;
-  for (const id of cardIds) {
+  let remaining: string[] = [];
+  let tried = 0;
+  for (const [i, id] of cardIds.entries()) {
+    if (deadline !== undefined && tried > 0 && Date.now() >= deadline) {
+      remaining = cardIds.slice(i);
+      break;
+    }
     const card = byId.get(id);
     if (!card) {
       skipped.push({ id, reason: "ไม่พบการ์ดนี้" });
@@ -1104,16 +1128,17 @@ export async function bulkUpdate(
       continue;
     }
     const trail: CardTrail = { id };
+    tried++;
     try {
       await applyBulkPatch(ctx, id, patch, trail);
       updated++;
     } catch (e) {
-      skipped.push({ id, reason: e instanceof Error ? e.message : "ทำรายการไม่สำเร็จ" });
+      skipped.push({ id, reason: e instanceof Error ? e.message : "ทำรายการไม่สำเร็จ", ...(Object.keys(trail).length > 1 ? { partial: true as const } : {}) });
     }
     if (Object.keys(trail).length > 1) trails?.push(trail);
   }
 
   // K2.1 — สัญญาณเดียวท้ายชุด (ไม่ใช่ต่อใบ) กันช่องของบอร์ดถูกยิงถี่เกินตอนเลือกทีเดียวหลายสิบใบ
   await publishBoardSignal(ctx, boardId, boardSignal({ type: "card.updated", boardId }));
-  return { updated, skipped };
+  return { updated, skipped, remaining };
 }

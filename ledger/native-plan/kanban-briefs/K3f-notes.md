@@ -2,12 +2,15 @@
 ใบงาน: `K3f.md` · 🔴 ไม่ได้ลองบนเว็บ แอป หรือ MCP จริง · ไม่ได้แตะ production · ไม่มี migration
 
 ## สิ่งที่จอแอปใช้
-- `POST /boards/{id}/cards/bulk` `{cardIds, toColumnId?, addAssigneeUserIds?, removeAssigneeUserIds?, addLabelIds?, removeLabelIds?, dueAt?, skipProblems?}` → `{ok, updated, undoToken, skipped:[{id, reason}]}` · `POST /boards/{id}/cards/bulk-archive` `{cardIds, skipProblems?, confirm, reason}` → รูปเดียวกัน
+- `POST /boards/{id}/cards/bulk` `{cardIds, toColumnId?, addAssigneeUserIds?, removeAssigneeUserIds?, addLabelIds?, removeLabelIds?, dueAt?, skipProblems?}` → `{ok, updated, undoToken, remaining:[id], skipped:[{id, reason, partial?}]}` · `POST /boards/{id}/cards/bulk-archive` `{cardIds, skipProblems?, confirm, reason}` → รูปเดียวกัน
   - **ส่ง `skipProblems: true` เสมอจากแถบเลือกหลายใบ** · ไม่ส่ง = ใบเดียวมีปัญหาแล้วทั้งคำสั่งถูกปฏิเสธ (404/409) · เกิน 200 = 422
+  - 🆕 K3g **`remaining`** = ใบที่ยังไม่ได้แตะเพราะครบงบเวลา 45 วินาที (ปกติ `[]`) ⇒ **จอต้องส่งต่อเอง**: เรียกซ้ำด้วย `cardIds: remaining` และ Idempotency-Key **ใหม่** จนว่าง · **ทุกรอบได้ `undoToken` ของตัวเอง — เก็บทุกตัว** ปุ่มเลิกทำต้องยิง `/undo` ครบทุก token (รอบหลังก่อน) · token นับ 5 นาทีแยกกัน
+  - 🆕 `skipped[].partial: true` = ล้มกลางใบ บางอย่างเปลี่ยนไปแล้ว (token ย้อนส่วนนั้นได้) ⇒ อย่าเขียนว่า "ไม่ได้ทำ"
+  - ไม่ได้คำตอบ (ถูกตัด/เน็ตหลุด): ยิงซ้ำ**คีย์เดิม**ก่อน → ได้คำตอบเดิม / 409 `idempotency_in_progress` = รอแล้วยิงซ้ำ / 409 `idempotency_outcome_unknown` = บางใบอาจทำแล้ว ให้โหลดบอร์ดใหม่ แล้วส่งเฉพาะใบที่ยังไม่เปลี่ยนด้วยคีย์ใหม่ (ครึ่งแรกไม่มี token)
   - `undoToken: null` = ไม่มีอะไรเปลี่ยน (หรือคีย์ไม่มีเจ้าของ) · ไม่ต้องโชว์ปุ่มเลิกทำ
 - `POST /undo {token}` ของชุด → `{ok, kind: "cards.bulk" \| "cards.bulkArchive", restored: จำนวน, skipped:[{id, reason}]}` (**ไม่มี `cardId`**) · `restored` = 0 ก็เป็น 200 ⇒ ดู `skipped` · ของใบเดียวยังเป็น `{ok, kind, cardId}` และ 409 เมื่อย้อนไม่ได้ · token อยู่ 5 นาที ใช้ครั้งเดียว
 - `POST /cards/{id}/move` คืน `undoToken` เพิ่ม (null เมื่อไม่ได้เปลี่ยนคอลัมน์) — ใช้แทนการลากกลับเองเพื่อคืนวันที่เสร็จเดิม
-- `boards.get`: `viewerCan.bulkUpdate` `viewerCan.bulkArchive` · การ์ดทุกใบ `isMirror` (ใบสะท้อน: คน/ป้าย/วันในแถวนี้ว่างเพราะอยู่ที่ต้นฉบับ) · ปุ่ม "ย้าย" ในแถบหลายใบของคนที่ใช้คีย์ต้องมี `viewerCan.moveCard` ด้วย (คนในแอปไม่ต้อง — เท่าหน้าเดิม)
+- `boards.get`: `viewerCan.bulkUpdate` · `viewerCan.bulkArchive` (K3g: จริงเฉพาะคนที่เก็บ**ทีละใบ**ได้ด้วย) · การ์ดทุกใบ `isMirror` (ใบสะท้อน: คน/ป้าย/วันในแถวนี้ว่างเพราะอยู่ที่ต้นฉบับ) · ปุ่ม "ย้าย" ในแถบหลายใบของคนที่ใช้คีย์ต้องมี `viewerCan.moveCard` ด้วย (คนในแอปไม่ต้อง — เท่าหน้าเดิม)
 - `boards.summary`: `openCount` `unassignedOpenCount` `columns[].openCount` `throughput: [{weekStart, created, completed}]`
 - `overview`: `filteredTotals {open, overdue, dueToday, dueWeek}` · `totals` ยังไม่ขึ้นกับตัวกรอง
 
@@ -41,24 +44,38 @@
 | `undo` | `kanban_undo` | 2 → 4 ตาม kind ข้างล่าง | `"kanban_undo",` |
 | `overview` | `kanban_overview` | 1 | `"kanban_overview",` |
 | `views.system.list` | `kanban_list_overview_views` | 1 | `"kanban_list_overview_views",` |
-| `views.system.create` | `kanban_save_overview_view` | 2 (`scope: BOARD` = ทั้งทีมเห็น เจ้าของร้านเท่านั้น · ลบได้) | `"kanban_save_overview_view",` |
+| `views.system.create` | `kanban_save_overview_view` | 2 · **`scope: BOARD` = ข้อเสนอเสมอ** (ทั้งทีมเห็น และตัวลบเป็นชั้น 4) | `"kanban_save_overview_view",` |
 | `views.delete` | `kanban_delete_view` | 4 | `"kanban_delete_view",` |
 | `checklist-items.update` | `kanban_update_checklist_item` | 2 (แก้ข้อความ = ข้อเสนอจนมี ก6) | `"kanban_update_checklist_item",` |
 | `checklist-items.delete` | `kanban_delete_checklist_item` | 4 | `"kanban_delete_checklist_item",` |
 | `inbox.list` | `kanban_list_inbox` | 1 | `"kanban_list_inbox",` |
-| `inbox.move` | `kanban_inbox_to_board` | 2 | `"kanban_inbox_to_board",` |
+| `inbox.move` | `kanban_inbox_to_board` | 2 · **ข้อเสนอเสมอ** (ย้อนได้ครึ่งเดียว · โน้ตส่วนตัวไปอยู่บนบอร์ดที่ทีมเห็น) | `"kanban_inbox_to_board",` |
 | `inbox.dismiss` | `kanban_inbox_dismiss` | 2 (มี `inbox.reopen`) | `"kanban_inbox_dismiss",` |
 
 `KanbanUndoToken.kind` → ชั้นของ `kanban_undo`: `card.complete` `card.archive` `card.move` = 2 · `card.moveToBoard` `cards.bulk` `cards.bulkArchive` = 4 · ชนิดที่ไม่รู้จัก/หา token ไม่เจอ = 4
+**ยังเปิดไม่ได้ 4 ตัว — เปิดเมื่อ**
+| เครื่องมือ | ต้องมีก่อน |
+|---|---|
+| `kanban_overview` | C3 ปิดแล้วใน K3g ✅ (รอผู้ตรวจยืนยัน) |
+| `kanban_bulk_update_cards` | งบเวลา ✅ · ฐาน: ใบยืนยันบอกจำนวนใบ + ชื่อตัวอย่าง + คน/ป้ายที่จะเพิ่ม/เอาออก (C4) · ผู้ตรวจเสนอ: เกิน 20 ใบ = ข้อเสนอเสมอ |
+| `kanban_bulk_archive_cards` | ฐาน: ใบยืนยันบอกจำนวนใบ (C4) |
+| `kanban_undo` | C1 ✅ · ฐาน: ใบยืนยันอ่าน token แล้วบอกชนิด จำนวน บอร์ด (C4) · ชั้นอ่านจาก `KanbanUndoToken.kind` |
+อีก 8 ตัวพร้อมตามชั้นในตาราง
+
 ทบทวนกับ CONTRACT ข้อ 3 แล้วไม่ต่างจากที่ผู้คุมให้ · ไม่มีตัวไหนคืนลิงก์ไฟล์ (`inbox.list` มีแค่ `fileIds`) · ภาพรวมไม่มีบอร์ดที่ผู้เรียกมองไม่เห็น (ข้อสอบ 10.4)
 
-## 🔴 เวลาของชุดใหญ่
-วัดบนเครื่องทดสอบ (ฐาน QC ห่าง 10 ms ต่อคำสั่ง): **ทำ 200 ใบ ≈ 70 วินาที** (ก่อนแก้ก็เท่านี้ — ขาไปทำทีละใบเพื่อให้กฎ/แจ้งเตือนเท่าหน้าเดิม) · ย้อน 200 ใบ ≈ 3 วินาที · production ฐานอยู่ใกล้กว่าจึงน่าจะเร็วกว่ามาก แต่**ไม่ได้วัด** · เส้นทาง `/api/v1/kanban` และ `/api/mobile/v1` ไม่ได้ตั้ง `maxDuration` · ถ้าเซิร์ฟเวอร์ถูกตัดกลางชุด ใบที่ทำไปแล้วค้างโดยไม่มี token (เน็ตฝั่งแอปหลุดอย่างเดียวไม่เป็นไร: ยิงซ้ำด้วย Idempotency-Key เดิมได้ token เดิม) ⇒ แอปควรรอคำตอบนานพอ และควรลองวัดบนร้านทดสอบก่อนเปิดชุดใหญ่
+## เวลาของชุดใหญ่ (K3g C2)
+วัดบนฐาน QC (10 ms ต่อคำสั่ง): 200 ใบ ≈ 70 วินาที (ขาไปทำทีละใบเพื่อให้กฎ/แจ้งเตือนเท่าหน้าเดิม) · ย้อน 200 ใบ ≈ 3 วินาที · **production ไม่ได้วัด**
+- งบ **45 วินาที** (`BULK_BUDGET` ใน `cards.ts`) ตรวจระหว่างใบ ทำอย่างน้อย 1 ใบเสมอ · เหตุที่เลือก: สองเส้นทางนี้ไม่ได้ตั้ง `maxDuration` ⇒ ใช้ค่าปริยายของแพลตฟอร์ม (โค้ดกลาง `idempotency.ts` ถือว่า 300 — ไม่มีที่ไหนใน repo ยืนยันของโปรเจกต์) · เส้นทางอื่นใน repo ตั้ง 300 กับ 60 · iOS รอคำตอบปริยาย 60 ⇒ อยู่ต่ำกว่า 60 พอให้ใบสุดท้ายกับการออก token จบ
+- ถ้าเพดานจริงของโปรเจกต์**ต่ำกว่า 45** งบนี้ไม่ช่วย ⇒ ยังต้องการคำขอข้อ 0 · เพดาน 200 ใบไม่เปลี่ยน · ปุ่มหลายใบบนเว็บไม่มีงบเวลา (เท่าเดิม)
+- ผู้เรียก API เดิมที่ไม่รู้จัก `remaining` จะเห็น `updated` น้อยกว่าที่ส่ง
 
 ## คำขอถึงฐาน
-0. ตั้ง `maxDuration` ของสองเส้นทางข้างบน (ไฟล์กลาง)
+0. ตั้ง `maxDuration = 300` ที่ `/api/v1/kanban/[...path]` และ `/api/mobile/v1/[module]/[...path]` (ไฟล์กลาง) + ยืนยันค่าจริงที่หน้าตั้งค่าโปรเจกต์
 1. ด่านชั้นของ `undo`: อ่าน `KanbanUndoToken` ด้วย `id` + `tenantId` + `systemId` + `userId` ของผู้เรียก แล้วใช้ตารางข้างบน
 2. เปิดเครื่องมือพร้อมสกิลตามตาราง
+   - C4: `summarize` ใน `lib/ai/kanban-ops.ts` ตามตาราง "ยังเปิดไม่ได้"
+   - ถ้าจะให้แอปที่**ได้รับอนุญาต**งานบุคคลเห็นการ์ด HR ใน `kanban_overview` ต้องส่งขอบเขตของการเชื่อมเข้ามาใน `ApiActor` (วันนี้ op ไม่รู้ จึงตัดให้ทุกการเชื่อม)
 3. ตัวเก็บกวาด `KanbanUndoToken` ที่หมดอายุเกิน 1 วัน ในงานรายวัน (ไฟล์กลาง)
 4. ผลข้อเสนอที่ยืนยันแล้วยังไม่คืน `undoToken` ให้ agent (ก6) ⇒ `kanban_undo` ใช้ได้เฉพาะคำสั่งที่ทำทันที
 
@@ -66,3 +83,17 @@
 - `qc-kanban-native-k3f`: ก่อนแก้ 7/53 → หลังแก้ 54/54 · k3d 90/90 (ข้อ 6.3 เพิ่ม 2 ช่องใหม่) · k3c 37/37 · k3b 77/77 · k3a 34/34 · k2a 119/119 · k2b 64/64 · k2c 77/77 · ประตูแอป 78/78 · k1.15 30/30 · typecheck 0 error · fitness 74/74
 - ของเดิมที่แตะ: k1.6 20/20 · k1.7 21/21 · k1.12 18/18 · ai-kanban-board 3/3 · ล้มเฉพาะ "ไม่มีภาพหน้าจอ": k2.1 21/22 · k2.8 16/17 · k3.8 10/11
 - k2.11 26/30: ภาพหน้าจอ 1 ข้อ + S3.3 S7.1 S7.2 ได้จดหมายเกินเพราะตัวกวาดทั้งฐานเจอผู้ใช้ `sec-k3d-*-f4f97f@qc.invalid` ที่ข้อสอบความปลอดภัยรอบก่อนทิ้งไว้ในฐาน QC (หักออกแล้วจำนวนตรงที่คาดทั้งสามข้อ) · ไม่ได้ลบ
+
+# K3g — รอบแก้ตามผู้ตรวจ (`K3f-review.md`)
+| ข้อ | ทำอะไร |
+|---|---|
+| C1 | จดเตือนล่วงหน้าหลังทำด้วย · ใครแก้วันหรือเตือนต่อ = ใบนั้นเข้า `skipped` · คืนเฉพาะช่องที่คำสั่งเปลี่ยนจริง (วันเท่าเดิม = ไม่แตะเรื่องวัน/เตือนเลย) · `reminderSentAt` คืนคู่กับวันเดิมเสมอ ไม่ใช้ตัดสินว่า "ถูกแก้ต่อ" เพราะระบบเป็นคนเขียน |
+| C2 | งบเวลา + `remaining` (หัวข้อเวลาข้างบน) · ยิงซ้ำคีย์เดิมหลังถูกตัด = พฤติกรรมของแกนกลางเดิม (409 ไม่ทำซ้ำ) เขียนขั้นตอนไว้ในคำอธิบาย op |
+| C3 | ทางเครื่องมือ: การ์ดที่ระบบเปิดจากงานบุคคลถูกตัด**ก่อน**กรอง/นับ/จัดกลุ่ม/แบ่งหน้า และจาก `boards[].count` `totals` · คำตอบมี `hrCardsExcluded: true` คงที่ · **ตัดทุกการเชื่อมรวมที่ได้รับอนุญาต** (ปลอดภัยไว้ก่อน) · จอแอป/REST เห็นครบเท่าเดิม · การ์ดที่คนพิมพ์เองว่าใครลา ยังเห็น (นโยบายเดิมของฐาน) |
+| `viewerCan.bulkArchive` | ตามมติผู้คุมชั่วคราว · **รอเจ้าของตัดสิน**: คนที่มีแค่สิทธิ์แก้การ์ดยังเรียก `cards.bulkArchive` ตรง ๆ ได้ (เท่าแถบหลายใบบนเว็บ) และติดป้ายเป็นชุดได้ ทั้งที่ทำทีละใบไม่ได้ |
+| m1 | ปุ่มเลิกทำของเว็บรับเฉพาะ token ที่เว็บออกเอง (ทำเสร็จ/เก็บ) · token อื่นถูกปฏิเสธโดย token ไม่เสีย |
+| m2 | ช่องที่ค่าเท่าเดิมไม่ถูกจด · ใบที่ไม่มีอะไรเปลี่ยนเลยไม่ถูกนับใน `restored` · เหลือ: ใบที่อยู่คอลัมน์ปลายทางอยู่แล้วถูกเลื่อนไปท้ายคอลัมน์ (พฤติกรรมเดิม) จึงยังนับ เพราะลำดับถูกคืนจริง |
+| m6 | `skipped[].partial` |
+| m4 m5 · ภาระ | ไม่ได้แก้: ตัวเก็บกวาด token (คำขอถึงฐาน) · ทำชุดบนบอร์ดในคลังได้ (ของเดิม) · ถังจำกัดแยกของคำสั่งชุด (ไฟล์กลาง — เสนอ 6 คำขอ/นาที/คน) |
+
+ยังเหลือทางเครื่องมือ: `kanban_list_boards` / `kanban_board_summary` นับการ์ดงานบุคคลรวมในยอดบอร์ด (ไม่มีตัวกรองชื่อ จึงถามเจาะคนไม่ได้) · ตัวปิดของฐานตัดการ์ดที่คนพิมพ์เองเมื่อชื่อ**ตรงกับ**การ์ดงานบุคคลทุกตัวอักษร ⇒ แอปที่สร้างการ์ดได้อาจเดาชื่อแล้วดูว่าหายไหม [อ่านโค้ด ไม่ได้ลอง] — แจ้งฐาน

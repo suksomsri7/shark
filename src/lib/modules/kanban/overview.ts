@@ -69,6 +69,29 @@ export async function openCountsByBoard(ctx: KanbanCtx, boardIds: string[], now:
   return new Map(open.map((r) => [r.boardId, { open: r._count._all, overdue: lateOf.get(r.boardId) ?? 0 }]));
 }
 
+// การ์ดที่ระบบเปิดจากงานบุคคล — คำนำหน้า `sourceKey` ชุดเดียวกับ `lib/ai/kanban-hr-mask.ts` (ใบลา · วงจรการจ้าง · คำขออนุมัติของ HR)
+const HR_SOURCES = ["hrleave:", "hrlife:", "hrtask:"] as const;
+const APPROVAL_SOURCE = "approval:";
+/** กติกาเดียวกับ `isHrApprovalEntity` ของโมดูล hr (โมดูลนี้ import ไม่ได้ — ข้อสอบ K3g เทียบสองตัวไว้) */
+export const isHrRequestType = (entityType: string): boolean => /^hr([A-Z._]|$)/i.test(entityType);
+
+/**
+ * การ์ดงานบุคคลบนบอร์ดเหล่านี้ (K3g C3) — ต้องตัดออก **ก่อน** กรอง นับ จัดกลุ่ม แบ่งหน้า
+ * ตัดทีหลังจากผลลัพธ์ไม่พอ: จำนวนหรือช่องว่างในหน้าบอกได้ว่ามีใบลาของคนที่ถาม · คำขอที่หาไม่เจอแล้ว = ไม่รู้ชนิด ⇒ ตัด
+ */
+async function hrCardsOn(ctx: KanbanCtx, boardIds: string[]): Promise<{ id: { notIn: string[] } } | Record<string, never>> {
+  const cards = await prisma.kanbanCard.findMany({
+    where: { ...openCardsWhere(ctx, boardIds), OR: [...HR_SOURCES, APPROVAL_SOURCE].map((p) => ({ sourceKey: { startsWith: p } })) },
+    select: { id: true, sourceKey: true },
+  });
+  const requestOf = (key: string | null) => (key?.startsWith(APPROVAL_SOURCE) ? key.slice(APPROVAL_SOURCE.length) : null);
+  const requestIds = cards.flatMap((c) => requestOf(c.sourceKey) ?? []);
+  const requests = requestIds.length ? await prisma.approvalRequest.findMany({ where: { tenantId: ctx.tenantId, id: { in: requestIds } }, select: { id: true, entityType: true } }) : [];
+  const shown = new Set(requests.filter((r) => !isHrRequestType(r.entityType)).map((r) => r.id));
+  const hidden = cards.filter((c) => !shown.has(requestOf(c.sourceKey) ?? "")).map((c) => c.id);
+  return hidden.length ? { id: { notIn: hidden } } : {};
+}
+
 /** งานค้างที่ไม่มีใครรับ (K3f · `boards.summary`) — นิยามเดียวกับตัวกรอง `assignee=none` ของภาพรวม: ไม่มีทั้งช่องเดิมและตารางผู้รับผิดชอบ */
 export function openUnassignedCount(ctx: KanbanCtx, boardId: string): Promise<number> {
   return prisma.kanbanCard.count({ where: { ...openCardsWhere(ctx, [boardId]), assigneeUserId: null, assignees: { none: {} } } });
@@ -128,6 +151,8 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
   sort?: CrossBoardSort;
   page?: number;
   pageSize?: number;
+  /** ทำเหมือนไม่มีการ์ดงานบุคคลเลย (ทางเครื่องมือ · K3g C3) */
+  withoutHr?: boolean;
 }): Promise<CrossBoardResult> {
   const page = Math.max(1, Math.floor(opts.page ?? 1));
   const pageSize = Math.min(Math.max(1, Math.floor(opts.pageSize ?? DEFAULT_PAGE_SIZE)), MAX_PAGE_SIZE);
@@ -141,6 +166,7 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
   const empty = (): CrossBoardResult => ({ rows: [], total: 0, page, pageSize, boards: [], filteredTotals: totalsOf([], opts.now) });
   if (boards.length === 0) return empty();
 
+  const noHr = opts.withoutHr ? await hrCardsOn(ctx, boards.map((b) => b.id)) : {};
   const boardNameOf = new Map(boards.map((b) => [b.id, b.name]));
   const boardColorOf = new Map(boards.map((b) => [b.id, b.color as KanbanTagColor]));
   const boardIndexOf = new Map(boards.map((b, i) => [b.id, i]));
@@ -176,6 +202,7 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
   const cards = await prisma.kanbanCard.findMany({
     where: {
       ...openCardsWhere(ctx, scopedBoardIds),
+      ...noHr,
     },
     orderBy: [{ position: { sort: "asc", nulls: "first" } }, { sortOrder: "asc" }, { createdAt: "asc" }],
     select: {
@@ -206,6 +233,7 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
       by: ["boardId"],
       where: {
         ...openCardsWhere(ctx, uncounted.map((b) => b.id)),
+        ...noHr,
       },
       _count: { _all: true },
     });
@@ -317,7 +345,7 @@ export async function listCrossBoard(ctx: KanbanCtx, actor: KanbanActor, opts: {
  * `filters`) 🔴 คิวรีเบา ๆ แยกจาก `listCrossBoard` โดยตั้งใจ (แบบเดียวกับ `reports.ts#openCards`) — ไม่ต้อง
  * join label/checklist/assignee เพราะแค่นับ ไม่ต้องเรนเดอร์แถว
  */
-export async function crossBoardTotals(ctx: KanbanCtx, actor: KanbanActor, opts: { now: Date }): Promise<CrossBoardTotalsDto> {
+export async function crossBoardTotals(ctx: KanbanCtx, actor: KanbanActor, opts: { now: Date; withoutHr?: boolean }): Promise<CrossBoardTotalsDto> {
   const boards = await prisma.kanbanBoard.findMany({
     where: { AND: [{ tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" }, visibleBoardsWhere(actor)] },
     select: { id: true },
@@ -327,6 +355,7 @@ export async function crossBoardTotals(ctx: KanbanCtx, actor: KanbanActor, opts:
   const cards = await prisma.kanbanCard.findMany({
     where: {
       ...openCardsWhere(ctx, boards.map((b) => b.id)),
+      ...(opts.withoutHr ? await hrCardsOn(ctx, boards.map((b) => b.id)) : {}),
     },
     select: { id: true, dueAt: true },
   });

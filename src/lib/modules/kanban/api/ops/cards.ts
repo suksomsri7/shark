@@ -32,6 +32,7 @@ import {
   getCardDetail,
   getCardFullDetail,
   moveTrail,
+  BULK_BUDGET,
   descriptionToText,
   restoreCard,
   setCardAssignees,
@@ -987,6 +988,7 @@ const cardsBulkInput = z
 
 /** ตรวจครบก่อน (`assertBulkTargets` + `findBulkProblem`) แล้วเรียกตัวเดียวกับหน้าเว็บ · เหตุผลรายใบกรองข้อความเทคนิคออก */
 async function runBulk(actor: ApiActor, boardId: string, cardIds: string[], patch: BulkUpdatePatch, skip = false): Promise<BulkUpdateResult & { ok: true; undoToken: string | null }> {
+  const deadline = Date.now() + BULK_BUDGET.ms;
   const ctx = kanbanCtxOf(actor);
   const wanted = [...new Set(cardIds)];
   const onBoard = new Map((await assertBulkTargets(ctx, boardId, wanted, patch, { allowMissing: skip })).map((c) => [c.id, c]));
@@ -1009,16 +1011,17 @@ async function runBulk(actor: ApiActor, boardId: string, cardIds: string[], patc
   // ใบที่อยู่ในคลังแล้ว: ไม่ส่งเข้า `archiveCard` ซ้ำ (จะได้ประวัติ "เก็บเข้าคลัง" สองแถว)
   const already = new Set(patch.archive ? cards.filter((c) => c.status === "ARCHIVED").map((c) => c.id) : []);
   const trails: CardTrail[] = [];
-  const res = await bulkUpdate(ctx, ids.filter((id) => !already.has(id)), patch, trails);
+  const res = await bulkUpdate(ctx, ids.filter((id) => !already.has(id)), patch, trails, deadline);
   const undoToken = await issueCardSetUndoToken(ctx, patch.archive ? "cards.bulkArchive" : "cards.bulk", { boardId, cards: trails }).catch(() => null);
   return {
     ok: true,
     updated: res.updated,
+    remaining: res.remaining,
     undoToken,
     skipped: [
       ...left,
       ...[...already].map((id) => ({ id, reason: "การ์ดนี้อยู่ในคลังอยู่แล้ว" })),
-      ...res.skipped.map((s) => ({ id: s.id, reason: isSafeUserMessage(s.reason) ? s.reason : GENERIC_ACTION_FAILED })),
+      ...res.skipped.map((s) => ({ ...s, reason: isSafeUserMessage(s.reason) ? s.reason : GENERIC_ACTION_FAILED })),
     ],
   };
 }
@@ -1030,7 +1033,7 @@ const cardsBulk = defineKanbanOp({
   kind: "write",
   action: "kanban.card.update",
   summary:
-    "Change many cards of one board at once: move, assign, label or set the due date. Everything is checked before anything is written: if one card cannot take the change (target column without room under its WIP limit, start date after the new due date, archived card in a move, people or labels of a mirror card), the whole call is rejected, nothing changes and `details` lists the cards. `skipped` is only for cards that someone else changed while the call was running; read such a card again before retrying, because part of the change may already be on it. Set `skipProblems` to change the cards that can take it and list the others in `skipped`. `undoToken` for POST /undo (5 minutes, single use; null when nothing changed or the key has no owning user) takes the whole call back in one request: column, place, people, labels, due date with its reminder and the old completion time. Cards that were changed again since are left alone. Automation rules and notifications run per card, exactly as if each card had been changed by hand.",
+    "Change many cards of one board at once: move, assign, label or set the due date. Everything is checked before anything is written: if one card cannot take the change (target column without room under its WIP limit, start date after the new due date, archived card in a move, people or labels of a mirror card), the whole call is rejected, nothing changes and `details` lists the cards. `skipped` is only for cards that someone else changed while the call was running; read such a card again before retrying, because part of the change may already be on it (`partial: true`). Set `skipProblems` to change the cards that can take it and list the others in `skipped`. `undoToken` for POST /undo (5 minutes, single use; null when nothing changed or the key has no owning user) takes the whole call back in one request: column, place, people, labels, due date with its reminder and the old completion time. Cards that were changed again since are left alone. Automation rules and notifications run per card, exactly as if each card had been changed by hand. The server works for about 45 seconds: cards it did not reach are listed in `remaining`, untouched; send them again in a new call with a new Idempotency-Key (each call has its own `undoToken`, so keep them all). If a call is cut off without an answer, repeat it with the same key first: idempotency_in_progress means it is still running, idempotency_outcome_unknown means part of the cards may be done - read the board, then send only the cards that still need the change with a new key.",
   label: "แก้ไขการ์ดหลายใบพร้อมกัน",
   // tool: CARDS_BULK_TOOL,
   input: cardsBulkInput,
@@ -1049,7 +1052,7 @@ const cardsBulkArchive = defineKanbanOp({
   // แยกจาก `cards.bulk` เพื่อให้ชั้นความเสี่ยงเท่ากับ `cards.archive` (danger) — ไม่ใช่ทางลัดเลี่ยง confirm/reason
   kind: "danger",
   action: "kanban.card.update",
-  summary: "Archive many cards of one board at once. Each can be brought back with POST /cards/{id}/restore. Cards that are already archived are left as they are and listed in `skipped`. `undoToken` for POST /undo (5 minutes, single use; null when nothing changed or the key has no owning user) takes the whole call back in one request: the cards return to their old place. A key also needs the scope kanban.card.delete.",
+  summary: "Archive many cards of one board at once. Each can be brought back with POST /cards/{id}/restore. Cards that are already archived are left as they are and listed in `skipped`. `undoToken` for POST /undo (5 minutes, single use; null when nothing changed or the key has no owning user) takes the whole call back in one request: the cards return to their old place. The server works for about 45 seconds: cards it did not reach are listed in `remaining`, untouched; send them again in a new call with a new Idempotency-Key (each call has its own `undoToken`, so keep them all). If a call is cut off without an answer, repeat it with the same key first: idempotency_in_progress means it is still running, idempotency_outcome_unknown means part of the cards may be done - read the board, then send only the cards that still need the change with a new key. A key also needs the scope kanban.card.delete.",
   label: "เก็บการ์ดหลายใบเข้าคลัง",
   // tool: CARDS_BULK_ARCHIVE_TOOL,
   input: z.object({ cardIds: bulkIds, skipProblems, reason: z.string().min(5).describe("Why the cards are being archived. Stored in the audit log.") }).strict(),
@@ -1062,7 +1065,7 @@ const cardsBulkArchive = defineKanbanOp({
 
 /** ใช้คิด `viewerCan` ของ boards.get */
 export const CARDS_RESTORE = cardsRestore;
-export const CARDS_BULK = { update: cardsBulk, archive: cardsBulkArchive };
+export const CARDS_BULK = { update: cardsBulk, archive: cardsBulkArchive, archiveOne: cardsArchive };
 
 export const CARDS_OPS: ApiOp[] = [
   cardsList,

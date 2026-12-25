@@ -145,7 +145,8 @@ function boardMenuCan(actor: ApiActor, role: BoardRole) {
   return {
     restoreCard: isEditor(role) && callerMay(actor, CARDS_RESTORE),
     bulkUpdate: isEditor(role) && callerMay(actor, CARDS_BULK.update),
-    bulkArchive: isEditor(role) && callerMay(actor, CARDS_BULK.archive) && (actor.kind !== "apikey" || actor.can("kanban.card.delete")),
+    // K3g (มติผู้คุมชั่วคราว): โชว์เฉพาะคนที่เก็บทีละใบได้ด้วย · ด่านของ `cards.bulkArchive` เองยังเท่าหน้าเดิม (ขอแค่ card.update) รอเจ้าของตัดสิน
+    bulkArchive: isEditor(role) && callerMay(actor, CARDS_BULK.archive) && callerMay(actor, CARDS_BULK.archiveOne),
     createColumn: isEditor(role) && callerMay(actor, create),
     renameColumn: isEditor(role) && callerMay(actor, update),
     configureColumn: admin && callerMay(actor, update),

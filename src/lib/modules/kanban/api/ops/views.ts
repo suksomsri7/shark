@@ -20,7 +20,7 @@ import { assertNoDuplicates } from "../order";
 // K3f: เตรียมไว้ให้ฐานเปิด — วิธีเปิด: หัวไฟล์ `ops/misc.ts`
 /** ชั้น 1 */
 export const SYSTEM_VIEWS_LIST_TOOL: ApiOpTool = { name: "kanban_list_overview_views", hint: "Use this to find a saved filter of the cross-board overview by name. Pass its filters to kanban_overview." };
-/** ชั้น 2 */
+/** ชั้น 2 · `scope: BOARD` (ทั้งทีมเห็น) = ข้อเสนอเสมอ (K3g) */
 export const SYSTEM_VIEW_SAVE_TOOL: ApiOpTool = { name: "kanban_save_overview_view", hint: "Use this when the person wants to keep the filters of the cross-board overview under a name." };
 /** ชั้น 4 — ลบถาวร กู้คืนไม่ได้ (มุมมองของบอร์ดและของภาพรวม) */
 export const VIEW_DELETE_TOOL: ApiOpTool = { name: "kanban_delete_view", hint: "Use this only when a saved view should be removed for good. The tasks themselves are not touched.", risk: "DESTRUCTIVE" };
