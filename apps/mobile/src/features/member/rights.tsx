@@ -4,7 +4,8 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { PrimaryButton, Sheet } from "@/src/components/airy";
+import { PrimaryButton } from "@/src/components/airy";
+import { MbSheet } from "@/src/components/member/sheetLayer";
 import { Facts, GhostButton, Heading, List, Msg, Row } from "@/src/components/member/parts";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
@@ -83,7 +84,7 @@ export function RightSheet({ systemId, right, onClose, onNewPin }: { systemId: s
   const r = right;
   const sub = r.kind === "coupon" ? t("couponAtPosSub") : r.kind === "gift" ? t("giftAtPosSub") : t("useAtPosSub");
   return (
-    <Sheet visible onClose={onClose} testID="member.right.sheet" fit>
+    <MbSheet visible onClose={onClose} testID="member.right.sheet">
       <Frame
         bottomInset={insets.bottom}
         head={
@@ -110,7 +111,7 @@ export function RightSheet({ systemId, right, onClose, onNewPin }: { systemId: s
         />
         <Msg testID="member.right.where" text={`${t("useAtPos")}\n${sub}`} />
       </Frame>
-    </Sheet>
+    </MbSheet>
   );
 }
 

@@ -2,6 +2,7 @@
 // ใช้ (จากรากรีโป):
 //   bash scripts/iso.sh env QC_PREPARE=1 node apps/mobile/qc/shoot-member-m5b.mjs                      (export --dev + ถ่ายทุกภาพ)
 //   bash scripts/iso.sh env QC_PREPARE=1 QC_SKIP_EXPORT=1 SHOTS=home-phone-light-th node apps/mobile/qc/shoot-member-m5b.mjs
+// ภาพแท็บเล็ตไปที่ ledger/native-plan/member/m5-tablet-shots (QC_TAB_OUT)
 // ตัวแปร: QC_COPY (ปริยาย /root/qc-shark-mobile-m5b) · QC_OUT (ปริยาย <repo>/ledger/native-plan/member/m5b-shots) · QC_PORT (4743) · SHOTS (คั่น ,)
 import puppeteer from "/root/dive3d/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js";
 import { execSync } from "node:child_process";
@@ -17,7 +18,9 @@ const COPY = process.env.QC_COPY ?? "/root/qc-shark-mobile-m5b";
 const BASE_MODULES = process.env.QC_NODE_MODULES ?? "/root/projects/shark-in-th/apps/mobile/node_modules";
 const PORT = Number(process.env.QC_PORT ?? 4743);
 const NOW = "2026-12-24T09:00:00+07:00";
-mkdirSync(OUT, { recursive: true });
+/** ภาพแท็บเล็ตของทั้งสองชุดอยู่ที่เดียว */
+const TAB_OUT = resolve(process.env.QC_TAB_OUT ?? join(REPO_MOBILE, "../../ledger/native-plan/member/m5-tablet-shots"));
+for (const d of [OUT, TAB_OUT]) mkdirSync(d, { recursive: true });
 
 // ───────── ข้อมูล mock ─────────
 // 🔴 รูปเดียวกับคำตอบจริงของทางเข้าแอปทุกช่อง (ชื่อ ชนิด รหัสสถานะ รูป error): src/lib/modules/member/api/{app-loyalty,ops/*}.ts · lib/api/{respond,dispatch,app-gateway}.ts
@@ -81,7 +84,7 @@ const SYSTEMS = { items: [{ key: "s-ms1", kind: "system", code: "MEMBER", href: 
 
 // ───────── จอที่ถ่าย ─────────
 // steps: {wait} {tap} {type:[testID,text]} {sleep}
-const P = { w: 390, h: 844 }, T = { w: 1180, h: 820 };
+const P = { w: 390, h: 844 }, T = { w: 1180, h: 820 }, PT = { w: 820, h: 1180 };
 const mk = (screen, route, steps, o = {}) => ["light", "dark"].filter((m) => !o.only || o.only.includes(m)).flatMap((mode) => [["th"], ...(o.en ? [["en"]] : [])].map(([lang]) => ({ name: `${screen}-${o.tab ? "tablet" : "phone"}-${mode}-${lang}`, route, dark: mode === "dark", lang, tab: !!o.tab, flags: o.flags ?? {}, steps })));
 const D = `?sys=${SYS}`;
 const RIGHTS = [{ wait: "member.detail.right.v-v1" }, { sleep: 500 }];
@@ -105,6 +108,8 @@ const PIN_GO = [...PIN_FORM, { tap: "member.pin.submit" }];
 const PIN_DONE = [...PIN_GO, { wait: "member.pin.result" }, { sleep: 500 }];
 const one = (screen, route, steps, flags = {}, o = {}) => ({ name: `${screen}-${o.tab ? "tablet" : "phone"}-light-th`, route, flags, steps, ...o });
 const M1 = `/member/m1${D}`;
+const TAB = `/member${D}`;
+const OPEN = [{ wait: "member.home.recent.m1" }, { tap: "member.home.recent.m1" }, { wait: "member.detail.earn" }, { sleep: 500 }, { absent: ["member.home.new"] }];
 const SHOTS = [
   // 1) สิทธิ์ที่ใช้ได้
   ...mk("rights", M1, RIGHTS, { en: true }),
@@ -189,11 +194,22 @@ const SHOTS = [
   one("reload-done", G, [...REL_GO, { wait: "member.gift.toast" }, { sleep: 900 }]),
   one("reload-unsure", G, [...REL_GO, { wait: "member.reload.unsure" }, { sleep: 1000 }], { lostReload: 1 }),
   // แท็บเล็ต
-  one("rights", `/member${D}&pick=m1`, RIGHTS, {}, { tab: true }),
-  one("redeem", `/member${D}&pick=m1`, RED_OPEN, {}, { tab: true }),
-  one("redeem-done", `/member${D}&pick=m1`, RED_DONE, {}, { tab: true }),
+  one("rights", TAB, [...OPEN, ...RIGHTS], {}, { tab: true }),
+  one("right-sheet", TAB, [...OPEN, ...RIGHTS, { tap: "member.detail.right.v-v1" }, { wait: "member.right.sheet" }, { overAll: "member.right.sheet" }, { sleep: 400 }], {}, { tab: true }),
+  ...[["", {}], ["-port", { size: PT }], ["-dark", { dark: true }], ["-port-dark", { size: PT, dark: true }]].flatMap(([k, o]) => [
+    one(`redeem${k}`, TAB, [...OPEN, ...RED_OPEN, { overAll: "member.redeem.sheet" }], {}, { tab: true, ...o }),
+    one(`redeem-done${k}`, TAB, [...OPEN, ...RED_DONE], {}, { tab: true, ...o }),
+  ]),
+  one("redeem-finish", TAB, [...OPEN, ...RED_DONE, { tap: "member.redeem.finish" }, { wait: "member.detail.toast" }, { sleep: 900 }], {}, { tab: true }),
+  one("gift-menu", G, [{ wait: "member.gift.number" }, { tap: "member.gift.menu" }, { sleep: 400 }], {}, { tab: true }),
   one("gift-balance", G, BAL, {}, { tab: true }),
-  one("sell-done", SELL, SELL_DONE, {}, { tab: true }),
+  one("sell-done", SELL, [...SELL_DONE, { overAll: "member.sell.sheet" }], {}, { tab: true }),
+  one("sell-closed", SELL, [...SELL_DONE, { tap: "member.sell.close" }, { gone: "member.sell.sheet" }, { pinGone: true }, { sleep: 400 }], {}, { tab: true }),
+  one("sell", SELL, [...SELL_FORM, { overAll: "member.sell.sheet" }], {}, { tab: true }),
+  one("reload", G, [...REL_FORM, { overAll: "member.reload.sheet" }], {}, { tab: true }),
+  one("reload-done", G, [...REL_GO, { wait: "member.gift.toast" }, { sleep: 900 }], {}, { tab: true, size: PT }),
+  one("pin", G, [...PIN_FORM, { overAll: "member.pin.sheet" }], { canPin: 1 }, { tab: true }),
+  one("pin-done", G, [...PIN_DONE], { canPin: 1 }, { tab: true, size: PT, dark: true }),
 ];
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 
@@ -254,7 +270,7 @@ const results = [];
 try {
   for (const spec of SHOTS) {
     if (ONLY && !ONLY.has(spec.name)) continue;
-    const size = spec.tab ? T : P;
+    const size = spec.size ?? (spec.tab ? T : P);
     const flags = spec.flags ?? {};
     const page = await browser.newPage();
     await page.setViewport({ width: size.w, height: size.h, deviceScaleFactor: 2 });
@@ -419,6 +435,22 @@ try {
         if (st.type) { const el = await page.waitForSelector(`[data-testid="${st.type[0]}"]`, { timeout: 20000 }); await el.click(); await page.keyboard.type(st.type[1], { delay: 30 }); await sleep(400); }
         if (st.sleep) await sleep(st.sleep);
         if (st.probe) probes.push(`${st.probe}: ` + (await page.evaluate((id) => { const e = document.querySelector(`[data-testid="${id}"]`); return e ? `exists disabled=${e.getAttribute("aria-disabled") ?? e.disabled ?? "none"}` : "absent"; }, st.probe)));
+        if (st.absent) { const l = await page.evaluate((ids) => ids.filter((id) => document.querySelector(`[data-testid="${id}"]`)), st.absent); if (l.length) throw new Error(`ยังอยู่: ${l}`); }
+        if (st.apart) { const hit = await page.evaluate(([a, b]) => { const [x, y] = [a, b].map((id) => document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect()); return x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1; }, st.apart); if (hit) throw new Error("ทับกัน"); }
+        // แผ่นอยู่เหนือทั้งจอ: ม่านเต็มจอ (รวมรางซ้าย+แผง) และเป็นของบนสุดที่มุมทุกมุม
+        if (st.overAll) { const ok = await page.evaluate((id) => { const d = document.querySelector(`[data-testid="${id}-dim"]`), r = d.getBoundingClientRect(); return r.x === 0 && r.y === 0 && r.width === innerWidth && r.height === innerHeight && [[5, 5], [innerWidth - 5, 5], [5, innerHeight - 5], [innerWidth - 5, innerHeight - 5]].every(([x, y]) => document.elementFromPoint(x, y) === d); }, st.overAll); if (!ok) throw new Error("ม่านไม่คลุมเต็มจอ"); }
+        if (st.value) { const v = await page.evaluate((id) => document.querySelector(`[data-testid="${id}"]`).value, st.value[0]); if (v !== st.value[1]) throw new Error(`value=${v}`); }
+        if (st.view) { await page.setViewport({ width: st.view.w, height: st.view.h, deviceScaleFactor: 2 }); await sleep(900); }
+        if (st.frames) {
+          // ตำแหน่งซ้ายของแผงทุกเฟรม 900 ms หลังแตะ: in = เลื่อนเข้าทางเดียวจากขวา · out = เลื่อนออกแล้วหายจากจอ · still = เปลี่ยนคนโดยไม่เลื่อนซ้ำ
+          const [id, want] = st.frames;
+          const xs = await page.evaluate(async (id2) => { document.querySelector(`[data-testid="${id2}"]`).click(); const out = [], t0 = performance.now(); while (performance.now() - t0 < 900) { await new Promise(requestAnimationFrame); const p2 = document.querySelector('[data-testid="member.panel"]'); out.push(p2 ? Math.round(p2.getBoundingClientRect().x) : null); } return out; }, id);
+          const seen = xs.filter((v) => v !== null), n = new Set(seen).size;
+          const mono = seen.every((v, i) => !i || (want === "out" ? v >= seen[i - 1] : v <= seen[i - 1]));
+          const good = want === "in" ? n >= 6 && mono && seen[0] > seen.at(-1) + 200 : want === "out" ? n >= 5 && mono && xs.at(-1) === null : n === 1;
+          probes.push(`panel ${want}: ${n} ตำแหน่ง ${seen[0]}→${seen.at(-1)}`);
+          if (!good) throw new Error(`เลื่อนแผงผิด ${JSON.stringify([...new Set(xs)])}`);
+        }
         if (st.gone) await page.waitForFunction((id) => !document.querySelector(`[data-testid="${id}"]`), { timeout: 15000 }, st.gone);
         if (st.tapXY) { await page.mouse.click(...st.tapXY); await sleep(500); }
         // โค้ด voucher/คูปองต้องไม่โผล่ในจอแม้เซิร์ฟเวอร์ส่งมา · PIN ต้องไม่เหลือในจอ/ที่เก็บ/ลิงก์หลังปิดแผ่น
@@ -430,7 +462,7 @@ try {
     }
     await page.evaluate(() => document.fonts.ready).catch(() => {});
     await sleep(800);
-    await page.screenshot({ path: join(OUT, `${spec.name}.png`) });
+    await page.screenshot({ path: join(spec.tab ? TAB_OUT : OUT, `${spec.name}.png`) });
     const texts = String(await page.evaluate(() => document.body.innerText).catch(() => "")).slice(0, 700).replace(/\n+/g, " | ");
     await page.close();
     results.push({ name: spec.name, probes, errors, consoleErr: [...new Set(consoleErr)], unmocked: [...new Set(unmocked)], calls, texts });

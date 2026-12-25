@@ -4,7 +4,8 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { PrimaryButton, Sheet } from "@/src/components/airy";
+import { PrimaryButton } from "@/src/components/airy";
+import { MbSheet } from "@/src/components/member/sheetLayer";
 import { Field, GhostButton, Msg, PickChips, UnsureBox } from "@/src/components/member/parts";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
@@ -98,7 +99,7 @@ export function PinSheet({ systemId, card, firstReason = "", onClose, onDone, on
 
   if (made) {
     return (
-      <Sheet visible onClose={() => setHold(true)} testID="member.pin.sheet" fit>
+      <MbSheet visible onClose={() => setHold(true)} testID="member.pin.sheet">
         <Frame
           bottomInset={insets.bottom}
           head={<Text style={[styles.h2, { color: c.text }]}>{t("giftPinNewDone")}</Text>}
@@ -112,7 +113,7 @@ export function PinSheet({ systemId, card, firstReason = "", onClose, onDone, on
           <GiftSecretView testID="member.pin" secret={made} />
           <Msg testID="member.pin.once" text={t("giftPinOnce")} tone="bad" />
         </Frame>
-      </Sheet>
+      </MbSheet>
     );
   }
 
@@ -121,7 +122,7 @@ export function PinSheet({ systemId, card, firstReason = "", onClose, onDone, on
     { id: "lost", name: t("giftPinWhyLost") },
   ];
   return (
-    <Sheet visible onClose={busy ? stay : onClose} testID="member.pin.sheet" fit>
+    <MbSheet visible onClose={busy ? stay : onClose} testID="member.pin.sheet">
       <Frame
         bottomInset={insets.bottom}
         head={
@@ -158,7 +159,7 @@ export function PinSheet({ systemId, card, firstReason = "", onClose, onDone, on
           </>
         )}
       </Frame>
-    </Sheet>
+    </MbSheet>
   );
 }
 

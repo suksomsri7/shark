@@ -1,11 +1,12 @@
-// หน้าแรกสมาชิก (จอ 1 · แท็บเล็ตจอ 13 ฝั่งซ้าย) — ค้นหา · ต้องทำวันนี้ · เปิดล่าสุด · ปุ่มหลัก "สแกนบัตรสมาชิก"
+// หน้าแรกสมาชิก (จอ 1 · แท็บเล็ต: คอลัมน์กลางจอ `col`) — ค้นหา · ต้องทำวันนี้ · เปิดล่าสุด · ปุ่มหลัก "สแกนบัตรสมาชิก"
 // ปุ่ม → คำสั่ง: ค้น=members.search · รอรับของ=rewards.redemptions.list · เปิดล่าสุด=members.brief · สแกน=/api/mobile/member/scan (ทางเดิม)
 // 🔴 กล้อง (expo-camera) เป็นของเสริม: แอปรุ่นนี้ยังไม่มี native module ⇒ โหลดแบบ optional ไม่มี = โฟกัสช่องค้นหาให้พิมพ์รหัสบัตร
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
-import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View, type TextInput as RNTextInput } from "react-native";
+import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View, type StyleProp, type TextInput as RNTextInput, type ViewStyle } from "react-native";
+import Animated, { type AnimatedStyle } from "react-native-reanimated";
 import { useFocusEffect } from "expo-router";
 import { Glass, Icon, IconBtn, LoadError, Loading, PrimaryButton } from "@/src/components/airy";
-import { AddFab, Avatar, Empty, Heading, List, MbTopBar, Msg, Row } from "@/src/components/member/parts";
+import { AddFab, Avatar, Empty, GhostButton, Heading, List, MbTopBar, Msg, Row } from "@/src/components/member/parts";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
@@ -32,7 +33,7 @@ const CAMERA = loadCamera();
 const NO_OUTLINE = { outlineStyle: "none" } as object;
 const QR_PREFIX = "SHARK-MC:";
 
-export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, wide = false, onBack, refreshKey = 0 }: { sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการฝั่งขวาแล้วฝั่งซ้ายต้องตรงกัน) */ refreshKey?: number; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; onGift: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
+export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, wide = false, col, onBack, refreshKey = 0 }: { /** แท็บเล็ต: ความกว้าง+การเลื่อนของคอลัมน์รายการ (useListColumn) · พื้นที่เลื่อนยังเต็มความกว้างจอ */ col?: StyleProp<AnimatedStyle<ViewStyle>>; sys?: string; /** เปลี่ยนค่า = โหลดตัวเลขในรายการใหม่ (แท็บเล็ต: ทำรายการในแผงแล้วรายการข้างหลังต้องตรงกัน) */ refreshKey?: number; selectedId?: string | null; onOpen: (id: string, systemId: string) => void; onNew: (systemId: string) => void; onFulfil: (systemId: string) => void; onGift: (systemId: string) => void; wide?: boolean; onBack?: () => void }) {
   const { c } = useTheme();
   const t = useMbT();
   const { activeTenantId, user } = useAuth();
@@ -150,16 +151,18 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
   }
 
   const bar = (
-    <MbTopBar
-      testID="member.home"
-      title={t("title")}
-      wide={wide}
-      onBack={onBack}
-      backLabel={t("back")}
-      right={
-        <IconBtn testID="member.home.menu" icon="more-horizontal" label={t("menu")} onPress={() => setMenu((v) => !v)} />
-      }
-    />
+    <Animated.View style={col}>
+      <MbTopBar
+        testID="member.home"
+        title={t("title")}
+        wide={wide}
+        onBack={onBack}
+        backLabel={t("back")}
+        right={
+          <IconBtn testID="member.home.menu" icon="more-horizontal" label={t("menu")} onPress={() => setMenu((v) => !v)} />
+        }
+      />
+    </Animated.View>
   );
 
   if (sysState.loading) return <View style={styles.fill}>{bar}<Loading testID="member.home.loading" label={t("loading")} /></View>;
@@ -167,7 +170,7 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     return (
       <View style={styles.fill}>
         {bar}
-        {sysState.error ? <View style={styles.pad}><LoadError testID="member.home.load-error" message={mbErrorText(sysState.error)} onRetry={sysState.reload} /></View> : <Empty testID="member.home.no-system" title={t("noSystem")} sub={t("noSystemSub")} />}
+        {sysState.error ? <Animated.View style={[styles.pad, col]}><LoadError testID="member.home.load-error" message={mbErrorText(sysState.error)} onRetry={sysState.reload} /></Animated.View> : <Empty testID="member.home.no-system" title={t("noSystem")} sub={t("noSystemSub")} />}
       </View>
     );
   }
@@ -179,14 +182,14 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
     <View style={styles.fill}>
       {bar}
       {menu ? (
-        <View style={styles.menuWrap}>
+        <Animated.View pointerEvents="box-none" style={[styles.menuWrap, wide ? styles.menuWide : styles.menuPhone, col]}>
           <Glass pad={false} style={styles.menu}>
             <Row first chevron={false} testID="member.home.gift" title={t("giftTitle")} onPress={() => (setMenu(false), onGift(systemId))} />
             <Row chevron={false} testID={openWeb.testID} title={openWeb.label} onPress={() => (setMenu(false), openWeb.open())} />
           </Glass>
-        </View>
+        </Animated.View>
       ) : null}
-      <View style={styles.pad}>
+      <Animated.View style={[styles.pad, col]}>
         <Glass pad={false} radius={22} style={styles.search}>
           <Icon name="search" size={20} color={c.iconDim} />
           <TextInput
@@ -208,8 +211,9 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
             </Pressable>
           ) : null}
         </Glass>
-      </View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.page} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (clearEarnDenied(), setRefreshing(true), await loadHome(), setRefreshing(false))} tintColor={c.textMuted} />}>
+      </Animated.View>
+      <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => (clearEarnDenied(), setRefreshing(true), await loadHome(), setRefreshing(false))} tintColor={c.textMuted} />}>
+        <Animated.View style={[styles.page, col]}>
         <Msg testID="member.home.msg" text={msg} tone="bad" />
         {error && !showResults ? <LoadError testID="member.home.load-error" denied={isDenied(error)} message={isDenied(error) ? t("denied") : mbErrorText(error)} onRetry={() => void loadHome()} /> : null}
         {showResults ? (
@@ -255,15 +259,17 @@ export function MemberHome({ sys, selectedId, onOpen, onNew, onFulfil, onGift, w
             )}
           </>
         ) : null}
+        </Animated.View>
       </ScrollView>
-      <View style={styles.foot}>
+      <Animated.View style={[styles.foot, col]}>
         {/* ทางเดิม /api/mobile/member/scan */}
         <View style={styles.fill}>
-          <PrimaryButton testID="member.home.scan" label={t("scan")} onPress={() => void scan()} />
+          {/* แผงเปิดอยู่: ปุ่มหลักของจอคือ "ให้แต้ม" ในแผง ⇒ สแกนคนต่อไปเป็นปุ่มรอง */}
+          {selectedId ? <GhostButton testID="member.home.scan" label={t("scan")} onPress={() => void scan()} /> : <PrimaryButton testID="member.home.scan" label={t("scan")} onPress={() => void scan()} />}
         </View>
         {/* สมัครสมาชิกใหม่ · แผงรายละเอียดเปิดอยู่ (แท็บเล็ต) = ซ่อน */}
         {selectedId ? null : <AddFab testID="member.home.new" label={t("newMember")} onPress={() => onNew(systemId)} />}
-      </View>
+      </Animated.View>
       {CameraView ? (
         <Modal visible={camOpen} animationType="slide" onRequestClose={() => setCamOpen(false)}>
           <View style={[styles.cam, { backgroundColor: c.bg.base }]}>
@@ -294,12 +300,14 @@ const styles = StyleSheet.create({
   pad: { paddingHorizontal: 20 },
   page: { paddingHorizontal: 20, paddingBottom: 24 },
   search: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 56, paddingLeft: 16, paddingRight: 6 },
-  searchIn: { flex: 1, fontSize: 17, minHeight: 54 },
+  searchIn: { flex: 1, minWidth: 0, fontSize: 17, minHeight: 54 },
   clear: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   plain: { fontSize: 16, lineHeight: 22, paddingHorizontal: 4 },
   foot: { flexDirection: "row", gap: 12, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14 },
-  menuWrap: { position: "absolute", top: 56, right: 16, width: 220, zIndex: 5 },
-  menu: { overflow: "hidden" },
+  menuWrap: { position: "absolute", zIndex: 5, alignItems: "flex-end", paddingRight: 16 },
+  menuPhone: { top: 56, left: 0, right: 0 },
+  menuWide: { top: 44 },
+  menu: { width: 220, overflow: "hidden" },
   cam: { flex: 1 },
   camBar: { position: "absolute", left: 0, right: 0, top: 0, padding: 20, paddingTop: 52, gap: 12, alignItems: "flex-start" },
   camHint: { alignSelf: "stretch" },

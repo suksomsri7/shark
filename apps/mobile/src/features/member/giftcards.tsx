@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Glass, IconBtn, LoadError, Loading, PrimaryButton, Sheet } from "@/src/components/airy";
+import { Glass, IconBtn, LoadError, Loading, PrimaryButton } from "@/src/components/airy";
+import { MbSheet, SheetOut, type useSheetSlot } from "@/src/components/member/sheetLayer";
 import { Empty, Facts, Field, GhostButton, MbTopBar, Msg, PickChips, Row, TapGuard, Toast, UnitBlock, UnsureBox, useUnitNudge } from "@/src/components/member/parts";
 import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
 import { Text } from "@/src/components/ui/text";
@@ -23,7 +24,7 @@ const STATUS = { ACTIVE: "giftActive", DEPLETED: "giftEmpty", EXPIRED: "giftExpi
 const stay = () => undefined;
 type Buyer = { id: string; name: string };
 
-export function GiftCards({ sys, customerId, openSell, pinCard, wide, onBack, onLock }: { sys?: string; customerId?: string; openSell: boolean; /** เปิดมาเพื่อออก PIN ใหม่ให้บัตรใบนี้ (จากสิทธิ์ของสมาชิก) — ปิดแผ่นแล้วกลับจอเดิม */ pinCard?: PinCard; wide: boolean; onBack: () => void; onLock: (v: boolean) => void }) {
+export function GiftCards({ sys, customerId, openSell, pinCard, wide, slot, onBack, onLock }: { /** แท็บเล็ต: ที่วาดแผ่นเหนือทั้งจอ (SheetLayer) */ slot?: ReturnType<typeof useSheetSlot>; sys?: string; customerId?: string; openSell: boolean; /** เปิดมาเพื่อออก PIN ใหม่ให้บัตรใบนี้ (จากสิทธิ์ของสมาชิก) — ปิดแผ่นแล้วกลับจอเดิม */ pinCard?: PinCard; wide: boolean; onBack: () => void; onLock: (v: boolean) => void }) {
   const { c } = useTheme();
   const t = useMbT();
   const day = useDay();
@@ -114,11 +115,32 @@ export function GiftCards({ sys, customerId, openSell, pinCard, wide, onBack, on
   const fresh = !!card && card.number === typed; // แก้เลขในช่อง = ทิ้งยอดเดิม · พิมพ์เลขเดิมกลับมาต้องดูยอดใหม่ (ยอดอาจถูกใช้ที่หน้าขายไปแล้ว)
   const canPin = !!card && shop.canReissuePin && (card.status === "ACTIVE" || card.status === "DEPLETED"); // ระงับ/หมดอายุ = เซิร์ฟเวอร์ไม่ออก PIN ให้
   const sellLabel = t("giftSellNew");
+  const sheets = (
+    <>
+      {sheet === "sell" ? <SellSheet systemId={systemId} shop={shop} buyer={buyer} units={units} onLock={onLock} onClose={() => setSheet(null)} /> : null}
+      {pin ? <PinSheet systemId={systemId} card={pin} onLock={onLock} onClose={() => (setPin(null), pinCard && onBack())} onDone={() => (setPin(null), pinCard && onBack())} /> : null}
+      {sheet === "reload" && card ? (
+        <ReloadSheet
+          systemId={systemId}
+          shop={shop}
+          card={card}
+          units={units}
+          onClose={() => setSheet(null)}
+          onRefresh={async () => !!(await check(card.number, true))}
+          onDone={(x) => {
+            setSheet(null);
+            setToast(x);
+            void check(card.number, true);
+          }}
+        />
+      ) : null}
+    </>
+  );
   return (
     <View style={styles.fill}>
       {bar}
       {menu ? (
-        <View style={styles.menuWrap}>
+        <View style={[styles.menuWrap, wide && styles.menuWide]}>
           <Glass pad={false} style={styles.menu}>
             <Row first chevron={false} testID={openWeb.testID} title={openWeb.label} onPress={() => (setMenu(false), openWeb.open())} />
           </Glass>
@@ -155,23 +177,7 @@ export function GiftCards({ sys, customerId, openSell, pinCard, wide, onBack, on
         ) : null}
         {toast ? <Toast testID="member.gift.toast" text={toast} onClose={() => setToast(null)} closeLabel={t("close")} bottom={170} wide={wide} /> : null}
       </View>
-      {sheet === "sell" ? <SellSheet systemId={systemId} shop={shop} buyer={buyer} units={units} onLock={onLock} onClose={() => setSheet(null)} /> : null}
-      {pin ? <PinSheet systemId={systemId} card={pin} onLock={onLock} onClose={() => (setPin(null), pinCard && onBack())} onDone={() => (setPin(null), pinCard && onBack())} /> : null}
-      {sheet === "reload" && card ? (
-        <ReloadSheet
-          systemId={systemId}
-          shop={shop}
-          card={card}
-          units={units}
-          onClose={() => setSheet(null)}
-          onRefresh={async () => !!(await check(card.number, true))}
-          onDone={(x) => {
-            setSheet(null);
-            setToast(x);
-            void check(card.number, true);
-          }}
-        />
-      ) : null}
+      {slot ? <SheetOut slot={slot}>{sheets}</SheetOut> : sheets}
     </View>
   );
 }
@@ -263,7 +269,7 @@ function SellSheet({ systemId, shop, buyer, units, onClose, onLock }: { systemId
     const canFix = !sold.pin && shop.canReissuePin && !!sold.giftCardId;
     if (renew) return <PinSheet systemId={systemId} card={{ ref: sold.giftCardId, masked: sold.numberMasked }} firstReason={t("giftPinWhySell")} onLock={stay} onClose={() => setRenew(false)} onDone={() => (setSold(null), onClose())} />;
     return (
-      <Sheet visible onClose={() => setHold(true)} testID="member.sell.sheet" fit>
+      <MbSheet visible onClose={() => setHold(true)} testID="member.sell.sheet">
         <Frame
           bottomInset={insets.bottom}
           head={<Text style={[styles.h2, { color: c.text }]}>{t("giftSold", { b: fmtMoney(sold.satang) })}</Text>}
@@ -285,7 +291,7 @@ function SellSheet({ systemId, shop, buyer, units, onClose, onLock }: { systemId
           <Msg testID={sold.pin ? "member.sell.once" : "member.sell.pin-lost"} text={t(sold.pin ? "giftPinOnce" : canFix ? "giftPinLostFix" : "giftPinLost")} tone="bad" />
           {sold.expiresAt ? <Text style={[styles.body, { color: c.textDim }]}>{t("until", { d: day(sold.expiresAt) })}</Text> : null}
         </Frame>
-      </Sheet>
+      </MbSheet>
     );
   }
 
@@ -294,7 +300,7 @@ function SellSheet({ systemId, shop, buyer, units, onClose, onLock }: { systemId
   const step = pend ? "pend" : confirm ? "confirm" : "form";
   const title = step === "confirm" ? t("giftConfirmSell") : t("giftSellTo");
   return (
-    <Sheet visible onClose={busy ? stay : onClose} testID="member.sell.sheet" fit>
+    <MbSheet visible onClose={busy ? stay : onClose} testID="member.sell.sheet">
       <Frame
         bottomInset={insets.bottom}
         head={<Text style={[styles.h2, { color: c.text }]} numberOfLines={1}>{title}</Text>}
@@ -334,7 +340,7 @@ function SellSheet({ systemId, shop, buyer, units, onClose, onLock }: { systemId
           </>
         )}
       </Frame>
-    </Sheet>
+    </MbSheet>
   );
 }
 
@@ -405,7 +411,7 @@ function ReloadSheet({ systemId, shop, card, units, onClose, onDone, onRefresh }
   const b = pend?.body ?? { satang, pay };
   const step = pend ? "pend" : confirm ? "confirm" : "form";
   return (
-    <Sheet visible onClose={busy ? stay : onClose} testID="member.reload.sheet" fit>
+    <MbSheet visible onClose={busy ? stay : onClose} testID="member.reload.sheet">
       <Frame
         bottomInset={insets.bottom}
         head={
@@ -446,7 +452,7 @@ function ReloadSheet({ systemId, shop, card, units, onClose, onDone, onRefresh }
           </>
         )}
       </Frame>
-    </Sheet>
+    </MbSheet>
   );
 }
 
@@ -458,6 +464,7 @@ const styles = StyleSheet.create({
   hint: { fontSize: 16, lineHeight: 22, paddingHorizontal: 4 },
   foot: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14, gap: 10 },
   menuWrap: { position: "absolute", top: 56, right: 16, width: 220, zIndex: 5 },
+  menuWide: { top: 44 },
   menu: { overflow: "hidden" },
   h2: { fontSize: 19, lineHeight: 26, fontWeight: "700" },
   body: { fontSize: 16, lineHeight: 22 },

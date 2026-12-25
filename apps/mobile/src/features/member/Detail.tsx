@@ -1,13 +1,14 @@
-// สมาชิกรายคน (จอ 2 · แท็บเล็ตจอ 13 ฝั่งขวา) — ใช้ซ้ำทั้งจอโทรศัพท์ [customerId] และช่องขวาของหน้าแรกบนแท็บเล็ต
+// สมาชิกรายคน (จอ 2) — ใช้ซ้ำทั้งจอ [customerId] และแผงเลื่อนจากขวาของหน้าแรกบนแท็บเล็ต (embedded)
 // ปุ่มหลัก "ให้แต้ม" ปุ่มรอง "ประทับตรา" (แสดงเมื่อร้านมีบัตรสะสมตรา) · คนที่เคยได้ 403 ตอนให้แต้ม = "ประทับตรา" เป็นปุ่มหลัก ไม่แสดง "ให้แต้ม" · ชื่อลูกค้าแสดงที่เดียว (ใต้รูป) แถบบนไม่ซ้ำ · "⋯" = เปิดแบบเว็บ
 // ตัวเลข 3 ตัว: แต้ม (wallet.get/members.get) · ตราสะสม (stamps.progress) · เงินในบัตร (wallet.get) — ร้านไม่มีให้ซ่อน
 // M5b: สิทธิ์ที่ใช้ได้ (rights.tsx · ดูอย่างเดียว) · ปุ่มรอง "แลกรางวัล" (redeem.tsx) · "⋯" › ขายบัตรของขวัญ (จอ giftcard)
 // ปุ่ม → คำสั่ง: ให้แต้ม=points.quoteEarn+points.earnPurchase · ประทับ=stamps.add · ย้อนกลับ=stamps.void · แลก=rewards.list+rewards.redeem · แตะของที่รอรับ=ไปจอรอรับของ
-import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { useRouter } from "expo-router";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { BackHandler, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Glass, IconBtn, LoadError, Loading, PrimaryButton } from "@/src/components/airy";
 import { Avatar, GhostButton, MbTopBar, Row, Toast } from "@/src/components/member/parts";
+import { SheetOut, type useSheetSlot } from "@/src/components/member/sheetLayer";
 import { Text } from "@/src/components/ui/text";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
@@ -23,7 +24,7 @@ import { type } from "@/src/theme/tokens";
 type Data = { m: MemberFull; wallet: Wallet | null; cards: StampCard[]; prog: StampProg[]; progOk: boolean };
 const clock = (ms: number): string => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, "0")}`;
 
-export function MemberDetail({ systemId, id, embedded = false, onBack, wide = false, open, onChanged }: { systemId: string; id: string; embedded?: boolean; onBack?: () => void; wide?: boolean; open?: "earn" | "stamp"; /** ทำรายการสำเร็จ/ย้อนแล้ว — ให้รายการฝั่งซ้ายของแท็บเล็ตอัปเดตตาม */ onChanged?: () => void }) {
+export function MemberDetail({ systemId, id, embedded = false, onBack, wide = false, slot, open, onChanged }: { systemId: string; id: string; embedded?: boolean; onBack?: () => void; wide?: boolean; /** แท็บเล็ต: ที่วาดแผ่นเหนือทั้งจอ (SheetLayer) · ไม่ส่ง = วาดในจอนี้ */ slot?: ReturnType<typeof useSheetSlot>; open?: "earn" | "stamp"; /** ทำรายการสำเร็จ/ย้อนแล้ว — ให้รายการข้างหลังแผงของแท็บเล็ตอัปเดตตาม */ onChanged?: () => void }) {
   const { c } = useTheme();
   const t = useMbT();
   const router = useRouter();
@@ -69,6 +70,20 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
     void load();
   }, [load]);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+
+  // แผงของแท็บเล็ต: ปุ่มย้อนของ Android ปิดแผง ไม่ออกจากจอ (เฉพาะเมื่อจอนี้อยู่ข้างหน้า)
+  const back = useRef(onBack);
+  back.current = onBack;
+  useFocusEffect(
+    useCallback(() => {
+      if (!embedded) return;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        back.current?.();
+        return true;
+      });
+      return () => sub.remove();
+    }, [embedded]),
+  );
 
   const show = (d: Done) => {
     if (timer.current) clearTimeout(timer.current);
@@ -121,13 +136,8 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
     timer.current = setTimeout(() => setToast(null), 6000);
   };
 
-  const topRight = (
-    <>
-      <IconBtn testID="member.detail.menu" icon="more-horizontal" label={t("menu")} onPress={() => setMenu((v) => !v)} />
-      {embedded && onBack ? <IconBtn testID="member.detail.close" icon="x" label={t("closeIt")} onPress={onBack} /> : null}
-    </>
-  );
-  const bar = <MbTopBar testID="member.detail" title={data ? "" : t("title")} wide={wide || embedded} onBack={embedded ? undefined : onBack} backLabel={t("back")} right={topRight} />;
+  const topRight = <IconBtn testID="member.detail.menu" icon="more-horizontal" label={t("menu")} onPress={() => setMenu((v) => !v)} />;
+  const bar = <MbTopBar testID="member.detail" title={data ? "" : t("title")} wide={wide} close={embedded} onBack={onBack} backLabel={t(embedded ? "closeIt" : "back")} right={topRight} />;
 
   if (error && !data) {
     return (
@@ -166,12 +176,21 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
   // ปุ่มแลกแสดงเมื่อเซิร์ฟเวอร์บอกว่าคนนี้แลกให้ลูกค้าได้เท่านั้น (Q4: ต้องส่งมอบของได้) · เคยได้ 403 = ซ่อน
   const canRedeem = !!wallet?.can.redeem && !noRedeem;
   const who = { id: m.id, name: m.name, tier: m.tier, points };
+  // key ต่อคน: แผ่นที่ส่งขึ้น SheetLayer ต้องไม่ถือยอดที่พิมพ์/รายการค้างของคนก่อน
+  const sheets = (
+    <Fragment key={`${systemId}:${id}`}>
+      <PointsSheet open={sheet === "earn"} onClose={() => setSheet(null)} systemId={systemId} who={who} units={units} allowed={earn.allowed} onDenied={earn.deny} onDone={show} onRefresh={() => load()} />
+      <RedeemSheet open={sheet === "redeem"} onClose={() => setSheet(null)} systemId={systemId} who={who} tierId={m.tier?.id ?? null} progress={prog} progOk={progOk} units={units} onDenied={() => setNoRedeem(true)} onDone={show} onRefresh={() => load("prog").then((ok) => (onChanged?.(), ok))} />
+      <RightSheet systemId={systemId} right={right} onClose={() => setRight(null)} onNewPin={(card, masked) => (setRight(null), router.push({ pathname: "/member/giftcard", params: { sys: systemId, open: "pin", card, masked } }))} />
+      <StampSheet open={sheet === "stamp"} onClose={() => setSheet(null)} systemId={systemId} who={who} cards={usable} progress={prog} units={units} onOpenWeb={() => (setSheet(null), openWeb.open())} onDone={show} onRefresh={() => load("prog")} />
+    </Fragment>
+  );
 
   return (
     <View style={styles.fill}>
       {bar}
       {menu ? (
-        <View style={styles.menuWrap}>
+        <View style={[styles.menuWrap, wide && styles.menuWide]}>
           <Glass pad={false} style={styles.menu}>
             {data?.wallet?.can.sellGiftCard ? <Row first testID="member.detail.gift" title={t("giftSellTo")} chevron={false} onPress={() => (setMenu(false), router.push({ pathname: "/member/giftcard", params: { sys: systemId, customerId: id, open: "sell" } }))} /> : null}
             <Row first={!data?.wallet?.can.sellGiftCard} testID={openWeb.testID} title={openWeb.label} chevron={false} left={null} onPress={() => (setMenu(false), openWeb.open())} />
@@ -218,11 +237,8 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
           </>
         )}
       </View>
-      {toast ? <Toast testID="member.detail.toast" text={toast.text} bad={toast.bad} action={toast.eventId ? (toast.unsure ? t("recheck") : toast.until ? `${t("undo")} ${clock(Math.max(0, toast.until - now))}` : t("undo")) : undefined} onAction={() => void undo()} onClose={() => setToast(null)} closeLabel={t("close")} bottom={wide || embedded ? 150 : 170} wide={embedded} /> : null}
-      <PointsSheet open={sheet === "earn"} onClose={() => setSheet(null)} systemId={systemId} who={who} units={units} allowed={earn.allowed} onDenied={earn.deny} onDone={show} onRefresh={() => load()} />
-      <RedeemSheet open={sheet === "redeem"} onClose={() => setSheet(null)} systemId={systemId} who={who} tierId={m.tier?.id ?? null} progress={prog} progOk={progOk} units={units} onDenied={() => setNoRedeem(true)} onDone={show} onRefresh={() => load("prog").then((ok) => (onChanged?.(), ok))} />
-      <RightSheet systemId={systemId} right={right} onClose={() => setRight(null)} onNewPin={(card, masked) => (setRight(null), router.push({ pathname: "/member/giftcard", params: { sys: systemId, open: "pin", card, masked } }))} />
-      <StampSheet open={sheet === "stamp"} onClose={() => setSheet(null)} systemId={systemId} who={who} cards={usable} progress={prog} units={units} onOpenWeb={() => (setSheet(null), openWeb.open())} onDone={show} onRefresh={() => load("prog")} />
+      {toast ? <Toast testID="member.detail.toast" text={toast.text} bad={toast.bad} action={toast.eventId ? (toast.unsure ? t("recheck") : toast.until ? `${t("undo")} ${clock(Math.max(0, toast.until - now))}` : t("undo")) : undefined} onAction={() => void undo()} onClose={() => setToast(null)} closeLabel={t("close")} bottom={wide ? 150 : 170} /> : null}
+      {slot ? <SheetOut slot={slot}>{sheets}</SheetOut> : sheets}
     </View>
   );
 }
@@ -243,5 +259,6 @@ const styles = StyleSheet.create({
   half: { flex: 1 },
   foot: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 14, gap: 10 },
   menuWrap: { position: "absolute", top: 56, right: 16, width: 220, zIndex: 5 },
+  menuWide: { top: 44 },
   menu: { overflow: "hidden" },
 });

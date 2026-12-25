@@ -2,6 +2,7 @@
 // ใช้ (จากรากรีโป):
 //   bash scripts/iso.sh env QC_PREPARE=1 node apps/mobile/qc/shoot-member-m5a.mjs                      (export --dev + ถ่ายทุกภาพ)
 //   bash scripts/iso.sh env QC_PREPARE=1 QC_SKIP_EXPORT=1 SHOTS=home-phone-light-th node apps/mobile/qc/shoot-member-m5a.mjs
+// ภาพแท็บเล็ตไปที่ ledger/native-plan/member/m5-tablet-shots (QC_TAB_OUT)
 // ตัวแปร: QC_COPY (ปริยาย /root/qc-shark-mobile-m5a) · QC_OUT (ปริยาย <repo>/ledger/native-plan/member/m5a-shots) · QC_PORT (4742) · SHOTS (คั่น ,)
 import puppeteer from "/root/dive3d/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js";
 import { execSync } from "node:child_process";
@@ -17,7 +18,9 @@ const COPY = process.env.QC_COPY ?? "/root/qc-shark-mobile-m5a";
 const BASE_MODULES = process.env.QC_NODE_MODULES ?? "/root/projects/shark-in-th/apps/mobile/node_modules";
 const PORT = Number(process.env.QC_PORT ?? 4742);
 const NOW = "2026-12-24T09:00:00+07:00";
-mkdirSync(OUT, { recursive: true });
+/** ภาพแท็บเล็ตของทั้งสองชุดอยู่ที่เดียว */
+const TAB_OUT = resolve(process.env.QC_TAB_OUT ?? join(REPO_MOBILE, "../../ledger/native-plan/member/m5-tablet-shots"));
+for (const d of [OUT, TAB_OUT]) mkdirSync(d, { recursive: true });
 
 // ───────── ข้อมูล mock ─────────
 const SYS = "ms1";
@@ -56,13 +59,18 @@ const SYSTEMS = { items: [{ key: "s-ms1", kind: "system", code: "MEMBER", href: 
 
 // ───────── จอที่ถ่าย ─────────
 // steps: {wait} {tap} {type:[testID,text]} {sleep}
-const P = { w: 390, h: 844 }, T = { w: 1180, h: 820 };
+const P = { w: 390, h: 844 }, T = { w: 1180, h: 820 }, PT = { w: 820, h: 1180 };
 const mk = (screen, route, steps, o = {}) => ["light", "dark"].filter((m) => !o.only || o.only.includes(m)).flatMap((mode) => [["th"], ...(o.en ? [["en"]] : [])].map(([lang]) => ({ name: `${screen}-${o.tab ? "tablet" : "phone"}-${mode}-${lang}`, route, dark: mode === "dark", lang, tab: !!o.tab, flags: o.flags ?? {}, steps })));
 const D = `?sys=${SYS}`;
 const M1 = `/member/m1${D}`;
 const EOPEN = [{ wait: "member.detail.earn" }, { sleep: 500 }, { tap: "member.detail.earn" }];
 const EARN = [...EOPEN, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }];
 const FUL = [{ wait: "member.fulfil.item.r1" }, { tap: "member.fulfil.item.r1" }, { tap: "member.fulfil.deliver" }];
+/** แท็บเล็ต: แนวนอน/แนวตั้ง × สว่าง/มืด */
+const HOME = { wait: "member.home.recent.m1" };
+const OPEN = [HOME, { tap: "member.home.recent.m1" }, { wait: "member.detail.earn" }, { sleep: 500 }, { absent: ["member.home.new"] }];
+const tab = (screen, steps, only = ["land-light", "land-dark", "port-light", "port-dark"]) => only.map((k) => ({ name: `${screen}-tablet-${k}-th`, route: `/member${D}`, tab: true, size: k.startsWith("port") ? PT : T, dark: k.endsWith("dark"), flags: {}, steps }));
+const tab1 = (screen, steps, o = {}) => ({ ...tab(screen, steps, ["land-light"])[0], ...o });
 const SHOTS = [
   ...mk("home", `/member${D}`, [{ wait: "member.home.scan" }, { wait: "member.home.recent.m1" }], { en: true }),
   ...mk("detail", `/member/m1${D}`, [{ wait: "member.detail.earn" }, { wait: "member.detail.stat.points" }, { sleep: 600 }], { en: true }),
@@ -134,14 +142,26 @@ const SHOTS = [
   { name: "r5-fulfil-relogin-other-phone-light-th", route: `/member/fulfil${D}`, flags: { unsureFulfil: 1 }, steps: [...FUL, { wait: "member.fulfil.unsure" }, { relogin: "u2" }, { go: `/member/fulfil${D}` }, { wait: "member.fulfil.item.r1" }, { gone: "member.fulfil.unsure" }, { sleep: 500 }, ...FUL, { wait: "member.fulfil.unsure" }, { keys: ["/fulfil", "AB"] }, { sleep: 400 }] },
   { name: "r5-fulfil-switch-inplace-phone-light-th", route: `/member/fulfil${D}`, flags: { unsureFulfil: 1 }, steps: [...FUL, { wait: "member.fulfil.unsure" }, { switchUser: "u2" }, { gone: "member.fulfil.unsure" }, { wait: "member.fulfil.item.r1" }, { sleep: 500 }] },
   { name: "r5-fulfil-stale-phone-light-th", route: `/member/fulfil${D}`, flags: { unsureFulfil: 1, redsFailAfter: 1 }, steps: [...FUL, { wait: "member.fulfil.unsure" }, { tap: "member.fulfil.recheck" }, { wait: "member.fulfil.unsure.done" }, { sleep: 800 }, { disabled: ["member.fulfil.unsure.retry", true] }, { gone: "member.fulfil.msg" }] },
-  { name: "home-nopick-tablet-light-th", route: `/member${D}`, tab: true, flags: {}, steps: [{ wait: "member.home.new" }, { wait: "member.home.recent.m1" }, { sleep: 600 }] },
-  { name: "home-pick-close-tablet-light-th", route: `/member${D}`, tab: true, flags: {}, steps: [{ wait: "member.home.new" }, { tap: "member.home.recent.m1" }, { wait: "member.detail.earn" }, { gone: "member.home.new" }, { tap: "member.detail.close" }, { wait: "member.home.new" }, { tap: "member.home.new" }, { wait: "member.new.name" }, { sleep: 500 }] },
-  // แท็บเล็ต 1024+ (สว่าง) — 1 ภาพต่อจอที่แตะ
-  { name: "home-tablet-light-th", route: `/member${D}&pick=m1`, tab: true, flags: {}, steps: [{ wait: "member.detail.earn" }, { wait: "member.home.recent.m1" }, { sleep: 800 }] },
-  { name: "earn-tablet-light-th", route: `/member${D}&pick=m1`, tab: true, flags: {}, steps: [{ wait: "member.detail.earn" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1500 }] },
-  { name: "stamp-tablet-light-th", route: `/member${D}&pick=m1`, tab: true, flags: {}, steps: [{ wait: "member.detail.stamp" }, { tap: "member.detail.stamp" }, { wait: "member.stamp.submit" }, { sleep: 800 }] },
+  // แท็บเล็ต: รายการเต็มจอ · แตะ = แผงเลื่อนจากขวา · แผ่นอยู่เหนือทั้งจอ (แนวเดียวกับบอร์ดงาน)
+  ...tab("home", [{ wait: "member.home.new" }, { wait: "member.home.recent.m1" }, { absent: ["member.panel", "member.split", "member.split.pick"] }, { sleep: 400 }]),
+  ...tab("panel", OPEN),
+  tab1("panel-slide", [HOME, { frames: ["member.home.recent.m1", "in"] }, { wait: "member.detail.earn" }, { frames: ["member.home.recent.m2", "still"] }, { wait: "member.detail.rights-empty" }, { sleep: 400 }]),
+  tab1("panel-closed", [...OPEN, { frames: ["member.detail.close", "out"] }, { wait: "member.home.new" }, { absent: ["member.panel"] }, { sleep: 400 }]),
+  tab1("panel-closed-new", [...OPEN, { tap: "member.detail.close" }, { gone: "member.panel" }, { tap: "member.home.new" }, { wait: "member.new.name" }, { sleep: 500 }]),
+  tab1("panel-turn", [...OPEN, { view: PT }, { apart: ["member.home.recent.m1", "member.panel"] }], { note: "เปิดแนวนอนแล้วหมุนเป็นแนวตั้ง" }),
+  tab1("panel-pick", [{ wait: "member.detail.earn" }, { wait: "member.home.recent.m1" }, { sleep: 800 }], { route: `/member${D}&pick=m1` }),
+  tab1("home-menu", [HOME, { tap: "member.home.menu" }, { wait: "member.home.gift" }, { sleep: 300 }]),
+  tab1("panel-menu", [...OPEN, { tap: "member.detail.menu" }, { sleep: 400 }]),
+  ...tab("earn", [...OPEN, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { overAll: "member.earn.sheet" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1500 }]),
+  ...tab("stamp", [...OPEN, { tap: "member.detail.stamp" }, { wait: "member.stamp.submit" }, { overAll: "member.stamp.sheet" }, { sleep: 800 }], ["land-light"]),
+  // ยอดที่พิมพ์ให้คนหนึ่งต้องไม่ติดไปอีกคน
+  tab1("earn-other", [...OPEN, { tap: "member.detail.earn" }, { type: ["member.earn.amount", "1200"] }, { tapXY: [30, 30] }, { gone: "member.earn.sheet" }, { tap: "member.home.recent.m2" }, { wait: "member.detail.rights-empty" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { value: ["member.earn.amount", ""] }, { sleep: 500 }]),
+  tab1("earn-unsure", [...OPEN, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1200 }, { tap: "member.earn.submit" }, { wait: "member.earn.unsure" }, { tap: "member.earn.recheck" }, { wait: "member.detail.toast" }, { keys: ["/points/earn-purchase", "AA"] }, { sleep: 1000 }], { flags: { unsureEarnOnce: 1 } }),
+  ...tab("earn-done", [HOME, { type: ["member.home.search", "สมหญิง"] }, { tap: "member.home.result.m1" }, { wait: "member.detail.earn" }, { sleep: 400 }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1500 }, { tap: "member.earn.submit" }, { wait: "member.detail.toast" }, { sleep: 2500 }], ["land-light", "port-light"]),
+  // ลิงก์ตรง (หลังสมัคร · จากแชทลูกค้า) = คอลัมน์กลางจอ
+  tab1("detail-direct", [{ wait: "member.detail.earn" }, { sleep: 600 }], { route: M1 }),
+  tab1("detail-direct-earn", [{ wait: "member.detail.earn" }, { sleep: 600 }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { overAll: "member.earn.sheet" }, { sleep: 500 }], { route: M1 }),
   { name: "fulfil-tablet-light-th", route: `/member/fulfil${D}`, tab: true, flags: { units: 1 }, steps: [{ wait: "member.fulfil.item.r1" }, { tap: "member.fulfil.item.r1" }, { sleep: 600 }] },
-  { name: "earn-tablet-done-light-th", route: `/member${D}&pick=m1`, tab: true, flags: {}, steps: [{ wait: "member.detail.earn" }, { type: ["member.home.search", "สมหญิง"] }, { wait: "member.home.result.m1" }, { tap: "member.detail.earn" }, { wait: "member.earn.amount" }, { type: ["member.earn.amount", "1200"] }, { sleep: 1500 }, { tap: "member.earn.submit" }, { wait: "member.detail.toast" }, { sleep: 2500 }] },
   { name: "new-tablet-light-th", route: `/member/new${D}`, tab: true, flags: { units: 1 }, steps: [{ wait: "member.new.name" }, { sleep: 500 }] },
 ];
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
@@ -203,7 +223,7 @@ const results = [];
 try {
   for (const spec of SHOTS) {
     if (ONLY && !ONLY.has(spec.name)) continue;
-    const size = spec.tab ? T : P;
+    const size = spec.size ?? (spec.tab ? T : P);
     const flags = spec.flags ?? {};
     const page = await browser.newPage();
     await page.setViewport({ width: size.w, height: size.h, deviceScaleFactor: 2 });
@@ -386,6 +406,23 @@ try {
         if (st.type) { const el = await page.waitForSelector(`[data-testid="${st.type[0]}"]`, { timeout: 20000 }); await el.click(); await page.keyboard.type(st.type[1], { delay: 30 }); await sleep(400); }
         if (st.sleep) await sleep(st.sleep);
         if (st.probe) probes.push(`${st.probe}: ` + (await page.evaluate((id) => { const e = document.querySelector(`[data-testid="${id}"]`); return e ? `exists disabled=${e.getAttribute("aria-disabled") ?? e.disabled ?? "none"}` : "absent"; }, st.probe)));
+        if (st.absent) { const l = await page.evaluate((ids) => ids.filter((id) => document.querySelector(`[data-testid="${id}"]`)), st.absent); if (l.length) throw new Error(`ยังอยู่: ${l}`); }
+        if (st.apart) { const hit = await page.evaluate(([a, b]) => { const [x, y] = [a, b].map((id) => document.querySelector(`[data-testid="${id}"]`).getBoundingClientRect()); return x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1; }, st.apart); if (hit) throw new Error("ทับกัน"); }
+        // แผ่นอยู่เหนือทั้งจอ: ม่านเต็มจอ (รวมรางซ้าย+แผง) และเป็นของบนสุดที่มุมทุกมุม
+        if (st.overAll) { const ok = await page.evaluate((id) => { const d = document.querySelector(`[data-testid="${id}-dim"]`), r = d.getBoundingClientRect(); return r.x === 0 && r.y === 0 && r.width === innerWidth && r.height === innerHeight && [[5, 5], [innerWidth - 5, 5], [5, innerHeight - 5], [innerWidth - 5, innerHeight - 5]].every(([x, y]) => document.elementFromPoint(x, y) === d); }, st.overAll); if (!ok) throw new Error("ม่านไม่คลุมเต็มจอ"); }
+        if (st.value) { const v = await page.evaluate((id) => document.querySelector(`[data-testid="${id}"]`).value, st.value[0]); if (v !== st.value[1]) throw new Error(`value=${v}`); }
+        if (st.view) { await page.setViewport({ width: st.view.w, height: st.view.h, deviceScaleFactor: 2 }); await sleep(900); }
+        if (st.frames) {
+          // ตำแหน่งซ้ายของแผงทุกเฟรม 900 ms หลังแตะ: in = เลื่อนเข้าทางเดียวจากขวา · out = เลื่อนออกแล้วหายจากจอ · still = เปลี่ยนคนโดยไม่เลื่อนซ้ำ
+          const [id, want] = st.frames;
+          const xs = await page.evaluate(async (id2) => { document.querySelector(`[data-testid="${id2}"]`).click(); const out = [], t0 = performance.now(); while (performance.now() - t0 < 900) { await new Promise(requestAnimationFrame); const p2 = document.querySelector('[data-testid="member.panel"]'); out.push(p2 ? Math.round(p2.getBoundingClientRect().x) : null); } return out; }, id);
+          const seen = xs.filter((v) => v !== null), n = new Set(seen).size;
+          const mono = seen.every((v, i) => !i || (want === "out" ? v >= seen[i - 1] : v <= seen[i - 1]));
+          const good = want === "in" ? n >= 6 && mono && seen[0] > seen.at(-1) + 200 : want === "out" ? n >= 5 && mono && xs.at(-1) === null : n === 1;
+          probes.push(`panel ${want}: ${n} ตำแหน่ง ${seen[0]}→${seen.at(-1)}`);
+          if (!good) throw new Error(`เลื่อนแผงผิด ${JSON.stringify([...new Set(xs)])}`);
+        }
+        if (st.tapXY) { await page.mouse.click(...st.tapXY); await sleep(500); }
         if (st.gone) await page.waitForFunction((id) => !document.querySelector(`[data-testid="${id}"]`), { timeout: 15000 }, st.gone);
         if (st.disabled) { const d = await page.evaluate((id) => { const e = document.querySelector(`[data-testid="${id}"]`); return e ? e.getAttribute("aria-disabled") === "true" || !!e.disabled : null; }, st.disabled[0]); probes.push(`${st.disabled[0]}: disabled=${d}`); if (d !== st.disabled[1]) throw new Error(`disabled=${d}`); }
         // ลำดับรหัสกันกดซ้ำของงานเขียน เช่น "ABA" = คำขอที่ 3 ใช้รหัสเดียวกับคำขอแรก
@@ -399,7 +436,7 @@ try {
     }
     await page.evaluate(() => document.fonts.ready).catch(() => {});
     await sleep(800);
-    await page.screenshot({ path: join(OUT, `${spec.name}.png`) });
+    await page.screenshot({ path: join(spec.tab ? TAB_OUT : OUT, `${spec.name}.png`) });
     const texts = String(await page.evaluate(() => document.body.innerText).catch(() => "")).slice(0, 700).replace(/\n+/g, " | ");
     await page.close();
     results.push({ name: spec.name, probes, errors, consoleErr: [...new Set(consoleErr)], unmocked: [...new Set(unmocked)], calls, texts });

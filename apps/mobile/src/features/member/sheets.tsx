@@ -1,11 +1,12 @@
-// แผ่นล่างของจอสมาชิกรายคน (ใช้ Sheet กลาง): ให้แต้ม (points.quoteEarn แสดงล่วงหน้า → points.earnPurchase) · ประทับตรา (stamps.add)
+// แผ่นล่างของจอสมาชิกรายคน (ใช้ MbSheet: โทรศัพท์ = Sheet กลาง): ให้แต้ม (points.quoteEarn แสดงล่วงหน้า → points.earnPurchase) · ประทับตรา (stamps.add)
 // ผลตอบรับอยู่ในจอ (ห้าม Alert) · รายการที่ยังไม่รู้ผลถูกตรึง "รหัสกันกดซ้ำ + เนื้อคำขอ" ไว้ (pinOpen) ตั้งแต่กดครั้งแรกจนรู้ผลชัดเจน
 //   ⇒ ปุ่มทำรายการถูกแทนด้วย "ตรวจอีกครั้ง" (ยิงเนื้อเดิม รหัสเดิม) · ตรวจแล้วยังไม่รู้ = โชว์ตัวเลขจริง + ทางออก 2 ทาง
 // โครงแผ่น: หัว (ติดบน) · เนื้อกลางเลื่อนได้ · ท้าย (ข้อความ + ปุ่มหลัก ติดล่าง) — หัวและปุ่มหลักเห็นเสมอ
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Icon, PrimaryButton, Sheet } from "@/src/components/airy";
+import { Icon, PrimaryButton } from "@/src/components/airy";
+import { MbSheet } from "@/src/components/member/sheetLayer";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Avatar, ChipScroll, Field, GhostButton, Msg, TapGuard, UnitBlock, UnsureBox, useUnitNudge } from "@/src/components/member/parts";
 import { Text } from "@/src/components/ui/text";
@@ -170,11 +171,11 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
 
   if (!allowed) {
     return (
-      <Sheet visible={open} onClose={onClose} testID="member.earn.sheet" fit>
+      <MbSheet visible={open} onClose={onClose} testID="member.earn.sheet">
         <Frame bottomInset={insets.bottom} head={head} foot={<GhostButton testID="member.earn.denied-close" label={t("closeIt")} onPress={onClose} />}>
           <Msg testID="member.earn.denied" text={`${t("earnDenied")} · ${t("earnDeniedSub")}`} tone="bad" />
         </Frame>
-      </Sheet>
+      </MbSheet>
     );
   }
 
@@ -205,7 +206,7 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
     </>
   );
   return (
-    <Sheet visible={open} onClose={onClose} testID="member.earn.sheet" fit>
+    <MbSheet visible={open} onClose={onClose} testID="member.earn.sheet">
       <Frame bottomInset={insets.bottom} head={head} foot={foot}>
         {pend ? (
           <Text testID="member.earn.pending" style={[styles.body16, { color: c.text }]}>
@@ -256,7 +257,7 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
           </>
         )}
       </Frame>
-    </Sheet>
+    </MbSheet>
   );
 }
 
@@ -416,7 +417,7 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
   ) : null;
 
   return (
-    <Sheet visible={open} onClose={onClose} testID="member.stamp.sheet" fit>
+    <MbSheet visible={open} onClose={onClose} testID="member.stamp.sheet">
       <Frame bottomInset={insets.bottom} head={head} foot={foot}>
         <UnitBlock testID="member.stamp.unit" units={{ ...units, setUnit: (id) => (units.setUnit(id), setIdx(0), setPin("")) }} label={t("unitLabel")} failText={t("unitsFail")} retryLabel={t("retry")} hot={un.hot} hotLabel={t("pickUnitDo")} />
         {usable.length === 0 ? (
@@ -477,7 +478,7 @@ export function StampSheet({ open, onClose, systemId, who, cards, progress, unit
           </>
         )}
       </Frame>
-    </Sheet>
+    </MbSheet>
   );
 }
 

@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { LoadError, Loading, PrimaryButton, Sheet } from "@/src/components/airy";
+import { LoadError, Loading, PrimaryButton } from "@/src/components/airy";
+import { MbSheet } from "@/src/components/member/sheetLayer";
 import { Avatar, Empty, Facts, GhostButton, List, Msg, Row, UnitBlock, UnsureBox, useUnitNudge } from "@/src/components/member/parts";
 import { QrView } from "@/src/components/member/qr";
 import { Text } from "@/src/components/ui/text";
@@ -172,7 +173,7 @@ export function RedeemSheet({ open, onClose, systemId, who, tierId, progress, pr
   // ───── ผล: รหัสรับของ ─────
   if (done) {
     return (
-      <Sheet visible={open} onClose={busy ? stay : finish} testID="member.redeem.sheet" fit>
+      <MbSheet visible={open} onClose={busy ? stay : finish} testID="member.redeem.sheet">
         <Frame
           bottomInset={insets.bottom}
           head={
@@ -198,7 +199,7 @@ export function RedeemSheet({ open, onClose, systemId, who, tierId, progress, pr
           <Text style={[styles.body, { color: c.textDim }]}>{t("redeemShow")}</Text>
           {done.r.expiresAt ? <Text style={[styles.body, { color: c.text }]}>{t("redeemUntil", { d: day(done.r.expiresAt) })}</Text> : null}
         </Frame>
-      </Sheet>
+      </MbSheet>
     );
   }
 
@@ -213,11 +214,11 @@ export function RedeemSheet({ open, onClose, systemId, who, tierId, progress, pr
   );
   if (denied) {
     return (
-      <Sheet visible={open} onClose={onClose} testID="member.redeem.sheet" fit>
+      <MbSheet visible={open} onClose={onClose} testID="member.redeem.sheet">
         <Frame bottomInset={insets.bottom} head={head} foot={<GhostButton testID="member.redeem.denied-close" label={t("closeIt")} onPress={onClose} />}>
           <Msg testID="member.redeem.denied" text={t("redeemDenied")} tone="bad" />
         </Frame>
-      </Sheet>
+      </MbSheet>
     );
   }
 
@@ -228,7 +229,7 @@ export function RedeemSheet({ open, onClose, systemId, who, tierId, progress, pr
     const before = Number(pend.meta?.before ?? 0);
     const fact = !numsOk ? t("factStale") : byStamps ? (card ? t("factStamps", { b: before, n: card.stamps, slots: card.slots }) : null) : t("factPoints", { b: fmtNum(before), n: fmtNum(who.points) });
     return (
-      <Sheet visible={open} onClose={busy ? stay : onClose} testID="member.redeem.sheet" fit>
+      <MbSheet visible={open} onClose={busy ? stay : onClose} testID="member.redeem.sheet">
         <Frame
           bottomInset={insets.bottom}
           head={head}
@@ -242,7 +243,7 @@ export function RedeemSheet({ open, onClose, systemId, who, tierId, progress, pr
         >
           <Text testID="member.redeem.pending" style={[styles.body, { color: c.text }]}>{t("pendRedeem", { name: String(pend.meta?.name ?? "") })}</Text>
         </Frame>
-      </Sheet>
+      </MbSheet>
     );
   }
 
@@ -252,7 +253,7 @@ export function RedeemSheet({ open, onClose, systemId, who, tierId, progress, pr
     const card = progress.find((p) => p.cardId === picked.stampCardId);
     const after = costOf(picked.pointsCost > 0 ? who.points - picked.pointsCost : 0, picked.stampsCost > 0 && card ? card.stamps - picked.stampsCost : 0);
     return (
-      <Sheet visible={open} onClose={busy ? stay : onClose} testID="member.redeem.sheet" fit>
+      <MbSheet visible={open} onClose={busy ? stay : onClose} testID="member.redeem.sheet">
         <Frame
           bottomInset={insets.bottom}
           head={
@@ -272,13 +273,13 @@ export function RedeemSheet({ open, onClose, systemId, who, tierId, progress, pr
           <Facts testID="member.redeem.facts" rows={[{ k: t("redeemUse"), v: cost, big: true }, { k: t("redeemAfter"), v: after }, ...(picked.pickupDays > 0 ? [{ k: t("redeemPickup"), v: t("days", { n: picked.pickupDays }) }] : [])]} />
           {picked.description ? <Text style={[styles.body, { color: c.textDim }]}>{picked.description}</Text> : null}
         </Frame>
-      </Sheet>
+      </MbSheet>
     );
   }
 
   // ───── รายการ ─────
   return (
-    <Sheet visible={open} onClose={onClose} testID="member.redeem.sheet" fit>
+    <MbSheet visible={open} onClose={onClose} testID="member.redeem.sheet">
       <Frame bottomInset={insets.bottom} head={head} foot={<Msg testID="member.redeem.error" text={error} tone="bad" />}>
         <UnitBlock testID="member.redeem.unit" units={units} label={t("unitLabel")} failText={t("unitsFail")} retryLabel={t("retry")} hot={un.hot} hotLabel={t("pickUnitDo")} />
         {loadErr ? (
@@ -306,7 +307,7 @@ export function RedeemSheet({ open, onClose, systemId, who, tierId, progress, pr
           </List>
         )}
       </Frame>
-    </Sheet>
+    </MbSheet>
   );
 }
 

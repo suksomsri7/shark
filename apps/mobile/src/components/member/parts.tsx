@@ -2,20 +2,26 @@
 // ของกลางที่ยังขาด (จดใน REQUESTS): ปุ่มรอง · แถวรายการ · แถบแจ้งผล — ที่นี่เป็นของชั่วคราวจนฐานย้ายเข้ากลาง
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Glass, Icon, IconBtn, TopBar, type IconName } from "@/src/components/airy";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
 import { type } from "@/src/theme/tokens";
 
-/** หัวจอ: ปุ่มกลับ (ไม่ใส่ = ไม่มี) · ชื่อชิดซ้าย · ปุ่มขวา */
-export function MbTopBar({ title, wide, onBack, backLabel, right, testID }: { title: string; wide?: boolean; onBack?: () => void; backLabel?: string; right?: ReactNode; testID: string }) {
+/** AiryScreen เว้นบนอย่างน้อย 47 (แถบสถานะโทรศัพท์) · แท็บเล็ตสูง 24 ⇒ ดึงหัวจอขึ้นเท่าส่วนที่เกิน (เท่าหัวจอบอร์ดงาน) */
+const SCREEN_MIN_TOP = 47;
+const TABLET_TOP = 24;
+
+/** หัวจอ: ปุ่มกลับ (ไม่ใส่ = ไม่มี · `close` = ปุ่ม x ของแผงแท็บเล็ต) · ชื่อชิดซ้าย · ปุ่มขวา */
+export function MbTopBar({ title, wide, close, onBack, backLabel, right, testID }: { title: string; wide?: boolean; close?: boolean; onBack?: () => void; backLabel?: string; right?: ReactNode; testID: string }) {
   const { c } = useTheme();
+  const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.top, wide && styles.topWide]}>
+    <View style={[styles.top, wide && [styles.topWide, { marginTop: Math.max(insets.top, TABLET_TOP) - Math.max(insets.top, SCREEN_MIN_TOP) }]]}>
       <TopBar
-        left={onBack ? <IconBtn testID={`${testID}.back`} icon="chevron-left" label={backLabel} onPress={onBack} /> : <View />}
+        left={onBack ? <IconBtn testID={`${testID}.${close ? "close" : "back"}`} icon={close ? "x" : "chevron-left"} label={backLabel} onPress={onBack} /> : <View />}
         center={
-          <Text accessibilityRole="header" style={[styles.title, wide && styles.titleWide, { color: c.text }]} numberOfLines={1}>
+          <Text accessibilityRole="header" style={[styles.title, wide && styles.titleWide, wide && !onBack && styles.titleFlush, { color: c.text }]} numberOfLines={1}>
             {title}
           </Text>
         }
@@ -298,6 +304,7 @@ const styles = StyleSheet.create({
   top: { paddingHorizontal: 12 },
   topWide: { height: 64, justifyContent: "center", paddingRight: 20 },
   title: { alignSelf: "stretch", fontSize: 19, lineHeight: 26, fontWeight: "700" },
+  titleFlush: { marginLeft: -40 }, // ไม่มีปุ่มกลับ (แท็บเล็ต): TopBar กลางยังเว้นที่ปุ่ม 44 — ดึงชื่อมาชิดแนวคอลัมน์
   titleWide: { fontSize: 22, lineHeight: 30 },
   fab: { width: 60, height: 60, borderRadius: 30, alignItems: "center", justifyContent: "center" },
   avatar: { alignItems: "center", justifyContent: "center" },

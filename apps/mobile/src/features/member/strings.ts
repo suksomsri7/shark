@@ -45,7 +45,6 @@ const th = {
   scanHint: "ส่องกล้องไปที่ QR บนบัตรสมาชิกของลูกค้า",
   scanOtherSys: "ระบบสมาชิกนี้ยังสแกนบัตรไม่ได้ — พิมพ์รหัสบัตรในช่องค้นหาแทน",
   newMember: "สมัครสมาชิกใหม่",
-  pickOne: "เลือกสมาชิกทางซ้าย หรือสแกนบัตรเพื่อเริ่ม",
   // สมาชิกรายคน
   tierLine: "ระดับ{tier}",
   statPoints: "แต้ม",
@@ -360,7 +359,6 @@ const en: Record<keyof typeof th, string> = {
   scanHint: "Point the camera at the QR on the customer's card",
   scanOtherSys: "Card scanning is not available for this member system yet — type the card code in the search box instead",
   newMember: "New member",
-  pickOne: "Pick a member on the left, or scan a card to start",
   tierLine: "{tier} tier",
   statPoints: "Points",
   statStamps: "Stamps",
