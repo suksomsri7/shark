@@ -39,6 +39,7 @@ const ASSISTANT_READ_SCOPES = [
   "crm.contact.read", "crm.company.read", "crm.deal.read", "crm.activity.read", "crm.record.read", "crm.report.view", "crm.email.read", "crm.commission.view",
   "crm.contact.merge", "crm.company.merge", "crm.quota.manage", "crm.commission.approve", "crm.sequence.manage", "crm.assignment.manage",
   "crm.score.manage", "crm.tracking.manage", "crm.automation.manage", "crm.portal.manage",
+  "crm.activity.create", // native C2a ▸ op อ่าน `activities.calls.prompt` ใช้คีย์ของแผ่นบันทึกสาย — ผู้ช่วยยังรันเองได้เฉพาะ op อ่าน ◂
 ] as const;
 
 /** "ใครกำลังเรียก tool นี้" — ก้อนเดียวใช้ทั้งตอนผู้ช่วยเสนอและตอนคนกดยืนยัน */
@@ -286,6 +287,11 @@ function trimResult(value: unknown): unknown {
 
 const baht = (satang: number) => `฿${(satang / 100).toLocaleString("th-TH")}`;
 
+const thaiWhen = (v: unknown): string => {
+  const d = v instanceof Date ? v : new Date(String(v));
+  return Number.isNaN(d.getTime()) ? "เวลาที่ระบุ" : d.toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "medium", timeStyle: "short" });
+};
+
 /** สรุปภาษาไทยของข้อเสนอ (การ์ดยืนยัน) — บอกว่ากำลังจะทำอะไร ไม่อ่านข้อมูลของร้านเพิ่ม */
 async function summarize(p: Prepared, tenantId: string, systemId: string): Promise<string> {
   const b = isRecord(p.input) ? p.input : {};
@@ -326,6 +332,17 @@ async function summarize(p: Prepared, tenantId: string, systemId: string): Promi
     if (row) parts.push(`ยอดค่าคอมมิชชัน ${baht(Number(row.amountSatang))}`);
   }
   if (typeof b.enabled === "boolean") parts.push(b.enabled ? "เปิดใช้งาน" : "ปิดไว้");
+  // native C2a ▸ บันทึกสาย · ความยินยอม · ย้ายสายงาน · บริษัทแม่ — ค่าที่คนยืนยันต้องเห็นครบ ◂
+  if (p.op.id === "activities.calls.log") {
+    parts.push(b.direction === "IN" ? "สายเข้า" : "สายออก", `ผล: ${String(b.outcome)}`);
+    if (typeof b.durationSec === "number") parts.push(`นาน ${b.durationSec.toLocaleString("th-TH")} วินาที`);
+    if (b.startAt) parts.push(`เริ่ม ${thaiWhen(b.startAt)}`);
+    if (b.remindAt) parts.push(`เตือน ${thaiWhen(b.remindAt)}`);
+    if (isRecord(b.nextTask)) parts.push(`งานถัดไป "${String(b.nextTask.title)}" กำหนด ${thaiWhen(b.nextTask.dueAt)}`);
+  }
+  if (p.op.id === "contacts.consents.set") parts.push(`ช่องทาง ${String(b.channel)}`, b.granted ? "ลูกค้ายินยอมให้ติดต่อ" : "ลูกค้าถอนความยินยอม");
+  if (p.op.id === "deals.pipeline.set") parts.push("ไปขั้นแรกของสายงานที่เลือก");
+  if (p.op.id === "companies.setParent") parts.push(b.parentCompanyId === null ? "เอาบริษัทแม่ออก" : "ตั้งเป็นบริษัทที่เลือก");
   return parts.join(" · ");
 }
 

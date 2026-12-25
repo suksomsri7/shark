@@ -23,6 +23,7 @@ const lostReasons = defineCrmOp({
   label: "เหตุผลที่แพ้",
   input: z.object({}).strict(),
   test: "C7.1-S6.1",
+  tool: { name: "crm_lost_reasons", hint: "Use before crm_move_deal to a lost stage: it needs one of these reason ids." },
   async handler({ actor }) {
     return { items: await deals.lostReasonOptions(crmCtxOf(actor), crmActorOf(actor)) };
   },
@@ -44,6 +45,7 @@ const stageFields = defineCrmOp({
   label: "ช่องที่ขั้นบังคับได้",
   input: z.object({}).strict(),
   test: "C7.1-S6.1",
+  tool: { name: "crm_stage_fields", hint: "Use when a stage requires data (requireFields in crm_pipelines) to learn the label, type and choices of each key." },
   async handler({ actor }) {
     const layout = await deals.dealFieldLayout(crmCtxOf(actor), crmActorOf(actor));
     const system = STAGE_REQUIRABLE_SYSTEM_KEYS.map((key) => {
@@ -71,6 +73,7 @@ const owners = defineCrmOp({
   label: "รายชื่อผู้ดูแลได้",
   input: z.object({}).strict(),
   test: "C7.1-S4.1",
+  tool: { name: "crm_owners", hint: "Use to turn a salesperson's name into the user id that crm_assign, crm_reassign_deal and crm_set_company_owner need." },
   async handler({ actor }) {
     return { items: await deals.assignableOwners(crmCtxOf(actor), crmActorOf(actor)) };
   },

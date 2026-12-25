@@ -6,11 +6,11 @@
 ## สรุป
 
 - คำสั่งทั้งหมด **141**
-- เปิดเป็นเครื่องมือของตัวเอง **90** — อ่าน 43 · เขียน (ข้อเสนอ) 44 · ยืนยันสองชั้น 3
+- เปิดเป็นเครื่องมือของตัวเอง **98** — อ่าน 47 · เขียน (ข้อเสนอ) 47 · ยืนยันสองชั้น 4
 - ใช้ผ่านเครื่องมืออื่น **0**
-- ไม่เปิด (มีเหตุผล) **51** — test 1 · dup_search 5 · people_export 2 · danger_rule 12 · access 6 · settings_blob 2 · bulk_send 2 · email_setup 4 · credentials 1 · personal_prefs 2 · file_export 2 · portal_access 1 · integration_setup 3 · awaiting_skill 8
+- ไม่เปิด (มีเหตุผล) **43** — test 1 · dup_search 5 · people_export 2 · danger_rule 12 · access 6 · settings_blob 2 · bulk_send 2 · email_setup 4 · credentials 1 · personal_prefs 2 · file_export 2 · portal_access 1 · integration_setup 3
 - ยังไม่ตัดสิน **0**
-- สกิล: `crm` 35 · `crm_records` 12 · `crm_work` 20 · `crm_sales` 12 · `crm_automation` 14
+- สกิล: `crm` 35 · `crm_records` 15 · `crm_work` 25 · `crm_sales` 12 · `crm_automation` 14
 - op ไดนามิกต่อวัตถุ (`/objects/<key>/records…` ใน OpenAPI ของร้าน · id `<op>.<key>`) = op ต้นแบบ 6 ตัวข้างล่าง (`records.list` `records.export` `records.get` `records.create` `records.update` `records.archive`) ตัวเดียวกัน — สถานะตามต้นแบบ: `records.list` crm_records_query · `records.export` ไม่เปิด (people_export) · `records.get` crm_record_get · `records.create` crm_create_record · `records.update` crm_update_record · `records.archive` crm_archive_record · เครื่องมือรับ `objectKey` จึงใช้ได้กับวัตถุใหม่ทันที
 
 ## เหตุผลที่ไม่เปิด
@@ -28,7 +28,6 @@
 - `settings_blob` — ตั้งค่ารวมของระบบ CRM ในก้อนเดียว (รุ่นหน้าจอ · ระยะเก็บข้อมูล · ช่วงคะแนน ฯลฯ) — ตั้งบนหน้าตั้งค่า
 - `danger_rule` — กติกาของ CRM (C2.11-X9.1 · มติผู้คุมงาน 24 ก.ย.): op ชนิด danger (ลบ · รวม · เก็บ · ปฏิเสธคอมมิชชัน · คิดคะแนนใหม่ทั้งร้าน) ไม่เป็นเครื่องมือของผู้ช่วย — คนทำบนจอหรือผ่าน REST (confirm + เหตุผล)
 - `access` — ทีมขายกำหนดว่าใครเห็นข้อมูลของใคร (การมองเห็น) — เจ้าของร้านจัดเองบนจอ เลขาไม่แตะการควบคุมสิทธิ์
-- `awaiting_skill` — คำสั่งใหม่ของแอป (C2a) — ชื่อเครื่องมือต้องลงทะเบียนในสกิลซึ่งเป็นไฟล์กลาง · รอ session ฐานเพิ่ม แล้วย้ายไปประกาศ tool ที่ op
 
 ## ตาราง
 
@@ -164,14 +163,14 @@
 | `stages.update` | PATCH `/stages/{id}` | write | `crm_update_stage` (crm_work) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `stages.reorder` | PUT `/pipelines/{id}/stage-order` | write | `crm_reorder_stages` (crm_work) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `activities.update` | PATCH `/activities/{id}` | write | `crm_update_activity` (crm_work) · เขียน — ข้อเสนอให้คนยืนยัน |
-| `deals.lostReasons.list` | GET `/deals/lost-reasons` | read | ไม่เปิด · `awaiting_skill` |
-| `deals.stageFields.list` | GET `/deals/stage-fields` | read | ไม่เปิด · `awaiting_skill` |
-| `deals.owners.list` | GET `/deals/owners` | read | ไม่เปิด · `awaiting_skill` |
+| `deals.lostReasons.list` | GET `/deals/lost-reasons` | read | `crm_lost_reasons` (crm_work) · อ่าน — ทำทันที |
+| `deals.stageFields.list` | GET `/deals/stage-fields` | read | `crm_stage_fields` (crm_work) · อ่าน — ทำทันที |
+| `deals.owners.list` | GET `/deals/owners` | read | `crm_owners` (crm_records) · อ่าน — ทำทันที |
 | `deals.reopen` | POST `/deals/{id}/reopen` | danger | ไม่เปิด · `danger_rule` |
-| `activities.calls.prompt` | GET `/activities/calls/prompt` | read | ไม่เปิด · `awaiting_skill` |
-| `activities.calls.log` | POST `/activities/calls` | write | ไม่เปิด · `awaiting_skill` |
-| `deals.pipeline.set` | PUT `/deals/{id}/pipeline` | write | ไม่เปิด · `awaiting_skill` |
+| `activities.calls.prompt` | GET `/activities/calls/prompt` | read | `crm_call_options` (crm_work) · อ่าน — ทำทันที |
+| `activities.calls.log` | POST `/activities/calls` | write | `crm_log_call` (crm_work) · เขียน — ข้อเสนอให้คนยืนยัน |
+| `deals.pipeline.set` | PUT `/deals/{id}/pipeline` | write | `crm_set_deal_pipeline` (crm_work) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `contacts.restore` | POST `/contacts/{id}/restore` | danger | ไม่เปิด · `danger_rule` |
-| `contacts.consents.set` | PUT `/contacts/{id}/consents` | write | ไม่เปิด · `awaiting_skill` |
+| `contacts.consents.set` | PUT `/contacts/{id}/consents` | write | `crm_set_contact_consent` (crm_records) · ยืนยันสองชั้น |
 | `companies.restore` | POST `/companies/{id}/restore` | danger | ไม่เปิด · `danger_rule` |
-| `companies.setParent` | PUT `/companies/{id}/parent` | write | ไม่เปิด · `awaiting_skill` |
+| `companies.setParent` | PUT `/companies/{id}/parent` | write | `crm_set_company_parent` (crm_records) · เขียน — ข้อเสนอให้คนยืนยัน |

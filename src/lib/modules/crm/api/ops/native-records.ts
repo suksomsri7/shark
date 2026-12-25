@@ -33,6 +33,7 @@ const callPrompt = defineCrmOp({
   label: "ข้อมูลแผ่นบันทึกสาย",
   input: z.object({ contactId: idStr, dealId: idStr.optional() }).strict(),
   test: "C7.1-S10.1",
+  tool: { name: "crm_call_options", hint: "Use before crm_log_call: outcome must be one of the shop's call outcomes returned here." },
   async handler({ actor, input }) {
     const c = crmCtxOf(actor);
     return mobile.callPrompt({ ...c, actorUserId: c.actorUserId ?? "" }, crmActorOf(actor), input).catch((e: unknown) => {
@@ -66,6 +67,7 @@ const logCall = defineCrmOp({
     })
     .strict(),
   test: "C7.1-S10.2",
+  tool: { name: "crm_log_call", hint: "Use to record a phone call that took place, with an outcome from crm_call_options. Needs a human to confirm." },
   async handler({ actor, input, idempotencyKey }) {
     await assertActivityOwnerInFilter(actor);
     const startAt = input.startAt ?? new Date(Date.now() - (input.durationSec ?? 0) * 1000);
@@ -85,6 +87,7 @@ const setPipeline = defineCrmOp({
   label: "ย้ายดีลไปสายงานอื่น",
   input: z.object({ pipelineId: idStr }).strict(),
   test: "C7.1-S10.3",
+  tool: { name: "crm_set_deal_pipeline", hint: "Use to move an open deal to another pipeline (ids from crm_pipelines). To change stage in the same pipeline use crm_move_deal. Needs a human to confirm." },
   async handler({ actor, params, input }) {
     const deal = await deals.changePipeline(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input);
     return { dealId: deal.id, deal };
@@ -117,6 +120,7 @@ const consentSet = defineCrmOp({
   label: "ตั้งความยินยอมรายช่องทาง",
   input: z.object({ channel: text(40).min(1), granted: z.boolean() }).strict(),
   test: "C7.1-S11.3",
+  tool: { name: "crm_set_contact_consent", hint: "Use only when the customer has said so: record that the contact gives or withdraws consent for one channel. Needs a human to confirm twice.", risk: "DESTRUCTIVE" },
   async handler({ actor, params, input }) {
     // ที่มาของความยินยอมมาจากช่องทางที่เรียก — ผู้เรียกเลือกเองไม่ได้
     const r = await consents.set(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { ...input, source: actor.kind === "apikey" ? "API" : "STAFF" });
@@ -150,6 +154,7 @@ const setParent = defineCrmOp({
   label: "ตั้งบริษัทแม่",
   input: z.object({ parentCompanyId: idStr.nullable() }).strict(),
   test: "C7.1-S12.3",
+  tool: { name: "crm_set_company_parent", hint: "Use to set or clear the parent company (both ids from crm_search). Needs a human to confirm." },
   async handler({ actor, params, input }) {
     const c = await companies.setParent(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input.parentCompanyId);
     return { companyId: c.id, parentCompanyId: c.parentCompanyId };
