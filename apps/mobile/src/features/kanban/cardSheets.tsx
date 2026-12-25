@@ -265,7 +265,7 @@ function LabelPick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClo
 }
 
 /** เฉพาะกำหนดส่ง (เตือน/วันเริ่ม/ทำซ้ำ = ใบถัดไป) · แอปไม่มีตัวเลือกวันเวลาของเครื่อง ⇒ ปฏิทินเดือนของแอป + แตะชั่วโมง/นาที */
-export function DuePick({ cur, onSave, onClose }: { cur: string | null; onSave: (dueAt: string | null) => void; onClose: () => void }) {
+export function DuePick({ cur, clear = !!cur, onSave, onClose }: { cur: string | null; /** มีแถว "เอากำหนดส่งออก" */ clear?: boolean; onSave: (dueAt: string | null) => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const lang = useLang();
@@ -346,7 +346,7 @@ export function DuePick({ cur, onSave, onClose }: { cur: string | null; onSave: 
           }}
         />
       </View>
-      {cur ? (
+      {clear ? (
         <Pressable
           testID="kanban.due.clear"
           accessibilityRole="button"

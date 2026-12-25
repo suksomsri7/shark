@@ -16,7 +16,7 @@ export const ovBlank = (f: OvFilter): boolean => !f.who && !f.board;
 
 export type OvRow = { id: string; title: string; boardName: string; people: string[]; dueAt: string | null; systemId: string };
 /** late/today = ยอดจริง · more = แถวที่แสดงไม่ครบ */
-export type OvData = { open: number; late: number; today: number; lateRows: OvRow[]; todayRows: OvRow[]; more: boolean; boards: OvBoard[] };
+export type OvData = { open: number; late: number; today: number; lateRows: OvRow[]; todayRows: OvRow[]; more: boolean; boards: OvBoard[]; /** กรองบอร์ดที่เปิดไม่ได้แล้ว (ถูกเก็บ/ไม่ได้อยู่ในบอร์ด) — ศูนย์ไม่ได้แปลว่าไม่มีงาน */ gone: boolean };
 export type OvPage = { rows: Omit<OvRow, "systemId">[]; total: number; groups: Partial<Record<string, string[]>>; boards: { id: string; name: string }[] };
 
 const PAGE = "200";
@@ -27,17 +27,22 @@ export const overviewQuery = (f: OvFilter): Record<string, string> => ({ group: 
 /** หลายระบบ = ระบบที่คนนี้เข้าไม่ได้ข้ามไป (แบบเดียวกับค้นหา) · เลือกบอร์ด = ถามเฉพาะระบบของบอร์ด */
 export async function runOverview(systems: readonly { id: string }[], f: OvFilter, get: (systemId: string, q: Record<string, string>) => Promise<OvPage>): Promise<OvData> {
   const ask = f.board ? [{ id: f.board.systemId }] : systems;
+  let shut: unknown = null;
   const parts = await Promise.all(
     ask.map(async (s) => {
       try {
         return { sys: s.id, p: await get(s.id, overviewQuery(f)) };
       } catch (e) {
-        if (ask.length > 1 && (statusOf(e) === 403 || statusOf(e) === 404)) return null;
+        if (ask.length > 1 && (statusOf(e) === 403 || statusOf(e) === 404)) {
+          shut = e;
+          return null;
+        }
         throw e;
       }
     }),
   );
   const ok = parts.flatMap((x) => (x ? [x] : []));
+  if (!ok.length && shut) throw shut; // เข้าไม่ได้สักระบบ ≠ ไม่มีงาน
   const at = (r: OvRow) => (r.dueAt ? Date.parse(r.dueAt) : Infinity);
   const of = (key: string) => ({
     n: ok.reduce((n, x) => n + (x.p.groups[key]?.length ?? 0), 0),
@@ -47,7 +52,9 @@ export async function runOverview(systems: readonly { id: string }[], f: OvFilte
     }).sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b))),
   });
   const [late, today] = [of("overdue"), of("today")];
-  return { open: ok.reduce((n, x) => n + x.p.total, 0), late: late.n, today: today.n, lateRows: late.rows, todayRows: today.rows, more: late.rows.length + today.rows.length < late.n + today.n, boards: ok.flatMap((x) => x.p.boards.map((b) => ({ ...b, systemId: x.sys }))) };
+  const seen = new Set(ok.flatMap((x) => x.p.boards.map((b) => b.id)));
+  const gone = !!f.board && !f.board.id.split(",").some((id) => seen.has(id));
+  return { gone, open: ok.reduce((n, x) => n + x.p.total, 0), late: late.n, today: today.n, lateRows: late.rows, todayRows: today.rows, more: late.rows.length + today.rows.length < late.n + today.n, boards: ok.flatMap((x) => x.p.boards.map((b) => ({ ...b, systemId: x.sys }))) };
 }
 
 export function overviewSections(d: OvData, now: number, lang: CalLang): Section[] {

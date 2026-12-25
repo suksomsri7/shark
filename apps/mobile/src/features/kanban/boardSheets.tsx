@@ -272,7 +272,7 @@ function FlipAsk({ col, onBack, onYes }: { col: BoardData["columns"][number]; on
 }
 
 /** ถามก่อนทำสิ่งที่กระทบของเดิม */
-function Ask({ title, note, error = null, yes, busy = false, onBack, onYes }: { title: string; note: string; error?: string | null; yes: string; busy?: boolean; onBack: () => void; onYes: () => void }) {
+export function Ask({ title, note, error = null, yes, busy = false, onBack, onYes }: { title: string; note: string; error?: string | null; yes: string; busy?: boolean; onBack: () => void; onYes: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   return (

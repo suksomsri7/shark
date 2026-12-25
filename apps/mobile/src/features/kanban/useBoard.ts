@@ -1,26 +1,27 @@
 // ต่อ BoardStore เข้ากับ React: เรียก API · ข้อความบนแถบ · ของประกอบการ์ด (สีป้าย ชื่อคน)
 //   ตรรกะ โหลด/ย้าย/ถอย/ย้อนกลับ/เพิ่มการ์ด/ปิดสิทธิ์ อยู่ใน boardStore.ts ทั้งหมด
 import { useCallback, useEffect, useRef, useState } from "react";
-import { emitChanged, onChanged } from "./bus";
+import { emitChanged, emitLate, onChanged } from "./bus";
 import { ApiError } from "@/src/api/client";
+import { useAuth } from "@/src/lib/auth-context";
 import { kanbanApi, kanbanSystems, manageApi, manyApi, kbErrorText, kbLoadFail, newKey, type KbLoadFail, type Scope } from "./api";
-import { BoardStore, type BoardData, type BoardFetch, type Notice, type Undo } from "./boardStore";
+import { BoardStore, MAX_MANY, type BoardData, type BoardFetch, type Notice, type Undo } from "./boardStore";
 import { statusOf } from "./net";
 import { useKbT, type KbKey, type KbT } from "./strings";
 
 export type { BoardData } from "./boardStore";
-export type Bar<U = Undo> = { id: number; text: string; bad?: boolean; undo?: U; /** ข้อความหลายเรื่อง = ค้างนานขึ้น */ long?: boolean };
+export type Bar<U = Undo> = { id: number; text: string; bad?: boolean; undo?: U; /** ปุ่มของ `undo` เขียนว่า "ลองอีกครั้ง" */ again?: boolean; /** ข้อความหลายเรื่อง = ค้างนานขึ้น */ long?: boolean; /** อยู่จนมีแถบใหม่หรือกดปิด */ sticky?: boolean };
 
 const BAR_MS = 5000;
 const LONG_BAR_MS = 12_000;
 /** แถบข้อความหายเอง · `close` ได้ id ของแถบที่หมดเวลา */
-export function useBarTimer(bar: { id: number; long?: boolean } | null, close: (id: number) => void) {
+export function useBarTimer(bar: { id: number; long?: boolean; sticky?: boolean } | null, close: (id: number) => void) {
   const id = bar?.id;
-  const ms = bar?.long ? LONG_BAR_MS : BAR_MS;
+  const ms = bar?.sticky ? 0 : bar?.long ? LONG_BAR_MS : BAR_MS;
   const ref = useRef(close);
   ref.current = close;
   useEffect(() => {
-    if (id === undefined) return;
+    if (id === undefined || !ms) return;
     const h = setTimeout(() => ref.current(id), ms);
     return () => clearTimeout(h);
   }, [id, ms]);
@@ -30,7 +31,7 @@ const nameCache = new Map<string, string>();
 const sameMap = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => a[k] === b[k]);
 
 const DENIED: Record<Extract<Notice, { kind: "denied" }>["what"], KbKey> = { move: "cannotMove", create: "cannotCreate", addColumn: "cannotColumns", renameColumn: "cannotColumns", moveColumn: "cannotColumns", doneColumn: "cannotColumns", dropColumn: "cannotColumns", restoreColumn: "cannotColumns", flag: "cannotFlag", rename: "cannotRenameBoard", archive: "cannotArchiveBoard", many: "cannotMany", drop: "cannotDropMany" };
-const MANY: Record<Extract<Notice, { kind: "many" }>["what"], KbKey> = { moved: "movedMany", done: "doneMany", dropped: "droppedMany" };
+const MANY: Record<Extract<Notice, { kind: "many" }>["what"], KbKey> = { moved: "movedMany", done: "doneMany", dropped: "droppedMany", due: "dueMany", labels: "labelMany", people: "peopleMany" };
 /** ประโยคท้ายของเซิร์ฟเวอร์พูดถึงคำสั่งส่วนที่ล้ม — ส่วนก่อนหน้าทำไปแล้ว ขึ้นจอคู่กันจะขัดกัน */
 const partOnly = (x: string) => x.replace(/\s*·?\s*ยังไม่ได้แก้การ์ดใบไหนเลย|\s*Nothing was changed\./g, "");
 function barOf(n: Notice, t: KbT): Omit<Bar, "id"> {
@@ -42,7 +43,15 @@ function barOf(n: Notice, t: KbT): Omit<Bar, "id"> {
     case "placedEnd":
       return { text: t("placedEnd", { col: n.col }), undo: n.undo };
     case "many":
-      return { text: t(MANY[n.what], { n: n.n, col: n.col }), undo: n.undo };
+      return { text: [t(MANY[n.what], { n: n.n, col: n.col }), n.stuck ? t("stuckMany", { n: n.stuck }) : ""].filter(Boolean).join(" · "), undo: n.undo, sticky: n.hold, long: n.stuck > 0 };
+    case "working":
+      return { text: [t(n.back ? "workingBack" : "working", { n: n.n, total: n.total }), n.wait ? t("workingWait") : ""].filter(Boolean).join(" · "), undo: n.undo, sticky: true };
+    case "backLeft":
+      return { text: [t("backLeft", { left: n.left }), n.error === null ? "" : partOnly(kbErrorText(n.error))].filter(Boolean).join(" · "), bad: true, undo: n.again, again: true, sticky: true };
+    case "same":
+      return { text: t("sameMany") };
+    case "tooMany":
+      return { text: t("tooMany", { n: MAX_MANY }), bad: true };
     case "manyBack":
       return { text: t(n.end ? "manyBackEnd" : n.gone ? "backAgain" : "undone") };
     case "partly":
@@ -73,6 +82,9 @@ function barOf(n: Notice, t: KbT): Omit<Bar, "id"> {
 
 export function useBoard(boardId: string, sysParam: string | null, tenantId: string) {
   const t = useKbT();
+  const { user } = useAuth();
+  const owner = useRef("");
+  owner.current = `${user?.id ?? ""}:${tenantId}`;
   const [data, setData] = useState<BoardData | null>(null);
   const [error, setError] = useState<KbLoadFail | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -85,7 +97,12 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
   const barId = useRef(0);
   const tRef = useRef(t);
   tRef.current = t;
-  const show = useCallback((n: Notice) => setBar({ ...barOf(n, tRef.current), id: ++barId.current }), []);
+  const show = useCallback((n: Notice) => {
+    const next = barOf(n, tRef.current);
+    const id = ++barId.current;
+    // รู้ผลแล้วข้อความเดิม = แถบเดิม แค่เริ่มนับเวลา (โปรแกรมอ่านจอไม่อ่านซ้ำ)
+    setBar((old) => ({ ...next, id: old?.sticky && old.text === next.text ? old.id : id }));
+  }, []);
   useBarTimer(bar, (id) => setBar((b) => (b?.id === id ? null : b)));
 
   // ── ตัวเก็บสถานะหนึ่งตัวต่อหนึ่งจอ (จอผูก key กับ boardId · ร้านจับไว้ตอนเปิด) ──
@@ -155,6 +172,11 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
       onNotice: show,
       onLoadError: (e) => setError(e === null ? null : kbLoadFail(e)),
       onWritten: () => emitChanged("board", boardId, st),
+      onLate: (n) => {
+        const name = st.data?.name ?? "";
+        const text = [`“${name}” ${barOf(n, tRef.current).text}`, n.kind === "backLeft" && n.again && "act" in n.again && n.again.act.kind === "drop" ? tRef.current("backLeftArchive") : ""].filter(Boolean).join(" · ");
+        emitLate({ owner: owner.current, cardId: `board:${boardId}`, title: name, text });
+      },
     });
     return st;
   });

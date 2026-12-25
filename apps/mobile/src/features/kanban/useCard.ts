@@ -78,7 +78,7 @@ function boardFrom(card: Awaited<ReturnType<typeof kanbanApi.card>>, e: unknown)
 }
 /** ชื่อยาวตัดที่ชื่อ — ท้ายข้อความบอกว่าต้องทำอะไร ห้ามหาย */
 const short = (x: string) => (x.length > 32 ? `${x.slice(0, 30).trimEnd()}…` : x);
-export const lateText = (l: Late[], t: KbT) => (l.length === 1 ? t("lateFail", { title: short(l[0]!.title) }) : t("lateFailN", { n: l.length }));
+export const lateText = (l: Late[], t: KbT) => [...l].reverse().find((x) => x.text)?.text ?? (l.length === 1 ? t("lateFail", { title: short(l[0]!.title) }) : t("lateFailN", { n: l.length }));
 
 export type CardCtl = ReturnType<typeof useCard>;
 

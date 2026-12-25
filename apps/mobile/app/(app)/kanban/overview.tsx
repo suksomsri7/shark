@@ -2,7 +2,7 @@
 //   ตัวเลข + งานเลยกำหนด + งานครบวันนี้ ของทุกบอร์ดที่คนนี้เห็น (op: overview) · ปุ่มกรอง = บอร์ด คน และมุมมองที่บันทึกไว้
 //   "บันทึกมุมมองนี้" ขึ้นเมื่อมีตัวกรองที่ยังไม่ได้บันทึก — ไม่มีตัวกรอง = ไม่มีอะไรให้บันทึก
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { AppState, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Icon, Loading } from "@/src/components/airy";
@@ -115,6 +115,11 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
       if (look.state.q === null) look.ask(OV_ALL);
       else void look.again();
       readViews();
+      // เปิดค้างข้ามคืน: "ครบกำหนดวันนี้" ต้องเป็นของวันนี้
+      const sub = AppState.addEventListener("change", (s) => {
+        if (s === "active") void look.again();
+      });
+      return () => sub.remove();
     }, [look, readViews]),
   );
   useEffect(() => onChanged("card", null, () => void look.again()), [look]); // แก้ในแผงการ์ดข้าง ๆ
@@ -198,7 +203,7 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
             />
           }
           footer={result.more ? <Text style={[styles.note, { color: c.textDim }]}>{t("overviewMore", { n: shown, total })}</Text> : null}
-          empty={<Empty testID="kanban.overview.empty" title={t("overviewClear")} sub={t("overviewClearSub")} />}
+          empty={result.gone ? <Empty testID="kanban.overview.gone" icon="grid" title={t("boardGone")} sub={t("boardGoneSub")} /> : <Empty testID="kanban.overview.empty" title={t("overviewClear")} sub={t("overviewClearSub")} />}
         />
       )}
       <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>

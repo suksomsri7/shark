@@ -173,7 +173,7 @@ export function UndoBar({ bar, screen = "board", canUndo, onUndo, onClose, wide,
       {bar.undo && canUndo ? (
         // op: cards.move (กลับที่เดิม) · หน้าแรก: undo / ยกเลิกการทิ้งที่ยังไม่ส่ง
         <Pressable testID={`kanban.${screen}.undo`} onPress={onUndo} accessibilityRole="button" style={styles.barBtn}>
-          <Text style={[styles.barB, { color: c.onAccent }]}>{t("undo")}</Text>
+          <Text style={[styles.barB, { color: c.onAccent }]}>{t(bar.again ? "tryAgain" : "undo")}</Text>
         </Pressable>
       ) : (
         <Pressable testID={`kanban.${screen}.toast-close`} onPress={onClose} accessibilityRole="button" accessibilityLabel={t("close")} style={styles.barBtn}>

@@ -20,7 +20,7 @@ export function emitRestored(boardId: string): void {
 }
 
 /** การ์ดที่ปิดจอไปแล้วคำสั่งเพิ่งล้ม · owner = คน+ร้าน */
-export type Late = { owner: string; cardId: string; title: string };
+export type Late = { owner: string; cardId: string; title: string; /** ข้อความเต็ม (งานหลายใบของบอร์ด) */ text?: string };
 type Ear = { owner: string; cardId: string | null; fn: (l: Late[]) => void };
 let waiting: Late[] = [];
 const ears = new Set<Ear>();

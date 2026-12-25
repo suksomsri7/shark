@@ -1,4 +1,5 @@
-// ตัวเลขสรุปของบอร์ด (K6a · Summary.png) — สูตรล้วน คิดจากการ์ดชุดเดียวกับจอบอร์ด (boards.get)
+// ตัวเลขสรุปของบอร์ด (K6a · Summary.png) — สูตรล้วน
+//   งานค้าง (ค้าง เลยกำหนด ไม่มีคนรับ ตามคอลัมน์) = op overview ของบอร์ดนี้ ⇒ ไม่นับใบสะท้อน เท่ากับหน้าแรกและภาพรวม · ที่เสร็จ = boards.get
 //   ทำไมไม่ใช้ op boards.summary: ไม่มีรายสัปดาห์ และ "ไม่มีคนรับ" นับงานที่เสร็จแล้วด้วย (คำขอใน K6a-notes)
 //   สัปดาห์ = จันทร์–อาทิตย์ เวลาไทย (สูตรเดียวกับ reports.ts throughput ของเซิร์ฟเวอร์) · ไม่นับการ์ดที่เก็บเข้าคลังแล้ว
 import { addDays, dateNum, dayOfMs, shortDate, weekdayOf, type CalLang } from "@/src/lib/cal-date";
@@ -6,6 +7,8 @@ import type { KbColumn } from "./model";
 import { kbTranslate } from "./strings";
 
 export const WEEKS = 4;
+/** งานค้างหนึ่งใบจากภาพรวม · owned = มีผู้รับผิดชอบ */
+export type OpenCard = { id: string; columnId: string; dueAt: string | null; owned: boolean };
 export type Bar = { key: string; label: string; n: number; /** 0–1 */ part: number };
 export type BoardSummary = { open: number; late: number; doneWeek: number; noOwner: number; weeks: Bar[]; columns: Bar[] };
 
@@ -16,9 +19,8 @@ export function weekLabel(monday: string, lang: CalLang): string {
   return monday.slice(0, 7) === sunday.slice(0, 7) ? `${dateNum(monday)}–${dm(sunday)}` : `${dm(monday)}–${dm(sunday)}`;
 }
 
-export function summarize(cols: readonly KbColumn[], now: number, lang: CalLang): BoardSummary {
+export function summarize(cols: readonly KbColumn[], open: readonly OpenCard[], now: number, lang: CalLang): BoardSummary {
   const all = cols.flatMap((c) => c.cards);
-  const open = all.filter((k) => !k.completedAt);
   const today = dayOfMs(now);
   const monday = addDays(today, -((weekdayOf(today) + 6) % 7));
   const starts = Array.from({ length: WEEKS }, (_, i) => addDays(monday, (i - WEEKS + 1) * 7));
@@ -29,11 +31,11 @@ export function summarize(cols: readonly KbColumn[], now: number, lang: CalLang)
     open: open.length,
     late: open.filter((k) => k.dueAt && Date.parse(k.dueAt) < now).length,
     doneWeek: counts[WEEKS - 1]!,
-    noOwner: open.filter((k) => !k.assigneeUserId).length,
+    noOwner: open.filter((k) => !k.owned).length,
     weeks: starts.map((s, i) => ({ key: s, label: i === WEEKS - 1 ? kbTranslate(lang, "thisWeek") : weekLabel(s, lang), n: counts[i]!, part: counts[i]! / most })),
     // คอลัมน์งานเสร็จไม่มีงานค้างให้ดู
     columns: cols.filter((c) => !c.isDoneColumn).map((c) => {
-      const n = c.cards.filter((k) => !k.completedAt).length;
+      const n = open.filter((k) => k.columnId === c.id).length;
       return { key: c.id, label: c.name, n, part: open.length ? n / open.length : 0 };
     }),
   };

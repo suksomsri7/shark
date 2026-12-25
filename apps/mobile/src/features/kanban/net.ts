@@ -45,14 +45,29 @@ const POLLS = 3;
 /** โหลดของจริงหลังคำสั่งล้มไม่สำเร็จ (เน็ตยังไม่กลับ) ⇒ ลองเองเป็นระยะ */
 export const RESYNC_MS = [3000, 6000, 12_000, 30_000, 30_000, 30_000];
 
-/** ส่งคำสั่งเขียน (`go` ต้องใช้คีย์เดิมทุกครั้ง): ไม่ได้คำตอบ ⇒ ส่งซ้ำหนึ่งครั้ง · เซิร์ฟเวอร์ยังทำอยู่ ⇒ รอแล้วถามผล */
-export async function sendKeyed<T>(go: () => Promise<T>, sleep: (ms: number) => Promise<void>): Promise<T> {
+const WAITS = 5;
+/** ส่งถี่เกินเพดาน: เซิร์ฟเวอร์บอกว่าต้องรอกี่วินาที (Retry-After) · ไม่บอก = 10 */
+export const waitMs = (e: unknown): number | null => {
+  if (statusOf(e) !== 429) return null;
+  const s = (e as { retryAfterSec?: unknown }).retryAfterSec;
+  return Math.min(60, Math.max(1, typeof s === "number" && Number.isFinite(s) ? s : 10)) * 1000;
+};
+
+/** `onWait` = ผู้เรียกยอมรอเมื่อส่งถี่เกินเพดาน (งานหลายใบ) แล้วส่งใหม่ด้วยคีย์เดิม · ไม่ส่ง = 429 เป็นข้อผิดพลาดปกติ
+ *  ส่งคำสั่งเขียน (`go` ต้องใช้คีย์เดิมทุกครั้ง): ไม่ได้คำตอบ ⇒ ส่งซ้ำหนึ่งครั้ง · เซิร์ฟเวอร์ยังทำอยู่ ⇒ รอแล้วถามผล */
+export async function sendKeyed<T>(go: () => Promise<T>, sleep: (ms: number) => Promise<void>, onWait?: () => void): Promise<T> {
   let resent = false;
+  let waits = 0;
   for (let polls = 0; ; ) {
     try {
       return await go();
     } catch (e) {
-      if (unanswered(e) && !resent) resent = true;
+      const rest = onWait ? waitMs(e) : null;
+      if (rest !== null && waits < WAITS) {
+        waits++;
+        onWait!();
+        await sleep(rest + 500);
+      } else if (unanswered(e) && !resent) resent = true;
       else if (inProgress(e) && polls < POLLS) {
         polls++;
         await sleep(POLL_MS);

@@ -191,7 +191,7 @@ export const archiveOf = (r: ApiArchive): { cards: ArchCard[]; columns: ArchColu
   columns: r.columns.map((x) => ({ id: x.id, name: x.name, at: x.archivedAt, cards: x.cardCount })),
 });
 /** op overview · `groups` ไม่มี = ไม่มีการ์ดตรงตัวกรองเลย */
-export type ApiOverview = { rows: { id: string; title: string; boardName: string; dueAt: string | null; assignees: { name: string }[] }[]; total: number; boards: { id: string; name: string; count: number }[]; groups?: { key: string; rowIds: string[] }[] };
+export type ApiOverview = { rows: { id: string; title: string; boardName: string; columnId: string; dueAt: string | null; assignees: { name: string }[] }[]; total: number; boards: { id: string; name: string; count: number }[]; groups?: { key: string; rowIds: string[] }[] };
 export const overviewOf = (r: ApiOverview): OvPage => ({
   rows: r.rows.map((x) => ({ id: x.id, title: x.title, boardName: x.boardName, people: x.assignees.map((p) => p.name), dueAt: x.dueAt })),
   total: r.total,

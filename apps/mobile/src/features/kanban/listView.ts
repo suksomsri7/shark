@@ -57,17 +57,31 @@ export function listSections(cols: readonly KbColumn[], o: ListOpts, people: Rea
 /** ใบที่เลือกแล้วยังแสดงอยู่จริง (โหลดใหม่/เปลี่ยนตัวกรองแล้วบางใบหาย) */
 export const stillShown = (picked: ReadonlySet<string>, lines: readonly Line[]): string[] => lines.flatMap((l) => (l.kind === "row" && picked.has(l.id) ? [l.id] : []));
 
-export type PickAction = "done" | "move" | "drop";
-/** ทำอะไรกับใบที่เลือกได้บ้าง — เฉพาะที่ทำได้และมีผล */
-export function pickActions(cols: readonly KbColumn[], ids: readonly string[], bulk: { many: boolean; drop: boolean }): PickAction[] {
+export type PickAction = "move" | "assign" | "label" | "due" | "done" | "drop";
+/** ทำอะไรกับใบที่เลือกได้บ้าง ตามลำดับในแบบ ListSelect.png — เฉพาะที่ทำได้และมีผล · `team` = มีรายชื่อคนให้มอบ (เซิร์ฟเวอร์รุ่นใหม่) */
+export function pickActions(cols: readonly KbColumn[], ids: readonly string[], bulk: { many: boolean; drop: boolean }, team: boolean): PickAction[] {
   if (!ids.length) return [];
   const want = new Set(ids);
   const open = cols.some((c) => c.cards.some((k) => want.has(k.id) && !k.completedAt));
-  return [...(bulk.many && open && cols.some((c) => c.isDoneColumn) ? (["done"] as const) : []), ...(bulk.many && cols.length > 1 ? (["move"] as const) : []), ...(bulk.drop ? (["drop"] as const) : [])];
+  const on: [PickAction, boolean][] = [
+    ["move", bulk.many && cols.length > 1],
+    ["assign", bulk.many && team],
+    ["label", bulk.many],
+    ["due", bulk.many],
+    ["done", bulk.many && open && cols.some((c) => c.isDoneColumn)],
+    ["drop", bulk.drop],
+  ];
+  return on.flatMap(([id, show]) => (show ? [id] : []));
 }
 /** คอลัมน์ที่ทุกใบอยู่ร่วมกัน (แผ่นย้ายทำเครื่องหมาย "อยู่ที่นี่") · คละ = null */
 export function sameColumn(cols: readonly KbColumn[], ids: readonly string[]): string | null {
   const want = new Set(ids);
   const at = cols.filter((c) => c.cards.some((k) => want.has(k.id)));
   return at.length === 1 ? at[0]!.id : null;
+}
+/** งานเสร็จที่จะกลับเป็นยังไม่เสร็จเมื่อย้ายไปคอลัมน์นี้ (วันที่ทำเสร็จหายถาวร ⇒ ถามก่อน) */
+export function losesDone(cols: readonly KbColumn[], ids: readonly string[], toColumnId: string): number {
+  if (cols.find((c) => c.id === toColumnId)?.isDoneColumn) return 0;
+  const want = new Set(ids);
+  return cols.reduce((n, c) => n + (c.id === toColumnId ? 0 : c.cards.filter((k) => want.has(k.id) && k.completedAt).length), 0);
 }
