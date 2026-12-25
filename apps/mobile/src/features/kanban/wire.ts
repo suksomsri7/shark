@@ -191,10 +191,11 @@ export const archiveOf = (r: ApiArchive): { cards: ArchCard[]; columns: ArchColu
   columns: r.columns.map((x) => ({ id: x.id, name: x.name, at: x.archivedAt, cards: x.cardCount })),
 });
 /** op overview · `groups` ไม่มี = ไม่มีการ์ดตรงตัวกรองเลย */
-export type ApiOverview = { rows: { id: string; title: string; boardName: string; columnId: string; dueAt: string | null; assignees: { name: string }[] }[]; total: number; boards: { id: string; name: string; count: number }[]; groups?: { key: string; rowIds: string[] }[] };
+export type ApiOverview = { rows: { id: string; title: string; boardName: string; columnId: string; dueAt: string | null; assignees: { name: string }[] }[]; total: number; boards: { id: string; name: string; count: number }[]; groups?: { key: string; rowIds: string[] }[]; /** K3f · ยอดหลังกรอง */ filteredTotals?: { open: number; overdue: number; dueToday: number } };
 export const overviewOf = (r: ApiOverview): OvPage => ({
   rows: r.rows.map((x) => ({ id: x.id, title: x.title, boardName: x.boardName, people: x.assignees.map((p) => p.name), dueAt: x.dueAt })),
   total: r.total,
+  ...(r.filteredTotals ? { totals: { open: r.filteredTotals.open, late: r.filteredTotals.overdue, today: r.filteredTotals.dueToday } } : {}),
   groups: Object.fromEntries((r.groups ?? []).map((g) => [g.key, g.rowIds])),
   boards: r.boards.map((b) => ({ id: b.id, name: b.name })),
 });
@@ -208,7 +209,7 @@ export function templateOf(x: ApiTemplate): Template {
 }
 
 /** boards.get.viewerCan: รุ่นก่อน K3 = ไม่มี · K3 = moveCard/createCard · K3d เพิ่มแถวเมนู — ช่องที่ไม่มี = ไม่รู้ ให้ store ใช้บทบาทบอร์ดแล้วปิดเมื่อ 403 */
-const CAN_KEYS = ["moveCard", "createCard", "rename", "archive", "createColumn", "renameColumn", "configureColumn", "moveColumn", "archiveColumn", "restoreColumn", "restoreCard"] as const;
+const CAN_KEYS = ["moveCard", "createCard", "rename", "archive", "createColumn", "renameColumn", "configureColumn", "moveColumn", "archiveColumn", "restoreColumn", "restoreCard", "bulkUpdate", "bulkArchive"] as const;
 export function boardCanOf(v: Partial<Record<string, unknown>> | null | undefined): ViewerCan | null {
   if (!v) return null;
   return Object.fromEntries(CAN_KEYS.flatMap((k) => (typeof v[k] === "boolean" ? [[k, v[k]]] : [])));

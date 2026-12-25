@@ -17,7 +17,7 @@ export const ovBlank = (f: OvFilter): boolean => !f.who && !f.board;
 export type OvRow = { id: string; title: string; boardName: string; people: string[]; dueAt: string | null; systemId: string };
 /** late/today = ยอดจริง · more = แถวที่แสดงไม่ครบ */
 export type OvData = { open: number; late: number; today: number; lateRows: OvRow[]; todayRows: OvRow[]; more: boolean; boards: OvBoard[]; /** กรองบอร์ดที่เปิดไม่ได้แล้ว (ถูกเก็บ/ไม่ได้อยู่ในบอร์ด) — ศูนย์ไม่ได้แปลว่าไม่มีงาน */ gone: boolean };
-export type OvPage = { rows: Omit<OvRow, "systemId">[]; total: number; groups: Partial<Record<string, string[]>>; boards: { id: string; name: string }[] };
+export type OvPage = { rows: Omit<OvRow, "systemId">[]; total: number; groups: Partial<Record<string, string[]>>; /** เซิร์ฟเวอร์บอกยอดหลังกรองเอง (K3f) · ไม่มี = นับจากกลุ่ม */ totals?: { open: number; late: number; today: number }; boards: { id: string; name: string }[] };
 
 const PAGE = "200";
 /** ช่องของมุมมองที่บันทึก = ช่องเดียวกับคำขอ */
@@ -44,8 +44,8 @@ export async function runOverview(systems: readonly { id: string }[], f: OvFilte
   const ok = parts.flatMap((x) => (x ? [x] : []));
   if (!ok.length && shut) throw shut; // เข้าไม่ได้สักระบบ ≠ ไม่มีงาน
   const at = (r: OvRow) => (r.dueAt ? Date.parse(r.dueAt) : Infinity);
-  const of = (key: string) => ({
-    n: ok.reduce((n, x) => n + (x.p.groups[key]?.length ?? 0), 0),
+  const of = (key: "overdue" | "today") => ({
+    n: ok.reduce((n, x) => n + (x.p.totals?.[key === "overdue" ? "late" : "today"] ?? x.p.groups[key]?.length ?? 0), 0),
     rows: ok.flatMap((x) => {
       const ids = new Set(x.p.groups[key]);
       return x.p.rows.filter((r) => ids.has(r.id)).map((r) => ({ ...r, systemId: x.sys }));
@@ -54,7 +54,7 @@ export async function runOverview(systems: readonly { id: string }[], f: OvFilte
   const [late, today] = [of("overdue"), of("today")];
   const seen = new Set(ok.flatMap((x) => x.p.boards.map((b) => b.id)));
   const gone = !!f.board && !f.board.id.split(",").some((id) => seen.has(id));
-  return { gone, open: ok.reduce((n, x) => n + x.p.total, 0), late: late.n, today: today.n, lateRows: late.rows, todayRows: today.rows, more: late.rows.length + today.rows.length < late.n + today.n, boards: ok.flatMap((x) => x.p.boards.map((b) => ({ ...b, systemId: x.sys }))) };
+  return { gone, open: ok.reduce((n, x) => n + (x.p.totals?.open ?? x.p.total), 0), late: late.n, today: today.n, lateRows: late.rows, todayRows: today.rows, more: late.rows.length + today.rows.length < late.n + today.n, boards: ok.flatMap((x) => x.p.boards.map((b) => ({ ...b, systemId: x.sys }))) };
 }
 
 export function overviewSections(d: OvData, now: number, lang: CalLang): Section[] {

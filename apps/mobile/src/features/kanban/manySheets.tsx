@@ -11,10 +11,12 @@ import { Avatar } from "./CardBody";
 import { Choice, DuePick, H2, SheetWait, useSheetLoad } from "./cardSheets";
 import type { Person } from "./cardStore";
 import { dotColor } from "./colors";
+import { knownDue, mirrorsIn } from "./listView";
 import { useKbT } from "./strings";
 import { CtaButton, KbSheet } from "./ui";
 
-export type ManyStep = { step: "assign" | "label" | "due" | "done" | "drop" } | { step: "moveDone"; to: string; n: number };
+/** done.to = ย้ายเข้าคอลัมน์งานเสร็จที่เลือกเอง (ไม่มี = ปุ่ม "ทำเสร็จ") */
+export type ManyStep = { step: "assign" | "label" | "due" | "drop" } | { step: "done"; to?: string } | { step: "moveDone"; to: string; n: number };
 type Props = { open: ManyStep | null; ids: string[]; data: BoardData; store: BoardStore; scope: Scope; boardId: string; /** คนที่มอบงานได้ */ team: Person[]; onBack: () => void; /** สั่งไปแล้ว = ออกจากโหมดเลือก */ onDone: () => void };
 
 export function ManySheets(p: Props) {
@@ -38,7 +40,7 @@ export function ManySheets(p: Props) {
         <DueMany {...p} />
       ) : open.step === "done" ? (
         // op: cards.bulk (คอลัมน์งานเสร็จ)
-        <Ask title={t("finishAsk", { n: data.columns.reduce((k, x) => k + x.cards.filter((card) => ids.includes(card.id) && !card.completedAt).length, 0) })} note={t("finishNote", { col: data.columns.find((x) => x.isDoneColumn)?.name ?? "" })} yes={t("markDone")} onBack={p.onBack} onYes={run(() => store.finishMany(ids))} />
+        <Ask title={t("finishAsk", { n: data.columns.reduce((k, x) => k + x.cards.filter((card) => ids.includes(card.id) && !card.completedAt).length, 0) })} note={t("finishNote", { col: data.columns.find((x) => (open.to ? x.id === open.to : x.isDoneColumn))?.name ?? "" })} yes={t("markDone")} onBack={p.onBack} onYes={run(() => (open.to ? store.moveMany(ids, open.to) : store.finishMany(ids)))} />
       ) : (
         // op: cards.bulkArchive
         <Ask title={t("dropAsk", { n })} note={t("dropNote")} yes={t("archive")} onBack={p.onBack} onYes={run(() => store.archiveMany(ids))} />
@@ -53,11 +55,19 @@ const toggle = (s: ReadonlySet<string>, id: string): ReadonlySet<string> => {
   return n;
 };
 
-function AssignMany({ ids, store, scope, boardId, team, onDone }: Props) {
+/** ใบสะท้อนในชุด: เซิร์ฟเวอร์รุ่นใหม่บอกในบอร์ด · รุ่นก่อนเทียบกับภาพรวม */
+const findMirrors = async ({ ids, data, scope, boardId }: Pick<Props, "ids" | "data" | "scope" | "boardId">): Promise<Set<string>> => mirrorsIn(data.columns, ids, data.sets ? null : new Set((await openCards(scope, boardId)).map((x) => x.id)));
+
+function AssignMany({ ids, data, store, scope, boardId, team, onDone }: Props) {
   const t = useKbT();
   const [on, setOn] = useState<ReadonlySet<string>>(new Set());
   const [had, setHad] = useState<Record<string, string[]>>({});
-  const { state, again } = useSheetLoad(async () => setHad(await ownersOf(scope, boardId)));
+  const [mirrors, setMirrors] = useState<ReadonlySet<string>>(new Set());
+  const { state, again } = useSheetLoad(async () => {
+    const [who, m] = await Promise.all([ownersOf(scope, boardId), findMirrors({ ids, data, scope, boardId })]);
+    setHad(who);
+    setMirrors(m);
+  });
   return (
     <>
       <H2>{t("assignMany")}</H2>
@@ -71,19 +81,24 @@ function AssignMany({ ids, store, scope, boardId, team, onDone }: Props) {
             ))}
           </ScrollView>
           {/* op: cards.bulk (addAssigneeUserIds) */}
-          <Save disabled={!on.size} onPress={() => (store.assignMany(ids, team.filter((p) => on.has(p.userId)), had), onDone())} />
+          <Save disabled={!on.size} onPress={() => (store.assignMany(ids, team.filter((p) => on.has(p.userId)), had, mirrors), onDone())} />
         </>
       )}
     </>
   );
 }
 
-function LabelMany({ ids, store, scope, boardId, onDone }: Props) {
+function LabelMany({ ids, data, store, scope, boardId, onDone }: Props) {
   const { c } = useTheme();
   const t = useKbT();
   const [on, setOn] = useState<ReadonlySet<string>>(new Set());
   const [all, setAll] = useState<KbLabel[]>([]);
-  const { state, again } = useSheetLoad(async () => setAll(await kanbanApi.labels(scope, boardId)));
+  const [mirrors, setMirrors] = useState<ReadonlySet<string>>(new Set());
+  const { state, again } = useSheetLoad(async () => {
+    const [l, m] = await Promise.all([kanbanApi.labels(scope, boardId), findMirrors({ ids, data, scope, boardId })]);
+    setAll(l);
+    setMirrors(m);
+  });
   return (
     <>
       <H2>{t("addLabels")}</H2>
@@ -98,7 +113,7 @@ function LabelMany({ ids, store, scope, boardId, onDone }: Props) {
             {all.length ? null : <Text style={[styles.note, { color: c.textDim }]}>{t("noLabels")}</Text>}
           </ScrollView>
           {/* op: cards.bulk (addLabelIds) */}
-          {all.length ? <Save disabled={!on.size} onPress={() => (store.labelMany(ids, all.filter((l) => on.has(l.id)).map(({ id, name }) => ({ id, name }))), onDone())} /> : null}
+          {all.length ? <Save disabled={!on.size} onPress={() => (store.labelMany(ids, all.filter((l) => on.has(l.id)).map(({ id, name }) => ({ id, name })), mirrors), onDone())} /> : null}
         </>
       )}
     </>
@@ -108,7 +123,7 @@ function LabelMany({ ids, store, scope, boardId, onDone }: Props) {
 function DueMany({ ids, data, store, scope, boardId, onBack, onDone }: Props) {
   const t = useKbT();
   const [known, setKnown] = useState<ReadonlySet<string>>(new Set());
-  const { state, again } = useSheetLoad(async () => setKnown(new Set((await openCards(scope, boardId)).map((x) => x.id))));
+  const { state, again } = useSheetLoad(async () => setKnown(knownDue(data.columns, data.sets ? new Set(ids) : new Set((await openCards(scope, boardId)).map((x) => x.id)))));
   const want = new Set(ids);
   const now = [...new Set(data.columns.flatMap((x) => x.cards.filter((k) => want.has(k.id)).map((k) => k.dueAt)))];
   if (state !== "ok")

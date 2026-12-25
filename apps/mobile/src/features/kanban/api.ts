@@ -16,7 +16,7 @@ import type { ApiView, OvPage, ViewsApi } from "./overview";
 import { outgoing } from "./richtext";
 import type { SearchQuery } from "./search";
 import { kbTranslate, type KbKey } from "./strings";
-import type { OpenCard } from "./summary";
+import { summaryOf, type ApiSummary, type BoardSummary, type OpenCard } from "./summary";
 import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, overviewOf, systemsShown, tasksOf, templateOf, torn, updateBody, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMoved, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
 
 export type { KbLabel, Template, Unit };
@@ -88,7 +88,7 @@ export function kbLoadFail(e: unknown): KbLoadFail {
 const id = encodeURIComponent;
 
 // ───────── ชนิดของคำตอบ (src/lib/modules/kanban/api/serialize.ts — เฉพาะช่องที่จอใช้) ─────────
-type ApiCard = KbCard & { columnId: string };
+type ApiCard = Omit<KbCard, "mirror"> & { columnId: string; isMirror?: boolean };
 type ApiColumn = Omit<KbColumn, "cards"> & { cards: ApiCard[] };
 type ApiBoardOpen = Omit<ApiBoard, "viewerCan"> & { watching?: boolean; role: BoardRole; columns: ApiColumn[]; viewerCan?: Record<string, unknown> | null };
 type ApiTable = { rows: { id: string; assignees: { userId: string; name: string }[] }[] };
@@ -101,6 +101,7 @@ const slim = (k: ApiCard): KbCard => ({
   completedAt: k.completedAt ?? null,
   labels: Array.isArray(k.labels) ? k.labels : [],
   assigneeUserId: k.assigneeUserId ?? null,
+  ...(k.isMirror ? { mirror: true as const } : {}),
 });
 
 /** การ์ดทั้งใบ = cards.detail + cards.get (ดู wire.ts) */
@@ -287,7 +288,7 @@ export const kanbanApi = {
   },
   /** op cards.move */
   move: (scope: Scope, cardId: string, toColumnId: string, anchors: Anchors, key: string) =>
-    call<{ columnId: string; completedAt: string | null; placedAt?: "between" | "end" }>("POST", `/cards/${id(cardId)}/move`, { scope, key, body: { toColumnId, ...anchors } }),
+    call<{ columnId: string; completedAt: string | null; placedAt?: "between" | "end"; undoToken?: string | null }>("POST", `/cards/${id(cardId)}/move`, { scope, key, body: { toColumnId, ...anchors } }),
   /** op cards.create */
   create: async (scope: Scope, boardId: string, columnId: string, title: string, key: string): Promise<KbCard> =>
     slim(await call<ApiCard>("POST", `/boards/${id(boardId)}/cards`, { scope, key, body: { columnId, title } })),
@@ -320,14 +321,16 @@ export function manageApi(scope: () => Scope, boardId: string): ManageApi {
   };
 }
 
-/** หลายการ์ดพร้อมกัน (จอรายการ · ผูกกับ BoardStore) — เซิร์ฟเวอร์ตรวจครบก่อนเขียน: ใบไหนทำไม่ได้ = ไม่ทำเลยทั้งคำสั่ง */
+/** เซิร์ฟเวอร์ทำชุดหนึ่งไม่เกินราว 45 วินาที แล้วคืนส่วนที่เหลือ */
+const SET_MS = 75_000;
+/** หลายการ์ดพร้อมกัน (จอรายการ · ผูกกับ BoardStore) — เซิร์ฟเวอร์ตรวจครบก่อนเขียน: ใบไหนทำไม่ได้ = ไม่ทำเลยทั้งคำสั่ง · `skip` = ข้ามใบนั้นแล้วบอกเหตุ */
 export function manyApi(scope: () => Scope, boardId: string): ManyApi {
   const b = `/boards/${id(boardId)}/cards`;
   return {
     /** op cards.bulk (คำสั่งละเรื่อง) */
-    change: (cardIds, patch, key) => call<ManyResult>("POST", `${b}/bulk`, { scope: scope(), key, ms: SLOW_CALL_MS, body: { cardIds, ...patch } }),
+    change: (cardIds, patch, key, skip) => call<ManyResult>("POST", `${b}/bulk`, { scope: scope(), key, ms: skip ? SET_MS : SLOW_CALL_MS, body: { cardIds, ...patch, ...(skip ? { skipProblems: true } : {}) } }),
     /** op cards.bulkArchive */
-    archive: (cardIds, key) => call<ManyResult>("POST", `${b}/bulk-archive`, { scope: scope(), key, ms: SLOW_CALL_MS, body: { cardIds, confirm: true, reason: "เก็บเข้าคลังหลายใบจากแอป Lekha" } }),
+    archive: (cardIds, key, skip) => call<ManyResult>("POST", `${b}/bulk-archive`, { scope: scope(), key, ms: skip ? SET_MS : SLOW_CALL_MS, body: { cardIds, ...(skip ? { skipProblems: true } : {}), confirm: true, reason: "เก็บเข้าคลังหลายใบจากแอป Lekha" } }),
     /** op cards.restore */
     restore: (cardId, key) => call("POST", `/cards/${id(cardId)}/restore`, { scope: scope(), key }),
   };
@@ -343,6 +346,10 @@ export async function openCards(scope: Scope, boardId: string): Promise<OpenCard
   }
   return out;
 }
+/** ตัวเลขสรุปของบอร์ดจากเซิร์ฟเวอร์ (op: boards.summary) · null = รุ่นก่อน K3f ให้จอคิดเอง */
+export const readSummary = async (scope: Scope, boardId: string): Promise<BoardSummary | null> => summaryOf(await call<ApiSummary>("GET", `/boards/${id(boardId)}/summary`, { scope }), getLang());
+/** op undo — ของชุดคืน `skipped` (ใบที่มีคนแก้ต่อ) · ของใบเดียวไม่มี */
+export const undoSet = (scope: Scope, token: string, key: string) => call<Partial<ManyResult>>("POST", "/undo", { scope, key, ms: SLOW_CALL_MS, body: { token } });
 /** ผู้รับผิดชอบทุกคนของทุกการ์ดในบอร์ด (op: boards.table · ทุกหน้า) */
 export async function ownersOf(scope: Scope, boardId: string): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = {};

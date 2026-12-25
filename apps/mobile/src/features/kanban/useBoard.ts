@@ -4,10 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { emitChanged, emitLate, onChanged } from "./bus";
 import { ApiError } from "@/src/api/client";
 import { useAuth } from "@/src/lib/auth-context";
-import { kanbanApi, kanbanSystems, manageApi, manyApi, kbErrorText, kbLoadFail, newKey, type KbLoadFail, type Scope } from "./api";
-import { BoardStore, MAX_MANY, type BoardData, type BoardFetch, type Notice, type Undo } from "./boardStore";
+import { kanbanApi, kanbanSystems, manageApi, manyApi, kbErrorText, kbLoadFail, newKey, undoSet, type KbLoadFail, type Scope } from "./api";
+import { BoardStore, type BoardData, type BoardFetch, type ManyWhat, type Notice, type Undo } from "./boardStore";
 import { statusOf } from "./net";
 import { useKbT, type KbKey, type KbT } from "./strings";
+import { getLang } from "@/src/i18n";
 
 export type { BoardData } from "./boardStore";
 export type Bar<U = Undo> = { id: number; text: string; bad?: boolean; undo?: U; /** ปุ่มของ `undo` เขียนว่า "ลองอีกครั้ง" */ again?: boolean; /** ข้อความหลายเรื่อง = ค้างนานขึ้น */ long?: boolean; /** อยู่จนมีแถบใหม่หรือกดปิด */ sticky?: boolean };
@@ -31,10 +32,13 @@ const nameCache = new Map<string, string>();
 const sameMap = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => a[k] === b[k]);
 
 const DENIED: Record<Extract<Notice, { kind: "denied" }>["what"], KbKey> = { move: "cannotMove", create: "cannotCreate", addColumn: "cannotColumns", renameColumn: "cannotColumns", moveColumn: "cannotColumns", doneColumn: "cannotColumns", dropColumn: "cannotColumns", restoreColumn: "cannotColumns", flag: "cannotFlag", rename: "cannotRenameBoard", archive: "cannotArchiveBoard", many: "cannotMany", drop: "cannotDropMany" };
-const MANY: Record<Extract<Notice, { kind: "many" }>["what"], KbKey> = { moved: "movedMany", done: "doneMany", dropped: "droppedMany", due: "dueMany", labels: "labelMany", people: "peopleMany" };
+const MANY: Record<ManyWhat, KbKey> = { moved: "movedMany", done: "doneMany", dropped: "droppedMany", due: "dueMany", labels: "labelMany", people: "peopleMany" };
+const NOT_MANY: Record<ManyWhat, KbKey> = { moved: "notMoved", done: "notFinished", dropped: "notDropped", due: "notDue", labels: "notLabels", people: "notPeople" };
+/** เหตุของใบที่ข้ามมีแต่ภาษาไทย (เซิร์ฟเวอร์) */
+const whyOf = (why: string | undefined, t: KbT) => (why ? (getLang() === "en" ? t("skippedWhy") : why.replace(/ — (ไม่ได้ย้อน|.*ต้นฉบับ)$/, "")) : "");
 /** ประโยคท้ายของเซิร์ฟเวอร์พูดถึงคำสั่งส่วนที่ล้ม — ส่วนก่อนหน้าทำไปแล้ว ขึ้นจอคู่กันจะขัดกัน */
 const partOnly = (x: string) => x.replace(/\s*·?\s*ยังไม่ได้แก้การ์ดใบไหนเลย|\s*Nothing was changed\./g, "");
-function barOf(n: Notice, t: KbT): Omit<Bar, "id"> {
+function barOf(n: Notice, t: KbT, max: number): Omit<Bar, "id"> {
   switch (n.kind) {
     case "moved":
       return { text: t("moved", { col: n.col }), undo: n.undo };
@@ -43,19 +47,21 @@ function barOf(n: Notice, t: KbT): Omit<Bar, "id"> {
     case "placedEnd":
       return { text: t("placedEnd", { col: n.col }), undo: n.undo };
     case "many":
-      return { text: [t(MANY[n.what], { n: n.n, col: n.col }), n.stuck ? t("stuckMany", { n: n.stuck }) : ""].filter(Boolean).join(" · "), undo: n.undo, sticky: n.hold, long: n.stuck > 0 };
+      return { text: [t(MANY[n.what], { n: n.n, col: n.col }), n.stuck ? t("stuckMany", { n: n.stuck }) : "", n.mirrors ? t("mirrorMany", { n: n.mirrors }) : ""].filter(Boolean).join(" · "), undo: n.undo, sticky: n.hold, long: n.stuck > 0 || !!n.mirrors };
     case "working":
       return { text: [t(n.back ? "workingBack" : "working", { n: n.n, total: n.total }), n.wait ? t("workingWait") : ""].filter(Boolean).join(" · "), undo: n.undo, sticky: true };
     case "backLeft":
-      return { text: [t("backLeft", { left: n.left }), n.error === null ? "" : partOnly(kbErrorText(n.error))].filter(Boolean).join(" · "), bad: true, undo: n.again, again: true, sticky: true };
+      return { text: [t("backLeft", { left: n.left }), n.error === null ? whyOf(n.why, t) : partOnly(kbErrorText(n.error))].filter(Boolean).join(" · "), bad: true, undo: n.again, again: true, sticky: true };
+    case "onlyMirrors":
+      return { text: t("mirrorOnly", { n: n.n }), bad: true };
     case "same":
       return { text: t("sameMany") };
     case "tooMany":
-      return { text: t("tooMany", { n: MAX_MANY }), bad: true };
+      return { text: t("tooMany", { n: max }), bad: true };
     case "manyBack":
       return { text: t(n.end ? "manyBackEnd" : n.gone ? "backAgain" : "undone") };
     case "partly":
-      return { text: [t(n.n ? "partly" : "noneDone", { n: n.n, left: n.left }), n.error === null ? t("someoneElse") : partOnly(kbErrorText(n.error))].join(" · "), bad: true, undo: n.undo, long: true };
+      return { text: [t(n.n ? "partly" : "noneDone", { n: n.n, left: n.left }), n.half ? t("halfMany", { n: n.half }) : "", n.error !== null ? partOnly(kbErrorText(n.error)) : whyOf(n.why, t) || t("someoneElse")].filter(Boolean).join(" · "), bad: true, undo: n.undo, long: true };
     case "added":
       return { text: t("added", { col: n.col }) };
     case "undone":
@@ -76,7 +82,7 @@ function barOf(n: Notice, t: KbT): Omit<Bar, "id"> {
     case "denied":
       return { text: t(DENIED[n.what]), bad: true };
     case "failed":
-      return { text: kbErrorText(n.error), bad: true };
+      return { text: n.many ? `${t(NOT_MANY[n.many.what], { n: n.many.n })} · ${partOnly(kbErrorText(n.error))}` : kbErrorText(n.error), bad: true, long: !!n.many };
   }
 }
 
@@ -95,10 +101,12 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
 
   // ── แถบข้อความล่างจอ (ย้อนกลับ/ข้อผิดพลาด) หายเองใน 5 วินาที ──
   const barId = useRef(0);
+  const maxRef = useRef(0);
+  maxRef.current = data?.maxMany ?? 0;
   const tRef = useRef(t);
   tRef.current = t;
   const show = useCallback((n: Notice) => {
-    const next = barOf(n, tRef.current);
+    const next = barOf(n, tRef.current, maxRef.current);
     const id = ++barId.current;
     // รู้ผลแล้วข้อความเดิม = แถบเดิม แค่เริ่มนับเวลา (โปรแกรมอ่านจอไม่อ่านซ้ำ)
     setBar((old) => ({ ...next, id: old?.sticky && old.text === next.text ? old.id : id }));
@@ -162,6 +170,7 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
         },
         move: (cardId, to, anchors, key) => kanbanApi.move(scope(), cardId, to, anchors, key),
         create: (columnId, title, key) => kanbanApi.create(scope(), boardId, columnId, title, key),
+        undo: (token, key) => undoSet(scope(), token, key),
         manage: manageApi(scope, boardId),
         many: manyApi(scope, boardId),
       },
@@ -174,7 +183,7 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
       onWritten: () => emitChanged("board", boardId, st),
       onLate: (n) => {
         const name = st.data?.name ?? "";
-        const text = [`“${name}” ${barOf(n, tRef.current).text}`, n.kind === "backLeft" && n.again && "act" in n.again && n.again.act.kind === "drop" ? tRef.current("backLeftArchive") : ""].filter(Boolean).join(" · ");
+        const text = [`“${name}” ${barOf(n, tRef.current, maxRef.current).text}`, n.kind === "backLeft" && n.again && "act" in n.again && n.again.act.kind === "drop" ? tRef.current("backLeftArchive") : ""].filter(Boolean).join(" · ");
         emitLate({ owner: owner.current, cardId: `board:${boardId}`, title: name, text });
       },
     });

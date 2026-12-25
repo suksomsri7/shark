@@ -1,6 +1,6 @@
 // บอร์ดแบบรายการ (K6a · ListView.png · ListSelect.png) — เปิดจากเมนู ⋯ ของบอร์ด
 //   params: boardId · ?sys · ข้อมูลและการเขียนทั้งหมด = BoardStore ตัวเดียวกับจอบอร์ด (listView.ts แค่จัดกลุ่ม/เรียง)
-//   แตะ = เปิดการ์ด (แท็บเล็ต = แผงเลื่อนจากขวา) · กดค้าง หรือเมนู ⋯ = เลือกหลายงาน แล้ว ย้าย / มอบหมาย / ติดป้าย / ตั้งวัน / ทำเสร็จ / เก็บ พร้อมย้อนกลับ (ครั้งละไม่เกิน MAX_MANY)
+//   แตะ = เปิดการ์ด (แท็บเล็ต = แผงเลื่อนจากขวา) · กดค้าง หรือเมนู ⋯ = เลือกหลายงาน แล้ว ย้าย / มอบหมาย / ติดป้าย / ตั้งวัน / ทำเสร็จ / เก็บ พร้อมย้อนกลับ (ครั้งละไม่เกิน data.maxMany)
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
@@ -12,14 +12,13 @@ import { Toggle } from "@/src/components/secretary/SettingRow";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { assignees } from "@/src/features/kanban/api";
-import { MAX_MANY } from "@/src/features/kanban/boardStore";
 import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { CardSheets, Choice, H2 } from "@/src/features/kanban/cardSheets";
 import type { Person } from "@/src/features/kanban/cardStore";
 import { Empty } from "@/src/features/kanban/HomeBody";
 import { ListRows } from "@/src/features/kanban/ListRows";
-import { linesOf, LIST_START, listSections, losesDone, pickActions, sameColumn, stillShown, type GroupBy, type ListOpts, type PickAction, type SortBy } from "@/src/features/kanban/listView";
+import { becomesDone, linesOf, LIST_START, listSections, losesDone, pickActions, sameColumn, stillShown, type GroupBy, type ListOpts, type PickAction, type SortBy } from "@/src/features/kanban/listView";
 import { ManySheets, type ManyStep } from "@/src/features/kanban/manySheets";
 import { fabShown, LIST_MAX } from "@/src/features/kanban/panel";
 import { AddCardSheet, MoveSheet, UndoBar } from "@/src/features/kanban/sheets";
@@ -154,7 +153,8 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
     else setMany({ step: a });
   };
   const ACTS: Record<PickAction, KbKey> = { move: "moveToColumn", assign: "assignMany", label: "addLabels", due: "setDueMany", done: "markDone", drop: "archive" };
-  const tooMany = ids.length > MAX_MANY;
+  const max = data?.maxMany ?? 0;
+  const tooMany = ids.length > max;
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban/b/[boardId]", params: { boardId, ...(b.systemId ? { sys: b.systemId } : {}) } }));
   const canCreate = !!data?.can.create && columns.length > 0;
   const addCol = canCreate ? (columns.find((x) => x.id === addTo) ?? null) : null;
@@ -170,7 +170,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
       </View>
     </Pressable>
   );
-  const first = all.slice(0, MAX_MANY); // เลือกทั้งหมดได้เท่าที่ทำได้ในครั้งเดียว
+  const first = all.slice(0, max); // เลือกทั้งหมดได้เท่าที่ทำได้ในครั้งเดียว
   const everything = ids.length >= first.length;
 
   const pane = (
@@ -187,7 +187,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
               all.length ? (
                 <Pressable testID="kanban.list.pick-all" onPress={() => setPicking(new Set(everything ? [] : first))} accessibilityRole="button" style={styles.allHit}>
                   <View style={[styles.all, { backgroundColor: c.chip.bg }]}>
-                    <Text style={[styles.allT, { color: c.text }]}>{everything ? t("pickClear") : all.length > MAX_MANY ? t("pickFirst", { n: MAX_MANY }) : t("pickAll")}</Text>
+                    <Text style={[styles.allT, { color: c.text }]}>{everything ? t("pickClear") : all.length > max ? t("pickFirst", { n: max }) : t("pickAll")}</Text>
                   </View>
                 </Pressable>
               ) : undefined
@@ -236,7 +236,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
         />
       )}
       {fab ? <AddFab testID="kanban.list.add" label={t("addCard")} wide={wide} onPress={() => setAddTo((columns.find((x) => !x.isDoneColumn) ?? columns[0]!).id)} /> : null}
-      {showBar ? <PickBar title={t("withPicked", { n: ids.length })} note={tooMany ? t("overMany", { n: MAX_MANY, left: ids.length - MAX_MANY }) : null} rows={tooMany ? [] : actions.map((a) => ({ id: a, title: t(ACTS[a]), go: a !== "done" && a !== "drop", press: () => act(a) }))} onHeight={setBarH} /> : null}
+      {showBar ? <PickBar title={t("withPicked", { n: ids.length })} note={tooMany ? t("overMany", { n: max, left: ids.length - max }) : null} rows={tooMany ? [] : actions.map((a) => ({ id: a, title: t(ACTS[a]), go: a !== "done" && a !== "drop", press: () => act(a) }))} onHeight={setBarH} /> : null}
       <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
         <UndoBar screen="list" bar={active ? null : b.bar} canUndo onUndo={b.undo} onClose={b.closeBar} wide={false} bottom={fab ? TOAST_BOTTOM : CTA_BOTTOM} />
       </Animated.View>
@@ -286,7 +286,14 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
         columns={columns}
         onClose={close}
         onPick={(to) => {
-          const n = losesDone(columns, ids, to);
+          // เข้าคอลัมน์งานเสร็จ = ผลเดียวกับ "ทำเสร็จ" ถามเหมือนกัน
+          if (becomesDone(columns, ids, to)) {
+            setSheet(null);
+            setMany({ step: "done", to });
+            return;
+          }
+          // เซิร์ฟเวอร์รุ่นใหม่คืนวันที่เสร็จเดิมตอนย้อนได้ ⇒ ไม่ต้องถาม
+          const n = data?.sets ? 0 : losesDone(columns, ids, to);
           if (n) {
             setSheet(null);
             setMany({ step: "moveDone", to, n });

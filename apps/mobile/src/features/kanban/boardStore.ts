@@ -6,16 +6,16 @@
 //   🔴 ระหว่างนิ้วยกการ์ดอยู่ (`busy`) ห้ามเปลี่ยนข้อมูล — ทุกการเปลี่ยนรอใน `later` จนวางเสร็จ
 //   คำสั่งย้ายส่งทีละตัวตามลำดับ (`queue`) เพราะตัวถัดไปอ้างเพื่อนบ้านที่ตัวก่อนหน้าเพิ่งย้าย
 //   `epoch` เพิ่มทุกครั้งที่การ์ดเปลี่ยนที่ ⇒ การ์ดรู้ว่าระยะเลื่อนหลบของการลากรอบก่อนใช้ไม่ได้แล้ว (ดู drag.ts)
-import { applyMove, indexOfOrigin, locate, placeColumn, putBack, replayMove, reuseCards, samePlaces, type Anchors, type Beside, type BoardRole, type KbCard, type KbColumn, type MoveOp, type Origin } from "./model";
+import { applyMove, asBefore, indexOfOrigin, locate, placeColumn, putBack, replayMove, reuseCards, samePlaces, type Anchors, type Beside, type BoardRole, type KbCard, type KbColumn, type MoveOp, type Origin } from "./model";
 import { codeOf, inProgress, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
 import type { Person, Tag } from "./cardStore";
 import { isUnknownOp } from "./wire";
 
 /** สิทธิ์จริงของคนที่เปิดบอร์ด (boards.get.viewerCan · อ่านใน wire.ts) · ช่องที่ไม่มี = เซิร์ฟเวอร์ไม่บอก ใช้บทบาทบอร์ด */
-export type ViewerCan = Partial<Record<"moveCard" | "createCard" | "rename" | "archive" | "createColumn" | "renameColumn" | "configureColumn" | "moveColumn" | "archiveColumn" | "restoreColumn" | "restoreCard", boolean>>;
+export type ViewerCan = Partial<Record<"moveCard" | "createCard" | "rename" | "archive" | "createColumn" | "renameColumn" | "configureColumn" | "moveColumn" | "archiveColumn" | "restoreColumn" | "restoreCard" | "bulkUpdate" | "bulkArchive", boolean>>;
 export type BoardFetch = { name: string; role: BoardRole; columns: KbColumn[]; viewerCan?: ViewerCan | null; /** ฉันรับแจ้งเตือนของทั้งบอร์ดอยู่ไหม · ติดดาวไหม — เซิร์ฟเวอร์ก่อน K3d ไม่บอก */ watching?: boolean; starred?: boolean };
 export type Can = { move: boolean; create: boolean };
-/** ทำกับหลายการ์ดพร้อมกัน (จอรายการ): ย้าย/ทำเสร็จ · เก็บเข้าคลัง — สิทธิ์คนละตัวกับการย้ายทีละใบ เซิร์ฟเวอร์ยังไม่บอกล่วงหน้า ⇒ ใช้บทบาทบอร์ดแล้วปิดเมื่อถูกปฏิเสธ */
+/** ทำกับหลายการ์ดพร้อมกัน (จอรายการ): แก้/ย้าย/ทำเสร็จ · เก็บเข้าคลัง — จาก viewerCan.bulkUpdate/bulkArchive · เซิร์ฟเวอร์ก่อน K3f ไม่บอก ⇒ ใช้บทบาทบอร์ดแล้วปิดเมื่อถูกปฏิเสธ */
 export type CanMany = { many: boolean; drop: boolean };
 /** เมนูของบอร์ด: เพิ่ม/เปลี่ยนชื่อ/เลื่อนคอลัมน์ = ผู้แก้ไข · ที่เหลือ = ผู้ดูแลบอร์ด · 403 = ปิดข้อนั้นตลอดรอบ */
 const MANAGE = ["addColumn", "renameColumn", "moveColumn", "doneColumn", "dropColumn", "restoreColumn", "rename", "archive"] as const;
@@ -25,13 +25,16 @@ const manageAll = (on: (k: keyof Manage) => boolean): Manage => Object.fromEntri
 const ONE_SCOPE: (keyof Manage)[] = ["addColumn", "renameColumn", "doneColumn", "restoreColumn", "moveColumn"];
 export type Flag = "starred" | "watching";
 /** starred/watching: null = ยังไม่รู้ ⇒ ไม่แสดงแถว */
-export type BoardData = { name: string; role: BoardRole; can: Can; bulk: CanMany; manage: Manage; starred: boolean | null; watching: boolean | null; columns: KbColumn[]; epoch: number; now: number };
+export type BoardData = { name: string; role: BoardRole; can: Can; bulk: CanMany; manage: Manage; starred: boolean | null; watching: boolean | null; columns: KbColumn[]; epoch: number; now: number; /** เซิร์ฟเวอร์ทำและย้อนทั้งชุดได้ (K3f) */ sets: boolean; /** เลือกทำได้ครั้งละกี่งาน */ maxMany: number };
 /** ที่เดิมของการ์ดหนึ่งใบในชุด (เรียงตามลำดับบนบอร์ด) */
 export type Picked = Origin & { card: KbCard };
 /** สิ่งที่ทำกับทั้งชุด — เก็บเท่าที่ต้องใช้ตอนย้อน (ค่าเดิมของแต่ละใบอยู่ใน `Picked`) */
 export type ManyAct = { kind: "move" } | { kind: "drop" } | { kind: "due"; to: string | null } | { kind: "labels"; labels: Tag[] } | { kind: "people"; people: Person[]; /** ผู้รับผิดชอบก่อนเพิ่ม (boards.get บอกแค่คนแรก ต้องอ่านแยก) */ had: Readonly<Record<string, readonly string[]>> };
 /** ย้ายการ์ดกลับ · เอาทั้งชุดกลับ · เอาคอลัมน์ที่เพิ่งเก็บกลับมาที่เดิม */
-export type Undo = { cardId: string; origin: Origin } | { cards: Picked[]; act: ManyAct } | { column: KbColumn; nextId: string | null; prevId: string | null };
+/** หนึ่งคำสั่งชุดที่ทำไปแล้ว: รหัสย้อนใช้ครั้งเดียว อยู่ 5 นาที */
+export type SetToken = { token: string; ids: string[] };
+/** `was`/`token` = การ์ดก่อนย้าย และรหัสย้อนที่ได้จากคำตอบ (เซิร์ฟเวอร์ K3f · เติมเมื่อคำตอบมาถึง) · `tokens` = ชุดที่ทำด้วยเซิร์ฟเวอร์ K3f เติมทีละคำสั่ง */
+export type Undo = { cardId: string; origin: Origin; was?: KbCard; token?: string | null } | { cards: Picked[]; act: ManyAct; tokens?: SetToken[] } | { column: KbColumn; nextId: string | null; prevId: string | null };
 export type Notice =
   | { kind: "moved"; col: string; undo: Undo }
   | { kind: "reordered"; undo: Undo }
@@ -46,20 +49,24 @@ export type Notice =
   | { kind: "doneColumn"; col: string; on: boolean }
   | { kind: "flag"; flag: Flag; on: boolean }
   /** ทำทั้งชุดแล้ว · hold = ยังไม่รู้ผล แถบอยู่จนรู้ผล · stuck = จำนวนใบที่ย้อนกลับไม่ได้ (ไม่อยู่ใน undo) */
-  | { kind: "many"; what: "moved" | "done" | "dropped" | "due" | "labels" | "people"; n: number; col: string; hold: boolean; stuck: number; undo?: Undo }
+  | { kind: "many"; what: "moved" | "done" | "dropped" | "due" | "labels" | "people"; n: number; col: string; hold: boolean; stuck: number; /** ใบสะท้อนที่ข้าม (ป้าย/คนแก้ได้ที่ต้นฉบับ) */ mirrors?: number; undo?: Undo }
   /** หลายคำสั่ง: ทำไปแล้วกี่ใบ · wait = เซิร์ฟเวอร์ให้พักก่อน แล้วทำต่อเอง */
   | { kind: "working"; back: boolean; n: number; total: number; wait: boolean; undo?: Undo }
   /** บางใบไม่สำเร็จ · undo = เฉพาะใบที่สำเร็จ */
-  | { kind: "partly"; n: number; left: number; error: unknown | null; undo?: Undo }
+  | { kind: "partly"; n: number; left: number; error: unknown | null; undo?: Undo; /** เหตุของใบที่เซิร์ฟเวอร์ข้าม (ข้อความไทยของเซิร์ฟเวอร์) */ why?: string; /** ในจำนวนที่เหลือ มีกี่ใบที่ทำไปบางส่วนแล้ว */ half?: number }
   /** end = วางไว้ท้ายคอลัมน์ (ชุดใหญ่เกินกว่าจะคืนลำดับเดิม) · gone = กู้จากคลัง */
   | { kind: "manyBack"; end: boolean; gone: boolean }
   /** ย้อนไม่ครบ — ใบที่เหลืออยู่ใน `again` กดทำต่อได้ */
-  | { kind: "backLeft"; left: number; error: unknown | null; again?: Undo }
+  | { kind: "backLeft"; left: number; error: unknown | null; again?: Undo; why?: string }
+  /** เลือกแต่ใบสะท้อน */
+  | { kind: "onlyMirrors"; n: number }
   | { kind: "tooMany" }
   /** ทุกใบเป็นอย่างที่สั่งอยู่แล้ว ไม่ได้ส่งอะไร */
   | { kind: "same" }
   | { kind: "denied"; what: keyof Can | keyof CanMany | keyof Manage | "flag" }
-  | { kind: "failed"; error: unknown };
+  /** many = ทั้งชุดไม่ได้ทำ (การกระทำ · จำนวน) */
+  | { kind: "failed"; error: unknown; many?: { what: ManyWhat; n: number } };
+export type ManyWhat = "moved" | "done" | "dropped" | "due" | "labels" | "people";
 
 export type ManageApi = {
   rename(name: string, key: string): Promise<unknown>;
@@ -72,30 +79,39 @@ export type ManageApi = {
   archiveColumn(columnId: string, key: string): Promise<unknown>;
   restoreColumn(columnId: string, key: string): Promise<unknown>;
 };
-export type ManyResult = { skipped: { id: string; reason: string }[] };
+export type ManyResult = { skipped: { id: string; reason: string; partial?: boolean }[]; /** ยังไม่ได้แตะเพราะครบเวลาของเซิร์ฟเวอร์ — ส่งต่อด้วยคีย์ใหม่ */ remaining?: string[]; undoToken?: string | null };
 /** ช่องของ cards.bulk ที่แอปส่ง (ทีละเรื่อง) */
 export type ManyPatch = { toColumnId: string } | { dueAt: string | null } | { addLabelIds: string[] } | { removeLabelIds: string[] } | { addAssigneeUserIds: string[] } | { removeAssigneeUserIds: string[] };
 export type ManyApi = {
-  change(cardIds: string[], patch: ManyPatch, key: string): Promise<ManyResult>;
-  archive(cardIds: string[], key: string): Promise<ManyResult>;
+  /** `skip` = ใบที่ทำไม่ได้ให้ข้าม ไม่ปฏิเสธทั้งชุด (เซิร์ฟเวอร์ K3f เท่านั้น — รุ่นก่อนตอบ 422) */
+  change(cardIds: string[], patch: ManyPatch, key: string, skip: boolean): Promise<ManyResult>;
+  archive(cardIds: string[], key: string, skip: boolean): Promise<ManyResult>;
   restore(cardId: string, key: string): Promise<{ columnId?: string }>;
 };
 /** 🔴 ทำได้ครั้งละกี่งาน: ประตูแอปรับงานเขียน 60 ครั้ง/นาทีต่อคนต่อร้าน (src/lib/api/require.ts)
  *  ขาไป ≤ 2 คำสั่ง (ชุดละ 25) · ขาย้อนแย่สุดใบละคำสั่ง = 50 ⇒ 52 ใน 1 นาที เหลือให้งานอื่น 8 · ยังชนได้ถ้าทำอย่างอื่นไปก่อน ⇒ 429 รอแล้วทำต่อ */
 export const MAX_MANY = 50;
+/** เซิร์ฟเวอร์ K3f: ย้อนทั้งชุดด้วยคำขอเดียวต่อคำสั่ง ⇒ ถึงเพดานของเซิร์ฟเวอร์ได้ (ขาไป 4 คำสั่ง ขาย้อน 4)
+ *  ชุดละ 50 ≈ 17 วินาที (วัดบนฐาน QC: 200 ใบ ≈ 70) — แถบความคืบหน้าขยับทุกชุด และจบก่อน 60 วินาทีที่ iOS รอ */
+export const MAX_SETS = 200;
+export const SET = 50;
+/** เซิร์ฟเวอร์ทำชุดหนึ่งไม่เกินราว 45 วินาที · ถูกตัดแล้วถามซ้ำ = รอผลจนจบ (ครั้งละ 2 วินาที) */
+const SET_POLLS = 30;
 /** การ์ดต่อคำสั่ง: เซิร์ฟเวอร์รับ 200 แต่ทำทีละใบ ⇒ ชุดเล็กพอที่จะตอบทันเวลา */
 export const MANY = 25;
 /** ชุดไม่เกินนี้ ย้อนกลับ = คืนลำดับเดิมทุกใบ (ที่เก็บไป = สองคำสั่งต่อใบ รวม 41) · เกิน = คืนคอลัมน์เดิม วางท้ายคอลัมน์ */
 export const EXACT = 20;
 /** ใบที่คนอื่นเก็บไปก่อนแล้ว = ได้ผลตามที่สั่ง ไม่ใช่ความล้มเหลว (ข้อความคงที่ของ runBulk ใน cards.ts) */
 const ALREADY = "การ์ดนี้อยู่ในคลังอยู่แล้ว";
-type Part = { cards: Picked[]; play: Play; /** คำสั่งเดียวกันทุกตัวอักษร = ข้อความเดียวกัน (ใบ + การกระทำ + ปลายทาง) */ sig: string; send: (key: string) => Promise<ManyResult> };
-type Job = { what: keyof CanMany; act: ManyAct; parts: Part[]; back: boolean; undo?: Undo; /** ใบที่ย้อนไม่ได้ */ stuck?: ReadonlySet<string>; said: (hold: boolean) => Notice };
+type Part = { cards: Picked[]; play: Play; /** คำสั่งเดียวกันทุกตัวอักษร = ข้อความเดียวกัน (ใบ + การกระทำ + ปลายทาง) */ sig: string; send: (key: string) => Promise<ManyResult>; /** คำสั่งเดียวกันกับการ์ดส่วนหนึ่ง (ส่งส่วนที่เหลือต่อ) */ make?: (cards: Picked[]) => Part; /** ล้มแล้วไม่กระทบส่วนอื่น (ย้อนกลับ) */ own?: boolean; token?: SetToken };
+type Job = { what: keyof CanMany; act: ManyAct; parts: Part[]; back: boolean; undo?: Undo; /** ใบที่ย้อนไม่ได้ */ stuck?: ReadonlySet<string>; /** การกระทำ (ขาไป) */ as?: ManyWhat; /** การ์ดใบนี้เป็นอย่างที่สั่งแล้ว (null = ไม่อยู่บนบอร์ด) — ใช้เมื่อไม่รู้ผลแล้วต้องดูของจริง */ is?: (k: KbCard | null, columnId: string) => boolean; said: (hold: boolean, lateStuck: number) => Notice };
 
 export type StoreDeps = {
   api: {
     board(): Promise<BoardFetch>;
-    move(cardId: string, toColumnId: string, anchors: Anchors, key: string): Promise<{ placedAt?: "between" | "end" }>;
+    move(cardId: string, toColumnId: string, anchors: Anchors, key: string): Promise<{ placedAt?: "between" | "end"; undoToken?: string | null }>;
+    /** op undo (เซิร์ฟเวอร์ K3f: การย้ายใบเดียว · ทั้งชุด) */
+    undo?(token: string, key: string): Promise<Partial<ManyResult>>;
     create(columnId: string, title: string, key: string): Promise<KbCard>;
     /** เมนูของบอร์ด (K5c) — ไม่มี = ไม่มีเมนู */
     manage?: ManageApi;
@@ -116,6 +132,8 @@ export type StoreDeps = {
 };
 
 class Dropped extends Error {}
+/** ผลรวมของงานหลายใบ · late = ทำไปแล้วแต่ไม่มีรหัสย้อน · retry = รหัสย้อนที่ยังใช้ได้ */
+type Sum = { ok: Picked[]; lost: Picked[]; bad: unknown; why?: string; half: number; late: number; retry: SetToken[] };
 /** ไม่มีสิทธิ์ หรือเซิร์ฟเวอร์ไม่มีคำสั่งนี้ */
 const refused = (e: unknown): boolean => statusOf(e) === 403 || isUnknownOp(e);
 type Play = (cols: KbColumn[]) => KbColumn[];
@@ -149,6 +167,8 @@ export class BoardStore {
   /** boards.get บอกดาวจริงแล้ว ไม่ต้องอ่านจากรายการบอร์ด */
   private starKnown = false;
   private spent = new WeakSet<Undo>();
+  /** ชุดที่ยังส่งไม่จบ (รหัสย้อนยังมาไม่ครบ) → ข้อผิดพลาดที่เจอ */
+  private live = new Map<Undo, unknown>();
   private queue: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: StoreDeps) {}
@@ -194,7 +214,14 @@ export class BoardStore {
   }
   private bulkOf(role: BoardRole): CanMany {
     const edit = !!this.deps.api.many && (role === "EDITOR" || role === "ADMIN");
-    return { many: edit && !this.refused.many, drop: edit && !this.refused.drop };
+    const v = this.viewer;
+    return { many: edit && v?.bulkUpdate !== false && !this.refused.many, drop: edit && v?.bulkArchive !== false && !this.refused.drop };
+  }
+  private get sets(): boolean {
+    return typeof this.viewer?.bulkUpdate === "boolean" && !!this.deps.api.undo;
+  }
+  private limits(): Pick<BoardData, "sets" | "maxMany"> {
+    return { sets: this.sets, maxMany: this.sets ? MAX_SETS : MAX_MANY };
   }
   private manageOf(role: BoardRole): Manage {
     const edit = !!this.deps.api.manage && (role === "EDITOR" || role === "ADMIN");
@@ -290,7 +317,7 @@ export class BoardStore {
       }
       this.starKnown = b.starred !== undefined;
       this.deps.onLoadError(null);
-      this.put({ name: b.name, role: b.role, can: this.canOf(b), bulk: this.bulkOf(b.role), manage: this.manageOf(b.role), starred: this.seen("starred"), watching: this.seen("watching"), columns: this.base, epoch: (d?.epoch ?? 0) + 1, now: this.deps.nowMs() });
+      this.put({ name: b.name, role: b.role, can: this.canOf(b), bulk: this.bulkOf(b.role), manage: this.manageOf(b.role), starred: this.seen("starred"), watching: this.seen("watching"), columns: this.base, epoch: (d?.epoch ?? 0) + 1, now: this.deps.nowMs(), ...this.limits() });
     });
     await again;
   }
@@ -303,7 +330,7 @@ export class BoardStore {
     const op: Omit<MoveOp, "anchors"> = { cardId, toColumnId, at: new Date(this.deps.nowMs()).toISOString() };
     const res = applyMove(d.columns, cardId, toColumnId, index, op.at);
     if (!from || !res) return;
-    const undo: Undo = { cardId, origin: { columnId: from.columnId, index: from.index, nextId: from.nextId, prevId: from.prevId } };
+    const undo: Undo & { token?: string | null } = { cardId, origin: { columnId: from.columnId, index: from.index, nextId: from.nextId, prevId: from.prevId }, was: from.card };
     const col = d.columns.find((x) => x.id === toColumnId)?.name ?? "";
     const full: MoveOp = { ...op, anchors: res.anchors };
     const mine = ++this.lastMove;
@@ -321,6 +348,7 @@ export class BoardStore {
       try {
         if (gen !== this.gen) throw new Dropped();
         const r = await sendKeyed(() => this.deps.api.move(cardId, toColumnId, full.anchors, key), this.deps.sleep);
+        undo.token = r.undoToken ?? null;
         // เพื่อนบ้านที่อ้างไม่อยู่แล้ว (คนอื่นเพิ่งย้าย/เก็บ) ⇒ เซิร์ฟเวอร์วางไว้ท้ายคอลัมน์ — จอต้องตาม แล้วโหลดของจริง
         const atEnd = r.placedAt === "end" && !!(full.anchors.beforeCardId ?? full.anchors.afterCardId);
         this.base = replayMove(this.base, atEnd ? { ...full, anchors: {} } : full);
@@ -347,16 +375,62 @@ export class BoardStore {
     });
   }
 
+  /** op undo ของการย้ายใบเดียว (เซิร์ฟเวอร์ K3f) — คืนคอลัมน์ ลำดับ และวันที่เสร็จเดิม · ไม่มีรหัส (การย้ายล้ม) = ย้ายกลับเอง (cards.move) */
+  private moveBack(u: { cardId: string; origin: Origin; token?: string | null }, was: KbCard): void {
+    const d = this.data!;
+    const { cardId: id, origin } = u;
+    const at = new Date(this.deps.nowMs()).toISOString();
+    const res = applyMove(d.columns, id, origin.columnId, indexOfOrigin(d.columns, id, origin), at);
+    if (!res) return;
+    const plain: Play = (cols) => replayMove(cols, { cardId: id, toColumnId: origin.columnId, anchors: res.anchors, at });
+    const play: Play = (cols) => plain(cols).map((x) => (x.id === origin.columnId ? { ...x, cards: x.cards.map((k) => (k.id === id ? { ...k, completedAt: was.completedAt } : k)) } : x));
+    const gen = this.gen;
+    const key = this.deps.newKey();
+    this.ops.push(play);
+    this.put({ ...d, columns: play(d.columns), epoch: d.epoch + 1 });
+    this.deps.onNotice({ kind: "undone" });
+    this.begin();
+    this.queue = this.queue.then(async () => {
+      const drop = () => {
+        this.ops = this.ops.filter((x) => x !== play);
+      };
+      try {
+        if (gen !== this.gen) throw new Dropped();
+        if (u.token) await sendKeyed(() => this.deps.api.undo!(u.token!, key), this.deps.sleep);
+        else await sendKeyed(() => this.deps.api.move(id, origin.columnId, res.anchors, key), this.deps.sleep);
+        this.base = (u.token ? play : plain)(this.base);
+        this.stale = true; // ลำดับจริงมาจากเซิร์ฟเวอร์
+        drop();
+        this.deps.onWritten?.();
+      } catch (e) {
+        drop();
+        this.stale = true;
+        if (statusOf(e) === 403) {
+          this.gen++;
+          this.deny("move", e);
+        } else if (!(e instanceof Dropped)) {
+          if (unanswered(e)) this.gen++;
+          this.whenIdle(() => this.deps.onNotice({ kind: "failed", error: e }));
+        }
+      } finally {
+        this.sync();
+        this.end();
+      }
+    });
+  }
+
   /** ย้ายกลับที่เดิม — กดซ้ำก่อนจอวาดใหม่ไม่ส่งสองครั้ง */
   undo(u: Undo): void {
     if (this.spent.has(u)) return;
     this.spent.add(u);
     if ("column" in u) return this.columnBack(u);
-    if ("cards" in u) return this.whenIdle(() => this.manyBack(u));
+    if ("cards" in u) return this.whenIdle(() => (u.tokens && this.live.has(u) ? this.backLater(u, u.tokens) : this.manyBack(u)));
     this.whenIdle(() => {
       const d = this.data;
       if (!d?.can.move) return;
-      if (locate(d.columns, u.cardId) && d.columns.some((x) => x.id === u.origin.columnId)) {
+      const at = locate(d.columns, u.cardId);
+      if (at && d.columns.some((x) => x.id === u.origin.columnId)) {
+        if (this.sets && u.was && at.columnId !== u.origin.columnId) return this.moveBack(u, u.was);
         this.move(u.cardId, u.origin.columnId, indexOfOrigin(d.columns, u.cardId, u.origin), true);
         return;
       }
@@ -370,19 +444,25 @@ export class BoardStore {
   private pick(cardIds: readonly string[], keep: (p: Picked) => boolean): Picked[] {
     const cols = this.data?.columns ?? [];
     const want = new Set(cardIds);
-    if (want.size > MAX_MANY) {
+    if (want.size > (this.data?.maxMany ?? MAX_MANY)) {
       this.deps.onNotice({ kind: "tooMany" });
       return [];
     }
     return cols.flatMap((x) => x.cards.filter((k) => want.has(k.id)).map((k) => locate(cols, k.id)!)).filter(keep);
   }
-  /** ทั้งชุดด้วยคำสั่งเดียวกัน แบ่งทีละ MANY ใบ */
-  private inParts(cards: readonly Picked[], patch: ManyPatch, play: (part: Picked[]) => Play): Part[] {
-    const api = this.deps.api.many!;
-    return Array.from({ length: Math.ceil(cards.length / MANY) }, (_, i) => cards.slice(i * MANY, (i + 1) * MANY)).map((part) => {
+  /** ทั้งชุดด้วยคำสั่งเดียวกัน แบ่งทีละ SET (K3f) หรือ MANY ใบ */
+  private inParts(cards: readonly Picked[], name: string, play: (part: Picked[]) => Play, call: (ids: string[], key: string, skip: boolean) => Promise<ManyResult>): Part[] {
+    const { sets } = this;
+    const size = sets ? SET : MANY;
+    const make = (part: Picked[]): Part => {
       const ids = part.map((p) => p.card.id);
-      return { cards: part, play: play(part), sig: `${JSON.stringify(patch)}|${ids.join(",")}`, send: (key) => api.change(ids, patch, key) };
-    });
+      return { cards: part, play: play(part), sig: `${name}|${ids.join(",")}`, send: (key) => call(ids, key, sets), make };
+    };
+    return Array.from({ length: Math.ceil(cards.length / size) }, (_, i) => make(cards.slice(i * size, (i + 1) * size)));
+  }
+  private patchParts(cards: readonly Picked[], patch: ManyPatch, play: (part: Picked[]) => Play): Part[] {
+    const api = this.deps.api.many!;
+    return this.inParts(cards, JSON.stringify(patch), play, (ids, key, skip) => api.change(ids, patch, key, skip));
   }
   private toEnd(toColumnId: string): (part: Picked[]) => Play {
     const at = new Date(this.deps.nowMs()).toISOString();
@@ -395,10 +475,16 @@ export class BoardStore {
       return (cols) => cols.map((x) => (x.cards.some((k) => ids.has(k.id)) ? { ...x, cards: x.cards.map((k) => (ids.has(k.id) ? change(k) : k)) } : x));
     };
   }
-  private forward(act: ManyAct, cards: Picked[], parts: Part[], what: Extract<Notice, { kind: "many" }>["what"], col = "", stuck: ReadonlySet<string> = new Set()): number {
+  private forward(act: ManyAct, cards: Picked[], parts: Part[], what: ManyWhat, is: Job["is"], more: { col?: string; stuck?: ReadonlySet<string>; mirrors?: number } = {}): number {
+    const { sets } = this;
+    const stuck: ReadonlySet<string> = sets ? new Set() : (more.stuck ?? new Set()); // ย้อนด้วยรหัสของเซิร์ฟเวอร์ = คืนได้ทุกอย่าง
     const back = cards.filter((p) => !stuck.has(p.card.id));
-    const undo: Undo | undefined = back.length ? { cards: back, act } : undefined;
-    this.run({ what: act.kind === "drop" ? "drop" : "many", act, parts, back: false, stuck, ...(undo ? { undo } : {}), said: (hold) => ({ kind: "many", what, n: cards.length, col, hold, stuck: cards.length - back.length, ...(undo ? { undo } : {}) }) });
+    const undo = back.length ? { cards: back, act, ...(sets ? { tokens: [] as SetToken[] } : {}) } : undefined;
+    const said: Job["said"] = (hold, late) => {
+      const can = undo && (hold || !undo.tokens || undo.tokens.length > 0); // ไม่มีอะไรเปลี่ยนจริง = ไม่มีปุ่มย้อน
+      return { kind: "many", what, n: cards.length, col: more.col ?? "", hold, stuck: cards.length - back.length + late, ...(more.mirrors ? { mirrors: more.mirrors } : {}), ...(can ? { undo } : {}) };
+    };
+    this.run({ what: act.kind === "drop" ? "drop" : "many", act, parts, back: false, stuck, as: what, is, ...(undo ? { undo } : {}), said });
     return cards.length;
   }
   /** op cards.bulk (ย้ายคอลัมน์) — ไปท้ายคอลัมน์ `toColumnId` ตามลำดับเดิม · คืนจำนวนที่ย้าย
@@ -409,7 +495,7 @@ export class BoardStore {
     const cards = this.pick(cardIds, (p) => p.columnId !== toColumnId && !(done && p.card.completedAt));
     if (!cards.length) return 0;
     const stuck = new Set(to.isDoneColumn ? [] : cards.flatMap((p) => (p.card.completedAt ? [p.card.id] : [])));
-    return this.forward({ kind: "move" }, cards, this.inParts(cards, { toColumnId }, this.toEnd(toColumnId)), done ? "done" : "moved", to.name, stuck);
+    return this.forward({ kind: "move" }, cards, this.patchParts(cards, { toColumnId }, this.toEnd(toColumnId)), done ? "done" : "moved", (_, at) => at === toColumnId, { col: to.name, stuck });
   }
   /** ทำเสร็จ = ย้ายไปคอลัมน์งานเสร็จคอลัมน์แรก (กติกาเดียวกับ cards.complete) */
   finishMany(cardIds: readonly string[]): number {
@@ -422,41 +508,40 @@ export class BoardStore {
     if (!api || !this.data?.bulk.drop) return 0;
     const cards = this.pick(cardIds, () => true);
     if (!cards.length) return 0;
-    const parts = this.inParts(cards, { toColumnId: "" }, (part) => {
+    const parts = this.inParts(cards, "drop", (part) => {
       const gone = new Set(part.map((p) => p.card.id));
       return (cols) => cols.map((x) => (x.cards.some((k) => gone.has(k.id)) ? { ...x, cards: x.cards.filter((k) => !gone.has(k.id)) } : x));
-    }).map((x): Part => {
-      const ids = x.cards.map((p) => p.card.id);
-      return { ...x, sig: `drop|${ids.join(",")}`, send: (key) => api.archive(ids, key) };
-    });
-    return this.forward({ kind: "drop" }, cards, parts, "dropped");
+    }, (ids, key, skip) => api.archive(ids, key, skip));
+    return this.forward({ kind: "drop" }, cards, parts, "dropped", (k) => k === null);
   }
   /** op cards.bulk (กำหนดส่ง · null = ล้าง) · `known` = ใบที่ค่าเดิมเชื่อได้ (ใบสะท้อนไม่บอกวันของต้นฉบับ ย้อนแล้ววันจริงจะหาย) */
   dueMany(cardIds: readonly string[], dueAt: string | null, known: ReadonlySet<string>): number {
     if (!this.data?.bulk.many) return 0;
     const cards = this.pick(cardIds, (p) => p.card.dueAt !== dueAt || !known.has(p.card.id));
     if (!cards.length) return this.same(cardIds);
-    return this.forward({ kind: "due", to: dueAt }, cards, this.inParts(cards, { dueAt }, this.edit((k) => ({ ...k, dueAt }))), "due", "", new Set(cards.flatMap((p) => (known.has(p.card.id) ? [] : [p.card.id]))));
+    return this.forward({ kind: "due", to: dueAt }, cards, this.patchParts(cards, { dueAt }, this.edit((k) => ({ ...k, dueAt }))), "due", (k) => k?.dueAt === dueAt, { stuck: new Set(cards.flatMap((p) => (known.has(p.card.id) ? [] : [p.card.id]))) });
   }
   /** op cards.bulk (เพิ่มป้าย) — ป้ายเดิมอยู่ครบ */
-  labelMany(cardIds: readonly string[], labels: Tag[]): number {
+  labelMany(cardIds: readonly string[], labels: Tag[], mirrors: ReadonlySet<string> = new Set()): number {
     if (!this.data?.bulk.many || !labels.length) return 0;
     const names = labels.map((l) => l.name);
-    const cards = this.pick(cardIds, (p) => names.some((n) => !p.card.labels.includes(n)));
-    if (!cards.length) return this.same(cardIds);
-    return this.forward({ kind: "labels", labels }, cards, this.inParts(cards, { addLabelIds: labels.map((l) => l.id) }, this.edit((k) => ({ ...k, labels: [...k.labels, ...names.filter((n) => !k.labels.includes(n))] }))), "labels");
+    const all = this.pick(cardIds, (p) => mirrors.has(p.card.id) || names.some((n) => !p.card.labels.includes(n)));
+    const cards = all.filter((p) => !mirrors.has(p.card.id));
+    if (!cards.length) return this.same(cardIds, all.length);
+    return this.forward({ kind: "labels", labels }, cards, this.patchParts(cards, { addLabelIds: labels.map((l) => l.id) }, this.edit((k) => ({ ...k, labels: [...k.labels, ...names.filter((n) => !k.labels.includes(n))] }))), "labels", (k) => !!k && names.every((n) => k.labels.includes(n)), { mirrors: all.length - cards.length });
   }
   /** op cards.bulk (เพิ่มผู้รับผิดชอบ) — คนเดิมอยู่ครบ · `had` = ทุกคนที่รับผิดชอบอยู่ก่อนกด (boards.table) */
-  assignMany(cardIds: readonly string[], people: Person[], had: Readonly<Record<string, readonly string[]>>): number {
+  assignMany(cardIds: readonly string[], people: Person[], had: Readonly<Record<string, readonly string[]>>, mirrors: ReadonlySet<string> = new Set()): number {
     if (!this.data?.bulk.many || !people.length) return 0;
     const ids = people.map((p) => p.userId);
-    const cards = this.pick(cardIds, (p) => ids.some((u) => !had[p.card.id]?.includes(u)));
-    if (!cards.length) return this.same(cardIds);
+    const all = this.pick(cardIds, (p) => mirrors.has(p.card.id) || ids.some((u) => !had[p.card.id]?.includes(u)));
+    const cards = all.filter((p) => !mirrors.has(p.card.id));
+    if (!cards.length) return this.same(cardIds, all.length);
     const stuck = new Set(cards.flatMap((p) => (had[p.card.id] ? [] : [p.card.id])));
-    return this.forward({ kind: "people", people, had }, cards, this.inParts(cards, { addAssigneeUserIds: ids }, this.edit((k) => ({ ...k, assigneeUserId: k.assigneeUserId ?? ids[0]! }))), "people", "", stuck);
+    return this.forward({ kind: "people", people, had }, cards, this.patchParts(cards, { addAssigneeUserIds: ids }, this.edit((k) => ({ ...k, assigneeUserId: k.assigneeUserId ?? ids[0]! }))), "people", () => false, { stuck, mirrors: all.length - cards.length }); // บอร์ดบอกแค่คนแรก ⇒ ไม่รู้ผลให้ส่งใหม่ทั้งหมด (เพิ่มคนเดิมซ้ำไม่มีผล)
   }
-  private same(cardIds: readonly string[]): 0 {
-    if (cardIds.length <= MAX_MANY) this.deps.onNotice({ kind: "same" });
+  private same(cardIds: readonly string[], mirrors = 0): 0 {
+    if (cardIds.length <= (this.data?.maxMany ?? MAX_MANY)) this.deps.onNotice(mirrors ? { kind: "onlyMirrors", n: mirrors } : { kind: "same" });
     return 0;
   }
   /** ขึ้นจอทั้งชุดทันที · ส่งทีละส่วนในคิวเดียวกับการย้าย · ส่งถี่เกินเพดาน = รอแล้วส่งส่วนเดิมต่อ (คีย์เดิม)
@@ -465,47 +550,83 @@ export class BoardStore {
     const d = this.data;
     if (!d) return;
     const { parts, back, undo } = job;
+    const tokens = undo && "tokens" in undo ? undo.tokens : undefined;
     const gen = this.gen;
     const total = parts.reduce((n, x) => n + x.cards.length, 0);
-    const ok: Picked[] = [];
-    const lost: Picked[] = [];
-    let bad: unknown = null;
+    const sum: Sum = { ok: [], lost: [], bad: null, half: 0, late: 0, retry: [] };
     let stop = false;
+    if (undo && tokens) this.live.set(undo, null);
     /** กดย้อนไปแล้ว: แถบเป็นของการย้อน */
     const say = (n: Notice) => this.whenIdle(() => (undo && this.spent.has(undo) ? undefined : this.deps.onNotice(n)));
-    const working = (wait: boolean) => say({ kind: "working", back, n: ok.length + lost.length, total, wait, ...(undo ? { undo } : {}) });
+    const working = (wait: boolean) => say({ kind: "working", back, n: sum.ok.length + sum.lost.length, total, wait, ...(undo ? { undo } : {}) });
     this.ops.push(...parts.map((x) => x.play));
     this.put({ ...d, columns: parts.reduce((l, x) => x.play(l), d.columns), epoch: d.epoch + 1 });
     if (parts.length > 1) working(false);
-    else say(job.said(true));
-    parts.forEach((part, i) => {
-      const key = this.manyKeys.get(part.sig) ?? this.deps.newKey();
+    else say(job.said(true, 0));
+    parts.forEach((first, i) => {
       this.begin();
       this.queue = this.queue.then(async () => {
-        const drop = () => {
-          this.ops = this.ops.filter((x) => x !== part.play);
+        /** ส่วนที่กำลังส่ง — เซิร์ฟเวอร์ทำไม่ทันเวลา/ไม่รู้ผล = เหลือส่วนที่ยังไม่ได้ทำ */
+        let part: Part | null = first;
+        let looked = false;
+        const swap = (next: Part | null) => {
+          this.ops = this.ops.flatMap((x) => (x !== part!.play ? [x] : next ? [next.play] : []));
+          part = next;
         };
         try {
-          if (gen !== this.gen || stop) throw new Dropped();
-          const r = await sendKeyed(() => part.send(key), this.deps.sleep, () => working(true));
-          this.manyKeys.delete(part.sig);
-          this.base = part.play(this.base);
-          drop();
-          const missed = new Map(r.skipped.map((x) => [x.id, x.reason]));
-          if (missed.size) this.stale = true; // จอต้องตามของจริงของใบที่ถูกข้าม
-          ok.push(...part.cards.filter((p) => !missed.has(p.card.id)));
-          lost.push(...part.cards.filter((p) => missed.has(p.card.id) && missed.get(p.card.id) !== ALREADY));
+          while (part) {
+            const now: Part = part;
+            if (gen !== this.gen || stop || (tokens && this.spent.has(undo!))) throw new Dropped();
+            const key = this.manyKeys.get(now.sig) ?? this.deps.newKey();
+            let r: ManyResult;
+            try {
+              r = await sendKeyed(() => now.send(key), this.deps.sleep, () => working(true), now.make && tokens ? SET_POLLS : undefined);
+            } catch (e) {
+              const mine = unanswered(e) || inProgress(e);
+              if (!(e instanceof Dropped)) this.manyKeys[mine ? "set" : "delete"](now.sig, key);
+              if (codeOf(e) !== "idempotency_outcome_unknown" || looked || !tokens || !now.make || !job.is) throw e;
+              // บางใบอาจทำไปแล้ว: ดูของจริง แล้วส่งเฉพาะใบที่ยังไม่เปลี่ยน · ใบที่ทำไปแล้วไม่มีรหัสย้อน
+              looked = true;
+              const { columns } = await this.deps.api.board().catch(() => Promise.reject(e));
+              const done = now.cards.filter((p) => job.is!(locate(columns, p.card.id)?.card ?? null, locate(columns, p.card.id)?.columnId ?? ""));
+              const rest = now.cards.filter((p) => !done.includes(p));
+              this.base = columns;
+              this.stale = true;
+              sum.late += done.length;
+              sum.ok.push(...done);
+              swap(rest.length ? now.make(rest) : null);
+              continue;
+            }
+            this.manyKeys.delete(now.sig);
+            const missed = new Map(r.skipped.map((x) => [x.id, x]));
+            const waiting = new Set(r.remaining);
+            const did = now.cards.filter((p) => !missed.has(p.card.id) && !waiting.has(p.card.id));
+            const no = now.cards.filter((p) => missed.has(p.card.id) && missed.get(p.card.id)!.reason !== ALREADY);
+            const half = no.filter((p) => missed.get(p.card.id)!.partial);
+            this.base = now.make && did.length < now.cards.length ? now.make(did).play(this.base) : now.play(this.base);
+            if (missed.size) this.stale = true; // จอต้องตามของจริงของใบที่ถูกข้าม
+            sum.ok.push(...did);
+            sum.lost.push(...no);
+            sum.half += half.length;
+            sum.why ??= no.length ? missed.get(no[0]!.card.id)!.reason : undefined;
+            if (r.undoToken) tokens?.push({ token: r.undoToken, ids: [...did, ...half].map((p) => p.card.id) });
+            const rest = now.cards.filter((p) => waiting.has(p.card.id));
+            if (rest.length && (!now.make || rest.length === now.cards.length)) throw new Dropped(); // เซิร์ฟเวอร์ไม่คืบเลย — ไม่วนไม่จบ
+            swap(rest.length ? now.make!(rest) : null);
+            if (rest.length) working(false);
+          }
         } catch (e) {
-          drop();
+          const at = part ?? first;
+          swap(null);
           this.stale = true;
-          lost.push(...part.cards);
+          sum.lost.push(...at.cards);
+          const s = statusOf(e);
+          if (at.token && !(s === 409 && codeOf(e) === "state_conflict")) sum.retry.unshift(at.token); // รหัสยังไม่ถูกใช้
           if (!(e instanceof Dropped)) {
-            bad = e;
-            const s = statusOf(e);
-            if (unanswered(e) || inProgress(e)) this.manyKeys.set(part.sig, key);
-            else this.manyKeys.delete(part.sig);
-            // การ์ดใบนี้ใบเดียวมีปัญหา (หาย ติดเพดานคอลัมน์) ⇒ ใบอื่นยังเอากลับได้
-            stop = !(back && part.cards.length === 1 && (s === 404 || s === 409 || s === 422));
+            sum.bad = e;
+            if (undo && this.live.has(undo)) this.live.set(undo, e);
+            // การ์ดใบนี้/รหัสนี้มีปัญหาอยู่อันเดียว (หาย ติดเพดานคอลัมน์ หมดเวลา) ⇒ อันอื่นยังเอากลับได้
+            stop = !(back && at.own && (s === 404 || s === 409 || s === 422));
             if (refused(e)) this.deny(job.what, e);
             else if (unanswered(e)) this.gen++;
           }
@@ -513,29 +634,63 @@ export class BoardStore {
           this.sync();
           this.end();
           if (i === parts.length - 1) {
-            if (ok.length) this.deps.onWritten?.(); // ครั้งเดียวตอนจบ — จอบอร์ดข้างหลังไม่ต้องโหลดทุกคำสั่ง
-            this.settle(job, ok, lost, bad, say);
+            if (sum.ok.length) this.deps.onWritten?.(); // ครั้งเดียวตอนจบ — จอบอร์ดข้างหลังไม่ต้องโหลดทุกคำสั่ง
+            this.settle(job, sum, say);
           } else if (parts.length > 1 && !stop && gen === this.gen) working(false);
         }
       });
     });
   }
-  private settle(job: Job, ok: Picked[], lost: Picked[], bad: unknown, say: (n: Notice) => void): void {
-    if (!lost.length) return say(job.said(false));
+  private settle(job: Job, { ok, lost, bad, why, half, late, retry }: Sum, say: (n: Notice) => void): void {
+    if (job.undo && this.live.has(job.undo)) {
+      if (this.spent.has(job.undo)) return; // `backLater` บอกเอง
+      this.live.delete(job.undo);
+    }
+    if (!lost.length) return say(job.said(false, late));
     const no = refused(bad);
+    const left = lost.length;
     const undoable = ok.filter((p) => !job.stuck?.has(p.card.id));
+    const { undo } = job;
+    const tokens = undo && "tokens" in undo ? undo.tokens : undefined;
+    const keep: Undo | undefined = tokens ? (tokens.length ? undo : undefined) : undoable.length ? { cards: undoable, act: job.act } : undefined;
+    const set = job.parts.some((x) => x.token);
+    const ids = new Set(retry.flatMap((x) => x.ids));
+    const again: Undo | undefined = no ? undefined : !set ? { cards: lost, act: job.act } : retry.length ? { cards: lost.filter((p) => ids.has(p.card.id)), act: job.act, tokens: retry } : undefined;
     const n: Notice = job.back
-      ? { kind: "backLeft", left: lost.length, error: bad, ...(no ? {} : { again: { cards: lost, act: job.act } }) }
+      ? { kind: "backLeft", left, error: bad, ...(again ? { again } : {}), ...(why ? { why } : {}) }
       : no && !ok.length
         ? { kind: "denied", what: job.what }
-        : !ok.length && bad !== null
-          ? { kind: "failed", error: bad }
-          : { kind: "partly", n: ok.length, left: lost.length, error: bad, ...(undoable.length ? { undo: { cards: undoable, act: job.act } } : {}) };
+        : !ok.length && !half && bad !== null
+          ? { kind: "failed", error: bad, many: { what: job.as!, n: left } }
+          : { kind: "partly", n: ok.length, left, error: bad, ...(keep ? { undo: keep } : {}), ...(why ? { why } : {}), ...(half ? { half } : {}) };
     if (!this.alive) this.deps.onLate?.(n);
     else if (n.kind !== "denied") say(n); // เรื่องสิทธิ์ `deny` บอกไปแล้ว
   }
+  /** กดย้อนขณะยังส่งไม่จบ: จอกลับทันที ส่วนที่ยังไม่ส่งไม่ส่งแล้ว รอคำตอบที่ค้างแล้วย้อนด้วยรหัสที่ได้จริง */
+  private backLater(u: { cards: Picked[]; act: ManyAct }, tokens: SetToken[]): void {
+    const d = this.data;
+    if (!d) return;
+    const play: Play = (cols) => u.cards.reduceRight((l, p) => asBefore(l, p), cols);
+    this.ops.push(play);
+    this.put({ ...d, columns: play(d.columns), epoch: d.epoch + 1 });
+    this.deps.onNotice({ kind: "working", back: true, n: 0, total: u.cards.length, wait: false });
+    this.begin();
+    this.queue = this.queue.then(() => {
+      const bad = this.live.get(u as Undo);
+      this.live.delete(u as Undo);
+      this.ops = this.ops.filter((x) => x !== play);
+      if (tokens.length) this.manyBack({ ...u, tokens });
+      else {
+        this.sync();
+        const n: Notice = bad ? { kind: "failed", error: bad } : { kind: "manyBack", end: false, gone: u.act.kind !== "move" };
+        if (this.alive) this.whenIdle(() => this.deps.onNotice(n));
+        else if (bad) this.deps.onLate?.(n);
+      }
+      this.end();
+    });
+  }
   /** ย้อนทั้งชุด (และทำต่อเมื่อย้อนไม่ครบ) — เฉพาะใบที่ยังเป็นอย่างที่เราทำไว้ */
-  private manyBack(u: { cards: Picked[]; act: ManyAct }): void {
+  private manyBack(u: { cards: Picked[]; act: ManyAct; tokens?: SetToken[] }): void {
     const d = this.data;
     const api = this.deps.api.many;
     if (!d || !api) return;
@@ -544,7 +699,25 @@ export class BoardStore {
     const now = (p: Picked) => locate(d.columns, p.card.id);
     let parts: Part[] = [];
     let end = false;
-    if (act.kind === "drop") {
+    if (u.tokens) {
+      // op undo ต่อหนึ่งคำสั่งที่ทำไป รอบหลังก่อน — เซิร์ฟเวอร์คืนทุกอย่างรวมลำดับและวันที่เสร็จเดิม และข้ามใบที่มีคนแก้ต่อ
+      const of = new Map(u.cards.map((p) => [p.card.id, p]));
+      parts = [...u.tokens].reverse().map((token) => {
+        const cards = token.ids.flatMap((id) => of.get(id) ?? []);
+        return {
+          cards,
+          play: (l) => cards.reduceRight((cols, p) => asBefore(cols, p), l), // ใบท้ายก่อน: ใบข้างล่างต้องอยู่ที่แล้ว
+          sig: `undo|${token.token}`,
+          own: true,
+          token,
+          send: async (key) => {
+            const r = await this.deps.api.undo!(token.token, key);
+            this.stale = true;
+            return { skipped: r.skipped ?? [] };
+          },
+        };
+      });
+    } else if (act.kind === "drop") {
       const back = homes.filter((p) => !now(p));
       const exact = back.length <= EXACT && d.can.move;
       end = !exact;
@@ -555,6 +728,7 @@ export class BoardStore {
         const { id } = p.card;
         return {
           cards: [p],
+          own: true,
           play: (l) => putBack(l, p, exact).cols,
           sig: `restore|${id}|${JSON.stringify(anchors)}`,
           send: async (key) => {
@@ -584,6 +758,7 @@ export class BoardStore {
           cols = res.cols;
           return {
             cards: [p],
+            own: true,
             play: (l) => replayMove(l, { cardId: id, toColumnId: p.columnId, anchors: res.anchors, at }),
             sig: `move|${id}|${p.columnId}|${JSON.stringify(res.anchors)}`,
             // op cards.move
@@ -594,12 +769,12 @@ export class BoardStore {
             },
           };
         });
-      } else parts = [...new Set(back.map((p) => p.columnId))].flatMap((col) => this.inParts(back.filter((p) => p.columnId === col), { toColumnId: col }, this.toEnd(col)));
+      } else parts = [...new Set(back.map((p) => p.columnId))].flatMap((col) => this.patchParts(back.filter((p) => p.columnId === col), { toColumnId: col }, this.toEnd(col)));
     } else {
       const here = u.cards.filter((p) => now(p));
       if (act.kind === "due") {
         const back = here.filter((p) => now(p)!.card.dueAt === act.to && p.card.dueAt !== act.to);
-        parts = [...new Set(back.map((p) => p.card.dueAt))].flatMap((dueAt) => this.inParts(back.filter((p) => p.card.dueAt === dueAt), { dueAt }, this.edit((k) => ({ ...k, dueAt }))));
+        parts = [...new Set(back.map((p) => p.card.dueAt))].flatMap((dueAt) => this.patchParts(back.filter((p) => p.card.dueAt === dueAt), { dueAt }, this.edit((k) => ({ ...k, dueAt }))));
       } else {
         // ใบละชุดของที่เพิ่งเพิ่มจริง (ของที่มีอยู่ก่อนไม่แตะ) · ชุดเดียวกัน = คำสั่งเดียว
         const added = (p: Picked) => (act.kind === "labels" ? act.labels.filter((l) => !p.card.labels.includes(l.name)).map((l) => l.id) : act.people.filter((x) => !act.had[p.card.id]?.includes(x.userId)).map((x) => x.userId));
@@ -609,10 +784,10 @@ export class BoardStore {
           const ids = added(l[0]!);
           if (act.kind === "people") {
             const was = new Map(l.map((p) => [p.card.id, p.card.assigneeUserId]));
-            return this.inParts(l, { removeAssigneeUserIds: ids }, this.edit((k) => ({ ...k, assigneeUserId: k.assigneeUserId && ids.includes(k.assigneeUserId) ? (was.get(k.id) ?? null) : k.assigneeUserId })));
+            return this.patchParts(l, { removeAssigneeUserIds: ids }, this.edit((k) => ({ ...k, assigneeUserId: k.assigneeUserId && ids.includes(k.assigneeUserId) ? (was.get(k.id) ?? null) : k.assigneeUserId })));
           }
           const names = act.labels.filter((x) => ids.includes(x.id)).map((x) => x.name);
-          return this.inParts(l, { removeLabelIds: ids }, this.edit((k) => ({ ...k, labels: k.labels.filter((n) => !names.includes(n)) })));
+          return this.patchParts(l, { removeLabelIds: ids }, this.edit((k) => ({ ...k, labels: k.labels.filter((n) => !names.includes(n)) })));
         });
       }
     }

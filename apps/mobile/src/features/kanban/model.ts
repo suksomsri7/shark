@@ -10,6 +10,8 @@ export type KbCard = {
   completedAt: string | null;
   labels: string[];
   assigneeUserId: string | null;
+  /** ใบสะท้อนจากบอร์ดอื่น: คน/ป้าย/วันของใบนี้ว่างเพราะอยู่ที่ต้นฉบับ (เซิร์ฟเวอร์ก่อน K3f ไม่บอก) */
+  mirror?: true;
 };
 export type KbColumn = { id: string; name: string; isDoneColumn: boolean; cards: KbCard[] };
 
@@ -66,6 +68,17 @@ export function putBack(cols: readonly KbColumn[], p: Origin & { card: KbCard },
     cols: cols.map((x) => (x === target ? { ...x, cards: [...x.cards.slice(0, at), p.card, ...x.cards.slice(at)] } : x)),
     anchors: next ? { beforeCardId: next } : prev ? { afterCardId: prev } : {},
   };
+}
+
+/** การ์ดกลับเป็นอย่างก่อนทำทั้งชุด: ที่เดิม วัน ป้าย คน วันที่เสร็จ (ชื่อใช้ของล่าสุด) · ถูกเก็บไป = ใส่กลับ · คอลัมน์เดิมไม่อยู่ = ไม่แตะ */
+export function asBefore(cols: readonly KbColumn[], p: Origin & { card: KbCard }): KbColumn[] {
+  const now = locate(cols, p.card.id);
+  if (!cols.some((x) => x.id === p.columnId)) return [...cols];
+  const { title } = now?.card ?? p.card;
+  const card: KbCard = { ...p.card, title };
+  if (now?.columnId === p.columnId) return cols.map((x) => (x.id === p.columnId ? { ...x, cards: x.cards.map((k) => (k.id === card.id ? card : k)) } : x));
+  const out = now ? cols.map((x) => (x.id === now.columnId ? { ...x, cards: x.cards.filter((k) => k.id !== card.id) } : x)) : cols;
+  return putBack(out, { ...p, card }, true).cols;
 }
 
 /** ข้างคอลัมน์ไหน · ไม่มี/หาไม่เจอ = ท้ายบอร์ด (กติกาเดียวกับ moveColumn ใน moves.ts) */

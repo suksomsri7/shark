@@ -65,7 +65,7 @@ export type Tag = { id: string; name: string };
 export type SetChange = { all: string[]; add: string[]; remove: string[] };
 /** คำตอบของคำสั่งเพิ่ม/เอาออก (รุ่นก่อนไม่มี `changed`) */
 export type SetResult = { changed?: boolean; assigneeUserIds?: string[]; labelIds?: string[]; /** ที่เปลี่ยนจริง */ added?: string[]; removed?: string[] } | null | void;
-export type CardUndo = { kind: "move"; origin: Origin } | { kind: "step"; id: string } | { kind: "detail"; saved: string; back: string } | { kind: "copy"; id: string }
+export type CardUndo = { kind: "move"; origin: Origin; /** วันที่เสร็จก่อนย้าย และรหัสย้อนจากคำตอบ (เซิร์ฟเวอร์ K3f) */ was?: string | null; token?: string | null } | { kind: "step"; id: string } | { kind: "detail"; saved: string; back: string } | { kind: "copy"; id: string }
   /** ย้ายข้ามบอร์ด · from = บอร์ดเดิม */
   | { kind: "board"; token: string; from: string }
   /** กลับด้านของที่เซิร์ฟเวอร์บอกว่าเพิ่ม/เอาออกจริง */
@@ -106,7 +106,7 @@ export type CardNotice =
 
 export type CardApi = {
   open(): Promise<{ card: CardInfo; board: BoardFetch }>;
-  move(toColumnId: string, anchors: Anchors, key: string): Promise<{ columnId: string; completedAt: string | null; placedAt?: "between" | "end" }>;
+  move(toColumnId: string, anchors: Anchors, key: string): Promise<{ columnId: string; completedAt: string | null; placedAt?: "between" | "end"; undoToken?: string | null }>;
   complete(key: string): Promise<unknown>;
   /** null = เซิร์ฟเวอร์ยังไม่มีคำสั่งนี้ */
   reopen?(key: string): Promise<{ columnId: string; columnName: string } | null>;
@@ -149,7 +149,7 @@ export type CardDeps = {
   onLateFail?(cardTitle: string): void;
 };
 
-type Base = { card: CardInfo; columns: KbColumn[]; role: BoardRole; moveOk: boolean; copyOk: boolean; /** อยู่ในคลังตอนโหลด — `card.viewer` คิดจากสถานะนี้ */ stored: boolean };
+type Base = { card: CardInfo; columns: KbColumn[]; role: BoardRole; moveOk: boolean; copyOk: boolean; /** เซิร์ฟเวอร์คืนรหัสย้อนของการย้าย (K3f) */ sets: boolean; /** อยู่ในคลังตอนโหลด — `card.viewer` คิดจากสถานะนี้ */ stored: boolean };
 type Apply = (b: Base) => Base;
 /** silent = บอร์ดไม่แสดงสิ่งนี้ (ขั้นตอน ความเห็น) ไม่ต้องให้บอร์ดโหลดใหม่ */
 type Op = { apply: Apply; silent?: boolean; /** ช่องข้อความเดียวกัน อันหลังชนะ */ field?: "title" | "detail"; /** ล้ม = เก็บข้อความที่พิมพ์ไว้ */ keep?: (e: unknown) => void };
@@ -276,7 +276,7 @@ export class CardStore {
     if (at !== this.writes) return this.load(quiet);
     this.unsure = false;
     for (const l of r.card.tags ?? []) this.tags.set(l.name, l.id);
-    this.base = { card: r.card, columns: r.board.columns, role: r.card.role ?? r.board.role, stored: r.card.archived, moveOk: !r.board.viewerCan || r.board.viewerCan.moveCard === true, copyOk: !r.board.viewerCan || r.board.viewerCan.createCard === true };
+    this.base = { card: r.card, columns: r.board.columns, role: r.card.role ?? r.board.role, stored: r.card.archived, moveOk: !r.board.viewerCan || r.board.viewerCan.moveCard === true, copyOk: !r.board.viewerCan || r.board.viewerCan.createCard === true, sets: r.board.viewerCan?.bulkUpdate !== undefined };
     this.deps.onLoadError(null);
     this.emit();
   }
@@ -515,10 +515,12 @@ export class CardStore {
     const done = !!d.columns.find((x) => x.id === toColumnId)?.isDoneColumn;
     const put = (anchors: Anchors): Apply => (b) => ({ ...b, columns: replayMove(b.columns, { ...op, anchors }), card: { ...b.card, columnId: toColumnId, completedAt: done ? (b.card.completedAt ?? at) : null } });
     const send = this.keyed((key) => this.deps.api.move(toColumnId, res.anchors, key));
-    const said = notice({ kind: "move", origin });
+    const back: CardUndo & { token?: string | null } = { kind: "move", origin, was: from.card.completedAt };
+    const said = notice(back);
     this.deps.onNotice(said);
     this.go("move", put(res.anchors), async () => {
       const r = await send();
+      back.token = r.undoToken ?? null;
       const atEnd = r.placedAt === "end" && !!(res.anchors.beforeCardId ?? res.anchors.afterCardId);
       if (atEnd) {
         this.stale = true;
@@ -531,6 +533,27 @@ export class CardStore {
       };
     });
     return origin;
+  }
+  /** op undo ของการย้าย — คืนวันที่เสร็จเดิมด้วย · ไม่มีรหัส (การย้ายล้ม) = ย้ายกลับเอง */
+  private moveBack(u: { origin: Origin; token?: string | null }, was: string | null): void {
+    const d = this.data!;
+    const id = d.card.id;
+    const at = this.now();
+    const { columnId } = u.origin;
+    const res = applyMove(d.columns, id, columnId, indexOfOrigin(d.columns, id, u.origin), at);
+    if (!res) return;
+    const put: Apply = (b) => ({ ...b, columns: replayMove(b.columns, { cardId: id, toColumnId: columnId, anchors: res.anchors, at }), card: { ...b.card, columnId, completedAt: was } });
+    const key = this.deps.newKey();
+    this.deps.onNotice({ kind: "undone" });
+    this.go("move", put, async () => {
+      this.stale = true; // ลำดับจริงมาจากเซิร์ฟเวอร์
+      if (u.token) return void (await sendKeyed(() => this.deps.api.undoToken!(u.token!, key), this.deps.sleep));
+      const r = await sendKeyed(() => this.deps.api.move(columnId, res.anchors, key), this.deps.sleep);
+      return (b) => {
+        const n = put(b);
+        return { ...n, card: { ...n.card, completedAt: r.completedAt } };
+      };
+    });
   }
   /** op cards.move — ไปท้ายคอลัมน์ */
   move(toColumnId: string): void {
@@ -814,6 +837,7 @@ export class CardStore {
     }
     if (!d?.can.move) return;
     this.before = null;
+    if (this.base?.sets && this.deps.api.undoToken && u.was !== undefined && u.origin.columnId !== d.card.columnId && d.columns.some((x) => x.id === u.origin.columnId)) return this.moveBack(u, u.was);
     const ok = d.columns.some((x) => x.id === u.origin.columnId) && this.relocate(u.origin.columnId, indexOfOrigin(d.columns, d.card.id, u.origin), () => ({ kind: "undone" }));
     if (!ok) this.deps.onNotice({ kind: "undoGone" });
   }

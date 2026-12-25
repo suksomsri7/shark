@@ -55,7 +55,7 @@ export const waitMs = (e: unknown): number | null => {
 
 /** `onWait` = ผู้เรียกยอมรอเมื่อส่งถี่เกินเพดาน (งานหลายใบ) แล้วส่งใหม่ด้วยคีย์เดิม · ไม่ส่ง = 429 เป็นข้อผิดพลาดปกติ
  *  ส่งคำสั่งเขียน (`go` ต้องใช้คีย์เดิมทุกครั้ง): ไม่ได้คำตอบ ⇒ ส่งซ้ำหนึ่งครั้ง · เซิร์ฟเวอร์ยังทำอยู่ ⇒ รอแล้วถามผล */
-export async function sendKeyed<T>(go: () => Promise<T>, sleep: (ms: number) => Promise<void>, onWait?: () => void): Promise<T> {
+export async function sendKeyed<T>(go: () => Promise<T>, sleep: (ms: number) => Promise<void>, onWait?: () => void, maxPolls = POLLS): Promise<T> {
   let resent = false;
   let waits = 0;
   for (let polls = 0; ; ) {
@@ -68,7 +68,7 @@ export async function sendKeyed<T>(go: () => Promise<T>, sleep: (ms: number) => 
         onWait!();
         await sleep(rest + 500);
       } else if (unanswered(e) && !resent) resent = true;
-      else if (inProgress(e) && polls < POLLS) {
+      else if (inProgress(e) && polls < maxPolls) {
         polls++;
         await sleep(POLL_MS);
       } else throw e;

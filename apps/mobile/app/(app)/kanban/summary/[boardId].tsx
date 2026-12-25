@@ -1,4 +1,5 @@
 // สรุปของบอร์ด (K6a · Summary.png) — เปิดจากเมนู ⋯ ของบอร์ดและของจอรายการ · อ่านอย่างเดียว ผู้ดูก็เห็น
+//   เซิร์ฟเวอร์ K3f = op boards.summary ทั้งหมด (รายสัปดาห์รวมที่เก็บเข้าคลัง) · รุ่นก่อน:
 //   งานค้าง = op overview ของบอร์ดนี้ (เท่ากับตัวเลขบนหน้าแรกและภาพรวม · ไม่นับใบสะท้อน ⇒ อาจน้อยกว่าจำนวนใบที่เห็นบนบอร์ด) · งานที่เสร็จ = op boards.get
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
@@ -8,12 +9,12 @@ import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
-import { kbLoadFail, openCards, type KbLoadFail } from "@/src/features/kanban/api";
+import { kbLoadFail, openCards, readSummary, type KbLoadFail } from "@/src/features/kanban/api";
 import { Bars, Kpis } from "@/src/features/kanban/Numbers";
 import { LIST_MAX } from "@/src/features/kanban/panel";
 import { UndoBar } from "@/src/features/kanban/sheets";
 import { useKbT } from "@/src/features/kanban/strings";
-import { summarize, type OpenCard } from "@/src/features/kanban/summary";
+import { summarize, type BoardSummary, type OpenCard } from "@/src/features/kanban/summary";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
 import { KbLoadError } from "@/src/features/kanban/ui";
 import { useBoard } from "@/src/features/kanban/useBoard";
@@ -58,23 +59,30 @@ function Summary({ boardId, sys, activeTenantId }: { boardId: string; sys: strin
   );
   const { systemId } = b;
   const [open, setOpen] = useState<OpenCard[] | null>(null);
+  const [ready, setReady] = useState<BoardSummary | null>(null); // เซิร์ฟเวอร์คิดให้ (K3f)
   const [bad, setBad] = useState<KbLoadFail | null>(null);
   // อ่านงานค้างใหม่ทุกครั้งที่บอร์ดโหลดใหม่ — ตัวเลขสองส่วนมาจากเวลาใกล้กัน · ผลเก่าไม่ทับผลใหม่
   useEffect(() => {
     if (!data || !systemId) return;
     let on = true;
-    openCards({ tenantId, systemId }, boardId).then(
-      (l) => {
+    const scope = { tenantId, systemId };
+    const read = async () => {
+      const s = data.sets ? await readSummary(scope, boardId) : null;
+      return { s, l: s ? null : await openCards(scope, boardId) };
+    };
+    read().then(
+      ({ s, l }) => {
         if (!on) return;
-        setOpen(l);
+        setReady(s);
+        if (l) setOpen(l);
         setBad(null);
       },
       (e) => (on ? setBad(kbLoadFail(e)) : undefined),
     );
     return () => void (on = false);
   }, [data, systemId, tenantId, boardId]);
-  const sum = useMemo(() => (data && open ? summarize(data.columns, open, data.now, lang) : null), [data, open, lang]);
-  const fail = b.error ?? (open ? null : bad);
+  const sum = useMemo(() => ready ?? (data && open ? summarize(data.columns, open, data.now, lang) : null), [ready, data, open, lang]);
+  const fail = b.error ?? (sum ? null : bad);
   if (!sameShop) return null;
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban/b/[boardId]", params: { boardId, ...(b.systemId ? { sys: b.systemId } : {}) } }));
   return (
@@ -96,7 +104,7 @@ function Summary({ boardId, sys, activeTenantId }: { boardId: string; sys: strin
             />
             <Bars testID="kanban.summary.weeks" title={t("weeksTitle")} rows={sum.weeks} />
             <Bars testID="kanban.summary.columns" title={t("columnsTitle")} rows={sum.columns} />
-            <Text style={[styles.note, { color: c.textDim }]}>{t("summaryNote")}</Text>
+            <Text style={[styles.note, { color: c.textDim }]}>{t(ready ? "summaryNoteAll" : "summaryNote")}</Text>
           </ScrollView>
         )}
         {/* ดึงโหลดใหม่ไม่สำเร็จ = ตัวเลขเดิมยังอยู่ */}

@@ -19,6 +19,24 @@ export function weekLabel(monday: string, lang: CalLang): string {
   return monday.slice(0, 7) === sunday.slice(0, 7) ? `${dateNum(monday)}–${dm(sunday)}` : `${dm(monday)}–${dm(sunday)}`;
 }
 
+/** ช่องของ boards.summary ที่จอใช้ (K3f) · รุ่นก่อนไม่มี openCount/throughput */
+export type ApiSummary = { openCount?: number; overdueCount: number; unassignedOpenCount?: number; columns: { id: string; name: string; openCount?: number; isDoneColumn: boolean }[]; throughput?: { weekStart: string; completed: number }[] };
+/** ตัวเลขจากเซิร์ฟเวอร์ → รูปเดียวกับที่คิดเอง · null = เซิร์ฟเวอร์รุ่นก่อน · รายสัปดาห์รวมงานที่เก็บเข้าคลังแล้ว (คิดเองนับไม่ได้) */
+export function summaryOf(r: ApiSummary, lang: CalLang): BoardSummary | null {
+  if (r.openCount === undefined || r.unassignedOpenCount === undefined || !r.throughput) return null;
+  const weeks = r.throughput.slice(-WEEKS);
+  const most = Math.max(1, ...weeks.map((w) => w.completed));
+  const open = r.openCount;
+  return {
+    open,
+    late: r.overdueCount,
+    doneWeek: weeks.at(-1)?.completed ?? 0,
+    noOwner: r.unassignedOpenCount,
+    weeks: weeks.map((w, i) => ({ key: w.weekStart, label: i === weeks.length - 1 ? kbTranslate(lang, "thisWeek") : weekLabel(w.weekStart, lang), n: w.completed, part: w.completed / most })),
+    columns: r.columns.filter((c) => !c.isDoneColumn).map((c) => ({ key: c.id, label: c.name, n: c.openCount ?? 0, part: open ? (c.openCount ?? 0) / open : 0 })),
+  };
+}
+
 export function summarize(cols: readonly KbColumn[], open: readonly OpenCard[], now: number, lang: CalLang): BoardSummary {
   const all = cols.flatMap((c) => c.cards);
   const today = dayOfMs(now);

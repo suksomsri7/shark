@@ -79,6 +79,21 @@ export function sameColumn(cols: readonly KbColumn[], ids: readonly string[]): s
   const at = cols.filter((c) => c.cards.some((k) => want.has(k.id)));
   return at.length === 1 ? at[0]!.id : null;
 }
+/** งานที่ยังไม่เสร็จและจะนับว่าเสร็จเมื่อย้ายไปคอลัมน์นี้ (ผลเท่า "ทำเสร็จ" ⇒ ถามแบบเดียวกัน) */
+export function becomesDone(cols: readonly KbColumn[], ids: readonly string[], toColumnId: string): number {
+  if (!cols.find((c) => c.id === toColumnId)?.isDoneColumn) return 0;
+  const want = new Set(ids);
+  return cols.reduce((n, c) => n + c.cards.filter((k) => want.has(k.id) && !k.completedAt).length, 0);
+}
+/** ใบสะท้อนในชุด (ป้าย/คนอยู่ที่ต้นฉบับ แก้จากที่นี่ไม่ได้) · เซิร์ฟเวอร์ก่อน K3f ไม่บอก ⇒ งานค้างที่ไม่อยู่ในภาพรวม (`open`) */
+export function mirrorsIn(cols: readonly KbColumn[], ids: readonly string[], open: ReadonlySet<string> | null): Set<string> {
+  const want = new Set(ids);
+  return new Set(cols.flatMap((c) => c.cards.filter((k) => want.has(k.id) && (k.mirror || (open !== null && !k.completedAt && !open.has(k.id) && bare(k)))).map((k) => k.id)));
+}
+/** ใบสะท้อนไม่มีวัน ป้าย คน ของตัวเอง ⇒ มีอย่างใดอย่างหนึ่ง = การ์ดจริงแน่ */
+const bare = (k: KbCard): boolean => !k.dueAt && !k.labels.length && !k.assigneeUserId;
+/** ใบที่กำหนดส่งเดิมเชื่อได้ (ย้อนได้) — เหลือเฉพาะงานเสร็จที่ไม่มีข้อมูลอะไรเลยที่แยกจากใบสะท้อนไม่ได้ */
+export const knownDue = (cols: readonly KbColumn[], open: ReadonlySet<string>): Set<string> => new Set(cols.flatMap((c) => c.cards.filter((k) => open.has(k.id) || !bare(k)).map((k) => k.id)));
 /** งานเสร็จที่จะกลับเป็นยังไม่เสร็จเมื่อย้ายไปคอลัมน์นี้ (วันที่ทำเสร็จหายถาวร ⇒ ถามก่อน) */
 export function losesDone(cols: readonly KbColumn[], ids: readonly string[], toColumnId: string): number {
   if (cols.find((c) => c.id === toColumnId)?.isDoneColumn) return 0;
