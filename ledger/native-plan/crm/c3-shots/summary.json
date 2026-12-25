@@ -1,0 +1,51 @@
+{
+ "generatedAt": "2026-12-25T03:50:16.028Z",
+ "now": "2024-12-25T09:00:00+07:00",
+ "results": [
+  {
+   "name": "NewDeal",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4781/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4781/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ดีลใหม่ | ชื่อดีล | ลูกค้า | คุณมานพ ศรีสุข · อันดามัน ทัวร์ |  | มูลค่า (บาท) | คาดว่าปิดได้เมื่อไร | ยังไม่กำหนด |  | เพิ่มรายละเอียด | ดีลจะเริ่มที่ขั้น ลูกค้าใหม่ และคุณเป็นผู้ดูแล | บันทึก"
+  },
+  {
+   "name": "Loading",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4781/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4781/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ขายทริปและคอร์ส |  |  | วันนี้ | ดีล | ลูกค้า | กำลังโหลด…"
+  },
+  {
+   "name": "NewDeal-en",
+   "errors": [],
+   "consoleErr": [
+    "WebSocket connection to 'ws://127.0.0.1:4781/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4781/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+   ],
+   "unmocked": [
+    "GET /api/mobile/secretary/theme",
+    "GET /api/mobile/secretary/me",
+    "GET /api/mobile/secretary/badges"
+   ],
+   "texts": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | New deal | Deal name | Customer | คุณมานพ ศรีสุข · อันดามัน ทัวร์ |  | Value (baht) | Expected close date | Not set |  | Add details | The deal starts at ลูกค้าใหม่ with you as the owner | Save"
+  }
+ ]
+}
