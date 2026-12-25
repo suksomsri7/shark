@@ -1227,6 +1227,24 @@ try {
     const nameCap = (await qs(`${nick} ${telG}`)).includes(nameF);
     chk("24.22", "ชื่อที่มีเบอร์ปนของคนสาขาอื่น: ค้นชื่อ + บางส่วนของเบอร์ (ต้น/ท้าย · เลขไทย · อักขระแทน % _) ไม่เจอ · ชื่อเต็มเจอแต่นับเพดานเดียวกับเบอร์เต็ม · ค้นด้วยชื่อล้วนเจอ · คนสาขาตัวเองและเจ้าของค้นได้ปกติ", caught.length === 0 && byName.every(Boolean) && ownNames.every(Boolean) && wholeName && !nameCap, "ไม่เจอ", [caught, byName, ownNames, wholeName, nameCap]);
 
+    // ชื่อเล่น/ชื่อจริง/นามสกุลที่เป็นอีเมลหรือลิงก์บัญชี: ค้นบางส่วนไล่ค่าได้ทีละตัว
+    await cool();
+    const w5 = `zq${rand.replace(/[^a-z]/gi, "").toLowerCase()}`;
+    const linkF = await mkMember(S.key, `ลิงก์ไกล${rand}`, UB, 497);
+    const linkO = await mkMember(S.key, `ลิงก์ใกล้${rand}`, UA, 498);
+    const slid: string[] = [];
+    const blind: string[] = [];
+    for (const v of [`${w5}abc@example.com`, `https://line.me/ti/p/~${w5}abc`, `line.me/ti/p/~${w5}abc`, `facebook.com/${w5}abc`, `fb.com/${w5}abc`, `Instagram.com/${w5}abc`, `http://x.test/${w5}abc`, `t.me/${w5}abc`]) {
+      for (const f of ["nickname", "firstName", "lastName", "name"] as const) {
+        for (const id of [linkF, linkO]) await P.customer.update({ where: { id }, data: { name: `ลิงก์${rand}`, firstName: null, lastName: null, nickname: null, [f]: v } });
+        for (const part of [w5, `${w5}a`, `${w5}ab`, "ab", v.slice(0, -1), v.slice(1)]) if ((await qs(part)).includes(linkF)) slid.push(`${f} ${v} ← ${part}`);
+        if (!(await qs(`${w5}a`)).includes(linkO)) blind.push(`${f} ${v}`);
+      }
+    }
+    await P.customer.update({ where: { id: linkF }, data: { name: `${w5}q@example.com`, firstName: null, lastName: null, nickname: `ปลาวาฬ${w5}` } });
+    const nickOk = (await qs(`วาฬ${w5}`)).includes(linkF);
+    chk("24.23", "ชื่อเล่น/ชื่อจริง/นามสกุล/ชื่อของคนสาขาอื่นที่เป็นอีเมลหรือลิงก์บัญชี: ค้นบางส่วนไม่เจอ · คนสาขาตัวเองค้นได้ปกติ · ชื่อเล่นธรรมดาของคนที่ชื่อหลักเป็นอีเมลยังค้นเจอ", slid.length === 0 && blind.length === 0 && nickOk, "ไม่เจอ/เจอ/เจอ", [slid.slice(0, 12), slid.length, blind, nickOk]);
+
     // เคยมาใช้บริการที่สาขา ก แล้ว = สมาชิกของสาขาตัวเอง ⇒ เห็นเต็ม
     await P.memberActivity.create({ data: { tenantId: S.t, customerId: far.id, module: "pos", type: "VISIT", summary: "ซื้อของ", unitId: UA } });
     await cool();

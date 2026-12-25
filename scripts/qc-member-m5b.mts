@@ -1138,7 +1138,10 @@ try {
 
       // ลงแบบมูลค่าเงินไปแล้ว (บัตรถูกใช้ก่อนการขายลงสมุด) แต่ธุรกรรมที่ลดชนิดบัตรถอยกลับ
       const mvs = await failSale();
-      const mvUse = await api(S.key, "POST", `/giftcards/${mvs.num}/use`, { pin: mvs.pin, satang: 10_000, saleId: `ext-ss-${rand}` });
+      const useOf = (c: { num: string; pin: string }, ref: string, satang = 10_000) => api(S.key, "POST", `/giftcards/${c.num}/use`, { pin: c.pin, satang, saleId: `ext-${ref}-${rand}` });
+      /** ใช้บัตรระหว่างที่การขายยังลงสมุดไม่ได้ (ใช้บัตร = ระบบลองลงการขายให้ครบก่อนเสมอ) */
+      const noBook = <T,>(fn: () => Promise<T>) => faulty("AccountJournalEntry", "true", fn, "P0001");
+      const mvUse = await noBook(() => useOf(mvs, "ss"));
       const Acc = (await import("@/lib/modules/account" as string)) as Any;
       await Acc.postGiftCardSale({ tenantId: S.t, sourceSystemId: S.sys.POS, refType: "GiftCard", refId: mvs.id, occurredAt: new Date(), satang: 50_000, payMethods: [{ channel: "CASH", amountSatang: 50_000 }] });
       const v0 = await ssState(mvs.id);
@@ -1160,6 +1163,103 @@ try {
       const f1s = await ssState(far2.id);
       await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
       chk("7.64", "ใบสำคัญอยู่เล่มเดิม แต่จุดขายผูกเล่มอื่นก่อนออกใบกำกับ → ไม่ผูกเงียบ ไม่ออกใบกำกับผิดเล่ม ยังค้างให้เห็น · ผูกเล่มเดิมกลับแล้วสั่งลง = ครบ", f0.body?.data?.posted === false && f0.body.data.reason === "book_unlinked" && !f0s.bound && f0s.docs.length === 0 && isDeepStrictEqual(f0s.jvs, [1, 0]) && f1.body?.data?.posted === true && whole(f1s, accSys), "ค้าง → ครบ", [sum(f0), f0s, sum(f1), f1s]);
+
+      // ── รอบแก้ที่ห้า ก: ใช้บัตรระหว่างที่การขายลงไม่ครบ ──
+      const noDoc = <T,>(fn: () => Promise<T>) => faulty("AccountDocument", "true", fn, "P0001");
+      const uses = (id: string) => P.giftCardTxn.findMany({ where: { giftCardId: id, type: "USE" }, select: { satang: true, vatSatang: true }, orderBy: { createdAt: "asc" } }) as Promise<Any[]>;
+      const halfSold = async () => { const x = await noInvoice(); return { id: x.id, tx: x.tx, num: x.r.body.data.cardNumber as string, pin: x.r.body.data.pin as string }; };
+      const h1 = await halfSold();
+      const no1 = await noDoc(() => useOf(h1, "h1"));
+      const h1mid = [await uses(h1.id), (await cardOf(h1.id)).balanceSatang, (await ssState(h1.id)).bound];
+      const ok1 = await useOf(h1, "h1b");
+      const h1s = await ssState(h1.id);
+      chk("7.66", "บัตรแลกบริการที่ใบสำคัญลงแล้วแต่ใบกำกับยังไม่ออก → ใช้บัตรถูกปฏิเสธ (409 ลองใหม่ได้ ไม่ตัดยอด) · ออกใบกำกับได้แล้ว ใช้ได้เลยโดยลงการขายให้ครบก่อน และหักส่วนภาษีที่ออกไปแล้ว (ไม่มี VAT ซ้ำ)", denied(no1, 409, "state_conflict") && /กำลังลงบัญชีของบัตรใบนี้ ลองใหม่อีกครั้ง/.test(no1.body.error.message_th) && isDeepStrictEqual(h1mid, [[], 50_000, false]) && ok1.status === 200 && whole(h1s, accSys) && isDeepStrictEqual(await uses(h1.id), [{ satang: 10_000, vatSatang: 654 }]), "409 → 654", [sum(no1), h1mid, sum(ok1), h1s, await uses(h1.id)]);
+
+      const posSvc = (await import("@/lib/modules/pos/service" as string)) as Any;
+      const till = async (c: { num: string; pin: string }, idem: string) => {
+        try {
+          const r = await posSvc.createSale({ tenantId: S.t, unitId: UA, systemId: S.sys.POS, memberSystemId: S.sys.MEMBER, idempotencyKey: `${TAG}-${idem}`, lines: [{ name: `บริการ ${idem}`, qty: 1, unitPriceSatang: 10_000 }], payMethods: [{ type: "GIFT_CARD", amountSatang: 10_000, giftCard: { number: c.num, pin: c.pin } }] });
+          return { vat: (await P.posSale.findUnique({ where: { id: r.saleId }, select: { vatSatang: true } })).vatSatang as number, err: null };
+        } catch (e) { return { vat: null, err: `${(e as Any).code} ${(e as Error).message}`.slice(0, 200) }; }
+      };
+      const h2 = await halfSold();
+      const no2 = await noDoc(() => till(h2, "till-half"));
+      const h2mid = [await uses(h2.id), (await cardOf(h2.id)).balanceSatang, await P.posSale.count({ where: { tenantId: S.t, idempotencyKey: `${TAG}-till-half` } })];
+      const ok2 = await till(h2, "till-half");
+      chk("7.67", "จ่ายบิลที่หน้าขายด้วยบัตรที่การขายลงไม่ครบ → ไม่มีบิล ไม่ตัดยอด บอกให้ลองใหม่ · ลงครบแล้วคิดเงินได้ VAT ของบิล 0 (ภาษีออกตอนขายบัตรแล้ว)", no2.vat === null && /กำลังลงบัญชีของบัตรใบนี้/.test(no2.err ?? "") && isDeepStrictEqual(h2mid, [[], 50_000, 0]) && ok2.err === null && ok2.vat === 0 && whole(await ssState(h2.id), accSys) && isDeepStrictEqual(await uses(h2.id), [{ satang: 10_000, vatSatang: 654 }]), "ปฏิเสธ → 0", [no2, h2mid, ok2, await ssState(h2.id), await uses(h2.id)]);
+
+      const W = (await import("@/lib/modules/member/wallet" as string)) as Any;
+      const h3 = await halfSold();
+      const ap = await W.applyOnSaleStandalone({ tenantId: S.t, systemId: S.sys.MEMBER, actorUserId: uOwner }, { saleId: `ext-wallet-${rand}`, customerId: memA, unitId: UA, cart: { unitId: UA, lines: [{ name: "นวด", qty: 1, unitPriceSatang: 60_000 }] }, choices: { giftCard: { number: h3.num, pin: h3.pin, satang: 10_000 } }, giftCardAsTender: true }).then((r: Any) => r.giftCardSatang, (e: Error) => e.message);
+      chk("7.68", "ทาง wallet.apply: ลงการขายให้ครบก่อนตัดบัตรเหมือนกัน (ในธุรกรรมของผู้เรียก ไม่ค้างรอตัวเอง)", ap === 10_000 && whole(await ssState(h3.id), accSys) && isDeepStrictEqual(await uses(h3.id), [{ satang: 10_000, vatSatang: 654 }]), "10000", [ap, await ssState(h3.id), await uses(h3.id)]);
+
+      // กรณีที่ต้องใช้ได้ตามเดิม
+      const same: unknown[] = [];
+      const c1 = await failSale(); // ยังไม่มีใบสำคัญเลย และลงไม่ได้ตอนใช้
+      const u1 = await noBook(() => useOf(c1, "c1"));
+      if (u1.status !== 200 || !isDeepStrictEqual(await uses(c1.id), [{ satang: 10_000, vatSatang: 0 }]) || (await ssState(c1.id)).bound) same.push(["ยังไม่มีใบสำคัญ", sum(u1)]);
+      const c2 = await failSale(); // รอคนตัดสิน
+      await dropNotes(c2.id);
+      const u2 = await useOf(c2, "c2");
+      if (u2.status !== 200 || (await ssState(c2.id)).bound || (await ssState(c2.id)).jvs.some((n) => n > 0)) same.push(["รอคนตัดสิน", sum(u2), await ssState(c2.id)]);
+      const c3 = await halfSold(); // จุดขายตัดการเชื่อมสมุด = ร้านไม่ลงบัญชีแล้ว
+      await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: false } });
+      const u3 = await useOf(c3, "c3");
+      await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: true } });
+      await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+      if (u3.status !== 200) same.push(["ตัดการเชื่อม", sum(u3)]);
+      await setG({ vatTiming: "MONEY_VALUE" });
+      const c4 = await failSale(); // บัตรมูลค่าเงินที่ยังค้างลง: ใช้ได้ และการใช้ไม่ไปลงการขาย
+      const n4 = itemOf(await pend(), c4.tx)?.attempts;
+      const u4 = await useOf(c4, "c4");
+      if (u4.status !== 200 || (await cardOf(c4.id)).accountingDocId || itemOf(await pend(), c4.tx)?.attempts !== n4) same.push(["บัตรมูลค่าเงิน", sum(u4), n4]);
+      await act(owner, c4.tx, "dismiss");
+      const u5 = await useOf(c4, "c5");
+      if (u5.status !== 200) same.push(["ทำเครื่องหมายไม่ต้องลง", sum(u5)]);
+      await setG({ vatTiming: "SPECIFIED_SERVICE" });
+      chk("7.69", "ใช้ได้ตามเดิม: ยังไม่มีใบสำคัญเลย · รอคนตัดสิน · จุดขายตัดการเชื่อมสมุด · บัตรมูลค่าเงินที่ยังค้าง (การใช้ไม่แตะรายการค้าง) · ทำเครื่องหมายไม่ต้องลง", same.length === 0, "200", same);
+
+      // ── ค: ลดบัตรแลกบริการเป็นมูลค่าเงิน ──
+      const downs: unknown[] = [];
+      await sweep(); await sweep(40); // c1 ถูกใช้ก่อนลง ⇒ ลงแบบมูลค่าเงิน (อีกทางหนึ่งของการลดชนิด)
+      for (const [name, id] of [["ใบสำคัญแบบมูลค่าเงินอยู่แล้ว", mvs.id], ["ถูกใช้ก่อนลง", c1.id]] as const) {
+        const c = await cardOf(id);
+        const au = (await P.auditLog.findMany({ where: { tenantId: S.t, targetId: id, action: "member.giftcard.vat_downgrade" } })) as Any[];
+        const bells = (await P.appNotification.findMany({ where: { tenantId: S.t, recipientUserId: uOwner, body: { contains: `****${c.number.slice(-4)}` }, title: { contains: "มูลค่าเงิน" } } })) as Any[];
+        const logs = await P.opsEvent.count({ where: { tenantId: S.t, level: "WARN", source: "giftcard-sale-post", detail: { contains: id } } });
+        const good = c.vatTiming === "MONEY_VALUE" && au.length === 1 && au[0].actorType === "SYSTEM" && isDeepStrictEqual(au[0].before, { vatTiming: "SPECIFIED_SERVICE", saleVatSatang: 3_271, billVatSatang: 3_271 }) && au[0].after?.vatTiming === "MONEY_VALUE" && au[0].after.saleVatSatang === 0 && au[0].after.billVatSatang === 0 && au[0].after.saleId === c.saleId && !!au[0].after.reason && bells.length === 1 && /ใบเสร็จเดิมที่แสดงภาษีอาจต้องเรียกคืน ให้ผู้ทำบัญชีตรวจ/.test(bells[0].body) && !bells[0].body.includes(c.number) && logs >= 1;
+        if (!good) downs.push([name, c.vatTiming, au, bells.map((b) => [b.title, b.body]), logs]);
+      }
+      chk("7.70", "ลดบัตรแลกบริการเป็นมูลค่าเงิน (ล้าง VAT ของบิลขาย) ทั้งสองทาง → บันทึกค่าก่อน/หลังหนึ่งแถว · เตือนใน OpsEvent · แจ้งเจ้าของร้านหนึ่งครั้ง ไม่มีเลขเต็ม", downs.length === 0, "ครบ", downs);
+
+      // ── ข: จุดขายย้ายสมุดหลังใบสำคัญลง ──
+      const moveTo = async (book: string) => {
+        await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: book === accSys } });
+        await P.accountSystemLink.deleteMany({ where: { ...link, systemId: acc2 } });
+        if (book === acc2) await P.accountSystemLink.create({ data: { ...link, systemId: acc2 } });
+        await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+      };
+      const m1 = await noInvoice(); // ใบกำกับออกแล้วในเล่มเดิม แต่ยังไม่ได้ผูกกับบัตร
+      const noteRow = await P.giftCardTxn.findFirst({ where: { giftCardId: m1.id, refType: "POST_PENDING" } });
+      await consume(m1.id);
+      await unbind(m1.id);
+      await P.giftCardTxn.create({ data: { tenantId: S.t, giftCardId: m1.id, type: "ADJUST", satang: 0, balanceAfter: noteRow.balanceAfter, refType: "POST_PENDING", refId: noteRow.refId, idempotencyKey: noteRow.idempotencyKey } });
+      const m2 = await noInvoice(); // ใบกำกับยังไม่ออก
+      await moveTo(acc2);
+      const p2 = await pend();
+      const [r1, r2] = [itemOf(p2, m1.tx), itemOf(p2, m2.tx)];
+      const m1p = await act(owner, m1.tx, "post");
+      const m1s = await ssState(m1.id);
+      const m2p = await act(owner, m2.tx, "post");
+      const r2b = itemOf(await pend(), m2.tx);
+      const m2d = await act(owner, m2.tx, "dismiss");
+      const m2s = await ssState(m2.id);
+      const elsewhere = [await P.accountJournalEntry.count({ where: { tenantId: S.t, systemId: acc2, refType: "PosSale", refId: { in: [(await cardOf(m1.id)).saleId, (await cardOf(m2.id)).saleId] } } }), await P.accountDocument.count({ where: { systemId: acc2, refId: { in: [(await cardOf(m1.id)).saleId, (await cardOf(m2.id)).saleId] } } })];
+      await moveTo(accSys);
+      const m2b = await act(owner, m2.tx, "post");
+      const way = /กลับ.*เล่มเดิม/;
+      chk("7.71", "จุดขายย้ายสมุดหลังใบสำคัญลง: ใบกำกับอยู่ในเล่มเดิมครบแล้ว → สั่งลง = ผูกได้เลย ไม่มีอะไรลงในเล่มใหม่", r1?.reason === "needs_decision" && way.test(r1.message ?? "") === false && /สั่งลง/.test(r1.message ?? "") && m1p.body?.data?.posted === true && whole(m1s, accSys) && isDeepStrictEqual(elsewhere, [0, 0]), "ผูก", [r1, sum(m1p), m1s, elsewhere]);
+      chk("7.72", "ย้ายสมุดแล้วใบกำกับยังไม่ออก → ทุกข้อความบอกทางที่ทำได้จริง (เชื่อมกลับเล่มเดิมแล้วสั่งลง) และทำตามแล้วครบ", way.test(r2?.message ?? "") && m2p.body?.data?.posted === false && way.test(m2p.body.data.message ?? "") && way.test(r2b?.message ?? "") && denied(m2d, 409) && way.test(m2d.body.error.message_th) && !m2s.bound && m2b.body?.data?.posted === true && whole(await ssState(m2.id), accSys), "เชื่อมกลับเล่มเดิม", [r2, sum(m2p), r2b, sum(m2d), m2s, sum(m2b), await ssState(m2.id)]);
     } finally {
       await setG({ vatTiming: "MONEY_VALUE" });
       await useVat(false);
