@@ -322,7 +322,7 @@ try {
     chk("7.2", "ตัวเทียบ: แก้แค่วัน · สร้างการ์ดธรรมดา = ชั้น 2", t("cards.update", { dueAt: null }) === 2 && t("cards.create", { columnId: "c", title: "x" }) === 2);
     const { riskProblems } = (await import("@/lib/api/risk-problems" as string)) as Any;
     const o = (id: string, kind: string) => ({ id, kind, method: "POST", path: `/${id}`, action: "a", summary: id, label: id, test: "x", handler: async () => ({}) });
-    const imm = { row: "a:1 b", input: "", test: "qc-x.mts#a", review: "ledger/x" };
+    const imm = { row: "a:1 b", input: "", test: "qc-x.mts#a", review: "ledger/x", since: "2026-01-01T00:00:00Z" };
     const probs = (undo: Any, backTier: number) => riskProblems({ name: "x", ops: [o("w", "write"), o("back", "danger"), o("back2", "danger")], table: { immediateReady: "x", rows: { w: { tier: 2, why: "x", undo, immediate: imm }, back: { tier: backTier, why: "x" }, back2: { tier: 3, why: "x" } } }, complete: true, open: new Set(["w"]), undoableKinds: new Set(["x.w"]), evidenceOk: () => true });
     chk("7.3", "ตัวตรวจ: ทำทันทีได้โดยที่คำสั่งย้อนทุกตัวเป็นชั้น 4 = แดง · มีตัวหนึ่งต่ำกว่า = ผ่าน", probs("back", 4).some((p: string) => p.includes("ชั้น 4")) && probs("back", 3).length === 0 && probs(["back", "back2"], 4).length === 0, [probs("back", 4), probs("back", 3)]);
   });
