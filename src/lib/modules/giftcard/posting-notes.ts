@@ -76,6 +76,12 @@ export const POST_MESSAGE: Record<PostReason, string | null> = {
   dismissed: null,
 };
 
+/** ใบสำคัญของการขายบัตรแลกบริการอยู่เล่มหนึ่ง แต่จุดขายไม่ได้ผูกเล่มนั้นแล้ว และใบกำกับยังไม่ออก — ออกได้เฉพาะในเล่มของใบสำคัญ */
+export const OLD_BOOK_MESSAGE = "ใบสำคัญของการขายนี้อยู่ในสมุดเล่มเดิมแล้ว แต่ใบกำกับภาษีอย่างย่อยังไม่ออก และจุดขายไม่ได้ผูกเล่มนั้นอยู่ — ผูกจุดขายกลับเล่มเดิมชั่วคราว สั่งลงรายการนี้ แล้วค่อยผูกเล่มใหม่";
+
+/** ใบสำคัญลงแล้วแต่ออกใบกำกับไม่สำเร็จ (บัญชีไม่บอกเหตุกลับมา) — ระหว่างนี้บัตรใช้ไม่ได้ จึงห้ามบอกแค่ว่า "ระบบไม่ว่าง" */
+export const NO_INVOICE_MESSAGE = "ลงใบสำคัญการขายแล้ว แต่ยังออกใบกำกับภาษีอย่างย่อไม่สำเร็จ บัตรใบนี้จึงยังใช้ไม่ได้ — สั่งลงรายการนี้อีกครั้ง ถ้ายังไม่ผ่านให้ผู้ทำบัญชีตรวจสมุดบัญชี";
+
 function classify(e: unknown): { reason: PostReason; message: string | null } {
   const text = e instanceof Error ? e.message : "";
   const reason: PostReason = isDbError(e) ? "temporary" : isLegalAckRequiredError(e) ? "legal_ack" : /งวด.*(ปิด|ล็อก)/.test(text) ? "period_closed" : "rejected";
@@ -113,9 +119,9 @@ export async function saveNote(tx: Tx, t: NotedTxn, note: PostNote): Promise<voi
 }
 
 /** ลงบัญชีไม่ได้: นับครั้ง + เหตุผลล่าสุด · ไม่โยนต่อ (ผู้เรียกกำลังรายงานข้อผิดเดิมอยู่) */
-export async function noteFailure(txn: NotedTxn, why: unknown): Promise<void> {
+export async function noteFailure(txn: NotedTxn, why: unknown, say?: string): Promise<void> {
   try {
-    const { reason, message } = typeof why === "string" ? { reason: why as PostReason, message: POST_MESSAGE[why as PostReason] } : classify(why);
+    const { reason, message } = typeof why === "string" ? { reason: why as PostReason, message: say ?? POST_MESSAGE[why as PostReason] } : classify(why);
     await prisma.$transaction(async (tx) => {
       const card = await lockCard(tx, txn.giftCardId);
       let note = await noteOf(txn.tenantId, txn.id, tx);
@@ -131,6 +137,13 @@ export async function noteFailure(txn: NotedTxn, why: unknown): Promise<void> {
   } catch (e) {
     await logOps("ERROR", "giftcard-post", "บัตรกำนัล: จดรายการที่ยังไม่ลงบัญชีไม่สำเร็จ", { tenantId: txn.tenantId, detail: `txnId=${txn.id} error=${e instanceof Error ? e.name : "unknown"}` });
   }
+}
+
+/** แจ้งเจ้าของร้านทุกคนในกล่องแจ้งเตือนของแอป (ในธุรกรรมของผู้เรียก) · `except` = คนที่ทำเอง ไม่แจ้งตัวเอง */
+export async function tellOwners(tx: Tx, tenantId: string, text: { title: string; body: string }, except: string | null = null): Promise<void> {
+  const owners = await tx.membership.findMany({ where: { tenantId, role: "OWNER", acceptedAt: { not: null } }, select: { userId: true } });
+  const to = [...new Set(owners.map((o) => o.userId))].filter((id) => id !== except);
+  if (to.length) await tx.appNotification.createMany({ data: to.map((recipientUserId) => ({ tenantId, recipientUserId, ...text })) });
 }
 
 export async function clearNote(tenantId: string, txnId: string, db: Db = prisma): Promise<void> {

@@ -11,7 +11,7 @@ import * as account from "@/lib/modules/account";
 import { prisma } from "./db";
 import { GiftCardInputError, GiftCardNotFoundError, GiftCardStateError } from "./errors";
 import { pendingReloads, pendingSales, receiptEntryId, type PendingLoader, type PendingRow } from "./pending";
-import { NEEDS_ACTION, POST_MESSAGE, lockCard, noteFailure, noteOf, parseNote, saveNote, type PostHold, type PostNote, type PostReason } from "./posting-notes";
+import { NEEDS_ACTION, OLD_BOOK_MESSAGE, POST_MESSAGE, lockCard, noteFailure, noteOf, parseNote, saveNote, tellOwners, type PostHold, type PostNote, type PostReason } from "./posting-notes";
 import * as service from "./service";
 import type { GiftCardCtx } from "./service";
 
@@ -127,6 +127,16 @@ export async function expireDue(now: Date = new Date()): Promise<{ expired: numb
 const inSystem = (ctx: GiftCardCtx) => Prisma.sql`c."tenantId" = ${ctx.tenantId} AND c."systemId" = ${ctx.systemId}`;
 const sees = (actor: MemberActor, unitId: string): boolean => !isUnitScoped(actor) || coversUnit(actor, unitId);
 
+const IN_OLD_BOOK = "พบใบสำคัญและใบกำกับของการขายนี้ในสมุดเล่มก่อนที่จุดขายเคยผูกแล้ว — สั่งลงรายการนี้เพื่อผูกกับบัตร (ไม่ลงซ้ำ ไม่มีอะไรลงในเล่มใหม่)";
+
+/** การขายบัตรแลกบริการที่ใบสำคัญอยู่คนละเล่มกับที่จุดขายผูกอยู่ตอนนี้: ทางที่ทำได้จริง · ไม่ใช่กรณีนี้ = null */
+async function oldBookMessage(r: PendingRow, n: PostNote): Promise<string | null> {
+  if (r.type !== "SELL" || r.state === "dismissed" || !(r.moved || n.reason === "book_unlinked")) return null;
+  const card = await prisma.giftCard.findUnique({ where: { id: r.giftCardId }, select: { saleId: true } });
+  const at = card?.saleId ? await service.saleStuckInOldBook(r.tenantId, card.saleId) : null;
+  return at && (at === "stuck" ? OLD_BOOK_MESSAGE : IN_OLD_BOOK);
+}
+
 function whyOpen(r: PendingRow, n: PostNote): { reason: PostReason; message: string | null; needsAction: boolean } {
   const as = (reason: PostReason, message = POST_MESSAGE[reason]) => ({ reason, message, needsAction: NEEDS_ACTION.has(reason) });
   if (r.state === "dismissed") return as("dismissed", n.why ?? null);
@@ -152,13 +162,13 @@ export async function listUnposted(ctx: GiftCardCtx, actor: MemberActor, opts: {
     }
   }
   all.sort((a, b) => a.soldAt.getTime() - b.soldAt.getTime() || a.id.localeCompare(b.id));
-  return {
-    total: all.length,
-    items: all.slice(0, PAGE).map((r) => {
-      const n = parseNote(r.note);
-      return { id: r.id, type: r.type, giftCardId: r.giftCardId, numberMasked: service.maskNumber(r.number), satang: r.satang, soldAt: r.soldAt, unitId: r.unitId, attempts: n.attempts, lastTriedAt: n.at, ...whyOpen(r, n) };
-    }),
-  };
+  const items: UnpostedRow[] = [];
+  for (const r of all.slice(0, PAGE)) {
+    const n = parseNote(r.note);
+    const old = await oldBookMessage(r, n);
+    items.push({ id: r.id, type: r.type, giftCardId: r.giftCardId, numberMasked: service.maskNumber(r.number), satang: r.satang, soldAt: r.soldAt, unitId: r.unitId, attempts: n.attempts, lastTriedAt: n.at, ...whyOpen(r, n), ...(old ? { message: old } : {}) });
+  }
+  return { total: all.length, items };
 }
 
 // ───────────────────────── คำสั่งของคนต่อรายการ ─────────────────────────
@@ -208,7 +218,8 @@ async function decide(ctx: GiftCardCtx, actor: MemberActor, r: PendingRow, act: 
     // การขายที่มีใบแล้วแต่ยังไม่ผูกกับบัตร: สั่งลง/ย้อนต้องผ่านได้ (การลงจะผูกใบที่มีให้) — ห้ามเฉพาะทำเครื่องหมายว่าไม่ต้องลง
     if (linked || (entry && (act === "dismiss" || r.type === "RELOAD"))) {
       if (act === "post") return "posted";
-      throw new GiftCardStateError(linked || r.type === "RELOAD" ? ALREADY_POSTED : HAS_ENTRY);
+      const stuck = !linked && r.type === "SELL" && !!card?.saleId && (await service.saleStuckInOldBook(r.tenantId, card.saleId)) === "stuck";
+      throw new GiftCardStateError(linked || r.type === "RELOAD" ? ALREADY_POSTED : stuck ? `ทำเครื่องหมายไม่ได้: ${OLD_BOOK_MESSAGE}` : HAS_ENTRY);
     }
     // ภาษีขายของบัตรชนิดนี้ออกพร้อมบิลขาย และ "ใช้แล้วไม่คิด VAT ซ้ำ" เชื่อได้เฉพาะเมื่อการขายอยู่ในสมุด (`carriesSaleVat`)
     if (act === "dismiss" && r.type === "SELL" && card?.vatTiming === "SPECIFIED_SERVICE" && card.saleVatSatang > 0) throw new GiftCardStateError(VAT_CARD);
@@ -231,17 +242,15 @@ async function decide(ctx: GiftCardCtx, actor: MemberActor, r: PendingRow, act: 
         after: { ...input.audit, ...row, ...(keyId && userId ? { keyOwnerId: userId } : {}), reason: input.reason ?? null } as Prisma.InputJsonValue,
       },
     });
-    if (act === "dismiss") await tellOwners(tx, r, input.reason ?? "", keyId ? null : userId);
+    if (act === "dismiss") await tellDismissed(tx, r, input.reason ?? "", keyId ? null : userId);
     return "ok";
   });
 }
 
 /** แจ้งเจ้าของร้าน (กล่องแจ้งเตือนในแอป) ว่ามีคนสั่งไม่ให้ระบบลงบัญชี — ในธุรกรรมเดียวกัน · คนสั่งเป็นเจ้าของเอง = ไม่แจ้งตัวเอง */
-async function tellOwners(tx: Prisma.TransactionClient, r: PendingRow, reason: string, byUserId: string | null): Promise<void> {
-  const owners = await tx.membership.findMany({ where: { tenantId: r.tenantId, role: "OWNER", acceptedAt: { not: null } }, select: { userId: true } });
-  const to = [...new Set(owners.map((o) => o.userId))].filter((id) => id !== byUserId);
+async function tellDismissed(tx: Prisma.TransactionClient, r: PendingRow, reason: string, byUserId: string | null): Promise<void> {
   const what = `${r.type === "SELL" ? "การขาย" : "การเติมเงิน"}บัตร ${service.maskNumber(r.number)} ยอด ${(r.satang / 100).toLocaleString("th-TH")} บาท`;
-  if (to.length) await tx.appNotification.createMany({ data: to.map((recipientUserId) => ({ tenantId: r.tenantId, recipientUserId, title: "มีคนสั่งไม่ให้ลงบัญชีรายการบัตรกำนัล", body: `${what} · เหตุผล: ${reason}` })) });
+  await tellOwners(tx, r.tenantId, { title: "มีคนสั่งไม่ให้ลงบัญชีรายการบัตรกำนัล", body: `${what} · เหตุผล: ${reason}` }, byUserId);
 }
 
 /** ก่อนถูกกันไว้ รายการนี้เป็นแบบไหน (ใช้ตอนย้อน): ที่รอคนตัดสิน ต้องกลับไปรอคนตัดสิน ห้ามกลายเป็นลงเอง */

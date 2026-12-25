@@ -27,8 +27,8 @@ import * as account from "@/lib/modules/account";
 import * as pos from "@/lib/modules/pos";
 import { hasMemberPerm, memberRefs, namesForViewer, type MemberActor } from "@/lib/modules/member";
 import { prisma } from "./db";
-import { clearNote, lockCard, noteFailure, noteOf, openNote, type PostReason } from "./posting-notes"; // native M5b ◂
-import { bookOfEntry, pendingReloads, pendingSales, postAutoSince, receiptEntryId, salePostingOf } from "./pending"; // native M5b ◂
+import { NO_INVOICE_MESSAGE, OLD_BOOK_MESSAGE, clearNote, lockCard, noteFailure, noteOf, openNote, tellOwners, type PostReason } from "./posting-notes"; // native M5b ◂
+import { pendingReloads, pendingSales, postAutoSince, receiptEntry, receiptEntryId, salePostingOf } from "./pending"; // native M5b ◂
 import { recordLegalAckInTx } from "@/lib/core/legal-ack";
 import { LegalAckRequiredError, legalWarning, unacknowledged } from "@/lib/core/settings/legal/warnings";
 import {
@@ -108,7 +108,39 @@ export const SPECIFIED_SERVICE_WHERE = { vatTiming: "SPECIFIED_SERVICE", saleVat
 export function carriesSaleVat(c: { vatTiming: GiftCardVatTiming; saleVatSatang: number; accountingDocId: string | null } | null | undefined): boolean {
   return !!c && c.vatTiming === "SPECIFIED_SERVICE" && c.saleVatSatang > 0 && !!c.accountingDocId;
 }
-const SS_SELECT = { vatTiming: true, saleVatSatang: true, accountingDocId: true, initialSatang: true, balanceSatang: true, saleId: true, preRegUseVat: true } as const;
+const SS_SELECT = { tenantId: true, vatTiming: true, saleVatSatang: true, accountingDocId: true, initialSatang: true, balanceSatang: true, saleId: true, preRegUseVat: true } as const;
+
+// ───────────────────────── native M5b ▸ ใช้บัตรแลกบริการระหว่างที่การขายยังลงบัญชีไม่ครบ ─────────────────────────
+// ใบสำคัญการขาย (ภาษีขายอยู่ในสมุดแล้ว) กับการผูก `accountingDocId` มีช่วงห่าง (รอใบกำกับอย่างย่อ) — `carriesSaleVat` ยังเท็จ ⇒ ใช้ตอนนั้น = VAT ซ้ำ
+//   ก่อนเปิดธุรกรรมใช้บัตร: ลงการขายให้ครบหนึ่งครั้ง (`settleSaleBeforeUse`) · ใต้ล็อกแถวบัตร: ยังไม่ครบ = ปฏิเสธ ลองใหม่ได้ (`saleHalfPosted`)
+//   🔴 ปฏิเสธเฉพาะเมื่อลองใหม่แล้วสำเร็จได้: สถานะ `auto` และใบสำคัญอยู่เล่มที่จุดขายผูกอยู่ · ไม่มีใบสำคัญ · รอคนตัดสิน (รวมจุดขายย้ายสมุด) · ตัดการเชื่อมสมุด = ใช้แบบมูลค่าเงินตามเดิม
+export const SALE_POSTING_MSG = "กำลังลงบัญชีของบัตรใบนี้ ลองใหม่อีกครั้ง — ยังไม่ได้ตัดยอดบัตร";
+type SaleVatCard = { tenantId: string; saleId: string | null; vatTiming: GiftCardVatTiming; saleVatSatang: number; accountingDocId: string | null };
+/** บัตรที่มีภาษีขายแต่ยังไม่ผูกใบสำคัญ — บัตรปกติทุกใบจบที่นี่โดยไม่มี query */
+const saleUnbound = (c: SaleVatCard | null | undefined): c is SaleVatCard & { saleId: string } => !!c && c.vatTiming === "SPECIFIED_SERVICE" && c.saleVatSatang > 0 && !c.accountingDocId && !!c.saleId;
+
+/** ใบสำคัญการขายลงแล้วแต่ยังไม่ครบ และระบบทำต่อเองได้ — อ่านใต้ล็อกแถวบัตร */
+async function saleHalfPosted(db: Db, giftCardId: string, c: SaleVatCard | null): Promise<boolean> {
+  if (!saleUnbound(c)) return false;
+  const entry = await receiptEntry(c.tenantId, "PosSale", c.saleId, db);
+  if (!entry || (await salePostingOf(c.tenantId, giftCardId, db)) !== "auto") return false;
+  const sale = await db.posSale.findUnique({ where: { id: c.saleId }, select: { systemId: true } });
+  return !!sale && (await account.posBookId(c.tenantId, sale.systemId)) === entry.book;
+}
+
+/**
+ * ลงการขายให้ครบก่อนใช้บัตร (หนึ่งครั้ง · ล้ม = จดไว้ในรายการค้างแล้วไปต่อ ให้ตัวตรวจใต้ล็อกตัดสิน) · คืนว่าได้ลองลง (ผู้เรียกต้องอ่านบัตรใหม่)
+ * 🔴 เรียกก่อนล็อกแถวบัตรเสมอ: การลงล็อกแถวเดียวกันใน connection อื่น — แถวถูกล็อกอยู่ (กำลังลงบัญชี · หรือธุรกรรมของผู้เรียกเอง) = ข้าม ไม่รอ
+ */
+async function settleSaleBeforeUse(giftCardId: string, c: SaleVatCard): Promise<boolean> {
+  if (!saleUnbound(c)) return false;
+  const state = await salePostingOf(c.tenantId, giftCardId);
+  if (state === "dismissed" || (state !== "auto" && !(await receiptEntryId(c.tenantId, "PosSale", c.saleId)))) return false;
+  const free = await prisma.$queryRaw<unknown[]>`SELECT id FROM "GiftCard" WHERE id = ${giftCardId} FOR UPDATE SKIP LOCKED`;
+  if (free.length === 0) return false;
+  await ensureGiftCardSalePosted(c.tenantId, giftCardId, { accountingLink: true }).catch(() => null);
+  return true;
+}
 
 // ───────────────────────── TAXOPT2 ▸ บัตรแลกบริการที่ขายตอนสมุดยังไม่จด VAT แล้วใช้ตอนจด VAT แล้ว ─────────────────────────
 // บัตร SPECIFIED_SERVICE ที่ไม่มีภาษีตอนขาย (saleVatSatang 0 — สมุดไม่จด VAT ตอนขาย) เมื่อใช้ที่จุดขายของสมุดที่จด VAT:
@@ -160,6 +192,7 @@ export async function serviceTenderTax(db: Db, giftCardId: string, satang: numbe
     if (!(await sameBookAsSale(db, c, usePosSystemId))) throw tenderErr("GIFT_CARD_CHANGED", SS_CROSS_BOOK_MSG);
     return { kind: "NO_VAT", vatSatang: 0 };
   }
+  if (await saleHalfPosted(db, giftCardId, c)) throw tenderErr("GIFT_CARD_CHANGED", SALE_POSTING_MSG); // native M5b ◂
   if (!c || !carriesSaleVat(c)) return { kind: null, vatSatang: 0 };
   if (!(await sameBookAsSale(db, c, usePosSystemId))) throw tenderErr("GIFT_CARD_CHANGED", SS_CROSS_BOOK_MSG);
   return { kind: "SS", vatSatang: prepaidVatOnUse({ ...c, releasedVatSatang: await releasedVatOf(db, giftCardId) }, satang) };
@@ -566,20 +599,21 @@ export async function ensureGiftCardSalePosted(
   // native M5b ▸ ล้ม = จดไว้ให้อ่านได้และให้งานรายวันลงซ้ำ (posting-notes.ts · postings.ts) แล้วโยนต่อเหมือนเดิม · สำเร็จ = ล้างที่จดในธุรกรรมเดียวกัน ◂
   try {
     const res = await postCardSale(tenantId, card0.id, card0.saleId, posSystemId, sold?.id ?? null, opts.justSold === true);
-    if (res === "unlinked") {
-      if (sold && (await noteOf(tenantId, sold.id))) await noteFailure(sold, "book_unlinked");
+    if (res === "unlinked" || res === "old_book") {
+      if (sold && (await noteOf(tenantId, sold.id))) await noteFailure(sold, "book_unlinked", res === "old_book" ? OLD_BOOK_MESSAGE : undefined);
       return null;
     }
     return res;
   } catch (e) {
-    if (sold) await noteFailure(sold, e instanceof PostingRetryError ? "temporary" : e);
+    if (sold) await (e instanceof PostingRetryError ? noteFailure(sold, "temporary", e.say) : noteFailure(sold, e));
     throw e;
   }
 }
 
 /** native M5b — ยังลงบัญชีไม่ครบแต่ลองใหม่ได้: ชนค่าไม่ซ้ำของสมุดโดยที่รายการนี้ยังไม่มีใบสำคัญ · ใบสำคัญลงแล้วแต่ใบกำกับอย่างย่อยังไม่ออก */
 class PostingRetryError extends Error {
-  constructor(message: string) {
+  /** `say` = ข้อความบนรายการค้าง (ไม่ส่ง = "ระบบไม่ว่าง") */
+  constructor(message: string, readonly say?: string) {
     super(message);
     this.name = "PostingRetryError";
   }
@@ -589,15 +623,25 @@ class PostingRetryError extends Error {
  * native M5b ▸ การขายบัตรแลกบริการที่มีภาษีขายต้องมีใบกำกับอย่างย่อในสมุด (เกณฑ์เดียวกับ `account.postGiftCardServiceSale`) แต่ยังไม่มี
  * 🔴 ต้องตรวจเอง: ใบสำคัญกับใบกำกับเป็นคนละธุรกรรม และขั้นออกใบกำกับล้มโดยไม่โยน (คำตอบบอกแค่ว่าใบสำคัญลงแล้ว)
  */
-async function saleInvoiceMissing(tenantId: string, posSystemId: string, saleId: string, vatSatang: number): Promise<boolean> {
-  const book = vatSatang > 0 ? await account.posBookId(tenantId, posSystemId) : null;
-  if (!book) return false;
+async function saleInvoiceMissing(tenantId: string, book: string | null, saleId: string, vatSatang: number): Promise<boolean> {
+  if (!book || vatSatang <= 0) return false;
   const [vat, own] = await Promise.all([account.vatConfigOf(book), prisma.accountSettings.findFirst({ where: { systemId: book, tenantId }, select: { taxId: true } })]);
   if (!vat.vatRegistered || !vat.posAbbreviatedInvoice || !own?.taxId?.trim()) return false;
-  return !(await account.posSaleAccountingRef({ tenantId, sourceSystemId: posSystemId, refId: saleId }));
+  // อ่านจากสมุดของใบสำคัญตรง ๆ (ไม่ผ่าน `account.posSaleAccountingRef` ซึ่งดูเล่มที่จุดขายผูกอยู่ตอนนี้ — จุดขายย้ายสมุดได้) · ใบเต็มรูปที่ออกแทนใบอย่างย่อนับด้วย
+  return (await prisma.accountDocument.count({ where: { tenantId, systemId: book, refType: "PosSale", refId: saleId, OR: [{ docType: "TAX_INVOICE_ABB" }, { docType: "TAX_INVOICE", status: { not: "CANCELLED" } }] } })) === 0;
+}
+/** จุดขายไม่ได้ผูกเล่มของใบสำคัญ และใบกำกับในเล่มนั้นยังไม่ออก = ระบบทำต่อเองไม่ได้ (รายการค้างใช้เลือกข้อความ) */
+export async function saleStuckInOldBook(tenantId: string, saleId: string): Promise<"stuck" | "complete" | null> {
+  const [entry, bill, card] = await Promise.all([
+    receiptEntry(tenantId, "PosSale", saleId),
+    prisma.posSale.findFirst({ where: { id: saleId, tenantId }, select: { systemId: true } }),
+    prisma.giftCard.findFirst({ where: { saleId, tenantId }, select: { saleVatSatang: true } }),
+  ]);
+  if (!entry || !bill || !card || (await account.posBookId(tenantId, bill.systemId)) === entry.book) return null;
+  return (await saleInvoiceMissing(tenantId, entry.book, saleId, card.saleVatSatang)) ? "stuck" : "complete";
 }
 
-async function postCardSale(tenantId: string, giftCardId: string, saleId: string, posSystemId: string, soldTxnId: string | null, justSold: boolean): Promise<string | "unlinked" | null> {
+async function postCardSale(tenantId: string, giftCardId: string, saleId: string, posSystemId: string, soldTxnId: string | null, justSold: boolean): Promise<string | "unlinked" | "old_book" | null> {
   // TAXOPT-REVIEW ข้อ 1 ▸ ตัดสิน + ลง + ผูก accountingDocId ใต้ล็อกแถวบัตร (การใช้ POS/REST ล็อกแถวเดียวกันก่อนอ่าน carriesSaleVat) ⇒
   //   บัตร SS ที่ถูกใช้ไปแล้วก่อน JV ขายลง (ถูกใช้แบบมูลค่าเงิน: VAT ตอนใช้) = ลงแบบมูลค่าเงิน + saleVat/VAT บิลขาย = 0 (ไม่มีภาษีซ้ำ) ◂
   return prisma.$transaction(
@@ -619,23 +663,43 @@ async function postCardSale(tenantId: string, giftCardId: string, saleId: string
         return entryId;
       };
       /** ลงแบบมูลค่าเงิน: ชนิดบนบัตรและ VAT ของบิลขายต้องตรงกับใบสำคัญ (ไม่งั้นตอนใช้หักภาษีที่ไม่มีในสมุด) */
-      const asMoneyValue = async (): Promise<void> => {
+      const asMoneyValue = async (reason: string): Promise<void> => {
+        const [was] = await tx.$queryRaw<{ vatSatang: number; unitId: string }[]>`SELECT "vatSatang", "unitId" FROM "PosSale" WHERE id = ${saleId}`;
         // TAXOPT2 ▸ ชนิดบนบัตรเป็นมูลค่าเงินด้วย (ถูกใช้แบบมูลค่าเงินแล้ว) — ไม่ใช่ "บัตรแลกบริการที่ขายก่อนจด VAT" (saleVat 0 ของ SS = ต้องให้เจ้าของเลือก) ◂
         await tx.giftCard.update({ where: { id: card.id }, data: { saleVatSatang: 0, vatTiming: "MONEY_VALUE" } });
         await tx.posSale.update({ where: { id: saleId }, data: { vatSatang: 0 } });
+        // VAT ของบิลที่ปิดแล้วเปลี่ยน (รายงานภาษีของจุดขายอ่านสด · ลูกค้าถือใบที่แสดงภาษีไปแล้ว) ⇒ ร่องรอย + แจ้งเจ้าของร้าน ในธุรกรรมเดียวกัน — ย้อน = ไม่เกิดทั้งหมด
+        await tx.auditLog.create({
+          data: {
+            tenantId,
+            unitId: was?.unitId ?? null,
+            actorType: "SYSTEM",
+            action: "member.giftcard.vat_downgrade",
+            targetType: "GiftCard",
+            targetId: card.id,
+            before: { vatTiming: card.vatTiming, saleVatSatang: card.saleVatSatang, billVatSatang: was?.vatSatang ?? null },
+            after: { vatTiming: "MONEY_VALUE", saleVatSatang: 0, billVatSatang: 0, saleId, reason },
+          },
+        });
+        await tellOwners(tx, tenantId, { title: "บัตรแลกบริการถูกบันทึกเป็นบัตรมูลค่าเงิน", body: `บัตร ${maskNumber(card.number)} ถูกบันทึกเป็นบัตรมูลค่าเงิน (${reason}) ใบเสร็จเดิมที่แสดงภาษีอาจต้องเรียกคืน ให้ผู้ทำบัญชีตรวจ` });
       };
       const vatCard = card.vatTiming === "SPECIFIED_SERVICE" && card.saleVatSatang > 0;
       // มีใบสำคัญของการขายนี้แล้ว (พังก่อนผูกกับบัตร) = ทำขั้นที่เหลือให้ครบแล้วผูก ไม่ใช่การลงใหม่ ⇒ ไม่ถามเกณฑ์ค้าง
       const asMoney = await receiptEntryId(tenantId, "GiftCard", card.id);
       if (asMoney) {
-        if (vatCard) await asMoneyValue(); // ใบนี้ไม่มีภาษีขาย: ธุรกรรมที่ลดชนิดบัตรถอยไปหลังใบสำคัญลง
+        if (vatCard) {
+          // ใบนี้ไม่มีภาษีขาย: ธุรกรรมที่ลดชนิดบัตรถอยไปหลังใบสำคัญลง
+          await asMoneyValue("ใบสำคัญของการขายลงไว้แบบไม่มีภาษีขาย");
+          await logOps("WARN", "giftcard-sale-post", "บัตรแลกบริการมีใบสำคัญการขายแบบไม่มีภาษีขาย — ลดเป็นบัตรมูลค่าเงิน (VAT ตอนใช้) และ VAT ของบิลขายเป็น 0", { tenantId, detail: `giftCardId=${card.id}` });
+        }
         return bind(asMoney);
       }
-      const asService = await receiptEntryId(tenantId, "PosSale", saleId);
-      if (asService && !vatCard) return bind(asService);
+      const asService = await receiptEntry(tenantId, "PosSale", saleId);
+      if (asService && !vatCard) return bind(asService.id);
+      const book = await account.posBookId(tenantId, posSystemId);
       if (asService) {
-        // ใบกำกับออกได้เฉพาะในเล่มที่ใบสำคัญอยู่ — จุดขายผูกเล่มอื่น/ตัดการเชื่อม = ค้างไว้ให้เห็นจนกว่าจะผูกเล่มเดิมกลับ
-        if ((await bookOfEntry(asService)) !== (await account.posBookId(tenantId, posSystemId))) return "unlinked" as const;
+        // ใบกำกับออกได้เฉพาะในเล่มที่ใบสำคัญอยู่ — จุดขายผูกเล่มอื่น/ตัดการเชื่อม: ออกไว้ครบแล้วผูกได้เลย · ยังไม่ออก = ค้างไว้ให้เห็นจนกว่าจะผูกเล่มเดิมกลับ
+        if (asService.book !== book) return (await saleInvoiceMissing(tenantId, asService.book, saleId, card.saleVatSatang)) ? "old_book" as const : bind(asService.id);
       } else {
         if (open && open.state !== "auto") return null;
         // ไม่อยู่ในเกณฑ์ค้าง (จุดขายยังไม่เชื่อมสมุดตอนรับเงิน): เฉพาะ consumer/ขายซ้ำของการขายหลังจุดตัดเท่านั้นที่ลงให้ตามเดิม
@@ -649,7 +713,7 @@ async function postCardSale(tenantId: string, giftCardId: string, saleId: string
         await logOps("WARN", "giftcard-sale-post", "บัตรแลกบริการถูกใช้ระหว่างที่การขายลงบัญชีไม่ครบ — ภาษีขายอาจถูกคิดซ้ำตอนใช้ ให้ผู้ทำบัญชีตรวจ", { tenantId, detail: `giftCardId=${card.id}` });
       } else if (usedBefore) {
         svc = false;
-        await asMoneyValue();
+        await asMoneyValue("บัตรถูกใช้ก่อนที่การขายจะลงบัญชี");
         await logOps("WARN", "giftcard-sale-post", "บัตรแลกบริการถูกใช้ก่อนลงบัญชีการขาย — ลงแบบบัตรมูลค่าเงิน (VAT ตอนใช้ · ไม่มีภาษีตอนขาย)", { tenantId, detail: `giftCardId=${card.id}` });
       }
       // ช่องทางเงินจากบิลขายบัตรเอง (แถวเดียวกับที่บิลเก็บ — ไม่พึ่งค่าที่ผู้เรียกส่งมา)
@@ -692,7 +756,7 @@ async function postCardSale(tenantId: string, giftCardId: string, saleId: string
       if (!entryId && clash) entryId = await receiptEntryId(tenantId, ref.refType, ref.refId);
       if (!entryId && clash) throw new PostingRetryError("ลงบัญชีชนกับรายการอื่นพอดี — ลองใหม่อีกครั้ง");
       if (!entryId) return null;
-      if (svc && (await saleInvoiceMissing(tenantId, posSystemId, saleId, card.saleVatSatang))) throw new PostingRetryError("ลงใบสำคัญแล้ว แต่ยังออกใบกำกับภาษีอย่างย่อของการขายบัตรไม่สำเร็จ");
+      if (svc && (await saleInvoiceMissing(tenantId, book, saleId, card.saleVatSatang))) throw new PostingRetryError("ลงใบสำคัญแล้ว แต่ยังออกใบกำกับภาษีอย่างย่อของการขายบัตรไม่สำเร็จ", NO_INVOICE_MESSAGE);
       return bind(entryId);
     },
     { timeout: 30_000, maxWait: 15_000 },
@@ -1100,9 +1164,10 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
   if (done) return { txnId: done.id, balanceAfter: done.balanceAfter };
 
   const now = new Date();
-  const card = await loadByNumber(ctx, input.number);
+  let card = await loadByNumber(ctx, input.number);
   assertUsable(card, now);
   await verifyPin(card, input.pin);
+  if (await settleSaleBeforeUse(card.id, card)) card = await loadByNumber(ctx, input.number); // native M5b ▸ การขายลงไม่ครบ = ลงให้ครบก่อน ◂
 
   const satang = positiveSatang(input.satang, "ยอดที่ตัดจากบัตร");
   if (satang > card.balanceSatang) {
@@ -1137,13 +1202,16 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
     if (after === 0) await db.giftCard.update({ where: { id: card.id }, data: { status: "DEPLETED" } });
     // TAXOPT F1 ▸ ส่วนภาษีที่การใช้ครั้งนี้ปล่อย (ยอดก่อนตัด = after + satang · แถวถูกล็อกโดย updateMany แล้ว) ◂
     //   TAXOPT-REVIEW ข้อ 1+2 ▸ ตัวตัดสินเดียว อ่านจากแถวที่ล็อกแล้ว (ตาข่ายลงบัญชีขายตัดสินใต้ล็อกเดียวกัน) ◂
-    const locked = await db.giftCard.findUniqueOrThrow({ where: { id: card.id }, select: { vatTiming: true, saleVatSatang: true, accountingDocId: true, preRegUseVat: true } });
+    const locked = await db.giftCard.findUniqueOrThrow({ where: { id: card.id }, select: { tenantId: true, saleId: true, vatTiming: true, saleVatSatang: true, accountingDocId: true, preRegUseVat: true } });
+    if (await saleHalfPosted(db, card.id, locked)) throw new GiftCardStateError(SALE_POSTING_MSG); // native M5b ▸ ใต้ล็อก ◂
     if (preRegBlocked(locked, useRateBp)) throw new GiftCardStateError(PRE_REG_DECISION_MSG); // TAXOPT2 ▸ ใต้ล็อก ◂
     const noVatUse = useRateBp > 0 && preRegNoVat(locked); // TAXOPT2 ▸ ไม่มี VAT ตอนใช้ (Dr 2110 / Cr รายได้ เต็มยอด) ◂
     if (noVatUse && !preRegSameBook) throw new GiftCardStateError(SS_CROSS_BOOK_MSG); // TAXOPT2 REVIEW-FIX S1 ▸ ใต้ล็อก ◂
     // TAXOPT2 REVIEW-FIX N1/N5 ▸ เครื่องหมายของการใช้ครั้งนี้ (สมุดที่จด VAT เท่านั้น): การคิด VAT ที่ใช้จริง — ล็อกการเลือก/คืนเงิน/ลงบัญชีอ่านจากนี่ ◂
     const preRegMark = useRateBp > 0 && isPreRegServiceCard(locked) ? locked.preRegUseVat : null;
     const ssUse = carriesSaleVat(locked);
+    // native M5b ▸ การขายเพิ่งลงครบระหว่างที่เรารอล็อก: ด่านข้ามสมุดข้างบนอ่านตอนยังไม่ผูก ◂
+    if (ssUse && !carriesSaleVat(card) && !(await sameBookAsSale(db, card, ctx.posSystemId))) throw new GiftCardStateError(SS_CROSS_BOOK_MSG);
     const vatSatang = ssUse
       ? prepaidVatOnUse({ initialSatang: card.initialSatang, balanceSatang: after + satang, saleVatSatang: locked.saleVatSatang, releasedVatSatang: await releasedVatOf(db, card.id) }, satang)
       : 0;
@@ -1177,11 +1245,11 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
       },
       systemId: ctx.systemId,
     });
-    return { txnId: txn.id, balanceAfter: after, vatSatang, ssUse, noVatUse };
+    return { txnId: txn.id, balanceAfter: after, vatSatang, ssUse, noVatUse, saleBooked: !!locked.accountingDocId };
   });
 
   // บัญชี: รับรู้รายได้ตอน "ใช้" — เฉพาะบัตรที่ **ขายตอนสวิตช์เปิด** (มี accountingDocId) และสวิตช์ยังเปิดอยู่
-  if (settings.accountingLink && card.accountingDocId && posSystemId) {
+  if (settings.accountingLink && res.saleBooked && posSystemId) { // native M5b ▸ ค่าใต้ล็อก (เดิมอ่านก่อนล็อก ⇒ การขายที่เพิ่งลงเสร็จพอดี = การใช้ไม่ลงบัญชี) ◂
     await account.postGiftCardUse(
       {
         tenantId: ctx.tenantId,
@@ -2089,6 +2157,7 @@ export async function prepareGiftTender(tenantId: string, input: { number: strin
   const block = tenderBlock(card);
   if (block === "PIN_LOCKED") throw tenderErr("GIFT_CARD_LOCKED");
   if (block || !Number.isInteger(input.satang) || input.satang <= 0 || input.satang > card.balanceSatang) throw tenderErr("GIFT_CARD_CHANGED");
+  await settleSaleBeforeUse(card.id, card); // native M5b ▸ ก่อนตรวจ PIN (การจองช่อง PIN ล็อกแถวบัตรใน pinDb) · ยังไม่ครบ = `serviceTenderTax` ปฏิเสธใต้ล็อก ◂
   try {
     await verifyPin(card, input.pin, pinDb);
   } catch (e) {

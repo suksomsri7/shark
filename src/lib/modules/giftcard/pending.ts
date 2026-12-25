@@ -120,17 +120,19 @@ export const pendingReloads: PendingLoader = (scope, tail, { fresh, db = prisma 
   ) q WHERE q.state IS NOT NULL AND (q."noteId" IS NOT NULL OR q."saleState" IS NOT NULL) AND ${tail}`;
 
 /** การขายของบัตรใบนี้: ลงสมุดแล้ว · จะถูกลง/รอคนตัดสิน/ถูกกันไว้ · null = จะไม่ถูกลงเลย */
-export async function salePostingOf(tenantId: string, giftCardId: string): Promise<"posted" | PostState | null> {
-  const rows = await prisma.$queryRaw<{ state: "posted" | PostState | null }[]>`
+export async function salePostingOf(tenantId: string, giftCardId: string, db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma): Promise<"posted" | PostState | null> {
+  const rows = await db.$queryRaw<{ state: "posted" | PostState | null }[]>`
     SELECT CASE WHEN c."accountingDocId" IS NOT NULL THEN 'posted' ELSE ${saleState()} END AS state FROM "GiftCard" c WHERE c.id = ${giftCardId} AND c."tenantId" = ${tenantId}`;
   return rows[0]?.state ?? null;
 }
 
-/** ใบสำคัญนี้อยู่สมุดบัญชีเล่มไหน */
-export const bookOfEntry = async (entryId: string): Promise<string | null> => (await prisma.accountJournalEntry.findUnique({ where: { id: entryId }, select: { systemId: true } }))?.systemId ?? null;
-
 /** ใบสำคัญรับล่วงหน้าของการขาย/เติมนี้ ไม่ว่าอยู่สมุดเล่มไหนของร้าน (คีย์ไม่ซ้ำทั้งร้าน) */
 export async function receiptEntryId(tenantId: string, refType: "GiftCard" | "GiftCardTxn" | "PosSale", refId: string): Promise<string | null> {
-  const e = await prisma.accountJournalEntry.findUnique({ where: { tenantId_idempotencyKey: { tenantId, idempotencyKey: `${refType}#${refId}#GIFTCARD_SOLD` } }, select: { id: true } });
-  return e?.id ?? null;
+  return (await receiptEntry(tenantId, refType, refId))?.id ?? null;
+}
+
+/** ใบเดียวกัน พร้อมสมุดที่ใบนั้นอยู่ */
+export async function receiptEntry(tenantId: string, refType: "GiftCard" | "GiftCardTxn" | "PosSale", refId: string, db: Pick<Prisma.TransactionClient, "accountJournalEntry"> = prisma): Promise<{ id: string; book: string } | null> {
+  const e = await db.accountJournalEntry.findUnique({ where: { tenantId_idempotencyKey: { tenantId, idempotencyKey: `${refType}#${refId}#GIFTCARD_SOLD` } }, select: { id: true, systemId: true } });
+  return e && { id: e.id, book: e.systemId };
 }
