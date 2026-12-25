@@ -13,6 +13,7 @@
 
 import type { MemberSource, MemberStatus, Prisma } from "@prisma/client";
 import { writeAudit } from "@/lib/core/audit";
+import { ciContains, ciEquals } from "@/lib/core/ci-equals";
 import { csvRow } from "@/lib/core/csv";
 import { prisma } from "./db";
 import { coversUnit, hasMemberPerm, isUnitScoped, canReadMember, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
@@ -237,22 +238,24 @@ async function strangerMatch(ctx: MemberCtx, actor: MemberActor, own: Prisma.Cus
   const phones = phoneVariants(q);
   const exact: Prisma.CustomerWhereInput[] = [{ phone: { in: phones } }, { phone2: { in: phones } }, { email: { in: [q, q.toLowerCase()] } }];
   const contact = fullContact(q);
-  // ชื่อเป็นเบอร์/อีเมลได้ (สมัครด้วยช่องทางเดียว บริการใช้ช่องทางนั้นเป็นชื่อ) ⇒ คำค้นที่ไม่มีตัวอักษรเทียบเฉพาะรหัสสมาชิก · ชื่อที่เป็นอีเมลไม่เทียบบางส่วน
-  const lettered = /\p{L}/u.test(q);
+  // ชื่อเป็นเบอร์/อีเมลหรือมีเบอร์ปนได้ ("นก 08…") ⇒ คำค้นที่ไม่มีตัวอักษรเทียบเฉพาะรหัสสมาชิก · มีเลขรวม ≥ 3 หลักเทียบชื่อเต็มค่าเท่านั้น
+  //   (เทียบบางส่วน = ไล่เบอร์ทีละหลัก) และถ้ามีเบอร์เต็มอยู่ในนั้นนับเพดานเดียวกับการค้นเบอร์ · ชื่อที่เป็นอีเมลไม่เทียบ · `%`/`_` เป็นตัวอักษรธรรมดา ไม่ใช่ตัวแทน
+  const code: Prisma.CustomerWhereInput = { memberCode: ciContains(q) };
+  const byName = async (): Promise<Prisma.CustomerWhereInput[]> => {
+    if (!/\p{L}/u.test(q)) return [];
+    if ((q.match(/\p{Nd}/gu) ?? []).length < 3) return nameLike(ciContains(q));
+    const whole = nameLike(ciEquals(q));
+    return !looksLikeContact(q) || (await mayAskStrangers(ctx, actor, own, latin(q).toLowerCase(), whole)) ? whole : [];
+  };
   return [
-    ...nameMatch(q).filter((w) => lettered || "memberCode" in w).map((w) => ({ AND: [w, { OR: [{ name: null }, { NOT: { name: { contains: "@" } } }] }] })),
+    ...[...(await byName()), code].map((w) => ({ AND: [w, { OR: [{ name: null }, { NOT: { name: { contains: "@" } } }] }] })),
     ...(contact && (await mayAskStrangers(ctx, actor, own, contact, exact)) ? exact : []),
     ...(/^\d{4}$/.test(q) ? [{ phone: { endsWith: `______${q}` } }] : []), // `_` = ตัวใดก็ได้หนึ่งตัว ⇒ เบอร์สั้นกว่า 10 หลัก (จอแสดงท้ายไม่ถึง 4) ไม่ตอบ
   ];
 }
 
-const nameMatch = (q: string): Prisma.CustomerWhereInput[] => [
-  { name: { contains: q, mode: "insensitive" } },
-  { firstName: { contains: q, mode: "insensitive" } },
-  { lastName: { contains: q, mode: "insensitive" } },
-  { nickname: { contains: q, mode: "insensitive" } },
-  { memberCode: { contains: q, mode: "insensitive" } },
-];
+const nameLike = (f: Prisma.StringNullableFilter): Prisma.CustomerWhereInput[] => [{ name: f }, { firstName: f }, { lastName: f }, { nickname: f }];
+const nameMatch = (q: string): Prisma.CustomerWhereInput[] => [...nameLike({ contains: q, mode: "insensitive" }), { memberCode: { contains: q, mode: "insensitive" } }];
 
 /** `ownBranches` = ไม่ใช้สวิตช์ "เห็นทุกสาขา" (ไฟล์ส่งออก: ข้อมูลส่วนบุคคลจำนวนมากออกนอกระบบ — ไม่ใช่แค่การเห็น) */
 async function buildWhere(ctx: MemberCtx, actor: MemberActor, opts: ListMembersOptions, ownBranches = false): Promise<Prisma.CustomerWhereInput> {

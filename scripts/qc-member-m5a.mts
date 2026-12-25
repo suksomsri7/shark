@@ -170,8 +170,8 @@ try {
     const want = ["members.search", "members.brief", "members.get", "members.create", "fields.layout", "stamps.progress", "stamps.cards.list", "stamps.add", "stamps.void", "points.quoteEarn", "points.earnPurchase", "units.mine", "settings.visibility.get", "rewards.redemptions.list", "rewards.redemptions.lookup", "rewards.fulfil", "rewards.cancel", "wallet.get"];
     const missing = want.filter((id) => !t.open[id] || t.closed[id]);
     chk("0.1", `คำสั่งของจอชุดแรก ${want.length} ตัวอยู่ใน open`, missing.length === 0, "ครบ", missing);
-    const notYet = ["points.credit", "settings.visibility.set", "wallet.apply", "points.adjust", "points.expiring", "reviews.list", ...MEMBER_OPS.map((o: Any) => o.id).filter((id: string) => id.startsWith("vouchers."))].filter((id) => t.open[id]);
-    chk("0.2", "ของชุดถัดไป (ให้แต้มตามจำนวน · ตั้งค่าการเห็นข้ามสาขา · voucher · หักแต้ม · ใกล้หมดอายุ · รีวิว) ยังปิด", notYet.length === 0, "ปิด", notYet);
+    const notYet = ["points.credit", "settings.visibility.set", "wallet.apply", "points.adjust", "points.expiring", "reviews.list", ...MEMBER_OPS.map((o: Any) => o.id).filter((id: string) => id.startsWith("vouchers.") && id !== "vouchers.forMember")].filter((id) => t.open[id]);
+    chk("0.2", "ของชุดถัดไป (ให้แต้มตามจำนวน · ตั้งค่าการเห็นข้ามสาขา · voucher นอกจากดูของสมาชิกแบบปิดโค้ด · หักแต้ม · ใกล้หมดอายุ · รีวิว) ยังปิด", notYet.length === 0, "ปิด", notYet);
     const p = appAccessProblems(MEMBER_OPS, t);
     chk("0.3", "ตารางตรงกับทะเบียน", p.length === 0, "ไม่มีปัญหา", p);
   }
@@ -544,7 +544,7 @@ try {
     // เบอร์ซ้ำ
     const K = `${TAG}-dup`;
     const hidden = [await reg(staffA, 2, {}, K), await reg(staffA, 2, {}, K), await reg(mgrA, 2)];
-    chk("13.5", "เบอร์ซ้ำกับคนที่มองไม่เห็น → 409 duplicate ไม่มีชื่อ/รหัส/แต้ม/id", hidden.every((r) => denied(r, 409, "duplicate") && r.body.error.hint === "member_of_other_branch" && !r.text.includes(memFar) && !/xxx|"points"|"name"/.test(r.text)), "409", hidden.map(sum));
+    chk("13.5", "เบอร์ซ้ำกับคนที่มองไม่เห็น → 409 duplicate ไม่มีชื่อ/รหัส/แต้ม/id", hidden.every((r) => denied(r, 409, "duplicate") && r.body.error.hint === "member_of_other_branch" && r.body.error.message_th === "เบอร์/อีเมลนี้เป็นสมาชิกอยู่แล้ว ให้ผู้จัดการตรวจ" && !r.text.includes(memFar) && !/xxx|"points"|"name"/.test(r.text)), "409", hidden.map(sum));
     const [seen, all] = [await reg(staffA, 1), await reg(owner, 2)];
     chk("13.6", "ซ้ำกับคนที่มองเห็น → created:false + การ์ดย่อ", seen.body?.data?.created === false && seen.body.data.duplicate?.id === memA && all.body?.data?.duplicate?.id === memFar, "memA/memFar", [sum(seen), cut(all.text, 200)]);
     // ความยินยอม
@@ -829,7 +829,7 @@ try {
       writes.appTag = denied(appTag, 404) ? "404" : sum(appTag);
       const ids = async (f: Any) => (await list.listMembers(ctx, me, { f })).items.map((i: Any) => i.id);
       const far = await app(mgrA, "GET", `/members/${memFar}`);
-      const row = (await list.listMembers(ctx, me, { q: rand, take: 100 })).items.find((i: Any) => i.id === memFar);
+      const row = (await list.listMembers(ctx, me, { q: FAR, take: 100 })).items.find((i: Any) => i.id === memFar);
       const inUnit = async (value: string): Promise<number> => (await seg.countSegment(ctx, me, { groups: [{ match: "ALL", conditions: [{ field: "unit", op: "eq", value }] }] })).count;
       const segN = { a: await inUnit(UA), b: await inUnit(UB) };
       return { writes, far, row, byIll: await ids({ ill: SECRET }), bySalary: await ids({ salary: SECRET }), segN };
@@ -1172,10 +1172,13 @@ try {
 
     await cool();
     const qs = async (q: string, w: readonly [Any, Any] = who) => (await list.listMembers(...w, { q, take: 20 })).items.map((x: Any) => x.id) as string[];
+    // ชื่อล้วนไม่มีเลข: `rand` บางรอบขึ้นต้นด้วยเลขหลายตัว ต่อท้าย 421 แล้วหน้าตาเป็นเบอร์ (นับเพดานตามที่ตั้งใจ — ข้อ 24.22)
+    const word = `ฟ้าใส${rand.replace(/\d/g, (c) => "ghjkmnpqrs"[Number(c)]!)}`;
+    await P.customer.update({ where: { id: far.id }, data: { nickname: word } });
     const guess: string[] = [];
     for (let i = 0; i < 31; i++) guess.push(...(await qs(`0999${String(100_000 + i)}`)));
     const capped = [await qs(noHome.v.phone), await qs(noHome.v.email)];
-    const still = [(await qs(mine.v.phone)).includes(mine.id), (await qs(`ครบ421${rand}`)).includes(far.id), (await qs(far.v.phone, [mctx(uOwner), asOwner])).includes(far.id)];
+    const still = [(await qs(mine.v.phone)).includes(mine.id), (await qs(word)).includes(far.id), (await qs(far.v.phone, [mctx(uOwner), asOwner])).includes(far.id)];
     await cool();
     const again = (await qs(noHome.v.phone2)).includes(noHome.id);
     chk("24.18", "ไล่เดาเบอร์เต็ม 31 ครั้งในหนึ่งนาที → เบอร์/อีเมลเต็มของคนสาขาอื่นไม่ถูกจับคู่ ไม่มี error · คนสาขาตัวเอง ชื่อ และเจ้าของค้นได้ปกติ · พ้นช่วงแล้วค้นได้อีก", guess.length === 0 && capped.every((x) => x.length === 0) && still.every(Boolean) && again, "ไม่เจอ", [guess, capped, still, again]);

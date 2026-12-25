@@ -202,8 +202,8 @@ try {
     const want = ["wallet.get", "rewards.list", "rewards.redeem", "giftcards.settings.get", "giftcards.balance", "giftcards.sell", "giftcards.reload", "giftcards.pin.reissue", "giftcards.postings.pending", "giftcards.postings.post", "giftcards.postings.dismiss", "giftcards.postings.restore"];
     const missing = want.filter((id) => !T.open[id] || T.closed[id]);
     chk("0.1", `คำสั่งของจอชุดที่สอง ${want.length} ตัวอยู่ใน open`, missing.length === 0, "ครบ", missing);
-    const notYet = MEMBER_OPS.map((o: Any) => o.id).filter((id: string) => (/^(vouchers|coupons)\./.test(id) || ["wallet.apply", "wallet.quote", "giftcards.list", "giftcards.use", "giftcards.transfer", "giftcards.suspend", "giftcards.settings.set", "giftcards.preRegVat", "rewards.create", "rewards.update", "rewards.toggle"].includes(id)) && T.open[id]);
-    chk("0.2", "นอกขอบเขต (voucher · คูปอง · ใช้/โอน/ระงับบัตร · รายการบัตร · ตั้งค่า) ยังปิด", notYet.length === 0, "ปิด", notYet);
+    const notYet = MEMBER_OPS.map((o: Any) => o.id).filter((id: string) => ((/^(vouchers|coupons)\./.test(id) && id !== "vouchers.forMember") || ["wallet.apply", "wallet.quote", "giftcards.list", "giftcards.use", "giftcards.transfer", "giftcards.suspend", "giftcards.settings.set", "giftcards.preRegVat", "rewards.create", "rewards.update", "rewards.toggle"].includes(id)) && T.open[id]);
+    chk("0.2", "นอกขอบเขต (voucher นอกจากดูของสมาชิก · คูปอง · ใช้/โอน/ระงับบัตร · รายการบัตร · ตั้งค่า) ยังปิด", notYet.length === 0, "ปิด", notYet);
     chk("0.3", "ตารางตรงกับทะเบียน", appAccessProblems(MEMBER_OPS, T).length === 0, "ไม่มีปัญหา", appAccessProblems(MEMBER_OPS, T));
     const re = MEMBER_OPS.find((o: Any) => o.id === "giftcards.pin.reissue") as Any;
     const pd = ["giftcards.postings.post", "giftcards.postings.dismiss", "giftcards.postings.restore"].map((id) => MEMBER_OPS.find((o: Any) => o.id === id) as Any);
@@ -221,6 +221,10 @@ try {
     chk("1.1", "กระเป๋าบอกงานที่คนนี้ทำได้ (แลก · ขายบัตร) ตามสิทธิ์จริง", isDeepStrictEqual(can, [{ redeem: true, sellGiftCard: true }, { redeem: true, sellGiftCard: true }, { redeem: true, sellGiftCard: false }, { redeem: false, sellGiftCard: false }, { redeem: true, sellGiftCard: true }]), "ตามสิทธิ์", can);
     const vs = (s.body?.data?.vouchers ?? []) as Any[];
     chk("1.2", "voucher มีขั้นต่ำ (ไม่มี = null) และไม่มีโค้ด/ค่าตั้งอื่น", vs.length === 2 && vs.find((v) => v.value === 5_000)?.minSatang === 30_000 && vs.find((v) => v.value === 7_000)?.minSatang === null && vs.every((v) => keysOf(v) === "expiresAt id kind minSatang name status value"), "30000/null", vs);
+    const vList = await app(owner, "GET", `/members/${memA}/vouchers`);
+    const vFar = await app(await person("mgr-a12", "MANAGER", [], [UA]), "GET", `/members/${memFar}/vouchers`);
+    const vCodes = ((await P.voucher.findMany({ where: { tenantId: S.t, customerId: memA }, select: { code: true } })) as Any[]).map((v) => v.code as string);
+    chk("1.2ก", "voucher ของสมาชิก (vouchers.forMember): เปิดในแอปแบบปิดโค้ดทุกใบ แม้เจ้าของ · สมาชิกสาขาอื่น → 404", vList.status === 200 && vCodes.length >= 2 && vList.body.data.items.length >= 2 && vCodes.every((x) => !vList.text.includes(x)) && vList.body.data.items.every((v: Any) => /x{4,}|•/.test(v.code ?? "")) && denied(vFar, 404), "ปิด/404", [vCodes.length, sum(vList), sum(vFar)]);
     chk("1.3", "ช่องระดับบนสุดของกระเป๋า = รายการที่ตกลง", keysOf(s.body?.data) === "can coupons giftCards points rewardsPending stamps tierBenefits vouchers", "allowlist", keysOf(s.body?.data));
   }
 

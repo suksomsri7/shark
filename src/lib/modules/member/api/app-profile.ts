@@ -79,6 +79,8 @@ export const profileAsOnWeb: Filter = async (data, { actor }) => {
         const name = linked.get(String(f.value));
         return { ...head, hidden: false, value: name === undefined ? null : f.value, display: name ?? "ซ่อน" };
       }
+      // ปิดบังเพราะเห็นได้จากสวิตช์ "เห็นทุกสาขา" เท่านั้น (`contact-mask.ts`): บริการปิดแล้ว จอต้องรู้ว่าเป็นค่าปิดบัง ไม่ใช่ค่าว่าง
+      if (f.masked === true) return { ...head, hidden: false, masked: true, value: null, display: own(display) };
       const value = Array.isArray(f.value) ? strings(f.value) : f.value !== null && typeof f.value === "object" ? null : f.value;
       const itself = f.key === "phone" || f.key === "email" || f.key === "phone2"; // ฟิลด์ของมันเอง: `hidden` ตัดสินแล้ว
       return { ...head, hidden: false, value: itself ? value : Array.isArray(value) ? value.map(own) : own(value), display: itself ? display : own(display) };

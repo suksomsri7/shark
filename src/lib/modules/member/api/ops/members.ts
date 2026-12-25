@@ -372,7 +372,7 @@ const membersCreate = defineMemberOp({
     });
     // native M5a: ซ้ำกับคนที่ผู้สมัครมองไม่เห็น — ห้ามคืนชื่อ/รหัส/แต้ม (พิมพ์เบอร์ไล่ดูลูกค้าสาขาอื่นได้) · ไม่มีอะไรถูกเขียน
     if (actor.via === "app" && !res.created && !(await seesMember(actor, res.customerId))) {
-      throw nothingWritten(new ApiError(409, "duplicate", "เบอร์หรืออีเมลนี้เป็นสมาชิกของสาขาอื่นแล้ว — ให้สาขานั้นหรือเจ้าของร้านช่วยตรวจสอบ", "This phone or email already belongs to a member of another branch.", "member_of_other_branch"));
+      throw nothingWritten(new ApiError(409, "duplicate", "เบอร์/อีเมลนี้เป็นสมาชิกอยู่แล้ว ให้ผู้จัดการตรวจ", "A member with this phone or email already exists. Ask a manager to check.", "member_of_other_branch"));
     }
     return jsonSafe(res);
   },
