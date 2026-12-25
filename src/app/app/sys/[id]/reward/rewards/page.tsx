@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
 import { systemDef } from "@/lib/systems";
-import { RewardListSection, rewardTabs } from "@/lib/modules/reward/ui";
+import { RewardListSection, rewardTabsFor } from "@/lib/modules/reward/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ModuleTabs } from "@/components/module-tabs";
 
@@ -17,7 +17,7 @@ export default async function RewardRewardsPage({ params }: { params: Promise<{ 
   return (
     <div className="flex max-w-2xl flex-col gap-5">
       <PageHeader title={`${def?.icon ?? ""} ${sys.name}`.trim()} desc="รายการรางวัล — เพิ่ม/ลบรางวัล" />
-      <ModuleTabs items={rewardTabs(id)} />
+      <ModuleTabs items={rewardTabsFor(id, auth.active)} />
       <RewardListSection systemId={id} />
     </div>
   );

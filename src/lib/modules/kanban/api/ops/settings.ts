@@ -117,6 +117,9 @@ const integrationsInput = z
   .strict()
   .refine((v) => Object.values(v).some((x) => x !== undefined), "Send at least one switch.");
 
+/** บอร์ดปลายทางก่อน→หลังของคำสั่งหนึ่งครั้ง — ฝากจาก handler ให้ `auditExtra` (ได้ `input` ก้อนเดียวกัน) โดยไม่เพิ่มช่องในคำตอบ */
+const targetChanges = new WeakMap<object, Record<string, { from: string | null; to: string | null }>>();
+
 const settingsIntegrationsSet = defineKanbanOp({
   id: "settings.integrations.set",
   method: "PATCH",
@@ -127,10 +130,10 @@ const settingsIntegrationsSet = defineKanbanOp({
   label: "ตั้งการเชื่อมต่อของบอร์ดงาน",
   input: integrationsInput,
   test: "NK2B-9.S1",
-  // ค่าที่เปลี่ยนไม่มีประวัติที่อื่น ⇒ จดชื่อสวิตช์ + ที่เปิด/ปิด (ไม่จดยอดเงิน)
+  // ค่าที่เปลี่ยนไม่มีประวัติที่อื่น ⇒ จดชื่อสวิตช์ + ที่เปิด/ปิด + id บอร์ดปลายทางก่อน→หลัง (ไม่จดยอดเงิน/ที่อยู่อีเมล)
   auditExtra: ({ input }) => {
     const sent = Object.entries(input as Record<string, Target>);
-    return { switches: sent.map(([k]) => k), enabled: Object.fromEntries(sent.filter(([, t]) => t.enabled !== undefined).map(([k, t]) => [k, t.enabled])) };
+    return { switches: sent.map(([k]) => k), enabled: Object.fromEntries(sent.filter(([, t]) => t.enabled !== undefined).map(([k, t]) => [k, t.enabled])), boards: targetChanges.get(input as object) ?? {} };
   },
   async handler({ actor, input }) {
     const ctx = kanbanCtxOf(actor);
@@ -163,7 +166,10 @@ const settingsIntegrationsSet = defineKanbanOp({
     }
     // service เดิมบอก "ต้องเป็นผู้ดูแลบอร์ด" กับบอร์ดที่ผู้เรียกมองไม่เห็น (= ยืนยันว่ามีบอร์ดนั้น) ⇒ ตรวจบทบาทที่นี่ก่อน: มองไม่เห็น/ร้านอื่น/ไม่มี = 404 เดียวกัน
     for (const id of mustAdmin) await hideNotFound("ไม่พบบอร์ดปลายทาง", () => assertBoardRole(ctx, id, "ADMIN"));
-    return integrationsView(actor, await setIntegrations(ctx, kanbanActorOf(actor), patch as IntegrationsPatch));
+    const saved = await setIntegrations(ctx, kanbanActorOf(actor), patch as IntegrationsPatch);
+    const targetOf = (v: KanbanIntegrations, k: IntegrationKey) => (v[k] as Target).boardId ?? null;
+    targetChanges.set(input, Object.fromEntries(INTEGRATION_KEYS.filter((k) => input[k] && "boardId" in current[k]).map((k) => [k, { from: targetOf(current, k), to: targetOf(saved, k) }])));
+    return integrationsView(actor, saved);
   },
 });
 

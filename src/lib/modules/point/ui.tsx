@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireTenant } from "@/lib/core/context";
+import { canAny } from "@/lib/core/page-access";
 import { ModuleTabs } from "@/components/module-tabs";
 import { Section } from "@/components/ui/Section";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -18,6 +19,28 @@ export function pointTabs(systemId: string): { href: string; label: string }[] {
     { href: `${s}/point/adjust`, label: "ปรับแต้ม" },
     { href: `${s}/point/ledger`, label: "ประวัติแต้ม" },
   ];
+}
+
+// Page keys of the legacy point pages = the key the page's own server action asserts (src/lib/actions/systems.ts):
+//   settings → setPointSettingsAction `point.settings.update` · adjust → adjustPointsAction `point.adjust.create`
+//   (the adjust page lists members with their full phone number — only people who may adjust points need that list).
+// The overview and the ledger page carry no personal data and stay open to every member of the shop.
+type ActiveMembership = Awaited<ReturnType<typeof requireTenant>>["active"];
+export const POINT_PAGE_KEYS = {
+  settings: ["point.settings.update"],
+  adjust: ["point.adjust.create"],
+} as const;
+export function canOpenPointPage(active: ActiveMembership, page: keyof typeof POINT_PAGE_KEYS): boolean {
+  return canAny(active, "point", POINT_PAGE_KEYS[page]);
+}
+/** `pointTabs` minus the pages this viewer cannot open (those pages answer "not found" for them). */
+export function pointTabsFor(systemId: string, active: ActiveMembership): { href: string; label: string }[] {
+  const s = `/app/sys/${systemId}`;
+  return pointTabs(systemId).filter(
+    (t) =>
+      (t.href !== `${s}/point/settings` || canOpenPointPage(active, "settings")) &&
+      (t.href !== `${s}/point/adjust` || canOpenPointPage(active, "adjust")),
+  );
 }
 
 // ───────────── ตั้งค่าแต้ม (อัตราสะสม + เปิด/ปิด) ─────────────
@@ -66,6 +89,8 @@ export async function PointHub({ systemId }: { systemId: string }) {
     listPointCustomers(tenantId, systemId),
   ]);
   const bahtPerPoint = settings.satangPerPoint / 100;
+  const tabs = pointTabsFor(systemId, auth.active);
+  const open = new Set(tabs.map((t) => t.href));
 
   const cards = [
     {
@@ -85,11 +110,11 @@ export async function PointHub({ systemId }: { systemId: string }) {
       label: "ประวัติแต้ม",
       desc: "ประวัติการสะสม/ใช้แต้มล่าสุด",
     },
-  ];
+  ].filter((c) => open.has(c.href)); // no card for a page the viewer cannot open
 
   return (
     <div className="flex flex-col gap-5">
-      <ModuleTabs items={pointTabs(systemId)} />
+      <ModuleTabs items={tabs} />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {cards.map((c) => (
           <Link

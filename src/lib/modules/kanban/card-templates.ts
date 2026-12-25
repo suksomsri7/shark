@@ -154,7 +154,7 @@ export async function saveAsCardTemplate(
       cardId,
       actorUserId: actorUserIdOf(ctx, actor),
       type: "BOARD_UPDATED",
-      data: { cardTemplateCreated: name },
+      data: { cardTemplateCreated: name, cardTemplateId: row.id },
     });
     return row;
   });
@@ -190,6 +190,12 @@ export async function createCardFromTemplate(
   const template = await prisma.kanbanCardTemplate.findFirst({ where: { id: input.templateId, tenantId: ctx.tenantId, boardId } });
   if (!template) throw new KanbanNotFoundError("ไม่พบเทมเพลตนี้ในบอร์ดนี้");
 
+  // การ์ดที่ใช้บันทึกเทมเพลต — จดไว้กับใบใหม่ (เทมเพลตถูกเปลี่ยนชื่อ/ลบทีหลังได้) · เทมเพลตรุ่นที่ยังไม่จดรหัส = หาด้วยชื่อ
+  const saved = await prisma.kanbanActivity.findFirst({
+    where: { tenantId: ctx.tenantId, boardId, type: "BOARD_UPDATED", cardId: { not: null }, OR: [{ data: { path: ["cardTemplateId"], equals: template.id } }, { createdAt: { lte: new Date(template.createdAt.getTime() + 60_000) }, data: { path: ["cardTemplateCreated"], equals: template.name } }] },
+    orderBy: { createdAt: "desc" },
+    select: { cardId: true },
+  });
   const labelIds = labelIdsOf(template);
   const existingLabels = labelIds.length
     ? await prisma.kanbanLabel.findMany({ where: { id: { in: labelIds }, boardId }, select: { id: true } })
@@ -256,7 +262,7 @@ export async function createCardFromTemplate(
       cardId: row.id,
       actorUserId: actorUserIdOf(ctx, actor),
       type: "CARD_CREATED",
-      data: { title: row.title, columnId: input.columnId, sourceType: "TEMPLATE", templateId: template.id },
+      data: { title: row.title, columnId: input.columnId, sourceType: "TEMPLATE", templateId: template.id, ...(saved?.cardId ? { copiedFromCardId: saved.cardId } : {}) },
     });
     return row;
   });

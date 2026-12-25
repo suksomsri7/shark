@@ -107,6 +107,10 @@ const myTasks = defineKanbanOp({
         "ใช้คีย์ชุด kanban-admin หรือไม่ต้องส่ง userId",
       );
     }
+    // B2-R1 (R1-8) ▸ ผู้ช่วยในนามคน: ดูด้วยบทบาทของตัวเองแต่ id ของเขา = เห็นการ์ดในบอร์ดส่วนตัวของเขา ⇒ ของตัวเองเท่านั้น ◂
+    if (actor.via === "assistant" && input.userId && input.userId !== actor.userId) {
+      throw new ApiError(403, "forbidden", "ดูงานของคนอื่นด้วยรหัสไม่ได้ — ดูได้เฉพาะงานของคุณ", "An assistant can only read the tasks of the person it acts for.");
+    }
     // ผู้เรียกที่ไม่ผูกกับคนใดเลย (คีย์รุ่นเก่า / ผู้ช่วย AI) ไม่มี "งานของฉัน" ให้ดู — ต้องระบุ userId มาเสมอ
     if (!input.userId && !actor.userId) {
       throw new ApiError(

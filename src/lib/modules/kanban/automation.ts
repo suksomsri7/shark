@@ -46,6 +46,7 @@ import { cardLink, notifyKanbanUsers } from "./notify";
 import { createCard } from "./service";
 import type { KanbanActor, KanbanCtx } from "./types";
 import { personName } from "./people";
+import { isMaskedWebhookUrl, maskRuleUrls } from "./webhook-mask";
 
 export { KANBAN_AUTOMATION_EVENTS } from "@/lib/automation/labels";
 
@@ -332,6 +333,10 @@ async function assertRefsBelongToBoard(ctx: KanbanCtx, input: KanbanRuleInput): 
     if (a.type === "webhook" && !/^https:\/\//i.test(a.params.url.trim())) {
       throw new Error("ที่อยู่เว็บฮุคต้องขึ้นต้นด้วย https:// เท่านั้น");
     }
+    // ค่าที่อ่านมาจาก `listRules` ฉบับปิดบัง — ไม่เติมค่าเดิมให้เอง ผู้เรียกต้องตัดสินใจ
+    if (a.type === "webhook" && isMaskedWebhookUrl(a.params.url)) {
+      throw new Error("ที่อยู่เว็บฮุคนี้เป็นฉบับปิดบัง ใส่ที่อยู่เต็ม หรือไม่ต้องส่งช่องการกระทำ");
+    }
   }
 
   const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId };
@@ -526,6 +531,7 @@ export function describeCron(raw: string): string {
 
 // ═══════════════════════════ โหลดชื่อของบอร์ด (สำหรับประโยค) ═══════════════════════════
 
+/** คนที่ไม่ได้ตั้งชื่อไม่ถูกแทนด้วยอีเมล ไม่ว่าใครเรียก (`personName`) */
 async function loadNames(ctx: KanbanCtx, boardId: string): Promise<KanbanRuleNames> {
   const [columns, labels, fields, members] = await Promise.all([
     prisma.kanbanColumn.findMany({ where: { boardId, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
@@ -624,8 +630,9 @@ export async function deleteRule(ctx: KanbanCtx, actor: KanbanActor, ruleId: str
 /**
  * รายการกฎของบอร์ด — ผู้ดูแลบอร์ดที่มีสิทธิ์ตั้งกฎเท่านั้น (ด่านเดียวกับหน้า "อัตโนมัติ" บนเว็บ และ `listRuns`)
  * 🔴 K3a: กฎมีที่อยู่เว็บฮุค (มักมีรหัสลับในลิงก์) ทั้งใน `actions` และ `sentence` — เดิมเปิดให้ผู้ดูบอร์ด ⇒ รั่วทาง REST/เครื่องมือ MCP
+ * 🔴 `hideWebhooks` = ผู้เรียกเป็นผู้ช่วย AI: ปิดบังที่อยู่แม้คนที่ถามเป็นผู้ดูแล (ของฐาน · รวมตอน merge main)
  */
-export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: string): Promise<KanbanRuleDto[]> {
+export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: string, opts: { hideWebhooks?: boolean } = {}): Promise<KanbanRuleDto[]> {
   await assertRuleAdmin(ctx, actor, boardId);
   const [rows, names] = await Promise.all([
     prisma.automationRule.findMany({ where: { tenantId: ctx.tenantId, boardId }, orderBy: { createdAt: "asc" } }),
@@ -638,7 +645,7 @@ export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: str
     _count: { _all: true },
   });
   const byRule = new Map(counts.map((c) => [c.ruleId, c._count._all]));
-  return rows.map((r) => ({
+  const dtos = rows.map((r) => ({
     id: r.id,
     name: r.name,
     kind: (KANBAN_RULE_KINDS as readonly string[]).includes(r.kind) ? (r.kind as KanbanRuleKind) : "RULE",
@@ -651,6 +658,8 @@ export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: str
     scheduleCron: r.scheduleCron,
     dueOffsetDays: r.dueOffsetDays,
   }));
+  if (!opts.hideWebhooks) return dtos;
+  return dtos.map((d, i) => maskRuleUrls(d, rows[i]?.actions));
 }
 
 /** บันทึกการทำงานล่าสุดของบอร์ด (ใหม่ก่อน) — ผู้ดูแลบอร์ดเท่านั้น (detail มี URL ปลายทาง/ข้อความระบบ) */
@@ -896,12 +905,13 @@ function scopeCtx(scope: RunScope): KanbanCtx {
   };
 }
 
+const CARD_TITLE_VAR = "{ชื่อการ์ด}";
 /** แทนค่าตัวแปรในข้อความแจ้งเตือน/ความเห็น */
 async function fillTemplate(text: string, scope: RunScope, card: RuleCard | null): Promise<string> {
   if (!card) return text.replaceAll("{บอร์ด}", scope.boardName);
   const col = await prisma.kanbanColumn.findFirst({ where: { id: card.columnId }, select: { name: true } });
   return text
-    .replaceAll("{ชื่อการ์ด}", card.title)
+    .replaceAll(CARD_TITLE_VAR, card.title)
     .replaceAll("{บอร์ด}", scope.boardName)
     .replaceAll("{คอลัมน์}", col?.name ?? "")
     .replaceAll("{เลขการ์ด}", card.cardNo === null ? "" : `#${card.cardNo}`);
@@ -1106,6 +1116,7 @@ async function runAction(action: KanbanRuleAction, scope: RunScope, card: RuleCa
         assigneeUserId: action.params.assigneeUserId ?? null,
         sourceType: "AUTOMATION",
         sourceId: scope.ruleId,
+        copiedFromCardId: card && action.params.title.includes(CARD_TITLE_VAR) ? card.id : null,
         createdById: scope.actorUserId,
       });
       if (!created) throw new Error("สร้างการ์ดในบอร์ดปลายทางไม่สำเร็จ (คอลัมน์ถูกเก็บเข้าคลังแล้ว)");
