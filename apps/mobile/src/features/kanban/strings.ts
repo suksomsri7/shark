@@ -605,7 +605,7 @@ const en: Record<KbKey, string> = {
   doneBtn: "Done",
   findName: "Search by name",
   noPeople: "No one by that name",
-  noName: "Staff member without a name",
+  noName: "No name yet",
   roleOWNER: "Owner",
   roleMANAGER: "Manager",
   roleSTAFF: "Staff",

@@ -1037,7 +1037,7 @@ const K7A = [
   { name: "members-old-th-light", route: MB, srv: "old", absent: NOADD, steps: mb7 },
   { name: "members-editor-th-light", route: MB, roles: { b1: "EDITOR" }, noGet: /members$/, expect: "ดูรายชื่อได้เฉพาะผู้ดูแลบอร์ด", absent: ["kanban.members.row.u1", ...NOADD], steps: [{ wait: "kanban.members.hidden" }, { sleep: 400 }] },
   { name: "members-noname-th-light", route: MB, team7: T7({ u3: { name: "puk.dive@example.com" }, u4: { name: "081-234-5678" } }), expect: "พนักงานที่ยังไม่ตั้งชื่อ (u3)", steps: mb7 },
-  { name: "members-noname-en-light", route: MB, lang: "en", ...F7, team7: T7({ u3: { name: "puk.dive@example.com" } }), expect: "Staff member without a name (u3)", steps: mb7 },
+  { name: "members-noname-en-light", route: MB, lang: "en", ...F7, team7: T7({ u3: { name: "puk.dive@example.com" } }), expect: "No name yet (u3)", steps: mb7 },
   { name: "members-empty-th-light", route: MB, team7: [], steps: [{ wait: "kanban.members.empty" }, { sleep: 400 }] },
   { name: "members-error-th-light", route: MB, fail: { "GET /boards/b1/members": 500 }, steps: [{ wait: "kanban.members.load-error" }, { sleep: 400 }] },
   ...both("members-full", { route: MB, ...F7, absent: ["kanban.members.access.u1"], steps: mb7 }),
