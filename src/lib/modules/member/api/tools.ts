@@ -23,6 +23,7 @@ import { membershipFromScopes, type ApiActor } from "@/lib/api/actor";
 import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
 import type { ApiOp } from "@/lib/api/op";
 import { mapError } from "@/lib/api/respond";
+import { needsProposal } from "@/lib/api/risk";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { MEMBER_DENY_TH, memberApiRoleForScopes, memberScopesCan } from "./actor";
 import { MEMBER_OPS } from "./registry";
@@ -277,7 +278,7 @@ export function memberToolInfos(): MemberToolInfo[] {
     return {
       name: tool.name,
       opId: op.id,
-      write: op.kind !== "read",
+      write: needsProposal("member", op),
       danger: op.kind === "danger" || tool.risk === "DESTRUCTIVE",
       description: [op.summary, tool.hint ?? ""].filter(Boolean).join(" "),
       parameters: parametersOf(op),
@@ -305,7 +306,7 @@ export function isMemberKind(kind: string): boolean {
 export function memberKindAccess(): Record<string, { module: string; action: string }> {
   const out: Record<string, { module: string; action: string }> = {};
   for (const op of memberToolOps()) {
-    if (op.kind === "read") continue; // read ไม่เคยกลายเป็นข้อเสนอ
+    if (!needsProposal("member", op)) continue; // อ่านทันที = ไม่ใช่ข้อเสนอ
     out[memberKindOf(op.id)] = { module: "member", action: op.action };
   }
   return out;
@@ -430,12 +431,48 @@ async function nameOfMember(tenantId: string, systemId: string, customerId: unkn
   return name || row.memberCode || null;
 }
 
+/** `{id}` ใน path คือรหัสสมาชิก (ไม่ใช่คูปอง แคมเปญ ฯลฯ) */
+const memberInPath = (op: Prepared["op"]): boolean => /^\/members\/\{id\}(\/|$)/.test(op.path);
+
+/** สมาชิกทุกคนที่คำสั่งนี้อ้าง (path `/members/{id}` · customerId/mergeId/toCustomerId/customerIds รวมที่ซ้อนหนึ่งชั้น เช่นผู้รับโอน) · exported for qc-b2-r2 */
+export function memberTargets({ op, input, params }: Prepared): string[] {
+  const out = new Set<string>();
+  if (memberInPath(op) && params.id) out.add(params.id);
+  const walk = (v: unknown, depth: number): void => {
+    if (!isRecord(v)) return;
+    for (const [k, x] of Object.entries(v)) {
+      if ((k === "customerId" || k === "mergeId" || k === "toCustomerId") && typeof x === "string" && x) out.add(x);
+      else if (k === "customerIds" && Array.isArray(x)) for (const id of x) if (typeof id === "string") out.add(id);
+      else if (depth === 0) walk(x, 1);
+    }
+  };
+  walk(input, 0);
+  return [...out];
+}
+
+/**
+ * B2-R1 (R1-5) ▸ คนที่เสนอต้องมองเห็นสมาชิกทุกคนที่อ้าง (สาขา/เคยใช้บริการ — ตัวตัดสินเดียวกับหน้าโปรไฟล์) ก่อนสรุปหรือสร้างข้อเสนอ
+ *   ไม่เห็น = ไม่มีจริง · คีย์ API (ไม่มีคน) = เห็นทั้งร้านแบบเดิม ◂
+ */
+async function seesTargets(target: MemberToolCtx | string, prepared: Prepared, tenantId: string, systemId: string): Promise<boolean> {
+  if (typeof target === "string" || !target.userId) return true;
+  const ids = memberTargets(prepared);
+  if (ids.length === 0) return true;
+  const { visibleCustomerIds } = await import("../service");
+  const m = membershipOf(target);
+  const seen = new Set<string>();
+  for (let i = 0; i < ids.length; i += 50) {
+    for (const id of await visibleCustomerIds(tenantId, systemId, { userId: target.userId, role: m.role, unitAccess: m.unitAccess, permissions: m.permissions }, ids.slice(i, i + 50))) seen.add(id);
+  }
+  return ids.every((id) => seen.has(id));
+}
+
 async function summarize(prepared: Prepared, tenantId: string, systemId: string): Promise<string> {
   const { op, input, params } = prepared;
   const body = isRecord(input) ? input : {};
   const parts: string[] = [op.label];
 
-  const who = await nameOfMember(tenantId, systemId, params.id);
+  const who = memberInPath(op) ? await nameOfMember(tenantId, systemId, params.id) : null; // B2-R2 (F2): รหัสของคูปอง/แคมเปญไม่ใช่สมาชิก ◂
   if (who) parts.push(`สมาชิก "${who}"`);
 
   if (typeof body.firstName === "string" || typeof body.phone === "string") {
@@ -661,8 +698,9 @@ export async function runMemberTool(
   if (!prep.ok) return { mode: "error", error: prep.error };
   const prepared = prep.prepared;
 
-  if (prepared.op.kind !== "read") {
+  if (needsProposal("member", prepared.op)) {
     // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด ไม่ใช่ตอนนี้)
+    if (!(await seesTargets(target, prepared, tenantId, system.id))) return { mode: "error", error: "ไม่พบสมาชิกนี้" };
     const summary = await summarize(prepared, tenantId, system.id);
     return {
       mode: "propose",
@@ -744,7 +782,7 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
       : `kind-${createHash("sha256").update(`${kind}\n${JSON.stringify(payload)}`).digest("hex").slice(0, 24)}`;
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
   const op = memberToolOps().find((o) => o.id === opId);
-  if (!op || op.kind === "read") throw new Error("ไม่รู้จักคำสั่งของระบบสมาชิกในข้อเสนอนี้");
+  if (!op || !needsProposal("member", op)) throw new Error("ไม่รู้จักคำสั่งของระบบสมาชิกในข้อเสนอนี้");
 
   const boundSystemId = typeof payload.systemId === "string" ? payload.systemId : (ctx.systemId ?? undefined);
   const system = await findMemberSystem(tenantId, { systemId: boundSystemId });
@@ -777,7 +815,7 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
       reason,
       audit: { proposalId, actor: "ai-assistant" },
     });
-    return noteOf(op, env.data);
+    return noteOf(op, op.kind === "read" ? null : env.data);
   } catch (e) {
     throw new Error(mapError(e).message_th);
   }

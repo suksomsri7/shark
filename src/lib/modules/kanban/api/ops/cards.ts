@@ -11,7 +11,7 @@
 import { z } from "zod";
 import { csvRow } from "@/lib/core/csv";
 import { GENERIC_ACTION_FAILED, isSafeUserMessage } from "@/lib/core/errors";
-import type { KanbanCardSourceType } from "@prisma/client";
+import type { KanbanCardSourceType, Prisma } from "@prisma/client";
 import { actorVia, type ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { listCardActivity } from "../../activity";
@@ -131,7 +131,7 @@ const cardsCreateInput = z
 
 const COLUMN_NOT_FOUND_TH = "ไม่พบคอลัมน์ปลายทางในบอร์ดนี้";
 /** ที่มาของการ์ดตามช่องทางที่สั่ง (K2c ก4) · enum ยังไม่มีค่า `API` ⇒ คีย์ใช้ `AUTOMATION` = "ระบบภายนอกเป็นคนสร้าง" (ค่าเดิม) */
-const SOURCE_OF_VIA: Record<string, KanbanCardSourceType> = { rest: "AUTOMATION", app: "MANUAL", "ai-proposal": "AI" };
+const SOURCE_OF_VIA: Record<string, KanbanCardSourceType> = { rest: "AUTOMATION", app: "MANUAL", "ai-proposal": "AI", "mcp-auto": "AI" };
 
 const LABEL_ACTION = "kanban.label.manage";
 /** สิทธิ์จัดการป้ายเท่าปุ่มเว็บ (`createLabelAction` / `setCardLabelsAction`) */
@@ -188,6 +188,8 @@ const cardsCreate = defineKanbanOp({
       labels,
       sourceType: SOURCE_OF_VIA[actorVia(actor)] ?? "AUTOMATION",
       createdById: ctx.actorUserId ?? null,
+      // B2-R3 ▸ AI ทำทันที: ผูกรหัสข้อเสนอกับการ์ด + ตรวจสวิตช์และผลต่อเนื่องซ้ำในธุรกรรมที่สร้าง ◂
+      ...(actor.atOnce ? { sourceKey: actor.atOnce.ref, guardInTx: atOnceGuard(actor.atOnce) } : {}),
     });
     if (!card) throw new KanbanNotFoundError(COLUMN_NOT_FOUND_TH); // ถูกเก็บเข้าคลังระหว่างตรวจกับสร้าง
     return cardRow(card);
@@ -249,6 +251,11 @@ function moveFailure(code: string, message: string): ApiError {
   return new ApiError(409, "state_conflict", message, "The card is not in a state that allows this move.");
 }
 
+/** AI ทำ/ย้อนทันที: เงื่อนไขเปลี่ยนก่อนเขียน = ไม่เขียน */
+const atOnceGuard = (at: NonNullable<ApiActor["atOnce"]>) => async (tx: Prisma.TransactionClient): Promise<void> => {
+  if (!(await at.recheckInTx(tx))) throw moveFailure("NEEDS_PERSON", "เงื่อนไขเพิ่งเปลี่ยน — ต้องให้คนยืนยันรายการนี้");
+};
+
 const cardsMove = defineKanbanOp({
   id: "cards.move",
   method: "POST",
@@ -267,6 +274,7 @@ const cardsMove = defineKanbanOp({
       beforeCardId: input.beforeCardId ?? null,
       afterCardId: input.afterCardId ?? null,
       ...(input.force !== undefined ? { force: input.force } : {}),
+      ...(actor.atOnce ? { atOnce: actor.atOnce } : {}), // B2d ◂
     });
     if (!res.ok) throw moveFailure(res.code, res.message);
     return {
@@ -296,7 +304,7 @@ const cardsArchive = defineKanbanOp({
   test: "K1.15-S2.12",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
-    const card = await archiveCard(ctx, params.id!);
+    const card = await archiveCard(ctx, params.id!, actor.atOnce ? { guardInTx: atOnceGuard(actor.atOnce) } : {}); // B2-R4: AI ย้อนการสร้างของตัวเอง ◂
     // K2a: token เลิกทำแบบเดียวกับปุ่มเว็บ (ช่องใหม่ช่องเดียว) · คีย์รุ่นเก่าที่ไม่รู้ผู้ออก = null
     //   🔴 การ์ดถูกเก็บไปแล้ว ⇒ ออก token ไม่สำเร็จต้องไม่ทำให้คำสั่งดูเหมือนล้ม (กู้ด้วย cards.restore ได้เสมอ)
     const undoToken = ctx.actorUserId ? await issueArchiveUndoToken(ctx, ctx.actorUserId, card.id).catch(() => null) : null;

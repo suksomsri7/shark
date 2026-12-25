@@ -32,6 +32,10 @@ import { mapError } from "@/lib/modules/account/api/respond";
 import { vatRateBpAt } from "@/lib/modules/account/legal-values";
 import { publicCitationTh, publicNoteTh } from "@/lib/core/settings/legal/warnings"; // ACC T4 Job 0 ◂
 import { withoutPayroll } from "@/lib/modules/account/payroll-tool-mask"; // HRAPI-INT-3 (X1) ◂
+import { needsProposal } from "@/lib/api/risk";
+import { withoutLinks } from "@/lib/core/mask-url";
+import { isDocScopedOp } from "@/lib/modules/account/api/side-guard";
+import { EXPENSE_VIEW, isExpenseSideDoc } from "@/lib/modules/account/doc-side";
 import { detailsMessageTh, runOpAsActor, validateOpInput, validateWith } from "@/lib/modules/account/api/run";
 import {
   FenceAckNeeded,
@@ -480,7 +484,7 @@ export function accountToolInfos(): AccountToolInfo[] {
     return {
       name: tool.name,
       opId: op.id,
-      write: op.kind !== "read",
+      write: needsProposal("account", op),
       danger: op.kind === "danger",
       ...(tool.batch ? { batch: true } : {}),
       description,
@@ -514,7 +518,7 @@ export function isAccountKind(kind: string): boolean {
 export function accountKindAccess(): Record<string, { module: string; action: string }> {
   const out: Record<string, { module: string; action: string }> = {};
   for (const op of accountToolOps()) {
-    if (op.kind === "read") continue; // read ไม่เคยกลายเป็นข้อเสนอ
+    if (!needsProposal("account", op)) continue; // อ่านทันที = ไม่ใช่ข้อเสนอ
     out[accountKindOf(op.id)] = { module: "account", action: op.action };
   }
   return out;
@@ -870,6 +874,26 @@ const RENDERERS: Record<string, (data: unknown) => unknown> = {
   "reports.aging": renderAging,
 };
 
+/** B2-R1 (R1-6) ▸ ผลที่มีลิงก์สาธารณะของเอกสารลูกค้า (เปิดได้โดยไม่ล็อกอิน) — ผู้ช่วยเห็นข้อความแต่ไม่เห็นลิงก์ ◂ */
+const PUBLIC_LINK_OPS: ReadonlySet<string> = new Set(["documents.send-status", "documents.send-preview"]);
+
+/** ลิงก์ที่มีไว้ส่งให้ลูกค้าจ่ายเงิน ไม่ใช่ตัวไฟล์ */
+const SHAREABLE_URL_OPS: ReadonlySet<string> = new Set(["payment-requests.list"]);
+
+/** B2-R2 (F4) ▸ ตัดที่อยู่ไฟล์ (url · fileUrl · thumbUrl · imageUrl …) ออกจากผลฝั่งผู้ช่วย — เปิดได้โดยไม่ล็อกอิน · ชื่อ ชนิด ขนาด รหัสไฟล์ยังอยู่ ◂ */
+function withoutFileUrls(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(withoutFileUrls);
+  if (!isRecord(v) || v instanceof Date) return v;
+  return Object.fromEntries(Object.entries(v).filter(([k]) => !/^(url|\w+Url)$/.test(k)).map(([k, x]) => [k, withoutFileUrls(x)]));
+}
+
+/** ผลที่ผู้ช่วยเห็น (exported for qc-b2-r1 · qc-b2-r2) */
+export function renderToolResult(op: ApiOp, env: { data: unknown; page?: unknown; extra?: Record<string, unknown> }): unknown {
+  if (PUBLIC_LINK_OPS.has(op.id)) return withoutLinks(renderResult(op, env));
+  if (SHAREABLE_URL_OPS.has(op.id)) return renderResult(op, env);
+  return renderResult(op, { ...env, data: withoutFileUrls(env.data), ...(env.extra ? { extra: withoutFileUrls(env.extra) as Record<string, unknown> } : {}) });
+}
+
 function renderResult(op: ApiOp, env: { data: unknown; page?: unknown; extra?: Record<string, unknown> }): unknown {
   const custom = RENDERERS[op.id];
   if (custom) return custom(env.data);
@@ -897,13 +921,14 @@ async function documentLabelOf(
   tenantId: string,
   systemId: string,
   id: unknown,
+  can: (action: string) => boolean,
 ): Promise<{ text: string; amountSatang: number; contact: string | null } | null> {
   if (typeof id !== "string" || !id) return null;
   const row = await tenantDb({ tenantId, systemId }).accountDocument.findFirst({
     where: { id },
-    select: { docNo: true, docType: true, grandTotal: true, contact: { select: { name: true } } },
+    select: { docNo: true, docType: true, direction: true, grandTotal: true, contact: { select: { name: true } } },
   });
-  if (!row) return null;
+  if (!row || !can(isExpenseSideDoc(row.docType, row.direction) ? EXPENSE_VIEW : "account.doc.view")) return null; // B2-R1 (R1-5): ดูฝั่งนั้นไม่ได้ = ไม่มีจริง
   return {
     text: `${docTypeLabel(row.docType)}${row.docNo ? ` ${row.docNo}` : " (ร่าง)"}`,
     amountSatang: row.grandTotal,
@@ -927,7 +952,19 @@ function estimateDocTotal(input: unknown): number | null {
   return Math.round(total - num(d.discountSatang));
 }
 
-async function summarize(prepared: Prepared, tenantId: string, systemId: string): Promise<string> {
+const seesAs = (viewer?: MembershipCtx | null) => (action: string): boolean => !viewer || membershipCanAccount(viewer, action);
+
+/** B2-R1 (R1-5) ▸ สรุปบอกเลข/ชื่อ/ยอดเฉพาะที่ผู้ถามเปิดดูเองได้ · คำสั่งที่ทำกับเอกสารหรือผู้ติดต่อใบเดียวซึ่งเขาดูไม่ได้ = ปฏิเสธเหมือนไม่มีจริง ◂ */
+async function unseenTarget(p: Prepared, tenantId: string, systemId: string, can: (action: string) => boolean): Promise<string | null> {
+  // B2-R2 (F1): เอกสารที่อ้างใน body ด้วย (รับชำระ · ขอชำระ)
+  const bodyDoc = rec(p.input).documentId;
+  const docIds = [...(isDocScopedOp(p.op) ? [p.params.id] : []), ...(typeof bodyDoc === "string" && bodyDoc ? [bodyDoc] : [])];
+  for (const id of docIds) if (!(await documentLabelOf(tenantId, systemId, id, can))) return "ไม่พบเอกสารนี้";
+  if (/^\/contacts\/\{id\}(\/|$)/.test(p.op.path) && !(can("account.contact.view") && (await contactNameOf(tenantId, systemId, p.params.id)))) return "ไม่พบผู้ติดต่อนี้";
+  return null;
+}
+
+async function summarize(prepared: Prepared, tenantId: string, systemId: string, can: (action: string) => boolean): Promise<string> {
   const { op, input, params, args } = prepared;
   const body = rec(input);
   const parts: string[] = [op.label];
@@ -940,17 +977,18 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   }
 
   const docId = params.id ?? body.documentId ?? args.documentId;
-  const doc = await documentLabelOf(tenantId, systemId, docId);
+  const doc = await documentLabelOf(tenantId, systemId, docId, can);
   if (doc) parts.push(doc.text);
   if (params.paymentId) parts.push(`รายการชำระ ${String(params.paymentId).slice(-6)}`);
   if (params.key) parts.push(`งวด ${params.key}`);
   if (typeof body.period === "string") parts.push(`งวด ${body.period}`);
 
   const contactId = body.contactId ?? body.keepId ?? args.contactId ?? params.id;
-  const contactName = (await contactNameOf(tenantId, systemId, contactId)) ?? doc?.contact ?? null;
+  const seeContacts = can("account.contact.view");
+  const contactName = (seeContacts ? await contactNameOf(tenantId, systemId, contactId) : null) ?? doc?.contact ?? null;
   if (contactName) parts.push(`ผู้ติดต่อ ${contactName}`);
   if (typeof body.name === "string") parts.push(`"${body.name}"`);
-  if (typeof body.mergeId === "string") {
+  if (typeof body.mergeId === "string" && seeContacts) {
     const other = await contactNameOf(tenantId, systemId, body.mergeId);
     if (other) parts.push(`รวมกับ "${other}"`);
   }
@@ -1015,12 +1053,12 @@ export async function runAccountTool(
   prepared.input = await fillDocVatDefaults(prepared.op.id, tenantId, system.id, prepared.input); // R-Z49 ◂
   prepared.input = await fillApprovalHash(prepared.op.id, tenantId, system.id, prepared.input, prepared.params); // audit 1214 RV3 (SF3) ◂
 
-  if (prepared.op.kind !== "read") {
+  if (needsProposal("account", prepared.op)) {
     // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ของคนกดตรวจซ้ำตอนกด)
     // ACC T7.6 ▸ รั้ว: ผู้ถามต้องทำ op นี้ได้เอง · วงเงินของบทบาท · งานกลับไม่ได้ = สองชั้น · `acknowledge` ของโมเดลถูกตัด ◂
     const fenced = await fenceProposal(prepared, tenantId, system.id, opts);
     if ("error" in fenced) return { mode: "error", error: fenced.error };
-    const summary = await summarize(prepared, tenantId, system.id);
+    const summary = await summarize(prepared, tenantId, system.id, seesAs(opts.viewer));
     return {
       mode: "propose",
       kind: accountKindOf(prepared.op.id),
@@ -1044,7 +1082,7 @@ export async function runAccountTool(
     // HRAPI-INT-3 (X1) ▸ แอปที่เชื่อมโดยไม่ได้ติ๊กเงินเดือน: แถวของใบสำคัญเงินเดือนไม่บอกคำอธิบาย ยอด และรหัสรอบ — ทุกตัวอ่านของสมุด ◂
     const env = opts.asker?.payHidden ? await withoutPayroll({ tenantId, systemId: system.id }, full) : full;
     // ข้อมูลดิบของ op (ชุดข้อเสนอ T7.6 · ข้อสอบ) — ไม่ enumerable: ไม่หลุดไปกับ JSON ของผลเครื่องมือ (มี citation/path ภายในได้) ◂
-    const out: AccountToolOutcome = { mode: "read", result: renderResult(prepared.op, env) };
+    const out: AccountToolOutcome = { mode: "read", result: renderToolResult(prepared.op, env) };
     Object.defineProperty(out, "data", { value: env.data, enumerable: false });
     return out;
   } catch (e) {
@@ -1069,6 +1107,9 @@ async function fenceProposal(
   if (opts.viewer && !membershipCanAccount(opts.viewer, op.action) && !(op.altActions ?? []).some((a) => membershipCanAccount(opts.viewer!, a))) {
     return { error: `คุณไม่มีสิทธิ์ "${op.label}" ในระบบบัญชีเอง — เลขาจึงเสนอรายการนี้แทนคุณไม่ได้ (ต้องมีสิทธิ์ ${op.action}) ขอให้เจ้าของร้านเปิดสิทธิ์ หรือให้ผู้มีสิทธิ์เป็นผู้สั่ง` };
   }
+  // B2-R2 (F1): มองเห็นเอกสาร/ผู้ติดต่อก่อน แล้วค่อยคิดวงเงิน — ข้อความเกินวงเงินบอกยอดของเอกสาร
+  const unseen = await unseenTarget(prepared, tenantId, systemId, seesAs(opts.viewer));
+  if (unseen) return { error: unseen };
   const modelAckIgnored: string[] = [];
   if (isRecord(prepared.input) && "acknowledge" in prepared.input) {
     const a = prepared.input.acknowledge;
@@ -1179,7 +1220,7 @@ export async function dispatchAccountKind(
   const payload = rec(rawPayload);
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
   const op = accountToolOps().find((o) => o.id === opId);
-  if (!op || op.kind === "read") throw new Error("ไม่รู้จักคำสั่งบัญชีของข้อเสนอนี้");
+  if (!op || !needsProposal("account", op)) throw new Error("ไม่รู้จักคำสั่งบัญชีของข้อเสนอนี้");
 
   const boundSystemId = typeof payload.systemId === "string" ? payload.systemId : undefined;
   const system = await findAccountSystem(tenantId, { systemId: boundSystemId });
@@ -1217,7 +1258,7 @@ export async function dispatchAccountKind(
     });
     const created = rec(env.data);
     if (out && op.id === "documents.create" && typeof created.id === "string" && created.id) out.entity = { type: "account.document", id: created.id }; // R-Z45 ◂
-    return noteOf(op, env.data);
+    return noteOf(op, op.kind === "read" ? null : env.data);
   } catch (e) {
     const m2 = mapError(e);
     if (m2.code === "legal_ack_required" && Array.isArray(m2.warnings)) {

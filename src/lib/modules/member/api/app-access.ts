@@ -7,7 +7,8 @@
 import type { AppAccessTable, AppGuard } from "@/lib/api/app-access";
 import { loadVisibleMember } from "../profile";
 import { memberActorOf, memberCtxOf } from "./actor";
-import { profileAsOnWeb } from "./app-profile";
+import { filterableByCaller } from "./app-contact";
+import { briefAsAllowed, createdAsAllowed, namesAsAllowed, profileAsOnWeb, vouchersAsOnWeb } from "./app-profile";
 
 const COUPONS = "M3: op ใช้ member.promo.* แต่ปุ่มเว็บของคูปองใช้ coupon.coupon.* — แก้คีย์สิทธิ์ก่อนเปิด";
 const CUSTOMER_LANE = "เลนของลูกค้า (/me/*) — ไม่ใช่ของพนักงาน";
@@ -21,16 +22,18 @@ const visibleMember: AppGuard = async ({ actor, params }) => {
 export const MEMBER_APP_ACCESS: AppAccessTable = {
   open: {
     "ping": { input: "", web: "lib/modules/member/access.ts:107 canReadMember" },
-    "members.list": { input: "* page q sort source status tag take tier unit viewId", web: "app/app/sys/[id]/member/members/page.tsx:81 listMembers" },
-    "members.search": { input: "q take", web: "app/app/sys/[id]/member/members/page.tsx:81 listMembers" },
-    "members.brief": { input: "ids", web: "lib/modules/member/members-actions.ts:76 briefForAction" },
+    "members.list": { input: "f.* page q sort source status tag take tier unit viewId", web: "app/app/sys/[id]/member/members/page.tsx:81 listMembers", guard: filterableByCaller, filter: namesAsAllowed },
+    "members.search": { input: "q take", web: "app/app/sys/[id]/member/members/page.tsx:81 listMembers", filter: namesAsAllowed },
+    "members.brief": { input: "ids", web: "lib/modules/member/members-actions.ts:76 briefForAction", filter: namesAsAllowed },
     "members.get": { input: "", web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:50 getMember360", filter: profileAsOnWeb },
-    "members.create": { input: "birthDate consents email fields firstName gender homeUnitId lastName name nickname phone referralCode source sourceChannel sourceDetail tags", web: "lib/modules/member/members-actions.ts:40 createMemberAction" },
-    "members.setTags": { input: "add remove", web: "lib/modules/member/members-list-actions.ts:37 bulkSetTagsAction" },
+    "members.create": { input: "birthDate consents email fields firstName gender homeUnitId lastName name nickname phone referralCode source sourceChannel sourceDetail tags", web: "lib/modules/member/members-actions.ts:40 createMemberAction", filter: createdAsAllowed },
+    "members.setTags": { input: "add remove", web: "lib/modules/member/members-list-actions.ts:37 bulkSetTagsAction", filter: briefAsAllowed },
     "fields.layout": { input: "audience includeArchived", web: "app/app/sys/[id]/member/members/new/page.tsx:30 listLayout", fields: { includeArchived: ["member.settings.manage"] } },
     "consents.get": { input: "", web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:50 getMember360", guard: visibleMember },
     "tiers.evaluate": { input: "", web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:50 getMember360", can: ["member.customer.read"], guard: visibleMember },
     "stamps.progress": { input: "", web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:63 getWallet", can: ["member.customer.read"], guard: visibleMember },
+    // เข้มกว่าเว็บ: คงคีย์ `member.promo.read` ของ op (แท็บกระเป๋าสิทธิ์เปิดได้ด้วยสิทธิ์อ่านสมาชิก) · โค้ดปิดบังทุกบทบาท
+    "vouchers.forMember": { input: "status", web: "app/app/sys/[id]/member/members/[memberId]/page.tsx:63 getWallet", guard: visibleMember, filter: vouchersAsOnWeb },
     "segments.delete": { input: "reason", web: "lib/modules/member/segments-actions.ts:99 deleteSegmentAction", can: ["member.customer.read"] },
   },
   closed: {
@@ -45,7 +48,6 @@ export const MEMBER_APP_ACCESS: AppAccessTable = {
     "points.balance": "S3: เว็บแสดงแค่ยอดรวมในกระเป๋าสิทธิ์ — op คืนล็อตแต้มทั้งหมด ต้องตกลงสิทธิ์ก่อน",
     "points.ledger": "S3: ไม่ตรวจสาขา · เว็บไม่มีจอรายการแต้มรายคน",
     "wallet.apply": "S2: ตัดแต้ม/voucher จริงด้วยเลขบิลที่ผู้เรียกส่งเอง ไม่ตรวจสาขา/สิทธิ์ขาย · เว็บไม่มีปุ่มนี้ · S3",
-    "vouchers.forMember": "R2-M1: คืนโค้ด voucher เต็มที่หน้ากระเป๋าสิทธิ์ไม่แสดง — ต้องปิดบังโค้ดและคงสิทธิ์ member.promo.read ที่ต้นทางก่อน",
     "vouchers.redeem": "S3: ไม่ตรวจสาขา · เว็บไม่มีปุ่มนี้",
     "vouchers.release": "S3: ไม่ตรวจสาขา · เว็บไม่มีปุ่มนี้",
     "coupons.list": COUPONS,

@@ -18,6 +18,7 @@ import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
 import { rateKindOf } from "@/lib/api/op";
 import { API_RATE_LIMITS } from "@/lib/api/require";
 import { ApiError, mapError } from "@/lib/api/respond";
+import { needsProposal } from "@/lib/api/risk";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { writeAudit } from "@/lib/core/audit";
 import { tenantDb } from "@/lib/core/db";
@@ -69,7 +70,7 @@ export function hrToolInfos(): HrOpToolInfo[] {
     name: op.tool!.name,
     opId: op.id,
     skill: op.tool!.skill ?? "hr",
-    write: op.kind !== "read",
+    write: needsProposal("hr", op),
     danger: isDestructive(op),
     description: [op.summary, op.tool!.hint].filter(Boolean).join(" "),
     parameters: parametersOf(op),
@@ -79,11 +80,11 @@ export function hrToolInfos(): HrOpToolInfo[] {
 
 const PREFIX = "hr.";
 export const hrKindOf = (opId: string): string => `${PREFIX}${opId}`;
-const opOfKind = (kind: string): HrApiOp | undefined => (kind.startsWith(PREFIX) ? hrToolOps().find((o) => o.kind !== "read" && hrKindOf(o.id) === kind) : undefined);
+const opOfKind = (kind: string): HrApiOp | undefined => (kind.startsWith(PREFIX) ? hrToolOps().find((o) => needsProposal("hr", o) && hrKindOf(o.id) === kind) : undefined);
 export const isHrOpKind = (kind: string): boolean => !!opOfKind(kind);
 /** ชื่องานไทยของ kind (การ์ดยืนยันสองชั้นบนเว็บ) */
 export const hrOpKindLabel = (kind: string): string | null => opOfKind(kind)?.label ?? null;
-const writeOps = () => hrToolOps().filter((o) => o.kind !== "read");
+const writeOps = () => hrToolOps().filter((o) => needsProposal("hr", o));
 /** คีย์ของคนกดยืนยันต่อ kind (ตารางข้อเสนอ) — คีย์ RBAC ของปุ่มจริง ไม่ใช่ scope ของคีย์ API */
 export const hrKindAccess = (): Record<string, { module: string; action: string }> => Object.fromEntries(writeOps().map((o) => [hrKindOf(o.id), { module: "hr", action: hrPersonKeysOf(o)[0]! }]));
 /** ข้อเสนอของตัวพนักงานเอง — ไม่มีคีย์ RBAC (ด่าน = ผู้ขอคนเดิม + บัญชีผูกกับพนักงาน ที่ hrOpPreClaim) */
@@ -265,7 +266,7 @@ export async function runHrTool(tc: HrToolCtx, name: string, rawArgs: unknown): 
   if (!op) return fail(`ไม่รู้จักเครื่องมือ "${name}"`);
   const call = callOf(op, rawArgs);
   if ("error" in call) return fail(call.error);
-  const caller = await hrCallerOf(tc, { skill: op.tool!.skill ?? "hr", write: op.kind !== "read" });
+  const caller = await hrCallerOf(tc, { skill: op.tool!.skill ?? "hr", write: needsProposal("hr", op) });
   if (!caller.ok) return fail(caller.error);
   let actor: ApiActor | null = null;
   if (tc.key) {
@@ -293,7 +294,7 @@ export async function runHrTool(tc: HrToolCtx, name: string, rawArgs: unknown): 
     bindHrOp(actor, op.id);
     const money = carriesMoney(op, actor, call);
     if ((money || isPrivateCall(op, actor, call)) && (await shared())) return fail(money ? HR_PRIVATE_CHAT_TH : HR_PRIVATE_CONTENT_TH);
-    return op.kind === "read" ? await read(op, actor, call, shared) : await propose(op, actor, call, shared, caller);
+    return !needsProposal("hr", op) ? await read(op, actor, call, shared) : await propose(op, actor, call, shared, caller);
   } catch (e) {
     // คำปฏิเสธของเรา (ApiError) = ข้อความให้โมเดล · อย่างอื่น = ของพังจริง ⇒ โยนต่อให้ runTool (MCP เก็บเป็นเรื่องแจ้งทีม)
     if (e instanceof ApiError) return fail(messageOf(e, false, !tc.key));

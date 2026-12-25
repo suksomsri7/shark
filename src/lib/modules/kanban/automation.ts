@@ -45,7 +45,7 @@ import { moveCard } from "./moves";
 import { cardLink, notifyKanbanUsers } from "./notify";
 import { createCard } from "./service";
 import type { KanbanActor, KanbanCtx } from "./types";
-import { maskWebhookUrls } from "./webhook-mask";
+import { isMaskedWebhookUrl, maskRuleUrls } from "./webhook-mask";
 
 export { KANBAN_AUTOMATION_EVENTS } from "@/lib/automation/labels";
 
@@ -332,6 +332,10 @@ async function assertRefsBelongToBoard(ctx: KanbanCtx, input: KanbanRuleInput): 
     if (a.type === "webhook" && !/^https:\/\//i.test(a.params.url.trim())) {
       throw new Error("ที่อยู่เว็บฮุคต้องขึ้นต้นด้วย https:// เท่านั้น");
     }
+    // ค่าที่อ่านมาจาก `listRules` ฉบับปิดบัง — ไม่เติมค่าเดิมให้เอง ผู้เรียกต้องตัดสินใจ
+    if (a.type === "webhook" && isMaskedWebhookUrl(a.params.url)) {
+      throw new Error("ที่อยู่เว็บฮุคนี้เป็นฉบับปิดบัง ใส่ที่อยู่เต็ม หรือไม่ต้องส่งช่องการกระทำ");
+    }
   }
 
   const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId };
@@ -526,7 +530,8 @@ export function describeCron(raw: string): string {
 
 // ═══════════════════════════ โหลดชื่อของบอร์ด (สำหรับประโยค) ═══════════════════════════
 
-async function loadNames(ctx: KanbanCtx, boardId: string): Promise<KanbanRuleNames> {
+/** `hideEmail` = ผู้เรียกเป็นผู้ช่วย AI: คนที่ไม่ได้ตั้งชื่อแสดงเป็น "พนักงาน" ไม่ใช่อีเมล */
+async function loadNames(ctx: KanbanCtx, boardId: string, hideEmail = false): Promise<KanbanRuleNames> {
   const [columns, labels, fields, members] = await Promise.all([
     prisma.kanbanColumn.findMany({ where: { boardId, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
     prisma.kanbanLabel.findMany({ where: { boardId, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
@@ -538,7 +543,7 @@ async function loadNames(ctx: KanbanCtx, boardId: string): Promise<KanbanRuleNam
     columns: dict(columns),
     labels: dict(labels),
     fields: dict(fields),
-    users: Object.fromEntries(members.map((m) => [m.userId, m.user.name ?? m.user.email ?? "พนักงาน"])),
+    users: Object.fromEntries(members.map((m) => [m.userId, m.user.name ?? (hideEmail ? null : m.user.email) ?? "พนักงาน"])),
   };
 }
 
@@ -623,13 +628,13 @@ export async function deleteRule(ctx: KanbanCtx, actor: KanbanActor, ruleId: str
 
 /**
  * รายการกฎของบอร์ด (VIEWER+ อ่านได้ — เห็นว่าอะไรทำงานอยู่เบื้องหลังการ์ดของตัวเอง)
- * 🔴 URL เว็บฮุคเต็มเห็นเฉพาะผู้ดูแลบอร์ด · `hideWebhooks` = ผู้เรียกเป็นผู้ช่วย AI (ปิดบังแม้คนที่ถามเป็นผู้ดูแล)
+ * 🔴 URL เต็มเห็นเฉพาะคนที่จัดการกฎได้ (ด่านเดียวกับ `assertRuleAdmin`) · `hideWebhooks` = ผู้เรียกเป็นผู้ช่วย AI (ปิดบังแม้คนที่ถามเป็นผู้ดูแล)
  */
 export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: string, opts: { hideWebhooks?: boolean } = {}): Promise<KanbanRuleDto[]> {
   const { role } = await assertBoardRole({ ...ctx, actor }, boardId, "VIEWER");
   const [rows, names] = await Promise.all([
     prisma.automationRule.findMany({ where: { tenantId: ctx.tenantId, boardId }, orderBy: { createdAt: "asc" } }),
-    loadNames(ctx, boardId),
+    loadNames(ctx, boardId, opts.hideWebhooks),
   ]);
   const since = bkkMonthStart(new Date());
   const counts = await prisma.automationRun.groupBy({
@@ -651,7 +656,8 @@ export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: str
     scheduleCron: r.scheduleCron,
     dueOffsetDays: r.dueOffsetDays,
   }));
-  return role === "ADMIN" && !opts.hideWebhooks ? dtos : maskWebhookUrls(dtos, rows.map((r) => r.actions));
+  if (role === "ADMIN" && canManageAutomation(actor) && !opts.hideWebhooks) return dtos;
+  return dtos.map((d, i) => maskRuleUrls(d, rows[i]?.actions));
 }
 
 /** บันทึกการทำงานล่าสุดของบอร์ด (ใหม่ก่อน) — ผู้ดูแลบอร์ดเท่านั้น (detail มี URL ปลายทาง/ข้อความระบบ) */
@@ -898,12 +904,13 @@ function scopeCtx(scope: RunScope): KanbanCtx {
   };
 }
 
+const CARD_TITLE_VAR = "{ชื่อการ์ด}";
 /** แทนค่าตัวแปรในข้อความแจ้งเตือน/ความเห็น */
 async function fillTemplate(text: string, scope: RunScope, card: RuleCard | null): Promise<string> {
   if (!card) return text.replaceAll("{บอร์ด}", scope.boardName);
   const col = await prisma.kanbanColumn.findFirst({ where: { id: card.columnId }, select: { name: true } });
   return text
-    .replaceAll("{ชื่อการ์ด}", card.title)
+    .replaceAll(CARD_TITLE_VAR, card.title)
     .replaceAll("{บอร์ด}", scope.boardName)
     .replaceAll("{คอลัมน์}", col?.name ?? "")
     .replaceAll("{เลขการ์ด}", card.cardNo === null ? "" : `#${card.cardNo}`);
@@ -1108,6 +1115,7 @@ async function runAction(action: KanbanRuleAction, scope: RunScope, card: RuleCa
         assigneeUserId: action.params.assigneeUserId ?? null,
         sourceType: "AUTOMATION",
         sourceId: scope.ruleId,
+        copiedFromCardId: card && action.params.title.includes(CARD_TITLE_VAR) ? card.id : null,
         createdById: scope.actorUserId,
       });
       if (!created) throw new Error("สร้างการ์ดในบอร์ดปลายทางไม่สำเร็จ (คอลัมน์ถูกเก็บเข้าคลังแล้ว)");
