@@ -19,7 +19,7 @@ import type { SearchQuery } from "./search";
 import type { SetApi } from "./settingsStore";
 import { kbTranslate, type KbKey } from "./strings";
 import { summaryOf, type ApiSummary, type BoardSummary, type OpenCard } from "./summary";
-import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, memberOf, overviewOf, setLabelOf, systemsShown, tasksOf, templateOf, torn, updateBody, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMember, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
+import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, memberOf, overviewOf, previewOf, setLabelOf, systemsShown, tasksOf, templateOf, torn, updateBody, type AccessPreview, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMember, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
 
 export type { KbLabel, Template, Unit };
 
@@ -406,13 +406,15 @@ export function settingsApi(scope: Scope, boardId: string, parts: SetParts): Set
     read: async () => {
       // op boards.get · labels.list
       const [o, labels] = await Promise.all([call<ApiBoardOpen>("GET", b, { scope }), parts === "members" ? null : soft(call<(KbLabel & { cardCount?: number })[]>("GET", `${b}/labels`, { scope }))]);
-      const [members, unitName] = await Promise.all([
+      const [members, unitName, units] = await Promise.all([
         // op boards.members.list — ผู้ดูแลบอร์ดเท่านั้น
         parts === "labels" || o.role !== "ADMIN" ? null : soft(call<ApiMember[]>("GET", `${b}/members`, { scope })),
-        // op boards.list — ชื่อสาขา (เซิร์ฟเวอร์ก่อน K3b ไม่บอก = ไม่แสดง)
-        parts === "all" && o.unitId ? kanbanApi.boards(scope).then((l) => l.find((x) => x.id === boardId)?.unitName ?? null, () => null) : null,
+        // boards.get บอกชื่อสาขาเอง (K3i) · รุ่นก่อน: op boards.list (ก่อน K3b ไม่บอก = ไม่แสดง)
+        o.unitName !== undefined ? o.unitName : parts === "all" && o.unitId ? kanbanApi.boards(scope).then((l) => l.find((x) => x.id === boardId)?.unitName ?? null, () => null) : null,
+        // op units.list — เฉพาะคนที่เปลี่ยนสาขาได้ · โหลดไม่ได้ = null
+        parts === "all" && o.role === "ADMIN" && o.viewerCan?.setUnit === true ? call<Unit[]>("GET", "/units", { scope }).then((l) => l.map((x) => ({ id: x.id, name: x.name })), () => null) : undefined,
       ]);
-      return { name: o.name, role: o.role, viewerCan: boardCanOf(o.viewerCan), sees: o.visibility ?? null, unitId: o.unitId ?? null, unitName, members: members && members.map(memberOf), labels: labels && labels.map(setLabelOf) };
+      return { name: o.name, role: o.role, viewerCan: boardCanOf(o.viewerCan), sees: o.visibility ?? null, unitId: o.unitId ?? null, unitName, members: members && members.map(memberOf), labels: labels && labels.map(setLabelOf), ...(units === undefined ? {} : { units }) };
     },
     /** op boards.update — ส่งทีละช่อง (visibility · unitId ยังปิดในประตูแอป) */
     rename: (name, key) => w("PATCH", b, key, { name }),
@@ -429,6 +431,10 @@ export function settingsApi(scope: Scope, boardId: string, parts: SetParts): Set
     dropLabel: (labelId, key) => w("DELETE", `/labels/${id(labelId)}`, key),
   };
 }
+
+/** op boards.access.preview · ไม่มีคำสั่ง ช้า หรือล้ม = null (คำถามยืนยันใช้ได้ตามปกติ แค่ไม่มีจำนวน) */
+export const accessPreview = (scope: Scope, boardId: string, to: { visibility: "PRIVATE" | "TENANT" } | { unitId: string | null }): Promise<AccessPreview | null> =>
+  caps.withFallback("boards.access.preview", async () => previewOf(await call<Partial<AccessPreview>>("GET", `/boards/${id(boardId)}/access-preview`, { scope, query: "visibility" in to ? to : { unitId: to.unitId ?? "none" } })), async () => null).catch(() => null);
 
 export type KanbanSystem = { id: string; label: string };
 

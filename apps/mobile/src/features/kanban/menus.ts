@@ -2,7 +2,7 @@
 import type { BoardData, Manage } from "./boardStore";
 import type { KbColumn } from "./model";
 import type { KbKey } from "./strings";
-import type { Template } from "./wire";
+import type { AccessPreview, Template } from "./wire";
 
 /** TODO(K5c-notes คำขอ 7): เปิดเมื่อ `boards.restore` เปิดในประตูแอปและมีที่ให้กู้บอร์ด — วันนี้เก็บแล้วเอากลับจากที่ไหนไม่ได้เลย จึงไม่แสดงแถว */
 export const BOARD_RESTORABLE: boolean = false;
@@ -62,4 +62,16 @@ export function templateWords(x: Template): { note: KbKey; sub: KbKey; vars: { c
   const vars = { cols: x.columns ?? 0, n: x.cards ?? 0 };
   if (!x.columns || x.cards === undefined) return { note: "templateNoteSome", sub: "templateSubSome", vars };
   return x.cards ? { note: "templateNote", sub: "templateSub", vars } : { note: "templateNoteNone", sub: "templateSubNone", vars };
+}
+
+/** จำนวนคนที่กระทบ ต่อท้ายคำถามก่อนเปลี่ยนว่าใครเห็นบอร์ด · null = ไม่รู้จำนวน (คำถามเดิม) */
+export function accessWords(p: AccessPreview | null): { key: KbKey; n: number }[] {
+  if (!p) return [];
+  const out: { key: KbKey; n: number }[] = [];
+  if (p.losing) out.push({ key: "accessLose", n: p.losing });
+  if (p.losingAssignees) out.push({ key: "accessLoseBusy", n: p.losingAssignees });
+  if (p.gaining) out.push({ key: "accessGain", n: p.gaining });
+  if (!out.length) out.push({ key: "accessSame", n: 0 });
+  if (p.losing && p.mirrorsElsewhere) out.push({ key: "accessMirror", n: p.mirrorsElsewhere });
+  return out;
 }

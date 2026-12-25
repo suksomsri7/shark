@@ -14,7 +14,7 @@ export type Member = Person & { role: BoardRole; shop: string };
 export type SetLabel = { id: string; name: string; color: string; cards: number | null };
 export type LabelText = { name: string; color: string };
 /** ส่วนที่แก้ได้ · null = ไม่รู้/ดูไม่ได้ */
-export type SetBase = { name: string; sees: Sees | null; unitId: string | null; unitName: string | null; members: Member[] | null; labels: SetLabel[] | null };
+export type SetBase = { name: string; sees: Sees | null; unitId: string | null; unitName: string | null; members: Member[] | null; labels: SetLabel[] | null; /** สาขาที่ย้ายไปได้ · null = โหลดไม่ได้ · ไม่มี = ไม่ได้ถาม (เปลี่ยนสาขาไม่ได้อยู่แล้ว) */ units?: { id: string; name: string }[] | null };
 export type SetRead = SetBase & { role: BoardRole; viewerCan?: ViewerCan | null };
 
 const WHAT = ["rename", "sees", "unit", "members", "labelAdd", "labelEdit", "labelDrop"] as const;
@@ -61,6 +61,9 @@ export const lastAdmin = (l: readonly Member[] | null, userId: string): boolean 
 };
 export const sameName = (l: readonly SetLabel[] | null, name: string, but?: string): boolean => (l ?? []).some((x) => x.id !== but && x.name === name);
 
+/** แถว "สาขา" ขึ้นไหม: โหลดรายชื่อสาขาไม่ได้ · มีสาขาแต่ไม่รู้ชื่อ = ไม่ขึ้น */
+export const unitShown = (d: Pick<SetBase, "unitId" | "unitName" | "units">): boolean => d.units !== null && (!d.unitId || !!d.unitName);
+
 /** ส่งไม่ถึงคิว (เน็ตหลุดก่อนหน้า) */
 class Dropped extends Error {}
 type Play = (b: SetBase) => SetBase;
@@ -99,7 +102,7 @@ export class SettingsStore {
     const on: SetCan = {
       rename: admin && v?.rename !== false,
       sees: admin && v?.setVisibility === true && !!this.base?.sees,
-      unit: admin && v?.setUnit === true,
+      unit: admin && v?.setUnit === true && !!this.base?.units && (this.base.units.length > 0 || !!this.base.unitId), // ไม่มีที่ให้ย้าย = ไม่มีปุ่ม
       members: admin && v?.manageMembers === true,
       labelAdd: edit && v?.createLabel !== false, // เปิดอยู่แล้วทุกรุ่น — ไม่บอกสิทธิ์รายข้อ = ปิดเมื่อถูกปฏิเสธ
       labelEdit: edit && v?.editLabel === true,

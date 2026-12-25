@@ -987,6 +987,7 @@ function k7Api(m, r, raw, spec, h, boardOf) {
     return ok({ ...boardOf("b1"), name: d.name, visibility: d.visibility, unitId: d.unitId, role, ...(srv === "old" ? {} : { watching: false, starred: true, viewerCan }) });
   }
   if (m === "GET" && r === "/boards") return ok(BOARD_LIST.map((b) => (b.id === "b1" ? { ...b, name: d.name, unitId: d.unitId, ...(srv === "old" ? {} : { unitName: U[d.unitId] ?? null }) } : b)));
+  if (m === "GET" && r === "/boards/b1/access-preview") return srv === "full" ? ok({ losing: 3, gaining: 0, losingAssignees: 1, mirrorsElsewhere: 2, ...spec.preview7 }) : [404, { error: { code: "not_found", message_th: "ไม่พบปลายทางนี้", message_en: "No API operation matches this path." } }];
   if (m === "GET" && r === "/units") return ok(Object.entries(U).map(([id, name]) => ({ id, name })));
   if (m === "GET" && r === "/boards/b1/members") return role === "ADMIN" ? ok(d.members) : [403, { error: { code: "forbidden", message_th: "ต้องเป็นผู้ดูแลบอร์ด" } }];
   if (m === "GET" && r === "/boards/b1/assignees") return ok([...T7().map(({ userId, name }) => ({ userId, name })), { userId: "u5", name: "กล้า" }, { userId: "u6", name: "ฝน" }, { userId: "u7", name: "พนักงานที่ยังไม่ตั้งชื่อ (9k2c)" }]);
@@ -1024,10 +1025,12 @@ const K7A = [
   { name: "renamed-th-light", route: SB, writes: ["PATCH /boards/b1"], body: { name: "งานร้าน กะตะ" }, expect: "งานร้าน กะตะ", steps: [...about, { tap: "kanban.settings.name" }, { fill: ["kanban.board-menu.name", "งานร้าน กะตะ"] }, { twice: "kanban.board-menu.save" }, { wait: "kanban.settings.name" }, { sleep: 500 }] },
   { name: "rename-failed-th-light", route: SB, fail: { "PATCH /boards/b1": 500 }, value: ["kanban.board-menu.name", "งานร้าน กะตะ"], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...about, { tap: "kanban.settings.name" }, { fill: ["kanban.board-menu.name", "งานร้าน กะตะ"] }, { tap: "kanban.board-menu.save" }, { sleep: 700 }] },
   { name: "sees-th-light", route: SB, ...F7, steps: [...about, { tap: "kanban.settings.sees" }, { wait: "kanban.settings.sees.TENANT" }, { sleep: 400 }] },
-  ...both("ask-open", { route: SB, ...F7, writes: [], expect: "ให้ทุกคนในร้านเห็นบอร์ดนี้ใช่ไหม", steps: [...about, { tap: "kanban.settings.sees" }, { tap: "kanban.settings.sees.TENANT" }, { sleep: 400 }] }),
-  { name: "ask-close-th-light", route: SB, ...F7, sees7: "TENANT", unit7: true, writes: [], expect: "ผู้จัดการของสาขานี้", steps: [...about, { tap: "kanban.settings.sees" }, { tap: "kanban.settings.sees.PRIVATE" }, { sleep: 400 }] },
+  ...both("ask-open", { route: SB, ...F7, preview7: { losing: 0, gaining: 5, losingAssignees: 0 }, writes: [], expect: "5 คนจะเปิดบอร์ดนี้ได้เพิ่ม", steps: [...about, { tap: "kanban.settings.sees" }, { tap: "kanban.settings.sees.TENANT" }, { sleep: 400 }] }),
+  { name: "ask-close-th-light", route: SB, ...F7, sees7: "TENANT", unit7: true, writes: [], expect: "ในนั้น 1 คนยังมีงานค้างในบอร์ดนี้", steps: [...about, { tap: "kanban.settings.sees" }, { tap: "kanban.settings.sees.PRIVATE" }, { sleep: 400 }] },
   { name: "opened-th-light", route: SB, ...F7, writes: ["PATCH /boards/b1"], body: { visibility: "TENANT" }, expect: "ทุกคนในร้าน", steps: [...about, { tap: "kanban.settings.sees" }, { tap: "kanban.settings.sees.TENANT" }, yes7, { sleep: 600 }] },
   { name: "open-failed-th-light", route: SB, ...F7, fail: { "PATCH /boards/b1": 500 }, expect: "ทดสอบ: ระบบขัดข้อง", steps: [...about, { tap: "kanban.settings.sees" }, { tap: "kanban.settings.sees.TENANT" }, yes7, { sleep: 900 }] },
+  { name: "ask-close-nocount-th-light", route: SB, ...F7, sees7: "TENANT", fail: { "GET /boards/b1/access-preview": 500 }, writes: [], expect: "ยกเว้นเจ้าของร้าน", steps: [...about, { tap: "kanban.settings.sees" }, { tap: "kanban.settings.sees.PRIVATE" }, { sleep: 400 }] },
+  { name: "about-nounits-th-light", route: SB, ...F7, unit7: true, fail: { "GET /units": 403 }, absent: ["kanban.settings.unit"], steps: about },
   { name: "unit-th-light", route: SB, ...F7, unit7: true, steps: [...about, { tap: "kanban.settings.unit" }, { wait: "kanban.settings.unit.n2" }, { sleep: 400 }] },
   { name: "ask-unit-th-light", route: SB, ...F7, unit7: true, writes: [], expect: "เปลี่ยนสาขาของบอร์ดใช่ไหม", steps: [...about, { tap: "kanban.settings.unit" }, { tap: "kanban.settings.unit.n2" }, { sleep: 400 }] },
   // ── สมาชิก ──

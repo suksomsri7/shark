@@ -1,17 +1,19 @@
 // ตั้งค่าบอร์ด (K7a · แบบ BoardSettings.png) — เปิดจากเมนู ⋯ ของบอร์ด · แถวสั้น ๆ เข้าเรื่องทีละจอ (ไม่ใช่แท็บแบบหน้าเดิม)
 //   แสดงเฉพาะแถวที่มีจอแล้ว: ชื่อและคนที่เห็นได้ (แผ่น) · สมาชิก (ผู้ดูแลบอร์ดเท่านั้น) · ป้าย · คลังเก็บ
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { kanbanApi, type Unit } from "@/src/features/kanban/api";
+import { accessPreview, type Scope, type Unit } from "@/src/features/kanban/api";
 import { Ask, ErrorLine, NameStep } from "@/src/features/kanban/boardSheets";
-import { Choice, H2, SheetWait, useSheetLoad } from "@/src/features/kanban/cardSheets";
+import { Choice, H2 } from "@/src/features/kanban/cardSheets";
 import { List } from "@/src/features/kanban/HomeBody";
-import type { Sees, SetData } from "@/src/features/kanban/settingsStore";
-import { Note, SetRow, SettingsGate, SettingsScreen } from "@/src/features/kanban/settingsUi";
+import { accessWords } from "@/src/features/kanban/menus";
+import { unitShown, type Sees, type SetData } from "@/src/features/kanban/settingsStore";
+import { SetRow, SettingsGate, SettingsScreen } from "@/src/features/kanban/settingsUi";
 import { useKbT } from "@/src/features/kanban/strings";
 import { KbSheet, SubHead } from "@/src/features/kanban/ui";
 import type { SettingsCtl } from "@/src/features/kanban/useSettings";
+import type { AccessPreview } from "@/src/features/kanban/wire";
 
 type Step = "main" | "rename" | "sees" | "unit" | { sees: Sees } | { unit: Unit | null };
 
@@ -24,7 +26,7 @@ export default function KanbanSettingsScreen() {
       {(at) => {
         const params = { boardId: at.boardId, sys: at.sys };
         return (
-          <SettingsScreen key={at.boardId} {...at} screen="settings" parts="all" title={t("boardSettings")} sheet={(ctl, d) => <AboutSheet ctl={ctl} d={d} sys={at.sys} step={step} setStep={setStep} />}>
+          <SettingsScreen key={at.boardId} {...at} screen="settings" parts="all" title={t("boardSettings")} sheet={(ctl, d) => <AboutSheet ctl={ctl} d={d} sys={at.sys} boardId={at.boardId} step={step} setStep={setStep} />}>
             {(_, d) => (
               <>
                 <List>
@@ -46,11 +48,12 @@ export default function KanbanSettingsScreen() {
 }
 
 /** ชื่อ · ใครเห็นได้ · สาขา — แถวที่คนนี้แก้ไม่ได้ (หรือแอปยังแก้ไม่ได้) = แสดงค่าเฉย ๆ */
-function AboutSheet({ ctl, d, sys, step, setStep }: { ctl: SettingsCtl; d: SetData; sys: string; step: Step | null; setStep: (s: Step | null) => void }) {
+function AboutSheet({ ctl, d, sys, boardId, step, setStep }: { ctl: SettingsCtl; d: SetData; sys: string; boardId: string; step: Step | null; setStep: (s: Step | null) => void }) {
   const t = useKbT();
   const close = () => setStep(null);
   const main = () => setStep("main");
   const { can } = d;
+  const at0 = { scope: { tenantId: ctl.tenantId, systemId: sys }, boardId };
   // สิทธิ์หายขณะแผ่นเปิด = กลับขั้นแรก
   const at: Step | null = (step === "rename" && !can.rename) || ((step === "sees" || (typeof step === "object" && step && "sees" in step)) && !can.sees) || ((step === "unit" || (typeof step === "object" && step && "unit" in step)) && !can.unit) ? "main" : step;
   const whole = t("wholeShop");
@@ -63,8 +66,7 @@ function AboutSheet({ ctl, d, sys, step, setStep }: { ctl: SettingsCtl; d: SetDa
           <View>
             <SetRow testID="kanban.settings.name" flat first title={t("boardNameWord")} value={d.name} onPress={can.rename ? () => setStep("rename") : undefined} />
             {d.sees ? <SetRow testID="kanban.settings.sees" flat first={false} title={t("whoSees")} value={seesText(d.sees)} onPress={can.sees ? () => setStep("sees") : undefined} /> : null}
-            {/* มีสาขาแต่เซิร์ฟเวอร์ไม่บอกชื่อ = ไม่แสดง */}
-            {d.unitId && !d.unitName ? null : <SetRow testID="kanban.settings.unit" flat first={false} title={t("unit")} value={d.unitName ?? whole} onPress={can.unit ? () => setStep("unit") : undefined} />}
+            {unitShown(d) ? <SetRow testID="kanban.settings.unit" flat first={false} title={t("unit")} value={d.unitName ?? whole} onPress={can.unit ? () => setStep("unit") : undefined} /> : null}
           </View>
         </>
       ) : at === "rename" ? (
@@ -78,17 +80,17 @@ function AboutSheet({ ctl, d, sys, step, setStep }: { ctl: SettingsCtl; d: SetDa
           ))}
         </>
       ) : at === "unit" ? (
-        <UnitPick d={d} scope={{ tenantId: ctl.tenantId, systemId: sys }} onBack={main} onPick={(u) => setStep((u?.id ?? null) === d.unitId ? "main" : { unit: u })} />
+        <UnitPick d={d} onBack={main} onPick={(u) => setStep((u?.id ?? null) === d.unitId ? "main" : { unit: u })} />
       ) : at && "sees" in at ? (
         // op: boards.update { visibility }
         at.sees === "TENANT" ? (
-          <Ask title={t("seesOpenAsk")} note={t("seesOpenNote")} yes={t("seesOpenYes")} onBack={() => setStep("sees")} onYes={() => (ctl.store.setSees("TENANT"), main())} />
+          <AccessAsk {...at0} to={{ visibility: "TENANT" }} title={t("seesOpenAsk")} note={t("seesOpenNote")} yes={t("seesOpenYes")} onBack={() => setStep("sees")} onYes={() => (ctl.store.setSees("TENANT"), main())} />
         ) : (
-          <Ask title={t("seesCloseAsk")} note={t(d.unitId ? "seesCloseUnit" : "seesCloseNote")} yes={t("seeMembers")} onBack={() => setStep("sees")} onYes={() => (ctl.store.setSees("PRIVATE"), main())} />
+          <AccessAsk {...at0} to={{ visibility: "PRIVATE" }} title={t("seesCloseAsk")} note={t(d.unitId ? "seesCloseUnit" : "seesCloseNote")} yes={t("seeMembers")} onBack={() => setStep("sees")} onYes={() => (ctl.store.setSees("PRIVATE"), main())} />
         )
       ) : at ? (
         // op: boards.update { unitId }
-        <Ask title={t("unitAsk")} note={at.unit ? t("unitNote", { unit: at.unit.name }) : t("unitNoneNote")} yes={t("changeYes")} onBack={() => setStep("unit")} onYes={() => (ctl.store.setUnit(at.unit), main())} />
+        <AccessAsk {...at0} to={{ unitId: at.unit?.id ?? null }} title={t("unitAsk")} note={at.unit ? t("unitNote", { unit: at.unit.name }) : t("unitNoneNote")} yes={t("changeYes")} onBack={() => setStep("unit")} onYes={() => (ctl.store.setUnit(at.unit), main())} />
       ) : null}
       {/* แถบของจอถูกแผ่นบัง */}
       {at === "main" ? <ErrorLine text={ctl.bar?.text ?? null} /> : null}
@@ -96,27 +98,32 @@ function AboutSheet({ ctl, d, sys, step, setStep }: { ctl: SettingsCtl; d: SetDa
   );
 }
 
-/** op: units.list */
-function UnitPick({ d, scope, onBack, onPick }: { d: SetData; scope: { tenantId: string; systemId: string }; onBack: () => void; onPick: (u: Unit | null) => void }) {
+function UnitPick({ d, onBack, onPick }: { d: SetData; onBack: () => void; onPick: (u: Unit | null) => void }) {
   const t = useKbT();
-  const [units, setUnits] = useState<Unit[]>([]);
-  const { state, again } = useSheetLoad(async () => setUnits(await kanbanApi.units(scope)));
   return (
     <>
       <SubHead title={t("unit")} onBack={onBack} />
-      {state !== "ok" ? (
-        <SheetWait id="settings.unit" state={state} again={again} />
-      ) : (
-        <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
-          <Choice testID="kanban.settings.unit.all" first on={!d.unitId} lead={null} title={t("wholeShop")} onPress={() => onPick(null)} />
-          {units.map((u) => (
-            <Choice key={u.id} testID={`kanban.settings.unit.${u.id}`} first={false} on={d.unitId === u.id} lead={null} title={u.name} onPress={() => onPick(u)} />
-          ))}
-          {!units.length ? <Note>{t("noUnits")}</Note> : null}
-        </ScrollView>
-      )}
+      <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+        <Choice testID="kanban.settings.unit.all" first on={!d.unitId} lead={null} title={t("wholeShop")} onPress={() => onPick(null)} />
+        {(d.units ?? []).map((u) => (
+          <Choice key={u.id} testID={`kanban.settings.unit.${u.id}`} first={false} on={d.unitId === u.id} lead={null} title={u.name} onPress={() => onPick(u)} />
+        ))}
+      </ScrollView>
     </>
   );
+}
+
+/** ถามก่อนเปลี่ยนว่าใครเห็นบอร์ด · จำนวนคนที่กระทบตามมาทีหลัง (op: boards.access.preview) ไม่ต้องรอก็กดได้ */
+function AccessAsk({ scope, boardId, to, note, ...ask }: { scope: Scope; boardId: string; to: { visibility: Sees } | { unitId: string | null }; note: string; title: string; yes: string; onBack: () => void; onYes: () => void }) {
+  const t = useKbT();
+  const [found, setFound] = useState<AccessPreview | null>(null);
+  useEffect(() => {
+    let on = true;
+    void accessPreview(scope, boardId, to).then((p) => (on ? setFound(p) : undefined));
+    return () => void (on = false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ถามครั้งเดียวต่อการเปิดคำถาม
+  }, []);
+  return <Ask {...ask} note={[note, ...accessWords(found).map((x) => t(x.key, { n: x.n }))].join("\n")} />;
 }
 
 const styles = StyleSheet.create({

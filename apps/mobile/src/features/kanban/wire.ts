@@ -17,7 +17,7 @@ import type { Member, SetLabel } from "./settingsStore";
 export { isUnknownOp };
 
 // ───────── คำสั่งที่เซิร์ฟเวอร์รุ่นก่อนไม่มี ─────────
-export type NewOp = "cards.assignees.change" | "cards.labels.change" | "cards.reopen" | "inbox.reopen" | "boards.assignees.list" | "units.list";
+export type NewOp = "cards.assignees.change" | "cards.labels.change" | "cards.reopen" | "inbox.reopen" | "boards.assignees.list" | "units.list" | "boards.access.preview";
 
 /** ความสามารถของเซิร์ฟเวอร์ที่รู้แล้วในรอบที่เปิดแอปนี้ */
 export function createCaps() {
@@ -198,6 +198,14 @@ export const hasMenuCan = (v: Partial<Record<string, unknown>> | null | undefine
 export type ApiMember = { userId: string; name: string; role: BoardRole; tenantRole: string };
 export const memberOf = (m: ApiMember): Member => ({ userId: m.userId, name: personName(m.name, m.userId), role: m.role, shop: m.tenantRole });
 export const setLabelOf = (l: KbLabel & { cardCount?: number }): SetLabel => ({ id: l.id, name: l.name, color: l.color, cards: l.cardCount ?? null });
+
+/** boards.access.preview (K3i): ถ้าเปลี่ยนแล้วกี่คนเสีย/ได้การมองเห็น · กี่คนในนั้นยังมีงานค้าง · การ์ดกี่ใบที่บอร์ดอื่นยังเห็นผ่านใบสะท้อน */
+export type AccessPreview = { losing: number; gaining: number; losingAssignees: number; mirrorsElsewhere: number };
+/** รูปคำตอบไม่ครบ = ไม่ใช้ (ไม่แสดงตัวเลขผิด ๆ) */
+export const previewOf = (r: Partial<AccessPreview> | null | undefined): AccessPreview | null => {
+  const { losing, gaining, losingAssignees, mirrorsElsewhere } = r ?? {};
+  return [losing, gaining, losingAssignees, mirrorsElsewhere].every((n) => typeof n === "number") ? { losing: losing!, gaining: gaining!, losingAssignees: losingAssignees!, mirrorsElsewhere: mirrorsElsewhere! } : null;
+};
 
 /** สาขา (units.list) */
 export type Unit = { id: string; name: string };
