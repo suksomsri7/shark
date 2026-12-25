@@ -1,0 +1,199 @@
+// บริษัทรายตัว (แบบ Company.png) — เนื้อจอ · ตัวเลขใช้ kpis ของ companies.get (นับเฉพาะดีลที่คนเปิดเห็น) ไม่ใช้ตัวเลขใน `company`
+import { useCallback, useRef, useState } from "react";
+import { BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { useFocusEffect } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Icon, Loading } from "@/src/components/airy";
+import { Text } from "@/src/components/ui/text";
+import { shadow, useTheme } from "@/src/theme/index";
+import { Avatar } from "./DealCardView";
+import { CallBtn, Chip, List, Section, SoonRow, cardStyles } from "./cards";
+import { crmApi, isDenied } from "./api";
+import { money } from "./format";
+import { UndoBar } from "./sheets";
+import { useCrmT } from "./strings";
+import { CrmTopBar } from "./TopBar";
+import { LoadErrorView, PlainIconBtn } from "./ui";
+import type { CompanyCtl } from "./useCompany";
+import { useDial, type CrmNav } from "./useNav";
+
+export function CompanyBody({ ctl, wide, nav, onClose }: { ctl: CompanyCtl; wide: boolean; nav: CrmNav; onClose: () => void }) {
+  const t = useCrmT();
+  const { c } = useTheme();
+  const insets = useSafeAreaInsets();
+  const back = useRef(onClose);
+  back.current = onClose;
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        back.current();
+        return true;
+      });
+      return () => sub.remove();
+    }, []),
+  );
+  const d = ctl.data;
+  const pad = Math.max(10, (wide ? 22 : 26) - insets.bottom);
+  const [h, setH] = useState(0);
+  return (
+    <View style={cardStyles.fill}>
+      {/* op: companies.get */}
+      <CrmTopBar quiet screen="company" title={t("company")} wide={wide} onBack={onClose} right={<PlainIconBtn testID="crm.company.menu" icon="more-horizontal" label={t("companyMenu")} onPress={d ? () => ctl.setSheet("menu") : undefined} />} />
+      {d ? (
+        <>
+          <Main ctl={ctl} nav={nav} />
+          <View style={[styles.float, { bottom: h + 10 }]} pointerEvents="box-none">
+            <UndoBar screen="company" bar={ctl.bar} onUndo={() => {}} onClose={ctl.closeBar} wide={false} bottom={0} />
+          </View>
+          {d.archived ? null : (
+            <View onLayout={(e) => setH(e.nativeEvent.layout.height)} style={[styles.foot, { backgroundColor: c.bg.base, borderTopColor: c.divider, paddingBottom: pad }]}>
+              <Pressable testID="crm.company.note" onPress={() => ctl.setSheet("note")} accessibilityRole="button" style={[styles.btn, { backgroundColor: c.accent }]}>
+                <Icon name="file-text" size={20} color={c.onAccent} />
+                <Text style={[styles.btnT, { color: c.onAccent }]}>{t("writeNote")}</Text>
+              </Pressable>
+            </View>
+          )}
+        </>
+      ) : (
+        <View style={styles.state}>{ctl.error ? <LoadErrorView testID="crm.company.load-error" fail={ctl.error} onRetry={ctl.retry} /> : <Loading testID="crm.company.loading" />}</View>
+      )}
+    </View>
+  );
+}
+
+function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
+  const { c } = useTheme();
+  const t = useCrmT();
+  const dial = useDial(ctl.scope);
+  const [refreshing, setRefreshing] = useState(false);
+  const d = ctl.data!;
+  /** ปุ่มโทรของคนในบริษัท: ขอเบอร์ตอนกด (op contacts.get) — ถูกปิด/มองไม่เห็น = บอกในแถบ */
+  const callPerson = async (id: string) => {
+    if (!ctl.scope) return;
+    try {
+      const tel = await crmApi.phone(ctl.scope, id);
+      if (!tel) return ctl.say(t("noPhoneShown"), true);
+      if (!(await dial(id, null, tel))) ctl.say(t("cannotCall"), true);
+    } catch (e) {
+      ctl.say(isDenied(e) ? t("noPhoneShown") : t("failed"), true);
+    }
+  };
+  return (
+    <ScrollView
+      testID="crm.company.scroll"
+      style={cardStyles.fill}
+      contentContainerStyle={styles.page}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          tintColor={c.textMuted}
+          onRefresh={() => {
+            setRefreshing(true);
+            void ctl.reload().then(() => setRefreshing(false));
+          }}
+        />
+      }
+    >
+      <View style={styles.head}>
+        <View style={styles.bigAv}>
+          <Avatar name={d.name} />
+        </View>
+        <View style={cardStyles.mid}>
+          <Text testID="crm.company.name" accessibilityRole="header" selectable style={[styles.big, { color: c.text }]}>
+            {d.name}
+          </Text>
+          {d.industry ? <Text style={[cardStyles.s, { color: c.textDim }]}>{d.industry}</Text> : null}
+        </View>
+      </View>
+      {d.archived ? (
+        <View style={styles.chips}>
+          <Chip testID="crm.company.archived" tone="red" text={t("archivedChip")} />
+        </View>
+      ) : null}
+
+      {/* ตัวเลขจาก kpis: ดีลที่เปิดอยู่ · ค้างชำระ (เชื่อมบัญชีแล้ว) หรือยอดที่ปิดได้ */}
+      <View style={styles.kpis}>
+        <View testID="crm.company.kpi.open" style={[styles.kpi, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+          <Text style={[styles.kpiN, { color: c.text }]}>{d.openDeals}</Text>
+          <Text style={[cardStyles.s, { color: c.textDim }]}>{t("kpiOpen")}</Text>
+        </View>
+        <View testID="crm.company.kpi.money" style={[styles.kpi, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+          <Text style={[styles.kpiN, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>
+            {money(d.accountLinked ? d.outstandingSatang : d.wonValueSatang)}
+          </Text>
+          <Text style={[cardStyles.s, { color: c.textDim }]}>{t(d.accountLinked ? "kpiOwed" : "kpiWon")}</Text>
+        </View>
+      </View>
+
+      <Section title={t("peopleIn")} n={d.people.length} />
+      <List>
+        {d.people.length ? (
+          d.people.map((x, i) => (
+            <Pressable key={x.id} testID={`crm.company.person.${x.id}`} onPress={() => nav.contact(x.id)} accessibilityRole="button" style={[cardStyles.row, styles.rowTall, i > 0 && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+              <Avatar name={x.name} />
+              <View style={cardStyles.mid}>
+                <Text style={[cardStyles.t, { color: c.text }]} numberOfLines={1}>
+                  {x.name}
+                </Text>
+                <Text style={[cardStyles.s, { color: c.textDim }]} numberOfLines={1}>
+                  {[x.role, x.main ? t("mainContact") : null].filter(Boolean).join(" · ")}
+                </Text>
+              </View>
+              {x.canCall ? <CallBtn testID={`crm.company.call.${x.id}`} label={`${t("call")} ${x.name}`} onPress={() => void callPerson(x.id)} /> : null}
+            </Pressable>
+          ))
+        ) : (
+          <View style={cardStyles.row}>
+            <Text style={{ color: c.textDim, fontSize: 15 }}>{t("noPeopleHere")}</Text>
+          </View>
+        )}
+      </List>
+
+      <Section title={t("deals")} n={d.deals.length} />
+      <List>
+        {d.deals.length ? (
+          d.deals.map((x, i) => (
+            <Pressable key={x.id} testID={`crm.company.deal.${x.id}`} onPress={() => nav.deal(x.id)} accessibilityRole="button" style={[cardStyles.row, styles.rowTall, i > 0 && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+              <View style={cardStyles.mid}>
+                <Text style={[cardStyles.t, { color: c.text }]} numberOfLines={1}>
+                  {x.title}
+                </Text>
+                <Text style={[cardStyles.s, { color: c.textDim }]}>{x.stage}</Text>
+              </View>
+              <Text style={[styles.amt, { color: c.text }]}>{money(x.valueSatang)}</Text>
+            </Pressable>
+          ))
+        ) : (
+          <View style={cardStyles.row}>
+            <Text style={{ color: c.textDim, fontSize: 15 }}>{t("noDealsHere")}</Text>
+          </View>
+        )}
+      </List>
+
+      <List style={styles.gap12}>
+        <SoonRow first testID="crm.company.docs" label={t("docsOwed")} value={String(d.docs)} />
+        <SoonRow testID="crm.company.timeline" label={t("timeline")} value={String(d.moves)} />
+      </List>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  state: { flex: 1, paddingHorizontal: 20 },
+  page: { paddingHorizontal: 20, paddingBottom: 90 },
+  head: { flexDirection: "row", alignItems: "center", gap: 14, paddingTop: 4 },
+  bigAv: { transform: [{ scale: 1.35 }], marginHorizontal: 6 },
+  big: { fontSize: 24, lineHeight: 31, fontWeight: "700" },
+  chips: { flexDirection: "row", paddingTop: 12 },
+  kpis: { flexDirection: "row", gap: 12, paddingTop: 16 },
+  kpi: { flex: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 14 },
+  kpiN: { fontSize: 26, lineHeight: 33, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  rowTall: { minHeight: 62, paddingVertical: 9 },
+  amt: { fontSize: 17, lineHeight: 24, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  gap12: { marginTop: 12 },
+  float: { position: "absolute", left: 0, right: 0, height: 0, zIndex: 2 },
+  foot: { flexDirection: "row", gap: 10, paddingTop: 10, paddingHorizontal: 16, borderTopWidth: 1 },
+  btn: { flex: 1, height: 54, borderRadius: 27, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  btnT: { fontSize: 16, lineHeight: 23, fontWeight: "500" },
+});

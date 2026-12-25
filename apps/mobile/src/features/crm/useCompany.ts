@@ -1,0 +1,61 @@
+// บริษัทรายตัว: โหลด + เมนู ⋯ (แก้ไข · เปลี่ยนผู้ดูแล · เก็บเข้าคลัง/กู้คืน) + จดโน้ต
+import { useCallback, useEffect, useState } from "react";
+import { crmApi, type Scope } from "./api";
+import { emitChanged } from "./bus";
+import { useEntity } from "./useEntity";
+import type { CompanyFull, Owner } from "./wire";
+
+export type CompanySheetKind = "menu" | "edit" | "owner" | "archive" | "note";
+export type CompanyCtl = ReturnType<typeof useCompany>;
+
+export function useCompany(o: { companyId: string | null; sys: string | null; tenantId: string; who: string; onGone: () => void }) {
+  const id = o.companyId;
+  const e = useEntity<CompanyFull>({ id, sys: o.sys, tenantId: o.tenantId, who: o.who, open: (s: Scope, cid) => crmApi.company(s, cid), titleOf: (d) => d.name, goneText: "companyGone", onGone: o.onGone });
+  const [sheet, setSheet] = useState<CompanySheetKind | null>(null);
+  const [owners, setOwners] = useState<Owner[] | "error" | null>(null);
+  useEffect(() => {
+    setSheet(null);
+    setOwners(null);
+  }, [id]);
+  const { scope, act, store } = e;
+  useEffect(() => {
+    if (sheet !== "owner" || !scope || (owners && owners !== "error")) return;
+    let on = true;
+    crmApi.owners(scope).then(
+      (x) => on && setOwners(x),
+      () => on && setOwners("error"),
+    );
+    return () => {
+      on = false;
+    };
+  }, [sheet, scope, owners]);
+  const cid = id ?? "";
+  return {
+    ...e,
+    sheet,
+    setSheet,
+    owners,
+    retryOwners: useCallback(() => setOwners(null), []),
+    close: useCallback(() => setSheet(null), []),
+    edit: useCallback((body: Record<string, unknown>) => act("edit", body, (s, k) => crmApi.updateCompany(s, cid, body, k)), [act, cid]),
+    /** โอนแล้วตัวเองมองไม่เห็น (visible:false) = ปิดแผง + บอก + โหลดรายการใหม่ — ไม่ต้องรอโหลดซ้ำเจอ 404 */
+    setOwner: useCallback(
+      async (userId: string) => {
+        let hidden = false;
+        const err = await act("owner", userId, async (s, k) => {
+          const r = await crmApi.setCompanyOwner(s, cid, userId, k);
+          hidden = r.visible === false;
+        });
+        if (!err && hidden) {
+          emitChanged("contact", o.tenantId);
+          store?.gone();
+        }
+        return err;
+      },
+      [act, cid, store, o.tenantId],
+    ),
+    archive: useCallback((reason: string) => act("archive", reason, (s, k) => crmApi.archiveCompany(s, cid, reason, k)), [act, cid]),
+    restore: useCallback((reason: string) => act("restore", reason, (s, k) => crmApi.restoreCompany(s, cid, reason, k)), [act, cid]),
+    note: useCallback((text: string) => act("note", text, (s, k) => crmApi.noteOn(s, { companyId: cid }, text, k)), [act, cid]),
+  };
+}
