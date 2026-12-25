@@ -617,7 +617,7 @@ function StageTabs({ cols, page, ui, listRef, still, onPick, onHeight }: TabsPro
             }}
           >
             <View style={[styles.tab, { backgroundColor: i === page ? c.accent : c.chip.bg }]}>
-              <Text style={[styles.tabT, { color: i === page ? c.onAccent : c.chip.fg }]}>{`${x.name} ${x.count}`}</Text>
+              <Text style={[styles.tabT, { color: i === page ? c.onAccent : c.chip.fg }]}>{x.kind === "OPEN" ? `${x.name} ${x.count}` : x.name}</Text>
             </View>
             <DropRing ui={ui} index={i} />
           </Pressable>

@@ -67,3 +67,28 @@ export function attempt(newKey: () => string) {
 }
 /** ยังไม่รู้ผล ⇒ ส่งซ้ำด้วยคีย์เดิมไม่ได้ของซ้ำ */
 export const sameKey = (e: unknown): boolean => unanswered(e) || inProgress(e);
+
+/** ปุ่มบันทึกที่สร้างของได้ชิ้นเดียว: กดซ้ำระหว่างส่ง/หลังสำเร็จ (จอกำลังเลื่อนออก) = ไม่ทำอะไร · ล้ม = กดใหม่ได้ */
+export function saveOnce(newKey: () => string) {
+  const tries = attempt(newKey);
+  let state: "idle" | "busy" | "done" = "idle";
+  return {
+    start(): boolean {
+      if (state !== "idle") return false;
+      state = "busy";
+      return true;
+    },
+    keyFor: tries.keyFor,
+    fail(e: unknown): void {
+      tries.settled(e);
+      state = "idle";
+    },
+    /** ยังไม่ได้ส่งอะไร */
+    cancel(): void {
+      state = "idle";
+    },
+    done(): void {
+      state = "done";
+    },
+  };
+}

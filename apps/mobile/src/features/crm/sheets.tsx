@@ -7,7 +7,7 @@ import { shadow, useTheme } from "@/src/theme/index";
 import { useCrmT } from "./strings";
 import { CrmSheet } from "./ui";
 import type { Bar } from "./useBar";
-import type { Whose } from "./useDeals";
+import type { Whose } from "./whose";
 
 /** op deals.board (owner = ตัวเอง / ไม่ระบุ) */
 export function WhoseSheet({ open, whose, onPick, onClose }: { open: boolean; whose: Whose; onPick: (w: Whose) => void; onClose: () => void }) {

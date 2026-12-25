@@ -1,0 +1,66 @@
+// "ของฉัน / ทั้งทีม" ของจอดีล — ตัดสินว่าจะอ่านบอร์ดของใคร และมีดีลของคนอื่นให้ดูไหม (จากคำตอบของ deals.board เท่านั้น ไม่เดาจากบทบาท) — ล้วน ไม่แตะ React
+import type { Board, Loaded } from "./dealsStore";
+import { totalOf } from "./model";
+
+export type Whose = "mine" | "team";
+export type WhoseDeps = {
+  /** รหัสของตัวเอง · null = ไม่อยู่ในรายชื่อผู้ดูแล */
+  me(): Promise<string | null>;
+  /** ไม่ส่ง owner = ทุกดีลที่คนนี้เห็น */
+  board(owner?: string): Promise<Board>;
+  /** รู้ทีหลังว่ามีดีลของคนอื่น */
+  onTeam(): void;
+};
+
+export class WhoseReader {
+  private me: string | null | undefined;
+  /** ที่ผู้ใช้ขอ */
+  private view: Whose = "mine";
+  /** ที่อยู่บนจอ */
+  private seen: Whose | null = null;
+  private team = false;
+  constructor(private readonly deps: WhoseDeps) {}
+
+  /** ลองระบบใหม่ ⇒ รหัสของตัวเองต้องถามใหม่ */
+  reset(): void {
+    this.me = undefined;
+  }
+  /** คืน false = ขอแบบนี้อยู่แล้ว */
+  pick(w: Whose): boolean {
+    if (w === this.view) return false;
+    this.view = w;
+    return true;
+  }
+  shown(w: Whose): void {
+    this.seen = w;
+    this.view = w;
+  }
+
+  async read(): Promise<Loaded> {
+    const view = this.view;
+    try {
+      this.me ??= await this.deps.me();
+      if (!this.me) return { ...(await this.deps.board()), whose: "team", canTeam: false }; // ไม่มี "ของฉัน"
+      if (view === "team") return { ...(await this.deps.board()), whose: view, canTeam: true };
+      const mine = await this.deps.board(this.me);
+      if (!this.team) {
+        const ask = this.deps.board().then((all) => totalOf(all.cols) > totalOf(mine.cols));
+        // 🔴 ของตัวเองเป็นศูนย์: ห้ามบอกว่า "ยังไม่มีดีล" ก่อนรู้ว่าทั้งทีมก็ไม่มี — ถามไม่ได้ = โหลดไม่สำเร็จทั้งครั้ง (มีปุ่มลองใหม่)
+        if (totalOf(mine.cols) === 0) this.team = await ask;
+        else
+          ask.then(
+            (more) => {
+              if (!more) return;
+              this.team = true;
+              this.deps.onTeam();
+            },
+            () => {}, // ตัวเลือก "ทั้งทีม" แค่ยังไม่ขึ้น · โหลดครั้งหน้าถามใหม่
+          );
+      }
+      return { ...mine, whose: view, canTeam: this.team };
+    } catch (e) {
+      if (this.view === view && this.seen) this.view = this.seen; // เปลี่ยนไม่สำเร็จ ⇒ โหลดครั้งต่อไปยังเป็นชุดที่อยู่บนจอ
+      throw e;
+    }
+  }
+}

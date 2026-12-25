@@ -3,8 +3,8 @@
 //   🔴 งานที่รอส่งมีได้ทีละงาน = งานที่แถบย้อนกลับบนจอพูดถึงอยู่
 import { Live } from "./live";
 import type { Stage } from "./model";
-import { Moves, type Ask, type MoveBody, type MoveNotice } from "./moves";
-import { sendKeyed } from "./net";
+import { Moves, type Ask, type LateMove, type MoveBody, type MoveNotice } from "./moves";
+import { sendKeyed, statusOf } from "./net";
 
 export type Task = { id: string; title: string; at: string | null };
 export type Deal = {
@@ -20,7 +20,8 @@ export type Deal = {
   closeAt: string | null;
   owner: string | null;
   lines: number;
-  moves: number;
+  /** จำนวนความเคลื่อนไหว ("34+" = เซิร์ฟเวอร์ส่งมาแค่ส่วนล่าสุด) */
+  moves: string;
   lostReason: string | null;
 };
 /** tasks null = คนนี้ไม่มีสิทธิ์อ่านงาน */
@@ -45,6 +46,9 @@ export type DealDeps = {
   onWritten(): void;
   /** จอปิดไปแล้วแต่คำสั่งเพิ่งล้ม */
   onLate(what: "tick" | "note", title: string): void;
+  onLateMove(m: LateMove): void;
+  /** ดีลที่เปิดอยู่ถูกลบ/โอนไปจนมองไม่เห็นแล้ว — ครั้งเดียว · ข้อมูลบนจอถูกทิ้งแล้ว */
+  onGone(title: string): void;
 };
 
 export class DealStore {
@@ -68,7 +72,16 @@ export class DealStore {
         this.put();
       },
       fail: (e, first, quiet) => {
-        if (first) deps.onLoadError(e);
+        const s = statusOf(e);
+        if (this.base && (s === 404 || s === 403)) {
+          const { title } = this.base.deal;
+          this.base = null;
+          this.data = null;
+          this.wait = null; // ปิดงานของดีลที่มองไม่เห็นแล้วไม่ได้
+          deps.onLoadError(e);
+          return deps.onGone(title);
+        }
+        if (first || !this.base) deps.onLoadError(e);
         else if (!quiet) deps.onNotice({ kind: "failed", error: e });
       },
     });
@@ -84,6 +97,8 @@ export class DealStore {
       },
       notice: (n) => this.live.whenIdle(() => deps.onNotice(n)),
       ask: (a) => this.live.whenIdle(() => deps.onAsk(a)),
+      gone: () => !this.live.alive,
+      late: deps.onLateMove,
       denied: () => this.live.whenIdle(() => this.put()),
       begin: () => this.live.begin(),
       end: () => this.live.end(),
@@ -125,10 +140,16 @@ export class DealStore {
     this.put();
     this.deps.onNotice({ kind: "undone" });
   }
-  /** op activities.complete — เรียกเมื่อแถบย้อนกลับหมดเวลา/ถูกแทน · ออกจากจอ · แอปไปเบื้องหลัง */
-  commitTick(): void {
+  /** แอปเปลี่ยนสถานะ · คืน true = ส่งงานที่ติ๊กไปแล้ว ⇒ ต้องเก็บแถบย้อนกลับ
+   *  🔴 iOS แจ้ง "inactive" แค่ดึงศูนย์แจ้งเตือนลงมา — ยังไม่ได้ออกจากแอป ห้ามส่ง */
+  onApp(state: string): boolean {
+    if (state === "active") void this.live.load(true);
+    return state === "background" && this.commitTick();
+  }
+  /** op activities.complete — เรียกเมื่อแถบย้อนกลับหมดเวลา/ถูกแทน · ออกจากจอ · แอปไปเบื้องหลัง · คืน true = เพิ่งส่ง (ย้อนไม่ได้แล้ว) */
+  commitTick(): boolean {
     const w = this.wait;
-    if (!w) return;
+    if (!w) return false;
     this.wait = null;
     this.live.begin();
     sendKeyed(() => this.deps.complete(w.id, w.key), this.deps.sleep)
@@ -142,6 +163,7 @@ export class DealStore {
         this.deps.onNotice(no ? { kind: "cannot", what: "tick" } : { kind: "failed", error: e });
       })
       .finally(() => this.live.end());
+    return true;
   }
 
   /** op activities.log (NOTE) — ล้ม = โยนให้ช่องพิมพ์คืนข้อความ */

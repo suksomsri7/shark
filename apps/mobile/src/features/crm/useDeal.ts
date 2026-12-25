@@ -9,13 +9,14 @@ import { DealStore, type DealData, type DealNotice } from "./dealStore";
 import { draftOf, returnNote, takeNote } from "./drafts";
 import type { Ask, Extra } from "./moves";
 import { useCrmT } from "./strings";
-import { moveBar, useBar } from "./useBar";
+import { statusOf } from "./net";
+import { lateMoveText, moveBar, useBar } from "./useBar";
 import { missingOf } from "./wire";
 
 export type DealCtl = ReturnType<typeof useDeal>;
 
 /** `dealId` null = ยังไม่เปิด (แผงของแท็บเล็ต) */
-export function useDeal({ dealId, sys, tenantId }: { dealId: string | null; sys: string | null; tenantId: string }) {
+export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | null; sys: string | null; tenantId: string; /** ดีลถูกลบ/โอนจนมองไม่เห็น ⇒ ปิดจอ/แผง */ onGone: () => void }) {
   const t = useCrmT();
   const { user } = useAuth();
   const owner = `${user?.id ?? ""}:${tenantId}`;
@@ -29,6 +30,8 @@ export function useDeal({ dealId, sys, tenantId }: { dealId: string | null; sys:
   const { bar, show, close, clear } = useBar(() => storeRef.current?.commitTick());
   const tRef = useRef(t);
   tRef.current = t;
+  const goneRef = useRef(onGone);
+  goneRef.current = onGone;
 
   const store = useMemo(() => {
     if (!dealId) return null;
@@ -67,9 +70,21 @@ export function useDeal({ dealId, sys, tenantId }: { dealId: string | null; sys:
       onLoadError: (e) => setError(e === null ? null : loadFail(e)),
       onWritten: () => emitChanged("deal", tenantId),
       onLate: (what, title) => say({ owner, text: tRef.current(what === "tick" ? "lateTick" : "lateNote", { title }), bad: true }),
+      onLateMove: (m) => {
+        emitChanged("deal", tenantId); // จอดีลต้องแสดงขั้นจริง (ไม่ได้คำตอบ = อาจย้ายไปแล้วก็ได้)
+        say({ owner, text: lateMoveText(m, tRef.current), bad: true });
+      },
+      onGone: (title) => {
+        setData(null);
+        setAsk(null);
+        clear();
+        emitChanged("deal", tenantId); // การ์ดหายจากจอดีล
+        say({ owner, text: tRef.current("dealGone", { title }), bad: true });
+        goneRef.current();
+      },
     });
     return st;
-  }, [dealId, sys, tenantId, owner, show, close]);
+  }, [dealId, sys, tenantId, owner, show, close, clear]);
   storeRef.current = store;
 
   useEffect(() => {
@@ -89,7 +104,7 @@ export function useDeal({ dealId, sys, tenantId }: { dealId: string | null; sys:
     };
   }, [store, tenantId, clear]);
 
-  // กลับเข้าจอ/กลับจากแอปอื่น = ดึงใหม่ · ออกจากจอ/แอปไปเบื้องหลัง = ส่งงานที่ติ๊กไว้ทันที
+  // กลับเข้าจอ/กลับจากแอปอื่น = ดึงใหม่ · ออกจากจอ/แอปไปเบื้องหลัง = ส่งงานที่ติ๊กไว้ทันที แล้วเก็บแถบ "ย้อนกลับ" (ย้อนไม่ได้แล้ว)
   const seen = useRef<DealStore | null>(null);
   useFocusEffect(
     useCallback(() => {
@@ -97,29 +112,37 @@ export function useDeal({ dealId, sys, tenantId }: { dealId: string | null; sys:
       if (seen.current === store) void store.live.load(true); // ครั้งแรกโหลดจาก effect ข้างบนแล้ว
       seen.current = store;
       const sub = AppState.addEventListener("change", (s) => {
-        if (s === "active") void store.live.load(true);
-        else store.commitTick();
+        if (store.onApp(s)) clear();
       });
       return () => {
         sub.remove();
-        store.commitTick();
+        if (store.commitTick()) clear();
       };
-    }, [store]),
+    }, [store, clear]),
   );
 
   // เบอร์ของผู้ติดต่อหลัก — มาทีหลังได้ · อ่านไม่ได้/ถูกปิดตามสิทธิ์ = ไม่มีปุ่มโทร
   const contactId = data?.deal.contact.id ?? null;
+  //   สะดุด (เน็ต/เซิร์ฟเวอร์) = ถามใหม่เมื่อข้อมูลดีลขยับครั้งถัดไป เช่นดึงลงเพื่อรีเฟรช
+  const known = !!phone && phone.contactId === contactId;
+  const asking = useRef<string | null>(null);
+  const wanted = useRef(contactId);
+  wanted.current = contactId;
   useEffect(() => {
-    if (!scope || !contactId) return;
-    let on = true;
+    if (!scope || !contactId || !data || known || asking.current === contactId) return;
+    asking.current = contactId;
+    const put = (tel: string | null) => {
+      if (wanted.current === contactId) setPhone({ contactId, tel });
+    };
     crmApi
       .phone(scope, contactId)
-      .then((tel) => on && setPhone({ contactId, tel }))
-      .catch(() => {});
-    return () => {
-      on = false;
-    };
-  }, [scope, contactId]);
+      .then(put, (e: unknown) => {
+        if (statusOf(e) === 404 || statusOf(e) === 403) put(null);
+      })
+      .finally(() => {
+        if (asking.current === contactId) asking.current = null;
+      });
+  }, [scope, contactId, data, known]);
 
   const draft = draftOf(owner, dealId ?? "");
   return {
@@ -135,7 +158,10 @@ export function useDeal({ dealId, sys, tenantId }: { dealId: string | null; sys:
       u?.();
     },
     warn: useCallback((text: string) => show({ text, bad: true }), [show]),
-    retry: useCallback(() => void store?.live.load(), [store]),
+    retry: useCallback(() => {
+      setError(null); // กลับไปเป็น "กำลังโหลด" ทันที
+      void store?.live.load();
+    }, [store]),
     reload: useCallback(() => store?.live.load() ?? Promise.resolve(), [store]),
     move: useCallback((to: string) => store?.move(to), [store]),
     tick: useCallback((id: string) => store?.tick(id), [store]),

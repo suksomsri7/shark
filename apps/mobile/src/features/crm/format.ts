@@ -19,6 +19,8 @@ export function typedBaht(raw: string): string {
   const cents = dot < 0 ? "" : `.${x.slice(dot + 1).replace(/\./g, "").slice(0, 2)}`;
   return `${(whole || (cents ? "0" : "")).replace(/\B(?=(\d{3})+$)/g, ",")}${cents}`;
 }
+/** เพดานมูลค่าต่อดีลของเซิร์ฟเวอร์ (crm/deals-shared.ts DEAL_VALUE_MAX_SATANG) */
+export const DEAL_MAX_SATANG = 2_000_000_000;
 /** บาทที่พิมพ์ → สตางค์ (เปลี่ยนหน่วยอย่างเดียว) · ว่าง = null */
 export function satangOf(typed: string): number | null {
   const x = typed.replace(/,/g, "");

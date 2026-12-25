@@ -29,12 +29,16 @@ export type ApiDeal = {
   deal: { id: string; title: string; valueSatang: number; stageId: string; expectedCloseAt: string | null; nextStep: string | null };
   stages: ApiStage[];
   lines: unknown[];
-  timeline: unknown[];
+  timeline: { kind?: string }[];
   company: { name: string } | null;
   contact: { id: string; name: string };
   owner: { name: string } | null;
   lostReason: { label: string } | null;
 };
+/** เซิร์ฟเวอร์ใส่กิจกรรมในไทม์ไลน์แค่ 30 รายการล่าสุด ⇒ ถึงเพดาน = มี + ต่อท้าย */
+const TIMELINE_ACTS = 30;
+const movesOf = (x: ApiDeal["timeline"]) => `${x.length}${x.filter((i) => i.kind === "ACTIVITY").length >= TIMELINE_ACTS ? "+" : ""}`;
+
 export const dealOf = (d: ApiDeal): Deal => ({
   id: d.deal.id,
   title: d.deal.title,
@@ -47,7 +51,7 @@ export const dealOf = (d: ApiDeal): Deal => ({
   closeAt: d.deal.expectedCloseAt,
   owner: d.owner?.name ?? null,
   lines: d.lines?.length ?? 0,
-  moves: d.timeline?.length ?? 0,
+  moves: movesOf(d.timeline ?? []),
   lostReason: d.lostReason?.label ?? null,
 });
 
@@ -59,7 +63,7 @@ export const tasksOf = (items: ApiActivity[]): Task[] =>
 export type StageField = { key: string; label: string; type: string | null; choices: { value: string; label: string }[]; fillable: boolean };
 export type LostReason = { id: string; label: string };
 
-/** ช่องที่ขั้นยังขาด — TODO(ฐาน): ตอนนี้ซองของ 409 ไม่มี `details` จึงแยกจาก hint "missing: a, b" */
+/** ช่องที่ขั้นยังขาด · [] = อ่านรายชื่อไม่ออก ⇒ จอแสดงข้อความของเซิร์ฟเวอร์แทนการเปิดแผ่น — TODO(ฐาน): ตอนนี้ซองของ 409 ไม่มี `details` จึงแยกจาก hint "missing: a, b" */
 export function missingOf(e: unknown): string[] {
   const hint = typeof e === "object" && e !== null ? (e as { hint?: unknown }).hint : null;
   const m = typeof hint === "string" ? /^missing:\s*(.+)$/.exec(hint.trim()) : null;

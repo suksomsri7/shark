@@ -1,17 +1,17 @@
 // ต่อ DealsStore เข้ากับ React: หาระบบ · "ของฉัน/ทั้งทีม" · แถบข้อความ — ตรรกะโหลด/ย้าย/ถอย/ย้อนกลับ อยู่ใน dealsStore.ts + moves.ts
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useFocusEffect } from "expo-router";
 import { crmApi, crmSystems, loadFail, newKey, openIn, type LoadFail, type Scope } from "./api";
-import { emitChanged, onChanged } from "./bus";
-import { DealsStore, type Board, type DealsData } from "./dealsStore";
-import { totalOf } from "./model";
+import { emitChanged, onChanged, say as tell } from "./bus";
+import { DealsStore, type DealsData } from "./dealsStore";
 import type { Ask, Extra, MoveNotice } from "./moves";
 import { useCrmT } from "./strings";
-import { moveBar, useBar } from "./useBar";
+import { lateMoveText, moveBar, useBar } from "./useBar";
+import { WhoseReader, type Whose } from "./whose";
 import { missingOf } from "./wire";
 
-export type Whose = "mine" | "team";
-
-export function useDeals(tenantId: string, sysParam: string | null) {
+/** `owner` = คน+ร้าน (คีย์ของข้อความข้ามจอ) */
+export function useDeals(tenantId: string, sysParam: string | null, owner: string) {
   const t = useCrmT();
   const [data, setData] = useState<DealsData | null>(null);
   const [error, setError] = useState<LoadFail | null>(null);
@@ -19,65 +19,52 @@ export function useDeals(tenantId: string, sysParam: string | null) {
   const [title, setTitle] = useState("CRM");
   const [systemId, setSystemId] = useState<string | null>(sysParam);
   const [ask, setAsk] = useState<Ask | null>(null);
-  const [whose, setWhose] = useState<Whose>("mine");
-  /** มีดีลของคนอื่นให้ดูไหม — รู้จากคำตอบของ deals.board เอง (ไม่เดาจากบทบาท) */
-  const [canTeam, setCanTeam] = useState(false);
   const { bar, show, close, clear } = useBar();
   const tRef = useRef(t);
   tRef.current = t;
+  const ownerRef = useRef(owner);
+  ownerRef.current = owner;
+  /** จอดีลอยู่ข้างหน้าไหม — ถูกจอดีลรายตัวบังอยู่ = ข้อความต้องไปรอที่ bus ไม่ใช่แถบที่ไม่มีใครเห็น */
+  const front = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      front.current = true;
+      return () => {
+        front.current = false;
+      };
+    }, []),
+  );
 
   // ตัวเก็บสถานะหนึ่งตัวต่อหนึ่งจอ (จอผูก key กับร้าน+ระบบ)
   const [{ store, pick }] = useState(() => {
     let sys = sysParam;
-    let me: string | null | undefined;
-    let view: Whose = "mine";
     const scope = (): Scope => ({ tenantId, systemId: sys! });
-    const read = async (): Promise<Board> => {
-      me ??= await crmApi.me(scope());
-      if (!me) return crmApi.board(scope()); // ไม่อยู่ในรายชื่อผู้ดูแล = ไม่มี "ของฉัน"
-      return crmApi.board(scope(), view === "mine" ? me : undefined);
-    };
-    /** ถามเบื้องหลังว่ามองเห็นดีลนอกเหนือของตัวเองไหม — พลาดได้ (ตัวเลือก "ทั้งทีม" แค่ยังไม่ขึ้น) */
-    const probe = (mine: Board) => {
-      if (!me) {
-        st.live.whenIdle(() => setWhose("team"));
-        return;
-      }
-      if (view !== "mine") return;
-      crmApi
-        .board(scope())
-        .then((all) => {
-          const more = totalOf(all.cols) > totalOf(mine.cols);
-          st.live.whenIdle(() => setCanTeam((was) => was || more));
-        })
-        .catch(() => {});
-    };
+    const reader = new WhoseReader({
+      me: () => crmApi.me(scope()),
+      board: (owner) => crmApi.board(scope(), owner),
+      onTeam: () => st.teamSeen(),
+    });
     const st: DealsStore = new DealsStore({
       board: async () => {
-        let b: Board;
-        if (sys) b = await read();
-        else {
-          const r = await openIn(tenantId, null, async (s) => {
-            sys = s.systemId;
-            me = undefined;
-            try {
-              return await read();
-            } catch (e) {
-              sys = null;
-              throw e;
-            }
-          });
-          sys = r.systemId;
-          setSystemId(r.systemId);
-          b = r.value;
-        }
-        probe(b);
-        return b;
+        if (sys) return reader.read();
+        const r = await openIn(tenantId, null, async (s) => {
+          sys = s.systemId;
+          reader.reset();
+          try {
+            return await reader.read();
+          } catch (e) {
+            sys = null;
+            throw e;
+          }
+        });
+        sys = r.systemId;
+        setSystemId(r.systemId);
+        return r.value;
       },
       send: (dealId, body, key) => crmApi.move(scope(), dealId, body, key),
       missingOf,
       newKey,
-      nowMs: () => Date.now(),
+      nowMs: () => Math.floor(Date.now() / 60_000) * 60_000, // เป็น prop ของทุกการ์ด ⇒ ปัดเป็นนาที โหลดใหม่แล้วการ์ดที่ไม่เปลี่ยนไม่ต้องวาดซ้ำ
       sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
       onData: setData,
       onNotice: (n: MoveNotice) => show(moveBar(n, tRef.current, (op) => st.moves.undo(op))),
@@ -87,12 +74,12 @@ export function useDeals(tenantId: string, sysParam: string | null) {
       },
       onLoadError: (e) => setError(e === null ? null : loadFail(e)),
       onWritten: () => emitChanged("deals", tenantId),
+      onShown: (w) => reader.shown(w),
+      hidden: () => !front.current,
+      onLate: (m) => tell({ owner: ownerRef.current, text: lateMoveText(m, tRef.current), bad: true }),
     });
-    const choose = (w: Whose) => {
-      view = w;
-      setWhose(w);
-      return st.live.load();
-    };
+    // ป้ายตัวกรองมาจากข้อมูลที่ขึ้นจอแล้ว (data.whose) — ระหว่างรอ/โหลดล้ม ป้ายยังเป็นของชุดเดิม
+    const choose = (w: Whose) => (reader.pick(w) ? st.live.load() : Promise.resolve());
     return { store: st, pick: choose };
   });
   useEffect(() => {
@@ -129,8 +116,8 @@ export function useDeals(tenantId: string, sysParam: string | null) {
       u?.();
     },
     say: useCallback((text: string, bad: boolean) => show({ text, bad }), [show]),
-    whose,
-    canTeam,
+    whose: data?.whose ?? "mine",
+    canTeam: !!data?.canTeam,
     pickWhose: useCallback(
       async (w: Whose) => {
         setRefreshing(true);
@@ -140,6 +127,11 @@ export function useDeals(tenantId: string, sysParam: string | null) {
       [pick],
     ),
     load: useCallback((quiet = false) => store.live.load(quiet), [store]),
+    /** ปุ่มลองใหม่บนจอผิดพลาด: กลับไปเป็น "กำลังโหลด" ทันที */
+    retry: useCallback(() => {
+      setError(null);
+      void store.live.load();
+    }, [store]),
     refreshing,
     refresh: useCallback(async () => {
       setRefreshing(true);

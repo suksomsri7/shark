@@ -1,7 +1,8 @@
 // แถบข้อความล่างจอ (ผลการทำ · ย้อนกลับ · ข้อผิดพลาด) หายเองใน 5 วินาที
 import { useCallback, useEffect, useRef, useState } from "react";
 import { crmErrorText } from "./api";
-import type { MoveNotice, MoveOp } from "./moves";
+import type { LateMove, MoveNotice, MoveOp } from "./moves";
+import { codeOf, unanswered } from "./net";
 import type { CrmT } from "./strings";
 
 export type Bar = { id: number; text: string; bad?: boolean; undo?: () => void };
@@ -47,4 +48,13 @@ export function moveBar(n: MoveNotice, t: CrmT, undo: (op: MoveOp) => void): Omi
     case "failed":
       return { text: crmErrorText(n.error), bad: true };
   }
+}
+
+/** ย้ายไม่สำเร็จหลังออกจากจอ — ต้องบอกว่าดีลไหน เพราะผู้ใช้ไม่ได้มองดีลนั้นอยู่แล้ว */
+export function lateMoveText(m: LateMove, t: CrmT): string {
+  const title = m.others ? t("andMore", { title: m.title, n: m.others }) : `“${m.title}”`;
+  const v = { title, to: m.to };
+  if (m.error === null) return t("lateMove", v);
+  if (codeOf(m.error) === "stage_requirements") return t("lateNeed", v);
+  return unanswered(m.error) ? t("lateUnsure", v) : `${t("lateMove", v)} · ${crmErrorText(m.error)}`;
 }

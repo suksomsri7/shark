@@ -13,8 +13,8 @@ import { crmApi, crmErrorText, isDenied, newKey, openIn, type NewDeal, type Scop
 import { say } from "@/src/features/crm/bus";
 import { ContactPick } from "@/src/features/crm/ContactPick";
 import { DayBox, MonthPick } from "@/src/features/crm/DayPick";
-import { satangOf, typedBaht } from "@/src/features/crm/format";
-import { attempt } from "@/src/features/crm/net";
+import { DEAL_MAX_SATANG, satangOf, typedBaht } from "@/src/features/crm/format";
+import { saveOnce } from "@/src/features/crm/net";
 import { useCrmT } from "@/src/features/crm/strings";
 import { CrmTopBar } from "@/src/features/crm/TopBar";
 import { CrmSheet, CtaButton } from "@/src/features/crm/ui";
@@ -49,10 +49,12 @@ function Form({ sys, pl, activeTenantId }: { sys: string | null; pl: string | nu
   const [day, setDay] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"who" | "day" | null>(null);
   const [focus, setFocus] = useState<"title" | "value" | null>(null);
-  const [bad, setBad] = useState<{ title?: string; who?: string }>({});
+  const [bad, setBad] = useState<{ title?: string; who?: string; value?: string }>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [tries] = useState(() => attempt(newKey));
+  /** โหลดขั้นเริ่มต้นไม่สำเร็จ — ยังเลือกลูกค้าไม่ได้จนกว่าจะลองใหม่สำเร็จ */
+  const [stuck, setStuck] = useState<string | null>(null);
+  const [once] = useState(() => saveOnce(newKey));
   const on = useRef(true);
   useLekaaFabHidden(true);
   useFocusEffect(
@@ -62,45 +64,57 @@ function Form({ sys, pl, activeTenantId }: { sys: string | null; pl: string | nu
   );
 
   const prepare = useCallback(async () => {
-    const r = await openIn(tenantId, sys, (s) => crmApi.pipelines(s));
-    const next = { scope: { tenantId, systemId: r.systemId }, start: startOf(r.value, pl) };
-    if (on.current) setAt(next);
-    return next;
+    setStuck(null);
+    try {
+      const r = await openIn(tenantId, sys, (s) => crmApi.pipelines(s));
+      const next = { scope: { tenantId, systemId: r.systemId }, start: startOf(r.value, pl) };
+      if (on.current) setAt(next);
+      return next;
+    } catch (e) {
+      if (on.current) setStuck(crmErrorText(e));
+      throw e;
+    }
   }, [tenantId, sys, pl]);
+  const retry = useCallback(() => void prepare().catch(() => {}), [prepare]); // ข้อความอยู่ใน stuck แล้ว
   useEffect(() => {
     on.current = true;
-    prepare().catch((e: unknown) => on.current && setError(crmErrorText(e)));
+    retry();
     return () => {
       on.current = false;
     };
-  }, [prepare]);
+  }, [retry]);
 
   const close = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/crm/n", params: sys ? { sys } : {} }));
   const save = async () => {
-    if (busy) return;
     const name = title.trim();
-    const miss = { ...(name ? {} : { title: t("needName") }), ...(who ? {} : { who: t("needCustomer") }) };
-    setBad(miss);
-    if (!name || !who) return;
+    const satang = satangOf(value);
+    const over = satang !== null && satang > DEAL_MAX_SATANG;
+    setBad({ ...(name ? {} : { title: t("needName") }), ...(who ? {} : { who: t("needCustomer") }), ...(over ? { value: t("tooMuch") } : {}) });
+    if (!name || !who || over) return;
+    if (!once.start()) return; // กำลังส่ง หรือบันทึกแล้วและจอกำลังเลื่อนออก
     setBusy(true);
     setError(null);
+    let sent = false;
     try {
-      const { scope, start } = at ?? (await prepare()); // เปิดฟอร์มตอนเน็ตหลุด: หาขั้นเริ่มต้นใหม่ตอนบันทึก
+      const { scope, start } = at?.start ? at : await prepare(); // ยังไม่มีขั้นเริ่มต้น: ถามใหม่ทุกครั้งที่กดบันทึก
       if (!start) {
+        once.cancel();
         setError(t("noStagesSub"));
+        setBusy(false);
         return;
       }
-      const satang = satangOf(value);
       const body: NewDeal = { pipelineId: start.pipelineId, title: name, contactId: who.id, ...(satang === null ? {} : { valueSatang: satang }), ...(day ? { expectedCloseAt: day } : {}) };
-      await crmApi.create(scope, body, tries.keyFor(body));
-      tries.settled();
+      sent = true;
+      await crmApi.create(scope, body, once.keyFor(body));
+      once.done(); // สำเร็จแล้วไม่คืนปุ่ม: แตะซ้ำระหว่างจอเลื่อนออก = ไม่มีดีลใบที่สอง
       say({ owner: `${user?.id ?? ""}:${tenantId}`, text: t("created", { title: name }), bad: false });
       if (on.current) close();
     } catch (e) {
-      tries.settled(e);
-      if (on.current) setError(isDenied(e) ? t("cannotCreate") : crmErrorText(e));
-    } finally {
-      if (on.current) setBusy(false);
+      once.fail(e);
+      const why = isDenied(e) ? t("cannotCreate") : crmErrorText(e);
+      if (!on.current) return say({ owner: `${user?.id ?? ""}:${tenantId}`, text: t("lateCreate", { title: name, why }), bad: true }); // ปิดฟอร์มไปก่อนรู้ผล
+      if (sent) setError(why); // เตรียมฟอร์มไม่สำเร็จ = บอกพร้อมปุ่มลองใหม่ใน stuck แล้ว
+      setBusy(false);
     }
   };
 
@@ -140,7 +154,7 @@ function Form({ sys, pl, activeTenantId }: { sys: string | null; pl: string | nu
 
             {label(t("customer"))}
             {/* op: contacts.search */}
-            <Pressable testID="crm.new-deal.customer" disabled={!at} onPress={() => setSheet("who")} accessibilityRole="button" accessibilityLabel={`${t("customer")} ${who?.name ?? t("pickCustomer")}`} style={[styles.field, styles.line, edge(sheet === "who", !!bad.who)]}>
+            <Pressable testID="crm.new-deal.customer" onPress={() => (at ? setSheet("who") : stuck ? retry() : undefined)} accessibilityState={{ busy: !at && !stuck }} accessibilityRole="button" accessibilityLabel={`${t("customer")} ${who?.name ?? t("pickCustomer")}`} style={[styles.field, styles.line, edge(sheet === "who", !!bad.who)]}>
               <Text style={[styles.lineT, who ? styles.set : null, { color: who ? c.text : c.textDim }]} numberOfLines={1}>
                 {who ? [who.name, who.company].filter(Boolean).join(" · ") : t("pickCustomer")}
               </Text>
@@ -153,14 +167,18 @@ function Form({ sys, pl, activeTenantId }: { sys: string | null; pl: string | nu
               testID="crm.new-deal.value"
               accessibilityLabel={t("value")}
               value={value}
-              onChangeText={(x) => setValue(typedBaht(x))}
+              onChangeText={(x) => {
+                setValue(typedBaht(x));
+                if (bad.value) setBad((b) => ({ ...b, value: undefined }));
+              }}
               keyboardType="decimal-pad"
               placeholder="0"
               placeholderTextColor={c.textDim}
               onFocus={() => setFocus("value")}
               onBlur={() => setFocus(null)}
-              style={[styles.field, value ? styles.set : null, { color: c.text }, edge(focus === "value")]}
+              style={[styles.field, value ? styles.set : null, { color: c.text }, edge(focus === "value", !!bad.value)]}
             />
+            {wrong(bad.value, "value")}
 
             {label(t("needClose"))}
             <DayBox testID="crm.new-deal.close-at" label={t("needClose")} day={day} empty={t("noDate")} open={sheet === "day"} onPress={() => setSheet("day")} />
@@ -170,6 +188,15 @@ function Form({ sys, pl, activeTenantId }: { sys: string | null; pl: string | nu
             </Pressable>
             {at?.start ? <Text style={[styles.note, { color: c.textDim }]}>{t("startsAt", { stage: at.start.stage })}</Text> : null}
             {wrong(error ?? undefined, "save")}
+            {stuck ? (
+              // op: pipelines.list
+              <View testID="crm.new-deal.stuck">
+                {wrong(stuck, "load")}
+                <Pressable testID="crm.new-deal.retry" onPress={retry} accessibilityRole="button" style={styles.moreHit}>
+                  <Text style={[styles.more, { color: c.text }]}>{t("retry")}</Text>
+                </Pressable>
+              </View>
+            ) : null}
           </ScrollView>
           {/* op: deals.create */}
           <View style={[styles.cta, wide && styles.ctaWide]}>

@@ -235,7 +235,7 @@ function Main({ ctl, data }: { ctl: DealCtl; data: DealData }) {
 
       <List style={styles.gap12}>
         <SoonRow first testID="crm.deal.lines" label={t("linesDocs")} value={t("itemCount", { n: deal.lines })} />
-        <SoonRow testID="crm.deal.timeline" label={t("timeline")} value={String(deal.moves)} />
+        <SoonRow testID="crm.deal.timeline" label={t("timeline")} value={deal.moves} />
       </List>
     </ScrollView>
   );

@@ -51,15 +51,15 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
   const wide = useWideScreen();
   const router = useRouter();
   const { user } = useAuth();
-  const d = useDeals(tenantId, sys);
+  const owner = `${user?.id ?? ""}:${tenantId}`;
+  const d = useDeals(tenantId, sys, owner);
   const { data, load, say } = d;
   const [page, setPage] = useState(col ?? 0);
   const [dragging, setDragging] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const panel = useDealPanel<string>(); // ดีลในแผงขวา (แท็บเล็ต)
   const openId = panel.item;
-  const deal = useDeal({ dealId: openId, sys: d.systemId, tenantId });
-  const owner = `${user?.id ?? ""}:${tenantId}`;
+  const deal = useDeal({ dealId: openId, sys: d.systemId, tenantId, onGone: panel.close });
   useLekaaFabHidden(true);
   useFocusEffect(
     useCallback(() => {
@@ -73,8 +73,9 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
   useFocusEffect(useCallback(() => onSay(owner, (s) => say(s.text, s.bad)), [owner, say]));
 
   // iOS 26 ปัดย้อนกลับได้ทั้งจอ — ปิดระหว่างยกการ์ด (ลากไปทางขวาจะกลายเป็นออกจากจอ) และขณะแผงเปิด (ปิดด้วย x)
+  //   แผ่นย้ายขั้นเปิดอยู่ก็ปิดด้วย: ปัดออกกลางการส่ง = ไม่เห็นผล · จอแคบที่ดีลเต็มจออยู่: ปัดแล้วต้องไม่ออกจากโซน
   //   โซนนี้ซ้อนอยู่ใน Stack ของ crm/_layout เดิม ⇒ ต้องปิดของตัวแม่ด้วย
-  const still = dragging || panel.open;
+  const still = dragging || panel.open || (!!openId && !wide) || !!d.ask || !!deal.ask;
   const parent = useNavigation().getParent();
   useEffect(() => {
     parent?.setOptions({ gestureEnabled: !still } as object);
@@ -127,7 +128,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
       />
       {wide ? null : tabs}
       {!data ? (
-        <View style={styles.state}>{d.error ? <LoadErrorView testID="crm.deals.load-error" fail={d.error} onRetry={() => void load()} /> : <Loading testID="crm.deals.loading" />}</View>
+        <View style={styles.state}>{d.error ? <LoadErrorView testID="crm.deals.load-error" fail={d.error} onRetry={d.retry} /> : <Loading testID="crm.deals.loading" />}</View>
       ) : blank || !cols.length ? (
         <View testID="crm.deals.empty" style={[styles.state, styles.empty]}>
           <Text style={[styles.emptyT, { color: c.text }]}>{t(cols.length ? "noDeals" : "noStages")}</Text>
@@ -182,7 +183,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
         onClose={() => setChoosing(false)}
         onPick={(w) => {
           setChoosing(false);
-          if (w !== d.whose) void d.pickWhose(w);
+          void d.pickWhose(w);
         }}
       />
       <MoveSheets ask={d.ask} scope={d.scope} onConfirm={d.confirm} onClose={d.closeAsk} />

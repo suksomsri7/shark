@@ -1,13 +1,16 @@
 // สถานะของจอดีล: จอ = base (เซิร์ฟเวอร์ยืนยันแล้ว) + คำสั่งย้ายที่ยังไม่รู้ผล (moves.ops) เสมอ — ล้วน ไม่แตะ React
 import { Live } from "./live";
 import { locate, placeDeal, reuse, type StageCol } from "./model";
-import { Moves, type Ask, type MoveBody, type MoveNotice } from "./moves";
+import { Moves, type Ask, type LateMove, type MoveBody, type MoveNotice } from "./moves";
+import type { Whose } from "./whose";
 
 export type Board = { pipelineId: string; cols: StageCol[] };
-export type DealsData = Board & { canMove: boolean; now: number };
+/** whose = ข้อมูลชุดนี้เป็นของใคร (ป้ายตัวกรองอ่านจากตรงนี้เท่านั้น) · canTeam = มีดีลของคนอื่นให้ดู */
+export type Loaded = Board & { whose: Whose; canTeam: boolean };
+export type DealsData = Loaded & { canMove: boolean; now: number };
 
 export type DealsDeps = {
-  board(): Promise<Board>;
+  board(): Promise<Loaded>;
   send(dealId: string, body: MoveBody, key: string): Promise<unknown>;
   missingOf(e: unknown): string[];
   newKey(): string;
@@ -19,22 +22,28 @@ export type DealsDeps = {
   onLoadError(e: unknown | null): void;
   /** ย้ายสำเร็จที่เซิร์ฟเวอร์ — แผงดีลที่เปิดอยู่ข้าง ๆ ต้องโหลดใหม่ */
   onWritten(): void;
+  /** ชุดข้อมูลของใครขึ้นจอแล้ว */
+  onShown(whose: Whose): void;
+  /** จอนี้ถูกจออื่นบังอยู่ (ยังไม่ถูกถอด) */
+  hidden(): boolean;
+  onLate(m: LateMove): void;
 };
 
 export class DealsStore {
   data: DealsData | null = null;
-  readonly live: Live<Board>;
+  readonly live: Live<Loaded>;
   readonly moves: Moves;
   private base: StageCol[] = [];
 
   constructor(private readonly deps: DealsDeps) {
-    this.live = new Live<Board>({
+    this.live = new Live<Loaded>({
       fetch: () => deps.board(),
       sleep: deps.sleep,
       accept: (b) => {
         this.base = b.cols;
         deps.onLoadError(null);
-        this.put({ pipelineId: b.pipelineId, cols: reuse(this.data?.cols ?? [], this.view()), canMove: !this.moves.off, now: deps.nowMs() });
+        deps.onShown(b.whose);
+        this.put({ whose: b.whose, canTeam: b.canTeam || (this.data?.canTeam ?? false), pipelineId: b.pipelineId, cols: reuse(this.data?.cols ?? [], this.view()), canMove: !this.moves.off, now: deps.nowMs() });
       },
       fail: (e, first, quiet) => {
         if (first) deps.onLoadError(e);
@@ -53,6 +62,8 @@ export class DealsStore {
       },
       notice: (n) => this.live.whenIdle(() => deps.onNotice(n)),
       ask: (a) => this.live.whenIdle(() => deps.onAsk(a)),
+      gone: () => !this.live.alive || deps.hidden(),
+      late: deps.onLate,
       denied: () => this.live.whenIdle(() => this.data && this.put({ ...this.data, canMove: false })),
       begin: () => this.live.begin(),
       end: () => this.live.end(),
@@ -69,6 +80,11 @@ export class DealsStore {
   }
   private draw(): void {
     if (this.data) this.put({ ...this.data, cols: reuse(this.data.cols, this.view()) });
+  }
+
+  /** ถามเบื้องหลังแล้วพบว่ามีดีลของคนอื่น */
+  teamSeen(): void {
+    this.live.whenIdle(() => this.data && !this.data.canTeam && this.put({ ...this.data, canTeam: true }));
   }
 
   /** ลากไปวางขั้นอื่น */

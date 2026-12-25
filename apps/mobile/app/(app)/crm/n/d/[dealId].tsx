@@ -1,8 +1,8 @@
 // ดีลรายตัวเต็มจอ (C3 · แบบ Deal.png) — โทรศัพท์เปิดจากจอดีล · แท็บเล็ตปกติเปิดเป็นแผงในจอดีล มาที่นี่เฉพาะลิงก์ตรง
 //   params: dealId · ?sys=<systemId> (ไม่มี = หาเอง)
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { AiryScreen } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
@@ -27,17 +27,26 @@ function DealScreen({ dealId, sys, activeTenantId }: { dealId: string; sys: stri
   const wide = useWideScreen();
   const [tenantId] = useState(activeTenantId); // ดีลเป็นของร้านที่เปิดอยู่ตอนเข้าจอ
   const sameShop = tenantId === activeTenantId;
-  const ctl = useDeal({ dealId, sys, tenantId });
+  const close = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/crm/n", params: sys ? { sys } : {} }));
+  const ctl = useDeal({ dealId, sys, tenantId, onGone: close });
+  // แผ่นย้ายขั้นเปิดอยู่ = ปัดย้อนกลับไม่ได้ (iOS ปัดออกได้ระหว่าง "กำลังปิดดีล…") · โซนซ้อนสองชั้น ปิดของตัวแม่ด้วย
+  const still = !!ctl.ask;
+  const parent = useNavigation().getParent();
+  useEffect(() => {
+    if (!still) return;
+    parent?.setOptions({ gestureEnabled: false } as object);
+    return () => parent?.setOptions({ gestureEnabled: true } as object);
+  }, [parent, still]);
   useLekaaFabHidden(true);
   useFocusEffect(
     useCallback(() => {
       if (!sameShop) router.dismissTo("/crm/n");
     }, [sameShop, router]),
   );
-  const close = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/crm/n", params: sys ? { sys } : {} }));
   if (!sameShop) return null;
   return (
     <View style={styles.root}>
+      <Stack.Screen options={{ gestureEnabled: !still }} />
       <AiryScreen testID="crm.deal" topBar={wide ? <SecTopBar zone="systems" activePath={sys ? `/app/sys/${sys}` : null} showPlus={false} /> : undefined}>
         <DealBody ctl={ctl} wide={wide} onClose={close} />
       </AiryScreen>
