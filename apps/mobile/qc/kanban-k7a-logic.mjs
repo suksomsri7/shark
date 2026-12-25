@@ -21,7 +21,7 @@ const STUB = {
   "@/src/api/client": "export class ApiError extends Error { constructor(s, c, d) { super(c); this.status = s; this.code = c; this.detail = d; } } export const BASE_URL = 'http://x'; export const api = async () => ({ items: [] });",
 };
 await build({
-  stdin: { contents: ["settingsStore", "wire", "menus", "strings", "net", "api"].map((f) => `export * from "./${f}.ts";`).join("\n"), resolveDir: SRC, loader: "ts" },
+  stdin: { contents: ["settingsStore", "wire", "people", "menus", "strings", "net", "api"].map((f) => `export * from "./${f}.ts";`).join("\n"), resolveDir: SRC, loader: "ts" },
   bundle: true, format: "esm", platform: "node", outfile: join(dir, "m.mjs"), logLevel: "error",
   plugins: [{ name: "app", setup(b) {
     b.onResolve({ filter: /./ }, (a) => (a.path in STUB ? { path: a.path, namespace: "stub" } : null));
@@ -31,7 +31,7 @@ await build({
 });
 const M = await import(pathToFileURL(join(dir, "m.mjs")).href);
 rmSync(dir, { recursive: true, force: true });
-const { SettingsStore, lastAdmin, sameName, settingsApi, boardCanOf, boardRows, kbTranslate } = M;
+const { SettingsStore, lastAdmin, sameName, settingsApi, boardCanOf, boardRows, kbTranslate, personName, cardOf, archiveOf, overviewOf, kanbanApi, assignees } = M;
 const from = (f) => import(pathToFileURL(join(SERVER, "src/lib", f)).href);
 const { KANBAN_OPS } = await from("modules/kanban/api/registry.ts");
 const { KANBAN_APP_ACCESS } = await from("modules/kanban/api/app-access.ts");
@@ -200,6 +200,18 @@ await test("อ่าน: ผู้ดูแลได้ครบ อีเม�
 await test("ข้อความ: สองภาษาครบทุกคีย์ที่จอประกอบชื่อเอง ไม่มีชื่อระบบเก่า", () => {
   const keys = [...["ADMIN", "EDITOR", "VIEWER"].flatMap((r) => [`access${r}`, `access${r}Sub`]), ...["SLATE", "BLUE", "GREEN", "AMBER", "RED", "PURPLE"].map((x) => `color${x}`)]; for (const lang of ["th", "en"]) for (const k of keys) if (!kbTranslate(lang, k)) throw new Error(`${lang} ${k}`);
 });
+
+await test("คนที่ยังไม่ตั้งชื่อ: อีเมล/เบอร์/รหัสที่เซิร์ฟเวอร์ใส่มาในช่องชื่อไม่ถึงจอทุกทาง (สมาชิก · แผ่นเลือกคน · การ์ด · ความเห็น · ไฟล์ · คลัง · ภาพรวม) · ชื่อปกติไม่ถูกแตะ", async () => {
+  const W = "พนักงานที่ยังไม่ตั้งชื่อ"; eq([personName("a@b.co", "user1234"), personName("๐๘๑-234 5678", "user1234"), personName("user1234", "user1234"), personName(null, "user1234"), personName(" ", "user1234"), personName("a@b.co")], [...Array(5).fill(`${W} (1234)`), W], "แทน"); eq(["นิด @ป่าตอง", "สมชาย 2", " ธนา "].map((n) => personName(n, "user1234")), ["นิด @ป่าตอง", "สมชาย 2", "ธนา"], "คงเดิม");
+  const bad = { userId: "user1234", name: "puk@shop.co" }; const clean = (what, x) => { const j = JSON.stringify(x); if (j.includes("@")) throw new Error(`${what} มีอีเมล ${j}`); if (!j.includes(W)) throw new Error(`${what} ไม่มีคำแทน ${j}`); };
+  answer = (q) => ({ data: q.path.endsWith("/table") ? { rows: [{ id: "1", assignees: [bad] }] } : q.path === "/boards/b" ? { id: "b", name: "ก", role: "ADMIN", columns: [] } : q.path.endsWith("/labels") ? [] : [{ ...bad, email: "puk@shop.co", role: "EDITOR", tenantRole: "STAFF" }] });
+  clean("สมาชิก", (await settingsApi(scope, "b", "members").read()).members); clean("ผู้รับผิดชอบ", await kanbanApi.assignable(scope, "b")); clean("ชื่อบนบอร์ด", await kanbanApi.people(scope, "b")); clean("เพิ่มคน", await assignees(scope, "b"));
+  const old = answer; answer = (q) => (q.path.endsWith("/assignees") ? { status: 404, error: { code: "not_found", message_en: "No API operation matches this path." } } : old(q)); clean("ผู้รับผิดชอบ (รุ่นก่อน)", await kanbanApi.assignable(scope, "b"));
+  const at = "2024-01-01T00:00:00Z"; const c = cardOf("c", { title: "t", board: { id: "b", name: "B" }, column: { id: "x" }, completedAt: null, assignees: [bad], labels: [] }, { description: null, dueAt: null, status: "ACTIVE", checklists: [], comments: [{ id: "m", body: "x", author: bad, createdAt: at, automationRuleId: null, aiGenerated: false }], attachments: [{ id: "f", name: "f", contentType: "image/png", url: "u", isCover: false, uploadedBy: { name: bad.name }, createdAt: at }], mirror: { isMirror: false } }); clean("การ์ด", c.people); clean("ความเห็น", c.comments); clean("ไฟล์", c.files);
+  clean("คลัง", archiveOf({ cards: [{ id: "1", title: "t", archivedAt: at, archivedBy: { name: bad.name }, columnName: null }], columns: [] })); clean("ภาพรวม", overviewOf({ rows: [{ id: "1", title: "t", boardName: "B", columnId: "x", dueAt: null, assignees: [{ name: bad.name }] }], total: 1, boards: [] }));
+});
+await test("เมนูบอร์ด: ไม่มีแถวเปลี่ยนชื่อซ้ำ · ทุกคนที่เปลี่ยนชื่อได้เข้าตั้งค่าบอร์ดได้", async () => { for (const can of [null, K3H, FULL]) for (const r of ["ADMIN", "EDITOR", "VIEWER"]) { const d = (await open({ can, role: r })).d; const rows = boardRows({ manage: { rename: d.can.rename }, role: r, starred: null, watching: null }); eq([rows.includes("rename"), !d.can.rename || rows.includes("settings")], [false, true], r); } });
+await test("ลบป้าย: อ่านจาก viewerCan.deleteLabel อย่างเดียว — ไม่มีช่อง/ปิด = ซ่อนทั้งผู้แก้ไขและผู้ดูแล แม้แก้ป้ายได้", async () => { const { deleteLabel: _, ...rest } = FULL; for (const r of ["ADMIN", "EDITOR"]) for (const can of [null, K3H, rest, { ...FULL, deleteLabel: false }]) { const w = await open({ can, role: r }); w.s.dropLabel("l1"); await flush(); eq([w.d.can.labelDrop, w.log.length], [false, 0], r); } eq((await open()).d.can.labelDrop, true, "เปิด"); });
 
 const failed = results.filter((r) => !r.ok);
 console.log("JSON_SUMMARY " + JSON.stringify({ suite: "kanban-k7a-logic", server: SERVER.split("/").at(-1), total: results.length, pass: results.length - failed.length, fail: failed.length, failed: failed.map((f) => f.name) }));
