@@ -4,7 +4,7 @@
 // 🔴 `undecided` = ยังไม่มีใครเทียบกับปุ่มเว็บ (งานของ session CRM) — ประตูตอบ 404 · พอร์ทัลลูกค้าอยู่คนละทะเบียน (`PORTAL_OPS`) ไม่ผ่านประตูนี้
 
 import type { AppAccessTable } from "@/lib/api/app-access";
-import { asAllowed, companyAsOnWeb, contactAsOnWeb, contactsFound, dealAsOnWeb, newContactOwnerCanUseCrm, ownerCanUseCrm, recordedByStaff, searchWhatIsShown, userCanUseCrm } from "./app-view";
+import { asAllowed, companyAsOnWeb, contactAsOnWeb, contactsFound, dealAsOnWeb, newContactOwnerCanUseCrm, ownerCanUseCrm, quoteBeforeInvoice, recordedByStaff, searchWhatIsShown, userCanUseCrm } from "./app-view";
 
 /** ฟอร์มเปิดดีลของเว็บไม่มีช่องพวกนี้ — ใส่ได้เมื่อมีคีย์ของปุ่มที่ใช้แก้ช่องนั้นทีหลัง · ผู้ร่วมดูแลไม่มีปุ่มบนเว็บ (ใส่แล้วคนนั้นเห็นดีล) = ไม่รับ */
 const NEW_DEAL = {
@@ -42,7 +42,7 @@ export const CRM_APP_ACCESS: AppAccessTable = {
     "contacts.search": { input: "q take", web: "app/app/sys/[id]/crm/contacts/page.tsx:110 listContacts", precondition: searchWhatIsShown, filter: contactsFound },
     // ── C2a ชุด 2: เงินของดีล · งาน · บันทึกสาย · ลูกค้า · บริษัท ──
     "deals.lines.set": { input: "discountBp lines", web: "lib/modules/crm/deals-actions.ts:136 setLinesAction", filter: asAllowed },
-    "deals.quote": { input: "note validDays", web: "lib/modules/crm/deals-actions.ts:147 issueQuotationAction" },
+    "deals.quote": { input: "note validDays", web: "lib/modules/crm/deals-actions.ts:147 issueQuotationAction", precondition: quoteBeforeInvoice },
     "deals.invoice": { input: "", web: "lib/modules/crm/deals-actions.ts:158 issueInvoiceAction" },
     "deals.delete": { input: "reason", web: "lib/modules/crm/deals-actions.ts:213 deleteDealAction" },
     "deals.pipeline.set": { input: "pipelineId", web: "lib/modules/crm/deals-actions.ts:114 changePipelineAction", can: ["crm.deal.move"], filter: asAllowed },

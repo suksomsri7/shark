@@ -5,8 +5,10 @@
 
 import type { ApiActor } from "@/lib/api/actor";
 import type { AppGuard, AppOpen } from "@/lib/api/app-access";
+import { prisma } from "../db";
 import { assignableOwners } from "../deals";
 import { hiddenFieldKeys } from "../object-schema";
+import { canSee } from "../visibility";
 import { crmActorOf, crmCtxOf, searchNamesOnly } from "./actor";
 import { crmApiError } from "./http-errors";
 import { maskPiiDeep } from "./serialize";
@@ -102,6 +104,21 @@ export const ownerCanUseCrm = assignable("ownerUserId");
 export const userCanUseCrm = assignable("userId");
 /** ลูกค้าใหม่ส่ง `auto` ได้ = ให้กฎมอบหมายของร้านเลือก */
 export const newContactOwnerCanUseCrm = assignable("ownerUserId", "auto");
+
+/**
+ * ออกใบเสนอราคาหลังมีใบแจ้งหนี้ (ที่ยังไม่ยกเลิก) โดยไม่เคยมีใบเสนอราคา: บัญชีลบร่างที่เพิ่งสร้างแล้วคืนรหัสใบแจ้งหนี้ (WEB-BUGS #7) ⇒ ปฏิเสธก่อนเขียน
+ * 🔴 ดูชนิดเอกสารจริง ไม่ดูแค่ว่า `quotationDocId` ว่าง — ดีลที่ปุ่มเว็บทำพังไปแล้ว ช่องนั้นชี้ใบแจ้งหนี้
+ */
+export const quoteBeforeInvoice: AppGuard = async ({ actor, params }) => {
+  const [c, id] = [crmCtxOf(actor), params.id ?? ""];
+  if (!(await canSee(c, crmActorOf(actor), "DEAL", id))) return; // มองไม่เห็น = ให้บริการตอบ 404 ของมันเอง
+  const deal = await prisma.crmDeal.findFirst({ where: { id, tenantId: c.tenantId, systemId: c.systemId }, select: { quotationDocId: true, invoiceDocId: true } });
+  if (!deal?.invoiceDocId) return;
+  const { docLinkInfo } = await import("@/lib/modules/account");
+  const [quote, invoice] = await Promise.all([deal.quotationDocId ? docLinkInfo(c.tenantId, deal.quotationDocId) : null, docLinkInfo(c.tenantId, deal.invoiceDocId)]);
+  if (quote?.docType === "QUOTATION" || !invoice || invoice.status === "VOIDED" || invoice.status === "CANCELLED") return;
+  throw crmApiError(422, "validation", "ดีลนี้ออกใบแจ้งหนี้แล้ว ออกใบเสนอราคาเพิ่มไม่ได้", "This deal already has an invoice, so a quotation can no longer be issued.");
+};
 
 /** ที่มาของความยินยอมที่พนักงานบันทึก = STAFF เท่านั้น (เท่าปุ่มเว็บ) — ค่าปริยายของ op คือ "ระบบภายนอก" จึงต้องส่งมาให้ชัด */
 export const recordedByStaff: AppGuard = ({ input }) => {
