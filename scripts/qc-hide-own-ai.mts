@@ -826,7 +826,9 @@ try {
     const m0 = modelCalls();
     const t0 = await P.aiCreditTxn.count({ where: { tenantId: tid } });
     const rs = await tool(kMem.rawKey, "review_summary", {}, kMem.id);
-    chk("HIDEAI-8.1", "review_summary ⇒ สรุปจากข้อมูลจริง (strengths/frequent/trend ไทย)", rs.j?.result?.isError === false && /บริการดีมาก/.test(rs.j.result.content[0].text) && /รอนาน/.test(rs.j.result.content[0].text) && /รีวิว/.test(rs.j.result.content[0].text), rs);
+    // ORACLE-EDIT (รวม B2 · R1-6): review_summary ถูกตัดจาก MCP ทั้งตัว (AI ภายนอกอ่านรีวิวแล้วสรุปเอง) — เดิมคาดว่าตอบสรุปจากข้อมูลจริง
+    const { MCP_EXCLUDED_TOOLS }: Any = await imp("@/lib/mcp/tools");
+    chk("HIDEAI-8.1", "review_summary ⇒ ไม่เปิดทาง MCP (not_for_mcp) ไม่มีเนื้อรีวิวในคำตอบ", MCP_EXCLUDED_TOOLS.has("review_summary") && /not_for_mcp/.test(JSON.stringify(rs.j)) && !/บริการดีมาก|รอนาน/.test(JSON.stringify(rs.j)), rs);
     // เครื่องมือนี้อ่านแชทลูกค้าด้วย ⇒ คีย์ของบอร์ดงานเรียกไม่ได้อยู่แล้ว (EXTRA_MODULE_TOOL_NEEDS ใน tool-access.ts — กติกาเดิม) · ทางที่ใช้ได้ = OAuth ในนามคน
     const kanKey = await tool(kKan.rawKey, "kanban_card_from_chat", { conversationId: c.conversationId }, kKan.id);
     ON();

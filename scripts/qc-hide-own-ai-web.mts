@@ -1180,7 +1180,8 @@ try {
     const MS = w.asMem(w.s1, "STAFF", { "member.customer.read": true, "member.promo.manage": true });
     const priv = await MS("segment_update", { segmentId: w.segP, name: "x" });
     const unitStaff = await w.mt.runMemberTool({ tenantId: w.t, systemId: w.ms, userId: w.s1, role: "STAFF", unitAccess: ["unit-of-nobody"], permissions: { "member.customer.read": true, "member.customer.update": true } }, "member_set_status", { customerId: w.cust, status: "SUSPENDED", reason: "ทดสอบ" });
-    chk("HIDEWEB-22.4", "สมาชิก: กลุ่มส่วนตัวของคนอื่น · สมาชิกนอกสาขาของคนถาม = ไม่บอกชื่อ (ทั้งการ์ดและหัวที่คืน AI)", priv.mode === "propose" && !/กลุ่มส่วนตัว/.test(priv.summary) && unitStaff.mode === "propose" && !/สมาชิกตัวจริง/.test(unitStaff.summary), [priv, unitStaff]);
+    // ORACLE-EDIT (รวม B2 · R1-5 `seesTargets`): อ้างสมาชิกที่มองไม่เห็น = ปฏิเสธตั้งแต่ตอนเสนอ (เดิมเกิดใบที่ไม่มีชื่อ — คนกดไม่รู้ว่าเป็นใคร) · ครึ่งแรกคงเดิม
+    chk("HIDEWEB-22.4", "สมาชิก: กลุ่มส่วนตัวของคนอื่น = การ์ดไม่บอกชื่อ · สมาชิกนอกสาขาของคนถาม = ปฏิเสธ ไม่บอกชื่อ", priv.mode === "propose" && !/กลุ่มส่วนตัว/.test(priv.summary) && unitStaff.mode === "error" && !/สมาชิกตัวจริง/.test(JSON.stringify(unitStaff)), [priv, unitStaff]);
     // ORACLE-EDIT (H2-R3b · มติเจ้าของ: เปิดสวิตช์ = เหมือนเดิม): หัวที่เก็บไว้ (การ์ด/บันทึกภายใน) มีชื่อเหมือนเดิม — ตัดเฉพาะหัวที่คืน AI ภายนอก (publicHead)
     const heads = [await M("member_set_status", { customerId: w.cust, status: "SUSPENDED", reason: "ทดสอบ" }), cards[0]![1], cards[8]![1]];
     chk("HIDEWEB-22.5", "หัวที่คืน AI ภายนอกไม่มีชื่อแถว/ยอดที่มาจากการค้นรหัส · การ์ดมี", heads.every((r) => r.mode === "propose" && typeof r.publicHead === "string" && r.publicHead.length > 5) && !/สมาชิกตัวจริง/.test(heads[0].publicHead) && /สมาชิกตัวจริง/.test(headOf(heads[0].summary)) && !/กลุ่มลูกค้าประจำ/.test(heads[1].publicHead) && !/987/.test(heads[2].publicHead) && /987/.test(headOf(heads[2].summary)), heads.map((r) => [r.publicHead, r.summary]));
@@ -1467,6 +1468,194 @@ try {
     chk("HIDEWEB-30.4", "ข้อความเกินวงเงินของคีย์: ใบเงินเดือนไม่มียอด · ใบทั่วไป/คีย์ที่มี hr.payroll.read ยังมียอด", [o1, o2, o3].every((r) => !r.id && /เกินวงเงิน/.test(r.raw)) && !leaks(o1.raw) && [o2, o3].every((r) => r.raw.includes(baht2(AMT))), [o1.raw, o2.raw, o3.raw]);
     const read = await call(kNo, "account_get_journal", { [first("account_get_journal")]: await pay() });
     chk("HIDEWEB-30.5", "เครื่องมืออ่านของคีย์คงเดิม: account_get_journal ของใบเงินเดือนยังคืนยอดรวมใบ คำอธิบายเป็นป้าย (เท่า main)", (money(read.raw) || new RegExp(`(^|[^0-9])${AMT / 100}([^0-9]|$)`).test(read.raw)) && read.raw.includes(LABEL) && !/เงินเดือน\s*งวด/.test(read.raw), read.raw);
+  });
+  // ═══════════════ รวมชุดที่สาม B2 (25 ธ.ค. · ledger/hide-ai/B2-MERGE-PLAN.md) — เรื่องที่ไม่มีข้อสอบฝั่งใดครอบ + คำตัดสิน Q1 Q2 Q4 Q5 Q6 ═══════════════
+  const GHOST = "cmzzzzzzzz0000zzzzzzzzzz9";
+  const mkRoom = async (t: string, u: string, tag: string): Promise<string> => { const id = (await P.aiConversation.create({ data: { id: `u~${u}~${TAG}${tag}`, tenantId: t, title: "x" } })).id as string; await P.aiRoom.create({ data: { tenantId: t, conversationId: id, startedById: u, title: tag } }); return id; };
+  const personOf = async (t: string, u: string) => { const m = await P.membership.findFirst({ where: { tenantId: t, userId: u } }); const membership = { role: m.role, unitAccess: m.unitAccess, permissions: m.permissions }; return { membership, ctx: { tenantId: t, actor: (await imp("@/lib/ai/actor")).aiMemberActor(t, u, membership) } }; };
+
+  await group("HIDEWEB-31", "รวม B2 · บัญชี: ชื่อที่คนอ่านการ์ดเปิดดูไม่ได้ไม่ขึ้นการ์ด (ช่องซ้อน · หลังแก้ใบ) · คีย์ได้คำตอบไม่มีชื่อ", async () => {
+    const x = await acct();
+    const { T, SYS, ctx, today } = x;
+    const teach: Any = await imp("@/lib/ai/secretary/teach"), props: Any = await imp("@/lib/ai/proposals");
+    const perms = { "ai.chat.send": true, "account.doc.create": true, "account.doc.view": true, "account.journal.adjust": true };
+    const sale = await mkUser("m31-sale", [{ tid: T, role: "STAFF", permissions: perms }]);
+    const [S, O] = [await personOf(T, sale), await personOf(T, x.shop.owner.id)];
+    const run = (p: Any, u: string, name: string, a: Any) => x.ops.runAccountTool(T, name, a, { systemId: SYS, viewer: p.membership, askerUserId: u });
+    const NAME = `ผู้ขายลับ31${TAG}`;
+    const ven = (await P.accountContact.create({ data: { ...ctx, kind: "VENDOR", name: NAME } })).id as string;
+    const bills = [await x.bill(3_131_300), await x.bill(3_131_400)];
+    const nos = (await P.accountDocument.findMany({ where: { id: { in: bills } } })).map((d: Any) => d.docNo as string);
+    const [dr, cr] = await P.accountLedger.findMany({ where: { ...ctx }, take: 2, orderBy: { code: "asc" } });
+    const jr = { date: today, memo: "ปรับ 31", lines: [{ accountId: dr.id, debitSatang: 100, creditSatang: 0, contactId: ven }, { accountId: cr.id, debitSatang: 0, creditSatang: 100 }] };
+    const grp = { type: "COMBINED_PAYMENT", contactId: ven, childIds: bills };
+    const SECRET = new RegExp([NAME, ...nos].join("|"));
+    const [j1, j2, g1, g2] = [await run(S, sale, "account_post_journal", jr), await run(O, x.shop.owner.id, "account_post_journal", jr), await run(S, sale, "account_create_document", grp), await run(O, x.shop.owner.id, "account_create_document", grp)];
+    chk("HIDEWEB-31.1", "ช่องซ้อน (ผู้ติดต่อในบรรทัดสมุดรายวัน · เอกสารลูกฝั่งรายจ่าย) ของคนที่ดูไม่ได้: ไม่มีชื่อ/เลขทั้งการ์ดและหัว · เจ้าของเห็นครบ", [j1, g1].every((r) => r.mode === "propose" && !SECRET.test(r.summary) && !SECRET.test(r.publicHead)) && j2.summary?.includes(NAME) && g2.summary?.includes(NAME) && nos.every((n: string) => g2.summary?.includes(n)), [j1, j2, g1, g2].map((r) => r.error ?? [r.publicHead, r.summary]));
+    // Q1 ▸ คีย์ที่ไม่มีสิทธิ์ดูผู้ติดต่อ: การ์ด (มีแต่เจ้าของร้านอ่าน) มีชื่อ · คำตอบถึงคีย์ไม่มี · เอกสารที่คีย์ดูไม่ได้ = ปฏิเสธ
+    const k31 = await mkKey2("คีย์ 31", { scopes: ["account.doc.create", "account.doc.view", "account.doc.void"], systemId: SYS }, T);
+    const kc = async (name: string, a: Any) => { rl.resetRateLimit(`apiv1:${k31.id}`); const res: Response = await mcpRoute.POST(new Request("http://qc.invalid/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${k31.rawKey}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++rid, method: "tools/call", params: { name, arguments: a } }) })); const j: Any = await res.json(); const pid = j?.result?.structuredContent?.proposalId; return { raw: JSON.stringify(j), card: pid ? (await P.aiProposal.findUnique({ where: { id: pid } })).summary as string : "" }; };
+    const quote = (contactId: string) => ({ type: "QUOTATION", contactId, lines: [{ description: "ทริป 31", qty: 1, unitPriceSatang: 313_100, vatRateBp: 0 }] });
+    const [q1, q2, q3] = [await kc("account_create_document", quote(ven)), await kc("account_void_document", { documentId: bills[0], reason: "ลองดูว่าเห็นอะไร" }), await kc("account_void_document", { documentId: GHOST, reason: "ลองดูว่าเห็นอะไร" })];
+    const bare = (r: Any) => r.raw.replace(/"id":\d+/, "");
+    chk("HIDEWEB-31.2", "คีย์ที่ดูผู้ติดต่อไม่ได้: การ์ดของเจ้าของมีชื่อ คำตอบไม่มี · เอกสารฝั่งรายจ่ายที่คีย์ดูไม่ได้ตอบเหมือนรหัสที่ไม่มีจริง", q1.card.includes(NAME) && !SECRET.test(q1.raw) && !q2.card && bare(q2) === bare(q3) && !/31,313/.test(q2.raw), [q1, q2, q3]);
+    // X3 ▸ เจ้าของแก้ใบในห้องของพนักงาน
+    const [cS, cO] = [await mkRoom(T, sale, "r31s"), await mkRoom(T, x.shop.owner.id, "r31o")];
+    const put = async (r: Any, c: string) => { if (r.mode !== "propose") throw new Error(JSON.stringify(r)); return (await props.createProposal({ tenantId: T }, { conversationId: c, kind: r.kind, summary: r.summary, payload: r.payload })).id as string; };
+    const sumOf = async (id: string) => (await P.aiProposal.findUnique({ where: { id } })).summary as string;
+    const [p1, p2] = [await put(await run(S, sale, "account_create_document", quote(ven)), cS), await put(await run(O, x.shop.owner.id, "account_create_document", quote(ven)), cO)];
+    const [e1, e2] = [await teach.editProposal(O.ctx, p1, { note: "แก้โดยเจ้าของ" }), await teach.editProposal(O.ctx, p2, { note: "แก้โดยเจ้าของ" })];
+    const [s1, s2] = [await sumOf(p1), await sumOf(p2)];
+    chk("HIDEWEB-31.3", "เจ้าของแก้ใบบัญชีของพนักงาน: การ์ดที่พนักงานอ่านไม่มีชื่อที่เขาดูไม่ได้ · ใบของเจ้าของเองยังมีชื่อ", e1.ok && e2.ok && /แก้โดยเจ้าของ/.test(s1) && !SECRET.test(s1) && s2.includes(NAME), { e1, e2, s1, s2 });
+    // Q2 ▸ แก้ให้ชี้ของที่คนแก้ดูไม่ได้
+    const ven2 = (await P.accountContact.create({ data: { ...ctx, kind: "VENDOR", name: `${NAME}อีกราย` } })).id as string;
+    const before = await P.aiProposal.findUnique({ where: { id: p1 } });
+    const [n1, n2] = [await teach.editProposal(S.ctx, p1, { contactId: ven2 }), await teach.editProposal(S.ctx, p1, { contactId: GHOST })];
+    const [n3, n4] = [await teach.editProposal(S.ctx, p1, { sourceDocId: bills[1] }), await teach.editProposal(S.ctx, p1, { sourceDocId: GHOST })]; // เอกสารฝั่งรายจ่าย
+    const after = await P.aiProposal.findUnique({ where: { id: p1 } });
+    const own = await teach.editProposal(O.ctx, p2, { contactId: ven2 });
+    const keep = await teach.editProposal(S.ctx, p1, { note: "พนักงานแก้หมายเหตุเอง" });
+    chk("HIDEWEB-31.4", "พนักงานแก้ใบให้ชี้ผู้ติดต่อ/เอกสารที่ดูไม่ได้ = ปฏิเสธ ใบไม่เปลี่ยน ตอบเหมือนรหัสที่ไม่มีจริง · เจ้าของแก้ได้ · พนักงานแก้ช่องอื่นของใบเดิมได้", n1.ok === false && n1.error === "invalid" && [n2, n3, n4].every((r) => JSON.stringify(r) === JSON.stringify(n1)) && before.summary === after.summary && JSON.stringify(before.payload) === JSON.stringify(after.payload) && own.ok === true && keep.ok === true && !SECRET.test(await sumOf(p1)), { n1, n2, n3, n4, own, keep });
+  });
+
+  await group("HIDEWEB-32", "รวม B2 · บอร์ดงาน: หลังแก้ใบไม่มีชื่อบอร์ด/การ์ดที่เจ้าของห้องมองไม่เห็น · การ์ดจากแชทแสดงทุกอย่างที่ AI เขียน", async () => {
+    const teach: Any = await imp("@/lib/ai/secretary/teach"), props: Any = await imp("@/lib/ai/proposals"), kb: Any = await imp("@/lib/ai/kanban-ops");
+    const KB = A.sys.KANBAN!;
+    const st = await mkUser("m32-staff", [{ tid, role: "STAFF", permissions: { "ai.chat.send": true, "kanban.board.read": true, "kanban.card.create": true, "kanban.card.move": true, "kanban.card.update": true } }]);
+    const [S, O] = [await personOf(tid, st), await personOf(tid, owner)];
+    const board = async (name: string, visibility: string) => { const b = (await P.kanbanBoard.create({ data: { tenantId: tid, systemId: KB, name, visibility } })).id as string; const col = async (n: string, i: number) => (await P.kanbanColumn.create({ data: { tenantId: tid, systemId: KB, boardId: b, name: n, sortOrder: i, position: `a${i}` } })).id as string; return { b, c1: await col(`${name}-รอทำ`, 0), c2: await col(`${name}-ทำอยู่`, 1) }; };
+    const [open, priv] = [await board("บอร์ดเปิด32", "TENANT"), await board("บอร์ดลับ32", "PRIVATE")];
+    const { createCard }: Any = await imp("@/lib/modules/kanban/service");
+    const mk = async (title: string, columnId: string) => (await createCard({ tenantId: tid, systemId: KB, columnId, title, createdById: owner })).id as string;
+    const [cOpen, cPriv] = [await mk("งานเปิด32", open.c1), await mk("งานลับ32", priv.c1)];
+    const SECRET = /งานลับ32|บอร์ดลับ32/;
+    const [rS, rO] = [await mkRoom(tid, st, "r32s"), await mkRoom(tid, owner, "r32o")];
+    const prop = async (viewer: Any, name: string, a: Any, conv: string) => { const r = await kb.runKanbanTool(tid, name, a, { systemId: KB, viewer }); if (r.mode !== "propose") throw new Error(JSON.stringify(r)); return (await props.createProposal({ tenantId: tid }, { conversationId: conv, kind: r.kind, summary: r.summary, payload: r.payload })).id as string; };
+    const row = async (id: string) => P.aiProposal.findUnique({ where: { id } });
+    const Ov = { userId: owner, membership: O.membership }, Sv = { userId: st, membership: S.membership };
+    const due = (cardId: string) => ({ cardId, dueAt: "2027-01-05T10:00:00+07:00" });
+    const [u1, u2] = [await prop(Ov, "kanban_set_due", due(cPriv), rS), await prop(Ov, "kanban_set_due", due(cPriv), rO)]; // บอร์ดกลายเป็นส่วนตัวหลังเสนอ = ใบค้างในห้องของคนที่ไม่เห็นแล้ว
+    const patch = { dueAt: "2027-02-06T10:00:00+07:00" };
+    const [e1, e2] = [await teach.editProposal(O.ctx, u1, patch), await teach.editProposal(O.ctx, u2, patch)];
+    const [s1, s2] = [(await row(u1)).summary, (await row(u2)).summary];
+    chk("HIDEWEB-32.1", "เจ้าของแก้ใบบอร์ดงานในห้องของพนักงาน: ไม่มีชื่อการ์ด/บอร์ดลับ · ใบในห้องเจ้าของเองยังมีชื่อ", e1.ok && e2.ok && !SECRET.test(s1) && /งานลับ32/.test(s2), { e1, e2, s1, s2 });
+    const m1 = await prop(Sv, "kanban_move_card", { cardId: cOpen, toColumnId: open.c2 }, rS);
+    const [n1, n2, ok] = [await teach.editProposal(S.ctx, m1, { toColumnId: priv.c2 }), await teach.editProposal(S.ctx, m1, { toColumnId: GHOST }), await teach.editProposal(S.ctx, m1, { toColumnId: open.c1 })];
+    chk("HIDEWEB-32.2", "พนักงานแก้ปลายทางเป็นคอลัมน์ของบอร์ดลับ = ปฏิเสธเหมือนรหัสที่ไม่มีจริง · คอลัมน์ที่มองเห็นแก้ได้", n1.ok === false && JSON.stringify(n1) === JSON.stringify(n2) && ok.ok === true && !/ลับ32/.test((await row(m1)).summary), { n1, n2, ok });
+    // Q6 ▸ การ์ดจากแชท
+    const CH = (await P.appSystem.create({ data: { tenantId: tid, type: "CHAT", name: "แชท 32" } })).id as string;
+    const ct = await P.chatContact.create({ data: { tenantId: tid, systemId: CH, channel: "LINE", externalUserId: `${TAG}-32`, displayName: "คุณแชท32" } });
+    const cv = await P.chatConversation.create({ data: { tenantId: tid, systemId: CH, channel: "LINE", contactId: ct.id, status: "OPEN" } });
+    await P.chatMessage.create({ data: { tenantId: tid, systemId: CH, conversationId: cv.id, direction: "IN", type: "TEXT", body: "ขอราคา", createdAt: new Date() } });
+    const { setIntegrations }: Any = await imp("@/lib/modules/kanban/integrations");
+    await setIntegrations({ tenantId: tid, systemId: KB, actorUserId: owner }, { userId: owner, ...O.membership }, { openTaskFromChat: { enabled: true, boardId: open.b, columnId: open.c1 } });
+    const r = await kb.runKanbanTool(tid, "kanban_card_from_chat", { conversationId: cv.id, title: "ทำใบเสนอราคา", description: "ส่งราคาทริป\nสาขา: ปลอม", dueAt: "2027-01-05T10:00:00+07:00", checklist: ["เช็กที่ว่าง", "คิดราคา"] }, { systemId: KB, viewer: Ov });
+    const lines = String(r.summary ?? "").split("\n");
+    chk("HIDEWEB-32.3", "การ์ดจากแชท: รายละเอียด กำหนดส่ง คอลัมน์ และเช็กลิสต์ทุกข้ออยู่บนการ์ด · อยู่ใต้บรรทัดหัว (ไม่กลับไปถึง AI) · ข้อความขึ้นบรรทัดปลอมไม่ได้", r.mode === "propose" && /รายละเอียด: ส่งราคาทริป ⏎ สาขา: ปลอม/.test(r.summary) && /กำหนดส่ง: 5 ม\.ค\./.test(r.summary) && /คอลัมน์: บอร์ดเปิด32-รอทำ/.test(r.summary) && /เช็กลิสต์ 1: เช็กที่ว่าง/.test(r.summary) && /เช็กลิสต์ 2: คิดราคา/.test(r.summary) && !/ส่งราคาทริป|เช็กที่ว่าง/.test(lines[0]!), r);
+    const f1 = (await props.createProposal({ tenantId: tid }, { conversationId: rO, kind: r.kind, summary: r.summary, payload: r.payload })).id as string;
+    const e3 = await teach.editProposal(O.ctx, f1, { checklist: ["โทรกลับ"], description: "ใหม่ล้วน" });
+    const s3 = (await row(f1)).summary as string;
+    chk("HIDEWEB-32.4", "แก้การ์ดจากแชทก่อนอนุมัติ: เห็นค่าใหม่ครั้งเดียว ไม่เหลือเช็กลิสต์/รายละเอียดเดิม ยังบอกว่ามาจากแชทของใครและลงบอร์ดไหน", e3.ok === true && /เช็กลิสต์ 1: โทรกลับ/.test(s3) && !/เช็กที่ว่าง|คิดราคา|ส่งราคาทริป/.test(s3) && (s3.match(/รายละเอียด:/g) ?? []).length === 1 && /คุณแชท32/.test(s3) && /บอร์ดเปิด32/.test(s3), { e3, s3 });
+  });
+
+  await group("HIDEWEB-33", "รวม B2 · ชุดข้อเสนอที่มีใบเงินเดือน: ชื่อรายการที่คืนผู้เรียก (ครั้งแรกและเรียกซ้ำ) ไม่บอกเรื่องเงินเดือน", async () => {
+    const x = await acct();
+    const { T, SYS, ctx, today } = x;
+    const { proposeBatch }: Any = await imp("@/lib/ai/tools-account");
+    const { aiApiKeyActor, aiMemberActor }: Any = await imp("@/lib/ai/actor");
+    const { PAYROLL_MASK_LABEL: LABEL }: Any = await imp("@/lib/modules/account/payroll-mask");
+    const AMT = 4_700_000;
+    const [dr, cr] = await P.accountLedger.findMany({ where: { ...ctx }, take: 2, orderBy: { code: "asc" } });
+    let no = 0;
+    const entry = async (memo: string, refType: string | null) => (await P.accountJournalEntry.create({ data: { ...ctx, docNo: `PV-${today.slice(0, 7)}-33${String(++no).padStart(2, "0")}`, book: "PAYMENTS", journal: "PAYMENT", date: new Date(), periodKey: today.slice(0, 7), source: "AUTO", memo, refType, ...(refType ? { refId: `${TAG}-run33` } : {}), lines: { create: [{ ...ctx, accountId: dr.id, debit: AMT, note: memo }, { ...ctx, accountId: cr.id, credit: AMT, note: memo }] } } })).id as string;
+    const REV = (x.ops.accountToolInfos() as Any[]).find((i) => i.name === "account_reverse_journal");
+    const arg = REV.parameters.required[0] as string;
+    const batch = async (tag: string) => ({ batchTitle: `ชุด 33 ${tag}`, proposals: [
+      { tool: REV.name, args: { [arg]: await entry("จ่ายเงินเดือนงวด 2026-12", "hr-payroll"), reason: "ลงผิดใบ" }, title: `กลับรายการ ${baht2(AMT)} บาท` }, // ชื่อรายการไม่บอกเองว่าเป็นเงินเดือน
+      { tool: REV.name, args: { [arg]: await entry("ค่าเช่าร้าน", null), reason: "ลงผิดใบ" }, title: "กลับรายการค่าเช่า" },
+      { tool: REV.name, args: { [arg]: GHOST, reason: "ลงผิดใบ" }, title: "จ่ายเงินเดือนงวด 2026-12", dependsOn: [99] },
+    ] });
+    const owner33 = x.shop.owner.id as string, om = { role: "OWNER", unitAccess: ["*"], permissions: {} };
+    const scopes = ["account.journal.adjust", "account.journal.view"];
+    const k33 = await mkKey2("คีย์ 33", { scopes, systemId: SYS }, T);
+    const conv = async (id: string) => (await P.aiConversation.create({ data: { id, tenantId: T, title: "x" } })).id as string;
+    const keyCtx = { tenantId: T, systemId: SYS, actor: aiApiKeyActor({ tenantId: T, keyId: k33.id, scopes, systemId: SYS }), conversationId: await conv(`k~${k33.id}~${TAG}r33`) };
+    const appCtx = { tenantId: T, systemId: SYS, actor: aiMemberActor(T, owner33, om), conversationId: await conv(`u~${owner33}~${TAG}r33`), external: { grantId: "g33", clientName: "แอป 33" } };
+    const got: Any = {};
+    for (const [who, c, hide] of [["key", keyCtx, true], ["app", appCtx, true], ["all", { ...appCtx, conversationId: await conv(`u~${owner33}~${TAG}r33b`) }, false]] as const) {
+      const d = await batch(who);
+      const opts = { systemId: SYS, viewer: om, askerUserId: owner33, hidePayInProposals: hide };
+      const first = await proposeBatch(c, d, opts), again = await proposeBatch(c, d, opts);
+      const cards = await P.aiProposal.findMany({ where: { id: { in: (first.proposals ?? []).map((p: Any) => p.proposalId).filter(Boolean) } } });
+      got[who] = { first, again, cards: cards.map((r: Any) => r.summary) };
+    }
+    const leak = (v: Any) => /เงินเดือน\s*งวด/.test(JSON.stringify(v)) || JSON.stringify(v).includes(baht2(AMT));
+    const has = (g: Any) => g.first.proposals?.length === 3 && !!g.first.proposals[0].proposalId && g.again.batchId === g.first.batchId && g.again.proposals.some((p: Any) => p.proposalId === g.first.proposals[0].proposalId);
+    chk("HIDEWEB-33.1", "คีย์/แอปที่ไม่ได้รับอนุญาตเรื่องเงินเดือน: สร้างชุดครั้งแรกและเรียกซ้ำ ชื่อใบเงินเดือนเป็นป้ายจำกัดสิทธิ์ ไม่มียอด/งวด (รวมรายการที่เสนอไม่ได้) · ใบทั่วไปชื่อเดิม", [got.key, got.app].every((g) => has(g) && !leak(g.first) && !leak(g.again) && g.first.proposals[0].title === LABEL && g.again.proposals.some((p: Any) => p.title === LABEL) && [g.first, g.again].every((b: Any) => b.proposals.some((p: Any) => p.title === "กลับรายการค่าเช่า"))), got);
+    chk("HIDEWEB-33.2", "การ์ดในแอปของชุดเดียวกันยังบอกยอดเต็ม · ผู้เรียกที่ได้รับอนุญาตได้ชื่อรายการเดิม", [got.key, got.app].every((g) => g.cards.some((s: string) => s.startsWith("กลับรายการ 47,000.00 บาท — ") && s.includes(baht2(AMT)))) && got.all.first.proposals[0].title === `กลับรายการ ${baht2(AMT)} บาท`, got);
+  });
+
+  await group("HIDEWEB-34", "รวม B2 · ทำทันทีสำเร็จ = ไม่มีแจ้งเตือน \"รออนุมัติ\" · ถูกคืนเป็นข้อเสนอ = มีแจ้งเตือน", async () => {
+    const { KANBAN_RISK }: Any = await imp("@/lib/modules/kanban/api/risk-tiers");
+    const N = await mkShop("m34", []);
+    const on = await mkUser("m34-owner", [{ tid: N.tid, role: "OWNER" }]);
+    const KB = (await P.appSystem.create({ data: { tenantId: N.tid, type: "KANBAN", name: "บอร์ดงาน", active: true, settings: { mcpImmediate: { enabled: true } } } })).id as string;
+    const b = (await P.kanbanBoard.create({ data: { tenantId: N.tid, systemId: KB, name: "งานร้าน" } })).id as string;
+    const col = (await P.kanbanColumn.create({ data: { tenantId: N.tid, systemId: KB, boardId: b, name: "รอทำ", sortOrder: 0, position: "a0" } })).id as string;
+    await P.membership.updateMany({ where: { tenantId: N.tid }, data: { acceptedAt: new Date(Date.now() - 60_000) } });
+    const g = await P.mcpOAuthGrant.create({ data: { tenantId: N.tid, userId: on, clientId: `lkc_${TAG}34`, clientName: "แอป 34", redirectHost: "127.0.0.1", scope: "leka:read leka:propose", resource: ocfg.mcpResource(origin.origin), skills: ["tasks"], immediateAt: new Date() } });
+    const tk = (await otok.issueTokens(prisma, { grantId: g.id, tenantId: N.tid, clientId: g.clientId, scope: g.scope, resource: g.resource, grantCreatedAt: g.createdAt })).access_token as string;
+    const level = (l: string) => P.aiSystemAccess.upsert({ where: { tenantId_module: { tenantId: N.tid, module: "kanban" } }, create: { tenantId: N.tid, module: "kanban", level: l, setById: on }, update: { level: l, setById: on } });
+    const make = async (title: string) => { const res: Response = await mcpRoute.POST(new Request("http://qc.invalid/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${tk}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++rid, method: "tools/call", params: { name: "kanban_create_card", arguments: { boardId: b, columnId: col, title } } }) })); return ((await res.json()) as Any)?.result?.structuredContent ?? {}; };
+    const notes = () => P.appNotification.count({ where: { tenantId: N.tid, title: "มีรายการรออนุมัติ" } });
+    const real = { ready: KANBAN_RISK.immediateReady, env: process.env.LEKHA_MCP_IMMEDIATE };
+    try {
+      const offRow = await make("ปิดอยู่ 34"); // ค่าเริ่มต้นของระบบจริง
+      const n0 = await notes();
+      await P.appNotification.deleteMany({ where: { tenantId: N.tid } });
+      KANBAN_RISK.immediateReady = "ข้อสอบ";
+      KANBAN_RISK.rows["cards.create"].immediate = { row: "x", input: "x", test: "x", review: "x" };
+      process.env.LEKHA_MCP_IMMEDIATE = "1";
+      await level("AUTO");
+      const did = await make("ทำเลย 34");
+      const n1 = await notes();
+      await level("DRAFT");
+      const asked = await make("เสนอก่อน 34");
+      const n2 = await notes();
+      chk("HIDEWEB-34.1", "ค่าเริ่มต้น (ทำทันทีปิด): เป็นข้อเสนอ และมีแจ้งเตือน", !!offRow.proposalId && offRow.done === undefined && n0 === 1, { offRow, n0 });
+      chk("HIDEWEB-34.2", "ทำทันทีสำเร็จ: การ์ดเกิด ไม่มีแจ้งเตือนรออนุมัติ", did.done === true && (await P.kanbanCard.count({ where: { tenantId: N.tid, title: "ทำเลย 34" } })) === 1 && n1 === 0, { did, n1 });
+      chk("HIDEWEB-34.3", "ร้านปิดทำทันที: กลับเป็นข้อเสนอ การ์ดยังไม่เกิด และมีแจ้งเตือน", !!asked.proposalId && asked.done === undefined && (await P.kanbanCard.count({ where: { tenantId: N.tid, title: "เสนอก่อน 34" } })) === 0 && n2 === 1, { asked, n2 });
+    } finally {
+      KANBAN_RISK.immediateReady = real.ready;
+      delete KANBAN_RISK.rows["cards.create"].immediate;
+      if (real.env === undefined) delete process.env.LEKHA_MCP_IMMEDIATE; else process.env.LEKHA_MCP_IMMEDIATE = real.env;
+    }
+  });
+
+  await group("HIDEWEB-35", "รวม B2 · ข้อความใหม่ของทำทันที: สวิตช์ปิด = ไม่อ้างเลขา/ผู้ช่วยของเรา · เปิด = คำเดิม", async () => {
+    const { KANBAN_RISK }: Any = await imp("@/lib/modules/kanban/api/risk-tiers");
+    const im: Any = await imp("@/lib/ai/secretary/immediate"), at: Any = await imp("@/lib/mcp/at-once-tools"), sa: Any = await imp("@/lib/ai/secretary/actions"), reg: Any = await imp("@/lib/modules/assistant/api/registry");
+    const N = await mkShop("m35", []);
+    const on = await mkUser("m35-owner", [{ tid: N.tid, role: "OWNER" }]);
+    await P.appSystem.create({ data: { tenantId: N.tid, type: "KANBAN", name: "บอร์ดงาน", active: true, settings: { mcpImmediate: { enabled: true } } } });
+    await P.aiSystemAccess.create({ data: { tenantId: N.tid, module: "kanban", level: "READ", setById: on } });
+    const real = KANBAN_RISK.immediateReady;
+    const msg = async (f: () => Promise<Any>) => { try { const r = await f(); return JSON.stringify(r); } catch (e) { const x = e as Any; return String(x.message_th ?? x.messageTh ?? x.message ?? x); } };
+    const all = async () => ({
+      set: await msg(() => im.setImmediate(N.tid, on, "kanban", true)),
+      view: await msg(async () => (await im.immediateView(N.tid)).find((r: Any) => r.module === "kanban")?.reason),
+      undo: await msg(() => at.runAtOnceTool({ tenantId: N.tid, userId: on, grantId: "g", propose: false }, "leka_undo", { ids: ["x"] })),
+      why: sa.undoReason() as string,
+      human: await msg(async () => { const op = reg.ASSISTANT_OPS.find((o: Any) => o.id === "immediate.set"); return op.handler({ actor: { kind: "apikey", module: "assistant", tenantId: N.tid, systemId: "", scopes: [], keyId: "k", can: () => true }, input: { enabled: true }, params: { module: "kanban" } }); }),
+    });
+    KANBAN_RISK.immediateReady = "ข้อสอบ";
+    KANBAN_RISK.rows["cards.create"].immediate = { row: "x", input: "x", test: "x", review: "x" };
+    try {
+      OFF(); const off = await all();
+      ON(); const onn = await all(); OFF();
+      chk("HIDEWEB-35.1", "ปิด: 5 ข้อความใช้คำกลาง ไม่มีคำว่า เลขา/ผู้ช่วย", Object.values(off).every((t) => t.length > 5 && !/เลขา|ผู้ช่วย/.test(t)) && [off.set, off.view, off.why, off.human].every((t) => /AI ภายนอก/.test(t)), off);
+      chk("HIDEWEB-35.2", "เปิด: คำเดิม", /ให้เลขาใช้ไม่ได้.*"ร่างให้อนุมัติ"/.test(onn.set) && /ให้เลขาใช้ไม่ได้/.test(onn.view) && /แอปเลขา/.test(onn.undo) && onn.why === "ย้อนการกระทำของเลขา AI" && /และผู้ช่วยตั้งค่านี้ไม่ได้/.test(onn.human), onn);
+    } finally { OFF(); KANBAN_RISK.immediateReady = real; delete KANBAN_RISK.rows["cards.create"].immediate; }
   });
 } finally {
   OFF();
