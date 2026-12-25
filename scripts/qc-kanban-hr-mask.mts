@@ -170,6 +170,122 @@ try {
   const pid = JSON.parse(rr).proposalId as string;
   const row = await P.aiProposal.findUnique({ where: { id: pid } });
   chk("D3", "ใบยืนยันในแอป (ที่คนกด) ยังเป็นข้อความเต็ม", row?.summary?.split(REAL).length === 3 && !row.summary.includes(HR_CARD_HIDDEN_TH), row?.summary);
+
+  // ═══ E. ทางคัดชื่อการ์ดงานบุคคลไปการ์ดใหม่โดยเซิร์ฟเวอร์ (R1–R3) ═══
+  const BT = await imp("@/lib/modules/kanban/templates");
+  const AU = await imp("@/lib/modules/kanban/automation");
+  const TITLES = await imp("@/lib/platform/hr-card-titles").catch(() => null);
+  const actor = { userId: who.owner!.id, role: "OWNER", unitAccess: [], permissions: {} };
+  /** แถวที่เกิดก่อนมีการจดต้นทาง = ไม่มีรหัสต้นทางในประวัติ */
+  const forget = async (ids: string[]) => { for (const id of ids) await P.$executeRawUnsafe(`UPDATE "KanbanActivity" SET data = data - 'copiedFromCardId' WHERE "cardId" = $1`, id); };
+  /** แอปที่ไม่ได้รับอนุญาตต้องไม่เห็นชื่อ ทุกทางที่อ่านได้ */
+  const leaksOf = async (boardId: string, cards: string[], word: string): Promise<string[]> => {
+    const out: string[] = [];
+    for (const [t, a] of [["kanban_list_cards", { boardId }], ["kanban_get_board", { boardId }], ["kanban_search_cards", { q: word }], ["kanban_my_tasks", {}], ...cards.map((cardId) => ["kanban_card_detail", { cardId }])] as [string, Any][]) {
+      const r = await ask("owner", t, a);
+      if (r.includes(word) || (t !== "kanban_card_detail" && cards.some((c) => r.includes(c)))) out.push(`${t}: ${r.slice(Math.max(0, r.indexOf(word) - 60), r.indexOf(word) + 80)}`);
+    }
+    return out;
+  };
+  const cardsOn = async (boardId: string) => ((await P.kanbanCard.findMany({ where: { boardId }, select: { id: true, title: true } })) as Any[]);
+  const SRC = await board("ต้นทาง", "TENANT");
+  const W = `มานะ${rand}`;
+  const heads = [`หาคนแทน: ${W} ลากิจ 3 มี.ค.–3 มี.ค.`, `ครบทดลองงาน: ${W} · 1 มี.ค.`, `สัญญาจ้างใกล้หมด: ${W} · 2 มี.ค.`, `รับพนักงานใหม่: ${W} · บัตรพนักงาน`, `ออกจากงาน: ${W} · คืนกุญแจ`];
+  const keys = ["hrleave:", "hrlife:", "hrlife:", "hrtask:", "hrtask:"];
+  const srcIds: string[] = [];
+  for (const [i, t] of heads.entries()) srcIds.push(await card(SRC, t, { sourceType: "AUTOMATION", sourceKey: `${keys[i]}${rand}-e${i}` }));
+  const req = (await P.approvalRequest.create({ data: { tenantId: T, policyId: "qc", entityType: "HrLeave", entityId: "x", requestedById: who.owner!.id, idempotencyKey: `qc-${rand}` } })).id as string;
+  srcIds.push(await card(SRC, `คำขออนุมัติ: ใบลา`, { sourceType: "AUTOMATION", sourceKey: `approval:${req}` }));
+  const plainOnSrc = await card(SRC, `ล้างแอร์ ${rand}`);
+
+  // R1 เทมเพลตบอร์ด
+  const bt = await BT.saveBoardAsTemplate(own, actor, SRC.id, { name: `แม่แบบบอร์ด ${rand}` });
+  const made = async (n: string) => (await BT.createBoardFromTemplate(own, actor, bt.id, { name: `${n} ${rand}`, visibility: "TENANT" })).id as string;
+  const [bNew, bOld] = [await made("จากแม่แบบ"), await made("จากแม่แบบเดิม")];
+  await forget((await cardsOn(bOld)).map((c) => c.id));
+  const r1: string[] = [];
+  for (const b of [bNew, bOld]) {
+    const all = await cardsOn(b); const hrs = all.filter((c) => !c.title.startsWith("ล้างแอร์")); const text = await ask("owner", "kanban_list_cards", { boardId: b });
+    if (hrs.length !== 6 || !text.includes(`ล้างแอร์ ${rand}`)) r1.push(`ข้อมูลทดสอบผิด ${all.length}: ${text.slice(0, 200)}`);
+    r1.push(...(await leaksOf(b, hrs.map((c) => c.id), W)), ...(text.includes("คำขออนุมัติ: ใบลา") ? ["คำขออนุมัติ: ใบลา"] : []));
+  }
+  chk("E1", "บอร์ดจากเทมเพลตบอร์ด (จดต้นทาง และแถวเก่าที่ไม่ได้จด): การ์ดงานบุคคลทั้ง 6 ชนิดไม่ออก · การ์ดทั่วไปยังเห็น", r1.length === 0, r1);
+  chk("E2", "รหัสต้นทางในเทมเพลตบอร์ดไม่ออกไปกับคำตอบรายการเทมเพลต", !srcIds.some((i) => JSON.stringify(bt).includes(i)) && !JSON.stringify(await BT.listTemplates(own)).includes(srcIds[0]!), JSON.stringify(bt).slice(0, 300));
+
+  // R2 กฎอัตโนมัติสร้างการ์ดด้วย {ชื่อการ์ด}
+  const DST = await board("ปลายทางกฎ", "TENANT");
+  for (const [i, title] of ["{ชื่อการ์ด}", "ติดตาม: {ชื่อการ์ด}", "ติดตามงานใหม่"].entries()) {
+    const rule = await AU.createRule(own, actor, { boardId: SRC.id, name: `ปุ่ม ${i} ${rand}`, kind: "CARD_BUTTON", conditions: [], actions: [{ type: "create_card", params: { boardId: DST.id, columnId: DST.col, title } }] });
+    for (const id of i === 2 ? [srcIds[0]!] : [...srcIds.slice(0, 5), plainOnSrc]) await AU.runButton(own, actor, rule.id, { cardId: id });
+  }
+  const r2: string[] = [];
+  for (const old of [false, true]) {
+    const all = await cardsOn(DST.id); const hrs = all.filter((c) => c.title.includes(W));
+    if (old) await forget(hrs.map((c) => c.id));
+    const text = await ask("owner", "kanban_list_cards", { boardId: DST.id });
+    if (hrs.length !== 10 || !text.includes(`ติดตาม: ล้างแอร์ ${rand}`) || !text.includes("ติดตามงานใหม่")) r2.push(`ข้อมูลทดสอบผิด ${all.length}: ${text.slice(0, 300)}`);
+    r2.push(...(await leaksOf(DST.id, hrs.map((c) => c.id), W)));
+  }
+  chk("E3", "กฎอัตโนมัติที่คัด {ชื่อการ์ด} (ทั้งชื่อ และ “ติดตาม: …” · จดต้นทาง และแถวเก่า): ไม่ออก · การ์ดของกฎที่ไม่ได้คัดชื่อยังเห็น", r2.length === 0, r2);
+
+  // R3 เทมเพลตการ์ดถูกเปลี่ยนชื่อ/ลบ — ทั้งใบที่สร้างก่อนและหลังเปลี่ยนชื่อ
+  const TB = await board("แบบการ์ด", "TENANT");
+  const V = `ปิติ${rand}`;
+  const tplSrc = await card(TB, `หาคนแทน: ${V} ลาป่วย 5 มี.ค.–5 มี.ค.`, { sourceType: "AUTOMATION", sourceKey: `hrleave:${rand}-t` });
+  const fromTpl = async (id: string) => (await TPL.createCardFromTemplate(own, undefined, { templateId: id, columnId: TB.col })).id as string;
+  const [t1, t2] = [await TPL.saveAsCardTemplate(own, undefined, tplSrc, { name: `ก ${rand}` }), await TPL.saveAsCardTemplate(own, undefined, tplSrc, { name: `ข ${rand}` })];
+  const made3 = [await fromTpl(t1.id), await fromTpl(t2.id)];
+  await TPL.updateCardTemplate(own, undefined, t1.id, { name: `เปลี่ยนชื่อ ${rand}` });
+  made3.push(await fromTpl(t1.id));
+  await TPL.deleteCardTemplate(own, undefined, t2.id);
+  const r3 = await leaksOf(TB.id, made3, V);
+  await forget(made3);
+  r3.push(...(await leaksOf(TB.id, made3, V)));
+  chk("E4", "ใบจากเทมเพลตการ์ดที่ถูกเปลี่ยนชื่อ (สร้างก่อน/หลัง) และที่ถูกลบ: ไม่ออก ทั้งที่จดต้นทางและแถวเก่า", r3.length === 0, r3);
+  // ต้นทางถูกคนเปลี่ยนชื่อจนไม่เหลือรูปแบบ ⇒ พึ่งรหัสต้นทางอย่างเดียว
+  const free = `${V} ไม่มา`;
+  await updateCardFields(own, tplSrc, { title: free });
+  const t3 = await TPL.saveAsCardTemplate(own, undefined, tplSrc, { name: `ค ${rand}` });
+  const beforeRename = await fromTpl(t3.id);
+  await TPL.updateCardTemplate(own, undefined, t3.id, { name: `ง ${rand}` });
+  const afterRename = await fromTpl(t3.id);
+  await TPL.deleteCardTemplate(own, undefined, t3.id);
+  const btFree = await BT.saveBoardAsTemplate(own, actor, TB.id, { name: `แม่แบบ 2 ${rand}` });
+  const bFree = (await BT.createBoardFromTemplate(own, actor, btFree.id, { visibility: "TENANT" })).id as string;
+  const ruleFree = await AU.createRule(own, actor, { boardId: TB.id, name: `ปุ่มท้าย ${rand}`, kind: "CARD_BUTTON", conditions: [], actions: [{ type: "create_card", params: { boardId: DST.id, columnId: DST.col, title: "ดู {ชื่อการ์ด}" } }] });
+  await AU.runButton(own, actor, ruleFree.id, { cardId: tplSrc });
+  const r5 = [...(await leaksOf(TB.id, [beforeRename, afterRename], V)), ...(await leaksOf(bFree, (await cardsOn(bFree)).map((c) => c.id), V)), ...(await leaksOf(DST.id, (await cardsOn(DST.id)).filter((c) => c.title.includes(V)).map((c) => c.id), V))];
+  chk("E5", "ต้นทางที่คนตั้งชื่อใหม่เองแล้วถูกคัดผ่านสามทาง: ไม่ออก (พึ่งรหัสต้นทางที่จดไว้)", r5.length === 0, r5);
+
+  // H1 ต้องไม่กลับมาทางรูปแบบ: ใบที่เซิร์ฟเวอร์สร้างจากชื่อที่คนเดาเอง ถูก/ผิดได้ผลเดียวกัน
+  const G = [await board("เดาแบบถูก", "TENANT"), await board("เดาแบบผิด", "TENANT")];
+  const guesses: string[] = [];
+  for (const [i, g] of [REAL, FAKE].entries()) {
+    const b = G[i]!; const s = await card(b, g, { assigneeUserId: null });
+    const t = await TPL.saveAsCardTemplate(own, undefined, s, { name: `เดา ${i} ${rand}` });
+    const kid = (await TPL.createCardFromTemplate(own, undefined, { templateId: t.id, columnId: b.col })).id as string;
+    const rule = await AU.createRule(own, actor, { boardId: b.id, name: `เดา ${rand}`, kind: "CARD_BUTTON", conditions: [], actions: [{ type: "create_card", params: { boardId: b.id, columnId: b.col, title: "ติดตาม: {ชื่อการ์ด}" } }] });
+    await AU.runButton(own, actor, rule.id, { cardId: s });
+    const parts = [await ask("owner", "kanban_list_cards", { boardId: b.id }), await ask("owner", "kanban_get_board", { boardId: b.id }), await ask("owner", "kanban_card_detail", { cardId: kid }), await ask("owner", "kanban_card_detail", { cardId: s }), await ask("owner", "kanban_add_comment", { cardId: kid, body: g }), await ask("owner", "kanban_update_card", { cardId: s, title: g }), await ask("owner", "kanban_create_card", { boardId: b.id, columnId: b.col, title: g })];
+    guesses.push(shape(parts.join("\n"), g).replace(/เดาแบบ(ถูก|ผิด)/g, "B"));
+  }
+  chk("E6", "เดาถูกกับเดาผิดผ่านใบที่เซิร์ฟเวอร์คัดชื่อ (เทมเพลต · กฎ) และข้อเสนอ: คำตอบแบบเดียวกัน · การ์ดที่คนพิมพ์เองยังเห็น", guesses[0] === guesses[1] && guesses[0]!.includes("<ชื่อที่ถาม>"), guesses);
+
+  // เพดานความลึก: ไล่ต้นทางไม่สุดใน 20 ชั้น = ซ่อน
+  const D = await board("ลึก", "TENANT");
+  const chain: string[] = [];
+  for (let i = 0; i < 24; i++) { const id = await card(D, `ชั้น ${i} ${rand}`); if (i) await P.kanbanCard.update({ where: { id }, data: { recurrenceParentId: chain[i - 1] } }); chain.push(id); }
+  const deep = [];
+  for (const i of [0, 10, 20, 23]) deep.push(!!JSON.parse(await ask("owner", "kanban_card_detail", { cardId: chain[i]! })).error);
+  chk("E7", "สายต้นทาง 24 ชั้นของการ์ดทั่วไป: ≤ 20 ชั้นยังเห็น · เกิน = ปฏิเสธ (ไม่ไล่ไม่รู้จบ)", JSON.stringify(deep) === "[false,false,false,true]", deep);
+
+  // L1: ชื่อในสรุปไม่ตรงกับชื่อในฐาน (ถูกเปลี่ยนระหว่างนั้น / รูปสรุปเปลี่ยน) ⇒ ไม่คืนสรุปเต็ม
+  const MASK = await imp("@/lib/ai/kanban-hr-mask");
+  const HIDE = { leave: true, people: true, approvals: true };
+  const l1 = MASK.hideHrTarget ? [await MASK.hideHrTarget(T, HIDE, `แก้ไขการ์ดงาน · การ์ด "#1 หาคนแทน: ${V} ลาป่วย"`, { params: { id: tplSrc } }), await MASK.hideHrTarget(T, HIDE, `รูปใหม่ — ${free}`, { params: { id: tplSrc } }), await MASK.hideHrTarget(T, HIDE, `แก้ ${free}`, { params: { id: plainOnSrc } })] : [];
+  chk("E8", "การ์ดงานบุคคลที่ชื่อไม่ตรงหัวสรุป = คำกลาง ไม่ใช่สรุปเต็ม · การ์ดทั่วไปคืนตามเดิม", l1.length === 3 && !l1[0]!.includes(V) && l1[0]!.includes(HR_CARD_HIDDEN_TH) && !l1[1]!.includes(V) && l1[2] === `แก้ ${free}`, l1);
+  chk("E9", "คำขึ้นต้นมาจากชุดเดียวกับสะพานที่สร้างชื่อ (hr-card-titles)", !!TITLES && TITLES.leaveCardTitle(W, "กิจ", "3 มี.ค.–3 มี.ค.") === heads[0] && TITLES.lifeCardTitle("PROBATION_END", W, "1 มี.ค.") === heads[1] && TITLES.lifeCardTitle("CONTRACT_END", W, "2 มี.ค.") === heads[2] && TITLES.lifeCardTitle("ONBOARDING", W, "บัตรพนักงาน") === heads[3] && TITLES.lifeCardTitle("OFFBOARDING", W, "คืนกุญแจ") === heads[4], TITLES ? Object.keys(TITLES) : "ไม่มีไฟล์");
+
   // เปลี่ยนชื่อการ์ดงานบุคคล = ใบสะท้อนเปลี่ยนตาม ยังปิดทั้งคู่
   await updateCardFields(own, kids.leave!, { title: `ชื่อใหม่ ${N}` });
   const after = [await ask("owner", "kanban_list_cards", { boardId: OPEN.id }), await ask("owner", "kanban_list_cards", { boardId: SIDE.id })];
