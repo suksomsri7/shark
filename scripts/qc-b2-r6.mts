@@ -116,10 +116,11 @@ try {
     chk("B3.2", "จอรู้ว่าต้องยืนยันใหม่และคำสั่งใหม่คืออะไร ทั้งสองชั้น", row?.enabled === true && row.needsRenewal === true && row.newCommands?.length === 1 && con?.needsRenewal === true, [row, con]);
     const shop = await hit(boss, "PUT", "immediate/kanban", { enabled: true });
     const mv2 = await move(G.tk, c.id, B.doing, { idempotency_key: `ย2${rand}` });
+    const wait2 = await pending(mv2); // ก่อน mv3: ใบคู่แฝดถูกปิดเมื่ออีกใบทำไปแล้ว
     const mine = await hit(staff, "PUT", `connections/${G.id}/immediate`, { enabled: true });
     const mv3 = await move(G.tk, c.id, B.doing, { idempotency_key: `ย3${rand}` });
     const after = (await hit(boss, "GET", "immediate")).data?.items?.find((x: Any) => x.module === "kanban");
-    chk("B3.3", "เปิดซ้ำทับของเดิม = ยินยอมใหม่ · ต้องครบทั้งสองชั้นจึงทำทันที", shop.status === 200 && (await pending(mv2)) && mine.status === 200 && isDone(mv3) && (await colOf(c.id)) === B.doing && after?.needsRenewal === false, [shop, mv2, mine, mv3, after]);
+    chk("B3.3", "เปิดซ้ำทับของเดิม = ยินยอมใหม่ · ต้องครบทั้งสองชั้นจึงทำทันที", shop.status === 200 && wait2 && mine.status === 200 && isDone(mv3) && (await colOf(c.id)) === B.doing && after?.needsRenewal === false, [shop, mv2, mine, mv3, after]);
     const audits = (await P.auditLog.findMany({ where: { tenantId: T, action: { in: ["ai.immediate.system.set", "ai.immediate.connection.set"] } }, orderBy: { createdAt: "desc" }, take: 2 })) as Any[];
     chk("B3.4", "ร่องรอยบอกว่ายินยอมคำสั่งใดบ้าง", audits.length === 2 && audits.every((a) => Array.isArray(a.after?.commands) && a.after.commands.includes("cards.move")), audits.map((a) => a.after));
     const c2 = await mkCard("ยังไม่ถึงวัน", B.todo);
@@ -127,7 +128,7 @@ try {
     const early = await move(G.tk, c2.id, B.doing);
     const cmds = (await hit(boss, "GET", "immediate")).data?.items?.find((x: Any) => x.module === "kanban")?.commands;
     set(null);
-    const none = await move(G.tk, c2.id, B.doing, { idempotency_key: `ย4${rand}` });
+    const none = await move(G.tk, c2.id, B.doing);
     KANBAN_RISK.rows["cards.move"].immediate = imm;
     chk("B3.5", "วันเริ่มยังไม่ถึง หรือไม่ระบุวันเริ่ม = คำสั่งนั้นทำทันทีไม่ได้เลย และไม่อยู่ในรายการของจอ", (await pending(early)) && (await pending(none)) && cmds?.length === 1, [early, none, cmds]);
   });
