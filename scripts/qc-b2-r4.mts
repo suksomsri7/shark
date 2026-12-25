@@ -78,7 +78,7 @@ try {
     await run("actions.undo", WORK, { ids: [S(a).actionId] });
     const b = await create(G.tk, B, t);
     const live = await P.kanbanCard.count({ where: { tenantId: T, title: t, status: "ACTIVE" } });
-    chk("N5.1", "คนย้อนการสร้างแล้ว AI สั่งเนื้อเดิม = คำขอใหม่ (ไม่ใช่ \"ทำไปแล้ว\") แต่รอคน เพราะการย้อนของคน = คำปฏิเสธ (มติ B2-R8) · ตัวเทียบ: ยังไม่ย้อน = ใบเดิม", S(again).alreadyDone === true && (await q.pending(b)) && S(b).alreadyDone === undefined && live === 0 && (await cardsNamed(t)) === 1, [again, b, live]);
+    chk("N5.1", "คนย้อนการสร้างแล้ว AI สั่งเนื้อเดิม = คำขอใหม่ (ไม่ใช่ \"ทำไปแล้ว\") แต่รอคน เพราะการย้อนของคน = คำปฏิเสธ (มติ B2-R8) · ตัวเทียบ: ยังไม่ย้อน = ใบเดิม", S(again).alreadyDone === true && (await q!.pending(b)) && S(b).alreadyDone === undefined && live === 0 && (await cardsNamed(t)) === 1, [again, b, live]);
     const k = `มีกุญแจ ${rand}`;
     const c = await create(G.tk, B, k, { idempotency_key: "ค1" });
     await run("actions.undo", WORK, { ids: [S(c).actionId] });
