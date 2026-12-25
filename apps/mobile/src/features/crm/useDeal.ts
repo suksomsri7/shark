@@ -69,7 +69,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
       onLoadError: (e) => setError(e === null ? null : loadFail(e)),
       onWritten: () => emitChanged("deal", tenantId),
       hidden: () => !front.current,
-      onLate: (what, title) => say({ owner, text: tRef.current(what === "tick" ? "lateTick" : "lateNote", { title }), bad: true }),
+      onLate: (what, title, unsure) => say({ owner, text: tRef.current(what === "tick" ? (unsure ? "lateTickUnsure" : "lateTick") : unsure ? "lateNoteUnsure" : "lateNote", { title }), bad: true }),
       onLateMove: (m) => {
         emitChanged("deal", tenantId); // จอดีลต้องแสดงขั้นจริง (ไม่ได้คำตอบ = อาจย้ายไปแล้วก็ได้)
         say({ owner, text: lateMoveText(m, tRef.current), bad: true });
@@ -86,6 +86,8 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
     return st;
   }, [dealId, sys, tenantId, owner, show, close, clear, front, leave]);
   storeRef.current = store;
+  /** ใบที่ต้องโหลดเมื่อจอได้โฟกัส (เคยเปิดแล้ว หรือพลาดข่าวการแก้ไขระหว่างถูกบัง) */
+  const seen = useRef<DealStore | null>(null);
 
   useEffect(() => {
     setData(null);
@@ -95,7 +97,7 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
     if (!store) return;
     store.live.alive = true;
     void store.live.load();
-    const off = onChanged(["deals", "tasks", "today"], tenantId, () => void (front.current && store.live.load(true)));
+    const off = onChanged(["deals", "tasks", "today"], tenantId, () => void (front.current ? store.live.load(true) : (seen.current = store)));
     return () => {
       off();
       store.commitTick(); // ออกจากดีลระหว่างแถบย้อนกลับยังนับอยู่ = ส่งเลย
@@ -104,7 +106,6 @@ export function useDeal({ dealId, sys, tenantId, onGone }: { dealId: string | nu
   }, [store, tenantId, clear, front]);
 
   // กลับเข้าจอ/กลับจากแอปอื่น = ดึงใหม่ · ออกจากจอ/แอปไปเบื้องหลัง = ส่งงานที่ติ๊กไว้ทันที แล้วเก็บแถบ "ย้อนกลับ" (ย้อนไม่ได้แล้ว)
-  const seen = useRef<DealStore | null>(null);
   useFocusEffect(
     useCallback(() => {
       if (!store) return;

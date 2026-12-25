@@ -1,19 +1,20 @@
 // แผ่นของลูกค้ารายคน: เมนู ⋯ (ContactMenu) · แก้ไข · สถานะ · ป้าย · ผู้ดูแล · ข่าวสาร/ความยินยอม · เก็บเข้าคลัง/กู้คืน · จดโน้ต · งานติดตามใหม่
 //   ทุกแผ่นวางนอก AiryScreen (ม่านคลุมเต็มจอ) · ล้มแล้วข้อความอยู่ในแผ่น สิ่งที่กรอกไม่หาย · "ลบข้อมูลส่วนบุคคล" ไม่แสดง (ยังไม่มีคำสั่ง)
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Icon } from "@/src/components/airy";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
-import { CHANNEL_CHOICES, channelState, switchesOf } from "./consent";
+import { say } from "./bus";
+import { channelState, choicesOf, mainRows, valueOf, type ConsentRow } from "./consent";
 import { NewTaskSheet } from "./NewTaskSheet";
 import { Box, BusyText, ChoiceRow, ErrorText, FieldLabel, MenuRow, SheetTitle } from "./sheetKit";
 import { useCrmT } from "./strings";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
 import type { ContactCtl } from "./useContact";
 import type { CrmNav } from "./useNav";
-import { useKept, useSend } from "./useSend";
+import { lateText, useKept, useSend } from "./useSend";
 import { LEADS, type ContactFull } from "./wire";
 
 const REASON_MIN = 5;
@@ -73,11 +74,13 @@ function Edit({ ctl, p }: { ctl: ContactCtl; p: ContactFull }) {
   const t = useCrmT();
   const pad = useSheetPad();
   const key = keyOf(ctl, "edit");
-  const kept = useKept<typeof was>(key);
-  const was = { firstName: p.firstName ?? p.name, lastName: p.lastName ?? "", phone: p.phoneHidden ? "" : (p.phoneText ?? ""), email: p.emailHidden ? "" : (p.email ?? ""), jobTitle: p.jobTitle ?? "" };
-  const [v, setV] = useState(kept?.values ?? was);
+  const kept = useKept<{ v: typeof now; was: typeof now }>(key);
+  const now = { firstName: p.firstName ?? p.name, lastName: p.lastName ?? "", phone: p.phoneHidden ? "" : (p.phoneText ?? ""), email: p.emailHidden ? "" : (p.email ?? ""), jobTitle: p.jobTitle ?? "" };
+  // เทียบกับค่าตอนเปิดแผ่น: มีคนแก้ช่องอื่นระหว่างนี้ ต้องไม่ถูกส่งทับด้วยค่าเก่าที่ผู้ใช้ไม่ได้แตะ
+  const [was] = useState(kept?.values.was ?? now);
+  const [v, setV] = useState(kept?.values.v ?? now);
   const [bad, setBad] = useState<string | null>(null);
-  const s = useSend<typeof was>({ who: ctl.who, what: t("editInfo"), title: p.name, okText: t("saved"), draftKey: key, why: kept?.why });
+  const s = useSend<{ v: typeof now; was: typeof now }>({ who: ctl.who, what: t("editInfo"), title: p.name, okText: t("saved"), draftKey: key, why: kept?.why });
   const save = () => {
     if (!v.firstName.trim()) return setBad(t("needName2"));
     const body: Record<string, unknown> = {};
@@ -89,7 +92,7 @@ function Edit({ ctl, p }: { ctl: ContactCtl; p: ContactFull }) {
     if (!Object.keys(body).length) return ctl.close();
     // ลูกค้าเก่าที่ยังไม่เคยแยกชื่อ: ช่อง "ชื่อ" ที่เห็นคือชื่อเต็ม ต้องส่งไปด้วย ไม่งั้นแก้นามสกุลแล้วชื่อเดิมหาย
     if (!p.firstName && "lastName" in body) body.firstName = v.firstName.trim();
-    void s.run(() => ctl.edit(body), ctl.close, () => v);
+    void s.run(() => ctl.edit(body), ctl.close, () => ({ v, was }));
   };
   const field = (k: keyof typeof v, label: string, hidden = false) => (
     <>
@@ -200,99 +203,114 @@ function Owner({ ctl, p }: { ctl: ContactCtl; p: ContactFull }) {
 }
 
 /** op contacts.setOptOut · contacts.setTrackingOptOut · contacts.consents.set — 403 ของลูกค้าที่ผูกสมาชิก = ข้อความในแผ่น
- *  🔴 หลักฐานตามกฎหมาย: ป้าย/ค่าที่แสดง/ค่าที่ส่ง มาจาก consent.ts ที่เดียว (มีข้อสอบคุม) · สวิตช์เปิด = ลูกค้ายอมรับ
- *     ไม่ขยับก่อนเซิร์ฟเวอร์ตอบ · รายช่องทางเลือก ยินยอม/ไม่ยินยอม ได้ตรง ๆ · แตะตัวที่เลือกอยู่ = ไม่ส่งซ้ำ (ทุกครั้งที่ส่งคือหลักฐานหนึ่งแถว) */
+ *  🔴 หลักฐานตามกฎหมาย: ทุกแถวเป็นปุ่มสองค่าตายตัว ไม่มีปุ่มสลับค่า · ป้าย/ค่า/คำสั่งมาจาก consent.ts · กติกาการส่ง (กดซ้ำ · ไม่รู้ผล) อยู่ใน consentDesk.ts
+ *  🔴 ที่ของข้อความล่างแผ่นจองความสูงไว้เสมอ: แผ่นชิดล่างจอ ข้อความโผล่/หายเอง = ทุกแถวเลื่อน นิ้วอาจลงแถวอื่น */
 function Consent({ ctl, p }: { ctl: ContactCtl; p: ContactFull }) {
   const t = useCrmT();
   const { c } = useTheme();
-  const s = useSend({ who: ctl.who, what: t("consentMenu"), title: p.name, okText: t("saved") });
-  /** แถวที่กำลังส่ง */
-  const [at, setAt] = useState<string | null>(null);
-  const send = (row: string, fn: () => Promise<string | null>) => {
-    setAt(row);
-    void s.run(fn);
-  };
-  const subOf = (row: string, text: string) => (s.busy && at === row ? t("saving") : text);
+  const { desk, consent: at, who, store } = ctl;
+  useEffect(() => desk?.sheet(), [desk]);
+  if (!desk) return null;
+  const busy = at?.busy ?? null;
+  const press = (row: ConsentRow, yes: boolean) =>
+    desk.press({
+      row,
+      yes,
+      shown: valueOf(p, row),
+      from: store,
+      send: () => ctl.sendConsent(row, yes),
+      done: (why, late) => {
+        const what = t("consentMenu");
+        if (!why) say({ owner: who, text: late ? t("lateSaved", { what, title: p.name }) : t("saved"), bad: false });
+        else if (late) say({ owner: who, text: lateText(t, what, p.name, why), bad: true });
+      },
+    });
+  const nameOf = (row: ConsentRow) => (row === "marketing" ? t("acceptMarketing") : row === "tracking" ? t("acceptTracking") : (p.channels.find((x) => `ch:${x.channel}` === row)?.label ?? ""));
+  const doubt = at?.unsure[at.unsure.length - 1];
+  const note = !doubt ? null : doubt.checked ? t("consentDiffers", { label: nameOf(doubt.row), state: t(choicesOf(doubt.row)[doubt.yes ? 0 : 1].label) }) : t("consentChecking");
   const edge = { borderTopWidth: 1, borderTopColor: c.divider };
+  const pair = (row: ConsentRow, label: string, id: string, wide: boolean) => (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.pair, wide && styles.pairWide]}>
+      {choicesOf(row).map((k) => {
+        const on = valueOf(p, row) === k.yes;
+        const again = !!at?.unsure.some((x) => x.row === row); // ไม่รู้ผล: ค่าที่เห็นอาจยังไม่จริง ⇒ กดตัวที่เลือกอยู่ก็ส่งได้
+        return (
+          <Pressable
+            key={k.key}
+            testID={`${id}.${k.key}`}
+            disabled={!!busy || (on && !again)}
+            onPress={() => press(row, k.yes)}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on, disabled: !!busy, busy: busy === row }}
+            accessibilityLabel={t("consentOf", { label, state: t(k.label) })}
+            style={[styles.pick, wide && styles.pickWide, on ? { backgroundColor: c.accent, borderColor: c.accent } : { borderColor: c.divider }]}
+          >
+            <Text style={[styles.pickT, { color: on ? c.onAccent : busy ? c.btnOff.fg : c.text }]}>{t(k.label)}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
   return (
     <CrmSheet visible onClose={ctl.close} onBack={() => ctl.setSheet("menu")} testID="crm.contact.consent-sheet">
       <SheetTitle title={t("consentMenu")} sub={p.memberLinked ? t("consentMember") : undefined} />
       <ScrollView style={styles.scroll}>
-        {switchesOf(p).map((x, i) => (
-          <Pressable
-            key={x.key}
-            testID={x.key === "marketing" ? "crm.contact.optout" : "crm.contact.tracking"}
-            disabled={s.busy}
-            onPress={() => send(x.key, () => (x.key === "marketing" ? ctl.setOptOut(x.nextOptOut) : ctl.setTracking(x.nextOptOut)))}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: x.on, disabled: s.busy, busy: s.busy && at === x.key }}
-            accessibilityLabel={t(x.label)}
-            accessibilityHint={t(x.state)}
-            style={[styles.tagRow, i > 0 && edge]}
-          >
-            <View style={styles.fill}>
-              <Text style={[styles.tagT, { color: c.text }]}>{t(x.label)}</Text>
-              <Text testID={`crm.contact.${x.key}-state`} style={[styles.sub, { color: c.textDim }]}>
-                {subOf(x.key, t(x.state))}
-              </Text>
-            </View>
-            <View style={[styles.sw, { backgroundColor: x.on ? c.accent : c.chip.bg }]}>
-              <View style={[styles.knob, x.on ? styles.knobOn : null, { backgroundColor: x.on ? c.onAccent : c.surface }]} />
-            </View>
-          </Pressable>
+        {mainRows(p).map((x, i) => (
+          <View key={x.row} testID={`crm.contact.${x.row}`} style={[styles.mainRow, i > 0 && edge]}>
+            <Text style={[styles.tagT, { color: c.text }]}>{t(x.label)}</Text>
+            <Text testID={`crm.contact.${x.row}-state`} style={[styles.sub, x.row === "marketing" && styles.sub2, { color: c.textDim }]}>
+              {t(x.state)}
+            </Text>
+            {pair(x.row, t(x.label), `crm.contact.${x.row}`, true)}
+          </View>
         ))}
         {p.channels.length ? <FieldLabel text={t("consentPerChannel")} /> : null}
         {p.channels.map((x, i) => (
           <View key={x.channel} testID={`crm.contact.consent.${x.channel}`} style={[styles.tagRow, styles.chan, i > 0 && edge]}>
             <View style={styles.fill}>
               <Text style={[styles.tagT, { color: c.text }]}>{x.label}</Text>
-              <Text style={[styles.sub, { color: c.textDim }]}>{subOf(x.channel, t(channelState(x.granted)))}</Text>
+              <Text style={[styles.sub, { color: c.textDim }]}>{t(channelState(x.granted))}</Text>
+              {x.channel === "EMAIL" && p.emailBounced ? <Text testID="crm.contact.email-bounced" style={[styles.sub, { color: c.status.fail }]}>{t("emailBounced")}</Text> : null}
             </View>
-            <View accessibilityRole="radiogroup" style={styles.pair}>
-              {CHANNEL_CHOICES.map((k) => {
-                const on = x.granted === k.granted;
-                return (
-                  <Pressable
-                    key={k.key}
-                    testID={`crm.contact.consent.${x.channel}.${k.key}`}
-                    disabled={s.busy || on}
-                    onPress={() => send(x.channel, () => ctl.setConsent(x.channel, k.granted))}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: on, disabled: s.busy }}
-                    accessibilityLabel={t("consentOf", { label: x.label, state: t(k.label) })}
-                    style={[styles.pick, on ? { backgroundColor: c.accent, borderColor: c.accent } : { borderColor: c.divider }]}
-                  >
-                    <Text style={[styles.pickT, { color: on ? c.onAccent : s.busy ? c.btnOff.fg : c.text }]}>{t(k.label)}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            {pair(`ch:${x.channel}`, x.label, `crm.contact.consent.${x.channel}`, false)}
           </View>
         ))}
       </ScrollView>
-      <ErrorText testID="crm.contact.consent.error" text={s.error} />
+      <View style={styles.slot}>{busy ? <BusyText testID="crm.contact.consent.busy" on /> : <ErrorText testID="crm.contact.consent.error" text={at?.error || note} />}</View>
     </CrmSheet>
   );
+}
+
+/** ค่าจริงเป็นอย่างที่ตั้งใจอยู่แล้ว (คำขอก่อนหน้าสำเร็จแต่ไม่ได้คำตอบ) ⇒ ปิดแผ่น + บอก */
+export function useAlready(already: boolean, ctl: { who: string; close: () => void }, text: string) {
+  const { who, close } = ctl;
+  useEffect(() => {
+    if (!already) return;
+    say({ owner: who, text, bad: false });
+    close();
+  }, [already, who, close, text]);
 }
 
 /** op contacts.archive / contacts.restore — ยืนยัน + เหตุผล (≥ 5 ตัวอักษร) */
 function Archive({ ctl, p }: { ctl: ContactCtl; p: ContactFull }) {
   const t = useCrmT();
   const pad = useSheetPad();
-  const key = keyOf(ctl, "archive");
+  const [restore] = useState(p.archived); // แผ่นนี้เปิดมาทำอะไร — ห้ามพลิกตามข้อมูลที่โหลดใหม่ (เก็บแล้วไม่ได้คำตอบ → กดซ้ำกลายเป็นกู้คืน)
+  const key = keyOf(ctl, restore ? "restore" : "archive");
   const kept = useKept<string>(key);
   const [reason, setReason] = useState(kept?.values ?? "");
-  const s = useSend<string>({ who: ctl.who, what: t(p.archived ? "restore" : "archive"), title: p.name, okText: t(p.archived ? "restored" : "archived"), draftKey: key, why: kept?.why });
+  const s = useSend<string>({ who: ctl.who, what: t(restore ? "restore" : "archive"), title: p.name, okText: t(restore ? "restored" : "archived"), draftKey: key, why: kept?.why });
+  useAlready(p.archived !== restore && !s.busy, ctl, t(restore ? "restored" : "archived"));
   const ok = reason.trim().length >= REASON_MIN;
   return (
     <CrmSheet visible onClose={ctl.close} onBack={() => ctl.setSheet("menu")} testID="crm.contact.archive-sheet">
       <KeyboardFrame inSheet bottomInset={pad - 14} style={styles.shrink}>
-        <SheetTitle title={t(p.archived ? "restoreTitle" : "archiveTitle", { name: p.name })} sub={t(p.archived ? "restoreSub" : "archiveSub")} />
+        <SheetTitle title={t(restore ? "restoreTitle" : "archiveTitle", { name: p.name })} sub={t(restore ? "restoreSub" : "archiveSub")} />
         <FieldLabel text={t("reason")} />
         <Box testID="crm.contact.archive.reason" label={t("reason")} value={reason} onChangeText={setReason} maxLength={500} autoFocus />
         <ErrorText testID="crm.contact.archive.error" text={s.error} />
         <View style={styles.cta}>
-          <CtaButton flat testID="crm.contact.archive.save" label={t(s.busy ? "saving" : p.archived ? "restore" : "archive")} disabled={s.busy || !ok} onPress={() => void s.run(() => (p.archived ? ctl.restore(reason.trim()) : ctl.archive(reason.trim())), ctl.close, () => reason)} />
+          <CtaButton flat testID="crm.contact.archive.save" label={t(s.busy ? "saving" : restore ? "restore" : "archive")} disabled={s.busy || !ok} onPress={() => void s.run(() => (restore ? ctl.restore(reason.trim()) : ctl.archive(reason.trim())), ctl.close, () => reason)} />
         </View>
       </KeyboardFrame>
     </CrmSheet>
@@ -335,7 +353,9 @@ const styles = StyleSheet.create({
   sub: { fontSize: 14, lineHeight: 20 },
   empty: { fontSize: 15, lineHeight: 22, paddingVertical: 12 },
   wait: { paddingVertical: 24, textAlign: "center", fontSize: 16 },
-  sw: { width: 52, height: 32, borderRadius: 16, padding: 3, justifyContent: "center" },
-  knob: { width: 26, height: 26, borderRadius: 13 },
-  knobOn: { alignSelf: "flex-end" },
+  mainRow: { paddingVertical: 10 },
+  sub2: { minHeight: 40 }, // สองบรรทัดเสมอ: คำสั้น/ยาวไม่ทำให้แถวล่างเลื่อน
+  pairWide: { paddingTop: 8 },
+  pickWide: { flex: 1, alignItems: "center" },
+  slot: { minHeight: 72 }, // ข้อความผิดพลาดได้ถึงสามบรรทัด
 });

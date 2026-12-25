@@ -10,6 +10,8 @@ export type EntityDeps<T> = {
   titleOf(d: T): string;
   sleep(ms: number): Promise<void>;
   onData(d: T): void;
+  /** ค่าจากการโหลดจริง (ไม่ใช่จากคำตอบของคำสั่ง) — คำขอโหลดนี้ส่งหลังคำสั่งเขียนทุกตัวจบแล้วเสมอ (live.ts) */
+  onLoaded?(d: T): void;
   onLoadError(e: unknown | null): void;
   /** โหลดซ้ำแล้วมองไม่เห็นอีก (ถูกโอน/ถูกลบ) — ครั้งเดียว · ข้อมูลบนจอถูกทิ้งแล้ว */
   onGone(title: string): void;
@@ -17,7 +19,7 @@ export type EntityDeps<T> = {
   onQuietFail?(e: unknown): void;
 };
 /** หลังเขียนสำเร็จ: `patch` = ค่าใหม่จากคำตอบของเซิร์ฟเวอร์ (ไม่ใช่ค่าที่กด) · `load` = ต้องถามอะไรใหม่ */
-export type After<T, R> = { patch?: (d: T, r: R) => T; load: Part | "none" };
+export type After<T, R> = { patch?: (d: T, r: R) => T; load: Part | "none" | ((r: R) => Part | "none") };
 
 export class EntityStore<T> {
   data: T | null = null;
@@ -35,6 +37,7 @@ export class EntityStore<T> {
         this.data = v;
         deps.onLoadError(null);
         deps.onData(v);
+        deps.onLoaded?.(v);
       },
       fail: (e, first, quiet) => {
         const s = statusOf(e);
@@ -52,6 +55,11 @@ export class EntityStore<T> {
     this.data = null;
     this.deps.onLoadError(null);
     this.deps.onGone(title);
+  }
+  /** ทิ้งผลโหลดที่ค้างอยู่ แล้วถามค่าจริงใหม่ (คำสั่งที่ส่งจากจอ/แผงอื่นของลูกค้าคนเดียวกันเพิ่งจบ หรือไม่รู้ผล) */
+  recheck(): void {
+    this.live.begin();
+    this.end("self");
   }
   private end(load: Part | "none"): void {
     if (load !== "none") this.want = load === "all" || this.want === "all" ? "all" : "self";
@@ -72,7 +80,7 @@ export class EntityStore<T> {
       this.data = after.patch(this.data, r);
       this.deps.onData(this.data);
     }
-    this.end(after.load);
+    this.end(typeof after.load === "function" ? after.load(r) : after.load);
     return r;
   }
 }

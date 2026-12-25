@@ -1,7 +1,7 @@
 // จอดีล (C3 · แบบ Deals.png · DealDrag.png · Empty.png · TabDeals.png · TabDealOpen.png) — แท็บ "ดีล" ที่ /crm/n/deals (หน้าแรกของโซน /crm/n = วันนี้ · C4)
 //   params: ?sys=<systemId> (ไม่มี = ระบบ CRM ใบแรกที่เปิดได้) · ?col=<ลำดับขั้นที่เปิดก่อน เริ่ม 0>
 //   เฉพาะ __DEV__: ?demoDrag=1 [&demoOver=<ลำดับขั้น>] = ยกการ์ดใบแรกค้างไว้ (ถ่ายภาพ)
-//   แตะการ์ด: โทรศัพท์ = จอดีลเต็มจอ (n/d/[dealId]) · แท็บเล็ต = แผงเลื่อนเข้าจากขวาทับจอนี้ (DealPanel)
+//   แตะการ์ด: โทรศัพท์ = จอดีลเต็มจอ (n/d/[dealId]) · แท็บเล็ต = แผงเลื่อนเข้าจากขวาทับจอนี้ (SidePanels · แตะผู้ติดต่อในแผง = แผงลูกค้า)
 //   TODO(หลัง C4): ค้นหาทั้งระบบ · เมนู ⋯ ของระบบ — ตอนนี้เห็นแต่ยังไม่เปิดใช้
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState, Pressable, StyleSheet, View } from "react-native";
@@ -11,19 +11,17 @@ import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
-import { DealBody } from "@/src/features/crm/DealBody";
-import { DealPanel, useDealPanel } from "@/src/features/crm/DealPanel";
 import { DealsCanvas } from "@/src/features/crm/DealsCanvas";
 import { money } from "@/src/features/crm/format";
 import { openCount, totalOf } from "@/src/features/crm/model";
 import { MoveSheets } from "@/src/features/crm/MoveSheets";
 import { fabShown } from "@/src/features/crm/panel";
+import { useSidePanels } from "@/src/features/crm/SidePanels";
 import { UndoBar, WhoseSheet } from "@/src/features/crm/sheets";
 import { useCrmT } from "@/src/features/crm/strings";
 import { CrmTopBar } from "@/src/features/crm/TopBar";
 import { AddFab, CtaButton, LIST_PAD, LoadErrorView, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/crm/ui";
 import { CrmTabBar } from "@/src/features/crm/TabBar";
-import { useDeal } from "@/src/features/crm/useDeal";
 import { useDeals } from "@/src/features/crm/useDeals";
 import { useTodayCount } from "@/src/features/crm/useHome";
 import { useEar } from "@/src/features/crm/useFront";
@@ -73,13 +71,13 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
   );
   const [dragging, setDragging] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const panel = useDealPanel<string>(); // ดีลในแผงขวา (แท็บเล็ต)
-  const openId = panel.item;
-  const deal = useDeal({ dealId: openId, sys: d.systemId, tenantId, onGone: panel.close });
+  // แผงขวา (แท็บเล็ต): ดีล · แตะผู้ติดต่อในแผง = แผงลูกค้า (ไม่เปิดเต็มจอ — CONTRACT 4ก ข้อ 10)
+  const side = useSidePanels({ sys: d.systemId, tenantId, who: owner, wide, nav });
+  const openId = side.item?.kind === "deal" ? side.item.id : null;
   const { cover } = d;
-  useEffect(() => cover(panel.open), [cover, panel.open]);
-  // แผงดีลเปิดอยู่ = ข้อความขึ้นในแผง (แถบของจอนี้อยู่ใต้ม่าน)
-  useEar(owner, (s) => (openId && !s.leaving && (panel.open || !wide) ? deal.say(s.text, s.bad) : say(s.text, s.bad)));
+  useEffect(() => cover(side.isOpen), [cover, side.isOpen]);
+  // แผงเปิดอยู่ = ข้อความขึ้นในแผง (แถบของจอนี้อยู่ใต้ม่าน)
+  useEar(owner, (s) => void (side.hear(s) || say(s.text, s.bad)));
   useLekaaFabHidden(true);
   useFocusEffect(
     useCallback(() => {
@@ -94,7 +92,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
   // iOS 26 ปัดย้อนกลับได้ทั้งจอ — ปิดระหว่างยกการ์ด (ลากไปทางขวาจะกลายเป็นออกจากจอ) และขณะแผงเปิด (ปิดด้วย x)
   //   แผ่นย้ายขั้นเปิดอยู่ก็ปิดด้วย: ปัดออกกลางการส่ง = ไม่เห็นผล · จอแคบที่ดีลเต็มจออยู่: ปัดแล้วต้องไม่ออกจากโซน
   //   โซนนี้ซ้อนอยู่ใน Stack ของ crm/_layout เดิม ⇒ ต้องปิดของตัวแม่ด้วย
-  const still = dragging || panel.open || (!!openId && !wide) || !!d.ask || !!deal.ask;
+  const still = dragging || side.still || !!d.ask;
   const parent = useNavigation().getParent();
   useEffect(() => {
     parent?.setOptions({ gestureEnabled: !still } as object);
@@ -102,18 +100,15 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
 
   const cols = data?.cols ?? [];
   const stage = cols[Math.min(page, cols.length - 1)];
-  const sheetOpen = choosing || !!d.ask || !!deal.ask;
+  const sheetOpen = choosing || !!d.ask || side.sheetOpen;
   // ไม่มีดีลให้เห็นเลยสักใบ (รวมของคนอื่นที่คนนี้มองเห็น) = จอว่างพร้อมปุ่มเริ่ม
   const blank = !!data && cols.length > 0 && totalOf(cols) === 0 && !d.canTeam;
   const add = () => router.push({ pathname: "/crm/n/new-deal", params: { ...(d.systemId ? { sys: d.systemId } : {}), ...(data ? { pl: data.pipelineId } : {}) } });
   const open = (id: string) => {
-    if (wide) {
-      setPage(Math.max(0, cols.findIndex((x) => x.cards.some((k) => k.id === id)))); // จอแคบลงทีหลัง = เปิดขั้นของดีลนั้น
-      panel.show(id);
-    } else router.push({ pathname: "/crm/n/d/[dealId]", params: { dealId: id, ...(d.systemId ? { sys: d.systemId } : {}) } });
+    if (wide) setPage(Math.max(0, cols.findIndex((x) => x.cards.some((k) => k.id === id)))); // จอแคบลงทีหลัง = เปิดขั้นของดีลนั้น
+    side.open({ kind: "deal", id });
   };
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
-  const openContact = (id: string) => nav.contact(id);
 
   const tabs = <CrmTabBar at="deals" count={todayN} nav={nav} wide={wide} />;
   // ยอดเงินจากเซิร์ฟเวอร์เท่านั้น · เพิ่งย้าย = ยังไม่แสดงจนได้ตัวเลขใหม่ · แท็บเล็ต: ยอดรวมทุกขั้นเซิร์ฟเวอร์ยังไม่ส่ง จึงบอกแค่จำนวน
@@ -166,9 +161,9 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
           initialPage={page}
           onPage={setPage}
           onDragging={setDragging}
-          openId={panel.open ? openId : null}
-          cover={panel.cover}
-          tail={panel.tail}
+          openId={side.isOpen ? openId : null}
+          cover={side.cover}
+          tail={side.tail}
           onOpen={open}
           onDrop={d.move} // op: deals.move
           setBusy={d.setBusy}
@@ -181,20 +176,19 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
         <View pointerEvents="none" testID="crm.deals.drag-hint" style={styles.hint}>
           <Text style={[styles.hintT, { color: c.textDim, backgroundColor: c.bg.base }]}>{t(wide ? "dragHintWide" : "dragHint")}</Text>
         </View>
-      ) : data && !blank && cols.length && fabShown({ canAdd: true, panelOpen: panel.open, dragging, wide, sheetOpen }) ? (
+      ) : data && !blank && cols.length && fabShown({ canAdd: true, panelOpen: side.isOpen, dragging, wide, sheetOpen }) ? (
         <AddFab testID="crm.deals.add" label={t("addDeal")} wide={wide} onPress={add} />
       ) : null}
       {dragging ? null : <UndoBar screen="deals" bar={d.bar} onUndo={d.undo} onClose={d.closeBar} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />}
     </>
   );
-  const body = openId ? <DealBody key={openId} ctl={deal} wide={wide} onClose={panel.close} onOpenContact={openContact} /> : null;
   return (
     <View style={styles.root}>
       <Stack.Screen options={{ gestureEnabled: !still }} />
       <AiryScreen testID="crm.deals" topBar={wide ? <SecTopBar zone="systems" activePath={d.systemId ? `/app/sys/${d.systemId}` : null} showPlus={false} /> : undefined}>
-        {/* จอแคบลงขณะแผงเปิดอยู่ (แบ่งจอ/พับเครื่อง) ⇒ ดีลเต็มจอ */}
-        {body && !wide ? body : pane}
-        {body && wide ? <DealPanel ctl={panel}>{body}</DealPanel> : null}
+        {/* จอแคบลงขณะแผงเปิดอยู่ (แบ่งจอ/พับเครื่อง) ⇒ เนื้อในแผงเต็มจอ */}
+        {side.full ?? pane}
+        {side.panel}
       </AiryScreen>
       {/* แผ่นอยู่นอก AiryScreen: ม่านคลุมเต็มจอรวมแถบบนสุดและรางซ้าย */}
       <WhoseSheet
@@ -207,7 +201,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
         }}
       />
       <MoveSheets ask={d.ask} scope={d.scope} onConfirm={d.confirm} onClose={d.closeAsk} />
-      <MoveSheets ask={deal.ask} scope={deal.scope} onConfirm={deal.confirm} onClose={deal.closeAsk} />
+      {side.sheets}
     </View>
   );
 }

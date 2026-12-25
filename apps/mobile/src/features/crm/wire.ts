@@ -77,14 +77,16 @@ export function dialable(phone: unknown): string | null {
   if (typeof phone !== "string" || isMasked(phone)) return null;
   const main = /^[+(\d][\d\s().-]*/.exec(phone.trim())?.[0] ?? "";
   const digits = main.replace(/[^\d+]/g, "");
+  if (digits.replace("+", "").length > 15) return null; // ยาวเกินเบอร์จริง (สองเบอร์ติดกัน) = ไม่เดาว่าเบอร์ไหน
   return digits.length >= (main.trim() === phone.trim() ? 3 : 9) ? digits : null;
 }
 /** เบอร์ที่ขอมาตอนกดโทร (op contacts.get) */
-export type PhoneRead = { tel: string } | { why: "none" | "hidden" };
+export type PhoneRead = { tel: string } | { why: "none" | "hidden" | "unreadable" };
 export function phoneRead(phone: unknown): PhoneRead {
   const tel = dialable(phone);
   if (tel) return { tel };
-  return { why: typeof phone === "string" && isMasked(phone) ? "hidden" : "none" };
+  if (typeof phone !== "string" || !phone.trim()) return { why: "none" };
+  return { why: isMasked(phone) ? "hidden" : "unreadable" };
 }
 
 /** ลูกค้าในผลค้น */
@@ -215,7 +217,7 @@ export type ApiContact360 = {
   company: { id: string; name: string } | null;
   deals: { id: string; title: string; stageName: string; kind: StageKind; valueSatang: number }[];
   timeline: unknown[];
-  consent: { memberLinked: boolean; optOut: boolean; trackingOptOut: boolean; channels: { channel: string; label: string; granted: boolean | null }[] };
+  consent: { memberLinked: boolean; optOut: boolean; emailBounced?: boolean; trackingOptOut: boolean; channels: { channel: string; label: string; granted: boolean | null }[] };
 };
 export type ContactFull = Person & {
   companyId: string | null;
@@ -224,6 +226,8 @@ export type ContactFull = Person & {
   optOut: boolean;
   trackingOptOut: boolean;
   memberLinked: boolean;
+  /** อีเมลเคยเด้ง = ส่งไม่ถึงแม้ยินยอม */
+  emailBounced: boolean;
   channels: ConsentChannel[];
   /** เปิดอยู่ ⇒ ผู้ดูแลที่แสดง */
   owner: string | null;
@@ -244,6 +248,7 @@ export const contactOf = (d: ApiContact360): ContactFull => {
     optOut: d.consent?.optOut ?? !!d.contact.marketingOptOut, // แหล่งเดียวกับหน้าเว็บ (consents.current)
     trackingOptOut: d.consent?.trackingOptOut ?? !!d.contact.trackingOptOut,
     memberLinked: !!d.consent?.memberLinked,
+    emailBounced: !!d.consent?.emailBounced,
     channels: (d.consent?.channels ?? []).map((x) => ({ channel: x.channel, label: x.label, granted: x.granted })),
   };
 };

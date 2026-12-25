@@ -55,11 +55,15 @@ export function useToday(home: Home | null, tenantId: string, who: string) {
       onLoadError: (e) => setError(e === null ? null : loadFail(e)),
       onWritten: () => emitChanged("today", tenantId),
       hidden: () => !front.current || covered.current,
-      onLate: (title) => say({ owner: who, text: tRef.current("lateTask", { title }), bad: true }),
+      onLate: (title, unsure) => say({ owner: who, text: tRef.current(unsure ? "lateTaskUnsure" : "lateTask", { title }), bad: true }),
     });
     return st;
   }, [scope, me, tenantId, who, show, front]);
   storeRef.current = store;
+  /** ต้องโหลดเมื่อจอได้โฟกัส (เคยเปิดแล้ว หรือพลาดข่าวการแก้ไขระหว่างถูกบัง) */
+  const seen = useRef<TodayStore | null>(null);
+  /** พลาดข่าวการแก้ไขระหว่างแผงเปิดทับ — โหลดครั้งเดียวตอนแผงปิด */
+  const missed = useRef(false);
 
   useEffect(() => {
     setData(null);
@@ -68,8 +72,12 @@ export function useToday(home: Home | null, tenantId: string, who: string) {
     if (!store) return;
     store.live.alive = true;
     void store.live.load();
-    // ถูกจออื่นบังอยู่ = ไม่โหลดตามทุกการแก้ (กลับมาแล้วโหลดเอง)
-    const off = onChanged(["deal", "contact", "tasks"], tenantId, () => void (front.current && store.live.load(true)));
+    // ถูกจอ/แผงบังอยู่ = ไม่โหลดตามทุกการแก้ (โหลดครั้งเดียวตอนกลับมา)
+    const off = onChanged(["deal", "contact", "tasks"], tenantId, () => {
+      if (!front.current) seen.current = store;
+      else if (covered.current) missed.current = true;
+      else void store.live.load(true);
+    });
     return () => {
       off();
       store.commitTick(); // ออกจากจอระหว่างแถบย้อนกลับยังนับอยู่ = ส่งเลย
@@ -78,7 +86,6 @@ export function useToday(home: Home | null, tenantId: string, who: string) {
   }, [store, tenantId, clear, front]);
 
   // กลับเข้าจอ/กลับจากแอปอื่น = ดึงใหม่ · ออกจากจอ/แอปไปเบื้องหลังจริง = ส่งงานที่ติ๊กไว้ทันที
-  const seen = useRef<TodayStore | null>(null);
   useFocusEffect(
     useCallback(() => {
       if (!store) return;
@@ -127,6 +134,9 @@ export function useToday(home: Home | null, tenantId: string, who: string) {
       (on: boolean) => {
         covered.current = on;
         if (on && storeRef.current?.commitTick()) clear();
+        if (on || !missed.current) return;
+        missed.current = false;
+        void storeRef.current?.live.load(true);
       },
       [clear],
     ),

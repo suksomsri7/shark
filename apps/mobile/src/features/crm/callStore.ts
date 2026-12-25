@@ -5,7 +5,7 @@
 import type { PhoneRead } from "./wire";
 
 export type CallTarget = { tenantId: string; systemId: string; contactId: string; dealId: string | null };
-type Pending = CallTarget & { askedAt: number; /** กลับมาอยู่หน้าแอปโดยยังไม่เคยลงพื้นหลัง (หน้าต่าง "โทร?" ของ iOS ปิดไป) */ activeAt: number | null; /** ลงพื้นหลังจริงเมื่อไร */ leftAt: number | null };
+type Pending = CallTarget & { askedAt: number; /** กลับมาอยู่หน้าแอปโดยยังไม่เคยลงพื้นหลัง (หน้าต่าง "โทร?" ของ iOS ปิดไป) */ activeAt: number | null; /** ลงพื้นหลังจริงเมื่อไร */ leftAt: number | null; /** หน้าต่างของระบบเคยขึ้นทับแอปหลังกดโทร (iOS แจ้ง "inactive") */ prompted: boolean };
 export type CallBack = CallTarget & { durationSec: number; /** เวลาเริ่มสาย (โดยประมาณ) */ startedAt: number };
 
 let pending: Pending | null = null;
@@ -20,7 +20,7 @@ export const MIN_AWAY_MS = 3000;
 export const MAX_AWAY_MS = 3 * 60 * 60 * 1000;
 
 export function markCall(t: CallTarget, now = Date.now()): void {
-  pending = { ...t, askedAt: now, activeAt: null, leftAt: null };
+  pending = { ...t, askedAt: now, activeAt: null, leftAt: null, prompted: false };
 }
 /** ลืมสายที่จำไว้ (เปิดหน้าโทรไม่ได้ · ออกจากระบบ · สลับร้าน · ออกจากโซน CRM) */
 export function clearCall(): void {
@@ -39,6 +39,7 @@ export function onAppState(state: string, now = Date.now()): CallBack | null {
     else pending = null;
     return null;
   }
+  if (state === "inactive" && now - p.askedAt <= NO_CALL_FORGET_MS) p.prompted = true;
   if (state !== "active") return null;
   if (p.leftAt === null) {
     p.activeAt = now;
@@ -51,26 +52,31 @@ export function onAppState(state: string, now = Date.now()): CallBack | null {
   return { tenantId: p.tenantId, systemId: p.systemId, contactId: p.contactId, dealId: p.dealId, durationSec: Math.round(away / 1000), startedAt: p.leftAt };
 }
 
-/** เปิดหน้าโทรของเครื่อง · เปิดไม่ได้ = ลืมสายนั้น (ไม่เด้งแผ่นของสายที่ไม่ได้โทร) · `phone` = ตัวเลข/+ เท่านั้น */
-export async function dialOut(open: (url: string) => Promise<unknown>, t: CallTarget, phone: string, now = Date.now()): Promise<boolean> {
+/** เปิดหน้าโทรของเครื่อง · เปิดไม่ได้ = ลืมสายนั้น (ไม่เด้งแผ่นของสายที่ไม่ได้โทร) · `phone` = ตัวเลข/+ เท่านั้น
+ *  iOS โยนข้อผิดพลาดตัวเดียวกันทั้ง "ผู้ใช้กดยกเลิก" และ "เปิดไม่ได้" (RCTLinkingManager: success = NO) ⇒ แยกจากสถานะแอป:
+ *  หน้าต่างของระบบขึ้นแล้ว = เครื่องโทรได้ ผู้ใช้ยกเลิกเอง (เงียบ) · ไม่มีหน้าต่างเลย = เปิดไม่ได้จริง */
+export async function dialOut(open: (url: string) => Promise<unknown>, t: CallTarget, phone: string, now = Date.now()): Promise<"dialed" | "cancelled" | "cannotOpen"> {
   markCall(t, now);
+  const mine = pending;
   try {
     await open(`tel:${phone}`);
-    return true;
+    return "dialed";
   } catch {
+    if (!mine || pending !== mine) return "cancelled"; // กลับเข้าแอปและจบสายไปก่อนแล้ว
+    if (mine.leftAt !== null) return "dialed"; // ลงพื้นหลังไปแล้วจริง: ให้แผ่นบันทึกสายตัดสินจากเวลาที่หายไป
     clearCall();
-    return false;
+    return mine.prompted ? "cancelled" : "cannotOpen";
   }
 }
 
-export type Dialed = "dialed" | "none" | "hidden" | "cannotOpen" | "left";
+export type Dialed = "dialed" | "none" | "hidden" | "unreadable" | "cannotOpen" | "cancelled" | "left";
 /** กดโทร: ขอเบอร์ตอนนี้ (หนึ่งคำขอต่อการกด) แล้วเปิดหน้าโทร — 🔴 เบอร์อยู่แค่ในตัวแปรของการกดครั้งนี้ ไม่เก็บ ไม่ log
  *  `known` = เบอร์ที่จอนั้นแสดงอยู่แล้ว · `still` = ผู้ใช้ยังอยู่ที่จอที่กด (ออกไปแล้วไม่เปิดหน้าโทรทับ) */
 export async function callContact(d: { read(): Promise<PhoneRead>; open(url: string): Promise<unknown>; still(): boolean }, t: CallTarget, known: string | null = null): Promise<Dialed> {
   const r: PhoneRead = known ? { tel: known } : await d.read();
   if (!d.still()) return "left";
   if (!("tel" in r)) return r.why;
-  return (await dialOut(d.open, t, r.tel)) ? "dialed" : "cannotOpen";
+  return dialOut(d.open, t, r.tel);
 }
 
 /** กดซ้ำระหว่างที่ครั้งก่อนยังไม่จบ = ไม่ทำอะไร (null) */
@@ -96,6 +102,34 @@ export function onAskCall(fn: (c: CallBack) => void): () => void {
   };
 }
 export const askCall = (c: CallBack): void => host?.(c);
+
+// ── สายที่บันทึกไม่สำเร็จหลังแผ่นปิดไปแล้ว ── เปิดแผ่นคืนพร้อมสิ่งที่กรอก · ไม่มีใครรับ (ออกจากโซน CRM · มีแผ่นอื่นเปิดอยู่) = เก็บไว้จนกลับเข้าโซน
+//   🔴 หน่วยความจำเท่านั้น · ไม่มีเบอร์ · คีย์ = คน+ร้าน
+type Host = { owner: string; /** คืน false = รับตอนนี้ไม่ได้ */ offer(d: unknown): boolean };
+let sheetHost: Host | null = null;
+const callDrafts = new Map<string, unknown[]>();
+export function returnCall(owner: string, draft: unknown): "shown" | "kept" {
+  if (sheetHost?.owner === owner && sheetHost.offer(draft)) return "shown";
+  callDrafts.set(owner, [...(callDrafts.get(owner) ?? []), draft]);
+  return "kept";
+}
+/** ใบเก่าสุดที่รอเปิดคืน (หยิบแล้วเอาออก) */
+export function takeCallDraft<D>(owner: string): D | null {
+  const [first, ...rest] = callDrafts.get(owner) ?? [];
+  if (rest.length) callDrafts.set(owner, rest);
+  else callDrafts.delete(owner);
+  return (first as D | undefined) ?? null;
+}
+export function hostCalls(h: Host): () => void {
+  sheetHost = h;
+  return () => {
+    if (sheetHost === h) sheetHost = null;
+  };
+}
+/** คนอื่นเข้าใช้เครื่องนี้ ⇒ ทิ้งของคนก่อน */
+export function keepCallDraftsOf(userId: string): void {
+  for (const k of [...callDrafts.keys()]) if (!k.startsWith(`${userId}:`)) callDrafts.delete(k);
+}
 
 /** ระยะเวลาที่แสดงในแผ่น: "3 นาที 12 วินาที" */
 export function durationParts(sec: number): { m: number; s: number } {

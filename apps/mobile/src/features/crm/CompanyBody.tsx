@@ -132,7 +132,7 @@ function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
                   </Text>
                 </View>
               </Pressable>
-              {x.canCall ? <CallBtn testID={`crm.company.call.${x.id}`} label={`${t("call")} ${x.name}`} disabled={calling === x.id} onPress={() => call(x.id)} /> : null}
+              {x.canCall ? <CallBtn testID={`crm.company.call.${x.id}`} label={`${t("call")} ${x.name}`} disabled={calling !== null} onPress={() => call(x.id)} /> : null}
             </View>
           ))
         ) : (

@@ -2,9 +2,9 @@
 //   params: ?sys=<systemId> (ไม่มี = ระบบ CRM ใบแรกที่เปิดได้)
 //   แตะแถว: โทรศัพท์ = จอเต็ม · แท็บเล็ต = แผงเลื่อนเข้าจากขวา (SidePanels) · โทร = ขอเบอร์ตอนกด
 //   หมวด: เลยกำหนด · วันนี้ · ลูกค้าใหม่ที่ยังไม่ได้ติดต่อ (ของฉัน · สถานะใหม่) · ติ๊กเสร็จ (หน่วงส่ง 5 วินาที + ย้อนกลับ) · โทร · ปุ่ม + = งานติดตามใหม่
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { AiryScreen, Icon, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
@@ -34,8 +34,16 @@ import type { Lead as LeadRow, TodayTask } from "@/src/features/crm/wire";
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default function CrmTodayScreen() {
-  const params = useLocalSearchParams<{ sys?: string }>();
+  const params = useLocalSearchParams<{ sys?: string; companyId?: string; contactId?: string; dealId?: string; demoCall?: string }>();
   const { activeTenantId } = useAuth();
+  // เปิดใบด้วยลิงก์ตรง: expo-router ให้จอนี้ (จอแรกของโซนที่อยู่ข้างใต้) รับพารามิเตอร์ของใบนั้นมาด้วย ⇒ ถอยกลับมาแล้วล้างออกจาก URL
+  const { setParams } = useRouter();
+  const stray = !!(params.companyId || params.contactId || params.dealId || params.demoCall);
+  useFocusEffect(
+    useCallback(() => {
+      if (stray) setParams({ companyId: undefined, contactId: undefined, dealId: undefined, demoCall: undefined });
+    }, [stray, setParams]),
+  );
   if (!activeTenantId) return null; // ลิงก์ตรงตอนเปิดแอป: รอรู้ร้านก่อน
   // ร้านใหม่/ระบบใหม่ = จอใหม่ทั้งชุด (ของร้านเดิมห้ามค้างบนจอ)
   return <Today key={`${activeTenantId}:${one(params.sys)}`} tenantId={activeTenantId} sys={one(params.sys) || null} />;
@@ -187,7 +195,7 @@ function Row({ task: x, first, ctl, open: openRow, calls }: { task: TodayTask; f
         </View>
         {chip ? <Chip testID={`crm.today.chip.${x.id}`} text={chip.text} tone={chip.late ? "red" : "plain"} /> : null}
       </Pressable>
-      {x.contactId ? <CallBtn testID={`crm.today.call.${x.id}`} label={`${t("call")} ${x.contactName ?? ""}`} disabled={calls.calling === x.contactId} onPress={() => calls.call(x.contactId!, x.dealId)} /> : null}
+      {x.contactId ? <CallBtn testID={`crm.today.call.${x.id}`} label={`${t("call")} ${x.contactName ?? ""}`} disabled={calls.calling !== null} onPress={() => calls.call(x.contactId!, x.dealId)} /> : null}
     </View>
   );
 }
@@ -214,7 +222,7 @@ function Lead({ p, first, now, open, calls }: { p: LeadRow; first: boolean; now:
           ) : null}
         </View>
       </Pressable>
-      {p.canCall ? <CallBtn testID={`crm.today.lead-call.${p.id}`} label={`${t("call")} ${p.name}`} disabled={calls.calling === p.id} onPress={() => calls.call(p.id)} /> : null}
+      {p.canCall ? <CallBtn testID={`crm.today.lead-call.${p.id}`} label={`${t("call")} ${p.name}`} disabled={calls.calling !== null} onPress={() => calls.call(p.id)} /> : null}
     </View>
   );
 }

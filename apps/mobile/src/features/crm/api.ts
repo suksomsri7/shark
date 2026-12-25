@@ -6,7 +6,7 @@ import { getToken } from "@/src/lib/session";
 import type { Board } from "./dealsStore";
 import type { DealFetch } from "./dealStore";
 import type { MoveBody } from "./moves";
-import { CALL_MS, codeOf, inProgress, keyring, statusOf, withDeadline } from "./net";
+import { CALL_MS, codeOf, inProgress, keyring, statusOf, unsureOf, withDeadline } from "./net";
 import { crmTranslate } from "./strings";
 import { boardOf, companyCreatedOf, companyOf, contactOf, createdOf, dealOf, firmOf, foundOf, leadOf, missingFieldOf, personOf, phoneRead, systemTitle, tasksOf, todayOf, type ApiActivity, type ApiBoard, type ApiCompany360, type ApiCompanyCreated, type ApiContact360, type ApiCreated, type ApiDeal, type ApiFirms, type ApiFound, type ApiPeople, type ApiPipeline, type ApiTodayActivity, type CallPrompt, type CompanyCreated, type CompanyFull, type ContactFetch, type Created, type Firm, type Found, type Lead, type LeadStatus, type LostReason, type Owner, type Person, type PhoneRead, type StageField, type TodayTask } from "./wire";
 
@@ -30,8 +30,8 @@ export function newKey(): string {
 
 const keys = keyring(newKey);
 /** ส่งคำสั่งเขียนหนึ่งเนื้อ (`sent` = ใคร+อะไร+เนื้อ): ยังไม่รู้ผลแล้วกดใหม่ = คีย์เดิม แม้ปิดแผ่น/ปิดจอไปแล้ว (ไม่ได้ของซ้ำ) */
-export async function keyed<R>(sent: unknown, go: (key: string) => Promise<R>): Promise<R> {
-  const key = keys.keyFor(sent);
+export async function keyed<R>(sent: unknown, go: (key: string) => Promise<R>, /** ช่องที่คำสั่งนี้ "ตั้งค่า" (net.ts keyring) */ slot: string | null = null): Promise<R> {
+  const key = keys.keyFor(sent, slot);
   try {
     const r = await go(key);
     keys.settled(sent);
@@ -41,6 +41,8 @@ export async function keyed<R>(sent: unknown, go: (key: string) => Promise<R>): 
     throw e;
   }
 }
+
+export const forgetKeys = (slot: string): void => keys.forget(slot);
 
 /** ร้าน + ระบบ CRM ที่เปิดอยู่ — จับไว้ตอนเปิดจอ (สลับร้านกลางทาง คำสั่งที่ค้างต้องไปร้านเดิม) */
 export type Scope = { tenantId: string; systemId: string };
@@ -82,6 +84,10 @@ export function crmErrorText(e: unknown): string {
   // ข้อความที่เขียนให้ผู้เชื่อมต่อ API ห้ามถึงจอ
   return own && !/\b(GET|POST|PATCH|PUT|DELETE) \/|API key|confirm: true/.test(own) ? own : crmTranslate(lang, e.status === 403 ? "noRight" : "failed");
 }
+
+/** คำสั่งเขียนล้ม → ข้อความ + รู้ผลแน่ไหม · ไม่รู้ผล = ห้ามพูดว่ายังไม่ได้บันทึก */
+export type Why = { text: string; unsure: boolean };
+export const whyOf = (e: unknown): Why => (unsureOf(e) ? { text: crmTranslate(getLang(), "unsure"), unsure: true } : { text: crmErrorText(e), unsure: false });
 
 /** เปิดจอไม่สำเร็จ — `offline` = ต่อเซิร์ฟเวอร์ไม่ได้ (ไม่มีคำตอบกลับมาเลย) */
 /** `missing` = 404: ไม่พบ หรือไม่มีสิทธิ์ดู (ลองใหม่ก็ได้ผลเดิม) */

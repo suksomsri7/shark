@@ -6,6 +6,7 @@ import { Text } from "@/src/components/ui/text";
 import { Box, BusyText, ChoiceRow, ErrorText, FieldLabel, MenuRow, SheetTitle } from "./sheetKit";
 import { useCrmT } from "./strings";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
+import { useAlready } from "./ContactSheets";
 import type { CompanyCtl } from "./useCompany";
 import { useKept, useSend } from "./useSend";
 import { isMasked, type CompanyFull } from "./wire";
@@ -51,12 +52,13 @@ function Edit({ ctl, d }: { ctl: CompanyCtl; d: CompanyFull }) {
   const pad = useSheetPad();
   const hiddenPhone = !!d.phoneText && isMasked(d.phoneText);
   const hiddenEmail = !!d.emailText && d.emailText.includes("***@");
-  const was = { name: d.name, industry: d.industry ?? "", phone: hiddenPhone ? "" : (d.phoneText ?? ""), email: hiddenEmail ? "" : (d.emailText ?? "") };
+  const now = { name: d.name, industry: d.industry ?? "", phone: hiddenPhone ? "" : (d.phoneText ?? ""), email: hiddenEmail ? "" : (d.emailText ?? "") };
   const key = keyOf(ctl, "edit");
-  const kept = useKept<typeof was>(key);
-  const [v, setV] = useState(kept?.values ?? was);
+  const kept = useKept<{ v: typeof now; was: typeof now }>(key);
+  const [was] = useState(kept?.values.was ?? now); // ค่าตอนเปิดแผ่น (เหตุผลเดียวกับ ContactSheets)
+  const [v, setV] = useState(kept?.values.v ?? now);
   const [bad, setBad] = useState<string | null>(null);
-  const s = useSend<typeof was>({ who: ctl.who, what: t("editInfo"), title: d.name, okText: t("saved"), draftKey: key, why: kept?.why });
+  const s = useSend<{ v: typeof now; was: typeof now }>({ who: ctl.who, what: t("editInfo"), title: d.name, okText: t("saved"), draftKey: key, why: kept?.why });
   const save = () => {
     if (!v.name.trim()) return setBad(t("needName2"));
     const body: Record<string, unknown> = {};
@@ -64,7 +66,7 @@ function Edit({ ctl, d }: { ctl: CompanyCtl; d: CompanyFull }) {
       if (v[k].trim() !== was[k].trim()) body[k] = v[k].trim() || (k === "name" ? v[k].trim() : null);
     });
     if (!Object.keys(body).length) return ctl.close();
-    void s.run(() => ctl.edit(body), ctl.close, () => v);
+    void s.run(() => ctl.edit(body), ctl.close, () => ({ v, was }));
   };
   const field = (k: keyof typeof v, label: string, hidden = false) => (
     <>
@@ -120,19 +122,21 @@ function Owner({ ctl, d }: { ctl: CompanyCtl; d: CompanyFull }) {
 function Archive({ ctl, d }: { ctl: CompanyCtl; d: CompanyFull }) {
   const t = useCrmT();
   const pad = useSheetPad();
-  const key = keyOf(ctl, "archive");
+  const [restore] = useState(d.archived); // ห้ามพลิกตามข้อมูลที่โหลดใหม่ (ดู ContactSheets Archive)
+  const key = keyOf(ctl, restore ? "restore" : "archive");
   const kept = useKept<string>(key);
   const [reason, setReason] = useState(kept?.values ?? "");
-  const s = useSend<string>({ who: ctl.who, what: t(d.archived ? "restore" : "archive"), title: d.name, okText: t(d.archived ? "restored" : "archived"), draftKey: key, why: kept?.why });
+  const s = useSend<string>({ who: ctl.who, what: t(restore ? "restore" : "archive"), title: d.name, okText: t(restore ? "restored" : "archived"), draftKey: key, why: kept?.why });
+  useAlready(d.archived !== restore && !s.busy, ctl, t(restore ? "restored" : "archived"));
   return (
     <CrmSheet visible onClose={ctl.close} onBack={() => ctl.setSheet("menu")} testID="crm.company.archive-sheet">
       <KeyboardFrame inSheet bottomInset={pad - 14} style={styles.shrink}>
-        <SheetTitle title={t(d.archived ? "restoreTitle" : "archiveTitle", { name: d.name })} sub={t(d.archived ? "restoreSubCompany" : "archiveSubCompany")} />
+        <SheetTitle title={t(restore ? "restoreTitle" : "archiveTitle", { name: d.name })} sub={t(restore ? "restoreSubCompany" : "archiveSubCompany")} />
         <FieldLabel text={t("reason")} />
         <Box testID="crm.company.archive.reason" label={t("reason")} value={reason} onChangeText={setReason} maxLength={500} autoFocus />
         <ErrorText testID="crm.company.archive.error" text={s.error} />
         <View style={styles.cta}>
-          <CtaButton flat testID="crm.company.archive.save" label={t(s.busy ? "saving" : d.archived ? "restore" : "archive")} disabled={s.busy || reason.trim().length < REASON_MIN} onPress={() => void s.run(() => (d.archived ? ctl.restore(reason.trim()) : ctl.archive(reason.trim())), ctl.close, () => reason)} />
+          <CtaButton flat testID="crm.company.archive.save" label={t(s.busy ? "saving" : restore ? "restore" : "archive")} disabled={s.busy || reason.trim().length < REASON_MIN} onPress={() => void s.run(() => (restore ? ctl.restore(reason.trim()) : ctl.archive(reason.trim())), ctl.close, () => reason)} />
         </View>
       </KeyboardFrame>
     </CrmSheet>

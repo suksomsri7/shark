@@ -29,6 +29,7 @@ export function useDeals(tenantId: string, sysParam: string | null, owner: strin
   const front = useFront();
   /** แผงดีลของแท็บเล็ตเปิดทับอยู่ — แถบของจอนี้อยู่ใต้ม่าน */
   const covered = useRef(false);
+  const missed = useRef(false);
 
   // ตัวเก็บสถานะหนึ่งตัวต่อหนึ่งจอ (จอผูก key กับร้าน+ระบบ)
   const [{ store, pick }] = useState(() => {
@@ -80,9 +81,16 @@ export function useDeals(tenantId: string, sysParam: string | null, owner: strin
   });
   useEffect(() => {
     store.live.alive = true;
-    const off = onChanged(["deal", "contact", "tasks"], tenantId, () => void (front.current && store.live.load(true))); // ถูกบังอยู่ = โหลดเองตอนกลับมา
+    // ถูกจออื่นบังอยู่ = โหลดเองตอนกลับมา · แผงเปิดทับ: ย้ายขั้นในแผงต้องเห็นบนบอร์ดข้าง ๆ ทันที ส่วนการแก้ลูกค้า/งาน โหลดครั้งเดียวตอนแผงปิด
+    const offs = [
+      onChanged("deal", tenantId, () => void (front.current && store.live.load(true))),
+      onChanged(["contact", "tasks"], tenantId, () => {
+        if (covered.current) missed.current = true;
+        else if (front.current) void store.live.load(true);
+      }),
+    ];
     return () => {
-      off();
+      offs.forEach((f) => f());
       store.live.alive = false;
     };
   }, [store, tenantId, front]);
@@ -134,9 +142,15 @@ export function useDeals(tenantId: string, sysParam: string | null, owner: strin
       await store.live.load();
       setRefreshing(false);
     }, [store]),
-    cover: useCallback((on: boolean) => {
-      covered.current = on;
-    }, []),
+    cover: useCallback(
+      (on: boolean) => {
+        covered.current = on;
+        if (on || !missed.current) return;
+        missed.current = false;
+        void store.live.load(true);
+      },
+      [store],
+    ),
     setBusy: useCallback((on: boolean) => store.live.setBusy(on), [store]),
     move: useCallback((dealId: string, stageId: string) => store.move(dealId, stageId), [store]),
     ask,

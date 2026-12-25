@@ -74,16 +74,23 @@ export function attempt(newKey: () => string) {
     },
   };
 }
-/** หลายคำสั่งใช้ร่วมกัน (จอรายตัว): หนึ่งคีย์ต่อหนึ่งเนื้อที่ส่ง · คำสั่งอื่นที่ส่งคั่นไม่ทำให้คีย์ที่ยังไม่รู้ผลหาย */
+/** หลายคำสั่งใช้ร่วมกัน (จอรายตัว): หนึ่งคีย์ต่อหนึ่งเนื้อที่ส่ง · คำสั่งอื่นที่ส่งคั่นไม่ทำให้คีย์ที่ยังไม่รู้ผลหาย
+ *  🔴 `slot` = คำสั่งที่ "ตั้งค่า" ของช่องเดียวกัน (ความยินยอม · สถานะ · ผู้ดูแล …): ส่งค่าอื่นของช่องนั้นไปแล้ว คีย์ของค่าก่อนหน้าใช้ต่อไม่ได้
+ *     ไม่งั้น ก (ไม่รู้ผล) → ข → ก = เซิร์ฟเวอร์ตอบซ้ำผลเก่าของ ก โดยไม่บันทึก ค่าจริงค้างที่ ข ทั้งที่จอบอก ก */
 export function keyring(newKey: () => string) {
-  const unsure = new Map<string, string>();
+  const unsure = new Map<string, { key: string; slot: string | null }>();
   const nameOf = (body: unknown) => JSON.stringify(body);
   return {
-    keyFor(body: unknown): string {
+    keyFor(body: unknown, slot: string | null = null): string {
       const s = nameOf(body);
-      const k = unsure.get(s) ?? newKey();
-      unsure.set(s, k);
+      if (slot !== null) for (const [n, x] of unsure) if (x.slot === slot && n !== s) unsure.delete(n);
+      const k = unsure.get(s)?.key ?? newKey();
+      unsure.set(s, { key: k, slot });
       return k;
+    },
+    /** รู้ค่าจริงของช่องนี้จากเซิร์ฟเวอร์แล้ว ⇒ การส่งครั้งต่อไปเป็นคำสั่งใหม่ (ค่าอาจถูกคนอื่นเปลี่ยนหลังคำขอเก่า) */
+    forget(slot: string): void {
+      for (const [n, x] of unsure) if (x.slot === slot) unsure.delete(n);
     },
     settled(body: unknown, e: unknown = null): void {
       if (e === null || !sameKey(e)) unsure.delete(nameOf(body));
@@ -92,6 +99,9 @@ export function keyring(newKey: () => string) {
 }
 /** ยังไม่รู้ผล ⇒ ส่งซ้ำด้วยคีย์เดิมไม่ได้ของซ้ำ */
 export const sameKey = (e: unknown): boolean => unanswered(e) || inProgress(e);
+
+/** ผลของคำสั่งเขียนที่ล้ม "ไม่รู้แน่" ไหม (เซิร์ฟเวอร์อาจบันทึกไปแล้ว) — ใช้เลือกข้อความ: ห้ามบอกว่า "ยังไม่ได้บันทึก" */
+export const unsureOf = (e: unknown): boolean => sameKey(e) || codeOf(e) === "idempotency_outcome_unknown" || (statusOf(e) ?? 0) >= 500;
 
 /** ปุ่มบันทึกที่สร้างของได้ชิ้นเดียว: กดซ้ำระหว่างส่ง/หลังสำเร็จ (จอกำลังเลื่อนออก) = ไม่ทำอะไร · ล้ม = กดใหม่ได้ */
 export function saveOnce(newKey: () => string) {

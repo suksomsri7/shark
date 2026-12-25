@@ -2,10 +2,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { crmErrorText, keyed, loadFail, openIn, type LoadFail, type Scope } from "./api";
+import { crmErrorText, loadFail, openIn, type LoadFail, type Scope, type Why } from "./api";
 import { emitChanged, emitRow, onChanged, say, type RowNews } from "./bus";
+import { runAct } from "./entityAct";
 import { EntityStore, type After, type Part } from "./entityStore";
-import { sendKeyed } from "./net";
 import { useCrmT, type CrmKey } from "./strings";
 import { useBar } from "./useBar";
 import { useFront, useLeave } from "./useFront";
@@ -23,6 +23,8 @@ type Opts<T> = {
   kind: RowNews["kind"];
   rowOf(d: T): object;
   goneText: CrmKey;
+  /** ค่าจริงที่เพิ่งโหลดมา (ไม่ใช่จากคำตอบของคำสั่ง) */
+  onLoaded?(d: T): void;
   /** มองไม่เห็นแล้ว ⇒ ปิดจอ/แผง */
   onGone(): void;
 };
@@ -31,7 +33,9 @@ export type ActOpts<T, R> = After<T, R> & { people?: boolean };
 
 export function useEntity<T>(o: Opts<T>) {
   const t = useCrmT();
-  const [data, setData] = useState<T | null>(null);
+  /** ผูกกับรหัสของใบ: แผงเปลี่ยนเป็นใบอื่น = รอบวาดแรกต้องไม่ถือข้อมูลใบเก่า */
+  const [held, setHeld] = useState<{ id: string; d: T } | null>(null);
+  const data = held && held.id === o.id ? held.d : null;
   const [error, setError] = useState<LoadFail | null>(null);
   const [scope, setScope] = useState<Scope | null>(null);
   const { bar, show, close, clear } = useBar();
@@ -55,14 +59,15 @@ export function useEntity<T>(o: Opts<T>) {
       titleOf: (d) => optsRef.current.titleOf(d),
       sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
       onData: (d) => {
-        setData(d);
+        setHeld({ id, d });
         setScope((s) => (s?.systemId === at ? s : { tenantId: o.tenantId, systemId: at! }));
         emitRow(o.tenantId, { kind, id, row: optsRef.current.rowOf(d) });
       },
+      onLoaded: (d) => optsRef.current.onLoaded?.(d),
       onLoadError: (e) => setError(e === null ? null : loadFail(e)),
       onQuietFail: (e) => show({ text: crmErrorText(e), bad: true }),
       onGone: (title) => {
-        setData(null);
+        setHeld(null);
         clear();
         emitRow(o.tenantId, { kind, id, row: null }); // รายการลูกค้าต้องไม่มีของที่มองไม่เห็นแล้ว
         emitChanged("contact", o.tenantId);
@@ -75,7 +80,7 @@ export function useEntity<T>(o: Opts<T>) {
   }, [o.id, o.sys, o.tenantId, o.who, show, clear, leave]);
 
   useEffect(() => {
-    setData(null);
+    setHeld(null);
     setError(null);
     clear();
     if (!store) return;
@@ -98,25 +103,19 @@ export function useEntity<T>(o: Opts<T>) {
       return () => sub.remove();
     }, [store]),
   );
-  // บันทึกสาย/เพิ่มงาน/ติ๊กงานขณะจอนี้เปิดอยู่ ⇒ งานและความเคลื่อนไหวต้องใหม่ (ถูกบังอยู่ = โหลดเองตอนกลับมา)
-  const { tenantId } = o;
-  useEffect(() => (store ? onChanged(["tasks", "today", "deal"], tenantId, () => void (front.current && store.live.load(true))) : undefined), [store, tenantId, front]);
+  // บันทึกสาย/เพิ่มงาน/ติ๊กงานขณะจอนี้เปิดอยู่ ⇒ งานและความเคลื่อนไหวต้องใหม่ (ถูกบังอยู่ = จำไว้ โหลดตอนกลับมา)
+  const { tenantId, who, kind, id: entityId } = o;
+  useEffect(() => (store ? onChanged(["tasks", "today", "deal"], tenantId, () => void (front.current ? store.live.load(true) : (seen.current = store))) : undefined), [store, tenantId, front]);
 
-  /** คำสั่งเขียนหนึ่งตัว · คืนข้อความผิดพลาด (null = สำเร็จ) · รหัสกันซ้ำคงเดิมเมื่อยังไม่รู้ผล */
+  /** คำสั่งเขียนหนึ่งตัว · คืนเหตุผลที่ล้ม (null = สำเร็จ) · รหัสกันซ้ำคงเดิมเมื่อยังไม่รู้ผล · ใบ/คน/ร้านจับไว้ตอนกด */
   const act = useCallback(
-    async <R,>(name: string, body: unknown, fn: (scope: Scope, key: string) => Promise<R>, after: ActOpts<T, R> = { load: "all" }): Promise<string | null> => {
-      if (!store || !scope) return tRef.current("failed");
-      const o2 = optsRef.current;
-      const sent = { who: o2.who, kind: o2.kind, id: o2.id, name, body };
-      try {
-        await keyed(sent, (key) => store.write(() => sendKeyed(() => fn(scope, key), (ms) => new Promise((ok) => setTimeout(ok, ms))), after));
-        if (after.people) emitChanged("contact", o2.tenantId);
-        return null;
-      } catch (e) {
-        return crmErrorText(e);
-      }
+    async <R,>(name: string, body: unknown, fn: (scope: Scope, key: string) => Promise<R>, after: ActOpts<T, R> = { load: "all" }): Promise<Why | null> => {
+      if (!store || !scope || !entityId) return { text: tRef.current("failed"), unsure: false };
+      const why = await runAct(store, { who, kind, id: entityId }, name, body, (key) => fn(scope, key), after, (ms) => new Promise((ok) => setTimeout(ok, ms)));
+      if (!why && after.people) emitChanged("contact", tenantId);
+      return why;
     },
-    [store, scope],
+    [store, scope, who, kind, entityId, tenantId],
   );
 
   return {

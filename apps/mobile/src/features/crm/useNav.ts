@@ -39,8 +39,8 @@ export function useCall(scope: Scope | null, warn: (text: string) => void) {
       setCalling(contactId);
       try {
         const r = await callContact({ read: () => crmApi.phone(at, contactId), open: (u) => Linking.openURL(u), still: () => front.current }, { ...at, contactId, dealId }, known);
-        const text = { none: "noPhone", hidden: "noPhoneShown", cannotOpen: "cannotCall" } as const;
-        if (r !== "dialed" && r !== "left") now.current.warn(now.current.t(text[r]));
+        const text = { none: "noPhone", hidden: "noPhoneShown", unreadable: "badPhone", cannotOpen: "cannotCall" } as const;
+        if (r !== "dialed" && r !== "left" && r !== "cancelled") now.current.warn(now.current.t(text[r]));
       } catch (e) {
         now.current.warn(statusOf(e) === 404 || statusOf(e) === 403 ? now.current.t("noPhoneShown") : crmErrorText(e));
       } finally {

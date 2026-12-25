@@ -5,7 +5,12 @@ const kept = new Map<string, unknown>();
 export const peekDraft = <V,>(key: string | null): V | undefined => (key === null ? undefined : (kept.get(key) as V | undefined));
 export const dropDraft = (key: string | null): void => void (key !== null && kept.delete(key));
 
-export type SheetEnds = {
+/** คนอื่นเข้าใช้เครื่องนี้ (คีย์ขึ้นต้นด้วยรหัสคน) ⇒ ทิ้งสิ่งที่คนก่อนพิมพ์ค้างไว้ */
+export function keepDraftsOf(userId: string): void {
+  for (const k of [...kept.keys()]) if (!k.startsWith(`${userId}:`)) kept.delete(k);
+}
+
+export type SheetEnds<W> = {
   /** แผ่นที่กดบันทึกยังเปิดอยู่ไหม */
   isOpen(): boolean;
   /** สำเร็จ (บอกเสมอ) */
@@ -13,19 +18,22 @@ export type SheetEnds = {
   /** สำเร็จขณะแผ่นยังเปิด: ปิดแผ่นของตัวเอง */
   close?(): void;
   /** ล้มขณะแผ่นยังเปิด: ข้อความในแผ่น */
-  failed(why: string): void;
+  failed(why: W): void;
   /** ล้มหลังปิดแผ่น: ข้อความที่จอที่เห็นอยู่ */
-  late(why: string): void;
+  late(why: W): void;
   /** เก็บสิ่งที่พิมพ์ไว้ให้แผ่นเดิมที่เปิดใหม่ */
-  draft?: { key: string; values(why: string): unknown };
+  draft?: { key: string; values(why: W): unknown };
 };
-/** `go` คืนข้อความผิดพลาด (null = สำเร็จ) */
-export async function settleSheet(go: () => Promise<string | null>, o: SheetEnds): Promise<void> {
+/** `go` คืนเหตุผลที่ล้ม (null = สำเร็จ) */
+export async function settleSheet<W>(go: () => Promise<W | null>, o: SheetEnds<W>): Promise<void> {
   const why = await go();
   const open = o.isOpen();
   if (why === null) {
     o.done(!open);
-    if (open) o.close?.();
+    if (open) {
+      if (o.draft) kept.delete(o.draft.key); // บันทึกแล้ว: ร่างของครั้งก่อนที่เพิ่งล้มตามมาห้ามโผล่ตอนเปิดครั้งหน้า
+      o.close?.();
+    }
     return;
   }
   if (open) return o.failed(why);

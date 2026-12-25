@@ -42,15 +42,17 @@ export function useCompany(o: { companyId: string | null; sys: string | null; te
     setOwner: useCallback(
       async (userId: string) => {
         let hidden = false;
-        const err = await act("owner", userId, async (s, k) => {
-          const r = await crmApi.setCompanyOwner(s, cid, userId, k);
-          hidden = r.visible === false;
+        const why = await act("owner", userId, (s, k) => crmApi.setCompanyOwner(s, cid, userId, k), {
+          load: (r) => {
+            hidden = r?.visible === false;
+            return hidden ? "none" : "all"; // มองไม่เห็นแล้ว = ไม่ถามซ้ำให้ได้ 404
+          },
         });
-        if (!err && hidden) {
+        if (!why && hidden) {
           emitRow(o.tenantId, { kind: "firms", id: cid, row: null });
           store?.gone(); // แผงเปลี่ยนไปเป็นบริษัทอื่นแล้ว = ไม่ปิดอะไร (ดู entityStore)
         }
-        return err;
+        return why;
       },
       [act, cid, store, o.tenantId],
     ),

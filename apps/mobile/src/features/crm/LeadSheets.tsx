@@ -5,7 +5,7 @@ import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { Avatar } from "./DealCardView";
-import { crmApi, crmErrorText, keyed, newKey, type Scope } from "./api";
+import { crmApi, keyed, newKey, whyOf, type Scope } from "./api";
 import { emitChanged } from "./bus";
 import { leadFlow } from "./leadFlow";
 import { Box, ErrorText, FieldLabel, SheetTitle, TextLink } from "./sheetKit";
@@ -54,7 +54,7 @@ function LeadBody({ scope, who, onClose, onOpen }: { scope: Scope; who: string; 
     void s.run(
       async () => {
         const r = await (force ? flow.saveAsNew(n, c) : flow.save(n, c));
-        if (r.kind === "failed") return crmErrorText(r.error);
+        if (r.kind === "failed") return whyOf(r.error);
         if (r.kind === "dup") {
           found.current = { existing: r.existing, reason: r.reason };
           setDup(found.current);
@@ -164,7 +164,7 @@ function CompanyBody({ scope, who, onClose, onOpen }: { scope: Scope; who: strin
           emitChanged("people", scope.tenantId);
           return null;
         } catch (e) {
-          return crmErrorText(e);
+          return whyOf(e);
         }
       },
       () => (alike.current.length ? setLike(alike.current) : onClose()),

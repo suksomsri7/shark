@@ -6,7 +6,7 @@ import { useLang } from "@/src/i18n";
 import { addDays, dayOfMs } from "@/src/lib/cal-date";
 import { ContactPick } from "./ContactPick";
 import { MonthPick } from "./DayPick";
-import { crmApi, crmErrorText, isDenied, keyed, type Scope } from "./api";
+import { crmApi, isDenied, keyed, whyOf, type Scope } from "./api";
 import { emitChanged } from "./bus";
 import { dayText } from "./format";
 import { Box, ChipLine, ErrorText, FieldLabel, MenuRow, PickChip, SheetTitle } from "./sheetKit";
@@ -68,7 +68,7 @@ function Body({ scope, me, about, onClose }: { scope: Scope; me: string; about: 
           emitChanged("tasks", scope.tenantId);
           return null;
         } catch (e) {
-          return isDenied(e) ? t("cannotTask") : crmErrorText(e);
+          return isDenied(e) ? t("cannotTask") : whyOf(e);
         }
       },
       onClose,

@@ -2,7 +2,7 @@
 //   ติ๊กเสร็จ: ระบบไม่มีคำสั่งเปิดงานกลับ ⇒ ขึ้นจอทันที แล้วส่ง activities.complete เมื่อแถบย้อนกลับหมดเวลา/ถูกแทน/ออกจากจอ/แอปไปเบื้องหลังจริง
 //   🔴 งานที่รอส่งมีได้ทีละงาน (กลไกเดียวกับ dealStore.ts)
 import { Live } from "./live";
-import { sendKeyed } from "./net";
+import { sendKeyed, unsureOf } from "./net";
 import type { Lead, TodayTask } from "./wire";
 
 export type TodayLoad = { overdue: TodayTask[]; today: TodayTask[]; moreOverdue: boolean; moreToday: boolean; leads: Lead[]; moreLeads: boolean };
@@ -32,7 +32,7 @@ export type TodayDeps = {
   /** จอนี้ถูกจออื่นบังอยู่ (ยังไม่ถูกถอด) — แถบของจอนี้ไม่มีใครเห็น */
   hidden(): boolean;
   /** จอปิด/ถูกบังไปแล้วแต่คำสั่งเพิ่งล้ม */
-  onLate(title: string): void;
+  onLate(title: string, unsure: boolean): void;
 };
 
 export class TodayStore {
@@ -107,7 +107,7 @@ export class TodayStore {
         const no = this.deps.isDenied(e);
         if (no) this.off = true;
         if (this.live.alive) this.put();
-        if (!this.live.alive || this.deps.hidden()) return this.deps.onLate(w.title);
+        if (!this.live.alive || this.deps.hidden()) return this.deps.onLate(w.title, unsureOf(e));
         this.deps.onNotice(no ? { kind: "cannot" } : { kind: "failed", error: e });
       })
       .finally(() => this.live.end());

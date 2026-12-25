@@ -11,21 +11,22 @@ import { addDays, dayOfMs } from "@/src/lib/cal-date";
 import { useTheme } from "@/src/theme/index";
 import { MonthPick } from "./DayPick";
 import { useAuth } from "@/src/lib/auth-context";
-import { crmApi, crmErrorText, isDenied, keyed, loadFail, type LoadFail, type Scope } from "./api";
+import { crmApi, isDenied, keyed, loadFail, whyOf, type LoadFail, type Scope, type Why } from "./api";
 import { emitChanged, say } from "./bus";
-import { clearCall, durationParts, onAppState, onAskCall, type CallBack } from "./callStore";
+import { clearCall, durationParts, hostCalls, keepCallDraftsOf, onAppState, onAskCall, returnCall, takeCallDraft, type CallBack } from "./callStore";
 import { dayText } from "./format";
 import { statusOf } from "./net";
-import { settleSheet } from "./sheetSend";
+import { keepDraftsOf, settleSheet } from "./sheetSend";
 import { Box, ChipWrap, ErrorText, FieldLabel, MenuRow, PickChip, SheetTitle, TextLink } from "./sheetKit";
 import { useCrmT } from "./strings";
 import { CrmSheet, CtaButton, LoadErrorView, useSheetPad } from "./ui";
+import { lateText } from "./useSend";
 import type { CallPrompt } from "./wire";
 
 const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
-/** สิ่งที่กรอกไว้ของสายที่บันทึกไม่สำเร็จหลังปิดแผ่น — เปิดแผ่นคืนพร้อมค่าเดิม */
-type Draft = { prompt: CallPrompt; values: Values; why: string; lateText: string };
+/** สิ่งที่กรอกไว้ของสายที่บันทึกไม่สำเร็จหลังปิดแผ่น — เปิดแผ่นคืนพร้อมค่าเดิม · `why` = ข้อความในแผ่น (บอกว่าสายของใคร ยังไม่ได้บันทึก/ยังไม่รู้ผล) */
+type Draft = { ask: CallBack; prompt: CallPrompt; values: Values; why: string };
 type Values = { outcome: string | null; note: string; direction: "OUT" | "IN"; mins: string; secs: string; more: boolean; next: { day: string; time: string } | null };
 type Shown = { id: number; ask: CallBack; draft: Draft | null };
 
@@ -36,39 +37,59 @@ export function CallHost() {
   const [shown, setShown] = useState<Shown | null>(null);
   const at = useRef<Shown | null>(null);
   const seq = useRef(0);
-  const whoRef = useRef(who);
-  whoRef.current = who;
+  /** ร่างของแผ่นที่เปิดคืนและยังไม่ได้กดบันทึก (กดแล้ว = ผลของคำสั่งนั้นเป็นคนตัดสิน) */
+  const idle = useRef<Draft | null>(null);
   const put = useCallback((ask: CallBack | null, draft: Draft | null = null) => {
     at.current = ask ? { id: ++seq.current, ask, draft } : null;
+    idle.current = draft;
     setShown(at.current);
   }, []);
+  const userId = user?.id;
   useEffect(() => {
+    if (userId) {
+      keepDraftsOf(userId);
+      keepCallDraftsOf(userId);
+    }
     const sub = AppState.addEventListener("change", (s) => {
       const r = onAppState(s);
-      if (r) put(r);
+      if (!r) return;
+      const old = idle.current; // สายใหม่มาแทนแผ่นที่เพิ่งเปิดคืน ⇒ ใบเดิมกลับไปรอ
+      put(r);
+      if (old) returnCall(who, old);
     });
     const off = onAskCall(put);
+    // ล้มหลังปิดแผ่น: ว่างอยู่ = เปิดคืนทันที · ไม่ว่าง/ออกจากโซนไปแล้ว = รอ (callStore)
+    const unhost = hostCalls({
+      owner: who,
+      offer: (x) => {
+        if (at.current) return false;
+        const d = x as Draft;
+        put(d.ask, d);
+        return true;
+      },
+    });
+    // กลับเข้าโซน: สายที่บันทึกไม่สำเร็จระหว่างที่ไม่อยู่
+    const kept = takeCallDraft<Draft>(who);
+    if (kept) put(kept.ask, kept);
     return () => {
+      const open = idle.current; // ออกจากโซนทั้งที่แผ่นเปิดคืนยังค้าง = เก็บไว้ต่อ
+      unhost();
       sub.remove();
       off();
       clearCall();
       put(null);
+      if (open) returnCall(who, open);
     };
+  }, [who, userId, put]);
+  const close = useCallback(() => {
+    const next = takeCallDraft<Draft>(who);
+    put(next?.ask ?? null, next);
   }, [who, put]);
-  const close = useCallback(() => put(null), [put]);
-  // แผ่นถูกปิดไปก่อนรู้ผลแล้วล้ม: เปิดคืนพร้อมค่าที่กรอก · มีแผ่นของสายอื่นเปิดอยู่ = บอกอย่างเดียว
-  const failedLate = useCallback(
-    (ask: CallBack, draft: Draft, owner: string) => {
-      if (owner !== whoRef.current) return; // เปลี่ยนคน/ร้านไปแล้ว
-      if (at.current) return say({ owner, text: `${draft.lateText} · ${draft.why}`, bad: true });
-      put(ask, draft);
-    },
-    [put],
-  );
-  return shown ? <CallLogSheet key={shown.id} ask={shown.ask} draft={shown.draft} who={who} onClose={close} onFailedLate={failedLate} /> : null;
+  const onSend = useCallback(() => void (idle.current = null), []);
+  return shown ? <CallLogSheet key={shown.id} ask={shown.ask} draft={shown.draft} who={who} onSend={onSend} onClose={close} /> : null;
 }
 
-function CallLogSheet({ ask, draft, who, onClose, onFailedLate }: { ask: CallBack; draft: Draft | null; who: string; onClose: () => void; onFailedLate: (ask: CallBack, draft: Draft, who: string) => void }) {
+function CallLogSheet({ ask, draft, who, onSend, onClose }: { ask: CallBack; draft: Draft | null; who: string; onSend: () => void; onClose: () => void }) {
   const t = useCrmT();
   const scope = useMemo<Scope>(() => ({ tenantId: ask.tenantId, systemId: ask.systemId }), [ask.tenantId, ask.systemId]);
   const [prompt, setPrompt] = useState<CallPrompt | null>(draft?.prompt ?? null);
@@ -92,7 +113,7 @@ function CallLogSheet({ ask, draft, who, onClose, onFailedLate }: { ask: CallBac
   return (
     <CrmSheet visible onClose={onClose} onBack={picking ? () => setPicking(false) : onClose} testID="crm.call.sheet">
       {prompt ? (
-        <Form scope={scope} ask={ask} prompt={prompt} draft={draft} who={who} picking={picking} setPicking={setPicking} onClose={onClose} onFailedLate={onFailedLate} />
+        <Form scope={scope} ask={ask} prompt={prompt} draft={draft} who={who} picking={picking} setPicking={setPicking} onSend={onSend} onClose={onClose} />
       ) : fail ? (
         fail.gone ? (
           <View>
@@ -109,7 +130,7 @@ function CallLogSheet({ ask, draft, who, onClose, onFailedLate }: { ask: CallBac
   );
 }
 
-function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onClose, onFailedLate }: { scope: Scope; ask: CallBack; prompt: CallPrompt; draft: Draft | null; who: string; picking: boolean; setPicking: (on: boolean) => void; onClose: () => void; onFailedLate: (ask: CallBack, draft: Draft, who: string) => void }) {
+function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onSend, onClose }: { scope: Scope; ask: CallBack; prompt: CallPrompt; draft: Draft | null; who: string; picking: boolean; setPicking: (on: boolean) => void; onSend: () => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useCrmT();
   const lang = useLang();
@@ -141,6 +162,7 @@ function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onClo
     if (!outcome) return setError(t("needOutcome"));
     if (lock.current) return;
     lock.current = true;
+    onSend();
     setBusy(true);
     setError(null);
     const sec = (Number.parseInt(mins, 10) || 0) * 60 + (Number.parseInt(secs, 10) || 0);
@@ -157,13 +179,13 @@ function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onClo
     // เวลาเริ่มสายจับไว้ตอนวางสาย ⇒ เปิดแผ่นค้างไว้นาน/ส่งใหม่ทีหลัง เวลาในประวัติยังถูก · รหัสกันซ้ำผูกกับสายนี้ (ปิดแผ่นแล้วส่งใหม่ = แถวเดียว)
     const values: Values = { outcome, note, direction, mins, secs, more, next };
     await settleSheet(
-      async () => {
+      async (): Promise<Why | null> => {
         try {
           await keyed({ who, scope, body }, (key) => crmApi.callLog(scope, body, key));
           emitChanged("tasks", scope.tenantId); // วันนี้ · ลูกค้า · ดีล · เลขบนแท็บ โหลดเอง
           return null;
         } catch (e) {
-          return isDenied(e) ? t("cannotCallLog") : crmErrorText(e);
+          return isDenied(e) ? { text: t("cannotCallLog"), unsure: false } : whyOf(e);
         }
       },
       {
@@ -174,9 +196,12 @@ function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onClo
         failed: (why) => {
           lock.current = false;
           setBusy(false);
-          setError(why);
+          setError(why.text);
         },
-        late: (why) => onFailedLate(ask, { prompt, values, why, lateText: t("lateFail", { what: t("callLog"), title: prompt.contact.name }) }, who),
+        late: (why) => {
+          const text = lateText(t, t("callLog"), prompt.contact.name, why);
+          if (returnCall(who, { ask, prompt, values, why: text } satisfies Draft) === "kept") say({ owner: who, text: `${text} · ${t("callKept")}`, bad: true });
+        },
       },
     );
   };

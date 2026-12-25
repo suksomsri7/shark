@@ -4,7 +4,7 @@
 import { Live } from "./live";
 import type { Stage } from "./model";
 import { Moves, type Ask, type LateMove, type MoveBody, type MoveNotice } from "./moves";
-import { sendKeyed, statusOf } from "./net";
+import { sendKeyed, statusOf, unsureOf } from "./net";
 
 export type Task = { id: string; title: string; at: string | null };
 export type Deal = {
@@ -47,7 +47,7 @@ export type DealDeps = {
   /** จอนี้ถูกจออื่นบังอยู่ (ยังไม่ถูกถอด) — แถบ/แผ่นของจอนี้ไม่มีใครเห็น */
   hidden(): boolean;
   /** จอปิด/ถูกบังไปแล้วแต่คำสั่งเพิ่งล้ม */
-  onLate(what: "tick" | "note", title: string): void;
+  onLate(what: "tick" | "note", title: string, unsure: boolean): void;
   onLateMove(m: LateMove): void;
   /** ดีลที่เปิดอยู่ถูกลบ/โอนไปจนมองไม่เห็นแล้ว — ครั้งเดียว · ข้อมูลบนจอถูกทิ้งแล้ว */
   onGone(title: string): void;
@@ -165,7 +165,7 @@ export class DealStore {
         const no = this.deps.isDenied(e);
         if (no) this.off.tick = true;
         if (this.live.alive) this.put();
-        if (this.away()) return this.deps.onLate("tick", this.base?.deal.title ?? "");
+        if (this.away()) return this.deps.onLate("tick", this.base?.deal.title ?? "", unsureOf(e));
         this.deps.onNotice(no ? { kind: "cannot", what: "tick" } : { kind: "failed", error: e });
       })
       .finally(() => this.live.end());
@@ -179,7 +179,7 @@ export class DealStore {
       await sendKeyed(() => this.deps.note(body, key), this.deps.sleep);
       if (this.live.alive) this.deps.onNotice({ kind: "noted" });
     } catch (e) {
-      if (this.away()) this.deps.onLate("note", this.base?.deal.title ?? "");
+      if (this.away()) this.deps.onLate("note", this.base?.deal.title ?? "", unsureOf(e));
       else if (this.deps.isDenied(e)) {
         this.off.note = true;
         this.put();

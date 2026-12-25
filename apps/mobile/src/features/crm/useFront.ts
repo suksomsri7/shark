@@ -4,7 +4,8 @@ import { useFocusEffect } from "expo-router";
 import { onSay, type Say } from "./bus";
 
 export function useFront(): RefObject<boolean> {
-  const front = useRef(true);
+  // 🔴 เริ่มที่ false: จอที่ถูกวางไว้ข้างใต้ตั้งแต่แรก (เปิดด้วยลิงก์ตรง = จอวันนี้อยู่ใต้จอลูกค้า) ไม่เคยได้โฟกัส จึงต้องไม่โหลดตาม/ไม่แสดงข้อความ
+  const front = useRef(false);
   useFocusEffect(
     useCallback(() => {
       front.current = true;

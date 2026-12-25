@@ -9,7 +9,7 @@ import { KeyboardFrame, useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text, TextInput } from "@/src/components/ui/text";
-import { crmApi, crmErrorText, isDenied, newKey, openIn, type NewDeal, type Scope } from "@/src/features/crm/api";
+import { crmApi, crmErrorText, isDenied, newKey, openIn, whyOf, type NewDeal, type Scope } from "@/src/features/crm/api";
 import { say } from "@/src/features/crm/bus";
 import { ContactPick } from "@/src/features/crm/ContactPick";
 import { DayBox, MonthPick } from "@/src/features/crm/DayPick";
@@ -111,9 +111,9 @@ function Form({ sys, pl, first, activeTenantId }: { sys: string | null; pl: stri
       if (on.current) close();
     } catch (e) {
       once.fail(e);
-      const why = isDenied(e) ? t("cannotCreate") : crmErrorText(e);
-      if (!on.current) return say({ owner: `${user?.id ?? ""}:${tenantId}`, text: t("lateCreate", { title: name, why }), bad: true }); // ปิดฟอร์มไปก่อนรู้ผล
-      if (sent) setError(why); // เตรียมฟอร์มไม่สำเร็จ = บอกพร้อมปุ่มลองใหม่ใน stuck แล้ว
+      const why = isDenied(e) ? { text: t("cannotCreate"), unsure: false } : whyOf(e);
+      if (!on.current) return say({ owner: `${user?.id ?? ""}:${tenantId}`, text: why.unsure && sent ? t("lateCreateUnsure", { title: name }) : t("lateCreate", { title: name, why: why.unsure ? crmErrorText(e) : why.text }), bad: true }); // ปิดฟอร์มไปก่อนรู้ผล
+      if (sent) setError(why.text); // เตรียมฟอร์มไม่สำเร็จ = บอกพร้อมปุ่มลองใหม่ใน stuck แล้ว
       setBusy(false);
     }
   };

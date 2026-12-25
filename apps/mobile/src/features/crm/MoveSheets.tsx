@@ -7,7 +7,7 @@ import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { isoAt } from "@/src/lib/cal-date";
 import { useTheme } from "@/src/theme/index";
-import { crmApi, crmErrorText, newKey, type Scope } from "./api";
+import { crmApi, crmErrorText, newKey, whyOf, type Scope } from "./api";
 import { DayBox, MonthPick } from "./DayPick";
 import { typedBaht } from "./format";
 import type { Ask, Extra } from "./moves";
@@ -62,7 +62,7 @@ function useSubmit({ ask, onConfirm, onClose, onBusy }: PartProps) {
       if (r === "done") onClose();
     } catch (e) {
       tries.settled(e);
-      if (on.current) setError(crmErrorText(e));
+      if (on.current) setError(whyOf(e).text);
     } finally {
       onBusy(false);
       if (on.current) setBusyState(false);

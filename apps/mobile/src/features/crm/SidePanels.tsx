@@ -1,4 +1,4 @@
-// แผงขวาของแท็บเล็ตที่เปิดได้ทั้งดีล · ลูกค้า · บริษัท (จอวันนี้ + จอลูกค้า · CONTRACT 4ก ข้อ 10: แตะแถว = แผงเลื่อนเข้าจากขวา ไม่เปิดเต็มจอ)
+// แผงขวาของแท็บเล็ตที่เปิดได้ทั้งดีล · ลูกค้า · บริษัท (จอวันนี้ · จอดีล · จอลูกค้า · CONTRACT 4ก ข้อ 10: แตะแถว = แผงเลื่อนเข้าจากขวา ไม่เปิดเต็มจอ)
 //   แตะดีลจากในแผงลูกค้า (หรือกลับกัน) = เปลี่ยนเนื้อในแผงเดิม · ปิด (x / ปุ่มย้อน) = ถอยใบก่อนหน้า · แตะม่าน = ปิดทั้งแผง
 //   โทรศัพท์: เปิดเต็มจอผ่าน nav ตามเดิม · จอแคบลงขณะแผงเปิด (แบ่งจอ/พับเครื่อง) = เนื้อเดิมเต็มจอ
 import { useCallback, useMemo, useState, type ReactNode } from "react";
@@ -41,7 +41,7 @@ export function useSidePanels({ sys, tenantId, who, wide, nav }: { sys: string |
   const inside = useMemo<CrmNav>(() => {
     const go = (kind: Open["kind"]) => (id: string) => {
       if (item && item.kind === kind && item.id === id) return;
-      if (item) setTrail((x) => [...x, item]);
+      if (item) setTrail((x) => (x[x.length - 1] === item ? x : [...x, item])); // แตะลิงก์รัวก่อนจอวาดใหม่ = ใบเดิมเข้าประวัติครั้งเดียว
       show({ kind, id });
     };
     return { ...nav, deal: go("deal"), contact: go("contact"), company: go("company") };
@@ -63,6 +63,11 @@ export function useSidePanels({ sys, tenantId, who, wide, nav }: { sys: string |
     open,
     /** แผงเปิดอยู่ (แท็บเล็ต) */
     isOpen: panel.open,
+    /** ใบที่อยู่ในแผง (ยังอยู่ระหว่างเลื่อนออก) */
+    item,
+    /** ส่วนที่แผงบัง · ที่เผื่อท้ายบอร์ด (จอดีล) */
+    cover: panel.cover,
+    tail: panel.tail,
     /** ห้ามปัดย้อนกลับ */
     still: panel.open || (!!item && !wide) || sheetOpen,
     sheetOpen,
