@@ -4,13 +4,12 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text } from "@/src/components/ui/text";
 import { Box, BusyText, ChoiceRow, ErrorText, FieldLabel, FreshNote, MenuRow, SheetTitle } from "./sheetKit";
-import { editBody, editDoubtOf } from "./editForm";
-import { slotOf } from "./entityAct";
 import { dropDraft } from "./sheetSend";
 import { useCrmT } from "./strings";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
 import { useAlready } from "./ContactSheets";
 import type { CompanyCtl } from "./useCompany";
+import { useEditForm } from "./useEditForm";
 import { useFresh } from "./useFresh";
 import { useKept, useSend } from "./useSend";
 import { isMasked, type CompanyFull } from "./wire";
@@ -50,51 +49,45 @@ function Menu({ ctl, d }: { ctl: CompanyCtl; d: CompanyFull }) {
   );
 }
 
-/** op companies.update — ส่งเฉพาะช่องที่แก้ */
+/** op companies.update — ส่งเฉพาะช่องที่แก้ (editForm.ts) */
 function Edit({ ctl, d }: { ctl: CompanyCtl; d: CompanyFull }) {
   const t = useCrmT();
   const pad = useSheetPad();
   const hiddenPhone = !!d.phoneText && isMasked(d.phoneText);
   const hiddenEmail = !!d.emailText && d.emailText.includes("***@");
-  const now = { name: d.name, industry: d.industry ?? "", phone: hiddenPhone ? "" : (d.phoneText ?? ""), email: hiddenEmail ? "" : (d.emailText ?? "") };
-  const key = keyOf(ctl, "edit");
-  const kept = useKept<{ v: typeof now; was: typeof now; doubt: string[] }>(key);
-  const doubt = editDoubtOf(slotOf({ who: ctl.who, kind: "firms", id: d.id }, "edit"));
-  useEffect(() => doubt.sheet(kept?.values.doubt), [doubt, kept]);
-  const [was] = useState(kept?.values.was ?? now); // ค่าตอนเปิดแผ่น (เหตุผลเดียวกับ ContactSheets)
-  const [v, setV] = useState(kept?.values.v ?? now);
-  const [bad, setBad] = useState<string | null>(null);
-  const s = useSend<{ v: typeof now; was: typeof now; doubt: string[] }>({ who: ctl.who, what: t("editInfo"), title: d.name, okText: t("saved"), draftKey: key, why: kept?.why });
-  const save = () => {
-    if (!v.name.trim()) return setBad(t("needName2"));
-    const body = editBody(v, was, { doubt, name: "name", hidden: [hiddenPhone && "phone", hiddenEmail && "email"] });
-    if (!Object.keys(body).length) return ctl.close();
-    const send = async () => {
-      const why = await ctl.edit(body);
-      doubt.settle(Object.keys(body), why);
-      return why;
-    };
-    void s.run(send, ctl.close, () => ({ v, was, doubt: doubt.list() }));
-  };
-  const field = (k: keyof typeof v, label: string, hidden = false) => (
+  const labels = { name: t("companyName"), industry: t("industry"), phone: t("phone"), email: t("email") };
+  const e = useEditForm({
+    at: { who: ctl.who, kind: "firms", id: d.id },
+    draftKey: keyOf(ctl, "edit"),
+    title: d.name,
+    store: ctl.store,
+    now: { name: d.name, industry: d.industry ?? "", phone: hiddenPhone ? "" : (d.phoneText ?? ""), email: hiddenEmail ? "" : (d.emailText ?? "") },
+    hidden: [hiddenPhone && "phone", hiddenEmail && "email"],
+    name: "name",
+    labels,
+    send: ctl.edit,
+    close: ctl.close,
+  });
+  const field = (k: keyof typeof labels, hidden = false) => (
     <>
-      <FieldLabel text={label} />
-      <Box testID={`crm.company.edit.${k}`} label={label} value={hidden ? t("hiddenByRight") : v[k]} editable={!hidden} onChangeText={(x) => (setV((o) => ({ ...o, [k]: x })), setBad(null))} noCaps={k === "email" || k === "phone"} maxLength={200} />
+      <FieldLabel text={labels[k]} />
+      <Box testID={`crm.company.edit.${k}`} label={labels[k]} value={hidden ? t("hiddenByRight") : e.v[k]} editable={!hidden && e.ready} onChangeText={(x) => e.type(k, x)} noCaps={k === "email" || k === "phone"} maxLength={200} />
     </>
   );
   return (
     <CrmSheet visible onClose={ctl.close} onBack={() => ctl.setSheet("menu")} testID="crm.company.edit-sheet">
       <KeyboardFrame inSheet bottomInset={pad - 14} style={styles.shrink}>
         <SheetTitle title={t("editInfo")} />
+        {e.ready ? null : <FreshNote fresh={e.fresh} testID="crm.company.edit" />}
         <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          {field("name", t("companyName"))}
-          {field("industry", t("industry"))}
-          {field("phone", t("phone"), hiddenPhone)}
-          {field("email", t("email"), hiddenEmail)}
-          <ErrorText testID="crm.company.edit.error" text={bad ?? s.error} />
+          {field("name")}
+          {field("industry")}
+          {field("phone", hiddenPhone)}
+          {field("email", hiddenEmail)}
+          <ErrorText testID="crm.company.edit.error" text={e.error} />
         </ScrollView>
         <View style={styles.cta}>
-          <CtaButton flat testID="crm.company.edit.save" label={t(s.busy ? "saving" : "save")} disabled={s.busy} onPress={save} />
+          <CtaButton flat testID="crm.company.edit.save" label={t(e.busy ? "saving" : "save")} disabled={e.busy || !e.ready} onPress={e.save} />
         </View>
       </KeyboardFrame>
     </CrmSheet>

@@ -1063,28 +1063,49 @@ const pageOf = (items, next = null) => ({ items, next });
   ok("R2-7/8 hidden company is not asked again; searching never asks for the whole team; failure bar stays long enough");
 }
 // ═════════════════════════ C4-R3 ═════════════════════════
+/** แผ่นแก้ไขจำลอง: EntityStore + runAct + ฟังก์ชันของ editForm.ts ตามลำดับเดียวกับ useEditForm · ค่าที่พิมพ์ค้างเก็บเมื่อล้มหลังปิดแผ่น */
+async function editRig(kind) {
+  const F = m.editForm, at = { who: `e${Math.random()}:t`, kind, id: "c1" }, name = "firstName", hidden = [];
+  const sv = { row: { firstName: "ก", phone: "081", email: "", jobTitle: "x" }, sent: [], gets: 0, lose: 0, drop: 0, down: false, refuse: false, gate: null };
+  const st = new m.entityStore.EntityStore({ open: async () => { sv.gets++; if (sv.down) throw offline(); return { ...sv.row }; }, titleOf: () => "", sleep: () => new Promise(() => {}), onData() {}, onLoadError() {}, onGone() {}, onLoaded: () => m.entityAct.learnEntity(at) });
+  await st.live.load();
+  const D = F.editDoubtOf(m.entityAct.slotOf(at, "edit")); let kept;
+  const open = () => {
+    const mine = kept; kept = undefined;
+    const o = { doubt: D, hidden, kept: mine }, x = { form: F.openEdit({ ...st.data }, o), on: true, fails: 0 };
+    const shut = D.sheet(mine?.doubt), off = x.form.ready ? () => {} : st.fresh((ok) => { if (!ok) x.fails++; else if (!x.form.ready) x.form = F.knownEdit({ ...st.data }, o); });
+    x.close = () => { if (x.on) { x.on = false; off(); shut(); } };
+    x.type = (k, v) => void (x.form = F.typeEdit(x.form, k, v));
+    x.save = async () => {
+      const body = F.editBody(x.form, { doubt: D, name, hidden }); if (!Object.keys(body).length) return x.form.ready ? (x.close(), "closed") : "locked";
+      const f = (x.form = F.sentEdit(x.form, body));
+      const why = await F.sendEdit(D, body, () => m.entityAct.runAct(st, at, "edit", body, async () => { sv.sent.push(body); if (sv.gate) await sv.gate; if (sv.refuse) throw err(422, "validation"); if (sv.drop > 0) { sv.drop--; throw offline(); } Object.assign(sv.row, body); if (sv.lose > 0) { sv.lose--; throw offline(); } }, { load: "self" }, async () => {}));
+      if (why && !x.on) kept = F.keepEdit(f, D);
+      if (!why) x.close();
+      return why;
+    };
+    return x;
+  };
+  return { sv, st, D, open, hidden, kept: () => kept };
+}
 // 1: แผ่นแก้ไข — ก → ข คำตอบหาย → พิมพ์ ก กลับ → บันทึก ต้องส่ง ก จริง
+for (const kind of ["people", "firms"]) {
+  const r = await editRig(kind), { sv } = r; let x = r.open();
+  assert.equal(await x.save(), "closed", "ไม่ได้แก้อะไร = ไม่ส่ง");
+  x = r.open(); x.type("phone", "099"); x.type("jobTitle", "y"); sv.lose = 2; assert.equal((await x.save()).unsure, true); await settle(); assert.equal(sv.row.phone, "099");
+  x.type("phone", "081"); assert.equal(await x.save(), null); assert.deepEqual(sv.sent.at(-1), { phone: "081", jobTitle: "y" }, "คืนช่องเดียว = ช่องนั้นต้องถูกส่ง"); assert.equal(sv.row.phone, "081"); await settle();
+  assert.deepEqual(r.D.list(), []); x = r.open(); assert.ok(x.form.ready, "ไม่มีอะไรค้าง = เปิดแก้ได้ทันที"); x.type("phone", "0"); x.type("phone", "081"); assert.equal(await x.save(), "closed", "สำเร็จแล้ว = ลืม");
+  x = r.open(); x.type("phone", "099"); sv.lose = 2; await x.save(); x.type("phone", "081"); sv.refuse = true; await x.save(); sv.refuse = false; assert.deepEqual(r.D.list(), ["phone"], "ถูกปฏิเสธ = ช่องที่ไม่รู้ผลยังค้าง");
+  assert.equal(await x.save(), null, "คืนทุกช่อง ก็ต้องส่ง ไม่ใช่ปิดแผ่นเงียบ"); assert.equal(sv.row.phone, "081"); await settle();
+  // พิมพ์ค่าเดิมกลับ แล้วปิดแผ่นระหว่างส่ง คำตอบหาย → เปิดคืน: ค่าที่พิมพ์ยังอยู่และส่งได้
+  x = r.open(); x.type("phone", "099"); sv.lose = 2; await x.save(); await settle(); x.type("phone", "081"); sv.drop = 2; const p = x.save(); x.close(); await p; await settle(); assert.equal(sv.row.phone, "099");
+  x = r.open(); assert.equal(x.form.ready, false); await settle(); assert.deepEqual([x.form.v.phone, x.form.was.phone, x.form.clash.length], ["081", "099", 0], "099 เป็นค่าที่เราเคยส่งเอง ไม่ใช่ของคนอื่น"); assert.equal(await x.save(), null); assert.equal(sv.row.phone, "081");
+}
 {
-  const F = m.editForm, was = { firstName: "ก", phone: "081", email: "", jobTitle: "x" }, hid = [false, false];
-  for (const kind of ["people", "firms"]) {
-    const at = { who: "e:t", kind, id: "c1" }, sent = [], srvr = { phone: "081", jobTitle: "x" }; let lose = 0, refuse = false;
-    const st = new m.entityStore.EntityStore({ open: async () => ({}), titleOf: () => "", sleep: async () => {}, onData() {}, onLoadError() {}, onGone() {}, onLoaded: () => m.entityAct.learnEntity(at) }); await st.live.load();
-    const D = F.editDoubtOf(m.entityAct.slotOf(at, "edit"));
-    const save = async (v, base = was) => { const body = F.editBody(v, base, { doubt: D, name: "firstName", hidden: hid }); if (!Object.keys(body).length) return "closed"; const why = await m.entityAct.runAct(st, at, "edit", body, async (k) => { if (refuse) throw err(422, "validation"); sent.push([body, k]); Object.assign(srvr, body); if (lose > 0) { lose--; throw offline(); } }, { load: "self" }, async () => {}); D.settle(Object.keys(body), why); return why; };
-    let shut = D.sheet();
-    assert.equal(await save({ ...was }), "closed", "ไม่ได้แก้อะไร = ไม่ส่ง");
-    lose = 2; assert.equal((await save({ ...was, phone: "099", jobTitle: "y" })).unsure, true); await settle(); assert.equal(srvr.phone, "099");
-    assert.equal(await save({ ...was, jobTitle: "y" }), null); assert.deepEqual(sent.at(-1)[0], { phone: "081", jobTitle: "y" }, "คืนช่องเดียว = ช่องนั้นต้องถูกส่ง"); assert.equal(srvr.phone, "081");
-    assert.deepEqual(D.list(), []); assert.equal(await save({ ...was }), "closed", "สำเร็จแล้ว = ลืม");
-    lose = 2; await save({ ...was, phone: "099" }); assert.equal(await save({ ...was }), null, "คืนทุกช่อง ก็ต้องส่ง ไม่ใช่ปิดแผ่นเงียบ"); assert.equal(srvr.phone, "081");
-    lose = 2; await save({ ...was, phone: "099" }); refuse = true; await save({ ...was }); refuse = false; assert.deepEqual(D.list(), ["phone"], "ถูกปฏิเสธ = ช่องที่ไม่รู้ผลยังค้าง");
-    // ปิดแผ่น แล้วเปิดคืนพร้อมสิ่งที่พิมพ์ (โหลดค่าจริงไปแล้วระหว่างนั้น)
-    const kept = D.list(); shut(); await st.live.load(true); assert.deepEqual(D.list(), [], "โหลดค่าจริงแล้ว แผ่นใหม่เทียบกับค่าจริงเอง");
-    shut = D.sheet(kept); srvr.phone = "099"; assert.equal(await save({ ...was }), null); assert.equal(srvr.phone, "081"); shut();
-  }
-  const d = new F.EditDoubt(); const shut = d.sheet(); d.settle(["phone", "email"], { text: "", unsure: true });
-  assert.deepEqual(F.editBody(was, was, { doubt: d, name: "firstName", hidden: [false, "email"] }), { phone: "081" }, "ช่องที่ถูกปิดตามสิทธิ์ไม่ถูกส่ง"); d.known(); assert.equal(d.list().length, 2, "แผ่นยังเปิด = ยังไม่ลืม"); shut(); assert.equal(d.list().length, 0);
-  for (const f of ["ContactSheets.tsx", "CompanySheets.tsx"]) { const s = readFileSync(join(CRM, f), "utf8"); assert.match(s, /editBody\(v, was, \{ doubt/); assert.match(s, /doubt\.settle\(Object\.keys\(body\), why\)/); }
+  const r = await editRig("people"), x = r.open(); r.sv.lose = 2; x.type("phone", "099"); x.type("email", "a@b.c"); await x.save(); r.hidden.push("email"); x.type("phone", "081"); x.type("email", "");
+  assert.deepEqual(m.editForm.editBody(x.form, { doubt: r.D, name: "firstName", hidden: r.hidden }), { phone: "081" }, "ช่องที่ถูกปิดตามสิทธิ์ไม่ถูกส่ง"); r.D.known(); assert.equal(r.D.list().length, 2, "แผ่นยังเปิด = ยังไม่ลืม"); x.close(); assert.equal(r.D.list().length, 0);
+  const hook = readFileSync(join(CRM, "useEditForm.ts"), "utf8"); for (const w of ["openEdit(o.now", "knownEdit(o.now", "typeEdit(f, k, x)", "editBody(form, {", "sendEdit(doubt, body", "keepEdit(mine, doubt)", "useFresh(ask ? o.store : null)"]) assert.ok(hook.includes(w), w);
+  for (const f of ["ContactSheets.tsx", "CompanySheets.tsx"]) { const s = readFileSync(join(CRM, f), "utf8"); assert.match(s, /useEditForm\(\{/); assert.match(s, /disabled=\{e\.busy \|\| !e\.ready\}/); assert.equal(s.match(/editable=\{!hidden && e\.ready\}/g).length, 1); }
   ok("R3-1 edit sheet: a field whose result is unknown is always sent again, even when typed back to the old value");
 }
 // 2: เปิดแผ่น = ถามค่าจริงก่อน แล้วจึงกดได้ · โหลดล้ม = บอก + ลองใหม่
@@ -1167,4 +1188,33 @@ ok("R3-3 the sheet's own rows: highlight = server value, press = that button's v
   const down = async () => { throw offline(); }; assert.equal((await mark("NEW", { read: down })).why.unsure, false, "ยังไม่ได้ส่งอะไร"); assert.equal((await mark("NEW", { read: down, tried: true })).why.unsure, true); assert.equal(writes, 1);
   ok("R4 after a saved call: invite only when the customer is still new, once, and never without the right");
 }
+// ═════════════════════════ C4-R4 ═════════════════════════
+// 1: เปิดแผ่นแก้ไขใหม่ขณะช่องเดิมยังไม่รู้ผล ⇒ ห้ามส่งค่าที่ผู้ใช้ไม่ได้พิมพ์
+for (const kind of ["people", "firms"]) {
+  /** แก้เบอร์ 081 → 099 คำตอบหาย (`lost` = เซิร์ฟเวอร์เก็บแล้ว · ไม่งั้นไม่ถึงเซิร์ฟเวอร์) เน็ตหลุดต่อ แล้วปิดแผ่น */
+  const begin = async (lost = true) => { const r = await editRig(kind), x = r.open(); x.type("phone", "099"); r.sv[lost ? "lose" : "drop"] = 2; r.sv.down = true; await x.save(); await settle(); x.close(); assert.equal(r.st.data.phone, "081", "จอยังเก่า"); r.sv.sent.length = 0; return r; };
+  // ฉากของผู้ตรวจ: เปิดใหม่ก่อนรู้ค่าจริง → แก้ตำแหน่งอย่างเดียว
+  let r = await begin(), x = r.open(); await settle(); x.type("jobTitle", "y"); await x.save(); assert.deepEqual(r.sv.sent.filter((b) => "phone" in b), [], "ช่องเบอร์ไม่ได้แตะ ห้ามถูกส่ง"); assert.equal(r.sv.row.phone, "099");
+  assert.deepEqual([x.form.ready, x.form.v.jobTitle, x.fails, r.sv.sent.length], [false, "x", 1, 0], "ยังไม่รู้ค่าจริง = พิมพ์/บันทึกไม่ได้ และบอกว่าโหลดล้ม"); x.close();
+  // เปิดซ้ำหลายรอบระหว่างเน็ตหลุด = ยังล็อก · เน็ตกลับ = ตั้งต้นจากค่าจริง เลิกสงสัย
+  x = r.open(); await settle(); assert.equal(x.form.ready, false); x.close(); r.sv.down = false; const gets = r.sv.gets; x = r.open(); await settle(); assert.equal(r.sv.gets, gets + 1); assert.ok(x.form.ready); assert.equal(x.form.v.phone, "099"); assert.deepEqual(r.D.list(), []);
+  x.type("jobTitle", "y"); assert.equal(await x.save(), null); assert.deepEqual(r.sv.sent, [{ jobTitle: "y" }]); assert.equal(r.sv.row.phone, "099"); await settle();
+  // ผู้ใช้ตั้งใจพิมพ์ค่าเดิมกลับหลังเปิดใหม่ = ส่ง
+  r = await begin(); r.sv.down = false; x = r.open(); await settle(); x.type("phone", "081"); await x.save(); assert.deepEqual(r.sv.sent, [{ phone: "081" }]); assert.equal(r.sv.row.phone, "081");
+  // คนอื่นแก้ช่องเดียวกันระหว่างนั้น = ของเขาอยู่
+  r = await begin(); r.sv.row.phone = "077"; r.sv.down = false; x = r.open(); await settle(); assert.equal(x.form.v.phone, "077"); x.type("jobTitle", "y"); await x.save(); assert.deepEqual(r.sv.sent, [{ jobTitle: "y" }]); assert.equal(r.sv.row.phone, "077");
+  // ปิดแผ่นระหว่างที่คำสั่งยังส่งอยู่ แล้วเปิดใหม่ทันที: ยังไม่มีผลให้สงสัย แต่ค่าบนจอก็ยังเชื่อไม่ได้
+  for (const how of ["ok", "lose"]) {
+    r = await editRig(kind); let go; r.sv.gate = new Promise((yes) => (go = yes)); if (how === "lose") r.sv.lose = 2; x = r.open(); x.type("phone", "099"); const p = x.save(); x.close(); const y = r.open(); await settle(); assert.equal(y.form.ready, false, how);
+    go(); await p; await settle(); assert.ok(y.form.ready); assert.equal(y.form.v.phone, "099"); r.sv.sent.length = 0; r.sv.gate = null; y.type("jobTitle", "y"); await y.save(); assert.deepEqual(r.sv.sent, [{ jobTitle: "y" }], how); assert.equal(r.sv.row.phone, "099");
+  }
+  // ล้มหลังปิดแผ่น = เปิดคืนพร้อมสิ่งที่พิมพ์ · ค่าจริงตัดสินรายช่อง: เก็บแล้ว = สำเร็จ · ยังไม่เก็บ = ยังเป็นช่องที่แก้ · คนอื่นแก้ = ค่าของเขา + บอก
+  for (const [how, real, v, body] of [["lose", null, "099", {}], ["drop", null, "099", { phone: "099" }], ["lose", "077", "077", {}]]) {
+    r = await editRig(kind); x = r.open(); x.type("phone", "099"); x.type("email", "z"); x.type("email", ""); r.sv[how] = 2; r.sv.down = true; const p = x.save(); x.close(); await p; await settle(); assert.deepEqual(r.kept().doubt, ["phone"]);
+    if (real) r.sv.row.phone = real; r.sv.row.email = "new@x.y"; r.sv.down = false; await r.st.live.load(true); r.sv.sent.length = 0; // จอรู้ค่าจริงแล้วก่อนเปิดแผ่น: สิ่งที่พิมพ์ค้างยังต้องตรวจ
+    x = r.open(); assert.equal(x.form.ready, false); await settle(); assert.equal(x.form.v.phone, v); assert.equal(x.form.v.email, "new@x.y", "พิมพ์แล้วแก้กลับเอง = ไม่ใช่สิ่งที่แก้"); assert.deepEqual(x.form.clash, real ? ["phone"] : []);
+    await x.save(); assert.deepEqual(r.sv.sent, Object.keys(body).length ? [body] : [], `${how} ${real}`);
+  }
+}
+{ for (const l of ["th", "en"]) for (const k of ["editNotYet", "editClash"]) assert.ok(tr(l)(k, { label: "x" }).length > 20); ok("R4-1 edit sheet reopened while a field is still unknown: loads the real value first and never sends what was not typed"); }
 console.log(n, "groups passed");

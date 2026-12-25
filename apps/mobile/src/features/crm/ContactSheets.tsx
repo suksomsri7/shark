@@ -9,14 +9,13 @@ import { useTheme } from "@/src/theme/index";
 import { say } from "./bus";
 import { choicesOf } from "./consent";
 import { consentRows, type SheetRow } from "./consentSheet";
-import { editBody, editDoubtOf } from "./editForm";
-import { slotOf } from "./entityAct";
 import { NewTaskSheet } from "./NewTaskSheet";
 import { Box, BusyText, ChoiceRow, ErrorText, FieldLabel, FreshNote, MenuRow, SheetTitle } from "./sheetKit";
 import { dropDraft } from "./sheetSend";
 import { useCrmT } from "./strings";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
 import type { ContactCtl } from "./useContact";
+import { useEditForm } from "./useEditForm";
 import { useFresh } from "./useFresh";
 import type { CrmNav } from "./useNav";
 import { lateText, useKept, useSend } from "./useSend";
@@ -74,53 +73,46 @@ function Menu({ ctl, nav, p }: { ctl: ContactCtl; nav: CrmNav; p: ContactFull })
   );
 }
 
-/** op contacts.update — ส่งเฉพาะช่องที่แก้ · ช่องที่ถูกปิดตามสิทธิ์แก้ไม่ได้ */
+/** op contacts.update — ส่งเฉพาะช่องที่แก้ (editForm.ts) · ช่องที่ถูกปิดตามสิทธิ์แก้ไม่ได้ */
 function Edit({ ctl, p }: { ctl: ContactCtl; p: ContactFull }) {
   const t = useCrmT();
   const pad = useSheetPad();
-  const key = keyOf(ctl, "edit");
-  const kept = useKept<{ v: typeof now; was: typeof now; doubt: string[] }>(key);
-  const doubt = editDoubtOf(slotOf({ who: ctl.who, kind: "people", id: p.id }, "edit")); // ช่องที่เคยส่งแล้วไม่รู้ผล = ส่งเสมอ
-  useEffect(() => doubt.sheet(kept?.values.doubt), [doubt, kept]);
-  const now = { firstName: p.firstName ?? p.name, lastName: p.lastName ?? "", phone: p.phoneHidden ? "" : (p.phoneText ?? ""), email: p.emailHidden ? "" : (p.email ?? ""), jobTitle: p.jobTitle ?? "" };
-  // เทียบกับค่าตอนเปิดแผ่น: มีคนแก้ช่องอื่นระหว่างนี้ ต้องไม่ถูกส่งทับด้วยค่าเก่าที่ผู้ใช้ไม่ได้แตะ
-  const [was] = useState(kept?.values.was ?? now);
-  const [v, setV] = useState(kept?.values.v ?? now);
-  const [bad, setBad] = useState<string | null>(null);
-  const s = useSend<{ v: typeof now; was: typeof now; doubt: string[] }>({ who: ctl.who, what: t("editInfo"), title: p.name, okText: t("saved"), draftKey: key, why: kept?.why });
-  const save = () => {
-    if (!v.firstName.trim()) return setBad(t("needName2"));
-    const body = editBody(v, was, { doubt, name: "firstName", hidden: [p.phoneHidden && "phone", p.emailHidden && "email"] });
-    if (!Object.keys(body).length) return ctl.close();
+  const labels = { firstName: t("firstName"), lastName: t("lastName"), phone: t("phone"), email: t("email"), jobTitle: t("jobTitle") };
+  const e = useEditForm({
+    at: { who: ctl.who, kind: "people", id: p.id },
+    draftKey: keyOf(ctl, "edit"),
+    title: p.name,
+    store: ctl.store,
+    now: { firstName: p.firstName ?? p.name, lastName: p.lastName ?? "", phone: p.phoneHidden ? "" : (p.phoneText ?? ""), email: p.emailHidden ? "" : (p.email ?? ""), jobTitle: p.jobTitle ?? "" },
+    hidden: [p.phoneHidden && "phone", p.emailHidden && "email"],
+    name: "firstName",
+    labels,
     // ลูกค้าเก่าที่ยังไม่เคยแยกชื่อ: ช่อง "ชื่อ" ที่เห็นคือชื่อเต็ม ต้องส่งไปด้วย ไม่งั้นแก้นามสกุลแล้วชื่อเดิมหาย
-    if (!p.firstName && "lastName" in body) body.firstName = v.firstName.trim();
-    const send = async () => {
-      const why = await ctl.edit(body);
-      doubt.settle(Object.keys(body), why);
-      return why;
-    };
-    void s.run(send, ctl.close, () => ({ v, was, doubt: doubt.list() }));
-  };
-  const field = (k: keyof typeof v, label: string, hidden = false) => (
+    also: (body, v) => void (!p.firstName && "lastName" in body && (body.firstName = v.firstName.trim())),
+    send: ctl.edit,
+    close: ctl.close,
+  });
+  const field = (k: keyof typeof labels, hidden = false) => (
     <>
-      <FieldLabel text={label} />
-      <Box testID={`crm.contact.edit.${k}`} label={label} value={hidden ? t("hiddenByRight") : v[k]} editable={!hidden} onChangeText={(x) => (setV((o) => ({ ...o, [k]: x })), setBad(null))} noCaps={k === "email" || k === "phone"} maxLength={200} />
+      <FieldLabel text={labels[k]} />
+      <Box testID={`crm.contact.edit.${k}`} label={labels[k]} value={hidden ? t("hiddenByRight") : e.v[k]} editable={!hidden && e.ready} onChangeText={(x) => e.type(k, x)} noCaps={k === "email" || k === "phone"} maxLength={200} />
     </>
   );
   return (
     <CrmSheet visible onClose={ctl.close} onBack={() => ctl.setSheet("menu")} testID="crm.contact.edit-sheet">
       <KeyboardFrame inSheet bottomInset={pad - 14} style={styles.shrink}>
         <SheetTitle title={t("editInfo")} />
+        {e.ready ? null : <FreshNote fresh={e.fresh} testID="crm.contact.edit" />}
         <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          {field("firstName", t("firstName"))}
-          {field("lastName", t("lastName"))}
-          {field("phone", t("phone"), p.phoneHidden)}
-          {field("email", t("email"), p.emailHidden)}
-          {field("jobTitle", t("jobTitle"))}
-          <ErrorText testID="crm.contact.edit.error" text={bad ?? s.error} />
+          {field("firstName")}
+          {field("lastName")}
+          {field("phone", p.phoneHidden)}
+          {field("email", p.emailHidden)}
+          {field("jobTitle")}
+          <ErrorText testID="crm.contact.edit.error" text={e.error} />
         </ScrollView>
         <View style={styles.cta}>
-          <CtaButton flat testID="crm.contact.edit.save" label={t(s.busy ? "saving" : "save")} disabled={s.busy} onPress={save} />
+          <CtaButton flat testID="crm.contact.edit.save" label={t(e.busy ? "saving" : "save")} disabled={e.busy || !e.ready} onPress={e.save} />
         </View>
       </KeyboardFrame>
     </CrmSheet>

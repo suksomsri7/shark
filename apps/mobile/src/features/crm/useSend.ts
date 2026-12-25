@@ -5,7 +5,7 @@ import { say } from "./bus";
 import { dropDraft, peekDraft, settleSheet } from "./sheetSend";
 import { useCrmT, type CrmT } from "./strings";
 
-type Kept<V> = { values: V; why: string };
+type Kept<V> = { values: V; why: string; /** ครั้งนั้นไม่รู้ผล */ unsure: boolean };
 /** สิ่งที่พิมพ์ค้างไว้จากครั้งก่อนที่บันทึกไม่สำเร็จ (อ่านตอนเปิดแผ่น แล้วทิ้ง) */
 export function useKept<V>(key: string): Kept<V> | undefined {
   const [was] = useState(() => peekDraft<Kept<V>>(key));
@@ -55,7 +55,7 @@ export function useSend<V = undefined>(o: { who: string; what: string; title: st
       },
       // ไม่รู้ผล = ห้ามบอกว่ายังไม่ได้บันทึก (เซิร์ฟเวอร์อาจรับไปแล้ว)
       late: (why) => tell(`${lateText(t, o.what, o.title, why)}${values !== undefined && o.draftKey ? ` · ${t("lateKept")}` : ""}`, true),
-      draft: values !== undefined && o.draftKey ? { key: o.draftKey, values: (why): Kept<V> => ({ values: values(), why: why.text }) } : undefined,
+      draft: values !== undefined && o.draftKey ? { key: o.draftKey, values: (why): Kept<V> => ({ values: values(), why: why.text, unsure: why.unsure }) } : undefined,
     });
     if (ok && !stay) return; // สำเร็จแล้วแผ่นกำลังปิด: ไม่ปลดล็อก — แตะซ้ำระหว่างนั้น = ไม่มีใบที่สอง
     lock.current = false;
