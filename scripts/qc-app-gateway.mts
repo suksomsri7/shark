@@ -468,7 +468,8 @@ try {
       if (m === "crm" && r.body?.data) { // ประตูแอปแคบกว่า REST โดยตั้งใจ: ไม่ส่งรหัส LINE/รหัสตัวตนกลาง บอกแค่ hasLine
         const d = r.body.data;
         const thin = ({ partyId, lineUserId, ...c }: Any) => { if (partyId === undefined || lineUserId === undefined) bad.push(`crm ${p}: REST ไม่มี partyId/lineUserId ให้เทียบ`); return { ...c, hasLine: !!lineUserId }; };
-        r.body.data = d.contact ? { ...d, contact: thin(d.contact) } : { ...d, items: d.items.map(thin) };
+        const sections = (d.fields?.sections ?? []).map((s: Any) => ({ ...s, fields: s.fields.filter((f: Any) => f.key !== "lineUserId" && f.key !== "partyId") }));
+        r.body.data = d.contact ? { ...d, contact: thin(d.contact), fields: { ...d.fields, sections } } : { ...d, items: d.items.map(thin) };
         if (/lineUserId|partyId/.test(a.text)) bad.push(`crm ${p}: ประตูแอปส่งรหัสดิบ`);
       }
       const same = r.status === 200 && a.status === 200 && isDeepStrictEqual(r.body?.data, a.body?.data) && isDeepStrictEqual(r.body?.page, a.body?.page);
