@@ -59,6 +59,8 @@ export async function setGrantImmediate(tenantId: string, grantId: string, userI
   if (on && (!joined || grantBeforeRejoin(g.createdAt, joined))) throw conflict("การเชื่อมนี้เกิดก่อนคุณกลับเข้าร้าน จึงใช้ไม่ได้แล้ว — เชื่อมใหม่จากแอป AI", "This connection is older than your current membership. Connect again.");
   // เปิดทับของที่เปิดอยู่ = ยินยอมใหม่ เมื่อมีคำสั่งที่เพิ่มหลังเปิดครั้งก่อน (B2-R6 B-3)
   // ความยินยอมชั้นนี้คลุมคำสั่งทำทันทีของ**ทุกระบบ** — ต้องตรงกับรายการที่จอแสดง (B2-R7 S-2)
+  // เวลายินยอม = ก่อนอ่านรายการ (B2-R8 ข้อ 7)
+  const at = new Date();
   const { allImmediateCommands, assertShown } = await import("@/lib/ai/secretary/immediate");
   const commands = on ? await allImmediateCommands() : [];
   if (on) assertShown(commands, shown);
@@ -67,7 +69,7 @@ export async function setGrantImmediate(tenantId: string, grantId: string, userI
     if ((await lockedMember(tx, tenantId, userId)) !== role) throw conflict("สิทธิ์ของคุณเพิ่งเปลี่ยน — เปิดดูใหม่แล้วลองอีกครั้ง", "Your role changed at the same time. Read it again."); // B2-R2 (F5)
     const { count } = await tx.mcpOAuthGrant.updateMany({
       where: { id: g.id, tenantId, revokedAt: null, ...(on ? { OR: [{ immediateAt: null }, { immediateAt: { lte: newest } }] } : { immediateAt: { not: null } }) },
-      data: { immediateAt: on ? new Date() : null },
+      data: { immediateAt: on ? at : null },
     });
     if (count === 0) return; // เป็นค่านั้นอยู่แล้ว
     await tx.auditLog.create({

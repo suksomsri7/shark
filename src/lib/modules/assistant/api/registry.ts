@@ -140,7 +140,7 @@ const actionsList = defineOp({
   input: z
     .object({
       take: z.coerce.number().int().min(1).max(100).optional().describe("How many to return. Default 30."),
-      cursor: z.string().max(60).optional().describe("nextCursor of the previous page."),
+      cursor: z.string().max(100).optional().describe("nextCursor of the previous page."),
       connectionId: z.string().max(60).optional().describe("Only this connection."),
       state: z.enum(["done", "undone", "unknown", "working"]).optional().describe("Only actions in this state. unknown = it ran but the result is not known."),
     })

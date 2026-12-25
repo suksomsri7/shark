@@ -22,7 +22,7 @@ const AT_ONCE_TOOLS: McpToolDef[] = [
       properties: {
         state: { type: "string", enum: [...AT_ONCE_STATES], description: "Only actions in this state." },
         take: { type: "integer", minimum: 1, maximum: 50, description: "How many to return. Default 20." },
-        cursor: { type: "string", maxLength: 60, description: "nextCursor of the previous page." },
+        cursor: { type: "string", maxLength: 100, description: "nextCursor of the previous page." },
         intent: { ...INTENT_PROPERTY },
       },
       additionalProperties: false,

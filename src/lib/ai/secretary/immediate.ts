@@ -65,6 +65,8 @@ export async function setImmediate(tenantId: string, userId: string, module: str
   const ownerOnly = () => new ApiError(403, "forbidden", "เปิดหรือปิดได้เฉพาะเจ้าของร้าน", "Only the shop owner can change this switch.");
   const m = userId ? await prisma.membership.findUnique({ where: { userId_tenantId: { userId, tenantId } }, select: { role: true, acceptedAt: true } }) : null;
   if (m?.role !== "OWNER" || !m.acceptedAt) throw ownerOnly();
+  // เวลายินยอม = ก่อนอ่านรายการคำสั่ง: คำสั่งที่เริ่มระหว่างอ่านกับเขียนต้องไม่ติดมาด้วย (B2-R8 ข้อ 7)
+  const at = new Date();
   const commands = await immediateCommands(module);
   if (on && commands.length === 0) throw conflict(NOT_READY_TH, "This system is not ready for immediate actions yet.");
   if (on && (await allowedImmediateSystems(prisma, tenantId, module)).length === 0) throw conflict(NOT_ALLOWED_TH, "Immediate actions are not available for this shop yet.");
@@ -80,7 +82,7 @@ export async function setImmediate(tenantId: string, userId: string, module: str
       if (on && was !== "DRAFT" && was !== "AUTO") {
         throw conflict(`ระบบ${moduleLabel(module)}ตั้งไว้ให้เลขาใช้ไม่ได้หรือดูได้อย่างเดียว — ปรับเป็น "ร่างให้อนุมัติ" ก่อนแล้วค่อยเปิดทำทันที`, "The access level of this system must be DRAFT first.");
       }
-      const next = { level: on ? "AUTO" : "DRAFT", setById: userId };
+      const next = { level: on ? "AUTO" : "DRAFT", setById: userId, updatedAt: at };
       if (!row) await tx.aiSystemAccess.create({ data: { tenantId, module, ...next } });
       // เงื่อนไขระดับเดิมอยู่ในคำสั่งเขียน: มีคนตั้งปิด/ดูอย่างเดียวแทรกระหว่างนี้ = ไม่ทับ
       else if ((await tx.aiSystemAccess.updateMany({ where: { tenantId, module, level: was }, data: next })).count !== 1) {
@@ -108,7 +110,7 @@ export async function liveImmediateModules(tenantId: string): Promise<ReadonlySe
   return new Set(rows.filter((r) => owners.some((o) => o.userId === r.setById)).map((r) => r.module));
 }
 
-export type ImmediateRow = { module: string; label: string; enabled: boolean; /** ค่าที่ตั้งไว้ (เปิดอยู่แม้ยังไม่มีผล) — ตำแหน่งสวิตช์บนจอ · มีผลจริงไหม = `enabled` */ switchedOn: boolean; ready: boolean; reason: string; commands: ShownCommand[]; /** คำสั่งที่เพิ่มหลังเปิดครั้งล่าสุด — ยังเป็นข้อเสนอจนกว่าเจ้าของจะเปิดซ้ำ */ newCommands: ShownCommand[]; needsRenewal: boolean; setBy: string | null; setAt: string | null };
+export type ImmediateRow = { module: string; label: string; enabled: boolean; /** ค่าที่ตั้งไว้ (เปิดอยู่แม้ยังไม่มีผล) — ตำแหน่งสวิตช์บนจอ · มีผลจริงไหม = `enabled` */ switchedOn: boolean; ready: boolean; reason: string; commands: ShownCommand[]; /** คำสั่งที่เพิ่มหลังเปิดครั้งล่าสุด — ยังเป็นข้อเสนอจนกว่าเจ้าของจะเปิดซ้ำ */ newCommands: ShownCommand[]; needsRenewal: boolean; /** เปิดไว้แต่ไม่มีผล และเจ้าของร้านคนปัจจุบันกดเปิดใหม่แล้วใช้ได้ (คนเปิดเดิมไม่ใช่เจ้าของแล้ว · ยังไม่ได้ยินยอมคำสั่งใดเลย) — จอแสดงปุ่ม "เปิดใหม่" */ needsReopen: boolean; setBy: string | null; setAt: string | null };
 
 /** ข้อมูลจอตั้งค่า: ระบบที่ร้านเปิดใช้ + ทำทันทีเปิดอยู่ไหม + ทำอะไรได้เองบ้าง */
 export async function immediateView(tenantId: string): Promise<ImmediateRow[]> {
@@ -136,7 +138,7 @@ export async function immediateView(tenantId: string): Promise<ImmediateRow[]> {
         : auto && !enabled ? "คนที่เปิดไว้ไม่ได้เป็นเจ้าของร้านแล้ว — เจ้าของร้านปัจจุบันต้องเปิดใหม่"
         : !auto && level !== "DRAFT" ? "ระบบนี้ตั้งไว้ให้เลขาใช้ไม่ได้หรือดูได้อย่างเดียว — ปรับเป็นร่างให้อนุมัติก่อน"
         : "";
-      return { module, label: moduleLabel(module), enabled, switchedOn: auto, ready: commands.length > 0 && allowed, reason, commands: shownCommands(commands), newCommands: shownCommands(added), needsRenewal, setBy: auto ? (names.get(row?.setById ?? "") ?? null) : null, setAt: auto && row ? row.updatedAt.toISOString() : null };
+      return { module, label: moduleLabel(module), enabled, switchedOn: auto, ready: commands.length > 0 && allowed, reason, commands: shownCommands(commands), newCommands: shownCommands(added), needsRenewal, needsReopen: auto && !enabled && commands.length > 0 && allowed, setBy: auto ? (names.get(row?.setById ?? "") ?? null) : null, setAt: auto && row ? row.updatedAt.toISOString() : null };
     }),
   );
 }

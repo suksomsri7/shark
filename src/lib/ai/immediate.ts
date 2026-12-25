@@ -13,6 +13,7 @@ import { logOps } from "@/lib/core/ops";
 import { checkRateLimitDbMany } from "@/lib/core/rate-limit-db";
 import { appOpsOf, meetsAppRequirements, type AppOp } from "@/lib/api/app-access";
 import { loadAppModule } from "@/lib/api/app-modules";
+import { AT_ONCE_VIA } from "@/lib/api/actor";
 import { canonical, inputHashOf, withImmediateTicket, type ImmediateTicket } from "@/lib/api/immediate-ticket";
 import type { ApiOp } from "@/lib/api/op";
 import { ApiError } from "@/lib/api/respond";
@@ -44,11 +45,12 @@ const REPEAT_WINDOW_MS = 2 * MINUTE;
 /**
  * คนตัดสินงานเนื้อนี้ไปแล้ว (ปฏิเสธ หรือกดยืนยันเอง) = ครั้งถัดไปต้องมีคนยืนยัน แม้ส่งกุญแจใหม่ เชื่อมใหม่ หรือเป็นการเชื่อมของคนอื่นในร้าน (B2-R6 B-1 · B2-R7 S-1 S-3)
  *   ปฏิเสธ: นับจากเวลาเสนอ (ฐานไม่เก็บเวลาปฏิเสธ) ข้อเสนออยู่ได้ 1 วัน ⇒ อย่างน้อย 1 วันหลังปฏิเสธ
+ *   คนกดย้อนสิ่งที่ AI ทำ = คำปฏิเสธ · คำปฏิเสธการสร้างเทียบแค่ ระบบ + บอร์ด + ชื่อ (มติ B2-R8)
  *   🔴 ด่านนี้**กันพลาด** ไม่ได้กัน AI ที่ตั้งใจเปลี่ยนเนื้อ (เติมคำในชื่อ = งานใหม่)
  */
 const DECIDED_MS = 2 * DAY;
-/** ใบที่คนตัดสินแล้วของการ์ด/บอร์ดเดียวกันมากกว่านี้ = เทียบไม่ไหว ให้คนยืนยัน */
-const DECIDED_MAX = 500;
+/** ใบที่คนตัดสินแล้วของทั้งร้าน (ชนิดเดียวกัน) มากกว่านี้ = เทียบไม่ไหว ให้คนยืนยัน */
+const VERDICTS_MAX = 5000;
 const TICKET_MS = 30_000;
 const KEY_MAX = 200;
 const TWIN_NOTE = "ทำไปแล้วจากคำขอเดียวกัน";
@@ -64,10 +66,14 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
 const kindOf = (opId: string): string => `${MODULE}.${opId}`;
 
+/** ข้อความเดียวกันที่พิมพ์ต่างรูป: รูปอักขระ · อักขระมองไม่เห็น · เว้นวรรค */
+const tidy = (s: string): string => s.normalize("NFKC").replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, "").replace(/\s+/g, " ").trim();
+/** ชื่อที่ใช้เทียบ (ไม่สนตัวพิมพ์เล็กใหญ่) */
+const nameOf = (v: unknown): string => (typeof v === "string" ? tidy(v).toLowerCase() : "");
 /** ค่าเดียวกันที่เขียนต่างรูป = ค่าเดียวกัน: เว้นวรรค · ช่องว่าง/null/รายการว่าง · ลำดับในรายการ · เวลาเดียวกันคนละเขต */
 function plain(v: unknown): unknown {
   if (typeof v === "string") {
-    const s = v.normalize("NFC").replace(/\s+/g, " ").trim();
+    const s = tidy(v);
     return /^\d{4}-\d{2}-\d{2}T/.test(s) && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : s || undefined;
   }
   if (Array.isArray(v)) return v.length ? v.map(plain).map(canonical).sort() : undefined;
@@ -191,18 +197,55 @@ async function resultGone(tenantId: string, row: { id: string; kind: string; pay
   return card?.columnId !== input.toColumnId;
 }
 
-/** มีใบเนื้อเดียวกันในร้านที่คนปฏิเสธหรือกดยืนยันเองไปแล้วไหม · มีมากจนเทียบไม่ครบ = ถือว่ามี */
-async function decidedByPerson(tx: Prisma.TransactionClient, tenantId: string, op: ApiOp, row: { id: string; kind: string; payload: unknown }): Promise<boolean> {
-  const since = { gt: new Date(Date.now() - DECIDED_MS) };
-  const target = isObj(row.payload) && isObj(row.payload.params) ? row.payload.params.id : null;
-  if (typeof target !== "string") return true;
-  const rows = await tx.aiProposal.findMany({
-    where: { tenantId, kind: row.kind, id: { not: row.id }, payload: { path: ["params", "id"], equals: target }, OR: [{ status: "REJECTED", createdAt: since }, { status: "EXECUTED", autoGrantId: null, executedAt: since }] },
-    select: { payload: true },
-    take: DECIDED_MAX + 1,
-  });
-  const work = workOf(op, row.payload);
-  return rows.length > DECIDED_MAX || rows.some((r) => workOf(op, r.payload) === work);
+type Verdict = { id: string; why: "no" | "yes" };
+/**
+ * ใบชนิดนี้ในร้านที่**คน**ตัดสินไปแล้ว — รหัสอย่างเดียว ไม่แตะเนื้อใบ (รันในธุรกรรมที่ถือล็อกได้)
+ *   `no` = ปฏิเสธ หรือกดย้อนสิ่งที่ทำไปแล้ว (มติ B2-R8 · AI ย้อนเองไม่นับ) · `yes` = กดยืนยันเอง (รวมที่ยืนยันแล้วล้ม — ไม่มีเวลาลงมือ ใช้เวลาเสนอ)
+ */
+const verdicts = (db: Pick<Prisma.TransactionClient, "$queryRaw">, tenantId: string, kind: string, since: Date): Promise<Verdict[]> => db.$queryRaw<Verdict[]>`
+  SELECT "id", 'no' AS "why" FROM "AiProposal" WHERE "tenantId" = ${tenantId} AND "kind" = ${kind} AND "status" = 'REJECTED' AND "createdAt" > ${since}
+  UNION ALL
+  SELECT "id", 'yes' FROM "AiProposal" WHERE "tenantId" = ${tenantId} AND "kind" = ${kind} AND "status" IN ('EXECUTED', 'FAILED') AND "autoGrantId" IS NULL AND COALESCE("executedAt", "createdAt") > ${since}
+  UNION ALL
+  SELECT l."proposalId", 'no' FROM "AiActionLog" l
+   WHERE l."tenantId" = ${tenantId} AND l."kind" = ${kind} AND l."undoneAt" > ${since} AND l."proposalId" IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM "AiActionLog" u WHERE u."proposalId" = l."proposalId" AND u."tenantId" = l."tenantId" AND u."kind" = ${`undo:${kind}`} AND u."payload" #>> '{ids,via}' = ${AT_ONCE_VIA})
+  LIMIT ${VERDICTS_MAX + 1}`;
+const verdictKey = (v: Verdict): string => `${v.why}:${v.id}`;
+
+/** ในใบเหล่านี้มีงานเดียวกับใบ `row` ไหม: คำปฏิเสธการสร้าง = ระบบ + บอร์ด + ชื่อ (มติ B2-R8) · คำยืนยันการสร้าง = เนื้อเต็ม · ย้าย = การ์ด + คอลัมน์ปลายทาง */
+async function sameWork(db: Prisma.TransactionClient, tenantId: string, op: ApiOp, row: { id: string; payload: unknown }, among: readonly Verdict[]): Promise<boolean> {
+  const mine = isObj(row.payload) ? row.payload : {};
+  const [params, input] = [isObj(mine.params) ? mine.params : {}, isObj(mine.input) ? mine.input : {}];
+  const field = op.id === "cards.move" ? "toColumnId" : "title";
+  const ids = among.filter((v) => v.id !== row.id).map((v) => v.id);
+  if (ids.length === 0) return false;
+  // ดึงแค่ช่องที่ใช้เทียบ (คำอธิบายยาวได้สองหมื่นตัวอักษรต่อใบ)
+  const near = (await db.$queryRaw<{ id: string; value: string | null }[]>`
+    SELECT "id", "payload" #>> ARRAY['input', ${field}] AS "value" FROM "AiProposal"
+     WHERE "tenantId" = ${tenantId} AND "id" = ANY(${ids}::text[]) AND "payload" ->> 'systemId' = ${String(mine.systemId ?? "")} AND "payload" #>> '{params,id}' = ${String(params.id ?? "")}`)
+    .filter((r) => nameOf(r.value) === nameOf(input[field]))
+    .map((r) => r.id);
+  if (near.length === 0) return false;
+  if (op.id === "cards.move" || among.some((v) => v.why === "no" && near.includes(v.id))) return true;
+  const work = workOf(op, mine);
+  return (await db.aiProposal.findMany({ where: { tenantId, id: { in: near } }, select: { payload: true } })).some((r) => workOf(op, r.payload) === work);
+}
+
+/**
+ * ตัวตรวจ "คนตัดสินงานนี้ไปแล้วไหม" สองจังหวะ (B2-R8 ข้อ 8): เทียบกองใหญ่ก่อนเข้าล็อก แล้วในธุรกรรมที่จองเทียบเฉพาะใบที่เพิ่งถูกตัดสิน
+ *   คืน null = ตัดสินไปแล้ว หรือมีมากจนเทียบไม่ครบ
+ */
+async function decidedByPerson(tenantId: string, op: ApiOp, row: { id: string; kind: string; payload: unknown }): Promise<((tx: Prisma.TransactionClient) => Promise<boolean>) | null> {
+  const since = new Date(Date.now() - DECIDED_MS);
+  const db = prisma as unknown as Prisma.TransactionClient;
+  const first = await verdicts(db, tenantId, row.kind, since);
+  if (first.length > VERDICTS_MAX || (await sameWork(db, tenantId, op, row, first))) return null;
+  const seen = new Set(first.map(verdictKey));
+  return async (tx) => {
+    const now = await verdicts(tx, tenantId, row.kind, since);
+    return now.length > VERDICTS_MAX || (await sameWork(tx, tenantId, op, row, now.filter((v) => !seen.has(verdictKey(v)))));
+  };
 }
 
 async function attempt(p: OAuthPrincipal, op: ApiOp, conversationId: string, proposalId: string, repeat: { print: string; since: Date } | null): Promise<ImmediateReply | null> {
@@ -224,6 +267,9 @@ async function attempt(p: OAuthPrincipal, op: ApiOp, conversationId: string, pro
   const allowed = async (i: unknown, db?: Prisma.TransactionClient) => readyOp(op.tool!.name) === op && tierOf(op, { input: i, cleared: await kanbanRiskCleared(at, op.id, params, isObj(i) ? i : {}, db) }) === 2;
   if (!(await allowed(input))) return null;
 
+  // ก่อนเข้าล็อกใด ๆ: กองใหญ่เทียบที่นี่ ในธุรกรรมที่จองเทียบเฉพาะที่เพิ่งเพิ่ม
+  const decidedSince = await decidedByPerson(p.tenantId, op, row);
+  if (!decidedSince) return null;
   const before = await live(p, op, systemId);
   if (!before) return null;
   // นับก่อนลงมือ · `count` ไม่มีค่า = ตัวนับล่ม (ตัวจำกัดนี้ปล่อยผ่านเมื่อฐานล้ม) ⇒ ไม่ทำ
@@ -253,7 +299,7 @@ async function attempt(p: OAuthPrincipal, op: ApiOp, conversationId: string, pro
       claim: () =>
         prisma.$transaction(async (tx) => {
           if (!same(await switches(tx, p, op, systemId))) return false;
-          if (await decidedByPerson(tx, p.tenantId, op, row)) return false;
+          if (await decidedSince(tx)) return false;
           for (const l of limits) {
             const by = l.key.startsWith("mcpauto:g:") ? { autoGrantId: p.grantId } : { autoGrantId: { not: null } };
             if ((await tx.aiProposal.count({ where: { tenantId: p.tenantId, ...by, executedAt: { gt: new Date(Date.now() - l.windowMs) } } })) >= l.limit) return false;
@@ -310,14 +356,17 @@ async function settled(p: OAuthPrincipal, proposalId: string): Promise<Immediate
     if (row.resultNote === null) return { text: "คำขอเดิมนี้กำลังทำอยู่ — ตรวจที่รายการจริงก่อนสั่งใหม่ (The same request is still being processed. Check the record before trying again.)", structured: { done: false, inProgress: true, actionId: proposalId }, isError: false };
     if (!(await resultGone(p.tenantId, row))) return doneReply(proposalId, true, await entityOf(p.tenantId, proposalId));
     return { text: row.kind === kindOf("cards.create")
-      ? "คำขอเดิมนี้ทำไปแล้ว แต่การ์ดถูกย้อนหรือถูกเก็บเข้าคลังไปแล้ว — ไม่ได้สร้างซ้ำ สั่งใหม่ให้ส่ง idempotency_key ใหม่ (It was created before, but the card has been undone or archived since. Nothing was done now.)"
+      ? "คำขอเดิมนี้ทำไปแล้ว แต่การ์ดถูกย้อนหรือถูกเก็บเข้าคลังไปแล้ว — ไม่ได้สร้างซ้ำ ถามคนในร้านก่อนสั่งใหม่ (It was created before, but the card has been undone or archived since. Nothing was done now. Ask a person in the shop before trying again.)"
       : "คำขอเดิมนี้ทำไปแล้ว แต่ตอนนี้การ์ดอยู่คอลัมน์อื่น — ไม่ได้ย้ายซ้ำ สั่งใหม่ให้ส่ง idempotency_key ใหม่ (It was done before, but the card has been moved since. Nothing was done now.)", structured: { done: false, alreadyDone: true, changedSince: true, actionId: proposalId }, isError: false };
   }
   // ใบนี้ถูกปิดเพราะใบเนื้อเดียวกันของการเชื่อมนี้เพิ่งทำไป (แข่งกันด้วยกุญแจต่างกัน) — ไม่ใช่การปฏิเสธ แอปต้องไม่ลองใหม่เอง
   if (row.status === "EXPIRED" && row.resultNote === TWIN_NOTE) {
     return { text: "คำขอเนื้อเดียวกันเพิ่งทำไปแล้ว ครั้งนี้จึงไม่ได้ทำซ้ำ — ถ้าตั้งใจทำอีกครั้งให้ส่ง idempotency_key ใหม่ (An identical request was just done; this one was not done again. Only if you mean to repeat it, send a new idempotency_key.)", structured: { done: false, duplicate: true, actionId: proposalId }, isError: false };
   }
-  const why = row.status === "FAILED" ? "ลงมือแล้วไม่สำเร็จหรือไม่ทราบผล — ตรวจที่รายการจริงก่อนสั่งใหม่ (It failed or the result is unknown. Check the record before trying again.)" : "คำขอเดิมนี้ถูกปฏิเสธหรือหมดอายุแล้ว (The same request was declined or has expired.)";
+  if (row.status === "REJECTED") {
+    return { text: "คนในร้านปฏิเสธคำขอนี้แล้ว — ถามคนในร้านก่อน อย่าสั่งซ้ำ (A person in the shop declined this. Ask them before trying again; do not resend it.)", structured: { done: false, status: row.status, actionId: proposalId }, isError: true };
+  }
+  const why = row.status === "FAILED" ? "ลงมือแล้วไม่สำเร็จหรือไม่ทราบผล — ตรวจที่รายการจริงก่อนสั่งใหม่ (It failed or the result is unknown. Check the record before trying again.)" : "คำขอเดิมนี้หมดอายุแล้ว (The same request has expired.)";
   return { text: `${why} · สั่งใหม่ให้ส่ง idempotency_key ใหม่`, structured: { done: false, status: row.status, actionId: proposalId }, isError: true };
 }
 

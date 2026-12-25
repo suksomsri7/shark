@@ -8,7 +8,7 @@ const TARGETS: Readonly<Record<string, readonly string[]>> = {
 /** ข้อความที่เจอได้เฉพาะในไฟล์เหล่านี้ */
 const WORDS: readonly [RegExp, string, readonly string[]][] = [
   [/["'`]mcp-auto["'`]/, "ช่องทาง mcp-auto", ["src/lib/api/run.ts", "src/lib/api/actor.ts", "src/lib/modules/kanban/api/ops/cards.ts"]],
-  [/\bAT_ONCE_VIA\b/, "ป้ายช่องทาง mcp-auto", ["src/lib/api/actor.ts", "src/lib/ai/secretary/actions.ts", "src/lib/ai/immediate-log.ts"]],
+  [/\bAT_ONCE_VIA\b/, "ป้ายช่องทาง mcp-auto", ["src/lib/api/actor.ts", "src/lib/ai/secretary/actions.ts", "src/lib/ai/immediate-log.ts", "src/lib/ai/immediate.ts"]],
   [/\bagentUndoGate\b/, "ด่านย้อนของ AI", ["src/lib/ai/immediate.ts", "src/lib/mcp/at-once-tools.ts"]],
   [/\bauto:\s*\{\s*(?:\/\*[\s\S]*?\*\/\s*)?claim\b/, "ตัวเลือก auto ของ executeProposal", ["src/lib/ai/immediate.ts"]],
   [/\blockLiveSwitches\b/, "อ่านสวิตช์เพื่อลงมือ", ["src/lib/ai/immediate.ts", "src/lib/oauth/immediate.ts"]],

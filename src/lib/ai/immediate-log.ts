@@ -81,10 +81,14 @@ export async function listAtOnce(v: Viewer, opts: { take?: number; cursor?: stri
   const where: Prisma.AiProposalWhereInput = {
     AND: [seen, opts.state ? STATE_WHERE[opts.state] : { status: { in: ["EXECUTED", "FAILED"] } }, ...(opts.state === "undone" ? [{ id: { in: undoneIds } }] : opts.state === "done" && undoneIds.length ? [{ id: { notIn: undoneIds } }] : [])],
   };
-  if (opts.cursor && !(await db.aiProposal.findFirst({ where: { AND: [where, { id: opts.cursor }] }, select: { id: true } }))) return empty;
-  const rows = await db.aiProposal.findMany({ where, orderBy: [{ executedAt: "desc" }, { id: "desc" }], take: take + 1, ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}) });
+  // cursor = ตำแหน่ง (เวลาทำ · รหัส) ไม่ใช่รหัสแถว: แถวท้ายหน้าออกจากตัวกรองไปแล้ว (ถูกย้อน) หน้าถัดไปยังต่อถูกที่ (B2-R8 ข้อ 4)
+  const at = opts.cursor ? /^(\d{1,15})\.([\w-]{1,40})$/.exec(opts.cursor) : null;
+  if (opts.cursor && !at) return empty;
+  const on = at ? new Date(Number(at[1])) : null;
+  const past: Prisma.AiProposalWhereInput = on ? { OR: [{ executedAt: { lt: on } }, { executedAt: on, id: { lt: at![2]! } }] } : {};
+  const rows = await db.aiProposal.findMany({ where: { AND: [where, { executedAt: { not: null } }, past] }, orderBy: [{ executedAt: "desc" }, { id: "desc" }], take: take + 1 });
   const page = rows.slice(0, take);
-  return { items: await itemsOf(v, page, now), nextCursor: rows.length > take ? page[page.length - 1]!.id : null, undoWarning: UNDO_WARNING };
+  return { items: await itemsOf(v, page, now), nextCursor: rows.length > take ? `${page[page.length - 1]!.executedAt!.getTime()}.${page[page.length - 1]!.id}` : null, undoWarning: UNDO_WARNING };
 }
 
 type Row = { id: string; status: string; kind: string; summary: string; resultNote: string | null; executedAt: Date | null; autoGrantId: string | null; autoClientName: string | null };
@@ -99,9 +103,9 @@ async function itemsOf(v: Viewer, rows: Row[], now: Date): Promise<AtOnceItem[]>
   ]);
   const [logs, undos] = [all.filter((l) => !l.kind.startsWith("undo:")), all.filter((l) => l.kind.startsWith("undo:"))];
   const touched = await touchedCards(tenantId, logs.filter((l) => l.kind === "kanban.cards.create" && !l.undoneAt && l.entityId).map((l) => l.entityId!));
-  // การ์ดที่ AI สร้างแล้วไม่อยู่บนบอร์ด (คนเก็บเอง) ย้อนไม่ได้แล้ว
-  const made = logs.filter((l) => l.kind === "kanban.cards.create" && !l.undoneAt && l.entityId).map((l) => l.entityId!);
-  const onBoard = new Set(made.length ? (await prisma.kanbanCard.findMany({ where: { tenantId, id: { in: made }, status: "ACTIVE" }, select: { id: true } })).map((c) => c.id) : []);
+  // การ์ดไม่อยู่บนบอร์ดแล้ว (คนเก็บเอง) หรือไม่ได้อยู่คอลัมน์ที่ AI ย้ายไว้ = ย้อนไม่ได้แล้ว (B2-R7 S-6 · B2-R8 ข้อ 9ค)
+  const onCard = logs.filter((l) => l.entityType === "kanban.card" && !l.undoneAt && l.entityId).map((l) => l.entityId!);
+  const columnNow = new Map(onCard.length ? (await prisma.kanbanCard.findMany({ where: { tenantId, id: { in: onCard }, status: "ACTIVE" }, select: { id: true, columnId: true } })).map((c) => [c.id, c.columnId]) : []);
   const people = new Map((await prisma.user.findMany({ where: { id: { in: [...new Set([...grants.map((g) => g.userId), ...logs.map((l) => l.undoneById ?? "")])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name?.trim() || PERSON])); // ไม่ส่งอีเมล
   return rows.map((r) => {
     const log = logs.find((l) => l.proposalId === r.id);
@@ -110,8 +114,10 @@ async function itemsOf(v: Viewer, rows: Row[], now: Date): Promise<AtOnceItem[]>
     const open = !!log?.undoableUntil && log.undoableUntil.getTime() >= now.getTime();
     const spec = Object.hasOwn(UNDOABLE_KINDS, r.kind) ? UNDOABLE_KINDS[r.kind] : undefined;
     const may = !!me && !!spec && evaluate(me, spec.undoPermission);
-    const gone = state === "done" && r.kind === "kanban.cards.create" && !!log?.entityId && !onBoard.has(log.entityId);
-    const undoable = state === "done" && open && may && !gone;
+    const onBoard = state === "done" && log?.entityType === "kanban.card" && log.entityId ? columnNow.get(log.entityId) : undefined;
+    const gone = state === "done" && log?.entityType === "kanban.card" && onBoard === undefined;
+    const moved = !gone && state === "done" && r.kind === "kanban.cards.move" && onBoard !== (log?.payload as { after?: { columnId?: unknown } } | null)?.after?.columnId;
+    const undoable = state === "done" && open && may && !gone && !moved;
     const changedSince = state === "done" && !!log?.entityId && r.kind === "kanban.cards.create" && touched.has(log.entityId);
     const byAi = undos.some((u) => u.proposalId === r.id && idsOf(u.payload).via === AT_ONCE_VIA);
     const app = connectionName({ clientId: g?.clientId ?? "", redirectHost: g?.redirectHost ?? "", clientName: g?.clientName ?? r.autoClientName ?? "" });
@@ -128,7 +134,7 @@ async function itemsOf(v: Viewer, rows: Row[], now: Date): Promise<AtOnceItem[]>
       undoable,
       undoUntil: undoable ? log!.undoableUntil!.toISOString() : null,
       changedSince,
-      undoNote: undoable ? (changedSince ? `${CHANGED_SINCE} — ย้อน = เก็บการ์ดพร้อมงานของเขาเข้าคลัง` : null) : state === "unknown" ? UNKNOWN_RESULT_NOTE : state === "working" ? "กำลังทำอยู่" : state === "undone" ? "ย้อนไปแล้ว" : !log ? "ไม่มีข้อมูลสำหรับย้อน — แก้ที่รายการจริง" : gone ? "การ์ดนี้ถูกเก็บเข้าคลังไปแล้ว — ไม่ต้องย้อน" : open ? "คุณยังไม่มีสิทธิ์ย้อนรายการนี้ — ให้เจ้าของร้านเป็นคนย้อน" : "เกิน 24 ชั่วโมง ย้อนไม่ได้แล้ว",
+      undoNote: undoable ? (changedSince ? `${CHANGED_SINCE} — ย้อน = เก็บการ์ดพร้อมงานของเขาเข้าคลัง` : null) : state === "unknown" ? UNKNOWN_RESULT_NOTE : state === "working" ? "กำลังทำอยู่" : state === "undone" ? "ย้อนไปแล้ว" : !log ? "ไม่มีข้อมูลสำหรับย้อน — แก้ที่รายการจริง" : gone ? "การ์ดนี้ถูกเก็บเข้าคลังไปแล้ว — ไม่ต้องย้อน" : moved ? "การ์ดไม่ได้อยู่คอลัมน์ที่ AI ย้ายไว้แล้ว — ถ้า AI เป็นคนย้ายต่อ ให้ย้อนรายการล่าสุดก่อน" : open ? "คุณยังไม่มีสิทธิ์ย้อนรายการนี้ — ให้เจ้าของร้านเป็นคนย้อน" : "เกิน 24 ชั่วโมง ย้อนไม่ได้แล้ว",
       undoneAt: log?.undoneAt?.toISOString() ?? null,
       undoneBy: log?.undoneAt ? ((name: string) => (byAi ? `AI ย้อน (ในนาม ${name})` : name))(people.get(log.undoneById ?? "") ?? PERSON) : null,
       undoneByAi: !!log?.undoneAt && byAi,
@@ -156,11 +162,8 @@ export async function undoAtOnce(v: Viewer, ids: readonly string[], opts: { conf
   if (new Set(rows.map((r) => r.autoGrantId)).size > 1) throw new ApiError(422, "validation", "ย้อนได้ทีละการเชื่อมเดียว — เลือกรายการของแอปเดียวกัน", "Undo works for one connection at a time.");
   const out: UndoResult = { items: wanted.filter((id) => !rows.some((r) => r.id === id)).map((id) => ({ id, ok: false, note: NOT_FOUND })), undone: 0, warning: UNDO_WARNING };
   const ctx = { tenantId: v.tenantId, actor: aiMemberActor(v.tenantId, v.userId, m ?? { role: "STAFF", unitAccess: [], permissions: {} }) };
-  // ก่อนเริ่มย้อน: ประวัติที่การย้อนชุดนี้เขียนเองต้องไม่นับเป็น "คนทำต่อ"
-  const made = rows.filter((r) => r.kind === "kanban.cards.create").map((r) => r.id);
-  const touched = await touchedCards(v.tenantId, made.length ? (await db.aiActionLog.findMany({ where: { proposalId: { in: made }, kind: "kanban.cards.create" }, select: { entityId: true } })).flatMap((l) => l.entityId ?? []) : []);
   for (const r of rows) {
-    out.items.push({ id: r.id, ...(await undoOne(ctx, r, touched, opts)) });
+    out.items.push({ id: r.id, ...(await undoOne(ctx, r, opts)) });
   }
   out.undone = out.items.filter((x) => x.ok).length;
   return out;
@@ -169,18 +172,17 @@ export async function undoAtOnce(v: Viewer, ids: readonly string[], opts: { conf
 export type UndoRow = { id: string; status: string; resultNote: string | null; kind: string };
 export type UndoLog = { id: string; kind: string; entityId: string | null; payload: unknown };
 
-async function undoOne(ctx: Parameters<typeof undoAction>[0], r: UndoRow, touched: ReadonlySet<string>, { confirmChanged = [], byAgent }: NonNullable<Parameters<typeof undoAtOnce>[2]>): Promise<Omit<UndoItem, "id">> {
+async function undoOne(ctx: Parameters<typeof undoAction>[0], r: UndoRow, { confirmChanged = [], byAgent }: NonNullable<Parameters<typeof undoAtOnce>[2]>): Promise<Omit<UndoItem, "id">> {
   if (r.status === "FAILED") return { ok: false, note: UNKNOWN_RESULT_NOTE };
   if (r.resultNote === null) return { ok: false, note: "รายการนี้กำลังทำอยู่ — รอสักครู่แล้วลองใหม่", retry: true };
   const log = await tenantDb({ tenantId: ctx.tenantId }).aiActionLog.findFirst({ where: { proposalId: r.id, NOT: { kind: { startsWith: "undo:" } } }, select: { id: true, kind: true, entityId: true, payload: true } });
   if (!log) return { ok: false, note: "ไม่มีข้อมูลสำหรับย้อน — แก้ที่รายการจริง" };
   try {
-    const changed = r.kind === "kanban.cards.create" && !!log.entityId && touched.has(log.entityId);
     const agent = byAgent ? await byAgent(r, log) : undefined;
     if (typeof agent === "string") return { ok: false, note: agent };
-    const u = await undoAction(ctx, log.id, new Date(), agent ? { agent } : { changed, confirmChanged: confirmChanged.includes(r.id) });
+    const u = await undoAction(ctx, log.id, new Date(), agent ? { agent } : { confirmChanged: confirmChanged.includes(r.id) });
     if (!u.ok) return { ...u, ...(!u.needsConfirm && /ลองใหม่/.test(u.note) ? { retry: true as const } : {}) };
-    return { ok: true, note: changed ? `${u.note} · ${CHANGED_SINCE} — กู้คืนได้จากคลังของบอร์ด` : u.note };
+    return u;
   } catch (e) {
     await logOps("WARN", "ai.immediate", "ย้อนงานที่ AI ทำไม่สำเร็จ", { tenantId: ctx.tenantId, detail: `${r.id} ${e instanceof Error ? e.name : typeof e}` }).catch(() => undefined);
     return { ok: false, note: "ย้อนรายการไม่สำเร็จ ลองใหม่อีกครั้ง", retry: true };

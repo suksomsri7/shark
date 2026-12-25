@@ -15,7 +15,7 @@ import type { AiActionLog, Prisma } from "@prisma/client";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { assertCan, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { errDetail, logOps } from "@/lib/core/ops";
-import { AT_ONCE_VIA } from "@/lib/api/actor";
+import { AT_ONCE_UNDO_REF, AT_ONCE_VIA, type ApiActor } from "@/lib/api/actor";
 import * as kanbanSvc from "@/lib/modules/kanban/service";
 import { boardRoleOf } from "@/lib/modules/kanban/members";
 import * as bookingSvc from "@/lib/modules/booking/service";
@@ -303,8 +303,6 @@ export type UndoOpts = {
   agent?: AgentUndo;
   /** คนรับทราบแล้วว่ามีคนทำต่อในการ์ดนี้ */
   confirmChanged?: boolean;
-  /** ผลตรวจ "มีคนทำต่อ" ก่อนเริ่มย้อนทั้งชุด (`immediate-log.ts` — การย้อนใบอื่นในชุดเขียนประวัติเอง) · ไม่ส่ง = ตรวจที่นี่ */
-  changed?: boolean;
 };
 export type UndoOutcome = { ok: true; note: string } | { ok: false; note: string; /** ส่ง `confirmChanged` มาจึงจะย้อน */ needsConfirm?: true };
 export const CHANGED_SINCE = "มีคนทำต่อในการ์ดนี้หลัง AI สร้าง";
@@ -356,9 +354,29 @@ export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Da
   const level = byAi ? ({ ok: true } as const) : await undoLevelGate(ctx.tenantId, row.kind);
   if (!level.ok) return { ok: false, note: level.reason };
   // B2-R7 (S-4) ▸ ด่าน "มีคนทำต่อ" อยู่ที่นี่ที่เดียว — ปุ่มย้อนเดิมทุกทาง (เว็บ · มือถือ) ผ่านด่านเดียวกับจอ "AI ทำไปแล้ว" · เฉพาะงานที่ AI ทำทันที ◂
-  if (byAi && row.kind === "kanban.cards.create" && !opts.confirmChanged && (opts.changed ?? (await touchedCards(ctx.tenantId, [row.entityId])).size > 0)) {
-    return { ok: false, needsConfirm: true, note: `${CHANGED_SINCE} — ย้อน = เก็บการ์ดพร้อมงานของเขาเข้าคลัง ยืนยันอีกครั้งถ้าต้องการย้อน` };
-  }
+  const cardId = row.entityId;
+  const touched = async (tx?: Prisma.TransactionClient) => byAi !== null && row.kind === "kanban.cards.create" && (await touchedCards(ctx.tenantId, [cardId], tx ? { db: tx } : {})).size > 0;
+  const askFirst: UndoOutcome = { ok: false, needsConfirm: true, note: `${CHANGED_SINCE} — ย้อน = เก็บการ์ดพร้อมงานของเขาเข้าคลัง ยืนยันอีกครั้งถ้าต้องการย้อน` };
+  const changed = await touched();
+  if (changed && !opts.confirmChanged) return askFirst;
+  // B2-R8 ▸ ตรวจซ้ำหลังล็อกการ์ดในธุรกรรมที่ย้อน: ความเห็น/การย้ายของคนที่แทรกเข้ามาหลังตรวจข้างบนต้องไม่ถูกทับ ◂
+  const raced: { out?: UndoOutcome } = {};
+  const left = isRec(row.payload) && isRec(row.payload.after) ? row.payload.after.columnId : null;
+  const guard: ApiActor["undo"] = byAi
+    ? {
+        ref: `${AT_ONCE_UNDO_REF}undo-${row.id}`,
+        recheckInTx: async (tx) => {
+          if (row.kind === "kanban.cards.move") {
+            if ((await tx.kanbanCard.findFirst({ where: { id: cardId, tenantId: ctx.tenantId }, select: { columnId: true } }))?.columnId === left) return true;
+            raced.out = { ok: false, note: "การ์ดเพิ่งถูกย้าย — ย้อนไม่ได้ (กันทับงานของคน)" };
+          } else {
+            if (opts.confirmChanged || !(await touched(tx))) return true;
+            raced.out = askFirst;
+          }
+          return false;
+        },
+      }
+    : undefined;
 
   // claim อะตอมมิก — ผู้ชนะเท่านั้นลงมือ
   const claim = await db.aiActionLog.updateMany({
@@ -370,11 +388,12 @@ export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Da
   let note: string;
   const started = new Date();
   try {
-    const act = () => runUndo(ctx.tenantId, m, v.userId, row, now);
+    const act = () => runUndo(ctx.tenantId, m, v.userId, row, now, guard);
     note = await (opts.agent ? opts.agent.run(act) : act());
   } catch (e) {
     const landed = await undoLanded(ctx.tenantId, v.userId, row, started).catch(() => null);
     if (!landed) await db.aiActionLog.updateMany({ where: { id, undoneAt: now, undoneById: v.userId }, data: { undoneAt: null, undoneById: null } });
+    if (!landed && raced.out) return raced.out;
     // SEC S3a.1-S2 ▸ R-Z26: ข้อความไทยของ service เท่านั้น — ข้อความของฐาน/ระบบ (อังกฤษ · Prisma) ไม่ออกไปถึงผู้ใช้ ◂
     const thai = e instanceof Error && /[ก-๙]/.test(e.message) && !/prisma|invocation|invalid `/i.test(e.message);
     if (!thai) await logOps("WARN", "ai", `secretary.undo: ย้อนไม่สำเร็จ (${row.kind})`, { tenantId: ctx.tenantId, detail: errDetail(e) }).catch(() => {});
@@ -399,12 +418,12 @@ export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Da
   } catch {
     /* แถว undo: ล้ม ไม่ย้อนการย้อน — undoneAt ของแถวเดิมคือหลักฐานหลัก */
   }
-  return { ok: true, note };
+  return { ok: true, note: changed ? `${note} · ${CHANGED_SINCE} — กู้คืนได้จากคลังของบอร์ด` : note };
 }
 
 const strOf = (rec: Record<string, unknown>, k: string): string => (typeof rec[k] === "string" ? (rec[k] as string) : "");
 
-async function runUndo(tenantId: string, m: MembershipCtx, userId: string, row: AiActionLog, now: Date): Promise<string> {
+async function runUndo(tenantId: string, m: MembershipCtx, userId: string, row: AiActionLog, now: Date, /** เฉพาะงานที่ AI ทำทันทีและคนเป็นผู้ย้อน */ guard?: ApiActor["undo"]): Promise<string> {
   const entityId = row.entityId!;
   const payload = isRec(row.payload) ? row.payload : {};
   const before = isRec(payload.before) ? payload.before : {};
@@ -429,7 +448,7 @@ async function runUndo(tenantId: string, m: MembershipCtx, userId: string, row: 
       if (!card) throw new Error("ไม่พบการ์ดนี้แล้ว");
       if (card.status !== "ACTIVE") throw new Error("การ์ดนี้ถูกเก็บไปแล้ว");
       // R-S1.8c: ผ่านทะเบียน op ด้วยตัวตนผู้ย้อน (บทบาทบอร์ด · กิจกรรม · webhook `kanban.card.archived` ตรงของเดิม)
-      await dispatchKanbanKind(m, tenantId, reqId, "kanban.cards.archive", { systemId: card.systemId, params: { id: entityId }, input: { reason: UNDO_REASON } }, userId, undefined, UNDO_AUDIT_ACTOR);
+      await dispatchKanbanKind(m, tenantId, reqId, "kanban.cards.archive", { systemId: card.systemId, params: { id: entityId }, input: { reason: UNDO_REASON } }, userId, undefined, UNDO_AUDIT_ACTOR, guard);
       return "ย้อนแล้ว — เก็บการ์ดที่เลขาสร้างเรียบร้อย";
     }
     case "kanban.cards.move": {
@@ -441,7 +460,7 @@ async function runUndo(tenantId: string, m: MembershipCtx, userId: string, row: 
       if (!afterColumnId) throw new Error("ไม่พบสภาพหลังเลขาย้าย ย้อนไม่ได้");
       if (card.columnId !== afterColumnId) throw new Error("การ์ดถูกย้ายไปแล้วหลังจากเลขาย้าย — ย้อนไม่ได้ (กันทับงานของคน)");
       // R-S1.8c: ผ่านทะเบียน op · ไปท้ายคอลัมน์เดิม (ไม่คืนตำแหน่งเดิมตรง) · ออกจากคอลัมน์ "เสร็จ" = completedAt ว่าง
-      await dispatchKanbanKind(m, tenantId, reqId, "kanban.cards.move", { systemId: card.systemId, params: { id: entityId }, input: { toColumnId: fromColumnId } }, userId, undefined, UNDO_AUDIT_ACTOR);
+      await dispatchKanbanKind(m, tenantId, reqId, "kanban.cards.move", { systemId: card.systemId, params: { id: entityId }, input: { toColumnId: fromColumnId } }, userId, undefined, UNDO_AUDIT_ACTOR, guard);
       return "ย้อนแล้ว — ย้ายการ์ดกลับคอลัมน์เดิมเรียบร้อย";
     }
     case "crm.deals.move": {

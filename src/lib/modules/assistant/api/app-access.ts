@@ -17,7 +17,7 @@ export const ASSISTANT_APP_ACCESS: AppAccessTable = {
         if (actor.membership.role !== "OWNER") throw new ApiError(403, "forbidden", "เปิดหรือปิดได้เฉพาะเจ้าของร้าน", "Only the shop owner can change this switch.");
       },
     },
-    "connections.list": { input: "cursor take", web: "lib/oauth/immediate.ts:131 connectionsWithSwitch" },
+    "connections.list": { input: "cursor take", web: "lib/oauth/immediate.ts:133 connectionsWithSwitch" },
     "connections.immediate.set": {
       input: "commands enabled",
       web: "lib/oauth/immediate.ts:46 grantForSwitch",
@@ -36,8 +36,8 @@ export const ASSISTANT_APP_ACCESS: AppAccessTable = {
       },
     },
     "actions.list": { input: "connectionId cursor state take", web: "lib/ai/immediate-log.ts:73 listAtOnce" },
-    "actions.undo": { input: "confirmChanged ids", web: "lib/ai/immediate-log.ts:151 undoAtOnce" },
-    "actions.summary": { input: "day", web: "lib/ai/immediate-log.ts:197 atOnceSummary" },
+    "actions.undo": { input: "confirmChanged ids", web: "lib/ai/immediate-log.ts:157 undoAtOnce" },
+    "actions.summary": { input: "day", web: "lib/ai/immediate-log.ts:199 atOnceSummary" },
   },
   closed: {},
   undecided: [],

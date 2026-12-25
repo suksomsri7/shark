@@ -643,6 +643,8 @@ export async function dispatchKanbanKind(
   out?: { entity?: { type: string; id: string; unitId?: string | null } | null },
   /** SEC S1.8 รอบ 2 — ป้ายผู้กระทำใน audit (`after.actor`) · ปริยาย "ai-assistant" · การย้อนของเลขาส่ง "ai-undo" */
   auditActor?: string,
+  /** B2-R8 ▸ คนย้อนงานที่ AI ทำทันที — ตรวจซ้ำในธุรกรรม + รหัสลงประวัติ ◂ */
+  undo?: ApiActor["undo"],
 ): Promise<string> {
   const payload = isRecord(rawPayload) ? rawPayload : {};
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
@@ -660,7 +662,7 @@ export async function dispatchKanbanKind(
     if (typeof v === "string") params[k] = v;
   }
 
-  const actor = userActor(tenantId, system.id, m, userId);
+  const actor: ApiActor = { ...userActor(tenantId, system.id, m, userId), ...(undo ? { undo } : {}) };
   const body = isRecord(parsed.input) ? parsed.input : {};
   const reason = typeof body.reason === "string" ? body.reason : undefined;
   try {

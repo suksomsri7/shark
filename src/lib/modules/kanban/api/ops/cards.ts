@@ -274,7 +274,7 @@ const cardsMove = defineKanbanOp({
       beforeCardId: input.beforeCardId ?? null,
       afterCardId: input.afterCardId ?? null,
       ...(input.force !== undefined ? { force: input.force } : {}),
-      ...(actor.atOnce ? { atOnce: actor.atOnce } : {}), // B2d ◂
+      ...(actor.atOnce ?? actor.undo ? { atOnce: actor.atOnce ?? actor.undo } : {}), // B2d · B2-R8: คนย้อน ◂
     });
     if (!res.ok) throw moveFailure(res.code, res.message);
     return {
@@ -304,7 +304,7 @@ const cardsArchive = defineKanbanOp({
   test: "K1.15-S2.12",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
-    const card = await archiveCard(ctx, params.id!, actor.atOnce ? { guardInTx: atOnceGuard(actor.atOnce) } : {}); // B2-R4: AI ย้อนการสร้างของตัวเอง ◂
+    const card = await archiveCard(ctx, params.id!, actor.atOnce ?? actor.undo ? { guardInTx: atOnceGuard((actor.atOnce ?? actor.undo)!) } : {}); // B2-R4: AI ย้อนการสร้างของตัวเอง · B2-R8: คนย้อน ◂
     // K2a: token เลิกทำแบบเดียวกับปุ่มเว็บ (ช่องใหม่ช่องเดียว) · คีย์รุ่นเก่าที่ไม่รู้ผู้ออก = null
     //   🔴 การ์ดถูกเก็บไปแล้ว ⇒ ออก token ไม่สำเร็จต้องไม่ทำให้คำสั่งดูเหมือนล้ม (กู้ด้วย cards.restore ได้เสมอ)
     const undoToken = ctx.actorUserId ? await issueArchiveUndoToken(ctx, ctx.actorUserId, card.id).catch(() => null) : null;

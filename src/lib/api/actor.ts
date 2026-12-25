@@ -40,6 +40,10 @@ export type ApiActor = {
    *   `ref` ต้องเขียนลงกับผลในธุรกรรมเดียวกัน ⇒ รู้ผลจริงได้แม้ล้มหลังเขียน (`ai/immediate-outcome.ts`) ◂
    */
   atOnce?: { ref: string; recheckInTx: (tx: Prisma.TransactionClient) => Promise<boolean> };
+  /**
+   * B2-R8 ▸ คนกดย้อนงานที่ AI ทำทันที (`ai/secretary/actions.ts`): รหัสลงประวัติ (ไม่นับเป็น "มีคนทำต่อ") + ตรวจซ้ำในธุรกรรมที่ย้อน · ไม่ให้สิทธิ์ใดเพิ่ม ◂
+   */
+  undo?: { ref: string; recheckInTx: (tx: Prisma.TransactionClient) => Promise<boolean> };
   /** 🔴 มีเฉพาะ kind `apikey` — โค้ดที่เขียน audit/กันซ้ำห้ามสมมติว่ามีเสมอ (ใช้ actorAuditId/actorRefId) */
   keyId?: string;
   /** มีเฉพาะ kind `user` — id ของคนที่กดยืนยัน (ผู้ช่วย AI ไม่มีตัวตนของตัวเอง) */
