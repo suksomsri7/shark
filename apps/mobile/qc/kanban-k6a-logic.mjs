@@ -125,7 +125,7 @@ await test("ทำเสร็จหลายใบ: ไปคอลัมน์
   const n = await rig(board({ a: ["1"], b: [] })); eq([n.s.finishMany(["1"]), n.notices.length], [0, 0], "ไม่มีคอลัมน์");
 });
 await test("เก็บหลายใบ: หายทันที คำสั่งเดียว · ย้อน = กู้ทีละใบตามลำดับแล้ววางที่เดิม · คืนที่ไม่ได้ (ย้ายล้ม) ไม่นับว่ากู้ล้ม แค่โหลดใหม่", async () => {
-  const r = await rig(); eq(r.s.archiveMany(["3", "1"]), 2, "จำนวน"); eq(r.view().a, "2", "ทันที"); await flush(); eq(r.calls("archive"), [[["1", "3"]]], "คำสั่ง"); await r.m.ok("archive", OK); r.s.undo(r.notices[0].undo); eq(r.view().a, "123", "กลับทันที"); await flush();
+  const r = await rig(); eq(r.s.archiveMany(["3", "1"]), 2, "จำนวน"); eq(r.view().a, "2", "ทันที"); await flush(); eq(r.calls("archive"), [[["1", "3"]]], "คำสั่ง"); await r.m.ok("archive", OK); r.s.undo(r.notices[0].undo); eq([r.view().a, r.notices.at(-1)], ["123", { kind: "manyBack", end: false, gone: true }], "กลับทันที"); await flush();
   eq([r.calls("restore"), r.m.waiting()], [[["1"]], "restore"], "ทีละใบ"); await r.m.ok("restore", { columnId: "a" }); eq([r.w.sent("move")[0].args.slice(0, 3), r.m.waiting()], [["1", "a", { beforeCardId: "2" }], ""], "วางที่เดิมก่อนใบถัดไป"); await r.w.ok("move"); await r.m.ok("restore", { columnId: "a" }); eq(r.w.sent("move")[1].args.slice(0, 3), ["3", "a", { afterCardId: "2" }], "ใบสอง"); await r.w.no("move", err(409, "state_conflict"));
   eq([r.kinds(), r.view().a, r.w.waiting()], ["many,manyBack", "123", "board"], "จบ + โหลดจริง");
 });
@@ -137,7 +137,7 @@ await test("ล้มทั้งชุด: ทุกใบกลับที่
   const r = await rig(); r.s.moveMany(["1", "2"], "b"); await flush(); await r.m.no("move", err(409, "state_conflict")); eq([r.view(), r.notices.at(-1).kind, r.notices.at(-1).undo, r.s.data.bulk], [{ a: "123", b: "4", done: "" }, "failed", undefined, { many: true, drop: true }], "ผล");
 });
 await test(`ย้อนชุดใหญ่กว่า ${EXACT}: คืนคอลัมน์เดิมด้วยคำสั่งชุด คอลัมน์ละคำสั่ง และบอกว่าไว้ท้ายคอลัมน์`, async () => {
-  const [x, y] = [many(15, "x"), many(8, "y")]; const r = await rig(board({ a: x, b: y, c: [] })); r.s.moveMany([...x, ...y], "c"); await flush(); await r.m.ok("move", OK); r.s.undo(r.notices[0].undo); await flush(); await r.m.ok("move", OK); await r.m.ok("move", OK); eq([r.calls("move").slice(1).map((c) => [c[0].length, c[1]]), r.w.sent("move").length, r.notices.at(-1), r.s.data.columns.map((c) => c.cards.length)], [[[15, "a"], [8, "b"]], 0, { kind: "manyBack", end: true }, [15, 8, 0]], "ผล");
+  const [x, y] = [many(15, "x"), many(8, "y")]; const r = await rig(board({ a: x, b: y, c: [] })); r.s.moveMany([...x, ...y], "c"); await flush(); await r.m.ok("move", OK); r.s.undo(r.notices[0].undo); await flush(); await r.m.ok("move", OK); await r.m.ok("move", OK); eq([r.calls("move").slice(1).map((c) => [c[0].length, c[1]]), r.w.sent("move").length, r.notices.at(-1), r.s.data.columns.map((c) => c.cards.length)], [[[15, "a"], [8, "b"]], 0, { kind: "manyBack", end: true, gone: false }, [15, 8, 0]], "ผล");
 });
 await test("เน็ตหลุด: ส่งซ้ำเองครั้งเดียวคีย์เดิม · ผู้ใช้ทำซ้ำคำสั่งเดิม = คีย์เดิม · ชุดต่าง/รู้ผลแล้ว = คีย์ใหม่", async () => {
   const r = await rig(); const key = (i) => r.m.sent("move")[i].args.at(-1); const fail = async () => { await flush(); await r.m.no("move", err(null)); await r.m.no("move", err(null)); await r.w.ok("board", board({ a: ["1", "2", "3"], b: ["4"], done: [] })); };

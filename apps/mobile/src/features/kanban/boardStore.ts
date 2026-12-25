@@ -46,7 +46,7 @@ export type Notice =
   /** บางใบไม่สำเร็จ · undo = เฉพาะใบที่สำเร็จ */
   | { kind: "partly"; n: number; left: number; error: unknown | null; undo?: Undo }
   /** end = วางไว้ท้ายคอลัมน์ (ชุดใหญ่เกินกว่าจะคืนลำดับเดิม) */
-  | { kind: "manyBack"; end: boolean }
+  | { kind: "manyBack"; end: boolean; /** กู้จากคลัง (ไม่ใช่ย้ายกลับ) */ gone: boolean }
   | { kind: "denied"; what: keyof Can | keyof CanMany | keyof Manage | "flag" }
   | { kind: "failed"; error: unknown };
 
@@ -454,7 +454,7 @@ export class BoardStore {
       void this.load(true);
       return;
     }
-    this.deps.onNotice({ kind: "manyBack", end: !exact });
+    this.deps.onNotice({ kind: "manyBack", end: !exact, gone: u.gone });
     if (u.gone) {
       const at = new Map<string, Anchors>();
       let cols = d.columns;
