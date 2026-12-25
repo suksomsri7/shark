@@ -5,7 +5,7 @@ process.env.LEKA_OAUTH_ORIGIN = "http://127.0.0.1:3999";
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 type Any = import("./qc-immediate-lib.mjs").Any;
-const { P, makeRunner, openShop } = await import("./qc-immediate-lib.mjs");
+const { P, makeRunner, openShop, CMDS } = await import("./qc-immediate-lib.mjs");
 const { chk, section, end } = makeRunner("B2F", "qc-b2f");
 
 let q: Awaited<ReturnType<typeof openShop>> | null = null;
@@ -49,10 +49,10 @@ try {
     const [g, s] = [await hit(boss, "GET", "immediate"), await hit(staff, "GET", "immediate")];
     const row = (g.data?.items as Any[])?.find((x) => x.module === "kanban");
     chk("1.1", "อ่านสวิตช์ชั้นร้านโดยไม่ส่งหัวระบบ: เจ้าของเปลี่ยนได้ พนักงานเห็นแต่เปลี่ยนไม่ได้", g.status === 200 && g.data.canChange === true && row?.enabled === false && row.ready === true && row.commands.length === 2 && s.status === 200 && s.data.canChange === false && g.data.paused === false, [g, s]);
-    const r = await hit(boss, "PUT", "immediate/kanban", { enabled: true });
+    const r = await hit(boss, "PUT", "immediate/kanban", { enabled: true, commands: CMDS });
     const back = await hit(boss, "PUT", "immediate/kanban", { enabled: false });
     const l1 = await level();
-    const again = await hit(boss, "PUT", "immediate/kanban", { enabled: true });
+    const again = await hit(boss, "PUT", "immediate/kanban", { enabled: true, commands: CMDS });
     chk("1.2", "เจ้าของร้านเปิด ปิด และเปิดใหม่ได้ มีผลทันที", r.status === 200 && r.data.enabled === true && back.status === 200 && l1 === "DRAFT" && again.status === 200 && (await level()) === "AUTO", [r, back, l1, again]);
     const audits = (await P.auditLog.findMany({ where: { tenantId: T, action: { in: ["ai.immediate.system.set", "assistant.api.immediate.set"] } } })) as Any[];
     chk("1.3", "ทุกการเปลี่ยนมีร่องรอยว่าใครกดจากแอป", audits.filter((a) => a.action === "ai.immediate.system.set").length === 3 && audits.every((a) => a.actorId === OWNER.userId) && audits.some((a) => a.after?.via === "app"), audits.length);
@@ -71,7 +71,7 @@ try {
     await P.membership.update({ where: { id: OWNER.membershipId }, data: { role: "OWNER" } });
     chk("2.2", "เจ้าของที่เพิ่งถูกลดบทบาท (session เดิม) = 403", down.status === 403 && (await level()) === before, down);
     const odd: Any[] = [];
-    for (const [p, b] of [["immediate/hr", { enabled: true }], ["immediate/__proto__", { enabled: true }], ["immediate/kanban", { enabled: "true" }], ["immediate/kanban", { enabled: true, setById: "x" }], ["immediate/kanban", {}]] as const) { const r = await hit(boss, "PUT", p, b); if (r.status !== 422) odd.push([p, r]); }
+    for (const [p, b] of [["immediate/hr", { enabled: true, commands: CMDS }], ["immediate/__proto__", { enabled: true, commands: CMDS }], ["immediate/kanban", { enabled: "true" }], ["immediate/kanban", { enabled: true, setById: "x" }], ["immediate/kanban", {}]] as const) { const r = await hit(boss, "PUT", p, b); if (r.status !== 422) odd.push([p, r]); }
     chk("2.3", "ระบบที่ไม่รองรับ ค่าผิดชนิด หรือมีช่องเกิน = 422", odd.length === 0, odd);
   });
 
@@ -86,18 +86,18 @@ try {
     const [a, b] = [(all.data?.items as Any[])?.find((x) => x.id === mine.id), (all.data?.items as Any[])?.find((x) => x.id === peers.id)];
     chk("3.1", "รายการการเชื่อม: พนักงานเห็นของตัวเอง เจ้าของเห็นทั้งร้าน ผู้จัดการเห็นแค่ของตัวเอง", own.data?.items?.length === 2 && own.data.items.every((x: Any) => x.mine) && all.data?.items?.length === 4 && m.data?.items?.length === 0, [own, all, m]);
     chk("3.2", "แต่ละรายการพอให้จอแสดงตามจริง: ชื่อผู้ให้บริการจากตารางเมื่อรู้จัก · ไม่รู้จัก = ชื่อที่อ้าง + โฮสต์ + ป้าย · คนที่เชื่อม · สวิตช์ · ใครเปิด/ปิดได้ · ไม่มีอีเมล", a?.appName === "Claude" && a.known === true && !all.text.includes("ธนาคาร") && b?.known === false && b.redirectHost === "evil.example" && b.userLabel === "คน peer" && b.immediate === false && b.canTurnOn === false && b.canTurnOff === true && !all.text.includes("@") && all.data.items.find((x: Any) => x.id === nn.id)?.userLabel === "คนในร้าน" && all.data.items.find((x: Any) => x.id === ro.id)?.readOnly === true && all.data.shopOn === true, all);
-    const r1 = await hit(staff, "PUT", `connections/${mine.id}/immediate`, { enabled: true });
+    const r1 = await hit(staff, "PUT", `connections/${mine.id}/immediate`, { enabled: true, commands: CMDS });
     const isOn = await on(mine.id);
     const r2 = await hit(boss, "PUT", `connections/${mine.id}/immediate`, { enabled: false });
     const isOff = !(await on(mine.id));
     chk("3.3", "คนที่เชื่อมเปิดของตัวเองได้ · เจ้าของร้านปิดของคนอื่นได้ทันที", r1.status === 200 && isOn && r2.status === 200 && isOff, [r1, r2]);
     const tries = [
-      ["เจ้าของเปิดของพนักงาน", await hit(boss, "PUT", `connections/${peers.id}/immediate`, { enabled: true }), 403],
-      ["เพื่อนเปิดของคนอื่น", await hit(staff, "PUT", `connections/${peers.id}/immediate`, { enabled: true }), 404],
-      ["ผู้จัดการเปิดของคนอื่น", await hit(mgr, "PUT", `connections/${peers.id}/immediate`, { enabled: true }), 404],
-      ["เปิดของแบบอ่านอย่างเดียว", await hit(staff, "PUT", `connections/${ro.id}/immediate`, { enabled: true }), 409],
-      ["รหัสมั่ว", await hit(staff, "PUT", `connections/ไม่มี/immediate`, { enabled: true }), 404],
-      ["เจ้าของร้านอื่น", await hit(boss2, "PUT", `connections/${peers.id}/immediate`, { enabled: true }, { tenant: T2 }), 404],
+      ["เจ้าของเปิดของพนักงาน", await hit(boss, "PUT", `connections/${peers.id}/immediate`, { enabled: true, commands: CMDS }), 403],
+      ["เพื่อนเปิดของคนอื่น", await hit(staff, "PUT", `connections/${peers.id}/immediate`, { enabled: true, commands: CMDS }), 404],
+      ["ผู้จัดการเปิดของคนอื่น", await hit(mgr, "PUT", `connections/${peers.id}/immediate`, { enabled: true, commands: CMDS }), 404],
+      ["เปิดของแบบอ่านอย่างเดียว", await hit(staff, "PUT", `connections/${ro.id}/immediate`, { enabled: true, commands: CMDS }), 409],
+      ["รหัสมั่ว", await hit(staff, "PUT", `connections/ไม่มี/immediate`, { enabled: true, commands: CMDS }), 404],
+      ["เจ้าของร้านอื่น", await hit(boss2, "PUT", `connections/${peers.id}/immediate`, { enabled: true, commands: CMDS }, { tenant: T2 }), 404],
     ] as const;
     await P.mcpOAuthGrant.update({ where: { id: peers.id }, data: { immediateAt: new Date() } });
     const off = [await hit(staff, "PUT", `connections/${peers.id}/immediate`, { enabled: false }), await hit(boss2, "PUT", `connections/${peers.id}/immediate`, { enabled: false }, { tenant: T2 })];
@@ -106,9 +106,9 @@ try {
 
   await section("4", async () => {
     const lv = await level();
-    const cross = [await hit(boss, "GET", "immediate", undefined, { tenant: T2 }), await hit(boss, "PUT", "immediate/kanban", { enabled: true }, { tenant: T2 }), await hit(boss, "GET", "connections", undefined, { tenant: T2 }), await hit(boss, "GET", "actions", undefined, { tenant: T2 }), await hit(boss, "GET", "immediate", undefined, { tenant: null })];
+    const cross = [await hit(boss, "GET", "immediate", undefined, { tenant: T2 }), await hit(boss, "PUT", "immediate/kanban", { enabled: true, commands: CMDS }, { tenant: T2 }), await hit(boss, "GET", "connections", undefined, { tenant: T2 }), await hit(boss, "GET", "actions", undefined, { tenant: T2 }), await hit(boss, "GET", "immediate", undefined, { tenant: null })];
     chk("4.1", "ข้ามร้าน/ไม่บอกร้าน: 403 ทุกคำสั่ง", cross.every((r) => r.status === 403) && (await level(T2)) === "DRAFT", cross);
-    const listed = await hit(boss2, "PUT", "immediate/kanban", { enabled: true }, { tenant: T2 });
+    const listed = await hit(boss2, "PUT", "immediate/kanban", { enabled: true, commands: CMDS }, { tenant: T2 });
     const view = await hit(boss2, "GET", "immediate", undefined, { tenant: T2 });
     const v = view.data?.items?.find((x: Any) => x.module === "kanban");
     chk("4.2", "ร้านนอกรายชื่อของแพลตฟอร์ม: เจ้าของเปิดไม่ได้ และจอบอกเหตุ", listed.status === 409 && !!listed.th && (await level(T2)) === "DRAFT" && v?.ready === false && v.enabled === false && !!v.reason, [listed, v]);
@@ -121,7 +121,7 @@ try {
     await P.apiKey.create({ data: { tenantId: T, name: "คีย์", prefix: raw.slice(0, 12), keyHash: createHash("sha256").update(raw).digest("hex"), scopesJson: ["*"], createdById: OWNER.userId } });
     const ai = await connect(OWNER);
     const fake: Any[] = [];
-    for (const t of [raw, ai.tk, "x"]) for (const [m, p, b] of [["GET", "immediate"], ["PUT", "immediate/kanban", { enabled: false }], ["PUT", `connections/${ai.id}/immediate`, { enabled: true }], ["GET", "actions"], ["POST", "actions/undo", { ids: ["x"] }]] as [string, string, unknown?][]) { const r = await hit(t, m, p, b); if (r.status !== 401) fake.push([t.slice(0, 8), p, r]); }
+    for (const t of [raw, ai.tk, "x"]) for (const [m, p, b] of [["GET", "immediate"], ["PUT", "immediate/kanban", { enabled: false }], ["PUT", `connections/${ai.id}/immediate`, { enabled: true, commands: CMDS }], ["GET", "actions"], ["POST", "actions/undo", { ids: ["x"] }]] as [string, string, unknown?][]) { const r = await hit(t, m, p, b); if (r.status !== 401) fake.push([t.slice(0, 8), p, r]); }
     const { existsSync } = await import("node:fs");
     chk("4.4", "คีย์ API และโทเคนของแอป AI เข้าทางนี้ไม่ได้ · ไม่มีทาง REST ของโมดูลนี้", fake.length === 0 && (await level()) === lv && !existsSync("src/app/api/v1/assistant"), fake);
     const { ASSISTANT_OPS } = (await import("@/lib/modules/assistant/api/registry" as string)) as Any;

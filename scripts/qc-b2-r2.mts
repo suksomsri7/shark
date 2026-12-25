@@ -164,8 +164,8 @@ try {
   });
 
   // ═══ F5 สวิตช์ไม่ฟื้นเองเมื่อบทบาทเปลี่ยน ═══
-  const sw = (await import("@/lib/ai/secretary/immediate" as string)) as Any;
-  const gsw = (await import("@/lib/oauth/immediate" as string)) as Any;
+  const { asScreen } = await import("./qc-immediate-lib.mjs"); // B2-R7 S-2: เปิดสวิตช์ต้องส่งรายการคำสั่งที่จอแสดง
+  const { sw, gsw } = asScreen(await import("@/lib/ai/secretary/immediate" as string), await import("@/lib/oauth/immediate" as string)) as Any;
   const staff = (await import("@/lib/staff/service" as string)) as Any;
   const oc = (await import("@/lib/oauth/config" as string)) as Any;
   const KANBAN_RISK = kr.KANBAN_RISK;

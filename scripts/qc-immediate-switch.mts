@@ -26,8 +26,8 @@ const TENANTS: string[] = [];
 const USERS: string[] = [];
 
 try {
-  const sw = (await import("@/lib/ai/secretary/immediate" as string)) as Any;
-  const gsw = (await import("@/lib/oauth/immediate" as string)) as Any;
+  const { asScreen } = await import("./qc-immediate-lib.mjs"); // B2-R7 S-2: เปิดสวิตช์ต้องส่งรายการคำสั่งที่จอแสดง
+  const { sw, gsw } = asScreen(await import("@/lib/ai/secretary/immediate" as string), await import("@/lib/oauth/immediate" as string)) as Any;
   const { getAccess, setAccess, setAccessAsPlatform } = (await import("@/lib/ai/secretary/access" as string)) as Any;
   const { ASSISTANT_OPS } = (await import("@/lib/modules/assistant/api/registry" as string)) as Any;
   const { runOpAsActor } = (await import("@/lib/api/run" as string)) as Any;
@@ -55,7 +55,7 @@ try {
   const STAFF = await mkUser("staff", "STAFF");
   const INVITED = await mkUser("invited", "OWNER", T, false);
   const OTHER = await mkUser("other", "OWNER", TB);
-  const SYS = (await P.appSystem.create({ data: { tenantId: T, type: "KANBAN", name: "บอร์ดงาน", settings: { mcpImmediate: { enabled: true } } } })).id as string;
+  const SYS = (await P.appSystem.create({ data: { tenantId: T, type: "KANBAN", name: "บอร์ดงาน", settings: { mcpImmediate: { enabled: true, commands: ["kanban.cards.create"] } } } })).id as string;
   const level = async (m = "kanban") => (await P.aiSystemAccess.findFirst({ where: { tenantId: T, module: m } })) as Any;
   const audits = (action?: string) => P.auditLog.count({ where: { tenantId: T, action: action ?? { startsWith: "ai.immediate" } } });
   const err = async (fn: () => Promise<unknown>) => { try { await fn(); return "ok"; } catch (e) { return (e as Any).code ?? (e as Error).name; } };
@@ -140,24 +140,24 @@ try {
   const run = (id: string, actor: Any, params: Any = {}, input: Any = {}) => runOpAsActor(op(id), actor, { params, input, requestId: TAG }).then((r: Any) => r.data, (e: Any) => e.code ?? e.name);
   await sw.setImmediate(T, OWNER, "kanban", false);
   const outs = [
-    await run("immediate.set", person(OWNER, "OWNER", { kind: "apikey", keyId: "k", via: undefined }), { module: "kanban" }, { enabled: true }),
-    await run("immediate.set", person(OWNER, "OWNER", { kind: "assistant" }), { module: "kanban" }, { enabled: true }),
-    await run("immediate.set", person(OWNER, "OWNER", { via: "assistant" }), { module: "kanban" }, { enabled: true }),
-    await run("immediate.set", person(OWNER, "OWNER", { via: undefined }), { module: "kanban" }, { enabled: true }), // คนยืนยันข้อเสนอ — เปิดทางนี้ใน B2g
-    await run("connections.immediate.set", person(STAFF, "STAFF", { via: "assistant" }), { id: gs.id }, { enabled: true }),
-    await run("connections.immediate.set", person(STAFF, "STAFF", { via: undefined }), { id: gs.id }, { enabled: true }),
+    await run("immediate.set", person(OWNER, "OWNER", { kind: "apikey", keyId: "k", via: undefined }), { module: "kanban" }, { enabled: true, commands: ["kanban.cards.create"] }),
+    await run("immediate.set", person(OWNER, "OWNER", { kind: "assistant" }), { module: "kanban" }, { enabled: true, commands: ["kanban.cards.create"] }),
+    await run("immediate.set", person(OWNER, "OWNER", { via: "assistant" }), { module: "kanban" }, { enabled: true, commands: ["kanban.cards.create"] }),
+    await run("immediate.set", person(OWNER, "OWNER", { via: undefined }), { module: "kanban" }, { enabled: true, commands: ["kanban.cards.create"] }), // คนยืนยันข้อเสนอ — เปิดทางนี้ใน B2g
+    await run("connections.immediate.set", person(STAFF, "STAFF", { via: "assistant" }), { id: gs.id }, { enabled: true, commands: ["kanban.cards.create"] }),
+    await run("connections.immediate.set", person(STAFF, "STAFF", { via: undefined }), { id: gs.id }, { enabled: true, commands: ["kanban.cards.create"] }),
   ];
   chk("7.1", "คีย์ API · ผู้ช่วย · ผู้ช่วยในนามคน · คนยืนยันข้อเสนอ ตั้งสวิตช์ไม่ได้ (6 แบบ)", outs.every((o) => typeof o === "string") && (await level()).level === "DRAFT" && (await grant(gs.id)).immediateAt === null, outs);
-  const forged = await run("immediate.set", person(STAFF, "OWNER"), { module: "kanban" }, { enabled: true });
+  const forged = await run("immediate.set", person(STAFF, "OWNER"), { module: "kanban" }, { enabled: true, commands: ["kanban.cards.create"] });
   chk("7.2", "บทบาทที่ปลอมมากับผู้เรียกไม่มีผล (ตรวจจากฐาน)", typeof forged === "string" && (await level()).level === "DRAFT", forged);
-  const r1 = await run("immediate.set", person(OWNER, "OWNER"), { module: "kanban" }, { enabled: true });
-  const r2 = await run("connections.immediate.set", person(STAFF, "STAFF"), { id: gs.id }, { enabled: true });
+  const r1 = await run("immediate.set", person(OWNER, "OWNER"), { module: "kanban" }, { enabled: true, commands: ["kanban.cards.create"] });
+  const r2 = await run("connections.immediate.set", person(STAFF, "STAFF"), { id: gs.id }, { enabled: true, commands: ["kanban.cards.create"] });
   const get = await run("immediate.get", person(STAFF, "STAFF"));
   const listS = await run("connections.list", person(STAFF, "STAFF"));
   const listO = await run("connections.list", person(OWNER, "OWNER"));
   chk("7.3", "คนบนจอแอป: เจ้าของเปิดระบบ · พนักงานเปิดของตัวเอง · อ่านสถานะได้", r1?.enabled === true && r2?.enabled === true && get.items.find((i: Any) => i.module === "kanban")?.enabled === true && get.canChange === false && get.items.find((i: Any) => i.module === "kanban")?.commands.length === 1, [r1, r2, get]);
   chk("7.4", "รายการการเชื่อม: พนักงานเห็นของตัวเอง · เจ้าของเห็นทุกคน และบอกว่าใครเปิด/ปิดได้", listS.items.every((c: Any) => c.mine) && listS.items.find((c: Any) => c.id === gs.id)?.immediate === true && listO.items.find((c: Any) => c.id === gs.id)?.canTurnOn === false && listO.items.find((c: Any) => c.id === gs.id)?.canTurnOff === true && listS.items.find((c: Any) => c.id === gRead.id)?.canTurnOn === false, [listS, listO]);
-  chk("7.5", "ชั้นที่ประกาศ: เปิด = 4 · ปิด = 3 (AI เสนอได้ในอนาคต ไม่มีวันทำทันที) · ไม่บอกค่า = 4 · ไม่มีคำสั่งไหนเป็นเครื่องมือ", ["immediate.set", "connections.immediate.set"].every((id) => tierOf(op(id), { input: { enabled: true } }) === 4 && tierOf(op(id), { input: { enabled: false } }) === 3 && tierOf(op(id)) === 4) && ASSISTANT_OPS.every((o: Any) => !o.tool && o.risk));
+  chk("7.5", "ชั้นที่ประกาศ: เปิด = 4 · ปิด = 3 (AI เสนอได้ในอนาคต ไม่มีวันทำทันที) · ไม่บอกค่า = 4 · ไม่มีคำสั่งไหนเป็นเครื่องมือ", ["immediate.set", "connections.immediate.set"].every((id) => tierOf(op(id), { input: { enabled: true, commands: ["kanban.cards.create"] } }) === 4 && tierOf(op(id), { input: { enabled: false } }) === 3 && tierOf(op(id)) === 4) && ASSISTANT_OPS.every((o: Any) => !o.tool && o.risk));
   const { loadAppModule } = (await import("@/lib/api/app-modules" as string)) as Any;
   const dirs = readdirSync("src/app/api/v1");
   chk("7.6", "ทางเข้าเดียว = ประตูแอป (B2f · qc-b2f): ไม่มีทาง REST ของคีย์", !dirs.includes("assistant") && (await loadAppModule("assistant"))?.ops === ASSISTANT_OPS, dirs);

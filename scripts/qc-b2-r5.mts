@@ -52,7 +52,7 @@ try {
     const card = await P.kanbanCard.findFirst({ where: { tenantId: T, title: t1 } });
     await P.kanbanCard.update({ where: { id: card.id }, data: { status: "ARCHIVED" } });
     const d = await create(G.tk, B, t1);
-    chk("R1.4", "ตัวเทียบ: การ์ดที่คนยืนยันถูกเก็บเข้าคลังแล้ว สั่งเนื้อเดิม = คำขอใหม่จริง", isDone(d) && S(d).alreadyDone === undefined && (await cardsNamed(t1)) === 2, d);
+    chk("R1.4", "ตัวเทียบ: การ์ดที่คนยืนยันถูกเก็บเข้าคลังแล้ว สั่งเนื้อเดิม = คำขอใหม่ (ไม่ใช่ \"ทำไปแล้ว\") แต่รอคน (B2-R7 S-3)", (await pending(d)) && S(d).alreadyDone === undefined && (await cardsNamed(t1)) === 1, d);
     const mc = await mkCard("คนยืนยันย้าย", B.todo);
     const m = await byPerson(() => move(G.tk, mc.id, B.doing));
     const moved = await P.kanbanActivity.count({ where: { cardId: mc.id, type: "CARD_MOVED" } });

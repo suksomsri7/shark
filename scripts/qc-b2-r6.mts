@@ -5,7 +5,7 @@ process.env.LEKA_OAUTH_ORIGIN = "http://127.0.0.1:3999";
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 type Any = import("./qc-immediate-lib.mjs").Any;
-const { P, makeRunner, openShop, appDoor, sleep } = await import("./qc-immediate-lib.mjs");
+const { P, makeRunner, openShop, appDoor, sleep, CMDS } = await import("./qc-immediate-lib.mjs");
 const { chk, section, end } = makeRunner("R6", "qc-b2-r6");
 
 let q: Awaited<ReturnType<typeof openShop>> | null = null;
@@ -67,16 +67,16 @@ try {
     await setLevel("DRAFT");
     await allow(false);
     const k1 = `${TAG}-b2a`;
-    const no1 = await hit(boss, "PUT", "immediate/kanban", { enabled: true }, { idem: k1 });
+    const no1 = await hit(boss, "PUT", "immediate/kanban", { enabled: true, commands: CMDS }, { idem: k1 });
     await allow(true);
-    const yes1 = await hit(boss, "PUT", "immediate/kanban", { enabled: true }, { idem: k1 });
+    const yes1 = await hit(boss, "PUT", "immediate/kanban", { enabled: true, commands: CMDS }, { idem: k1 });
     chk("B2.1", "สวิตช์ร้าน: 409 แล้วเหตุหมดไป ส่งคีย์เดิม = ทำจริง", no1.status === 409 && yes1.status === 200 && yes1.data.enabled === true, [no1, yes1]);
     await setLevel("AUTO");
     const ro = await connect(WORK, { scope: "leka:read", immediateAt: null });
     const k2 = `${TAG}-b2b`;
-    const no2 = await hit(staff, "PUT", `connections/${ro.id}/immediate`, { enabled: true }, { idem: k2 });
+    const no2 = await hit(staff, "PUT", `connections/${ro.id}/immediate`, { enabled: true, commands: CMDS }, { idem: k2 });
     await P.mcpOAuthGrant.update({ where: { id: ro.id }, data: { scope: "leka:read leka:propose" } });
-    const yes2 = await hit(staff, "PUT", `connections/${ro.id}/immediate`, { enabled: true }, { idem: k2 });
+    const yes2 = await hit(staff, "PUT", `connections/${ro.id}/immediate`, { enabled: true, commands: CMDS }, { idem: k2 });
     chk("B2.2", "สวิตช์การเชื่อม: 409 แล้วเหตุหมดไป ส่งคีย์เดิม = ทำจริง", no2.status === 409 && yes2.status === 200 && !!(await P.mcpOAuthGrant.findUnique({ where: { id: ro.id } })).immediateAt, [no2, yes2]);
     const G = await connect(WORK);
     const a = await create(G.tk, B, `กำลังทำ ${rand}`);
@@ -114,15 +114,15 @@ try {
     const cons = await hit(staff, "GET", "connections?take=100");
     const con = cons.data?.items?.find((x: Any) => x.id === G.id);
     chk("B3.2", "จอรู้ว่าต้องยืนยันใหม่และคำสั่งใหม่คืออะไร ทั้งสองชั้น", row?.enabled === true && row.needsRenewal === true && row.newCommands?.length === 1 && con?.needsRenewal === true, [row, con]);
-    const shop = await hit(boss, "PUT", "immediate/kanban", { enabled: true });
+    const shop = await hit(boss, "PUT", "immediate/kanban", { enabled: true, commands: CMDS });
     const mv2 = await move(G.tk, c.id, B.doing, { idempotency_key: `ย2${rand}` });
     const wait2 = await pending(mv2); // ก่อน mv3: ใบคู่แฝดถูกปิดเมื่ออีกใบทำไปแล้ว
-    const mine = await hit(staff, "PUT", `connections/${G.id}/immediate`, { enabled: true });
+    const mine = await hit(staff, "PUT", `connections/${G.id}/immediate`, { enabled: true, commands: CMDS });
     const mv3 = await move(G.tk, c.id, B.doing, { idempotency_key: `ย3${rand}` });
     const after = (await hit(boss, "GET", "immediate")).data?.items?.find((x: Any) => x.module === "kanban");
     chk("B3.3", "เปิดซ้ำทับของเดิม = ยินยอมใหม่ · ต้องครบทั้งสองชั้นจึงทำทันที", shop.status === 200 && wait2 && mine.status === 200 && isDone(mv3) && (await colOf(c.id)) === B.doing && after?.needsRenewal === false, [shop, mv2, mine, mv3, after]);
     const audits = (await P.auditLog.findMany({ where: { tenantId: T, action: { in: ["ai.immediate.system.set", "ai.immediate.connection.set"] } }, orderBy: { createdAt: "desc" }, take: 2 })) as Any[];
-    chk("B3.4", "ร่องรอยบอกว่ายินยอมคำสั่งใดบ้าง", audits.length === 2 && audits.every((a) => Array.isArray(a.after?.commands) && a.after.commands.includes("cards.move")), audits.map((a) => a.after));
+    chk("B3.4", "ร่องรอยบอกว่ายินยอมคำสั่งใดบ้าง", audits.length === 2 && audits.every((a) => Array.isArray(a.after?.commands) && a.after.commands.includes("kanban.cards.move")), audits.map((a) => a.after));
     const c2 = await mkCard("ยังไม่ถึงวัน", B.todo);
     set(new Date(Date.now() + 3600_000).toISOString());
     const early = await move(G.tk, c2.id, B.doing);
@@ -181,13 +181,13 @@ try {
     const ids = [p1, p2, p3].flatMap((p) => (p.data?.items ?? []).map((x: Any) => x.id));
     chk("B6.1", "ตัวที่เปิดทำทันทีอยู่หน้าแรกก่อน ที่เหลือใหม่→เก่า · แบ่งหน้าไม่ซ้ำไม่ตก", ids.join() === [mid.id, news[2]!.id, news[1]!.id, news[0]!.id, old.id].join() && p1.data.items.length === 2 && p3.data?.nextCursor === null, [ids, p3.data?.nextCursor]);
     const dead = [p1, p2, p3].flatMap((p) => p.data?.items ?? []).find((x: Any) => x.id === old.id);
-    const onOld = await hit(t, "PUT", `connections/${old.id}/immediate`, { enabled: true });
+    const onOld = await hit(t, "PUT", `connections/${old.id}/immediate`, { enabled: true, commands: CMDS });
     await P.membership.update({ where: { id: me.membershipId }, data: { acceptedAt: new Date(Date.now() - 10 * day) } }); // ถอนแล้วเชิญกลับ
     const all = await hit(t, "GET", "connections?take=100");
     const rejoin = all.data?.items?.find((x: Any) => x.id === mid.id);
     const live = all.data?.items?.find((x: Any) => x.id === news[2]!.id);
     await P.mcpOAuthGrant.update({ where: { id: mid.id }, data: { immediateAt: null } });
-    const onRejoin = await hit(t, "PUT", `connections/${mid.id}/immediate`, { enabled: true });
+    const onRejoin = await hit(t, "PUT", `connections/${mid.id}/immediate`, { enabled: true, commands: CMDS });
     chk("B6.2", "การเชื่อมที่ตายแล้ว (เกินปี · เกิดก่อนกลับเข้าร้าน): ติดป้าย กดเปิดไม่ได้ทั้งในรายการและที่เซิร์ฟเวอร์ · ตัวเทียบ: ที่ยังใช้ได้", dead?.expired === true && dead.canTurnOn === false && onOld.status >= 400 && rejoin?.expired === true && rejoin.canTurnOn === false && onRejoin.status >= 400 && !(await P.mcpOAuthGrant.findUnique({ where: { id: mid.id } })).immediateAt && live?.expired === false && live.canTurnOn === true, [dead, onOld, rejoin, onRejoin, live]);
     await P.membership.update({ where: { id: me.membershipId }, data: { acceptedAt: member.acceptedAt } });
     const junk = await hit(t, "GET", `connections?cursor=${news[0]!.id}x`);

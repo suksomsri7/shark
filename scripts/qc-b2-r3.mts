@@ -373,7 +373,8 @@ try {
   // ═══ รายชื่อร้านที่อนุญาต ═══
   await section("S", async () => {
     await fresh();
-    const sw = (await import("@/lib/ai/secretary/immediate" as string)) as Any;
+    const { asScreen } = await import("./qc-immediate-lib.mjs");
+    const { sw } = asScreen(await import("@/lib/ai/secretary/immediate" as string)) as Any;
     await allow(false);
     await setLevel("DRAFT");
     const no = await sw.setImmediate(T, OWNER.userId, "kanban", true).then(() => "ok", (e: Any) => e.code);

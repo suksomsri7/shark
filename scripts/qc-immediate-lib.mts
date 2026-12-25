@@ -139,3 +139,14 @@ export async function appDoor(TAG: string, T: string) {
   };
   return { tok, hit };
 }
+
+/** บริการตั้งสวิตช์แบบที่จอเรียก: ส่งรายการคำสั่งที่เซิร์ฟเวอร์แสดงอยู่ไปด้วยเสมอ (B2-R7 S-2) */
+export function asScreen(sw: Any, gsw: Any = {}) {
+  const shown = async (module?: string) => ((module ? await sw.immediateCommands(module) : await sw.allImmediateCommands()) as Any[]).map((c) => c.id as string);
+  return {
+    sw: { ...sw, setImmediate: async (t: string, u: string, m: string, on: boolean) => sw.setImmediate(t, u, m, on, on ? await shown(m) : undefined) },
+    gsw: { ...gsw, setGrantImmediate: async (t: string, g: string, u: string, on: boolean) => gsw.setGrantImmediate(t, g, u, on, on ? await shown() : undefined) },
+  };
+}
+/** คำสั่งที่ข้อสอบเปิด (`ready(true)`) ตามรหัสที่จอเห็น */
+export const CMDS = ["kanban.cards.create", "kanban.cards.move"];
