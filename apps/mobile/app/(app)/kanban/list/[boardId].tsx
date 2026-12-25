@@ -38,7 +38,7 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 const GROUPS: [GroupBy, KbKey][] = [["column", "byColumn"], ["due", "byDue"], ["person", "byPerson"]];
 const SORTS: [SortBy, KbKey][] = [["due", "byDue"], ["board", "byBoard"]];
 /** ความสูงโดยประมาณของแผ่นเลือก (หกแถว + หัว) — ใช้ตัดสินว่าแถวที่กดค้างจะถูกบังไหมก่อนแผ่นขึ้นจริง */
-const BAR_GUESS = 430;
+const BAR_GUESS = { phone: 430, tablet: 270 };
 /** แผ่นเพิ่งขึ้นมาใต้นิ้ว: แตะที่ตั้งใจให้โดนแถวต้องไม่กลายเป็น "เก็บเข้าคลัง" */
 const BAR_WAIT = 400;
 const word = <K,>(l: [K, KbKey][], k: K) => l.find(([x]) => x === k)![1];
@@ -230,7 +230,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
           onRefresh={() => void b.refresh()}
           onPress={press}
           onHold={canPick ? hold : undefined}
-          cover={BAR_GUESS}
+          cover={wide ? BAR_GUESS.tablet : BAR_GUESS.phone}
           footer={canPick && !active ? <Text style={[styles.note, { color: c.textDim }]}>{t("pickHint")}</Text> : null}
           empty={<Empty testID="kanban.list.empty" title={t(opts.done ? "listEmptyDone" : "listEmpty")} sub={opts.done ? undefined : t("listEmptySub")} />}
         />
@@ -303,7 +303,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
   );
 }
 
-/** แผ่น "ทำกับ N งานที่เลือก" — ไม่มีม่าน รายการข้างหลังยังแตะเลือกต่อได้ */
+/** แผ่น "ทำกับ N งานที่เลือก" — ไม่มีม่าน รายการข้างหลังยังแตะเลือกต่อได้ · แท็บเล็ต = สองช่องต่อแถว (จอแนวนอนเตี้ย หกแถวบังรายการเกินครึ่ง) */
 function PickBar({ title, note, rows, onHeight }: { title: string; /** เลือกเกินที่ทำได้ในครั้งเดียว */ note: string | null; rows: { id: string; title: string; go: boolean; press: () => void }[]; onHeight: (h: number) => void }) {
   const { c } = useTheme();
   const wide = useWideScreen();
@@ -324,9 +324,13 @@ function PickBar({ title, note, rows, onHeight }: { title: string; /** เลื
             {note}
           </Text>
         ) : null}
-        {rows.map((x, i) => (
-          <Opt key={x.id} testID={`kanban.list.do.${x.id}`} first={i === 0} title={x.title} go={x.go} onPress={tap(x.press)} />
-        ))}
+        <View style={wide && styles.two}>
+          {rows.map((x, i) => (
+            <View key={x.id} style={wide && styles.half}>
+              <Opt testID={`kanban.list.do.${x.id}`} first={i < (wide ? 2 : 1)} title={x.title} go={x.go} onPress={tap(x.press)} />
+            </View>
+          ))}
+        </View>
       </View>
     </View>
   );
@@ -349,6 +353,8 @@ const styles = StyleSheet.create({
   barBox: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
   bar: { width: "100%", borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 10, paddingHorizontal: 20 },
   barWide: { maxWidth: LIST_MAX }, // กว้างเท่ารายการ
+  two: { flexDirection: "row", flexWrap: "wrap", columnGap: 32 },
+  half: { width: "47%" },
   over50: { fontSize: 16, lineHeight: 23, paddingBottom: 14 },
   barT: { fontSize: 19, lineHeight: 27, fontWeight: "700", paddingTop: 2, paddingBottom: 10 },
   grab: { alignSelf: "center", width: 40, height: 5, borderRadius: 3, marginBottom: 12 },

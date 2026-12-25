@@ -155,7 +155,7 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
   const whoName = f.who === "me" ? t("mine") : f.who?.name;
   // มุมมองที่บันทึกไว้ = ชิปเดียวตามชื่อมุมมอง
   const chips = f.view ? [{ id: "view", label: f.view.name, off: OV_ALL }] : [...(f.board ? [{ id: "board", label: f.board.name, off: { who: f.who, board: null } }] : []), ...(f.who ? [{ id: "person", label: whoName!, off: { who: null, board: f.board } }] : [])];
-  const canSave = views !== null && !f.view && !ovBlank(f) && !panel.open && !sheet;
+  const canSave = views !== null && !f.view && !ovBlank(f) && !panel.open && !sheet && !st.result?.gone;
   const saveAt = f.board?.systemId ?? systems.current?.[0]?.id;
   const shown = result ? result.lateRows.length + result.todayRows.length : 0;
   const total = result ? result.late + result.today : 0;
@@ -193,7 +193,7 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
           refreshing={refreshing}
           onRefresh={() => void refresh()}
           onPress={press}
-          header={
+          header={result.gone ? null : (
             <Kpis
               screen="overview"
               items={[
@@ -201,7 +201,7 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
                 { id: "late", n: result.late, label: t("overdue"), late: true },
               ]}
             />
-          }
+          )}
           footer={result.more ? <Text style={[styles.note, { color: c.textDim }]}>{t("overviewMore", { n: shown, total })}</Text> : null}
           empty={result.gone ? <Empty testID="kanban.overview.gone" icon="grid" title={t("boardGone")} sub={t("boardGoneSub")} /> : <Empty testID="kanban.overview.empty" title={t("overviewClear")} sub={t("overviewClearSub")} />}
         />
