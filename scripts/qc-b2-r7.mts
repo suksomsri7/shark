@@ -92,7 +92,7 @@ try {
     const t2 = `ทำเองแล้ว ${rand}`;
     const mine = await create(G.tk, B, t2);
     await age(S(mine).actionId, 3, { executedAt: new Date(Date.now() - 3 * H) });
-    const again = await create(G.tk, B, t2);
+    const again = await create(G.tk, B, t2, key()); // กุญแจใหม่: รหัสแถวของคำขอไร้กุญแจผูกช่วง 2 นาทีของนาฬิกาจริง
     chk("S3.2", "ตัวเทียบ: ใบที่ AI ทำทันทีเองไม่นับ (พฤติกรรมเดิม)", isDone(mine) && isDone(again) && (await cardsNamed(t2)) === 2, [mine, again]);
     await age(id, 50, { executedAt: new Date(Date.now() - 49 * H) });
     await P.aiProposal.deleteMany({ where: { tenantId: T, status: "PENDING" } });
