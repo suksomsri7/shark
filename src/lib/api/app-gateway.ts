@@ -24,10 +24,13 @@ import { fail, failBody, mapError, newRequestId, type ApiErrorCode } from "./res
 export const APP_ACTOR_NAME = "แอป Lekha";
 export const APP_DENY_TH = "บัญชีของคุณยังไม่มีสิทธิ์ทำรายการนี้ — ขอสิทธิ์จากเจ้าของร้าน";
 
+/** ค่าตั้งของโมดูลที่ประตูแอป · `systemType: null` = คำสั่งระดับร้าน ไม่มีใบ AppSystem (B2f · ประกาศได้เฉพาะโมดูลที่ไม่มีระบบของตัวเองจริง — ห้ามใช้ผ่อนด่านให้โมดูลอื่น) */
+export type AppModuleConfig = Omit<ApiModuleConfig, "systemType"> & { systemType: ApiModuleConfig["systemType"] | null };
+
 /** โมดูลหนึ่งต่อเข้าประตูแอปอย่างไร */
 export type AppModule = {
   ops: readonly ApiOp[];
-  cfg: ApiModuleConfig;
+  cfg: AppModuleConfig;
   /** ผู้กระทำแบบคนของโมดูล (ตัวเดียวกับที่ใช้ตอนคนกดยืนยันข้อเสนอ — ผูก `can()` จาก Membership) */
   personActor: (at: { tenantId: string; systemId: string; userId: string; membership: MembershipCtx }) => ApiActor;
   /** ตารางตัดสินราย op (`src/lib/modules/<โมดูล>/api/app-access.ts`) */
@@ -81,10 +84,15 @@ function requireAppPerson(m: AppModule): FrontDoor {
     if (!rl.ok) return tooMany(requestId, rl.retryAfterSec ?? Math.ceil(spec.windowMs / 1000), "ทำรายการถี่เกินไป", "Too many requests for this user in this shop.");
 
     // ── 3. ระบบ: บังคับส่งเสมอ · ของร้านนี้ + ชนิดของโมดูล · ไม่เจอด้วยเหตุใดก็ตอบเหมือนกัน (ไม่บอกว่ามีอยู่ในร้านอื่น) ──
-    const wanted = req.headers.get(HEADER_SYSTEM)?.trim();
-    if (!wanted) return no(400, "system_required", "ยังไม่ได้ระบุว่าจะทำงานกับระบบไหน", "Send the X-Shark-System header with the AppSystem id.", requestId);
-    const system = await tenantDb({ tenantId }).appSystem.findFirst({ where: { id: wanted, type: cfg.systemType }, select: { id: true } });
-    if (!system) return no(403, "system_mismatch", "ระบบที่ระบุใช้กับร้านนี้ไม่ได้", "The requested system is not available in this shop.", requestId);
+    //    คำสั่งระดับร้าน (`systemType: null`) = ไม่มีใบระบบ · หัวที่ติดมาถูกเมิน
+    let systemId = "";
+    if (m.cfg.systemType !== null) {
+      const wanted = req.headers.get(HEADER_SYSTEM)?.trim();
+      if (!wanted) return no(400, "system_required", "ยังไม่ได้ระบุว่าจะทำงานกับระบบไหน", "Send the X-Shark-System header with the AppSystem id.", requestId);
+      const system = await tenantDb({ tenantId }).appSystem.findFirst({ where: { id: wanted, type: m.cfg.systemType }, select: { id: true } });
+      if (!system) return no(403, "system_mismatch", "ระบบที่ระบุใช้กับร้านนี้ไม่ได้", "The requested system is not available in this shop.", requestId);
+      systemId = system.id;
+    }
 
     // ── 4. ผู้กระทำ + สิทธิ์ (ของปุ่มเว็บ ตามตาราง) ──
     const membership: MembershipCtx = {
@@ -93,7 +101,7 @@ function requireAppPerson(m: AppModule): FrontDoor {
       permissions: (g.membership.permissions ?? {}) as Record<string, unknown>,
     };
     const actor: ApiActor = {
-      ...m.personActor({ tenantId, systemId: system.id, userId, membership }),
+      ...m.personActor({ tenantId, systemId, userId, membership }),
       via: "app",
       keyName: APP_ACTOR_NAME,
       denyMessageTh: APP_DENY_TH,
@@ -140,7 +148,7 @@ async function run(m: AppModule, method: ApiMethod, req: Request, path: string[]
     if (!capped) return fail(413, "payload_too_large" as ApiErrorCode, `ข้อมูลที่ส่งมาใหญ่เกิน ${Math.round(cap / 1024 / 1024)} MB ต่อคำขอ — แบ่งส่งเป็นหลายครั้ง`, `Request body exceeds ${cap} bytes.`, newRequestId());
     r = capped;
   }
-  const res = await dispatch(ops, method, r, { path }, m.cfg, requireAppPerson(m));
+  const res = await dispatch(ops, method, r, { path }, m.cfg as ApiModuleConfig, requireAppPerson(m)); // แกนกลางใช้แค่ข้อความ/ชื่อถัง — ชนิดระบบถูกอ่านในด่านข้างบนเท่านั้น
   if (method !== "GET" && res.status < 400) m.afterWrite?.();
   return res;
 }

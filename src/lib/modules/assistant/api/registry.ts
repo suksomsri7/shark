@@ -1,6 +1,6 @@
 // registry.ts — คำสั่งตั้งค่าผู้ช่วย "ให้ AI ทำทันที" ที่จอแอปเรียก (native B2c)
 //
-// 🔴 ยังไม่ต่อเข้าประตูใด: ประตูแอป = B2f · เครื่องมือให้ AI เสนอเปิด = B2g · **ไม่มีทาง REST ของคีย์ API ตลอดไป**
+// ทางเข้าเดียว = ประตูแอป `/api/mobile/v1/assistant/*` (B2f · `api/app-access.ts`) · เครื่องมือให้ AI เสนอเปิด = B2g · 🔴 **ไม่มีทาง REST ของคีย์ API ตลอดไป**
 // 🔴 ตั้งค่าได้เฉพาะคนที่กดเองในแอป — คีย์ API ผู้ช่วย และคนที่กดยืนยันข้อเสนอถูกปฏิเสธ (B2g เป็นคนเปิดทางหลังพร้อมข้อความที่ระบบเขียนเอง)
 //    สิทธิ์จริง (เจ้าของร้าน / เจ้าของการเชื่อม) ตรวจจากฐานในบริการทุกครั้ง
 
@@ -28,13 +28,13 @@ const immediateGet = defineOp({
   path: "/immediate",
   kind: "read",
   action: ACTION,
-  summary: "Which systems of this shop let connected AI apps act at once, who turned it on, and which commands it covers.",
+  summary: "Which systems of this shop let connected AI apps act at once, who turned it on, and which commands it covers. `paused` = the platform has stopped immediate actions everywhere for now.",
   label: "ดูการตั้งค่าให้ AI ทำทันที",
   test: TEST,
   async handler({ actor }) {
     personInApp(actor);
     const { immediateView } = await import("@/lib/ai/secretary/immediate");
-    return { items: await immediateView(actor.tenantId), canChange: actor.membership.role === "OWNER" };
+    return { items: await immediateView(actor.tenantId), canChange: actor.membership.role === "OWNER", paused: process.env.LEKHA_MCP_IMMEDIATE !== "1" };
   },
 });
 
@@ -64,13 +64,15 @@ const connectionsList = defineOp({
   path: "/connections",
   kind: "read",
   action: ACTION,
-  summary: "AI apps connected to this shop: your own, or everyone's for the shop owner.",
+  summary: "AI apps connected to this shop: your own, or everyone's for the shop owner, with the name (ours when recognised), host, who connected it and its switch. `shopOn` = the shop owner has turned immediate actions on for at least one system; without it the switch of a connection has no effect.",
   label: "แอป AI ที่เชื่อมไว้",
   test: TEST,
   async handler({ actor }) {
     const userId = personInApp(actor);
     const { connectionsWithSwitch } = await import("@/lib/oauth/immediate");
-    return { items: await connectionsWithSwitch(actor.tenantId, userId) };
+    const { immediateView } = await import("@/lib/ai/secretary/immediate");
+    const [items, shop] = await Promise.all([connectionsWithSwitch(actor.tenantId, userId), immediateView(actor.tenantId)]);
+    return { items, shopOn: shop.some((r) => r.enabled) };
   },
 });
 

@@ -19,12 +19,18 @@ async function liveRole(tenantId: string, userId: string): Promise<string | null
   return m?.acceptedAt ? m.role : null;
 }
 
-/** เปิด = เจ้าของการเชื่อมเท่านั้น · ปิด = เจ้าของการเชื่อมหรือเจ้าของร้าน · audit อยู่ในธุรกรรมเดียวกัน · ของคนอื่น = ไม่พบ */
-export async function setGrantImmediate(tenantId: string, grantId: string, userId: string, on: boolean): Promise<{ id: string; enabled: boolean }> {
+/** ใครตั้งสวิตช์ของการเชื่อมนี้ได้: เปิด = เจ้าของการเชื่อมเท่านั้น · ปิด = เจ้าของการเชื่อมหรือเจ้าของร้าน · ของคนอื่น = ไม่พบ (ด่านของทางเข้าแอปใช้ตัวนี้ก่อนตอบทุกครั้งด้วย) */
+export async function grantForSwitch(tenantId: string, grantId: string, userId: string, on: boolean) {
   const role = await liveRole(tenantId, userId);
   const g = role ? await prisma.mcpOAuthGrant.findFirst({ where: { id: grantId, tenantId } }) : null;
   if (!g || g.revokedAt || grantTooOld(g.createdAt) || (g.userId !== userId && role !== "OWNER")) throw notFound();
   if (on && g.userId !== userId) throw new ApiError(403, "forbidden", "เปิดได้เฉพาะคนที่เชื่อมแอปนี้เอง — เจ้าของร้านปิดได้อย่างเดียว", "Only the person who connected this app can turn this on.");
+  return { g, role };
+}
+
+/** เปิด/ปิดสวิตช์ของการเชื่อมหนึ่ง (สิทธิ์ = `grantForSwitch`) · audit อยู่ในธุรกรรมเดียวกัน */
+export async function setGrantImmediate(tenantId: string, grantId: string, userId: string, on: boolean): Promise<{ id: string; enabled: boolean }> {
+  const { g, role } = await grantForSwitch(tenantId, grantId, userId, on);
   if (on && !scopeAllowsPropose(g.scope)) throw new ApiError(409, "state_conflict", "แอปนี้เชื่อมไว้แบบอ่านอย่างเดียว — ต้องเชื่อมใหม่โดยไม่เลือกอ่านอย่างเดียวก่อน", "This connection is read only.");
   await prisma.$transaction(async (tx) => {
     if ((await lockedMember(tx, tenantId, userId)) !== role) throw new ApiError(409, "state_conflict", "สิทธิ์ของคุณเพิ่งเปลี่ยน — เปิดดูใหม่แล้วลองอีกครั้ง", "Your role changed at the same time. Read it again."); // B2-R2 (F5)

@@ -61,6 +61,15 @@ const LOADERS = {
       personActor: (a) => userActor(a.tenantId, a.systemId, a.membership, a.userId),
     };
   },
+  // B2f ▸ คำสั่งระดับร้านของ "ให้ AI ทำทันที" (ไม่มีใบระบบ) ◂
+  assistant: async (): Promise<AppModule> => {
+    const [{ ASSISTANT_OPS }, { ASSISTANT_API_CONFIG, assistantPersonActor }, { ASSISTANT_APP_ACCESS }] = await Promise.all([
+      import("@/lib/modules/assistant/api/registry"),
+      import("@/lib/modules/assistant/api/config"),
+      import("@/lib/modules/assistant/api/app-access"),
+    ]);
+    return { ops: ASSISTANT_OPS, cfg: ASSISTANT_API_CONFIG, access: ASSISTANT_APP_ACCESS, personActor: assistantPersonActor };
+  },
 } satisfies Record<string, () => Promise<AppModule>>;
 
 export const APP_MODULES = Object.keys(LOADERS) as (keyof typeof LOADERS)[];
