@@ -501,6 +501,8 @@ export async function createCard(input: {
   labels?: string[];
   sourceType?: KanbanCardSourceType;
   sourceId?: string | null;
+  /** การ์ดที่ชื่อถูกคัดมา (กฎอัตโนมัติ) — จดในประวัติ ให้รู้ที่มาได้แม้ชื่อเปลี่ยน */
+  copiedFromCardId?: string | null;
   /**
    * K3.1 — กุญแจกันสร้างซ้ำของการ์ดที่เกิดจากภายนอก (`unique(tenantId, sourceKey)` แบบ partial ที่ DB)
    * 🔴 ผู้เรียกที่ส่งค่านี้ต้องพร้อมรับ error จากการชน unique (ยิงพร้อมกัน) — `links.createCardFromExternal`
@@ -558,7 +560,7 @@ export async function createCard(input: {
       cardId: created.id,
       actorUserId: input.createdById ?? null,
       type: "CARD_CREATED",
-      data: { title: created.title, columnId: col.id, sourceType: created.sourceType },
+      data: { title: created.title, columnId: col.id, sourceType: created.sourceType, ...(input.copiedFromCardId ? { copiedFromCardId: input.copiedFromCardId } : {}) },
     });
     // K1.15 — เหตุการณ์ `kanban.card.created` ใน tx เดียวกับการสร้างการ์ด (ฮุคขาออก/กฎอัตโนมัติของร้าน)
     // idempotencyKey ผูกกับ id ของการ์ด ⇒ การ์ด 1 ใบ = event 1 ใบตลอดกาล

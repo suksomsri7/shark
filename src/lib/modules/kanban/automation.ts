@@ -904,12 +904,13 @@ function scopeCtx(scope: RunScope): KanbanCtx {
   };
 }
 
+const CARD_TITLE_VAR = "{ชื่อการ์ด}";
 /** แทนค่าตัวแปรในข้อความแจ้งเตือน/ความเห็น */
 async function fillTemplate(text: string, scope: RunScope, card: RuleCard | null): Promise<string> {
   if (!card) return text.replaceAll("{บอร์ด}", scope.boardName);
   const col = await prisma.kanbanColumn.findFirst({ where: { id: card.columnId }, select: { name: true } });
   return text
-    .replaceAll("{ชื่อการ์ด}", card.title)
+    .replaceAll(CARD_TITLE_VAR, card.title)
     .replaceAll("{บอร์ด}", scope.boardName)
     .replaceAll("{คอลัมน์}", col?.name ?? "")
     .replaceAll("{เลขการ์ด}", card.cardNo === null ? "" : `#${card.cardNo}`);
@@ -1114,6 +1115,7 @@ async function runAction(action: KanbanRuleAction, scope: RunScope, card: RuleCa
         assigneeUserId: action.params.assigneeUserId ?? null,
         sourceType: "AUTOMATION",
         sourceId: scope.ruleId,
+        copiedFromCardId: card && action.params.title.includes(CARD_TITLE_VAR) ? card.id : null,
         createdById: scope.actorUserId,
       });
       if (!created) throw new Error("สร้างการ์ดในบอร์ดปลายทางไม่สำเร็จ (คอลัมน์ถูกเก็บเข้าคลังแล้ว)");

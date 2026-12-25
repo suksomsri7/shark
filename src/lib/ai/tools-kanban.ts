@@ -13,7 +13,7 @@
 
 import { KANBAN_OPS } from "@/lib/modules/kanban/api/registry";
 import { kanbanToolInfos, runKanbanTool } from "./kanban-ops";
-import { hideHrTitles, hrCardsIn, withoutHrCards, type HrOnBoardHide } from "./kanban-hr-mask"; // HRAPI-FINAL-FIX (B1) ◂
+import { hideHrTarget, hrCardsIn, withoutHrCards, type HrOnBoardHide } from "./kanban-hr-mask"; // HRAPI-FINAL-FIX (B1) ◂
 import { createProposal, type ProposalKind } from "./proposals";
 import { hrHiddenFrom } from "./tools-hr";
 import { HR_GRANT_SKILL_TH } from "@/lib/modules/hr/api/consent";
@@ -73,7 +73,7 @@ export function kanbanTools(): AiTool[] {
         },
       );
       // การ์ดยืนยันในแอปเต็มเหมือนเดิม — ที่ตัดคือข้อความที่คืนแอปภายนอก (ชื่อการ์ด "หาคนแทน: <ชื่อ> ลาป่วย …")
-      const told = hide ? hideHrTitles(outcome.summary, await hrCardsIn(ctx.tenantId, hide, outcome.payload)) : outcome.summary;
+      const told = hide ? await hideHrTarget(ctx.tenantId, hide, outcome.summary, outcome.payload) : outcome.summary;
       return JSON.stringify({ proposalId: p.id, summary: summaryHead(told), waiting: pendingConfirmation });
     },
   }));
@@ -119,7 +119,11 @@ function legacyMyTasks(description: string): AiTool {
       const bad = actorProblem(ctx); // CRM C5.5-G1 r2 (F6) ◂
       if (bad) return JSON.stringify({ error: bad });
       const hide = await hrOnBoard(ctx); // HRAPI-FINAL-FIX (B1) ◂
-      const say = async (body: Record<string, unknown>) => JSON.stringify(hide ? withoutHrCards(body, hide, await hrCardsIn(ctx.tenantId, hide, body)) : body);
+      // แถวของเครื่องมือนี้ไม่มีรหัสการ์ด ⇒ ตัดการ์ดงานบุคคลก่อนแปลงเป็นแถว (หลังแปลงเหลือแต่ชื่อ ซึ่งใช้หาไม่ได้)
+      const shown = async <C extends { id: string }>(cards: C[]): Promise<C[]> => {
+        const hr = hide ? (await hrCardsIn(ctx.tenantId, hide, cards.map((c) => ({ id: c.id })))).ids : null;
+        return hr ? cards.filter((c) => !hr.has(c.id)) : cards;
+      };
       // native ร4 ▸ ระบบที่คีย์ผูกไว้/หัวระบบของคำขอชนะเสมอ — ใช้ไม่ได้ = ปฏิเสธคีย์ ไม่ตกไปใช้ระบบแรก · คนในแอปที่เปิดหน้าระบบชนิดอื่นอยู่ = ระบบแรกแบบเดิม ◂
       const systems = await prisma.appSystem.findMany({ where: { tenantId: ctx.tenantId, type: "KANBAN", active: true }, orderBy: { createdAt: "asc" }, select: { id: true } });
       const bound = ctx.systemId ? systems.find((s) => s.id === ctx.systemId) : undefined;
@@ -155,16 +159,16 @@ function legacyMyTasks(description: string): AiTool {
           },
           include, orderBy: order, take: 50,
         });
-        return say({ ผู้รับงาน: target.user.name ?? target.user.email, ...(hide ? {} : { จำนวนงาน: cards.length }), งานของฉัน: cards.map(cardOut) });
+        return JSON.stringify({ ผู้รับงาน: target.user.name ?? target.user.email, ...(hide ? {} : { จำนวนงาน: cards.length }), งานของฉัน: (await shown(cards)).map(cardOut) });
       }
       const [unassigned, all] = await Promise.all([
         prisma.kanbanCard.findMany({ where: { tenantId: ctx.tenantId, systemId: kanban.id, status: "ACTIVE", assigneeUserId: null, assignees: { none: {} }, ...boardScope }, include, orderBy: order, take: 50 }),
         prisma.kanbanCard.findMany({ where: { tenantId: ctx.tenantId, systemId: kanban.id, status: "ACTIVE", ...boardScope }, include, orderBy: order, take: 50 }),
       ]);
-      return say({
+      return JSON.stringify({
         หมายเหตุ: "ยังไม่ทราบว่าใครกำลังคุยอยู่ — ระบุชื่อพนักงาน (assignee) เพื่อดูงานของคนนั้นโดยเฉพาะ",
-        งานที่ยังไม่มีผู้รับ: unassigned.map(cardOut),
-        งานทั้งหมดที่กำลังทำ: all.map(cardOut),
+        งานที่ยังไม่มีผู้รับ: (await shown(unassigned)).map(cardOut),
+        งานทั้งหมดที่กำลังทำ: (await shown(all)).map(cardOut),
       });
     },
   };
