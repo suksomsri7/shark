@@ -11,6 +11,7 @@ import { CardStore, type CardCan, type CardData, type CardGroup, type CardNotice
 import { notesOf, returnComment, takeComment } from "./drafts";
 import { movedText } from "./movedText";
 import { statusOf } from "./net";
+import { personName } from "./people";
 import { useKbT, type KbKey, type KbT } from "./strings";
 import { useBarTimer, type Bar } from "./useBoard";
 
@@ -227,7 +228,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
     setComment: (x: string) => {
       if (box) box.notes.comment = x;
     },
-    me: user ? ({ userId: user.id, name: user.name ?? user.email ?? "" } satisfies Person) : null,
+    me: user ? ({ userId: user.id, name: personName(user.name, user.id) } satisfies Person) : null,
     /** op comments.create — ช่องว่างทันที · ส่งไม่สำเร็จ = ข้อความกลับมาในช่อง */
     send: async () => {
       if (!box?.store.data?.can.comment) return;

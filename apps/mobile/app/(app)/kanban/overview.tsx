@@ -24,6 +24,7 @@ import { Kpis } from "@/src/features/kanban/Numbers";
 import { OV_ALL, ovBlank, overviewSections, runOverview, SavedViews, type OvBoard, type OvData, type OvFilter, type SavedView, type ViewsNotice } from "@/src/features/kanban/overview";
 import { PersonFilter } from "@/src/features/kanban/pickPerson";
 import { UndoBar } from "@/src/features/kanban/sheets";
+import { personName } from "@/src/features/kanban/people";
 import { useKbT, type KbT } from "@/src/features/kanban/strings";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
 import { CtaButton, CTA_H, KbLoadError, KbSheet, Opt, PlainIconBtn } from "@/src/features/kanban/ui";
@@ -285,7 +286,7 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
             </ScrollView>
           </>
         ) : sheet === "person" ? (
-          <PersonFilter screen="overview" board={f.view ? null : f.board} tenantId={tenantId} getSystems={getSystems} me={user ? { userId: user.id, name: user.name ?? user.email ?? "" } : null} value={f.who} mine={() => apply({ ...mine, board: f.view ? null : f.board })} onPick={(who) => apply({ who, board: f.view ? null : f.board })} />
+          <PersonFilter screen="overview" board={f.view ? null : f.board} tenantId={tenantId} getSystems={getSystems} me={user ? { userId: user.id, name: personName(user.name, user.id) } : null} value={f.who} mine={() => apply({ ...mine, board: f.view ? null : f.board })} onPick={(who) => apply({ who, board: f.view ? null : f.board })} />
         ) : sheet === "name" && saveAt ? (
           // op: views.system.create
           <NameStep

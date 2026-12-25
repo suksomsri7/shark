@@ -17,7 +17,7 @@ import { useKbT, type KbKey } from "./strings";
 import { CtaButton, KbSheet, Opt, SubHead, useSheetPad } from "./ui";
 
 /** direct = เปิดจากกดค้างที่ชื่อคอลัมน์ (ไม่มีขั้นก่อนหน้า) */
-export type BoardMenu = { step: "menu" | "rename" | "archive" | "columns" | "add" } | { step: "column" | "renameColumn" | "flip"; id: string; direct?: boolean };
+export type BoardMenu = { step: "menu" | "archive" | "columns" | "add" } | { step: "column" | "renameColumn" | "flip"; id: string; direct?: boolean };
 type Props = {
   open: BoardMenu | null;
   data: BoardData;
@@ -66,7 +66,7 @@ export function BoardSheets(p: Props) {
     else setOpen({ step: "menu" });
   };
   /** สิทธิ์หาย/คอลัมน์หายขณะแผ่นเปิด = ปิดแผ่น */
-  const may: Record<BoardMenu["step"], boolean> = { menu: true, rename: manage.rename, archive: manage.archive, columns: canColumns(manage), add: manage.addColumn, column: canColumns(manage), renameColumn: manage.renameColumn, flip: manage.doneColumn };
+  const may: Record<BoardMenu["step"], boolean> = { menu: true, archive: manage.archive, columns: canColumns(manage), add: manage.addColumn, column: canColumns(manage), renameColumn: manage.renameColumn, flip: manage.doneColumn };
   const gone = !may[open.step] || ("id" in open && !col);
   if (gone) return <CloseNow run={close} />;
   const name = (title: string, initial: string, placeholder: string, max: number, save: (text: string, key: string) => Promise<unknown>) => <NameStep title={title} initial={initial} placeholder={placeholder} max={max} onSave={save} onBack={back} onDone={close} onLate={p.onLate} />;
@@ -74,9 +74,6 @@ export function BoardSheets(p: Props) {
     <KbSheet visible onClose={close} onBack={back} testID="kanban.board-menu.sheet">
       {open.step === "menu" ? (
         <Menu {...p} flip={flip} error={fail?.at === "watch" ? fail.text : null} />
-      ) : open.step === "rename" ? (
-        // op: boards.update
-        name(t("renameBoard"), data.name, t("boardPlaceholder"), 120, (text, key) => store.rename(text, key))
       ) : open.step === "archive" ? (
         <ArchiveAsk {...p} onBack={back} />
       ) : open.step === "columns" ? (
@@ -128,7 +125,6 @@ function Menu({ data, store, systemId, setOpen, onArchiveList, onView, flip, err
     columns: { title: t("manageColumns"), go: true, press: () => setOpen({ step: "columns" }) },
     archived: { title: t("archiveBox"), go: true, press: () => (close(), onArchiveList()) },
     settings: { title: t("boardSettings"), go: true, press: () => (close(), onView("settings")) },
-    rename: { title: t("renameBoard"), press: () => setOpen({ step: "rename" }) },
     archive: { title: t("archiveBoard"), press: () => setOpen({ step: "archive" }) },
   };
   return (

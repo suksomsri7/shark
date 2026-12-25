@@ -7,18 +7,19 @@ import { getLang } from "@/src/i18n";
 import { getToken } from "@/src/lib/session";
 import type { ArchApi } from "./archiveStore";
 import type { BoardFetch, ManageApi, ManyApi, ManyResult } from "./boardStore";
-import type { CardApi, CardInfo, Person } from "./cardStore";
+import type { ApiMoved, CardApi, CardInfo, Person } from "./cardStore";
 import type { InboxItem } from "./home";
 import type { HomeApi } from "./homeStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
 import { CALL_MS, inProgress, SLOW_CALL_MS, withDeadline } from "./net";
 import type { ApiView, OvPage, ViewsApi } from "./overview";
+import { named } from "./people";
 import { outgoing } from "./richtext";
 import type { SearchQuery } from "./search";
 import type { SetApi } from "./settingsStore";
 import { kbTranslate, type KbKey } from "./strings";
 import { summaryOf, type ApiSummary, type BoardSummary, type OpenCard } from "./summary";
-import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, memberOf, overviewOf, setLabelOf, systemsShown, tasksOf, templateOf, torn, updateBody, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMember, type ApiMoved, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
+import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, memberOf, overviewOf, setLabelOf, systemsShown, tasksOf, templateOf, torn, updateBody, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMember, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
 
 export type { KbLabel, Template, Unit };
 
@@ -240,10 +241,10 @@ export const kanbanApi = {
     const at = `/boards/${id(boardId)}`;
     const [m, p] = await Promise.allSettled([
       call<{ userId: string; name: string; tenantRole: string }[]>("GET", `${at}/members`, { scope }),
-      caps.withFallback("boards.assignees.list", async () => ({ all: true, list: await call<Person[]>("GET", `${at}/assignees`, { scope }) }), async () => ({ all: false, list: await kanbanApi.people(scope, boardId) })),
+      caps.withFallback("boards.assignees.list", async () => ({ all: true, list: (await call<Person[]>("GET", `${at}/assignees`, { scope })).map(named) }), async () => ({ all: false, list: await kanbanApi.people(scope, boardId) })),
     ]);
     if (p.status === "rejected" && m.status === "rejected") throw p.reason;
-    const members = m.status === "fulfilled" ? m.value : [];
+    const members = m.status === "fulfilled" ? m.value.map(named) : [];
     const role = new Map(members.map((x) => [x.userId, x.tenantRole]));
     if (p.status === "fulfilled" && p.value.all) return p.value.list.map((x) => ({ userId: x.userId, name: x.name, role: role.get(x.userId) }));
     const out = new Map<string, Person & { role?: string }>(members.map((x) => [x.userId, { userId: x.userId, name: x.name, role: x.tenantRole }]));
@@ -285,7 +286,7 @@ export const kanbanApi = {
   /** op boards.table — ใช้ชื่อผู้รับผิดชอบ (boards.get คืนแค่ userId) */
   people: async (scope: Scope, boardId: string): Promise<{ userId: string; name: string }[]> => {
     const r = await call<ApiTable>("GET", `/boards/${id(boardId)}/table`, { scope, ms: SLOW_CALL_MS, query: { pageSize: "500" } });
-    return r.rows.flatMap((x) => x.assignees);
+    return r.rows.flatMap((x) => x.assignees.map(named));
   },
   /** op cards.move */
   move: (scope: Scope, cardId: string, toColumnId: string, anchors: Anchors, key: string) =>
@@ -364,7 +365,7 @@ export async function ownersOf(scope: Scope, boardId: string): Promise<Record<st
 }
 /** คนที่มอบงานได้ (op: boards.assignees.list) · null = เซิร์ฟเวอร์รุ่นก่อนไม่มีคำสั่งนี้ ⇒ ไม่มีแถวมอบหมายหลายใบ */
 export const assignees = (scope: Scope, boardId: string): Promise<Person[] | null> =>
-  caps.withFallback<Person[] | null>("boards.assignees.list", async () => (await call<Person[]>("GET", `/boards/${id(boardId)}/assignees`, { scope })).map((x) => ({ userId: x.userId, name: x.name })), async () => null);
+  caps.withFallback<Person[] | null>("boards.assignees.list", async () => (await call<Person[]>("GET", `/boards/${id(boardId)}/assignees`, { scope })).map((x) => named({ userId: x.userId, name: x.name })), async () => null);
 
 /** op overview — ภาพรวมข้ามบอร์ดของระบบหนึ่ง */
 export const readOverview = async (scope: Scope, query: Record<string, string>, stop: AbortSignal): Promise<OvPage> => overviewOf(await call<ApiOverview>("GET", "/overview", { scope, ms: SLOW_CALL_MS, query, stop }));

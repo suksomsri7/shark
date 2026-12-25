@@ -10,7 +10,26 @@ import { blankNotes, sameKey, type CardNotes, type Kept, type KeptStep } from ".
 import { applyMove, indexOfOrigin, locate, replayMove, type Anchors, type BoardRole, type KbColumn, type Origin } from "./model";
 import { codeOf, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
 import { htmlToEditable, plainOf, toStored } from "./richtext";
-import { movedNews, type ApiMoved, type CardPatch, type CardViewer, type MovedNews } from "./wire";
+import type { CardPatch, CardViewer } from "./wire";
+
+/** คำตอบของ cards.moveToBoard (K3d/K3e) */
+export type ApiMoved = {
+  boardId: string;
+  boardName: string;
+  columnId: string;
+  completedAt: string | null;
+  createdLabels?: { id: string; name: string }[];
+  droppedLabels?: string[];
+  hiddenFields?: string[];
+  /** คนที่ยังรับผิดชอบแต่เปิดการ์ดไม่ได้แล้ว · null = นับไม่ได้ */
+  unseenAssignees?: { userId: string; name: string }[] | null;
+  /** ใบสะท้อนบนบอร์ดอื่นที่ยังแสดงอยู่ */
+  activeMirrors?: number;
+  undoToken: string | null;
+};
+/** ผลข้างเคียงของการย้ายที่คนย้ายต้องรู้ (ชื่อคนมาจาก personName ของเซิร์ฟเวอร์แล้ว) */
+export type MovedNews = { unseen: string[]; dropped: string[]; hidden: string[]; created: string[]; mirrors: number };
+export const movedNews = (r: ApiMoved): MovedNews => ({ unseen: (r.unseenAssignees ?? []).map((x) => x.name), dropped: r.droppedLabels ?? [], hidden: r.hiddenFields ?? [], created: (r.createdLabels ?? []).map((x) => x.name), mirrors: r.activeMirrors ?? 0 });
 
 export type Person = { userId: string; name: string };
 export type Step = { id: string; text: string; done: boolean };

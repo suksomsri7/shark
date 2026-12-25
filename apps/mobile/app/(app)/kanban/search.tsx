@@ -23,6 +23,7 @@ import { rowChip } from "@/src/features/kanban/home";
 import { Lookup, TYPE_MS, type Look } from "@/src/features/kanban/lookup";
 import { isBlank, mergeLabels, NO_FILTER, limitedTo, runSearch, scopeWords, type Filters, type Found, type Hit } from "@/src/features/kanban/search";
 import { UndoBar } from "@/src/features/kanban/sheets";
+import { personName } from "@/src/features/kanban/people";
 import { useKbT } from "@/src/features/kanban/strings";
 import { systemsShown } from "@/src/features/kanban/wire";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
@@ -195,7 +196,7 @@ function Search({ tenantId, only, here: from }: { tenantId: string; only: string
         {sheet === "label" ? (
           <LabelFilter board={f.board} tenantId={tenantId} getSystems={getSystems} value={f.label} onPick={(label) => tap({ label })} />
         ) : sheet === "person" ? (
-          <PersonFilter board={f.board} tenantId={tenantId} getSystems={getSystems} me={user ? { userId: user.id, name: user.name ?? user.email ?? "" } : null} value={f.who} onPick={(who) => tap({ who })} />
+          <PersonFilter board={f.board} tenantId={tenantId} getSystems={getSystems} me={user ? { userId: user.id, name: personName(user.name, user.id) } : null} value={f.who} onPick={(who) => tap({ who })} />
         ) : null}
       </KbSheet>
       {wide && open ? <CardSheets ctl={card} /> : null}

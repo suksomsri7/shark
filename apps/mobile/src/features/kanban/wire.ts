@@ -7,23 +7,17 @@ import type { ViewerCan } from "./boardStore";
 import type { CardInfo, Person } from "./cardStore";
 import type { HomeBoard, HomeTask } from "./home";
 import type { BoardRole } from "./model";
-import { codeOf, statusOf } from "./net";
+import { isUnknownOp } from "./net";
+import { named, personName } from "./people";
 import { htmlToEditable, outgoing, toStored } from "./richtext";
 import type { OvPage } from "./overview";
 import type { Hit } from "./search";
 import type { Member, SetLabel } from "./settingsStore";
 
+export { isUnknownOp };
+
 // ───────── คำสั่งที่เซิร์ฟเวอร์รุ่นก่อนไม่มี ─────────
 export type NewOp = "cards.assignees.change" | "cards.labels.change" | "cards.reopen" | "inbox.reopen" | "boards.assignees.list" | "units.list";
-
-/** ประตูแอปบอกว่าไม่มีเส้นทางนี้ (src/lib/api/dispatch.ts · app-gateway.ts)
- *  405 method_not_allowed = มีเส้นทางแต่คนละ method · 404 not_found = ไม่มีเส้นทาง
- *  🔴 404 ของ "ไม่พบการ์ด/บอร์ด" ใช้รหัสเดียวกัน ⇒ แยกด้วยข้อความอังกฤษคงที่ของประตู */
-export function isUnknownOp(e: unknown): boolean {
-  if (statusOf(e) === 405) return codeOf(e) === "method_not_allowed";
-  const en = (e as { messageEn?: unknown } | null)?.messageEn;
-  return statusOf(e) === 404 && codeOf(e) === "not_found" && typeof en === "string" && /^No (API )?operation matches this path\.?$/.test(en);
-}
 
 /** ความสามารถของเซิร์ฟเวอร์ที่รู้แล้วในรอบที่เปิดแอปนี้ */
 export function createCaps() {
@@ -66,7 +60,7 @@ export type ApiCardBack = {
   dueAt: string | null;
   status: "ACTIVE" | "ARCHIVED";
   checklists: { id: string; title: string; items: { id: string; text: string; done: boolean }[] }[];
-  comments: { id: string; body: string; author: { name: string }; createdAt: string; automationRuleId: string | null; aiGenerated: boolean }[];
+  comments: { id: string; body: string; author: { userId?: string; name: string }; createdAt: string; automationRuleId: string | null; aiGenerated: boolean }[];
   attachments: { id: string; name: string; contentType: string; url: string; isCover: boolean; uploadedBy: { name: string }; createdAt: string }[];
   mirror: { isMirror: boolean; sourceBoardId?: string | null };
   contentVersion?: string;
@@ -104,13 +98,13 @@ export function cardOf(cardId: string, full: ApiCardFull, back: ApiCardBack): Ca
     dueAt: back.dueAt,
     archived: back.status === "ARCHIVED",
     mirror: back.mirror.isMirror,
-    people: full.assignees,
+    people: full.assignees.map(named),
     labels: full.labels.map((l) => (typeof l === "string" ? l : l.name)),
     text: d.text,
     lossy: d.lossy,
     checklists: back.checklists.map((l) => ({ id: l.id, title: l.title, items: l.items.map((s) => ({ id: s.id, text: s.text, done: s.done })) })),
-    comments: back.comments.map((x) => ({ id: x.id, name: x.author.name, body: x.body, at: x.createdAt, by: x.automationRuleId ? "rule" : x.aiGenerated ? "assistant" : "person" })),
-    files: back.attachments.map((f) => ({ id: f.id, name: f.name, image: f.contentType.startsWith("image/"), url: f.url, by: f.uploadedBy.name, at: f.createdAt, cover: f.isCover })),
+    comments: back.comments.map((x) => ({ id: x.id, name: personName(x.author.name, x.author.userId), body: x.body, at: x.createdAt, by: x.automationRuleId ? "rule" : x.aiGenerated ? "assistant" : "person" })),
+    files: back.attachments.map((f) => ({ id: f.id, name: f.name, image: f.contentType.startsWith("image/"), url: f.url, by: personName(f.uploadedBy.name), at: f.createdAt, cover: f.isCover })),
     ...(full.isMirror !== undefined ? { sourceKnown: true } : {}),
     ...(tags.length === full.labels.length && full.isMirror !== undefined ? { tags } : {}),
     ...(full.role ? { role: full.role } : {}),
@@ -141,25 +135,6 @@ export function updateBody({ title, description, unmark, version }: CardPatch): 
   return out;
 }
 
-/** คำตอบของ cards.moveToBoard (K3d/K3e) */
-export type ApiMoved = {
-  boardId: string;
-  boardName: string;
-  columnId: string;
-  completedAt: string | null;
-  createdLabels?: { id: string; name: string }[];
-  droppedLabels?: string[];
-  hiddenFields?: string[];
-  /** คนที่ยังรับผิดชอบแต่เปิดการ์ดไม่ได้แล้ว · null = นับไม่ได้ */
-  unseenAssignees?: { userId: string; name: string }[] | null;
-  /** ใบสะท้อนบนบอร์ดอื่นที่ยังแสดงอยู่ */
-  activeMirrors?: number;
-  undoToken: string | null;
-};
-/** ผลข้างเคียงของการย้ายที่คนย้ายต้องรู้ */
-export type MovedNews = { unseen: string[]; dropped: string[]; hidden: string[]; created: string[]; mirrors: number };
-export const movedNews = (r: ApiMoved): MovedNews => ({ unseen: (r.unseenAssignees ?? []).map((x) => x.name), dropped: r.droppedLabels ?? [], hidden: r.hiddenFields ?? [], created: (r.createdLabels ?? []).map((x) => x.name), mirrors: r.activeMirrors ?? 0 });
-
 // ───────── หน้าแรก ─────────
 /** `sys` = ระบบที่แตะไอคอนเข้ามา (ร้านหนึ่งมีบอร์ดงานได้หลายใบ) ⇒ ใบนั้นใบเดียว · ไม่มี หรือไม่ใช่ใบของร้านนี้ (สลับร้านขณะจอเปิดค้าง · ใบถูกลบ) = ทุกใบ */
 export function systemsShown<T extends { id: string }>(all: T[], sys: string | null): T[] {
@@ -188,13 +163,13 @@ export type ApiHit = Omit<Hit, "systemId">;
 export const hitOf = (x: ApiHit): ApiHit => ({ id: x.id, title: x.title, boardId: x.boardId, boardName: x.boardName, columnName: x.columnName, dueAt: x.dueAt, completedAt: x.completedAt });
 export type ApiArchive = { cards: { id: string; title: string; archivedAt: string | null; archivedBy: { name: string } | null; columnName: string | null }[]; columns: { id: string; name: string; archivedAt: string | null; cardCount: number }[] };
 export const archiveOf = (r: ApiArchive): { cards: ArchCard[]; columns: ArchColumn[] } => ({
-  cards: r.cards.map((x) => ({ id: x.id, title: x.title, at: x.archivedAt, by: x.archivedBy?.name ?? null, column: x.columnName })),
+  cards: r.cards.map((x) => ({ id: x.id, title: x.title, at: x.archivedAt, by: x.archivedBy ? personName(x.archivedBy.name) : null, column: x.columnName })),
   columns: r.columns.map((x) => ({ id: x.id, name: x.name, at: x.archivedAt, cards: x.cardCount })),
 });
 /** op overview · `groups` ไม่มี = ไม่มีการ์ดตรงตัวกรองเลย */
 export type ApiOverview = { rows: { id: string; title: string; boardName: string; columnId: string; dueAt: string | null; assignees: { name: string }[] }[]; total: number; boards: { id: string; name: string; count: number }[]; groups?: { key: string; rowIds: string[] }[]; /** K3f · ยอดหลังกรอง */ filteredTotals?: { open: number; overdue: number; dueToday: number } };
 export const overviewOf = (r: ApiOverview): OvPage => ({
-  rows: r.rows.map((x) => ({ id: x.id, title: x.title, boardName: x.boardName, people: x.assignees.map((p) => p.name), dueAt: x.dueAt })),
+  rows: r.rows.map((x) => ({ id: x.id, title: x.title, boardName: x.boardName, people: x.assignees.map((p) => personName(p.name)), dueAt: x.dueAt })),
   total: r.total,
   ...(r.filteredTotals ? { totals: { open: r.filteredTotals.open, late: r.filteredTotals.overdue, today: r.filteredTotals.dueToday } } : {}),
   groups: Object.fromEntries((r.groups ?? []).map((g) => [g.key, g.rowIds])),
@@ -219,9 +194,9 @@ export function boardCanOf(v: Partial<Record<string, unknown>> | null | undefine
 export const hasMenuCan = (v: Partial<Record<string, unknown>> | null | undefined): boolean => typeof v?.rename === "boolean";
 
 // ───────── ตั้งค่าบอร์ด (K7a) ─────────
-/** boards.members.list — คืนอีเมลมาด้วย ตัดทิ้งตรงนี้ จอไม่ใช้ */
+/** boards.members.list — คืนอีเมลทั้งในช่อง email (ไม่รับ) และในช่องชื่อของคนที่ยังไม่ตั้งชื่อ */
 export type ApiMember = { userId: string; name: string; role: BoardRole; tenantRole: string };
-export const memberOf = (m: ApiMember): Member => ({ userId: m.userId, name: m.name, role: m.role, shop: m.tenantRole });
+export const memberOf = (m: ApiMember): Member => ({ userId: m.userId, name: personName(m.name, m.userId), role: m.role, shop: m.tenantRole });
 export const setLabelOf = (l: KbLabel & { cardCount?: number }): SetLabel => ({ id: l.id, name: l.name, color: l.color, cards: l.cardCount ?? null });
 
 /** สาขา (units.list) */

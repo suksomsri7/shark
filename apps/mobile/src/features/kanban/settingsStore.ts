@@ -5,8 +5,7 @@
 import type { ViewerCan } from "./boardStore";
 import type { Person } from "./cardStore";
 import type { BoardRole } from "./model";
-import { codeOf, inProgress, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
-import { isUnknownOp } from "./wire";
+import { codeOf, inProgress, RESYNC_MS, sendKeyed, statusOf, unanswered, isUnknownOp } from "./net";
 
 export type Sees = "PRIVATE" | "TENANT";
 /** `shop` = บทบาทในร้าน ("" = ยังไม่รู้ เพิ่งเพิ่ม) */

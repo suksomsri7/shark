@@ -9,6 +9,7 @@ import type { Place } from "./home";
 import { HomeStore, type HomeData, type HomeNotice, type HomeUndo, type NewTask } from "./homeStore";
 import { clearPlaces, readPlace, savePlace } from "./lastPlace";
 import { statusOf } from "./net";
+import { personName } from "./people";
 import { useKbT, type KbT } from "./strings";
 import { useBarTimer, type Bar } from "./useBoard";
 
@@ -166,7 +167,7 @@ export function useHome({ tenantId, sys, beside, counts }: { tenantId: string; s
     units: (): Promise<Unit[]> => kanbanApi.units({ tenantId, systemId: data.make?.systemId ?? "" }),
     focus,
     closeBar,
-    me: user ? { userId: user.id, name: user.name ?? user.email ?? "" } : null,
+    me: user ? { userId: user.id, name: personName(user.name, user.id) } : null,
     undo: () => {
       if (!bar?.undo) return;
       setBar(null);

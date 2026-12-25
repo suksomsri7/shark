@@ -1,7 +1,7 @@
 // ประโยคบนแถบหลังย้ายการ์ดไปบอร์ดอื่น — ล้วน (ข้อสอบ: apps/mobile/qc/kanban-k5d-logic.mjs)
 //   บรรทัดละเรื่อง · บอกเฉพาะเรื่องที่เกิดจริง เรียงตามที่คนย้ายต้องทำอะไรต่อ: ใครเปิดไม่ได้แล้ว → ของที่ไม่ตามมา → ยังแสดงที่อื่น → ป้ายที่เพิ่มให้
 import type { KbT } from "./strings";
-import type { MovedNews } from "./wire";
+import type { MovedNews } from "./cardStore";
 
 /** สองชื่อแรก แล้วบอกจำนวนที่เหลือ */
 const names = (t: KbT, l: string[]) => (l.length > 2 ? t("andMore", { names: l.slice(0, 2).join(", "), n: l.length - 2 }) : l.join(", "));

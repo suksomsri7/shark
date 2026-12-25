@@ -40,6 +40,15 @@ export function unanswered(e: unknown): boolean {
 /** เซิร์ฟเวอร์ยังทำคำสั่งคีย์นี้อยู่ */
 export const inProgress = (e: unknown) => codeOf(e) === "idempotency_in_progress";
 
+/** ประตูแอปบอกว่าไม่มีเส้นทางนี้ (src/lib/api/dispatch.ts · app-gateway.ts)
+ *  405 method_not_allowed = มีเส้นทางแต่คนละ method · 404 not_found = ไม่มีเส้นทาง
+ *  🔴 404 ของ "ไม่พบการ์ด/บอร์ด" ใช้รหัสเดียวกัน ⇒ แยกด้วยข้อความอังกฤษคงที่ของประตู */
+export function isUnknownOp(e: unknown): boolean {
+  if (statusOf(e) === 405) return codeOf(e) === "method_not_allowed";
+  const en = (e as { messageEn?: unknown } | null)?.messageEn;
+  return statusOf(e) === 404 && codeOf(e) === "not_found" && typeof en === "string" && /^No (API )?operation matches this path\.?$/.test(en);
+}
+
 const POLL_MS = 2000;
 const POLLS = 3;
 /** โหลดของจริงหลังคำสั่งล้มไม่สำเร็จ (เน็ตยังไม่กลับ) ⇒ ลองเองเป็นระยะ */
