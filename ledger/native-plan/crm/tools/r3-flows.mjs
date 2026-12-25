@@ -154,8 +154,130 @@ export const R3_SHOTS = [
   { name: "r3-tablet-invite", size: TAB, ...CALL("c2"), flow: "r3invite", iv: "yes" },
 ].map((x) => ({ ...x, r3: true }));
 
+export const R4_SHOTS = [
+  { name: "r4-edit-seq-contact", route: CR("c1"), flow: "r4editSeq", ed: { p: "crm.contact", id: "c1", path: "/contacts/c1", f: "phone", b: "0899999999", f2: "jobTitle" }, steps: NM },
+  { name: "r4-edit-seq-company", route: "/crm/n/co/f1?sys=crm1", flow: "r4editSeq", ed: { p: "crm.company", id: "f1", path: "/companies/f1", f: "phone", b: "076 999 999", f2: "industry" }, steps: [{ wait: "crm.company.name" }, { sleep: 600 }] },
+  { name: "r4-edit-seq-contact-dark", mode: "dark", route: CR("c1"), flow: "r4editSeq", ed: { p: "crm.contact", id: "c1", path: "/contacts/c1", f: "phone", b: "0899999999", f2: "jobTitle" }, steps: NM },
+  { name: "r4-edit-normal-contact", route: CR("c1"), flow: "r4editNormal", ed: { p: "crm.contact", id: "c1", path: "/contacts/c1", f: "phone", b: "0899999999" }, steps: NM },
+  { name: "r4-edit-normal-company", route: "/crm/n/co/f1?sys=crm1", flow: "r4editNormal", ed: { p: "crm.company", id: "f1", path: "/companies/f1", f: "phone", b: "076 999 999" }, steps: [{ wait: "crm.company.name" }, { sleep: 600 }] },
+  ...[["th", {}], ["dark", { mode: "dark" }]].map(([v, o]) => ({ name: `r4-fade-6ch-${v}`, route: CR("c12"), size: N, flow: "r4fade", ...o, steps: NM })),
+  { name: "r4-invite-lost-badge", ...CALL("c2"), flow: "r4inviteLost" },
+  { name: "r4-draft-reload", me: TWO, ...CALL("c2"), flow: "r3draft", dr: { jump: 0, reload: true } },
+  { name: "r4-draft-reload-3h01", me: TWO, ...CALL("c2"), flow: "r3draft", dr: { jump: 181, reload: true } },
+].map((x) => ({ ...x, r3: true }));
+
 // ───────── flow ─────────
 export const r3Flows = {
+  /** R4 ข้อ 1: คำตอบหาย → ปิดแผ่น → เปิดใหม่ (ถามค่าจริงค้าง) → ช่อง+ปุ่มล็อก → ค่าจริงมา → แก้ช่องอื่นช่องเดียว · แล้วแบบถามล้ม + ลองใหม่ */
+  async r4editSeq(h) {
+    const { p, id, path, f, b, f2 } = h.spec.ed, save = `${p}.edit.save`, fld = (k) => `${p}.edit.${k}`;
+    const open = async () => { await h.tap(`${p}.menu`); await h.tap(`${p}.menu.edit`); await h.wait(`${p}.edit-sheet`); await sleep(400); };
+    const lockState = () => h.page.evaluate((a) => { const g = (i) => document.querySelector(`[data-testid="${i}"]`); const off = (e) => !e || e.disabled === true || e.getAttribute("aria-disabled") === "true" || e.readOnly === true; return { checking: !!g(a.p + ".edit.checking"), stale: !!g(a.p + ".edit.stale"), retry: !!g(a.p + ".edit.stale-retry"), fieldOff: off(g(a.p + ".edit." + a.f)), field2Off: off(g(a.p + ".edit." + a.f2)), saveOff: off(g(a.p + ".edit.save")), val: g(a.p + ".edit." + a.f)?.value, txt: g(a.p + ".edit.checking")?.innerText ?? g(a.p + ".edit.stale")?.innerText ?? null }; }, { p, f, f2 });
+    const before = h.st.over?.[id]?.[f];
+    await open();
+    h.st.dropRe = new RegExp(`^PATCH ${path}`); h.st.getHold = true; // จอข้างหลังโหลดใหม่หลังไม่รู้ผล = ค้าง (ยังไม่รู้ค่าจริง)
+    await retype(h, fld(f), b); await h.tap(save); await sleep(2500);
+    ck(h, "ครั้งแรก: คำตอบหาย แต่เซิร์ฟเวอร์เก็บค่าใหม่แล้ว", h.st.over?.[id]?.[f] === b, { ก่อน: before ?? "(ค่าเริ่ม)", หลัง: h.st.over?.[id]?.[f] });
+    await dim(h, `${p}.edit-sheet`); await sleep(1000); h.st.dropRe = null;
+    // ── เปิดใหม่ ขณะคำขอถามค่าจริงยังค้าง ──
+    const g0 = contactGets(h, id);
+    await open(); await sleep(600);
+    const L = await lockState();
+    ck(h, "เปิดใหม่ระหว่างถามค่าจริง: ข้อความ 'ตรวจค่า' ขึ้น · ช่องที่เคยแก้ + ช่องอื่น + ปุ่มบันทึก ล็อกหมด", L.checking && L.fieldOff && L.field2Off && L.saveOff, L);
+    await h.shot(`${h.spec.name}-checking`);
+    const n0 = h.st.bodies.length;
+    await h.page.evaluate((s) => document.querySelector(s)?.click(), sel(save)); await sleep(300);
+    try { await h.page.type(sel(fld(f2)), "x", { delay: 20 }); } catch {}
+    await sleep(500);
+    ck(h, "ระหว่างล็อก: กดบันทึก/พิมพ์ = ไม่มีคำขอ ไม่มีตัวอักษรเข้า", h.st.bodies.length === n0 && (await h.page.$eval(sel(fld(f2)), (e) => e.value)) !== "x", { คำขอใหม่: h.st.bodies.length - n0 });
+    h.st.getHold = false; h.release(); await sleep(2000);
+    const U = await lockState();
+    ck(h, "ค่าจริงมา: ปลดล็อก · ช่องเบอร์แสดงค่าบนเซิร์ฟเวอร์ (ค่าใหม่)", !U.checking && !U.fieldOff && !U.saveOff && U.val === b, U);
+    await h.shot(`${h.spec.name}-unlocked`);
+    const n1 = h.st.bodies.length;
+    await retype(h, fld(f2), "แก้ช่องอื่น"); await h.tap(save); await sleep(1500);
+    const sent = vals(h, n1);
+    ck(h, "แก้ตำแหน่ง/ช่องอื่นอย่างเดียว: body ไม่มีช่องเบอร์", sent.length === 1 && same(sent[0], { [f2]: "แก้ช่องอื่น" }) && !(f in (sent[0] ?? {})), sent);
+    ck(h, "เบอร์บนเซิร์ฟเวอร์จำลองยังเป็นค่าใหม่", h.st.over?.[id]?.[f] === b && h.st.over?.[id]?.[f2] === "แก้ช่องอื่น", h.st.over?.[id]);
+    ck(h, "แผ่นปิดหลังบันทึกสำเร็จ", !(await h.has(`${p}.edit-sheet`)));
+    // ── ลำดับสอง: ไม่รู้ผลอีกรอบ แล้วถามค่าจริงล้ม ──
+    await open();
+    h.st.dropRe = new RegExp(`^PATCH ${path}`); h.st.getHold = true;
+    await retype(h, fld(f2), "รอบสอง"); await h.tap(save); await sleep(2500);
+    await dim(h, `${p}.edit-sheet`); await sleep(900); h.st.dropRe = null;
+    h.st.rules.push({ re: new RegExp(`^GET ${path}($|\\?)`), status: 500, code: "internal", th: "ขัดข้อง" });
+    await open(); await sleep(2500);
+    const S = await lockState();
+    ck(h, "ถามค่าจริงล้ม: ข้อความ + ปุ่ม 'ลองใหม่' · ยังล็อก", S.stale && S.retry && S.saveOff && S.fieldOff, S);
+    await h.shot(`${h.spec.name}-stale`);
+    h.st.rules.length = 0; h.st.getHold = false;
+    await h.page.evaluate((s) => document.querySelector(s)?.click(), sel(`${p}.edit.stale-retry`)); await sleep(2000);
+    const R = await lockState();
+    ck(h, "กด 'ลองใหม่' แล้วค่าจริงมา: ปลดล็อก", !R.stale && !R.checking && !R.saveOff && !R.field2Off, R);
+    const n2 = h.st.bodies.length;
+    await retype(h, fld(f), "999"); await h.tap(save); await sleep(1500);
+    ck(h, "หลังลองใหม่: ส่งเฉพาะช่องที่พิมพ์ (ช่องรอบสอง f2 ที่ผู้ใช้ไม่ได้พิมพ์ในแผ่นนี้ไม่ถูกส่งซ้ำถ้าค่าบนเซิร์ฟเวอร์ตรง)", vals(h, n2).length === 1 && Object.keys(vals(h, n2)[0] ?? {}).every((k) => k === f), vals(h, n2));
+  },
+  /** R4: กรณีปกติ — ไม่มีอะไรค้าง เปิดแล้วแก้ได้ทันที ไม่มีคำขอโหลดเพิ่ม */
+  async r4editNormal(h) {
+    const { p, id, path, f, b } = h.spec.ed;
+    const g0 = contactGets(h, id);
+    await h.tap(`${p}.menu`); await h.tap(`${p}.menu.edit`); await h.wait(`${p}.edit-sheet`);
+    const t0 = Date.now(); await sleep(150);
+    const L = await h.page.evaluate((a) => { const g = (i) => document.querySelector(`[data-testid="${i}"]`); return { checking: !!g(a.p + ".edit.checking"), stale: !!g(a.p + ".edit.stale"), off: g(a.p + ".edit." + a.f)?.disabled === true || g(a.p + ".edit.save")?.getAttribute("aria-disabled") === "true" }; }, { p, f });
+    await sleep(1500);
+    ck(h, "ไม่มีอะไรค้าง: เปิดแล้วไม่ล็อก ไม่มีข้อความตรวจค่า", !L.checking && !L.stale && !L.off, L);
+    ck(h, "ไม่มีคำขอโหลดเพิ่มตอนเปิดแผ่น", contactGets(h, id) - g0 === 0, { getsAdded: contactGets(h, id) - g0 });
+    const n0 = h.st.bodies.length;
+    await retype(h, `${p}.edit.${f}`, b); await h.shot(h.spec.name); await h.tap(`${p}.edit.save`); await sleep(1500);
+    ck(h, "แก้แล้วบันทึกได้ทันที ส่งช่องเดียว", vals(h, n0).length === 1 && same(vals(h, n0)[0], { [f]: b }), vals(h, n0));
+  },
+  /** R4 ข้อ 3: 6 ช่องทาง 360×740 — ส่วนจางที่ขอบล่าง */
+  async r4fade(h) {
+    await h.tap("crm.contact.menu"); await h.tap("crm.contact.menu.consent"); await h.wait("crm.contact.consent-sheet");
+    await gone(h.page, "crm.contact.consent.checking"); await sleep(700);
+    const geo = () => h.page.evaluate(() => { const g = (i) => document.querySelector(`[data-testid="${i}"]`), r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.y), Math.round(b.right), Math.round(b.bottom)]; }; const l = g("crm.contact.consent.list"); return { list: r(l), scroll: l ? [Math.round(l.scrollTop), l.clientHeight, l.scrollHeight] : null, more: r(g("crm.contact.consent.list.more")), vh: innerHeight, rows: Object.fromEntries(["EMAIL", "LINE", "SMS", "PUSH", "PHONE", "WHATSAPP"].map((c) => [c, r(g(`crm.contact.consent.${c}`))])) }; });
+    const a = await geo();
+    ck(h, "ยังมีต่อ: ส่วนจาง (list.more) ขึ้นที่ขอบล่างของรายการ", !!a.more && a.scroll[2] > a.scroll[1] + 1, a);
+    await h.shot(h.spec.name);
+    // แถว/ปุ่มที่จุดกลางอยู่ใต้ส่วนจาง
+    const under = await h.page.evaluate(() => { const m = document.querySelector('[data-testid="crm.contact.consent.list.more"]'); if (!m) return null; const mb = m.getBoundingClientRect(); const out = []; for (const e of document.querySelectorAll('[data-testid^="crm.contact.consent."][data-testid$=".yes"],[data-testid^="crm.contact.consent."][data-testid$=".no"]')) { const b = e.getBoundingClientRect(); const cy = b.y + b.height / 2; if (cy > mb.top && cy < mb.bottom && b.bottom <= innerHeight) { const hit = document.elementFromPoint(b.x + b.width / 2, cy); out.push({ id: e.getAttribute("data-testid"), x: b.x + b.width / 2, y: cy, reach: e.contains(hit) || (hit && hit.contains(e)) }); } } return { fade: [Math.round(mb.top), Math.round(mb.bottom)], out }; });
+    ck(h, "มีปุ่มที่จุดกลางอยู่ใต้ส่วนจาง และจุดนั้นกดถึงปุ่ม (ส่วนจางไม่บัง)", !!under && under.out.length > 0 && under.out.every((x) => x.reach), under);
+    const tgt = under?.out.find((x) => /\.yes$/.test(x.id) && !/optout|tracking/.test(x.id)) ?? under?.out[0];
+    if (tgt) {
+      const row = tgt.id.split(".").slice(-2)[0], yes = /\.yes$/.test(tgt.id), n0 = h.st.bodies.length;
+      await h.page.mouse.click(tgt.x, tgt.y); await sleep(1500);
+      ck(h, `กดปุ่มใต้ส่วนจาง (${tgt.id}): ส่งค่าถูก`, vals(h, n0).length === 1 && same(vals(h, n0)[0], expect(row, yes)), vals(h, n0));
+      await h.shot(`${h.spec.name}-pressed`);
+    }
+    await h.page.evaluate(() => { const l = document.querySelector('[data-testid="crm.contact.consent.list"]'); l.scrollTop = l.scrollHeight; }); await sleep(600);
+    const e = await geo();
+    ck(h, "เลื่อนถึงสุด: ส่วนจางหาย · แถวสุดท้ายพ้นขอบล่าง", !e.more && e.rows.WHATSAPP && e.rows.WHATSAPP[3] <= e.vh, e);
+    await h.shot(`${h.spec.name}-end`);
+    await h.page.evaluate(() => { const l = document.querySelector('[data-testid="crm.contact.consent.list"]'); l.scrollTop = 0; }); await sleep(600);
+    const t = await geo();
+    ck(h, "เลื่อนกลับบนสุด: ส่วนจางกลับมา", !!t.more, t.more);
+  },
+  /** R4 ข้อ 2: บันทึกสายสำเร็จ → ชวน → เปลี่ยน → คำตอบหาย → กดอีกครั้ง ⇒ ป้ายหลังจอเป็น "ติดต่อแล้ว" + วรรครอบชื่อ */
+  async r4inviteLost(h) {
+    const I = "crm.call.invite", badge = () => h.page.evaluate(() => [...document.querySelectorAll("div,span")].filter((e) => e.children.length === 0 && ["ใหม่", "ติดต่อแล้ว", "New", "Contacted"].includes(e.innerText?.trim())).map((e) => e.innerText.trim()));
+    await h.tap("crm.call.outcome.0"); await h.type("crm.call.note", "โน้ตสายทดสอบ R4");
+    const n0 = h.st.bodies.length;
+    await h.tap("crm.call.save"); await h.wait(`${I}.yes`); await sleep(800);
+    const q = await h.text(I);
+    ck(h, "ข้อความคำชวนมีวรรครอบชื่อ", /เปลี่ยนสถานะ \S.* เป็น/.test(q), q.split("\n").filter(Boolean));
+    ck(h, "ก่อนเปลี่ยน ป้ายหลังจอ = ใหม่", (await badge()).includes("ใหม่"), await badge());
+    await h.shot(`${h.spec.name}-ask`);
+    h.st.dropRe = /lead-status/;
+    await h.tap(`${I}.yes`); await sleep(2500);
+    ck(h, "เปลี่ยนครั้งแรก: เซิร์ฟเวอร์เก็บแล้ว แต่คำตอบหาย ข้อความแจ้งในแผ่น", h.st.over?.c2?.leadStatus === "CONTACTED" && !!(await h.text(`${I}.error`)), await h.text(`${I}.error`));
+    await h.shot(`${h.spec.name}-lost`);
+    h.st.dropRe = null;
+    await h.tap(`${I}.yes`); await sleep(2200);
+    const bg = await badge();
+    ck(h, "กดอีกครั้ง: แผ่นปิด ป้ายหลังจอ = ติดต่อแล้ว (ไม่ใช่ใหม่)", !(await h.has("crm.call.sheet")) && bg.includes("ติดต่อแล้ว") && !bg.includes("ใหม่"), { ป้าย: bg, คำขอ: vals(h, n0).map((x) => JSON.stringify(x)) });
+    await h.shot(`${h.spec.name}-done`);
+  },
   async r3checking(h) {
     h.st.getHold = true;
     const g0 = contactGets(h, "c1");
@@ -334,6 +456,7 @@ export const r3Flows = {
     await h.shot(`${h.spec.name}-bar`);
     h.st.dropRe = null;
     await open();
+    if (process.env.R4 === "1") { const lk = await h.has(`${p}.edit.checking`); ck(h, "R4: เปิดแผ่นใหม่ขณะยังไม่รู้ค่าจริง = ช่องล็อก + ข้อความตรวจค่า", lk, lk); h.st.getHold = false; h.release(); await sleep(1800); }
     const v = await h.page.$eval(sel(box), (e) => e.value);
     if (late) ck(h, "เปิดแผ่นใหม่: สิ่งที่พิมพ์กลับมา", v === b, v); else ck(h, "ปิดแผ่นหลังเห็นข้อความไม่รู้ผล แล้วเปิดใหม่: ค่าในช่อง", true, v);
     const n1 = h.st.bodies.length;
@@ -491,6 +614,7 @@ export const r3Flows = {
     h.st.rules.push({ re: /^POST \/activities\/calls/, status: 500, delay: 2500 });
     await h.page.click(sel("crm.call.save")); await sleep(500);
     await go("/crm/tasks"); await sleep(6000); h.st.rules.length = 0;
+    if (h.spec.dr.reload) { await h.page.reload({ waitUntil: "load" }); await sleep(4500); }
     ck(h, "นอกโซน: แผ่นไม่ขึ้น", !(await h.has("crm.call.sheet")), { url: h.page.url().replace(/^https?:\/\/[^/]+/, ""), ส่งสาย: vals(h, 0).length, จอ: (await h.body()).slice(-160) });
     await h.shot(`${h.spec.name}-away`);
     if (jump) await h.page.evaluate((m) => { globalThis.__jump = m * 60000; }, jump);

@@ -10,7 +10,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { R3, R3_SHOTS, patchDist, r3Flows, r3Mock } from "./r3-flows.mjs"; // รอบ R3 (SHOTS=r3 · QC_DIST = ผล expo-export ที่ไม่ได้แก้ซอร์ส)
+import { R3, R3_SHOTS, R4_SHOTS, patchDist, r3Flows, r3Mock } from "./r3-flows.mjs"; // รอบ R3 (SHOTS=r3 · QC_DIST = ผล expo-export ที่ไม่ได้แก้ซอร์ส)
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../../../..");
@@ -54,7 +54,7 @@ const FIRMS = [
 ];
 const DEALS_C1 = [{ id: "d1", title: "ทริปดำน้ำกรุ๊ป 12 คน", stageName: "เสนอราคา", kind: "OPEN", valueSatang: 9600000 }, { id: "n1", title: "ทริปบริษัทประจำปี", stageName: "ลูกค้าใหม่", kind: "OPEN", valueSatang: 6000000 }];
 const CH = (e, l, sm) => [{ channel: "EMAIL", label: "อีเมล", granted: e }, { channel: "LINE", label: "LINE", granted: l }, { channel: "SMS", label: "SMS", granted: sm }];
-const consent0 = () => ({ c1: { optOut: false, trackingOptOut: false, memberLinked: false, channels: CH(true, null, false) }, c3: { optOut: true, trackingOptOut: true, memberLinked: false, channels: CH(false, null, true) }, c10: { optOut: false, trackingOptOut: false, memberLinked: true, channels: CH(true, null, null) }, c11: { optOut: false, trackingOptOut: false, memberLinked: false, channels: CH(false, null, null) } });
+const consent0 = () => ({ c1: { optOut: false, trackingOptOut: false, memberLinked: false, channels: CH(true, null, false) }, c3: { optOut: true, trackingOptOut: true, memberLinked: false, channels: CH(false, null, true) }, c10: { optOut: false, trackingOptOut: false, memberLinked: true, channels: CH(true, null, null) }, c11: { optOut: false, trackingOptOut: false, memberLinked: false, channels: CH(false, null, null) }, c12: { optOut: false, trackingOptOut: false, memberLinked: false, channels: [["EMAIL", "อีเมล", true], ["LINE", "LINE", null], ["SMS", "เอสเอ็มเอส", false], ["PUSH", "แจ้งเตือนในแอป", null], ["PHONE", "โทรศัพท์", null], ["WHATSAPP", "WhatsApp", null]].map(([channel, label, granted]) => ({ channel, label, granted })) } });
 const DEAL_D1 = { deal: { id: "d1", title: "ทริปดำน้ำกรุ๊ป 12 คน", valueSatang: 9600000, stageId: "s1", expectedCloseAt: null, nextStep: null }, stages: [{ id: "s1", name: "ลูกค้าใหม่", kind: "OPEN" }, { id: "s2", name: "เสนอราคา", kind: "OPEN" }, { id: "s3", name: "ปิดการขาย", kind: "WON" }], lines: [], timeline: [], company: { name: "อันดามัน ทัวร์" }, contact: { id: "c1", name: "คุณมานพ ศรีสุข" }, owner: { name: "ธนา" }, lostReason: null };
 const c360 = (p, o = {}) => ({ contact: p, owner: { id: p.ownerUserId, name: p.ownerName }, company: p.companyId ? { id: p.companyId, name: p.companyName } : null, deals: p.id === "c1" ? DEALS_C1 : [], timeline: Array.from({ length: p.id === "c1" ? 12 : 3 }, (_, i) => ({ i })), consent: o.consent ?? { memberLinked: !!o.member, optOut: false, trackingOptOut: false, channels: [{ channel: "EMAIL", label: "อีเมล", granted: true }, { channel: "LINE", label: "LINE", granted: null }] } });
 const f360 = (f) => ({ company: { ...f, phone: "076 123 456", email: "info@andaman.co", ownerUserId: "u1" }, owner: { id: "u1", name: "ธนา" }, kpis: { openDealCount: 2, wonDealCount: 3, wonValueSatang: 15600000, outstandingSatang: 3850000 }, contacts: [{ contactId: "c1", name: "คุณมานพ ศรีสุข", roleLabel: "ผู้ติดต่อหลัก", jobTitle: "ผู้จัดการ", isPrimary: true, channel: "PHONE" }, { contactId: "c7", name: "คุณนิดา", roleLabel: "ผู้ติดต่อ", jobTitle: "บัญชี", isPrimary: false, channel: "PHONE" }, { contactId: "c10", name: "คุณปรีชา", roleLabel: "ผู้ติดต่อ", jobTitle: null, isPrimary: false, channel: "EMAIL" }], deals: DEALS_C1, documents: [1, 2, 3, 4], timeline: Array.from({ length: 21 }, (_, i) => ({ i })), accountLinked: true });
@@ -141,8 +141,10 @@ const SHOTS = [
   { name: "r2-Contact", mock: "Contact", route: CT, steps: [{ wait: "crm.contact.name" }, { sleep: 900 }] },
   { name: "r2-Company", mock: "Company", route: CO, steps: [{ wait: "crm.company.name" }, { sleep: 900 }] },
 ];
-SHOTS.push(...R3_SHOTS);
-const ONLY = process.env.SHOTS ? (/^r3/.test(process.env.SHOTS) ? { has: (n) => process.env.SHOTS.split(",").some((p) => n.startsWith(p.trim())) } : process.env.SHOTS === "r2" ? { has: (n) => n.startsWith("r2-") } : process.env.SHOTS.startsWith("r2-") ? { has: (n) => process.env.SHOTS.split(",").some((p) => n.startsWith(p.trim())) } : new Set(process.env.SHOTS.split(",").map((s) => s.trim()))) : null;
+// รอบ R4 (R4=1): ฉากของ R3 ทั้งชุดเปลี่ยนชื่อเป็น r4- + ฉากเพิ่มของ R4
+const R4 = process.env.R4 === "1";
+if (R4) SHOTS.push(...R3_SHOTS.map((x) => ({ ...x, name: x.name.replace(/^r3-/, "r4-") })), ...R4_SHOTS); else SHOTS.push(...R3_SHOTS);
+const ONLY = process.env.SHOTS ? (/^r[34]/.test(process.env.SHOTS) ? { has: (n) => process.env.SHOTS.split(",").some((p) => n.startsWith(p.trim())) } : process.env.SHOTS === "r2" ? { has: (n) => n.startsWith("r2-") } : process.env.SHOTS.startsWith("r2-") ? { has: (n) => process.env.SHOTS.split(",").some((p) => n.startsWith(p.trim())) } : new Set(process.env.SHOTS.split(",").map((s) => s.trim()))) : null;
 
 const SESSION_WEB = `// QC ONLY PATCH: web export ไม่มี SecureStore → localStorage
 const get = async (k: string) => (typeof localStorage === "undefined" ? null : localStorage.getItem(k));
@@ -677,7 +679,7 @@ try {
       if (m === "GET" && r === "/contacts/search") return ok({ items: PEOPLE.map((c) => ({ id: c.id, name: c.name, companyName: c.companyName })), nextCursor: null });
       if (m === "GET" && (x = /^\/contacts\/([^/]+)$/.exec(r))) {
         if (spec.mockApi === "hang") return;
-        const c = [...PEOPLE, OTHER, HIDDEN, person("c7", "คุณนิดา"), person("c10", "คุณสมาชิก ผูกบัญชี", { lead: "CONTACTED" }), person("c11", "คุณแพรวา ไม่มีช่อง", { lead: "CONTACTED" })].find((k) => k.id === x[1]);
+        const c = [...PEOPLE, OTHER, HIDDEN, person("c7", "คุณนิดา"), person("c10", "คุณสมาชิก ผูกบัญชี", { lead: "CONTACTED" }), person("c11", "คุณแพรวา ไม่มีช่อง", { lead: "CONTACTED" }), person("c12", "คุณหกช่อง", { lead: "CONTACTED" })].find((k) => k.id === x[1]);
         if (!c) return E(404, "not_found", "ไม่พบลูกค้า");
         const build = () => {
           const cs = st.consent[c.id];
@@ -801,7 +803,7 @@ try {
   for (const [k, v] of Object.entries(R2)) { if (Array.isArray(v)) { const names = new Set(v.map((x) => x.key ?? x.shot ?? x.what)); m[k] = [...(old[k] ?? []).filter((x) => !names.has(x.key ?? x.shot ?? x.what)), ...v]; } else if (v) m[k] = v; }
   writeFileSync(f, JSON.stringify(m, null, 1));
 }
-if (R3.length) { const f = join(OUT, "r3-mock.json"); const old = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : []; const names = new Set(R3.map((x) => x.shot)); writeFileSync(f, JSON.stringify([...old.filter((x) => !names.has(x.shot)), ...R3], null, 1)); }
+if (R3.length) { const f = join(OUT, R4 ? "r4-mock.json" : "r3-mock.json"); const old = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : []; const names = new Set(R3.map((x) => x.shot)); writeFileSync(f, JSON.stringify([...old.filter((x) => !names.has(x.shot)), ...R3], null, 1)); }
 const prev = existsSync(join(OUT, "summary.json")) ? JSON.parse(readFileSync(join(OUT, "summary.json"), "utf8")).results ?? [] : [];
 const merged = [...prev.filter((p) => !results.some((r) => r.name === p.name)), ...results];
 writeFileSync(join(OUT, "summary.json"), JSON.stringify({ generatedAt: new Date().toISOString(), now: NOW, results: merged }, null, 1));
