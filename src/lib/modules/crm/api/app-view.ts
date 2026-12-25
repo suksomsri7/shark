@@ -7,8 +7,7 @@ import type { ApiActor } from "@/lib/api/actor";
 import type { AppGuard, AppOpen } from "@/lib/api/app-access";
 import { assignableOwners } from "../deals";
 import { hiddenFieldKeys } from "../object-schema";
-import { thaiSearchVariants } from "../thai-text";
-import { crmActorOf, crmCtxOf } from "./actor";
+import { crmActorOf, crmCtxOf, searchNamesOnly } from "./actor";
 import { crmApiError } from "./http-errors";
 import { maskPiiDeep } from "./serialize";
 
@@ -53,36 +52,30 @@ export const dealAsOnWeb: Filter = async (data, ctx) => {
   return asAllowed({ ...rest, history: rows }, ctx);
 };
 
-/** แถวที่ "ชื่อ" (หลังปิดเบอร์/อีเมลแล้ว) ตรงคำค้น */
-function byNameOnly(rows: Row[], q: unknown): Row[] {
-  const words = thaiSearchVariants(String(q ?? "").trim()).map((w) => w.toLowerCase());
-  return rows.filter((x) => [x.name, x.firstName, x.lastName].some((s) => typeof s === "string" && words.some((w) => s.toLowerCase().includes(w))));
-}
+/**
+ * คนที่ดูเบอร์/อีเมลไม่ได้ ค้นลูกค้าได้จากชื่อที่ตาเห็นเท่านั้น — ตัดตั้งแต่ในคำค้นของฐานข้อมูล
+ * 🔴 ห้ามย้ายไปตัดใน `filter`: ตัดหลังแบ่งหน้า ⇒ จำนวนแถวและ `nextCursor` ยังบอกได้ว่าเบอร์ตรง
+ */
+export const searchWhatIsShown: AppGuard = async ({ actor, input }) => {
+  if (input.q && (await contactHidden(actor))) searchNamesOnly(actor);
+};
 
 const FOUND_KEYS = [
   "id", "name", "firstName", "lastName", "phone", "email", "jobTitle", "companyId", "companyName", "lifecycleStage", "leadStatus", "scoreBand",
   "ownerUserId", "ownerName", "tags", "marketingOptOut", "lastActivityAt", "createdAt",
 ];
-/** ผลค้นลูกค้า = ช่องที่หน้ารายชื่อแสดง · คนที่ดูเบอร์/อีเมลไม่ได้: เหลือเฉพาะแถวที่ "ชื่อ" ตรงคำค้น (ค้นด้วยเบอร์แล้วเจอ = ยืนยันเบอร์ที่ปิดไว้) */
+/** ผลค้นลูกค้า = ช่องที่หน้ารายชื่อแสดง */
 export const contactsFound: Filter = async (data, ctx) => {
   const items = isRow(data) && Array.isArray(data.items) ? data.items.filter(isRow) : [];
-  let rows = items.map((x) => Object.fromEntries(FOUND_KEYS.filter((k) => k in x).map((k) => [k, x[k]]))) as Row[];
-  if (await contactHidden(ctx.actor)) rows = byNameOnly(maskPiiDeep(rows) as Row[], ctx.input.q);
-  return withoutStaffEmail({ items: rows, nextCursor: null });
+  const rows = items.map((x) => Object.fromEntries(FOUND_KEYS.filter((k) => k in x).map((k) => [k, x[k]])));
+  return asAllowed({ items: rows, nextCursor: null }, ctx);
 };
 
-/** รายชื่อลูกค้า (`contacts.list`) — ช่องเท่าเดิม · มีคำค้นและดูเบอร์/อีเมลไม่ได้ = เหลือเฉพาะแถวที่ชื่อตรง (หน้าอาจสั้นลง แต่ `nextCursor` ยังเดินต่อได้) */
-export const contactsListed: Filter = async (data, ctx) => {
-  const out = (await asAllowed(data, ctx)) as Row;
-  if (!ctx.input.q || !Array.isArray(out.items) || !(await contactHidden(ctx.actor))) return out;
-  return { ...out, items: byNameOnly(out.items.filter(isRow), ctx.input.q) };
-};
-
-/** ค้นทุกชนิดในครั้งเดียว (`search`) — กลุ่มลูกค้าใช้กติกาเดียวกัน (ไม่มีเบอร์ในคำตอบ แต่ "เจอ" ก็ยืนยันเบอร์ได้) */
-export const everythingFound: Filter = async (data, ctx) => {
-  const out = (await asAllowed(data, ctx)) as Row;
-  if (!Array.isArray(out.contacts) || !(await contactHidden(ctx.actor))) return out;
-  return { ...out, contacts: byNameOnly(out.contacts.filter(isRow), ctx.input.q) };
+/** คำสั่งเขียนที่คืนลูกค้าทั้งแถว: หน้าเว็บบอกแค่ว่า "ผูกจากแชทแล้ว" ⇒ ไม่ส่งรหัส LINE และรหัสตัวตนกลาง */
+export const contactAsOnWeb: Filter = async (data, ctx) => {
+  if (!isRow(data) || !isRow(data.contact)) return asAllowed(data, ctx);
+  const { partyId: _party, lineUserId: _line, ...contact } = data.contact;
+  return asAllowed({ ...data, contact }, ctx);
 };
 
 /** บริษัท: รหัสตัวตนกลางและรหัสผู้ติดต่อบัญชีเป็นของภายใน — หน้าเว็บไม่แสดง */
@@ -98,15 +91,17 @@ export const companyAsOnWeb: Filter = async (data, ctx) => {
 };
 
 /** ผู้รับที่เลือกได้ = คนในรายการของ `deals.owners.list` (รับคำเชิญแล้ว + ใช้ CRM ได้) — คนอื่น 422 ข้อความเดียว ไม่บอกว่าเขาเป็นใคร */
-const assignable = (key: string): AppGuard => async ({ actor, input }) => {
+const assignable = (key: string, rule?: string): AppGuard => async ({ actor, input }) => {
   const to = input[key];
-  if (typeof to !== "string" || !to) return;
+  if (typeof to !== "string" || !to || to === rule) return;
   if ((await assignableOwners(crmCtxOf(actor), crmActorOf(actor))).some((p) => p.id === to)) return;
   const th = "ผู้ดูแลที่เลือกยังใช้ระบบ CRM ของร้านนี้ไม่ได้ — เลือกคนอื่นจากรายชื่อ";
   throw crmApiError(422, "validation", th, "The chosen owner is not an active CRM user of this shop.", undefined, [{ path: key, message: th }]);
 };
 export const ownerCanUseCrm = assignable("ownerUserId");
 export const userCanUseCrm = assignable("userId");
+/** ลูกค้าใหม่ส่ง `auto` ได้ = ให้กฎมอบหมายของร้านเลือก */
+export const newContactOwnerCanUseCrm = assignable("ownerUserId", "auto");
 
 /** ที่มาของความยินยอมที่พนักงานบันทึก = STAFF เท่านั้น (เท่าปุ่มเว็บ) — ค่าปริยายของ op คือ "ระบบภายนอก" จึงต้องส่งมาให้ชัด */
 export const recordedByStaff: AppGuard = ({ input }) => {

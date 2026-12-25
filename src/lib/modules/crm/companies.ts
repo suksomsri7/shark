@@ -906,6 +906,19 @@ async function simpleUpdate(
   body: (tx: Tx, row: CrmCompany) => Promise<{ before?: unknown; after?: unknown; changed: boolean }>,
   opts: { live?: boolean; treeLock?: boolean } = {},
 ): Promise<CompanyDto> {
+  await applyUpdate(ctx, actor, id, action, changedKeys, body, opts);
+  return toDto(await loadCompany(ctx, actor, id));
+}
+
+async function applyUpdate(
+  ctx: CompaniesCtx,
+  actor: MemberActor,
+  id: string,
+  action: string,
+  changedKeys: string[],
+  body: (tx: Tx, row: CrmCompany) => Promise<{ before?: unknown; after?: unknown; changed: boolean }>,
+  opts: { live?: boolean; treeLock?: boolean },
+): Promise<void> {
   const current = await loadCompany(ctx, actor, id, prisma, { live: opts.live ?? true });
   let audit: { before?: unknown; after?: unknown; changed: boolean } = { changed: false };
   await prisma.$transaction(async (tx) => {
@@ -918,7 +931,6 @@ async function simpleUpdate(
   if (audit.changed) {
     await writeAudit({ tenantId: ctx.tenantId, actorId: ctx.actorUserId, action, targetType: "CrmCompany", targetId: current.id, before: audit.before, after: audit.after });
   }
-  return toDto(await loadCompany(ctx, actor, current.id));
 }
 
 /** AUDIT-CLASS X9: เก็บถาวร = ยืนยัน + เหตุผล · แถวคงอยู่ (archivedAt) · แคชของผู้ติดต่อไม่ชี้บริษัทที่เก็บแล้ว */
@@ -984,17 +996,30 @@ export async function restoreCompany(ctx: CompaniesCtx, actor: MemberActor, id: 
   return toDto(await loadCompany(ctx, a, current.id));
 }
 
-export async function setOwner(ctx: CompaniesCtx, actor: MemberActor, id: string, userId: string | null): Promise<CompanyDto> {
+async function changeOwner(ctx: CompaniesCtx, actor: MemberActor, id: string, userId: string | null): Promise<MemberActor> {
   const a = await enter(ctx, actor);
   await loadCompany(ctx, a, id, prisma, { live: true });
   need(a, "crm.company.update");
   const next = str(userId);
   if (next) await assertMember(ctx, next);
-  return simpleUpdate(ctx, a, id, "crm.company.owner", ["ownerUserId"], async (tx, row) => {
+  await applyUpdate(ctx, a, id, "crm.company.owner", ["ownerUserId"], async (tx, row) => {
     if ((row.ownerUserId ?? null) === next) return { changed: false };
     await tx.crmCompany.update({ where: { id: row.id }, data: { ownerUserId: next } });
     return { changed: true, before: { ownerUserId: row.ownerUserId }, after: { ownerUserId: next } };
-  });
+  }, {});
+  return a;
+}
+
+export async function setOwner(ctx: CompaniesCtx, actor: MemberActor, id: string, userId: string | null): Promise<CompanyDto> {
+  const a = await changeOwner(ctx, actor, id, userId);
+  return toDto(await loadCompany(ctx, a, id));
+}
+
+/** native C2a-R1 ▸ เหมือน `setOwner` แต่โอนแล้วผู้กดมองไม่เห็นบริษัทอีก = null (โอนสำเร็จ) — `setOwner` โยน NOT_FOUND ทั้งที่บันทึกแล้ว ◂ */
+export async function handOverCompany(ctx: CompaniesCtx, actor: MemberActor, id: string, userId: string | null): Promise<CompanyDto | null> {
+  const a = await changeOwner(ctx, actor, id, userId);
+  const row = await prisma.crmCompany.findFirst({ where: { AND: [await companyWhere(ctx, a), { id: str(id) ?? "" }] } });
+  return row ? toDto(row) : null;
 }
 
 /**

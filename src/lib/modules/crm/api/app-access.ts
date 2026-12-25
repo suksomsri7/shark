@@ -4,7 +4,7 @@
 // 🔴 `undecided` = ยังไม่มีใครเทียบกับปุ่มเว็บ (งานของ session CRM) — ประตูตอบ 404 · พอร์ทัลลูกค้าอยู่คนละทะเบียน (`PORTAL_OPS`) ไม่ผ่านประตูนี้
 
 import type { AppAccessTable } from "@/lib/api/app-access";
-import { asAllowed, companyAsOnWeb, contactsFound, contactsListed, dealAsOnWeb, everythingFound, ownerCanUseCrm, recordedByStaff, userCanUseCrm } from "./app-view";
+import { asAllowed, companyAsOnWeb, contactAsOnWeb, contactsFound, dealAsOnWeb, newContactOwnerCanUseCrm, ownerCanUseCrm, recordedByStaff, searchWhatIsShown, userCanUseCrm } from "./app-view";
 
 /** ฟอร์มเปิดดีลของเว็บไม่มีช่องพวกนี้ — ใส่ได้เมื่อมีคีย์ของปุ่มที่ใช้แก้ช่องนั้นทีหลัง · ผู้ร่วมดูแลไม่มีปุ่มบนเว็บ (ใส่แล้วคนนั้นเห็นดีล) = ไม่รับ */
 const NEW_DEAL = {
@@ -14,9 +14,9 @@ const NEW_DEAL = {
 export const CRM_APP_ACCESS: AppAccessTable = {
   open: {
     "ping": { input: "", web: "lib/modules/crm/access.ts:72 crmCan" },
-    "contacts.list": { input: "companyId cursor includeArchived leadStatus owner q scoreBand sort source stage take team", web: "app/app/sys/[id]/crm/contacts/page.tsx:110 listContacts", filter: contactsListed },
+    "contacts.list": { input: "companyId cursor includeArchived leadStatus owner q scoreBand sort source stage take team", web: "app/app/sys/[id]/crm/contacts/page.tsx:110 listContacts", precondition: searchWhatIsShown, filter: asAllowed },
     "contacts.get": { input: "", web: "app/app/sys/[id]/crm/contacts/[contactId]/page.tsx:76 getContact360", filter: asAllowed },
-    "contacts.create": { input: "companyId department email fields firstName force jobTitle lastName lineUserId ownerUserId phone sourceChannel sourceDetail sourceKind tags titleTh", web: "lib/modules/crm/contacts-actions.ts:76 createContactAction", filter: asAllowed },
+    "contacts.create": { input: "companyId department email fields firstName force jobTitle lastName lineUserId ownerUserId phone sourceChannel sourceDetail sourceKind tags titleTh", web: "lib/modules/crm/contacts-actions.ts:76 createContactAction", precondition: newContactOwnerCanUseCrm, filter: asAllowed },
     "contacts.update": { input: "companyId department email fields firstName jobTitle lastName lineUserId moveOpenDeals phone titleTh", web: "lib/modules/crm/contacts-actions.ts:96 updateContactAction", filter: asAllowed },
     "contacts.setTags": { input: "add remove", web: "lib/modules/crm/contacts-actions.ts:119 setTagsAction", filter: asAllowed },
     "contacts.archive": { input: "reason", web: "lib/modules/crm/contacts-actions.ts:186 archiveContactAction" },
@@ -39,7 +39,7 @@ export const CRM_APP_ACCESS: AppAccessTable = {
     "activities.log": { input: "attendees body channel companyId contactId customRecordId dealId direction done dueAt durationSec endAt location mentions nextTask outcome pinned priority remindAt startAt title type", web: "app/app/sys/[id]/crm/activities/_components/actions.ts:64 logActivityAction", filter: asAllowed },
     "activities.complete": { input: "outcome", web: "app/app/sys/[id]/crm/activities/_components/actions.ts:84 completeActivityAction", filter: asAllowed },
     "activities.reschedule": { input: "dueAt endAt startAt", web: "app/app/sys/[id]/crm/activities/_components/actions.ts:95 rescheduleActivityAction", filter: asAllowed },
-    "contacts.search": { input: "q take", web: "app/app/sys/[id]/crm/contacts/page.tsx:110 listContacts", filter: contactsFound },
+    "contacts.search": { input: "q take", web: "app/app/sys/[id]/crm/contacts/page.tsx:110 listContacts", precondition: searchWhatIsShown, filter: contactsFound },
     // ── C2a ชุด 2: เงินของดีล · งาน · บันทึกสาย · ลูกค้า · บริษัท ──
     "deals.lines.set": { input: "discountBp lines", web: "lib/modules/crm/deals-actions.ts:136 setLinesAction", filter: asAllowed },
     "deals.quote": { input: "note validDays", web: "lib/modules/crm/deals-actions.ts:147 issueQuotationAction" },
@@ -53,10 +53,10 @@ export const CRM_APP_ACCESS: AppAccessTable = {
     "activities.taskCard.open": { input: "boardId columnId", web: "app/app/sys/[id]/crm/activities/_components/actions.ts:140 openTaskCardAction", fields: { columnId: [] } },
     "activities.calls.prompt": { input: "contactId dealId", web: "lib/modules/crm/calls-actions.ts:92 logCallAction", filter: asAllowed },
     "activities.calls.log": { input: "body companyId contactId dealId direction durationSec nextTask outcome remindAt startAt", web: "lib/modules/crm/calls-actions.ts:92 logCallAction", filter: asAllowed },
-    "search": { input: "q take", web: "app/app/sys/[id]/crm/contacts/page.tsx:110 listContacts", filter: everythingFound },
+    "search": { input: "q take", web: "app/app/sys/[id]/crm/contacts/page.tsx:110 listContacts", precondition: searchWhatIsShown, filter: asAllowed },
     "contacts.brief": { input: "ids", web: "app/app/sys/[id]/crm/deals/new/page.tsx:47 contactBrief", filter: asAllowed },
-    "contacts.setLeadStatus": { input: "leadStatus", web: "lib/modules/crm/contacts-actions.ts:107 setStatusAction", filter: asAllowed },
-    "contacts.assign": { input: "userId", web: "lib/modules/crm/contacts-actions.ts:164 assignContactAction", precondition: userCanUseCrm, filter: asAllowed },
+    "contacts.setLeadStatus": { input: "leadStatus", web: "lib/modules/crm/contacts-actions.ts:107 setStatusAction", filter: contactAsOnWeb },
+    "contacts.assign": { input: "userId", web: "lib/modules/crm/contacts-actions.ts:164 assignContactAction", precondition: userCanUseCrm, filter: contactAsOnWeb },
     "contacts.setOptOut": { input: "optOut source", web: "lib/modules/crm/contacts-actions.ts:130 setOptOutAction", guard: recordedByStaff },
     "contacts.setTrackingOptOut": { input: "optOut source", web: "lib/modules/crm/contacts-actions.ts:142 setTrackingOptOutAction", guard: recordedByStaff },
     "contacts.consents.set": { input: "channel granted", web: "lib/modules/crm/contacts-actions.ts:153 setConsentAction" },

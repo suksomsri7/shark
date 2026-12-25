@@ -1760,6 +1760,13 @@ async function listWhereFrom(ctx: ContactsCtx, actor: MemberActor, flt: ContactL
   return { AND };
 }
 
+/** native C2a-R1 ▸ ประตูแอปตั้งธงนี้ให้คนที่ดูเบอร์/อีเมลของลูกค้าไม่ได้ (`api/actor.ts#searchNamesOnly`) — เว็บและคีย์ API ไม่มีธง ◂ */
+const namesOnly = (a: MemberActor): boolean => (a as MemberActor & { searchNamesOnly?: true }).searchNamesOnly === true;
+// เบอร์ไทย/อีเมลที่พิมพ์ไว้ในชื่อ (รูปเดียวกับ `api/serialize.ts` ที่ปิดในคำตอบ) — ตัดออกก่อนเทียบ ⇒ ค้นได้เท่าที่ตาเห็น
+const CONTACT_VALUE_IN_NAME = "(?<![A-Za-z0-9_+])(\\+66[[:space:]-]?|0)[0-9]([[:space:].-]?[0-9]){7,8}(?![A-Za-z0-9_])|[^[:space:]@]+@[^[:space:]@]+";
+const shownNameSql = (c: string, col: "name" | "firstName" | "lastName", v: string): Prisma.Sql =>
+  Prisma.sql`regexp_replace(${Prisma.raw(`${c}."${col}"`)}, ${CONTACT_VALUE_IN_NAME}, ' ', 'g') ILIKE ('%' || ${v} || '%')`;
+
 // CRM C5.1-fix ▸ F1: where เดียวกับ listWhere ในรูป SQL ของแถว alias (ตัวกรองฟิลด์ = EXISTS ในฐานข้อมูล — ไม่มีรายการ id) ·
 //   ใช้เมื่อมีตัวกรองฟิลด์ (`f.<key>`) เท่านั้น — ไม่มีตัวกรองฟิลด์ = ทาง Prisma เดิมทุกตัวอักษร · เทียบผล: qc-crm-c51fix-equiv ◂
 async function listSqlWhere(ctx: ContactsCtx, actor: MemberActor, flt: ContactListInput, c = "c"): Promise<Prisma.Sql> {
@@ -1767,7 +1774,9 @@ async function listSqlWhere(ctx: ContactsCtx, actor: MemberActor, flt: ContactLi
   const AND: Prisma.Sql[] = [await visibleContactSql(ctx, actor, c), Prisma.sql`${A}."mergedIntoId" IS NULL`];
   if (!flt.includeArchived) AND.push(Prisma.sql`${A}."archivedAt" IS NULL`);
   const q = str(flt.q)?.slice(0, 100);
-  if (q) {
+  if (q && namesOnly(actor)) {
+    AND.push(orSql(thaiSearchVariants(q).flatMap((v) => [shownNameSql(c, "name", v), shownNameSql(c, "firstName", v), shownNameSql(c, "lastName", v)])));
+  } else if (q) {
     const digits = q.replace(/\D/g, "");
     const OR: Prisma.Sql[] = [
       ...thaiSearchVariants(q).flatMap((v) => [containsSql(c, "name", v, true), containsSql(c, "firstName", v, true), containsSql(c, "lastName", v, true)]), // CRM C5.4-E ▸ L6-m3 ◂
@@ -1857,7 +1866,7 @@ async function listContactsIn(ctx: ContactsCtx, actor: MemberActor, input: Conta
   const flt = await effectiveListInput(ctx, a, input ?? {});
   const sortKey = input?.sort;
   // CRM C5.4-E ▸ L6-m3: เรียงตามชื่อ = ทาง SQL ด้วย (collation ภาษาไทย — Prisma ตั้ง collation ใน orderBy ไม่ได้) ◂
-  const sqlPath = Object.keys(listFieldFilters(flt)).length > 0 || sortKey === "name" ? await listSqlWhere(ctx, a, flt) : null;
+  const sqlPath = Object.keys(listFieldFilters(flt)).length > 0 || sortKey === "name" || namesOnly(a) ? await listSqlWhere(ctx, a, flt) : null;
   const where = sqlPath ? null : await listWhereFrom(ctx, a, flt);
   const pageSize = Math.min(CONTACT_PAGE_MAX, Math.max(1, Math.floor(Number(input?.pageSize) || 50)));
   const orderBy = typeof sortKey === "string" && (CONTACT_SORTS as readonly string[]).includes(sortKey) ? SORTS[sortKey as ContactSort] : SORTS["-createdAt"];
