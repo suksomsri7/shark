@@ -740,6 +740,31 @@ const OV = [
   ov("o6", "โทรยืนยันกลุ่มวันเสาร์", "b6", "งานขาย", null, "2024-12-24T23:59:00+07:00"),
   ov("d1", "ตอบลูกค้าเรื่องคอร์ส", "b1", "งานร้าน ป่าตอง", ["u1", "ธนา"], "2024-12-24T23:59:00+07:00"),
 ];
+/** เซิร์ฟเวอร์ K3f (K6b): คำสั่งชุดข้ามใบได้ · ครบเวลา (budget ใบ) = remaining · รหัสย้อน · summary เต็ม
+ *  mirrors/room/changed = ใบสะท้อน · ที่ว่างของคอลัมน์ปลายทาง · ใบที่มีคนแก้ต่อก่อนย้อน */
+function k6bSets(m, r, body, spec, st, boardOf, live, find) {
+  const ok = (data) => [200, { data }]; const mirror = (id) => !!spec.mirrors?.includes(id);
+  const keep = (ids) => { const t = `T${Object.keys((st.tok ??= {})).length + 1}`; const b = find(ids[0]).b; st.tok[t] = { b, ids, was: ids.map((id) => { const f = find(id); return { id, col: f.cl, next: f.cl.cards.slice(f.i + 1).map((k) => k.id), card: structuredClone(f.cl.cards[f.i]) }; }) }; return t; };
+  let x;
+  if (m === "GET" && (x = /^\/boards\/([^/]+)$/.exec(r)) && BOARDS[x[1]]) { const b = boardOf(x[1]); return ok({ ...b, starred: false, watching: false, viewerCan: Object.fromEntries([...MENU_CAN, "bulkUpdate", "bulkArchive"].map((k) => [k, !spec.cannot?.includes(k)])), columns: b.columns.map((c) => ({ ...c, cards: c.cards.map((k) => ({ ...k, isMirror: mirror(k.id) })) })) }); }
+  if (m === "GET" && (x = /^\/boards\/([^/]+)\/summary$/.exec(r))) { const { columns } = boardOf(x[1]); const open = columns.flatMap((c) => c.cards.filter((k) => !k.completedAt)); return ok({ openCount: open.length, overdueCount: open.filter((k) => k.dueAt && Date.parse(k.dueAt) < Date.parse(NOW)).length, unassignedOpenCount: open.filter((k) => !k.assigneeUserId).length, columns: columns.map((c) => ({ id: c.id, name: c.name, isDoneColumn: c.isDoneColumn, cardCount: c.cards.length, openCount: c.cards.filter((k) => !k.completedAt).length })), throughput: ["2024-11-04", "2024-11-11", "2024-11-18", "2024-11-25", "2024-12-02", "2024-12-09", "2024-12-16", "2024-12-23"].map((weekStart, i) => ({ weekStart, created: 0, completed: [1, 1, 1, 1, 6, 11, 12, 9][i] })) }); }
+  if (m === "POST" && (x = /^\/boards\/[^/]+\/cards\/bulk(-archive)?$/.exec(r))) {
+    if (body.skipProblems !== true) return [422, { error: { code: "validation", message_th: "ข้อสอบ: ต้องส่ง skipProblems" } }];
+    const skipped = []; let ids = body.cardIds.filter((id) => { const no = mirror(id) && (body.addLabelIds || body.addAssigneeUserIds); if (no) skipped.push({ id, reason: "การ์ดสะท้อน — แก้ผู้รับผิดชอบหรือป้ายได้ที่ต้นฉบับ" }); return !no; });
+    if (body.toColumnId && spec.room !== undefined) for (const id of ids.splice(spec.room)) skipped.push({ id, reason: "คอลัมน์ปลายทางเต็มเพดานงาน" });
+    const remaining = spec.budget ? ids.splice(spec.budget) : []; const undoToken = ids.length ? keep(ids) : null;
+    for (const id of ids) { const f = find(id); if (x[1]) { f.cl.cards.splice(f.i, 1); continue; } const k = f.cl.cards[f.i]; if (body.toColumnId) { f.cl.cards.splice(f.i, 1); const to = f.b.columns.find((c) => c.id === body.toColumnId); to.cards.push({ ...k, completedAt: to.isDoneColumn ? (k.completedAt ?? D(NOW)) : null }); } if ("dueAt" in body) k.dueAt = body.dueAt; if (body.addLabelIds) k.labels = [...new Set([...k.labels, ...LABELS.filter((l) => body.addLabelIds.includes(l.id)).map((l) => l.name)])]; if (body.addAssigneeUserIds) k.assigneeUserId ??= body.addAssigneeUserIds[0]; }
+    return ok({ ok: true, updated: ids.length, skipped, remaining, undoToken });
+  }
+  if (m === "POST" && (x = /^\/cards\/([^/]+)\/move$/.exec(r))) { const undoToken = keep([x[1]]); const f = find(x[1]); const [k] = f.cl.cards.splice(f.i, 1); const to = f.b.columns.find((c) => c.id === body.toColumnId); const at = body.beforeCardId ? to.cards.findIndex((q) => q.id === body.beforeCardId) : body.afterCardId ? to.cards.findIndex((q) => q.id === body.afterCardId) + 1 : to.cards.length; k.completedAt = to.isDoneColumn ? D(NOW) : null; to.cards.splice(at, 0, k); return ok({ columnId: to.id, completedAt: k.completedAt, placedAt: "between", undoToken }); }
+  if (m === "POST" && r === "/undo") {
+    const t = st.tok?.[body.token]; if (!t) return [409, { error: { code: "state_conflict", message_th: "ย้อนไม่ได้แล้ว" } }]; delete st.tok[body.token];
+    const skipped = t.ids.filter((id) => spec.changed?.includes(id)).map((id) => ({ id, reason: "การ์ดนี้ถูกแก้หรือย้ายต่อหลังจากนั้นแล้ว — ไม่ได้ย้อน" })); const no = new Set(skipped.map((q) => q.id));
+    for (const w of [...t.was].reverse()) { if (no.has(w.id)) continue; const f = find(w.id); if (f) f.cl.cards.splice(f.i, 1); const at = w.col.cards.findIndex((k) => w.next.includes(k.id)); w.col.cards.splice(at < 0 ? w.col.cards.length : at, 0, w.card); }
+    return ok({ ok: true, kind: "cards.bulk", restored: t.ids.length - skipped.length, skipped });
+  }
+  return null;
+}
 const VIEW = (id, name, filters, scope = "PRIVATE") => ({ id, boardId: null, ownerUserId: scope === "PRIVATE" ? "u1" : null, name, scope, config: { view: "table", filters }, sortOrder: 0 });
 /** คืน [status, body] · "hang" · "off" · null = ตัวจำลองอื่นทำต่อ */
 function k6Api(m, r, q, raw, spec, st, boardOf, live) {
@@ -755,6 +780,7 @@ function k6Api(m, r, q, raw, spec, st, boardOf, live) {
   const body = raw ? JSON.parse(raw) : {};
   const find = (id) => { for (const b of Object.values(live)) for (const cl of b.columns) { const i = cl.cards.findIndex((k) => k.id === id); if (i >= 0) return { b, cl, i }; } };
   let x;
+  if (spec.sets) { const got = k6bSets(m, r, body, spec, st, boardOf, live, find); if (got) return got; }
   if (m === "GET" && (x = /^\/boards\/([^/]+)\/table$/.exec(r))) return ok({ total: 0, rows: [...TEAM.map((p) => ({ id: p.userId, assignees: [p] })), ...boardOf(x[1]).columns.flatMap((c) => c.cards.map((k) => ({ id: k.id, assignees: k.assigneeUserId ? [{ userId: k.assigneeUserId, name: TEAM.find((p) => p.userId === k.assigneeUserId).name }] : [] })))] });
   if (m === "GET" && spec.team && /\/assignees$/.test(r)) return ok([...TEAM, { userId: "u5", name: "กล้า" }].map(({ userId, name }) => ({ userId, name })));
   if (m === "GET" && r === "/overview" && !q.group) { const l = boardOf(q.board).columns.flatMap((c) => c.cards.filter((k) => !k.completedAt).map((k) => ({ id: k.id, columnId: c.id, title: k.title, boardName: "x", dueAt: k.dueAt, assignees: k.assigneeUserId ? [{ userId: "u1", name: "x" }] : [] }))); const at = (Number(q.page) - 1) * 200; return ok({ rows: l.slice(at, at + 200), total: l.length, boards: [] }); }
@@ -764,7 +790,7 @@ function k6Api(m, r, q, raw, spec, st, boardOf, live) {
     const rows = all.filter((o) => (!q.assignee || o.assignees.some((a) => a.userId === (q.assignee === "me" ? "u1" : q.assignee))) && (!q.board || q.board.split(",").includes(o.boardId)));
     const late = rows.filter((o) => Date.parse(o.dueAt) < Date.parse(NOW)), today = rows.filter((o) => !late.includes(o));
     const total = rows.length + (spec.ovMany ? 40 : q.assignee || q.board ? 6 : 44);
-    return ok({ rows: rows.slice(0, 200), total, page: 1, pageSize: 200, boards: BOARD_LIST.filter((b) => OPEN[b.id]).map((b) => ({ id: b.id, name: b.name, color: "SLATE", count: OPEN[b.id][0] })), groups: [{ key: "overdue", rowIds: late.map((o) => o.id) }, { key: "today", rowIds: today.map((o) => o.id) }], totals: {} });
+    return ok({ rows: rows.slice(0, 200), total, page: 1, pageSize: 200, boards: BOARD_LIST.filter((b) => OPEN[b.id]).map((b) => ({ id: b.id, name: b.name, color: "SLATE", count: OPEN[b.id][0] })), groups: [{ key: "overdue", rowIds: late.map((o) => o.id) }, { key: "today", rowIds: today.map((o) => o.id) }], totals: {}, ...(spec.sets ? { filteredTotals: { open: total, overdue: late.length, dueToday: today.length, dueWeek: 0 } } : {}) });
   }
   st.views ??= spec.views ? [VIEW("v1", "งานของสมชาย", { assignee: "u2" }), VIEW("v2", "หน้าร้านกับงานขาย", { board: "b1,b6" }, "BOARD"), VIEW("v3", "ป้ายด่วน", { label: "ด่วน" })] : [];
   if (r === "/views" && m === "GET") return ok(st.views);
@@ -846,7 +872,7 @@ const K6A = [
   { name: "undo-waited-th-light", route: L1, once: { "POST /cards/r2/restore": [429, 1] }, expect: "เอากลับมาแล้ว", steps: [...three, { tap: "kanban.list.do.drop" }, { tap: "kanban.board-menu.confirm" }, { tap: "kanban.list.undo" }, { sleep: 13000 }] },
   ...both("undo-left", { route: L1, once: { "POST /cards/r2/restore": [500, 1] }, expect: "ยังไม่ได้เอากลับ 2 งาน", steps: [...three, { tap: "kanban.list.do.drop" }, { tap: "kanban.board-menu.confirm" }, { tap: "kanban.list.undo" }, { wait: "kanban.list.error" }, { sleep: 6500 }] }),
   { name: "undo-again-th-light", route: L1, once: { "POST /cards/r2/restore": [500, 1] }, expect: "เอากลับมาแล้ว", steps: [...three, { tap: "kanban.list.do.drop" }, { tap: "kanban.board-menu.confirm" }, { tap: "kanban.list.undo" }, { wait: "kanban.list.error" }, { sleep: 900 }, { tap: "kanban.list.undo" }, { wait: "kanban.list.row.r3" }, { sleep: 1200 }] },
-  { name: "left-screen-th-light", route: B1, fail: { "POST /boards/b1/cards/bulk-archive": 500 }, expect: "“งานร้าน ป่าตอง” ทดสอบ: ระบบขัดข้อง", steps: [...bm, { tap: "kanban.board-menu.list" }, { wait: "kanban.list.row.r1" }, { hold: ["kanban.list.row.i2", 600] }, { tap: "kanban.list.do.drop" }, { all: ["kanban.board-menu.confirm"] }, { all: ["kanban.list.back"] }, { wait: "kanban.board.error" }, { sleep: 600 }] },
+  { name: "left-screen-th-light", route: B1, fail: { "POST /boards/b1/cards/bulk-archive": 500 }, expect: "“งานร้าน ป่าตอง” ยังไม่ได้เก็บ 1 งาน", steps: [...bm, { tap: "kanban.board-menu.list" }, { wait: "kanban.list.row.r1" }, { hold: ["kanban.list.row.i2", 600] }, { tap: "kanban.list.do.drop" }, { all: ["kanban.board-menu.confirm"] }, { all: ["kanban.list.back"] }, { wait: "kanban.board.error" }, { sleep: 600 }] },
   ...both("many-people", { route: L1, team: true, steps: [...three, { tap: "kanban.list.do.assign" }, { wait: "kanban.many.person.u4" }, { tap: "kanban.many.person.u4" }, { sleep: 300 }] }),
   { name: "many-people-saved-th-light", route: L1, team: true, writes: [BULK], body: { cardIds: ["r1", "r2", "r3"], addAssigneeUserIds: ["u4"] }, expect: "มอบหมาย 3 งานแล้ว", steps: [...three, { tap: "kanban.list.do.assign" }, { tap: "kanban.many.person.u4" }, { tap: "kanban.many.save" }, { wait: "kanban.list.undo" }, { sleep: 600 }] },
   { name: "many-labels-th-light", route: L1, steps: [...three, { tap: "kanban.list.do.label" }, { tap: "kanban.many.label.l1" }, { sleep: 300 }] },
@@ -896,6 +922,33 @@ const K6A = [
   // ── แก้ตามผู้ตรวจ K5d ──
   { name: "search-two-th-light", route: "/kanban/search?sys=kb2", two: true, only: "kb2", expect: "ค้นจากทุกบอร์ดใน “บอร์ดคลังสินค้า” ที่คุณเห็นได้", steps: [{ type: ["kanban.search.input", "เ"] }, { wait: "kanban.search.results" }, { sleep: 1200 }] },
 ];
+// ───────── คำสั่งชุดของเซิร์ฟเวอร์ K3f (K6b) ─────────
+const LB = "/kanban/list/b12?sys=kb1", BB = "POST /boards/b12/cards/bulk", BD = "POST /boards/b12/cards/bulk-archive", UN = "POST /undo";
+const dropAll = [...big, { tap: "kanban.list.do.drop" }, { tap: "kanban.board-menu.confirm" }];
+const K6B = [
+  { name: "first200-th-light", route: LB, expect: "เลือกแล้ว 200 งาน", steps: big },
+  { name: "ask-drop200-th-light", route: LB, writes: [], expect: "เก็บ 200 งานเข้าคลังใช่ไหม", steps: [...big, { tap: "kanban.list.do.drop" }, { sleep: 400 }] },
+  ...both("working", { route: LB, fail: { [BD]: ["hang", 3] }, writes: [BD, BD, BD], expect: "กำลังทำ 100 จาก 200", steps: [...dropAll, { wait: "kanban.list.undo" }, { sleep: 1500 }] }),
+  { name: "remaining-th-light", route: LB, budget: 30, fail: { [BD]: ["hang", 4] }, writes: [BD, BD, BD, BD], expect: "กำลังทำ 80 จาก 200", steps: [...dropAll, { sleep: 1800 }] },
+  { name: "remaining-done-th-light", route: LB, budget: 30, writes: [BD, BD, BD, BD, BD, BD, BD, BD], expect: "เก็บ 200 งานเข้าคลังแล้ว", steps: [...dropAll, { sleep: 3000 }] },
+  { name: "undo200-working-th-light", route: LB, fail: { [UN]: ["hang", 3] }, writes: [BD, BD, BD, BD, UN, UN, UN], expect: "กำลังเอากลับ 100 จาก 200", steps: [...dropAll, { sleep: 2500 }, { tap: "kanban.list.undo" }, { sleep: 1200 }] },
+  { name: "undo200-th-light", route: LB, writes: [BD, BD, BD, BD, UN, UN, UN, UN], expect: "เอากลับมาแล้ว", steps: [...dropAll, { sleep: 2500 }, { tap: "kanban.list.undo" }, { sleep: 2500 }] },
+  ...both("mirror", { route: L1, mirrors: ["r2"], writes: [BULK], body: { cardIds: ["r3"], addLabelIds: ["l1"], skipProblems: true }, expect: "ติดป้าย 1 งานแล้ว · ข้ามการ์ดสะท้อน 1 ใบ แก้ได้ที่การ์ดต้นฉบับ", steps: [...three, { tap: "kanban.list.do.label" }, { tap: "kanban.many.label.l1" }, { tap: "kanban.many.save" }, { wait: "kanban.list.undo" }, { sleep: 700 }] }),
+  { name: "mirror-only-th-light", route: L1, team: true, mirrors: ["r1", "r2", "r3"], writes: [], expect: "ที่เลือกเป็นการ์ดสะท้อนทั้ง 3 ใบ", steps: [...three, { tap: "kanban.list.do.assign" }, { tap: "kanban.many.person.u4" }, { tap: "kanban.many.save" }, { wait: "kanban.list.error" }, { sleep: 600 }] },
+  ...both("room", { route: L1, room: 2, writes: [BULK], expect: "ทำแล้ว 2 งาน อีก 1 งานยังไม่ได้ทำ · คอลัมน์ปลายทางเต็มเพดานงาน", steps: [...three, { tap: "kanban.list.do.move" }, { tap: "kanban.move.column.1" }, { wait: "kanban.list.error" }, { sleep: 700 }] }),
+  { name: "room-en-light", route: L1, lang: "en", room: 2, writes: [BULK], expect: "2 done, 1 not done · some cannot take this change", steps: [...three, { tap: "kanban.list.do.move" }, { tap: "kanban.move.column.1" }, { wait: "kanban.list.error" }, { sleep: 700 }] },
+  ...both("undo-part", { route: L1, changed: ["r2"], writes: [BYE, UN], expect: "ยังไม่ได้เอากลับ 1 งาน · การ์ดนี้ถูกแก้หรือย้ายต่อ", absent: ["kanban.list.row.r2", "kanban.list.undo"], steps: [...three, { tap: "kanban.list.do.drop" }, { tap: "kanban.board-menu.confirm" }, { sleep: 800 }, { tap: "kanban.list.undo" }, { wait: "kanban.list.error" }, { sleep: 700 }] }),
+  { name: "undo-one-th-light", route: L1, writes: [BULK, UN], expect: "ย้ายกลับที่เดิมแล้ว", steps: [...three, { tap: "kanban.list.do.move" }, { tap: "kanban.move.column.1" }, { sleep: 800 }, { tap: "kanban.list.undo" }, { sleep: 900 }] },
+  ...both("ask-into-done", { route: L1, writes: [], expect: "ทำเสร็จ 3 งานใช่ไหม", steps: [...three, { tap: "kanban.list.do.move" }, { tap: "kanban.move.column.2" }, { sleep: 500 }] }),
+  { name: "into-done-th-light", route: L1, writes: [BULK], body: { cardIds: ["r1", "r2", "r3"], toColumnId: "k4", skipProblems: true }, steps: [...three, { tap: "kanban.list.do.move" }, { tap: "kanban.move.column.2" }, { tap: "kanban.board-menu.confirm" }, { wait: "kanban.list.undo" }, { sleep: 700 }] },
+  { name: "failed-th-light", route: L1, fail: { [BYE]: 500 }, writes: [BYE], expect: "ยังไม่ได้เก็บ 3 งาน", steps: [...three, { tap: "kanban.list.do.drop" }, { tap: "kanban.board-menu.confirm" }, { wait: "kanban.list.error" }, { sleep: 700 }] },
+  { name: "no-archive-th-light", route: L1, cannot: ["bulkArchive"], absent: ["kanban.list.do.drop"], expect: "ทำกับ 3 งานที่เลือก", steps: three },
+  { name: "card-undo-th-light", route: C1, writes: ["POST /cards/r1/move", UN], body: { token: "T1" }, expect: "ย้ายกลับที่เดิมแล้ว", steps: [...onCard(), { tap: "kanban.card.column" }, { tap: "kanban.move.column.2" }, { sleep: 700 }, { tap: "kanban.card.undo" }, { sleep: 900 }] },
+  { name: "drag-undo-th-light", route: TB, tab: true, writes: ["POST /cards/r2/move", UN], body: { token: "T1" }, expect: "ย้ายกลับที่เดิมแล้ว", steps: [...onBoard, { drag: ["kanban.board.card.r2", 260, 0], mid: true }, { wait: "kanban.board.undo" }, { sleep: 700 }, { tap: "kanban.board.undo" }, { sleep: 1000 }] },
+  { name: "summary-th-light", route: S1, expect: "งานที่เสร็จรวมการ์ดที่เก็บเข้าคลังแล้ว", steps: sumr },
+  { name: "overview-th-light", route: O1, expect: "ครบกำหนดวันนี้", steps: over },
+];
+SHOTS.push(...K6B.map((x) => ({ k5: true, k5b: true, k5c: true, k6: true, k6b: true, sets: true, ...x, name: `7-${x.name}` })));
 SHOTS.push(...K6A.map((x) => ({ k5: true, k5b: true, k5c: true, k6: true, ...x, name: `6-${x.name}` })));
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 
@@ -996,7 +1049,7 @@ try {
     if (ONLY && !ONLY.has(spec.name)) continue;
     const dark = !!spec.dark;
     const size = spec.size ?? (spec.tab ? T : P);
-    const outDir = spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
+    const outDir = spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
     mkdirSync(outDir, { recursive: true });
     const page = await browser.newPage();
     await page.setViewport({ width: size.w, height: size.h, deviceScaleFactor: 2 });

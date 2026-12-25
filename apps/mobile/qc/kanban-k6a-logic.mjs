@@ -77,7 +77,7 @@ const OK = { skipped: [] };
 async function rig(b = board({ a: ["1", "2", "3"], b: ["4"], done: [] })) {
   const w = wires(["board", "move", "create"]), m = wires(["change", "archive", "restore"]);
   const notices = [], errors = []; let k = 0, written = 0;
-  const s = new BoardStore({ api: { ...w.api, many: m.api }, newKey: () => `key${++k}`, nowMs: () => NOW, sleep: async () => {}, onData: () => {}, onNotice: (n) => notices.push(n), onLoadError: (e) => e && errors.push(e), onWritten: () => written++ });
+  const s = new BoardStore({ api: { ...w.api, many: { ...m.api, change: (i, p, key) => m.api.change(i, p, key), archive: (i, key) => m.api.archive(i, key) } }, newKey: () => `key${++k}`, nowMs: () => NOW, sleep: async () => {}, onData: () => {}, onNotice: (n) => notices.push(n), onLoadError: (e) => e && errors.push(e), onWritten: () => written++ });
   void s.load(); await flush(); await w.ok("board", b);
   return { s, w, m, notices, written: () => written, kinds: () => notices.map((n) => n.kind).join(","), view: () => Object.fromEntries(s.data.columns.map((c) => [c.id, c.cards.map((x) => x.id).join("")])), calls: (x) => m.sent(x).map((c) => c.args.slice(0, -1)) };
 }
