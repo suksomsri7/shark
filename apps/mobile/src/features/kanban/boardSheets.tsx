@@ -1,5 +1,5 @@
 // แผ่นเมนู ⋯ ของบอร์ด (BoardMenu.png) และเมนูของคอลัมน์ (ColumnMenu.png) — วางนอก AiryScreen
-//   แสดงเฉพาะแถวที่คนนี้ทำได้และทำจบได้ในแอป · ยังไม่มีจอ: รายการ ปฏิทิน ไทม์ไลน์ สรุป ประวัติ ตั้งค่า · ปุ่มลัด เพดานงาน ย้ายการ์ดทั้งหมด · แถวไหนขึ้นเมื่อไร: menus.ts
+//   แสดงเฉพาะแถวที่คนนี้ทำได้และทำจบได้ในแอป · ยังไม่มีจอ: ปฏิทิน ไทม์ไลน์ ประวัติ ตั้งค่า · ปุ่มลัด เพดานงาน ย้ายการ์ดทั้งหมด · แถวไหนขึ้นเมื่อไร: menus.ts
 //   ชื่อที่พิมพ์: ส่งแล้วแผ่นค้างจนรู้ผล · ล้ม = บอกในแผ่น ข้อความยังอยู่ · ปิดแผ่นไปก่อน = บอกบนแถบของจอ
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -26,6 +26,8 @@ type Props = {
   systemId: string | null;
   setOpen: (m: BoardMenu | null) => void;
   onArchiveList: () => void;
+  /** ดูเป็นรายการ · ดูสรุป */
+  onView: (view: "list" | "summary") => void;
   /** ไปดูคอลัมน์ลำดับนี้ (เพิ่งเลื่อน/เพิ่งเพิ่ม) */
   onShow: (index: number) => void;
   /** เก็บบอร์ดแล้ว */
@@ -113,12 +115,14 @@ function CloseNow({ run }: { run: () => void }) {
 
 type Switches = { flip: (at: string, denied: KbKey, sent: Promise<unknown>) => void; error: string | null };
 
-function Menu({ data, store, systemId, setOpen, onArchiveList, flip, error }: Props & Switches) {
+function Menu({ data, store, systemId, setOpen, onArchiveList, onView, flip, error }: Props & Switches) {
   const t = useKbT();
   const { starred, watching } = data;
   const web = useOpenAsWeb(systemId);
   const close = () => setOpen(null);
   const rows: Record<BoardRow, { title: string; go?: boolean; on?: boolean; press: () => void }> = {
+    list: { title: t("viewList"), go: true, press: () => (close(), onView("list")) },
+    summary: { title: t("viewSummary"), go: true, press: () => (close(), onView("summary")) },
     star: { title: t(starred ? "unstar" : "star"), press: () => (void store.setFlag("starred", !starred), close()) }, // op: boards.star
     watch: { title: t("watchBoard"), on: !!watching, press: () => flip("watch", "cannotFlag", store.setFlag("watching", !watching)) }, // op: boards.watch / boards.unwatch — แผ่นค้างไว้
     columns: { title: t("manageColumns"), go: true, press: () => setOpen({ step: "columns" }) },
@@ -214,7 +218,7 @@ function ErrorLine({ text }: { text: string | null }) {
   ) : null;
 }
 
-function NameStep({ title, initial: latest, placeholder, max, onSave, onBack, onDone, onLate }: { title: string; initial: string; placeholder: string; max: number; onSave: (text: string, key: string) => Promise<unknown>; onBack: () => void; onDone: () => void; onLate: (e: unknown) => void }) {
+export function NameStep({ title, initial: latest, placeholder, max, onSave, onBack, onDone, onLate }: { title: string; initial: string; placeholder: string; max: number; onSave: (text: string, key: string) => Promise<unknown>; onBack: () => void; onDone: () => void; onLate: (e: unknown) => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const pad = useSheetPad();

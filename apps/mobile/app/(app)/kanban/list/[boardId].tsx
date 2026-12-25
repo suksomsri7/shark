@@ -1,0 +1,327 @@
+// บอร์ดแบบรายการ (K6a · ListView.png · ListSelect.png) — เปิดจากเมนู ⋯ ของบอร์ด
+//   params: boardId · ?sys · ข้อมูลและการเขียนทั้งหมด = BoardStore ตัวเดียวกับจอบอร์ด (listView.ts แค่จัดกลุ่ม/เรียง)
+//   แตะ = เปิดการ์ด (แท็บเล็ต = แผงเลื่อนจากขวา) · กดค้าง หรือเมนู ⋯ = เลือกหลายงาน แล้ว ทำเสร็จ / ย้าย / เก็บ พร้อมย้อนกลับ
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AppState, BackHandler, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { AiryScreen, Loading } from "@/src/components/airy";
+import { useLekaaFabHidden } from "@/src/components/lekaa/core";
+import { SecTopBar } from "@/src/components/secretary/SecTopBar";
+import { Toggle } from "@/src/components/secretary/SettingRow";
+import { useWideScreen } from "@/src/components/ui/page";
+import { Text } from "@/src/components/ui/text";
+import { CardBody } from "@/src/features/kanban/CardBody";
+import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
+import { CardSheets, Choice, H2 } from "@/src/features/kanban/cardSheets";
+import { Empty } from "@/src/features/kanban/HomeBody";
+import { ListRows } from "@/src/features/kanban/ListRows";
+import { linesOf, LIST_START, listSections, pickActions, sameColumn, stillShown, type GroupBy, type ListOpts, type PickAction, type SortBy } from "@/src/features/kanban/listView";
+import { fabShown } from "@/src/features/kanban/panel";
+import { AddCardSheet, MoveSheet, UndoBar } from "@/src/features/kanban/sheets";
+import { useKbT, type KbKey } from "@/src/features/kanban/strings";
+import { KbTopBar } from "@/src/features/kanban/TopBar";
+import { AddFab, KbLoadError, KbSheet, LIST_PAD, Opt, PlainIconBtn, TOAST_BOTTOM, useSheetPad } from "@/src/features/kanban/ui";
+import { useBoard } from "@/src/features/kanban/useBoard";
+import { useCard } from "@/src/features/kanban/useCard";
+import { useLateFails } from "@/src/features/kanban/useLate";
+import { useLang } from "@/src/i18n";
+import { useAuth } from "@/src/lib/auth-context";
+import { shadow, useTheme } from "@/src/theme/index";
+import { CTA_BOTTOM } from "@/src/theme/tokens";
+
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+const GROUPS: [GroupBy, KbKey][] = [["column", "byColumn"], ["due", "byDue"], ["person", "byPerson"]];
+const SORTS: [SortBy, KbKey][] = [["due", "byDue"], ["board", "byBoard"]];
+/** ความสูงโดยประมาณของแผ่นเลือก (สามแถว + หัว) — ใช้ตัดสินว่าแถวที่กดค้างจะถูกบังไหมก่อนแผ่นขึ้นจริง */
+const BAR_GUESS = 270;
+/** แผ่นเพิ่งขึ้นมาใต้นิ้ว: แตะที่ตั้งใจให้โดนแถวต้องไม่กลายเป็น "เก็บเข้าคลัง" */
+const BAR_WAIT = 400;
+const word = <K,>(l: [K, KbKey][], k: K) => l.find(([x]) => x === k)![1];
+
+export default function KanbanListScreen() {
+  const params = useLocalSearchParams<{ boardId: string; sys?: string }>();
+  const { activeTenantId } = useAuth();
+  const boardId = one(params.boardId);
+  if (!activeTenantId || !boardId) return null;
+  return <ListScreen key={boardId} boardId={boardId} sys={one(params.sys) || null} activeTenantId={activeTenantId} />;
+}
+
+function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: string | null; activeTenantId: string }) {
+  const { c } = useTheme();
+  const t = useKbT();
+  const lang = useLang();
+  const router = useRouter();
+  const wide = useWideScreen();
+  const [tenantId] = useState(activeTenantId);
+  const sameShop = tenantId === activeTenantId;
+  const b = useBoard(boardId, sys, tenantId);
+  const { data, load, store, people } = b;
+  const [opts, setOpts] = useState<ListOpts>(LIST_START);
+  const [sheet, setSheet] = useState<"group" | "sort" | "menu" | "move" | null>(null);
+  const [picking, setPicking] = useState<ReadonlySet<string> | null>(null);
+  const [addTo, setAddTo] = useState<string | null>(null);
+  const [barH, setBarH] = useState(0); // ความสูงแผ่น "ทำกับ N งานที่เลือก"
+  const panel = useCardPanel<string>();
+  const open = panel.item;
+  const col = useListCol(panel);
+  const card = useCard({ cardId: wide ? open : null, sys: b.systemId, tenantId });
+  useLekaaFabHidden(true);
+  useLateFails(tenantId, b.warn);
+  useFocusEffect(
+    useCallback(() => {
+      if (!sameShop) {
+        router.dismissTo("/kanban");
+        return;
+      }
+      void load();
+      const sub = AppState.addEventListener("change", (s) => {
+        if (s === "active") void load(true);
+      });
+      return () => sub.remove();
+    }, [load, sameShop, router]),
+  );
+
+  const columns = useMemo(() => data?.columns ?? [], [data]);
+  const now = data?.now ?? 0;
+  const lines = useMemo(() => linesOf(listSections(columns, opts, people, now, lang)), [columns, opts, people, now, lang]);
+  const canPick = !!data && (data.bulk.many || data.bulk.drop);
+  const picked = canPick ? picking : null; // สิทธิ์ถูกปิดกลางทาง = ออกจากโหมดเลือก
+  const ids = useMemo(() => (picked ? stillShown(picked, lines) : []), [picked, lines]);
+  const all = useMemo(() => lines.flatMap((x) => (x.kind === "row" ? [x.id] : [])), [lines]);
+  const actions = data ? pickActions(columns, ids, data.bulk) : [];
+  const { close: closePanel, show } = panel;
+
+  const enter = useCallback(
+    (id?: string) => {
+      closePanel();
+      setPicking(new Set(id ? [id] : []));
+    },
+    [closePanel],
+  );
+  const leave = useCallback(() => {
+    setPicking(null);
+    setSheet(null);
+  }, []);
+  const active = picked !== null;
+  const press = useCallback(
+    (id: string) => {
+      if (active)
+        setPicking((p) => {
+          const n = new Set(p);
+          if (!n.delete(id)) n.add(id);
+          return n;
+        });
+      else if (wide) show(id);
+      else router.push({ pathname: "/kanban/c/[cardId]", params: { cardId: id, ...(b.systemId ? { sys: b.systemId } : {}) } });
+    },
+    [active, wide, show, router, b.systemId],
+  );
+  const hold = useCallback((id: string) => enter(id), [enter]);
+  // ปุ่มย้อนของ Android ออกจากโหมดเลือกก่อนออกจากจอ (แผ่นที่เปิดอยู่จัดการเอง)
+  useFocusEffect(
+    useCallback(() => {
+      if (!active) return;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        leave();
+        return true;
+      });
+      return () => sub.remove();
+    }, [active, leave]),
+  );
+  useEffect(() => {
+    if (picking && !canPick) setPicking(null);
+  }, [picking, canPick]);
+  if (!sameShop) return null;
+
+  const act = (a: PickAction) => {
+    if (a === "move") return setSheet("move");
+    if (a === "done") store.finishMany(ids); // op: cards.bulk (คอลัมน์งานเสร็จ)
+    else store.archiveMany(ids); // op: cards.bulkArchive
+    leave();
+  };
+  const ACTS: Record<PickAction, KbKey> = { done: "markDone", move: "moveToColumn", drop: "archive" };
+  const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban/b/[boardId]", params: { boardId, ...(b.systemId ? { sys: b.systemId } : {}) } }));
+  const canCreate = !!data?.can.create && columns.length > 0;
+  const addCol = canCreate ? (columns.find((x) => x.id === addTo) ?? null) : null;
+  const noRows = !lines.length;
+  const showBar = active && ids.length > 0 && actions.length > 0;
+  const fab = !active && fabShown({ canAdd: canCreate, panelOpen: panel.open, wide, sheetOpen: !!sheet || !!addCol || !!card.sheet });
+  const chip = (id: "group" | "sort", label: string) => (
+    <Pressable key={id} testID={`kanban.list.${id}`} onPress={() => setSheet(id)} accessibilityRole="button" style={styles.chipHit}>
+      <View style={[styles.chip, { backgroundColor: c.chip.bg }]}>
+        <Text style={[styles.chipT, { color: c.textDim }]} numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
+    </Pressable>
+  );
+  const everything = ids.length === all.length;
+
+  const pane = (
+    <>
+      <Animated.View style={col}>
+        {active ? (
+          <KbTopBar
+            screen="list.pick"
+            title={ids.length ? t("pickedN", { n: ids.length }) : t("pickNone")}
+            wide={wide}
+            cross
+            onBack={leave}
+            right={
+              all.length ? (
+                <Pressable testID="kanban.list.pick-all" onPress={() => setPicking(new Set(everything ? [] : all))} accessibilityRole="button" style={styles.allHit}>
+                  <View style={[styles.all, { backgroundColor: c.chip.bg }]}>
+                    <Text style={[styles.allT, { color: c.text }]}>{t(everything ? "pickClear" : "pickAll")}</Text>
+                  </View>
+                </Pressable>
+              ) : undefined
+            }
+          />
+        ) : (
+          <KbTopBar
+            screen="list"
+            title={data?.name ?? ""}
+            wide={wide}
+            onBack={back}
+            right={
+              data ? (
+                <>
+                  <PlainIconBtn testID="kanban.list.filter" icon="filter-lines" label={t("searchTitle")} onPress={() => router.push({ pathname: "/kanban/search", params: b.systemId ? { sys: b.systemId, board: boardId, name: data.name } : {} })} />
+                  <PlainIconBtn testID="kanban.list.menu" icon="more-horizontal" label={t("listMenu")} onPress={() => setSheet("menu")} />
+                </>
+              ) : undefined
+            }
+          />
+        )}
+        {active || !data ? null : (
+          <View style={styles.chips}>
+            {chip("group", t("groupBy", { x: t(word(GROUPS, opts.group)) }))}
+            {chip("sort", t("sortBy", { x: t(word(SORTS, opts.sort)) }))}
+          </View>
+        )}
+      </Animated.View>
+      {!data ? (
+        <View style={styles.state}>{b.error ? <KbLoadError testID="kanban.list.load-error" fail={b.error} onRetry={() => void load()} /> : <Loading testID="kanban.list.loading" />}</View>
+      ) : (
+        <ListRows
+          screen="list"
+          lines={lines}
+          col={col}
+          openId={panel.open ? open : null}
+          picked={picked}
+          bottom={showBar ? barH + 20 : canCreate ? LIST_PAD : 32}
+          refreshing={b.refreshing}
+          onRefresh={() => void b.refresh()}
+          onPress={press}
+          onHold={canPick ? hold : undefined}
+          cover={BAR_GUESS}
+          footer={canPick && !active ? <Text style={[styles.note, { color: c.textDim }]}>{t("pickHint")}</Text> : null}
+          empty={<Empty testID="kanban.list.empty" title={t(opts.done ? "listEmptyDone" : "listEmpty")} sub={opts.done ? undefined : t("listEmptySub")} />}
+        />
+      )}
+      {fab ? <AddFab testID="kanban.list.add" label={t("addCard")} wide={wide} onPress={() => setAddTo((columns.find((x) => !x.isDoneColumn) ?? columns[0]!).id)} /> : null}
+      {showBar ? <PickBar title={t("withPicked", { n: ids.length })} rows={actions.map((a) => ({ id: a, title: t(ACTS[a]), go: a === "move", press: () => act(a) }))} onHeight={setBarH} /> : null}
+      <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
+        <UndoBar screen="list" bar={active ? null : b.bar} canUndo={!!data?.can.move || !!data?.bulk.drop} onUndo={b.undo} onClose={b.closeBar} wide={false} bottom={fab ? TOAST_BOTTOM : CTA_BOTTOM} />
+      </Animated.View>
+    </>
+  );
+  const close = () => setSheet(null);
+  return (
+    <View style={styles.root}>
+      <Stack.Screen options={{ gestureEnabled: !panel.open && !active }} />
+      <AiryScreen testID="kanban.list" topBar={wide ? <SecTopBar zone="systems" activePath={b.systemId ? `/app/sys/${b.systemId}` : null} showPlus={false} /> : undefined}>
+        {pane}
+        {wide && open ? (
+          <CardPanel ctl={panel}>
+            <CardBody key={open} ctl={card} wide onClose={panel.close} />
+          </CardPanel>
+        ) : null}
+      </AiryScreen>
+      <KbSheet visible={sheet === "group" || sheet === "sort"} testID="kanban.list.sheet" onClose={close}>
+        <H2>{t(sheet === "sort" ? "sortTitle" : "groupTitle")}</H2>
+        {(sheet === "sort" ? SORTS : GROUPS).map(([k, label], i) => (
+          <Choice
+            key={k}
+            testID={`kanban.list.${sheet}.${k}`}
+            first={i === 0}
+            on={(sheet === "sort" ? opts.sort : opts.group) === k}
+            lead={null}
+            title={t(label)}
+            onPress={() => {
+              setOpts({ ...opts, [sheet as string]: k });
+              close();
+            }}
+          />
+        ))}
+      </KbSheet>
+      <KbSheet visible={sheet === "menu"} testID="kanban.list.menu-sheet" onClose={close}>
+        <H2>{data?.name ?? ""}</H2>
+        <ScrollView style={styles.menu} showsVerticalScrollIndicator={false}>
+          {canPick && !noRows ? <Opt testID="kanban.list.menu.pick" first title={t("pickMany")} onPress={() => (close(), enter())} /> : null}
+          <Opt testID="kanban.list.menu.done" first={!canPick || noRows} title={t("showDone")} right={<Toggle testID="kanban.list.menu.done-switch" label={t("showDone")} value={opts.done} onChange={() => setOpts({ ...opts, done: !opts.done })} />} onPress={() => setOpts({ ...opts, done: !opts.done })} />
+          <Opt testID="kanban.list.menu.summary" first={false} title={t("viewSummary")} go onPress={() => (close(), router.push({ pathname: "/kanban/summary/[boardId]", params: { boardId, ...(b.systemId ? { sys: b.systemId } : {}) } }))} />
+        </ScrollView>
+      </KbSheet>
+      <MoveSheet
+        open={sheet === "move" && active}
+        title={t("nCards", { n: ids.length })}
+        columnId={sameColumn(columns, ids)}
+        columns={columns}
+        onClose={close}
+        onPick={(to) => {
+          store.moveMany(ids, to); // op: cards.bulk
+          leave();
+        }}
+      />
+      <AddCardSheet open={!!addCol} column={addCol} columns={columns} onColumn={setAddTo} onClose={() => setAddTo(null)} onSubmit={b.addCard} onLateError={b.fail} />
+      {wide && open ? <CardSheets ctl={card} /> : null}
+    </View>
+  );
+}
+
+/** แผ่น "ทำกับ N งานที่เลือก" — ไม่มีม่าน รายการข้างหลังยังแตะเลือกต่อได้ */
+function PickBar({ title, rows, onHeight }: { title: string; rows: { id: string; title: string; go: boolean; press: () => void }[]; onHeight: (h: number) => void }) {
+  const { c } = useTheme();
+  const wide = useWideScreen();
+  const pad = useSheetPad();
+  const [born] = useState(() => Date.now());
+  const tap = (run: () => void) => () => {
+    if (Date.now() - born > BAR_WAIT) run();
+  };
+  return (
+    <View pointerEvents="box-none" style={styles.barBox}>
+      <View testID="kanban.list.actions" onLayout={(e) => onHeight(e.nativeEvent.layout.height)} style={[styles.bar, wide && styles.barWide, { backgroundColor: c.surface, paddingBottom: pad }, shadow(c.topPanel.lift)]}>
+        <View style={[styles.grab, { backgroundColor: c.sheet.grab }]} />
+        <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[styles.barT, { color: c.text }]}>
+          {title}
+        </Text>
+        {rows.map((x, i) => (
+          <Opt key={x.id} testID={`kanban.list.do.${x.id}`} first={i === 0} title={x.title} go={x.go} onPress={tap(x.press)} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  state: { flex: 1, paddingHorizontal: 20 },
+  chips: { flexDirection: "row", flexWrap: "wrap", columnGap: 8, rowGap: 2, paddingHorizontal: 20, paddingTop: 11, marginBottom: 5 },
+  chipHit: { paddingVertical: 3, maxWidth: "100%" },
+  chip: { borderRadius: 14, paddingVertical: 9, paddingHorizontal: 14 },
+  chipT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
+  allHit: { height: 44, justifyContent: "center" },
+  all: { minHeight: 36, borderRadius: 10, paddingHorizontal: 12, justifyContent: "center" },
+  allT: { fontSize: 16, lineHeight: 22 },
+  note: { fontSize: 14, lineHeight: 20, textAlign: "center", paddingTop: 12 },
+  menu: { flexGrow: 0, flexShrink: 1 },
+  over: { position: "absolute", top: 0, bottom: 0 },
+  overPhone: { left: 0, right: 0 },
+  barBox: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
+  bar: { width: "100%", borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 10, paddingHorizontal: 20 },
+  barWide: { maxWidth: 560 },
+  barT: { fontSize: 19, lineHeight: 27, fontWeight: "700", paddingTop: 2, paddingBottom: 10 },
+  grab: { alignSelf: "center", width: 40, height: 5, borderRadius: 3, marginBottom: 12 },
+});

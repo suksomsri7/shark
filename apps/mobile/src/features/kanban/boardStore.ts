@@ -6,13 +6,16 @@
 //   🔴 ระหว่างนิ้วยกการ์ดอยู่ (`busy`) ห้ามเปลี่ยนข้อมูล — ทุกการเปลี่ยนรอใน `later` จนวางเสร็จ
 //   คำสั่งย้ายส่งทีละตัวตามลำดับ (`queue`) เพราะตัวถัดไปอ้างเพื่อนบ้านที่ตัวก่อนหน้าเพิ่งย้าย
 //   `epoch` เพิ่มทุกครั้งที่การ์ดเปลี่ยนที่ ⇒ การ์ดรู้ว่าระยะเลื่อนหลบของการลากรอบก่อนใช้ไม่ได้แล้ว (ดู drag.ts)
-import { applyMove, indexOfOrigin, locate, placeColumn, replayMove, reuseCards, samePlaces, type Anchors, type Beside, type BoardRole, type KbCard, type KbColumn, type MoveOp, type Origin } from "./model";
-import { codeOf, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
+import { applyMove, indexOfOrigin, locate, placeColumn, putBack, replayMove, reuseCards, samePlaces, type Anchors, type Beside, type BoardRole, type KbCard, type KbColumn, type MoveOp, type Origin } from "./model";
+import { codeOf, inProgress, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
+import { isUnknownOp } from "./wire";
 
 /** สิทธิ์จริงของคนที่เปิดบอร์ด (boards.get.viewerCan · อ่านใน wire.ts) · ช่องที่ไม่มี = เซิร์ฟเวอร์ไม่บอก ใช้บทบาทบอร์ด */
 export type ViewerCan = Partial<Record<"moveCard" | "createCard" | "rename" | "archive" | "createColumn" | "renameColumn" | "configureColumn" | "moveColumn" | "archiveColumn" | "restoreColumn" | "restoreCard", boolean>>;
 export type BoardFetch = { name: string; role: BoardRole; columns: KbColumn[]; viewerCan?: ViewerCan | null; /** ฉันรับแจ้งเตือนของทั้งบอร์ดอยู่ไหม · ติดดาวไหม — เซิร์ฟเวอร์ก่อน K3d ไม่บอก */ watching?: boolean; starred?: boolean };
 export type Can = { move: boolean; create: boolean };
+/** ทำกับหลายการ์ดพร้อมกัน (จอรายการ): ย้าย/ทำเสร็จ · เก็บเข้าคลัง — สิทธิ์คนละตัวกับการย้ายทีละใบ เซิร์ฟเวอร์ยังไม่บอกล่วงหน้า ⇒ ใช้บทบาทบอร์ดแล้วปิดเมื่อถูกปฏิเสธ */
+export type CanMany = { many: boolean; drop: boolean };
 /** เมนูของบอร์ด: เพิ่ม/เปลี่ยนชื่อ/เลื่อนคอลัมน์ = ผู้แก้ไข · ที่เหลือ = ผู้ดูแลบอร์ด · 403 = ปิดข้อนั้นตลอดรอบ */
 const MANAGE = ["addColumn", "renameColumn", "moveColumn", "doneColumn", "dropColumn", "restoreColumn", "rename", "archive"] as const;
 export type Manage = Record<(typeof MANAGE)[number], boolean>;
@@ -21,9 +24,11 @@ const manageAll = (on: (k: keyof Manage) => boolean): Manage => Object.fromEntri
 const ONE_SCOPE: (keyof Manage)[] = ["addColumn", "renameColumn", "doneColumn", "restoreColumn", "moveColumn"];
 export type Flag = "starred" | "watching";
 /** starred/watching: null = ยังไม่รู้ ⇒ ไม่แสดงแถว */
-export type BoardData = { name: string; role: BoardRole; can: Can; manage: Manage; starred: boolean | null; watching: boolean | null; columns: KbColumn[]; epoch: number; now: number };
-/** ย้ายการ์ดกลับ · เอาคอลัมน์ที่เพิ่งเก็บกลับมาที่เดิม */
-export type Undo = { cardId: string; origin: Origin } | { column: KbColumn; nextId: string | null; prevId: string | null };
+export type BoardData = { name: string; role: BoardRole; can: Can; bulk: CanMany; manage: Manage; starred: boolean | null; watching: boolean | null; columns: KbColumn[]; epoch: number; now: number };
+/** ที่เดิมของการ์ดหนึ่งใบในชุด (เรียงตามลำดับบนบอร์ด) */
+export type Picked = Origin & { card: KbCard };
+/** ย้ายการ์ดกลับ · เอาทั้งชุดกลับ (gone = เก็บเข้าคลังไป ต้องกู้คืน) · เอาคอลัมน์ที่เพิ่งเก็บกลับมาที่เดิม */
+export type Undo = { cardId: string; origin: Origin } | { cards: Picked[]; gone: boolean } | { column: KbColumn; nextId: string | null; prevId: string | null };
 export type Notice =
   | { kind: "moved"; col: string; undo: Undo }
   | { kind: "reordered"; undo: Undo }
@@ -37,7 +42,12 @@ export type Notice =
   | { kind: "renamed" }
   | { kind: "doneColumn"; col: string; on: boolean }
   | { kind: "flag"; flag: Flag; on: boolean }
-  | { kind: "denied"; what: keyof Can | keyof Manage | "flag" }
+  | { kind: "many"; what: "moved" | "done" | "dropped"; n: number; col: string; undo: Undo }
+  /** บางใบไม่สำเร็จ · undo = เฉพาะใบที่สำเร็จ */
+  | { kind: "partly"; n: number; left: number; error: unknown | null; undo?: Undo }
+  /** end = วางไว้ท้ายคอลัมน์ (ชุดใหญ่เกินกว่าจะคืนลำดับเดิม) */
+  | { kind: "manyBack"; end: boolean }
+  | { kind: "denied"; what: keyof Can | keyof CanMany | keyof Manage | "flag" }
   | { kind: "failed"; error: unknown };
 
 export type ManageApi = {
@@ -51,6 +61,19 @@ export type ManageApi = {
   archiveColumn(columnId: string, key: string): Promise<unknown>;
   restoreColumn(columnId: string, key: string): Promise<unknown>;
 };
+export type ManyResult = { skipped: { id: string; reason: string }[] };
+export type ManyApi = {
+  move(cardIds: string[], toColumnId: string, key: string): Promise<ManyResult>;
+  archive(cardIds: string[], key: string): Promise<ManyResult>;
+  restore(cardId: string, key: string): Promise<{ columnId?: string }>;
+};
+/** การ์ดต่อคำสั่ง: เซิร์ฟเวอร์รับ 200 แต่ทำทีละใบ ⇒ ชุดเล็กพอที่จะตอบทันเวลา */
+export const MANY = 25;
+/** ชุดไม่เกินนี้ ย้อนกลับ = คืนลำดับเดิมทุกใบ (หนึ่งคำสั่งต่อใบ) · เกิน = คืนคอลัมน์เดิม วางท้ายคอลัมน์ */
+export const EXACT = 20;
+/** ใบที่คนอื่นเก็บไปก่อนแล้ว = ได้ผลตามที่สั่ง ไม่ใช่ความล้มเหลว (ข้อความคงที่ของ runBulk ใน cards.ts) */
+const ALREADY = "การ์ดนี้อยู่ในคลังอยู่แล้ว";
+
 export type StoreDeps = {
   api: {
     board(): Promise<BoardFetch>;
@@ -58,6 +81,8 @@ export type StoreDeps = {
     create(columnId: string, title: string, key: string): Promise<KbCard>;
     /** เมนูของบอร์ด (K5c) — ไม่มี = ไม่มีเมนู */
     manage?: ManageApi;
+    /** จอรายการ (K6a) — ไม่มี = เลือกหลายใบไม่ได้ */
+    many?: ManyApi;
   };
   newKey(): string;
   nowMs(): number;
@@ -89,6 +114,9 @@ export class BoardStore {
   /** คำสั่งที่เข้าคิวก่อนเน็ตหลุด/ถูกปิดสิทธิ์ ไม่ส่งต่อ */
   private gen = 0;
   private denied: Can = { move: false, create: false };
+  private refused: CanMany = { many: false, drop: false };
+  /** คำสั่งหลายใบที่ส่งแล้วไม่รู้ผล → คีย์เดิม (คำสั่งเดียวกันทุกตัวอักษรเท่านั้น) */
+  private manyKeys = new Map<string, string>();
   private shut: Manage = manageAll(() => false);
   private viewer: ViewerCan | null = null;
   /** base = ค่าที่เซิร์ฟเวอร์ยืนยัน · want = ที่เพิ่งแตะ (null = ไม่มีค้าง) · n = ครั้งล่าสุด */
@@ -139,6 +167,10 @@ export class BoardStore {
     const v = b.viewerCan;
     return { move: edit && (!v || v.moveCard === true) && !this.denied.move, create: edit && (!v || v.createCard === true) && !this.denied.create };
   }
+  private bulkOf(role: BoardRole): CanMany {
+    const edit = !!this.deps.api.many && (role === "EDITOR" || role === "ADMIN");
+    return { many: edit && !this.refused.many, drop: edit && !this.refused.drop };
+  }
   private manageOf(role: BoardRole): Manage {
     const edit = !!this.deps.api.manage && (role === "EDITOR" || role === "ADMIN");
     const admin = edit && role === "ADMIN";
@@ -159,17 +191,20 @@ export class BoardStore {
     return this.deps.api.manage && !this.flags[f].shut ? (this.flags[f].want ?? this.flags[f].base) : null;
   }
   /** 403 ครั้งแรก ⇒ ปิดปุ่ม/ท่านั้นตลอดรอบที่เปิดบอร์ดอยู่ บอกครั้งเดียว · ขาดสิทธิ์รายข้อ = ปิดข้อนั้น · อย่างอื่น (ยศบอร์ด/ร้าน/ระบบ) = ปิดทั้งคู่ */
-  private deny(what: keyof Can | keyof Manage, e: unknown): void {
+  private deny(what: keyof Can | keyof CanMany | keyof Manage, e: unknown): void {
     const card = what === "move" || what === "create";
-    const first = card ? !this.denied[what] : !this.shut[what];
-    if (codeOf(e) !== "scope_missing") {
+    const lot = what === "many" || what === "drop";
+    const first = card ? !this.denied[what] : lot ? !this.refused[what] : !this.shut[what];
+    if (lot) this.refused = codeOf(e) === "scope_missing" ? { ...this.refused, [what]: true } : { many: true, drop: true };
+    else if (codeOf(e) !== "scope_missing") {
       this.denied = { move: true, create: true };
+      this.refused = { many: true, drop: true };
       this.shut = manageAll(() => true);
     } else if (card) this.denied[what] = true;
     else for (const k of what !== "moveColumn" && ONE_SCOPE.includes(what) ? ONE_SCOPE : [what]) this.shut[k] = true;
     this.whenIdle(() => {
       const d = this.data;
-      if (d) this.put({ ...d, can: { move: d.can.move && !this.denied.move, create: d.can.create && !this.denied.create }, manage: this.manageOf(d.role) });
+      if (d) this.put({ ...d, can: { move: d.can.move && !this.denied.move, create: d.can.create && !this.denied.create }, bulk: this.bulkOf(d.role), manage: this.manageOf(d.role) });
       if (first) this.deps.onNotice({ kind: "denied", what });
     });
   }
@@ -229,13 +264,13 @@ export class BoardStore {
       }
       this.starKnown = b.starred !== undefined;
       this.deps.onLoadError(null);
-      this.put({ name: b.name, role: b.role, can: this.canOf(b), manage: this.manageOf(b.role), starred: this.seen("starred"), watching: this.seen("watching"), columns: this.base, epoch: (d?.epoch ?? 0) + 1, now: this.deps.nowMs() });
+      this.put({ name: b.name, role: b.role, can: this.canOf(b), bulk: this.bulkOf(b.role), manage: this.manageOf(b.role), starred: this.seen("starred"), watching: this.seen("watching"), columns: this.base, epoch: (d?.epoch ?? 0) + 1, now: this.deps.nowMs() });
     });
     await again;
   }
 
-  /** op cards.move — ขึ้นจอทันที แล้วส่งตามคิว · `isUndo` = ย้ายกลับ (ไม่มีปุ่มย้อนซ้อน) */
-  move(cardId: string, toColumnId: string, index: number, isUndo = false): void {
+  /** op cards.move — ขึ้นจอทันที แล้วส่งตามคิว · `isUndo` = ย้ายกลับ (ไม่มีปุ่มย้อนซ้อน) · `quiet` = ใบหนึ่งของชุด ชุดบอกเอง */
+  move(cardId: string, toColumnId: string, index: number, isUndo = false, quiet = false): void {
     const d = this.data;
     if (!d?.can.move || this.denied.move) return;
     const from = locate(d.columns, cardId);
@@ -251,7 +286,7 @@ export class BoardStore {
     const play: Play = (cols) => replayMove(cols, full);
     this.ops.push(play);
     this.put({ ...d, columns: res.cols, epoch: d.epoch + 1 });
-    this.deps.onNotice(isUndo ? { kind: "undone" } : from.columnId === toColumnId ? { kind: "reordered", undo } : { kind: "moved", col, undo });
+    if (!quiet) this.deps.onNotice(isUndo ? { kind: "undone" } : from.columnId === toColumnId ? { kind: "reordered", undo } : { kind: "moved", col, undo });
     this.begin();
     this.queue = this.queue.then(async () => {
       const drop = () => {
@@ -267,7 +302,7 @@ export class BoardStore {
         this.deps.onWritten?.();
         if (atEnd) {
           this.stale = true;
-          if (mine === this.lastMove) this.whenIdle(() => this.deps.onNotice(isUndo ? { kind: "placedEnd", col } : { kind: "placedEnd", col, undo }));
+          if (!quiet && mine === this.lastMove) this.whenIdle(() => this.deps.onNotice(isUndo ? { kind: "placedEnd", col } : { kind: "placedEnd", col, undo }));
         }
       } catch (e) {
         drop();
@@ -291,6 +326,7 @@ export class BoardStore {
     if (this.usedUndo === u) return;
     this.usedUndo = u;
     if ("column" in u) return this.columnBack(u);
+    if ("cards" in u) return this.whenIdle(() => this.manyBack(u));
     this.whenIdle(() => {
       const d = this.data;
       if (!d?.can.move) return;
@@ -301,6 +337,149 @@ export class BoardStore {
       this.deps.onNotice({ kind: "undoGone" });
       void this.load(true);
     });
+  }
+
+  // ───────── หลายใบพร้อมกัน (จอรายการ K6a) ─────────
+  /** ใบที่ยังอยู่บนบอร์ด เรียงตามลำดับบนบอร์ด */
+  private pick(cardIds: readonly string[], keep: (p: Picked) => boolean): Picked[] {
+    const cols = this.data?.columns ?? [];
+    const want = new Set(cardIds);
+    return cols.flatMap((x) => x.cards.filter((k) => want.has(k.id)).map((k) => locate(cols, k.id)!)).filter(keep);
+  }
+  /** op cards.bulk (ย้ายคอลัมน์) — ไปท้ายคอลัมน์ `toColumnId` ตามลำดับเดิม · คืนจำนวนที่ย้าย */
+  moveMany(cardIds: readonly string[], toColumnId: string, done = false): number {
+    const api = this.deps.api.many;
+    const to = this.data?.columns.find((x) => x.id === toColumnId);
+    if (!api || !to || !this.data?.bulk.many) return 0;
+    const cards = this.pick(cardIds, (p) => p.columnId !== toColumnId && !(done && p.card.completedAt));
+    if (!cards.length) return 0;
+    this.deps.onNotice({ kind: "many", what: done ? "done" : "moved", n: cards.length, col: to.name, undo: { cards, gone: false } });
+    this.sendMany("many", cards, MANY, this.toEnd(toColumnId), (ids, key) => api.move(ids, toColumnId, key), `move:${toColumnId}`, false);
+    return cards.length;
+  }
+  /** ทำเสร็จ = ย้ายไปคอลัมน์งานเสร็จคอลัมน์แรก (กติกาเดียวกับ cards.complete) */
+  finishMany(cardIds: readonly string[]): number {
+    const to = this.data?.columns.find((x) => x.isDoneColumn);
+    return to ? this.moveMany(cardIds, to.id, true) : 0;
+  }
+  /** op cards.bulkArchive */
+  archiveMany(cardIds: readonly string[]): number {
+    const api = this.deps.api.many;
+    if (!api || !this.data?.bulk.drop) return 0;
+    const cards = this.pick(cardIds, () => true);
+    if (!cards.length) return 0;
+    this.deps.onNotice({ kind: "many", what: "dropped", n: cards.length, col: "", undo: { cards, gone: true } });
+    this.sendMany("drop", cards, MANY, (part) => {
+      const gone = new Set(part.map((p) => p.card.id));
+      return (cols) => cols.map((x) => (x.cards.some((k) => gone.has(k.id)) ? { ...x, cards: x.cards.filter((k) => !gone.has(k.id)) } : x));
+    }, (ids, key) => api.archive(ids, key), "drop", false);
+    return cards.length;
+  }
+  private toEnd(toColumnId: string): (part: Picked[]) => Play {
+    const at = new Date(this.deps.nowMs()).toISOString();
+    return (part) => (cols) => part.reduce((l, p) => replayMove(l, { cardId: p.card.id, toColumnId, anchors: {}, at }), cols);
+  }
+  /** ขึ้นจอทั้งชุดทันที · ส่งทีละ `size` ใบในคิวเดียวกับการย้าย · ส่วนไหนล้ม ส่วนนั้นกลับที่เดิมและส่วนที่เหลือไม่ส่ง · จบแล้วบอกครั้งเดียว */
+  private sendMany(what: keyof CanMany, cards: Picked[], size: number, playOf: (part: Picked[]) => Play, send: (ids: string[], key: string) => Promise<ManyResult>, name: string, isUndo: boolean): void {
+    const d = this.data;
+    if (!d) return;
+    const gen = this.gen;
+    const parts: Picked[][] = [];
+    for (let i = 0; i < cards.length; i += size) parts.push(cards.slice(i, i + size));
+    const plays = parts.map(playOf);
+    const ok: Picked[] = [];
+    let left = 0;
+    let bad: unknown = null;
+    this.ops.push(...plays);
+    this.put({ ...d, columns: plays.reduce((l, play) => play(l), d.columns), epoch: d.epoch + 1 });
+    parts.forEach((part, i) => {
+      const ids = part.map((p) => p.card.id);
+      const sig = `${name}|${ids.join(",")}`;
+      const key = this.manyKeys.get(sig) ?? this.deps.newKey();
+      const play = plays[i]!;
+      this.begin();
+      this.queue = this.queue.then(async () => {
+        const drop = () => {
+          this.ops = this.ops.filter((x) => x !== play);
+        };
+        try {
+          if (gen !== this.gen || bad !== null) throw new Dropped();
+          const r = await sendKeyed(() => send(ids, key), this.deps.sleep);
+          this.manyKeys.delete(sig);
+          this.base = play(this.base);
+          drop();
+          const missed = new Map(r.skipped.map((x) => [x.id, x.reason]));
+          if (missed.size) this.stale = true; // จอต้องตามของจริงของใบที่ถูกข้าม
+          ok.push(...part.filter((p) => !missed.has(p.card.id)));
+          left += [...missed.values()].filter((why) => why !== ALREADY).length;
+          this.deps.onWritten?.();
+        } catch (e) {
+          drop();
+          this.stale = true;
+          left += ids.length;
+          if (!(e instanceof Dropped)) {
+            bad = e;
+            if (unanswered(e) || inProgress(e)) this.manyKeys.set(sig, key);
+            else this.manyKeys.delete(sig);
+            if (statusOf(e) === 403 || isUnknownOp(e)) this.deny(what, e);
+            else if (unanswered(e)) this.gen++;
+          }
+        } finally {
+          this.sync();
+          this.end();
+          if (i === parts.length - 1 && left) this.manyFailed(ok, left, bad, isUndo ? null : what === "drop");
+        }
+      });
+    });
+  }
+  /** `gone` null = เป็นการย้อนกลับอยู่แล้ว ไม่มีปุ่มย้อนซ้อน */
+  private manyFailed(ok: Picked[], left: number, error: unknown, gone: boolean | null): void {
+    const refused = statusOf(error) === 403 || isUnknownOp(error);
+    if (refused && !ok.length) return; // บอกเรื่องสิทธิ์ไปแล้ว
+    this.whenIdle(() => this.deps.onNotice(!ok.length && error !== null ? { kind: "failed", error } : { kind: "partly", n: ok.length, left, error, ...(ok.length && gone !== null ? { undo: { cards: ok, gone } } : {}) }));
+  }
+  /** ย้อนทั้งชุด · เก็บเข้าคลัง = กู้ทีละใบ (op cards.restore กลับท้ายคอลัมน์) แล้ววางที่เดิม (op cards.move) */
+  private manyBack(u: { cards: Picked[]; gone: boolean }): void {
+    const d = this.data;
+    const api = this.deps.api.many;
+    if (!d || !api) return;
+    const home = u.cards.filter((p) => d.columns.some((x) => x.id === p.columnId));
+    const exact = home.length <= EXACT && d.can.move;
+    const back = home.filter((p) => {
+      const now = locate(d.columns, p.card.id);
+      return u.gone ? !now : !!now && now.columnId !== p.columnId;
+    });
+    if (!back.length) {
+      this.deps.onNotice({ kind: "undoGone" });
+      void this.load(true);
+      return;
+    }
+    this.deps.onNotice({ kind: "manyBack", end: !exact });
+    if (u.gone) {
+      const at = new Map<string, Anchors>();
+      let cols = d.columns;
+      for (const p of back) {
+        const r = putBack(cols, p, exact);
+        cols = r.cols;
+        at.set(p.card.id, r.anchors);
+      }
+      this.sendMany("drop", back, 1, ([p]) => (l) => putBack(l, p!, exact).cols, async ([id], key) => {
+        const p = back.find((x) => x.card.id === id)!;
+        const r = await api.restore(id!, key);
+        const to = at.get(id!) ?? {};
+        // กู้สำเร็จแล้ว แค่คืนลำดับไม่ได้ = อยู่ท้ายคอลัมน์ ไม่ใช่การกู้ล้ม
+        if (exact && (to.beforeCardId || to.afterCardId)) await this.deps.api.move(id!, p.columnId, to, `${key}-at`).catch(() => void (this.stale = true));
+        else if (r.columnId && r.columnId !== p.columnId) this.stale = true;
+        return { skipped: [] };
+      }, "back", true);
+    } else if (exact) {
+      for (const p of back) this.move(p.card.id, p.columnId, indexOfOrigin(this.data!.columns, p.card.id, p), true, true);
+    } else {
+      for (const col of new Set(back.map((p) => p.columnId))) {
+        const part = back.filter((p) => p.columnId === col);
+        this.sendMany("many", part, MANY, this.toEnd(col), (ids, key) => api.move(ids, col, key), `move:${col}`, true);
+      }
+    }
   }
 
   /** op cards.create — โยน error ให้แผ่นเพิ่มการ์ดแสดงในแผ่น */

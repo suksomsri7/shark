@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emitChanged, onChanged } from "./bus";
 import { ApiError } from "@/src/api/client";
-import { kanbanApi, kanbanSystems, manageApi, kbErrorText, kbLoadFail, newKey, type KbLoadFail, type Scope } from "./api";
+import { kanbanApi, kanbanSystems, manageApi, manyApi, kbErrorText, kbLoadFail, newKey, type KbLoadFail, type Scope } from "./api";
 import { BoardStore, type BoardData, type BoardFetch, type Notice, type Undo } from "./boardStore";
 import { statusOf } from "./net";
 import { useKbT, type KbKey, type KbT } from "./strings";
@@ -29,7 +29,10 @@ export function useBarTimer(bar: { id: number; long?: boolean } | null, close: (
 const nameCache = new Map<string, string>();
 const sameMap = (a: Record<string, string>, b: Record<string, string>) => Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => a[k] === b[k]);
 
-const DENIED: Record<Extract<Notice, { kind: "denied" }>["what"], KbKey> = { move: "cannotMove", create: "cannotCreate", addColumn: "cannotColumns", renameColumn: "cannotColumns", moveColumn: "cannotColumns", doneColumn: "cannotColumns", dropColumn: "cannotColumns", restoreColumn: "cannotColumns", flag: "cannotFlag", rename: "cannotRenameBoard", archive: "cannotArchiveBoard" };
+const DENIED: Record<Extract<Notice, { kind: "denied" }>["what"], KbKey> = { move: "cannotMove", create: "cannotCreate", addColumn: "cannotColumns", renameColumn: "cannotColumns", moveColumn: "cannotColumns", doneColumn: "cannotColumns", dropColumn: "cannotColumns", restoreColumn: "cannotColumns", flag: "cannotFlag", rename: "cannotRenameBoard", archive: "cannotArchiveBoard", many: "cannotMany", drop: "cannotDropMany" };
+const MANY: Record<Extract<Notice, { kind: "many" }>["what"], KbKey> = { moved: "movedMany", done: "doneMany", dropped: "droppedMany" };
+/** ประโยคท้ายของเซิร์ฟเวอร์พูดถึงคำสั่งส่วนที่ล้ม — ส่วนก่อนหน้าทำไปแล้ว ขึ้นจอคู่กันจะขัดกัน */
+const partOnly = (x: string) => x.replace(/\s*·?\s*ยังไม่ได้แก้การ์ดใบไหนเลย|\s*Nothing was changed\./g, "");
 function barOf(n: Notice, t: KbT): Omit<Bar, "id"> {
   switch (n.kind) {
     case "moved":
@@ -38,6 +41,12 @@ function barOf(n: Notice, t: KbT): Omit<Bar, "id"> {
       return { text: t("reordered"), undo: n.undo };
     case "placedEnd":
       return { text: t("placedEnd", { col: n.col }), undo: n.undo };
+    case "many":
+      return { text: t(MANY[n.what], { n: n.n, col: n.col }), undo: n.undo };
+    case "manyBack":
+      return { text: t(n.end ? "manyBackEnd" : "undone") };
+    case "partly":
+      return { text: [t(n.n ? "partly" : "noneDone", { n: n.n, left: n.left }), n.error === null ? t("someoneElse") : partOnly(kbErrorText(n.error))].join(" · "), bad: true, undo: n.undo, long: true };
     case "added":
       return { text: t("added", { col: n.col }) };
     case "undone":
@@ -137,6 +146,7 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
         move: (cardId, to, anchors, key) => kanbanApi.move(scope(), cardId, to, anchors, key),
         create: (columnId, title, key) => kanbanApi.create(scope(), boardId, columnId, title, key),
         manage: manageApi(scope, boardId),
+        many: manyApi(scope, boardId),
       },
       newKey,
       nowMs: () => Date.now(),
@@ -144,16 +154,16 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
       onData: setData,
       onNotice: show,
       onLoadError: (e) => setError(e === null ? null : kbLoadFail(e)),
-      onWritten: () => emitChanged("board", boardId),
+      onWritten: () => emitChanged("board", boardId, st),
     });
     return st;
   });
   useEffect(() => {
     store.setAlive(true);
     // จอการ์ดบันทึกสำเร็จ (ข้าง ๆ หรือทับอยู่) ⇒ บอร์ดตามของจริง
-    const off = onChanged("card", boardId, () => void store.load(true));
+    const offs = [onChanged("card", boardId, () => void store.load(true)), onChanged("board", boardId, () => void store.load(true), store)]; // "board" = อีกจอของบอร์ดเดียวกัน (รายการทับจอบอร์ด)
     return () => {
-      off();
+      offs.forEach((off) => off());
       store.setAlive(false);
     };
   }, [store, boardId]);

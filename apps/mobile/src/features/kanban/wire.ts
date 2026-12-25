@@ -9,6 +9,7 @@ import type { HomeBoard, HomeTask } from "./home";
 import type { BoardRole } from "./model";
 import { codeOf, statusOf } from "./net";
 import { htmlToEditable, outgoing, toStored } from "./richtext";
+import type { OvPage } from "./overview";
 import type { Hit } from "./search";
 
 // ───────── คำสั่งที่เซิร์ฟเวอร์รุ่นก่อนไม่มี ─────────
@@ -189,6 +190,15 @@ export const archiveOf = (r: ApiArchive): { cards: ArchCard[]; columns: ArchColu
   cards: r.cards.map((x) => ({ id: x.id, title: x.title, at: x.archivedAt, by: x.archivedBy?.name ?? null, column: x.columnName })),
   columns: r.columns.map((x) => ({ id: x.id, name: x.name, at: x.archivedAt, cards: x.cardCount })),
 });
+/** op overview · `groups` ไม่มี = ไม่มีการ์ดตรงตัวกรองเลย */
+export type ApiOverview = { rows: { id: string; title: string; boardName: string; dueAt: string | null; assignees: { name: string }[] }[]; total: number; boards: { id: string; name: string; count: number }[]; groups?: { key: string; rowIds: string[] }[] };
+export const overviewOf = (r: ApiOverview): OvPage => ({
+  rows: r.rows.map((x) => ({ id: x.id, title: x.title, boardName: x.boardName, people: x.assignees.map((p) => p.name), dueAt: x.dueAt })),
+  total: r.total,
+  groups: Object.fromEntries((r.groups ?? []).map((g) => [g.key, g.rowIds])),
+  boards: r.boards.map((b) => ({ id: b.id, name: b.name })),
+});
+
 /** columns/cards = จำนวนคอลัมน์และงานตัวอย่างในแม่แบบ · ไม่มี = เซิร์ฟเวอร์ไม่บอก */
 export type Template = { id: string; key: string | null; name: string; columns?: number; cards?: number };
 export type ApiTemplate = { id: string; key: string | null; name: string; structure?: { columns?: unknown; cards?: unknown } | null };

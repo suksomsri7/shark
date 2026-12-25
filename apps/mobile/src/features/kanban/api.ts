@@ -6,16 +6,17 @@ import { ApiError, BASE_URL, api } from "@/src/api/client";
 import { getLang } from "@/src/i18n";
 import { getToken } from "@/src/lib/session";
 import type { ArchApi } from "./archiveStore";
-import type { BoardFetch, ManageApi } from "./boardStore";
+import type { BoardFetch, ManageApi, ManyApi, ManyResult } from "./boardStore";
 import type { CardApi, CardInfo, Person } from "./cardStore";
 import type { InboxItem } from "./home";
 import type { HomeApi } from "./homeStore";
 import type { Anchors, BoardRole, KbCard, KbColumn } from "./model";
 import { CALL_MS, inProgress, SLOW_CALL_MS, withDeadline } from "./net";
+import type { ApiView, OvPage, ViewsApi } from "./overview";
 import { outgoing } from "./richtext";
 import type { SearchQuery } from "./search";
 import { kbTranslate, type KbKey } from "./strings";
-import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, systemsShown, tasksOf, templateOf, torn, updateBody, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMoved, type ApiMyTasks, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
+import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, overviewOf, systemsShown, tasksOf, templateOf, torn, updateBody, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMoved, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
 
 export type { KbLabel, Template, Unit };
 
@@ -156,8 +157,6 @@ export function cardWrites(scope: () => Scope, cardId: string): Omit<CardApi, "o
 }
 
 type ApiInbox = Omit<InboxItem, "systemId">;
-/** group=board + due=overdue ⇒ `groups` = การ์ดที่เลยกำหนดของแต่ละบอร์ด (ไม่มีเลย = ไม่ส่งช่องนี้) · `boards[].count` = ค้างทั้งหมด ไม่ขึ้นกับตัวกรอง */
-type ApiOverview = { boards: { id: string; count: number }[]; groups?: { key: string; rowIds: string[] }[] };
 const inboxOf = (x: ApiInbox): ApiInbox => ({ id: x.id, title: x.title, note: x.note, source: x.source, createdAt: x.createdAt });
 
 /** คำสั่งของหน้าแรก (ผูกกับ HomeStore) */
@@ -183,7 +182,7 @@ export function homeApi(tenantId: string, sys: string | null = null): HomeApi {
       else make.delete(sys);
       return r.data.map(boardOf);
     },
-    /** op overview */
+    /** op overview — group=board + due=overdue ⇒ `groups` = การ์ดที่เลยกำหนดของแต่ละบอร์ด · `boards[].count` = ค้างทั้งหมด ไม่ขึ้นกับตัวกรอง */
     counts: async (sys) => {
       const r = await call<ApiOverview>("GET", "/overview", { scope: at(sys), ms: SLOW_CALL_MS, query: { group: "board", due: "overdue", pageSize: "1" } });
       const late = new Map((r.groups ?? []).map((g) => [g.key, g.rowIds.length]));
@@ -311,6 +310,34 @@ export function manageApi(scope: () => Scope, boardId: string): ManageApi {
     archiveColumn: (c, key) => w("DELETE", `/columns/${id(c)}`, key, bye),
     /** op columns.restore */
     restoreColumn: (c, key) => w("POST", `/columns/${id(c)}/restore`, key),
+  };
+}
+
+/** หลายการ์ดพร้อมกัน (จอรายการ · ผูกกับ BoardStore) — เซิร์ฟเวอร์ตรวจครบก่อนเขียน: ใบไหนทำไม่ได้ = ไม่ทำเลยทั้งคำสั่ง */
+export function manyApi(scope: () => Scope, boardId: string): ManyApi {
+  const b = `/boards/${id(boardId)}/cards`;
+  return {
+    /** op cards.bulk (ย้ายคอลัมน์อย่างเดียว) */
+    move: (cardIds, toColumnId, key) => call<ManyResult>("POST", `${b}/bulk`, { scope: scope(), key, ms: SLOW_CALL_MS, body: { cardIds, toColumnId } }),
+    /** op cards.bulkArchive */
+    archive: (cardIds, key) => call<ManyResult>("POST", `${b}/bulk-archive`, { scope: scope(), key, ms: SLOW_CALL_MS, body: { cardIds, confirm: true, reason: "เก็บเข้าคลังหลายใบจากแอป Lekha" } }),
+    /** op cards.restore */
+    restore: (cardId, key) => call("POST", `/cards/${id(cardId)}/restore`, { scope: scope(), key }),
+  };
+}
+
+/** op overview — ภาพรวมข้ามบอร์ดของระบบหนึ่ง */
+export const readOverview = async (scope: Scope, query: Record<string, string>, stop: AbortSignal): Promise<OvPage> => overviewOf(await call<ApiOverview>("GET", "/overview", { scope, ms: SLOW_CALL_MS, query, stop }));
+/** มุมมองที่บันทึกไว้ของภาพรวม (ผูกกับ SavedViews) */
+export function viewsApi(tenantId: string): ViewsApi {
+  const at = (systemId: string): Scope => ({ tenantId, systemId });
+  return {
+    /** op views.system.list */
+    list: (sys) => call<ApiView[]>("GET", "/views", { scope: at(sys) }),
+    /** op views.system.create — ไม่ส่ง scope = ของฉันคนเดียว */
+    save: (sys, name, config, key) => call<ApiView>("POST", "/views", { scope: at(sys), key, body: { name, config } }),
+    /** op views.delete */
+    drop: (sys, viewId, key) => call("DELETE", `/views/${id(viewId)}`, { scope: at(sys), key }),
   };
 }
 

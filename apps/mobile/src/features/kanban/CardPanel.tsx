@@ -69,7 +69,9 @@ export function useListCol({ area, width, cover, progress }: Pick<CardPanelCtl<u
   const rest = listBox(area, 0);
   const shift = wide ? listBox(area, width).left - rest.left : 0;
   const glide = useAnimatedStyle(() => ({ transform: [{ translateX: progress.value * shift }] }));
-  return [wide ? { marginLeft: rest.left, width: listBox(area, cover).width } : null, glide];
+  const box: { marginLeft: number; width: number } | null = wide ? { marginLeft: rest.left, width: listBox(area, cover).width } : null;
+  const out: [typeof box, typeof glide] = [box, glide];
+  return out;
 }
 
 /** วางเป็นพี่น้องตัวสุดท้ายในเนื้อของ AiryScreen (แท็บเล็ตเท่านั้น) */

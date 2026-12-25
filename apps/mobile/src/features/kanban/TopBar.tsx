@@ -15,7 +15,7 @@ const PHONE_TOP = 54;
 const TABLET_TOP = 24;
 
 /** `quiet` = หัวจอการ์ด (.tt 15/500 เทา ปุ่ม x) */
-export function KbTopBar({ title, wide, onBack, screen, right, field, quiet = false }: { title: string; wide: boolean; /** ไม่ส่ง = ไม่มีปุ่มกลับ (แท็บเล็ตมีรางซ้าย) */ onBack?: () => void; screen: string; right?: ReactNode; /** แทนชื่อจอ (ช่องค้นหา) */ field?: ReactNode; quiet?: boolean }) {
+export function KbTopBar({ title, wide, onBack, screen, right, field, quiet = false, cross = quiet }: { title: string; wide: boolean; /** ไม่ส่ง = ไม่มีปุ่มกลับ (แท็บเล็ตมีรางซ้าย) */ onBack?: () => void; screen: string; right?: ReactNode; /** แทนชื่อจอ (ช่องค้นหา) */ field?: ReactNode; quiet?: boolean; /** ปุ่มซ้าย = x (ออกจากโหมด) */ cross?: boolean }) {
   const { c } = useTheme();
   const t = useKbT();
   const insets = useSafeAreaInsets();
@@ -23,7 +23,7 @@ export function KbTopBar({ title, wide, onBack, screen, right, field, quiet = fa
   const marginTop = wide ? Math.max(insets.top, TABLET_TOP) - given : Math.max(0, PHONE_TOP - given);
   return (
     <View style={[styles.bar, wide && styles.wide, field ? styles.withField : null, { marginTop }]}>
-      {onBack ? <PlainIconBtn testID={`kanban.${screen}.back`} icon={quiet ? "x" : "chevron-left"} label={t(quiet ? "close" : "back")} onPress={onBack} /> : null}
+      {onBack ? <PlainIconBtn testID={`kanban.${screen}.back`} icon={cross ? "x" : "chevron-left"} label={t(cross ? "close" : "back")} onPress={onBack} /> : null}
       {field ?? (
         <Text accessibilityRole="header" style={[styles.t, wide && styles.tWide, { color: c.text }, quiet && [styles.quiet, { color: c.textDim }]]} numberOfLines={1}>
           {title}

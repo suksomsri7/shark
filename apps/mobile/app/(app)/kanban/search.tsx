@@ -13,14 +13,13 @@ import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { kanbanApi, kanbanSystems, kbLoadFail, searchById, type KbLabel } from "@/src/features/kanban/api";
 import { onChanged } from "@/src/features/kanban/bus";
-import { Avatar, CardBody } from "@/src/features/kanban/CardBody";
+import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
-import { CardSheets, Choice, H2, merge, SheetWait, useSheetLoad, type Picked } from "@/src/features/kanban/cardSheets";
-import type { Person } from "@/src/features/kanban/cardStore";
+import { CardSheets, Choice, H2, SheetWait, useSheetLoad } from "@/src/features/kanban/cardSheets";
+import { PersonFilter } from "@/src/features/kanban/pickPerson";
 import { dotColor } from "@/src/features/kanban/colors";
-import { dueChip } from "@/src/features/kanban/due";
 import { Chip, Empty, List, Sec } from "@/src/features/kanban/HomeBody";
-import { taskChip } from "@/src/features/kanban/home";
+import { rowChip } from "@/src/features/kanban/home";
 import { Lookup, TYPE_MS, type Look } from "@/src/features/kanban/lookup";
 import { isBlank, mergeLabels, NO_FILTER, limitedTo, runSearch, scopeWords, type Filters, type Found, type Hit } from "@/src/features/kanban/search";
 import { UndoBar } from "@/src/features/kanban/sheets";
@@ -33,7 +32,6 @@ import { useCard } from "@/src/features/kanban/useCard";
 import { useLateFails } from "@/src/features/kanban/useLate";
 import { useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
-import { dayOfIso, dayOfMs } from "@/src/lib/cal-date";
 import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 
@@ -208,9 +206,8 @@ function Search({ tenantId, only, here: from }: { tenantId: string; only: string
 function HitRow({ hit, first, last, on, now, lang, onOpen }: { hit: Hit; first: boolean; last: boolean; on: boolean; now: number; lang: ReturnType<typeof useLang>; onOpen: (h: Hit) => void }) {
   const { c } = useTheme();
   const t = useKbT();
-  const done = hit.completedAt ? dueChip(null, hit.completedAt, now, lang) : null;
-  const today = hit.dueAt && dayOfIso(hit.dueAt) === dayOfMs(now); // ไม่มีหัวกลุ่ม "วันนี้" บนจอนี้ ⇒ บอกวันในชิป
-  const chip = done ?? (today ? dueChip(hit.dueAt, null, now, lang) : taskChip(hit.dueAt, now, lang)) ?? { text: t("noDate"), tone: "done" as const };
+  const done = !!hit.completedAt;
+  const chip = rowChip(hit.dueAt, hit.completedAt, now, lang) ?? { text: t("noDate"), tone: "done" as const };
   const where = `${hit.boardName} · ${hit.columnName}`;
   return (
     // ปลายทางเรียก op: cards.detail + cards.get
@@ -228,6 +225,7 @@ function HitRow({ hit, first, last, on, now, lang, onOpen }: { hit: Hit; first: 
   );
 }
 
+/** แบบเดียวกับ PersonFilter (pickPerson.tsx) */
 type PickProps = { /** null = ทุกบอร์ด */ board: Filters["board"]; tenantId: string; getSystems: () => Promise<{ id: string }[]> };
 
 /** ป้ายของทุกบอร์ดที่เห็น ชื่อซ้ำรวมเป็นหนึ่ง (op: boards.list + labels.list ต่อบอร์ด — ยังไม่มีคำสั่งรวม) */
@@ -264,36 +262,6 @@ function LabelFilter({ board, tenantId, getSystems, value, onPick }: PickProps &
             <Choice key={l.name} testID={`kanban.search.label.${l.id}`} first={false} on={value === l.name} lead={<View style={[styles.dot, { backgroundColor: dotColor(c, l.color) }]} />} title={l.name} onPress={() => onPick(l.name)} />
           ))}
           {list.length ? null : <Text style={[styles.note, { color: c.textDim }]}>{t("noLabels")}</Text>}
-        </ScrollView>
-      )}
-    </>
-  );
-}
-
-/** คนที่มอบงานได้ (op: boards.assignees.list ของบอร์ดแรก = ทุกคนในร้าน · เซิร์ฟเวอร์รุ่นก่อน = คนในบอร์ดนั้น) */
-function PersonFilter({ board, tenantId, getSystems, me, value, onPick }: PickProps & { me: Person | null; value: Filters["who"]; onPick: (p: Person | null) => void }) {
-  const t = useKbT();
-  const [list, setList] = useState<Picked[]>([]);
-  const { state, again } = useSheetLoad(async () => {
-    let all: Picked[] = [];
-    for (const s of await getSystems()) {
-      const scope = { tenantId, systemId: s.id };
-      const first = board ?? (await kanbanApi.boards(scope))[0];
-      if (first) all = merge(all, await kanbanApi.assignable(scope, first.id));
-    }
-    setList(all.filter((p) => p.userId !== me?.userId)); // ตัวเอง = ชิป "ของฉัน"
-  });
-  return (
-    <>
-      <H2>{t("pickPerson")}</H2>
-      {state !== "ok" ? (
-        <SheetWait id="search-person" state={state} again={again} />
-      ) : (
-        <ScrollView style={styles.sheetList} showsVerticalScrollIndicator={false}>
-          <Choice testID="kanban.search.person.any" first on={!value || value === "me"} lead={null} title={t("anyPerson")} onPress={() => onPick(null)} />
-          {list.map((p) => (
-            <Choice key={p.userId} testID={`kanban.search.person.${p.userId}`} first={false} on={value !== "me" && value?.userId === p.userId} lead={<Avatar name={p.name} />} title={p.name} onPress={() => onPick({ userId: p.userId, name: p.name })} />
-          ))}
         </ScrollView>
       )}
     </>

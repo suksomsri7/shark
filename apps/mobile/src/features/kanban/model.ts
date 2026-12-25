@@ -55,6 +55,19 @@ export function applyMove(cols: readonly KbColumn[], cardId: string, toColumnId:
   };
 }
 
+/** เอาการ์ดที่ถูกเก็บไปกลับมาไว้ที่เดิม (exact) หรือท้ายคอลัมน์เดิม · อยู่บนบอร์ดแล้ว/คอลัมน์เดิมไม่อยู่ = ไม่ทำอะไร */
+export function putBack(cols: readonly KbColumn[], p: Origin & { card: KbCard }, exact: boolean): { cols: KbColumn[]; anchors: Anchors } {
+  const target = cols.find((x) => x.id === p.columnId);
+  if (!target || locate(cols, p.card.id)) return { cols: [...cols], anchors: {} };
+  const at = exact ? indexOfOrigin(cols, p.card.id, p) : target.cards.length;
+  const next = target.cards[at]?.id;
+  const prev = target.cards[at - 1]?.id;
+  return {
+    cols: cols.map((x) => (x === target ? { ...x, cards: [...x.cards.slice(0, at), p.card, ...x.cards.slice(at)] } : x)),
+    anchors: next ? { beforeCardId: next } : prev ? { afterCardId: prev } : {},
+  };
+}
+
 /** ข้างคอลัมน์ไหน · ไม่มี/หาไม่เจอ = ท้ายบอร์ด (กติกาเดียวกับ moveColumn ใน moves.ts) */
 export type Beside = { beforeColumnId?: string; afterColumnId?: string };
 /** วางคอลัมน์ `col` (มีอยู่แล้ว = ย้าย) */

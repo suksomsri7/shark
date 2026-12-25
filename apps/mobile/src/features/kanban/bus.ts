@@ -1,16 +1,16 @@
 // จอบอร์ดกับจอการ์ดเก็บสถานะคนละชุด — ฝั่งไหนบันทึกที่เซิร์ฟเวอร์สำเร็จ บอกอีกฝั่งให้โหลดใหม่ (ล้วน ไม่แตะ React)
 type Source = "board" | "card" | "home";
-const subs = new Set<{ from: Source; boardId: string | null; fn: () => void }>();
+const subs = new Set<{ from: Source; boardId: string | null; fn: () => void; me?: object }>();
 
-/** ฟังการบันทึกที่มาจาก `from` ของบอร์ดนี้ (null = ทุกบอร์ด · หน้าแรก) · คืนตัวเลิกฟัง */
-export function onChanged(from: Source, boardId: string | null, fn: () => void): () => void {
-  const s = { from, boardId, fn };
+/** ฟังการบันทึกที่มาจาก `from` ของบอร์ดนี้ (null = ทุกบอร์ด · หน้าแรก) · คืนตัวเลิกฟัง · `me` = ไม่ฟังเสียงของตัวเอง (จอบอร์ดกับจอรายการของบอร์ดเดียวกันประกาศชนิดเดียวกัน) */
+export function onChanged(from: Source, boardId: string | null, fn: () => void, me?: object): () => void {
+  const s = { from, boardId, fn, me };
   subs.add(s);
   return () => void subs.delete(s);
 }
 
-export function emitChanged(from: Source, boardId: string): void {
-  for (const s of [...subs]) if (s.from === from && (s.boardId === null || s.boardId === boardId)) s.fn();
+export function emitChanged(from: Source, boardId: string, by?: object): void {
+  for (const s of [...subs]) if (s.from === from && !(by && s.me === by) && (s.boardId === null || s.boardId === boardId)) s.fn();
 }
 
 /** กู้คืนจากคลังแล้ว: จอบอร์ดข้างหลังฟัง "card" · แผงการ์ดที่เปิดอยู่ข้าง ๆ (แท็บเล็ต) ฟัง "board" */

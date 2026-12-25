@@ -187,9 +187,9 @@ await test("viewerCan ของเมนูบอร์ด: มีช่อง =
   eq(await go({ ...k3, rename: false, archive: false, createColumn: true, renameColumn: false, moveColumn: true, archiveColumn: false, restoreColumn: false, restoreCard: true }), "addColumn,moveColumn", "รุ่นใหม่");
   eq(await go({ ...k3, rename: true, archive: true, archiveColumn: true, createColumn: true, renameColumn: true, moveColumn: true, restoreColumn: true }, "EDITOR"), "addColumn,renameColumn,moveColumn", "ยศ");
 });
-await test("แถวเมนูบอร์ด: ไม่มีแถวเก็บบอร์ดแม้เป็นผู้ดูแล (ยังกู้ไม่ได้จากที่ไหน) · ไม่รู้ดาว/ติดตาม = ไม่แสดง · ผู้ดูเหลือคลังเก็บ", async () => {
+await test("แถวเมนูบอร์ด: ไม่มีแถวเก็บบอร์ดแม้เป็นผู้ดูแล (ยังกู้ไม่ได้จากที่ไหน) · ไม่รู้ดาว/ติดตาม = ไม่แสดง · ผู้ดูเหลือมุมมองกับคลังเก็บ", async () => {
   const d = async (o) => (await boardRig(board({ A: [] }, o))).s.data; const a = await d({ watching: false });
-  eq(boardRows({ ...a, starred: true }), ["star", "watch", "columns", "archived", "rename"], "ผู้ดูแล"); eq(boardRows(await d({ role: "EDITOR" })), ["columns", "archived"], "ผู้แก้ไข"); eq(boardRows(await d({ role: "VIEWER" })), ["archived"], "ผู้ดู");
+  eq(boardRows({ ...a, starred: true }), ["list", "summary", "star", "watch", "columns", "archived", "rename"], "ผู้ดูแล"); eq(boardRows(await d({ role: "EDITOR" })), ["list", "summary", "columns", "archived"], "ผู้แก้ไข"); eq(boardRows(await d({ role: "VIEWER" })), ["list", "summary", "archived"], "ผู้ดู");
 });
 await test("แถวเมนูคอลัมน์: ลำดับตามแบบ · ขอบบอร์ดไม่มีเลื่อน · เก็บเฉพาะคอลัมน์ว่างที่ไม่ใช่คอลัมน์สุดท้าย · ธงเสร็จเฉพาะผู้ดูแล", async () => {
   const { data } = (await boardRig(board({ A: ["a"], B: [], C: [] }))).s; eq([0, 1, 2].map((i) => columnRows(data, i)), [["rename", "right", "done", "add"], ["rename", "left", "right", "done", "add", "archive"], ["rename", "left", "done", "add", "archive"]], "ผู้ดูแล");

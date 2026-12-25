@@ -3,7 +3,7 @@
 //   ?sys=<systemId> (ไอคอนระบบส่งมา) = เฉพาะบอร์ดงานใบนั้น · ไม่มี = รวมทุกใบของร้าน
 //   แตะงาน: โทรศัพท์ = จอการ์ด (c/[cardId]) · แท็บเล็ต = แผงเลื่อนเข้าจากขวา (CardPanel) · ยังไม่เปิดงาน = รายการกลางจอ ไม่มีแผงว่าง
 //   หัวจอ: ค้นหา (search.tsx) · ⋯ · ปุ่ม + = จดงาน · แท็บบอร์ด = สร้างบอร์ด (newBoard.tsx)
-//   TODO(K7): แถวที่เหลือของเมนู ⋯ (SysMenu.png · ตอนนี้มีแค่เปิดแบบเว็บ)
+//   TODO(K7): แถวที่เหลือของเมนู ⋯ (SysMenu.png · มีภาพรวมทุกบอร์ดกับเปิดแบบเว็บแล้ว)
 import { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
@@ -174,7 +174,7 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
       {/* แผ่นอยู่นอก AiryScreen: ม่านคลุมเต็มจอรวมแถบบนสุดและรางซ้าย */}
       <QuickAddSheet ctl={ctl} open={adding && data.canAdd} start={tab === "inbox" ? null : ctl.place} onClose={() => setAdding(false)} />
       <NewBoardSheet ctl={ctl} open={making && ctl.canMakeBoard} onClose={() => setMaking(false)} onMade={(b) => router.push({ pathname: "/kanban/b/[boardId]", params: { boardId: b.id, sys: b.systemId } })} />
-      <WebMenuSheet screen="home" open={menu} title={t("title")} systemId={home} onClose={() => setMenu(false)} />
+      <WebMenuSheet screen="home" open={menu} title={t("title")} systemId={home} rows={noSystem ? [] : [{ id: "overview", title: t("overviewTitle"), press: () => router.push({ pathname: "/kanban/overview", params: only ? { sys: only } : {} }) }]} onClose={() => setMenu(false)} />
       <InboxSheet ctl={ctl} open={item} canPlace={!!item && canPlace(item.item)} onClose={() => setItem(null)} />
       {wide && open ? <CardSheets ctl={card} /> : null}
     </View>
