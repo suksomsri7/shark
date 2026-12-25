@@ -1196,6 +1196,34 @@ try {
     await setAll(true);
     chk("24.21", "สวิตช์ปิด: ฟิลด์อ้างอิง รายการ voucher และรูปเบอร์ของคนสาขาตัวเอง เหมือนเดิมทุกประการ", offSame[0] === phone(442) && offSame[1] === 1 && offSame[2] === profile.maskPhone(mine.v.phone), "เดิม", offSame);
 
+    // ชื่อที่มีเบอร์ปน ("นก 08…"): คำค้นชื่อ + เลข ไล่เบอร์ทีละหลักได้
+    await cool();
+    const nick = `นกฮูก${rand.replace(/\d/g, "z")}`;
+    const [telF, telO] = [phone(491), phone(492)];
+    const nameF = await mkMember(S.key, `ชื่อเบอร์ไกล${rand}`, UB, 493);
+    const nameO = await mkMember(S.key, `ชื่อเบอร์ใกล้${rand}`, UA, 494);
+    const club = await mkMember(S.key, `ชมรม${rand}`, UB, 495);
+    await P.customer.update({ where: { id: nameF }, data: { name: `${nick} ${telF}`, firstName: nick, nickname: `${telF} ${nick}` } });
+    await P.customer.update({ where: { id: nameO }, data: { name: `${nick} ${telO}`, firstName: nick } });
+    await P.customer.update({ where: { id: club }, data: { name: `${nick} รุ่น 2569 Dive`, firstName: null } });
+    const thaiD = (s: string) => s.replace(/\d/g, (c) => String.fromCharCode(0x0e50 + Number(c)));
+    const slices = Array.from({ length: 7 }, (_, i) => telF.slice(0, i + 3));
+    const probes = [...slices.map((x) => `${nick} ${x}`), ...slices.map((x) => `${nick.slice(-2)} ${x}`), `${telF.slice(-3)} ${nick}`, `${telF.slice(2)} ${nick}`, `${nick} ${telF.slice(0, 2)}%${telF.slice(-1)}`, `${nick} _${telF[1]}`, `${nick} ___${telF[3]}`, `${nick} %${telF[9]}`, `${nick} ${"_".repeat(9)}${telF[9]}`, `${nick}%`, `${nick}_${telF[0]}`];
+    const caught: string[] = [];
+    for (const q of probes) if ((await qs(q)).includes(nameF)) caught.push(q);
+    await P.customer.update({ where: { id: nameF }, data: { name: `${nick} ${thaiD(telF)}`, nickname: null } });
+    for (const x of slices) if ((await qs(`${nick} ${thaiD(x)}`)).includes(nameF)) caught.push(`ไทย ${x}`);
+    await P.customer.update({ where: { id: nameF }, data: { name: `${nick} ${telF}` } });
+    const byName = [(await qs(nick)).includes(nameF), (await qs(nick.slice(0, 5))).includes(nameF), (await qs(`${nick} รุ่น 2569 dive`)).includes(club), !(await qs(`${nick} รุ่น 256`)).includes(club)];
+    const ownNames = [(await qs(`${nick} ${telO.slice(0, 5)}`)).includes(nameO), (await qs(`${telO.slice(3, 8)}`)).includes(nameO), (await qs(`${nick} ${telF.slice(0, 5)}`, [mctx(uOwner), asOwner])).includes(nameF)];
+    await cool();
+    const wholeName = (await qs(`${nick} ${telF}`)).includes(nameF);
+    for (let i = 0; i < 31; i++) await qs(`${nick} 0999${String(200_000 + i)}`);
+    const telG = phone(496);
+    await P.customer.update({ where: { id: nameF }, data: { name: `${nick} ${telG}` } });
+    const nameCap = (await qs(`${nick} ${telG}`)).includes(nameF);
+    chk("24.22", "ชื่อที่มีเบอร์ปนของคนสาขาอื่น: ค้นชื่อ + บางส่วนของเบอร์ (ต้น/ท้าย · เลขไทย · อักขระแทน % _) ไม่เจอ · ชื่อเต็มเจอแต่นับเพดานเดียวกับเบอร์เต็ม · ค้นด้วยชื่อล้วนเจอ · คนสาขาตัวเองและเจ้าของค้นได้ปกติ", caught.length === 0 && byName.every(Boolean) && ownNames.every(Boolean) && wholeName && !nameCap, "ไม่เจอ", [caught, byName, ownNames, wholeName, nameCap]);
+
     // เคยมาใช้บริการที่สาขา ก แล้ว = สมาชิกของสาขาตัวเอง ⇒ เห็นเต็ม
     await P.memberActivity.create({ data: { tenantId: S.t, customerId: far.id, module: "pos", type: "VISIT", summary: "ซื้อของ", unitId: UA } });
     await cool();

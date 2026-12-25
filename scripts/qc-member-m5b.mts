@@ -1092,6 +1092,84 @@ try {
       const gPost = await act(owner, gapSale.tx, "post");
       chk("7.59", "ขึ้นระบบแล้วแต่ยังไม่ถึงจุดตัด: ขาย/เติมปกติลงบัญชีทันที · ที่ลงไม่สำเร็จรอคนตัดสิน ไม่ลงเอง ไม่หาย · สั่งลงได้", n1Rel.status === 200 && !!(await cardOf(n1.body.data.giftCardId)).accountingDocId && (await jv("GiftCardTxn", n1Tx.id)) === 1 && gp?.reason === "needs_decision" && g0 === 0 && gPost.body?.data?.posted === true && (await jv("GiftCard", gapSale.id)) === 1 && (await total()) === 0, "ลงทันที/needs_decision", [sum(n1).slice(0, 60), sum(n1Rel), gp, g0, sum(gPost), await total()]);
     } finally { process.env.GIFTCARD_POST_AUTO_SINCE = sinceWas; }
+
+    // ── รอบแก้ที่สี่: บัตรแลกบริการ — ใบสำคัญกับใบกำกับอย่างย่อเป็นสองขั้น ขั้นหลังล้มแล้วต้องออกให้ทีหลังได้ ──
+    await cool();
+    const useVat = (on: boolean) => P.accountSettings.updateMany({ where: { tenantId: S.t }, data: { vatRegistered: on } });
+    await useVat(true);
+    await setG({ vatTiming: "SPECIFIED_SERVICE" });
+    try {
+      const abbs = (saleId: string) => P.accountDocument.findMany({ where: { tenantId: S.t, refType: "PosSale", refId: saleId }, select: { systemId: true, docType: true, vatAmount: true, grandTotal: true } }) as Promise<Any[]>;
+      const ssState = async (id: string) => { const c = await cardOf(id); return { bound: !!c.accountingDocId, jvs: [await jv("PosSale", c.saleId), await jv("GiftCard", id)], docs: await abbs(c.saleId), vat: c.saleVatSatang as number, timing: c.vatTiming as string, notes: await helperRows(id) }; };
+      const oneAbb = (s: Any, book: string) => s.docs.length === 1 && s.docs[0].docType === "TAX_INVOICE_ABB" && s.docs[0].systemId === book && Number(s.docs[0].vatAmount) === s.vat && Number(s.docs[0].grandTotal) === 50_000;
+      const whole = (s: Any, book: string) => s.bound && isDeepStrictEqual(s.jvs, [1, 0]) && oneAbb(s, book) && s.notes === 0 && s.timing === "SPECIFIED_SERVICE";
+      /** ขายบัตรแลกบริการโดยขั้นออกใบกำกับล้ม (ใบสำคัญลงแล้ว) */
+      const noInvoice = async (idem?: string) => {
+        const r = await faulty("AccountDocument", "true", async () => { const x = await sell(staffA, {}, idem); await soldDone(x.body?.data?.giftCardId); return x; }, "P0001");
+        const id = r.body?.data?.giftCardId as string;
+        return { r, id, tx: (await txnOf(id, "SELL")).id as string };
+      };
+      /** พังก่อนผูกใบกับบัตร */
+      const unbind = (id: string) => P.giftCard.update({ where: { id }, data: { accountingDocId: null } });
+
+      const okSale = await sell(staffA);
+      const okS = await ssState(okSale.body.data.giftCardId);
+      const inv = await noInvoice();
+      const i0 = await ssState(inv.id);
+      const iRow = itemOf(await pend(), inv.tx);
+      await sweep(); await sweep(40);
+      const i1 = await ssState(inv.id);
+      chk("7.61", "บัตรแลกบริการ: ใบสำคัญลงแล้วแต่ออกใบกำกับอย่างย่อล้ม → ขายสำเร็จ ยังขึ้นรายการค้าง · งานรายวันออกใบกำกับให้หนึ่งใบ (VAT = ตอนขาย) ใบสำคัญยังใบเดียว แถวค้างหาย", whole(okS, accSys) && okS.vat === 3_271 && inv.r.status === 200 && /^\d{6}$/.test(inv.r.body.data.pin ?? "") && isDeepStrictEqual(i0.jvs, [1, 0]) && i0.docs.length === 0 && !i0.bound && !!iRow && whole(i1, accSys), "ค้าง → ครบ", [okS, i0, iRow, i1]);
+
+      const KI = `${TAG}-inv`;
+      const outs: unknown[] = [];
+      for (const [name, run] of [["ตัวรับเหตุการณ์", (id: string) => consume(id)], ["ขายซ้ำรหัสเดิม", () => replay(KI)], ["พร้อมกันสามทาง", (id: string) => Promise.all([consume(id), consume(id), sweep()])]] as [string, (id: string) => Promise<unknown>][]) {
+        const x = await noInvoice(name === "ขายซ้ำรหัสเดิม" ? KI : undefined);
+        await unbind(x.id);
+        await run(x.id);
+        const s = await ssState(x.id);
+        if (!whole(s, accSys)) outs.push([name, s]);
+      }
+      chk("7.62", "มีใบสำคัญของบิลแล้วแต่ยังไม่มีใบกำกับและยังไม่ผูกกับบัตร → ทุกทางออกใบกำกับให้ก่อนผูก ใบเดียว ไม่ลงซ้ำ", outs.length === 0, "ครบ", outs);
+
+      // ลงแบบมูลค่าเงินไปแล้ว (บัตรถูกใช้ก่อนการขายลงสมุด) แต่ธุรกรรมที่ลดชนิดบัตรถอยกลับ
+      const mvs = await failSale();
+      const mvUse = await api(S.key, "POST", `/giftcards/${mvs.num}/use`, { pin: mvs.pin, satang: 10_000, saleId: `ext-ss-${rand}` });
+      const Acc = (await import("@/lib/modules/account" as string)) as Any;
+      await Acc.postGiftCardSale({ tenantId: S.t, sourceSystemId: S.sys.POS, refType: "GiftCard", refId: mvs.id, occurredAt: new Date(), satang: 50_000, payMethods: [{ channel: "CASH", amountSatang: 50_000 }] });
+      const v0 = await ssState(mvs.id);
+      await sweep(); await sweep(40);
+      const v1 = await ssState(mvs.id);
+      const v1Bill = (await P.posSale.findUnique({ where: { id: (await cardOf(mvs.id)).saleId } })).vatSatang;
+      chk("7.63", "มีใบสำคัญแบบมูลค่าเงินแล้วแต่บัตรยังเป็นชนิดแลกบริการ → ลดชนิดบัตรและภาษีของบิลขายก่อนผูก (ไม่หัก VAT ตอนใช้โดยไม่มีภาษีขายในสมุด)", mvUse.status === 200 && v0.vat === 3_271 && !v0.bound && v1.bound && v1.vat === 0 && v1.timing === "MONEY_VALUE" && v1Bill === 0 && isDeepStrictEqual(v1.jvs, [0, 1]) && v1.docs.length === 0 && v1.notes === 0, "MONEY_VALUE 0", [sum(mvUse), v0, v1, v1Bill]);
+
+      // จุดขายถูกผูกเข้าสมุดอื่นก่อนออกใบกำกับ
+      const far2 = await noInvoice();
+      await unbind(far2.id);
+      await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: false } });
+      await P.accountSystemLink.create({ data: { ...link, systemId: acc2 } });
+      const f0 = await act(owner, far2.tx, "post");
+      const f0s = await ssState(far2.id);
+      await P.accountSystemLink.deleteMany({ where: { ...link, systemId: acc2 } });
+      await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: true } });
+      const f1 = await act(owner, far2.tx, "post");
+      const f1s = await ssState(far2.id);
+      await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+      chk("7.64", "ใบสำคัญอยู่เล่มเดิม แต่จุดขายผูกเล่มอื่นก่อนออกใบกำกับ → ไม่ผูกเงียบ ไม่ออกใบกำกับผิดเล่ม ยังค้างให้เห็น · ผูกเล่มเดิมกลับแล้วสั่งลง = ครบ", f0.body?.data?.posted === false && f0.body.data.reason === "book_unlinked" && !f0s.bound && f0s.docs.length === 0 && isDeepStrictEqual(f0s.jvs, [1, 0]) && f1.body?.data?.posted === true && whole(f1s, accSys), "ค้าง → ครบ", [sum(f0), f0s, sum(f1), f1s]);
+    } finally {
+      await setG({ vatTiming: "MONEY_VALUE" });
+      await useVat(false);
+    }
+
+    const cuts: unknown[] = [];
+    try {
+      for (const [v, want] of [["2026-13-45 99:99:99", Pend.POST_AUTO_SINCE], ["2026-02-30 00:00:00", Pend.POST_AUTO_SINCE], ["2026-12-24 24:00:00", Pend.POST_AUTO_SINCE], ["เมื่อวาน", Pend.POST_AUTO_SINCE], ["2026-12-24 00:00:00", "2026-12-24 00:00:00"]] as const) {
+        process.env.GIFTCARD_POST_AUTO_SINCE = v;
+        const list = await pend();
+        if (Pend.postAutoSince() !== want || list.status !== 200) cuts.push([v, Pend.postAutoSince(), sum(list)]);
+      }
+    } finally { process.env.GIFTCARD_POST_AUTO_SINCE = sinceWas; }
+    chk("7.65", "จุดตัดจาก env ที่รูปถูกแต่ไม่มีวันเวลานั้นจริง → ใช้ค่าในโค้ด รายการค้างอ่านได้ปกติ · ค่าที่มีจริงใช้ได้", cuts.length === 0, "ค่าในโค้ด", cuts);
     await setG({ accountingLink: false });
   }
 
