@@ -53,7 +53,7 @@ const FIRMS = [
 ];
 const DEALS_C1 = [{ id: "d1", title: "ทริปดำน้ำกรุ๊ป 12 คน", stageName: "เสนอราคา", kind: "OPEN", valueSatang: 9600000 }, { id: "n1", title: "ทริปบริษัทประจำปี", stageName: "ลูกค้าใหม่", kind: "OPEN", valueSatang: 6000000 }];
 const CH = (e, l, sm) => [{ channel: "EMAIL", label: "อีเมล", granted: e }, { channel: "LINE", label: "LINE", granted: l }, { channel: "SMS", label: "SMS", granted: sm }];
-const consent0 = () => ({ c1: { optOut: false, trackingOptOut: false, memberLinked: false, channels: CH(true, null, false) }, c3: { optOut: true, trackingOptOut: true, memberLinked: false, channels: CH(false, null, true) }, c10: { optOut: false, trackingOptOut: false, memberLinked: true, channels: CH(true, null, null) } });
+const consent0 = () => ({ c1: { optOut: false, trackingOptOut: false, memberLinked: false, channels: CH(true, null, false) }, c3: { optOut: true, trackingOptOut: true, memberLinked: false, channels: CH(false, null, true) }, c10: { optOut: false, trackingOptOut: false, memberLinked: true, channels: CH(true, null, null) }, c11: { optOut: false, trackingOptOut: false, memberLinked: false, channels: CH(false, null, null) } });
 const DEAL_D1 = { deal: { id: "d1", title: "ทริปดำน้ำกรุ๊ป 12 คน", valueSatang: 9600000, stageId: "s1", expectedCloseAt: null, nextStep: null }, stages: [{ id: "s1", name: "ลูกค้าใหม่", kind: "OPEN" }, { id: "s2", name: "เสนอราคา", kind: "OPEN" }, { id: "s3", name: "ปิดการขาย", kind: "WON" }], lines: [], timeline: [], company: { name: "อันดามัน ทัวร์" }, contact: { id: "c1", name: "คุณมานพ ศรีสุข" }, owner: { name: "ธนา" }, lostReason: null };
 const c360 = (p, o = {}) => ({ contact: p, owner: { id: p.ownerUserId, name: p.ownerName }, company: p.companyId ? { id: p.companyId, name: p.companyName } : null, deals: p.id === "c1" ? DEALS_C1 : [], timeline: Array.from({ length: p.id === "c1" ? 12 : 3 }, (_, i) => ({ i })), consent: o.consent ?? { memberLinked: !!o.member, optOut: false, trackingOptOut: false, channels: [{ channel: "EMAIL", label: "อีเมล", granted: true }, { channel: "LINE", label: "LINE", granted: null }] } });
 const f360 = (f) => ({ company: { ...f, phone: "076 123 456", email: "info@andaman.co", ownerUserId: "u1" }, owner: { id: "u1", name: "ธนา" }, kpis: { openDealCount: 2, wonDealCount: 3, wonValueSatang: 15600000, outstandingSatang: 3850000 }, contacts: [{ contactId: "c1", name: "คุณมานพ ศรีสุข", roleLabel: "ผู้ติดต่อหลัก", jobTitle: "ผู้จัดการ", isPrimary: true, channel: "PHONE" }, { contactId: "c7", name: "คุณนิดา", roleLabel: "ผู้ติดต่อ", jobTitle: "บัญชี", isPrimary: false, channel: "PHONE" }, { contactId: "c10", name: "คุณปรีชา", roleLabel: "ผู้ติดต่อ", jobTitle: null, isPrimary: false, channel: "EMAIL" }], deals: DEALS_C1, documents: [1, 2, 3, 4], timeline: Array.from({ length: 21 }, (_, i) => ({ i })), accountLinked: true });
@@ -121,8 +121,26 @@ const SHOTS = [
   { name: "NewTask-en", lang: "en", route: TD, flow: "newTaskChips", steps: [W, { tap: "crm.today.add" }, { wait: "crm.task.sheet" }, { sleep: 800 }] },
   { name: "CompanyNewSimilar", route: CU, mockApi: "firmSimilar", early: true, flow: "companySimilar", steps: [{ wait: "crm.customers.person.c1" }, { tap: "crm.customers.kind.firms" }, { wait: "crm.customers.firm.f1" }, { tap: "crm.customers.add" }, { wait: "crm.company-new.sheet" }, { type: ["crm.company-new.name", "อันดามัน ทัวร์ จำกัด"] }, { sleep: 500 }] },
   { name: "TabCompanyOpen", tab: true, route: CU, steps: [{ wait: "crm.customers.person.c1" }, { tap: "crm.customers.kind.firms" }, { wait: "crm.customers.firm.f1" }, { sleep: 600 }, { tap: "crm.customers.firm.f1" }, { wait: "crm.company.name" }, { sleep: 1300 }] },
+
+  // ── รอบสาม หลัง R2 (ชื่อขึ้นต้น r2-) ──
+  ...[["on", "c1"], ["off", "c3"], ["nochan", "c11"], ["member", "c10"]].flatMap(([kind, cid]) =>
+    [["th", {}], ["en", { lang: "en" }], ["dark", { mode: "dark" }], ["narrow", { size: { w: 360, h: 740, dsf: 2 } }]].map(([v, o]) => ({ name: `r2-consent-${kind}-${v}`, route: `/crm/n/c/${cid}?sys=crm1`, flow: "r2sheet", ...o, steps: [{ wait: "crm.contact.name" }, { tap: "crm.contact.menu" }, { tap: "crm.contact.menu.consent" }, { wait: "crm.contact.consent-sheet" }, { sleep: 800 }] }))),
+  ...[["mk-no", "c1", "crm.contact.marketing.no", "opt-out", "marketing"], ["mk-yes", "c3", "crm.contact.marketing.yes", "opt-out", "marketing"], ["tr-no", "c1", "crm.contact.tracking.no", "tracking-opt-out", "tracking"], ["tr-yes", "c3", "crm.contact.tracking.yes", "tracking-opt-out", "tracking"]].map(([key, cid, id, ep, row]) => ({ name: `r2-lost-${key}`, route: `/crm/n/c/${cid}?sys=crm1`, flow: "r2lost", lost: { key, cid, id, ep: new RegExp(`^PUT /contacts/${cid}/${ep}$`), row }, steps: [{ wait: "crm.contact.name" }, { tap: "crm.contact.menu" }, { tap: "crm.contact.menu.consent" }, { wait: "crm.contact.consent-sheet" }, { sleep: 800 }] })),
+  ...[["A-off-d0", "c3", "marketing", ["yes", "no", "yes"], 250, 0], ["B-off-d500", "c3", "marketing", ["yes", "no", "yes"], 250, 500], ["C-on-d500", "c1", "marketing", ["no", "yes", "no"], 250, 500], ["D-trk-d500", "c3", "tracking", ["yes", "no", "yes"], 250, 500], ["E-off-yes-no-d800", "c3", "marketing", ["yes", "no"], 250, 800], ["F-on-no-yes-d800", "c1", "marketing", ["no", "yes"], 250, 800]].map(([key, cid, row, order, gap, delay]) => ({ name: `r2-rapid-${key}`, route: `/crm/n/c/${cid}?sys=crm1`, flow: "r2rapid", rapid: { key, cid, row, id: `crm.contact.${row}`, order, gap, delay }, early: true, steps: [{ wait: "crm.contact.name" }, { tap: "crm.contact.menu" }, { tap: "crm.contact.menu.consent" }, { wait: "crm.contact.consent-sheet" }, { sleep: 800 }] })),
+  { name: "r2-archive", route: CT, flow: "r2archive", steps: [{ wait: "crm.contact.name" }, { sleep: 500 }] },
+  { name: "r2-keys", route: CT, flow: "r2keys", steps: [{ wait: "crm.contact.name" }, { sleep: 500 }] },
+  { name: "r2-newdeal", route: "/crm/n/new-deal?sys=crm1&cid=c1&cn=%E0%B8%84%E0%B8%B8%E0%B8%93%E0%B8%A1%E0%B8%B2%E0%B8%99%E0%B8%9E", flow: "r2newdeal", steps: [{ wait: "crm.new-deal.title" }, { sleep: 800 }] },
+  { name: "r2-counts", route: TD, flow: "r2counts", steps: [W, { wait: "crm.today.lead.c2" }, { sleep: 800 }] },
+  { name: "r2-tablet", tab: true, r2: true, route: "/crm/n/deals?sys=crm1", flow: "r2tablet", steps: [{ sleep: 1500 }] },
+  { name: "r2-calllost", route: "/crm/n/c/c1?sys=crm1&demoCall=1", flow: "r2calllost", steps: [{ wait: "crm.call.sheet" }, { sleep: 800 }] },
+  { name: "r2-Today", mock: "Today", route: TD, steps: [W, { wait: "crm.today.lead.c2" }, { sleep: 1200 }] },
+  { name: "r2-Deals", mock: "Deals", r2: true, route: "/crm/n/deals?sys=crm1", steps: [{ wait: "crm.deals.card.n1" }, { sleep: 1200 }] },
+  { name: "r2-Deal", mock: "Deal", route: "/crm/n/d/d1?sys=crm1", steps: [{ wait: "crm.deal.title" }, { sleep: 1200 }] },
+  { name: "r2-Contacts", mock: "Contacts", route: CU, steps: [{ wait: "crm.customers.person.c1" }, { sleep: 900 }] },
+  { name: "r2-Contact", mock: "Contact", route: CT, steps: [{ wait: "crm.contact.name" }, { sleep: 900 }] },
+  { name: "r2-Company", mock: "Company", route: CO, steps: [{ wait: "crm.company.name" }, { sleep: 900 }] },
 ];
-const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
+const ONLY = process.env.SHOTS ? (process.env.SHOTS === "r2" ? { has: (n) => n.startsWith("r2-") } : process.env.SHOTS.startsWith("r2-") ? { has: (n) => process.env.SHOTS.split(",").some((p) => n.startsWith(p.trim())) } : new Set(process.env.SHOTS.split(",").map((s) => s.trim()))) : null;
 
 const SESSION_WEB = `// QC ONLY PATCH: web export ไม่มี SecureStore → localStorage
 const get = async (k: string) => (typeof localStorage === "undefined" ? null : localStorage.getItem(k));
@@ -188,6 +206,14 @@ async function consentRun(h, cid, steps) {
     if (shotName) await h.shot(shotName);
   }
 }
+const R2 = { layout: [], lost: [], rapid: [], archive: null, keys: [], counts: null, tablet: null, calllost: null };
+const readConsentR2 = (page, row) => page.evaluate((row) => {
+  const g = (id) => document.querySelector(`[data-testid="${id}"]`);
+  const on = (e) => getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)";
+  const id = row === "marketing" ? "crm.contact.marketing" : row === "tracking" ? "crm.contact.tracking" : `crm.contact.consent.${row}`;
+  const y = g(`${id}.yes`), n = g(`${id}.no`);
+  return { picked: !y || !n ? null : on(y) && !on(n) ? "yes" : on(n) && !on(y) ? "no" : on(y) && on(n) ? "both" : "none", label: y && n ? `${y.innerText}|${n.innerText}` : null, state: g(row === "marketing" || row === "tracking" ? `crm.contact.${row}-state` : "x")?.innerText ?? null, rowText: (g(row === "marketing" || row === "tracking" ? `crm.contact.${row}` : `crm.contact.consent.${row}`)?.innerText ?? "").replace(/\n+/g, " / ") };
+}, row);
 const CK = (ch, v) => `crm.contact.consent.${ch}.${v}`;
 const FLOWS = {
   async consentOn(h) {
@@ -233,6 +259,174 @@ const FLOWS = {
       ["(ผูกสมาชิก) EMAIL: ไม่ยินยอม", CK("EMAIL", "no")],
       ["(ผูกสมาชิก) ติดตาม: แตะ", "crm.contact.tracking"],
     ]);
+  },
+  // ───────── รอบสาม หลัง R2 ─────────
+  async r2sheet(h) {
+    const L = await h.page.evaluate(() => {
+      const g = (id) => document.querySelector(`[data-testid="${id}"]`);
+      const rect = (e) => { const b = e.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }; };
+      const bg = (e) => getComputedStyle(e).backgroundColor;
+      const clipped = (root) => [...root.querySelectorAll("*")].filter((e) => e.innerText && e.children.length === 0 && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 6)).map((e) => `${e.innerText.slice(0, 40)} ${e.scrollWidth}x${e.scrollHeight}>${e.clientWidth}x${e.clientHeight}`);
+      const out = { vw: innerWidth, rows: {}, buttons: {}, small: [], clipped: [], err: g("crm.contact.consent.error")?.innerText ?? null, busy: !!g("crm.contact.consent.busy"), bounced: g("crm.contact.email-bounced")?.innerText ?? null };
+      const pair = (k, id) => { const y = g(`${id}.yes`), n = g(`${id}.no`); if (!y || !n) return; const on = (e) => bg(e) !== "rgba(0, 0, 0, 0)"; out.buttons[k] = { yes: { t: y.innerText, ...rect(y), on: on(y) }, no: { t: n.innerText, ...rect(n), on: on(n) }, picked: on(y) && !on(n) ? "yes" : on(n) && !on(y) ? "no" : on(y) && on(n) ? "both" : "none" }; for (const e of [y, n]) { const r = rect(e); if (r.h < 44 || r.w < 44) out.small.push(`${k}:${e.innerText} ${r.w}x${r.h}`); } };
+      pair("marketing", "crm.contact.marketing"); pair("tracking", "crm.contact.tracking");
+      for (const ch of ["EMAIL", "LINE", "SMS"]) { pair(ch, `crm.contact.consent.${ch}`); const r = g(`crm.contact.consent.${ch}`); if (r) out.rows[ch] = r.innerText.replace(/\n+/g, " / "); }
+      for (const k of ["marketing", "tracking"]) { out.rows[k] = (g(`crm.contact.${k}`)?.innerText ?? "").replace(/\n+/g, " / "); out.rows[k + "-state"] = g(`crm.contact.${k}-state`)?.innerText ?? null; }
+      const sh = g("crm.contact.consent-sheet"); if (sh) { out.sheet = rect(sh); out.clipped = clipped(sh); out.sheetText = sh.innerText.replace(/\n+/g, " / "); }
+      return out;
+    });
+    L.shot = h.spec.name;
+    h.R2.layout.push(L);
+  },
+  async r2lost(h) {
+    const k = h.spec.lost;           // { key, cid, id, ep, row }
+    const bodies0 = () => h.st.bodies.length;
+    const snap = async () => ({ ...(await readConsentR2(h.page, k.row)), err: await h.text("crm.contact.consent.error"), busy: await h.has("crm.contact.consent.busy") });
+    const rects = async () => h.page.evaluate(() => Object.fromEntries([...document.querySelectorAll("[data-testid]")].filter((e) => /^crm\.contact\.(marketing|tracking|consent)\..*(yes|no)$/.test(e.getAttribute("data-testid"))).map((e) => { const b = e.getBoundingClientRect(); return [e.getAttribute("data-testid"), [Math.round(b.x), Math.round(b.y)]]; })));
+    const shiftOf = (a, b) => Math.max(0, ...Object.keys(a).map((i) => (b[i] ? Math.abs(a[i][1] - b[i][1]) + Math.abs(a[i][0] - b[i][0]) : 0)));
+    const rec = { key: k.key, before: await snap(), steps: [] }; const rc0 = await rects();
+    const n0 = bodies0();
+    h.st.dropRe = k.ep; h.st.getHold = true;
+    await h.page.click(sel(k.id)); await sleepF(2500);
+    rec.afterTap = await snap(); rec.shiftUnsure = shiftOf(rc0, await rects()); rec.heldGets = h.st.held.length; rec.server1 = JSON.parse(JSON.stringify(h.st.consent[k.cid]));
+    await h.shot(`r2-lost-${k.key}-unsure`);
+    rec.requestsDuringUnsure = h.st.bodies.slice(n0).map((b) => ({ r: b.r.replace(/^\/contacts\/[^/]+/, ""), body: b.body, key: b.key })); h.st.dropRe = null;
+    h.st.getHold = false; h.release(); await sleepF(2500);
+    rec.afterReload = await snap(); rec.shiftReloaded = shiftOf(rc0, await rects()); rec.server2 = JSON.parse(JSON.stringify(h.st.consent[k.cid]));
+    await h.shot(`r2-lost-${k.key}-reloaded`);
+    const n1 = bodies0();
+    const dis = await h.page.$eval(sel(k.id), (e) => e.getAttribute("aria-disabled")).catch(() => "?");
+    rec.tapAgainDisabledAttr = dis;
+    await h.page.click(sel(k.id)).catch(() => {}); await sleepF(2000);
+    rec.afterTapAgain = await snap();
+    rec.sentFirst = h.st.bodies.slice(n0, n1).map((b) => ({ r: b.r.replace(/^\/contacts\/[^/]+/, ""), body: b.body, key: b.key }));
+    rec.sentAgain = h.st.bodies.slice(n1).map((b) => ({ r: b.r.replace(/^\/contacts\/[^/]+/, ""), body: b.body, key: b.key }));
+    h.R2.lost.push(rec);
+  },
+  async r2rapid(h) {
+    const k = h.spec.rapid; // { key, cid, row, id (box id), order:[yes,no,yes], gap, delay }
+    h.st.delayMs = k.delay;
+    const rects = async () => h.page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-testid^="crm.contact.marketing."],[data-testid^="crm.contact.tracking."],[data-testid^="crm.contact.consent."]')].filter((e) => /\.(yes|no)$/.test(e.getAttribute("data-testid"))).map((e) => { const b = e.getBoundingClientRect(); return [e.getAttribute("data-testid"), [Math.round(b.x), Math.round(b.y)]]; })));
+    const r0 = await rects(); const n0 = h.st.bodies.length; const t0 = Date.now();
+    const samples = [];
+    for (const v of k.order) { await h.page.click(sel(`${k.id}.${v}`)).catch(() => {}); samples.push({ at: Date.now() - t0, tap: v, rects: await rects(), err: await h.text("crm.contact.consent.error"), busy: await h.has("crm.contact.consent.busy") }); await sleepF(k.gap); }
+    await sleepF(3000);
+    const r1 = await rects();
+    const shift = (a, b) => Math.max(0, ...Object.keys(a).map((i) => (b[i] ? Math.abs(a[i][1] - b[i][1]) + Math.abs(a[i][0] - b[i][0]) : 0)));
+    const rec = { key: k.key, order: k.order, gap: k.gap, delay: k.delay, sent: h.st.bodies.slice(n0).map((b) => ({ r: b.r.replace(/^\/contacts\/[^/]+/, ""), body: b.body, key: b.key, at: b.t - t0 })), serverFinal: JSON.parse(JSON.stringify(h.st.consent[k.cid])), screenFinal: await readConsentR2(h.page, k.row), errFinal: await h.text("crm.contact.consent.error"), maxShiftDuring: Math.max(0, ...samples.map((s) => shift(r0, s.rects))), maxShiftAfter: shift(r0, r1), samples: samples.map((s) => ({ at: s.at, tap: s.tap, err: s.err, busy: s.busy })) };
+    h.R2.rapid.push(rec);
+    await h.shot(`r2-rapid-${k.key}`);
+    h.st.delayMs = 0;
+  },
+  async r2archive(h) {
+    await h.tap("crm.contact.menu"); await h.tap("crm.contact.menu.archive"); await h.wait("crm.contact.archive-sheet");
+    await h.type("crm.contact.archive.reason", "ซ้ำกับรายเดิม ทดสอบ");
+    h.st.dropRe = /^POST \/contacts\/c1\/archive/; h.st.getHold = true;
+    const texts = [];
+    const tick = async (lab) => texts.push({ lab, btn: await h.text("crm.contact.archive.save"), err: await h.text("crm.contact.archive.error"), sheet: await h.has("crm.contact.archive-sheet") });
+    await h.page.click(sel("crm.contact.archive.save"));
+    for (let i = 0; i < 6; i++) { await sleepF(400); await tick("หลังกด+" + (i + 1) * 400); }
+    await h.shot("r2-archive-unsure");
+    h.st.dropRe = null; h.st.getHold = false; h.release();
+    for (let i = 0; i < 6; i++) { await sleepF(500); await tick("หลังปล่อยโหลด+" + (i + 1) * 500); }
+    await h.shot("r2-archive-after");
+    h.R2.archive = { texts, archivedMark: await h.has("crm.contact.archived"), body: (await h.body()).slice(0, 300), sent: h.st.bodies.filter((b) => /archive|restore/.test(b.r)).map((b) => ({ r: b.r, key: b.key })) };
+  },
+  async r2keys(h) {
+    const out = [];
+    const keysOf = (re) => h.st.bodies.filter((b) => re.test(`${b.m} ${b.r}`)).map((b) => b.key);
+    // แก้ข้อมูล
+    await h.tap("crm.contact.menu"); await h.tap("crm.contact.menu.edit"); await h.wait("crm.contact.edit-sheet");
+    await h.type("crm.contact.edit.jobTitle", "ตำแหน่งทดสอบ");
+    h.st.rules.push({ re: /^PATCH \/contacts\/c1/, abort: true });
+    await h.tap("crm.contact.edit.save"); await sleepF(1800);
+    const e1 = await h.text("crm.contact.edit.error"); await h.shot("r2-unsure-edit");
+    const k1 = keysOf(/^PATCH \/contacts\/c1/); h.st.rules.length = 0;
+    await h.tap("crm.contact.edit.save"); await sleepF(1800);
+    out.push({ what: "แผ่นแก้ไขข้อมูล", message: e1, keysBeforeManualRetry: k1, keys: keysOf(/^PATCH \/contacts\/c1/), sheetOpenAfter: await h.has("crm.contact.edit-sheet") });
+    // จดโน้ต
+    await h.tap("crm.contact.note");
+    await h.wait("crm.contact.note-sheet");
+    await h.type("crm.contact.note-input", "โน้ตทดสอบ ผลไม่รู้แน่");
+    const n0 = h.st.bodies.length;
+    h.st.rules.push({ re: /^POST /, abort: true });
+    await h.tap("crm.contact.note-send"); await sleepF(1800);
+    const e2 = await h.text("crm.contact.note.error"); await h.shot("r2-unsure-note");
+    h.st.rules.length = 0;
+    await h.tap("crm.contact.note-send"); await sleepF(1800);
+    out.push({ what: "จดโน้ต", message: e2, sent: h.st.bodies.slice(n0).map((b) => ({ m: b.m, r: b.r, key: b.key })) });
+    h.R2.keys.push(...out);
+  },
+  async r2newdeal(h) {
+    await h.type("crm.new-deal.title", "ดีลทดสอบ ผลไม่รู้แน่");
+    const n0 = h.st.bodies.length;
+    h.st.rules.push({ re: /^POST \/deals$/, abort: true });
+    await h.tap("crm.new-deal.save"); await sleepF(2500);
+    const ids = (await h.ids("crm.new-deal.")).join(",");
+    const msg = await h.body();
+    await h.shot("r2-unsure-newdeal");
+    h.st.rules.length = 0;
+    const again = (await h.has("crm.new-deal.retry")) ? "crm.new-deal.retry" : "crm.new-deal.save";
+    await h.tap(again); await sleepF(2500);
+    h.R2.keys.push({ what: "ฟอร์มดีลใหม่", ids, message: msg.slice(0, 400), retryButton: again, sent: h.st.bodies.slice(n0).map((b) => ({ m: b.m, r: b.r, key: b.key })) });
+  },
+  async r2counts(h) {
+    const out = [];
+    const gets = () => h.reqs.filter((x) => x.startsWith("GET "));
+    const run = async (what, act) => { const nb0 = h.st.bodies.length; await act(); const i = gets().length; await sleepF(3000); const nb = h.st.bodies.length; out.push({ what, sent: h.st.bodies.slice(nb0).map((b) => `${b.m} ${b.r}`), gets: gets().slice(i).map((x) => x.replace(/\?.*/, (m) => m.slice(0, 40)).replace("/api/mobile/v1/crm", "")) }); };
+    await h.tap("crm.today.lead.c2"); await h.wait("crm.contact.name"); await sleepF(1500);
+    out.push({ what: "เปิดจอลูกค้าจากจอวันนี้", url: h.page.url().replace(/^https?:\/\/[^/]+/, ""), todayStillMounted: await h.has("crm.today.task.a2") });
+    await h.shot("r2-counts-opened");
+    await run("เปลี่ยนสถานะ", async () => { await h.tap("crm.contact.menu"); await h.tap("crm.contact.menu.status"); await h.wait("crm.contact.status-sheet"); await sleepF(800); h.reqs.push("MARK"); const i = h.reqs.length; await h.page.click(sel("crm.contact.status.QUALIFIED")); });
+    await run("แก้ข้อมูล", async () => { await h.tap("crm.contact.menu"); await h.tap("crm.contact.menu.edit"); await h.wait("crm.contact.edit-sheet"); await h.type("crm.contact.edit.jobTitle", "ตำแหน่งนับ"); await sleepF(500); await h.page.click(sel("crm.contact.edit.save")); });
+    await run("เปลี่ยนผู้ดูแล (นับหลังเปิดแผ่นแล้ว)", async () => { await h.tap("crm.contact.menu"); await h.tap("crm.contact.menu.owner"); await h.wait("crm.contact.owner-sheet"); await h.wait("crm.contact.owner.u3"); await sleepF(800); await h.page.click(sel("crm.contact.owner.u3")); });
+    await run("เก็บเข้าคลัง", async () => { await h.tap("crm.contact.menu"); await h.tap("crm.contact.menu.archive"); await h.wait("crm.contact.archive-sheet"); await h.type("crm.contact.archive.reason", "ซ้ำกับรายเดิม ทดสอบ"); await sleepF(500); await h.page.click(sel("crm.contact.archive.save")); });
+    h.R2.counts = out;
+  },
+  async r2tablet(h) {
+    const out = [];
+    const probe = async (what) => {
+      const d = await h.page.evaluate(() => { const g = (id) => document.querySelector(`[data-testid="${id}"]`); const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]; }; const vis = (e) => !!e && (() => { const b = e.getBoundingClientRect(); const s = getComputedStyle(e); return b.width > 0 && b.height > 0 && s.visibility !== "hidden" && s.opacity !== "0" && b.x < innerWidth; })(); const ids = [...(g("crm.panel")?.querySelectorAll("[data-testid]") ?? [])].map((e) => e.getAttribute("data-testid")).filter((x) => /back|close|name|title/.test(x)); return { panel: r(g("crm.panel")), add: r(g("crm.deals.add")), addVisible: vis(g("crm.deals.add")), contactName: g("crm.contact.name")?.innerText ?? null, dealTitle: vis(g("crm.deal.title")) ? g("crm.deal.title")?.innerText : null, panelIds: ids, vw: innerWidth }; });
+      out.push({ what, ...d }); return d;
+    };
+    await h.wait("crm.deals.card.d1"); await sleepF(800);
+    await probe("เริ่ม (ยังไม่เปิดแผง)"); await h.shot("r2-tablet-0-board");
+    await h.page.click(sel("crm.deals.card.d1")); await h.wait("crm.deal.contact"); await sleepF(1300);
+    await probe("เปิดแผงดีล"); await h.shot("r2-tablet-1-deal");
+    await h.page.click(sel("crm.deal.contact")); await h.wait("crm.contact.name"); await sleepF(1500);
+    const p2 = await probe("แตะแถวผู้ติดต่อ -> แผงลูกค้า"); await h.shot("r2-tablet-2-contact");
+    const cb = p2.panelIds.find((x) => /back|close/.test(x));
+    out.push({ what: "ปุ่มปิดที่พบ", id: cb ?? null });
+    if (cb) { await h.page.evaluate((s) => document.querySelector(s)?.click(), sel(cb)); await sleepF(1300); }
+    await probe("ปิดแผงลูกค้า -> ต้องกลับแผงดีล"); await h.shot("r2-tablet-3-back-to-deal");
+    await h.page.evaluate((s) => document.querySelector(s)?.click(), sel("crm.panel.dim")); await sleepF(1300);
+    await probe("ปิดแผงดีลด้วยม่าน"); await h.shot("r2-tablet-4-closed");
+    h.R2.tablet = out;
+  },
+  async r2calllost(h) {
+    const o = {};
+    await h.wait("crm.call.sheet"); await sleepF(800);
+    await h.tap("crm.call.outcome.0");
+    await h.type("crm.call.note", "โน้ตสายทดสอบ คืนแผ่น");
+    h.st.rules.push({ re: /^POST \/activities\/calls/, status: 500, delay: 4500, once: true });
+    await h.shot("r2-calllost-0-filled");
+    await h.page.click(sel("crm.call.save")); await sleepF(800);
+    // ออกจากโซน /crm/n ทันที
+    await h.page.evaluate(() => { history.pushState({}, "", "/crm/tasks"); window.dispatchEvent(new PopStateEvent("popstate")); });
+    await sleepF(1500);
+    o.afterLeaveUrl = h.page.url().replace(/^https?:\/\/[^/]+/, ""); o.sheetWhileAway = await h.has("crm.call.sheet"); o.crmNZone = await h.has("crm.today.task.a2");
+    await h.shot("r2-calllost-1-away");
+    await sleepF(5000);
+    await h.page.evaluate(() => { history.pushState({}, "", "/crm/n/customers?sys=crm1"); window.dispatchEvent(new PopStateEvent("popstate")); });
+    await sleepF(2500);
+    o.backUrl = h.page.url().replace(/^https?:\/\/[^/]+/, "");
+    o.sheetAfterReturn = await h.has("crm.call.sheet");
+    o.noteValue = o.sheetAfterReturn ? await h.page.$eval(sel("crm.call.note"), (e) => e.value).catch(() => null) : null;
+    o.sheetText = o.sheetAfterReturn ? (await h.text("crm.call.sheet")).slice(0, 400) : null;
+    o.error = await h.text("crm.call.error");
+    o.body = (await h.body()).slice(0, 300);
+    await h.shot("r2-calllost-2-returned");
+    h.R2.calllost = o;
   },
   async notFound(h) {
     const b = await h.body();
@@ -396,7 +590,7 @@ const results = [];
 try {
   for (const spec of SHOTS) {
     if (ONLY && !ONLY.has(spec.name)) continue;
-    const size = spec.tab ? TB : P;
+    const size = spec.size ?? (spec.tab ? TB : P);
     const dark = spec.mode === "dark";
     const page = await browser.newPage();
     await page.setViewport({ width: size.w, height: size.h, deviceScaleFactor: size.dsf });
@@ -415,7 +609,7 @@ try {
       const m = req.method(), p = u.pathname, q = u.searchParams;
       if (m === "OPTIONS") return req.respond({ status: 204, headers: cors, body: "" });
       reqs.push(`${m} ${p}${u.search}`);
-      if (m !== "GET") { let b = null; try { b = JSON.parse(req.postData() ?? "null"); } catch {} st.bodies.push({ m, r: p.replace("/api/mobile/v1/crm", ""), body: b }); }
+      if (m !== "GET") { let b = null; try { b = JSON.parse(req.postData() ?? "null"); } catch {} st.bodies.push({ m, r: p.replace("/api/mobile/v1/crm", ""), body: b, key: req.headers()["idempotency-key"] ?? null, t: Date.now() }); }
       if (p === "/api/mobile/me") return j(200, ME);
       if (p === "/api/mobile/secretary/systems") return j(200, sysList("CRM (ลูกค้า/ดีล)"));
       const K = "/api/mobile/v1/crm";
@@ -424,7 +618,9 @@ try {
       const E = (st, code, th) => j(st, { error: { code, message_th: th, message_en: th } });
       let x;
       const rule = st.rules.find((z) => z.re.test(`${m} ${r}${u.search}`));
+      if (rule && rule.abort) { if (rule.once) st.rules.splice(st.rules.indexOf(rule), 1); return void req.abort("connectionreset"); }
       if (rule) {
+        if (rule.once) st.rules.splice(st.rules.indexOf(rule), 1);
         const go = () => send(() => (rule.status === 200 ? ok(rule.data ?? { ok: true }) : E(rule.status, rule.code ?? "internal", rule.th ?? "ขัดข้อง")));
         if (rule.hold) { st.held.push(go); return; }
         if (rule.delay) return void setTimeout(go, rule.delay);
@@ -435,10 +631,14 @@ try {
         const cs = st.consent[x[1]], body = JSON.parse(req.postData() ?? "{}");
         if (!cs) return E(404, "not_found", "ไม่พบลูกค้า");
         if (cs.memberLinked) return E(403, "forbidden", "ลูกค้านี้ผูกกับสมาชิก ต้องมีสิทธิ์แก้ข้อมูลสมาชิก");
-        if (x[2] === "opt-out") { cs.optOut = !!body.optOut; return ok({ contactId: x[1], marketingOptOut: cs.optOut }); }
-        if (x[2] === "tracking-opt-out") { cs.trackingOptOut = !!body.optOut; return ok({ contactId: x[1], trackingOptOut: cs.trackingOptOut }); }
-        const ch = cs.channels.find((k) => k.channel === body.channel); if (ch) ch.granted = !!body.granted;
-        return ok({ contactId: x[1], channel: body.channel, granted: !!body.granted });
+        let out;
+        if (x[2] === "opt-out") { cs.optOut = !!body.optOut; out = { contactId: x[1], marketingOptOut: cs.optOut }; }
+        else if (x[2] === "tracking-opt-out") { cs.trackingOptOut = !!body.optOut; out = { contactId: x[1], trackingOptOut: cs.trackingOptOut }; }
+        else { const ch = cs.channels.find((k) => k.channel === body.channel); if (ch) ch.granted = !!body.granted; out = { contactId: x[1], channel: body.channel, granted: !!body.granted }; }
+        // R2: บันทึกฝั่งจำลองแล้วตัดการเชื่อมต่อก่อนตอบ
+        if (st.dropRe && st.dropRe.test(`${m} ${r}`)) { st.dropN = (st.dropN ?? 0) + 1; return void req.abort("connectionreset"); }
+        if (st.delayMs) return void setTimeout(() => send(() => ok(out)), st.delayMs);
+        return ok(out);
       }
       if (m === "PUT" && (x = /^\/contacts\/([^/]+)\/tags$/.exec(r))) {
         const body = JSON.parse(req.postData() ?? "{}"); const cur = new Set(st.tags[x[1]] ?? []);
@@ -472,12 +672,17 @@ try {
       if (m === "GET" && r === "/contacts/search") return ok({ items: PEOPLE.map((c) => ({ id: c.id, name: c.name, companyName: c.companyName })), nextCursor: null });
       if (m === "GET" && (x = /^\/contacts\/([^/]+)$/.exec(r))) {
         if (spec.mockApi === "hang") return;
-        const c = [...PEOPLE, OTHER, HIDDEN, person("c7", "คุณนิดา"), person("c10", "คุณสมาชิก ผูกบัญชี", { lead: "CONTACTED" })].find((k) => k.id === x[1]);
+        const c = [...PEOPLE, OTHER, HIDDEN, person("c7", "คุณนิดา"), person("c10", "คุณสมาชิก ผูกบัญชี", { lead: "CONTACTED" }), person("c11", "คุณแพรวา ไม่มีช่อง", { lead: "CONTACTED" })].find((k) => k.id === x[1]);
         if (!c) return E(404, "not_found", "ไม่พบลูกค้า");
-        const cs = st.consent[c.id];
-        const o = cs ? { consent: { memberLinked: cs.memberLinked, optOut: cs.optOut, trackingOptOut: cs.trackingOptOut, channels: cs.channels } } : {};
-        const d = c360(c, o); if (st.tags[c.id]) d.contact = { ...d.contact, tags: st.tags[c.id] };
-        return ok(d);
+        const build = () => {
+          const cs = st.consent[c.id];
+          const o = cs ? { consent: { memberLinked: cs.memberLinked, optOut: cs.optOut, trackingOptOut: cs.trackingOptOut, channels: JSON.parse(JSON.stringify(cs.channels)) } } : {};
+          const d = c360(c, o); if (st.tags[c.id]) d.contact = { ...d.contact, tags: st.tags[c.id] };
+          if (st.archived?.[c.id]) d.contact = { ...d.contact, archivedAt: T("2024-12-25T08:00:00+07:00") };
+          return d;
+        };
+        if (st.getHold) { st.held.push(() => send(() => ok(build()))); return; }
+        return ok(build());
       }
       if (m === "GET" && r === "/companies") {
         if (spec.mockApi === "hang") return;
@@ -488,9 +693,10 @@ try {
         return ok({ items, total: items.length, nextCursor: null });
       }
       if (m === "GET" && (x = /^\/companies\/([^/]+)$/.exec(r))) { const f = FIRMS.find((k) => k.id === x[1]); return f ? ok(f360(f)) : E(404, "not_found", "ไม่พบบริษัท"); }
+      if (m === "GET" && r === "/pipelines") return ok({ items: [{ id: "p1", isDefault: true, archivedAt: null, stages: [{ id: "s1", name: "ลูกค้าใหม่", kind: "OPEN", sortOrder: 1 }] }] });
       if (m === "GET" && r === "/deals/board") {
         const own = q.get("owner");
-        const cols = [{ stageId: "s1", name: "ลูกค้าใหม่", kind: "OPEN", count: 1, sumSatang: 6000000, cards: [{ id: "n1", title: "ทริปบริษัทประจำปี", companyName: "อันดามัน ทัวร์", contactName: null, valueSatang: 6000000, ownerName: "ปุ๊ก", stalledAt: null, nextActivityAt: null, kind: "OPEN" }] }];
+        const cols = [{ stageId: "s1", name: "ลูกค้าใหม่", kind: "OPEN", count: spec.r2 ? 2 : 1, sumSatang: 6000000, cards: [...(spec.r2 ? [{ id: "d1", title: "ทริปดำน้ำกรุ๊ป 12 คน", companyName: "อันดามัน ทัวร์", contactName: "คุณมานพ ศรีสุข", valueSatang: 9600000, ownerName: "ธนา", stalledAt: null, nextActivityAt: null, kind: "OPEN" }] : []), { id: "n1", title: "ทริปบริษัทประจำปี", companyName: "อันดามัน ทัวร์", contactName: null, valueSatang: 6000000, ownerName: "ปุ๊ก", stalledAt: null, nextActivityAt: null, kind: "OPEN" }] }];
         const emp = own && spec.mockApi === "mineEmpty" ? cols.map((c) => ({ ...c, cards: [], count: 0, sumSatang: 0 })) : cols;
         return ok({ pipeline: { id: "p1", name: "ขาย", isDefault: true, archivedAt: null, stages: [{ id: "s1", name: "ลูกค้าใหม่", kind: "OPEN" }] }, columns: emp });
       }
@@ -502,6 +708,11 @@ try {
         return ok({ contactId: "cNew", created: true, contact: person("cNew", body.firstName), duplicates: [] });
       }
       if (m === "POST" && r === "/companies") return ok(spec.mockApi === "firmSimilar" ? { companyId: "fNew", created: true, duplicateOf: null, candidates: [{ companyId: "fNew" }, { companyId: "f1", reason: "NAME" }] } : { companyId: "fNew", created: true, duplicateOf: null, candidates: [] });
+      if (m === "POST" && (x = /^\/contacts\/([^/]+)\/(archive|restore)$/.exec(r))) {
+        (st.archived ??= {})[x[1]] = x[2] === "archive";
+        if (st.dropRe && st.dropRe.test(`${m} ${r}`)) { st.dropN = (st.dropN ?? 0) + 1; return void req.abort("connectionreset"); }
+        return ok({ ok: true });
+      }
       if (m === "PUT" && /^\/contacts\/[^/]+\/consents$/.test(r) && spec.mockApi === "consent403") return E(403, "forbidden", "ลูกค้านี้ผูกกับสมาชิก แก้ความยินยอมจากจอนี้ไม่ได้");
       if (m === "PUT" || m === "PATCH" || m === "POST") return ok(/owner$/.test(r) && /companies/.test(r) ? { visible: true } : { ok: true });
       unmocked.push(`${m} ${r}`);
@@ -551,7 +762,7 @@ try {
     }
     const fid = (id) => `[data-testid="${id}"]`;
     const h = {
-      page, st, reqs, sleep,
+      page, st, reqs, sleep, spec, R2,
       shot: async (n) => { await page.evaluate(() => document.fonts.ready).catch(() => {}); await sleep(400); await page.screenshot({ path: join(OUT, `${n}.png`) }); },
       tap: async (id) => { await page.waitForSelector(fid(id), { timeout: 20000 }); await page.click(fid(id)); await sleep(700); },
       // คลิกด้วย JS: tel: บนเว็บ = window.location="tel:…" ทำให้เมาส์ของ headless ค้าง (ข้อจำกัดของตัวทดสอบ) ⇒ ปุ่มโทรหลังกดครั้งแรกต้องคลิกด้วย JS
@@ -577,6 +788,12 @@ try {
 } finally {
   await browser.close();
   if (server) server.close();
+}
+{
+  const f = join(OUT, "r2-consent.json"); const old = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : {};
+  const m = { ...old };
+  for (const [k, v] of Object.entries(R2)) { if (Array.isArray(v)) { const names = new Set(v.map((x) => x.key ?? x.shot ?? x.what)); m[k] = [...(old[k] ?? []).filter((x) => !names.has(x.key ?? x.shot ?? x.what)), ...v]; } else if (v) m[k] = v; }
+  writeFileSync(f, JSON.stringify(m, null, 1));
 }
 const prev = existsSync(join(OUT, "summary.json")) ? JSON.parse(readFileSync(join(OUT, "summary.json"), "utf8")).results ?? [] : [];
 const merged = [...prev.filter((p) => !results.some((r) => r.name === p.name)), ...results];
