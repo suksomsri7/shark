@@ -222,7 +222,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
           systemId={b.systemId}
           setOpen={setMenu}
           onArchiveList={() => (b.systemId ? router.push({ pathname: "/kanban/archive/[boardId]", params: { boardId, sys: b.systemId } }) : undefined)}
-          onView={(view) => router.push({ pathname: view === "list" ? "/kanban/list/[boardId]" : "/kanban/summary/[boardId]", params: { boardId, ...(b.systemId ? { sys: b.systemId } : {}) } })}
+          onView={(view) => router.push({ pathname: view === "list" ? "/kanban/list/[boardId]" : view === "settings" ? "/kanban/settings/[boardId]" : "/kanban/summary/[boardId]", params: { boardId, ...(b.systemId ? { sys: b.systemId } : {}) } })}
           onShow={showColumn}
           onLeave={() => router.dismissTo({ pathname: "/kanban", params: { tab: "boards", ...(b.systemId ? { sys: b.systemId } : {}) } })}
           onLate={b.fail}

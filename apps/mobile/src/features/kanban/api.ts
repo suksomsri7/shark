@@ -15,9 +15,10 @@ import { CALL_MS, inProgress, SLOW_CALL_MS, withDeadline } from "./net";
 import type { ApiView, OvPage, ViewsApi } from "./overview";
 import { outgoing } from "./richtext";
 import type { SearchQuery } from "./search";
+import type { SetApi } from "./settingsStore";
 import { kbTranslate, type KbKey } from "./strings";
 import { summaryOf, type ApiSummary, type BoardSummary, type OpenCard } from "./summary";
-import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, overviewOf, systemsShown, tasksOf, templateOf, torn, updateBody, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMoved, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
+import { archiveOf, boardCanOf, boardOf, cardOf, createCaps, hasMenuCan, hitOf, memberOf, overviewOf, setLabelOf, systemsShown, tasksOf, templateOf, torn, updateBody, type ApiArchive, type ApiBoard, type ApiCardBack, type ApiCardFull, type ApiHit, type ApiMember, type ApiMoved, type ApiMyTasks, type ApiOverview, type ApiTemplate, type KbLabel, type Template, type Unit } from "./wire";
 
 export type { KbLabel, Template, Unit };
 
@@ -390,6 +391,41 @@ export function archiveApi(scope: Scope, boardId: string): ArchApi {
     restoreCard: (c, key) => call("POST", `/cards/${id(c)}/restore`, { scope, key }),
     /** op columns.restore */
     restoreColumn: (c, key) => call("POST", `/columns/${id(c)}/restore`, { scope, key }),
+  };
+}
+
+/** `parts` = ของที่จอนี้ต้องมี (อ่านไม่ได้ = เปิดจอไม่สำเร็จ) · จอรวม: อ่านบางส่วนไม่ได้ = ไม่มีตัวเลขของแถวนั้น */
+export type SetParts = "all" | "members" | "labels";
+/** ตั้งค่าบอร์ด · สมาชิก · ป้าย (ผูกกับ SettingsStore) */
+export function settingsApi(scope: Scope, boardId: string, parts: SetParts): SetApi {
+  const b = `/boards/${id(boardId)}`;
+  const w = <T,>(method: Method, path: string, key: string, body?: unknown) => call<T>(method, path, { scope, key, body });
+  const soft = <T,>(p: Promise<T>): Promise<T | null> => (parts === "all" ? p.catch(() => null) : p);
+  return {
+    read: async () => {
+      // op boards.get · labels.list
+      const [o, labels] = await Promise.all([call<ApiBoardOpen>("GET", b, { scope }), parts === "members" ? null : soft(call<(KbLabel & { cardCount?: number })[]>("GET", `${b}/labels`, { scope }))]);
+      const [members, unitName] = await Promise.all([
+        // op boards.members.list — ผู้ดูแลบอร์ดเท่านั้น
+        parts === "labels" || o.role !== "ADMIN" ? null : soft(call<ApiMember[]>("GET", `${b}/members`, { scope })),
+        // op boards.list — ชื่อสาขา (เซิร์ฟเวอร์ก่อน K3b ไม่บอก = ไม่แสดง)
+        parts === "all" && o.unitId ? kanbanApi.boards(scope).then((l) => l.find((x) => x.id === boardId)?.unitName ?? null, () => null) : null,
+      ]);
+      return { name: o.name, role: o.role, viewerCan: boardCanOf(o.viewerCan), sees: o.visibility ?? null, unitId: o.unitId ?? null, unitName, members: members && members.map(memberOf), labels: labels && labels.map(setLabelOf) };
+    },
+    /** op boards.update — ส่งทีละช่อง (visibility · unitId ยังปิดในประตูแอป) */
+    rename: (name, key) => w("PATCH", b, key, { name }),
+    sees: (visibility, key) => w("PATCH", b, key, { visibility }),
+    unit: (unitId, key) => w("PATCH", b, key, { unitId }),
+    /** op boards.members.add / .update / .remove (ยังปิดในประตูแอป) */
+    addMember: (userId, role, key) => w("POST", `${b}/members`, key, { userId, role }),
+    setRole: (userId, role, key) => w("PATCH", `${b}/members/${id(userId)}`, key, { role }),
+    dropMember: (userId, key) => w("DELETE", `${b}/members/${id(userId)}`, key, { confirm: true, reason: "เอาออกจากบอร์ดจากแอป Lekha" }),
+    /** op labels.create */
+    addLabel: (l, key) => w("POST", `${b}/labels`, key, l),
+    /** op labels.update / .delete (ยังปิดในประตูแอป) */
+    editLabel: (labelId, l, key) => w("PATCH", `/labels/${id(labelId)}`, key, l),
+    dropLabel: (labelId, key) => w("DELETE", `/labels/${id(labelId)}`, key),
   };
 }
 

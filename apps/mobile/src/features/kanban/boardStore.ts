@@ -12,7 +12,9 @@ import type { Person, Tag } from "./cardStore";
 import { isUnknownOp } from "./wire";
 
 /** สิทธิ์จริงของคนที่เปิดบอร์ด (boards.get.viewerCan · อ่านใน wire.ts) · ช่องที่ไม่มี = เซิร์ฟเวอร์ไม่บอก ใช้บทบาทบอร์ด */
-export type ViewerCan = Partial<Record<"moveCard" | "createCard" | "rename" | "archive" | "createColumn" | "renameColumn" | "configureColumn" | "moveColumn" | "archiveColumn" | "restoreColumn" | "restoreCard" | "bulkUpdate" | "bulkArchive", boolean>>;
+export type ViewerCan = Partial<Record<"moveCard" | "createCard" | "rename" | "archive" | "createColumn" | "renameColumn" | "configureColumn" | "moveColumn" | "archiveColumn" | "restoreColumn" | "restoreCard" | "bulkUpdate" | "bulkArchive" | SettingsCan, boolean>>;
+/** ตั้งค่าบอร์ด (K7a) — คำขอใน K7a-notes: เซิร์ฟเวอร์ยังไม่ส่งช่องพวกนี้ · ไม่มี = ปิด (ยกเว้น createLabel ที่เปิดอยู่แล้ว) */
+export type SettingsCan = "setVisibility" | "setUnit" | "manageMembers" | "createLabel" | "editLabel" | "deleteLabel";
 export type BoardFetch = { name: string; role: BoardRole; columns: KbColumn[]; viewerCan?: ViewerCan | null; /** ฉันรับแจ้งเตือนของทั้งบอร์ดอยู่ไหม · ติดดาวไหม — เซิร์ฟเวอร์ก่อน K3d ไม่บอก */ watching?: boolean; starred?: boolean };
 export type Can = { move: boolean; create: boolean };
 /** ทำกับหลายการ์ดพร้อมกัน (จอรายการ): แก้/ย้าย/ทำเสร็จ · เก็บเข้าคลัง — จาก viewerCan.bulkUpdate/bulkArchive · เซิร์ฟเวอร์ก่อน K3f ไม่บอก ⇒ ใช้บทบาทบอร์ดแล้วปิดเมื่อถูกปฏิเสธ */

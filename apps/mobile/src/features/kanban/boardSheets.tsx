@@ -1,5 +1,5 @@
 // แผ่นเมนู ⋯ ของบอร์ด (BoardMenu.png) และเมนูของคอลัมน์ (ColumnMenu.png) — วางนอก AiryScreen
-//   แสดงเฉพาะแถวที่คนนี้ทำได้และทำจบได้ในแอป · ยังไม่มีจอ: ปฏิทิน ไทม์ไลน์ ประวัติ ตั้งค่า · ปุ่มลัด เพดานงาน ย้ายการ์ดทั้งหมด · แถวไหนขึ้นเมื่อไร: menus.ts
+//   แสดงเฉพาะแถวที่คนนี้ทำได้และทำจบได้ในแอป · ยังไม่มีจอ: ปฏิทิน ไทม์ไลน์ ประวัติ · ปุ่มลัด เพดานงาน ย้ายการ์ดทั้งหมด · แถวไหนขึ้นเมื่อไร: menus.ts
 //   ชื่อที่พิมพ์: ส่งแล้วแผ่นค้างจนรู้ผล · ล้ม = บอกในแผ่น ข้อความยังอยู่ · ปิดแผ่นไปก่อน = บอกบนแถบของจอ
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -26,8 +26,8 @@ type Props = {
   systemId: string | null;
   setOpen: (m: BoardMenu | null) => void;
   onArchiveList: () => void;
-  /** ดูเป็นรายการ · ดูสรุป */
-  onView: (view: "list" | "summary") => void;
+  /** ดูเป็นรายการ · ดูสรุป · ตั้งค่าบอร์ด */
+  onView: (view: "list" | "summary" | "settings") => void;
   /** ไปดูคอลัมน์ลำดับนี้ (เพิ่งเลื่อน/เพิ่งเพิ่ม) */
   onShow: (index: number) => void;
   /** เก็บบอร์ดแล้ว */
@@ -127,6 +127,7 @@ function Menu({ data, store, systemId, setOpen, onArchiveList, onView, flip, err
     watch: { title: t("watchBoard"), on: !!watching, press: () => flip("watch", "cannotFlag", store.setFlag("watching", !watching)) }, // op: boards.watch / boards.unwatch — แผ่นค้างไว้
     columns: { title: t("manageColumns"), go: true, press: () => setOpen({ step: "columns" }) },
     archived: { title: t("archiveBox"), go: true, press: () => (close(), onArchiveList()) },
+    settings: { title: t("boardSettings"), go: true, press: () => (close(), onView("settings")) },
     rename: { title: t("renameBoard"), press: () => setOpen({ step: "rename" }) },
     archive: { title: t("archiveBoard"), press: () => setOpen({ step: "archive" }) },
   };
@@ -184,7 +185,7 @@ function ColumnSteps({ data, store, setOpen, onShow, index, onBack, flip, error 
 }
 
 /** ส่งแล้วรอผลในแผ่น — ปิดแผ่นไปก่อน ผลล้มไปขึ้นที่จอ */
-function useSubmit(onDone: () => void, onLate: (e: unknown) => void) {
+export function useSubmit(onDone: () => void, onLate: (e: unknown) => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const here = useRef(true);
@@ -209,7 +210,7 @@ function useSubmit(onDone: () => void, onLate: (e: unknown) => void) {
   };
   return { busy, error, run };
 }
-function ErrorLine({ text }: { text: string | null }) {
+export function ErrorLine({ text }: { text: string | null }) {
   const { c } = useTheme();
   return text ? (
     <Text testID="kanban.board-menu.error" accessibilityLiveRegion="polite" style={[styles.err, { color: c.status.fail }]}>

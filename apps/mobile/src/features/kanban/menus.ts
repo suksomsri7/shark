@@ -10,9 +10,9 @@ export const BOARD_RESTORABLE: boolean = false;
 /** มีอะไรให้ทำกับคอลัมน์ไหม */
 export const canColumns = (m: Manage): boolean => m.addColumn || m.renameColumn || m.moveColumn || m.doneColumn || m.dropColumn;
 
-export type BoardRow = "list" | "summary" | "star" | "watch" | "columns" | "archived" | "rename" | "archive";
+export type BoardRow = "list" | "summary" | "star" | "watch" | "columns" | "archived" | "settings" | "rename" | "archive";
 /** แถวของเมนู ⋯ ตามลำดับในแบบ BoardMenu.png */
-export function boardRows({ manage, starred, watching }: Pick<BoardData, "manage" | "starred" | "watching">): BoardRow[] {
+export function boardRows({ manage, role, starred, watching }: Pick<BoardData, "manage" | "role" | "starred" | "watching">): BoardRow[] {
   const on: [BoardRow, boolean][] = [
     ["list", true],
     ["summary", true],
@@ -20,6 +20,7 @@ export function boardRows({ manage, starred, watching }: Pick<BoardData, "manage
     ["watch", watching !== null], // ขึ้นเมื่อเซิร์ฟเวอร์บอกสถานะปัจจุบันเท่านั้น
     ["columns", canColumns(manage)],
     ["archived", true],
+    ["settings", role !== "VIEWER"], // ผู้ดูไม่มีอะไรให้ตั้ง
     ["rename", manage.rename],
     ["archive", manage.archive && BOARD_RESTORABLE],
   ];

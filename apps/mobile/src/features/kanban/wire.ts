@@ -11,6 +11,7 @@ import { codeOf, statusOf } from "./net";
 import { htmlToEditable, outgoing, toStored } from "./richtext";
 import type { OvPage } from "./overview";
 import type { Hit } from "./search";
+import type { Member, SetLabel } from "./settingsStore";
 
 // ───────── คำสั่งที่เซิร์ฟเวอร์รุ่นก่อนไม่มี ─────────
 export type NewOp = "cards.assignees.change" | "cards.labels.change" | "cards.reopen" | "inbox.reopen" | "boards.assignees.list" | "units.list";
@@ -209,13 +210,19 @@ export function templateOf(x: ApiTemplate): Template {
 }
 
 /** boards.get.viewerCan: รุ่นก่อน K3 = ไม่มี · K3 = moveCard/createCard · K3d เพิ่มแถวเมนู — ช่องที่ไม่มี = ไม่รู้ ให้ store ใช้บทบาทบอร์ดแล้วปิดเมื่อ 403 */
-const CAN_KEYS = ["moveCard", "createCard", "rename", "archive", "createColumn", "renameColumn", "configureColumn", "moveColumn", "archiveColumn", "restoreColumn", "restoreCard", "bulkUpdate", "bulkArchive"] as const;
+const CAN_KEYS = ["moveCard", "createCard", "rename", "archive", "createColumn", "renameColumn", "configureColumn", "moveColumn", "archiveColumn", "restoreColumn", "restoreCard", "bulkUpdate", "bulkArchive", "setVisibility", "setUnit", "manageMembers", "createLabel", "editLabel", "deleteLabel"] as const;
 export function boardCanOf(v: Partial<Record<string, unknown>> | null | undefined): ViewerCan | null {
   if (!v) return null;
   return Object.fromEntries(CAN_KEYS.flatMap((k) => (typeof v[k] === "boolean" ? [[k, v[k]]] : [])));
 }
 /** รุ่น K3d: มีสิทธิ์ของเมนู ⇒ `starred` เป็นค่าจริงด้วย (รุ่นก่อนตอบ false เสมอ) */
 export const hasMenuCan = (v: Partial<Record<string, unknown>> | null | undefined): boolean => typeof v?.rename === "boolean";
+
+// ───────── ตั้งค่าบอร์ด (K7a) ─────────
+/** boards.members.list — คืนอีเมลมาด้วย ตัดทิ้งตรงนี้ จอไม่ใช้ */
+export type ApiMember = { userId: string; name: string; role: BoardRole; tenantRole: string };
+export const memberOf = (m: ApiMember): Member => ({ userId: m.userId, name: m.name, role: m.role, shop: m.tenantRole });
+export const setLabelOf = (l: KbLabel & { cardCount?: number }): SetLabel => ({ id: l.id, name: l.name, color: l.color, cards: l.cardCount ?? null });
 
 /** สาขา (units.list) */
 export type Unit = { id: string; name: string };

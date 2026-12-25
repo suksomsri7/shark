@@ -1,0 +1,269 @@
+// ตัวเก็บสถานะของตั้งค่าบอร์ด · สมาชิก · ป้าย (K7a) — ไม่แตะ React/เครือข่าย (ข้อสอบ: apps/mobile/qc/kanban-k7a-logic.mjs)
+//   จอ = base (ที่เซิร์ฟเวอร์ยืนยัน) + ops (คำสั่งที่ยังไม่รู้ผล) ⇒ ล้มก็แค่เอาออกจาก ops · ส่งทีละคำสั่งตามลำดับ
+//   🔴 ผลโหลดใช้ได้เมื่อไม่มีการเขียนคาบเกี่ยวตั้งแต่ส่งจนได้คำตอบ (`writes`)
+//   🔴 คำสั่งที่ประตูแอปยังปิด (สมาชิก · ใครเห็นได้ · สาขา · แก้/ลบป้าย) = เปิดเมื่อเซิร์ฟเวอร์บอก viewerCan เป็น true เท่านั้น ไม่ลองส่ง
+import type { ViewerCan } from "./boardStore";
+import type { Person } from "./cardStore";
+import type { BoardRole } from "./model";
+import { codeOf, inProgress, RESYNC_MS, sendKeyed, statusOf, unanswered } from "./net";
+import { isUnknownOp } from "./wire";
+
+export type Sees = "PRIVATE" | "TENANT";
+/** `shop` = บทบาทในร้าน ("" = ยังไม่รู้ เพิ่งเพิ่ม) */
+export type Member = Person & { role: BoardRole; shop: string };
+/** `cards` = ติดอยู่กี่การ์ด (null = เซิร์ฟเวอร์ไม่บอก) */
+export type SetLabel = { id: string; name: string; color: string; cards: number | null };
+export type LabelText = { name: string; color: string };
+/** ส่วนที่แก้ได้ · null = ไม่รู้/ดูไม่ได้ */
+export type SetBase = { name: string; sees: Sees | null; unitId: string | null; unitName: string | null; members: Member[] | null; labels: SetLabel[] | null };
+export type SetRead = SetBase & { role: BoardRole; viewerCan?: ViewerCan | null };
+
+const WHAT = ["rename", "sees", "unit", "members", "labelAdd", "labelEdit", "labelDrop"] as const;
+export type SetWhat = (typeof WHAT)[number];
+export type SetCan = Record<SetWhat, boolean>;
+export type SetData = SetBase & { role: BoardRole; can: SetCan };
+export type SetNotice =
+  | { kind: "denied"; what: SetWhat }
+  /** names = คนที่ยังไม่ได้เพิ่ม */
+  | { kind: "failed"; error: unknown; names?: string[] };
+export type SetApi = {
+  read(): Promise<SetRead>;
+  rename(name: string, key: string): Promise<unknown>;
+  sees(to: Sees, key: string): Promise<unknown>;
+  unit(id: string | null, key: string): Promise<unknown>;
+  addMember(userId: string, role: BoardRole, key: string): Promise<unknown>;
+  setRole(userId: string, role: BoardRole, key: string): Promise<unknown>;
+  dropMember(userId: string, key: string): Promise<unknown>;
+  addLabel(l: LabelText, key: string): Promise<{ id: string; name: string; color: string }>;
+  editLabel(id: string, l: Partial<LabelText>, key: string): Promise<unknown>;
+  dropLabel(id: string, key: string): Promise<unknown>;
+};
+export type SetDeps = {
+  api: SetApi;
+  me: string | null;
+  /** ถูกปฏิเสธไปแล้วในรอบที่เปิดแอปนี้ (ใช้ร่วมกันทุกจอของบอร์ดเดียวกัน) */
+  shut: Set<SetWhat>;
+  newKey(): string;
+  sleep(ms: number): Promise<void>;
+  onData(d: SetData): void;
+  onNotice(n: SetNotice): void;
+  onLoadError(e: unknown | null): void;
+  /** เปิดบอร์ดนี้ไม่ได้อีกแล้ว (เอาตัวเองออก · คนอื่นเอาออก) */
+  onGone(): void;
+  onWritten(): void;
+  /** จอปิดไปแล้วคำสั่งเพิ่งล้ม */
+  onLate(n: SetNotice, board: string): void;
+};
+
+/** ผู้ดูแลที่ตั้งไว้ในรายชื่อเหลือคนนี้คนเดียว — เซิร์ฟเวอร์ไม่ให้ลดหรือเอาออก (members.ts assertNotLastAdmin) */
+export const lastAdmin = (l: readonly Member[] | null, userId: string): boolean => {
+  const a = (l ?? []).filter((m) => m.role === "ADMIN");
+  return a.length === 1 && a[0]!.userId === userId;
+};
+export const sameName = (l: readonly SetLabel[] | null, name: string, but?: string): boolean => (l ?? []).some((x) => x.id !== but && x.name === name);
+
+/** ส่งไม่ถึงคิว (เน็ตหลุดก่อนหน้า) */
+class Dropped extends Error {}
+type Play = (b: SetBase) => SetBase;
+type Write<T> = { what: SetWhat; /** ของชิ้นเดียวกัน (คีย์กันซ้ำผูกกับชิ้น) */ at: string; sig: string; play: Play; send: (key: string) => Promise<T>; land?: (r: T) => Play; /** ผู้เรียกแสดงข้อผิดพลาดเอง */ quiet?: boolean; /** ต้องอ่านของจริงหลังสำเร็จ (กระทบสิทธิ์ของตัวเอง · ยังไม่รู้บทบาทในร้านของคนที่เพิ่ม) */ reread?: boolean };
+const membersOf = (fn: (l: Member[]) => Member[]): Play => (b) => (b.members ? { ...b, members: fn(b.members) } : b);
+const labelsOf = (fn: (l: SetLabel[]) => SetLabel[]): Play => (b) => (b.labels ? { ...b, labels: fn(b.labels) } : b);
+
+export class SettingsStore {
+  data: SetData | null = null;
+  private base: SetBase | null = null;
+  private info: Pick<SetRead, "role" | "viewerCan"> = { role: "VIEWER" };
+  private ops: Play[] = [];
+  private alive = true;
+  private denied = false;
+  private seq = 0;
+  private writes = 0;
+  private pending = 0;
+  private stale = false;
+  private gen = 0;
+  private temp = 0;
+  private queue: Promise<void> = Promise.resolve();
+  /** คำสั่งล่าสุดของชิ้นนั้นที่ยังไม่รู้ผล — แตะซ้ำเหมือนเดิม = คำสั่งเดิม */
+  private last = new Map<string, { sig: string; done: Promise<unknown | null> }>();
+  /** ส่งแล้วไม่ได้คำตอบ: ทำแบบเดิมซ้ำใช้คีย์เดิม · ทำอย่างอื่นกับชิ้นนั้น = ทิ้งคีย์ */
+  private keys = new Map<string, { sig: string; key: string }>();
+
+  constructor(private readonly deps: SetDeps) {}
+  setAlive(on: boolean): void {
+    this.alive = on;
+  }
+
+  private can(): SetCan {
+    const { role, viewerCan: v } = this.info;
+    const admin = role === "ADMIN";
+    const edit = admin || role === "EDITOR";
+    const on: SetCan = {
+      rename: admin && v?.rename !== false,
+      sees: admin && v?.setVisibility === true && !!this.base?.sees,
+      unit: admin && v?.setUnit === true,
+      members: admin && v?.manageMembers === true,
+      labelAdd: edit && v?.createLabel !== false, // เปิดอยู่แล้วทุกรุ่น — ไม่บอกสิทธิ์รายข้อ = ปิดเมื่อถูกปฏิเสธ
+      labelEdit: edit && v?.editLabel === true,
+      labelDrop: edit && v?.deleteLabel === true,
+    };
+    return Object.fromEntries(WHAT.map((k) => [k, on[k] && !this.denied && !this.deps.shut.has(k)])) as SetCan;
+  }
+  private emit(): void {
+    if (!this.base) return;
+    this.data = { ...this.ops.reduce((b, play) => play(b), this.base), role: this.info.role, can: this.can() };
+    if (this.alive) this.deps.onData(this.data);
+  }
+
+  /** `quiet` = โหลดเบื้องหลัง (ล้มแล้วไม่ขึ้นแถบ) */
+  async load(quiet = false, attempt = 0): Promise<void> {
+    const my = ++this.seq;
+    const at = this.writes;
+    let r: SetRead;
+    try {
+      r = await this.deps.api.read();
+    } catch (e) {
+      if (!this.alive || my !== this.seq) return;
+      if (!this.data) this.deps.onLoadError(e);
+      else if (statusOf(e) === 404) return this.deps.onGone(); // ไม่ต้องลองซ้ำ
+      else if (!quiet) this.deps.onNotice({ kind: "failed", error: e });
+      // หลังคำสั่งล้มต้องได้ของจริงกลับมา ⇒ ลองเองเป็นระยะ
+      if (this.data && quiet && attempt < RESYNC_MS.length) void this.deps.sleep(RESYNC_MS[attempt]!).then(() => (this.alive && my === this.seq ? this.load(true, attempt + 1) : undefined));
+      return;
+    }
+    if (!this.alive || my !== this.seq) return;
+    if (this.pending) {
+      this.stale = true;
+      return;
+    }
+    if (at !== this.writes) return this.load(quiet);
+    const { role, viewerCan, ...base } = r;
+    this.info = { role, viewerCan };
+    this.base = base;
+    this.keys.clear(); // เห็นของจริงแล้ว ครั้งต่อไปเป็นคำสั่งใหม่
+    this.deps.onLoadError(null);
+    this.emit();
+  }
+
+  private deny(what: SetWhat, e: unknown): void {
+    if (codeOf(e) === "scope_missing" || isUnknownOp(e)) this.deps.shut.add(what);
+    else this.denied = true; // บทบาทในบอร์ด/ร้านเปลี่ยน = ปิดทั้งจอ
+    this.say({ kind: "denied", what }); // ที่เหลือในคิวไม่ถูกส่ง จึงบอกครั้งเดียว
+  }
+  private say(n: SetNotice): void {
+    if (this.alive) this.deps.onNotice(n);
+    else this.deps.onLate(n, this.base?.name ?? "");
+  }
+
+  /** ขึ้นจอทันที · คืน null = สำเร็จ · ไม่งั้นคืนข้อผิดพลาด (จอกลับเป็นของเดิมแล้ว) */
+  private write<T>(w: Write<T>): Promise<unknown | null> {
+    if (!this.base || !this.can()[w.what]) return Promise.resolve(null);
+    const before = this.last.get(w.at);
+    if (before?.sig === w.sig) return before.done;
+    const old = this.keys.get(w.at);
+    this.keys.delete(w.at);
+    const key = old?.sig === w.sig ? old.key : this.deps.newKey();
+    const gen = this.gen;
+    this.ops.push(w.play);
+    this.pending++;
+    this.writes++;
+    this.emit();
+    const run = async (): Promise<unknown | null> => {
+      try {
+        if (gen !== this.gen || this.denied || this.deps.shut.has(w.what)) throw new Dropped();
+        const r = await sendKeyed(() => w.send(key), this.deps.sleep);
+        this.base = (w.land?.(r) ?? w.play)(this.base!);
+        if (w.reread) this.stale = true;
+        this.deps.onWritten();
+        return null;
+      } catch (e) {
+        this.stale = true;
+        if (e instanceof Dropped) return e;
+        if (unanswered(e) || inProgress(e)) this.keys.set(w.at, { sig: w.sig, key });
+        if (unanswered(e)) this.gen++; // เน็ตตาย: ที่ค้างคิวไม่ต้องรอหมดเวลาทีละคำสั่ง
+        if (statusOf(e) === 403 || isUnknownOp(e)) this.deny(w.what, e);
+        else if (!w.quiet || !this.alive) this.say({ kind: "failed", error: e });
+        return e;
+      } finally {
+        this.ops = this.ops.filter((x) => x !== w.play);
+        this.pending--;
+        this.writes++;
+        this.emit();
+      }
+    };
+    const done = this.queue.then(run).then((e) => {
+      if (this.last.get(w.at)?.done === done) this.last.delete(w.at);
+      if (!this.pending && this.stale && this.alive) {
+        this.stale = false;
+        void this.load(true);
+      }
+      return e;
+    });
+    this.last.set(w.at, { sig: w.sig, done });
+    this.queue = done.then(() => undefined);
+    return done;
+  }
+  /** ชื่อที่พิมพ์: แผ่นรอผล ล้มแล้วข้อความยังอยู่ */
+  private async typed<T>(w: Write<T>): Promise<void> {
+    const e = await this.write({ ...w, quiet: true });
+    if (e !== null) throw e;
+  }
+
+  /** op boards.update (ชื่ออย่างเดียว) */
+  rename(name: string): Promise<void> {
+    return this.typed({ what: "rename", at: "name", sig: name, play: (b) => ({ ...b, name }), send: (key) => this.deps.api.rename(name, key) });
+  }
+  /** op boards.update { visibility } — ผู้เรียกถามยืนยันแล้ว */
+  setSees(sees: Sees): void {
+    if (this.data?.sees === sees) return;
+    void this.write({ what: "sees", at: "sees", sig: sees, play: (b) => ({ ...b, sees }), send: (key) => this.deps.api.sees(sees, key) });
+  }
+  /** op boards.update { unitId } — ผู้เรียกถามยืนยันแล้ว */
+  setUnit(u: { id: string; name: string } | null): void {
+    if ((this.data?.unitId ?? null) === (u?.id ?? null)) return;
+    void this.write({ what: "unit", at: "unit", sig: u?.id ?? "", play: (b) => ({ ...b, unitId: u?.id ?? null, unitName: u?.name ?? null }), send: (key) => this.deps.api.unit(u?.id ?? null, key) });
+  }
+
+  /** op boards.members.add ทีละคน · คนไหนไม่สำเร็จบอกชื่อครั้งเดียว */
+  async addMembers(people: readonly (Person & { shop: string })[], role: BoardRole): Promise<void> {
+    const fresh = people.filter((p) => !this.data?.members?.some((m) => m.userId === p.userId));
+    const out = await Promise.all(fresh.map((p) => this.write({ what: "members", at: `member|${p.userId}`, sig: `add|${role}`, quiet: true, reread: true, play: membersOf((l) => (l.some((m) => m.userId === p.userId) ? l : [...l, { userId: p.userId, name: p.name, role, shop: p.shop }])), send: (key) => this.deps.api.addMember(p.userId, role, key) })));
+    const names = fresh.filter((_, i) => out[i] !== null).map((p) => p.name);
+    const error = out.find((e) => e !== null && !(e instanceof Dropped));
+    if (error && statusOf(error) !== 403 && !isUnknownOp(error) && this.alive) this.deps.onNotice({ kind: "failed", error, names });
+  }
+  /** เปลี่ยนตัวเองให้ไม่ใช่ผู้ดูแล (เจ้าของร้านดูแลได้ทุกบอร์ดเสมอ) */
+  losesAdmin(userId: string, to: BoardRole | null): boolean {
+    const m = this.data?.members?.find((x) => x.userId === userId);
+    return !!m && userId === this.deps.me && m.shop !== "OWNER" && m.role === "ADMIN" && to !== "ADMIN";
+  }
+  /** op boards.members.update */
+  setRole(userId: string, role: BoardRole): void {
+    const m = this.data?.members?.find((x) => x.userId === userId);
+    if (!m || m.role === role || lastAdmin(this.data!.members, userId)) return;
+    void this.write({ what: "members", at: `member|${userId}`, sig: `role|${role}`, reread: userId === this.deps.me, play: membersOf((l) => l.map((x) => (x.userId === userId ? { ...x, role } : x))), send: (key) => this.deps.api.setRole(userId, role, key) });
+  }
+  /** op boards.members.remove — ผู้เรียกถามยืนยันแล้ว */
+  dropMember(userId: string): void {
+    if (!this.data?.members?.some((x) => x.userId === userId) || lastAdmin(this.data.members, userId)) return;
+    void this.write({ what: "members", at: `member|${userId}`, sig: "drop", reread: userId === this.deps.me, play: membersOf((l) => l.filter((x) => x.userId !== userId)), send: (key) => this.deps.api.dropMember(userId, key) });
+  }
+
+  /** op labels.create — ท้ายรายการ */
+  addLabel(l: LabelText): Promise<void> {
+    const id = `new-${++this.temp}`;
+    return this.typed({ what: "labelAdd", at: "label|new", sig: `${l.color}|${l.name}`, play: labelsOf((x) => [...x, { ...l, id, cards: 0 }]), send: (key) => this.deps.api.addLabel(l, key), land: (r) => labelsOf((x) => (x.some((q) => q.id === r.id) ? x : [...x, { id: r.id, name: r.name, color: r.color, cards: 0 }])) });
+  }
+  /** op labels.update — ส่งเฉพาะช่องที่เปลี่ยน */
+  async editLabel(id: string, l: LabelText): Promise<void> {
+    const was = this.data?.labels?.find((x) => x.id === id);
+    if (!was) return;
+    const patch: Partial<LabelText> = { ...(l.name !== was.name ? { name: l.name } : {}), ...(l.color !== was.color ? { color: l.color } : {}) };
+    if (!Object.keys(patch).length) return;
+    return this.typed({ what: "labelEdit", at: `label|${id}`, sig: `${l.color}|${l.name}`, play: labelsOf((x) => x.map((q) => (q.id === id ? { ...q, ...patch } : q))), send: (key) => this.deps.api.editLabel(id, patch, key) });
+  }
+  /** op labels.delete — ผู้เรียกถามยืนยันแล้ว */
+  dropLabel(id: string): void {
+    if (!this.data?.labels?.some((x) => x.id === id)) return;
+    void this.write({ what: "labelDrop", at: `label|${id}`, sig: "drop", play: labelsOf((x) => x.filter((q) => q.id !== id)), send: (key) => this.deps.api.dropLabel(id, key) });
+  }
+}
