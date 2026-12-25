@@ -292,8 +292,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
             setMany({ step: "done", to });
             return;
           }
-          // เซิร์ฟเวอร์รุ่นใหม่คืนวันที่เสร็จเดิมตอนย้อนได้ ⇒ ไม่ต้องถาม
-          const n = data?.sets ? 0 : losesDone(columns, ids, to);
+          const n = losesDone(columns, ids, to);
           if (n) {
             setSheet(null);
             setMany({ step: "moveDone", to, n });

@@ -31,7 +31,7 @@ export function ManySheets(p: Props) {
     <KbSheet visible={!!open} onClose={p.onBack} testID="kanban.many.sheet">
       {!open ? null : open.step === "moveDone" ? (
         // op: cards.bulk (ย้ายคอลัมน์)
-        <Ask title={t("moveDoneAsk")} note={t("moveDoneNote", { n: open.n })} yes={t("moveYes")} onBack={p.onBack} onYes={run(() => store.moveMany(ids, open.to))} />
+        <Ask title={t("moveDoneAsk")} note={t(data.sets ? "moveDoneBack" : "moveDoneNote", { n: open.n })} yes={t("moveYes")} onBack={p.onBack} onYes={run(() => store.moveMany(ids, open.to))} />
       ) : open.step === "assign" ? (
         <AssignMany {...p} />
       ) : open.step === "label" ? (

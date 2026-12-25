@@ -47,11 +47,12 @@ function barOf(n: Notice, t: KbT, max: number): Omit<Bar, "id"> {
     case "placedEnd":
       return { text: t("placedEnd", { col: n.col }), undo: n.undo };
     case "many":
-      return { text: [t(MANY[n.what], { n: n.n, col: n.col }), n.stuck ? t("stuckMany", { n: n.stuck }) : "", n.mirrors ? t("mirrorMany", { n: n.mirrors }) : ""].filter(Boolean).join(" · "), undo: n.undo, sticky: n.hold, long: n.stuck > 0 || !!n.mirrors };
+      return { text: [t(MANY[n.what], { n: n.n, col: n.col }), n.stuck ? t("stuckMany", { n: n.stuck }) : "", n.slow ? t("slowMany", { n: n.slow }) : "", n.mirrors ? t("mirrorMany", { n: n.mirrors }) : ""].filter(Boolean).join(" · "), undo: n.undo, sticky: n.hold, long: true };
     case "working":
+      if (n.step) return { text: t(n.step === "last" ? "waitLast" : "checkBack"), sticky: true };
       return { text: [t(n.back ? "workingBack" : "working", { n: n.n, total: n.total }), n.wait ? t("workingWait") : ""].filter(Boolean).join(" · "), undo: n.undo, sticky: true };
     case "backLeft":
-      return { text: [t("backLeft", { left: n.left }), n.error === null ? whyOf(n.why, t) : partOnly(kbErrorText(n.error))].filter(Boolean).join(" · "), bad: true, undo: n.again, again: true, sticky: true };
+      return { text: [t("backLeft", { left: n.left }), n.error === null ? whyOf(n.why, t) : partOnly(kbErrorText(n.error)), n.kept ? t("keptMany", { n: n.kept }) : ""].filter(Boolean).join(" · "), bad: true, undo: n.again, again: true, sticky: true };
     case "onlyMirrors":
       return { text: t("mirrorOnly", { n: n.n }), bad: true };
     case "same":
