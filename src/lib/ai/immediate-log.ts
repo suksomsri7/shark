@@ -82,7 +82,7 @@ export async function listAtOnce(v: Viewer, opts: { take?: number; cursor?: stri
     AND: [seen, opts.state ? STATE_WHERE[opts.state] : { status: { in: ["EXECUTED", "FAILED"] } }, ...(opts.state === "undone" ? [{ id: { in: undoneIds } }] : opts.state === "done" && undoneIds.length ? [{ id: { notIn: undoneIds } }] : [])],
   };
   // cursor = ตำแหน่ง (เวลาทำ · รหัส) ไม่ใช่รหัสแถว: แถวท้ายหน้าออกจากตัวกรองไปแล้ว (ถูกย้อน) หน้าถัดไปยังต่อถูกที่ (B2-R8 ข้อ 4)
-  const at = opts.cursor ? /^(\d{1,15})\.([\w-]{1,40})$/.exec(opts.cursor) : null;
+  const at = opts.cursor ? /^(\d{1,13})\.([\w-]{1,40})$/.exec(opts.cursor) : null;
   if (opts.cursor && !at) return empty;
   const on = at ? new Date(Number(at[1])) : null;
   const past: Prisma.AiProposalWhereInput = on ? { OR: [{ executedAt: { lt: on } }, { executedAt: on, id: { lt: at![2]! } }] } : {};

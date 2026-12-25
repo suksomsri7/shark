@@ -131,14 +131,17 @@ export async function immediateView(tenantId: string): Promise<ImmediateRow[]> {
       const allowed = (await allowedImmediateSystems(prisma, tenantId, module)).length > 0;
       const added = auto && row ? commandsAfter(commands, row.updatedAt) : [];
       const enabled = auto && allowed && live.has(module) && added.length < commands.length;
-      const needsRenewal = auto && allowed && live.has(module) && added.length > 0;
+      // ปุ่มเดียวบนจอ: ไม่มีผลเลย = "เปิดใหม่" ชนะ "ยืนยันคำสั่งใหม่" (B2-R9 ข้อ 5)
+      const needsReopen = auto && !enabled && commands.length > 0 && allowed;
+      const needsRenewal = enabled && added.length > 0;
       const reason = commands.length === 0 ? NOT_READY_TH
         : !allowed ? NOT_ALLOWED_TH
         : needsRenewal ? "มีคำสั่งใหม่ที่ AI ทำทันทีได้ — เปิดอีกครั้งเพื่อยืนยัน"
+        : needsReopen && live.has(module) ? "ยังไม่ได้ยืนยันรายการที่ AI ทำทันทีได้ตอนนี้ — เปิดใหม่เพื่อยืนยัน"
         : auto && !enabled ? "คนที่เปิดไว้ไม่ได้เป็นเจ้าของร้านแล้ว — เจ้าของร้านปัจจุบันต้องเปิดใหม่"
         : !auto && level !== "DRAFT" ? "ระบบนี้ตั้งไว้ให้เลขาใช้ไม่ได้หรือดูได้อย่างเดียว — ปรับเป็นร่างให้อนุมัติก่อน"
         : "";
-      return { module, label: moduleLabel(module), enabled, switchedOn: auto, ready: commands.length > 0 && allowed, reason, commands: shownCommands(commands), newCommands: shownCommands(added), needsRenewal, needsReopen: auto && !enabled && commands.length > 0 && allowed, setBy: auto ? (names.get(row?.setById ?? "") ?? null) : null, setAt: auto && row ? row.updatedAt.toISOString() : null };
+      return { module, label: moduleLabel(module), enabled, switchedOn: auto, ready: commands.length > 0 && allowed, reason, commands: shownCommands(commands), newCommands: shownCommands(added), needsRenewal, needsReopen, setBy: auto ? (names.get(row?.setById ?? "") ?? null) : null, setAt: auto && row ? row.updatedAt.toISOString() : null };
     }),
   );
 }

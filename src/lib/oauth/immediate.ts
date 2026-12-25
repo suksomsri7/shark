@@ -127,7 +127,7 @@ type Place = { on: number; made: number; id: string };
 const placeOf = (g: { immediateAt: Date | null; createdAt: Date; id: string }): Place => ({ on: g.immediateAt?.getTime() ?? 0, made: g.createdAt.getTime(), id: g.id });
 const after = (a: Place, b: Place): boolean => (a.on !== b.on ? a.on < b.on : a.made !== b.made ? a.made < b.made : a.id < b.id);
 function placeFrom(cursor: string): Place | null {
-  const m = /^(\d{1,15})\.(\d{1,15})\.([\w-]{1,40})$/.exec(cursor);
+  const m = /^(\d{1,13})\.(\d{1,13})\.([\w-]{1,40})$/.exec(cursor);
   return m ? { on: Number(m[1]), made: Number(m[2]), id: m[3]! } : null;
 }
 export async function connectionsWithSwitch(tenantId: string, userId: string, opts: { take?: number; cursor?: string } = {}) {
