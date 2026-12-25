@@ -27,7 +27,7 @@ export const CRM_APP_ACCESS: AppAccessTable = {
     "deals.create": { input: "collaboratorUserIds companyId contactId discountBp expectedCloseAt fields forecastCategory lines nextStep ownerUserId pipelineId probabilityOverride stageId tags title valueSatang", web: "lib/modules/crm/deals-actions.ts:75 createDealAction", fields: NEW_DEAL, precondition: ownerCanUseCrm, filter: asAllowed },
     "deals.update": { input: "expectedCloseAt fields forecastCategory nextStep probabilityOverride tags title valueSatang", web: "lib/modules/crm/deals-actions.ts:125 updateDealAction", fields: { forecastCategory: ["crm.deal.forecast"] }, filter: asAllowed },
     "deals.move": { input: "lostNote lostReasonId note requireFieldsValues stageId", web: "lib/modules/crm/deals-actions.ts:92 moveDealAction", filter: asAllowed },
-    "deals.reopen": { input: "reason stageId", web: "lib/modules/crm/deals-actions.ts:103 reopenDealAction", filter: asAllowed },
+    "deals.reopen": { input: "reason stageId", web: "lib/modules/crm/deals-actions.ts:103 reopenDealAction", can: ["crm.deal.move"], filter: asAllowed },
     "deals.reassign": { input: "ownerUserId teamId", web: "lib/modules/crm/deals-actions.ts:169 reassignDealAction", fields: { teamId: [] }, precondition: ownerCanUseCrm, filter: asAllowed },
     "deals.nextStep.set": { input: "nextStep", web: "lib/modules/crm/deals-actions.ts:191 setNextStepAction", filter: asAllowed },
     "deals.lostReasons.list": { input: "", web: "app/app/sys/[id]/crm/deals/page.tsx:93 lostReasonOptions" },

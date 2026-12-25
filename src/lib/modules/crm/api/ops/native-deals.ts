@@ -81,8 +81,9 @@ const reopen = defineCrmOp({
   method: "POST",
   path: "/deals/{id}/reopen",
   kind: "danger",
-  action: "crm.deal.move",
-  summary: "Reopen a won or lost deal at an open stage (the first one unless stageId is given). Managers and owners only. Needs confirm: true and a reason.",
+  // บริการรับเฉพาะผู้จัดการขึ้นไป ⇒ REST ต้องเป็นคีย์ชุดผู้ดูแล (ชุด operate มี move แต่ไม่มี reassign) · ประตูแอปใช้คีย์ของปุ่มเว็บ = crm.deal.move (ช่อง `can`)
+  action: "crm.deal.reassign",
+  summary: "Reopen a won or lost deal at an open stage (the first one unless stageId is given). Managers and owners only (API keys: the admin bundle). Needs confirm: true and a reason.",
   label: "เปิดดีลที่ปิดแล้วใหม่",
   input: z.object({ stageId: optId, reason }).strict(),
   test: "C7.1-S6.6",

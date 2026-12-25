@@ -528,7 +528,7 @@ Body:
 | `deals.lostReasons.list` | `GET /deals/lost-reasons` | read | `crm.deal.read` | The active lost reasons of this CRM system (id and label), in the shop's order. Moving a deal to a lost stage needs one of them. |
 | `deals.stageFields.list` | `GET /deals/stage-fields` | read | `crm.deal.read` | Label and type of every key a stage may require (requireFields, LINES, QUOTATION). fillable = true means the value can be sent in requireFieldsValues of the stage move; false means it must be changed on the deal itself first. |
 | `deals.owners.list` | `GET /deals/owners` | read | `crm.deal.read` | The people who can own CRM records: accepted members of this shop who can use the CRM. Id and display name only; me marks the caller. No staff phone or e-mail. |
-| `deals.reopen` | `POST /deals/{id}/reopen` | **danger** | `crm.deal.move` | Reopen a won or lost deal at an open stage (the first one unless stageId is given). Managers and owners only. Needs confirm: true and a reason. |
+| `deals.reopen` | `POST /deals/{id}/reopen` | **danger** | `crm.deal.reassign` | Reopen a won or lost deal at an open stage (the first one unless stageId is given). Managers and owners only (API keys: the admin bundle). Needs confirm: true and a reason. |
 
 #### `GET /deals` — deals.list
 
@@ -802,7 +802,7 @@ The people who can own CRM records: accepted members of this shop who can use th
 
 #### `POST /deals/{id}/reopen` — deals.reopen
 
-Reopen a won or lost deal at an open stage (the first one unless stageId is given). Managers and owners only. Needs confirm: true and a reason. (เปิดดีลที่ปิดแล้วใหม่)
+Reopen a won or lost deal at an open stage (the first one unless stageId is given). Managers and owners only (API keys: the admin bundle). Needs confirm: true and a reason. (เปิดดีลที่ปิดแล้วใหม่)
 
 Body:
 
