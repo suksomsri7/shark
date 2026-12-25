@@ -1,4 +1,4 @@
-// ข้อสอบตรรกะของจอ CRM (C3) — ไม่มีแอป ไม่มีเครือข่าย · รันจากที่ไหนก็ได้: node apps/mobile/src/features/crm/__logic__/crm-c3-logic.mjs
+// ข้อสอบตรรกะของจอ CRM (C3 + C4) — ไม่มีแอป ไม่มีเครือข่าย · รันจากที่ไหนก็ได้: node apps/mobile/src/features/crm/__logic__/crm-c3-logic.mjs
 //   รวมโมดูลล้วนของ features/crm ในหน่วยความจำด้วย esbuild ที่มากับรีโป (ไม่เขียนไฟล์ ไม่เพิ่มไลบรารี)
 import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
@@ -16,7 +16,7 @@ const STUBS = {
   react: "const no=()=>{throw new Error('react')}; export const useCallback=(f)=>f; export {no as useEffect,no as useRef,no as useState};",
 };
 const out = await build({
-  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
+  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
   bundle: true,
   write: false,
   format: "esm",
@@ -319,5 +319,250 @@ for (const status of [404, 403]) {
   const d = (k) => wire.dealOf({ deal: {}, stages: [], lines: [], timeline: Array.from({ length: k }, () => ({ kind: "ACTIVITY" })).concat({ kind: "CREATED" }), contact: {} }).moves;
   assert.deepEqual([d(2), d(30)], ["3", "31+"]);
   ok("L8 capped timeline is shown as N+");
+}
+// ═════════════════════════ C4 ═════════════════════════
+// ข้อ 9: ของตัวเองไม่มีดีลแต่ทีมมี → เปิดเป็น "ทั้งทีม" ให้เลย · ผู้ใช้เลือกเองแล้วไม่ดึงกลับ
+{
+  const o = { mine: () => 0, all: () => 3 };
+  const r = whoseRig(o);
+  await r.st.live.load();
+  assert.equal(r.st.data.whose, "team");
+  assert.equal(r.st.data.canTeam, true);
+  assert.equal(r.st.data.cols[0].count, 3);
+  await r.pick("mine"); // ผู้ใช้เลือกเอง (เหมือนกดเลือกในแผ่น)
+  assert.equal(r.st.data.whose, "mine");
+  await r.st.live.load(true);
+  assert.equal(r.st.data.whose, "mine", "เลือกเองแล้วโหลดซ้ำยังเป็น ของฉัน");
+  assert.equal(r.st.data.canTeam, true);
+  const own = whoseRig({ mine: () => 2, all: () => 5 });
+  await own.st.live.load();
+  assert.equal(own.st.data.whose, "mine");
+  const none = whoseRig({ mine: () => 0, all: () => 0 });
+  await none.st.live.load();
+  assert.equal(none.st.data.whose, "mine");
+  assert.equal(none.st.data.canTeam, false);
+  ok("C4-9 mine empty + team has deals -> opens as team once · user's own choice sticks");
+}
+// วันนี้: จัดหมวด · นับ · หน่วงติ๊ก
+const tk = (id, extra = {}) => ({ id, title: id, at: null, contactId: null, contactName: null, companyName: null, dealId: null, dealTitle: null, ...extra });
+function todayRig(load) {
+  const log = [], notes = [], late = [], data = [];
+  let k = 0;
+  const st = new m.todayStore.TodayStore({ open: async () => structuredClone(load), complete: async (id, key) => { log.push([id, key]); if (log.fail) throw err(422, "validation"); }, isDenied: (e) => e.code === "scope_missing", newKey: () => "k" + ++k, nowMs: () => 0, sleep: async () => {}, onData: (d) => data.push(d), onNotice: (x) => notes.push(x), onLoadError() {}, onWritten() { log.push("written"); }, onLate: (t) => late.push(t) });
+  return { st, log, notes, late, data };
+}
+{
+  const items = m.wire.todayOf([{ id: "a", type: "CALL", title: "x", dueAt: "2026-12-20T03:00:00Z", startAt: null, doneAt: null, contactId: "c1", contactName: "ก", companyName: null, dealId: null, dealTitle: null }, { id: "n", type: "NOTE", title: "note", dueAt: null, startAt: null, doneAt: null }, { id: "d", type: "TASK", title: "done", dueAt: null, startAt: null, doneAt: "2026-12-01T00:00:00Z" }]);
+  assert.deepEqual(items.map((x) => x.id), ["a"]);
+  assert.equal(items[0].contactId, "c1");
+  const load = { overdue: [tk("o1"), tk("o2")], today: [tk("t1")], moreOverdue: false, moreToday: false, leads: [] };
+  const r = todayRig(load);
+  await r.st.live.load();
+  assert.equal(m.todayStore.countOf(r.st.data), 3);
+  assert.equal(m.todayStore.countText(r.st.data), "3");
+  assert.equal(m.todayStore.countText({ ...r.st.data, moreToday: true }), "3+");
+  assert.equal(m.todayStore.countText({ overdue: [], today: [], done: new Set(), moreOverdue: false, moreToday: false }), "");
+  r.st.tick("o1");
+  assert.equal(m.todayStore.countOf(r.st.data), 2);
+  assert.deepEqual(r.log, [], "ติ๊กแล้วยังไม่ส่ง");
+  r.st.tick("t1"); // ติ๊กอีกงาน = งานแรกส่งจริงตอนนี้
+  assert.deepEqual(r.log.map((x) => x[0]), ["o1"]);
+  r.st.untick(); // ย้อนกลับงานที่สอง = ไม่ส่ง
+  assert.ok(!r.st.data.done.has("t1"));
+  assert.equal(r.st.onApp("inactive"), false);
+  r.st.tick("t1");
+  assert.equal(r.st.onApp("inactive"), false, "inactive ไม่ส่ง");
+  assert.equal(r.st.onApp("background"), true);
+  await tick(); await tick();
+  assert.deepEqual(r.log.filter((x) => Array.isArray(x)).map((x) => x[0]), ["o1", "t1"]);
+  assert.equal(r.st.commitTick(), false, "ส่งแล้ว ไม่มีอะไรให้ย้อน");
+  ok("C4 today: buckets, count, 5s-delay tick (undo sends nothing · replace commits · background only)");
+}
+{
+  const r = todayRig({ overdue: [tk("o1")], today: [], moreOverdue: false, moreToday: false, leads: [] });
+  await r.st.live.load();
+  r.log.fail = true;
+  r.st.tick("o1");
+  r.st.commitTick();
+  await tick(); await tick(); await tick();
+  assert.ok(!r.st.data.done.has("o1"), "ล้ม = งานกลับมาไม่เสร็จ");
+  assert.equal(r.notes.at(-1).kind, "failed");
+  r.st.live.alive = false;
+  r.log.fail = true;
+  r.st.tick("o1"); r.st.commitTick();
+  await tick(); await tick(); await tick();
+  assert.deepEqual(r.late, ["o1"], "ล้มหลังออกจากจอ = บอกชื่องาน");
+  ok("C4 today: failed tick rolls back + tells (even after leaving the screen)");
+}
+// ค้นหา: หน่วง · ยกเลิกคำขอเก่า · ผลช้าไม่ทับ
+function pagedRig(server) {
+  const timers = []; const calls = []; const states = [];
+  const ps = new m.pagedSearch.PagedSearch({ fetch: (a, signal) => { const c = { a, signal, done: null }; calls.push(c); return new Promise((ok, no) => { c.ok = ok; c.no = no; signal.addEventListener("abort", () => no(new Error("aborted"))); }); }, onState: (s) => states.push(s), setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length - 1; }, clearTimer: (h) => { if (timers[h]) timers[h].fn = null; } });
+  const fire = () => { const t = timers.filter((x) => x.fn).pop(); const f = t.fn; t.fn = null; f(); };
+  return { ps, timers, calls, states, fire };
+}
+{
+  const r = pagedRig();
+  assert.ok(m.pagedSearch.TYPE_DELAY_MS >= 350);
+  r.ps.setQuery("ม"); r.ps.setQuery("มา"); r.ps.setQuery("มาน");
+  assert.equal(r.calls.length, 0, "ยังไม่ยิงขณะพิมพ์");
+  assert.ok(r.timers.filter((x) => x.fn).length === 1 && r.timers.every((x) => x.ms >= 350));
+  r.fire();
+  assert.equal(r.calls.length, 1);
+  assert.equal(r.calls[0].a.q, "มาน");
+  r.ps.setQuery("มานพ"); // คำใหม่ระหว่างคำขอเก่ายังค้าง
+  assert.ok(r.calls[0].signal.aborted, "คำขอเก่าถูกยกเลิก");
+  r.fire();
+  r.calls[1].ok({ items: [{ id: "b" }], next: null });
+  await tick();
+  r.calls[0].ok({ items: [{ id: "OLD" }], next: null }); // มาช้า
+  await tick();
+  assert.deepEqual(r.ps.state.items.map((x) => x.id), ["b"]);
+  assert.equal(r.ps.state.q, "มานพ");
+  ok("C4 search: debounce >=350ms, old request aborted, late answer ignored");
+}
+{
+  const r = pagedRig();
+  const p = r.ps.reload();
+  r.calls[0].ok({ items: [{ id: "1" }, { id: "2" }], next: "c2" });
+  await p;
+  const more = r.ps.more(); r.ps.more(); // กดซ้ำ = คำขอเดียว
+  assert.equal(r.calls.length, 2);
+  assert.equal(r.calls[1].a.cursor, "c2");
+  r.calls[1].ok({ items: [{ id: "2" }, { id: "3" }], next: null });
+  await more;
+  assert.deepEqual(r.ps.state.items.map((x) => x.id), ["1", "2", "3"], "ไม่ซ้ำแถว");
+  assert.equal(r.ps.state.next, null);
+  await r.ps.more();
+  assert.equal(r.calls.length, 2, "หมดหน้า = ไม่ถามอีก");
+  const e = r.ps.reload();
+  r.calls[2].no(offline());
+  await e;
+  assert.equal(r.ps.state.items.length, 3, "ล้ม = ผลเดิมยังอยู่");
+  assert.ok(r.ps.state.error);
+  // เปลี่ยนตัวกรองระหว่างโหลดหน้าถัดไป → หน้าเก่าไม่ต่อท้ายผลใหม่
+  const f = pagedRig();
+  const fp = f.ps.reload(); f.calls[0].ok({ items: [{ id: "a" }], next: "x" }); await fp;
+  const mp = f.ps.more();
+  const again = f.ps.reload();
+  f.calls[2].ok({ items: [{ id: "z" }], next: null }); await again;
+  f.calls[1].ok({ items: [{ id: "STALE" }], next: null }); await tick();
+  assert.deepEqual(f.ps.state.items.map((x) => x.id), ["z"]);
+  ok("C4 paging: one request at a time, no dup rows, failure keeps list, filter change drops stale page");
+}
+// เจอซ้ำ
+{
+  let k = 0; const sent = [];
+  const person = { id: "p9", name: "คุณสมหญิง", phone: "0812345678", ownerName: "ปุ๊ก" };
+  const flow = m.leadFlow.leadFlow({ newKey: () => "K" + ++k, send: async (b, key) => { sent.push([b, key]); if (sent.length === 1) return { id: "p9", created: false, existing: person, reason: "PHONE" }; return { id: "new1", created: true, existing: null, reason: null }; } });
+  const a = await flow.save("คุณสมหญิง แก้วใส", "081-234-5678");
+  assert.equal(a.kind, "dup");
+  assert.equal(a.existing.id, "p9");
+  assert.equal(a.reason, "PHONE");
+  assert.deepEqual(sent[0][0], { firstName: "คุณสมหญิง", lastName: "แก้วใส", phone: "081-234-5678" });
+  const b = await flow.saveAsNew("คุณสมหญิง แก้วใส", "081-234-5678");
+  assert.deepEqual(b, { kind: "created", id: "new1" });
+  assert.equal(sent[1][0].force, true);
+  assert.notEqual(sent[0][1], sent[1][1], "เนื้อต่างกัน = รหัสใหม่");
+  assert.deepEqual(m.wire.leadBody("คุณเจน", "j@x.co"), { firstName: "คุณเจน", email: "j@x.co" });
+  assert.ok(m.wire.contactTypedOk("081 234 5678") && m.wire.contactTypedOk("a@b.co") && !m.wire.contactTypedOk("12") && !m.wire.contactTypedOk("abc"));
+  // ไม่ได้คำตอบ → ส่งซ้ำเนื้อเดิมใช้รหัสเดิม · 422 ผู้ดูแลใช้ CRM ไม่ได้ = failed (ข้อความในจอ)
+  const keys = []; let n2 = 0;
+  const f2 = m.leadFlow.leadFlow({ newKey: () => "Q" + ++n2, send: async (bd, key) => { keys.push(key); if (keys.length === 1) throw offline(); if (keys.length === 2) throw err(422, "validation"); return { id: "x", created: true, existing: null, reason: null }; } });
+  assert.equal((await f2.save("ก", "0812345678")).kind, "failed");
+  assert.equal((await f2.save("ก", "0812345678")).kind, "failed");
+  assert.equal(keys[0], keys[1], "ยังไม่รู้ผล = รหัสเดิม");
+  await f2.save("ก", "0812345678");
+  assert.notEqual(keys[1], keys[2], "ได้คำตอบล้มแล้ว = รหัสใหม่");
+  ok("C4 quick lead: duplicate asks first, 'not the same' sends force with a new key, 422 shown, retry key rules");
+}
+// บันทึกสาย
+{
+  const T = { tenantId: "t", systemId: "s", contactId: "c1", dealId: "d1" };
+  const cs = m.callStore;
+  cs.clearCall();
+  assert.equal(cs.onAppState("active", 1000), null);
+  cs.markCall(T, 0);
+  assert.equal(cs.onAppState("active", 5000), null, "ยังไม่เคยลงพื้นหลัง = ยังไม่เด้ง");
+  assert.equal(cs.onAppState("active", 20_000), null);
+  assert.equal(cs.hasPending(), false, "ไม่ได้ลงพื้นหลังเกิน 15 วิ = ลืม");
+  cs.markCall(T, 0);
+  cs.onAppState("inactive", 1000);
+  cs.onAppState("background", 2000);
+  const back = cs.onAppState("active", 192_000);
+  assert.deepEqual(back, { ...T, durationSec: 192 });
+  assert.deepEqual(cs.durationParts(192), { m: 3, s: 12 });
+  assert.equal(cs.onAppState("active", 193_000), null, "เด้งครั้งเดียว");
+  cs.markCall(T, 0); cs.onAppState("background", 1); assert.equal(cs.onAppState("active", 4 * 3600_000), null, "นานเกิน 3 ชม. = ไม่เด้ง");
+  assert.equal(await cs.dialOut(async () => { throw new Error("no"); }, T, "0812345678"), false);
+  assert.equal(cs.hasPending(), false, "เปิดหน้าโทรไม่ได้ = ลืมสาย");
+  const opened = []; assert.equal(await cs.dialOut(async (u) => opened.push(u), T, "0812345678"), true);
+  assert.deepEqual(opened, ["tel:0812345678"]);
+  cs.clearCall();
+  ok("C4 call log: returns only after a real background trip, one sheet, forgets failed dial");
+}
+{
+  // กดซ้ำ = แถวเดียว: ล็อกทันที · รหัสเดิมเมื่อเนื้อเดิม · สำเร็จแล้วไม่ปลด
+  const once = m.net.saveOnce(() => "K" + Math.random());
+  const body = { direction: "OUT", outcome: "รับสาย" };
+  assert.ok(once.start()); const k1 = once.keyFor(body);
+  assert.ok(!once.start(), "กดซ้ำระหว่างส่ง");
+  once.fail(offline());
+  assert.ok(once.start()); assert.equal(once.keyFor(body), k1, "ไม่รู้ผล = รหัสเดิม (เซิร์ฟเวอร์รับแถวเดียว)");
+  once.done();
+  assert.ok(!once.start(), "สำเร็จแล้วไม่ปลด");
+  ok("C4 call log: double tap = one row");
+}
+// รายตัว: โอนแล้วมองไม่เห็น
+{
+  const log = []; let hidden = false;
+  const st = new m.entityStore.EntityStore({ open: async () => { if (hidden) throw err(404, "not_found"); return { name: "คุณมานพ" }; }, titleOf: (d) => d.name, sleep: async () => {}, onData: (d) => log.push(["data", d.name]), onLoadError: (e) => log.push(["err", e ? e.status : null]), onGone: (t) => log.push(["gone", t]) });
+  await st.live.load();
+  assert.equal(st.data.name, "คุณมานพ");
+  await st.write(async () => { hidden = true; });
+  await tick(); await tick();
+  assert.deepEqual(log.filter((x) => x[0] === "gone"), [["gone", "คุณมานพ"]]);
+  assert.equal(st.data, null);
+  const st2 = new m.entityStore.EntityStore({ open: async () => ({ name: "บริษัท" }), titleOf: (d) => d.name, sleep: async () => {}, onData() {}, onLoadError() {}, onGone: (t) => log.push(["gone2", t]) });
+  await st2.live.load();
+  st2.gone(); // companies.setOwner → visible:false
+  assert.deepEqual(log.at(-1), ["gone2", "บริษัท"]);
+  assert.equal(st2.data, null);
+  const first = new m.entityStore.EntityStore({ open: async () => { throw err(404, "not_found"); }, titleOf: () => "", sleep: async () => {}, onData() {}, onLoadError: (e) => log.push(["first", e.status]), onGone: () => log.push(["BAD"]) });
+  await first.live.load();
+  assert.deepEqual(log.at(-1), ["first", 404], "ยังไม่เคยมีข้อมูล = ข้อผิดพลาดของจอ ไม่ใช่ gone");
+  ok("C4 detail: transferred/deleted -> data dropped + told once · setOwner visible:false · first-load 404 is an error");
+}
+// ลูกค้า: แปลงคำตอบ · ของฉัน/ทั้งทีม
+{
+  const w = m.wire;
+  const p = w.personOf({ id: "1", name: "ก", phone: "xxxxxxx678", email: "m***@a.co", leadStatus: "NEW", sourceKind: "WEB_FORM", companyName: " " });
+  assert.equal(p.phone, null); assert.equal(p.phoneHidden, true); assert.equal(p.emailHidden, true); assert.equal(p.company, null);
+  const q = w.personOf({ id: "2", name: "ข", phone: "081 234 5678", email: "k@a.co" });
+  assert.equal(q.phone, "0812345678"); assert.equal(q.phoneHidden, false); assert.equal(q.lead, "NEW");
+  const c360 = w.contactOf({ contact: { id: "1", name: "ก", leadStatus: "CONTACTED", phone: null, tags: ["vip"], marketingOptOut: true }, owner: { id: "u", name: "ธนา" }, company: { id: "c", name: "บริษัท" }, deals: [{ id: "d", title: "T", stageName: "S", kind: "OPEN", valueSatang: 100 }], timeline: [1, 2], consent: { memberLinked: true, optOut: true, trackingOptOut: false, channels: [{ channel: "EMAIL", label: "อีเมล", granted: null }] } });
+  assert.equal(c360.owner, "ธนา"); assert.equal(c360.company, "บริษัท"); assert.equal(c360.deals[0].valueSatang, 100); assert.equal(c360.optOut, true); assert.equal(c360.channels[0].granted, null); assert.equal(c360.moves, 2);
+  const co = w.companyOf({ company: { id: "c", name: "A" }, owner: null, kpis: { openDealCount: 2, wonDealCount: 1, wonValueSatang: 500, outstandingSatang: 300 }, contacts: [{ contactId: "p", name: "ก", roleLabel: "ผู้ตัดสินใจ", jobTitle: null, isPrimary: true, channel: "PHONE" }], deals: [], documents: [1, 2, 3], timeline: [], accountLinked: true });
+  assert.equal(co.openDeals, 2); assert.equal(co.outstandingSatang, 300); assert.equal(co.people[0].canCall, true); assert.equal(co.docs, 3);
+  const cr = w.createdOf({ contactId: "x", created: false, contact: { id: "x", name: "เดิม", phone: "0899999999" }, duplicates: [{ contactId: "x", reason: "EMAIL" }] });
+  assert.equal(cr.created, false); assert.equal(cr.existing.id, "x"); assert.equal(cr.reason, "EMAIL");
+  const cu = m.customers;
+  assert.equal(cu.ownerFor("mine", "u"), "u"); assert.equal(cu.ownerFor("team", "u"), undefined); assert.equal(cu.ownerFor("mine", null), undefined);
+  assert.ok(cu.shouldProbe({ me: "u", mode: "mine", chosen: false, q: "", loaded: true, count: 0, probed: false }));
+  assert.ok(!cu.shouldProbe({ me: "u", mode: "mine", chosen: false, q: "ก", loaded: true, count: 0, probed: false }), "ระหว่างค้นไม่ถาม");
+  assert.deepEqual(cu.afterProbe({ chosen: false, count: 0, me: "u" }, [{ ownerId: "z" }]), { canTeam: true, switchToTeam: true });
+  assert.deepEqual(cu.afterProbe({ chosen: true, count: 0, me: "u" }, [{ ownerId: "z" }]), { canTeam: true, switchToTeam: false });
+  assert.deepEqual(cu.afterProbe({ chosen: false, count: 2, me: "u" }, [{ ownerId: "u" }]), { canTeam: false, switchToTeam: false });
+  assert.deepEqual(cu.afterProbe({ chosen: false, count: 2, me: "u" }, [{ ownerId: "u" }, { ownerId: null }]), { canTeam: true, switchToTeam: false });
+  ok("C4 customers: wire mapping (hidden phone/email, 360, company kpis, duplicate) + mine/team probing");
+}
+{
+  const tc = m.todayCount; const S = { tenantId: "t", systemId: "s" };
+  const heard = []; const off = tc.onCount(S, "u", (x) => heard.push(x));
+  tc.publishCount(S, "u", { overdue: [tk("a")], today: [tk("b")], done: new Set(["b"]), moreOverdue: false, moreToday: true }, 1);
+  assert.equal(tc.peekCount(S, "u"), "1+"); assert.deepEqual(heard, ["1+"]);
+  off(); tc.publishCount(S, "u", { overdue: [], today: [], done: new Set(), moreOverdue: false, moreToday: false }, 2);
+  assert.equal(heard.length, 1); assert.equal(tc.peekCount({ tenantId: "t", systemId: "other" }, "u"), "");
+  ok("C4 tab count shared across screens, per shop/system/person");
 }
 console.log(n, "groups passed");

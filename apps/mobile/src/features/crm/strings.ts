@@ -1,8 +1,9 @@
 // ข้อความของ CRM (native C3) — th/en · เก็บในเขตไฟล์ของระบบจนกว่าฐานจะย้ายเข้า src/i18n (คำขออยู่ใน C3-notes)
 import { useCallback } from "react";
 import { useLang, type Lang } from "@/src/i18n";
+import { en2, th2 } from "./strings2";
 
-const th = {
+const thBase = {
   back: "กลับ",
   close: "ปิด",
   cancel: "ยกเลิก",
@@ -135,9 +136,10 @@ const th = {
   failed: "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง",
   loadFailed: "เปิดไม่สำเร็จ ลองใหม่อีกครั้ง",
 };
+const th = { ...thBase, ...th2 };
 export type CrmKey = keyof typeof th;
 
-const en: Record<CrmKey, string> = {
+const enBase: Record<keyof typeof thBase, string> = {
   back: "Back",
   close: "Close",
   cancel: "Cancel",
@@ -267,6 +269,7 @@ const en: Record<CrmKey, string> = {
   loadFailed: "Could not open. Please try again.",
 };
 
+const en: Record<CrmKey, string> = { ...enBase, ...en2 };
 const DICT: Record<Lang, Record<CrmKey, string>> = { th, en };
 export type CrmT = (key: CrmKey, vars?: Record<string, string | number>) => string;
 

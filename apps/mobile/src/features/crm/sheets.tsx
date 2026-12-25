@@ -10,13 +10,13 @@ import type { Bar } from "./useBar";
 import type { Whose } from "./whose";
 
 /** op deals.board (owner = ตัวเอง / ไม่ระบุ) */
-export function WhoseSheet({ open, whose, onPick, onClose }: { open: boolean; whose: Whose; onPick: (w: Whose) => void; onClose: () => void }) {
+export function WhoseSheet({ open, whose, title, onPick, onClose }: { open: boolean; whose: Whose; /** ไม่ส่ง = "ดูดีลของใคร" */ title?: string; onPick: (w: Whose) => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useCrmT();
   return (
     <CrmSheet visible={open} onClose={onClose} testID="crm.whose.sheet">
       <Text accessibilityRole="header" style={[styles.h2, { color: c.text }]}>
-        {t("whose")}
+        {title ?? t("whose")}
       </Text>
       {(["mine", "team"] as const).map((w, i) => (
         <Pressable key={w} testID={`crm.whose.${w}`} onPress={() => onPick(w)} accessibilityRole="button" accessibilityState={{ selected: whose === w }} style={[styles.opt, i > 0 && { borderTopWidth: 1, borderTopColor: c.divider }]}>
@@ -28,7 +28,7 @@ export function WhoseSheet({ open, whose, onPick, onClose }: { open: boolean; wh
   );
 }
 
-export function UndoBar({ bar, screen, onUndo, onClose, wide, bottom }: { bar: Bar | null; screen: "deals" | "deal"; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
+export function UndoBar({ bar, screen, onUndo, onClose, wide, bottom }: { bar: Bar | null; screen: string; onUndo: () => void; onClose: () => void; wide: boolean; bottom: number }) {
   const { c } = useTheme();
   const t = useCrmT();
   // accessibilityLiveRegion เป็นของ Android · iOS ต้องสั่งอ่านเอง

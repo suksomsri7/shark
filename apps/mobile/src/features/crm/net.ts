@@ -4,9 +4,18 @@
 export const CALL_MS = 15_000;
 
 /** ทำงานให้จบในเวลา · เกิน = ยกเลิกคำขอแล้วโยน (ปลายทางเห็นเป็น "ไม่ได้คำตอบ" เหมือนเน็ตหลุด) */
-export function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>, outer?: AbortSignal): Promise<T> {
   const ctl = new AbortController();
   return new Promise<T>((ok, no) => {
+    // ผู้เรียกยกเลิกเอง (คำค้นเก่า) ⇒ ตัดคำขอทิ้งทันที
+    if (outer) {
+      const stop = () => {
+        no(new Error("aborted"));
+        ctl.abort();
+      };
+      if (outer.aborted) return stop();
+      outer.addEventListener("abort", stop, { once: true });
+    }
     const h = setTimeout(() => {
       no(new Error("timeout"));
       ctl.abort();

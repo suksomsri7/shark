@@ -1,5 +1,5 @@
 // จอดีลกับดีลรายตัวเก็บสถานะคนละชุด — ฝั่งไหนบันทึกสำเร็จ บอกอีกฝั่งให้โหลดใหม่ · และข้อความข้ามจอ (ล้วน ไม่แตะ React)
-type Source = "deals" | "deal";
+type Source = "deals" | "deal" | "today" | "contact" | "people";
 const subs = new Set<{ from: Source; shop: string; fn: () => void }>();
 
 /** ฟังการบันทึกที่มาจาก `from` ของร้านนี้ · คืนตัวเลิกฟัง */
