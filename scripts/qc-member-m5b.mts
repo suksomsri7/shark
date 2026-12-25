@@ -1175,6 +1175,24 @@ try {
       const h1s = await ssState(h1.id);
       chk("7.66", "บัตรแลกบริการที่ใบสำคัญลงแล้วแต่ใบกำกับยังไม่ออก → ใช้บัตรถูกปฏิเสธ (409 ลองใหม่ได้ ไม่ตัดยอด) · ออกใบกำกับได้แล้ว ใช้ได้เลยโดยลงการขายให้ครบก่อน และหักส่วนภาษีที่ออกไปแล้ว (ไม่มี VAT ซ้ำ)", denied(no1, 409, "state_conflict") && /กำลังลงบัญชีของบัตรใบนี้ ลองใหม่อีกครั้ง/.test(no1.body.error.message_th) && isDeepStrictEqual(h1mid, [[], 50_000, false]) && ok1.status === 200 && whole(h1s, accSys) && isDeepStrictEqual(await uses(h1.id), [{ satang: 10_000, vatSatang: 654 }]), "409 → 654", [sum(no1), h1mid, sum(ok1), h1s, await uses(h1.id)]);
 
+      chk("7.73", "รายการค้างบอกว่าติดที่ใบกำกับ และบัตรยังใช้ไม่ได้ (ไม่ใช่แค่ \"ระบบไม่ว่าง\")", iRow?.reason === "temporary" && /ใบกำกับภาษีอย่างย่อไม่สำเร็จ/.test(iRow.message ?? ""), "ใบกำกับ", iRow);
+
+      // การขายลงครบพอดีระหว่างที่การใช้รอล็อกแถวบัตร
+      const late = await sell(staffA);
+      const lateId = late.body.data.giftCardId as string;
+      await soldDone(lateId);
+      const lateDoc = (await cardOf(lateId)).accountingDocId;
+      await unbind(lateId);
+      let lateUse!: Promise<Res>;
+      await P.$transaction(async (tx: Any) => {
+        await tx.$queryRaw`SELECT id FROM "GiftCard" WHERE id = ${lateId} FOR UPDATE`;
+        lateUse = G.use(gctx, { number: late.body.data.cardNumber, pin: late.body.data.pin, satang: 10_000, saleId: `ext-late-${rand}`, idempotencyKey: `late-${rand}` }).then((r: Any) => r.txnId, (e: Error) => e.message);
+        await new Promise((r) => setTimeout(r, 1_500));
+        await tx.giftCard.update({ where: { id: lateId }, data: { accountingDocId: lateDoc } });
+      }, { timeout: 20_000 });
+      const lateTxn = (await lateUse) as unknown as string;
+      chk("7.74", "การขายลงครบพอดีระหว่างที่การใช้รอคิว → การใช้ลงบัญชีและหักส่วนภาษีถูก (ไม่ใช้ค่าที่อ่านก่อนรอ)", isDeepStrictEqual(await uses(lateId), [{ satang: 10_000, vatSatang: 654 }]) && (await jv("GiftCardTxn", lateTxn)) === 1, "654/1", [lateTxn, await uses(lateId), await jv("GiftCardTxn", lateTxn)]);
+
       const posSvc = (await import("@/lib/modules/pos/service" as string)) as Any;
       const till = async (c: { num: string; pin: string }, idem: string) => {
         try {
