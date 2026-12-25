@@ -12,17 +12,20 @@ import { useTheme } from "@/src/theme/index";
 import { MonthPick } from "./DayPick";
 import { useAuth } from "@/src/lib/auth-context";
 import { crmApi, isDenied, keyed, loadFail, whyOf, type LoadFail, type Scope, type Why } from "./api";
-import { emitChanged, say } from "./bus";
+import { emitChanged, emitRow, say } from "./bus";
+import { canEditContact, learnEditRight, logThenAsk, markContacted } from "./callInvite";
 import { clearCall, durationParts, hostCalls, keepCallDraftsOf, loginTag, onAppState, onAskCall, returnCall, takeCallDraft, type CallBack } from "./callStore";
 import { dayText } from "./format";
-import { statusOf } from "./net";
+import { slotOf } from "./entityAct";
+import { sendKeyed, statusOf } from "./net";
 import { keepDraftsOf, settleSheet } from "./sheetSend";
 import { Box, ChipWrap, ErrorText, FieldLabel, MenuRow, PickChip, SheetTitle, TextLink } from "./sheetKit";
 import { useCrmT } from "./strings";
 import { CrmSheet, CtaButton, LoadErrorView, useSheetPad } from "./ui";
-import { lateText } from "./useSend";
-import type { CallPrompt } from "./wire";
+import { lateText, useSend } from "./useSend";
+import { personRow, type CallPrompt } from "./wire";
 
+const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
 /** สิ่งที่กรอกไว้ของสายที่บันทึกไม่สำเร็จหลังปิดแผ่น — เปิดแผ่นคืนพร้อมค่าเดิม · `why` = ข้อความในแผ่น (บอกว่าสายของใคร ยังไม่ได้บันทึก/ยังไม่รู้ผล) */
@@ -96,6 +99,8 @@ function CallLogSheet({ ask, draft, who, onSend, onClose }: { ask: CallBack; dra
   const [n, setN] = useState(0);
   /** ขั้นเลือกวันของงานถัดไป — อยู่ที่นี่เพื่อให้ปุ่มย้อนของ Android ถอยหนึ่งขั้น ไม่ปิดทั้งแผ่น */
   const [picking, setPicking] = useState(false);
+  /** บันทึกสายแล้ว ลูกค้ายังเป็น "ใหม่" ⇒ แผ่นเดิมเปลี่ยนเป็นคำชวน */
+  const [invite, setInvite] = useState(false);
   const ready = !!draft;
   useEffect(() => {
     if (ready) return;
@@ -111,8 +116,10 @@ function CallLogSheet({ ask, draft, who, onSend, onClose }: { ask: CallBack; dra
   }, [scope, ask.contactId, ask.dealId, n, ready]);
   return (
     <CrmSheet visible onClose={onClose} onBack={picking ? () => setPicking(false) : onClose} testID="crm.call.sheet">
-      {prompt ? (
-        <Form scope={scope} ask={ask} prompt={prompt} draft={draft} who={who} picking={picking} setPicking={setPicking} onSend={onSend} onClose={onClose} />
+      {prompt && invite ? (
+        <Invite scope={scope} contactId={ask.contactId} name={prompt.contact.name} who={who} onClose={onClose} />
+      ) : prompt ? (
+        <Form scope={scope} ask={ask} prompt={prompt} draft={draft} who={who} picking={picking} setPicking={setPicking} onSend={onSend} onInvite={() => setInvite(true)} onClose={onClose} />
       ) : fail ? (
         fail.gone ? (
           <View>
@@ -129,8 +136,9 @@ function CallLogSheet({ ask, draft, who, onSend, onClose }: { ask: CallBack; dra
   );
 }
 
-function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onSend, onClose }: { scope: Scope; ask: CallBack; prompt: CallPrompt; draft: Draft | null; who: string; picking: boolean; setPicking: (on: boolean) => void; onSend: () => void; onClose: () => void }) {
+function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onSend, onInvite, onClose }: { scope: Scope; ask: CallBack; prompt: CallPrompt; draft: Draft | null; who: string; picking: boolean; setPicking: (on: boolean) => void; onSend: () => void; onInvite: () => void; onClose: () => void }) {
   const { c } = useTheme();
+  const { tenants } = useAuth();
   const t = useCrmT();
   const lang = useLang();
   const pad = useSheetPad();
@@ -177,21 +185,32 @@ function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onSen
     };
     // เวลาเริ่มสายจับไว้ตอนวางสาย ⇒ เปิดแผ่นค้างไว้นาน/ส่งใหม่ทีหลัง เวลาในประวัติยังถูก · รหัสกันซ้ำผูกกับสายนี้ (ปิดแผ่นแล้วส่งใหม่ = แถวเดียว)
     const values: Values = { outcome, note, direction, mins, secs, more, next };
+    const log = async () => {
+      try {
+        const r = await keyed({ who, scope, body }, (key) => crmApi.callLog(scope, body, key));
+        emitChanged("tasks", scope.tenantId); // วันนี้ · ลูกค้า · ดีล · เลขบนแท็บ โหลดเอง
+        return { activityId: r.activityId };
+      } catch (e) {
+        return isDenied(e) ? { text: t("cannotCallLog"), unsure: false } : whyOf(e);
+      }
+    };
+    let invite = false;
     await settleSheet(
       async (): Promise<Why | null> => {
-        try {
-          await keyed({ who, scope, body }, (key) => crmApi.callLog(scope, body, key));
-          emitChanged("tasks", scope.tenantId); // วันนี้ · ลูกค้า · ดีล · เลขบนแท็บ โหลดเอง
-          return null;
-        } catch (e) {
-          return isDenied(e) ? { text: t("cannotCallLog"), unsure: false } : whyOf(e);
-        }
+        const r = await logThenAsk({
+          log,
+          canEdit: () => on.current && canEditContact(who, tenants.find((x) => x.tenantId === scope.tenantId)?.role), // ปิดแผ่นไปแล้ว = ไม่ต้องอ่าน ไม่ชวน
+          read: async () => (await crmApi.contact(scope, ask.contactId, null)).contact,
+          sleep,
+        });
+        invite = r.invite;
+        return r.why;
       },
       {
         isOpen: () => on.current,
         // แผ่นปิดเอง = รู้ว่าบันทึกแล้ว · ปิดไปก่อน = บอกที่จอที่เห็นอยู่ · สำเร็จแล้วไม่ปลดล็อก — แตะซ้ำระหว่างแผ่นเลื่อนออก = ไม่มีแถวที่สอง
         done: (late) => late && say({ owner: who, text: t("lateSaved", { what: t("callLog"), title: prompt.contact.name }), bad: false }),
-        close: onClose,
+        close: () => (invite ? onInvite() : onClose()),
         failed: (why) => {
           lock.current = false;
           setBusy(false);
@@ -268,6 +287,48 @@ function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onSen
         <CtaButton flat testID="crm.call.save" label={t(busy ? "saving" : "save")} disabled={busy || !outcome} onPress={() => void save()} />
       </View>
     </KeyboardFrame>
+  );
+}
+
+/** บันทึกสายสำเร็จแล้ว ลูกค้ายังเป็น "ใหม่" — ชวนเปลี่ยนเป็น "ติดต่อแล้ว" (op contacts.setLeadStatus) · ล้ม = บอกในแผ่น หัวยังเป็น "บันทึกสายแล้ว" */
+function Invite({ scope, contactId, name, who, onClose }: { scope: Scope; contactId: string; name: string; who: string; onClose: () => void }) {
+  const t = useCrmT();
+  const s = useSend({ who, what: t("status"), title: name, okText: t("saved") });
+  const change = () =>
+    s.run(async () => {
+      const at = { who, kind: "people", id: contactId };
+      const read = async () => (await crmApi.contact(scope, contactId, null)).contact;
+      const r = await markContacted({
+        tried: s.unsure,
+        read,
+        whyRead: whyOf,
+        write: async () => {
+          try {
+            await keyed({ ...at, name: "lead", body: "CONTACTED" }, (key) => sendKeyed(() => crmApi.setLead(scope, contactId, "CONTACTED", key), sleep), slotOf(at, "lead"));
+            learnEditRight(who, true);
+            void read().then((p) => emitRow(scope.tenantId, { kind: "people", id: contactId, row: personRow(p) }), () => undefined);
+            emitChanged("deal", scope.tenantId); // จอลูกค้าที่เปิดอยู่ · วันนี้ · จอดีล โหลดค่าใหม่
+            return null;
+          } catch (e) {
+            if (isDenied(e)) learnEditRight(who, false);
+            return whyOf(e);
+          }
+        },
+      });
+      if (r.moved) return t("callAskMoved");
+      return r.why;
+    }, onClose);
+  return (
+    <View testID="crm.call.invite">
+      <SheetTitle title={t("callSaved")} sub={t("callAskLead", { name })} />
+      <ErrorText testID="crm.call.invite.error" text={s.error} />
+      <View style={styles.cta}>
+        <CtaButton flat testID="crm.call.invite.yes" label={t(s.busy ? "saving" : "callAskYes")} disabled={s.busy} onPress={() => void change()} />
+      </View>
+      <View style={styles.cta}>
+        <CtaButton flat quiet testID="crm.call.invite.no" label={t("callAskNo")} onPress={onClose} />
+      </View>
+    </View>
   );
 }
 

@@ -17,7 +17,7 @@ const STUBS = {
   "expo-router": "export const useFocusEffect=()=>{throw new Error('expo-router')};",
 };
 const out = await build({
-  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "entityAct", "sheetSend", "useSend", "remember"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
+  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "callInvite", "entityAct", "sheetSend", "useSend", "remember"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
   bundle: true,
   write: false,
   format: "esm",
@@ -1142,5 +1142,29 @@ ok("R3-3 the sheet's own rows: highlight = server value, press = that button's v
   assert.match(tr("th")("marketingNoChannel"), /^ยังส่งไม่ได้ · ต้องมีอย่างน้อยหนึ่งช่องทางที่ยินยอมด้านล่าง$/);
   for (const l of ["th", "en"]) for (const k of ["consentMember", "consentHint", "consentChecking", "marketingOff", "marketingNoChannel", "freshFail"]) assert.ok(tr(l)(k).length <= 90, `${l} ${k} ยาวเกินสองบรรทัดบนจอ 360`);
   ok("R3-6 once the real value is loaded, setting it again is a new command; sheet texts stay short");
+}
+// ก4 (มติเจ้าของ): บันทึกสายสำเร็จ + ลูกค้ายัง "ใหม่" = ชวนเปลี่ยนเป็น "ติดต่อแล้ว"
+{
+  const I = m.callInvite, now = (lead, archived = false) => ({ lead, archived }), base = { logged: null, canEdit: true, now: now("NEW"), asked: false };
+  assert.equal(I.shouldInvite(base), true);
+  for (const lead of ["CONTACTED", "QUALIFIED", "UNQUALIFIED", "NURTURE"]) assert.equal(I.shouldInvite({ ...base, now: now(lead) }), false, lead);
+  for (const x of [{ logged: { text: "", unsure: true } }, { logged: { text: "", unsure: false } }, { canEdit: false }, { now: now("NEW", true) }, { now: null }, { asked: true }]) assert.equal(I.shouldInvite({ ...base, ...x }), false, JSON.stringify(x));
+  let reads = 0; const never = () => new Promise(() => {}); const ask = (o = {}) => I.logThenAsk({ log: async () => ({ activityId: "a1" }), canEdit: () => true, read: async () => { reads++; return now("NEW"); }, sleep: never, ...o });
+  const unsure = { text: "x", unsure: true }; assert.deepEqual(await ask({ log: async () => unsure }), { why: unsure, invite: false }); assert.deepEqual(await ask({ canEdit: () => false }), { why: null, invite: false }); assert.equal(reads, 0, "ไม่รู้ผล/ไม่มีสิทธิ์ = ไม่อ่านลูกค้าด้วย");
+  assert.deepEqual(await ask({ read: async () => { throw offline(); } }), { why: null, invite: false }, "อ่านไม่ได้ ไม่ทำให้สายที่บันทึกแล้วดูล้ม"); assert.deepEqual(await ask({ read: never, sleep: async () => {} }), { why: null, invite: false }, "ช้า = ไม่ชวน");
+  assert.deepEqual(await ask(), { why: null, invite: true }); assert.deepEqual(await ask(), { why: null, invite: false }, "ครั้งเดียวต่อการบันทึกหนึ่งครั้ง (ส่งซ้ำได้แถวเดิม)"); assert.equal((await ask({ log: async () => ({ activityId: "a2" }) })).invite, true, "สายใหม่ = ชวนใหม่ได้");
+  // สิทธิ์: รู้แน่เท่านั้น
+  assert.deepEqual(["OWNER", "MANAGER", "STAFF", undefined].map((r) => I.canEditContact("p:t", r)), [true, true, false, false]);
+  const at = { who: "p:t", kind: "people", id: "c1" }, st = new m.entityStore.EntityStore({ open: async () => ({}), titleOf: () => "", sleep: async () => {}, onData() {}, onLoadError() {}, onGone() {} }); await st.live.load();
+  const act = (name, fn, kind = "people") => m.entityAct.runAct(st, { ...at, kind }, name, 1, fn, { load: "none" }, async () => {});
+  await act("note", async () => {}); await act("owner", async () => {}, "firms"); assert.equal(I.canEditContact("p:t", "STAFF"), false, "โน้ต/บริษัทไม่ได้พิสูจน์สิทธิ์นี้");
+  await act("tags", async () => {}); assert.equal(I.canEditContact("p:t", "STAFF"), true); assert.equal(I.canEditContact("p:other", "STAFF"), false, "คนละร้าน");
+  await act("lead", async () => { throw err(422, "validation"); }); assert.equal(I.canEditContact("p:t", "STAFF"), true); await act("lead", async () => { throw err(403, "scope_missing"); }); assert.equal(I.canEditContact("p:t", "MANAGER"), false, "เพิ่งถูกปฏิเสธ = ไม่ชวน");
+  // กด "เปลี่ยน": ดูค่าจริงก่อนเขียน
+  let writes = 0; const mark = (lead, o = {}) => I.markContacted({ tried: false, read: async () => now(lead), write: async () => { writes++; return null; }, whyRead: m.api.whyOf, ...o });
+  assert.deepEqual(await mark("NEW"), { why: null, moved: false }); assert.equal(writes, 1);
+  assert.deepEqual(await mark("CONTACTED"), { why: null, moved: false }); assert.deepEqual(await mark("QUALIFIED"), { why: null, moved: true }); assert.equal(writes, 1, "คนอื่นเลื่อนไปแล้ว = ไม่ดึงกลับ");
+  const down = async () => { throw offline(); }; assert.equal((await mark("NEW", { read: down })).why.unsure, false, "ยังไม่ได้ส่งอะไร"); assert.equal((await mark("NEW", { read: down, tried: true })).why.unsure, true); assert.equal(writes, 1);
+  ok("R4 after a saved call: invite only when the customer is still new, once, and never without the right");
 }
 console.log(n, "groups passed");

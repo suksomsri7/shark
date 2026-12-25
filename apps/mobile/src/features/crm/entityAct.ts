@@ -1,5 +1,6 @@
 // คำสั่งเขียนหนึ่งตัวของจอรายตัว (ลูกค้า · บริษัท) — ล้วน ไม่แตะ React · ใช้ทั้งในจอ (useEntity) และข้อสอบ
-import { forgetKeys, keyed, whyOf, type Why } from "./api";
+import { forgetKeys, isDenied, keyed, whyOf, type Why } from "./api";
+import { learnEditRight } from "./callInvite";
 import { editDoubtOf } from "./editForm";
 import type { After, EntityStore } from "./entityStore";
 import { sendKeyed } from "./net";
@@ -20,12 +21,17 @@ export function learnEntity(at: Target): void {
   editDoubtOf(slotOf(at, "edit")).known();
 }
 
+/** คำสั่งที่ใช้สิทธิ์ "แก้ไขผู้ติดต่อ" ข้อเดียวล้วน (เก็บเข้าคลัง/โน้ตใช้คีย์อื่น) */
+const EDITS = new Set(["edit", "lead", "tags", "owner"]);
+
 /** คืนเหตุผลที่ล้ม (null = สำเร็จ) · รหัสกันซ้ำคงเดิมเมื่อยังไม่รู้ผล */
 export async function runAct<T, R>(store: EntityStore<T>, at: Target, name: string, body: unknown, go: (key: string) => Promise<R>, after: After<T, R>, sleep: (ms: number) => Promise<void>): Promise<Why | null> {
   try {
     await keyed({ ...at, name, body }, (key) => store.write(() => sendKeyed(() => go(key), sleep), after), ADDS.has(name) ? null : slotOf(at, slotName(name)));
+    if (at.kind === "people" && EDITS.has(name)) learnEditRight(at.who, true);
     return null;
   } catch (e) {
+    if (at.kind === "people" && EDITS.has(name) && isDenied(e)) learnEditRight(at.who, false);
     return whyOf(e);
   }
 }
