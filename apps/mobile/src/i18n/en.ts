@@ -802,6 +802,8 @@ const en: Record<I18nKey, string> = {
   "sec.room.undo.title": "Undo this change?",
   "sec.room.undo.body": "The system will change it back. If someone has changed it since, the undo may be refused.",
   "sec.room.undo.ok": "Undo",
+  "sec.undo.changed": "Someone kept working on this card",
+  "sec.undo.anyway": "Undo anyway",
   "sec.field.date": "Date",
   "sec.field.time": "Time",
   "sec.field.quantity": "Quantity",

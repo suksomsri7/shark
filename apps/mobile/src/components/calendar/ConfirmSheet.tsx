@@ -5,6 +5,9 @@ import { Text } from "@/src/components/ui/text";
 import { Sheet } from "@/src/components/airy";
 import { useTheme } from "@/src/theme/index";
 
+/** แผ่นที่เด้งต่อจากการกดปุ่มอื่นทันที: แตะเร็วกว่านี้ = แตะซ้ำจากปุ่มก่อนหน้า ไม่ใช่คำยืนยัน */
+export const TAP_GAP_MS = 600;
+
 export function ConfirmSheet({
   testID,
   visible,

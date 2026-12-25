@@ -8,7 +8,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { Text } from "@/src/components/ui/text";
 import { AiryScreen, Chip, Glass, LoadError, Loading, Note } from "@/src/components/airy";
-import { ConfirmSheet } from "@/src/components/calendar/ConfirmSheet";
+import { ConfirmSheet, TAP_GAP_MS } from "@/src/components/calendar/ConfirmSheet";
 import { SettingsTop } from "@/src/components/secretary/SettingRow";
 import { LogItem } from "@/src/components/secretary/LogItem";
 import { sysName } from "@/src/components/secretary/RoomCard";
@@ -107,7 +107,7 @@ export default function SecretaryLogScreen() {
   );
 
   // B2-R8: มีคนทำต่อในการ์ดที่ AI สร้าง — เซิร์ฟเวอร์ตอบ needsConfirm ถามอีกหนึ่งครั้งก่อนย้อน
-  const [ask, setAsk] = useState<{ row: LogRow; note: string } | null>(null);
+  const [ask, setAsk] = useState<{ row: LogRow; note: string; at: number } | null>(null);
   const undo = async (row: LogRow, confirmed = false) => {
     if (busyId || undoRef.current) return;
     undoRef.current = true;
@@ -115,7 +115,7 @@ export default function SecretaryLogScreen() {
     setNote(null);
     try {
       const r = await secPostId("secretary/log/[id]/undo", row.id, confirmed ? { confirmChanged: true } : {});
-      if (r.needsConfirm && !confirmed) return setAsk({ row, note: r.note ?? "" });
+      if (r.needsConfirm && !confirmed) return setAsk({ row, note: r.note ?? "", at: Date.now() });
       setNote({ text: r.note?.trim() || t(r.ok ? "sec.log.undoDone" : "sec.log.undoFail"), warn: !r.ok });
       if (r.ok) load(filter.kind === "undo" ? { kind: "all" } : filter);
     } catch (e) {
@@ -169,7 +169,7 @@ export default function SecretaryLogScreen() {
         ) : null}
         <Text style={[styles.foot, { color: c.textMuted }]}>{t("sec.log.foot")}</Text>
       </ScrollView>
-      <ConfirmSheet testID="sec-log-undo-confirm" visible={!!ask} title={t("sec.room.undo.title")} body={ask?.note} yes={t("sec.room.undo.ok")} no={t("sec.room.c2.cancel")} onYes={() => { const a = ask; setAsk(null); if (a) void undo(a.row, true); }} onClose={() => setAsk(null)} />
+      <ConfirmSheet testID="sec-log-undo-confirm" visible={!!ask} title={t("sec.undo.changed")} body={ask?.note} yes={t("sec.undo.anyway")} no={t("sec.room.c2.cancel")} onYes={() => { const a = ask; if (!a || Date.now() - a.at < TAP_GAP_MS) return; setAsk(null); void undo(a.row, true); }} onClose={() => setAsk(null)} />
     </AiryScreen>
   );
 }

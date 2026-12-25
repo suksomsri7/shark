@@ -803,6 +803,8 @@ const th = {
   "sec.room.undo.title": "ย้อนรายการนี้?",
   "sec.room.undo.body": "ระบบจะเปลี่ยนกลับเป็นค่าก่อนหน้า ถ้ามีคนแก้ต่อไปแล้วอาจย้อนไม่ได้",
   "sec.room.undo.ok": "ย้อนเลย",
+  "sec.undo.changed": "มีคนทำต่อในการ์ดนี้แล้ว",
+  "sec.undo.anyway": "ย้อนทั้งที่มีคนทำต่อ",
   "sec.field.date": "วันที่",
   "sec.field.time": "เวลา",
   "sec.field.quantity": "จำนวน",

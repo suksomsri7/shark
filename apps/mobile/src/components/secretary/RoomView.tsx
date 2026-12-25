@@ -48,7 +48,7 @@ import { ContextConfirmCard, PageRefChip } from "@/src/components/secretary/Cont
 import { KeyboardFrame, LekaaFabSlot, LEKAA_SLOT_GAP } from "@/src/components/lekaa/core";
 import { LekaaLogo } from "@/src/components/lekaa/LekaaLogo";
 import { RoomCalCard } from "@/src/components/calendar/RoomCalCard";
-import { ConfirmSheet } from "@/src/components/calendar/ConfirmSheet";
+import { ConfirmSheet, TAP_GAP_MS } from "@/src/components/calendar/ConfirmSheet";
 import { useCalSheet } from "@/src/components/calendar/AddCalSheet";
 import { calApi, calChanged, onCalChanged, type CalItemDto } from "@/src/api/calendar";
 import { apiErrorText } from "@/src/api/client";
@@ -182,8 +182,8 @@ export function RoomView({ id, seed, lead, embedded }: { id: string; seed?: Room
   const [undoAsk, setUndoAsk] = useState<LogItem | null>(null);
   const [undoBusyId, setUndoBusyId] = useState<string | null>(null);
   const [undoNote, setUndoNote] = useState<string | null>(null);
-  // B2-R8: มีคนทำต่อในการ์ดที่ AI สร้าง — เซิร์ฟเวอร์ตอบ needsConfirm แผ่นเดิมเปิดค้างพร้อมเหตุ ถามอีกหนึ่งครั้ง
-  const [undoMore, setUndoMore] = useState<{ id: string; note: string } | null>(null);
+  // B2-R8/R9: มีคนทำต่อในการ์ดที่ AI สร้าง — เซิร์ฟเวอร์ตอบ needsConfirm ปิดแผ่นแรกแล้วถามอีกครั้งด้วยแผ่นแยก
+  const [undoMore, setUndoMore] = useState<{ item: LogItem; note: string; at: number } | null>(null);
   // Lekaa FAB ▸ คำตอบการ์ด "หมายถึงหน้านี้ใช่ไหม"
   const [ctxBusy, setCtxBusy] = useState(false);
   const [ctxNote, setCtxNote] = useState<string | null>(null);
@@ -347,19 +347,16 @@ export function RoomView({ id, seed, lead, embedded }: { id: string; seed?: Room
     return () => clearTimeout(h);
   }, [flash, clearFlash]);
 
-  const undo = async () => {
-    const l = undoAsk;
+  const undo = async (sure?: LogItem) => {
+    const l = sure ?? undoAsk;
     if (!l || actRef.current) return;
     actRef.current = true;
     setUndoBusyId(l.id);
     setUndoNote(null);
-    let again = false;
     try {
-      const sure = undoMore?.id === l.id;
       const r = await secPostId("secretary/log/[id]/undo", l.id, sure ? { confirmChanged: true } : {});
       if (r.needsConfirm && !sure) {
-        again = true;
-        setUndoMore({ id: l.id, note: r.note ?? "" });
+        setUndoMore({ item: l, note: r.note ?? "", at: Date.now() });
         return;
       }
       setUndoNote(r.note || (r.ok ? t("sec.room.done.undoOk") : t("sec.room.ap.err")));
@@ -368,11 +365,8 @@ export function RoomView({ id, seed, lead, embedded }: { id: string; seed?: Room
     } finally {
       actRef.current = false;
       setUndoBusyId(null);
-      if (!again) {
-        setUndoAsk(null);
-        setUndoMore(null);
-        void load();
-      }
+      setUndoAsk(null);
+      void load();
     }
   };
 
@@ -919,16 +913,16 @@ export function RoomView({ id, seed, lead, embedded }: { id: string; seed?: Room
         </View>
       </Sheet>
 
-      <Sheet visible={!!undoAsk} onClose={undoBusyId ? undefined : () => (setUndoAsk(null), setUndoMore(null))} testID="sec-room-undo-confirm" top={480}>
+      <Sheet visible={!!undoAsk} onClose={undoBusyId ? undefined : () => setUndoAsk(null)} testID="sec-room-undo-confirm" top={480}>
         <Text style={[styles.menuH, { color: c.text }]}>{t("sec.room.undo.title")}</Text>
-        <Text style={[styles.sheetB, { color: c.textMuted }]}>{(undoAsk && undoMore?.id === undoAsk.id && undoMore.note) || t("sec.room.undo.body")}</Text>
+        <Text style={[styles.sheetB, { color: c.textMuted }]}>{t("sec.room.undo.body")}</Text>
         {undoAsk ? (
           <Text testID="sec-room-undo-confirm-item" style={[styles.undoItem, { color: c.text, backgroundColor: c.chip.bg }]} numberOfLines={4}>
             {undoAsk.summary}
           </Text>
         ) : null}
         <View style={styles.acts}>
-          <Pressable testID="sec-room-undo-confirm-cancel" accessibilityRole="button" disabled={!!undoBusyId} onPress={() => (setUndoAsk(null), setUndoMore(null))} style={[glassStyle(c, size.iconBtn / 2), styles.btn]}>
+          <Pressable testID="sec-room-undo-confirm-cancel" accessibilityRole="button" disabled={!!undoBusyId} onPress={() => setUndoAsk(null)} style={[glassStyle(c, size.iconBtn / 2), styles.btn]}>
             <Text style={[styles.btnT, { color: c.text }]}>{t("sec.room.c2.cancel")}</Text>
           </Pressable>
           <Pressable testID="sec-room-undo-confirm-ok" accessibilityRole="button" disabled={!!undoBusyId} onPress={() => void undo()} style={[styles.btn, styles.main, { backgroundColor: c.accent }]}>
@@ -936,6 +930,7 @@ export function RoomView({ id, seed, lead, embedded }: { id: string; seed?: Room
           </Pressable>
         </View>
       </Sheet>
+      <ConfirmSheet testID="sec-room-undo-changed" visible={!!undoMore} title={t("sec.undo.changed")} body={undoMore?.note} yes={t("sec.undo.anyway")} no={t("sec.room.c2.cancel")} onYes={() => { const a = undoMore; if (!a || Date.now() - a.at < TAP_GAP_MS) return; setUndoMore(null); void undo(a.item); }} onClose={() => setUndoMore(null)} />
 
       {room ? (
         <AddMemberSheet
