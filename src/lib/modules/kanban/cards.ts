@@ -1088,7 +1088,7 @@ export async function bulkUpdate(
   if (cardIds.length > KANBAN_LIMITS.bulkMax) {
     throw new Error(`เลือกได้ครั้งละไม่เกิน ${KANBAN_LIMITS.bulkMax} การ์ด`);
   }
-  if (cardIds.length === 0) return { updated: 0, skipped: [] };
+  if (cardIds.length === 0) return { updated: 0, skipped: [], remaining: [] };
 
   const found = await prisma.kanbanCard.findMany({
     where: { id: { in: [...new Set(cardIds)] }, tenantId: ctx.tenantId, systemId: ctx.systemId },

@@ -173,7 +173,7 @@ try {
   // ═══ 4 overview ═══
   {
     const now = new Date(); const web = js(await m.ov.listCrossBoard(ctxOf(adm), kActor(adm), { now, filters: { board: [B.id] }, group: "due", sort: "due", page: 1, pageSize: 2 })); const kpi = await m.ov.crossBoardTotals(ctxOf(adm), kActor(adm), { now });
-    const r = await as(adm, "overview", {}, { board: B.id, group: "due", sort: "due", page: "1", pageSize: "2" }); const { totals, ...rest1 } = r.data ?? {};
+    const r = await as({ ...adm, via: "app" }, "overview", {}, { board: B.id, group: "due", sort: "due", page: "1", pageSize: "2" }); const { totals, ...rest1 } = r.data ?? {};
     chk("NK2B-4.S1", "แถว/กลุ่ม/เรียง/แบ่งหน้า และ KPI 4 ค่า ตรงกับหน้าเว็บของคนเดียวกัน", r.status === 200 && same(rest1, web) && same(totals, kpi) && rest1.total === 3 && rest1.rows.length === 2 && kpi.open > 0, { r, web, kpi });
     const own = await as(owner, "overview", {}, { board: X.id }); const h = await as(adm, "overview", {}, { board: X.id }); const nn = await as(adm, "overview", {}, { board: NONE }); const ownKpi = own.data?.totals;
     chk("NK2B-4.S3", "บอร์ดลับ: เจ้าของเห็น · คนนอกได้ผลเดียวกับ id ที่ไม่มีจริง (ไม่มีแถว ไม่อยู่ในตัวเลือก ไม่ถูกนับใน KPI)", own.data?.rows?.length === 1 && h.status === 200 && same(h.data, nn.data) && h.data.rows.length === 0 && !JSON.stringify(h.data).includes(X.id) && ownKpi.open > kpi.open, { h, ownKpi, kpi });
