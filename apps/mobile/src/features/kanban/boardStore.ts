@@ -51,7 +51,7 @@ export type Notice =
   | { kind: "doneColumn"; col: string; on: boolean }
   | { kind: "flag"; flag: Flag; on: boolean }
   /** ทำทั้งชุดแล้ว · hold = ยังไม่รู้ผล แถบอยู่จนรู้ผล · stuck = จำนวนใบที่ย้อนกลับไม่ได้ (ไม่อยู่ใน undo) */
-  | { kind: "many"; what: "moved" | "done" | "dropped" | "due" | "labels" | "people"; n: number; col: string; hold: boolean; stuck: number; /** รหัสย้อนใกล้หมดอายุ/ไม่มี: ย้อนได้แต่ต้องทำทีละส่วน */ slow?: number; /** ใบสะท้อนที่ข้าม (ป้าย/คนแก้ได้ที่ต้นฉบับ) */ mirrors?: number; undo?: Undo }
+  | { kind: "many"; what: "moved" | "done" | "dropped" | "due" | "labels" | "people"; n: number; col: string; hold: boolean; stuck: number; /** รหัสย้อนใกล้หมดอายุ/ไม่มี: ย้อนได้แต่ต้องทำทีละส่วน */ slow?: number; /** ใบที่ช้าจะกลับไปอยู่ท้ายคอลัมน์ */ tail?: true; /** ใบสะท้อนที่ข้าม (ป้าย/คนแก้ได้ที่ต้นฉบับ) */ mirrors?: number; undo?: Undo }
   /** หลายคำสั่ง: ทำไปแล้วกี่ใบ · wait = เซิร์ฟเวอร์ให้พักก่อน แล้วทำต่อเอง */
   | { kind: "working"; back: boolean; n: number; total: number; wait: boolean; undo?: Undo; /** last = รอผลของคำสั่งที่ส่งไปแล้ว · check = ดูของจริงว่ากลับครบไหม */ step?: "last" | "check" }
   /** บางใบไม่สำเร็จ · undo = เฉพาะใบที่สำเร็จ */
@@ -59,7 +59,7 @@ export type Notice =
   /** end = วางไว้ท้ายคอลัมน์ (ชุดใหญ่เกินกว่าจะคืนลำดับเดิม) · gone = กู้จากคลัง */
   | { kind: "manyBack"; end: boolean; gone: boolean }
   /** ย้อนไม่ครบ — ใบที่เหลืออยู่ใน `again` กดทำต่อได้ */
-  | { kind: "backLeft"; left: number; error: unknown | null; again?: Undo; why?: string; /** ในจำนวนนี้ หมดเวลาย้อนแล้วและคืนแทนให้ไม่ได้ */ kept?: number }
+  | { kind: "backLeft"; left: number; error: unknown | null; again?: Undo; why?: string; /** ในจำนวนนี้ หมดเวลาย้อนแล้วและคืนแทนให้ไม่ได้ */ kept?: number; /** ในจำนวนนี้ มีคนแก้ ย้าย หรือเก็บต่อไปแล้ว — ไม่ดึงกลับ */ moved?: number }
   /** เลือกแต่ใบสะท้อน */
   | { kind: "onlyMirrors"; n: number }
   | { kind: "tooMany" }
@@ -137,10 +137,14 @@ export type StoreDeps = {
 
 class Dropped extends Error {}
 /** ผลรวมของงานหลายใบ · retry = รหัสย้อนที่ยังใช้ได้ · check = รหัสถูกปฏิเสธ (หมดอายุ/ใช้ไปแล้ว) ต้องดูของจริง */
-type Sum = { ok: Picked[]; lost: Picked[]; bad: unknown; why?: string; half: number; retry: SetToken[]; check: string[] };
+type Sum = { ok: Picked[]; lost: Picked[]; bad: unknown; why?: string; half: number; /** ถูกแก้ต่อแล้ว */ moved: number; retry: SetToken[]; check: string[] };
 /** ย้อนไม่ได้สะสมมาจากช่วงก่อน */
-type Rest = { left: number; kept: number; why?: string };
-const NO_REST: Rest = { left: 0, kept: 0 };
+type Rest = { left: number; kept: number; moved: number; why?: string };
+const NO_REST: Rest = { left: 0, kept: 0, moved: 0 };
+/** ข้อความต้นของเซิร์ฟเวอร์ (undo-set.ts) ใช้ถ้อยคำเดียวกันกับที่แอปตรวจเอง */
+const TOUCHED = "การ์ดนี้ถูกแก้หรือย้ายต่อหลังจากนั้นแล้ว";
+const NO_HOME = "คอลัมน์เดิมถูกเก็บเข้าคลังแล้ว";
+const restOf = (r: Rest) => ({ ...(r.why ? { why: r.why } : {}), ...(r.kept ? { kept: r.kept } : {}), ...(r.moved ? { moved: r.moved } : {}) });
 /** ไม่มีสิทธิ์ หรือเซิร์ฟเวอร์ไม่มีคำสั่งนี้ */
 const refused = (e: unknown): boolean => statusOf(e) === 403 || isUnknownOp(e);
 type Play = (cols: KbColumn[]) => KbColumn[];
@@ -496,7 +500,7 @@ export class BoardStore {
       const bare = hold || !set ? [] : [...set.check, ...set.tokens.flatMap((x) => (this.deps.nowMs() - x.at > FRESH_MS ? x.ids : []))];
       const late = bare.filter((id) => hard.has(id)).length;
       const slow = bare.length - late;
-      return { kind: "many", what, n: cards.length, col: more.col ?? "", hold, stuck: cards.length - back.length + late, ...(slow ? { slow } : {}), ...(more.mirrors ? { mirrors: more.mirrors } : {}), ...(can ? { undo } : {}) };
+      return { kind: "many", what, n: cards.length, col: more.col ?? "", hold, stuck: cards.length - back.length + late, ...(slow ? { slow, ...(slow > EXACT && (act.kind === "drop" || act.kind === "move") ? { tail: true as const } : {}) } : {}), ...(more.mirrors ? { mirrors: more.mirrors } : {}), ...(can ? { undo } : {}) };
     };
     this.run({ what: act.kind === "drop" ? "drop" : "many", act, parts, back: false, stuck, as: what, is, ...(undo ? { undo } : {}), said });
     return cards.length;
@@ -568,14 +572,14 @@ export class BoardStore {
     const tokens = set?.tokens;
     const gen = this.gen;
     const total = parts.reduce((n, x) => n + x.cards.length, 0);
-    const sum: Sum = { ok: [], lost: [], bad: null, half: 0, retry: [], check: [] };
+    const sum: Sum = { ok: [], lost: [], bad: null, half: 0, moved: 0, retry: [], check: [] };
     let stop = false;
     if (set) this.live.add(set);
     /** กดย้อนไปแล้ว: แถบเป็นของการย้อน */
     const say = (n: Notice) => this.whenIdle(() => (undo && this.spent.has(undo) ? undefined : this.deps.onNotice(n)));
     const working = (wait: boolean) => say({ kind: "working", back, n: sum.ok.length + sum.lost.length, total, wait, ...(undo ? { undo } : {}) });
     this.ops.push(...parts.map((x) => x.play));
-    this.put({ ...d, columns: parts.reduce((l, x) => x.play(l), d.columns), epoch: d.epoch + 1 });
+    if (this.alive) this.put({ ...d, columns: parts.reduce((l, x) => x.play(l), d.columns), epoch: d.epoch + 1 });
     if (parts.length > 1) working(false);
     else say(job.said(true));
     parts.forEach((first, i) => {
@@ -623,6 +627,7 @@ export class BoardStore {
             sum.ok.push(...did);
             sum.lost.push(...no);
             sum.half += half.length;
+            sum.moved += no.filter((p) => missed.get(p.card.id)!.reason.startsWith(TOUCHED)).length;
             sum.why ??= no.length ? missed.get(no[0]!.card.id)!.reason : undefined;
             if (r.undoToken) tokens?.push({ token: r.undoToken, ids: [...did, ...half].map((p) => p.card.id), at: this.deps.nowMs() });
             const rest = now.cards.filter((p) => waiting.has(p.card.id));
@@ -661,20 +666,20 @@ export class BoardStore {
       });
     });
   }
-  private settle(job: Job, { ok, lost, bad, why, half, retry, check }: Sum, say: (n: Notice) => void): void {
+  private settle(job: Job, { ok, lost, bad, why, half, moved, retry, check }: Sum, say: (n: Notice) => void): void {
     if (job.undo && this.live.has(job.undo)) {
       if (this.spent.has(job.undo)) return; // `backLater` บอกเอง
       this.live.delete(job.undo);
     }
     const { set, rest = NO_REST } = job;
-    if (job.back && (rest.left || (set && (set.check.length || check.length)))) {
+    if (job.back && (rest.left || (job.rest && lost.length) || (set && (set.check.length || check.length)))) {
       const ids = set ? [...set.check, ...check] : [];
-      const sofar: Rest = { ...rest, left: rest.left + lost.length, ...((rest.why ?? why) ? { why: rest.why ?? why } : {}) };
+      const sofar: Rest = { ...rest, left: rest.left + lost.length, moved: rest.moved + moved, ...((rest.why ?? why) ? { why: rest.why ?? why } : {}) };
       if (ids.length && bad === null) return this.recheck(set!, ids, sofar);
       if (!ids.length && bad === null) return this.backSaid(job.act, sofar);
       const tokens = set ? retry : undefined;
       const again: Undo | undefined = refused(bad) ? undefined : set ? { ...set, tokens: tokens!, check: ids } : lost.length ? { cards: lost, act: job.act } : undefined;
-      return this.tell({ kind: "backLeft", left: sofar.left + ids.length, error: bad, ...(again ? { again } : {}), ...(rest.kept ? { kept: rest.kept } : {}) });
+      return this.tell({ kind: "backLeft", left: sofar.left + ids.length, error: bad, ...(again ? { again } : {}), ...restOf(sofar) });
     }
     if (!lost.length) return say(job.said(false));
     const no = refused(bad);
@@ -685,7 +690,7 @@ export class BoardStore {
     const keep: Undo | undefined = made ? (made.tokens.length || made.check.length ? made : undefined) : undoable.length ? { cards: undoable, act: job.act } : undefined;
     const again: Undo | undefined = no ? undefined : !set ? { cards: lost, act: job.act } : retry.length ? { ...set, tokens: retry, check: [] } : undefined;
     const n: Notice = job.back
-      ? { kind: "backLeft", left, error: bad, ...(again ? { again } : {}), ...(why ? { why } : {}) }
+      ? { kind: "backLeft", left, error: bad, ...(again ? { again } : {}), ...restOf({ ...NO_REST, moved, ...(why ? { why } : {}) }) }
       : no && !ok.length
         ? { kind: "denied", what: job.what }
         : !ok.length && !half && bad !== null
@@ -719,7 +724,7 @@ export class BoardStore {
     else if (n.kind === "backLeft") this.deps.onLate?.(n);
   }
   private backSaid(act: ManyAct, r: Rest): void {
-    this.tell(r.left ? { kind: "backLeft", left: r.left, error: null, ...(r.why ? { why: r.why } : {}), ...(r.kept ? { kept: r.kept } : {}) } : { kind: "manyBack", end: false, gone: act.kind !== "move" });
+    this.tell(r.left ? { kind: "backLeft", left: r.left, error: null, ...restOf(r) } : { kind: "manyBack", end: false, gone: act.kind !== "move" });
   }
   /** ไม่รู้ว่ากลับหรือยัง (คำตอบหาย · รหัสหมดอายุ/ใช้ไปแล้ว): ดูบอร์ดจริง ใบที่ยังไม่กลับ ย้อนเองทีละส่วน (ทางของ K6a) · ห้ามบอกว่าสำเร็จก่อนรู้ */
   private recheck(u: SetUndo, ids: readonly string[], rest: Rest): void {
@@ -733,18 +738,26 @@ export class BoardStore {
         const { columns } = await this.deps.api.board();
         this.base = columns;
         this.sync();
-        const left = cards.filter((p) => {
+        /** ours = ยังเป็นอย่างที่เราทำไว้ · home = กลับแล้ว · touched = ไม่ใช่ทั้งสองอย่าง (คนอื่นแก้ ย้าย หรือเก็บต่อ) */
+        const stateOf = (p: Picked): "ours" | "home" | "touched" => {
           const at = locate(columns, p.card.id);
-          if (act.kind === "drop") return !at;
-          if (!at) return false;
-          if (act.kind === "move") return at.columnId === act.to;
-          if (act.kind === "due") return at.card.dueAt === act.to || hard.has(p.card.id); // ใบสะท้อนไม่บอกวันจริง
-          return act.kind === "people" || act.labels.some((l) => at.card.labels.includes(l.name) && !p.card.labels.includes(l.name)); // บอร์ดบอกแค่คนแรก · เอาคนที่ไม่อยู่แล้วออก = ไม่มีผล
-        });
-        const kept = left.filter((p) => hard.has(p.card.id)).length;
-        const all: Rest = { ...rest, left: rest.left + kept, kept: rest.kept + kept };
-        const mine = left.filter((p) => !hard.has(p.card.id));
-        if (mine.length) this.whenIdle(() => this.manyBack({ cards: mine, act }, all));
+          if (act.kind === "drop") return !at ? "ours" : at.columnId === p.columnId ? "home" : "touched";
+          if (!at) return "touched";
+          if (act.kind === "move") return at.columnId === act.to ? "ours" : at.columnId === p.columnId ? "home" : "touched";
+          if (act.kind === "due") return at.card.dueAt === act.to || hard.has(p.card.id) ? "ours" : at.card.dueAt === p.card.dueAt ? "home" : "touched"; // ใบสะท้อนไม่บอกวันจริง
+          if (act.kind === "people") return "ours"; // บอร์ดบอกแค่คนแรก · เอาคนที่ไม่อยู่แล้วออก = ไม่มีผล
+          return act.labels.some((l) => at.card.labels.includes(l.name) && !p.card.labels.includes(l.name)) ? "ours" : "home";
+        };
+        const ours = cards.filter((p) => stateOf(p) === "ours");
+        const moved = cards.filter((p) => stateOf(p) === "touched").length;
+        const can = ours.filter((p) => !hard.has(p.card.id));
+        const mine = act.kind === "drop" || act.kind === "move" ? can.filter((p) => columns.some((x) => x.id === p.columnId)) : can;
+        const kept = ours.length - can.length;
+        const homeless = can.length - mine.length;
+        const why = rest.why ?? (homeless ? NO_HOME : moved ? TOUCHED : undefined);
+        const all: Rest = { left: rest.left + kept + moved + homeless, kept: rest.kept + kept, moved: rest.moved + moved, ...(why ? { why } : {}) };
+        // จออาจปิดไปแล้ว (หรือกำลังลาก): ต้องทำต่อจนจบ และใช้บอร์ดที่เพิ่งอ่าน ไม่ใช่ข้อมูลบนจอ
+        if (mine.length) this.manyBack({ cards: mine, act }, all, this.ops.reduce<KbColumn[]>((c, play) => play(c), columns));
         else this.backSaid(act, all);
       } catch (e) {
         this.tell({ kind: "backLeft", left: rest.left + cards.length, error: e, again: { ...u, tokens: [], check: [...ids] } });
@@ -755,17 +768,17 @@ export class BoardStore {
     });
   }
   /** ย้อนทั้งชุด (และทำต่อเมื่อย้อนไม่ครบ) — เฉพาะใบที่ยังเป็นอย่างที่เราทำไว้ */
-  private manyBack(u: { cards: Picked[]; act: ManyAct } | SetUndo, rest = NO_REST): void {
-    const d = this.data;
+  private manyBack(u: { cards: Picked[]; act: ManyAct } | SetUndo, rest?: Rest, fresh?: KbColumn[]): void {
     const api = this.deps.api.many;
-    if (!d || !api) return;
+    if (!this.data || !api) return;
+    const d: BoardData = fresh ? { ...this.data, columns: fresh } : this.data;
     const { act } = u;
     const homes = u.cards.filter((p) => d.columns.some((x) => x.id === p.columnId));
     const now = (p: Picked) => locate(d.columns, p.card.id);
     let parts: Part[] = [];
     let end = false;
     const set = "tokens" in u ? u : undefined;
-    if (set && !set.tokens.length) return this.recheck(set, set.check, rest);
+    if (set && !set.tokens.length) return this.recheck(set, set.check, rest ?? NO_REST);
     if (set) {
       // op undo ต่อหนึ่งคำสั่งที่ทำไป รอบหลังก่อน — เซิร์ฟเวอร์คืนทุกอย่างรวมลำดับและวันที่เสร็จเดิม และข้ามใบที่มีคนแก้ต่อ
       const of = new Map(u.cards.map((p) => [p.card.id, p]));
@@ -801,6 +814,8 @@ export class BoardStore {
           send: async (key) => {
             // op cards.restore (กลับท้ายคอลัมน์) แล้ว cards.move กลับที่เดิม
             const r = await api.restore(id, key);
+            // ไม่ได้อยู่ในคลังแล้ว (ย้ายไปบอร์ดอื่น/มีคนกู้แล้วย้ายต่อ): เซิร์ฟเวอร์ไม่ทำอะไร
+            if (fresh && r.columnId && r.columnId !== p.columnId) return { skipped: [{ id, reason: TOUCHED }] };
             if (exact && (anchors.beforeCardId || anchors.afterCardId)) {
               // กู้สำเร็จแล้ว แค่คืนลำดับไม่ได้ = อยู่ท้ายคอลัมน์ ไม่ใช่การกู้ล้ม · ถี่เกินเพดาน = ให้ตัวส่งรอแล้วส่งใหม่ทั้งคู่ (คีย์เดิม ไม่ทำซ้ำ)
               await this.deps.api.move(id, p.columnId, anchors, `${key}-at`).catch((e) => {
@@ -859,12 +874,12 @@ export class BoardStore {
       }
     }
     if (!parts.length) {
-      if (rest.left) return this.backSaid(act, rest);
+      if (rest) return this.backSaid(act, rest);
       this.deps.onNotice({ kind: "undoGone" });
       void this.load(true);
       return;
     }
-    this.run({ what: act.kind === "drop" ? "drop" : "many", act, parts, back: true, rest, ...(set ? { set } : {}), said: (hold) => (hold ? { kind: "working", back: true, n: 0, total: parts[0]!.cards.length, wait: false } : { kind: "manyBack", end, gone: act.kind !== "move" }) });
+    this.run({ what: act.kind === "drop" ? "drop" : "many", act, parts, back: true, ...(rest ? { rest } : {}), ...(set ? { set } : {}), said: (hold) => (hold ? { kind: "working", back: true, n: 0, total: parts[0]!.cards.length, wait: false } : { kind: "manyBack", end, gone: act.kind !== "move" }) });
   }
 
   /** op cards.create — โยน error ให้แผ่นเพิ่มการ์ดแสดงในแผ่น */

@@ -11,7 +11,7 @@ import { useKbT, type KbKey, type KbT } from "./strings";
 import { getLang } from "@/src/i18n";
 
 export type { BoardData } from "./boardStore";
-export type Bar<U = Undo> = { id: number; text: string; bad?: boolean; undo?: U; /** ปุ่มของ `undo` เขียนว่า "ลองอีกครั้ง" */ again?: boolean; /** ข้อความหลายเรื่อง = ค้างนานขึ้น */ long?: boolean; /** อยู่จนมีแถบใหม่หรือกดปิด */ sticky?: boolean };
+export type Bar<U = Undo> = { id: number; text: string; bad?: boolean; undo?: U; /** ปุ่มของ `undo` เขียนว่า "ลองอีกครั้ง" */ again?: boolean; /** ข้อความหลายเรื่อง = ค้างนานขึ้น */ long?: boolean; /** อยู่จนมีแถบใหม่หรือกดปิด */ sticky?: boolean; /** ผลของคำสั่งจากจอที่ปิดไปแล้ว (บอกครั้งเดียว) */ late?: boolean };
 
 const BAR_MS = 5000;
 const LONG_BAR_MS = 12_000;
@@ -47,12 +47,12 @@ function barOf(n: Notice, t: KbT, max: number): Omit<Bar, "id"> {
     case "placedEnd":
       return { text: t("placedEnd", { col: n.col }), undo: n.undo };
     case "many":
-      return { text: [t(MANY[n.what], { n: n.n, col: n.col }), n.stuck ? t("stuckMany", { n: n.stuck }) : "", n.slow ? t("slowMany", { n: n.slow }) : "", n.mirrors ? t("mirrorMany", { n: n.mirrors }) : ""].filter(Boolean).join(" · "), undo: n.undo, sticky: n.hold, long: true };
+      return { text: [t(MANY[n.what], { n: n.n, col: n.col }), n.stuck ? t("stuckMany", { n: n.stuck }) : "", n.slow ? t(n.tail ? "slowTail" : "slowMany", { n: n.slow }) : "", n.mirrors ? t("mirrorMany", { n: n.mirrors }) : ""].filter(Boolean).join(" · "), undo: n.undo, sticky: n.hold, long: true };
     case "working":
       if (n.step) return { text: t(n.step === "last" ? "waitLast" : "checkBack"), sticky: true };
       return { text: [t(n.back ? "workingBack" : "working", { n: n.n, total: n.total }), n.wait ? t("workingWait") : ""].filter(Boolean).join(" · "), undo: n.undo, sticky: true };
     case "backLeft":
-      return { text: [t("backLeft", { left: n.left }), n.error === null ? whyOf(n.why, t) : partOnly(kbErrorText(n.error)), n.kept ? t("keptMany", { n: n.kept }) : ""].filter(Boolean).join(" · "), bad: true, undo: n.again, again: true, sticky: true };
+      return { text: [t("backLeft", { left: n.left }), n.error !== null ? partOnly(kbErrorText(n.error)) : n.moved && n.why?.startsWith("การ์ดนี้ถูกแก้") ? "" : whyOf(n.why, t), n.moved ? t("touchedMany", { n: n.moved }) : "", n.kept ? t("keptMany", { n: n.kept }) : ""].filter(Boolean).join(" · "), bad: true, undo: n.again, again: true, sticky: true };
     case "onlyMirrors":
       return { text: t("mirrorOnly", { n: n.n }), bad: true };
     case "same":
@@ -110,7 +110,8 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
     const next = barOf(n, tRef.current, maxRef.current);
     const id = ++barId.current;
     // รู้ผลแล้วข้อความเดิม = แถบเดิม แค่เริ่มนับเวลา (โปรแกรมอ่านจอไม่อ่านซ้ำ)
-    setBar((old) => ({ ...next, id: old?.sticky && old.text === next.text ? old.id : id }));
+    // โหลดบอร์ดไม่ได้ (มักเป็นเน็ตเดียวกัน) ไม่ทับผลของงานที่ยังไม่ได้เอากลับ
+    setBar((old) => (old?.late && n.kind === "failed" && !n.many ? old : { ...next, id: old?.sticky && old.text === next.text ? old.id : id }));
   }, []);
   useBarTimer(bar, (id) => setBar((b) => (b?.id === id ? null : b)));
 
@@ -222,7 +223,7 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
     bar,
     closeBar: () => setBar(null),
     /** ข้อความเตือนบนแถบ */
-    warn: (text: string) => setBar({ text, bad: true, id: ++barId.current }),
+    warn: (text: string) => setBar({ text, bad: true, late: true, long: true, id: ++barId.current }),
     /** ข้อผิดพลาดที่ไม่มีที่แสดงแล้ว (ปิดแผ่นไปก่อนได้คำตอบ) */
     fail: (e: unknown) => show({ kind: "failed", error: e }),
     load,
