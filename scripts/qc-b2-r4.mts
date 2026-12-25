@@ -85,9 +85,10 @@ try {
     const d = await create(G.tk, B, k, { idempotency_key: "ค1" });
     chk("N5.2", "กุญแจเดิมหลังถูกย้อน: ไม่สร้างซ้ำ และไม่บอกว่าทำแล้วทั้งที่การ์ดถูกเก็บ", !isDone(d) && S(d).alreadyDone === true && S(d).changedSince === true && !/คอลัมน์อื่น/.test(JSON.stringify(d)) && (await cardsNamed(k)) === 1, d);
     const e = await create(G.tk, B, `เก็บเอง ${rand}`);
-    await P.kanbanCard.update({ where: { id: S(e).entity.id }, data: { status: "ARCHIVED" } });
+    const { archiveCard } = (await import("@/lib/modules/kanban/cards" as string)) as Any;
+    await archiveCard({ tenantId: T, systemId: SYS, actorUserId: OWNER.userId, actor: { userId: OWNER.userId, role: "OWNER", unitAccess: ["*"], permissions: {} } }, S(e).entity.id);
     const f = await create(G.tk, B, `เก็บเอง ${rand}`);
-    chk("N5.3", "การ์ดถูกคนเก็บเข้าคลังเอง: สั่งเนื้อเดิม = คำขอใหม่", isDone(f) && S(f).actionId !== S(e).actionId, f);
+    chk("N5.3", "การ์ดถูกคนเก็บเข้าคลังเอง = คำปฏิเสธ (มติ B2-R9): สั่งเนื้อเดิม = คำขอใหม่ที่รอคน", (await q!.pending(f)) && S(f).proposalId !== S(e).actionId, f);
   });
 
   // ═══ N2 AI ย้อนได้เฉพาะตอนที่ทำทันทีได้ ═══

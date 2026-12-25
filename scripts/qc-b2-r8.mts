@@ -5,7 +5,7 @@ process.env.LEKA_OAUTH_ORIGIN = "http://127.0.0.1:3999";
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 type Any = import("./qc-immediate-lib.mjs").Any;
-const { P, makeRunner, openShop, appDoor, CMDS } = await import("./qc-immediate-lib.mjs");
+const { P, makeRunner, openShop, appDoor, beforeClaim, CMDS } = await import("./qc-immediate-lib.mjs");
 const { readFileSync } = await import("node:fs");
 const { chk, section, end } = makeRunner("R8", "qc-b2-r8");
 const H = 3600_000;
@@ -108,8 +108,8 @@ try {
     const no = await create(G.tk, B, `ถูกปฏิเสธในกอง ${rand}`);
     chk("8.1", "ร้านที่มีใบที่คนตัดสินแล้วหลายร้อยใบ: งานใหม่ยังทำได้ และงานที่ถูกปฏิเสธในกองนั้นยังถูกกัน", isDone(ok) && (await pending(no)), [ok, ms, no]);
     const t2 = `ปฏิเสธสวนทาง ${rand}`;
-    const race = await during(async (tx: Any) => { await tx.$queryRawUnsafe(`SELECT "id" FROM "McpOAuthGrant" WHERE "id"=$1 FOR UPDATE`, G.id); await tx.aiProposal.create({ data: mk(800, t2) }); }, () => create(G.tk, B, t2));
-    chk("8.2", "คนปฏิเสธระหว่างที่คำขอรอล็อก: ในธุรกรรมเห็นใบใหม่ ไม่ทำ", race.waited && (await pending(race.r)) && (await cardsNamed(t2)) === 0, race);
+    const race = await beforeClaim(() => P.aiProposal.create({ data: mk(800, t2) }), () => create(G.tk, B, t2)); // B2-R9: คำขอผ่านการเทียบกองใหญ่แล้ว กำลังจะเข้าธุรกรรมที่จอง
+    chk("8.2", "คนปฏิเสธหลังเทียบกองใหญ่ ก่อนจอง: ในธุรกรรมเห็นใบใหม่ ไม่ทำ", race.hit === 1 && (await pending(race.r)) && (await cardsNamed(t2)) === 0, race);
     await P.aiProposal.deleteMany({ where: { tenantId: T, conversationId: "x" } });
   });
 

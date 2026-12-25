@@ -150,3 +150,14 @@ export function asScreen(sw: Any, gsw: Any = {}) {
 }
 /** คำสั่งที่ข้อสอบเปิด (`ready(true)`) ตามรหัสที่จอเห็น */
 export const CMDS = ["kanban.cards.create", "kanban.cards.move"];
+
+/** รัน `act` แทรกก่อนธุรกรรมที่จองใบ (หลังตรวจทุกอย่างนอกล็อกแล้ว) · `hit` = แทรกจริงกี่ครั้ง */
+export async function beforeClaim(act: () => Promise<unknown>, fire: () => Promise<Any>): Promise<{ r: Any; hit: number }> {
+  const real = P.$transaction;
+  let hit = 0;
+  P.$transaction = async (fn: Any, ...x: Any[]) => {
+    if (hit === 0 && typeof fn === "function" && /decidedSince/.test(String(fn))) { hit++; await act(); }
+    return real.call(P, fn, ...x);
+  };
+  try { return { r: await fire(), hit }; } finally { P.$transaction = real; }
+}
