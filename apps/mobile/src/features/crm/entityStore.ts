@@ -21,10 +21,14 @@ export type EntityDeps<T> = {
 /** หลังเขียนสำเร็จ: `patch` = ค่าใหม่จากคำตอบของเซิร์ฟเวอร์ (ไม่ใช่ค่าที่กด) · `load` = ต้องถามอะไรใหม่ */
 export type After<T, R> = { patch?: (d: T, r: R) => T; load: Part | "none" | ((r: R) => Part | "none") };
 
+/** ผลของการถามค่าจริง: true = ได้ค่าแล้ว (อยู่บนจอแล้ว) · false = โหลดล้ม */
+export type Seen = (ok: boolean) => void;
+
 export class EntityStore<T> {
   data: T | null = null;
   readonly live: Live<T>;
   private want: Part | null = null;
+  private readonly seers = new Set<Seen>();
   constructor(private readonly deps: EntityDeps<T>) {
     this.live = new Live<T>({
       fetch: () => {
@@ -38,12 +42,14 @@ export class EntityStore<T> {
         deps.onLoadError(null);
         deps.onData(v);
         deps.onLoaded?.(v);
+        this.tell(true);
       },
       fail: (e, first, quiet) => {
         const s = statusOf(e);
         if (this.data && (s === 404 || s === 403)) return this.gone();
         if (first || !this.data) deps.onLoadError(e);
         else if (!quiet) deps.onQuietFail?.(e);
+        this.tell(false);
       },
     });
   }
@@ -55,6 +61,16 @@ export class EntityStore<T> {
     this.data = null;
     this.deps.onLoadError(null);
     this.deps.onGone(title);
+  }
+  private tell(ok: boolean): void {
+    for (const f of [...this.seers]) f(ok);
+  }
+  /** เปิดแผ่นที่ตั้งค่า: ถามค่าจริงเงียบ ๆ หนึ่งครั้ง (คำขอโหลดที่ออกก่อนหน้านี้ไม่นับ — live.ts ทิ้งผลของมัน) · คืนตัวเลิกฟัง */
+  fresh(on: Seen): () => void {
+    this.seers.add(on);
+    this.want ??= "self";
+    void this.live.load(true);
+    return () => void this.seers.delete(on);
   }
   /** ทิ้งผลโหลดที่ค้างอยู่ แล้วถามค่าจริงใหม่ (คำสั่งที่ส่งจากจอ/แผงอื่นของลูกค้าคนเดียวกันเพิ่งจบ หรือไม่รู้ผล) */
   recheck(): void {

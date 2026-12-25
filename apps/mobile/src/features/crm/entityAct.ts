@@ -1,5 +1,6 @@
 // คำสั่งเขียนหนึ่งตัวของจอรายตัว (ลูกค้า · บริษัท) — ล้วน ไม่แตะ React · ใช้ทั้งในจอ (useEntity) และข้อสอบ
-import { keyed, whyOf, type Why } from "./api";
+import { forgetKeys, keyed, whyOf, type Why } from "./api";
+import { editDoubtOf } from "./editForm";
 import type { After, EntityStore } from "./entityStore";
 import { sendKeyed } from "./net";
 
@@ -10,6 +11,14 @@ export const slotOf = (at: Target, name: string): string => `${at.who}/${at.kind
 const ADDS = new Set(["note"]);
 /** เก็บเข้าคลัง ↔ กู้คืน เป็นช่องเดียวกัน */
 const slotName = (name: string) => (name === "restore" ? "archive" : name);
+
+/** คำสั่ง "ตั้งค่า" ของลูกค้า/บริษัท (ความยินยอมดูแลเองใน consentSheet.ts learnConsent) */
+const SETS = ["edit", "lead", "tags", "owner", "archive"];
+/** ได้ค่าจริงของใบนี้จากเซิร์ฟเวอร์แล้ว ⇒ กดครั้งต่อไปเป็นคำสั่งใหม่ — คนอื่นอาจเปลี่ยนไปหลังคำขอเก่าที่ไม่รู้ผล รหัสเดิมจะได้คำตอบเก่าโดยไม่บันทึก */
+export function learnEntity(at: Target): void {
+  for (const name of SETS) forgetKeys(slotOf(at, name));
+  editDoubtOf(slotOf(at, "edit")).known();
+}
 
 /** คืนเหตุผลที่ล้ม (null = สำเร็จ) · รหัสกันซ้ำคงเดิมเมื่อยังไม่รู้ผล */
 export async function runAct<T, R>(store: EntityStore<T>, at: Target, name: string, body: unknown, go: (key: string) => Promise<R>, after: After<T, R>, sleep: (ms: number) => Promise<void>): Promise<Why | null> {

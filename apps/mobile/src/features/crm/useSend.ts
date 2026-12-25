@@ -21,6 +21,8 @@ export function useSend<V = undefined>(o: { who: string; what: string; title: st
   const t = useCrmT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(o.why ?? null);
+  /** ครั้งล่าสุดไม่รู้ผล: ค่าที่จอแสดงว่าเลือกอยู่อาจไม่จริง ⇒ แตะตัวนั้นต้องส่ง */
+  const [unsure, setUnsure] = useState(false);
   const lock = useRef(false);
   const on = useRef(true);
   useEffect(() => {
@@ -35,6 +37,7 @@ export function useSend<V = undefined>(o: { who: string; what: string; title: st
     lock.current = true;
     setBusy(true);
     setError(null);
+    setUnsure(false);
     let ok = true;
     const tell = (text: string, bad: boolean) => say({ owner: o.who, text, bad });
     const go = async (): Promise<Why | null> => {
@@ -48,6 +51,7 @@ export function useSend<V = undefined>(o: { who: string; what: string; title: st
       failed: (why) => {
         ok = false;
         setError(why.text);
+        setUnsure(why.unsure);
       },
       // ไม่รู้ผล = ห้ามบอกว่ายังไม่ได้บันทึก (เซิร์ฟเวอร์อาจรับไปแล้ว)
       late: (why) => tell(`${lateText(t, o.what, o.title, why)}${values !== undefined && o.draftKey ? ` · ${t("lateKept")}` : ""}`, true),
@@ -57,5 +61,5 @@ export function useSend<V = undefined>(o: { who: string; what: string; title: st
     lock.current = false;
     if (on.current) setBusy(false); // แผ่นที่ใช้ต่อ (ป้าย) ต้องกดต่อได้
   };
-  return { busy, error, run, setError };
+  return { busy, error, unsure, run, setError };
 }

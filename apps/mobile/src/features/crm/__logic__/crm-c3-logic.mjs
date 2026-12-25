@@ -17,7 +17,7 @@ const STUBS = {
   "expo-router": "export const useFocusEffect=()=>{throw new Error('expo-router')};",
 };
 const out = await build({
-  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "entityAct", "sheetSend", "useSend", "remember"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
+  stdin: { contents: ["dealsStore", "dealStore", "model", "wire", "net", "format", "geometry", "drafts", "bus", "whose", "useBar", "strings", "api", "pagedSearch", "entityStore", "todayStore", "callStore", "leadFlow", "customers", "todayCount", "consent", "consentDesk", "consentSheet", "editForm", "entityAct", "sheetSend", "useSend", "remember"].map((x) => `export * as ${x} from ${JSON.stringify(join(CRM, `${x}.ts`))};`).join("\n"), resolveDir: CRM },
   bundle: true,
   write: false,
   format: "esm",
@@ -580,26 +580,29 @@ async function withServer(reply, run) {
 const SC = { tenantId: "t", systemId: "s" };
 const contact360 = (p) => ({ contact: { id: "c1", name: "ก", marketingOptOut: p.optOut, trackingOptOut: p.trackingOptOut, tags: [] }, owner: null, company: null, deals: [], timeline: [], consent: { memberLinked: false, optOut: p.optOut, trackingOptOut: p.trackingOptOut, channels: p.channels ?? [] } });
 const CS = m.consent;
-/** จอลูกค้าจำลอง: EntityStore + consentDesk + runAct + consentCommand ของจริง ต่อกันแบบเดียวกับ useContact/ContactSheets
- *  `tap(แถว, "yes"|"no")` = กดปุ่มจริงของแผ่น (ปุ่มที่จางอยู่กดไม่ได้) · `raw` = แตะก่อนจอวาดปุ่มจาง */
+/** จอลูกค้าจำลอง: EntityStore + consentDesk + runAct ของจริง · ปุ่ม = `consentRows` ตัวเดียวกับที่แผ่นวาด · ตัวส่ง = `consentSender` ตัวเดียวกับ useContact
+ *  `tap(แถว, "yes"|"no")` = กดปุ่ม (ปุ่มที่จางอยู่กดไม่ได้) · `raw` = แตะก่อนจอวาดปุ่มจาง · `shown` = ค่าของปุ่มที่ไฮไลต์ · `ui.known` = รู้ค่าล่าสุดหลังเปิดแผ่นแล้ว */
 async function contactRig(server, { id = "c1", who = `w${Math.random()}`, linked = false } = {}) {
-  const at = { who, kind: "people", id }, told = [], news = [];
+  const at = { who, kind: "people", id }, told = [], news = [], ui = { known: true };
   const desk = m.consentDesk.deskOf(who, id);
   const st = new m.entityStore.EntityStore({
     open: (part, prev) => m.api.crmApi.contact(SC, id, part === "self" ? prev?.tasks : null), titleOf: (d) => d.contact.name, sleep: () => new Promise((yes) => news.push(yes)), onData() {}, onLoadError() {}, onGone() {},
-    onLoaded: (d) => { for (const row of desk.loaded(d.contact)) m.api.forgetKeys(m.entityAct.slotOf(at, CS.consentCommand(row, true).name)); },
+    onLoaded: (d) => { m.entityAct.learnEntity(at); m.consentSheet.learnConsent(desk, at, d.contact); },
   });
   const off = desk.on(({ recheck }) => { if (recheck === "all" || (recheck && recheck.not !== st)) st.recheck(); });
   await st.live.load();
   assert.equal(st.data.contact.optOut, server.optOut);
-  const send = (row, yes) => { const x = CS.consentCommand(row, yes); return m.entityAct.runAct(st, at, x.name, x.body, (k) => x.go(SC, id, k), { load: linked && row !== "tracking" ? "self" : "none", patch: x.patch }, async () => {}); };
-  const shown = (row) => CS.valueOf(st.data.contact, row);
-  const raw = (row, key) => { const { yes } = CS.choicesOf(row).find((x) => x.key === key); desk.press({ row, yes, shown: shown(row), from: st, send: () => send(row, yes), done: (why, late) => told.push([why, late]) }); };
-  const can = (row, key) => { const v = desk.view(); return !v.busy && (shown(row) !== (key === "yes") || v.unsure.some((x) => x.row === row)); };
+  const act = (name, body, go, after) => m.entityAct.runAct(st, at, name, body, (k) => go(SC, k), after, async () => {});
+  const send = m.consentSheet.consentSender(act, id, linked);
+  const rows = () => m.consentSheet.consentRows({ p: st.data.contact, at: desk.view(), desk, known: ui.known, from: st, send, done: (why, late) => told.push([why, late]) });
+  const btn = (row, key) => rows().find((x) => x.row === row).buttons.find((x) => x.key === key);
+  const shown = (row) => { const lit = rows().find((x) => x.row === row).buttons.filter((x) => x.on); assert.ok(lit.length <= 1); return lit.length ? lit[0].key === "yes" : null; };
+  const raw = (row, key) => btn(row, key).press();
+  const can = (row, key) => !btn(row, key).disabled;
   const tap = (row, key) => (can(row, key) ? (raw(row, key), true) : false);
   /** รอบถัดไปของการโหลดซ้ำเอง (3 · 6 · 12 … วินาที) */
   const later = async () => { news.splice(0).forEach((f) => f()); await settle(); };
-  return { st, desk, tap, raw, can, shown, told, later, off, who };
+  return { st, desk, tap, raw, can, shown, rows, ui, act, told, later, off, who, at };
 }
 /** เซิร์ฟเวอร์จำลองของความยินยอม: ทำตามรหัสกันกดซ้ำเหมือนของจริง (รหัสเดิม = ตอบผลเดิม ไม่บันทึกซ้ำ) · `rows` = หลักฐานตามลำดับ
  *  `lose` = บันทึกแล้วแต่คำตอบหายกี่ครั้ง · `drop` = คำขอไม่ถึงเซิร์ฟเวอร์กี่ครั้ง · `blind` = โหลดไม่ได้ */
@@ -652,8 +655,9 @@ const flip = (k) => (k === "yes" ? "no" : "yes");
     }
   // ตัวแผ่น (React) ไม่ได้รันที่นี่ ⇒ ตรวจซอร์ส: ปุ่มส่งค่าตายตัวของตัวเอง ไม่มีสวิตช์ ไม่มีการกลับค่าที่แสดง
   const sheet = readFileSync(join(CRM, "ContactSheets.tsx"), "utf8"), body = sheet.slice(sheet.indexOf("function Consent("), sheet.indexOf("export function useAlready"));
-  assert.match(body, /onPress=\{\(\) => press\(row, k\.yes\)\}/); assert.match(body, /send: \(\) => ctl\.sendConsent\(row, yes\)/); assert.match(body, /shown: valueOf\(p, row\)/);
-  assert.ok(!/role="switch"|!valueOf|nextOptOut|!x\.value|!yes\b/i.test(body.replace(/yes,\n/g, ""))); assert.equal(body.match(/press\(/g).length, 2, "มีทางส่งทางเดียว");
+  assert.match(body, /onPress=\{b\.press\}/); assert.match(body, /disabled=\{b\.disabled\}/); assert.match(body, /b\.on \? \{ backgroundColor: c\.accent/); assert.match(body, /send: ctl\.sendConsent,/); assert.match(body, /known: fresh\.state === "ok"/);
+  assert.equal(body.match(/onPress=/g).length, 1, "มีทางส่งทางเดียว"); assert.ok(!/role="switch"|valueOf|optOut|granted|!b\.on \?|\.press\(/i.test(body), "แผ่นไม่คำนวณค่าเอง");
+  assert.match(readFileSync(join(CRM, "useContact.ts"), "utf8"), /sendConsent: useMemo\(\(\) => consentSender\(act, cid, linked\)/);
   ok("R2-1 consent rows: label <-> shown value <-> fixed button <-> command, both ways, both rows");
 }
 {
@@ -1005,7 +1009,7 @@ const pageOf = (items, next = null) => ({ items, next });
   free = false; assert.equal(cs.returnCall(O, d1), "kept", "มีแผ่นของสายอื่นเปิดอยู่ = รอ ไม่ทิ้ง"); assert.equal(cs.returnCall(O, d2), "kept");
   assert.equal(cs.returnCall("u1:other", d2), "kept"); assert.equal(cs.takeCallDraft(O), d1); assert.equal(cs.takeCallDraft(O), d2);
   off(); free = true; assert.equal(cs.returnCall(O, d1), "kept"); assert.equal(got.length, 1);
-  cs.keepCallDraftsOf("u2"); assert.equal(cs.takeCallDraft(O), null, "คนอื่นเข้าใช้เครื่อง = ทิ้งของคนก่อน");
+  cs.keepCallDraftsOf("u2:t", null); assert.equal(cs.takeCallDraft(O), null, "คนอื่นเข้าใช้เครื่อง = ทิ้งของคนก่อน");
   ok("R2-3 call log failed after leaving the CRM: kept in memory, reopened on return, per person + shop");
 }
 // ก3: ไม่รู้ผล ≠ ยังไม่ได้บันทึก
@@ -1057,5 +1061,86 @@ const pageOf = (items, next = null) => ({ items, next });
   assert.deepEqual(r.calls.map((x) => [x.q, x.owner]), [["ก", "u"]], "ค้นใน ของฉัน ไม่เจอ = ไม่ถามทั้งทีม"); assert.equal(r.see(), "empty"); assert.equal(r.ps.state.meta.whose, "mine", "ไม่สลับเป็นทั้งทีมให้เอง");
   assert.ok(m.useBar.BAD_BAR_MS >= 6000);
   ok("R2-7/8 hidden company is not asked again; searching never asks for the whole team; failure bar stays long enough");
+}
+// ═════════════════════════ C4-R3 ═════════════════════════
+// 1: แผ่นแก้ไข — ก → ข คำตอบหาย → พิมพ์ ก กลับ → บันทึก ต้องส่ง ก จริง
+{
+  const F = m.editForm, was = { firstName: "ก", phone: "081", email: "", jobTitle: "x" }, hid = [false, false];
+  for (const kind of ["people", "firms"]) {
+    const at = { who: "e:t", kind, id: "c1" }, sent = [], srvr = { phone: "081", jobTitle: "x" }; let lose = 0, refuse = false;
+    const st = new m.entityStore.EntityStore({ open: async () => ({}), titleOf: () => "", sleep: async () => {}, onData() {}, onLoadError() {}, onGone() {}, onLoaded: () => m.entityAct.learnEntity(at) }); await st.live.load();
+    const D = F.editDoubtOf(m.entityAct.slotOf(at, "edit"));
+    const save = async (v, base = was) => { const body = F.editBody(v, base, { doubt: D, name: "firstName", hidden: hid }); if (!Object.keys(body).length) return "closed"; const why = await m.entityAct.runAct(st, at, "edit", body, async (k) => { if (refuse) throw err(422, "validation"); sent.push([body, k]); Object.assign(srvr, body); if (lose > 0) { lose--; throw offline(); } }, { load: "self" }, async () => {}); D.settle(Object.keys(body), why); return why; };
+    let shut = D.sheet();
+    assert.equal(await save({ ...was }), "closed", "ไม่ได้แก้อะไร = ไม่ส่ง");
+    lose = 2; assert.equal((await save({ ...was, phone: "099", jobTitle: "y" })).unsure, true); await settle(); assert.equal(srvr.phone, "099");
+    assert.equal(await save({ ...was, jobTitle: "y" }), null); assert.deepEqual(sent.at(-1)[0], { phone: "081", jobTitle: "y" }, "คืนช่องเดียว = ช่องนั้นต้องถูกส่ง"); assert.equal(srvr.phone, "081");
+    assert.deepEqual(D.list(), []); assert.equal(await save({ ...was }), "closed", "สำเร็จแล้ว = ลืม");
+    lose = 2; await save({ ...was, phone: "099" }); assert.equal(await save({ ...was }), null, "คืนทุกช่อง ก็ต้องส่ง ไม่ใช่ปิดแผ่นเงียบ"); assert.equal(srvr.phone, "081");
+    lose = 2; await save({ ...was, phone: "099" }); refuse = true; await save({ ...was }); refuse = false; assert.deepEqual(D.list(), ["phone"], "ถูกปฏิเสธ = ช่องที่ไม่รู้ผลยังค้าง");
+    // ปิดแผ่น แล้วเปิดคืนพร้อมสิ่งที่พิมพ์ (โหลดค่าจริงไปแล้วระหว่างนั้น)
+    const kept = D.list(); shut(); await st.live.load(true); assert.deepEqual(D.list(), [], "โหลดค่าจริงแล้ว แผ่นใหม่เทียบกับค่าจริงเอง");
+    shut = D.sheet(kept); srvr.phone = "099"; assert.equal(await save({ ...was }), null); assert.equal(srvr.phone, "081"); shut();
+  }
+  const d = new F.EditDoubt(); const shut = d.sheet(); d.settle(["phone", "email"], { text: "", unsure: true });
+  assert.deepEqual(F.editBody(was, was, { doubt: d, name: "firstName", hidden: [false, "email"] }), { phone: "081" }, "ช่องที่ถูกปิดตามสิทธิ์ไม่ถูกส่ง"); d.known(); assert.equal(d.list().length, 2, "แผ่นยังเปิด = ยังไม่ลืม"); shut(); assert.equal(d.list().length, 0);
+  for (const f of ["ContactSheets.tsx", "CompanySheets.tsx"]) { const s = readFileSync(join(CRM, f), "utf8"); assert.match(s, /editBody\(v, was, \{ doubt/); assert.match(s, /doubt\.settle\(Object\.keys\(body\), why\)/); }
+  ok("R3-1 edit sheet: a field whose result is unknown is always sent again, even when typed back to the old value");
+}
+// 2: เปิดแผ่น = ถามค่าจริงก่อน แล้วจึงกดได้ · โหลดล้ม = บอก + ลองใหม่
+{
+  const sv = consentServer({ optOut: true });
+  await withServer(sv.reply, async () => {
+    const r = await contactRig(sv); sv.set("marketing", true); // คนอื่นเปลี่ยนเป็น "รับ" ระหว่างที่จอค้าง "ไม่รับ"
+    const seen = []; r.ui.known = false; const off = r.st.fresh((x) => { seen.push(x); r.ui.known ||= x; });
+    assert.equal(r.shown("marketing"), false); for (const row of r.rows()) for (const b of row.buttons) { assert.ok(b.disabled); b.press(); } await settle();
+    assert.equal(sv.puts, 0, "ยังไม่รู้ค่าจริง = กดไม่ได้ทุกปุ่ม"); assert.deepEqual(seen, [true]); assert.equal(sv.gets, 2, "หนึ่งคำขอต่อการเปิด");
+    assert.equal(r.shown("marketing"), true); assert.ok(r.tap("marketing", "no"), "ลูกค้าย้ำว่าไม่รับ = กดได้"); await settle(); assert.equal(sv.value("marketing"), false); off();
+    sv.blind = true; const got = []; const off2 = r.st.fresh((x) => got.push(x)); await settle(); assert.deepEqual(got, [false]); off2();
+    sv.blind = false; const off3 = r.st.fresh((x) => got.push(x)); await settle(); assert.deepEqual(got, [false, true], "ลองใหม่ได้ · เลิกฟังแล้วไม่ถูกเรียก"); off3();
+    // เปิดแผ่นใหม่ระหว่างที่คำสั่งยังส่งอยู่: ค่าที่โหลดคาบเกี่ยวไม่นับ ต้องได้ค่าหลังคำสั่งจบ
+    let open; const gate = new Promise((yes) => (open = yes)), real = sv.reply; sv.reply = real; const f = globalThis.fetch; globalThis.fetch = async (u, o) => { if (o.method === "PUT") await gate; return f(u, o); };
+    r.tap("marketing", "yes"); const late = []; const off4 = r.st.fresh((x) => late.push([x, r.st.data.contact.optOut])); await settle(); assert.deepEqual(late, []); open(); await settle(); assert.deepEqual(late, [[true, false]]); off4();
+  });
+  const src = readFileSync(join(CRM, "ContactSheets.tsx"), "utf8"); assert.equal(src.match(/= useFresh\(/g).length, 3, "ความยินยอม · สถานะ · เก็บ/กู้คืน");
+  assert.equal(readFileSync(join(CRM, "CompanySheets.tsx"), "utf8").match(/= useFresh\(/g).length, 1);
+  ok("R3-2 opening a sheet asks the server once; nothing can be pressed until the current value is known");
+}
+// 3: ทั้งแผ่นมาจาก consentRows — ไฮไลต์ = ค่าในเซิร์ฟเวอร์ · กดปุ่มไหน เซิร์ฟเวอร์ได้ค่าของปุ่มนั้น ไม่ว่าจอแสดงอะไรอยู่
+for (const row of [...MAIN, "ch:EMAIL"])
+  for (const start of [true, false])
+    for (const key of ["yes", "no"]) {
+      const sv = consentServer({ optOut: !start, trackingOptOut: !start, channels: [{ channel: "EMAIL", label: "อีเมล", granted: start }] }), want = key === "yes";
+      await withServer(sv.reply, async (calls) => {
+        const r = await contactRig(sv), x = r.rows().find((y) => y.row === row);
+        assert.deepEqual(x.buttons.map((b) => [b.key, b.on, b.disabled]), [["yes", start, start], ["no", !start, !start]], "ปุ่มที่ไฮไลต์ = ค่าจริง");
+        x.buttons.find((b) => b.key === key).press();
+        assert.deepEqual(r.rows().map((y) => [y.row, y.saving]).filter(([, s]) => s), want === start ? [] : [[row, true]], "บอกว่ากำลังบันทึกในแถวนั้นแถวเดียว");
+        await settle(); assert.equal(sv.value(row), want); assert.equal(sv.puts, want === start ? 0 : 1);
+        for (const c of calls.filter((y) => y.method === "PUT")) assert.equal(row.startsWith("ch:") ? c.body.granted : !c.body.optOut, want, "เนื้อที่ส่ง = ค่าของปุ่ม");
+      });
+    }
+ok("R3-3 the sheet's own rows: highlight = server value, press = that button's value (3 rows x 2 starts x 2 buttons)");
+// 5: ร่างบันทึกสายหมดอายุ
+{
+  const cs = m.callStore, O = "u1:t", H = 3_600_000, d = { n: 1 }; cs.keepCallDraftsOf(O, "s1");
+  cs.returnCall(O, d, 0); assert.equal(cs.takeCallDraft(O, 3 * H - 1), d); cs.returnCall(O, d, 3 * H - 1); assert.equal(cs.takeCallDraft(O, 3 * H), null, "เปิดคืนแล้วกลับไปรอ = นับจากครั้งแรก");
+  const a = { n: 2 }, b = { n: 3 }; cs.returnCall(O, a, 0); cs.returnCall(O, b, 2 * H); assert.equal(cs.takeCallDraft(O, 4 * H), b, "ใบเก่าหมดอายุ ใบใหม่ยังอยู่");
+  const keep = () => cs.returnCall(O, { n: 4 }); keep(); cs.keepCallDraftsOf(O, "s1"); assert.ok(cs.takeCallDraft(O), "คนเดิม ร้านเดิม เข้าระบบครั้งเดิม = ยังอยู่");
+  keep(); cs.keepCallDraftsOf("u1:t2", "s1"); cs.keepCallDraftsOf(O, "s1"); assert.equal(cs.takeCallDraft(O), null, "สลับร้าน = ทิ้ง");
+  keep(); cs.keepCallDraftsOf(O, "s2"); assert.equal(cs.takeCallDraft(O), null, "ออกจากระบบแล้วเข้าใหม่ = ทิ้ง");
+  assert.equal(cs.loginTag(null), null); assert.notEqual(cs.loginTag("aaa"), cs.loginTag("aab")); assert.ok(!cs.loginTag("secret-token").includes("secret"));
+  ok("R3-5 kept call log expires after 3 hours, on shop switch and on signing in again");
+}
+// ต่ำ 2: รู้ค่าจริงแล้ว คำสั่งตั้งค่าอื่นก็ต้องเป็นคำสั่งใหม่ · ข้อความของแผ่นสั้นพอ
+{
+  const at = { who: "k3", kind: "people", id: "c1" }, seen = new Map(), srvr = { lead: "NEW" }; let lose = 0;
+  const st = new m.entityStore.EntityStore({ open: async () => ({ ...srvr }), titleOf: () => "", sleep: async () => {}, onData() {}, onLoadError() {}, onGone() {}, onLoaded: () => m.entityAct.learnEntity(at) }); await st.live.load();
+  const set = (v) => m.entityAct.runAct(st, at, "lead", v, async (k) => { if (!seen.has(k)) { seen.set(k, v); srvr.lead = v; } if (lose > 0) { lose--; throw offline(); } }, { load: "none", patch: (d) => ({ ...d, lead: v }) }, async () => {});
+  lose = 2; await set("CONTACTED"); await settle(); srvr.lead = "QUALIFIED"; await st.live.load(true); assert.equal(st.data.lead, "QUALIFIED");
+  assert.equal(await set("CONTACTED"), null); assert.equal(srvr.lead, "CONTACTED", "ไม่ใช่คำตอบเก่าของรหัสเดิม"); assert.equal(st.data.lead, srvr.lead);
+  assert.match(tr("th")("marketingNoChannel"), /^ยังส่งไม่ได้ · ต้องมีอย่างน้อยหนึ่งช่องทางที่ยินยอมด้านล่าง$/);
+  for (const l of ["th", "en"]) for (const k of ["consentMember", "consentHint", "consentChecking", "marketingOff", "marketingNoChannel", "freshFail"]) assert.ok(tr(l)(k).length <= 90, `${l} ${k} ยาวเกินสองบรรทัดบนจอ 360`);
+  ok("R3-6 once the real value is loaded, setting it again is a new command; sheet texts stay short");
 }
 console.log(n, "groups passed");

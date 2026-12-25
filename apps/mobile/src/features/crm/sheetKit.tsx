@@ -5,6 +5,7 @@ import { Icon } from "@/src/components/airy";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import { useCrmT } from "./strings";
+import type { Fresh } from "./useFresh";
 
 export function SheetTitle({ title, sub }: { title: string; sub?: string }) {
   const { c } = useTheme();
@@ -87,6 +88,20 @@ export function BusyText({ on, testID }: { on: boolean; testID: string }) {
   ) : null;
 }
 
+/** ใต้หัวแผ่น (แผ่นชิดล่างจอ: ข้อความตรงนี้โผล่/หาย ปุ่มข้างล่างไม่ขยับ): กำลังถามค่าล่าสุด · ถามไม่ได้ = ลองใหม่ · รู้แล้ว = `children` */
+export function FreshNote({ fresh, testID, children }: { fresh: Fresh; testID: string; children?: ReactNode }) {
+  const { c } = useTheme();
+  const t = useCrmT();
+  if (fresh.state === "ok") return <>{children}</>;
+  if (fresh.state === "wait") return <Text testID={`${testID}.checking`} accessibilityLiveRegion="polite" style={[styles.note, { color: c.textDim }]}>{t("freshWait")}</Text>;
+  return (
+    <View style={styles.noteRow}>
+      <Text testID={`${testID}.stale`} accessibilityLiveRegion="polite" style={[styles.note, styles.fill, { color: c.status.fail }]}>{t("freshFail")}</Text>
+      <TextLink testID={`${testID}.stale-retry`} label={t("retry")} onPress={fresh.retry} />
+    </View>
+  );
+}
+
 export function FieldLabel({ text }: { text: string }) {
   const { c } = useTheme();
   return <Text style={[styles.lbl, { color: c.textDim }]}>{text}</Text>;
@@ -154,6 +169,8 @@ const styles = StyleSheet.create({
   multi: { minHeight: 96, maxHeight: 180, textAlignVertical: "top" },
   set: { fontWeight: "600" },
   err: { fontSize: 15, lineHeight: 21, paddingTop: 8, paddingHorizontal: 4 },
+  note: { fontSize: 14, lineHeight: 21 },
+  noteRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   link: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start", marginTop: 4 },
   linkT: { fontSize: 15, lineHeight: 21, fontWeight: "600", textDecorationLine: "underline" },
 });

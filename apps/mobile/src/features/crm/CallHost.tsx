@@ -13,7 +13,7 @@ import { MonthPick } from "./DayPick";
 import { useAuth } from "@/src/lib/auth-context";
 import { crmApi, isDenied, keyed, loadFail, whyOf, type LoadFail, type Scope, type Why } from "./api";
 import { emitChanged, say } from "./bus";
-import { clearCall, durationParts, hostCalls, keepCallDraftsOf, onAppState, onAskCall, returnCall, takeCallDraft, type CallBack } from "./callStore";
+import { clearCall, durationParts, hostCalls, keepCallDraftsOf, loginTag, onAppState, onAskCall, returnCall, takeCallDraft, type CallBack } from "./callStore";
 import { dayText } from "./format";
 import { statusOf } from "./net";
 import { keepDraftsOf, settleSheet } from "./sheetSend";
@@ -32,7 +32,8 @@ type Shown = { id: number; ask: CallBack; draft: Draft | null };
 
 /** ฟังการกลับเข้าแอปของสายที่กดโทรจากจอใหม่ แล้วเปิดแผ่น · เปลี่ยนคน/ร้าน หรือออกจากโซน = ลืมสายที่จำไว้ */
 export function CallHost() {
-  const { user, activeTenantId } = useAuth();
+  const { user, activeTenantId, token } = useAuth();
+  const login = loginTag(token);
   const who = `${user?.id ?? ""}:${activeTenantId ?? ""}`;
   const [shown, setShown] = useState<Shown | null>(null);
   const at = useRef<Shown | null>(null);
@@ -46,10 +47,8 @@ export function CallHost() {
   }, []);
   const userId = user?.id;
   useEffect(() => {
-    if (userId) {
-      keepDraftsOf(userId);
-      keepCallDraftsOf(userId);
-    }
+    if (userId) keepDraftsOf(userId);
+    keepCallDraftsOf(who, login);
     const sub = AppState.addEventListener("change", (s) => {
       const r = onAppState(s);
       if (!r) return;
@@ -80,7 +79,7 @@ export function CallHost() {
       put(null);
       if (open) returnCall(who, open);
     };
-  }, [who, userId, put]);
+  }, [who, userId, login, put]);
   const close = useCallback(() => {
     const next = takeCallDraft<Draft>(who);
     put(next?.ask ?? null, next);

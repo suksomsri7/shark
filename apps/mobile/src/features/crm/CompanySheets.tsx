@@ -1,13 +1,17 @@
 // แผ่นของบริษัทรายตัว: เมนู ⋯ · แก้ไข · เปลี่ยนผู้ดูแล · เก็บเข้าคลัง/กู้คืน · จดโน้ต — วางนอก AiryScreen
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text } from "@/src/components/ui/text";
-import { Box, BusyText, ChoiceRow, ErrorText, FieldLabel, MenuRow, SheetTitle } from "./sheetKit";
+import { Box, BusyText, ChoiceRow, ErrorText, FieldLabel, FreshNote, MenuRow, SheetTitle } from "./sheetKit";
+import { editBody, editDoubtOf } from "./editForm";
+import { slotOf } from "./entityAct";
+import { dropDraft } from "./sheetSend";
 import { useCrmT } from "./strings";
 import { CrmSheet, CtaButton, useSheetPad } from "./ui";
 import { useAlready } from "./ContactSheets";
 import type { CompanyCtl } from "./useCompany";
+import { useFresh } from "./useFresh";
 import { useKept, useSend } from "./useSend";
 import { isMasked, type CompanyFull } from "./wire";
 
@@ -54,19 +58,23 @@ function Edit({ ctl, d }: { ctl: CompanyCtl; d: CompanyFull }) {
   const hiddenEmail = !!d.emailText && d.emailText.includes("***@");
   const now = { name: d.name, industry: d.industry ?? "", phone: hiddenPhone ? "" : (d.phoneText ?? ""), email: hiddenEmail ? "" : (d.emailText ?? "") };
   const key = keyOf(ctl, "edit");
-  const kept = useKept<{ v: typeof now; was: typeof now }>(key);
+  const kept = useKept<{ v: typeof now; was: typeof now; doubt: string[] }>(key);
+  const doubt = editDoubtOf(slotOf({ who: ctl.who, kind: "firms", id: d.id }, "edit"));
+  useEffect(() => doubt.sheet(kept?.values.doubt), [doubt, kept]);
   const [was] = useState(kept?.values.was ?? now); // ค่าตอนเปิดแผ่น (เหตุผลเดียวกับ ContactSheets)
   const [v, setV] = useState(kept?.values.v ?? now);
   const [bad, setBad] = useState<string | null>(null);
-  const s = useSend<{ v: typeof now; was: typeof now }>({ who: ctl.who, what: t("editInfo"), title: d.name, okText: t("saved"), draftKey: key, why: kept?.why });
+  const s = useSend<{ v: typeof now; was: typeof now; doubt: string[] }>({ who: ctl.who, what: t("editInfo"), title: d.name, okText: t("saved"), draftKey: key, why: kept?.why });
   const save = () => {
     if (!v.name.trim()) return setBad(t("needName2"));
-    const body: Record<string, unknown> = {};
-    (Object.keys(v) as (keyof typeof v)[]).forEach((k) => {
-      if (v[k].trim() !== was[k].trim()) body[k] = v[k].trim() || (k === "name" ? v[k].trim() : null);
-    });
+    const body = editBody(v, was, { doubt, name: "name", hidden: [hiddenPhone && "phone", hiddenEmail && "email"] });
     if (!Object.keys(body).length) return ctl.close();
-    void s.run(() => ctl.edit(body), ctl.close, () => ({ v, was }));
+    const send = async () => {
+      const why = await ctl.edit(body);
+      doubt.settle(Object.keys(body), why);
+      return why;
+    };
+    void s.run(send, ctl.close, () => ({ v, was, doubt: doubt.list() }));
   };
   const field = (k: keyof typeof v, label: string, hidden = false) => (
     <>
@@ -108,7 +116,7 @@ function Owner({ ctl, d }: { ctl: CompanyCtl; d: CompanyFull }) {
       ) : (
         <ScrollView style={styles.scroll}>
           {o.map((x, i) => (
-            <ChoiceRow key={x.id} first={i === 0} disabled={s.busy} testID={`crm.company.owner.${x.id}`} label={x.me ? `${x.name} (${t("me")})` : x.name} on={d.ownerId === x.id} onPress={() => (d.ownerId === x.id ? ctl.close() : void s.run(() => ctl.setOwner(x.id), ctl.close))} />
+            <ChoiceRow key={x.id} first={i === 0} disabled={s.busy} testID={`crm.company.owner.${x.id}`} label={x.me ? `${x.name} (${t("me")})` : x.name} on={d.ownerId === x.id} onPress={() => (d.ownerId === x.id && !s.unsure ? ctl.close() : void s.run(() => ctl.setOwner(x.id), ctl.close))} />
           ))}
         </ScrollView>
       )}
@@ -127,16 +135,20 @@ function Archive({ ctl, d }: { ctl: CompanyCtl; d: CompanyFull }) {
   const kept = useKept<string>(key);
   const [reason, setReason] = useState(kept?.values ?? "");
   const s = useSend<string>({ who: ctl.who, what: t(restore ? "restore" : "archive"), title: d.name, okText: t(restore ? "restored" : "archived"), draftKey: key, why: kept?.why });
+  const fresh = useFresh(ctl.store);
+  const other = keyOf(ctl, restore ? "archive" : "restore");
+  useEffect(() => dropDraft(other), [other]);
   useAlready(d.archived !== restore && !s.busy, ctl, t(restore ? "restored" : "archived"));
   return (
     <CrmSheet visible onClose={ctl.close} onBack={() => ctl.setSheet("menu")} testID="crm.company.archive-sheet">
       <KeyboardFrame inSheet bottomInset={pad - 14} style={styles.shrink}>
         <SheetTitle title={t(restore ? "restoreTitle" : "archiveTitle", { name: d.name })} sub={t(restore ? "restoreSubCompany" : "archiveSubCompany")} />
+        <FreshNote fresh={fresh} testID="crm.company.archive" />
         <FieldLabel text={t("reason")} />
         <Box testID="crm.company.archive.reason" label={t("reason")} value={reason} onChangeText={setReason} maxLength={500} autoFocus />
         <ErrorText testID="crm.company.archive.error" text={s.error} />
         <View style={styles.cta}>
-          <CtaButton flat testID="crm.company.archive.save" label={t(s.busy ? "saving" : restore ? "restore" : "archive")} disabled={s.busy || reason.trim().length < REASON_MIN} onPress={() => void s.run(() => (restore ? ctl.restore(reason.trim()) : ctl.archive(reason.trim())), ctl.close, () => reason)} />
+          <CtaButton flat testID="crm.company.archive.save" label={t(s.busy ? "saving" : restore ? "restore" : "archive")} disabled={s.busy || fresh.state !== "ok" || reason.trim().length < REASON_MIN} onPress={() => void s.run(() => (restore ? ctl.restore(reason.trim()) : ctl.archive(reason.trim())), ctl.close, () => reason)} />
         </View>
       </KeyboardFrame>
     </CrmSheet>

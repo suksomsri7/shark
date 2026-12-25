@@ -1,9 +1,8 @@
 // ลูกค้ารายคน: โหลด + เมนู ⋯ ทุกอย่าง (op ชุด 2) — จอ (ContactBody) กับแผ่น (ContactSheets) ใช้ตัวควบคุมเดียวกัน
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { crmApi, forgetKeys, type Why } from "./api";
-import { consentCommand, type ConsentRow } from "./consent";
+import { crmApi } from "./api";
 import { deskOf, type DeskView } from "./consentDesk";
-import { slotOf } from "./entityAct";
+import { consentSender, learnConsent } from "./consentSheet";
 import { useEntity } from "./useEntity";
 import { personRow, type ContactFetch, type ContactFull, type LeadStatus, type Owner } from "./wire";
 
@@ -14,10 +13,7 @@ export type ContactCtl = ReturnType<typeof useContact>;
 
 export function useContact(o: { contactId: string | null; sys: string | null; tenantId: string; who: string; onGone: () => void }) {
   const id = o.contactId;
-  const e = useEntity<ContactFetch>({ id, sys: o.sys, tenantId: o.tenantId, who: o.who, open: (s, cid, part, prev) => crmApi.contact(s, cid, part === "self" ? prev?.tasks : undefined), titleOf: (d) => d.contact.name, kind: "people", rowOf: (d) => personRow(d.contact), goneText: "contactGone", onGone: o.onGone, onLoaded: (d) => {
-      const at = { who: o.who, kind: "people", id: d.contact.id };
-      for (const row of deskOf(o.who, d.contact.id).loaded(d.contact)) forgetKeys(slotOf(at, consentCommand(row, true).name));
-    } });
+  const e = useEntity<ContactFetch>({ id, sys: o.sys, tenantId: o.tenantId, who: o.who, open: (s, cid, part, prev) => crmApi.contact(s, cid, part === "self" ? prev?.tasks : undefined), titleOf: (d) => d.contact.name, kind: "people", rowOf: (d) => personRow(d.contact), goneText: "contactGone", onGone: o.onGone, onLoaded: (d) => learnConsent(deskOf(o.who, d.contact.id), { who: o.who, kind: "people", id: d.contact.id }, d.contact) });
   const [sheet, setSheet] = useState<ContactSheetKind | null>(null);
   const [owners, setOwners] = useState<Owner[] | "error" | null>(null);
   useEffect(() => {
@@ -51,8 +47,7 @@ export function useContact(o: { contactId: string | null; sys: string | null; te
       if (recheck === "all" || (recheck && recheck.not !== store)) store.recheck();
     });
   }, [desk, store]);
-  // ลูกค้าที่ผูกสมาชิก: ปิดรับข่าวสาร = ระบบสมาชิกถอนความยินยอมทุกช่องทางด้วย ⇒ ต้องถามค่าจริงใหม่
-  const linked = e.data?.contact.memberLinked ? ("self" as const) : ("none" as const);
+  const linked = !!e.data?.contact.memberLinked;
   return {
     ...e,
     sheet,
@@ -67,14 +62,8 @@ export function useContact(o: { contactId: string | null; sys: string | null; te
     assign: useCallback((userId: string | null) => act("owner", userId, (s, k) => crmApi.assignContact(s, cid, userId, k), { load: "all", people: true }), [act, cid]),
     desk,
     consent,
-    /** บันทึกความยินยอมหนึ่งแถว · `yes` = ลูกค้ายอมรับ · 🔴 เรียกผ่าน `desk.press` เท่านั้น */
-    sendConsent: useCallback(
-      (row: ConsentRow, yes: boolean): Promise<Why | null> => {
-        const x = consentCommand(row, yes);
-        return act(x.name, x.body, (s, k) => x.go(s, cid, k), { load: row === "tracking" ? "none" : linked, patch: x.patch });
-      },
-      [act, cid, linked],
-    ),
+    /** บันทึกความยินยอมหนึ่งแถว · `yes` = ลูกค้ายอมรับ · 🔴 เรียกผ่าน `consentRows` (ปุ่มของแผ่น) เท่านั้น */
+    sendConsent: useMemo(() => consentSender(act, cid, linked), [act, cid, linked]),
     archive: useCallback((reason: string) => act("archive", reason, (s, k) => crmApi.archiveContact(s, cid, reason, k), { load: "none", patch: (d) => withContact(d, { archived: true }), people: true }), [act, cid]),
     restore: useCallback((reason: string) => act("restore", reason, (s, k) => crmApi.restoreContact(s, cid, reason, k), { load: "none", patch: (d) => withContact(d, { archived: false }), people: true }), [act, cid]),
     note: useCallback((text: string) => act("note", text, (s, k) => crmApi.noteOn(s, { contactId: cid }, text, k), { load: "self" }), [act, cid]),

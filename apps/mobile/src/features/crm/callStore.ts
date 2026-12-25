@@ -107,18 +107,24 @@ export const askCall = (c: CallBack): void => host?.(c);
 //   🔴 หน่วยความจำเท่านั้น · ไม่มีเบอร์ · คีย์ = คน+ร้าน
 type Host = { owner: string; /** คืน false = รับตอนนี้ไม่ได้ */ offer(d: unknown): boolean };
 let sheetHost: Host | null = null;
-const callDrafts = new Map<string, unknown[]>();
-export function returnCall(owner: string, draft: unknown): "shown" | "kept" {
+type Kept = { draft: unknown; /** เก็บครั้งแรกเมื่อไร (เปิดคืนแล้วกลับไปรอ = นับต่อ) */ since: number };
+const callDrafts = new Map<string, Kept[]>();
+const firstKept = new WeakMap<object, number>();
+/** ค้างนานกว่านี้ = ทิ้ง (วันรุ่งขึ้นเข้า CRM แผ่นของเมื่อวานต้องไม่เด้ง) */
+export const CALL_DRAFT_MS = 3 * 60 * 60 * 1000;
+export function returnCall(owner: string, draft: object, now = Date.now()): "shown" | "kept" {
   if (sheetHost?.owner === owner && sheetHost.offer(draft)) return "shown";
-  callDrafts.set(owner, [...(callDrafts.get(owner) ?? []), draft]);
+  const since = firstKept.get(draft) ?? now;
+  firstKept.set(draft, since);
+  callDrafts.set(owner, [...(callDrafts.get(owner) ?? []), { draft, since }]);
   return "kept";
 }
 /** ใบเก่าสุดที่รอเปิดคืน (หยิบแล้วเอาออก) */
-export function takeCallDraft<D>(owner: string): D | null {
-  const [first, ...rest] = callDrafts.get(owner) ?? [];
+export function takeCallDraft<D>(owner: string, now = Date.now()): D | null {
+  const [first, ...rest] = (callDrafts.get(owner) ?? []).filter((x) => now - x.since < CALL_DRAFT_MS);
   if (rest.length) callDrafts.set(owner, rest);
   else callDrafts.delete(owner);
-  return (first as D | undefined) ?? null;
+  return (first?.draft as D | undefined) ?? null;
 }
 export function hostCalls(h: Host): () => void {
   sheetHost = h;
@@ -126,9 +132,20 @@ export function hostCalls(h: Host): () => void {
     if (sheetHost === h) sheetHost = null;
   };
 }
-/** คนอื่นเข้าใช้เครื่องนี้ ⇒ ทิ้งของคนก่อน */
-export function keepCallDraftsOf(userId: string): void {
-  for (const k of [...callDrafts.keys()]) if (!k.startsWith(`${userId}:`)) callDrafts.delete(k);
+let lastLogin: string | null = null;
+/** เข้าโซน: เหลือเฉพาะของคน+ร้านนี้ (`owner`) ในการเข้าสู่ระบบครั้งนี้ — สลับร้าน/คนอื่นใช้เครื่อง/ออกจากระบบแล้วเข้าใหม่ = ทิ้ง
+ *  `login` = ตัวแทนของการเข้าสู่ระบบ (loginTag) ไม่ใช่กุญแจเอง */
+export function keepCallDraftsOf(owner: string, login: string | null): void {
+  if (login !== lastLogin) callDrafts.clear();
+  lastLogin = login;
+  for (const k of [...callDrafts.keys()]) if (k !== owner) callDrafts.delete(k);
+}
+/** ย่อกุญแจเข้าระบบเป็นเลขไว้เทียบว่า "ครั้งเดิมไหม" (ย้อนกลับเป็นกุญแจไม่ได้ · ไม่เก็บกุญแจไว้อีกที่) */
+export function loginTag(token: string | null): string | null {
+  if (!token) return null;
+  let h = 5381;
+  for (let i = 0; i < token.length; i++) h = ((h * 33) ^ token.charCodeAt(i)) >>> 0;
+  return h.toString(36);
 }
 
 /** ระยะเวลาที่แสดงในแผ่น: "3 นาที 12 วินาที" */

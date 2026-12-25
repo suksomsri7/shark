@@ -4,7 +4,7 @@ import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { crmErrorText, loadFail, openIn, type LoadFail, type Scope, type Why } from "./api";
 import { emitChanged, emitRow, onChanged, say, type RowNews } from "./bus";
-import { runAct } from "./entityAct";
+import { learnEntity, runAct } from "./entityAct";
 import { EntityStore, type After, type Part } from "./entityStore";
 import { useCrmT, type CrmKey } from "./strings";
 import { useBar } from "./useBar";
@@ -63,7 +63,10 @@ export function useEntity<T>(o: Opts<T>) {
         setScope((s) => (s?.systemId === at ? s : { tenantId: o.tenantId, systemId: at! }));
         emitRow(o.tenantId, { kind, id, row: optsRef.current.rowOf(d) });
       },
-      onLoaded: (d) => optsRef.current.onLoaded?.(d),
+      onLoaded: (d) => {
+        learnEntity({ who: o.who, kind, id });
+        optsRef.current.onLoaded?.(d);
+      },
       onLoadError: (e) => setError(e === null ? null : loadFail(e)),
       onQuietFail: (e) => show({ text: crmErrorText(e), bad: true }),
       onGone: (title) => {
