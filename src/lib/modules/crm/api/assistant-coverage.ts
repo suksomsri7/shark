@@ -73,6 +73,13 @@ export const CRM_OPS_NOT_EXPOSED: Readonly<Record<string, CrmNotExposedReason>> 
   "deals.lostReasons.list": "awaiting_skill",
   "deals.stageFields.list": "awaiting_skill",
   "deals.owners.list": "awaiting_skill",
+  "activities.calls.prompt": "awaiting_skill",
+  "activities.calls.log": "awaiting_skill",
+  "deals.pipeline.set": "awaiting_skill",
+  "contacts.consents.set": "awaiting_skill",
+  "companies.setParent": "awaiting_skill",
+  "contacts.restore": "danger_rule",
+  "companies.restore": "danger_rule",
 };
 
 export const CRM_OPS_VIA_TOOL: Readonly<Record<string, string>> = {};

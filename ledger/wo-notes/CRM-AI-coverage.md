@@ -5,10 +5,10 @@
 
 ## สรุป
 
-- คำสั่งทั้งหมด **134**
+- คำสั่งทั้งหมด **141**
 - เปิดเป็นเครื่องมือของตัวเอง **90** — อ่าน 43 · เขียน (ข้อเสนอ) 44 · ยืนยันสองชั้น 3
 - ใช้ผ่านเครื่องมืออื่น **0**
-- ไม่เปิด (มีเหตุผล) **44** — test 1 · dup_search 5 · people_export 2 · danger_rule 10 · access 6 · settings_blob 2 · bulk_send 2 · email_setup 4 · credentials 1 · personal_prefs 2 · file_export 2 · portal_access 1 · integration_setup 3 · awaiting_skill 3
+- ไม่เปิด (มีเหตุผล) **51** — test 1 · dup_search 5 · people_export 2 · danger_rule 12 · access 6 · settings_blob 2 · bulk_send 2 · email_setup 4 · credentials 1 · personal_prefs 2 · file_export 2 · portal_access 1 · integration_setup 3 · awaiting_skill 8
 - ยังไม่ตัดสิน **0**
 - สกิล: `crm` 35 · `crm_records` 12 · `crm_work` 20 · `crm_sales` 12 · `crm_automation` 14
 - op ไดนามิกต่อวัตถุ (`/objects/<key>/records…` ใน OpenAPI ของร้าน · id `<op>.<key>`) = op ต้นแบบ 6 ตัวข้างล่าง (`records.list` `records.export` `records.get` `records.create` `records.update` `records.archive`) ตัวเดียวกัน — สถานะตามต้นแบบ: `records.list` crm_records_query · `records.export` ไม่เปิด (people_export) · `records.get` crm_record_get · `records.create` crm_create_record · `records.update` crm_update_record · `records.archive` crm_archive_record · เครื่องมือรับ `objectKey` จึงใช้ได้กับวัตถุใหม่ทันที
@@ -168,3 +168,10 @@
 | `deals.stageFields.list` | GET `/deals/stage-fields` | read | ไม่เปิด · `awaiting_skill` |
 | `deals.owners.list` | GET `/deals/owners` | read | ไม่เปิด · `awaiting_skill` |
 | `deals.reopen` | POST `/deals/{id}/reopen` | danger | ไม่เปิด · `danger_rule` |
+| `activities.calls.prompt` | GET `/activities/calls/prompt` | read | ไม่เปิด · `awaiting_skill` |
+| `activities.calls.log` | POST `/activities/calls` | write | ไม่เปิด · `awaiting_skill` |
+| `deals.pipeline.set` | PUT `/deals/{id}/pipeline` | write | ไม่เปิด · `awaiting_skill` |
+| `contacts.restore` | POST `/contacts/{id}/restore` | danger | ไม่เปิด · `danger_rule` |
+| `contacts.consents.set` | PUT `/contacts/{id}/consents` | write | ไม่เปิด · `awaiting_skill` |
+| `companies.restore` | POST `/companies/{id}/restore` | danger | ไม่เปิด · `danger_rule` |
+| `companies.setParent` | PUT `/companies/{id}/parent` | write | ไม่เปิด · `awaiting_skill` |

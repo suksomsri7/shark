@@ -1,4 +1,4 @@
-// QC — CRM ใบ C2a (โครงการ native + API/MCP) · ชุด 1: คำสั่งที่จอ "ดีล" และ "ดีลรายตัว" เรียกผ่านประตูแอป
+// QC — CRM ใบ C2a (โครงการ native + API/MCP) · คำสั่งที่จอ CRM ใช้ทุกวันเรียกผ่านประตูแอป (ชุด 1 = ดีล · ชุด 2 = เงิน งาน สาย ลูกค้า บริษัท)
 // เกณฑ์: ledger/native-plan/crm/briefs/C2a.md (T1–T9) + CONTRACT 8.1
 // รหัสข้อ: `C7.1-S<n>` = ข้อ T<n> ของใบงาน (รูปรหัสที่ C1.10-S0.2 บังคับกับทุก op ของ CRM)
 //
@@ -48,6 +48,7 @@ try {
   const contacts = (await import("@/lib/modules/crm/contacts" as string)) as Any;
   const companies = (await import("@/lib/modules/crm/companies" as string)) as Any;
   const acts = (await import("@/lib/modules/crm/activities" as string)) as Any;
+  const { drainAll } = (await import("@/lib/outbox-consumers" as string)) as Any;
   const open = CRM_APP_ACCESS.open as Record<string, Any>;
 
   // ═══ ร้าน · ระบบ · คน · ทีม ═══
@@ -135,6 +136,11 @@ try {
   const cB = await mkContact({ tenantId: TB, systemId: SYSB, by: "out" }, `ลูกค้า${SECRET}`);
   const dB = await mkDeal({ tenantId: TB, systemId: SYSB, by: "out" }, WB, `ดีล${SECRET}`, cB);
   const aB = await mkAct({ tenantId: TB, systemId: SYSB, by: "out" }, `งาน${SECRET}`, { dealId: dB, owner: uid.out });
+  const mkCo = async (w: { tenantId?: string; systemId?: string; by?: string }, name: string, x: Any = {}) => { const c = (await companies.createCompany(cx(w.systemId, w.by, w.tenantId), act(w.by ?? "owner", w.tenantId), { name })).company; await P.crmCompany.update({ where: { id: c.id }, data: x }); return c.id as string; };
+  const coA = await mkCo({}, `บริษัทก ${rand}`, { ownerUserId: uid.a, teamId: TA });
+  const co2 = await mkCo({ systemId: SYS2 }, `บริษัทสอง ${SECRET}`);
+  const coB = await mkCo({ tenantId: TB, systemId: SYSB, by: "out" }, `บริษัท ${SECRET}`);
+  const board = (await ((await import("@/lib/modules/kanban/service" as string)) as Any).createBoard({ tenantId: T, systemId: (await createSystem(T, "KANBAN", `บอร์ด ${rand}`)).id, name: `บอร์ด ${rand}`, visibility: "TENANT", createdById: uid.owner })).id as string;
   // ดีลที่ a ดูแลแต่ผู้ติดต่ออยู่ทีมอื่น (ชื่อผู้ติดต่อ/บริษัทต้องไม่หลุด)
   const dMix = await mkDeal({}, W, `ดีลปน ${rand}`, cH, own);
   await P.crmDeal.update({ where: { id: dMix }, data: { companyId: coH } });
@@ -160,7 +166,10 @@ try {
 
   /** ลายนิ้วมือของตารางที่ op CRM เขียนได้ (สองร้าน) — พิสูจน์ "ไม่มีแถวไหนเปลี่ยน" */
   const TABLES = ["CrmContact", "CrmCompany", "CrmCompanyContact", "CrmDeal", "CrmDealLine", "CrmDealStageHistory", "CrmDealContact", "CrmActivity", "CrmPipeline", "CrmStage", "CrmLostReason", "CustomRecordValue", "ApprovalRequest", "AccountDocument", "Party", "MemberConsent"];
+  // เหตุการณ์ของข้อมูลตั้งต้นถูกระบายเบื้องหลัง (ผู้รับเขียนแถวเพิ่มเอง) ⇒ รอให้คิวของร้านทดสอบว่างก่อนถ่ายทุกครั้ง
+  const settle = async () => { for (let i = 0; i < 12 && (await P.outboxEvent.count({ where: { tenantId: { in: [T, TB] }, status: "PENDING", availableAt: { lte: new Date() } } })) > 0; i++) { await drainAll().catch(() => undefined); await new Promise((r) => setTimeout(r, 500)); } };
   const snap = async () => {
+    await settle();
     const inT = `('${T}','${TB}')`;
     const q = [...TABLES.map((t) => `SELECT '${t}' AS k, md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS h FROM "${t}" x WHERE "tenantId" IN ${inT}`),
       `SELECT 'OutboxEvent' AS k, md5(coalesce(string_agg(id, '|' ORDER BY id), '')) AS h FROM "OutboxEvent" WHERE "tenantId" IN ${inT}`];
@@ -171,7 +180,7 @@ try {
 
   // ════════ รายการคำขอมาตรฐานของ op ที่ชี้แถวหนึ่ง: [op, method, path ตาม id, body] ════════
   const D = { confirm: true, reason: "ทดสอบเหตุผล" };
-  type Aim = { d: string; a: string; c: string; st: Record<string, string>; p: string };
+  type Aim = { d: string; a: string; c: string; co: string; st: Record<string, string>; p: string };
   const AIM: [string, string, (x: Aim) => string, (x: Aim) => Any][] = [
     ["deals.get", "GET", (x) => `/deals/${x.d}`, () => undefined],
     ["deals.update", "PATCH", (x) => `/deals/${x.d}`, () => ({ title: `แก้ชื่อ ${rand}` })],
@@ -181,6 +190,31 @@ try {
     ["deals.nextStep.set", "PUT", (x) => `/deals/${x.d}/next-step`, () => ({ nextStep: `โทรกลับ ${rand}` })],
     ["activities.complete", "POST", (x) => `/activities/${x.a}/complete`, () => ({})],
     ["activities.reschedule", "PUT", (x) => `/activities/${x.a}/schedule`, () => ({ dueAt: new Date(Date.now() + 86_400_000).toISOString() })],
+    // ── ชุด 2 ──
+    ["deals.lines.set", "PUT", (x) => `/deals/${x.d}/lines`, () => ({ lines: [{ name: "คอร์ส", qty: 1, unitPriceSatang: 100_000 }] })],
+    ["deals.quote", "POST", (x) => `/deals/${x.d}/quotation`, () => ({})],
+    ["deals.invoice", "POST", (x) => `/deals/${x.d}/invoice`, () => ({})],
+    ["deals.delete", "DELETE", (x) => `/deals/${x.d}`, () => ({ ...D })],
+    ["deals.pipeline.set", "PUT", (x) => `/deals/${x.d}/pipeline`, (x) => ({ pipelineId: x.p })],
+    ["activities.get", "GET", (x) => `/activities/${x.a}`, () => undefined],
+    ["activities.update", "PATCH", (x) => `/activities/${x.a}`, () => ({ body: `เพิ่ม ${rand}` })],
+    ["activities.delete", "DELETE", (x) => `/activities/${x.a}`, () => ({ ...D })],
+    ["activities.taskCard.open", "POST", (x) => `/activities/${x.a}/task-card`, () => ({ boardId: board })],
+    ["contacts.setLeadStatus", "PUT", (x) => `/contacts/${x.c}/lead-status`, () => ({ leadStatus: "CONTACTED" })],
+    ["contacts.assign", "PUT", (x) => `/contacts/${x.c}/owner`, () => ({ userId: uid.ax })],
+    ["contacts.setOptOut", "PUT", (x) => `/contacts/${x.c}/opt-out`, () => ({ optOut: true, source: "STAFF" })],
+    ["contacts.setTrackingOptOut", "PUT", (x) => `/contacts/${x.c}/tracking-opt-out`, () => ({ optOut: true, source: "STAFF" })],
+    ["contacts.consents.set", "PUT", (x) => `/contacts/${x.c}/consents`, () => ({ channel: "EMAIL", granted: true })],
+    ["contacts.convert", "POST", (x) => `/contacts/${x.c}/convert`, () => ({ deal: { pipelineId: W.p, title: `แปลง ${rand}` } })],
+    ["contacts.restore", "POST", (x) => `/contacts/${x.c}/restore`, () => ({ ...D })],
+    ["companies.get", "GET", (x) => `/companies/${x.co}`, () => undefined],
+    ["companies.update", "PATCH", (x) => `/companies/${x.co}`, () => ({ industry: `ดำน้ำ ${rand}` })],
+    ["companies.setOwner", "PUT", (x) => `/companies/${x.co}/owner`, () => ({ userId: uid.ax })],
+    ["companies.setParent", "PUT", (x) => `/companies/${x.co}/parent`, () => ({ parentCompanyId: null })],
+    ["companies.contacts.add", "POST", (x) => `/companies/${x.co}/contacts`, () => ({ contactId: cA })],
+    ["companies.contacts.remove", "DELETE", (x) => `/companies/${x.co}/contacts/${x.c}`, () => undefined],
+    ["companies.archive", "POST", (x) => `/companies/${x.co}/archive`, () => ({ ...D })],
+    ["companies.restore", "POST", (x) => `/companies/${x.co}/restore`, () => ({ ...D })],
   ];
   /** op ที่ไม่ชี้แถวเดียว: [op, method, path, body] */
   const FLAT: [string, string, string, Any][] = [
@@ -195,9 +229,18 @@ try {
     ["activities.due.list", "GET", "/activities/due", undefined],
     ["activities.log", "POST", "/activities", { type: "NOTE", title: `โน้ต ${rand}`, dealId: dA }],
     ["contacts.search", "GET", `/contacts/search?q=${encodeURIComponent(`ลูกค้าก ${rand}`)}`, undefined],
+    // ── ชุด 2 ──
+    ["deals.stale.list", "GET", "/deals/stale", undefined],
+    ["search", "GET", `/search?q=${encodeURIComponent(rand)}`, undefined],
+    ["contacts.brief", "GET", `/contacts/brief?ids=${cA}`, undefined],
+    ["activities.calls.prompt", "GET", `/activities/calls/prompt?contactId=${cA}`, undefined],
+    ["activities.calls.log", "POST", "/activities/calls", { contactId: cA, direction: "OUT", outcome: "รับสาย" }],
+    ["companies.list", "GET", "/companies", undefined],
+    ["companies.create", "POST", "/companies", { name: `บริษัทใหม่ ${rand}` }],
   ];
+  const kindOf = (id: string) => CRM_OPS.find((o) => o.id === id)?.kind as string | undefined;
   const SET1 = [...AIM.map((x) => x[0]), ...FLAT.map((x) => x[0])].sort();
-  const mine: Aim = { d: dA, a: aA, c: cA, st: W.st, p: W.p };
+  const mine: Aim = { d: dA, a: aA, c: cA, co: coA, st: W.st, p: W.p };
   const fired = (id: string) => { const a = AIM.find((x) => x[0] === id); return a ? { method: a[1], path: a[2](mine), body: a[3](mine) } : (([, method, path, body]) => ({ method, path, body }))(FLAT.find((x) => x[0] === id)!); };
 
   // ════════════════════════════ T1 ปิดเป็นค่าเริ่มต้น ════════════════════════════
@@ -205,7 +248,7 @@ try {
     const probs = appAccessProblems(CRM_OPS, CRM_APP_ACCESS) as string[];
     chk("C7.1-S1.1", `ทุก op ของ CRM (${CRM_OPS.length}) มีแถวในตารางประตูแอป · ช่อง input ตรงตอนตัดสิน`, probs.length === 0, probs.slice(0, 6));
     const notOpen = SET1.filter((id) => !open[id]);
-    chk("C7.1-S1.2", `op ของจอดีลทั้ง ${SET1.length} ตัวเปิดที่ประตูแอป`, notOpen.length === 0, notOpen);
+    chk("C7.1-S1.2", `op ของใบ C2a ทั้ง ${SET1.length} ตัวเปิดที่ประตูแอป`, notOpen.length === 0, notOpen);
     const shut = CRM_OPS.filter((o) => !open[o.id]);
     const s0 = await snap(); const none = await app("owner", "GET", `/zz-${rand}`); const bad: Any[] = [];
     for (const o of shut) { const r = await app("owner", o.method, o.path.replace(/\{[^}]+\}/g, dA), { ...D }); if (!same(why(r), why(none))) bad.push([o.id, why(r)]); }
@@ -215,7 +258,7 @@ try {
   // ════════════════════════════ T2 สิทธิ์เท่าเว็บ ════════════════════════════
   {
     // คีย์ของประตู = คีย์ที่ server action ของหลักฐานตรวจ (อ่านจากซอร์ส) · หลักฐานที่เป็นหน้าอ่าน = คีย์อ่านที่ประกาศไว้ตรงนี้
-    const READ: Record<string, string> = { "deals.list": "crm.deal.read", "deals.board": "crm.deal.read", "deals.get": "crm.deal.read", "pipelines.list": "crm.deal.read", "deals.lostReasons.list": "crm.deal.read", "deals.stageFields.list": "crm.deal.read", "deals.owners.list": "crm.deal.read", "activities.list": "crm.activity.read", "activities.due.list": "crm.activity.read", "contacts.search": "crm.contact.read" };
+    const READ: Record<string, string> = { "deals.list": "crm.deal.read", "deals.board": "crm.deal.read", "deals.get": "crm.deal.read", "pipelines.list": "crm.deal.read", "deals.lostReasons.list": "crm.deal.read", "deals.stageFields.list": "crm.deal.read", "deals.owners.list": "crm.deal.read", "activities.list": "crm.activity.read", "activities.due.list": "crm.activity.read", "contacts.search": "crm.contact.read", "deals.stale.list": "crm.deal.read", "activities.get": "crm.activity.read", search: "crm.contact.read", "contacts.brief": "crm.contact.read", "companies.list": "crm.company.read", "companies.get": "crm.company.read" };
     const mism: Any[] = []; const keyOf: Record<string, string> = {};
     for (const id of SET1.filter((x) => open[x])) {
       const op = CRM_OPS.find((o) => o.id === id)!; const [, file, fn] = /^(\S+):\d+ (\S+)/.exec(open[id].web)!;
@@ -236,7 +279,7 @@ try {
       const f = fired(id); const r = await app("nocrm", f.method, f.path, f.body); if (r.status !== 403 || r.code !== "scope_missing") bad2.push([id, why(r)]);
     }
     await P.membership.update({ where: { id: m.id }, data: { permissions: perms("kanban.board.read") } });
-    chk("C7.1-S2.3", `มีทุกคีย์ยกเว้นคีย์ของปุ่มนั้น = 403 (${SET1.length - skip.length} op เขียน) · ข้อมูลไม่เปลี่ยน`, SET1.length - skip.length === 9 && bad2.length === 0 && same(s0, await snap()), { bad2, skip });
+    chk("C7.1-S2.3", `มีทุกคีย์ยกเว้นคีย์ของปุ่มนั้น = 403 (${SET1.length - skip.length} op ที่ไม่ได้สิทธิ์อ่านโดยนัย) · ข้อมูลไม่เปลี่ยน`, SET1.length - skip.length === 36 && bad2.length === 0 && same(s0, await snap()), { bad2, skip });
     // พนักงานค่าเริ่มต้น: ทำได้เท่าที่ปุ่มเว็บให้
     const ok: Any[] = [];
     for (const id of ["deals.list", "deals.board", "deals.get", "pipelines.list", "deals.lostReasons.list", "deals.stageFields.list", "deals.owners.list", "activities.list", "activities.due.list", "contacts.search", "deals.nextStep.set", "activities.log", "activities.reschedule", "deals.create", "deals.update"]) { const f = fired(id); const r = await app("a", f.method, f.path, f.body); if (r.status !== 200) ok.push([id, why(r)]); }
@@ -252,7 +295,7 @@ try {
     await P.membership.updateMany({ where: { userId: uid.ax, tenantId: T }, data: { permissions: perms("crm.deal.create", "crm.contact.read") } });
     const ln = await app("ax", "POST", "/deals", { pipelineId: W.p, contactId: cA, title: "ห้ามเกิด", lines: [{ name: "x", qty: 1, unitPriceSatang: 100 }] });
     await P.membership.updateMany({ where: { userId: uid.ax, tenantId: T }, data: { permissions: ALLK } });
-    chk("C7.1-S2.6", "เปิดดีลพร้อมรายการสินค้าโดยไม่มีสิทธิ์รายการสินค้า = 403 ไม่มีดีลเกิด", ln.status === 403 && same(s1, await snap()), why(ln));
+    chk("C7.1-S2.6", "เปิดดีลพร้อมรายการสินค้าโดยไม่มีสิทธิ์รายการสินค้า = 403 ไม่มีดีลเกิด", ln.status === 403 && same(s1, await snap()), { ln: why(ln), d: diff(s1, await snap()) });
     const cat = await app("ax", "PATCH", `/deals/${dA}`, { forecastCategory: "COMMIT" });
     const archO = await app("owner", "GET", "/pipelines?includeArchived=true");
     chk("C7.1-S2.7", "ตัวเทียบ: คนที่มีคีย์พยากรณ์ตั้งหมวดได้ · เจ้าของเห็นสายงานที่เก็บแล้วได้", cat.status === 200 && (await deal(dA)).forecastCategory === "COMMIT" && archO.status === 200, [why(cat), why(archO)]);
@@ -260,12 +303,12 @@ try {
 
   // ════════════════════════════ T3 ขอบเขตแถว ════════════════════════════
   {
-    const far: [string, Aim][] = [["ทีมอื่น", { d: dH, a: aH, c: cH, st: W.st, p: W.p }], ["ระบบอีกใบ", { d: d2, a: a2, c: c2, st: W2.st, p: W2.p }], ["ร้านอื่น", { d: dB, a: aB, c: cB, st: WB.st, p: WB.p }]];
-    const ghost: Aim = { d: `none${rand}`, a: `none${rand}`, c: `none${rand}`, st: W.st, p: W.p };
+    const far: [string, Aim][] = [["ทีมอื่น", { d: dH, a: aH, c: cH, co: coH, st: W.st, p: W.p }], ["ระบบอีกใบ", { d: d2, a: a2, c: c2, co: co2, st: W2.st, p: W2.p }], ["ร้านอื่น", { d: dB, a: aB, c: cB, co: coB, st: WB.st, p: WB.p }]];
+    const ghost: Aim = { d: `none${rand}`, a: `none${rand}`, c: `none${rand}`, co: `none${rand}`, st: W.st, p: W.p };
     const s0 = await snap(); const bad: Any[] = [];
     // ผู้จัดการไม่ถูกจำกัดทีม ⇒ ใช้กับ "ระบบอีกใบ/ร้านอื่น" · คนทีม ก ที่มีทุกคีย์ ⇒ ทุกกลุ่ม
     for (const [who0, list] of [["ax", far], ["mgr", far.slice(1)]] as const) for (const [id, method, path, body] of AIM) {
-      if (id === "deals.reopen" && who0 === "ax") continue; // พนักงานถูกปฏิเสธก่อนถึงแถว (403 เท่ากันทุก id) — ตรวจแยกข้างล่าง
+      if ((id === "deals.reopen" || id === "deals.pipeline.set") && who0 === "ax") continue; // พนักงานถูกปฏิเสธก่อนถึงแถว (403 เท่ากันทุก id) — ตรวจแยกข้างล่าง
       const none = await app(who0, method, path(ghost), body(ghost));
       for (const [g, x] of list) { const r = await app(who0, method, path(x), body(x)); if (r.status !== 404 || r.msg !== none.msg || leak(r)) bad.push([who0, id, g, why(r), why(none)]); }
     }
@@ -273,8 +316,8 @@ try {
     chk("C7.1-S3.1", "ชี้ตรงด้วย id: ทีมอื่น · ระบบ CRM อีกใบ · ร้านอื่น = 404 ข้อความเดียวกับไม่มีจริง ทุก op · ข้อมูลไม่เปลี่ยน", bad.length === 0 && same(why(ro[0]!), why(ro[1]!)) && same(s0, await snap()), { bad, d: diff(s0, await snap()) });
 
     const bad2: Any[] = [];
-    const lists = ["/deals", "/deals/board", `/deals/board?pipelineId=${W.p}`, `/deals?contactId=${cH}`, `/deals?companyId=${coH}`, `/deals?owner=${uid.b}`, `/deals?q=${encodeURIComponent(SECRET)}`, "/activities", "/activities?scope=team", "/activities/due", "/activities/due?scope=team", `/activities?dealId=${dH}`, `/activities?contactId=${cH}`, `/contacts/search?q=${encodeURIComponent(SECRET)}`, "/contacts/search?q=09", "/pipelines", "/deals/lost-reasons", "/deals/owners", "/deals/stage-fields"];
-    for (const p of lists) { const r = await app("a", "GET", p); if (r.status !== 200 || leak(r) || [dH, aH, d2, a2, dB, aB].some((x) => r.text.includes(x))) bad2.push([p, why(r), r.text.slice(Math.max(0, r.text.indexOf(SECRET) - 80), r.text.indexOf(SECRET) + 40)]); }
+    const lists = ["/deals", "/deals/board", `/deals/board?pipelineId=${W.p}`, `/deals?contactId=${cH}`, `/deals?companyId=${coH}`, `/deals?owner=${uid.b}`, `/deals?q=${encodeURIComponent(SECRET)}`, "/activities", "/activities?scope=team", "/activities/due", "/activities/due?scope=team", `/activities?dealId=${dH}`, `/activities?contactId=${cH}`, `/contacts/search?q=${encodeURIComponent(SECRET)}`, "/contacts/search?q=09", "/pipelines", "/deals/lost-reasons", "/deals/owners", "/deals/stage-fields", "/deals/stale", `/deals/stale?owner=${uid.b}`, `/search?q=${encodeURIComponent(SECRET)}`, `/contacts/brief?ids=${cH},${c2},${cB}`, "/companies", `/companies?q=${encodeURIComponent(SECRET)}`, `/companies?owner=${uid.b}`];
+    for (const p of lists) { const r = await app("a", "GET", p); if (r.status !== 200 || leak(r) || [dH, aH, d2, a2, dB, aB, co2, coB, ...(/^\/(companies|search)/.test(p) ? [coH] : [])].some((x) => r.text.includes(x))) bad2.push([p, why(r), r.text.slice(Math.max(0, r.text.indexOf(SECRET) - 80), r.text.indexOf(SECRET) + 40)]); }
     const seen = [await app("a", "GET", "/deals"), await app("a", "GET", "/activities"), await app("owner", "GET", `/deals?q=${encodeURIComponent(SECRET)}`)];
     chk("C7.1-S3.2", `รายการ/กระดาน/ค้นหา/ตัวกรองด้วย id ที่มองไม่เห็น (${lists.length} คำขอ): ไม่มีของทีมอื่น ระบบอื่น ร้านอื่น`, bad2.length === 0 && seen[0]!.text.includes(dA) && seen[1]!.text.includes(aA) && seen[2]!.text.includes(dH), bad2);
 
@@ -288,7 +331,14 @@ try {
       ...[{ dealId: dH }, { dealId: d2 }, { dealId: dB }, { contactId: cH }, { contactId: cB }, { companyId: coH }].map((t): [string, string, string, Any] => ["activities.log", "POST", "/activities", { type: "NOTE", title: "ห้ามเกิด", ...t }]),
     ];
     for (const [id, method, path, b] of body) { const r = await app("ax", method, path, b); if (r.status !== 404 || leak(r)) bad3.push([id, b, why(r)]); }
-    chk("C7.1-S3.3", `ชี้ผ่านเนื้อคำขอเขียน (${body.length} ทาง) = 404 · ข้อมูลไม่เปลี่ยน`, bad3.length === 0 && same(s1, await snap()), { bad3, d: diff(s1, await snap()) });
+    // ชุด 2: ของที่ชี้ผ่านเนื้อ (บริษัทแม่ที่ใช้ไม่ได้ = 422 ตามบริการ)
+    const also: [string, string, string, Any, number][] = [
+      ["deals.pipeline.set", "PUT", `/deals/${dA}/pipeline`, { pipelineId: W2.p }, 404], ["contacts.convert บริษัท", "POST", `/contacts/${cA}/convert`, { company: { id: coH } }, 404], ["contacts.convert สายงาน", "POST", `/contacts/${cA}/convert`, { deal: { pipelineId: W2.p, title: "x" } }, 404],
+      ["companies.contacts.add", "POST", `/companies/${coA}/contacts`, { contactId: cH }, 404], ["companies.contacts.add", "POST", `/companies/${coA}/contacts`, { contactId: c2 }, 404], ["companies.create", "POST", "/companies", { name: "ห้ามเกิด", parentCompanyId: coH }, 422], ["companies.setParent", "PUT", `/companies/${coA}/parent`, { parentCompanyId: coH }, 422],
+      ["activities.calls.log", "POST", "/activities/calls", { contactId: cH, direction: "OUT", outcome: "รับสาย" }, 404], ["activities.calls.log", "POST", "/activities/calls", { dealId: dH, direction: "OUT", outcome: "รับสาย" }, 404], ["activities.calls.prompt", "GET", `/activities/calls/prompt?contactId=${cH}`, undefined, 404], ["activities.calls.prompt", "GET", `/activities/calls/prompt?contactId=${cA}&dealId=${dH}`, undefined, 404], ["activities.taskCard.open", "POST", `/activities/${aA}/task-card`, { boardId: `none${rand}` }, 404],
+    ];
+    for (const [id, method, path, b, st] of also) { const r = await app(id === "deals.pipeline.set" ? "mgr" : "ax", method, path, b); if (r.status !== st || leak(r)) bad3.push([id, b, why(r)]); }
+    chk("C7.1-S3.3", `ชี้ผ่านเนื้อคำขอ (${body.length + also.length} ทาง) = 404/422 · ข้อมูลไม่เปลี่ยน`, bad3.length === 0 && same(s1, await snap()), { bad3, d: diff(s1, await snap()) });
     const h2 = await app("ax", "GET", `/deals/${dA}`, undefined, undefined, { "x-shark-system": SYS2 }); const hb = await app("ax", "GET", `/deals/${dB}`, undefined, undefined, { "x-shark-system": SYSB }); const h0 = await app("ax", "GET", `/deals/${dA}`, undefined, undefined, { "x-shark-system": "" });
     chk("C7.1-S3.4", "หัวระบบของ CRM อีกใบ + id ของใบนี้ = 404 · หัวระบบของร้านอื่น = 403 · ไม่ส่งหัวระบบ = 400", h2.status === 404 && hb.status === 403 && h0.status === 400, [h2, hb, h0].map(why));
     const mx = [await app("a", "GET", `/deals/${dMix}`), await app("a", "GET", "/deals"), await app("a", "GET", "/deals/board")];
@@ -329,6 +379,15 @@ try {
     ];
     const aP = w.at(-1)![1].data?.activityId as string;
     w.push(["activities.list", await app("a", "GET", "/activities")], ["activities.due.list", await app("a", "GET", "/activities/due")], ["activities.reschedule", await app("a", "PUT", `/activities/${aP}/schedule`, { dueAt: new Date().toISOString() })], ["activities.complete", await app("a", "POST", `/activities/${aP}/complete`, {})]);
+    // ชุด 2: ค้นทุกชนิด · รายชื่อ · ลูกค้ารายคน · บริษัท · บันทึกสาย
+    await companies.addContact(cx(), act("owner"), coA, { contactId: cA });
+    w.push(["contacts.get", await app("a", "GET", `/contacts/${cA}`)], ["contacts.list", await app("a", "GET", "/contacts")], ["contacts.setLeadStatus", await app("a", "PUT", `/contacts/${cA}/lead-status`, { leadStatus: "QUALIFIED" })], ["contacts.update", await app("a", "PATCH", `/contacts/${cA}`, { jobTitle: "ผู้จัดการ" })], ["contacts.brief", await app("a", "GET", `/contacts/brief?ids=${cA}`)],
+      ["activities.calls.log", await app("a", "POST", "/activities/calls", { contactId: cA, direction: "OUT", outcome: "รับสาย", body: `กลับที่ ${PHONE}` })], ["activities.calls.prompt", await app("a", "GET", `/activities/calls/prompt?contactId=${cA}&dealId=${dP}`)], ["activities.get", await app("a", "GET", `/activities/${aP}`)], ["activities.update", await app("a", "PATCH", `/activities/${aP}`, { body: `เบอร์ ${PHONE}` })],
+      ["companies.get", await app("a", "GET", `/companies/${coA}`)], ["search", await app("a", "GET", `/search?q=${encodeURIComponent("โทร")}`)], ["deals.lines.set", await app("a", "PUT", `/deals/${dP}/lines`, { lines: [{ name: "คอร์ส", qty: 1, unitPriceSatang: 100 }] })]);
+    const probe = [await app("a", "GET", `/search?q=${PHONE.slice(-4)}`), await app("a", "GET", `/search?q=${encodeURIComponent(mail)}`), await app("a", "GET", `/contacts?q=${PHONE.slice(-4)}`), await app("a", "GET", `/contacts?q=${encodeURIComponent(mail)}`)];
+    await P.crmContact.update({ where: { id: cA }, data: { name: `ลูกค้าก ${rand}`, firstName: `ลูกค้าก ${rand}` } });
+    const probe2 = [await app("a", "GET", `/search?q=${PHONE.slice(-4)}`), await app("a", "GET", `/contacts?q=${PHONE}`)]; const ctl = [await app("owner", "GET", `/search?q=${PHONE}`), await app("owner", "GET", `/contacts?q=${PHONE}`), await app("a", "GET", `/contacts?q=${encodeURIComponent(`ลูกค้าก ${rand}`)}`)];
+    chk("C7.1-S4.8", "ค้นทุกชนิดและรายชื่อลูกค้าด้วยเบอร์/อีเมลที่ปิดไว้ ไม่เจอลูกค้าคนนั้น · ตัวเทียบ: เจ้าของค้นด้วยเบอร์เจอ พนักงานค้นด้วยชื่อเจอ", [probe[1]!, probe[3]!, ...probe2].every((r) => r.status === 200 && !r.text.includes(cA)) && probe.every((r) => !raw(r)) && ctl.every((r) => r.text.includes(cA)), [...probe, ...probe2, ...ctl].map((r) => [r.status, r.text.includes(cA)]));
     const bad = w.filter(([, r]) => r.status !== 200 || raw(r)).map(([k, r]) => [k, why(r), raw(r)]);
     const own2 = await app("owner", "GET", `/deals/${dP}`);
     chk("C7.1-S4.6", `เบอร์/อีเมลที่พนักงานดูไม่ได้ ไม่ออกในคำตอบของทุก op (${w.length}) รวมคำตอบของคำสั่งเขียน · เจ้าของยังเห็น`, bad.length === 0 && raw(own2), bad);
@@ -399,11 +458,90 @@ try {
     chk("C7.1-S8.1", "บันทึกกิจกรรมพร้อมงานถัดไป → อยู่ในงานค้าง → เลื่อน → เสร็จ (ผลในฐานตรง)", lg.status === 200 && du.text.includes(nt) && rs.status === 200 && row.dueAt.toISOString() === at && cp.status === 200 && row.doneAt && row.completedById === uid.a, [lg, du, rs, cp].map(why));
   }
 
+  // ════════════════════════════ ชุด 2 · เงินของดีล ════════════════════════════
+  {
+    const ACC = (await createSystem(T, "ACCOUNT", `บัญชี ${rand}`)).id as string;
+    await P.accountSettings.upsert({ where: { systemId: ACC }, create: { tenantId: T, systemId: ACC, orgName: TAG, vatRegistered: true, vatRateBp: 700 }, update: { vatRegistered: true, vatRateBp: 700 } });
+    await P.accountSystemLink.deleteMany({ where: { tenantId: T, linkedKind: "CRM", linkedId: SYS } }); await P.accountSystemLink.create({ data: { tenantId: T, systemId: ACC, linkedKind: "CRM", linkedId: SYS } });
+    const d1 = await mkDeal({}, W, `เงิน ${rand}`, cA, own); const L = [{ name: "คอร์ส", qty: 2, unitPriceSatang: 150_000, discountBp: 1000 }, { name: "ค่าเรือ", qty: 1, unitPriceSatang: 80_000 }];
+    const s0 = await snap(); const cheat = [await app("a", "PUT", `/deals/${d1}/lines`, { lines: L, valueSatang: 1 }), await app("a", "PUT", `/deals/${d1}/lines`, { lines: [{ ...L[0], amountSatang: 1 }] }), await app("a", "POST", `/deals/${d1}/quotation`, { grandTotal: 1 }), await app("ax", "POST", `/deals/${d1}/invoice`, { valueSatang: 1 })];
+    chk("C7.1-S5.4", "ส่งยอดรวม/ยอดบรรทัด/ยอดเอกสารมาเอง = 422 ทุกคำสั่งเงิน · ข้อมูลไม่เปลี่ยน", cheat.every((r) => r.status === 422) && same(s0, await snap()), cheat.map(why));
+    const ls = await app("a", "PUT", `/deals/${d1}/lines`, { lines: L, discountBp: 500 }); const want = Math.round((270_000 + 80_000) * 0.95); const row = await deal(d1); const g = await app("a", "GET", `/deals/${d1}`);
+    chk("C7.1-S5.5", "รายการสินค้า: มูลค่าดีลคิดที่เซิร์ฟเวอร์จาก จำนวน × ราคา − ส่วนลดบรรทัด − ส่วนลดท้าย · ดีลรายตัวตรงกัน", ls.status === 200 && row.valueSatang === want && ls.data.deal.valueSatang === want && g.data.subtotalSatang === 350_000 && g.data.discountSatang === 350_000 - want, { v: row.valueSatang, want, sub: g.data?.subtotalSatang });
+    const [q1, q2, q3] = [await app("a", "POST", `/deals/${d1}/quotation`, { validDays: 30 }, `${TAG}-q`), await app("a", "POST", `/deals/${d1}/quotation`, { validDays: 30 }, `${TAG}-q`), await app("a", "POST", `/deals/${d1}/quotation`, {})];
+    const docs = (await P.accountDocument.findMany({ where: { tenantId: T, docType: "QUOTATION", refId: d1 } })) as Any[];
+    chk("C7.1-S5.6", "ออกใบเสนอราคา: พนักงานทำได้เท่าปุ่มเว็บ · รหัสเดิมและกดใหม่ = ใบเดิมใบเดียว · ยอดในใบ = มูลค่าดีล (+VAT ตามสมุด)", q1.status === 200 && q1.data.created === true && same(q1.data, q2.data) && q3.status === 200 && q3.data.documentId === q1.data.documentId && docs.length === 1 && [want, Math.round(want * 1.07)].includes(Number(docs[0].grandTotal)), { r: [q1, q2, q3].map(why), t: docs.map((d) => Number(d.grandTotal)), want });
+    const s1 = await snap(); const no = [await app("a", "POST", `/deals/${d1}/invoice`, {}), await app("ax", "POST", `/deals/${d1}/invoice`, {})];
+    const [i1, i2, i3] = [await app("owner", "POST", `/deals/${d1}/invoice`, {}, `${TAG}-i`), await app("owner", "POST", `/deals/${d1}/invoice`, {}, `${TAG}-i`), await app("owner", "POST", `/deals/${d1}/invoice`, {})]; const inv = await P.accountDocument.count({ where: { tenantId: T, docType: "INVOICE" } });
+    chk("C7.1-S5.7", "ออกใบแจ้งหนี้: ไม่มีสิทธิ์สร้างเอกสารบัญชี = 403 ไม่มีเอกสารเกิด · เจ้าของออกได้ กดซ้ำได้ใบเดิมใบเดียว", no.every((r) => r.status === 403) && s1.AccountDocument && i1.status === 200 && same(i1.data, i2.data) && i3.data?.documentId === i1.data.documentId && inv === 1, { no: no.map(why), i: [i1, i2, i3].map(why), inv });
+    const d2x = await mkDeal({}, W, `ลบ ${rand}`, cA, own); const s2 = await snap();
+    const bad = [await app("a", "DELETE", `/deals/${d2x}`, { ...D }), await app("mgr", "DELETE", `/deals/${d2x}`, { reason: "ทดสอบเหตุผล" }), await app("mgr", "DELETE", `/deals/${d1}`, { ...D })]; const same2 = same(s2, await snap());
+    const ok = await app("mgr", "DELETE", `/deals/${d2x}`, { ...D });
+    chk("C7.1-S5.8", "ลบดีล: พนักงาน 403 · ไม่ยืนยัน 409 · มีเอกสารบัญชีผูกอยู่ 409 · ผู้จัดการยืนยันแล้วลบได้", same(bad.map((r) => r.status), [403, 409, 409]) && same2 && ok.status === 200 && (await deal(d2x)) === null, [...bad, ok].map(why));
+  }
+
+  // ════════════════════════════ ชุด 2 · งาน · บันทึกสาย · สายงาน ════════════════════════════
+  {
+    const pr = await app("a", "GET", `/activities/calls/prompt?contactId=${cA}&dealId=${dA}`);
+    chk("C7.1-S10.1", "แผ่นบันทึกสาย: ชื่อลูกค้า ชื่อดีล ผลสายของร้าน ทิศทาง · ไม่มีเบอร์", pr.status === 200 && pr.data.contact.id === cA && pr.data.deal.id === dA && pr.data.outcomes.includes("รับสาย") && same(pr.data.directions, ["OUT", "IN"]) && !pr.text.includes(PHONE), pr.data);
+    const key = `${TAG}-call`; const b = { contactId: cA, dealId: dA, direction: "OUT", outcome: "รับสาย", durationSec: 120, body: `คุยแล้ว ${rand}`, nextTask: { title: `ส่งราคา ${rand}`, dueAt: new Date(Date.now() + 86_400_000).toISOString() } };
+    const n0 = await P.crmActivity.count({ where: { systemId: SYS } }); const [c1, c2x] = [await app("a", "POST", "/activities/calls", b, key), await app("a", "POST", "/activities/calls", b, key)]; const n1 = await P.crmActivity.count({ where: { systemId: SYS } }); const row = await P.crmActivity.findUnique({ where: { id: c1.data?.activityId ?? "x" } });
+    const bad = [await app("a", "POST", "/activities/calls", { ...b, outcome: "ไม่มีในรายการ" }), await app("a", "POST", "/activities/calls", { ...b, recording: "x" }), await app("a", "POST", "/activities/calls", { ...b, contactId: null, dealId: null })];
+    chk("C7.1-S10.2", "บันทึกสาย: กดซ้ำ = แถวเดียว + งานถัดไปหนึ่งงาน · เวลาเริ่ม = ตอนวางสาย − ความยาว · ผลสายนอกรายการ/ไฟล์เสียง/ไม่ระบุว่าใคร = 422", c1.status === 200 && same(c1.data, c2x.data) && n1 - n0 === 2 && row?.type === "CALL" && row.dealId === dA && row.doneAt && Math.abs(Date.now() - 120_000 - row.startAt.getTime()) < 60_000 && bad.every((r) => r.status === 422), { c: [c1, c2x, ...bad].map(why), n: n1 - n0 });
+    await P.apiIdempotency.deleteMany({ where: { tenantId: T, idemKey: key } }); const again = await app("a", "POST", "/activities/calls", b, key);
+    chk("C7.1-S10.4", "รหัสเดิมหลังแถวกันซ้ำหมดอายุ ยังไม่เกิดสายที่สอง", again.status === 200 && again.data.activityId === c1.data?.activityId && (await P.crmActivity.count({ where: { systemId: SYS } })) === n1, why(again));
+    const p2 = await pipes.createPipeline(cx(), act("owner"), { name: `สายสอง ${rand}`, stages: [{ name: "รับเรื่อง" }] }); const d1 = await mkDeal({}, W, `ข้ามสาย ${rand}`, cA, own);
+    const [st, mg] = [await app("ax", "PUT", `/deals/${d1}/pipeline`, { pipelineId: p2.id }), await app("mgr", "PUT", `/deals/${d1}/pipeline`, { pipelineId: p2.id })];
+    chk("C7.1-S10.3", "ย้ายดีลไปสายงานอื่น: พนักงาน 403 (เท่าเว็บ) · ผู้จัดการได้ ไปขั้นเปิดแรก", st.status === 403 && mg.status === 200 && (await deal(d1)).stageId === p2.stages[0].id, [st, mg].map(why));
+    const note = (await app("a", "POST", "/activities", { type: "NOTE", title: `โน้ต ${rand}`, dealId: dA })).data.activityId as string; const pin = await app("a", "PATCH", `/activities/${note}`, { pinned: true }); const pinned = (await P.crmActivity.findUnique({ where: { id: note } })).pinned; const un = await app("a", "PATCH", `/activities/${note}`, { pinned: false });
+    const other = await app("mgr", "PATCH", `/activities/${aA}`, { body: "ผู้จัดการแก้ได้" }); const card = await app("owner", "POST", `/activities/${aA}/task-card`, { boardId: board }); const col = await app("owner", "POST", `/activities/${aA}/task-card`, { boardId: board, columnId: "x" });
+    const dl = [await app("a", "DELETE", `/activities/${note}`, { reason: "ทดสอบเหตุผล" }), await app("a", "DELETE", `/activities/${note}`, { ...D })];
+    chk("C7.1-S10.5", "ปักหมุด/เลิกปักหมุดโน้ต · เปิดการ์ดงาน (เลือกคอลัมน์ = 422 เว็บไม่มีช่อง) · ลบงานต้องยืนยัน", pin.status === 200 && pinned && un.status === 200 && other.status === 200 && card.status === 200 && col.status === 422 && dl[0]!.status === 409 && dl[1]!.status === 200 && (await P.crmActivity.count({ where: { id: note } })) === 0, [pin, un, other, card, col, ...dl].map(why));
+  }
+
+  // ════════════════════════════ ชุด 2 · ลูกค้า ════════════════════════════
+  {
+    const c1 = await mkContact({}, `คนใหม่ ${rand}`, own); const row = () => P.crmContact.findUnique({ where: { id: c1 } }) as Promise<Any>;
+    const ls = await app("a", "PUT", `/contacts/${c1}/lead-status`, { leadStatus: "CONTACTED" }); const s0 = await snap(); const bad: Any[] = [];
+    for (const k of ["out", "invited", "nocrm"]) { const r = await app("mgr", "PUT", `/contacts/${c1}/owner`, { userId: uid[k] }); if (r.status !== 422) bad.push([k, why(r)]); }
+    const same0 = same(s0, await snap()); const as = await app("a", "PUT", `/contacts/${c1}/owner`, { userId: uid.ax });
+    chk("C7.1-S11.1", "ตั้งสถานะลูกค้าใหม่ได้ · เปลี่ยนผู้ดูแล: คนที่ใช้ CRM ไม่ได้ = 422 ข้อมูลไม่เปลี่ยน · คนในรายชื่อ = ได้", ls.status === 200 && bad.length === 0 && same0 && as.status === 200 && (await row()).ownerUserId === uid.ax && (await row()).leadStatus === "CONTACTED", { bad, r: [ls, as].map(why) });
+    const op = [await app("a", "PUT", `/contacts/${c1}/opt-out`, { optOut: true }), await app("a", "PUT", `/contacts/${c1}/opt-out`, { optOut: true, source: "CUSTOMER_SELF" }), await app("a", "PUT", `/contacts/${c1}/opt-out`, { optOut: true, source: "STAFF" }), await app("a", "PUT", `/contacts/${c1}/tracking-opt-out`, { optOut: true, source: "API" }), await app("a", "PUT", `/contacts/${c1}/tracking-opt-out`, { optOut: true, source: "STAFF" })];
+    const cn = [await app("a", "PUT", `/contacts/${c1}/consents`, { channel: "EMAIL", granted: true }), await app("a", "PUT", `/contacts/${c1}/consents`, { channel: "EMAIL", granted: false }), await app("a", "PUT", `/contacts/${c1}/consents`, { channel: "EMAIL", granted: true, source: "CUSTOMER_SELF" }), await app("a", "PUT", `/contacts/${c1}/consents`, { channel: "ไม่มีช่องนี้", granted: true })];
+    const hist = (await P.crmContactConsent.findMany({ where: { contactId: c1 } })) as Any[];
+    chk("C7.1-S11.3", "ความยินยอม: ที่มาเป็นพนักงานเสมอ (อ้างว่าลูกค้าทำเอง/ระบบภายนอก = 422) · ให้และถอนเก็บเป็นหลักฐานคนละแถวพร้อมชื่อคนบันทึก", same(op.map((r) => r.status), [422, 422, 200, 422, 200]) && same(cn.map((r) => r.status), [200, 200, 422, 422]) && hist.length >= 3 && hist.every((h) => h.source === "STAFF" && h.createdById === uid.a) && (await row()).marketingOptOut && (await row()).trackingOptOut, { op: op.map(why), cn: cn.map(why), h: hist.map((h) => [h.channel, h.source]) });
+    const ar = [await app("a", "POST", `/contacts/${c1}/archive`, { ...D }), await app("a", "POST", `/contacts/${c1}/restore`, { ...D }), await app("mgr", "POST", `/contacts/${c1}/archive`, { ...D })]; const gone = !!(await row()).archivedAt; const rs = [await app("mgr", "POST", `/contacts/${c1}/restore`, { reason: "ทดสอบเหตุผล" }), await app("mgr", "POST", `/contacts/${c1}/restore`, { ...D })];
+    chk("C7.1-S11.4", "เก็บถาวร/กู้คืนลูกค้า: พนักงาน 403 ทั้งคู่ · ไม่ยืนยัน 409 · ผู้จัดการกู้คืนได้", same(ar.map((r) => r.status), [403, 403, 200]) && gone && same(rs.map((r) => r.status), [409, 200]) && (await row()).archivedAt === null, [...ar, ...rs].map(why));
+    const cv = [await app("a", "POST", `/contacts/${c1}/convert`, { deal: { pipelineId: W.p, title: `แปลง ${rand}` } }), await app("mgr", "POST", `/contacts/${c1}/convert`, { deal: { pipelineId: W.p, title: `แปลง ${rand}` } }, `${TAG}-cv`), await app("mgr", "POST", `/contacts/${c1}/convert`, { deal: { pipelineId: W.p, title: `แปลง ${rand}` } }, `${TAG}-cv`)];
+    chk("C7.1-S11.5", "แปลงลูกค้าใหม่: พนักงานค่าเริ่มต้น 403 (เท่าเว็บ) · ผู้จัดการได้ · กดซ้ำได้ดีลเดียว", cv[0]!.status === 403 && cv[1]!.status === 200 && same(cv[1]!.data, cv[2]!.data) && (await P.crmDeal.count({ where: { contactId: c1 } })) === 1, cv.map(why));
+  }
+
+  // ════════════════════════════ ชุด 2 · บริษัท ════════════════════════════
+  {
+    const mk = await app("a", "POST", "/companies", { name: `ทะเลใต้ ${rand}`, industry: "ท่องเที่ยว", ownerUserId: uid.a }); const c1 = mk.data?.companyId as string; const row = () => P.crmCompany.findUnique({ where: { id: c1 } }) as Promise<Any>;
+    const s0 = await snap(); const bad = [await app("a", "POST", "/companies", { name: "ห้ามเกิด", teamId: TEAMB }), await app("a", "POST", "/companies", { name: "ห้ามเกิด", ownerUserId: uid.out }), await app("a", "PUT", `/companies/${c1}/owner`, { userId: uid.nocrm })]; const same0 = same(s0, await snap());
+    const reads = [mk, await app("a", "GET", "/companies"), await app("a", "GET", `/companies/${c1}`), await app("a", "PATCH", `/companies/${c1}`, { industry: "ดำน้ำ" })];
+    chk("C7.1-S12.1", "เพิ่ม/อ่าน/แก้บริษัท: พนักงานทำได้ · เลือกทีม (เว็บไม่มีช่อง) หรือผู้ดูแลที่ใช้ CRM ไม่ได้ = 422 · ไม่คืนรหัสตัวตนกลาง/รหัสผู้ติดต่อบัญชี", reads.every((r) => r.status === 200 && r.text.includes(c1) && !/partyId|accountContactId/.test(r.text)) && bad.every((r) => r.status === 422) && same0 && (await row()).industry === "ดำน้ำ", { r: reads.map((r) => [r.status, r.text.includes(c1), r.text.match(/.{40}(partyId|accountContactId).{30}/)?.[0]]), bad: bad.map((r) => r.status), same0, ind: (await row()).industry });
+    const ow = await app("a", "PUT", `/companies/${c1}/owner`, { userId: uid.ax }); const ad = await app("a", "POST", `/companies/${c1}/contacts`, { contactId: cA, role: "DECISION_MAKER" }); const linked = await P.crmCompanyContact.findFirst({ where: { companyId: c1, contactId: cA, endedAt: null } }); const rm = await app("a", "DELETE", `/companies/${c1}/contacts/${cA}`); const left = await P.crmCompanyContact.count({ where: { companyId: c1, contactId: cA, endedAt: null } });
+    chk("C7.1-S12.2", "ตั้งผู้ดูแล · เพิ่ม/เอาลูกค้าออกจากบริษัท (ผลในฐานตรง · ตัวลูกค้ายังอยู่)", ow.status === 200 && (await row()).ownerUserId === uid.ax && ad.status === 200 && linked?.role === "DECISION_MAKER" && rm.status === 200 && left === 0 && (await P.crmContact.count({ where: { id: cA } })) === 1, [ow, ad, rm].map(why));
+    const pa = [await app("a", "PUT", `/companies/${c1}/parent`, { parentCompanyId: coA }), await app("a", "PUT", `/companies/${coA}/parent`, { parentCompanyId: c1 }), await app("a", "PUT", `/companies/${c1}/parent`, { parentCompanyId: null })];
+    chk("C7.1-S12.3", "ตั้งบริษัทแม่ · วนกลับหาตัวเอง = 422 · เอาออกได้", same(pa.map((r) => r.status), [200, 422, 200]) && pa[0]!.data.parentCompanyId === coA && (await row()).parentCompanyId === null, pa.map(why));
+    const ar = [await app("a", "POST", `/companies/${c1}/archive`, { ...D }), await app("a", "POST", `/companies/${c1}/restore`, { ...D }), await app("mgr", "POST", `/companies/${c1}/archive`, { reason: "ทดสอบเหตุผล" }), await app("mgr", "POST", `/companies/${c1}/archive`, { ...D })]; const gone = !!(await row()).archivedAt; const rs = await app("mgr", "POST", `/companies/${c1}/restore`, { ...D });
+    chk("C7.1-S12.4", "เก็บถาวร/กู้คืนบริษัท: พนักงาน 403 · ไม่ยืนยัน 409 · ผู้จัดการทำได้", same(ar.map((r) => r.status), [403, 403, 409, 200]) && gone && rs.status === 200 && (await row()).archivedAt === null, [...ar, rs].map(why));
+  }
+
+  // ════════════════════════════ ตารางชั้นความเสี่ยง (ข้อ ค) ════════════════════════════
+  {
+    const md = readFileSync("ledger/native-plan/crm/RISK-TIERS.md", "utf8"); const rows = [...md.matchAll(/^\| `([^`]+)` \| ([1-4]) \| ([^|]+) \| ([^|]+) \|/gm)].map((m) => ({ id: m[1]!, tier: Number(m[2]), why: m[3]!.trim(), undo: m[4]!.trim() }));
+    const ids = new Set(CRM_OPS.map((o) => o.id)); const bad = [...CRM_OPS.filter((o) => rows.filter((r) => r.id === o.id).length !== 1).map((o) => `${o.id}: แถว ≠ 1`), ...rows.filter((r) => !ids.has(r.id)).map((r) => `${r.id}: ไม่มี op นี้`), ...rows.filter((r) => kindOf(r.id) !== "read" && r.tier === 1).map((r) => `${r.id}: เขียนแต่ชั้น 1`), ...rows.filter((r) => kindOf(r.id) === "danger" && r.tier < 3).map((r) => `${r.id}: danger ต่ำกว่า 3`), ...rows.filter((r) => r.tier === 2 && !ids.has(r.undo.replace(/`/g, ""))).map((r) => `${r.id}: ชั้น 2 ไม่มีคำสั่งย้อน`), ...rows.filter((r) => !r.why).map((r) => `${r.id}: ไม่มีเหตุผล`)];
+    chk("C7.1-S13.1", `ตารางชั้นความเสี่ยงครบทุก op (${CRM_OPS.length}) · ชั้น 2 มีคำสั่งย้อนที่มีจริง · danger ≥ 3`, rows.length === CRM_OPS.length && bad.length === 0, bad);
+  }
+
   // ════════════════════════════ T9 บันทึกตรวจสอบ ════════════════════════════
   {
     const rows = (await P.auditLog.findMany({ where: { tenantId: T, action: { startsWith: "crm.api." }, NOT: { actorType: "API_KEY" } } })) as Any[];
-    const writes = SET1.filter((id) => CRM_OPS.find((o) => o.id === id)?.kind !== "read"); const miss = writes.filter((id) => !rows.some((r) => r.action === `crm.api.${id}`));
-    chk("C7.1-S9.1", `คำสั่งเขียนทุกตัว (${writes.length}) ลงบันทึก: ช่องทาง app + คนที่กดจริง`, writes.length === 9 && miss.length === 0 && rows.every((r) => r.actorType === "USER" && r.after?.via === "app" && USERS.includes(r.actorId)), { miss, odd: rows.filter((r) => r.after?.via !== "app").map((r) => r.action) });
+    const writes = SET1.filter((id) => kindOf(id) !== "read"); const miss = writes.filter((id) => !rows.some((r) => r.action === `crm.api.${id}`));
+    chk("C7.1-S9.1", `คำสั่งเขียนทุกตัว (${writes.length}) ลงบันทึก: ช่องทาง app + คนที่กดจริง`, writes.length === 33 && miss.length === 0 && rows.every((r) => r.actorType === "USER" && r.after?.via === "app" && USERS.includes(r.actorId)), { miss, odd: rows.filter((r) => r.after?.via !== "app").map((r) => r.action) });
   }
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("c2a")).slice(0, 3).join(" ")}` : String(e));

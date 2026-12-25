@@ -34,8 +34,9 @@ import { RECORDS_DYNAMIC_OPS } from "./ops/records-dynamic";
 import { SALES_OPS } from "./ops/sales";
 // AI-COVERAGE (20 ธ.ค.) ▸ ออกใบแจ้งหนี้จากดีล · ไปป์ไลน์/ขั้น (สร้าง แก้ เพิ่ม เรียง) · แก้กิจกรรม ◂
 import { AI_COVERAGE_OPS } from "./ops/ai-coverage";
-// native C2a ▸ คำสั่งของจอดีลในแอป (เหตุผลที่แพ้ · ช่องที่ขั้นบังคับ · ผู้ดูแลได้ · เปิดดีลใหม่) ◂
+// native C2a ▸ คำสั่งของแอป: จอดีล (เหตุผลที่แพ้ · ช่องที่ขั้นบังคับ · ผู้ดูแลได้ · เปิดดีลใหม่) · บันทึกสาย · ย้ายสายงาน · กู้คืน · ความยินยอม · บริษัทแม่ ◂
 import { NATIVE_DEALS_OPS } from "./ops/native-deals";
+import { NATIVE_RECORDS_OPS } from "./ops/native-records";
 
 export * from "./op";
 
@@ -74,6 +75,7 @@ export const CRM_OPS: ApiOp[] = [
   ...INTEGRATIONS_OPS,
   ...AI_COVERAGE_OPS,
   ...NATIVE_DEALS_OPS,
+  ...NATIVE_RECORDS_OPS,
 ];
 
 // CRM C2.11 ▸ MINOR 12 (ผู้ตรวจอิสระ 25 ก.ย. 2569) — "POST ที่เป็น kind read" ปลอดภัยเพราะอะไร ◂

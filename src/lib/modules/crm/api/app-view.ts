@@ -17,9 +17,10 @@ type Row = Record<string, unknown>;
 const isRow = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v);
 
 const CONTACT_KEYS = ["phone", "email", "lineUserId"];
-/** ร้านตั้งช่องติดต่อของลูกค้าเป็นข้อมูลอ่อนไหว และคนนี้ไม่อยู่ในนโยบายที่ดูได้ */
+/** ร้านตั้งช่องติดต่อของลูกค้า/บริษัทเป็นข้อมูลอ่อนไหว และคนนี้ไม่อยู่ในนโยบายที่ดูได้ */
 async function contactHidden(actor: ApiActor): Promise<boolean> {
-  const hidden = await hiddenFieldKeys(crmCtxOf(actor), "contact", crmActorOf(actor)).catch(() => CONTACT_KEYS);
+  const [c, a] = [crmCtxOf(actor), crmActorOf(actor)];
+  const hidden = await Promise.all([hiddenFieldKeys(c, "contact", a), hiddenFieldKeys(c, "company", a)]).then((x) => x.flat(), () => CONTACT_KEYS);
   return hidden.some((k) => CONTACT_KEYS.includes(k));
 }
 
@@ -52,6 +53,12 @@ export const dealAsOnWeb: Filter = async (data, ctx) => {
   return asAllowed({ ...rest, history: rows }, ctx);
 };
 
+/** แถวที่ "ชื่อ" (หลังปิดเบอร์/อีเมลแล้ว) ตรงคำค้น */
+function byNameOnly(rows: Row[], q: unknown): Row[] {
+  const words = thaiSearchVariants(String(q ?? "").trim()).map((w) => w.toLowerCase());
+  return rows.filter((x) => [x.name, x.firstName, x.lastName].some((s) => typeof s === "string" && words.some((w) => s.toLowerCase().includes(w))));
+}
+
 const FOUND_KEYS = [
   "id", "name", "firstName", "lastName", "phone", "email", "jobTitle", "companyId", "companyName", "lifecycleStage", "leadStatus", "scoreBand",
   "ownerUserId", "ownerName", "tags", "marketingOptOut", "lastActivityAt", "createdAt",
@@ -60,11 +67,34 @@ const FOUND_KEYS = [
 export const contactsFound: Filter = async (data, ctx) => {
   const items = isRow(data) && Array.isArray(data.items) ? data.items.filter(isRow) : [];
   let rows = items.map((x) => Object.fromEntries(FOUND_KEYS.filter((k) => k in x).map((k) => [k, x[k]]))) as Row[];
-  if (await contactHidden(ctx.actor)) {
-    const words = thaiSearchVariants(String(ctx.input.q ?? "").trim()).map((w) => w.toLowerCase());
-    rows = (maskPiiDeep(rows) as Row[]).filter((x) => [x.name, x.firstName, x.lastName].some((s) => typeof s === "string" && words.some((w) => s.toLowerCase().includes(w))));
-  }
+  if (await contactHidden(ctx.actor)) rows = byNameOnly(maskPiiDeep(rows) as Row[], ctx.input.q);
   return withoutStaffEmail({ items: rows, nextCursor: null });
+};
+
+/** รายชื่อลูกค้า (`contacts.list`) — ช่องเท่าเดิม · มีคำค้นและดูเบอร์/อีเมลไม่ได้ = เหลือเฉพาะแถวที่ชื่อตรง (หน้าอาจสั้นลง แต่ `nextCursor` ยังเดินต่อได้) */
+export const contactsListed: Filter = async (data, ctx) => {
+  const out = (await asAllowed(data, ctx)) as Row;
+  if (!ctx.input.q || !Array.isArray(out.items) || !(await contactHidden(ctx.actor))) return out;
+  return { ...out, items: byNameOnly(out.items.filter(isRow), ctx.input.q) };
+};
+
+/** ค้นทุกชนิดในครั้งเดียว (`search`) — กลุ่มลูกค้าใช้กติกาเดียวกัน (ไม่มีเบอร์ในคำตอบ แต่ "เจอ" ก็ยืนยันเบอร์ได้) */
+export const everythingFound: Filter = async (data, ctx) => {
+  const out = (await asAllowed(data, ctx)) as Row;
+  if (!Array.isArray(out.contacts) || !(await contactHidden(ctx.actor))) return out;
+  return { ...out, contacts: byNameOnly(out.contacts.filter(isRow), ctx.input.q) };
+};
+
+/** บริษัท: รหัสตัวตนกลางและรหัสผู้ติดต่อบัญชีเป็นของภายใน — หน้าเว็บไม่แสดง */
+const internalIds = (v: unknown): unknown => {
+  if (!isRow(v)) return v;
+  const { partyId: _party, accountContactId: _acc, ...rest } = v;
+  return rest;
+};
+export const companyAsOnWeb: Filter = async (data, ctx) => {
+  if (!isRow(data)) return asAllowed(data, ctx);
+  const out = { ...data, ...("company" in data ? { company: internalIds(data.company) } : {}), ...(Array.isArray(data.items) ? { items: data.items.map(internalIds) } : {}) };
+  return asAllowed(out, ctx);
 };
 
 /** ผู้รับที่เลือกได้ = คนในรายการของ `deals.owners.list` (รับคำเชิญแล้ว + ใช้ CRM ได้) — คนอื่น 422 ข้อความเดียว ไม่บอกว่าเขาเป็นใคร */
@@ -76,3 +106,11 @@ const assignable = (key: string): AppGuard => async ({ actor, input }) => {
   throw crmApiError(422, "validation", th, "The chosen owner is not an active CRM user of this shop.", undefined, [{ path: key, message: th }]);
 };
 export const ownerCanUseCrm = assignable("ownerUserId");
+export const userCanUseCrm = assignable("userId");
+
+/** ที่มาของความยินยอมที่พนักงานบันทึก = STAFF เท่านั้น (เท่าปุ่มเว็บ) — ค่าปริยายของ op คือ "ระบบภายนอก" จึงต้องส่งมาให้ชัด */
+export const recordedByStaff: AppGuard = ({ input }) => {
+  if (input.source === "STAFF") return;
+  const th = "ส่ง source เป็น STAFF — แอปบันทึกความยินยอมในนามพนักงานเท่านั้น";
+  throw crmApiError(422, "validation", th, "Send source: STAFF; the app records consent on behalf of staff only.", undefined, [{ path: "source", message: th }]);
+};

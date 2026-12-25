@@ -2,7 +2,7 @@
 
 <!-- Generated from the operation registry (src/lib/modules/crm/api/registry.ts) by `pnpm exec tsx scripts/gen-crm-api-docs.mts`. Do not edit by hand: fitness F13.11 fails when this file and the generator disagree. -->
 
-Base URL: `https://shark.in.th/api/v1/crm` · OpenAPI 3.1: `https://shark.in.th/api/v1/crm/openapi.json` (no key needed) · manifest: `https://shark.in.th/api/v1/crm/manifest.json` · 134 operations (61 read, 56 write, 17 danger) + 16 customer-portal operations · 90 AI tools.
+Base URL: `https://shark.in.th/api/v1/crm` · OpenAPI 3.1: `https://shark.in.th/api/v1/crm/openapi.json` (no key needed) · manifest: `https://shark.in.th/api/v1/crm/manifest.json` · 141 operations (62 read, 60 write, 19 danger) + 16 customer-portal operations · 90 AI tools.
 
 ## Conventions
 
@@ -124,6 +124,8 @@ Query:
 | `contacts.convert` | `POST /contacts/{id}/convert` | write | `crm.contact.convert` | Convert a lead: optionally make them a member, link or create a company and open a deal. The Idempotency-Key makes a retry return the same result. |
 | `contacts.merge` | `POST /contacts/{id}/merge` | **danger** | `crm.contact.merge` | Merge another contact (mergeId) into this one; deals, activities, companies and records move over. Needs confirm: true and a reason. |
 | `scoring.explain` | `GET /contacts/{id}/score` | read | `crm.contact.read` | Why this contact has the score it has: the current score, the band (HOT, WARM, COLD) and the latest points that still count, each with its Thai reason, the rule behind it and when it expires. A contact this key cannot see answers 404. |
+| `contacts.restore` | `POST /contacts/{id}/restore` | **danger** | `crm.contact.delete` | Bring an archived contact back to the lists. Needs confirm: true and a reason. |
+| `contacts.consents.set` | `PUT /contacts/{id}/consents` | write | `crm.contact.update` | Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent. |
 
 #### `GET /contacts` — contacts.list
 
@@ -357,6 +359,28 @@ Query:
 | --- | --- | --- | --- |
 | `limit` | integer |  | <= 50 |
 
+#### `POST /contacts/{id}/restore` — contacts.restore
+
+Bring an archived contact back to the lists. Needs confirm: true and a reason. (กู้คืนผู้ติดต่อ)
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `reason` | string | yes | max 500 chars, min 5 |
+| `confirm` | boolean `true` | yes | checked before the schema |
+
+#### `PUT /contacts/{id}/consents` — contacts.consents.set
+
+Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent. (ตั้งความยินยอมรายช่องทาง)
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `channel` | string | yes | max 40 chars, min 1 |
+| `granted` | boolean | yes |  |
+
 ### Companies
 
 | Operation | Method and path | Kind | Scope | Summary |
@@ -371,6 +395,8 @@ Query:
 | `companies.contacts.remove` | `DELETE /companies/{id}/contacts/{contactId}` | write | `crm.company.update` | Unlink a contact from the company (the contact itself is kept). |
 | `companies.archive` | `POST /companies/{id}/archive` | **danger** | `crm.company.delete` | Archive a company (hidden from lists; contacts, deals and history are kept). Needs confirm: true and a reason. |
 | `companies.merge` | `POST /companies/{id}/merge` | **danger** | `crm.company.merge` | Merge another company (mergeId) into this one; contacts, deals and records move over. Needs confirm: true and a reason. |
+| `companies.restore` | `POST /companies/{id}/restore` | **danger** | `crm.company.delete` | Bring an archived company back to the lists. A tax id now used by another active company answers 409. Needs confirm: true and a reason. |
+| `companies.setParent` | `PUT /companies/{id}/parent` | write | `crm.company.update` | Set the parent company (a company of this CRM system), or null for none. A loop is refused. |
 
 #### `GET /companies` — companies.list
 
@@ -501,6 +527,27 @@ Body:
 | `reason` | string | yes | max 500 chars, min 5 |
 | `confirm` | boolean `true` | yes | checked before the schema |
 
+#### `POST /companies/{id}/restore` — companies.restore
+
+Bring an archived company back to the lists. A tax id now used by another active company answers 409. Needs confirm: true and a reason. (กู้คืนบริษัท)
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `reason` | string | yes | max 500 chars, min 5 |
+| `confirm` | boolean `true` | yes | checked before the schema |
+
+#### `PUT /companies/{id}/parent` — companies.setParent
+
+Set the parent company (a company of this CRM system), or null for none. A loop is refused. (ตั้งบริษัทแม่)
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `parentCompanyId` | string \| null | yes | max 64 chars, min 1 |
+
 ### Deals and pipelines
 
 | Operation | Method and path | Kind | Scope | Summary |
@@ -529,6 +576,7 @@ Body:
 | `deals.stageFields.list` | `GET /deals/stage-fields` | read | `crm.deal.read` | Label and type of every key a stage may require (requireFields, LINES, QUOTATION). fillable = true means the value can be sent in requireFieldsValues of the stage move; false means it must be changed on the deal itself first. |
 | `deals.owners.list` | `GET /deals/owners` | read | `crm.deal.read` | The people who can own CRM records: accepted members of this shop who can use the CRM. Id and display name only; me marks the caller. No staff phone or e-mail. |
 | `deals.reopen` | `POST /deals/{id}/reopen` | **danger** | `crm.deal.reassign` | Reopen a won or lost deal at an open stage (the first one unless stageId is given). Managers and owners only (API keys: the admin bundle). Needs confirm: true and a reason. |
+| `deals.pipeline.set` | `PUT /deals/{id}/pipeline` | write | `crm.deal.reassign` | Move an open deal to another pipeline (it lands on that pipeline's first open stage). Managers and owners only (API keys: the admin bundle). |
 
 #### `GET /deals` — deals.list
 
@@ -812,6 +860,16 @@ Body:
 | `reason` | string | yes | max 500 chars, min 5 |
 | `confirm` | boolean `true` | yes | checked before the schema |
 
+#### `PUT /deals/{id}/pipeline` — deals.pipeline.set
+
+Move an open deal to another pipeline (it lands on that pipeline's first open stage). Managers and owners only (API keys: the admin bundle). (ย้ายดีลไปสายงานอื่น)
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `pipelineId` | string | yes | max 64 chars, min 1 |
+
 ### Activities and calendar
 
 | Operation | Method and path | Kind | Scope | Summary |
@@ -826,6 +884,8 @@ Body:
 | `activities.due.list` | `GET /activities/due` | read | `crm.activity.read` | Tasks and appointments that are waiting: status pending (default), today, week or overdue. Same list and same visibility as GET /activities?status=... - this door only fixes the filter so one call answers 'what is due'. |
 | `activities.taskCard.open` | `POST /activities/{id}/task-card` | write | `crm.activity.create` | Open (or reuse) a task-board card for one CRM activity on a board the caller can see; the card links back to the deal, contact and company of the activity. |
 | `activities.update` | `PATCH /activities/{id}` | write | `crm.activity.create` | Edit an activity: title, body, outcome, pin a note, or the colleagues mentioned in a note. Only the activity's owner (or a manager) may edit it. Send only what changes. |
+| `activities.calls.prompt` | `GET /activities/calls/prompt` | read | `crm.activity.create` | What a call-log sheet needs: the contact's name, the deal (when dealId is given), the shop's call outcomes and the directions. No phone number. |
+| `activities.calls.log` | `POST /activities/calls` | write | `crm.activity.create` | Log one phone call on a contact, deal or company: direction, outcome (from the shop's list), length and note, optionally with a follow-up task. Without startAt the call is taken to have just ended. No audio file. |
 
 #### `GET /activities` — activities.list
 
@@ -967,6 +1027,36 @@ Body:
 | `outcome` | string \| null |  | max 60 chars |
 | `pinned` | boolean \| null |  |  |
 | `mentions` | string[] \| null |  | max 20 items |
+
+#### `GET /activities/calls/prompt` — activities.calls.prompt
+
+What a call-log sheet needs: the contact's name, the deal (when dealId is given), the shop's call outcomes and the directions. No phone number. (ข้อมูลแผ่นบันทึกสาย)
+
+Query:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `contactId` | string | yes | max 64 chars, min 1 |
+| `dealId` | string |  | max 64 chars, min 1 |
+
+#### `POST /activities/calls` — activities.calls.log
+
+Log one phone call on a contact, deal or company: direction, outcome (from the shop's list), length and note, optionally with a follow-up task. Without startAt the call is taken to have just ended. No audio file. (บันทึกสาย)
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `contactId` | string \| null |  | max 64 chars, min 1 |
+| `dealId` | string \| null |  | max 64 chars, min 1 |
+| `companyId` | string \| null |  | max 64 chars, min 1 |
+| `direction` | `IN` \| `OUT` | yes |  |
+| `outcome` | string | yes | max 60 chars, min 1 |
+| `durationSec` | integer \| null |  | <= 86400 |
+| `startAt` | string \| null |  | max 40 chars |
+| `body` | string \| null |  | max 8000 chars |
+| `remindAt` | string \| null |  | max 40 chars |
+| `nextTask` | object \| null |  |  |
 
 ### Custom objects and records
 
@@ -2123,7 +2213,7 @@ These operations are designed but not registered yet; calling them answers 404. 
 | Work order | Area | Planned operations |
 | --- | --- | --- |
 | C1.11 / C2.11 | Contacts | `contacts.setLifecycle`, `contacts.timeline`, `contacts.duplicates.dismiss`, `contacts.import.status` |
-| C2.11 | Companies | `companies.setParent`, `companies.contacts.setPrimary`, `companies.contacts.setRole`, `companies.import.start`, `companies.importFromAccount`, `companies.outstanding` |
+| C2.11 | Companies | `companies.contacts.setPrimary`, `companies.contacts.setRole`, `companies.import.start`, `companies.importFromAccount`, `companies.outstanding` |
 | C2.11 | Deals | `deals.setCollaborators`, `deals.history`, `stages.upsert`, `lostReasons.list` |
 | C2.11 | Activities | `activities.outcomes`, `activities.transcribe` |
 | C2.11 | E-mail | `emails.attach`, `emails.sendTest`, `emails.domain.status` |
