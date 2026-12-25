@@ -27,6 +27,7 @@ import { entityLabel, statusLabel } from "@/lib/modules/approval/labels";
 import { getIntegrations, type KanbanIntegrations } from "@/lib/modules/kanban/integrations";
 import { createCardFromExternal } from "@/lib/modules/kanban/links";
 import { moveCard } from "@/lib/modules/kanban/moves";
+import { approvalCardTitle, leaveCardTitle } from "./hr-card-titles";
 import type { KanbanActor, KanbanCtx, KanbanLinkKind, KanbanLinkRole } from "@/lib/modules/kanban/types";
 
 /** รูปของ event ที่ consumer ส่งเข้ามา (ตรงกับ `OutboxHandler` ของ `core/outbox`) */
@@ -330,7 +331,7 @@ export async function onApprovalSubmitted(evt: BridgeEvent): Promise<void> {
   const assignee = (await memberExists(evt.tenantId, req.requestedById)) ? [req.requestedById] : [];
   await createCardFromExternal(systemCtx(evt.tenantId, target.systemId), {
     boardId,
-    title: `คำขออนุมัติ: ${entityLabel(req.entityType)}${amount}`,
+    title: approvalCardTitle(entityLabel(req.entityType), amount),
     assigneeUserIds: assignee,
     sourceType: "AUTOMATION",
     sourceKey: `approval:${req.id}`,
@@ -413,7 +414,7 @@ export async function onLeaveSubmitted(evt: BridgeEvent): Promise<void> {
 
   await createCardFromExternal(systemCtx(evt.tenantId, target.systemId), {
     boardId,
-    title: `หาคนแทน: ${leave.employee.name} ลา${kind} ${bkkDayLabel(leave.fromDate)}–${bkkDayLabel(leave.toDate)}`,
+    title: leaveCardTitle(leave.employee.name, kind, `${bkkDayLabel(leave.fromDate)}–${bkkDayLabel(leave.toDate)}`),
     dueAt: bkkMorning(leave.fromDate, -1),
     assigneeUserIds: managerId ? [managerId] : [],
     sourceType: "AUTOMATION",

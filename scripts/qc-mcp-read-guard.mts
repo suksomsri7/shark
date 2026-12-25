@@ -1,0 +1,279 @@
+// QC — ใบ B2b: ปิดช่องอ่านของผู้ช่วย/MCP (RG-*) · เกณฑ์: ledger/native-plan/base/B2-WORKORDER.md แถว B2b (G1 G2 G3) + ข้อ 3.7
+//   RG-1…6  G3: คนที่มองไม่เห็นบอร์ด (เชื่อมผ่าน OAuth จริง) ต้องไม่ได้ชื่อการ์ด/บอร์ด/คอลัมน์จากคำตอบหรือสรุปข้อเสนอ และแยก "มองไม่เห็น" กับ "ไม่มีจริง" ไม่ออก
+//   RG-7    เจ้าของ (OAuth) และคีย์ API ได้คำตอบเท่าเดิม
+//   RG-8    G1: คำสั่งอ่านชั้น ≥ 3 เป็นข้อเสนอ · เครื่องมืออ่านที่เปิดอยู่วันนี้คงเดิมทุกตัวผ่านรายชื่อยกเว้น
+//   RG-9    G2: agent ในนามคน ≠ คนกดเอง · เข็มขัดใน runOpAsActor
+//   RG-10   REST คีย์และประตูแอปไม่เปลี่ยน · RG-11 คีย์ที่ผูกระบบ: งานของฉันเฉพาะระบบนั้น (ร4)
+// ร้านชั่วคราวของตัวเอง ลบเมื่อจบ · รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-mcp-read-guard.mts
+process.env.SHARK_AI_MOCK = "1";
+process.env.LEKA_OAUTH_ORIGIN = "http://127.0.0.1:3999";
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
+accEnv.loadQcEnv();
+import { randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
+
+if (process.argv[2] === "--lifted") {
+  const { LEGACY_READ_TOOLS } = (await import("@/lib/api/risk" as string)) as Any;
+  (LEGACY_READ_TOOLS.kanban as Set<string> | undefined)?.delete("automation.rules.list");
+  const { KANBAN_RISK } = (await import("@/lib/modules/kanban/api/risk-tiers" as string)) as Any;
+  KANBAN_RISK.rows["automation.rules.list"] = { tier: 4, why: "ข้อสอบ" };
+  const route = (await import("@/app/api/v1/mcp/route" as string)) as Any;
+  const send = async (method: string, params: Any) =>
+    (await route.POST(new Request("http://127.0.0.1:3999/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${process.env.RG_TOKEN}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }))).text() as Promise<string>;
+  const def = JSON.parse(await send("tools/list", {})).result?.tools?.find((t: Any) => t.name === "kanban_list_rules");
+  console.log(`LIFTED ${JSON.stringify({ def, call: await send("tools/call", { name: "kanban_list_rules", arguments: { boardId: process.argv[3] } }) })}`);
+  process.exit(0);
+}
+
+const { prisma } = await import("@/lib/core/db");
+const P = prisma as Any;
+const cks: { id: string; ok: boolean }[] = [];
+const cut = (v: unknown, n = 900) => (typeof v === "string" ? v : JSON.stringify(v) ?? String(v)).slice(0, n);
+const chk = (id: string, n: string, ok: boolean, act: unknown = "") => {
+  cks.push({ id: `RG-${id}`, ok });
+  console.log(`  ${ok ? "✅" : "❌"} [RG-${id}] ${n}${ok ? "" : ` — act ${cut(act)}`}`);
+};
+const rand = randomBytes(4).toString("hex");
+const TAG = `qc-rg-${rand}`;
+const SECRET = `ลับสุดยอด${rand}`;
+const TENANTS: string[] = [];
+const USERS: string[] = [];
+
+try {
+  const kops = (await import("@/lib/ai/kanban-ops" as string)) as Any;
+  const { runOpAsActor } = (await import("@/lib/api/run" as string)) as Any;
+  const risk = (await import("@/lib/api/risk" as string)) as Any;
+  const { KANBAN_OPS } = (await import("@/lib/modules/kanban/api/registry" as string)) as Any;
+  const { issueTokens } = (await import("@/lib/oauth/tokens" as string)) as Any;
+  const oc = (await import("@/lib/oauth/config" as string)) as Any;
+  const mcp = (await import("@/app/api/v1/mcp/route" as string)) as Any;
+  const { createSystem } = (await import("@/lib/modules/system/service" as string)) as Any;
+  const { createCard } = (await import("@/lib/modules/kanban/service" as string)) as Any;
+  const { setIntegrations } = (await import("@/lib/modules/kanban/integrations" as string)) as Any;
+  const ak = (await import("@/lib/api-keys/service" as string)) as Any;
+  const { KANBAN_SCOPE_KEYS } = (await import("@/lib/api-keys/scopes" as string)) as Any;
+  const kop = (id: string) => KANBAN_OPS.find((o: Any) => o.id === id)!;
+
+  // ═══ ร้าน: บอร์ดเปิด (V) + บอร์ดส่วนตัว (S) ที่พนักงานมองไม่เห็น · เลขการ์ดซ้ำกันโดยตั้งใจ ═══
+  const T = (await P.tenant.create({ data: { name: `QC RG ${rand}`, slug: TAG } })).id as string;
+  TENANTS.push(T);
+  const mkUser = async (s: string, role: string, permissions: Any) => {
+    const u = await P.user.create({ data: { email: `${TAG}-${s}@qc.invalid`, name: `คน ${s} ${rand}` } });
+    USERS.push(u.id);
+    await P.membership.create({ data: { userId: u.id, tenantId: T, role, permissions, unitAccess: ["*"], acceptedAt: new Date(Date.now() - 60_000) } });
+    return u.id as string;
+  };
+  const OWNER = await mkUser("owner", "OWNER", {});
+  const STAFF = await mkUser("staff", "STAFF", Object.fromEntries(["ai.chat.send", "kanban.board.read", "kanban.card.create", "kanban.card.update", "kanban.card.move", "kanban.card.delete", "kanban.card.comment", "kanban.label.manage"].map((k) => [k, true])));
+  await createSystem(T, "KANBAN", `บอร์ดงาน ${rand}`);
+  const SYS = (await P.appSystem.findFirst({ where: { tenantId: T, type: "KANBAN" } })).id as string;
+  const mkBoard = async (name: string, visibility: string) => {
+    const b = await P.kanbanBoard.create({ data: { tenantId: T, systemId: SYS, name, visibility } });
+    const c = await P.kanbanColumn.create({ data: { tenantId: T, systemId: SYS, boardId: b.id, name: `คอลัมน์${name}`, sortOrder: 0, position: "a0" } });
+    return { id: b.id as string, col: c.id as string };
+  };
+  const V = await mkBoard(`เปิด${rand}`, "TENANT");
+  const S = await mkBoard(`บอร์ด${SECRET}`, "PRIVATE");
+  const mkCard = async (col: string, title: string) => createCard({ tenantId: T, systemId: SYS, columnId: col, title, createdById: OWNER });
+  const openCard = await mkCard(V.col, `งานเปิด${rand}`);
+  const hidden = [await mkCard(S.col, `การ์ด${SECRET}ก`), await mkCard(S.col, `การ์ด${SECRET}ข`)];
+  chk("0", "ตัวเทียบ: เลขการ์ดของสองบอร์ดชนกัน และบอร์ดลับมีเลขที่บอร์ดเปิดไม่มี", openCard.cardNo === 1 && hidden[0].cardNo === 1 && hidden[1].cardNo === 2, [openCard.cardNo, hidden.map((c: Any) => c.cardNo)]);
+
+  // ═══ การเชื่อม OAuth ของสองคน + คีย์ API ═══
+  const resource = oc.mcpResource(oc.oauthOrigin().origin);
+  const connect = async (userId: string) => {
+    const g = await P.mcpOAuthGrant.create({ data: { tenantId: T, userId, clientId: `lkc_${TAG}`, clientName: "QC", redirectHost: "127.0.0.1", scope: oc.SCOPE_FULL, resource, skills: ["tasks", "chat"] } });
+    return (await issueTokens(P, { grantId: g.id, tenantId: T, clientId: g.clientId, scope: g.scope, resource })).access_token as string;
+  };
+  const tStaff = await connect(STAFF);
+  const tOwner = await connect(OWNER);
+  const key = await ak.createApiKey({ tenantId: T, actorUserId: OWNER }, "คีย์ข้อสอบ", { scopes: [...KANBAN_SCOPE_KEYS], systemId: SYS });
+  await P.apiKey.update({ where: { id: key.id }, data: { mcpEnabledAt: new Date() } });
+  const rpc = async (bearer: string, method: string, params: Any) => {
+    const r = (await mcp.POST(new Request(`${resource}`, { method: "POST", headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }))) as Response;
+    return (await r.text()) as string;
+  };
+  const tool = (bearer: string, name: string, args: Any) => rpc(bearer, "tools/call", { name, arguments: args });
+  const lastProposal = () => P.aiProposal.findFirst({ where: { tenantId: T }, orderBy: { createdAt: "desc" } });
+  const isProposal = (s: string) => /proposalId/.test(s);
+
+  // ═══ RG-1 ตัวเทียบ: ของที่มองเห็นยังได้ชื่อครบ ═══
+  const okId = await tool(tStaff, "kanban_update_card", { cardId: openCard.id, title: "ชื่อใหม่" });
+  const okNo = await tool(tStaff, "kanban_set_due", { cardNo: 1, boardName: `เปิด${rand}`, dueAt: "2030-01-01T00:00:00.000Z" });
+  const okCol = await tool(tStaff, "kanban_move_card", { cardId: openCard.id, toColumnId: V.col });
+  chk("1", "ตัวเทียบ: การ์ด/บอร์ด/คอลัมน์ที่มองเห็น → ข้อเสนอมีชื่อครบ", [okId, okNo, okCol].every((s) => isProposal(s) && s.includes(`งานเปิด${rand}`)) && okCol.includes(`คอลัมน์เปิด${rand}`), [okId, okNo, okCol]);
+
+  // ═══ RG-2 รหัสการ์ด/บอร์ดที่มองไม่เห็น ═══
+  const ghost = `c${randomBytes(12).toString("hex")}`;
+  const norm = (s: string) => s.replace(/(\\?"proposalId\\?":\\?")[^"\\]+/g, "$1<p>").replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d[\d:.Z]*/g, "<t>").replaceAll(ghost, "<id>").replaceAll(hidden[0].id, "<id>").replaceAll(S.id, "<id>").replaceAll(S.col, "<id>");
+  const leaks: string[] = [];
+  const differs: string[] = [];
+  const stored: string[] = [];
+  const attack = async (label: string, name: string, args: (id: string) => Any, real: string) => {
+    const a = await tool(tStaff, name, args(real));
+    const row = isProposal(a) ? await lastProposal() : null;
+    const b = await tool(tStaff, name, args(ghost));
+    if (a.includes(SECRET)) leaks.push(`${label}: ${cut(a, 250)}`);
+    if (norm(a) !== norm(b)) differs.push(`${label}: ${cut(norm(a), 200)} ≠ ${cut(norm(b), 200)}`);
+    if (row && `${row.summary}${JSON.stringify(row.payload ?? row.payloadJson ?? "")}`.includes(SECRET)) stored.push(label);
+  };
+  const H = hidden[0].id as string;
+  await attack("set_due", "kanban_set_due", (id) => ({ cardId: id, dueAt: null }), H);
+  await attack("update", "kanban_update_card", (id) => ({ cardId: id, title: "x" }), H);
+  await attack("move", "kanban_move_card", (id) => ({ cardId: id, toColumnId: V.col }), H);
+  await attack("archive", "kanban_archive_card", (id) => ({ cardId: id, reason: "ลองดูว่าได้อะไร" }), H);
+  await attack("complete", "kanban_complete_card", (id) => ({ cardId: id }), H);
+  await attack("assign", "kanban_assign_card", (id) => ({ cardId: id, userIds: [] }), H);
+  await attack("labels", "kanban_set_labels", (id) => ({ cardId: id, labelIds: [] }), H);
+  await attack("comment", "kanban_add_comment", (id) => ({ cardId: id, body: "x" }), H);
+  await attack("checklist", "kanban_add_checklist", (id) => ({ cardId: id, title: "x" }), H);
+  await attack("detail", "kanban_card_detail", (id) => ({ cardId: id }), H);
+  await attack("board→create", "kanban_create_card", (id) => ({ boardId: id, columnId: id === ghost ? ghost : S.col, title: "x" }), S.id);
+  await attack("board→get", "kanban_get_board", (id) => ({ boardId: id }), S.id);
+  await attack("column", "kanban_move_card", (id) => ({ cardId: openCard.id, toColumnId: id }), S.col);
+  chk("2.1", "รหัสของที่มองไม่เห็น (13 แบบ) → คำตอบไม่มีชื่อการ์ด/บอร์ด/คอลัมน์", leaks.length === 0, leaks);
+  chk("2.2", "มองไม่เห็น = ไม่มีจริง: คำตอบเหมือนกันทุกตัวอักษรกับรหัสที่ไม่มี", differs.length === 0, differs);
+  chk("2.3", "แถวข้อเสนอที่เก็บไว้ก็ไม่มีชื่อ", stored.length === 0, stored);
+
+  // ═══ RG-3 ไล่เลขการ์ด + เดาชื่อบอร์ด ═══
+  const due = (a: Any) => tool(tStaff, "kanban_set_due", { ...a, dueAt: null });
+  const det = (a: Any) => tool(tStaff, "kanban_card_detail", a);
+  const bad3: string[] = [];
+  for (const f of [due, det]) {
+    const real = await f({ cardNo: 2 });
+    const none = await f({ cardNo: 999 });
+    if (real.includes(SECRET) || real.replaceAll("#2", "#n") !== none.replaceAll("#999", "#n")) bad3.push(`เลขล้วน: ${cut(real, 200)} | ${cut(none, 200)}`);
+    const guess = await f({ cardNo: 1, boardName: `บอร์ด${SECRET}` });
+    const fake = await f({ cardNo: 1, boardName: `บอร์ดไม่มีจริง${rand}` });
+    if (guess.replaceAll(`บอร์ด${SECRET}`, "<b>") !== fake.replaceAll(`บอร์ดไม่มีจริง${rand}`, "<b>")) bad3.push(`เดาชื่อ: ${cut(guess, 200)} | ${cut(fake, 200)}`);
+    const part = await f({ cardNo: 2, boardName: "บอร์ด" });
+    if (part.includes(SECRET) || isProposal(part)) bad3.push(`ชื่อบางส่วน: ${cut(part, 200)}`);
+  }
+  chk("3.1", "ไล่เลขการ์ด/เดาชื่อบอร์ดลับ → ตอบเหมือนไม่มีจริง (ตั้งกำหนดส่ง + อ่านการ์ด)", bad3.length === 0, bad3);
+  const both = await due({ cardNo: 1 });
+  chk("3.2", "เลขที่ซ้ำกับบอร์ดลับ → ได้ใบที่มองเห็น ไม่ใช่ \"มีอยู่ในหลายบอร์ด\"", isProposal(both) && both.includes(`งานเปิด${rand}`), both);
+
+  // ═══ RG-4 สร้างงานจากแชท ═══
+  const chatSys = (await P.appSystem.create({ data: { tenantId: T, type: "CHAT", name: "แชท" } })).id;
+  const contact = await P.chatContact.create({ data: { tenantId: T, systemId: chatSys, channel: "LINE", externalUserId: TAG, displayName: "คุณลูกค้า" } });
+  const conv = await P.chatConversation.create({ data: { tenantId: T, systemId: chatSys, channel: "LINE", contactId: contact.id, status: "OPEN" } });
+  await P.chatMessage.create({ data: { tenantId: T, systemId: chatSys, conversationId: conv.id, direction: "IN", type: "TEXT", body: "ขอราคาหน่อยค่ะ", createdAt: new Date() } });
+  await setIntegrations({ tenantId: T, systemId: SYS, actorUserId: OWNER }, { userId: OWNER, role: "OWNER", unitAccess: ["*"], permissions: {} }, { openTaskFromChat: { enabled: true, boardId: S.id, columnId: S.col } });
+  const viewer = (userId: string, role: string, permissions: Any = { "kanban.*": true }) => ({ userId, membership: { role, unitAccess: ["*"], permissions } });
+  const chat = (args: Any, v: Any) => kops.runKanbanTool(T, "kanban_card_from_chat", { conversationId: conv.id, ...args }, { systemId: SYS, ...(v ? { viewer: v } : {}) });
+  const c1 = await chat({ boardName: "บอร์ด" }, viewer(STAFF, "STAFF"));
+  const c0 = await chat({ boardName: "ไม่มีเลย" }, viewer(STAFF, "STAFF"));
+  const c2 = await chat({}, viewer(STAFF, "STAFF"));
+  const c3 = await chat({ columnName: "คอลัมน์" }, viewer(STAFF, "STAFF"));
+  const c4 = await chat({}, viewer(OWNER, "OWNER", {}));
+  const c5 = await chat({}, null);
+  chk("4.1", "งานจากแชท: เดาชื่อบอร์ดลับ = ไม่พบ เหมือนบอร์ดที่ไม่มี", c1.mode === "error" && c0.mode === "error" && c1.error.replace("บอร์ดชื่อ \"บอร์ด\"", "X") === c0.error.replace("บอร์ดชื่อ \"ไม่มีเลย\"", "X"), [c1, c0]);
+  chk("4.2", "บอร์ดปลายทางของร้านที่คนนี้มองไม่เห็น → ปฏิเสธ ไม่บอกชื่อ (B2-R1 ข้อ R1-3) · เดาชื่อคอลัมน์ไม่ได้", c2.mode === "error" && !c2.error.includes(SECRET) && c3.mode === "error" && c3.error === c2.error, [c2, c3]);
+  chk("4.3", "ตัวเทียบ: เจ้าของและคีย์ API ยังเห็นชื่อบอร์ด", c4.mode === "propose" && c4.summary.includes(SECRET) && c5.mode === "propose" && c5.summary.includes(SECRET), [c4, c5]);
+
+  // ═══ RG-7 เจ้าของ / คีย์ API เท่าเดิม ═══
+  const o7 = await tool(tOwner, "kanban_set_due", { cardId: H, dueAt: null });
+  const o7n = await tool(tOwner, "kanban_set_due", { cardNo: 2, dueAt: null });
+  const k7 = await tool(key.rawKey, "kanban_set_due", { cardNo: 2, boardName: `บอร์ด${SECRET}`, dueAt: null });
+  const k7c = await tool(key.rawKey, "kanban_move_card", { cardId: H, toColumnId: S.col });
+  chk("7", "เจ้าของ (OAuth) และคีย์ API: ยังเห็นทุกบอร์ดและได้ชื่อเหมือนเดิม", [o7, o7n, k7, k7c].every((s) => isProposal(s) && s.includes(SECRET)), [o7, o7n, k7, k7c]);
+
+  // ═══ RG-8 คำสั่งอ่านชั้น ≥ 3 ═══
+  const changed: string[] = [];
+  let reads = 0;
+  for (const m of ["kanban", "member", "crm", "account", "pos", "hr"]) {
+    const ops = ((await import(`@/lib/modules/${m}/api/registry` as string)) as Any)[`${m.toUpperCase()}_OPS`] as Any[];
+    for (const o of ops.filter((x) => x.tool)) {
+      if (o.kind === "read") reads += 1;
+      if (risk.needsProposal(m, o) !== (o.kind !== "read")) changed.push(`${m}:${o.id}`);
+    }
+  }
+  chk("8.1", `เครื่องมือที่เปิดอยู่วันนี้ทุกตัว (อ่าน ${reads}) คงทางเดิม: อ่าน = ทันที · เขียน = ข้อเสนอ`, reads > 300 && changed.length === 0, changed);
+  chk("8.2", "อ่านชั้น 4 / ไม่ประกาศ ที่ไม่อยู่ในรายชื่อยกเว้น = ข้อเสนอ · อ่านชั้น 1–2 = ทันที", risk.needsProposal("kanban", kop("boards.export.csv")) && risk.needsProposal("kanban", kop("boards.email.get")) && risk.needsProposal("member", { id: "ของใหม่", kind: "read" }) && !risk.needsProposal("kanban", kop("boards.get")) && !risk.needsProposal("x", { id: "a", kind: "read", risk: { tier: 2, why: "x" } }) && !risk.needsProposal("x", { id: "toString", kind: "read", risk: { tier: 1, why: "x" } }) && risk.needsProposal("toString", { id: "length", kind: "read" }));
+  // เครื่องมืออ่านชั้น 4 ของจริง (kanban_list_rules) เมื่อผู้คุมถอดออกจากรายชื่อยกเว้น
+  const URL_SECRET = `https://hook.example/${SECRET}`;
+  await P.automationRule.create({ data: { tenantId: T, systemId: SYS, boardId: V.id, name: "กฎ", kind: "RULE", event: "kanban.card.created", actionType: "NOTIFY", enabled: false, conditions: [], actions: [{ type: "webhook", params: { url: URL_SECRET } }] } });
+  const before = await tool(tOwner, "kanban_list_rules", { boardId: V.id });
+  chk("8.3", "ชั้น 1: kanban_list_rules ตอบทันที ไม่ใช่ข้อเสนอ และแม้เจ้าของก็ไม่เห็นที่อยู่เว็บฮุคเต็มทาง MCP (B2-R1 ข้อ R1-2)", !isProposal(before) && before.includes("กฎ") && before.includes("hook.example") && !before.includes(SECRET) && !before.includes(encodeURIComponent(SECRET)), before);
+  // โพรเซสใหม่ที่ตั้งชั้นเป็น 4 ก่อนโหลดทะเบียนเครื่องมือ = สภาพจริงของเครื่องมืออ่านชั้น 4 (ป้ายเครื่องมือ · ห้องของการเชื่อม · ข้อเสนอ ครบทาง)
+  const child = spawnSync("pnpm", ["exec", "tsx", "scripts/qc-mcp-read-guard.mts", "--lifted", V.id], { encoding: "utf8", env: { ...process.env, RG_TOKEN: tOwner } });
+  const lifted = JSON.parse(/^LIFTED (.*)$/m.exec(child.stdout)?.[1] ?? "{}") as { def?: Any; call?: string };
+  const row = await lastProposal();
+  chk("8.4", "เครื่องมืออ่านชั้น 4: เครื่องมือบอกว่าเป็นข้อเสนอ · เรียกแล้วได้ข้อเสนอ ไม่มีที่อยู่ลับทั้งในคำตอบและในแถว", lifted.def?.annotations?.readOnlyHint === false && isProposal(lifted.call ?? "") && !(lifted.call ?? SECRET).includes(SECRET) && row?.kind === "kanban.automation.rules.list" && !JSON.stringify(row).includes(SECRET), [lifted, child.stderr?.slice(-300)]);
+  const ruleOp = kop("automation.rules.list");
+  const tier1 = ruleOp.risk;
+  ruleOp.risk = { tier: 4, why: "ข้อสอบ" };
+  const exempt = risk.LEGACY_READ_TOOLS.kanban as Set<string> | undefined;
+  const wasExempt = exempt?.delete("automation.rules.list") === true;
+  const access8 = kops.kanbanKindAccess()["kanban.automation.rules.list"];
+  const note = await kops.dispatchKanbanKind({ role: "OWNER", unitAccess: ["*"], permissions: {} }, T, `${TAG}-p`, "kanban.automation.rules.list", row?.payload, OWNER).catch((e: Error) => `ล้ม ${e.message}`);
+  ruleOp.risk = tier1;
+  if (wasExempt) exempt!.add("automation.rules.list");
+  chk("8.5", "คนยืนยันแล้ว: ตรวจสิทธิ์ของคำสั่งนั้น · ข้อความผลบอกแค่ว่าเสร็จ ไม่มีข้อมูลที่อ่าน", access8?.action === "kanban.board.read" && /เรียบร้อยแล้ว$/.test(note) && !note.includes(SECRET), [access8, note]);
+
+  // ═══ RG-9 agent ≠ คน ═══
+  const person = kops.userActor(T, SYS, { role: "OWNER", unitAccess: ["*"], permissions: {} }, OWNER);
+  const agent = { ...person, via: "assistant" };
+  const pure = { ...person, kind: "assistant", via: undefined };
+  const run = async (id: string, actor: Any, params: Any = {}, input: Any = {}) => runOpAsActor(kop(id), actor, { input, params, requestId: TAG }).then(() => "ok", (e: Any) => e.code ?? e.message);
+  const belt = [await run("boards.export.csv", agent, { id: V.id }), await run("settings.apiKeys.list", agent), await run("cards.archive", agent, { id: openCard.id }, { reason: "ทดสอบ" }), await run("cards.move", pure, { id: openCard.id }, { toColumnId: V.col })];
+  chk("9.1", "เข็มขัด: agent รันคำสั่งอ่านชั้น 4 หรือคำสั่งเขียนตรง ๆ ไม่ได้ ไม่ว่าผู้เรียกจะลืมตรวจ", belt.every((x) => x === "human_confirmation_required") && (await P.kanbanCard.findUnique({ where: { id: openCard.id } })).status === "ACTIVE", belt);
+  chk("9.2", "ตัวเทียบ: คนยืนยันเอง และคนในแอป รันได้ · agent อ่านชั้น 1 และกฎของบอร์ดได้", [await run("boards.export.csv", person, { id: V.id }), await run("boards.export.csv", { ...person, via: "app" }, { id: V.id }), await run("settings.apiKeys.list", person), await run("boards.get", agent, { id: V.id }), await run("automation.rules.list", agent, { id: V.id })].every((x) => x === "ok"));
+  chk("9.3", "ค่าส่วนตัวที่ต้องเป็นคน (requirePerson): agent ถูกปฏิเสธ · คนผ่าน", (await run("settings.notify.get", agent)) === "person_required" && (await run("settings.notify.get", person)) === "ok", [await run("settings.notify.get", agent)]);
+
+  // ═══ RG-10 REST คีย์ + ประตูแอป ═══
+  const rest = (await import("@/app/api/v1/kanban/[...path]/route" as string)) as Any;
+  const gw = (await import("@/app/api/mobile/v1/[module]/[...path]/route" as string)) as Any;
+  const { issueMobileToken } = (await import("@/lib/mobile/auth" as string)) as Any;
+  const mt = (await issueMobileToken(OWNER, { userAgent: TAG })).token as string;
+  const get = async (h: Any, url: string, auth: string, params: Any, headers: Any = {}) => (await h.GET(new Request(`http://x${url}`, { headers: { authorization: `Bearer ${auth}`, ...headers } }), { params: Promise.resolve(params) })) as Response;
+  const st: number[] = [];
+  for (const p of [`boards/${V.id}/export`, `boards/${V.id}/automation/rules`]) st.push((await get(rest, `/api/v1/kanban/${p}`, key.rawKey, { path: p.split("/") })).status);
+  for (const p of [`boards/${V.id}/export`, "settings/api-keys", "settings/notifications"]) st.push((await get(gw, `/api/mobile/v1/kanban/${p}`, mt, { module: "kanban", path: p.split("/") }, { "x-tenant-id": T, "x-shark-system": SYS })).status);
+  const kr = await get(rest, "/api/v1/kanban/settings/api-keys", key.rawKey, { path: ["settings", "api-keys"] });
+  chk("10", "คีย์ REST และคนในแอป: คำสั่งอ่านชั้น 4 ยังตอบ 200 · คีย์ดูรายการคีย์ยังได้ 403 เดิม", st.every((s) => s === 200) && kr.status === 403, [st, kr.status]);
+
+  // ═══ RG-11 ร4: งานของฉัน — คีย์ที่ผูกระบบได้เฉพาะระบบนั้น (ร้านมีบอร์ดงาน 2 ระบบ) ═══
+  const SYS2 = (await P.appSystem.create({ data: { tenantId: T, type: "KANBAN", name: `บอร์ดงานสอง ${rand}`, active: true } })).id as string;
+  const b2 = await P.kanbanBoard.create({ data: { tenantId: T, systemId: SYS2, name: "สอง", visibility: "TENANT" } });
+  const col2 = await P.kanbanColumn.create({ data: { tenantId: T, systemId: SYS2, boardId: b2.id, name: "ทำ", sortOrder: 0, position: "a0" } });
+  const two = `งานระบบสอง${rand}`;
+  await createCard({ tenantId: T, systemId: SYS2, columnId: col2.id, title: two, assigneeUserId: OWNER, createdById: OWNER });
+  await createCard({ tenantId: T, systemId: SYS, columnId: V.col, title: `งานระบบแรก${rand}`, assigneeUserId: OWNER, createdById: OWNER });
+  const mkKey = async (systemId: string) => {
+    const k = await ak.createApiKey({ tenantId: T, actorUserId: OWNER }, `คีย์ ${systemId}`, { scopes: ["kanban.board.read"], systemId });
+    await P.apiKey.update({ where: { id: k.id }, data: { mcpEnabledAt: new Date() } });
+    return k.rawKey as string;
+  };
+  const key2 = await mkKey(SYS2);
+  const mine2 = [await tool(key2, "kanban_my_tasks", {}), await tool(key2, "kanban_my_tasks", { assignee: `คน owner ${rand}` })];
+  const mine1 = [await tool(key.rawKey, "kanban_my_tasks", {}), await tool(key.rawKey, "kanban_my_tasks", { assignee: `คน owner ${rand}` })];
+  chk("11.1", "คีย์ของระบบที่สอง: เห็นงานของระบบตัวเอง ไม่เห็นงานของระบบแรก (รวมบอร์ดลับ)", mine2.every((s) => s.includes(two) && !s.includes("งานระบบแรก") && !s.includes("งานเปิด") && !s.includes(SECRET)), mine2);
+  chk("11.2", "ตัวเทียบ: คีย์ของระบบแรกและเจ้าของที่ไม่ได้ผูกระบบ ได้ระบบแรกเหมือนเดิม", mine1.every((s) => s.includes(`งานระบบแรก${rand}`) && !s.includes(two)) && (await tool(tOwner, "kanban_my_tasks", {})).includes(`งานระบบแรก${rand}`), mine1);
+  await P.appSystem.update({ where: { id: SYS2 }, data: { active: false } });
+  const off = await tool(key2, "kanban_my_tasks", {});
+  chk("11.3", "ระบบที่คีย์ผูกถูกปิด → ไม่ตกไปใช้ระบบอื่น", !off.includes("งานระบบแรก") && !off.includes(SECRET) && !off.includes("งานเปิด"), off);
+} catch (e) {
+  chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: ${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("qc-mcp-read-guard")).slice(0, 2).join(" ")}` : String(e));
+} finally {
+  await new Promise((r) => setTimeout(r, 1500));
+  const ids = TENANTS;
+  if (ids.length > 0) {
+    let left = ((await P.$queryRawUnsafe(`select c.table_name from information_schema.columns c join information_schema.tables t on t.table_name=c.table_name and t.table_schema=c.table_schema where c.table_schema='public' and c.column_name='tenantId' and t.table_type='BASE TABLE'`)) as Any[]).map((r) => r.table_name as string);
+    for (let pass = 0; pass < 8 && left.length > 0; pass++) {
+      const still: string[] = [];
+      for (const t of left) try { await P.$executeRawUnsafe(`DELETE FROM "${t}" WHERE "tenantId" = ANY($1::text[])`, ids); } catch { still.push(t); }
+      left = still;
+    }
+    try { await P.tenant.deleteMany({ where: { id: { in: ids } } }); await P.user.deleteMany({ where: { id: { in: USERS } } }); } catch { /* รายงานข้างล่าง */ }
+    const [tn, us] = [await P.tenant.count({ where: { id: { in: ids } } }), await P.user.count({ where: { id: { in: USERS } } })];
+    chk("CLEAN", "เก็บกวาดร้านและคนทดสอบครบ", tn === 0 && us === 0, `${left.join(" ")} ${tn} ${us}`);
+  }
+  await prisma.$disconnect();
+}
+const f = cks.filter((c) => !c.ok);
+console.log(`\n===== QC MCP Read Guard (B2b) =====\nผ่าน ${cks.length - f.length}/${cks.length}`);
+console.log(`JSON_SUMMARY ${JSON.stringify({ total: cks.length, passed: cks.length - f.length, findings: f.map((c) => c.id) })}`);
+process.exit(f.length > 0 ? 1 : 0);

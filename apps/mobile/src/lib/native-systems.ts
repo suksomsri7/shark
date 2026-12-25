@@ -11,7 +11,7 @@ import type { NavSystemRow } from "@/src/api/secretary";
 export type NativeSystem = { path: `/${string}`; ready: boolean };
 
 export const NATIVE_SYSTEMS: Record<string, NativeSystem> = {
-  KANBAN: { path: "/kanban", ready: false }, // จอ K4 อยู่บน wip/native-kanban-k4 — เปิดเมื่อรวมแล้ว
+  KANBAN: { path: "/kanban", ready: true },
 };
 
 const SYS_HREF = /^\/app\/sys\/([A-Za-z0-9_-]{1,64})$/;

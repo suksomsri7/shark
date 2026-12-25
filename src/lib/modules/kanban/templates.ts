@@ -39,6 +39,7 @@ type TemplateRow = {
 };
 
 function toDto(row: TemplateRow): BoardTemplateDto {
+  const structure = row.structure as unknown as TemplateStructure;
   return {
     id: row.id,
     tenantId: row.tenantId,
@@ -47,7 +48,7 @@ function toDto(row: TemplateRow): BoardTemplateDto {
     name: row.name,
     description: row.description,
     icon: row.icon,
-    structure: row.structure as unknown as TemplateStructure,
+    structure: Array.isArray(structure?.cards) ? { ...structure, cards: structure.cards.map(({ fromCardId: _from, ...card }) => card) } : structure,
     createdById: row.createdById,
     createdAt: row.createdAt.toISOString(),
   };
@@ -222,7 +223,7 @@ export async function createBoardFromTemplate(
         cardId: card.id,
         actorUserId: actor.userId,
         type: "CARD_CREATED",
-        data: { title: card.title, columnId: col.id, sourceType: "TEMPLATE" },
+        data: { title: card.title, columnId: col.id, sourceType: "TEMPLATE", ...(c.fromCardId ? { copiedFromCardId: c.fromCardId } : {}) },
       });
     }
 
@@ -291,6 +292,7 @@ export async function saveBoardAsTemplate(
         return {
           title: card.title,
           column: c.name,
+          fromCardId: card.id,
           ...(card.description ? { description: card.description } : {}),
           ...(card.cardLabels.length > 0 ? { labels: card.cardLabels.map((cl) => cl.label.name) } : {}),
           ...(items.length > 0 ? { checklist: items } : {}),

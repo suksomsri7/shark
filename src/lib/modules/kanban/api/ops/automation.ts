@@ -24,14 +24,19 @@ import {
   usageThisMonth,
   type KanbanRuleAction,
 } from "../../automation";
-import { kanbanActorOf, kanbanCtxOf } from "../actor";
+import { maskRuleUrls } from "../../webhook-mask";
+import { isAssistantCaller, kanbanActorOf, kanbanCtxOf } from "../actor";
 import { assertKeyScope, hideNotFound } from "../guards";
+import type { ApiActor } from "@/lib/api/actor";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { CARDS_OPS } from "./cards";
 import { CHECKLISTS_OPS } from "./checklists";
 import { COMMENTS_OPS } from "./comments";
 
 const RULE_KINDS = ["RULE", "CARD_BUTTON", "BOARD_BUTTON", "SCHEDULED", "DUE_DATE"] as const;
+
+/** ผลของ op ที่ผ่านด่านผู้ดูแลแล้ว: คน/คีย์ = เดิมทุกไบต์ · ผู้ช่วย AI = ปิดบัง URL */
+const forCaller = <T>(actor: ApiActor, value: T, actions: unknown): T => (isAssistantCaller(actor) ? maskRuleUrls(value, actions) : value);
 
 /** ก้อนซอด (shape) ของกฎ ใช้ร่วมกันระหว่าง create/dryRun — ไม่ใช่ ZodObject (spread เข้า `.object()` ทีหลัง) */
 const ruleBodyShape = {
@@ -63,7 +68,7 @@ const automationRulesList = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
-    return listRules(ctx, kanbanActorOf(actor), params.id!);
+    return listRules(ctx, kanbanActorOf(actor), params.id!, { hideWebhooks: isAssistantCaller(actor) });
   },
 });
 
@@ -81,7 +86,8 @@ const automationRulesCreate = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
-    return createRule(ctx, kanbanActorOf(actor), { ...input, boardId: params.id! });
+    const r = await createRule(ctx, kanbanActorOf(actor), { ...input, boardId: params.id! });
+    return forCaller(actor, r, r.actions);
   },
 });
 
@@ -125,7 +131,7 @@ const automationRulesDryRun = defineKanbanOp({
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
     const { days, ...rule } = input;
-    return dryRun(ctx, kanbanActorOf(actor), { ...rule, boardId: params.id! }, days !== undefined ? { days } : undefined);
+    return forCaller(actor, await dryRun(ctx, kanbanActorOf(actor), { ...rule, boardId: params.id! }, days !== undefined ? { days } : undefined), rule.actions);
   },
 });
 
@@ -152,7 +158,7 @@ const automationRulesUpdate = defineKanbanOp({
   async handler({ actor, params, input }) {
     const r = await hideNotFound(RULE_NOT_FOUND_TH, () => updateRule(kanbanCtxOf(actor), kanbanActorOf(actor), params.id!, input));
     // 🔴 ไม่คืนแถวดิบ (tenantId/systemId) — กติกาข้อ 2 ของ serialize.ts
-    return {
+    const out = {
       id: r.id,
       boardId: r.boardId,
       name: r.name,
@@ -164,6 +170,7 @@ const automationRulesUpdate = defineKanbanOp({
       scheduleCron: r.scheduleCron,
       dueOffsetDays: r.dueOffsetDays,
     };
+    return forCaller(actor, out, r.actions);
   },
 });
 

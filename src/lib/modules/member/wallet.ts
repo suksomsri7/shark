@@ -391,6 +391,8 @@ async function listWalletCoupons(ctx: MemberCtx, sys: WalletSystems): Promise<Wa
   const now = new Date();
   const rows = await coupon.listCoupons(ctx.tenantId, sys.couponSystemId, true);
   return rows
+    // 🔴 โค้ดเฉพาะคน (perMemberCode) เป็นสิทธิ์ของลูกค้ารายคน และใบที่ร้านปิด "แสดงในกระเป๋า" (saveToWallet=false) ห้ามโผล่ในกระเป๋าของคนอื่น
+    .filter((c) => !c.perMemberCode && c.saveToWallet)
     .filter((c) => (!c.startAt || c.startAt <= now) && (!c.endAt || c.endAt >= now))
     .slice(0, 50)
     .map((c) => ({

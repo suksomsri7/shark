@@ -11,6 +11,8 @@ import * as automation from "../../automation";
 import { crmActorOf, crmCtxOf } from "../actor";
 import { defineCrmOp, type ApiOp } from "../op";
 import { cursor, fieldValue, optId, pageCursor, pageOfCursor, take, text } from "../schema";
+import { isAgentActor } from "@/lib/api/actor";
+import { maskRuleUrls } from "@/lib/core/mask-url";
 
 /** ค่าพารามิเตอร์ของ trigger/action 1 ช่อง — ชนิดจริงต่อ action ถูกตรวจโดย `cleanInput` ของ C2.1 */
 const paramBag = z.record(z.string().max(60), fieldValue.or(z.array(z.unknown()).max(20)).or(z.record(z.string().max(60), fieldValue))).refine(
@@ -36,7 +38,9 @@ const list = defineCrmOp({
     const rows = await automation.listRules(crmCtxOf(actor), crmActorOf(actor));
     const page = pageOfCursor(input.cursor);
     const size = input.take ?? 50;
-    return { items: rows.slice((page - 1) * size, page * size), total: rows.length, nextCursor: page * size < rows.length ? pageCursor(page + 1) : null };
+    const shown = rows.slice((page - 1) * size, page * size);
+    // B2-R1 (R1-2) ▸ ผู้ช่วย/MCP เห็นแค่โดเมนของเว็บฮุค — คนและคีย์ REST เห็นเต็มเหมือนเดิม ◂
+    return { items: isAgentActor(actor) ? shown.map((r) => maskRuleUrls(r, r.actions)) : shown, total: rows.length, nextCursor: page * size < rows.length ? pageCursor(page + 1) : null };
   },
 });
 

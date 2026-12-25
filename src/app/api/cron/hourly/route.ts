@@ -173,6 +173,12 @@ export async function GET(req: Request) {
       detail: e instanceof Error ? (e.stack ?? e.message) : String(e),
     });
   }
+  // native B2-R3 (M4) ▸ ใบที่ AI จองแล้วโพรเซสตายก่อนบันทึกผล → สรุปจากหลักฐานจริง · ไม่เจอ = ไม่ทราบผล · best-effort ◂
+  try {
+    await (await import("@/lib/ai/immediate-outcome")).settleStuckImmediate(new Date());
+  } catch (e) {
+    await logOps("WARN", "cron", "settleStuckImmediate (ใบที่ AI ทำทันทีแล้วค้าง) ล้ม", { detail: e instanceof Error ? (e.stack ?? e.message) : String(e) });
+  }
   // HR H2.7 ▸ R9 (Q9): งานรายปีของวันลา (GRANT ปีนี้เมื่อถึงวันมีสิทธิ์ · CARRY วันลาสะสม · EXPIRE หลังวันหมดอายุ) ทุกระบบ HR —
   //   asOf = วันนี้ตามปฏิทินไทย · แถวแรกชนะ (รันซ้ำ = ไม่เปลี่ยน) · งบ 20 วิ (ระบบที่ไม่ทัน = รอบถัดไป) · พังรายระบบ = ops WARN ·
   //   best-effort: ล้มห้ามทำให้รอบนี้แดง
