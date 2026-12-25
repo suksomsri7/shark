@@ -47,7 +47,7 @@ import { useT, type I18nKey } from "@/src/i18n";
 import { F, bgImage, linear, shadow, useTheme, type ZoneKey } from "@/src/theme/index";
 import { size, type as T } from "@/src/theme/tokens";
 import { useBusinessSwitcher } from "./BusinessSwitcherSheet";
-import { APPROVALS_KEY, CAL_KEY, SETTINGS_KEY, TEAM_KEY, type NavTile, activeTileKey, loadNavSystems, mergeMovedOrder, saveNavOrder, setLiveOrder, useNavTiles } from "./navSystems";
+import { APPROVALS_KEY, CAL_KEY, SETTINGS_KEY, TEAM_KEY, activeTileKey, loadNavSystems, mergeMovedOrder, saveNavOrder, setLiveOrder, useNavTiles } from "./navSystems";
 import { SysStrip } from "./SysStrip";
 /** 12 ธ.ค. (เจ้าของสั่ง): ปุ่ม ? (ช่วยเหลือ) ยังไม่เปิดให้บริการ — ซ่อนจากแถบบน · เปิดคืน = true */
 const SHOW_HELP = false;
@@ -115,13 +115,9 @@ export function SecTopBar(props: SecTopBarProps) {
   const shared = useZoneBadgeCounts(); // R-S2.1e: store กลาง (โหลดที่ layout ของโซน) ไม่ยิงต่อ mount
   const counts = badges ?? shared;
   const plus = !showPlus ? null : onPlus ? { path: "", label: plusLabel ?? PLUS[zone]?.label ?? "sec.top.new" } : PLUS[zone];
-  const { tiles: baseTiles, order: navOrder, key: navK } = useNavTiles(counts);
-  // ใบ H3 (AI ของเราปิด): โทรศัพท์ = แถบเลื่อนมี ⚙ ตั้งค่าเป็นช่องท้ายสุด (แท็บเล็ตมี ⚙ ท้ายรางเดิมอยู่แล้ว) · เปิด = แถบเดิมทุกอย่าง
-  const settingsTile = useMemo<NavTile>(
-    () => ({ pinned: true, key: SETTINGS_KEY, label: t("sec.title.settings"), icon: "settings", fg: c.tab.fg, bg: c.surface, badge: 0, href: "/secretary/settings", code: "SETTINGS" }),
-    [t, c],
-  );
-  const tiles = useMemo(() => (ownAi || rail ? baseTiles : [...baseTiles, settingsTile]), [ownAi, rail, baseTiles, settingsTile]);
+  const { tiles, order: navOrder, key: navK } = useNavTiles(counts);
+  // H3-R2 (เจ้าของสั่ง 25 ธ.ค. · AI ของเราปิด): โทรศัพท์ = ⚙ ตั้งค่า ปักขวาสุดนอกแถบเลื่อน เห็นตลอด (แท็บเล็ตมี ⚙ ท้ายรางเดิม) · เปิด = แถบเดิมทุกอย่าง
+  const pinSettings = !ownAi && !rail;
   const openSystem = useOpenSystem();
   const activeKey = helpOn
     ? null
@@ -164,7 +160,7 @@ export function SecTopBar(props: SecTopBarProps) {
   const drag = switcher.drag;
   // ── จัดลำดับบนแถบ (12 ธ.ค. แบบ A) ──
   const [editing, setEditing] = useState(false);
-  const canEdit = !!drag && !inPanel; // ใบ H3: ช่องปัก (รออนุมัติ·ปฏิทิน·แชท·ทีม·⚙) ลากไม่ได้ (SysStrip) — ระบบของร้านจัดลำดับได้เหมือนเดิม
+  const canEdit = !!drag && !inPanel; // ใบ H3: ช่องปัก (รออนุมัติ·ปฏิทิน·แชท·ทีม) ลากไม่ได้ (SysStrip) — ระบบของร้านจัดลำดับได้เหมือนเดิม
   const liveRef = useRef<string[] | null>(null);
   const editRef = useRef(false);
   const finishEdit = useCallback(() => {
@@ -335,6 +331,11 @@ export function SecTopBar(props: SecTopBarProps) {
               else if (zone !== "calendar") router.push(plus.path);
             }}
           />
+        ) : null}
+        {pinSettings ? (
+          <View style={editing ? styles.faded : undefined} pointerEvents={editing ? "none" : "auto"}>
+            <StripBtn testID={`sec-top-sys-${SETTINGS_KEY}`} icon="settings" color={c.tab.fg} on={inSettings} label={t("sec.title.settings")} onPress={() => openSystem("/secretary/settings", "SETTINGS")} />
+          </View>
         ) : null}
       </View>
     </GestureDetector>

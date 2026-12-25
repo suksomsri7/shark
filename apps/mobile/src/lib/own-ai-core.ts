@@ -38,7 +38,7 @@ export function isHiddenWhenOff(pathname: string | null | undefined): boolean {
   return !!m && HIDDEN_SETTINGS.has(m[1]!);
 }
 
-/** ปลายทางแทนจอเลขา: ปิด = หน้าแรก "/" · เปิด = พาธเดิม */
+/** ปลายทางแทนจอเลขา: ปิด = หน้าหลักของร้าน "/" (จอเดียวกับจอแรกตอนเปิดแอป · มติเจ้าของ 25 ธ.ค.: ไม่ใช่กล่องรออนุมัติ) · เปิด = พาธเดิม */
 export function secretaryHome(on: boolean): string {
   return on ? "/secretary" : "/";
 }

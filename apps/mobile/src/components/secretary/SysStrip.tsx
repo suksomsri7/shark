@@ -73,7 +73,7 @@ export function SysStrip(p: SysStripProps) {
   const dragX = useSharedValue(0);
   const lastTo = useSharedValue(-1);
   const count = useSharedValue(n);
-  // ใบ H3: ช่องปัก (tile.pinned) อยู่หัว/ท้ายแถบ ลากไม่ได้และไม่ถูกดันออก — ช่องที่ลากได้อยู่ระหว่าง lo..hi เท่านั้น (ไม่มีช่องปัก = 0..n-1 เหมือนเดิม)
+  // ใบ H3: ช่องปัก (tile.pinned) อยู่หัวแถบ ลากไม่ได้และไม่ถูกดันออก — ช่องที่ลากได้อยู่ระหว่าง lo..hi เท่านั้น (ไม่มีช่องปัก = 0..n-1 เหมือนเดิม)
   let firstFree = 0;
   while (firstFree < n && tiles[firstFree]!.pinned) firstFree++;
   let lastFree = n - 1;
