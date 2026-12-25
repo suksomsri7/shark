@@ -133,6 +133,8 @@ try {
   const tool = async (name: string | null, toolName: string, args: Any, systemId = SYS): Promise<Any> => runKanbanTool(T, toolName, args, { systemId, viewer: name ? { userId: uid[name], membership: mctx(name) } : null });
   const why = (r: Res) => ({ s: r.status, c: r.code, m: r.msg });
   const leaks = (v: unknown) => JSON.stringify(v).includes(HOOK);
+  /** ส่วนลับของที่อยู่ (หลังโดเมน) — โดเมนเห็นได้ตามกติกาของฐาน */
+  const secret = (v: unknown) => JSON.stringify(v).includes(`T0KEN${rand}`);
   const NOBOARD = "nosuchboard000000000000";
 
   // ═══ 1 รายการกฎ ═══
@@ -141,7 +143,7 @@ try {
   {
     for (const [n, k] of [["kanban-read", kRead], ["kanban-edit", kEdit], ["ตั้งกฎได้แต่ไม่ใช่ผู้ดูแลบอร์ด", kAuto], ["ผู้ดูแลบอร์ดแต่ตั้งกฎไม่ได้", kMem]] as const) {
       const r = await rest(k, "GET", rulesOf(M.id));
-      chk(`NK3A-1.REST.${n}`, `คีย์ ${n} → 403 และไม่มีที่อยู่เว็บฮุคในคำตอบ`, r.status === 403 && !leaks(r.text), { ...why(r), leak: leaks(r.text) });
+      chk(`NK3A-1.REST.${n}`, `คีย์ ${n} → อ่านกฎได้ แต่ไม่มีที่อยู่เว็บฮุคในคำตอบ (รวม main: ตัวปิดของฐาน)`, r.status === 200 && r.data.length === 2 && !secret(r.text), { ...why(r), leak: secret(r.text) });
     }
     const a = await rest(kAdmin, "GET", rulesOf(M.id));
     chk("NK3A-1.REST.admin", "คีย์ kanban-admin → 200 เห็นกฎครบรวมปลายทาง (คนตั้งกฎต้องเห็นเหมือนหน้าเว็บ)", a.status === 200 && a.data?.length === 2 && leaks(a.data), why(a));
@@ -151,13 +153,13 @@ try {
 
     for (const n of ["vw", "ed", "mgr", "admR"]) {
       const [t, p] = [await tool(n, "kanban_list_rules", { boardId: M.id }), await prop(n, "automation.rules.list", { id: M.id }, {})];
-      chk(`NK3A-1.TOOL.${n}`, `เครื่องมือ kanban_list_rules ในนาม ${n} → ปฏิเสธ ไม่มีที่อยู่เว็บฮุค`, t.mode === "error" && p.status === 403 && !leaks(t) && !leaks(p), [t, why(p)]);
+      chk(`NK3A-1.TOOL.${n}`, `เครื่องมือ kanban_list_rules ในนาม ${n} → อ่านได้ ไม่มีที่อยู่เว็บฮุค`, t.mode === "read" && t.result?.length === 2 && p.status === 200 && !secret(t) && !secret(p), [t, why(p)]);
     }
     const tk = await tool(null, "kanban_list_rules", { boardId: M.id });
-    chk("NK3A-1.TOOL.key", "เครื่องมือผ่านคีย์ API (ผู้เรียกระดับอ่านเสมอ) → ปฏิเสธ ไม่มีที่อยู่เว็บฮุค", tk.mode === "error" && !leaks(tk), tk);
+    chk("NK3A-1.TOOL.key", "เครื่องมือผ่านคีย์ API → อ่านได้ ไม่มีที่อยู่เว็บฮุค", tk.mode === "read" && tk.result?.length === 2 && !secret(tk), tk);
     for (const n of ["owner", "adm"]) {
       const t = await tool(n, "kanban_list_rules", { boardId: M.id });
-      chk(`NK3A-1.TOOL.${n}`, `เครื่องมือในนาม ${n} (คนที่เปิดหน้ากฎบนเว็บได้) → ยังใช้ได้เหมือนเดิม`, t.mode === "read" && t.result?.length === 2 && leaks(t), t);
+      chk(`NK3A-1.TOOL.${n}`, `เครื่องมือในนาม ${n} (คนที่เปิดหน้ากฎบนเว็บได้) → อ่านได้ แต่ผู้ช่วยไม่ได้ที่อยู่เว็บฮุค`, t.mode === "read" && t.result?.length === 2 && !secret(t), t);
     }
     const [x1, x0] = [await tool("adm", "kanban_list_rules", { boardId: X.id }), await tool("adm", "kanban_list_rules", { boardId: NOBOARD })];
     chk("NK3A-1.PRIV", "บอร์ดลับที่มองไม่เห็น = ข้อความเดียวกับบอร์ดที่ไม่มีจริง", x1.mode === "error" && same(x1, x0), [x1, x0]);

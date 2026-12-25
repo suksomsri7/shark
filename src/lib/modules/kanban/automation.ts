@@ -628,12 +628,12 @@ export async function deleteRule(ctx: KanbanCtx, actor: KanbanActor, ruleId: str
 }
 
 /**
- * รายการกฎของบอร์ด — ผู้ดูแลบอร์ดที่มีสิทธิ์ตั้งกฎเท่านั้น (ด่านเดียวกับหน้า "อัตโนมัติ" บนเว็บ และ `listRuns`)
- * 🔴 K3a: กฎมีที่อยู่เว็บฮุค (มักมีรหัสลับในลิงก์) ทั้งใน `actions` และ `sentence` — เดิมเปิดให้ผู้ดูบอร์ด ⇒ รั่วทาง REST/เครื่องมือ MCP
- * 🔴 `hideWebhooks` = ผู้เรียกเป็นผู้ช่วย AI: ปิดบังที่อยู่แม้คนที่ถามเป็นผู้ดูแล (ของฐาน · รวมตอน merge main)
+ * รายการกฎของบอร์ด (VIEWER+ อ่านได้ — เห็นว่าอะไรทำงานอยู่เบื้องหลังการ์ดของตัวเอง)
+ * 🔴 URL เต็มเห็นเฉพาะคนที่จัดการกฎได้ (ด่านเดียวกับ `assertRuleAdmin`) · `hideWebhooks` = ผู้เรียกเป็นผู้ช่วย AI (ปิดบังแม้คนที่ถามเป็นผู้ดูแล)
+ *   K3a เคยปิดทั้งรายการเพราะที่อยู่เว็บฮุครั่ว — ตัวปิดของฐานปิดที่ต้นเหตุแล้ว จึงกลับมาให้อ่านได้ (รวม main 25 ธ.ค.)
  */
 export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: string, opts: { hideWebhooks?: boolean } = {}): Promise<KanbanRuleDto[]> {
-  await assertRuleAdmin(ctx, actor, boardId);
+  const { role } = await assertBoardRole({ ...ctx, actor }, boardId, "VIEWER");
   const [rows, names] = await Promise.all([
     prisma.automationRule.findMany({ where: { tenantId: ctx.tenantId, boardId }, orderBy: { createdAt: "asc" } }),
     loadNames(ctx, boardId),
@@ -658,7 +658,7 @@ export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: str
     scheduleCron: r.scheduleCron,
     dueOffsetDays: r.dueOffsetDays,
   }));
-  if (!opts.hideWebhooks) return dtos;
+  if (role === "ADMIN" && canManageAutomation(actor) && !opts.hideWebhooks) return dtos;
   return dtos.map((d, i) => maskRuleUrls(d, rows[i]?.actions));
 }
 

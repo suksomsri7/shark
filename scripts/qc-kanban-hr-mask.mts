@@ -71,7 +71,7 @@ try {
   const ask = async (w: string, tool: string, args: Any, external = true) =>
     (await runTool({ tenantId: T, systemId: SYS, conversationId: conv[w], actor: aiMemberActor(T, who[w]!.id, who[w]!.m), ...(external ? { external: ext } : {}) }, tool, args)) as string;
   /** ตัดสิ่งที่ต่างกันโดยธรรมชาติ (รหัส · เวลา · ชื่อที่ถาม) ⇒ สองคำตอบที่เหลือต้องเท่ากัน */
-  const shape = (s: string, guess: string) => s.split(guess).join("<ชื่อที่ถาม>").replace(/cm[a-z0-9]{20,}/g, "ID").replace(/"(createdAt|updatedAt|at)":"[^"]*"/g, '"$1":"TS"');
+  const shape = (s: string, guess: string) => s.split(guess).join("<ชื่อที่ถาม>").replace(/cm[a-z0-9]{20,}/g, "ID").replace(/"(createdAt|updatedAt|at)":"[^"]*"/g, '"$1":"TS"').replace(/"contentVersion":"[^"]*"/g, '"contentVersion":"V"'); // contentVersion = ลายเซ็นของการ์ดใบนั้น (มีรหัสการ์ดอยู่ข้างใน) ต่างทุกใบเสมอ
 
   // ═══ A. เดาชื่อในคำสั่งเขียน — แค่เสนอก็ห้ามรู้คำตอบ ═══
   const mine = await card(OPEN, `งานของฉัน ${rand}`);

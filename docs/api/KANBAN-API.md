@@ -192,7 +192,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/automation/rules/
 
 #### `automation.rules.list`
 
-**GET /boards/{id}/automation/rules** - List the automation rules of a board with their plain-language sentence, whether they are enabled, and how many times each ran this month. Rules can contain webhook addresses, so this requires the ADMIN role on the board and the automation.manage permission; a key needs both kanban.board.member.manage and kanban.automation.manage. · scope: `kanban.board.read` · read · AI tool: `kanban_list_rules`
+**GET /boards/{id}/automation/rules** - List the automation rules of a board with their plain-language sentence, whether they are enabled, and how many times each ran this month. Webhook addresses are cut down to their domain unless the caller has the ADMIN role on the board and the automation.manage permission (a key needs both kanban.board.member.manage and kanban.automation.manage); assistant tools always get the domain only. · scope: `kanban.board.read` · read · AI tool: `kanban_list_rules`
 
 Path parameters: `id` (required).
 
