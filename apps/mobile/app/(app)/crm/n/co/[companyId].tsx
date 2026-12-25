@@ -6,10 +6,10 @@ import { AiryScreen } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
-import { onSay } from "@/src/features/crm/bus";
 import { CompanyBody } from "@/src/features/crm/CompanyBody";
 import { CompanySheets } from "@/src/features/crm/CompanySheets";
 import { useCompany } from "@/src/features/crm/useCompany";
+import { useEar } from "@/src/features/crm/useFront";
 import { useNav } from "@/src/features/crm/useNav";
 import { useAuth } from "@/src/lib/auth-context";
 
@@ -41,7 +41,7 @@ function Screen({ companyId, sys, activeTenantId }: { companyId: string; sys: st
     return () => parent?.setOptions({ gestureEnabled: true } as object);
   }, [parent, still]);
   useLekaaFabHidden(true);
-  useFocusEffect(useCallback(() => onSay(who, (s) => ctl.say(s.text, s.bad)), [who, ctl.say])); // eslint-disable-line react-hooks/exhaustive-deps -- ctl.say คงที่
+  useEar(who, (s) => ctl.say(s.text, s.bad), true);
   useFocusEffect(
     useCallback(() => {
       if (!sameShop) router.dismissTo("/crm/n/customers");

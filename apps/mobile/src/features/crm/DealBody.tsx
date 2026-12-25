@@ -1,7 +1,7 @@
 // ดีลรายตัว (แบบ Deal.png · DealMoved.png · แผงของ TabDealOpen.png) — เนื้อจออย่างเดียว · แผ่นย้ายขั้นอยู่ใน MoveSheets.tsx (ต้องวางนอก AiryScreen)
 //   C3: สิ่งที่ต้องทำต่อ/คาดว่าปิดได้/ผู้ดูแล = อ่านอย่างเดียว ไม่มีลูกศร · รายการสินค้า/ความเคลื่อนไหว/เมนู ⋯ = เห็นแต่ยังไม่เปิดใช้ (C4)
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BackHandler, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { BackHandler, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, Loading } from "@/src/components/airy";
@@ -10,7 +10,6 @@ import { Text, TextInput } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { shadow, useTheme } from "@/src/theme/index";
 import { Avatar } from "./DealCardView";
-import { dialOut } from "./callStore";
 import type { Deal, DealData, Task } from "./dealStore";
 import { dayText, lateDays, money, whenText } from "./format";
 import { UndoBar } from "./sheets";
@@ -18,6 +17,7 @@ import { useCrmT } from "./strings";
 import { CrmTopBar } from "./TopBar";
 import { LoadErrorView, PlainIconBtn } from "./ui";
 import type { DealCtl } from "./useDeal";
+import { useCall } from "./useNav";
 
 function List({ children, style }: { children: ReactNode; style?: object }) {
   const { c } = useTheme();
@@ -148,8 +148,10 @@ export function DealBody({ ctl, wide, onClose, onOpenContact }: { ctl: DealCtl; 
           <Foot ctl={ctl} data={data} wide={wide} />
         </>
       ) : (
-        <View style={styles.state}>{ctl.error ? <LoadErrorView testID="crm.deal.load-error" fail={ctl.error} onRetry={ctl.retry} /> : <Loading testID="crm.deal.loading" />}</View>
+        <View style={styles.state}>{ctl.error ? <LoadErrorView testID="crm.deal.load-error" fail={ctl.error} onRetry={ctl.retry} onBack={onClose} /> : <Loading testID="crm.deal.loading" />}</View>
       )}
+      {/* ข้อความจากจอ/แผ่นก่อนหน้าต้องเห็นแม้ดีลยังโหลดอยู่ (มีข้อมูลแล้ว = แถบใน Foot) */}
+      {data ? null : <UndoBar screen="deal" bar={ctl.bar} onUndo={ctl.undo} onClose={ctl.closeBar} wide={false} bottom={26} />}
     </KeyboardFrame>
   );
 }
@@ -161,13 +163,9 @@ function Main({ ctl, data, onOpenContact }: { ctl: DealCtl; data: DealData; onOp
   const { deal, tasks, now } = data;
   const [refreshing, setRefreshing] = useState(false);
   const closed = deal.stages.find((x) => x.id === deal.stageId)?.kind !== "OPEN";
-  const { phone } = ctl;
   const left = tasks?.filter((x) => !data.done.has(x.id)).length ?? 0;
-  // จำสายไว้ที่ callStore ของ CRM ใหม่ (ไม่ใช่ markPendingCall ของจอเดิม) ⇒ กลับเข้าแอปแล้วแผ่นบันทึกสายใหม่เด้งเอง · แผ่นเดิมไม่เด้งซ้อน
-  const call = () => {
-    if (!ctl.scope || !phone) return;
-    void dialOut((u) => Linking.openURL(u), { tenantId: ctl.scope.tenantId, systemId: ctl.scope.systemId, contactId: deal.contact.id, dealId: deal.id }, phone).then((ok) => ok || ctl.warn(t("cannotCall")));
-  };
+  // ขอเบอร์ตอนกด (op contacts.get) แล้วจำสายไว้ที่ callStore ของ CRM ใหม่ ⇒ กลับเข้าแอปแล้วแผ่นบันทึกสายใหม่เด้งเอง · แผ่นของจอเดิมไม่เด้งซ้อน
+  const { call, calling } = useCall(ctl.scope, (text) => ctl.say(text, true));
   return (
     <ScrollView
       testID="crm.deal.scroll"
@@ -205,12 +203,9 @@ function Main({ ctl, data, onOpenContact }: { ctl: DealCtl; data: DealData; onOp
               <Text style={[styles.s, { color: c.textDim }]}>{[deal.company, t("primaryContact")].filter(Boolean).join(" · ")}</Text>
             </View>
           </Pressable>
-          {phone ? (
-            // เบอร์จาก op contacts.get · เปิดหน้าโทรของเครื่อง
-            <Pressable testID="crm.deal.call" onPress={call} accessibilityRole="button" accessibilityLabel={`${t("call")} ${deal.contact.name}`} style={[styles.call, { backgroundColor: c.chip.bg }]}>
-              <Icon name="phone" size={20} />
-            </Pressable>
-          ) : null}
+          <Pressable testID="crm.deal.call" onPress={() => call(deal.contact.id, deal.id)} disabled={calling !== null} accessibilityRole="button" accessibilityLabel={`${t("call")} ${deal.contact.name}`} accessibilityState={{ disabled: calling !== null }} style={[styles.call, { backgroundColor: c.chip.bg }]}>
+            <Icon name="phone" size={20} color={calling !== null ? c.btnOff.fg : undefined} />
+          </Pressable>
         </View>
       </List>
 

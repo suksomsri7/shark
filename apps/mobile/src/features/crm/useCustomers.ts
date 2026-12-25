@@ -1,138 +1,133 @@
-// ต่อรายการลูกค้า (คน/บริษัท) เข้ากับ React: ค้นหน่วง · หน้าถัดไป · ของฉัน/ทั้งทีม — โหลดเฉพาะแท็บที่เปิดอยู่ (อีกแท็บรอจนสลับมา)
+// ต่อรายการลูกค้า (คน/บริษัท) เข้ากับ React — ตรรกะอยู่ใน pagedSearch.ts (ค้น/หน้าถัดไป) + customers.ts (ของฉัน/ทั้งทีม) · โหลดเฉพาะแท็บที่เปิดอยู่
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { crmApi, crmErrorText, type Home } from "./api";
-import { onChanged } from "./bus";
-import { afterProbe, ownerFor, shouldProbe, type Mode } from "./customers";
-import { PagedSearch, type PagedState } from "./pagedSearch";
+import { onChanged, onRow } from "./bus";
+import { CustomerView, type Meta } from "./customers";
+import { listView, PagedSearch, type PagedState } from "./pagedSearch";
+import { memo } from "./remember";
+import { useFront } from "./useFront";
 import type { Firm, Person } from "./wire";
 
 export type Kind = "people" | "firms";
-export function useCustomers(home: Home | null, tenantId: string) {
+/** กลับเข้าจอเร็วกว่านี้ = ใช้รายการเดิม (แถวที่แก้ถูกเปลี่ยนให้แล้ว) */
+const FRESH_MS = 60_000;
+
+export function useCustomers(home: Home | null, tenantId: string, who: string) {
   const [kind, setKindState] = useState<Kind>("people");
-  const [mode, setMode] = useState<Mode>("mine");
-  const [canTeam, setCanTeam] = useState(false);
+  const [team, setTeam] = useState(false);
   const [q, setQ] = useState("");
-  const [people, setPeople] = useState<PagedState<Person> | null>(null);
-  const [firms, setFirms] = useState<PagedState<Firm> | null>(null);
-  const live = useRef({ kind: "people" as Kind, q: "", mode: "mine" as Mode, chosen: false, probed: { people: false, firms: false }, stale: { people: false, firms: true }, me: null as string | null });
+  const [people, setPeople] = useState<PagedState<Person, Meta> | null>(null);
+  const [firms, setFirms] = useState<PagedState<Firm, Meta> | null>(null);
+  const live = useRef({ kind: "people" as Kind, q: "" });
+  const front = useFront();
   const scope = home?.scope ?? null;
-  live.current.me = home?.me ?? null;
+  const me = home?.me ?? null;
 
-  const stores = useMemo(() => {
+  const at = useMemo(() => {
     if (!scope) return null;
-    const owner = () => ownerFor(live.current.mode, live.current.me);
-    return {
-      people: new PagedSearch<Person>({ fetch: (a, signal) => crmApi.people(scope, { ...a, owner: owner() }, signal), onState: setPeople }),
-      firms: new PagedSearch<Firm>({ fetch: (a, signal) => crmApi.firms(scope, { ...a, owner: owner() }, signal), onState: setFirms }),
+    const view = new CustomerView(me, memo(who, scope.systemId, "customers.whose"));
+    const onTeam = () => setTeam(true);
+    const shown = (m: Meta) => {
+      view.shown(m);
+      setTeam(view.team);
     };
-  }, [scope]);
-
-  /** โหลดหน้าแรกของแท็บที่เปิดอยู่ใหม่ · อีกแท็บรอจนสลับมา */
-  const refreshActive = useCallback(() => {
-    if (!stores) return;
-    const l = live.current;
-    l.stale = { people: l.kind !== "people", firms: l.kind !== "firms" };
-    void stores[l.kind].reload();
-  }, [stores]);
+    return {
+      view,
+      tab: memo<Kind>(who, scope.systemId, "customers.kind"),
+      people: new PagedSearch<Person, Meta>({ fetch: (a, signal) => view.read("people", a, (x, s) => crmApi.people(scope, x, s), signal, onTeam), onState: setPeople, onShown: shown }),
+      firms: new PagedSearch<Firm, Meta>({ fetch: (a, signal) => view.read("firms", a, (x, s) => crmApi.firms(scope, x, s), signal, onTeam), onState: setFirms, onShown: shown }),
+    };
+  }, [scope, me, who]);
 
   useEffect(() => {
-    if (!stores) return;
-    live.current = { ...live.current, kind: "people", q: "", mode: "mine", chosen: false, probed: { people: false, firms: false }, stale: { people: false, firms: true } };
-    setKindState("people");
-    setMode("mine");
-    setCanTeam(false);
+    if (!at) return;
+    const k = at.tab.get() ?? "people";
+    live.current = { kind: k, q: "" };
+    setKindState(k);
+    setTeam(at.view.team);
     setQ("");
-    void stores.people.reload();
+    void at[k].reload();
     return () => {
-      stores.people.dispose();
-      stores.firms.dispose();
+      at.people.dispose();
+      at.firms.dispose();
     };
-  }, [stores]);
+  }, [at]);
 
-  // กลับเข้าจอ/ลูกค้าถูกแก้ที่จออื่น = โหลดหน้าแรกใหม่ (ผลเดิมค้างจนผลใหม่มา)
   useFocusEffect(
     useCallback(() => {
-      if (stores?.[live.current.kind].state.loaded) refreshActive();
-    }, [stores, refreshActive]),
+      const s = at?.[live.current.kind];
+      if (s?.loadedAt && Date.now() - s.loadedAt > FRESH_MS) void s.refresh();
+    }, [at]),
   );
-  useEffect(() => (stores ? onChanged("contact", tenantId, refreshActive) : undefined), [stores, tenantId, refreshActive]);
+  useEffect(() => {
+    if (!at) return;
+    // แก้หนึ่งคน = เปลี่ยนแถวเดียว · เพิ่มคนใหม่ = โหลดซ้ำโดยคงจำนวนแถว
+    const offs = [
+      onRow(tenantId, (n) => {
+        const s = at[n.kind];
+        const had = s.state.items.length;
+        if (n.kind === "people") at.people.setRow(n.id, n.row && at.view.keeps(n.row as Person) ? (n.row as Person) : null);
+        else at.firms.setRow(n.id, n.row && at.view.keeps(n.row as Firm) ? (n.row as Firm) : null);
+        if (had && !s.state.items.length) void s.reload(); // แถวสุดท้ายหายไป: ห้ามสรุปเองว่า "ยังไม่มีลูกค้า"
+      }),
+      onChanged("people", tenantId, () => {
+        const s = at[live.current.kind];
+        if (front.current) void s.refresh();
+        else s.loadedAt = 1; // โหลดตอนกลับมา
+      }),
+    ];
+    return () => offs.forEach((f) => f());
+  }, [at, tenantId, front]);
 
-  // ถามทั้งทีมหนึ่งครั้งหลังหน้าแรกของ "ของฉัน" มาแล้ว (op contacts.list / companies.list ไม่ส่ง owner)
-  const probe = useCallback(
-    async (which: Kind, st: PagedState<Person> | PagedState<Firm>) => {
-      if (!scope || !stores) return;
-      const l = live.current;
-      if (!shouldProbe({ me: l.me, mode: l.mode, chosen: l.chosen, q: st.q, loaded: st.loaded, count: st.items.length, probed: l.probed[which] })) return;
-      l.probed[which] = true;
-      try {
-        const all = which === "people" ? (await crmApi.people(scope, {})).items : (await crmApi.firms(scope, {})).items;
-        const r = afterProbe({ chosen: l.chosen, count: st.items.length, me: l.me }, all);
-        if (r.canTeam) setCanTeam(true);
-        if (r.switchToTeam) {
-          l.mode = "team";
-          setMode("team");
-          refreshActive();
-        }
-      } catch {
-        l.probed[which] = false; // ตัวเลือก "ทั้งทีม" แค่ยังไม่ขึ้น · ถามใหม่ครั้งหน้า
-      }
+  const active: PagedState<Person, Meta> | PagedState<Firm, Meta> | null = kind === "people" ? people : firms;
+  const ask = useCallback(
+    (p: Partial<Meta>) => {
+      if (at?.view.pick(p)) void at[live.current.kind].reload();
     },
-    [scope, stores, refreshActive],
+    [at],
   );
-  useEffect(() => {
-    if (people) void probe("people", people);
-  }, [people, probe]);
-  useEffect(() => {
-    if (firms) void probe("firms", firms);
-  }, [firms, probe]);
-
-  const active = kind === "people" ? people : firms;
   return {
     kind,
     setKind: useCallback(
       (k: Kind) => {
-        const l = live.current;
-        l.kind = k;
+        live.current.kind = k;
         setKindState(k);
-        const s = stores?.[k];
-        if (!s) return;
-        if (s.state.q !== l.q) s.setQuery(l.q);
-        else if (l.stale[k] || !s.state.loaded) {
-          l.stale[k] = false;
-          void s.reload();
-        }
+        if (!at) return;
+        at.tab.set(k);
+        const s = at[k];
+        if (s.state.q !== live.current.q) s.setQuery(live.current.q);
+        else if (s.state.at === null || !at.view.matches(s.state.meta)) void s.reload();
       },
-      [stores],
+      [at],
     ),
-    mode,
-    canTeam,
-    pickMode: useCallback(
-      (w: Mode) => {
-        const l = live.current;
-        l.chosen = true;
-        if (w === l.mode) return;
-        l.mode = w;
-        setMode(w);
-        refreshActive();
-      },
-      [refreshActive],
-    ),
+    /** ป้ายตัวกรอง = ของแถวที่แสดงอยู่ */
+    mode: active?.meta?.whose ?? at?.view.whose ?? "mine",
+    archived: active?.meta?.archived ?? false,
+    canTeam: team && me !== null,
+    /** ไม่มี "ของฉัน" (ไม่อยู่ในรายชื่อผู้ดูแล) */
+    noMine: !!home && me === null,
+    pickMode: useCallback((w: "mine" | "team") => ask({ whose: w }), [ask]),
+    setArchived: useCallback((on: boolean) => ask({ archived: on }), [ask]),
     q,
     setQ: useCallback(
       (x: string) => {
         setQ(x);
         live.current.q = x.trim();
-        live.current.stale = { people: live.current.kind !== "people", firms: live.current.kind !== "firms" };
-        stores?.[live.current.kind].setQuery(x);
+        at?.[live.current.kind].setQuery(x);
       },
-      [stores],
+      [at],
     ),
-    people,
-    firms,
+    rows: (active?.items ?? []) as (Person | Firm)[],
+    view: listView(active),
+    loadingMore: !!active?.loadingMore,
+    /** กำลังเปลี่ยนตัวกรองโดยแถวเดิมยังอยู่ */
+    switching: !!active?.loading && !!at && !at.view.matches(active.meta) && active.meta !== null,
+    failed: active?.failed ?? null,
     error: active?.error ? crmErrorText(active.error) : null,
-    retry: useCallback(() => void stores?.[live.current.kind].reload(), [stores]),
-    more: useCallback(() => void stores?.[live.current.kind].more(), [stores]),
-    refresh: useCallback(async () => void (await stores?.[live.current.kind].reload()), [stores]),
+    offline: !!active?.error && !(typeof (active.error as { status?: unknown }).status === "number"),
+    retry: useCallback(() => void at?.[live.current.kind].retry(), [at]),
+    more: useCallback(() => void at?.[live.current.kind].more(), [at]),
+    refresh: useCallback(async () => void (await at?.[live.current.kind].refresh()), [at]),
   };
 }

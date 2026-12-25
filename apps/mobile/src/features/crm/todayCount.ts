@@ -21,8 +21,10 @@ export function onCount(s: Scope, who: string, fn: (t: string) => void): () => v
   return () => void subs.delete(x);
 }
 /** จอที่ไม่ใช่จอวันนี้: แคชยังสดก็ใช้ · ไม่งั้นถาม 2 คำขอ (พลาดได้ = ไม่แสดงเลข) */
-export async function refreshCount(s: Scope, who: string, now = Date.now()): Promise<void> {
+export async function refreshCount(s: Scope, who: string, /** รู้ว่าเลขเปลี่ยน: true = ถามเดี๋ยวนี้ · false = ถามตอนจอกลับมา */ changed?: boolean, now = Date.now()): Promise<void> {
   const c = cache.get(keyOf(s, who));
+  if (c && changed !== undefined) c.at = 0;
+  if (changed === false) return;
   if (c && now - c.at < FRESH_MS) return;
   try {
     const [o, t] = await Promise.all([crmApi.todayTasks(s, "overdue"), crmApi.todayTasks(s, "today")]);

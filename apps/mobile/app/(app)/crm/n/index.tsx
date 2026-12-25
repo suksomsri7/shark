@@ -1,32 +1,35 @@
 // วันนี้ — หน้าแรกของระบบ CRM (C4 · แบบ Today.png · TodayDark.png · TabToday.png · NewTask.png)
 //   params: ?sys=<systemId> (ไม่มี = ระบบ CRM ใบแรกที่เปิดได้)
+//   แตะแถว: โทรศัพท์ = จอเต็ม · แท็บเล็ต = แผงเลื่อนเข้าจากขวา (SidePanels) · โทร = ขอเบอร์ตอนกด
 //   หมวด: เลยกำหนด · วันนี้ · ลูกค้าใหม่ที่ยังไม่ได้ติดต่อ (ของฉัน · สถานะใหม่) · ติ๊กเสร็จ (หน่วงส่ง 5 วินาที + ย้อนกลับ) · โทร · ปุ่ม + = งานติดตามใหม่
-import { useCallback, useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { AiryScreen, Icon, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
-import { onSay } from "@/src/features/crm/bus";
 import { CallBtn, Chip, List, Section, cardStyles } from "@/src/features/crm/cards";
 import { Avatar } from "@/src/features/crm/DealCardView";
 import { agoText, taskChip } from "@/src/features/crm/format";
 import { NewTaskSheet } from "@/src/features/crm/NewTaskSheet";
+import { fabShown } from "@/src/features/crm/panel";
 import { UndoBar } from "@/src/features/crm/sheets";
+import { useSidePanels } from "@/src/features/crm/SidePanels";
 import { useCrmT } from "@/src/features/crm/strings";
 import { CrmTabBar } from "@/src/features/crm/TabBar";
 import { CrmTopBar } from "@/src/features/crm/TopBar";
 import { AddFab, CtaButton, LoadErrorView, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/crm/ui";
+import { useEar } from "@/src/features/crm/useFront";
 import { useHome, useTodayCount } from "@/src/features/crm/useHome";
-import { useNav } from "@/src/features/crm/useNav";
+import { useCall, useNav } from "@/src/features/crm/useNav";
 import { useToday, type TodayCtl } from "@/src/features/crm/useToday";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
-import type { Person, TodayTask } from "@/src/features/crm/wire";
+import type { Lead as LeadRow, TodayTask } from "@/src/features/crm/wire";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
@@ -51,7 +54,16 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
   const count = useTodayCount(h.home?.scope ?? null, who, false);
   const [adding, setAdding] = useState(false);
   useLekaaFabHidden(true);
-  useFocusEffect(useCallback(() => onSay(who, (s) => ctl.say(s.text, s.bad)), [who, ctl.say])); // eslint-disable-line react-hooks/exhaustive-deps -- ctl.say คงที่
+  const side = useSidePanels({ sys: h.home?.scope.systemId ?? sys, tenantId, who, wide, nav });
+  useEar(who, (s) => void (side.hear(s) || ctl.say(s.text, s.bad)));
+  const { cover } = ctl;
+  useEffect(() => cover(side.isOpen), [cover, side.isOpen]);
+  // iOS ปัดย้อนกลับได้ทั้งจอ — ปิดขณะแผง/แผ่นเปิด · โซนนี้ซ้อนใน Stack ของ crm/_layout เดิม ⇒ ปิดของตัวแม่ด้วย
+  const still = side.still || adding;
+  const parent = useNavigation().getParent();
+  useEffect(() => {
+    parent?.setOptions({ gestureEnabled: !still } as object);
+  }, [parent, still]);
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
   const d = ctl.data;
   const empty = !!d && !d.overdue.length && !d.today.length && !d.leads.length;
@@ -85,38 +97,34 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
           </View>
         </View>
       ) : (
-        <Content ctl={ctl} nav={nav} wide={wide} />
+        <Content ctl={ctl} open={side.open} wide={wide} />
       )}
-      {d && !empty ? <AddFab testID="crm.today.add" label={t("newTask")} wide={wide} onPress={() => setAdding(true)} /> : null}
+      {d && !empty && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: adding || side.sheetOpen }) ? <AddFab testID="crm.today.add" label={t("newTask")} wide={wide} onPress={() => setAdding(true)} /> : null}
       <UndoBar screen="today" bar={ctl.bar} onUndo={ctl.undo} onClose={ctl.closeBar} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />
     </>
   );
   return (
     <View style={styles.root}>
-      <Stack.Screen options={{ gestureEnabled: !adding }} />
+      <Stack.Screen options={{ gestureEnabled: !still }} />
       <AiryScreen testID="crm.today" topBar={wide ? <SecTopBar zone="systems" activePath={h.home ? `/app/sys/${h.home.scope.systemId}` : null} showPlus={false} /> : undefined}>
-        {pane}
+        {side.full ?? pane}
+        {side.panel}
       </AiryScreen>
+      {side.sheets}
       {/* op: activities.log */}
-      <NewTaskSheet
-        open={adding}
-        scope={h.home?.scope ?? null}
-        about={null}
-        onClose={() => setAdding(false)}
-        onSaved={() => {
-          ctl.say(t("taskSaved"), false);
-          void ctl.reload(false);
-        }}
-      />
+      <NewTaskSheet open={adding} scope={h.home?.scope ?? null} who={who} about={null} onClose={() => setAdding(false)} />
     </View>
   );
 }
 
-function Content({ ctl, nav, wide }: { ctl: TodayCtl; nav: ReturnType<typeof useNav>; wide: boolean }) {
+type OpenRow = ReturnType<typeof useSidePanels>["open"];
+type Calls = ReturnType<typeof useCall>;
+function Content({ ctl, open, wide }: { ctl: TodayCtl; open: OpenRow; wide: boolean }) {
   const { c } = useTheme();
   const t = useCrmT();
   const d = ctl.data!;
-  const mid = (list: TodayTask[]) => list.map((x, i) => <Row key={x.id} task={x} first={i === 0} ctl={ctl} nav={nav} />);
+  const calls = useCall(ctl.scope, (text) => ctl.say(text, true));
+  const mid = (list: TodayTask[]) => list.map((x, i) => <Row key={x.id} task={x} first={i === 0} ctl={ctl} open={open} calls={calls} />);
   return (
     <ScrollView
       testID="crm.today.scroll"
@@ -133,16 +141,16 @@ function Content({ ctl, nav, wide }: { ctl: TodayCtl; nav: ReturnType<typeof use
       ) : null}
       {d.today.length ? (
         <>
-          <Section title={t("today")} n={d.today.length} />
+          <Section title={t("today")} n={`${d.today.length}${d.moreToday ? "+" : ""}`} />
           <List>{mid(d.today)}</List>
         </>
       ) : null}
       {d.leads.length ? (
         <>
-          <Section title={t("newLeads")} n={d.leads.length} />
+          <Section title={t("newLeads")} n={`${d.leads.length}${d.moreLeads ? "+" : ""}`} />
           <List>
             {d.leads.map((x, i) => (
-              <Lead key={x.id} p={x} first={i === 0} now={d.now} nav={nav} ctl={ctl} />
+              <Lead key={x.id} p={x} first={i === 0} now={d.now} open={open} calls={calls} />
             ))}
           </List>
         </>
@@ -151,17 +159,16 @@ function Content({ ctl, nav, wide }: { ctl: TodayCtl; nav: ReturnType<typeof use
   );
 }
 
-/** แถวงาน: วงกลมติ๊ก (op activities.complete หน่วงส่ง) · ชิปเวลา · โทร (เมื่อมีเบอร์ให้เห็น) · แตะแถว = เปิดดีล/ลูกค้าที่ผูก */
-function Row({ task: x, first, ctl, nav }: { task: TodayTask; first: boolean; ctl: TodayCtl; nav: ReturnType<typeof useNav> }) {
+/** แถวงาน: วงกลมติ๊ก (op activities.complete หน่วงส่ง) · ชิปเวลา · โทร (งานที่ผูกลูกค้า · ขอเบอร์ตอนกด op contacts.get) · แตะแถว = เปิดดีล/ลูกค้าที่ผูก */
+function Row({ task: x, first, ctl, open: openRow, calls }: { task: TodayTask; first: boolean; ctl: TodayCtl; open: OpenRow; calls: Calls }) {
   const { c } = useTheme();
   const t = useCrmT();
   const lang = useLang();
   const d = ctl.data!;
   const done = d.done.has(x.id);
   const chip = done ? null : taskChip(x.at, d.now, lang);
-  const phone = x.contactId ? ctl.phones[x.contactId] : null;
   const sub = [x.contactName, x.dealTitle ?? x.companyName].filter(Boolean).join(" · ");
-  const open = x.dealId ? () => nav.deal(x.dealId!) : x.contactId ? () => nav.contact(x.contactId!) : undefined;
+  const open = x.dealId ? () => openRow({ kind: "deal", id: x.dealId! }) : x.contactId ? () => openRow({ kind: "contact", id: x.contactId! }) : undefined;
   return (
     <View style={[cardStyles.row, styles.task, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
       <Pressable testID={`crm.today.tick.${x.id}`} disabled={!d.canTick} onPress={() => ctl.tick(x.id)} accessibilityRole="checkbox" accessibilityState={{ checked: done, disabled: !d.canTick }} accessibilityLabel={x.title} style={styles.ck}>
@@ -180,13 +187,13 @@ function Row({ task: x, first, ctl, nav }: { task: TodayTask; first: boolean; ct
         </View>
         {chip ? <Chip testID={`crm.today.chip.${x.id}`} text={chip.text} tone={chip.late ? "red" : "plain"} /> : null}
       </Pressable>
-      {phone && x.contactId ? <CallBtn testID={`crm.today.call.${x.id}`} label={`${t("call")} ${x.contactName ?? ""}`} onPress={() => void ctl.call(x.contactId!, x.dealId, phone)} /> : null}
+      {x.contactId ? <CallBtn testID={`crm.today.call.${x.id}`} label={`${t("call")} ${x.contactName ?? ""}`} disabled={calls.calling === x.contactId} onPress={() => calls.call(x.contactId!, x.dealId)} /> : null}
     </View>
   );
 }
 
-/** แถวลูกค้าใหม่ — มาจากไหน · เมื่อไร · โทร (เบอร์ที่คำตอบให้เห็นเท่านั้น) */
-function Lead({ p, first, now, nav, ctl }: { p: Person; first: boolean; now: number; nav: ReturnType<typeof useNav>; ctl: TodayCtl }) {
+/** แถวลูกค้าใหม่ — มาจากไหน · เมื่อไร · โทร (เฉพาะคนที่มีเบอร์ให้เห็น · ขอเบอร์ตอนกด) */
+function Lead({ p, first, now, open, calls }: { p: LeadRow; first: boolean; now: number; open: OpenRow; calls: Calls }) {
   const { c } = useTheme();
   const t = useCrmT();
   const lang = useLang();
@@ -194,7 +201,7 @@ function Lead({ p, first, now, nav, ctl }: { p: Person; first: boolean; now: num
   const sub = [src ? t("fromSrc", { src }) : null, agoText(p.createdAt, now, lang)].filter(Boolean).join(" · ");
   return (
     <View style={[cardStyles.row, styles.lead, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
-      <Pressable testID={`crm.today.lead.${p.id}`} onPress={() => nav.contact(p.id)} accessibilityRole="button" accessibilityLabel={`${p.name} ${sub}`} style={styles.body}>
+      <Pressable testID={`crm.today.lead.${p.id}`} onPress={() => open({ kind: "contact", id: p.id })} accessibilityRole="button" accessibilityLabel={`${p.name} ${sub}`} style={styles.body}>
         <Avatar name={p.name} />
         <View style={cardStyles.mid}>
           <Text style={[cardStyles.t, { color: c.text }]} numberOfLines={1}>
@@ -207,7 +214,7 @@ function Lead({ p, first, now, nav, ctl }: { p: Person; first: boolean; now: num
           ) : null}
         </View>
       </Pressable>
-      {p.phone ? <CallBtn testID={`crm.today.lead-call.${p.id}`} label={`${t("call")} ${p.name}`} onPress={() => void ctl.call(p.id, null, p.phone!)} /> : null}
+      {p.canCall ? <CallBtn testID={`crm.today.lead-call.${p.id}`} label={`${t("call")} ${p.name}`} disabled={calls.calling === p.id} onPress={() => calls.call(p.id)} /> : null}
     </View>
   );
 }

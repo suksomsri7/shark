@@ -1,9 +1,10 @@
 // ชิ้นส่วนเล็กของแผ่นล่างชุด C4 (เมนู · ตัวเลือก · ช่องพิมพ์ · ข้อความผิดพลาด) — ขนาดตามแบบ NewTask/ContactMenu/QuickLead
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Icon } from "@/src/components/airy";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
+import { useCrmT } from "./strings";
 
 export function SheetTitle({ title, sub }: { title: string; sub?: string }) {
   const { c } = useTheme();
@@ -22,7 +23,7 @@ export function MenuRow({ label, value, testID, danger = false, arrow = true, fi
   const { c } = useTheme();
   return (
     <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={value ? `${label} ${value}` : label} style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
-      <Text style={[styles.rowT, { color: danger ? c.status.fail : c.text }]} numberOfLines={1}>
+      <Text style={[styles.rowT, value ? null : styles.fill, { color: danger ? c.status.fail : c.text }]} numberOfLines={1}>
         {label}
       </Text>
       {value ? (
@@ -36,10 +37,10 @@ export function MenuRow({ label, value, testID, danger = false, arrow = true, fi
 }
 
 /** ตัวเลือกเดียวในรายการ (เลือกแล้วมีเครื่องหมายถูก) */
-export function ChoiceRow({ label, sub, on, testID, first = false, onPress }: { label: string; sub?: string; on: boolean; testID: string; first?: boolean; onPress: () => void }) {
+export function ChoiceRow({ label, sub, on, testID, first = false, disabled = false, onPress }: { label: string; sub?: string; on: boolean; testID: string; first?: boolean; disabled?: boolean; onPress: () => void }) {
   const { c } = useTheme();
   return (
-    <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+    <Pressable testID={testID} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ selected: on, disabled }} style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }]}>
       <View style={styles.fill}>
         <Text style={[styles.rowT, on && styles.bold, { color: c.text }]} numberOfLines={1}>
           {label}
@@ -56,12 +57,34 @@ export function PickChip({ label, on, testID, onPress }: { label: string; on: bo
   const { c } = useTheme();
   return (
     <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} style={[styles.chip, on ? { backgroundColor: c.accent, borderColor: c.accent } : { borderColor: c.divider }]}>
-      <Text style={[styles.chipT, { color: on ? c.onAccent : c.text }]}>{label}</Text>
+      <Text style={[styles.chipT, { color: on ? c.onAccent : c.text }]} numberOfLines={1}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
 export function ChipWrap({ children }: { children: ReactNode }) {
   return <View style={styles.wrap}>{children}</View>;
+}
+
+/** ชิปบรรทัดเดียว — เกินความกว้าง = เลื่อนแนวนอน ไม่ตกบรรทัด */
+export function ChipLine({ children }: { children: ReactNode }) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.line} contentContainerStyle={styles.lineIn}>
+      {children}
+    </ScrollView>
+  );
+}
+
+/** กำลังส่ง (แผ่นที่แตะแล้วบันทึกทันที ไม่มีปุ่มบันทึกให้เปลี่ยนคำ) */
+export function BusyText({ on, testID }: { on: boolean; testID: string }) {
+  const { c } = useTheme();
+  const t = useCrmT();
+  return on ? (
+    <Text testID={testID} accessibilityLiveRegion="polite" style={[styles.err, { color: c.textDim }]}>
+      {t("saving")}
+    </Text>
+  ) : null;
 }
 
 export function FieldLabel({ text }: { text: string }) {
@@ -122,7 +145,9 @@ const styles = StyleSheet.create({
   rowV: { flex: 1, fontSize: 15, lineHeight: 21, textAlign: "right" },
   bold: { fontWeight: "700" },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingVertical: 6 },
-  chip: { minHeight: 44, borderRadius: 22, borderWidth: 1.5, paddingHorizontal: 18, justifyContent: "center" },
+  chip: { minHeight: 44, borderRadius: 22, borderWidth: 1.5, paddingHorizontal: 15, justifyContent: "center" },
+  line: { flexGrow: 0, flexShrink: 0, marginHorizontal: -20 },
+  lineIn: { gap: 8, paddingVertical: 6, paddingHorizontal: 20 },
   chipT: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
   lbl: { fontSize: 14, lineHeight: 20, fontWeight: "600", paddingTop: 12, paddingBottom: 6, paddingHorizontal: 4 },
   field: { borderWidth: 1.5, borderRadius: 16, minHeight: 54, paddingHorizontal: 16, paddingVertical: 14, fontSize: 17 },

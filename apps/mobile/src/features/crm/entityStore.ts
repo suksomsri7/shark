@@ -1,9 +1,12 @@
-// สถานะของจอ "รายตัว" (ลูกค้า · บริษัท): โหลด · เขียนแล้วโหลดใหม่ · มองไม่เห็นแล้ว (404/403 ตอนโหลดซ้ำ) = ทิ้งข้อมูล + บอกครั้งเดียว — ล้วน ไม่แตะ React
+// สถานะของจอ "รายตัว" (ลูกค้า · บริษัท): โหลด · เขียนแล้วโหลดเท่าที่จำเป็น · มองไม่เห็นแล้ว (404/403 ตอนโหลดซ้ำ) = ทิ้งข้อมูล + บอกครั้งเดียว — ล้วน ไม่แตะ React
 import { Live } from "./live";
 import { statusOf } from "./net";
 
+/** ส่วนที่ต้องถามใหม่: all = ทั้งจอ (รวมงานติดตาม) · self = ตัวลูกค้า/บริษัทเอง */
+export type Part = "all" | "self";
 export type EntityDeps<T> = {
-  open(): Promise<T>;
+  /** `prev` = ข้อมูลบนจอตอนนี้ (part self ใช้ส่วนที่ไม่ได้ถามใหม่ต่อ) */
+  open(part: Part, prev: T | null): Promise<T>;
   titleOf(d: T): string;
   sleep(ms: number): Promise<void>;
   onData(d: T): void;
@@ -13,13 +16,20 @@ export type EntityDeps<T> = {
   /** โหลดเบื้องหลังล้ม (ยังมีข้อมูลเดิมบนจอ) */
   onQuietFail?(e: unknown): void;
 };
+/** หลังเขียนสำเร็จ: `patch` = ค่าใหม่จากคำตอบของเซิร์ฟเวอร์ (ไม่ใช่ค่าที่กด) · `load` = ต้องถามอะไรใหม่ */
+export type After<T, R> = { patch?: (d: T, r: R) => T; load: Part | "none" };
 
 export class EntityStore<T> {
   data: T | null = null;
   readonly live: Live<T>;
+  private want: Part | null = null;
   constructor(private readonly deps: EntityDeps<T>) {
     this.live = new Live<T>({
-      fetch: () => deps.open(),
+      fetch: () => {
+        const part = this.data && this.want ? this.want : "all";
+        this.want = null;
+        return deps.open(part, this.data);
+      },
       sleep: deps.sleep,
       accept: (v) => {
         this.data = v;
@@ -34,20 +44,35 @@ export class EntityStore<T> {
       },
     });
   }
-  /** ทิ้งข้อมูล + บอก (ใช้ตอนคำตอบเขียนบอกว่ามองไม่เห็นแล้ว เช่น โอนบริษัท `visible:false`) */
+  /** ทิ้งข้อมูล + บอก (ใช้ตอนคำตอบเขียนบอกว่ามองไม่เห็นแล้ว เช่น โอนบริษัท `visible:false`)
+   *  🔴 จอ/แผงของใบนี้ปิดไปแล้ว = ไม่ทำอะไร — คำตอบที่มาช้าห้ามปิดแผงของคนอื่น */
   gone(): void {
+    if (!this.live.alive) return;
     const title = this.data ? this.deps.titleOf(this.data) : "";
     this.data = null;
     this.deps.onLoadError(null);
     this.deps.onGone(title);
   }
-  /** คำสั่งเขียนหนึ่งตัว: จบแล้วโหลดของจริงใหม่ (สำเร็จหรือล้ม) · ล้ม = โยนต่อให้จอแสดงในแผ่น */
-  async write<R>(fn: () => Promise<R>): Promise<R> {
+  private end(load: Part | "none"): void {
+    if (load !== "none") this.want = load === "all" || this.want === "all" ? "all" : "self";
+    this.live.end(load !== "none");
+  }
+  /** คำสั่งเขียนหนึ่งตัว · จอเปลี่ยนค่าหลังเซิร์ฟเวอร์ตอบสำเร็จเท่านั้น · ล้ม = ไม่แตะค่าเดิม แล้วโยนต่อให้จอแสดงในแผ่น */
+  async write<R>(fn: () => Promise<R>, after: After<T, R> = { load: "all" }): Promise<R> {
     this.live.begin();
+    let r: R;
     try {
-      return await fn();
-    } finally {
-      this.live.end();
+      r = await fn();
+    } catch (e) {
+      const s = statusOf(e);
+      this.end(s === 403 || s === 422 ? "none" : "all"); // ถูกปฏิเสธชัดเจน = ไม่มีอะไรเปลี่ยน · นอกนั้นยังไม่รู้ ⇒ ถามของจริง
+      throw e;
     }
+    if (after.patch && this.data && this.live.alive) {
+      this.data = after.patch(this.data, r);
+      this.deps.onData(this.data);
+    }
+    this.end(after.load);
+    return r;
   }
 }

@@ -1,0 +1,88 @@
+// แผงขวาของแท็บเล็ตที่เปิดได้ทั้งดีล · ลูกค้า · บริษัท (จอวันนี้ + จอลูกค้า · CONTRACT 4ก ข้อ 10: แตะแถว = แผงเลื่อนเข้าจากขวา ไม่เปิดเต็มจอ)
+//   แตะดีลจากในแผงลูกค้า (หรือกลับกัน) = เปลี่ยนเนื้อในแผงเดิม · ปิด (x / ปุ่มย้อน) = ถอยใบก่อนหน้า · แตะม่าน = ปิดทั้งแผง
+//   โทรศัพท์: เปิดเต็มจอผ่าน nav ตามเดิม · จอแคบลงขณะแผงเปิด (แบ่งจอ/พับเครื่อง) = เนื้อเดิมเต็มจอ
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import type { Say } from "./bus";
+import { CompanyBody } from "./CompanyBody";
+import { CompanySheets } from "./CompanySheets";
+import { ContactBody } from "./ContactBody";
+import { ContactSheets } from "./ContactSheets";
+import { DealBody } from "./DealBody";
+import { DealPanel, useDealPanel } from "./DealPanel";
+import { MoveSheets } from "./MoveSheets";
+import { useCompany } from "./useCompany";
+import { useContact } from "./useContact";
+import { useDeal } from "./useDeal";
+import type { CrmNav } from "./useNav";
+
+type Open = { kind: "deal" | "contact" | "company"; id: string };
+
+export function useSidePanels({ sys, tenantId, who, wide, nav }: { sys: string | null; tenantId: string; who: string; wide: boolean; nav: CrmNav }) {
+  const panel = useDealPanel<Open>();
+  const { item, show, close: slideOut } = panel;
+  /** ใบก่อนหน้าในแผง */
+  const [trail, setTrail] = useState<Open[]>([]);
+  const close = useCallback(() => {
+    setTrail([]);
+    slideOut();
+  }, [slideOut]);
+  const idOf = (k: Open["kind"]) => (item?.kind === k ? item.id : null);
+  const contact = useContact({ contactId: idOf("contact"), sys, tenantId, who, onGone: close });
+  const company = useCompany({ companyId: idOf("company"), sys, tenantId, who, onGone: close });
+  const deal = useDeal({ dealId: idOf("deal"), sys, tenantId, onGone: close });
+
+  /** แตะแถวในรายการ */
+  const open = (x: Open) => {
+    if (!wide) return nav[x.kind](x.id);
+    setTrail([]);
+    show(x);
+  };
+  // ลิงก์ในแผง = เปลี่ยนเนื้อในแผง
+  const inside = useMemo<CrmNav>(() => {
+    const go = (kind: Open["kind"]) => (id: string) => {
+      if (item && item.kind === kind && item.id === id) return;
+      if (item) setTrail((x) => [...x, item]);
+      show({ kind, id });
+    };
+    return { ...nav, deal: go("deal"), contact: go("contact"), company: go("company") };
+  }, [nav, item, show]);
+  const back = () => {
+    const last = trail[trail.length - 1];
+    if (!last) return close();
+    setTrail(trail.slice(0, -1));
+    show(last);
+  };
+
+  let body: ReactNode = null;
+  if (item?.kind === "contact") body = <ContactBody key={item.id} ctl={contact} wide={wide} nav={inside} onClose={back} />;
+  else if (item?.kind === "company") body = <CompanyBody key={item.id} ctl={company} wide={wide} nav={inside} onClose={back} />;
+  else if (item?.kind === "deal") body = <DealBody key={item.id} ctl={deal} wide={wide} onClose={back} onOpenContact={inside.contact} />;
+
+  const sheetOpen = !!contact.sheet || !!company.sheet || !!deal.ask;
+  return {
+    open,
+    /** แผงเปิดอยู่ (แท็บเล็ต) */
+    isOpen: panel.open,
+    /** ห้ามปัดย้อนกลับ */
+    still: panel.open || (!!item && !wide) || sheetOpen,
+    sheetOpen,
+    /** จอแคบแต่แผงยังมีของ: แสดงเต็มจอแทนรายการ */
+    full: wide ? null : body,
+    /** วางเป็นตัวสุดท้ายในเนื้อของ AiryScreen */
+    panel: wide && body ? <DealPanel ctl={{ ...panel, close }}>{body}</DealPanel> : null,
+    /** วางนอก AiryScreen (ม่านคลุมเต็มจอ) */
+    sheets: (
+      <>
+        <ContactSheets ctl={contact} nav={inside} />
+        <CompanySheets ctl={company} />
+        <MoveSheets ask={deal.ask} scope={deal.scope} onConfirm={deal.confirm} onClose={deal.closeAsk} />
+      </>
+    ),
+    /** ข้อความข้ามจอ: แผงเปิดอยู่ = แถบในแผง (แถบของจอข้างหลังอยู่ใต้ม่าน) · คืน false = จอหลักแสดงเอง */
+    hear: (s: Say): boolean => {
+      if (s.leaving || !item || (wide && !panel.open)) return false;
+      (item.kind === "deal" ? deal : item.kind === "contact" ? contact : company).say(s.text, s.bad);
+      return true;
+    },
+  };
+}

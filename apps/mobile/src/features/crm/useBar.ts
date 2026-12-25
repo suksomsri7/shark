@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { crmErrorText } from "./api";
 import type { LateMove, MoveNotice, MoveOp } from "./moves";
 import { codeOf, unanswered } from "./net";
+import { onSheetsClosed, sheetsOpen } from "./sheetSend";
 import type { CrmT } from "./strings";
 
 export type Bar = { id: number; text: string; bad?: boolean; undo?: () => void };
@@ -22,14 +23,25 @@ export function useBar(leave?: () => void) {
     setBar(null);
   }, []);
   const id = bar?.id;
+  const undoable = !!bar?.undo;
   useEffect(() => {
     if (id === undefined) return;
-    const h = setTimeout(() => {
-      out.current?.();
-      setBar((b) => (b?.id === id ? null : b));
-    }, BAR_MS);
-    return () => clearTimeout(h);
-  }, [id]);
+    let h: ReturnType<typeof setTimeout> | undefined;
+    const start = () => {
+      clearTimeout(h);
+      h = setTimeout(() => {
+        out.current?.();
+        setBar((b) => (b?.id === id ? null : b));
+      }, BAR_MS);
+    };
+    // แถบอยู่ใต้ม่านของแผ่นที่เปิดอยู่ มองไม่เห็น ⇒ เริ่มนับเมื่อแผ่นปิด (แถบย้อนกลับนับเลย — งานที่ติ๊กต้องส่งตามเวลา)
+    const off = undoable ? undefined : onSheetsClosed(start);
+    if (undoable || !sheetsOpen()) start();
+    return () => {
+      off?.();
+      clearTimeout(h);
+    };
+  }, [id, undoable]);
   return { bar, show, close, clear: useCallback(() => setBar(null), []) };
 }
 

@@ -1,12 +1,13 @@
 // ต่อ DealsStore เข้ากับ React: หาระบบ · "ของฉัน/ทั้งทีม" · แถบข้อความ — ตรรกะโหลด/ย้าย/ถอย/ย้อนกลับ อยู่ใน dealsStore.ts + moves.ts
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useFocusEffect } from "expo-router";
 import { crmApi, crmSystems, loadFail, newKey, openIn, type LoadFail, type Scope } from "./api";
 import { emitChanged, onChanged, say as tell } from "./bus";
+import { memo } from "./remember";
 import { DealsStore, type DealsData } from "./dealsStore";
 import type { Ask, Extra, MoveNotice } from "./moves";
 import { useCrmT } from "./strings";
 import { lateMoveText, moveBar, useBar } from "./useBar";
+import { useFront } from "./useFront";
 import { WhoseReader, type Whose } from "./whose";
 import { missingOf } from "./wire";
 
@@ -25,15 +26,9 @@ export function useDeals(tenantId: string, sysParam: string | null, owner: strin
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
   /** จอดีลอยู่ข้างหน้าไหม — ถูกจอดีลรายตัวบังอยู่ = ข้อความต้องไปรอที่ bus ไม่ใช่แถบที่ไม่มีใครเห็น */
-  const front = useRef(true);
-  useFocusEffect(
-    useCallback(() => {
-      front.current = true;
-      return () => {
-        front.current = false;
-      };
-    }, []),
-  );
+  const front = useFront();
+  /** แผงดีลของแท็บเล็ตเปิดทับอยู่ — แถบของจอนี้อยู่ใต้ม่าน */
+  const covered = useRef(false);
 
   // ตัวเก็บสถานะหนึ่งตัวต่อหนึ่งจอ (จอผูก key กับร้าน+ระบบ)
   const [{ store, pick }] = useState(() => {
@@ -43,6 +38,7 @@ export function useDeals(tenantId: string, sysParam: string | null, owner: strin
       me: () => crmApi.me(scope()),
       board: (owner) => crmApi.board(scope(), owner),
       onTeam: () => st.teamSeen(),
+      saved: () => memo<Whose>(ownerRef.current, sys!, "deals.whose"),
     });
     const st: DealsStore = new DealsStore({
       board: async () => {
@@ -75,7 +71,7 @@ export function useDeals(tenantId: string, sysParam: string | null, owner: strin
       onLoadError: (e) => setError(e === null ? null : loadFail(e)),
       onWritten: () => emitChanged("deals", tenantId),
       onShown: (w) => reader.shown(w),
-      hidden: () => !front.current,
+      hidden: () => !front.current || covered.current,
       onLate: (m) => tell({ owner: ownerRef.current, text: lateMoveText(m, tRef.current), bad: true }),
     });
     // ป้ายตัวกรองมาจากข้อมูลที่ขึ้นจอแล้ว (data.whose) — ระหว่างรอ/โหลดล้ม ป้ายยังเป็นของชุดเดิม
@@ -84,12 +80,12 @@ export function useDeals(tenantId: string, sysParam: string | null, owner: strin
   });
   useEffect(() => {
     store.live.alive = true;
-    const off = onChanged("deal", tenantId, () => void store.live.load(true));
+    const off = onChanged(["deal", "contact", "tasks"], tenantId, () => void (front.current && store.live.load(true))); // ถูกบังอยู่ = โหลดเองตอนกลับมา
     return () => {
       off();
       store.live.alive = false;
     };
-  }, [store, tenantId]);
+  }, [store, tenantId, front]);
   // ชื่อระบบบนหัวจอ (พลาดได้ = "CRM")
   useEffect(() => {
     if (!systemId) return;
@@ -138,6 +134,9 @@ export function useDeals(tenantId: string, sysParam: string | null, owner: strin
       await store.live.load();
       setRefreshing(false);
     }, [store]),
+    cover: useCallback((on: boolean) => {
+      covered.current = on;
+    }, []),
     setBusy: useCallback((on: boolean) => store.live.setBusy(on), [store]),
     move: useCallback((dealId: string, stageId: string) => store.move(dealId, stageId), [store]),
     ask,

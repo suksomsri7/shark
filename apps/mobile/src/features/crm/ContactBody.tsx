@@ -15,7 +15,7 @@ import { useCrmT } from "./strings";
 import { CrmTopBar } from "./TopBar";
 import { LoadErrorView, PlainIconBtn } from "./ui";
 import type { ContactCtl } from "./useContact";
-import { useDial, type CrmNav } from "./useNav";
+import { useCall, type CrmNav } from "./useNav";
 
 export function ContactBody({ ctl, wide, nav, onClose }: { ctl: ContactCtl; wide: boolean; nav: CrmNav; onClose: () => void }) {
   const t = useCrmT();
@@ -33,12 +33,10 @@ export function ContactBody({ ctl, wide, nav, onClose }: { ctl: ContactCtl; wide
     }, []),
   );
   const d = ctl.data;
-  const dial = useDial(ctl.scope);
+  const { call } = useCall(ctl.scope, (text) => ctl.say(text, true));
   const pad = Math.max(10, (wide ? 22 : 26) - insets.bottom);
   const [h, setH] = useState(0);
-  const call = async () => {
-    if (d?.contact.phone && !(await dial(d.contact.id, null, d.contact.phone))) ctl.say(t("cannotCall"), true);
-  };
+  const phone = d?.contact.phone ?? null;
   return (
     <View style={cardStyles.fill}>
       {/* op: contacts.get */}
@@ -46,26 +44,30 @@ export function ContactBody({ ctl, wide, nav, onClose }: { ctl: ContactCtl; wide
       {d ? (
         <>
           <Main ctl={ctl} nav={nav} />
-          <View style={[styles.float, { bottom: h + 10 }]} pointerEvents="box-none">
-            <UndoBar screen="contact" bar={ctl.bar} onUndo={() => {}} onClose={ctl.closeBar} wide={false} bottom={0} />
-          </View>
           {d.contact.archived ? null : (
             <View onLayout={(e) => setH(e.nativeEvent.layout.height)} style={[styles.foot, { backgroundColor: c.bg.base, borderTopColor: c.divider, paddingBottom: pad }]}>
-              <Pressable testID="crm.contact.note" onPress={() => ctl.setSheet("note")} accessibilityRole="button" style={[styles.btn, { backgroundColor: c.chip.bg }]}>
-                <Icon name="file-text" size={20} />
-                <Text style={[styles.btnT, { color: c.text }]}>{t("writeNote")}</Text>
+              {/* ไม่มีเบอร์ให้โทร (ไม่มี/ปิดตามสิทธิ์) = ไม่มีปุ่มโทร "จดโน้ต" เป็นปุ่มหลักแทน */}
+              <Pressable testID="crm.contact.note" onPress={() => ctl.setSheet("note")} accessibilityRole="button" style={[styles.btn, phone ? { backgroundColor: c.chip.bg } : [styles.main, { backgroundColor: c.accent }]]}>
+                <Icon name="file-text" size={20} color={phone ? undefined : c.onAccent} />
+                <Text style={[styles.btnT, { color: phone ? c.text : c.onAccent }]}>{t("writeNote")}</Text>
               </Pressable>
-              {/* เบอร์จาก op contacts.get · ถูกปิดตามสิทธิ์/ไม่มี = ปุ่มโทรปิด */}
-              <Pressable testID="crm.contact.call" onPress={() => void call()} disabled={!d.contact.phone} accessibilityRole="button" accessibilityState={{ disabled: !d.contact.phone }} style={[styles.btn, styles.callBtn, { backgroundColor: d.contact.phone ? c.accent : c.btnOff.bg }]}>
-                <Icon name="phone" size={20} color={d.contact.phone ? c.onAccent : c.btnOff.fg} />
-                <Text style={[styles.btnT, { color: d.contact.phone ? c.onAccent : c.btnOff.fg }]}>{t("call")}</Text>
-              </Pressable>
+              {phone ? (
+                // เบอร์ที่จอนี้แสดงอยู่แล้ว (op contacts.get)
+                <Pressable testID="crm.contact.call" onPress={() => call(d.contact.id, null, phone)} accessibilityRole="button" style={[styles.btn, styles.main, { backgroundColor: c.accent }]}>
+                  <Icon name="phone" size={20} color={c.onAccent} />
+                  <Text style={[styles.btnT, { color: c.onAccent }]}>{t("call")}</Text>
+                </Pressable>
+              ) : null}
             </View>
           )}
         </>
       ) : (
-        <View style={styles.state}>{ctl.error ? <LoadErrorView testID="crm.contact.load-error" fail={ctl.error} onRetry={ctl.retry} /> : <Loading testID="crm.contact.loading" />}</View>
+        <View style={styles.state}>{ctl.error ? <LoadErrorView testID="crm.contact.load-error" fail={ctl.error} onRetry={ctl.retry} onBack={onClose} /> : <Loading testID="crm.contact.loading" />}</View>
       )}
+      {/* อยู่นอกเงื่อนไขข้อมูล: ข้อความจากจอ/แผ่นก่อนหน้าต้องเห็นแม้จอนี้ยังโหลดอยู่ */}
+      <View style={[styles.float, { bottom: (d ? h : pad) + 10 }]} pointerEvents="box-none">
+        <UndoBar screen="contact" bar={ctl.bar} onUndo={() => {}} onClose={ctl.closeBar} wide={false} bottom={0} />
+      </View>
     </View>
   );
 }
@@ -171,7 +173,7 @@ function Main({ ctl, nav }: { ctl: ContactCtl; nav: CrmNav }) {
       ) : null}
 
       <List style={styles.gap12}>
-        <SoonRow first testID="crm.contact.timeline" label={t("timeline")} value={String(p.moves)} />
+        <SoonRow first testID="crm.contact.timeline" label={t("timeline")} value={p.moves} />
       </List>
     </ScrollView>
   );
@@ -179,7 +181,7 @@ function Main({ ctl, nav }: { ctl: ContactCtl; nav: CrmNav }) {
 
 const styles = StyleSheet.create({
   state: { flex: 1, paddingHorizontal: 20 },
-  page: { paddingHorizontal: 20, paddingBottom: 90 },
+  page: { paddingHorizontal: 20, paddingBottom: 90, width: "100%", maxWidth: 720, alignSelf: "center" },
   head: { flexDirection: "row", alignItems: "center", gap: 14, paddingTop: 4 },
   bigAv: { transform: [{ scale: 1.35 }], marginHorizontal: 6 },
   big: { fontSize: 24, lineHeight: 31, fontWeight: "700" },
@@ -192,6 +194,6 @@ const styles = StyleSheet.create({
   float: { position: "absolute", left: 0, right: 0, height: 0, zIndex: 2 },
   foot: { flexDirection: "row", gap: 10, paddingTop: 10, paddingHorizontal: 16, borderTopWidth: 1 },
   btn: { height: 54, borderRadius: 27, paddingHorizontal: 22, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  callBtn: { flex: 1 },
+  main: { flex: 1 },
   btnT: { fontSize: 16, lineHeight: 23, fontWeight: "500" },
 });

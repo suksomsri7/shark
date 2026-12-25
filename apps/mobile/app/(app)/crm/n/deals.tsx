@@ -11,7 +11,6 @@ import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text } from "@/src/components/ui/text";
-import { onSay } from "@/src/features/crm/bus";
 import { DealBody } from "@/src/features/crm/DealBody";
 import { DealPanel, useDealPanel } from "@/src/features/crm/DealPanel";
 import { DealsCanvas } from "@/src/features/crm/DealsCanvas";
@@ -27,7 +26,9 @@ import { CrmTabBar } from "@/src/features/crm/TabBar";
 import { useDeal } from "@/src/features/crm/useDeal";
 import { useDeals } from "@/src/features/crm/useDeals";
 import { useTodayCount } from "@/src/features/crm/useHome";
+import { useEar } from "@/src/features/crm/useFront";
 import { useNav } from "@/src/features/crm/useNav";
+import { memo } from "@/src/features/crm/remember";
 import { useAuth } from "@/src/lib/auth-context";
 import { shadow, useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
@@ -60,12 +61,25 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
   const nav = useNav(d.systemId);
   const scope = useMemo(() => (d.systemId ? { tenantId, systemId: d.systemId } : null), [tenantId, d.systemId]);
   const todayN = useTodayCount(scope, owner, true);
-  const [page, setPage] = useState(col ?? 0);
+  // ขั้นที่เปิดอยู่: จำไว้ในรอบใช้งานนี้ (สลับแท็บ = จอถูกถอด)
+  const [stagePage] = useState(() => memo<number>(owner, sys ?? "", "deals.page"));
+  const [page, setPageNow] = useState(() => col ?? stagePage.get() ?? 0);
+  const setPage = useCallback(
+    (n: number) => {
+      stagePage.set(n);
+      setPageNow(n);
+    },
+    [stagePage],
+  );
   const [dragging, setDragging] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const panel = useDealPanel<string>(); // ดีลในแผงขวา (แท็บเล็ต)
   const openId = panel.item;
   const deal = useDeal({ dealId: openId, sys: d.systemId, tenantId, onGone: panel.close });
+  const { cover } = d;
+  useEffect(() => cover(panel.open), [cover, panel.open]);
+  // แผงดีลเปิดอยู่ = ข้อความขึ้นในแผง (แถบของจอนี้อยู่ใต้ม่าน)
+  useEar(owner, (s) => (openId && !s.leaving && (panel.open || !wide) ? deal.say(s.text, s.bad) : say(s.text, s.bad)));
   useLekaaFabHidden(true);
   useFocusEffect(
     useCallback(() => {
@@ -76,7 +90,6 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
       return () => sub.remove();
     }, [load]),
   );
-  useFocusEffect(useCallback(() => onSay(owner, (s) => say(s.text, s.bad)), [owner, say]));
 
   // iOS 26 ปัดย้อนกลับได้ทั้งจอ — ปิดระหว่างยกการ์ด (ลากไปทางขวาจะกลายเป็นออกจากจอ) และขณะแผงเปิด (ปิดด้วย x)
   //   แผ่นย้ายขั้นเปิดอยู่ก็ปิดด้วย: ปัดออกกลางการส่ง = ไม่เห็นผล · จอแคบที่ดีลเต็มจออยู่: ปัดแล้วต้องไม่ออกจากโซน

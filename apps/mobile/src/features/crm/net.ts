@@ -74,6 +74,22 @@ export function attempt(newKey: () => string) {
     },
   };
 }
+/** หลายคำสั่งใช้ร่วมกัน (จอรายตัว): หนึ่งคีย์ต่อหนึ่งเนื้อที่ส่ง · คำสั่งอื่นที่ส่งคั่นไม่ทำให้คีย์ที่ยังไม่รู้ผลหาย */
+export function keyring(newKey: () => string) {
+  const unsure = new Map<string, string>();
+  const nameOf = (body: unknown) => JSON.stringify(body);
+  return {
+    keyFor(body: unknown): string {
+      const s = nameOf(body);
+      const k = unsure.get(s) ?? newKey();
+      unsure.set(s, k);
+      return k;
+    },
+    settled(body: unknown, e: unknown = null): void {
+      if (e === null || !sameKey(e)) unsure.delete(nameOf(body));
+    },
+  };
+}
 /** ยังไม่รู้ผล ⇒ ส่งซ้ำด้วยคีย์เดิมไม่ได้ของซ้ำ */
 export const sameKey = (e: unknown): boolean => unanswered(e) || inProgress(e);
 

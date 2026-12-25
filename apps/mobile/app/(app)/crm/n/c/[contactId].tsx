@@ -1,5 +1,5 @@
 // ลูกค้ารายคนเต็มจอ (C4 · แบบ Contact.png · ContactMenu.png) — โทรศัพท์เปิดจากแท็บลูกค้า/วันนี้/ดีล · แท็บเล็ตปกติเปิดเป็นแผงในแท็บลูกค้า มาที่นี่เมื่อเปิดจากจออื่น/ลิงก์ตรง
-//   params: contactId · ?sys=<systemId> (ไม่มี = หาเอง)
+//   params: contactId · ?sys=<systemId> (ไม่มี = หาเอง) · เฉพาะ __DEV__: ?demoCall=1 = เปิดแผ่นบันทึกสายของลูกค้าคนนี้ (ถ่ายภาพ)
 import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -7,24 +7,25 @@ import { AiryScreen } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
-import { onSay } from "@/src/features/crm/bus";
+import { askCall } from "@/src/features/crm/callStore";
 import { ContactBody } from "@/src/features/crm/ContactBody";
 import { ContactSheets } from "@/src/features/crm/ContactSheets";
 import { useContact } from "@/src/features/crm/useContact";
+import { useEar } from "@/src/features/crm/useFront";
 import { useNav } from "@/src/features/crm/useNav";
 import { useAuth } from "@/src/lib/auth-context";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default function CrmContactScreen() {
-  const params = useLocalSearchParams<{ contactId: string; sys?: string }>();
+  const params = useLocalSearchParams<{ contactId: string; sys?: string; demoCall?: string }>();
   const id = one(params.contactId);
   const { activeTenantId } = useAuth();
   if (!activeTenantId || !id) return null;
-  return <Screen key={id} contactId={id} sys={one(params.sys) || null} activeTenantId={activeTenantId} />;
+  return <Screen key={id} contactId={id} sys={one(params.sys) || null} activeTenantId={activeTenantId} demoCall={__DEV__ && one(params.demoCall) === "1"} />;
 }
 
-function Screen({ contactId, sys, activeTenantId }: { contactId: string; sys: string | null; activeTenantId: string }) {
+function Screen({ contactId, sys, activeTenantId, demoCall }: { contactId: string; sys: string | null; activeTenantId: string; demoCall: boolean }) {
   const router = useRouter();
   const wide = useWideScreen();
   const { user } = useAuth();
@@ -43,12 +44,17 @@ function Screen({ contactId, sys, activeTenantId }: { contactId: string; sys: st
     return () => parent?.setOptions({ gestureEnabled: true } as object);
   }, [parent, still]);
   useLekaaFabHidden(true);
-  useFocusEffect(useCallback(() => onSay(who, (s) => ctl.say(s.text, s.bad)), [who, ctl.say])); // eslint-disable-line react-hooks/exhaustive-deps -- ctl.say คงที่
+  useEar(who, (s) => ctl.say(s.text, s.bad), true);
   useFocusEffect(
     useCallback(() => {
       if (!sameShop) router.dismissTo("/crm/n/customers");
     }, [sameShop, router]),
   );
+  const { scope } = ctl;
+  const ready = !!ctl.data;
+  useEffect(() => {
+    if (demoCall && scope && ready) askCall({ ...scope, contactId, dealId: null, durationSec: 192, startedAt: Date.now() - 192_000 });
+  }, [demoCall, scope, ready, contactId]);
   if (!sameShop) return null;
   return (
     <View style={styles.root}>

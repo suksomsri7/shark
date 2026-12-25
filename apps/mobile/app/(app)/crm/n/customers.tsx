@@ -1,41 +1,36 @@
 // ลูกค้า (C4 · แบบ Contacts.png · Companies.png · QuickLead.png · TabContactOpen.png) — สลับ คน / บริษัท · ค้น (หน่วง ≥ 350ms) · ของฉัน/ทั้งทีม · หน้าถัดไปเมื่อเลื่อนถึงท้าย
-//   params: ?sys=<systemId> · โทรศัพท์: แตะแถว = จอลูกค้า/บริษัท · แท็บเล็ต: แผงเลื่อนเข้าจากขวา (DealPanel)
-import { useCallback, useEffect, useState } from "react";
+//   params: ?sys=<systemId> · โทรศัพท์: แตะแถว = จอลูกค้า/บริษัท · แท็บเล็ต: แผงเลื่อนเข้าจากขวา (SidePanels)
+import { useEffect, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
-import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { AiryScreen, Icon, Loading } from "@/src/components/airy";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { useWideScreen } from "@/src/components/ui/page";
 import { Text, TextInput } from "@/src/components/ui/text";
-import { onSay } from "@/src/features/crm/bus";
 import { CallBtn, Chip, cardStyles } from "@/src/features/crm/cards";
-import { CompanyBody } from "@/src/features/crm/CompanyBody";
-import { CompanySheets } from "@/src/features/crm/CompanySheets";
-import { ContactBody } from "@/src/features/crm/ContactBody";
-import { ContactSheets } from "@/src/features/crm/ContactSheets";
 import { Avatar } from "@/src/features/crm/DealCardView";
-import { DealPanel, useDealPanel } from "@/src/features/crm/DealPanel";
 import { LeadSheets } from "@/src/features/crm/LeadSheetsHost";
 import { fabShown } from "@/src/features/crm/panel";
+import { ChoiceRow } from "@/src/features/crm/sheetKit";
 import { UndoBar, WhoseSheet } from "@/src/features/crm/sheets";
+import { useSidePanels } from "@/src/features/crm/SidePanels";
 import { useCrmT } from "@/src/features/crm/strings";
 import { CrmTabBar } from "@/src/features/crm/TabBar";
 import { CrmTopBar } from "@/src/features/crm/TopBar";
 import { AddFab, CrmTabs, LIST_PAD, LoadErrorView, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/crm/ui";
-import { useCompany } from "@/src/features/crm/useCompany";
-import { useContact } from "@/src/features/crm/useContact";
 import { useCustomers } from "@/src/features/crm/useCustomers";
 import { useHome, useTodayCount } from "@/src/features/crm/useHome";
 import { useBar } from "@/src/features/crm/useBar";
-import { useDial, useNav } from "@/src/features/crm/useNav";
+import { useEar } from "@/src/features/crm/useFront";
+import { useCall, useNav } from "@/src/features/crm/useNav";
+import { useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
 import { shadow, useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 import type { Firm, Person } from "@/src/features/crm/wire";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-type Open = { kind: "contact" | "company"; id: string };
 
 export default function CrmCustomersScreen() {
   const params = useLocalSearchParams<{ sys?: string }>();
@@ -52,36 +47,43 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
   const { user } = useAuth();
   const who = `${user?.id ?? ""}:${tenantId}`;
   const h = useHome(tenantId, sys);
-  const list = useCustomers(h.home, tenantId);
+  const list = useCustomers(h.home, tenantId, who);
   const nav = useNav(h.home?.scope.systemId ?? sys);
   const count = useTodayCount(h.home?.scope ?? null, who, true);
-  const dial = useDial(h.home?.scope ?? null);
   const { bar, show, close, clear } = useBar();
-  const panel = useDealPanel<Open>();
-  const contact = useContact({ contactId: panel.item?.kind === "contact" ? panel.item.id : null, sys: h.home?.scope.systemId ?? sys, tenantId, who, onGone: panel.close });
-  const company = useCompany({ companyId: panel.item?.kind === "company" ? panel.item.id : null, sys: h.home?.scope.systemId ?? sys, tenantId, who, onGone: panel.close });
+  const { call } = useCall(h.home?.scope ?? null, (text) => show({ text, bad: true }));
+  const side = useSidePanels({ sys: h.home?.scope.systemId ?? sys, tenantId, who, wide, nav });
+  const lang = useLang();
   const [choosing, setChoosing] = useState(false);
   const [adding, setAdding] = useState<"lead" | "company" | null>(null);
   useLekaaFabHidden(true);
-  useFocusEffect(useCallback(() => onSay(who, (s) => show({ text: s.text, bad: s.bad })), [who, show]));
+  useEar(who, (s) => void (side.hear(s) || show({ text: s.text, bad: s.bad })));
 
   // iOS ปัดย้อนกลับได้ทั้งจอ — ปิดขณะแผงเปิด (ปิดด้วย x) · โซนนี้ซ้อนใน Stack ของ crm/_layout เดิม ⇒ ปิดของตัวแม่ด้วย
-  const still = panel.open || !!adding;
+  const still = side.still || !!adding || choosing;
   const parent = useNavigation().getParent();
   useEffect(() => {
     parent?.setOptions({ gestureEnabled: !still } as object);
   }, [parent, still]);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
-  const openPerson = (id: string) => (wide ? panel.show({ kind: "contact", id }) : nav.contact(id));
-  const openFirm = (id: string) => (wide ? panel.show({ kind: "company", id }) : nav.company(id));
-  const state = list.kind === "people" ? list.people : list.firms;
-  const rows = (state?.items ?? []) as (Person | Firm)[];
-  const pending = !state || (state.loading && !state.loaded);
+  const openPerson = (id: string) => side.open({ kind: "contact", id });
+  const openFirm = (id: string) => side.open({ kind: "company", id });
+  const { rows, view } = list;
   const searching = !!list.q.trim();
-  const call = async (p: Person) => {
-    if (p.phone && !(await dial(p.id, null, p.phone))) show({ text: t("cannotCall"), bad: true });
-  };
+  const [pulling, setPulling] = useState(false);
+  const filterText = [t(list.mode), list.archived ? t("withArchived") : null].filter(Boolean).join(" · ");
+  const field = t(list.kind === "people" ? "searchCustomers" : "searchFirms");
+  // มีแถวอยู่แล้วแต่คำขอล่าสุดล้ม: บอกเหนือรายการ (หน้าถัดไปล้ม = บอกท้ายรายการ)
+  const failText = list.error ? (list.failed === "more" ? t("moreFailed", { why: list.error }) : t("refreshFailed", { why: list.error })) : null;
+  const failRow = failText ? (
+    <View testID="crm.customers.list-error" accessibilityLiveRegion="polite" style={styles.fail}>
+      <Text style={[styles.failT, { color: c.status.fail }]}>{failText}</Text>
+      <Pressable testID="crm.customers.list-retry" onPress={list.retry} accessibilityRole="button" style={styles.failB}>
+        <Text style={[styles.failBT, { color: c.text }]}>{t("retry")}</Text>
+      </Pressable>
+    </View>
+  ) : null;
 
   const tabs = <CrmTabBar at="customers" count={count} nav={nav} wide={wide} />;
   const pane = (
@@ -107,7 +109,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
           <View style={[styles.search, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
             <Icon name="search" size={20} color={c.textDim} />
             {/* op: contacts.list / companies.list (q) */}
-            <TextInput testID="crm.customers.search" accessibilityLabel={t("searchCustomers")} value={list.q} onChangeText={list.setQ} autoCorrect={false} maxLength={100} placeholder={t("searchCustomers")} placeholderTextColor={c.textDim} style={[styles.input, { color: c.text }]} returnKeyType="search" />
+            <TextInput testID="crm.customers.search" accessibilityLabel={field} value={list.q} onChangeText={list.setQ} autoCorrect={false} maxLength={100} placeholder={field} placeholderTextColor={c.textDim} style={[styles.input, { color: c.text }]} returnKeyType="search" />
             {list.q ? (
               <Pressable testID="crm.customers.search-clear" onPress={() => list.setQ("")} accessibilityRole="button" accessibilityLabel={t("clear")} style={styles.clear}>
                 <Icon name="x" size={18} color={c.textDim} />
@@ -115,26 +117,29 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
             ) : null}
           </View>
           <View style={styles.filter}>
-            <Pressable testID="crm.customers.whose" disabled={!list.canTeam} onPress={() => setChoosing(true)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${t("whoseCustomers")} ${t(list.mode)}`} style={[styles.whose, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
-              <Text style={[styles.whoseT, { color: c.text }]}>{t(list.mode)}</Text>
-              {list.canTeam ? <Icon name="chevron-down" size={18} /> : null}
+            {/* ป้าย = ของแถวที่แสดงอยู่ (เปลี่ยนเมื่อข้อมูลชุดใหม่ขึ้นจอ) */}
+            <Pressable testID="crm.customers.whose" onPress={() => setChoosing(true)} hitSlop={4} accessibilityRole="button" accessibilityLabel={`${t("whoseCustomers")} ${filterText}`} accessibilityState={{ busy: list.switching }} style={[styles.whose, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
+              <Text style={[styles.whoseT, { color: c.text }]} numberOfLines={1}>
+                {filterText}
+              </Text>
+              {list.switching ? <ActivityIndicator size="small" color={c.textDim} /> : <Icon name="chevron-down" size={18} />}
             </Pressable>
-            <View style={styles.seg}>
+            <View style={[styles.seg, lang === "en" && styles.segEn]}>
               <CrmTabs testID="crm.customers.kind" inline value={list.kind} onChange={list.setKind} tabs={[{ key: "people", label: t("people") }, { key: "firms", label: t("firms") }]} />
             </View>
           </View>
-          {pending && !list.error ? (
+          {view === "loading" ? (
             <View style={styles.state}>
               <Loading testID="crm.customers.loading" />
             </View>
-          ) : list.error && !rows.length ? (
+          ) : view === "error" ? (
             <View style={styles.state}>
-              <LoadErrorView testID="crm.customers.load-error" fail={{ text: list.error, offline: false }} onRetry={list.retry} />
+              <LoadErrorView testID="crm.customers.load-error" fail={{ text: searching ? t("searchFailed", { why: list.error ?? "" }) : (list.error ?? ""), offline: list.offline }} onRetry={list.retry} />
             </View>
-          ) : !rows.length ? (
+          ) : view === "empty" ? (
             <View testID="crm.customers.empty" style={[styles.state, styles.empty]}>
-              <Text style={[styles.emptyT, { color: c.text }]}>{searching ? t("noneFound") : t(list.kind === "people" ? "noPeople" : "noFirms")}</Text>
-              <Text style={[styles.emptyS, { color: c.textDim }]}>{searching ? t("noneFoundSub") : t(list.kind === "people" ? "noPeopleSub" : "noFirmsSub")}</Text>
+              <Text style={[styles.emptyT, { color: c.text }]}>{searching ? t(list.kind === "people" ? "noneFound" : "noFirmFound") : t(list.kind === "people" ? "noPeople" : "noFirms")}</Text>
+              <Text style={[styles.emptyS, { color: c.textDim }]}>{searching ? t(list.canTeam && list.mode === "mine" ? "noneFoundSub" : "noneFoundTry") : t(list.kind === "people" ? "noPeopleSub" : "noFirmsSub")}</Text>
             </View>
           ) : (
             <FlatList
@@ -143,59 +148,65 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
               keyExtractor={(x) => x.id}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={[styles.list, wide && styles.listWide, { paddingBottom: LIST_PAD + (panel.tail ? 0 : 0) }]}
+              contentContainerStyle={[styles.list, wide && styles.listWide, { paddingBottom: LIST_PAD }]}
               onEndReachedThreshold={0.6}
               onEndReached={list.more}
-              refreshControl={<RefreshControl refreshing={false} tintColor={c.textMuted} onRefresh={() => void list.refresh()} />}
-              ListFooterComponent={state?.loadingMore ? <ActivityIndicator testID="crm.customers.more-loading" style={styles.more} color={c.textDim} /> : null}
+              refreshControl={
+                <RefreshControl
+                  refreshing={pulling}
+                  tintColor={c.textMuted}
+                  onRefresh={() => {
+                    setPulling(true);
+                    void list.refresh().then(() => setPulling(false));
+                  }}
+                />
+              }
+              ListHeaderComponent={list.failed === "first" ? failRow : null}
+              ListFooterComponent={list.loadingMore ? <ActivityIndicator testID="crm.customers.more-loading" style={styles.more} color={c.textDim} /> : list.failed === "more" ? failRow : null}
               renderItem={({ item, index }) => {
                 const edge = { backgroundColor: c.surface, ...(index === 0 ? { borderTopLeftRadius: 20, borderTopRightRadius: 20 } : { borderTopWidth: 1, borderTopColor: c.divider }), ...(index === rows.length - 1 ? { borderBottomLeftRadius: 20, borderBottomRightRadius: 20 } : null) };
-                return list.kind === "people" ? <PersonRow p={item as Person} edge={edge} onOpen={openPerson} onCall={call} /> : <FirmRow f={item as Firm} edge={edge} onOpen={openFirm} />;
+                return list.kind === "people" ? <PersonRow p={item as Person} edge={edge} onOpen={openPerson} onCall={(p) => call(p.id, null, p.phone)} /> : <FirmRow f={item as Firm} edge={edge} onOpen={openFirm} />;
               }}
             />
           )}
         </>
       )}
-      {h.home && fabShown({ canAdd: true, panelOpen: panel.open, wide, sheetOpen: choosing || !!adding }) ? <AddFab testID="crm.customers.add" label={t(list.kind === "people" ? "newLead" : "newCompany")} wide={wide} onPress={() => setAdding(list.kind === "people" ? "lead" : "company")} /> : null}
+      {h.home && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: choosing || !!adding || side.sheetOpen }) ? <AddFab testID="crm.customers.add" label={t(list.kind === "people" ? "newLead" : "newCompany")} wide={wide} onPress={() => setAdding(list.kind === "people" ? "lead" : "company")} /> : null}
       <UndoBar screen="customers" bar={bar} onUndo={clear} onClose={close} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />
     </>
   );
-  const body = panel.item ? (panel.item.kind === "contact" ? <ContactBody key={panel.item.id} ctl={contact} wide={wide} nav={nav} onClose={panel.close} /> : <CompanyBody key={panel.item.id} ctl={company} wide={wide} nav={nav} onClose={panel.close} />) : null;
   return (
     <View style={styles.root}>
       <Stack.Screen options={{ gestureEnabled: !still }} />
       <AiryScreen testID="crm.customers" topBar={wide ? <SecTopBar zone="systems" activePath={h.home ? `/app/sys/${h.home.scope.systemId}` : null} showPlus={false} /> : undefined}>
-        {pane}
-        {body && wide ? <DealPanel ctl={panel}>{body}</DealPanel> : null}
+        {side.full ?? pane}
+        {side.panel}
       </AiryScreen>
       {/* แผ่นอยู่นอก AiryScreen: ม่านคลุมเต็มจอรวมแถบบนสุดและรางซ้าย */}
       <WhoseSheet
         open={choosing}
         whose={list.mode}
+        options={list.noMine ? ["team"] : list.canTeam ? ["mine", "team"] : ["mine"]}
         title={t("whoseCustomers")}
         onClose={() => setChoosing(false)}
         onPick={(w) => {
           setChoosing(false);
           list.pickMode(w);
         }}
-      />
-      <LeadSheets
-        scope={h.home?.scope ?? null}
-        adding={adding}
-        onClose={() => setAdding(null)}
-        onSaved={(name, kind) => {
-          show({ text: t(kind === "lead" ? "leadAdded" : "companyAdded", { name }) });
-          void list.refresh();
-        }}
-        onOpenContact={(id) => (setAdding(null), openPerson(id))}
-        onOpenCompany={(id) => (setAdding(null), openFirm(id))}
-      />
-      {wide ? (
-        <>
-          <ContactSheets ctl={contact} nav={nav} />
-          <CompanySheets ctl={company} />
-        </>
-      ) : null}
+      >
+        {/* หาคน/บริษัทที่เก็บเข้าคลังเพื่อกู้คืน (contacts.list / companies.list includeArchived) */}
+        <ChoiceRow
+          testID="crm.customers.archived"
+          label={t("withArchived")}
+          on={list.archived}
+          onPress={() => {
+            setChoosing(false);
+            list.setArchived(!list.archived);
+          }}
+        />
+      </WhoseSheet>
+      <LeadSheets scope={h.home?.scope ?? null} who={who} adding={adding} onClose={() => setAdding(null)} onOpenContact={(id) => (setAdding(null), openPerson(id))} onOpenCompany={(id) => (setAdding(null), openFirm(id))} />
+      {side.sheets}
     </View>
   );
 }
@@ -255,9 +266,14 @@ const styles = StyleSheet.create({
   input: { flex: 1, fontSize: 17, paddingVertical: 14 },
   clear: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   filter: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingTop: 10, paddingHorizontal: 20, paddingBottom: 6 },
-  whose: { height: 44, borderRadius: 12, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", gap: 5 },
-  whoseT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
+  whose: { flexShrink: 1, height: 44, borderRadius: 12, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", gap: 5 },
+  whoseT: { flexShrink: 1, fontSize: 15, lineHeight: 21, fontWeight: "600" },
   seg: { width: 168 },
+  segEn: { width: 204 }, // "Companies" ยาวกว่า "บริษัท"
+  fail: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 4, paddingBottom: 6 },
+  failT: { flex: 1, fontSize: 15, lineHeight: 21 },
+  failB: { minHeight: 44, minWidth: 44, justifyContent: "center" },
+  failBT: { fontSize: 15, lineHeight: 21, fontWeight: "700", textDecorationLine: "underline" },
   list: { paddingHorizontal: 20, paddingTop: 6 },
   listWide: { width: "100%", maxWidth: 720, alignSelf: "center" },
   more: { paddingVertical: 16 },

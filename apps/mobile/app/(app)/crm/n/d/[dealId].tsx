@@ -10,6 +10,7 @@ import { useWideScreen } from "@/src/components/ui/page";
 import { DealBody } from "@/src/features/crm/DealBody";
 import { MoveSheets } from "@/src/features/crm/MoveSheets";
 import { useDeal } from "@/src/features/crm/useDeal";
+import { useEar } from "@/src/features/crm/useFront";
 import { useNav } from "@/src/features/crm/useNav";
 import { useAuth } from "@/src/lib/auth-context";
 
@@ -26,6 +27,7 @@ export default function CrmDealNativeScreen() {
 function DealScreen({ dealId, sys, activeTenantId }: { dealId: string; sys: string | null; activeTenantId: string }) {
   const router = useRouter();
   const wide = useWideScreen();
+  const { user } = useAuth();
   const [tenantId] = useState(activeTenantId); // ดีลเป็นของร้านที่เปิดอยู่ตอนเข้าจอ
   const sameShop = tenantId === activeTenantId;
   const close = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/crm/n/deals", params: sys ? { sys } : {} }));
@@ -39,6 +41,7 @@ function DealScreen({ dealId, sys, activeTenantId }: { dealId: string; sys: stri
     parent?.setOptions({ gestureEnabled: false } as object);
     return () => parent?.setOptions({ gestureEnabled: true } as object);
   }, [parent, still]);
+  useEar(`${user?.id ?? ""}:${tenantId}`, (s) => ctl.say(s.text, s.bad), true);
   useLekaaFabHidden(true);
   useFocusEffect(
     useCallback(() => {

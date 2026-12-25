@@ -1,14 +1,105 @@
-// "ของฉัน / ทั้งทีม" ของแท็บลูกค้า — กติกาเดียวกับจอดีล: ตัวเลือก "ทั้งทีม" ขึ้นเมื่อคำตอบมีของคนอื่นให้เห็นจริง (ไม่เดาจากบทบาท)
-//   ของตัวเองเป็นศูนย์แต่ทีมมี และผู้ใช้ยังไม่ได้เลือกเอง = เปิดเป็น "ทั้งทีม" ให้เลย (มติเจ้าของ 26 ธ.ค.) — ล้วน ไม่แตะ React
-export type Mode = "mine" | "team";
-export const ownerFor = (w: Mode, me: string | null): string | undefined => (w === "mine" && me ? me : undefined);
-export const sawOthers = (items: readonly { ownerId: string | null }[], me: string | null): boolean => items.some((x) => x.ownerId !== me);
+// ตัวกรองของแท็บลูกค้า: "ของฉัน / ทั้งทีม" + รวมที่เก็บเข้าคลัง — กติกาเดียวกับจอดีล (whose.ts): ไม่เดาจากบทบาท ดูจากคำตอบ
+//   ของตัวเองเป็นศูนย์ = รอคำตอบทั้งทีมก่อน (ห้ามบอกว่า "ยังไม่มีลูกค้า" ก่อนรู้) · ทีมมีและผู้ใช้ยังไม่ได้เลือกเอง = เปิดเป็น "ทั้งทีม" ให้เลย (มติเจ้าของ 26 ธ.ค.)
+//   ป้ายบนจออ่านจาก `meta` ของแถวที่แสดงเท่านั้น · เปลี่ยนไม่สำเร็จ = กลับไปขอแบบที่อยู่บนจอ — ล้วน ไม่แตะ React
+import type { Memo } from "./remember";
+import type { Whose } from "./whose";
 
-export type Probe = { me: string | null; mode: Mode; chosen: boolean; q: string; loaded: boolean; count: number; probed: boolean };
-/** หลังโหลดหน้าแรกของ "ของฉัน" โดยไม่มีคำค้น: ต้องถามทั้งทีมไหม (ถามครั้งเดียวต่อรอบ) */
-export const shouldProbe = (p: Probe): boolean => !p.probed && !!p.me && p.mode === "mine" && p.loaded && !p.q;
-/** ผลถามทั้งทีม → เปิดทั้งทีมเลยไหม · canTeam */
-export function afterProbe(p: Pick<Probe, "chosen" | "count" | "me">, others: readonly { ownerId: string | null }[]): { switchToTeam: boolean; canTeam: boolean } {
-  const more = sawOthers(others, p.me) || (p.count === 0 && others.length > 0);
-  return { canTeam: more, switchToTeam: more && p.count === 0 && !p.chosen };
+export type Meta = { whose: Whose; archived: boolean };
+type Row = { ownerId: string | null };
+type Ask = { q: string; cursor?: string; owner?: string; archived: boolean; take?: number };
+export type Page<T> = { items: T[]; next: string | null };
+export type PageMeta<T> = Page<T> & { meta: Meta };
+
+const PROBE_TAKE = 100;
+export const sawOthers = (items: readonly Row[], me: string): boolean => items.some((x) => x.ownerId !== me);
+
+/** ตัวกรองชุดเดียวที่รายการ "คน" กับ "บริษัท" ใช้ร่วมกัน */
+export class CustomerView {
+  whose: Whose;
+  archived = false;
+  /** มีของคนอื่นให้ดู */
+  team = false;
+  private seen: Meta | null = null;
+  private chosen: boolean;
+  private readonly asked = new Set<string>();
+  /** `me` null = ไม่อยู่ในรายชื่อผู้ดูแล ⇒ ไม่มี "ของฉัน" */
+  constructor(
+    readonly me: string | null,
+    private readonly saved: Memo<Whose>,
+  ) {
+    const w = saved.get();
+    this.chosen = w !== null;
+    this.whose = me ? (w ?? "mine") : "team";
+    this.team = w === "team";
+  }
+  /** คืน false = ขอแบบนี้อยู่แล้ว */
+  pick(p: Partial<Meta>): boolean {
+    if (p.whose && this.me) {
+      this.chosen = true;
+      if (p.whose === this.whose) this.saved.set(p.whose);
+    }
+    const next = { whose: this.me ? (p.whose ?? this.whose) : "team", archived: p.archived ?? this.archived };
+    if (next.whose === this.whose && next.archived === this.archived) return false;
+    Object.assign(this, next);
+    return true;
+  }
+  /** ชุดนี้ขึ้นจอแล้ว */
+  shown(m: Meta): void {
+    this.seen = m;
+    this.whose = m.whose;
+    this.archived = m.archived;
+    if (this.chosen && this.me) this.saved.set(m.whose);
+  }
+  matches(m: Meta | null): boolean {
+    return !!m && m.whose === this.whose && m.archived === this.archived;
+  }
+
+  /** อ่านหนึ่งหน้า · `onTeam` = รู้ทีหลังว่ามีของคนอื่น */
+  async read<T extends Row>(kind: string, a: { q: string; cursor?: string }, fetch: (a: Ask, signal?: AbortSignal) => Promise<Page<T>>, signal: AbortSignal, onTeam: () => void): Promise<PageMeta<T>> {
+    const want: Meta = { whose: this.whose, archived: this.archived };
+    const { me } = this;
+    // หน้าถัดไป = ของชุดที่อยู่บนจอ
+    if (a.cursor) {
+      const at = this.seen ?? want;
+      return { ...(await fetch({ ...a, archived: at.archived, owner: at.whose === "mine" && me ? me : undefined }, signal)), meta: at };
+    }
+    const get = (owner?: string) => fetch({ q: a.q, archived: want.archived, owner }, signal);
+    try {
+      if (!me || want.whose === "team") return { ...(await get()), meta: want };
+      const mine = await get(me);
+      if (a.q) return { ...mine, meta: want };
+      if (!mine.items.length) {
+        const all = await get(); // ถามไม่ได้ = โหลดไม่สำเร็จทั้งครั้ง (มีปุ่มลองใหม่)
+        const more = sawOthers(all.items, me);
+        if (more) this.team = true;
+        return more && !this.chosen ? { ...all, meta: { ...want, whose: "team" } } : { ...mine, meta: want };
+      }
+      if (!this.team && !this.asked.has(kind)) {
+        this.asked.add(kind);
+        // คนละคำขอ ไม่ผูกกับ signal ของคำค้น · 100 คนล่าสุดเป็นของตัวเองหมดแต่ยังมีต่อ = ยังไม่รู้แน่ ⇒ ให้เลือกดูได้ (ดีกว่าเปิดดูของทีมไม่ได้เลย)
+        fetch({ q: "", archived: false, take: PROBE_TAKE }).then(
+          (all) => {
+            if (!sawOthers(all.items, me) && !all.next) return;
+            this.team = true;
+            onTeam();
+          },
+          () => void this.asked.delete(kind),
+        );
+      }
+      return { ...mine, meta: want };
+    } catch (e) {
+      if (!signal.aborted && this.seen && this.matches(want)) {
+        this.whose = this.seen.whose;
+        this.archived = this.seen.archived;
+      }
+      throw e;
+    }
+  }
+
+  /** แถวที่มีค่าใหม่ยังอยู่ในชุดที่แสดงไหม */
+  keeps(row: Row & { archived: boolean }): boolean {
+    const at = this.seen;
+    if (!at) return true;
+    return (at.archived || !row.archived) && (at.whose === "team" || row.ownerId === this.me);
+  }
 }

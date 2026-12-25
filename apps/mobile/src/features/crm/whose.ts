@@ -1,6 +1,7 @@
 // "ของฉัน / ทั้งทีม" ของจอดีล — ตัดสินว่าจะอ่านบอร์ดของใคร และมีดีลของคนอื่นให้ดูไหม (จากคำตอบของ deals.board เท่านั้น ไม่เดาจากบทบาท) — ล้วน ไม่แตะ React
 import type { Board, Loaded } from "./dealsStore";
 import { totalOf } from "./model";
+import type { Memo } from "./remember";
 
 export type Whose = "mine" | "team";
 export type WhoseDeps = {
@@ -10,6 +11,8 @@ export type WhoseDeps = {
   board(owner?: string): Promise<Board>;
   /** รู้ทีหลังว่ามีดีลของคนอื่น */
   onTeam(): void;
+  /** ที่ผู้ใช้เลือกเองไว้ในรอบใช้งานนี้ (สลับแท็บ = จอถูกถอด) */
+  saved?(): Memo<Whose>;
 };
 
 export class WhoseReader {
@@ -30,16 +33,25 @@ export class WhoseReader {
   /** คืน false = ขอแบบนี้อยู่แล้ว */
   pick(w: Whose): boolean {
     this.chosen = true;
-    if (w === this.view) return false;
+    if (w === this.view) {
+      this.deps.saved?.().set(w);
+      return false;
+    }
     this.view = w;
     return true;
   }
   shown(w: Whose): void {
     this.seen = w;
     this.view = w;
+    if (this.chosen) this.deps.saved?.().set(w);
   }
 
   async read(): Promise<Loaded> {
+    const saved = this.seen === null && !this.chosen ? this.deps.saved?.().get() : null;
+    if (saved) {
+      this.chosen = true;
+      this.view = saved;
+    }
     const view = this.view;
     try {
       this.me ??= await this.deps.me();

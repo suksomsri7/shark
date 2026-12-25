@@ -1,6 +1,6 @@
 // ชิ้นส่วนที่ของกลาง (components/airy) ให้ผลไม่ตรงแบบที่อนุมัติ — คัดจาก features/kanban/ui.tsx · ย้ายไปใช้ของกลางเมื่อฐานออก (B6)
 //   ขนาดทุกค่าอ่านจาก ledger/native-plan/crm/mockups/kb.css + crm.css · สีจาก useTheme เท่านั้น
-import { useCallback, type ReactNode } from "react";
+import { useCallback, useEffect, type ReactNode } from "react";
 import { BackHandler, Pressable, StyleSheet, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,6 +11,7 @@ import { Text } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
 import { CTA_BOTTOM } from "@/src/theme/tokens";
 import type { LoadFail } from "./api";
+import { sheetShown } from "./sheetSend";
 import { useCrmT } from "./strings";
 
 /** ความสูงปุ่มหลัก (.cta) */
@@ -85,6 +86,7 @@ export function CrmSheet({ visible, onClose, onBack = onClose, testID, children 
   const wide = useWideScreen();
   const pad = useSheetPad();
   useLekaaSuppress(visible);
+  useEffect(() => (visible ? sheetShown() : undefined), [visible]); // แถบข้อความใต้ม่านรอแผ่นปิด
   // ปุ่มย้อนของ Android ปิดแผ่นก่อน ไม่ย้อนจอข้างหลัง (เฉพาะเมื่อจอนี้อยู่ข้างหน้า)
   useFocusEffect(
     useCallback(() => {
@@ -108,16 +110,18 @@ export function CrmSheet({ visible, onClose, onBack = onClose, testID, children 
   );
 }
 
-/** เปิดจอไม่สำเร็จ: ข้อความ + ลองใหม่ · ไอคอน "ไม่มีเน็ต" เฉพาะตอนต่อเซิร์ฟเวอร์ไม่ได้จริง */
-export function LoadErrorView({ fail, testID, onRetry }: { fail: LoadFail; testID: string; onRetry: () => void }) {
+/** เปิดจอไม่สำเร็จ: ข้อความ + ลองใหม่ · ไอคอน "ไม่มีเน็ต" เฉพาะตอนต่อเซิร์ฟเวอร์ไม่ได้จริง
+ *  ส่ง `onBack` (จอรายตัว) = ใบที่ไม่พบ/ไม่มีสิทธิ์ดู มีแค่ปุ่มกลับ (ลองใหม่ก็ได้ผลเดิม) */
+export function LoadErrorView({ fail, testID, onRetry, onBack }: { fail: LoadFail; testID: string; onRetry: () => void; onBack?: () => void }) {
   const { c } = useTheme();
   const t = useCrmT();
+  const gone = !!fail.missing && !!onBack;
   return (
     <View testID={testID} style={styles.err}>
       <Icon name={fail.offline ? "wifi-off" : "alert-circle"} size={30} color={c.textDim} />
-      <Text style={[styles.errT, { color: c.text }]}>{fail.text}</Text>
-      <Pressable testID={`${testID}-retry`} onPress={onRetry} accessibilityRole="button" style={[styles.retry, { backgroundColor: c.accent }]}>
-        <Text style={[styles.retryT, { color: c.onAccent }]}>{t("retry")}</Text>
+      <Text style={[styles.errT, { color: c.text }]}>{gone ? t("notFoundHere") : fail.text}</Text>
+      <Pressable testID={`${testID}-${gone ? "back" : "retry"}`} onPress={gone ? onBack : onRetry} accessibilityRole="button" style={[styles.retry, { backgroundColor: c.accent }]}>
+        <Text style={[styles.retryT, { color: c.onAccent }]}>{t(gone ? "back" : "retry")}</Text>
       </Pressable>
     </View>
   );

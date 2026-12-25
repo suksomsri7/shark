@@ -48,7 +48,7 @@ export function SoonRow({ label, value, first = false, testID }: { label: string
   );
 }
 
-export function Section({ title, n }: { title: string; n?: number }) {
+export function Section({ title, n }: { title: string; n?: number | string }) {
   const { c } = useTheme();
   return (
     <Text accessibilityRole="header" style={[styles.sec, { color: c.textDim }]}>
@@ -91,6 +91,6 @@ const styles = StyleSheet.create({
   val: { fontSize: 15, lineHeight: 21 },
   sec: { fontSize: 14, lineHeight: 20, fontWeight: "600", paddingTop: 18, paddingBottom: 8, paddingHorizontal: 4 },
   call: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  chip: { minHeight: 32, borderRadius: 12, paddingHorizontal: 12, justifyContent: "center", alignSelf: "flex-start" },
+  chip: { minHeight: 32, borderRadius: 12, paddingHorizontal: 12, justifyContent: "center", alignSelf: "center" },
   chipT: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
 });

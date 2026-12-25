@@ -40,11 +40,12 @@ export class Live<T> {
     this.pending++;
     this.writes++;
   }
-  /** จบคำสั่งเขียนหนึ่งตัว — ครบทุกตัวแล้วโหลดของจริง (ยอดเงิน/งานถัดไปมาจากเซิร์ฟเวอร์เท่านั้น) */
-  end(): void {
+  /** จบคำสั่งเขียนหนึ่งตัว — ครบทุกตัวแล้วโหลดของจริง (ยอดเงิน/งานถัดไปมาจากเซิร์ฟเวอร์เท่านั้น)
+   *  `reload` false = คำตอบของคำสั่งบอกค่าใหม่ครบแล้ว ไม่ต้องถามซ้ำ */
+  end(reload = true): void {
     this.pending--;
     this.writes++;
-    this.stale = true;
+    if (reload) this.stale = true;
     this.settle();
   }
   private settle(): void {

@@ -10,11 +10,13 @@ import { useLang } from "@/src/i18n";
 import { addDays, dayOfMs } from "@/src/lib/cal-date";
 import { useTheme } from "@/src/theme/index";
 import { MonthPick } from "./DayPick";
-import { crmApi, crmErrorText, isDenied, loadFail, newKey, type LoadFail, type Scope } from "./api";
-import { emitChanged } from "./bus";
-import { durationParts, onAppState, type CallBack } from "./callStore";
+import { useAuth } from "@/src/lib/auth-context";
+import { crmApi, crmErrorText, isDenied, keyed, loadFail, type LoadFail, type Scope } from "./api";
+import { emitChanged, say } from "./bus";
+import { clearCall, durationParts, onAppState, onAskCall, type CallBack } from "./callStore";
 import { dayText } from "./format";
-import { attempt, statusOf } from "./net";
+import { statusOf } from "./net";
+import { settleSheet } from "./sheetSend";
 import { Box, ChipWrap, ErrorText, FieldLabel, MenuRow, PickChip, SheetTitle, TextLink } from "./sheetKit";
 import { useCrmT } from "./strings";
 import { CrmSheet, CtaButton, LoadErrorView, useSheetPad } from "./ui";
@@ -22,28 +24,61 @@ import type { CallPrompt } from "./wire";
 
 const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
-/** ฟังการกลับเข้าแอปของสายที่กดโทรจากจอใหม่ แล้วเปิดแผ่น */
+/** สิ่งที่กรอกไว้ของสายที่บันทึกไม่สำเร็จหลังปิดแผ่น — เปิดแผ่นคืนพร้อมค่าเดิม */
+type Draft = { prompt: CallPrompt; values: Values; why: string; lateText: string };
+type Values = { outcome: string | null; note: string; direction: "OUT" | "IN"; mins: string; secs: string; more: boolean; next: { day: string; time: string } | null };
+type Shown = { id: number; ask: CallBack; draft: Draft | null };
+
+/** ฟังการกลับเข้าแอปของสายที่กดโทรจากจอใหม่ แล้วเปิดแผ่น · เปลี่ยนคน/ร้าน หรือออกจากโซน = ลืมสายที่จำไว้ */
 export function CallHost() {
-  const [ask, setAsk] = useState<CallBack | null>(null);
+  const { user, activeTenantId } = useAuth();
+  const who = `${user?.id ?? ""}:${activeTenantId ?? ""}`;
+  const [shown, setShown] = useState<Shown | null>(null);
+  const at = useRef<Shown | null>(null);
+  const seq = useRef(0);
+  const whoRef = useRef(who);
+  whoRef.current = who;
+  const put = useCallback((ask: CallBack | null, draft: Draft | null = null) => {
+    at.current = ask ? { id: ++seq.current, ask, draft } : null;
+    setShown(at.current);
+  }, []);
   useEffect(() => {
     const sub = AppState.addEventListener("change", (s) => {
       const r = onAppState(s);
-      if (r) setAsk(r);
+      if (r) put(r);
     });
-    return () => sub.remove();
-  }, []);
-  const close = useCallback(() => setAsk(null), []);
-  return ask ? <CallLogSheet key={`${ask.contactId}:${ask.durationSec}`} ask={ask} onClose={close} /> : null;
+    const off = onAskCall(put);
+    return () => {
+      sub.remove();
+      off();
+      clearCall();
+      put(null);
+    };
+  }, [who, put]);
+  const close = useCallback(() => put(null), [put]);
+  // แผ่นถูกปิดไปก่อนรู้ผลแล้วล้ม: เปิดคืนพร้อมค่าที่กรอก · มีแผ่นของสายอื่นเปิดอยู่ = บอกอย่างเดียว
+  const failedLate = useCallback(
+    (ask: CallBack, draft: Draft, owner: string) => {
+      if (owner !== whoRef.current) return; // เปลี่ยนคน/ร้านไปแล้ว
+      if (at.current) return say({ owner, text: `${draft.lateText} · ${draft.why}`, bad: true });
+      put(ask, draft);
+    },
+    [put],
+  );
+  return shown ? <CallLogSheet key={shown.id} ask={shown.ask} draft={shown.draft} who={who} onClose={close} onFailedLate={failedLate} /> : null;
 }
 
-/** เปิดแผ่นเอง (ทดสอบบน Expo web: ไม่มีการลงพื้นหลังจริง) */
-export function CallLogSheet({ ask, onClose }: { ask: CallBack; onClose: () => void }) {
+function CallLogSheet({ ask, draft, who, onClose, onFailedLate }: { ask: CallBack; draft: Draft | null; who: string; onClose: () => void; onFailedLate: (ask: CallBack, draft: Draft, who: string) => void }) {
   const t = useCrmT();
   const scope = useMemo<Scope>(() => ({ tenantId: ask.tenantId, systemId: ask.systemId }), [ask.tenantId, ask.systemId]);
-  const [prompt, setPrompt] = useState<CallPrompt | null>(null);
+  const [prompt, setPrompt] = useState<CallPrompt | null>(draft?.prompt ?? null);
   const [fail, setFail] = useState<(LoadFail & { gone: boolean }) | null>(null);
   const [n, setN] = useState(0);
+  /** ขั้นเลือกวันของงานถัดไป — อยู่ที่นี่เพื่อให้ปุ่มย้อนของ Android ถอยหนึ่งขั้น ไม่ปิดทั้งแผ่น */
+  const [picking, setPicking] = useState(false);
+  const ready = !!draft;
   useEffect(() => {
+    if (ready) return;
     let on = true;
     setFail(null);
     crmApi.callPrompt(scope, ask.contactId, ask.dealId ?? undefined).then(
@@ -53,11 +88,11 @@ export function CallLogSheet({ ask, onClose }: { ask: CallBack; onClose: () => v
     return () => {
       on = false;
     };
-  }, [scope, ask.contactId, ask.dealId, n]);
+  }, [scope, ask.contactId, ask.dealId, n, ready]);
   return (
-    <CrmSheet visible onClose={onClose} testID="crm.call.sheet">
+    <CrmSheet visible onClose={onClose} onBack={picking ? () => setPicking(false) : onClose} testID="crm.call.sheet">
       {prompt ? (
-        <Form scope={scope} ask={ask} prompt={prompt} onClose={onClose} />
+        <Form scope={scope} ask={ask} prompt={prompt} draft={draft} who={who} picking={picking} setPicking={setPicking} onClose={onClose} onFailedLate={onFailedLate} />
       ) : fail ? (
         fail.gone ? (
           <View>
@@ -74,39 +109,38 @@ export function CallLogSheet({ ask, onClose }: { ask: CallBack; onClose: () => v
   );
 }
 
-function Form({ scope, ask, prompt, onClose }: { scope: Scope; ask: CallBack; prompt: CallPrompt; onClose: () => void }) {
+function Form({ scope, ask, prompt, draft: kept, who, picking, setPicking, onClose, onFailedLate }: { scope: Scope; ask: CallBack; prompt: CallPrompt; draft: Draft | null; who: string; picking: boolean; setPicking: (on: boolean) => void; onClose: () => void; onFailedLate: (ask: CallBack, draft: Draft, who: string) => void }) {
   const { c } = useTheme();
   const t = useCrmT();
   const lang = useLang();
   const pad = useSheetPad();
-  const [outcome, setOutcome] = useState<string | null>(null);
-  const [note, setNote] = useState("");
-  const [direction, setDirection] = useState<"OUT" | "IN">(prompt.directions[0] ?? "OUT");
-  const [mins, setMins] = useState(() => String(Math.floor(ask.durationSec / 60)));
-  const [secs, setSecs] = useState(() => String(ask.durationSec % 60));
-  const [more, setMore] = useState(false);
-  const [next, setNext] = useState<{ day: string; time: string } | null>(null);
-  const [view, setView] = useState<"main" | "when">("main");
+  const was = kept?.values;
+  const [outcome, setOutcome] = useState<string | null>(was?.outcome ?? null);
+  const [note, setNote] = useState(was?.note ?? "");
+  const [direction, setDirection] = useState<"OUT" | "IN">(was?.direction ?? prompt.directions[0] ?? "OUT");
+  const [mins, setMins] = useState(() => was?.mins ?? String(Math.floor(ask.durationSec / 60)));
+  const [secs, setSecs] = useState(() => was?.secs ?? String(ask.durationSec % 60));
+  const [more, setMore] = useState(was?.more ?? false);
+  const [next, setNext] = useState<{ day: string; time: string } | null>(was?.next ?? null);
   const [draft, setDraft] = useState({ day: addDays(dayOfMs(Date.now()), 1), time: "10:00" });
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(kept?.why ?? null);
   const [busy, setBusy] = useState(false);
-  const lock = useRef<"idle" | "busy" | "done">("idle"); // กดซ้ำ = แถวเดียว
-  const [tries] = useState(() => attempt(newKey)); // รหัสกันซ้ำสร้างตอนเปิดแผ่น
+  const lock = useRef(false); // กดซ้ำ = แถวเดียว
   const on = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    on.current = true;
+    return () => {
       on.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const dur = durationParts(ask.durationSec);
   const sub = [t(direction === "IN" ? "dirIn" : "dirOut"), t("durText", { m: dur.m, s: dur.s }), prompt.deal?.title].filter(Boolean).join(" · ");
   const timeOk = TIME.test(draft.time.trim());
 
   const save = async () => {
     if (!outcome) return setError(t("needOutcome"));
-    if (lock.current !== "idle") return;
-    lock.current = "busy";
+    if (lock.current) return;
+    lock.current = true;
     setBusy(true);
     setError(null);
     const sec = (Number.parseInt(mins, 10) || 0) * 60 + (Number.parseInt(secs, 10) || 0);
@@ -116,26 +150,38 @@ function Form({ scope, ask, prompt, onClose }: { scope: Scope; ask: CallBack; pr
       direction,
       outcome,
       durationSec: Math.min(86_400, Math.max(0, sec)),
+      startAt: new Date(ask.startedAt).toISOString(),
       ...(note.trim() ? { body: note.trim() } : {}),
       ...(next ? { nextTask: { title: t("callNextTitle", { name: prompt.contact.name }), type: "CALL", dueAt: `${next.day}T${next.time.trim().padStart(5, "0")}:00+07:00` } } : {}),
     };
-    try {
-      await crmApi.callLog(scope, body, tries.keyFor(body));
-      tries.settled();
-      lock.current = "done"; // สำเร็จแล้วไม่ปลด — แตะซ้ำระหว่างแผ่นเลื่อนออก = ไม่มีแถวที่สอง
-      emitChanged("contact", scope.tenantId);
-      emitChanged("deal", scope.tenantId);
-      if (on.current) onClose();
-    } catch (e) {
-      tries.settled(e);
-      lock.current = "idle";
-      if (!on.current) return;
-      setBusy(false);
-      setError(isDenied(e) ? t("cannotCallLog") : crmErrorText(e));
-    }
+    // เวลาเริ่มสายจับไว้ตอนวางสาย ⇒ เปิดแผ่นค้างไว้นาน/ส่งใหม่ทีหลัง เวลาในประวัติยังถูก · รหัสกันซ้ำผูกกับสายนี้ (ปิดแผ่นแล้วส่งใหม่ = แถวเดียว)
+    const values: Values = { outcome, note, direction, mins, secs, more, next };
+    await settleSheet(
+      async () => {
+        try {
+          await keyed({ who, scope, body }, (key) => crmApi.callLog(scope, body, key));
+          emitChanged("tasks", scope.tenantId); // วันนี้ · ลูกค้า · ดีล · เลขบนแท็บ โหลดเอง
+          return null;
+        } catch (e) {
+          return isDenied(e) ? t("cannotCallLog") : crmErrorText(e);
+        }
+      },
+      {
+        isOpen: () => on.current,
+        // แผ่นปิดเอง = รู้ว่าบันทึกแล้ว · ปิดไปก่อน = บอกที่จอที่เห็นอยู่ · สำเร็จแล้วไม่ปลดล็อก — แตะซ้ำระหว่างแผ่นเลื่อนออก = ไม่มีแถวที่สอง
+        done: (late) => late && say({ owner: who, text: t("lateSaved", { what: t("callLog"), title: prompt.contact.name }), bad: false }),
+        close: onClose,
+        failed: (why) => {
+          lock.current = false;
+          setBusy(false);
+          setError(why);
+        },
+        late: (why) => onFailedLate(ask, { prompt, values, why, lateText: t("lateFail", { what: t("callLog"), title: prompt.contact.name }) }, who),
+      },
+    );
   };
 
-  if (view === "when")
+  if (picking)
     return (
       <View testID="crm.call.when">
         <SheetTitle title={t("nextTask")} />
@@ -151,11 +197,11 @@ function Form({ scope, ask, prompt, onClose }: { scope: Scope; ask: CallBack; pr
             disabled={!timeOk}
             onPress={() => {
               setNext({ day: draft.day, time: draft.time });
-              setView("main");
+              setPicking(false);
             }}
           />
         </View>
-        {next ? <TextLink testID="crm.call.when-clear" label={t("clearDate")} onPress={() => (setNext(null), setView("main"))} /> : null}
+        {next ? <TextLink testID="crm.call.when-clear" label={t("clearDate")} onPress={() => (setNext(null), setPicking(false))} /> : null}
       </View>
     );
   return (
@@ -166,8 +212,9 @@ function Form({ scope, ask, prompt, onClose }: { scope: Scope; ask: CallBack; pr
           <PickChip key={o} testID={`crm.call.outcome.${i}`} label={o} on={outcome === o} onPress={() => (setOutcome(o), setError(null))} />
         ))}
       </ChipWrap>
+      <ErrorText testID="crm.call.no-outcomes" text={prompt.outcomes.length ? null : t("noOutcomes")} />
       <Box testID="crm.call.note" label={t("callNote")} value={note} onChangeText={setNote} placeholder={t("callNote")} maxLength={8000} />
-      <MenuRow first testID="crm.call.next" label={t("nextTask")} value={next ? `${dayText(next.day, Date.now(), lang)} ${next.time.trim()}` : t("noDate")} onPress={() => setView("when")} />
+      <MenuRow first testID="crm.call.next" label={t("nextTask")} value={next ? `${dayText(next.day, Date.now(), lang)} ${next.time.trim()}` : t("noDate")} onPress={() => setPicking(true)} />
       {more ? (
         <View testID="crm.call.more-box">
           <FieldLabel text={t("direction")} />
@@ -194,7 +241,7 @@ function Form({ scope, ask, prompt, onClose }: { scope: Scope; ask: CallBack; pr
       <ErrorText testID="crm.call.error" text={error} />
       <View style={styles.cta}>
         {/* op: activities.calls.log */}
-        <CtaButton flat testID="crm.call.save" label={t(busy ? "saving" : "save")} disabled={busy} onPress={() => void save()} />
+        <CtaButton flat testID="crm.call.save" label={t(busy ? "saving" : "save")} disabled={busy || !outcome} onPress={() => void save()} />
       </View>
     </KeyboardFrame>
   );

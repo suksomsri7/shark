@@ -8,14 +8,13 @@ import { Text } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
 import { Avatar } from "./DealCardView";
 import { CallBtn, Chip, List, Section, SoonRow, cardStyles } from "./cards";
-import { crmApi, isDenied } from "./api";
 import { money } from "./format";
 import { UndoBar } from "./sheets";
 import { useCrmT } from "./strings";
 import { CrmTopBar } from "./TopBar";
 import { LoadErrorView, PlainIconBtn } from "./ui";
 import type { CompanyCtl } from "./useCompany";
-import { useDial, type CrmNav } from "./useNav";
+import { useCall, type CrmNav } from "./useNav";
 
 export function CompanyBody({ ctl, wide, nav, onClose }: { ctl: CompanyCtl; wide: boolean; nav: CrmNav; onClose: () => void }) {
   const t = useCrmT();
@@ -42,9 +41,6 @@ export function CompanyBody({ ctl, wide, nav, onClose }: { ctl: CompanyCtl; wide
       {d ? (
         <>
           <Main ctl={ctl} nav={nav} />
-          <View style={[styles.float, { bottom: h + 10 }]} pointerEvents="box-none">
-            <UndoBar screen="company" bar={ctl.bar} onUndo={() => {}} onClose={ctl.closeBar} wide={false} bottom={0} />
-          </View>
           {d.archived ? null : (
             <View onLayout={(e) => setH(e.nativeEvent.layout.height)} style={[styles.foot, { backgroundColor: c.bg.base, borderTopColor: c.divider, paddingBottom: pad }]}>
               <Pressable testID="crm.company.note" onPress={() => ctl.setSheet("note")} accessibilityRole="button" style={[styles.btn, { backgroundColor: c.accent }]}>
@@ -55,8 +51,12 @@ export function CompanyBody({ ctl, wide, nav, onClose }: { ctl: CompanyCtl; wide
           )}
         </>
       ) : (
-        <View style={styles.state}>{ctl.error ? <LoadErrorView testID="crm.company.load-error" fail={ctl.error} onRetry={ctl.retry} /> : <Loading testID="crm.company.loading" />}</View>
+        <View style={styles.state}>{ctl.error ? <LoadErrorView testID="crm.company.load-error" fail={ctl.error} onRetry={ctl.retry} onBack={onClose} /> : <Loading testID="crm.company.loading" />}</View>
       )}
+      {/* อยู่นอกเงื่อนไขข้อมูล: ข้อความจากจอ/แผ่นก่อนหน้าต้องเห็นแม้จอนี้ยังโหลดอยู่ */}
+      <View style={[styles.float, { bottom: (d ? h : pad) + 10 }]} pointerEvents="box-none">
+        <UndoBar screen="company" bar={ctl.bar} onUndo={() => {}} onClose={ctl.closeBar} wide={false} bottom={0} />
+      </View>
     </View>
   );
 }
@@ -64,20 +64,9 @@ export function CompanyBody({ ctl, wide, nav, onClose }: { ctl: CompanyCtl; wide
 function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
   const { c } = useTheme();
   const t = useCrmT();
-  const dial = useDial(ctl.scope);
+  const { call, calling } = useCall(ctl.scope, (text) => ctl.say(text, true)); // ขอเบอร์ตอนกด (op contacts.get)
   const [refreshing, setRefreshing] = useState(false);
   const d = ctl.data!;
-  /** ปุ่มโทรของคนในบริษัท: ขอเบอร์ตอนกด (op contacts.get) — ถูกปิด/มองไม่เห็น = บอกในแถบ */
-  const callPerson = async (id: string) => {
-    if (!ctl.scope) return;
-    try {
-      const tel = await crmApi.phone(ctl.scope, id);
-      if (!tel) return ctl.say(t("noPhoneShown"), true);
-      if (!(await dial(id, null, tel))) ctl.say(t("cannotCall"), true);
-    } catch (e) {
-      ctl.say(isDenied(e) ? t("noPhoneShown") : t("failed"), true);
-    }
-  };
   return (
     <ScrollView
       testID="crm.company.scroll"
@@ -130,18 +119,21 @@ function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
       <List>
         {d.people.length ? (
           d.people.map((x, i) => (
-            <Pressable key={x.id} testID={`crm.company.person.${x.id}`} onPress={() => nav.contact(x.id)} accessibilityRole="button" style={[cardStyles.row, styles.rowTall, i > 0 && { borderTopWidth: 1, borderTopColor: c.divider }]}>
-              <Avatar name={x.name} />
-              <View style={cardStyles.mid}>
-                <Text style={[cardStyles.t, { color: c.text }]} numberOfLines={1}>
-                  {x.name}
-                </Text>
-                <Text style={[cardStyles.s, { color: c.textDim }]} numberOfLines={1}>
-                  {[x.role, x.main ? t("mainContact") : null].filter(Boolean).join(" · ")}
-                </Text>
-              </View>
-              {x.canCall ? <CallBtn testID={`crm.company.call.${x.id}`} label={`${t("call")} ${x.name}`} onPress={() => void callPerson(x.id)} /> : null}
-            </Pressable>
+            // แถวเป็นกล่องธรรมดา: พื้นที่แตะเปิดคนนี้ กับปุ่มโทร วางข้างกัน (ปุ่มซ้อนปุ่มไม่ได้บนเว็บ)
+            <View key={x.id} style={[cardStyles.row, styles.rowTall, i > 0 && { borderTopWidth: 1, borderTopColor: c.divider }]}>
+              <Pressable testID={`crm.company.person.${x.id}`} onPress={() => nav.contact(x.id)} accessibilityRole="button" style={styles.hit}>
+                <Avatar name={x.name} />
+                <View style={cardStyles.mid}>
+                  <Text style={[cardStyles.t, { color: c.text }]} numberOfLines={1}>
+                    {x.name}
+                  </Text>
+                  <Text style={[cardStyles.s, { color: c.textDim }]} numberOfLines={1}>
+                    {[x.role, x.main ? t("mainContact") : null].filter(Boolean).join(" · ")}
+                  </Text>
+                </View>
+              </Pressable>
+              {x.canCall ? <CallBtn testID={`crm.company.call.${x.id}`} label={`${t("call")} ${x.name}`} disabled={calling === x.id} onPress={() => call(x.id)} /> : null}
+            </View>
           ))
         ) : (
           <View style={cardStyles.row}>
@@ -173,7 +165,7 @@ function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
 
       <List style={styles.gap12}>
         <SoonRow first testID="crm.company.docs" label={t("docsOwed")} value={String(d.docs)} />
-        <SoonRow testID="crm.company.timeline" label={t("timeline")} value={String(d.moves)} />
+        <SoonRow testID="crm.company.timeline" label={t("timeline")} value={d.moves} />
       </List>
     </ScrollView>
   );
@@ -181,7 +173,7 @@ function Main({ ctl, nav }: { ctl: CompanyCtl; nav: CrmNav }) {
 
 const styles = StyleSheet.create({
   state: { flex: 1, paddingHorizontal: 20 },
-  page: { paddingHorizontal: 20, paddingBottom: 90 },
+  page: { paddingHorizontal: 20, paddingBottom: 90, width: "100%", maxWidth: 720, alignSelf: "center" },
   head: { flexDirection: "row", alignItems: "center", gap: 14, paddingTop: 4 },
   bigAv: { transform: [{ scale: 1.35 }], marginHorizontal: 6 },
   big: { fontSize: 24, lineHeight: 31, fontWeight: "700" },
@@ -189,6 +181,7 @@ const styles = StyleSheet.create({
   kpis: { flexDirection: "row", gap: 12, paddingTop: 16 },
   kpi: { flex: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 14 },
   kpiN: { fontSize: 26, lineHeight: 33, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  hit: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
   rowTall: { minHeight: 62, paddingVertical: 9 },
   amt: { fontSize: 17, lineHeight: 24, fontWeight: "700", fontVariant: ["tabular-nums"] },
   gap12: { marginTop: 12 },

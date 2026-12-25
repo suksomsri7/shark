@@ -1,8 +1,10 @@
 // หาร้าน/ระบบ/ตัวเอง/ชื่อระบบ ให้จอของ CRM ใหม่ + เลขบนแท็บ "วันนี้"
 import { useCallback, useEffect, useState } from "react";
 import { useFocusEffect } from "expo-router";
+import { onChanged } from "./bus";
 import { loadFail, resolveHome, type Home, type LoadFail, type Scope } from "./api";
 import { onCount, peekCount, refreshCount } from "./todayCount";
+import { useFront } from "./useFront";
 
 export function useHome(tenantId: string, sys: string | null) {
   const [home, setHome] = useState<Home | null>(null);
@@ -30,6 +32,9 @@ export function useTodayCount(scope: Scope | null, who: string, fetchHere: boole
     setText(peekCount(scope, who));
     return onCount(scope, who, setText);
   }, [scope, who]);
+  // เพิ่มงาน/บันทึกสาย/ติ๊กจากแผงหรือจออื่น = เลขเดิมไม่จริงแล้ว
+  const front = useFront();
+  useEffect(() => (scope && fetchHere ? onChanged(["tasks", "deal"], scope.tenantId, () => void refreshCount(scope, who, front.current)) : undefined), [scope, who, fetchHere, front]);
   useFocusEffect(
     useCallback(() => {
       if (scope && fetchHere) void refreshCount(scope, who);

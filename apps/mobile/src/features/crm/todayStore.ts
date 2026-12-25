@@ -3,9 +3,9 @@
 //   🔴 งานที่รอส่งมีได้ทีละงาน (กลไกเดียวกับ dealStore.ts)
 import { Live } from "./live";
 import { sendKeyed } from "./net";
-import type { Person, TodayTask } from "./wire";
+import type { Lead, TodayTask } from "./wire";
 
-export type TodayLoad = { overdue: TodayTask[]; today: TodayTask[]; moreOverdue: boolean; moreToday: boolean; leads: Person[] };
+export type TodayLoad = { overdue: TodayTask[]; today: TodayTask[]; moreOverdue: boolean; moreToday: boolean; leads: Lead[]; moreLeads: boolean };
 export type TodayData = TodayLoad & { canTick: boolean; done: ReadonlySet<string>; now: number };
 export type TodayNotice = { kind: "ticked"; taskId: string } | { kind: "undone" } | { kind: "cannot" } | { kind: "failed"; error: unknown };
 
@@ -29,7 +29,9 @@ export type TodayDeps = {
   onLoadError(e: unknown | null): void;
   /** ติ๊กสำเร็จที่เซิร์ฟเวอร์ — จอดีล/ลูกค้าที่เปิดค้างไว้ต้องโหลดใหม่ */
   onWritten(): void;
-  /** จอปิดไปแล้วแต่คำสั่งเพิ่งล้ม */
+  /** จอนี้ถูกจออื่นบังอยู่ (ยังไม่ถูกถอด) — แถบของจอนี้ไม่มีใครเห็น */
+  hidden(): boolean;
+  /** จอปิด/ถูกบังไปแล้วแต่คำสั่งเพิ่งล้ม */
   onLate(title: string): void;
 };
 
@@ -102,10 +104,10 @@ export class TodayStore {
       .then(() => this.deps.onWritten())
       .catch((e: unknown) => {
         this.done.delete(w.id);
-        if (!this.live.alive) return this.deps.onLate(w.title);
         const no = this.deps.isDenied(e);
         if (no) this.off = true;
-        this.put();
+        if (this.live.alive) this.put();
+        if (!this.live.alive || this.deps.hidden()) return this.deps.onLate(w.title);
         this.deps.onNotice(no ? { kind: "cannot" } : { kind: "failed", error: e });
       })
       .finally(() => this.live.end());
