@@ -15,6 +15,7 @@ import { searchCards } from "../../search";
 import { listTemplates } from "../../templates";
 import { boardRoleForScopes, kanbanActorOf, kanbanCtxOf } from "../actor";
 import { defineKanbanOp, type ApiOp } from "../op";
+import { viaAssistant } from "../viewer-can";
 import { taskViewerCan } from "./cards";
 
 const searchInput = z
@@ -38,7 +39,7 @@ const search = defineKanbanOp({
   path: "/search",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Search cards across every board this key can see, with the same filters as the app. `total` counts every match; `truncated` is true when more cards match than this page holds (continue with `nextCursor`, keeping the same filters and sort).",
+  summary: "Search cards across every board this key can see, with the same filters as the app. `total` counts every match; `truncated` is true when more cards match than this page holds (continue with `nextCursor`, keeping the same filters and sort). Read through an assistant tool, matching cards opened from HR records (leave, employment, HR approvals) are not in `data` or any number; the first page lists up to 20 of them in `hrCards` when the caller may see them.",
   label: "ค้นหาการ์ดข้ามบอร์ด",
   tool: { name: "kanban_search_cards", hint: "Use this to find a task when the board is unknown, or to list overdue work." },
   input: searchInput,
@@ -55,9 +56,10 @@ const search = defineKanbanOp({
       ...(input.sort ? { sort: input.sort } : {}),
       ...(input.take ? { take: input.take } : {}),
       cursor: input.cursor ?? null,
+      hrApart: viaAssistant(actor),
     });
     // `data` = รายการการ์ดล้วน ๆ · ยอดรวม/cursor อยู่ระดับบนสุดของซอง (ไม่ใช่ในรายการ)
-    return withExtra(res.items, { total: res.total, nextCursor: res.nextCursor ?? null, truncated: res.nextCursor !== undefined });
+    return withExtra(res.items, { total: res.total, nextCursor: res.nextCursor ?? null, truncated: res.nextCursor !== undefined, ...(res.hrItems ? { hrCards: res.hrItems } : {}) });
   },
 });
 

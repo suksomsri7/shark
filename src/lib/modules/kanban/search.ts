@@ -10,6 +10,7 @@
 import { prisma } from "./db";
 import type { Prisma } from "@prisma/client";
 import { visibleBoardsWhere } from "./access";
+import { exceptCards, hrCardIds, TOOL_ROWS } from "./hr-cards";
 import { bkkDayStartMs, dayIndexOf, BKK_OFFSET_MS } from "./filters";
 import type { BoardFilters, DueBucket, SearchCardDto, SearchCardsResult } from "./filters";
 import type { KanbanActor, KanbanCtx } from "./types";
@@ -115,7 +116,7 @@ function dueRangeWhere(due: SearchDue | undefined, nowMs: number): Prisma.Kanban
 
 /** ตัวกรองของการค้น = ของหน้าจอ + ของที่มีเฉพาะ op `search` (K3d) */
 type SearchDue = DueBucket | "this_week";
-export type SearchCardsInput = Omit<BoardFilters, "due"> & { due?: SearchDue; boardId?: string; sort?: "created" | "due"; take?: number; cursor?: string | null };
+export type SearchCardsInput = Omit<BoardFilters, "due"> & { due?: SearchDue; boardId?: string; sort?: "created" | "due"; take?: number; cursor?: string | null; /** ทางเครื่องมือ (K3h): ดู `hr-cards.ts` */ hrApart?: boolean };
 
 /**
  * ค้นหาการ์ดข้ามทุกบอร์ดที่ `actor` มองเห็น (`visibleBoardsWhere`) — ไม่มี `now` ให้ส่งเข้ามาเพราะ
@@ -125,7 +126,7 @@ export async function searchCards(
   ctx: KanbanCtx,
   actor: KanbanActor,
   filters: SearchCardsInput,
-): Promise<SearchCardsResult> {
+): Promise<SearchCardsResult & { hrItems?: SearchCardDto[] }> {
   const take = Math.min(Math.max(filters.take ?? 20, 1), 100);
   const nowMs = Date.now();
 
@@ -140,7 +141,7 @@ export async function searchCards(
     },
     select: { id: true },
   });
-  if (boards.length === 0) return { items: [], total: 0 };
+  if (boards.length === 0) return { items: [], total: 0, ...(filters.hrApart ? { hrItems: [] } : {}) };
   const boardIds = boards.map((b) => b.id);
 
   let assigneeWhere: Prisma.KanbanCardWhereInput = {};
@@ -183,30 +184,36 @@ export async function searchCards(
     ? { OR: [{ createdAt: { gt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { gt: cursor.id } }] }
     : {};
 
-  const [total, rows] = await Promise.all([
-    prisma.kanbanCard.count({ where: baseWhere }),
+  // K3h: หน้า/cursor/ยอด เดินบนการ์ดทั่วไปล้วน ๆ · การ์ดงานบุคคลที่ตรงคำค้นอยู่แยก เฉพาะหน้าแรก
+  const hr = filters.hrApart ? await hrCardIds(ctx, boardIds) : new Set<string>();
+  const plainWhere: Prisma.KanbanCardWhereInput = { AND: [baseWhere, exceptCards(hr)] };
+  const rowsOf = (where: Prisma.KanbanCardWhereInput, n: number) =>
     prisma.kanbanCard.findMany({
-      where: { AND: [baseWhere, cursorWhere] },
+      where,
       orderBy: byDue ? DUE_ORDER : [{ createdAt: "asc" }, { id: "asc" }],
-      take: take + 1,
+      take: n,
       include: {
         board: { select: { name: true } },
         column: { select: { name: true } },
         cardLabels: { include: { label: { select: { name: true, color: true } } } },
         assignees: { select: { userId: true } },
       },
-    }),
+    });
+  const [total, rows, hrRows] = await Promise.all([
+    prisma.kanbanCard.count({ where: plainWhere }),
+    rowsOf({ AND: [plainWhere, cursorWhere] }, take + 1),
+    hr.size > 0 && !cursor ? rowsOf({ AND: [baseWhere, { id: { in: [...hr] } }] }, TOOL_ROWS) : [],
   ]);
 
   const page = rows.slice(0, take);
   const last = page.at(-1);
-  const assigneeIds = Array.from(new Set(page.flatMap((r) => r.assignees.map((a) => a.userId))));
+  const assigneeIds = Array.from(new Set([...page, ...hrRows].flatMap((r) => r.assignees.map((a) => a.userId))));
   const users = assigneeIds.length
     ? await prisma.user.findMany({ where: { id: { in: assigneeIds } }, select: { id: true, name: true } })
     : [];
   const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
-  const items: SearchCardDto[] = page.map((r) => ({
+  const dto = (r: (typeof rows)[number]): SearchCardDto => ({
     id: r.id,
     cardNo: r.cardNo,
     title: r.title,
@@ -217,10 +224,11 @@ export async function searchCards(
     completedAt: r.completedAt ? r.completedAt.toISOString() : null,
     labels: r.cardLabels.map((cl) => ({ name: cl.label.name, color: cl.label.color })),
     assignees: r.assignees.map((a) => ({ userId: a.userId, name: nameOf.get(a.userId) ?? a.userId })),
-  }));
+  });
 
   return {
-    items,
+    items: page.map(dto),
+    ...(filters.hrApart ? { hrItems: hrRows.map(dto) } : {}),
     ...(last && rows.length > take ? { nextCursor: encodeCursor({ createdAt: last.createdAt, id: last.id, due: last.dueAt, done: last.completedAt }, byDue) } : {}),
     total,
   };

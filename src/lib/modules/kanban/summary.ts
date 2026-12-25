@@ -17,6 +17,7 @@
 // 🔴 ทำไมไม่เรียก `service.getBoardFor`: เหตุผลเดียวกับ `table.ts`/`calendar.ts` (K2.1/K2.2) — `service.ts`
 //    re-export ฟังก์ชันของไฟล์นี้ออกไปด้วย ถ้า import กลับเข้า service.ts จะเกิด import วน
 import { prisma } from "./db";
+import { exceptCards } from "./hr-cards";
 import { assertBoardRole } from "./members";
 import {
   BKK_OFFSET_MS,
@@ -269,9 +270,9 @@ export async function boardSummary(
  * สร้าง/เสร็จรายสัปดาห์ของบอร์ด (จันทร์–อาทิตย์เวลาไทย) สัปดาห์นี้อยู่ท้าย — รวมการ์ดที่เก็บเข้าคลังแล้ว
  * `mirrors: false` (K3f · `boards.summary`) = ไม่นับใบสะท้อน ให้ตรงกับจำนวนงานค้าง · หน้าสรุปบนเว็บนับรวมมาแต่เดิม
  */
-export async function boardThroughput(ctx: KanbanCtx, boardId: string, now: Date, opts: { mirrors: boolean }): Promise<SummaryThroughputWeekDto[]> {
+export async function boardThroughput(ctx: KanbanCtx, boardId: string, now: Date, opts: { mirrors: boolean; except?: ReadonlySet<string> }): Promise<SummaryThroughputWeekDto[]> {
   const nowMs = now.getTime();
-  const where = { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, ...(opts.mirrors ? {} : { mirrorOfId: null }) };
+  const where = { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, ...(opts.mirrors ? {} : { mirrorOfId: null }), ...exceptCards(opts.except) };
   const nowDay = dayIndexOf(nowMs);
   const nowWeekday = new Date(nowMs + BKK_OFFSET_MS).getUTCDay(); // 0 = อาทิตย์
   const mondayOffset = (nowWeekday + 6) % 7;

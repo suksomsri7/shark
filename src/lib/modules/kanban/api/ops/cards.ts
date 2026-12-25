@@ -50,6 +50,7 @@ import { moveCard } from "../../moves";
 import { moveCardToBoard, type MoveToBoardFailCode } from "../../move-to-board";
 import { completeCard, issueArchiveUndoToken, issueCardSetUndoToken, issueMoveToBoardUndoToken, reopenCard, undoDetailed } from "../../my-tasks";
 import { describeRecurrence, setCardRecurrence } from "../../recurrence";
+import { hrCardIds, hrRowsLast } from "../../hr-cards";
 import type { CardSetUndo, CardTrail } from "../../undo-set";
 import { assigneesWhoCannotOpen } from "../../watch";
 import { KANBAN_LIMITS } from "../../limits";
@@ -87,7 +88,7 @@ const cardsList = defineKanbanOp({
   path: "/boards/{id}/cards",
   kind: "read",
   action: "kanban.board.read",
-  summary: "List the cards of one board, with column, assignee, status and text filters.",
+  summary: "List the cards of one board, with column, assignee, status and text filters. Read through an assistant tool, cards opened from HR records come last, and only while the list has 20 rows or fewer.",
   label: "รายการการ์ดของบอร์ด",
   tool: { name: "kanban_list_cards", hint: "Use this to see what is on a board, optionally filtered by column or assignee." },
   input: cardsListInput,
@@ -107,13 +108,16 @@ const cardsList = defineKanbanOp({
     const board = await getBoardFor(ctx, kanbanActorOf(actor), params.id!);
     const q = input.q?.trim().toLowerCase();
     const status = input.status ?? "open";
-    return board.columns
+    const rows = board.columns
       .flatMap((c) => c.cards)
       .filter((c) => (input.columnId ? c.columnId === input.columnId : true))
       .filter((c) => (input.assignee ? c.assigneeUserId === input.assignee : true))
       .filter((c) => (status === "all" ? true : status === "done" ? c.completedAt !== null : c.completedAt === null))
       .filter((c) => (q ? c.title.toLowerCase().includes(q) : true))
       .map(cardRow);
+    if (!viaAssistant(actor)) return rows;
+    const hr = await hrCardIds(ctx, [board.id]);
+    return hrRowsLast(rows, (c) => hr.has(c.id));
   },
 });
 

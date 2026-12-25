@@ -37,7 +37,8 @@ import {
   unitNamesOf,
   updateBoardFields,
 } from "../../service";
-import { openCountsByBoard, openUnassignedCount } from "../../overview";
+import { hrCardIds, hrRowsLast } from "../../hr-cards";
+import { activeCountsByBoard, openCountsByBoard, openUnassignedCount } from "../../overview";
 import { boardThroughput } from "../../summary";
 import { exportCardsCsv } from "../../reports";
 import { listBoardTable } from "../../table";
@@ -112,7 +113,7 @@ const boardsList = defineKanbanOp({
   kind: "read",
   action: "kanban.board.read",
   summary:
-    "List every board of this task board system with its card count, branch name, how many cards are open (`openCount`) and overdue (`overdueCount`; mirrored cards are counted on their source board only), and whether the caller can add cards to it (`viewerCan.createCard`; null when the caller is not known). Next to `data`, the answer has `viewerCan.createBoard`: whether the caller may create boards here (not sent through assistant tools).",
+    "List every board of this task board system with its card count, branch name, how many cards are open (`openCount`) and overdue (`overdueCount`; mirrored cards are counted on their source board only), and whether the caller can add cards to it (`viewerCan.createCard`; null when the caller is not known). Next to `data`, the answer has `viewerCan.createBoard`: whether the caller may create boards here (not sent through assistant tools). Read through an assistant tool, cards opened from HR records are not counted.",
   label: "รายการบอร์ด",
   tool: { name: "kanban_list_boards", hint: "Use this first to turn a board name into the boardId other tools need." },
   input: boardsListInput,
@@ -121,12 +122,16 @@ const boardsList = defineKanbanOp({
     const ctx = kanbanCtxOf(actor);
     const rows = await listBoardsFor(ctx, kanbanActorOf(actor), input.includeArchived === true);
     const ids = rows.map((b) => b.id);
-    const [counts, units, roles] = await Promise.all([openCountsByBoard(ctx, ids, new Date()), unitNamesOf(ctx.tenantId, rows.map((b) => b.unitId)), boardRolesOf(ctx, ids)]);
+    // K3h: ทางเครื่องมือไม่นับการ์ดงานบุคคล (`hr-cards.ts`)
+    const tool = viaAssistant(actor);
+    const hr = tool ? await hrCardIds(ctx, ids) : undefined;
+    const cardCounts = tool ? await activeCountsByBoard(ctx, ids, hr) : null;
+    const [counts, units, roles] = await Promise.all([openCountsByBoard(ctx, ids, new Date(), hr), unitNamesOf(ctx.tenantId, rows.map((b) => b.unitId)), boardRolesOf(ctx, ids)]);
     const list = rows.map((b) => {
       const n = counts.get(b.id);
       const can = boardViewerCan(actor, roles.get(b.id) ?? null, b.status === "ARCHIVED");
       return {
-        ...boardRow(b),
+        ...boardRow(b, cardCounts ? { cardCount: cardCounts.get(b.id) ?? 0 } : {}),
         unitName: b.unitId ? (units.get(b.unitId) ?? null) : null,
         openCount: n?.open ?? 0,
         overdueCount: n?.overdue ?? 0,
@@ -134,7 +139,7 @@ const boardsList = defineKanbanOp({
       };
     });
     // ช่องระดับบนทำให้ผลของเครื่องมือเปลี่ยนรูป (`runKanbanTool` ห่อเป็น {data, …}) ⇒ ทางเครื่องมือยังได้รายการล้วนเหมือนเดิม
-    return viaAssistant(actor) ? list : withExtra(list, { viewerCan: { createBoard: callerMay(actor, boardsCreate) } });
+    return tool ? list : withExtra(list, { viewerCan: { createBoard: callerMay(actor, boardsCreate) } });
   },
 });
 
@@ -164,7 +169,7 @@ const boardsGet = defineKanbanOp({
   path: "/boards/{id}",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column) and the board itself (`rename`, `archive`). `watching` and `viewerCan` are null when the caller is not known.",
+  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column) and the board itself (`rename`, `archive`). `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer.",
   label: "เปิดบอร์ด",
   tool: { name: "kanban_get_board", hint: "Use this to see the columns of a board and what is currently on it." },
   test: "K1.15-S2.4",
@@ -173,12 +178,14 @@ const boardsGet = defineKanbanOp({
     const board = await getBoardFor(ctx, kanbanActorOf(actor), params.id!);
     const [starred, watch] = await Promise.all([isBoardStarred(ctx, board.id), boardWatchState(ctx, board.id, [])]);
     const can = boardViewerCan(actor, board.role, board.status === "ARCHIVED");
+    const hr = viaAssistant(actor) ? await hrCardIds(ctx, [board.id]) : undefined; // K3h: `hr-cards.ts`
+    const cardsOf = (c: (typeof board.columns)[number]) => (hr ? hrRowsLast(c.cards, (x) => hr.has(x.id)) : c.cards);
     return {
-      ...boardRow(board, { cardCount: board.columns.reduce((n, c) => n + c.cards.length, 0), starred }),
+      ...boardRow(board, { cardCount: board.columns.reduce((n, c) => n + c.cards.filter((x) => !hr?.has(x.id)).length, 0), starred }),
       role: board.role,
       watching: ctx.actorUserId ? watch.board : null,
       viewerCan: can && { ...can, ...boardMenuCan(actor, board.role) },
-      columns: board.columns.map((c) => ({ ...columnRow(c), cards: c.cards.map(cardRow) })),
+      columns: board.columns.map((c) => ({ ...columnRow(c), cards: cardsOf(c).map(cardRow) })),
     };
   },
 });
@@ -189,17 +196,19 @@ const boardsSummary = defineKanbanOp({
   path: "/boards/{id}/summary",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Counts for one board. `cardCount`, `doneCount`, `unassignedCount` and `columns[].cardCount` count every active card, mirrors and completed ones included. `openCount`, `overdueCount`, `unassignedOpenCount` and `columns[].openCount` count cards that are not completed, without mirrors (they are counted on their source board), so they match GET /boards and GET /overview. `throughput` = cards created and completed per week (Monday to Sunday, Thai time; oldest first, this week last), archived cards included, mirrors not.",
+  summary: "Counts for one board. `cardCount`, `doneCount`, `unassignedCount` and `columns[].cardCount` count every active card, mirrors and completed ones included. `openCount`, `overdueCount`, `unassignedOpenCount` and `columns[].openCount` count cards that are not completed, without mirrors (they are counted on their source board), so they match GET /boards and GET /overview. `throughput` = cards created and completed per week (Monday to Sunday, Thai time; oldest first, this week last), archived cards included, mirrors not. Read through an assistant tool, cards opened from HR records are not counted.",
   label: "สรุปบอร์ด",
   tool: { name: "kanban_board_summary", hint: "Use this to answer 'how is board X doing' without listing every card." },
   test: "K1.15-S1.3",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
     const board = await getBoardFor(ctx, kanbanActorOf(actor), params.id!);
-    const cards = board.columns.flatMap((c) => c.cards);
+    const hr = viaAssistant(actor) ? await hrCardIds(ctx, [board.id]) : undefined; // K3h: ตัวเลขไม่นับการ์ดงานบุคคล (`hr-cards.ts`)
+    const columns = board.columns.map((c) => ({ ...c, cards: c.cards.filter((x) => !hr?.has(x.id)) }));
+    const cards = columns.flatMap((c) => c.cards);
     const now = new Date();
     const isOpen = (c: (typeof cards)[number]) => c.completedAt === null && c.mirrorOfId === null;
-    const [counts, unassigned, weeks] = await Promise.all([openCountsByBoard(ctx, [board.id], now), openUnassignedCount(ctx, board.id), boardThroughput(ctx, board.id, now, { mirrors: false })]);
+    const [counts, unassigned, weeks] = await Promise.all([openCountsByBoard(ctx, [board.id], now, hr), openUnassignedCount(ctx, board.id, hr), boardThroughput(ctx, board.id, now, { mirrors: false, ...(hr ? { except: hr } : {}) })]);
     return {
       boardId: board.id,
       name: board.name,
@@ -209,7 +218,7 @@ const boardsSummary = defineKanbanOp({
       unassignedCount: cards.filter((c) => c.assigneeUserId === null).length,
       openCount: counts.get(board.id)?.open ?? 0,
       unassignedOpenCount: unassigned,
-      columns: board.columns.map((c) => ({
+      columns: columns.map((c) => ({
         id: c.id,
         name: c.name,
         cardCount: c.cards.length,

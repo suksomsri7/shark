@@ -241,7 +241,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/card-templates" \
 
 #### `cards.list`
 
-**GET /boards/{id}/cards** - List the cards of one board, with column, assignee, status and text filters. · scope: `kanban.board.read` · read · AI tool: `kanban_list_cards` · `Accept: text/csv` supported
+**GET /boards/{id}/cards** - List the cards of one board, with column, assignee, status and text filters. Read through an assistant tool, cards opened from HR records come last, and only while the list has 20 rows or fewer. · scope: `kanban.board.read` · read · AI tool: `kanban_list_cards` · `Accept: text/csv` supported
 
 Path parameters: `id` (required).
 
@@ -345,7 +345,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/members" \
 
 #### `boards.summary`
 
-**GET /boards/{id}/summary** - Counts for one board. `cardCount`, `doneCount`, `unassignedCount` and `columns[].cardCount` count every active card, mirrors and completed ones included. `openCount`, `overdueCount`, `unassignedOpenCount` and `columns[].openCount` count cards that are not completed, without mirrors (they are counted on their source board), so they match GET /boards and GET /overview. `throughput` = cards created and completed per week (Monday to Sunday, Thai time; oldest first, this week last), archived cards included, mirrors not. · scope: `kanban.board.read` · read · AI tool: `kanban_board_summary`
+**GET /boards/{id}/summary** - Counts for one board. `cardCount`, `doneCount`, `unassignedCount` and `columns[].cardCount` count every active card, mirrors and completed ones included. `openCount`, `overdueCount`, `unassignedOpenCount` and `columns[].openCount` count cards that are not completed, without mirrors (they are counted on their source board), so they match GET /boards and GET /overview. `throughput` = cards created and completed per week (Monday to Sunday, Thai time; oldest first, this week last), archived cards included, mirrors not. Read through an assistant tool, cards opened from HR records are not counted. · scope: `kanban.board.read` · read · AI tool: `kanban_board_summary`
 
 Path parameters: `id` (required).
 
@@ -418,7 +418,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/views" \
 
 #### `boards.get`
 
-**GET /boards/{id}** - Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column) and the board itself (`rename`, `archive`). `watching` and `viewerCan` are null when the caller is not known. · scope: `kanban.board.read` · read · AI tool: `kanban_get_board`
+**GET /boards/{id}** - Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column) and the board itself (`rename`, `archive`). `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer. · scope: `kanban.board.read` · read · AI tool: `kanban_get_board`
 
 Path parameters: `id` (required).
 
@@ -431,7 +431,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123" \
 
 #### `boards.list`
 
-**GET /boards** - List every board of this task board system with its card count, branch name, how many cards are open (`openCount`) and overdue (`overdueCount`; mirrored cards are counted on their source board only), and whether the caller can add cards to it (`viewerCan.createCard`; null when the caller is not known). Next to `data`, the answer has `viewerCan.createBoard`: whether the caller may create boards here (not sent through assistant tools). · scope: `kanban.board.read` · read · AI tool: `kanban_list_boards`
+**GET /boards** - List every board of this task board system with its card count, branch name, how many cards are open (`openCount`) and overdue (`overdueCount`; mirrored cards are counted on their source board only), and whether the caller can add cards to it (`viewerCan.createCard`; null when the caller is not known). Next to `data`, the answer has `viewerCan.createBoard`: whether the caller may create boards here (not sent through assistant tools). Read through an assistant tool, cards opened from HR records are not counted. · scope: `kanban.board.read` · read · AI tool: `kanban_list_boards`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -626,7 +626,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/reports/export?kind=overdue" 
 
 #### `reports.overdue`
 
-**GET /reports/overdue** - Cards that are past their due date and not yet completed, across every board this key can see (or one board), oldest overdue first. · scope: `kanban.report.view` · read · AI tool: `kanban_overdue_report`
+**GET /reports/overdue** - Cards that are past their due date and not yet completed, across every board this key can see (or one board), oldest overdue first. Read through an assistant tool, `total` leaves out cards opened from HR records and those rows, if the caller may see them, come last. · scope: `kanban.report.view` · read · AI tool: `kanban_overdue_report`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -653,7 +653,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/reports/throughput" \
 
 #### `reports.workload`
 
-**GET /reports/workload** - Per-person load across every board this key can see (or one board): open cards, overdue, due this week, and completed in the last 30 days. · scope: `kanban.report.view` · read · AI tool: `kanban_workload_report`
+**GET /reports/workload** - Per-person load across every board this key can see (or one board): open cards, overdue, due this week, and completed in the last 30 days. Read through an assistant tool, cards opened from HR records are not counted. · scope: `kanban.report.view` · read · AI tool: `kanban_workload_report`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -666,7 +666,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/reports/workload" \
 
 #### `search`
 
-**GET /search** - Search cards across every board this key can see, with the same filters as the app. `total` counts every match; `truncated` is true when more cards match than this page holds (continue with `nextCursor`, keeping the same filters and sort). · scope: `kanban.board.read` · read · AI tool: `kanban_search_cards`
+**GET /search** - Search cards across every board this key can see, with the same filters as the app. `total` counts every match; `truncated` is true when more cards match than this page holds (continue with `nextCursor`, keeping the same filters and sort). Read through an assistant tool, matching cards opened from HR records (leave, employment, HR approvals) are not in `data` or any number; the first page lists up to 20 of them in `hrCards` when the caller may see them. · scope: `kanban.board.read` · read · AI tool: `kanban_search_cards`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
