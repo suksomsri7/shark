@@ -547,6 +547,7 @@ export async function summarizeKanbanPayload(tenantId: string, viewers: readonly
 /** Q2 (รวม B2) ▸ ค่าที่คนแก้ใบใส่มาใหม่ (`added`) อ้างบอร์ด/การ์ด/คอลัมน์/ป้ายที่คนนั้นมองไม่เห็นหรือไม่มีจริง = ประโยคปฏิเสธเดียวกับตอนเสนอ · null = ผ่าน ◂ */
 export async function unseenInKanbanEdit(opId: string, viewer: KanbanToolViewer, added: Record<string, unknown>, tenantId: string, systemId: string): Promise<string | null> {
   const op = kanbanToolOps().find((o) => o.id === opId);
+  if (op?.id === CARD_FROM_CHAT_OP.id && "conversationId" in added) return "ไม่พบบทสนทนานี้"; // ห้องต้นทางเปลี่ยนไม่ได้ (สิทธิ์อ่านแชทไม่ได้ตรวจที่นี่)
   return op ? unseenTarget({ op, input: added, params: {}, args: {} }, tenantId, systemId, viewer) : null;
 }
 

@@ -271,13 +271,25 @@ function staleValues(before: Record<string, unknown>, after: Record<string, unkn
   return Object.keys(after).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k])).flatMap((k) => leaves(before[k])).filter((x) => x && !keep.has(x));
 }
 
-/** ส่วนของช่องที่แก้ซึ่งเป็น **ค่าใหม่จริง** (ค่าที่มีอยู่ในใบเดิมแล้วตัดออก — คนที่เสนอเป็นคนอ้างไว้ ไม่ใช่คนแก้) */
+const isIdKey = (k: string): boolean => k === "id" || /Ids?$/.test(k);
+/**
+ * ส่วนของช่องที่แก้ซึ่งเป็น **ค่าใหม่จริง** — รหัสที่ใบเดิมอ้างไว้แล้ว **ในช่องชื่อเดียวกัน** ตัดออก (คนที่เสนอเป็นคนอ้าง ไม่ใช่คนแก้) ·
+ *   ค่าในช่องอื่น (หมายเหตุ รายละเอียด) ไม่นับเป็นของเดิม — ไม่งั้นฝากรหัสไว้ในช่องข้อความก่อนแล้วแก้อีกครั้งก็ข้ามด่านได้
+ */
 function addedValues(before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown> {
-  const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : isRec(v) ? Object.values(v).flatMap(strings) : []);
-  const old = new Set(strings(before));
-  const prune = (v: unknown): unknown =>
-    typeof v === "string" ? (old.has(v) ? undefined : v) : Array.isArray(v) ? v.map(prune).filter((x) => x !== undefined) : isRec(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, prune(x)]).filter(([, x]) => x !== undefined)) : v;
-  return prune(Object.fromEntries(Object.entries(after).filter(([k, v]) => JSON.stringify(before[k]) !== JSON.stringify(v)))) as Record<string, unknown>;
+  const old = new Set<string>(); // "<ชื่อช่อง>\u0000<รหัส>"
+  const note = (v: unknown, key: string): void => {
+    if (typeof v === "string") { if (isIdKey(key)) old.add(`${key}\u0000${v}`); }
+    else if (Array.isArray(v)) for (const x of v) note(x, key);
+    else if (isRec(v)) for (const [k, x] of Object.entries(v)) note(x, k);
+  };
+  note(before, "");
+  const prune = (v: unknown, key: string): unknown =>
+    typeof v === "string" ? (old.has(`${key}\u0000${v}`) ? undefined : v)
+    : Array.isArray(v) ? v.map((x) => prune(x, key)).filter((x) => x !== undefined)
+    : isRec(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, prune(x, k)]).filter(([, x]) => x !== undefined))
+    : v;
+  return prune(Object.fromEntries(Object.entries(after).filter(([k, v]) => JSON.stringify(before[k]) !== JSON.stringify(v))), "") as Record<string, unknown>;
 }
 
 /**
