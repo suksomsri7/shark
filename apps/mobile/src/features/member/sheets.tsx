@@ -125,7 +125,8 @@ export function PointsSheet({ open, onClose, systemId, who, units, allowed, onDe
       setStuck(false);
       if (r.pending) onDone({ text: t("earnApproval", { n: fmtNum(r.points) }) }); // ส่งขออนุมัติ — ยังไม่มีแต้มเข้า ห้ามบอกว่าให้แล้ว
       else {
-        const total = r.balanceAfter != null ? ` · ${t("total", { n: fmtNum(r.balanceAfter) })}` : "";
+        // ตรวจอีกครั้ง = คำตอบเดิมของตอนนั้น ยอดรวมอาจเก่าแล้ว (จอโหลดยอดจริงให้อยู่แล้ว) จึงไม่บอก
+        const total = r.balanceAfter != null && !recheck ? ` · ${t("total", { n: fmtNum(r.balanceAfter) })}` : "";
         onDone({ text: (r.capped ? t("givenCapped", { n: fmtNum(r.points) }) : t("givenDone", { n: fmtNum(r.points) })) + total });
       }
       onClose();

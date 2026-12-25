@@ -42,6 +42,12 @@ export function GiftCards({ sys, customerId, openSell, pinCard, wide, onBack, on
   const [sheet, setSheet] = useState<"sell" | "reload" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [pin, setPin] = useState<PinCard | null>(null);
+  // แถบแจ้งผลมียอดเงิน: ค้างไว้แล้วจะขัดกับยอดใหม่บนจอ (6 วินาทีเท่าจอสมาชิก)
+  useEffect(() => {
+    if (!toast) return;
+    const h = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(h);
+  }, [toast]);
   const auto = useRef(openSell);
   const autoPin = useRef(pinCard ?? null);
   const checkSeq = useRef(0);
@@ -74,7 +80,7 @@ export function GiftCards({ sys, customerId, openSell, pinCard, wide, onBack, on
   const check = async (number: string, quiet = false): Promise<GiftCardInfo | null> => {
     if (!systemId || !number) return null;
     const my = ++checkSeq.current; // ถูกการดูยอดที่ใหม่กว่าแทน = ไม่ขึ้นจอ และไม่นับเป็นยอดล่าสุด
-    if (!quiet) (setBusy(true), setMsg(null), setCard(null));
+    if (!quiet) (setBusy(true), setMsg(null), setCard(null), setToast(null));
     try {
       const r = await memberApi.giftBalance(systemId, number); // op giftcards.balance
       if (my !== checkSeq.current) return null;
@@ -105,7 +111,7 @@ export function GiftCards({ sys, customerId, openSell, pinCard, wide, onBack, on
   const canReload = !!card && shop.canSell && shop.posReady && card.reloadable;
   const why = shop.canSell ? (!shop.enabled ? t("giftOff") : !shop.posReady ? t("giftNoPos") : null) : null;
   const typed = giftNumberOf(text);
-  const fresh = !!card && card.number === typed; // เลขในช่องเปลี่ยนแล้ว = ยอดของใบเก่าไม่แสดง
+  const fresh = !!card && card.number === typed; // แก้เลขในช่อง = ทิ้งยอดเดิม · พิมพ์เลขเดิมกลับมาต้องดูยอดใหม่ (ยอดอาจถูกใช้ที่หน้าขายไปแล้ว)
   const canPin = !!card && shop.canReissuePin && (card.status === "ACTIVE" || card.status === "DEPLETED"); // ระงับ/หมดอายุ = เซิร์ฟเวอร์ไม่ออก PIN ให้
   const sellLabel = t("giftSellNew");
   return (
@@ -120,7 +126,7 @@ export function GiftCards({ sys, customerId, openSell, pinCard, wide, onBack, on
       ) : null}
       <View style={[styles.fill, wide && styles.col]}>
         <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <Field testID="member.gift.number" label={t("giftNumber")} value={text} onChangeText={(v) => (setText(v), setMsg(null))} placeholder={t("giftNumberPh")} maxLength={20} />
+          <Field testID="member.gift.number" label={t("giftNumber")} value={text} onChangeText={(v) => (setText(v), setMsg(null), card && giftNumberOf(v) !== card.number && setCard(null))} placeholder={t("giftNumberPh")} maxLength={20} />
           {typed && !fresh ? <GhostButton testID="member.gift.check" label={busy ? t("giftChecking") : t("giftCheck")} icon="search" disabled={busy} onPress={() => void check(typed)} /> : null}
           <Msg testID="member.gift.msg" text={msg} tone="bad" />
           {fresh && card ? (
@@ -369,7 +375,8 @@ function ReloadSheet({ systemId, shop, card, units, onClose, onDone, onRefresh }
       const r = await memberApi.giftReload(systemId, card.number, p.body, p.key); // op giftcards.reload
       if (!pinMine(p)) return; // เปลี่ยนผู้ใช้/ร้านระหว่างรอ — ไม่แสดงผลให้คนอื่น รายการยังค้างรอเจ้าของ
       pinClear(scope);
-      onDone(t("giftReloaded", { b: fmtMoney(p.body.satang), n: fmtMoney(r.balanceAfter) }));
+      // ตรวจอีกครั้ง = ยอดในคำตอบเป็นของตอนนั้น อาจเก่าแล้ว — ยอดจริงโหลดใหม่บนจอ
+      onDone(recheck ? t("giftReloadedOld", { b: fmtMoney(p.body.satang) }) : t("giftReloaded", { b: fmtMoney(p.body.satang), n: fmtMoney(r.balanceAfter) }));
     } catch (e) {
       if (!pinMine(p)) return;
       if (pinSettle(scope, e, recheck)) {

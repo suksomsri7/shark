@@ -17,7 +17,7 @@ import { RightSheet, RightsList, type Right } from "./rights";
 import { PointsSheet, StampSheet, type Done } from "./sheets";
 import { useMbT } from "./strings";
 import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
-import { fmtBaht, fmtNum, pushRecent, recentScope, useEarnAllowed, useUnits } from "./util";
+import { fmtMoney, fmtNum, pushRecent, recentScope, useEarnAllowed, useUnits } from "./util";
 import { type } from "@/src/theme/tokens";
 
 type Data = { m: MemberFull; wallet: Wallet | null; cards: StampCard[]; prog: StampProg[]; progOk: boolean };
@@ -161,7 +161,7 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
   const stats: { key: string; label: string; value: string }[] = [
     { key: "points", label: t("statPoints"), value: fmtNum(points) },
     ...(showStamps ? [{ key: "stamps", label: t("statStamps"), value: best ? `${Math.min(best.stamps, best.slots)}/${best.slots}` : `0/${(usable[0] ?? shopCards.find((x) => x.active)!).slots}` }] : []),
-    ...(showMoney ? [{ key: "wallet", label: t("statWallet"), value: fmtBaht(wallet!.giftSatang) }] : []),
+    ...(showMoney ? [{ key: "wallet", label: t("statWallet"), value: fmtMoney(wallet!.giftSatang) }] : []),
   ];
   // ปุ่มแลกแสดงเมื่อเซิร์ฟเวอร์บอกว่าคนนี้แลกให้ลูกค้าได้เท่านั้น (Q4: ต้องส่งมอบของได้) · เคยได้ 403 = ซ่อน
   const canRedeem = !!wallet?.can.redeem && !noRedeem;
@@ -189,7 +189,7 @@ export function MemberDetail({ systemId, id, embedded = false, onBack, wide = fa
         <Glass testID="member.detail.stats" style={styles.stats}>
           {stats.map((s) => (
             <View key={s.key} testID={`member.detail.stat.${s.key}`} style={styles.stat}>
-              <Text style={[styles.statN, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>
+              <Text style={[styles.statN, s.value.length > 7 && styles.statLong, { color: c.text }]} numberOfLines={1} adjustsFontSizeToFit>
                 {s.value}
               </Text>
               <Text style={[styles.statL, { color: c.textDim }]}>{s.label}</Text>
@@ -237,6 +237,7 @@ const styles = StyleSheet.create({
   stats: { flexDirection: "row", justifyContent: "space-around", gap: 8 },
   stat: { flex: 1, alignItems: "center", gap: 2 },
   statN: { fontSize: 28, lineHeight: 36, fontWeight: "700", alignSelf: "stretch", textAlign: "center" },
+  statLong: { fontSize: 19 }, // เงินที่มีเศษสตางค์ (฿1,250.50) ต้องเห็นครบ
   statL: { fontSize: type.sub, lineHeight: 20 },
   pair: { flexDirection: "row", gap: 10 },
   half: { flex: 1 },
