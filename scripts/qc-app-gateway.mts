@@ -465,13 +465,19 @@ try {
       const r = await api("GET", m, p, { bearer: KEY[m].raw });
       const a = await app("GET", m, p, at(tOwner, m));
       if (p === `/members/${memFar}` && r.body?.data) r.body.data = asWeb(r.body.data); // ต่างจาก REST โดยตั้งใจ (ข้อ 13.4–13.7)
+      if (m === "crm" && r.body?.data) { // ประตูแอปแคบกว่า REST โดยตั้งใจ: ไม่ส่งรหัส LINE/รหัสตัวตนกลาง บอกแค่ hasLine
+        const d = r.body.data;
+        const thin = ({ partyId, lineUserId, ...c }: Any) => { if (partyId === undefined || lineUserId === undefined) bad.push(`crm ${p}: REST ไม่มี partyId/lineUserId ให้เทียบ`); return { ...c, hasLine: !!lineUserId }; };
+        r.body.data = d.contact ? { ...d, contact: thin(d.contact) } : { ...d, items: d.items.map(thin) };
+        if (/lineUserId|partyId/.test(a.text)) bad.push(`crm ${p}: ประตูแอปส่งรหัสดิบ`);
+      }
       const same = r.status === 200 && a.status === 200 && isDeepStrictEqual(r.body?.data, a.body?.data) && isDeepStrictEqual(r.body?.page, a.body?.page);
       if (!same) {
         const diff = Object.keys({ ...(r.body?.data ?? {}), ...(a.body?.data ?? {}) }).filter((k) => !isDeepStrictEqual(r.body?.data?.[k], a.body?.data?.[k]));
         bad.push(`${m} ${p}: v1=${r.status} app=${a.status} ต่างที่ [${diff.join(",")}] ${diff.slice(0, 2).map((k) => `${cut(r.body?.data?.[k], 90)} ≠ ${cut(a.body?.data?.[k], 90)}`).join(" | ")}`);
       }
     }
-    chk("7.1", `data (และ page) เท่ากันทุกตัวอักษร: คีย์เต็ม /api/v1 = OWNER ประตูแอป (${paths.length} op · 4 โมดูล)`, bad.length === 0, "เท่ากัน", bad.join(" ;; "));
+    chk("7.1", `data (และ page) เท่ากันทุกตัวอักษร: คีย์เต็ม /api/v1 = OWNER ประตูแอป · ผู้ติดต่อ CRM แคบกว่า REST สองช่อง (${paths.length} op · 4 โมดูล)`, bad.length === 0, "เท่ากัน", bad.join(" ;; "));
     const h = await app("GET", "kanban", "/boards", at(tOwner, "kanban"));
     chk("7.2", "หัวคำตอบครบ (X-Request-Id ตรง body · X-RateLimit-Limit/Remaining)", h.headers.get("x-request-id") === h.body?.requestId && !!h.headers.get("x-ratelimit-limit") && !!h.headers.get("x-ratelimit-remaining"), "ครบ", [...h.headers.entries()].join(","), "MAJOR");
     const na = await app("PUT", "kanban", "/boards", at(tOwner, "kanban", { body: {} }));

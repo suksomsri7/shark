@@ -416,7 +416,40 @@ try {
     const mv = await pc("crm_set_deal_pipeline", { dealId: dOpen, pipelineId: p2.id });
     const co2 = (await P.crmCompany.create({ data: { tenantId: A.tid, systemId: A.crm, name: `บริษัทแม่ ${TAG}`, partyId: await party(A.tid, `บริษัทแม่ ${TAG}`, "COMPANY"), ownerUserId: ownerA.id } })).id as string;
     const par = await pc("crm_set_company_parent", { companyId: company, parentCompanyId: co2 });
-    chk("AICC-S8.5", "ย้ายสายงาน: พนักงานยืนยันเองไม่ได้ แถวไม่เปลี่ยน · เจ้าของได้ · ตั้งบริษัทแม่มีผล", !byRep.ok && still && mv.r.ok && (await P.crmDeal.findFirst({ where: { id: dOpen }, select: { pipelineId: true } }))?.pipelineId === p2.id && par.r.ok && (await P.crmCompany.findFirst({ where: { id: company }, select: { parentCompanyId: true } }))?.parentCompanyId === co2, "มีผล", JSON.stringify({ byRep, still, mv: mv.r, par: par.r }));
+    chk("AICC-S8.5", "ย้ายสายงาน: พนักงานที่ไม่มีสิทธิ์เสนอไม่ได้ แถวไม่เปลี่ยน · เจ้าของได้ · ตั้งบริษัทแม่มีผล", !!prop.error && !prop.proposalId && !byRep.ok && still && mv.r.ok && (await P.crmDeal.findFirst({ where: { id: dOpen }, select: { pipelineId: true } }))?.pipelineId === p2.id && par.r.ok && (await P.crmCompany.findFirst({ where: { id: company }, select: { parentCompanyId: true } }))?.parentCompanyId === co2, "มีผล", JSON.stringify({ byRep, still, mv: mv.r, par: par.r }));
+    // S1/S2 (ผู้ตรวจอิสระ) ▸ การ์ดบอกว่าเป็นใคร · ผู้เสนอมองไม่เห็นเป้าหมาย = ไม่พบ ไม่มีใบค้าง
+    const NONE = "cqcdoesnotexist000000000";
+    const pendingOf = () => P.aiProposal.count({ where: { tenantId: A.tid, status: "PENDING" } });
+    const p0 = await pendingOf();
+    const seen = await read(A.tid, rep, "crm_contact_360", { contactId: contact });
+    const ask = (id: string, who = rep) => run(A.tid, who, "crm_set_contact_consent", { contactId: id, channel: "EMAIL", granted: true });
+    const miss = [await ask(contact), await ask(NONE), await ask(contactB), await ask(contactB, ownerA)];
+    chk("AICC-S8.6", "ความยินยอม: ลูกค้าในร้านที่พนักงานมองไม่เห็น · รหัสไม่มีจริง · ลูกค้าร้านอื่น = ไม่พบ ข้อความเดียวกัน ไม่มีใบค้าง · ตัวเทียบ: พนักงานเปิดลูกค้าคนนั้นไม่ได้จริง", !!seen.error && miss.every((r) => !!r.error && !r.proposalId && r.error === miss[1]!.error) && /ไม่พบ/.test(String(miss[1]!.error)) && (await pendingOf()) === p0, "ไม่พบ", JSON.stringify({ seen: !!seen.error, miss }));
+    const NAME = `คุณการ์ด ${TAG}`;
+    const cName = await mkContact(A.tid, A.crm, `${NAME} 081 234 5678`, rep.id);
+    const mail = (await P.crmContact.findFirst({ where: { id: cName }, select: { email: true } }))?.email as string;
+    const ok6 = await ask(cName);
+    const card = await sum(String(ok6.proposalId ?? ""));
+    const done6 = ok6.proposalId ? await exec(A.tid, rep, String(ok6.proposalId)) : { ok: false };
+    const note6 = JSON.stringify([done6, (await P.aiProposal.findFirst({ where: { id: String(ok6.proposalId ?? "") } }))?.resultNote ?? ""]);
+    chk("AICC-S8.7", "การ์ดความยินยอมมีชื่อลูกค้า ไม่มีเบอร์/อีเมล/รหัสดิบ · ข้อความหลังทำสำเร็จมีชื่อ", card.includes(NAME) && !/081 ?234|5678 \d/.test(card) && !card.includes(mail) && !card.includes(cName) && done6.ok && note6.includes(NAME), "มีชื่อ", JSON.stringify({ card, note6 }));
+    const asKey = (id: string) => ct.runCrmTool({ tenantId: A.tid, systemId: A.crm, userId: null, role: "STAFF", unitAccess: ["*"], permissions: { "crm.contact.update": true } }, "crm_set_contact_consent", { contactId: id, channel: "EMAIL", granted: true }) as Promise<Any>;
+    const [k1, k2, k3] = [await asKey(cName), await asKey(NONE), await asKey(contactB)];
+    chk("AICC-S8.8", "คีย์ API (ไม่รู้ว่าใครถาม): การ์ดของคนอนุมัติมีชื่อ แต่คำตอบถึงคีย์ไม่มีชื่อ · ไม่มีจริง/ร้านอื่น = ไม่พบ", k1.mode === "propose" && k1.summary.includes(NAME) && typeof k1.reply === "string" && !k1.reply.includes(NAME) && k2.mode === "error" && k3.mode === "error" && k2.error === k3.error, "ตามนี้", JSON.stringify([k1, k2, k3]));
+    const hiddenDeal = deal2;
+    const coHidden = company;
+    const blind = [
+      // พนักงานปกติถูกกันตั้งแต่สิทธิ์ (S8.5) — คนนี้มีคีย์ย้ายสายงาน แต่มองไม่เห็นดีล
+      await ct.runCrmTool({ tenantId: A.tid, systemId: A.crm, userId: rep.id, role: "STAFF", unitAccess: ["*"], permissions: { ...rep.m.permissions, "crm.deal.reassign": true } }, "crm_set_deal_pipeline", { dealId: hiddenDeal, pipelineId: p2.id }) as Any,
+      await run(A.tid, rep, "crm_log_call", { contactId: contact, direction: "OUT", outcome: opt.outcomes?.[0] }),
+      await run(A.tid, rep, "crm_log_call", { contactId: cName, dealId: hiddenDeal, direction: "OUT", outcome: opt.outcomes?.[0] }),
+      await run(A.tid, rep, "crm_set_company_parent", { companyId: coHidden, parentCompanyId: null }),
+      await run(A.tid, ownerA, "crm_set_deal_pipeline", { dealId: dOpen, pipelineId: B.pipe }),
+      await run(A.tid, ownerA, "crm_set_company_parent", { companyId: company, parentCompanyId: NONE }),
+    ];
+    const cards = [mv.pid, call.pid, par.pid].map((x) => String(x));
+    const [cMv, cCall, cPar] = [await sum(cards[0]!), await sum(cards[1]!), await sum(cards[2]!)];
+    chk("AICC-S8.9", "ย้ายสายงาน · บันทึกสาย · บริษัทแม่: เป้าหมายที่มองไม่เห็น/ร้านอื่น = ไม่พบ · การ์ดมีชื่อดีล+สายงาน ชื่อลูกค้า ชื่อบริษัททั้งสอง", blind.every((r) => !r.proposalId && /ไม่พบ/.test(String(r.error))) && cMv.includes(`ดีลย้ายสาย ${TAG}`) && cMv.includes(`สายสอง ${TAG}`) && cCall.includes("คุณทดสอบ") && cPar.includes("บริษัทเอไอ") && cPar.includes(`บริษัทแม่ ${TAG}`), "มีชื่อ", JSON.stringify({ blind, cMv, cCall, cPar }));
   }
 } catch (e) {
   console.error(e);
