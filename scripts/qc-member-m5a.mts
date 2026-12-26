@@ -1279,6 +1279,39 @@ try {
     chk("24.24", "จับคู่ตัวตน: คนจำกัดสาขาไม่ได้รายชื่อ/ผลจับคู่ของคนสาขาอื่น (ชื่อคล้าย · เบอร์ · id ช่องทางที่ผูกแล้ว) และไม่ได้ผูกช่องทางให้คนสาขาอื่น ไม่ว่าสวิตช์เห็นทุกสาขาปิดหรือเปิด", leak6.length === 0, "null + เฉพาะสาขาตน", leak6);
     chk("24.25", "จับคู่ตัวตน: คนสาขาตัวเองจับคู่ได้ (เบอร์ → id ช่องทาง) · เจ้าของและคีย์ API ได้ผลเดิม", same6.length === 0, "เดิม", same6);
 
+    // อีเมลของคนสาขาอื่น · id ช่องทางเป็นของคนหนึ่งแต่เบอร์ชี้อีกคน (คนใดคนหนึ่งอยู่สาขาอื่น)
+    const farMail = `far6-${rand}@qc.invalid`;
+    await P.customer.update({ where: { id: rF }, data: { email: farMail } });
+    const rO2 = await mkMember(S.key, `${w6}ใกล้สอง`, UA, 1503);
+    const mine6 = [rO, rO2].sort();
+    const partyOf = async (id: string) => (await P.customer.findUnique({ where: { id }, select: { partyId: true } })).partyId as string;
+    const [pF, pO, pO2] = [await partyOf(rF), await partyOf(rO), await partyOf(rO2)];
+    const pairs6 = (a: string, b: string) => P.partyMergeCandidate.count({ where: { tenantId: S.t, partyAId: { in: [a, b] }, partyBId: { in: [a, b] } } }) as Promise<number>;
+    const quiet = (r: Any) => { const text = JSON.stringify(r); return r.status === undefined && r.customerId === null && r.matchedBy === null && isDeepStrictEqual(ids6(r), mine6) && !text.includes(rF) && !text.includes("ไกล") && !text.includes(farMail) && !text.includes(phone(1501)); };
+    const mail6: unknown[] = [];
+    const cross6: unknown[] = [];
+    for (const on of [false, true]) {
+      await setAll(on);
+      const k = on ? "on" : "off";
+      const m = await resolve(apiActor, { externalId: ext(`${k}-m`), email: farMail, displayName: w6 });
+      if (!quiet(m) || (await linkedTo(`${k}-m`)) !== null) mail6.push([k, m, await linkedTo(`${k}-m`)]);
+      const c1 = await resolve(apiActor, { externalId: ext("far"), phone: phone(1502), displayName: w6 }); // id ช่องทางของคนไกล + เบอร์คนใกล้
+      const c2 = await resolve(apiActor, { externalId: ext("off-o"), phone: phone(1501), displayName: w6 }); // กลับกัน
+      if (!quiet(c1) || !quiet(c2) || (await pairs6(pF, pO)) !== 0 || (await linkedTo("far")) !== rF || (await linkedTo("off-o")) !== rO) cross6.push([k, c1, c2, await pairs6(pF, pO), await linkedTo("far"), await linkedTo("off-o")]);
+    }
+    chk("24.26", "จับคู่ตัวตน: คนจำกัดสาขาส่งอีเมลของคนสาขาอื่น → ไม่พบ ไม่ผูก", mail6.length === 0, "null", mail6);
+    chk("24.27", "จับคู่ตัวตน: คนจำกัดสาขาส่งเบอร์คนสาขาตน + id ช่องทางของคนสาขาอื่น (และกลับกัน) → เหมือนไม่พบ ไม่บอกว่าผูกกับใครอยู่ ไม่ผูก ไม่มีคู่ \"อาจเป็นคนเดียวกัน\" เกิด", cross6.length === 0, "null + 0 คู่", cross6);
+    // ของเดิมที่ต้องไม่เปลี่ยน: ชนกันในสาขาตน · เจ้าของ · คีย์ API · ทางที่ไม่มีผู้เรียก (แชท/อีคอมเมิร์ซ/LINE)
+    const { linkIdentity } = (await import("@/lib/modules/member/profile" as string)) as Any;
+    const clash = /ผูกกับสมาชิกคนหนึ่งอยู่แล้ว/;
+    const own6 = await resolve(apiActor, { externalId: ext("off-o"), phone: phone(1503) });
+    const own6n = await pairs6(pO, pO2);
+    const sysErr = await linkIdentity({ tenantId: S.t, systemId: S.sys.MEMBER }, { channel: "WHATSAPP", externalId: ext("far"), phone: phone(1502) }).then(() => "ไม่ชน", (e: Error) => e.message);
+    const sysN = await pairs6(pF, pO);
+    const own7 = await resolve(ownerActor, { externalId: ext("far"), phone: phone(1502) });
+    const key7 = await api(S.key, "POST", "/members/resolve", { channel: "WHATSAPP", externalId: ext("far"), phone: phone(1502) });
+    chk("24.28", "จับคู่ตัวตนชนกัน: ในสาขาตน · เจ้าของ · คีย์ API · ทางระบบที่ไม่มีผู้เรียก ยังได้ 409 และบันทึกคู่ \"อาจเป็นคนเดียวกัน\" เหมือนเดิม", own6.status === 409 && clash.test(own6.err) && own6n === 1 && clash.test(sysErr) && sysN === 1 && own7.status === 409 && clash.test(own7.err) && key7.status === 409 && clash.test(key7.body?.error?.message_th ?? "") && (await linkedTo("far")) === rF, "409 + 1 คู่", [own6, own6n, sysErr, sysN, own7, sum(key7)]);
+
     // เคยมาใช้บริการที่สาขา ก แล้ว = สมาชิกของสาขาตัวเอง ⇒ เห็นเต็ม
     await P.memberActivity.create({ data: { tenantId: S.t, customerId: far.id, module: "pos", type: "VISIT", summary: "ซื้อของ", unitId: UA } });
     await cool();

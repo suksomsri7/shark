@@ -1218,6 +1218,8 @@ try {
       chk("7.68", "ทาง wallet.apply: ลงการขายให้ครบก่อนตัดบัตรเหมือนกัน (ในธุรกรรมของผู้เรียก ไม่ค้างรอตัวเอง)", ap === 10_000 && whole(await ssState(h3.id), accSys) && isDeepStrictEqual(await uses(h3.id), [{ satang: 10_000, vatSatang: 654 }]), "10000", [ap, await ssState(h3.id), await uses(h3.id)]);
 
       // กรณีที่ต้องใช้ได้ตามเดิม
+      // 🔴 ช่องที่รู้อยู่ รอผู้ทำบัญชี: "ร้านปิดลงบัญชี" และ "สมุดไม่จด VAT" — การใช้ไม่ลงสมุด แล้วถ้าการขายถูกลงทีหลังจะลงแบบมูลค่าเงิน ⇒ ภาษีของการใช้ครั้งนั้นหาย
+      //   ข้อนี้ล็อกพฤติกรรมวันนี้ไว้ ไม่ได้รับรองว่าถูกทางภาษี (M5B-COMMANDS ข้อ 10)
       const same: unknown[] = [];
       const c1 = await failSale(); // ร้านปิดลงบัญชีบัตร: ยังไม่มีใบสำคัญเลย และลงไม่ได้ตอนใช้
       const u1 = await offUse(c1, "c1");
@@ -1352,6 +1354,81 @@ try {
       await period("OPEN");
       const p7ok = await works(p7, "p7");
       chk("7.80", "งวดบัญชีของวันขายปิด → 409 บอกว่าต้องเปิดงวด · เปิดแล้วใช้ได้เลย สมุดตรง", p7no.length === 0 && p7ok.length === 0, "409 → 200", [p7no, p7ok]);
+
+      // ── รอบแก้ที่หก ข: 409 "การขายยังไม่อยู่ในสมุด" ย้อนทั้งก้อน ⇒ แก้เหตุแล้วส่งรหัสกันซ้ำเดิมต้องทำงานจริง ครั้งเดียว ──
+      await cool();
+      const K1 = `${TAG}-same-use`;
+      const k1 = await failSale();
+      await dropNotes(k1.id);
+      const k1go = () => api(S.key, "POST", `/giftcards/${k1.num}/use`, { pin: k1.pin, satang: 10_000, saleId: `ext-k1-${rand}` }, K1);
+      const k1a = await k1go();
+      const k1t = await trace(k1.id);
+      const k1p = await act(owner, k1.tx, "post");
+      const k1b = await k1go();
+      const k1c = await k1go();
+      const k1q = await square(k1.id);
+      chk("7.81", "giftcards.use: รหัสเดิมหลัง 409 การขายยังไม่อยู่ในสมุด → สั่งลงการขายแล้วส่งรหัสเดิมได้ 200 ตัดยอดครั้งเดียว · ส่งอีกครั้งได้ผลเดิม", denied(k1a, 409, "state_conflict") && NOT_CUT.test(k1a.body.error.message_th) && isDeepStrictEqual(k1t, [[], 50_000, 0]) && k1p.body?.data?.posted === true && k1b.status === 200 && k1c.status === 200 && isDeepStrictEqual(k1c.body.data, k1b.body.data) && isDeepStrictEqual(await uses(k1.id), [{ satang: 10_000, vatSatang: 654 }]) && k1q.ok && k1q.bal === 40_000, "409 → 200 → ผลเดิม", [sum(k1b), sum(k1c), k1q, k1t, sum(k1p), sum(k1a)]);
+
+      const K2 = `${TAG}-same-apply`;
+      await credit(S.key, memA, 300);
+      must(await api(S.key, "POST", "/vouchers", { customerIds: [memA], origin: "API", adhoc: { kind: "FIXED", value: 6_100, validDays: 30 } }), "voucher K2");
+      const vK2 = (await P.voucher.findFirst({ where: { tenantId: S.t, customerId: memA }, orderBy: { createdAt: "desc" } })).id as string;
+      const k2 = await failSale();
+      await dropNotes(k2.id);
+      const k2go = () => api(S.key, "POST", `/members/${memA}/wallet/apply`, { saleId: `ext-k2-${rand}`, unitId: UA, cart: { unitId: UA, lines: [{ name: "นวด", qty: 1, unitPriceSatang: 60_000 }] }, choices: { voucherIds: [vK2], points: 100, giftCard: { number: k2.num, pin: k2.pin, satang: 10_000 } } }, K2);
+      const rights = async () => [(await P.voucher.findUnique({ where: { id: vK2 } })).status, await balance(memA), await balanceRow(memA)];
+      const r0 = await rights();
+      const k2a = await k2go();
+      const [k2t, k2r] = [await trace(k2.id), await rights()];
+      const k2p = await act(owner, k2.tx, "post");
+      const k2b = await k2go();
+      const k2r2 = await rights();
+      const k2c = await k2go();
+      const k2q = await square(k2.id);
+      const spent = ["USED", (r0[1] as number) - 100, (r0[2] as number) - 100];
+      chk("7.82", "wallet.apply: รหัสเดิมหลัง 409 → voucher แต้ม และบัตรไม่ถูกตัดตอน 409 · สั่งลงการขายแล้วส่งรหัสเดิมได้ 200 ตัดทุกอย่างครั้งเดียว · ส่งอีกครั้งได้ผลเดิม", denied(k2a, 409, "state_conflict") && NOT_CUT.test(k2a.body.error.message_th) && isDeepStrictEqual(k2t, [[], 50_000, 0]) && r0[0] === "ACTIVE" && isDeepStrictEqual(k2r, r0) && k2p.body?.data?.posted === true && k2b.status === 200 && isDeepStrictEqual(k2b.body.data.voucherUseIds, [vK2]) && k2b.body.data.pointsBurned === 100 && k2b.body.data.giftCardSatang === 10_000 && isDeepStrictEqual(k2r2, spent) && k2c.status === 200 && isDeepStrictEqual(k2c.body.data, k2b.body.data) && isDeepStrictEqual(await rights(), spent) && isDeepStrictEqual(await uses(k2.id), [{ satang: 10_000, vatSatang: 654 }]) && k2q.ok && k2q.bal === 40_000, "409 → 200 → ผลเดิม", [sum(k2b), k2r2, sum(k2c), await rights(), k2q, k2t, r0, k2r, sum(k2p), sum(k2a)]);
+
+      // 409 อื่นของบัตร (ใส่ PIN ผิดครบ — ตัวนับเขียนนอกธุรกรรมแล้ว): รหัสเดิมได้คำตอบเดิม ไม่เทียบ PIN ใหม่
+      const K3 = `${TAG}-same-pin`;
+      const k3 = (await sell(staffA)).body.data as { giftCardId: string; cardNumber: string; pin: string };
+      const badPin = k3.pin === "000000" ? "111111" : "000000";
+      const pinState = async () => { const c = await cardOf(k3.giftCardId); return [c.pinFailedCount, !!c.pinLockedUntil, c.balanceSatang]; };
+      const k3go = () => api(S.key, "POST", `/giftcards/${k3.cardNumber}/use`, { pin: badPin, satang: 10_000, saleId: `ext-k3-${rand}` }, K3);
+      await P.giftCard.update({ where: { id: k3.giftCardId }, data: { pinFailedCount: 4 } });
+      const k3a = await k3go();
+      const k3s = await pinState();
+      await P.giftCard.update({ where: { id: k3.giftCardId }, data: { pinFailedCount: 0, pinLockedUntil: null } });
+      const k3b = await k3go();
+      chk("7.83", "409 จาก PIN ผิดครบไม่ปล่อยรหัสกันซ้ำ: ส่งรหัสเดิมได้คำตอบเดิม ตัวนับ PIN ไม่ขยับ", denied(k3a, 409) && /PIN ผิดครบ/.test(k3a.body.error.message_th) && isDeepStrictEqual(k3s, [5, true, 50_000]) && k3b.status === 409 && k3b.body.error.message_th === k3a.body.error.message_th && isDeepStrictEqual(await pinState(), [0, false, 50_000]), "คำตอบเดิม", [sum(k3a), k3s, sum(k3b), await pinState()]);
+
+      // ใบสำคัญของการใช้ไม่ถูกลงเพราะจุดขายไม่ได้ผูกสมุดแล้ว: ใช้สำเร็จเหมือนเดิม แต่ต้องมีบันทึกให้ตามได้
+      await cool();
+      const cardIn = async () => { const d = (await sell(staffA)).body.data as Any; await soldDone(d.giftCardId); return { id: d.giftCardId as string, num: d.cardNumber as string, pin: d.pin as string }; };
+      const gone: unknown[] = [];
+      const ss4 = await cardIn();
+      await setG({ vatTiming: "MONEY_VALUE" });
+      const mv4 = await cardIn();
+      await setG({ vatTiming: "SPECIFIED_SERVICE" });
+      const warned = async (id: string) => {
+        const t = await txnOf(id, "USE");
+        return { txn: t?.id as string | undefined, jv: t ? await jv("GiftCardTxn", t.id) : -1, warns: t ? ((await P.opsEvent.findMany({ where: { tenantId: S.t, level: "WARN", source: "giftcard-use-post", detail: { contains: t.id } } })) as Any[]).length : -1 };
+      };
+      await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: false } });
+      try {
+        for (const [name, c] of [["บัตรแลกบริการ", ss4], ["บัตรมูลค่าเงิน", mv4]] as const) {
+          const r = await useOf(c, name === "บัตรแลกบริการ" ? "gone-ss" : "gone-mv");
+          const w = await warned(c.id);
+          if (r.status !== 200 || r.body.data.balanceAfter !== 40_000 || w.jv !== 0 || w.warns !== 1) gone.push([name, sum(r), w]);
+        }
+      } finally {
+        await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: true } });
+        await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+      }
+      const okUse = await cardIn();
+      const okR = await useOf(okUse, "gone-ok");
+      const okW = await warned(okUse.id);
+      if (okR.status !== 200 || okW.jv !== 1 || okW.warns !== 0) gone.push(["ผูกสมุดปกติ", sum(okR), okW]);
+      chk("7.84", "จุดขายไม่ได้ผูกสมุดตอนใช้บัตรที่การขายอยู่ในสมุดแล้ว → ใช้ได้เหมือนเดิม และบันทึก WARN หนึ่งแถวพร้อมรหัสรายการ (ลงได้ปกติ = ไม่มีบันทึก)", gone.length === 0, "200 + WARN", gone);
 
       // ── ค: ลดบัตรแลกบริการเป็นมูลค่าเงิน ──
       const downs: unknown[] = [];
