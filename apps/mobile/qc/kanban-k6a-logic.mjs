@@ -228,7 +228,7 @@ await test("สรุป: ค้าง/เลยกำหนด/ไม่มี�
   eq([s.open, s.late, s.doneWeek, s.noOwner], [4, 1, 2, 1], "ตัวเลข"); eq(s.weeks.map((w) => [w.label, w.n]), [["2–8 ธ.ค.", 1], ["9–15 ธ.ค.", 0], ["16–22 ธ.ค.", 1], ["สัปดาห์นี้", 2]], "สัปดาห์"); eq([s.weeks.map((w) => w.part), s.columns.map((c) => [c.label, c.n, c.part])], [[0.5, 0, 0.5, 1], [["รอทำ", 4, 1], ["ว่าง", 0, 0]]], "แถบ");
   const z = summarize([], [], NOW, "th"); eq([z.open, z.weeks.map((w) => w.part), z.columns], [0, [0, 0, 0, 0], []], "ว่าง"); eq([weekLabel("2024-12-30", "th"), weekLabel("2024-12-16", "en"), weekLabel("2024-12-30", "en")], ["30 ธ.ค.–5 ม.ค.", "16–22 Dec", "30 Dec–5 Jan"], "ข้ามเดือน");
 });
-await test("เมนูบอร์ด: ดูเป็นรายการ/ดูสรุป อยู่บนสุดของทุกคนรวมผู้ดู", async () => { const r = await rig(board({ a: [] }, { role: "VIEWER" })); eq(boardRows(r.s.data), ["list", "summary", "archived"], "ผู้ดู"); });
+await test("เมนูบอร์ด: ดูเป็นรายการ/ดูสรุป อยู่บนสุดของทุกคนรวมผู้ดู", async () => { const r = await rig(board({ a: [] }, { role: "VIEWER" })); eq(boardRows(r.s.data), ["list", "calendar", "timeline", "summary", "archived"], "ผู้ดู"); });
 
 // ───────── ภาพรวม ─────────
 const row = (id, dueAt, o = {}) => ({ id, title: id, boardId: "b", boardName: "งานร้าน", boardColor: "SLATE", dueAt, assignees: [{ userId: "u", name: "ธนา" }], ...o });

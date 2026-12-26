@@ -15,6 +15,7 @@ import { BoardCanvas } from "@/src/features/kanban/BoardCanvas";
 import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardPanel, useCardPanel } from "@/src/features/kanban/CardPanel";
 import { CardSheets } from "@/src/features/kanban/cardSheets";
+import { isShut } from "@/src/features/kanban/gate";
 import { canColumns } from "@/src/features/kanban/menus";
 import { locate } from "@/src/features/kanban/model";
 import { fabShown } from "@/src/features/kanban/panel";
@@ -37,6 +38,8 @@ const num = (v: string | string[] | undefined) => {
   return Number.isFinite(x) && x >= 0 ? x : null;
 };
 
+const VIEW_AT = { list: "/kanban/list/[boardId]", calendar: "/kanban/calendar/[boardId]", timeline: "/kanban/timeline/[boardId]", settings: "/kanban/settings/[boardId]", summary: "/kanban/summary/[boardId]" } as const;
+
 export default function KanbanBoardScreen() {
   const params = useLocalSearchParams<{ boardId: string; sys?: string; col?: string; demoDrag?: string; demoOver?: string }>();
   const boardId = one(params.boardId);
@@ -51,6 +54,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
   const t = useKbT();
   const wide = useWideScreen();
   const router = useRouter();
+  const { user } = useAuth();
   // บอร์ดเป็นของร้านที่เปิดอยู่ตอนเข้าจอ · ทุกคำขอของจอนี้ส่งร้านนั้นเสมอ
   const [tenantId] = useState(activeTenantId);
   const sameShop = tenantId === activeTenantId;
@@ -222,7 +226,8 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
           systemId={b.systemId}
           setOpen={setMenu}
           onArchiveList={() => (b.systemId ? router.push({ pathname: "/kanban/archive/[boardId]", params: { boardId, sys: b.systemId } }) : undefined)}
-          onView={(view) => router.push({ pathname: view === "list" ? "/kanban/list/[boardId]" : view === "settings" ? "/kanban/settings/[boardId]" : "/kanban/summary/[boardId]", params: { boardId, ...(b.systemId ? { sys: b.systemId } : {}) } })}
+          canOpen={(view) => !isShut(`${user?.id ?? ""}:${tenantId}`, `${view}:${boardId}`)}
+          onView={(view) => router.push({ pathname: VIEW_AT[view], params: { boardId, ...(b.systemId ? { sys: b.systemId } : {}) } })}
           onShow={showColumn}
           onLeave={() => router.dismissTo({ pathname: "/kanban", params: { tab: "boards", ...(b.systemId ? { sys: b.systemId } : {}) } })}
           onLate={b.fail}

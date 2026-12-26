@@ -203,7 +203,7 @@ export function hasMasked(v: unknown): boolean {
 // ───────── คำของสิ่งที่เลือก ─────────
 export type ListKey = "columns" | "labels" | "people" | "fields" | "templates" | "boards" | `cols:${string}`;
 /** `t` = คำแปล · `name` = ชื่อที่ขึ้นจอของสิ่งที่อ้างถึง (ยังโหลด/ไม่พบ = คำแทน) · `sure` = ชื่อจริงเท่านั้น (null = ยังไม่รู้) · `kind` = ชนิดของช่องข้อมูล (null = ยังไม่รู้) */
-export type Words = { t: KbT; kind(fieldId: string): FieldType | null; name(list: ListKey, id: string): string; sure(list: ListKey, id: string): string | null };
+export type Words = { t: KbT; kind(fieldId: string): FieldType | null; /** รายการนี้ยังไม่มาถึง: คำที่ขึ้นแทนค่า · null = โหลดแล้ว */ waiting(list: ListKey): KbKey | null; name(list: ListKey, id: string): string; sure(list: ListKey, id: string): string | null };
 
 export function whenKey(d: Draft): WhenKey | null {
   if (d.kind === "SCHEDULED") return "schedule";
@@ -260,7 +260,12 @@ export function whenSay(d: Draft, w: Words): string {
 const COND_SAY: Record<CondKey, KbKey> = { "column:is": "rbCSayCol", "column:is_not": "rbCSayNotCol", "label:has": "rbCSayLabel", "label:not_has": "rbCSayNoLabel", "assignee:is": "rbCSayWho", "assignee:is_empty": "rbCSayNobody", "due:within_days": "rbCSayWithin", "due:overdue": "rbCSayLate", "due:none": "rbCSayNoDue", "source:is": "rbCSaySource", custom_field: "rbCSayField" };
 /** ช่องติ๊กไหม — ดูชนิดของช่องก่อน (เว็บเก็บค่าทุกชนิดเป็นข้อความ "true") */
 export const isTick = (c: Cond, type: FieldType | null): boolean => (type ? type === "CHECKBOX" : c.vtype === "boolean");
-export const fieldValueWord = (c: Cond, w: Pick<Words, "t" | "kind">): string => (isTick(c, w.kind(c.fieldId)) && (c.value === "true" || c.value === "false") ? w.t(c.value === "true" ? "rbYes" : "rbNo") : c.value || "…");
+/** ยังไม่รู้ชนิดของช่อง (รายการช่องกำลังโหลด หรือโหลดไม่ได้) ⇒ ค่าที่เก็บไว้อ่านไม่ออกว่าเป็นคำหรือช่องติ๊ก: ขึ้นคำนี้แทนและล็อกค่า · null = แก้ได้ */
+export const fieldWait = (c: Cond, w: Pick<Words, "t" | "kind" | "waiting">): string | null => {
+  const why = c.field === "custom_field" && c.fieldId && w.kind(c.fieldId) === null ? w.waiting("fields") : null;
+  return why && w.t(why === "loadingWord" ? why : "rbValueUnknown");
+};
+export const fieldValueWord = (c: Cond, w: Pick<Words, "t" | "kind" | "waiting">): string => fieldWait(c, w) ?? (isTick(c, w.kind(c.fieldId)) && (c.value === "true" || c.value === "false") ? w.t(c.value === "true" ? "rbYes" : "rbNo") : c.value || "…");
 /** การ์ดที่ยังไม่เคยกรอกช่องนี้ไม่ตรงเงื่อนไขใดเลย (fieldMatches: ไม่มีค่า = เท็จ) — ขัดกับที่คนเข้าใจเฉพาะ "ไม่เท่ากับ" กับ "ไม่ได้ติ๊ก" */
 export const skipsBlank = (c: Cond, type: FieldType | null): boolean => c.field === "custom_field" && (c.op === "neq" || (isTick(c, type) && c.value === "false"));
 /** ชนิดค่าที่ส่งตามชนิดช่อง (ไม่รู้ชนิด = คงเดิม) */
@@ -413,7 +418,7 @@ export const actsKept = (d: Draft): boolean => !!d.from && d.acts.length === d.f
 /** ข้อนี้ทำไม่ได้กับกฎที่ไม่มีการ์ด (ตามเวลา · ปุ่มบนบอร์ด): ต้องมีการ์ดให้ทำ หรือข้อความอ้างการ์ด */
 export function cardless(d: Draft, a: Act, w: Words): Omit<Problem, "step" | "act"> | null {
   if (hasCard(d.kind) || a.type === null) return null;
-  if (!fits(d.kind, a)) return { key: "rbNoCardAct", vars: { what: w.t(`rbA_${a.type}`) } };
+  if (!fits(d.kind, a)) return a.type === "notify" ? { key: "rbNoCardWho" } : { key: "rbNoCardAct", vars: { what: w.t(`rbA_${a.type}`) } };
   const text = a.type === "notify" ? messageOf(d, a, w) : a.type === "create_card" ? a.title : "";
   const card = CARD_VARS.find((v) => text.includes(v));
   return card ? { key: "rbNoCardVar", vars: { card } } : null;

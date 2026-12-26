@@ -94,6 +94,7 @@ export class RuleFormStore {
     return {
       t,
       sure,
+      waiting: (list) => (this.state.lists[list]?.items ? null : this.state.lists[list]?.error ? "rbNameUnknown" : "loadingWord"),
       kind: (id) => this.state.lists.fields?.items?.find((x) => x.id === id)?.type ?? null,
       name: (list, id) => {
         if (!id) return t("rbChoose");

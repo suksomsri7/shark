@@ -4,7 +4,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Icon, Loading } from "@/src/components/airy";
-import { MonthGrid } from "@/src/components/calendar/MonthGrid";
 import { KeyboardFrame } from "@/src/components/lekaa/core";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
@@ -15,6 +14,7 @@ import { BoardMove } from "./boardMove";
 import { Avatar } from "./CardBody";
 import type { CardData, Person } from "./cardStore";
 import { dotColor } from "./colors";
+import { MonthDays } from "./DayGrid";
 import { leaveDetail } from "./drafts";
 import { dueDraft } from "./due";
 import { plainOf } from "./richtext";
@@ -273,13 +273,13 @@ function LabelPick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onClo
 }
 
 /** เฉพาะกำหนดส่ง (เตือน/วันเริ่ม/ทำซ้ำ = ใบถัดไป) · แอปไม่มีตัวเลือกวันเวลาของเครื่อง ⇒ ปฏิทินเดือนของแอป + แตะชั่วโมง/นาที */
-export function DuePick({ cur, clear = !!cur, onSave, onClose }: { cur: string | null; /** มีแถว "เอากำหนดส่งออก" */ clear?: boolean; onSave: (dueAt: string | null) => void; onClose: () => void }) {
+export function DuePick({ cur, day: start, clear = !!cur, onSave, onClose }: { cur: string | null; /** ยังไม่มีกำหนดส่ง: วันที่เลือกไว้ให้ก่อน (วันที่กำลังดูบนปฏิทิน) */ day?: string; /** มีแถว "เอากำหนดส่งออก" */ clear?: boolean; onSave: (dueAt: string | null) => void; onClose: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const lang = useLang();
   const [at] = useState(() => Date.now()); // ค่าที่เลือกให้เองต้องไม่ขยับระหว่างแผ่นเปิด
   const now = dayOfMs(at);
-  const [pick, setPick] = useState<{ day?: string; min?: number }>({});
+  const [pick, setPick] = useState<{ day?: string; min?: number }>(() => (start && !cur ? { day: start } : {}));
   const { day, min, changed } = dueDraft(cur, pick, at);
   const setDay = (d: string) => setPick((p) => ({ ...p, day: d }));
   const setMin = (m: number) => setPick((p) => ({ ...p, min: m }));
@@ -325,7 +325,7 @@ export function DuePick({ cur, clear = !!cur, onSave, onClose }: { cur: string |
               <Text style={[styles.monthT, { color: c.text }]}>{monthYear(ym, lang)}</Text>
               <PlainIconBtn testID="kanban.due.next" icon="chevron-right" label={t("nextMonth")} onPress={() => setYm(addMonths(ym, 1))} />
             </View>
-            <MonthGrid testID="kanban.due.day" ym={ym} selected={day} today={now} dots={{}} onPick={setDay} />
+            <MonthDays testID="kanban.due.day" ym={ym} selected={day} today={now} onPick={setDay} />
           </View>
         ) : null}
         <Pressable testID="kanban.due.time" onPress={() => setOpen(open === "time" ? null : "time")} accessibilityRole="button" accessibilityState={{ expanded: open === "time" }} accessibilityLabel={`${t("time")} ${minuteText(min)}`} style={[styles.opt, styles.timeRow, { borderTopColor: c.divider }]}>
@@ -486,7 +486,7 @@ const styles = StyleSheet.create({
   chipHit: { paddingVertical: 3 },
   chip: { borderRadius: 14, paddingVertical: 9, paddingHorizontal: 14 },
   chipT: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
-  cal: { paddingBottom: 10, paddingHorizontal: 6 }, // MonthGrid ยื่นออกข้างละ 6
+  cal: { paddingBottom: 10, paddingHorizontal: 6 }, // MonthDays ยื่นออกข้างละ 6
   month: { flexDirection: "row", alignItems: "center", marginHorizontal: -6 },
   monthT: { flex: 1, textAlign: "center", fontSize: 16, lineHeight: 23, fontWeight: "600" },
   timeRow: { borderTopWidth: 1 },

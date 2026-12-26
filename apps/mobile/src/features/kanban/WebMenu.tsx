@@ -1,5 +1,5 @@
 // เมนู ⋯ ของหน้าแรก (แบบ SysMenu.png) และของบอร์ดที่เปิดไม่สำเร็จ — `rows` + ทางถอย "เปิดแบบเว็บ" (ของกลาง useOpenAsWeb)
-//   TODO(K7): ปฏิทินงานรวม · ตั้งค่าระบบ ใส่เมื่อจอปลายทางมีแล้ว (รายงาน · กฎอัตโนมัติ มาจาก K7b)
+//   TODO(K7): ตั้งค่าระบบ ใส่เมื่อจอปลายทางมีแล้ว (รายงาน · กฎอัตโนมัติ มาจาก K7b · ปฏิทินงานรวม K7d)
 import { Pressable, StyleSheet } from "react-native";
 import { Icon } from "@/src/components/airy";
 import { useOpenAsWeb } from "@/src/components/secretary/openSystem";

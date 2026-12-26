@@ -3,7 +3,7 @@
 //   ?sys=<systemId> (ไอคอนระบบส่งมา) = เฉพาะบอร์ดงานใบนั้น · ไม่มี = รวมทุกใบของร้าน
 //   แตะงาน: โทรศัพท์ = จอการ์ด (c/[cardId]) · แท็บเล็ต = แผงเลื่อนเข้าจากขวา (CardPanel) · ยังไม่เปิดงาน = รายการกลางจอ ไม่มีแผงว่าง
 //   หัวจอ: ค้นหา (search.tsx) · ⋯ · ปุ่ม + = จดงาน · แท็บบอร์ด = สร้างบอร์ด (newBoard.tsx)
-//   เมนู ⋯: ภาพรวม · รายงาน · กฎอัตโนมัติ · เปิดแบบเว็บ (TODO: ปฏิทินงานรวม · ตั้งค่าระบบ เมื่อมีจอ)
+//   เมนู ⋯: ภาพรวม · ปฏิทินงานรวม · รายงาน · กฎอัตโนมัติ · เปิดแบบเว็บ (TODO: ตั้งค่าระบบ เมื่อมีจอ)
 import { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
@@ -163,13 +163,14 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
   // ยังโหลดรายการระบบไม่ได้ = ใช้ตัวที่แตะเข้ามา (ทางถอยไปหน้าเว็บต้องใช้ได้เสมอ)
   const home = data.systems ? (data.systems[0]?.id ?? null) : only;
   const sys = open?.sys ?? home;
-  // เมนู ⋯ ของระบบ (SysMenu.png): ภาพรวม · รายงาน · กฎอัตโนมัติ — สองแถวหลังขึ้นเมื่อยังไม่เคยถูกปฏิเสธในรอบนี้ (gate.ts) · ปฏิทินงานรวมและตั้งค่าระบบยังไม่มีจอ
+  // เมนู ⋯ ของระบบ (SysMenu.png): ภาพรวม · ปฏิทินงานรวม · รายงาน · กฎอัตโนมัติ — สามแถวหลังขึ้นเมื่อยังไม่เคยถูกปฏิเสธในรอบนี้ (gate.ts) · ตั้งค่าระบบยังไม่มีจอ
   const owner = `${user?.id ?? ""}:${tenantId}`;
   // ร้านที่มีบอร์ดงานหลายระบบ: หน้ารวมทุกระบบ แต่รายงาน/กฎของเมนูนี้เปิดได้ทีละระบบ (ระบบแรก) ⇒ ขึ้นชื่อระบบที่จะเปิดให้เห็นตรง ๆ ไม่เขียน "ทุกบอร์ด" เกินจริง (เลือกระบบเองยังไม่ทำ — K7b-notes)
   const homeName = (data.systems?.length ?? 0) > 1 ? (data.systems?.find((x) => x.id === home)?.label ?? null) : null;
-  const sysTitle = (key: "reportsTitle" | "rulesTitle") => (homeName ? `${t(key)} · ${homeName}` : t(key));
+  const sysTitle = (key: "calendarAll" | "reportsTitle" | "rulesTitle") => (homeName ? `${t(key)} · ${homeName}` : t(key));
   const menuRows = [
     { id: "overview", title: t("overviewTitle"), press: () => router.push({ pathname: "/kanban/overview", params: only ? { sys: only } : {} }) },
+    ...(home && !isShut(owner, `calendarAll:${home}`) ? [{ id: "calendar", title: sysTitle("calendarAll"), press: () => router.push({ pathname: "/kanban/calendar/all", params: { sys: home } }) }] : []),
     ...(home && !isShut(owner, "reports") ? [{ id: "reports", title: sysTitle("reportsTitle"), press: () => router.push({ pathname: "/kanban/reports", params: { sys: home } }) }] : []),
     ...(home && !rulesMenuShut(owner, home) ? [{ id: "rules", title: sysTitle("rulesTitle"), press: () => router.push({ pathname: "/kanban/rules/[boardId]", params: { boardId: "pick", sys: home } }) }] : []),
   ];

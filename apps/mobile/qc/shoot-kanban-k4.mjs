@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { planServer, setDb } from "./kanban-plan-server.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_MOBILE = resolve(HERE, "..");
@@ -112,6 +113,10 @@ const K5 = [
   { name: "card-restored-th-light", route: C1, writes: ["DELETE /cards/r1", "POST /cards/r1/restore"], expect: "เอากลับมาไว้บนบอร์ดแล้ว", steps: [...onCard(), { tap: "kanban.card.menu" }, { tap: "kanban.menu.archive" }, { tap: "kanban.card.undo" }, { wait: "kanban.card.comment" }, { sleep: 500 }] },
   { name: "card-due-th-light", route: C1, steps: sheet("kanban.card.due", "kanban.due.sheet") },
   { name: "card-due-day-th-light", route: C1, steps: [...sheet("kanban.card.due", "kanban.due.sheet"), { tap: "kanban.due.pick" }, { tap: "kanban.due.day-2024-12-28" }, { sleep: 300 }] },
+  { name: "card-due-day-th-dark", dark: true, route: C1, steps: [...sheet("kanban.card.due", "kanban.due.sheet"), { tap: "kanban.due.pick" }, { tap: "kanban.due.day-2024-12-28" }, { sleep: 300 }] },
+  { name: "card-due-day-en-light", lang: "en", route: C1, steps: [...sheet("kanban.card.due", "kanban.due.sheet"), { tap: "kanban.due.pick" }, { tap: "kanban.due.day-2024-12-28" }, { sleep: 300 }] },
+  { name: "card-due-day-360", size: { w: 360, h: 780 }, route: C1, steps: [...sheet("kanban.card.due", "kanban.due.sheet"), { tap: "kanban.due.pick" }, { tap: "kanban.due.day-2024-12-28" }, { sleep: 300 }] },
+  { name: "tab-card-due-day", tab: true, route: C1, steps: [...sheet("kanban.card.due", "kanban.due.sheet"), { tap: "kanban.due.pick" }, { tap: "kanban.due.day-2024-12-28" }, { sleep: 300 }] },
   { name: "card-due-time-th-light", route: C1, steps: [...sheet("kanban.card.due", "kanban.due.sheet"), { tap: "kanban.due.time" }, { sleep: 300 }] },
   { name: "card-due-saved-th-light", route: C1, writes: ["POST /cards/r1/due"], expect: "พรุ่งนี้ 09:30", steps: [...sheet("kanban.card.due", "kanban.due.sheet"), { tap: "kanban.due.tomorrow" }, { tap: "kanban.due.time" }, { tap: "kanban.due.hour.9" }, { tap: "kanban.due.minute.30" }, { tap: "kanban.due.save" }, { sleep: 500 }] },
   { name: "card-people-th-light", route: C1, steps: sheet("kanban.card.people", "kanban.people.pick.u4") },
@@ -1312,7 +1317,7 @@ const K7C = [
   { name: "edit-mask-name", route: RE("ru2"), writes: ["PATCH /automation/rules/ru2"], body: { name: "ชื่อใหม่" }, steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, go7, { fill: [`${K}name`, "ชื่อใหม่"] }, go7, { sleep: 700 }] },
   { name: "edit-web-tick", route: RE("w1"), rules7b: WEB7C(), writes: [], expect: "ไม่ได้ติ๊ก", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, { wait: `${K}cond.0` }, { sleep: 400 }] },
   { name: "edit-web-tick-4", route: RE("w1"), rules7b: WEB7C(), writes: [], expect: "จ่ายแล้ว เท่ากับ ไม่ได้ติ๊ก", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, go7, { sleep: 400 }] },
-  { name: "edit-web-lone", route: RE("w2"), rules7b: WEB7C(), writes: [], expect: "ไม่มีการ์ดให้ทำ", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, { wait: `${K}act.0.lone` }, { sleep: 400 }] },
+  { name: "edit-web-lone", route: RE("w2"), rules7b: WEB7C(), writes: [], expect: "จึงแจ้งผู้รับผิดชอบหรือผู้สร้างไม่ได้", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, { wait: `${K}act.0.lone` }, { sleep: 400 }] },
   { name: "edit-gone", route: RE("zzz"), writes: [], expect: "กฎนี้ถูกลบไปแล้ว", steps: [{ wait: `${K}gone` }, { sleep: 400 }] },
   { name: "edit-load-error", route: RE("ru1"), fail: { "GET /boards/b1/automation/rules": "off" }, writes: [], expect: "เชื่อมต่อไม่ได้", steps: [{ wait: `${K}load-error` }, { sleep: 400 }] },
   { name: "list-th-light", route: RB, writes: [], sized: { "kanban.rules.add": 60 }, expect: "แตะกฎเพื่อแก้ ทดลอง หรือลบ", steps: rl7 }, { name: "list-th-dark", route: RB, dark: true, writes: [], steps: rl7 }, { name: "list-en-light", route: RB, lang: "en", writes: [], steps: rl7 }, { name: "tab-list-th-light", route: RB, tab: true, writes: [], steps: rl7 },
@@ -1322,6 +1327,121 @@ const K7C = [
   { name: "list-deleting", route: RB, fail: { "DELETE /automation/rules/ru2": "hang" }, writes: ["DELETE /automation/rules/ru2"], expect: "กำลังลบ…", steps: [...rl7, { tap: "kanban.rules.row.ru2" }, { tap: "kanban.rules.drop" }, { tap: "kanban.board-menu.confirm" }, { sleep: 500 }] },
 ];
 SHOTS.push(...K7C.map((x) => ({ k5: true, k5b: true, k5c: true, k7b: true, k7c: true, rules7b: RULES7C(), ...x, name: `10-${x.name}` })));
+// ───────── ปฏิทิน · ไทม์ไลน์ · ปฏิทินงานรวม (K7d) ─────────
+// คำตอบมาจากโค้ดเซิร์ฟเวอร์จริง (kanban-plan-server.mjs) บนชุดข้อมูลตามภาพแบบ · วันในภาพ = พ. 23 ธ.ค. 2569 ตามแบบ Calendar.png (จออื่นของไฟล์นี้ยังเป็นปี 2567)
+// fail: เหมือน K7b · db7d(db) = แก้ชุดข้อมูลของภาพนั้น · role7d = บทบาทบนบอร์ด
+const NOW7D = "2026-12-23T09:00:00+07:00";
+const T7D = { tenantId: "t", systemId: "s" };
+const Z7 = (x) => (x ? new Date(`${x.length > 10 ? x : `${x}T12:00:00`}+07:00`) : null);
+const c7 = (id, title, col7, who, due, o = {}) => ({ id, cardNo: 1, title, boardId: "b1", columnId: col7, dueAt: Z7(due), startAt: Z7(o.start), completedAt: Z7(o.done), status: "ACTIVE", assigneeUserId: who[0] ?? null, who, labels: [], description: null, mirrorOfId: o.mirror ?? null, recurrenceRule: null, recurrenceParentId: null, reminderMinutesBefore: null, archivedAt: null, archivedById: null, ...T7D, ...(o.b ? { boardId: o.b } : {}) });
+const DB7D = () => {
+  const cards = [
+    c7("r1", "เติมถังอากาศ 12 ใบ", "k2", ["u1"], "2026-12-23T18:00:00"), c7("r2", "ตอบลูกค้าเรื่องคอร์ส", "k3", ["u1"], "2026-12-23T23:59:00"),
+    c7("p1", "ส่งชุดเว็ตสูทไปซ่อม", "k4", ["u2"], "2026-12-04", { done: "2026-12-04" }), c7("p2", "สั่งซื้อสายยางใหม่", "k4", ["u3"], "2026-12-09", { done: "2026-12-09" }), c7("p3", "ปิดบิลลูกค้ากลุ่มเช้า", "k4", ["u1"], "2026-12-12", { done: "2026-12-12" }), c7("p4", "เช็กวันว่างเรือ Sea Fox", "k4", ["u1"], "2026-12-17", { done: "2026-12-16" }),
+    c7("l1", "ต่อทะเบียนเรือ Sea Fox", "k2", ["u2"], "2026-12-21T20:00:00"), c7("w1", "ทำใบเสนอราคาทริป 3 วัน", "k2", ["u1"], "2026-12-26T12:00:00", { start: "2026-12-22T00:00:00" }),
+    c7("w2", "ถ่ายรูปเรือใหม่ลงเพจ", "k3", ["u3", "u2"], "2026-12-27T12:00:00", { start: "2026-12-25T00:00:00" }), c7("w3", "เช็กสต็อกตะกั่วและเว็ตสูท", "k2", ["u3"], "2026-12-28T12:00:00", { start: "2026-12-26T00:00:00" }), c7("w4", "ซ่อมบำรุงเครื่องยนต์เรือประจำปี", "k3", ["u2"], "2027-01-20T12:00:00", { start: "2026-12-14T00:00:00" }), c7("w5", "โพสต์โปรปีใหม่", "k2", ["u3"], "2026-12-30T10:00:00"),
+    c7("n1", "อบรมพนักงานใหม่ 2 คน เรื่องระบบขายหน้าร้าน", "k2", ["u3"], null), c7("n2", "จองรถรับส่งลูกค้ากลุ่มวันเสาร์", "k2", ["u2"], null), c7("n3", "ลูกค้าถามคอร์ส Open Water รอบเดือนหน้า", "k1", [], null), c7("n4", "เปลี่ยนน้ำมันเครื่องเรือ", "k2", [], null, { mirror: "s2" }),
+    c7("s1", "ส่งใบเสนอราคากลุ่มบริษัท", "x1", ["u1"], "2026-12-23T15:00:00", { b: "b6" }), c7("s3", "โทรยืนยันกลุ่มวันเสาร์", "x1", [], "2026-12-26T09:00:00", { b: "b6" }), c7("s2", "เปลี่ยนน้ำมันเครื่องเรือ", "y1", ["u2"], "2026-12-29T09:00:00", { b: "b7" }),
+  ];
+  return {
+    writes: [], kanbanCard: cards, kanbanCardAssignee: cards.flatMap((k) => k.who.map((userId) => ({ cardId: k.id, userId, tenantId: "t" }))),
+    kanbanBoard: BOARD_LIST.slice(0, 3).map((b) => ({ id: b.id, name: b.name, color: "SLATE", status: "ACTIVE", visibility: "TENANT", unitId: null, ...T7D })),
+    kanbanColumn: [["k1", "งานเข้า", "b1"], ["k2", "รอทำ", "b1"], ["k3", "กำลังทำ", "b1"], ["k4", "เสร็จแล้ว", "b1"], ["x1", "กำลังคุย", "b6"], ["y1", "รอทำ", "b7"]].map(([id, name, boardId]) => ({ id, name, boardId, status: "ACTIVE", ...T7D })),
+    kanbanLabel: LABELS.map((l, i) => ({ ...l, sortOrder: i })), kanbanCardLabel: [["r1", "l1"], ["w1", "l3"], ["w1", "l1"], ["l1", "l2"]].map(([cardId, labelId]) => ({ cardId, labelId, tenantId: "t" })), user: TEAM.map((u) => ({ id: u.userId, name: u.name, email: "x@x.co" })),
+    businessUnit: [{ id: "un1" }], appSystem: [{ id: "hr1", type: "HR" }], hrEmployeeUnit: [],
+    appointment: [{ id: "a1", svc: "ดำน้ำ 2 ไดฟ์", customerName: "คุณเจน", startAt: Z7("2026-12-23T10:00:00"), endAt: Z7("2026-12-23T12:00:00"), status: "CONFIRMED", unitId: "un1" }, { id: "a2", svc: "เช็กอุปกรณ์", customerName: "คุณนัท", startAt: Z7("2026-12-25T09:00:00"), endAt: Z7("2026-12-25T10:00:00"), status: "CONFIRMED", unitId: "un1" }],
+    hotelReservation: [], hrLeave: [{ id: "lv1", type: "VACATION", emp: "นิด", fromDate: Z7("2026-12-23T00:00:00"), toDate: Z7("2026-12-25T00:00:00"), status: "APPROVED" }],
+  };
+};
+let plan7 = null;
+async function k7dApi(m, r, q, raw, spec, h) {
+  const ok = (data) => [200, { data }];
+  const f = spec.fail?.[`${m} ${r}`];
+  if (f === "hang" || f === "off") return f;
+  if (spec.hang7d && q.from === new Date(`${spec.hang7d}T00:00:00+07:00`).toISOString()) return "hang"; // เดือนนั้นไม่ตอบ
+  if (f === "unknown") return [404, { error: { code: "not_found", message_th: "ไม่พบปลายทางนี้", message_en: "No operation matches this path." } }];
+  if (f) return [f, { error: { code: f === 403 ? "scope_missing" : "internal", message_th: f === 403 ? "ไม่มีสิทธิ์ทำรายการนี้" : "ทดสอบ: ระบบขัดข้อง ลองใหม่อีกครั้ง", message_en: f === 403 ? "Forbidden" : "Something went wrong" } }];
+  plan7 ??= await planServer({ server: resolve(REPO_MOBILE, "../.."), root: resolve(REPO_MOBILE, "../..") });
+  if (!h.db7) { h.db7 = DB7D(); spec.db7d?.(h.db7); }
+  setDb(h.db7);
+  globalThis.__role = spec.role7d ?? "ADMIN";
+  const now = new Date(Date.parse(NOW7D) + (Date.now() - (h.t7 ??= Date.now()))), who = { userId: "u1", role: "OWNER", unitAccess: ["*"], permissions: {} };
+  const filters = Object.fromEntries(["assignee", "status"].filter((k) => q[k]).map((k) => [k, q[k]])), body = raw ? JSON.parse(raw) : {};
+  const wire = (x) => JSON.parse(JSON.stringify(x));
+  let x;
+  try {
+    if (m === "GET" && r === "/boards") return ok(BOARD_LIST.slice(0, 3));
+    if (m === "GET" && r === "/calendar") return ok(wire(await plan7.listSystemCalendar(T7D, who, { from: new Date(q.from), to: new Date(q.to), now })));
+    if (m === "GET" && (x = /^\/boards\/([^/]+)\/calendar$/.exec(r))) return ok(wire(await plan7.listBoardCalendar(T7D, who, x[1], { from: new Date(q.from), to: new Date(q.to), now, filters, includeExternal: q.includeExternal === "true" })));
+    if (m === "GET" && (x = /^\/boards\/([^/]+)\/timeline$/.exec(r))) { const w = plan7.timelineWindow(q.zoom, now, q.from); return ok(wire(await plan7.listBoardTimeline(T7D, who, x[1], { from: w.from, to: w.to, now, filters, group: q.group }))); }
+    if (m === "GET" && (x = /^\/boards\/([^/]+)$/.exec(r))) { const b = h.db7.kanbanBoard.find((y) => y.id === x[1]); return ok(wire({ ...b, starred: true, role: globalThis.__role, columns: h.db7.kanbanColumn.filter((cl) => cl.boardId === b.id).map((cl) => ({ id: cl.id, name: cl.name, isDoneColumn: cl.id === "k4", cards: h.db7.kanbanCard.filter((k) => k.columnId === cl.id).map((k) => ({ ...k, dueAt: k.dueAt, labels: [] })) })) })); }
+    const k = (x = /^\/cards\/([^/]+)(\/.*)?$/.exec(r)) && h.db7.kanbanCard.find((y) => y.id === x[1]);
+    if (k && m === "GET" && x[2] === "/detail") { const b = h.db7.kanbanBoard.find((y) => y.id === k.boardId); return ok(wire({ cardId: k.id, title: k.title, board: { id: b.id, name: b.name }, column: { id: k.columnId }, completedAt: k.completedAt, assignees: TEAM.filter((p2) => k.who.includes(p2.userId)), labels: [] })); }
+    if (k && m === "GET" && !x[2]) return ok({ ...wire(await plan7.getCardDetail(T7D, k.id)), checklists: [], comments: [], attachments: [], watching: false });
+    if (k && ((m === "POST" && x[2] === "/due") || (m === "PATCH" && !x[2]))) { const d = (v) => (v === undefined ? undefined : v === null ? null : new Date(v)); await plan7.updateCardFields(T7D, k.id, { ...("dueAt" in body ? { dueAt: d(body.dueAt) } : {}), ...("startAt" in body ? { startAt: d(body.startAt) } : {}) }); return ok({ id: k.id }); }
+  } catch (e) {
+    return [e.status ?? 422, { error: { code: e.status === 404 ? "not_found" : "unprocessable", message_th: e.message, message_en: "Rejected" } }];
+  }
+  return null;
+}
+const CA = "/kanban/calendar/b1?sys=kb1", TI = "/kanban/timeline/b1?sys=kb1", AL = "/kanban/calendar/all?sys=kb1", DAY7 = (d) => `kanban.calendar.day.2026-12-${d}`;
+const ca = [{ wait: DAY7(23) }, { wait: "kanban.calendar.row.r1" }, { sleep: 500 }], ti = [{ wait: "kanban.timeline.row.r1" }, { sleep: 500 }];
+const caDone = [...ca, { tap: "kanban.calendar.menu" }, { tap: "kanban.calendar.menu.done" }, { tap: "kanban.calendar.sheet-dim" }, { sleep: 600 }];
+const caOther = [...ca, { tap: "kanban.calendar.menu" }, { tap: "kanban.calendar.menu.other" }, { tap: "kanban.calendar.sheet-dim" }, { wait: "kanban.calendar.others" }, { sleep: 500 }];
+const caTray = [...ca, { tap: "kanban.calendar.tray" }, { wait: "kanban.calendar.tray.n1" }, { sleep: 400 }], caDue = [...caTray, { tap: "kanban.calendar.tray.n1" }, { wait: "kanban.due.save" }, { sleep: 400 }];
+const caSet = [...caDue, { tap: "kanban.due.tomorrow" }, { tap: "kanban.due.save" }];
+const set2 = [{ tap: "kanban.calendar.tray" }, { tap: "kanban.calendar.tray.n2" }, { wait: "kanban.due.save" }, { tap: "kanban.due.tomorrow" }, { tap: "kanban.due.save" }];
+const tiZoom = (z) => [...ti, { tap: "kanban.timeline.menu" }, { tap: "kanban.timeline.menu.zoom" }, { tap: `kanban.timeline.zoom.${z}` }, { sleep: 700 }], tiGroup = (g) => [...ti, { tap: "kanban.timeline.menu" }, { tap: "kanban.timeline.menu.group" }, { tap: `kanban.timeline.group-by.${g}` }, { sleep: 700 }];
+const tiSheet = [...ti, { tap: "kanban.timeline.row.w1" }, { wait: "kanban.range.save" }, { sleep: 400 }];
+const looks = (name, x, tab = true) => [{ name: `${name}-th-light`, ...x }, { name: `${name}-th-dark`, dark: true, ...x, expect: x.expect }, { name: `${name}-en-light`, lang: "en", ...x, expect: undefined }, ...(tab ? [{ name: `tab-${name}-th-light`, tab: true, ...x }] : [])];
+const SETDUE = "POST /cards/n1/due", RANGE = "PATCH /cards/w1";
+const K7D = [
+  ...looks("cal", { route: CA, writes: [], expect: "พุธ 23 ธ.ค.", steps: ca }), ...looks("cal-week", { route: CA, writes: [], expect: "20 – 26 ธ.ค.", steps: [...ca, { tap: "kanban.calendar.mode.week" }, { sleep: 500 }] }),
+  { name: "cal-done-th-light", route: CA, expect: "ธันวาคม 2569", steps: caDone }, { name: "cal-done-th-dark", route: CA, dark: true, steps: caDone },
+  { name: "tab-cal-th-dark", route: CA, tab: true, dark: true, steps: ca }, { name: "tab-cal-card-th-light", route: CA, tab: true, steps: [...ca, { tap: "kanban.calendar.row.r1" }, ...onCard()] }, { name: "tab-cal-card-portrait", route: CA, size: PT, steps: [...ca, { tap: "kanban.calendar.row.r1" }, ...onCard()] },
+  { name: "cal-card-back", route: CA, expect: "ยังไม่กำหนดวัน", steps: [...ca, { tap: "kanban.calendar.row.r1" }, ...onCard(), { tap: "kanban.card.back" }, { sleep: 900 }] },
+  { name: "cal-empty-day", route: CA, expect: "ไม่มีงานครบกำหนดในวันที่เลือก", steps: [...ca, { tap: DAY7(24) }, { sleep: 400 }] }, { name: "cal-late-day", route: CA, expect: "เลย 1 วัน", steps: [...ca, { tap: DAY7(21) }, { sleep: 400 }] },
+  { name: "cal-next-month", route: CA, expect: "มกราคม 2570", steps: [...ca, { tap: "kanban.calendar.next" }, { sleep: 900 }] }, { name: "cal-back-today", route: CA, expect: "ธันวาคม 2569", steps: [...ca, { tap: "kanban.calendar.next" }, { tap: "kanban.calendar.next" }, { tap: "kanban.calendar.today" }, { sleep: 700 }] },
+  { name: "cal-tray", route: CA, writes: [], expect: "4 งาน", steps: caTray }, { name: "cal-tray-dark", route: CA, dark: true, steps: caTray }, { name: "tab-cal-tray", route: CA, tab: true, steps: caTray }, { name: "cal-due", route: CA, writes: [], steps: caDue }, { name: "cal-due-en", route: CA, lang: "en", steps: caDue },
+  { name: "cal-due-picked-day", route: CA, writes: [], expect: "ส. 26 ธ.ค.", steps: [...ca, { tap: DAY7(26) }, { tap: "kanban.calendar.tray" }, { tap: "kanban.calendar.tray.n1" }, { wait: "kanban.due.save" }, { sleep: 400 }] },
+  { name: "cal-set", route: CA, writes: [SETDUE], body: { dueAt: "2026-12-24T11:00:00.000Z" }, expect: "ตั้งกำหนดส่งแล้ว พรุ่งนี้ 18:00", steps: [...caSet, { wait: "kanban.calendar.undo" }, { sleep: 400 }] }, { name: "cal-set-undo", route: CA, writes: [SETDUE, SETDUE], body: { dueAt: null }, expect: "เอาวันเดิมกลับมาแล้ว", steps: [...caSet, { tap: "kanban.calendar.undo" }, { sleep: 900 }] },
+  { name: "cal-set-waiting", route: CA, fail: { [SETDUE]: "hang" }, writes: [SETDUE], absent: ["kanban.calendar.undo", "kanban.calendar.toast"], expect: "3 งาน", steps: [...caSet, { sleep: 600 }] }, { name: "cal-set-fail", route: CA, fail: { [SETDUE]: 500 }, writes: [SETDUE], expect: "ยังไม่ได้เปลี่ยนวัน", absent: ["kanban.calendar.undo"], steps: [...caSet, { wait: "kanban.calendar.error" }, { sleep: 400 }] },
+  { name: "cal-set-403", route: CA, fail: { [SETDUE]: 403 }, expect: "คุณยังไม่มีสิทธิ์แก้การ์ดนี้", steps: [...caSet, { wait: "kanban.calendar.error" }, { sleep: 400 }] }, { name: "cal-set-mirror", route: CA, writes: [], expect: "เป็นงานจากบอร์ดอื่น", steps: [...caTray, { tap: "kanban.calendar.tray.n4" }, { tap: "kanban.due.save" }, { wait: "kanban.calendar.error" }, { sleep: 400 }] }, { name: "cal-mirror-again", route: CA, writes: [], expect: "เปลี่ยนน้ำมันเครื่องเรือ", steps: [...caTray, { tap: "kanban.calendar.tray.n4" }, { tap: "kanban.due.save" }, { wait: "kanban.calendar.error" }, { tap: "kanban.calendar.tray" }, { tap: "kanban.calendar.tray.n4" }, ...onCard()] },
+  { name: "tab-cal-set", route: CA, tab: true, writes: [SETDUE], steps: [...caSet, { wait: "kanban.calendar.undo" }, { sleep: 400 }] },
+  { name: "cal-other", route: CA, expect: "ลาพักร้อน — นิด", steps: caOther }, { name: "cal-other-dark", route: CA, dark: true, steps: caOther }, { name: "cal-other-en", route: CA, lang: "en", expect: "View only", steps: caOther }, { name: "cal-other-only", route: CA, expect: "จากระบบอื่น", steps: [...caOther, { tap: DAY7(25) }, { sleep: 400 }] },
+  { name: "cal-menu", route: CA, steps: [...ca, { tap: "kanban.calendar.menu" }, { wait: "kanban.calendar.menu.other" }, { sleep: 400 }] }, { name: "cal-person", route: CA, steps: [...ca, { tap: "kanban.calendar.menu" }, { tap: "kanban.calendar.menu.person" }, { wait: "kanban.calendar.person.me" }, { sleep: 500 }] }, { name: "cal-person-on", route: CA, expect: "ของฉัน", steps: [...ca, { tap: "kanban.calendar.menu" }, { tap: "kanban.calendar.menu.person" }, { tap: "kanban.calendar.person.me" }, { sleep: 900 }] },
+  { name: "cal-viewer", route: CA, role7d: "VIEWER", writes: [], expect: "แตะงานเพื่อเปิดดู", steps: ca }, { name: "cal-loading", route: CA, hang7d: "2026-12-27", steps: [...ca, { tap: "kanban.calendar.next" }, { wait: "kanban.calendar.loading" }, { sleep: 400 }] }, { name: "cal-error", route: CA, fail: { "GET /boards/b1/calendar": "off" }, expect: "เชื่อมต่อไม่ได้", steps: [{ wait: "kanban.calendar.load-error" }, { sleep: 400 }] },
+  { name: "cal-denied", route: CA, fail: { "GET /boards/b1/calendar": 403 }, calm: true, expect: "คุณยังไม่มีสิทธิ์ดูปฏิทินนี้", absent: ["kanban.calendar.menu"], steps: [{ wait: "kanban.calendar.denied" }, { sleep: 400 }] }, { name: "cal-missing", route: CA, fail: { "GET /boards/b1/calendar": "unknown" }, expect: "ลองเปิดแบบเว็บแทน", steps: [{ wait: "kanban.calendar.denied" }, { sleep: 400 }] },
+  ...looks("time", { route: TI, writes: [], expect: "20 – 26 ธ.ค.", steps: ti }), { name: "tab-time-th-dark", route: TI, tab: true, dark: true, steps: ti },
+  { name: "time-month", route: TI, expect: "ธันวาคม 2569", steps: tiZoom("month") }, { name: "time-month-dark-en", route: TI, dark: true, lang: "en", steps: tiZoom("month") }, { name: "time-quarter", route: TI, steps: tiZoom("quarter") }, { name: "tab-time-quarter", route: TI, tab: true, steps: tiZoom("quarter") }, { name: "time-next", route: TI, expect: "27 ธ.ค. 2569 – 2 ม.ค. 2570", steps: [...ti, { tap: "kanban.timeline.next" }, { sleep: 800 }] },
+  { name: "time-by-column", route: TI, steps: tiGroup("column") }, { name: "time-by-person", route: TI, expect: "ปุ๊ก", steps: tiGroup("assignee") }, { name: "time-by-label", route: TI, expect: "ไม่มีป้าย", steps: tiGroup("label") }, { name: "time-menu", route: TI, steps: [...ti, { tap: "kanban.timeline.menu" }, { wait: "kanban.timeline.menu.done" }, { sleep: 400 }] },
+  { name: "time-range", route: TI, writes: [], expect: "วันเริ่มและกำหนดส่ง", steps: tiSheet }, { name: "time-range-en-dark", route: TI, lang: "en", dark: true, steps: tiSheet }, { name: "time-range-start", route: TI, steps: [...tiSheet, { tap: "kanban.range.start" }, { sleep: 400 }] }, { name: "tab-time-range", route: TI, tab: true, steps: [...tiSheet, { tap: "kanban.range.end" }, { sleep: 400 }] },
+  { name: "time-range-bad", route: TI, writes: [], expect: "วันเริ่มต้องไม่หลังกำหนดส่ง", steps: [...tiSheet, { tap: "kanban.range.start" }, { tap: "kanban.range.day-2026-12-29" }, { tap: "kanban.range.save" }, { sleep: 400 }] },
+  { name: "time-range-saved", route: TI, writes: [RANGE], body: { startAt: "2026-12-20T17:00:00.000Z" }, expect: "แก้ช่วงวันแล้ว", steps: [...tiSheet, { tap: "kanban.range.start" }, { tap: "kanban.range.day-2026-12-21" }, { tap: "kanban.range.save" }, { wait: "kanban.timeline.undo" }, { sleep: 400 }] }, { name: "time-range-fail", route: TI, fail: { [RANGE]: 500 }, expect: "ยังไม่ได้เปลี่ยนวัน", steps: [...tiSheet, { tap: "kanban.range.start" }, { tap: "kanban.range.day-2026-12-21" }, { tap: "kanban.range.save" }, { wait: "kanban.timeline.error" }, { sleep: 400 }] },
+  { name: "tab-time-card", route: TI, tab: true, steps: [...tiSheet, { tap: "kanban.range.open" }, ...onCard()] }, { name: "time-empty", route: TI, db7d: (d) => (d.kanbanCard = d.kanbanCard.filter((k) => !k.dueAt)), expect: "ไม่มีงานในช่วงนี้", steps: [{ wait: "kanban.timeline.empty" }, { sleep: 400 }] }, { name: "time-to-tray", route: TI, expect: "ยังไม่กำหนดวัน", steps: [...ti, { tap: "kanban.timeline.no-date" }, { wait: "kanban.calendar.tray.n1" }, { sleep: 500 }] },
+  { name: "time-viewer", route: TI, role7d: "VIEWER", steps: ti }, { name: "time-missing", route: TI, fail: { "GET /boards/b1/timeline": "unknown" }, calm: true, expect: "ลองเปิดแบบเว็บแทน", steps: [{ wait: "kanban.timeline.denied" }, { sleep: 400 }] }, { name: "time-error", route: TI, fail: { "GET /boards/b1/timeline": 500 }, steps: [{ wait: "kanban.timeline.load-error" }, { sleep: 400 }] },
+  ...looks("all", { route: AL, writes: [], expect: "ปฏิทินงานรวม", steps: ca }), { name: "all-board-sheet", route: AL, steps: [...ca, { tap: "kanban.calendar.pick.board" }, { sleep: 400 }] }, { name: "all-board", route: AL, expect: "ส่งใบเสนอราคากลุ่มบริษัท", absent: ["kanban.calendar.row.r1"], steps: [...ca, { tap: "kanban.calendar.pick.board" }, { tap: "kanban.calendar.board.b6" }, { sleep: 500 }] }, { name: "tab-all-card", route: AL, tab: true, steps: [...ca, { tap: "kanban.calendar.row.s1" }, ...onCard()] },
+  { name: "all-denied", route: AL, fail: { "GET /calendar": 403 }, calm: true, expect: "คุณยังไม่มีสิทธิ์ดูปฏิทินนี้", steps: [{ wait: "kanban.calendar.denied" }, { sleep: 400 }] },
+  { name: "menu-board", route: "/kanban/b/b1?sys=kb1", expect: "ดูเป็นปฏิทิน", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { tap: "kanban.board.menu" }, { wait: "kanban.board-menu.timeline" }, { sleep: 500 }] }, { name: "menu-board-to-cal", route: "/kanban/b/b1?sys=kb1", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { tap: "kanban.board.menu" }, { tap: "kanban.board-menu.calendar" }, ...ca] },
+  { name: "menu-board-hidden", route: "/kanban/b/b1?sys=kb1", fail: { "GET /boards/b1/timeline": "unknown" }, absent: ["kanban.board-menu.timeline"], expect: "ดูเป็นปฏิทิน", steps: [{ wait: "kanban.board.card.r1" }, { sleep: 700 }, { tap: "kanban.board.menu" }, { tap: "kanban.board-menu.timeline" }, { wait: "kanban.timeline.denied" }, { tap: "kanban.timeline.back" }, { sleep: 900 }, { tap: "kanban.board.menu" }, { wait: "kanban.board-menu.calendar" }, { sleep: 500 }] },
+  // R1: ความกว้างเครื่องจริง · แผงการ์ดเปิดบนแท็บเล็ตแคบ (ภาพเบราว์เซอร์ไม่พิสูจน์การตกแถว — ข้อสอบ Yoga พิสูจน์)
+  ...[360, 390, 393, 412, 430].map((w) => ({ name: `cal-w${w}`, route: CA, size: { w, h: 844 }, steps: ca })), { name: "tab-cal-card-768", route: CA, size: { w: 768, h: 1024 }, steps: [...ca, { tap: "kanban.calendar.row.r1" }, ...onCard()] }, { name: "time-range-start-360", route: TI, size: { w: 360, h: 780 }, steps: [...tiSheet, { tap: "kanban.range.start" }, { sleep: 400 }] },
+  // ค3: ล้มกับสำเร็จอยู่คู่กัน · ล้มสองใบบอกครบ · ปิดจอแล้วล้มสองใบ จอบอร์ดบอกครบ
+  ...["", "-dark-en"].map((x) => ({ name: `cal-fail-then-set${x}`, route: CA, ...(x ? { dark: true, lang: "en" } : { expect: "ยังไม่ได้เปลี่ยนวัน" }), fail: { [SETDUE]: 500 }, writes: [SETDUE, "POST /cards/n2/due"], steps: [...caSet, { wait: "kanban.calendar.error" }, ...set2, { wait: "kanban.calendar.undo" }, { wait: "kanban.calendar.error" }, { sleep: 400 }] })),
+  { name: "tab-cal-fail-then-set", route: CA, tab: true, fail: { [SETDUE]: 500 }, steps: [...caSet, { wait: "kanban.calendar.error" }, ...set2, { wait: "kanban.calendar.undo" }, { wait: "kanban.calendar.error" }, { sleep: 400 }] },
+  { name: "cal-fail-two", route: CA, fail: { [SETDUE]: 500, "POST /cards/n2/due": 500 }, expect: "เปลี่ยนวันไม่สำเร็จ 2 งาน", absent: ["kanban.calendar.undo"], steps: [...caSet, { wait: "kanban.calendar.error" }, ...set2, { sleep: 1200 }] },
+  // ค4: มีคนแก้ต่อแล้ว ไม่ย้อน
+  { name: "cal-undo-moved", route: CA, writes: [SETDUE], expect: "มีคนเปลี่ยนวันของ", absent: ["kanban.calendar.undo", "kanban.calendar.toast"], steps: [...caSet, { wait: "kanban.calendar.undo" }, { db7: ["n1", "2026-12-26T15:00:00"] }, { tap: "kanban.calendar.undo" }, { wait: "kanban.calendar.error" }, { sleep: 700 }] },
+  { name: "time-undo-moved", route: TI, writes: [RANGE], expect: "ศ. 25", steps: [...tiSheet, { tap: "kanban.range.end" }, { tap: "kanban.range.day-2026-12-24" }, { tap: "kanban.range.save" }, { wait: "kanban.timeline.undo" }, { db7: ["w1", "2026-12-25T15:00:00"] }, { tap: "kanban.timeline.undo" }, { wait: "kanban.timeline.error" }, { sleep: 700 }] },
+  { name: "time-due-only", route: TI, writes: [RANGE], body: { dueAt: "2026-12-24T05:00:00.000Z" }, expect: "ตั้งกำหนดส่งแล้ว", steps: [...tiSheet, { tap: "kanban.range.end" }, { tap: "kanban.range.day-2026-12-24" }, { tap: "kanban.range.save" }, { wait: "kanban.timeline.undo" }, { sleep: 400 }] },
+  { name: "cal-set-next-month", route: CA, fail: { [SETDUE]: "hang" }, hang7d: "2026-12-27", expect: "อบรมพนักงานใหม่", absent: ["kanban.calendar.loading"], steps: [...caDue, { tap: "kanban.due.pick" }, { tap: "kanban.due.next" }, { tap: "kanban.due.day-2027-01-05" }, { tap: "kanban.due.save" }, { sleep: 900 }] },
+  { name: "cal-missing-web", route: CA, fail: { "GET /boards/b1/calendar": "unknown" }, web: "/app/sys/kb1", elsewhere: true, steps: [{ wait: "kanban.calendar.open-web" }, { tap: "kanban.calendar.open-web" }, { sleep: 900 }] },
+  { name: "menu-sys", route: "/kanban?sys=kb1", expect: "ปฏิทินงานรวม", steps: [{ wait: "kanban.home.menu" }, { sleep: 700 }, { tap: "kanban.home.menu" }, { wait: "kanban.home.menu.calendar" }, { sleep: 500 }] },
+];
+SHOTS.push(...K7D.map((x) => ({ k5: true, k5b: true, k5c: true, k7d: true, now: NOW7D, ...x, name: `11-${x.name}` })));
+// กฎจากเว็บเมื่อโหลดรายการช่องไม่ได้: ค่าถูกล็อก ไม่เห็นคำว่า true (ค้างจากผู้ตรวจ K7c · ช่วง "กำลังโหลด…" ตรวจในข้อสอบ k7d)
+SHOTS.push({ k5: true, k5b: true, k5c: true, k7b: true, k7c: true, name: "10-edit-web-wait", route: RE("w1"), rules7b: WEB7C(), fail: { "GET /boards/b1/fields": "off" }, writes: [], expect: "โหลดค่าไม่ได้", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, { wait: `${K}cond.0.wait` }, { sleep: 400 }] });
+
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 /** SHOTS_PREFIX=9- = ทุกภาพของใบนั้น */
 const PREFIX = process.env.SHOTS_PREFIX ?? null;
@@ -1424,7 +1544,7 @@ try {
     if (skip(spec.name)) continue;
     const dark = !!spec.dark;
     const size = spec.size ?? (spec.tab ? T : P);
-    const outDir = spec.k7c ? join(OUT, "../k7c") : spec.k7b ? join(OUT, "../k7b") : spec.k7 ? join(OUT, "../k7a") : spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
+    const outDir = spec.k7d ? join(OUT, "../k7d") : spec.k7c ? join(OUT, "../k7c") : spec.k7b ? join(OUT, "../k7b") : spec.k7 ? join(OUT, "../k7a") : spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
     mkdirSync(outDir, { recursive: true });
     const page = await browser.newPage();
     await page.setViewport({ width: size.w, height: size.h, deviceScaleFactor: 2 });
@@ -1453,6 +1573,22 @@ try {
       if (spec.two && m === "GET" && r === "/boards" && req.headers()["x-shark-system"] === "kb1") return j(200, { data: [{ id: "k1b", name: "งานคลังสินค้า", unitId: null, cardCount: 4, starred: false }] });
       let x;
       if (spec.k5b && m !== "GET") writes.push({ what: `${m} ${r}`, key: req.headers()["idempotency-key"], tenant: req.headers()["x-tenant-id"], body: req.postData() });
+      if (spec.k7d) {
+        const go = async () => {
+          const got = await k7dApi(m, r, Object.fromEntries(u.searchParams), req.postData(), spec, k5c);
+          if (got === "off") return void req.abort("internetdisconnected");
+          if (got === "hang") return;
+          if (got) return j(got[0], got[1]);
+          const old = homeApi(m, r, req.postData(), { ...spec, k5b: true }, hm, () => cardApi(m, r, req.postData(), { live, boardOf, rich })); // หน้าแรก (งานของฉัน งานเข้า)
+          if (old && old !== "hang") return j(old[0], old[1]);
+          if (m === "GET" && /^\/boards\/[^/]+\/labels$/.test(r)) return j(200, { data: LABELS });
+          if (m === "GET" && /^\/boards\/[^/]+\/(members|assignees)$/.test(r)) return j(200, { data: TEAM });
+          if (m === "GET" && /^\/boards\/[^/]+\/table$/.test(r)) return j(200, { data: { rows: PEOPLE.map((p2) => ({ assignees: [p2] })) } });
+          unmocked.push(`${m} ${p}`);
+          return j(404, { error: { code: "not_found", message_th: "ไม่พบ" } });
+        };
+        return void go().catch((e) => errors.push(`mock ${e.message}`));
+      }
       if (spec.k7c) {
         const got = k7cApi(m, r, req.postData(), spec);
         if (got && spec.slow7c && m === "POST" && r === "/boards/b1/automation/rules") { return void setTimeout(() => void j(got[0], got[1]), spec.slow7c); }
@@ -1571,7 +1707,7 @@ try {
       },
       dark ? "dark" : "light",
       spec.lang ?? "th",
-      NOW,
+      spec.now ?? NOW,
       spec.place ? JSON.stringify(spec.place) : null,
     );
     const errors = [], notes = [];
@@ -1626,6 +1762,7 @@ try {
         if (st.fill) { await (await page.waitForSelector(`[data-testid="${st.fill[0]}"]`, { timeout: 20000 })).click(); await page.keyboard.down("Control"); await page.keyboard.press("a"); await page.keyboard.up("Control"); await page.type(`[data-testid="${st.fill[0]}"]`, st.fill[1]); }
         // คนอื่นแก้การ์ดระหว่างนั้น แล้วผู้ใช้กลับเข้าแอป · vis = สถานะแอป (hidden = พับไป)
         if (st.other) { if (st.other.rename) for (const b of Object.values(live)) for (const cl of b.columns) for (const k of cl.cards) if (k.id === "r1") k.title = st.other.rename; Object.assign(rich.r1, st.other); k3h.ver = (k3h.ver ?? 1) + 1; }
+        if (st.db7) k5c.db7.kanbanCard.find((k) => k.id === st.db7[0]).dueAt = Z7(st.db7[1]); // คนอื่นแก้กำหนดส่ง
         if (st.vis) { await page.evaluate((v) => { Object.defineProperty(document, "visibilityState", { value: v, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, st.vis); await sleep(800); }
         if (st.view) { await page.setViewport({ width: st.view.w, height: st.view.h, deviceScaleFactor: 2 }); await sleep(400); }
         if (st.quick) await page.evaluate(async ([a, b]) => { const el = (id) => document.querySelector(`[data-testid="${id}"]`); el(a).click(); await new Promise((ok) => setTimeout(ok, 90)); (el(b).querySelector("[role=button]") ?? el(b)).click(); }, st.quick);
@@ -1707,8 +1844,9 @@ const PAIRS6 = [["list", "ListView", "6-list-th-light"], ["select", "ListSelect"
 const PAIRS7 = [["settings", "BoardSettings", "8-settings-th-light"], ["settings-dark", "BoardSettingsDark", "8-settings-th-dark"], ["members", "Members", "8-members-th-light"], ["members-full", "Members", "8-members-full-th-light"], ["labels", "Labels", "8-labels-th-light"], ["labels-full", "Labels", "8-labels-full-th-light"], ["boardmenu", "BoardMenu", "8-menu-th-light"]];
 const PAIRS7B = [["rules", "Rules", "9-rules-th-light"], ["rules-dark", "RulesDark", "9-rules-th-dark"], ["reports", "Reports", "9-workload-th-light"], ["sysmenu", "SysMenu", "9-menu-th-light"]];
 const PAIRS7C = [["s1", "RuleBuilder", "10-s1-th-light"], ["s2", "RuleStep2", "10-s2-th-light"], ["s3", "RuleStep3", "10-s3-th-light"], ["s4", "RuleStep4", "10-s4-tried"], ["who", "PickPeople", "10-s3-who"], ["label", "PickLabels", "10-s2-label"]];
+const PAIRS7D = [["calendar", "Calendar", "11-cal-done-th-light"], ["calendar-dark", "CalendarDark", "11-cal-done-th-dark"], ["timeline", "Timeline", "11-time-th-light"], ["due", "DueSheet", "11-cal-due"], ["range", "DueSheet", "11-time-range"], ["boardmenu", "BoardMenu", "11-menu-board"], ["sysmenu", "SysMenu", "11-menu-sys"]];
 const PAIRS3 = [["boards", "Boards", "k3-boards-th-light"]];
-for (const [name, mock, shot, dir] of [...PAIRS3.map((x) => [...x, join(OUT, "../k3")]), ...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")]), ...PAIRS5B.map((x) => [...x, join(OUT, "../k5b")]), ...PAIRS5C.map((x) => [...x, join(OUT, "../k5c")]), ...PAIRS5D.map((x) => [...x, join(OUT, "../k5d")]), ...PAIRS6.map((x) => [...x, join(OUT, "../k6a")]), ...PAIRS7.map((x) => [...x, join(OUT, "../k7a")]), ...PAIRS7B.map((x) => [...x, join(OUT, "../k7b")]), ...PAIRS7C.map((x) => [...x, join(OUT, "../k7c")])]) {
+for (const [name, mock, shot, dir] of [...PAIRS3.map((x) => [...x, join(OUT, "../k3")]), ...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")]), ...PAIRS5B.map((x) => [...x, join(OUT, "../k5b")]), ...PAIRS5C.map((x) => [...x, join(OUT, "../k5c")]), ...PAIRS5D.map((x) => [...x, join(OUT, "../k5d")]), ...PAIRS6.map((x) => [...x, join(OUT, "../k6a")]), ...PAIRS7.map((x) => [...x, join(OUT, "../k7a")]), ...PAIRS7B.map((x) => [...x, join(OUT, "../k7b")]), ...PAIRS7C.map((x) => [...x, join(OUT, "../k7c")]), ...PAIRS7D.map((x) => [...x, join(OUT, "../k7d")])]) {
   if (skip(shot)) continue;
   const a = join(MOCK, `${mock}.png`), b = join(dir, `${shot}.png`);
   if (!existsSync(a) || !existsSync(b)) continue;
