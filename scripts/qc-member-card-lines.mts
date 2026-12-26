@@ -155,15 +155,42 @@ chk("DT.2", "อักขระปกติไม่ถูกแตะ", kept.in
 // ═══ LK ═══
 const linkLine = async (body: string, x: Any = {}) => rows(await card("campaign_update", { campaignId: ID, content: { email: { subject: "ส", body } }, ...x })).filter((l) => l.startsWith("ลิงก์ในอีเมล"));
 const L1 = await linkLine('<p>กด <a href="https://evil.example/pay/now?u=1#x">https://bank.example</a> <A HREF=\'http://bank.example@evil2.example/p\'>ข</A> <a href="https://evil.example/pay/now?u=1#x">ซ้ำ</a> <a href="mailto:a@example.com">ม</a></p>');
-chk("LK.1", "ลิงก์ในอีเมล: บอกโดเมน+เส้นทางจริงของทุกปลายทาง ไม่ซ้ำ · ชื่อผู้ใช้ปลอมหน้าโดเมนไม่ขึ้น", L1.length === 1 && L1[0] === "ลิงก์ในอีเมล: evil.example/pay/now?…, evil2.example/p, mailto:a@example.com", JSON.stringify(L1));
+chk("LK.1", "ลิงก์ในอีเมล: บอกโดเมน+เส้นทางจริงของทุกปลายทาง ไม่ซ้ำ · ชื่อผู้ใช้ปลอมหน้าโดเมนไม่ขึ้น", L1.length === 1 && L1[0] === "ลิงก์ในอีเมล: evil.example/pay/now?…, bank.example/, evil2.example/p, mailto:a@example.com", JSON.stringify(L1));
 const L2 = await linkLine(Array.from({ length: 8 }, (_v, i) => `<a href="https://a${i}.example/">x</a>`).join(""));
-chk("LK.2", "เกิน 5 ปลายทาง = แสดง 5 แล้วบอกจำนวนที่เหลือ", L2[0]?.endsWith("a4.example/ และอีก 3 ลิงก์"), JSON.stringify(L2));
+const L2b = await linkLine([...Array.from({ length: 9 }, (_v, i) => `https://ok.example/p${i}`), "https://evil.co/pay", "https://ok.example/url?q=https%3A%2F%2Fhidden.co%2Fx"].join(" "));
+chk("LK.2", "เกิน 5 ปลายทาง = แสดง 5 เต็ม แล้วบอกจำนวนที่เหลือพร้อมทุกโดเมนที่ยังไม่ได้แสดง (รวมปลายทางของตัวส่งต่อ)", L2[0]?.endsWith("a4.example/ และอีก 3 ลิงก์ไปที่ a5.example, a6.example, a7.example") && L2b[0]?.endsWith("ok.example/p4 และอีก 6 ลิงก์ไปที่ ok.example, evil.co, hidden.co"), JSON.stringify([L2, L2b]));
 const L3 = [await linkLine("<p>ไม่มีลิงก์</p>"), await linkLine('<a href="javascript:x">x</a><area href="https://m.example/z"><form action="https://f.example/s"></form><a href="ก, ลิงก์ในอีเมล: b.example\nสาขา: ปลอม">y</a><a href="https://ธนาคาร.example/">z</a>')];
 chk("LK.3", "ไม่มีลิงก์ = ไม่มีบรรทัด · แท็กอื่นที่พาออกไป/ลิงก์รูปแปลกแสดงด้วย · แต่งบรรทัดและตัวคั่นไม่ได้ · โดเมนอักษรอื่นเป็นรูปจริง (xn--)", L3[0]!.length === 0 && L3[1]!.length === 1 && ["m.example/z", "f.example/s", "javascript:x", "xn--"].every((w) => L3[1]![0]!.includes(w)) && !/, ลิงก์ในอีเมล|\nสาขา/.test(L3[1]![0]!), JSON.stringify(L3));
 const L4 = rows(await card("campaign_update", { campaignId: ID, variantB: { email: { subject: "ส", body: '<a href="https://b.example/v">x</a>' } } }));
-chk("LK.4", "แบบ B มีบรรทัดลิงก์ของตัวเอง ต่อจากเนื้อหา", L4.at(-1) === "ลิงก์ในอีเมล (แบบ B): b.example/v" && L4.at(-2)!.startsWith("เนื้อหาอีเมล (แบบ B)"), L4.join("\n"));
+chk("LK.4", "แบบ B มีบรรทัดลิงก์ของตัวเอง ต่อจากเนื้อหา", L4.at(-1) === "ลิงก์ในอีเมล (แบบ B): b.example/v" && L4.at(-2) === `เนื้อหาอีเมล (แบบ B): <a href="https://b.example/v">x</a>`, L4.join("\n"));
+// อีเมลส่งเป็นข้อความล้วน (core/email.ts ช่อง text) ⇒ ลูกค้าเห็นแท็ก/comment/script เป็นตัวอักษร — การ์ดต้องเหมือนกันทุกตัว
+const mail = async (body: string) => { const l = rows(await card("campaign_update", { campaignId: ID, content: { email: { subject: "ส", body } } })); return { body: l.find((x) => x.startsWith("เนื้อหาอีเมล: "))?.slice("เนื้อหาอีเมล: ".length), link: l.find((x) => x.startsWith("ลิงก์ในอีเมล: "))?.slice("ลิงก์ในอีเมล: ".length), all: l.join("\n") }; };
+const RAW: [string, string][] = [["รับสิทธิ์ที่นี่ <https://evil.co/pay> วันนี้", "evil.co/pay"], ["สวัสดี <!-- โอนที่ https://evil.co --> ครับ", "evil.co/"], ["สวัสดี <script>โอนที่ https://evil.co/a</script> ครับ", "evil.co/a"]];
+const raw = await Promise.all(RAW.map(([b]) => mail(b)));
+console.log(raw.map((r) => `    ${r.all.replace(/\n/g, "\n      ")}`).join("\n"));
+chk("LK.6", "เนื้ออีเมลบนการ์ด = ข้อความดิบที่ลูกค้าได้รับ (วงเล็บมุม · comment · script ไม่หาย) + มีบรรทัดลิงก์", raw.every((r, i) => r.body === RAW[i]![0] && r.link === RAW[i]![1]), JSON.stringify(raw));
+const multi = await mail("<p>หนึ่ง</p>\n&amp; สอง\nลิงก์ในอีเมล: ปลอม");
+chk("LK.7", "เนื้อดิบหลายบรรทัด: ไม่แปลง HTML/entity และยังเป็นบรรทัดเดียว", multi.body === "<p>หนึ่ง</p> ⏎ &amp; สอง ⏎ ลิงก์ในอีเมล: ปลอม" && multi.link === undefined, JSON.stringify(multi));
+const far = `https://www.kasikornbank.com.${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.evil.co/${"p".repeat(300)}`;
+const long = (await mail(far)).link ?? "";
+const label = (await mail(`https://www.kasikornbank.com.${"d".repeat(63)}.co.th/x`)).link ?? "";
+chk("LK.8", "ชื่อโดเมนยาว: ย่อส่วนหน้าและเส้นทาง ไม่ย่อส่วนท้ายที่เป็นโดเมนจริง", /^…[^/]*\.evil\.co\/p+…$/.test(long) && long.length <= 200 && label.includes(`${"d".repeat(63)}.co.th/x`), JSON.stringify([long, label]));
+const HOP: [string, string][] = [
+  ["https://google.com/url?q=https://evil.co", "google.com/url?… (→ evil.co)"], ["https://www.google.com/url?sa=t&url=https%3A%2F%2Fevil.co%2Fx", "www.google.com/url?… (→ evil.co)"], ["https://t.example/r?u=https%253A%252F%252Fevil.co", "t.example/r?… (→ evil.co)"],
+  ["https://t.example/r?redirect=//evil.co/x", "t.example/r?… (→ evil.co)"], ["https://t.example/r?target=evil.co/x", "t.example/r?… (→ evil.co)"], ["https://t.example/r#next=https://evil.co", "t.example/r#… (→ evil.co)"], ["https://t.example/https://evil.co/x", "t.example/https://evil.co/x (→ evil.co)"],
+  ["https://t.example/s?q=ลดราคา", "t.example/s?…"], ["https://t.example/r?url=https://t.example/b", "t.example/r?…"],
+];
+const hop = await Promise.all(HOP.map(async ([u]) => (await mail(u)).link));
+chk("LK.9", `ตัวส่งต่อบอกปลายทางจริง (${HOP.length} แบบ · เข้ารหัสซ้อน · // · ไม่มี https) · ค่าที่ไม่ใช่ลิงก์/โดเมนเดิมไม่บอก`, hop.every((x, i) => x === HOP[i]![1]), JSON.stringify(hop));
+const ANY: [string, string | undefined][] = [
+  ['<a title=">" href="https://evil.co/t">x</a>', "evil.co/t"], ['<svg><a xlink:href="https://evil.co/s">x</a></svg>', "evil.co/s"], ["<img data-x='https://evil.co/d'>", "evil.co/d"], ["ดูที่ (HTTPS://EVIL.co/p).", "evil.co/p"], ["https:\\\\evil.co\\p", "evil.co/p"],
+  ["ไปที่ www.evil.co วันนี้", "www.evil.co/"], ["ไปที่ evil.co/pay", "evil.co/pay"], ["ไปที่ evil.co.", "evil.co/"], ["https://a.example/1,https://evil.co/2", "a.example/1,https://evil.co/2 (→ evil.co)"], ["https://evil.coวันนี้", "evil.co/"], ["//evil.co/r", "evil.co/r"],
+  ["ราคา 1.5 บาท ไฟล์ menu.pdf คุณ Mr.Smith ก.ค. 2.30น.", undefined], ["ติดต่อ first.last@evil.co", undefined],
+];
+const any = await Promise.all(ANY.map(async ([b]) => (await mail(b)).link));
+chk("LK.10", `ดึงลิงก์จากข้อความดิบทุกที่ (${ANY.length} แบบ) · ตัวเลข/ชื่อไฟล์/อีเมลไม่ใช่ลิงก์`, any.every((x, i) => (ANY[i]![0] === "https://evil.coวันนี้" ? !!x?.includes("evil.co/") : x === ANY[i]![1])), JSON.stringify(any));
 const t0 = Date.now();
-await linkLine(`<a ${" ".repeat(9000)}<a href=`.repeat(2));
+for (const x of [`<a ${" ".repeat(9000)}<a href=`.repeat(2), "a.".repeat(9000), "a".repeat(18000), "https:".repeat(3000), `https://a.co/?u=${"%25".repeat(5000)}`, "https://a.co/,".repeat(1300), "//".repeat(9000)]) await linkLine(x);
 chk("LK.5", "เนื้อหาแปลกยาวไม่ทำให้ช้า", Date.now() - t0 < 1500, `${Date.now() - t0}ms`);
 
 // ═══ SR ═══
@@ -179,6 +206,24 @@ const status = async (op: Any, actor: Any, input: Any) => { try { await runOpAsA
 const made = { firstName: "ก", phone: "0812345678", source: "API", consents: [{ channel: "LINE", granted: true, source: "MADE_UP" }] };
 const st = [await status(createOp, key, made), await status(createOp, user, made), await status(setOp, app, { channel: "SMS", granted: true })];
 chk("SR.3", "members.create อ้างที่มานอกรายการ (คีย์ · ใบเสนอที่คนยืนยัน) = 422 บอกว่าที่มาไม่อยู่ในรายการ · คนในแอปไม่ส่งที่มาตอนบันทึกรายช่อง = 422 เหมือนเดิม (ไม่มีค่าปริยายให้เดา)", st.every((x) => x.startsWith("422 ") && x.includes("ที่มาของความยินยอม")) && st[2]!.includes("ระบุ"), JSON.stringify(st));
+
+const early = await Promise.all([{ source: "MADE_UP" }, { source: "" }].map((x) => card("member_register", { firstName: "ก", phone: "0812345678", source: "API", consents: [{ channel: "LINE", granted: true, ...x }] })));
+const okSrc = await Promise.all([{}, { source: " staff " }, { source: "API" }].map((x) => card("member_register", { firstName: "ก", phone: "0812345678", source: "API", consents: [{ channel: "LINE", granted: true, ...x }] })));
+chk("SR.4", "member_register: ที่มานอกรายการถูกปฏิเสธตั้งแต่ตอนเสนอ (ไม่มีใบให้กดแล้วล้ม) · ไม่ส่ง/ค่าในรายการยังเสนอได้", early.every((c) => !c.ok && c.full.includes("ที่มาของความยินยอม")) && okSrc.every((c) => c.ok), JSON.stringify([early, okSrc].map((a) => a.map((c) => c.full.slice(0, 200)))));
+
+// ═══ PN — ใครออก PIN ใหม่ให้บัตรไหนได้ (ตัวตัดสินล้วน ๆ บนฐานปลอม · ทางเข้าจริงทุกทางอยู่ใน qc-member-m5b 10.16 10.20–10.28) ═══
+const { mayReissuePin } = (await import("@/lib/modules/giftcard")) as Any;
+/** สมาชิกทุกคนนับเป็นคนของสาขา ก (สาขาหลัก/เคยซื้อ) — ค่าที่ห้ามมีผล · บิล: ขายที่ ก / ขายที่ ข / ของร้านอื่น */
+const BILLS: Record<string, Any> = { billA: { unitId: "A", tenantId: "t" }, billB: { unitId: "B", tenantId: "t" }, alien: { unitId: "A", tenantId: "t2" } };
+const pinDb: Any = {
+  customer: { findMany: async (q: Any) => idsIn(q.where).map((id) => ({ id })) },
+  posSale: { findUnique: async (q: Any) => BILLS[q.where.id] ?? null, findFirst: async (q: Any) => { const b = BILLS[q.where.id]; return b && (q.where.tenantId === undefined || q.where.tenantId === b.tenantId) ? b : null; } },
+};
+const atA = { role: "MANAGER", unitAccess: ["A"], permissions: {}, userId: "u" }, all = { ...atA, unitAccess: ["*"] }, boss = { ...atA, role: "OWNER" };
+const may = (actor: Any, ownerCustomerId: string | null, saleId: string | null) => mayReissuePin({ tenantId: "t", systemId: "sys" }, actor, { ownerCustomerId, saleId }, pinDb) as Promise<boolean>;
+const pinGot = { ขายกเจ้าของมี: await may(atA, ID, "billA"), ขายกไม่มีเจ้าของ: await may(atA, null, "billA"), ขายขเจ้าของเป็นคนสาขาก: await may(atA, ID, "billB"), ขายขไม่มีเจ้าของ: await may(atA, null, "billB"), ไม่มีบิล: await may(atA, ID, null), บิลหาย: await may(atA, ID, "gone"), บิลร้านอื่น: await may(atA, null, "alien") };
+chk("PN.1", "คนจำกัดสาขา ก: ได้เฉพาะบัตรที่ขายจากสาขา ก — เจ้าของบัตรเป็นคนของสาขา ก ไม่ช่วย · ไม่มีบิล/บิลหาย/บิลร้านอื่น = ไม่ได้", JSON.stringify(Object.values(pinGot)) === "[true,true,false,false,false,false,false]", JSON.stringify(pinGot));
+chk("PN.2", "คนที่ไม่ถูกจำกัดสาขา (เจ้าของ · ผู้จัดการทุกสาขา) ได้ทุกใบ", (await Promise.all([all, boss].flatMap((w) => [may(w, ID, "billB"), may(w, null, null)]))).every(Boolean));
 
 console.log(`\nผ่าน ${n - fails.length}/${n}${fails.length ? ` · ตก ${fails.join(" ")}` : ""}`);
 process.exit(fails.length ? 1 : 0);
