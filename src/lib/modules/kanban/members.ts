@@ -52,7 +52,8 @@ export async function loadActor(ctx: KanbanCtx): Promise<KanbanActor | null> {
   if (ctx.actor) return ctx.actor;
   if (!ctx.actorUserId) return null;
   const m = await prisma.membership.findFirst({
-    where: { tenantId: ctx.tenantId, userId: ctx.actorUserId },
+    // K3l (L6): ถอนสิทธิ์/พ้นสภาพ = `acceptedAt` เป็น null โดยแถวและบทบาทยังอยู่ ⇒ ไม่มีตัวตนแล้ว
+    where: { tenantId: ctx.tenantId, userId: ctx.actorUserId, acceptedAt: { not: null } },
     select: { role: true, unitAccess: true, permissions: true },
   });
   return m ? toActor(ctx.actorUserId, m) : null;

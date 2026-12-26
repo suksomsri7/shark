@@ -7,7 +7,7 @@
 //
 // ═══ myTasksOverview ═══
 // รวมการ์ดที่ actor เป็นผู้รับผิดชอบ (assigneeUserId ∪ KanbanCardAssignee — เหมือน listMyCards เดิม)
-// เฉพาะบอร์ดที่มองเห็น (`visibleBoardsWhere`) แล้วจัดกลุ่มตามกำหนดส่งด้วยสูตรเดียวกับตัวกรอง K1.11
+// เฉพาะบอร์ดที่ยังใช้งาน (K3l) และมองเห็น (`visibleBoardsWhere`) แล้วจัดกลุ่มตามกำหนดส่งด้วยสูตรเดียวกับตัวกรอง K1.11
 // (`dueBucketOf` ของ `filters.ts`) — ปฏิทินไทย จันทร์–อาทิตย์ (Asia/Bangkok)
 //
 // ═══ ปัดเสร็จ/เก็บ + undo ═══
@@ -20,9 +20,10 @@ import { Prisma } from "@prisma/client";
 import { KanbanForbiddenError, KanbanNotFoundError, visibleBoardsWhere } from "./access";
 import { archiveCard, restoreCard } from "./cards";
 import { listMyChecklistItems } from "./checklists";
+import { undoCreateLabel, type LabelCreateUndo } from "./labels";
 import { prisma } from "./db";
 import { BKK_OFFSET_MS, bkkDayStartMs, dayIndexOf, dueBucketOf } from "./filters";
-import { assertCardRole } from "./members";
+import { assertBoardRole, assertCardRole } from "./members";
 import { moveCardToBoard, type MoveToBoardUndo } from "./move-to-board";
 import { moveCard, type MoveCardFailCode } from "./moves";
 import { undoCardSet, type CardSetUndo } from "./undo-set";
@@ -72,7 +73,7 @@ export async function myTasksOverview(
     systemId: ctx.systemId,
     status: "ACTIVE",
     OR: [{ assigneeUserId: userId }, ...(assignedIds.length ? [{ id: { in: assignedIds } }] : [])],
-    board: visibleBoardsWhere(actor),
+    board: { status: "ACTIVE", ...visibleBoardsWhere(actor) }, // K3l: บอร์ดในคลัง = งานพักไว้ กู้บอร์ดแล้วกลับมาเอง
   } satisfies Prisma.KanbanCardWhereInput;
   const { startMs: weekStartMs, endMs: weekEndMs } = currentWeekRangeMs(nowMs);
 
@@ -301,6 +302,15 @@ export async function issueMoveToBoardUndoToken(ctx: KanbanCtx, userId: string, 
   return token.id;
 }
 
+/** ออก token เลิกทำของป้ายที่ **สร้างสำเร็จไปแล้ว** (K3l) */
+export async function issueLabelUndoToken(ctx: KanbanCtx, userId: string, payload: LabelCreateUndo): Promise<string> {
+  const token = await prisma.kanbanUndoToken.create({
+    data: { tenantId: ctx.tenantId, systemId: ctx.systemId, userId, kind: "label.create", payload: payload satisfies Prisma.InputJsonValue, expiresAt: new Date(Date.now() + UNDO_TTL_MS) },
+    select: { id: true },
+  });
+  return token.id;
+}
+
 export type UndoResult = { ok: true } | { ok: false };
 
 /**
@@ -319,12 +329,13 @@ export async function undo(ctx: KanbanCtx, token: string): Promise<UndoResult> {
 
 export type UndoDetailedResult =
   | { ok: true; kind: string; cardId: string }
+  | { ok: true; kind: string; labelId: string }
   | { ok: true; kind: string; restored: number; skipped: { id: string; reason: string }[] }
   | { ok: false; code: "UNUSABLE" }
   | { ok: false; code: "MOVE_REJECTED"; message: string };
 
 /** ตัวจริงของ `undo` แต่บอกความจริงเมื่อการ์ดย้ายกลับไม่ได้ (K2a · REST/แอป) — token ถูกใช้ไปแล้วทั้งสองกรณี */
-export async function undoDetailed(ctx: KanbanCtx, token: string, beforeClaim?: (kind: string, payload: unknown) => void): Promise<UndoDetailedResult> {
+export async function undoDetailed(ctx: KanbanCtx, token: string, beforeClaim?: (kind: string, payload: unknown) => void | Promise<void>): Promise<UndoDetailedResult> {
   const actorUserId = ctx.actorUserId;
   if (!actorUserId) return { ok: false, code: "UNUSABLE" };
 
@@ -335,7 +346,7 @@ export async function undoDetailed(ctx: KanbanCtx, token: string, beforeClaim?: 
   if (row.usedAt) return { ok: false, code: "UNUSABLE" };
   if (row.expiresAt.getTime() < Date.now()) return { ok: false, code: "UNUSABLE" };
 
-  beforeClaim?.(row.kind, row.payload); // K2a-fix: ด่านสิทธิ์ของคีย์ — โยนก่อน token ถูกใช้ (หน้าเว็บไม่ส่ง)
+  await beforeClaim?.(row.kind, row.payload); // K2a-fix: ด่านสิทธิ์ของคีย์ · K3l: บอร์ดในคลัง — โยนก่อน token ถูกใช้ (หน้าเว็บไม่ส่ง)
 
   // อะตอมมิก: claim ก่อนทำจริง กันกดเลิกทำพร้อมกัน 2 ครั้ง (เช่น 2 แท็บ) แย่งกันย้อนสภาพซ้ำ
   const claim = await prisma.kanbanUndoToken.updateMany({ where: { id: token, usedAt: null }, data: { usedAt: new Date() } });
@@ -351,6 +362,19 @@ export async function undoDetailed(ctx: KanbanCtx, token: string, beforeClaim?: 
       // ทั้งชุดถูกม้วนกลับแล้ว ⇒ คืน token ให้ลองใหม่ได้ (ไม่งั้นการ์ดเป็นร้อยใบค้างในคลังเพราะเน็ตสะดุดครั้งเดียว)
       await prisma.kanbanUndoToken.updateMany({ where: { id: token }, data: { usedAt: null } }).catch(() => {});
       if (e instanceof KanbanNotFoundError || e instanceof KanbanForbiddenError) return { ok: false, code: "UNUSABLE" };
+      throw e;
+    }
+  }
+
+  if (row.kind === "label.create") {
+    const u = row.payload as LabelCreateUndo;
+    try {
+      await assertBoardRole(ctx, u.boardId, "EDITOR");
+      const why = await undoCreateLabel(ctx, u);
+      return why ? { ok: false, code: "MOVE_REJECTED", message: why } : { ok: true, kind: row.kind, labelId: u.labelId };
+    } catch (e) {
+      if (e instanceof KanbanNotFoundError || e instanceof KanbanForbiddenError) return { ok: false, code: "UNUSABLE" };
+      await prisma.kanbanUndoToken.updateMany({ where: { id: token }, data: { usedAt: null } }).catch(() => {}); // ม้วนกลับทั้งธุรกรรมแล้ว — ลองใหม่ได้
       throw e;
     }
   }

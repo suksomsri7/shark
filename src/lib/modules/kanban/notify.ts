@@ -121,34 +121,36 @@ export type KanbanNotifyManyInput = Omit<KanbanNotifyInput, "recipientUserId" | 
  */
 export async function notifyKanbanUsers(
   input: KanbanNotifyManyInput & { strict?: boolean },
-): Promise<{ notified: number; pushed: number }> {
+): Promise<{ notified: number; pushed: number; /** ใบในแอปเขียนไม่สำเร็จ — ผู้เรียกที่ต้องการลองซ้ำใช้ (K3l) */ failed: string[] }> {
   const asked = [...new Set(input.recipientUserIds.filter(Boolean))];
-  if (asked.length === 0) return { notified: 0, pushed: 0 };
+  if (asked.length === 0) return { notified: 0, pushed: 0, failed: [] };
   // 🔴 K3k-R1 (S1): ถอนสิทธิ์/พ้นสภาพ = `acceptedAt` เป็น null แต่แถวยังอยู่ และชื่อยังค้างบนการ์ด/บอร์ด/กฎ ⇒ กรองที่จุดร่วมนี้
   //    ใครไม่ใช่พนักงานที่ยังใช้งานของร้านนี้ ไม่ได้ใบ อีเมล หรือ push ของบอร์ดงานทางใดเลย ไม่ว่าผู้เรียกเลือกผู้รับมาอย่างไร
   const staff = new Set((await prisma.membership.findMany({ where: { tenantId: input.tenantId, userId: { in: asked }, acceptedAt: { not: null } }, select: { userId: true } })).map((m) => m.userId));
   const targets = asked.filter((u) => staff.has(u));
-  if (targets.length === 0) return { notified: 0, pushed: 0 };
+  if (targets.length === 0) return { notified: 0, pushed: 0, failed: [] };
 
   const { getUserPreferences } = input.byPreference
     ? await import("@/lib/core/user-preferences")
     : { getUserPreferences: null };
 
   let notified = 0;
+  const failed: string[] = [];
   for (const recipientUserId of targets) {
     // ความถี่อีเมลเป็นค่าของ "คน" (ข้ามร้าน) ⇒ อ่านต่อคน ผู้เรียกไม่ต้องรู้เรื่อง prefs เอง
     let email = input.email ?? false;
     let emailedAt = input.emailedAt;
-    if (getUserPreferences) {
-      const mode = (await getUserPreferences(recipientUserId)).kanbanEmailMode;
-      email = mode === "INSTANT";
-      emailedAt = mode === "HOURLY" ? null : new Date();
-    }
     try {
+      if (getUserPreferences) {
+        const mode = (await getUserPreferences(recipientUserId)).kanbanEmailMode;
+        email = mode === "INSTANT";
+        emailedAt = mode === "HOURLY" ? null : new Date();
+      }
       await deliverInAppAndEmail({ ...input, recipientUserId, email, emailedAt });
       notified++;
     } catch (e) {
       if (input.strict) throw e;
+      failed.push(recipientUserId);
       // ใบในแอปของคนหนึ่งเขียนไม่ได้ ไม่ใช่เหตุให้คนที่เหลือไม่ได้รับ
     }
   }
@@ -167,7 +169,7 @@ export async function notifyKanbanUsers(
       // ตัวส่ง push กลืน error ของตัวเองอยู่แล้ว — ด่านนี้กันแค่กรณี import/โค้ดพัง
     }
   }
-  return { notified, pushed };
+  return { notified, pushed, failed };
 }
 
 /**
@@ -286,7 +288,7 @@ export async function notifyWatchers(
       byPreference: true,
       // §7.4: push เฉพาะ "ความเห็นใหม่" — การ์ดถูกย้าย/เก็บ = ในแอปพอ
       push: args.kind === "COMMENT",
-    }).catch(() => ({ notified: 0, pushed: 0 }));
+    }).catch(() => ({ notified: 0, pushed: 0, failed: [] }));
     return targets.length;
   } catch {
     // ผู้ติดตามเป็นช่องทางเสริม — ล้มแล้วเงียบ (งานหลัก commit ไปแล้ว)

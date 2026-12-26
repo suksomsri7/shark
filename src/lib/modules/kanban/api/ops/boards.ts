@@ -181,21 +181,22 @@ function boardArchiveCan(actor: ApiActor, role: BoardRole, archived: boolean) {
   return { archiveBoard: !archived && admin && callerMay(actor, boardsArchive), restoreBoard: archived && admin && callerMay(actor, boardsRestore) };
 }
 
-/** เมนูบอร์ด/คอลัมน์ (K3d) — สิทธิ์ของคำสั่งนั้น ∩ บทบาทที่ service ขอ · บอร์ดในคลังไม่ปิดพวกนี้ (คำสั่งยังยอม) · ข้อสอบ NK3D-6.3 เทียบกับผลจริงทุกคู่ */
-function boardMenuCan(actor: ApiActor, role: BoardRole) {
+/** เมนูบอร์ด/คอลัมน์ (K3d) — สิทธิ์ของคำสั่งนั้น ∩ บทบาทที่ service ขอ · บอร์ดในคลัง = ปุ่มของการ์ดและคอลัมน์ปิด (K3l · คำสั่งตอบ 409) เหลือปุ่มตั้งค่าบอร์ด · ข้อสอบ NK3D-6.3 NK3L-2.5 เทียบกับผลจริงทุกคู่ */
+function boardMenuCan(actor: ApiActor, role: BoardRole, archived: boolean) {
   const admin = hasBoardRole(role, "ADMIN");
+  const [edits, runs] = [!archived && isEditor(role), !archived && admin];
   const { create, update, move, archive, restore } = COLUMN_WRITES;
   return {
-    restoreCard: isEditor(role) && callerMay(actor, CARDS_RESTORE),
-    bulkUpdate: isEditor(role) && callerMay(actor, CARDS_BULK.update),
+    restoreCard: edits && callerMay(actor, CARDS_RESTORE),
+    bulkUpdate: edits && callerMay(actor, CARDS_BULK.update),
     // K3g (มติผู้คุมชั่วคราว): โชว์เฉพาะคนที่เก็บทีละใบได้ด้วย · ด่านของ `cards.bulkArchive` เองยังเท่าหน้าเดิม (ขอแค่ card.update) รอเจ้าของตัดสิน
-    bulkArchive: isEditor(role) && callerMay(actor, CARDS_BULK.archive) && callerMay(actor, CARDS_BULK.archiveOne),
-    createColumn: isEditor(role) && callerMay(actor, create),
-    renameColumn: isEditor(role) && callerMay(actor, update),
-    configureColumn: admin && callerMay(actor, update),
-    moveColumn: isEditor(role) && callerMay(actor, move),
-    archiveColumn: admin && callerMay(actor, archive),
-    restoreColumn: admin && callerMay(actor, restore),
+    bulkArchive: edits && callerMay(actor, CARDS_BULK.archive) && callerMay(actor, CARDS_BULK.archiveOne),
+    createColumn: edits && callerMay(actor, create),
+    renameColumn: edits && callerMay(actor, update),
+    configureColumn: runs && callerMay(actor, update),
+    moveColumn: edits && callerMay(actor, move),
+    archiveColumn: runs && callerMay(actor, archive),
+    restoreColumn: runs && callerMay(actor, restore),
     rename: admin && callerMay(actor, boardsUpdate),
     archive: admin && callerMay(actor, boardsArchive),
     createLabel: isEditor(role) && callerMay(actor, LABEL_WRITES.create),
@@ -209,7 +210,7 @@ const boardsGet = defineKanbanOp({
   path: "/boards/{id}",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`, plus `archiveBoard` / `restoreBoard`: only the one that would change something now). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer.",
+  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of comments, moves and archiving on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`, plus `archiveBoard` / `restoreBoard`: only the one that would change something now). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. While the board is archived (`status`) its cards cannot be read or changed until it is restored: the columns come without cards (`cardCount` still counts them) and the card and column buttons are false. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer.",
   label: "เปิดบอร์ด",
   tool: { name: "kanban_get_board", hint: "Use this to see the columns of a board and what is currently on it." },
   test: "K1.15-S2.4",
@@ -217,7 +218,8 @@ const boardsGet = defineKanbanOp({
     const ctx = kanbanCtxOf(actor);
     const board = await getBoardFor(ctx, kanbanActorOf(actor), params.id!);
     const [starred, watch, units] = await Promise.all([isBoardStarred(ctx, board.id), boardWatchState(ctx, board.id, []), unitNamesOf(ctx.tenantId, [board.unitId])]);
-    const can = boardViewerCan(actor, board.role, board.status === "ARCHIVED");
+    const archived = board.status === "ARCHIVED";
+    const can = boardViewerCan(actor, board.role, archived);
     const hr = viaAssistant(actor) ? await hrCardIds(ctx, [board.id]) : undefined; // K3h: `hr-cards.ts`
     const cardsOf = (c: (typeof board.columns)[number]) => (hr ? hrRowsLast(c.cards, (x) => hr.has(x.id)) : c.cards);
     return {
@@ -225,8 +227,9 @@ const boardsGet = defineKanbanOp({
       unitName: board.unitId ? (units.get(board.unitId) ?? null) : null,
       role: board.role,
       watching: ctx.actorUserId ? watch.board : null,
-      viewerCan: can && { ...can, ...boardMenuCan(actor, board.role), ...boardArchiveCan(actor, board.role, board.status === "ARCHIVED") },
-      columns: board.columns.map((c) => ({ ...columnRow(c), cards: cardsOf(c).map(cardRow) })),
+      viewerCan: can && { ...can, ...boardMenuCan(actor, board.role, archived), ...boardArchiveCan(actor, board.role, archived) },
+      // K3l: หัวบอร์ดในคลังยังเปิดได้ (แอปใช้บอกสถานะ + ปุ่มกู้) แต่ไม่ส่งการ์ด — เท่าคำสั่งอ่านการ์ดอื่น · `cardCount` ยังบอกจำนวน
+      columns: board.columns.map((c) => ({ ...columnRow(c), cards: archived ? [] : cardsOf(c).map(cardRow) })),
     };
   },
 });

@@ -143,7 +143,7 @@ export const KANBAN_RISK: RiskTable = {
 
     // ── ป้าย · ขั้นตอน · ความเห็น · ไฟล์ ──
     "labels.list": read(),
-    "labels.create": pair("labels.delete", "ป้ายใหม่ยังไม่มีการ์ดใช้"),
+    "labels.create": pair(["undo", "labels.delete"], "ป้ายใหม่ยังไม่มีการ์ดใช้ — ผู้แก้ไขย้อนด้วย undoToken · ลบเองต้องเป็นผู้ดูแลบอร์ด"),
     "labels.update": { ...self("labels.update", "สี ส่งค่าเดิมกลับได้"), byInput: text("name") },
     "labels.delete": forever("ลบถาวร และหลุดจากการ์ดทุกใบ"),
     "checklists.create": pair("checklists.delete", "ชุดใหม่ ลบได้"),

@@ -341,7 +341,7 @@ export async function listMyChecklistItems(ctx: KanbanCtx, userId: string): Prom
       tenantId: ctx.tenantId,
       assigneeUserId: userId,
       done: false,
-      checklist: { card: { systemId: ctx.systemId, status: "ACTIVE", board: visibleBoardsWhere(callerActor) } },
+      checklist: { card: { systemId: ctx.systemId, status: "ACTIVE", board: { status: "ACTIVE", ...visibleBoardsWhere(callerActor) } } },
     },
     orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
     include: { checklist: { include: { card: { select: { id: true, title: true, cardNo: true, boardId: true } } } } },

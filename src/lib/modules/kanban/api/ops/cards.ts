@@ -52,6 +52,7 @@ import { completeCard, issueArchiveUndoToken, issueCardSetUndoToken, issueMoveTo
 import { describeRecurrence, setCardRecurrence } from "../../recurrence";
 import { hrCardIds, hrRowsLast } from "../../hr-cards";
 import type { CardSetUndo, CardTrail } from "../../undo-set";
+import { assertNotShelved } from "../../open-board";
 import { assigneesWhoCannotOpen } from "../../watch";
 import { KANBAN_LIMITS } from "../../limits";
 import { descriptionFromInput } from "../../sanitize";
@@ -156,7 +157,7 @@ export function taskViewerCan(actor: ApiActor, role: BoardRole): Pick<CardViewer
 /** สิทธิ์ระดับบอร์ด (`boards.get` · `boards.list`) */
 export function boardViewerCan(actor: ApiActor, role: BoardRole, archived: boolean): { moveCard: boolean; createCard: boolean } | null {
   if (callerUnknown(actor)) return null;
-  return { moveCard: isEditor(role) && callerMay(actor, cardsMove), createCard: !archived && isEditor(role) && callerMay(actor, cardsCreate) };
+  return { moveCard: !archived && isEditor(role) && callerMay(actor, cardsMove), createCard: !archived && isEditor(role) && callerMay(actor, cardsCreate) };
 }
 
 /** บทบาท + สิทธิ์ที่แนบกับคำตอบอ่านการ์ด */
@@ -953,20 +954,31 @@ const undoOp = defineKanbanOp({
   // เท่าปุ่ม "เลิกทำ" บนเว็บ: ชั้น 1 แค่อ่านบอร์ดได้ — ด่านจริงคือเจ้าของ token + บทบาท EDITOR ใน moveCard/restoreCard
   action: "kanban.board.read",
   summary:
-    "Undo completing, archiving or moving a card, moving it to another board, or a whole bulk change (`restored` counts the cards taken back; `skipped` lists cards somebody changed since, which are left alone), with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. A key also needs the scope of the command being undone: kanban.card.move for complete, kanban.card.delete for archive, kanban.card.move, kanban.card.create and kanban.card.delete for a move to another board (people need these too).",
+    "Undo completing, archiving or moving a card, moving it to another board, creating a label nobody used yet, or a whole bulk change (`restored` counts the cards taken back; `skipped` lists cards somebody changed since, which are left alone), with the `undoToken` that call returned. Works once, within 5 minutes, and only for the user it was issued to; otherwise 409 `state_conflict`. A key also needs the scope of the command being undone: kanban.card.move for complete, kanban.card.delete for archive, kanban.card.move, kanban.card.create and kanban.card.delete for a move to another board (people need these too), kanban.label.manage for a label. 409 when the board of the card is archived; the token stays valid.",
   label: "เลิกทำ",
   // tool: UNDO_TOOL,
-  input: z.object({ token: z.string().min(1).max(100).describe("`undoToken` from POST /cards/{id}/complete, POST /cards/{id}/move, POST /cards/{id}/move-to-board, DELETE /cards/{id} or the two bulk calls.") }).strict(),
+  input: z.object({ token: z.string().min(1).max(100).describe("`undoToken` from POST /cards/{id}/complete, POST /cards/{id}/move, POST /cards/{id}/move-to-board, DELETE /cards/{id}, POST /boards/{id}/labels or the two bulk calls.") }).strict(),
   test: "NK2A-13.S1",
   async handler({ actor, input }) {
-    const res = await undoDetailed(kanbanCtxOf(actor), input.token, (kind, payload) => {
+    const ctx = kanbanCtxOf(actor);
+    const res = await undoDetailed(ctx, input.token, async (kind, payload) => {
+      if (kind === "label.create") {
+        if (!actor.can(LABEL_ACTION)) throw nothingWritten(new ApiError(403, "scope_missing", actor.denyMessageTh ?? LABEL_DENY_TH, "Undoing this needs the permission of the command being undone.", `ต้องการสิทธิ์ ${LABEL_ACTION}`));
+        return;
+      }
       if (kind === "card.moveToBoard") assertMayMoveToBoard(actor);
       else if (kind === "card.archive" || kind === "card.complete") assertKeyScope(actor, kind === "card.archive" ? "kanban.card.delete" : "kanban.card.move");
       else assertMayUndoSet(actor, kind, payload);
+      // K3l: บอร์ดในคลัง = 409 ก่อน token ถูกใช้ — กู้บอร์ดแล้วยังย้อนได้ (ถ้ายังไม่หมดเวลา)
+      const p = payload as { cardId?: string; boardId?: string } | null;
+      await boardOpenOrRetry(async () => {
+        if (p?.cardId) await assertNotShelved(ctx, "card", p.cardId, "EDITOR");
+        if (p?.boardId) await assertNotShelved(ctx, "board", p.boardId, "EDITOR");
+      });
     });
     if (res.ok) return res;
     if (res.code === "MOVE_REJECTED") {
-      throw new ApiError(409, "state_conflict", `เลิกทำไม่ได้ — ${res.message}`, "The card could not be moved back to its previous place. Move it with POST /cards/{id}/move or /move-to-board instead.");
+      throw new ApiError(409, "state_conflict", `เลิกทำไม่ได้ — ${res.message}`, "It could not be taken back: something changed since. A card that could not go back to its previous place can be moved with POST /cards/{id}/move or /move-to-board instead.");
     }
     throw new ApiError(409, "state_conflict", "เลิกทำไม่ได้แล้ว (อาจใช้ไปแล้วหรือหมดเวลา)", "This undo token is unknown, expired, already used or not yours.");
   },

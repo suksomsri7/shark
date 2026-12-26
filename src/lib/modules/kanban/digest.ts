@@ -88,12 +88,13 @@ const cardIdOf = (body: string): string => [...body.matchAll(/[?&]card=([\w-]+)/
 
 /**
  * ใบเตือนกำหนดส่งที่ผู้รับเปิดการ์ดไม่ได้แล้ว (K3k) — ใบออกตอนที่ยังเปิดได้ แต่ถูกเอาออกจากบอร์ดก่อนรอบอีเมล ⇒ ไม่ส่งชื่อการ์ดตามไป
+ * บอร์ดถูกเก็บเข้าคลังก่อนรอบอีเมลก็เช่นกัน (K3l)
  * เฉพาะใบเตือนกำหนดส่ง: ใบ "ได้รับมอบหมาย" ถึงคนนอกบอร์ดโดยตั้งใจ (หัวไฟล์ `watch.ts`)
  */
 async function closedDueNotices(tenantId: string, actor: KanbanActor, items: readonly { id: string; title: string; body: string }[]): Promise<Set<string>> {
   const due = items.filter((i) => i.title === DUE_NOTICE.soon || i.title === DUE_NOTICE.overdue).map((i) => ({ id: i.id, cardId: cardIdOf(i.body) }));
   if (due.length === 0) return new Set();
-  const open = await prisma.kanbanCard.findMany({ where: { tenantId, id: { in: due.map((d) => d.cardId) }, board: visibleBoardsWhere(actor) }, select: { id: true } });
+  const open = await prisma.kanbanCard.findMany({ where: { tenantId, id: { in: due.map((d) => d.cardId) }, board: { status: "ACTIVE", ...visibleBoardsWhere(actor) } }, select: { id: true } });
   const seen = new Set(open.map((c) => c.id));
   return new Set(due.filter((d) => !seen.has(d.cardId)).map((d) => d.id));
 }
