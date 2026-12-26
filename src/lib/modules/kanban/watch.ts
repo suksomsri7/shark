@@ -12,6 +12,7 @@
 //    ยกเว้น **ผู้รับผิดชอบ**: คนที่ถูกมอบหมายงานได้แจ้งเตือนเสมอ (แบบเดียวกับ `notifyCardAssigned`
 //    ที่แจ้งพนักงานทุกคนของร้านที่ถูกมอบหมาย ไม่ว่าจะเป็นสมาชิกบอร์ดหรือไม่ — งานของเขาคือของเขา)
 //    K3k: ใบเตือนกำหนดส่ง (ใกล้ถึง/เลยกำหนด) **ไม่**ยกเว้น — ผู้รับผิดชอบที่เปิดบอร์ดไม่ได้แล้วไม่ได้ใบ (เปิดใบสะท้อนได้ = ได้ ลิงก์ไปใบสะท้อน · `dueAudience`)
+//    K3k-R2 (มติเจ้าของ): ใบเตือนกำหนดส่งนับเฉพาะผู้ติดตาม **การ์ดใบนั้นโดยตรง** — ติดตามคอลัมน์/บอร์ดได้ข่าวอื่นครบ (ความเห็น/ย้าย/เก็บ) แต่ไม่ได้ใบนี้
 //    K3k-R1: คนที่ถูกถอนสิทธิ์จากร้านไม่ได้อะไรเลยทุกกรณี — กรองซ้ำที่จุดส่งร่วม `notify.ts` `notifyKanbanUsers`
 
 import type { Role } from "@prisma/client";
@@ -174,15 +175,16 @@ export async function notifiableWatchersForCard(ctx: KanbanCtx, cardId: string):
 
 // ───────────────────────── ผู้รับใบเตือนกำหนดส่ง (K3k · R1) ─────────────────────────
 
-export type DueCard = { id: string; systemId: string; boardId: string; columnId: string; assigneeUserId: string | null; createdById: string | null };
+export type DueCard = { id: string; systemId: string; boardId: string; assigneeUserId: string | null; createdById: string | null };
 /** ใบที่ผู้รับกลุ่มนี้เปิดได้: ตัวการ์ดเอง หรือใบสะท้อนของมัน — ลิงก์ในใบเตือนต้องเป็นของใบนี้เท่านั้น */
 export type DueSeat = { cardId: string; boardId: string; userIds: string[] };
-/** `asked` = คนที่ควรได้ก่อนกรองสิทธิ์ (ว่าง = การ์ดนี้ไม่มีใครให้เตือนเลย) · `seats` ว่าง = ไม่มีใครเปิดได้ตอนนี้ */
-export type DueAudience = { asked: string[]; seats: DueSeat[] };
+/** `asked` = คนที่ควรได้ก่อนกรองสิทธิ์ (ว่าง = การ์ดนี้ไม่มีใครให้เตือนเลย) · `owners` = ส่วนที่ไม่ใช่ผู้ติดตาม (payload ของ event) · `seats` ว่าง = ไม่มีใครเปิดได้ตอนนี้ */
+export type DueAudience = { asked: string[]; owners: string[]; seats: DueSeat[] };
 
 /**
  * ใครได้ใบเตือนกำหนดส่งของการ์ดเหล่านี้ (ร้านเดียวกัน) — อ่านเป็นก้อน ไม่ใช่ต่อการ์ด
- * - `overdue` = ผู้รับผิดชอบ + ผู้ติดตาม (การ์ด/คอลัมน์/บอร์ด) · `soon` = ผู้รับผิดชอบ ไม่มีเลย = ผู้สร้างการ์ด
+ * - ผู้รับผิดชอบ + คนที่ติดตาม **การ์ดใบนี้โดยตรง** ทั้ง `overdue` และ `soon` · `soon` ที่ไม่มีผู้รับผิดชอบเลย = ผู้สร้างการ์ดแทน (เขาตั้งเตือนให้ตัวเอง)
+ * - 🔴 K3k-R2 (มติเจ้าของ 26 ธ.ค.): ผู้ติดตามคอลัมน์/บอร์ด **ไม่ได้** — ไม่อย่างนั้นอีเมลท่วม · ข่าวเรื่องอื่นของเขาอยู่ที่ `cardCandidates` ห้ามรวมสองตัวนี้เข้าด้วยกัน
  * - ต้องเป็นพนักงานที่ยังใช้งาน และเปิดบอร์ดของการ์ดได้ตอนส่ง
  * - 🔴 L2 (มติผู้คุม): **ผู้รับผิดชอบ**ที่เปิดต้นฉบับไม่ได้แต่เปิดใบสะท้อนได้ = ได้ใบ โดยชี้ไปใบสะท้อน — ห้ามมีรหัส/ชื่อของบอร์ดต้นฉบับในใบ
  *   ใบสะท้อนที่เก็บหรือปิดงานไปแล้วไม่นับ (ฝั่งเขาจบแล้ว · ปิดใบสะท้อนไม่ปิดต้นฉบับ) · ผู้ติดตามไม่ได้ทางนี้: เขาติดตามต้นฉบับที่ถูกปิดไปแล้ว
@@ -193,19 +195,7 @@ export async function dueAudience(tenantId: string, cards: readonly DueCard[], k
   const uniq = (v: string[]) => [...new Set(v)];
   const [assigneeRows, watchRows, boards, mirrors] = await Promise.all([
     prisma.kanbanCardAssignee.findMany({ where: { tenantId, cardId: { in: ids } }, select: { cardId: true, userId: true } }),
-    kind === "overdue"
-      ? prisma.kanbanWatcher.findMany({
-          where: {
-            tenantId,
-            OR: [
-              { targetType: "CARD", targetId: { in: ids } },
-              { targetType: "COLUMN", targetId: { in: uniq(cards.map((c) => c.columnId)) } },
-              { targetType: "BOARD", targetId: { in: uniq(cards.map((c) => c.boardId)) } },
-            ],
-          },
-          select: { targetType: true, targetId: true, userId: true },
-        })
-      : [],
+    prisma.kanbanWatcher.findMany({ where: { tenantId, targetType: "CARD", targetId: { in: ids } }, select: { targetId: true, userId: true } }),
     prisma.kanbanBoard.findMany({ where: { tenantId, id: { in: uniq(cards.map((c) => c.boardId)) } }, select: { id: true, ...BOARD_GATE } }),
     prisma.kanbanCard.findMany({
       where: { tenantId, mirrorOfId: { in: ids }, status: "ACTIVE", completedAt: null, board: { status: "ACTIVE" } },
@@ -215,15 +205,13 @@ export async function dueAudience(tenantId: string, cards: readonly DueCard[], k
   ]);
   const plan = cards.map((card) => {
     const assignees = uniq([...assigneeRows.filter((r) => r.cardId === card.id).map((r) => r.userId), ...(card.assigneeUserId ? [card.assigneeUserId] : [])]);
-    const others = kind === "overdue"
-      ? watchRows.filter((w) => w.targetId === (w.targetType === "CARD" ? card.id : w.targetType === "COLUMN" ? card.columnId : card.boardId)).map((w) => w.userId)
-      : assignees.length === 0 && card.createdById ? [card.createdById] : [];
-    return { card, assignees, asked: uniq([...assignees, ...others]) };
+    const owners = kind === "soon" && assignees.length === 0 && card.createdById ? [card.createdById] : assignees;
+    return { card, assignees, owners, asked: uniq([...owners, ...watchRows.filter((w) => w.targetId === card.id).map((w) => w.userId)]) };
   });
   const everyone = uniq(plan.flatMap((p) => p.asked));
   const staff = new Map((everyone.length ? await activeStaff(tenantId, everyone) : []).map((m) => [m.userId, m]));
   const boardOf = new Map(boards.map((b) => [b.id, b]));
-  return new Map(plan.map(({ card, assignees, asked }) => {
+  return new Map(plan.map(({ card, assignees, owners, asked }) => {
     const seats = new Map<string, DueSeat>();
     const own = boardOf.get(card.boardId);
     for (const userId of asked) {
@@ -237,7 +225,7 @@ export async function dueAudience(tenantId: string, cards: readonly DueCard[], k
       seat.userIds.push(userId);
       seats.set(at.id, seat);
     }
-    return [card.id, { asked, seats: [...seats.values()] }];
+    return [card.id, { asked, owners, seats: [...seats.values()] }];
   }));
 }
 

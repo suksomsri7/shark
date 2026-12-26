@@ -10,6 +10,7 @@
 //    - เลยกำหนด = วันละครั้งต่อการ์ด ⇒ กันซ้ำที่ `OutboxEvent.idempotencyKey` ของวันไทยนั้น
 //      (ไม่มีคอลัมน์ให้ claim และไม่ควรเพิ่ม — สถานะ "เลยกำหนด" อยู่ได้หลายวันติดกัน)
 
+import type { Prisma } from "@prisma/client";
 import { logOps } from "@/lib/core/ops";
 import { emitOutbox } from "@/lib/core/outbox";
 import { scheduleDrain } from "@/lib/outbox-consumers";
@@ -81,6 +82,20 @@ async function eachCard<T extends SweepCard>(kind: "soon" | "overdue", cards: re
   }
 }
 
+/**
+ * ธุรกรรม "บันทึกกันซ้ำ" ของการ์ดหนึ่งใบ — `true` = เราเป็นคนบันทึก จึงเป็นคนส่ง
+ * ชนดัชนีไม่ซ้ำ (P2002) = cron อีกตัวบันทึกไประหว่างที่เราอ่านว่า "ยังไม่มี" ⇒ เขาทำแล้ว ไม่ใช่ความล้มเหลว ไม่ลง log ERROR (K3k-R2 N3)
+ * ครอบเฉพาะธุรกรรมนี้ — error ของขั้นอื่นยังนับเป็นล้มตามเดิม
+ */
+async function firstToMark(run: (tx: Prisma.TransactionClient) => Promise<boolean>): Promise<boolean> {
+  try {
+    return await prisma.$transaction(run);
+  } catch (e) {
+    if ((e as { code?: unknown } | null)?.code === "P2002") return false;
+    throw e;
+  }
+}
+
 /** ส่งใบเตือน 1 เรื่อง — คนละใบต่อ "ใบที่เปิดได้" (ต้นฉบับ/ใบสะท้อน) เพราะลิงก์ต่างกัน · เรียกหลังบันทึกกันซ้ำแล้ว นอกธุรกรรม */
 async function sendDue(kind: "soon" | "overdue", card: SweepCard, seats: DueSeat[], text: string): Promise<void> {
   for (const seat of seats) {
@@ -120,7 +135,6 @@ export async function sweepDueSoonReminders(now: Date = new Date(), opts: SweepO
       tenantId: true,
       systemId: true,
       boardId: true,
-      columnId: true,
       title: true,
       dueAt: true,
       reminderMinutesBefore: true,
@@ -137,14 +151,14 @@ export async function sweepDueSoonReminders(now: Date = new Date(), opts: SweepO
   let emitted = false;
   for (const group of groupsOf(ready)) {
     await eachCard("soon", group, async (card, who, title) => {
-      // ไม่มีผู้รับผิดชอบและไม่รู้ผู้สร้าง → ข้ามทั้งใบ (ไม่นับว่าเตือนแล้ว — วันหน้ามีคนรับแล้วจะได้เตือน)
+      // ไม่มีผู้รับผิดชอบ ไม่รู้ผู้สร้าง และไม่มีใครติดตามการ์ด → ข้ามทั้งใบ (ไม่นับว่าเตือนแล้ว — วันหน้ามีคนรับแล้วจะได้เตือน)
       if (who.asked.length === 0) return;
       const dueAt = card.dueAt!;
       const reachable = who.seats.length > 0;
       // L3: มีชื่อคนแต่ไม่มีใครเปิดได้ตอนนี้ = ยังไม่นับว่าเตือนแล้ว เชิญกลับทันเวลาก็ได้ใบ (event ยังออกครั้งเดียวต่อกำหนดส่งเหมือนเดิม)
       //     เลยกำหนดเกิน 1 วันแล้วยังไม่มีใครเปิดได้ = ปิดใบ (รอบ "เลยกำหนด" ดูแลต่อ) ไม่ให้กินเพดาน BATCH ของทุกร้านตลอดไป
       const settle = reachable || nowMs > dueAt.getTime() + DAY_MS;
-      const won = await prisma.$transaction(async (tx) => {
+      const won = await firstToMark(async (tx) => {
         if (settle) {
           // 🔴 claim ต่อใบ: นับเฉพาะรอบที่ "แย่งได้จริง" (count = 1) — cron 2 ตัวชนกันจะมีตัวเดียวที่ได้ 1 · ธุรกรรมเดียวกับ event ⇒ ล้ม = คืนสิทธิ์
           const claim = await tx.kanbanCard.updateMany({ where: { id: card.id, reminderSentAt: null }, data: { reminderSentAt: now } });
@@ -155,7 +169,7 @@ export async function sweepDueSoonReminders(now: Date = new Date(), opts: SweepO
           systemId: card.systemId,
           type: "kanban.card.due_soon",
           idempotencyKey: `kanban.due_soon.${card.id}.${dueAt.toISOString()}`,
-          payload: { cardId: card.id, boardId: card.boardId, dueAt: dueAt.toISOString(), assigneeUserIds: who.asked },
+          payload: { cardId: card.id, boardId: card.boardId, dueAt: dueAt.toISOString(), assigneeUserIds: who.owners },
         });
         return true;
       });
@@ -175,9 +189,9 @@ export async function sweepDueSoonReminders(now: Date = new Date(), opts: SweepO
 /**
  * แจ้ง "เลยกำหนดส่ง" วันละครั้งต่อการ์ด (เกาะ `runDailyCron`) · คืนจำนวนการ์ดที่ยิงใหม่วันนี้
  *
- * ผู้รับ = ผู้รับผิดชอบ + ผู้ติดตาม (การ์ด/คอลัมน์/บอร์ด) ที่ยังเปิดการ์ดได้ตอนส่ง — `watch.dueAudience` (K3k · มติเจ้าของ 26 ธ.ค. แทน D20)
+ * ผู้รับ = ผู้รับผิดชอบ + คนที่ติดตามการ์ดใบนั้นโดยตรง ที่ยังเปิดการ์ดได้ตอนส่ง — `watch.dueAudience` (K3k · มติเจ้าของ 26 ธ.ค. แทน D20)
  * 🔴 ผู้ดูแลบอร์ด/เจ้าของร้านไม่ได้เพราะตำแหน่ง: ผู้สร้างบอร์ดมีชื่อเป็นผู้ดูแลเสมอ (K3d) เจ้าของร้านจึงเคยได้ใบของทุกงานทุกวัน
- *    อยากรู้ทั้งบอร์ด = กด "ติดตามบอร์ด" เอง · ไม่มีผู้รับ = ไม่มีใบ แต่ event ยังออก (กฎอัตโนมัติ/เว็บฮุคของร้าน)
+ *    ติดตามคอลัมน์/ทั้งบอร์ดก็ไม่ได้ (K3k-R2: "ไม่อย่างนั้นอีเมลจะท่วม") — อยากได้ใบไหน = ติดตามการ์ดใบนั้น · ไม่มีผู้รับ = ไม่มีใบ แต่ event ยังออก (กฎอัตโนมัติ/เว็บฮุคของร้าน)
  * 🔴 ไม่ push (§7.4): เลยกำหนดคือสถานะที่อยู่ต่อเนื่อง ไม่ใช่เหตุการณ์ที่ต้องปลุกคนตอนตี 3
  */
 export async function sweepOverdue(now: Date = new Date(), opts: SweepOpts = {}): Promise<number> {
@@ -196,7 +210,6 @@ export async function sweepOverdue(now: Date = new Date(), opts: SweepOpts = {})
       tenantId: true,
       systemId: true,
       boardId: true,
-      columnId: true,
       title: true,
       dueAt: true,
       assigneeUserId: true,
@@ -215,7 +228,7 @@ export async function sweepOverdue(now: Date = new Date(), opts: SweepOpts = {})
       const dueAt = card.dueAt!;
       const overdueDays = Math.max(1, Math.round((todayStartMs - bkkDayStartMs(dueAt.getTime())) / DAY_MS));
       const mark = { tenantId_idempotencyKey: { tenantId: card.tenantId, idempotencyKey: keyOf(card.id) } };
-      const won = await prisma.$transaction(async (tx) => {
+      const won = await firstToMark(async (tx) => {
         if (await tx.outboxEvent.findUnique({ where: mark, select: { id: true } })) return false; // cron อีกตัวเพิ่งทำใบนี้ไป
         await emitOutbox(tx, {
           tenantId: card.tenantId,
