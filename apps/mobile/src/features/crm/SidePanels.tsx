@@ -7,15 +7,18 @@ import { CompanyBody } from "./CompanyBody";
 import { CompanySheets } from "./CompanySheets";
 import { ContactBody } from "./ContactBody";
 import { ContactSheets } from "./ContactSheets";
-import { DealBody } from "./DealBody";
+import { DealBody, DealFoot } from "./DealBody";
 import { DealPanel, useDealPanel } from "./DealPanel";
+import { DealSheets } from "./DealSheets";
+import { LinesBody } from "./LinesBody";
 import { MoveSheets } from "./MoveSheets";
+import { TimelineBody } from "./TimelineBody";
 import { useCompany } from "./useCompany";
 import { useContact } from "./useContact";
 import { useDeal } from "./useDeal";
 import type { CrmNav } from "./useNav";
 
-type Open = { kind: "deal" | "contact" | "company"; id: string };
+type Open = { kind: "deal" | "contact" | "company"; id: string; /** จอย่อยของใบนั้น (ไม่มี = ตัวใบเอง) */ view?: "lines" | "timeline" };
 
 export function useSidePanels({ sys, tenantId, who, wide, nav }: { sys: string | null; tenantId: string; who: string; wide: boolean; nav: CrmNav }) {
   const panel = useDealPanel<Open>();
@@ -32,19 +35,20 @@ export function useSidePanels({ sys, tenantId, who, wide, nav }: { sys: string |
   const deal = useDeal({ dealId: idOf("deal"), sys, tenantId, onGone: close });
 
   /** แตะแถวในรายการ */
-  const open = (x: Open) => {
+  const open = (x: Pick<Open, "kind" | "id">) => {
     if (!wide) return nav[x.kind](x.id);
     setTrail([]);
     show(x);
   };
   // ลิงก์ในแผง = เปลี่ยนเนื้อในแผง
   const inside = useMemo<CrmNav>(() => {
-    const go = (kind: Open["kind"]) => (id: string) => {
-      if (item && item.kind === kind && item.id === id) return;
+    const to = (x: Open) => {
+      if (item && item.kind === x.kind && item.id === x.id && item.view === x.view) return;
       if (item) setTrail((x) => (x[x.length - 1] === item ? x : [...x, item])); // แตะลิงก์รัวก่อนจอวาดใหม่ = ใบเดิมเข้าประวัติครั้งเดียว
-      show({ kind, id });
+      show(x);
     };
-    return { ...nav, deal: go("deal"), contact: go("contact"), company: go("company") };
+    const go = (kind: Open["kind"]) => (id: string) => to({ kind, id });
+    return { ...nav, deal: go("deal"), contact: go("contact"), company: go("company"), lines: (id) => to({ kind: "deal", id, view: "lines" }), timeline: (x) => to({ ...x, view: "timeline" }) };
   }, [nav, item, show]);
   const back = () => {
     const last = trail[trail.length - 1];
@@ -54,11 +58,15 @@ export function useSidePanels({ sys, tenantId, who, wide, nav }: { sys: string |
   };
 
   let body: ReactNode = null;
-  if (item?.kind === "contact") body = <ContactBody key={item.id} ctl={contact} wide={wide} nav={inside} onClose={back} />;
+  const at = (item?.kind === "deal" ? deal : contact).scope?.systemId ?? sys;
+  if (item?.view === "timeline" && item.kind === "deal") body = <TimelineBody key={`t:${item.id}`} of={{ kind: "deal", id: item.id }} sys={at} tenantId={tenantId} wide={wide} moves={deal.data?.deal.history} rev={deal.noted} bar={deal.bar} onCloseBar={deal.closeBar} foot={deal.data ? <DealFoot ctl={deal} data={deal.data} wide={wide} /> : undefined} onClose={back} />;
+  else if (item?.view === "timeline" && item.kind === "contact") body = <TimelineBody key={`t:${item.id}`} of={{ kind: "contact", id: item.id }} sys={at} tenantId={tenantId} wide={wide} bar={contact.bar} onCloseBar={contact.closeBar} onClose={back} />;
+  else if (item?.view === "lines") body = <LinesBody key={`l:${item.id}`} ctl={deal} wide={wide} onClose={back} />;
+  else if (item?.kind === "contact") body = <ContactBody key={item.id} ctl={contact} wide={wide} nav={inside} onClose={back} />;
   else if (item?.kind === "company") body = <CompanyBody key={item.id} ctl={company} wide={wide} nav={inside} onClose={back} />;
-  else if (item?.kind === "deal") body = <DealBody key={item.id} ctl={deal} wide={wide} onClose={back} onOpenContact={inside.contact} />;
+  else if (item?.kind === "deal") body = <DealBody key={item.id} ctl={deal} wide={wide} nav={inside} onClose={back} />;
 
-  const sheetOpen = !!contact.sheet || !!company.sheet || !!deal.ask;
+  const sheetOpen = !!contact.sheet || !!company.sheet || !!deal.ask || !!deal.sheet;
   return {
     open,
     /** แผงเปิดอยู่ (แท็บเล็ต) */
@@ -80,6 +88,7 @@ export function useSidePanels({ sys, tenantId, who, wide, nav }: { sys: string |
       <>
         <ContactSheets ctl={contact} nav={inside} />
         <CompanySheets ctl={company} />
+        <DealSheets ctl={deal} />
         <MoveSheets ask={deal.ask} scope={deal.scope} onConfirm={deal.confirm} onClose={deal.closeAsk} />
       </>
     ),
