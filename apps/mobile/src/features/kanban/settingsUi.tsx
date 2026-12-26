@@ -16,8 +16,9 @@ import { LIST_MAX } from "./panel";
 import type { SetData } from "./settingsStore";
 import { UndoBar } from "./sheets";
 import { KbTopBar } from "./TopBar";
-import { AddFab, CTA_H, KbLoadError, LIST_PAD, TOAST_BOTTOM } from "./ui";
-import { ShelfBars, ShelvedNote, useOpenBoard } from "./shelfUi";
+import { AddFab, KbLoadError, LIST_PAD, TOAST_BOTTOM } from "./ui";
+import { SHELVED_BAR, ShelfBars, ShelvedNote } from "./Shelved";
+import { useOpenBoard } from "./shelfUi";
 import { useSettings, type SettingsCtl } from "./useSettings";
 import { useShelf } from "./useShelf";
 
@@ -60,13 +61,13 @@ export function SettingsScreen({ boardId, sys, activeTenantId, screen, parts, ti
           {!data ? (
             <View style={styles.state}>{ctl.error ? <KbLoadError testID={`kanban.${screen}.load-error`} fail={ctl.error} onRetry={() => void ctl.store.load()} /> : <Loading testID={`kanban.${screen}.loading`} />}</View>
           ) : gone ? (
-            <ShelvedNote board={{ id: boardId, name: data.name, systemId: sys }} restore={data.canRestore ?? null} ctl={shelf} />
+            <ShelvedNote board={{ id: boardId, name: data.name, systemId: sys }} restore={data.canRestore ?? null} ctl={shelf} onRefresh={() => ctl.store.load()} />
           ) : (
             <ScrollView testID={`kanban.${screen}.body`} style={styles.root} contentContainerStyle={[styles.page, { paddingBottom: canAdd ? LIST_PAD : 40 }]} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={ctl.refreshing} onRefresh={() => void ctl.refresh()} tintColor={c.textMuted} />}>
               {children(ctl, data)}
             </ScrollView>
           )}
-          <ShelfBars ctl={shelf} bottom={canAdd ? TOAST_BOTTOM : gone ? CTA_BOTTOM + 2 * (CTA_H + 10) : CTA_BOTTOM} onOpen={openBoard}>
+          <ShelfBars ctl={shelf} bottom={canAdd ? TOAST_BOTTOM : gone ? SHELVED_BAR : CTA_BOTTOM} onOpen={openBoard}>
             <UndoBar stacked screen={screen} bar={ctl.bar} canUndo={false} onUndo={() => {}} onClose={ctl.closeBar} wide={false} bottom={0} />
           </ShelfBars>
         </View>

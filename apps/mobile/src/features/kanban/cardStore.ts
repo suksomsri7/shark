@@ -78,7 +78,7 @@ export type CardCan = Record<CardGroup, boolean> & { complete: boolean; people: 
 export const blindMirror = (k: CardInfo): boolean => k.mirror && !k.sourceKnown;
 /** ข้อความที่พิมพ์แล้วยังไม่ได้บันทึก */
 export type Unsent = { title: Kept | null; detail: Kept | null; steps: Pick<KeptStep, "id" | "listId" | "text">[] };
-export type CardData = { card: CardInfo; columns: KbColumn[]; can: CardCan; unsent: Unsent; now: number };
+export type CardData = { card: CardInfo; columns: KbColumn[]; /** บอร์ดของการ์ดอยู่ในคลัง (จาก boards.get): แก้อะไรไม่ได้ จอแสดงข้อความเดียวกับจอบอร์ด · restore null = เซิร์ฟเวอร์รุ่นก่อนไม่บอก */ shelved?: { restore: boolean | null }; can: CardCan; unsent: Unsent; now: number };
 export type Tag = { id: string; name: string };
 /** add/remove = เฉพาะที่ผู้ใช้เปลี่ยน · all = ชุดเต็มหลังแก้ (ทางถอยของเซิร์ฟเวอร์รุ่นก่อนที่ตั้งได้แต่ทั้งชุด) */
 export type SetChange = { all: string[]; add: string[]; remove: string[] };
@@ -170,7 +170,7 @@ export type CardDeps = {
   onLateFail?(cardTitle: string): void;
 };
 
-type Base = { card: CardInfo; columns: KbColumn[]; role: BoardRole; moveOk: boolean; copyOk: boolean; /** เซิร์ฟเวอร์คืนรหัสย้อนของการย้าย (K3f) */ sets: boolean; /** อยู่ในคลังตอนโหลด — `card.viewer` คิดจากสถานะนี้ */ stored: boolean };
+type Base = { shelved?: { restore: boolean | null }; card: CardInfo; columns: KbColumn[]; role: BoardRole; moveOk: boolean; copyOk: boolean; /** เซิร์ฟเวอร์คืนรหัสย้อนของการย้าย (K3f) */ sets: boolean; /** อยู่ในคลังตอนโหลด — `card.viewer` คิดจากสถานะนี้ */ stored: boolean };
 type Apply = (b: Base) => Base;
 /** silent = บอร์ดไม่แสดงสิ่งนี้ (ขั้นตอน ความเห็น) ไม่ต้องให้บอร์ดโหลดใหม่ */
 type Op = { apply: Apply; silent?: boolean; /** ช่องข้อความเดียวกัน อันหลังชนะ */ field?: "title" | "detail"; /** ล้ม = เก็บข้อความที่พิมพ์ไว้ */ keep?: (e: unknown) => void };
@@ -226,7 +226,8 @@ export class CardStore {
   private emit(): void {
     const v = this.view();
     if (!v || !this.alive) return;
-    const edit = v.role === "EDITOR" || v.role === "ADMIN";
+    const live = !v.shelved && !v.card.archived;
+    const edit = !v.shelved && (v.role === "EDITOR" || v.role === "ADMIN");
     const w = v.card.viewer; // รู้สิทธิ์จริงตั้งแต่แรก · ไม่มี = เดาจากบทบาท แล้วปิดเมื่อถูกปฏิเสธ
     const ok = (g: CardGroup, may: keyof CardViewer) => edit && (!w || w[may] === true) && !v.card.archived && !this.denied.has(g);
     const move = ok("move", "move") && (!!w || v.moveOk);
@@ -236,11 +237,12 @@ export class CardStore {
     const steps = ok("edit", "update") && !blindMirror(v.card);
     // ใบสะท้อน: สำเนาจะได้แต่เปลือก (เนื้อหาอยู่ที่ต้นฉบับ) ⇒ ไม่มีแถวนี้
     const copy = edit && v.copyOk && !v.card.archived && !v.card.mirror && !this.denied.has("copy") && !!this.deps.api.duplicate;
-    const toBoard = w?.moveToBoard === true && !v.card.archived && !this.denied.has("toBoard") && !!this.deps.api.toBoard;
-    const watch = v.card.watching !== undefined && !v.card.archived && !this.denied.has("watch") && !!this.deps.api.watch;
+    const toBoard = w?.moveToBoard === true && live && !this.denied.has("toBoard") && !!this.deps.api.toBoard;
+    const watch = v.card.watching !== undefined && live && !this.denied.has("watch") && !!this.deps.api.watch;
     this.data = {
       card: v.card,
       columns: v.columns,
+      ...(v.shelved ? { shelved: v.shelved } : {}),
       can: {
         move,
         complete: w ? ok("move", "complete") : move,
@@ -297,7 +299,7 @@ export class CardStore {
     if (at !== this.writes) return this.load(quiet);
     this.unsure = false;
     for (const l of r.card.tags ?? []) this.tags.set(l.name, l.id);
-    this.base = { card: r.card, columns: r.board.columns, role: r.card.role ?? r.board.role, stored: r.card.archived, moveOk: !r.board.viewerCan || r.board.viewerCan.moveCard === true, copyOk: !r.board.viewerCan || r.board.viewerCan.createCard === true, sets: r.board.viewerCan?.bulkUpdate !== undefined };
+    this.base = { ...(r.board.archived ? { shelved: { restore: r.board.viewerCan?.restoreBoard ?? null } } : {}), card: r.card, columns: r.board.columns, role: r.card.role ?? r.board.role, stored: r.card.archived, moveOk: !r.board.viewerCan || r.board.viewerCan.moveCard === true, copyOk: !r.board.viewerCan || r.board.viewerCan.createCard === true, sets: r.board.viewerCan?.bulkUpdate !== undefined };
     this.deps.onLoadError(null);
     this.emit();
   }

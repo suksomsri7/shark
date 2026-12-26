@@ -1,10 +1,10 @@
 // บอร์ดในคลัง (K7e) — รายการบอร์ดที่คนนี้กู้ได้ + คำสั่งกู้ · ไม่แตะ React/เครือข่าย (ข้อสอบ: apps/mobile/qc/kanban-k7e-logic.mjs)
 //   ที่เห็น = ผลโหลดล่าสุด + ที่เพิ่งเก็บเอง (`fresh`) − ที่กดกู้ไปแล้ว (`gone`) ⇒ กู้ล้มก็แค่เอาออกจาก gone
 //   🔴 ผลที่เริ่มอ่านก่อนกู้/เก็บสำเร็จยังเป็นของเก่า ⇒ ล้าง gone/fresh ได้เมื่อผลที่ **เริ่มอ่านหลังจากนั้น** มาถึงเท่านั้น (`clock`)
-//   🔴 เซิร์ฟเวอร์ก่อน K3k ไม่มี boards.archivedList และจับ /boards/archived เป็น "บอร์ดรหัส archived" ⇒ 404 ทุกแบบของทางนี้ = ไม่มีคำสั่ง (ไม่ใช่เฉพาะข้อความของประตู)
+//   🔴 เซิร์ฟเวอร์ก่อน K3k ไม่มี boards.archivedList และจับ /boards/archived เป็น "บอร์ดรหัส archived" ⇒ 404 "ไม่พบบอร์ดนี้" = ไม่มีคำสั่ง · 404 แบบอื่น (ตัวกลางตอบแทน) = ยังไม่รู้ ถามใหม่ครั้งถัดไป
 //   ผลล้มถึงผู้ใช้เสมอ: จออยู่ข้างหน้า = แถบ · ไม่อยู่ = ส่งต่อ (`onLate`)
 import { blockOf, type Block } from "./gate";
-import { inProgress, isUnknownOp, sendKeyed, statusOf, unanswered } from "./net";
+import { codeOf, inProgress, sendKeyed, statusOf, unanswered } from "./net";
 
 export type ShelfRef = { id: string; name: string; systemId: string };
 /** `at`/`by` null = เซิร์ฟเวอร์ไม่รู้ · `cards` = การ์ดที่ยังใช้งานอยู่ในบอร์ด */
@@ -27,11 +27,13 @@ export type ShelfNotice =
 export type ShelfData = { systems: { id: string; label: string }[] | null; rows: ShelfBoard[] | null; error: unknown | null; blocked: Block | null; /** บอร์ดที่กำลังรอผลการกู้ */ busy: readonly string[] };
 export type ShelfDeps = {
   api: ShelfApi;
+  /** จอนี้ดูระบบเดียว · ไม่มี = ทุกระบบของร้าน */
+  only?: string | null;
   newKey(): string;
   sleep(ms: number): Promise<void>;
   /** จอนี้อยู่ข้างหน้าผู้ใช้ไหม */
   front(): boolean;
-  /** ระบบที่เคยถูกปฏิเสธในรอบที่เปิดแอปนี้ */
+  /** ระบบที่เคยถูกปฏิเสธในรอบที่เปิดแอปนี้ · "*" = ทั้งร้าน (ไม่มีคำสั่ง/ขาดสิทธิ์ระดับร้าน) */
   shut(systemId: string): Block | null;
   onShut(systemId: string, why: Block): void;
   onData(d: ShelfData): void;
@@ -39,7 +41,9 @@ export type ShelfDeps = {
   onLate(n: Extract<ShelfNotice, { kind: "failed" }>): void;
   onWritten(boardId: string): void;
 };
-export const shelfBlock = (e: unknown): Block | null => (statusOf(e) === 404 || isUnknownOp(e) ? "missing" : blockOf(e));
+/** คำตอบของ boards.get ในเซิร์ฟเวอร์ก่อน K3k (KanbanNotFoundError) */
+const oldServer = (e: unknown): boolean => statusOf(e) === 404 && codeOf(e) === "not_found" && (e as { detail?: unknown }).detail === "ไม่พบบอร์ดนี้";
+export const shelfBlock = (e: unknown): Block | null => (oldServer(e) ? "missing" : blockOf(e));
 
 export class ShelfStore {
   data: ShelfData = { systems: null, rows: null, error: null, blocked: null, busy: [] };
@@ -71,6 +75,9 @@ export class ShelfStore {
     let systems: { id: string; label: string }[];
     let why: Block | null = null;
     let open = 0;
+    // รู้แล้วว่าปิด = ไม่ถามอะไรเลย แม้แต่รายการระบบ (หน้าแรกถูกสร้างใหม่บ่อย)
+    const shut = this.deps.shut(this.deps.only ?? "*");
+    if (shut) return this.emit({ error: null, blocked: shut });
     try {
       systems = this.data.systems ?? (await this.deps.api.systems());
       const lists = await Promise.all(

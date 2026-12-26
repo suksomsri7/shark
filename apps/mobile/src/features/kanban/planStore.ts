@@ -9,12 +9,14 @@ export type Dates = { startAt?: string | null; dueAt?: string | null };
 /** หนึ่งการตั้งวัน · `to` มีเฉพาะช่องที่เปลี่ยน (ช่องที่ไม่มี = เซิร์ฟเวอร์คงไว้) · `was` = ค่าเดิมของช่องพวกนั้น (การย้อน: ค่าที่เราเพิ่งเขียน) */
 export type Edit = { cardId: string; title: string; to: Dates; was: Dates };
 /** ของจริงของการ์ดก่อนเขียน (cards.get · ใบสะท้อน = ค่าของต้นฉบับ) */
-export type Truth = { startAt: string | null; dueAt: string | null; mirror: boolean };
+export type Truth = { startAt: string | null; dueAt: string | null; mirror: boolean; /** บอร์ดเพิ่งถูกเก็บเข้าคลัง */ shelved?: boolean };
 export type PlanNotice =
   | { kind: "set"; undo: Edit }
   | { kind: "undone"; cardId: string }
   /** งานจากบอร์ดอื่น: ตั้งวันจากที่นี่จะไปทับวันของต้นฉบับ — ไม่ได้ส่งอะไร */
   | { kind: "mirror"; edit: Edit }
+  /** บอร์ดอยู่ในคลังแล้ว — ไม่ได้ส่งอะไร */
+  | { kind: "shelved"; edit: Edit }
   /** วันเริ่มของการ์ด (`start`) อยู่หลังวันที่เลือก — ไม่ได้ส่งอะไร */
   | { kind: "order"; edit: Edit; start: string }
   /** มีคนแก้วันหลังจากเรา — ไม่ได้ย้อน (ไม่ทับของเขา) */
@@ -195,6 +197,7 @@ export class PlanStore<Q, D> {
         // อ่านอย่างเดียว ลองซ้ำได้: เน็ตสะดุดครั้งเดียวไม่ควรทำให้ตั้งวันไม่สำเร็จ · ล้มสองครั้ง = ไม่เขียน (ห้ามเขียนแบบไม่รู้ของจริง)
         const read = () => this.deps.truth!(id);
         const real = await read().catch((x) => (unanswered(x) ? read() : Promise.reject(x)));
+        if (real.shelved) throw new Stop({ kind: "shelved", edit: e });
         if (real.mirror) throw new Stop({ kind: "mirror", edit: e });
         // ย้อนรอบก่อนถึงเซิร์ฟเวอร์แล้วแต่คำตอบหาย = เหมือนสำเร็จ ไม่ต้องเขียนซ้ำ
         const there = back && same(real, e.to);

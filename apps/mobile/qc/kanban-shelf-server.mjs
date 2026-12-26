@@ -138,6 +138,7 @@ export function shotSeed({ now, who = "u1", edit = "" }) {
   s.kanbanLabel = ["ด่วน", "เอกสาร"].map((name, i) => ({ id: `l${i}`, name, color: i ? "BLUE" : "AMBER", sortOrder: i, boardId: "b1", ...T }));
   if (edit === "none") s.kanbanBoard = s.kanbanBoard.filter((b) => b.status === "ACTIVE");
   if (edit === "allGone") s.kanbanBoard = s.kanbanBoard.filter((b) => b.status !== "ACTIVE");
+  if (edit === "last") s.kanbanBoard = s.kanbanBoard.filter((b) => b.id === "b1" || b.status !== "ACTIVE");
   void now; void who;
   return s;
 }

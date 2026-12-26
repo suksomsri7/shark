@@ -14,6 +14,7 @@ import { H2 } from "@/src/features/kanban/cardSheets";
 import { whenText } from "@/src/features/kanban/due";
 import { Blocked } from "@/src/features/kanban/frame";
 import { Empty, List, Sec } from "@/src/features/kanban/HomeBody";
+import { boardsTab } from "@/src/features/kanban/homeTab";
 import { LIST_MAX } from "@/src/features/kanban/panel";
 import { SetRow } from "@/src/features/kanban/settingsUi";
 import type { ShelfBoard } from "@/src/features/kanban/shelfStore";
@@ -54,7 +55,7 @@ function ArchivedBoards({ tenantId, sys }: { tenantId: string; sys: string | nul
   useLateFails(tenantId, ctl.warn); // ผลล้มของจออื่นที่ปิดไปแล้ว
   const { rows, systems, error, blocked } = ctl.data;
   const now = Date.now();
-  const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban", params: { tab: "boards", ...(sys ? { sys } : {}) } }));
+  const back = () => (router.canGoBack() ? router.back() : router.replace(boardsTab(sys)));
   const groups = (systems?.length ?? 0) > 1 ? systems!.map((s) => ({ key: s.id, title: s.label, rows: (rows ?? []).filter((b) => b.systemId === s.id) })).filter((g) => g.rows.length) : [{ key: "all", title: "", rows: rows ?? [] }];
   const picked = rows?.find((b) => b.id === openId) ?? null;
   const close = () => setOpenId(null);

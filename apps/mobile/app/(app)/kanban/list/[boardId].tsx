@@ -22,10 +22,10 @@ import { becomesDone, linesOf, LIST_START, listSections, losesDone, pickActions,
 import { ManySheets, type ManyStep } from "@/src/features/kanban/manySheets";
 import { fabShown, LIST_MAX } from "@/src/features/kanban/panel";
 import { AddCardSheet, MoveSheet, UndoBar } from "@/src/features/kanban/sheets";
-import { ShelfBars, ShelvedNote } from "@/src/features/kanban/shelfUi";
+import { SHELVED_BAR, ShelfBars, ShelvedNote } from "@/src/features/kanban/Shelved";
 import { useKbT, type KbKey } from "@/src/features/kanban/strings";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
-import { AddFab, CTA_H, KbLoadError, KbSheet, LIST_PAD, Opt, PlainIconBtn, TOAST_BOTTOM, useSheetPad } from "@/src/features/kanban/ui";
+import { AddFab, KbLoadError, KbSheet, LIST_PAD, Opt, PlainIconBtn, TOAST_BOTTOM, useSheetPad } from "@/src/features/kanban/ui";
 import { useBoard } from "@/src/features/kanban/useBoard";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useLateFails } from "@/src/features/kanban/useLate";
@@ -234,7 +234,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
         <View style={styles.state}>{b.error ? <KbLoadError testID="kanban.list.load-error" fail={b.error} onRetry={() => void load()} /> : <Loading testID="kanban.list.loading" />}</View>
       ) : gone ? (
         <Animated.View style={[styles.root, col]}>
-          <ShelvedNote board={{ id: boardId, name: data.name, systemId: b.systemId ?? "" }} restore={gone.restore} ctl={shelf} />
+          <ShelvedNote board={{ id: boardId, name: data.name, systemId: b.systemId ?? "" }} restore={gone.restore} ctl={shelf} onRefresh={() => load()} />
         </Animated.View>
       ) : (
         <ListRows
@@ -256,7 +256,7 @@ function ListScreen({ boardId, sys, activeTenantId }: { boardId: string; sys: st
       {fab ? <AddFab testID="kanban.list.add" label={t("addCard")} wide={wide} onPress={() => setAddTo((columns.find((x) => !x.isDoneColumn) ?? columns[0]!).id)} /> : null}
       {showBar ? <PickBar title={t("withPicked", { n: ids.length })} note={tooMany ? t("overMany", { n: max, left: ids.length - max }) : null} rows={tooMany ? [] : actions.map((a) => ({ id: a, title: t(ACTS[a]), go: a !== "done" && a !== "drop", press: () => act(a) }))} onHeight={setBarH} /> : null}
       <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
-        <ShelfBars ctl={shelf} bottom={fab ? TOAST_BOTTOM : gone ? CTA_BOTTOM + 2 * (CTA_H + 10) : CTA_BOTTOM} onOpen={() => {}}>
+        <ShelfBars ctl={shelf} bottom={fab ? TOAST_BOTTOM : gone ? SHELVED_BAR : CTA_BOTTOM} onOpen={() => {}}>
           <UndoBar stacked screen="list" bar={active ? null : b.bar} canUndo={!gone} onUndo={b.undo} onClose={b.closeBar} wide={false} bottom={0} />
         </ShelfBars>
       </Animated.View>

@@ -1,4 +1,4 @@
-// ต่อ ShelfStore เข้ากับ React (K7e) — ใช้สี่ที่: หน้าแรก (ทางเข้า + แถบหลังเก็บ) · บอร์ดในคลัง · จอของบอร์ดที่อยู่ในคลัง · แผ่นถามก่อนเก็บ
+// ต่อ ShelfStore เข้ากับ React (K7e) — ใช้ที่หน้าแรก (ทางเข้า + แถบหลังเก็บ) · บอร์ดในคลัง · จอของบอร์ดที่อยู่ในคลัง (รวมจอการ์ด) · แผ่นถามก่อนเก็บ
 //   แถบของการกู้แยกจากแถบของจอ (วางซ้อนกัน) ⇒ ผลอื่นไม่ทับผลล้ม · ผลล้มค้างจนปิดหรือบอร์ดนั้นกู้สำเร็จ
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
@@ -34,6 +34,7 @@ export function useShelf({ tenantId, sys, list = true, onNews }: { tenantId: str
   const [store] = useState(() => {
     const st: ShelfStore = new ShelfStore({
       api: shelfApi(tenantId, sys),
+      only: sys,
       newKey,
       sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
       front: () => front.current,

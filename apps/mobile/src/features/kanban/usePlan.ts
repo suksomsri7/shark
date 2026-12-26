@@ -33,6 +33,8 @@ function barOf(n: PlanNotice, t: KbT): Omit<Bar<Edit>, "id"> {
       return { text: t("datesBack") };
     case "mirror":
       return { text: t("calMirror", { title: short(n.edit.title) }), bad: true, long: true };
+    case "shelved":
+      return { text: t("calShelved", { title: short(n.edit.title) }), bad: true, long: true };
     case "order":
       return { text: t("calOrder", { title: short(n.edit.title), d: shortDate(dayOfIso(n.start), getLang()) }), bad: true, long: true };
     case "moved":
@@ -48,7 +50,7 @@ function barOf(n: PlanNotice, t: KbT): Omit<Bar<Edit>, "id"> {
 /** ผลล้มของการ์ดหนึ่งใบ · null = ไม่ใช่ผลล้มของการ์ด */
 function failOf(n: PlanNotice, t: KbT): DateFail | null {
   if (n.kind === "set" || n.kind === "undone" || n.kind === "stale") return null;
-  return { cardId: n.edit.cardId, title: n.edit.title, text: barOf(n, t).text, why: n.kind === "failed" ? kbErrorText(n.error) : n.kind === "denied" ? barOf(n, t).text : "", ...(n.kind === "failed" && n.again ? { again: n.again } : {}) };
+  return { cardId: n.edit.cardId, title: n.edit.title, text: barOf(n, t).text, why: n.kind === "failed" ? kbErrorText(n.error) : n.kind === "denied" ? barOf(n, t).text : n.kind === "shelved" ? t("shelfHere") : "", ...(n.kind === "failed" && n.again ? { again: n.again } : {}) };
 }
 
 type Cfg<Q, D> = {
@@ -122,13 +124,18 @@ function usePlan<Q, D>(cfg: Cfg<Q, D>) {
   useEffect(() => {
     store.setAlive(true);
     const again = () => void store.load(true);
+    /** ทั้งบอร์ดถูกเก็บ/กู้: หัวบอร์ดที่จำไว้ (อยู่ในคลังไหม) ก็เก่าแล้ว */
+    const shelf = () => {
+      first.deps.refresh?.();
+      store.forget();
+    };
     // การ์ดบันทึกที่จออื่น/แผงข้าง ๆ · จอบอร์ด/รายการของบอร์ดเดียวกัน · หน้าแรก
-    const offs = [onChanged("card", boardId, again), onChanged("board", boardId, again, store), onChanged("home", boardId, again), onChanged("shelf", boardId, () => store.forget()), onDated((id) => setFails((l) => dropFail(l, id)))];
+    const offs = [onChanged("card", boardId, again), onChanged("board", boardId, again, store), onChanged("home", boardId, again), onChanged("shelf", boardId, shelf), onDated((id) => setFails((l) => dropFail(l, id)))];
     return () => {
       offs.forEach((off) => off());
       store.setAlive(false);
     };
-  }, [store, boardId]);
+  }, [store, boardId, first]);
   // ก่อนวาดลงจอ: ช่วง/กลุ่มใหม่ต้องไม่แวบข้อมูลของช่วงเก่า
   useLayoutEffect(() => {
     store.ask(ref.current.cfg.q);
@@ -194,10 +201,11 @@ function usePlan<Q, D>(cfg: Cfg<Q, D>) {
   };
 }
 
-type Head = { name: string; can: boolean; /** ใบสะท้อนที่เซิร์ฟเวอร์บอกมา (รุ่น production ไม่บอก — ถามรายใบก่อนเขียน) */ mirrors: ReadonlySet<string> };
+type Head = { /** อยู่ในคลัง: จอแสดงข้อความแทน ตั้งวันไม่ได้ */ archived?: { restore: boolean | null }; name: string; can: boolean; /** ใบสะท้อนที่เซิร์ฟเวอร์บอกมา (รุ่น production ไม่บอก — ถามรายใบก่อนเขียน) */ mirrors: ReadonlySet<string> };
 const headOf = (b: BoardFetch): Head => ({
+  ...(b.archived ? { archived: { restore: b.viewerCan?.restoreBoard ?? null } } : {}),
   name: b.name,
-  can: (b.role === "EDITOR" || b.role === "ADMIN") && b.viewerCan?.bulkUpdate !== false, // cards.bulk ใช้สิทธิ์เดียวกับ cards.update
+  can: !b.archived && (b.role === "EDITOR" || b.role === "ADMIN") && b.viewerCan?.bulkUpdate !== false, // cards.bulk ใช้สิทธิ์เดียวกับ cards.update
   mirrors: new Set(b.columns.flatMap((x) => x.cards.filter((k) => k.mirror).map((k) => k.id))),
 });
 /** ชื่อบอร์ด + สิทธิ์ (op boards.get) · ไม่รู้ระบบ (ลิงก์ตรง) = ไล่ระบบบอร์ดงานของร้านจนเจอ แบบเดียวกับ useBoard */
@@ -232,11 +240,21 @@ function boardHead(tenantId: string, sysParam: string | null, boardId: string, o
   return {
     scope,
     refresh: () => void (head = null),
-    /** หัวบอร์ดพร้อมข้อมูลของช่วง — รู้ระบบแล้วถามพร้อมกัน */
-    with: async <T,>(run: () => Promise<T>): Promise<[Head, T]> => {
-      if (sys) return Promise.all([get(), run()]);
+    /** ของจริงของการ์ดก่อนเขียน + บอร์ดยังไม่ถูกเก็บ (จอเปิดค้าง เซิร์ฟเวอร์ยังรับการเขียน) */
+    truth: async (cardId: string) => {
+      head = null;
+      const card = planApi.truth(scope(), cardId);
+      card.catch(() => {});
+      // อยู่ในคลัง = พอแล้ว (เซิร์ฟเวอร์รุ่นถัดไปไม่ให้อ่านการ์ดของบอร์ดในคลังด้วย)
+      return (await get()).archived ? { startAt: null, dueAt: null, mirror: false, shelved: true } : card;
+    },
+    /** หัวบอร์ดพร้อมข้อมูลของช่วง — รู้ระบบแล้วถามพร้อมกัน · บอร์ดอยู่ในคลังแล้วเซิร์ฟเวอร์ไม่ให้อ่านช่วง = `none` (จอแสดงข้อความ ไม่ใช้ข้อมูลอยู่แล้ว) */
+    with: async <T,>(run: () => Promise<T>, none: T): Promise<[Head, T]> => {
+      const early = sys ? run() : null;
+      early?.catch(() => {}); // หัวบอร์ดล้มก่อน = ไม่มีใครรอตัวนี้
       const h = await get();
-      return [h, await run()];
+      const r = early ?? run();
+      return [h, await (h.archived ? r.catch(() => none) : r)];
     },
   };
 }
@@ -263,14 +281,14 @@ export function useBoardCal({ boardId, sys, tenantId, who: startWho = null }: Bo
     keyOf: (x) => JSON.stringify([x.from, x.to, whoKey(x.who), x.done, x.ext]),
     deps: {
       load: async (x) => {
-        const [h, d] = await head.with(() => planApi.boardCal(head.scope(), boardId, x));
+        const [h, d] = await head.with(() => planApi.boardCal(head.scope(), boardId, x), { days: {}, tray: [] });
         return { ...h, ...d };
       },
       apply: applyCal,
       early: earlyCal,
       save: (e, key) => planApi.setDue(head.scope(), e.cardId, e.to, key),
       truth: async (id) => {
-        const real = await planApi.truth(head.scope(), id);
+        const real = await head.truth(id);
         if (real.mirror) foreign.add(id);
         return real;
       },
@@ -285,6 +303,7 @@ export function useBoardCal({ boardId, sys, tenantId, who: startWho = null }: Bo
     systemId,
     data: plan.state.data,
     can: plan.state.can,
+    shelved: (plan.state.data ?? plan.seen)?.archived ?? null,
     who, setWho, done, setDone, ext, setExt,
     others: plan.state.data ? externalRows(plan.state.data, nav.day, lang) : [],
     /** วันของใบนี้อยู่ที่บอร์ดต้นทาง ตั้งจากที่นี่ไม่ได้ */
@@ -362,12 +381,12 @@ export function useTimeline({ boardId, sys, tenantId }: BoardAt) {
       load: async (x) => {
         // แสดงงานเสร็จ: จำนวน "ยังไม่กำหนดวัน" ของเซิร์ฟเวอร์นับงานเสร็จด้วย แต่ถาดในปฏิทินไม่นับ ⇒ ใช้จำนวนของงานที่ยังไม่เสร็จเสมอ
         const ask = (done: boolean) => planApi.timeline(head.scope(), boardId, { ...x, done });
-        const [h, [d, open]] = await head.with(() => Promise.all([ask(x.done), x.done ? ask(false) : null]));
+        const [h, [d, open]] = await head.with<[TimeData, TimeData | null]>(() => Promise.all([ask(x.done), x.done ? ask(false) : null]), [{ rows: [], unscheduled: 0 }, null]);
         return { ...h, ...d, unscheduled: (open ?? d).unscheduled };
       },
       apply: applyTime,
       save: (e, key) => planApi.setRange(head.scope(), e.cardId, e.to, key),
-      truth: (id) => planApi.truth(head.scope(), id),
+      truth: head.truth,
       can: (d) => d.can,
       refresh: head.refresh,
     },
@@ -379,6 +398,7 @@ export function useTimeline({ boardId, sys, tenantId }: BoardAt) {
     systemId,
     data,
     can: plan.state.can,
+    shelved: (plan.state.data ?? plan.seen)?.archived ?? null,
     zoom, group, setGroup, who, setWho, done, setDone,
     /** เปลี่ยนซูม: ช่วงใหม่ครอบวันที่ดูอยู่ (เห็นวันนี้อยู่ = วันนี้) */
     setZoom: (z: TimeZoom) => {

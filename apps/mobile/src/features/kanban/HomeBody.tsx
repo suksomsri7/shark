@@ -2,7 +2,7 @@
 import { memo, useRef, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
-import { Icon, type IconName } from "@/src/components/airy";
+import { Icon } from "@/src/components/airy";
 import { Text } from "@/src/components/ui/text";
 import { useLang } from "@/src/i18n";
 import { shadow, useTheme } from "@/src/theme/index";
@@ -39,18 +39,7 @@ export function Chip({ text, late = false, line = false, on = false }: { text: s
 }
 const corners = (first: boolean, last: boolean) => [first && styles.top, last && styles.bottom];
 
-export function Empty({ testID, icon = "check", title, sub }: { testID: string; icon?: IconName; title: string; sub?: string }) {
-  const { c } = useTheme();
-  return (
-    <View testID={testID} style={styles.empty}>
-      <View style={[styles.emptyI, { backgroundColor: c.surface }, shadow(c.topPanel.btnShadow)]}>
-        <Icon name={icon} size={30} />
-      </View>
-      <Text style={[styles.emptyT, { color: c.text }]}>{title}</Text>
-      {sub ? <Text style={[styles.emptyS, { color: c.textDim }]}>{sub}</Text> : null}
-    </View>
-  );
-}
+export { Empty } from "./Empty";
 
 type Task = NonNullable<HomeData["tasks"]>[number];
 
@@ -255,9 +244,4 @@ const styles = StyleSheet.create({
   toHit: { minHeight: 44, justifyContent: "center" },
   to: { height: 36, borderRadius: 10, paddingHorizontal: 12, justifyContent: "center" },
   toT: { fontSize: 16, lineHeight: 22 },
-  // ── จอว่าง ──
-  empty: { flex: 1, alignItems: "center", justifyContent: "center", paddingBottom: 86 },
-  emptyI: { width: 72, height: 72, borderRadius: 36, alignItems: "center", justifyContent: "center" },
-  emptyT: { fontSize: 22, lineHeight: 28.6, fontWeight: "700", textAlign: "center", paddingTop: 18 },
-  emptyS: { fontSize: 16, lineHeight: 22.4, textAlign: "center", paddingTop: 6 },
 });

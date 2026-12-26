@@ -4,7 +4,7 @@
 //   แตะงาน: โทรศัพท์ = จอการ์ด (c/[cardId]) · แท็บเล็ต = แผงเลื่อนเข้าจากขวา (CardPanel) · ยังไม่เปิดงาน = รายการกลางจอ ไม่มีแผงว่าง
 //   หัวจอ: ค้นหา (search.tsx) · ⋯ · ปุ่ม + = จดงาน · แท็บบอร์ด = สร้างบอร์ด (newBoard.tsx)
 //   เมนู ⋯: ภาพรวม · ปฏิทินงานรวม · รายงาน · กฎอัตโนมัติ · บอร์ดในคลัง · เปิดแบบเว็บ (TODO: ตั้งค่าระบบ เมื่อมีจอ)
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -17,7 +17,8 @@ import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { CardSheets } from "@/src/features/kanban/cardSheets";
 import { BoardList, Empty, InboxList, List, TaskList } from "@/src/features/kanban/HomeBody";
-import type { InboxItem } from "@/src/features/kanban/home";
+import { noBoardsText, type InboxItem } from "@/src/features/kanban/home";
+import { useHomeTab } from "@/src/features/kanban/homeTab";
 import { InboxSheet, QuickAddSheet } from "@/src/features/kanban/homeSheets";
 import { NewBoardSheet } from "@/src/features/kanban/newBoard";
 import { isShut, rulesMenuShut } from "@/src/features/kanban/gate";
@@ -41,22 +42,22 @@ type Tab = "tasks" | "inbox" | "boards";
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default function KanbanHomeScreen() {
-  const params = useLocalSearchParams<{ tab?: string; sys?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; sys?: string; /** เปลี่ยน = จออื่นพามาที่แท็บนี้อีกครั้ง (homeTab.ts) */ at?: string }>();
   const { activeTenantId } = useAuth();
   const tab = one(params.tab);
   const sys = one(params.sys) || null;
   if (!activeTenantId) return null; // เปิดแอปมาที่นี่ตรง ๆ: รอรู้ร้านก่อน
   // ร้านใหม่/ระบบใหม่ = จอใหม่ทั้งชุด (ของร้านเดิมห้ามค้างบนจอ)
-  return <Home key={`${activeTenantId}:${sys ?? ""}`} tenantId={activeTenantId} only={sys} first={tab === "inbox" || tab === "boards" ? tab : "tasks"} />;
+  return <Home key={`${activeTenantId}:${sys ?? ""}`} tenantId={activeTenantId} only={sys} first={tab === "inbox" || tab === "boards" ? tab : "tasks"} at={one(params.at)} />;
 }
 
-function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเดียวที่แสดง · null = ทุกระบบ */ only: string | null; first: Tab }) {
+function Home({ tenantId, only, first, at }: { tenantId: string; /** ระบบเดียวที่แสดง · null = ทุกระบบ */ only: string | null; first: Tab; at: string }) {
   const { c } = useTheme();
   const t = useKbT();
   const router = useRouter();
   const wide = useWideScreen();
   const { user } = useAuth();
-  const [tab, setTab] = useState<Tab>(first);
+  const [tab, setTab] = useHomeTab<Tab>(first, at);
   const [refreshing, setRefreshing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [making, setMaking] = useState(false); // แผ่นสร้างบอร์ด
@@ -71,7 +72,6 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
   // บอร์ดในคลัง (K7e): ทางเข้า + แถบ "เก็บแล้ว · ย้อนกลับ" ที่จอตั้งค่าบอร์ดฝากมา
   const shelf = useShelf({ tenantId, sys: only, onNews: () => setTab("boards") });
   const openBoard = useOpenBoard();
-  useEffect(() => setTab(first), [first]); // จออื่นพากลับมาที่แท็บบอร์ด (dismissTo ?tab=boards)
   useLekaaFabHidden(true);
   useFocusEffect(focus);
   useLateFails(tenantId, ctl.warn);
@@ -98,6 +98,7 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
   const canPlace = (x: InboxItem) => data.canAdd && !!data.boards?.some((b) => b.systemId === x.systemId && b.add === true);
 
   const noSystem = data.systems?.length === 0;
+  const none = noBoardsText(shelf.entry, ctl.canMakeBoard);
   const rows = data[tab];
   const failed = data.errors[tab];
   const cta = (tab === "boards" ? ctl.canMakeBoard : data.canAdd) && !(failed && !rows); // เปิดไม่สำเร็จ = เหลือปุ่ม "ลองใหม่" ปุ่มเดียว
@@ -158,7 +159,7 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
               <Empty testID="kanban.home.empty" title={t("noInbox")} sub={cta ? t("noInboxSub") : undefined} />
             ) : (
               <>
-                <Empty testID="kanban.boards.empty" icon="grid" title={t("noBoards")} sub={t(ctl.canMakeBoard ? "noBoardsMine" : "noBoardsSub")} />
+                <Empty testID="kanban.boards.empty" icon="grid" title={t(none.title)} sub={t(none.sub)} />
                 {shelfRow}
               </>
             )

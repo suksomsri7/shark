@@ -16,14 +16,15 @@ import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardPanel, useCardPanel } from "@/src/features/kanban/CardPanel";
 import { CardSheets } from "@/src/features/kanban/cardSheets";
 import { isShut } from "@/src/features/kanban/gate";
+import { boardsTab } from "@/src/features/kanban/homeTab";
 import { canColumns } from "@/src/features/kanban/menus";
 import { locate } from "@/src/features/kanban/model";
 import { fabShown } from "@/src/features/kanban/panel";
 import { AddCardSheet, MoveSheet, UndoBar } from "@/src/features/kanban/sheets";
-import { ShelfBars, ShelvedNote } from "@/src/features/kanban/shelfUi";
+import { SHELVED_BAR, ShelfBars, ShelvedNote } from "@/src/features/kanban/Shelved";
 import { useKbT } from "@/src/features/kanban/strings";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
-import { AddFab, CTA_H, CtaButton, KbLoadError, LIST_PAD, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/kanban/ui";
+import { AddFab, CtaButton, KbLoadError, LIST_PAD, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/kanban/ui";
 import { useBoard } from "@/src/features/kanban/useBoard";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useLateFails } from "@/src/features/kanban/useLate";
@@ -137,7 +138,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
       <MoreBtn screen="board" onPress={more} />
     </>
   ) : undefined;
-  const barBottom = canCreate && !wide ? TOAST_BOTTOM : gone ? CTA_BOTTOM + 2 * (CTA_H + 10) : CTA_BOTTOM; // บอร์ดในคลัง: พ้นปุ่มสองปุ่มล่างจอ
+  const barBottom = canCreate && !wide ? TOAST_BOTTOM : gone ? SHELVED_BAR : CTA_BOTTOM;
   const ownBar = (stacked: boolean) => <UndoBar stacked={stacked} bar={b.bar} canUndo={!gone && (b.bar?.undo && "column" in b.bar.undo ? !!data?.manage.restoreColumn : canMove)} onUndo={b.undo} onClose={b.closeBar} wide={wide && !panel.open} bottom={barBottom} />;
   const pane = (
     <>
@@ -148,7 +149,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
         <View style={styles.state}>{b.error ? <KbLoadError testID="kanban.board.load-error" fail={b.error} onRetry={() => void load()} /> : <Loading testID="kanban.board.loading" />}</View>
       ) : gone ? (
         // เซิร์ฟเวอร์ตอบบอร์ดในคลังเป็น 200 + status ARCHIVED (ไม่ใช่ 404)
-        <ShelvedNote board={{ id: boardId, name: data.name, systemId: b.systemId ?? "" }} restore={gone.restore} ctl={shelf} />
+        <ShelvedNote board={{ id: boardId, name: data.name, systemId: b.systemId ?? "" }} restore={gone.restore} ctl={shelf} onRefresh={() => load()} />
       ) : columns.length === 0 ? (
         <View testID="kanban.board.empty" style={[styles.state, styles.empty]}>
           <Text style={[styles.emptyT, { color: c.text }]}>{t("noColumns")}</Text>
@@ -247,7 +248,7 @@ function Board({ boardId, activeTenantId, sys, col, demoOver }: { boardId: strin
           canOpen={(view) => !isShut(`${user?.id ?? ""}:${tenantId}`, `${view}:${boardId}`)}
           onView={(view) => router.push({ pathname: VIEW_AT[view], params: { boardId, ...(b.systemId ? { sys: b.systemId } : {}) } })}
           onShow={showColumn}
-          onLeave={() => router.dismissTo({ pathname: "/kanban", params: { tab: "boards", ...(b.systemId ? { sys: b.systemId } : {}) } })}
+          onLeave={() => router.dismissTo(boardsTab(b.systemId))}
           onLate={b.fail}
         />
       ) : (

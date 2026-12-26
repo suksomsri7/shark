@@ -105,6 +105,8 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
     let barId = 0;
     /** บอร์ดที่ถามรายการป้ายไปแล้ว (ย้ายการ์ดข้ามบอร์ด = ถามใหม่) */
     let labelsAsked: string | null = null;
+    /** การ์ดที่อ่านได้ล่าสุด */
+    let seen: Awaited<ReturnType<typeof kanbanApi.card>> | null = null;
     const owner = `${uid}:${tenantId}`;
     const notes = notesOf(owner, cardId);
     const scope = (): Scope => ({ tenantId, systemId: system! });
@@ -129,7 +131,17 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       api: {
         ...cardWrites(scope, cardId),
         open: async () => {
-          const card = await read();
+          let card: Awaited<ReturnType<typeof read>>;
+          try {
+            card = await read();
+          } catch (e) {
+            // เซิร์ฟเวอร์รุ่นถัดไป (K3l) ไม่ให้อ่านการ์ดของบอร์ดในคลัง (409): ใบที่เปิดอยู่แล้ว ถามบอร์ดว่าใช่เรื่องนี้ไหม
+            if (statusOf(e) !== 409 || !seen) throw e;
+            const board = await kanbanApi.board(scope(), seen.boardId);
+            if (!board.archived) throw e;
+            return { card: seen, board };
+          }
+          seen = card;
           const home = card.labelBoardId ?? card.boardId;
           if (labelsAsked !== home) {
             labelsAsked = home;
@@ -156,7 +168,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       notes,
       onLateFail: (title) => emitLate({ owner, cardId, title }),
     });
-    return { store, patch, scope, say, notes, owner };
+    return { store, patch, scope, say, notes, owner, sys: () => system };
   }, [cardId, sys, tenantId, uid]);
 
   const store = box?.store;
@@ -186,7 +198,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
   useEffect(() => {
     if (!store || !boardId) return;
     const again = () => void store.load(true);
-    const offs = [onChanged("board", boardId, again), onChanged("home", boardId, again)];
+    const offs = [onChanged("board", boardId, again), onChanged("home", boardId, again), onChanged("shelf", boardId, again)];
     return () => offs.forEach((off) => off());
   }, [store, boardId]);
 
@@ -202,6 +214,10 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
   return {
     ...st,
     store,
+    tenantId,
+    /** ระบบของการ์ด (ลิงก์ตรง = รู้หลังโหลด) */
+    systemId: box?.sys() ?? null,
+    reload: async () => void (await store?.load()),
     closeBar,
     undo: () => {
       const u = st.bar?.undo;
