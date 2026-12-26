@@ -6,6 +6,7 @@
 // AUDIT-CLASS X9: archive · merge = danger
 
 import { z } from "zod";
+import { actorVia } from "@/lib/api/actor";
 import * as companies from "../../companies";
 import { crmActorOf, crmCtxOf } from "../actor";
 import { assertOwnerInFilter, teamInFilter } from "../filters";
@@ -135,6 +136,11 @@ const setOwner = defineCrmOp({
   test: "C1.10-S2.3",
   async handler({ actor, params, input }) {
     assertOwnerInFilter(actor, input.userId);
+    // native C2a-R1 ▸ คนในแอปโอนให้ทีมอื่นแล้วมองไม่เห็นบริษัทนี้อีก = สำเร็จ (คีย์ API เดินทางเดิม) ◂
+    if (actorVia(actor) === "app") {
+      const seen = await companies.handOverCompany(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input.userId);
+      return seen ? { companyId: seen.id, ownerUserId: seen.ownerUserId, visible: true } : { companyId: params.id ?? "", visible: false };
+    }
     const company = await companies.setOwner(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input.userId);
     return { companyId: company.id, ownerUserId: company.ownerUserId };
   },

@@ -248,7 +248,7 @@ type KanbanArchiveCardPayload = { cardId: string };
 //   ⇒ รันซ้ำ = ใบเดิม (มีอยู่แล้ว/PK ชนตอนพร้อมกัน = คืนใบเดิม) · ไม่มีกุญแจ = cuid เดิมทุกไบต์ ◂
 export async function createProposal(
   ctx: Ctx,
-  input: { conversationId: string; kind: ProposalKind; summary: string; payload: Record<string, unknown>; risk?: "DESTRUCTIVE" },
+  input: { conversationId: string; kind: ProposalKind; summary: string; payload: Record<string, unknown>; risk?: "DESTRUCTIVE"; /** ทุกค่าใน `summary` เป็นบรรทัดเดียวแล้ว (ดู safeCardSummary) */ linesBuilt?: boolean },
 ): Promise<{ id: string }> {
   const mismatch = opKindProblem(input.kind, input.payload); // H2-R2 (M5) ◂
   if (mismatch) throw new Error(mismatch);
@@ -280,7 +280,7 @@ export async function createProposal(
       tenantId: ctx.tenantId,
       conversationId: input.conversationId,
       kind: input.kind,
-      summary: safeCardSummary(input.summary, input.payload), // H2-R2 (M1) ▸ ตาข่ายสุดท้ายของทุกเครื่องมือ ◂
+      summary: safeCardSummary(input.summary, input.payload, input.linesBuilt === true), // H2-R2 (M1) ▸ ตาข่ายสุดท้ายของทุกเครื่องมือ ◂
       payload: { ...input.payload, ...(request ? { _request: request.print } : {}) } as Prisma.InputJsonValue,
       // ลบ/void/ยกเลิก → DESTRUCTIVE (ยืนยัน 2 ชั้น) · อื่น ๆ NORMAL (ชั้นเดียว เหมือนเดิม)
       // ACC T7.6 ▸ ผู้สร้างยกระดับเป็นสองชั้นได้ (งานบัญชีที่กลับไม่ได้) — ลดระดับไม่ได้ ◂

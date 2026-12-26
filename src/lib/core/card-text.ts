@@ -65,12 +65,14 @@ const HEAD = 2;
 /**
  * ตาข่ายสุดท้ายก่อนบันทึกข้อเสนอ (proposals.createProposal): ตัดอักขระซ่อนทั้งใบ + รอยขึ้นบรรทัดที่มาจากค่าใน payload → " ⏎ "
  *   ครอบเครื่องมือที่ต่อค่าลงสรุปตรง ๆ (รวมค่าที่ถูกตัดท้าย) — บรรทัดที่เซิร์ฟเวอร์ต่อเองคงเดิม ·
- *   ตัวขึ้นบรรทัดที่ไม่ใช่ \n มาจากค่าเสมอ ⇒ เป็น " ⏎ " ทันที
+ *   ตัวขึ้นบรรทัดที่ไม่ใช่ \n มาจากค่าเสมอ ⇒ เป็น " ⏎ " ทันที ·
+ *   `linesBuilt` = ผู้สร้างทำทุกค่าเป็นบรรทัดเดียวแล้ว (cardText/cardBody) ⇒ ทุก \n เป็นของเซิร์ฟเวอร์ ไม่ต่อบรรทัดเลย —
+ *     ไม่งั้นค่าที่พิมพ์ให้ตรงกับรอยต่อ (ท้ายบรรทัดหัว + ขึ้นบรรทัด + หัวบรรทัดชื่อลูกค้า) กลืนบรรทัดชื่อเป้าหมายจริงได้
  */
-export function safeCardSummary(summary: string, payload: unknown): string {
+export function safeCardSummary(summary: string, payload: unknown, linesBuilt = false): string {
   const clean = (s: string) => s.replace(/\r\n/g, "\n").replace(FOREIGN_NEWLINES, ` ${MARK} `).replace(HIDDEN, "");
   const rows = clean(summary).split("\n");
-  if (rows.length === 1) return rows[0]!;
+  if (rows.length === 1 || linesBuilt) return rows.join("\n");
   const values = new Set<string>();
   multilineValues(payload, values);
   // รอยต่อที่มาจากค่า: ท้ายบรรทัดบน (≤ 24 ตัว) + หัวบรรทัดล่าง (≤ 2 ตัว)

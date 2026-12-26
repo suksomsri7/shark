@@ -155,7 +155,8 @@ export async function set(
   actor: MemberActor,
   contactId: string,
   input: { channel: string; granted: boolean; source?: string | null; note?: string | null },
-  opts: { ifChanged?: boolean } = {},
+  /** `crmOnly` = ผู้เรียกแตะความยินยอมของสมาชิกไม่ได้ (คีย์ API ของ CRM) — ตัดสินใต้ล็อกแถวผู้ติดต่อ */
+  opts: { ifChanged?: boolean; crmOnly?: boolean } = {},
 ): Promise<{ channel: string; granted: boolean; via: "CRM" | "MEMBER"; unchanged?: true }> {
   const channel = consentChannel(input?.channel);
   const source = consentSource(input?.source);
@@ -173,6 +174,7 @@ export async function set(
     const pre = await tx.crmContact.findFirst({ where: { id: contact.id, tenantId: ctx.tenantId, systemId: contact.systemId }, select: { memberCustomerId: true, mergedIntoId: true } });
     if (!pre) throw fail("NOT_FOUND", NOT_FOUND_MSG);
     if (pre.mergedIntoId) throw fail("VALIDATION", "ผู้ติดต่อนี้ถูกรวมเข้ากับอีกคนแล้ว — บันทึกความยินยอมที่ผู้ติดต่อที่เก็บไว้แทน");
+    if (pre.memberCustomerId && opts?.crmOnly) throw fail("FORBIDDEN", "ลูกค้าคนนี้เป็นสมาชิกของร้าน — คีย์ API ของ CRM ตั้งความยินยอมของสมาชิกไม่ได้ ใช้คีย์ของระบบสมาชิก");
     if (pre.memberCustomerId && ifChanged) {
       // CRM C5.4-D r3 ▸ R2-N5 (มติผู้คุมงาน): ผู้ติดต่อเพิ่งถูกผูกสมาชิก (หรือเปลี่ยนสมาชิก) ระหว่างที่อ่านไว้กับตอนล็อก = สถานะชั่วคราว
       //   ⇒ โยน error ที่ไม่มีรหัส (ผู้เรียกลองใหม่ได้ — webhook ตอบ 500 ให้ผู้ให้บริการยิงซ้ำ แล้วรอบนั้นเห็นการผูกครบ) ไม่ใช่ CONFLICT

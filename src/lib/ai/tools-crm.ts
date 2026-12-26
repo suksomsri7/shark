@@ -51,7 +51,7 @@ export function crmTools(): AiTool[] {
       if (!ctx.conversationId) return JSON.stringify({ error: "ต้องอยู่ในบทสนทนาก่อนจึงจะเสนอการกระทำได้" });
       const p = await createProposal(
         { tenantId: ctx.tenantId },
-        { conversationId: ctx.conversationId, kind: outcome.kind as ProposalKind, summary: outcome.summary, payload: outcome.payload },
+        { conversationId: ctx.conversationId, kind: outcome.kind as ProposalKind, summary: outcome.summary, payload: outcome.payload, linesBuilt: true },
       );
       return JSON.stringify({ proposalId: p.id, summary: headForCaller(ctx, outcome), waiting: pendingConfirmation });
     },

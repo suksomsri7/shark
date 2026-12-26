@@ -66,6 +66,12 @@ export function crmCtxOf(actor: ApiActor): { tenantId: string; systemId: string;
   return { tenantId: actor.tenantId, systemId: actor.systemId, actorUserId: actor.userId || null };
 }
 
+const namesOnly = new WeakSet<ApiActor>();
+/** native C2a-R1 — คำขอนี้ค้นลูกค้าได้จาก "ชื่อ" เท่านั้น (ประตูแอปเรียกเมื่อผู้เรียกดูเบอร์/อีเมลไม่ได้ · `app-view.ts#searchWhatIsShown`) */
+export function searchNamesOnly(actor: ApiActor): void {
+  namesOnly.add(actor);
+}
+
 /**
  * `ApiActor` → `MemberActor` ของ CRM
  *   apikey    → `crmActorForKey` (scope ล้วน · apiRole)
@@ -76,7 +82,7 @@ export function crmActorOf(actor: ApiActor): MemberActor {
   if (actor.kind === "apikey") {
     return crmActorForKey({ keyId: actor.keyId ?? "apikey", scopes: actor.scopes, createdById: actor.userId ?? null });
   }
-  const m: MemberActor & { noSensitive?: true; leaveHidden?: true } = {
+  const m: MemberActor & { noSensitive?: true; leaveHidden?: true; searchNamesOnly?: true } = {
     userId: actor.userId ?? "",
     role: actor.membership.role,
     unitAccess: actor.membership.unitAccess,
@@ -86,5 +92,6 @@ export function crmActorOf(actor: ApiActor): MemberActor {
   //   ไม่ใช่แค่รูปคำตอบ (present() ยังเป็นชั้นที่สอง)
   if (actor.kind === "assistant") m.noSensitive = true;
   if (actor.leaveHidden) m.leaveHidden = true; // HRAPI-INT-3 (X1) ▸ assignment.mayReadLeaveOf ◂
+  if (namesOnly.has(actor)) m.searchNamesOnly = true;
   return m;
 }

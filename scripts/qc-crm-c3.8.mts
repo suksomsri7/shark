@@ -105,8 +105,8 @@ const MUST: Must[] = [
   { id: "integrations.targets.set", m: "PUT", p: "/integrations/targets", action: "crm.settings.manage", kind: "write" },
 ];
 const C34_OPS = ["deals.atRisk.list", "activities.taskCard.open"];
-// ORACLE-EDIT AI-COVERAGE (REVIEW-FIX N5): เดิม 32 · AI-COVERAGE เพิ่มเครื่องมือของ op REST เดิม + op ใหม่ = 90 ตัวพอดี (ตรึงเลขตรง ๆ เพื่อให้เครื่องมือที่หายไปจับได้) — เพิ่ม/ลดเครื่องมือ CRM ต้องแก้เลขนี้และ c3.4 S3.1 พร้อมกัน
-const TOOLS_TOTAL = 90;
+// ORACLE-EDIT AI-COVERAGE (REVIEW-FIX N5): เดิม 32 · AI-COVERAGE เพิ่มเครื่องมือของ op REST เดิม + op ใหม่ = 90 · native C2a เพิ่ม 8 = 98 ตัวพอดี (ตรึงเลขตรง ๆ เพื่อให้เครื่องมือที่หายไปจับได้) — เพิ่ม/ลดเครื่องมือ CRM ต้องแก้เลขนี้และ c3.4 S3.1 พร้อมกัน
+const TOOLS_TOTAL = 98;
 const OPS_MIN = 117;
 // every test id a C3.8 op may carry (fitness F13.10 finds the literals here)
 const TEST_IDS = [

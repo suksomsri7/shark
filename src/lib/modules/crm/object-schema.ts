@@ -58,6 +58,14 @@ export async function visibleFields(ctx: ObjectSchemaCtx, objectKey: string, act
   return out;
 }
 
+/** key ของฟิลด์อ่อนไหวที่ actor นี้ดูไม่ได้ (native C2a — ประตูแอปใช้ปิดเบอร์/อีเมลของลูกค้า) · ร้านไม่ตั้งฟิลด์อ่อนไหว = [] */
+export async function hiddenFieldKeys(ctx: ObjectSchemaCtx, objectKey: string, actor: MemberActor): Promise<string[]> {
+  const guarded = (await liveFields(ctx, objectKey, actor)).filter((r) => r.target);
+  if (guarded.length === 0) return [];
+  const seen = new Set((await visibleFields(ctx, objectKey, actor)).map((f) => f.id));
+  return guarded.filter((r) => !seen.has(r.field.id)).map((r) => r.field.key);
+}
+
 /** ชนิดฟิลด์ของ engine → JSON schema ของค่าที่ `values.<key>` รับ (ตรงกับที่ engine ตรวจจริง) */
 export function valueSchemaOf(f: FieldLike): JsonSchema {
   const o = f.options ?? {};
