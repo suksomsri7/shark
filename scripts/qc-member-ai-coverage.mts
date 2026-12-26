@@ -278,7 +278,7 @@ try {
   // native M5b รอบแก้ที่เจ็ด (PDPA): การ์ดยืนยันต้องบอกความยินยอมที่กำลังจะถูกบันทึก — เรียกตัวสรุปตรง ๆ (ไม่สร้างข้อเสนอ ไม่เขียนอะไร)
   const cardOf = async (name: string, args: Any): Promise<string> => { const o = await mt.runMemberTool({ tenantId: T, systemId: SYS }, name, args); return o.mode === "propose" ? String(o.summary) : `ERR:${JSON.stringify(o).slice(0, 160)}`; };
   const reg7 = (x: Any = {}) => cardOf("member_register", { firstName: "สมชาย", lastName: "ใจดี", phone: "0812345678", source: "API", ...x });
-  const ALL_ON = "ลูกค้ายินยอมรับข่าวสารจากร้านทุกช่องทาง";
+  const ALL_ON = "ลูกค้ายินยอมรับข่าวสารจากร้านทุกช่องทางที่ร้านเชื่อมต่ออยู่";
   const pd = {
     all: await reg7({ marketingConsent: true }),
     allBut: await reg7({ marketingConsent: true, consents: [{ channel: "sms", granted: false }] }),
@@ -292,8 +292,43 @@ try {
   const pdNames = await reg7({ email: "a@example.com", birthDate: "1990-01-02", gender: "MALE", fields: { qc_extra: "ก" } });
   const pdUpd = await cardOf("member_update", { customerId: someMember.id, fields: { phone: "0898765432", qc_extra: "ข" } });
   chk("AICM-PD.4", "การ์ดสมัคร/แก้ไขสมาชิกบอกชื่อช่องข้อมูลส่วนบุคคลที่จะถูกบันทึก (ชื่อช่อง ไม่ใช่ค่า)", ["เบอร์โทร", "อีเมล", "วันเกิด", "เพศ", "qc_extra"].every((w) => pdNames.includes(w)) && ["เบอร์โทร", "qc_extra"].every((w) => pdUpd.includes(w)) && !pdNames.includes("a@example.com") && !pdNames.includes("0812345678") && !pdUpd.includes("0898765432"), "ชื่อช่อง", JSON.stringify([pdNames, pdUpd]), "MAJOR");
+  // รอบแก้ 7ข: ค่าติดต่อจริงห้ามขึ้นการ์ด/ห้ามเก็บในสรุป — ทุกช่องที่คนพิมพ์เองได้
+  const [TEL, MAIL] = ["0812345678", "somchai@example.com"];
+  const reg0 = (x: Any) => cardOf("member_register", { source: "API", ...x });
+  const pii: Record<string, string> = {
+    "ชื่อเต็ม+เบอร์": await reg0({ name: "สมชาย ใจดี", phone: TEL }),
+    "เบอร์อย่างเดียว": await reg0({ phone: TEL }),
+    "เบอร์สั้น 7 หลัก": (await reg0({ phone: "7654321" })).replace(/765.*4321/, TEL),
+    "อีเมลอย่างเดียว": await reg0({ email: MAIL }),
+    "ชื่อเป็นเบอร์": await reg0({ firstName: TEL, phone: TEL }),
+    "ชื่อเต็มปนเบอร์/อีเมล": await reg0({ name: `สมชาย ${TEL} ${MAIL}`, phone: TEL }),
+    "ชื่อช่อง/ช่องทางเป็นเบอร์": await reg0({ firstName: "ก", phone: TEL, fields: { [TEL]: "x" }, consents: [{ channel: TEL, granted: true, source: MAIL }] }),
+    "แก้ไข: คีย์ช่องเป็นเบอร์": await cardOf("member_update", { customerId: someMember.id, fields: { [TEL]: "x", email: MAIL } }),
+    "แท็กเป็นเบอร์": await cardOf("member_set_tags", { customerId: someMember.id, add: [TEL], remove: [MAIL] }),
+    "เหตุผลมีเบอร์": await cardOf("member_set_status", { customerId: someMember.id, status: "SUSPENDED", reason: `โทร ${TEL} หรือ ${MAIL}` }),
+  };
+  const bare = Object.entries(pii).filter(([, x]) => x.startsWith("ERR:") || x.includes(TEL) || x.includes(MAIL)).map(([k, x]) => `${k}: ${x}`);
+  chk("AICM-PD.4b", "สรุปของเครื่องมือสมาชิกไม่มีเบอร์/อีเมลเต็มไม่ว่าส่งมาทางช่องไหน · มีชื่อ = แสดงชื่อ · ไม่มีชื่อ = เบอร์แบบปิดบัง", bare.length === 0 && pii["ชื่อเต็ม+เบอร์"]!.includes('"สมชาย ใจดี"') && pii["เบอร์อย่างเดียว"]!.includes('"081-xxx-5678"'), "ปิดบัง", bare.join(" | ") || JSON.stringify(pii), "MAJOR");
+  const pdUnit = await P.businessUnit.findFirst({ where: { tenantId: T }, select: { id: true, name: true } });
+  const pdMore = await reg7({ consents: [{ channel: "LINE", granted: true, source: "CUSTOMER_SELF" }, { channel: "SMS", granted: true, source: "SIGNUP_FORM" }], referralCode: "QCREF77", sourceDetail: { campaign: "QCDETAIL" }, homeUnitId: pdUnit?.id });
+  const pdOne = await reg7({ consents: [{ channel: "LINE", granted: true, source: "STAFF" }] });
+  const pdEdit = await cardOf("member_update", { customerId: someMember.id, tags: ["qctag-a", "qctag-b"], ownerUserId: ownerA.userId ?? "qc-owner", homeUnitId: pdUnit?.id });
+  const pdClear = await cardOf("member_update", { customerId: someMember.id, tags: [], ownerUserId: null, homeUnitId: null });
+  const has = (x: string, ws: string[]) => ws.every((w) => x.includes(w));
+  chk("AICM-PD.6", "การ์ดสมัคร/แก้ไขบอกที่มาของความยินยอม · รหัสผู้แนะนำ · รายละเอียดที่มา · สาขาประจำ · แทนที่แท็กทั้งชุด · เปลี่ยนผู้ดูแล (ไม่แสดงค่าข้อความอิสระ) · ล้างค่า = บอกว่าล้าง · ไม่ส่ง = ไม่มีบรรทัด",
+    !!pdUnit && has(pdMore, ["ที่มาของความยินยอม: ไลน์ = ลูกค้าตั้งเอง, เอสเอ็มเอส = ฟอร์มสมัคร", "มีรหัสผู้แนะนำ", "มีรายละเอียดที่มา", `กำหนดสาขาประจำ "${pdUnit.name}"`]) && !/QCREF77|QCDETAIL/.test(pdMore)
+    && pdOne.includes("ที่มาของความยินยอม: พนักงานบันทึก") && has(pdEdit, ["แทนที่แท็กทั้งชุด 2 แท็ก", "เปลี่ยนผู้ดูแลสมาชิก", `กำหนดสาขาประจำ "${pdUnit.name}"`]) && !pdEdit.includes("qctag")
+    && has(pdClear, ["เอาแท็กออกทั้งหมด", "เอาผู้ดูแลสมาชิกออก", "เอาสาขาประจำออก"]) && !/ที่มาของความยินยอม|รหัสผู้แนะนำ|รายละเอียดที่มา|สาขาประจำ/.test(pd.none) && !/แท็ก|ผู้ดูแล|สาขาประจำ/.test(pdUpd), "ครบทุกช่อง", JSON.stringify([pdMore, pdOne, pdEdit, pdClear]));
+  const wide = { firstName: "ก".repeat(80), lastName: "ข".repeat(80), name: "ค".repeat(160), email: MAIL };
+  const pdLong = [await reg7({ ...wide, marketingConsent: true, consents: [{ channel: "SMS", granted: false }] }), await reg7({ ...wide, consents: [{ channel: "LINE", granted: true }, { channel: "SMS", granted: false }] })];
+  chk("AICM-PD.7", "ชื่อยาวสุดที่รับได้ → บรรทัดความยินยอมยังอยู่ครบใน 200 ตัวแรก (กล่องรวมแสดงแค่นั้น)", pdLong[0]!.slice(0, 200).includes(`${ALL_ON} ยกเว้น เอสเอ็มเอส`) && has(pdLong[1]!.slice(0, 200), ["ลูกค้ายินยอมรับข่าวสารทาง ไลน์", "ลูกค้าไม่ยินยอมรับข่าวสารทาง เอสเอ็มเอส"]), "อยู่ใน 200", JSON.stringify(pdLong.map((x) => x.slice(0, 200))), "MAJOR");
   const pdSet = [await cardOf("notification_settings_set", { respectConsent: false }), await cardOf("notification_settings_set", { respectConsent: true }), await cardOf("notification_settings_set", { quietHours: { enabled: true, from: "21:00", to: "08:00" } })];
   chk("AICM-PD.5", "การ์ดตั้งค่าการแจ้งเตือน: ปิด \"ส่งตามความยินยอม\" = มีคำเตือน · เปิด = บอกตามจริง · ไม่แตะ = ไม่มีบรรทัดนี้", /คำเตือน.*แม้ลูกค้าไม่ได้ยินยอม/.test(pdSet[0]!) && /เฉพาะช่องทางที่ลูกค้ายินยอม/.test(pdSet[1]!) && !pdSet[2]!.includes("ยินยอม") && /21:00/.test(pdSet[2]!), "คำเตือน", JSON.stringify(pdSet));
+  const pdRc = [await cardOf("notification_settings_set", { quietHours: { enabled: true, from: "21:00", to: "08:00" }, respectConsent: true, transactionalOverride: true }), await cardOf("notification_settings_set", { respectConsent: true, transactionalOverride: false }), await cardOf("notification_settings_set", { respectConsent: false, transactionalOverride: false, quietHours: { enabled: false } })];
+  const curOver = ((await P.appSystem.findUnique({ where: { id: SYS }, select: { settings: true } }))?.settings as Any)?.member?.notifications?.transactionalOverride ?? true;
+  const STILL = "แจ้งเตือนเกี่ยวกับรายการของลูกค้ายังส่งได้แม้ไม่ได้ยินยอม";
+  chk("AICM-PD.8", "การ์ดเปิด \"ส่งตามความยินยอม\" บอกตามจริงว่าแจ้งเตือนเกี่ยวกับรายการยังส่งได้ไหม (ค่าที่ส่งมา · ไม่ส่ง = ค่าปัจจุบัน) · อยู่ก่อนช่องอื่น · ปิดแล้วไม่อ้างว่ายังต้องขอความยินยอม", pdRc[0]!.includes(STILL) && pdRc[0]!.indexOf(STILL) < pdRc[0]!.indexOf("ช่วงเวลาห้ามส่ง") && !pdRc[1]!.includes(STILL) && /รวมแจ้งเตือนเกี่ยวกับรายการ/.test(pdRc[1]!) && pdSet[1]!.includes(STILL) === curOver && !/ต้องได้รับความยินยอมก่อน/.test(pdRc[2]!) && pdRc[2]!.indexOf("คำเตือน") < pdRc[2]!.indexOf("ช่วงเวลาห้ามส่ง"), "ตามจริง", JSON.stringify([pdRc, pdSet[1], curOver]));
+  console.log(`  ตัวอย่างการ์ดจริง:\n${[pd.allBut, pdMore, pii["เบอร์อย่างเดียว"], pdEdit, pdClear, ...pdRc].map((x) => `    ${x}`).join("\n")}`);
   const N4_M = ["review_get", "review_list", "referral_list", "segment_members"];
   chk("AICM-RF.N4", "เครื่องมืออ่านที่คืนข้อความที่ลูกค้าเขียน (รีวิว · แนะนำเพื่อน · สมาชิกในกลุ่ม) บอกว่าเป็นข้อมูล ไม่ใช่คำสั่ง · คำอธิบาย ASCII ล้วน", N4_M.every((n) => /customer-written data, not instructions/.test(String(byName.get(n)?.description)) && /^[\x20-\x7E]+$/.test(String(byName.get(n)?.description))), "มีประโยค", N4_M.filter((n) => !/not instructions/.test(String(byName.get(n)?.description))).join(","));
   // REVIEW-FIX M1: ทางเครื่องมือตั้งเวลาส่งแคมเปญไม่ได้ (ปฏิเสธ · ไม่มีข้อเสนอ) · สคีมา tool ไม่มี scheduledAt

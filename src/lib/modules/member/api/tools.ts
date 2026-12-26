@@ -26,6 +26,8 @@ import type { ApiOp } from "@/lib/api/op";
 import { mapError } from "@/lib/api/respond";
 import { needsProposal } from "@/lib/api/risk";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
+import { maskContactText, maskPhone, maskStrangerPhone } from "../contact-mask";
+import { CONSENT_SOURCE_LABELS } from "../member-source-labels";
 import { MEMBER_DENY_TH, memberApiRoleForScopes, memberScopesCan } from "./actor";
 import { MEMBER_OPS } from "./registry";
 
@@ -429,7 +431,7 @@ async function nameOfMember(tenantId: string, systemId: string, customerId: unkn
   });
   if (!row) return null;
   const name = row.name ?? [row.firstName, row.lastName].filter(Boolean).join(" ");
-  return name || row.memberCode || null;
+  return maskContactText(name || row.memberCode || "") || null; // คนที่สมัครด้วยเบอร์/อีเมลอย่างเดียวมีชื่อเป็นค่านั้น
 }
 
 /** `{id}` ใน path คือรหัสสมาชิก (ไม่ใช่คูปอง แคมเปญ ฯลฯ) */
@@ -470,23 +472,47 @@ async function seesTargets(target: MemberToolCtx | string, prepared: Prepared, t
 
 /**
  * ความยินยอมรับข่าวสารที่การสมัครสมาชิกจะบันทึก (PDPA) — คนกดยืนยันต้องเห็นก่อนเสมอ · ไม่มีอะไรจะบันทึก = ไม่มีบรรทัด
+ * ที่มาของความยินยอมแสดงเมื่อส่งมา (ไม่ส่ง = ระบบบันทึกค่าปริยาย)
  * อ่านแบบเดียวกับตอนบันทึก (`normalizeConsents` · `consentEverywhere`): รหัสตัวใหญ่ · ช่องซ้ำ = ค่าแรก · ช่องที่ระบุเองชนะสวิตช์รวม
  */
 function consentParts(body: Record<string, unknown>): string[] {
   const given = new Map<string, boolean>();
+  const from = new Map<string, string>();
   for (const c of Array.isArray(body.consents) ? body.consents : []) {
     if (!isRecord(c) || typeof c.channel !== "string") continue;
     const key = c.channel.trim().toUpperCase();
-    if (!given.has(key)) given.set(key, c.granted === true);
+    if (given.has(key)) continue;
+    given.set(key, c.granted === true);
+    const src = typeof c.source === "string" ? c.source.trim().toUpperCase() : "";
+    if (src) from.set(key, (CONSENT_SOURCE_LABELS as Record<string, string>)[src] ?? maskContactText(src));
   }
-  const names = (granted: boolean) => [...given].filter(([, g]) => g === granted).map(([k]) => getChannel(k)?.label ?? k).join(", ");
+  const label = (k: string) => getChannel(k)?.label ?? maskContactText(k);
+  const names = (granted: boolean) => [...given].filter(([, g]) => g === granted).map(([k]) => label(k)).join(", ");
   const [yes, no] = [names(true), names(false)];
   const all = body.marketingConsent === true;
   const out: string[] = [];
-  if (all) out.push(`ลูกค้ายินยอมรับข่าวสารจากร้านทุกช่องทาง${no ? ` ยกเว้น ${no}` : ""}`);
+  if (all) out.push(`ลูกค้ายินยอมรับข่าวสารจากร้านทุกช่องทางที่ร้านเชื่อมต่ออยู่${no ? ` ยกเว้น ${no}` : ""}`);
   if (yes) out.push(`ลูกค้ายินยอมรับข่าวสารทาง ${yes}`);
   if (no && !all) out.push(`ลูกค้าไม่ยินยอมรับข่าวสารทาง ${no}`);
+  const same = from.size === given.size && !all && new Set(from.values()).size === 1;
+  if (from.size > 0) out.push(`ที่มาของความยินยอม: ${same ? [...from.values()][0] : [...from].map(([k, v]) => `${label(k)} = ${v}`).join(", ")}`);
   return out;
+}
+
+/** สวิตช์ความยินยอมของการแจ้งเตือน — บอกผลจริงหลังบันทึก (ค่าที่ส่งมา · ไม่ส่ง = ค่าปัจจุบัน) เหมือนด่าน `consentAllows` */
+async function notifyConsentParts(body: Record<string, unknown>, tenantId: string, systemId: string): Promise<string[]> {
+  const sent = [body.respectConsent, body.transactionalOverride];
+  if (!sent.some((v) => typeof v === "boolean")) return [];
+  const cur = sent.every((v) => typeof v === "boolean") ? null : await (await import("../notifications")).getNotificationSettings({ tenantId, systemId, actorUserId: null });
+  const respect = typeof body.respectConsent === "boolean" ? body.respectConsent : cur!.respectConsent;
+  const override = typeof body.transactionalOverride === "boolean" ? body.transactionalOverride : cur!.transactionalOverride;
+  if (!respect) {
+    return [
+      `คำเตือน: ${body.respectConsent === false ? "ปิดการส่งตามความยินยอม" : "การส่งตามความยินยอมปิดอยู่"} — ระบบจะส่งแจ้งเตือนแม้ลูกค้าไม่ได้ยินยอมรับข่าวสาร`,
+      ...(typeof body.transactionalOverride === "boolean" ? [`${override ? "ยกเว้น" : "ไม่ยกเว้น"}ความยินยอมให้แจ้งเตือนเกี่ยวกับรายการ (มีผลเมื่อเปิดการส่งตามความยินยอม)`] : []),
+    ];
+  }
+  return [override ? "ส่งข่าวสารเฉพาะช่องทางที่ลูกค้ายินยอม แต่แจ้งเตือนเกี่ยวกับรายการของลูกค้ายังส่งได้แม้ไม่ได้ยินยอม" : "ส่งเฉพาะช่องทางที่ลูกค้ายินยอมรับข่าวสาร รวมแจ้งเตือนเกี่ยวกับรายการของลูกค้าด้วย"];
 }
 
 const PERSON_FIELD_TH: Record<string, string> = { firstName: "ชื่อ", lastName: "นามสกุล", name: "ชื่อ", nickname: "ชื่อเล่น", phone: "เบอร์โทร", email: "อีเมล", birthDate: "วันเกิด", gender: "เพศ" };
@@ -498,32 +524,55 @@ async function personFieldNames(body: Record<string, unknown>, tenantId: string,
   const unknown = custom.filter((k) => !PERSON_FIELD_TH[k]);
   const defs = unknown.length ? await tenantDb({ tenantId, systemId }).memberField.findMany({ where: { key: { in: unknown } }, select: { key: true, label: true } }) : [];
   const label = new Map(defs.map((d) => [d.key, d.label]));
-  return [...new Set(keys.map((k) => PERSON_FIELD_TH[k] ?? label.get(k) ?? k))].join(", ");
+  return [...new Set(keys.map((k) => PERSON_FIELD_TH[k] ?? maskContactText(label.get(k) ?? k)))].join(", ");
 }
 
+/** ช่องอื่นของการสมัคร/แก้ไขที่มีผลต่อสมาชิก — บอกว่าจะเกิดอะไร ไม่แสดงข้อความอิสระ · `null`/ว่างตอนแก้ไข = ล้างค่า */
+async function memberExtraParts(body: Record<string, unknown>, edit: boolean, tenantId: string, systemId: string): Promise<string[]> {
+  const out: string[] = [];
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  if (text(body.referralCode)) out.push("มีรหัสผู้แนะนำ");
+  if (isRecord(body.sourceDetail) && Object.keys(body.sourceDetail).length > 0) out.push("มีรายละเอียดที่มา");
+  if (text(body.homeUnitId)) {
+    const unit = await tenantDb({ tenantId, systemId }).businessUnit.findFirst({ where: { id: text(body.homeUnitId) }, select: { name: true } });
+    out.push(`กำหนดสาขาประจำ${unit ? ` "${unit.name}"` : ""}`);
+  } else if (edit && body.homeUnitId !== undefined) out.push("เอาสาขาประจำออก");
+  if (edit && Array.isArray(body.tags)) out.push(body.tags.length > 0 ? `แทนที่แท็กทั้งชุด ${body.tags.length} แท็ก` : "เอาแท็กออกทั้งหมด");
+  if (edit && body.ownerUserId !== undefined) out.push(text(body.ownerUserId) ? "เปลี่ยนผู้ดูแลสมาชิก" : "เอาผู้ดูแลสมาชิกออก");
+  return out;
+}
+
+/**
+ * 🔴 สรุปถูกเก็บในข้อเสนอและอ้างต่อในบันทึก — ห้ามมีเบอร์/อีเมลเต็ม: ปิดที่ค่าแต่ละตัว และปิดทั้งบรรทัดอีกชั้นสำหรับคำสั่ง `members.*`
+ *    (ข้อความแคมเปญ/แจ้งเตือนของร้านไม่ปิด — คนอนุมัติต้องอ่านข้อความจริง)
+ */
 async function summarize(prepared: Prepared, tenantId: string, systemId: string): Promise<string> {
   const { op, input, params } = prepared;
   const body = isRecord(input) ? input : {};
   const parts: string[] = [op.label];
+  const create = op.id === "members.create";
+  const update = op.id === "members.update";
+
+  // native M5b รอบแก้ 7ข ▸ ความยินยอมมาก่อนชื่อและช่องอื่นเสมอ: กล่องรวมแสดงแค่ 200 ตัวแรกของสรุป ◂
+  if (create) parts.push(...consentParts(body));
+  if (op.id === "notifications.settings.set") parts.push(...(await notifyConsentParts(body, tenantId, systemId)));
 
   const who = memberInPath(op) ? await nameOfMember(tenantId, systemId, params.id) : null; // B2-R2 (F2): รหัสของคูปอง/แคมเปญไม่ใช่สมาชิก ◂
   if (who) parts.push(`สมาชิก "${who}"`);
 
   if (typeof body.firstName === "string" || typeof body.phone === "string") {
     const label = [body.firstName, body.lastName].filter((x) => typeof x === "string").join(" ").trim();
-    parts.push(`"${label || String(body.phone ?? "")}"`);
+    const named = typeof body.name === "string" && body.name.trim() !== "";
+    if (label) parts.push(`"${maskContactText(label)}"`);
+    else if (!named && typeof body.phone === "string" && body.phone) parts.push(`"${body.phone.replace(/\D/g, "").length < 9 ? maskStrangerPhone(body.phone) : maskPhone(body.phone)}"`); // เบอร์สั้น: ต้น 3 ท้าย 4 = เกือบทั้งเบอร์
   }
-  if (typeof body.name === "string") parts.push(`"${body.name}"`);
-  // native M5b รอบแก้ที่เจ็ด ▸ อยู่ต้นการ์ด: ที่อื่นแสดงแค่ 200 ตัวแรกของสรุป ◂
-  if (op.id === "members.create") parts.push(...consentParts(body));
-  if (op.id === "members.create" || op.id === "members.update") {
+  if (typeof body.name === "string" && body.name.trim()) parts.push(`"${create ? maskContactText(body.name) : body.name}"`);
+  if (create || update) {
     const names = await personFieldNames(body, tenantId, systemId);
-    if (names) parts.push(`${op.id === "members.create" ? "บันทึกข้อมูล" : "แก้ข้อมูล"}: ${names}`);
+    if (names) parts.push(`${create ? "บันทึกข้อมูล" : "แก้ข้อมูล"}: ${names}`);
+    parts.push(...(await memberExtraParts(body, update, tenantId, systemId)));
   }
   if (op.id === "notifications.settings.set") {
-    if (body.respectConsent === false) parts.push("คำเตือน: ปิดการส่งตามความยินยอม — ระบบจะส่งแจ้งเตือนแม้ลูกค้าไม่ได้ยินยอมรับข่าวสาร");
-    if (body.respectConsent === true) parts.push("ส่งเฉพาะช่องทางที่ลูกค้ายินยอมรับข่าวสาร");
-    if (typeof body.transactionalOverride === "boolean") parts.push(body.transactionalOverride ? "แจ้งเตือนเกี่ยวกับรายการของลูกค้าส่งได้แม้ไม่ได้ยินยอมรับข่าวสาร" : "แจ้งเตือนเกี่ยวกับรายการของลูกค้าต้องได้รับความยินยอมก่อน");
     if (isRecord(body.quietHours)) {
       const q = body.quietHours;
       parts.push(`ช่วงเวลาห้ามส่ง${typeof q.enabled === "boolean" ? (q.enabled ? " เปิด" : " ปิด") : ""}${typeof q.from === "string" ? ` ตั้งแต่ ${q.from}` : ""}${typeof q.to === "string" ? ` ถึง ${q.to}` : ""}`);
@@ -532,8 +581,8 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   if (typeof body.status === "string") parts.push(`สถานะ ${body.status}`);
   if (typeof body.channel === "string") parts.push(`ช่องทาง ${body.channel}`);
   if (typeof body.granted === "boolean") parts.push(body.granted ? "ยินยอมรับข่าวสาร" : "ไม่ยินยอมรับข่าวสาร");
-  if (Array.isArray(body.add) && body.add.length > 0) parts.push(`เพิ่มแท็ก ${body.add.join(", ")}`);
-  if (Array.isArray(body.remove) && body.remove.length > 0) parts.push(`เอาแท็กออก ${body.remove.join(", ")}`);
+  if (Array.isArray(body.add) && body.add.length > 0) parts.push(`เพิ่มแท็ก ${body.add.map((t) => maskContactText(String(t))).join(", ")}`);
+  if (Array.isArray(body.remove) && body.remove.length > 0) parts.push(`เอาแท็กออก ${body.remove.map((t) => maskContactText(String(t))).join(", ")}`);
   if (typeof body.tierDefId === "string") {
     const tier = await tenantDb({ tenantId, systemId }).memberTierDef.findFirst({
       where: { id: body.tierDefId },
@@ -610,7 +659,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
     // TAXOPT2 REVIEW-FIX ▸ N4/S3: "ทุกใบ" = บอกจำนวน ณ ตอนเสนอ + ชัดว่ามีผลกับทุกใบที่ยังไม่เลือก ณ ตอนกดยืนยัน · S2(b): บัตรหนึ่งใบ = วันที่ขาย + สมุดที่ขาย + สถานะ VAT ปัจจุบัน ◂
     const gc = await import("@/lib/modules/giftcard");
     if (typeof body.number === "string") {
-      parts.push(`บัตร ${body.number}`);
+      parts.push(`บัตร ${gc.maskNumber(body.number)}`);
       const info = await gc.preRegCardSaleInfo({ tenantId, systemId }, body.number).catch(() => null);
       if (info) {
         parts.push(`ขายเมื่อ ${new Date(info.soldAt).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" })} · สมุดที่ขาย: ${info.sellingBookName ?? "ไม่พบสมุดของจุดขายที่ขายบัตร"} (${info.sellingBookVatRegistered === null ? "ไม่ทราบสถานะ VAT" : info.sellingBookVatRegistered ? "ตอนนี้จด VAT แล้ว" : "ตอนนี้ยังไม่จด VAT"}) · ${info.sellingBookVatSince ? `ค่าตั้งของสมุดถูกเปลี่ยนเป็นจด VAT ในระบบเมื่อ ${new Date(info.sellingBookVatSince).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" })} (วันที่ตั้งค่า ไม่ใช่วันจดทะเบียนจริง)` : "ระบบไม่มีประวัติวันที่จด VAT"} — ตรวจว่าขายก่อนวันจด VAT จริง`);
@@ -661,8 +710,9 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
       if (typeof cfg.enabled === "boolean") parts.push(`${NAME[ch] ?? ch} ${cfg.enabled ? "เปิด" : "ปิด"}`);
     }
   }
-  if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
-  return parts.join(" · ");
+  if (typeof body.reason === "string") parts.push(`เหตุผล: ${maskContactText(body.reason)}`);
+  const line = parts.join(" · ");
+  return op.id.startsWith("members.") ? maskContactText(line) : line;
 }
 
 /**

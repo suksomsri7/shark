@@ -4,7 +4,7 @@
 //    เป็น display ไทยตอนสร้าง Member360 DTO (display เป็นหน้าที่ของ DTO ไม่ใช่ UI — ตีกลับรอบ 1 ข้อ 5)
 //    · หน้ารวมสมาชิกใช้ตัวเดียวกันได้ถ้าต้องโชว์ป้ายที่มา
 
-import type { MemberSource } from "@prisma/client";
+import type { MemberConsentSource, MemberSource } from "@prisma/client";
 
 export const MEMBER_SOURCE_LABELS: Record<MemberSource, string> = {
   WALK_IN: "หน้าร้าน",
@@ -22,6 +22,16 @@ export const MEMBER_SOURCE_LABELS: Record<MemberSource, string> = {
   MARKETPLACE: "มาร์เก็ตเพลส",
   APP: "แอป",
   OTHER: "อื่น ๆ",
+};
+
+/** ป้ายไทยของที่มาของความยินยอม (`MemberConsentSource`) — คำเดียวกับหน้ารายชื่อติดต่อ (`crm/contacts-shared.ts`) */
+export const CONSENT_SOURCE_LABELS: Record<MemberConsentSource, string> = {
+  SIGNUP_FORM: "ฟอร์มสมัคร",
+  LIFF: "LINE (LIFF)",
+  STAFF: "พนักงานบันทึก",
+  IMPORT: "นำเข้าไฟล์",
+  API: "ระบบภายนอก (API)",
+  CUSTOMER_SELF: "ลูกค้าตั้งเอง",
 };
 
 /** ป้ายไทยของที่มา — ค่าที่ไม่รู้จัก (ข้อมูลเก่า/พิมพ์ผิด) คืนค่าดิบกลับไปแทนที่จะว่างเปล่า */

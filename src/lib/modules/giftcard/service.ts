@@ -661,10 +661,18 @@ export async function saleStuckInOldBook(tenantId: string, saleId: string): Prom
   return (await saleInvoiceMissing(tenantId, entry.book, saleId, card.saleVatSatang)) ? "stuck" : "complete";
 }
 
+/** บัตรแลกบริการถูกใช้ก่อนการขายลงบัญชีครบ: เตือนครั้งเดียวต่อบัตร (ทางนี้ถูกลองซ้ำทุกครั้งที่ใช้บัตรและในงานรายวัน) · ไม่โยน — ห้ามทับผลจริงของการลง */
+async function warnUsedUnbooked(tenantId: string, giftCardId: string): Promise<void> {
+  const [source, message, detail] = ["giftcard-sale-post", "บัตรแลกบริการถูกใช้ระหว่างที่การขายลงบัญชีไม่ครบ — ภาษีขายอาจถูกคิดซ้ำตอนใช้ ให้ผู้ทำบัญชีตรวจ", `giftCardId=${giftCardId}`];
+  const told = await prisma.opsEvent.findFirst({ where: { source, tenantId, message, detail }, select: { id: true } }).catch(() => null);
+  if (!told) await logOps("WARN", source, message, { tenantId, detail });
+}
+
 async function postCardSale(tenantId: string, giftCardId: string, saleId: string, posSystemId: string, soldTxnId: string | null, justSold: boolean): Promise<string | "unlinked" | "old_book" | null> {
   // TAXOPT-REVIEW ข้อ 1 ▸ ตัดสิน + ลง + ผูก accountingDocId ใต้ล็อกแถวบัตร (การใช้ POS/REST ล็อกแถวเดียวกันก่อนอ่าน carriesSaleVat) ⇒
   //   บัตร SS ที่ถูกใช้ไปแล้วก่อน JV ขายลง (ถูกใช้แบบมูลค่าเงิน: VAT ตอนใช้) = ลงแบบมูลค่าเงิน + saleVat/VAT บิลขาย = 0 (ไม่มีภาษีซ้ำ) ◂
   const warns: string[] = []; // บันทึกเตือนเขียนหลัง commit เท่านั้น — ธุรกรรมย้อน = ไม่มีบันทึกของสิ่งที่ไม่เกิด (`logOps` ไม่โยน)
+  let usedUnbooked = false; // ยกเว้นตัวนี้: "ถูกใช้ไปแล้ว" เกิดก่อนการลองครั้งนี้ ไม่ถูกย้อนไปด้วย ⇒ เตือนแม้ลองไม่สำเร็จ
   const res = await prisma.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM "GiftCard" WHERE id = ${giftCardId} FOR UPDATE`;
@@ -731,7 +739,7 @@ async function postCardSale(tenantId: string, giftCardId: string, saleId: string
       const usedBefore = vatCard && (await tx.giftCardTxn.count({ where: { giftCardId: card.id, type: "USE" } })) > 0;
       if (usedBefore && asService) {
         // ภาษีขายของบิลขายอยู่ในสมุดแล้ว ลดชนิดบัตรไม่ได้ — การใช้ที่เกิดก่อนผูกคิด VAT ไปแล้วเช่นกัน ⇒ ให้ผู้ทำบัญชีดู
-        warns.push("บัตรแลกบริการถูกใช้ระหว่างที่การขายลงบัญชีไม่ครบ — ภาษีขายอาจถูกคิดซ้ำตอนใช้ ให้ผู้ทำบัญชีตรวจ");
+        usedUnbooked = true;
       } else if (usedBefore) {
         svc = false;
         await asMoneyValue("บัตรถูกใช้ก่อนที่การขายจะลงบัญชี");
@@ -781,7 +789,7 @@ async function postCardSale(tenantId: string, giftCardId: string, saleId: string
       return bind(entryId);
     },
     { timeout: 30_000, maxWait: 15_000 },
-  );
+  ).finally(() => (usedUnbooked ? warnUsedUnbooked(tenantId, giftCardId) : undefined));
   for (const w of warns) await logOps("WARN", "giftcard-sale-post", w, { tenantId, detail: `giftCardId=${giftCardId}` });
   return res;
 }
