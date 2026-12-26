@@ -163,7 +163,7 @@ await test("งานของวันที่เลือก: หัว \"พ
   eq([s.f().lines[0].title, s.f().lines[0].n], ["พุธ 23 ธ.ค.", "2 งาน"], "หัว");
   const got = rows(); eq(got.map((x) => x.slice(0, 2)), [["k1", "18:00"], ["k2", "วันนี้"]], "ป้าย"); if (JSON.stringify(s.f().data).includes("@")) throw new Error("อีเมลหลุด"); eq(got[0][2].startsWith("รอทำ · ธนา · "), true, "คน");
   s.f().pick("2026-12-21"); await settle(); eq(rows(), [["k3", "เลย 1 วัน", "รอทำ · ธนา"]], "เลยกำหนด"); s.f().pick("2026-12-22"); await settle(); eq(s.f().lines, [], "วันว่าง");
-  s.f().pick("2026-12-23"); s.f().setDone(true); await settle(); eq(rows().map((x) => x.slice(0, 2)), [["k1", "18:00"], ["k2", "วันนี้"], ["k7", "เสร็จแล้ว"]], "งานเสร็จ"); eq("status" in gets(/calendar/).at(-1).query, false, "ไม่กรองสถานะ");
+  s.f().pick("2026-12-23"); s.f().setDone(true); await settle(); eq(rows().map((x) => x.slice(0, 2)), [["k1", "18:00"], ["k2", "วันนี้"], ["k7", "เสร็จแล้ว"]], "งานเสร็จ"); eq("status" in gets(/calendar/).at(-1).query, false, "ไม่กรองสถานะ"); eq(s.f().data.tray.map((x) => x.id), ["t1", "t2", "t3"], "งานเสร็จไม่อยู่ในถาด");
 });
 await test("งานจากระบบอื่น: ปิดไว้ = ไม่ขอ · เปิด = ชื่อตามที่เซิร์ฟเวอร์ส่ง + ป้ายที่มา · ใบลาเห็นเฉพาะคนที่เซิร์ฟเวอร์ให้ · ไม่ปนกับงาน · จุดคนละแบบ", async () => {
   const s = await cal(); eq(s.f().others, [], "ปิด"); s.f().setExt(true); await settle(); eq(gets(/calendar/).at(-1).query.includeExternal, "true", "ขอ");
@@ -177,7 +177,7 @@ await test("กรองคน: ส่ง assignee · ไม่ใช้ผล�
 });
 await test("ผลเดือนเก่ามาช้าไม่ทับเดือนใหม่ (ทั้งสำเร็จและล้ม) · กลับเดือนเดิมเห็นของที่จำไว้ทันทีแล้วโหลดซ้ำ", async () => {
   const s = await cal(); const jan = (q) => q.path.endsWith("/calendar") && q.query.from === new RealDate(day("2026-12-27")).toISOString();
-  let go = gate(jan); s.f().shift(1); await settle(); eq([s.f().title, s.f().data], ["มกราคม 2570", null], "รอ"); s.f().shift(1); await settle(); eq([s.f().title, !!s.f().data], ["กุมภาพันธ์ 2570", true], "ก.พ. มาก่อน"); await go(); eq([s.f().title, Object.keys(s.f().data.days)], ["กุมภาพันธ์ 2570", []], "ม.ค. มาช้า");
+  let go = gate(jan); s.f().shift(1); await settle(); eq([s.f().title, s.f().data, s.f().seen.name], ["มกราคม 2570", null, "งานร้าน ป่าตอง"], "รอ (ชื่อบอร์ดไม่หาย)"); s.f().shift(1); await settle(); eq([s.f().title, !!s.f().data], ["กุมภาพันธ์ 2570", true], "ก.พ. มาก่อน"); await go(); eq([s.f().title, Object.keys(s.f().data.days)], ["กุมภาพันธ์ 2570", []], "ม.ค. มาช้า");
   net.cut = (q) => (jan(q) ? "off" : null); go = gate(jan); s.f().shift(-1); await settle(); s.f().shift(-1); await settle(); eq(titles(s.f(), "2026-12-23"), ["k1", "k2"], "ธ.ค."); await go(); eq([s.f().title, s.f().state.error, s.f().bar], ["ธันวาคม 2569", null, null], "ล้มมาช้า");
 });
 await test("เปิดไม่สำเร็จ = จอผิดพลาด + ลองใหม่ได้ · มีของเดิมแล้วดึงลงล้ม = ของเดิมอยู่ + บอกบนแถบ · กลับเข้าจอเงียบ ๆ", async () => {
@@ -200,8 +200,8 @@ await test("ตั้งวันล้ม: 500 = กลับถาด + บอ
   net.cut = (q) => (q.m === "POST" ? { status: 403, error: { code: "scope_missing", message_th: "ไม่มีสิทธิ์", message_en: "x" } } : null); DB.kanbanCard.push(C("t9", "อีกใบ", null)); await s.f().refresh(); await settle(); s.f().schedule("t9", DUE); await settle(60); eq([s.f().bar.text, s.f().can, s.f().data.tray.some((x) => x.id === "t9")], ["คุณยังไม่มีสิทธิ์แก้การ์ดนี้", false, true], "403");
 });
 await test("ใบสะท้อนในถาด: ไม่เขียนทับกำหนดส่งของต้นฉบับ (รุ่น production ไม่บอกว่าเป็นใบสะท้อน ⇒ ถาม cards.get ก่อน) · รุ่นที่บอก = จอรู้ล่วงหน้า · วันเริ่มหลังวันที่เลือก = ไม่ส่ง บอกวิธีแก้", async () => {
-  const s = await cal(); s.f().schedule("t3", DUE); await settle(60); eq([writes().length, DB.kanbanCard.find((k) => k.id === "m1").dueAt.toISOString(), s.f().bar.text, s.f().data.tray.some((x) => x.id === "t3")], [0, "2026-12-29T05:00:00.000Z", "“สะท้อน” เป็นงานจากบอร์ดอื่น เปิดการ์ดเพื่อดูหรือเปลี่ยนวัน", true], "ไม่ทับ");
-  s.f().schedule("t2", DUE); await settle(60); eq([writes().length, s.f().bar.text.includes("มีวันเริ่มหลังวันที่เลือก"), s.f().data.tray.some((x) => x.id === "t2")], [0, true, true], "วันเริ่ม"); s.f().schedule("t2", "2026-12-30T11:00:00.000Z"); await settle(60); eq([writes().length, titles(s.f(), "2026-12-30")], [1, ["t2"]], "หลังวันเริ่ม = ได้");
+  const s = await cal(); s.f().schedule("t3", DUE); await settle(60); eq([writes().length, DB.kanbanCard.find((k) => k.id === "m1").dueAt.toISOString(), s.f().bar.text, s.f().data.tray.some((x) => x.id === "t3")], [0, "2026-12-29T05:00:00.000Z", "“สะท้อน” เป็นงานจากบอร์ดอื่น แตะอีกครั้งเพื่อเปิดการ์ดแล้วดูหรือเปลี่ยนวันที่นั่น", true], "ไม่ทับ"); eq([s.f().mirrored("t3"), s.f().mirrored("t1")], [true, false], "แตะครั้งหน้าเปิดการ์ด");
+  s.f().schedule("t2", DUE); await settle(60); eq([writes().length, s.f().bar.text.includes("เริ่ม จ. 28 ธ.ค."), s.f().data.tray.some((x) => x.id === "t2")], [0, true, true], "วันเริ่ม"); s.f().schedule("t2", "2026-12-30T11:00:00.000Z"); await settle(60); eq([writes().length, titles(s.f(), "2026-12-30")], [1, ["t2"]], "หลังวันเริ่ม = ได้");
   net.tellMirror = true; await s.f().refresh(); await settle(); eq([...s.f().data.mirrors], ["t3"], "รุ่นถัดไป");
 });
 await test("ตั้งสองใบรัว ๆ: ส่งทีละใบตามลำดับ · ใบแรกล้มใบที่สองยังอยู่ · โหลดที่คาบเกี่ยวกับการเขียนไม่ดึงของเก่ากลับ", async () => {

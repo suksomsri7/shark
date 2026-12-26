@@ -8,6 +8,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useLekaaFabHidden } from "@/src/components/lekaa/core";
 import { useWideScreen } from "@/src/components/ui/page";
 import { CalPane, LinkRow } from "@/src/features/kanban/CalPane";
+import { tasksWord } from "@/src/features/kanban/calView";
 import { useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { DuePick, H2 } from "@/src/features/kanban/cardSheets";
 import { PersonFilter } from "@/src/features/kanban/pickPerson";
@@ -17,6 +18,7 @@ import { KbSheet, Opt, SubHead } from "@/src/features/kanban/ui";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useLateFails } from "@/src/features/kanban/useLate";
 import { useBoardCal } from "@/src/features/kanban/usePlan";
+import { useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -32,6 +34,7 @@ export default function KanbanCalendarScreen() {
 type Sheet = "menu" | "person" | "tray" | { due: string };
 function BoardCalendar({ boardId, sys, tenantId, tray: startTray }: { boardId: string; sys: string | null; tenantId: string; tray: boolean }) {
   const t = useKbT();
+  const lang = useLang();
   const router = useRouter();
   const wide = useWideScreen();
   const ctl = useBoardCal({ boardId, sys, tenantId });
@@ -50,7 +53,7 @@ function BoardCalendar({ boardId, sys, tenantId, tray: startTray }: { boardId: s
   const picking = typeof sheet === "object" && sheet ? tray.find((x) => x.id === sheet.due) : undefined;
   /** ใบสะท้อน (วันอยู่ที่ต้นฉบับ) และคนที่แก้ไม่ได้ = เปิดการ์ดแทน */
   const tap = (id: string) => {
-    if (can && !data?.mirrors.has(id)) return setSheet({ due: id });
+    if (can && !ctl.mirrored(id)) return setSheet({ due: id });
     close();
     openCard(id);
   };
@@ -58,10 +61,10 @@ function BoardCalendar({ boardId, sys, tenantId, tray: startTray }: { boardId: s
   return (
     <PlanFrame
       screen="calendar"
-      title={data?.name ?? ""}
+      title={ctl.seen?.name ?? ""}
       sys={ctl.systemId}
       onBack={back}
-      onMenu={data ? () => setSheet("menu") : undefined}
+      onMenu={ctl.seen ? () => setSheet("menu") : undefined}
       blocked={ctl.blocked}
       plan={ctl}
       panel={panel}
@@ -89,7 +92,7 @@ function BoardCalendar({ boardId, sys, tenantId, tray: startTray }: { boardId: s
             />
           ) : sheet === "tray" ? (
             <>
-              <H2>{`${t("calNoDate")}  ${t("calTasks", { n: tray.length })}`}</H2>
+              <H2>{`${t("calNoDate")}  ${tasksWord(tray.length, lang)}`}</H2>
               <FlatList
                 testID="kanban.calendar.tray-list"
                 data={tray}
@@ -115,7 +118,7 @@ function BoardCalendar({ boardId, sys, tenantId, tray: startTray }: { boardId: s
         openId={panel.open ? panel.item : null}
         bottom={96}
         chips={<WhoChip screen="calendar" who={ctl.who} onClear={() => ctl.setWho(null)} />}
-        under={tray.length ? <LinkRow testID="kanban.calendar.tray" title={t("calNoDate")} sub={t(can ? "calNoDateSub" : "calNoDateSubView")} chip={t("calTasks", { n: tray.length })} onPress={() => setSheet("tray")} /> : null}
+        under={tray.length ? <LinkRow testID="kanban.calendar.tray" title={t("calNoDate")} sub={t(can ? "calNoDateSub" : "calNoDateSubView")} chip={tasksWord(tray.length, lang)} onPress={() => setSheet("tray")} /> : null}
         onPress={openCard}
       />
     </PlanFrame>

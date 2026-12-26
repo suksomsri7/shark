@@ -95,6 +95,8 @@ export const boardCalQuery = (q: CalQuery): Record<string, string> => ({ from: q
 export const allCalQuery = (q: Pick<CalQuery, "from" | "to">): Record<string, string> => ({ from: q.from, to: new Date(Date.parse(q.to) - 1).toISOString() });
 
 // ───────── คำบนจอ ─────────
+/** "2 งาน" / "1 task" / "2 tasks" */
+export const tasksWord = (n: number, lang: CalLang): string => kbTranslate(lang, n === 1 ? "calTask1" : "calTasks", { n });
 /** "พุธ 23 ธ.ค." / "Wednesday 23 Dec" */
 export function dayTitle(day: string, lang: CalLang): string {
   const wd = longDate(day, lang).split(" ")[0]!;
@@ -125,7 +127,7 @@ export function cellsOf(d: CalData | null, n: CalNav, today: string, lang: CalLa
     const late = at?.cards.filter((x) => x.late).length ?? 0;
     const other = at?.external.length ?? 0;
     // โปรแกรมอ่านจอได้ครบโดยไม่ต้องเห็นสีของจุด
-    const label = [day === today ? t("today") : "", dayTitle(day, lang), d ? t(cards ? "calTasks" : "calNoTasks", { n: cards }) : "", late ? t("lateCount", { n: late }) : "", other ? t("calOtherN", { n: other }) : ""].filter(Boolean).join(" ");
+    const label = [day === today ? t("today") : "", dayTitle(day, lang), d ? (cards ? tasksWord(cards, lang) : t("calNoTasks")) : "", late ? t("lateCount", { n: late }) : "", other ? t("calOtherN", { n: other }) : ""].filter(Boolean).join(" ");
     return { day, num: dateNum(day), on: day === n.day, off: n.mode === "month" && ymOf(day) !== n.ym, today: day === today, dot: late ? "late" : cards ? "task" : other ? "other" : "none", label };
   });
 }
@@ -144,7 +146,7 @@ export function dayLines(d: CalData, day: string, now: number, lang: CalLang): L
   if (!cards.length) return [];
   const rows = [...cards].sort((a, b) => Number(a.done) - Number(b.done) || Date.parse(a.dueAt ?? "") - Date.parse(b.dueAt ?? ""));
   return [
-    { kind: "head", key: `h:${day}`, title: dayTitle(day, lang), n: kbTranslate(lang, "calTasks", { n: rows.length }), late: false },
+    { kind: "head", key: `h:${day}`, title: dayTitle(day, lang), n: tasksWord(rows.length, lang), late: false },
     ...rows.map((x, i): Line => ({ kind: "row", key: `r:${x.id}`, id: x.id, title: x.title, sub: [x.board ?? "", x.column, ...x.people].filter(Boolean).join(" · "), chip: chipOf(x, now, lang), done: x.done, first: i === 0, last: i === rows.length - 1 })),
   ];
 }

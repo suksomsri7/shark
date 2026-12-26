@@ -11,6 +11,7 @@ import { Text } from "@/src/components/ui/text";
 import { useWideScreen } from "@/src/components/ui/page";
 import { kbLoadFail } from "@/src/features/kanban/api";
 import { LinkRow, SpanNav } from "@/src/features/kanban/CalPane";
+import { tasksWord } from "@/src/features/kanban/calView";
 import { useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { Choice, H2 } from "@/src/features/kanban/cardSheets";
 import { Empty } from "@/src/features/kanban/HomeBody";
@@ -23,6 +24,7 @@ import { KbLoadError, KbSheet } from "@/src/features/kanban/ui";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useLateFails } from "@/src/features/kanban/useLate";
 import { useTimeline } from "@/src/features/kanban/usePlan";
+import { useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
 
@@ -40,6 +42,7 @@ type Sheet = "menu" | "zoom" | "group" | "person" | { bar: TimeBar };
 function Timeline({ boardId, sys, tenantId }: { boardId: string; sys: string | null; tenantId: string }) {
   const { c } = useTheme();
   const t = useKbT();
+  const lang = useLang();
   const router = useRouter();
   const wide = useWideScreen();
   const ctl = useTimeline({ boardId, sys, tenantId });
@@ -58,14 +61,14 @@ function Timeline({ boardId, sys, tenantId }: { boardId: string; sys: string | n
   const editing = typeof sheet === "object" && sheet ? sheet.bar : null;
   const free = data?.unscheduled ?? 0;
   const week = ctl.zoom === "week", month = ctl.zoom === "month";
-  const noDate = free ? <LinkRow testID="kanban.timeline.no-date" title={t("calNoDate")} chip={t("calTasks", { n: free })} onPress={() => router.push({ pathname: "/kanban/calendar/[boardId]", params: { boardId, tray: "1", ...to } })} /> : null;
+  const noDate = free ? <LinkRow testID="kanban.timeline.no-date" title={t("calNoDate")} chip={tasksWord(free, lang)} onPress={() => router.push({ pathname: "/kanban/calendar/[boardId]", params: { boardId, tray: "1", ...to } })} /> : null;
   return (
     <PlanFrame
       screen="timeline"
-      title={data?.name ?? ""}
+      title={ctl.seen?.name ?? ""}
       sys={systemId}
       onBack={() => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban/b/[boardId]", params: { boardId, ...to } }))}
-      onMenu={data ? () => setSheet("menu") : undefined}
+      onMenu={ctl.seen ? () => setSheet("menu") : undefined}
       blocked={ctl.blocked}
       plan={ctl}
       panel={panel}
@@ -151,6 +154,6 @@ function Timeline({ boardId, sys, tenantId }: { boardId: string; sys: string | n
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   state: { flex: 1, paddingHorizontal: 20 },
-  nav: { paddingHorizontal: 20 },
+  nav: { paddingHorizontal: 20, marginTop: -4 }, // แบบ: แถบช่วงห่างหัวจอ 6
   hint: { fontSize: 14, lineHeight: 20, textAlign: "center", paddingTop: 12 },
 });

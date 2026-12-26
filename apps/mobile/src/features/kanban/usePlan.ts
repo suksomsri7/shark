@@ -7,7 +7,7 @@ import { useFocusEffect } from "expo-router";
 import { ApiError } from "@/src/api/client";
 import { getLang, useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
-import { dayOfMs } from "@/src/lib/cal-date";
+import { dayOfIso, dayOfMs, shortDate } from "@/src/lib/cal-date";
 import { kanbanApi, kanbanSystems, kbErrorText, newKey, planApi, type Scope } from "./api";
 import type { BoardFetch } from "./boardStore";
 import { emitChanged, emitLate, onChanged } from "./bus";
@@ -32,7 +32,7 @@ function barOf(n: PlanNotice, t: KbT): Omit<Bar<Edit>, "id"> {
     case "mirror":
       return { text: t("calMirror", { title: short(n.edit.title) }), bad: true, long: true };
     case "order":
-      return { text: t("calOrder", { title: short(n.edit.title) }), bad: true, long: true };
+      return { text: t("calOrder", { title: short(n.edit.title), d: shortDate(dayOfIso(n.start), getLang()) }), bad: true, long: true };
     case "denied":
       return { text: t("cannotEdit"), bad: true, long: true };
     case "failed":
@@ -93,6 +93,9 @@ function usePlan<Q, D>(cfg: Cfg<Q, D>) {
     return st;
   });
   const [state, setState] = useState<PlanState<Q, D>>(() => store.state);
+  // หัวจอไม่กะพริบระหว่างโหลดช่วงใหม่: ชื่อบอร์ด/รายชื่อบอร์ดใช้ของที่อ่านได้ล่าสุด
+  const seen = useRef<D | null>(null);
+  if (state.data) seen.current = state.data;
   useBarTimer(bar, (id) => setBar((b) => (b?.id === id ? null : b)));
   const key = first.keyOf(q);
   useEffect(() => {
@@ -130,6 +133,8 @@ function usePlan<Q, D>(cfg: Cfg<Q, D>) {
     store,
     owner,
     state,
+    /** ข้อมูลล่าสุดที่เคยอ่านได้ ไม่ว่าช่วงไหน — ใช้กับหัวจอเท่านั้น */
+    seen: seen.current,
     blocked,
     bar,
     say,
@@ -214,6 +219,8 @@ export function useBoardCal({ boardId, sys, tenantId }: BoardAt) {
   const [done, setDone] = useState(false);
   const [ext, setExt] = useState(false);
   const [head] = useState(() => boardHead(tenantId, sys, boardId, setSystemId));
+  /** ใบสะท้อนที่เพิ่งรู้จากการถามก่อนเขียน — แตะครั้งต่อไปเปิดการ์ดเลย */
+  const [foreign] = useState(() => new Set<string>());
   const q: CalQuery = { ...windowOf(gridDays(nav)), who, done, ext };
   const plan = usePlan<CalQuery, CalBoard>({
     tenantId,
@@ -228,7 +235,11 @@ export function useBoardCal({ boardId, sys, tenantId }: BoardAt) {
       },
       apply: applyCal,
       save: (e, key) => planApi.setDue(head.scope(), e.cardId, e.to, key),
-      truth: (id) => planApi.truth(head.scope(), id),
+      truth: async (id) => {
+        const real = await planApi.truth(head.scope(), id);
+        if (real.mirror) foreign.add(id);
+        return real;
+      },
       can: (d) => d.can,
       refresh: head.refresh,
     },
@@ -242,6 +253,8 @@ export function useBoardCal({ boardId, sys, tenantId }: BoardAt) {
     can: plan.state.can,
     who, setWho, done, setDone, ext, setExt,
     others: plan.state.data ? externalRows(plan.state.data, nav.day, lang) : [],
+    /** วันของใบนี้อยู่ที่บอร์ดต้นทาง ตั้งจากที่นี่ไม่ได้ */
+    mirrored: (id: string) => foreign.has(id) || !!plan.state.data?.mirrors.has(id),
     /** ตั้งวันให้งานในถาด: ขึ้นจอทันที และเลือกวันนั้นให้เห็น */
     schedule: (id: string, dueAt: string) => {
       const x = plan.state.data?.tray.find((k) => k.id === id);
@@ -289,7 +302,7 @@ export function useAllCal({ sys, tenantId }: { sys: string; tenantId: string }) 
   const data = useMemo(() => all && narrow(all, board, done), [all, board, done]);
   const cal = useCalView(data, plan.state.now, nav, setNav, lang);
   // บอร์ดที่เลือกไว้ถูกเก็บ/หมดสิทธิ์ ⇒ ชื่อหาย ใช้คำกลาง
-  return { ...plan, ...cal, systemId: sys, data, boards: all?.boards ?? null, board, setBoard, done, setDone };
+  return { ...plan, ...cal, systemId: sys, data, boards: plan.seen?.boards ?? null, board, setBoard, done, setDone };
 }
 export type AllCalCtl = ReturnType<typeof useAllCal>;
 

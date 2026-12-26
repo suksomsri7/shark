@@ -14,8 +14,8 @@ export type PlanNotice =
   | { kind: "undone" }
   /** งานจากบอร์ดอื่น: ตั้งวันจากที่นี่จะไปทับวันของต้นฉบับ — ไม่ได้ส่งอะไร */
   | { kind: "mirror"; edit: Edit }
-  /** วันเริ่มของการ์ดอยู่หลังวันที่เลือก — ไม่ได้ส่งอะไร */
-  | { kind: "order"; edit: Edit }
+  /** วันเริ่มของการ์ด (`start`) อยู่หลังวันที่เลือก — ไม่ได้ส่งอะไร */
+  | { kind: "order"; edit: Edit; start: string }
   | { kind: "denied" }
   | { kind: "failed"; error: unknown; edit: Edit; /** ย้อนกลับไม่สำเร็จเพราะเน็ต/เซิร์ฟเวอร์ = ลองอีกครั้งได้ */ again?: Edit }
   /** โหลดใหม่ไม่ได้ (ของเดิมยังอยู่บนจอ) */
@@ -44,8 +44,8 @@ export type PlanDeps<Q, D> = {
   onWritten?(): void;
 };
 class Stop extends Error {
-  constructor(readonly why: "mirror" | "order" | "denied") {
-    super(why);
+  constructor(readonly note: PlanNotice) {
+    super(note.kind);
   }
 }
 /** จำช่วงที่เปิดแล้วไว้กี่ช่วง (กลับเดือนเดิมเห็นทันที แล้วโหลดซ้ำเงียบ ๆ) */
@@ -166,11 +166,11 @@ export class PlanStore<Q, D> {
         // ค่าที่เซิร์ฟเวอร์ยืนยันล่าสุด (ไม่ใช่ค่าที่ยังรอผล) = สิ่งที่ปุ่มย้อนกลับต้องคืน
         const known = this.sure.get(id)?.to;
         let was: Dates = { ...e.was, ...known };
-        if (this.denied) throw new Stop("denied");
+        if (this.denied) throw new Stop({ kind: "denied" });
         if (e.ask && !known && this.deps.truth) {
           const real = await this.deps.truth(id);
-          if (real.mirror) throw new Stop("mirror");
-          if (real.startAt && e.to.dueAt && Date.parse(real.startAt) > Date.parse(e.to.dueAt)) throw new Stop("order");
+          if (real.mirror) throw new Stop({ kind: "mirror", edit: e });
+          if (real.startAt && e.to.dueAt && Date.parse(real.startAt) > Date.parse(e.to.dueAt)) throw new Stop({ kind: "order", edit: e, start: real.startAt });
           was = { dueAt: real.dueAt };
         }
         await sendKeyed(() => save(e, key), this.deps.sleep);
@@ -183,7 +183,7 @@ export class PlanStore<Q, D> {
           if (this.alive) this.deps.onNotice({ kind: "undone" });
         } else if (this.alive) this.deps.onNotice({ kind: "set", undo: { cardId: id, title, to: pick(was, e.to), was: e.to } });
       } catch (x) {
-        if (x instanceof Stop) this.tell(x.why === "denied" ? { kind: "denied" } : { kind: x.why, edit: e }, title);
+        if (x instanceof Stop) this.tell(x.note, title);
         else {
           lost = unanswered(x) || inProgress(x);
           if (statusOf(x) === 403 || isUnknownOp(x)) {
