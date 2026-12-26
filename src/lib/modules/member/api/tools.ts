@@ -503,7 +503,7 @@ function consentParts(body: Record<string, unknown>): string[] {
 async function notifyConsentParts(body: Record<string, unknown>, tenantId: string, systemId: string): Promise<string[]> {
   const sent = [body.respectConsent, body.transactionalOverride];
   if (!sent.some((v) => typeof v === "boolean")) return [];
-  const cur = sent.every((v) => typeof v === "boolean") ? null : await (await import("../notifications")).getNotificationSettings({ tenantId, systemId });
+  const cur = sent.every((v) => typeof v === "boolean") ? null : await (await import("../notifications")).getNotificationSettings({ tenantId, systemId, actorUserId: null });
   const respect = typeof body.respectConsent === "boolean" ? body.respectConsent : cur!.respectConsent;
   const override = typeof body.transactionalOverride === "boolean" ? body.transactionalOverride : cur!.transactionalOverride;
   if (!respect) {
