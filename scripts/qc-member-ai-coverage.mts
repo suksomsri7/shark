@@ -298,6 +298,7 @@ try {
   const pii: Record<string, string> = {
     "ชื่อเต็ม+เบอร์": await reg0({ name: "สมชาย ใจดี", phone: TEL }),
     "เบอร์อย่างเดียว": await reg0({ phone: TEL }),
+    "เบอร์สั้น 7 หลัก": (await reg0({ phone: "7654321" })).replace(/765.*4321/, TEL),
     "อีเมลอย่างเดียว": await reg0({ email: MAIL }),
     "ชื่อเป็นเบอร์": await reg0({ firstName: TEL, phone: TEL }),
     "ชื่อเต็มปนเบอร์/อีเมล": await reg0({ name: `สมชาย ${TEL} ${MAIL}`, phone: TEL }),
