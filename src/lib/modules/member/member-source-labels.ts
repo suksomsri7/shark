@@ -24,13 +24,13 @@ export const MEMBER_SOURCE_LABELS: Record<MemberSource, string> = {
   OTHER: "อื่น ๆ",
 };
 
-/** ป้ายไทยของที่มาของความยินยอม (`MemberConsentSource`) — คำเดียวกับหน้ารายชื่อติดต่อ (`crm/contacts-shared.ts`) */
+/** ป้ายไทยของที่มาของความยินยอม (`MemberConsentSource`) — คำเดียวกับหน้ารายชื่อติดต่อ (`crm/contacts-shared.ts`) ยกเว้น `API` */
 export const CONSENT_SOURCE_LABELS: Record<MemberConsentSource, string> = {
   SIGNUP_FORM: "ฟอร์มสมัคร",
   LIFF: "LINE (LIFF)",
   STAFF: "พนักงานบันทึก",
   IMPORT: "นำเข้าไฟล์",
-  API: "ระบบภายนอก (API)",
+  API: "ผ่านระบบภายนอก", // คำของเจ้าของ 26 ธ.ค.
   CUSTOMER_SELF: "ลูกค้าตั้งเอง",
 };
 

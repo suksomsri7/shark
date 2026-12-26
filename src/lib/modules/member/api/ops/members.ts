@@ -5,6 +5,7 @@
 //    อยู่ในบริการเหล่านั้นแล้ว — ถ้า op ยิง query เอง วันหนึ่งจะมีทางที่ข้ามด่านไปเงียบ ๆ
 // 🔴 ค่าที่ตอบกลับต้องผ่าน `jsonSafe()` เสมอ (Date → ISO · ไม่มี tenantId/systemId หลุด)
 
+import type { ApiActor } from "@/lib/api/actor";
 import { z } from "zod";
 import { csvRow } from "@/lib/core/csv";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
@@ -311,7 +312,7 @@ const createInput = z
     gender: z.string().trim().max(20).nullish(),
     fields: fieldValues.optional(),
     consents: z
-      .array(z.object({ channel: z.string().trim().max(30), granted: z.boolean(), source: z.string().trim().max(30).optional() }).strict())
+      .array(z.object({ channel: z.string().trim().max(30), granted: z.boolean(), source: z.string().trim().max(30).optional().describe("Where the answer came from. Left out by an API key or an outside AI, it is recorded as API.") }).strict())
       .max(20)
       .optional()
       .describe("Marketing consent per channel, using the keys from GET /channels."),
@@ -329,11 +330,19 @@ const createInput = z
   .strict();
 
 /** ความยินยอมของทุกช่องทางที่ร้านส่งได้จริงวันนี้ (`channelsWithStatus`) — ช่องที่ระบุมาเองคงค่าเดิม */
-async function consentEverywhere(tenantId: string, given: { channel: string; granted: boolean; source?: string }[]) {
+type GivenConsent = { channel: string; granted: boolean; source?: string };
+async function consentEverywhere(tenantId: string, given: GivenConsent[]): Promise<GivenConsent[]> {
   const named = new Set(given.map((c) => c.channel.toUpperCase()));
   const rest = (await channelsWithStatus(tenantId)).filter((c) => c.canConsent && c.connected && !named.has(c.key));
   return [...given, ...rest.map((c) => ({ channel: c.key, granted: true }))];
 }
+
+/**
+ * มติเจ้าของ 26 ธ.ค.: สมัครผ่าน AI ภายนอก/คีย์ API (คีย์ยิงตรง · ข้อเสนอที่คนกดยืนยัน · AI ทำทันที) โดยไม่ส่งที่มา = `API` "ผ่านระบบภายนอก"
+ *   พนักงานกดเองในแอป (`via: "app"`) และตัวลูกค้าเอง = ค่าปริยายเดิมของ `createMember` · การ์ดยืนยันบอกค่าเดียวกัน (`api/tools.ts` `consentParts`)
+ */
+const withConsentSource = (actor: ApiActor, consents: GivenConsent[]): GivenConsent[] =>
+  actor.via === "app" || actor.customerId ? consents : consents.map((c) => (c.source === undefined ? { ...c, source: "API" } : c));
 
 const membersCreate = defineMemberOp({
   id: "members.create",
@@ -354,9 +363,10 @@ const membersCreate = defineMemberOp({
   test: "M1.11-S2.4",
   async handler({ actor, input, idempotencyKey }) {
     const { marketingConsent, ...fields } = input;
+    const consents = marketingConsent ? await consentEverywhere(actor.tenantId, input.consents ?? []) : input.consents;
     const create = async () => profile.createMember(memberCtxOf(actor), memberActorOf(actor), {
       ...fields,
-      ...(marketingConsent ? { consents: await consentEverywhere(actor.tenantId, input.consents ?? []) } : {}),
+      ...(consents ? { consents: withConsentSource(actor, consents) } : {}),
       // native M5a: คนในแอปที่ดูแลสาขาเดียว = สมาชิกของสาขานั้น (ไม่เติม = สมัครเสร็จแล้วคนสมัครเปิดดูไม่ได้) · คีย์ API/ข้อเสนอ = ค่าที่ส่งมา
       homeUnitId: recordedUnitOf(actor, input.homeUnitId),
       // ที่มาแบบละเอียด: บันทึกชื่อคีย์ไว้เสมอ ⇒ ย้อนอ่านได้ว่า "แอปไหนพาคนนี้เข้ามา"

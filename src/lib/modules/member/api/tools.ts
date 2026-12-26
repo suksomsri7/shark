@@ -16,9 +16,9 @@
 
 // 🔴 ใช้ `tenantDb` เท่านั้น (ผูก tenant ให้แล้ว) — โมดูลนี้ไม่ import `prisma` ดิบ (ด่าน F5)
 import { cardBody } from "@/lib/core/card-text"; // H2-R2 (M1) · H2-R3 ◂
-import { detailLines, idNamesWithin, missingIds, type IdNameMap } from "@/lib/api/payload-detail"; // H2-R2 (M4) ◂
+import { detailLines, idNamesWithin, IdNameMap, missingIds, type DetailLine } from "@/lib/api/payload-detail"; // H2-R2 (M4) ◂
 import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { getChannel } from "@/lib/core/channels";
 import { tenantDb } from "@/lib/core/db";
 import { htmlToText } from "@/lib/core/sanitize";
@@ -29,7 +29,7 @@ import type { ApiOp } from "@/lib/api/op";
 import { mapError } from "@/lib/api/respond";
 import { needsProposal } from "@/lib/api/risk";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
-import { maskContactText, maskPhone, maskStrangerPhone } from "../contact-mask";
+import { latin, maskContactText, maskPhone, maskStrangerPhone } from "../contact-mask";
 import { CONSENT_SOURCE_LABELS } from "../member-source-labels";
 import { getNotifEvent } from "../notification-events";
 import { MEMBER_DENY_TH, memberApiRoleForScopes, memberScopesCan } from "./actor";
@@ -431,40 +431,155 @@ function trimResult(value: unknown): unknown {
 
 const NAME_AREAS = ["member", "customer", "shop", "org"] as const;
 
-/** รหัส → ช่องที่พบ (ทุกชั้น) */
-function idKeys(v: unknown, key: string, out: Map<string, Set<string>>): Map<string, Set<string>> {
-  if (typeof v === "string") {
-    if (key === "id" || /Ids?$/.test(key)) out.set(v, (out.get(v) ?? new Set()).add(key));
-  } else if (Array.isArray(v)) for (const x of v) idKeys(x, key, out);
-  else if (isRecord(v)) for (const [k, x] of Object.entries(v)) idKeys(x, k, out);
-  return out;
+/**
+ * ช่อง → ชนิดแถวที่ช่องนั้นรับ (ชื่อช่องตัวแทนที่ตัวค้นกลางรู้จัก) · ช่องที่ไม่อยู่ในนี้ (`id` ลอย ๆ · ช่องที่ร้านตั้งเอง · ช่องที่ไม่มีตาราง) = ไม่แสดงชื่อ
+ */
+const ROW_KIND: ReadonlyMap<string, string> = new Map(
+  Object.entries({
+    customerId: ["customerId", "customerIds", "memberId", "memberIds", "mergeId", "keepId", "toCustomerId", "fromCustomerId", "buyerCustomerId", "referrerCustomerId"],
+    unitId: ["unitId", "unitIds", "homeUnitId", "applicableUnitIds"],
+    tierDefId: ["tierDefId", "tierDefIds", "tierId", "moveToTierId"],
+    userId: ["userId", "userIds", "ownerUserId", "assigneeUserId", "staffUserId"],
+    templateId: ["templateId", "attachVoucherTemplateId"],
+    voucherId: ["voucherId", "voucherIds"],
+    itemId: ["itemId", "itemIds", "productId", "productIds"],
+    segmentId: ["segmentId"],
+    campaignId: ["campaignId"],
+    couponId: ["couponId"],
+    journeyId: ["journeyId"],
+    reviewId: ["reviewId"],
+    rewardId: ["rewardId"],
+    appointmentId: ["appointmentId"],
+  }).flatMap(([kind, keys]) => keys.map((k): [string, string] => [k, kind])),
+);
+/** ชื่อที่ตัวค้นกลางประกอบจากหลายส่วน (มีตัวคั่นของเซิร์ฟเวอร์อยู่ข้างใน) */
+const COMPOSED = new Set(["voucherId", "reviewId", "appointmentId"]);
+
+/** ค่าที่คนพิมพ์: ปิดเครื่องหมายคำพูดหรือสร้างตัวคั่น ` · ` ของการ์ดไม่ได้ (การขึ้นบรรทัด/อักขระซ่อน `cardBody`/`cardText` จัดการแล้ว) · ค่าที่บันทึกจริงไม่ถูกแตะ */
+const say = (v: string): string => v.replace(/["“”„‟″〃＂«»]/g, "'").replace(/[·•‧∙⋅・･ꞏ]/g, "-");
+
+/** ทั้งก้อน (ค่าและชื่อช่อง) ผ่าน `say` · ชื่อช่องที่ซ้ำกันหลังแทนอักขระ = เติมลำดับ ไม่ให้ช่องไหนหายจากการ์ด */
+function sayDeep(v: unknown): unknown {
+  if (typeof v === "string") return say(v);
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
+  if (Array.isArray(v)) return v.map(sayDeep);
+  if (!isRecord(v)) return v;
+  const out = new Map<string, unknown>();
+  for (const [k, x] of Object.entries(v)) {
+    const key = say(k);
+    let name = key;
+    for (let n = 2; out.has(name) || (name !== k && Object.hasOwn(v, name)); n++) name = `${key} (${n})`;
+    out.set(name, sayDeep(x));
+  }
+  return Object.fromEntries(out);
 }
 
 /**
- * ชื่อผูกกับ **ชนิดแถว** ไม่ใช่รหัสอย่างเดียว (ตัวค้นกลางจำชื่อตามรหัส) — ตัดชื่อเมื่อ
- *   (1) รหัสอยู่ในช่อง `id` ลอย ๆ ซึ่งไม่บอกชนิด (ค้นได้ทุกตาราง) (2) รหัสเดียวกันอยู่หลายช่องแต่ค้นทีละช่องแล้วไม่ได้แถวเดียวกันทุกช่อง
- *   (3) ระดับ/แบบ voucher/กลุ่ม เป็นของระบบสมาชิกอื่นในร้าน
+ * ชื่อของแถว ผูกกับ **คู่ (ช่อง, รหัส)** — รหัสเดียวกันในสองช่องชนิดเดียวกันได้ชื่อทั้งคู่ · รหัสผิดชนิด/ช่องไม่รู้ชนิดไม่ได้ชื่อ และไม่กระทบช่องอื่น
+ *   ตัวเขียนบรรทัดของกลาง (`detailLines`) จำชื่อตามรหัสอย่างเดียว ⇒ ก่อนส่งให้ แทนรหัสที่มีชื่อด้วยป้ายสุ่มเฉพาะชนิด (`bind`)
+ *   ย้ายไปใช้ `IdNameMap.nameFor(key, id)` ของกลางเมื่อมีบนสาขานี้: ผู้เรียกใช้ `nameFor` ตัวเดียวกันอยู่แล้ว เหลือลบ `bind`
  */
-async function hideWrongKind(names: IdNameMap, tenantId: string, systemId: string, values: unknown[]): Promise<void> {
-  const keysOf = idKeys(values, "", new Map());
-  names.hide([...keysOf].filter(([, ks]) => ks.has("id")).map(([id]) => id));
-  const shared = [...keysOf].filter(([id, ks]) => ks.size > 1 && names.has(id));
-  if (shared.length > 0) {
-    const perKey = new Map<string, IdNameMap>();
-    for (const key of new Set(shared.flatMap(([, ks]) => [...ks]))) perKey.set(key, await idNamesWithin(tenantId, NAME_AREAS, {}, { [key]: shared.filter(([, ks]) => ks.has(key)).map(([id]) => id) }));
-    names.hide(shared.filter(([id, ks]) => [...ks].some((k) => perKey.get(k)!.get(id) !== names.get(id))).map(([id]) => id));
+class FieldNames {
+  /** ป้าย → ชื่อ (+ `guards` ตามป้าย · `searched` ตามชื่อช่อง) */
+  readonly rows = new IdNameMap();
+  private readonly refs = new Map<string, Map<string, string>>(); // ชนิด → รหัส → ป้าย
+
+  add(kind: string, id: string, name: string, guard?: Parameters<IdNameMap["guards"]["set"]>[1]): void {
+    const ref = randomUUID();
+    if (!this.refs.has(kind)) this.refs.set(kind, new Map());
+    this.refs.get(kind)!.set(id, ref);
+    this.rows.set(ref, COMPOSED.has(kind) ? name : say(name));
+    if (guard) this.rows.guards.set(ref, guard);
   }
+  private refOf(key: string, id: string): string | undefined {
+    const ref = this.refs.get(ROW_KIND.get(key) ?? "")?.get(id);
+    return ref !== undefined && this.rows.has(ref) ? ref : undefined;
+  }
+  nameFor(key: string, id: string): string | undefined {
+    const ref = this.refOf(key, id);
+    return ref === undefined ? undefined : this.rows.get(ref);
+  }
+  /** ชื่อนี้เป็นของสมาชิก (หรือแถวที่มีชื่อสมาชิกอยู่ข้างใน) */
+  isPerson(key: string, id: string): boolean {
+    return this.rows.guards.get(this.refOf(key, id) ?? "")?.kind === "CUSTOMER";
+  }
+  /** รหัสของชนิดนี้ที่ยังมีชื่อ */
+  idsOf(kind: string): string[] {
+    return [...(this.refs.get(kind) ?? [])].filter(([, ref]) => this.rows.has(ref)).map(([id]) => id);
+  }
+  hideIds(kind: string, ids: Iterable<string>): void {
+    for (const id of ids) this.rows.delete(this.refs.get(kind)?.get(id) ?? "");
+  }
+  private bind(v: unknown, key = ""): unknown {
+    if (typeof v === "string") return this.refOf(key, v) ?? v;
+    if (Array.isArray(v)) return v.map((x) => this.bind(x, key));
+    return isRecord(v) && !(v instanceof Date) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, this.bind(x, k)])) : v;
+  }
+  lines(fields: Record<string, unknown>, skip?: ReadonlySet<string>): DetailLine[] {
+    return detailLines(this.bind(fields) as Record<string, unknown>, this.rows, skip);
+  }
+  missing(value: unknown): string[] {
+    return missingIds(this.rows, this.bind(value));
+  }
+}
+
+/** ชนิดแถว → ช่องที่พบ + รหัส (ทุกชั้น) */
+function idsByKind(v: unknown, key: string, out: Map<string, { keys: Set<string>; ids: Set<string> }>): void {
+  if (typeof v === "string") {
+    const kind = ROW_KIND.get(key);
+    if (!kind) return;
+    const e = out.get(kind) ?? { keys: new Set<string>(), ids: new Set<string>() };
+    out.set(kind, e);
+    e.keys.add(key);
+    e.ids.add(v);
+  } else if (Array.isArray(v)) for (const x of v) idsByKind(x, key, out);
+  else if (isRecord(v)) for (const [k, x] of Object.entries(v)) idsByKind(x, k, out);
+}
+
+/** ค้นชื่อทีละชนิด เฉพาะตารางของชนิดนั้น */
+async function fieldNamesOf(tenantId: string, values: unknown[]): Promise<FieldNames> {
+  const byKind = new Map<string, { keys: Set<string>; ids: Set<string> }>();
+  for (const v of values) idsByKind(v, "", byKind);
+  const names = new FieldNames();
+  await Promise.all(
+    [...byKind].map(async ([kind, { keys, ids }]) => {
+      const found = await idNamesWithin(tenantId, NAME_AREAS, {}, { [kind]: [...ids] });
+      for (const [id, name] of found) names.add(kind, id, name, found.guards.get(id));
+      if (found.searched.has(kind)) for (const k of keys) names.rows.searched.add(k);
+    }),
+  );
+  return names;
+}
+
+/** ตัดชื่อแถวของระบบสมาชิกอื่นในร้านเดียวกัน (สมาชิก/voucher/รีวิว ตัดที่ `visibleNames` ตามสมาชิกเจ้าของแถว) */
+async function hideOtherSystems(names: FieldNames, tenantId: string, systemId: string): Promise<void> {
   const db = tenantDb({ tenantId, systemId });
-  const inSystem: [RegExp, (where: { id: { in: string[] } }) => Promise<{ id: string }[]>][] = [
-    [/^(tierDefId|tierId)$/, (where) => db.memberTierDef.findMany({ where, select: { id: true } })],
-    [/^templateId$/, (where) => db.voucherTemplate.findMany({ where, select: { id: true } })],
-    [/^segmentId$/, (where) => db.memberSegment.findMany({ where, select: { id: true } })],
+  type Find = (where: { id: { in: string[] } }) => Promise<{ id: string }[]>;
+  const select = { id: true } as const;
+  const mine: [string, Find][] = [
+    ["tierDefId", (where) => db.memberTierDef.findMany({ where, select })],
+    ["templateId", (where) => db.voucherTemplate.findMany({ where, select })],
+    ["segmentId", (where) => db.memberSegment.findMany({ where, select })],
+    ["journeyId", (where) => tenantDb({ tenantId }).automationRule.findMany({ where: { ...where, memberSystemId: systemId }, select })],
   ];
-  for (const [re, find] of inSystem) {
-    const ids = [...keysOf].filter(([id, ks]) => names.has(id) && [...ks].some((k) => re.test(k))).map(([id]) => id);
+  for (const [kind, find] of mine) {
+    const ids = names.idsOf(kind);
     if (ids.length === 0) continue;
-    const mine = new Set((await find({ id: { in: ids } })).map((r) => r.id));
-    names.hide(ids.filter((id) => !mine.has(id)));
+    const ok = new Set((await find({ id: { in: ids } })).map((r) => r.id));
+    names.hideIds(kind, ids.filter((id) => !ok.has(id)));
+  }
+  // แคมเปญ/คูปอง/รางวัล อยู่ได้ทั้งในระบบสมาชิกเองและระบบคูปอง/รางวัล/การตลาดของร้าน ⇒ ตัดเฉพาะแถวที่เป็นของระบบสมาชิกอื่น
+  const shared = ["campaignId", "couponId", "rewardId"].filter((k) => names.idsOf(k).length > 0);
+  if (shared.length === 0) return;
+  const others = await tenantDb({ tenantId }).appSystem.findMany({ where: { type: "MEMBER", id: { not: systemId } }, select });
+  for (const { id: other } of others) {
+    const theirs = tenantDb({ tenantId, systemId: other });
+    const foreign: Record<string, Find> = {
+      campaignId: (where) => theirs.mktCampaign.findMany({ where, select }),
+      couponId: (where) => theirs.coupon.findMany({ where, select }),
+      rewardId: (where) => theirs.reward.findMany({ where, select }),
+    };
+    for (const kind of shared) names.hideIds(kind, (await foreign[kind]!({ id: { in: names.idsOf(kind) } })).map((r) => r.id));
   }
 }
 
@@ -472,29 +587,27 @@ async function hideWrongKind(names: IdNameMap, tenantId: string, systemId: strin
  * H2-R3 (ก1) ▸ ชื่อของรหัสที่อ้าง เฉพาะแถวที่คนที่ถามมองเห็น: สมาชิก/รีวิว/voucher ตามขอบเขตสาขาของคนนั้น (`visibleCustomerIds`) ·
  *   กลุ่มลูกค้าส่วนตัวเห็นเฉพาะเจ้าของกลุ่ม · มองไม่เห็น = เหมือนไม่พบ · `viewers` ว่าง = ไม่รู้ตัวคน (คิว/งานระบบ — พฤติกรรมเดิม) ◂
  */
-async function visibleNames(tenantId: string, systemId: string, viewers: readonly AssistantViewer[], ...values: unknown[]): Promise<IdNameMap> {
-  const names = await idNamesWithin(tenantId, NAME_AREAS, {}, ...values);
-  if (names.size === 0) return names;
-  await hideWrongKind(names, tenantId, systemId, values);
-  if (names.guards.size === 0) return names;
-  const of = (kind: string) => [...names.guards].filter(([, g]) => g.kind === kind);
-  const customers = of("CUSTOMER");
+async function visibleNames(tenantId: string, systemId: string, viewers: readonly AssistantViewer[], ...values: unknown[]): Promise<FieldNames> {
+  const names = await fieldNamesOf(tenantId, values);
+  if (names.rows.size === 0) return names;
+  await hideOtherSystems(names, tenantId, systemId);
+  const customers = [...names.rows.guards].filter(([, g]) => g.kind === "CUSTOMER"); // [ป้าย, สมาชิกเจ้าของแถว]
   if (customers.length > 0) {
     // สมาชิกของระบบสมาชิกอื่นในร้านเดียวกัน = ไม่ใช่เป้าหมายของงานนี้
     const mine = new Set((await tenantDb({ tenantId, systemId }).customer.findMany({ where: { id: { in: customers.map(([, g]) => g.id) } }, select: { id: true } })).map((c) => c.id));
-    names.hide(customers.filter(([, g]) => !mine.has(g.id)).map(([id]) => id));
+    names.rows.hide(customers.filter(([, g]) => !mine.has(g.id)).map(([ref]) => ref));
   }
+  const segments = names.idsOf("segmentId");
   for (const v of viewers) {
     if (customers.length > 0) {
       const [{ visibleCustomerIds }, { toMemberActor }] = await Promise.all([import("../service"), import("../access")]);
       const seen = await visibleCustomerIds(tenantId, systemId, toMemberActor(v.userId ?? "", v), [...new Set(customers.map(([, g]) => g.id))]);
-      names.hide(customers.filter(([, g]) => !seen.has(g.id)).map(([id]) => id));
+      names.rows.hide(customers.filter(([, g]) => !seen.has(g.id)).map(([ref]) => ref));
     }
-    const segments = of("SEGMENT");
     if (segments.length > 0) {
-      const open = new Set((await tenantDb({ tenantId, systemId }).memberSegment.findMany({ where: { id: { in: segments.map(([id]) => id) }, OR: [{ scope: "TEAM" }, { ownerUserId: v.userId ?? "" }] }, select: { id: true } })).map((x) => x.id));
-      names.hide(segments.filter(([id]) => !open.has(id)).map(([id]) => id));
-      if (!v.userId && open.size < segments.length) names.searched.delete("segmentId"); // คีย์ API ไม่รู้ว่าเป็นของใคร — กลุ่มส่วนตัวของเจ้าของร้านมีจริง ห้ามบอกว่าไม่พบ
+      const open = new Set((await tenantDb({ tenantId, systemId }).memberSegment.findMany({ where: { id: { in: segments }, OR: [{ scope: "TEAM" }, { ownerUserId: v.userId ?? "" }] }, select: { id: true } })).map((x) => x.id));
+      names.hideIds("segmentId", segments.filter((id) => !open.has(id)));
+      if (!v.userId && open.size < segments.length) names.rows.searched.delete("segmentId"); // คีย์ API ไม่รู้ว่าเป็นของใคร — กลุ่มส่วนตัวของเจ้าของร้านมีจริง ห้ามบอกว่าไม่พบ
     }
   }
   return names;
@@ -502,7 +615,7 @@ async function visibleNames(tenantId: string, systemId: string, viewers: readonl
 
 /** Q2 (รวม B2) ▸ รหัสที่คนแก้ใบใส่มาใหม่ แต่คนนั้นมองไม่เห็นหรือไม่มีจริง (แยกไม่ออกโดยตั้งใจ) ◂ */
 export async function unseenMemberIds(viewer: AssistantViewer, added: Record<string, unknown>, tenantId: string, systemId: string): Promise<string[]> {
-  return missingIds(await visibleNames(tenantId, systemId, [viewer], added), added);
+  return (await visibleNames(tenantId, systemId, [viewer], added)).missing(added);
 }
 
 /** `{id}` ใน path คือรหัสสมาชิก (ไม่ใช่คูปอง แคมเปญ ฯลฯ) */
@@ -543,10 +656,12 @@ async function seesTargets(target: MemberToolCtx | string, prepared: Prepared, t
 
 /**
  * ความยินยอมรับข่าวสารที่การสมัครสมาชิกจะบันทึก (PDPA) — คนกดยืนยันต้องเห็นก่อนเสมอ · ไม่มีอะไรจะบันทึก = ไม่มีบรรทัด
- * ที่มาของความยินยอมแสดงเมื่อส่งมา (ไม่ส่ง = ระบบบันทึกค่าปริยาย)
+ * มีความยินยอมจะบันทึก = บอกที่มาเสมอ (ไม่ส่ง = "ผ่านระบบภายนอก" ค่าเดียวกับที่ `ops/members.ts` `withConsentSource` บันทึก)
  * 🔴 บรรทัดนี้อยู่ก่อนเป้าหมาย ⇒ ประกอบจากค่าในทะเบียนเท่านั้น: รหัสช่องทาง/ที่มาที่ไม่รู้จัก = คำคงที่ (ค่าที่พิมพ์มาอยู่ในบรรทัดรายละเอียด)
  * อ่านแบบเดียวกับตอนบันทึก (`normalizeConsents` · `consentEverywhere`): รหัสตัวใหญ่ · ช่องซ้ำ = ค่าแรก · ช่องที่ระบุเองชนะสวิตช์รวม
  */
+const DEFAULT_CONSENT_SOURCE = CONSENT_SOURCE_LABELS.API;
+
 function consentParts(body: Record<string, unknown>): string[] {
   const given = new Map<string, boolean>();
   const from = new Map<string, string>();
@@ -555,8 +670,8 @@ function consentParts(body: Record<string, unknown>): string[] {
     const key = c.channel.trim().toUpperCase();
     if (given.has(key)) continue;
     given.set(key, c.granted === true);
-    const src = typeof c.source === "string" ? c.source.trim().toUpperCase() : "";
-    if (src) from.set(key, Object.hasOwn(CONSENT_SOURCE_LABELS, src) ? CONSENT_SOURCE_LABELS[src as keyof typeof CONSENT_SOURCE_LABELS] : "ที่มาที่ระบบไม่รู้จัก");
+    const src = typeof c.source === "string" ? c.source.trim().toUpperCase() : null;
+    from.set(key, src === null ? DEFAULT_CONSENT_SOURCE : Object.hasOwn(CONSENT_SOURCE_LABELS, src) ? CONSENT_SOURCE_LABELS[src as keyof typeof CONSENT_SOURCE_LABELS] : "ที่มาที่ระบบไม่รู้จัก");
   }
   const label = (k: string) => getChannel(k)?.label ?? "ช่องทางที่ระบบไม่รู้จัก";
   const names = (granted: boolean) => [...new Set([...given].filter(([, g]) => g === granted).map(([k]) => label(k)))].join(", ");
@@ -566,8 +681,9 @@ function consentParts(body: Record<string, unknown>): string[] {
   if (all) out.push(`ลูกค้ายินยอมรับข่าวสารจากร้านทุกช่องทางที่ร้านเชื่อมต่ออยู่${no ? ` ยกเว้น ${no}` : ""}`);
   if (yes) out.push(`ลูกค้ายินยอมรับข่าวสารทาง ${yes}`);
   if (no && !all) out.push(`ลูกค้าไม่ยินยอมรับข่าวสารทาง ${no}`);
-  const same = from.size === given.size && !all && new Set(from.values()).size === 1;
-  if (from.size > 0) out.push(`ที่มาของความยินยอม: ${same ? [...from.values()][0] : [...new Set([...from].map(([k, v]) => `${label(k)} = ${v}`))].join(", ")}`);
+  const sources = new Set([...from.values(), ...(all ? [DEFAULT_CONSENT_SOURCE] : [])]); // สวิตช์รวมเติมช่องที่เหลือโดยไม่มีที่มา
+  if (sources.size === 1) out.push(`ที่มาของความยินยอม: ${[...sources][0]}`);
+  else if (sources.size > 1) out.push(`ที่มาของความยินยอม: ${[...new Set([...from].map(([k, v]) => `${label(k)} = ${v}`)), ...(all ? [`ช่องทางอื่น = ${DEFAULT_CONSENT_SOURCE}`] : [])].join(", ")}`);
   return out;
 }
 
@@ -596,10 +712,10 @@ async function personFieldNames(body: Record<string, unknown>, tenantId: string,
   const unknown = custom.filter((k) => !PERSON_FIELD_TH[k]);
   const defs = unknown.length ? await tenantDb({ tenantId, systemId }).memberField.findMany({ where: { key: { in: unknown } }, select: { key: true, label: true } }) : [];
   const label = new Map(defs.map((d) => [d.key, d.label]));
-  return [...new Set(keys.map((k) => PERSON_FIELD_TH[k] ?? maskContactText(label.get(k) ?? k)))].join(", ");
+  return [...new Set(keys.map((k) => PERSON_FIELD_TH[k] ?? maskContactText(say(label.get(k) ?? k))))].join(", ");
 }
 
-/** ช่องอื่นของการสมัคร/แก้ไขที่มีผลต่อสมาชิก — บอกว่าจะเกิดอะไร ไม่แสดงข้อความอิสระ · `null`/ว่างตอนแก้ไข = ล้างค่า (สาขาประจำอยู่ใน `summarize` เพราะมีชื่อจากการค้นรหัส) */
+/** ช่องอื่นของการสมัคร/แก้ไขที่มีผลต่อสมาชิก — บอกว่าจะเกิดอะไร ไม่แสดงข้อความอิสระ (รหัสผู้แนะนำ/ชื่อแท็กอยู่ในบรรทัดรายละเอียด) · `null`/ว่างตอนแก้ไข = ล้างค่า (สาขาประจำอยู่ใน `summarize` เพราะมีชื่อจากการค้นรหัส) */
 function memberExtraParts(body: Record<string, unknown>, edit: boolean): string[] {
   const out: string[] = [];
   const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -611,8 +727,12 @@ function memberExtraParts(body: Record<string, unknown>, edit: boolean): string[
   return out;
 }
 
-/** เลขบัตรของขวัญเต็ม (`GC-` + เลข) ในข้อความ — เหลือ 4 ตัวท้าย ทุกบรรทัดของการ์ด */
-const maskGiftNumbers = (t: string): string => t.replace(/GC[- ]?[0-9]{4,40}/gi, (m) => `GC-****${m.slice(-4)}`);
+/**
+ * เลขบัตรของขวัญเต็ม (`GC-` + 8 หลัก) ในข้อความ — เหลือ 4 ตัวท้าย ทุกบรรทัดของการ์ด · มีขีด/จุด/ช่องว่างคั่นกลางได้ · เลขไทยได้
+ *   ต้องขึ้นต้นคำ (`XGC2026` ไม่ใช่เลขบัตร) · ครบ 8 หลักแล้วช่องว่าง = จบเลข (ยอดเงินที่ตามมาไม่ถูกกิน) · 4 หลักหรือน้อยกว่าไม่มีอะไรให้ปิด
+ */
+const GIFT_NUMBER = /(?<![A-Za-z0-9])GC(?:[\s._\u2010-\u2015-]{0,3}[0-9\u0e50-\u0e59]){5,8}(?:[._\u2010-\u2015-]?[0-9\u0e50-\u0e59])*/gi;
+const maskGiftNumbers = (t: string): string => t.replace(GIFT_NUMBER, (m) => `GC-****${[...m].filter((c) => /[0-9]/.test(latin(c))).slice(-4).join("")}`);
 
 /** โค้ดคูปองที่แนบ: แสดงได้เฉพาะโค้ดสาธารณะของร้าน — โค้ดเฉพาะคน/โค้ดที่ไม่รู้จัก เหลือ 4 ตัวท้าย */
 async function couponCodeText(tenantId: string, systemId: string, code: string): Promise<string> {
@@ -623,8 +743,11 @@ async function couponCodeText(tenantId: string, systemId: string, code: string):
 
 /** ช่องใน input ที่ชี้เป้าหมายของงาน (ไม่ใช่ค่าที่จะบันทึก) — ขึ้นหัวก่อนข้อความที่ผู้เรียกพิมพ์ */
 const TARGET_KEYS = ["segmentId", "campaignId", "rewardId"];
-/** ค่าที่หัวบอกแล้วว่ามี/กี่รายการ และไม่ขึ้นการ์ด: ตัวปิดของคนที่ยืนยันไม่ได้ (ai/pii-view.ts) รู้จักเฉพาะเบอร์/อีเมล */
-const NEVER_SHOWN = ["referralCode", "tags"];
+
+/** สมาชิกที่รหัสผู้แนะนำนี้ชี้ (อ่านแบบเดียวกับตอนสมัคร `createMember`) */
+async function referrerOf(tenantId: string, systemId: string, code: string): Promise<string | null> {
+  return (await tenantDb({ tenantId, systemId }).customer.findFirst({ where: { referralCode: code.toUpperCase() }, select: { id: true } }))?.id ?? null;
+}
 
 /** ช่องที่บรรทัดหัวแสดงค่าเต็มแล้ว — ที่เหลือทุกช่องอยู่ในบรรทัดรายละเอียด (H2-R2 M4) */
 const HEAD_KEYS = ["firstName", "lastName", "name", "status", "channel", "granted", "add", "remove", "points", "delta", "satang", "count", "content", "variantB", "body", "description", "enabled", "scheduledAt", "reason", "channels", "number", "decision"];
@@ -637,7 +760,8 @@ const FULL_CARD_OPS = new Set(["giftcards.settings.set", "giftcards.preRegVat", 
  */
 async function summarize(prepared: Prepared, tenantId: string, systemId: string, viewers: readonly AssistantViewer[]): Promise<{ text: string; publicHead: string }> {
   const { op, input, params } = prepared;
-  const body = isRecord(input) ? input : {};
+  // 🔴 ทุกข้อความบนการ์ดมาจาก `body`/`own` ซึ่งผ่าน `sayDeep` แล้ว — ห้ามหยิบ `input`/`params` ดิบมาแสดง
+  const body = isRecord(input) ? (sayDeep(input) as Record<string, unknown>) : {};
   const parts: string[] = [op.label];
   const create = op.id === "members.create";
   const update = op.id === "members.update";
@@ -650,25 +774,27 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   // H2-R3b ▸ หัวของการ์ด/บันทึกภายในมีชื่อสมาชิก/ระดับ/แบบเหมือนเดิม · `publicHead` (คืน AI ภายนอก) ไม่มีชื่อที่ได้จากการค้นรหัส ◂
   const looked = new Map<number, string | null>(); // ตำแหน่ง → ข้อความแทนใน publicHead (null = ตัดทั้งส่วน)
   const pushLooked = (t: string, pub: string | null = null) => void (looked.set(parts.length, pub), parts.push(t));
-  const own = Object.fromEntries(pathArgsOf(op).filter(({ param }) => params[param] !== undefined).map(({ arg, param }) => [arg in body ? param : arg, params[param]!]));
-  const names = await visibleNames(tenantId, systemId, viewers, own, body);
-  const nameAt = (id: unknown): string | null => (typeof id === "string" ? (names.get(id) ?? null) : null);
+  const own = Object.fromEntries(pathArgsOf(op).filter(({ param }) => params[param] !== undefined).map(({ arg, param }) => [arg in body ? param : arg, say(params[param]!)]));
+  const refCode = create && typeof body.referralCode === "string" ? body.referralCode.trim() : "";
+  const referrer = { referrerCustomerId: refCode ? await referrerOf(tenantId, systemId, refCode) : null };
+  const names = await visibleNames(tenantId, systemId, viewers, own, body, referrer);
+  const nameAt = (key: string, id: unknown): string | null => (typeof id === "string" ? (names.nameFor(key, id) ?? null) : null);
   const shownIds = new Set<string>(); // ช่องที่หัวบอกชื่อแล้ว
-  const who = own.customerId ? nameAt(own.customerId) : null;
+  const who = own.customerId ? nameAt("customerId", own.customerId) : null;
   if (who) pushLooked(`สมาชิก "${maskContactText(who)}"`), shownIds.add("customerId");
   // 🔴 เป้าหมายจริงจากเซิร์ฟเวอร์มาก่อนทุกข้อความที่ผู้เรียกพิมพ์ (กันปลอมชื่อเป้าหมาย) · รหัสที่รูปไม่ใช่รหัสแถว = คำคงที่ ค่าที่พิมพ์มาอยู่ในบรรทัดรายละเอียด
   const targets = { ...own, ...Object.fromEntries(TARGET_KEYS.filter((k) => typeof body[k] === "string" && body[k] !== "").map((k) => [k, String(body[k])])) };
   for (const [k, id] of Object.entries(targets)) {
     if (!/^id$|Id$/.test(k) || shownIds.has(k)) continue;
-    const d = detailLines({ [k]: id }, names)[0];
+    const d = names.lines({ [k]: id })[0];
     if (!d) continue;
-    const known = names.has(id) || /^[\w-]{16,64}$/.test(id);
+    const known = names.nameFor(k, id) !== undefined || /^[\w-]{16,64}$/.test(id);
     if (known) shownIds.add(k);
-    pushLooked(`${d.label}: ${!known ? "รหัสไม่ถูกต้อง" : names.guards.get(id)?.kind === "CUSTOMER" ? maskContactText(d.value) : d.value}`);
+    pushLooked(`${d.label}: ${!known ? "รหัสไม่ถูกต้อง" : names.isPerson(k, id) ? maskContactText(d.value) : d.value}`);
   }
-  if (nameAt(body.tierDefId)) pushLooked(`เป็นระดับ "${nameAt(body.tierDefId)}"`), shownIds.add("tierDefId");
-  if (nameAt(body.mergeId)) pushLooked(`รวมกับ "${maskContactText(nameAt(body.mergeId)!)}"`), shownIds.add("mergeId");
-  if (nameAt(body.templateId)) pushLooked(`แบบ "${nameAt(body.templateId)}"`), shownIds.add("templateId");
+  if (nameAt("tierDefId", body.tierDefId)) pushLooked(`เป็นระดับ "${nameAt("tierDefId", body.tierDefId)}"`), shownIds.add("tierDefId");
+  if (nameAt("mergeId", body.mergeId)) pushLooked(`รวมกับ "${maskContactText(nameAt("mergeId", body.mergeId)!)}"`), shownIds.add("mergeId");
+  if (nameAt("templateId", body.templateId)) pushLooked(`แบบ "${nameAt("templateId", body.templateId)}"`), shownIds.add("templateId");
   const keyKnown = typeof params.key === "string" && (op.id === "fields.templates.apply" ? TEMPLATE_KEYS.includes(params.key) : !!getNotifEvent(params.key.toUpperCase()));
   if (typeof params.key === "string" && params.key) parts.push(`${op.id === "fields.templates.apply" ? "แม่แบบ" : "เหตุการณ์"} ${keyKnown ? params.key : "ที่ระบบไม่รู้จัก"}`);
 
@@ -684,7 +810,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
     if (names) parts.push(`${create ? "บันทึกข้อมูล" : "แก้ข้อมูล"}: ${names}`);
     parts.push(...memberExtraParts(body, update));
     if (typeof body.homeUnitId === "string" && body.homeUnitId.trim()) {
-      const unit = nameAt(body.homeUnitId);
+      const unit = nameAt("homeUnitId", body.homeUnitId);
       if (unit) pushLooked(`กำหนดสาขาประจำ "${unit}"`, "กำหนดสาขาประจำ"), shownIds.add("homeUnitId");
       else parts.push("กำหนดสาขาประจำ");
     }
@@ -715,7 +841,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
     if (!c) continue;
     if (typeof c.line === "string") parts.push(`ข้อความ LINE${tag} "${c.line}"`);
     if (typeof c.sms === "string") parts.push(`ข้อความ SMS${tag} "${c.sms}"`);
-    if (isRecord(c.email)) parts.push(`อีเมล${tag} "${String(c.email.subject ?? "")}": ${htmlToText(String(c.email.body ?? ""))}`);
+    if (isRecord(c.email)) parts.push(`อีเมล${tag} "${String(c.email.subject ?? "")}": ${say(htmlToText(String(c.email.body ?? "")))}`);
     if (isRecord(c.push)) parts.push(`แจ้งเตือนในแอป${tag} "${String(c.push.title ?? "")}": ${String(c.push.body ?? "")}`);
   }
   if (typeof body.body === "string" && body.body.trim()) parts.push(`ข้อความ "${body.body.trim()}"`);
@@ -822,13 +948,18 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   if (FULL_CARD_OPS.has(op.id)) return { text: head, publicHead };
   // H2-R2 (M4) ▸ ค่าใหม่ทุกช่องที่จะเปลี่ยน (เบอร์ · อีเมล · ผู้ดูแล · สาขา · ฟิลด์ที่ร้านสร้าง) — ค่าติดต่ออยู่เฉพาะบรรทัดรายละเอียด:
   //   โมเดล/บันทึกได้แค่บรรทัดแรก · คนที่ยืนยันงานนี้ไม่ได้เห็นแบบปิดเบอร์/อีเมล (ai/pii-view.ts) ◂
-  const skip = new Set([...HEAD_KEYS, ...NEVER_SHOWN, ...shownIds]);
+  const skip = new Set([...HEAD_KEYS, ...shownIds]);
   if (keyKnown) skip.add("key");
   if (body.channel !== undefined && !channelKnown) skip.delete("channel");
   if (Array.isArray(body.customerIds)) skip.add("customerIds"); // หัวบอกจำนวนแล้ว
   const coded = typeof body.couponCode === "string" && body.couponCode.trim() ? [`โค้ดคูปอง: ${cardBody(await couponCodeText(tenantId, systemId, body.couponCode.trim()))}`] : [];
   if (coded.length > 0) skip.add("couponCode");
-  const lines = [...detailLines({ ...own, ...body }, names, skip).map((d) => `${d.label}: ${d.value}`), ...coded].map(maskGiftNumbers);
+  if (refCode) {
+    skip.add("referralCode");
+    const by = nameAt("referrerCustomerId", referrer.referrerCustomerId);
+    coded.push(`รหัสผู้แนะนำ: ${cardBody(refCode)} (${by ? `ผู้แนะนำ: ${by}` : "ไม่พบสมาชิกที่ใช้รหัสนี้ หรือคุณไม่มีสิทธิ์ดู"})`);
+  }
+  const lines = [...names.lines({ ...own, ...body }, skip).map((d) => `${d.label}: ${d.value}`), ...coded].map(maskGiftNumbers);
   return { text: [head, ...lines].join("\n"), publicHead };
 }
 
