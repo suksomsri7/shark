@@ -17,6 +17,7 @@
 // 🔴 ทำไมไม่เรียก `service.getBoardFor`: เหตุผลเดียวกับ `table.ts`/`calendar.ts` (K2.1/K2.2) — `service.ts`
 //    re-export ฟังก์ชันของไฟล์นี้ออกไปด้วย ถ้า import กลับเข้า service.ts จะเกิด import วน
 import { prisma } from "./db";
+import { exceptCards } from "./hr-cards";
 import { assertBoardRole } from "./members";
 import {
   BKK_OFFSET_MS,
@@ -28,6 +29,7 @@ import {
   type FilterableCard,
 } from "./filters";
 import type { BoardSummaryDto, KanbanActor, KanbanCtx, KanbanTagColor, SummaryLabelTileDto, SummaryThroughputWeekDto, SummaryTileDto } from "./types";
+import { personName } from "./people";
 // re-export ให้ผู้เรียกนอกโมดูล (service.ts/page.tsx) ใช้ชื่อเดิมได้จากที่นี่เหมือนเดิม
 export type { BoardSummaryDto, SummaryLabelTileDto, SummaryThroughputWeekDto, SummaryTileDto } from "./types";
 
@@ -162,9 +164,9 @@ export async function boardSummary(
   const cardIds = matched.map((c) => c.id);
   const matchedAssigneeIds = Array.from(new Set(cardIds.flatMap((id) => assigneeIdsOfCard.get(id) ?? [])));
   const users = matchedAssigneeIds.length
-    ? await prisma.user.findMany({ where: { id: { in: matchedAssigneeIds } }, select: { id: true, name: true, email: true } })
+    ? await prisma.user.findMany({ where: { id: { in: matchedAssigneeIds } }, select: { id: true, name: true } })
     : [];
-  const nameOfUser = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOfUser = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
   const byAssigneeCount = new Map<string, number>();
   let noneAssigneeCount = 0;
   for (const c of matched) {
@@ -246,34 +248,7 @@ export async function boardSummary(
 
   // ───────── throughput — 8 สัปดาห์ล่าสุด (จันทร์ไทย) สัปดาห์นี้อยู่ท้าย — ไม่ผูกกับตัวกรองฐาน ─────────
   // (ความเร็วงานของทั้งบอร์ดตามช่วงเวลา ไม่ใช่มุมมองที่ถูกกรองแล้ว — ตรงกับสัญญา "throughput รายสัปดาห์")
-  const nowDay = dayIndexOf(nowMs);
-  const nowWeekday = new Date(nowMs + BKK_OFFSET_MS).getUTCDay(); // 0 = อาทิตย์
-  const mondayOffset = (nowWeekday + 6) % 7;
-  const thisWeekStartDay = nowDay - mondayOffset;
-  const rangeStartDay = thisWeekStartDay - (THROUGHPUT_WEEKS - 1) * 7;
-  const rangeStartMs = bkkDayStartMs(rangeStartDay);
-  const rangeEndMs = bkkDayStartMs(thisWeekStartDay + 7);
-
-  const [createdRows, completedRows] = await Promise.all([
-    prisma.kanbanCard.findMany({
-      where: { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, createdAt: { gte: new Date(rangeStartMs), lt: new Date(rangeEndMs) } },
-      select: { createdAt: true },
-    }),
-    prisma.kanbanCard.findMany({
-      where: { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, completedAt: { gte: new Date(rangeStartMs), lt: new Date(rangeEndMs) } },
-      select: { completedAt: true },
-    }),
-  ]);
-
-  const throughput: SummaryThroughputWeekDto[] = [];
-  for (let i = 0; i < THROUGHPUT_WEEKS; i++) {
-    const weekStartDay = rangeStartDay + i * 7;
-    const weekStartMs = bkkDayStartMs(weekStartDay);
-    const weekEndMs = bkkDayStartMs(weekStartDay + 7);
-    const created = createdRows.filter((r) => r.createdAt.getTime() >= weekStartMs && r.createdAt.getTime() < weekEndMs).length;
-    const completed = completedRows.filter((r) => r.completedAt !== null && r.completedAt.getTime() >= weekStartMs && r.completedAt.getTime() < weekEndMs).length;
-    throughput.push({ weekStart: bkkDateKeyOf(weekStartDay), created, completed });
-  }
+  const throughput = await boardThroughput(ctx, boardId, opts.now, { mirrors: true });
 
   return {
     totals: {
@@ -289,4 +264,42 @@ export async function boardSummary(
     byLabel,
     throughput,
   };
+}
+
+/**
+ * สร้าง/เสร็จรายสัปดาห์ของบอร์ด (จันทร์–อาทิตย์เวลาไทย) สัปดาห์นี้อยู่ท้าย — รวมการ์ดที่เก็บเข้าคลังแล้ว
+ * `mirrors: false` (K3f · `boards.summary`) = ไม่นับใบสะท้อน ให้ตรงกับจำนวนงานค้าง · หน้าสรุปบนเว็บนับรวมมาแต่เดิม
+ */
+export async function boardThroughput(ctx: KanbanCtx, boardId: string, now: Date, opts: { mirrors: boolean; except?: ReadonlySet<string> }): Promise<SummaryThroughputWeekDto[]> {
+  const nowMs = now.getTime();
+  const where = { boardId, tenantId: ctx.tenantId, systemId: ctx.systemId, ...(opts.mirrors ? {} : { mirrorOfId: null }), ...exceptCards(opts.except) };
+  const nowDay = dayIndexOf(nowMs);
+  const nowWeekday = new Date(nowMs + BKK_OFFSET_MS).getUTCDay(); // 0 = อาทิตย์
+  const mondayOffset = (nowWeekday + 6) % 7;
+  const thisWeekStartDay = nowDay - mondayOffset;
+  const rangeStartDay = thisWeekStartDay - (THROUGHPUT_WEEKS - 1) * 7;
+  const rangeStartMs = bkkDayStartMs(rangeStartDay);
+  const rangeEndMs = bkkDayStartMs(thisWeekStartDay + 7);
+
+  const [createdRows, completedRows] = await Promise.all([
+    prisma.kanbanCard.findMany({
+      where: { ...where, createdAt: { gte: new Date(rangeStartMs), lt: new Date(rangeEndMs) } },
+      select: { createdAt: true },
+    }),
+    prisma.kanbanCard.findMany({
+      where: { ...where, completedAt: { gte: new Date(rangeStartMs), lt: new Date(rangeEndMs) } },
+      select: { completedAt: true },
+    }),
+  ]);
+
+  const throughput: SummaryThroughputWeekDto[] = [];
+  for (let i = 0; i < THROUGHPUT_WEEKS; i++) {
+    const weekStartDay = rangeStartDay + i * 7;
+    const weekStartMs = bkkDayStartMs(weekStartDay);
+    const weekEndMs = bkkDayStartMs(weekStartDay + 7);
+    const created = createdRows.filter((r) => r.createdAt.getTime() >= weekStartMs && r.createdAt.getTime() < weekEndMs).length;
+    const completed = completedRows.filter((r) => r.completedAt !== null && r.completedAt.getTime() >= weekStartMs && r.completedAt.getTime() < weekEndMs).length;
+    throughput.push({ weekStart: bkkDateKeyOf(weekStartDay), created, completed });
+  }
+  return throughput;
 }

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/core/db";
+import { writeAudit } from "@/lib/core/audit";
 import { emitOutbox } from "@/lib/core/outbox";
 import { Prisma } from "@prisma/client";
 import type { KanbanBoard, KanbanBoardVisibility, KanbanCard, KanbanCardSourceType, KanbanColumn, KanbanLabelColor } from "@prisma/client";
@@ -111,6 +112,7 @@ export {
   isBoardEmailKey,
   rotateEmailKey,
 } from "./boards-email";
+import { personName } from "./people";
 export type { BoardByEmailKey, BoardEmailKey } from "./boards-email";
 
 export { listSystemCalendar } from "./system-calendar";
@@ -234,6 +236,24 @@ export async function listBoardsFor(
     .sort((a, b) => Number(b.starred) - Number(a.starred));
 }
 
+/** ชื่อสาขาของบอร์ดในรายการ (K3b) — id ที่ไม่ใช่สาขาของร้านนี้ไม่อยู่ในผล */
+export async function unitNamesOf(tenantId: string, unitIds: readonly (string | null)[]): Promise<Map<string, string>> {
+  const ids = [...new Set(unitIds)].filter((v): v is string => v !== null);
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.businessUnit.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, name: true } });
+  return new Map(rows.map((u) => [u.id, u.name]));
+}
+
+/** สาขาที่เลือกได้ตอนสร้างบอร์ด (K3d) — ชุดเดียวกับช่อง "สาขา" ของหน้ารวมบอร์ด */
+export async function listBoardUnits(tenantId: string): Promise<{ id: string; name: string }[]> {
+  return prisma.businessUnit.findMany({ where: { tenantId, status: "ACTIVE" }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: { id: true, name: true } });
+}
+
+/** สาขาที่จะผูกกับบอร์ดต้องเป็นของร้านนี้ (K3e) — ตรวจแค่ร้าน ไม่ตรวจสถานะ: บอร์ดของสาขาที่ปิดไปแล้วส่งค่าเดิมกลับมาได้ */
+export async function assertUnitOfShop(tenantId: string, unitId: string | null | undefined): Promise<void> {
+  if (unitId && (await prisma.businessUnit.count({ where: { id: unitId, tenantId } })) === 0) throw new Error("สาขาที่เลือกไม่ได้เป็นของร้านนี้ — เลือกจากรายการสาขา");
+}
+
 /** เปิดบอร์ดพร้อมบทบาทของผู้เปิด — มองไม่เห็น = `KanbanNotFoundError` (404 ไม่ใช่ 403) */
 export async function getBoardFor(
   ctx: KanbanCtx,
@@ -261,6 +281,7 @@ export async function createBoard(input: {
   /** ไม่ระบุ = PRIVATE ตาม default ของ schema (บอร์ดใหม่ปิดก่อน — D2) */
   visibility?: KanbanBoardVisibility;
   color?: KanbanLabelColor;
+  /** ผู้สร้าง = ผู้ดูแลบอร์ดเสมอ เท่าทางแม่แบบ (K3d · เดิมไม่ใส่ ⇒ ผู้จัดการ/พนักงานเปิดบอร์ดส่วนตัวที่ตัวเองสร้างไม่ได้) · ไม่ใช่พนักงานของร้าน = ไม่ใส่ */
   createdById?: string | null;
 }): Promise<KanbanBoard> {
   const count = await prisma.kanbanBoard.count({
@@ -292,6 +313,10 @@ export async function createBoard(input: {
       },
       },
     });
+    const creator = input.createdById ? await tx.membership.findFirst({ where: { tenantId: input.tenantId, userId: input.createdById, acceptedAt: { not: null } }, select: { userId: true } }) : null;
+    if (creator) {
+      await tx.kanbanBoardMember.create({ data: { tenantId: input.tenantId, boardId: board.id, userId: creator.userId, role: "ADMIN", invitedById: creator.userId } });
+    }
     await logActivity(tx, {
       tenantId: input.tenantId,
       boardId: board.id,
@@ -333,12 +358,12 @@ export async function updateBoardFields(
 ): Promise<void> {
   const fields = Object.keys(patch).filter((k) => patch[k as keyof typeof patch] !== undefined);
   if (fields.length === 0) return;
-  await prisma.$transaction(async (tx) => {
+  const moved = await prisma.$transaction(async (tx) => {
     const before = await tx.kanbanBoard.findFirst({
       where: { id: boardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
-      select: { description: true, color: true, unitId: true },
+      select: { name: true, description: true, color: true, unitId: true },
     });
-    if (!before) return;
+    if (!before) return null;
     await tx.kanbanBoard.updateMany({
       where: { id: boardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
       data: {
@@ -354,27 +379,44 @@ export async function updateBoardFields(
       type: "BOARD_UPDATED",
       data: { fields, from: { description: before.description, color: before.color, unitId: before.unitId } },
     });
+    return patch.unitId !== undefined && patch.unitId !== before.unitId ? before : null;
   });
+  // K3i: สาขาเปลี่ยน = ผู้จัดการคนละชุดเห็นบอร์ด — ลงบันทึกกลางคู่กับ `kanban.board.visibility`
+  if (moved) {
+    await writeAudit({
+      tenantId: ctx.tenantId,
+      actorType: "USER",
+      actorId: ctx.actorUserId ?? null,
+      action: "kanban.board.unit",
+      targetType: "KanbanBoard",
+      targetId: boardId,
+      before: { unitId: moved.unitId },
+      after: { unitId: patch.unitId, boardName: moved.name },
+    });
+  }
 }
 
-export async function archiveBoard(tenantId: string, systemId: string, boardId: string, actorUserId?: string | null) {
-  await prisma.$transaction(async (tx) => {
+/** เก็บบอร์ดเข้าคลัง — เก็บอยู่แล้ว = ไม่เขียนอะไร (เวลาและคนที่เก็บเป็นของครั้งแรก · K3k) · คืนว่าเปลี่ยนจริงไหม · ผู้เรียกตรวจผู้ดูแลบอร์ดก่อนเสมอ */
+export function archiveBoard(tenantId: string, systemId: string, boardId: string, actorUserId?: string | null): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
     const { count } = await tx.kanbanBoard.updateMany({
-      where: { id: boardId, tenantId, systemId },
+      where: { id: boardId, tenantId, systemId, status: "ACTIVE" },
       data: { status: "ARCHIVED", archivedAt: new Date() },
     });
-    if (count === 0) return;
+    if (count === 0) return false;
     await logActivity(tx, { tenantId, boardId, actorUserId: actorUserId ?? null, type: "BOARD_ARCHIVED" });
+    return true;
   });
 }
 
-export async function unarchiveBoard(tenantId: string, systemId: string, boardId: string, actorUserId?: string | null) {
-  await prisma.$transaction(async (tx) => {
+/** กู้บอร์ดคืน — ไม่ได้อยู่ในคลัง = ไม่เขียนอะไร (K3k) · คืนว่าเปลี่ยนจริงไหม · ผู้เรียกตรวจผู้ดูแลบอร์ดก่อนเสมอ */
+export function unarchiveBoard(tenantId: string, systemId: string, boardId: string, actorUserId?: string | null): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
     const { count } = await tx.kanbanBoard.updateMany({
-      where: { id: boardId, tenantId, systemId },
+      where: { id: boardId, tenantId, systemId, status: "ARCHIVED" },
       data: { status: "ACTIVE", archivedAt: null },
     });
-    if (count === 0) return;
+    if (count === 0) return false;
     // ไม่มีชนิด BOARD_RESTORED ในสัญญา — ใช้ BOARD_UPDATED + `status` แล้วให้ `describeActivity` พูดว่า "กู้บอร์ดคืน"
     await logActivity(tx, {
       tenantId,
@@ -383,6 +425,7 @@ export async function unarchiveBoard(tenantId: string, systemId: string, boardId
       type: "BOARD_UPDATED",
       data: { fields: ["status"], status: "ACTIVE" },
     });
+    return true;
   });
 }
 
@@ -514,7 +557,8 @@ export async function createCard(input: {
   guardInTx?: (tx: Prisma.TransactionClient) => Promise<void>;
 }): Promise<KanbanCard | null> {
   const col = await prisma.kanbanColumn.findFirst({
-    where: { id: input.columnId, tenantId: input.tenantId, systemId: input.systemId, status: "ACTIVE" },
+    // K3c: บอร์ดในคลัง = คอลัมน์ในคลัง (คืน null ทางเดียวกัน — ผู้เรียกทุกตัวรับ null อยู่แล้ว) · เดิมการ์ดไปเกิดในบอร์ดที่ไม่มีใครเปิดดู
+    where: { id: input.columnId, tenantId: input.tenantId, systemId: input.systemId, status: "ACTIVE", board: { status: "ACTIVE" } },
   });
   if (!col) return null;
   const count = await prisma.kanbanCard.count({
@@ -924,10 +968,10 @@ export async function getBoardView(
   const users = peopleIds.length
     ? await prisma.user.findMany({
         where: { id: { in: peopleIds } },
-        select: { id: true, name: true, email: true },
+        select: { id: true, name: true },
       })
     : [];
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   // K2.11 — "ฉันติดตามบอร์ด/คอลัมน์ไหนบ้าง" (คิวรีเดียวต่อการเปิดบอร์ด — ไม่ยิงต่อคอลัมน์)
   const watchState = await boardWatchState(ctx, board.id, board.columns.map((c) => c.id));
@@ -1082,7 +1126,7 @@ export async function listCardAssigneeDtos(ctx: KanbanCtx, cardId: string): Prom
   });
   if (rows.length === 0) return [];
   const userIds = rows.map((r) => r.userId);
-  const users = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true } });
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const users = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } });
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
   return userIds.map((userId) => ({ userId, name: nameOf.get(userId) ?? userId }));
 }

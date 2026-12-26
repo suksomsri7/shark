@@ -35,6 +35,7 @@ import type {
   KanbanCtx,
   KanbanTagColor,
 } from "./types";
+import { personName } from "./people";
 // re-export ให้ผู้เรียกนอกโมดูล (service.ts/page.tsx) ใช้ชื่อเดิมได้จากที่นี่เหมือนเดิม
 export type { BoardCalendarDto, CalCardDto, CalDayDto, CalExternalDto } from "./types";
 
@@ -147,7 +148,7 @@ export async function listBoardCalendar(
     (() => {
       const assigneeUserIds = Array.from(new Set(shownIds.flatMap((id) => assigneeIdsOfCard.get(id) ?? [])));
       return assigneeUserIds.length
-        ? prisma.user.findMany({ where: { id: { in: assigneeUserIds } }, select: { id: true, name: true, email: true } })
+        ? prisma.user.findMany({ where: { id: { in: assigneeUserIds } }, select: { id: true, name: true } })
         : Promise.resolve([]);
     })(),
   ]);
@@ -157,7 +158,7 @@ export async function listBoardCalendar(
     list.push({ name: row.label.name, color: row.label.color as KanbanTagColor });
     labelsOfCard.set(row.cardId, list);
   }
-  const nameOf = new Map(users.map((u) => [u.id, u.name ?? u.email ?? u.id]));
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
 
   const nowMs = opts.now.getTime();
   const toDto = (c: RawCalCard): CalCardDto => ({

@@ -61,8 +61,9 @@ const automationRulesList = defineKanbanOp({
   method: "GET",
   path: "/boards/{id}/automation/rules",
   kind: "read",
+  // ใครเห็นบอร์ดอ่านได้ · ที่อยู่เว็บฮุคเหลือแค่โดเมน เว้นแต่คนที่ตั้งกฎได้ (`listRules` + `webhook-mask.ts`) · ผู้ช่วย = ปิดเสมอ
   action: "kanban.board.read",
-  summary: "List the automation rules of a board with their plain-language sentence, whether they are enabled, and how many times each ran this month.",
+  summary: "List the automation rules of a board with their plain-language sentence, whether they are enabled, and how many times each ran this month. Webhook addresses are cut down to their domain unless the caller has the ADMIN role on the board and the automation.manage permission (a key needs both kanban.board.member.manage and kanban.automation.manage); assistant tools always get the domain only.",
   label: "รายการกฎอัตโนมัติ",
   tool: { name: "kanban_list_rules", hint: "Use this to answer 'what automations does this board have' or to find a rule's id before toggling it." },
   test: "K2.12-S3.1",
@@ -86,8 +87,9 @@ const automationRulesCreate = defineKanbanOp({
   test: "K2.12-S3.1",
   async handler({ actor, params, input }) {
     const ctx = kanbanCtxOf(actor);
-    const r = await createRule(ctx, kanbanActorOf(actor), { ...input, boardId: params.id! });
-    return forCaller(actor, r, r.actions);
+    // 🔴 ไม่คืน tenantId/systemId — กติกาข้อ 2 ของ serialize.ts (K3b)
+    const { tenantId: _t, systemId: _s, ...rule } = await createRule(ctx, kanbanActorOf(actor), { ...input, boardId: params.id! });
+    return forCaller(actor, rule, rule.actions);
   },
 });
 

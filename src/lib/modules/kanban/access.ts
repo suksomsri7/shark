@@ -149,6 +149,15 @@ export class KanbanNotFoundError extends Error {
   }
 }
 
+/** สร้างการ์ดลงบอร์ดที่เก็บเข้าคลังแล้ว (K3c) → 409 */
+export class KanbanBoardArchivedError extends Error {
+  readonly status = 409;
+  constructor() {
+    super("บอร์ดนี้ถูกเก็บเข้าคลังแล้ว — กู้คืนบอร์ดก่อนจึงเพิ่มการ์ดได้");
+    this.name = "KanbanBoardArchivedError";
+  }
+}
+
 /** เห็นได้แต่ทำไม่ได้ → 403 (UI ควรซ่อนปุ่มไปแล้วตั้งแต่แรก) */
 export class KanbanForbiddenError extends Error {
   readonly status = 403;

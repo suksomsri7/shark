@@ -13,12 +13,12 @@
 import type { KanbanChecklist, KanbanChecklistItem, Prisma } from "@prisma/client";
 import { emitOutbox } from "@/lib/core/outbox";
 import { scheduleDrain } from "@/lib/outbox-consumers";
-import { KanbanNotFoundError, visibleBoardsWhere } from "./access";
+import { hasBoardRole, KanbanNotFoundError, visibleBoardsWhere } from "./access";
 import { logActivity } from "./activity-log";
 import { prisma } from "./db";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import { KANBAN_LIMITS } from "./limits";
-import { assertCardRole, loadActor } from "./members";
+import { assertCardRole, boardRolesOf, loadActor } from "./members";
 // K3.7 — เช็คลิสต์เป็น "เนื้อหาการ์ด": สร้าง/อ่าน ผ่าน cardId ที่ส่งมาต้อง resolve ไปต้นฉบับก่อนเสมอ
 import { MIRROR_SOURCE_ARCHIVED_TH, resolveMirror } from "./mirror";
 import { keyBetween } from "./ordering";
@@ -53,6 +53,26 @@ async function assertAssigneeIsMember(tenantId: string, userId: string | null | 
     select: { userId: true },
   });
   if (!m) throw new Error("มอบหมายได้เฉพาะพนักงานในร้านนี้ — คนนี้ไม่ใช่สมาชิกของร้าน");
+}
+
+/**
+ * ด่านของการแก้ชุด/รายการ — `cardId` คือการ์ดที่เช็คลิสต์อยู่จริง (= ต้นฉบับเสมอ)
+ * ผ่านเมื่อเป็น EDITOR ของบอร์ดต้นฉบับ **หรือ** ของบอร์ดที่มีการ์ดสะท้อนใบนี้อยู่ (K3b · K3.7 "แก้ที่ไหนก็เห็นเหมือนกัน")
+ *   เดิมสร้างชุดผ่านใบสะท้อนได้ (`createChecklist`) แต่ติ๊ก/เพิ่ม/ลบในชุดนั้นได้ 403/404 เพราะตรวจที่บอร์ดต้นฉบับอย่างเดียว
+ * มาทางใบสะท้อน: ต้นฉบับถูกเก็บ = แก้ไม่ได้ เท่าเนื้อหาส่วนอื่น · ไม่ผ่านทางไหนเลย = คำตอบเดิมของบอร์ดต้นฉบับ (ไม่บอกว่ามีใบสะท้อน)
+ */
+async function assertContentEditor(ctx: KanbanCtx, cardId: string): Promise<{ boardId: string }> {
+  try {
+    return await assertCardRole(ctx, cardId, "EDITOR");
+  } catch (denied) {
+    const seats = await prisma.kanbanCard.findMany({ where: { mirrorOfId: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE" }, select: { boardId: true } });
+    const roles = await boardRolesOf(ctx, seats.map((c) => c.boardId));
+    if (![...roles.values()].some((r) => hasBoardRole(r, "EDITOR"))) throw denied;
+    const source = await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { boardId: true, status: true } });
+    if (!source) throw denied;
+    if (source.status === "ARCHIVED") throw new Error(MIRROR_SOURCE_ARCHIVED_TH);
+    return { boardId: source.boardId };
+  }
 }
 
 function normalizeTitle(title: string, fallback: string): string {
@@ -95,7 +115,7 @@ export async function createChecklist(ctx: KanbanCtx, cardId: string, title: str
 
 export async function renameChecklist(ctx: KanbanCtx, id: string, title: string): Promise<KanbanChecklist> {
   const checklist = await requireChecklist(ctx, id);
-  await assertCardRole(ctx, checklist.cardId, "EDITOR");
+  await assertContentEditor(ctx, checklist.cardId);
   const value = title.trim();
   if (!value) throw new Error("ต้องตั้งชื่อเช็คลิสต์ก่อนจึงบันทึกได้");
   return prisma.kanbanChecklist.update({ where: { id: checklist.id }, data: { title: value } });
@@ -104,7 +124,7 @@ export async function renameChecklist(ctx: KanbanCtx, id: string, title: string)
 /** ลบทั้งชุด — รายการข้างในหายไปด้วย (cascade ในสคีมา) */
 export async function deleteChecklist(ctx: KanbanCtx, id: string): Promise<void> {
   const checklist = await requireChecklist(ctx, id);
-  await assertCardRole(ctx, checklist.cardId, "EDITOR");
+  await assertContentEditor(ctx, checklist.cardId);
   await prisma.kanbanChecklist.delete({ where: { id: checklist.id } });
 }
 
@@ -120,7 +140,7 @@ export async function addItem(
   opts: AddChecklistItemInput = {},
 ): Promise<KanbanChecklistItem> {
   const checklist = await requireChecklist(ctx, checklistId);
-  await assertCardRole(ctx, checklist.cardId, "EDITOR");
+  await assertContentEditor(ctx, checklist.cardId);
   const value = text.trim();
   if (!value) throw new Error("ต้องพิมพ์ข้อความรายการก่อนจึงเพิ่มได้");
   if (opts.assigneeUserId) await assertAssigneeIsMember(ctx.tenantId, opts.assigneeUserId);
@@ -154,7 +174,7 @@ export type EditChecklistItemInput = { text?: string; assigneeUserId?: string | 
 /** แก้ข้อความ/ผู้รับมอบหมาย/กำหนดวันของรายการ (ทุกฟิลด์ optional เขียนเฉพาะที่ส่งมา) */
 export async function editItem(ctx: KanbanCtx, itemId: string, patch: EditChecklistItemInput): Promise<KanbanChecklistItem> {
   const item = await requireItem(ctx, itemId);
-  await assertCardRole(ctx, item.cardId, "EDITOR");
+  await assertContentEditor(ctx, item.cardId);
 
   const data: Prisma.KanbanChecklistItemUpdateInput = {};
   if (patch.text !== undefined) {
@@ -176,7 +196,7 @@ export async function editItem(ctx: KanbanCtx, itemId: string, patch: EditCheckl
 
 export async function deleteItem(ctx: KanbanCtx, itemId: string): Promise<void> {
   const item = await requireItem(ctx, itemId);
-  await assertCardRole(ctx, item.cardId, "EDITOR");
+  await assertContentEditor(ctx, item.cardId);
   await prisma.kanbanChecklistItem.delete({ where: { id: item.id } });
 }
 
@@ -187,7 +207,7 @@ export async function deleteItem(ctx: KanbanCtx, itemId: string): Promise<void> 
  */
 export async function toggleItem(ctx: KanbanCtx, itemId: string, done: boolean): Promise<KanbanChecklistItem> {
   const item = await requireItem(ctx, itemId);
-  const { boardId } = await assertCardRole(ctx, item.cardId, "EDITOR");
+  const { boardId } = await assertContentEditor(ctx, item.cardId);
 
   const updated = await prisma.$transaction(async (tx) => {
     // 🔴 ล็อกแถวเช็คลิสต์ก่อนนับ — สองคนติ๊ก 2 รายการสุดท้ายพร้อมกัน ต่างคนต่างเห็น "ยังไม่ครบ" แล้ว event ครบหาย
@@ -252,7 +272,7 @@ export async function moveItem(
   opts: { beforeItemId?: string; afterItemId?: string },
 ): Promise<KanbanChecklistItem> {
   const item = await requireItem(ctx, itemId);
-  await assertCardRole(ctx, item.cardId, "EDITOR");
+  await assertContentEditor(ctx, item.cardId);
 
   const siblings = await prisma.kanbanChecklistItem.findMany({
     where: { checklistId: item.checklistId },

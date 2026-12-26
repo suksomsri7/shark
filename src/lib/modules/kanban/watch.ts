@@ -11,10 +11,15 @@
 //    — แถวติดตามยังอยู่ (เชิญกลับเข้ามาแล้วได้รับเหมือนเดิม) แต่ไม่ได้เนื้อหาระหว่างที่มองไม่เห็น
 //    ยกเว้น **ผู้รับผิดชอบ**: คนที่ถูกมอบหมายงานได้แจ้งเตือนเสมอ (แบบเดียวกับ `notifyCardAssigned`
 //    ที่แจ้งพนักงานทุกคนของร้านที่ถูกมอบหมาย ไม่ว่าจะเป็นสมาชิกบอร์ดหรือไม่ — งานของเขาคือของเขา)
+//    K3k: ใบเตือนกำหนดส่ง (ใกล้ถึง/เลยกำหนด) **ไม่**ยกเว้น — ผู้รับผิดชอบที่เปิดบอร์ดไม่ได้แล้วไม่ได้ใบ (เปิดใบสะท้อนได้ = ได้ ลิงก์ไปใบสะท้อน · `dueAudience`)
+//    K3k-R2 (มติเจ้าของ): ใบเตือนกำหนดส่งนับเฉพาะผู้ติดตาม **การ์ดใบนั้นโดยตรง** — ติดตามคอลัมน์/บอร์ดได้ข่าวอื่นครบ (ความเห็น/ย้าย/เก็บ) แต่ไม่ได้ใบนี้
+//    K3k-R1: คนที่ถูกถอนสิทธิ์จากร้านไม่ได้อะไรเลยทุกกรณี — กรองซ้ำที่จุดส่งร่วม `notify.ts` `notifyKanbanUsers`
 
+import type { Role } from "@prisma/client";
 import { boardRole, KanbanNotFoundError, toActor, visibleBoardsWhere } from "./access";
 import { prisma } from "./db";
 import { assertBoardRole, loadActor } from "./members";
+import { personName } from "./people";
 import type { KanbanActor, KanbanCtx, MyWatchingCardDto } from "./types";
 
 export type KanbanWatchTargetType = "CARD" | "COLUMN" | "BOARD";
@@ -101,60 +106,57 @@ export async function listWatchers(ctx: KanbanCtx, target: WatchTarget): Promise
  * ⚠️ ไม่ตัดตัว actor ออกที่นี่ (ผู้เรียกเป็นคนตัด — บางเส้นทาง เช่น cron ไม่มี actor)
  */
 export async function resolveWatchersForCard(ctx: KanbanCtx, cardId: string): Promise<Set<string>> {
-  const card = await prisma.kanbanCard.findFirst({
-    where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
-    select: { id: true, boardId: true, columnId: true, assigneeUserId: true },
-  });
-  if (!card) return new Set();
-
-  const [rows, assignees, board, members] = await Promise.all([
-    prisma.kanbanWatcher.findMany({
-      where: {
-        tenantId: ctx.tenantId,
-        OR: [
-          { targetType: "CARD", targetId: card.id },
-          { targetType: "COLUMN", targetId: card.columnId },
-          { targetType: "BOARD", targetId: card.boardId },
-        ],
-      },
-      select: { userId: true },
-    }),
-    prisma.kanbanCardAssignee.findMany({ where: { cardId: card.id, tenantId: ctx.tenantId }, select: { userId: true } }),
-    prisma.kanbanBoard.findFirst({
-      where: { id: card.boardId, tenantId: ctx.tenantId },
-      select: { unitId: true, visibility: true },
-    }),
-    prisma.kanbanBoardMember.findMany({
-      where: { boardId: card.boardId, tenantId: ctx.tenantId },
-      select: { userId: true, role: true },
-    }),
-  ]);
-
-  const out = new Set<string>();
-  for (const a of assignees) out.add(a.userId);
-  if (card.assigneeUserId) out.add(card.assigneeUserId);
-
-  const watcherIds = [...new Set(rows.map((r) => r.userId))].filter((u) => !out.has(u));
-  if (watcherIds.length > 0 && board) {
-    // ด่าน "ยังมองเห็นบอร์ดอยู่ไหม" — คนที่สมัครติดตามไว้แล้วถูกถอดออกจากบอร์ด ไม่ควรได้เนื้อหาต่อ
-    for (const userId of await visibleAmong(ctx.tenantId, board, members, watcherIds)) out.add(userId);
-  }
-  return out;
+  const c = await cardCandidates(ctx, cardId);
+  if (!c) return new Set();
+  const watchers = c.watchers.filter((u) => !c.assignees.includes(u));
+  // ด่าน "ยังมองเห็นบอร์ดอยู่ไหม" — คนที่สมัครติดตามไว้แล้วถูกถอดออกจากบอร์ด ไม่ควรได้เนื้อหาต่อ
+  return new Set([...c.assignees, ...(await visibleAmong(ctx.tenantId, c.board, watchers))]);
 }
 
-/** กรองรายชื่อให้เหลือเฉพาะคนที่ยัง "มองเห็นบอร์ดใบนี้" ตอนนี้ (คิวรี Membership ครั้งเดียว) */
-async function visibleAmong(
-  tenantId: string,
-  board: { unitId: string | null; visibility: "PRIVATE" | "TENANT" },
-  members: { userId: string; role: "VIEWER" | "EDITOR" | "ADMIN" }[],
-  userIds: string[],
-): Promise<string[]> {
-  if (userIds.length === 0) return [];
-  const memberships = await prisma.membership.findMany({
-    where: { tenantId, userId: { in: userIds } },
+type BoardGate = { unitId: string | null; visibility: "PRIVATE" | "TENANT"; members: { userId: string; role: "VIEWER" | "EDITOR" | "ADMIN" }[] };
+const BOARD_GATE = { unitId: true, visibility: true, members: { select: { userId: true, role: true } } } as const;
+
+/** ผู้ติดตาม 3 ทาง + ผู้รับผิดชอบของการ์ดใบเดียว พร้อมบอร์ดที่ใช้ตัดสินว่าใครเปิดได้ (อ่านรอบเดียว · ยังไม่กรอง) */
+async function cardCandidates(ctx: KanbanCtx, cardId: string): Promise<{ board: BoardGate; assignees: string[]; watchers: string[] } | null> {
+  const card = await prisma.kanbanCard.findFirst({
+    where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId },
+    select: { boardId: true, columnId: true, assigneeUserId: true, assignees: { select: { userId: true } }, board: { select: BOARD_GATE } },
+  });
+  if (!card) return null;
+  const rows = await prisma.kanbanWatcher.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      OR: [
+        { targetType: "CARD", targetId: cardId },
+        { targetType: "COLUMN", targetId: card.columnId },
+        { targetType: "BOARD", targetId: card.boardId },
+      ],
+    },
+    select: { userId: true },
+  });
+  return {
+    board: card.board,
+    assignees: [...new Set([...card.assignees.map((a) => a.userId), ...(card.assigneeUserId ? [card.assigneeUserId] : [])])],
+    watchers: [...new Set(rows.map((r) => r.userId))],
+  };
+}
+
+/**
+ * สมาชิกภาพของคนเหล่านี้ที่ยังใช้งานได้ (K3k-R1 S1) — ถอนสิทธิ์/พ้นสภาพ = `acceptedAt` เป็น null โดยแถว บทบาท และสิทธิ์เดิมยังอยู่ครบ
+ * (`staff/service.ts` `revokeStaffAccess` · `hr/lifecycle.ts`) ⇒ มีแถวไม่ได้แปลว่ายังเข้าร้านได้
+ */
+const activeStaff = (tenantId: string, userIds: string[]) =>
+  prisma.membership.findMany({
+    where: { tenantId, userId: { in: userIds }, acceptedAt: { not: null } },
     select: { userId: true, role: true, unitAccess: true, permissions: true },
   });
-  return memberships.filter((m) => boardRole(toActor(m.userId, m), board, members) !== null).map((m) => m.userId);
+
+const seesBoard = (m: { userId: string; role: Role; unitAccess: unknown; permissions: unknown }, board: BoardGate): boolean => boardRole(toActor(m.userId, m), board, board.members) !== null;
+
+/** กรองรายชื่อให้เหลือเฉพาะพนักงานที่ยังใช้งานอยู่และ "มองเห็นบอร์ดใบนี้" ตอนนี้ (คิวรี Membership ครั้งเดียว) */
+async function visibleAmong(tenantId: string, board: BoardGate, userIds: string[]): Promise<string[]> {
+  if (userIds.length === 0) return [];
+  return (await activeStaff(tenantId, userIds)).filter((m) => seesBoard(m, board)).map((m) => m.userId);
 }
 
 /**
@@ -167,35 +169,115 @@ async function visibleAmong(
  *    ทั้งเรื่องความเป็นส่วนตัวของบอร์ดลับ และเพราะลิงก์ในใบจะพาเขาไปหน้า 404 อยู่ดี
  */
 export async function notifiableWatchersForCard(ctx: KanbanCtx, cardId: string): Promise<string[]> {
-  const all = await resolveWatchersForCard(ctx, cardId);
-  if (all.size === 0) return [];
-  const card = await prisma.kanbanCard.findFirst({
-    where: { id: cardId, tenantId: ctx.tenantId },
-    select: { boardId: true },
-  });
-  if (!card) return [];
-  const [board, members] = await Promise.all([
-    prisma.kanbanBoard.findFirst({
-      where: { id: card.boardId, tenantId: ctx.tenantId },
-      select: { unitId: true, visibility: true },
-    }),
-    prisma.kanbanBoardMember.findMany({
-      where: { boardId: card.boardId, tenantId: ctx.tenantId },
-      select: { userId: true, role: true },
+  const c = await cardCandidates(ctx, cardId);
+  return c ? visibleAmong(ctx.tenantId, c.board, [...new Set([...c.assignees, ...c.watchers])]) : [];
+}
+
+// ───────────────────────── ผู้รับใบเตือนกำหนดส่ง (K3k · R1) ─────────────────────────
+
+export type DueCard = { id: string; systemId: string; boardId: string; assigneeUserId: string | null; createdById: string | null };
+/** ใบที่ผู้รับกลุ่มนี้เปิดได้: ตัวการ์ดเอง หรือใบสะท้อนของมัน — ลิงก์ในใบเตือนต้องเป็นของใบนี้เท่านั้น */
+export type DueSeat = { cardId: string; boardId: string; userIds: string[] };
+/** `asked` = คนที่ควรได้ก่อนกรองสิทธิ์ (ว่าง = การ์ดนี้ไม่มีใครให้เตือนเลย) · `owners` = ส่วนที่ไม่ใช่ผู้ติดตาม (payload ของ event) · `seats` ว่าง = ไม่มีใครเปิดได้ตอนนี้ */
+export type DueAudience = { asked: string[]; owners: string[]; seats: DueSeat[] };
+
+/**
+ * ใครได้ใบเตือนกำหนดส่งของการ์ดเหล่านี้ (ร้านเดียวกัน) — อ่านเป็นก้อน ไม่ใช่ต่อการ์ด
+ * - ผู้รับผิดชอบ + คนที่ติดตาม **การ์ดใบนี้โดยตรง** ทั้ง `overdue` และ `soon` · `soon` ที่ไม่มีผู้รับผิดชอบเลย = ผู้สร้างการ์ดแทน (เขาตั้งเตือนให้ตัวเอง)
+ * - 🔴 K3k-R2 (มติเจ้าของ 26 ธ.ค.): ผู้ติดตามคอลัมน์/บอร์ด **ไม่ได้** — ไม่อย่างนั้นอีเมลท่วม · ข่าวเรื่องอื่นของเขาอยู่ที่ `cardCandidates` ห้ามรวมสองตัวนี้เข้าด้วยกัน
+ * - ต้องเป็นพนักงานที่ยังใช้งาน และเปิดบอร์ดของการ์ดได้ตอนส่ง
+ * - 🔴 L2 (มติผู้คุม): **ผู้รับผิดชอบ**ที่เปิดต้นฉบับไม่ได้แต่เปิดใบสะท้อนได้ = ได้ใบ โดยชี้ไปใบสะท้อน — ห้ามมีรหัส/ชื่อของบอร์ดต้นฉบับในใบ
+ *   ใบสะท้อนที่เก็บหรือปิดงานไปแล้วไม่นับ (ฝั่งเขาจบแล้ว · ปิดใบสะท้อนไม่ปิดต้นฉบับ) · ผู้ติดตามไม่ได้ทางนี้: เขาติดตามต้นฉบับที่ถูกปิดไปแล้ว
+ */
+export async function dueAudience(tenantId: string, cards: readonly DueCard[], kind: "soon" | "overdue"): Promise<Map<string, DueAudience>> {
+  if (cards.length === 0) return new Map();
+  const ids = cards.map((c) => c.id);
+  const uniq = (v: string[]) => [...new Set(v)];
+  const [assigneeRows, watchRows, boards, mirrors] = await Promise.all([
+    prisma.kanbanCardAssignee.findMany({ where: { tenantId, cardId: { in: ids } }, select: { cardId: true, userId: true } }),
+    prisma.kanbanWatcher.findMany({ where: { tenantId, targetType: "CARD", targetId: { in: ids } }, select: { targetId: true, userId: true } }),
+    prisma.kanbanBoard.findMany({ where: { tenantId, id: { in: uniq(cards.map((c) => c.boardId)) } }, select: { id: true, ...BOARD_GATE } }),
+    prisma.kanbanCard.findMany({
+      where: { tenantId, mirrorOfId: { in: ids }, status: "ACTIVE", completedAt: null, board: { status: "ACTIVE" } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, systemId: true, boardId: true, mirrorOfId: true, board: { select: BOARD_GATE } },
     }),
   ]);
-  if (!board) return [];
-  return visibleAmong(ctx.tenantId, board, members, [...all]);
+  const plan = cards.map((card) => {
+    const assignees = uniq([...assigneeRows.filter((r) => r.cardId === card.id).map((r) => r.userId), ...(card.assigneeUserId ? [card.assigneeUserId] : [])]);
+    const owners = kind === "soon" && assignees.length === 0 && card.createdById ? [card.createdById] : assignees;
+    return { card, assignees, owners, asked: uniq([...owners, ...watchRows.filter((w) => w.targetId === card.id).map((w) => w.userId)]) };
+  });
+  const everyone = uniq(plan.flatMap((p) => p.asked));
+  const staff = new Map((everyone.length ? await activeStaff(tenantId, everyone) : []).map((m) => [m.userId, m]));
+  const boardOf = new Map(boards.map((b) => [b.id, b]));
+  return new Map(plan.map(({ card, assignees, owners, asked }) => {
+    const seats = new Map<string, DueSeat>();
+    const own = boardOf.get(card.boardId);
+    for (const userId of asked) {
+      const m = staff.get(userId);
+      if (!m) continue;
+      const at = own && seesBoard(m, own)
+        ? { id: card.id, boardId: card.boardId }
+        : assignees.includes(userId) ? mirrors.find((x) => x.mirrorOfId === card.id && x.systemId === card.systemId && seesBoard(m, x.board)) : undefined;
+      if (!at) continue;
+      const seat = seats.get(at.id) ?? { cardId: at.id, boardId: at.boardId, userIds: [] };
+      seat.userIds.push(userId);
+      seats.set(at.id, seat);
+    }
+    return [card.id, { asked, owners, seats: [...seats.values()] }];
+  }));
+}
+
+/** ใครในรายชื่อเปิดการ์ดใบนี้ได้ตอนนี้ (มองเห็นบอร์ดที่การ์ดอยู่) */
+async function whoCanOpen(tenantId: string, cardId: string, userIds: string[]): Promise<Set<string>> {
+  const card = await prisma.kanbanCard.findFirst({
+    where: { id: cardId, tenantId },
+    select: { board: { select: BOARD_GATE } },
+  });
+  return new Set(card ? await visibleAmong(tenantId, card.board, userIds) : []);
+}
+
+/** ผู้รับผิดชอบที่มองไม่เห็นบอร์ดของการ์ดนี้ (K3e) — บอกคนที่ย้ายการ์ด · ไม่ถอดใครออก ไม่เพิ่มใครเข้าบอร์ด */
+export async function assigneesWhoCannotOpen(ctx: KanbanCtx, cardId: string): Promise<{ userId: string; name: string }[]> {
+  const card = await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { assigneeUserId: true, assignees: { select: { userId: true }, orderBy: { assignedAt: "asc" } }, checklists: { select: { items: { where: { done: false, assigneeUserId: { not: null } }, select: { assigneeUserId: true } } } } } });
+  const onSteps = (card?.checklists ?? []).flatMap((c) => c.items.map((i) => i.assigneeUserId!)); // คนที่รับเฉพาะขั้นตอนที่ยังไม่ติ๊ก (K3f r3)
+  const ids = [...new Set([...(card?.assigneeUserId ? [card.assigneeUserId] : []), ...(card?.assignees ?? []).map((a) => a.userId), ...onSteps])];
+  if (ids.length === 0) return [];
+  const open = await whoCanOpen(ctx.tenantId, cardId, ids);
+  const out = ids.filter((id) => !open.has(id));
+  const users = out.length ? await prisma.user.findMany({ where: { id: { in: out } }, select: { id: true, name: true } }) : [];
+  return out.map((id) => ({ userId: id, name: personName(id, users.find((u) => u.id === id)?.name ?? null) }));
+}
+
+/** ใครในรายชื่อเปิดการ์ดใบนี้ได้ตอนนี้ (เรียงตามเดิม) — ใบเตือนกำหนดส่งใช้ `dueAudience` ที่รู้จักใบสะท้อนด้วย */
+export async function reminderTargets(tenantId: string, cardId: string, userIds: string[]): Promise<string[]> {
+  if (userIds.length === 0) return userIds;
+  const open = await whoCanOpen(tenantId, cardId, userIds);
+  return userIds.filter((u) => open.has(u));
+}
+
+/**
+ * ผู้รับใบ "ได้รับมอบหมายงาน" ของรอบใหม่ของงานประจำ (K3e/K3f · K3k ไม่เปลี่ยน — ไม่ใช่ใบเตือนกำหนดส่ง)
+ * งานที่เคยย้ายข้ามบอร์ด: ตัดคนที่เปิดไม่ได้ · ไม่เคยย้าย: ทุกคน — มอบหมายในบอร์ดลับโดยตรงเป็นการเรียกเขาเอง (ดูหัวไฟล์)
+ */
+export async function repeatAssigneeTargets(tenantId: string, cardId: string, userIds: string[]): Promise<string[]> {
+  if (userIds.length === 0) return userIds;
+  // ลูกที่สร้างรอบถัดไปไม่มีประวัติย้ายของตัวเอง — ดูของแม่ด้วย (K3f r1)
+  const card = await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId }, select: { recurrenceParentId: true } });
+  const moved = await prisma.kanbanActivity.count({ where: { tenantId, cardId: { in: [cardId, ...(card?.recurrenceParentId ? [card.recurrenceParentId] : [])] }, type: "CARD_MOVED", data: { path: ["crossBoard"], equals: "in" } } });
+  return moved === 0 ? userIds : reminderTargets(tenantId, cardId, userIds);
 }
 
 /**
  * บล็อก "ที่ฉันติดตาม (ไม่ได้รับผิดชอบ)" ในหน้างานของฉัน (ภาพ 06 ฝั่งขวาล่าง)
  * = การ์ด ACTIVE ที่ฉันติดตาม (ตรง ๆ / ผ่านคอลัมน์ / ผ่านบอร์ด) บนบอร์ดที่ฉันมองเห็น
+ *   (`userId` อื่น = รายการของคนนั้น เท่าที่ `actor` มองเห็นบอร์ด · K3c)
  *   และ **ไม่ได้** เป็นผู้รับผิดชอบ (ของที่ฉันรับผิดชอบอยู่ในกลุ่มด้านบนของหน้าอยู่แล้ว — ไม่ซ้ำสองที่)
  */
-export async function myWatched(ctx: KanbanCtx, actor: KanbanActor): Promise<MyWatchingCardDto[]> {
+export async function myWatched(ctx: KanbanCtx, actor: KanbanActor, userId = actor.userId): Promise<MyWatchingCardDto[]> {
   const rows = await prisma.kanbanWatcher.findMany({
-    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, userId: actor.userId },
+    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, userId },
     select: { targetType: true, targetId: true },
   });
   if (rows.length === 0) return [];
@@ -204,7 +286,7 @@ export async function myWatched(ctx: KanbanCtx, actor: KanbanActor): Promise<MyW
   const boardIds = rows.filter((r) => r.targetType === "BOARD").map((r) => r.targetId);
 
   const assigned = await prisma.kanbanCardAssignee.findMany({
-    where: { tenantId: ctx.tenantId, userId: actor.userId },
+    where: { tenantId: ctx.tenantId, userId },
     select: { cardId: true },
   });
   const assignedIds = new Set(assigned.map((a) => a.cardId));
@@ -237,7 +319,7 @@ export async function myWatched(ctx: KanbanCtx, actor: KanbanActor): Promise<MyW
   });
 
   return cards
-    .filter((c) => !assignedIds.has(c.id) && c.assigneeUserId !== actor.userId)
+    .filter((c) => !assignedIds.has(c.id) && c.assigneeUserId !== userId)
     .slice(0, MY_WATCHED_MAX)
     .map((c) => ({
       id: c.id,

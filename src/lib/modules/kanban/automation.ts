@@ -41,11 +41,12 @@ import { addItem as addChecklistItem, createChecklist } from "./checklists";
 import { prisma } from "./db";
 import { setCardLabels } from "./labels";
 import { KANBAN_LIMITS } from "./limits";
-import { assertBoardRole } from "./members";
+import { assertBoardRole, visibleCardTitles } from "./members";
 import { moveCard } from "./moves";
 import { cardLink, notifyKanbanUsers } from "./notify";
 import { createCard } from "./service";
 import type { KanbanActor, KanbanCtx } from "./types";
+import { personName } from "./people";
 import { isMaskedWebhookUrl, maskRuleUrls } from "./webhook-mask";
 
 export { KANBAN_AUTOMATION_EVENTS } from "@/lib/automation/labels";
@@ -531,20 +532,20 @@ export function describeCron(raw: string): string {
 
 // ═══════════════════════════ โหลดชื่อของบอร์ด (สำหรับประโยค) ═══════════════════════════
 
-/** `hideEmail` = ผู้เรียกเป็นผู้ช่วย AI: คนที่ไม่ได้ตั้งชื่อแสดงเป็น "พนักงาน" ไม่ใช่อีเมล */
-async function loadNames(ctx: KanbanCtx, boardId: string, hideEmail = false): Promise<KanbanRuleNames> {
+/** คนที่ไม่ได้ตั้งชื่อไม่ถูกแทนด้วยอีเมล ไม่ว่าใครเรียก (`personName`) */
+async function loadNames(ctx: KanbanCtx, boardId: string): Promise<KanbanRuleNames> {
   const [columns, labels, fields, members] = await Promise.all([
     prisma.kanbanColumn.findMany({ where: { boardId, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
     prisma.kanbanLabel.findMany({ where: { boardId, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
     prisma.kanbanCustomField.findMany({ where: { boardId, tenantId: ctx.tenantId }, select: { id: true, name: true } }),
-    prisma.membership.findMany({ where: { tenantId: ctx.tenantId }, select: { userId: true, user: { select: { name: true, email: true } } } }),
+    prisma.membership.findMany({ where: { tenantId: ctx.tenantId }, select: { userId: true, user: { select: { name: true } } } }),
   ]);
   const dict = (rows: { id: string; name: string }[]) => Object.fromEntries(rows.map((r) => [r.id, r.name]));
   return {
     columns: dict(columns),
     labels: dict(labels),
     fields: dict(fields),
-    users: Object.fromEntries(members.map((m) => [m.userId, m.user.name ?? (hideEmail ? null : m.user.email) ?? "พนักงาน"])),
+    users: Object.fromEntries(members.map((m) => [m.userId, personName(m.userId, m.user.name)])),
   };
 }
 
@@ -630,12 +631,13 @@ export async function deleteRule(ctx: KanbanCtx, actor: KanbanActor, ruleId: str
 /**
  * รายการกฎของบอร์ด (VIEWER+ อ่านได้ — เห็นว่าอะไรทำงานอยู่เบื้องหลังการ์ดของตัวเอง)
  * 🔴 URL เต็มเห็นเฉพาะคนที่จัดการกฎได้ (ด่านเดียวกับ `assertRuleAdmin`) · `hideWebhooks` = ผู้เรียกเป็นผู้ช่วย AI (ปิดบังแม้คนที่ถามเป็นผู้ดูแล)
+ *   K3a เคยปิดทั้งรายการเพราะที่อยู่เว็บฮุครั่ว — ตัวปิดของฐานปิดที่ต้นเหตุแล้ว จึงกลับมาให้อ่านได้ (รวม main 25 ธ.ค.)
  */
 export async function listRules(ctx: KanbanCtx, actor: KanbanActor, boardId: string, opts: { hideWebhooks?: boolean } = {}): Promise<KanbanRuleDto[]> {
   const { role } = await assertBoardRole({ ...ctx, actor }, boardId, "VIEWER");
   const [rows, names] = await Promise.all([
     prisma.automationRule.findMany({ where: { tenantId: ctx.tenantId, boardId }, orderBy: { createdAt: "asc" } }),
-    loadNames(ctx, boardId, opts.hideWebhooks),
+    loadNames(ctx, boardId),
   ]);
   const since = bkkMonthStart(new Date());
   const counts = await prisma.automationRun.groupBy({
@@ -675,7 +677,7 @@ export async function listRuns(
     orderBy: { createdAt: "desc" },
     take,
   });
-  return runDtos(runs);
+  return runDtos(ctx, runs);
 }
 
 /**
@@ -698,20 +700,19 @@ export async function listRunsPage(
   const runs = rows.slice(0, take);
   const last = runs[runs.length - 1];
   return {
-    items: await runDtos(runs),
+    items: await runDtos(ctx, runs),
     nextCursor: rows.length > take && last ? encodeCursor({ at: last.createdAt, id: last.id }) : null,
   };
 }
 
-async function runDtos(runs: AutomationRun[]): Promise<KanbanRuleRunDto[]> {
+async function runDtos(ctx: KanbanCtx, runs: AutomationRun[]): Promise<KanbanRuleRunDto[]> {
   const ruleIds = [...new Set(runs.map((r) => r.ruleId))];
   const cardIds = [...new Set(runs.map((r) => r.cardId).filter((v): v is string => !!v))];
-  const [rules, cards] = await Promise.all([
+  const [rules, cardTitle] = await Promise.all([
     ruleIds.length ? prisma.automationRule.findMany({ where: { id: { in: ruleIds } }, select: { id: true, name: true } }) : [],
-    cardIds.length ? prisma.kanbanCard.findMany({ where: { id: { in: cardIds } }, select: { id: true, title: true } }) : [],
+    visibleCardTitles(ctx, cardIds),
   ]);
   const ruleName = new Map(rules.map((r) => [r.id, r.name]));
-  const cardTitle = new Map(cards.map((c) => [c.id, c.title]));
   return runs.map((r) => ({
     id: r.id,
     ruleId: r.ruleId,
