@@ -148,3 +148,10 @@ export function memberActorOf(actor: ApiActor): MemberActor {
     permissions: actor.membership.permissions,
   };
 }
+
+/**
+ * ที่มาของความยินยอมที่จะบันทึก (มติเจ้าของ 26 ธ.ค.): มาจาก AI ภายนอก/ระบบภายนอก (คีย์ API · MCP · ข้อเสนอที่คนกดยืนยัน) = `API` "ผ่านระบบภายนอก" เสมอ
+ *   ค่าที่ผู้เรียกอ้างไม่ถูกใช้และไม่ตอบ error · พนักงานกดเองในแอปและตัวลูกค้าเอง = ค่าที่จอส่ง
+ * 🔴 แยกจาก actor ที่ประตูแต่ละทางประกอบเอง (`via: "app"` ตั้งใน `lib/api/app-gateway.ts` · `customerId` มาจาก session ลูกค้า) — ห้ามดูจากค่าในคำขอ
+ */
+export const recordedConsentSource = <T extends string | undefined>(actor: ApiActor, sent: T): T | "API" => (actor.via === "app" || actor.customerId ? sent : "API");

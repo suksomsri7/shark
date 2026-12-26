@@ -15,7 +15,7 @@ import * as stamp from "@/lib/modules/stamp";
 import { getUnitSystems } from "@/lib/modules/system";
 import * as voucher from "@/lib/modules/voucher";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
-import { coversUnit, isUnitScoped } from "../access";
+import { isUnitScoped } from "../access";
 import { maskContactText } from "../contact-mask";
 import { MemberNotFoundError } from "../errors";
 import { ownMemberIds } from "../list";
@@ -237,17 +237,13 @@ export const giftReloadGuard: AppGuard = async (c) => {
   });
 };
 
-/**
- * ออก PIN = ให้สิทธิ์ใช้เงินในบัตร ⇒ คนที่ถูกจำกัดสาขา: บัตรมีเจ้าของ = ต้องมองเห็นเจ้าของ (ขายจากสาขาตนอย่างเดียวไม่พอ) ·
- * บัตรไม่มีเจ้าของในระบบ (พิมพ์/ให้คนนอก) = เฉพาะที่ขายจากสาขาตน · นอกนั้น = ไม่มีจริง
- */
+/** ใครออก PIN ให้บัตรไหนได้ = `giftcard.mayReissuePin` (บริการบังคับเองทุกทาง) — ที่นี่ถามก่อนแถวกันซ้ำ/ก่อนคืนผลเดิม · ไม่ได้ = ไม่มีจริง */
 export const giftPinGuard: AppGuard = async (c) => {
   const { actor, params } = c;
   await countCardLookup(actor);
-  const card = await giftcard.staffCard(await cardCtx(actor), params.number ?? "");
-  if (!card) throw cardNotFound();
-  const who = memberActorOf(actor);
-  if (isUnitScoped(who) && !(card.ownerCustomerId ? await seesMember(actor, card.ownerCustomerId) : card.unitId && coversUnit(who, card.unitId))) throw cardNotFound();
+  const ctx = await cardCtx(actor);
+  const card = await giftcard.staffCard(ctx, params.number ?? "");
+  if (!card || !(await giftcard.mayReissuePin(ctx, memberActorOf(actor), card))) throw cardNotFound();
   await restoreLostAnswer(c, async (k) => {
     const r = await giftcard.pinReissuedBy(actor.tenantId, giftKeys.pin(k));
     return r && { giftCardId: r.giftCardId, cardNumber: null, numberMasked: giftcard.maskNumber(r.number), pin: null };
