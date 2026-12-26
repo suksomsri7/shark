@@ -34,6 +34,7 @@ if (!FORCED && !STARTED) {
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-sec-s3a1-r2");
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 delete process.env.SHARK_AI_MODEL; // T3 ตรวจ routing ของผลิตภัณฑ์ (ไม่บังคับโมเดล)
 type Res = "PASS" | "FAIL";
 const cks: { id: string; res: Res; why: string }[] = [];

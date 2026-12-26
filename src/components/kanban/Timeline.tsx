@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CommentComposer, CommentRow, useMentionPeople } from "./Comments";
 import { KanbanIcon } from "./KanbanIcon";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2-R2 ◂
 import {
   addCommentAction,
   deleteCommentAction,
@@ -300,6 +301,7 @@ export function ActivityRow({
   /** สายของ "ทั้งบอร์ด" ต้องบอกด้วยว่าเป็นการ์ดใบไหน (ในหลังการ์ดไม่ต้อง — รู้อยู่แล้ว) */
   showCard?: boolean;
 }) {
+  const ownAi = useOwnAi(); // H2-R2 ◂
   return (
     <li className="flex items-start gap-2" data-testid="activity">
       <span
@@ -317,7 +319,7 @@ export function ActivityRow({
       <div className="min-w-0 flex-1" style={{ fontSize: 12.5, lineHeight: 1.7, color: "var(--color-ink-soft)" }}>
         {activity.actor && <span style={{ fontWeight: 700, color: "var(--color-ink)" }}>{activity.actor.name} </span>}
         {!activity.actor && <span style={{ fontWeight: 700, color: "var(--color-ink)" }}>ระบบ </span>}
-        <span>{describeActivity(activity)}</span>
+        <span>{describeActivity(activity, ownAi)}</span>
         {showCard && activity.names.card && (
           <span style={{ color: "var(--color-muted)" }}> · การ์ด {activity.names.card}</span>
         )}

@@ -8,6 +8,7 @@
 // 🔴 ตรวจค่าแบบ inline เสมอ — ห้ามใช้กล่องเตือนของเบราว์เซอร์ · 390 px: กล่องเต็มความกว้าง (`w-full`) แล้วจำกัดที่ `sm:` ขึ้นไป
 
 import { useEffect, useRef, useState } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { acceptCallAiAction, logCallAction, rejectCallAiAction, transcribeCallAction } from "@/app/app/sys/[id]/crm/_actions/calls";
 import type { CrmCallAiProposal, CrmCallAiState, CrmCallLogTarget } from "./types";
 
@@ -33,6 +34,7 @@ const LABEL = "text-xs font-semibold";
 const FIELD = "w-full rounded-lg border px-2 py-1.5 text-sm";
 
 export function CrmCallLogModal({ systemId, target, outcomes, maxRecordingBytes, aiState, aiMessage, onClose }: CrmCallLogModalProps) {
+  const ownAi = useOwnAi(); // H2 ◂
   const list = outcomes;
   const [outcome, setOutcome] = useState<string>(list[0] ?? "");
   const [direction, setDirection] = useState<"IN" | "OUT">("OUT");
@@ -224,7 +226,7 @@ export function CrmCallLogModal({ systemId, target, outcomes, maxRecordingBytes,
           <span className="text-xs text-[color:var(--color-muted)]">ไฟล์เสียงเก็บแบบส่วนตัว เปิดฟังได้จากลิงก์ที่หมดอายุใน 15 นาที และผูกกับบัญชีของคุณ</span>
         </fieldset>
 
-        {saved && (
+        {ownAi && saved && (
           <fieldset className="flex flex-col gap-2 rounded-lg border p-2">
             <legend className={`${LABEL} px-1`}>ถอดเสียง</legend>
             {aiState === "READY" ? (

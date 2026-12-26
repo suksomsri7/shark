@@ -8,6 +8,7 @@
 // ที่ตั้ง src/lib/ai (เหมือน analyst.ts/tools.ts) → เรียก prisma ตรงได้ (นอก modules)
 // model แกน system (InvItem/HrLeave) enumerate AppSystem ตาม type ก่อน (pattern analyst.ts)
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1 ◂
 import { prisma } from "@/lib/core/db";
 import type { SystemType } from "@prisma/client";
 import { needsReorder } from "@/lib/modules/inventory/rules";
@@ -116,14 +117,15 @@ export async function gatherProactiveInsights(ctx: ProactiveCtx): Promise<Proact
  * กันสแปม: เคยมี noti title นี้ของร้านในวันเดียวกัน (เวลาไทย) แล้ว → ข้าม
  * ร้านไหนพัง catch แล้วไปต่อ (cron ต้องไม่ล้มทั้งรอบ) · คืนจำนวนร้านที่เพิ่งทักรอบนี้
  */
-export async function sweepProactiveNudges(now: Date = new Date()): Promise<number> {
+export async function sweepProactiveNudges(now: Date = new Date(), opts: { tenantIds?: string[] } = {}): Promise<number> {
+  if (!ownAiEnabled()) return 0; // H1 ▸ พูดในนามผู้ช่วย — สวิตช์ปิดไม่ส่ง (มติเจ้าของ 23 ธ.ค. ข้อ 6) ◂
   // ขอบเขตวันตามเวลาไทย (กันปัญหาขอบวัน UTC) สำหรับกันสแปม
   const dayKey = now.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }); // YYYY-MM-DD
   const dayStart = new Date(`${dayKey}T00:00:00+07:00`);
   const dayEnd = new Date(dayStart.getTime() + DAY_MS);
 
   const tenants = await prisma.tenant.findMany({
-    where: { status: "ACTIVE" },
+    where: { status: "ACTIVE", ...(opts.tenantIds ? { id: { in: opts.tenantIds } } : {}) }, // H1-R1 ▸ tenantIds = เฉพาะร้านเหล่านี้ (ข้อสอบ) ◂
     select: { id: true },
     orderBy: { createdAt: "desc" },
     take: 50,

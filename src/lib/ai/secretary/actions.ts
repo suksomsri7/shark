@@ -15,11 +15,14 @@ import type { AiActionLog, Prisma } from "@prisma/client";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { assertCan, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { errDetail, logOps } from "@/lib/core/ops";
+import { AT_ONCE_VIA } from "@/lib/api/actor";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // Q5 (รวม B2) ▸ คำตามสวิตช์ ◂
 import * as kanbanSvc from "@/lib/modules/kanban/service";
 import { boardRoleOf } from "@/lib/modules/kanban/members";
 import * as bookingSvc from "@/lib/modules/booking/service";
 import * as crmSvc from "@/lib/modules/crm";
 import { actorProblem } from "../actor";
+import { neutralAiWords } from "../neutral-words";
 import { conversationCreatorOf, type ConvCtx } from "../conversation-owner";
 import { dispatchKanbanKind } from "../kanban-ops";
 import { kindAccessOf } from "../proposals";
@@ -276,11 +279,14 @@ function visibleWhere(v: Viewer, rooms: RoomSight[]): Prisma.AiActionLogWhereInp
   return { OR: [{ userId: v.userId }, { approverId: v.userId }, ...(full.length > 0 ? [{ roomId: { in: full } }] : []), ...partial] };
 }
 
+/** ข้อความถึงผู้ใช้ตามสวิตช์: AI ของเราปิด = คำกลาง (Q5) */
+export const aiWords = (s: string): string => (ownAiEnabled() ? s : neutralAiWords(s));
+
 const NOT_FOUND = { ok: false as const, note: "ไม่พบรายการ" };
 const APPROVER_ROLES = new Set(["OWNER", "MANAGER"]);
-const ROOM_UNDO_NOTE = "รายการจากห้องเลขาต้องให้เจ้าของหรือผู้จัดการเป็นผู้ย้อน";
+const roomUndoNote = (): string => aiWords("รายการจากห้องเลขาต้องให้เจ้าของหรือผู้จัดการเป็นผู้ย้อน");
 const NO_UNDO_PERM_NOTE = "คุณยังไม่มีสิทธิ์ย้อนรายการนี้ ให้ผู้มีสิทธิ์ของระบบนั้นเป็นผู้กด";
-const UNDO_REASON = "ย้อนการกระทำของเลขา AI";
+export const undoReason = (): string => (ownAiEnabled() ? "ย้อนการกระทำของเลขา AI" : "ย้อนการกระทำของ AI ภายนอก");
 /** ป้ายผู้กระทำใน AuditLog.after ของการย้อน (ผู้กระทำจริง = ผู้ย้อน · actorId ของ audit = userId ของเขา) */
 const UNDO_AUDIT_ACTOR = "ai-undo";
 
@@ -290,9 +296,12 @@ async function undoLevelGate(tenantId: string, kind: string): Promise<{ ok: true
     const access = await getAccess(tenantId);
     return kindAllowedByAccess(access, kind);
   } catch {
-    return { ok: false, reason: "ตรวจสิทธิ์ของเลขาไม่ได้ชั่วคราว ลองใหม่อีกครั้ง" };
+    return { ok: false, reason: aiWords("ตรวจสิทธิ์ของเลขาไม่ได้ชั่วคราว ลองใหม่อีกครั้ง") };
   }
 }
+
+/** AI เป็นคนสั่งย้อน (native B2e/B2-R4 · ออกให้โดย `ai/immediate.ts` เท่านั้น): `run` = รันในบริบทตั๋ว · `by` ลงแถวย้อนให้รู้ว่าไม่ใช่คนกด */
+export type AgentUndo = { by: { grantId: string; host: string }; run: <T>(fn: () => Promise<T>) => Promise<T> };
 
 /**
  * ย้อนรายการในบันทึก (≤ 24 ชม.) ด้วยสิทธิ์ของคนกด
@@ -300,7 +309,7 @@ async function undoLevelGate(tenantId: string, kind: string): Promise<{ ok: true
  *   ระดับต่อระบบ → claim อะตอมมิก → ตรวจสภาพปัจจุบัน + ลงมือ (ล้ม = คืน claim) → แถว `undo:<kind>`
  * 🔴 `now` ใช้เฉพาะทดสอบ — route/แอป (S1.14) ห้ามรับค่านี้จากไคลเอนต์
  */
-export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Date()): Promise<{ ok: true; note: string } | { ok: false; note: string }> {
+export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Date(), opts: { agent?: AgentUndo } = {}): Promise<{ ok: true; note: string } | { ok: false; note: string }> {
   const v = viewerOf(ctx);
   const id = typeof logId === "string" ? logId.trim() : "";
   if (!v || !id || ctx.actor.kind !== "member") return NOT_FOUND;
@@ -317,7 +326,7 @@ export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Da
   if (!reg || !row.undoableUntil || !row.entityId) return { ok: false, note: "รายการนี้ย้อนไม่ได้" };
   if (now.getTime() > row.undoableUntil.getTime()) return { ok: false, note: "เกิน 24 ชั่วโมง ย้อนไม่ได้แล้ว" };
   // R-S1.8b · R-K4: รายการของห้องเลขา ย้อนได้เฉพาะเจ้าของ/ผู้จัดการ (เหมือนการอนุมัติ)
-  if (row.roomId && !APPROVER_ROLES.has(String(m?.role ?? ""))) return { ok: false, note: ROOM_UNDO_NOTE };
+  if (row.roomId && !APPROVER_ROLES.has(String(m?.role ?? ""))) return { ok: false, note: roomUndoNote() };
   // R-S1.8b: สิทธิ์ของ "การกลับทาง" ของคนกด (ไม่ใช่สิทธิ์ของการกระทำเดิม)
   try {
     assertCan(m, reg.undoPermission);
@@ -325,7 +334,9 @@ export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Da
     if (e instanceof ForbiddenError) return { ok: false, note: NO_UNDO_PERM_NOTE };
     throw e;
   }
-  const level = await undoLevelGate(ctx.tenantId, row.kind);
+  // native B2e (G5) ▸ งานที่ AI ทำทันที: คนย้อนได้เสมอแม้ร้านปิดระบบนี้จากผู้ช่วยแล้ว (ปิดเพราะไม่ไว้ใจ = ยิ่งต้องย้อนได้) · AI สั่งเองยังติดด่านเดิม ◂
+  const byAi = !opts.agent && row.proposalId ? await db.aiProposal.findFirst({ where: { id: row.proposalId, autoGrantId: { not: null } }, select: { id: true } }) : null;
+  const level = byAi ? ({ ok: true } as const) : await undoLevelGate(ctx.tenantId, row.kind);
   if (!level.ok) return { ok: false, note: level.reason };
 
   // claim อะตอมมิก — ผู้ชนะเท่านั้นลงมือ
@@ -337,7 +348,8 @@ export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Da
 
   let note: string;
   try {
-    note = await runUndo(ctx.tenantId, m, v.userId, row, now);
+    const act = () => runUndo(ctx.tenantId, m, v.userId, row, now);
+    note = await (opts.agent ? opts.agent.run(act) : act());
   } catch (e) {
     await db.aiActionLog.updateMany({ where: { id, undoneAt: now, undoneById: v.userId }, data: { undoneAt: null, undoneById: null } });
     // SEC S3a.1-S2 ▸ R-Z26: ข้อความไทยของ service เท่านั้น — ข้อความของฐาน/ระบบ (อังกฤษ · Prisma) ไม่ออกไปถึงผู้ใช้ ◂
@@ -358,7 +370,7 @@ export async function undoAction(ctx: ConvCtx, logId: string, now: Date = new Da
       entity: row.entityType && row.entityId ? { type: row.entityType, id: row.entityId } : null,
       undoable: false,
       executedAt: now,
-      extraIds: { undoOf: row.id },
+      extraIds: { undoOf: row.id, ...(opts.agent ? { via: AT_ONCE_VIA, grantId: opts.agent.by.grantId, clientHost: opts.agent.by.host } : {}) }, // B2-R4 (N4) ◂
     });
   } catch {
     /* แถว undo: ล้ม ไม่ย้อนการย้อน — undoneAt ของแถวเดิมคือหลักฐานหลัก */
@@ -386,15 +398,15 @@ async function runUndo(tenantId: string, m: MembershipCtx, userId: string, row: 
       );
       if (role === null) throw new Error("คุณมองไม่เห็นบอร์ดของการ์ดนี้ จึงย้อนไม่ได้");
       await kanbanSvc.archiveCard(tenantId, card.systemId, entityId, userId);
-      return "ย้อนแล้ว — เก็บการ์ดที่เลขาสร้างเรียบร้อย";
+      return aiWords("ย้อนแล้ว — เก็บการ์ดที่เลขาสร้างเรียบร้อย");
     }
     case "kanban.cards.create": {
       const card = await prisma.kanbanCard.findFirst({ where: { tenantId, id: entityId }, select: { systemId: true, status: true } });
       if (!card) throw new Error("ไม่พบการ์ดนี้แล้ว");
       if (card.status !== "ACTIVE") throw new Error("การ์ดนี้ถูกเก็บไปแล้ว");
       // R-S1.8c: ผ่านทะเบียน op ด้วยตัวตนผู้ย้อน (บทบาทบอร์ด · กิจกรรม · webhook `kanban.card.archived` ตรงของเดิม)
-      await dispatchKanbanKind(m, tenantId, reqId, "kanban.cards.archive", { systemId: card.systemId, params: { id: entityId }, input: { reason: UNDO_REASON } }, userId, undefined, UNDO_AUDIT_ACTOR);
-      return "ย้อนแล้ว — เก็บการ์ดที่เลขาสร้างเรียบร้อย";
+      await dispatchKanbanKind(m, tenantId, reqId, "kanban.cards.archive", { systemId: card.systemId, params: { id: entityId }, input: { reason: undoReason() } }, userId, undefined, UNDO_AUDIT_ACTOR);
+      return aiWords("ย้อนแล้ว — เก็บการ์ดที่เลขาสร้างเรียบร้อย");
     }
     case "kanban.cards.move": {
       const fromColumnId = strOf(before, "columnId");
@@ -402,8 +414,8 @@ async function runUndo(tenantId: string, m: MembershipCtx, userId: string, row: 
       const card = await prisma.kanbanCard.findFirst({ where: { tenantId, id: entityId }, select: { systemId: true, columnId: true, status: true } });
       if (!card || !fromColumnId) throw new Error("ไม่พบตำแหน่งเดิมของการ์ด ย้อนไม่ได้");
       if (card.status !== "ACTIVE") throw new Error("การ์ดนี้ถูกเก็บไปแล้ว ย้อนไม่ได้");
-      if (!afterColumnId) throw new Error("ไม่พบสภาพหลังเลขาย้าย ย้อนไม่ได้");
-      if (card.columnId !== afterColumnId) throw new Error("การ์ดถูกย้ายไปแล้วหลังจากเลขาย้าย — ย้อนไม่ได้ (กันทับงานของคน)");
+      if (!afterColumnId) throw new Error(aiWords("ไม่พบสภาพหลังเลขาย้าย ย้อนไม่ได้"));
+      if (card.columnId !== afterColumnId) throw new Error(aiWords("การ์ดถูกย้ายไปแล้วหลังจากเลขาย้าย — ย้อนไม่ได้ (กันทับงานของคน)"));
       // R-S1.8c: ผ่านทะเบียน op · ไปท้ายคอลัมน์เดิม (ไม่คืนตำแหน่งเดิมตรง) · ออกจากคอลัมน์ "เสร็จ" = completedAt ว่าง
       await dispatchKanbanKind(m, tenantId, reqId, "kanban.cards.move", { systemId: card.systemId, params: { id: entityId }, input: { toColumnId: fromColumnId } }, userId, undefined, UNDO_AUDIT_ACTOR);
       return "ย้อนแล้ว — ย้ายการ์ดกลับคอลัมน์เดิมเรียบร้อย";
@@ -412,12 +424,12 @@ async function runUndo(tenantId: string, m: MembershipCtx, userId: string, row: 
       const fromStageId = strOf(before, "stageId");
       const deal = await prisma.crmDeal.findFirst({ where: { tenantId, id: entityId }, select: { systemId: true, stageId: true, kind: true } });
       if (!deal || !fromStageId) throw new Error("ไม่พบขั้นเดิมของดีล ย้อนไม่ได้");
-      if (!after || !strOf(after, "stageId")) throw new Error("ไม่พบสภาพหลังเลขาย้าย ย้อนไม่ได้");
+      if (!after || !strOf(after, "stageId")) throw new Error(aiWords("ไม่พบสภาพหลังเลขาย้าย ย้อนไม่ได้"));
       const afterStage = strOf(after, "stage");
       if (afterStage === "WON" || afterStage === "LOST" || String(deal.kind) === "WON" || String(deal.kind) === "LOST") {
         throw new Error("ดีลนี้ปิดการขายแล้ว ย้อนไม่ได้ — เปิดดีลใหม่จากหน้า CRM ถ้าต้องการ");
       }
-      if (deal.stageId !== strOf(after, "stageId")) throw new Error("ดีลถูกย้ายไปขั้นอื่นแล้วหลังจากเลขาย้าย — ย้อนไม่ได้ (กันทับงานของคน)");
+      if (deal.stageId !== strOf(after, "stageId")) throw new Error(aiWords("ดีลถูกย้ายไปขั้นอื่นแล้วหลังจากเลขาย้าย — ย้อนไม่ได้ (กันทับงานของคน)"));
       const systemId = strOf(before, "systemId") || deal.systemId;
       // R-S1.8c: ผ่านทะเบียน op ของ CRM ด้วยตัวตนผู้ย้อน (การมองเห็นดีล · กิจกรรม · webhook ตรงของเดิม)
       await crmSvc.crmApi.dispatchCrmKind(
@@ -439,13 +451,13 @@ async function runUndo(tenantId: string, m: MembershipCtx, userId: string, row: 
       }
       const status = String(appt.status);
       const afterStatus = after ? strOf(after, "status") : "";
-      if (afterStatus && afterStatus !== status) throw new Error("สถานะของนัดเปลี่ยนไปแล้วหลังจากเลขาจอง — ย้อนไม่ได้");
+      if (afterStatus && afterStatus !== status) throw new Error(aiWords("สถานะของนัดเปลี่ยนไปแล้วหลังจากเลขาจอง — ย้อนไม่ได้"));
       // R-S1.8d: ย้อนได้เฉพาะนัดที่ยังรอ/ยืนยัน และยังไม่ถึงเวลาเริ่ม
       if (status !== "PENDING" && status !== "CONFIRMED") throw new Error("สถานะของนัดตอนนี้ย้อนไม่ได้แล้ว");
       if (appt.startAt.getTime() <= now.getTime()) throw new Error("นัดเริ่มไปแล้ว ย้อนไม่ได้");
       const st = await bookingSvc.setAppointmentStatus(tenantId, appt.unitId, entityId, "CANCELLED", { actorUserId: userId });
       if (st && (st as { ok?: boolean }).ok === false) throw new Error((st as { reason?: string }).reason || "ยกเลิกนัดไม่สำเร็จ");
-      return "ย้อนแล้ว — ยกเลิกนัดที่เลขาจองให้เรียบร้อย";
+      return aiWords("ย้อนแล้ว — ยกเลิกนัดที่เลขาจองให้เรียบร้อย");
     }
     default:
       throw new Error("รายการนี้ย้อนไม่ได้");

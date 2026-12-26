@@ -6,6 +6,7 @@ import { loadAccountSystem, accountPageGate } from "@/lib/modules/account/guard"
 import { accountCan, assertAccountCan } from "@/lib/modules/account/access";
 import { AUDIT_SEVERITIES, SEVERITY_TH, dismissFinding, reopenFinding, runAudit, type AuditFinding, type AuditRef, type AuditSeverity } from "@/lib/modules/account/audit-checks";
 import { AuditFixButton } from "@/components/account-v2/AssistantActions";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { accountDocHref } from "@/lib/modules/account/doc-links";
 
 // ACC T7.3 — ตรวจสมุดบัญชี: ชุดตรวจ deterministic (audit-checks) · ข้อค้นพบตามระดับ · ลิงก์ไปของที่ชี้ · ปิดพร้อมเหตุผล · เปิดคืน · ตรวจใหม่
@@ -154,7 +155,7 @@ export default async function AuditPage({ params, searchParams }: { params: Prom
                       เปิด {f.ref.label}
                     </Link>
                   )}
-                  {f.fix && <AuditFixButton systemId={systemId} check={f.checkId} findingKey={f.key} label={f.fix.labelTh} />}
+                  {f.fix && ownAiEnabled() && <AuditFixButton systemId={systemId} check={f.checkId} findingKey={f.key} label={f.fix.labelTh} />}
                   {canDismiss && (
                     <details className="text-sm" data-testid="audit-dismiss">
                       <summary className="btn btn-ghost btn-sm min-h-[36px] cursor-pointer list-none">ปิดพร้อมเหตุผล</summary>

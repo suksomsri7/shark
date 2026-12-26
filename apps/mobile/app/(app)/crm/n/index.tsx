@@ -19,9 +19,9 @@ import { fabShown } from "@/src/features/crm/panel";
 import { UndoBar } from "@/src/features/crm/sheets";
 import { useSidePanels } from "@/src/features/crm/SidePanels";
 import { useCrmT } from "@/src/features/crm/strings";
-import { SysMenu } from "@/src/features/crm/SysMenu";
 import { CrmTabBar } from "@/src/features/crm/TabBar";
 import { CrmTopBar } from "@/src/features/crm/TopBar";
+import { WebMenuSheet } from "@/src/features/crm/WebMenu";
 import { AddFab, CtaButton, LoadErrorView, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/crm/ui";
 import { useEar } from "@/src/features/crm/useFront";
 import { useHome, useTodayCount } from "@/src/features/crm/useHome";
@@ -61,8 +61,8 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
   const ctl = useToday(h.home, tenantId, who);
   const nav = useNav(h.home?.scope.systemId ?? sys);
   const count = useTodayCount(h.home?.scope ?? null, who, false);
-  const [menu, setMenu] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [menu, setMenu] = useState(false);
   useLekaaFabHidden(true);
   const side = useSidePanels({ sys: h.home?.scope.systemId ?? sys, tenantId, who, wide, nav });
   useEar(who, (s) => void (side.hear(s) || ctl.say(s.text, s.bad)));
@@ -109,7 +109,7 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
       ) : (
         <Content ctl={ctl} open={side.open} wide={wide} />
       )}
-      {d && !empty && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: menu || adding || side.sheetOpen }) ? <AddFab testID="crm.today.add" label={t("newTask")} wide={wide} onPress={() => setAdding(true)} /> : null}
+      {d && !empty && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: adding || menu || side.sheetOpen }) ? <AddFab testID="crm.today.add" label={t("newTask")} wide={wide} onPress={() => setAdding(true)} /> : null}
       <UndoBar screen="today" bar={ctl.bar} onUndo={ctl.undo} onClose={ctl.closeBar} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />
     </>
   );
@@ -121,7 +121,7 @@ function Today({ tenantId, sys }: { tenantId: string; sys: string | null }) {
         {side.panel}
       </AiryScreen>
       {side.sheets}
-      <SysMenu open={menu} title={h.home?.title ?? "CRM"} systemId={h.home?.scope.systemId ?? sys} onClose={() => setMenu(false)} />
+      <WebMenuSheet open={menu} title={h.home?.title ?? "CRM"} systemId={h.home?.scope.systemId ?? sys} onClose={() => setMenu(false)} />
       {/* op: activities.log */}
       <NewTaskSheet open={adding} scope={h.home?.scope ?? null} who={who} about={null} onClose={() => setAdding(false)} />
     </View>

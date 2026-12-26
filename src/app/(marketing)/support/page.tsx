@@ -75,7 +75,7 @@ export default function SupportPage() {
       <header className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold">ศูนย์ช่วยเหลือ</h1>
         <p className={`text-sm ${muted}`}>
-          เลขา — ระบบบริหารจัดการกิจการ (ขายหน้าร้าน · สมาชิก · จองคิว · คลังสินค้า · บัญชี · ผู้ช่วย AI)
+          เลขา — ระบบบริหารจัดการกิจการ (ขายหน้าร้าน · สมาชิก · จองคิว · คลังสินค้า · บัญชี)
         </p>
       </header>
 
@@ -92,9 +92,8 @@ export default function SupportPage() {
           และขั้นตอนที่ทำก่อนเกิดปัญหา จะช่วยให้แก้ได้เร็วขึ้น
         </p>
         <p className="text-sm leading-6">
-          <strong>ผู้ใช้ที่เข้าสู่ระบบแล้ว</strong> พิมพ์แจ้งปัญหาได้ที่ <strong>แชทผู้ช่วย AI</strong>{" "}
-          ในแอปหรือบนเว็บได้เลย — ระบบจะเปิดเป็นเคสส่งถึงทีมงาน และทีมงานตอบกลับ
-          <strong>ในห้องแชทเดิม</strong> ไม่ต้องรอเมล
+          <strong>ผู้ใช้ที่เข้าสู่ระบบแล้ว</strong> แจ้งปัญหาได้ที่เมนู{" "}
+          <strong>แจ้งปัญหาการใช้งาน</strong> ในระบบได้เลย — เรื่องส่งถึงทีมงานเป็นเคสพร้อมข้อมูลหน้าที่ใช้อยู่
         </p>
       </section>
 
@@ -138,7 +137,7 @@ export default function SupportPage() {
         <p className="text-sm leading-6">
           Lekaa is a business management platform for small and medium businesses in Thailand:
           point of sale, membership and loyalty points, appointment and queue booking, inventory,
-          accounting, and an AI assistant. The service is provided in Thai.
+          and accounting. The service is provided in Thai.
         </p>
         <p className="text-sm leading-6">
           For any question, bug report, or data request, email{" "}

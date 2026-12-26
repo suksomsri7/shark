@@ -15,12 +15,15 @@
 // 🔴 ไฟล์นี้อยู่ในโมดูล ⇒ ห้าม import `@/lib/ai/*` (วงกลม + เส้นข้ามโมดูล · ข้อสอบ qc-pos-p3.9 ST2/ST3) · ห้าม prisma ดิบ (ใช้ tenantDb)
 // 🔴 ผลของ tool ≤ 8 KB (R2): ตัดแถวตามชนิด + ตัดซ้ำจนพอดี · ตัดคีย์ติดต่อ/เงินเดือนทิ้งเสมอ (ไม่มี tool ไหนอ่านค่าคอมฯ พนักงาน — P3.5 · R2)
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R2 ▸ ข้อความตามสวิตช์ ◂
+import { cardBody } from "@/lib/core/card-text"; // H2-R2 (M1) · H2-R3 ◂
 import { tenantDb } from "@/lib/core/db";
 import { evaluate, canAccessUnit, type MembershipCtx } from "@/lib/core/rbac";
 import type { ApiActor } from "@/lib/api/actor";
 import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
 import type { ApiOp } from "@/lib/api/op";
 import { mapError } from "@/lib/api/respond";
+import { needsProposal } from "@/lib/api/risk";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { posUnitIsLinked } from "../register";
 import { bkkToday } from "../index";
@@ -85,7 +88,7 @@ export function posToolInfos(): PosToolInfo[] {
   infoCache = posToolOps().map((op) => ({
     name: op.tool!.name,
     opId: op.id,
-    write: op.kind !== "read",
+    write: needsProposal("pos", op),
     danger: op.kind === "danger",
     description: [op.summary, op.tool!.hint ?? ""].filter(Boolean).join(" "),
     parameters: parametersOf(op),
@@ -101,13 +104,13 @@ export const POS_LEGACY_KINDS: readonly string[] = ["void_sale", "pos_draft_po"]
 
 export function isPosKind(kind: string): boolean {
   if (POS_LEGACY_KINDS.includes(kind)) return true;
-  return kind.startsWith(KIND_PREFIX) && posToolOps().some((o) => o.kind !== "read" && posKindOf(o.id) === kind);
+  return kind.startsWith(KIND_PREFIX) && posToolOps().some((o) => needsProposal("pos", o) && posKindOf(o.id) === kind);
 }
 
 /** สิทธิ์ของคนกดยืนยันต่อ kind = `op.action` ตรง ๆ (86 = pos.sale.create · มติ 7) — read ไม่เป็นข้อเสนอ */
 export function posKindAccess(): Record<string, { module: string; action: string }> {
   const out: Record<string, { module: string; action: string }> = {};
-  for (const op of posToolOps()) if (op.kind !== "read") out[posKindOf(op.id)] = { module: "pos", action: op.action };
+  for (const op of posToolOps()) if (needsProposal("pos", op)) out[posKindOf(op.id)] = { module: "pos", action: op.action };
   return out;
 }
 
@@ -158,6 +161,9 @@ export type PosToolKey = { keyId: string; scopes: string[]; systemId: string | n
 export type PosToolCtx = { tenantId: string; systemId?: string | null; person?: PosToolPerson | null; key?: PosToolKey | null };
 
 const memOf = (p: PosToolPerson): MembershipCtx => ({ role: p.role, unitAccess: p.role === "OWNER" ? ["*"] : [...p.unitAccess], permissions: { ...p.permissions } });
+
+/** B2-R1 (R1-4) ▸ คีย์ API ทางเครื่องมือ = ผู้ช่วย (เข็มขัดใน runOpAsActor) — คีย์ทาง REST ใช้ `posApiKeyActor` ตรง ๆ ◂ */
+export const posToolKeyActor = (input: Parameters<typeof posApiKeyActor>[0]): ApiActor => ({ ...posApiKeyActor(input), via: "assistant" });
 
 function personActor(kind: "assistant" | "user", tenantId: string, systemId: string, p: PosToolPerson): ApiActor {
   const m = memOf(p);
@@ -302,7 +308,16 @@ async function summarize(p: Prepared, t: Target, tenantId: string): Promise<stri
   if (scopeUnit) parts.push(`สาขา ${await unitName(scopeUnit)}`);
   else if (t.kind === "product") parts.push("ทุกสาขา");
   if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
-  return parts.join(" · ");
+  return parts.map(cardBody).join(" · ");
+}
+
+/** H2-R3 (ก4) ▸ คำสรุปของข้อเสนอที่ถูกแก้ก่อนอนุมัติ — ตัวเดียวกับตอนเสนอ ด้วยสิทธิ์สาขาของคนที่แก้ · null = คนนี้อ่านแถวเป้าหมายไม่ได้/ไม่รู้จักคำสั่ง ◂ */
+export async function summarizePosPayload(tenantId: string, person: PosToolPerson, payload: { opId: string; input: unknown; params: Record<string, string>; systemId: string }): Promise<string | null> {
+  const op = posToolOps().find((o) => o.id === payload.opId);
+  if (!op) return null;
+  const p: Prepared = { op, input: payload.input, params: payload.params };
+  const t = await targetOf(p, personActor("assistant", tenantId, payload.systemId, person), tenantId, payload.systemId);
+  return "error" in t ? null : summarize(p, t, tenantId);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -333,10 +348,10 @@ export async function runPosTool(ctx: PosToolCtx, name: string, rawArgs: unknown
   if (ctx.key) {
     // CD-7: คีย์กลางรุ่นเดิม (scope ว่าง) อ่านชื่อเดิมได้ด้วยสิทธิ์อ่านรายงานเท่านั้น · คีย์ปกติ = scope ของคีย์ตรงตัว
     const scopes = ctx.key.scopes.length === 0 && ctx.key.general && SCOPELESS_LEGACY.has(name) ? ["pos.report.view"] : ctx.key.scopes;
-    actor = posApiKeyActor({ tenantId: ctx.tenantId, systemId: system.id, keyId: ctx.key.keyId, keyName: "ผู้ช่วย AI ภายนอก", scopes });
+    actor = posToolKeyActor({ tenantId: ctx.tenantId, systemId: system.id, keyId: ctx.key.keyId, keyName: "ผู้ช่วย AI ภายนอก", scopes });
   } else actor = personActor("assistant", ctx.tenantId, system.id, ctx.person!);
 
-  if (op.kind !== "read") {
+  if (needsProposal("pos", op)) {
     // 🔴 ผู้ช่วยไม่เขียนเอง — ข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกดด้วย op.action ของคนกด)
     // POS P3.9 ▸ fix1 F4: ด่านสาขาของผู้ถามก่อนสรุป (ไม่มีข้อมูลข้ามสาขารั่ว) ◂
     const t = await targetOf(p, actor, ctx.tenantId, system.id);
@@ -363,7 +378,8 @@ export async function runPosTool(ctx: PosToolCtx, name: string, rawArgs: unknown
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** CD-4: ข้อเสนอ `void_sale` รุ่นเดิมไม่มีเหตุผล — ใช้ข้อความนี้ลง audit (ทางเดียวกับ sales.void) */
-export const POS_LEGACY_VOID_REASON = "ยกเลิกบิลผ่านผู้ช่วย AI (คำขอเดิม)";
+const POS_LEGACY_VOID_REASON = "ยกเลิกบิลผ่านผู้ช่วย AI (คำขอเดิม)";
+export const posLegacyVoidReason = (): string => (ownAiEnabled() ? POS_LEGACY_VOID_REASON : "ยกเลิกบิลตามข้อเสนอจาก AI (คำขอเดิม)");
 
 export type PosConfirmCtx = PosToolPerson & { tenantId: string; proposalId: string };
 
@@ -394,7 +410,7 @@ export async function dispatchPosKind(ctx: PosConfirmCtx, kind: string, rawPaylo
     }
     if (!sale) throw new Error("ไม่พบบิลนี้");
     opId = "sales.void";
-    input = { reason: typeof payload.reason === "string" && payload.reason.trim().length >= 5 ? payload.reason.trim() : POS_LEGACY_VOID_REASON };
+    input = { reason: typeof payload.reason === "string" && payload.reason.trim().length >= 5 ? payload.reason.trim() : posLegacyVoidReason() };
     params = { id: saleId };
     systemId = sale.systemId;
   } else {
@@ -404,7 +420,7 @@ export async function dispatchPosKind(ctx: PosConfirmCtx, kind: string, rawPaylo
     for (const [k, v] of Object.entries(isRecord(payload.params) ? payload.params : {})) if (typeof v === "string") params[k] = v;
   }
   const op = posToolOps().find((o) => o.id === opId);
-  if (!op || op.kind === "read") throw new Error("ไม่รู้จักคำสั่งของระบบขายหน้าร้านในข้อเสนอนี้");
+  if (!op || !needsProposal("pos", op)) throw new Error("ไม่รู้จักคำสั่งของระบบขายหน้าร้านในข้อเสนอนี้");
   const system = await findPosSystem(ctx.tenantId, { systemId });
   if (!system) throw new Error(NO_SYSTEM);
   const parsed = validateOpInput(op, input);

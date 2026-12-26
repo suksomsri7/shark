@@ -12,6 +12,7 @@
 //
 // รัน: pnpm exec tsx scripts/qc-ai-credit.mts
 process.env.SHARK_AI_MOCK = "1"; // ไม่ยิง LLM จริง — ข้อสอบห้ามเผาเงิน
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-ai-credit"); // 🔴 กัน prod: .env ดิบ = production · export env ของ .env.qc มาก่อน หรือ QC_ENV_FILE=.env.qc
 // ORACLE-EDIT C5.5-G1: runTool/sendMessage now take a required actor (no actor = refusal) — these checks always meant "the shop OWNER asks"

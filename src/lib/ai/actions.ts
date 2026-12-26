@@ -6,14 +6,16 @@ import { assertCan, type MembershipCtx } from "@/lib/core/rbac";
 import { aiEnabled, latestConversation, listMessages, sendMessage, type Clarify } from "./service";
 import { aiMemberActor } from "./actor";
 import { executeProposal, executeProposalBatch, listPendingProposals, rejectProposal } from "./proposals";
-import { fenceOf } from "./account-fence"; // ACC T7.6 ◂
+import { toPending, toPlanSteps } from "./pending-view"; // H2 ◂
+import type * as View from "./pending-view"; // H2 ◂
 import { executePlan, listPendingPlans, rejectPlan } from "./plans";
 import { recordFeedback, type FeedbackRating } from "./feedback";
 import { quotaMessage } from "./usage";
-import { hrOpKindLabel } from "@/lib/modules/hr/api/tools"; // HRAPI-INT ◂
 import { ensureWallet } from "./credit";
 import { formatUsd } from "./pricing";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db"; // SEC S3a.1-S1 R-Z9
+import { ownAiEnabled, OWN_AI_OFF_TH } from "@/lib/core/own-ai"; // H1 ◂
+import { endedStatusFor } from "./secretary/inbox"; // H2-R1 ◂
 import { isSecretaryRoomConversation } from "./secretary/rooms"; // SEC S3a.1-S1 R-Z9
 import { NON_MEMBER_ROOM_NOTE } from "./key-room-pending"; // MCP มือถือ รอบ 2
 // CRM C3.4 ▸ ประตูข้อเสนอของ CRM (ยกเลิกได้เฉพาะคนที่ยืนยันได้) ผ่าน facade ◂
@@ -33,55 +35,11 @@ function assertAiCan(auth: Awaited<ReturnType<typeof requireTenant>>, action: st
   );
 }
 
-/** ข้อเสนอที่รอ user ยืนยัน (การ์ดใต้แชท) · risk=DESTRUCTIVE → การ์ดยืนยัน 2 ชั้น */
-export type PendingProposal = { id: string; summary: string; risk: "NORMAL" | "DESTRUCTIVE"; fence?: PendingFence; /** HRAPI-INT ▸ งานบุคคลสองชั้นที่ไม่ใช่การลบเสมอ: ชื่องานของ op (การ์ดใช้ถ้อยคำกลางแทน "ลบ/ยกเลิกถาวร") ◂ */ neutralConfirm?: string; /** รอบแก้ MCP (A1) ▸ ป้ายที่มาของข้อเสนอจากห้องคีย์ API ("จากผู้ช่วยภายนอก · <ชื่อคีย์>") — ข้อเสนอในห้องตัวเองไม่มีช่องนี้ ◂ */ origin?: string };
-
-/** ACC T7.6 ▸ ส่วนของรั้วที่การ์ดแสดง (งานที่กลับไม่ได้ · คำเตือนที่ต้องรับทราบ · ชุดข้อเสนอ) — ไม่มี path/ป้ายภายใน ◂ */
-export type PendingFence = {
-  irreversible: { titleTh: string; whatTh: string; cannotUndoTh: string } | null;
-  warnings: { code: string; messageTh: string; lawTh: string | null; needsAck: boolean }[];
-  batch: { id: string; title: string; index: number; count: number } | null;
-  amountSatang: number;
-};
-
-function toPending(p: { id: string; kind: string; summary: string; risk: string; payload: unknown }): PendingProposal {
-  const f = fenceOf(p.payload);
-  const neutralConfirm = p.kind.startsWith("hr.") && p.risk === "DESTRUCTIVE" ? hrOpKindLabel(p.kind) : null; // HRAPI-INT ◂
-  return {
-    id: p.id,
-    summary: p.summary,
-    risk: toRisk(p.risk),
-    ...(neutralConfirm ? { neutralConfirm } : {}),
-    ...(f
-      ? {
-          fence: {
-            irreversible: f.irreversible ? { titleTh: f.irreversible.titleTh, whatTh: f.irreversible.whatTh, cannotUndoTh: f.irreversible.cannotUndoTh } : null,
-            warnings: (f.warnings ?? []).map((w) => ({ code: w.code, messageTh: w.messageTh, lawTh: w.lawTh ?? null, needsAck: w.needsAck === true })),
-            batch: f.batch ?? null,
-            amountSatang: typeof f.amountSatang === "number" ? f.amountSatang : 0,
-          },
-        }
-      : {}),
-  };
-}
-
-// map risk string จาก DB → union แคบ (ค่าอื่น = NORMAL)
-function toRisk(v: unknown): "NORMAL" | "DESTRUCTIVE" {
-  return v === "DESTRUCTIVE" ? "DESTRUCTIVE" : "NORMAL";
-}
-
-/** แผนหลายขั้นที่รอ user ยืนยัน (การ์ดแผนใต้แชท) · hasDestructive → ยืนยัน 2 จังหวะ */
-export type PendingPlanStep = { summary: string; kind: string };
-export type PendingPlan = { id: string; title: string; hasDestructive: boolean; steps: PendingPlanStep[] };
-
-// map stepsJson (Json) → รายการขั้นแบบแคบสำหรับ UI (best-effort · โครงผิด = ข้าม)
-function toPlanSteps(v: unknown): PendingPlanStep[] {
-  if (!Array.isArray(v)) return [];
-  return v.map((s) => {
-    const o = (s ?? {}) as Record<string, unknown>;
-    return { summary: String(o.summary ?? ""), kind: String(o.kind ?? "") };
-  });
-}
+// H2 ▸ รูปการ์ดข้อเสนอ/แผนย้ายไป pending-view.ts (ใช้ร่วมกับหน้า "รออนุมัติ") ◂
+export type PendingFence = View.PendingFence;
+export type PendingPlan = View.PendingPlan;
+export type PendingPlanStep = View.PendingPlanStep;
+export type PendingProposal = View.PendingProposal;
 
 /**
  * สถานะเครดิตที่โชว์ผู้ใช้ — โมเดล prepaid: มีแค่ "เหลือเท่าไหร่" ไม่มีรอบรีเซ็ตให้รอ
@@ -120,6 +78,7 @@ async function creditView(tenantId: string): Promise<AiQuotaView> {
 export async function loadAiQuotaAction(): Promise<AiQuotaView | null> {
   const auth = await requireTenant();
   assertAiCan(auth, "ai.chat.send");
+  if (!ownAiEnabled()) return null; // H2-R1 (L4) ▸ ปิด = ไม่เปิดกระเป๋าเครดิตให้ร้าน ◂
   try {
     return await creditView(auth.active.tenantId);
   } catch {
@@ -157,7 +116,7 @@ export async function loadAiChatAction(): Promise<AiChatState> {
   const [messages, pending, plans] = conv
     ? await Promise.all([listMessages(ctx, conv.id), listPendingProposals(ctx, conv.id), listPendingPlans(ctx, conv.id)])
     : [[], [], []];
-  const quota = await creditView(ctx.tenantId).catch(() => null);
+  const quota = ownAiEnabled() ? await creditView(ctx.tenantId).catch(() => null) : null; // H2-R1 (L4) ◂
   // รอบแก้ MCP (A1) ▸ ข้อเสนอจากห้องของคีย์ API — กติกาเดียวกับกล่องงานเข้าของแอป (canConfirmerSeeConversation) · อ่านล้ม = ไม่แสดง (แชทไม่พัง) ◂
   const keyRoom = await keyRoomPendingProposals(ctx.tenantId, auth.user.id, membershipOf(auth)).catch(() => []);
   // Leka MCP phase 2 ▸ ข้อเสนอจากแอปที่ "ผู้ใช้นี้" เชื่อมด้วย OAuth — อยู่ในห้องผู้ช่วยของเขาเอง (u~<userId>~…) ⇒ listPendingProposals ด่านเดิม · ป้าย "จากผู้ช่วยภายนอก · <ชื่อแอป>" ◂
@@ -174,7 +133,7 @@ export async function loadAiChatAction(): Promise<AiChatState> {
     conversationId: conv?.id ?? null,
     messages: messages.map((m) => ({ id: m.id, role: m.role, content: m.content })),
     pendingProposals: pending.map(toPending),
-    pendingPlans: plans.map((p) => ({ id: p.id, title: p.title, hasDestructive: p.hasDestructive, steps: toPlanSteps(p.stepsJson) })),
+    pendingPlans: await Promise.all(plans.map(async (p) => ({ id: p.id, title: p.title, hasDestructive: p.hasDestructive, steps: await toPlanSteps(ctx.tenantId, p.stepsJson) }))),
   };
 }
 
@@ -182,8 +141,9 @@ export async function loadAiChatAction(): Promise<AiChatState> {
 export async function loadPlansAction(conversationId: string): Promise<PendingPlan[]> {
   const auth = await requireTenant();
   assertAiCan(auth, "ai.chat.send");
-  const plans = await listPendingPlans(convCtxOf(auth), conversationId);
-  return plans.map((p) => ({ id: p.id, title: p.title, hasDestructive: p.hasDestructive, steps: toPlanSteps(p.stepsJson) }));
+  const ctx = convCtxOf(auth);
+  const plans = await listPendingPlans(ctx, conversationId);
+  return await Promise.all(plans.map(async (p) => ({ id: p.id, title: p.title, hasDestructive: p.hasDestructive, steps: await toPlanSteps(ctx.tenantId, p.stepsJson) })));
 }
 
 /** ดึงข้อเสนอที่รอยืนยันของบทสนทนา (refresh หลังส่งข้อความทุกครั้ง — LLM อาจสร้างใหม่) */
@@ -195,7 +155,26 @@ export async function listPendingProposalsAction(conversationId: string): Promis
 }
 
 /** `closed` = ไม่สำเร็จและใบ/แผนไม่ได้รออยู่แล้ว (ทำไปแล้ว · หมดอายุ · ล้มเหลว) ⇒ หน้าจอเอาการ์ดออก · ไม่มีช่องนี้ = ยังรออยู่ */
-export type ProposalResult = { ok: boolean; note: string; closed?: true; needsSecondConfirm?: boolean; needsAck?: boolean; warnings?: PendingFence["warnings"] };
+export type ProposalResult = { ok: boolean; note: string; closed?: true; /** H2-R1 (L3) ▸ เปิดร้านอื่นอยู่ — หน้าจอห้ามโหลดใหม่ (จะกลายเป็นรายการของอีกร้าน) */ wrongShop?: true; needsSecondConfirm?: boolean; needsAck?: boolean; warnings?: PendingFence["warnings"] };
+
+/** H2-R1 (L3) ▸ หน้าส่งร้านของการ์ดมาด้วย (`tenantId`): สลับร้านในอีกแท็บแล้ว = บอกให้สลับกลับ การ์ดไม่หาย (ไม่ส่ง closed) · ไม่ส่ง = เดิม · ใช้เทียบเท่านั้น ไม่ใช้เป็นขอบเขต ◂ */
+const wrongShop = (auth: Awaited<ReturnType<typeof requireTenant>>, tenantId: string | undefined): { ok: false; note: string; wrongShop: true } | null =>
+  tenantId !== undefined && tenantId !== auth.active.tenantId
+    ? { ok: false, wrongShop: true, note: "ตอนนี้เปิดร้านอื่นอยู่ รายการนี้เป็นของอีกร้านหนึ่ง — สลับกลับไปร้านเดิมแล้วโหลดหน้านี้ใหม่ ยังไม่มีอะไรถูกทำ" }
+    : null;
+
+const EXPIRED_NOTE = "รายการนี้หมดอายุแล้ว ไม่มีอะไรเปลี่ยนในร้าน — ถ้ายังต้องการ ให้เสนอใหม่อีกครั้ง";
+/** H2-R1 (L8) ▸ ใบ/แผนนี้จบไปแล้วแบบไหน (ทำแล้ว · ตีกลับ · หมดอายุ · ไม่สำเร็จ) — เฉพาะคนที่มองเห็นใบ · ยังรออยู่/มองไม่เห็น/ไม่พบ = null ◂ */
+async function endedNote(auth: Awaited<ReturnType<typeof requireTenant>>, type: "proposal" | "plan", id: string): Promise<string | null> {
+  const tenantId = auth.active.tenantId;
+  const status = await endedStatusFor(tenantId, membershipOf(auth), auth.user.id, type, id);
+  if (!status) return null;
+  if (status === "EXECUTED" || status === "DONE") return "รายการนี้มีคนยืนยันและทำไปแล้ว";
+  if (status === "RUNNING" || status === "CONFIRMED") return "รายการนี้มีคนยืนยันแล้ว กำลังทำอยู่";
+  if (status === "REJECTED") return "รายการนี้ถูกตีกลับไปแล้ว ไม่มีอะไรเปลี่ยนในร้าน";
+  if (status === "EXPIRED") return EXPIRED_NOTE;
+  return "รายการนี้มีคนยืนยันแล้วแต่ทำไม่สำเร็จ — ถ้ายังต้องการ ให้เสนอใหม่อีกครั้ง";
+}
 
 /**
  * ยืนยันข้อเสนอ → ลงมือทำจริง (ตรวจสิทธิ์คนกด ภายใน executeProposal)
@@ -203,13 +182,17 @@ export type ProposalResult = { ok: boolean; note: string; closed?: true; needsSe
  */
 export async function confirmProposalAction(
   proposalId: string,
-  opts?: { confirm2x?: boolean; ackCodes?: string[] },
+  opts?: { confirm2x?: boolean; ackCodes?: string[]; tenantId?: string },
 ): Promise<ProposalResult> {
   const auth = await requireTenant();
+  const other = wrongShop(auth, opts?.tenantId);
+  if (other) return other;
   const ctx = { tenantId: auth.active.tenantId };
   try {
+    const ended = await endedNote(auth, "proposal", proposalId);
+    if (ended && ended !== EXPIRED_NOTE) return { ok: false, note: ended, closed: true }; // เลยเวลา = ให้ executeProposal ปิดใบเป็น EXPIRED เอง
     // K3.5 — id ของคนกด: ประวัติ/บันทึกของโมดูลปลายทางต้องชี้ไปที่คนจริง (บางคำสั่งต้องมีตัวตนถึงทำได้)
-    const res = await executeProposal(membershipOf(auth), ctx, proposalId, { ...opts, userId: auth.user.id });
+    const res = await executeProposal(membershipOf(auth), ctx, proposalId, { confirm2x: opts?.confirm2x, ackCodes: opts?.ackCodes, userId: auth.user.id });
     if (res.ok) wakeOutbox(); // CRM C5.5-fix13 ▸ P-it5-2 sweep: งานของข้อเสนอ (CRM ฯลฯ) commit แล้ว ⇒ ปลุกคิว outbox ◂
     if (res.gone) return { ok: false, note: res.note, closed: true }; // แถวหายไป/มองไม่เห็น = ไม่มีอะไรให้กดแล้ว
     if (!res.ok && !res.needsSecondConfirm && !res.needsAck) {
@@ -225,12 +208,14 @@ export async function confirmProposalAction(
 /** ACC T7.6 ▸ ยืนยันทั้งชุดข้อเสนอ (ชุดปิดเดือน/แก้ข้อค้นพบ) — แต่ละใบผ่านด่านเดิมของ executeProposal · ผลรวม 1 ข้อความ ◂ */
 export async function confirmProposalBatchAction(
   batchId: string,
-  opts?: { confirm2x?: boolean; ackCodes?: Record<string, string[]> },
-): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; items: { id: string; ok: boolean; note: string; skipped?: boolean; needsAck?: boolean; dependencySkipped?: boolean; blockedBy?: number[] }[] }> {
+  opts?: { confirm2x?: boolean; ackCodes?: Record<string, string[]>; tenantId?: string },
+): Promise<{ ok: boolean; note: string; wrongShop?: true; needsSecondConfirm?: boolean; items: { id: string; ok: boolean; note: string; skipped?: boolean; needsAck?: boolean; dependencySkipped?: boolean; blockedBy?: number[] }[] }> {
   const auth = await requireTenant();
+  const other = wrongShop(auth, opts?.tenantId);
+  if (other) return { ...other, items: [] };
   const ctx = { tenantId: auth.active.tenantId };
   try {
-    const res = await executeProposalBatch(membershipOf(auth), ctx, String(batchId ?? ""), { ...opts, userId: auth.user.id });
+    const res = await executeProposalBatch(membershipOf(auth), ctx, String(batchId ?? ""), { confirm2x: opts?.confirm2x, ackCodes: opts?.ackCodes, userId: auth.user.id });
     if (res.items.some((i) => i.ok && !i.skipped)) wakeOutbox();
     return res;
   } catch {
@@ -239,8 +224,12 @@ export async function confirmProposalBatchAction(
 }
 
 /** ยกเลิกข้อเสนอ (PENDING → REJECTED) */
-export async function rejectProposalAction(proposalId: string): Promise<ProposalResult> {
+export async function rejectProposalAction(proposalId: string, opts?: { tenantId?: string }): Promise<ProposalResult> {
   const auth = await requireTenant();
+  const other = wrongShop(auth, opts?.tenantId);
+  if (other) return other;
+  const ended = await endedNote(auth, "proposal", proposalId);
+  if (ended) return { ok: false, note: ended, closed: true };
   const ctx = { tenantId: auth.active.tenantId };
   // CRM C3.4 ▸ ข้อเสนอของ CRM ยกเลิกได้เฉพาะคนที่ยืนยันได้ (addendum ข้อ 9) — ส่งไปประตู CRM พร้อมตัวคนกด (สิทธิ์จาก session) ◂
   const crm = await aiBridges.cancelProposalById(
@@ -250,10 +239,12 @@ export async function rejectProposalAction(proposalId: string): Promise<Proposal
   );
   if (crm.handled) return { ok: crm.ok, note: crm.ok ? "ยกเลิกข้อเสนอแล้ว" : crm.note };
   const ok = await rejectProposal(convCtxOf(auth), proposalId);
-  return { ok, note: ok ? "ยกเลิกข้อเสนอแล้ว" : "ข้อเสนอนี้ถูกดำเนินการไปแล้ว" };
+  if (ok) return { ok, note: "ยกเลิกข้อเสนอแล้ว" };
+  const late = await endedNote(auth, "proposal", proposalId); // แพ้ให้อีกคนระหว่างกด
+  return late ? { ok, note: late, closed: true } : { ok, note: "ไม่พบรายการนี้ หรือบัญชีของคุณจัดการรายการนี้ไม่ได้" };
 }
 
-export type PlanResult = { ok: boolean; note: string; closed?: true; needsSecondConfirm?: boolean; doneCount?: number };
+export type PlanResult = { ok: boolean; note: string; closed?: true; wrongShop?: true; needsSecondConfirm?: boolean; doneCount?: number };
 
 /**
  * ยืนยันแผน → ลงมือทำทุกขั้นต่อเนื่อง (ตรวจสิทธิ์คนกดต่อ step ภายใน executePlan)
@@ -261,12 +252,16 @@ export type PlanResult = { ok: boolean; note: string; closed?: true; needsSecond
  */
 export async function confirmPlanAction(
   planId: string,
-  opts?: { confirm2x?: boolean },
+  opts?: { confirm2x?: boolean; tenantId?: string },
 ): Promise<PlanResult> {
   const auth = await requireTenant();
+  const other = wrongShop(auth, opts?.tenantId);
+  if (other) return other;
   const ctx = { tenantId: auth.active.tenantId };
   try {
-    const res = await executePlan(membershipOf(auth), ctx, planId, { ...opts, userId: auth.user.id });
+    const ended = await endedNote(auth, "plan", planId);
+    if (ended && ended !== EXPIRED_NOTE) return { ok: false, note: ended, closed: true, doneCount: 0 };
+    const res = await executePlan(membershipOf(auth), ctx, planId, { confirm2x: opts?.confirm2x, userId: auth.user.id });
     if (res.doneCount && res.doneCount > 0) wakeOutbox(); // CRM C5.5-fix13 ▸ P-it5-2 sweep ◂
     if (res.needsSecondConfirm) {
       return { ok: false, needsSecondConfirm: true, note: "แผนนี้มีรายการลบ/ยกเลิกถาวร ต้องยืนยันอีกครั้งก่อนทำจริง" };
@@ -280,7 +275,7 @@ export async function confirmPlanAction(
     if (res.note) return { ok: false, doneCount: 0, note: res.note, ...closed };
     // ล้ม/ปิดไปแล้ว — สร้างข้อความไทยจากผลลัพธ์ที่มี
     if (res.results.length === 0) {
-      return { ok: false, doneCount: 0, note: "แผนนี้ถูกดำเนินการหรือปิดไปแล้ว", ...closed };
+      return { ok: false, doneCount: 0, note: (await endedNote(auth, "plan", planId)) ?? "แผนนี้ถูกดำเนินการหรือปิดไปแล้ว", ...closed };
     }
     const failedStep = res.results.find((r) => !r.ok);
     const note = failedStep
@@ -293,10 +288,14 @@ export async function confirmPlanAction(
 }
 
 /** ยกเลิกแผน (PENDING → REJECTED) */
-export async function rejectPlanAction(planId: string): Promise<PlanResult> {
+export async function rejectPlanAction(planId: string, opts?: { tenantId?: string }): Promise<PlanResult> {
   const auth = await requireTenant();
+  const other = wrongShop(auth, opts?.tenantId);
+  if (other) return other;
   const ok = await rejectPlan(convCtxOf(auth), planId);
-  return { ok, note: ok ? "ยกเลิกแผนแล้ว" : "แผนนี้ถูกดำเนินการไปแล้ว" };
+  if (ok) return { ok, note: "ยกเลิกแผนแล้ว" };
+  const ended = await endedNote(auth, "plan", planId);
+  return ended ? { ok, note: ended, closed: true } : { ok, note: "ไม่พบแผนนี้ หรือบัญชีของคุณจัดการแผนนี้ไม่ได้" };
 }
 
 export type SendAiResult =
@@ -311,6 +310,7 @@ export async function sendAiMessageAction(input: {
 }): Promise<SendAiResult> {
   const auth = await requireTenant();
   assertAiCan(auth, "ai.chat.send");
+  if (!ownAiEnabled()) return { ok: false, message: OWN_AI_OFF_TH }; // H1 ◂
   try {
     // SEC S3a.1-S1 ▸ R-Z9: เพดาน 20/นาที (ถังเดียวกับ /api/mobile/chat/send) · ห้องเลขาใช้ได้เฉพาะเส้นห้อง ◂
     const rl = await checkRateLimitDb(`ai-chat:${auth.active.tenantId}:${auth.user.id}`, { limit: 20, windowMs: 60_000 });

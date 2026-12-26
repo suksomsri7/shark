@@ -10,6 +10,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { MemberIcon } from "./MemberIcon";
 import { ReviewStars } from "./ReviewStars";
 import {
@@ -188,6 +189,7 @@ function EscalatedBadge({ row, role }: { row: ReviewRow; role: string }) {
 }
 
 function ReviewItem({ systemId, row, canReply, defaultOpen, roleLabel }: { systemId: string; row: ReviewRow; canReply: boolean; defaultOpen: boolean; roleLabel: string }) {
+  const ownAi = useOwnAi(); // H2 ◂
   const router = useRouter();
   const [open, setOpen] = useState(defaultOpen);
   const [text, setText] = useState("");
@@ -296,15 +298,17 @@ function ReviewItem({ systemId, row, canReply, defaultOpen, roleLabel }: { syste
             <textarea
               aria-label="คำตอบถึงลูกค้า"
               className="input min-h-[64px] bg-[color:var(--color-surface)]"
-              placeholder="พิมพ์คำตอบถึงลูกค้า หรือกด ‘ให้ AI ร่างคำตอบ’"
+              placeholder={ownAi ? "พิมพ์คำตอบถึงลูกค้า หรือกด ‘ให้ AI ร่างคำตอบ’" : "พิมพ์คำตอบถึงลูกค้า"}
               value={text}
               maxLength={1000}
               onChange={(e) => setText(e.target.value)}
             />
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" data-testid="review-ai-draft" className="btn btn-ghost px-3 py-1.5 text-sm" disabled={pending} onClick={draft}>
-                <Sparkle /> ให้ AI ร่างคำตอบ
-              </button>
+              {ownAi && (
+                <button type="button" data-testid="review-ai-draft" className="btn btn-ghost px-3 py-1.5 text-sm" disabled={pending} onClick={draft}>
+                  <Sparkle /> ให้ AI ร่างคำตอบ
+                </button>
+              )}
               <button type="button" data-testid="review-reply-send" className="btn btn-primary px-3 py-1.5 text-sm" disabled={pending || !text.trim()} onClick={send}>
                 ส่งคำตอบ
               </button>
@@ -529,6 +533,7 @@ function SettingsCard({ systemId, settings, boards, canSettings }: { systemId: s
 // ───────────────────────── ทั้งหน้า ─────────────────────────
 
 export function ReviewsInbox(p: Props) {
+  const ownAi = useOwnAi(); // H2 ◂
   const roleLabel = p.settings.escalateAssigneeRole === "MANAGER" ? "ผู้จัดการ" : REVIEW_ASSIGNEE_ROLE_LABELS[p.settings.escalateAssigneeRole];
   const firstOpen = p.items.find((r) => r.status === "ESCALATED" && !r.replyBody)?.id ?? null;
   return (
@@ -561,7 +566,7 @@ export function ReviewsInbox(p: Props) {
           )}
         </div>
         <div className="flex min-w-0 flex-col gap-4">
-          <SummaryCard systemId={p.systemId} summary={p.summary} canRefresh={p.canReply} />
+          {ownAi && <SummaryCard systemId={p.systemId} summary={p.summary} canRefresh={p.canReply} />}
           <SettingsCard systemId={p.systemId} settings={p.settings} boards={p.options.boards} canSettings={p.canSettings} />
         </div>
       </div>

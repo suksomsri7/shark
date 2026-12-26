@@ -21,6 +21,7 @@ import { Icon, SysBadge } from "@/src/components/airy";
 import { ApiError } from "@/src/api/client";
 import { needsFullCard, type ApprovalItem, type ApproveRes, type LoadedFull, type ProposalItem, type RejectBody } from "@/src/api/secretary";
 import { useT } from "@/src/i18n";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { glassStyle, shadow, useTheme } from "@/src/theme/index";
 import { radii, size, type as T } from "@/src/theme/tokens";
 import { EditSheet, editableFields, fieldLabel, hasFieldLabel } from "./EditSheet";
@@ -392,6 +393,7 @@ function editedRows(t: ReturnType<typeof useT>, input: Record<string, unknown> |
 export function ApprovalCard({ item, flow, showPolicy = false, approver = null }: { item: ApprovalItem; flow: ApprovalFlow; showPolicy?: boolean; approver?: string | null }) {
   const { c } = useTheme();
   const t = useT();
+  const ownAi = useOwnAi();
   const ids = flow.ids;
   const busy = flow.busyId !== null;
   const mine = flow.busyId === item.id;
@@ -435,7 +437,7 @@ export function ApprovalCard({ item, flow, showPolicy = false, approver = null }
                 {item.summary}
               </Text>
             )}
-            {item.kind === CHAT_SIGNATURE_KIND ? (
+            {ownAi && item.kind === CHAT_SIGNATURE_KIND ? (
               <View testID={`${ids.card}-signature`} style={[styles.sig, { borderTopColor: c.divider }]}>
                 <Text style={[styles.sigL, { color: c.textMuted }]}>{t("sec.room.ap.sigLabel")}</Text>
                 <Text style={[styles.sigT, { color: c.textDim }]}>{t("sec.room.ap.signature")}</Text>
@@ -504,7 +506,7 @@ export function ApprovalCard({ item, flow, showPolicy = false, approver = null }
           </View>
         </View>
       </View>
-      {showPolicy ? <Text style={[styles.policy, { color: c.textMuted }]}>{t("sec.room.ap.policy", { name: flow.name })}</Text> : null}
+      {showPolicy ? <Text style={[styles.policy, { color: c.textMuted }]}>{ownAi ? t("sec.room.ap.policy", { name: flow.name }) : t("ownai.ap.policy")}</Text> : null}
     </View>
   );
 }

@@ -16,9 +16,9 @@ import { ChoiceRow } from "@/src/features/crm/sheetKit";
 import { UndoBar, WhoseSheet } from "@/src/features/crm/sheets";
 import { useSidePanels } from "@/src/features/crm/SidePanels";
 import { useCrmT } from "@/src/features/crm/strings";
-import { SysMenu } from "@/src/features/crm/SysMenu";
 import { CrmTabBar } from "@/src/features/crm/TabBar";
 import { CrmTopBar } from "@/src/features/crm/TopBar";
+import { WebMenuSheet } from "@/src/features/crm/WebMenu";
 import { AddFab, CrmTabs, LIST_PAD, LoadErrorView, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/crm/ui";
 import { useCustomers } from "@/src/features/crm/useCustomers";
 import { useHome, useTodayCount } from "@/src/features/crm/useHome";
@@ -173,7 +173,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
           )}
         </>
       )}
-      {h.home && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: menu || choosing || !!adding || side.sheetOpen }) ? <AddFab testID="crm.customers.add" label={t(list.kind === "people" ? "newLead" : "newCompany")} wide={wide} onPress={() => setAdding(list.kind === "people" ? "lead" : "company")} /> : null}
+      {h.home && fabShown({ canAdd: true, panelOpen: side.isOpen, wide, sheetOpen: choosing || menu || !!adding || side.sheetOpen }) ? <AddFab testID="crm.customers.add" label={t(list.kind === "people" ? "newLead" : "newCompany")} wide={wide} onPress={() => setAdding(list.kind === "people" ? "lead" : "company")} /> : null}
       <UndoBar screen="customers" bar={bar} onUndo={clear} onClose={close} wide={wide} bottom={wide ? CTA_BOTTOM : TOAST_BOTTOM} />
     </>
   );
@@ -209,7 +209,7 @@ function Customers({ tenantId, sys }: { tenantId: string; sys: string | null }) 
       </WhoseSheet>
       <LeadSheets scope={h.home?.scope ?? null} who={who} adding={adding} onClose={() => setAdding(null)} onOpenContact={(id) => (setAdding(null), openPerson(id))} onOpenCompany={(id) => (setAdding(null), openFirm(id))} />
       {side.sheets}
-      <SysMenu open={menu} title={h.home?.title ?? "CRM"} systemId={h.home?.scope.systemId ?? sys} onClose={() => setMenu(false)} />
+      <WebMenuSheet open={menu} title={h.home?.title ?? "CRM"} systemId={h.home?.scope.systemId ?? sys} onClose={() => setMenu(false)} />
     </View>
   );
 }

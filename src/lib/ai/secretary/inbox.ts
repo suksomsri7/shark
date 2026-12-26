@@ -11,10 +11,14 @@
 import { prisma, tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
 import type { MembershipCtx } from "@/lib/core/rbac";
-import * as crmSvc from "@/lib/modules/crm";
 import { aiMemberActor } from "../actor";
+import { canSeeConversationId, conversationCreatorOf, likePrefix, sightOfConfirmer } from "../conversation-owner";
 import { canConfirmerSeeConversation, canSeeConversationById } from "../conversations";
+import { cardText } from "@/lib/core/card-text"; // H2-R2 ◂
+import type { DetailLine } from "../payload-detail";
+import { toPlanSteps } from "../pending-view";
 import { summaryNeedsFullView } from "../full-view";
+import { maskPiiLines } from "../pii-view"; // H2-R2 (M4) ▸ ย้ายออกไปใช้ร่วม ◂
 import { keyRoomOrigins, type ProposalOrigin } from "../key-room-pending";
 import { DESTRUCTIVE_KINDS, kindAccessOf } from "../kind-tables";
 import { actorCanConfirmKind } from "../tool-access";
@@ -57,31 +61,15 @@ export type InboxItem = {
 const TAKE_DEFAULT = 50;
 const TAKE_MAX = 100;
 const PER_TENANT_SCAN = 200; // แถวล่าสุดต่อร้านต่อชนิดที่นำมาตรวจการมองเห็น
+const EXTRA_USERS_MAX = 20; // badge ของ push กลุ่มใหญ่: เติมรายคนเฉพาะ 20 คนแรกเมื่อร้านมีใบค้างเกินเพดานสแกน
 const SUMMARY_MAX = 200;
 /** ความยาวที่กล่องรวมตัด summary (ตัวอักษร) — ประตูอนุมัติของแอปใช้ตัวเดียวกันตัดสินว่า "ต้องเปิดอ่านเต็มก่อน" */
 export const INBOX_SUMMARY_MAX = SUMMARY_MAX;
 const SIGHT_BATCH = 8; // ตรวจการมองเห็นทีละ 8 ห้อง (ไม่แย่ง pool)
 
-/** ปิดเบอร์/อีเมลในข้อความ (ตัวปิดล้ม = ปิดแบบหยาบไว้ก่อน) — ฉบับเต็ม (ยังไม่ตัด) */
-function maskFull(raw: unknown): string {
-  const s = String(raw ?? "");
-  // MOBILE-CARDS 22 ธ.ค. ▸ ปิดทีละบรรทัด: รูปแบบเบอร์โทรนับช่องว่าง (รวมขึ้นบรรทัดใหม่) เป็นตัวคั่น — ปิดทั้งก้อนกินข้ามบรรทัดของการ์ดหลายบรรทัดได้ ◂
-  return s
-    .split("\n")
-    .map((line) => {
-      try {
-        const m = crmSvc.crmApi.maskPiiDeep(line);
-        return typeof m === "string" ? m : line;
-      } catch {
-        return line.replace(/\S+@\S+/g, "***").replace(/\+?\d[\d\s.-]{7,}\d/g, "***");
-      }
-    })
-    .join("\n");
-}
-
 /** summary ของกล่องรวม: ข้อความที่ส่ง (ตัดที่ INBOX_SUMMARY_MAX) + ถูกตัดไหม + มีเบอร์/อีเมลที่ถูกปิดไหม + ความยาวเต็ม + หลายบรรทัด/ยาวไหม (full-view.ts) */
 export function inboxSummaryOf(raw: unknown): { text: string; truncated: boolean; masked: boolean; length: number; long: boolean } {
-  const full = maskFull(raw);
+  const full = maskPiiLines(raw);
   const truncated = full.length > SUMMARY_MAX;
   return { text: full.slice(0, SUMMARY_MAX), truncated, masked: full !== String(raw ?? ""), length: full.length, long: truncated || summaryNeedsFullView(raw) };
 }
@@ -127,6 +115,20 @@ export async function planNeedsFullView(tenantId: string, m: Pick<MembershipCtx,
   if (!row || row.status !== "PENDING") return false;
   if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) return false; // รอบแก้ 21 ธ.ค. (e) ▸ หมดอายุ = ไม่มีอะไรให้อนุมัติ (executePlan ตอบ/ปิด EXPIRED เอง) ◂
   return approverSees(tenantId, m, userId, row.conversationId, row.createdAt);
+}
+
+/**
+ * H2-R1 (L8) ▸ สถานะจบของใบ/แผน สำหรับคนที่มองเห็นมัน (ด่านเดียวกับกล่องรวม) — ยัง PENDING (และไม่หมดอายุ) / ไม่พบ / มองไม่เห็น = null (ไม่บอกว่ารหัสนี้มีอยู่) ·
+ *   PENDING ที่เลยเวลา = "EXPIRED" ◂
+ */
+export async function endedStatusFor(tenantId: string, m: Pick<MembershipCtx, "role">, userId: string, type: "proposal" | "plan", id: string): Promise<string | null> {
+  const db = tenantDb({ tenantId });
+  const q = { where: { id }, select: { status: true, conversationId: true, createdAt: true, expiresAt: true } } as const;
+  const row = type === "plan" ? await db.aiPlan.findFirst(q) : await db.aiProposal.findFirst(q);
+  if (!row) return null;
+  const status = liveStatus(row.status, row.expiresAt, new Date());
+  if (status === "PENDING" || !(await approverSees(tenantId, m, userId, row.conversationId, row.createdAt))) return null;
+  return status;
 }
 
 /** HRAPI-SYNC ▸ การ์ดงานบุคคล: เลขที่ขึ้นต้น 0 (เลขบัญชีจ่าย เลขนายจ้าง ค่าคงที่ในไฟล์) ถูกตัวปิดเบอร์โทรปิดบนแถว ⇒ แม้การ์ดสั้นและมาจากห้องปกติ ก็ต้องเปิดใบเต็ม (คนที่อนุมัติได้เห็นข้อความจริง) ก่อนกด ◂ */
@@ -178,7 +180,7 @@ export async function inboxProposalFull(tenantId: string, m: MembershipCtx, user
   if (status !== "PENDING") return { id: row.id, kind: row.kind, status };
   const origin = await liveOriginOf(tenantId, userId, row.conversationId);
   const verdict = await proposalApprovable(tenantId, m, userId, await getAccess(tenantId), await hasRoom(tenantId, row.conversationId), row);
-  const summary = verdict.ok ? row.summary : maskFull(row.summary);
+  const summary = verdict.ok ? row.summary : maskPiiLines(row.summary);
   return {
     id: row.id,
     kind: row.kind,
@@ -193,7 +195,7 @@ export async function inboxProposalFull(tenantId: string, m: MembershipCtx, user
 }
 
 /** ขั้นของแผนในหน้าอ่านเต็ม (ไม่มี payload) — ป้ายชนิด/ระบบใส่ที่ route (`kindLabelsOf`) */
-export type InboxPlanStep = { kind: string; module: string; risk: "NORMAL" | "DESTRUCTIVE"; summary: string };
+export type InboxPlanStep = { kind: string; module: string; risk: "NORMAL" | "DESTRUCTIVE"; summary: string; /** H2-R2 (M6) ▸ ค่าจริงจาก payload — เฉพาะคนที่อนุมัติได้ ◂ */ details?: DetailLine[] };
 
 /**
  * MCP มือถือ (20 ธ.ค. รอบ 2) ▸ แผนเดียวแบบเต็ม (GET secretary/plans/[id]) — ชื่อแผน + ทุกขั้น (kind · risk · summary ไม่ตัด · คนที่อนุมัติไม่ได้ = ปิดเบอร์/อีเมล) ·
@@ -211,11 +213,12 @@ export async function inboxPlanFull(tenantId: string, m: MembershipCtx, userId: 
   const origin = await liveOriginOf(tenantId, userId, row.conversationId);
   const rawSteps = Array.isArray(row.stepsJson) ? row.stepsJson : [];
   const approvable = await planApprovable(tenantId, m, userId, await getAccess(tenantId), await hasRoom(tenantId, row.conversationId), row.conversationId, rawSteps as { kind?: unknown }[]);
-  const show = (v: unknown) => (approvable ? String(v ?? "") : maskFull(v));
-  const steps: InboxPlanStep[] = rawSteps.map((x) => {
+  const show = (v: unknown) => (approvable ? String(v ?? "") : maskPiiLines(v));
+  const real = approvable ? await toPlanSteps(tenantId, rawSteps) : null; // H2-R2 (M6) ◂
+  const steps: InboxPlanStep[] = rawSteps.map((x, n) => {
     const o = x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : {};
     const kind = typeof o.kind === "string" ? o.kind : "";
-    return { kind, module: kindAccessOf(kind)?.module ?? "", risk: DESTRUCTIVE_KINDS.has(kind) ? "DESTRUCTIVE" : "NORMAL", summary: show(o.summary) };
+    return { kind, module: kindAccessOf(kind)?.module ?? "", risk: DESTRUCTIVE_KINDS.has(kind) ? "DESTRUCTIVE" : "NORMAL", summary: cardText(show(o.summary)), ...(real?.[n] ? { details: real[n].details } : {}) };
   });
   return {
     id: row.id,
@@ -242,10 +245,40 @@ async function memberships(userId: string, tenantId?: string): Promise<Tenancy[]
   });
 }
 
+/** เงื่อนไขบทสนทนาที่ส่งลง query (ก่อนตัดจำนวน) */
+export type ConvFilter = { startsWith: string } | { equals: string } | { in: string[] };
+/**
+ * H2-R1 (M2) ▸ ห้องของ AI ภายนอกที่คนนี้มีส่วน แยกกลุ่ม: ห้องของคีย์ API (`k~`) · ห้องของแอปที่เขาเชื่อมเอง (OAuth) — แต่ละกลุ่มตัดจำนวนของตัวเอง
+ *   ใบค้างจำนวนมากของคีย์หรือของคนอื่นจึงไม่บังใบของเขา (เพดานการสแกนเดิมนับรวมทั้งร้านก่อนตรวจการมองเห็น) ◂
+ */
+async function externalConvFilters(tenantId: string, userId: string): Promise<ConvFilter[]> {
+  const grantRooms = [...(await grantRoomOrigins(tenantId, userId)).keys()];
+  return [{ startsWith: "k~" }, ...(grantRooms.length ? [{ in: grantRooms }] : [])];
+}
+
+/** รายการของร้านหนึ่ง · `external` = เฉพาะห้องของ AI ภายนอก (≤ take ต่อกลุ่ม) · ปกติ = สแกนรวมแบบเดิม และเมื่อชนเพดานสแกนจึงเติมห้องของ AI ภายนอกกับห้องของเขาเอง */
+async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan" | undefined, now: Date, take: number, external: boolean): Promise<InboxItem[]> {
+  const cap = { hit: false };
+  const lists = external ? [] : [await scanItems(t, userId, kind, now, take, undefined, cap)];
+  if (external || cap.hit) {
+    const filters = [...(await externalConvFilters(t.tenantId, userId)), ...(external ? [] : [{ startsWith: likePrefix(`u~${userId}~`) }])];
+    lists.push(...(await Promise.all(filters.map((f) => scanItems(t, userId, kind, now, take, f, cap)))));
+  }
+  const seen = new Set<string>();
+  const all = lists.flat().filter((i) => !seen.has(i.id) && !!seen.add(i.id));
+  all.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  if (external || all.length <= take) return all;
+  // เกินเพดานที่ผู้เรียกขอ: กันที่ให้แต่ละกลุ่มก่อน (ไม่งั้นกลุ่มที่ใบใหม่กว่ากินที่หมด) แล้วเติมด้วยใบใหม่สุด
+  const share = Math.max(1, Math.floor(take / lists.length));
+  const keep = new Set(lists.flatMap((l) => l.slice(0, share)).map((i) => i.id));
+  for (const i of all) if (keep.size < take) keep.add(i.id);
+  return all.filter((i) => keep.has(i.id)).slice(0, take);
+}
+
 /** ข้อเสนอ/แผนที่รออนุมัติของร้านหนึ่ง ที่ผู้ใช้นี้เห็น */
-async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan" | undefined, now: Date, take: number): Promise<InboxItem[]> {
+async function scanItems(t: Tenancy, userId: string, kind: "proposal" | "plan" | undefined, now: Date, take: number, conv: ConvFilter | undefined, cap: { hit: boolean }): Promise<InboxItem[]> {
   const db = tenantDb({ tenantId: t.tenantId });
-  const live = { status: "PENDING" as const, expiresAt: { gt: now } };
+  const live = { status: "PENDING" as const, expiresAt: { gt: now }, ...(conv ? { conversationId: conv } : {}) };
   const [props, plans] = await Promise.all([
     kind === "plan"
       ? Promise.resolve([])
@@ -265,6 +298,7 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
         }),
   ]);
   if (props.length === 0 && plans.length === 0) return [];
+  if (props.length === PER_TENANT_SCAN || plans.length === PER_TENANT_SCAN) cap.hit = true;
 
   const convIds = [...new Set([...props.map((p) => p.conversationId), ...plans.map((p) => p.conversationId)])];
   const rooms = await db.aiRoom.findMany({ where: { conversationId: { in: convIds } }, select: { id: true, conversationId: true } });
@@ -360,8 +394,9 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
 /**
  * กล่องรวมของผู้ใช้ — ข้อเสนอ/แผนรออนุมัติทุกกิจการที่ผู้ใช้เป็นสมาชิก (รับคำเชิญแล้ว) และ **มองเห็น** · เรียง createdAt desc · take ≤ 100
  *   `opts.tenantId` = เฉพาะร้านนั้น (ไม่ได้เป็นสมาชิก = []) · `opts.kind` = เฉพาะชนิด · ร้านที่ล้ม = ข้าม (logOps)
+ *   `opts.external` (หน้าเว็บ "รออนุมัติจาก AI") = เฉพาะห้องของ AI ภายนอก — `take` นับต่อกลุ่ม (คีย์ · แอปที่เชื่อมเอง) ◂
  */
-export async function inboxForUser(userId: string, opts?: { tenantId?: string; kind?: "proposal" | "plan"; take?: number }): Promise<InboxItem[]> {
+export async function inboxForUser(userId: string, opts?: { tenantId?: string; kind?: "proposal" | "plan"; take?: number; external?: boolean }): Promise<InboxItem[]> {
   const uid = typeof userId === "string" ? userId.trim() : "";
   if (!uid) return [];
   const take = Math.max(1, Math.min(TAKE_MAX, Math.floor(Number(opts?.take) || TAKE_DEFAULT)));
@@ -370,13 +405,77 @@ export async function inboxForUser(userId: string, opts?: { tenantId?: string; k
   const tenancies = await memberships(uid, typeof opts?.tenantId === "string" && opts.tenantId ? opts.tenantId : undefined);
   const lists = await Promise.all(
     tenancies.map((t) =>
-      tenantItems(t, uid, kind, now, take).catch(async (e) => {
+      tenantItems(t, uid, kind, now, take, opts?.external === true).catch(async (e) => {
         await logOps("WARN", "ai", "inbox: อ่านรายการรออนุมัติของร้านนี้ไม่ได้ — ข้าม", { tenantId: t.tenantId, detail: e instanceof Error ? e.message : String(e) });
         return [] as InboxItem[];
       }),
     ),
   );
-  return lists.flat().sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, take);
+  const all = lists.flat().sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  return opts?.external ? all : all.slice(0, take);
+}
+
+/**
+ * H1-R1 ▸ ตัวนับเบา: รายการ (ข้อเสนอ+แผน) ที่แต่ละคนในร้านเดียวกัน "กดอนุมัติได้" — ชุดเดียวกับ `inboxForUser(...).canApprove` แต่ไม่สร้างแถวของกล่อง
+ *   (ไม่ปิดเบอร์ ไม่อ่านที่มา ไม่อ่าน summary/payload) และอ่านฐานครั้งเดียวสำหรับทุกคน: ไม่มีรายการค้าง = 2 query · มี = + สมาชิก · ห้องเลขา · ระดับของร้าน · ที่มาที่ตายแล้ว
+ *   (payload + ด่านของห้อง/งานบุคคล อ่านเพิ่มเฉพาะเมื่อมีรายการชนิดนั้น) · `conv` = เฉพาะบทสนทนาที่ตรง (แจ้งเตือนข้อเสนอ)
+ *   ใช้กับ badge ไอคอน (รวม push แชททีมหลายคน) และหาผู้รับแจ้งเตือน · กติกาตรงกับกล่อง: ข้อสอบ HIDEAI-7.8 / 7.20 ◂
+ */
+export async function approvableIdsFor(tenantId: string, userIds: readonly string[], conv?: ConvFilter): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>(userIds.filter(Boolean).map((u) => [u, new Set<string>()]));
+  if (!tenantId || out.size === 0) return out;
+  const db = tenantDb({ tenantId });
+  const live = { status: "PENDING" as const, expiresAt: { gt: new Date() } };
+  const [props, plans] = await Promise.all([
+    db.aiProposal.findMany({ where: { ...live, ...(conv ? { conversationId: conv } : {}) }, orderBy: { createdAt: "desc" }, take: PER_TENANT_SCAN, select: { id: true, conversationId: true, kind: true, createdAt: true, resultNote: true } }),
+    db.aiPlan.findMany({ where: { ...live, ...(conv ? { conversationId: conv } : {}) }, orderBy: { createdAt: "desc" }, take: PER_TENANT_SCAN, select: { id: true, conversationId: true, stepsJson: true, createdAt: true } }),
+  ]);
+  if (props.length === 0 && plans.length === 0) return out;
+  // H2-R1 (M2) ▸ ชนเพดานสแกนรวมทั้งร้าน: นับเพิ่มจากห้องคีย์ + ห้องของแต่ละคนเอง (ใบท่วมของคนอื่นไม่ทำให้ badge เป็น 0) · ปกติ = ไม่ query เพิ่ม ◂
+  if (!conv && (props.length === PER_TENANT_SCAN || plans.length === PER_TENANT_SCAN)) {
+    const extra = [await approvableIdsFor(tenantId, userIds, { startsWith: "k~" })];
+    for (const u of [...out.keys()].slice(0, EXTRA_USERS_MAX)) extra.push(await approvableIdsFor(tenantId, [u], { startsWith: likePrefix(`u~${u}~`) }));
+    for (const m of extra) for (const [u, ids] of m) for (const id of ids) out.get(u)?.add(id);
+  }
+  const convIds = [...new Set([...props, ...plans].map((p) => p.conversationId))];
+  const [members, rooms, access, dead] = await Promise.all([
+    prisma.membership.findMany({ where: { tenantId, userId: { in: [...out.keys()] }, acceptedAt: { not: null } }, select: { userId: true, role: true, unitAccess: true, permissions: true } }),
+    db.aiRoom.findMany({ where: { conversationId: { in: convIds } }, select: { conversationId: true, hiddenAt: true, members: { select: { userId: true, addedAt: true, seeHistory: true } } } }),
+    getAccess(tenantId),
+    deadOriginRooms(tenantId, convIds),
+  ]);
+  const roomOf = new Map(rooms.map((r) => [r.conversationId, r]));
+  const needPayload = props.filter((p) => roomOf.has(p.conversationId) || p.kind.startsWith("hr")).map((p) => p.id);
+  const payloads = needPayload.length ? new Map((await db.aiProposal.findMany({ where: { id: { in: needPayload } }, select: { id: true, payload: true } })).map((r) => [r.id, r.payload])) : new Map<string, unknown>();
+  for (const row of members) {
+    const m = aiMemberActor(tenantId, row.userId, { role: row.role, unitAccess: row.unitAccess, permissions: row.permissions }).membership;
+    const sight = sightOfConfirmer(m, row.userId);
+    // ด่านมองเห็นเดียวกับ canConfirmerSeeConversation + visibleSinceForUser (คำนวณจากแถวห้องที่อ่านมาแล้ว)
+    const sees = (c: string, createdAt: Date): boolean => {
+      const room = roomOf.get(c);
+      const mine = room?.members.find((x) => x.userId === row.userId);
+      if (!canSeeConversationId(sight, c) && !(room && !room.hiddenAt && (m.role === "OWNER" || mine))) return false;
+      if (m.role === "OWNER" || !mine || mine.seeHistory) return true;
+      const creator = conversationCreatorOf(c);
+      return (creator?.kind === "member" && creator.id === row.userId) || withinSight({ gte: mine.addedAt }, createdAt);
+    };
+    const mineIds = out.get(row.userId)!;
+    for (const p of props) {
+      if (dead.has(p.conversationId) || (typeof p.resultNote === "string" && p.resultNote.startsWith("WORKING#")) || !sees(p.conversationId, p.createdAt)) continue;
+      if ((await proposalApprovable(tenantId, m, row.userId, access, roomOf.has(p.conversationId), { id: p.id, kind: p.kind, conversationId: p.conversationId, payload: payloads.get(p.id) ?? null })).ok) mineIds.add(p.id);
+    }
+    for (const p of plans) {
+      if (dead.has(p.conversationId) || !sees(p.conversationId, p.createdAt)) continue;
+      const steps = Array.isArray(p.stepsJson) ? (p.stepsJson as { kind?: unknown }[]) : [];
+      if (await planApprovable(tenantId, m, row.userId, access, roomOf.has(p.conversationId), p.conversationId, steps)) mineIds.add(p.id);
+    }
+  }
+  return out;
+}
+
+/** จำนวนรออนุมัติที่กดได้ต่อคน (เพดานเดียวกับกล่อง) — ตัวเลขของ badge */
+export async function approvableCounts(tenantId: string, userIds: readonly string[]): Promise<Map<string, number>> {
+  return new Map([...(await approvableIdsFor(tenantId, userIds))].map(([u, ids]) => [u, Math.min(ids.size, TAKE_MAX)]));
 }
 
 /** จำนวนในกล่องรวม (badge) — total = ที่เห็น · canApprove = ที่ผู้ใช้กดอนุมัติได้ (นับจากชุดเดียวกับ inboxForUser · เพดาน 100) */

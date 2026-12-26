@@ -9,7 +9,8 @@ import type { RemoveResult, SetResult } from "@/lib/core/settings/types";
 import type { HotelSettingsModel } from "@/lib/modules/hotel";
 import SettingsForm from "@/components/settings/SettingsForm";
 import { formatFieldValue, type SettingsField } from "@/components/settings/settings-shared";
-import { HOTEL_FIELD_LINKS, HOTEL_SCOPE_LABEL_TH } from "./hotel-settings-shared";
+import { HOTEL_AI_ID_READER_KEY, HOTEL_FIELD_LINKS, HOTEL_SCOPE_LABEL_TH } from "./hotel-settings-shared";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 
 type Actions = {
   save(changes: unknown, opts?: { ackLegalWarn?: boolean }): Promise<SetResult>;
@@ -22,10 +23,12 @@ const BTN = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg
 const issueText = (r: { ok: false; issues?: { messageTh: string }[] }) => r.issues?.map((i) => i.messageTh).join(" · ") || "บันทึกไม่สำเร็จ";
 
 export default function HotelSettings({ model, unitSlug, actions }: Props) {
+  const ownAi = useOwnAi(); // H2 ◂
   const fields = useMemo(() => {
-    const m = new Map(model.form.groups.flatMap((g) => g.fields).map((f) => [f.key, f] as const));
+    // H2 ▸ ปิด AI ของเราเอง = ไม่แสดงช่อง "อ่านบัตร/พาสปอร์ตด้วย AI" ◂
+    const m = new Map(model.form.groups.flatMap((g) => g.fields).filter((f) => ownAi || f.key !== HOTEL_AI_ID_READER_KEY).map((f) => [f.key, f] as const));
     return m;
-  }, [model]);
+  }, [model, ownAi]);
   const [editing, setEditing] = useState(null as Card | null);
   const [showHistory, setShowHistory] = useState(false);
   const [notice, setNotice] = useState(null as { tone: "ok" | "err"; text: string } | null);

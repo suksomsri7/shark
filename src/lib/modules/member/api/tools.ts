@@ -15,6 +15,9 @@
 // 🔴 ไฟล์นี้อยู่ในโมดูล จึงห้าม import `@/lib/ai/*` (จะกลายเป็นวงกลม + เส้นข้ามโมดูล)
 
 // 🔴 ใช้ `tenantDb` เท่านั้น (ผูก tenant ให้แล้ว) — โมดูลนี้ไม่ import `prisma` ดิบ (ด่าน F5)
+import { cardBody } from "@/lib/core/card-text"; // H2-R2 (M1) · H2-R3 ◂
+import { detailLines, idNamesWithin, missingIds, type IdNameMap } from "@/lib/api/payload-detail"; // H2-R2 (M4) ◂
+import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { createHash } from "node:crypto";
 import { tenantDb } from "@/lib/core/db";
 import { htmlToText } from "@/lib/core/sanitize";
@@ -23,6 +26,7 @@ import { membershipFromScopes, type ApiActor } from "@/lib/api/actor";
 import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
 import type { ApiOp } from "@/lib/api/op";
 import { mapError } from "@/lib/api/respond";
+import { needsProposal } from "@/lib/api/risk";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { MEMBER_DENY_TH, memberApiRoleForScopes, memberScopesCan } from "./actor";
 import { MEMBER_OPS } from "./registry";
@@ -65,7 +69,8 @@ export const ASSISTANT_READ_SCOPES = [
  * 🔴 AUDIT H3: สิทธิ์จริงของ "คนที่เปิดหน้าผู้ช่วย" — ผู้ช่วยยืมสิทธิ์ของเขา ไม่ใช่ถือชุดคงที่ของตัวเอง
  * `null` = ไม่รู้ว่าใครถาม (คิว/เว็บฮุก/ตัวเรียกรุ่นเก่าที่ส่งมาแต่ tenantId) ⇒ พฤติกรรมเดิมทุกประการ
  */
-type AssistantViewer = { role: MembershipCtx["role"]; unitAccess: string[]; permissions: Record<string, unknown> };
+/** userId = คนจริงที่ถาม (คีย์ API/ไม่รู้ตัว = null) — ใช้ตัดชื่อแถวที่คนนั้นมองไม่เห็น */
+export type AssistantViewer = { userId?: string | null; role: MembershipCtx["role"]; unitAccess: string[]; permissions: Record<string, unknown> };
 
 /**
  * actor ของผู้ช่วย
@@ -109,7 +114,7 @@ function assistantActor(tenantId: string, systemId: string, viewer: AssistantVie
  */
 async function viewerOf(target: MemberToolCtx | string, tenantId: string): Promise<AssistantViewer | null> {
   if (typeof target !== "string" && (target.role !== undefined || target.permissions !== undefined || target.unitAccess !== undefined)) {
-    return { role: target.role ?? "STAFF", unitAccess: target.unitAccess ?? [], permissions: target.permissions ?? {} };
+    return { userId: target.userId ?? null, role: target.role ?? "STAFF", unitAccess: target.unitAccess ?? [], permissions: target.permissions ?? {} };
   }
   try {
     const { getAuth } = await import("@/lib/core/context");
@@ -117,6 +122,7 @@ async function viewerOf(target: MemberToolCtx | string, tenantId: string): Promi
     const active = auth?.active;
     if (!active || active.tenantId !== tenantId) return null;
     return {
+      userId: auth.user.id,
       role: active.role,
       unitAccess: Array.isArray(active.unitAccess) ? (active.unitAccess as string[]) : [],
       permissions: (active.permissions ?? {}) as Record<string, unknown>,
@@ -277,7 +283,7 @@ export function memberToolInfos(): MemberToolInfo[] {
     return {
       name: tool.name,
       opId: op.id,
-      write: op.kind !== "read",
+      write: needsProposal("member", op),
       danger: op.kind === "danger" || tool.risk === "DESTRUCTIVE",
       description: [op.summary, tool.hint ?? ""].filter(Boolean).join(" "),
       parameters: parametersOf(op),
@@ -305,7 +311,7 @@ export function isMemberKind(kind: string): boolean {
 export function memberKindAccess(): Record<string, { module: string; action: string }> {
   const out: Record<string, { module: string; action: string }> = {};
   for (const op of memberToolOps()) {
-    if (op.kind === "read") continue; // read ไม่เคยกลายเป็นข้อเสนอ
+    if (!needsProposal("member", op)) continue; // อ่านทันที = ไม่ใช่ข้อเสนอ
     out[memberKindOf(op.id)] = { module: "member", action: op.action };
   }
   return out;
@@ -418,25 +424,96 @@ function trimResult(value: unknown): unknown {
 // 5. สรุปภาษาไทยของข้อเสนอ (การ์ดยืนยัน — ต้องบอกให้ชัดว่ากำลังจะทำอะไรกับใคร)
 // ─────────────────────────────────────────────────────────────────────────────
 
-async function nameOfMember(tenantId: string, systemId: string, customerId: unknown): Promise<string | null> {
-  if (typeof customerId !== "string" || !customerId) return null;
-  // 🔴 `Customer` เป็น model ระดับระบบ ⇒ `tenantDb` ต้องได้ systemId ด้วย ไม่งั้นโยนทันที
-  const row = await tenantDb({ tenantId, systemId }).customer.findFirst({
-    where: { id: customerId },
-    select: { name: true, firstName: true, lastName: true, memberCode: true },
-  });
-  if (!row) return null;
-  const name = row.name ?? [row.firstName, row.lastName].filter(Boolean).join(" ");
-  return name || row.memberCode || null;
+/**
+ * H2-R3 (ก1) ▸ ชื่อของรหัสที่อ้าง เฉพาะแถวที่คนที่ถามมองเห็น: สมาชิก/รีวิว/voucher ตามขอบเขตสาขาของคนนั้น (`visibleCustomerIds`) ·
+ *   กลุ่มลูกค้าส่วนตัวเห็นเฉพาะเจ้าของกลุ่ม · มองไม่เห็น = เหมือนไม่พบ · `viewers` ว่าง = ไม่รู้ตัวคน (คิว/งานระบบ — พฤติกรรมเดิม) ◂
+ */
+async function visibleNames(tenantId: string, systemId: string, viewers: readonly AssistantViewer[], ...values: unknown[]): Promise<IdNameMap> {
+  const names = await idNamesWithin(tenantId, ["member", "customer", "shop", "org"], {}, ...values);
+  if (names.guards.size === 0) return names;
+  const of = (kind: string) => [...names.guards].filter(([, g]) => g.kind === kind);
+  const customers = of("CUSTOMER");
+  if (customers.length > 0) {
+    // สมาชิกของระบบสมาชิกอื่นในร้านเดียวกัน = ไม่ใช่เป้าหมายของงานนี้
+    const mine = new Set((await tenantDb({ tenantId, systemId }).customer.findMany({ where: { id: { in: customers.map(([, g]) => g.id) } }, select: { id: true } })).map((c) => c.id));
+    names.hide(customers.filter(([, g]) => !mine.has(g.id)).map(([id]) => id));
+  }
+  for (const v of viewers) {
+    if (customers.length > 0) {
+      const [{ visibleCustomerIds }, { toMemberActor }] = await Promise.all([import("../service"), import("../access")]);
+      const seen = await visibleCustomerIds(tenantId, systemId, toMemberActor(v.userId ?? "", v), [...new Set(customers.map(([, g]) => g.id))]);
+      names.hide(customers.filter(([, g]) => !seen.has(g.id)).map(([id]) => id));
+    }
+    const segments = of("SEGMENT");
+    if (segments.length > 0) {
+      const open = new Set((await tenantDb({ tenantId, systemId }).memberSegment.findMany({ where: { id: { in: segments.map(([id]) => id) }, OR: [{ scope: "TEAM" }, { ownerUserId: v.userId ?? "" }] }, select: { id: true } })).map((x) => x.id));
+      names.hide(segments.filter(([id]) => !open.has(id)).map(([id]) => id));
+      if (!v.userId && open.size < segments.length) names.searched.delete("segmentId"); // คีย์ API ไม่รู้ว่าเป็นของใคร — กลุ่มส่วนตัวของเจ้าของร้านมีจริง ห้ามบอกว่าไม่พบ
+    }
+  }
+  return names;
 }
 
-async function summarize(prepared: Prepared, tenantId: string, systemId: string): Promise<string> {
+/** Q2 (รวม B2) ▸ รหัสที่คนแก้ใบใส่มาใหม่ แต่คนนั้นมองไม่เห็นหรือไม่มีจริง (แยกไม่ออกโดยตั้งใจ) ◂ */
+export async function unseenMemberIds(viewer: AssistantViewer, added: Record<string, unknown>, tenantId: string, systemId: string): Promise<string[]> {
+  return missingIds(await visibleNames(tenantId, systemId, [viewer], added), added);
+}
+
+/** `{id}` ใน path คือรหัสสมาชิก (ไม่ใช่คูปอง แคมเปญ ฯลฯ) */
+const memberInPath = (op: Prepared["op"]): boolean => /^\/members\/\{id\}(\/|$)/.test(op.path);
+
+/** สมาชิกทุกคนที่คำสั่งนี้อ้าง (path `/members/{id}` · customerId/mergeId/toCustomerId/customerIds รวมที่ซ้อนหนึ่งชั้น เช่นผู้รับโอน) · exported for qc-b2-r2 */
+export function memberTargets({ op, input, params }: Prepared): string[] {
+  const out = new Set<string>();
+  if (memberInPath(op) && params.id) out.add(params.id);
+  const walk = (v: unknown, depth: number): void => {
+    if (!isRecord(v)) return;
+    for (const [k, x] of Object.entries(v)) {
+      if ((k === "customerId" || k === "mergeId" || k === "toCustomerId") && typeof x === "string" && x) out.add(x);
+      else if (k === "customerIds" && Array.isArray(x)) for (const id of x) if (typeof id === "string") out.add(id);
+      else if (depth === 0) walk(x, 1);
+    }
+  };
+  walk(input, 0);
+  return [...out];
+}
+
+/**
+ * B2-R1 (R1-5) ▸ คนที่เสนอต้องมองเห็นสมาชิกทุกคนที่อ้าง (สาขา/เคยใช้บริการ — ตัวตัดสินเดียวกับหน้าโปรไฟล์) ก่อนสรุปหรือสร้างข้อเสนอ
+ *   ไม่เห็น = ไม่มีจริง · คีย์ API (ไม่มีคน) = เห็นทั้งร้านแบบเดิม ◂
+ */
+async function seesTargets(target: MemberToolCtx | string, prepared: Prepared, tenantId: string, systemId: string): Promise<boolean> {
+  if (typeof target === "string" || !target.userId) return true;
+  const ids = memberTargets(prepared);
+  if (ids.length === 0) return true;
+  const { visibleCustomerIds } = await import("../service");
+  const m = membershipOf(target);
+  const seen = new Set<string>();
+  for (let i = 0; i < ids.length; i += 50) {
+    for (const id of await visibleCustomerIds(tenantId, systemId, { userId: target.userId, role: m.role, unitAccess: m.unitAccess, permissions: m.permissions }, ids.slice(i, i + 50))) seen.add(id);
+  }
+  return ids.every((id) => seen.has(id));
+}
+
+/** ช่องที่บรรทัดหัวแสดงค่าเต็มแล้ว — ที่เหลือทุกช่องอยู่ในบรรทัดรายละเอียด (H2-R2 M4) */
+const HEAD_KEYS = ["firstName", "lastName", "name", "status", "channel", "granted", "add", "remove", "points", "delta", "satang", "count", "content", "variantB", "body", "description", "enabled", "scheduledAt", "reason", "channels", "number", "decision"];
+/** การ์ดของ op เหล่านี้เขียน ก่อน → หลัง ครบทุกช่องเองแล้ว */
+const FULL_CARD_OPS = new Set(["giftcards.settings.set", "giftcards.preRegVat", "points.settings.set"]);
+
+async function summarize(prepared: Prepared, tenantId: string, systemId: string, viewers: readonly AssistantViewer[]): Promise<{ text: string; publicHead: string }> {
   const { op, input, params } = prepared;
   const body = isRecord(input) ? input : {};
   const parts: string[] = [op.label];
-
-  const who = await nameOfMember(tenantId, systemId, params.id);
-  if (who) parts.push(`สมาชิก "${who}"`);
+  // H2-R3 (ก1) ▸ รหัสใน path ใช้ชื่อช่องที่บอกชนิดแถว (customerId · segmentId …) ⇒ รู้ว่าต้องค้นตารางไหน · แสดงชื่อเฉพาะแถวที่คนถามมองเห็น ◂
+  // H2-R3b ▸ หัวของการ์ด/บันทึกภายในมีชื่อสมาชิก/ระดับ/แบบเหมือนเดิม · `publicHead` (คืน AI ภายนอก) ไม่มีชื่อที่ได้จากการค้นรหัส ◂
+  const looked = new Set<number>();
+  const pushLooked = (t: string) => void (looked.add(parts.length), parts.push(t));
+  const own = Object.fromEntries(pathArgsOf(op).filter(({ param }) => params[param] !== undefined).map(({ arg, param }) => [arg in body ? param : arg, params[param]!]));
+  const names = await visibleNames(tenantId, systemId, viewers, own, body);
+  const nameAt = (id: unknown): string | null => (typeof id === "string" ? (names.get(id) ?? null) : null);
+  const shownIds = new Set<string>(); // ช่องที่หัวบอกชื่อแล้ว
+  const who = own.customerId ? nameAt(own.customerId) : null;
+  if (who) pushLooked(`สมาชิก "${who}"`), shownIds.add("customerId");
 
   if (typeof body.firstName === "string" || typeof body.phone === "string") {
     const label = [body.firstName, body.lastName].filter((x) => typeof x === "string").join(" ").trim();
@@ -448,17 +525,8 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   if (typeof body.granted === "boolean") parts.push(body.granted ? "ยินยอมรับข่าวสาร" : "ไม่ยินยอมรับข่าวสาร");
   if (Array.isArray(body.add) && body.add.length > 0) parts.push(`เพิ่มแท็ก ${body.add.join(", ")}`);
   if (Array.isArray(body.remove) && body.remove.length > 0) parts.push(`เอาแท็กออก ${body.remove.join(", ")}`);
-  if (typeof body.tierDefId === "string") {
-    const tier = await tenantDb({ tenantId, systemId }).memberTierDef.findFirst({
-      where: { id: body.tierDefId },
-      select: { name: true },
-    });
-    if (tier) parts.push(`เป็นระดับ "${tier.name}"`);
-  }
-  if (typeof body.mergeId === "string") {
-    const other = await nameOfMember(tenantId, systemId, body.mergeId);
-    if (other) parts.push(`รวมกับ "${other}"`);
-  }
+  if (nameAt(body.tierDefId)) pushLooked(`เป็นระดับ "${nameAt(body.tierDefId)}"`), shownIds.add("tierDefId");
+  if (nameAt(body.mergeId)) pushLooked(`รวมกับ "${nameAt(body.mergeId)}"`), shownIds.add("mergeId");
   // M2.10 — ชุดสอง: การ์ดยืนยันต้องบอก "เท่าไหร่" ให้ชัด (แต้ม/เงิน/จำนวนตรา) ก่อนคนกดยืนยัน
   if (typeof body.points === "number") parts.push(`${body.points.toLocaleString("th-TH")} แต้ม`);
   if (typeof body.delta === "number") parts.push(`${body.delta > 0 ? "+" : ""}${body.delta.toLocaleString("th-TH")} แต้ม`);
@@ -486,9 +554,9 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
     const adhoc = isRecord(body.adhoc) ? body.adhoc : null;
     const tpl =
       typeof body.templateId === "string" && body.templateId
-        ? await tenantDb({ tenantId, systemId }).voucherTemplate.findFirst({ where: { id: body.templateId }, select: { name: true, kind: true, value: true } })
+        ? await tenantDb({ tenantId, systemId }).voucherTemplate.findFirst({ where: { id: body.templateId }, select: { kind: true, value: true } })
         : null;
-    if (tpl) parts.push(`แบบ "${tpl.name}"`);
+    if (nameAt(body.templateId)) pushLooked(`แบบ "${nameAt(body.templateId)}"`), shownIds.add("templateId");
     const kind = tpl?.kind ?? (typeof adhoc?.kind === "string" ? adhoc.kind : null);
     const value = tpl?.value ?? (typeof adhoc?.value === "number" ? adhoc.value : null);
     if (kind === "FIXED" && typeof value === "number" && count > 0) {
@@ -576,7 +644,22 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
     }
   }
   if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
-  return parts.join(" · ");
+  const head = parts.map(cardBody).join(" · ");
+  const publicHead = parts.filter((_p, i) => !looked.has(i)).map(cardBody).join(" · ");
+  if (FULL_CARD_OPS.has(op.id)) return { text: head, publicHead };
+  // H2-R2 (M4) ▸ ค่าใหม่ทุกช่องที่จะเปลี่ยน (เบอร์ · อีเมล · ผู้ดูแล · สาขา · ฟิลด์ที่ร้านสร้าง) — ค่าติดต่ออยู่เฉพาะบรรทัดรายละเอียด:
+  //   โมเดล/บันทึกได้แค่บรรทัดแรก · คนที่ยืนยันงานนี้ไม่ได้เห็นแบบปิดเบอร์/อีเมล (ai/pii-view.ts) ◂
+  const skip = new Set([...HEAD_KEYS, ...shownIds]);
+  if (typeof params.key === "string") skip.add("key");
+  if (Array.isArray(body.customerIds)) skip.add("customerIds"); // หัวบอกจำนวนแล้ว
+  const lines = detailLines({ ...own, ...body }, names, skip).map((d) => `${d.label}: ${d.value}`);
+  return { text: [head, ...lines].join("\n"), publicHead };
+}
+
+/** H2-R3 (ก4) ▸ คำสรุปของข้อเสนอที่ถูกแก้ก่อนอนุมัติ — ตัวเดียวกับตอนเสนอ · null = ไม่รู้จักคำสั่ง ◂ */
+export async function summarizeMemberPayload(tenantId: string, viewers: readonly AssistantViewer[], payload: { opId: string; input: unknown; params: Record<string, string>; systemId: string }): Promise<string | null> {
+  const op = memberToolOps().find((o) => o.id === payload.opId);
+  return op ? (await summarize({ op, input: payload.input, params: payload.params }, tenantId, payload.systemId, viewers)).text : null;
 }
 
 /**
@@ -600,7 +683,7 @@ function flatPayload(prepared: Prepared): Record<string, unknown> {
 export type MemberToolOutcome =
   | { mode: "error"; error: string }
   | { mode: "read"; result: unknown }
-  | { mode: "propose"; kind: string; summary: string; payload: Record<string, unknown> };
+  | { mode: "propose"; kind: string; summary: string; publicHead: string; payload: Record<string, unknown> };
 
 const NO_SYSTEM = "ร้านนี้ยังไม่ได้เปิดระบบสมาชิก — เปิดระบบสมาชิกก่อนแล้วค่อยสั่งอีกครั้ง";
 const NO_BOUND_SYSTEM = "ระบบสมาชิกที่ระบุใช้กับคีย์นี้ไม่ได้ — ตรวจหัว X-Shark-System หรือระบบที่ผูกกับคีย์";
@@ -661,13 +744,16 @@ export async function runMemberTool(
   if (!prep.ok) return { mode: "error", error: prep.error };
   const prepared = prep.prepared;
 
-  if (prepared.op.kind !== "read") {
+  if (needsProposal("member", prepared.op)) {
     // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด ไม่ใช่ตอนนี้)
-    const summary = await summarize(prepared, tenantId, system.id);
+    if (!(await seesTargets(target, prepared, tenantId, system.id))) return { mode: "error", error: "ไม่พบสมาชิกนี้" };
+    const viewer = await viewerOf(target, tenantId);
+    const { text: summary, publicHead } = await summarize(prepared, tenantId, system.id, viewer ? [viewer] : []);
     return {
       mode: "propose",
       kind: memberKindOf(prepared.op.id),
       summary,
+      publicHead,
       payload: {
         ...flatPayload(prepared),
         opId: prepared.op.id,
@@ -744,7 +830,8 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
       : `kind-${createHash("sha256").update(`${kind}\n${JSON.stringify(payload)}`).digest("hex").slice(0, 24)}`;
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
   const op = memberToolOps().find((o) => o.id === opId);
-  if (!op || op.kind === "read") throw new Error("ไม่รู้จักคำสั่งของระบบสมาชิกในข้อเสนอนี้");
+  if (!op || !needsProposal("member", op)) throw new Error("ไม่รู้จักคำสั่งของระบบสมาชิกในข้อเสนอนี้");
+  if (memberKindOf(op.id) !== kind) throw new Error(OP_KIND_MISMATCH_TH); // H2-R2 (M5) ◂
 
   const boundSystemId = typeof payload.systemId === "string" ? payload.systemId : (ctx.systemId ?? undefined);
   const system = await findMemberSystem(tenantId, { systemId: boundSystemId });
@@ -777,7 +864,7 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
       reason,
       audit: { proposalId, actor: "ai-assistant" },
     });
-    return noteOf(op, env.data);
+    return noteOf(op, op.kind === "read" ? null : env.data);
   } catch (e) {
     throw new Error(mapError(e).message_th);
   }

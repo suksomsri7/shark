@@ -5,6 +5,7 @@
 //   ลิงก์ไฟล์/เสียง/รูปเต็มจอ เปิดเฉพาะ https (isSafeLink · R-S2.17c)
 //   สติกเกอร์ (stickerMeta) = ช่องสติกเกอร์ (ไม่โหลดรูปจากภายนอก) · รูป = ย่อ แตะ = ตัวดูเต็มจอ · ไฟล์ = เปิด · เสียง = เล่น (เปิดลิงก์) + ความยาว
 //   deliveryStatus FAILED = ✗ + ปุ่มส่งใหม่
+import { getOwnAi } from "@/src/lib/own-ai-core";
 import { useState, type ReactNode } from "react";
 import { Image, Linking, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/src/components/ui/text";
@@ -172,8 +173,8 @@ export function MessageBubble({
   const footer =
     kind === "ai"
       ? approverName
-        ? t("cust.msg.aiBy", { name: approverName, time })
-        : t("cust.msg.aiNoApprover", { time })
+        ? t(getOwnAi() ? "cust.msg.aiBy" : "ownai.msg.aiBy", { name: approverName, time })
+        : t(getOwnAi() ? "cust.msg.aiNoApprover" : "ownai.msg.aiNoApprover", { time })
       : `${firstName(msg.senderName) || t("cust.staff.noName")} · ${time}`;
   return (
     <View testID={kind === "ai" ? ids.ai : ids.out} style={styles.outWrap}>

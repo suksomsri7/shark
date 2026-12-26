@@ -153,7 +153,7 @@ try {
       ["ระบบไม่มีจริง", ["set", slugA, "ZZZ", "on", N], 2, /ไม่รู้จักชนิดระบบ/],
       ["ระบบแบบสาขา", ["set", slugA, "BOOKING", "on", N], 2, /แบบสาขา/],
       ["ระบบที่ร้านยังไม่เปิด", ["set", slugA, "ACCOUNT", "on", N], 3, /ยังไม่เปิดระบบ ACCOUNT/],
-      ["แอปยังไม่มีจอ (CRM) และไม่ใส่ --allow-not-ready", ["set", slugA, "CRM", "on"], 5, /ยังไม่มีจอ native.*--allow-not-ready/],
+      ["แอปยังไม่มีจอ (MEMBER) และไม่ใส่ --allow-not-ready", ["set", slugA, "MEMBER", "on"], 5, /ยังไม่มีจอ native.*--allow-not-ready/],
       ["ไม่ระบุร้าน", ["set", "KANBAN", "on", N], 2, /ใช้: /],
       ["ค่าแปลก", ["set", slugA, "KANBAN", "true", N], 2, /ใช้: /],
       ["ไม่มีคำสั่ง", [], 2, /ใช้: /],
@@ -208,7 +208,7 @@ try {
   {
     const l = script("list");
     const lt = script("list", `${TAG}-a`);
-    chk("NSW-5.4", "list: ร้านที่เปิดอยู่มีร้าน A บอร์ดงาน ไม่มีร้าน B · list <ร้าน> แสดงทุกระบบของร้านพร้อมสถานะ และบอกชนิดที่แอปยังไม่มีจอ", /CRM.*แอปยังไม่มีจอ/.test(lt.out) && l.code === 0 && l.out.includes(SA.KANBAN) && !l.out.includes(SB.KANBAN) && lt.code === 0 && FEATURES.every((k) => lt.out.includes(SA[k])), { l: l.out, lt: lt.out });
+    chk("NSW-5.4", "list: ร้านที่เปิดอยู่มีร้าน A บอร์ดงาน ไม่มีร้าน B · list <ร้าน> แสดงทุกระบบของร้านพร้อมสถานะ และบอกชนิดที่แอปยังไม่มีจอ", /MEMBER.*แอปยังไม่มีจอ/.test(lt.out) && !/(KANBAN|CRM).*แอปยังไม่มีจอ/.test(lt.out) && l.code === 0 && l.out.includes(SA.KANBAN) && !l.out.includes(SB.KANBAN) && lt.code === 0 && FEATURES.every((k) => lt.out.includes(SA[k])), { l: l.out, lt: lt.out });
     const again = switchOn(A, "kanban");
     const au = await audits();
     chk("NSW-5.5", "AuditLog หนึ่งแถว: ผู้กระทำ SYSTEM + ใครสั่ง/เหตุผล · ชี้ระบบที่ถูก · ก่อน/หลัง · ตั้งซ้ำค่าเดิม = ไม่เขียนเพิ่ม", again.code === 0 && au.length === 1 && au[0].tenantId === A && au[0].actorType === "SYSTEM" && au[0].targetType === "AppSystem" && au[0].targetId === SA.KANBAN && au[0].before?.native === false && au[0].after?.native === true && au[0].after?.by === "ทีมข้อสอบ" && au[0].after?.reason === "ทดสอบสวิตช์", au);
@@ -276,6 +276,17 @@ try {
     const kb2 = await P.appSystem.findFirst({ where: { tenantId: A, type: "KANBAN", id: { not: SA.KANBAN } } });
     const rows = ((await systems("owner", A)).j.items as Any[]).filter((x) => x.code === "KANBAN");
     chk("NSW-3.6", "เพิ่มระบบบนเว็บพร้อมส่ง native/settings = ระบบใหม่เป็น WebView · ใบเดิมคงเปิด (สวิตช์อยู่ที่ใบของมันเอง)", /NEXT_REDIRECT/.test(red) && kb2 && same(kb2.settings, {}) && rows.length === 2 && rows.every((x) => (x.native === true) === (x.href === `/app/sys/${SA.KANBAN}`)), { red, s: kb2?.settings, rows });
+  }
+  // CRM (จอดีล C3): เปิดได้โดยไม่ต้องใช้ --allow-not-ready · เฉพาะใบ CRM ของร้านนั้น · ปิดแล้วกลับเป็นหน้าเว็บ
+  {
+    const nCrm = async (id: string) => (await raw(id)).native;
+    const dry = script("set", A, "CRM", "on", "--dry-run");
+    const dryNative = await nCrm(SA.CRM);
+    const on = script("set", A, "CRM", "on");
+    const [ra, rb] = [natives(await systems("owner", A)), natives(await systems("ownerB", B))];
+    const settings = await raw(SA.CRM);
+    const off = script("set", A, "CRM", "off");
+    chk("NSW-2.9", "CRM: --dry-run ไม่เขียน · on ผ่านโดยไม่ต้องบังคับ (แอปมีจอแล้ว) · ได้เฉพาะแถว CRM ของร้าน A · off = กลับเป็น WebView", dry.code === 0 && dryNative === undefined && on.code === 0 && same(settings.native, { enabled: true }) && ra.includes("CRM:true") && rb.length === 0 && off.code === 0 && (await nCrm(SA.CRM)) === undefined && !natives(await systems("owner", A)).includes("CRM:true"), { dry, dryNative, on, ra, rb, off });
   }
   // ตัวเขียน settings ของโมดูลอื่น — ตัวแทนของทุกแบบ (อ่าน-แก้-เขียนทั้งก้อนครบทุกตัว · jsonb_set ตัวแทนโมดูลละตัว)
   {
@@ -429,6 +440,7 @@ try {
       "react-native": { AppState: { addEventListener: (_e: string, f: Any) => { appState.push(f); return { remove() {} }; } } },
       "expo-router": { useRouter: () => ({ navigate: (x: Any) => went.push(x) }), useFocusEffect: (cb: Any) => { focus.push(cb); cb(); } },
       "@/src/lib/auth-context": { useAuth: () => auth },
+      "@/src/lib/own-ai": { useOwnAi: () => process.env.QC_OWN_AI === "1" }, // ซ่อน AI: ค่าเริ่มต้น = ปิด (ค่าของระบบจริง) · QC_OWN_AI=1 = เปิด
       "@/src/api/secretary": { secGet: (_p: string, _q: Any, o: Any) => new Promise((ok) => reqs.push({ tenant: o?.tenantId, done: async (items) => { ok({ items, order: [] }); await new Promise((r) => setImmediate(r)); } })), secPut: async () => ({}), useZoneBadgeCounts: () => ({}) },
       "@/src/i18n": { useT: () => (k: string) => k },
       "@/src/theme/index": { useTheme: () => ({ c: any, scheme: "light" }), themePalette: () => ({ accent: "x" }) },
@@ -514,6 +526,27 @@ try {
         chk("NSW-7.12", "บอร์ดงาน: sys ไหลจาก URL ถึงรายการระบบที่โหลด (ใบเดียว) · เปลี่ยน sys = จอใหม่ · ไม่มี/ไม่ใช่ของร้านนี้ = ทุกใบ", same(pick, ["s2", "s1,s2", "s1,s2"]) && wired.every(Boolean), { pick, wired });
         const board = src("apps/mobile/app/(app)/kanban/b/[boardId].tsx");
         chk("NSW-7.13", "บอร์ดงาน: จอรายการบอร์ดและจอบอร์ดมี เปิดแบบเว็บ (useOpenAsWeb) ในเมนู ⋯", [home, board].every((s) => /<MoreBtn /.test(s) && /<WebMenuSheet [^>]*systemId=/.test(s)) && /useOpenAsWeb\(systemId\)/.test(src(`${kb}/WebMenu.tsx`)), "ไม่ครบ");
+      }
+      {
+        // CRM (หลังจอชุดสอง): หน้าแรก /crm/n = "วันนี้" · จอดีลย้ายไป n/deals.tsx · ทั้งสามแท็บใช้ ?sys= จริง + มีทางถอย เปิดแบบเว็บ ในเมนู ⋯ · จอ CRM เดิมไม่ถูกแตะ (ยังอยู่ที่ /crm)
+        const home = homes.find((x) => x.k === "CRM")?.s ?? "";
+        const F = "apps/mobile/src/features/crm";
+        const N = "apps/mobile/app/(app)/crm/n";
+        const deals = src(`${N}/deals.tsx`);
+        const cust = src(`${N}/customers.tsx`);
+        const tab = (s: string, id: string) => new RegExp(`testID="crm\\.${id}\\.menu"[^>]*onPress=\\{\\(\\) => setMenu\\(true\\)\\}`).test(s) && /<WebMenuSheet [^>]*systemId=\{[^}]*systemId[^}]*\}/.test(s);
+        const wired = [
+          reg.CRM?.path === "/crm/n" && reg.CRM.ready,
+          /key=\{`\$\{activeTenantId\}:\$\{one\(params\.sys\)\}`\}/.test(home) && /sys=\{one\(params\.sys\) \|\| null\}/.test(home) && /useHome\(tenantId, sys\)/.test(home),
+          /const sys = one\(params\.sys\) \|\| null/.test(deals) && /key=\{`\$\{activeTenantId\}:\$\{sys \?\? ""\}`\}/.test(deals) && /useDeals\(tenantId, sys, owner\)/.test(deals),
+          /sys=\{one\(params\.sys\) \|\| null\}/.test(cust) && /useHome\(tenantId, sys\)/.test(cust),
+          /openIn\(/.test(src(`${F}/useDeals.ts`)),
+          tab(home, "today") && tab(deals, "deals") && tab(cust, "customers"),
+          /useOpenAsWeb\(systemId\)/.test(src(`${F}/WebMenu.tsx`)),
+        ];
+        const old = ["index", "tasks", "call-log", "scan-card"].filter((x) => !existsSync(`apps/mobile/app/(app)/crm/${x}.tsx`));
+        const go = [M.nativeRoute(row({ code: "CRM", native: true })), M.nativeRoute(row({ code: "CRM" }))];
+        chk("NSW-7.14", "CRM: เปิดสวิตช์ → /crm/n?sys= ใบนั้น · ไม่เปิด → WebView · แท็บวันนี้/ดีล/ลูกค้ามี เปิดแบบเว็บ ในเมนู ⋯ · จอเดิม 4 จอยังอยู่", wired.every(Boolean) && old.length === 0 && same(go, [{ pathname: "/crm/n", params: { sys: "abc123" } }, null]), { wired, old, go });
       }
       const waiting = Object.entries(reg).filter(([, v]) => !v.ready && existsSync(`apps/mobile/app/(app)${v.path}/index.tsx`)).map(([k]) => k);
       if (waiting.length) console.log(`  ℹ️  จอมีแล้วแต่ทะเบียนยังปิด: ${waiting.join(", ")} — เปิดด้วย ready: true ใน apps/mobile/src/lib/native-systems.ts`);

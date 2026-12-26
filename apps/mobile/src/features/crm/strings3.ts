@@ -11,7 +11,6 @@ export const th3 = {
   noHitCompany: "ไม่พบบริษัทที่ตรงกับคำนี้",
   hitsCapped: "แสดง {n} รายการแรกของแต่ละกลุ่ม พิมพ์ให้ละเอียดขึ้นถ้ายังไม่เจอ",
   // ── เมนู ──
-  openWeb: "เปิดแบบเว็บ",
   issueQuote: "ออกใบเสนอราคา",
   issueInvoice: "ออกใบแจ้งหนี้",
   editDeal: "แก้ชื่อ มูลค่า วันปิด",
@@ -186,7 +185,6 @@ export const en3: Record<keyof typeof th3, string> = {
   noHitDeal: "No deal matches that",
   noHitCompany: "No company matches that",
   hitsCapped: "Showing the first {n} of each group. Type more if you do not see it.",
-  openWeb: "Open web version",
   issueQuote: "Issue quotation",
   issueInvoice: "Issue invoice",
   editDeal: "Edit name, value, close date",

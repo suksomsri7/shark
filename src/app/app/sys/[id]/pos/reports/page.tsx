@@ -14,6 +14,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { ModuleTabs } from "@/components/module-tabs";
 import { ReportsClient } from "./ReportsClient";
 import { AiBriefPanel } from "./AiBriefPanel"; // POS P3.9U ▸ มติ 1 ◂
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { posBoardSettings } from "@/lib/modules/pos/board-settings-shared"; // POS P3.8U ▸ CD-P38U-7/8: บอร์ดงานเปิดไหม (ตัวอ่านบริสุทธิ์) ◂
 
 // POS P1.17 U — หน้ารายงาน 7 ชุด (ภาพ 08 บางส่วน) · ข้อมูลทั้งหมดผ่าน report-actions (คำปฏิเสธเป็นข้อมูล)
@@ -98,7 +99,7 @@ export default async function PosReportsPage({
         />
       )}
       {/* POS P3.9U ▸ มติ 1: ภาพรวม + ไม่มี pos.report.view ที่สาขาใดเลย = แผงผู้ช่วย AI สถานะปฏิเสธใต้การ์ดปฏิเสธของหน้า (ไม่ยิง action · ไม่มีตัวเลข) ◂ */}
-      {allowed.length === 0 && kind === "overview" && <AiBriefPanel systemId={id} locale={await getLocale()} refused />}
+      {ownAiEnabled() && allowed.length === 0 && kind === "overview" && <AiBriefPanel systemId={id} locale={await getLocale()} refused />}
     </div>
   );
 }

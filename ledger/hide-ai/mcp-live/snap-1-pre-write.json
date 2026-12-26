@@ -1,0 +1,138 @@
+{
+    "label": "pre-write",
+    "at": "2026-12-24T09:51:54.582Z",
+    "proposals": [],
+    "kanbanCards": [
+        "สั่งถังอากาศเพิ่ม 10 ใบ",
+        "ตรวจเรือสปีดโบ๊ต",
+        "เตรียมของออกบูธ",
+        "ส่งใบเสนอราคากรุ๊ป 20 คน"
+    ],
+    "accountDocs": [
+        {
+            "docType": "EXPENSE",
+            "status": "PAID",
+            "docNo": "EX-2026-12-0001"
+        },
+        {
+            "docType": "EXPENSE",
+            "status": "AWAITING_PAYMENT",
+            "docNo": "EX-2026-12-0002"
+        }
+    ],
+    "counts": {
+        "aiConversation": 1,
+        "aiMessage": 0,
+        "aiRoomJob": 0,
+        "aiCreditTxn": 0,
+        "opsEvent": 0,
+        "aiActionLog": 0,
+        "mcpCallLog": 10,
+        "appNotification": 0
+    },
+    "wallet": 5000000,
+    "actionLog": [],
+    "mcpCalls": [
+        {
+            "tool": "kanban_list_boards",
+            "write": false,
+            "ok": true,
+            "err": null,
+            "proposalId": null,
+            "client": null,
+            "ua": "claude-code/2.1.332 (sdk-cli)",
+            "via": "oauth"
+        },
+        {
+            "tool": "account_report",
+            "write": false,
+            "ok": true,
+            "err": null,
+            "proposalId": null,
+            "client": null,
+            "ua": "claude-code/2.1.332 (sdk-cli)",
+            "via": "oauth"
+        },
+        {
+            "tool": "account_list_documents",
+            "write": false,
+            "ok": true,
+            "err": null,
+            "proposalId": null,
+            "client": null,
+            "ua": "claude-code/2.1.332 (sdk-cli)",
+            "via": "oauth"
+        },
+        {
+            "tool": "account_list_documents",
+            "write": false,
+            "ok": true,
+            "err": null,
+            "proposalId": null,
+            "client": null,
+            "ua": "claude-code/2.1.332 (sdk-cli)",
+            "via": "oauth"
+        },
+        {
+            "tool": "kanban_search_cards",
+            "write": false,
+            "ok": true,
+            "err": null,
+            "proposalId": null,
+            "client": null,
+            "ua": "claude-code/2.1.332 (sdk-cli)",
+            "via": "oauth"
+        },
+        {
+            "tool": "kanban_my_tasks",
+            "write": false,
+            "ok": true,
+            "err": null,
+            "proposalId": null,
+            "client": null,
+            "ua": "claude-code/2.1.332 (sdk-cli)",
+            "via": "oauth"
+        },
+        {
+            "tool": "list_systems",
+            "write": false,
+            "ok": true,
+            "err": null,
+            "proposalId": null,
+            "client": null,
+            "ua": "claude-code/2.1.332 (sdk-cli)",
+            "via": "oauth"
+        },
+        {
+            "tool": "kanban_workload_report",
+            "write": false,
+            "ok": true,
+            "err": null,
+            "proposalId": null,
+            "client": null,
+            "ua": "claude-code/2.1.332 (sdk-cli)",
+            "via": "oauth"
+        },
+        {
+            "tool": "leka_report_problem",
+            "write": true,
+            "ok": true,
+            "err": null,
+            "proposalId": null,
+            "client": null,
+            "ua": "claude-code/2.1.332 (sdk-cli)",
+            "via": "oauth"
+        },
+        {
+            "tool": "kanban_list_boards",
+            "write": false,
+            "ok": true,
+            "err": null,
+            "proposalId": null,
+            "client": null,
+            "ua": "node",
+            "via": "oauth"
+        }
+    ],
+    "notifications": []
+}

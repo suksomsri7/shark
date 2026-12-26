@@ -81,12 +81,12 @@ export const SCENES = [
   } },
   // ───────── 2 เมนู ─────────
   ...LOOK.map(([v, o]) => ({ name: `sysmenu${v}`, route: `/crm/n?${S}`, ready: "crm.today.menu", ...o, ...(v ? {} : { mock: [["CrmMenu", "sysmenu"]] }), run: async (h) => {
-    await h.tap("crm.today.menu"); await h.wait("crm.sys-menu"); const r = await h.rows("crm.sys-menu."); const all = await h.text("crm.sys-menu");
-    h.ck("เมนูระบบ: แถวเดียว เปิดแบบเว็บ · ไม่มี AI/สแกนนามบัตร", r.length === 1 && r[0][0] === "web" && !AI.test(all), all); await h.shot();
+    await h.tap("crm.today.menu"); await h.wait("crm.deals.menu-sheet"); const r = await h.rows("sys-open-web"); const all = await h.text("crm.deals.menu-sheet");
+    h.ck("เมนูระบบ: แถวเดียว เปิดแบบเว็บ · ไม่มี AI/สแกนนามบัตร", r.length === 1 && r[0][0] === "" && !AI.test(all), all); await h.shot();
     if (v) return;
-    await h.tap("crm.sys-menu-dim"); h.ck("แตะม่านปิดเมนู", !(await h.has("crm.sys-menu")));
-    for (const [r2, id] of [["/crm/n/deals", "crm.deals.menu"], ["/crm/n/customers", "crm.customers.menu"]]) { await h.goto(`${r2}?${S}`); await h.wait(id); await h.sleep(1800); await h.tap(id); await h.wait("crm.sys-menu"); h.ck(`เปิดจาก ${r2} ได้เมนูเดียวกัน`, eq((await h.rows("crm.sys-menu.")).map((x) => x[0]), ["web"])); }
-    await h.tap("crm.sys-menu.web", 2500); h.ck("เปิดแบบเว็บ → ออกจากจอ native ไปหน้าระบบใน WebView", !h.url().startsWith("/crm/n"), h.url());
+    await h.tap("crm.deals.menu-sheet-dim"); h.ck("แตะม่านปิดเมนู", !(await h.has("crm.deals.menu-sheet")));
+    for (const [r2, id] of [["/crm/n/deals", "crm.deals.menu"], ["/crm/n/customers", "crm.customers.menu"]]) { await h.goto(`${r2}?${S}`); await h.wait(id); await h.sleep(1800); await h.tap(id); await h.wait("crm.deals.menu-sheet"); h.ck(`เปิดจาก ${r2} ได้เมนูเดียวกัน`, eq((await h.rows("sys-open-web")).map((x) => x[0]), [""])); }
+    await h.tap("sys-open-web", 2500); h.ck("เปิดแบบเว็บ → ออกจากจอ native ไปหน้าระบบใน WebView", !h.url().startsWith("/crm/n"), h.url());
     for (const [r3, id] of [["/crm/n", "crm.today.search"], ["/crm/n/deals", "crm.deals.search"], ["/crm/n/customers", "crm.customers.search-all"]]) { await h.goto(`${r3}?${S}`); await h.wait(id); await h.sleep(1800); await h.tap(id, 1800); h.ck(`แว่นบนหัวจอ ${r3} → จอค้นหา`, h.url().startsWith("/crm/n/search") && h.url().includes("sys=crm1"), h.url()); }
   } })),
   ...LOOK.map(([v, o]) => ({ name: `dealmenu${v}`, route: D(), ready: D_READY, ...o, ...(v ? {} : { mock: [["DealMenu", "dealmenu"], ["Deal", "deal"]] }), run: async (h) => {

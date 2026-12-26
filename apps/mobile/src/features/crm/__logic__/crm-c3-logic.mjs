@@ -1257,7 +1257,7 @@ const G = m.dealMoney, U = m.dealMenu;
   p.setQuery(" "); assert.equal(S.searchView(" ", st), "start"); fire(); await settle(); assert.equal(asked.length, 2, "คำว่างไม่ยิง"); bad = true; p.setQuery("ก"); fire(); await settle(); assert.equal(S.searchView("ก", st), "error"); bad = false; void p.retry(); open["ก"]([]); await settle(); assert.equal(S.searchView("ก", st), "empty");
   // จอพูดเหมือนกันทุกสิทธิ์: ไม่มีคำว่าเบอร์/อีเมลในข้อความของจอค้นหา
   for (const l of ["th", "en"]) for (const k of ["searchAll", "searchStart", "searchStartSub", "noHits", "noHitsSub", "noHitContact", "noHitDeal", "noHitCompany", "hitsCapped"]) assert.ok(!/เบอร์|อีเมล|โทร|phone|email/i.test(tr(l)(k)), k);
-  uses("useSearch.ts", "searchFetch(", "searchView(q, state)", "groupHits("); for (const f of ["index.tsx", "deals.tsx", "customers.tsx"]) uses(`../../../app/(app)/crm/n/${f}`, "onPress={nav.search}", "<SysMenu");
+  uses("useSearch.ts", "searchFetch(", "searchView(q, state)", "groupHits("); for (const f of ["index.tsx", "deals.tsx", "customers.tsx"]) uses(`../../../app/(app)/crm/n/${f}`, "onPress={nav.search}", "<WebMenuSheet");
   ok("C5-1 search: grouped, debounced, old words cancelled, never hints at what matched");
 }
 // เมนู ⋯ ของดีล
@@ -1271,7 +1271,7 @@ const G = m.dealMoney, U = m.dealMenu;
   assert.deepEqual(U.pipelineChoices([P("p1"), P("p2"), P("p3", { archivedAt: "x" }), P("p4", { stages: [] })], "p1"), [{ id: "p2", name: "p2", stage: "หนึ่ง" }]);
   assert.deepEqual(U.reopenEffects(mkDeal({ deal: { stageId: "won", invoiceDocId: "x" } })), ["reopenWon", "reopenDocs", "reopenLog"]); assert.deepEqual(U.reopenEffects(mkDeal({ deal: { stageId: "lost" } })), ["reopenLost", "reopenLog"]);
   assert.deepEqual([["a", "เปิดผิด", true], ["a", " 1234 ", true], [null, "เปิดผิดนะ", true], ["a", "เปิดผิดนะ", false]].map(([stageId, reason, known]) => U.reopenReady({ stageId, reason, known })), [true, false, false, false]);
-  uses("DealSheets.tsx", "dealMenu(d, ctl.boss)", "pipelineChoices(", "reopenReady(", "reopenEffects(d)", "<TwoStep"); for (const f of ["DealSheets.tsx", "LinesSheet.tsx", "SysMenu.tsx", "TimelineBody.tsx", "LinesBody.tsx", "Shell.tsx"]) { assert.ok(!/\bAlert\.|\bAlert\b[^\n]*react-native/.test(src(f)), f); assert.ok(!/#[0-9a-f]{3,8}\b|rgba?\(/i.test(src(f)), `${f} ฝังสี`); }
+  uses("DealSheets.tsx", "dealMenu(d, ctl.boss)", "pipelineChoices(", "reopenReady(", "reopenEffects(d)", "<TwoStep"); for (const f of ["DealSheets.tsx", "LinesSheet.tsx", "WebMenu.tsx", "TimelineBody.tsx", "LinesBody.tsx", "Shell.tsx"]) { assert.ok(!/\bAlert\.|\bAlert\b[^\n]*react-native/.test(src(f)), f); assert.ok(!/#[0-9a-f]{3,8}\b|rgba?\(/i.test(src(f)), `${f} ฝังสี`); }
   ok("C5-2 deal menu: only what can be done, closed rows carry a reason, manager-only actions hidden from staff");
 }
 // แก้ชื่อ มูลค่า วันปิด

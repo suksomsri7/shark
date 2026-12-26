@@ -7,6 +7,7 @@
 // 🔴 managerUserIds ต้องเป็นผู้จัดการ (MANAGER) ของร้านที่รับคำเชิญแล้วทุกคน — ไม่ใช่ = VALIDATION (ไม่บันทึกอะไร)
 
 import { unstable_rethrow } from "next/navigation";
+import { ownAiEnabled, OWN_AI_OFF_TH } from "@/lib/core/own-ai"; // H2-R1 ◂
 import { requireTenant } from "@/lib/core/context";
 import { writeAudit } from "@/lib/core/audit";
 import { assertCan, type MembershipCtx } from "@/lib/core/rbac";
@@ -48,6 +49,7 @@ export async function getPosAiSettingsAction(systemId: string): Promise<Result> 
 export async function updatePosAiSettingsAction(systemId: string, patch: unknown): Promise<Result> {
   try {
     const auth = await requireTenant();
+    if (!ownAiEnabled()) return refuse("PERMISSION_DENIED", OWN_AI_OFF_TH); // H2-R1 ข้อ 3 ▸ ค่าที่ร้านตั้งไว้คงอยู่ ◂
     const tenantId = auth.active.tenantId;
     if (auth.active.role !== "OWNER") return refuse("PERMISSION_DENIED", "เฉพาะเจ้าของร้านเท่านั้นที่แก้ค่าตั้งผู้ช่วย AI ได้");
     // POS P3.9 ▸ R10 fix (gates115 P1.6-R2: ไฟล์ action ห้ามมี throw) ◂ — ด่านสิทธิ์คืน boolean แบบ settings-actions.ts

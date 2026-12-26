@@ -5,6 +5,7 @@
 //   • ยังไม่พัก = ซ่อน · เปิดฟอร์มเมื่อกด ⋯ "พักการตามหนี้…" (ลิงก์ #collection-hold — หน้าเอกสารเป็น server component ส่ง closure ลงเมนูไม่ได้)
 //   ผลของการพัก: เลขาตามหนี้ไม่เสนอส่งเตือน · กติกาเตือนชำระอ่านธงได้ · อายุหนี้ยังแสดงยอด (ไม่ตัดออก)
 import { useEffect, useState } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2-R1 ◂
 import { setCollectionHoldAction } from "@/lib/modules/account/collection-hold-actions";
 
 // ⚠️ DocDetailPage (server) มีสำเนาสตริงนี้ — ห้าม import ค่าจากไฟล์ "use client" ไปใช้ฝั่ง server
@@ -23,6 +24,7 @@ export function CollectionHoldPanel({
   hold: { reason: string; at: string } | null;
   byName: string | null;
 }) {
+  const ownAi = useOwnAi(); // H2-R1 ◂
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const sync = () => {
@@ -58,7 +60,7 @@ export function CollectionHoldPanel({
           <p className="text-amber-900">เหตุผล: {hold.reason || "—"}</p>
           <p className="text-xs text-amber-800">
             ตั้งเมื่อ {at}
-            {byName ? ` · โดย ${byName}` : ""} · เลขาและการเตือนชำระจะไม่ทวงใบนี้ · ยอดยังนับในอายุหนี้
+            {byName ? ` · โดย ${byName}` : ""} · {ownAi ? "เลขาและ" : ""}การเตือนชำระจะไม่ทวงใบนี้ · ยอดยังนับในอายุหนี้
           </p>
         </div>
         <form action={setCollectionHoldAction}>
@@ -78,7 +80,7 @@ export function CollectionHoldPanel({
     <form id={COLLECTION_HOLD_ANCHOR} action={setCollectionHoldAction} className="card flex flex-col gap-3" data-testid="collection-hold-form">
       <div>
         <p className="font-medium">พักการตามหนี้ของใบนี้</p>
-        <p className="text-sm text-[color:var(--color-muted)]">ใช้เมื่อลูกค้าโต้แย้งยอด หรือตกลงเลื่อนชำระ — เลขาและการเตือนชำระจะไม่ทวงจนกว่าจะเลิกพัก · ยอดยังนับในอายุหนี้</p>
+        <p className="text-sm text-[color:var(--color-muted)]">ใช้เมื่อลูกค้าโต้แย้งยอด หรือตกลงเลื่อนชำระ — {ownAi ? "เลขาและ" : ""}การเตือนชำระจะไม่ทวงจนกว่าจะเลิกพัก · ยอดยังนับในอายุหนี้</p>
       </div>
       <input type="hidden" name="systemId" value={systemId} />
       <input type="hidden" name="id" value={docId} />

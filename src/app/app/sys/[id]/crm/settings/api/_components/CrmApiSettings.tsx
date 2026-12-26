@@ -8,6 +8,7 @@
 // 🔴 ไฟล์ 'use client' — import ได้เฉพาะชนิดบริสุทธิ์ (`./shared`) · action มาทาง props
 
 import { useRef, useState, useTransition } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2-R1 ◂
 import { FieldError, useFieldErrors } from "@/components/crm/form/field-errors";
 import { isLoopbackHostname } from "@/lib/webhooks/private-targets"; // C4.4-fix I3 ▸ ไฟล์บริสุทธิ์ (ไม่ถึง prisma) ◂
 import { CRM_KEY_BUNDLES, type CrmActionResult, type CrmApiKeyRow, type CrmApiToolRow, type CrmBundleScopeRow, type CrmKeyResult, type CrmWebhookCreateResult, type CrmWebhookDeliveryRow, type CrmWebhookRow } from "./shared";
@@ -87,6 +88,7 @@ function hookUrlProblem(raw: string, allowLoopbackHttp: boolean): string | null 
 }
 
 export function CrmApiSettings(p: Props) {
+  const ownAi = useOwnAi(); // H2-R1 ◂
   const [pending, start] = useTransition();
   const [keyOpen, setKeyOpen] = useState(false);
   const [bundle, setBundle] = useState<string>("crm.readonly");
@@ -298,8 +300,8 @@ export function CrmApiSettings(p: Props) {
 
       {/* ── เครื่องมือของผู้ช่วย AI ── */}
       <section className="card flex min-w-0 flex-col gap-2 p-4">
-        <h2 className="text-sm font-medium">เครื่องมือของผู้ช่วย AI (สกิล crm · {p.tools.length} ตัว)</h2>
-        <p className={help}>ผู้ช่วยอ่านได้เท่าสิทธิ์ของคนที่ถาม · คำสั่งเขียนทุกตัวเป็นข้อเสนอที่ต้องมีคนกดยืนยันก่อน · manifest: /api/v1/ai/skills/crm</p>
+        <h2 className="text-sm font-medium">{ownAi ? "เครื่องมือของผู้ช่วย AI" : "เครื่องมือสำหรับ AI ภายนอก"} (สกิล crm · {p.tools.length} ตัว)</h2>
+        <p className={help}>{ownAi ? "ผู้ช่วย" : "AI ภายนอก"}อ่านได้เท่าสิทธิ์ของคนที่ถาม · คำสั่งเขียนทุกตัวเป็นข้อเสนอที่ต้องมีคนกดยืนยันก่อน · manifest: /api/v1/ai/skills/crm</p>
         <div className="overflow-x-auto">
           <table className="w-full md:min-w-[480px]">
             <thead>

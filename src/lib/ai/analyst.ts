@@ -183,7 +183,7 @@ export async function weeklyAnalysis(
  */
 export async function sweepWeeklyAnalysis(
   now: Date = new Date(),
-  deps?: { provider?: AiProvider },
+  deps?: { provider?: AiProvider; tenantIds?: string[] }, // H1-R1 ▸ tenantIds = เฉพาะร้านเหล่านี้ (ข้อสอบ) ◂
 ): Promise<number> {
   // ใช้ formatter timezone Asia/Bangkok — กันปัญหาขอบวัน (จันทร์ UTC อาจเป็นอาทิตย์/อังคาร BKK)
   const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Bangkok", weekday: "short" }).format(now);
@@ -191,7 +191,7 @@ export async function sweepWeeklyAnalysis(
 
   // 🔴 ยิงเฉพาะร้านที่ **เปิดสวิตช์เอง** (มติเจ้าของ 8 ส.ค. 2026)
   // เดิมยิงทุกร้านที่มีระบบ ≥1 = หักเครดิตจากงานที่เจ้าของไม่เคยสั่ง
-  const enabled = await tenantsWithWeeklyReport();
+  const enabled = (await tenantsWithWeeklyReport()).filter((id) => !deps?.tenantIds || deps.tenantIds.includes(id));
   if (enabled.length === 0) return 0;
   // ต้องมีระบบอย่างน้อย 1 ระบบด้วย ไม่งั้นรายงานไม่มีอะไรให้วิเคราะห์
   const rows = await prisma.appSystem.findMany({

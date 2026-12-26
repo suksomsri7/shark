@@ -19,8 +19,8 @@ import { useSidePanels } from "@/src/features/crm/SidePanels";
 import { UndoBar, WhoseSheet } from "@/src/features/crm/sheets";
 import { useCrmT } from "@/src/features/crm/strings";
 import { CrmTopBar } from "@/src/features/crm/TopBar";
+import { WebMenuSheet } from "@/src/features/crm/WebMenu";
 import { AddFab, CtaButton, LIST_PAD, LoadErrorView, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/crm/ui";
-import { SysMenu } from "@/src/features/crm/SysMenu";
 import { CrmTabBar } from "@/src/features/crm/TabBar";
 import { useDeals } from "@/src/features/crm/useDeals";
 import { useTodayCount } from "@/src/features/crm/useHome";
@@ -70,8 +70,8 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
     [stagePage],
   );
   const [dragging, setDragging] = useState(false);
-  const [menu, setMenu] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  const [menu, setMenu] = useState(false);
   // แผงขวา (แท็บเล็ต): ดีล · แตะผู้ติดต่อในแผง = แผงลูกค้า (ไม่เปิดเต็มจอ — CONTRACT 4ก ข้อ 10)
   const side = useSidePanels({ sys: d.systemId, tenantId, who: owner, wide, nav });
   const openId = side.item?.kind === "deal" ? side.item.id : null;
@@ -93,7 +93,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
   // iOS 26 ปัดย้อนกลับได้ทั้งจอ — ปิดระหว่างยกการ์ด (ลากไปทางขวาจะกลายเป็นออกจากจอ) และขณะแผงเปิด (ปิดด้วย x)
   //   แผ่นย้ายขั้นเปิดอยู่ก็ปิดด้วย: ปัดออกกลางการส่ง = ไม่เห็นผล · จอแคบที่ดีลเต็มจออยู่: ปัดแล้วต้องไม่ออกจากโซน
   //   โซนนี้ซ้อนอยู่ใน Stack ของ crm/_layout เดิม ⇒ ต้องปิดของตัวแม่ด้วย
-  const still = dragging || side.still || !!d.ask || menu;
+  const still = dragging || menu || side.still || !!d.ask;
   const parent = useNavigation().getParent();
   useEffect(() => {
     parent?.setOptions({ gestureEnabled: !still } as object);
@@ -101,7 +101,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
 
   const cols = data?.cols ?? [];
   const stage = cols[Math.min(page, cols.length - 1)];
-  const sheetOpen = menu || choosing || !!d.ask || side.sheetOpen;
+  const sheetOpen = choosing || menu || !!d.ask || side.sheetOpen;
   // ไม่มีดีลให้เห็นเลยสักใบ (รวมของคนอื่นที่คนนี้มองเห็น) = จอว่างพร้อมปุ่มเริ่ม
   const blank = !!data && cols.length > 0 && totalOf(cols) === 0 && !d.canTeam;
   const add = () => router.push({ pathname: "/crm/n/new-deal", params: { ...(d.systemId ? { sys: d.systemId } : {}), ...(data ? { pl: data.pipelineId } : {}) } });
@@ -203,7 +203,7 @@ function Deals({ tenantId, sys, col, demoOver }: { tenantId: string; sys: string
       />
       <MoveSheets ask={d.ask} scope={d.scope} onConfirm={d.confirm} onClose={d.closeAsk} />
       {side.sheets}
-      <SysMenu open={menu} title={d.title} systemId={d.systemId} onClose={() => setMenu(false)} />
+      <WebMenuSheet open={menu} title={d.title} systemId={d.systemId} onClose={() => setMenu(false)} />
     </View>
   );
 }

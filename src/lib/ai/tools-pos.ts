@@ -6,6 +6,7 @@
 //   - เครื่องมือเขียนมือ 1 ตัว: `pos_draft_po` (ร่างใบสั่งซื้อจากยอดขาย — ไม่มี op REST คู่ · ต้องมีระบบ POS + คลังสินค้า)
 // กติกา 3 ชั้นเหมือนทุกโมดูล: read = ทำทันทีด้วยสิทธิ์ของคนถาม · write = ข้อเสนอ · danger = ข้อเสนอ DESTRUCTIVE (ยืนยัน 2 ชั้น)
 
+import { card } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { capPosToolResult, posToolInfos, runPosTool, type PosToolCtx } from "@/lib/modules/pos/api/tools";
 import { purchaseSuggestions } from "@/lib/modules/pos/ai-insights";
 import { tenantDb } from "@/lib/core/db";
@@ -77,7 +78,7 @@ const posDraftPo: AiTool = {
     const g = groups[0]!;
     const lines = g.map((s) => ({ itemId: s.itemId, qty: s.qty, costSatang: s.costSatang }));
     const total = g.reduce((t, s) => t + s.qty * s.costSatang, 0);
-    const summary = `ร่างใบสั่งซื้อถึง "${g[0]!.supplierName ?? "ผู้ขาย"}" ${g.length} รายการ (${g.slice(0, LIST_MAX).map((s) => `${s.name.slice(0, 60)} ×${s.qty}`).join(", ")}${g.length > LIST_MAX ? ` และอีก ${g.length - LIST_MAX} รายการ` : ""}) · ประมาณ ฿${(total / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const summary = card`ร่างใบสั่งซื้อถึง "${g[0]!.supplierName ?? "ผู้ขาย"}" ${g.length} รายการ (${g.slice(0, LIST_MAX).map((s) => `${s.name.slice(0, 60)} ×${s.qty}`).join(", ")}${g.length > LIST_MAX ? ` และอีก ${g.length - LIST_MAX} รายการ` : ""}) · ประมาณ ฿${(total / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const payload = { inventorySystemId: g[0]!.inventorySystemId, supplierId: g[0]!.supplierId, lines, posSystemId: pos.id, window: { from: r.from, to: r.to } };
     return propose(ctx, "pos_draft_po", summary, payload, {
       ...(noSupplier.length ? { ยังไม่มีผู้ขาย: noSupplier } : {}),

@@ -2,7 +2,7 @@
 
 <!-- Generated from the operation registry (src/lib/modules/crm/api/registry.ts) by `pnpm exec tsx scripts/gen-crm-api-docs.mts`. Do not edit by hand: fitness F13.11 fails when this file and the generator disagree. -->
 
-Base URL: `https://shark.in.th/api/v1/crm` · OpenAPI 3.1: `https://shark.in.th/api/v1/crm/openapi.json` (no key needed) · manifest: `https://shark.in.th/api/v1/crm/manifest.json` · 141 operations (62 read, 60 write, 19 danger) + 16 customer-portal operations · 90 AI tools.
+Base URL: `https://shark.in.th/api/v1/crm` · OpenAPI 3.1: `https://shark.in.th/api/v1/crm/openapi.json` (no key needed) · manifest: `https://shark.in.th/api/v1/crm/manifest.json` · 141 operations (62 read, 60 write, 19 danger) + 16 customer-portal operations · 98 AI tools.
 
 ## Conventions
 
@@ -125,7 +125,7 @@ Query:
 | `contacts.merge` | `POST /contacts/{id}/merge` | **danger** | `crm.contact.merge` | Merge another contact (mergeId) into this one; deals, activities, companies and records move over. Needs confirm: true and a reason. |
 | `scoring.explain` | `GET /contacts/{id}/score` | read | `crm.contact.read` | Why this contact has the score it has: the current score, the band (HOT, WARM, COLD) and the latest points that still count, each with its Thai reason, the rule behind it and when it expires. A contact this key cannot see answers 404. |
 | `contacts.restore` | `POST /contacts/{id}/restore` | **danger** | `crm.contact.delete` | Bring an archived contact back to the lists. Needs confirm: true and a reason. |
-| `contacts.consents.set` | `PUT /contacts/{id}/consents` | write | `crm.contact.update` | Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent. |
+| `contacts.consents.set` | `PUT /contacts/{id}/consents` | write | `crm.contact.update` | Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403). |
 
 #### `GET /contacts` — contacts.list
 
@@ -372,7 +372,7 @@ Body:
 
 #### `PUT /contacts/{id}/consents` — contacts.consents.set
 
-Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent. (ตั้งความยินยอมรายช่องทาง)
+Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403). (ตั้งความยินยอมรายช่องทาง) AI tool: `crm_set_contact_consent`.
 
 Body:
 
@@ -540,7 +540,7 @@ Body:
 
 #### `PUT /companies/{id}/parent` — companies.setParent
 
-Set the parent company (a company of this CRM system), or null for none. A loop is refused. (ตั้งบริษัทแม่)
+Set the parent company (a company of this CRM system), or null for none. A loop is refused. (ตั้งบริษัทแม่) AI tool: `crm_set_company_parent`.
 
 Body:
 
@@ -838,15 +838,15 @@ Body:
 
 #### `GET /deals/lost-reasons` — deals.lostReasons.list
 
-The active lost reasons of this CRM system (id and label), in the shop's order. Moving a deal to a lost stage needs one of them. (เหตุผลที่แพ้)
+The active lost reasons of this CRM system (id and label), in the shop's order. Moving a deal to a lost stage needs one of them. (เหตุผลที่แพ้) AI tool: `crm_lost_reasons`.
 
 #### `GET /deals/stage-fields` — deals.stageFields.list
 
-Label and type of every key a stage may require (requireFields, LINES, QUOTATION). fillable = true means the value can be sent in requireFieldsValues of the stage move; false means it must be changed on the deal itself first. (ช่องที่ขั้นบังคับได้)
+Label and type of every key a stage may require (requireFields, LINES, QUOTATION). fillable = true means the value can be sent in requireFieldsValues of the stage move; false means it must be changed on the deal itself first. (ช่องที่ขั้นบังคับได้) AI tool: `crm_stage_fields`.
 
 #### `GET /deals/owners` — deals.owners.list
 
-The people who can own CRM records: accepted members of this shop who can use the CRM. Id and display name only; me marks the caller. No staff phone or e-mail. (รายชื่อผู้ดูแลได้)
+The people who can own CRM records: accepted members of this shop who can use the CRM. Id and display name only; me marks the caller. No staff phone or e-mail. (รายชื่อผู้ดูแลได้) AI tool: `crm_owners`.
 
 #### `POST /deals/{id}/reopen` — deals.reopen
 
@@ -862,7 +862,7 @@ Body:
 
 #### `PUT /deals/{id}/pipeline` — deals.pipeline.set
 
-Move an open deal to another pipeline (it lands on that pipeline's first open stage). Managers and owners only (API keys: the admin bundle). (ย้ายดีลไปสายงานอื่น)
+Move an open deal to another pipeline (it lands on that pipeline's first open stage). Managers and owners only (API keys: the admin bundle). (ย้ายดีลไปสายงานอื่น) AI tool: `crm_set_deal_pipeline`.
 
 Body:
 
@@ -1030,7 +1030,7 @@ Body:
 
 #### `GET /activities/calls/prompt` — activities.calls.prompt
 
-What a call-log sheet needs: the contact's name, the deal (when dealId is given), the shop's call outcomes and the directions. No phone number. (ข้อมูลแผ่นบันทึกสาย)
+What a call-log sheet needs: the contact's name, the deal (when dealId is given), the shop's call outcomes and the directions. No phone number. (ข้อมูลแผ่นบันทึกสาย) AI tool: `crm_call_options`.
 
 Query:
 
@@ -1041,7 +1041,7 @@ Query:
 
 #### `POST /activities/calls` — activities.calls.log
 
-Log one phone call on a contact, deal or company: direction, outcome (from the shop's list), length and note, optionally with a follow-up task. Without startAt the call is taken to have just ended. No audio file. (บันทึกสาย)
+Log one phone call on a contact, deal or company: direction, outcome (from the shop's list), length and note, optionally with a follow-up task. Without startAt the call is taken to have just ended. No audio file. (บันทึกสาย) AI tool: `crm_log_call`.
 
 Body:
 
@@ -2035,7 +2035,7 @@ Body:
 
 ## Machine-readable contract
 
-- `GET https://shark.in.th/api/v1/crm/manifest.json` (no key): every shop operation (id, method, path, kind, scope, AI tool), the portal lane, the 90 AI tools and the webhook events - generated from the same registry as this page.
+- `GET https://shark.in.th/api/v1/crm/manifest.json` (no key): every shop operation (id, method, path, kind, scope, AI tool), the portal lane, the 98 AI tools and the webhook events - generated from the same registry as this page.
 - `GET https://shark.in.th/api/v1/crm/openapi.json` (no key): OpenAPI 3.1 of the shop operations with `x-shark-webhooks`. Called with a CRM key it also lists the concrete `/objects/<key>/records` paths and value schemas of that key's system.
 - `GET /objects/{key}/schema`: the JSON schema of one custom object's record values (live - a new object or field shows up at once).
 
@@ -2135,6 +2135,14 @@ The in-app assistant and outside agents (`POST https://shark.in.th/api/v1/ai/too
 | `crm_update_stage` | write (proposal) | `stages.update` | `crm.settings.manage` |
 | `crm_reorder_stages` | write (proposal) | `stages.reorder` | `crm.settings.manage` |
 | `crm_update_activity` | write (proposal) | `activities.update` | `crm.activity.create` |
+| `crm_lost_reasons` | read (runs at once) | `deals.lostReasons.list` | `crm.deal.read` |
+| `crm_stage_fields` | read (runs at once) | `deals.stageFields.list` | `crm.deal.read` |
+| `crm_owners` | read (runs at once) | `deals.owners.list` | `crm.deal.read` |
+| `crm_call_options` | read (runs at once) | `activities.calls.prompt` | `crm.activity.create` |
+| `crm_log_call` | write (proposal) | `activities.calls.log` | `crm.activity.create` |
+| `crm_set_deal_pipeline` | write (proposal) | `deals.pipeline.set` | `crm.deal.reassign` |
+| `crm_set_contact_consent` | write (proposal) | `contacts.consents.set` | `crm.contact.update` |
+| `crm_set_company_parent` | write (proposal) | `companies.setParent` | `crm.company.update` |
 
 `crm_create_lead` keeps its old name. On a shop that still runs the previous CRM screens it proposes the old `crm_create_lead` action (name, phone, e-mail) exactly as before.
 

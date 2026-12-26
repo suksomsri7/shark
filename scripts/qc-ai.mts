@@ -1,6 +1,7 @@
 // QC — AI Layer Phase 1: kernel + chat service (docs/AI_LAYER.md) · Fable oracle
 // รันด้วย MockProvider เสมอ (SHARK_AI_MOCK=1 ตั้งในไฟล์นี้) — deterministic ไม่เผาเงิน
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-ai"); // 🔴 กัน prod: .env ดิบ = production · export env ของ .env.qc มาก่อน หรือ QC_ENV_FILE=.env.qc
 // ORACLE-EDIT C5.5-G1: runTool/sendMessage now take a required actor (no actor = refusal) — these checks always meant "the shop OWNER asks"

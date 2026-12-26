@@ -1,3 +1,4 @@
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -112,8 +113,8 @@ export default async function PeriodsPage({
         </div>
         <div className="flex flex-wrap gap-2">
           {/* ACC T7.4/T7.3 ▸ เลขาช่วยปิดเดือน (เช็กลิสต์ลำดับขั้น + ชุดข้อเสนอ) · ตรวจสมุด ◂ */}
-          <Link href={`${base}/month-close?p=${selected}`} className="btn btn-primary text-sm" data-testid="periods-to-month-close">
-            เลขาช่วยปิดเดือน
+          <Link href={`${base}/month-close?p=${selected}`} className={ownAiEnabled() ? "btn btn-primary text-sm" : "btn btn-ghost text-sm"} data-testid="periods-to-month-close">
+            {ownAiEnabled() ? "เลขาช่วยปิดเดือน" : "เช็กลิสต์ปิดเดือน"}
           </Link>
           <Link href={`${base}/audit`} className="btn btn-ghost text-sm" data-testid="periods-to-audit">
             ตรวจสมุดบัญชี

@@ -1,0 +1,37 @@
+{
+    "label": "baseline",
+    "at": "2026-12-24T08:48:14.695Z",
+    "proposals": [],
+    "kanbanCards": [
+        "สั่งถังอากาศเพิ่ม 10 ใบ",
+        "ตรวจเรือสปีดโบ๊ต",
+        "เตรียมของออกบูธ",
+        "ส่งใบเสนอราคากรุ๊ป 20 คน"
+    ],
+    "accountDocs": [
+        {
+            "docType": "EXPENSE",
+            "status": "PAID",
+            "docNo": "EX-2026-12-0001"
+        },
+        {
+            "docType": "EXPENSE",
+            "status": "AWAITING_PAYMENT",
+            "docNo": "EX-2026-12-0002"
+        }
+    ],
+    "counts": {
+        "aiConversation": 0,
+        "aiMessage": 0,
+        "aiRoomJob": 0,
+        "aiCreditTxn": 0,
+        "opsEvent": 0,
+        "aiActionLog": 0,
+        "mcpCallLog": 0,
+        "appNotification": 0
+    },
+    "wallet": 5000000,
+    "actionLog": [],
+    "mcpCalls": [],
+    "notifications": []
+}

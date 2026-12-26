@@ -16,6 +16,7 @@
 
 import { Prisma } from "@prisma/client";
 import { ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1 ◂
 import { canRunAi, chargeUsageSafe } from "@/lib/ai/credit";
 import { resolveProvider, type AiProvider } from "@/lib/ai/provider";
 import { CHAT_SEND_SENDER_NAME } from "@/lib/ai/secretary/chat-send";
@@ -251,6 +252,8 @@ export async function afterHoursAutoReply(args: {
   now?: Date;
   provider?: AiProvider;
 }): Promise<AfterHoursVerdict> {
+  // H1 ▸ สวิตช์ AI ของเราเองปิด = ข้ามทั้งก้อน (ไม่ใช่ "ส่งต่อคน"): ไม่ติดป้าย ไม่ event ไม่ push · ค่าที่ร้านตั้งไว้ไม่ถูกแตะ ◂
+  if (!ownAiEnabled()) return { action: "handoff", reason: "disabled" };
   const { tenantId, systemId, conversationId } = args;
   const now = args.now ?? new Date();
   const settings = await afterHoursSettings(tenantId);

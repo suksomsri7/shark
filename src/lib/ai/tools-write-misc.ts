@@ -10,6 +10,7 @@
 //   inventory_transfer_stock = transferAction (inventory.movement.transfer) → transfer (idempotencyKey = id ข้อเสนอ)
 //   inventory_archive_item  = archiveItemAction (inventory.item.update) → archiveItem (ไม่มีปุ่มคืนบนเว็บ ⇒ ยืนยัน 2 ชั้น)
 
+import { card, cardBody, cardText } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { prisma, tenantDb } from "@/lib/core/db";
 import { contactDataRefusal, findContactData } from "./contact-data";
 import { CARD_BODY_MAX, INV_EDIT_FIELDS, maskPersonalCode } from "./proposals-batch-b";
@@ -52,7 +53,7 @@ const kbUpdate = writeTool(
       if (!b) return json({ error: "เนื้อหาบทความต้องไม่ว่าง" });
       // การ์ดยืนยันต้องแสดงเนื้อหาใหม่ทั้งหมดที่จะถูกเขียน ⇒ เพดาน = ที่การ์ดแสดงเต็ม (ไม่ตัด)
       if ([...b].length > CARD_BODY_MAX) return json({ error: `เนื้อหาใหม่ยาวเกิน ${CARD_BODY_MAX.toLocaleString("th-TH")} ตัวอักษร (การ์ดยืนยันต้องแสดงเนื้อหาทั้งหมด) — ย่อให้สั้นลง หรือแยกเป็นหลายบทความ` });
-      if (b !== art.body) { patch.body = b; lines.push(`เนื้อหาใหม่ (${[...art.body].length} → ${[...b].length} ตัวอักษร):\n${b}`); }
+      if (b !== art.body) { patch.body = b; lines.push(`เนื้อหาใหม่ (${[...art.body].length} → ${[...b].length} ตัวอักษร): ${b}`); }
     }
     if (typeof a.category === "string") {
       const c = a.category.trim().slice(0, 80) || null;
@@ -63,7 +64,7 @@ const kbUpdate = writeTool(
     // ด่านเดียวกับ kb_auto_save (tools.ts): คลังความรู้ทุกคนในร้านอ่าน ⇒ ห้ามข้อมูลติดต่อของบุคคลในหัวข้อ/เนื้อหา/หมวดที่จะเขียน
     const contact = findContactData(`${(patch.title as string | undefined) ?? ""}\n${(patch.body as string | undefined) ?? ""}\n${(patch.category as string | null | undefined) ?? ""}`);
     if (contact.length > 0) return json({ error: contactDataRefusal(contact, "ลงคลังความรู้") });
-    return proposeB(ctx, "kb_update_article", `แก้บทความ "${art.title}"\n${lines.join("\n")}`, { articleId: art.id, patch, expectUpdatedAt: art.updatedAt.toISOString() });
+    return proposeB(ctx, "kb_update_article", `แก้บทความ "${cardText(art.title)}"\n${[...lines.filter((l) => !l.startsWith("เนื้อหาใหม่")), ...lines.filter((l) => l.startsWith("เนื้อหาใหม่"))].map(cardBody).join("\n")}`, { articleId: art.id, patch, expectUpdatedAt: art.updatedAt.toISOString() });
   },
 );
 
@@ -94,7 +95,7 @@ const couponActive = writeTool(
     if (c.perMemberCode && !(await canSeePersonalCodes(ctx))) return json({ error: PERSONAL_HIDDEN });
     if (c.active === a.active) return json({ error: `คูปอง ${maskPersonalCode(c.code, c.perMemberCode)} ${a.active ? "เปิดใช้" : "ปิดใช้"}อยู่แล้ว` });
     // การ์ดอาจถูกเห็นในห้องรวมโดยคนที่ไม่มี member.promo.manage ⇒ โค้ดเฉพาะคนแสดงแค่ 2 ตัวแรก
-    const summary = `${a.active ? "เปิด" : "ปิด"}ใช้คูปอง ${maskPersonalCode(c.code, c.perMemberCode)} "${c.name}"${c.perMemberCode ? " (โค้ดเฉพาะคน)" : ""} · ใช้ไปแล้ว ${c.usedCount} ครั้ง`;
+    const summary = card`${a.active ? "เปิด" : "ปิด"}ใช้คูปอง ${maskPersonalCode(c.code, c.perMemberCode)} "${c.name}"${c.perMemberCode ? " (โค้ดเฉพาะคน)" : ""} · ใช้ไปแล้ว ${c.usedCount} ครั้ง`;
     return proposeB(ctx, "coupon_set_active", summary, { systemId: c.systemId, couponId: c.id, active: a.active });
   },
 );
@@ -182,7 +183,7 @@ const invUpdate = writeTool(
     if ("sku" in patch && (await tenantDb({ tenantId: ctx.tenantId, systemId: got.sys }).invItem.findFirst({ where: { sku: patch.sku as string, id: { not: item.id } }, select: { id: true } }))) {
       return json({ error: "มีสินค้ารหัส (SKU) นี้อยู่แล้ว" });
     }
-    const summary = `แก้${service ? "บริการ" : "สินค้า"} "${item.name}" (${item.sku})${lines.length ? `\n${lines.join("\n")}` : ""}${price.length ? `\n⚠ เปลี่ยนราคา — ${price.join(" · ")}` : ""}`;
+    const summary = `แก้${service ? "บริการ" : "สินค้า"} "${cardText(item.name)}" (${cardText(item.sku)})${lines.length ? `\n${lines.map(cardText).join("\n")}` : ""}${price.length ? `\n⚠ เปลี่ยนราคา — ${price.join(" · ")}` : ""}`;
     // expect = ค่าตอนเสนอของฟิลด์ที่แก้ (ตอนกดเทียบรายฟิลด์ — การขาย/รับ/ปรับสต็อกไม่ทำให้ข้อเสนอเก่า)
     const cur = item as unknown as Record<string, unknown>;
     const expect = Object.fromEntries(Object.keys(patch).filter((k) => (INV_EDIT_FIELDS as readonly string[]).includes(k)).map((k) => [k, cur[k] ?? null]));
@@ -224,7 +225,7 @@ const invTransfer = writeTool(
     const per = await inv.onHandByLocation(ictx, item.id);
     const atFrom = per.find((r) => r.locationId === from.id)?.onHand ?? (per.length === 0 && from.isDefault ? item.onHand : 0);
     const warn = atFrom < qty ? ` · ⚠ ต้นทางมีอยู่ ${atFrom} ${item.unitLabel} (โอนแล้วติดลบ — ระบบทำเครื่องหมายให้ตรวจ)` : "";
-    return proposeB(ctx, "inventory_transfer", `โอน "${item.name}" ${qty} ${item.unitLabel} จาก ${from.name} ไป ${to.name}${warn}`, { systemId: got.sys, itemId: item.id, fromLocationId: from.id, toLocationId: to.id, qty });
+    return proposeB(ctx, "inventory_transfer", card`โอน "${item.name}" ${qty} ${item.unitLabel} จาก ${from.name} ไป ${to.name}${warn}`, { systemId: got.sys, itemId: item.id, fromLocationId: from.id, toLocationId: to.id, qty });
   },
 );
 
@@ -240,7 +241,7 @@ const invArchive = writeTool(
     const { item } = got;
     if (item.archivedAt) return json({ error: `"${item.name}" ถูกเก็บถาวรอยู่แล้ว` });
     const stock = item.kind === "SERVICE" ? "" : ` · คงเหลือ ${item.onHand} ${item.unitLabel}`;
-    return proposeB(ctx, "inventory_archive_item", `เก็บ${item.kind === "SERVICE" ? "บริการ" : "สินค้า"} "${item.name}" (${item.sku}) ถาวร — ไม่แสดงในรายการขาย/สต็อกอีก${stock}`, { systemId: got.sys, itemId: item.id });
+    return proposeB(ctx, "inventory_archive_item", card`เก็บ${item.kind === "SERVICE" ? "บริการ" : "สินค้า"} "${item.name}" (${item.sku}) ถาวร — ไม่แสดงในรายการขาย/สต็อกอีก${stock}`, { systemId: got.sys, itemId: item.id });
   },
 );
 

@@ -15,6 +15,7 @@
 //    3. **ห้าม `revalidatePath` ในเส้นทาง poll** — มันจะสั่ง re-render หน้าใหม่ทุก 5 วิ
 //       แล้วร่างที่ทีมกำลังพิมพ์/ไฟล์ที่เลือกไว้จะโดนกวาด (ข้อห้ามเดียวกับ router.refresh())
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ◂
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
@@ -537,6 +538,8 @@ export async function setChatAiSettingsAction(formData: FormData): Promise<void>
   assertCan(membershipOf(auth), { module: "chat", action: CHAT_SETTING_ACTION });
   const systemId = String(formData.get("systemId") ?? "");
   if (!systemId) redirect("/app");
+  // H2-R1 ข้อ 3 ▸ AI ของเราเองปิด: ไม่เขียนทับค่าที่ร้านเคยตั้ง (เส้นแอป PUT ai-settings ปฏิเสธเหมือนกัน) — กลับหน้าเดิม ◂
+  if (!ownAiEnabled()) redirect(`/app/sys/${encodeURIComponent(systemId)}/chat/channels`);
   // 17 พ.ย.: ตัวเขียนร่วมกับแอป (ai-settings.ts · PUT /api/mobile/inbox/ai-settings) — ค่าที่ฟอร์มส่งและกติกาภาษาเหมือนเดิม
   await writeChatAiSettings(auth.active.tenantId, systemId, {
     aiSuggestEnabled: String(formData.get("aiSuggestEnabled") ?? "") === "on",

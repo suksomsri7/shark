@@ -36,6 +36,7 @@ import {
   type Thread,
 } from "@/src/api/inbox";
 import { useAuth } from "@/src/lib/auth-context";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useT, type I18nKey } from "@/src/i18n";
 import { F, glassStyle, useTheme } from "@/src/theme/index";
 import { radii, spacing, type as T } from "@/src/theme/tokens";
@@ -54,6 +55,7 @@ export default function CustomerInfoScreen() {
   const id = typeof params.id === "string" ? params.id : "";
   const systemId = (typeof params.s === "string" && params.s) || getCurrentSystem() || undefined;
   const { activeTenantId, user } = useAuth();
+  const ownAi = useOwnAi();
   const myId = user?.id ?? null;
   const role = useActiveRole();
   const manager = role === "OWNER" || role === "MANAGER";
@@ -294,7 +296,7 @@ export default function CustomerInfoScreen() {
             {noteEl}
 
             {/* ในระบบ SHARK */}
-            <SectionLabel style={styles.label}>{t("cust.info.inShark")}</SectionLabel>
+            <SectionLabel style={styles.label}>{t(ownAi ? "cust.info.inShark" : "ownai.info.inSystem")}</SectionLabel>
             <View testID="cust-info-shark">
               {member ? (
                 <Pressable testID="cust-info-member" onPress={() => router.push(`/member/${encodeURIComponent(member.id)}`)} accessibilityRole="button" style={[glassStyle(c, radii.sugg), styles.sysRow]}>
@@ -377,11 +379,13 @@ export default function CustomerInfoScreen() {
                   </Text>
                 </Pressable>
               ) : null}
+              {ownAi ? (
               <Pressable testID="cust-info-ask-shark" onPress={() => openSheet("ask")} accessibilityRole="button" style={[styles.btn, styles.btnMain, { backgroundColor: c.accent }]}>
                 <Text style={[styles.btnT, { color: c.onAccent }]} numberOfLines={2}>
                   {t("cust.info.askShark")}
                 </Text>
               </Pressable>
+              ) : null}
             </View>
             {!statusOk || !conv ? null : conv.status !== "RESOLVED" ? (
               <Pressable testID="cust-info-close" onPress={() => openSheet("close")} accessibilityRole="button" style={styles.closeBtn}>
@@ -533,7 +537,7 @@ export default function CustomerInfoScreen() {
           <PrimaryButton testID="cust-info-task-send" label={busy ? t("cust.busy") : t("cust.task.send")} disabled={busy || !text.trim()} onPress={() => void createTask()} />
         </View>
       </Sheet>
-      <Sheet visible={sheet === "ask"} onClose={closeSheet} testID="cust-info-ask-sheet" top={300}>
+      <Sheet visible={ownAi && sheet === "ask"} onClose={closeSheet} testID="cust-info-ask-sheet" top={300}>
         <Text style={[styles.sheetT, { color: c.text }]}>{t("cust.ask.title")}</Text>
         <Text style={[styles.askSub, { color: c.textMuted }]}>{t("cust.ask.sub")}</Text>
         <TextInput

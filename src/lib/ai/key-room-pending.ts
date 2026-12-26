@@ -109,28 +109,55 @@ export const isNonMemberConversation = (conversationId: string | null | undefine
  */
 export async function originRevokedNote(tenantId: string, conversationId: string | null | undefined): Promise<string | null> {
   if (!tenantId || typeof conversationId !== "string" || !conversationId) return null;
-  const c = conversationCreatorOf(conversationId);
-  if (c?.kind === "apiKey") {
-    const db = tenantDb({ tenantId });
-    const k = await db.apiKey.findFirst({ where: { id: c.id }, select: { revokedAt: true, expiresAt: true, mcpEnabledAt: true } });
-    if (!k) return ORIGIN_GONE_NOTE("คีย์ API ที่สร้างรายการนี้ถูกลบไปแล้ว");
-    if (k.revokedAt) return ORIGIN_GONE_NOTE("คีย์ API ที่สร้างรายการนี้ถูกเพิกถอนแล้ว");
-    if (k.expiresAt && k.expiresAt.getTime() <= Date.now()) return ORIGIN_GONE_NOTE("คีย์ API ที่สร้างรายการนี้หมดอายุแล้ว");
-    if (!k.mcpEnabledAt) {
-      const { MCP_CONVERSATION_TITLE } = await import("@/lib/mcp/protocol");
-      const conv = await db.aiConversation.findFirst({ where: { id: conversationId }, select: { title: true } });
-      if (conv?.title?.startsWith(MCP_CONVERSATION_TITLE)) return ORIGIN_GONE_NOTE("คีย์ API ที่สร้างรายการนี้ถูกปิดการใช้กับผู้ช่วยภายนอก (MCP) แล้ว");
+  return (await originRevokedNotes(tenantId, [conversationId])).get(conversationId) ?? null;
+}
+
+/**
+ * H1-R1 ▸ `originRevokedNote` หลายห้องพร้อมกัน (กติกาเดียว อยู่ที่นี่ที่เดียว) — ห้อง → เหตุที่ยืนยันไม่ได้แล้ว · ห้องที่ยังใช้ได้/ไม่ใช่ห้องภายนอก = ไม่อยู่ใน Map ·
+ *   ≤ 3 query ไม่ว่ากี่ห้อง (คีย์ · ชื่อห้องเมื่อมีคีย์ที่ปิด MCP · การเชื่อม OAuth) — ประตู REST เปิดห้องใหม่ทุกคำขอ ⇒ ห้องของคีย์หนึ่งใบมีได้มาก ◂
+ */
+export async function originRevokedNotes(tenantId: string, conversationIds: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const ids = [...new Set(conversationIds.filter((x) => typeof x === "string" && x))];
+  if (!tenantId || ids.length === 0) return out;
+  const db = tenantDb({ tenantId });
+  const keyRooms: { conv: string; keyId: string }[] = [];
+  const memberRooms: string[] = [];
+  for (const conv of ids) {
+    const c = conversationCreatorOf(conv);
+    if (c?.kind === "apiKey") keyRooms.push({ conv, keyId: c.id });
+    else if (c?.kind === "member") memberRooms.push(conv);
+  }
+  if (keyRooms.length > 0) {
+    const keys = await db.apiKey.findMany({ where: { id: { in: [...new Set(keyRooms.map((r) => r.keyId))] } }, select: { id: true, revokedAt: true, expiresAt: true, mcpEnabledAt: true } });
+    const byId = new Map(keys.map((k) => [k.id, k]));
+    const mcpOff: string[] = [];
+    for (const { conv, keyId } of keyRooms) {
+      const k = byId.get(keyId);
+      if (!k) out.set(conv, ORIGIN_GONE_NOTE("คีย์ API ที่สร้างรายการนี้ถูกลบไปแล้ว"));
+      else if (k.revokedAt) out.set(conv, ORIGIN_GONE_NOTE("คีย์ API ที่สร้างรายการนี้ถูกเพิกถอนแล้ว"));
+      else if (k.expiresAt && k.expiresAt.getTime() <= Date.now()) out.set(conv, ORIGIN_GONE_NOTE("คีย์ API ที่สร้างรายการนี้หมดอายุแล้ว"));
+      else if (!k.mcpEnabledAt) mcpOff.push(conv);
     }
-    return null;
+    if (mcpOff.length > 0) {
+      const { MCP_CONVERSATION_TITLE } = await import("@/lib/mcp/protocol");
+      const convs = await db.aiConversation.findMany({ where: { id: { in: mcpOff } }, select: { id: true, title: true } });
+      for (const c of convs) if (c.title?.startsWith(MCP_CONVERSATION_TITLE)) out.set(c.id, ORIGIN_GONE_NOTE("คีย์ API ที่สร้างรายการนี้ถูกปิดการใช้กับผู้ช่วยภายนอก (MCP) แล้ว"));
+    }
   }
-  if (c?.kind === "member") {
-    const g = await prisma.mcpOAuthGrant.findFirst({ where: { tenantId, conversationId }, orderBy: { createdAt: "desc" }, select: { revokedAt: true, createdAt: true } });
-    if (!g) return null;
-    if (g.revokedAt) return ORIGIN_GONE_NOTE("แอปภายนอกที่สร้างรายการนี้ถูกตัดการเชื่อมแล้ว");
-    const { grantTooOld } = await import("@/lib/oauth/grants");
-    if (grantTooOld(g.createdAt)) return ORIGIN_GONE_NOTE("การเชื่อมของแอปภายนอกที่สร้างรายการนี้หมดอายุแล้ว");
+  if (memberRooms.length > 0) {
+    const grants = await prisma.mcpOAuthGrant.findMany({ where: { tenantId, conversationId: { in: memberRooms } }, orderBy: { createdAt: "desc" }, select: { conversationId: true, revokedAt: true, createdAt: true } });
+    const latest = new Map<string, (typeof grants)[number]>();
+    for (const g of grants) if (g.conversationId && !latest.has(g.conversationId)) latest.set(g.conversationId, g);
+    if (latest.size > 0) {
+      const { grantTooOld } = await import("@/lib/oauth/grants");
+      for (const [conv, g] of latest) {
+        if (g.revokedAt) out.set(conv, ORIGIN_GONE_NOTE("แอปภายนอกที่สร้างรายการนี้ถูกตัดการเชื่อมแล้ว"));
+        else if (grantTooOld(g.createdAt)) out.set(conv, ORIGIN_GONE_NOTE("การเชื่อมของแอปภายนอกที่สร้างรายการนี้หมดอายุแล้ว"));
+      }
+    }
   }
-  return null;
+  return out;
 }
 /**
  * ห้องของผู้ช่วยภายนอกเลิกใช้แล้ว (คนลบห้อง · การเชื่อมย้ายไปห้องใหม่) ⇒ ข้อเสนอ/แผนที่ยัง PENDING ของห้องนั้น → REJECTED

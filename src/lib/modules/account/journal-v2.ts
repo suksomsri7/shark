@@ -7,6 +7,7 @@
 //
 // 🔴 ใช้ `tenantDb(ctx)` ไม่ใช่ `prisma` ตรง ๆ — fitness F5.1 นับไฟล์ในโมดูลที่ import prisma (baseline 45 · ratchet ลงอย่างเดียว)
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import { tenantDb } from "@/lib/core/db";
 import type { AccountJournalBook, AccountLedgerType, Prisma } from "@prisma/client";
 import { ledgerRunning, type LedgerRunningRow } from "./coa";
@@ -939,7 +940,7 @@ export async function journalEntryDetail(ctx: JournalCtx, entryId: string, opts:
     createdAt: e.createdAt,
     approvedAt: e.approvedAt,
     approvedById: e.approvedById,
-    approvedByName: e.approvedById ? (approver?.name ?? "คีย์ API / ผู้ช่วย AI") : null,
+    approvedByName: e.approvedById ? (approver?.name ?? (ownAiEnabled() ? "คีย์ API / ผู้ช่วย AI" : "คีย์ API / AI")) : null,
   };
   // audit 1214 A2 ▸ ใบสำคัญเงินเดือน + ผู้ดูไม่มี hr.payroll.read = บรรทัดเดียว · ไม่มีไฟล์แนบ (อาจเป็นสลิป) ◂
   return !opts.showPayroll && (await payrollMatcher(ctx.tenantId, [e]))(e) ? { ...maskPayrollRow(detail), attachments: [] } : detail; // audit 1214 RV3 (M1) ◂

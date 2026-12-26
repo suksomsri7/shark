@@ -6,6 +6,8 @@
 //   แล้วค่อยระดับที่นี่ (`levelVerdict`) · ใช้ 3 ที่: ยื่นเครื่องมือ (service) · runTool · executeProposal/runKind
 // ไฟล์นี้ไม่ import อะไร: tool-access.ts (pure) และ persona.ts ใช้ได้โดยไม่เกิดวงโหลด · ส่วนฐานข้อมูลอยู่ที่ ./access.ts
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ไฟล์ pure ไม่มี import ต่อ — ข้อความตามสวิตช์ ◂
+
 export const ACCESS_LEVELS = ["OFF", "READ", "DRAFT"] as const; // AUTO ไม่มีในรุ่นแรก
 export type AccessLevel = (typeof ACCESS_LEVELS)[number];
 
@@ -98,14 +100,19 @@ const OK: LevelVerdict = { ok: true };
  */
 export function levelVerdict(access: AccessMap, module: string | null, write: boolean): LevelVerdict {
   if (module === null || isAlwaysOn(module)) return OK;
+  // H2-R1 ข้อ 6 ▸ AI ของเราเองปิด: ผู้ถูกจำกัดคือ AI ภายนอกที่ร้านเชื่อม และไม่มีจอ "ตั้งค่าเลขา" บนเว็บ (ตั้งในแอป › ตั้งค่ากิจการ) ◂
+  const own = ownAiEnabled();
   if (!isAiModule(module)) {
+    if (!own) return { ok: false, reason: `ระบบ "${module}" ยังไม่อยู่ในรายการสิทธิ์ของ AI ภายนอก จึงยังให้ AI ภายนอกใช้ไม่ได้ — แจ้งทีมงานได้ที่ศูนย์ช่วยเหลือ` };
     return { ok: false, reason: `ระบบ "${module}" ยังไม่อยู่ในรายการสิทธิ์ของเลขา จึงยังให้เลขาใช้ไม่ได้ — แจ้งทีมงานเลขาได้ที่เมนูช่วยเหลือ` };
   }
   const level = access[module] ?? defaultLevelOf(module);
   if (level === "OFF") {
+    if (!own) return { ok: false, reason: `ร้านปิดไม่ให้ AI ภายนอกใช้ระบบ${MODULE_LABEL_TH[module]} — ถ้าต้องการใช้ ให้เจ้าของร้านเปิดในแอปที่ ตั้งค่ากิจการ › AI ภายนอกทำอะไรได้ในแต่ละระบบ` };
     return { ok: false, reason: `เจ้าของร้านปิดไม่ให้เลขาใช้ระบบ${MODULE_LABEL_TH[module]} — ถ้าต้องการให้ช่วยเรื่องนี้ ให้เจ้าของร้านเปิดที่ ตั้งค่าเลขา › สิทธิ์ต่อระบบ` };
   }
   if (level === "READ" && write) {
+    if (!own) return { ok: false, reason: `ระบบ${MODULE_LABEL_TH[module]} ตั้งไว้ให้ AI ภายนอกดูได้อย่างเดียว จึงเสนอหรือแก้ไขรายการไม่ได้ — เจ้าของร้านปรับเป็น "เสนอให้ยืนยัน" ได้ในแอปที่ ตั้งค่ากิจการ › AI ภายนอกทำอะไรได้ในแต่ละระบบ` };
     return { ok: false, reason: `ระบบ${MODULE_LABEL_TH[module]} ตั้งไว้ให้เลขาดูได้อย่างเดียว จึงเสนอหรือแก้ไขรายการไม่ได้ — เจ้าของร้านปรับเป็น "ร่างให้อนุมัติ" ได้ที่ ตั้งค่าเลขา › สิทธิ์ต่อระบบ` };
   }
   return OK;

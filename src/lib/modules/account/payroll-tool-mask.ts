@@ -61,3 +61,21 @@ function mask(v: unknown, pay: ReadonlySet<string>): unknown {
 export async function withoutPayroll<T>(ctx: { tenantId: string; systemId: string }, value: T): Promise<T> {
   return mask(value, await payrollEntriesIn(ctx, value)) as T;
 }
+
+const leavesOf = (v: unknown): string[] =>
+  typeof v === "string" ? (v && v.length <= 300 ? [v] : []) : Array.isArray(v) ? v.flatMap(leavesOf) : isObj(v) ? Object.values(v).flatMap(leavesOf) : [];
+
+/**
+ * H2-R3c ▸ ข้อความของข้อเสนอ (สรุป · หัว · ข้อผิดพลาดที่บอกยอด) → ที่แอปซึ่งไม่ได้รับอนุญาตเรื่องเงินเดือนเห็นได้
+ *   หัวอย่างเดียวบอกไม่ได้ว่าเป็นใบเงินเดือน (ไม่มีเลขใบ) ⇒ ตัดสินจาก `refs` (รหัสที่ส่งมา + แถว statement ที่รหัสนั้นชี้: คำอธิบาย/ใบที่ผูก) และทุกบรรทัดของข้อความ
+ *   รวมเป็นแถวเดียวกัน — ตัวใดตัวหนึ่งเป็นเงินเดือน = ปิดทุกข้อความใน `shown` ◂
+ */
+export async function proposalWithoutPayroll<T extends Record<string, string>>(ctx: { tenantId: string; systemId: string }, refs: unknown, shown: T): Promise<T> {
+  const ids = leavesOf(refs);
+  const lines = ids.length
+    ? await tenantDb(ctx).accountBankStatementLine.findMany({ where: { systemId: ctx.systemId, id: { in: ids } }, select: { description: true, matchedEntryId: true, suggestedEntryId: true } })
+    : [];
+  const clues = [...ids, ...lines.flatMap((l) => leavesOf(l)), ...Object.values(shown).flatMap((t) => t.split("\n"))];
+  const masked = (await withoutPayroll(ctx, { ...Object.fromEntries(clues.map((t, i) => [`clue${i}`, t])), ...shown })) as Record<string, string>;
+  return Object.fromEntries(Object.keys(shown).map((k) => [k, masked[k]])) as T;
+}

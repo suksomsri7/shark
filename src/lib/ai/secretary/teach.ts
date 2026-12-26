@@ -17,14 +17,17 @@ import { prisma, tenantDb } from "@/lib/core/db";
 import { isPhonePlaceholderEmail } from "@/lib/core/phone-auth";
 import { logOps } from "@/lib/core/ops";
 import * as crmSvc from "@/lib/modules/crm";
-import { memberToolOps } from "@/lib/modules/member/api/tools";
-import { posToolOps } from "@/lib/modules/pos/api/tools";
-import { accountToolOps } from "../account-ops";
+import { memberToolOps, summarizeMemberPayload, unseenMemberIds } from "@/lib/modules/member/api/tools"; // H2-R3 (ก4) ◂
+import { posToolOps, summarizePosPayload } from "@/lib/modules/pos/api/tools"; // H2-R3 (ก4) ◂
+import { accountFenceFacts, accountToolOps, fillDocVatDefaults, summarizeAccountOp, unseenAccountIds } from "../account-ops"; // H2-R1 · H2-R2 (S4) ◂
+import { cardText, safeCardSummary } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
+import { detailLines, IdNameMap } from "@/lib/api/payload-detail"; // H2-R3 (ก4) ◂
+import { DESTRUCTIVE_KINDS } from "../kind-tables"; // H2-R2 (M3) ◂
 import { actorProblem, type AiMemberActor } from "../actor";
 import { contactDataRefusal, findContactData } from "../contact-data";
-import { canForgetMemory, canSeeMemory, memoryAuthorOf, memorySightOf, type ConvCtx } from "../conversation-owner";
+import { canForgetMemory, canSeeMemory, conversationCreatorOf, memoryAuthorOf, memorySightOf, type ConvCtx } from "../conversation-owner";
 import { canActOnApproval } from "../conversations";
-import { kanbanToolOps } from "../kanban-ops";
+import { kanbanToolOps, summarizeKanbanPayload, unseenInKanbanEdit } from "../kanban-ops";
 import { MEMORY_PENDING, rememberFact } from "../memory";
 import { CARD_BODY_MAX } from "../proposals-batch-b";
 import { isHrPrivateProposal } from "./hr-private"; // HRAPI-FINAL-FIX (N6) ◂
@@ -41,6 +44,7 @@ const MSG = {
   empty: "บอกเหตุผลที่ตีกลับสั้น ๆ ก่อน เลขาจะได้แก้ให้ถูก",
   not_editable: "แก้ก่อนอนุมัติได้เฉพาะงานของระบบบัญชี บอร์ดงาน สมาชิก CRM และขายหน้าร้าน — งานนี้ให้ตีกลับแล้วสั่งใหม่",
   invalid: "ข้อมูลที่แก้ไม่ถูกต้อง",
+  unseen: "ไม่พบรายการที่อ้างถึง",
   forbidden: "บัญชีนี้ยกเลิกข้อเสนอนี้ไม่ได้ — ต้องเป็นผู้ที่มีสิทธิ์ยืนยันรายการนี้",
 } as const;
 
@@ -243,6 +247,93 @@ export function validateProposalInput(kind: string, input: unknown): { ok: true;
 
 const RESERVED_TOP = new Set(["opId", "input", "params", "systemId", "_edited", "requestedByUserId"]);
 
+/**
+ * H2-R3 (ก4) ▸ คนที่จะอ่านการ์ดหลังแก้: คนที่แก้ + เจ้าของห้อง/สมาชิกห้อง — ชื่อแถวที่คนใดคนหนึ่งมองไม่เห็นไม่ขึ้นการ์ด
+ *   (ใบของพนักงานที่เจ้าของร้านแก้ ต้องไม่เผยลูกค้าของทีมอื่นให้พนักงานคนนั้น) ◂
+ */
+async function cardViewers(ctx: ConvCtx, actor: AiMemberActor, conversationId: string): Promise<{ userId: string; role: AiMemberActor["membership"]["role"]; unitAccess: string[]; permissions: Record<string, unknown> }[]> {
+  const room = await tenantDb({ tenantId: ctx.tenantId }).aiRoom.findFirst({ where: { conversationId }, select: { members: { select: { userId: true } } } });
+  const creator = conversationCreatorOf(conversationId);
+  const others = new Set([...(room?.members ?? []).map((m) => m.userId), ...(creator?.kind === "member" ? [creator.id] : [])]);
+  others.delete(actor.userId);
+  const rows = others.size ? await tenantDb({ tenantId: ctx.tenantId }).membership.findMany({ where: { tenantId: ctx.tenantId, userId: { in: [...others] } }, select: { userId: true, role: true, unitAccess: true, permissions: true } }) : [];
+  const m = actor.membership;
+  return [
+    { userId: actor.userId, role: m.role, unitAccess: m.unitAccess, permissions: m.permissions },
+    ...rows.map((x) => ({ userId: x.userId, role: x.role, unitAccess: Array.isArray(x.unitAccess) ? (x.unitAccess as string[]) : [], permissions: (x.permissions ?? {}) as Record<string, unknown> })),
+  ];
+}
+
+/** ค่าที่เปลี่ยนไป (ใบไม้ของช่องที่แก้) ในรูปข้อความ — ใช้คัดบรรทัดเดิมที่ค้างค่าเก่าทิ้ง */
+function staleValues(before: Record<string, unknown>, after: Record<string, unknown>): string[] {
+  const leaves = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap(leaves) : isRec(v) ? Object.values(v).flatMap(leaves) : v === null || v === undefined || typeof v === "boolean" ? [] : [cardText(v)]);
+  const keep = new Set(leaves(after));
+  return Object.keys(after).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k])).flatMap((k) => leaves(before[k])).filter((x) => x && !keep.has(x));
+}
+
+const isIdKey = (k: string): boolean => k === "id" || /Ids?$/.test(k);
+/**
+ * ส่วนของช่องที่แก้ซึ่งเป็น **ค่าใหม่จริง** — รหัสที่ใบเดิมอ้างไว้แล้ว **ในช่องชื่อเดียวกัน** ตัดออก (คนที่เสนอเป็นคนอ้าง ไม่ใช่คนแก้) ·
+ *   ค่าในช่องอื่น (หมายเหตุ รายละเอียด) ไม่นับเป็นของเดิม — ไม่งั้นฝากรหัสไว้ในช่องข้อความก่อนแล้วแก้อีกครั้งก็ข้ามด่านได้
+ */
+function addedValues(before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown> {
+  const old = new Set<string>(); // "<ชื่อช่อง>\u0000<รหัส>"
+  const note = (v: unknown, key: string): void => {
+    if (typeof v === "string") { if (isIdKey(key)) old.add(`${key}\u0000${v}`); }
+    else if (Array.isArray(v)) for (const x of v) note(x, key);
+    else if (isRec(v)) for (const [k, x] of Object.entries(v)) note(x, k);
+  };
+  note(before, "");
+  const prune = (v: unknown, key: string): unknown =>
+    typeof v === "string" ? (old.has(`${key}\u0000${v}`) ? undefined : v)
+    : Array.isArray(v) ? v.map((x) => prune(x, key)).filter((x) => x !== undefined)
+    : isRec(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, prune(x, k)]).filter(([, x]) => x !== undefined))
+    : v;
+  return prune(Object.fromEntries(Object.entries(after).filter(([k, v]) => JSON.stringify(before[k]) !== JSON.stringify(v))), "") as Record<string, unknown>;
+}
+
+/**
+ * Q2 (รวม B2) ▸ แก้ใบให้ชี้ของที่ **คนแก้** มองไม่เห็น = ปฏิเสธ (คนนั้นทำเองบนจอไม่ได้) — ตอบเหมือนรหัสที่ไม่มีจริง · ตัวตัดสินการมองเห็นของแต่ละโมดูลเอง ·
+ *   ขายหน้าร้านไม่มีของที่มองเห็นรายคนในช่องที่แก้ได้ (ปลายทางอยู่ใน path ซึ่งแก้ไม่ได้) ◂
+ */
+async function pointsAtUnseen(tenantId: string, actor: AiMemberActor, kind: string, op: ApiOp, systemId: string, added: Record<string, unknown>): Promise<boolean> {
+  if (Object.keys(added).length === 0) return false;
+  const { role, unitAccess, permissions } = actor.membership;
+  const viewer = { userId: actor.userId, role, unitAccess, permissions };
+  if (kind.startsWith("account.")) return (await unseenAccountIds(op.id, actor.membership, added, tenantId, systemId)).length > 0;
+  if (kind.startsWith("kanban.")) return (await unseenInKanbanEdit(op.id, { userId: actor.userId, membership: actor.membership }, added, tenantId, systemId)) !== null;
+  if (kind.startsWith("member.")) return (await unseenMemberIds(viewer, added, tenantId, systemId)).length > 0;
+  if (kind.startsWith("crm.")) return (await crmSvc.crmApi.unseenCrmIds(viewer, added, tenantId, systemId)).length > 0;
+  return false;
+}
+
+/**
+ * H2-R3 (ก4) ▸ คำสรุปของงานที่ไม่ใช่บัญชีหลังแก้ = ตัวสร้างคำสรุปของโมดูลนั้นเอง (ตัวเดียวกับตอนเสนอ) จากค่าที่แก้แล้ว ·
+ *   โมดูล/แถวที่สร้างไม่ได้ = ชื่องาน + ทุกช่องของค่าใหม่ — ไม่มีทางไหนคงบรรทัดที่ขัดกับค่าที่จะลงมือ ◂
+ */
+async function rebuiltSummary(ctx: ConvCtx, actor: AiMemberActor, row: { kind: string; summary: string; conversationId: string }, op: ApiOp, payload: Record<string, unknown>, before: Record<string, unknown>, input: Record<string, unknown>): Promise<string> {
+  const systemId = typeof payload.systemId === "string" ? payload.systemId : "";
+  const params = Object.fromEntries(Object.entries(isRec(payload.params) ? payload.params : {}).filter((e): e is [string, string] => typeof e[1] === "string"));
+  const p = { opId: op.id, input, params, systemId };
+  let text: string | null = null;
+  try {
+    if (row.kind.startsWith("crm.")) text = await crmSvc.crmApi.summarizeCrmPayload(ctx.tenantId, await cardViewers(ctx, actor, row.conversationId), p);
+    else if (row.kind.startsWith("member.")) text = await summarizeMemberPayload(ctx.tenantId, await cardViewers(ctx, actor, row.conversationId), p);
+    else {
+      const m = actor.membership;
+      const head = row.kind.startsWith("kanban.") ? await summarizeKanbanPayload(ctx.tenantId, (await cardViewers(ctx, actor, row.conversationId)).map(({ userId, ...membership }) => ({ userId, membership })), p) : row.kind.startsWith("pos.") ? await summarizePosPayload(ctx.tenantId, { userId: actor.userId, role: m.role, unitAccess: m.unitAccess, permissions: m.permissions }, p) : null;
+      // ตัวสร้างของสองโมดูลนี้ให้บรรทัดเดียว — บรรทัดถัดไปของใบเดิม (ถ้ามี) คงไว้เฉพาะที่ไม่มีค่าเก่า
+      //   การ์ดจากแชท (Q6) สร้างครบทุกบรรทัดเองแล้ว ⇒ ไม่ต่อของเดิม
+      const stale = staleValues(before, input);
+      const cut = row.summary.lastIndexOf(" (แก้แล้ว: ");
+      if (head) text = op.id === "cards.fromChat" ? head : [head, ...(cut >= 0 ? row.summary.slice(0, cut) : row.summary).split("\n").slice(1).filter((l) => !stale.some((v) => l.includes(v)))].join("\n");
+    }
+  } catch (e) {
+    await logOps("WARN", "ai", "secretary.teach: สร้างคำสรุปใหม่หลังแก้ไม่สำเร็จ — ใช้รายละเอียดจากค่าที่แก้แทน", { tenantId: ctx.tenantId, detail: String(e).slice(0, 300) }).catch(() => {});
+  }
+  return safeCardSummary(text ?? [op.label, ...detailLines({ ...params, ...input }, new IdNameMap()).map((d) => `${d.label}: ${d.value}`)].join("\n"), { ...payload, input }, row.kind.startsWith("crm."));
+}
+
 export async function editProposal(
   ctx: ConvCtx,
   proposalId: string,
@@ -265,38 +356,49 @@ export async function editProposal(
   const checked = validateProposalInput(row.kind, merged);
   if (!checked.ok) return { ok: false, error: checked.error, message: checked.message };
 
+  if (typeof payload.systemId === "string" && (await pointsAtUnseen(ctx.tenantId, actor, row.kind, op, payload.systemId, addedValues(before, isRec(checked.input) ? checked.input : merged)))) {
+    return { ok: false, error: "invalid", message: `${MSG.invalid} — ${MSG.unseen}` };
+  }
+
   const prevEdited = isRec(payload._edited) ? payload._edited : null;
   const next: Record<string, unknown> = { ...payload, input: merged };
   // ช่องที่ทะเบียนแตกไว้ชั้นบนของ payload (การ์ดแสดงผล) ให้ตรงกับ input ใหม่
   for (const k of Object.keys(patch)) if (k in payload && !RESERVED_TOP.has(k)) next[k] = merged[k];
   next._edited = { at: new Date().toISOString(), byUserId: actor.userId, before: prevEdited && "before" in prevEdited ? prevEdited.before : before };
 
-  // สรุปบนการ์ด: patch เปลี่ยน title/name ⇒ แทนค่าเดิมในสรุป (ไม่พบค่าเดิม = ต่อท้าย "แก้เป็น")
-  const field = typeof patch.title === "string" ? "title" : typeof patch.name === "string" ? "name" : null;
-  let summary: string | null = null;
   const cap = Math.max(SUMMARY_MAX, row.summary.length + 600); // สรุปเดิมที่ยาวกว่าเพดานไม่ถูกตัดท้ายเพราะการแก้
-  if (field) {
-    const oldVal = typeof before[field] === "string" ? (before[field] as string) : "";
-    const newVal = oneLine(patch[field] as string, 300);
-    summary = (oldVal && row.summary.includes(oldVal) ? row.summary.split(oldVal).join(newVal) : `${row.summary} · แก้เป็น: ${newVal}`).slice(0, cap);
-  }
   // S1.14 R-S1.14i ▸ ผู้อนุมัติเห็นว่าแก้อะไร: ต่อท้าย "(แก้แล้ว: <ช่อง>=<ค่า> …)" ของช่องที่ค่าเปลี่ยนจากต้นฉบับ (แทนวงเล็บเดิมของการแก้ครั้งก่อน) ◂
   const original = isRec(next._edited) && isRec((next._edited as Record<string, unknown>).before) ? ((next._edited as Record<string, unknown>).before as Record<string, unknown>) : before;
   const changed = Object.keys(merged).filter((k) => JSON.stringify(merged[k]) !== JSON.stringify(original[k]));
+  let base: string; // N3: สร้างใหม่ทุกครั้ง = ไม่มีวงเล็บของการแก้ครั้งก่อนค้าง (แก้ซ้ำ = ไม่ซ้อน · แก้กลับเป็นค่าเดิม = ไม่มีวงเล็บ)
+  // H2-R1 ข้อ 2 ▸ งานบัญชี: คำสรุป/ยอดเด่นมาจาก payload ⇒ คิดใหม่จากค่าที่แก้ (ไม่งั้นการ์ดแสดงยอดเดิม แต่ลงมือด้วยยอดใหม่) ◂
+  // H2-R2 (S4 · M3) ▸ คิดใหม่ **ทุกครั้งที่แก้** (รวมแก้กลับเป็นค่าเดิม) และทั้งรั้ว: ยอด · กลับไม่ได้ · เดือนที่ยื่นแล้ว · คำเตือน · ชั้นยืนยัน —
+  //   ตัวสร้างเดียวกับตอนเสนอ · ส่วนที่ไม่ขึ้นกับค่าที่แก้ (ผู้ถาม วงเงินผู้ถาม ที่มา ชุด) คงเดิม ◂
+  let risk: "NORMAL" | "DESTRUCTIVE" | null = null;
+  if (row.kind.startsWith("account.") && typeof payload.systemId === "string") {
+    const params = Object.fromEntries(Object.entries(isRec(payload.params) ? payload.params : {}).filter((e): e is [string, string] => typeof e[1] === "string"));
+    const { acknowledge: _ack, ...real } = (await fillDocVatDefaults(op.id, ctx.tenantId, payload.systemId, merged)) as Record<string, unknown>; // = input ที่จะลงมือจริง
+    void _ack;
+    const prefix = isRec(payload._fence) && isRec(payload._fence.batch) ? /^(.{1,300}?) — /.exec(row.summary)?.[1] : undefined; // ใบในชุด: หัวข้อของรายการนำหน้าคำสรุป (proposeBatch)
+    base = `${prefix ? `${prefix} — ` : ""}${await summarizeAccountOp(op.id, real, params, ctx.tenantId, payload.systemId, await cardViewers(ctx, actor, row.conversationId))}`;
+    const facts = await accountFenceFacts(op.id, real, params, ctx.tenantId, payload.systemId);
+    const { amountUnknown: _old, ...kept } = isRec(payload._fence) ? payload._fence : {};
+    void _old;
+    next._fence = { ...kept, ...facts.fence };
+    risk = facts.twoStep || DESTRUCTIVE_KINDS.has(row.kind) ? "DESTRUCTIVE" : "NORMAL";
+  } else base = await rebuiltSummary(ctx, actor, row, op, payload, before, isRec(checked.input) ? checked.input : merged);
+  let summary = base;
   if (changed.length > 0) {
-    const show = (v: unknown) => oneLine(typeof v === "string" ? v : JSON.stringify(v) ?? "", 40);
-    const note = ` (แก้แล้ว: ${changed.slice(0, 5).map((k) => `${k}=${show(merged[k])}`).join(" · ")}${changed.length > 5 ? " …" : ""})`;
-    const cur = summary ?? row.summary;
-    const cut = cur.lastIndexOf(" (แก้แล้ว: ");
-    const base = cut >= 0 ? cur.slice(0, cut) : cur; // N3: ตัดวงเล็บของการแก้ครั้งก่อนทิ้งเสมอ (แก้ซ้ำ = ไม่ซ้อน)
-    summary = `${base.slice(0, Math.max(0, cap - note.length))}${note}`;
+    const show = (v: unknown) => cardText(typeof v === "string" ? v : (JSON.stringify(v) ?? "")).slice(0, 40);
+    const note = ` (แก้แล้ว: ${changed.slice(0, 5).map((k) => `${cardText(k)}=${show(merged[k])}`).join(" · ")}${changed.length > 5 ? " …" : ""})`;
+    summary = `${base.slice(0, Math.max(0, Math.max(cap, base.length + note.length) - note.length))}${note}`;
   }
   const res = await tenantDb({ tenantId: ctx.tenantId }).aiProposal.updateMany({
     where: { id: row.id, status: "PENDING" },
-    data: { payload: next as never, ...(summary ? { summary } : {}) },
+    data: { payload: next as never, summary, ...(risk ? { risk } : {}) },
   });
   if (res.count !== 1) return { ok: false, error: "not_pending", message: MSG.not_pending };
-  return { ok: true, payload: next, summary: summary ?? row.summary };
+  return { ok: true, payload: next, summary };
 }
 
 // ─────────────────────────────── ความจำที่รอเจ้าของยืนยัน ───────────────────────────────

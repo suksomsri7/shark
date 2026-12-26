@@ -20,6 +20,7 @@ if (!FORCED && !existsSync(NOTIFY)) { console.log(`⏭️  ${LABEL}: ยัง�
 try { process.loadEnvFile(process.env.QC_ENV_FILE ?? ".env.qc-sec"); } catch { /* */ }
 if (!new URL(process.env.DATABASE_URL ?? "").hostname.toLowerCase().startsWith(SEC_HOST)) { console.error(`🔴 ${LABEL}: env file เปลี่ยน DATABASE_URL — หยุด`); process.exit(4); }
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 type Sev = "CRITICAL" | "MAJOR" | "MINOR"; type Res = "PASS" | "FAIL" | "SKIP";
 const cks: { id: string; res: Res; sev: Sev; why: string }[] = [];
 const chk = (id: string, name: string, ok: boolean, detail = "", sev: Sev = "CRITICAL") => { cks.push({ id, res: ok ? "PASS" : "FAIL", sev, why: detail }); console.log(`  ${ok ? "✅" : "❌"} [${id}] ${name}${!ok && detail ? ` — ${detail}` : ""}`); };

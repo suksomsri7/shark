@@ -12,6 +12,7 @@
 //   → ถ้าเจ้าของร้านเปิด `settings.crm.ai.chatSummary` และมีเครดิต ⇒ สรุปห้องด้วย AI ลง `aiSummary` ของกิจกรรมใบนั้น
 //     (ไม่ใช่ข้อเสนอ: ไม่มีคนในลูป · ล้ม/ไม่มีเครดิต = กิจกรรมยังเกิดตามปกติ แค่ไม่มีสรุป)
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1 ◂
 import { prisma } from "@/lib/core/db";
 import * as crm from "@/lib/modules/crm";
 import * as chat from "@/lib/modules/chat";
@@ -213,6 +214,7 @@ export async function onChatConversationStatus(evt: BridgeEvent, deps?: { ai?: A
   // ── สรุปด้วย AI (ไม่บังคับ · ค่าเริ่มต้นปิด) ──
   const sys = await prisma.appSystem.findFirst({ where: { id: hit.systemId, tenantId: evt.tenantId, type: "CRM" }, select: { settings: true } });
   if (crm.parseCrmSettings(sys?.settings ?? null).ai.chatSummary !== true) return;
+  if (!ownAiEnabled()) return; // H1 ▸ ก่อน canSpend (ตัวนั้นเปิดกระเป๋าเครดิตให้ร้าน = เขียน) ◂
   if (!(await canSpend(evt.tenantId))) return; // เครดิตหมด = กิจกรรมยังอยู่ แค่ไม่มีสรุป (ไม่เรียกโมเดล)
   const ai = deps?.ai ?? resolveProvider();
   if (!ai) return;

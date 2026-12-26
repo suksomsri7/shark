@@ -10,6 +10,7 @@
 //     การ์ด "ปัญหาแก้แล้วหรือยัง" = ขั้น AWAITING_CONFIRM (เดิม status PENDING) · ช่องพิมพ์มีปุ่ม + ข้างหน้า = แผ่นแนบ รูปภาพ/ถ่ายรูป/ไฟล์ (SecAttach
 //     → POST secretary/support/attachments · ส่วนตัว) แทน HelpAttach (รูปอย่างเดียว) · ไฟล์ไปกับ reply เป็น `files:[{id,name}]`
 // ข้อความผ่าน i18n (help.*) · สีจากธีม · สเกล R-UI1
+import { useOwnAi } from "@/src/lib/own-ai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -106,7 +107,8 @@ export default function SecretaryHelpCaseScreen() {
     }, [load]),
   );
 
-  const roomId = kase?.roomId ?? null;
+  const ownAi = useOwnAi();
+  const roomId = ownAi ? (kase?.roomId ?? null) : null; // ใบ H3: AI ของเราปิด = ไม่มีห้องงานเลขาให้เปิด
   useEffect(() => {
     setRoomTitle(null);
     if (!roomId) return;

@@ -19,6 +19,7 @@
 // 🔴 AI (สรุป/ร่างคำตอบ): prompt ภาษาอังกฤษ · ส่งเฉพาะคะแนน/ข้อความรีวิว/ชื่อบริการ (ตัดตัวเลขยาวที่อาจเป็นเบอร์)
 //    ไม่ส่งชื่อ/เบอร์/อีเมลลูกค้าเลย · SHARK_AI_MOCK=1 = MockProvider · ไม่มีผู้ให้บริการ = สรุปจากข้อมูลตรง ๆ
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1 ◂
 import { Prisma, type ReviewStatus } from "@prisma/client";
 import { z } from "zod";
 import { randomToken, sha256 } from "@/lib/core/hash";
@@ -1161,7 +1162,7 @@ export async function summarize(
   let strengths = good.length ? excerpt(good[0]!.body) : rows.length ? "ยังไม่มีรีวิว 4–5 ดาวที่เขียนข้อความในเดือนนี้" : "ยังไม่มีรีวิวในเดือนนี้";
   let frequent = low.length ? `${excerpt(low.find((r) => r.body)?.body ?? "คะแนนต่ำ", 40)} (${low.length} ครั้ง)` : rows.length ? "ยังไม่มีเรื่องที่ลูกค้าติซ้ำ" : "ยังไม่มีรีวิวในเดือนนี้";
 
-  if (rows.length > 0 && (await canSpend(ctx.tenantId).catch(() => false))) {
+  if (ownAiEnabled() && rows.length > 0 && (await canSpend(ctx.tenantId).catch(() => false))) {
     const provider = resolveProvider("fast");
     if (provider) {
       const svcIds = [...new Set(rows.map((r) => r.serviceId).filter((x): x is string => !!x))];
@@ -1201,7 +1202,7 @@ export async function draftReply(ctx: MemberCtx, actor: MemberActor, reviewId: s
   if (row.status === "REQUESTED") throw new MemberInputError("ลูกค้ายังไม่ได้ส่งรีวิวนี้ — ยังไม่มีอะไรให้ร่างคำตอบ");
   const settings = await getReviewSettings(ctx);
   const fallback = row.rating <= settings.escalateBelow ? `ต้องขออภัยในประสบการณ์ที่ไม่ประทับใจค่ะ ทางร้านรับเรื่องไว้แล้วและจะปรับปรุงให้ดีขึ้น — ${settings.replyTemplate}` : settings.replyTemplate;
-  if (!(await canSpend(ctx.tenantId).catch(() => false))) return { text: fallback, ai: false };
+  if (!ownAiEnabled() || !(await canSpend(ctx.tenantId).catch(() => false))) return { text: fallback, ai: false }; // H1 ▸ สวิตช์ก่อน canSpend ◂
   const provider = resolveProvider("fast");
   if (!provider) return { text: fallback, ai: false };
   const svc = row.serviceId ? await prisma.bookingService.findFirst({ where: { id: row.serviceId, tenantId: ctx.tenantId }, select: { name: true } }) : null;

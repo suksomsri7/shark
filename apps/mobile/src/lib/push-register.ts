@@ -6,6 +6,7 @@ import Constants from "expo-constants";
 import { Platform } from "react-native";
 import { api } from "@/src/api/client";
 import { calActionOf, handleCalAction, registerCalCategories } from "@/src/lib/cal-notify";
+import { getOwnAi, isHiddenWhenOff } from "@/src/lib/own-ai-core";
 
 // 🔴 projectId ต้องอ่านจาก app.json เสมอ ห้ามพิมพ์ซ้ำในโค้ด (บทเรียน 22 ส.ค.)
 // เดิมฮาร์ดโค้ด `c24ec712-…` = โปรเจกต์ของบัญชี @siamdive ที่เลิกใช้ไปตั้งแต่ย้ายบัญชี 20 ส.ค.
@@ -100,7 +101,12 @@ export function customerPushReason(v: unknown): CustomerPushReason | null {
 const SYS_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 /** data.link ของ push → เส้นทางในแอปเลขา · ไม่ใช่ลิงก์ของเลขา = null (pure) · `systemId` = data.systemId (ห้องลูกค้าเท่านั้น) */
-export function secretaryRouteFromLink(link: unknown, systemId?: unknown): string | null {
+export function secretaryRouteFromLink(link: unknown, systemId?: unknown, ownAi: boolean = true): string | null {
+  const r = routeFromLink(link, systemId);
+  // ใบ H3: AI ของเราปิด ⇒ ลิงก์เก่าไปจอที่ซ่อน (ห้องเลขา/งานประจำ ฯลฯ) = หน้าแรก "/"
+  return !ownAi && r && isHiddenWhenOff(r) ? "/" : r;
+}
+function routeFromLink(link: unknown, systemId?: unknown): string | null {
   if (typeof link !== "string") return null;
   const s = link.trim();
   if (!s.startsWith("/") || s.startsWith("//") || s.includes("\\")) return null;
@@ -133,6 +139,30 @@ export function secretaryRouteFromLink(link: unknown, systemId?: unknown): strin
   return null;
 }
 
+/** ปลายทางของใบนี้ขึ้นกับสวิตช์ AI ของเราไหม (ห้องเลขา/งานประจำ/ห้องแชท AI เก่า) — ปุ่มลัดปฏิทินและลิงก์อื่น = ไม่ขึ้น */
+export function pushNeedsOwnAi(resp: Notifications.NotificationResponse): boolean {
+  if (calActionOf(resp?.actionIdentifier)) return false;
+  const data = (resp?.notification?.request?.content?.data ?? {}) as { link?: unknown; systemId?: unknown };
+  const r = routeFromLink(data.link, data.systemId);
+  return r ? isHiddenWhenOff(r) : conversationIdFromNotification(resp) !== null;
+}
+
+/** H3-R1: แตะแจ้งเตือนก่อน /me ตอบ = ยังไม่รู้ค่าสวิตช์ ⇒ พักเฉพาะใบที่ปลายทางขึ้นกับสวิตช์ แล้วเปิดเมื่อ auth พร้อม (`ready()`) */
+export function makePushWaiter(open: (resp: Notifications.NotificationResponse) => void): { tap: (resp: Notifications.NotificationResponse) => void; ready: () => void } {
+  let known = false;
+  const waiting: Notifications.NotificationResponse[] = [];
+  return {
+    tap: (resp) => {
+      if (!known && pushNeedsOwnAi(resp)) waiting.push(resp);
+      else open(resp);
+    },
+    ready: () => {
+      known = true;
+      for (const resp of waiting.splice(0)) open(resp);
+    },
+  };
+}
+
 export type SecretaryPushDeps = {
   activeTenantId: string | null;
   tenantIds: readonly string[];
@@ -152,7 +182,7 @@ export function handleSecretaryPush(resp: Notifications.NotificationResponse, de
     const k = `${resp.notification?.request?.identifier ?? ""}#${resp.actionIdentifier}`;
     if (handledPush.has(k)) return true;
     const ok = handleCalAction(resp, (link) => {
-      const href = secretaryRouteFromLink(link);
+      const href = secretaryRouteFromLink(link, undefined, getOwnAi());
       if (!href) return;
       const tid = (resp.notification.request.content.data as { tenantId?: unknown } | undefined)?.tenantId;
       void (async () => {
@@ -168,7 +198,7 @@ export function handleSecretaryPush(resp: Notifications.NotificationResponse, de
     if (ok) return true;
   }
   const data = (resp?.notification?.request?.content?.data ?? {}) as { link?: unknown; tenantId?: unknown; systemId?: unknown };
-  const href = secretaryRouteFromLink(data.link, data.systemId);
+  const href = secretaryRouteFromLink(data.link, data.systemId, getOwnAi());
   if (!href) return false;
   const key = resp.notification.request.identifier ?? "";
   if (key) {

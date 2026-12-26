@@ -13,7 +13,7 @@
 
 import { crmApi } from "@/lib/modules/crm";
 import { createProposal, type ProposalKind } from "./proposals";
-import { summaryHead } from "./summary-head";
+import { headForCaller } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { actorProblem, aiActorMembership, aiActorUserId, keyPermissions } from "./actor";
 import { hrHiddenFrom } from "./tools-hr"; // HRAPI-INT-3 (X1) ◂
@@ -51,9 +51,9 @@ export function crmTools(): AiTool[] {
       if (!ctx.conversationId) return JSON.stringify({ error: "ต้องอยู่ในบทสนทนาก่อนจึงจะเสนอการกระทำได้" });
       const p = await createProposal(
         { tenantId: ctx.tenantId },
-        { conversationId: ctx.conversationId, kind: outcome.kind as ProposalKind, summary: outcome.summary, payload: outcome.payload },
+        { conversationId: ctx.conversationId, kind: outcome.kind as ProposalKind, summary: outcome.summary, payload: outcome.payload, linesBuilt: true },
       );
-      return JSON.stringify({ proposalId: p.id, summary: summaryHead(outcome.summary), waiting: pendingConfirmation });
+      return JSON.stringify({ proposalId: p.id, summary: headForCaller(ctx, outcome), waiting: pendingConfirmation });
     },
     };
   });

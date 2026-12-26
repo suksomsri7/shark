@@ -10,6 +10,7 @@
 //   B27 แชททีม ▸ เปิดจาก ⚙ ในห้องแชท 1:1 · บทบาท 3 ทาง: คุยอย่างเดียว / พนักงาน / ผู้จัดการ (MANAGER ตั้งได้ 2 ทางแรก)
 //     คุยอย่างเดียว = STAFF ไม่มีสิทธิ์ระบบ/สาขา (staff DTO `chatOnly`) · บันทึก = PUT secretary/team/members/[id]/chat-only · ซ่อนสาขา/กริดสิทธิ์ ◂
 import { useCallback, useMemo, useRef, useState } from "react";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -103,6 +104,8 @@ export default function StaffPermissionScreen() {
     }, [load, activeTenantId]),
   );
 
+  const ownAi = useOwnAi();
+  // H3-R1: คงแถว `ai` เสมอ — คีย์ ai.chat.send ยังเป็นด่านเชื่อม/อนุมัติ/ตีกลับของ AI ภายนอก และตอนลดบทบาทต้องส่ง ai: OFF · ปิด AI ของเรา = เปลี่ยนแค่ป้าย (LevelGrid)
   const modules = useMemo(() => gridModules(access, person?.levels ?? {}), [access, person]);
   // ใครแก้ได้: OWNER แก้ทุกคนยกเว้นเจ้าของ/ตัวเอง · MANAGER แก้ได้เฉพาะพนักงาน (เซิร์ฟเวอร์ตรวจซ้ำ)
   const editable = !!person && !person.me && person.role !== "OWNER" && (owner || (actorRole === "MANAGER" && person.role === "STAFF"));
@@ -277,7 +280,7 @@ export default function StaffPermissionScreen() {
                 onChange={(m, l) => setForm((f) => (f ? { ...f, levels: { ...f.levels, [m]: l } } : f))}
               />
             </View>
-            <Text style={[styles.foot, { color: c.textMuted }]}>{t("perm.foot", { name })}</Text>
+            <Text style={[styles.foot, { color: c.textMuted }]}>{t(ownAi ? "perm.foot" : "ownai.perm.foot", { name })}</Text>
               </>
             )}
 
@@ -307,7 +310,7 @@ export default function StaffPermissionScreen() {
 
       <Sheet visible={!!confirm} onClose={() => setConfirm(null)} testID="perm-confirm" top={470}>
         <Text style={[styles.sh, { color: c.text }]}>{t(ct.title, { name })}</Text>
-        <Text style={[styles.sb, { color: c.textMuted }]}>{t(ct.body)}</Text>
+        <Text style={[styles.sb, { color: c.textMuted }]}>{t(confirm === "remove" && !ownAi ? "ownai.perm.removeBody" : ct.body)}</Text>
         <View style={styles.acts}>
           <Pressable testID="perm-confirm-no" accessibilityRole="button" onPress={() => setConfirm(null)} style={[glassStyle(c, size.iconBtn / 2), styles.btn]}>
             <Text style={[styles.btnT, { color: c.text }]}>{t("perm.keep")}</Text>

@@ -4,6 +4,7 @@
 //   → เพดานอัตรา (`withRateLimit` · ทุกเส้นเขียน) → body (zod `.strict()` · คีย์ที่ไม่รู้จัก เช่น now/userId/tenantId ⇒ 400) → lib ตัวเดียวกับเว็บ → DTO
 // 🔴 ตัวตน/ร้าน/เวลา มาจากด่านเท่านั้น (โทเค็น + x-tenant-id + นาฬิกาเซิร์ฟเวอร์) — ห้ามรับจาก body/query
 // รูปตอบล้มเหลว = `{ error: code, message: "<ไทย>" }` (กติกาข้อ 6) · 429 มี `retryAfterSec` + หัว Retry-After
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R2 ▸ ข้อความตามสวิตช์ ◂
 import { after } from "next/server";
 import type { z } from "zod";
 import { ForbiddenError, type AccessQuery, type MembershipCtx } from "@/lib/core/rbac";
@@ -33,7 +34,8 @@ export const notFound = (message = "ไม่พบรายการนี้ �
 export const forbidden = (message = "บัญชีนี้ยังไม่มีสิทธิ์ทำรายการนี้ — ขอสิทธิ์จากเจ้าของกิจการ") => fail(403, "forbidden", message);
 export const ok = (body: unknown) => Response.json(body);
 
-const DENY_TH = "บัญชีนี้ยังไม่มีสิทธิ์ใช้เลขา AI ของกิจการนี้ — ขอสิทธิ์จากเจ้าของกิจการ";
+/** H2-R2 ▸ ปิด AI ของเราเอง = เส้นที่เหลือ (รออนุมัติ ปฏิทิน ทีม …) ไม่ใช่ "เลขา AI" ◂ */
+export const denyTh = (): string => (ownAiEnabled() ? "บัญชีนี้ยังไม่มีสิทธิ์ใช้เลขา AI ของกิจการนี้ — ขอสิทธิ์จากเจ้าของกิจการ" : "บัญชีนี้ยังไม่มีสิทธิ์ใช้ส่วนนี้ — ขอสิทธิ์จากเจ้าของกิจการ");
 /** ข้อความไทยของด่าน `requireMobile` ตามรหัส (R-S1.14g) */
 const GATE_TH: Record<string, string> = {
   unauthorized: "เข้าสู่ระบบใหม่อีกครั้ง",
@@ -49,7 +51,7 @@ const GATE_TH: Record<string, string> = {
 export async function gate(req: Request, access: AccessQuery | null = AI_CHAT): Promise<{ ok: true; c: SecCtx } | { ok: false; res: Response }> {
   const g = await requireMobile(req);
   if (!g.ok) return { ok: false, res: Response.json({ error: g.error, message: GATE_TH[g.error] ?? GATE_TH.forbidden }, { status: g.status }) };
-  if (access && mobileDenied(g, access)) return { ok: false, res: forbidden(access === AI_CHAT ? DENY_TH : undefined) };
+  if (access && mobileDenied(g, access)) return { ok: false, res: forbidden(access === AI_CHAT ? denyTh() : undefined) };
   const ua = Array.isArray(g.membership.unitAccess) ? (g.membership.unitAccess as unknown[]).filter((u): u is string => typeof u === "string") : [];
   const m: MembershipCtx = { role: g.membership.role, unitAccess: ua, permissions: (g.membership.permissions ?? {}) as Record<string, unknown> };
   return { ok: true, c: { g, userId: g.user.id, tenantId: g.ctx.tenantId, m, conv: mobileAiCtx(g) } };

@@ -22,6 +22,7 @@ import { crmApi } from "@/lib/modules/crm";
 import { posToolAllowedForScopes, posToolInfos } from "@/lib/modules/pos/api/tools"; // POS P3.9 ▸ R1 ◂
 import { HR_OP_SKILLS, hrToolAllowedForScopes, hrToolInfos } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
 import { toolRegistry } from "./tools";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 
 /** สกิล 1 ชุด — โครงนี้คือสิ่งที่จะกลายเป็น manifest สาธารณะสำหรับ AI ภายนอก */
 export type Skill = {
@@ -661,11 +662,13 @@ const SKILL_TABLE: Skill[] = [
   {
     id: "crm_records",
     label: "CRM: แก้ผู้ติดต่อและบริษัท",
-    summary: "Keep CRM contacts and companies tidy: edit a contact or company, lead status, tags, marketing and tracking opt-out, company owner, link or unlink contacts and companies, find duplicates, import contact rows.",
+    summary: "Keep CRM contacts and companies tidy: edit a contact or company, lead status, tags, marketing and tracking opt-out, company owner and parent company, per-channel consent, who can own records, link or unlink contacts and companies, find duplicates, import contact rows.",
     tools: [
       "crm_update_contact", "crm_set_lead_status", "crm_set_contact_tags", "crm_set_contact_opt_out", "crm_set_tracking_opt_out",
       "crm_contact_duplicates", "crm_import_contacts",
       "crm_update_company", "crm_set_company_owner", "crm_company_add_contact", "crm_company_remove_contact", "crm_company_duplicates",
+      // native C2a ▸ ผู้ดูแลที่เลือกได้ · ความยินยอมรายช่องทาง · บริษัทแม่ ◂
+      "crm_owners", "crm_set_contact_consent", "crm_set_company_parent",
     ],
     systems: ["CRM"],
     alsoLoads: ["crm"],
@@ -675,12 +678,14 @@ const SKILL_TABLE: Skill[] = [
   {
     id: "crm_work",
     label: "CRM: ดีล ไปป์ไลน์ กิจกรรม วัตถุ",
-    summary: "Day-to-day CRM work: list deals, reassign deals, set deal product lines, issue an invoice from a won deal; pipelines and stages (create, rename, add, change, reorder); list, read, edit, complete or reschedule activities, calendar; custom object types, their fields, read or archive a record.",
+    summary: "Day-to-day CRM work: list deals, reassign deals, move a deal to another pipeline, lost reasons, set deal product lines, issue an invoice from a won deal; pipelines and stages (create, rename, add, change, reorder); list, read, edit, complete or reschedule activities, log a phone call, calendar; custom object types, their fields, read or archive a record.",
     tools: [
       "crm_list_deals", "crm_reassign_deal", "crm_set_deal_lines", "crm_issue_invoice", "crm_pipelines",
       "crm_create_pipeline", "crm_update_pipeline", "crm_add_stage", "crm_update_stage", "crm_reorder_stages",
       "crm_list_activities", "crm_calendar", "crm_activity_get", "crm_update_activity", "crm_complete_activity", "crm_reschedule_activity",
       "crm_record_get", "crm_archive_record", "crm_objects", "crm_object_schema",
+      // native C2a ▸ เหตุผลที่แพ้ · ช่องที่ขั้นบังคับ · ย้ายสายงาน · บันทึกสาย (หมวดนี้เต็มเพดาน 25 แล้ว) ◂
+      "crm_lost_reasons", "crm_stage_fields", "crm_set_deal_pipeline", "crm_call_options", "crm_log_call",
     ],
     systems: ["CRM"],
     alsoLoads: ["crm"],
@@ -787,8 +792,9 @@ const SKILL_TABLE: Skill[] = [
   },
   {
     id: "automation",
-    label: "งานประจำและระบบอัตโนมัติ",
-    summary: "Automation: schedule a recurring AI task or an event-triggered rule.",
+    // H1-R1 ▸ สวิตช์ปิด = เหลือแต่กฎอัตโนมัติ (schedule_task ไม่ถูกยื่น) — ชื่อ/คำอธิบายที่ AI ภายนอกและหน้ายินยอมเห็นต้องตรง ◂
+    get label() { return ownAiEnabled() ? "งานประจำและระบบอัตโนมัติ" : "กฎแจ้งเตือนอัตโนมัติ"; },
+    get summary() { return ownAiEnabled() ? "Automation: schedule a recurring AI task or an event-triggered rule." : "Automation: create an event-triggered notification rule."; },
     tools: ["schedule_task", "automation_create_rule"],
   },
   {

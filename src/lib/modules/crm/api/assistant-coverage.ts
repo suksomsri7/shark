@@ -24,7 +24,6 @@ export const CRM_NOT_EXPOSED_REASON_TH = {
   settings_blob: "ตั้งค่ารวมของระบบ CRM ในก้อนเดียว (รุ่นหน้าจอ · ระยะเก็บข้อมูล · ช่วงคะแนน ฯลฯ) — ตั้งบนหน้าตั้งค่า",
   danger_rule: "กติกาของ CRM (C2.11-X9.1 · มติผู้คุมงาน 24 ก.ย.): op ชนิด danger (ลบ · รวม · เก็บ · ปฏิเสธคอมมิชชัน · คิดคะแนนใหม่ทั้งร้าน) ไม่เป็นเครื่องมือของผู้ช่วย — คนทำบนจอหรือผ่าน REST (confirm + เหตุผล)",
   access: "ทีมขายกำหนดว่าใครเห็นข้อมูลของใคร (การมองเห็น) — เจ้าของร้านจัดเองบนจอ เลขาไม่แตะการควบคุมสิทธิ์",
-  awaiting_skill: "คำสั่งใหม่ของแอป (C2a) — ชื่อเครื่องมือต้องลงทะเบียนในสกิลซึ่งเป็นไฟล์กลาง · รอ session ฐานเพิ่ม แล้วย้ายไปประกาศ tool ที่ op",
 } as const;
 export type CrmNotExposedReason = keyof typeof CRM_NOT_EXPOSED_REASON_TH;
 
@@ -70,14 +69,6 @@ export const CRM_OPS_NOT_EXPOSED: Readonly<Record<string, CrmNotExposedReason>> 
   "scoring.recompute": "danger_rule",
   "commissions.reject": "danger_rule",
   "deals.reopen": "danger_rule",
-  "deals.lostReasons.list": "awaiting_skill",
-  "deals.stageFields.list": "awaiting_skill",
-  "deals.owners.list": "awaiting_skill",
-  "activities.calls.prompt": "awaiting_skill",
-  "activities.calls.log": "awaiting_skill",
-  "deals.pipeline.set": "awaiting_skill",
-  "contacts.consents.set": "awaiting_skill",
-  "companies.setParent": "awaiting_skill",
   "contacts.restore": "danger_rule",
   "companies.restore": "danger_rule",
 };

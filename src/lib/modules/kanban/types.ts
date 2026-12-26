@@ -434,6 +434,8 @@ export type TemplateCardSpec = {
   labels?: string[];
   /** รายการเช็คลิสต์ 1 ชุด (ไม่มี = การ์ดนี้ไม่มีเช็คลิสต์) */
   checklist?: string[];
+  /** การ์ดที่ใช้บันทึกเทมเพลต — เก็บในฐานอย่างเดียว ไม่ออกไปกับ DTO */
+  fromCardId?: string;
 };
 
 export type TemplateStructure = {

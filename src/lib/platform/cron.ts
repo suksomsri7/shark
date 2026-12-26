@@ -143,9 +143,9 @@ export async function sweepExpiredSubscriptions(now: Date = new Date()): Promise
 
 // AiProposal PENDING ที่เลย TTL (expiresAt < now) → EXPIRED ทุกร้าน
 // where จำกัด status=PENDING → idempotent เช่นกัน
-export async function sweepExpiredProposals(now: Date = new Date()): Promise<number> {
+export async function sweepExpiredProposals(now: Date = new Date(), opts: { tenantIds?: string[] } = {}): Promise<number> {
   const res = await prisma.aiProposal.updateMany({
-    where: { status: "PENDING", expiresAt: { lt: now } },
+    where: { status: "PENDING", expiresAt: { lt: now }, ...(opts.tenantIds ? { tenantId: { in: opts.tenantIds } } : {}) }, // H1-R1 ▸ tenantIds = เฉพาะร้านเหล่านี้ (ข้อสอบ) ◂
     data: { status: "EXPIRED" },
   });
   return res.count;
@@ -436,6 +436,12 @@ export async function runDailyCron(
     kanbanOverdue = await sweepOverdue(now);
   } catch {
     // sweep เลยกำหนดพัง → -1 ไปต่อ (try/catch แยกของตัวเองตามสัญญา K2.11)
+  }
+  try {
+    // native B2e: สรุปงานที่ AI ทำทันทีเมื่อวาน ถึงเจ้าของร้าน (ไม่มีรายการ = ไม่ส่ง · รันซ้ำไม่ส่งซ้ำ)
+    await (await import("@/lib/ai/immediate-log")).sweepAtOnceDaily(now);
+  } catch {
+    // สรุปล้ม → ไปต่อ (ไม่กระทบงานอื่นของรอบนี้)
   }
   try {
     // K2.11: อีเมลสรุปงานรายวัน/รายสัปดาห์ (WEEKLY ส่งเฉพาะวันจันทร์ไทย · ไม่มีรายการ = ไม่ส่ง)

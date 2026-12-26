@@ -14,11 +14,11 @@ const NEW_DEAL = {
 export const CRM_APP_ACCESS: AppAccessTable = {
   open: {
     "ping": { input: "", web: "lib/modules/crm/access.ts:72 crmCan" },
-    "contacts.list": { input: "companyId cursor includeArchived leadStatus owner q scoreBand sort source stage take team", web: "app/app/sys/[id]/crm/contacts/page.tsx:110 listContacts", precondition: searchWhatIsShown, filter: asAllowed },
-    "contacts.get": { input: "", web: "app/app/sys/[id]/crm/contacts/[contactId]/page.tsx:76 getContact360", filter: asAllowed },
-    "contacts.create": { input: "companyId department email fields firstName force jobTitle lastName lineUserId ownerUserId phone sourceChannel sourceDetail sourceKind tags titleTh", web: "lib/modules/crm/contacts-actions.ts:76 createContactAction", precondition: newContactOwnerCanUseCrm, filter: asAllowed },
-    "contacts.update": { input: "companyId department email fields firstName jobTitle lastName lineUserId moveOpenDeals phone titleTh", web: "lib/modules/crm/contacts-actions.ts:96 updateContactAction", filter: asAllowed },
-    "contacts.setTags": { input: "add remove", web: "lib/modules/crm/contacts-actions.ts:119 setTagsAction", filter: asAllowed },
+    "contacts.list": { input: "companyId cursor includeArchived leadStatus owner q scoreBand sort source stage take team", web: "app/app/sys/[id]/crm/contacts/page.tsx:110 listContacts", precondition: searchWhatIsShown, filter: contactAsOnWeb },
+    "contacts.get": { input: "", web: "app/app/sys/[id]/crm/contacts/[contactId]/page.tsx:76 getContact360", filter: contactAsOnWeb },
+    "contacts.create": { input: "companyId department email fields firstName force jobTitle lastName lineUserId ownerUserId phone sourceChannel sourceDetail sourceKind tags titleTh", web: "lib/modules/crm/contacts-actions.ts:76 createContactAction", precondition: newContactOwnerCanUseCrm, filter: contactAsOnWeb },
+    "contacts.update": { input: "companyId department email fields firstName jobTitle lastName lineUserId moveOpenDeals phone titleTh", web: "lib/modules/crm/contacts-actions.ts:96 updateContactAction", filter: contactAsOnWeb },
+    "contacts.setTags": { input: "add remove", web: "lib/modules/crm/contacts-actions.ts:119 setTagsAction", filter: contactAsOnWeb },
     "contacts.archive": { input: "reason", web: "lib/modules/crm/contacts-actions.ts:186 archiveContactAction" },
     // ── C2a ชุด 1: จอดีล + ดีลรายตัว (หลักฐานราย op: ledger/native-plan/crm/briefs/C2a-notes.md) ──
     "deals.list": { input: "closeFrom closeTo companyId contactId cursor kind owner pipelineId q sort stage stale tag take team", web: "app/app/sys/[id]/crm/deals/page.tsx:178 listDeals", filter: asAllowed },

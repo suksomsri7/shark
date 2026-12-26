@@ -12,6 +12,8 @@
 //
 // ไฟล์นี้ห้าม import `./proposals` (proposals ต้อง import ที่นี่เพื่อ derive KIND_ACCESS — จะเป็นวงกลม)
 
+import { cardBody } from "@/lib/core/card-text"; // H2-R2 (M1) · H2-R3 ◂
+import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { htmlToText } from "@/lib/core/sanitize";
 import { z } from "zod";
 import { prisma, tenantDb } from "@/lib/core/db";
@@ -21,13 +23,15 @@ import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
 import type { ApiOp } from "@/lib/api/op";
 import { mapError } from "@/lib/api/respond";
 import { detailsMessageTh, runOpAsActor, validateOpInput, validateWith } from "@/lib/api/run";
+import { KanbanNotFoundError } from "@/lib/modules/kanban/access";
 import { KANBAN_DENY_TH, kanbanScopesCan } from "@/lib/modules/kanban/api/actor";
 // ประโยควันเวลาไทย (ไฟล์บริสุทธิ์ของโมดูล ไม่แตะ prisma) — การ์ดยืนยันต้องอ่านออกว่า "วันไหน"
 import { thaiDayTime } from "@/lib/modules/kanban/activity-text";
 import { KANBAN_OPS } from "@/lib/modules/kanban/api/registry";
-import type { KanbanToolAdapter, KanbanToolCall } from "./kanban-adapter";
+import { needsProposal } from "@/lib/api/risk";
+import { boardsSeenBy, type KanbanSight, type KanbanToolAdapter, type KanbanToolCall, type KanbanToolViewer } from "./kanban-adapter";
 // K3.5 — op ที่ "ต่อสองโมดูลเข้าด้วยกัน" อยู่ที่ชั้นนี้ ไม่ใช่ในทะเบียนของโมดูลบอร์ดงาน (ดูหัวไฟล์นั้น)
-import { CARD_FROM_CHAT_ADAPTER, CARD_FROM_CHAT_OP } from "./kanban-op-from-chat";
+import { CARD_FROM_CHAT_ADAPTER, CARD_FROM_CHAT_OP, chatCardLines, chatCardSource } from "./kanban-op-from-chat";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. ผู้กระทำ (actor) ของฝั่ง AI
@@ -44,13 +48,6 @@ import { CARD_FROM_CHAT_ADAPTER, CARD_FROM_CHAT_OP } from "./kanban-op-from-chat
  */
 const ASSISTANT_READ_SCOPES = ["kanban.board.read", "kanban.report.view"] as const;
 
-/**
- * CRM C5.5-G1 ▸ "คนที่ถาม" ของเครื่องมืออ่าน — ส่งมา = อ่านด้วยสิทธิ์และ **บทบาทในบอร์ด** ของคนนั้น (บอร์ด PRIVATE ที่ไม่ได้เป็นสมาชิก
- *   มองไม่เห็น · เหมือนหน้าจอ) ผ่านทาง actor `user` ของ `kanbanCtxOf` · ชุดอ่านของผู้ช่วยยังเป็นเพดาน (เขียนไม่ได้เสมอ)
- *   ไม่ส่ง = คีย์ API (ผ่านด่าน scope ของ route + ด่านเครื่องมือมาแล้ว) ⇒ actor ระดับร้านแบบเดิม (D18) ◂
- */
-export type KanbanToolViewer = { userId: string; membership: MembershipCtx };
-
 function assistantActor(tenantId: string, systemId: string, viewer?: KanbanToolViewer | null): ApiActor {
   if (viewer) {
     const m = viewer.membership;
@@ -60,6 +57,7 @@ function assistantActor(tenantId: string, systemId: string, viewer?: KanbanToolV
       tenantId,
       systemId,
       userId: viewer.userId,
+      via: "assistant", // B2b: สิทธิ์ของคน แต่ไม่ใช่คนกดเอง
       keyName: "ผู้ช่วย AI",
       scopes: [],
       membership: m,
@@ -169,14 +167,14 @@ const CARD_TARGET_ARGS = {
   boardName: z.string().max(120).optional().describe("Name of the board the card number belongs to."),
 } as const;
 
-async function resolveCardTarget(a: Record<string, unknown>, tenantId: string, systemId: string): Promise<string> {
+async function resolveCardTarget(a: Record<string, unknown>, tenantId: string, systemId: string, viewer: KanbanToolViewer | null): Promise<string> {
   const cardId = typeof a.cardId === "string" ? a.cardId.trim() : "";
   if (cardId) return cardId;
   const cardNo = typeof a.cardNo === "number" ? a.cardNo : null;
   if (cardNo === null) throw new Error("ต้องบอกรหัสการ์ด (cardId) หรือเลขการ์ด (cardNo) พร้อมชื่อบอร์ด");
   const boardName = typeof a.boardName === "string" ? a.boardName.trim() : "";
   const db = tenantDb({ tenantId, systemId });
-  const boards = await db.kanbanBoard.findMany({ where: { status: "ACTIVE" }, select: { id: true, name: true } });
+  const boards = await db.kanbanBoard.findMany({ where: { AND: [{ status: "ACTIVE" }, boardsSeenBy(viewer)] }, select: { id: true, name: true } });
   const want = boardName.toLowerCase();
   const scope = want ? boards.filter((b) => b.name.toLowerCase().includes(want)) : boards;
   if (scope.length === 0) throw new Error(`ไม่พบบอร์ดชื่อ "${boardName}" ในระบบบอร์ดงานนี้`);
@@ -196,12 +194,12 @@ function cardTargetAdapter(opId: string): KanbanToolAdapter {
   const args = base instanceof z.ZodObject ? base.extend(CARD_TARGET_ARGS) : z.object(CARD_TARGET_ARGS).strict();
   return {
     args,
-    toCall: async (a, tenantId, systemId) => {
+    toCall: async (a, tenantId, systemId, viewer) => {
       const input: Record<string, unknown> = { ...a };
       delete input.cardId;
       delete input.cardNo;
       delete input.boardName;
-      return { input, params: { id: await resolveCardTarget(a, tenantId, systemId) } };
+      return { input, params: { id: await resolveCardTarget(a, tenantId, systemId, viewer) } };
     },
   };
 }
@@ -326,7 +324,7 @@ export function kanbanToolInfos(): KanbanToolInfo[] {
     return {
       name: tool.name,
       opId: op.id,
-      write: op.kind !== "read",
+      write: needsProposal("kanban", op),
       danger: op.kind === "danger",
       description,
       parameters: parametersOf(op),
@@ -354,7 +352,7 @@ export function isKanbanKind(kind: string): boolean {
 export function kanbanKindAccess(): Record<string, { module: string; action: string }> {
   const out: Record<string, { module: string; action: string }> = {};
   for (const op of kanbanToolOps()) {
-    if (op.kind === "read") continue; // read ไม่เคยกลายเป็นข้อเสนอ
+    if (!needsProposal("kanban", op)) continue; // อ่านทันที = ไม่ใช่ข้อเสนอ
     out[kanbanKindOf(op.id)] = { module: "kanban", action: op.action };
   }
   return out;
@@ -394,7 +392,7 @@ type Prepared = {
 };
 type PrepareResult = { ok: true; prepared: Prepared } | { ok: false; error: string };
 
-async function prepareCall(op: ApiOp, rawArgs: unknown, tenantId: string, systemId: string): Promise<PrepareResult> {
+async function prepareCall(op: ApiOp, rawArgs: unknown, tenantId: string, systemId: string, viewer: KanbanToolViewer | null): Promise<PrepareResult> {
   const args = isRecord(rawArgs) ? { ...rawArgs } : {};
   delete args.systemName;
   const adapter = ADAPTERS[op.id];
@@ -404,7 +402,7 @@ async function prepareCall(op: ApiOp, rawArgs: unknown, tenantId: string, system
     if (!parsed.ok) return { ok: false, error: detailsMessageTh(parsed.details) };
     let call: KanbanToolCall;
     try {
-      call = await adapter.toCall(isRecord(parsed.input) ? parsed.input : {}, tenantId, systemId);
+      call = await adapter.toCall(isRecord(parsed.input) ? parsed.input : {}, tenantId, systemId, viewer);
     } catch (e) {
       return { ok: false, error: mapError(e).message_th };
     }
@@ -460,33 +458,62 @@ function trimResult(value: unknown): unknown {
 // 6. สรุปภาษาไทยของข้อเสนอ (การ์ดยืนยัน — ต้องบอกให้ชัดว่ากำลังจะทำอะไรกับอะไร)
 // ─────────────────────────────────────────────────────────────────────────────
 
-async function nameOfBoard(tenantId: string, systemId: string, boardId: unknown): Promise<string | null> {
+// B2b (G3): ชื่อในสรุปถูกส่งกลับผู้ช่วย ⇒ บอร์ดที่ผู้ถามมองไม่เห็น = ไม่มีชื่อ เหมือนรหัสที่ไม่มีจริง
+async function nameOfBoard(tenantId: string, systemId: string, boardId: unknown, viewer: KanbanSight): Promise<string | null> {
   if (typeof boardId !== "string" || !boardId) return null;
   const row = await tenantDb({ tenantId, systemId }).kanbanBoard.findFirst({
-    where: { id: boardId },
+    where: { AND: [{ id: boardId }, boardsSeenBy(viewer)] },
     select: { name: true },
   });
   return row?.name ?? null;
 }
 
-async function nameOfCard(tenantId: string, systemId: string, cardId: unknown): Promise<string | null> {
+async function nameOfCard(tenantId: string, systemId: string, cardId: unknown, viewer: KanbanSight): Promise<string | null> {
   if (typeof cardId !== "string" || !cardId) return null;
   const row = await tenantDb({ tenantId, systemId }).kanbanCard.findFirst({
-    where: { id: cardId },
+    where: { id: cardId, board: boardsSeenBy(viewer) },
     select: { title: true, cardNo: true },
   });
   return row ? `${row.cardNo ? `#${row.cardNo} ` : ""}${row.title}` : null;
 }
 
-async function summarize(prepared: Prepared, tenantId: string, systemId: string): Promise<string> {
-  if (prepared.summary) return prepared.summary;
+/**
+ * B2-R1 (R1-3) ▸ ข้อเสนออ้างของที่ผู้ถามมองไม่เห็น = ปฏิเสธตั้งแต่ตอนเสนอ ด้วยประโยคเดียวกับรหัสที่ไม่มีจริง
+ *   (เดิมสร้างใบไม่มีชื่อ — ในห้องร่วม คนที่เห็นบอร์ดนั้นอาจกดยืนยันโดยไม่รู้ว่าเป็นของอะไร) · null = ครบทุกตัว ◂
+ */
+async function unseenTarget(p: Prepared, tenantId: string, systemId: string, viewer: KanbanToolViewer): Promise<string | null> {
+  const body = isRecord(p.input) ? p.input : {};
+  const ids = (...vs: unknown[]) => [...new Set(vs.flat().filter((v): v is string => typeof v === "string" && v !== ""))];
+  const own = (prefix: string) => (p.op.path === prefix || p.op.path.startsWith(`${prefix}/`) ? p.params.id : undefined);
+  const cards = ids(own("/cards/{id}"), body.beforeCardId, body.afterCardId, body.cardIds);
+  const boards = ids(own("/boards/{id}"), body.boardId, body.toBoardId);
+  const columns = ids(body.columnId, body.toColumnId);
+  const labels = ids(body.labelIds);
+  const db = tenantDb({ tenantId, systemId });
+  const board = boardsSeenBy(viewer);
+  if (cards.length > 0 && (await db.kanbanCard.count({ where: { id: { in: cards }, board } })) !== cards.length) return "ไม่พบการ์ดนี้";
+  if (boards.length > 0 && (await db.kanbanBoard.count({ where: { AND: [{ id: { in: boards } }, board] } })) !== boards.length) return "ไม่พบบอร์ดนี้";
+  if (columns.length > 0 && (await db.kanbanColumn.count({ where: { id: { in: columns }, board } })) !== columns.length) return "ไม่พบคอลัมน์นี้";
+  if (labels.length > 0 && (await db.kanbanLabel.count({ where: { id: { in: labels }, board } })) !== labels.length) return "ไม่พบป้ายนี้";
+  return null;
+}
+
+async function summarize(prepared: Prepared, tenantId: string, systemId: string, viewer: KanbanSight): Promise<string> {
   const { op, input, params } = prepared;
   const body = isRecord(input) ? input : {};
+  // Q6 (รวม B2) ▸ การ์ดจากแชท: ทุกอย่างที่ AI เขียนและจะถูกบันทึกอยู่บนการ์ดยืนยัน (หลังแก้ใบก็สร้างจากค่าใหม่ด้วยตัวเดียวกัน) ◂
+  if (op.id === CARD_FROM_CHAT_OP.id) {
+    const board = prepared.summary ? null : await nameOfBoard(tenantId, systemId, body.boardId, viewer);
+    const head = prepared.summary ?? [`สร้างการ์ด "${String(body.title ?? "")}"`, await chatCardSource(tenantId, body.conversationId), ...(board ? [`ลงบอร์ด ${board}`] : [])].map(cardBody).join(" · ");
+    const col = typeof body.columnId === "string" ? await tenantDb({ tenantId, systemId }).kanbanColumn.findFirst({ where: { id: body.columnId, board: boardsSeenBy(viewer) }, select: { name: true } }) : null;
+    return [head, ...(col ? [`คอลัมน์: ${cardBody(col.name)}`] : []), ...chatCardLines(body)].join("\n");
+  }
+  if (prepared.summary) return prepared.summary;
   const parts: string[] = [op.label];
 
-  const cardName = await nameOfCard(tenantId, systemId, params.id);
+  const cardName = await nameOfCard(tenantId, systemId, params.id, viewer);
   if (cardName && op.path.startsWith("/cards")) parts.push(`การ์ด "${cardName}"`);
-  const boardName = await nameOfBoard(tenantId, systemId, params.id);
+  const boardName = await nameOfBoard(tenantId, systemId, params.id, viewer);
   if (boardName && op.path.startsWith("/boards")) parts.push(`บอร์ด "${boardName}"`);
 
   if (typeof body.title === "string") parts.push(`"${body.title}"`);
@@ -497,7 +524,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   if (typeof body.description === "string" && body.description.trim()) parts.push(`รายละเอียด: ${htmlToText(body.description)}`);
   if (typeof body.toColumnId === "string") {
     const col = await tenantDb({ tenantId, systemId }).kanbanColumn.findFirst({
-      where: { id: body.toColumnId },
+      where: { id: body.toColumnId, board: boardsSeenBy(viewer) },
       select: { name: true },
     });
     if (col) parts.push(`ไปคอลัมน์ "${col.name}"`);
@@ -505,7 +532,23 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   if (Array.isArray(body.userIds)) parts.push(`ผู้รับผิดชอบ ${body.userIds.length} คน`);
   if (typeof body.dueAt === "string") parts.push(`กำหนดส่ง ${thaiDayTime(body.dueAt)}`);
   if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
-  return parts.join(" · ");
+  return parts.map(cardBody).join(" · ");
+}
+
+/**
+ * H2-R3 (ก4) ▸ คำสรุปของข้อเสนอที่ถูกแก้ก่อนอนุมัติ — ตัวเดียวกับตอนเสนอ · null = สร้างใหม่ไม่ได้
+ *   🔴 `viewers` = ทุกคนที่จะอ่านการ์ด (คนที่แก้ + เจ้าของห้อง/สมาชิกห้อง): ชื่อบอร์ด/การ์ดที่คนใดคนหนึ่งมองไม่เห็น ไม่ขึ้น — ห้ามส่งค่าแทนเพื่อให้ผ่านชนิด ◂
+ */
+export async function summarizeKanbanPayload(tenantId: string, viewers: readonly KanbanToolViewer[], payload: { opId: string; input: unknown; params: Record<string, string>; systemId: string }): Promise<string | null> {
+  const op = kanbanToolOps().find((o) => o.id === payload.opId);
+  return op ? summarize({ op, input: payload.input, params: payload.params } as Prepared, tenantId, payload.systemId, viewers) : null;
+}
+
+/** Q2 (รวม B2) ▸ ค่าที่คนแก้ใบใส่มาใหม่ (`added`) อ้างบอร์ด/การ์ด/คอลัมน์/ป้ายที่คนนั้นมองไม่เห็นหรือไม่มีจริง = ประโยคปฏิเสธเดียวกับตอนเสนอ · null = ผ่าน ◂ */
+export async function unseenInKanbanEdit(opId: string, viewer: KanbanToolViewer, added: Record<string, unknown>, tenantId: string, systemId: string): Promise<string | null> {
+  const op = kanbanToolOps().find((o) => o.id === opId);
+  if (op?.id === CARD_FROM_CHAT_OP.id && "conversationId" in added) return "ไม่พบบทสนทนานี้"; // ห้องต้นทางเปลี่ยนไม่ได้ (สิทธิ์อ่านแชทไม่ได้ตรวจที่นี่)
+  return op ? unseenTarget({ op, input: added, params: {}, args: {} }, tenantId, systemId, viewer) : null;
 }
 
 /**
@@ -538,8 +581,8 @@ const NO_BOUND_SYSTEM = "ระบบบอร์ดงานที่ระบ�
 
 /**
  * เรียก tool ของสกิลบอร์ดงาน 1 ตัว
- * - read  → รันจริงทันที (actor assistant) แล้วคืนผล
- * - write/danger → **ไม่รัน** คืนข้อมูลสำหรับสร้างข้อเสนอให้เจ้าของกดยืนยัน
+ * - อ่านชั้น 1–2 → รันจริงทันที (actor assistant) แล้วคืนผล
+ * - เขียน และอ่านชั้น ≥ 3 (`needsProposal`) → **ไม่รัน** คืนข้อมูลสำหรับสร้างข้อเสนอให้เจ้าของกดยืนยัน
  * ไม่โยน error ออกไป (ผู้เรียกเป็น tool ของ LLM) — ทุกทางผิดคืน `{ mode: "error" }` ภาษาไทย
  */
 export async function runKanbanTool(
@@ -555,13 +598,16 @@ export async function runKanbanTool(
   const system = await findKanbanSystem(tenantId, { systemName, systemId: opts.systemId });
   if (!system) return { mode: "error", error: opts.systemId ? NO_BOUND_SYSTEM : NO_SYSTEM };
 
-  const prep = await prepareCall(op, rawArgs, tenantId, system.id);
+  const viewer = opts.viewer ?? null;
+  const prep = await prepareCall(op, rawArgs, tenantId, system.id, viewer);
   if (!prep.ok) return { mode: "error", error: prep.error };
   const prepared = prep.prepared;
 
-  if (prepared.op.kind !== "read") {
-    // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด ไม่ใช่ตอนนี้)
-    const summary = await summarize(prepared, tenantId, system.id);
+  if (needsProposal("kanban", prepared.op)) {
+    // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด · ตอนนี้ตรวจแค่ว่ามองเห็นของที่อ้างครบ)
+    const unseen = viewer ? await unseenTarget(prepared, tenantId, system.id, viewer) : null;
+    if (unseen) return { mode: "error", error: unseen };
+    const summary = await summarize(prepared, tenantId, system.id, viewer);
     return {
       mode: "propose",
       kind: kanbanKindOf(prepared.op.id),
@@ -576,7 +622,7 @@ export async function runKanbanTool(
     };
   }
 
-  const actor = assistantActor(tenantId, system.id, opts.viewer);
+  const actor = assistantActor(tenantId, system.id, viewer);
   if (!actor.can(prepared.op.action)) return { mode: "error", error: "ผู้ช่วยไม่มีสิทธิ์อ่านข้อมูลส่วนนี้" };
   try {
     const env = await runOpAsActor(prepared.op, actor, {
@@ -589,6 +635,8 @@ export async function runKanbanTool(
     if (env.extra) return { mode: "read", result: { data: result, ...trimResultRecord(env.extra) } };
     return { mode: "read", result };
   } catch (e) {
+    // B2b (G3): การ์ดในบอร์ดที่มองไม่เห็นโยน "ไม่พบบอร์ดนี้" แต่การ์ดที่ไม่มีจริงโยน "ไม่พบการ์ดนี้" ⇒ รวมเป็นประโยคเดียว
+    if (viewer && prepared.op.path.startsWith("/cards/{id}") && e instanceof KanbanNotFoundError) return { mode: "error", error: "ไม่พบการ์ดนี้" };
     return { mode: "error", error: mapError(e).message_th };
   }
 }
@@ -624,7 +672,8 @@ export async function dispatchKanbanKind(
   const payload = isRecord(rawPayload) ? rawPayload : {};
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
   const op = kanbanToolOps().find((o) => o.id === opId);
-  if (!op || op.kind === "read") throw new Error("ไม่รู้จักคำสั่งบอร์ดงานของข้อเสนอนี้");
+  if (!op || !needsProposal("kanban", op)) throw new Error("ไม่รู้จักคำสั่งบอร์ดงานของข้อเสนอนี้");
+  if (kanbanKindOf(op.id) !== kind) throw new Error(OP_KIND_MISMATCH_TH); // H2-R2 (M5) ▸ ป้าย/สิทธิ์/สองชั้นตัดสินจาก kind ⇒ ต้องเป็นคำสั่งเดียวกัน ◂
 
   const boundSystemId = typeof payload.systemId === "string" ? payload.systemId : undefined;
   const system = await findKanbanSystem(tenantId, { systemId: boundSystemId });
@@ -656,7 +705,7 @@ export async function dispatchKanbanKind(
       const eid = op.id === "cards.move" ? (typeof d.cardId === "string" ? d.cardId : null) : typeof d.id === "string" ? d.id : null;
       if (eid) out.entity = { type: "kanban.card", id: eid };
     }
-    return noteOf(op, env.data);
+    return noteOf(op, op.kind === "read" ? null : env.data); // B2b: ข้อมูลที่อ่านไม่ลงข้อความผล (ทางส่งให้คนยืนยัน = B2g)
   } catch (e) {
     throw new Error(mapError(e).message_th);
   }

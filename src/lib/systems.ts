@@ -42,7 +42,7 @@ export const SYSTEM_DEFS: SystemDef[] = [
   { code: "POS", no: 14, kind: "feature", label: "ขายหน้าร้าน POS", hint: "ขาย บิล ยอดขาย", icon: "🧾", status: "available" }, // 23 ธ.ค. (เจ้าของสั่ง): เปิดให้บริการ
   { code: "CRM", no: 19, kind: "feature", label: "CRM (ลูกค้า/ดีล)", hint: "Lead→ลูกค้า, ไปป์ไลน์, ดีล, ติดตามงาน", icon: "🎯", status: "available" },
   // "AI พนักงาน" (no.15 เดิม) ถอดออก 2026-07-17 — ส่งมอบแล้วเป็นปุ่ม orb ผู้ช่วย AI (ไม่ใช่ระบบที่ต้องเปิด)
-  { code: "KB", no: 16, kind: "feature", label: "คลังความรู้ (KB)", hint: "FAQ/ความรู้ร้าน ให้ AI และทีมใช้ตอบ", icon: "📚", status: "available" },
+  { code: "KB", no: 16, kind: "feature", label: "คลังความรู้ (KB)", hint: "FAQ/ความรู้ร้าน ให้ทีมใช้ตอบ", icon: "📚", status: "available" },
   { code: "HR", no: 17, kind: "feature", label: "พนักงาน HR", hint: "ทะเบียนพนักงาน ลงเวลา ลา เงินเดือน", icon: "🧑‍💼", status: "available" }, // 23 ธ.ค. (เจ้าของสั่ง): เปิดให้บริการ
   { code: "INVENTORY", no: 18, kind: "feature", label: "สินค้า/บริการ", hint: "สินค้า บริการ สต็อก รับเข้า-ตัดออก แจ้งใกล้หมด", icon: "📦", status: "available" },
   { code: "MARKETING", no: 20, kind: "feature", label: "การตลาด", hint: "แคมเปญ เซกเมนต์ลูกค้า ส่ง LINE/อีเมล", icon: "📣", status: "coming_soon" }, // 14 ธ.ค. (เจ้าของสั่ง): ยังไม่เปิดให้บริการ — "เร็ว ๆ นี้" · เปิดคืน = "available"

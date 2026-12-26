@@ -3,7 +3,7 @@ import type { Role } from "@prisma/client";
 import { requireTenant } from "@/lib/core/context";
 import { publicEmailOf } from "@/lib/core/phone-auth"; // SEC S3a.1-S2 ▸ R-Z26: ไม่โชว์อีเมล placeholder ของบัญชีเบอร์โทร ◂
 import { canAssignRole, evaluate } from "@/lib/core/rbac";
-import { permissionModulesByGroup } from "@/lib/core/permissions";
+import { displayPermissionModules } from "@/lib/core/permission-display"; // H2 ◂
 import {
   listStaffAccess,
   listTenantUnits,
@@ -97,7 +97,7 @@ export default async function StaffAccessPage({
         unitOptions={unitOptions}
         canGrantAllUnits={canGrantAll}
         permissions={row.permissions}
-        groups={permissionModulesByGroup()}
+        groups={displayPermissionModules()}
         actorPermissions={ctx.permissions}
         actorIsFullAccess={auth.active.role === "OWNER" || auth.active.role === "MANAGER"}
         disabled={selfLocked}
