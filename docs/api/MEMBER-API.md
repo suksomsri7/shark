@@ -2731,6 +2731,8 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/resolve" \
 | `homeUnitId` | string or null | no | Business unit id of the branch this member belongs to. · max length 40 |
 | `tags` | array of string | no | max 30 items |
 
+**Where consent came from.** Called with an API key or over MCP, a consent sent without `source` - in `consents[]`, or filled in by `marketingConsent: true` - is recorded with source `API` (shown to the shop as "ผ่านระบบภายนอก"). It used to be recorded as `SIGNUP_FORM`. A shop website or signup kiosk where the customer fills in the form themself must list each channel in `consents[]` with `source: "SIGNUP_FORM"`; channels that `marketingConsent` fills in are always recorded as `API`.
+
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/member/members" \
   -H "Authorization: Bearer $SHARK_API_KEY" \

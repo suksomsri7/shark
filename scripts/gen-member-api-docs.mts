@@ -815,6 +815,12 @@ function firstSentence(text: string): string {
   return m ? m[1]! : text;
 }
 
+/** หมายเหตุสำหรับคนเขียนโค้ดเชื่อม — อยู่ในคู่มือเท่านั้น (ไม่ไปถึงคำอธิบายเครื่องมือของ AI ซึ่งห้ามชวนให้อ้างที่มาเอง) */
+const OP_NOTES: Record<string, string> = {
+  "members.create":
+    "**Where consent came from.** Called with an API key or over MCP, a consent sent without `source` - in `consents[]`, or filled in by `marketingConsent: true` - is recorded with source `API` (shown to the shop as \"ผ่านระบบภายนอก\"). It used to be recorded as `SIGNUP_FORM`. A shop website or signup kiosk where the customer fills in the form themself must list each channel in `consents[]` with `source: \"SIGNUP_FORM\"`; channels that `marketingConsent` fills in are always recorded as `API`.",
+};
+
 function signupSection(ops: ApiOp[]): string[] {
   const pub = ops.filter((o) => memberAuthOf(o) === "public");
   if (pub.length === 0) return [];
@@ -963,6 +969,7 @@ export function renderDocs(ops: ApiOp[] = MEMBER_OPS): string {
       const table = op.method === "GET" ? queryTable(operation) : fieldTable(bodySchemaOf(operation) ?? {});
       if (table.length > 0) push(...table, "");
       else push(op.method === "GET" ? "No query parameters." : "No body fields.", "");
+      if (OP_NOTES[op.id]) push(OP_NOTES[op.id]!, "");
       push("```bash", ...curlExample(op, operation), "```", "");
     }
   }

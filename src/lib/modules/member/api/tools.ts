@@ -454,9 +454,22 @@ const ROW_KIND: ReadonlyMap<string, string> = new Map(
 );
 /** ชื่อที่ตัวค้นกลางประกอบจากหลายส่วน (มีตัวคั่นของเซิร์ฟเวอร์อยู่ข้างใน) */
 const COMPOSED = new Set(["voucherId", "reviewId", "appointmentId"]);
+/** ชื่อที่เป็นชื่อคน (หรือมีชื่อคนอยู่ข้างใน) — คนที่สมัครด้วยเบอร์/อีเมลอย่างเดียว ชื่อ = เบอร์ ⇒ ปิดบังก่อนขึ้นการ์ดทุกบรรทัด */
+const PERSON_KINDS = new Set(["customerId", "userId", ...COMPOSED]);
 
-/** ค่าที่คนพิมพ์: ปิดเครื่องหมายคำพูดหรือสร้างตัวคั่น ` · ` ของการ์ดไม่ได้ (การขึ้นบรรทัด/อักขระซ่อน `cardBody`/`cardText` จัดการแล้ว) · ค่าที่บันทึกจริงไม่ถูกแตะ */
-const say = (v: string): string => v.replace(/["“”„‟″〃＂«»]/g, "'").replace(/[·•‧∙⋅・･ꞏ]/g, "-");
+/** อักขระที่อ่านเป็นเครื่องหมายคำพูดคู่ / ตัวคั่นของการ์ด — ตัวที่ NFKC ยุบเข้าหาตัวในชุดนี้ (＂ ･ U+0387) ไม่ต้องใส่ */
+const QUOTES = /["\u00ab\u00bb\u02ba\u02dd\u02ee\u05f4\u201c-\u201f\u2033-\u2037\u2057\u275d\u275e\u2e42\u3003\u301d-\u301f]/;
+const DOTS = /[\u00b7\u1427\u16eb\u2022\u2027\u2219\u22c5\u25cf\u2981\u2e30\u2e31\u2e33\u30fb\u318d\ua78f]/;
+
+/**
+ * ค่าที่คนพิมพ์: ปิดเครื่องหมายคำพูดหรือสร้างตัวคั่น ` · ` ของการ์ดไม่ได้ (การขึ้นบรรทัด/อักขระซ่อน `cardBody`/`cardText` จัดการแล้ว) · ค่าที่บันทึกจริงไม่ถูกแตะ
+ *   NFKC ใช้ตัดสินทีละอักขระเท่านั้น — ไม่ยุบทั้งข้อความ (สระอำจะแตกเป็นสองตัว · ยกกำลังกลายเป็นเลขธรรมดา)
+ */
+const say = (v: string): string =>
+  v.replace(/["\u0080-\u0dff\u0e80-\uffff]/g, (c) => {
+    const seen = c + c.normalize("NFKC");
+    return QUOTES.test(seen) ? "'" : DOTS.test(seen) ? "-" : c;
+  });
 
 /** ทั้งก้อน (ค่าและชื่อช่อง) ผ่าน `say` · ชื่อช่องที่ซ้ำกันหลังแทนอักขระ = เติมลำดับ ไม่ให้ช่องไหนหายจากการ์ด */
 function sayDeep(v: unknown): unknown {
@@ -488,7 +501,8 @@ class FieldNames {
     const ref = randomUUID();
     if (!this.refs.has(kind)) this.refs.set(kind, new Map());
     this.refs.get(kind)!.set(id, ref);
-    this.rows.set(ref, COMPOSED.has(kind) ? name : say(name));
+    const said = COMPOSED.has(kind) ? name : say(name);
+    this.rows.set(ref, PERSON_KINDS.has(kind) ? maskContactText(said) : said);
     if (guard) this.rows.guards.set(ref, guard);
   }
   private refOf(key: string, id: string): string | undefined {
@@ -498,10 +512,6 @@ class FieldNames {
   nameFor(key: string, id: string): string | undefined {
     const ref = this.refOf(key, id);
     return ref === undefined ? undefined : this.rows.get(ref);
-  }
-  /** ชื่อนี้เป็นของสมาชิก (หรือแถวที่มีชื่อสมาชิกอยู่ข้างใน) */
-  isPerson(key: string, id: string): boolean {
-    return this.rows.guards.get(this.refOf(key, id) ?? "")?.kind === "CUSTOMER";
   }
   /** รหัสของชนิดนี้ที่ยังมีชื่อ */
   idsOf(kind: string): string[] {
@@ -657,10 +667,15 @@ async function seesTargets(target: MemberToolCtx | string, prepared: Prepared, t
 /**
  * ความยินยอมรับข่าวสารที่การสมัครสมาชิกจะบันทึก (PDPA) — คนกดยืนยันต้องเห็นก่อนเสมอ · ไม่มีอะไรจะบันทึก = ไม่มีบรรทัด
  * มีความยินยอมจะบันทึก = บอกที่มาเสมอ (ไม่ส่ง = "ผ่านระบบภายนอก" ค่าเดียวกับที่ `ops/members.ts` `withConsentSource` บันทึก)
+ *   ผู้เรียกส่งที่มาเอง = "(ผู้เรียกระบุเอง)" ต่อท้าย — ระบบยืนยันแทนไม่ได้ว่าจริง (ทุกทางที่มาถึงการ์ดนี้คือ AI/คีย์ API เป็นคนกรอก)
  * 🔴 บรรทัดนี้อยู่ก่อนเป้าหมาย ⇒ ประกอบจากค่าในทะเบียนเท่านั้น: รหัสช่องทาง/ที่มาที่ไม่รู้จัก = คำคงที่ (ค่าที่พิมพ์มาอยู่ในบรรทัดรายละเอียด)
  * อ่านแบบเดียวกับตอนบันทึก (`normalizeConsents` · `consentEverywhere`): รหัสตัวใหญ่ · ช่องซ้ำ = ค่าแรก · ช่องที่ระบุเองชนะสวิตช์รวม
  */
 const DEFAULT_CONSENT_SOURCE = CONSENT_SOURCE_LABELS.API;
+const claimedSource = (v: string): string => {
+  const src = v.trim().toUpperCase();
+  return `${Object.hasOwn(CONSENT_SOURCE_LABELS, src) ? CONSENT_SOURCE_LABELS[src as keyof typeof CONSENT_SOURCE_LABELS] : "ที่มาที่ระบบไม่รู้จัก"} (ผู้เรียกระบุเอง)`;
+};
 
 function consentParts(body: Record<string, unknown>): string[] {
   const given = new Map<string, boolean>();
@@ -670,8 +685,7 @@ function consentParts(body: Record<string, unknown>): string[] {
     const key = c.channel.trim().toUpperCase();
     if (given.has(key)) continue;
     given.set(key, c.granted === true);
-    const src = typeof c.source === "string" ? c.source.trim().toUpperCase() : null;
-    from.set(key, src === null ? DEFAULT_CONSENT_SOURCE : Object.hasOwn(CONSENT_SOURCE_LABELS, src) ? CONSENT_SOURCE_LABELS[src as keyof typeof CONSENT_SOURCE_LABELS] : "ที่มาที่ระบบไม่รู้จัก");
+    from.set(key, typeof c.source === "string" ? claimedSource(c.source) : DEFAULT_CONSENT_SOURCE);
   }
   const label = (k: string) => getChannel(k)?.label ?? "ช่องทางที่ระบบไม่รู้จัก";
   const names = (granted: boolean) => [...new Set([...given].filter(([, g]) => g === granted).map(([k]) => label(k)))].join(", ");
@@ -728,11 +742,33 @@ function memberExtraParts(body: Record<string, unknown>, edit: boolean): string[
 }
 
 /**
- * เลขบัตรของขวัญเต็ม (`GC-` + 8 หลัก) ในข้อความ — เหลือ 4 ตัวท้าย ทุกบรรทัดของการ์ด · มีขีด/จุด/ช่องว่างคั่นกลางได้ · เลขไทยได้
- *   ต้องขึ้นต้นคำ (`XGC2026` ไม่ใช่เลขบัตร) · ครบ 8 หลักแล้วช่องว่าง = จบเลข (ยอดเงินที่ตามมาไม่ถูกกิน) · 4 หลักหรือน้อยกว่าไม่มีอะไรให้ปิด
+ * เลขบัตรของขวัญเต็มในข้อความ → เหลือ 4 ตัวท้าย (ทุกบรรทัดของการ์ด) · รูปจริง = `GC-` + 8 หลัก (`nextNumber` ใน giftcard/service.ts)
+ *   อ่านแบบ NFKC ทีละอักขระ (เต็มความกว้าง) + เลขไทย + ขีดทุกแบบ · คั่นกลางได้ด้วยขีด : # / , . _ ช่องว่าง หรือขึ้นบรรทัด (`⏎` ของ `cardBody`)
+ *   ต้องขึ้นต้นคำ (`XGC2026` ไม่ใช่เลขบัตร) และครบ 8 หลักพอดี · ไม่ใช่เลขบัตร: วันที่ (`GC 2026 12 31`) · รหัสสั้นตามด้วยยอด (`GC-1234 5000 บาท`)
  */
-const GIFT_NUMBER = /(?<![A-Za-z0-9])GC(?:[\s._\u2010-\u2015-]{0,3}[0-9\u0e50-\u0e59]){5,8}(?:[._\u2010-\u2015-]?[0-9\u0e50-\u0e59])*/gi;
-const maskGiftNumbers = (t: string): string => t.replace(GIFT_NUMBER, (m) => `GC-****${[...m].filter((c) => /[0-9]/.test(latin(c))).slice(-4).join("")}`);
+const GIFT_NUMBER = /(?<![A-Za-z0-9])GC[-\s:#/,._⏎]{0,4}(\d(?:[-\s:#/,._⏎]{0,4}\d){7})(?!\d)/gi;
+const GIFT_LOOKALIKE = /^(?:(?:19|2[0-6])\d\d\D+(?:0[1-9]|1[0-2])\D+(?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])\D+(?:0[1-9]|1[0-2])\D+(?:19|2[0-6])\d\d)$/;
+const AMOUNT_AFTER = /^\s?(?:บาท|฿|แต้ม|คะแนน|ใบ|คน|baht|thb)/i;
+
+function maskGiftNumbers(t: string): string {
+  const chars = [...t];
+  // หนึ่งอักขระต่อหนึ่งตัวเสมอ ⇒ ตำแหน่งใน `folded` = ตำแหน่งใน `chars`
+  const folded = chars.map((c) => {
+    const n = latin(c.normalize("NFKC"));
+    return n.length !== 1 ? "\ufffd" : /[\u2010-\u2015\u2212]/.test(n) ? "-" : n;
+  }).join("");
+  let out = "";
+  let last = 0;
+  for (const m of folded.matchAll(GIFT_NUMBER)) {
+    const digits = m[1]!;
+    const end = m.index + m[0].length;
+    if (GIFT_LOOKALIKE.test(digits)) continue;
+    if (/[\s⏎][\d,.]+$/.test(digits) && AMOUNT_AFTER.test(folded.slice(end))) continue;
+    out += `${chars.slice(last, m.index).join("")}GC-****${chars.slice(m.index, end).filter((_c, i) => /\d/.test(m[0][i]!)).slice(-4).join("")}`;
+    last = end;
+  }
+  return out + chars.slice(last).join("");
+}
 
 /** โค้ดคูปองที่แนบ: แสดงได้เฉพาะโค้ดสาธารณะของร้าน — โค้ดเฉพาะคน/โค้ดที่ไม่รู้จัก เหลือ 4 ตัวท้าย */
 async function couponCodeText(tenantId: string, systemId: string, code: string): Promise<string> {
@@ -749,18 +785,49 @@ async function referrerOf(tenantId: string, systemId: string, code: string): Pro
   return (await tenantDb({ tenantId, systemId }).customer.findFirst({ where: { referralCode: code.toUpperCase() }, select: { id: true } }))?.id ?? null;
 }
 
+const CHANNEL_TH: Record<string, string> = { LINE: "LINE", EMAIL: "อีเมล", SMS: "SMS", PUSH: "แจ้งเตือนในแอป" };
+
+/**
+ * ข้อความที่ลูกค้าจะได้รับ (แคมเปญ · แม่แบบแจ้งเตือน · ตอบรีวิว · ข้อความกับบัตรของขวัญ) — [ช่องทาง, ชื่อบรรทัด, ข้อความ]
+ * 🔴 อ่านจาก `input` ดิบ ไม่ผ่าน `say`: คนยืนยันต้องเห็นเครื่องหมายตรงของจริง ⇒ อยู่บรรทัดของตัวเองท้ายการ์ดเท่านั้น ห้ามขึ้นหัว (ปลอมบรรทัดไม่ได้เพราะ `cardBody`)
+ */
+function customerMessages(input: unknown): [string, string, string][] {
+  if (!isRecord(input)) return [];
+  const out: [string, string, string][] = [];
+  const add = (channel: string, label: string, v: unknown, tag = "") => {
+    if (typeof v === "string") out.push([`${channel}${tag}`, `${label}${tag}`, cardBody(v) || "(ว่าง)"]);
+  };
+  const titled = (channel: string, c: Record<string, unknown>, tag = "") => {
+    const th = CHANNEL_TH[channel] ?? say(channel);
+    if (channel !== "EMAIL" && channel !== "PUSH") return add(th, `ข้อความ ${th}`, c.body, tag);
+    add(th, `หัวข้อ${th}`, channel === "EMAIL" ? c.subject : c.title, tag);
+    add(th, `เนื้อหา${th}`, c.body, tag);
+  };
+  for (const [c, tag] of [[input.content, ""], [input.variantB, " (แบบ B)"]] as const) {
+    if (!isRecord(c)) continue;
+    titled("LINE", { body: c.line }, tag);
+    titled("SMS", { body: c.sms }, tag);
+    if (isRecord(c.email)) titled("EMAIL", { ...c.email, body: htmlToText(String(c.email.body ?? "")) }, tag);
+    if (isRecord(c.push)) titled("PUSH", c.push, tag);
+  }
+  if (isRecord(input.channels)) for (const [ch, cfg] of Object.entries(input.channels)) if (isRecord(cfg)) titled(ch, cfg);
+  add("", "ข้อความ", input.body);
+  add("", "ข้อความ", input.message);
+  return out;
+}
+
 /** ช่องที่บรรทัดหัวแสดงค่าเต็มแล้ว — ที่เหลือทุกช่องอยู่ในบรรทัดรายละเอียด (H2-R2 M4) */
-const HEAD_KEYS = ["firstName", "lastName", "name", "status", "channel", "granted", "add", "remove", "points", "delta", "satang", "count", "content", "variantB", "body", "description", "enabled", "scheduledAt", "reason", "channels", "number", "decision"];
+const HEAD_KEYS = ["firstName", "lastName", "name", "status", "channel", "granted", "add", "remove", "points", "delta", "satang", "count", "content", "variantB", "body", "message", "description", "enabled", "scheduledAt", "reason", "channels", "number", "decision"];
 /** การ์ดของ op เหล่านี้เขียน ก่อน → หลัง ครบทุกช่องเองแล้ว */
 const FULL_CARD_OPS = new Set(["giftcards.settings.set", "giftcards.preRegVat", "points.settings.set"]);
 
 /**
  * 🔴 หัวของสรุปถูกอ้างต่อในบันทึกและคืนให้ผู้เรียก — ห้ามมีเบอร์/อีเมลเต็ม: ปิดที่ค่าแต่ละตัว และปิดทั้งบรรทัดอีกชั้นสำหรับคำสั่ง `members.*`
- *    (ข้อความแคมเปญ/แจ้งเตือนของร้านไม่ปิด — คนอนุมัติต้องอ่านข้อความจริง) · ค่าเต็มอยู่ในบรรทัดรายละเอียดเท่านั้น (H2-R2 M4)
+ *    (ข้อความแคมเปญ/แจ้งเตือนของร้านไม่ขึ้นหัว — อยู่บรรทัดรายละเอียดของตัวเอง ไม่ปิด คนอนุมัติต้องอ่านข้อความจริง) · ค่าเต็มอยู่ในบรรทัดรายละเอียดเท่านั้น (H2-R2 M4)
  */
 async function summarize(prepared: Prepared, tenantId: string, systemId: string, viewers: readonly AssistantViewer[]): Promise<{ text: string; publicHead: string }> {
   const { op, input, params } = prepared;
-  // 🔴 ทุกข้อความบนการ์ดมาจาก `body`/`own` ซึ่งผ่าน `sayDeep` แล้ว — ห้ามหยิบ `input`/`params` ดิบมาแสดง
+  // 🔴 ทุกข้อความบนการ์ดมาจาก `body`/`own` ซึ่งผ่าน `sayDeep` แล้ว — ห้ามหยิบ `input`/`params` ดิบมาแสดง (ยกเว้น `customerMessages`: บรรทัดของตัวเองท้ายการ์ด)
   const body = isRecord(input) ? (sayDeep(input) as Record<string, unknown>) : {};
   const parts: string[] = [op.label];
   const create = op.id === "members.create";
@@ -781,7 +848,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   const nameAt = (key: string, id: unknown): string | null => (typeof id === "string" ? (names.nameFor(key, id) ?? null) : null);
   const shownIds = new Set<string>(); // ช่องที่หัวบอกชื่อแล้ว
   const who = own.customerId ? nameAt("customerId", own.customerId) : null;
-  if (who) pushLooked(`สมาชิก "${maskContactText(who)}"`), shownIds.add("customerId");
+  if (who) pushLooked(`สมาชิก "${who}"`), shownIds.add("customerId");
   // 🔴 เป้าหมายจริงจากเซิร์ฟเวอร์มาก่อนทุกข้อความที่ผู้เรียกพิมพ์ (กันปลอมชื่อเป้าหมาย) · รหัสที่รูปไม่ใช่รหัสแถว = คำคงที่ ค่าที่พิมพ์มาอยู่ในบรรทัดรายละเอียด
   const targets = { ...own, ...Object.fromEntries(TARGET_KEYS.filter((k) => typeof body[k] === "string" && body[k] !== "").map((k) => [k, String(body[k])])) };
   for (const [k, id] of Object.entries(targets)) {
@@ -790,10 +857,10 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
     if (!d) continue;
     const known = names.nameFor(k, id) !== undefined || /^[\w-]{16,64}$/.test(id);
     if (known) shownIds.add(k);
-    pushLooked(`${d.label}: ${!known ? "รหัสไม่ถูกต้อง" : names.isPerson(k, id) ? maskContactText(d.value) : d.value}`);
+    pushLooked(`${d.label}: ${!known ? "รหัสไม่ถูกต้อง" : d.value}`);
   }
   if (nameAt("tierDefId", body.tierDefId)) pushLooked(`เป็นระดับ "${nameAt("tierDefId", body.tierDefId)}"`), shownIds.add("tierDefId");
-  if (nameAt("mergeId", body.mergeId)) pushLooked(`รวมกับ "${maskContactText(nameAt("mergeId", body.mergeId)!)}"`), shownIds.add("mergeId");
+  if (nameAt("mergeId", body.mergeId)) pushLooked(`รวมกับ "${nameAt("mergeId", body.mergeId)}"`), shownIds.add("mergeId");
   if (nameAt("templateId", body.templateId)) pushLooked(`แบบ "${nameAt("templateId", body.templateId)}"`), shownIds.add("templateId");
   const keyKnown = typeof params.key === "string" && (op.id === "fields.templates.apply" ? TEMPLATE_KEYS.includes(params.key) : !!getNotifEvent(params.key.toUpperCase()));
   if (typeof params.key === "string" && params.key) parts.push(`${op.id === "fields.templates.apply" ? "แม่แบบ" : "เหตุการณ์"} ${keyKnown ? params.key : "ที่ระบบไม่รู้จัก"}`);
@@ -825,6 +892,8 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   const channelKnown = typeof body.channel === "string" && (body.channel === "PUSH" || !!getChannel(body.channel.toUpperCase()));
   if (typeof body.channel === "string") parts.push(`ช่องทาง ${channelKnown ? body.channel : "ที่ระบบไม่รู้จัก"}`);
   if (typeof body.granted === "boolean") parts.push(body.granted ? "ยินยอมรับข่าวสาร" : "ไม่ยินยอมรับข่าวสาร");
+  const consentSource = op.id === "consents.set" && typeof body.source === "string";
+  if (consentSource) parts.push(`ที่มาของความยินยอม: ${claimedSource(String(body.source))}`);
   if (Array.isArray(body.add) && body.add.length > 0) parts.push(`เพิ่มแท็ก ${body.add.map((t) => maskContactText(String(t))).join(", ")}`);
   if (Array.isArray(body.remove) && body.remove.length > 0) parts.push(`เอาแท็กออก ${body.remove.map((t) => maskContactText(String(t))).join(", ")}`);
   // M2.10 — ชุดสอง: การ์ดยืนยันต้องบอก "เท่าไหร่" ให้ชัด (แต้ม/เงิน/จำนวนตรา) ก่อนคนกดยืนยัน
@@ -835,16 +904,11 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   if (Array.isArray(body.customerIds)) parts.push(`สมาชิก ${body.customerIds.length} คน`);
   // M3.10 — ชุดสาม: แคมเปญ/รีวิว/แจ้งเตือน ต้องบอกช่องทางและข้อความที่จะออกไปให้เห็นก่อนกดยืนยัน
   if (Array.isArray(body.channels) && body.channels.length > 0) parts.push(`ช่องทาง ${body.channels.join(", ")}`);
-  const content = isRecord(body.content) ? body.content : null;
-  //   ข้อความที่จะถูกเขียน/ส่งแสดงทั้งหมด (ไม่ตัด) — คนอนุมัติต้องอ่านได้ครบ
-  for (const [c, tag] of [[content, ""], [isRecord(body.variantB) ? body.variantB : null, " (แบบ B)"]] as const) {
-    if (!c) continue;
-    if (typeof c.line === "string") parts.push(`ข้อความ LINE${tag} "${c.line}"`);
-    if (typeof c.sms === "string") parts.push(`ข้อความ SMS${tag} "${c.sms}"`);
-    if (isRecord(c.email)) parts.push(`อีเมล${tag} "${String(c.email.subject ?? "")}": ${say(htmlToText(String(c.email.body ?? "")))}`);
-    if (isRecord(c.push)) parts.push(`แจ้งเตือนในแอป${tag} "${String(c.push.title ?? "")}": ${String(c.push.body ?? "")}`);
+  const messages = customerMessages(input);
+  if (messages.length > 0) {
+    const where = [...new Set(messages.map(([ch]) => ch).filter(Boolean))].join(", ");
+    parts.push(`ข้อความถึงลูกค้าอยู่ในรายละเอียด${where ? `: ${where}` : ""}`);
   }
-  if (typeof body.body === "string" && body.body.trim()) parts.push(`ข้อความ "${body.body.trim()}"`);
   if (typeof body.description === "string" && body.description.trim()) parts.push(`รายละเอียด: ${body.description.trim()}`);
   // M3.10 — การ์ดยืนยันของ "ออก voucher" ต้องบอกต้นทุนสูงสุด (กล่องข้อเสนอภาพ 27 ซ้าย: การกระทำ + ต้นทุนรวม)
   //   คิดได้เฉพาะ voucher ลดเป็นจำนวนเงิน (FIXED) = มูลค่าต่อใบ × จำนวนคน · แบบเปอร์เซ็นต์ขึ้นกับบิล จึงไม่เดาตัวเลข
@@ -932,14 +996,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
     for (const [k, f] of L) if (k in body) parts.push(f(body[k]));
   }
   if (isRecord(body.channels)) {
-    const NAME: Record<string, string> = { LINE: "LINE", EMAIL: "อีเมล", SMS: "SMS", PUSH: "แจ้งเตือนแอป" };
-    for (const [ch, cfg] of Object.entries(body.channels)) {
-      if (!isRecord(cfg)) continue;
-      const txt = typeof cfg.body === "string" && cfg.body.trim() ? cfg.body.trim() : null;
-      if (txt) parts.push(`${NAME[ch] ?? ch}: "${txt.length > 80 ? `${txt.slice(0, 80)}…` : txt}"`);
-      if (typeof cfg.subject === "string" && cfg.subject.trim()) parts.push(`หัวข้อ ${NAME[ch] ?? ch}: "${cfg.subject.trim().slice(0, 60)}"`);
-      if (typeof cfg.enabled === "boolean") parts.push(`${NAME[ch] ?? ch} ${cfg.enabled ? "เปิด" : "ปิด"}`);
-    }
+    for (const [ch, cfg] of Object.entries(body.channels)) if (isRecord(cfg) && typeof cfg.enabled === "boolean") parts.push(`${CHANNEL_TH[ch] ?? ch} ${cfg.enabled ? "เปิด" : "ปิด"}`);
   }
   if (typeof body.reason === "string") parts.push(`เหตุผล: ${maskContactText(body.reason)}`);
   const line = (xs: string[]) => { const t = maskGiftNumbers(xs.map(cardBody).join(" · ")); return op.id.startsWith("members.") ? maskContactText(t) : t; };
@@ -950,6 +1007,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   //   โมเดล/บันทึกได้แค่บรรทัดแรก · คนที่ยืนยันงานนี้ไม่ได้เห็นแบบปิดเบอร์/อีเมล (ai/pii-view.ts) ◂
   const skip = new Set([...HEAD_KEYS, ...shownIds]);
   if (keyKnown) skip.add("key");
+  if (consentSource) skip.add("source");
   if (body.channel !== undefined && !channelKnown) skip.delete("channel");
   if (Array.isArray(body.customerIds)) skip.add("customerIds"); // หัวบอกจำนวนแล้ว
   const coded = typeof body.couponCode === "string" && body.couponCode.trim() ? [`โค้ดคูปอง: ${cardBody(await couponCodeText(tenantId, systemId, body.couponCode.trim()))}`] : [];
@@ -959,7 +1017,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
     const by = nameAt("referrerCustomerId", referrer.referrerCustomerId);
     coded.push(`รหัสผู้แนะนำ: ${cardBody(refCode)} (${by ? `ผู้แนะนำ: ${by}` : "ไม่พบสมาชิกที่ใช้รหัสนี้ หรือคุณไม่มีสิทธิ์ดู"})`);
   }
-  const lines = [...names.lines({ ...own, ...body }, skip).map((d) => `${d.label}: ${d.value}`), ...coded].map(maskGiftNumbers);
+  const lines = [...names.lines({ ...own, ...body }, skip).map((d) => `${d.label}: ${d.value}`), ...coded, ...messages.map(([, label, text]) => `${label}: ${text}`)].map(maskGiftNumbers);
   return { text: [head, ...lines].join("\n"), publicHead };
 }
 
