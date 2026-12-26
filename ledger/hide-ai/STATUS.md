@@ -4,6 +4,12 @@
 ใบงาน: `ledger/native-plan/base/HIDE-AI-WORKORDER.md` (อยู่บนสาขา `session/native-base`) · ใบเริ่มงาน: `shark-native-plan/ledger/native-plan/KICKOFF-hideai.md`
 ไฟล์นี้แยกจาก `ledger/native-plan/STATUS.md` ของฐาน เพื่อไม่ให้ชนกันตอนรวมสาขา
 
+- 26 ธ.ค. ~15:05 ไทย · 🚀 **ซ่อน AI ขึ้น production แล้ว ตามคำสั่งเจ้าของ (พิมพ์ในห้องนี้ 14:38: "ขึ้นระบบซ่อน AI ได้: รวมเข้า main ขึ้นเซิร์ฟเวอร์และเว็บ แล้วส่ง OTA ทั้ง iOS และ Android")** · main `c8ddb1bff` → `759a73226` (ff ไม่ force · ฐานขอให้ห้องนี้ push เองเพราะคำสั่งพิมพ์ที่นี่)
+  - Vercel READY ที่ `759a73226` · ผู้คุมตรวจเอง: `shark.in.th/login` 200 · `/api/mobile/me` ไม่ล็อกอิน 401 · หน้าแรกสาธารณะไม่มี `ai-orb-heartbeat` (แสดงเฉพาะสวิตช์เปิด)
+  - **ทรี worker VPS `/root/projects/shark-in-th` = `759a73226`** · commit ค้างในเครื่อง 1 ตัว `d9c13f9a4` (ชื่อเมนูใต้ไอคอนรางซ้าย · `SecTopBar.tsx` · ไม่เคย push) เก็บที่สาขา `backup/vps-local-main-rail-label-1222` แล้ว `git reset --keep` · `prisma generate` · ไม่มีการเปลี่ยน package · `.env` ไม่มี `LEKHA_OWN_AI` ⇒ `resolveProvider()` null · `crm-cron minute` 11 รอบแรกบนโค้ดใหม่ ล้ม 0 ไม่มี error · voice-transcode ปกติ · hourly/daily ยังไม่ถึงรอบหลังอัปเดต
+  - **OTA** (จากทรี VPS ที่ `759a73226` · runtime 2.0.0): iOS production กลุ่ม `41b1f033-3aca-46db-8e0d-06ed0e905fdf` · Android preview กลุ่ม `4a198054-587f-43ac-8bab-21d84cfb920c`
+  - **ยังไม่ได้ตรวจ:** จอหลังล็อกอินบน production (เว็บ+แอป · `features.ownAi=false`) และเครื่องจริง — รอเจ้าของลอง (เจ้าของพัก กลับราว 17:45 ไทย) · ร้านที่เปิดตอบนอกเวลาหยุดตอบจริงไหม · cron hourly/daily รอบแรก · `qc-hr-api-final` / `qc-pos-p3.9`
+  - ข้อสังเกต: `lekha.plus` ตอบหน้า Parked Domain ของ Hostinger (ไม่เกี่ยวงานนี้ · แจ้ง Native Head แล้ว)
 - 26 ธ.ค. ~10:45 ไทย · **รับช่วงโดย session ใหม่ในบัญชี B (ใบส่งไม้ `shark-native-plan/ledger/native-plan/handover-1226/04-HIDEAI.md`)** · worktree สะอาด HEAD `22d284c0b` · `origin/main` ยัง `c8ddb1bff` (ตามหลัง 0) · ไม่ push · **คำสั่งขึ้นระบบต้องให้เจ้าของพิมพ์ใหม่ในห้องนี้**
   - ✅ **AICM-S6.1 พิสูจน์แล้วว่าเป็นของเดิม** (ผู้คุมรันเอง): `qc-member-ai-coverage` บน `origin/main` `c8ddb1bff` (worktree `shark-native-hideai-mainref` · เครื่อง studio · ฐาน QC) = 40/41 ตก AICM-S6.1 ข้อเดียวกับบนสาขานี้ · log `ledger/hide-ai/evidence-1226/member-ai-coverage-on-main-c8ddb1bff.log` · **ถึงฐาน/สมาชิก:** ข้อสอบต้องหัก `MCP_EXCLUDED_TOOLS` (`review_summary`) ออกจากรายการที่คาด
   - ✅ **`next build` บน `22d284c0b` ผ่าน** (ผู้คุมรันเอง · `studio-run.sh build` ถอยไปรันบน VPS เพราะช่อง studio ไม่ว่าง · Compiled successfully · rc=0)
