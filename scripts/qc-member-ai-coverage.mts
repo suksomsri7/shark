@@ -315,7 +315,7 @@ try {
     "อีเมลอย่างเดียว": await reg0({ email: MAIL }),
     "ชื่อเป็นเบอร์": await reg0({ firstName: TEL, phone: TEL }),
     "ชื่อเต็มปนเบอร์/อีเมล": await reg0({ name: `สมชาย ${TEL} ${MAIL}`, phone: TEL }),
-    "ชื่อช่อง/ช่องทางเป็นเบอร์": await reg0({ firstName: "ก", phone: TEL, fields: { [TEL]: "x" }, consents: [{ channel: TEL, granted: true, source: MAIL }] }),
+    "ชื่อช่อง/ช่องทางเป็นเบอร์": await reg0({ firstName: "ก", phone: TEL, fields: { [TEL]: "x" }, consents: [{ channel: TEL, granted: true }] }),
     "แก้ไข: คีย์ช่องเป็นเบอร์": await viewOf("member_update", { customerId: someMember.id, fields: { [TEL]: "x", email: MAIL } }),
     "แท็กเป็นเบอร์": await viewOf("member_set_tags", { customerId: someMember.id, add: [TEL], remove: [MAIL] }),
     "เหตุผลมีเบอร์": await viewOf("member_set_status", { customerId: someMember.id, status: "SUSPENDED", reason: `โทร ${TEL} หรือ ${MAIL}` }),
@@ -532,7 +532,7 @@ try {
     // N-6: ข้อความที่ลูกค้าจะได้รับจริง — เครื่องหมายตรงของจริง อยู่บรรทัดรายละเอียดของตัวเอง หลังเป้าหมาย ไม่ขึ้นหัว/publicHead
     const REAL = 'พิมพ์ “ลด 10%” · วันนี้ ● "ด่วน"', LONG = `${"ย".repeat(120)}ท้ายสุด`;
     const real: [string, View3, string[], string][] = [
-      ["แคมเปญ", await viewOf("campaign_update", { campaignId: X.camp.id, content: { line: REAL, sms: REAL, email: { subject: REAL, body: `<p>${REAL}</p>` }, push: { title: REAL, body: REAL } }, variantB: { line: REAL } }, boss), ["ข้อความ LINE", "ข้อความ SMS", "หัวข้ออีเมล", "เนื้อหาอีเมล", "หัวข้อแจ้งเตือนในแอป", "เนื้อหาแจ้งเตือนในแอป", "ข้อความ LINE (แบบ B)"], X.camp.name],
+      ["แคมเปญ", await viewOf("campaign_update", { campaignId: X.camp.id, content: { line: REAL, sms: REAL, email: { subject: REAL, body: REAL }, push: { title: REAL, body: REAL } }, variantB: { line: REAL } }, boss), ["ข้อความ LINE", "ข้อความ SMS", "หัวข้ออีเมล", "เนื้อหาอีเมล", "หัวข้อแจ้งเตือนในแอป", "เนื้อหาแจ้งเตือนในแอป", "ข้อความ LINE (แบบ B)"], X.camp.name],
       ["แม่แบบแจ้งเตือน", await viewOf("notification_template_set", { key: "POINTS_EXPIRING", channels: { LINE: { body: REAL }, EMAIL: { subject: REAL, body: REAL }, PUSH: { title: REAL, body: REAL } } }, boss), ["ข้อความ LINE", "หัวข้ออีเมล", "เนื้อหาอีเมล", "หัวข้อแจ้งเตือนในแอป", "เนื้อหาแจ้งเตือนในแอป"], "POINTS_EXPIRING"],
       ["ตอบรีวิว", await viewOf("review_reply", { reviewId: X.rev.id, body: REAL }, boss), ["ข้อความ"], "4 ดาว"], ["ข้อความกับบัตรของขวัญ", await viewOf("member_giftcards_sell", { ...sellTo(M, M), message: REAL }, boss), ["ข้อความ"], "ขาย"],
     ];

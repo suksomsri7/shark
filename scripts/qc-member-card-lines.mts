@@ -190,7 +190,7 @@ const ANY: [string, string | undefined][] = [
 const any = await Promise.all(ANY.map(async ([b]) => (await mail(b)).link));
 chk("LK.10", `ดึงลิงก์จากข้อความดิบทุกที่ (${ANY.length} แบบ) · ตัวเลข/ชื่อไฟล์/อีเมลไม่ใช่ลิงก์`, any.every((x, i) => (ANY[i]![0] === "https://evil.coวันนี้" ? !!x?.includes("evil.co/") : x === ANY[i]![1])), JSON.stringify(any));
 const t0 = Date.now();
-for (const x of [`<a ${" ".repeat(9000)}<a href=`.repeat(2), "a.".repeat(9000), "a".repeat(18000), "https:".repeat(3000), `https://a.co/?u=${"%25".repeat(5000)}`, "https://a.co/,".repeat(1300), "//".repeat(9000)]) await linkLine(x);
+for (const x of [`<a ${" ".repeat(9000)}<a href=`.repeat(2), "a.".repeat(9000), "a".repeat(18000), "https:".repeat(3000), `https://a.co/?u=${"%25".repeat(5000)}`, "https://a.co/,".repeat(1300), "//".repeat(9000), "https://a.co ".repeat(1500), "https://a.co/?https://".repeat(900), `https://a.co/?${"&u=b.co".repeat(2800)}`]) await linkLine(x);
 chk("LK.5", "เนื้อหาแปลกยาวไม่ทำให้ช้า", Date.now() - t0 < 1500, `${Date.now() - t0}ms`);
 
 // ═══ SR ═══
