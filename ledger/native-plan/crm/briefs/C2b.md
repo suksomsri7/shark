@@ -3,7 +3,9 @@
 สถานะ: **ร่างใบงาน · ยังไม่เปิดผู้สร้าง** (รอเจ้าของสั่งในห้อง CRM) · ผู้สร้าง = `native-opus56` · ผู้ตรวจอิสระ = `native-opus56` คนละตัว
 
 ## ฐานของสาขา
-`wip/native-crm-c2b` — แตกจากจุดที่มีทั้ง main ใหม่ (ซ่อน AI `759a73226`+) และ C2a/C3/C4 · **ถามฐานก่อนว่าให้แตกจาก `wip/hideai-crm-integrate` หรือให้ CRM รวม main เอง** (ฐานแก้จุดชน 3 ไฟล์ 6 จุดไปแล้ว ห้ามแก้ซ้ำคนละแบบ)
+`wip/native-crm-c2b` — **แตกจาก `origin/wip/hideai-crm-integrate` ที่ commit ซึ่งฐานแจ้งว่าใช้ได้** (ฐานตอบ 26 ธ.ค.: = main `759a73226` + จอดีล + C4 + ข้อแก้ความปลอดภัยของฐาน + จุดชน 6 จุดกับซ่อน AI ที่แก้แล้ว · รอรหัส commit หลังผ่านผู้ตรวจของฐาน) · **ห้าม CRM รวม origin/main เอง** (จะแก้ 6 จุดซ้ำ) · C5 แตกจากจุดเดียวกัน
+- **สัญญาซ่อน AI ที่ต้องเดินตาม:** `summarize` ใน `crm/api/tools.ts` คืนรูป `{ text, publicHead }` — ชื่อแถวที่ผู้เรียกมองไม่เห็นห้ามถึง AI ภายนอก · เครื่องมือเขียนตัวใหม่ของ C2b ต้องเดินทางเดียวกัน (ฐานจะแนบสรุปสัญญาพร้อมรหัส commit)
+- `qc-crm-c3.8` / `c3.4` แดง = ของเดิมบน main (ฐานพิสูจน์แล้ว ดูกล่องจดหมาย)
 
 ## เขต
 แก้ได้: `src/lib/modules/crm/api/**` (op · `app-access.ts` · `app-view.ts` · `assistant-coverage.ts` · `risk-tiers.ts` ถ้ามีบนฐาน) · บริการ CRM `src/lib/modules/crm/*.ts` **แบบเพิ่ม/จัดโครงเท่านั้น ผลของเว็บ/REST เดิมต้องเท่าเดิม** · `scripts/qc-crm-native-c2b.mts` (ใหม่) · เอกสาร `ledger/native-plan/crm/**` · ไฟล์สร้างอัตโนมัติ `docs/api/CRM-API.md` `ledger/wo-notes/CRM-AI-coverage.md`
