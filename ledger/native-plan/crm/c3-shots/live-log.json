@@ -1,0 +1,2079 @@
+{
+ "generatedAt": "2026-12-25T07:29:20.614Z",
+ "scenes": {
+  "owner-board": {
+   "reqs": [
+    {
+     "t": "07:24:16.212",
+     "ms": 233,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "07:24:16.389",
+     "ms": 67,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "07:24:16.500",
+     "ms": 175,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "07:24:16.539",
+     "ms": 216,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:24:16.648",
+     "ms": 322,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "07:24:16.669",
+     "ms": 341,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:24:16.691",
+     "ms": 364,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:24:16.815",
+     "ms": 160,
+     "m": "GET",
+     "p": "v1/crm/deals/board?owner=cmy1yhsr9000rqujm3ffbgyen",
+     "status": 200
+    },
+    {
+     "t": "07:24:17.018",
+     "ms": 189,
+     "m": "GET",
+     "p": "v1/crm/deals/board",
+     "status": 200
+    },
+    {
+     "t": "07:24:34.129",
+     "ms": 446,
+     "m": "GET",
+     "p": "v1/crm/deals/board",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4782/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4782/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "ไม่พบการ์ดดีลใน 8 วิ (ของฉัน)",
+    "testids: crm.deals.back crm.deals.search crm.deals.menu crm.deals.tab.0 crm.deals.tab.1 crm.deals.tab.2 crm.deals.tab.3 crm.deals.tab.4 crm.deals.whose crm.deals.summary crm.deals.canvas crm.deals.stage.0 crm.deals.stage.1 crm.deals.add",
+    "ข้อความจอ: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | mb-owner@shark.local | ออกจากระบบ |  | CRM · CRM QC |  |  | วันนี้ | ดีล | ลูกค้า | ผู้สนใจใหม่ 0 | ติดต่อแล้ว 0 | เสนอราคา 0 | ปิดการขายได้ | ไม่สำเร็จ | ของฉัน |  | 0 ดีล · ฿0 | ยังไม่มีดีลในขั้นนี้ | ยังไม่มีดีลในขั้นนี้ | ",
+    "ตัวเลือก whose: crm.whose.sheet crm.whose.sheet-dim crm.whose.mine crm.whose.team",
+    "ทั้งทีม: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | mb-owner@shark.local | ออกจากระบบ |  | CRM · CRM QC |  |  | วันนี้ | ดีล | ลูกค้า | ผู้สนใจใหม่ 10 | ติดต่อแล้ว 10 | เสนอราคา 10 | ปิดการขายได้ | ไม่สำเร็จ | ทั้งทีม |  | 10 ดีล · ฿3,450,000 | ดีล QC 40 — แพ็กเกจดำน้ำองค์กร | ฿450,000 | บริษัท คิวซี 20 จำกัด · อนงค์ บุญมาก | ยังไม่มีงานนัด | ธ | ดีล QC 31 — แพ็กเกจดำน"
+   ],
+   "boards": [
+    {
+     "owner": "mine",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      }
+     ]
+    },
+    {
+     "owner": "all",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 345000000,
+       "cards": 10
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 355000000,
+       "cards": 10
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 365000000,
+       "cards": 10
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 10,
+       "sumSatang": 105000000,
+       "cards": 10
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 5,
+       "sumSatang": 90000000,
+       "cards": 5
+      }
+     ]
+    },
+    {
+     "owner": "all",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 345000000,
+       "cards": 10
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 355000000,
+       "cards": 10
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 365000000,
+       "cards": 10
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 10,
+       "sumSatang": 105000000,
+       "cards": 10
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 5,
+       "sumSatang": 90000000,
+       "cards": 5
+      }
+     ]
+    }
+   ],
+   "fatal": "Waiting for selector `[data-testid=\"crm.deals.whose\"]` failed"
+  },
+  "owner-board-tab": {
+   "reqs": [
+    {
+     "t": "07:24:38.285",
+     "ms": 69,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "07:24:38.524",
+     "ms": 63,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "07:24:38.532",
+     "ms": 74,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "07:24:38.666",
+     "ms": 204,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:24:38.672",
+     "ms": 213,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:24:38.701",
+     "ms": 235,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:24:38.732",
+     "ms": 268,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "07:24:38.734",
+     "ms": 269,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:24:38.904",
+     "ms": 152,
+     "m": "GET",
+     "p": "v1/crm/deals/board?owner=cmy1yhsr9000rqujm3ffbgyen",
+     "status": 200
+    },
+    {
+     "t": "07:24:39.093",
+     "ms": 183,
+     "m": "GET",
+     "p": "v1/crm/deals/board",
+     "status": 200
+    },
+    {
+     "t": "07:25:16.748",
+     "ms": 451,
+     "m": "GET",
+     "p": "v1/crm/deals/board",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4782/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4782/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "ของฉัน (คำตอบ): [\"ผู้สนใจใหม่ 0/฿0\",\"ติดต่อแล้ว 0/฿0\",\"เสนอราคา 0/฿0\",\"ปิดการขายได้ 0/฿0\",\"ไม่สำเร็จ 0/฿0\"]",
+    "ผู้สนใจใหม่: คำตอบ 0 ดี ฿0 → จอ มียอด (การ์ดในคำตอบ 0)",
+    "ติดต่อแล้ว: คำตอบ 0 ดี ฿0 → จอ มียอด (การ์ดในคำตอบ 0)",
+    "เสนอราคา: คำตอบ 0 ดี ฿0 → จอ มียอด (การ์ดในคำตอบ 0)",
+    "ปิดการขายได้: คำตอบ 0 ดี ฿0 → จอ มียอด (การ์ดในคำตอบ 0)",
+    "ไม่สำเร็จ: คำตอบ 0 ดี ฿0 → จอ มียอด (การ์ดในคำตอบ 0)",
+    "[ทั้งทีม] ผู้สนใจใหม่: คำตอบ 10 ดีล ฿3,450,000 (การ์ดในคำตอบ 10) → จอ: ยอด พบ · ชื่อขั้น+จำนวน พบ",
+    "[ทั้งทีม] ติดต่อแล้ว: คำตอบ 10 ดีล ฿3,550,000 (การ์ดในคำตอบ 10) → จอ: ยอด พบ · ชื่อขั้น+จำนวน พบ",
+    "[ทั้งทีม] เสนอราคา: คำตอบ 10 ดีล ฿3,650,000 (การ์ดในคำตอบ 10) → จอ: ยอด พบ · ชื่อขั้น+จำนวน พบ",
+    "[ทั้งทีม] ปิดการขายได้: คำตอบ 10 ดีล ฿1,050,000 (การ์ดในคำตอบ 10) → จอ: ยอด พบ · ชื่อขั้น+จำนวน พบ",
+    "[ทั้งทีม] ไม่สำเร็จ: คำตอบ 5 ดีล ฿900,000 (การ์ดในคำตอบ 5) → จอ: ยอด พบ · ชื่อขั้น+จำนวน พบ",
+    "ข้อความแท็บเล็ตทั้งทีม: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | mb-owner@shark.local | ออกจากระบบ | SD |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | CRM · CRM QC | วันนี้ | ดีล | ลูกค้า |  |  | ทั้งทีม |  | 30 ดีลเปิดอยู่ | ผู้สนใจใหม่ | 10 | ฿3,450,000 | ดีล QC 40 — แพ็กเกจดำน้ำองค์กร | บริษัท คิวซี 20 จำกัด · อนงค์ บุญมาก | ยังไม่มีงานนัด | ฿450,000 | ดีล QC 31 — แพ็กเกจดำน้ำองค์กร | บริษัท คิวซี 11 จำกัด · วรรณา บุญมาก | ยังไม่มีงานนัด | ฿360,000 | ดีล QC 22 — แพ็กเกจดำน้ำองค์กร | บริษัท คิวซี 02 จำกัด · สมพงษ์ อินทร์แก้ว | ยังไม่มีงานนัด | ฿270,000 | ดีล QC 43 — แพ็กเกจดำน้ำองค์กร | บริษัท คิวซี 03 จำกัด · นภา ทองดี | ยังไม่มีงานนัด | ฿480,000 | ดีล QC"
+   ],
+   "boards": [
+    {
+     "owner": "mine",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      }
+     ]
+    },
+    {
+     "owner": "all",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 345000000,
+       "cards": 10
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 355000000,
+       "cards": 10
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 365000000,
+       "cards": 10
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 10,
+       "sumSatang": 105000000,
+       "cards": 10
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 5,
+       "sumSatang": 90000000,
+       "cards": 5
+      }
+     ]
+    },
+    {
+     "owner": "all",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 345000000,
+       "cards": 10
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 355000000,
+       "cards": 10
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 365000000,
+       "cards": 10
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 10,
+       "sumSatang": 105000000,
+       "cards": 10
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 5,
+       "sumSatang": 90000000,
+       "cards": 5
+      }
+     ]
+    }
+   ]
+  },
+  "owner-create": {
+   "reqs": [
+    {
+     "t": "07:25:34.942",
+     "ms": 89,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "07:25:35.213",
+     "ms": 56,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "07:25:35.224",
+     "ms": 63,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "07:25:35.368",
+     "ms": 208,
+     "m": "GET",
+     "p": "v1/crm/pipelines",
+     "status": 200
+    },
+    {
+     "t": "07:25:35.397",
+     "ms": 234,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:25:35.427",
+     "ms": 263,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:25:40.956",
+     "ms": 166,
+     "m": "GET",
+     "p": "v1/crm/contacts/search?q=…&take=20",
+     "status": 200
+    },
+    {
+     "t": "07:25:44.692",
+     "ms": 450,
+     "m": "POST",
+     "p": "v1/crm/deals",
+     "status": 200,
+     "created": "cmy2o1yw300017akziuifzgfn"
+    },
+    {
+     "t": "07:25:44.825",
+     "ms": 82,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:25:44.987",
+     "ms": 143,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "07:25:45.149",
+     "ms": 157,
+     "m": "GET",
+     "p": "v1/crm/deals/board?owner=cmy1yhsr9000rqujm3ffbgyen",
+     "status": 200
+    },
+    {
+     "t": "07:25:45.275",
+     "ms": 77,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:25:45.361",
+     "ms": 204,
+     "m": "GET",
+     "p": "v1/crm/deals/board",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4782/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4782/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "ผลค้นลูกค้า 8 รายการ",
+    "หลังบันทึก URL: http://127.0.0.1:4782/crm/n · ข้อความ: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | mb-owner@shark.local | ออกจากระบบ |  | CRM · CRM QC |  |  | วันนี้ | ดีล | ลูกค้า | ผู้สนใจใหม่ 1 | ติดต่อแล้ว 0 | เสนอราคา 0 | ปิดการขายได้ | ไม่สำเร็จ | ของฉัน |  | 1 ดีล · ฿1,234 | C3ทดสอบ 07:25:42 | ฿1,234 | อนงค์ ร",
+    "สร้างแล้ว: [\"cmy2o1yw300017akziuifzgfn\"]"
+   ],
+   "boards": [
+    {
+     "owner": "mine",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 1,
+       "sumSatang": 123400,
+       "cards": 1
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      }
+     ]
+    },
+    {
+     "owner": "all",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 11,
+       "sumSatang": 345123400,
+       "cards": 11
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 355000000,
+       "cards": 10
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 365000000,
+       "cards": 10
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 10,
+       "sumSatang": 105000000,
+       "cards": 10
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 5,
+       "sumSatang": 90000000,
+       "cards": 5
+      }
+     ]
+    }
+   ]
+  },
+  "owner-drag": {
+   "reqs": [
+    {
+     "t": "07:26:44.216",
+     "ms": 148,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "07:26:44.366",
+     "ms": 61,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "07:26:44.456",
+     "ms": 148,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "07:26:44.480",
+     "ms": 174,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:26:44.567",
+     "ms": 258,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "07:26:44.586",
+     "ms": 275,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:26:44.606",
+     "ms": 296,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:26:44.734",
+     "ms": 161,
+     "m": "GET",
+     "p": "v1/crm/deals/board?owner=cmy1yhsr9000rqujm3ffbgyen",
+     "status": 200
+    },
+    {
+     "t": "07:26:44.914",
+     "ms": 171,
+     "m": "GET",
+     "p": "v1/crm/deals/board",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4782/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4782/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "โหมดลาก: touch",
+    "lifted: false",
+    "หลังลากจริง: ขั้นของดีลบนเซิร์ฟเวอร์ = cmy2cstbb000jpmkzvcb74c3z (ขั้นที่ 1 = cmy2cstbb000kpmkzleapuahs, ขั้นที่ 0 = cmy2cstbb000jpmkzvcb74c3z) → ไม่ได้ย้าย",
+    "ข้อความ: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | mb-owner@shark.local | ออกจากระบบ |  | CRM · CRM QC |  |  | วันนี้ | ดีล | ลูกค้า | ผู้สนใจใหม่ 1 | ติดต่อแล้ว 0 | เสนอราคา 0 | ปิดการขายได้ | ไม่สำเร็จ | ของฉัน |  | 1 ดีล · ฿1,234 | C3ทดสอบ 07:25:42 | ฿1,234 | อนงค์ ร"
+   ],
+   "boards": [
+    {
+     "owner": "mine",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 1,
+       "sumSatang": 123400,
+       "cards": 1
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      }
+     ]
+    },
+    {
+     "owner": "all",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 11,
+       "sumSatang": 345123400,
+       "cards": 11
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 355000000,
+       "cards": 10
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 365000000,
+       "cards": 10
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 10,
+       "sumSatang": 105000000,
+       "cards": 10
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 5,
+       "sumSatang": 90000000,
+       "cards": 5
+      }
+     ]
+    }
+   ]
+  },
+  "owner-move": {
+   "reqs": [
+    {
+     "t": "07:27:06.928",
+     "ms": 100,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "07:27:07.508",
+     "ms": 63,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "07:27:07.667",
+     "ms": 210,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "07:27:07.726",
+     "ms": 268,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:27:07.770",
+     "ms": 316,
+     "m": "GET",
+     "p": "v1/crm/activities?dealId=cmy2o1yw300017akziuifzgfn&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "07:27:07.776",
+     "ms": 316,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:27:07.858",
+     "ms": 409,
+     "m": "GET",
+     "p": "v1/crm/deals/cmy2o1yw300017akziuifzgfn",
+     "status": 200
+    },
+    {
+     "t": "07:27:08.158",
+     "ms": 221,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2ct7oi00empmkz8m52lwce",
+     "status": 200
+    },
+    {
+     "t": "07:27:13.629",
+     "ms": 387,
+     "m": "PUT",
+     "p": "v1/crm/deals/cmy2o1yw300017akziuifzgfn/stage",
+     "status": 200
+    },
+    {
+     "t": "07:27:13.721",
+     "ms": 85,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:27:13.778",
+     "ms": 139,
+     "m": "GET",
+     "p": "v1/crm/activities?dealId=cmy2o1yw300017akziuifzgfn&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "07:27:13.842",
+     "ms": 110,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "07:27:13.850",
+     "ms": 212,
+     "m": "GET",
+     "p": "v1/crm/deals/cmy2o1yw300017akziuifzgfn",
+     "status": 200
+    },
+    {
+     "t": "07:27:14.008",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/deals/board?owner=cmy1yhsr9000rqujm3ffbgyen",
+     "status": 200
+    },
+    {
+     "t": "07:27:14.140",
+     "ms": 77,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:27:14.212",
+     "ms": 197,
+     "m": "GET",
+     "p": "v1/crm/deals/board",
+     "status": 200
+    },
+    {
+     "t": "07:27:17.042",
+     "ms": 386,
+     "m": "PUT",
+     "p": "v1/crm/deals/cmy2o1yw300017akziuifzgfn/stage",
+     "status": 200
+    },
+    {
+     "t": "07:27:17.182",
+     "ms": 130,
+     "m": "GET",
+     "p": "v1/crm/activities?dealId=cmy2o1yw300017akziuifzgfn&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "07:27:17.208",
+     "ms": 158,
+     "m": "GET",
+     "p": "v1/crm/deals/board?owner=cmy1yhsr9000rqujm3ffbgyen",
+     "status": 200
+    },
+    {
+     "t": "07:27:17.272",
+     "ms": 220,
+     "m": "GET",
+     "p": "v1/crm/deals/cmy2o1yw300017akziuifzgfn",
+     "status": 200
+    },
+    {
+     "t": "07:27:21.132",
+     "ms": 368,
+     "m": "PUT",
+     "p": "v1/crm/deals/cmy2o1yw300017akziuifzgfn/stage",
+     "status": 200
+    },
+    {
+     "t": "07:27:21.289",
+     "ms": 142,
+     "m": "GET",
+     "p": "v1/crm/activities?dealId=cmy2o1yw300017akziuifzgfn&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "07:27:21.316",
+     "ms": 172,
+     "m": "GET",
+     "p": "v1/crm/deals/board?owner=cmy1yhsr9000rqujm3ffbgyen",
+     "status": 200
+    },
+    {
+     "t": "07:27:21.380",
+     "ms": 235,
+     "m": "GET",
+     "p": "v1/crm/deals/cmy2o1yw300017akziuifzgfn",
+     "status": 200
+    },
+    {
+     "t": "07:27:25.098",
+     "ms": 337,
+     "m": "POST",
+     "p": "v1/crm/activities",
+     "status": 200
+    },
+    {
+     "t": "07:27:25.245",
+     "ms": 132,
+     "m": "GET",
+     "p": "v1/crm/activities?dealId=cmy2o1yw300017akziuifzgfn&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "07:27:25.316",
+     "ms": 204,
+     "m": "GET",
+     "p": "v1/crm/deals/cmy2o1yw300017akziuifzgfn",
+     "status": 200
+    },
+    {
+     "t": "07:27:29.481",
+     "ms": 71,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "07:27:29.641",
+     "ms": 41,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "07:27:29.655",
+     "ms": 52,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "07:27:29.762",
+     "ms": 152,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:27:29.774",
+     "ms": 165,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:27:29.787",
+     "ms": 186,
+     "m": "GET",
+     "p": "v1/crm/activities?dealId=cmy2o1yw300017akziuifzgfn&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "07:27:29.836",
+     "ms": 235,
+     "m": "GET",
+     "p": "v1/crm/deals/cmy2o1yw300017akziuifzgfn",
+     "status": 200
+    },
+    {
+     "t": "07:27:30.043",
+     "ms": 155,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2ct7oi00empmkz8m52lwce",
+     "status": 200
+    },
+    {
+     "t": "07:27:40.077",
+     "ms": 283,
+     "m": "POST",
+     "p": "v1/crm/activities/cmy2o47ew000r7akztjobi20o/complete",
+     "status": 200
+    },
+    {
+     "t": "07:27:40.246",
+     "ms": 163,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:27:40.251",
+     "ms": 166,
+     "m": "GET",
+     "p": "v1/crm/activities?dealId=cmy2o1yw300017akziuifzgfn&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "07:27:40.376",
+     "ms": 110,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "07:27:40.386",
+     "ms": 302,
+     "m": "GET",
+     "p": "v1/crm/deals/cmy2o1yw300017akziuifzgfn",
+     "status": 200
+    },
+    {
+     "t": "07:27:40.542",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/deals/board?owner=cmy1yhsr9000rqujm3ffbgyen",
+     "status": 200
+    },
+    {
+     "t": "07:27:40.696",
+     "ms": 88,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:27:40.751",
+     "ms": 189,
+     "m": "GET",
+     "p": "v1/crm/deals/board",
+     "status": 200
+    },
+    {
+     "t": "07:27:42.957",
+     "ms": 100,
+     "m": "GET",
+     "p": "v1/crm/deals/lost-reasons",
+     "status": 200
+    },
+    {
+     "t": "07:27:47.566",
+     "ms": 378,
+     "m": "PUT",
+     "p": "v1/crm/deals/cmy2o1yw300017akziuifzgfn/stage",
+     "status": 200
+    },
+    {
+     "t": "07:27:47.696",
+     "ms": 122,
+     "m": "GET",
+     "p": "v1/crm/activities?dealId=cmy2o1yw300017akziuifzgfn&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "07:27:47.728",
+     "ms": 156,
+     "m": "GET",
+     "p": "v1/crm/deals/board?owner=cmy1yhsr9000rqujm3ffbgyen",
+     "status": 200
+    },
+    {
+     "t": "07:27:47.780",
+     "ms": 207,
+     "m": "GET",
+     "p": "v1/crm/deals/cmy2o1yw300017akziuifzgfn",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4782/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4782/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4782/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4782/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "ขั้นของ pipeline: 0:ผู้สนใจใหม่(OPEN) 1:ติดต่อแล้ว(OPEN) 2:เสนอราคา(OPEN) 3:ปิดการขายได้(WON) 4:ไม่สำเร็จ(LOST)",
+    "ข้อความจอดีล: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | mb-owner@shark.local | ออกจากระบบ |  | ดีล |  | C3ทดสอบ 07:25:42 | ฿1,234 | ผู้สนใจใหม่ | ติดต่อแล้ว | เสนอราคา | ปิดการขายได้ | ไม่สำเร็จ | อ | อนงค์ รัตนโชติ (ซ้ำ) | ผู้ติดต่อหลัก |  | สิ่งที่ต้องทำต่อ | ยังไม่ได้ใส่ | คาดว่าปิดได้ | ยังไม่กำหนด | ผู้ดูแล | เจ้าของร้าน (MB QC) | งานติดตาม | ยังไม่มีงานติดตาม | รายการ",
+    "แตะขั้น 1: เซิร์ฟเวอร์ขั้น = 1 (คาด 1)",
+    "กดย้อนกลับ: เซิร์ฟเวอร์ขั้น = 0 (คาด 0)",
+    "ย้ายอีกครั้ง: เซิร์ฟเวอร์ขั้น = 1",
+    "โน้ต: กิจกรรมของดีลบนเซิร์ฟเวอร์ 1 รายการ · มีโน้ตที่ส่ง = true",
+    "สร้างงานทดสอบผ่าน API ตรง: 200 ",
+    "งานที่จอ: crm.deal.task.cmy2o47ew000r7akztjobi20o",
+    "หลังติ๊กงาน: งานในเซิร์ฟเวอร์ [{\"done\":true}]",
+    "แผ่นเหตุผล: จอ 5 ข้อ · เซิร์ฟเวอร์ 5 ข้อ (ราคาสูงกว่าคู่แข่ง / งบไม่อนุมัติ / เลือกซัพพลายเออร์เดิม / เงียบหาย/ไม่ตอบ / อื่น ๆ)",
+    "ข้อความแผ่น: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | mb-owner@shark.local | ออกจากระบบ |  | ดีล |  | C3ทดสอบ 07:25:42 | ฿1,234 | ผู้สนใจใหม่ | ติดต่อแล้ว | เสนอราคา | ปิดการขายได้ | ไม่สำเร็จ | อ | อนงค์ รัตนโชติ (ซ้ำ) | ผู้ติดต่อหลัก |  | สิ่งที่ต้องทำต่อ | ยังไม่ได้ใส่ | คาดว่าปิดได้ | ยังไม่กำหนด | ผู้ดูแล | เจ้าของร้าน (MB QC) | งานติดตาม | ยังไม่มีงานติดตาม | รายการ",
+    "หลังปิดแพ้: เซิร์ฟเวอร์ kind=LOST ขั้น=4",
+    "ข้อความ: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | mb-owner@shark.local | ออกจากระบบ |  | ดีล |  | C3ทดสอบ 07:25:42 | ฿1,234 | ผู้สนใจใหม่ | ติดต่อแล้ว | เสนอราคา | ปิดการขายได้ | ไม่สำเร็จ | ดีลนี้ปิดแล้ว · เปิดดีลใหม่ได้จากหน้าเว็บของร้าน | อ | อนงค์ รัตนโชติ (ซ้ำ) | ผู"
+   ],
+   "boards": [
+    {
+     "owner": "mine",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 1,
+       "sumSatang": 123400,
+       "cards": 1
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      }
+     ]
+    },
+    {
+     "owner": "all",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 345000000,
+       "cards": 10
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 11,
+       "sumSatang": 355123400,
+       "cards": 11
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 365000000,
+       "cards": 10
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 10,
+       "sumSatang": 105000000,
+       "cards": 10
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 5,
+       "sumSatang": 90000000,
+       "cards": 5
+      }
+     ]
+    },
+    {
+     "owner": "mine",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 1,
+       "sumSatang": 123400,
+       "cards": 1
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      }
+     ]
+    },
+    {
+     "owner": "mine",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 1,
+       "sumSatang": 123400,
+       "cards": 1
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      }
+     ]
+    },
+    {
+     "owner": "mine",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 1,
+       "sumSatang": 123400,
+       "cards": 1
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      }
+     ]
+    },
+    {
+     "owner": "all",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 345000000,
+       "cards": 10
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 11,
+       "sumSatang": 355123400,
+       "cards": 11
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 365000000,
+       "cards": 10
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 10,
+       "sumSatang": 105000000,
+       "cards": 10
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 5,
+       "sumSatang": 90000000,
+       "cards": 5
+      }
+     ]
+    },
+    {
+     "owner": "mine",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 1,
+       "sumSatang": 123400,
+       "cards": 1
+      }
+     ]
+    }
+   ]
+  },
+  "thana": {
+   "reqs": [
+    {
+     "t": "07:28:06.385",
+     "ms": 98,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "07:28:06.672",
+     "ms": 55,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "07:28:06.682",
+     "ms": 58,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "07:28:06.780",
+     "ms": 154,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "07:28:06.788",
+     "ms": 170,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:28:06.908",
+     "ms": 281,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:28:06.935",
+     "ms": 307,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:28:06.984",
+     "ms": 199,
+     "m": "GET",
+     "p": "v1/crm/deals/board?owner=cmy1yhsvs000vqujmhb1ym2ts",
+     "status": 200
+    },
+    {
+     "t": "07:28:07.174",
+     "ms": 182,
+     "m": "GET",
+     "p": "v1/crm/deals/board",
+     "status": 200
+    },
+    {
+     "t": "07:28:14.512",
+     "ms": 85,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "07:28:14.857",
+     "ms": 45,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "07:28:14.867",
+     "ms": 49,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "07:28:14.975",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/activities?dealId=cmy2o563n00177akzpkurjij3&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "07:28:14.983",
+     "ms": 162,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:28:14.984",
+     "ms": 165,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:28:15.059",
+     "ms": 244,
+     "m": "GET",
+     "p": "v1/crm/deals/cmy2o563n00177akzpkurjij3",
+     "status": 200
+    },
+    {
+     "t": "07:28:15.275",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2ct7oi00empmkz8m52lwce",
+     "status": 200
+    },
+    {
+     "t": "07:28:20.575",
+     "ms": 428,
+     "m": "PUT",
+     "p": "v1/crm/deals/cmy2o563n00177akzpkurjij3/stage",
+     "status": 200
+    },
+    {
+     "t": "07:28:20.652",
+     "ms": 66,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:28:20.749",
+     "ms": 160,
+     "m": "GET",
+     "p": "v1/crm/activities?dealId=cmy2o563n00177akzpkurjij3&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "07:28:20.771",
+     "ms": 114,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "07:28:20.795",
+     "ms": 208,
+     "m": "GET",
+     "p": "v1/crm/deals/cmy2o563n00177akzpkurjij3",
+     "status": 200
+    },
+    {
+     "t": "07:28:20.939",
+     "ms": 162,
+     "m": "GET",
+     "p": "v1/crm/deals/board?owner=cmy1yhsvs000vqujmhb1ym2ts",
+     "status": 200
+    },
+    {
+     "t": "07:28:21.048",
+     "ms": 63,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:28:21.107",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/deals/board",
+     "status": 200
+    },
+    {
+     "t": "07:28:24.832",
+     "ms": 63,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "07:28:25.002",
+     "ms": 41,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "07:28:25.017",
+     "ms": 54,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "07:28:25.112",
+     "ms": 148,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:28:25.114",
+     "ms": 149,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:28:25.167",
+     "ms": 205,
+     "m": "GET",
+     "p": "v1/crm/deals/cmy2ct9f900fqpmkztsepkl5k",
+     "status": 200
+    },
+    {
+     "t": "07:28:25.184",
+     "ms": 221,
+     "m": "GET",
+     "p": "v1/crm/activities?dealId=cmy2ct9f900fqpmkztsepkl5k&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "07:28:25.392",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2csvj6003lpmkzmsau82id",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4782/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4782/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4782/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4782/message' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4782/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4782/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "ข้อความ: กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | mb-thana@shark.local | ออกจากระบบ |  | CRM · CRM QC |  |  | วันนี้ | ดีล | ลูกค้า | ผู้สนใจใหม่ 9 | ติดต่อแล้ว 8 | เสนอราคา 8 | ปิดการขายได้ | ไม่สำเร็จ | ของฉัน | 9 ดีล · ฿2,970,000 | ดีล QC 40 — แพ็กเกจดำน้ำองค์กร | ฿450,000 | อนงค์ บุญมาก | ยังไม่มีงานนัด | ธ | ดีล QC 31 — แพ็กเกจดำน้ำองค์กร | ฿360,000 | วรรณา บุญมา",
+    "มีตัวเลือกของฉัน/ทั้งทีม = true",
+    "ตัวเลือก: ",
+    "ค้นผู้ติดต่อด้วย token thana: 200 5 รายการ",
+    "สร้างดีลของ thana ด้วยคำสั่งตรง: 200 ",
+    "thana ย้ายดีลตัวเอง → เซิร์ฟเวอร์ขั้น 1 (คาด 1)",
+    "ดีลปิดแล้วที่ thana เห็น: WON",
+    "แตะขั้นแรกของดีลปิดแล้ว: คำขอใหม่ [] · ขั้นไม่เปลี่ยน = true · ข้อความ กิจการ | SIAM DIVE MEMBER QC | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | mb-thana@shark.local | ออกจากระบบ |  | ดีล |  | ดีล QC 10 — แพ็กเกจดำน้ำองค์กร | ฿150,000 | ผู้สนใจใหม่ | ติดต่อแล้ว | เสนอราคา | ปิดการขายได้ | ไม่สำเร็จ | ดีลนี้ปิดแล้ว ",
+    "แตะขั้นที่ 1: คำขอใหม่ [] · ขั้นไม่เปลี่ยน = true"
+   ],
+   "boards": [
+    {
+     "owner": "mine",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 9,
+       "sumSatang": 297000000,
+       "cards": 9
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 8,
+       "sumSatang": 260000000,
+       "cards": 8
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 8,
+       "sumSatang": 268000000,
+       "cards": 8
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 10,
+       "sumSatang": 105000000,
+       "cards": 10
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 5,
+       "sumSatang": 90000000,
+       "cards": 5
+      }
+     ]
+    },
+    {
+     "owner": "all",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 9,
+       "sumSatang": 297000000,
+       "cards": 9
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 8,
+       "sumSatang": 260000000,
+       "cards": 8
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 8,
+       "sumSatang": 268000000,
+       "cards": 8
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 10,
+       "sumSatang": 105000000,
+       "cards": 10
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 5,
+       "sumSatang": 90000000,
+       "cards": 5
+      }
+     ]
+    },
+    {
+     "owner": "mine",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 9,
+       "sumSatang": 297000000,
+       "cards": 9
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 9,
+       "sumSatang": 260000000,
+       "cards": 9
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 8,
+       "sumSatang": 268000000,
+       "cards": 8
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 10,
+       "sumSatang": 105000000,
+       "cards": 10
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 5,
+       "sumSatang": 90000000,
+       "cards": 5
+      }
+     ]
+    },
+    {
+     "owner": "all",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 9,
+       "sumSatang": 297000000,
+       "cards": 9
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 9,
+       "sumSatang": 260000000,
+       "cards": 9
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 8,
+       "sumSatang": 268000000,
+       "cards": 8
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 10,
+       "sumSatang": 105000000,
+       "cards": 10
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 5,
+       "sumSatang": 90000000,
+       "cards": 5
+      }
+     ]
+    }
+   ]
+  },
+  "owner-tab-panel": {
+   "reqs": [
+    {
+     "t": "07:29:04.850",
+     "ms": 245,
+     "m": "GET",
+     "p": "me",
+     "status": 200
+    },
+    {
+     "t": "07:29:05.235",
+     "ms": 70,
+     "m": "GET",
+     "p": "secretary/theme",
+     "status": 200
+    },
+    {
+     "t": "07:29:05.394",
+     "ms": 219,
+     "m": "GET",
+     "p": "secretary/me",
+     "status": 200
+    },
+    {
+     "t": "07:29:05.467",
+     "ms": 295,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:29:05.488",
+     "ms": 308,
+     "m": "GET",
+     "p": "secretary/systems",
+     "status": 200
+    },
+    {
+     "t": "07:29:05.513",
+     "ms": 324,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:29:05.548",
+     "ms": 366,
+     "m": "GET",
+     "p": "v1/crm/deals/owners",
+     "status": 200
+    },
+    {
+     "t": "07:29:05.567",
+     "ms": 377,
+     "m": "GET",
+     "p": "secretary/badges",
+     "status": 200
+    },
+    {
+     "t": "07:29:05.763",
+     "ms": 173,
+     "m": "GET",
+     "p": "v1/crm/deals/board?owner=cmy1yhsr9000rqujm3ffbgyen",
+     "status": 200
+    },
+    {
+     "t": "07:29:05.987",
+     "ms": 205,
+     "m": "GET",
+     "p": "v1/crm/deals/board",
+     "status": 200
+    },
+    {
+     "t": "07:29:11.203",
+     "ms": 176,
+     "m": "GET",
+     "p": "v1/crm/deals/board",
+     "status": 200
+    },
+    {
+     "t": "07:29:14.498",
+     "ms": 159,
+     "m": "GET",
+     "p": "v1/crm/activities?dealId=cmy2ctdwv00j2pmkzkjomwv45&status=pending&take=100",
+     "status": 200
+    },
+    {
+     "t": "07:29:14.544",
+     "ms": 207,
+     "m": "GET",
+     "p": "v1/crm/deals/cmy2ctdwv00j2pmkzkjomwv45",
+     "status": 200
+    },
+    {
+     "t": "07:29:14.775",
+     "ms": 161,
+     "m": "GET",
+     "p": "v1/crm/contacts/cmy2ct0xe008lpmkzbrnt9dah",
+     "status": 200
+    }
+   ],
+   "console": [
+    "WebSocket connection to 'ws://127.0.0.1:4782/hot' failed: Error during WebSocket handshake: Unexpected response code: 200",
+    "WebSocket connection to 'ws://127.0.0.1:4782/message' failed: Error during WebSocket handshake: Unexpected response code: 200"
+   ],
+   "pageErrors": [],
+   "steps": [
+    "แผงเปิด: true",
+    "คลิกม่านซ้าย (60,400) แล้วแผงยังอยู่ = true",
+    "กดปุ่ม ✕ แล้วแผงยังอยู่ = false"
+   ],
+   "boards": [
+    {
+     "owner": "mine",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 0,
+       "sumSatang": 0,
+       "cards": 0
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 1,
+       "sumSatang": 123400,
+       "cards": 1
+      }
+     ]
+    },
+    {
+     "owner": "all",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 345000000,
+       "cards": 10
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 11,
+       "sumSatang": 355000000,
+       "cards": 11
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 365000000,
+       "cards": 10
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 10,
+       "sumSatang": 105000000,
+       "cards": 10
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 6,
+       "sumSatang": 90123400,
+       "cards": 6
+      }
+     ]
+    },
+    {
+     "owner": "all",
+     "cols": [
+      {
+       "name": "ผู้สนใจใหม่",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 345000000,
+       "cards": 10
+      },
+      {
+       "name": "ติดต่อแล้ว",
+       "kind": "OPEN",
+       "count": 11,
+       "sumSatang": 355000000,
+       "cards": 11
+      },
+      {
+       "name": "เสนอราคา",
+       "kind": "OPEN",
+       "count": 10,
+       "sumSatang": 365000000,
+       "cards": 10
+      },
+      {
+       "name": "ปิดการขายได้",
+       "kind": "WON",
+       "count": 10,
+       "sumSatang": 105000000,
+       "cards": 10
+      },
+      {
+       "name": "ไม่สำเร็จ",
+       "kind": "LOST",
+       "count": 6,
+       "sumSatang": 90123400,
+       "cards": 6
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

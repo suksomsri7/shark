@@ -1,0 +1,37 @@
+// คำสั่งเขียนหนึ่งตัวของจอรายตัว (ลูกค้า · บริษัท) — ล้วน ไม่แตะ React · ใช้ทั้งในจอ (useEntity) และข้อสอบ
+import { forgetKeys, isDenied, keyed, whyOf, type Why } from "./api";
+import { learnEditRight } from "./callInvite";
+import { editDoubtOf } from "./editForm";
+import type { After, EntityStore } from "./entityStore";
+import { sendKeyed } from "./net";
+
+/** ใบที่คำสั่งนี้เป็นของมัน — จับไว้ตอนกด (แผงเปลี่ยนไปเป็นลูกค้าคนอื่นระหว่างส่ง ต้องไม่ปนกัน) */
+export type Target = { who: string; kind: string; id: string };
+export const slotOf = (at: Target, name: string): string => `${at.who}/${at.kind}/${at.id}/${name}`;
+/** ชื่อคำสั่งที่ค่าซ้ำได้ ไม่ใช่การ "ตั้งค่า" (โน้ตสองใบคั่นกันได้ รหัสเดิมต้องอยู่) */
+const ADDS = new Set(["note"]);
+/** เก็บเข้าคลัง ↔ กู้คืน เป็นช่องเดียวกัน */
+const slotName = (name: string) => (name === "restore" ? "archive" : name);
+
+/** คำสั่ง "ตั้งค่า" ของลูกค้า/บริษัท (ความยินยอมดูแลเองใน consentSheet.ts learnConsent) */
+const SETS = ["edit", "lead", "tags", "owner", "archive"];
+/** ได้ค่าจริงของใบนี้จากเซิร์ฟเวอร์แล้ว ⇒ กดครั้งต่อไปเป็นคำสั่งใหม่ — คนอื่นอาจเปลี่ยนไปหลังคำขอเก่าที่ไม่รู้ผล รหัสเดิมจะได้คำตอบเก่าโดยไม่บันทึก */
+export function learnEntity(at: Target): void {
+  for (const name of SETS) forgetKeys(slotOf(at, name));
+  editDoubtOf(slotOf(at, "edit")).known();
+}
+
+/** คำสั่งที่ใช้สิทธิ์ "แก้ไขผู้ติดต่อ" ข้อเดียวล้วน (เก็บเข้าคลัง/โน้ตใช้คีย์อื่น) */
+const EDITS = new Set(["edit", "lead", "tags", "owner"]);
+
+/** คืนเหตุผลที่ล้ม (null = สำเร็จ) · รหัสกันซ้ำคงเดิมเมื่อยังไม่รู้ผล */
+export async function runAct<T, R>(store: EntityStore<T>, at: Target, name: string, body: unknown, go: (key: string) => Promise<R>, after: After<T, R>, sleep: (ms: number) => Promise<void>): Promise<Why | null> {
+  try {
+    await keyed({ ...at, name, body }, (key) => store.write(() => sendKeyed(() => go(key), sleep), after), ADDS.has(name) ? null : slotOf(at, slotName(name)));
+    if (at.kind === "people" && EDITS.has(name)) learnEditRight(at.who, true);
+    return null;
+  } catch (e) {
+    if (at.kind === "people" && EDITS.has(name) && isDenied(e)) learnEditRight(at.who, false);
+    return whyOf(e);
+  }
+}

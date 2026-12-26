@@ -1,0 +1,54 @@
+{
+ "rows": [
+  {
+   "what": "(ผูกสมาชิก) รับข่าวสาร: แตะ ปิด",
+   "before": "รับ[เปิด|รับอยู่ · ส่งได้] ติดตาม[เปิด|ให้ติดตามอยู่] LINE:ไม่เลือก(ยังไม่เคยถาม) WHATSAPP:ไม่เลือก(ยังไม่เคยถาม) EMAIL:ไม่เลือก(ยังไม่เคยถาม) SMS:ไม่เลือก(ยังไม่เคยถาม) PHONE:ไม่เลือก(ยังไม่เคยถาม) PUSH:ไม่เลือก(ยังไม่เคยถาม)",
+   "sent": [
+    "PUT v1/crm/contacts/<id>/opt-out 200 {\"optOut\":true,\"source\":\"STAFF\"}"
+   ],
+   "after": "รับ[ปิด|ลูกค้าขอไม่รับข่] ติดตาม[เปิด|ให้ติดตามอยู่] LINE:ไม่ยินยอม(ไม่ยินยอม) WHATSAPP:ไม่ยินยอม(ไม่ยินยอม) EMAIL:ไม่ยินยอม(ไม่ยินยอม) SMS:ไม่ยินยอม(ไม่ยินยอม) PHONE:ไม่ยินยอม(ไม่ยินยอม) PUSH:ไม่ยินยอม(ไม่ยินยอม)",
+   "server": "optOut=true trackingOptOut=false ช่อง:{\"LINE\":false,\"WHATSAPP\":false,\"EMAIL\":false,\"SMS\":false,\"PHONE\":false,\"PUSH\":false}",
+   "mismatch": []
+  },
+  {
+   "what": "(ผูกสมาชิก) รับข่าวสาร: แตะ เปิดกลับ",
+   "before": "รับ[ปิด|ลูกค้าขอไม่รับข่] ติดตาม[เปิด|ให้ติดตามอยู่] LINE:ไม่ยินยอม(ไม่ยินยอม) WHATSAPP:ไม่ยินยอม(ไม่ยินยอม) EMAIL:ไม่ยินยอม(ไม่ยินยอม) SMS:ไม่ยินยอม(ไม่ยินยอม) PHONE:ไม่ยินยอม(ไม่ยินยอม) PUSH:ไม่ยินยอม(ไม่ยินยอม)",
+   "sent": [
+    "PUT v1/crm/contacts/<id>/opt-out 200 {\"optOut\":false,\"source\":\"STAFF\"}"
+   ],
+   "after": "รับ[เปิด|รับอยู่ · ส่งได้] ติดตาม[เปิด|ให้ติดตามอยู่] LINE:ไม่ยินยอม(ไม่ยินยอม) WHATSAPP:ไม่ยินยอม(ไม่ยินยอม) EMAIL:ไม่ยินยอม(ไม่ยินยอม) SMS:ไม่ยินยอม(ไม่ยินยอม) PHONE:ไม่ยินยอม(ไม่ยินยอม) PUSH:ไม่ยินยอม(ไม่ยินยอม)",
+   "server": "optOut=false trackingOptOut=false ช่อง:{\"LINE\":false,\"WHATSAPP\":false,\"EMAIL\":false,\"SMS\":false,\"PHONE\":false,\"PUSH\":false}",
+   "mismatch": []
+  },
+  {
+   "what": "(ผูกสมาชิก) EMAIL: ยินยอม",
+   "before": "รับ[เปิด|รับอยู่ · ส่งได้] ติดตาม[เปิด|ให้ติดตามอยู่] LINE:ไม่ยินยอม(ไม่ยินยอม) WHATSAPP:ไม่ยินยอม(ไม่ยินยอม) EMAIL:ไม่ยินยอม(ไม่ยินยอม) SMS:ไม่ยินยอม(ไม่ยินยอม) PHONE:ไม่ยินยอม(ไม่ยินยอม) PUSH:ไม่ยินยอม(ไม่ยินยอม)",
+   "sent": [
+    "PUT v1/crm/contacts/<id>/consents 200 {\"channel\":\"EMAIL\",\"granted\":true}"
+   ],
+   "after": "รับ[เปิด|รับอยู่ · ส่งได้] ติดตาม[เปิด|ให้ติดตามอยู่] LINE:ไม่ยินยอม(ไม่ยินยอม) WHATSAPP:ไม่ยินยอม(ไม่ยินยอม) EMAIL:ยินยอม(ยินยอม) SMS:ไม่ยินยอม(ไม่ยินยอม) PHONE:ไม่ยินยอม(ไม่ยินยอม) PUSH:ไม่ยินยอม(ไม่ยินยอม)",
+   "server": "optOut=false trackingOptOut=false ช่อง:{\"LINE\":false,\"WHATSAPP\":false,\"EMAIL\":true,\"SMS\":false,\"PHONE\":false,\"PUSH\":false}",
+   "mismatch": []
+  },
+  {
+   "what": "(ผูกสมาชิก) EMAIL: ไม่ยินยอม",
+   "before": "รับ[เปิด|รับอยู่ · ส่งได้] ติดตาม[เปิด|ให้ติดตามอยู่] LINE:ไม่ยินยอม(ไม่ยินยอม) WHATSAPP:ไม่ยินยอม(ไม่ยินยอม) EMAIL:ยินยอม(ยินยอม) SMS:ไม่ยินยอม(ไม่ยินยอม) PHONE:ไม่ยินยอม(ไม่ยินยอม) PUSH:ไม่ยินยอม(ไม่ยินยอม)",
+   "sent": [
+    "PUT v1/crm/contacts/<id>/consents 200 {\"channel\":\"EMAIL\",\"granted\":false}"
+   ],
+   "after": "รับ[เปิด|รับอยู่ · ส่งได้] ติดตาม[เปิด|ให้ติดตามอยู่] LINE:ไม่ยินยอม(ไม่ยินยอม) WHATSAPP:ไม่ยินยอม(ไม่ยินยอม) EMAIL:ไม่ยินยอม(ไม่ยินยอม) SMS:ไม่ยินยอม(ไม่ยินยอม) PHONE:ไม่ยินยอม(ไม่ยินยอม) PUSH:ไม่ยินยอม(ไม่ยินยอม)",
+   "server": "optOut=false trackingOptOut=false ช่อง:{\"LINE\":false,\"WHATSAPP\":false,\"EMAIL\":false,\"SMS\":false,\"PHONE\":false,\"PUSH\":false}",
+   "mismatch": []
+  },
+  {
+   "what": "(ผูกสมาชิก) ติดตาม: แตะ ปิด",
+   "before": "รับ[เปิด|รับอยู่ · ส่งได้] ติดตาม[เปิด|ให้ติดตามอยู่] LINE:ไม่ยินยอม(ไม่ยินยอม) WHATSAPP:ไม่ยินยอม(ไม่ยินยอม) EMAIL:ไม่ยินยอม(ไม่ยินยอม) SMS:ไม่ยินยอม(ไม่ยินยอม) PHONE:ไม่ยินยอม(ไม่ยินยอม) PUSH:ไม่ยินยอม(ไม่ยินยอม)",
+   "sent": [
+    "PUT v1/crm/contacts/<id>/tracking-opt-out 200 {\"optOut\":true,\"source\":\"STAFF\"}"
+   ],
+   "after": "รับ[เปิด|รับอยู่ · ส่งได้] ติดตาม[ปิด|ลูกค้าขอไม่ให้] LINE:ไม่ยินยอม(ไม่ยินยอม) WHATSAPP:ไม่ยินยอม(ไม่ยินยอม) EMAIL:ไม่ยินยอม(ไม่ยินยอม) SMS:ไม่ยินยอม(ไม่ยินยอม) PHONE:ไม่ยินยอม(ไม่ยินยอม) PUSH:ไม่ยินยอม(ไม่ยินยอม)",
+   "server": "optOut=false trackingOptOut=true ช่อง:{\"LINE\":false,\"WHATSAPP\":false,\"EMAIL\":false,\"SMS\":false,\"PHONE\":false,\"PUSH\":false}",
+   "mismatch": []
+  }
+ ]
+}
