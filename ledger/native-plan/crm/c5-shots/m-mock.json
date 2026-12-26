@@ -1,0 +1,595 @@
+[
+ {
+  "scene": "m-menu-today",
+  "checks": [
+   {
+    "what": "today: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "today: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "เปิดแบบเว็บ | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | เปิดแบบเว็บ | "
+    }
+   },
+   {
+    "what": "today: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   },
+   {
+    "what": "today: แตะม่านปิดเมนู",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "today: ปิดแล้ว ปุ่ม + กลับมา (ถ้าเคยมี)",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "today: เปิดแบบเว็บ → ออกจากจอ native",
+    "pass": true,
+    "ev": {
+     "url": "/?open=%2Fapp%2Fsys%2Fcrm1&t=1735092010221",
+     "opened": []
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-today",
+   "m-openweb-today"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-today-dark",
+  "checks": [
+   {
+    "what": "today: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "today: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "เปิดแบบเว็บ | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | เปิดแบบเว็บ | "
+    }
+   },
+   {
+    "what": "today: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-today-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-today-en",
+  "checks": [
+   {
+    "what": "today: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "today: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "Open web version | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | Open web version | "
+    }
+   },
+   {
+    "what": "today: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-today-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-deals",
+  "checks": [
+   {
+    "what": "deals: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "deals: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "เปิดแบบเว็บ | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | เปิดแบบเว็บ | "
+    }
+   },
+   {
+    "what": "deals: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   },
+   {
+    "what": "deals: แตะม่านปิดเมนู",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "deals: ปิดแล้ว ปุ่ม + กลับมา (ถ้าเคยมี)",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "deals: เปิดแบบเว็บ → ออกจากจอ native",
+    "pass": true,
+    "ev": {
+     "url": "/?open=%2Fapp%2Fsys%2Fcrm1&t=1735092009060",
+     "opened": []
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-deals",
+   "m-openweb-deals"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-deals-dark",
+  "checks": [
+   {
+    "what": "deals: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "deals: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "เปิดแบบเว็บ | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | เปิดแบบเว็บ | "
+    }
+   },
+   {
+    "what": "deals: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-deals-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-deals-en",
+  "checks": [
+   {
+    "what": "deals: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "deals: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "Open web version | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | Open web version | "
+    }
+   },
+   {
+    "what": "deals: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-deals-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-customers",
+  "checks": [
+   {
+    "what": "customers: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "customers: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "เปิดแบบเว็บ | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | เปิดแบบเว็บ | "
+    }
+   },
+   {
+    "what": "customers: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   },
+   {
+    "what": "customers: แตะม่านปิดเมนู",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "customers: ปิดแล้ว ปุ่ม + กลับมา (ถ้าเคยมี)",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "customers: เปิดแบบเว็บ → ออกจากจอ native",
+    "pass": true,
+    "ev": {
+     "url": "/?open=%2Fapp%2Fsys%2Fcrm1&t=1735092009342",
+     "opened": []
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-customers",
+   "m-openweb-customers"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-customers-dark",
+  "checks": [
+   {
+    "what": "customers: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "customers: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "เปิดแบบเว็บ | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | เปิดแบบเว็บ | "
+    }
+   },
+   {
+    "what": "customers: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-customers-dark"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-customers-en",
+  "checks": [
+   {
+    "what": "customers: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "customers: แผ่นของฐานมีแถวเปิดแบบเว็บแถวเดียว ไม่มี AI/สแกน",
+    "pass": true,
+    "ev": {
+     "rows": [
+      [
+       "",
+       "Open web version | ",
+       false
+      ]
+     ],
+     "all": "ขายทริปและคอร์ส | Open web version | "
+    }
+   },
+   {
+    "what": "customers: ปุ่ม + ซ่อนขณะเมนูเปิด (ก่อนเปิด: มี) · มองไม่เห็น/แตะไม่ได้",
+    "pass": true,
+    "ev": {
+     "inDom": true,
+     "opacity": 1,
+     "w": 60,
+     "hit": false
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-customers-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-today-loadfail",
+  "checks": [
+   {
+    "what": "today โหลดล้ม: เปิดแบบเว็บออกจาก native",
+    "pass": true,
+    "ev": {
+     "url": "/?open=%2Fapp%2Fsys%2Fcrm1&t=1735092008959",
+     "opened": []
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-today-loadfail",
+   "m-openweb-today-loadfail"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-menu-customers-loadfail",
+  "checks": [
+   {
+    "what": "customers โหลดล้ม: เปิดแบบเว็บออกจาก native",
+    "pass": true,
+    "ev": {
+     "url": "/?open=%2Fapp%2Fsys%2Fcrm1&t=1735092008990",
+     "opened": []
+    }
+   }
+  ],
+  "shots": [
+   "m-menu-customers-loadfail",
+   "m-openweb-customers-loadfail"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-search-today",
+  "checks": [
+   {
+    "what": "today: ปุ่มแว่น → จอค้นหา",
+    "pass": true,
+    "ev": "/crm/n/search?sys=crm1"
+   }
+  ],
+  "shots": [
+   "m-search-today"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-search-deals",
+  "checks": [
+   {
+    "what": "deals: ปุ่มแว่น → จอค้นหา",
+    "pass": true,
+    "ev": "/crm/n/search?sys=crm1"
+   }
+  ],
+  "shots": [
+   "m-search-deals"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-search-customers",
+  "checks": [
+   {
+    "what": "customers: ปุ่มแว่น → จอค้นหา",
+    "pass": true,
+    "ev": "/crm/n/search?sys=crm1"
+   }
+  ],
+  "shots": [
+   "m-search-customers"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-tablet-deals",
+  "checks": [
+   {
+    "what": "แท็บเล็ต: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แท็บเล็ต: ก่อนเปิดแผง มีปุ่ม +",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แท็บเล็ต: แผงขวาเปิด + ปุ่ม + ซ่อน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 768,
+     "vh": 768,
+     "right": 1024,
+     "vw": 1024,
+     "clear": true
+    }
+   },
+   {
+    "what": "แท็บเล็ต: ปุ่ม ⋯ ยังกดได้ขณะแผงเปิด (ข้อมูล)",
+    "pass": true,
+    "ev": {
+     "onTop": false,
+     "x": 960,
+     "w": 44
+    }
+   },
+   {
+    "what": "แท็บเล็ต: ปุ่ม ⋯ ถูกแผงบัง (ออกแบบหรือไม่ ต้องดูภาพ)",
+    "pass": true,
+    "ev": {
+     "onTop": false,
+     "x": 960,
+     "w": 44
+    }
+   }
+  ],
+  "shots": [
+   "m-tablet-deals-base",
+   "m-tablet-deals-panel"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "m-tablet-customers",
+  "checks": [
+   {
+    "what": "แท็บเล็ต: ปุ่ม ⋯ ปุ่มเดียว",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แท็บเล็ต: ก่อนเปิดแผง มีปุ่ม +",
+    "pass": true,
+    "ev": null
+   },
+   {
+    "what": "แท็บเล็ต: แผงขวาเปิด + ปุ่ม + ซ่อน",
+    "pass": true,
+    "ev": {
+     "top": 0,
+     "bottom": 768,
+     "vh": 768,
+     "right": 1024,
+     "vw": 1024,
+     "clear": true
+    }
+   },
+   {
+    "what": "แท็บเล็ต: ปุ่ม ⋯ ยังกดได้ขณะแผงเปิด (ข้อมูล)",
+    "pass": true,
+    "ev": {
+     "onTop": false,
+     "x": 960,
+     "w": 44
+    }
+   },
+   {
+    "what": "แท็บเล็ต: ปุ่ม ⋯ ถูกแผงบัง (ออกแบบหรือไม่ ต้องดูภาพ)",
+    "pass": true,
+    "ev": {
+     "onTop": false,
+     "x": 960,
+     "w": 44
+    }
+   }
+  ],
+  "shots": [
+   "m-tablet-customers-base",
+   "m-tablet-customers-panel"
+  ],
+  "writes": [],
+  "unmocked": []
+ }
+]

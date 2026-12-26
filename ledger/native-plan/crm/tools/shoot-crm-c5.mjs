@@ -12,8 +12,9 @@ import { patchDist } from "./r3-flows.mjs";
 import { SCENES as C5 } from "./c5-flows.mjs";
 import { SCENES as R1 } from "./r1-flows.mjs";
 import { SCENES as R2 } from "./r2-flows.mjs";
+import { SCENES as M } from "./m-flows.mjs";
 // SCENES=r1 = ฉากรอบ R1 เท่านั้น · SCENES=all = ทั้งสองชุด · ปริยาย = ชุด C5 เดิม
-const SCENES = process.env.SCENES === "r2" ? R2 : process.env.SCENES === "r1" ? R1 : process.env.SCENES === "all" ? [...C5, ...R1] : process.env.SCENES === "all2" ? [...C5, ...R1, ...R2] : C5;
+const SCENES = process.env.SCENES === "m" ? M : process.env.SCENES === "r2" ? R2 : process.env.SCENES === "r1" ? R1 : process.env.SCENES === "all" ? [...C5, ...R1] : process.env.SCENES === "all2" ? [...C5, ...R1, ...R2] : C5;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(process.env.QC_OUT ?? join(HERE, "../c5-shots"));
