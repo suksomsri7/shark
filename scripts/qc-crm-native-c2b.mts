@@ -409,6 +409,12 @@ try {
     await P.approvalRequest.update({ where: { id: req.id }, data: { status: "REJECTED" } }); const { applyDiscountDecision } = deals; await applyDiscountDecision({ tenantId: T, requestId: req.id, entityId: req.entityId, approved: false }); const g4 = await get();
     const race = await Promise.all([put("a", { ...line(4), expected: g4.linesRev }), put("ax", { ...line(5), expected: g4.linesRev })]); const plain = await put("a", line(6));
     chk("C7.2-S11.3", "คำขอไม่ผ่าน: ดีลบอกว่าไม่ผ่าน · สองคนบันทึกพร้อมกันด้วยรหัสเดียวกัน = สำเร็จคนเดียว · ไม่ส่ง expected = ทับได้เหมือนเดิม", g4.approvals?.[0]?.status === "REJECTED" && race.map((r) => r.status).sort().join() === "200,409" && plain.status === 200 && (await rowOf())[0] === 6_000, { a: g4.approvals, race: race.map(why), plain: why(plain) });
+    // G1: ก ยื่นเกินเพดาน → ข เปิดดีลล่าสุดแล้วบันทึกทับ
+    const p0 = await get(); const ask2 = await put("a", { ...line(7, 5_000), expected: p0.linesRev }); const h1 = await get("ax"); const over2 = await put("ax", { ...line(8), expected: h1.linesRev }); const h2 = await get("ax");
+    chk("C7.2-S11.6", "คำขอส่วนลดที่ถูกบันทึกทับแล้ว ไม่ขึ้นว่ายังรอ (ตรงกับ hasPendingLines)", ask2.status === 409 && h1.approvals?.filter((r: Any) => r.status === "PENDING").length === 1 && over2.status === 200 && h2.deal.hasPendingLines === false && !h2.approvals.some((r: Any) => r.status === "PENDING"), { h1: h1.approvals, h2: h2.approvals });
+    // ยื่นทับกันสองใบ: ขึ้นเฉพาะใบที่ดีลรออยู่จริง
+    const a1 = await put("a", line(2, 5_000)); const a2 = await put("ax", line(3, 5_000)); const h4 = await get(); const last = (await rowOf())[2];
+    chk("C7.2-S11.7", "ยื่นส่วนลดสองครั้งซ้อนกัน = ขึ้นใบเดียวคือใบที่ดีลรออยู่", a1.status === 409 && a2.status === 409 && h4.approvals?.length === 1 && h4.approvals[0].requestId === last && h4.approvals[0].byUserId === uid.ax, { a: h4.approvals, last });
     const card = await tool(asPerson("ax"), "crm_set_deal_lines", { dealId: d1, ...line(1), expected: g4.linesRev });
     chk("C7.2-S11.4", "เลขา: การ์ดตั้งรายการบอกเงื่อนไขเป็นไทย ไม่มีรหัสดิบ", card.mode === "propose" && /บันทึกเฉพาะเมื่อรายการยังไม่ถูกแก้/.test(card.summary) && !card.summary.includes(g4.linesRev) && !/expected/.test(card.summary), card);
   }
@@ -423,7 +429,12 @@ try {
     chk("C7.2-S12.2", "ผู้รับคนละคน = คำขอคนละใบ · ใบที่ไม่ผ่านแล้วไม่ถูกใช้ซ้ำ (ขอใหม่ได้) · ทุกคำขอมีแถวบันทึกที่จำผู้รับไว้", idOf(other) !== rejected && idOf(renew) !== rejected && idOf(renew) !== idOf(other) && rows.length === 3 && pend === 3, { n: rows.length, pend });
     const me = { ...act("v"), permissions: { ...ALLK, "crm._maxReassignPerDay": 0 } }; const web = async () => deals.reassignDeal(cx(SYS, "v"), me, d1, { ownerUserId: uid.b }).then(() => "ok", (e: Any) => e.approvalRequestId as string); const [x, y] = [await web(), await web()];
     chk("C7.2-S12.3", "บริการแบบที่หน้าเว็บเรียก (ไม่ส่งธง) ยังยื่นใบใหม่ทุกครั้งเหมือนเดิม", !!x && x !== y && (await asks(d1, "crm.reassign")).length === 5, [x, y]);
-    await P.membership.updateMany({ where: { userId: uid.v, tenantId: T }, data: { permissions: ALLK } });
+    // G2: คนละผู้ขอ = คนละใบ · แต่ละคนยิงซ้ำได้ใบของตัวเอง
+    await P.membership.updateMany({ where: { userId: { in: [uid.v, uid.ax] }, tenantId: T }, data: { permissions: { ...ALLK, "crm._maxReassignPerDay": 0 } } });
+    const d2 = await copyDeal(dA, { ownerUserId: uid.v }); const give2 = (n: string, to: string) => app(n, "PUT", `/deals/${d2}/owner`, { ownerUserId: uid[to] });
+    const [v1, x1, v2, x2] = [await give2("v", "b"), await give2("ax", "b"), await give2("v", "b"), await give2("ax", "b")]; const two = await asks(d2, "crm.reassign"); const ga = (await app("a", "GET", `/deals/${d2}`)).data?.approvals as Any[]; const notesOf = (n: string) => P.auditLog.count({ where: { tenantId: T, targetId: d2, actorId: uid[n], action: "crm.deal.reassign.pending" } });
+    chk("C7.2-S12.4", "คนที่สองขอโอนดีลเดียวกันให้คนเดียวกัน = ได้ใบใหม่ของตัวเอง ข้อความไม่บอกว่าเคยส่ง และมีแถวบันทึกของตัวเอง · แต่ละคนยิงซ้ำ = ใบเดิมของตัวเอง · ดีลบอกทั้งสองใบว่าใครขอ", [v1, x1, v2, x2].every((r) => r.status === 409 && r.code === "approval_required" && !!idOf(r)) && idOf(x1) !== idOf(v1) && !/เคยส่ง|ไม่ได้ส่งใหม่/.test(x1.msg ?? "") && idOf(v2) === idOf(v1) && idOf(x2) === idOf(x1) && /ไม่ได้ส่งใหม่/.test(x2.msg ?? "") && two.length === 2 && two.find((r) => r.id === idOf(x1))?.requestedById === uid.ax && (await notesOf("v")) === 1 && (await notesOf("ax")) === 1 && ga?.length === 2 && ga.map((r) => r.byUserId).sort().join() === [uid.v, uid.ax].sort().join(), { r: [v1, x1, v2, x2].map((r) => ({ ...why(r), h: r.hint })), n: two.length, ga });
+    await P.membership.updateMany({ where: { userId: { in: [uid.v, uid.ax] }, tenantId: T }, data: { permissions: ALLK } });
   }
 
   // ════════════════════════════ 14 คำว่า pipeline · 9 ที่มา ════════════════════════════

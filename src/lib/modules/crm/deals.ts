@@ -1216,7 +1216,7 @@ export async function reassignDeal(ctx: DealsCtx, actor: MemberActor, id: string
 
 const REASSIGN_PENDING = "crm.deal.reassign.pending";
 /**
- * native C2b ▸ ยื่นคำขอโอนครั้งเดียวต่อ (ดีล · ผู้รับ · ทีม): ใบเดิมยังรอตัดสิน = คืนใบเดิม · ไม่มี = ยื่น + เขียนแถวบันทึกที่จำผู้รับไว้ **ใน tx เดียว**
+ * native C2b ▸ ยื่นคำขอโอนครั้งเดียวต่อ (ผู้ขอ · ดีล · ผู้รับ · ทีม): ใบเดิมของคนเดียวกันยังรอตัดสิน = คืนใบเดิม · ไม่มี = ยื่น + เขียนแถวบันทึกที่จำผู้รับไว้ **ใน tx เดียว**
  *   ใต้ล็อกต่อดีล ⇒ ล้มหลังยื่น = ไม่มีคำขอค้างที่หาไม่เจอ · ยิงพร้อมกัน = ใบเดียว · ใบที่ถูกปฏิเสธ/ยกเลิก/อนุมัติแล้วไม่ถูกใช้ซ้ำ ◂
  */
 async function askReassignOnce(ctx: DealsCtx, dealId: string, to: { ownerUserId: string | null; teamId: string | null }, request: { entityType: string; entityId: string; systemId: string; requestedById: string }): Promise<{ autoApproved: true } | { requestId: string; reused: boolean }> {
@@ -1225,7 +1225,7 @@ async function askReassignOnce(ctx: DealsCtx, dealId: string, to: { ownerUserId:
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:reassign-ask:${ctx.tenantId}:${dealId}`}, 0))`;
     const asked = await tx.auditLog.findMany({ where: { tenantId: ctx.tenantId, action: REASSIGN_PENDING, targetId: dealId }, orderBy: { createdAt: "desc" }, take: 50, select: { after: true } });
     const ids = asked.flatMap(({ after: x }) => (isObj(x) && (x.ownerUserId ?? null) === to.ownerUserId && (x.teamId ?? null) === to.teamId && typeof x.approvalRequestId === "string" ? [x.approvalRequestId] : []));
-    const open = ids.length ? await tx.approvalRequest.findFirst({ where: { id: { in: ids }, tenantId: ctx.tenantId, entityType: request.entityType, status: "PENDING" }, orderBy: { createdAt: "desc" }, select: { id: true } }) : null;
+    const open = ids.length ? await tx.approvalRequest.findFirst({ where: { id: { in: ids }, tenantId: ctx.tenantId, entityType: request.entityType, requestedById: request.requestedById, status: "PENDING" }, orderBy: { createdAt: "desc" }, select: { id: true } }) : null;
     if (open) return { requestId: open.id, reused: true };
     const sub = await submitForApproval({ tenantId: ctx.tenantId }, request, { tx });
     if (!("requestId" in sub)) return sub;
@@ -1249,7 +1249,7 @@ export async function dealApprovals(ctx: DealsCtx, actor: MemberActor, id: strin
   const newest = (r: (typeof asked)[number]) => asked.find((x) => x.kind === r.kind) === r;
   const shown = asked.flatMap((r) => {
     const s = status[r.requestId];
-    const keep = s === "PENDING" || (newest(r) && (s === "REJECTED" || (s === "APPROVED" && r.kind === "REASSIGN" && deal.ownerUserId !== r.to)));
+    const keep = (s === "PENDING" && (r.kind === "REASSIGN" || r.requestId === deal.pendingApprovalRequestId)) || (newest(r) && (s === "REJECTED" || (s === "APPROVED" && r.kind === "REASSIGN" && deal.ownerUserId !== r.to)));
     return keep ? [{ ...r, status: s as DealApproval["status"] }] : [];
   });
   const people = await userNames(ctx, shown.flatMap((r) => [r.actorId, r.to]));
