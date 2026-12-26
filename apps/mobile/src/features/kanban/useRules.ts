@@ -46,7 +46,8 @@ export function useRules({ boardId, boardName, sys, tenantId, onBlock }: { board
           if (!why) return;
           shutBy(owner, `rules:${boardId}`, why);
           setBlocked(why);
-          ref.current.onBlock();
+          // อ่านรายการไม่ได้ = จอกลายเป็นข้อความ "ไม่มีสิทธิ์" · ปฏิเสธตอนสั่งสวิตช์/ลบ = อยู่จอเดิมให้เห็นข้อความบนแถบ (สวิตช์ปิดแล้ว) ทางเข้าซ่อนในครั้งถัดไป
+          if (!store.data) ref.current.onBlock();
         },
         onWritten: () => emitChanged("board", boardId, store),
       }),

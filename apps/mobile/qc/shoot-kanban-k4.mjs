@@ -1166,7 +1166,7 @@ const K7B = [
   { name: "tab-workload-en-light", route: RP, tab: true, lang: "en", writes: [], steps: rp7 },
   { name: "person-th-light", route: RP, writes: [], expect: "ค้าง 12 · เลยกำหนด 3", steps: [...rp7, { tap: "kanban.reports.people.u1" }, { wait: "kanban.reports.person.r1" }, { sleep: 500 }] },
   { name: "person-dark-th-dark", route: RP, dark: true, writes: [], steps: [...rp7, { tap: "kanban.reports.people.u1" }, { wait: "kanban.reports.person.r1" }, { sleep: 500 }] },
-  { name: "person-none-th-light", route: RP, writes: [], absent: ["kanban.reports.person-sheet"], steps: [...rp7, { tap: "kanban.reports.people.none" }, { sleep: 500 }] },
+  { name: "person-none-th-light", route: RP, writes: [], absent: ["kanban.reports.person-sheet", "kanban.reports.people.none"], steps: [...rp7, { wait: "kanban.reports.people" }, { sleep: 300 }] },
   { name: "person-error-th-light", route: RP, fail: { "GET /overview": 500 }, steps: [...rp7, { tap: "kanban.reports.people.u1" }, { wait: "kanban.reports.person-error" }, { sleep: 500 }] },
   ...both("late", { route: RP, writes: [], expect: "เลย 3 วัน", steps: tabRp("overdue", "kanban.reports.late.r2") }),
   { name: "late-more-th-light", route: RP, writes: [], expect: "แสดง 4 งานที่เลยมานานที่สุด จากทั้งหมด 7", steps: tabRp("overdue", "kanban.reports.late.r2") },

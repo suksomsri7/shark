@@ -136,7 +136,7 @@ function RuleRow({ rule, first, can, onOpen, onToggle }: { rule: Rule; first: bo
       </Pressable>
       <View style={styles.sw}>
         {/* op: automation.rules.toggle */}
-        <Switch testID={`kanban.rules.switch.${rule.id}`} value={rule.enabled} disabled={!can} onValueChange={onToggle} accessibilityLabel={t("ruleSwitch", { name: rule.name })} accessibilityState={{ checked: rule.enabled, disabled: !can }} trackColor={{ false: c.chip.bg, true: c.accent }} thumbColor={c.surface} />
+        <Switch testID={`kanban.rules.switch.${rule.id}`} value={rule.enabled} disabled={!can} onValueChange={onToggle} accessibilityLabel={t("ruleSwitch", { name: rule.name })} accessibilityState={{ checked: rule.enabled, disabled: !can }} trackColor={{ false: c.chip.bg, true: c.accent }} thumbColor={rule.enabled ? c.onAccent : c.surface} {...({ activeThumbColor: c.onAccent } as object)} />
       </View>
     </View>
   );

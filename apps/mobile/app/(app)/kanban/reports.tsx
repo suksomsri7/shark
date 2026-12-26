@@ -114,7 +114,7 @@ function Body({ tab, data, board, lang, onWho, onCard }: BodyProps) {
         <Sec title={t("repLateTitle")} n={d.total} late />
         <List>
           {rows.map((r, i) => (
-            <TapRow key={r.id} testID={`kanban.reports.late.${r.id}`} first={i === 0} title={r.title} sub={r.sub} chip={t("lateDays", { n: r.days })} late onPress={() => onCard(r.id)} />
+            <TapRow key={r.id} testID={`kanban.reports.late.${r.id}`} first={i === 0} title={r.title} sub={r.sub} chip={r.days ? t("lateDays", { n: r.days }) : t("overdue")} late onPress={() => onCard(r.id)} />
           ))}
         </List>
         {d.total > rows.length ? <Note>{t("repLateMore", { n: rows.length, total: d.total })}</Note> : null}
@@ -188,7 +188,7 @@ function Line({ label, n, part, tone }: { label: string; n: number; part: number
 }
 
 /** แถวในกล่องขาว: ชื่อ · รอง · ป้ายขวา · ไม่ส่ง onPress = ดูเฉย ๆ */
-function TapRow({ testID, first, title, sub, chip, late = false, onPress }: { testID: string; first: boolean; title: string; sub: string; chip: string; late?: boolean; onPress?: () => void }) {
+function TapRow({ testID, first, title, sub, chip, late = false, flat = false, onPress }: { testID: string; first: boolean; title: string; sub: string; chip: string; late?: boolean; /** ในแผ่น (ไม่มีกล่องขาวครอบ) */ flat?: boolean; onPress?: () => void }) {
   const { c } = useTheme();
   const inner = (
     <>
@@ -205,7 +205,7 @@ function TapRow({ testID, first, title, sub, chip, late = false, onPress }: { te
       {chip ? <Chip text={chip} late={late} line={!late} /> : null}
     </>
   );
-  const line = [styles.row, !first && { borderTopWidth: 1, borderTopColor: c.divider }];
+  const line = [styles.row, flat && styles.flat, !first && { borderTopWidth: 1, borderTopColor: c.divider }];
   return onPress ? (
     <Pressable testID={testID} onPress={onPress} accessibilityRole="button" accessibilityLabel={[title, sub, chip].filter(Boolean).join(" ")} style={line}>
       {inner}
@@ -262,7 +262,7 @@ function PersonSheet({ who, board, scope, onClose, onCard }: { who: Person | nul
             <ScrollView style={styles.sheetList} showsVerticalScrollIndicator={false}>
               {page.rows.map((r, i) => {
                 const chip = rowChip(r.dueAt, null, now, lang);
-                return <TapRow key={r.id} testID={`kanban.reports.person.${r.id}`} first={i === 0} title={r.title} sub={r.boardName} chip={chip?.text ?? ""} late={chip?.tone === "late"} onPress={() => onCard(r.id)} />;
+                return <TapRow key={r.id} testID={`kanban.reports.person.${r.id}`} first={i === 0} title={r.title} sub={r.boardName} chip={chip?.text ?? ""} late={chip?.tone === "late"} flat onPress={() => onCard(r.id)} />;
               })}
             </ScrollView>
           )}
@@ -278,6 +278,7 @@ const styles = StyleSheet.create({
   page: { flexGrow: 1, paddingHorizontal: 20, paddingBottom: 40 },
   sheetList: { flexGrow: 0, flexShrink: 1 },
   row: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 16 },
+  flat: { paddingHorizontal: 0 },
   rowMid: { flex: 1, minWidth: 0 },
   rowT: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
   rowS: { fontSize: 15, lineHeight: 21, marginTop: 2 },
