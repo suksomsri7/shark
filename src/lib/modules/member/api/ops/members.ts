@@ -311,7 +311,7 @@ const createInput = z
     gender: z.string().trim().max(20).nullish(),
     fields: fieldValues.optional(),
     consents: z
-      .array(z.object({ channel: z.string().trim().max(30), granted: z.boolean(), source: z.string().trim().max(30).optional().describe("Kept for compatibility: called with an API key or by an AI, consent is always recorded as API, whatever is sent here.") }).strict())
+      .array(z.object({ channel: z.string().trim().max(30), granted: z.boolean(), source: z.string().trim().max(30).optional().describe("Kept for compatibility: called with an API key or by an AI, consent is always recorded as API, whichever valid value is sent here. A value outside SIGNUP_FORM, LIFF, STAFF, IMPORT, API, CUSTOMER_SELF is refused.") }).strict())
       .max(20)
       .optional()
       .describe("Marketing consent per channel, using the keys from GET /channels."),

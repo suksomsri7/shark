@@ -2297,17 +2297,17 @@ Path parameters: `id` (required).
 | --- | --- | --- | --- |
 | `channel` | string | yes | Channel key from GET /channels that can carry consent. · min length 1 · max length 30 |
 | `granted` | boolean | yes | - |
-| `source` | enum("SIGNUP_FORM", "LIFF", "STAFF", "IMPORT", "API", "CUSTOMER_SELF") | yes | Send API. Called with an API key or by an AI, the answer is always recorded as API, whatever is sent here. |
+| `source` | enum("SIGNUP_FORM", "LIFF", "STAFF", "IMPORT", "API", "CUSTOMER_SELF") | no | Leave it out. Called with an API key or by an AI, the answer is always recorded as API, whichever listed value is sent here. |
 | `policyVersion` | integer or null | no | Privacy policy version the customer agreed to, when there is one. · min 1 |
 
-**Where consent came from.** Called with an API key or over MCP, the answer is always recorded with source `API` (shown to the shop as "ผ่านระบบภายนอก"). Any other `source` is accepted but not used.
+**Where consent came from.** Called with an API key or over MCP, the answer is always recorded with source `API` (shown to the shop as "ผ่านระบบภายนอก"). `source` can be left out; another listed value is accepted but not used, and a value outside the list answers 422 with nothing written.
 
 ```bash
 curl -sS -X PUT "https://shark.in.th/api/v1/member/members/123/consents" \
   -H "Authorization: Bearer $SHARK_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
-  -d '{"channel":"LINE","granted":true,"source":"API"}'
+  -d '{"channel":"LINE","granted":true}'
 ```
 
 #### `coupons.saveToWallet`
@@ -2733,7 +2733,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/resolve" \
 | `homeUnitId` | string or null | no | Business unit id of the branch this member belongs to. · max length 40 |
 | `tags` | array of string | no | max 30 items |
 
-**Where consent came from.** Called with an API key or over MCP, every consent - in `consents[]`, or filled in by `marketingConsent: true` - is recorded with source `API` (shown to the shop as "ผ่านระบบภายนอก"). A `source` sent in `consents[]` is accepted but not used. A shop website or signup kiosk connected with an API key therefore always records `API` too.
+**Where consent came from.** Called with an API key or over MCP, every consent - in `consents[]`, or filled in by `marketingConsent: true` - is recorded with source `API` (shown to the shop as "ผ่านระบบภายนอก"). You can leave `source` out of `consents[]`; a value from the list (`SIGNUP_FORM`, `LIFF`, `STAFF`, `IMPORT`, `API`, `CUSTOMER_SELF`) is accepted but not used, and any other value answers 422 with nothing written. A shop website or signup kiosk connected with an API key therefore always records `API` too.
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/member/members" \

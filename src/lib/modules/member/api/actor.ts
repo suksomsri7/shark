@@ -21,6 +21,7 @@ import { membershipFromScopes, type ApiActor } from "@/lib/api/actor";
 import type { MemberActor, MemberApiRole } from "../access";
 import { canReadMember, hasMemberPerm } from "../access";
 import { customerActor } from "../customer-session";
+import { CONSENT_SOURCE_LABELS } from "../member-source-labels";
 import type { MemberCtx } from "../profile";
 
 /** ข้อความไทยเมื่อคีย์ไม่มีสิทธิ์ทำ op ของระบบสมาชิก */
@@ -151,7 +152,8 @@ export function memberActorOf(actor: ApiActor): MemberActor {
 
 /**
  * ที่มาของความยินยอมที่จะบันทึก (มติเจ้าของ 26 ธ.ค.): มาจาก AI ภายนอก/ระบบภายนอก (คีย์ API · MCP · ข้อเสนอที่คนกดยืนยัน) = `API` "ผ่านระบบภายนอก" เสมอ
- *   ค่าที่ผู้เรียกอ้างไม่ถูกใช้และไม่ตอบ error · พนักงานกดเองในแอปและตัวลูกค้าเอง = ค่าที่จอส่ง
+ *   ค่าในรายการที่ผู้เรียกอ้างไม่ถูกใช้และไม่ตอบ error · ค่านอกรายการส่งต่อให้บริการปฏิเสธ (422) ไม่เพิกเฉยเงียบ · พนักงานกดเองในแอปและตัวลูกค้าเอง = ค่าที่จอส่ง
  * 🔴 แยกจาก actor ที่ประตูแต่ละทางประกอบเอง (`via: "app"` ตั้งใน `lib/api/app-gateway.ts` · `customerId` มาจาก session ลูกค้า) — ห้ามดูจากค่าในคำขอ
  */
-export const recordedConsentSource = <T extends string | undefined>(actor: ApiActor, sent: T): T | "API" => (actor.via === "app" || actor.customerId ? sent : "API");
+export const recordedConsentSource = <T extends string | undefined>(actor: ApiActor, sent: T): T | "API" =>
+  actor.via === "app" || actor.customerId || (sent !== undefined && !Object.hasOwn(CONSENT_SOURCE_LABELS, sent.trim().toUpperCase())) ? sent : "API";
