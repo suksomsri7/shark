@@ -165,6 +165,15 @@ try {
     }
   };
 
+  /** ธุรกรรมล้มตอน commit (ทุกคำสั่งข้างในผ่านหมดแล้ว) เมื่อมีการเพิ่มแถวตามเงื่อนไข */
+  const failCommit = async <T,>(table: string, cond: string, fn: () => Promise<T>): Promise<T> => {
+    const name = `qcm5b_${rand}_${++faults}`;
+    await P.$executeRawUnsafe(`CREATE FUNCTION "${name}"() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW."tenantId" = '${S.t}' AND (${cond}) THEN RAISE EXCEPTION 'commit failed (qc)' USING ERRCODE = 'P0001'; END IF; RETURN NULL; END $f$`);
+    TRIGGERS.push({ name, table });
+    await P.$executeRawUnsafe(`CREATE CONSTRAINT TRIGGER "${name}" AFTER INSERT ON "${table}" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION "${name}"()`);
+    try { return await fn(); } finally { await dropTrigger({ name, table }); }
+  };
+
   /** ค่าลับโผล่เดี่ยว ๆ ไหม — มีหรือไม่มีเครื่องหมายคำพูดก็นับ (ไม่นับที่บังเอิญเป็นส่วนหนึ่งของ id/แฮช) */
   const leaks = (hay: string, secret: string) => new RegExp(`(?<![0-9A-Za-z])${secret}(?![0-9A-Za-z])`).test(hay);
   /** ให้คำสั่งอ่านของฐานล้มชั่วคราวหนึ่งครั้ง ณ ครั้งที่ `nth` ของตาราง/คำสั่งนั้น (อ่านล้วน — trigger จำลองไม่ได้) */
@@ -1268,12 +1277,14 @@ try {
         return { ok: b.vat === 3_271 && b.prepaid + left === c.balanceSatang && whole(await ssState(id), accSys), left, bal: c.balanceSatang, ...b };
       };
       const NOT_CUT = /ยังไม่ได้ตัดยอดบัตร/;
+      const said = new Set<string>(); // ข้อความ 409 จริงทุกแบบที่ชุดนี้ได้รับ (7.88)
       /** ทั้งสองทางปฏิเสธ 409 ข้อความตรง `say` และไม่มีอะไรถูกบันทึก · คืนข้อที่ผิด */
       const refuses = async (c: { id: string; num: string; pin: string }, ref: string, say: RegExp, wrap: (fn: () => Promise<Res>) => Promise<Res> = (fn) => fn()) => {
         const bad: unknown[] = [];
         for (const [name, go] of WAYS) {
           const r = await wrap(() => go(c, `${ref}-no`));
           const t = await trace(c.id);
+          said.add(String(r.body?.error?.message_th ?? ""));
           if (!denied(r, 409, "state_conflict") || !say.test(r.body.error.message_th) || !NOT_CUT.test(r.body.error.message_th) || !isDeepStrictEqual(t, [[], 50_000, 0])) bad.push([ref, name, sum(r), t]);
         }
         return bad;
@@ -1429,6 +1440,62 @@ try {
       const okW = await warned(okUse.id);
       if (okR.status !== 200 || okW.jv !== 1 || okW.warns !== 0) gone.push(["ผูกสมุดปกติ", sum(okR), okW]);
       chk("7.84", "จุดขายไม่ได้ผูกสมุดตอนใช้บัตรที่การขายอยู่ในสมุดแล้ว → ใช้ได้เหมือนเดิม และบันทึก WARN หนึ่งแถวพร้อมรหัสรายการ (ลงได้ปกติ = ไม่มีบันทึก)", gone.length === 0, "200 + WARN", gone);
+
+      // ── รอบแก้ที่เจ็ด: บันทึกเตือนต้องเกิดหลังธุรกรรมที่ตัดยอดสำเร็จแล้วเท่านั้น ──
+      await cool();
+      const l4: unknown[] = [];
+      const warnsOf = (id: string, source: string) => P.opsEvent.count({ where: { tenantId: S.t, level: "WARN", source, detail: { contains: id } } }) as Promise<number>;
+      const l4cards = [await cardIn(), await cardIn()];
+      await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: false } });
+      try {
+        for (const [i, [name, go]] of WAYS.entries()) {
+          const c = l4cards[i]!;
+          const no = await failCommit("GiftCardTxn", `NEW.type::text = 'USE'`, () => go(c, `l4-no-${i}`));
+          const w0 = await warnsOf(c.id, "giftcard-use-post");
+          const t0 = await trace(c.id);
+          const ok = await go(c, `l4-ok-${i}`);
+          const w1 = await warnsOf(c.id, "giftcard-use-post");
+          if (no.status === 200 || w0 !== 0 || !isDeepStrictEqual(t0, [[], 50_000, 0]) || ok.status !== 200 || w1 !== 1) l4.push([name, sum(no), w0, t0, sum(ok), w1]);
+        }
+      } finally {
+        await P.accountSystemLink.updateMany({ where: { ...link, systemId: accSys }, data: { enabled: true } });
+        await P.$executeRaw`UPDATE "AccountSystemLink" SET "updatedAt" = '2026-12-01' WHERE "tenantId" = ${S.t} AND "linkedId" = ${S.sys.POS}`;
+      }
+      chk("7.85", "ใช้บัตรที่จุดขายไม่ได้ผูกสมุด แล้วธุรกรรมล้มตอน commit → ไม่มี WARN ของรายการที่ไม่เกิดจริง (ทั้งสองทาง) · สำเร็จ = WARN หนึ่งแถว", l4.length === 0, "0 → 1", l4);
+      const dn = await failSale();
+      const dnUse = await offUse(dn, "l4-dn");
+      const dnErr = await failCommit("AuditLog", `NEW.action = 'member.giftcard.vat_downgrade'`, () => consume(dn.id));
+      const dn0 = [await warnsOf(dn.id, "giftcard-sale-post"), (await cardOf(dn.id)).vatTiming];
+      await consume(dn.id);
+      const dn1 = [await warnsOf(dn.id, "giftcard-sale-post"), (await cardOf(dn.id)).vatTiming];
+      chk("7.86", "ลดชนิดบัตรแล้วธุรกรรมล้มตอน commit → ไม่มี WARN และชนิดบัตรคงเดิม · ทำใหม่สำเร็จ = WARN หนึ่งแถว", dnUse.status === 200 && isDeepStrictEqual(dn0, [0, "SPECIFIED_SERVICE"]) && isDeepStrictEqual(dn1, [1, "MONEY_VALUE"]), "0 → 1", [sum(dnUse), dnErr, dn0, dn1]);
+
+      // ── รอบแก้ที่เจ็ด: ชนค่าไม่ซ้ำ = ลองใหม่ได้ ──
+      const Notes = (await import("@/lib/modules/giftcard/posting-notes" as string)) as Any;
+      const known = (codeName: string) => Object.assign(new Error(`Unique constraint failed (qc ${codeName})`), { name: "PrismaClientKnownRequestError", code: codeName });
+      const kinds = [known("P2002"), known("P2034"), known("P2003"), new Error("งวดบัญชีเดือนนี้ปิดแล้ว"), new Error("ผังบัญชีไม่มีรหัส 2110"), new Error("boom")].map((e) => Notes.classify(e).reason);
+      const g7 = await cardIn();
+      const g7no = await refuses(g7, "g7", /ระบบไม่ว่าง ลองใหม่/, (fn) => faulty("AccountJournalEntry", "true", fn, "23505"));
+      const g7ok = await works(g7, "g7");
+      chk("7.87", "ชนค่าไม่ซ้ำตอนลงบัญชี = ชั่วคราว (\"ระบบไม่ว่าง ลองใหม่\") ไม่ใช่ \"บัญชีไม่รับ\" · เหตุอื่นจัดชั้นเดิม · ลองใหม่แล้วใช้ได้", isDeepStrictEqual(kinds, ["temporary", "temporary", "rejected", "period_closed", "rejected", "rejected"]) && g7no.length === 0 && g7ok.length === 0, "temporary", [kinds, g7no, g7ok]);
+
+      // ── รอบแก้ที่เจ็ด: ความยาวข้อความ 409 ทุกแบบ (เกิน 300 = ผู้ใช้ได้ข้อความกว้าง ๆ แทน) ──
+      const M = (await import("@/lib/modules/giftcard/unbooked" as string).catch(() => null)) as Any;
+      const Svc = (await import("@/lib/modules/giftcard/service" as string)) as Any;
+      const long = "บัญชีของร้านไม่รับรายการนี้เพราะตั้งค่าไม่ครบ ".repeat(10).slice(0, 200);
+      const all: [string, string][] = [["กำลังลงบัญชี", Svc.SALE_POSTING_MSG]];
+      if (M) {
+        for (const hold of ["old_book", "decide", "dismissed", "voided", "never"]) all.push([`ขาย:${hold}`, M.saleUnbookedMessage(hold)]);
+        all.push(["ขาย:ไม่มีแถวค้าง", M.saleUnbookedMessage("auto", null)]);
+        for (const reason of Object.keys(Notes.POST_MESSAGE)) for (const [k, message] of [["ปริยาย", null], ["ยาวสุด", long], ["เล่มเดิม", Notes.OLD_BOOK_MESSAGE], ["ใบกำกับ", Notes.NO_INVOICE_MESSAGE]]) all.push([`ขาย:${reason}/${k}`, M.saleUnbookedMessage("auto", { reason, message })]);
+        const legal = Object.assign(new Error(long), { name: "LegalAckRequiredError", code: "LEGAL_ACK_REQUIRED" });
+        for (const [k, e] of [["ชั่วคราว", known("P2034")], ["ชนค่าไม่ซ้ำ", known("P2002")], ["งวดปิด", new Error("งวดบัญชีปิดแล้ว")], ["ไม่รับ", new Error("boom")], ["ไม่รับ/ยาวสุด", new Error(long)], ["ยืนยันคำเตือน", legal]] as const) all.push([`ใช้:${k}`, M.useUnpostedMessage(e)]);
+      }
+      const lens = all.map(([k, m]) => [k, m.length] as const);
+      console.log(`  ความยาวข้อความ 409: ${lens.map(([k, n]) => `${k}=${n}`).join(" · ")}`);
+      console.log(`  ความยาวข้อความ 409 ที่ได้รับจริง: ${[...said].map((m) => m.length).join(" ")}`);
+      const wrong = all.filter(([, m]) => m.length > 240 || !NOT_CUT.test(m) || !/ให้|ลอง|เปิดงวด|ย้อน/.test(m.split("—").slice(1).join("—") + (m === Svc.SALE_POSTING_MSG ? "ลอง" : "")));
+      chk("7.88", "ข้อความ 409 \"บัญชีของบัตรยังไม่ครบ\" ทุกแบบยาวไม่เกิน 240 ตัว (เพดานชุด 280 · เพดานระบบ 300) และบอกว่ายังไม่ได้ตัดยอด + ทางทำต่อ", !!M && wrong.length === 0 && said.size >= 6 && [...said].every((m) => m.length > 0 && m.length <= 280), "≤240", M ? [wrong, said.size] : "ยังไม่มีตัวสร้างข้อความกลาง");
 
       // ── ค: ลดบัตรแลกบริการเป็นมูลค่าเงิน ──
       const downs: unknown[] = [];

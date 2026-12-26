@@ -275,6 +275,25 @@ try {
   const sPts = await sumOf("member_point_settings_set", { satangPerPoint: 2500, expiryMode: "MONTHS", expiryMonths: 18, burnMaxPct: 40 });
   const sTpl = await sumOf("notification_template_set", { key: "POINTS_EXPIRING", channels: { LINE: { body: "แต้มของคุณใกล้หมดอายุ QC-TPL" } } });
   chk("AICM-RF.S2", "การ์ดยืนยัน: journey เปิด≠ปิด · ทบทวนระดับบอก 'ทั้งร้าน' · ค่าตั้งแต้มบอกค่าจริง · เทมเพลตแจ้งเตือนบอกข้อความ", /เปิดใช้งาน/.test(sJon) && /ปิดไว้/.test(sJoff) && /ทั้งร้าน/.test(sTier) && /฿25/.test(sPts) && /18 เดือน/.test(sPts) && /40%/.test(sPts) && /QC-TPL/.test(sTpl), "มีค่า", JSON.stringify({ sJon, sJoff, sTier, sPts, sTpl }));
+  // native M5b รอบแก้ที่เจ็ด (PDPA): การ์ดยืนยันต้องบอกความยินยอมที่กำลังจะถูกบันทึก — เรียกตัวสรุปตรง ๆ (ไม่สร้างข้อเสนอ ไม่เขียนอะไร)
+  const cardOf = async (name: string, args: Any): Promise<string> => { const o = await mt.runMemberTool({ tenantId: T, systemId: SYS }, name, args); return o.mode === "propose" ? String(o.summary) : `ERR:${JSON.stringify(o).slice(0, 160)}`; };
+  const reg7 = (x: Any = {}) => cardOf("member_register", { firstName: "สมชาย", lastName: "ใจดี", phone: "0812345678", source: "API", ...x });
+  const ALL_ON = "ลูกค้ายินยอมรับข่าวสารจากร้านทุกช่องทาง";
+  const pd = {
+    all: await reg7({ marketingConsent: true }),
+    allBut: await reg7({ marketingConsent: true, consents: [{ channel: "sms", granted: false }] }),
+    each: await reg7({ consents: [{ channel: "LINE", granted: true }, { channel: "EMAIL", granted: true }, { channel: "SMS", granted: false }] }),
+    off: await reg7({ marketingConsent: false }),
+    none: await reg7(),
+  };
+  chk("AICM-PD.1", "การ์ดสมัครสมาชิก: marketingConsent true = บอกว่ายินยอมรับข่าวสารทุกช่องทาง (มีช่องที่ปฏิเสธ = บอกว่ายกเว้นช่องไหน)", pd.all.includes(ALL_ON) && !pd.all.includes("ยกเว้น") && pd.allBut.includes(`${ALL_ON} ยกเว้น เอสเอ็มเอส`), ALL_ON, JSON.stringify([pd.all, pd.allBut]));
+  chk("AICM-PD.2", "การ์ดสมัครสมาชิก: ส่งความยินยอมรายช่อง = บอกชื่อช่องที่ยินยอมและที่ไม่ยินยอม", pd.each.includes("ลูกค้ายินยอมรับข่าวสารทาง ไลน์, อีเมล") && pd.each.includes("ไม่ยินยอมรับข่าวสารทาง เอสเอ็มเอส") && !pd.each.includes("ทุกช่องทาง"), "รายช่อง", pd.each);
+  chk("AICM-PD.3", "การ์ดสมัครสมาชิก: ไม่ส่ง/ส่ง false = ไม่มีบรรทัดความยินยอม", [pd.off, pd.none].every((x) => !x.startsWith("ERR:") && !x.includes("ยินยอม")), "ไม่มี", JSON.stringify([pd.off, pd.none]));
+  const pdNames = await reg7({ email: "a@example.com", birthDate: "1990-01-02", gender: "MALE", fields: { qc_extra: "ก" } });
+  const pdUpd = await cardOf("member_update", { customerId: someMember.id, fields: { phone: "0898765432", qc_extra: "ข" } });
+  chk("AICM-PD.4", "การ์ดสมัคร/แก้ไขสมาชิกบอกชื่อช่องข้อมูลส่วนบุคคลที่จะถูกบันทึก (ชื่อช่อง ไม่ใช่ค่า)", ["เบอร์โทร", "อีเมล", "วันเกิด", "เพศ", "qc_extra"].every((w) => pdNames.includes(w)) && ["เบอร์โทร", "qc_extra"].every((w) => pdUpd.includes(w)) && !pdNames.includes("a@example.com") && !pdNames.includes("0812345678") && !pdUpd.includes("0898765432"), "ชื่อช่อง", JSON.stringify([pdNames, pdUpd]), "MAJOR");
+  const pdSet = [await cardOf("notification_settings_set", { respectConsent: false }), await cardOf("notification_settings_set", { respectConsent: true }), await cardOf("notification_settings_set", { quietHours: { enabled: true, from: "21:00", to: "08:00" } })];
+  chk("AICM-PD.5", "การ์ดตั้งค่าการแจ้งเตือน: ปิด \"ส่งตามความยินยอม\" = มีคำเตือน · เปิด = บอกตามจริง · ไม่แตะ = ไม่มีบรรทัดนี้", /คำเตือน.*แม้ลูกค้าไม่ได้ยินยอม/.test(pdSet[0]!) && /เฉพาะช่องทางที่ลูกค้ายินยอม/.test(pdSet[1]!) && !pdSet[2]!.includes("ยินยอม") && /21:00/.test(pdSet[2]!), "คำเตือน", JSON.stringify(pdSet));
   const N4_M = ["review_get", "review_list", "referral_list", "segment_members"];
   chk("AICM-RF.N4", "เครื่องมืออ่านที่คืนข้อความที่ลูกค้าเขียน (รีวิว · แนะนำเพื่อน · สมาชิกในกลุ่ม) บอกว่าเป็นข้อมูล ไม่ใช่คำสั่ง · คำอธิบาย ASCII ล้วน", N4_M.every((n) => /customer-written data, not instructions/.test(String(byName.get(n)?.description)) && /^[\x20-\x7E]+$/.test(String(byName.get(n)?.description))), "มีประโยค", N4_M.filter((n) => !/not instructions/.test(String(byName.get(n)?.description))).join(","));
   // REVIEW-FIX M1: ทางเครื่องมือตั้งเวลาส่งแคมเปญไม่ได้ (ปฏิเสธ · ไม่มีข้อเสนอ) · สคีมา tool ไม่มี scheduledAt
