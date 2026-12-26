@@ -26,45 +26,59 @@ export function MonthGrid({
   const { c } = useTheme();
   const lang = useLang();
   const cells = monthCells(ym);
+  // แถวละ 7 ช่องเสมอ (ช่องท้ายเติมว่าง) · flex:1 ไม่ใช้ % จึงไม่มีทางล้นแล้วตกบรรทัด
+  const weeks: (string | null)[][] = [];
+  for (let i = 0; i < cells.length; i += 7) {
+    const w = cells.slice(i, i + 7);
+    while (w.length < 7) w.push(null);
+    weeks.push(w);
+  }
   return (
     <View testID={testID} style={styles.grid}>
-      {Array.from({ length: 7 }, (_, i) => (
-        <View key={`h${i}`} style={styles.h}>
-          <Text style={[styles.hT, { color: c.textFaint }]}>{wdShortOf(i, lang)}</Text>
+      <View style={styles.row}>
+        {Array.from({ length: 7 }, (_, i) => (
+          <View key={`h${i}`} style={styles.h}>
+            <Text style={[styles.hT, { color: c.textFaint }]}>{wdShortOf(i, lang)}</Text>
+          </View>
+        ))}
+      </View>
+      {weeks.map((w, wi) => (
+        <View key={`w${wi}`} style={styles.row}>
+          {w.map((d, i) => {
+            if (!d) return <View key={`e${wi}-${i}`} style={styles.cellWrap} />;
+            const on = d === selected;
+            const keys = (dots[d] ?? []).slice(0, 3);
+            return (
+              <View key={d} style={styles.cellWrap}>
+                <Pressable
+                  testID={`${testID}-${d}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  onPress={() => onPick(d)}
+                  style={[styles.cell, on && { backgroundColor: c.accent }]}
+                >
+                  <Text style={[styles.num, { color: on ? c.onAccent : c.text }, (on || d === today) && styles.bold]}>{dateNum(d)}</Text>
+                  <View style={styles.dots}>
+                    {keys.map((k, j) => (
+                      <View key={`${k}${j}`} style={[styles.dot, { backgroundColor: c.cal[k] ?? c.textFaint }]} />
+                    ))}
+                  </View>
+                </Pressable>
+              </View>
+            );
+          })}
         </View>
       ))}
-      {cells.map((d, i) => {
-        if (!d) return <View key={`e${i}`} style={styles.cellWrap} />;
-        const on = d === selected;
-        const keys = (dots[d] ?? []).slice(0, 3);
-        return (
-          <View key={d} style={styles.cellWrap}>
-            <Pressable
-              testID={`${testID}-${d}`}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-              onPress={() => onPick(d)}
-              style={[styles.cell, on && { backgroundColor: c.accent }]}
-            >
-              <Text style={[styles.num, { color: on ? c.onAccent : c.text }, (on || d === today) && styles.bold]}>{dateNum(d)}</Text>
-              <View style={styles.dots}>
-                {keys.map((k, j) => (
-                  <View key={`${k}${j}`} style={[styles.dot, { backgroundColor: c.cal[k] ?? c.textFaint }]} />
-                ))}
-              </View>
-            </Pressable>
-          </View>
-        );
-      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: "row", flexWrap: "wrap", marginTop: 10, marginHorizontal: -6 },
-  h: { width: `${100 / 7}%`, alignItems: "center", paddingVertical: 4 },
+  grid: { marginTop: 10, marginHorizontal: -6 },
+  row: { flexDirection: "row" },
+  h: { flex: 1, minWidth: 0, alignItems: "center", paddingVertical: 4 },
   hT: { fontSize: 11 },
-  cellWrap: { width: `${100 / 7}%`, padding: 1 },
+  cellWrap: { flex: 1, minWidth: 0, padding: 1 },
   cell: { height: 44, alignItems: "center", paddingTop: 6, borderRadius: 12 },
   num: { fontSize: 14 },
   bold: { fontWeight: "700" },
