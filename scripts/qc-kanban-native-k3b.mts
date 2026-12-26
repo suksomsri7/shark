@@ -338,7 +338,7 @@ try {
     for (const [n, go] of [...["owner", "adm", "ed", "edR", "edU", "mgr", "vw"].map((x) => [x, (m: string, p: string, b?: unknown) => app(x, m, p, b)] as const), ["kRead", (m: string, p: string, b?: unknown) => rest(kRead, m, p, b)] as const, ["kEdit", (m: string, p: string, b?: unknown) => rest(kEdit, m, p, b)] as const]) {
       const v = (await go("GET", `/boards/${M.id}`)).data?.viewerCan; const li = (await go("GET", "/boards")).data?.find((x: Any) => x.id === M.id);
       const real = { moveCard: ok(await go("POST", `/cards/${await mkCard(M)}/move`, { toColumnId: M.doing })), createCard: ok(await go("POST", `/boards/${M.id}/cards`, { columnId: M.todo, title: "ลอง" })) };
-      const two = v && { moveCard: v.moveCard, createCard: v.createCard }; /* ช่องที่เหลือ = NK3D-6.3 */ if (!same(two, real) || !same(li?.viewerCan, { createCard: real.createCard })) bad.push([n, v, li?.viewerCan, real]);
+      const two = v && { moveCard: v.moveCard, createCard: v.createCard }; /* ช่องที่เหลือ = NK3D-6.3 · NK3K-7.1 */ if (!same(two, real) || !same(Object.keys(li?.viewerCan ?? {}).sort(), ["archiveBoard", "createCard", "restoreBoard"]) || li.viewerCan.createCard !== real.createCard) bad.push([n, v, li?.viewerCan, real]);
     }
     chk("NK3B-5.1", "viewerCan ของ boards.get และ boards.list ตรงกับผลจริง (9 ผู้เรียก)", bad.length === 0, bad);
     const past = new Date(Date.now() - 9e7); await mkCard(U, { dueAt: past }); await mkCard(U, { dueAt: past, completedAt: new Date(), columnId: U.done }); await mirrorOf(await mkCard(M), U); await mkCard(U, { status: "ARCHIVED", dueAt: past });

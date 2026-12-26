@@ -445,7 +445,7 @@ try {
   {
     const shut = KANBAN_OPS.filter((o) => !open[o.id]); const s0 = await snap(); const none = await app("owner", "GET", `/zz-${rand}`); const bad: Any[] = [];
     for (const o of shut) { const r = await app("owner", o.method, o.path.replace(/\{[^}]+\}/g, M.id), o.method === "GET" ? undefined : { ...D }); if (!same(why(r), why(none))) bad.push([o.id, why(r)]); }
-    chk("K2C-B2", `op ที่ปิด/ยังไม่ตัดสิน (${shut.length}) = 404 เหมือน path ที่ไม่มีจริง แม้เป็นเจ้าของร้าน · ข้อมูลไม่เปลี่ยน`, shut.length >= 1 && bad.length === 0 && same(await snap(), s0), bad);
+    chk("K2C-B2", `op ที่ปิด/ยังไม่ตัดสิน (${shut.length}) = 404 เหมือน path ที่ไม่มีจริง แม้เป็นเจ้าของร้าน · ข้อมูลไม่เปลี่ยน`, shut.length === Object.keys(KANBAN_APP_ACCESS.closed).length + KANBAN_APP_ACCESS.undecided.length && bad.length === 0 && same(await snap(), s0), bad);
   }
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("k2c")).slice(0, 3).join(" ")}` : String(e));

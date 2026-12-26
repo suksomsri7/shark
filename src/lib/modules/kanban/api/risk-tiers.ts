@@ -57,6 +57,7 @@ export const KANBAN_RISK: RiskTable = {
     },
     "boards.archive": forever("ทั้งทีมเสียบอร์ดพร้อมกัน และยังไม่มีปุ่มกู้ให้คน"),
     "boards.restore": { tier: 3, why: "คำสั่งย้อน (เก็บบอร์ด) เป็นชั้น 4 · ต่างจาก K3 (2)", undo: "boards.archive" },
+    "boards.archivedList": read("ชื่อบอร์ดในคลังที่ผู้เรียกกู้ได้ (K3k)"),
     "boards.star": self("boards.star", "ดาวส่วนตัว"),
     "boards.members.list": { tier: 3, why: "คืนอีเมลพนักงาน — ลดเป็น 1 ได้เมื่อปิดบังอีเมลให้ผู้ช่วย · ต่างจาก K3 (1)" },
     "boards.access.preview": read("จำนวนคนที่จะเสีย/ได้การมองเห็น ไม่มีชื่อ (K3i)"),

@@ -23,15 +23,28 @@ export const TOOL_ROWS = 20;
  */
 export async function hrCardIds(ctx: KanbanCtx, boardIds: string[]): Promise<Set<string>> {
   if (boardIds.length === 0) return new Set();
+  return hrAmong(ctx.tenantId, Prisma.sql`c."systemId" = ${ctx.systemId} AND c."boardId" IN (${Prisma.join(boardIds)})`);
+}
+
+/** การ์ดงานบุคคลในบรรดาการ์ดเหล่านี้ (K3k) — ตัวตัดสินเดียวกับ `hrCardIds` */
+export async function hrCardsAmong(tenantId: string, cardIds: string[]): Promise<Set<string>> {
+  if (cardIds.length === 0) return new Set();
+  return hrAmong(tenantId, Prisma.sql`c."id" IN (${Prisma.join(cardIds)})`);
+}
+
+/** ชื่อแทนของการ์ดงานบุคคลในใบเตือน/อีเมลสรุป (K3k) — ใบเตือนออกไปถึงกล่องอีเมลและจอล็อก ใครเปิดบอร์ดได้กดลิงก์ไปอ่านชื่อจริง */
+export const HR_CARD_NOTICE_TH = "การ์ดงานบุคคล";
+
+async function hrAmong(tenantId: string, where: Prisma.Sql): Promise<Set<string>> {
   const suspects = await prisma.$queryRaw<{ id: string }[]>`
     SELECT c."id" FROM "KanbanCard" c
-     WHERE c."tenantId" = ${ctx.tenantId} AND c."systemId" = ${ctx.systemId} AND c."boardId" IN (${Prisma.join(boardIds)})
+     WHERE c."tenantId" = ${tenantId} AND ${where}
        AND (c."mirrorOfId" IS NOT NULL OR c."recurrenceParentId" IS NOT NULL OR c."sourceType"::text IN ('TEMPLATE', 'AUTOMATION')
             OR c."sourceKey" LIKE 'hrleave:%' OR c."sourceKey" LIKE 'hrlife:%' OR c."sourceKey" LIKE 'hrtask:%' OR c."sourceKey" LIKE 'approval:%'
             OR EXISTS (SELECT 1 FROM "KanbanActivity" a WHERE a."cardId" = c."id" AND a."type"::text = 'CARD_CREATED'
                           AND (a."data" ->> 'duplicatedFromCardId' IS NOT NULL OR a."data" ->> 'copiedFromCardId' IS NOT NULL)))
   `;
-  const hr = await hrCardsIn(ctx.tenantId, { leave: true, people: true, approvals: true }, suspects);
+  const hr = await hrCardsIn(tenantId, { leave: true, people: true, approvals: true }, suspects);
   return new Set(suspects.map((c) => c.id).filter((id) => hr.ids.has(id)));
 }
 

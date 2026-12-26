@@ -24,6 +24,9 @@ export function cardLink(systemId: string, boardId: string, cardId: string): str
   return `/app/sys/${systemId}/kanban/b/${boardId}?card=${cardId}`;
 }
 
+/** หัวข้อใบเตือนกำหนดส่ง — รอบอีเมลรายชั่วโมงใช้แยกใบที่ต้องตรวจซ้ำว่าผู้รับยังเปิดการ์ดได้ (K3k) */
+export const DUE_NOTICE = { soon: "ใกล้ถึงกำหนดส่ง", overdue: "เลยกำหนดส่งแล้ว" } as const;
+
 export type KanbanNotifyInput = {
   tenantId: string;
   systemId: string;

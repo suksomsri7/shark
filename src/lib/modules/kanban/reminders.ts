@@ -13,8 +13,9 @@
 import { emitOutbox } from "@/lib/core/outbox";
 import { scheduleDrain } from "@/lib/outbox-consumers";
 import { prisma } from "./db";
-import { cardLink, notifyKanbanUsers } from "./notify";
-import { reminderTargets } from "./watch";
+import { HR_CARD_NOTICE_TH, hrCardsAmong } from "./hr-cards";
+import { cardLink, DUE_NOTICE, notifyKanbanUsers } from "./notify";
+import { notifiableWatchersForCard, reminderTargets } from "./watch";
 
 const BKK_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
@@ -50,6 +51,15 @@ async function assigneesOf(cardId: string, assigneeUserId: string | null): Promi
   return [...ids];
 }
 
+/** ชื่อการ์ดในใบเตือน — การ์ดงานบุคคลใช้คำกลาง (K3k · ตัดสินด้วยตัวปิดเดียวกับทางผู้ช่วย) · อ่านครั้งเดียวต่อร้านต่อรอบ */
+async function noticeTitles(cards: readonly { id: string; tenantId: string; title: string }[]): Promise<Map<string, string>> {
+  const out = new Map(cards.map((c) => [c.id, `"${c.title}"`]));
+  for (const tenantId of new Set(cards.map((c) => c.tenantId))) {
+    for (const id of await hrCardsAmong(tenantId, cards.filter((c) => c.tenantId === tenantId).map((c) => c.id))) out.set(id, HR_CARD_NOTICE_TH);
+  }
+  return out;
+}
+
 // ───────────────────────── ใกล้ถึงกำหนดส่ง (รายชั่วโมง) ─────────────────────────
 
 /**
@@ -83,6 +93,7 @@ export async function sweepDueSoonReminders(now: Date = new Date(), opts: SweepO
     take: BATCH,
   });
 
+  const titles = await noticeTitles(cards);
   let sent = 0;
   for (const card of cards) {
     if (!card.dueAt || card.reminderMinutesBefore === null) continue;
@@ -123,8 +134,8 @@ export async function sweepDueSoonReminders(now: Date = new Date(), opts: SweepO
         tenantId: card.tenantId,
         systemId: card.systemId,
         recipientUserIds: await reminderTargets(card.tenantId, card.id, targets),
-        title: "ใกล้ถึงกำหนดส่ง",
-        body: `"${card.title}" ใกล้ถึงกำหนดส่งแล้ว · ${link}`,
+        title: DUE_NOTICE.soon,
+        body: `${titles.get(card.id)} ใกล้ถึงกำหนดส่งแล้ว · ${link}`,
         data: { cardId: card.id, boardId: card.boardId, systemId: card.systemId },
         byPreference: true,
       }).catch(() => ({ notified: 0, pushed: 0 }));
@@ -142,9 +153,9 @@ export async function sweepDueSoonReminders(now: Date = new Date(), opts: SweepO
 /**
  * แจ้ง "เลยกำหนดส่ง" วันละครั้งต่อการ์ด (เกาะ `runDailyCron`) · คืนจำนวนการ์ดที่ยิงใหม่วันนี้
  *
- * ผู้รับ = ผู้รับผิดชอบ + **ผู้ดูแลบอร์ดที่ถูกเชิญชัด ๆ** (D20)
- * 🔴 D20 ไม่รวม OWNER/MANAGER ที่เป็น ADMIN "โดยนัย": ร้านที่มี 40 บอร์ดจะยิงเจ้าของร้านวันละหลายสิบใบ
- *    ทุกเช้าจนเลิกอ่าน — เจ้าของเห็นภาพรวมผ่าน "อีเมลสรุป" (digest.ts) ที่รวมเป็นฉบับเดียวแทน
+ * ผู้รับ = ผู้รับผิดชอบ + ผู้ติดตาม (การ์ด/คอลัมน์/บอร์ด) ที่ยังเปิดการ์ดได้ตอนส่ง (K3k · มติเจ้าของ 26 ธ.ค. แทน D20)
+ * 🔴 ผู้ดูแลบอร์ด/เจ้าของร้านไม่ได้เพราะตำแหน่ง: ผู้สร้างบอร์ดมีชื่อเป็นผู้ดูแลเสมอ (K3d) เจ้าของร้านจึงเคยได้ใบของทุกงานทุกวัน
+ *    อยากรู้ทั้งบอร์ด = กด "ติดตามบอร์ด" เอง · ไม่มีผู้รับ = ไม่มีใบ แต่ event ยังออก (กฎอัตโนมัติ/เว็บฮุคของร้าน)
  * 🔴 ไม่ push (§7.4): เลยกำหนดคือสถานะที่อยู่ต่อเนื่อง ไม่ใช่เหตุการณ์ที่ต้องปลุกคนตอนตี 3
  */
 export async function sweepOverdue(now: Date = new Date(), opts: SweepOpts = {}): Promise<number> {
@@ -165,12 +176,12 @@ export async function sweepOverdue(now: Date = new Date(), opts: SweepOpts = {})
       boardId: true,
       title: true,
       dueAt: true,
-      assigneeUserId: true,
     },
     orderBy: { dueAt: "asc" },
     take: BATCH,
   });
 
+  const titles = await noticeTitles(cards);
   let fired = 0;
   for (const card of cards) {
     if (!card.dueAt) continue;
@@ -182,14 +193,6 @@ export async function sweepOverdue(now: Date = new Date(), opts: SweepOpts = {})
     if (existing) continue; // ยิงไปแล้ววันนี้ — ข้ามทั้งใบ (ไม่แจ้งซ้ำ)
 
     const overdueDays = Math.max(1, Math.round((todayStartMs - bkkDayStartMs(card.dueAt.getTime())) / DAY_MS));
-    const [assignees, admins] = await Promise.all([
-      assigneesOf(card.id, card.assigneeUserId),
-      prisma.kanbanBoardMember.findMany({
-        where: { boardId: card.boardId, tenantId: card.tenantId, role: "ADMIN" },
-        select: { userId: true },
-      }),
-    ]);
-    const targets = [...new Set([...assignees, ...admins.map((a) => a.userId)])];
 
     await prisma.$transaction(async (tx) => {
       await emitOutbox(tx, {
@@ -209,9 +212,9 @@ export async function sweepOverdue(now: Date = new Date(), opts: SweepOpts = {})
     await notifyKanbanUsers({
       tenantId: card.tenantId,
       systemId: card.systemId,
-      recipientUserIds: await reminderTargets(card.tenantId, card.id, targets),
-      title: "เลยกำหนดส่งแล้ว",
-      body: `"${card.title}" เลยกำหนดส่งมา ${overdueDays} วัน · ${link}`,
+      recipientUserIds: await notifiableWatchersForCard({ tenantId: card.tenantId, systemId: card.systemId }, card.id),
+      title: DUE_NOTICE.overdue,
+      body: `${titles.get(card.id)} เลยกำหนดส่งมา ${overdueDays} วัน · ${link}`,
       data: { cardId: card.id, boardId: card.boardId, systemId: card.systemId },
       byPreference: true,
       push: false,

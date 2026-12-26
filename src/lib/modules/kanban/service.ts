@@ -396,24 +396,27 @@ export async function updateBoardFields(
   }
 }
 
-export async function archiveBoard(tenantId: string, systemId: string, boardId: string, actorUserId?: string | null) {
-  await prisma.$transaction(async (tx) => {
+/** เก็บบอร์ดเข้าคลัง — เก็บอยู่แล้ว = ไม่เขียนอะไร (เวลาและคนที่เก็บเป็นของครั้งแรก · K3k) · คืนว่าเปลี่ยนจริงไหม · ผู้เรียกตรวจผู้ดูแลบอร์ดก่อนเสมอ */
+export function archiveBoard(tenantId: string, systemId: string, boardId: string, actorUserId?: string | null): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
     const { count } = await tx.kanbanBoard.updateMany({
-      where: { id: boardId, tenantId, systemId },
+      where: { id: boardId, tenantId, systemId, status: "ACTIVE" },
       data: { status: "ARCHIVED", archivedAt: new Date() },
     });
-    if (count === 0) return;
+    if (count === 0) return false;
     await logActivity(tx, { tenantId, boardId, actorUserId: actorUserId ?? null, type: "BOARD_ARCHIVED" });
+    return true;
   });
 }
 
-export async function unarchiveBoard(tenantId: string, systemId: string, boardId: string, actorUserId?: string | null) {
-  await prisma.$transaction(async (tx) => {
+/** กู้บอร์ดคืน — ไม่ได้อยู่ในคลัง = ไม่เขียนอะไร (K3k) · คืนว่าเปลี่ยนจริงไหม · ผู้เรียกตรวจผู้ดูแลบอร์ดก่อนเสมอ */
+export function unarchiveBoard(tenantId: string, systemId: string, boardId: string, actorUserId?: string | null): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
     const { count } = await tx.kanbanBoard.updateMany({
-      where: { id: boardId, tenantId, systemId },
+      where: { id: boardId, tenantId, systemId, status: "ARCHIVED" },
       data: { status: "ACTIVE", archivedAt: null },
     });
-    if (count === 0) return;
+    if (count === 0) return false;
     // ไม่มีชนิด BOARD_RESTORED ในสัญญา — ใช้ BOARD_UPDATED + `status` แล้วให้ `describeActivity` พูดว่า "กู้บอร์ดคืน"
     await logActivity(tx, {
       tenantId,
@@ -422,6 +425,7 @@ export async function unarchiveBoard(tenantId: string, systemId: string, boardId
       type: "BOARD_UPDATED",
       data: { fields: ["status"], status: "ACTIVE" },
     });
+    return true;
   });
 }
 

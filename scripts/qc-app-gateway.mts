@@ -1353,6 +1353,8 @@ try {
     const X = await mk(HID, "PRIVATE");
     const M = await mk(`เทียบ${rand}`, "PRIVATE"); // คนนี้เป็นผู้ดูแล — ตัวเทียบว่าคำขอเดียวกันใช้ได้จริง
     await P.kanbanBoardMember.create({ data: { tenantId: T, boardId: M.b, userId: uStaff, role: "ADMIN" } });
+    // K3k: รายการบอร์ดในคลัง — ลับ (ต้องไม่เห็น) กับของที่ตัวเองดูแล (ตัวเทียบ)
+    for (const [n, mine0] of [[HID, false], [`เทียบ${rand}`, true]] as const) await P.kanbanBoard.create({ data: { tenantId: T, systemId: SYS.kanban, name: `ในคลัง ${n}`, visibility: "PRIVATE", status: "ARCHIVED", archivedAt: new Date(), ...(mine0 ? { members: { create: { tenantId: T, userId: uStaff, role: "ADMIN" } } } : {}) } });
     // เคยถูกมอบหมาย + เคยติดตาม ก่อนออกจากบอร์ด — ต้องไม่ใช่ทางลัดกลับเข้าไป
     await P.kanbanCardAssignee.create({ data: { tenantId: T, cardId: X.c1, userId: uStaff } });
     await P.kanbanCard.update({ where: { id: X.c1 }, data: { assigneeUserId: uStaff } });
@@ -1425,7 +1427,7 @@ try {
     const month = new Date().toISOString().slice(0, 7);
     /** คำขอรายการ/รายงาน — z = ของบอร์ดที่ขอเจาะจง · name = คำค้น */
     const listsOf = (z: Record<string, string>, name: string): Record<string, string[]> => ({
-      "ping": [""], "boards.list": [""], "templates.list": [""], "inbox.list": [""], "my-tasks": ["", `?userId=${uStaff}`], "watching.list": [""], "views.system.list": [""], "settings.notify.get": [""], "settings.integrations.get": [""], "settings.apiKeys.list": [""],
+      "ping": [""], "boards.list": [""], "boards.archivedList": [""], "templates.list": [""], "inbox.list": [""], "my-tasks": ["", `?userId=${uStaff}`], "watching.list": [""], "views.system.list": [""], "settings.notify.get": [""], "settings.integrations.get": [""], "settings.apiKeys.list": [""],
       "search": [`?q=${encodeURIComponent(name)}`, `?board=${encodeURIComponent(name)}`, `?label=${encodeURIComponent(`ป้าย ${name}`)}`, `?assignee=${uStaff}`], "overview": ["", `?board=${z.b}`, `?column=${z.todo}`, `?assignee=${uStaff}`], "calendar": [`?month=${month}`, `?month=${month}&board=${z.b}`],
       ...Object.fromEntries(["overdue", "workload", "throughput", "aging"].map((k) => [`reports.${k}`, ["", `?boardId=${z.b}`]])), "reports.export.csv": ["overdue", "workload", "throughput", "aging"].flatMap((k) => [`?kind=${k}`, `?kind=${k}&boardId=${z.b}`]),
     });
@@ -1497,7 +1499,7 @@ try {
 
     // ตัวเทียบ: คำขอรูปเดียวกันบนบอร์ดที่เป็นผู้ดูแล ต้องไม่ใช่ 404/403/422 (พิสูจน์ว่า 404 ข้างบนมาจากการมองไม่เห็น ไม่ใช่ยิงผิดรูป)
     const ctl: string[] = [];
-    const LAST = ["comments.delete", "attachments.delete", "checklist-items.delete", "checklists.delete", "templates.cards.delete", "fields.delete", "views.delete", "automation.rules.delete", "cards.bulkArchive", "cards.archive", "cards.restore", "cards.moveToBoard", "labels.delete", "columns.archive", "columns.restore", "boards.archive"];
+    const LAST = ["comments.delete", "attachments.delete", "checklist-items.delete", "checklists.delete", "templates.cards.delete", "fields.delete", "views.delete", "automation.rules.delete", "cards.bulkArchive", "cards.archive", "cards.restore", "cards.moveToBoard", "labels.delete", "columns.archive", "columns.restore", "boards.archive", "boards.restore"];
     const FIRST = ["fields.reorder", "templates.cards.reorder", "views.reorder"]; // ต้องส่งครบทุกตัวของบอร์ด ⇒ ก่อน op ที่สร้างเพิ่ม
     const pick = (ids: string[]) => ids.map((id) => onBoard.find((o) => o.id === id)!).filter(Boolean);
     const order = [...pick(FIRST), ...onBoard.filter((o) => !LAST.includes(o.id) && !FIRST.includes(o.id)), ...pick(LAST)];

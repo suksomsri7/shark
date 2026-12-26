@@ -119,7 +119,7 @@ const labelsDelete = defineKanbanOp({
   // (ของที่ย้อนกลับยาก เช่น เก็บบอร์ด/คอลัมน์/การ์ด จึงจะเป็น danger ที่ต้อง confirm + reason)
   kind: "write",
   action: "kanban.label.manage",
-  summary: "Delete a label for good. It is removed from every card that carried it (`cardsTouched`); no card is deleted. It cannot be restored. People, in the app or confirming a proposal, need the ADMIN role on the board.",
+  summary: "Delete a label for good. It is removed from every card that carried it (`cardsTouched`); no card is deleted. It cannot be restored. Requires the ADMIN role on the board; a key has it only with the scope kanban.board.member.manage.",
   label: "ลบป้ายกำกับ",
   // tool: LABEL_DELETE_TOOL,
   test: "K1.15-S1.2",
@@ -127,8 +127,8 @@ const labelsDelete = defineKanbanOp({
     const ctx = kanbanCtxOf(actor);
     const labelId = params.id!;
     // ป้ายอยู่บอร์ดไหน หาเองจากตัวป้าย (path ไม่มี boardId) แล้วค่อยตรวจบทบาท — 404 ถ้ามองไม่เห็น
-    // K3j: คน (แอป · ยืนยันข้อเสนอของ AI/MCP) = ผู้ดูแลบอร์ด · คีย์ REST = ผู้แก้ไขเหมือนเดิม รอเจ้าของตัดสิน
-    await labelRole(actor, labelId, actor.kind === "apikey" ? "EDITOR" : "ADMIN");
+    // K3k (มติเจ้าของ 26 ธ.ค.): ผู้ดูแลบอร์ดเท่านั้น ทุกทางรวมคีย์ REST · สร้าง/แก้ป้าย = ผู้แก้ไข
+    await labelRole(actor, labelId, "ADMIN");
     const res = await deleteLabel(ctx, labelId);
     return { ok: true, labelId, cardsTouched: res.cardsTouched };
   },

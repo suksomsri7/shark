@@ -16,7 +16,7 @@ import { keyBetween, keysBetween } from "./ordering";
 import { emitOutbox } from "@/lib/core/outbox";
 import { publishBoardSignal, boardSignal } from "./realtime";
 import type { KanbanActor, KanbanCtx } from "./types";
-import { reminderTargets } from "./watch";
+import { repeatAssigneeTargets } from "./watch";
 
 const BKK_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
@@ -355,7 +355,7 @@ async function createRecurringChild(parent: RecurringParent, key: string, dueAt:
     });
 
     // K3f (r1): แม่ถูกย้ายไปบอร์ดที่ผู้รับมองไม่เห็น = ไม่ส่งชื่อบอร์ดนั้นพร้อมลิงก์ที่เปิดไม่ได้
-    for (const userId of await reminderTargets(parent.tenantId, child.id, assigneeRows.map((a) => a.userId))) {
+    for (const userId of await repeatAssigneeTargets(parent.tenantId, child.id, assigneeRows.map((a) => a.userId))) {
       await notifyCardAssigned(parent.tenantId, parent.systemId, { id: child.id, title: child.title, boardId: parent.boardId }, userId).catch(() => {});
     }
     await publishBoardSignal(

@@ -8,7 +8,7 @@
 //   4. บอร์ดที่คีย์มองไม่เห็น = 404 (`KanbanNotFoundError`) ไม่ใช่ 403 — แกน REST แปลงให้เองแล้ว
 
 import { z } from "zod";
-import { listArchived } from "../../archive";
+import { listArchived, listArchivedBoards } from "../../archive";
 import { listBoardActivity } from "../../activity";
 import { listBoardCalendar } from "../../calendar";
 import { listAssignable } from "../../cards";
@@ -56,7 +56,7 @@ import { hasBoardRole, type BoardRole } from "../../access";
 import { boardWatchState } from "../../watch";
 import { defineKanbanOp, type ApiOp } from "../op";
 import { boardRow, cardRow, columnRow, csvFile } from "../serialize";
-import { BOARD_SETTINGS_BUTTONS, callerMay, isEditor, viaAssistant } from "../viewer-can";
+import { BOARD_SETTINGS_BUTTONS, callerMay, callerUnknown, isEditor, viaAssistant } from "../viewer-can";
 import { boardViewerCan, CARDS_BULK, CARDS_RESTORE } from "./cards";
 import { LABEL_WRITES } from "./labels";
 import { COLUMN_WRITES } from "./columns";
@@ -71,6 +71,11 @@ export const BOARD_STAR_TOOL: ApiOpTool = { name: "kanban_star_board", hint: "Us
 export const BOARD_UPDATE_TOOL: ApiOpTool = { name: "kanban_update_board", hint: "Use this to rename a board or change its description or colour. Changing visibility or the branch changes who can see the board." };
 /** ชั้น 4 */
 export const BOARD_ARCHIVE_TOOL: ApiOpTool = { name: "kanban_archive_board", hint: "Use this when a whole board should disappear for the entire team. For one task use kanban_archive_card.", risk: "DESTRUCTIVE" };
+
+/** K3k — ชั้น 2 (คำสั่งย้อนของการเก็บบอร์ด) */
+export const BOARD_RESTORE_TOOL: ApiOpTool = { name: "kanban_restore_board", hint: "Use this to bring a whole archived board back for the team. Get the board id from kanban_list_archived_boards." };
+/** ชั้น 1 */
+export const BOARDS_ARCHIVED_TOOL: ApiOpTool = { name: "kanban_list_archived_boards", hint: "Use this to find a board that was archived, before restoring it. It lists only the boards this person may restore." };
 
 /**
  * ตัวกรองการ์ด — ใช้ร่วมกันระหว่าง `boards.table`/`boards.calendar` (ทะเบียนเดียวกับ `filters.ts`
@@ -117,7 +122,7 @@ const boardsList = defineKanbanOp({
   kind: "read",
   action: "kanban.board.read",
   summary:
-    "List every board of this task board system with its card count, branch name, how many cards are open (`openCount`) and overdue (`overdueCount`; mirrored cards are counted on their source board only), and whether the caller can add cards to it (`viewerCan.createCard`; null when the caller is not known). Next to `data`, the answer has `viewerCan.createBoard`: whether the caller may create boards here (not sent through assistant tools). Read through an assistant tool, cards opened from HR records are not counted.",
+    "List every board of this task board system with its card count, branch name, how many cards are open (`openCount`) and overdue (`overdueCount`; mirrored cards are counted on their source board only), and what the caller can do with it (`viewerCan`: `createCard`, `archiveBoard`, `restoreBoard`; null when the caller is not known). Next to `data`, the answer has `viewerCan.createBoard`: whether the caller may create boards here (not sent through assistant tools). Read through an assistant tool, cards opened from HR records are not counted.",
   label: "รายการบอร์ด",
   tool: { name: "kanban_list_boards", hint: "Use this first to turn a board name into the boardId other tools need." },
   input: boardsListInput,
@@ -139,7 +144,7 @@ const boardsList = defineKanbanOp({
         unitName: b.unitId ? (units.get(b.unitId) ?? null) : null,
         openCount: n?.open ?? 0,
         overdueCount: n?.overdue ?? 0,
-        viewerCan: can && { createCard: can.createCard },
+        viewerCan: can && { createCard: can.createCard, ...boardArchiveCan(actor, roles.get(b.id) ?? null, b.status === "ARCHIVED") },
       };
     });
     // ช่องระดับบนทำให้ผลของเครื่องมือเปลี่ยนรูป (`runKanbanTool` ห่อเป็น {data, …}) ⇒ ทางเครื่องมือยังได้รายการล้วนเหมือนเดิม
@@ -165,9 +170,15 @@ function boardSettingsCan(actor: ApiActor, role: BoardRole) {
     setVisibility: access,
     setUnit: access,
     editLabel: isEditor(role) && callerMay(actor, LABEL_WRITES.update),
-    // มติผู้คุมชั่วคราว: ผู้ดูแลบอร์ดเท่านั้น (หลุดจากทุกการ์ด กู้ไม่ได้) · ประตูแอปบังคับเท่ากัน · คีย์ API ระดับผู้แก้ยังลบได้เท่าเดิม แม้ช่องนี้เป็นเท็จ
+    // หลุดจากทุกการ์ด กู้ไม่ได้ ⇒ ผู้ดูแลบอร์ดเท่านั้น ทุกทาง (K3k)
     deleteLabel: admin && callerMay(actor, LABEL_WRITES.delete),
   };
+}
+
+/** ปุ่มเก็บ/กู้ทั้งบอร์ด (K3k) — เกณฑ์เดียวกันสองทิศ: ผู้ดูแลบอร์ดหรือเจ้าของร้าน + สิทธิ์เก็บบอร์ด · จริงเฉพาะทิศที่มีผลตอนนี้ */
+function boardArchiveCan(actor: ApiActor, role: BoardRole, archived: boolean) {
+  const admin = hasBoardRole(role, "ADMIN");
+  return { archiveBoard: !archived && admin && callerMay(actor, boardsArchive), restoreBoard: archived && admin && callerMay(actor, boardsRestore) };
 }
 
 /** เมนูบอร์ด/คอลัมน์ (K3d) — สิทธิ์ของคำสั่งนั้น ∩ บทบาทที่ service ขอ · บอร์ดในคลังไม่ปิดพวกนี้ (คำสั่งยังยอม) · ข้อสอบ NK3D-6.3 เทียบกับผลจริงทุกคู่ */
@@ -198,7 +209,7 @@ const boardsGet = defineKanbanOp({
   path: "/boards/{id}",
   kind: "read",
   action: "kanban.board.read",
-  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer.",
+  summary: "Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`, plus `archiveBoard` / `restoreBoard`: only the one that would change something now). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer.",
   label: "เปิดบอร์ด",
   tool: { name: "kanban_get_board", hint: "Use this to see the columns of a board and what is currently on it." },
   test: "K1.15-S2.4",
@@ -214,7 +225,7 @@ const boardsGet = defineKanbanOp({
       unitName: board.unitId ? (units.get(board.unitId) ?? null) : null,
       role: board.role,
       watching: ctx.actorUserId ? watch.board : null,
-      viewerCan: can && { ...can, ...boardMenuCan(actor, board.role) },
+      viewerCan: can && { ...can, ...boardMenuCan(actor, board.role), ...boardArchiveCan(actor, board.role, board.status === "ARCHIVED") },
       columns: board.columns.map((c) => ({ ...columnRow(c), cards: cardsOf(c).map(cardRow) })),
     };
   },
@@ -377,7 +388,7 @@ const boardsArchive = defineKanbanOp({
   path: "/boards/{id}",
   kind: "danger",
   action: "kanban.board.delete",
-  summary: "Archive a whole board. The board and everything on it disappears from the app until it is restored.",
+  summary: "Archive a whole board. The board and everything on it disappears from the app until it is restored. Requires the ADMIN role on that board (the shop owner always has it). `changed` is false when it was already archived.",
   label: "เก็บบอร์ดเข้าคลัง",
   // tool: BOARD_ARCHIVE_TOOL,
   input: dangerInput,
@@ -385,8 +396,8 @@ const boardsArchive = defineKanbanOp({
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
     await assertBoardRole(ctx, params.id!, "ADMIN");
-    await archiveBoard(ctx.tenantId, ctx.systemId, params.id!, ctx.actorUserId ?? null);
-    return { ok: true, boardId: params.id!, status: "ARCHIVED" };
+    const changed = await archiveBoard(ctx.tenantId, ctx.systemId, params.id!, ctx.actorUserId ?? null);
+    return { ok: true, boardId: params.id!, status: "ARCHIVED", changed };
   },
 });
 
@@ -396,14 +407,36 @@ const boardsRestore = defineKanbanOp({
   path: "/boards/{id}/restore",
   kind: "write",
   action: "kanban.board.delete",
-  summary: "Bring an archived board back into the app.",
+  summary: "Bring an archived board back into the app, with its columns, cards and members. Who may restore it = who may archive it: the ADMIN role on that board (the shop owner always has it). A board that is not archived is left as it is (`changed` = false).",
   label: "กู้บอร์ดคืน",
+  // tool: BOARD_RESTORE_TOOL,
   test: "K1.15-S1.3",
   async handler({ actor, params }) {
     const ctx = kanbanCtxOf(actor);
     await assertBoardRole(ctx, params.id!, "ADMIN");
-    await unarchiveBoard(ctx.tenantId, ctx.systemId, params.id!, ctx.actorUserId ?? null);
-    return { ok: true, boardId: params.id!, status: "ACTIVE" };
+    const changed = await unarchiveBoard(ctx.tenantId, ctx.systemId, params.id!, ctx.actorUserId ?? null);
+    return { ok: true, boardId: params.id!, status: "ACTIVE", changed };
+  },
+});
+
+const boardsArchivedList = defineKanbanOp({
+  id: "boards.archivedList",
+  method: "GET",
+  path: "/boards/archived",
+  kind: "read",
+  // สิทธิ์จริง (เก็บบอร์ดได้) ตรวจใน handler + ประตูแอป — ชุดอ่านของผู้ช่วยไม่มีสิทธิ์นั้น ตั้งตรงนี้ = เจ้าของร้านใช้เครื่องมือไม่ได้ (เหตุเดียวกับ `boards.access.preview`)
+  action: "kanban.board.read",
+  summary: "Archived boards the caller may restore with POST /boards/{id}/restore, last archived first: name, when and by whom it was archived (`archivedByName`; null when not recorded) and how many active cards it holds. Boards the caller can see but is not an ADMIN of are left out. Needs the permission kanban.board.delete. For the archived cards and columns of one board use GET /boards/{id}/archive. Read through an assistant tool, cards opened from HR records are not counted.",
+  label: "บอร์ดที่เก็บเข้าคลัง",
+  // tool: BOARDS_ARCHIVED_TOOL,
+  test: "NK3K-6.1",
+  async handler({ actor }) {
+    // ผู้ช่วยที่ผ่านคีย์ไม่รู้ว่าใครถาม — ปฏิเสธ ไม่ตอบรายการว่างที่อ่านว่า "ไม่มีบอร์ดในคลัง"
+    if (callerUnknown(actor) || !callerMay(actor, boardsRestore)) {
+      throw new ApiError(403, "scope_missing", "การดูบอร์ดในคลังต้องมีสิทธิ์เก็บบอร์ด", "Listing archived boards needs the permission to archive boards.", `ต้องการสิทธิ์ ${boardsRestore.action}`);
+    }
+    const ctx = kanbanCtxOf(actor);
+    return listArchivedBoards(ctx, viaAssistant(actor) ? (ids) => hrCardIds(ctx, ids) : undefined);
   },
 });
 
@@ -803,6 +836,7 @@ export const BOARDS_OPS: ApiOp[] = [
   boardsUpdate,
   boardsArchive,
   boardsRestore,
+  boardsArchivedList,
   boardsStar,
   boardsMembersList,
   boardsAccessPreview,

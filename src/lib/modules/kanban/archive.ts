@@ -9,7 +9,9 @@
 
 import { prisma } from "./db";
 import { KANBAN_LIMITS } from "./limits";
-import { assertBoardRole, assertColumnRole } from "./members";
+import { assertBoardRole, assertColumnRole, boardRolesOf, loadActor } from "./members";
+import { visibleBoardsWhere } from "./access";
+import { activeCountsByBoard } from "./overview";
 import { lockBoard, TX_OPTS } from "./moves";
 import { keyBetween } from "./ordering";
 import { logActivity } from "./activity-log";
@@ -88,6 +90,37 @@ export async function listArchived(
   }));
 
   return { cards, columns };
+}
+
+export type ArchivedBoardDto = { id: string; name: string; archivedAt: string | null; archivedByName: string | null; cardCount: number };
+
+/**
+ * บอร์ดในคลังที่ผู้เรียก "กู้ได้" (K3k) — ผู้ดูแลของบอร์ดนั้น หรือเจ้าของร้าน · ล่าสุดก่อน
+ * คนที่เห็นบอร์ดแต่ไม่ใช่ผู้ดูแล ไม่เห็นในรายการนี้ · สิทธิ์ `kanban.board.delete` ผู้เรียกตรวจเอง
+ * `except` = ใบที่ไม่นับ (การ์ดงานบุคคล ทางผู้ช่วย)
+ */
+export async function listArchivedBoards(ctx: KanbanCtx, except?: (boardIds: string[]) => Promise<ReadonlySet<string>>): Promise<ArchivedBoardDto[]> {
+  const actor = await loadActor(ctx);
+  if (!actor) return [];
+  const rows = await prisma.kanbanBoard.findMany({
+    where: { AND: [{ tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ARCHIVED" }, visibleBoardsWhere(actor)] },
+    orderBy: [{ archivedAt: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }],
+    select: { id: true, name: true, archivedAt: true },
+  });
+  const roles = await boardRolesOf(ctx, rows.map((b) => b.id));
+  const boards = rows.filter((b) => roles.get(b.id) === "ADMIN");
+  const ids = boards.map((b) => b.id);
+  if (ids.length === 0) return [];
+  const [counts, last] = await Promise.all([
+    activeCountsByBoard(ctx, ids, await except?.(ids)),
+    // คนที่เก็บ = ประวัติ "เก็บบอร์ด" แถวล่าสุด (ตัวบอร์ดจดแค่เวลา) · เก็บไว้ก่อนมีประวัติ = ไม่รู้
+    prisma.kanbanActivity.findMany({ where: { tenantId: ctx.tenantId, boardId: { in: ids }, type: "BOARD_ARCHIVED" }, orderBy: { createdAt: "desc" }, distinct: ["boardId"], select: { boardId: true, actorUserId: true } }),
+  ]);
+  const byIds = [...new Set(last.flatMap((a) => (a.actorUserId ? [a.actorUserId] : [])))];
+  const users = byIds.length ? await prisma.user.findMany({ where: { id: { in: byIds } }, select: { id: true, name: true } }) : [];
+  const nameOf = new Map(users.map((u) => [u.id, personName(u.id, u.name)]));
+  const byOf = new Map(last.map((a) => [a.boardId, a.actorUserId ? (nameOf.get(a.actorUserId) ?? "ผู้ใช้ที่ถูกลบ") : null]));
+  return boards.map((b) => ({ id: b.id, name: b.name, archivedAt: b.archivedAt?.toISOString() ?? null, archivedByName: byOf.get(b.id) ?? null, cardCount: counts.get(b.id) ?? 0 }));
 }
 
 /**

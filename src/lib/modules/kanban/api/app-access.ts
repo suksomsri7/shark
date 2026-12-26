@@ -12,8 +12,6 @@ import { assertBoardRole, assertColumnRole, assertLabelRole } from "../members";
 import { kanbanActorOf, kanbanCtxOf } from "./actor";
 import { assertCardEditor, hideNotFound } from "./guards";
 
-const NO_WEB_BUTTON = "เว็บไม่มีปุ่มนี้ — ไม่มีสิทธิ์ของปุ่มให้เทียบ";
-
 const COMMENT = ["kanban.card.comment", "kanban.card.update"] as const;
 const ATTACH = ["kanban.card.attach", "kanban.card.update"] as const;
 
@@ -65,6 +63,9 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "boards.create": { input: "color description name template unitId visibility", web: "lib/modules/kanban/actions.ts:1184 createBoardFromTemplateAction", fields: { description: [], color: [] } },
     "boards.update": { input: "color description name unitId visibility", web: "lib/modules/kanban/actions.ts:226 renameBoardAction", fields: { description: [], color: [], unitId: [ACCESS], visibility: [ACCESS] } },
     "boards.archive": { input: "reason", web: "lib/modules/kanban/actions.ts:250 archiveBoardAction" },
+    // K3k: เว็บไม่มีปุ่มกู้ — เกณฑ์กู้ = เกณฑ์เก็บ (สิทธิ์ของปุ่มเก็บ + ผู้ดูแลบอร์ด) · ตัว op ตรวจเองด้วย
+    "boards.restore": { input: "", web: "lib/modules/kanban/actions.ts:250 archiveBoardAction", guard: boardAdmin },
+    "boards.archivedList": { input: "", web: "lib/modules/kanban/actions.ts:250 archiveBoardAction", can: ["kanban.board.delete"] },
     "boards.star": { input: "starred", web: "lib/modules/kanban/actions.ts:239 starBoardAction" },
     "boards.members.list": { input: "", web: "app/app/sys/[id]/kanban/b/[boardId]/settings/[tab]/page.tsx:129 listMembers", pageCan: ["kanban.board.read"], guard: boardAdmin },
     // K3i: เว็บยังไม่มีปุ่มจัดการสมาชิก ("เร็ว ๆ นี้") — เทียบกับปุ่มของผู้ดูแลบอร์ดที่ใช้คีย์สิทธิ์เดียวกัน · บทบาทผู้ดูแลตรวจใน service หลังล็อก
@@ -104,7 +105,7 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "labels.list": { input: "", web: "app/app/sys/[id]/kanban/b/[boardId]/page.tsx:97 getBoardView" },
     "labels.create": { input: "color name", web: "lib/modules/kanban/actions.ts:716 createLabelAction" },
     "labels.update": { input: "color name", web: "lib/modules/kanban/actions.ts:716 createLabelAction" },
-    // มติผู้คุม (K3i): ทางแอปลบได้เฉพาะผู้ดูแลบอร์ด · ด่านของ op (ผู้แก้ไข) สำหรับคีย์ API คงเดิม รอเจ้าของตัดสิน
+    // ผู้ดูแลบอร์ดเท่านั้น — ตัว op ตรวจเองทุกทางแล้ว (K3k) guard คงไว้ซ้ำสองชั้น
     "labels.delete": { input: "", web: "lib/modules/kanban/actions.ts:716 createLabelAction", guard: labelBoardAdmin },
     "checklists.create": { input: "title", web: "lib/modules/kanban/actions.ts:743 createChecklistAction" },
     "checklists.update": { input: "title", web: "lib/modules/kanban/actions.ts:762 renameChecklistAction" },
@@ -204,8 +205,6 @@ export const KANBAN_APP_ACCESS: AppAccessTable = {
     "settings.apiKeys.create": { input: "bundle name ttlDays", web: "app/app/sys/[id]/kanban/settings/page.tsx:84 createKanbanApiKeyAction", can: ["kanban.board.read"], guard: keyManager("api.key.create") },
     "settings.apiKeys.revoke": { input: "reason", web: "app/app/sys/[id]/kanban/settings/page.tsx:85 revokeKanbanApiKeyAction", can: ["kanban.board.read"], guard: keyManager("api.key.revoke") },
   },
-  closed: {
-    "boards.restore": NO_WEB_BUTTON,
-  },
+  closed: {},
   undecided: [],
 };

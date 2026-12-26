@@ -11,6 +11,7 @@
 //    — แถวติดตามยังอยู่ (เชิญกลับเข้ามาแล้วได้รับเหมือนเดิม) แต่ไม่ได้เนื้อหาระหว่างที่มองไม่เห็น
 //    ยกเว้น **ผู้รับผิดชอบ**: คนที่ถูกมอบหมายงานได้แจ้งเตือนเสมอ (แบบเดียวกับ `notifyCardAssigned`
 //    ที่แจ้งพนักงานทุกคนของร้านที่ถูกมอบหมาย ไม่ว่าจะเป็นสมาชิกบอร์ดหรือไม่ — งานของเขาคือของเขา)
+//    K3k: ใบเตือนกำหนดส่ง (ใกล้ถึง/เลยกำหนด) **ไม่**ยกเว้น — ผู้รับผิดชอบที่เปิดบอร์ดไม่ได้แล้วไม่ได้ใบ
 
 import { boardRole, KanbanNotFoundError, toActor, visibleBoardsWhere } from "./access";
 import { prisma } from "./db";
@@ -211,17 +212,26 @@ export async function assigneesWhoCannotOpen(ctx: KanbanCtx, cardId: string): Pr
 }
 
 /**
- * ผู้รับใบเตือนกำหนดส่ง (K3e) — การ์ดที่ย้ายมาจากบอร์ดอื่น: ตัดคนที่เปิดไม่ได้ (ไม่งั้นได้ลิงก์ 404 ทุกวันจากบอร์ดที่เขาไม่รู้จัก)
- * การ์ดที่ไม่เคยย้าย: คงเดิมทุกคน — มอบหมายในบอร์ดลับโดยตรงเป็นการเรียกเขาเอง (ดูหัวไฟล์)
+ * ผู้รับใบเตือน "ใกล้ถึงกำหนด" ที่ยังเปิดการ์ดได้ตอนส่ง (K3k · มติเจ้าของ 26 ธ.ค. — เดิม K3e ตัดเฉพาะการ์ดที่เคยย้ายข้ามบอร์ด)
+ * คนที่เปิดบอร์ดไม่ได้แล้วไม่ได้ใบที่มีชื่อการ์ดกับลิงก์ 404 · ชื่อเขายังอยู่บนการ์ด เปิดได้อีกเมื่อไรก็ได้ใบอีก
+ * "เลยกำหนด" ใช้ `notifiableWatchersForCard` (ผู้รับผิดชอบ + ผู้ติดตาม ด่านมองเห็นเดียวกัน)
  */
 export async function reminderTargets(tenantId: string, cardId: string, userIds: string[]): Promise<string[]> {
   if (userIds.length === 0) return userIds;
-  // งานประจำ: ลูกที่สร้างรอบถัดไปไม่มีประวัติย้ายของตัวเอง — ดูของแม่ด้วย (K3f r1)
-  const card = await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId }, select: { recurrenceParentId: true } });
-  const moved = await prisma.kanbanActivity.count({ where: { tenantId, cardId: { in: [cardId, ...(card?.recurrenceParentId ? [card.recurrenceParentId] : [])] }, type: "CARD_MOVED", data: { path: ["crossBoard"], equals: "in" } } });
-  if (moved === 0) return userIds;
   const open = await whoCanOpen(tenantId, cardId, userIds);
   return userIds.filter((u) => open.has(u));
+}
+
+/**
+ * ผู้รับใบ "ได้รับมอบหมายงาน" ของรอบใหม่ของงานประจำ (K3e/K3f · K3k ไม่เปลี่ยน — ไม่ใช่ใบเตือนกำหนดส่ง)
+ * งานที่เคยย้ายข้ามบอร์ด: ตัดคนที่เปิดไม่ได้ · ไม่เคยย้าย: ทุกคน — มอบหมายในบอร์ดลับโดยตรงเป็นการเรียกเขาเอง (ดูหัวไฟล์)
+ */
+export async function repeatAssigneeTargets(tenantId: string, cardId: string, userIds: string[]): Promise<string[]> {
+  if (userIds.length === 0) return userIds;
+  // ลูกที่สร้างรอบถัดไปไม่มีประวัติย้ายของตัวเอง — ดูของแม่ด้วย (K3f r1)
+  const card = await prisma.kanbanCard.findFirst({ where: { id: cardId, tenantId }, select: { recurrenceParentId: true } });
+  const moved = await prisma.kanbanActivity.count({ where: { tenantId, cardId: { in: [cardId, ...(card?.recurrenceParentId ? [card.recurrenceParentId] : [])] }, type: "CARD_MOVED", data: { path: ["crossBoard"], equals: "in" } } });
+  return moved === 0 ? userIds : reminderTargets(tenantId, cardId, userIds);
 }
 
 /**

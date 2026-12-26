@@ -18,6 +18,8 @@
 import type { Prisma } from "@prisma/client";
 import { canReadKanban, toActor, visibleBoardsWhere } from "./access";
 import { prisma } from "./db";
+import { HR_CARD_NOTICE_TH, hrCardsAmong } from "./hr-cards";
+import { DUE_NOTICE } from "./notify";
 import type { KanbanActor } from "./types";
 
 const BKK_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -32,6 +34,8 @@ const DIGEST_SECTION_MAX = 20;
 export type DigestDeps = {
   /** ฉีดตัวส่งอีเมลเข้ามา (ข้อสอบ/งานทดสอบ) — ไม่ส่งมา = ใช้ตัวจริงเมื่อ `emailEnabled` */
   sendEmail?: (to: string, subject: string, text: string) => Promise<void>;
+  /** จำกัดเฉพาะร้านนี้ (ข้อสอบบนฐานร่วม — cron ไม่ส่ง) */
+  onlyTenantId?: string;
 };
 
 /** ตัวส่งอีเมลจริงของรอบนี้ — `null` = ส่งไม่ได้ (ยังไม่ได้เสียบคีย์) ⇒ ผู้เรียกต้องไม่แตะข้อมูลอะไรเลย */
@@ -79,6 +83,21 @@ function bkkWeekStartMs(ms: number): number {
   return dayStart - mondayOffset * DAY_MS;
 }
 
+/** การ์ดที่ลิงก์ในใบแจ้งชี้ไป — เอาตัวสุดท้าย: ลิงก์ต่อท้ายเสมอ ส่วนข้อความข้างหน้าคนพิมพ์เองได้ */
+const cardIdOf = (body: string): string => [...body.matchAll(/[?&]card=([\w-]+)/g)].at(-1)?.[1] ?? "";
+
+/**
+ * ใบเตือนกำหนดส่งที่ผู้รับเปิดการ์ดไม่ได้แล้ว (K3k) — ใบออกตอนที่ยังเปิดได้ แต่ถูกเอาออกจากบอร์ดก่อนรอบอีเมล ⇒ ไม่ส่งชื่อการ์ดตามไป
+ * เฉพาะใบเตือนกำหนดส่ง: ใบ "ได้รับมอบหมาย" ถึงคนนอกบอร์ดโดยตั้งใจ (หัวไฟล์ `watch.ts`)
+ */
+async function closedDueNotices(tenantId: string, actor: KanbanActor, items: readonly { id: string; title: string; body: string }[]): Promise<Set<string>> {
+  const due = items.filter((i) => i.title === DUE_NOTICE.soon || i.title === DUE_NOTICE.overdue).map((i) => ({ id: i.id, cardId: cardIdOf(i.body) }));
+  if (due.length === 0) return new Set();
+  const open = await prisma.kanbanCard.findMany({ where: { tenantId, id: { in: due.map((d) => d.cardId) }, board: visibleBoardsWhere(actor) }, select: { id: true } });
+  const seen = new Set(open.map((c) => c.id));
+  return new Set(due.filter((d) => !seen.has(d.cardId)).map((d) => d.id));
+}
+
 // ───────────────────────── 1) สรุปรายชั่วโมง ─────────────────────────
 
 /**
@@ -100,6 +119,7 @@ export async function sweepKanbanEmailHourly(now: Date = new Date(), deps?: Dige
       emailedAt: null,
       createdAt: { gte: new Date(now.getTime() - HOURLY_LOOKBACK_MS) },
       body: { contains: KANBAN_LINK_MARK },
+      ...(deps?.onlyTenantId ? { tenantId: deps.onlyTenantId } : {}),
     },
     orderBy: { createdAt: "asc" },
     select: { id: true, tenantId: true, recipientUserId: true, title: true, body: true, readAt: true },
@@ -125,16 +145,18 @@ export async function sweepKanbanEmailHourly(now: Date = new Date(), deps?: Dige
       select: { role: true, unitAccess: true, permissions: true },
     });
     if (!membership) continue; // ไม่ใช่พนักงานของร้านนี้แล้ว — ไม่ส่งอะไรทั้งนั้น
-    if (!canReadKanban(toActor(g.userId, membership))) continue;
+    const actor = toActor(g.userId, membership);
+    if (!canReadKanban(actor)) continue;
 
     const { getUserPreferences } = await import("@/lib/core/user-preferences");
     const prefs = await getUserPreferences(g.userId);
     if (prefs.kanbanEmailMode !== "HOURLY") continue; // OFF/INSTANT จัดการจบตั้งแต่ตอนสร้างใบแล้ว
 
-    const unread = g.items.filter((i) => i.readAt === null);
+    const closed = await closedDueNotices(g.tenantId, actor, g.items);
+    const unread = g.items.filter((i) => i.readAt === null && !closed.has(i.id));
     const ids = g.items.map((i) => i.id);
     if (unread.length === 0) {
-      // อ่านหมดแล้ว = ไม่ส่ง แต่ปิดใบไว้ไม่ให้ค้างเป็นผู้สมัครของรอบถัดไป
+      // อ่านหมดแล้ว (หรือเปิดการ์ดไม่ได้แล้ว) = ไม่ส่ง แต่ปิดใบไว้ไม่ให้ค้างเป็นผู้สมัครของรอบถัดไป
       await prisma.appNotification.updateMany({ where: { id: { in: ids } }, data: { emailedAt: now } });
       continue;
     }
@@ -222,10 +244,11 @@ async function buildDigest(
   const tomorrowStart = todayStart + DAY_MS;
   const weekEnd = bkkWeekStartMs(nowMs) + 7 * DAY_MS;
   const out: DigestContent = { overdue: [], today: [], week: [], newlyAssigned: [] };
+  const hr = await hrCardsAmong(tenantId, cards.map((c) => c.id)); // K3k: อีเมลไม่บอกชื่อการ์ดงานบุคคล
   const newIds = new Set(assigneeRows.filter((a) => a.assignedAt.getTime() >= sinceMs).map((a) => a.cardId));
 
   for (const c of cards) {
-    const line: DigestLine = { title: c.title, boardName: c.board.name, dueAt: c.dueAt };
+    const line: DigestLine = { title: hr.has(c.id) ? HR_CARD_NOTICE_TH : c.title, boardName: c.board.name, dueAt: c.dueAt };
     if (newIds.has(c.id) && out.newlyAssigned.length < DIGEST_SECTION_MAX) out.newlyAssigned.push(line);
     if (!c.dueAt) continue;
     const due = c.dueAt.getTime();
@@ -273,7 +296,7 @@ export async function sweepKanbanDigest(now: Date = new Date(), deps?: DigestDep
   const weeklyKey = `weekly:${bkkDateStr(bkkWeekStartMs(nowMs))}`;
 
   const memberships = await prisma.membership.findMany({
-    where: { acceptedAt: { not: null } },
+    where: { acceptedAt: { not: null }, ...(deps?.onlyTenantId ? { tenantId: deps.onlyTenantId } : {}) },
     select: { tenantId: true, userId: true, role: true, unitAccess: true, permissions: true },
   });
 

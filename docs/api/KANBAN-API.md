@@ -1,7 +1,7 @@
 # Lekaa Task Board API
 
 Machine readable contract: `/api/v1/kanban/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 138 operations.
+Base URL: `https://shark.in.th/api/v1/kanban` - contract version 1.0.0 - 139 operations.
 Generated from the operation registry by `scripts/gen-kanban-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -102,7 +102,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 46 of the 138 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 47 of the 139 operations.
 
 #### `boards.access.preview`
 
@@ -434,7 +434,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123/views" \
 
 #### `boards.get`
 
-**GET /boards/{id}** - Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer. · scope: `kanban.board.read` · read · AI tool: `kanban_get_board`
+**GET /boards/{id}** - Open one board with its active columns and the cards inside each column, plus the role of the caller on it, whether the caller starred it (`starred`) and gets notified of everything on it (`watching`), and `viewerCan`: what the caller can actually do here, permission and role together - cards (`moveCard`, `createCard`, `restoreCard` from the archive, `bulkUpdate` and `bulkArchive` for many cards at once; moving in bulk with a key also needs `moveCard`), columns (`createColumn`, `renameColumn`, `moveColumn`, `archiveColumn`, `restoreColumn`, and `configureColumn` for the work-in-progress limit and the done column), labels (`createLabel`) and the board itself (`rename`, `archive`, plus `archiveBoard` / `restoreBoard`: only the one that would change something now). `editLabel`, `deleteLabel`, `setVisibility`, `setUnit` and `manageMembers` are only present once this shop system offers the board settings screens; a missing field says nothing about the permission. `unitName` is the name of the branch. `watching` and `viewerCan` are null when the caller is not known. Read through an assistant tool, cards opened from HR records are not in `cardCount` and come last in their column, only while the column has 20 cards or fewer. · scope: `kanban.board.read` · read · AI tool: `kanban_get_board`
 
 Path parameters: `id` (required).
 
@@ -445,9 +445,20 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/123" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `boards.archivedList`
+
+**GET /boards/archived** - Archived boards the caller may restore with POST /boards/{id}/restore, last archived first: name, when and by whom it was archived (`archivedByName`; null when not recorded) and how many active cards it holds. Boards the caller can see but is not an ADMIN of are left out. Needs the permission kanban.board.delete. For the archived cards and columns of one board use GET /boards/{id}/archive. Read through an assistant tool, cards opened from HR records are not counted. · scope: `kanban.board.read` · read
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/kanban/boards/archived" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 #### `boards.list`
 
-**GET /boards** - List every board of this task board system with its card count, branch name, how many cards are open (`openCount`) and overdue (`overdueCount`; mirrored cards are counted on their source board only), and whether the caller can add cards to it (`viewerCan.createCard`; null when the caller is not known). Next to `data`, the answer has `viewerCan.createBoard`: whether the caller may create boards here (not sent through assistant tools). Read through an assistant tool, cards opened from HR records are not counted. · scope: `kanban.board.read` · read · AI tool: `kanban_list_boards`
+**GET /boards** - List every board of this task board system with its card count, branch name, how many cards are open (`openCount`) and overdue (`overdueCount`; mirrored cards are counted on their source board only), and what the caller can do with it (`viewerCan`: `createCard`, `archiveBoard`, `restoreBoard`; null when the caller is not known). Next to `data`, the answer has `viewerCan.createBoard`: whether the caller may create boards here (not sent through assistant tools). Read through an assistant tool, cards opened from HR records are not counted. · scope: `kanban.board.read` · read · AI tool: `kanban_list_boards`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -781,7 +792,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/kanban/watching" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 84 of the 138 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 84 of the 139 operations.
 
 #### `attachments.delete`
 
@@ -1077,7 +1088,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/boards/123/members" \
 
 #### `boards.restore`
 
-**POST /boards/{id}/restore** - Bring an archived board back into the app. · scope: `kanban.board.delete` · write
+**POST /boards/{id}/restore** - Bring an archived board back into the app, with its columns, cards and members. Who may restore it = who may archive it: the ADMIN role on that board (the shop owner always has it). A board that is not archived is left as it is (`changed` = false). · scope: `kanban.board.delete` · write
 
 Path parameters: `id` (required).
 
@@ -2123,7 +2134,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/inbox" \
 
 #### `labels.delete`
 
-**DELETE /labels/{id}** - Delete a label for good. It is removed from every card that carried it (`cardsTouched`); no card is deleted. It cannot be restored. People, in the app or confirming a proposal, need the ADMIN role on the board. · scope: `kanban.label.manage` · write
+**DELETE /labels/{id}** - Delete a label for good. It is removed from every card that carried it (`cardsTouched`); no card is deleted. It cannot be restored. Requires the ADMIN role on the board; a key has it only with the scope kanban.board.member.manage. · scope: `kanban.label.manage` · write
 
 Path parameters: `id` (required).
 
@@ -2280,7 +2291,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/kanban/views" \
 
 ### Danger operations
 
-Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 138 operations.
+Hard to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 139 operations.
 
 #### `automation.rules.delete`
 
@@ -2362,7 +2373,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/kanban/boards/123/members/123" \
 
 #### `boards.archive`
 
-**DELETE /boards/{id}** - Archive a whole board. The board and everything on it disappears from the app until it is restored. · scope: `kanban.board.delete` · danger
+**DELETE /boards/{id}** - Archive a whole board. The board and everything on it disappears from the app until it is restored. Requires the ADMIN role on that board (the shop owner always has it). `changed` is false when it was already archived. · scope: `kanban.board.delete` · danger
 
 Path parameters: `id` (required).
 
