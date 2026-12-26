@@ -1,5 +1,5 @@
 // QC — ผู้ช่วย AI/MCP: `customer_search` · `customer_points` ไม่คืนเบอร์ดิบไม่ว่าใครถาม (ACPM-*)
-// กติกาเดียวกับ `members.list`: คนในสาขาตน = `maskPhone` · คนที่เห็นเพราะสวิตช์ "เห็นทุกสาขา" = `maskStrangerPhone` + ชื่อผ่าน `maskContactText`
+// เบอร์ทุกแถว = `maskStrangerPhone` (ท้ายไม่เกิน 4 หลักและไม่เกินครึ่ง) แม้เจ้าของร้านหรือคนสาขาตัวเอง · คนที่เห็นเพราะสวิตช์ "เห็นทุกสาขา" ชื่อผ่าน `maskContactText`
 //   + ค้นด้วยเบอร์บางส่วนไม่เจอ และเบอร์เต็มมีเพดาน (ไม่งั้น "เจอ/ไม่เจอ" ใช้ไล่เบอร์ได้)
 // ร้านชั่วคราว `qc-acpm-<rand>` สร้างเองลบเอง
 // รัน: bash scripts/studio-run.sh --vps qc qc-ai-customer-phone-mask
@@ -46,6 +46,8 @@ try {
   const Bshort = await mk("ชาวต่างชาติ", "91234567", UB); // เบอร์ต่างประเทศ 8 หลัก
   const Blink = await mk("ไลน์ line.me/ti/p/nokshop", "0877778888", UB);
   await mk("ไม่มีเบอร์", null, UA);
+  const S7 = await mk("เบอร์สั้นเจ็ด", "7654321", UA);
+  const S8 = await mk("เบอร์สั้นแปด", "87654321", UA);
 
   const OWNER = { id: uid, role: "OWNER", unitAccess: ["*"], permissions: {} };
   const STAFF = { id: `${TAG}-staff`, role: "STAFF", unitAccess: [UA], permissions: { "member.customer.read": true } };
@@ -65,17 +67,25 @@ try {
   for (const [i, t] of TOOLS.entries()) {
     const k = i + 1;
     const own = await ask(STAFF, t, "กานดา");
-    chk(`${k}.1`, `${t} · สวิตช์ปิด · พนักงานสาขา ก ค้นคนสาขา ก = 081-xxx-5678`, own.rows.length === 1 && own.rows[0].เบอร์ === "081-xxx-5678" && !raw(own.out, A.phone), own.out);
+    chk(`${k}.1`, `${t} · สวิตช์ปิด · พนักงานสาขา ก ค้นคนสาขา ก = xxx-xxx-5678`, own.rows.length === 1 && own.rows[0].เบอร์ === "xxx-xxx-5678" && !raw(own.out, A.phone), own.out);
     const other = await ask(STAFF, t, "บุษบา");
     chk(`${k}.2`, `${t} · สวิตช์ปิด · คนสาขา ข ไม่โผล่`, other.rows.length === 0 && !raw(other.out, B.phone), other.out);
     const boss = await ask(OWNER, t, "บุษบา");
-    chk(`${k}.3`, `${t} · เจ้าของร้าน = 089-xxx-5432 ไม่ใช่เบอร์ดิบ`, boss.rows.length === 1 && boss.rows[0].เบอร์ === "089-xxx-5432" && !raw(boss.out, B.phone), boss.out);
+    chk(`${k}.3`, `${t} · เจ้าของร้าน = xxx-xxx-5432 ไม่ใช่เบอร์ดิบ`, boss.rows.length === 1 && boss.rows[0].เบอร์ === "xxx-xxx-5432" && !raw(boss.out, B.phone), boss.out);
     const row = own.rows[0] ?? {};
     chk(`${k}.4`, `${t} · ตัวเทียบ: เจอคนและข้อมูลอื่นครบ (ชื่อ · รหัสสมาชิก · ${i ? "แต้ม" : "id · ระดับ"})`,
       row.ชื่อ === "กานดา" && row.รหัสสมาชิก === A.memberCode && (i ? row.แต้มคงเหลือ === 0 : row.id === A.id && row.ระดับ === A.tier), own.out);
     const shortBoss = await ask(OWNER, t, "ชาวต่างชาติ");
     chk(`${k}.5`, `${t} · เจ้าของร้าน · เบอร์ต่างประเทศ 8 หลักไม่ออกดิบ`, shortBoss.rows.length === 1 && !raw(shortBoss.out, Bshort.phone), shortBoss.out);
     const none = await ask(OWNER, t, "ไม่มีเบอร์");
+    for (const [w, who] of [["พนักงานสาขาตัวเอง", STAFF], ["เจ้าของร้าน", OWNER]] as const) {
+      const got = await Promise.all([S7, S8].map(async (m) => ({ m, r: await ask(who, t, m.name) })));
+      chk(`${k}.7-${who.role}`, `${t} · ${w} · เบอร์ 7/8 หลักอ่านไม่ครบ (เปิดไม่เกินครึ่งและไม่เกิน 4 หลัก)`,
+        got.every(({ m, r }) => {
+          const shown = String(r.rows[0]?.เบอร์ ?? "").replace(/\D/g, "").length;
+          return r.rows.length === 1 && shown > 0 && shown <= Math.min(4, m.phone.length / 2) && !raw(r.out, m.phone);
+        }), got.map(({ r }) => r.out));
+    }
     chk(`${k}.6`, `${t} · สมาชิกที่ไม่มีเบอร์ = null (ไม่แต่งเบอร์ปิดบังขึ้นมา)`, none.rows.length === 1 && none.rows[0].เบอร์ === null, none.out);
   }
 
@@ -89,7 +99,7 @@ try {
     chk(`${k}.2`, `${t} · ตัวเทียบ: คนสาขาอื่นยังได้ชื่อ/รหัส${i ? "/แต้ม" : "/id/ระดับ"}`,
       s.rows[0]?.ชื่อ === "บุษบา" && s.rows[0]?.รหัสสมาชิก === B.memberCode && (i ? s.rows[0]?.แต้มคงเหลือ === 0 : s.rows[0]?.id === B.id && s.rows[0]?.ระดับ === B.tier), s.out);
     const own = await ask(STAFF, t, "กานดา");
-    chk(`${k}.3`, `${t} · สวิตช์เปิด · คนสาขาตัวเองยังเป็น 081-xxx-5678`, own.rows.length === 1 && own.rows[0].เบอร์ === "081-xxx-5678", own.out);
+    chk(`${k}.3`, `${t} · สวิตช์เปิด · คนสาขาตัวเองยังเป็น xxx-xxx-5678`, own.rows.length === 1 && own.rows[0].เบอร์ === "xxx-xxx-5678", own.out);
     const sh = await ask(STAFF, t, "ชาวต่างชาติ");
     chk(`${k}.4`, `${t} · เบอร์ต่างประเทศ 8 หลักของคนสาขาอื่น = xxx-xxx-x567`, sh.rows.length === 1 && sh.rows[0].เบอร์ === "xxx-xxx-x567" && !raw(sh.out, Bshort.phone), sh.out);
     const ln = await ask(STAFF, t, Blink.memberCode);

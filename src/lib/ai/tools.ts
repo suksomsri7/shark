@@ -63,7 +63,7 @@ import { visibleCustomerIds } from "@/lib/modules/member/service";
 import { isUnitScoped, toMemberActor } from "@/lib/modules/member/access";
 import { listMembers, ownMemberIds } from "@/lib/modules/member/list";
 import { seesAllBranches } from "@/lib/modules/member/visibility";
-import { maskContactText, maskPhone, maskStrangerPhone } from "@/lib/modules/member/contact-mask";
+import { maskContactText, maskStrangerPhone } from "@/lib/modules/member/contact-mask";
 import { listPending as approvalListPending } from "@/lib/modules/approval/service";
 import { accountCanMember } from "@/lib/modules/account"; // audit 1214 RV2 (A2 พบเพิ่ม) ▸ financial_summary ดูรายจ่ายตามสิทธิ์ฝั่งจ่าย ◂
 import { entityLabel as approvalEntityLabel } from "@/lib/modules/approval/labels"; // HR LEAVE-3 ▸ W10: ป้ายชนิดคำขอแบบหน้าอนุมัติ ◂
@@ -148,8 +148,8 @@ async function visibleMembers<T extends { id: string; memberSystemId: string | n
 }
 
 /**
- * ผลค้นสมาชิกของ customer_search · customer_points — 🔴 ไม่มีเบอร์ดิบไม่ว่าใครถาม (กติกาเดียวกับ `members.list`):
- *   คนในสาขาตน/เห็นทั้งร้าน = `maskPhone` · คนที่เห็นเพราะสวิตช์ "เห็นทุกสาขา" = `maskStrangerPhone` + ชื่อผ่าน `maskContactText`
+ * ผลค้นสมาชิกของ customer_search · customer_points — 🔴 ผลไปถึงโมเดล AI ⇒ เบอร์ทุกแถว = `maskStrangerPhone` ไม่ว่าใครถาม
+ *   (ห้ามใช้ `maskPhone`: เปิดต้น 3 ท้าย 4 ⇒ เบอร์ 7 หลักอ่านได้ครบ) · คนที่เห็นเพราะสวิตช์ "เห็นทุกสาขา" ชื่อผ่าน `maskContactText` ด้วย
  * ระบบสมาชิกที่เปิดสวิตช์ให้ผู้ถามที่จำกัดสาขา ค้นด้วย `listMembers` เท่านั้น: เบอร์บางส่วนของคนสาขาอื่นไม่เจอ · เบอร์เต็มนับเพดาน
  *   — ห้ามเรียกเฉพาะตอนเจอคนสาขาอื่น (ครั้งที่ไม่เจอก็ต้องนับ ไม่งั้นไล่เดาได้ไม่จำกัด)
  */
@@ -172,7 +172,7 @@ async function searchMembers(actor: AiActor, tenantId: string, query: string, ta
   return rows.slice(0, take).map(({ phone, ...c }) => ({
     ...c,
     name: c.name && strangers.has(c.id) ? maskContactText(c.name) : c.name,
-    phoneMasked: strangers.has(c.id) ? maskStrangerPhone(phone) : phone ? maskPhone(phone) : null,
+    phoneMasked: phone || strangers.has(c.id) ? maskStrangerPhone(phone) : null, // คนสาขาอื่นที่ไม่มีเบอร์ = ปิดหมด (ไม่บอกว่าไม่มี)
   }));
 }
 
