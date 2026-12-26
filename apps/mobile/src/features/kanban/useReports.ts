@@ -7,11 +7,10 @@ import { kanbanApi, kbErrorText, reportsApi, type Scope } from "./api";
 import { onChanged } from "./bus";
 import { blockOf, shutBy, shutWhy, type Block } from "./gate";
 import { WEEKS, type ReportTab } from "./reports";
+import { ReportsStore } from "./reportsStore";
 import type { ApiBoard } from "./wire";
 
-/** `gen` = รุ่นของการโหลดที่ได้ผลนี้ (ต่ำกว่ารุ่นปัจจุบัน = ผลเก่า โหลดใหม่เงียบ ๆ ได้) */
-export type Slot = { data: unknown | null; error: unknown | null; gen: number };
-const keyOf = (tab: ReportTab, board: string | null) => `${tab}|${board ?? ""}`;
+type BoardsSlot = { data: unknown | null; error: unknown | null };
 
 export function useReports({ tenantId, sys, say }: { tenantId: string; sys: string; /** แถบข้อผิดพลาดของจอ */ say: (text: string) => void }) {
   const { user } = useAuth();
@@ -19,19 +18,13 @@ export function useReports({ tenantId, sys, say }: { tenantId: string; sys: stri
   const scope: Scope = { tenantId, systemId: sys };
   const [tab, setTab] = useState<ReportTab>("workload");
   const [board, setBoard] = useState<string | null>(null);
-  const [boards, setBoards] = useState<Slot>({ data: null, error: null, gen: 0 });
-  const [slots, setSlots] = useState<Record<string, Slot>>({});
-  const [gen, setGen] = useState(0);
+  const [boards, setBoards] = useState<BoardsSlot>({ data: null, error: null });
+  const [, redraw] = useState(0);
   const [blocked, setBlocked] = useState<Block | null>(() => shutWhy(owner, "reports"));
   const [pulled, setPulled] = useState(false);
   const live = useRef(true);
-  const seen = useRef(slots);
-  seen.current = slots;
   const sayRef = useRef(say);
   sayRef.current = say;
-  const asked = useRef(new Set<string>());
-  const dirty = useRef(false);
-  const first = useRef(true);
   useEffect(() => {
     live.current = true;
     return () => void (live.current = false);
@@ -47,57 +40,50 @@ export function useReports({ tenantId, sys, say }: { tenantId: string; sys: stri
     },
     [owner],
   );
+  const [store] = useState(
+    () =>
+      new ReportsStore({
+        load: (t, b) => {
+          const at = { tenantId, systemId: sys };
+          return t === "open" ? reportsApi.open(at) : t === "overdue" ? reportsApi.overdue(at, b) : t === "workload" ? reportsApi.workload(at, b) : t === "throughput" ? reportsApi.throughput(at, b, WEEKS) : reportsApi.aging(at, b);
+        },
+        blocked: fail,
+        say: (e) => sayRef.current(kbErrorText(e)),
+        onChange: () => redraw((n) => n + 1),
+      }),
+  );
+  useEffect(() => {
+    store.start();
+    return () => store.dispose();
+  }, [store]);
   /** รายชื่อบอร์ดของตัวเลือก — ล้มแล้วมีรายการเดิม = ใช้ของเดิมต่อ */
   const loadBoards = useCallback(async () => {
     try {
       const l = (await kanbanApi.boards({ tenantId, systemId: sys })) as ApiBoard[];
-      if (live.current) setBoards({ data: l, error: null, gen: 0 });
+      if (live.current) setBoards({ data: l, error: null });
     } catch (e) {
-      if (live.current && !fail(e)) setBoards((old) => (old.data ? old : { data: null, error: e, gen: 0 }));
+      if (live.current && !fail(e)) setBoards((old) => (old.data ? old : { data: null, error: e }));
     }
   }, [tenantId, sys, fail]);
-  const fetchSlot = useCallback(
-    async (t: ReportTab, b: string | null, g: number) => {
-      const k = keyOf(t, b);
-      const mark = `${k}#${g}`;
-      if (asked.current.has(mark)) return;
-      asked.current.add(mark);
-      const at = { tenantId, systemId: sys };
-      try {
-        const data = await (t === "open" ? reportsApi.open(at) : t === "overdue" ? reportsApi.overdue(at, b) : t === "workload" ? reportsApi.workload(at, b) : t === "throughput" ? reportsApi.throughput(at, b, WEEKS) : reportsApi.aging(at, b));
-        if (live.current) setSlots((s) => ({ ...s, [k]: { data, error: null, gen: g } }));
-      } catch (e) {
-        if (!live.current || fail(e)) return;
-        // ตัวเลขเดิมยังอยู่ = เก็บไว้ บอกที่แถบ · ไม่มีของเดิม = จอผิดพลาดพร้อมลองใหม่
-        if (seen.current[k]?.data) {
-          sayRef.current(kbErrorText(e));
-          setSlots((s) => ({ ...s, [k]: { ...s[k]!, gen: g } }));
-        } else setSlots((s) => ({ ...s, [k]: { data: null, error: e, gen: g } }));
-      }
-    },
-    [tenantId, sys, fail],
-  );
+  const gen = store.gen;
   useEffect(() => {
     if (!blocked) void loadBoards();
   }, [blocked, loadBoards, gen]);
   // เปิดแท็บ/เปลี่ยนบอร์ด: ไม่มีผล หรือผลเป็นรุ่นเก่า = ถาม (ผลเก่ายังอยู่บนจอจนผลใหม่มา)
-  const have = slots[keyOf(tab, board)];
+  const have = store.slotOf(tab, board);
   useEffect(() => {
-    if (!blocked && (!have || have.gen !== gen)) void fetchSlot(tab, board, gen);
-  }, [blocked, tab, board, have, gen, fetchSlot]);
+    if (!blocked) void store.ask(tab, board);
+  }, [blocked, tab, board, have, gen, store]);
   useEffect(() => {
     if (pulled && (blocked || (have && have.gen === gen))) setPulled(false);
   }, [pulled, blocked, have, gen]);
-  // กลับมาจากการ์ดที่เพิ่งบันทึก (เสร็จ/เลื่อนกำหนด/มอบหมาย) = ตัวเลขเปลี่ยนได้ ⇒ โหลดใหม่เงียบ ๆ
-  useEffect(() => onChanged("card", null, () => void (dirty.current = true)), []);
+  // การ์ดบันทึกที่เซิร์ฟเวอร์ (เสร็จ/เลื่อนกำหนด/มอบหมาย) = ตัวเลขเปลี่ยนได้ ⇒ จออยู่ข้างหน้าโหลดใหม่ทันที · อยู่ข้างหลังจำไว้โหลดตอนกลับมา
+  useEffect(() => onChanged("card", null, () => store.changed()), [store]);
   useFocusEffect(
     useCallback(() => {
-      if (first.current) first.current = false;
-      else if (dirty.current) {
-        dirty.current = false;
-        setGen((n) => n + 1);
-      }
-    }, []),
+      store.setFocused(true);
+      return () => store.setFocused(false);
+    }, [store]),
   );
 
   return {
@@ -113,14 +99,11 @@ export function useReports({ tenantId, sys, say }: { tenantId: string; sys: stri
     blocked,
     refreshing: pulled,
     /** ลองใหม่เฉพาะแท็บนี้ */
-    retry: () => {
-      asked.current.clear();
-      setSlots((s) => Object.fromEntries(Object.entries(s).filter(([k]) => k !== keyOf(tab, board))));
-    },
+    retry: () => store.retry(tab, board),
     /** ดึงลงโหลดใหม่: ผลเดิมอยู่บนจอจนผลใหม่มา */
     refresh: () => {
       setPulled(true);
-      setGen((n) => n + 1);
+      store.bump();
     },
   };
 }

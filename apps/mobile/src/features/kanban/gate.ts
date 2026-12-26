@@ -24,5 +24,10 @@ export const isShut = (owner: string, what: string): boolean => shutWhy(owner, w
 export function shutBy(owner: string, what: string, why: Block): void {
   shutEntry(owner, why !== "denied" && what.startsWith("rules:") ? "rules:*" : what, why);
 }
+/** แถวเมนู "กฎอัตโนมัติ" ของระบบ (ต่อระบบ) — แยกจากแถวกฎในตั้งค่าบอร์ด `rules:<boardId>` (ต่อบอร์ด) · ปิดเมื่อไม่มีบอร์ดใดของระบบนี้ที่คนนี้เปิดกฎได้ */
+export const rulesMenuKey = (sys: string): string => `rulesMenu:${sys}`;
+export const closeRulesMenu = (owner: string, sys: string, why: Block = "denied"): void => shutEntry(owner, rulesMenuKey(sys), why);
+/** ซ่อนแถวเมนูกฎ? — ปิดเฉพาะระบบนี้ หรือทั้งร้าน (ไม่มีคำสั่ง/ขาดสิทธิ์ระดับร้าน = `rules:*`) */
+export const rulesMenuShut = (owner: string, sys: string): boolean => isShut(owner, rulesMenuKey(sys)) || isShut(owner, "rules:*");
 /** ข้อสอบเท่านั้น */
 export const resetGate = (): void => shut.clear();

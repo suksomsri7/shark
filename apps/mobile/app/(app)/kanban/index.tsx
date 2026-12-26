@@ -20,7 +20,7 @@ import { BoardList, Empty, InboxList, TaskList } from "@/src/features/kanban/Hom
 import type { InboxItem } from "@/src/features/kanban/home";
 import { InboxSheet, QuickAddSheet } from "@/src/features/kanban/homeSheets";
 import { NewBoardSheet } from "@/src/features/kanban/newBoard";
-import { isShut } from "@/src/features/kanban/gate";
+import { isShut, rulesMenuShut } from "@/src/features/kanban/gate";
 import { fabShown } from "@/src/features/kanban/panel";
 import { UndoBar } from "@/src/features/kanban/sheets";
 import { useKbT } from "@/src/features/kanban/strings";
@@ -171,7 +171,7 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
   const menuRows = [
     { id: "overview", title: t("overviewTitle"), press: () => router.push({ pathname: "/kanban/overview", params: only ? { sys: only } : {} }) },
     ...(home && !isShut(owner, "reports") ? [{ id: "reports", title: sysTitle("reportsTitle"), press: () => router.push({ pathname: "/kanban/reports", params: { sys: home } }) }] : []),
-    ...(home && !isShut(owner, "rules:*") ? [{ id: "rules", title: sysTitle("rulesTitle"), press: () => router.push({ pathname: "/kanban/rules/[boardId]", params: { boardId: "pick", sys: home } }) }] : []),
+    ...(home && !rulesMenuShut(owner, home) ? [{ id: "rules", title: sysTitle("rulesTitle"), press: () => router.push({ pathname: "/kanban/rules/[boardId]", params: { boardId: "pick", sys: home } }) }] : []),
   ];
   return (
     <View style={styles.root}>

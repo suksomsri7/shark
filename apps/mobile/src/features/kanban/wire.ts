@@ -216,8 +216,9 @@ const KINDS: readonly RuleKind[] = ["RULE", "CARD_BUTTON", "BOARD_BUTTON", "SCHE
 /** automation.rules.list — 🔴 ไม่รับ conditions/actions (มีที่อยู่เว็บฮุค) เข้าแอปเลย */
 export type ApiRule = { id: string; name: string; kind?: string; enabled?: boolean; runsThisMonth?: number; sentence?: string };
 /** อีเมลที่เซิร์ฟเวอร์ใส่ในประโยคแทนชื่อคนที่ยังไม่ตั้งชื่อ (`automation.ts` `name ?? email`) → คำแทนเดียวกับ people.ts · ที่อยู่เว็บฮุค (`https://user:pw@host/…`) ผ่านไปทั้งก้อน ไม่แตะ */
-const URL_OR_EMAIL = /(https?:\/\/[^\s“”"'‘’<>]+)|([^\s@“”"'‘’()<>,]+@[^\s@“”"'‘’()<>,]+\.[A-Za-z]{2,})/g;
-export const sentenceOf = (s: string): string => s.replace(URL_OR_EMAIL, (m, url?: string) => (url ? m : personName(m)));
+/** อันดับตามลำดับ: ข้อความในเครื่องหมายคำพูด “…” (ผู้ใช้พิมพ์เอง ไม่แตะ) → ที่อยู่เว็บฮุค (ไม่แตะ) → อีเมล (ส่วนหน้า @ รับเฉพาะอักษรอีเมลละติน ไม่กลืนอักษรไทยที่ติดกัน) */
+const URL_OR_EMAIL = /(“[^”]*”)|(https?:\/\/[^\s“”"'‘’<>]+)|([A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})/g;
+export const sentenceOf = (s: string): string => s.replace(URL_OR_EMAIL, (m, quoted?: string, url?: string) => (quoted || url ? m : personName(m)));
 export const ruleOf = (r: ApiRule): Rule => ({
   id: r.id,
   name: r.name,

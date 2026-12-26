@@ -1,5 +1,6 @@
 // ชิ้นส่วนเฉพาะของบอร์ดงานที่ของกลาง (components/airy) ให้ผลไม่ตรงแบบที่อนุมัติ — ควรย้ายเข้ากลางภายหลัง (รายการอยู่ใน K4-notes)
 //   ขนาดทุกค่าอ่านจาก ledger/native-plan/kanban-mockups/kb.css · สีจาก useTheme เท่านั้น
+import { pillScrollTo } from "./pillsScroll";
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { BackHandler, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect } from "expo-router";
@@ -92,17 +93,24 @@ export function KbTabs<K extends string>({ tabs, value, testID, onChange }: { ta
 export function Pills<K extends string>({ items, value, testID, onChange, wrap = false }: { items: { key: K; label: string; down?: boolean; /** เสียงอ่านจอ (ไม่ส่ง = ใช้ label) */ a11y?: string }[]; value: K | null; testID: string; onChange: (key: K) => void; wrap?: boolean }) {
   const { c } = useTheme();
   const scroll = useRef<ScrollView>(null);
-  const at = useRef(new Map<string, number>());
-  /** ป้ายที่เลือกอยู่ท้ายแถว = เลื่อนเข้ามาในจอ (ไม่งั้นมองไม่เห็นว่าเลือกอะไร) */
+  const at = useRef(new Map<string, { x: number; w: number }>());
+  const view = useRef(0);
+  const offset = useRef(0);
+  /** ป้ายที่เลือกไม่อยู่ในจอเต็มใบ = เลื่อนเข้ามา (ไม่งั้นมองไม่เห็นว่าเลือกอะไร) · อยู่ในจอแล้ว = ไม่ขยับ */
   const show = useCallback(() => {
-    const x = value === null ? undefined : at.current.get(value);
-    if (x !== undefined) scroll.current?.scrollTo({ x: Math.max(0, x - 20), animated: false });
+    const p = value === null ? undefined : at.current.get(value);
+    if (!p) return;
+    const to = pillScrollTo({ ...p, view: view.current, offset: offset.current });
+    if (to !== null) {
+      offset.current = to;
+      scroll.current?.scrollTo({ x: to, animated: false });
+    }
   }, [value]);
   useEffect(show, [show]);
   const body = items.map((x) => {
     const on = x.key === value;
     return (
-      <Pressable key={x.key} testID={`${testID}.${x.key}`} onLayout={(e) => (at.current.set(x.key, e.nativeEvent.layout.x), on && show())} onPress={() => onChange(x.key)} accessibilityRole={x.down ? "button" : "tab"} accessibilityLabel={x.a11y ?? x.label} accessibilityState={x.down ? undefined : { selected: on }} style={[styles.pill, { backgroundColor: on ? c.accent : c.chip.bg }]}>
+      <Pressable key={x.key} testID={`${testID}.${x.key}`} onLayout={(e) => (at.current.set(x.key, { x: e.nativeEvent.layout.x, w: e.nativeEvent.layout.width }), on && show())} onPress={() => onChange(x.key)} accessibilityRole={x.down ? "button" : "tab"} accessibilityLabel={x.a11y ?? x.label} accessibilityState={x.down ? undefined : { selected: on }} style={[styles.pill, { backgroundColor: on ? c.accent : c.chip.bg }]}>
         <Text style={[styles.pillT, { color: on ? c.onAccent : c.textDim }]} numberOfLines={1}>
           {x.label}
         </Text>
@@ -116,7 +124,7 @@ export function Pills<K extends string>({ items, value, testID, onChange, wrap =
       {body}
     </View>
   ) : (
-    <ScrollView ref={scroll} horizontal accessibilityRole={role} showsHorizontalScrollIndicator={false} style={styles.pillScroll} contentContainerStyle={styles.pillIn}>
+    <ScrollView ref={scroll} horizontal accessibilityRole={role} onLayout={(e) => ((view.current = e.nativeEvent.layout.width), show())} onScroll={(e) => void (offset.current = e.nativeEvent.contentOffset.x)} scrollEventThrottle={32} showsHorizontalScrollIndicator={false} style={styles.pillScroll} contentContainerStyle={styles.pillIn}>
       {body}
     </ScrollView>
   );

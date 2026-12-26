@@ -24,7 +24,7 @@ const STUB = {
   "@/src/api/client": "export class ApiError extends Error { constructor(s, c, d) { super(c); this.status = s; this.code = c; this.detail = d; } } export const BASE_URL = 'http://x'; export const api = async () => ({ items: [] });",
 };
 await build({
-  stdin: { contents: ["rulesStore", "rulesPick", "reports", "gate", "wire", "people", "strings", "net", "api"].map((f) => `export * from "./${f}.ts";`).join("\n"), resolveDir: SRC, loader: "ts" },
+  stdin: { contents: ["rulesStore", "rulesPick", "reportsStore", "pillsScroll", "reports", "gate", "wire", "people", "strings", "net", "api"].map((f) => `export * from "./${f}.ts";`).join("\n"), resolveDir: SRC, loader: "ts" },
   bundle: true, format: "esm", platform: "node", outfile: join(dir, "m.mjs"), logLevel: "error",
   plugins: [{ name: "app", setup(b) {
     b.onResolve({ filter: /./ }, (a) => (a.path in STUB ? { path: a.path, namespace: "stub" } : null));
@@ -34,7 +34,7 @@ await build({
 });
 const M = await import(pathToFileURL(join(dir, "m.mjs")).href);
 rmSync(dir, { recursive: true, force: true });
-const { RulesStore, RunsStore, rulesPick, dropEnd, sentenceOf, shutWhy, shutEntry, whenText, ruleOf, runOf, runsOf, safeReason, rulesApi, runsApi, reportsApi, blockOf, shutBy, isShut, resetGate, openRows, openBars, lateRows, people, loadBars, weeks, ageBars, ageCols, kbTranslate, REPORT_TABS, TAB_KEY } = M;
+const { ReportsStore, pillScrollTo, settleMenu, sheetBack, rulesMenuShut, closeRulesMenu, RulesStore, RunsStore, rulesPick, dropEnd, sentenceOf, shutWhy, shutEntry, whenText, ruleOf, runOf, runsOf, safeReason, rulesApi, runsApi, reportsApi, blockOf, shutBy, isShut, resetGate, openRows, openBars, lateRows, people, loadBars, weeks, ageBars, ageCols, kbTranslate, REPORT_TABS, TAB_KEY } = M;
 const from = (f) => import(pathToFileURL(join(SERVER, "src/lib", f)).href);
 const { KANBAN_OPS } = await from("modules/kanban/api/registry.ts");
 const { KANBAN_APP_ACCESS } = await from("modules/kanban/api/app-access.ts");
@@ -231,11 +231,11 @@ await test("ข้อความ: สองภาษาครบทุกคี
 
 // ───────── ก2: เลือกบอร์ดโหมด pick + 403 ───────── (ประตูแอป: ขาดสิทธิ์ระดับร้าน = 403 scope_missing app-gateway.ts:102 · ไม่ใช่ผู้ดูแลบอร์ด = 403 forbidden)
 /** จำลอง RulesShell + useRules.onBlocked: เปิดบอร์ดที่เลือก → อ่านรายการ → ถูกปฏิเสธ = shutBy → เลือกอีกใบ (ใช้ rulesPick/blockOf/shutBy ตัวจริง) */
-function walk({ boards, first = "pick", fail }) {
-  resetGate(); const owner = "u:t"; const why = (w) => shutWhy(owner, w); let calls = 0, p;
+function walk({ boards, first = "pick", fail, sys = "kb1", keep = false }) {
+  if (!keep) resetGate(); const owner = "u:t"; const why = (w) => shutWhy(owner, w); let calls = 0, p;
   for (let i = 0; i < 60; i++) { p = rulesPick({ boards, first, picked: null, why }); if (!p.current || p.note) break; calls++; const e = fail(p.current); const b = e && blockOf(e); if (!b) break; shutBy(owner, `rules:${p.current}`, b); }
-  if (p.allShut) shutEntry(owner, "rules:*", "denied");
-  return { calls, note: p.note, current: p.current, menuHidden: isShut(owner, "rules:*") };
+  settleMenu(p, owner, sys); // ตัวเดียวกับที่ RulesShell เรียก
+  return { calls, note: p.note, current: p.current, menuHidden: rulesMenuShut(owner, sys) };
 }
 const BS = [{ id: "b1", name: "ก" }, { id: "b2", name: "ข" }, { id: "b3", name: "ค" }];
 await test("เลือกบอร์ด (ก2): ขาดสิทธิ์ตั้งกฎระดับร้าน (scope_missing) = ถามครั้งเดียว · จอ 'ไม่มีสิทธิ์' (ไม่ใช่ 'ไม่มีบอร์ด') · แถวเมนูหายทันที", () => {
@@ -253,10 +253,27 @@ await test("เลือกบอร์ด: ร้านไม่มีบอร
   resetGate(); shutBy("u:t", "rules:b1", "denied"); eq(rulesPick({ boards: BS, first: "b2", picked: null, why: (w) => shutWhy("u:t", w) }).current, "b2", "อีกใบยังใช้ได้"); resetGate();
 });
 
+await test("ปิดแถวเมนูกฎ (น3): ปิดเฉพาะระบบนี้ของคนนี้ร้านนี้ · แถวกฎในตั้งค่าบอร์ด (ต่อบอร์ด) ไม่ถูกปิด · บอร์ดที่สร้างทีหลังเปิดได้ · ไม่ค้างข้ามคน/ร้าน/ระบบ · ปฏิเสธระดับร้านปิดทั้งร้านถูกต้อง", () => {
+  walk({ boards: BS, fail: () => err(403, "forbidden") }); // ผู้ใช้ u:t ร้านนี้ ระบบ kb1: ทุกบอร์ดปฏิเสธครบ
+  eq([rulesMenuShut("u:t", "kb1"), rulesMenuShut("u:t", "kb2"), rulesMenuShut("u2:t", "kb1"), rulesMenuShut("u:t2", "kb1")], [true, false, false, false], "เมนูปิดเฉพาะระบบนี้/คนนี้/ร้านนี้");
+  eq([isShut("u:t", "rules:b-new"), isShut("u:t", "rules:b4"), shutWhy("u:t", "rules:b-new")], [false, false, null], "บอร์ดที่สร้างทีหลัง/ใบอื่น ยังเปิดได้ (แถวตั้งค่าบอร์ดไม่หาย)");
+  eq(rulesPick({ boards: [...BS, { id: "b-new", name: "ใหม่" }], first: "pick", picked: null, why: (w) => shutWhy("u:t", w) }).current, "b-new", "บอร์ดใหม่ถูกเลือกได้");
+  walk({ boards: BS, fail: () => err(403, "scope_missing") }); // ขาดสิทธิ์ระดับร้าน = ปิดทั้งร้านตามเดิม (ไม่ใช่ปิดกว้างเกิน)
+  eq([rulesMenuShut("u:t", "kb2"), rulesMenuShut("u2:t", "kb2")], [true, false], "ระดับร้านครอบทุกระบบของคนนี้ ไม่ครอบคนอื่น");
+  resetGate(); closeRulesMenu("u:t", "kb1"); eq([isShut("u:t", "rules:b1"), isShut("u:t", "rules:*"), rulesMenuShut("u:t", "kb1")], [false, false, true], "แยกคีย์");
+  resetGate();
+});
+
 // ───────── ก3: ลบกฎแล้วปิดแผ่น ─────────
 await test("ผลลบกฎ (ก3): แผ่นของกฎนั้นยังเปิด = ปิดเมื่อสำเร็จ / ล้มแสดงในแผ่น · ปิดแผ่นไปแล้วหรือเปิดกฎใบอื่นอยู่ = ไม่ปิดแผ่นใบอื่น และผลล้มขึ้นแถบ (ไม่เงียบ ไม่ไปโผล่ในกฎใบอื่น)", () => {
   eq([dropEnd(null, "r1", "r1"), dropEnd(null, "r1", "r2"), dropEnd(null, "r1", null)], [{ close: true, fail: null }, { close: false, fail: null }, { close: false, fail: null }], "สำเร็จ");
   eq([dropEnd(err(500), "r1", "r1"), dropEnd(err(500), "r1", "r2"), dropEnd(err(500), "r1", null)], [{ close: false, fail: "sheet" }, { close: false, fail: "bar" }, { close: false, fail: "bar" }], "ล้ม");
+});
+await test("ลบกฎ (น1): ระหว่างรอผล (busy) ปุ่มยกเลิก/ย้อนไม่พาออกจากขั้นถามแบบเงียบ · ผลล้มไม่ขึ้นในแผ่นที่มองไม่เห็นข้อความ = ขึ้นแถบเสมอ", () => {
+  eq([sheetBack(true, true), sheetBack(true, false), sheetBack(false, false), sheetBack(false, true)], ["stay", "ask", "close", "close"], "ย้อน");
+  // ผลล้มกับแผ่นเปิดที่กฎใบนี้แต่ไม่ได้อยู่ขั้นถาม (ไม่มีช่องแสดงข้อความ) = แถบ
+  eq([dropEnd(err(500), "r1", "r1", true), dropEnd(err(500), "r1", "r1", false), dropEnd(err(500), "r1", null, true)].map((x) => x.fail), ["sheet", "bar", "bar"], "ล้มไม่เงียบ");
+  eq(dropEnd(null, "r1", "r1", false), { close: true, fail: null }, "สำเร็จยังปิดแผ่น");
 });
 await test("ลบกฎ (ก3): ล้มขณะแผ่นปิด = ได้ข้อผิดพลาดกลับให้ผู้เรียกแจ้ง (store ไม่เงียบเอง) · กฎยังอยู่บนจอ · ผลของกฎใบหนึ่งไม่ทำให้อีกใบเปลี่ยน", async () => {
   const w = await open({ hold: true }); const p = w.s.drop("r1"); await flush(); w.s.toggle("r2"); await flush(); await w.free(err(500, "internal")); await w.free(); await p; await flush();
@@ -296,6 +313,52 @@ await test("ประโยคของกฎ (ควรแก้ 1): อีเ�
   const named = describeRule(asg("u2"), names); eq(ruleOf({ id: "r", name: "ก", sentence: named }).sentence, named, "ชื่อปกติคงเดิม");
   const hook = describeRule({ name: "ฮุค", kind: "RULE", event: "kanban.card.moved", conditions: [], actions: [{ type: "webhook", params: { url: "https://u:pw@hook.shop.example/x?t=1" } }] }, names); eq(sentenceOf(hook), hook, "URL ไม่แตะ");
   eq(sentenceOf(`${describeRule(asg("u1"), names)} และ ${describeAction({ type: "webhook", params: { url: "https://u:pw@h.example/x" } })}`).includes("https://u:pw@h.example/x"), true, "อีเมล + URL ในประโยคเดียว");
+});
+
+await test("ประโยคของกฎ (น2): ไม่กลืนอักษรไทยที่ติดกับอีเมล · ไม่แตะข้อความใน “…” ที่ผู้ใช้พิมพ์เอง · มอบหมาย/แจ้งเตือนเจาะจงคน/เว็บฮุค user:pass@host (ประโยคจาก describeRule/describeAction ของเซิร์ฟเวอร์จริง)", () => {
+  const names = { users: { u1: "puk@shop.co", u2: "ธนา" }, columns: {} };
+  const rule = (actions) => describeRule({ name: "ก", kind: "RULE", event: "kanban.card.moved", conditions: [], actions }, names);
+  const NO = "พนักงานที่ยังไม่ตั้งชื่อ";
+  const notify = rule([{ type: "notify", params: { to: ["u1"], message: "ดูงานนี้" } }]);
+  if (!notify.includes("แจ้งเตือนpuk@shop.co")) throw new Error(`รูปประโยคเซิร์ฟเวอร์เปลี่ยน: ${notify}`);
+  eq(sentenceOf(notify), notify.replace("puk@shop.co", NO), "แจ้งเตือนเจาะจงคน คำกริยาอยู่");
+  const both = rule([{ type: "notify", params: { to: ["u1", "u2"], message: "ดู" } }]); eq(sentenceOf(both).includes("แจ้งเตือน"), true, "สองคน");
+  const comment = rule([{ type: "comment", params: { text: "ส่งใบเสนอราคาไปที่ sale@shop.co" } }]); eq(sentenceOf(comment), comment, "ความเห็นที่มีอีเมล ไม่แตะ");
+  const msg = rule([{ type: "notify", params: { to: "admins", message: "ติดต่อ a.b@x.co หน่อย" } }]); eq(sentenceOf(msg), msg, "ข้อความแจ้งเตือนในเครื่องหมายคำพูดไม่แตะ");
+  const asg = rule([{ type: "assign", params: { userId: "u1" } }]); eq(sentenceOf(asg), asg.replace("puk@shop.co", NO), "มอบหมาย");
+  const hook = rule([{ type: "webhook", params: { url: "https://u:pw@hook.shop.example/x?t=1" } }]); eq(sentenceOf(hook), hook, "เว็บฮุค user:pass@host");
+  eq(sentenceOf("แจ้งเตือนคุณแม่puk@shop.coและ"), `แจ้งเตือนคุณแม่${NO}และ`, "อักษรไทยหน้า @ ไม่ถูกกลืน");
+});
+
+// ───────── น4 น5: ที่เก็บผลรายงาน (ReportsStore ตัวเดียวกับที่ useReports ใช้) ─────────
+function repWorld() {
+  const w = { loads: [], waits: [], said: [], draws: 0, blockedCalls: 0 };
+  w.s = new ReportsStore({ load: (t, b) => new Promise((ok, no) => { w.loads.push([t, b]); w.waits.push({ ok, no }); }), blocked: (e) => (w.blockedCalls++, blockOf(e) !== null), say: (e) => w.said.push(e), onChange: () => w.draws++ });
+  return w;
+}
+await test("รายงาน (น5): ผลรุ่นเก่าที่มาช้าไม่ทับผลรุ่นใหม่ · ผลล้มของรุ่นเก่าไม่ทับผลดีรุ่นใหม่ · รุ่นเดียวกันไม่ยิงซ้ำ", async () => {
+  const w = repWorld(); const a = w.s.ask("overdue", null); await flush(); w.s.bump(); const b = w.s.ask("overdue", null); await flush();
+  eq(w.loads.length, 2, "สองคำขอ"); w.waits[1].ok({ total: 1 }); await b; w.waits[0].ok({ total: 99 }); await a;
+  eq([w.s.slotOf("overdue", null).data, w.s.slotOf("overdue", null).gen], [{ total: 1 }, 1], "เลขเก่าไม่ทับ");
+  const w2 = repWorld(); const c = w2.s.ask("aging", null); await flush(); w2.s.bump(); const d = w2.s.ask("aging", null); await flush(); w2.waits[1].ok({ ok: 2 }); await d; w2.waits[0].no(err(500)); await c;
+  eq([w2.s.slotOf("aging", null).data, w2.s.slotOf("aging", null).error], [{ ok: 2 }, null], "ผลล้มเก่าไม่ทับ");
+  await w2.s.ask("aging", null); await w2.s.ask("aging", null); eq(w2.loads.length, 2, "ไม่ยิงซ้ำ");
+  const w3 = repWorld(); const e1 = w3.s.ask("open", null); await flush(); w3.waits[0].ok({ n: 1 }); await e1; w3.s.bump(); const e2 = w3.s.ask("open", null); await flush();
+  eq(w3.s.slotOf("open", null).data, { n: 1 }, "ผลเดิมอยู่จนผลใหม่มา"); w3.waits[1].no(err(500)); await e2; eq([w3.s.slotOf("open", null).data, w3.said.length], [{ n: 1 }, 1], "ล้มตอนมีผลเดิม = ตัวเลขเดิม + แถบ");
+});
+await test("รายงาน (น4): การ์ดบันทึกขณะจออยู่ข้างหน้า = โหลดใหม่ทันที · อยู่ข้างหลัง = จำไว้โหลดตอนกลับมา (ครั้งเดียว)", async () => {
+  const w = repWorld(); w.s.setFocused(true); w.s.changed(); eq(w.s.gen, 1, "ข้างหน้าโหลดใหม่ทันที");
+  w.s.setFocused(false); w.s.changed(); w.s.changed(); eq(w.s.gen, 1, "ข้างหลังยังไม่โหลด"); w.s.setFocused(true); eq(w.s.gen, 2, "กลับมาโหลดครั้งเดียว"); w.s.setFocused(false); w.s.setFocused(true); eq(w.s.gen, 2, "ไม่โหลดซ้ำ");
+  const x = w.s.ask("workload", "b1"); await flush(); w.waits[0].ok({ rows: [] }); await x; w.s.changed(); const x2 = w.s.ask("workload", "b1"); await flush(); w.waits[1].ok({ rows: [1] }); await x2; eq([w.loads.length, w.s.slotOf("workload", "b1").gen, w.s.slotOf("workload", "b1").data], [2, 3, { rows: [1] }], "ผลเก่าถูกถามใหม่ตามรุ่น");
+  const y = repWorld(); y.s.dispose(); const z = y.s.ask("open", null); await flush(); y.waits[0].ok(1); await z; eq(y.s.slotOf("open", null), null, "ออกจากจอแล้วไม่เขียน");
+  const bl = repWorld(); const q = bl.s.ask("open", null); await flush(); bl.waits[0].no(err(403, "scope_missing")); await q; eq([bl.s.slotOf("open", null), bl.blockedCalls], [null, 1], "403 = ปิดทางเข้า ไม่เก็บเป็นผลล้ม");
+  const r = repWorld(); const f = r.s.ask("open", null); await flush(); r.waits[0].no(err(500)); await f; r.s.retry("open", null); const g = r.s.ask("open", null); await flush(); eq(r.loads.length, 2, "ลองใหม่ยิงอีกครั้ง"); r.waits[1].ok({ n: 3 }); await g; eq(r.s.slotOf("open", null).data, { n: 3 }, "ลองใหม่ได้ผล");
+});
+await test("แถบป้าย (น7): เลื่อนเฉพาะเมื่อป้ายที่เลือกไม่อยู่ในจอเต็มใบ · ป้ายแรกที่ซ้ายสุด/อยู่ในจอ = ไม่ขยับ · ป้ายถูกตัดครึ่ง/อยู่นอกจอ = เลื่อนเข้า", () => {
+  const v = (x, w, view = 360, offset = 0) => pillScrollTo({ x, w, view, offset });
+  eq([v(0, 80), v(100, 90), v(270, 90)], [null, null, null], "อยู่ในจอเต็มใบ");
+  eq([v(300, 90), v(500, 80), v(0, 80, 360, 200)], [280, 480, 0], "ถูกตัด/อยู่นอกจอ → เลื่อนเข้า");
+  eq(v(500, 80, 0, 0), null, "ยังไม่รู้ความกว้างจอ ไม่เลื่อน");
 });
 
 // ───────── ควรแก้ 11: หน้าถัดไปของประวัติล้ม ─────────

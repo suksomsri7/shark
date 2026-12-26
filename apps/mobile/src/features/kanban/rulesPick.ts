@@ -1,5 +1,5 @@
 // เลือกบอร์ดของจอกฎอัตโนมัติ + ผลของการลบกฎ — ล้วน ไม่แตะ React (ข้อสอบ: apps/mobile/qc/kanban-k7b-logic.mjs)
-import type { Block } from "./gate";
+import { closeRulesMenu, type Block } from "./gate";
 
 export type PickBoard = { id: string; name: string };
 /** `note` = ข้อความแทนจอกฎ: denied = ไม่มีสิทธิ์ · missing = เซิร์ฟเวอร์รุ่นนี้ไม่มีคำสั่ง · none = ร้านนี้ยังไม่มีบอร์ด · null = แสดงกฎของ `current` ได้ (หรือยังโหลดรายชื่อบอร์ดอยู่) */
@@ -19,9 +19,21 @@ export function rulesPick({ boards, first, picked, why }: { boards: readonly Pic
   return { open, current: null, note, allShut };
 }
 
-/** ลบกฎเสร็จแล้ว (e = null สำเร็จ · ไม่งั้นข้อผิดพลาด) · `shown` = รหัสกฎที่แผ่นเปิดอยู่ตอนนี้ (null = ปิดแล้ว) ⇒ บอกว่าจะ: ปิดแผ่นไหม · แจ้งผลล้มที่แผ่นหรือที่แถบ */
+/** ลบกฎเสร็จแล้ว (e = null สำเร็จ · ไม่งั้นข้อผิดพลาด) · `shown` = รหัสกฎที่แผ่นเปิดอยู่ตอนนี้ (null = ปิดแล้ว) · `asking` = แผ่นอยู่ที่ขั้นถามยืนยันอยู่ ⇒ บอกว่าจะ: ปิดแผ่นไหม · แจ้งผลล้มที่แผ่นหรือที่แถบ */
 export type DropEnd = { close: boolean; fail: null | "sheet" | "bar" };
-export function dropEnd(e: unknown | null, id: string, shown: string | null): DropEnd {
+export function dropEnd(e: unknown | null, id: string, shown: string | null, asking = true): DropEnd {
   const here = shown === id;
-  return e === null ? { close: here, fail: null } : { close: false, fail: here ? "sheet" : "bar" };
+  // ข้อความล้มในแผ่นแสดงได้เฉพาะตอนแผ่นอยู่ที่ขั้นถาม (asking) · ไม่งั้นขึ้นแถบ ไม่ให้เงียบ
+  return e === null ? { close: here, fail: null } : { close: false, fail: here && asking ? "sheet" : "bar" };
 }
+
+/** ผลเลือกบอร์ดบอกว่าทุกบอร์ดของระบบนี้ถูกปฏิเสธครบ ⇒ ปิดแถวเมนูกฎของ "ระบบนี้" (ไม่ใช่ทั้งร้าน · ไม่แตะแถวกฎของบอร์ดอื่น/ที่สร้างทีหลัง) — จอเรียกตัวเดียวกับข้อสอบ */
+export function settleMenu(pick: RulesPick, owner: string, sys: string): boolean {
+  if (!pick.allShut) return false;
+  closeRulesMenu(owner, sys);
+  return true;
+}
+
+/** แผ่นกฎ: ปุ่ม "ยกเลิก"/ย้อนระหว่างรอผลลบ (busy) ต้องไม่พาออกจากขั้นถามแบบเงียบ — คำสั่งลบยกเลิกไม่ได้ จึงปิดปุ่มไว้จนผลมา */
+export type SheetBack = "stay" | "ask" | "close";
+export const sheetBack = (ask: boolean, busy: boolean): SheetBack => (ask && busy ? "stay" : ask ? "ask" : "close");

@@ -269,7 +269,7 @@ function FlipAsk({ col, onBack, onYes }: { col: BoardData["columns"][number]; on
 }
 
 /** ถามก่อนทำสิ่งที่กระทบของเดิม */
-export function Ask({ title, note, error = null, yes, busy = false, onBack, onYes }: { title: string; note: string; error?: string | null; yes: string; busy?: boolean; onBack: () => void; onYes: () => void }) {
+export function Ask({ title, note, error = null, yes, busy = false, lockBack = false, onBack, onYes }: { title: string; note: string; error?: string | null; yes: string; busy?: boolean; /** ปิดปุ่มยกเลิกขณะรอผล (คำสั่งยกเลิกไม่ได้) */ lockBack?: boolean; onBack: () => void; onYes: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   return (
@@ -279,7 +279,7 @@ export function Ask({ title, note, error = null, yes, busy = false, onBack, onYe
       <ErrorLine text={error} />
       <View style={styles.two}>
         <View style={styles.half}>
-          <CtaButton quiet testID="kanban.board-menu.cancel" label={t("cancel")} onPress={onBack} />
+          <CtaButton quiet testID="kanban.board-menu.cancel" label={t("cancel")} disabled={lockBack} onPress={onBack} />
         </View>
         <View style={styles.half}>
           <CtaButton flat testID="kanban.board-menu.confirm" label={yes} disabled={busy} onPress={onYes} />

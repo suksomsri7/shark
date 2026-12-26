@@ -12,9 +12,9 @@ import { kanbanApi, kbErrorText, kbLoadFail, type KbLoadFail } from "@/src/featu
 import { Ask } from "@/src/features/kanban/boardSheets";
 import { H2 } from "@/src/features/kanban/cardSheets";
 import { KbFrame } from "@/src/features/kanban/frame";
-import { shutEntry, shutWhy } from "@/src/features/kanban/gate";
+import { shutWhy } from "@/src/features/kanban/gate";
 import { statusOf } from "@/src/features/kanban/net";
-import { dropEnd, rulesPick } from "@/src/features/kanban/rulesPick";
+import { dropEnd, rulesPick, settleMenu, sheetBack } from "@/src/features/kanban/rulesPick";
 import { useLateFails } from "@/src/features/kanban/useLate";
 import { Chip, Empty, List, Sec } from "@/src/features/kanban/HomeBody";
 import { whenText, type Rule, type Run } from "@/src/features/kanban/rulesStore";
@@ -68,8 +68,8 @@ function RulesShell({ tenantId, sys, first, hintName }: { tenantId: string; sys:
   const { open, current } = pick;
   // เลือกบอร์ดแรกที่เปิดกฎได้แล้วถูกปฏิเสธครบทุกใบ = ปิดแถวเมนูด้วย (ไม่ให้เข้ามาลองไล่ทีละบอร์ดอีก)
   useEffect(() => {
-    if (pick.allShut) (shutEntry(owner, "rules:*", "denied"), redraw((n) => n + 1));
-  }, [pick.allShut, owner]);
+    if (settleMenu(pick, owner, sys)) redraw((n) => n + 1);
+  }, [pick, owner, sys]);
   const name = boards?.find((b) => b.id === current)?.name ?? (current === first ? hintName : "");
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban", params: { sys } }));
   const chips = open.length > 1 || (open.length === 1 && open[0]!.id !== current) ? <Pills testID="kanban.rules.board" items={open.map((b) => ({ key: b.id, label: b.name }))} value={current} onChange={setPicked} /> : null;
@@ -178,18 +178,31 @@ function RuleSheet({ ctl, rule, openId, onClose }: { ctl: RulesCtl; rule: Rule |
   const shown = useRef(openId);
   shown.current = openId;
   const [ask, setAsk] = useState(false);
+  /** รหัสกฎที่กำลังรอผลลบ (ใช้ปิดปุ่มยกเลิก/ย้อน — คำสั่งลบยกเลิกไม่ได้) */
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const busy = !!rule && busyId === rule.id;
+  const askRef = useRef(ask);
+  askRef.current = ask;
+  // กฎถูกคนอื่นลบขณะอยู่ขั้นถาม: แผ่นหาย ⇒ ล้างขั้นถาม ไม่ให้กฎใบถัดไปเปิดที่คำถามลบ
+  useEffect(() => {
+    if (!rule) setAsk(false);
+  }, [rule]);
   const close = () => (setAsk(false), onClose());
+  const back = () => {
+    const to = sheetBack(ask, busy);
+    if (to === "ask") setAsk(false);
+    else if (to === "close") close();
+  };
   return (
-    <KbSheet visible={!!rule} onClose={close} onBack={ask ? () => setAsk(false) : close} testID="kanban.rules.sheet">
+    <KbSheet visible={!!rule} onClose={close} onBack={back} testID="kanban.rules.sheet">
       {/* key = รหัสกฎ: กำลังบันทึก/ข้อความล้ม เป็นของกฎใบนั้นใบเดียว ไม่ไหลไปกฎใบอื่น */}
-      {rule ? <RuleDetail key={rule.id} ctl={ctl} rule={rule} ask={ask} setAsk={setAsk} shown={() => shown.current} onClose={close} t={t} /> : null}
+      {rule ? <RuleDetail key={rule.id} ctl={ctl} rule={rule} ask={ask} setAsk={setAsk} busy={busy} setBusyId={setBusyId} shown={() => shown.current} asking={() => askRef.current} onClose={close} t={t} /> : null}
     </KbSheet>
   );
 }
 
-function RuleDetail({ ctl, rule, ask, setAsk, shown, onClose, t }: { ctl: RulesCtl; rule: Rule; ask: boolean; setAsk: (on: boolean) => void; shown: () => string | null; onClose: () => void; t: KbT }) {
+function RuleDetail({ ctl, rule, ask, setAsk, busy, setBusyId, shown, asking, onClose, t }: { ctl: RulesCtl; rule: Rule; ask: boolean; setAsk: (on: boolean) => void; busy: boolean; setBusyId: (id: string | null | ((old: string | null) => string | null)) => void; shown: () => string | null; asking: () => boolean; onClose: () => void; t: KbT }) {
   const { c } = useTheme();
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const here = useRef(true);
   useEffect(() => () => void (here.current = false), []);
@@ -199,10 +212,10 @@ function RuleDetail({ ctl, rule, ask, setAsk, shown, onClose, t }: { ctl: RulesC
   const reason = (e: unknown) => (statusOf(e) === 403 ? t("cannotRules") : kbErrorText(e));
   const drop = async () => {
     if (busy) return;
-    setBusy(true);
+    setBusyId(rule.id);
     const e = await ctl.store.drop(rule.id);
-    const end = dropEnd(e, rule.id, shown());
-    if (here.current) setBusy(false);
+    const end = dropEnd(e, rule.id, shown(), asking());
+    setBusyId((old) => (old === rule.id ? null : old));
     if (e === null) {
       ctl.toast(t("ruleDropped", { name: rule.name }));
       if (end.close) onClose();
@@ -212,7 +225,7 @@ function RuleDetail({ ctl, rule, ask, setAsk, shown, onClose, t }: { ctl: RulesC
   const back = () => setAsk(false);
   return ask ? (
     // op: automation.rules.delete
-    <Ask title={t("dropRuleAsk", { name: rule.name })} note={t("dropRuleNote")} error={error} yes={busy ? t("saving") : t("deleteYes")} busy={busy} onBack={back} onYes={() => void drop()} />
+    <Ask title={t("dropRuleAsk", { name: rule.name })} note={t("dropRuleNote")} error={error} yes={busy ? t("saving") : t("deleteYes")} busy={busy} lockBack={busy} onBack={back} onYes={() => void drop()} />
   ) : (
     <>
       <H2>{rule.name}</H2>
