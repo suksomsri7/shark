@@ -12,11 +12,11 @@ import { kanbanApi, kbErrorText, kbLoadFail, type KbLoadFail } from "@/src/featu
 import { Ask } from "@/src/features/kanban/boardSheets";
 import { H2 } from "@/src/features/kanban/cardSheets";
 import { KbFrame } from "@/src/features/kanban/frame";
-import { isShut, shutWhy } from "@/src/features/kanban/gate";
+import { isShut } from "@/src/features/kanban/gate";
 import { statusOf } from "@/src/features/kanban/net";
 import { fabShown } from "@/src/features/kanban/panel";
 import { takeWord } from "@/src/features/kanban/ruleFormStore";
-import { dropEnd, rulesPick, settleMenu, sheetBack } from "@/src/features/kanban/rulesPick";
+import { dropEnd, sheetBack } from "@/src/features/kanban/rulesPick";
 import { useLateFails } from "@/src/features/kanban/useLate";
 import { Chip, Empty, List, Sec } from "@/src/features/kanban/HomeBody";
 import { whenText, type Rule, type Run } from "@/src/features/kanban/rulesStore";
@@ -25,6 +25,7 @@ import { useKbT, type KbT } from "@/src/features/kanban/strings";
 import { AddFab, CtaButton, KbLoadError, KbSheet, LIST_PAD, Pills } from "@/src/features/kanban/ui";
 import { RULE_WRITE } from "@/src/features/kanban/useRuleForm";
 import { useRules, useRuns, type RulesCtl } from "@/src/features/kanban/useRules";
+import { useRulesPick } from "@/src/features/kanban/useRulesPick";
 import { useWideScreen } from "@/src/components/ui/page";
 import { useLang } from "@/src/i18n";
 import { useAuth } from "@/src/lib/auth-context";
@@ -57,7 +58,6 @@ function RulesShell({ tenantId, sys, first, hintName }: { tenantId: string; sys:
   const [boards, setBoards] = useState<Board[] | null>(null);
   const [fail, setFail] = useState<KbLoadFail | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  const [, redraw] = useState(0);
   const [again, setAgain] = useState(0);
   useLekaaFabHidden(true);
   useEffect(() => {
@@ -68,19 +68,13 @@ function RulesShell({ tenantId, sys, first, hintName }: { tenantId: string; sys:
     );
     return () => void (on = false);
   }, [tenantId, sys, again]);
-  const pick = rulesPick({ boards, first, picked, why: (w) => shutWhy(owner, w) });
-  const { open, current } = pick;
-  // เลือกบอร์ดแรกที่เปิดกฎได้แล้วถูกปฏิเสธครบทุกใบ = ปิดแถวเมนูด้วย (ไม่ให้เข้ามาลองไล่ทีละบอร์ดอีก)
-  useEffect(() => {
-    if (settleMenu(pick, owner, sys)) redraw((n) => n + 1);
-  }, [pick, owner, sys]);
+  const { open, current, note, redraw } = useRulesPick({ boards, first, picked, owner, sys });
   const name = boards?.find((b) => b.id === current)?.name ?? (current === first ? hintName : "");
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: "/kanban", params: { sys } }));
   const chips = open.length > 1 || (open.length === 1 && open[0]!.id !== current) ? <Pills testID="kanban.rules.board" items={open.map((b) => ({ key: b.id, label: b.name }))} value={current} onChange={setPicked} /> : null;
   // ป้ายเลือกบอร์ดมีเมื่อมีหลายบอร์ด · มีบอร์ดเดียวหรือรายชื่อโหลดไม่ได้ = บอกชื่อบอร์ดที่กำลังดูเป็นบรรทัดเดียว (กันลบ/ปิดกฎผิดบอร์ด)
   const head = chips ?? (name ? <BoardLine name={name} /> : null);
-  if (current && !pick.note) return <RulesPage key={current} boardId={current} boardName={name} sys={sys} tenantId={tenantId} header={head} onBack={back} onBlock={() => redraw((n) => n + 1)} />;
-  const note = pick.note;
+  if (current && !note) return <RulesPage key={current} boardId={current} boardName={name} sys={sys} tenantId={tenantId} header={head} onBack={back} onBlock={redraw} />;
   return (
     <KbFrame screen="rules" title={t("rulesTitle")} sys={sys} onBack={back} header={chips} bar={null} onCloseBar={() => {}}>
       <View style={styles.state}>
@@ -120,7 +114,7 @@ function RulesPage({ boardId, boardName, sys, tenantId, header, onBack, onBlock 
   const { user } = useAuth();
   const owner = `${user?.id ?? ""}:${tenantId}`;
   /** สร้าง/แก้ได้: อ่านกฎได้แล้ว ไม่เคยถูกปฏิเสธ และเซิร์ฟเวอร์มีคำสั่ง */
-  const canWrite = !!rules && ctl.store.can && !isShut(owner, RULE_WRITE);
+  const canWrite = !!rules && ctl.store.can && !isShut(owner, RULE_WRITE) && !isShut(owner, `rules:${boardId}`);
   const openForm = (ruleId: string) => router.push({ pathname: "/kanban/rule/[ruleId]", params: { ruleId, boardId, sys, name: boardName } });
   // ตัวสร้างกฎปิดไปแล้วฝากคำไว้: "บันทึกกฎ … แล้ว"
   const toast = useRef(ctl.toast);

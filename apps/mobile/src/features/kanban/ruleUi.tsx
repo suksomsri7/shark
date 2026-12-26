@@ -1,9 +1,39 @@
 // ชิ้นส่วนของตัวสร้างกฎ (K7c · แบบ RuleBuilder / RuleStep2–4 · ขนาดจาก kb.css .pick .steps .lbl .field .btn2) — ใช้ที่จอเดียว
-import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View, type TextInputProps } from "react-native";
+import { useCallback, useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { Keyboard, Pressable, ScrollView, StyleSheet, View, type TextInputProps } from "react-native";
 import { Icon, type IconName } from "@/src/components/airy";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { shadow, useTheme } from "@/src/theme/index";
+import { revealBy, RevealCtx, useReveal } from "./reveal";
+
+/** เนื้อของแต่ละขั้น: เลื่อนได้ และเลื่อนช่องที่โฟกัสให้พ้นคีย์บอร์ดเอง (พื้นที่หดเมื่อไหร่ก็คิดใหม่) */
+export function FormScroll({ scroll, children }: { scroll: RefObject<ScrollView | null>; children: ReactNode }) {
+  const box = useRef<View>(null);
+  const field = useRef<View | null>(null);
+  const y = useRef(0);
+  const fit = useCallback(() => {
+    field.current?.measureInWindow((_x, top, _w, h) =>
+      box.current?.measureInWindow((_bx, vTop, _bw, vh) => {
+        const by = revealBy({ top, bottom: top + h }, { top: vTop, bottom: vTop + vh });
+        if (by) scroll.current?.scrollTo({ y: Math.max(0, y.current + by), animated: true });
+      }),
+    );
+  }, [scroll]);
+  const show = useCallback((f: View | null) => ((field.current = f), fit()), [fit]);
+  useEffect(() => {
+    const sub = Keyboard.addListener("keyboardDidShow", fit);
+    return () => sub.remove();
+  }, [fit]);
+  return (
+    <RevealCtx.Provider value={show}>
+      <View ref={box} collapsable={false} style={styles.fill}>
+        <ScrollView ref={scroll} testID="kanban.rule.body" style={styles.fill} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} scrollEventThrottle={16} onScroll={(e) => void (y.current = e.nativeEvent.contentOffset.y)} onLayout={fit}>
+          {children}
+        </ScrollView>
+      </View>
+    </RevealCtx.Provider>
+  );
+}
 
 /** แถบบอกขั้น 4 ช่วง */
 export function Steps({ at }: { at: number }) {
@@ -48,18 +78,20 @@ export function RowCard({ testID, label, value, empty = false, top = false, onPr
 /** ช่องพิมพ์มีหัวข้อ · `short` = ช่องตัวเลขอยู่บรรทัดเดียวกับหัวข้อ */
 export function TextBox({ testID, label, note, short = false, top = false, strong = false, style, ...p }: { testID: string; label: string; note?: string; short?: boolean; top?: boolean; /** ขอบเข้ม (ช่องหลักของขั้น 4 ตามแบบ) */ strong?: boolean } & TextInputProps) {
   const { c } = useTheme();
+  const { ref, ...focus } = useReveal();
   const input = (
     <TextInput
       testID={testID}
       accessibilityLabel={label}
       placeholderTextColor={c.placeholder}
       autoCorrect={false}
+      {...focus}
       {...p}
       style={[styles.input, short && styles.inputShort, p.multiline && styles.inputTall, { color: c.text }, style]}
     />
   );
   return (
-    <View style={top && styles.top}>
+    <View ref={ref} collapsable={false} style={top && styles.top}>
       <View style={[styles.pick, short ? null : styles.boxTall, { backgroundColor: c.surface, borderColor: strong ? c.accent : c.divider }]}>
         <Text style={[short ? styles.lbl : styles.head, { color: c.textDim }]}>{label}</Text>
         {input}
@@ -69,10 +101,10 @@ export function TextBox({ testID, label, note, short = false, top = false, stron
   );
 }
 
-export function Hint({ text, testID }: { text: string; testID?: string }) {
+export function Hint({ text, testID, inCard = false }: { text: string; testID?: string; /** อยู่ในการ์ด (ชิดแนวเดียวกับแถว) */ inCard?: boolean }) {
   const { c } = useTheme();
   return (
-    <Text testID={testID} style={[styles.hint, { color: c.textDim }]}>
+    <Text testID={testID} style={[styles.hint, inCard && styles.hintIn, { color: c.textDim }]}>
       {text}
     </Text>
   );
@@ -143,7 +175,10 @@ export function Box({ testID, children }: { testID?: string; children: ReactNode
 }
 
 const styles = StyleSheet.create({
-  steps: { flexDirection: "row", gap: 6, paddingTop: 6, paddingHorizontal: 20 },
+  fill: { flex: 1 },
+  page: { paddingHorizontal: 20, paddingBottom: 24 },
+  /** เว้นล่าง 12: เนื้อที่เลื่อนขึ้นหายไปก่อนถึงแถบ ไม่ชนกัน */
+  steps: { flexDirection: "row", gap: 6, paddingTop: 6, paddingBottom: 12, paddingHorizontal: 20 },
   step: { flex: 1, height: 5, borderRadius: 3 },
   pick: { minHeight: 58, borderWidth: 1.5, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 16, marginTop: 10, flexDirection: "row", alignItems: "center", gap: 10 },
   pickOn: { borderWidth: 2, paddingVertical: 9.5, paddingHorizontal: 15.5 },
@@ -159,6 +194,7 @@ const styles = StyleSheet.create({
   inputShort: { flex: 1, minWidth: 0 },
   inputTall: { minHeight: 96, maxHeight: 220, paddingTop: 8, textAlignVertical: "top", fontWeight: "400" },
   hint: { fontSize: 16, lineHeight: 23, paddingTop: 8, paddingHorizontal: 4 },
+  hintIn: { paddingHorizontal: 0, paddingRight: 10, paddingBottom: 6 },
   mini: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   done: { borderWidth: 1.5, borderRadius: 16, marginTop: 10, paddingLeft: 16, paddingRight: 6, paddingVertical: 6 },
   doneTop: { flexDirection: "row", alignItems: "center" },

@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { reactHost, settle } from "./kanban-react-host.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../../..");
@@ -159,8 +160,8 @@ async function test(name, fn) {
 let keyN = 0;
 /** จอหนึ่งจอ (store ตัวเดียวกับที่ useRuleForm สร้าง) */
 async function form(ruleId = null, { load = true } = {}) {
-  const w = { states: [], saved: [], blocked: [], late: [] };
-  w.s = new M.RuleFormStore({ ruleId, api: M.ruleFormApi(T, "b1"), t: () => (k, v) => M.kbTranslate(globalThis.__lang ?? "th", k, v), errorText: M.kbErrorText, newKey: () => `key${++keyN}`, sleep: async () => {}, onState: (s) => w.states.push(s), onBlocked: (e) => w.blocked.push(e), onSaved: (n, same) => w.saved.push([n, same]), onLateFail: (x) => w.late.push(x) });
+  const w = { front: true, states: [], saved: [], blocked: [], late: [] };
+  w.s = new M.RuleFormStore({ ruleId, api: M.ruleFormApi(T, "b1"), t: () => (k, v) => M.kbTranslate(globalThis.__lang ?? "th", k, v), errorText: M.kbErrorText, newKey: () => `key${++keyN}`, sleep: async () => {}, onState: (s) => w.states.push(s), onBlocked: (e) => w.blocked.push(e), onSaved: (n, same) => w.saved.push([n, same]), front: () => w.front, onLateFail: (x) => w.late.push(x) });
   if (load) { await w.s.load(); await flush(); }
   w.d = () => w.s.state.draft;
   w.set = async (fn) => { w.s.set(fn); await flush(); };
@@ -201,7 +202,7 @@ await test("การกระทำ 13 ชนิด ทุกรูปที่
 });
 await test("เงื่อนไข 15 แบบ (field×op) · ช่องข้อมูลตามชนิด · 20 ข้อพร้อมกัน: ผ่านโค้ดจริงและเก็บตรง", async () => {
   const C = [...F.COND_MAIN, ...F.COND_MORE].filter((k) => k !== "custom_field").map((k) => F.newCond(k, { label: "l1", assignee: k.endsWith("is") ? "u1" : "", column: "c1", source: "CHAT", due: k === "due:within_days" ? "7" : "" }[k.split(":")[0]]));
-  const fields = [["f1", "eq", "บ. ทะเล", "string"], ["f1", "neq", "x", "string"], ["f1", "contains", "เล", "string"], ["f2", "gt", "1500.5", "number"], ["f2", "lt", "-3", "number"], ["f2", "eq", "๑๒", "number"], ["f3", "eq", "true", "boolean"], ["f3", "eq", "false", "boolean"], ["f4", "eq", "ใหญ่", "string"], ["f4", "neq", "เล็ก", "string"]].map(([id, o, v, t]) => ({ ...F.newCond("custom_field", v, id, t), op: o }));
+  const fields = [["f1", "eq", "บ. ทะเล", "string"], ["f1", "neq", "x", "string"], ["f1", "contains", "เล", "string"], ["f2", "gt", "1500.5", "number"], ["f2", "lt", "-3", "number"], ["f2", "eq", "๑๒", "number"], ["f3", "eq", "true", "boolean"], ["f3", "eq", "false", "boolean"], ["f4", "eq", "ใหญ่", "string"], ["f4", "neq", "เล็ก", "string"], ["f5", "contains", "2026-12", "string"]].map(([id, o, v, t]) => ({ ...F.newCond("custom_field", v, id, t), op: o }));
   const w = await form(); await w.set((d) => ({ ...d, conds: [...d.conds, ...C, ...fields].slice(0, 20) })); await w.save(); eq(w.saved.length, 1, `บันทึก ${JSON.stringify(w.s.state.problem)}`);
   const got = DB.automationRule[0].conditions; eq(got.length, 20, "20 ข้อ"); eq(got[0], { field: "column", op: "is", value: "c3" }, "คอลัมน์ของขั้น 1"); eq(got.find((c) => c.op === "within_days"), { field: "due", op: "within_days", value: 7 }, "จำนวนวัน"); eq(got.filter((c) => c.field === "custom_field").map((c) => c.value.value), ["บ. ทะเล", "x", "เล", 1500.5, -3, 12, true, false, "ใหญ่"], "ชนิดของค่า");
   const x = await form(); await x.set((d) => ({ ...d, conds: [...d.conds, ...C, ...fields] })); await x.save(); eq([x.saved.length, x.s.state.step, x.s.state.problem.key], [0, 2, "rbTooManyConds"], "เกิน 20 (21 ข้อ)");
@@ -215,7 +216,7 @@ await test("เมื่อไหร่ ครบทุกแบบ: เหต�
   const sch = (c) => (d) => ({ ...F.setWhen(d, "schedule", []), cron: F.cronText(c) });
   eq([await go(sch({ minute: 0, hour: 8, days: null })), await go(sch({ minute: 0, hour: 23, days: [5, 1, 0] })), await go(sch({ minute: 0, hour: 0, days: [0, 1, 2, 3, 4, 5, 6] }))].map((x) => x[2]), ["0 8 * * *", "0 23 * * 0,1,5", "0 0 * * *"], "ตามเวลา");
   eq((await go(W("button")))[0], "CARD_BUTTON", "ปุ่ม"); eq((await go((d) => ({ ...F.setWhen(d, "button", []), kind: "BOARD_BUTTON" })))[0], "BOARD_BUTTON", "ปุ่มบอร์ด");
-  for (const raw of ["0 8 * * *", "30 7 * * 1,3", "59 23 * * 6"]) { const a = F.cronOf(raw), b = S.parseKanbanCron(raw); eq([a.minute, a.hour, a.days], [b.minute, b.hour, b.weekdays], raw); } for (const raw of ["* 8 * * *", "0 24 * * *", "0 8 1 * *", "0 8 * * 7", "x"]) { eq(F.cronOf(raw), null, raw); let bad = false; try { S.parseKanbanCron(raw); } catch { bad = true; } eq(bad, true, `เซิร์ฟเวอร์ ${raw}`); }
+  for (const raw of ["0 8 * * *", "30 7 * * 1,3", "59 23 * * 6", "0 008 * * *", "0 8 * * 1,", " 5  9 * *  0,3,3 "]) { const a = F.cronOf(raw), b = S.parseKanbanCron(raw); eq([a.minute, a.hour, a.days], [b.minute, b.hour, b.weekdays], raw); } for (const raw of ["* 8 * * *", "0 24 * * *", "0 8 1 * *", "0 8 * 2 *", "0 8 * * 7", "0 8 * * a", "0 8 * *", "0 8 * * * *", "-1 8 * * *", "0 +8 * * *", "x", ""]) { eq(F.cronOf(raw), null, raw); let bad = false; try { S.parseKanbanCron(raw); } catch { bad = true; } eq(bad, true, `เซิร์ฟเวอร์ ${raw}`); }
   const bad = await form(); for (const n of ["", "0", "31", "x", "-2", "1.5"]) { await bad.set(due("before", n)); await bad.save(); eq([bad.saved.length, bad.s.state.step, bad.s.state.problem.key], [0, 1, "rbNeedDays30"], `วัน ${n}`); }
 });
 
@@ -374,6 +375,73 @@ await test("ลอง: ผลเก่าที่มาช้าไม่ทั
   net.assistant = true; const r = rule({ actions: [{ type: "webhook", params: { url: SECRET } }] }); const m = await form(r.id); net.asked = []; await m.s.tryRun(); await flush(); eq([net.asked.length, m.s.state.dry.error], [0, M.kbTranslate("th", "rbDryMasked")], "ปิดบัง");
 });
 
+
+// ───────── R1: ค1–ค4 · ช่องวันที่ · กฎที่ไม่มีการ์ด ─────────
+const FT = { f1: "TEXT", f2: "NUMBER", f3: "CHECKBOX", f4: "SELECT", f5: "DATE" };
+const withField = async (cond) => { const r = rule({ conditions: [{ field: "custom_field", ...cond }] }); const w = await form(r.id); await w.s.need("fields"); await flush(); return { r, w, c: () => w.d().conds[0] }; };
+/** การ์ดใบไหนตรงเงื่อนไขของร่างนี้ ตามตัวประเมินจริงของเซิร์ฟเวอร์ */
+const hits = async (w) => { await w.s.tryRun(); await flush(); return w.s.state.dry.result.cards.map((x) => x.id).sort(); };
+await test("ค2 ผลลอง: บอกว่า 'ตรงเงื่อนไข' ในการ์ดกลุ่มไหน ไม่อ้างว่ากฎจะทำงานกี่ครั้ง · ชนเพดานจริงของเซิร์ฟเวอร์ (take ของ dryRun) = 'N ใบขึ้นไป' รวมยอดที่เหลือ · เซิร์ฟเวอร์นับใบที่เหตุการณ์ไม่เกิดจริง และใบที่เสร็จแล้วของกฎกำหนดส่ง", async () => {
+  const body = SRC_AUTO.slice(SRC_AUTO.indexOf("export async function dryRun("), SRC_AUTO.indexOf("รันจริงจาก event")); eq(Number(/take: (\d+)/.exec(body)[1]), F.DRY_MAX, "เพดานเท่าโค้ดจริง");
+  const t = (l) => (k, v) => M.kbTranslate(l, k, v); const w = await form();
+  for (const [k, word] of [["completed", "มีความเคลื่อนไหว"], ["created", "สร้างใน"], ["due", "ครบกำหนดใน"]]) { const d = F.setWhen(w.d(), k, []); const s = F.drySay(d, 12, t("th")); if (!s.includes("ตรงเงื่อนไข 12 ใบ") || !s.includes(word) || /ทำงานกับ|จะโดน|ขึ้นไป/.test(s)) throw new Error(s); if (/would run/i.test(F.drySay(d, 12, t("en")))) throw new Error("en"); }
+  eq([199, 200, 201].map((n) => F.drySay(w.d(), n, t("th")).includes("ใบขึ้นไป")), [false, true, true], "เพดาน"); eq([F.dryCount(180, 200, t("th")), F.dryCount(5, 25, t("th")), F.dryCount(180, 200, t("en"))], ["180 ใบขึ้นไป", "5 ใบ", "at least 180 cards"], "ที่เหลือ"); for (const k of ["rbTriedBack", "rbTriedNew", "rbTriedAhead", "rbTryShow"]) if (/จะทำงาน|จะโดน/.test(M.kbTranslate("th", k))) throw new Error(k); if (!M.kbTranslate("th", "rbTriedNote").includes(String(F.DRY_MAX))) throw new Error("ข้อความไม่ตรงเพดาน");
+  // เหตุที่ต้องใช้คำนี้: เซิร์ฟเวอร์จริงนับการ์ดที่ยังไม่เสร็จของกฎ "งานเสร็จ" และใบที่เสร็จแล้วของกฎกำหนดส่ง (คำขอเซิร์ฟเวอร์ 18 19 — แก้แล้วข้อนี้จะแดงให้กลับมาแก้คำ)
+  await w.set((d) => F.setWhen(d, "completed", [])); eq(await hits(w), ["k1", "k2", "k3"], "ไม่ดูเหตุการณ์"); DB.kanbanCard.find((c) => c.id === "k3").completedAt = new Date(); await w.set((d) => F.setWhen(d, "due", [])); eq(await hits(w), ["k3"], "ใบที่เสร็จแล้ว");
+  const big = await form(); DB.kanbanCard = Array.from({ length: 200 }, (_, i) => ({ ...DB.kanbanCard[0], id: `z${i}`, columnId: "c3" })); await big.s.tryRun(); await flush(); eq(F.drySay(big.d(), big.s.state.dry.result.total, t("th")).includes("200 ใบขึ้นไป"), true, "200 จริง");
+});
+await test("ค3 การ์ดที่ยังไม่เคยกรอก: เซิร์ฟเวอร์จริงไม่นับ 'ไม่ได้ติ๊ก'/'ไม่เท่ากับ' → จอบอกตรงข้อนั้น · แบบอื่นไม่บอกพร่ำเพรื่อ", async () => {
+  const val = (cardId, fieldId, o) => ({ cardId, fieldId, tenantId: "t", valueText: null, valueNumber: null, valueDate: null, valueBool: null, valueOption: null, field: { type: FT[fieldId] }, ...o }); DB.kanbanCustomFieldValue = [val("k1", "f3", { valueBool: false }), val("k1", "f1", { valueText: "ก" })];
+  const go = async (id, op, value, vtype) => { const w = await form(); await w.set((d) => ({ ...F.setWhen(d, "completed", []), conds: [{ ...F.newCond("custom_field", value, id, vtype), op }] })); return [await hits(w), F.skipsBlank(w.d().conds[0], FT[id])]; };
+  eq([await go("f3", "eq", "false", "boolean"), await go("f1", "neq", "ข", "string")], [[["k1"], true], [["k1"], true]], "k2 k3 ไม่เคยกรอก = ไม่ตรง"); eq([await go("f3", "eq", "true", "boolean"), await go("f1", "contains", "ก", "string"), await go("f1", "eq", "ก", "string")].map((x) => x[1]), [false, false, false], "ไม่บอก");
+  eq([F.skipsBlank({ ...F.newCond("custom_field", "false", "f3"), op: "eq" }, "CHECKBOX"), F.skipsBlank({ ...F.newCond("custom_field", "false", "f1"), op: "eq" }, "TEXT"), F.skipsBlank({ ...F.newCond("column:is_not", "c1") }, null)], [true, false, false], "ดูชนิดช่อง ไม่ใช่ตัวอักษร");
+  const ui = readFileSync(join(SRC, "ruleSteps.tsx"), "utf8"); if (!/skipsBlank\(c, type\) \? <Hint[^>]+rbSkipsBlank/.test(ui)) throw new Error("จอไม่แสดง");
+});
+await test("ค4 กฎจากเว็บ (เว็บเก็บทุกค่าเป็นข้อความ): ช่องติ๊กเป็น ติ๊กไว้/ไม่ได้ติ๊ก ทั้งในข้อและกล่องสรุป · เปิดแล้วบันทึก/เลือกค่าเดิม = ก้อนเดิม · เลือกใหม่ = true/false จริง · ช่องตัวเลขที่เป็นข้อความพิมพ์ abc ไม่ผ่าน", async () => {
+  const web = readFileSync(join(SERVER, "src/components/kanban/AutomationBuilder.tsx"), "utf8"); if (!web.includes("value: { fieldId: c.fieldId, value: c.value }")) throw new Error("เว็บเปลี่ยนวิธีเก็บ");
+  const raw = { op: "eq", value: { fieldId: "f3", value: "true" } }; const a = await withField(raw); const say = () => F.condSay(a.c(), a.w.s.words()); eq([a.c().vtype, F.isTick(a.c(), a.w.s.words().kind("f3")), say()], ["string", true, "จ่ายแล้ว เท่ากับ ติ๊กไว้"], "แสดง");
+  await a.w.set((d) => F.editField(d, d.conds[0].k, { value: "true" }, "CHECKBOX")); eq([a.w.s.dirty, a.c().raw !== null], [false, true], "เลือกค่าเดิมไม่ถือว่าแก้"); await a.w.save(); eq([a.w.saved[0][1], writes().length, stored(a.r.id).conditions[0].value], [true, 0, raw.value], "ไป-กลับ");
+  const b = await withField(raw); await b.w.set((d) => F.editField(d, d.conds[0].k, { value: "false" }, "CHECKBOX")); eq(F.condSay(b.c(), b.w.s.words()), "จ่ายแล้ว เท่ากับ ไม่ได้ติ๊ก", "เปลี่ยน"); await b.w.save(); eq(stored(b.r.id).conditions[0], { field: "custom_field", op: "eq", value: { fieldId: "f3", value: false } }, "ชนิดจริง");
+  const odd = await withField({ op: "eq", value: { fieldId: "f3", value: "ใช่" } }); eq(F.condSay(odd.c(), odd.w.s.words()), "จ่ายแล้ว เท่ากับ ใช่", "ค่าประหลาดแสดงตามจริง"); await odd.w.set((d) => F.editField(d, d.conds[0].k, { op: "neq" }, "CHECKBOX")); await odd.w.save(); eq([odd.w.saved.length, odd.w.s.state.problem.key], [0, "rbNeedValue"], "ไม่แปลงเงียบเป็นไม่ติ๊ก");
+  const n = await withField({ op: "gt", value: { fieldId: "f2", value: "1500" } }); net.asked = []; await n.w.set((d) => F.editField(d, d.conds[0].k, { value: "abc" }, "NUMBER")); await n.w.save(); eq([writes().length, n.w.s.state.problem.key], [0, "rbNeedNumber"], "abc"); await n.w.set((d) => F.editField(d, d.conds[0].k, { value: "2000" }, "NUMBER")); await n.w.save(); eq(stored(n.r.id).conditions[0].value.value, 2000, "ตัวเลข");
+  const ui = readFileSync(join(SRC, "ruleSteps.tsx"), "utf8"); if (/vtype === "boolean"/.test(ui) || !ui.includes("{tick || (type")) throw new Error("จอยังตัดสินจากชนิดค่า ไม่ใช่ชนิดช่อง");
+});
+await test("ช่องวันที่: เลือก 'มีคำว่า' ได้อย่างเดียว และเซิร์ฟเวอร์จริงจับได้ · มากกว่า/น้อยกว่า/เท่ากับวัน ไม่มีทางตรง (จึงไม่ให้เลือก) · เลือกช่องเดิมซ้ำไม่ล้างค่า", async () => {
+  eq(F.OPS_OF.DATE, ["contains"], "ตัวเทียบ"); DB.kanbanCustomFieldValue = [{ cardId: "k2", fieldId: "f5", tenantId: "t", valueText: null, valueNumber: null, valueDate: new Date("2026-12-05T00:00:00Z"), valueBool: null, valueOption: null }];
+  const w = await form(); await w.set((d) => F.pickField(F.setWhen(d, "completed", []), undefined, "f5", "DATE")); eq([w.d().conds[0].op, w.d().conds[0].vtype], ["contains", "string"], "ค่าเริ่ม"); const k = w.d().conds[0].k; const go = async (p) => { await w.set((d) => F.editCond(d, k, p)); return hits(w); };
+  eq([await go({ value: "2026-12" }), await go({ value: "2026-12-05" }), await go({ value: "2026-11" })], [["k2"], ["k2"], []], "มีคำว่า"); eq([await go({ op: "gt", value: "2020-01-01" }), await go({ op: "lt", value: "2030-01-01" }), await go({ op: "eq", value: "2026-12-05" })], [[], [], []], "ใช้ไม่ได้จริง");
+  const d = w.d(); eq(F.pickField(d, k, "f5", "DATE") === d, true, "ช่องเดิม"); eq([F.pickField(d, k, "f3", "CHECKBOX").conds[0]].map((c) => [c.op, c.value, c.vtype]), [["eq", "true", "boolean"]], "เปลี่ยนช่อง");
+});
+await test("กฎที่ไม่มีการ์ด: ข้อความที่อ้าง {ชื่อการ์ด} (เซิร์ฟเวอร์ไม่แทนให้ตอนไม่มีการ์ด) = ไม่ให้ไปต่อพร้อมบอก · กฎเดิมจากเว็บเปิด/แก้ชื่อได้แต่จอเตือนข้อนั้น · กฎที่มีการ์ดไม่เตือน", async () => {
+  if (!SRC_AUTO.includes('if (!card) return text.replaceAll("{บอร์ด}", scope.boardName);')) throw new Error("fillTemplate เปลี่ยน"); for (const v of F.CARD_VARS) if (!SRC_AUTO.includes(v)) throw new Error(v);
+  const w = await form(); await w.set((d) => F.editAct(d, d.acts[0].k, { message: "ดู {ชื่อการ์ด}" })); eq(F.cardless(w.d(), w.d().acts[0], w.s.words()), null, "มีการ์ด"); await w.set((d) => F.setWhen(d, "schedule", [])); await w.save(); eq([w.saved.length, w.s.state.step, w.s.state.problem.key, w.s.state.problem.vars.card], [0, 3, "rbNoCardVar", "{ชื่อการ์ด}"], "ตามเวลา");
+  await w.set((d) => F.editAct(F.setActType(d, d.acts[0].k, "create_card"), d.acts[0].k, { boardId: "b2", title: "ตาม {เลขการ์ด}" })); await w.save(); eq(w.s.state.problem.key, "rbNoCardVar", "ชื่อการ์ดใหม่"); await w.set((d) => F.editAct(d, d.acts[0].k, { title: "ตามงาน {บอร์ด}" })); await w.save(); eq(w.saved.length, 1, "แก้แล้วผ่าน");
+  const old = await form(rule({ kind: "SCHEDULED", event: "", scheduleCron: "0 8 * * *", actions: [{ type: "notify", params: { to: "assignees", message: "x" } }] }).id); eq(F.cardless(old.d(), old.d().acts[0], old.s.words()).key, "rbNoCardAct", "เตือน"); await old.set((d) => ({ ...d, name: "ใหม่" })); await old.save(); eq(old.saved.length, 1, "แก้ชื่อได้");
+});
+await test("ค1 (store): สำเร็จแล้วไม่ล็อก — ย้อน = ออกได้ ไม่ถาม · กดซ้ำ/แก้/ลอง ไม่มีผล · ล้มตอนผู้ใช้อยู่จออื่น = ฝากข้อความ และจอนี้ใช้ต่อได้ · ล้มตอนอยู่จอนี้ = ไม่ฝากซ้ำ · ปิดจอ = ไม่เก็บก้อนคำขอ", async () => {
+  const w = await form(); await w.set((d) => ({ ...d, name: "ก" })); await w.save(); eq([w.s.state.busy, w.s.state.done, w.s.back(), w.s.state.ask], [false, true, "leave", false], "สำเร็จ"); const n = net.asked.length, d = w.d(); w.s.next(); w.s.set((x) => ({ ...x, name: "z" })); await w.s.tryRun(); await flush(); eq([net.asked.length, w.d() === d, w.saved.length], [n, true, 1], "ไม่มีอะไรส่งได้อีก");
+  for (const [front, late] of [[false, 1], [true, 0]]) for (const cut of ["off", { status: 500, error: { code: "internal", message_th: "ขัดข้อง", message_en: "x" } }]) { const x = await form(); x.front = front; net.cut = (q) => (q.m === "POST" ? cut : null); await x.save(); net.cut = null; eq([x.late.length, x.s.state.busy, !!x.s.state.fail, x.s.back()], [late, false, true, "leave"], `${front} ${typeof cut}`); }
+  const y = await form(); net.cut = (q) => (q.m === "POST" ? "off" : null); await y.set((x) => F.editAct(F.setActType(x, x.acts[0].k, "webhook"), x.acts[0].k, { url: SECRET })); await y.save(); net.cut = null; eq(JSON.stringify(y.s.sent).includes("SECRET"), true, "ยังไม่รู้ผล = จำไว้ส่งซ้ำ"); y.s.dispose(); eq(y.s.sent, null, "ปิดจอ");
+});
+
+// ───────── React จริง: useRuleForm ตัวที่จอใช้ ─────────
+const H = await reactHost({ build, src: SRC, mobile: join(HERE, ".."), files: ["useRuleForm", "bus", "ruleFormStore", "ruleForm"] });
+const screen = async (o = {}) => { const s = { left: 0, changed: 0 }; const off = H.M.onChanged("board", "b1", () => s.changed++); await H.focus(true); H.M.takeWord("u:t:b1"); s.r = await H.mount(H.M.useRuleForm, { ruleId: null, boardId: "b1", boardName: "งานร้าน", sys: "s", tenantId: "t", leave: () => s.left++, ...o }, 60); s.f = () => s.r.value; s.word = () => H.M.takeWord("u:t:b1"); s.close = async () => { off(); await s.r.unmount(); }; return s; };
+const slow = () => { const g = {}; net.hold = (q) => (q.path.endsWith("rules") ? new Promise((ok) => (g.go = ok)) : null); return g; };
+const listen = () => { const got = []; const off = H.M.onLate("u:t", null, (l) => got.push(...l.map((x) => x.text))); off(); return got; };
+await test("จอสร้างกฎด้วย React จริง: เปิด แก้ ถัดไป — จำนวนครั้งที่วาดมีเพดานและนิ่งเมื่อไม่มีใครทำอะไร · พ่อวาดซ้ำไม่โหลดซ้ำ · บันทึกตอนอยู่ข้างหน้า = ออกจากจอครั้งเดียว + ฝากคำ + บอกจออื่นให้โหลดใหม่", async () => {
+  const s = await screen(); const n0 = s.r.renders; await settle(120); if (s.r.error || n0 > 8 || s.r.renders !== n0) throw new Error(`วาด ${n0}→${s.r.renders} ${s.r.error?.message ?? ""}`); eq(s.f().state.phase, "ready", "พร้อม"); const asked = net.asked.length; await s.r.set({ ruleId: null, boardId: "b1", boardName: "งานร้าน", sys: "s", tenantId: "t", leave: () => s.left++ }); eq([s.r.renders - n0, net.asked.length], [1, asked], "พ่อวาดซ้ำ");
+  s.f().store.set((d) => H.M.setWhen(d, "created", [])); await settle(); eq(s.f().state.draft.event, "kanban.card.created", "ถึงจอ"); await s.f().store.save(); await settle(); eq([s.left, s.changed, s.word()?.key, DB.automationRule.length], [1, 1, "ruleSaved", 1], "บันทึก"); await s.close();
+});
+await test("ค1 React จริง: ไปจออื่นระหว่าง 'กำลังบันทึก…' แล้วสำเร็จ = ไม่สั่งถอยจอของคนอื่น มีคำฝากให้จอรายการ · กลับมาจอนี้ = ออกเอง ปุ่มไม่ค้าง · ปิดจอไปแล้ว (สลับร้าน) สำเร็จ = ไม่สั่งถอยเลย", async () => {
+  let g = slow(); const s = await screen(); const p = s.f().store.save(); await settle(); eq([s.f().state.busy, s.left], [true, 0], "กำลังบันทึก"); await H.focus(false); g.go(); await p; await settle(); eq([s.left, s.f().state.busy, s.f().state.done, s.changed, s.word()?.key], [0, false, true, 1, "ruleSaved"], "อยู่จออื่น"); eq(s.f().store.back(), "leave", "ปิดเองได้"); await H.focus(true); eq([s.left, s.word()?.key], [1, "ruleSaved"], "กลับมา"); await s.close();
+  g = slow(); const u = await screen(); const q = u.f().store.save(); await settle(); await u.r.unmount(); g.go(); await q; await settle(); eq([u.left, u.changed, u.word()?.key], [0, 1, "ruleSaved"], "ถอดไปแล้ว"); await u.close();
+});
+await test("ค1 React จริง: ล้มตอนอยู่จออื่น = ส่งต่อผ่านบัสให้จอที่อยู่ข้างหน้า · กลับมาจอนี้ก่อน = เห็นในจอ ไม่บอกซ้ำที่จอถัดไป · ปิดจอแล้วล้ม = บัสครั้งเดียว · อยู่จอนี้ = ไม่เข้าบัส", async () => {
+  const bad = { status: 500, error: { code: "internal", message_th: "ขัดข้อง", message_en: "x" } }; const run = async (away, back) => { net.cut = (q) => (q.m === "POST" ? bad : null); const g = slow(); const s = await screen(); const p = s.f().store.save(); await settle(); if (away === "gone") await s.r.unmount(); else if (away) await H.focus(false); g.go(); await p; await settle(); if (back) await H.focus(true); const out = [listen().length, s.left, away === "gone" ? null : [s.f().state.busy, !!s.f().state.fail]]; net.cut = null; await s.close(); return out; };
+  eq([await run(true, false), await run(true, true), await run("gone", false), await run(false, false)], [[1, 0, [false, true]], [0, 0, [false, true]], [1, 0, null], [0, 0, [false, true]]], "ปลายทาง");
+});
+
 // ───────── รายการให้เลือก · ข้อความ · ทะเบียน ─────────
 await test("รายการให้เลือก: โหลดครั้งเดียวเมื่อใช้ · ล้มแล้วไม่ยิงเอง ลองใหม่ได้ · ชื่อที่ยังไม่รู้/ไม่อยู่บนบอร์ดมีคำบอก ไม่ใช่รหัส · คอลัมน์ของบอร์ดอื่นแยกตามบอร์ด · โหลดจอล้มลองใหม่ได้", async () => {
   const r = rule({ conditions: [{ field: "label", op: "has", value: "l9" }], actions: [{ type: "create_card", params: { boardId: "b2", columnId: "x1", title: "ก" } }] }); const w = await form(r.id); const n = w.s.words(); eq([n.name("labels", "l9"), n.name("boards", "b2"), n.name("cols:b2", "x1"), n.name("people", "u1")], ["ไม่อยู่บนบอร์ดแล้ว", "งานขาย", "ลูกค้าใหม่", "กำลังโหลด…"], "ชื่อ");
@@ -390,7 +458,7 @@ await test("ข้อความ: ทุกคีย์ rb* สองภาษ�
 await test("ทะเบียน: คำสั่งที่จอเรียกเปิดในประตูแอปทุกตัว รับทุกช่องที่ส่ง · สร้าง/แก้ = write (ไม่ต้อง confirm) · ลอง = อ่านอย่างเดียว · คำขอมีร้าน/ระบบ/คีย์", async () => {
   const open = KANBAN_APP_ACCESS.open; for (const id of ["automation.rules.list", "automation.rules.create", "automation.rules.update", "automation.rules.dryRun", "fields.list", "labels.list", "templates.cards.list", "boards.get", "boards.list"]) if (!open[id]) throw new Error(`ปิด ${id}`);
   for (const id of ["automation.rules.create", "automation.rules.update"]) { eq(open[id].input.split(" ").sort(), ["actions", "conditions", "dueOffsetDays", "event", "kind", "name", "scheduleCron"], id); eq([op(id).kind, open[id].fields ?? null], ["write", null], id); } eq([op("automation.rules.dryRun").kind, open["automation.rules.dryRun"].input.includes("days")], ["read", true], "ลอง"); eq([op("fields.list").path, op("templates.cards.list").path], ["/boards/{id}/fields", "/boards/{id}/card-templates"], "ทาง");
-  const w = await form(); await w.save(); const q = writes()[0]; eq([q.m, q.path, q.h["x-tenant-id"], q.h["X-Shark-System"], !!q.key], ["POST", "/boards/b1/automation/rules", "t", "s", true], "คำขอ"); M.leaveWord("o:b1", "ruleSaved", "ก"); eq([M.takeWord("o:b2"), M.takeWord("o:b1"), M.takeWord("o:b1")], [null, { board: "o:b1", key: "ruleSaved", name: "ก" }, null], "คำฝากถึงรายการของบอร์ดเดิม ครั้งเดียว");
+  const w = await form(); await w.save(); const q = writes()[0]; eq([q.m, q.path, q.h["x-tenant-id"], q.h["X-Shark-System"], !!q.key], ["POST", "/boards/b1/automation/rules", "t", "s", true], "คำขอ"); M.leaveWord("o:b1", "ruleSaved", "ก"); eq([M.takeWord("o:b2"), M.takeWord("o:b1"), M.takeWord("o:b1")], [null, { key: "ruleSaved", name: "ก" }, null], "คำฝากถึงรายการของบอร์ดเดิม ครั้งเดียว"); M.leaveWord("o:b1", "ruleSaved", "ก", 0); eq([M.takeWord("o:b1", M.WORD_MS + 1), M.takeWord("o:b1", 0)], [null, null], "ข่าวเก่าไม่ขึ้น");
 });
 
 const failed = results.filter((r) => !r.ok);

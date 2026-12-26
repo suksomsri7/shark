@@ -4,10 +4,11 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useTheme } from "@/src/theme/index";
 import {
-  ACT_MAIN, ACT_MORE, actSay, actsKept, addCond, CARD_VAR, clock, COND_MAIN, COND_MORE, condKey, condSay, cronOf, cronText, daysWord, DUE_MODES, dueMode, dueWord, dropAct, dropCond, dryLook, editAct, editCond, fieldValueWord, fits, hasCard, hoisted,
-  isMaskedUrl, MAX_ITEMS, messageOf, moveAct, NAME_MAX, nameOf, newAct, newCond, OPS_OF, setActType, setDueMode, setHoist, setWhen, SOURCES, toWord, usesConds, WHEN_MAIN, WHEN_MORE, whenKey, whenSay, type Act, type ActType, type Cond, type CondKey, type FieldOp, type ListKey, type WhenKey,
+  ACT_MAIN, ACT_MORE, actSay, actsKept, addCond, CARD_VAR, cardless, clock, COND_MAIN, COND_MORE, condKey, condSay, cronOf, cronText, daysWord, DUE_MODES, dueMode, dueWord, dropAct, dropCond, dryCount, dryLook, drySay, editAct, editCond, editField, fieldValueWord, fits, hasCard, hoisted,
+  isMaskedUrl, isTick, MAX_ITEMS, messageOf, moveAct, NAME_MAX, nameOf, newAct, newCond, OPS_OF, pickField, setActType, setDueMode, setHoist, setWhen, skipsBlank, SOURCES, toWord, usesConds, WHEN_MAIN, WHEN_MORE, whenKey, whenSay, type Act, type ActType, type Cond, type CondKey, type FieldOp, type ListKey, type WhenKey,
 } from "./ruleForm";
 import type { Item } from "./ruleFormStore";
+import { useReveal } from "./reveal";
 import type { Sheet } from "./ruleSheets";
 import { AddRound, Box, DoneCard, Hint, MiniBtn, PickCard, RowCard, SoftBtn, TextBox } from "./ruleUi";
 import type { KbKey } from "./strings";
@@ -35,7 +36,8 @@ export function StepWhen({ f, open }: P) {
   const done = columns.find((x) => x.isDoneColumn);
   const sub = (k: WhenKey) => (k === "moved" ? (done ? t("rbW_movedSub", { col: done.name }) : t("rbW_movedSub0")) : k === "schedule" ? t("rbW_scheduleSub") : undefined);
   const other = on !== null && WHEN_MORE.includes(on);
-  const cron = cronOf(d.cron) ?? { minute: 0, hour: 8, days: null };
+  const known = cronOf(d.cron);
+  const cron = known ?? { minute: 0, hour: 8, days: null };
   const col = hoisted(d);
   const mode = dueMode(d);
   return (
@@ -74,8 +76,8 @@ export function StepWhen({ f, open }: P) {
       ) : null}
       {on === "schedule" ? (
         <>
-          <RowCard testID="kanban.rule.weekdays" top label={t("rbWeekdays")} value={daysWord(cron, w)} onPress={() => open({ kind: "days", days: cron.days, pick: (days) => store.set((x) => ({ ...x, cron: cronText({ ...cron, days }) })) })} />
-          <RowCard testID="kanban.rule.hour" label={t("rbTime")} value={clock(cron)} onPress={() => open({ kind: "hour", hour: cron.hour, pick: (hour) => store.set((x) => (hour === cron.hour ? x : { ...x, cron: cronText({ ...cron, hour, minute: 0 }) })) })} />
+          <RowCard testID="kanban.rule.weekdays" top label={t("rbWeekdays")} value={known ? daysWord(cron, w) : t("rbSayTime")} onPress={() => open({ kind: "days", days: cron.days, pick: (days) => store.set((x) => ({ ...x, cron: cronText({ ...cron, days }) })) })} />
+          <RowCard testID="kanban.rule.hour" label={t("rbTime")} value={known ? clock(cron) : t("rbSayTime")} onPress={() => open({ kind: "hour", hour: cron.hour, pick: (hour) => store.set((x) => (known && hour === cron.hour ? x : { ...x, cron: cronText({ ...cron, hour, minute: 0 }) })) })} />
         </>
       ) : null}
       {on === "button" ? (
@@ -117,11 +119,10 @@ export function StepCards({ f, open }: P) {
         title,
         list: "fields",
         none: t("rbNoFields"),
-        note: (items) => (items.some((x) => x.type === "DATE") ? t("rbDateFields") : undefined),
         rows: (items) =>
           items
             .filter((x) => x.type && OPS_OF[x.type]?.length)
-            .map((x) => ({ id: x.id, title: x.name, on: c?.fieldId === x.id, pick: () => store.set((y) => addOrField(y, c, x)) })),
+            .map((x) => ({ id: x.id, title: x.name, on: c?.fieldId === x.id, pick: () => store.set((y) => pickField(y, c?.k, x.id, x.type!)) })),
       };
     return null;
   };
@@ -156,11 +157,6 @@ export function StepCards({ f, open }: P) {
     </>
   );
 }
-function addOrField(d: Parameters<typeof addCond>[0], c: Cond | undefined, x: Item) {
-  const vtype = x.type === "NUMBER" ? ("number" as const) : x.type === "CHECKBOX" ? ("boolean" as const) : ("string" as const);
-  const value = vtype === "boolean" ? "true" : "";
-  return c ? editCond(d, c.k, { fieldId: x.id, op: "eq", vtype, value }) : addCond(d, newCond("custom_field", value, x.id, vtype));
-}
 
 function CondCard({ f, c, i, open, ask }: P & { c: Cond; i: number; ask: (key: CondKey, c?: Cond) => Sheet | null }) {
   const { t, w, store } = f;
@@ -169,7 +165,9 @@ function CondCard({ f, c, i, open, ask }: P & { c: Cond; i: number; ask: (key: C
   const title = known ? t(COND_TITLE[key]) : t("rbCOther");
   const id = `kanban.rule.cond.${i}`;
   const field = key === "custom_field" ? f.state.lists.fields?.items?.find((x) => x.id === c.fieldId) : undefined;
-  const ops = field?.type ? OPS_OF[field.type] : [];
+  const type = field?.type ?? null;
+  const ops = type ? OPS_OF[type] : [];
+  const tick = isTick(c, type);
   const value = c.field === "column" ? w.name("columns", c.value) : c.field === "label" ? w.name("labels", c.value) : c.field === "assignee" ? w.name("people", c.value) : c.field === "source" ? t(`rbSrc${c.value}` as KbKey) : "";
   const sheet = known && key !== "custom_field" ? ask(key, c) : null;
   return (
@@ -183,18 +181,20 @@ function CondCard({ f, c, i, open, ask }: P & { c: Cond; i: number; ask: (key: C
             testID={`${id}.op`}
             label={t("rbCompare")}
             value={t(`rbOp_${c.op}` as KbKey)}
-            onPress={ops.length > 1 ? () => open({ kind: "list", id: "op", title: t("rbCompare"), rows: () => ops.map((o: FieldOp) => ({ id: o, title: t(`rbOp_${o}`), on: c.op === o, pick: () => store.set((d) => editCond(d, c.k, { op: o })) })) }) : undefined}
+            onPress={ops.some((o) => o !== c.op) ? () => open({ kind: "list", id: "op", title: t("rbCompare"), rows: () => ops.map((o: FieldOp) => ({ id: o, title: t(`rbOp_${o}`), on: c.op === o, pick: () => store.set((d) => editField(d, c.k, { op: o }, type)) })) }) : undefined}
           />
-          {c.vtype === "boolean" || (field?.type === "SELECT" && field.choices?.length) ? (
+          {tick || (type === "SELECT" && field?.choices?.length) ? (
             <InRow
               testID={`${id}.pick`}
               label={t("rbValue")}
-              value={c.value ? fieldValueWord(c, t) : t("rbChoose")}
-              onPress={() => open({ kind: "list", id: "value", title: t("rbValue"), rows: () => (c.vtype === "boolean" ? ["true", "false"] : field!.choices!).map((v, n) => ({ id: String(n), title: c.vtype === "boolean" ? t(v === "true" ? "rbYes" : "rbNo") : v, on: c.value === v, pick: () => store.set((d) => editCond(d, c.k, { value: v })) })) })}
+              value={c.value ? fieldValueWord(c, w) : t("rbChoose")}
+              onPress={() => open({ kind: "list", id: "value", title: t("rbValue"), rows: () => (tick ? ["true", "false"] : field!.choices!).map((v, n) => ({ id: String(n), title: tick ? t(v === "true" ? "rbYes" : "rbNo") : v, on: c.value === v, pick: () => store.set((d) => editField(d, c.k, { value: v }, type)) })) })}
             />
           ) : (
-            <InText testID={`${id}.text`} label={t("rbValue")} value={c.value} numeric={c.vtype === "number"} onChange={(v) => store.set((d) => editCond(d, c.k, { value: v }))} />
+            <InText testID={`${id}.text`} label={t("rbValue")} value={c.value} numeric={type ? type === "NUMBER" : c.vtype === "number"} onChange={(v) => store.set((d) => editField(d, c.k, { value: v }, type))} />
           )}
+          {type === "DATE" ? <Hint inCard testID={`${id}.date`} text={t("rbDateHint")} /> : null}
+          {skipsBlank(c, type) ? <Hint inCard testID={`${id}.blank`} text={t("rbSkipsBlank")} /> : null}
         </>
       ) : null}
     </DoneCard>
@@ -224,10 +224,11 @@ function InRow({ testID, label, value, onPress }: { testID: string; label: strin
 }
 function InText({ testID, label, value, numeric = false, onChange }: { testID: string; label: string; value: string; numeric?: boolean; onChange: (v: string) => void }) {
   const { c } = useTheme();
+  const { ref, ...focus } = useReveal();
   return (
-    <View style={[styles.inRow, { borderTopColor: c.divider }]}>
+    <View ref={ref} collapsable={false} style={[styles.inRow, { borderTopColor: c.divider }]}>
       <Text style={[styles.inL, { color: c.textDim }]}>{label}</Text>
-      <TextInput testID={testID} accessibilityLabel={label} value={value} onChangeText={onChange} keyboardType={numeric ? "numbers-and-punctuation" : "default"} maxLength={numeric ? 20 : 500} autoCorrect={false} placeholder="…" placeholderTextColor={c.placeholder} style={[styles.inText, { color: c.text, borderColor: c.divider }]} />
+      <TextInput {...focus} testID={testID} accessibilityLabel={label} value={value} onChangeText={onChange} keyboardType={numeric ? "numbers-and-punctuation" : "default"} maxLength={numeric ? 20 : 500} autoCorrect={false} placeholder="…" placeholderTextColor={c.placeholder} style={[styles.inText, { color: c.text, borderColor: c.divider }]} />
     </View>
   );
 }
@@ -270,12 +271,21 @@ export function StepDo({ f, open }: P) {
                 <MiniBtn testID={`${id}.drop`} icon="x" label={t("rbActDrop", { x: say })} onPress={() => store.set((y) => dropAct(y, x.k))} />
               </>
             }
-          />
+          >
+            <Lone inCard f={f} a={x} testID={`${id}.lone`} />
+          </DoneCard>
         );
       })}
       {more}
     </>
   );
+}
+
+/** กฎเดิม (เช่นจากเว็บ) ที่ข้อนี้ทำไม่ได้เพราะไม่มีการ์ด: บันทึกต่อได้ แต่บอกว่าจะล้มทุกครั้ง */
+function Lone({ f, a, testID, inCard = false }: { f: RuleFormCtl; a: Act; testID: string; inCard?: boolean }) {
+  // เหตุเดียวกันขึ้นเหนือปุ่มอยู่แล้ว = ไม่บอกซ้ำ
+  const p = f.state.problem?.act === a.k ? null : cardless(f.state.draft!, a, f.w);
+  return p ? <Hint inCard={inCard} testID={testID} text={f.t(p.key, p.vars)} /> : null;
 }
 
 function ActEdit({ f, a, open }: P & { a: Act }) {
@@ -303,6 +313,7 @@ function ActEdit({ f, a, open }: P & { a: Act }) {
         onPress={() => open({ kind: "list", id: "do", title: t("rbOther"), rows: () => rest.map((x) => ({ id: x, title: t(`rbA_${x}`), on: a.type === x, pick: () => pick(x) })) })}
       />
       <ActFields f={f} a={a} open={open} />
+      <Lone f={f} a={a} testID="kanban.rule.lone" />
     </>
   );
 }
@@ -357,7 +368,7 @@ function ActFields({ f, a, open }: P & { a: Act }) {
     case "create_card":
       return (
         <>
-          <TextBox testID="kanban.rule.card-title" top label={t("rbCardTitle")} value={a.title} onChangeText={(title) => put({ title })} maxLength={200} />
+          <TextBox testID="kanban.rule.card-title" top label={t("rbCardTitle")} value={a.title} onChangeText={(title) => put({ title })} maxLength={200} note={hasCard(d.kind) ? t("rbVars", { card: CARD_VAR }) : undefined} />
           {row("kanban.rule.to-board", t("rbToBoard"), "boards", a.boardId, (boardId) => boardId !== a.boardId && put({ boardId, toColumnId: "" }), undefined, false)}
           {a.boardId ? row("kanban.rule.to-board-column", t("rbToColumn"), `cols:${a.boardId}`, a.toColumnId, (toColumnId) => put({ toColumnId }), { title: t("rbFirstColumn"), pick: () => put({ toColumnId: "" }) }, false) : null}
           {row("kanban.rule.card-person", t("rbAssignTo"), "people", a.userId, (userId) => put({ userId }), { title: t("rbNoPerson"), pick: () => put({ userId: "" }) }, false)}
@@ -416,7 +427,7 @@ export function StepName({ f, boardName }: { f: RuleFormCtl; boardName: string }
             </Text>
           ) : (
             <Text testID="kanban.rule.try-result" accessibilityLiveRegion="polite" style={[styles.note, { color: c.textDim }]}>
-              {!dry?.result ? t("rbTryHint") : dry.result.total ? t("rbTried", { n: dry.result.total }) : t("rbTriedNone")}
+              {dry?.result ? `${drySay(d, dry.result.total, t)}\n${t("rbTriedNote")}` : t("rbTryHint")}
             </Text>
           )}
           {dry?.result?.cards.length ? (
@@ -431,7 +442,7 @@ export function StepName({ f, boardName }: { f: RuleFormCtl; boardName: string }
                       {x.no === null ? x.title : `#${x.no} ${x.title}`}
                     </Text>
                   ))}
-                  {dry.result.total > SHOW ? <Text style={[styles.card, { color: c.textDim }]}>{t("rbTryMore", { n: dry.result.total - SHOW })}</Text> : null}
+                  {dry.result.total > SHOW ? <Text style={[styles.card, { color: c.textDim }]}>{t("rbTryMore", { n: dryCount(dry.result.total - SHOW, dry.result.total, t) })}</Text> : null}
                 </Box>
               ) : null}
             </>
@@ -449,7 +460,7 @@ const styles = StyleSheet.create({
   under: { textDecorationLine: "underline" },
   inText: { flex: 1, minWidth: 0, minHeight: 44, borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 0, fontSize: 17, fontWeight: "600" },
   short: { minHeight: 56 },
-  right: { textAlign: "right", fontSize: 22 },
+  right: { textAlign: "right", fontSize: 22, paddingRight: 6 },
   say: { fontSize: 16, lineHeight: 23, fontWeight: "600" },
   sumT: { fontSize: 16, lineHeight: 22, paddingBottom: 4 },
   sumB: { paddingTop: 6, paddingBottom: 0 },

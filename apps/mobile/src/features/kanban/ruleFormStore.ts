@@ -30,6 +30,8 @@ export type FormState = {
   /** ข้อความล้มจากเซิร์ฟเวอร์ที่ไม่ชี้ขั้น */
   fail: string | null;
   busy: boolean;
+  /** บันทึกแล้ว รอออกจากจอ (ผู้ใช้อยู่จออื่น = ออกเมื่อกลับมา) — ไม่มีอะไรส่งได้อีก แต่ปิด/ย้อนได้เสมอ */
+  done: boolean;
   /** ส่งแล้วไม่ได้คำตอบ — อาจบันทึกไปแล้ว */
   unsure: boolean;
   dry: Dry | null;
@@ -50,7 +52,9 @@ export type FormDeps = {
   onBlocked(e: unknown): void;
   /** บันทึกสำเร็จ · `same` = ไม่มีอะไรเปลี่ยน ไม่ได้ส่ง */
   onSaved(name: string, same: boolean): void;
-  /** จอปิดไปแล้วแต่คำสั่งล้ม */
+  /** จอนี้อยู่ข้างหน้าผู้ใช้ไหม */
+  front(): boolean;
+  /** คำสั่งล้มตอนผู้ใช้ไม่ได้อยู่จอนี้แล้ว (ปิดไป หรืออยู่จออื่น) */
   onLateFail(text: string): void;
 };
 /** ผลของปุ่มย้อน/ปิด: ผู้เรียกออกจากจอเมื่อ "leave" เท่านั้น */
@@ -58,7 +62,7 @@ export type Back = "stay" | "moved" | "ask" | "leave";
 const NO_SLOT: Slot = { items: null, busy: false, error: null };
 
 export class RuleFormStore {
-  state: FormState = { phase: "loading", loadError: null, draft: null, step: 1, editing: null, problem: null, fail: null, busy: false, unsure: false, dry: null, ask: false, lists: {} };
+  state: FormState = { phase: "loading", loadError: null, draft: null, step: 1, editing: null, problem: null, fail: null, busy: false, done: false, unsure: false, dry: null, ask: false, lists: {} };
   private first: Draft | null = null;
   private alive = true;
   private loads = 0;
@@ -77,6 +81,7 @@ export class RuleFormStore {
     this.dryRun++;
     this.state = { ...this.state, draft: null, dry: null, lists: {} };
     this.first = null;
+    this.sent = null; // ก้อนคำขอมีที่อยู่เว็บฮุค
   }
   setAlive(): void {
     this.alive = true;
@@ -89,6 +94,7 @@ export class RuleFormStore {
     return {
       t,
       sure,
+      kind: (id) => this.state.lists.fields?.items?.find((x) => x.id === id)?.type ?? null,
       name: (list, id) => {
         if (!id) return t("rbChoose");
         const s = this.state.lists[list];
@@ -143,12 +149,12 @@ export class RuleFormStore {
 
   // ───────── แก้ร่าง ─────────
   get dirty(): boolean {
-    return !!this.state.draft && this.state.draft !== this.first;
+    return !this.state.done && !!this.state.draft && this.state.draft !== this.first;
   }
   /** แก้แล้ว: ผลลองและข้อความเดิมไม่ใช่ของร่างนี้อีกต่อไป */
   set(fn: (d: Draft) => Draft): void {
-    const { draft, busy } = this.state;
-    if (!draft || busy) return;
+    const { draft, busy, done } = this.state;
+    if (!draft || busy || done) return;
     const next = fn(draft);
     if (next === draft) return;
     this.dryRun++;
@@ -174,8 +180,8 @@ export class RuleFormStore {
     this.put({ step: p.step, problem: p, fail: null, ...(p.act === undefined ? {} : { editing: p.act }) });
   }
   next(): void {
-    const { draft, step, busy } = this.state;
-    if (!draft || busy) return;
+    const { draft, step, busy, done } = this.state;
+    if (!draft || busy || done) return;
     if (this.inAct) {
       const p = check(draft, 3, this.words(), this.openAct!);
       return p ? this.flag(p) : this.put({ editing: null, problem: null });
@@ -186,7 +192,8 @@ export class RuleFormStore {
     this.put({ step: (step + 1) as Step, problem: null, fail: null, editing: null });
   }
   back(): Back {
-    const { draft, step, busy, ask } = this.state;
+    const { draft, step, busy, done, ask } = this.state;
+    if (done) return "leave";
     if (busy) return "stay";
     if (ask) {
       this.put({ ask: false });
@@ -213,7 +220,7 @@ export class RuleFormStore {
   // ───────── ลองย้อนหลัง (op automation.rules.dryRun · ไม่เขียนอะไร) ─────────
   async tryRun(): Promise<void> {
     const { draft, busy, dry } = this.state;
-    if (!draft || busy || dry?.busy || !dryLook(draft.kind)) return;
+    if (!draft || busy || this.state.done || dry?.busy || !dryLook(draft.kind)) return;
     const w = this.words();
     const p = check(draft, 1, w) ?? check(draft, 2, w) ?? check(draft, 3, w);
     if (p) return this.flag(p);
@@ -242,8 +249,8 @@ export class RuleFormStore {
 
   // ───────── บันทึก (op automation.rules.create / automation.rules.update) ─────────
   async save(): Promise<void> {
-    const { draft, busy } = this.state;
-    if (!draft || busy) return;
+    const { draft, busy, done } = this.state;
+    if (!draft || busy || done) return;
     const w = this.words();
     for (const s of [1, 2, 3, 4] as const) {
       const p = check(draft, s, w);
@@ -253,7 +260,7 @@ export class RuleFormStore {
     const { ruleId, api } = this.deps;
     const body = ruleId === null ? bodyOf(draft, w) : patchOf(draft, w);
     if (!body) {
-      this.put({ busy: true });
+      this.put({ done: true });
       return this.deps.onSaved(name, true);
     }
     // ด่านสุดท้าย: ไม่มีทางไหนส่งค่าปิดบังไปทับของจริง แม้ด่านรายช่องข้างบนพลาด
@@ -267,28 +274,34 @@ export class RuleFormStore {
       await sendKeyed(() => (ruleId === null ? api.create(body, key) : api.update(ruleId, body, key)), this.deps.sleep);
     } catch (e) {
       const lost = unanswered(e) || inProgress(e);
-      if (lost) this.sent = { sig, key };
+      if (lost && this.alive) this.sent = { sig, key };
       const blocked = statusOf(e) === 403 || isUnknownOp(e);
       if (blocked) this.deps.onBlocked(e);
       const t = this.deps.t();
       const text = isUnknownOp(e) ? t("rulesMissing") : statusOf(e) === 403 ? t("cannotRules") : statusOf(e) === 404 ? t("ruleGone") : this.deps.errorText(e);
-      if (!this.alive) return this.deps.onLateFail(t("rbLateFail", { name, why: text }));
-      const at = statusOf(e) === 422 ? this.place(e) : null;
       this.put({ busy: false, unsure: lost || this.state.unsure });
+      // ผู้ใช้ไม่ได้อยู่จอนี้: จอที่อยู่ข้างหน้าเป็นคนบอก (จอนี้ยังไม่ถูกปิด = เก็บข้อความไว้ให้เห็นตอนกลับมาด้วย)
+      if (!this.alive || !this.deps.front()) this.deps.onLateFail(t("rbLateFail", { name, why: text }));
+      if (!this.alive) return;
+      const at = statusOf(e) === 422 ? this.place(e) : null;
       if (at) this.flag(at);
       else this.put({ fail: text });
       return;
     }
-    // ค้างปุ่มไว้จนจอปิด (แตะซ้ำระหว่างจอเลื่อนออกไม่สร้างใบที่สอง)
+    // done กันแตะซ้ำระหว่างจอเลื่อนออก (ไม่สร้างใบที่สอง) โดยไม่ล็อกปุ่มปิด/ย้อน
+    this.put({ busy: false, done: true });
     this.deps.onSaved(name, false);
   }
 }
 
 // ───────── คำฝากถึงจอรายการ: "บันทึกกฎ … แล้ว" (จอตัวสร้างปิดไปแล้ว) ─────────
-let word: { board: string; key: KbKey; name: string } | null = null;
-export const leaveWord = (board: string, key: KbKey, name: string): void => void (word = { board, key, name });
-export function takeWord(board: string): { key: KbKey; name: string } | null {
-  const w = word?.board === board ? word : null;
-  if (w) word = null;
-  return w;
+/** เกินนี้ = ข่าวเก่า ไม่ขึ้นแล้ว (บันทึกเสร็จตอนผู้ใช้ไปที่อื่น แล้วกลับมาเปิดรายการกฎทีหลัง) */
+export const WORD_MS = 60_000;
+let word: { board: string; key: KbKey; name: string; at: number } | null = null;
+export const leaveWord = (board: string, key: KbKey, name: string, at = Date.now()): void => void (word = { board, key, name, at });
+export function takeWord(board: string, now = Date.now()): { key: KbKey; name: string } | null {
+  if (word?.board !== board) return null;
+  const { key, name, at } = word;
+  word = null;
+  return now - at > WORD_MS ? null : { key, name };
 }

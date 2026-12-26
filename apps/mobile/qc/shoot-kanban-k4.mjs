@@ -1146,6 +1146,9 @@ const K7B = [
   { name: "rules-denied-th-light", route: RB, fail: { "GET /boards/b1/automation/rules": 403 }, expect: "ต้องเป็นผู้ดูแลบอร์ดและมีสิทธิ์ตั้งกฎอัตโนมัติ", steps: [{ wait: "kanban.rules.denied" }, { sleep: 500 }] },
   { name: "rules-denied-next-th-light", route: "/kanban/rules/pick?sys=kb1", fail: { "GET /boards/b1/automation/rules": "403f" }, expect: "ลูกค้าใหม่แจ้งทีมขาย", writes: [], steps: [{ wait: "kanban.rules.row.ru5" }, { sleep: 500 }] },
   { name: "rules-pick-scope-th-light", route: "/kanban/rules/pick?sys=kb1", fail: { "GET /boards/b1/automation/rules": 403 }, expect: "ต้องเป็นผู้ดูแลบอร์ดและมีสิทธิ์ตั้งกฎอัตโนมัติ", absent: ["kanban.rules.no-board"], noGet: /^\/boards\/b[67]\/automation\/rules$/, steps: [{ wait: "kanban.rules.denied" }, { sleep: 600 }] },
+  // ข1: ถูกปฏิเสธรายบอร์ดครบทุกใบ — จอต้องนิ่ง (calm = สคริปต์แทบไม่ทำงานใน 1.5 วินาทีหลังวาดเสร็จ)
+  ...both("rules-pick-all-denied", { route: "/kanban/rules/pick?sys=kb1", calm: true, fail: { "GET /boards/b1/automation/rules": "403f", "GET /boards/b6/automation/rules": "403f", "GET /boards/b7/automation/rules": "403f" }, expect: "ต้องเป็นผู้ดูแลบอร์ดและมีสิทธิ์ตั้งกฎอัตโนมัติ", absent: ["kanban.rules.no-board", "kanban.rules.add"], writes: [], steps: [{ wait: "kanban.rules.denied" }, { sleep: 600 }] }),
+  { name: "menu-all-denied-th-light", route: "/kanban?sys=kb1", k6: true, calm: true, fail: { "GET /boards/b1/automation/rules": "403f", "GET /boards/b6/automation/rules": "403f", "GET /boards/b7/automation/rules": "403f" }, absent: ["kanban.home.menu.rules"], steps: [...home, { tap: "kanban.home.menu" }, { tap: "kanban.home.menu.rules" }, { wait: "kanban.rules.denied" }, { tap: "kanban.rules.back" }, { wait: "kanban.home.task.r1" }, { tap: "kanban.home.menu" }, { wait: "kanban.home.menu.reports" }, { sleep: 400 }] },
   { name: "rules-pick-missing-th-light", route: "/kanban/rules/pick?sys=kb1", fail: { "GET /boards/b1/automation/rules": "unknown" }, expect: "กฎอัตโนมัติยังใช้ในแอปไม่ได้", absent: ["kanban.rules.no-board"], steps: [{ wait: "kanban.rules.denied" }, { sleep: 500 }] },
   { name: "rules-noboard-th-light", route: "/kanban/rules/pick?sys=kb1", noBoards7b: true, expect: "ร้านนี้ยังไม่มีบอร์ด", steps: [{ wait: "kanban.rules.no-board" }, { sleep: 400 }] },
   { name: "rules-oneboard-th-light", route: RB, oneBoard7b: true, writes: [], steps: [...rl7, { wait: "kanban.rules.board-name" }] },
@@ -1220,6 +1223,11 @@ const RULES7C = () => ({ ...RULES7(), b1: [
   FULL("ru2", "ส่งเข้าระบบบัญชี", { event: "kanban.card.completed", sentence: "เมื่องานเสร็จ ในบอร์ดนี้ ให้ทำ แจ้งเตือนผู้ดูแลบอร์ด “ส่งแล้ว” และ ยิงเว็บฮุคไป https://hook.shop.example/…", conditions: [{ field: "label", op: "has", value: "l1" }], actions: [{ type: "notify", params: { to: "admins", message: "ส่งแล้ว" } }, { type: "webhook", params: { url: "https://hook.shop.example/…" } }] }),
   ...RULES7().b1.slice(2),
 ] });
+/** กฎที่สร้างจากหน้าเว็บ: ค่าของช่องข้อมูลเป็นข้อความทุกชนิด · กฎตามเวลาที่แจ้งผู้รับผิดชอบ (ล้มทุกครั้ง) */
+const WEB7C = () => ({ b1: [
+  FULL("w1", "ยังไม่จ่าย", { event: "kanban.card.completed", conditions: [{ field: "custom_field", op: "eq", value: { fieldId: "f3", value: "false" } }], actions: [{ type: "notify", params: { to: "admins", message: "ยังไม่จ่าย" } }] }),
+  FULL("w2", "เตือนทุกเช้า", { kind: "SCHEDULED", scheduleCron: "0 8 * * *", actions: [{ type: "notify", params: { to: "assignees", message: "ดูงานวันนี้" } }, { type: "notify", params: { to: "admins", message: "สรุปงาน" } }] }),
+] });
 const FIELDS7C = [["f1", "ชื่อลูกค้า", "TEXT", {}], ["f2", "ยอดขาย", "NUMBER", { unit: "บาท" }], ["f3", "จ่ายแล้ว", "CHECKBOX", {}], ["f4", "ขนาดกลุ่ม", "SELECT", { choices: ["เล็ก", "กลาง", "ใหญ่"] }], ["f5", "วันส่งของ", "DATE", {}]].map(([id, name, type, options], i) => ({ id, boardId: "b1", name, type, options, showOnCard: false, sortOrder: i }));
 function k7cApi(m, r, raw, spec) {
   const ok = (data) => [200, { data }];
@@ -1242,9 +1250,12 @@ const SAVED = "POST /boards/b1/automation/rules", DRY = `${SAVED}/dry-run`;
 const NAME7 = { fill: [`${K}name`, "งานเสร็จแล้วแจ้งเจ้าของ"] };
 const K7C = [
   ...four("s", {}).map((x) => ({ ...x, name: `${x.name}-th-light` })), ...four("s", { dark: true }).map((x) => ({ ...x, name: `${x.name}-th-dark` })), ...four("s", { lang: "en" }).map((x) => ({ ...x, name: `${x.name}-en-light` })), ...four("tab-s", { tab: true }).map((x) => ({ ...x, name: `${x.name}-th-light` })),
-  { name: "s4-tried", route: RF, writes: [DRY], expect: "การ์ด 12 ใบ", steps: [...s4w, NAME7, { tap: `${K}try` }, { sleep: 700 }] },
+  { name: "s4-tried", route: RF, writes: [DRY], expect: "มีการ์ดที่ตรงเงื่อนไข 12 ใบ ในการ์ดที่มีความเคลื่อนไหว 30 วันนี้", steps: [...s4w, NAME7, { tap: `${K}try` }, { sleep: 700 }] },
   { name: "s4-tried-list", route: RF, writes: [DRY], expect: "#31", steps: [...s4w, { tap: `${K}try` }, { tap: `${K}try-toggle` }, { sleep: 500 }] },
   { name: "s4-tried-none", route: RF, dry7c: 0, writes: [DRY], expect: "ยังไม่มีการ์ดที่ตรง", steps: [...s4w, { tap: `${K}try` }, { sleep: 700 }] },
+  { name: "s4-tried-cap", route: RF, dry7c: 200, writes: [DRY], expect: "ตรงเงื่อนไข 200 ใบขึ้นไป", steps: [...s4w, { tap: `${K}try` }, { sleep: 700 }] },
+  { name: "s4-tried-cap-end", route: RF, dry7c: 200, writes: [DRY], expect: "และอีก 180 ใบขึ้นไป", steps: [...s4w, { tap: `${K}try` }, { tap: `${K}try-toggle` }, { end: `${K}body` }] },
+  { name: "s4-tried-due", route: RF, writes: [DRY], expect: "รวมใบที่เสร็จแล้ว", steps: [...s1, { tap: `${K}when.due` }, go7, go7, go7, { wait: `${K}name` }, { tap: `${K}try` }, { sleep: 700 }] },
   { name: "s4-try-fail", route: RF, fail: { [DRY]: 500 }, writes: [DRY], expect: "ลองไม่สำเร็จ", steps: [...s4w, { tap: `${K}try` }, { sleep: 700 }] },
   { name: "s4-tried-en-dark", route: RF, lang: "en", dark: true, writes: [DRY], steps: [...s4w, { tap: `${K}try` }, { tap: `${K}try-toggle` }, { sleep: 500 }] },
   { name: "s1-other", route: RF, writes: [], expect: "ทำขั้นตอนครบทุกข้อ", steps: [...s1, { tap: `${K}when.other` }, { sleep: 400 }] },
@@ -1259,11 +1270,21 @@ const K7C = [
   { name: "s1-button", route: RF, writes: [], steps: [...s1, { tap: `${K}when.button` }, { sleep: 400 }] },
   { name: "s2-label", route: RF, writes: [], steps: [...s2, { tap: `${K}cards.label-has` }, { sleep: 500 }] },
   { name: "s2-more", route: RF, writes: [], expect: "ช่องข้อมูลของบอร์ด", steps: [...s2, { tap: `${K}cards.more` }, { sleep: 400 }] },
-  { name: "s2-fields", route: RF, writes: [], expect: "ช่องที่เป็นวันที่", steps: [...s2, { tap: `${K}cards.more` }, { tap: `${K}pick.conds.custom_field` }, { sleep: 600 }] },
+  { name: "s2-fields", route: RF, writes: [], expect: "วันส่งของ", steps: [...s2, { tap: `${K}cards.more` }, { tap: `${K}pick.conds.custom_field` }, { sleep: 600 }] },
   { name: "s2-many", route: RF, writes: [], expect: "การ์ดต้องตรงทุกข้อ", steps: [...s2, { tap: `${K}cards.label-has` }, { tap: `${K}pick.cond.l1` }, { tap: `${K}cond-add` }, { tap: `${K}pick.conds.due-within_days` }, { tap: `${K}cond-add` }, { tap: `${K}pick.conds.custom_field` }, { tap: `${K}pick.cond.f2` }, { tap: `${K}cond.2.op` }, { tap: `${K}pick.op.gt` }, { fill: [`${K}cond.2.text`, "5000"] }, { sleep: 400 }] },
+  { name: "s2-tick-off", route: RF, writes: [], expect: "นับเฉพาะการ์ดที่เคยกรอกช่องนี้", steps: [...s2, { tap: `${K}cards.more` }, { tap: `${K}pick.conds.custom_field` }, { tap: `${K}pick.cond.f3` }, { tap: `${K}cond.0.pick` }, { tap: `${K}pick.value.1` }, { sleep: 400 }] },
+  { name: "s2-date", route: RF, writes: [], expect: "ช่องวันที่ใช้ได้เฉพาะ", steps: [...s2, { tap: `${K}cards.more` }, { tap: `${K}pick.conds.custom_field` }, { tap: `${K}pick.cond.f5` }, { type: [`${K}cond.0.text`, "2026-12"] }, { sleep: 400 }] },
+  { name: "s2-date-en-dark", route: RF, lang: "en", dark: true, writes: [], expect: "Only counts cards", steps: [...s2, { tap: `${K}cards.more` }, { tap: `${K}pick.conds.custom_field` }, { tap: `${K}pick.cond.f5` }, { tap: `${K}cond-add` }, { tap: `${K}pick.conds.custom_field` }, { tap: `${K}pick.cond.f1` }, { tap: `${K}cond.1.op` }, { tap: `${K}pick.op.neq` }, { sleep: 400 }] },
+  { name: "s2-person-find", route: RF, writes: [], steps: [...s2, { tap: `${K}cards.assignee-is` }, { type: [`${K}pick.find`, "สม"] }, { sleep: 400 }] },
   { name: "s2-none", route: RF, writes: [], expect: "ไม่ดูเงื่อนไข", steps: [...s1, { tap: `${K}when.schedule` }, go7, { wait: `${K}no-conds` }, { sleep: 400 }] },
   { name: "s3-other", route: RF, writes: [], expect: "เปิดคำขออนุมัติ", steps: [...s3, { tap: `${K}do.other` }, { sleep: 400 }] },
   { name: "s3-who", route: RF, writes: [], expect: "ผู้ดูแลบอร์ดและเจ้าของร้าน", steps: [...s3, { tap: `${K}to` }, { sleep: 600 }] },
+  { name: "s3-who-find", route: RF, writes: [], absent: [`${K}pick.who.admins`], steps: [...s3, { tap: `${K}to` }, { type: [`${K}pick.find`, "สม"] }, { sleep: 400 }] },
+  { name: "s3-who-find-none", route: RF, lang: "en", dark: true, writes: [], steps: [...s3, { tap: `${K}to` }, { type: [`${K}pick.find`, "zz"] }, { sleep: 400 }] },
+  { name: "s3-card-var", route: RF, writes: [], expect: "กฎแบบนี้ไม่มีการ์ด คำว่า {ชื่อการ์ด}", steps: [...s1, { tap: `${K}when.schedule` }, go7, go7, { fill: [`${K}message`, "ดู {ชื่อการ์ด}"] }, go7, { sleep: 400 }] },
+  // จอเตี้ยเท่าที่เหลือตอนคีย์บอร์ดเปิด: ช่องที่พิมพ์อยู่ต้องอยู่เหนือปุ่มล่าง (คีย์บอร์ดจริงต้องลองบนเครื่อง)
+  { name: "keyboard-url", route: RF, writes: [], above: [[`${K}url`, `${K}next`]], steps: [...doAct("webhook"), { type: [`${K}url`, "https://hook.shop.example/in"] }, { view: { w: 390, h: 508 } }, { sleep: 900 }] },
+  { name: "keyboard-steps", route: RF, writes: [], above: [[`${K}steps-text`, `${K}next`]], steps: [...doAct("add_checklist"), { type: [`${K}steps-text`, "นับถัง"] }, { view: { w: 390, h: 508 } }, { sleep: 900 }] },
   { name: "s3-cardless", route: RF, writes: [], steps: [...s1, { tap: `${K}when.schedule` }, go7, go7, { wait: `${K}cardless` }, { sleep: 400 }] },
   act("notify", []), act("assign", [{ tap: `${K}person` }, { tap: `${K}pick.ref.u2` }]), act("move_column", [{ tap: `${K}to-column` }, { tap: `${K}pick.ref.k3` }]), act("add_label", [{ tap: `${K}label` }, { tap: `${K}pick.ref.l1` }]),
   act("comment", [{ type: [`${K}text`, "ส่งมอบแล้ว ขอบคุณทีมงาน"] }]), act("set_due", [{ tap: `${K}due-from` }, { tap: `${K}pick.two.true` }]), act("add_checklist", [{ type: [`${K}steps-text`, "นับถัง"] }]), act("create_card", [{ type: [`${K}card-title`, "ตามลูกค้าต่อ"] }, { tap: `${K}to-board` }, { tap: `${K}pick.ref.b6` }, { sleep: 500 }]), act("remove_label", []), act("unassign_all", []), act("archive", []), act("open_approval", [{ type: [`${K}baht`, "12500.50"] }]), act("webhook", [{ type: [`${K}url`, "https://hook.shop.example/in/abc"] }]),
@@ -1274,6 +1295,9 @@ const K7C = [
   { name: "s3-empty-next", route: RF, writes: [], expect: "เลือกคนก่อน", steps: [...s3, { tap: `${K}do.assign` }, go7, { sleep: 400 }] },
   { name: "saved", route: RB, writes: [SAVED], body: { name: "เข้า เสร็จแล้ว → แจ้งเตือนคน", kind: "RULE", event: "kanban.card.moved", conditions: [{ field: "column", op: "is", value: "k4" }], actions: [{ type: "notify", params: { to: "admins", message: "{ชื่อการ์ด} ย้ายเข้า เสร็จแล้ว" } }] }, expect: "บันทึกกฎ “เข้า เสร็จแล้ว → แจ้งเตือนคน” แล้ว", steps: [...rl7, { tap: "kanban.rules.add" }, ...s4, go7, { wait: "kanban.rules.toast" }, { sleep: 400 }] },
   { name: "saving", route: RF, fail: { [SAVED]: "hang" }, writes: [SAVED], expect: "กำลังบันทึก", absent: [`${K}back`], steps: [...s4, go7, { sleep: 500 }] },
+  // ค1: แท็บเล็ต กดบันทึกแล้วแตะรางไปจออื่น คำตอบมาทีหลัง — ต้องอยู่จอใหม่ · กลับมาแล้วจอตัวสร้างปิดเอง
+  { name: "away-saved", route: RB, tab: true, slow7c: 5000, writes: [SAVED], at: "/secretary/settings", elsewhere: true, steps: [...rl7, { tap: "kanban.rules.add" }, ...s4, go7, { tapTop: "sec-rail-settings" }, { sleep: 6500 }] },
+  { name: "away-back", route: RB, tab: true, slow7c: 5000, writes: [SAVED], at: "/kanban/rules/b1", elsewhere: true, absent: [`${K}next`], expect: "บันทึกกฎ “", steps: [...rl7, { tap: "kanban.rules.add" }, ...s4, go7, { tapTop: "sec-rail-settings" }, { sleep: 6500 }, { back: true }, { wait: "kanban.rules.toast" }, { sleep: 400 }] },
   { name: "save-422", route: RF, fail: { [SAVED]: "422:คอลัมน์ที่เลือกไม่ได้อยู่ในบอร์ดนี้" }, writes: [SAVED], expect: "คอลัมน์ที่เลือกไม่อยู่ในบอร์ดนี้แล้ว", steps: [...s4, go7, { wait: `${K}error` }, { sleep: 400 }] },
   { name: "save-500", route: RF, fail: { [SAVED]: 500 }, writes: [SAVED], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...s4, go7, { wait: `${K}error` }, { sleep: 400 }] },
   { name: "save-offline", route: RF, fail: { [SAVED]: "off" }, writes: [SAVED, SAVED], expect: "อาจบันทึกไปแล้ว", steps: [...s4, go7, { wait: `${K}error` }, { sleep: 400 }] },
@@ -1286,6 +1310,9 @@ const K7C = [
   { name: "edit-mask-open", route: RE("ru2"), writes: [], expect: "ระบบใช้ที่อยู่เดิมต่อ", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, { tap: `${K}act.1.open` }, { sleep: 400 }] },
   { name: "edit-mask-block", route: RE("ru2"), writes: [], expect: "พิมพ์ที่อยู่เต็มใหม่", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, { tap: `${K}act.1.up` }, go7, { sleep: 400 }] },
   { name: "edit-mask-name", route: RE("ru2"), writes: ["PATCH /automation/rules/ru2"], body: { name: "ชื่อใหม่" }, steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, go7, { fill: [`${K}name`, "ชื่อใหม่"] }, go7, { sleep: 700 }] },
+  { name: "edit-web-tick", route: RE("w1"), rules7b: WEB7C(), writes: [], expect: "ไม่ได้ติ๊ก", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, { wait: `${K}cond.0` }, { sleep: 400 }] },
+  { name: "edit-web-tick-4", route: RE("w1"), rules7b: WEB7C(), writes: [], expect: "จ่ายแล้ว เท่ากับ ไม่ได้ติ๊ก", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, go7, { sleep: 400 }] },
+  { name: "edit-web-lone", route: RE("w2"), rules7b: WEB7C(), writes: [], expect: "ไม่มีการ์ดให้ทำ", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, go7, { wait: `${K}act.0.lone` }, { sleep: 400 }] },
   { name: "edit-gone", route: RE("zzz"), writes: [], expect: "กฎนี้ถูกลบไปแล้ว", steps: [{ wait: `${K}gone` }, { sleep: 400 }] },
   { name: "edit-load-error", route: RE("ru1"), fail: { "GET /boards/b1/automation/rules": "off" }, writes: [], expect: "เชื่อมต่อไม่ได้", steps: [{ wait: `${K}load-error` }, { sleep: 400 }] },
   { name: "list-th-light", route: RB, writes: [], sized: { "kanban.rules.add": 60 }, expect: "แตะกฎเพื่อแก้ ทดลอง หรือลบ", steps: rl7 }, { name: "list-th-dark", route: RB, dark: true, writes: [], steps: rl7 }, { name: "list-en-light", route: RB, lang: "en", writes: [], steps: rl7 }, { name: "tab-list-th-light", route: RB, tab: true, writes: [], steps: rl7 },
@@ -1428,6 +1455,7 @@ try {
       if (spec.k5b && m !== "GET") writes.push({ what: `${m} ${r}`, key: req.headers()["idempotency-key"], tenant: req.headers()["x-tenant-id"], body: req.postData() });
       if (spec.k7c) {
         const got = k7cApi(m, r, req.postData(), spec);
+        if (got && spec.slow7c && m === "POST" && r === "/boards/b1/automation/rules") { return void setTimeout(() => void j(got[0], got[1]), spec.slow7c); }
         if (got) return j(got[0], got[1]);
       }
       if (spec.k7b) {
@@ -1620,6 +1648,9 @@ try {
         }
         if (st.twice) { await page.evaluate((id) => { const el = document.querySelector(`[data-testid="${id}"]`); el.click(); el.click(); }, st.twice); await sleep(600); }
         if (st.same) { const b = await (await page.waitForSelector(`[data-testid="${st.same}"]`, { timeout: 20000 })).boundingBox(); for (let i = 0; i < 2; i++) { await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await sleep(150); } } // จุดเดิมบนจอสองครั้ง ไม่ว่าแถวไหนอยู่ตรงนั้น
+        // ตัวที่อยู่บนสุดจริง (จอที่ถูกทับมี testID เดียวกันอยู่ข้างหลัง)
+        if (st.tapTop) { const b = await page.evaluate((id) => { for (const el of document.querySelectorAll(`[data-testid="${id}"]`)) { const q = el.getBoundingClientRect(), x = q.x + q.width / 2, y = q.y + q.height / 2; if (q.width && el.contains(document.elementFromPoint(x, y))) return { x, y }; } return null; }, st.tapTop); if (!b) throw new Error("ไม่มีตัวที่แตะได้"); await page.mouse.click(b.x, b.y); await sleep(700); }
+        if (st.back) { await page.evaluate(() => history.back()); await sleep(900); }
         if (st.outside) { await page.mouse.click(200, 60); await sleep(600); }
         if (st.all) await page.evaluate((ids) => { for (const id of ids) document.querySelector(`[data-testid="${id}"]`).click(); }, st.all); // แตะรัวก่อนคำตอบแรกมา
         if (st.see) { const x = await page.evaluate(() => document.body.innerText); if (!x.includes(st.see)) throw new Error(`ยังไม่พบ "${st.see}"`); }
@@ -1642,7 +1673,9 @@ try {
     if (spec.value) { const v = await page.$eval(`[data-testid="${spec.value[0]}"]`, (el) => el.value).catch(() => null); if (v !== spec.value[1]) errors.push(`ช่อง ${spec.value[0]} มี "${v}" ควรเป็น "${spec.value[1]}"`); }
     if (spec.searches !== undefined && (k5c.q ?? []).length !== spec.searches) errors.push(`ค้น ${(k5c.q ?? []).length} ครั้ง ควรเป็น ${spec.searches}`);
     if (spec.noGet) for (const q of new Set(reqs.filter((q) => q.startsWith("GET ") && spec.noGet.test(q.slice(4).replace("/api/mobile/v1/kanban", ""))))) errors.push(`ไม่ควรเรียก ${q}`);
-    if (other.length) errors.push(`ยิงระบบอื่น ${other.join(", ")}`);
+    if (spec.at && new URL(page.url()).pathname !== spec.at) errors.push(`อยู่ที่ ${new URL(page.url()).pathname} ควรเป็น ${spec.at}`);
+    if (spec.calm) { const a = (await page.metrics()).ScriptDuration; await sleep(1500); const used = (await page.metrics()).ScriptDuration - a; notes.push(`สคริปต์ ${(used * 1000).toFixed(0)} ms/1.5 วิ`); if (used > 0.3) errors.push("จอวาดไม่หยุด"); }
+    if (other.length && !spec.elsewhere) errors.push(`ยิงระบบอื่น ${other.join(", ")}`);
     if (spec.web) { const u = new URL(page.url()); if (u.pathname !== "/" || u.searchParams.get("open") !== spec.web) errors.push(`เปิดแบบเว็บพาไป ${u.pathname}${u.search}`); }
     for (const x of spec.absent ?? []) if (await page.$(`[data-testid="${x}"]`)) errors.push(`ต้องไม่มี ${x}`);
     if (spec.maxRows) { const n = await page.evaluate(() => document.querySelectorAll('[data-testid*=".row."]').length); notes.push(`วาด ${n} แถว`); if (n > spec.maxRows) errors.push(`วาด ${n} แถว เกิน ${spec.maxRows}`); }

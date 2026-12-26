@@ -2,7 +2,7 @@
 //   เข้าจากจอรายการกฎเท่านั้น · ปุ่มหลักปุ่มเดียวล่างจอ · ข้อผิดพลาดขึ้นเหนือปุ่ม (เห็นเสมอไม่ต้องเลื่อน)
 //   🔴 ระหว่างรอผลบันทึก ไม่มีปุ่มปิด/ย้อน และปุ่มย้อนของเครื่องไม่ทำอะไร · ออกทั้งที่กรอกแล้ว = ถามในจอ
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BackHandler, ScrollView, StyleSheet, View } from "react-native";
+import { BackHandler, StyleSheet, View, type ScrollView } from "react-native";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AiryScreen, Loading } from "@/src/components/airy";
 import { KeyboardFrame, useLekaaFabHidden } from "@/src/components/lekaa/core";
@@ -15,7 +15,7 @@ import { Empty } from "@/src/features/kanban/HomeBody";
 import { LIST_MAX } from "@/src/features/kanban/panel";
 import { RuleSheets, type Sheet } from "@/src/features/kanban/ruleSheets";
 import { StepCards, StepDo, StepName, StepWhen } from "@/src/features/kanban/ruleSteps";
-import { Steps } from "@/src/features/kanban/ruleUi";
+import { FormScroll, Steps } from "@/src/features/kanban/ruleUi";
 import type { KbKey } from "@/src/features/kanban/strings";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
 import { CtaButton, KbLoadError, KbSheet } from "@/src/features/kanban/ui";
@@ -66,7 +66,7 @@ function RuleForm({ tenantId, boardId, sys, boardName, ruleId }: { tenantId: str
       return () => sub.remove();
     }, []),
   );
-  const { step, draft, busy, problem, fail } = state;
+  const { step, draft, busy, done, problem, fail } = state;
   const ready = state.phase === "ready" && !!draft;
   const why = problem ? t(problem.key, problem.vars) : fail;
   // ช่องที่ต้องแก้ของขั้น 1 และจอแก้การกระทำอยู่ท้ายเนื้อ — ข้อความขึ้นเหนือปุ่มแล้วห้ามบังช่องนั้น
@@ -105,12 +105,12 @@ function RuleForm({ tenantId, boardId, sys, boardName, ruleId }: { tenantId: str
           ) : (
             <KeyboardFrame inSheet={false} style={styles.root}>
               <Steps at={step} />
-              <ScrollView ref={scroll} key={view} testID="kanban.rule.body" style={styles.root} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              <FormScroll key={view} scroll={scroll}>
                 <Text accessibilityRole="header" style={[styles.big, { color: c.text }]}>
                   {t(TITLES[step])}
                 </Text>
                 {step === 1 ? <StepWhen f={f} open={setSheet} /> : step === 2 ? <StepCards f={f} open={setSheet} /> : step === 3 ? <StepDo f={f} open={setSheet} /> : <StepName f={f} boardName={boardName} />}
-              </ScrollView>
+              </FormScroll>
               <View style={styles.foot}>
                 {why ? (
                   <Text testID="kanban.rule.error" accessibilityLiveRegion="polite" style={[styles.err, { color: c.status.fail }]}>
@@ -118,7 +118,7 @@ function RuleForm({ tenantId, boardId, sys, boardName, ruleId }: { tenantId: str
                   </Text>
                 ) : null}
                 {/* ขั้น 4 = op: automation.rules.create / automation.rules.update */}
-                <CtaButton testID="kanban.rule.next" label={busy ? t("saving") : store.inAct ? t("doneBtn") : step === 4 ? t("rbSave") : t("rbNext")} disabled={busy} onPress={() => store.next()} />
+                <CtaButton testID="kanban.rule.next" label={busy || done ? t("saving") : store.inAct ? t("doneBtn") : step === 4 ? t("rbSave") : t("rbNext")} disabled={busy || done} onPress={() => store.next()} />
               </View>
             </KeyboardFrame>
           )}
@@ -126,7 +126,7 @@ function RuleForm({ tenantId, boardId, sys, boardName, ruleId }: { tenantId: str
       </AiryScreen>
       {ready ? <RuleSheets f={f} sheet={sheet} onClose={() => setSheet(null)} /> : null}
       <KbSheet visible={state.ask} onClose={() => void store.back()} testID="kanban.rule.ask">
-        <Ask title={t("rbDropAsk")} note={t(state.unsure ? "rbUnsure" : ruleId ? "rbDropEditNote" : "rbDropNote")} yes={t("rbDropYes")} no={t("rbDropNo")} onBack={() => void store.back()} onYes={leave} />
+        <Ask title={t("rbDropAsk")} note={t(state.unsure ? "rbUnsure" : ruleId ? "rbDropEditNote" : "rbDropNote")} yes={t("rbDropYes")} no={t("rbDropNo")} keep onBack={() => void store.back()} onYes={leave} />
       </KbSheet>
     </View>
   );
@@ -137,8 +137,7 @@ const styles = StyleSheet.create({
   center: { width: "100%", maxWidth: LIST_MAX, alignSelf: "center" },
   state: { flex: 1, paddingHorizontal: 20 },
   count: { fontSize: 16, lineHeight: 22, paddingRight: 10 },
-  page: { paddingHorizontal: 20, paddingBottom: 24 },
-  big: { fontSize: 22, lineHeight: 29, fontWeight: "700", paddingTop: 18, paddingBottom: 4 },
+  big: { fontSize: 22, lineHeight: 29, fontWeight: "700", paddingTop: 6, paddingBottom: 4 },
   foot: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: CTA_BOTTOM },
   err: { fontSize: 16, lineHeight: 23, paddingBottom: 10, textAlign: "center" },
 });

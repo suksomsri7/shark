@@ -1,5 +1,5 @@
 // เลือกบอร์ดของจอกฎอัตโนมัติ + ผลของการลบกฎ — ล้วน ไม่แตะ React (ข้อสอบ: apps/mobile/qc/kanban-k7b-logic.mjs)
-import { closeRulesMenu, type Block } from "./gate";
+import { closeRulesMenu, rulesMenuShut, type Block } from "./gate";
 
 export type PickBoard = { id: string; name: string };
 /** `note` = ข้อความแทนจอกฎ: denied = ไม่มีสิทธิ์ · missing = เซิร์ฟเวอร์รุ่นนี้ไม่มีคำสั่ง · none = ร้านนี้ยังไม่มีบอร์ด · null = แสดงกฎของ `current` ได้ (หรือยังโหลดรายชื่อบอร์ดอยู่) */
@@ -27,9 +27,10 @@ export function dropEnd(e: unknown | null, id: string, shown: string | null, ask
   return e === null ? { close: here, fail: null } : { close: false, fail: here && asking ? "sheet" : "bar" };
 }
 
-/** ผลเลือกบอร์ดบอกว่าทุกบอร์ดของระบบนี้ถูกปฏิเสธครบ ⇒ ปิดแถวเมนูกฎของ "ระบบนี้" (ไม่ใช่ทั้งร้าน · ไม่แตะแถวกฎของบอร์ดอื่น/ที่สร้างทีหลัง) — จอเรียกตัวเดียวกับข้อสอบ */
-export function settleMenu(pick: RulesPick, owner: string, sys: string): boolean {
-  if (!pick.allShut) return false;
+/** ผลเลือกบอร์ดบอกว่าทุกบอร์ดของระบบนี้ถูกปฏิเสธครบ ⇒ ปิดแถวเมนูกฎของ "ระบบนี้" (ไม่ใช่ทั้งร้าน · ไม่แตะแถวกฎของบอร์ดอื่น/ที่สร้างทีหลัง) — ผ่าน useRulesPick ตัวเดียวกับข้อสอบ
+ *  🔴 true = เพิ่งปิดครั้งนี้ (ต้องวาดใหม่) · ปิดไว้อยู่แล้ว = false ไม่งั้นจอสั่งวาดตัวเองไม่หยุด (ข1) */
+export function settleMenu(allShut: boolean, owner: string, sys: string): boolean {
+  if (!allShut || rulesMenuShut(owner, sys)) return false;
   closeRulesMenu(owner, sys);
   return true;
 }

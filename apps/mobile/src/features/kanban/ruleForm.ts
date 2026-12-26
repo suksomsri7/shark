@@ -33,8 +33,8 @@ export const FIELD_OPS = ["eq", "neq", "gt", "lt", "contains"] as const;
 export type FieldOp = (typeof FIELD_OPS)[number];
 export const SOURCES = ["MANUAL", "TEMPLATE", "CHAT", "FORM", "EMAIL", "AUTOMATION", "AI"] as const;
 export type FieldType = "TEXT" | "NUMBER" | "DATE" | "CHECKBOX" | "SELECT";
-/** การเทียบที่ได้ผลจริงกับช่องแต่ละชนิด (fieldMatches ของเซิร์ฟเวอร์: gt/lt เทียบเป็นตัวเลข · ช่องวันที่ถูกเทียบเป็นข้อความเวลาเต็ม จึงไม่มีการเทียบที่ใช้ได้) */
-export const OPS_OF: Record<FieldType, readonly FieldOp[]> = { TEXT: ["eq", "neq", "contains"], NUMBER: ["eq", "neq", "gt", "lt"], SELECT: ["eq", "neq"], CHECKBOX: ["eq"], DATE: [] };
+/** การเทียบที่ได้ผลจริงกับช่องแต่ละชนิด (fieldMatches ของเซิร์ฟเวอร์: gt/lt เทียบเป็นตัวเลข · ช่องวันที่ = ข้อความเวลาเต็มแบบ UTC ⇒ ใช้ได้เฉพาะ "มีคำว่า" เช่น 2026-12 · มากกว่า/น้อยกว่าเป็นเท็จเสมอ เท่ากับต้องตรงถึงวินาที) */
+export const OPS_OF: Record<FieldType, readonly FieldOp[]> = { TEXT: ["eq", "neq", "contains"], NUMBER: ["eq", "neq", "gt", "lt"], SELECT: ["eq", "neq"], CHECKBOX: ["eq"], DATE: ["contains"] };
 
 /** `raw` = ก้อนเดิมจากเซิร์ฟเวอร์ที่ยังไม่ถูกแตะ · `hoist` = คอลัมน์ของ "การ์ดย้ายเข้าคอลัมน์" (เลือกที่ขั้น 1 ไม่ขึ้นที่ขั้น 2) */
 export type Cond = { k: number; raw: Obj | null; hoist?: true; field: string; op: string; value: string; fieldId: string; vtype: "string" | "number" | "boolean" };
@@ -172,12 +172,14 @@ function numOf(raw: string): number | null {
 /** `days` null = ทุกวัน */
 export type Cron = { minute: number; hour: number; days: number[] | null };
 export function cronOf(raw: string): Cron | null {
-  const m = /^\s*(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+(\*|[0-6](?:,[0-6])*)\s*$/.exec(raw);
-  if (!m) return null;
-  const minute = Number(m[1]);
-  const hour = Number(m[2]);
-  if (minute > 59 || hour > 23) return null;
-  return { minute, hour, days: m[3] === "*" ? null : [...new Set(m[3]!.split(",").map(Number))].sort((a, b) => a - b) };
+  // รับเท่าที่เซิร์ฟเวอร์รับทุกตัว (เช่น "0 008 * * 1," ที่มาทาง API) ไม่งั้นจอแสดงเวลาผิดจากของจริง
+  const [m, h, dom, month, dow, ...rest] = raw.trim().split(/\s+/);
+  if (!m || !h || !dow || rest.length || dom !== "*" || month !== "*" || !/^\d+$/.test(m) || !/^\d+$/.test(h)) return null;
+  const minute = Number(m);
+  const hour = Number(h);
+  const days = dow === "*" ? null : [...new Set(dow.split(",").map(Number))].sort((a, b) => a - b);
+  if (minute > 59 || hour > 23 || days?.some((n) => !Number.isInteger(n) || n < 0 || n > 6)) return null;
+  return { minute, hour, days };
 }
 export const cronText = ({ minute, hour, days }: Cron): string => `${minute} ${hour} * * ${!days || !days.length || days.length === 7 ? "*" : [...days].sort((a, b) => a - b).join(",")}`;
 export const clock = ({ minute, hour }: Cron): string => `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
@@ -200,8 +202,8 @@ export function hasMasked(v: unknown): boolean {
 
 // ───────── คำของสิ่งที่เลือก ─────────
 export type ListKey = "columns" | "labels" | "people" | "fields" | "templates" | "boards" | `cols:${string}`;
-/** `t` = คำแปล · `name` = ชื่อที่ขึ้นจอของสิ่งที่อ้างถึง (ยังโหลด/ไม่พบ = คำแทน) · `sure` = ชื่อจริงเท่านั้น (null = ยังไม่รู้) */
-export type Words = { t: KbT; name(list: ListKey, id: string): string; sure(list: ListKey, id: string): string | null };
+/** `t` = คำแปล · `name` = ชื่อที่ขึ้นจอของสิ่งที่อ้างถึง (ยังโหลด/ไม่พบ = คำแทน) · `sure` = ชื่อจริงเท่านั้น (null = ยังไม่รู้) · `kind` = ชนิดของช่องข้อมูล (null = ยังไม่รู้) */
+export type Words = { t: KbT; kind(fieldId: string): FieldType | null; name(list: ListKey, id: string): string; sure(list: ListKey, id: string): string | null };
 
 export function whenKey(d: Draft): WhenKey | null {
   if (d.kind === "SCHEDULED") return "schedule";
@@ -220,6 +222,15 @@ export const usesConds = (kind: RuleKind): boolean => kind === "RULE" || kind ==
 export function fits(kind: RuleKind, a: Act): boolean {
   if (hasCard(kind) || a.type === null || a.type === "webhook" || a.type === "create_card") return true;
   return a.type === "notify" && (Array.isArray(a.to) || a.to === "admins");
+}
+
+/** เพดานการ์ดที่ dryRun ของเซิร์ฟเวอร์หยิบมาดู (ใหม่ก่อน) — ได้เท่านี้ = อาจมีมากกว่า */
+export const DRY_MAX = 200;
+export const dryCount = (n: number, of: number, t: KbT): string => t(of >= DRY_MAX ? "rbAtLeast" : "rbCards", { n });
+/** ผลลอง: บอกแค่ว่า "ตรงเงื่อนไข" ในการ์ดกลุ่มไหน — เซิร์ฟเวอร์ไม่ได้ดูว่าเหตุการณ์ของขั้น 1 เกิดกับการ์ดนั้นจริง จึงไม่ใช่จำนวนครั้งที่กฎจะทำงาน */
+export function drySay(d: Draft, total: number, t: KbT): string {
+  if (!total) return t("rbTriedNone");
+  return t(d.kind === "DUE_DATE" ? "rbTriedAhead" : d.event === EVENT_OF.created ? "rbTriedNew" : "rbTriedBack", { n: dryCount(total, total, t) });
 }
 
 /** ลองย้อนหลังได้ไหม (dryRun ของเซิร์ฟเวอร์: กฎเหตุการณ์มองย้อน 30 วัน · วันครบกำหนดมองไปข้างหน้า 30 วัน · ปุ่ม/ตามเวลาคืนศูนย์เสมอ) */
@@ -247,12 +258,18 @@ export function whenSay(d: Draft, w: Words): string {
   return k ? w.t(WHEN_SAY[k]) : w.t("rbSayOther");
 }
 const COND_SAY: Record<CondKey, KbKey> = { "column:is": "rbCSayCol", "column:is_not": "rbCSayNotCol", "label:has": "rbCSayLabel", "label:not_has": "rbCSayNoLabel", "assignee:is": "rbCSayWho", "assignee:is_empty": "rbCSayNobody", "due:within_days": "rbCSayWithin", "due:overdue": "rbCSayLate", "due:none": "rbCSayNoDue", "source:is": "rbCSaySource", custom_field: "rbCSayField" };
-export const fieldValueWord = (c: Cond, t: KbT): string => (c.vtype === "boolean" ? t(c.value === "true" ? "rbYes" : "rbNo") : c.value || "…");
+/** ช่องติ๊กไหม — ดูชนิดของช่องก่อน (เว็บเก็บค่าทุกชนิดเป็นข้อความ "true") */
+export const isTick = (c: Cond, type: FieldType | null): boolean => (type ? type === "CHECKBOX" : c.vtype === "boolean");
+export const fieldValueWord = (c: Cond, w: Pick<Words, "t" | "kind">): string => (isTick(c, w.kind(c.fieldId)) && (c.value === "true" || c.value === "false") ? w.t(c.value === "true" ? "rbYes" : "rbNo") : c.value || "…");
+/** การ์ดที่ยังไม่เคยกรอกช่องนี้ไม่ตรงเงื่อนไขใดเลย (fieldMatches: ไม่มีค่า = เท็จ) — ขัดกับที่คนเข้าใจเฉพาะ "ไม่เท่ากับ" กับ "ไม่ได้ติ๊ก" */
+export const skipsBlank = (c: Cond, type: FieldType | null): boolean => c.field === "custom_field" && (c.op === "neq" || (isTick(c, type) && c.value === "false"));
+/** ชนิดค่าที่ส่งตามชนิดช่อง (ไม่รู้ชนิด = คงเดิม) */
+const vtypeOf = (type: FieldType | null, old: Cond["vtype"]): Cond["vtype"] => (type === "CHECKBOX" ? "boolean" : type === "NUMBER" ? "number" : type ? "string" : old);
 export function condSay(c: Cond, w: Words): string {
   const key = COND_SAY[condKey(c)];
   if (!key) return w.t("rbCOther");
   const x = c.field === "column" ? w.name("columns", c.value) : c.field === "label" ? w.name("labels", c.value) : c.field === "assignee" ? w.name("people", c.value) : c.field === "source" ? w.t(`rbSrc${c.value}` as KbKey) : c.field === "custom_field" ? w.name("fields", c.fieldId) : c.value;
-  return w.t(key, { x, op: w.t(`rbOp_${c.op}` as KbKey), v: fieldValueWord(c, w.t) });
+  return w.t(key, { x, op: w.t(`rbOp_${c.op}` as KbKey), v: fieldValueWord(c, w) });
 }
 export const toWord = (to: Target, w: Words): string => (Array.isArray(to) ? (to.length ? to.map((u) => w.name("people", u)).join(", ") : w.t("rbChoose")) : w.t(`rbTo_${to}`));
 /** "ให้…" ของกล่องสรุปและการ์ดของการกระทำ · 🔴 เว็บฮุคไม่พิมพ์ที่อยู่ */
@@ -296,6 +313,8 @@ export function actSay(a: Act, w: Words): string {
 
 /** ตัวแปรที่เซิร์ฟเวอร์แทนให้ตอนกฎทำงาน (fillTemplate) — เป็นคำไทยเสมอ ทั้งสองภาษา */
 export const CARD_VAR = "{ชื่อการ์ด}";
+/** ตัวแปรที่มีค่าเฉพาะเมื่อกฎมีการ์ด (ไม่มีการ์ด = ส่งออกไปเป็นตัวอักษรดิบ) */
+export const CARD_VARS = [CARD_VAR, "{คอลัมน์}", "{เลขการ์ด}"] as const;
 export function autoMessage(d: Draft, w: Words): string {
   const { t } = w;
   const card = CARD_VAR;
@@ -391,11 +410,20 @@ export type Problem = { step: Step; key: KbKey; vars?: Record<string, string | n
 /** ไม่ได้แตะการกระทำเลยสักข้อ ⇒ ไม่ส่งช่อง actions (ที่อยู่ที่ถูกปิดบังยังเป็นของเดิมในระบบ) */
 export const actsKept = (d: Draft): boolean => !!d.from && d.acts.length === d.from.acts.length && d.acts.every((a, i) => a === d.from!.acts[i]);
 
+/** ข้อนี้ทำไม่ได้กับกฎที่ไม่มีการ์ด (ตามเวลา · ปุ่มบนบอร์ด): ต้องมีการ์ดให้ทำ หรือข้อความอ้างการ์ด */
+export function cardless(d: Draft, a: Act, w: Words): Omit<Problem, "step" | "act"> | null {
+  if (hasCard(d.kind) || a.type === null) return null;
+  if (!fits(d.kind, a)) return { key: "rbNoCardAct", vars: { what: w.t(`rbA_${a.type}`) } };
+  const text = a.type === "notify" ? messageOf(d, a, w) : a.type === "create_card" ? a.title : "";
+  const card = CARD_VARS.find((v) => text.includes(v));
+  return card ? { key: "rbNoCardVar", vars: { card } } : null;
+}
 function actProblem(d: Draft, a: Act, w: Words): Omit<Problem, "step" | "act"> | null {
   if (a.type === null) return a.raw ? null : { key: "rbNeedAct" };
   // ของเดิมที่ไม่ได้แตะและกฎยังชนิดเดิม = เซิร์ฟเวอร์รับไปแล้ว
   const kept = !!a.raw && d.from?.kind === d.kind;
-  if (!kept && !fits(d.kind, a)) return { key: "rbNoCardAct", vars: { what: w.t(`rbA_${a.type}`) } };
+  const lone = kept ? null : cardless(d, a, w);
+  if (lone) return lone;
   if (a.raw) return null;
   switch (a.type) {
     case "move_column":
@@ -450,6 +478,7 @@ export function check(d: Draft, step: Step, w: Words, only?: number): Problem | 
         if (n === null || n > 365) return { step, key: "rbNeedDays365" };
       } else if (c.field === "custom_field") {
         if (c.vtype === "number" ? numOf(c.value) === null : !c.value) return { step, key: c.vtype === "number" ? "rbNeedNumber" : "rbNeedValue" };
+        if (c.vtype === "boolean" && c.value !== "true" && c.value !== "false") return { step, key: "rbNeedValue" };
         if (hasMasked(c.value)) return { step, key: "rbMaskedText" };
       } else if (c.field !== "due" && c.op !== "is_empty" && !c.value) return { step, key: "rbNeedValue" };
     }
@@ -501,6 +530,18 @@ export function setHoist(d: Draft, columnId: string | null): Draft {
 export const addCond = (d: Draft, c: Cond): Draft => ({ ...d, conds: [...d.conds, c] });
 export const dropCond = (d: Draft, k: number): Draft => ({ ...d, conds: d.conds.filter((c) => c.k !== k) });
 export const editCond = (d: Draft, k: number, p: Partial<Cond>): Draft => ({ ...d, conds: d.conds.map((c) => (c.k === k ? { ...c, ...p, raw: null } : c)) });
+/** แก้เงื่อนไขของช่องข้อมูล: ค่าที่ส่งกลายเป็นชนิดของช่อง (ตอนแตะเท่านั้น) · เลือกค่าเดิม = ไม่ถือว่าแก้ ก้อนเดิมอยู่ครบ */
+export function editField(d: Draft, k: number, p: Partial<Pick<Cond, "op" | "value">>, type: FieldType | null): Draft {
+  const c = d.conds.find((x) => x.k === k);
+  if (!c || Object.entries(p).every(([x, v]) => c[x as "op"] === v)) return d;
+  return editCond(d, k, { ...p, vtype: vtypeOf(type, c.vtype) });
+}
+/** เลือกช่องข้อมูล (`k` = เปลี่ยนช่องของข้อเดิม) */
+export function pickField(d: Draft, k: number | undefined, fieldId: string, type: FieldType): Draft {
+  if (d.conds.some((c) => c.k === k && c.fieldId === fieldId)) return d;
+  const p = { op: OPS_OF[type][0]!, vtype: vtypeOf(type, "string"), value: type === "CHECKBOX" ? "true" : "" };
+  return k === undefined ? addCond(d, { ...newCond("custom_field", p.value, fieldId, p.vtype), op: p.op }) : editCond(d, k, { fieldId, ...p });
+}
 export const editAct = (d: Draft, k: number, p: Partial<Act>): Draft => ({ ...d, acts: d.acts.map((a) => (a.k === k ? { ...a, ...p, raw: null } : a)) });
 /** เปลี่ยนชนิด = เริ่มช่องใหม่ (ไม่ลากที่อยู่/ข้อความของชนิดเดิมไป) */
 export const setActType = (d: Draft, k: number, type: ActType): Draft => ({ ...d, acts: d.acts.map((a) => (a.k === k && a.type !== type ? { ...newAct(type), k } : a)) });

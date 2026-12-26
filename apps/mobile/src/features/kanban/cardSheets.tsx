@@ -162,6 +162,17 @@ export function SheetWait({ id, state, again }: { id: string; state: Load; again
     </>
   );
 }
+/** ช่องค้นหาชื่อบนแผ่นเลือกคน (PickPeople.png) */
+export function FindName({ testID, value, onChange }: { testID: string; value: string; onChange: (q: string) => void }) {
+  const { c } = useTheme();
+  const t = useKbT();
+  return (
+    <View style={[styles.find, { borderColor: c.divider }]}>
+      <Icon name="search" size={18} color={c.text} />
+      <TextInput testID={testID} accessibilityLabel={t("findName")} value={value} onChangeText={onChange} placeholder={t("findName")} placeholderTextColor={c.textDim} autoCorrect={false} style={[styles.findIn, { color: c.text }]} />
+    </View>
+  );
+}
 /** ข้อที่ผู้ใช้แตะ: id → เลือก/ไม่เลือก */
 type Touched = Record<string, boolean>;
 
@@ -186,10 +197,7 @@ function PeoplePick({ ctl, data, onClose }: { ctl: CardCtl; data: CardData; onCl
         <SheetWait id="people" state={state} again={again} />
       ) : (
         <>
-          <View style={[styles.find, { borderColor: c.divider }]}>
-            <Icon name="search" size={18} color={c.text} />
-            <TextInput testID="kanban.people.find" accessibilityLabel={t("findName")} value={q} onChangeText={setQ} placeholder={t("findName")} placeholderTextColor={c.textDim} autoCorrect={false} style={[styles.findIn, { color: c.text }]} />
-          </View>
+          <FindName testID="kanban.people.find" value={q} onChange={setQ} />
           <ScrollView style={styles.list} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             {shown.map((p, i) => (
               <Choice key={p.userId} testID={`kanban.people.pick.${p.userId}`} first={i === 0} on={isOn(p)} lead={<Avatar name={p.name} />} title={p.name} sub={p.role && ROLES[p.role] ? t(ROLES[p.role]!) : undefined} onPress={() => setTouched((s) => ({ ...s, [p.userId]: !isOn(p) }))} />

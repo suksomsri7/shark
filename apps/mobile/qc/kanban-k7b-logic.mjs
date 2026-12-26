@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { reactHost, settle } from "./kanban-react-host.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../../..");
@@ -234,7 +235,7 @@ await test("ข้อความ: สองภาษาครบทุกคี
 function walk({ boards, first = "pick", fail, sys = "kb1", keep = false }) {
   if (!keep) resetGate(); const owner = "u:t"; const why = (w) => shutWhy(owner, w); let calls = 0, p;
   for (let i = 0; i < 60; i++) { p = rulesPick({ boards, first, picked: null, why }); if (!p.current || p.note) break; calls++; const e = fail(p.current); const b = e && blockOf(e); if (!b) break; shutBy(owner, `rules:${p.current}`, b); }
-  settleMenu(p, owner, sys); // ตัวเดียวกับที่ RulesShell เรียก
+  settleMenu(p.allShut, owner, sys); // ตัวเดียวกับที่ useRulesPick (จอ) เรียก
   return { calls, note: p.note, current: p.current, menuHidden: rulesMenuShut(owner, sys) };
 }
 const BS = [{ id: "b1", name: "ก" }, { id: "b2", name: "ข" }, { id: "b3", name: "ค" }];
@@ -251,6 +252,22 @@ await test("เลือกบอร์ด: ร้านไม่มีบอร
   eq(rulesPick({ boards: null, first: "pick", picked: null, why: () => null }).note, null, "กำลังโหลด");
   eq(walk({ boards: BS, first: "b2", fail: () => err(403, "forbidden") }), { calls: 1, note: "denied", current: null, menuHidden: false }, "ระบุบอร์ด");
   resetGate(); shutBy("u:t", "rules:b1", "denied"); eq(rulesPick({ boards: BS, first: "b2", picked: null, why: (w) => shutWhy("u:t", w) }).current, "b2", "อีกใบยังใช้ได้"); resetGate();
+});
+
+// ───────── ข1: จอกฎวาดใหม่ไม่หยุด — React จริง + hook ตัวที่จอใช้ ─────────
+const H = await reactHost({ build, src: SRC, mobile: join(HERE, ".."), files: ["useRulesPick", "gate"] });
+const rulesScreen = readFileSync(join(HERE, "../app/(app)/kanban/rules/[boardId].tsx"), "utf8");
+await test("ปิดเมนูซ้ำ (ข1): settleMenu ด้วยผลเดิมคืน true ครั้งแรกครั้งเดียว · ระบบอื่น/คนอื่นนับแยก · ยังไม่ครบทุกบอร์ด = false", () => {
+  resetGate(); eq([1, 2, 3].map(() => settleMenu(true, "u:t", "kb1")), [true, false, false], "ซ้ำ"); eq([settleMenu(true, "u:t", "kb2"), settleMenu(true, "u2:t", "kb1"), settleMenu(false, "u3:t", "kb1")], [true, true, false], "แยก"); shutBy("u4:t", "rules:b1", "scope"); eq(settleMenu(true, "u4:t", "kb1"), false, "ปิดทั้งร้านอยู่แล้ว"); resetGate();
+});
+await test("จอกฎด้วย React จริง (ข1): ทุกบอร์ดตอบ 403 = วาดไม่เกิน 3 ครั้งแล้วนิ่ง เมนูปิด · วาดซ้ำจากพ่อ (ก้อนรายชื่อใหม่ทุกครั้ง) ก็ไม่วน · เปิดได้/สิทธิ์ระดับร้าน/ยังโหลด = ครั้งเดียว · จอใช้ hook นี้จริง", async () => {
+  const at = (boards, first = "pick") => ({ boards, first, picked: null, owner: "u:t", sys: "kb1" });
+  H.M.resetGate(); for (const b of BS) H.M.shutBy("u:t", `rules:${b.id}`, "denied");
+  const a = await H.mount(H.M.useRulesPick, at(BS)); await settle(150); if (a.error || a.renders > 3) throw new Error(`วาด ${a.renders} ครั้ง ${a.error?.message ?? ""}`); eq([a.value.note, a.value.allShut, H.M.rulesMenuShut("u:t", "kb1"), H.M.rulesMenuShut("u:t", "kb2")], ["denied", true, true, false], "ผล");
+  const n = a.renders; for (let i = 0; i < 5; i++) await a.set(at(structuredClone(BS))); eq(a.renders - n, 5, "วาดเท่าที่พ่อสั่ง"); await a.unmount();
+  H.M.resetGate(); const b = await H.mount(H.M.useRulesPick, at(BS)); eq([b.renders, b.value.current], [1, "b1"], "เปิดได้"); H.M.shutBy("u:t", "rules:b1", "denied"); b.value.redraw(); await settle(); eq([b.renders, b.value.current], [2, "b2"], "ใบถัดไป"); H.M.shutBy("u:t", "rules:b2", "scope"); b.value.redraw(); await settle(150); eq([b.renders, b.value.note], [3, "denied"], "ระดับร้าน"); await b.unmount();
+  H.M.resetGate(); const c = await H.mount(H.M.useRulesPick, at(null)); eq([c.renders, c.value.note], [1, null], "กำลังโหลด"); await c.unmount();
+  if (!rulesScreen.includes("useRulesPick({ boards, first, picked, owner, sys })") || /settleMenu|rulesPick\(/.test(rulesScreen)) throw new Error("จอไม่ได้ใช้ hook ตัวนี้");
 });
 
 await test("ปิดแถวเมนูกฎ (น3): ปิดเฉพาะระบบนี้ของคนนี้ร้านนี้ · แถวกฎในตั้งค่าบอร์ด (ต่อบอร์ด) ไม่ถูกปิด · บอร์ดที่สร้างทีหลังเปิดได้ · ไม่ค้างข้ามคน/ร้าน/ระบบ · ปฏิเสธระดับร้านปิดทั้งร้านถูกต้อง", () => {
