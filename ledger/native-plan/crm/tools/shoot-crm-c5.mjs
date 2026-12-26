@@ -11,8 +11,9 @@ import { fileURLToPath } from "node:url";
 import { patchDist } from "./r3-flows.mjs";
 import { SCENES as C5 } from "./c5-flows.mjs";
 import { SCENES as R1 } from "./r1-flows.mjs";
+import { SCENES as R2 } from "./r2-flows.mjs";
 // SCENES=r1 = ฉากรอบ R1 เท่านั้น · SCENES=all = ทั้งสองชุด · ปริยาย = ชุด C5 เดิม
-const SCENES = process.env.SCENES === "r1" ? R1 : process.env.SCENES === "all" ? [...C5, ...R1] : C5;
+const SCENES = process.env.SCENES === "r2" ? R2 : process.env.SCENES === "r1" ? R1 : process.env.SCENES === "all" ? [...C5, ...R1] : process.env.SCENES === "all2" ? [...C5, ...R1, ...R2] : C5;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(process.env.QC_OUT ?? join(HERE, "../c5-shots"));
@@ -144,7 +145,7 @@ function answer(w, spec, m, r, q, b) {
 }
 
 // ───────── รัน ─────────
-const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS" };
+const cors = { "access-control-allow-origin": "*", "access-control-expose-headers": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS" };
 const browser = await puppeteer.launch({ executablePath: "/usr/bin/chromium-browser", headless: true, args: ["--no-sandbox", "--disable-gpu", "--font-render-hinting=none", "--hide-scrollbars", `--user-data-dir=/tmp/crm-c5/chr-${process.pid}`] });
 const only = process.env.SHOTS?.split(",").map((s) => s.trim());
 const results = [];
@@ -163,7 +164,8 @@ try {
     page.on("request", (req) => {
       const u = new URL(req.url());
       if (u.host !== "shark.in.th") return void req.continue();
-      const j = (status, body) => { try { void req.respond({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {}); } catch {} };
+      let ent = null;
+      const j = (status, body) => { try { void req.respond({ status, headers: ent?.replay && w.replayHeader ? { ...cors, "Idempotent-Replayed": "true" } : cors, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {}); } catch {} };
       const m = req.method(), p = u.pathname, q = u.searchParams;
       if (m === "OPTIONS") return void req.respond({ status: 204, headers: cors, body: "" });
       if (p === "/api/mobile/me") return j(200, { user: { id: "u1", email: "qc@example.com", name: "ธนา", phone: "0800000000" }, memberships: [{ tenantId: "t1", name: "SHARK DIVE", role: spec.role ?? "OWNER", logoUrl: null, businessType: null, branding: null }] });
@@ -171,7 +173,7 @@ try {
       if (!p.startsWith("/api/mobile/v1/crm")) return j(404, { error: { code: "not_found" } });
       const r = p.slice("/api/mobile/v1/crm".length), key = req.headers()["idempotency-key"] ?? null, line = `${m} ${r}${decodeURIComponent(u.search)}`;
       const b = m === "GET" ? null : JSON.parse(req.postData() ?? "null");
-      const ent = { m, r, q: u.search, key, body: b, t: Date.now(), out: null };
+      ent = { m, r, q: u.search, key, body: b, t: Date.now(), out: null };
       st.reqs.push(ent); if (m !== "GET") st.bodies.push(ent);
       // กติกา: { re, how: "never"(ไปไม่ถึง) | "lost"(ทำแล้วคำตอบหาย) | "err" | "hold" | "delay", n: กี่ครั้ง }
       const rule = st.rules.find((z) => z.re.test(line) && (z.n === undefined || z.n > 0));

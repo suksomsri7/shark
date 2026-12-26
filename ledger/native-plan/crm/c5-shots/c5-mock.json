@@ -5360,5 +5360,738 @@
    }
   ],
   "unmocked": []
+ },
+ {
+  "scene": "r2-del-late",
+  "checks": [
+   {
+    "what": "1: คำสั่งลบแรกไปไม่ถึง ⇒ ดีลยังอยู่ในเซิร์ฟเวอร์จำลอง",
+    "pass": true,
+    "ev": {
+     "sheet": true,
+     "txt": "ลบดีล “ทริปบริษัทประจำปี” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า | ยังไม่รู้ว่าบันทึกสำเร็จไหม ตรวจดูก่อนกดอีกครั้ง | กลับ | ลบดีล",
+     "url": "/crm/n/d/n1?sys=crm1"
+    }
+   },
+   {
+    "what": "1: กดยืนยันซ้ำได้ 404 ⇒ ข้อความ \"ลบดีล … แล้ว\"",
+    "pass": true,
+    "ev": {
+     "found": "ลบดีล “ทริปบริษัทประจำปี” แล้ว ",
+     "gets": 4,
+     "url": "/crm/n"
+    }
+   },
+   {
+    "what": "1: ไม่ขึ้น \"ถูกลบหรือโอนไปแล้ว\"",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ขายทริปและคอร์ส |  |  | วันนี้ 4 | ดีล | ลูกค้า | เลยกำหนด  1 | โทรตามใบเสนอราคา | คุณศิริพร · คอร์ส Open Water | เลย 2 วัน |  | วันนี้  3 | โทรยืนยันจำนวนคน | คุณมานพ ศรีสุข · ทริปดำน้ำกรุ๊ป 12 "
+   },
+   {
+    "what": "1 (ข้อมูล): DELETE ที่ส่ง = 2 ครั้งไปไม่ถึง (รหัสเดียว) + 1 ครั้งหลังกดซ้ำได้ 404",
+    "pass": true,
+    "ev": [
+     [
+      "DELETE /deals/n1",
+      "jol6zf",
+      "never"
+     ],
+     [
+      "DELETE /deals/n1",
+      "jol6zf",
+      "never"
+     ],
+     [
+      "DELETE /deals/n1",
+      "c83unn",
+      404
+     ]
+    ]
+   }
+  ],
+  "shots": [
+   "r2-del-late-1-unsure",
+   "r2-del-late-2-after"
+  ],
+  "writes": [
+   {
+    "r": "DELETE /deals/n1",
+    "key": "crm-m538zdk6-dqge3q4znwm7hbjol6zf",
+    "body": {
+     "confirm": true,
+     "reason": "ใส่ผิดใบ"
+    },
+    "out": "never"
+   },
+   {
+    "r": "DELETE /deals/n1",
+    "key": "crm-m538zdk6-dqge3q4znwm7hbjol6zf",
+    "body": {
+     "confirm": true,
+     "reason": "ใส่ผิดใบ"
+    },
+    "out": "never"
+   },
+   {
+    "r": "DELETE /deals/n1",
+    "key": "crm-m538zhwd-g98mtemszricfbc83unn",
+    "body": {
+     "confirm": true,
+     "reason": "ใส่ผิดใบ"
+    },
+    "out": 404
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-del-others",
+  "checks": [
+   {
+    "what": "1 (ตรงข้าม): คนอื่นลบไปแล้ว ไม่เคยสั่งลบเอง ⇒ ข้อความเดิม \"ถูกลบหรือโอนไปแล้ว\"",
+    "pass": true,
+    "ev": {
+     "m": " ดีล “ทริปบริษัทประจำปี” ถูกลบหรือโอนไปแล้ว คุณเปิดดูไม่ได้ ",
+     "head": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ขายทริปและคอร์ส |  |  | วันนี้ 4 | ดีล | ลูกค้า | เลยกำหนด  1 | โทรตามใบเสนอราคา | คุณศิริพร · คอร์ส Open Water | เลย 2 วัน |  | วันนี้  3 | โทรยืนยันจำนวน"
+    }
+   },
+   {
+    "what": "1 (ตรงข้าม): ไม่ใช่ข้อความ \"ลบดีล … แล้ว\"",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ขายทริปและคอร์ส |  |  | วันนี้ 4 | ดีล | ลูกค้า | เลยกำหนด  1 | โทรตามใบเสนอราคา | คุณศิริพร · ค"
+   }
+  ],
+  "shots": [
+   "r2-del-others"
+  ],
+  "writes": [
+   {
+    "r": "DELETE /deals/n1",
+    "key": "crm-m538zdii-mls5t6u51eckh4975t3y",
+    "body": {
+     "confirm": true,
+     "reason": "ใส่ผิดใบ"
+    },
+    "out": 404
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-del-others-open",
+  "checks": [
+   {
+    "what": "1 (ตรงข้าม): เปิดดีลที่ถูกลบไปแล้ว = ข้อความเดิม",
+    "pass": true,
+    "ev": "กิจการ | SHARK DIVE | ▾ | ระบบงาน | ผู้ช่วย AI | สมาชิก | CRM ขาย | qc@example.com | ออกจากระบบ |  | ดีล |  |  | ไม่พบ หรือคุณไม่มีสิทธิ์ดู | กลับ"
+   }
+  ],
+  "shots": [
+   "r2-del-others-open"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-tl-nosys",
+  "checks": [
+   {
+    "what": "2: ระหว่างยังไม่รู้ระบบ (deals.get ค้าง) ยังไม่ถาม activities.list",
+    "pass": true,
+    "ev": {
+     "lst0": 0,
+     "reqs": [
+      "GET /deals/owners",
+      "GET /deals/d1",
+      "GET /activities?dealId=d1&status=pending&take=100",
+      "GET /activities?scope=mine&status=overdue&take=100",
+      "GET /activities?scope=mine&status=today&take=100",
+      "GET /contacts?owner=u1&leadStatus=NEW&take=20"
+     ]
+    }
+   },
+   {
+    "what": "2: คำขอ activities.list รอบเดียว (ตัวกรองล่าสุด = NOTE)",
+    "pass": true,
+    "ev": [
+     "?dealId=d1&type=NOTE&take=30"
+    ]
+   },
+   {
+    "what": "2: ชิปที่เลือก = NOTE ตรงกับรายการที่แสดง (ไม่มีแถวสาย)",
+    "pass": true,
+    "ev": {
+     "sel": [
+      "NOTE"
+     ],
+     "sel0": [
+      "NOTE"
+     ],
+     "types": [
+      "ธ ธนา  โน้ต · อ. 24 ธ.ค. 16:40 ส่งใบเสนอ",
+      "ป ปุ๊ก  โน้ต · พฤ. 19 ธ.ค. 10:00 บันทึกย"
+     ]
+    }
+   }
+  ],
+  "shots": [
+   "r2-tl-nosys-held",
+   "r2-tl-nosys"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-tl-nosys-plain",
+  "checks": [
+   {
+    "what": "2: ไม่มี sys ปกติ: activities.list รอบเดียว",
+    "pass": true,
+    "ev": [
+     "?dealId=d1&take=30"
+    ]
+   }
+  ],
+  "shots": [
+   "r2-tl-nosys-plain"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-tl-nosys-dead",
+  "checks": [
+   {
+    "what": "2: ดีลเปิดไม่ได้ (404) = จอผิดพลาดของดีล ไม่หมุนค้าง",
+    "pass": true,
+    "ev": " | ไม่พบ หรือคุณไม่มีสิทธิ์ดู | กลับ"
+   }
+  ],
+  "shots": [
+   "r2-tl-nosys-dead"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-reopen-short-360x560",
+  "checks": [
+   {
+    "what": "3 360x560: ปุ่ม กลับ/ยืนยัน อยู่ในจอและไม่ถูกบัง",
+    "pass": true,
+    "ev": {
+     "root": {
+      "ch": 267,
+      "sh": 267,
+      "scrollable": false,
+      "ov": "auto"
+     },
+     "back": {
+      "top": 472,
+      "bottom": 530,
+      "inView": true,
+      "clear": true
+     },
+     "confirm": {
+      "top": 472,
+      "bottom": 530,
+      "inView": true,
+      "clear": true
+     },
+     "vh": 560
+    }
+   },
+   {
+    "what": "3 360x560: ส่วนเนื้อเลื่อนได้ (ถ้าเนื้อยาวกว่าจอ) · เลื่อนถึงท้ายได้",
+    "pass": true,
+    "ev": {
+     "info": {
+      "ch": 267,
+      "sh": 267,
+      "scrollable": false,
+      "ov": "auto"
+     },
+     "scrolledTo": 0
+    }
+   },
+   {
+    "what": "3 360x560: หลังเลื่อนสุด ข้อความผล (ค่าคอม) อ่านครบ",
+    "pass": true,
+    "ev": "• ดีลจะกลับไปอยู่ขั้น เสนอราคา | • ดีลนี้จะไม่ถูกนับเป็นดีลที่ชนะ จนกว่าจะปิดใหม่ | • ค่าคอมมิชชันจากการชนะดีลนี้ที่ยังไม่เข้ารอบจ่ายจะถูกลบ และคิดใหม่เมื่อชนะอีกครั้ง | • ส่วนที่เข้ารอบจ่ายหรือจ่ายไปแล้วจะถูกถอนคืน และไม่คิดให้อีก | • ระบบจะบันทึกว่าใครเปิดและเพราะอะไร"
+   },
+   {
+    "what": "3 360x560: กด กลับ ได้ (ไม่มีคำขอเขียน)",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "3 360x560: กด ยืนยัน ได้ = คำขอ reopen เดียว",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /deals/w1/reopen",
+      "body": {
+       "confirm": true,
+       "stageId": "s2",
+       "reason": "ลูกค้ากลับมาคุยต่อ"
+      },
+      "key": "qxhrqy",
+      "out": 200
+     }
+    ]
+   }
+  ],
+  "shots": [
+   "r2-reopen-short-360x560-top",
+   "r2-reopen-short-360x560-end"
+  ],
+  "writes": [
+   {
+    "r": "POST /deals/w1/reopen",
+    "key": "crm-m538zgn5-npq08f4n974s60qxhrqy",
+    "body": {
+     "confirm": true,
+     "stageId": "s2",
+     "reason": "ลูกค้ากลับมาคุยต่อ"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-reopen-short-320x568",
+  "checks": [
+   {
+    "what": "3 320x568: ปุ่ม กลับ/ยืนยัน อยู่ในจอและไม่ถูกบัง",
+    "pass": true,
+    "ev": {
+     "root": {
+      "ch": 290,
+      "sh": 290,
+      "scrollable": false,
+      "ov": "auto"
+     },
+     "back": {
+      "top": 480,
+      "bottom": 538,
+      "inView": true,
+      "clear": true
+     },
+     "confirm": {
+      "top": 480,
+      "bottom": 538,
+      "inView": true,
+      "clear": true
+     },
+     "vh": 568
+    }
+   },
+   {
+    "what": "3 320x568: ส่วนเนื้อเลื่อนได้ (ถ้าเนื้อยาวกว่าจอ) · เลื่อนถึงท้ายได้",
+    "pass": true,
+    "ev": {
+     "info": {
+      "ch": 290,
+      "sh": 290,
+      "scrollable": false,
+      "ov": "auto"
+     },
+     "scrolledTo": 0
+    }
+   },
+   {
+    "what": "3 320x568: หลังเลื่อนสุด ข้อความผล (ค่าคอม) อ่านครบ",
+    "pass": true,
+    "ev": "• ดีลจะกลับไปอยู่ขั้น เสนอราคา | • ดีลนี้จะไม่ถูกนับเป็นดีลที่ชนะ จนกว่าจะปิดใหม่ | • ค่าคอมมิชชันจากการชนะดีลนี้ที่ยังไม่เข้ารอบจ่ายจะถูกลบ และคิดใหม่เมื่อชนะอีกครั้ง | • ส่วนที่เข้ารอบจ่ายหรือจ่ายไปแล้วจะถูกถอนคืน และไม่คิดให้อีก | • ระบบจะบันทึกว่าใครเปิดและเพราะอะไร"
+   },
+   {
+    "what": "3 320x568: กด กลับ ได้ (ไม่มีคำขอเขียน)",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "3 320x568: กด ยืนยัน ได้ = คำขอ reopen เดียว",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /deals/w1/reopen",
+      "body": {
+       "confirm": true,
+       "stageId": "s2",
+       "reason": "ลูกค้ากลับมาคุยต่อ"
+      },
+      "key": "7oxgf4",
+      "out": 200
+     }
+    ]
+   }
+  ],
+  "shots": [
+   "r2-reopen-short-320x568-top",
+   "r2-reopen-short-320x568-end"
+  ],
+  "writes": [
+   {
+    "r": "POST /deals/w1/reopen",
+    "key": "crm-m538zg6q-5poy9ciz3cchyl7oxgf4",
+    "body": {
+     "confirm": true,
+     "stageId": "s2",
+     "reason": "ลูกค้ากลับมาคุยต่อ"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-owner-old",
+  "checks": [
+   {
+    "what": "4: กดซ้ำได้คำตอบเก่า (หัว Idempotent-Replayed) ⇒ บอกว่าครั้งนี้ไม่ได้ส่งใหม่",
+    "pass": true,
+    "ev": {
+     "ข้อความ": [
+      " เคยส่งขออนุมัติโอนดีลนี้ไปแล้ว ครั้งนี้ไม่ได้ส่งใหม่ ถ้าคำขอนั้นไม่ผ่าน กดโอนอีกครั้งเพื่อขอใหม่ "
+     ],
+     "t1": []
+    }
+   },
+   {
+    "what": "4: ไม่ขึ้น \"ส่งขออนุมัติแล้ว\" แบบส่งใหม่ในครั้งที่เป็นคำตอบเก่า",
+    "pass": true,
+    "ev": {
+     "ps": [
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "hmg8kj",
+       "out": "lost"
+      },
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "hmg8kj",
+       "out": "lost (ตอบซ้ำ)"
+      },
+      {
+       "r": "PUT /deals/d1/owner",
+       "body": {
+        "ownerUserId": "u3"
+       },
+       "key": "hmg8kj",
+       "out": "409 (ตอบซ้ำ)"
+      }
+     ],
+     "replays": 2
+    }
+   }
+  ],
+  "shots": [
+   "r2-owner-old-1",
+   "r2-owner-old-2"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcjs-m062f6fbwf3r39hmg8kj",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": "lost"
+   },
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcjs-m062f6fbwf3r39hmg8kj",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": "lost",
+    "replay": true
+   },
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zcjs-m062f6fbwf3r39hmg8kj",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": 409,
+    "replay": true
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-owner-new",
+  "checks": [
+   {
+    "what": "4 (ตรงข้าม): ส่งครั้งแรกปกติ ⇒ \"ส่งขออนุมัติแล้ว\" ไม่ใช่ \"ไม่ได้ส่งใหม่\"",
+    "pass": true,
+    "ev": " ส่งขออนุมัติแล้ว จะเปลี่ยนเมื่อผู้อนุมัติกดผ่าน "
+   }
+  ],
+  "shots": [
+   "r2-owner-new"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/d1/owner",
+    "key": "crm-m538zckw-4zgwadimelwyfznsaoyx",
+    "body": {
+     "ownerUserId": "u3"
+    },
+    "out": 409
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-lines-unsaved",
+  "checks": [
+   {
+    "what": "5: มีบรรทัด crm.deal.items.unsaved \"รายการที่คุณเพิ่งแก้ยังไม่ได้บันทึก\"",
+    "pass": true,
+    "ev": {
+     "t": "รายการที่คุณเพิ่งแก้ยังไม่ได้บันทึก",
+     "why": "มีรายการที่รออนุมัติส่วนลดอยู่ ตัวเลขนี้เป็นชุดที่ใช้อยู่ตอนนี้ แก้ได้อีกครั้งเมื่อรู้ผล",
+     "err": null
+    }
+   },
+   {
+    "what": "5: ไม่มีคำขอเขียน",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "5: เซิร์ฟเวอร์ไม่ถูกทับ",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "r2-lines-unsaved"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-lines-unsaved-en",
+  "checks": [
+   {
+    "what": "5 EN: บรรทัดยังไม่ได้บันทึก",
+    "pass": true,
+    "ev": "The items you just edited were not saved"
+   }
+  ],
+  "shots": [
+   "r2-lines-unsaved-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-lines-unsaved-none",
+  "checks": [
+   {
+    "what": "5 (ตรงข้าม): ไม่มีคำขอค้าง ไม่เปิดแผ่นก็ไม่มีบรรทัด unsaved",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "r2-lines-unsaved-none"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-del-pending",
+  "checks": [
+   {
+    "what": "6: ดีลมีคำขอส่วนลดค้าง ⇒ มีบรรทัด \"คำขออนุมัติส่วนลดที่รออยู่จะถูกยกเลิก\"",
+    "pass": true,
+    "ev": {
+     "eff": "• ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า | • คำขออนุมัติส่วนลดที่รออยู่จะถูกยกเลิก",
+     "whole": "ลบดีล “ทริปดำน้ำกรุ๊ป 12 คน” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า | • คำขออนุมัติส่วนลดที่รออยู่จะถูกยกเลิก | กลับ | ลบดีล"
+    }
+   },
+   {
+    "what": "6: ยังไม่มีคำขอเขียน",
+    "pass": true,
+    "ev": null
+   }
+  ],
+  "shots": [
+   "r2-del-pending"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-del-pending-en",
+  "checks": [
+   {
+    "what": "6 EN: บรรทัดยกเลิกคำขอ",
+    "pass": true,
+    "ev": "Delete “ทริปดำน้ำกรุ๊ป 12 คน” | • This cannot be undone | • Items, stage history and extra fields of the deal are removed | • Attached files are taken off the deal | • Notes and calls stay with the customer | • The discount request waiting for approval is cancelled | Back | Delete deal"
+   }
+  ],
+  "shots": [
+   "r2-del-pending-en"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-del-nopending",
+  "checks": [
+   {
+    "what": "6 (ตรงข้าม): ไม่มีคำขอค้าง ⇒ ไม่มีบรรทัดนั้น",
+    "pass": true,
+    "ev": "ลบดีล “ทริปดำน้ำกรุ๊ป 12 คน” | • ลบแล้วกู้คืนไม่ได้ | • รายการสินค้า ประวัติขั้น และข้อมูลเพิ่มเติมของดีลจะหายไป | • ไฟล์แนบจะถูกถอดออกจากดีล | • โน้ตและสายยังอยู่กับลูกค้า | กลับ | ลบดีล"
+   }
+  ],
+  "shots": [
+   "r2-del-nopending"
+  ],
+  "writes": [],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-lines-empty",
+  "checks": [
+   {
+    "what": "7: เอาออกหมดแล้วบันทึก ⇒ หน้ายืนยัน · 0 คำขอเขียน",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "7: กด กลับ = 0 คำขอเขียน",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "7: ยืนยันบันทึก = คำขอเดียว { lines: [], discountBp: 0 }",
+    "pass": true,
+    "ev": [
+     {
+      "r": "PUT /deals/d1/lines",
+      "body": {
+       "lines": [],
+       "discountBp": 0
+      },
+      "key": "wuyc19",
+      "out": 200
+     }
+    ]
+   }
+  ],
+  "shots": [
+   "r2-lines-empty-confirm",
+   "r2-lines-empty-done"
+  ],
+  "writes": [
+   {
+    "r": "PUT /deals/d1/lines",
+    "key": "crm-m538zhem-7j0tra28j0tngzwuyc19",
+    "body": {
+     "lines": [],
+     "discountBp": 0
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
+ },
+ {
+  "scene": "r2-reopen-short-320x420",
+  "checks": [
+   {
+    "what": "3 320x420: ปุ่ม กลับ/ยืนยัน อยู่ในจอและไม่ถูกบัง",
+    "pass": true,
+    "ev": {
+     "root": {
+      "ch": 245,
+      "sh": 290,
+      "scrollable": true,
+      "ov": "auto"
+     },
+     "back": {
+      "top": 332,
+      "bottom": 390,
+      "inView": true,
+      "clear": true
+     },
+     "confirm": {
+      "top": 332,
+      "bottom": 390,
+      "inView": true,
+      "clear": true
+     },
+     "vh": 420
+    }
+   },
+   {
+    "what": "3 320x420: ส่วนเนื้อเลื่อนได้ (ถ้าเนื้อยาวกว่าจอ) · เลื่อนถึงท้ายได้",
+    "pass": true,
+    "ev": {
+     "info": {
+      "ch": 245,
+      "sh": 290,
+      "scrollable": true,
+      "ov": "auto"
+     },
+     "scrolledTo": 45
+    }
+   },
+   {
+    "what": "3 320x420: หลังเลื่อนสุด ข้อความผล (ค่าคอม) อ่านครบ",
+    "pass": true,
+    "ev": "• ดีลจะกลับไปอยู่ขั้น เสนอราคา | • ดีลนี้จะไม่ถูกนับเป็นดีลที่ชนะ จนกว่าจะปิดใหม่ | • ค่าคอมมิชชันจากการชนะดีลนี้ที่ยังไม่เข้ารอบจ่ายจะถูกลบ และคิดใหม่เมื่อชนะอีกครั้ง | • ส่วนที่เข้ารอบจ่ายหรือจ่ายไปแล้วจะถูกถอนคืน และไม่คิดให้อีก | • ระบบจะบันทึกว่าใครเปิดและเพราะอะไร"
+   },
+   {
+    "what": "3 320x420: กด กลับ ได้ (ไม่มีคำขอเขียน)",
+    "pass": true,
+    "ev": []
+   },
+   {
+    "what": "3 320x420: กด ยืนยัน ได้ = คำขอ reopen เดียว",
+    "pass": true,
+    "ev": [
+     {
+      "r": "POST /deals/w1/reopen",
+      "body": {
+       "confirm": true,
+       "stageId": "s2",
+       "reason": "ลูกค้ากลับมาคุยต่อ"
+      },
+      "key": "ogi372",
+      "out": 200
+     }
+    ]
+   }
+  ],
+  "shots": [
+   "r2-reopen-short-320x420-top",
+   "r2-reopen-short-320x420-end"
+  ],
+  "writes": [
+   {
+    "r": "POST /deals/w1/reopen",
+    "key": "crm-m538zg4c-43e0pta08l8hrnogi372",
+    "body": {
+     "confirm": true,
+     "stageId": "s2",
+     "reason": "ลูกค้ากลับมาคุยต่อ"
+    },
+    "out": 200
+   }
+  ],
+  "unmocked": []
  }
 ]
