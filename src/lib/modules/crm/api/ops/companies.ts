@@ -11,6 +11,7 @@ import * as companies from "../../companies";
 import { crmActorOf, crmCtxOf } from "../actor";
 import { assertOwnerInFilter, teamInFilter } from "../filters";
 import { defineCrmOp, type ApiOp } from "../op";
+import { phonesFor } from "../phones";
 import { companyCan, seesOthers } from "../viewer-can";
 import { cursor, fieldsBag, flag, httpUrl, idStr, isOn, optId, optText, pageCursor, pageOfCursor, reason, take, text } from "../schema";
 
@@ -25,7 +26,7 @@ const list = defineCrmOp({
   path: "/companies",
   kind: "read",
   action: "crm.company.read",
-  summary: "List the companies this key can see, with filters and cursor paging.",
+  summary: "List the companies this key can see, with filters and cursor paging. Each item carries seen: the people, open deals and open value that this caller can see (openDealCount and wonValueSatang on the item are the shop-wide cache). archivedOnly=true lists only archived companies.",
   label: "รายชื่อบริษัท",
   input: z
     .object({
@@ -38,6 +39,7 @@ const list = defineCrmOp({
       size: z.enum(SIZES).optional(),
       hasOpenDeals: flag,
       includeArchived: flag,
+      archivedOnly: flag,
       sort: z.enum(SORTS).optional(),
     })
     .strict(),
@@ -45,15 +47,17 @@ const list = defineCrmOp({
   async handler({ actor, input }) {
     const pageSize = input.take ?? 50;
     const page = pageOfCursor(input.cursor);
-    const { take: _t, cursor: _c, hasOpenDeals, includeArchived, ...filters } = input;
+    const { take: _t, cursor: _c, hasOpenDeals, includeArchived, archivedOnly, ...filters } = input;
     const r = await companies.listCompanies(crmCtxOf(actor), crmActorOf(actor), {
       ...filters,
       ...(hasOpenDeals !== undefined ? { hasOpenDeals: isOn(hasOpenDeals) } : {}),
       includeArchived: isOn(includeArchived),
+      archivedOnly: isOn(archivedOnly),
       page,
       pageSize,
     });
-    return { items: r.items, total: r.total, nextCursor: r.page * r.pageSize < r.total ? pageCursor(r.page + 1) : null, seesOthers: await seesOthers(actor, "COMPANY") };
+    const [seen, others] = await Promise.all([companies.seenTotals(crmCtxOf(actor), crmActorOf(actor), r.items.map((x) => x.id)), seesOthers(actor, "COMPANY")]);
+    return { items: r.items.map((x) => ({ ...x, seen: seen.get(x.id)! })), total: r.total, nextCursor: r.page * r.pageSize < r.total ? pageCursor(r.page + 1) : null, seesOthers: others };
   },
 });
 
@@ -69,7 +73,9 @@ const get = defineCrmOp({
   test: "C1.10-X1.1",
   async handler({ actor, params }) {
     const r = await companies.getCompany360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
-    return { ...r, viewerCan: await companyCan(actor) };
+    const id = r.company.id;
+    const [totals, phones, viewerCan] = await Promise.all([companies.seenTotals(crmCtxOf(actor), crmActorOf(actor), [id]), phonesFor(actor, r.contacts.map((x) => x.contactId)), companyCan(actor)]);
+    return { ...r, kpis: { ...r.kpis, openValueSatang: totals.get(id)!.openValueSatang }, contacts: r.contacts.map((x) => ({ ...x, phone: phones.get(x.contactId) ?? null })), viewerCan };
   },
 });
 
@@ -87,24 +93,31 @@ const body = {
   fields: fieldsBag.nullable().optional(),
 };
 
+const candidate = (c: { companyId: string; name: string; reason: string }) => ({ companyId: c.companyId, name: c.name, reason: c.reason });
+
 const create = defineCrmOp({
   id: "companies.create",
   method: "POST",
   path: "/companies",
   kind: "write",
   action: "crm.company.create",
-  summary: "Create a company. A company with the same tax id, e-mail domain or a very similar name comes back as created: false with candidates. A same-tax-id company the caller cannot see is refused (409 duplicate) without any detail of it.",
+  summary: "Create a company. The same tax id as an existing company creates nothing and returns that company (created: false, duplicateOf). Without a tax id, a company with the same e-mail domain or a very similar name does not stop the creation: created: true with candidates (id, name, reason; only companies the caller can see). Send force: false to look first: when there are candidates nothing is saved and the answer is created: false with companyId null. A same-tax-id company the caller cannot see is refused (409 duplicate) without any detail of it.",
   label: "เพิ่มบริษัท",
-  input: z.object({ name: text(200).min(1), ...body, ownerUserId: optId, teamId: optId, parentCompanyId: optId }).strict(),
+  input: z.object({ name: text(200).min(1), ...body, ownerUserId: optId, teamId: optId, parentCompanyId: optId, force: z.boolean().optional() }).strict(),
   tool: { name: "crm_create_company", hint: "Use when the user wants to add a business customer; give the company name and the tax id if known." },
   test: "C1.10-X6.4",
-  async handler({ actor, input }) {
+  async handler({ actor, input: { force, ...input } }) {
     // AUDIT-CLASS X2: บริษัทใหม่ต้องลงในขอบเขตของคีย์ (ผู้ดูแล · ทีม — ตัวกรองทีมเดียว = ใช้ทีมนั้นให้)
     assertOwnerInFilter(actor, input.ownerUserId ?? actor.userId ?? null);
     const teamId = teamInFilter(actor, input.teamId ?? null);
+    // native C2b ▸ `force: false` = ดูก่อน: มีบริษัทคล้ายกันที่ผู้เรียกเห็น ⇒ ยังไม่เพิ่ม (ไม่ส่ง/true = เพิ่มเลยเหมือนเดิม) ◂
+    if (force === false) {
+      const similar = await companies.similarCompanies(crmCtxOf(actor), crmActorOf(actor), input);
+      if (similar.length > 0) return { companyId: null, created: false, company: null, duplicateOf: null, candidates: similar.map(candidate) };
+    }
     // C4.3-fix part 2 · round 2 ▸ ผู้เรียก API = คนกรอก ⇒ ฟิลด์กำหนดเองที่ต้องกรอกบังคับเหมือนหน้าจอ ◂
     const r = await companies.createCompany(crmCtxOf(actor), crmActorOf(actor), { ...input, ...(teamId !== undefined ? { teamId } : {}) }, { requireCustom: true });
-    return { companyId: r.company.id, created: r.created, company: r.company, duplicateOf: r.duplicateOf, candidates: r.candidates.map((c) => ({ companyId: c.companyId, reason: c.reason })) };
+    return { companyId: r.company.id, created: r.created, company: r.company, duplicateOf: r.duplicateOf, candidates: r.candidates.map(candidate) };
   },
 });
 

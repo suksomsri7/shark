@@ -37,7 +37,7 @@ import type { MemberActor } from "@/lib/modules/member";
 import { prisma } from "./db";
 import { assertCrmLimit } from "./limits"; // CRM C3.9 ▸ เพดานบริษัท ◂
 import { resolveCrmTargetsDetailed } from "./integrations"; // CRM C3.6 ▸ ตัวตัดสินปลายทางตัวเดียว ◂
-import { activityWhere, visibleCompanySql, companyWhere, contactWhere, dealWhere, type CrmScopeCtx } from "./where";
+import { activityWhere, visibleCompanySql, visibleContactSql, visibleDealSql, companyWhere, contactWhere, dealWhere, type CrmScopeCtx } from "./where";
 import { andSql, containsSql, enumEqSql, inOrder, orSql, orderBySql, sqlSortOf, withThaiCollation } from "./list-sql"; // CRM C5.1-fix ◂
 import { normalizeThaiText, thaiSearchVariants } from "./thai-text"; // CRM C5.4-E ▸ L6-m3 ◂
 import { crmScope } from "./request-scope";
@@ -751,6 +751,14 @@ async function duplicateFail(db: Db, ctx: CompaniesCtx, viewer: MemberActor, dup
   return seen ? fail("DUPLICATE", message, { duplicateOf: dupId }) : fail("DUPLICATE", COMPANY_DUPLICATE_HIDDEN_MSG);
 }
 
+/** native C2b ▸ บริษัทที่ชื่อ/โดเมนอีเมลคล้ายกันเท่าที่ผู้เรียกเห็น (ตัวเดียวกับ `candidates` ของ createCompany) — ถามก่อนสร้าง ไม่เขียนอะไร · มีเลขภาษี = [] (เลขภาษีตัดสินเอง) ◂ */
+export async function similarCompanies(ctx: CompaniesCtx, actor: MemberActor, input: Pick<CompanyInput, "name" | "emailDomain" | "taxId">): Promise<CompanyCandidate[]> {
+  const a = await enter(ctx, actor);
+  need(a, "crm.company.create");
+  const clean = cleanPatch({ name: input.name, emailDomain: input.emailDomain, taxId: input.taxId }, "create");
+  return clean.taxId ? [] : findCandidates(ctx, a, { name: clean.name ?? "", emailDomain: clean.emailDomain ?? null });
+}
+
 export async function createCompany(ctx: CompaniesCtx, actor: MemberActor, input: CreateCompanyInput, opts: { requireCustom?: boolean } = {}): Promise<CreateCompanyResult> {
   const a = await enter(ctx, actor);
   need(a, "crm.company.create");
@@ -1414,7 +1422,8 @@ async function effectiveListInput(ctx: CompaniesCtx, actor: MemberActor, raw: Co
 async function listWhereFrom(ctx: CompaniesCtx, actor: MemberActor, input: CompanyListInput): Promise<Prisma.CrmCompanyWhereInput> {
   // AUDIT-CLASS X1: ขอบเขตผ่าน companyWhere เสมอ · บริษัทที่ถูกรวมไม่โผล่ในรายการ (แถวคงอยู่เป็นประวัติ)
   const AND: Prisma.CrmCompanyWhereInput[] = [await companyWhere(ctx, actor), { mergedIntoId: null }];
-  if (!input.includeArchived) AND.push({ archivedAt: null });
+  if (input.archivedOnly) AND.push({ archivedAt: { not: null } }); // native C2b ◂
+  else if (!input.includeArchived) AND.push({ archivedAt: null });
   const q = str(input.q)?.slice(0, 100);
   if (q) {
     const digits = q.replace(/[\s-]/g, "");
@@ -1453,7 +1462,8 @@ const hasFieldFilters = (input: CompanyListInput) => Object.keys(input.f ?? {}).
 async function listSqlWhere(ctx: CompaniesCtx, actor: MemberActor, input: CompanyListInput, co = "co"): Promise<Prisma.Sql> {
   const A = Prisma.raw(co);
   const AND: Prisma.Sql[] = [await visibleCompanySql(ctx, actor, co), Prisma.sql`${A}."mergedIntoId" IS NULL`];
-  if (!input.includeArchived) AND.push(Prisma.sql`${A}."archivedAt" IS NULL`);
+  if (input.archivedOnly) AND.push(Prisma.sql`${A}."archivedAt" IS NOT NULL`); // native C2b ◂
+  else if (!input.includeArchived) AND.push(Prisma.sql`${A}."archivedAt" IS NULL`);
   const q = str(input.q)?.slice(0, 100);
   if (q) {
     const digits = q.replace(/[\s-]/g, "");
@@ -1486,6 +1496,33 @@ async function listSqlWhere(ctx: CompaniesCtx, actor: MemberActor, input: Compan
     }
   }
   return andSql(AND);
+}
+
+export type SeenTotals = { contactCount: number; openDealCount: number; openValueSatang: number };
+/**
+ * native C2b ▸ ตัวเลขของบริษัทเท่าที่ actor คนนี้เห็น (คน = ลิงก์ที่ยังใช้งาน แบบเดียวกับหน้ารายบริษัท · ดีล = ที่เปิดอยู่) — ไม่ใช่แคชทั้งระบบบนแถวบริษัท
+ *   ผลรวมใน SQL (bigint) สองคำสั่งต่อหน้า · บริษัทที่ไม่มีอะไรให้เห็น = 0 ◂
+ */
+export async function seenTotals(ctx: CompaniesCtx, actor: MemberActor, companyIds: readonly string[]): Promise<Map<string, SeenTotals>> {
+  const ids = [...new Set(companyIds)];
+  const out = new Map<string, SeenTotals>(ids.map((id) => [id, { contactCount: 0, openDealCount: 0, openValueSatang: 0 }]));
+  if (ids.length === 0) return out;
+  return crmScope(async () => {
+    const [people, open] = await Promise.all([
+      prisma.$queryRaw<{ id: string; n: number }[]>`
+        SELECT l."companyId" AS "id", count(DISTINCT l."contactId")::int AS "n"
+          FROM "CrmCompanyContact" l JOIN "CrmContact" k ON k."id" = l."contactId"
+         WHERE l."tenantId" = ${ctx.tenantId} AND l."companyId" = ANY(${ids}::text[]) AND l."endedAt" IS NULL AND ${await visibleContactSql(ctx, actor, "k")}
+         GROUP BY l."companyId"`,
+      prisma.$queryRaw<{ id: string; n: number; sum: bigint }[]>`
+        SELECT d."companyId" AS "id", count(*)::int AS "n", COALESCE(sum(d."valueSatang"), 0)::bigint AS "sum"
+          FROM "CrmDeal" d WHERE d."companyId" = ANY(${ids}::text[]) AND d."kind" = 'OPEN' AND ${await visibleDealSql(ctx, actor, "d")}
+         GROUP BY d."companyId"`,
+    ]);
+    for (const r of people) out.get(r.id)!.contactCount = r.n;
+    for (const r of open) Object.assign(out.get(r.id)!, { openDealCount: r.n, openValueSatang: Number(r.sum) });
+    return out;
+  });
 }
 
 async function countSql(where: Prisma.Sql): Promise<number> {

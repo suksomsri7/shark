@@ -312,6 +312,130 @@ try {
   }
 
 
+  const sensitive = (on: boolean) => P.memberField.updateMany({ where: { tenantId: T, systemId: SYS, objectKey: "contact", key: { in: ["phone", "email"] }, isSystem: true }, data: { sensitive: on } });
+  const { runCrmTool: tool, dispatchCrmKind } = (await import("@/lib/modules/crm/api/tools" as string)) as Any;
+  const asPerson = (n: string) => ({ tenantId: T, systemId: SYS, userId: uid[n], role: who[n]!.role, unitAccess: ["*"], permissions: who[n]!.permissions });
+
+  // ════════════════════════════ 3 ตัวเลขบริษัทที่คนเปิดเห็น ════════════════════════════
+  {
+    const coS = await mkCo({}, `ยอด ${rand}`, { ownerUserId: uid.a, teamId: TA });
+    for (const c of [cA, cH]) await companies.addContact(cx(), act("owner"), coS, { contactId: c });
+    const d1 = await copyDeal(dA, { companyId: coS, valueSatang: 100_000, kind: "OPEN" }); await copyDeal(dA, { companyId: coS, valueSatang: 5_000, kind: "WON", stageId: W.st["ชนะ"], closedAt: new Date() }); await copyDeal(dH, { companyId: coS, valueSatang: 7_777_700 });
+    const row = async (call: Call) => ((await call("GET", `/companies?take=100&q=${encodeURIComponent(`ยอด ${rand}`)}`)).data?.items as Any[])?.find((x) => x.id === coS)?.seen;
+    const [sa, so, sr, sk] = [await row(by("a")), await row(by("owner")), await row(by("ro")), await row(key(kAdmin))]; const mineS = { contactCount: 1, openDealCount: 1, openValueSatang: 100_000 }; const allS = { contactCount: 2, openDealCount: 2, openValueSatang: 7_877_700 };
+    chk("C7.2-S3.1", "รายชื่อบริษัท: จำนวนคน/ดีลเปิด/ยอดเปิด นับเฉพาะที่คนเปิดเห็น (คนและดีลของทีมอื่นไม่อยู่ในตัวเลข) · เจ้าของและคีย์ผู้ดูแลได้ทั้งหมด", same(sa, mineS) && same(sr, mineS) && same(so, allS) && same(sk, allS), { sa, so, sr, sk, d1 });
+    const [ga, go] = [await app("a", "GET", `/companies/${coS}`), await app("owner", "GET", `/companies/${coS}`)]; await sensitive(true); const gs = await app("a", "GET", `/companies/${coS}`); await sensitive(false);
+    chk("C7.2-S3.2", "บริษัทรายตัว: ยอดดีลเปิดและเบอร์คนในบริษัทเท่าที่คนเปิดเห็น · เบอร์อ่อนไหว = ปิด", ga.data?.kpis?.openValueSatang === 100_000 && go.data?.kpis?.openValueSatang === 7_877_700 && ga.data.contacts.length === 1 && ga.data.contacts[0].phone === PHONE && go.data.contacts.length === 2 && go.data.contacts.every((x: Any) => x.phone) && !leak(ga) && gs.status === 200 && !gs.text.includes(PHONE.slice(3)) && /x/.test(gs.data.contacts[0].phone), { ga: [ga.data?.kpis, ga.data?.contacts], gs: gs.data?.contacts });
+    const web = await companies.listCompanies(cx(SYS, "a"), act("a"), {}); const web3 = await companies.getCompany360(cx(SYS, "a"), act("a"), coS);
+    chk("C7.2-S3.3", "ผลของบริการที่หน้าเว็บใช้ไม่เปลี่ยนรูป (ไม่มีช่อง seen · ยอดเปิด · เบอร์)", web.items.every((x: Any) => !("seen" in x)) && !("openValueSatang" in web3.kpis) && web3.contacts.every((x: Any) => !("phone" in x)), Object.keys(web3.kpis));
+  }
+
+  // ════════════════════════════ 5 ที่เก็บเข้าคลัง ════════════════════════════
+  {
+    const [c1, cz, co1, coz] = [await mkContact({}, `คลัง ${rand}`, own), await mkContact({}, `คลังทีมอื่น ${rand}`, hid), await mkCo({}, `คลัง ${rand}`, { ownerUserId: uid.a, teamId: TA }), await mkCo({}, `คลังทีมอื่น ${rand}`, hidOwner())];
+    for (const id of [c1, cz]) await contacts.archiveContact(cx(), act("owner"), id, D); for (const id of [co1, coz]) await companies.archiveCompany(cx(), act("owner"), id, D);
+    const bad: Any[] = [];
+    for (const [base, mineId, farId, liveId] of [["/contacts", c1, cz, cA], ["/companies", co1, coz, coA]] as const) for (const sort of ["", "&sort=name", "&sort=-createdAt"]) {
+      if (base === "/companies" && !sort) continue;
+      const [plain, all, only, ow] = [await app("a", "GET", `${base}?take=100${sort}`), await app("a", "GET", `${base}?take=100&includeArchived=true${sort}`), await app("a", "GET", `${base}?take=100&archivedOnly=true${sort}`), await app("owner", "GET", `${base}?take=100&archivedOnly=true${sort}`)];
+      const has = (r: Res, id: string) => ((r.data?.items ?? []) as Any[]).some((x) => x.id === id);
+      if (has(plain, mineId) || !has(all, mineId) || !has(all, liveId) || !has(only, mineId) || has(only, liveId) || [all, only].some((r) => has(r, farId)) || !has(ow, farId) || !(only.data?.items as Any[])?.every((x) => x.archivedAt)) bad.push([base, sort, [plain, all, only, ow].map((r) => [r.status, r.data?.items?.length])]);
+    }
+    chk("C7.2-S5.1", "รายการที่เก็บเข้าคลัง: ปกติไม่โผล่ · includeArchived รวม · archivedOnly เฉพาะที่เก็บ · ของทีมอื่นยังมองไม่เห็น (ทุกทางเรียงลำดับ)", bad.length === 0, bad);
+    const back = [await app("mgr", "POST", `/contacts/${c1}/restore`, { ...D }), await app("mgr", "POST", `/companies/${co1}/restore`, { ...D })]; const after = await app("a", "GET", "/contacts?take=100&archivedOnly=true");
+    chk("C7.2-S5.2", "กู้คืนจากรายการนั้นแล้วหายจากรายการที่เก็บ", back.every((r) => r.status === 200) && !after.text.includes(c1), back.map(why));
+  }
+
+  // ════════════════════════════ 6 เพิ่มบริษัทที่ชื่อคล้ายกัน ════════════════════════════
+  {
+    const nm = `ร้านดำน้ำทะเลใต้${rand}`; const base = await mkCo({}, nm, { ownerUserId: uid.a, teamId: TA }); const far = await mkCo({}, `โรงแรมริมหาด${SECRET}`, hidOwner()); const count = () => P.crmCompany.count({ where: { tenantId: T } });
+    const post = (b: Any) => app("a", "POST", "/companies", b); const n0 = await count(); const look = await post({ name: nm, force: false }); const n1 = await count();
+    chk("C7.2-S6.1", "force: false เจอชื่อคล้ายกัน = ยังไม่เพิ่ม (created false · ไม่มีแถวใหม่) พร้อมชื่อบริษัทที่คล้าย", look.status === 200 && look.data.created === false && look.data.companyId === null && look.data.company === null && look.data.candidates.some((x: Any) => x.companyId === base && x.name === nm && x.reason === "NAME") && n1 === n0, look.data);
+    const [yes, plain, none, hiddenSame] = [await post({ name: nm, force: true }), await post({ name: nm }), await post({ name: `ไม่ซ้ำใคร ${randomBytes(6).toString("hex")}`, force: false }), await post({ name: `โรงแรมริมหาด${SECRET}`, force: false })];
+    chk("C7.2-S6.2", "force: true และไม่ส่ง force = เพิ่มพร้อม candidates เหมือนเดิม · ไม่มีที่คล้าย + force: false = เพิ่ม · ที่คล้ายแต่ของทีมอื่น = ไม่บอกว่ามี", [yes, plain].every((r) => r.data?.created === true && r.data.candidates.length > 0) && none.data?.created === true && hiddenSame.data?.created === true && hiddenSame.data.candidates.length === 0 && !hiddenSame.text.includes(far), [yes, plain, none, hiddenSame].map((r) => [r.status, r.data?.created, r.data?.candidates]));
+    const card = await tool(asPerson("a"), "crm_create_company", { name: nm, force: false }); const n2 = await count(); const said = await dispatchCrmKind({ ...asPerson("a"), proposalId: `${TAG}-co` }, card.kind, card.payload);
+    chk("C7.2-S6.3", "เลขา: การ์ดบอกว่าจะยังไม่เพิ่มถ้ามีชื่อคล้าย · กดยืนยันแล้วไม่ได้เพิ่ม = ไม่บอกว่าเรียบร้อย", /ถ้ามีบริษัทชื่อคล้ายกันจะยังไม่เพิ่ม/.test(card.summary) && !/force/.test(card.summary) && /ยังไม่ได้เพิ่ม/.test(said) && !/เรียบร้อย/.test(said) && (await count()) === n2, { s: card.summary, said });
+  }
+
+  // ════════════════════════════ 7 ความยินยอม ════════════════════════════
+  {
+    const c = await mkContact({}, `ยินยอม ${rand}`, own); const view = async (n: string, id: string) => (await app(n, "GET", `/contacts/${id}`)).data?.consent; const ch = (v: Any, k: string) => { const x = v?.channels?.find((y: Any) => y.channel === k); return { granted: x?.granted, at: x?.at }; };
+    const v0 = await view("a", c); await app("a", "PUT", `/contacts/${c}/opt-out`, { optOut: true, source: "STAFF" }); const v1 = await view("a", c); await app("a", "PUT", `/contacts/${c}/opt-out`, { optOut: false, source: "STAFF" }); const v2 = await view("a", c);
+    chk("C7.2-S7.1", "ลูกค้ารายคนบอกแถวข่าวสารล่าสุด (มี/ไม่มี · ที่มา · เวลา): ไม่เคย = null · ขอไม่รับ = false · กลับมารับ = true", v0?.marketing === null && v1?.marketing?.granted === false && v1.marketing.source === "STAFF" && !!v1.marketing.at && v2?.marketing?.granted === true && v2.marketing.at > v1.marketing.at, [v0?.marketing, v1?.marketing, v2?.marketing]);
+    const story = async (n: string, id: string, k: string, rowsOf: () => Promise<number>) => {
+      const put = (granted: boolean, expected?: Any) => app(n, "PUT", `/contacts/${id}/consents`, { channel: k, granted, ...(expected ? { expected } : {}) });
+      const e0 = ch(await view(n, id), k); const first = await put(true, e0); const e1 = ch(await view(n, id), k); const off = await put(false, e1); const on = await put(true, { granted: false, at: off.data?.at }); const r0 = await rowsOf();
+      // คำขอเก่าที่ค้างในเครือข่ายมาถึงทีหลัง: ค่าเดิมเท่ากับค่าปัจจุบัน (ยินยอม) แต่คนละครั้ง
+      const late = await put(false, e1); const late2 = await put(true, e0); const r1 = await rowsOf(); const now = ch(await view(n, id), k); const race = await Promise.all([put(false, now), put(false, now)]); const old = await put(true);
+      return { ok: e0.granted === null && [first, off, on, old].every((r) => r.status === 200 && r.data.at) && first.data.at === e1.at && [late, late2].every((r) => r.status === 409 && r.code === "state_conflict" && r.hint === "current: granted") && r0 === r1 && now.granted === true && race.map((r) => r.status).sort().join() === "200,409", d: { e0, e1, s: [first, off, on, late, late2, ...race, old].map((r) => ({ ...why(r), h: r.hint, at: r.data?.at })), r0, r1, now } };
+    };
+    const crm = await story("a", c, "EMAIL", () => P.crmContactConsent.count({ where: { contactId: c } }));
+    chk("C7.2-S7.2", "ความยินยอมพร้อม expected (ค่า + เวลาที่เห็น): ตรง = บันทึก · คำขอเก่าที่มาถึงทีหลังแม้ค่าบังเอิญเท่ากัน = 409 ไม่มีแถวใหม่ · ยิงพร้อมกัน = ได้ทางเดียว · ไม่ส่ง expected = เหมือนเดิม", crm.ok, crm.d);
+    const memId = (await contactOf(cM)).memberCustomerId as string; const mem = await story("mgr", cM, "LINE", async () => (await P.memberConsent.findFirst({ where: { customerId: memId, channel: "LINE" } }))?.updatedAt?.getTime() ?? 0);
+    chk("C7.2-S7.3", "ลูกค้าที่ผูกสมาชิก: กติกาเดียวกันที่ความยินยอมของสมาชิก · ไม่มีแถวฝั่ง CRM · มีบันทึกตรวจสอบของสมาชิก", mem.ok && (await P.crmContactConsent.count({ where: { contactId: cM, channel: "LINE" } })) === 0 && (await P.auditLog.count({ where: { tenantId: T, action: "member.privacy.consent", targetId: memId } })) >= 4, mem.d);
+    const card = await tool(asPerson("mgr"), "crm_set_contact_consent", { contactId: c, channel: "SMS", granted: true, expected: { granted: null } });
+    chk("C7.2-S7.4", "เลขา: การ์ดความยินยอมบอกเงื่อนไขเป็นไทย เป้าหมายจริงมาก่อนค่าที่พิมพ์ · คำตอบถึงผู้เรียกไม่มีชื่อลูกค้า", card.mode === "propose" && /บันทึกเฉพาะเมื่อสถานะยังเป็น "ยังไม่เคยบันทึก"/.test(card.summary) && card.summary.split("\n")[1]?.includes(`ยินยอม ${rand}`) && !card.publicHead.includes(rand) && !/expected/.test(card.summary), card);
+  }
+
+  // ════════════════════════════ 8 กระดาน ════════════════════════════
+  {
+    const w8 = await world(T, SYS, "owner", "กระดาน"); await P.crmPipeline.update({ where: { id: W.p }, data: { isDefault: true } }); const q = `?pipelineId=${w8.p}`;
+    const month0 = new Date(Date.UTC(new Date(Date.now() + 7 * 3_600_000).getUTCFullYear(), new Date(Date.now() + 7 * 3_600_000).getUTCMonth(), 1) - 7 * 3_600_000);
+    const mk = (from: string, x: Any) => copyDeal(from, { pipelineId: w8.p, stageId: w8.st["เริ่ม"], kind: "OPEN", companyId: null, ...x }); const won = { kind: "WON", stageId: w8.st["ชนะ"] };
+    const o1 = await mk(dA, { valueSatang: 1_000 }); await mk(dA, { valueSatang: 2_000, stageId: w8.st["เสนอ"] }); await mk(dH, { valueSatang: 500_000 });
+    const w1 = await mk(dA, { ...won, valueSatang: 70, wonValueSatang: 90, closedAt: new Date(month0.getTime() + 1000) }); await mk(dA, { ...won, valueSatang: 7, wonValueSatang: null, closedAt: new Date() }); await mk(dA, { ...won, valueSatang: 40_000, closedAt: new Date(month0.getTime() - 1000) }); await mk(dH, { ...won, valueSatang: 600_000, closedAt: new Date() });
+    const [a1, ow, only] = [await app("a", "GET", `/deals/board${q}`), await app("owner", "GET", `/deals/board${q}`), await app("owner", "GET", `/deals/board${q}&owner=${uid.b}`)];
+    chk("C7.2-S8.1", "กระดานมียอดดีลเปิดทั้งสาย + ยอดชนะเดือนนี้ (ปฏิทินไทย · มูลค่าที่ชนะ) เท่าที่คนเปิดเห็น · ตัวกรองมีผลกับยอดด้วย · เดือนก่อนไม่นับ", same(a1.data?.totals, { openCount: 2, openSumSatang: 3_000, wonThisMonthCount: 2, wonThisMonthSatang: 97 }) && same(ow.data?.totals, { openCount: 3, openSumSatang: 503_000, wonThisMonthCount: 3, wonThisMonthSatang: 600_097 }) && same(only.data?.totals, { openCount: 1, openSumSatang: 500_000, wonThisMonthCount: 1, wonThisMonthSatang: 600_000 }), [a1.data?.totals, ow.data?.totals, only.data?.totals]);
+    const hidden = await mkAct({}, `ลับของเพื่อน ${rand}`, { dealId: o1, owner: uid.b, type: "TASK" }); await P.crmActivity.update({ where: { id: hidden }, data: { dueAt: new Date(day(-5)) } });
+    const late = await mkAct({}, `ช้ากว่า ${rand}`, { dealId: o1, owner: uid.a }); await P.crmActivity.update({ where: { id: late }, data: { dueAt: new Date(day(3)) } }); const near = await mkAct({}, `นัดใกล้ ${rand}`, { dealId: o1, owner: uid.a, type: "MEETING" }); await P.crmActivity.update({ where: { id: near }, data: { dueAt: null, startAt: new Date(day(1)), doneAt: null } });
+    const card = (r: Res, id: string) => ((r.data?.columns ?? []) as Any[]).flatMap((x) => x.cards).find((x: Any) => x.id === id); const [b2, b3, li] = [await app("a", "GET", `/deals/board${q}`), await app("owner", "GET", `/deals/board${q}`), await app("a", "GET", `/deals${q}&take=100`)]; const inList = (id: string) => (li.data?.items as Any[]).find((x) => x.id === id);
+    chk("C7.2-S8.2", "การ์ดมีวันที่ปิด + งานนัดถัดไปที่เร็วสุดเท่าที่คนเปิดเห็น (กระดานและรายการเหมือนกัน) · งานของเพื่อนไม่หลุด · เจ้าของเห็นงานนั้น", card(b2, o1)?.nextActivity?.id === near && card(b2, o1).nextActivity.type === "MEETING" && !b2.text.includes("ลับของเพื่อน") && card(b3, o1)?.nextActivity?.id === hidden && card(b2, o1).closedAt === null && !!card(b2, w1)?.closedAt && same(inList(o1)?.nextActivity, card(b2, o1).nextActivity) && inList(w1)?.closedAt === card(b2, w1).closedAt && inList(w1)?.nextActivity === null, { a: card(b2, o1), o: card(b3, o1)?.nextActivity, w: card(b2, w1) });
+    const base = Object.fromEntries(Object.entries((await P.crmDeal.findUnique({ where: { id: o1 } })) as Any).filter(([k, v]) => k !== "id" && v !== null)); const t0 = new Date();
+    await P.crmDeal.createMany({ data: Array.from({ length: 75 }, (_, i) => ({ ...base, stageId: w8.st["เสนอ"], title: `ยาว ${i}`, stageEnteredAt: new Date(t0.getTime() - Math.floor(i / 10) * 1000) })) });
+    const b4 = await app("a", "GET", `/deals/board${q}`); const col = (b4.data?.columns as Any[]).find((x) => x.stageId === w8.st["เสนอ"]); const got = new Set<string>(col.cards.map((x: Any) => x.id)); let cur = col.nextCursor as string | null, dup = 0, pages = 0;
+    while (cur && pages < 5) { const r = await app("a", "GET", `/deals${q}&stage=${w8.st["เสนอ"]}&sort=-stageEnteredAt&take=10&cursor=${cur}`); for (const x of (r.data?.items ?? []) as Any[]) { if (got.has(x.id)) dup++; got.add(x.id); } cur = r.data?.nextCursor ?? null; pages++; }
+    chk("C7.2-S8.3", "ขั้นที่เกิน 60 ใบ: โหลดต่อด้วย nextCursor ของคอลัมน์ได้ครบ ไม่ซ้ำ ไม่ตกหล่น (เวลาเข้าขั้นเท่ากันหลายใบ) · ขั้นที่ไม่เกิน = null", col.count === 76 && col.cards.length === 60 && got.size === 76 && dup === 0 && pages === 2 && (b4.data.columns as Any[]).filter((x) => x.count <= 60).every((x) => x.nextCursor === null), { n: col.count, c: col.cards.length, got: got.size, dup, pages });
+  }
+
+  // ════════════════════════════ 11 แก้รายการพร้อม expected + คำขอที่ค้าง ════════════════════════════
+  const policy = async (entityType: string) => { const p = await P.approvalPolicy.create({ data: { tenantId: T, name: `${entityType} ${rand}`, entityType, active: true } }); await P.approvalStep.create({ data: { tenantId: T, policyId: p.id, order: 1, approverRole: "OWNER" } }); };
+  const asks = (id: string, entityType: string) => P.approvalRequest.findMany({ where: { tenantId: T, entityType, entityId: { startsWith: `${id}:` } }, orderBy: { createdAt: "asc" } }) as Promise<Any[]>;
+  {
+    await policy("crm.discount"); const d1 = await copyDeal(dA, { valueSatang: 0 }); const line = (n: number, discountBp = 0) => ({ lines: [{ name: "คอร์ส", qty: n, unitPriceSatang: 1_000, discountBp }] }); const put = (n: string, b: Any) => app(n, "PUT", `/deals/${d1}/lines`, b); const get = async (n = "a") => (await app(n, "GET", `/deals/${d1}`)).data; const rowOf = async () => { const x = (await P.crmDeal.findUnique({ where: { id: d1 }, include: { lines: true } })) as Any; return [x.valueSatang, x.lines.map((l: Any) => String(l.qty)), x.pendingApprovalRequestId]; };
+    const g0 = await get(); await app("a", "PATCH", `/deals/${d1}`, { title: `ชื่อใหม่ ${rand}` }); const g1 = await get(); const r1 = await put("a", { ...line(2), expected: g0.linesRev }); const before = await rowOf(); const r2 = await put("ax", { ...line(9), expected: g0.linesRev }); const r3 = await put("ax", { ...line(9, 5_000), expected: g0.linesRev }); const g2 = await get();
+    chk("C7.2-S11.1", "ตั้งรายการพร้อม expected: แก้ชื่อดีลไม่ทำให้รหัสเปลี่ยน · มีคนแก้รายการแล้ว = 409 พร้อมรหัสปัจจุบัน ไม่เขียน · ส่วนลดเกินเพดานด้วยรหัสเก่า = 409 และไม่มีคำขออนุมัติเกิด", typeof g0.linesRev === "string" && g0.linesRev === g1.linesRev && r1.status === 200 && [r2, r3].every((r) => r.status === 409 && r.code === "state_conflict" && r.hint === `current: ${g2.linesRev}`) && same(before, await rowOf()) && (await asks(d1, "crm.discount")).length === 0, [r1, r2, r3].map((r) => ({ ...why(r), h: r.hint })));
+    const ask = await put("a", { ...line(3, 5_000), expected: g2.linesRev }); const g3 = await get("ax"); const over = await put("ax", { ...line(1), expected: g2.linesRev }); const req = (await asks(d1, "crm.discount"))[0]; const ap = g3.approvals?.[0];
+    chk("C7.2-S11.2", "มีคำขอส่วนลดค้าง: ดีลบอกใบที่รอ (ใครขอ) ไม่บอกรายการ/ตัวเลข · คนที่เปิดดูก่อนยื่น บันทึกทับไม่ได้ (409) คำขอยังอยู่", ask.status === 409 && ask.code === "approval_required" && g3.approvals?.length === 1 && ap.kind === "DISCOUNT" && ap.status === "PENDING" && ap.requestId === req?.id && ap.byName === who.a!.name && ap.toOwnerUserId === null && !JSON.stringify(g3.approvals).includes("1000") && over.status === 409 && over.code === "state_conflict" && (await rowOf())[2] === req.id && req.status === "PENDING", { ask: why(ask), ap: g3.approvals, over: why(over) });
+    await P.approvalRequest.update({ where: { id: req.id }, data: { status: "REJECTED" } }); const { applyDiscountDecision } = deals; await applyDiscountDecision({ tenantId: T, requestId: req.id, entityId: req.entityId, approved: false }); const g4 = await get();
+    const race = await Promise.all([put("a", { ...line(4), expected: g4.linesRev }), put("ax", { ...line(5), expected: g4.linesRev })]); const plain = await put("a", line(6));
+    chk("C7.2-S11.3", "คำขอไม่ผ่าน: ดีลบอกว่าไม่ผ่าน · สองคนบันทึกพร้อมกันด้วยรหัสเดียวกัน = สำเร็จคนเดียว · ไม่ส่ง expected = ทับได้เหมือนเดิม", g4.approvals?.[0]?.status === "REJECTED" && race.map((r) => r.status).sort().join() === "200,409" && plain.status === 200 && (await rowOf())[0] === 6_000, { a: g4.approvals, race: race.map(why), plain: why(plain) });
+    const card = await tool(asPerson("ax"), "crm_set_deal_lines", { dealId: d1, ...line(1), expected: g4.linesRev });
+    chk("C7.2-S11.4", "เลขา: การ์ดตั้งรายการบอกเงื่อนไขเป็นไทย ไม่มีรหัสดิบ", card.mode === "propose" && /บันทึกเฉพาะเมื่อรายการยังไม่ถูกแก้/.test(card.summary) && !card.summary.includes(g4.linesRev) && !/expected/.test(card.summary), card);
+  }
+
+  // ════════════════════════════ 12 คำขอโอนใบเดียว ════════════════════════════
+  {
+    await policy("crm.reassign"); await P.membership.updateMany({ where: { userId: uid.v, tenantId: T }, data: { permissions: { ...ALLK, "crm._maxReassignPerDay": 0 } } });
+    const d1 = await copyDeal(dA, { ownerUserId: uid.v }); const give = (n: string, to: string) => app(n, "PUT", `/deals/${d1}/owner`, { ownerUserId: uid[to] }); const idOf = (r: Res) => /approvalRequestId=(\S+)/.exec(r.hint ?? "")?.[1];
+    const first = await Promise.all([give("v", "b"), give("v", "b"), give("v", "b")]); const again = await give("v", "b"); const n1 = (await asks(d1, "crm.reassign")).length; const g = (await app("a", "GET", `/deals/${d1}`)).data;
+    chk("C7.2-S12.1", "โอนเกินเพดานซ้ำด้วยรหัสกันซ้ำใหม่ (พร้อมกัน 3 + ตามหลัง 1) = คำขอใบเดิมใบเดียว และข้อความบอกว่าไม่ได้ส่งใหม่ · ดีลบอกคำขอโอนที่ค้างว่าถึงใคร", [...first, again].every((r) => r.status === 409 && r.code === "approval_required" && idOf(r) === idOf(again)) && !!idOf(again) && n1 === 1 && /ไม่ได้ส่งใหม่/.test(again.msg ?? "") && g?.approvals?.length === 1 && g.approvals[0].kind === "REASSIGN" && g.approvals[0].status === "PENDING" && g.approvals[0].toOwnerUserId === uid.b && g.approvals[0].ownerName === who.b!.name && g.approvals[0].byUserId === uid.v && g.deal.ownerUserId === uid.v, { r: [...first, again].map((r) => ({ ...why(r), h: r.hint })), n1, a: g?.approvals });
+    const other = await give("v", "lead"); const rejected = idOf(again)!; await P.approvalRequest.update({ where: { id: rejected }, data: { status: "REJECTED" } }); const renew = await give("v", "b"); const rows = await asks(d1, "crm.reassign"); const pend = await P.auditLog.count({ where: { tenantId: T, targetId: d1, action: "crm.deal.reassign.pending" } });
+    chk("C7.2-S12.2", "ผู้รับคนละคน = คำขอคนละใบ · ใบที่ไม่ผ่านแล้วไม่ถูกใช้ซ้ำ (ขอใหม่ได้) · ทุกคำขอมีแถวบันทึกที่จำผู้รับไว้", idOf(other) !== rejected && idOf(renew) !== rejected && idOf(renew) !== idOf(other) && rows.length === 3 && pend === 3, { n: rows.length, pend });
+    const me = { ...act("v"), permissions: { ...ALLK, "crm._maxReassignPerDay": 0 } }; const web = async () => deals.reassignDeal(cx(SYS, "v"), me, d1, { ownerUserId: uid.b }).then(() => "ok", (e: Any) => e.approvalRequestId as string); const [x, y] = [await web(), await web()];
+    chk("C7.2-S12.3", "บริการแบบที่หน้าเว็บเรียก (ไม่ส่งธง) ยังยื่นใบใหม่ทุกครั้งเหมือนเดิม", !!x && x !== y && (await asks(d1, "crm.reassign")).length === 5, [x, y]);
+    await P.membership.updateMany({ where: { userId: uid.v, tenantId: T }, data: { permissions: ALLK } });
+  }
+
+  // ════════════════════════════ 14 คำว่า pipeline · 9 ที่มา ════════════════════════════
+  {
+    const { salesLineWord } = (await import("@/lib/modules/crm/api/http-errors" as string)) as Any; const dn = await copyDeal(dA); const dw = await copyDeal(dA, { kind: "WON", stageId: W.st["ชนะ"], closedAt: new Date() });
+    const e = [await app("ax", "PUT", `/deals/${dn}/pipeline`, { pipelineId: P2 }), await app("mgr", "PUT", `/deals/${dw}/pipeline`, { pipelineId: P2 }), await app("mgr", "PUT", `/deals/${dn}/pipeline`, { pipelineId: `none${rand}` }), await app("a", "PUT", `/deals/${dn}/stage`, { stageId: W2.st["เสนอ"] }), await app("mgr", "PUT", `/deals/${dn}/stage`, { stageId: ((await P.crmStage.findFirst({ where: { pipelineId: P2 } })) as Any).id })];
+    const web = await deals.changePipeline(cx(SYS, "ax"), act("ax"), dn, { pipelineId: P2 }).then(() => "", (x: Any) => x.message as string); const labels = CRM_OPS.filter((o) => /pipeline/i.test(o.label)).map((o) => o.id);
+    chk("C7.2-S14.1", "ข้อความผิดพลาดและชื่อคำสั่งทางแอป/API ไม่มีคำว่า pipeline (ใช้ สายงานขาย) · ชื่อที่ร้านตั้งในเครื่องหมายคำพูดไม่ถูกแก้ · ข้อความของหน้าเว็บเหมือนเดิม", e.every((r) => r.status >= 400 && r.status < 500 && !/pipeline/i.test(r.msg ?? "")) && e.filter((r) => /สายงานขาย/.test(r.msg ?? "")).length >= 3 && /pipeline/.test(web) && labels.length === 0 && salesLineWord('ย้ายไป "Pipeline A" ข้าม pipeline ไม่ได้') === 'ย้ายไป "Pipeline A" ข้ามสายงานขายไม่ได้', { e: e.map(why), web, labels });
+    const nc = await app("a", "POST", "/contacts", { firstName: `ที่มา ${rand}`, phone: `08${String(10_000_000 + (parseInt(rand, 16) % 80_000_000))}` }); const nd = await app("a", "POST", "/deals", { pipelineId: W.p, contactId: nc.data?.contactId, title: `ที่มา ${rand}` }); const cv = await app("mgr", "POST", `/contacts/${nc.data?.contactId}/convert`, { deal: { pipelineId: W.p, title: `แปลง ${rand}` } }); const rows = (await P.crmDeal.findMany({ where: { id: { in: [nd.data?.dealId, cv.data?.dealId] } } })) as Any[];
+    chk("C7.2-S9.1", "ที่มาทางแอป: ลูกค้า = CRM · ดีลเปิดเอง = ไม่ระบุ · ดีลจากการแปลง = ที่มาของลูกค้า (ไม่มีเส้นไหนเป็น API)", (await contactOf(nc.data?.contactId)).sourceKind === "CRM" && rows.find((x) => x.id === nd.data.dealId)?.sourceKind === null && rows.find((x) => x.id === cv.data.dealId)?.sourceKind === "CRM" && (await P.crmDeal.count({ where: { tenantId: T, sourceKind: "API" } })) === (await P.auditLog.count({ where: { tenantId: T, action: "crm.api.deals.create", actorType: "API_KEY" } })), { nc: why(nc), nd: why(nd), cv: why(cv), rows: rows.map((x) => x.sourceKind) });
+  }
+
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("c2b")).slice(0, 3).join(" ")}` : String(e));
 } finally {

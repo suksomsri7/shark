@@ -67,7 +67,7 @@ const pipelineCreate = defineCrmOp({
   kind: "write",
   action: "crm.settings.manage",
   summary: "Create a pipeline with its stages in order (at least one OPEN stage; WON and LOST stages are added when missing).",
-  label: "สร้าง pipeline",
+  label: "สร้างสายงานขาย",
   tool: { name: "crm_create_pipeline", hint: "Use to set up a new sales pipeline (for example one per product line). Needs a human to confirm." },
   input: z.object({ name: z.string().trim().min(1).max(60), stages: z.array(stageIn).min(1).max(30), isDefault: z.boolean().nullable().optional() }).strict(),
   test: "C6.0-S2",
@@ -84,7 +84,7 @@ const pipelineUpdate = defineCrmOp({
   kind: "write",
   action: "crm.settings.manage",
   summary: "Rename a pipeline, make it the default, or set the stage deals move to when the customer accepts or rejects the quotation (a stage of this pipeline; null = do not move).",
-  label: "แก้ pipeline",
+  label: "แก้สายงานขาย",
   tool: { name: "crm_update_pipeline", hint: "Use to rename a pipeline or make it the default (ids from crm_pipelines). Needs a human to confirm." },
   input: z
     .object({

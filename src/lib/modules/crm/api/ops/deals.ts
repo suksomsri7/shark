@@ -7,9 +7,11 @@
 
 import { z } from "zod";
 import { actorVia } from "@/lib/api/actor";
+import type { ApiActor } from "@/lib/api/actor";
+import * as activities from "../../activities";
 import * as deals from "../../deals";
 import * as pipelines from "../../pipelines";
-import { DEAL_SORTS, FORECAST_CATEGORIES, FORECAST_GROUPS } from "../../deals-shared";
+import { DEAL_SORTS, FORECAST_CATEGORIES, FORECAST_GROUPS, type DealCardDto } from "../../deals-shared";
 import { crmActorOf, crmCtxOf } from "../actor";
 import { approvalRequired } from "../http-errors";
 import * as contacts from "../../contacts";
@@ -42,6 +44,12 @@ const listQuery = z
   })
   .strict();
 
+/** native C2b ▸ การ์ดดีลที่ออกทาง REST/แอป/เลขา: เพิ่มงานนัดถัดไปที่ผู้เรียกเห็น (`deals.list` · `deals.stale.list` · `deals.board`) ◂ */
+export async function withNextActivity<T extends DealCardDto>(actor: ApiActor, cards: T[]) {
+  const next = await activities.nextOfDeals(crmCtxOf(actor), crmActorOf(actor), cards.map((x) => x.id));
+  return cards.map((x) => ({ ...x, nextActivity: next.get(x.id) ?? null }));
+}
+
 const list = defineCrmOp({
   id: "deals.list",
   method: "GET",
@@ -56,7 +64,7 @@ const list = defineCrmOp({
   async handler({ actor, input }) {
     const { take: n, stale, ...rest } = input;
     const r = await deals.listDeals(crmCtxOf(actor), crmActorOf(actor), { ...rest, stale: stale === undefined ? null : isOn(stale), pageSize: n ?? 50 });
-    return { items: r.items, nextCursor: r.nextCursor };
+    return { items: await withNextActivity(actor, r.items), nextCursor: r.nextCursor };
   },
 });
 
@@ -66,14 +74,22 @@ const board = defineCrmOp({
   path: "/deals/board",
   kind: "read",
   action: "crm.deal.read",
-  summary: "The pipeline board: one column per stage with count, total and weighted value, and the deal cards in it.",
+  summary: "The pipeline board: one column per stage with count, total and weighted value, and the newest 60 deal cards. totals has the open deals and the deals won this month (Thai calendar), with the same filters and visibility. For the rest of a column: GET /deals?pipelineId=&stage=&sort=-stageEnteredAt&cursor=<column nextCursor>.",
   label: "กระดานดีล",
   input: z.object({ pipelineId: idStr.optional(), owner: text(64).optional(), team: text(64).optional(), q: text(100).optional() }).strict(),
   tool: { name: "crm_pipeline_summary", hint: "Use to answer how the pipeline looks: deals per stage, totals and which deals are where." },
   test: "C1.10-X2.4",
   async handler({ actor, input }) {
     const r = await deals.getBoard(crmCtxOf(actor), crmActorOf(actor), input);
-    return { ...r, viewerCan: await boardCan(actor, r.pipeline.id) };
+    const [won, viewerCan, cards] = await Promise.all([
+      deals.wonThisMonth(crmCtxOf(actor), crmActorOf(actor), input),
+      boardCan(actor, r.pipeline.id),
+      withNextActivity(actor, r.columns.flatMap((x) => x.cards)).then((all) => new Map(all.map((x) => [x.id, x]))),
+    ]);
+    const columns = r.columns.map((x) => ({ ...x, cards: x.cards.map((y) => cards.get(y.id)!), nextCursor: x.count > x.cards.length ? (x.cards.at(-1)?.id ?? null) : null }));
+    const open = r.columns.filter((x) => x.kind === "OPEN");
+    const sum = (k: "count" | "sumSatang") => open.reduce((n, x) => n + x[k], 0);
+    return { ...r, columns, totals: { openCount: sum("count"), openSumSatang: sum("sumSatang"), wonThisMonthCount: won.count, wonThisMonthSatang: won.sumSatang }, viewerCan };
   },
 });
 
@@ -108,8 +124,8 @@ const get = defineCrmOp({
   test: "C1.10-S6.2",
   async handler({ actor, params }) {
     const r = await deals.getDeal360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
-    const [phones, viewerCan] = await Promise.all([phonesFor(actor, [r.contact.id]), dealCan(actor, r.deal.kind)]);
-    return { ...r, contact: { ...r.contact, phone: phones.get(r.contact.id) ?? null }, viewerCan };
+    const [phones, viewerCan, approvals] = await Promise.all([phonesFor(actor, [r.contact.id]), dealCan(actor, r.deal.kind), deals.dealApprovals(crmCtxOf(actor), crmActorOf(actor), r.deal.id)]);
+    return { ...r, contact: { ...r.contact, phone: phones.get(r.contact.id) ?? null }, approvals, viewerCan };
   },
 });
 
@@ -242,7 +258,7 @@ const reassign = defineCrmOp({
   async handler({ actor, params, input }) {
     assertOwnerInFilter(actor, input.ownerUserId);
     const teamId = teamInFilter(actor, input.teamId ?? null);
-    const deal = await deals.reassignDeal(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { ...input, ...(teamId !== undefined ? { teamId } : {}) });
+    const deal = await deals.reassignDeal(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { ...input, ...(teamId !== undefined ? { teamId } : {}) }, { reusePending: actor.kind === "user" }); // native C2b ▸ คน (แอป · กดยืนยันข้อเสนอ): คำขอเดิมที่ยังรอ = ใบเดิม · คีย์ API = เดิม ◂
     return { dealId: deal.id, deal };
   },
 });
@@ -253,13 +269,13 @@ const setLines = defineCrmOp({
   path: "/deals/{id}/lines",
   kind: "write",
   action: "crm.deal.lines",
-  summary: "Replace the product lines of a deal; the deal value is recalculated. A discount above the shop's cap waits for approval (409 approval_required).",
+  summary: "Replace the product lines of a deal; the deal value is recalculated. A discount above the shop's cap waits for approval (409 approval_required). With expected (linesRev of the deal as last read) lines, discount or a pending approval changed by someone else answer 409 state_conflict and nothing is saved.",
   label: "ตั้งรายการสินค้าในดีล",
   tool: { name: "crm_set_deal_lines", hint: "Replaces the product lines of a deal (prices in satang); read the deal with crm_deal_360 first and send the full list. Needs a human to confirm." },
-  input: z.object({ lines: z.array(line).max(200), discountBp: z.number().int().min(0).max(10_000).nullable().optional() }).strict(),
+  input: z.object({ lines: z.array(line).max(200), discountBp: z.number().int().min(0).max(10_000).nullable().optional(), expected: z.string().min(1).max(64).optional() }).strict(),
   test: "C1.10-S4.2",
-  async handler({ actor, params, input }) {
-    const r = await deals.setLines(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input);
+  async handler({ actor, params, input: { expected, ...input } }) {
+    const r = await deals.setLines(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input, { expected });
     if (r.status === "APPROVAL_REQUIRED") {
       // ไม่มีอะไรถูกใช้จริง — รายการรออยู่ใน pendingLines จนกว่าสายอนุมัติ crm.discount จะตัดสิน
       throw approvalRequired("ส่วนลดเกินเพดานของร้าน — ส่งคำขออนุมัติแล้ว รายการสินค้าจะมีผลเมื่ออนุมัติ", r.approvalRequestId);
@@ -309,7 +325,7 @@ const pipelinesList = defineCrmOp({
   kind: "read",
   action: "crm.deal.read",
   summary: "The pipelines of this CRM system with their stages (id, name, kind, probability, requirements) and open deal counts.",
-  label: "pipeline และขั้น",
+  label: "สายงานขายและขั้น",
   tool: { name: "crm_pipelines", hint: "Read the pipelines and their stages (ids, order, win probability) before moving deals or changing stages." },
   input: z.object({ includeArchived: flag }).strict(),
   test: "C1.10-S0.3",

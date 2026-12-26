@@ -963,6 +963,26 @@ export async function listActivities(ctx: ActivitiesCtx, actor: MemberActor, inp
   return { items: await enrich(ctx, a, page), nextCursor: rows.length > pageSize && last ? encodeCursor(last[key], last.id) : null };
 }
 
+export type NextActivity = { id: string; type: ActivityType; title: string; at: string };
+const NEXT_SCAN_MAX = 5_000;
+/** native C2b ▸ งาน/นัดที่ค้างอยู่และกำหนดเร็วที่สุดของแต่ละดีล เท่าที่ actor เห็น (รวมที่เลยกำหนด · ไม่มีกำหนด = ไม่นับ · โน้ตไม่ใช่งาน) ◂ */
+export async function nextOfDeals(ctx: ActivitiesCtx, actor: MemberActor, dealIds: readonly string[]): Promise<Map<string, NextActivity>> {
+  const out = new Map<string, NextActivity>();
+  if (dealIds.length === 0) return out;
+  const { a } = await enter(ctx, actor);
+  const rows = await prisma.crmActivity.findMany({
+    where: { AND: [await activityWhere(ctx, a), { dealId: { in: [...dealIds] } }, statusFilter("pending", Date.now()), { OR: [{ dueAt: { not: null } }, { startAt: { not: null } }] }] },
+    select: { id: true, type: true, title: true, dealId: true, dueAt: true, startAt: true },
+    orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { startAt: "asc" }, { id: "asc" }],
+    take: NEXT_SCAN_MAX,
+  });
+  for (const r of rows) {
+    const at = (r.dueAt ?? r.startAt)!.toISOString();
+    if (at < (out.get(r.dealId!)?.at ?? "~")) out.set(r.dealId!, { id: r.id, type: r.type as ActivityType, title: r.title, at });
+  }
+  return out;
+}
+
 type SortKey = "dueAt" | "doneAt" | "createdAt";
 type Cursor = { at: Date | null; id: string };
 

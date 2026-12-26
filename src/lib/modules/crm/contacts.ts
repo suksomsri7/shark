@@ -1719,7 +1719,8 @@ async function listWhere(ctx: ContactsCtx, actor: MemberActor, input: ContactLis
 async function listWhereFrom(ctx: ContactsCtx, actor: MemberActor, flt: ContactListInput): Promise<Prisma.CrmContactWhereInput> {
   // AUDIT-CLASS X1: ขอบเขตผ่าน contactWhere เสมอ · ผู้ติดต่อที่ถูกรวมไม่โผล่ (แถวคงอยู่เป็นประวัติ)
   const AND: Prisma.CrmContactWhereInput[] = [await contactWhere(ctx, actor), { mergedIntoId: null }];
-  if (!flt.includeArchived) AND.push({ archivedAt: null });
+  if (flt.archivedOnly) AND.push({ archivedAt: { not: null } }); // native C2b ◂
+  else if (!flt.includeArchived) AND.push({ archivedAt: null });
   const q = str(flt.q)?.slice(0, 100);
   if (q) {
     const digits = q.replace(/\D/g, "");
@@ -1784,7 +1785,8 @@ const shownNameSql = (c: string, col: "name" | "firstName" | "lastName", v: stri
 async function listSqlWhere(ctx: ContactsCtx, actor: MemberActor, flt: ContactListInput, c = "c"): Promise<Prisma.Sql> {
   const A = Prisma.raw(c);
   const AND: Prisma.Sql[] = [await visibleContactSql(ctx, actor, c), Prisma.sql`${A}."mergedIntoId" IS NULL`];
-  if (!flt.includeArchived) AND.push(Prisma.sql`${A}."archivedAt" IS NULL`);
+  if (flt.archivedOnly) AND.push(Prisma.sql`${A}."archivedAt" IS NOT NULL`); // native C2b ◂
+  else if (!flt.includeArchived) AND.push(Prisma.sql`${A}."archivedAt" IS NULL`);
   const q = str(flt.q)?.slice(0, 100);
   if (q && namesOnly(actor)) {
     AND.push(orSql(thaiSearchVariants(q).flatMap((v) => [shownNameSql(c, "name", v), shownNameSql(c, "firstName", v), shownNameSql(c, "lastName", v)])));

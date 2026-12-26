@@ -47,6 +47,11 @@ function thai(m: unknown): string | null {
   return typeof m === "string" && /[ก-๙]/.test(m) ? m : null;
 }
 
+/** native C2b ▸ ข้อความถึงผู้ใช้ทาง API/แอปใช้คำว่า "สายงานขาย" — ชื่อที่ร้านตั้งเอง (อยู่ในเครื่องหมายคำพูด) ไม่ถูกแก้ · ข้อความของหน้าเว็บอยู่ในบริการ ไม่แตะ ◂ */
+export function salesLineWord(th: string): string {
+  return th.split('"').map((s, i) => (i % 2 ? s : s.replace(/ ?pipeline ?/gi, "สายงานขาย"))).join('"');
+}
+
 function codeOf(e: unknown): string | null {
   if (typeof e !== "object" || e === null) return null;
   const c = (e as { code?: unknown }).code;
@@ -66,7 +71,8 @@ function codeOf(e: unknown): string | null {
  */
 export function toCrmApiError(e: unknown): unknown {
   if (e instanceof ApiError) return e;
-  const th = thai(e instanceof Error ? e.message : null);
+  const raw = thai(e instanceof Error ? e.message : null);
+  const th = raw && salesLineWord(raw);
   const code = codeOf(e);
   if (!th || !code) return e;
   switch (code) {

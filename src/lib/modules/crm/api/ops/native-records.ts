@@ -118,15 +118,15 @@ const consentSet = defineCrmOp({
   path: "/contacts/{id}/consents",
   kind: "write",
   action: "crm.contact.update",
-  summary: "Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403).",
+  summary: "Record that the contact gives (granted: true) or withdraws consent for one channel (EMAIL, LINE, SMS ...). Every change is kept as evidence. A contact linked to a member is written to the membership consent, which CRM API keys may not change (403). With expected (granted and at of this channel as last read in contacts.get) a newer record answers 409 state_conflict and nothing is saved.",
   label: "ตั้งความยินยอมรายช่องทาง",
-  input: z.object({ channel: text(40).min(1), granted: z.boolean() }).strict(),
+  input: z.object({ channel: text(40).min(1), granted: z.boolean(), expected: z.object({ granted: z.boolean().nullable(), at: isoDate.nullable().optional() }).strict().optional() }).strict(),
   test: "C7.1-S11.3",
   tool: { name: "crm_set_contact_consent", hint: "Use only when the customer has said so: record that the contact gives or withdraws consent for one channel. Needs a human to confirm twice.", risk: "DESTRUCTIVE" },
-  async handler({ actor, params, input }) {
+  async handler({ actor, params, input: { expected, ...input } }) {
     // ที่มาของความยินยอมมาจากช่องทางที่เรียก — ผู้เรียกเลือกเองไม่ได้
-    const r = await consents.set(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { ...input, source: actor.kind === "apikey" ? "API" : "STAFF" }, { crmOnly: actor.kind === "apikey" });
-    return { contactId: params.id ?? "", channel: r.channel, granted: r.granted };
+    const r = await consents.set(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { ...input, source: actor.kind === "apikey" ? "API" : "STAFF" }, { crmOnly: actor.kind === "apikey", expected });
+    return { contactId: params.id ?? "", channel: r.channel, granted: r.granted, at: r.at ?? null };
   },
 });
 

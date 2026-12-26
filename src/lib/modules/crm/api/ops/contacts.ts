@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import { actorVia } from "@/lib/api/actor";
+import * as consents from "../../consents";
 import * as contacts from "../../contacts";
 import { CONSENT_SOURCES, CONTACT_SORTS, CONTACT_SOURCES, IMPORT_DUPLICATE_MODES, LEAD_STATUSES, LIFECYCLE_STAGES, MERGE_CHOICE_FIELDS, SCORE_BANDS } from "../../contacts-shared";
 import { COMPANY_CONTACT_ROLES, type CompanyContactRole } from "../../companies-shared";
@@ -30,6 +31,7 @@ const listQuery = z
     source: z.enum(CONTACT_SOURCES).optional(),
     companyId: idStr.optional(),
     includeArchived: flag,
+    archivedOnly: flag,
     sort: z.enum(CONTACT_SORTS).optional(),
   })
   .strict();
@@ -40,13 +42,13 @@ const list = defineCrmOp({
   path: "/contacts",
   kind: "read",
   action: "crm.contact.read",
-  summary: "List the contacts this key can see, newest first, with filters and cursor paging.",
+  summary: "List the contacts this key can see, newest first, with filters and cursor paging. archivedOnly=true lists only archived contacts.",
   label: "รายชื่อผู้ติดต่อ",
   input: listQuery,
   test: "C1.10-X6.2",
   async handler({ actor, input }) {
     const [r, others] = await Promise.all([
-      contacts.listContacts(crmCtxOf(actor), crmActorOf(actor), { ...input, includeArchived: isOn(input.includeArchived), pageSize: input.take ?? 50 }),
+      contacts.listContacts(crmCtxOf(actor), crmActorOf(actor), { ...input, includeArchived: isOn(input.includeArchived), archivedOnly: isOn(input.archivedOnly), pageSize: input.take ?? 50 }),
       seesOthers(actor, "CONTACT"),
     ]);
     return { items: r.items, nextCursor: r.nextCursor, seesOthers: others };
@@ -120,7 +122,8 @@ const get = defineCrmOp({
   test: "C1.10-X8.3",
   async handler({ actor, params }) {
     const r = await contacts.getContact360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
-    return { ...r, viewerCan: await contactCan(actor, r.consent.memberLinked) };
+    const [marketing, viewerCan] = await Promise.all([consents.latestMarketing(crmCtxOf(actor), crmActorOf(actor), r.contact.id), contactCan(actor, r.consent.memberLinked)]);
+    return { ...r, consent: { ...r.consent, marketing }, viewerCan };
   },
 });
 
