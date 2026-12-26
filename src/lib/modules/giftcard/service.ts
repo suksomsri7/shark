@@ -25,7 +25,8 @@ import { writeAudit } from "@/lib/core/audit"; // TAXOPT-REVIEW ข้อ 6 ◂
 import { callerTx } from "@/lib/core/caller-tx"; // HF-TX ▸ createSale ในธุรกรรมของเรา (ซ่อน $transaction · ไม่มี savepoint ซ้อน) ◂
 import * as account from "@/lib/modules/account";
 import * as pos from "@/lib/modules/pos";
-import { hasMemberPerm, memberRefs, namesForViewer, type MemberActor } from "@/lib/modules/member";
+import { hasMemberPerm, memberRefs, namesForViewer, ownMemberIds, type MemberActor } from "@/lib/modules/member";
+import { coversUnit, isUnitScoped } from "@/lib/modules/member/access";
 import { prisma } from "./db";
 import { NO_INVOICE_MESSAGE, OLD_BOOK_MESSAGE, clearNote, isUniqueViolation, lockCard, noteFailure, noteOf, openNote, tellOwners, type PostReason } from "./posting-notes"; // native M5b ◂
 import { saleUnbookedMessage, useUnpostedMessage } from "./unbooked"; // native M5b รอบแก้ที่เจ็ด ◂
@@ -1063,7 +1064,7 @@ export async function sell(ctx: GiftCardCtx, actor: MemberActor, input: SellInpu
 const lapsed = (card: { status: GiftCardStatus; expiresAt: Date | null }, now = new Date()): boolean =>
   card.status === "EXPIRED" || (!!card.expiresAt && card.expiresAt.getTime() <= now.getTime());
 
-export type StaffCard = { id: string; number: string; ownerCustomerId: string | null; buyerCustomerId: string | null; /** สาขาที่ขาย */ unitId: string | null };
+export type StaffCard = { id: string; number: string; ownerCustomerId: string | null; buyerCustomerId: string | null; saleId: string | null };
 
 /** บัตรของ **ระบบสมาชิกนี้** จาก id หรือเลขบัตร (ไม่สนตัวพิมพ์) · ร้านอื่น/ระบบอื่น/ไม่มีจริง = null เหมือนกัน */
 export async function staffCard(ctx: GiftCardCtx, ref: string): Promise<StaffCard | null> {
@@ -1071,8 +1072,7 @@ export async function staffCard(ctx: GiftCardCtx, ref: string): Promise<StaffCar
   if (!v) return null;
   const card = await prisma.giftCard.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, OR: [{ id: v }, { number: v.toUpperCase() }] } });
   if (!card) return null;
-  const sale = card.saleId ? await prisma.posSale.findUnique({ where: { id: card.saleId }, select: { unitId: true } }) : null;
-  return { id: card.id, number: card.number, ownerCustomerId: card.ownerCustomerId, buyerCustomerId: card.buyerCustomerId, unitId: sale?.unitId ?? null };
+  return { id: card.id, number: card.number, ownerCustomerId: card.ownerCustomerId, buyerCustomerId: card.buyerCustomerId, saleId: card.saleId };
 }
 
 export type StaffBalanceDto = { numberMasked: string; balanceSatang: number; expiresAt: Date | null; status: GiftCardStatus; reloadable: boolean };
@@ -1093,6 +1093,18 @@ export async function staffBalance(ctx: GiftCardCtx, number: string): Promise<St
   };
 }
 
+/**
+ * คนนี้ออก PIN ใหม่ให้บัตรใบนี้ได้ไหม — PIN = สิทธิ์ใช้เงินในบัตร ⇒ คนที่ถูกจำกัดสาขา: บัตรมีเจ้าของ = เจ้าของต้องเป็นสมาชิกในสาขาตน ·
+ * บัตรไม่มีเจ้าของในระบบ (พิมพ์/ให้คนนอก) = เฉพาะที่ขายจากสาขาตน · เห็นทั้งร้าน = ได้ทุกใบ
+ * 🔴 ไม่ถามสวิตช์ "เห็นสมาชิกทุกสาขา" (มติเจ้าของ 26 ธ.ค.: เรื่องเงินจำกัดตามสาขา) · ผู้เรียกตอบ "ไม่พบบัตร" เมื่อได้ false
+ */
+export async function mayReissuePin(ctx: GiftCardCtx, actor: MemberActor, card: { ownerCustomerId: string | null; saleId: string | null }, db: Db = prisma): Promise<boolean> {
+  if (!isUnitScoped(actor)) return true;
+  if (card.ownerCustomerId) return !!(await ownMemberIds(ctx, actor, [card.ownerCustomerId], db))?.has(card.ownerCustomerId);
+  const sale = card.saleId ? await db.posSale.findUnique({ where: { id: card.saleId }, select: { unitId: true } }) : null;
+  return !!sale && coversUnit(actor, sale.unitId);
+}
+
 export type ReissuePinResult = { giftCardId: string; number: string; /** คืนครั้งเดียว — ยิงซ้ำด้วยคีย์เดิมได้ `null` */ pin: string | null };
 
 /**
@@ -1109,7 +1121,7 @@ export async function reissuePin(ctx: GiftCardCtx, actor: MemberActor, input: { 
     // ล็อกแถวก่อน: ออกพร้อมกันหลายเครื่องต่อคิวกัน ⇒ PIN ที่ใช้ได้มีตัวเดียวคือตัวล่าสุด
     await tx.$queryRaw`SELECT id FROM "GiftCard" WHERE id = ${input.giftCardId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
     const card = await tx.giftCard.findFirst({ where: { id: input.giftCardId, tenantId: ctx.tenantId, systemId: ctx.systemId } });
-    if (!card || card.kind !== "GIFT") throw new GiftCardNotFoundError();
+    if (!card || card.kind !== "GIFT" || !(await mayReissuePin(ctx, actor, card, tx))) throw new GiftCardNotFoundError();
     const done = await tx.giftCardTxn.findUnique({ where: { tenantId_idempotencyKey: { tenantId: ctx.tenantId, idempotencyKey: key } }, select: { id: true } });
     if (done) return { giftCardId: card.id, number: card.number, pin: null };
     if (card.status === "SUSPENDED") throw new GiftCardStateError("บัตรใบนี้ถูกระงับอยู่ — ปลดระงับก่อนจึงจะออก PIN ใหม่ได้");

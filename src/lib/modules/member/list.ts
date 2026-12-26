@@ -164,10 +164,10 @@ async function visibleWhere(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor
 }
 
 /** ใน id ที่ให้มา ใครอยู่ในสาขาตน (ไม่ขึ้นกับสวิตช์) · เห็นทั้งร้านอยู่แล้ว = null (ไม่ต้องกรอง) — คนที่เห็นได้แต่ไม่อยู่ในชุดนี้ ต้องปิดบังช่องทางติดต่อ */
-export async function ownMemberIds(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor, ids: string[]): Promise<Set<string> | null> {
+export async function ownMemberIds(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor, ids: string[], db: Pick<Prisma.TransactionClient, "customer"> = prisma): Promise<Set<string> | null> {
   const scope = actorScopeWhere(actor);
   if (!scope) return null;
-  const rows = await prisma.customer.findMany({ where: { id: { in: ids }, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, AND: [scope] }, select: { id: true } });
+  const rows = await db.customer.findMany({ where: { id: { in: ids }, tenantId: ctx.tenantId, memberSystemId: ctx.systemId, AND: [scope] }, select: { id: true } });
   return new Set(rows.map((r) => r.id));
 }
 
