@@ -1,6 +1,6 @@
 // จอเข้าสู่ระบบ ธีม Airy (ใบ S2.12 · ไม่มีหน้า login ในแบบ — ประกอบจากชิ้นเดียวกับ S1: orb + การ์ดกระจก + ปุ่มหลัก)
 // ทางเข้าหลัก = เบอร์มือถือ → ขอรหัส SMS → /otp?mode=login · ทางเดิมยังอยู่ครบ: อีเมล OTP 2 ขั้น (กด "เข้าด้วยอีเมล") +
-// ปุ่ม social (Apple/Google/LINE/Facebook ใช้จริง · TikTok เปิดใช้เร็ว ๆ นี้) · ทุกทางจบที่ signIn(token) แล้วยามหน้าประตูพาไปต่อเอง
+// ปุ่ม social (Apple/Google/LINE ใช้จริง · TikTok เปิดใช้เร็ว ๆ นี้) · ทุกทางจบที่ signIn(token) แล้วยามหน้าประตูพาไปต่อเอง
 import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { FontAwesome6 } from "@expo/vector-icons";
@@ -34,7 +34,6 @@ GoogleSignin.configure({
 // ปุ่ม social — icon แบรนด์ (FontAwesome6) · สีแบรนด์อยู่ที่ components/auth/social.ts (Apple/TikTok = สีตัวอักษรของธีม)
 const SOCIALS = [
   { key: "google", label: "Google" },
-  { key: "facebook", label: "Facebook" },
   { key: "apple", label: "Apple" },
   { key: "line", label: "LINE" },
   { key: "tiktok", label: "TikTok" },
@@ -227,13 +226,13 @@ export default function LoginScreen() {
     }
   }
 
-  async function browserSocial(provider: "line" | "facebook") {
+  async function browserSocial(provider: "line") {
     if (socialRef.current) return;
     socialRef.current = true;
     clearMsg();
     setSocialBusy(true);
     try {
-      // LINE/Facebook ผ่าน browser → callback เด้งกลับ sharkai://auth?code= → แลกเป็น Bearer
+      // LINE ผ่าน browser → callback เด้งกลับ sharkai://auth?code= → แลกเป็น Bearer
       const result = await WebBrowser.openAuthSessionAsync(`https://shark.in.th/api/auth/${provider}/start?mobile=1`, "sharkai://auth");
       if (result.type !== "success" || !result.url) return; // ผู้ใช้ปิดเอง — เงียบ
       const m = /[?&]code=([^&]+)/.exec(result.url);
@@ -260,7 +259,6 @@ export default function LoginScreen() {
     if (key === "apple") return void appleSignIn();
     if (key === "google") return void googleSignIn();
     if (key === "line") return void browserSocial("line");
-    if (key === "facebook") return void browserSocial("facebook");
     // TikTok — creds ยังไม่มา → notice สีเทา (ไม่ใช่ error) ห้ามปุ่มตายเงียบ
     setErr(null);
     setNotice(t("auth.login.socialSoon", { name: label }));

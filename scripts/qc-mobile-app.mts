@@ -74,9 +74,9 @@ chk("APP-3.12", "intercept เว็บ: /onboarding → native /dna · /app?swi
 chk("APP-3.13", "จอ login: orb เป็น AnimatedOrb (หมุนช้า+เต้นหัวใจ ไม่นิ่ง) ขนาด 96", login.includes("AnimatedOrb") && login.includes("size={96}"), "มี", "ไม่พบ");
 chk(
   "APP-3.14",
-  "จอ login: ปุ่ม social 5 ค่าย (FontAwesome6 google/facebook/apple/line/tiktok) · Apple ใช้จริง (signInAsync→/api/mobile/auth/apple→signIn, ยกเลิก=ERR_REQUEST_CANCELED เงียบ) · ซ่อนตอน phase code",
+  "จอ login: ปุ่ม social 4 ค่าย (FontAwesome6 google/apple/line/tiktok · Facebook ถอดปุ่มแล้ว) · Apple ใช้จริง (signInAsync→/api/mobile/auth/apple→signIn, ยกเลิก=ERR_REQUEST_CANCELED เงียบ) · ซ่อนตอน phase code",
   login.includes("FontAwesome6") &&
-    ["google", "facebook", "apple", "line", "tiktok"].every((k) => login.includes(`"${k}"`)) &&
+    ["google", "apple", "line", "tiktok"].every((k) => login.includes(`"${k}"`)) &&
     login.includes("expo-apple-authentication") &&
     login.includes("signInAsync") &&
     login.includes("/api/mobile/auth/apple") &&
