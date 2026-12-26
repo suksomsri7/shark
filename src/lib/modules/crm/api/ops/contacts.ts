@@ -11,7 +11,7 @@ import * as consents from "../../consents";
 import * as contacts from "../../contacts";
 import { CONSENT_SOURCES, CONTACT_SORTS, CONTACT_SOURCES, IMPORT_DUPLICATE_MODES, LEAD_STATUSES, LIFECYCLE_STAGES, MERGE_CHOICE_FIELDS, SCORE_BANDS } from "../../contacts-shared";
 import { COMPANY_CONTACT_ROLES, type CompanyContactRole } from "../../companies-shared";
-import { crmActorOf, crmCtxOf } from "../actor";
+import { crmActorOf, crmCtxOf, recordedConsentSource } from "../actor";
 import { crmApiError } from "../http-errors";
 import { assertNoTeamFilter, assertOwnerInFilter } from "../filters";
 import { contactCan, seesOthers } from "../viewer-can";
@@ -268,13 +268,13 @@ const setOptOut = defineCrmOp({
   path: "/contacts/{id}/opt-out",
   kind: "write",
   action: "crm.contact.update",
-  summary: "Record that the contact does (true) or no longer does (false) refuse marketing messages.",
+  summary: "Record that the contact does (true) or no longer does (false) refuse marketing messages. API keys and assistants are always recorded with the source API, whatever source is sent.",
   label: "ตั้งไม่รับข่าวสาร",
   tool: { name: "crm_set_contact_opt_out", hint: "Use to record that a contact does not want marketing on a channel (or wants it again). Needs a human to confirm." },
   input: z.object({ optOut: z.boolean(), source: z.enum(CONSENT_SOURCES).optional() }).strict(),
   test: "C1.10-S2.3",
   async handler({ actor, params, input }) {
-    const contact = await contacts.setOptOut(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { optOut: input.optOut, source: input.source ?? "API" });
+    const contact = await contacts.setOptOut(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { optOut: input.optOut, source: recordedConsentSource(actor, input.source) });
     return { contactId: contact.id, marketingOptOut: contact.marketingOptOut };
   },
 });
@@ -286,13 +286,13 @@ const setTrackingOptOut = defineCrmOp({
   path: "/contacts/{id}/tracking-opt-out",
   kind: "write",
   action: "crm.contact.update",
-  summary: "Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent.",
+  summary: "Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent. API keys and assistants are always recorded with the source API, whatever source is sent.",
   label: "ตั้งไม่ให้ติดตาม",
   tool: { name: "crm_set_tracking_opt_out", hint: "Use when a contact asks not to have their link clicks and visits tracked. Needs a human to confirm." },
   input: z.object({ optOut: z.boolean(), source: z.enum(CONSENT_SOURCES).optional() }).strict(),
   test: "C3.8-S8.1", // smoke of every op · behaviour = C5.3-L5-M4 (service writer + merge)
   async handler({ actor, params, input }) {
-    const contact = await contacts.setTrackingOptOut(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { optOut: input.optOut, source: input.source ?? "API" });
+    const contact = await contacts.setTrackingOptOut(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { optOut: input.optOut, source: recordedConsentSource(actor, input.source) });
     return { contactId: contact.id, trackingOptOut: contact.trackingOptOut };
   },
 });
@@ -352,7 +352,7 @@ const convert = defineCrmOp({
     if (input.company || input.deal) assertNoTeamFilter(actor, input.deal ? "ดีล" : "บริษัท");
     assertOwnerInFilter(actor, actor.userId ?? null);
     // X3: คีย์กันซ้ำของบริการ = Idempotency-Key ของคำขอ (retry หลังแถวกันซ้ำของ REST หมดอายุก็ยังไม่สร้างดีลซ้ำ)
-    return contacts.convertContact(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { ...input, idempotencyKey: idempotencyKey ?? requestId });
+    return contacts.convertContact(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { ...input, idempotencyKey: idempotencyKey ?? requestId }, { consentSource: recordedConsentSource(actor) });
   },
 });
 
@@ -389,7 +389,7 @@ const merge = defineCrmOp({
     .strict(),
   test: "C1.10-S11.6",
   async handler({ actor, params, input }) {
-    return contacts.mergeContacts(crmCtxOf(actor), crmActorOf(actor), { keepId: params.id ?? "", mergeId: input.mergeId, fieldChoices: input.fieldChoices ?? null, confirm: true, reason: input.reason });
+    return contacts.mergeContacts(crmCtxOf(actor), crmActorOf(actor), { keepId: params.id ?? "", mergeId: input.mergeId, fieldChoices: input.fieldChoices ?? null, confirm: true, reason: input.reason }, { consentSource: recordedConsentSource(actor) });
   },
 });
 

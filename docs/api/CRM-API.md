@@ -118,8 +118,8 @@ Query:
 | `contacts.setLeadStatus` | `PUT /contacts/{id}/lead-status` | write | `crm.contact.update` | Set the lead status (NEW, CONTACTED, QUALIFIED, UNQUALIFIED, NURTURE). With expected (the status you last read) a contact changed by someone else answers 409 state_conflict with the current status in hint, and nothing is saved. |
 | `contacts.assign` | `PUT /contacts/{id}/owner` | write | `crm.contact.update` | Give the contact to another owner (a user of this shop), or null for no owner. |
 | `contacts.setTags` | `PUT /contacts/{id}/tags` | write | `crm.contact.update` | Add and remove tags on a contact in one call. |
-| `contacts.setOptOut` | `PUT /contacts/{id}/opt-out` | write | `crm.contact.update` | Record that the contact does (true) or no longer does (false) refuse marketing messages. |
-| `contacts.setTrackingOptOut` | `PUT /contacts/{id}/tracking-opt-out` | write | `crm.contact.update` | Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent. |
+| `contacts.setOptOut` | `PUT /contacts/{id}/opt-out` | write | `crm.contact.update` | Record that the contact does (true) or no longer does (false) refuse marketing messages. API keys and assistants are always recorded with the source API, whatever source is sent. |
+| `contacts.setTrackingOptOut` | `PUT /contacts/{id}/tracking-opt-out` | write | `crm.contact.update` | Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent. API keys and assistants are always recorded with the source API, whatever source is sent. |
 | `contacts.archive` | `POST /contacts/{id}/archive` | **danger** | `crm.contact.delete` | Archive a contact (hidden from lists; history is kept). Needs confirm: true and a reason. |
 | `contacts.convert` | `POST /contacts/{id}/convert` | write | `crm.contact.convert` | Convert a lead: optionally make them a member, link or create a company and open a deal. The Idempotency-Key makes a retry return the same result. |
 | `contacts.merge` | `POST /contacts/{id}/merge` | **danger** | `crm.contact.merge` | Merge another contact (mergeId) into this one; deals, activities, companies and records move over. Needs confirm: true and a reason. |
@@ -295,7 +295,7 @@ Body:
 
 #### `PUT /contacts/{id}/opt-out` — contacts.setOptOut
 
-Record that the contact does (true) or no longer does (false) refuse marketing messages. (ตั้งไม่รับข่าวสาร) AI tool: `crm_set_contact_opt_out`.
+Record that the contact does (true) or no longer does (false) refuse marketing messages. API keys and assistants are always recorded with the source API, whatever source is sent. (ตั้งไม่รับข่าวสาร) AI tool: `crm_set_contact_opt_out`.
 
 Body:
 
@@ -306,7 +306,7 @@ Body:
 
 #### `PUT /contacts/{id}/tracking-opt-out` — contacts.setTrackingOptOut
 
-Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent. (ตั้งไม่ให้ติดตาม) AI tool: `crm_set_tracking_opt_out`.
+Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent. API keys and assistants are always recorded with the source API, whatever source is sent. (ตั้งไม่ให้ติดตาม) AI tool: `crm_set_tracking_opt_out`.
 
 Body:
 

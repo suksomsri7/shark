@@ -325,7 +325,8 @@ export async function revokeOnMember(
   actor: MemberActor,
   customerId: string,
   channels: readonly string[],
-  opts: { tx?: Tx; memberSystemId?: string | null } = {},
+  /** `source` (native C2b) = ที่มาที่บันทึกฝั่งสมาชิก — ไม่ส่ง = STAFF */
+  opts: { tx?: Tx; memberSystemId?: string | null; source?: ContactConsentSource } = {},
 ): Promise<{ revoked: string[]; failed: string[] }> {
   const want = [...new Set(channels)].filter((c) => getChannel(c)?.canConsent);
   if (want.length === 0) return { revoked: [], failed: [] };
@@ -337,17 +338,18 @@ export async function revokeOnMember(
   const m = await memberFacade();
   const mctx = { tenantId: ctx.tenantId, systemId, actorUserId: ctx.actorUserId ?? actor.userId ?? null };
   const current = new Map((await m.getConsents(mctx, customerId, opts.tx)).map((r) => [r.channel, r.granted]));
+  const source = memberSource(opts.source ?? "STAFF");
   const revoked: string[] = [];
   const failed: string[] = [];
   for (const channel of want) {
     if (current.get(channel) === false) continue;
     if (opts.tx) {
-      await m.setConsent(mctx, actor, customerId, { channel, granted: false, source: "STAFF" }, opts.tx);
+      await m.setConsent(mctx, actor, customerId, { channel, granted: false, source }, opts.tx);
       revoked.push(channel);
       continue;
     }
     try {
-      await m.setConsent(mctx, actor, customerId, { channel, granted: false, source: "STAFF" });
+      await m.setConsent(mctx, actor, customerId, { channel, granted: false, source });
       revoked.push(channel);
     } catch {
       failed.push(channel);

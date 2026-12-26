@@ -61,6 +61,8 @@ import { unverifiedEmailRefs } from "./email-flags"; // CRM C5.5-fix3b r2 ▸ RV
 import { customFieldErrorKey, missingRequiredCustom, requiredCustomMessage } from "./field-errors-shared";
 import { formatThaiDateFull, formatThaiDateTimeFull, thaiIsoDateTime } from "@/lib/ui/date"; // CRM C5.5-fix7 ▸ RV-3 ◂ · C5.5-fix10 ▸ DATE ◂
 import {
+  CONSENT_SOURCES,
+  type ContactConsentSource,
   CONTACT_BULK_MAX,
   CONTACT_PRIMARY_COMPANY_HIDDEN_MSG,
   CONTACT_DUPLICATE_HIDDEN_MSG, // CRM C5.5-fix12 ◂
@@ -1394,7 +1396,7 @@ export async function setOptOut(ctx: ContactsCtx, actor: MemberActor, id: string
   //   ยกเลิกการขอไม่รับ = ไม่คืนความยินยอมให้สมาชิกเอง (ต้องขอใหม่รายช่องทาง)
   const current = await loadContact(ctx, a, id, prisma, { live: true });
   if (optOut && current.memberCustomerId && (await consents.memberSystemOf(ctx.tenantId, current.memberCustomerId))) {
-    const r = await consents.revokeOnMember(ctx, a, current.memberCustomerId, consentChannels().map((c) => c.key));
+    const r = await consents.revokeOnMember(ctx, a, current.memberCustomerId, consentChannels().map((c) => c.key), { source: (CONSENT_SOURCES as readonly string[]).includes(source) ? (source as ContactConsentSource) : "STAFF" });
     if (r.failed.length > 0) {
       throw fail("CONFLICT", "ถอนความยินยอมในระบบสมาชิกได้ไม่ครบทุกช่องทาง ระบบจึงยังไม่บันทึกการขอไม่รับ — ลองใหม่อีกครั้ง (ช่องทางที่ถอนแล้วยังถอนอยู่)");
     }
@@ -1969,7 +1971,10 @@ export async function convertOptions(ctx: ContactsCtx, actor: MemberActor): Prom
  * ล้มตรงไหนก็ตาม (รวม event เขียนไม่ได้) ⇒ ไม่มีอะไรค้าง: สมาชิก · Party บริษัท · บริษัท · ลิงก์ · ดีล · ความยินยอม · event
  * 🔴 ดีลเขียนตรงและไม่ยิง `crm.deal.*` (มติผู้คุมงาน C1.4 ข้อ 5 — ยังไม่มี consumer) · ใบ C1.5 ต้องเปลี่ยนเป็น `deals.createDeal(…, tx)`
  */
-export async function convertContact(ctx: ContactsCtx, actor: MemberActor, id: string, input: ConvertInput): Promise<ConvertResult> {
+/** native C2b ▸ ที่มาของแถวความยินยอมที่เกิดตามมา (คัดลอก/ถอน) — แยกจาก `input` เพราะ input มาจากฟอร์ม · ไม่ส่ง = STAFF ◂ */
+export type ConsentTrail = { consentSource?: ContactConsentSource };
+
+export async function convertContact(ctx: ContactsCtx, actor: MemberActor, id: string, input: ConvertInput, trail: ConsentTrail = {}): Promise<ConvertResult> {
   const key = str(input?.idempotencyKey);
   if (!key || key.length > 200) throw fail("VALIDATION", "คำขอแปลงต้องมีรหัสกันกดซ้ำ (idempotencyKey) — รีเฟรชหน้าแล้วกดแปลงอีกครั้ง");
   const a = await enter(ctx, actor);
@@ -2131,7 +2136,7 @@ export async function convertContact(ctx: ContactsCtx, actor: MemberActor, id: s
               email: cur.email,
               source: "CRM",
               sourceDetail: { crmContactId: cur.id, crmSystemId: ctx.systemId },
-              consents: [...copy.entries()].map(([channel, granted]) => ({ channel, granted, source: "STAFF" })),
+              consents: [...copy.entries()].map(([channel, granted]) => ({ channel, granted, source: trail.consentSource ?? "STAFF" })),
             },
             tx,
           );
@@ -2150,7 +2155,7 @@ export async function convertContact(ctx: ContactsCtx, actor: MemberActor, id: s
         const sysId = cur.memberCustomerId ? linkedMemberSystem : memberSystemId;
         const chans = await consents.crmRevocations(tx, ctx.tenantId, cur);
         try {
-          revoked = (await consents.revokeOnMember(ctx, a, customerId, chans, { tx, memberSystemId: sysId })).revoked;
+          revoked = (await consents.revokeOnMember(ctx, a, customerId, chans, { tx, memberSystemId: sysId, source: trail.consentSource })).revoked;
         } catch {
           throw fail("CONFLICT", "ถอนความยินยอมในระบบสมาชิกไม่สำเร็จ ระบบจึงยกเลิกการแปลงทั้งหมดให้แล้ว (ข้อมูลไม่เปลี่ยน) — ลองใหม่อีกครั้ง");
         }
@@ -2270,7 +2275,7 @@ export async function findDuplicates(ctx: ContactsCtx, actor: MemberActor, opts:
  * Party ของคนที่ถูกรวม → รวมเข้า Party ของคนที่เก็บไว้ (เฉพาะ Party ชนิดคน) · สองคนผูกสมาชิกคนละคน = ไม่รวม (§11.1 — ไปรวมที่ระบบสมาชิก)
  * AUDIT-CLASS X9: ยืนยัน + เหตุผล ≥ 5 · audit ทั้งสองแถวเก็บเหตุผล
  */
-export async function mergeContacts(ctx: ContactsCtx, actor: MemberActor, input: MergeContactsInput): Promise<MergeContactsResult> {
+export async function mergeContacts(ctx: ContactsCtx, actor: MemberActor, input: MergeContactsInput, trail: ConsentTrail = {}): Promise<MergeContactsResult> {
   const reason = reasonOf(input, "รวมผู้ติดต่อ");
   const a = await enter(ctx, actor);
   const keep = await loadContact(ctx, a, input?.keepId, prisma, { live: true });
@@ -2381,7 +2386,7 @@ export async function mergeContacts(ctx: ContactsCtx, actor: MemberActor, input:
       // AUDIT-CLASS X8: คนใดคนหนึ่งขอไม่รับข่าวสาร ⇒ คนที่เก็บไว้ไม่รับด้วย (ปลอดภัยไว้ก่อน) + แถวประวัติ
       if (m.marketingOptOut && !k.marketingOptOut) {
         data.marketingOptOut = true;
-        await tx.crmContactConsent.create({ data: { tenantId: ctx.tenantId, systemId: k.systemId, contactId: k.id, channel: OPT_OUT_CHANNEL, granted: false, source: "STAFF", note: "รวมผู้ติดต่อ — อีกคนขอไม่รับข่าวสารไว้", createdById: actorId(ctx), createdAt: now } });
+        await tx.crmContactConsent.create({ data: { tenantId: ctx.tenantId, systemId: k.systemId, contactId: k.id, channel: OPT_OUT_CHANNEL, granted: false, source: trail.consentSource ?? "STAFF", note: "รวมผู้ติดต่อ — อีกคนขอไม่รับข่าวสารไว้", createdById: actorId(ctx), createdAt: now } });
       }
       if (m.emailOptOut && !k.emailOptOut) data.emailOptOut = true;
       // CRM C5.4-B ▸ L5-M4: "ไม่ให้ติดตาม" ตามมาด้วย (เข้มสุดชนะ — เหมือนธงขอไม่รับ)
@@ -2397,7 +2402,7 @@ export async function mergeContacts(ctx: ContactsCtx, actor: MemberActor, input:
         // มติผู้คุมงาน C1.4 (atomic): ถอนบนสมาชิกใน tx เดียวกัน (ลำดับล็อก: แถว CrmContact → แถว Customer) · ไม่ได้ = รวมทั้งก้อนย้อนกลับ
         const memberRevs = [...new Set([...dropRevs, ...keepRevs])].sort();
         try {
-          memberRevoked = (await consents.revokeOnMember(ctx, a, memberAfter, memberRevs, { tx, memberSystemId: memberSystemPlanned })).revoked;
+          memberRevoked = (await consents.revokeOnMember(ctx, a, memberAfter, memberRevs, { tx, memberSystemId: memberSystemPlanned, source: trail.consentSource })).revoked;
         } catch {
           throw fail("CONFLICT", "ถอนความยินยอมในระบบสมาชิกไม่สำเร็จ ระบบจึงยกเลิกการรวมทั้งหมดให้แล้ว (ข้อมูลไม่เปลี่ยน) — ลองใหม่อีกครั้ง");
         }
@@ -2405,7 +2410,7 @@ export async function mergeContacts(ctx: ContactsCtx, actor: MemberActor, input:
         const keepNow = await consents.latestCrmStates(tx, ctx.tenantId, k.id);
         for (const ch of dropRevs) {
           if (keepNow.get(ch)?.granted === false) continue;
-          await tx.crmContactConsent.create({ data: { tenantId: ctx.tenantId, systemId: k.systemId, contactId: k.id, channel: ch, granted: false, source: "STAFF", note: "รวมผู้ติดต่อ — อีกคนถอนความยินยอมช่องทางนี้ไว้", createdById: actorId(ctx), createdAt: now } });
+          await tx.crmContactConsent.create({ data: { tenantId: ctx.tenantId, systemId: k.systemId, contactId: k.id, channel: ch, granted: false, source: trail.consentSource ?? "STAFF", note: "รวมผู้ติดต่อ — อีกคนถอนความยินยอมช่องทางนี้ไว้", createdById: actorId(ctx), createdAt: now } });
         }
       }
 

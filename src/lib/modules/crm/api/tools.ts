@@ -422,6 +422,10 @@ async function summarize(p: Prepared, tenantId: string, systemId: string, viewer
     parts.push("เอาบริษัทแม่ออก");
     shown.push("parentCompanyId");
   }
+  if (["contacts.setOptOut", "contacts.setTrackingOptOut", "contacts.consents.set"].includes(p.op.id)) {
+    parts.push("บันทึกที่มาเป็น ระบบภายนอก (API)"); // native C2b ข้อ 16 ▸ ค่า source ที่ผู้เรียกส่งไม่มีผล ◂
+    shown.push("source");
+  }
   // ช่องที่หัวแสดงชื่อจริงแล้วไม่ซ้ำ · หาชื่อไม่เจอ = ให้บรรทัดรายละเอียดบอกว่าไม่พบ
   const skip = new Set([...HEAD_KEYS, ...shown]);
   if (target) for (const [k, v] of Object.entries(own)) if (v === p.params.id) skip.add(k);

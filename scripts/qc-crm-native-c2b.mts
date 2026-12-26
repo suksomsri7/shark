@@ -436,6 +436,38 @@ try {
     chk("C7.2-S9.1", "ที่มาทางแอป: ลูกค้า = CRM · ดีลเปิดเอง = ไม่ระบุ · ดีลจากการแปลง = ที่มาของลูกค้า (ไม่มีเส้นไหนเป็น API)", (await contactOf(nc.data?.contactId)).sourceKind === "CRM" && rows.find((x) => x.id === nd.data.dealId)?.sourceKind === null && rows.find((x) => x.id === cv.data.dealId)?.sourceKind === "CRM" && (await P.crmDeal.count({ where: { tenantId: T, sourceKind: "API" } })) === (await P.auditLog.count({ where: { tenantId: T, action: "crm.api.deals.create", actorType: "API_KEY" } })), { nc: why(nc), nd: why(nd), cv: why(cv), rows: rows.map((x) => x.sourceKind) });
   }
 
+  // ════════════════════════════ 16 ที่มาของความยินยอม ════════════════════════════
+  {
+    await P.approvalPolicy.updateMany({ where: { tenantId: T }, data: { active: false } });
+    const crmSrc = async (c: string, channel: string) => (await P.crmContactConsent.findFirst({ where: { contactId: c, channel }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] }))?.source; const memSrc = async (id: string, channel: string) => (await P.memberConsent.findFirst({ where: { customerId: id, channel } }))?.source; const track = async (c: string) => ((await P.auditLog.findFirst({ where: { tenantId: T, targetId: c, action: "crm.contact.tracking_opt_out" }, orderBy: { createdAt: "desc" } }))?.after as Any)?.source;
+    const fresh = (l: string) => mkContact({}, `ที่มา ${l} ${rand}`, own); const member = async (n: string) => { const c = await fresh(n); await P.crmContactConsent.create({ data: { tenantId: T, systemId: SYS, contactId: c, channel: "SMS", granted: true, source: "WEB_FORM" } }); return c; }; const mid = async (c: string) => (await contactOf(c)).memberCustomerId as string;
+    const confirm = async (n: string, name: string, args: Any) => { const o = await tool(asPerson(n), name, args); if (o.mode !== "propose") throw new Error(`fixture: ${name} ${cut(o)}`); await dispatchCrmKind({ ...asPerson(n), proposalId: `${TAG}-p${++seq}` }, o.kind, o.payload); return o.summary as string; };
+    const got: Record<string, Any> = {}; const cards: string[] = [];
+    { // คีย์ REST อ้างค่าอื่น
+      const c = await fresh("คีย์"); const st: number[] = []; const kFull = await ak.createApiKey({ tenantId: T }, `${TAG} conv`, { scopes: [...expandBundles(["crm.admin"]), "member.customer.create"], systemId: SYS, createdById: uid.owner }); KEY_IDS.push(kFull.id);
+      st.push((await rest(kAdmin, "PUT", `/contacts/${c}/opt-out`, { optOut: true, source: "STAFF" })).status, (await rest(kAdmin, "PUT", `/contacts/${c}/tracking-opt-out`, { optOut: true, source: "CUSTOMER_SELF" })).status, (await rest(kAdmin, "PUT", `/contacts/${c}/consents`, { channel: "EMAIL", granted: true })).status);
+      const m = await member("คีย์แปลง"); const cv = await rest(kFull.rawKey, "POST", `/contacts/${m}/convert`, { member: { systemId: MEM } }); st.push(cv.status); const made = await memSrc(await mid(m), "SMS"); st.push((await rest(kAdmin, "PUT", `/contacts/${m}/opt-out`, { optOut: true, source: "STAFF" })).status);
+      const [k1, k2] = [await fresh("เก็บ"), await fresh("ถูกรวม")]; await P.crmContact.update({ where: { id: k2 }, data: { marketingOptOut: true } }); st.push((await rest(kAdmin, "POST", `/contacts/${k1}/merge`, { mergeId: k2, ...D })).status);
+      got.key = { st, v: [await crmSrc(c, "MARKETING"), await track(c), await crmSrc(c, "EMAIL"), made, await memSrc(await mid(m), "SMS"), await crmSrc(m, "MARKETING"), await crmSrc(k1, "MARKETING")] };
+    }
+    { // ข้อเสนอของ AI ที่คนกดยืนยัน
+      const c = await fresh("ข้อเสนอ"); cards.push(await confirm("mgr", "crm_set_contact_opt_out", { contactId: c, optOut: true, source: "STAFF" }), await confirm("mgr", "crm_set_tracking_opt_out", { contactId: c, optOut: true, source: "STAFF" }), await confirm("mgr", "crm_set_contact_consent", { contactId: c, channel: "EMAIL", granted: true }));
+      const m = await member("ข้อเสนอแปลง"); await contacts.convertContact(cx(), act("owner"), m, { idempotencyKey: `${TAG}-w0`, member: { systemId: MEM } }); await confirm("mgr", "crm_set_contact_consent", { contactId: m, channel: "SMS", granted: false }); const linked = await memSrc(await mid(m), "SMS"); await confirm("mgr", "crm_set_contact_consent", { contactId: m, channel: "SMS", granted: true }); await confirm("mgr", "crm_set_contact_opt_out", { contactId: m, optOut: true });
+      got.proposal = [await crmSrc(c, "MARKETING"), await track(c), await crmSrc(c, "EMAIL"), linked, await memSrc(await mid(m), "SMS")];
+    }
+    { // จอแอป
+      const c = await fresh("แอป"); await app("mgr", "PUT", `/contacts/${c}/opt-out`, { optOut: true, source: "STAFF" }); await app("mgr", "PUT", `/contacts/${c}/tracking-opt-out`, { optOut: true, source: "STAFF" }); await app("mgr", "PUT", `/contacts/${c}/consents`, { channel: "EMAIL", granted: true });
+      const m = await member("แอปแปลง"); await app("mgr", "POST", `/contacts/${m}/convert`, { member: { systemId: MEM } }); const made = await memSrc(await mid(m), "SMS"); await app("mgr", "PUT", `/contacts/${m}/consents`, { channel: "SMS", granted: true }); const linked = await memSrc(await mid(m), "SMS"); await app("mgr", "PUT", `/contacts/${m}/opt-out`, { optOut: true, source: "STAFF" });
+      got.app = [await crmSrc(c, "MARKETING"), await track(c), await crmSrc(c, "EMAIL"), made, linked, await memSrc(await mid(m), "SMS")];
+    }
+    { // บริการแบบที่ปุ่มเว็บเรียก
+      const [x, me] = [cx(SYS, "mgr"), act("mgr")]; const c = await fresh("เว็บ"); await contacts.setOptOut(x, me, c, { optOut: true, source: "STAFF" }); const m = await member("เว็บแปลง"); await contacts.convertContact(x, me, m, { idempotencyKey: `${TAG}-w1`, member: { systemId: MEM } }); const made = await memSrc(await mid(m), "SMS"); await contacts.setOptOut(x, me, m, { optOut: true, source: "STAFF" });
+      const [k1, k2] = [await fresh("เว็บเก็บ"), await fresh("เว็บถูกรวม")]; await P.crmContact.update({ where: { id: k2 }, data: { marketingOptOut: true } }); await contacts.mergeContacts(cx(), act("owner"), { keepId: k1, mergeId: k2, ...D }); got.web = [await crmSrc(c, "MARKETING"), made, await memSrc(await mid(m), "SMS"), await crmSrc(k1, "MARKETING")];
+    }
+    chk("C7.2-S16.1", "คีย์ REST: ไม่รับข่าวสาร · ไม่ให้ติดตาม · ความยินยอม · แปลงเป็นสมาชิก · ขอไม่รับของคนที่เป็นสมาชิก · รวมคนซ้ำ บันทึกที่มาเป็น API ทั้งฝั่ง CRM และสมาชิก แม้ส่ง source เป็นอย่างอื่น", got.key.st.every((x: number) => x === 200) && got.key.v.every((v: Any) => v === "API"), got.key);
+    chk("C7.2-S16.2", "ข้อเสนอของ AI ที่คนกดยืนยัน = API ทั้งฝั่ง CRM และสมาชิก แม้ AI ส่ง source: STAFF · การ์ดบอกที่มาที่จะบันทึกจริง ไม่แสดงค่าที่ AI อ้าง", got.proposal.every((v: Any) => v === "API") && cards.every((x) => /บันทึกที่มาเป็น ระบบภายนอก/.test(x) && !/STAFF|source/.test(x)), { p: got.proposal, cards });
+    chk("C7.2-S16.3", "ตัวเทียบ: จอแอปและบริการแบบที่ปุ่มเว็บเรียก ยังบันทึกเป็นพนักงาน (STAFF) ทุกเส้น", [...got.app, ...got.web].every((v: Any) => v === "STAFF"), got);
+  }
 } catch (e) {
   chk("CRASH", "จบโดยไม่ล้มกลางทาง", false, e instanceof Error ? `${e.name}: …${e.message.slice(-700)} ${e.stack?.split("\n").filter((l) => l.includes("c2b")).slice(0, 3).join(" ")}` : String(e));
 } finally {

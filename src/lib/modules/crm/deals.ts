@@ -2052,8 +2052,8 @@ type BoardCardSqlRow = {
 };
 
 type BoardInput = DealListInput & { pipelineId?: string | null };
-/** สายงานของกระดาน + เงื่อนไข SQL ของดีลบนกระดาน (การมองเห็น + ตัวกรอง) — ใช้ร่วมกันทั้งคอลัมน์และยอดสรุป */
-async function boardScope(ctx: DealsCtx, a: MemberActor, input: BoardInput): Promise<{ pipe: PipelineWithStages; where: Prisma.Sql }> {
+/** สายงานของกระดาน + เงื่อนไข SQL ของดีลบนกระดาน (`vis` = visibleDealSql ของผู้เรียก + ตัวกรอง) — ใช้ร่วมกันทั้งคอลัมน์และยอดสรุป */
+async function boardScope(ctx: DealsCtx, a: MemberActor, input: BoardInput, vis: Prisma.Sql): Promise<{ pipe: PipelineWithStages; where: Prisma.Sql }> {
   const pid =
     str(input?.pipelineId) ??
     (await prisma.crmPipeline.findFirst({ where: { ...identityScope(ctx), archivedAt: null }, orderBy: [{ isDefault: "desc" }, { sortOrder: "asc" }, { createdAt: "asc" }], select: { id: true } }))?.id;
@@ -2061,13 +2061,14 @@ async function boardScope(ctx: DealsCtx, a: MemberActor, input: BoardInput): Pro
   const eff = await effectiveListInput(ctx, a, { ...(input ?? {}), pipelineId: pipe.id, stage: null });
   // เดิม: AND[dealWhere, listWhere({ ...input, pipelineId, stage: null }), { pipelineId }] — `stage: null` ที่ส่งตรงถูกตัดทิ้งตอนรวมกับ
   //   มุมมองที่บันทึก (ค่าว่างไม่ทับ) ⇒ ขั้นของมุมมองยังมีผล · ใช้ตัวกรองที่รวมแล้วชุดเดียวกัน (ความหมายเท่าเดิม)
-  return { pipe, where: Prisma.sql`${await listSqlWhere(ctx, a, eff, "d", await visibleDealSql(ctx, a, "d"))} AND d."pipelineId" = ${pipe.id}` };
+  return { pipe, where: Prisma.sql`${await listSqlWhere(ctx, a, eff, "d", vis)} AND d."pipelineId" = ${pipe.id}` };
 }
 
 /** native C2b ▸ ดีลที่ชนะในเดือนนี้ (ปฏิทินไทย) ของกระดานเดียวกัน ตัวกรองและการมองเห็นชุดเดียวกัน — มูลค่า = มูลค่าที่ชนะ (ไม่มี = มูลค่าดีล แบบเดียวกับ `toDto`) ◂ */
 export async function wonThisMonth(ctx: DealsCtx, actor: MemberActor, input: BoardInput = {}): Promise<{ count: number; sumSatang: number }> {
   return crmScope(async () => {
-    const { where } = await boardScope(ctx, await enter(ctx, actor), input);
+    const a = await enter(ctx, actor);
+    const { where } = await boardScope(ctx, a, input, await visibleDealSql(ctx, a, "d"));
     const today = thaiDayUtc(new Date())!;
     const from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1) - 7 * 3_600_000); // 00:00 ไทยของวันที่ 1
     const [r] = await prisma.$queryRaw<{ n: number; sum: bigint }[]>`
@@ -2087,7 +2088,7 @@ export async function wonThisMonth(ctx: DealsCtx, actor: MemberActor, input: Boa
 export async function getBoard(ctx: DealsCtx, actor: MemberActor, input: DealListInput & { pipelineId?: string | null } = {}): Promise<BoardDto> {
   return crmScope(async () => {
     const a = await enter(ctx, actor);
-    const { pipe, where } = await boardScope(ctx, a, input);
+    const { pipe, where } = await boardScope(ctx, a, input, await visibleDealSql(ctx, a, "d"));
     const stageIds = pipe.stages.map((s) => s.id);
     // R-E.8 (รีวิว C1.5): จำนวน/ยอด/ถ่วงน้ำหนักต่อคอลัมน์รวมใน SQL เป็น bigint (ยอดรวม > 2³¹ ไม่ล้น) — ขอบเขตจาก dealSql
     const [agg, cardRows] = await Promise.all([

@@ -17,7 +17,7 @@ import * as consents from "../../consents";
 import * as contacts from "../../contacts";
 import * as deals from "../../deals";
 import * as mobile from "../../mobile";
-import { crmActorOf, crmCtxOf } from "../actor";
+import { crmActorOf, crmCtxOf, recordedConsentSource } from "../actor";
 import { assertActivityOwnerInFilter } from "../filters";
 import { crmApiError } from "../http-errors";
 import { defineCrmOp, type ApiOp } from "../op";
@@ -125,7 +125,7 @@ const consentSet = defineCrmOp({
   tool: { name: "crm_set_contact_consent", hint: "Use only when the customer has said so: record that the contact gives or withdraws consent for one channel. Needs a human to confirm twice.", risk: "DESTRUCTIVE" },
   async handler({ actor, params, input: { expected, ...input } }) {
     // ที่มาของความยินยอมมาจากช่องทางที่เรียก — ผู้เรียกเลือกเองไม่ได้
-    const r = await consents.set(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { ...input, source: actor.kind === "apikey" ? "API" : "STAFF" }, { crmOnly: actor.kind === "apikey", expected });
+    const r = await consents.set(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", { ...input, source: recordedConsentSource(actor) }, { crmOnly: actor.kind === "apikey", expected });
     return { contactId: params.id ?? "", channel: r.channel, granted: r.granted, at: r.at ?? null };
   },
 });
