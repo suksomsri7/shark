@@ -162,6 +162,8 @@ export type CardDeps = {
   onLoadError(e: unknown | null): void;
   /** บันทึกที่เซิร์ฟเวอร์สำเร็จ ⇒ จอบอร์ดโหลดใหม่ */
   onWritten(boardId: string): void;
+  /** ตั้งกำหนดส่งของใบนี้สำเร็จ (จอปฏิทินข้างหลังล้างข้อความล้มของใบนี้) */
+  onDated?(): void;
   /** ที่เก็บข้อความที่ยังไม่ได้บันทึก (อยู่นานกว่าจอ) */
   notes?: CardNotes;
   /** คำสั่งล้มหลังปิดจอไปแล้ว ⇒ ให้จออื่นบอกผู้ใช้ */
@@ -448,6 +450,7 @@ export class CardStore {
     const put = onCard((k) => ({ ...k, dueAt }));
     this.go("edit", put, async () => {
       const r = await send();
+      this.deps.onDated?.();
       return (b) => {
         const n = put(b);
         if (!n.card.version) return n;

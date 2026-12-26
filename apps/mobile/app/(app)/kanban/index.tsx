@@ -3,8 +3,8 @@
 //   ?sys=<systemId> (ไอคอนระบบส่งมา) = เฉพาะบอร์ดงานใบนั้น · ไม่มี = รวมทุกใบของร้าน
 //   แตะงาน: โทรศัพท์ = จอการ์ด (c/[cardId]) · แท็บเล็ต = แผงเลื่อนเข้าจากขวา (CardPanel) · ยังไม่เปิดงาน = รายการกลางจอ ไม่มีแผงว่าง
 //   หัวจอ: ค้นหา (search.tsx) · ⋯ · ปุ่ม + = จดงาน · แท็บบอร์ด = สร้างบอร์ด (newBoard.tsx)
-//   เมนู ⋯: ภาพรวม · ปฏิทินงานรวม · รายงาน · กฎอัตโนมัติ · เปิดแบบเว็บ (TODO: ตั้งค่าระบบ เมื่อมีจอ)
-import { useCallback, useState } from "react";
+//   เมนู ⋯: ภาพรวม · ปฏิทินงานรวม · รายงาน · กฎอัตโนมัติ · บอร์ดในคลัง · เปิดแบบเว็บ (TODO: ตั้งค่าระบบ เมื่อมีจอ)
+import { useCallback, useEffect, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -16,19 +16,22 @@ import { kbLoadFail } from "@/src/features/kanban/api";
 import { CardBody } from "@/src/features/kanban/CardBody";
 import { CardPanel, useCardPanel, useListCol } from "@/src/features/kanban/CardPanel";
 import { CardSheets } from "@/src/features/kanban/cardSheets";
-import { BoardList, Empty, InboxList, TaskList } from "@/src/features/kanban/HomeBody";
+import { BoardList, Empty, InboxList, List, TaskList } from "@/src/features/kanban/HomeBody";
 import type { InboxItem } from "@/src/features/kanban/home";
 import { InboxSheet, QuickAddSheet } from "@/src/features/kanban/homeSheets";
 import { NewBoardSheet } from "@/src/features/kanban/newBoard";
 import { isShut, rulesMenuShut } from "@/src/features/kanban/gate";
 import { fabShown } from "@/src/features/kanban/panel";
+import { SetRow } from "@/src/features/kanban/settingsUi";
 import { UndoBar } from "@/src/features/kanban/sheets";
+import { ShelfBars, useOpenBoard } from "@/src/features/kanban/shelfUi";
 import { useKbT } from "@/src/features/kanban/strings";
 import { KbTopBar } from "@/src/features/kanban/TopBar";
 import { AddFab, KbLoadError, KbTabs, LIST_PAD, PlainIconBtn, TOAST_BOTTOM } from "@/src/features/kanban/ui";
 import { useCard } from "@/src/features/kanban/useCard";
 import { useHome } from "@/src/features/kanban/useHome";
 import { useLateFails } from "@/src/features/kanban/useLate";
+import { useShelf } from "@/src/features/kanban/useShelf";
 import { MoreBtn, WebMenuSheet } from "@/src/features/kanban/WebMenu";
 import { useAuth } from "@/src/lib/auth-context";
 import { useTheme } from "@/src/theme/index";
@@ -65,6 +68,10 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
   const ctl = useHome({ tenantId, sys: only, beside: wide && !!open, counts: tab === "boards" });
   const card = useCard({ cardId: wide ? (open?.id ?? null) : null, sys: open?.sys ?? null, tenantId });
   const { data, focus } = ctl;
+  // บอร์ดในคลัง (K7e): ทางเข้า + แถบ "เก็บแล้ว · ย้อนกลับ" ที่จอตั้งค่าบอร์ดฝากมา
+  const shelf = useShelf({ tenantId, sys: only, onNews: () => setTab("boards") });
+  const openBoard = useOpenBoard();
+  useEffect(() => setTab(first), [first]); // จออื่นพากลับมาที่แท็บบอร์ด (dismissTo ?tab=boards)
   useLekaaFabHidden(true);
   useFocusEffect(focus);
   useLateFails(tenantId, ctl.warn);
@@ -97,6 +104,15 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
   const sheetOpen = adding || making || menu || !!item || !!card.sheet;
   const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
+  const toShelf = () => router.push({ pathname: "/kanban/archived-boards", params: only ? { sys: only } : {} });
+  // ท้ายแท็บบอร์ด: มีบอร์ดในคลังที่คนนี้กู้ได้ (หรือเพิ่งเก็บเอง) เท่านั้น
+  const shelfRow = shelf.entry ? (
+    <View style={styles.shelf}>
+      <List>
+        <SetRow testID="kanban.boards.archived" first title={t("shelfTitle")} value={String(shelf.data.rows!.length)} onPress={toShelf} />
+      </List>
+    </View>
+  ) : null;
   const pane = (
     <>
       <Animated.View style={col}>
@@ -130,7 +146,7 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={c.textMuted} />}
       >
-        <Animated.View style={[styles.page, { paddingBottom: cta ? LIST_PAD : 32 }, col]}>
+        <Animated.View style={[styles.page, { paddingBottom: (cta ? LIST_PAD : 32) + (tab === "boards" && (shelf.bar || shelf.fail) ? 80 : 0) }, col]}>
           {noSystem ? (
             <Empty testID="kanban.home.no-system" icon="grid" title={t("noSystem")} sub={t("noSystemSub")} />
           ) : !rows ? (
@@ -141,14 +157,20 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
             ) : tab === "inbox" ? (
               <Empty testID="kanban.home.empty" title={t("noInbox")} sub={cta ? t("noInboxSub") : undefined} />
             ) : (
-              <Empty testID="kanban.boards.empty" icon="grid" title={t("noBoards")} sub={t(ctl.canMakeBoard ? "noBoardsMine" : "noBoardsSub")} />
+              <>
+                <Empty testID="kanban.boards.empty" icon="grid" title={t("noBoards")} sub={t(ctl.canMakeBoard ? "noBoardsMine" : "noBoardsSub")} />
+                {shelfRow}
+              </>
             )
           ) : tab === "tasks" ? (
             <TaskList tasks={data.tasks!} now={ctl.now} openId={panel.open ? (open?.id ?? null) : null} onOpen={onOpen} onDone={onDone} />
           ) : tab === "inbox" ? (
             <InboxList items={data.inbox!} now={ctl.now} canPlace={canPlace} onOpen={(x) => setItem({ item: x, place: false })} onPlace={(x) => setItem({ item: x, place: true })} onDrop={(id) => ctl.store.dismiss(id)} />
           ) : (
-            <BoardList data={data} onOpen={(b) => router.push({ pathname: "/kanban/b/[boardId]", params: { boardId: b.id, sys: b.systemId } })} />
+            <>
+              <BoardList data={data} onOpen={(b) => router.push({ pathname: "/kanban/b/[boardId]", params: { boardId: b.id, sys: b.systemId } })} />
+              {shelfRow}
+            </>
           )}
         </Animated.View>
       </ScrollView>
@@ -156,7 +178,9 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
         tab === "boards" ? <AddFab testID="kanban.boards.create" label={t("newBoard")} wide={wide} onPress={() => setMaking(true)} /> : <AddFab testID="kanban.home.add" label={t("quickAdd")} wide={wide} onPress={openAdd} />
       ) : null}
       <Animated.View pointerEvents="box-none" style={[styles.over, wide ? null : styles.overPhone, col]}>
-        <UndoBar screen="home" bar={ctl.bar} canUndo onUndo={ctl.undo} onClose={() => ctl.closeBar()} wide={false} bottom={cta ? TOAST_BOTTOM : CTA_BOTTOM} />
+        <ShelfBars ctl={shelf} bottom={cta ? TOAST_BOTTOM : CTA_BOTTOM} onOpen={openBoard}>
+          <UndoBar stacked screen="home" bar={ctl.bar} canUndo onUndo={ctl.undo} onClose={() => ctl.closeBar()} wide={false} bottom={0} />
+        </ShelfBars>
       </Animated.View>
     </>
   );
@@ -173,6 +197,7 @@ function Home({ tenantId, only, first }: { tenantId: string; /** ระบบเ
     ...(home && !isShut(owner, `calendarAll:${home}`) ? [{ id: "calendar", title: sysTitle("calendarAll"), press: () => router.push({ pathname: "/kanban/calendar/all", params: { sys: home } }) }] : []),
     ...(home && !isShut(owner, "reports") ? [{ id: "reports", title: sysTitle("reportsTitle"), press: () => router.push({ pathname: "/kanban/reports", params: { sys: home } }) }] : []),
     ...(home && !rulesMenuShut(owner, home) ? [{ id: "rules", title: sysTitle("rulesTitle"), press: () => router.push({ pathname: "/kanban/rules/[boardId]", params: { boardId: "pick", sys: home } }) }] : []),
+    ...(shelf.known ? [{ id: "archived", title: t("shelfTitle"), press: toShelf }] : []),
   ];
   return (
     <View style={styles.root}>
@@ -199,6 +224,7 @@ const styles = StyleSheet.create({
   tabsWide: { marginTop: -8 }, // แบบแท็บเล็ต: ห่างหัวจอ 6
   grow: { flexGrow: 1 },
   page: { flexGrow: 1, paddingHorizontal: 20 },
+  shelf: { paddingTop: 22 },
   over: { position: "absolute", top: 0, bottom: 0 },
   overPhone: { left: 0, right: 0 },
 });

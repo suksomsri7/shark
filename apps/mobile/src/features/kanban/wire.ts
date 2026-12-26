@@ -14,6 +14,7 @@ import type { OvPage } from "./overview";
 import type { Hit } from "./search";
 import type { Rule, RuleKind, Run, RunsPage } from "./rulesStore";
 import type { Member, SetLabel } from "./settingsStore";
+import type { ShelfBoard } from "./shelfStore";
 
 export { isUnknownOp };
 
@@ -147,7 +148,7 @@ export type ApiMyTasks = { groups: Record<"overdue" | "today" | "week" | "later"
 export const tasksOf = ({ groups: g }: ApiMyTasks): Omit<HomeTask, "ord" | "systemId">[] =>
   [...g.overdue, ...g.today, ...g.week, ...g.later, ...g.none].map((x) => ({ id: x.id, title: x.title, boardId: x.boardId, boardName: x.boardName, columnName: x.columnName, dueAt: x.dueAt, ...(x.viewerCan ? { can: x.viewerCan.complete === true } : {}) }));
 
-export type ApiBoard = { id: string; name: string; /** TENANT = ทุกคนในร้านดูได้ */ visibility?: "PRIVATE" | "TENANT"; unitId: string | null; cardCount: number; starred: boolean; unitName?: string | null; openCount?: number; overdueCount?: number; viewerCan?: { createCard: boolean } | null };
+export type ApiBoard = { id: string; name: string; /** TENANT = ทุกคนในร้านดูได้ */ visibility?: "PRIVATE" | "TENANT"; unitId: string | null; cardCount: number; /** boards.get ตอบบอร์ดในคลังตามปกติ (ไม่ใช่ 404) บอกด้วยช่องนี้ */ status?: "ACTIVE" | "ARCHIVED"; starred: boolean; unitName?: string | null; openCount?: number; overdueCount?: number; viewerCan?: { createCard: boolean } | null };
 export const boardOf = (b: ApiBoard): Omit<HomeBoard, "systemId"> => ({
   id: b.id,
   name: b.name,
@@ -160,6 +161,9 @@ export const boardOf = (b: ApiBoard): Omit<HomeBoard, "systemId"> => ({
 });
 
 // ───────── ค้นหา · คลังเก็บ · แม่แบบ (K5c — คำสั่งพวกนี้มีครบทั้งสองรุ่น รูปคำตอบเดียวกัน) ─────────
+/** op boards.archivedList (K3k) · `archivedByName` null = เก็บก่อนมีประวัติ */
+export type ApiShelved = { id: string; name: string; archivedAt: string | null; archivedByName: string | null; cardCount: number };
+export const shelvedOf = (x: ApiShelved): Omit<ShelfBoard, "systemId"> => ({ id: x.id, name: x.name, at: x.archivedAt, by: x.archivedByName ? personName(x.archivedByName) : null, cards: x.cardCount });
 export type ApiHit = Omit<Hit, "systemId">;
 export const hitOf = (x: ApiHit): ApiHit => ({ id: x.id, title: x.title, boardId: x.boardId, boardName: x.boardName, columnName: x.columnName, dueAt: x.dueAt, completedAt: x.completedAt });
 export type ApiArchive = { cards: { id: string; title: string; archivedAt: string | null; archivedBy: { name: string } | null; columnName: string | null }[]; columns: { id: string; name: string; archivedAt: string | null; cardCount: number }[] };
@@ -186,7 +190,7 @@ export function templateOf(x: ApiTemplate): Template {
 }
 
 /** boards.get.viewerCan: รุ่นก่อน K3 = ไม่มี · K3 = moveCard/createCard · K3d เพิ่มแถวเมนู — ช่องที่ไม่มี = ไม่รู้ ให้ store ใช้บทบาทบอร์ดแล้วปิดเมื่อ 403 */
-const CAN_KEYS = ["moveCard", "createCard", "rename", "archive", "createColumn", "renameColumn", "configureColumn", "moveColumn", "archiveColumn", "restoreColumn", "restoreCard", "bulkUpdate", "bulkArchive", "setVisibility", "setUnit", "manageMembers", "createLabel", "editLabel", "deleteLabel"] as const;
+const CAN_KEYS = ["moveCard", "createCard", "rename", "archive", "createColumn", "renameColumn", "configureColumn", "moveColumn", "archiveColumn", "restoreColumn", "restoreCard", "bulkUpdate", "bulkArchive", "setVisibility", "setUnit", "manageMembers", "createLabel", "editLabel", "deleteLabel", "archiveBoard", "restoreBoard"] as const;
 export function boardCanOf(v: Partial<Record<string, unknown>> | null | undefined): ViewerCan | null {
   if (!v) return null;
   return Object.fromEntries(CAN_KEYS.flatMap((k) => (typeof v[k] === "boolean" ? [[k, v[k]]] : [])));

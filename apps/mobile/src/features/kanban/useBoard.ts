@@ -193,7 +193,7 @@ export function useBoard(boardId: string, sysParam: string | null, tenantId: str
   useEffect(() => {
     store.setAlive(true);
     // จอการ์ดบันทึกสำเร็จ (ข้าง ๆ หรือทับอยู่) ⇒ บอร์ดตามของจริง
-    const offs = [onChanged("card", boardId, () => void store.load(true)), onChanged("board", boardId, () => void store.load(true), store)]; // "board" = อีกจอของบอร์ดเดียวกัน (รายการทับจอบอร์ด)
+    const offs = [onChanged("shelf", boardId, () => void store.load(true)), onChanged("card", boardId, () => void store.load(true)), onChanged("board", boardId, () => void store.load(true), store)]; // "board" = อีกจอของบอร์ดเดียวกัน (รายการทับจอบอร์ด)
     return () => {
       offs.forEach((off) => off());
       store.setAlive(false);

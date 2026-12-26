@@ -4,7 +4,6 @@ import { Pressable, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { Stack } from "expo-router";
 import { AiryScreen, Icon } from "@/src/components/airy";
-import { useOpenAsWeb } from "@/src/components/secretary/openSystem";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { Toggle } from "@/src/components/secretary/SettingRow";
 import { useWideScreen } from "@/src/components/ui/page";
@@ -15,13 +14,13 @@ import { CardBody } from "./CardBody";
 import { CardPanel, type CardPanelCtl, type useListCol } from "./CardPanel";
 import { CardSheets } from "./cardSheets";
 import type { Who } from "./calView";
+import { Blocked } from "./frame";
 import type { Block } from "./gate";
-import { Empty } from "./HomeBody";
 import type { Edit } from "./planStore";
 import { UndoBar } from "./sheets";
 import { useKbT, type KbKey } from "./strings";
 import { KbTopBar } from "./TopBar";
-import { CtaButton, Opt, PlainIconBtn } from "./ui";
+import { Opt, PlainIconBtn } from "./ui";
 import type { Bar } from "./useBoard";
 import type { CardCtl } from "./useCard";
 
@@ -48,7 +47,6 @@ export function PlanFrame({ screen, title, sys, onBack, onMenu, blocked, plan, p
   const wide = useWideScreen();
   const t = useKbT();
   const w = WORDS[screen];
-  const web = useOpenAsWeb(sys);
   const open = panel.item;
   return (
     <View style={styles.root}>
@@ -58,15 +56,7 @@ export function PlanFrame({ screen, title, sys, onBack, onMenu, blocked, plan, p
           <KbTopBar screen={screen} title={title} wide={wide} onBack={onBack} right={onMenu && !blocked ? <PlainIconBtn testID={`kanban.${screen}.menu`} icon="more-horizontal" label={t(w.menu)} onPress={onMenu} /> : undefined} />
         </Animated.View>
         {blocked ? (
-          <View style={styles.state}>
-            <Empty testID={`kanban.${screen}.denied`} icon="lock" title={t(blocked === "missing" ? w.missing : w.no)} />
-            {/* ไม่เรียก op — ทางเดียวกับ "เปิดแบบเว็บ" ในเมนู ⋯ ของระบบ */}
-            {blocked === "missing" ? (
-              <View style={styles.web}>
-                <CtaButton testID={`kanban.${screen}.open-web`} label={web.label} onPress={web.open} />
-              </View>
-            ) : null}
-          </View>
+          <Blocked screen={screen} sys={sys} why={blocked} no={w.no} missing={w.missing} />
         ) : (
           children
         )}
@@ -136,9 +126,7 @@ export const whoWord = (who: Who, t: (k: KbKey) => string): string => (who === "
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  state: { flex: 1, paddingHorizontal: 20 },
   over: { position: "absolute", top: 0, bottom: 0 },
-  web: { paddingBottom: CTA_BOTTOM },
   bars: { position: "absolute", left: 20, right: 20, bottom: CTA_BOTTOM, gap: 8 },
   overPhone: { left: 0, right: 0 },
   chips: { flexDirection: "row", paddingHorizontal: 20, paddingTop: 8 },

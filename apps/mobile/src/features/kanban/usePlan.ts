@@ -10,8 +10,8 @@ import { useAuth } from "@/src/lib/auth-context";
 import { dayOfIso, dayOfMs, shortDate } from "@/src/lib/cal-date";
 import { kanbanApi, kanbanSystems, kbErrorText, newKey, planApi, type Scope } from "./api";
 import type { BoardFetch } from "./boardStore";
-import { emitChanged, emitLate, onChanged, type Late } from "./bus";
-import { applyCal, cellsOf, dayLines, earlyCal, externalRows, gridDays, narrow, navMode, navPick, navShift, navStart, navTitle, windowOf, type AllCal, type CalData, type CalMode, type CalQuery, type Who } from "./calView";
+import { emitChanged, emitDated, emitLate, onChanged, onDated, type Late } from "./bus";
+import { applyCal, cellsOf, dayLines, earlyCal, externalRows, gridDays, narrow, navMode, navPick, navShift, navStart, navTitle, whoKey, windowOf, type AllCal, type CalData, type CalMode, type CalQuery, type Who } from "./calView";
 import { dueText } from "./due";
 import { blockOf, shutBy, shutWhy, type Block } from "./gate";
 import { statusOf } from "./net";
@@ -91,7 +91,7 @@ function usePlan<Q, D>(cfg: Cfg<Q, D>) {
           const bad = failOf(n, ref.current.t);
           if (bad) return setFails((l) => addFail(l, bad));
           const okId = n.kind === "set" ? n.undo.cardId : n.kind === "undone" ? n.cardId : null;
-          if (okId) setFails((l) => dropFail(l, okId));
+          if (okId) emitDated(okId); // ทุกจอที่ค้างข้อความล้มของใบนี้ รวมจอนี้
           say(barOf(n, ref.current.t));
         },
         // คีย์แยกต่อการ์ด: ล้มหลายใบตอนไม่มีจอฟัง = ได้ยินครบทุกใบ
@@ -107,6 +107,7 @@ function usePlan<Q, D>(cfg: Cfg<Q, D>) {
           return true;
         },
         onWritten: () => boardId && emitChanged("board", boardId, st),
+        onStart: (id) => setBar((b) => (b?.undo?.cardId === id ? null : b)),
       },
       first.q,
     );
@@ -122,7 +123,7 @@ function usePlan<Q, D>(cfg: Cfg<Q, D>) {
     store.setAlive(true);
     const again = () => void store.load(true);
     // การ์ดบันทึกที่จออื่น/แผงข้าง ๆ · จอบอร์ด/รายการของบอร์ดเดียวกัน · หน้าแรก
-    const offs = [onChanged("card", boardId, again), onChanged("board", boardId, again, store), onChanged("home", boardId, again)];
+    const offs = [onChanged("card", boardId, again), onChanged("board", boardId, again, store), onChanged("home", boardId, again), onChanged("shelf", boardId, () => store.forget()), onDated((id) => setFails((l) => dropFail(l, id)))];
     return () => {
       offs.forEach((off) => off());
       store.setAlive(false);
@@ -259,7 +260,7 @@ export function useBoardCal({ boardId, sys, tenantId, who: startWho = null }: Bo
     gate: `calendar:${boardId}`,
     boardId,
     q,
-    keyOf: (x) => JSON.stringify([x.from, x.to, x.who === "me" ? "me" : (x.who?.userId ?? ""), x.done, x.ext]),
+    keyOf: (x) => JSON.stringify([x.from, x.to, whoKey(x.who), x.done, x.ext]),
     deps: {
       load: async (x) => {
         const [h, d] = await head.with(() => planApi.boardCal(head.scope(), boardId, x));
@@ -356,7 +357,7 @@ export function useTimeline({ boardId, sys, tenantId }: BoardAt) {
     gate: `timeline:${boardId}`,
     boardId,
     q: { from: win.from, group, who, done },
-    keyOf: (x) => JSON.stringify([x.from, x.group === "none" ? "column" : x.group, x.who === "me" ? "me" : (x.who?.userId ?? ""), x.done]),
+    keyOf: (x) => JSON.stringify([x.from, x.group === "none" ? "column" : x.group, whoKey(x.who), x.done]),
     deps: {
       load: async (x) => {
         // แสดงงานเสร็จ: จำนวน "ยังไม่กำหนดวัน" ของเซิร์ฟเวอร์นับงานเสร็จด้วย แต่ถาดในปฏิทินไม่นับ ⇒ ใช้จำนวนของงานที่ยังไม่เสร็จเสมอ

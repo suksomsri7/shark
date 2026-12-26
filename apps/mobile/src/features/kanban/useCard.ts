@@ -5,7 +5,7 @@ import { AppState, Keyboard } from "react-native";
 import { ApiError } from "@/src/api/client";
 import { useAuth } from "@/src/lib/auth-context";
 import { cardWrites, kanbanApi, kanbanSystems, kbErrorText, kbLoadFail, newKey, type KbLabel, type KbLoadFail, type Scope } from "./api";
-import { emitChanged, emitLate, onChanged, onLate } from "./bus";
+import { emitChanged, emitDated, emitLate, onChanged, onLate } from "./bus";
 import type { BoardFetch } from "./boardStore";
 import { CardStore, type CardCan, type CardData, type CardGroup, type CardNotice, type CardUndo, type Person } from "./cardStore";
 import { notesOf, returnComment, takeComment } from "./drafts";
@@ -152,6 +152,7 @@ export function useCard({ cardId, sys, tenantId }: { cardId: string | null; sys:
       // มี error = ไม่มีเนื้อหาบนจอแล้ว (เปิดไม่ได้ หรือการ์ดหาย/ถูกถอดจากบอร์ดขณะเปิดอยู่)
       onLoadError: (e) => patch(e === null ? { error: null } : { error: kbLoadFail(e), data: null, sheet: null, pane: "card" }),
       onWritten: (boardId) => emitChanged("card", boardId),
+      onDated: () => emitDated(cardId),
       notes,
       onLateFail: (title) => emitLate({ owner, cardId, title }),
     });

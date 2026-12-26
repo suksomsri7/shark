@@ -11,10 +11,10 @@ import { codeOf, inProgress, RESYNC_MS, sendKeyed, statusOf, unanswered, isUnkno
 import type { Person, Tag } from "./cardStore";
 
 /** สิทธิ์จริงของคนที่เปิดบอร์ด (boards.get.viewerCan · อ่านใน wire.ts) · ช่องที่ไม่มี = เซิร์ฟเวอร์ไม่บอก ใช้บทบาทบอร์ด */
-export type ViewerCan = Partial<Record<"moveCard" | "createCard" | "rename" | "archive" | "createColumn" | "renameColumn" | "configureColumn" | "moveColumn" | "archiveColumn" | "restoreColumn" | "restoreCard" | "bulkUpdate" | "bulkArchive" | SettingsCan, boolean>>;
+export type ViewerCan = Partial<Record<"moveCard" | "createCard" | "rename" | "archive" | "createColumn" | "renameColumn" | "configureColumn" | "moveColumn" | "archiveColumn" | "restoreColumn" | "restoreCard" | "bulkUpdate" | "bulkArchive" | "archiveBoard" | "restoreBoard" | SettingsCan, boolean>>;
 /** ตั้งค่าบอร์ด (K7a) — คำขอใน K7a-notes: เซิร์ฟเวอร์ยังไม่ส่งช่องพวกนี้ · ไม่มี = ปิด (ยกเว้น createLabel ที่เปิดอยู่แล้ว) */
 export type SettingsCan = "setVisibility" | "setUnit" | "manageMembers" | "createLabel" | "editLabel" | "deleteLabel";
-export type BoardFetch = { name: string; role: BoardRole; columns: KbColumn[]; viewerCan?: ViewerCan | null; /** ฉันรับแจ้งเตือนของทั้งบอร์ดอยู่ไหม · ติดดาวไหม — เซิร์ฟเวอร์ก่อน K3d ไม่บอก */ watching?: boolean; starred?: boolean };
+export type BoardFetch = { /** อยู่ในคลัง (คนอื่นเพิ่งเก็บ) */ archived?: true; name: string; role: BoardRole; columns: KbColumn[]; viewerCan?: ViewerCan | null; /** ฉันรับแจ้งเตือนของทั้งบอร์ดอยู่ไหม · ติดดาวไหม — เซิร์ฟเวอร์ก่อน K3d ไม่บอก */ watching?: boolean; starred?: boolean };
 export type Can = { move: boolean; create: boolean };
 /** ทำกับหลายการ์ดพร้อมกัน (จอรายการ): แก้/ย้าย/ทำเสร็จ · เก็บเข้าคลัง — จาก viewerCan.bulkUpdate/bulkArchive · เซิร์ฟเวอร์ก่อน K3f ไม่บอก ⇒ ใช้บทบาทบอร์ดแล้วปิดเมื่อถูกปฏิเสธ */
 export type CanMany = { many: boolean; drop: boolean };
@@ -26,7 +26,7 @@ const manageAll = (on: (k: keyof Manage) => boolean): Manage => Object.fromEntri
 const ONE_SCOPE: (keyof Manage)[] = ["addColumn", "renameColumn", "doneColumn", "restoreColumn", "moveColumn"];
 export type Flag = "starred" | "watching";
 /** starred/watching: null = ยังไม่รู้ ⇒ ไม่แสดงแถว */
-export type BoardData = { name: string; role: BoardRole; can: Can; bulk: CanMany; manage: Manage; starred: boolean | null; watching: boolean | null; columns: KbColumn[]; epoch: number; now: number; /** เซิร์ฟเวอร์ทำและย้อนทั้งชุดได้ (K3f) */ sets: boolean; /** เลือกทำได้ครั้งละกี่งาน */ maxMany: number };
+export type BoardData = { /** บอร์ดอยู่ในคลัง: จอแสดงข้อความแทนกระดาน · restore = คนนี้กู้ได้ (null = เซิร์ฟเวอร์รุ่นก่อนไม่บอก) */ archived?: { restore: boolean | null }; name: string; role: BoardRole; can: Can; bulk: CanMany; manage: Manage; starred: boolean | null; watching: boolean | null; columns: KbColumn[]; epoch: number; now: number; /** เซิร์ฟเวอร์ทำและย้อนทั้งชุดได้ (K3f) */ sets: boolean; /** เลือกทำได้ครั้งละกี่งาน */ maxMany: number };
 /** ที่เดิมของการ์ดหนึ่งใบในชุด (เรียงตามลำดับบนบอร์ด) */
 export type Picked = Origin & { card: KbCard };
 /** สิ่งที่ทำกับทั้งชุด — เก็บเท่าที่ต้องใช้ตอนย้อน (ค่าเดิมของแต่ละใบอยู่ใน `Picked`) */
@@ -331,7 +331,7 @@ export class BoardStore {
       }
       this.starKnown = b.starred !== undefined;
       this.deps.onLoadError(null);
-      this.put({ name: b.name, role: b.role, can: this.canOf(b), bulk: this.bulkOf(b.role), manage: this.manageOf(b.role), starred: this.seen("starred"), watching: this.seen("watching"), columns: this.base, epoch: (d?.epoch ?? 0) + 1, now: this.deps.nowMs(), ...this.limits() });
+      this.put({ ...(b.archived ? { archived: { restore: b.viewerCan?.restoreBoard ?? null } } : {}), name: b.name, role: b.role, can: this.canOf(b), bulk: this.bulkOf(b.role), manage: this.manageOf(b.role), starred: this.seen("starred"), watching: this.seen("watching"), columns: this.base, epoch: (d?.epoch ?? 0) + 1, now: this.deps.nowMs(), ...this.limits() });
     });
     await again;
   }

@@ -4,7 +4,7 @@
 //   bash scripts/iso.sh env QC_PREPARE=1 QC_SKIP_EXPORT=1 SHOTS=board-th-light node apps/mobile/qc/shoot-kanban-k4.mjs
 // ตัวแปร: QC_COPY (ปริยาย /root/qc-shark-mobile-k4) · QC_OUT (ปริยาย <repo>/.qc-shots/native-kanban/k4) · QC_PORT (4741) · SHOTS (คั่น ,)
 import puppeteer from "/root/dive3d/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js";
-import { execSync } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
@@ -1442,6 +1442,73 @@ SHOTS.push(...K7D.map((x) => ({ k5: true, k5b: true, k5c: true, k7d: true, now: 
 // กฎจากเว็บเมื่อโหลดรายการช่องไม่ได้: ค่าถูกล็อก ไม่เห็นคำว่า true (ค้างจากผู้ตรวจ K7c · ช่วง "กำลังโหลด…" ตรวจในข้อสอบ k7d)
 SHOTS.push({ k5: true, k5b: true, k5c: true, k7b: true, k7c: true, name: "10-edit-web-wait", route: RE("w1"), rules7b: WEB7C(), fail: { "GET /boards/b1/fields": "off" }, writes: [], expect: "โหลดค่าไม่ได้", steps: [{ wait: `${K}when.moved` }, { sleep: 700 }, go7, { wait: `${K}cond.0.wait` }, { sleep: 400 }] });
 
+// ───────── เก็บ/กู้ทั้งบอร์ด (K7e) ─────────
+// คำตอบของ /boards* มาจากประตูแอป + คำสั่งตัวจริงบนฐานจำลอง (kanban-shelf-server.mjs --serve) · srv7e: "next" (รุ่นถัดไป — ปริยาย) · "prod" (worktree นี้)
+// who7e: คนที่เปิดแอป (u1 เจ้าของ · u5 พนักงานที่มีสิทธิ์เก็บ · u3 ผู้แก้ไข) · seed7e: "none" (คลังว่าง) · "allGone" (ทุกบอร์ดอยู่ในคลัง) · fail: เหมือน K7b · step {other7e:"b1"} = เจ้าของเก็บบอร์ดนั้นจากเครื่องอื่น
+const NEXT_ROOT = process.env.NEXT_SERVER ?? "/root/projects/shark-native-kanban";
+const shelfPorts = {}, shelfKids = [];
+async function shelfAt(srv) {
+  return (shelfPorts[srv] ??= new Promise((ok, no) => {
+    const root = srv === "prod" ? join(REPO_MOBILE, "../..") : NEXT_ROOT;
+    const kid = spawn("pnpm", ["exec", "tsx", join(HERE, "kanban-shelf-server.mjs"), "--serve"], { cwd: join(REPO_MOBILE, "../.."), env: { ...process.env, SERVER_ROOT: root, TSX_TSCONFIG_PATH: join(root, "tsconfig.json") }, stdio: ["ignore", "pipe", "inherit"], detached: true });
+    shelfKids.push(kid); kid.stdout.on("data", (x) => { const m = /PORT (\d+)/.exec(String(x)); if (m) ok(Number(m[1])); }); kid.on("exit", (c) => no(new Error(`เซิร์ฟเวอร์จำลองปิด ${c}`)));
+  }));
+}
+async function shelfAsk(spec, sid, q, who = spec.who7e ?? "u1") {
+  const port = await shelfAt(spec.srv7e ?? "next");
+  return (await fetch(`http://127.0.0.1:${port}`, { method: "POST", body: JSON.stringify({ sid, now: spec.now, who, edit: spec.seed7e, q }) })).json();
+}
+async function k7eApi(m, r, q, req, spec, sid) {
+  const f = spec.fail?.[`${m} ${r}`];
+  if (f === "hang" || f === "off") return f;
+  if (f) return [f, { error: { code: f === 403 ? "scope_missing" : "internal", message_th: f === 403 ? "บัญชีของคุณยังไม่มีสิทธิ์ทำรายการนี้" : "ทดสอบ: ระบบขัดข้อง ลองใหม่อีกครั้ง", message_en: f === 403 ? "No permission" : "Something went wrong" } }];
+  if (!/^\/(boards|units)(\/|$)/.test(r) || /\/(table|assignees|automation)/.test(r)) return null;
+  const raw = req.postData();
+  const a = await shelfAsk(spec, sid, { method: m, path: r, query: q, ...(raw ? { body: JSON.parse(raw) } : {}), key: req.headers()["idempotency-key"] });
+  return [a.status, a.json];
+}
+const ST = "/kanban/settings/b1?sys=kb1", AB = "/kanban/archived-boards?sys=kb1", HB = `${H}?tab=boards&sys=kb1`, BV = "/kanban/b/b1?sys=kb1", DEL = "DELETE /boards/b1", RES = "POST /boards/a1/restore";
+const st7e = [{ wait: "kanban.settings.archive-board" }, { sleep: 600 }], ask7e = [...st7e, { tap: "kanban.settings.archive-board" }, { wait: "kanban.settings.archive-sheet" }, { sleep: 400 }], keep7e = [...ask7e, { tap: "kanban.board-menu.confirm" }];
+const ab = [{ wait: "kanban.archived-boards.row.a1" }, { sleep: 600 }], abOpen = [...ab, { tap: "kanban.archived-boards.row.a1" }, { wait: "kanban.archived-boards.restore" }, { sleep: 400 }], abDo = [...abOpen, { tap: "kanban.archived-boards.restore" }];
+const hb = [{ wait: "kanban.boards.open.b1" }, { sleep: 900 }], NOWAY = ["kanban.boards.archived"], hbEnd = [...hb, { wait: "kanban.boards.archived" }];
+const taken = [{ wait: "kanban.board.card.r1" }, { sleep: 600 }, { other7e: "b1" }, { tap: "kanban.board.menu" }, { tap: "kanban.board-menu.settings" }, { wait: "kanban.shelved" }, { sleep: 400 }];
+const three7e = (name, x) => looks(name, x);
+const K7E = [
+  ...three7e("settings", { route: ST, writes: [], expect: "เก็บบอร์ดเข้าคลัง", steps: st7e }), { name: "tab-settings-dark", route: ST, tab: true, dark: true, steps: st7e },
+  { name: "settings-no", route: ST, who7e: "u4", role: "STAFF", writes: [], absent: ["kanban.settings.archive-board"], steps: [{ wait: "kanban.settings.about" }, { sleep: 900 }] },
+  ...three7e("ask", { route: ST, writes: [], expect: "ยังไม่เก็บ", steps: ask7e }),
+  { name: "ask-keep", route: ST, writes: [], absent: ["kanban.settings.archive-sheet"], steps: [...ask7e, { tap: "kanban.board-menu.cancel" }, { sleep: 400 }] },
+  { name: "ask-busy", route: ST, fail: { [DEL]: "hang" }, writes: [DEL], expect: "กำลังเก็บ…", steps: [...keep7e, { tap: "kanban.settings.archive-sheet-dim" }, { sleep: 400 }] }, { name: "ask-busy-dark", route: ST, dark: true, fail: { [DEL]: "hang" }, steps: [...keep7e, { sleep: 400 }] },
+  { name: "ask-fail", route: ST, fail: { [DEL]: 500 }, writes: [DEL], expect: "ทดสอบ: ระบบขัดข้อง", steps: [...keep7e, { sleep: 600 }] }, { name: "ask-403", route: ST, fail: { [DEL]: 403 }, absent: ["kanban.settings.archive-sheet", "kanban.settings.archive-board"], expect: "ยังไม่มีสิทธิ์เก็บบอร์ดนี้", steps: [...keep7e, { sleep: 900 }] },
+  // เก็บแล้ว: เริ่มจากหน้าแรกจริง ๆ (ออกจากตั้งค่า + บอร์ด กลับแท็บบอร์ด)
+  ...["", "-dark-en"].map((x) => ({ name: `kept${x}`, route: HB, ...(x ? { dark: true, lang: "en" } : { expect: "เข้าคลังแล้ว" }), writes: [DEL], absent: ["kanban.boards.open.b1"], steps: [...hb, { tap: "kanban.boards.open.b1" }, { wait: "kanban.board.card.r1" }, { sleep: 500 }, { tap: "kanban.board.menu" }, { tap: "kanban.board-menu.settings" }, ...keep7e, { wait: "kanban.shelf.undo" }, { sleep: 900 }] })),
+  { name: "kept-undo", route: HB, writes: [DEL, "POST /boards/b1/restore"], expect: "กลับมาแล้ว", steps: [...hb, { tap: "kanban.boards.open.b1" }, { wait: "kanban.board.card.r1" }, { sleep: 500 }, { tap: "kanban.board.menu" }, { tap: "kanban.board-menu.settings" }, ...keep7e, { wait: "kanban.shelf.undo" }, { sleep: 500 }, { tap: "kanban.shelf.undo" }, { wait: "kanban.boards.open.b1" }, { sleep: 700 }] },
+  { name: "kept-from-link", route: ST, writes: [DEL], expect: "เข้าคลังแล้ว", steps: [...keep7e, { wait: "kanban.shelf.undo" }, { sleep: 900 }] },
+  { name: "tab-kept", route: ST, tab: true, writes: [DEL], steps: [...keep7e, { wait: "kanban.shelf.undo" }, { sleep: 900 }] },
+  // แท็บบอร์ด + เมนู
+  ...three7e("boards", { route: HB, writes: [], expect: "บอร์ดในคลัง", steps: hbEnd }), { name: "boards-none", route: HB, seed7e: "none", absent: NOWAY, steps: hb }, { name: "boards-all-gone", route: HB, seed7e: "allGone", steps: [{ wait: "kanban.boards.archived" }, { sleep: 700 }] }, { name: "boards-staff", route: HB, who7e: "u3", role: "STAFF", absent: NOWAY, steps: hb },
+  { name: "menu", route: HB, expect: "บอร์ดในคลัง", steps: [...hb, { tap: "kanban.home.menu" }, { wait: "kanban.home.menu.archived" }, { sleep: 500 }] }, { name: "menu-to-list", route: HB, steps: [...hb, { tap: "kanban.home.menu" }, { tap: "kanban.home.menu.archived" }, ...ab] },
+  // บอร์ดในคลัง
+  ...three7e("list", { route: AB, writes: [], expect: "เก็บเมื่อ 21 ธ.ค. · โดย ธนา", steps: ab }), { name: "tab-list-portrait-dark", route: AB, size: PT, dark: true, steps: ab }, { name: "list-360-en", route: AB, lang: "en", size: { w: 360, h: 780 }, steps: ab },
+  { name: "empty", route: AB, seed7e: "none", expect: "ไม่มีบอร์ดในคลัง", steps: [{ wait: "kanban.archived-boards.empty" }, { sleep: 500 }] }, { name: "empty-dark-en", route: AB, seed7e: "none", dark: true, lang: "en", steps: [{ wait: "kanban.archived-boards.empty" }, { sleep: 500 }] },
+  ...three7e("detail", { route: AB, writes: [], expect: "กู้บอร์ดคืน", steps: abOpen }),
+  { name: "restoring", route: AB, fail: { [RES]: "hang" }, writes: [RES], expect: "กำลังกู้", absent: ["kanban.archived-boards.row.a1", "kanban.shelf.undo", "kanban.shelf.toast-close"], steps: [...abDo, { sleep: 600 }] }, ...["", "-dark-en"].map((x) => ({ name: `restored${x}`, route: AB, ...(x ? { dark: true, lang: "en" } : { expect: "กลับมาแล้ว" }), writes: [RES], absent: ["kanban.archived-boards.row.a1"], steps: [...abDo, { wait: "kanban.shelf.undo" }, { sleep: 500 }] })), { name: "restored-open", route: AB, writes: [RES], expect: "โปรโมชันสงกรานต์", steps: [...abDo, { tap: "kanban.shelf.undo" }, { wait: "kanban.board.card.a1-0" }, { sleep: 700 }] },
+  { name: "restore-fail", route: AB, fail: { [RES]: 500 }, writes: [RES], expect: "ยังไม่ได้กู้", steps: [...abDo, { wait: "kanban.shelf.error" }, { wait: "kanban.archived-boards.row.a1" }, { sleep: 400 }] }, { name: "restore-fail-closed", route: AB, fail: { [RES]: 500 }, absent: ["kanban.shelf.error"], steps: [...abDo, { wait: "kanban.shelf.error" }, { tap: "kanban.shelf.toast-close" }, { sleep: 400 }] }, { name: "restore-403-en", route: AB, lang: "en", fail: { [RES]: 403 }, expect: "Ask the shop owner", steps: [...abDo, { wait: "kanban.shelf.error" }, { sleep: 500 }] },
+  { name: "restore-one-fails", route: AB, fail: { [RES]: 500 }, writes: [RES, "POST /boards/a3/restore"], expect: "ย้ายร้านสาขากะตะ", steps: [...abDo, { wait: "kanban.shelf.error" }, { tap: "kanban.archived-boards.row.a3" }, { tap: "kanban.archived-boards.restore" }, { wait: "kanban.shelf.toast" }, { sleep: 500 }] },
+  { name: "denied", route: AB, who7e: "u3", role: "STAFF", calm: true, expect: "ยังไม่มีสิทธิ์ดูบอร์ดในคลัง", absent: ["kanban.archived-boards.open-web"], steps: [{ wait: "kanban.archived-boards.denied" }, { sleep: 400 }] }, { name: "error", route: AB, fail: { "GET /boards/archived": "off" }, expect: "เชื่อมต่อไม่ได้", steps: [{ wait: "kanban.archived-boards.load-error" }, { sleep: 400 }] },
+  // เซิร์ฟเวอร์ production วันนี้
+  { name: "prod-settings", route: ST, srv7e: "prod", writes: [], absent: ["kanban.settings.archive-board"], steps: [{ wait: "kanban.settings.about" }, { sleep: 900 }] }, { name: "prod-boards", route: HB, srv7e: "prod", absent: NOWAY, calm: true, steps: hb }, { name: "prod-menu", route: HB, srv7e: "prod", absent: ["kanban.home.menu.archived"], steps: [...hb, { tap: "kanban.home.menu" }, { wait: "sys-open-web" }, { sleep: 500 }] }, { name: "prod-link", route: AB, srv7e: "prod", expect: "ลองเปิดแบบเว็บแทน", steps: [{ wait: "kanban.archived-boards.open-web" }, { sleep: 400 }] },
+  // คนอื่นเก็บบอร์ดขณะเปิดอยู่
+  { name: "taken-settings", route: BV, expect: "บอร์ดนี้อยู่ในคลัง", steps: taken }, { name: "taken-board", route: BV, expect: "บอร์ดนี้อยู่ในคลัง", absent: ["kanban.board.add", "kanban.board.search"], steps: [...taken, { tap: "kanban.settings.back" }, { wait: "kanban.shelved.restore" }, { sleep: 700 }] }, { name: "taken-board-dark-en", route: BV, dark: true, lang: "en", steps: [...taken, { tap: "kanban.settings.back" }, { wait: "kanban.shelved.restore" }, { sleep: 700 }] }, { name: "tab-taken-board", route: BV, tab: true, steps: [...taken, { tap: "kanban.settings.back" }, { wait: "kanban.shelved.restore" }, { sleep: 700 }] },
+  { name: "taken-staff", route: "/kanban/b/a1?sys=kb1", who7e: "u3", role: "STAFF", absent: ["kanban.shelved.restore"], expect: "ให้เจ้าของร้านหรือผู้ดูแลบอร์ดกู้คืนก่อน", steps: [{ wait: "kanban.shelved" }, { sleep: 700 }] }, { name: "taken-list", route: "/kanban/list/a1?sys=kb1", expect: "บอร์ดนี้อยู่ในคลัง", steps: [{ wait: "kanban.shelved" }, { sleep: 700 }] }, { name: "taken-restored", route: "/kanban/b/a1?sys=kb1", writes: [RES], expect: "กลับมาแล้ว", absent: ["kanban.shelved", "kanban.shelf.undo"], steps: [{ tap: "kanban.shelved.restore" }, { wait: "kanban.board.card.a1-0" }, { sleep: 700 }] }, { name: "prod-taken", route: "/kanban/b/a1?sys=kb1", srv7e: "prod", absent: ["kanban.shelved.restore"], expect: "ทีมไม่เห็นบอร์ดนี้แล้ว", steps: [{ wait: "kanban.shelved" }, { sleep: 700 }] },
+];
+SHOTS.push(...K7E.map((x) => ({ k5: true, k5b: true, k5c: true, k7e: true, now: NOW7D, ...x, name: `12-${x.name}` })));
+// น1: ย้อนกลับล้มเพราะเซิร์ฟเวอร์ = ลองอีกครั้ง + กากบาท · ปิดได้ (ข้อมูลของ K7d)
+const undoFail = [...caSet, { wait: "kanban.calendar.undo" }, { fail7: { [SETDUE]: 500 } }, { tap: "kanban.calendar.undo" }, { wait: "kanban.calendar.error" }, { sleep: 500 }];
+SHOTS.push(...[{ name: "again", expect: "ลองอีกครั้ง", steps: undoFail }, { name: "again-dark-en", dark: true, lang: "en", expect: "Try again", steps: undoFail }, { name: "again-360", size: { w: 360, h: 780 }, steps: undoFail }, { name: "again-closed", absent: ["kanban.calendar.error"], steps: [...undoFail, { tap: "kanban.calendar.toast-close" }, { sleep: 400 }] }].map((x) => ({ k5: true, k5b: true, k5c: true, k7d: true, k7eOut: true, now: NOW7D, route: CA, ...x, name: `12-${x.name}` })));
+// ปุ่ม "เปิดแบบเว็บ" ของจอกฎ/รายงาน (ข้อมูลของ K7b)
+SHOTS.push(...[{ name: "web-rules", route: RB, fail: { "GET /boards/b1/automation/rules": "unknown" }, expect: "เปิดแบบเว็บ", steps: [{ wait: "kanban.rules.open-web" }, { sleep: 500 }] }, { name: "web-rules-dark-en", route: RB, dark: true, lang: "en", fail: { "GET /boards/b1/automation/rules": "unknown" }, steps: [{ wait: "kanban.rules.open-web" }, { sleep: 500 }] }, { name: "web-reports", route: RP, fail: { "GET /reports/workload": "unknown" }, expect: "เปิดแบบเว็บ", steps: [{ wait: "kanban.reports.open-web" }, { sleep: 500 }] }, { name: "web-reports-open", route: RP, fail: { "GET /overview": "unknown" }, steps: tabRp("open", "kanban.reports.open-web") }, { name: "web-reports-go", route: RP, fail: { "GET /reports/workload": "unknown" }, web: "/app/sys/kb1", elsewhere: true, steps: [{ wait: "kanban.reports.open-web" }, { tap: "kanban.reports.open-web" }, { sleep: 900 }] }, { name: "tab-web-rules", route: RB, tab: true, fail: { "GET /boards/b1/automation/rules": "unknown" }, steps: [{ wait: "kanban.rules.open-web" }, { sleep: 500 }] }].map((x) => ({ k5: true, k5b: true, k5c: true, k7b: true, k7eOut: true, ...x, name: `12-${x.name}` })));
+
 const ONLY = process.env.SHOTS ? new Set(process.env.SHOTS.split(",").map((s) => s.trim())) : null;
 /** SHOTS_PREFIX=9- = ทุกภาพของใบนั้น */
 const PREFIX = process.env.SHOTS_PREFIX ?? null;
@@ -1544,7 +1611,7 @@ try {
     if (skip(spec.name)) continue;
     const dark = !!spec.dark;
     const size = spec.size ?? (spec.tab ? T : P);
-    const outDir = spec.k7d ? join(OUT, "../k7d") : spec.k7c ? join(OUT, "../k7c") : spec.k7b ? join(OUT, "../k7b") : spec.k7 ? join(OUT, "../k7a") : spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
+    const outDir = spec.k7e || spec.k7eOut ? join(OUT, "../k7e") : spec.k7d ? join(OUT, "../k7d") : spec.k7c ? join(OUT, "../k7c") : spec.k7b ? join(OUT, "../k7b") : spec.k7 ? join(OUT, "../k7a") : spec.k6b ? join(OUT, "../k6b") : spec.k6 ? join(OUT, "../k6a") : spec.k5d ? join(OUT, "../k5d") : spec.k5c ? join(OUT, "../k5c") : spec.tf ? join(OUT, "../tabfix") : spec.k3 ? join(OUT, "../k3") : spec.k5b ? join(OUT, "../k5b") : spec.k5 ? join(OUT, "../k5a") : OUT;
     mkdirSync(outDir, { recursive: true });
     const page = await browser.newPage();
     await page.setViewport({ width: size.w, height: size.h, deviceScaleFactor: 2 });
@@ -1573,9 +1640,9 @@ try {
       if (spec.two && m === "GET" && r === "/boards" && req.headers()["x-shark-system"] === "kb1") return j(200, { data: [{ id: "k1b", name: "งานคลังสินค้า", unitId: null, cardCount: 4, starred: false }] });
       let x;
       if (spec.k5b && m !== "GET") writes.push({ what: `${m} ${r}`, key: req.headers()["idempotency-key"], tenant: req.headers()["x-tenant-id"], body: req.postData() });
-      if (spec.k7d) {
+      if (spec.k7d || spec.k7e) {
         const go = async () => {
-          const got = await k7dApi(m, r, Object.fromEntries(u.searchParams), req.postData(), spec, k5c);
+          const got = spec.k7e ? await k7eApi(m, r, Object.fromEntries(u.searchParams), req, spec, spec.name) : await k7dApi(m, r, Object.fromEntries(u.searchParams), req.postData(), spec, k5c);
           if (got === "off") return void req.abort("internetdisconnected");
           if (got === "hang") return;
           if (got) return j(got[0], got[1]);
@@ -1730,6 +1797,8 @@ try {
           await sleep(500);
         }
         if (st.type) { await page.waitForSelector(`[data-testid="${st.type[0]}"]`, { timeout: 20000 }); await page.type(`[data-testid="${st.type[0]}"]`, st.type[1]); }
+        if (st.other7e) await shelfAsk(spec, spec.name, { method: "DELETE", path: `/boards/${st.other7e}`, key: `other-${spec.name}`, body: { confirm: true, reason: "เก็บจากเครื่องอื่น" } }, "u1");
+        if (st.fail7) spec.fail = { ...spec.fail, ...st.fail7 };
         if (st.gone) await page.waitForSelector(`[data-testid="${st.gone}"]`, { hidden: true, timeout: 5000 });
         if (st.drag) {
           const b = await (await page.waitForSelector(`[data-testid="${st.drag[0]}"]`, { timeout: 20000 })).boundingBox();
@@ -1829,6 +1898,7 @@ try {
 } finally {
   await browser.close();
   if (server) server.close();
+  for (const kid of shelfKids) try { process.kill(-kid.pid); } catch { /* ปิดไปแล้ว */ }
   rmSync(UDD, { recursive: true, force: true });
 }
 writeFileSync(join(OUT, "summary.json"), JSON.stringify({ generatedAt: new Date().toISOString(), now: NOW, results }, null, 1));
@@ -1845,8 +1915,9 @@ const PAIRS7 = [["settings", "BoardSettings", "8-settings-th-light"], ["settings
 const PAIRS7B = [["rules", "Rules", "9-rules-th-light"], ["rules-dark", "RulesDark", "9-rules-th-dark"], ["reports", "Reports", "9-workload-th-light"], ["sysmenu", "SysMenu", "9-menu-th-light"]];
 const PAIRS7C = [["s1", "RuleBuilder", "10-s1-th-light"], ["s2", "RuleStep2", "10-s2-th-light"], ["s3", "RuleStep3", "10-s3-th-light"], ["s4", "RuleStep4", "10-s4-tried"], ["who", "PickPeople", "10-s3-who"], ["label", "PickLabels", "10-s2-label"]];
 const PAIRS7D = [["calendar", "Calendar", "11-cal-done-th-light"], ["calendar-dark", "CalendarDark", "11-cal-done-th-dark"], ["timeline", "Timeline", "11-time-th-light"], ["due", "DueSheet", "11-cal-due"], ["range", "DueSheet", "11-time-range"], ["boardmenu", "BoardMenu", "11-menu-board"], ["sysmenu", "SysMenu", "11-menu-sys"]];
+const PAIRS7E = [["settings", "BoardSettings", "12-settings-th-light"], ["settings-dark", "BoardSettingsDark", "12-settings-th-dark"], ["boards", "Boards", "12-boards-th-light"], ["list", "Archive", "12-list-th-light"], ["sysmenu", "SysMenu", "12-menu"]];
 const PAIRS3 = [["boards", "Boards", "k3-boards-th-light"]];
-for (const [name, mock, shot, dir] of [...PAIRS3.map((x) => [...x, join(OUT, "../k3")]), ...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")]), ...PAIRS5B.map((x) => [...x, join(OUT, "../k5b")]), ...PAIRS5C.map((x) => [...x, join(OUT, "../k5c")]), ...PAIRS5D.map((x) => [...x, join(OUT, "../k5d")]), ...PAIRS6.map((x) => [...x, join(OUT, "../k6a")]), ...PAIRS7.map((x) => [...x, join(OUT, "../k7a")]), ...PAIRS7B.map((x) => [...x, join(OUT, "../k7b")]), ...PAIRS7C.map((x) => [...x, join(OUT, "../k7c")]), ...PAIRS7D.map((x) => [...x, join(OUT, "../k7d")])]) {
+for (const [name, mock, shot, dir] of [...PAIRS7E.map((x) => [...x, join(OUT, "../k7e")]), ...PAIRS3.map((x) => [...x, join(OUT, "../k3")]), ...PAIRS.map((x) => [...x, OUT]), ...PAIRS5.map((x) => [...x, join(OUT, "../k5a")]), ...PAIRS5B.map((x) => [...x, join(OUT, "../k5b")]), ...PAIRS5C.map((x) => [...x, join(OUT, "../k5c")]), ...PAIRS5D.map((x) => [...x, join(OUT, "../k5d")]), ...PAIRS6.map((x) => [...x, join(OUT, "../k6a")]), ...PAIRS7.map((x) => [...x, join(OUT, "../k7a")]), ...PAIRS7B.map((x) => [...x, join(OUT, "../k7b")]), ...PAIRS7C.map((x) => [...x, join(OUT, "../k7c")]), ...PAIRS7D.map((x) => [...x, join(OUT, "../k7d")])]) {
   if (skip(shot)) continue;
   const a = join(MOCK, `${mock}.png`), b = join(dir, `${shot}.png`);
   if (!existsSync(a) || !existsSync(b)) continue;

@@ -1,0 +1,250 @@
+// ข้อสอบตรรกะของใบ K7e: เก็บบอร์ดเข้าคลัง · บอร์ดในคลัง · กู้บอร์ด · บอร์ดถูกเก็บขณะเปิดอยู่ — hook จริงของจอวิ่งกับประตูแอป/คำสั่ง/บริการตัวจริง (kanban-shelf-server.mjs)
+// รัน (จากรากรีโป): pnpm exec tsx apps/mobile/qc/kanban-k7e-logic.mjs   → รุ่น production (worktree นี้): ไม่มีทางเข้าใหม่
+//   รุ่นถัดไป (ข้อหลักทั้งหมด): SERVER_ROOT=/root/projects/shark-native-kanban TSX_TSCONFIG_PATH=/root/projects/shark-native-kanban/tsconfig.json · K5_SRC=<สำเนาที่ใส่บั๊กจงใจ> (ต้องแดง)
+import { createRequire } from "node:module";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { memoryDb, shelfSeed, shelfServer, useDb } from "./kanban-shelf-server.mjs";
+import { reactHost, settle } from "./kanban-react-host.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, "../../..");
+const SERVER = resolve(process.env.SERVER_ROOT ?? ROOT);
+const SRC = resolve(process.env.K5_SRC ?? join(HERE, "../src/features/kanban"));
+const MOBILE = join(HERE, "..");
+const { build } = createRequire(createRequire(join(ROOT, "package.json")).resolve("tsx/package.json"))("esbuild");
+const S = await shelfServer(SERVER);
+globalThis.__api = { items: [{ code: "KANBAN", href: "/app/sys/s1", label: "บอร์ดงาน" }] }; // ระบบบอร์ดงานของร้าน (secretary/systems)
+const NEXT = !!S.ops.find((o) => o.id === "boards.archivedList"); // รุ่นถัดไป = K3k แล้ว
+const H = await reactHost({ build, src: SRC, mobile: MOBILE, files: ["useShelf", "shelfStore", "useSettings", "useBoard", "useLate", "planStore", "calView", "gate", "bus", "bar", "strings"] });
+const F = H.M;
+
+// ───────── ประตู ─────────
+const net = { asked: [], cut: null, hold: null };
+let db;
+globalThis.fetch = async (url, o) => {
+  const u = new URL(url);
+  const q = { method: o.method, path: u.pathname.replace("/api/mobile/v1/kanban", ""), query: Object.fromEntries(u.searchParams), body: o.body ? JSON.parse(o.body) : undefined, key: o.headers["Idempotency-Key"], sys: o.headers["X-Shark-System"] };
+  net.asked.push(q);
+  const how = net.cut?.(q);
+  if (how === "off") throw new TypeError("fetch failed");
+  let a;
+  if (how?.json) a = how; // คำตอบที่กำหนดเอง
+  else if (how && how !== "lost") a = { status: how.status, json: { error: how.error } };
+  else a = await S.call(q);
+  if (net.hold) await net.hold(q);
+  if (how === "lost") throw new TypeError("fetch failed");
+  return { ok: a.status < 400, status: a.status, headers: new Headers(), json: async () => a.json };
+};
+const E500 = { status: 500, error: { code: "internal", message_th: "ระบบขัดข้อง ลองใหม่", message_en: "Something went wrong" } };
+const E403 = (code = "scope_missing") => ({ status: 403, error: { code, message_th: "ยังไม่มีสิทธิ์", message_en: "No permission" } });
+const gate = (match) => { let go; const p = new Promise((ok) => (go = ok)); net.hold = async (q) => { if (match(q)) await p; }; return async () => { net.hold = null; go(); await settle(); }; };
+const isWrite = (q) => q.method !== "GET";
+const writes = () => net.asked.filter(isWrite).map((q) => `${q.method} ${q.path}`);
+const lists = () => net.asked.filter((q) => q.path === "/boards/archived").length;
+const statusOf = (id) => db.T.kanbanBoard.find((b) => b.id === id).status;
+
+// ───────── ตัวช่วย ─────────
+const canon = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+const eq = (got, want, what) => { const a = canon(got), b = canon(want); if (a !== b) throw new Error(`${what}: ได้ ${a} ควรเป็น ${b}`); };
+const has = (s, part, what) => { if (!String(s ?? "").includes(part)) throw new Error(`${what}: "${s}" ไม่มี "${part}"`); };
+const results = [], open = [];
+async function test(name, fn, when = true) {
+  if (!when) return;
+  let t;
+  db = memoryDb(shelfSeed()); useDb(db); globalThis.__who = "u1"; Object.assign(net, { asked: [], cut: null, hold: null }); F.resetGate(); F.takeNews("u:t"); await H.focus(true);
+  try {
+    await Promise.race([fn(), new Promise((_, no) => { t = setTimeout(() => no(new Error("ค้าง")), 20000); })]);
+    results.push({ name, ok: true }); console.log(`ok    ${name}`);
+  } catch (e) { results.push({ name, ok: false }); console.log(`FAIL  ${name} — ${e.message}`); if (process.env.DEBUG7) console.log(e.stack); } finally { clearTimeout(t); net.hold = null; for (const s of open.splice(0)) await s.unmount(); F.onLate("u:t", null, () => {})(); }
+}
+const mount = async (hook, args) => { const r = await H.mount(hook, args, 80); open.push(r); await settle(60); if (r.error) throw r.error; return r; };
+const shelf = (o = {}) => mount(F.useShelf, { tenantId: "t", sys: "s1", ...o });
+const B1 = { id: "b1", name: "งานร้าน ป่าตอง", systemId: "s1" }, B3 = { id: "b3", name: "ซ่อมบำรุงเรือ", systemId: "s1" }, B4 = { id: "b4", name: "โปรโมชันสงกรานต์", systemId: "s1" };
+const ids = (r) => r.value.data.rows?.map((b) => b.id) ?? null;
+/** จอตั้งค่าบอร์ดทั้งจอ: useSettings จริง + แผ่นถามจริง (แบบเดียวกับ shelfUi ArchiveBoardSheet) */
+function useScreen({ boardId, asking, log }) {
+  const ctl = F.useSettings({ boardId, sys: "s1", tenantId: "t", sameShop: true, parts: "all" });
+  const d = ctl.data;
+  const a = F.useArchiveBoard({ store: ctl.store, tenantId: "t", board: { id: boardId, name: d?.name ?? "", systemId: "s1", cards: d?.cards ?? 0 }, asking, can: d?.can.archive ?? false, onClose: () => log.push("close"), leave: () => log.push("leave") });
+  return { ctl, d, a };
+}
+const settings = async (boardId = "b1", asking = false) => { const log = []; const r = await mount(useScreen, { boardId, asking: false, log }); if (asking) await r.set({ boardId, asking, log }); return { r, log, f: () => r.value, ask: (on) => r.set({ boardId, asking: on, log }) }; };
+
+// ───────── สัญญา ─────────
+await test("เส้นทาง: รุ่นถัดไป เก็บ/กู้/รายการ จับคู่คำสั่งถูกตัวและเปิดในประตูแอป · รุ่น production /boards/archived ตกไปเป็น boards.get แล้วได้ 404 ที่ไม่ใช่ข้อความของประตู", async () => {
+  const a = await S.call({ method: "GET", path: "/boards/archived" });
+  if (NEXT) eq([a.status, a.op, Object.keys(a.json.data[0]).sort()], [200, "boards.archivedList", ["archivedAt", "archivedByName", "cardCount", "id", "name"]], "รายการ");
+  else { eq([a.status, a.op], [404, "boards.get"], "รายการ"); if (/No (API )?operation matches/.test(a.json.error.message_en)) throw new Error("ข้อความเปลี่ยน"); eq(S.access.open["boards.restore"], undefined, "กู้ปิด"); }
+  for (const id of NEXT ? ["boards.archive", "boards.restore", "boards.archivedList"] : ["boards.archive"]) if (!S.access.open[id]) throw new Error(`${id} ปิด`);
+});
+
+// ───────── ใครเห็นอะไร ─────────
+/** [ปุ่มเก็บบอร์ดในตั้งค่า b1, แถวท้ายแท็บบอร์ด, แถวเมนู ⋯, บอร์ดที่เห็นในคลัง] */
+const SEES = { u1: [true, true, true, ["b3", "b4"]], u2: [true, true, true, ["b3"]], u3: [false, false, false, null], u4: [false, false, false, null], u5: [true, false, true, []] };
+for (const [who, want] of Object.entries(SEES)) await test(`ตารางสิทธิ์ ${who}: ${NEXT ? "ตรงกับที่เซิร์ฟเวอร์ยอมจริง" : "รุ่น production ไม่มีปุ่มเก็บ ไม่มีทางเข้าคลัง ถามรายการครั้งเดียว"}`, async () => {
+  globalThis.__who = who;
+  const s = await settings(), h = await shelf();
+  const shown = [s.f().d.can.archive, h.value.entry, h.value.known, ids(h)];
+  eq(shown, NEXT ? want : [false, false, false, null], "จอ");
+  if (!NEXT) { eq(h.value.data.blocked, "missing", "เหตุ"); await H.focus(false); await H.focus(true); await shelf(); eq(lists(), 1, "ไม่ถามซ้ำทั้งรอบที่เปิดแอป"); return; }
+  if (h.value.data.blocked) { await shelf(); eq(lists(), 1, "ปิดแล้วไม่ถามซ้ำ"); }
+  const did = await S.call({ method: "DELETE", path: "/boards/b1", key: "zz1", body: { confirm: true, reason: "ข้อสอบเก็บบอร์ด" } });
+  eq(did.status, want[0] ? 200 : 403, "สิ่งที่เซิร์ฟเวอร์ยอม");
+});
+await test("ปุ่มเก็บขึ้นเมื่อ viewerCan.archiveBoard เป็น true เท่านั้น: ผู้ดูแลบอร์ดแต่เซิร์ฟเวอร์ไม่บอก/บอก false = ไม่มีปุ่ม และสั่งเก็บตรง ๆ = ล้ม ไม่ใช่สำเร็จเงียบ", async () => {
+  globalThis.__who = "u4"; const s = await settings(); eq([s.f().d.role, s.f().d.can.archive], ["ADMIN", false], "จอ");
+  let threw = false; await s.f().ctl.store.archive().catch(() => (threw = true)); eq([threw, writes(), statusOf("b1")], [true, [], "ACTIVE"], "สั่ง");
+});
+
+// ───────── เก็บ → ย้อนกลับ ─────────
+await test("เก็บบอร์ด: ส่งครั้งเดียวแม้กดรัว · ข้อมูลตรงสัญญา · ออกจากจอหลังสำเร็จ · หน้าแรกได้แถบ + ทางเข้า · ย้อนกลับ = กู้จริง แล้วเปิดบอร์ดได้", async () => {
+  const s = await settings("b1", true); eq([s.f().a.visible, s.f().d.cards], [true, 2], "แผ่น");
+  const heard = []; const offs = [F.onChanged("shelf", "b1", () => heard.push("บอร์ดนี้")), F.onChanged("shelf", null, () => heard.push("ทุกบอร์ด")), F.onChanged("shelf", "b2", () => heard.push("บอร์ดอื่น"))]; void s.f().a.go(); void s.f().a.go(); await settle(60); offs.forEach((off) => off()); eq(heard, ["บอร์ดนี้", "ทุกบอร์ด"], "จออื่นรู้");
+  eq([writes(), s.log, statusOf("b1")], [["DELETE /boards/b1"], ["leave"], "ARCHIVED"], "เก็บ"); const w = net.asked.find(isWrite); eq([w.body.confirm, w.body.reason.length >= 5, !!w.key], [true, true, true], "เนื้อคำขอ");
+  await s.r.unmount(); let tab = 0; const h = await shelf({ onNews: () => tab++ });
+  eq([tab, h.value.bar.text, h.value.bar.undo?.id, F.barButtons(h.value.bar, true)], [1, "เก็บ “งานร้าน ป่าตอง” เข้าคลังแล้ว", "b1", { act: "undo", close: false }], "แถบ"); eq(ids(h), ["b1", "b3", "b4"], "รายการ"); eq(h.value.data.rows[0].by, "ธนา", "ของจริงแทนแถวชั่วคราว");
+  eq(h.value.act(), null, "ปุ่ม"); await settle(60); eq([statusOf("b1"), writes().at(-1), ids(h)], ["ACTIVE", "POST /boards/b1/restore", ["b3", "b4"]], "ย้อน");
+  eq([h.value.bar.text, F.barButtons(h.value.bar, true)], ["กู้ “งานร้าน ป่าตอง” กลับมาแล้ว", { act: "shelfOpen", close: true }], "แถบหลังย้อน"); eq(h.value.act()?.id, "b1", "เปิดบอร์ด"); eq(writes().length, 2, "ไม่ส่งซ้ำ");
+}, NEXT);
+await test("แถวขึ้นทันทีหลังเก็บ แม้รายการจากเซิร์ฟเวอร์ยังไม่มา · ผลเก่าที่อ่านก่อนเก็บไม่ลบแถวนั้น · ข่าวใช้ครั้งเดียว เก่าเกิน 5 นาที = ทิ้ง · คนละร้านไม่เห็น", async () => {
+  const kept = { ...B1, at: null, by: null, cards: 2 }; F.leaveNews("u:t", { board: kept, mine: true }); eq(F.takeNews("u:อื่น"), null, "คนละร้าน");
+  const go = gate((q) => q.path === "/boards/archived"); const h = await shelf({ onNews() {} }); eq([ids(h), h.value.entry], [["b1"], true], "ก่อนรู้ผล"); await go(); eq(ids(h), ["b3", "b4"], "ของจริง (b1 ไม่ได้ถูกเก็บในข้อนี้)");
+  let ok; const slow = new F.ShelfStore({ api: { systems: async () => [{ id: "s1", label: "" }], list: () => new Promise((x) => (ok = x)) }, shut: () => null, onData() {}, front: () => true }); const l = slow.load(); await settle(); slow.add(kept); ok([]); await l; eq(slow.data.rows.map((b) => b.id), ["b1"], "ผลที่เริ่มอ่านก่อนเก็บ");
+  F.leaveNews("u:t", { board: kept, mine: true }, 0); eq(F.takeNews("u:t", F.NEWS_MS + 1), null, "หมดอายุ"); eq(F.takeNews("u:t"), null, "ครั้งเดียว");
+}, NEXT);
+await test("มีคนเก็บไปก่อนแล้ว (changed: false) = ไม่มีปุ่มย้อนกลับ (ไม่ย้อนของเขา)", async () => {
+  const s = await settings("b1", true); await S.call({ method: "DELETE", path: "/boards/b1", key: "other-1", body: { confirm: true, reason: "คนอื่นเก็บก่อน" } });
+  void s.f().a.go(); await settle(60); const h = await shelf({ onNews() {} }); eq([h.value.bar.text, h.value.bar.undo ?? null], ["เก็บ “งานร้าน ป่าตอง” เข้าคลังแล้ว", null], "แถบ");
+}, NEXT);
+await test("ระหว่างรอผล: ปิดแผ่นไม่ได้ ไม่มีการออกจากจอ · ถูกจออื่นทับ = ไม่พาใครออก แต่ข่าวรออยู่ที่หน้าแรก", async () => {
+  const s = await settings("b1", true); const go = gate(isWrite); void s.f().a.go(); await settle(); eq([s.f().a.busy, s.f().a.visible], [true, true], "รอ"); s.f().a.close(); eq(s.log, [], "ปิดไม่ได้");
+  await H.focus(false); await go(); await settle(60); eq([s.log, statusOf("b1")], [[], "ARCHIVED"], "จอไม่มีโฟกัส"); eq(F.takeNews("u:t")?.board.id, "b1", "ข่าว");
+}, NEXT);
+await test("เก็บล้ม: ข้อความอยู่ในแผ่น จอไม่ไปไหน บอร์ดอยู่ · กดอีกครั้ง = คีย์ใหม่ (เซิร์ฟเวอร์จำผลล้มไว้ตอบซ้ำ) แล้วสำเร็จ · ปิดแผ่นแล้วเปิดใหม่ข้อความหาย", async () => {
+  const s = await settings("b1", true); net.cut = (q) => (isWrite(q) ? E500 : null); await s.f().a.go(); await settle(60);
+  eq([s.f().a.error, s.f().a.busy, s.log, statusOf("b1"), F.takeNews("u:t")], ["ระบบขัดข้อง ลองใหม่", false, [], "ACTIVE", null], "ล้ม"); s.f().a.close(); eq(s.log, ["close"], "ปิดได้แล้ว");
+  await s.ask(false); await s.ask(true); eq(s.f().a.error, null, "ล้างข้อความ"); net.cut = null; await s.f().a.go(); await settle(60); const k = net.asked.filter(isWrite).map((q) => q.key); eq([k.length, k[0] === k[1], statusOf("b1")], [2, false, "ARCHIVED"], "ครั้งสอง");
+}, NEXT);
+await test("เก็บสำเร็จแต่คำตอบหายทั้งสองครั้ง: ไม่บอกว่าสำเร็จ · จออ่านของจริงแล้วรู้ว่าอยู่ในคลัง (กู้ได้) · คีย์เดิม = ไม่เขียนซ้ำ", async () => {
+  const s = await settings("b1", true); net.cut = (q) => (isWrite(q) ? "lost" : null); await s.f().a.go(); net.cut = null; await settle(80);
+  const k = net.asked.filter(isWrite).map((q) => q.key); eq([k.length, k[0] === k[1], s.log.includes("leave")], [2, true, false], "ส่งซ้ำคีย์เดิม"); eq([s.f().d.archived, s.f().d.canRestore, s.f().a.visible], [true, true, false], "ของจริง"); eq(db.T.kanbanActivity.filter((a) => a.type === "BOARD_ARCHIVED" && a.boardId === "b1").length, 1, "ประวัติแถวเดียว");
+}, NEXT);
+await test("สิทธิ์ถูกถอดขณะแผ่นเปิด (403): แผ่นปิด ปุ่มหาย แถบบอกเหตุ ไม่ออกจากจอ ไม่ฝากข่าว", async () => {
+  const s = await settings("b2", true); /* แอปจำการปฏิเสธไว้ต่อบอร์ด — ใช้คนละบอร์ดกับข้ออื่น */ net.cut = (q) => (isWrite(q) ? E403() : null); await s.f().a.go(); await settle(60);
+  eq([s.f().d.can.archive, s.f().a.visible, s.log.includes("close"), s.log.includes("leave"), F.takeNews("u:t")], [false, false, true, false, null], "จอ"); has(s.f().ctl.bar?.text, "ยังไม่มีสิทธิ์เก็บบอร์ดนี้", "แถบ");
+}, NEXT);
+await test("ออกจากจอตั้งค่าก่อนรู้ผลแล้วล้ม: จอที่อยู่ข้างหน้าได้ยิน", async () => {
+  const s = await settings("b1", true); const heard = []; const go = gate(isWrite); net.cut = (q) => (isWrite(q) ? E500 : null); void s.f().a.go(); await settle(); await s.r.unmount(); await mount(() => F.useLateFails("t", (x) => heard.push(x)), {}); await go(); await settle(60);
+  eq(heard.length, 1, "จำนวน"); has(heard[0], "งานร้าน ป่าตอง", "บอกชื่อบอร์ด"); eq(F.takeNews("u:t"), null, "ไม่มีข่าวว่าสำเร็จ");
+}, NEXT);
+
+// ───────── บอร์ดในคลัง ─────────
+await test("รายการ: ล่าสุดก่อน · ชื่อคนผ่าน people.ts (ไม่มีอีเมลหลุด) · ไม่รู้คนเก็บ = null · จำนวนการ์ดจริง", async () => {
+  const h = await shelf(); eq(h.value.data.rows.map((b) => [b.id, b.by, b.cards]), [["b3", "พนักงานที่ยังไม่ตั้งชื่อ (u4)", 1], ["b4", null, 0]], "แถว");
+  // เซิร์ฟเวอร์รุ่นนี้ปิดอีเมลให้แล้ว · แอปต้องกันเองด้วย (รุ่นอื่นเคยส่งอีเมลมาในช่องชื่อ)
+  net.cut = (q) => (q.path === "/boards/archived" ? { status: 200, json: { data: [{ id: "b3", name: "ซ่อมบำรุงเรือ", archivedAt: null, archivedByName: "nid@example.com", cardCount: 1 }] } } : null); await h.value.refresh(); await settle(); eq(h.value.data.rows.length, 1, "แถว"); await settle(); if (JSON.stringify(h.value.data).includes("@")) throw new Error("อีเมลหลุด");
+}, NEXT);
+await test("กู้: แถวหายทันที มีแถบกำลังกู้ที่ไม่มีปุ่ม · กดรัว = คำสั่งเดียว · สำเร็จ = แถบเปิดบอร์ด · ประกาศให้จออื่นโหลดใหม่ครั้งเดียว · วาดไม่วน", async () => {
+  const h = await shelf(); let heard = 0; const off = F.onChanged("shelf", null, () => heard++); const go = gate(isWrite); h.value.restore(B3); h.value.restore(B3); await settle();
+  eq([ids(h), h.value.data.busy, h.value.bar.busy, F.barButtons(h.value.bar, true)], [["b4"], ["b3"], true, { act: null, close: false }], "ทันที"); await go(); await settle(60); off();
+  eq([writes(), statusOf("b3"), h.value.bar.word, h.value.data.busy, heard], [["POST /boards/b3/restore"], "ACTIVE", "shelfOpen", [], 1], "สำเร็จ"); if (h.renders > 20) throw new Error(`วาด ${h.renders}`);
+}, NEXT);
+await test("กู้ล้ม: แถวกลับมาที่เดิม · แถบล้มมีทั้งลองอีกครั้งและกากบาท · ลองอีกครั้งหลังเซิร์ฟเวอร์ตอบล้ม = คีย์ใหม่ · สำเร็จแล้วแถบล้มหาย", async () => {
+  const h = await shelf(); net.cut = (q) => (isWrite(q) ? E500 : null); h.value.restore(B3); await settle(80);
+  eq([ids(h), h.value.bar, F.barButtons(h.value.fail, true), statusOf("b3")], [["b3", "b4"], null, { act: "tryAgain", close: true }, "ARCHIVED"], "ล้ม"); has(h.value.fail.text, "ยังไม่ได้กู้ “ซ่อมบำรุงเรือ”", "ข้อความ");
+  net.cut = null; h.value.retryFail(); await settle(80); const k = net.asked.filter(isWrite).map((q) => q.key); eq([k[0] !== k[1], statusOf("b3"), h.value.fail, ids(h)], [true, "ACTIVE", null, ["b4"]], "ลองอีกครั้ง");
+}, NEXT);
+await test("ใบหนึ่งล้มอีกใบสำเร็จ: ผลสำเร็จไม่ทับผลล้ม · กดปิดได้ · สองใบล้ม = บอกครบ ไม่มีปุ่มลองที่กำกวม", async () => {
+  const h = await shelf(); net.cut = (q) => (isWrite(q) && q.path.includes("b3") ? E500 : null); h.value.restore(B3); h.value.restore(B4); await settle(80); has(h.value.fail?.text, "ซ่อมบำรุงเรือ", "ล้มยังอยู่"); has(h.value.bar?.text, "โปรโมชันสงกรานต์", "สำเร็จ"); h.value.closeFail(); await settle(); eq(h.value.fail, null, "ปิดได้");
+  net.cut = (q) => (isWrite(q) ? E500 : null); h.value.restore(B3); h.value.restore(B1); await settle(80); has(h.value.fail.text, "ซ่อมบำรุงเรือ", "ใบแรก"); has(h.value.fail.text, "งานร้าน ป่าตอง", "ใบสอง"); eq(F.barButtons(h.value.fail, true), { act: null, close: true }, "ปุ่ม");
+}, NEXT);
+await test("เน็ตหลุดระหว่างกู้: ส่งซ้ำหนึ่งครั้งคีย์เดิม · กดอีกครั้งใช้คีย์เดิม · ที่จริงกู้ไปแล้ว = แถวไม่กลับมาหลังอ่านของจริง", async () => {
+  const h = await shelf(); net.cut = () => "off"; h.value.restore(B3); await settle(80); eq(ids(h), ["b3", "b4"], "กลับ"); has(h.value.fail.text, "เชื่อมต่อ", "เหตุ"); net.cut = null; h.value.retryFail(); await settle(80); eq([new Set(net.asked.filter(isWrite).map((q) => q.key)).size, statusOf("b3")], [1, "ACTIVE"], "คีย์");
+  net.cut = (q) => (isWrite(q) ? "lost" : null); h.value.restore(B4); await settle(100); eq([statusOf("b4"), ids(h)], ["ACTIVE", []], "กู้ไปแล้วจริง");
+}, NEXT);
+await test("ผลเก่าห้ามทับผลใหม่: รายการที่เริ่มอ่านก่อนกู้มาถึงทีหลัง แถวที่กู้แล้วไม่โผล่กลับ · ถูกเก็บใหม่ทีหลัง = เห็นอีก", async () => {
+  const h = await shelf(); let go; const p = new Promise((ok) => (go = ok)); let n = 0; net.hold = async (q) => { if (q.path === "/boards/archived" && !n++) await p; }; const slow = h.value.refresh(); await settle(); h.value.restore(B3); await settle(60); eq(ids(h), ["b4"], "กู้แล้ว"); go(); await slow; await settle(); eq(ids(h), ["b4"], "ผลเก่า");
+  net.hold = null; Object.assign(db.T.kanbanBoard.find((b) => b.id === "b3"), { status: "ARCHIVED", archivedAt: new Date() }); await h.value.refresh(); await settle(); eq(ids(h), ["b3", "b4"], "เก็บใหม่");
+}, NEXT);
+await test("กู้ไม่ได้แล้ว (403 รายบอร์ด): แถวกลับ บอกให้ขอใคร ไม่มีปุ่มลองซ้ำ · ออกจากจอก่อนรู้ผลแล้วล้ม = จออื่นบอก ครั้งเดียว", async () => {
+  const h = await shelf(); net.cut = (q) => (isWrite(q) ? E403("forbidden") : null); h.value.restore(B3); await settle(80); has(h.value.fail.text, "ให้เจ้าของร้านหรือผู้ดูแลบอร์ดกู้ให้", "ข้อความ"); eq([ids(h), F.barButtons(h.value.fail, true)], [["b3", "b4"], { act: null, close: true }], "จอ"); h.value.closeFail();
+  const go = gate(isWrite); const heard = []; h.value.restore(B4); await settle(); await h.unmount(); await mount(() => F.useLateFails("t", (x) => heard.push(x)), {}); await go(); await settle(60); eq(heard.length, 1, "จำนวน"); has(heard[0], "โปรโมชันสงกรานต์", "ชื่อ");
+}, NEXT);
+await test("จอถูกทับตอนกู้ล้ม: แถบกำลังกู้ไม่ค้าง · ข้อความส่งต่อจออื่น", async () => {
+  const h = await shelf(); const go = gate(isWrite); net.cut = (q) => (isWrite(q) ? E500 : null); h.value.restore(B3); await settle(); await H.focus(false); await go(); await settle(60); eq([h.value.bar, h.value.fail], [null, null], "ไม่ค้าง"); const heard = []; F.onLate("u:t", null, (l) => heard.push(...l.map((x) => x.text)))(); has(heard[0], "ซ่อมบำรุงเรือ", "ส่งต่อ");
+}, NEXT);
+await test("โหลดรายการ: เน็ตล้มครั้งแรก = จอลองใหม่ ไม่ใช่ปิดทางเข้า · มีรายการแล้วดึงลงล้ม = รายการอยู่ มีแถบปิดได้ · โหลดเงียบล้ม = ไม่กวน", async () => {
+  net.cut = () => "off"; const h = await shelf(); eq([h.value.data.rows, h.value.data.error !== null, h.value.data.blocked, h.value.known, F.shutWhy("u:t", "shelf:s1")], [null, true, null, false, null], "ล้ม"); net.cut = null; h.value.retry(); await settle(60); eq([ids(h), h.value.data.error], [["b3", "b4"], null], "ลองใหม่");
+  net.cut = () => "off"; await h.value.refresh(); await settle(); eq([ids(h), F.barButtons(h.value.fail, true)], [["b3", "b4"], { act: null, close: true }], "ดึงลง"); h.value.closeFail(); await settle(); await H.focus(false); await H.focus(true); await settle(60); eq(h.value.fail, null, "เงียบ");
+}, NEXT);
+await test("หลายระบบ: รวมทุกระบบ · ระบบหนึ่งปฏิเสธ = ข้าม · กู้ส่งไประบบของบอร์ดนั้น · ปฏิเสธครบทุกระบบ = ปิดทางเข้า", async () => {
+  const mk = () => { const log = [], cut = {}; const st = new F.ShelfStore({ api: { systems: async () => [{ id: "s1", label: "หนึ่ง" }, { id: "s2", label: "สอง" }], list: async (s) => { log.push(s); if (cut[s]) throw Object.assign(new Error("x"), cut[s]); return (await S.call({ method: "GET", path: "/boards/archived", sys: s })).json.data.map((b) => ({ id: b.id, name: b.name, at: b.archivedAt, by: null, cards: b.cardCount })); }, restore: async (s, id) => log.push(`${s}:${id}`) }, newKey: () => "k", sleep: async () => {}, front: () => true, shut: () => null, onShut: (s, w) => log.push(`ปิด ${s} ${w}`), onData() {}, onNotice() {}, onLate() {}, onWritten() {} }); return { st, log, cut }; };
+  const a = mk(); await a.st.load(); eq(a.st.data.rows.map((b) => `${b.systemId}:${b.id}`), ["s1:b3", "s1:b4", "s2:x1"], "รวม"); a.st.restore({ id: "x1", name: "บอร์ดระบบสอง", systemId: "s2" }); await settle(); if (!a.log.includes("s2:x1")) throw new Error("ผิดระบบ");
+  const b = mk(); b.cut.s1 = { status: 403, code: "scope_missing" }; await b.st.load(); eq([b.st.data.rows.map((x) => x.id), b.st.data.blocked], [["x1"], null], "ข้าม"); b.cut.s2 = { status: 404, code: "not_found" }; const c = mk(); Object.assign(c.cut, b.cut); await c.st.load(); eq([c.st.data.rows, c.st.data.blocked], [null, "scope"], "ปิดครบ");
+}, NEXT);
+
+// ───────── บอร์ดถูกเก็บขณะเปิดอยู่ ─────────
+const archiveByOther = async () => { const w = globalThis.__who; globalThis.__who = "u1"; const r = await S.call({ method: "DELETE", path: "/boards/b1", key: `other-${Math.random()}`, body: { confirm: true, reason: "คนอื่นเก็บบอร์ด" } }); eq(r.status, 200, "เตรียม"); globalThis.__who = w; };
+function useBoardAt({ id }) { return F.useBoard(id, "s1", "t"); }
+for (const [who, can] of [["u1", true], ["u2", true], ["u3", false]]) await test(`คนอื่นเก็บบอร์ดขณะเปิดอยู่ (${who}): เซิร์ฟเวอร์ตอบ 200 + ARCHIVED ⇒ จอบอร์ดรู้ ไม่วน · ปุ่มกู้ตามสิทธิ์จริง${NEXT ? "" : " (production ไม่บอก = ไม่มีปุ่มกู้)"}`, async () => {
+  globalThis.__who = who; const b = await mount(useBoardAt, { id: "b1" }); await b.value.load(); await settle(60); eq(b.value.data.archived, undefined, "ปกติ"); await archiveByOther(); await b.value.load(true); await settle(60);
+  eq([b.value.data.archived, b.value.error], [{ restore: NEXT ? can : null }, null], "จอ"); const n = b.renders; await settle(100); eq(b.renders, n, "นิ่ง");
+  const s = await settings(); eq([s.f().d.archived, s.f().d.canRestore ?? null, s.f().d.can.archive], [true, NEXT ? can : null, false], "จอตั้งค่า");
+});
+await test("เพิ่มการ์ดในบอร์ดที่เพิ่งถูกเก็บ = เซิร์ฟเวอร์ปฏิเสธ แล้วจอเปลี่ยนเป็นข้อความเอง · กู้จากจอนั้น = บอร์ดกลับมาโดยไม่ต้องออก และแถบไม่มีปุ่มเปิดบอร์ดซ้ำ", async () => {
+  const b = await mount(useBoardAt, { id: "b1" }); await b.value.load(); await settle(60); await archiveByOther(); let bad = null; await b.value.addCard("c1", "งานใหม่", "kx").catch((e) => (bad = e)); await settle(80); eq([bad?.status, b.value.data.archived], [409, { restore: true }], "ปฏิเสธ");
+  const h = await shelf({ list: false }); eq(lists(), 0, "ไม่ถามรายการ"); h.value.restore(B1); await settle(100); eq([statusOf("b1"), b.value.data.archived, b.value.data.columns.length, h.value.bar.undo ?? null], ["ACTIVE", undefined, 2, null], "กลับมา");
+}, NEXT);
+await test("หลังเก็บ/กู้: จอที่ฟังโหลดใหม่ · ปฏิทินทิ้งเดือนอื่นที่จำไว้ (ไม่แวบงานของบอร์ดที่เก็บไป)", async () => {
+  const seen = []; let cards = ["k1"]; const st = new F.PlanStore({ keyOf: (q) => q, load: async (q) => { await settle(5); return { q, cards: [...cards] }; }, apply: (d) => d, front: () => true, newKey: () => "k", nowMs: () => 0, sleep: async () => {}, onState: (s) => seen.push([s.q, s.data?.cards ?? null]), onNotice() {}, onLate() {}, blocked: () => false }, "ธ.ค.");
+  await st.load(); st.ask("ม.ค."); await settle(40); cards = []; st.forget(); await settle(40); seen.length = 0; st.ask("ธ.ค."); await settle(40); if (seen.some(([q, c]) => q === "ธ.ค." && c?.length)) throw new Error("แวบของเก่า"); eq(seen.at(-1), ["ธ.ค.", []], "ของจริง");
+});
+
+// ───────── ชิ้นจอจริง (component ตัวจริง hook ของ React เป็นตัวแทน) ─────────
+const ui = await (async () => {
+  const dir = mkdtempSync(join(tmpdir(), "k7e-ui-")); const real = /^\.\/(bar|shelfUi|sheets|boardSheets|frame|strings|ui|colors|settingsUi)$/;
+  globalThis.__log = [];
+  // ชื่อที่ไฟล์จริงดึงจากโมดูลที่ไม่ได้ตรวจ = ตัวว่าง
+  const code = readdirSync(SRC).filter((f) => /\.tsx?$/.test(f)).map((f) => readFileSync(join(SRC, f), "utf8")).join("\n");
+  const names = (path) => [...new Set([...code.matchAll(/^import \{([^}]*)\} from "([^"]+)";/gm)].filter((m) => m[2] === path).flatMap((m) => m[1].split(",").map((x) => x.trim()).filter((x) => x && !x.startsWith("type ")).map((x) => x.split(" as ")[0])))];
+  const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive || k === "toString" ? () => "#000" : k === "then" ? undefined : any), apply: () => any });
+  globalThis.__uiAny = any;
+  await build({
+    stdin: { contents: 'export * from "./shelfUi.tsx"; export { UndoBar } from "./sheets.tsx"; export { Blocked } from "./frame.tsx";', resolveDir: SRC, loader: "ts" }, bundle: true, format: "cjs", platform: "node", jsx: "automatic", outfile: join(dir, "u.cjs"), logLevel: "error",
+    plugins: [{ name: "ui", setup(b) {
+      b.onResolve({ filter: /./ }, (a) => (a.kind === "entry-point" || real.test(a.path) || /\.tsx$/.test(a.path) ? null : { path: a.path, namespace: "stub" }));
+      b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({ contents: { "react/jsx-runtime": "exports.Fragment='F'; exports.jsx=exports.jsxs=(type,props)=>({type,props});", react: "exports.useEffect=()=>{}; exports.useState=(x)=>[typeof x==='function'?x():x,()=>{}]; exports.useRef=(x)=>({current:x}); exports.useCallback=(f)=>f; exports.useMemo=(f)=>f();", "react-native": "const n=(k)=>k; module.exports=new Proxy({StyleSheet:{create:(x)=>x,absoluteFill:{}},Platform:{OS:'android'}},{get:(t,k)=>t[k]??n(k)});", "@/src/i18n": "exports.useLang=()=>'th';", "expo-router": "exports.useRouter=()=>({push:(x)=>__log.push(['push',x]),dismissTo:(x)=>__log.push(['dismissTo',x])}); exports.Stack={Screen:'StackScreen'}; exports.useFocusEffect=()=>{};", "@/src/components/ui/text": "exports.Text='Text'; exports.TextInput='TextInput';", "@/src/components/secretary/openSystem": "exports.useOpenAsWeb=(s)=>({label:'เปิดแบบเว็บ',testID:'w',open:()=>__log.push(['web',s])});", "./useShelf": "exports.useArchiveBoard=()=>globalThis.__arch;", "./HomeBody": "exports.Empty='Empty';", "@/src/components/ui/page": "exports.useWideScreen=()=>false;", "react-native-safe-area-context": "exports.useSafeAreaInsets=()=>({bottom:0,top:0});" }[a.path] ?? names(a.path).map((n) => `exports.${n}=globalThis.__uiAny;`).join("") }));
+    } }],
+  });
+  const M = createRequire(join(dir, "x.js"))(join(dir, "u.cjs")); rmSync(dir, { recursive: true, force: true });
+  const flat = (e) => (e == null || typeof e === "boolean" ? [] : Array.isArray(e) ? e.flatMap(flat) : typeof e !== "object" ? [{ text: String(e) }] : typeof e.type === "function" && e.type !== any ? flat(e.type(e.props)) : [{ type: e.type, ...e.props, style: Object.assign({}, ...[e.props.style].flat(9).filter((x) => x && typeof x === "object")) }, ...flat(e.props.children)]);
+  return { M, flat: (c, p) => flat({ type: M[c], props: p }) };
+})();
+const btn = (l, id) => l.find((x) => x.testID === id);
+const press = (l, id) => { const b = btn(l, id); if (!b) throw new Error(`ไม่มีปุ่ม ${id}`); if (b.disabled) throw new Error(`ปุ่ม ${id} ปิดอยู่`); b.onPress(); };
+const words = (l) => l.filter((x) => "text" in x && !x.testID).map((x) => x.text).join("|");
+await test("น1 แถบจริง: ลองอีกครั้ง = มีกากบาทด้วยและทั้งสองปุ่มทำงาน · ย้อนกลับธรรมดาไม่มีกากบาท · กำลังส่ง = ไม่มีปุ่มเลย · เป้าแตะ ≥ 44", () => {
+  const log = []; const bar = (b, canUndo = true) => ui.flat("UndoBar", { screen: "calendar", stacked: true, bar: { id: 1, text: "ข้อความ", ...b }, canUndo, onUndo: () => log.push("undo"), onClose: () => log.push("close"), wide: false, bottom: 0 });
+  const again = bar({ bad: true, undo: {}, again: true }); press(again, "kanban.calendar.undo"); press(again, "kanban.calendar.toast-close"); eq(log, ["undo", "close"], "ลองอีกครั้ง"); has(words(again), "ลองอีกครั้ง", "คำ"); for (const id of ["undo", "toast-close"]) { const s = btn(again, `kanban.calendar.${id}`).style; if (s.height < 44 || s.minWidth < 44) throw new Error("เล็กกว่า 44"); }
+  const plain = bar({ undo: {} }); eq([!!btn(plain, "kanban.calendar.undo"), !!btn(plain, "kanban.calendar.toast-close")], [true, false], "ย้อนกลับ"); const busy = bar({ busy: true, undo: {} }); eq(busy.filter((x) => x.onPress).length, 0, "กำลังส่ง"); eq(!!btn(bar({ undo: {} }, false), "kanban.calendar.toast-close"), true, "ย้อนไม่ได้ = ปิดได้");
+});
+await test("แผ่นถามก่อนเก็บจริง: บอกชื่อ จำนวน ผล และใครกู้ได้ · ปุ่มเด่น = ยังไม่เก็บ · กำลังเก็บ = ทั้งสองปุ่ม/ม่าน/ปัดกลับใช้ไม่ได้ · ล้ม = ข้อความในแผ่น", () => {
+  const log = []; const show = (a) => { globalThis.__arch = { visible: true, busy: false, error: null, close: () => (a.busy ? undefined : log.push("close")), go: () => log.push("go"), ...a }; return ui.flat("ArchiveBoardSheet", { ctl: { store: {}, tenantId: "t" }, d: { name: "งานขาย", cards: 14, can: { archive: true } }, sys: "s1", boardId: "b1", asking: true, onClose() {} }); };
+  const l = show({}); for (const x of ["เก็บ “งานขาย” เข้าคลังใช่ไหม", "14 ใบ", "กฎและใบเตือนของบอร์ดหยุด", "เจ้าของร้าน"]) has(words(l), x, "ข้อความ"); const order = l.filter((x) => /confirm|cancel/.test(x.testID ?? "")).map((x) => x.testID); eq(order, ["kanban.board-menu.confirm", "kanban.board-menu.cancel"], "ซ้ายทำ ขวาไม่ทำ (เด่น)"); press(l, "kanban.board-menu.confirm"); press(l, "kanban.board-menu.cancel"); eq(log, ["go", "close"], "ปุ่ม"); eq(l.find((x) => x.type === "StackScreen").options.gestureEnabled, true, "ปัดได้");
+  const w = show({ busy: true }); eq([btn(w, "kanban.board-menu.confirm").disabled, btn(w, "kanban.board-menu.cancel").disabled, w.find((x) => x.type === "StackScreen").options.gestureEnabled], [true, true, false], "ล็อก"); log.length = 0; press(w, "kanban.settings.archive-sheet-dim"); eq(log, [], "ม่าน"); has(words(show({ error: "ระบบขัดข้อง" })), "ระบบขัดข้อง", "ล้ม");
+});
+await test("จอของบอร์ดในคลังจริง: กู้ได้ = ปุ่มกู้เป็นปุ่มหลัก · กู้ไม่ได้/รุ่นก่อนไม่บอก = มีแต่ทางกลับ · กำลังกู้กดซ้ำไม่ได้ · เปิดแบบเว็บขึ้นเฉพาะเมื่อไม่มีคำสั่ง (ไม่ใช่ไม่มีสิทธิ์)", () => {
+  const did = []; const note = (restore, busy = []) => ui.flat("ShelvedNote", { board: B1, restore, ctl: { data: { busy }, restore: (b) => did.push(b.id) } }); press(note(true), "kanban.shelved.restore"); eq(did, ["b1"], "กู้"); eq([!!btn(note(false), "kanban.shelved.restore"), !!btn(note(null), "kanban.shelved.restore"), btn(note(true, ["b1"]), "kanban.shelved.restore").disabled], [false, false, true], "ปุ่ม"); globalThis.__log.length = 0; press(note(false), "kanban.shelved.boards"); eq(globalThis.__log, [["dismissTo", { pathname: "/kanban", params: { tab: "boards", sys: "s1" } }]], "ทางกลับ");
+  for (const [screen, missing] of [["rules", "rulesMissing"], ["reports", "repMissing"], ["archived-boards", "shelfMissing"]]) { const v = (why) => ui.flat("Blocked", { screen, sys: "s1", why, no: "repDenied", missing }); globalThis.__log.length = 0; press(v("missing"), `kanban.${screen}.open-web`); eq(globalThis.__log, [["web", "s1"]], screen); eq(!!btn(v("denied"), `kanban.${screen}.open-web`), false, "ไม่มีสิทธิ์"); }
+});
+await test("แถบของการกู้จริง: ปุ่มเปิดบอร์ดพาไปบอร์ด · ย้อนกลับไม่พาไปไหน · แถบล้มเรียกลองใหม่/ปิดของตัวเอง", () => {
+  const log = []; const ctl = (o) => ({ fail: null, bar: null, act: () => null, retryFail: () => log.push("retry"), closeFail: () => log.push("closeFail"), closeBar: () => log.push("closeBar"), ...o }); const bars = (o) => ui.flat("ShelfBars", { ctl: ctl(o), bottom: 0, onOpen: (b) => log.push(`open ${b.id}`) });
+  press(bars({ bar: { id: 1, text: "x", undo: B1, word: "shelfOpen" }, act: () => B1 }), "kanban.shelf.undo"); press(bars({ bar: { id: 1, text: "x", undo: B1 } }), "kanban.shelf.undo"); const f = bars({ fail: { id: 0, text: "x", bad: true, undo: B1, again: true } }); press(f, "kanban.shelf.undo"); press(f, "kanban.shelf.toast-close"); eq(log, ["open b1", "retry", "closeFail"], "ปุ่ม");
+});
+
+const failed = results.filter((r) => !r.ok);
+console.log("JSON_SUMMARY " + JSON.stringify({ suite: "kanban-k7e-logic", server: SERVER.split("/").at(-1), next: NEXT, total: results.length, pass: results.length - failed.length, fail: failed.length, failed: failed.map((f) => f.name) }));
+process.exit(failed.length ? 1 : 0);

@@ -60,7 +60,7 @@ const { mapError } = await from("api/respond.ts");
 const OP = Object.fromEntries(["boards.calendar", "boards.timeline", "calendar", "cards.setDue", "cards.update", "cards.get", "boards.get"].map((id) => [id, KANBAN_OPS.find((o) => o.id === id)]));
 
 // ───────── โค้ดแอป (hook จริง + ตัวล้วน) ─────────
-const H = await reactHost({ build, src: SRC, mobile: join(HERE, ".."), files: ["usePlan", "calView", "timeView", "planStore", "planFails", "lateText", "useLate", "weeks", "panel", "gate", "bus", "menus", "strings", "ruleForm", "ruleFormStore"] });
+const H = await reactHost({ build, src: SRC, mobile: join(HERE, ".."), files: ["usePlan", "useCard", "calView", "timeView", "planStore", "planFails", "lateText", "useLate", "weeks", "panel", "gate", "bus", "menus", "strings", "ruleForm", "ruleFormStore"] });
 const F = H.M;
 
 // ───────── ประตู ─────────
@@ -322,6 +322,35 @@ await test("ค4 ย้อนกลับไม่ทับคนอื่น: �
   const x = await tl(); net.asked = []; x.f().setRange(row(x.f(), "k2").bar, { end: "2026-12-24" }); await settle(60); card("k2").dueAt = Z("2026-12-25T18:00:00"); x.f().undo(); await settle(80); eq([writes().length, at(card("k2").dueAt), row(x.f(), "k2").bar.endDay, !!x.f().fail], [1, "2026-12-25T11:00:00.000Z", "2026-12-25", true], "ไทม์ไลน์");
   x.f().setRange(row(x.f(), "k2").bar, { end: "2026-12-26" }); await settle(60); card("k2").startAt = Z("2026-12-22T00:00:00"); x.f().undo(); await settle(60); eq([at(card("k2").dueAt), at(card("k2").startAt), x.f().bar.text], ["2026-12-25T11:00:00.000Z", "2026-12-21T17:00:00.000Z", "เอาวันเดิมกลับมาแล้ว"], "อีกช่อง");
   x.f().setRange(row(x.f(), "k1").bar, { end: "2026-12-26" }); await settle(60); net.cut = (q) => (q.m === "PATCH" ? "lost" : null); x.f().undo(); for (let i = 0; i < 80 && !x.f().fail; i++) await settle(100); eq([x.f().fail.again, at(card("k1").dueAt)], [true, "2026-12-23T11:00:00.000Z"], "คำตอบหาย"); net.cut = null; const n = writes().length; x.f().retryFail(); await settle(80); eq([writes().length - n, x.f().fail, x.f().bar.text], [0, null, "เอาวันเดิมกลับมาแล้ว"], "ลองอีกครั้ง");
+});
+// ───────── ข้อค้างจากผู้ตรวจรอบ R1 (ปิดใน K7e) ─────────
+await test("น2 อ่านของจริงก่อนเขียน: เน็ตสะดุดครั้งเดียว = ลองซ้ำแล้วตั้งสำเร็จ · อ่านล้มสองครั้ง / 500 / 404 / 403 = ห้ามเขียนต่อแบบตาบอด (ทั้งตั้งและย้อน) ค่ากลับ บอกผู้ใช้", async () => {
+  const s = await cal(); let n = 0; const read = (q) => q.m === "GET" && q.path === "/cards/t1"; net.cut = (q) => (read(q) && !n++ ? "off" : null); s.f().schedule("t1", DUE); await settle(80); eq([gets(/^\/cards\/t1$/).length, writes().length, at(card("t1").dueAt), s.f().fail], [2, 1, DUE, null], "สะดุดครั้งเดียว");
+  const code = (status, c) => ({ status, error: { code: c, message_th: "x", message_en: "x" } });
+  for (const [what, how, reads] of [["เน็ต", "off", 2], ["500", code(500, "internal"), 1], ["404", code(404, "not_found"), 1]]) {
+    net.asked = []; net.cut = (q) => (read(q) ? how : null); s.f().undo(); await settle(80); eq([gets(/^\/cards\/t1$/).length, writes().length, at(card("t1").dueAt), !!s.f().fail], [reads, 0, DUE, true], `ย้อน ${what}`); net.cut = null; s.f().closeFail(); card("t1").dueAt = null; await s.f().refresh(); await settle();
+    net.asked = []; net.cut = (q) => (read(q) ? how : null); s.f().schedule("t1", DUE); await settle(80); eq([writes().length, card("t1").dueAt, s.f().data.tray.some((x) => x.id === "t1"), !!s.f().fail], [0, null, true, true], `ตั้ง ${what}`); net.cut = null; s.f().closeFail(); await settle(); s.f().schedule("t1", DUE); await settle(80); eq(at(card("t1").dueAt), DUE, "กลับมาตั้งได้");
+  }
+  net.asked = []; net.cut = (q) => (read(q) ? code(403, "forbidden") : null); s.f().undo(); await settle(80); eq([writes().length, s.f().can], [0, false], "403");
+});
+await test("เทียบเวลาเป็นค่า ไม่ใช่ข้อความ: เซิร์ฟเวอร์ส่งเวลาเดียวกันคนละรูป (+07:00 · ไม่มีมิลลิวินาที) = ยังย้อนได้ ไม่โทษว่ามีคนแก้", async () => {
+  for (const same of ["2026-12-26T18:00:00+07:00", "2026-12-26T11:00:00Z"]) { const saved = []; const notes = []; const st = new F.PlanStore({ keyOf: () => "k", load: async () => ({}), apply: (d) => d, save: async (e) => saved.push(e.to), truth: async () => ({ startAt: null, dueAt: same, mirror: false }), front: () => true, newKey: () => "k", nowMs: () => 0, sleep: async () => {}, onState() {}, onNotice: (x) => notes.push(x.kind), onLate() {}, blocked: () => false }, "q"); await st.load(); st.undo({ cardId: "a", title: "A", to: { dueAt: null }, was: { dueAt: DUE } }); await settle(); eq([saved, notes], [[{ dueAt: null }], ["undone"]], same); }
+});
+await test("น3 แก้ใบเดิมอีกครั้ง = ปุ่มย้อนของครั้งก่อนหายทันที (ทั้งตอนรู้ผลแล้วและตอนยังรอ) · ใบอื่นไม่กระทบ · ย้อนครั้งหลังได้ค่าก่อนครั้งหลัง", async () => {
+  const s = await tl(); s.f().setRange(row(s.f(), "k2").bar, { end: "2026-12-24" }); await settle(60); eq(s.f().bar?.undo?.cardId, "k2", "มีปุ่ม"); const go = gate((q) => q.m === "PATCH"); s.f().setRange(row(s.f(), "k2").bar, { end: "2026-12-25" }); await settle(); eq(s.f().bar, null, "หายทันที"); await go(); await settle(60); s.f().undo(); await settle(80); eq([at(card("k2").dueAt), s.f().fail], ["2026-12-24T16:59:00.000Z", null], "ย้อนครั้งหลัง");
+  s.f().closeBar(); const B = gate((q) => q.m === "PATCH"); let seen = 0; s.f().setRange(row(s.f(), "k2").bar, { end: "2026-12-26" }); await settle(); s.f().setRange(row(s.f(), "k2").bar, { end: "2026-12-27" }); await settle(); let first = null; net.after = (q) => (q.m === "PATCH" && ++seen === 2 ? new Promise((ok) => (first = ok)) : null); await B(); await settle(60); eq(s.f().bar, null, "ผลครั้งแรกไม่ให้ปุ่มย้อนระหว่างครั้งสองรอ"); net.after = null; first?.(); await settle(80); eq([!!s.f().bar?.undo, at(card("k2").dueAt)], [true, "2026-12-27T16:59:00.000Z"], "ครั้งสอง");
+  s.f().setRange(row(s.f(), "k1").bar, { end: "2026-12-26" }); await settle(80); eq(s.f().bar.undo.cardId, "k1", "ใบอื่น");
+});
+await test("น4 ตั้งวันสำเร็จจากจอการ์ด (hook จริง useCard) = ข้อความล้มของใบนั้นในปฏิทินหาย · ใบอื่นอยู่ · บันทึกเรื่องอื่น/ตั้งล้ม = ไม่หาย · ข้อความที่ยังไม่มีจอฟังก็ทิ้ง", async () => {
+  DB.kanbanCard.push(C("t8", "ใบสอง", null)); const s = await cal(); net.cut = (q) => (q.m === "POST" ? BOOM : null); s.f().schedule("t1", DUE); s.f().schedule("t8", DUE); await settle(80); eq(s.f().fail.text.includes("2 งาน"), true, "ล้มสองใบ");
+  const full = { cardId: "t1", title: "อบรมพนักงาน", board: { id: "b1", name: "งานร้าน" }, column: { id: "c1" }, completedAt: null, assignees: [], labels: [] }; const own = (q) => (q.path.endsWith("/detail") ? { data: full } : q.path.endsWith("/labels") ? { data: [] } : q.m === "GET" && q.path === "/cards/t1" ? { data: { description: null, dueAt: at(card("t1").dueAt), status: "ACTIVE", checklists: [], comments: [], attachments: [], mirror: { isMirror: false } } } : null); // ความเห็น/ไฟล์เป็นตัวว่างในฐานจำลอง จึงตอบรูปเดียวกับ cards.get เอง
+  net.cut = (q) => own(q) ?? (q.m === "POST" ? BOOM : null); const k = await mount((p) => F.useCard(p), { cardId: "t1", sys: "s", tenantId: "t" }); await settle(60); if (!k.value.data) throw new Error(`เปิดการ์ดไม่ได้ ${JSON.stringify(k.value.error)}`);
+  k.value.store.setDue("2026-12-27T11:00:00.000Z"); await settle(80); eq(s.f().fail.text.includes("2 งาน"), true, "ตั้งล้ม = ยังอยู่"); F.emitChanged("card", "b1"); await settle(); eq(s.f().fail.text.includes("2 งาน"), true, "บันทึกเรื่องอื่น");
+  net.cut = own; k.value.store.setDue("2026-12-28T11:00:00.000Z"); await settle(80); eq([at(card("t1").dueAt), s.f().fail.text], ["2026-12-28T11:00:00.000Z", "“ใบสอง” ยังไม่ได้เปลี่ยนวัน · ขัดข้อง"], "เหลือใบสอง");
+  F.emitLate({ owner: "u:t", cardId: "plan:calendar:b9:t1", title: "x", text: "ล้ม", dates: "" }); F.emitDated("t1"); const heard = []; F.onLate("u:t", null, (l) => heard.push(...l))(); eq(heard, [], "ที่ค้างรอจอฟัง");
+});
+await test("น5 เปลี่ยนตัวกรองคนระหว่างรอผลตั้งวัน = ไม่แวบงานของคนอื่น (รอโหลดของจริง) · คนเดิม/ไม่กรอง ข้ามเดือน = ยังขึ้นทันที", async () => {
+  const s = await cal(); const go = gate((q) => q.path === "/cards/t1/due" || (q.m === "GET" && q.query.assignee === "me")); s.f().schedule("t1", DUE); await settle(); s.f().setWho("me"); const seen = []; for (let i = 0; i < 5; i++) { await settle(5); seen.push(s.f().data && [titles(s.f(), "2026-12-26"), s.f().data.tray.map((x) => x.id)]); } eq(seen, [null, null, null, null, null], "ระหว่างรอ"); await go(); await settle(80); eq([titles(s.f(), "2026-12-26"), titles(s.f(), "2026-12-23")], [[], ["k1"]], "ของฉัน");
 });
 await test("ตั้งวันข้ามเดือน: งานขึ้นจอเดือนใหม่ทันที (ยังไม่โหลด ไม่บอกว่าวันอื่นว่าง) · เดือนใหม่โหลดเสร็จระหว่างเขียน = เห็นครบ ไม่รออีกรอบ · ล้ม = กลับถาด", async () => {
   const s = await cal(); const A = gate((q) => q.path === "/cards/t1/due" || (q.m === "GET" && q.query.from?.startsWith("2026-12-26"))); s.f().schedule("t1", "2027-01-05T11:00:00.000Z"); await settle(); const c = (d) => s.f().cells.find((x) => x.day === d);

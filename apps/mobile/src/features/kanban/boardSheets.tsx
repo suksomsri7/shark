@@ -273,11 +273,11 @@ function FlipAsk({ col, onBack, onYes }: { col: BoardData["columns"][number]; on
 }
 
 /** ถามก่อนทำสิ่งที่กระทบของเดิม */
-export function Ask({ title, note, error = null, yes, no, busy = false, lockBack = false, keep = false, onBack, onYes }: { title: string; note: string; error?: string | null; yes: string; /** คำบนปุ่มซ้าย (ไม่ส่ง = ยกเลิก) */ no?: string; busy?: boolean; /** ปิดปุ่มยกเลิกขณะรอผล (คำสั่งยกเลิกไม่ได้) */ lockBack?: boolean; /** ปุ่มเด่น (ขวา) = ไม่ทำ · สิ่งที่ทำแล้วเสียของเป็นปุ่มรอง */ keep?: boolean; onBack: () => void; onYes: () => void }) {
+export function Ask({ title, note, error = null, yes, no, busy = false, lockBack = false, keep = false, danger = false, onBack, onYes }: { title: string; note: string; error?: string | null; yes: string; /** คำบนปุ่มซ้าย (ไม่ส่ง = ยกเลิก) */ no?: string; busy?: boolean; /** ปิดปุ่มยกเลิกขณะรอผล (คำสั่งยกเลิกไม่ได้) */ lockBack?: boolean; /** ปุ่มเด่น (ขวา) = ไม่ทำ · สิ่งที่ทำแล้วเสียของเป็นปุ่มรอง */ keep?: boolean; /** ปุ่ม "ทำ" เป็นตัวอักษรแดง */ danger?: boolean; onBack: () => void; onYes: () => void }) {
   const { c } = useTheme();
   const t = useKbT();
   const no_ = <CtaButton key="no" flat={keep} quiet={!keep} testID="kanban.board-menu.cancel" label={no ?? t("cancel")} disabled={lockBack} onPress={onBack} />;
-  const yes_ = <CtaButton key="yes" flat={!keep} quiet={keep} testID="kanban.board-menu.confirm" label={yes} disabled={busy} onPress={onYes} />;
+  const yes_ = <CtaButton key="yes" flat={!keep} quiet={keep} danger={danger} testID="kanban.board-menu.confirm" label={yes} disabled={busy} onPress={onYes} />;
   return (
     <>
       <H2>{title}</H2>

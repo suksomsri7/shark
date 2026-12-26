@@ -1,0 +1,160 @@
+// ประตูแอปของบอร์ดงาน "ตัวจริง" บนฐานในหน่วยความจำ (K7e) — ใช้ทั้งข้อสอบ (kanban-k7e-logic.mjs) และตัวถ่ายภาพ ⇒ คำตอบจำลองไม่ใช่รูปที่เดาเอง
+//   ของจริงทั้งหมด: ทะเบียนคำสั่ง (ทุก handler) · การจับคู่เส้นทาง · ตารางของประตูแอป (app-access) · สิทธิ์ (rbac + บทบาทในบอร์ด) · ตรวจ input · confirm/reason · กันกดซ้ำ (idempotency) · บริการของโมดูล · mapError
+//   ของแทน: prisma (ใส่ผ่าน globalThis.prisma ที่ core/db.ts รับอยู่แล้ว) · ด่านล็อกอิน/เพดานอัตรา/ระบบ (คน = globalThis.__who)
+//   รันได้ทั้งรุ่น production (worktree นี้) และรุ่นถัดไป: SERVER_ROOT + TSX_TSCONFIG_PATH ชี้รุ่นเดียวกัน
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+/** ตารางในหน่วยความจำ + นับการเขียน */
+export function memoryDb(seed) {
+  const T = structuredClone(seed);
+  let n = 0;
+  const OPS = { in: (x, v) => v.includes(x), notIn: (x, v) => !v.includes(x), not: (x, v) => x !== v, gte: (x, v) => x != null && x >= v, lte: (x, v) => x != null && x <= v, lt: (x, v) => x != null && x < v, gt: (x, v) => x != null && x > v, contains: (x, v) => String(x ?? "").includes(v), mode: () => true, equals: (x, v) => x === v };
+  const same = (a, b) => (a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : (a ?? null) === (b ?? null));
+  // ความสัมพันธ์ที่ทางของใบนี้ใช้ · ไม่รู้จัก = โยน (ไม่ตอบเงียบ ๆ ให้ข้อสอบเขียวผิด)
+  const REL = { "kanbanBoard.members": ["kanbanBoardMember", "boardId"], "kanbanBoard.stars": ["kanbanBoardStar", "boardId"], "kanbanBoard.columns": ["kanbanColumn", "boardId"], "kanbanBoard.cards": ["kanbanCard", "boardId"], "kanbanColumn.cards": ["kanbanCard", "columnId"], "kanbanLabel.cards": ["kanbanCardLabel", "labelId"] };
+  const kids = (table, row, rel, q = {}) => { const r = REL[`${table}.${rel}`]; if (!r) throw new Error(`ฐานจำลองไม่รู้จัก ${table}.${rel}`); return find(r[0], { ...q, where: { AND: [{ [r[1]]: row.id }, q.where ?? {}] } }); };
+  const fits = (table, row, where = {}) => Object.entries(where).every(([k, v]) => {
+    if (v === undefined) return true;
+    if (k === "AND") return [v].flat().every((w) => fits(table, row, w));
+    if (k === "OR") return v.some((w) => fits(table, row, w));
+    if (k === "NOT") return ![v].flat().some((w) => fits(table, row, w));
+    if (REL[`${table}.${k}`]) { const l = kids(table, row, k); return v.some ? l.some((x) => fits(REL[`${table}.${k}`][0], x, v.some)) : v.none ? !l.some((x) => fits(REL[`${table}.${k}`][0], x, v.none)) : true; }
+    if (v && typeof v === "object" && !(v instanceof Date)) return Object.entries(v).every(([o, y]) => { if (!OPS[o]) throw new Error(`ฐานจำลองไม่รู้จัก ${k}.${o}`); return y instanceof Date || row[k] instanceof Date ? OPS[o](row[k]?.getTime?.() ?? row[k], y?.getTime?.() ?? y) : OPS[o](row[k] ?? null, y); });
+    return same(row[k], v);
+  });
+  const shape = (table, row, { select, include } = {}) => {
+    const out = select ? {} : structuredClone(row);
+    for (const [k, v] of Object.entries(select ?? include ?? {})) {
+      if (!v) continue;
+      if (k === "_count") out._count = Object.fromEntries(Object.entries(v.select).map(([r, q]) => [r, kids(table, row, r, q === true ? {} : q).length]));
+      else if (REL[`${table}.${k}`]) out[k] = kids(table, row, k, v === true ? {} : v);
+      else out[k] = structuredClone(row[k]) ?? null;
+    }
+    return out;
+  };
+  const by = (o) => (a, b) => { for (const x of [o ?? []].flat()) { const [k, d] = Object.entries(x)[0]; const dir = typeof d === "object" ? d.sort : d; const [p, q] = [a[k], b[k]].map((y) => y?.getTime?.() ?? y); if (p === q) continue; if (p == null) return 1; if (q == null) return -1; return (p < q ? -1 : 1) * (dir === "desc" ? -1 : 1); } return 0; };
+  const find = (table, q = {}) => (T[table] ?? []).filter((r) => fits(table, r, q.where)).sort(by(q.orderBy)).slice(0, q.take ?? Infinity).map((r) => shape(table, r, q));
+  const table = (name) => ({
+    findMany: async (q) => find(name, q),
+    findFirst: async (q) => find(name, q)[0] ?? null,
+    findUnique: async (q) => find(name, q)[0] ?? null,
+    count: async (q) => find(name, { where: q?.where }).length,
+    groupBy: async ({ by: keys, where }) => { const g = new Map(); for (const r of find(name, { where })) { const k = JSON.stringify(keys.map((x) => r[x])); g.set(k, { ...Object.fromEntries(keys.map((x) => [x, r[x]])), _count: { _all: (g.get(k)?._count._all ?? 0) + 1 } }); } return [...g.values()]; },
+    create: async (q) => { if (name === "apiIdempotency" && T.apiIdempotency?.some((r) => r.keyId === q.data.keyId && r.idemKey === q.data.idemKey)) throw Object.assign(new Error("unique"), { code: "P2002" }); const row = { id: `m${++n}`, createdAt: new Date(), status: null, ...structuredClone(q.data) }; (T[name] ??= []).push(row); return shape(name, row, q); },
+    createMany: async ({ data }) => { for (const d of [data].flat()) (T[name] ??= []).push({ id: `m${++n}`, createdAt: new Date(), ...structuredClone(d) }); return { count: [data].flat().length }; },
+    update: async (q) => { const r = (T[name] ?? []).find((x) => fits(name, x, q.where)); if (!r) throw Object.assign(new Error("ไม่พบแถว"), { code: "P2025" }); Object.assign(r, structuredClone(q.data)); return shape(name, r, q); },
+    updateMany: async ({ where, data }) => { const l = (T[name] ?? []).filter((x) => fits(name, x, where)); for (const r of l) Object.assign(r, structuredClone(data)); return { count: l.length }; },
+    deleteMany: async ({ where } = {}) => { const gone = (T[name] ?? []).filter((x) => fits(name, x, where)); T[name] = (T[name] ?? []).filter((x) => !gone.includes(x)); return { count: gone.length }; },
+  });
+  const client = new Proxy({}, { get: (_, k) => (k === "then" || typeof k === "symbol" ? undefined : k === "$transaction" ? (x) => (typeof x === "function" ? x(client) : Promise.all(x)) : k === "$extends" ? () => client : k === "$queryRaw" || k === "$executeRaw" ? async () => [] : table(k)) });
+  return { T, client };
+}
+
+let DB = null;
+/** ฐานที่คำขอต่อจากนี้ใช้ */
+export const useDb = (db) => void (DB = db);
+
+/** คืน `call({method, path, query, body, key, sys})` → { status, json, op } · op = id ของคำสั่งที่จับคู่ได้ */
+export async function shelfServer(server) {
+  process.env.SESSION_SECRET ??= "k7e-logic-test-only-not-a-secret-0000"; // ค่าทดสอบ
+  globalThis.prisma = new Proxy({}, { get: (_, k) => (typeof k === "symbol" || k === "then" ? undefined : DB.client[k]) });
+  const from = (f) => import(pathToFileURL(join(server, "src/lib", f)).href);
+  const { KANBAN_OPS } = await from("modules/kanban/api/registry.ts");
+  const { KANBAN_API_CONFIG } = await from("modules/kanban/api/config.ts");
+  const { KANBAN_APP_ACCESS } = await from("modules/kanban/api/app-access.ts");
+  const { userActor } = await from("ai/kanban-ops.ts");
+  const { appOpsOf, meetsAppRequirements } = await from("api/app-access.ts");
+  const { dispatch, matchOpIn } = await from("api/dispatch.ts");
+  const { actorCanOp } = await from("api/actor.ts");
+  const { fail } = await from("api/respond.ts");
+  const mod = { ops: KANBAN_OPS, access: KANBAN_APP_ACCESS };
+  const front = async (req, op, _cfg, requestId) => {
+    const w = globalThis.__who;
+    const m = DB.T.membership.find((x) => x.userId === w && x.tenantId === "t");
+    const membership = { role: m.role, unitAccess: m.unitAccess, permissions: m.permissions };
+    const actor = { ...userActor("t", req.headers.get("x-shark-system"), membership, w), via: "app", keyName: "แอป Lekha", denyMessageTh: "บัญชีของคุณยังไม่มีสิทธิ์ทำรายการนี้ — ขอสิทธิ์จากเจ้าของร้าน" };
+    if (!actorCanOp(actor, op) || !meetsAppRequirements(actor, op)) return { ok: false, response: fail(403, "scope_missing", actor.denyMessageTh, "Your account does not have the permission required for this operation.", requestId) };
+    return { ok: true, actor, requestId, rateRemaining: 9, rateLimit: 9, beforeRun: op.beforeRun };
+  };
+  const call = async ({ method, path, query = {}, body, key, sys = "s1" }) => {
+    const segs = path.split("/").filter(Boolean);
+    const ops = appOpsOf(mod);
+    const hit = matchOpIn(KANBAN_OPS, method, segs)?.op ?? null;
+    let res;
+    // ลำดับเดียวกับ app-gateway.ts `run`: จับคู่กับทะเบียนเต็มก่อน คำสั่งที่ปิดในประตูแอป = 404
+    if (hit && !ops.some((o) => o.id === hit.id)) res = fail(404, "not_found", KANBAN_API_CONFIG.messages.notFoundTh, KANBAN_API_CONFIG.messages.notFoundEn, "r");
+    else {
+      const qs = new URLSearchParams(query).toString();
+      const req = new Request(`http://x/api/mobile/v1/kanban${path}${qs ? `?${qs}` : ""}`, { method, headers: { "content-type": "application/json", "x-shark-system": sys, ...(key ? { "idempotency-key": key } : {}) }, ...(method === "GET" || body === undefined ? {} : { body: JSON.stringify(body) }) });
+      res = await dispatch(ops, method, req, { path: segs }, KANBAN_API_CONFIG, front);
+    }
+    return { status: res.status, json: await res.json(), op: hit?.id ?? null };
+  };
+  return { call, ops: KANBAN_OPS, access: KANBAN_APP_ACCESS };
+}
+
+/** ชุดข้อมูล: เจ้าของร้าน u1 · สมชาย u2 (ผู้จัดการ ผู้ดูแลบอร์ด b1 b3) · ปุ๊ก u3 (พนักงาน ผู้แก้ไข) · ไม่มีชื่อ u4 (พนักงาน ผู้ดูแล b1 แต่ไม่มีสิทธิ์เก็บบอร์ด) · u5 (พนักงาน ผู้ดูแล b1 + สิทธิ์เก็บบอร์ด) */
+export function shelfSeed(over = {}) {
+  const at = (s) => new Date(`${s}+07:00`);
+  const T = { tenantId: "t", systemId: "s1" };
+  const board = (id, name, o = {}) => ({ id, name, description: null, color: "SLATE", unitId: null, visibility: "TENANT", status: "ACTIVE", archivedAt: null, sortOrder: 0, createdAt: at("2026-01-01T09:00:00"), updatedAt: at("2026-12-01T09:00:00"), ...T, ...o });
+  const staff = { "kanban.board.read": true, "kanban.card.create": true, "kanban.card.update": true, "kanban.card.move": true, "kanban.board.rename": true, "kanban.label.manage": true };
+  return {
+    kanbanBoard: [
+      board("b1", "งานร้าน ป่าตอง"), board("b2", "งานขาย"),
+      board("b3", "ซ่อมบำรุงเรือ", { status: "ARCHIVED", archivedAt: at("2026-12-21T10:00:00") }),
+      board("b4", "โปรโมชันสงกรานต์", { status: "ARCHIVED", archivedAt: at("2026-12-10T10:00:00") }),
+      board("x1", "บอร์ดระบบสอง", { systemId: "s2", status: "ARCHIVED", archivedAt: at("2026-12-05T10:00:00") }),
+    ],
+    kanbanColumn: [["c1", "รอทำ", "b1"], ["c2", "เสร็จแล้ว", "b1"], ["c3", "รอทำ", "b3"], ["c4", "ลูกค้าใหม่", "b2"]].map(([id, name, boardId], i) => ({ id, name, boardId, status: "ACTIVE", position: `a${i}`, sortOrder: i, color: "SLATE", wipLimit: null, isDoneColumn: id === "c2", createdAt: at("2026-01-01T09:00:00"), ...T })),
+    kanbanCard: [["k1", "เติมถังอากาศ 12 ใบ", "b1", "c1"], ["k2", "ต่อทะเบียนเรือ", "b1", "c1"], ["k3", "เปลี่ยนน้ำมันเครื่อง", "b3", "c3"]].map(([id, title, boardId, columnId], i) => ({ id, cardNo: i + 1, title, boardId, columnId, description: null, status: "ACTIVE", position: `a${i}`, sortOrder: i, dueAt: at("2026-12-25T12:00:00"), startAt: null, completedAt: null, labels: [], assigneeUserId: null, mirrorOfId: null, archivedAt: null, createdAt: at("2026-01-01T09:00:00"), updatedAt: at("2026-01-01T09:00:00"), ...T })),
+    kanbanBoardMember: [["b1", "u2", "ADMIN"], ["b3", "u2", "ADMIN"], ["b1", "u3", "EDITOR"], ["b1", "u4", "ADMIN"], ["b1", "u5", "ADMIN"]].map(([boardId, userId, role]) => ({ id: `${boardId}${userId}`, boardId, userId, role, tenantId: "t", createdAt: at("2026-01-01T09:00:00") })),
+    kanbanActivity: [{ id: "a1", boardId: "b3", tenantId: "t", type: "BOARD_ARCHIVED", actorUserId: "u4", createdAt: at("2026-12-21T10:00:00") }],
+    membership: [["u1", "OWNER", {}], ["u2", "MANAGER", {}], ["u3", "STAFF", staff], ["u4", "STAFF", staff], ["u5", "STAFF", { ...staff, "kanban.board.delete": true }]].map(([userId, role, permissions]) => ({ id: `m-${userId}`, tenantId: "t", userId, role, unitAccess: ["*"], permissions, user: { id: userId } })),
+    user: [["u1", "ธนา"], ["u2", "สมชาย"], ["u3", "ปุ๊ก"], ["u4", null], ["u5", "ฝน"]].map(([id, name]) => ({ id, name, email: `${id}@example.com` })),
+    kanbanLabel: [], kanbanBoardStar: [], kanbanWatcher: [], businessUnit: [], apiIdempotency: [], auditLog: [],
+    ...over,
+  };
+}
+
+// ───────── โหมดให้ตัวถ่ายภาพเรียก (ตัวถ่ายรันด้วย node เปล่า โหลดโค้ดเซิร์ฟเวอร์เองไม่ได้) ─────────
+//   SERVER_ROOT=… TSX_TSCONFIG_PATH=… pnpm exec tsx kanban-shelf-server.mjs --serve → พิมพ์ "PORT n" · POST {sid, now, who, edit, q} → {status, json} · ฐานแยกต่อ sid
+/** ชุดข้อมูลของภาพ: ชื่อ/จำนวนตามแบบ Boards.png + บอร์ดในคลังสามใบ */
+export function shotSeed({ now, who = "u1", edit = "" }) {
+  const s = shelfSeed(); const T = { tenantId: "t", systemId: "s1" }; const at = (x) => new Date(`${x}+07:00`);
+  const board = (id, name, o = {}) => ({ ...s.kanbanBoard[0], id, name, ...o });
+  const arch = (x) => ({ status: "ARCHIVED", archivedAt: at(x) });
+  s.businessUnit = [["n1", "สาขาป่าตอง"], ["n2", "สาขากะตะ"]].map(([id, name], i) => ({ id, name, tenantId: "t", status: "ACTIVE", sortOrder: i }));
+  s.kanbanBoard = [board("b1", "งานร้าน ป่าตอง"), board("b6", "งานขาย"), board("b7", "ซ่อมบำรุงเรือ", { unitId: "n1" }), board("b10", "การตลาดและคอนเทนต์"), board("a1", "โปรโมชันสงกรานต์", arch("2026-12-21T10:00:00")), board("a2", "ทริปสิมิลัน รอบเดือนพฤศจิกายน สำหรับลูกค้ากลุ่มญี่ปุ่นและเกาหลี", arch("2026-12-10T10:00:00")), board("a3", "ย้ายร้านสาขากะตะ", arch("2026-11-02T10:00:00"))].map((b, i) => ({ ...b, sortOrder: i }));
+  s.kanbanBoardStar = [{ id: "st", boardId: "b1", userId: "u1", tenantId: "t" }];
+  s.kanbanColumn = [["k1", "งานเข้า"], ["k2", "รอทำ"], ["k3", "กำลังทำ"], ["k4", "เสร็จแล้ว"]].map(([id, name], i) => ({ ...s.kanbanColumn[0], id, name, position: `a${i}`, sortOrder: i, isDoneColumn: id === "k4" })).concat(["b6", "b7", "b10", "a1", "a2", "a3"].map((b) => ({ ...s.kanbanColumn[0], id: `c-${b}`, name: "รอทำ", boardId: b })));
+  const card = (id, boardId, columnId, title, due) => ({ ...s.kanbanCard[0], id, boardId, columnId, title, dueAt: due ? at(due) : null });
+  s.kanbanCard = [card("r1", "b1", "k2", "เติมถังอากาศ 12 ใบ", "2026-12-23T18:00:00"), card("r2", "b1", "k2", "ต่อทะเบียนเรือ Sea Fox", "2026-12-20T20:00:00"), card("r3", "b1", "k3", "ทำใบเสนอราคาทริป 3 วัน", "2026-12-26T12:00:00")];
+  for (const [b, n] of [["b1", 11], ["b6", 9], ["b7", 6], ["b10", 11], ["a1", 14], ["a2", 32]]) for (let i = 0; i < n; i++) s.kanbanCard.push(card(`${b}-${i}`, b, b === "b1" ? "k2" : `c-${b}`, `งาน ${i + 1}`, b === "b7" && !i ? "2026-12-22T12:00:00" : null));
+  s.kanbanCard.forEach((c, i) => Object.assign(c, { position: `a${String(i).padStart(3, "0")}`, sortOrder: i, cardNo: i + 1 }));
+  s.kanbanBoardMember = ["b1", "a1"].flatMap((b) => ["u2", "u3", "u4", "u5"].map((u) => ({ id: b + u, boardId: b, userId: u, role: u === "u3" ? "EDITOR" : "ADMIN", tenantId: "t", createdAt: at("2026-01-01T09:00:00") })));
+  s.kanbanActivity = [["a1", "u1", "2026-12-21T10:00:00"], ["a2", "u2", "2026-12-10T10:00:00"]].map(([boardId, actorUserId, x]) => ({ id: `h${boardId}`, boardId, tenantId: "t", type: "BOARD_ARCHIVED", actorUserId, createdAt: at(x) }));
+  s.kanbanLabel = ["ด่วน", "เอกสาร"].map((name, i) => ({ id: `l${i}`, name, color: i ? "BLUE" : "AMBER", sortOrder: i, boardId: "b1", ...T }));
+  if (edit === "none") s.kanbanBoard = s.kanbanBoard.filter((b) => b.status === "ACTIVE");
+  if (edit === "allGone") s.kanbanBoard = s.kanbanBoard.filter((b) => b.status !== "ACTIVE");
+  void now; void who;
+  return s;
+}
+if (process.argv.includes("--serve")) {
+  const { createServer } = await import("node:http");
+  const RD = Date; let delta = 0;
+  globalThis.Date = class extends RD { constructor(...a) { if (a.length) super(...a); else super(RD.now() + delta); } static now() { return RD.now() + delta; } };
+  const S = await shelfServer(process.env.SERVER_ROOT); const dbs = new Map(); let turn = Promise.resolve();
+  const srv = createServer((req, res) => {
+    let raw = ""; req.on("data", (x) => (raw += x)); req.on("end", () => {
+      // ทีละคำขอ: ฐาน/คน/เวลา เป็นของกลางของโปรเซส
+      turn = turn.then(async () => {
+        const { sid, now, who, edit, q } = JSON.parse(raw); delta = RD.parse(now) - RD.now();
+        if (!dbs.has(sid)) dbs.set(sid, memoryDb(shotSeed({ now, who, edit }))); useDb(dbs.get(sid)); globalThis.__who = who;
+        const out = await S.call(q).catch((e) => ({ status: 599, json: { error: { code: "mock", message_th: e.message } } })); res.end(JSON.stringify(out));
+      });
+    });
+  });
+  srv.listen(0, "127.0.0.1", () => console.log(`PORT ${srv.address().port}`));
+}

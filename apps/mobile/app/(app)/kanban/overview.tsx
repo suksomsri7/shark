@@ -123,7 +123,10 @@ function Overview({ tenantId, only }: { tenantId: string; only: string | null })
       return () => sub.remove();
     }, [look, readViews]),
   );
-  useEffect(() => onChanged("card", null, () => void look.again()), [look]); // แก้ในแผงการ์ดข้าง ๆ
+  useEffect(() => {
+    const offs = [onChanged("card", null, () => void look.again()), onChanged("shelf", null, () => void look.again())]; // แก้ในแผงการ์ดข้าง ๆ · เก็บ/กู้ทั้งบอร์ด
+    return () => offs.forEach((off) => off());
+  }, [look]);
 
   const apply = (next: OvFilter) => {
     setSheet(null);

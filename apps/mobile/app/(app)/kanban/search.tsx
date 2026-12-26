@@ -102,7 +102,10 @@ function Search({ tenantId, only, here: from }: { tenantId: string; only: string
   // กลับมาจากจอการ์ด: งานอาจเปลี่ยนไปแล้ว
   useFocusEffect(useCallback(() => void look.again(), [look]));
   // แก้ในแผงการ์ดข้าง ๆ (แท็บเล็ต)
-  useEffect(() => onChanged("card", null, () => void look.again()), [look]);
+  useEffect(() => {
+    const offs = [onChanged("card", null, () => void look.again()), onChanged("shelf", null, () => void look.again())];
+    return () => offs.forEach((off) => off());
+  }, [look]);
 
   const apply = (next: Filters, delay = 0) => {
     setF(next);
