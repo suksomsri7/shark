@@ -102,6 +102,16 @@ function consentChannel(raw: unknown): string {
   return def.key;
 }
 
+/**
+ * native C2b ▸ คนนี้ตั้งความยินยอมของผู้ติดต่อคนนี้ได้ไหม (เฉพาะเหตุสิทธิ์) — ผูกสมาชิก = สิทธิ์ของโมดูลสมาชิก (คีย์ที่ `setConsent` ของสมาชิกตรวจ) ·
+ *   คีย์ API ของ CRM แตะความยินยอมของสมาชิกไม่ได้ (`crmOnly` ใน `set`) ◂
+ */
+export async function mayConsent(actor: MemberActor, memberLinked: boolean, crmOnly: boolean): Promise<boolean> {
+  if (!memberLinked) return true;
+  if (crmOnly) return false;
+  return (await memberFacade()).hasMemberPerm(actor, "member.customer.update");
+}
+
 function consentSource(raw: unknown): ContactConsentSource {
   const s = String(raw ?? "STAFF").trim().toUpperCase() || "STAFF";
   if (!(CONSENT_SOURCES as readonly string[]).includes(s)) throw fail("VALIDATION", `ที่มาของความยินยอม "${s.slice(0, 30)}" ยังไม่อยู่ในรายการของระบบ`);

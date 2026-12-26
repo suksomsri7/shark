@@ -4,7 +4,7 @@
 // 🔴 `undecided` = ยังไม่มีใครเทียบกับปุ่มเว็บ (งานของ session CRM) — ประตูตอบ 404 · พอร์ทัลลูกค้าอยู่คนละทะเบียน (`PORTAL_OPS`) ไม่ผ่านประตูนี้
 
 import type { AppAccessTable } from "@/lib/api/app-access";
-import { asAllowed, companyAsOnWeb, contactAsOnWeb, contactsFound, dealAsOnWeb, newContactOwnerCanUseCrm, ownerCanUseCrm, quoteBeforeInvoice, recordedByStaff, searchWhatIsShown, userCanUseCrm } from "./app-view";
+import { aboutSomethingSeen, asAllowed, companyAsOnWeb, contactAsOnWeb, contactsFound, dealAsOnWeb, newContactOwnerCanUseCrm, ownerCanUseCrm, quoteBeforeInvoice, recordedByStaff, searchWhatIsShown, userCanUseCrm } from "./app-view";
 
 /** ฟอร์มเปิดดีลของเว็บไม่มีช่องพวกนี้ — ใส่ได้เมื่อมีคีย์ของปุ่มที่ใช้แก้ช่องนั้นทีหลัง · ผู้ร่วมดูแลไม่มีปุ่มบนเว็บ (ใส่แล้วคนนั้นเห็นดีล) = ไม่รับ */
 const NEW_DEAL = {
@@ -34,8 +34,8 @@ export const CRM_APP_ACCESS: AppAccessTable = {
     "deals.stageFields.list": { input: "", web: "app/app/sys/[id]/crm/deals/page.tsx:94 dealFieldLayout" },
     "deals.owners.list": { input: "", web: "app/app/sys/[id]/crm/deals/page.tsx:91 ownerOptions" },
     "pipelines.list": { input: "includeArchived", web: "app/app/sys/[id]/crm/pipelines/page.tsx:30 listPipelines", fields: { includeArchived: ["crm.settings.manage"] } },
-    "activities.list": { input: "companyId contactId cursor customRecordId dealId from scope status take to type", web: "app/app/sys/[id]/crm/activities/page.tsx:58 listActivities", filter: asAllowed },
-    "activities.due.list": { input: "contactId cursor dealId scope status take type", web: "app/app/sys/[id]/crm/activities/page.tsx:58 listActivities", filter: asAllowed },
+    "activities.list": { input: "companyId contactId cursor customRecordId dealId from scope status take to type", web: "app/app/sys/[id]/crm/activities/page.tsx:58 listActivities", precondition: aboutSomethingSeen, filter: asAllowed },
+    "activities.due.list": { input: "contactId cursor dealId scope status take type", web: "app/app/sys/[id]/crm/activities/page.tsx:58 listActivities", precondition: aboutSomethingSeen, filter: asAllowed },
     "activities.log": { input: "attendees body channel companyId contactId customRecordId dealId direction done dueAt durationSec endAt location mentions nextTask outcome pinned priority remindAt startAt title type", web: "app/app/sys/[id]/crm/activities/_components/actions.ts:64 logActivityAction", filter: asAllowed },
     "activities.complete": { input: "outcome", web: "app/app/sys/[id]/crm/activities/_components/actions.ts:84 completeActivityAction", filter: asAllowed },
     "activities.reschedule": { input: "dueAt endAt startAt", web: "app/app/sys/[id]/crm/activities/_components/actions.ts:95 rescheduleActivityAction", filter: asAllowed },
@@ -55,7 +55,7 @@ export const CRM_APP_ACCESS: AppAccessTable = {
     "activities.calls.log": { input: "body companyId contactId dealId direction durationSec nextTask outcome remindAt startAt", web: "lib/modules/crm/calls-actions.ts:92 logCallAction", filter: asAllowed },
     "search": { input: "q take", web: "app/app/sys/[id]/crm/contacts/page.tsx:110 listContacts", precondition: searchWhatIsShown, filter: asAllowed },
     "contacts.brief": { input: "ids", web: "app/app/sys/[id]/crm/deals/new/page.tsx:47 contactBrief", filter: asAllowed },
-    "contacts.setLeadStatus": { input: "leadStatus", web: "lib/modules/crm/contacts-actions.ts:107 setStatusAction", filter: contactAsOnWeb },
+    "contacts.setLeadStatus": { input: "expected leadStatus", web: "lib/modules/crm/contacts-actions.ts:107 setStatusAction", filter: contactAsOnWeb },
     "contacts.assign": { input: "userId", web: "lib/modules/crm/contacts-actions.ts:164 assignContactAction", precondition: userCanUseCrm, filter: contactAsOnWeb },
     "contacts.setOptOut": { input: "optOut source", web: "lib/modules/crm/contacts-actions.ts:130 setOptOutAction", guard: recordedByStaff },
     "contacts.setTrackingOptOut": { input: "optOut source", web: "lib/modules/crm/contacts-actions.ts:142 setTrackingOptOutAction", guard: recordedByStaff },

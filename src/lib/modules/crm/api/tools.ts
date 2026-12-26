@@ -23,6 +23,7 @@ import { mapError } from "@/lib/api/respond";
 import { needsProposal } from "@/lib/api/risk";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { crmCan } from "../access";
+import { LEAD_STATUS_LABEL } from "../contacts-shared";
 import { getCrmSettings } from "../settings";
 import { visibleIdsAmong } from "../visibility"; // H2-R2 (M4 · X2) ◂
 import { CRM_DENY_TH, crmScopesCan } from "./actor";
@@ -399,6 +400,10 @@ async function summarize(p: Prepared, tenantId: string, systemId: string, viewer
     parts.push(b.granted ? "ลูกค้ายินยอมให้ติดต่อ" : "ลูกค้าถอนความยินยอม");
     free.push(`ช่องทาง ${String(b.channel)}`);
     shown.push("channel", "granted");
+  }
+  if (p.op.id === "contacts.setLeadStatus" && typeof b.expected === "string") {
+    parts.push(`เปลี่ยนเฉพาะเมื่อสถานะยังเป็น "${LEAD_STATUS_LABEL[b.expected as keyof typeof LEAD_STATUS_LABEL] ?? b.expected}"`); // native C2b ◂
+    shown.push("expected");
   }
   if (p.op.id === "deals.pipeline.set") parts.push("ไปขั้นแรกของสายงานนั้น");
   if (p.op.id === "companies.setParent" && b.parentCompanyId === null) {

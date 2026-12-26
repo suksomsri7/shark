@@ -21,6 +21,7 @@ import { crmActorOf, crmCtxOf } from "../actor";
 import { assertActivityOwnerInFilter } from "../filters";
 import { crmApiError } from "../http-errors";
 import { defineCrmOp, type ApiOp } from "../op";
+import { contactCan } from "../viewer-can";
 import { idStr, isoDate, optId, optText, reason, text } from "../schema";
 
 const callPrompt = defineCrmOp({
@@ -36,9 +37,10 @@ const callPrompt = defineCrmOp({
   tool: { name: "crm_call_options", hint: "Use before crm_log_call: outcome must be one of the shop's call outcomes returned here." },
   async handler({ actor, input }) {
     const c = crmCtxOf(actor);
-    return mobile.callPrompt({ ...c, actorUserId: c.actorUserId ?? "" }, crmActorOf(actor), input).catch((e: unknown) => {
+    const r = await mobile.callPrompt({ ...c, actorUserId: c.actorUserId ?? "" }, crmActorOf(actor), input).catch((e: unknown) => {
       throw e instanceof mobile.MobileCrmError && e.status === 404 ? crmApiError(404, "not_found", e.message, "The contact or deal was not found in this CRM system.") : e;
     });
+    return { ...r, canUpdateContact: (await contactCan(actor, false)).update };
   },
 });
 

@@ -246,6 +246,16 @@ export async function resolve(ctx: VisCtx, actor: Actor, entity: CrmVisEntity, o
   return levelOf(s, actor, entity, opts?.pipelineId ?? null);
 }
 
+/**
+ * native C2b ▸ ขอบเขตของคนนี้กว้างกว่า "ของตัวเอง" ไหม (ตัวเลือก "ทั้งทีม" ของรายการ) — ตัดสินจากระดับเดียวกับ `visibleWhere` ·
+ *   TEAM ของคนที่ไม่อยู่ทีมไหน = เห็นแค่ของตัวเอง ⇒ false · ดีลที่ร่วมดูแลไม่นับ (รายตัว ไม่ใช่ขอบเขต) ◂
+ */
+export async function seesOthers(ctx: VisCtx, actor: Actor, entity: OwnedEntity | "ACTIVITY", opts: VisOpts = {}): Promise<boolean> {
+  const level = await resolve(ctx, actor, entity, opts);
+  if (level !== "TEAM") return level === "ALL";
+  return (await crmAccess(ctx, actor.userId, dbOf(opts))).mine.length > 0;
+}
+
 // ───────────────────────── ขอบเขตสาขา (ALL) + ตัวกรองคีย์ API ─────────────────────────
 
 /** actor ไม่ถูกจำกัดสาขา: OWNER · unitAccess "*" · unitAccess [] (= ทั้งร้าน แบบเดียวกับ member/access.ts) */

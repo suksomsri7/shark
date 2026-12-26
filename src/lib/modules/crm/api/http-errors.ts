@@ -79,8 +79,12 @@ export function toCrmApiError(e: unknown): unknown {
     case "DUPLICATE":
       return crmApiError(409, "duplicate", th, EN.DUPLICATE!);
     case "CONFLICT":
-    case "PARTIAL":
+    case "PARTIAL": {
+      // native C2b ▸ `expected` ไม่ตรง: บอกค่าปัจจุบันใน hint (ซองของคำสั่งเขียนไม่เก็บ details) · ยังไม่ได้เขียนอะไร ◂
+      const current = (e as { current?: unknown }).current;
+      if (typeof current === "string" && current) return nothingWritten(crmApiError(409, "state_conflict", th, "The value was changed by someone else, so nothing was saved.", `current: ${current}`));
       return crmApiError(409, "state_conflict", th, EN[code]!);
+    }
     // CRM C5.5 ▸ RV-2: รหัสที่ผู้โยนในบริการ CRM ใช้ "ก่อนเขียนอะไร" เสมอ (ด่านยืนยัน · ด่าน uiVersion ต้นบริการ · ด่านเงื่อนไขขั้น
     //   "ไม่เขียนอะไรเลย" deals.ts moveCore) ⇒ ติดธง nothingWritten ให้การจอง idempotency ถูกปล่อย · รหัสอื่น = เก็บ + ตอบซ้ำ ◂
     case "CONFIRM_REQUIRED":

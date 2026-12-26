@@ -484,6 +484,13 @@ function need(a: MemberActor, key: string): void {
   if (!crmCan(a, key)) throw fail("FORBIDDEN", crmForbiddenMessage(key));
 }
 
+// native C2b ▸ คีย์ของคำสั่งบันทึก/ปิดกิจกรรม — คำสั่งและธง `activityRights` อ่านจากที่เดียวกัน ◂
+const ACTIVITY_KEY = { create: "crm.activity.create", complete: "crm.activity.complete" } as const;
+/** คนนี้บันทึกกิจกรรม / ปิดกิจกรรมที่มองเห็นแล้วได้ไหม (เฉพาะเหตุสิทธิ์) */
+export function activityRights(a: MemberActor): { create: boolean; complete: boolean } {
+  return { create: crmCan(a, ACTIVITY_KEY.create), complete: crmCan(a, ACTIVITY_KEY.complete) };
+}
+
 function hasCrmAccess(a: MemberActor): boolean {
   if (a.role === "OWNER" || a.role === "MANAGER") return true;
   return Object.entries(a.permissions ?? {}).some(([k, v]) => v === true && (k === "crm.*" || k.startsWith("crm.")));
@@ -642,7 +649,7 @@ export async function logActivity(ctx: ActivitiesCtx, actor: MemberActor, input:
     try {
       // มติผู้คุมงาน C1.6 S1: หาเป้าหมายใหม่ทุกรอบ — รอบก่อนเจอบริษัท/ผู้ติดต่อเปลี่ยนระหว่างรอล็อก ⇒ รอบนี้ล็อกตัวใหม่
       const pre = await resolveTargets(ctx, a, input ?? {});
-      need(a, "crm.activity.create");
+      need(a, ACTIVITY_KEY.create);
       const out = await prisma.$transaction(async (tx) => {
         // CRM C3.7 ▸ กุญแจกันซ้ำของผู้เรียก: ล็อกก่อนแถวใด ๆ แล้วหาแถวเดิมใต้ล็อก (READ COMMITTED — เห็นของที่ commit ก่อนได้ล็อก) ◂
         if (sourceRef) {
@@ -737,7 +744,7 @@ export async function completeActivity(ctx: ActivitiesCtx, actor: MemberActor, i
   const { a, settings } = await enter(ctx, actor);
   const row = await loadActivity(ctx, a, id);
   // มติผู้คุมงาน C1.6 S5: ปิดงานได้ทุกคนที่เห็นกิจกรรม **และ** มีสิทธิ์ crm.activity.complete
-  if (!canDo(a, "crm.activity.complete")) throw fail("FORBIDDEN", "บัญชีนี้ยังไม่ได้รับสิทธิ์ปิดกิจกรรม — ขอให้เจ้าของร้านเปิดสิทธิ์ให้");
+  if (!canDo(a, ACTIVITY_KEY.complete)) throw fail("FORBIDDEN", "บัญชีนี้ยังไม่ได้รับสิทธิ์ปิดกิจกรรม — ขอให้เจ้าของร้านเปิดสิทธิ์ให้");
   const outcome = opts?.outcome ? parseOutcome(opts.outcome, row.type as ActivityType, settings) : null;
   const done = await prisma.$transaction((tx) => completeInTx(tx, ctx, row.id, a.userId, outcome), TX_OPTS);
   // AUDIT-CLASS X9: แถว audit ทุกครั้งที่คำสั่งสำเร็จ (ปิดแล้วอยู่ก่อน = บันทึกว่าเป็น no-op)

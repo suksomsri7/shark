@@ -239,6 +239,23 @@ function need(who: Who, key: string): void {
 }
 // ◂ CRM C1.7
 
+// native C2b ▸ คีย์ของคำสั่งเขียนต่อดีล — คำสั่งและธง `dealRights` อ่านจากตารางเดียวกัน (ห้ามพิมพ์คีย์ซ้ำที่อื่น) ◂
+const DEAL_KEY = {
+  move: "crm.deal.move", reopen: "crm.deal.move", edit: "crm.deal.update", changePipeline: "crm.deal.update", reassign: "crm.deal.update",
+  forecast: "crm.deal.forecast", lines: "crm.deal.lines", quote: "crm.deal.quote", invoice: "crm.deal.quote", delete: "crm.deal.delete",
+} as const;
+/** §11.3: ดีลที่ปิดแล้ว (ชนะ/แพ้) ย้าย/เปิดใหม่ได้เฉพาะผู้จัดการขึ้นไป */
+const closedToStaff = (who: Who, kind: string) => kind !== "OPEN" && !isManager(who);
+export type DealRights = Record<keyof typeof DEAL_KEY, boolean>;
+/** คนนี้ถูกปฏิเสธด้วยเหตุสิทธิ์ไหม ต่อคำสั่ง (ดีลที่มองเห็นแล้ว) — ไม่รวมเหตุอื่น เช่นดีลปิดแล้วแก้รายการไม่ได้ */
+export function dealRights(who: MemberActor, kind: DealKind): DealRights {
+  const out = Object.fromEntries(Object.entries(DEAL_KEY).map(([k, key]) => [k, crmCan(who, key)])) as DealRights;
+  out.move &&= !closedToStaff(who, kind);
+  out.reopen &&= isManager(who);
+  out.changePipeline &&= isManager(who);
+  return out;
+}
+
 /** error จากบริการอื่น (บริษัท · engine ฟิลด์ · สมาชิก) → DealsError · error ของฐานข้อมูลโยนต่อตามจริง */
 function mapError(e: unknown): unknown {
   if (e instanceof DealsError) return e;
@@ -843,7 +860,7 @@ function lineRow(ctx: DealsCtx, dealId: string, l: NormalizedDealLine, i: number
 export async function moveDeal(ctx: DealsCtx, actor: MemberActor, id: string, input: MoveDealInput): Promise<DealDto> {
   const a = await enter(ctx, actor);
   await loadDeal(ctx, a, id);
-  need(a, "crm.deal.move");
+  need(a, DEAL_KEY.move);
   return (await moveCore(ctx, a, id, input, {})).deal;
 }
 
@@ -902,7 +919,7 @@ async function moveCore(ctx: DealsCtx, who: Who, id: string, input: MoveDealInpu
     if (deal.stageId === target.id) return { row: deal, changed: false, histId: null, from: deal.stageId, reopened: false };
     const fromClosed = deal.kind !== "OPEN";
     // §11.3: ออกจาก WON/LOST = เปิดดีลใหม่ — ผู้จัดการ/เจ้าของร้านเท่านั้น
-    if (fromClosed && !isManager(who)) {
+    if (closedToStaff(who, deal.kind)) {
       throw fail("FORBIDDEN", "ดีลที่ปิดแล้ว (ชนะ/แพ้) เปิดใหม่หรือย้ายได้เฉพาะผู้จัดการหรือเจ้าของร้าน — ขอให้ผู้จัดการช่วยดำเนินการ");
     }
     // รีวิว C1.5 S3 · AUDIT-CLASS X9: ปิด → เปิด = "เปิดดีลใหม่" ต้องผ่าน reopenDeal (ยืนยัน + เหตุผล) เท่านั้น · ทาง v1 คงพฤติกรรมเดิม
@@ -1012,7 +1029,7 @@ export async function reopenDeal(ctx: DealsCtx, actor: MemberActor, id: string, 
   const a = await enter(ctx, actor);
   if (!isManager(a)) throw fail("FORBIDDEN", "การเปิดดีลที่ปิดแล้วทำได้เฉพาะผู้จัดการหรือเจ้าของร้าน — ขอให้ผู้จัดการช่วยดำเนินการ");
   const deal = await loadDeal(ctx, a, id);
-  need(a, "crm.deal.move");
+  need(a, DEAL_KEY.reopen);
   if (deal.kind === "OPEN") throw fail("VALIDATION", "ดีลนี้ยังเปิดอยู่ ไม่ต้องเปิดใหม่");
   const pipe = await loadPipeline(ctx, deal.pipelineId);
   const want = str(opts?.stageId);
@@ -1027,7 +1044,7 @@ export async function changePipeline(ctx: DealsCtx, actor: MemberActor, id: stri
   const a = await enter(ctx, actor);
   if (!isManager(a)) throw fail("FORBIDDEN", "การย้ายดีลข้าม pipeline ทำได้เฉพาะผู้จัดการหรือเจ้าของร้าน");
   await loadDeal(ctx, a, id);
-  need(a, "crm.deal.update");
+  need(a, DEAL_KEY.changePipeline);
   const pipe = await loadPipeline(ctx, input?.pipelineId, prisma, { live: true });
   const first = pipe.stages.find((s) => s.kind === "OPEN");
   if (!first) throw fail("VALIDATION", "pipeline ปลายทางยังไม่มีขั้นที่เปิดอยู่ — เพิ่มขั้นก่อน");
@@ -1112,7 +1129,7 @@ function jsonSafe(o: Record<string, unknown>): Record<string, unknown> {
 export async function reassignDeal(ctx: DealsCtx, actor: MemberActor, id: string, input: { ownerUserId: string | null; teamId?: string | null }): Promise<DealDto> {
   const a = await enter(ctx, actor);
   const pre = await loadDeal(ctx, a, id);
-  need(a, "crm.deal.update");
+  need(a, DEAL_KEY.reassign);
   const owner = str(input?.ownerUserId);
   if (owner) await assertMembers(ctx, [owner]);
   const teamIn = str(input?.teamId);
@@ -1200,7 +1217,7 @@ export async function reassignDeal(ctx: DealsCtx, actor: MemberActor, id: string
 export async function setForecastCategory(ctx: DealsCtx, actor: MemberActor, id: string, category: string): Promise<DealDto> {
   const a = await enter(ctx, actor);
   await loadDeal(ctx, a, id);
-  need(a, "crm.deal.forecast");
+  need(a, DEAL_KEY.forecast);
   const cat = cleanCategory(category);
   return simpleUpdate(ctx, a, id, (d) => (d.forecastCategory === cat ? { data: {}, keys: [] } : { data: { forecastCategory: cat }, keys: ["forecastCategory"] }));
 }
@@ -1209,7 +1226,7 @@ export async function setForecastCategory(ctx: DealsCtx, actor: MemberActor, id:
 export async function setNextStep(ctx: DealsCtx, actor: MemberActor, id: string, text: string | null): Promise<DealDto> {
   const a = await enter(ctx, actor);
   await loadDeal(ctx, a, id);
-  need(a, "crm.deal.update");
+  need(a, DEAL_KEY.edit);
   const v = cleanNote(text, "ขั้นถัดไป");
   return simpleUpdate(ctx, a, id, (d) => (d.nextStep === v ? { data: {}, keys: [] } : { data: { nextStep: v }, keys: ["nextStep"] }));
 }
@@ -1230,7 +1247,7 @@ export async function setCollaborators(ctx: DealsCtx, actor: MemberActor, id: st
 export async function updateDeal(ctx: DealsCtx, actor: MemberActor, id: string, input: UpdateDealInput): Promise<DealDto> {
   const a = await enter(ctx, actor);
   const pre = await loadDeal(ctx, a, id);
-  need(a, "crm.deal.update");
+  need(a, DEAL_KEY.edit);
   const fields = isObj(input?.fields) ? { ...input.fields } : {};
   const merged: UpdateDealInput = { ...input };
   // ฟิลด์ระบบที่ส่งมาใน `fields` → เส้นทางของไฟล์นี้ (ตัวตรวจเดียวกัน · วันไทย) · key ที่ engine ปฏิเสธ (governed) ถูก engine ปฏิเสธเอง
@@ -1299,7 +1316,7 @@ export async function setLines(ctx: DealsCtx, actor: MemberActor, dealId: string
   try {
     // AUDIT-CLASS X6: ตัวตรวจเดียวกับหน้าจอ (deals-shared.checkDealLines) — จำนวน/ราคา/ส่วนลด/ชื่อ/จำนวนบรรทัด/เพดานมูลค่า
     const pre = await loadDeal(ctx, a, dealId);
-    need(a, "crm.deal.lines");
+    need(a, DEAL_KEY.lines);
     const c = await checkLinesOrThrow(ctx, input?.lines, input?.discountBp ?? 0);
     if (pre.kind !== "OPEN") throw fail("VALIDATION", CLOSED_MSG);
     const cap = discountCapOf(a);
@@ -1479,7 +1496,7 @@ async function quoteCore(ctx: DealsCtx, who: Who, dealId: string, opts: { validD
 export async function issueQuotation(ctx: DealsCtx, actor: MemberActor, dealId: string, opts: { validDays?: number | null; note?: string | null } = {}): Promise<{ docId: string; created: boolean }> {
   const a = await enter(ctx, actor);
   await loadDeal(ctx, a, dealId);
-  need(a, "crm.deal.quote");
+  need(a, DEAL_KEY.quote);
   const r = await quoteCore(ctx, a, dealId, opts ?? {});
   if (!r.ok) throw fail("VALIDATION", r.reason);
   return { docId: r.docId, created: r.created };
@@ -1489,7 +1506,7 @@ export async function issueQuotation(ctx: DealsCtx, actor: MemberActor, dealId: 
 export async function issueInvoice(ctx: DealsCtx, actor: MemberActor, dealId: string): Promise<{ docId: string; created: boolean }> {
   const a = await enter(ctx, actor);
   await loadDeal(ctx, a, dealId);
-  need(a, "crm.deal.quote");
+  need(a, DEAL_KEY.invoice);
   return invoiceCore(ctx, a, dealId);
 }
 
@@ -1588,7 +1605,7 @@ export async function deleteDeal(ctx: DealsCtx, actor: MemberActor, id: string, 
   const reason = reasonOf(opts, "ลบดีล");
   const a = await enter(ctx, actor);
   await loadDeal(ctx, a, id);
-  need(a, "crm.deal.delete");
+  need(a, DEAL_KEY.delete);
   const out = await withDealLocks(ctx, a, id, {}, async (tx, deal) => {
     if (deal.kind === "WON") throw fail("CONFLICT", "ดีลที่ชนะแล้วลบไม่ได้ (เป็นประวัติยอดขาย) — ถ้าบันทึกผิด ให้ผู้จัดการเปิดดีลใหม่แล้วย้ายเป็นแพ้พร้อมเหตุผล");
     if (deal.quotationDocId || deal.invoiceDocId) throw fail("CONFLICT", "ดีลนี้มีเอกสารบัญชีผูกอยู่ (ใบเสนอราคา/ใบแจ้งหนี้) จึงลบไม่ได้ — ย้ายเป็นแพ้พร้อมเหตุผลแทน");

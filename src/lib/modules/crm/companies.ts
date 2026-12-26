@@ -226,6 +226,12 @@ async function enter(ctx: CompaniesCtx, actor: MemberActor | null | undefined): 
 function need(a: MemberActor, key: string): void {
   if (!crmCan(a, key)) throw fail("FORBIDDEN", crmForbiddenMessage(key));
 }
+// native C2b ▸ คีย์ของคำสั่งแก้บริษัท 1 แห่ง — คำสั่งและธง `companyRights` อ่านจากที่เดียวกัน ◂
+const COMPANY_KEY = { update: "crm.company.update", archive: "crm.company.delete" } as const;
+/** คนนี้แก้ / เก็บถาวร+กู้คืน บริษัทที่มองเห็นแล้วได้ไหม (เฉพาะเหตุสิทธิ์) */
+export function companyRights(a: MemberActor): { update: boolean; archive: boolean } {
+  return { update: crmCan(a, COMPANY_KEY.update), archive: crmCan(a, COMPANY_KEY.archive) };
+}
 
 /** AUDIT-CLASS X1: อ่านบริษัท 1 แถวผ่าน companyWhere เท่านั้น — ระบบอื่น/ร้านอื่น = NOT_FOUND (ข้อความไม่สะท้อนข้อมูลของเขา) */
 async function loadCompany(ctx: CompaniesCtx, actor: MemberActor, id: unknown, db: Db = prisma, opts: { live?: boolean } = {}): Promise<CrmCompany> {
@@ -793,7 +799,7 @@ const DIFF_KEYS: (keyof CleanPatch)[] = ["name", "legalName", "taxId", "branchCo
 export async function updateCompany(ctx: CompaniesCtx, actor: MemberActor, id: string, patch: UpdateCompanyInput): Promise<CompanyDto> {
   const a = await enter(ctx, actor);
   const current = await loadCompany(ctx, a, id, prisma, { live: true });
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   const { merged, custom } = await splitFields((patch ?? {}) as CompanyInput);
   const clean = cleanPatch(merged, "update");
   if (clean.emailDomain && clean.emailDomain !== (current.emailDomain ?? null)) {
@@ -938,7 +944,7 @@ export async function archiveCompany(ctx: CompaniesCtx, actor: MemberActor, id: 
   const reason = reasonOf(opts, "เก็บถาวรบริษัท");
   const a = await enter(ctx, actor);
   await loadCompany(ctx, a, id);
-  need(a, "crm.company.delete");
+  need(a, COMPANY_KEY.archive);
   return simpleUpdate(
     ctx,
     a,
@@ -966,7 +972,7 @@ export async function restoreCompany(ctx: CompaniesCtx, actor: MemberActor, id: 
   const reason = reasonOf(opts, "กู้คืนบริษัท");
   const a = await enter(ctx, actor);
   const current = await loadCompany(ctx, a, id);
-  need(a, "crm.company.delete");
+  need(a, COMPANY_KEY.archive);
   if (current.mergedIntoId) throw fail("VALIDATION", "บริษัทนี้ถูกรวมเข้ากับบริษัทอื่นแล้ว จึงกู้คืนไม่ได้ — เปิดบริษัทที่เก็บไว้แทน");
   if (!current.archivedAt) return toDto(current);
   let changed = false;
@@ -999,7 +1005,7 @@ export async function restoreCompany(ctx: CompaniesCtx, actor: MemberActor, id: 
 async function changeOwner(ctx: CompaniesCtx, actor: MemberActor, id: string, userId: string | null): Promise<MemberActor> {
   const a = await enter(ctx, actor);
   await loadCompany(ctx, a, id, prisma, { live: true });
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   const next = str(userId);
   if (next) await assertMember(ctx, next);
   await applyUpdate(ctx, a, id, "crm.company.owner", ["ownerUserId"], async (tx, row) => {
@@ -1032,7 +1038,7 @@ export const COMPANY_HAS_WON_DEAL_MSG = "บริษัทนี้ยังม
 export async function setCompanyLifecycle(ctx: CompaniesCtx, actor: MemberActor, id: string, stage: string): Promise<CompanyDto> {
   const a = await enter(ctx, actor);
   await loadCompany(ctx, a, id, prisma, { live: true });
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   if (a.role !== "OWNER" && a.role !== "MANAGER") throw fail("FORBIDDEN", "การแก้ขั้นของบริษัททำได้เฉพาะผู้จัดการหรือเจ้าของร้าน — ขอให้ผู้จัดการช่วยดำเนินการ");
   const s = String(stage ?? "").trim().toUpperCase();
   return simpleUpdate(ctx, a, id, "crm.company.lifecycle", ["lifecycleStage"], async (tx, row) => {
@@ -1052,7 +1058,7 @@ export async function setCompanyLifecycle(ctx: CompaniesCtx, actor: MemberActor,
 export async function setParent(ctx: CompaniesCtx, actor: MemberActor, id: string, parentId: string | null): Promise<CompanyDto> {
   const a = await enter(ctx, actor);
   const child = await loadCompany(ctx, a, id, prisma, { live: true });
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   const next = str(parentId);
   if (next === child.id) throw fail("VALIDATION", "บริษัทเป็นบริษัทแม่ของตัวเองไม่ได้ — เลือกบริษัทอื่น");
   if (next) {
@@ -1102,7 +1108,7 @@ export async function addContact(ctx: CompaniesCtx, actor: MemberActor, companyI
   const a = await enter(ctx, actor);
   const company = await loadCompany(ctx, a, companyId, prisma, { live: true });
   const contact = await loadContactInSystem(ctx, a, input?.contactId);
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   const wantRole = input?.role === undefined || input?.role === null || input?.role === "" ? null : parseRole(input.role, null);
   const jobTitle = input?.jobTitle === undefined ? undefined : textOrNull(input.jobTitle, "ตำแหน่ง", COMPANY_TEXT_MAX);
   const wantPrimary = input?.isPrimary === true;
@@ -1208,7 +1214,7 @@ const REOPENED = "ลิงก์บริษัทที่เคยจบถ�
 export async function removeContact(ctx: CompaniesCtx, actor: MemberActor, companyId: string, contactId: string): Promise<{ ok: true }> {
   const a = await enter(ctx, actor);
   await loadCompany(ctx, a, companyId);
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   await linkMutation(ctx, a, companyId, contactId, "crm.company.contact.remove", async (tx, link) => {
     const now = new Date();
     await tx.crmCompanyContact.updateMany({ where: { id: link.id, endedAt: null }, data: { endedAt: now, isPrimary: false } });
@@ -1224,7 +1230,7 @@ export async function removeContact(ctx: CompaniesCtx, actor: MemberActor, compa
 export async function setPrimary(ctx: CompaniesCtx, actor: MemberActor, companyId: string, contactId: string): Promise<{ ok: true }> {
   const a = await enter(ctx, actor);
   await loadCompany(ctx, a, companyId);
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   await linkMutation(ctx, a, companyId, contactId, "crm.company.contact.primary", async (tx, link) => {
     // คนนี้เป็นหลักอยู่แล้ว = ยังล้างหลักซ้อน (ถ้ามีจากข้อมูลเก่า) ให้เหลือคนเดียว
     const others = await makePrimaryInTx(tx, link.companyId, link.contactId);
@@ -1237,7 +1243,7 @@ export async function setRole(ctx: CompaniesCtx, actor: MemberActor, companyId: 
   const next = parseRole(role, null);
   const a = await enter(ctx, actor);
   await loadCompany(ctx, a, companyId);
-  need(a, "crm.company.update");
+  need(a, COMPANY_KEY.update);
   await linkMutation(ctx, a, companyId, contactId, "crm.company.contact.role", async (tx, link) => {
     if (link.role === next) return { affected: [], changed: false };
     await tx.crmCompanyContact.update({ where: { id: link.id }, data: { role: next } });

@@ -13,6 +13,7 @@ import { COMPANY_CONTACT_ROLES, type CompanyContactRole } from "../../companies-
 import { crmActorOf, crmCtxOf } from "../actor";
 import { crmApiError } from "../http-errors";
 import { assertNoTeamFilter, assertOwnerInFilter } from "../filters";
+import { contactCan, seesOthers } from "../viewer-can";
 import { assertAdminKeyForExport, defineCrmOp, type ApiOp } from "../op";
 import { cursor, fieldsBag, flag, idStr, isOn, optId, optText, reason, tags, take, text } from "../schema";
 
@@ -44,12 +45,11 @@ const list = defineCrmOp({
   input: listQuery,
   test: "C1.10-X6.2",
   async handler({ actor, input }) {
-    const r = await contacts.listContacts(crmCtxOf(actor), crmActorOf(actor), {
-      ...input,
-      includeArchived: isOn(input.includeArchived),
-      pageSize: input.take ?? 50,
-    });
-    return { items: r.items, nextCursor: r.nextCursor };
+    const [r, others] = await Promise.all([
+      contacts.listContacts(crmCtxOf(actor), crmActorOf(actor), { ...input, includeArchived: isOn(input.includeArchived), pageSize: input.take ?? 50 }),
+      seesOthers(actor, "CONTACT"),
+    ]);
+    return { items: r.items, nextCursor: r.nextCursor, seesOthers: others };
   },
 });
 
@@ -119,7 +119,8 @@ const get = defineCrmOp({
   tool: { name: "crm_contact_360", hint: "Use after crm_search to read everything about one contact before answering." },
   test: "C1.10-X8.3",
   async handler({ actor, params }) {
-    return contacts.getContact360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
+    const r = await contacts.getContact360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
+    return { ...r, viewerCan: await contactCan(actor, r.consent.memberLinked) };
   },
 });
 
@@ -202,13 +203,13 @@ const setLeadStatus = defineCrmOp({
   path: "/contacts/{id}/lead-status",
   kind: "write",
   action: "crm.contact.update",
-  summary: "Set the lead status (NEW, CONTACTED, QUALIFIED, UNQUALIFIED, NURTURE).",
+  summary: "Set the lead status (NEW, CONTACTED, QUALIFIED, UNQUALIFIED, NURTURE). With expected (the status you last read) a contact changed by someone else answers 409 state_conflict with the current status in hint, and nothing is saved.",
   label: "ตั้งสถานะ lead",
   tool: { name: "crm_set_lead_status", hint: "Use to set a lead's status (and lifecycle stage) by its id, e.g. \"mark as qualified\". Needs a human to confirm." },
-  input: z.object({ leadStatus: z.enum(LEAD_STATUSES) }).strict(),
+  input: z.object({ leadStatus: z.enum(LEAD_STATUSES), expected: z.enum(LEAD_STATUSES).optional() }).strict(),
   test: "C1.10-S2.3",
   async handler({ actor, params, input }) {
-    const contact = await contacts.setLeadStatus(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input.leadStatus);
+    const contact = await contacts.setLeadStatus(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input.leadStatus, { expected: input.expected });
     return { contactId: contact.id, contact };
   },
 });

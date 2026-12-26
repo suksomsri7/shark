@@ -11,6 +11,7 @@ import * as companies from "../../companies";
 import { crmActorOf, crmCtxOf } from "../actor";
 import { assertOwnerInFilter, teamInFilter } from "../filters";
 import { defineCrmOp, type ApiOp } from "../op";
+import { companyCan, seesOthers } from "../viewer-can";
 import { cursor, fieldsBag, flag, httpUrl, idStr, isOn, optId, optText, pageCursor, pageOfCursor, reason, take, text } from "../schema";
 
 const SIZES = ["MICRO", "SMALL", "MEDIUM", "LARGE", "ENTERPRISE"] as const;
@@ -52,7 +53,7 @@ const list = defineCrmOp({
       page,
       pageSize,
     });
-    return { items: r.items, total: r.total, nextCursor: r.page * r.pageSize < r.total ? pageCursor(r.page + 1) : null };
+    return { items: r.items, total: r.total, nextCursor: r.page * r.pageSize < r.total ? pageCursor(r.page + 1) : null, seesOthers: await seesOthers(actor, "COMPANY") };
   },
 });
 
@@ -67,7 +68,8 @@ const get = defineCrmOp({
   tool: { name: "crm_company_360", hint: "Use to read everything about one company (people, open deals, money owed) before answering." },
   test: "C1.10-X1.1",
   async handler({ actor, params }) {
-    return companies.getCompany360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
+    const r = await companies.getCompany360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
+    return { ...r, viewerCan: await companyCan(actor) };
   },
 });
 

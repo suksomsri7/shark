@@ -217,7 +217,7 @@ const NOT_FOUND_MSG = "ไม่พบผู้ติดต่อนี้ใน
 const MERGED_MSG = "ผู้ติดต่อนี้ถูกรวมเข้ากับอีกคนแล้ว — เปิดผู้ติดต่อที่เก็บไว้แทน";
 const ARCHIVED_MSG = "ผู้ติดต่อนี้ถูกเก็บถาวรแล้ว จึงแก้ไขไม่ได้ — กู้คืนก่อนถ้าต้องการใช้งานต่อ";
 
-const fail = (code: ContactsError["code"], message: string, extra: { duplicates?: DuplicateHit[]; field?: string; retryAfterSec?: number } = {}) => new ContactsError(code, message, extra);
+const fail = (code: ContactsError["code"], message: string, extra: { duplicates?: DuplicateHit[]; field?: string; retryAfterSec?: number; current?: string } = {}) => new ContactsError(code, message, extra);
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : typeof v === "number" && Number.isFinite(v) ? String(v) : null);
 const newSeq = () => randomUUID().replace(/-/g, "");
 const lockKey = (tx: Tx, key: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
@@ -252,6 +252,12 @@ async function enter(ctx: ContactsCtx, actor: MemberActor | null | undefined): P
 /** AUDIT-CLASS X2: คีย์สิทธิ์ผ่าน `crm/access.ts` เท่านั้น */
 function need(a: MemberActor, key: string): void {
   if (!crmCan(a, key)) throw fail("FORBIDDEN", crmForbiddenMessage(key));
+}
+// native C2b ▸ คีย์ของคำสั่งแก้ผู้ติดต่อ 1 คน — คำสั่งและธง `contactRights` อ่านจากที่เดียวกัน ◂
+const CONTACT_KEY = { update: "crm.contact.update", archive: "crm.contact.delete" } as const;
+/** คนนี้แก้ / เก็บถาวร+กู้คืน ผู้ติดต่อที่มองเห็นแล้วได้ไหม (เฉพาะเหตุสิทธิ์) */
+export function contactRights(a: MemberActor): { update: boolean; archive: boolean } {
+  return { update: crmCan(a, CONTACT_KEY.update), archive: crmCan(a, CONTACT_KEY.archive) };
 }
 
 /** AUDIT-CLASS X1: ผู้ติดต่อ 1 แถวผ่าน contactWhere เท่านั้น — ระบบอื่น/ร้านอื่น = NOT_FOUND (ข้อความไม่สะท้อนข้อมูลของเขา) */
@@ -1082,7 +1088,7 @@ async function updateContactCore(ctx: ContactsCtx, actor: MemberActor, id: strin
     if (!PATCH_KEYS.has(k)) throw fail("VALIDATION", PATCH_FORBIDDEN_MSG(k));
   }
   const current = await loadContact(ctx, a, id, prisma, { live: true });
-  need(a, "crm.contact.update");
+  need(a, CONTACT_KEY.update);
   const { merged, custom } = await splitFields(raw as UpdateContactPatch, raw.fields);
   // ── ตรวจทุกค่าก่อนแตะอะไร ──
   const data: Prisma.CrmContactUpdateInput = {};
@@ -1292,7 +1298,7 @@ async function mutate(
   opts: { allowArchived?: boolean; reason?: string } = {},
 ): Promise<ContactDto> {
   const current = await loadContact(ctx, actor, id, prisma, { live: !opts.allowArchived });
-  need(actor, action === "crm.contact.archive" || action === "crm.contact.restore" ? "crm.contact.delete" : "crm.contact.update");
+  need(actor, action === "crm.contact.archive" || action === "crm.contact.restore" ? CONTACT_KEY.archive : CONTACT_KEY.update);
   let audit: { before?: unknown; after?: unknown } | null = null;
   const row = await prisma.$transaction(async (tx) => {
     await lockContactRows(tx, ctx, [current.id]);
@@ -1327,13 +1333,19 @@ async function mutate(
   return viewerDtoOf(ctx, actor, row); // CRM C5.5-fix12 ▸ RV10-2 ◂
 }
 
-export async function setLeadStatus(ctx: ContactsCtx, actor: MemberActor, id: string, status: string): Promise<ContactDto> {
+/** `opts.expected` (native C2b) = สถานะที่ผู้กดเห็นอยู่ — ใต้ล็อกแถวไม่ตรง = CONFLICT พร้อมค่าปัจจุบัน ไม่เขียน · ไม่ส่ง = เดิม */
+export async function setLeadStatus(ctx: ContactsCtx, actor: MemberActor, id: string, status: string, opts: { expected?: string | null } = {}): Promise<ContactDto> {
   const a = await enter(ctx, actor);
   const s = String(status ?? "").trim().toUpperCase();
   if (!(LEAD_STATUSES as readonly string[]).includes(s)) throw fail("VALIDATION", `สถานะ lead ต้องเป็นหนึ่งใน ${Object.values(LEAD_STATUS_LABEL).join(" · ")}`);
-  return mutate(ctx, a, id, "crm.contact.lead_status", (pre) =>
-    pre.leadStatus === s ? null : { data: { leadStatus: s as CrmLeadStatus }, kind: "updated", payload: { contactId: pre.id, changedKeys: ["leadStatus"] }, before: { leadStatus: pre.leadStatus }, after: { leadStatus: s } },
-  );
+  const expected = str(opts.expected)?.toUpperCase() ?? null;
+  return mutate(ctx, a, id, "crm.contact.lead_status", (pre) => {
+    if (expected && pre.leadStatus !== expected) {
+      throw fail("CONFLICT", `มีคนเปลี่ยนสถานะเป็น "${LEAD_STATUS_LABEL[pre.leadStatus as keyof typeof LEAD_STATUS_LABEL]}" ไปก่อนแล้ว ระบบจึงยังไม่บันทึก — ดูสถานะล่าสุดแล้วเลือกอีกครั้ง`, { current: pre.leadStatus });
+    }
+    if (pre.leadStatus === s) return null;
+    return { data: { leadStatus: s as CrmLeadStatus }, kind: "updated", payload: { contactId: pre.id, changedKeys: ["leadStatus"] }, before: { leadStatus: pre.leadStatus }, after: { leadStatus: s } };
+  });
 }
 
 export async function setLifecycle(ctx: ContactsCtx, actor: MemberActor, id: string, stage: string): Promise<ContactDto> {
@@ -1373,7 +1385,7 @@ export async function setOptOut(ctx: ContactsCtx, actor: MemberActor, id: string
   const a = await enter(ctx, actor);
   // CRM C1.7 ▸ มองเห็น + คีย์ก่อนแตะฝั่งสมาชิก (การถอนความยินยอมของสมาชิกเกิดก่อน mutate) ◂
   await loadContact(ctx, a, id);
-  need(a, "crm.contact.update");
+  need(a, CONTACT_KEY.update);
   const optOut = input?.optOut === true;
   const source = String(input?.source ?? "STAFF").trim().toUpperCase() || "STAFF";
   if (!/^[A-Z_]{2,30}$/.test(source)) throw fail("VALIDATION", "ที่มาของการขอไม่รับข่าวสารไม่ถูกต้อง");
@@ -1416,7 +1428,7 @@ export async function setTrackingOptOut(
 ): Promise<ContactDto> {
   const a = await enter(ctx, actor);
   await loadContact(ctx, a, id);
-  need(a, "crm.contact.update");
+  need(a, CONTACT_KEY.update);
   const optOut = typeof input === "boolean" ? input : input?.optOut === true;
   const source = (typeof input === "object" && input ? String(input.source ?? "STAFF") : "STAFF").trim().toUpperCase() || "STAFF";
   if (!/^[A-Z_]{2,30}$/.test(source)) throw fail("VALIDATION", "ที่มาของการขอไม่ให้ติดตามไม่ถูกต้อง");
@@ -1460,7 +1472,7 @@ export async function bulkAssign(
 ): Promise<{ updated: number; ids: string[] }> {
   const reason = reasonOf(input, "โอนผู้ติดต่อเป็นกลุ่ม");
   const a = await enter(ctx, actor);
-  need(a, "crm.contact.update");
+  need(a, CONTACT_KEY.update);
   const ids = [...new Set((Array.isArray(input?.ids) ? input.ids : []).map((x) => String(x ?? "").trim()).filter(Boolean))];
   if (ids.length === 0) throw fail("VALIDATION", "เลือกผู้ติดต่ออย่างน้อย 1 คนก่อนโอน");
   if (ids.length > CONTACT_BULK_MAX) throw fail("VALIDATION", `โอนได้ครั้งละไม่เกิน ${CONTACT_BULK_MAX.toLocaleString("th-TH")} คน — แบ่งเป็นหลายรอบ`);
@@ -1891,6 +1903,14 @@ async function listContactsIn(ctx: ContactsCtx, actor: MemberActor, input: Conta
   ]);
   const items: ContactListItem[] = page.map((r) => ({ ...viewerDto(maskMemberLink(r, seen), states), companyName: companyNameFor(r, states), ownerName: r.ownerUserId ? (owners.get(r.ownerUserId) ?? null) : null }));
   return { items, nextCursor: more ? (page[page.length - 1]?.id ?? null) : null };
+}
+
+/** native C2b ▸ เบอร์ของผู้ติดต่อในชุด id ที่ actor มองเห็น (มองไม่เห็น/ไม่มีคีย์อ่านผู้ติดต่อ/ไม่มีเบอร์ = ไม่อยู่ในผล) — ผู้เรียกปิดเบอร์ตามนโยบายเอง ◂ */
+export async function phonesOf(ctx: ContactsCtx, actor: MemberActor, ids: readonly (string | null | undefined)[]): Promise<Map<string, string>> {
+  const uniq = [...new Set(ids.filter((x): x is string => !!x))];
+  if (uniq.length === 0) return new Map();
+  const rows = await prisma.crmContact.findMany({ where: { AND: [await contactWhere(ctx, actor), { id: { in: uniq }, phone: { not: null } }] }, select: { id: true, phone: true } });
+  return new Map(rows.flatMap((r) => (r.phone ? [[r.id, r.phone] as [string, string]] : [])));
 }
 
 /** มุมมองบันทึกของผู้ติดต่อที่ actor ใช้ได้ (ของตัวเอง + ที่แชร์ทั้งร้าน) — สำหรับตัวเลือกบนหน้ารายการ */

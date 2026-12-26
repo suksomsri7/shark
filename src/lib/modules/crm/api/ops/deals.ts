@@ -16,6 +16,8 @@ import * as contacts from "../../contacts";
 import { crmApiError } from "../http-errors";
 import { assertNoTeamFilter, assertOwnerInFilter, teamInFilter } from "../filters";
 import { defineCrmOp, type ApiOp } from "../op";
+import { phonesFor } from "../phones";
+import { boardCan, dealCan } from "../viewer-can";
 import { cursor, fieldsBag, flag, idStr, isOn, isoDate, optId, optText, reason, satang, tags, take, text } from "../schema";
 
 const KINDS = ["OPEN", "WON", "LOST"] as const;
@@ -70,7 +72,8 @@ const board = defineCrmOp({
   tool: { name: "crm_pipeline_summary", hint: "Use to answer how the pipeline looks: deals per stage, totals and which deals are where." },
   test: "C1.10-X2.4",
   async handler({ actor, input }) {
-    return deals.getBoard(crmCtxOf(actor), crmActorOf(actor), input);
+    const r = await deals.getBoard(crmCtxOf(actor), crmActorOf(actor), input);
+    return { ...r, viewerCan: await boardCan(actor, r.pipeline.id) };
   },
 });
 
@@ -104,7 +107,9 @@ const get = defineCrmOp({
   tool: { name: "crm_deal_360", hint: "Use to read everything about one deal before answering or proposing a change." },
   test: "C1.10-S6.2",
   async handler({ actor, params }) {
-    return deals.getDeal360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
+    const r = await deals.getDeal360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
+    const [phones, viewerCan] = await Promise.all([phonesFor(actor, [r.contact.id]), dealCan(actor, r.deal.kind)]);
+    return { ...r, contact: { ...r.contact, phone: phones.get(r.contact.id) ?? null }, viewerCan };
   },
 });
 
