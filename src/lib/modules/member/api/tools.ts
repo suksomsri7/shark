@@ -768,7 +768,12 @@ function maskGiftNumbers(t: string): string {
     const digits = m[2]!;
     const end = m.index + m[0].length;
     // ตำแหน่งแบบนับอักขระ → แบบที่ `linkRanges` ใช้ (อิโมจินับสอง)
-    links ??= linkRanges(t).map(([a, b]) => [[...t.slice(0, a)].length, [...t.slice(0, b)].length]);
+    if (!links) {
+      const at = new Map<number, number>([[t.length, chars.length]]);
+      let unit = 0;
+      chars.forEach((c, i) => { at.set(unit, i); unit += c.length; });
+      links = linkRanges(t).map(([a, b]) => [at.get(a) ?? 0, at.get(b) ?? chars.length]);
+    }
     if (links.some(([a, b]) => a < end && b > m.index)) continue;
     if (GIFT_LOOKALIKE.test(digits)) continue;
     if ((m[1] ? /[\s⏎]\d{1,3}(?:,\d{3})+$/ : /[\s⏎][\d,.]+$/).test(digits) && AMOUNT_AFTER.test(folded.slice(end))) continue;
