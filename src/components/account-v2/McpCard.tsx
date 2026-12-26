@@ -16,12 +16,17 @@ export function McpCard({
   endpoint,
   keys,
   pending,
+  pendingCount,
+  pendingHidden,
   setMcp,
 }: {
   systemId: string;
   endpoint: string;
   keys: McpKeyView[];
   pending: McpPendingView[];
+  /** จำนวนที่รอทั้งหมด · `pendingHidden` = คนนี้ดูเนื้อหาไม่ได้ (เฉพาะเจ้าของร้าน) */
+  pendingCount: number;
+  pendingHidden: boolean;
   setMcp: (fd: FormData) => Promise<{ ok: true } | { ok: false; reason: string }>;
 }) {
   const router = useRouter();
@@ -128,8 +133,13 @@ export function McpCard({
         <p className={helpCls}>ปลายทาง MCP แบบ HTTP (Streamable HTTP · ไม่มี session) · ใส่คีย์ API ที่เปิด MCP แทนข้อความในวงเล็บ · เพดานการเรียกเท่ากับ API ปกติ</p>
       </div>
       <div className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium">ข้อเสนอจากผู้ช่วยภายนอกที่รอยืนยัน ({pending.length})</h3>
-        {pending.length === 0 ? (
+        <h3 className="text-sm font-medium">ข้อเสนอจากผู้ช่วยภายนอกที่รอยืนยัน ({pendingCount})</h3>
+        {pendingHidden && pendingCount > 0 && (
+          <p className={helpCls} data-testid="mcp-pending-hidden">
+            มี {pendingCount.toLocaleString("th-TH")} รายการรออนุมัติ · เฉพาะเจ้าของร้านดูได้
+          </p>
+        )}
+        {pendingHidden && pendingCount > 0 && pending.length === 0 ? null : pending.length === 0 ? (
           <p className={helpCls} data-testid="mcp-pending-empty">
             ยังไม่มีข้อเสนอที่รอยืนยัน
           </p>

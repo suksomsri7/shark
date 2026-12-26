@@ -8,6 +8,7 @@
 //   คิว  — กิจการ QUEUE ที่เปิดได้ + `evaluate(queue.ticket.<ปุ่ม>, unitId)` · บัตรระบุด้วยหมายเลขของวันนี้ (แบบ queue_ticket_status)
 // สรุปสร้างจากค่าในฐาน (ชื่อลูกค้า/บริการ/เวลา/หมายเลขบัตร) — ไม่ใช้ข้อความของโมเดล
 
+import { card } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
 import { prisma } from "@/lib/core/db";
 import { evaluate } from "@/lib/core/rbac";
 import { apptUnitVisible, BOOKING_STATUS_FROM, BOOKING_STATUS_TH, closureStateOf, QUEUE_FROM, QUEUE_STATUS_TH, RESCHEDULE_NOTIFY_NOTE } from "./proposals-batch-b";
@@ -72,7 +73,7 @@ const setStatus = writeTool(
     if (!BOOKING_STATUS_FROM[status].includes(appt.status)) {
       return json({ error: `นัดนี้อยู่ในสถานะ "${BOOKING_STATUS_TH[appt.status] ?? appt.status}" จึงเปลี่ยนเป็น "${BOOKING_STATUS_TH[status]}" ไม่ได้` });
     }
-    const summary = `เปลี่ยนนัดของ ${appt.customerName} (${appt.service?.name ?? "บริการ"} ${bkkDateTime(appt.startAt)} · ${appt.unit.name}) จาก "${BOOKING_STATUS_TH[appt.status]}" เป็น "${BOOKING_STATUS_TH[status]}"`;
+    const summary = card`เปลี่ยนนัดของ ${appt.customerName} (${appt.service?.name ?? "บริการ"} ${bkkDateTime(appt.startAt)} · ${appt.unit.name}) จาก "${BOOKING_STATUS_TH[appt.status]}" เป็น "${BOOKING_STATUS_TH[status]}"`;
     return proposeB(ctx, "booking_set_status", summary, { appointmentId: appt.id, unitId: appt.unitId, status, fromStatus: appt.status });
   },
 );
@@ -113,7 +114,7 @@ const reschedule = writeTool(
       if (!st) return json({ error: "ไม่พบผู้ให้บริการนี้ในสาขาของนัด" });
       staffName = st.name;
     }
-    const summary = `เลื่อนนัดของ ${appt.customerName} (${appt.service?.name ?? "บริการ"} · ${appt.unit.name}) จาก ${bkkDateTime(appt.startAt)}${appt.staff?.name ? ` กับ ${appt.staff.name}` : ""} เป็น ${date} ${hhmm(startMin)}${staffName ? ` กับ ${staffName}` : ""} · ${RESCHEDULE_NOTIFY_NOTE}`;
+    const summary = card`เลื่อนนัดของ ${appt.customerName} (${appt.service?.name ?? "บริการ"} · ${appt.unit.name}) จาก ${bkkDateTime(appt.startAt)}${appt.staff?.name ? ` กับ ${appt.staff.name}` : ""} เป็น ${date} ${hhmm(startMin)}${staffName ? ` กับ ${staffName}` : ""} · ${RESCHEDULE_NOTIFY_NOTE}`;
     return proposeB(ctx, "booking_reschedule", summary, {
       appointmentId: appt.id, unitId: appt.unitId, dateStr: date, startMin, ...(staffId ? { staffId } : {}), expectStartAt: appt.startAt.toISOString(), expectStaffId: appt.staffId,
     });
@@ -156,7 +157,7 @@ const addClosure = writeTool(
     ]);
     const note = str(a.note, 200);
     const what = closed ? "ปิดทั้งวัน" : `เปิดพิเศษ ${hhmm(openMin!)}–${hhmm(closeMin!)}`;
-    const summary = `ตั้งวันพิเศษ ${date} ของ ${unit.name}: ${what}${note ? ` (หมายเหตุ: "${note}")` : ""}${existing ? " · แทนค่าเดิมของวันนั้น" : ""}${appts > 0 ? ` · ⚠ วันนั้นมีนัดอยู่ ${appts} รายการ — ระบบไม่ยกเลิกและไม่แจ้งลูกค้าให้` : ""}`;
+    const summary = card`ตั้งวันพิเศษ ${date} ของ ${unit.name}: ${what}${note ? ` (หมายเหตุ: "${note}")` : ""}${existing ? " · แทนค่าเดิมของวันนั้น" : ""}${appts > 0 ? ` · ⚠ วันนั้นมีนัดอยู่ ${appts} รายการ — ระบบไม่ยกเลิกและไม่แจ้งลูกค้าให้` : ""}`;
     // expectClosure = วันพิเศษของวันนั้นตอนเสนอ (null = ไม่มี) — ตอนกดต้องยังเหมือนเดิม ไม่งั้นการ์ด ("แทนค่าเดิม" หรือไม่) ไม่ตรงความจริง
     return proposeB(ctx, "booking_add_closure", summary, { unitId: unit.id, date, closed, ...(closed ? {} : { openMin, closeMin }), ...(note ? { note } : {}), expectClosure: existing });
   },
@@ -178,7 +179,7 @@ const removeClosure = writeTool(
     const row = await prisma.bookingClosure.findFirst({ where: { tenantId: ctx.tenantId, unitId: unit.id, date }, select: { id: true, closed: true, openMin: true, closeMin: true } });
     if (!row) return json({ error: `${unit.name} ไม่มีวันพิเศษในวันที่ ${date}` });
     const what = row.closed ? "วันหยุด" : `เวลาพิเศษ ${row.openMin != null ? hhmm(row.openMin) : "?"}–${row.closeMin != null ? hhmm(row.closeMin) : "?"}`;
-    return proposeB(ctx, "booking_remove_closure", `ลบ${what}ของวันที่ ${date} (${unit.name}) — กลับไปใช้เวลาทำการปกติ`, { unitId: unit.id, closureId: row.id, date });
+    return proposeB(ctx, "booking_remove_closure", card`ลบ${what}ของวันที่ ${date} (${unit.name}) — กลับไปใช้เวลาทำการปกติ`, { unitId: unit.id, closureId: row.id, date });
   },
 );
 
@@ -217,7 +218,7 @@ const serviceOffered = writeTool(
     if (!item) return NO_SERVICE;
     const cur = await prisma.bookingService.findFirst({ where: { tenantId: ctx.tenantId, unitId: unit.id, itemId }, select: { active: true } });
     if ((cur?.active ?? false) === offered) return json({ error: `บริการ "${item.name}" ${offered ? "เปิดรับจอง" : "ปิดรับจอง"}ที่ ${unit.name} อยู่แล้ว` });
-    const summary = `${offered ? "เปิด" : "ปิด"}รับจองบริการ "${item.name}" (${(item.priceSatang / 100).toLocaleString("th-TH")} บาท · ${item.durationMin ?? 30} นาที) ที่ ${unit.name}`;
+    const summary = card`${offered ? "เปิด" : "ปิด"}รับจองบริการ "${item.name}" (${(item.priceSatang / 100).toLocaleString("th-TH")} บาท · ${item.durationMin ?? 30} นาที) ที่ ${unit.name}`;
     return proposeB(ctx, "booking_set_service_offered", summary, { unitId: unit.id, itemId, offered, serviceName: item.name });
   },
 );
@@ -279,7 +280,7 @@ function ticketTool(name: string, kind: BatchBKind, verb: string, desc: string, 
         if (!c.hit) return json({ error: "ไม่พบเคาน์เตอร์นี้ในจุดคิวของบัตร", เคาน์เตอร์ที่มี: c.names.slice(0, 30) });
         counter = c.hit;
       }
-      const summary = `${verb}บัตรคิว ${t.number}${t.type?.name ? ` (${t.type.name})` : ""}${t.contactName ? ` ของ ${t.contactName}` : ""} · ${t.unitName}${counter ? ` → ${counter.name}` : ""} (ตอนนี้: ${QUEUE_STATUS_TH[t.status] ?? t.status})`;
+      const summary = card`${verb}บัตรคิว ${t.number}${t.type?.name ? ` (${t.type.name})` : ""}${t.contactName ? ` ของ ${t.contactName}` : ""} · ${t.unitName}${counter ? ` → ${counter.name}` : ""} (ตอนนี้: ${QUEUE_STATUS_TH[t.status] ?? t.status})`;
       return proposeB(ctx, kind, summary, { unitId: t.unitId, ticketId: t.id, number: t.number, expectStatus: t.status, ...(counter ? { counterId: counter.id } : {}) });
     },
   );
@@ -298,7 +299,7 @@ const callNext = writeTool(
     const c = await findCounter(ctx.tenantId, unit.id, str(a.counter, 60));
     if (!c.hit) return json({ error: "ไม่พบเคาน์เตอร์นี้", เคาน์เตอร์ที่มี: c.names.slice(0, 30) });
     if (c.hit.status !== "OPEN") return json({ error: `เคาน์เตอร์ ${c.hit.name} ปิดอยู่ — เปิดเคาน์เตอร์ก่อนเรียกคิว` });
-    return proposeB(ctx, "queue_call_next", `เรียกคิวถัดไปที่ ${c.hit.name} (${unit.name})`, { unitId: unit.id, counterId: c.hit.id });
+    return proposeB(ctx, "queue_call_next", card`เรียกคิวถัดไปที่ ${c.hit.name} (${unit.name})`, { unitId: unit.id, counterId: c.hit.id });
   },
 );
 

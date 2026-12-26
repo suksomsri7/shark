@@ -62,7 +62,7 @@ export const QUESTIONS: Question[] = [
     skipIf: (p) => p.wantsAccounting === false,
     defaultWhenSkipped: false,
   },
-  { id: "usesLineOA", ask: "ใช้ LINE OA คุยกับลูกค้าไหมครับ? (ให้ AI รวมแชทมาไว้ที่เดียว)", kind: "bool" },
+  { id: "usesLineOA", ask: "ใช้ LINE OA คุยกับลูกค้าไหมครับ? (รวมแชทมาไว้ที่เดียว)", kind: "bool" },
 ];
 
 /** คำถามถัดไปจากคำตอบที่มี — null = ครบแล้ว */

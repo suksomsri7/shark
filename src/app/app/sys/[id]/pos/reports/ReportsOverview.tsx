@@ -21,6 +21,7 @@ import { useTranslations } from "next-intl"; // POS P2.11U ▸ ชื่อช�
 import { channelDisplayName } from "@/components/pos/settings/channel-text"; // POS P2.11U ◂
 import { formatBaht } from "@/lib/ui/money";
 import { AiBriefPanel } from "./AiBriefPanel"; // POS P3.9U ▸ มติ 1 ◂
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { posReportOverviewAction } from "@/lib/modules/pos/report-actions";
 import type { OverviewBranches, OverviewPart, OverviewSection, ReportOverview } from "@/lib/modules/pos/report-overview";
 import type {
@@ -343,6 +344,7 @@ function slotOf<R>(ov: ReportOverview | null, sec: OverviewSection, busy: Readon
 const partSlot = <R,>(p: OverviewPart<R>): Slot<R> => (p.ok ? { s: "ok", v: p.data } : { s: "err", code: p.code });
 
 export function ReportsOverview({ systemId, unitCount, from, to, unitId, today, locale, t, tc, refusalText, onGenerated, onSeeAll, cutoffMinutes, discountFlagBp, boardLink = false /* POS P3.8U ◂ */ }: Props) {
+  const ownAi = useOwnAi(); // H2 ◂
   const [ov, setOv] = useState<ReportOverview | null>(null);
   const tch = useTranslations("pos.channel"); // POS P2.11U ▸ ชื่อช่องทาง builtin ตามภาษาจอ ◂
   const [whole, setWhole] = useState<string | null>(null); // คำปฏิเสธทั้งก้อน (ช่วงผิด/สิทธิ์ระดับร้าน/ขัดข้อง)
@@ -857,7 +859,7 @@ export function ReportsOverview({ systemId, unitCount, from, to, unitId, today, 
       {/* POS P3.9U ▸ มติ 1: แถวล่าง = พนักงาน (1.25) + ผู้ช่วย AI (1) แบบภาพ 08 ◂ */}
       <div className="flex min-w-0 flex-col gap-6 xl:flex-row xl:items-start xl:gap-8">
         <div className="min-w-0 xl:flex-[1.25]">{staffCard}</div>
-        <AiBriefPanel systemId={systemId} date={to} locale={locale} board={boardLink} /* POS P3.8U ▸ CD-P38U-8 ◂ */ />
+        {ownAi && <AiBriefPanel systemId={systemId} date={to} locale={locale} board={boardLink} /* POS P3.8U ▸ CD-P38U-8 ◂ */ />}
       </div>
     </div>
   );

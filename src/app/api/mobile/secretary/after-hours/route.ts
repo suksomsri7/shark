@@ -1,5 +1,6 @@
 // GET/PUT /api/mobile/secretary/after-hours — Shark ตอบลูกค้านอกเวลาทำการ (S1.22 · B7) · OWNER เท่านั้นทั้งอ่านและตั้ง
 //   PUT {reply?, handoff?, disclosure?} → `setAfterHours` (ผูกร้าน + ตรวจ OWNER จากฐาน · disclosure ต้องบอกว่าเป็น AI)
+import { ownAiOff } from "@/lib/mobile/guard"; // H1 ◂
 import { z } from "zod";
 import { afterHoursSettings, setAfterHours } from "@/lib/modules/chat/after-hours";
 import { forbidden, gate, ok, readBody, thrown, withRateLimit, withErrors } from "../_shared";
@@ -17,6 +18,8 @@ async function GET_(req: Request) {
 async function PUT_(req: Request) {
   const a = await gate(req, null);
   if (!a.ok) return a.res;
+  const off = ownAiOff(); // H1 ◂
+  if (off) return off;
   const rl = await withRateLimit(`${a.c.tenantId}:${a.c.userId}`, "after-hours");
   if (rl) return rl;
   const b = await readBody(req, Body);

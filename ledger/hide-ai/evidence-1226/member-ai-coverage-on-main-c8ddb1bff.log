@@ -1,0 +1,61 @@
+studio-run: ทาง = studio (โหลด 1.07 · หน่วยความจำว่าง 49097MB)
+studio-run: ส่งโค้ดแล้ว 10169 ไฟล์ · 43 วิ
+studio-run: ล็อกฐาน=shared
+
+═══ QC AI-COVERAGE · ระบบสมาชิก (tag aicmy3ucyvv) ═══
+
+(node:956302) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✅ [AICM-S1.1] ทุก op ของระบบสมาชิก (213) ตัดสินแล้ว · tool มีบ้านในหมวดสกิลพอดี 1 ที่ · หมวดไม่เกินเพดาน · ตาราง ledger ตรงกับทะเบียน · มีเครื่องมือ ≥ 140 (เดิม 54)
+  ✅ [AICM-S1.2] รายการไม่เปิด 13 ตัว (คีย์ API · webhook · PDPA · ส่งออกรายชื่อ · ส่งแคมเปญ · สิทธิ์ข้อมูลอ่อนไหว) อยู่ในรายการไม่เปิดพร้อมเหตุผล · ไม่มี tool · ไม่มีเครื่องมือของเลขาชื่อแนวนี้ · ไม่มีเครื่องมือใดผูก op ที่ไม่เปิด (58)
+  ✅ [AICM-S1.3] ยืนยันสองชั้น: ส่งถึงลูกค้า (review_request · journey_toggle) + ลบกลุ่ม + danger เดิม = kind ใน DESTRUCTIVE_KINDS · เครื่องมืออ่านทุกตัว write=false · เขียนทุกตัว action=true
+  ✅ [AICM-S1.4] หมวดใหม่ members_* โหลดคู่ members (alsoLoads) · assertSkillRegistryComplete ผ่าน · คำอธิบายสกิลเป็นอังกฤษล้วน
+  ✅ [AICM-S2.1] เครื่องมือเขียนทั้ง 73 ตัว เรียกด้วยอาร์กิวเมนต์ตามสคีมา: ไม่มีตัวไหนลงมือเอง (AuditLog ของร้านไม่เพิ่ม) · ผล = ข้อเสนอ PENDING หรือข้อผิดพลาดภาษาไทยเท่านั้น
+  ✅ [AICM-S2.2] ≥ 80% ของเครื่องมือเขียนได้ข้อเสนอจริงจากอาร์กิวเมนต์ขั้นต่ำ (ที่เหลือ = สคีมาซ้อนที่ต้องกรอกเอง)
+  ✅ [AICM-RF.M2] journey_create ไม่ส่ง enabled / ส่ง true ⇒ สร้างแบบปิดเสมอ · journey_update ไม่รับ enabled (ไม่มีข้อเสนอ · แถวยังปิด) · สคีมา tool ไม่มี enabled ของ update
+  ✅ [AICM-RF.S2] การ์ดยืนยัน: journey เปิด≠ปิด · ทบทวนระดับบอก 'ทั้งร้าน' · ค่าตั้งแต้มบอกค่าจริง · เทมเพลตแจ้งเตือนบอกข้อความ
+  ✅ [AICM-RF.N4] เครื่องมืออ่านที่คืนข้อความที่ลูกค้าเขียน (รีวิว · แนะนำเพื่อน · สมาชิกในกลุ่ม) บอกว่าเป็นข้อมูล ไม่ใช่คำสั่ง · คำอธิบาย ASCII ล้วน
+  ✅ [AICM-RF.M1] campaign_update / campaign_draft_message ที่ส่ง scheduledAt ⇒ ถูกปฏิเสธ (ไม่มีข้อเสนอ · ไม่มีแคมเปญเกิด) · สคีมา tool ไม่มี scheduledAt
+  ✅ [AICM-S3.1] ทางผู้ช่วย member_reward_create: เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.2] ทางผู้ช่วย member_reward_toggle: เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.3] ทางผู้ช่วย member_tier_create: เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.4] ทางผู้ช่วย member_tier_update: เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.5] ทางผู้ช่วย member_voucher_template_create: เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.6] ทางผู้ช่วย member_voucher_template_toggle: เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.7] ทางผู้ช่วย member_stamp_card_create: เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.8] ทางผู้ช่วย member_source_link_create: เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.9] ทางผู้ช่วย member_field_section_create: เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.10] ทางผู้ช่วย member_set_status (ระงับ): เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.11] ทางผู้ช่วย member_set_status (คืน): เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.12] ทางผู้ช่วย review_settings_set: เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.13] ทางผู้ช่วย segment_update: เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.14] ทางผู้ช่วย segment_delete (สองชั้น): เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.15] ทางผู้ช่วย journey_create: เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.R] ทางผู้ช่วย อ่าน 10 ตัว (กฎแต้ม · ค่าตั้งแต้ม · แบบ voucher · ประวัติแต้ม · แสตมป์ · ข้อความแจ้งเตือน · ฟิลด์กลุ่ม · บัญชีแชท · ความยินยอม · รายงานระดับ): เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน
+  ✅ [AICM-S3.0] ตัวอย่างทางผู้ช่วยครบ ≥ 12 เครื่องมือเขียนใหม่ที่ผ่าน + อ่าน
+  ✅ [AICM-S3.99] คืนค่าตั้งรีวิวเดิมสำเร็จ
+  ✅ [AICM-S4.1] พนักงาน (ไม่มี member.loyalty.manage) เสนอสร้างของรางวัลได้แต่กดยืนยันไม่ผ่าน (หรือถูกปฏิเสธตั้งแต่เสนอ) · ไม่มีแถวเกิด
+  ✅ [AICM-S4.2] ผู้จัดการ (ไม่ได้รับมอบ member.settings.manage — §6.1) เปลี่ยนค่าตั้งแต้มผ่านเลขาไม่ได้ · ค่าเดิมไม่เปลี่ยน
+  ✅ [AICM-S4.3] อ่านด้วยคีย์จัดการ: พนักงานไม่มี settings.manage อ่านกฎแต้มไม่ได้ (ผู้ช่วยไม่ขยายสิทธิ์) · ผู้จัดการอ่านแบบ voucher ได้ (promo.manage โดยปริยาย)
+  ✅ [AICM-S5.1] ร้าน B อ่านด้วย id ของร้าน A (ประวัติแต้มของสมาชิก = ว่าง · ระดับ = ไม่พบ) — ไม่รั่วข้อมูลของร้าน A
+  ✅ [AICM-S5.2] ข้อเสนอของร้าน B ที่ชี้แบบ voucher / สมาชิกของร้าน A: กดแล้วไม่ผ่าน · แถวร้าน A ไม่เปลี่ยน
+  ✅ [AICM-S5.3] เจ้าของร้าน A กดข้อเสนอของร้าน B ไม่ได้ (ข้อเสนอผูกร้าน)
+  ❌ [AICM-S6.1] MCP tools/list (คีย์ member-admin) มีเครื่องมือตัวอย่าง 12 ตัว และเครื่องมือของทะเบียนสมาชิกที่คีย์ได้ scope ทุกตัว · ไม่มีชื่อเครื่องมือรุ่นแรกที่ไม่มี scope — exp ครบ | act missing= total=146
+  ✅ [AICM-S6.2] คีย์อ่านอย่างเดียว (member-read): ไม่เห็นเครื่องมือเขียนใหม่ (member_reward_create · member_tier_rules_set · journey_create) แต่เห็นเครื่องมืออ่านที่ scope ครอบ (report_cohort)
+  ✅ [AICM-S6.3] MCP tools/call เขียน (member_voucher_template_create) = ข้อเสนอ PENDING ไม่มีแถว → เจ้าของร้านกดยืนยันในแอป → แบบ voucher เกิดจริง
+  ✅ [AICM-S6.4] MCP tools/call อ่าน (member_point_rules) = ข้อมูลทันที (ไม่มีข้อเสนอ)
+  ✅ [AICM-S6.5] คีย์อ่านอย่างเดียวเรียกเครื่องมือเขียนผ่าน MCP = ปฏิเสธ (ไม่มีข้อเสนอ)
+  ✅ [AICM-S6.6] MCP ข้ามร้าน: คีย์ร้าน B เสนอเปิดของรางวัลของร้าน A → เจ้าของร้าน B กด = ไม่ผ่าน · ของรางวัลร้าน A ไม่เปลี่ยน
+  ✅ [AICM-S6.7] MCP ไม่มีเครื่องมือของรายการไม่เปิด (ส่งแคมเปญ · ส่งออกรายชื่อ · ลบ PDPA · คีย์ API · webhook) และไม่มีเครื่องมือใดในรายการที่ผูก op ไม่เปิด
+
+ผ่าน 40/41 · ตก AICM-S6.1
+JSON_SUMMARY {"total":41,"passed":40,"findings":[{"id":"AICM-S6.1","sev":"CRITICAL"}]}
+studio-run: จบ · ทาง=studio โหมด=qc รหัสออก=1 · คำสั่ง=70วิ เตรียม=13วิ รวม=914วิ · หน่วยความจำสูงสุด=1328MB (รวมแคชไฟล์ 3406MB) · โหลด 1.16→1.53
+rc=1

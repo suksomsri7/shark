@@ -21,6 +21,7 @@ import { maskChatText } from "./pii-mask"; // SEC S3a.6 ◂
 import { LANG_NAME, normalizeLang } from "./lang"; // SEC S3a.6 R-Z61: รหัสภาษาจุดเดียว (pure) ◂
 export { LANG_NAME, isKnownLang, isLangCode, normalizeLang } from "./lang";
 import { resolveProvider } from "@/lib/ai/provider";
+import { ownAiEnabled, OWN_AI_OFF_TH } from "@/lib/core/own-ai"; // H1 ◂
 import { canSpend, chargeUsageSafe, spendRefusalMessage } from "@/lib/ai/credit";
 
 export type TranslateResult =
@@ -136,6 +137,7 @@ export async function guardTranslateEnabled(
   tenantId: string,
   systemId: string,
 ): Promise<{ ok: true; staffLang: string } | { ok: false; reason: string }> {
+  if (!ownAiEnabled()) return { ok: false, reason: OWN_AI_OFF_TH }; // H1 ▸ ก่อนแตะแถวข้อความ (ไม่เขียน detectedLang) ◂
   const setting = await tenantDb({ tenantId, systemId }).chatSetting.findFirst({
     where: { tenantId, systemId },
   });

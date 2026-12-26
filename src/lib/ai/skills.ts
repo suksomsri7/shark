@@ -22,6 +22,7 @@ import { crmApi } from "@/lib/modules/crm";
 import { posToolAllowedForScopes, posToolInfos } from "@/lib/modules/pos/api/tools"; // POS P3.9 ▸ R1 ◂
 import { HR_OP_SKILLS, hrToolAllowedForScopes, hrToolInfos } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
 import { toolRegistry } from "./tools";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 
 /** สกิล 1 ชุด — โครงนี้คือสิ่งที่จะกลายเป็น manifest สาธารณะสำหรับ AI ภายนอก */
 export type Skill = {
@@ -787,8 +788,9 @@ const SKILL_TABLE: Skill[] = [
   },
   {
     id: "automation",
-    label: "งานประจำและระบบอัตโนมัติ",
-    summary: "Automation: schedule a recurring AI task or an event-triggered rule.",
+    // H1-R1 ▸ สวิตช์ปิด = เหลือแต่กฎอัตโนมัติ (schedule_task ไม่ถูกยื่น) — ชื่อ/คำอธิบายที่ AI ภายนอกและหน้ายินยอมเห็นต้องตรง ◂
+    get label() { return ownAiEnabled() ? "งานประจำและระบบอัตโนมัติ" : "กฎแจ้งเตือนอัตโนมัติ"; },
+    get summary() { return ownAiEnabled() ? "Automation: schedule a recurring AI task or an event-triggered rule." : "Automation: create an event-triggered notification rule."; },
     tools: ["schedule_task", "automation_create_rule"],
   },
   {

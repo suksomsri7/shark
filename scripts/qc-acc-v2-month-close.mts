@@ -2,6 +2,7 @@
 //   เดือนที่รู้คำตอบ (เดือนก่อนหน้าของวันนี้) → สถานะทุกขั้นตามเฉลยที่คิดมือ · ชุดข้อเสนอเรียงขั้น (ปิดงวดท้ายสุด)
 //   เตรียมซ้ำ = ชุดเดิม · ปฏิเสธทั้งชุด = สมุดไม่เปลี่ยน · ยืนยันทั้งชุด (สองชั้น) = ลงบัญชีตรงตามเฉลยพอดี แล้วงวดปิด
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 const { prisma } = await import("@/lib/core/db");

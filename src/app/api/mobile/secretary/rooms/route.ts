@@ -6,6 +6,7 @@
 // Lekaa FAB (15 พ.ย.) ▸ POST รับ `pageContext` (หน้าที่ผู้ใช้เปิดอยู่ตอนเปิดแผ่น Lekaa — {system?, systemId?, path?, title?, route?, entity?:{type,id,label?}})
 //   รูปผิด = 400 · ค่าที่ผ่านรูปแต่อ่านไม่ได้ด้วยสิทธิ์ผู้สั่ง = ทิ้งเงียบ ๆ (page-context.ts · ไม่เชื่อ label ของแอป) ·
 //   GET ไม่มีขอบเขต "tenant" แล้ว (`scope` ที่ส่งมาถูกเมิน — ทุกบทบาทได้ห้องของตัวเอง ∪ ห้องที่เป็นสมาชิก) ◂
+import { ownAiOff } from "@/lib/mobile/guard"; // H1 ◂
 import { z } from "zod";
 import { listRooms, recentDuplicateRoom, startRoom, type RoomStatus } from "@/lib/ai/secretary/rooms";
 import { tenantDb } from "@/lib/core/db";
@@ -66,6 +67,8 @@ async function POST_(req: Request) {
   const start = Date.now();
   const a = await gate(req);
   if (!a.ok) return a.res;
+  const off = ownAiOff(); // H1 ◂
+  if (off) return off;
   const rl = await withRateLimit(`${a.c.tenantId}:${a.c.userId}`, "rooms");
   if (rl) return rl;
   const b = await readBody(req, PostBody);

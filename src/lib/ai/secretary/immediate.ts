@@ -6,12 +6,17 @@
 // 🔴 ผู้อ่านที่ลงมือจริงมีได้รายเดียว (B2d) และต้องใช้ `liveImmediateModules` — ห้ามอ่านคอลัมน์เอง
 
 import { prisma, tenantDb } from "@/lib/core/db";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // Q5 (รวม B2) ▸ คำตามสวิตช์ ◂
 import type { ApiOp } from "@/lib/api/op";
 import { ApiError } from "@/lib/api/respond";
 import type { RiskTable } from "@/lib/api/risk";
 import { allowedImmediateSystems } from "@/lib/core/immediate-shops";
 import { lockedMember } from "@/lib/oauth/revoke";
 import { defaultLevelOf, isAiModule, moduleLabel } from "./access-rules";
+
+/** ชื่อผู้ช่วยในข้อความ — สวิตช์ AI ของเราปิด = ผู้ที่ทำคือ AI ที่ร้านเชื่อมเอง (Q5) */
+const aiName = (): string => (ownAiEnabled() ? "เลขา" : " AI ภายนอก ");
+const draftName = (): string => (ownAiEnabled() ? "ร่างให้อนุมัติ" : "เสนอให้ยืนยัน"); // ป้ายเดียวกับหน้าสิทธิ์ต่อระบบ (access-rules.ts)
 
 type ModuleRisk = { ops: readonly ApiOp[]; table: RiskTable };
 
@@ -58,7 +63,7 @@ export async function setImmediate(tenantId: string, userId: string, module: str
       const was = row?.level ?? defaultLevelOf(module);
       if (on ? was === "AUTO" && row?.setById === userId : was !== "AUTO") return;
       if (on && was !== "DRAFT" && was !== "AUTO") {
-        throw conflict(`ระบบ${moduleLabel(module)}ตั้งไว้ให้เลขาใช้ไม่ได้หรือดูได้อย่างเดียว — ปรับเป็น "ร่างให้อนุมัติ" ก่อนแล้วค่อยเปิดทำทันที`, "The access level of this system must be DRAFT first.");
+        throw conflict(`ระบบ${moduleLabel(module)}ตั้งไว้ให้${aiName()}ใช้ไม่ได้หรือดูได้อย่างเดียว — ปรับเป็น "${draftName()}" ก่อนแล้วค่อยเปิดทำทันที`, "The access level of this system must be DRAFT first.");
       }
       const next = { level: on ? "AUTO" : "DRAFT", setById: userId };
       if (!row) await tx.aiSystemAccess.create({ data: { tenantId, module, ...next } });
@@ -111,7 +116,7 @@ export async function immediateView(tenantId: string): Promise<ImmediateRow[]> {
       const reason = commands.length === 0 ? NOT_READY_TH
         : !allowed ? NOT_ALLOWED_TH
         : auto && !enabled ? "คนที่เปิดไว้ไม่ได้เป็นเจ้าของร้านแล้ว — เจ้าของร้านปัจจุบันต้องเปิดใหม่"
-        : !auto && level !== "DRAFT" ? "ระบบนี้ตั้งไว้ให้เลขาใช้ไม่ได้หรือดูได้อย่างเดียว — ปรับเป็นร่างให้อนุมัติก่อน"
+        : !auto && level !== "DRAFT" ? `ระบบนี้ตั้งไว้ให้${aiName()}ใช้ไม่ได้หรือดูได้อย่างเดียว — ปรับเป็น${draftName()}ก่อน`
         : "";
       return { module, label: moduleLabel(module), enabled, ready: commands.length > 0 && allowed, reason, commands, setBy: auto ? (names.get(row?.setById ?? "") ?? null) : null, setAt: auto && row ? row.updatedAt.toISOString() : null };
     }),

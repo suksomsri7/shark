@@ -1,3 +1,4 @@
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { notFound } from "next/navigation";
 import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
@@ -35,7 +36,7 @@ export default async function ChatChannelsPage({
       <PageHeader
         title={sys.name}
         back={{ href: `/app/sys/${id}`, label: sys.name }}
-        desc="เชื่อมช่องทาง · ผู้ช่วย AI · คลังตัวอย่างคำตอบ · คำตอบสำเร็จรูป"
+        desc={ownAiEnabled() ? "เชื่อมช่องทาง · ผู้ช่วย AI · คลังตัวอย่างคำตอบ · คำตอบสำเร็จรูป" : "เชื่อมช่องทาง · คำตอบสำเร็จรูป"}
       />
       <ModuleTabs items={chatTabs(id)} />
       <ChatChannelsSection systemId={id} tenantId={tenantId} err={err} />

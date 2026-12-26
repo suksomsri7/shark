@@ -3,6 +3,7 @@
 //   หลังเข้าพัก: ✓ ร.ร.3 แขกลงชื่อบนแท็บเล็ต · ✓ ตม.30 ภายใน 24 ชม. (ไฟล์ + เลขรับแจ้ง) · ✓ เงินประกันห้อง (ขั้นแยก) · ✓ ห้อง/แม่บ้าน · เพิ่มผู้พักร่วม
 //   ปุ่มทุกปุ่มอยู่ใต้สิทธิ์จากเซิร์ฟเวอร์ (perms) · เลขเอกสารบนจอ = 4 ตัวท้าย · «ดูเลขเต็ม» เฉพาะ canViewId (revealGuestIdAction · ไม่เก็บใน props · ซ่อนเองใน 30 วิ)
 import { useState } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { useRouter } from "next/navigation";
 import { checkInV2Action, revealGuestIdAction, signRr3Action, undoCheckInAction, upsertGuestAction } from "@/lib/modules/hotel/actions";
 import GuestForm from "./GuestForm";
@@ -74,6 +75,7 @@ function applyProposal(v: GuestFormValue, p: IdProposal, dataUrl: string): Guest
 }
 
 export default function CheckinPanel({ unitSlug, reservation: rv, rooms, guests, perms, settings, primaryCard, nowMs }: Props) {
+  const ownAi = useOwnAi(); // H2 ◂
   const router = useRouter();
   const pre = rv.status === "CONFIRMED" || rv.status === "BOOKED";
   const inHouse = rv.status === "CHECKED_IN";
@@ -236,7 +238,7 @@ export default function CheckinPanel({ unitSlug, reservation: rv, rooms, guests,
             <div key={i} className="flex min-w-0 flex-col gap-2">
               <IdScanButton
                 unitSlug={unitSlug}
-                aiEnabled={settings.aiIdReader}
+                aiEnabled={ownAi && settings.aiIdReader}
                 onProposal={(p, url) => setForm(i, applyProposal(f, p, url))}
                 onImage={(url) => setForm(i, { ...f, imageDataUrl: url })}
               />
@@ -363,7 +365,7 @@ export default function CheckinPanel({ unitSlug, reservation: rv, rooms, guests,
       {inHouse && perms.register ? (
         companion ? (
           <div className="flex min-w-0 flex-col gap-2">
-            <IdScanButton unitSlug={unitSlug} aiEnabled={settings.aiIdReader} onProposal={(p, url) => setCompanion(applyProposal(companion, p, url))} onImage={(url) => setCompanion({ ...companion, imageDataUrl: url })} />
+            <IdScanButton unitSlug={unitSlug} aiEnabled={ownAi && settings.aiIdReader} onProposal={(p, url) => setCompanion(applyProposal(companion, p, url))} onImage={(url) => setCompanion({ ...companion, imageDataUrl: url })} />
             <GuestForm value={companion} onChange={setCompanion} title="ผู้พักร่วม (เพิ่มระหว่างพัก)" />
             <div className="flex flex-wrap gap-2">
               <button type="button" className={BTN_PRIMARY} disabled={busy} onClick={saveCompanion}>

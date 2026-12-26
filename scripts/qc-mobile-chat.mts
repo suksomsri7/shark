@@ -17,6 +17,7 @@
 //   POST /api/mobile/plans/confirm {id} · POST /api/mobile/plans/reject {id}
 //   GET /api/mobile/dna/questions → {questions:[13 ข้อ]} · POST /api/mobile/dna/answers {facts} → {blueprintId,plan} · POST /api/mobile/dna/apply {blueprintId} → {ok,results}
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-mobile-chat"); // 🔴 กัน prod: .env ดิบ = production · export env ของ .env.qc มาก่อน หรือ QC_ENV_FILE=.env.qc
 // ORACLE-EDIT C5.5-G1: runTool/sendMessage now take a required actor (no actor = refusal) — these checks always meant "the shop OWNER asks"

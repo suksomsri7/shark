@@ -3,6 +3,7 @@
 //   ส่งซ้ำ clientMessageId เดิม (กุญแจต่อผู้ใช้ · id ห้ามมี ":" — R-Z11) = 200 `{duplicate:true, messageId, jobId}` ไม่สร้างซ้ำ ·
 //   ครั้งแรกยังไม่จบ = 409 `pending` (แอปรอแล้วลองใหม่ · เหมือน POST rooms)
 // 14 พ.ย. ▸ `attachments:[{id,name}]` (≤ 5 · แบบเดียวกับ POST rooms) — ไม่ผ่าน = 400 `attachment` · มีไฟล์แนบ ⇒ ไม่ใช้ R-Z32 (กันซ้ำด้วย clientMessageId) ◂
+import { ownAiOff } from "@/lib/mobile/guard"; // H1 ◂
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import { runRoomJobs, sendRoomMessage } from "@/lib/ai/secretary/worker";
@@ -26,6 +27,8 @@ async function POST_(req: Request, ctx: RouteCtx) {
   const start = Date.now();
   const a = await gate(req);
   if (!a.ok) return a.res;
+  const off = ownAiOff(); // H1 ◂
+  if (off) return off;
   const rl = await withRateLimit(`${a.c.tenantId}:${a.c.userId}`, "send", 10);
   if (rl) return rl;
   const id = await idParam(ctx, "id");
@@ -75,6 +78,7 @@ async function POST_(req: Request, ctx: RouteCtx) {
       }
       if (r.error === "not_found") return notFound(r.message);
       if (r.error === "closed") return fail(409, "closed", r.message);
+      if (r.error === "ai_disabled") return fail(503, "ai_disabled", r.message); // H1 ◂
       return fail(400, "empty", r.message);
     }
     created = true;

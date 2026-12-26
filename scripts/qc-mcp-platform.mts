@@ -283,7 +283,9 @@ try {
   const ex = ["ask_clarify", "propose_plan", "open_system", "list_memories"];
   const exCalls = await Promise.all(ex.map((n) => callTool(kGen, n, {})));
   const restEx = await Promise.all(ex.map((n) => restAllows(kGen, n)));
-  chk("A4", `${ex.join("/")} ไม่อยู่ในรายการ · เรียกแล้ว not_for_mcp · list_systems ยังอยู่ · load_skill ไม่ออก · ประตู REST ไม่เปลี่ยน (ยังผ่านด่าน)`, ex.every((n) => !names.includes(n)) && names.includes("list_systems") && !names.includes("load_skill") && exCalls.every((r) => r.json?.result?.structuredContent?.error?.code === "not_for_mcp") && restEx.every(Boolean), "ตัดออก", JSON.stringify({ listed: ex.filter((n) => names.includes(n)), codes: exCalls.map((r) => r.json?.result?.structuredContent?.error?.code), restEx }));
+  // ORACLE-EDIT (H1-R1 23 ธ.ค. · ใบงานซ่อน AI ของเราเอง ข้อ 2): สวิตช์ LEKHA_OWN_AI ปิด (ค่าเริ่มต้น) ⇒ ประตู REST ปฏิเสธ ask_clarify + list_memories (มีความหมายเฉพาะกับ AI ของเรา) · propose_plan/open_system ยังผ่าน · เปิด = ผ่านทั้ง 4 เหมือนเดิม
+  const restWant = process.env.LEKHA_OWN_AI === "1" ? [true, false, true, true] : [false, false, true, false]; // ORACLE-EDIT (H2-R1 ข้อ 1 · 24 ธ.ค.): propose_plan ปฏิเสธทาง REST ทั้งสองค่า (AI ภายนอกเสนอทีละรายการ)
+  chk("A4", `${ex.join("/")} ไม่อยู่ในรายการ · เรียกแล้ว not_for_mcp · list_systems ยังอยู่ · load_skill ไม่ออก · ประตู REST ตามสวิตช์ (propose_plan ปฏิเสธเสมอ · เปิด = อีก 3 ตัวผ่าน · ปิด = เหลือ open_system)`, ex.every((n) => !names.includes(n)) && names.includes("list_systems") && !names.includes("load_skill") && exCalls.every((r) => r.json?.result?.structuredContent?.error?.code === "not_for_mcp") && JSON.stringify(restEx) === JSON.stringify(restWant), "ตัดออก", JSON.stringify({ listed: ex.filter((n) => names.includes(n)), codes: exCalls.map((r) => r.json?.result?.structuredContent?.error?.code), restEx }));
   // ═══ C1 ข้อความปฏิเสธของ MCP ═══
   const c1acc = await callTool(kGen, "account_list_documents", {});
   const c1meet = await callTool(kGen, "meeting_list_channels", {});
@@ -324,6 +326,7 @@ try {
   const w1 = await aiActions.loadAiChatAction();
   const w1ids = (w1.keyRoomProposals ?? []).map((p: Any) => p.id);
   const w1card = (w1.keyRoomProposals ?? []).find((p: Any) => p.id === pid);
+  // ORACLE-EDIT (H2-R1 ข้อ 7 · 24 ธ.ค.): aiPending เป็นเลขของปุ่มเลขา (นับเฉพาะเมื่อเปิดสวิตช์) — จำนวนรออนุมัติของผู้ใช้อยู่ที่ approvals
   const badgeOwner = await supportActions.loadNavBadgesAction([]);
   Object.assign(SESSION, { tenantId: A.tid, userId: staffA.id, role: "STAFF", permissions: { "ai.chat.send": true, "kb.*": true } });
   const w2 = await aiActions.loadAiChatAction();
@@ -332,8 +335,8 @@ try {
   const pidAfterStaff = await prisma.aiProposal.findUnique({ where: { id: pid }, select: { status: true } });
   asOwner(B);
   const w3 = await aiActions.loadAiChatAction();
-  chk("W1", "แผงผู้ช่วยเว็บ (loadAiChatAction) ของเจ้าของร้าน A มีข้อเสนอ PENDING ทุกใบจากห้องคีย์ · ป้าย \"จากผู้ช่วยภายนอก · <ชื่อคีย์>\" · badge orb (loadNavBadgesAction.aiPending) นับ", pendingA.length >= 2 && pendingA.every((x) => w1ids.includes(x)) && w1card?.origin === "จากผู้ช่วยภายนอก · ผู้ช่วยกลางของร้าน" && w1card?.risk === "NORMAL" && badgeOwner.aiPending === w1ids.length, "เห็น", JSON.stringify({ pendingA, w1ids, origin: w1card?.origin, badge: badgeOwner.aiPending }));
-  chk("W2", "พนักงาน (STAFF มี ai.chat.send) ของร้าน A ไม่เห็นข้อเสนอห้องคีย์ (กติกาเดียวกับกล่องงานเข้าของแอป: canConfirmerSeeConversation) · badge 0 · ยิงยืนยันตรงก็ไม่ทำ", !("keyRoomProposals" in w2) && badgeStaff.aiPending === 0 && w2confirm.ok === false && pidAfterStaff?.status === "PENDING", "ไม่เห็น", JSON.stringify({ k: w2.keyRoomProposals?.length, b: badgeStaff.aiPending, c: w2confirm, st: pidAfterStaff?.status }));
+  chk("W1", "แผงผู้ช่วยเว็บ (loadAiChatAction) ของเจ้าของร้าน A มีข้อเสนอ PENDING ทุกใบจากห้องคีย์ · ป้าย \"จากผู้ช่วยภายนอก · <ชื่อคีย์>\" · ตัวเลขเมนู (loadNavBadgesAction.approvals) นับ", pendingA.length >= 2 && pendingA.every((x) => w1ids.includes(x)) && w1card?.origin === "จากผู้ช่วยภายนอก · ผู้ช่วยกลางของร้าน" && w1card?.risk === "NORMAL" && badgeOwner.approvals === w1ids.length, "เห็น", JSON.stringify({ pendingA, w1ids, origin: w1card?.origin, badge: badgeOwner.approvals }));
+  chk("W2", "พนักงาน (STAFF มี ai.chat.send) ของร้าน A ไม่เห็นข้อเสนอห้องคีย์ (กติกาเดียวกับกล่องงานเข้าของแอป: canConfirmerSeeConversation) · badge 0 · ยิงยืนยันตรงก็ไม่ทำ", !("keyRoomProposals" in w2) && badgeStaff.approvals === 0 && w2confirm.ok === false && pidAfterStaff?.status === "PENDING", "ไม่เห็น", JSON.stringify({ k: w2.keyRoomProposals?.length, b: badgeStaff.approvals, c: w2confirm, st: pidAfterStaff?.status }));
   chk("W3", "เจ้าของร้าน B ไม่เห็นข้อเสนอของร้าน A · ร้านที่ไม่มีห้องคีย์ = รูปคำตอบเดิม (ไม่มีช่อง keyRoomProposals)", !("keyRoomProposals" in w3) && Array.isArray(w3.pendingProposals) && Array.isArray(w3.pendingPlans), "ไม่เห็น", JSON.stringify(Object.keys(w3)));
   asOwner(A);
   const kb0 = await prisma.kbArticle.count({ where: { tenantId: A.tid } }).catch(() => -1);

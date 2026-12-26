@@ -27,7 +27,7 @@ import type { UndoRow } from "./immediate-log";
 import { closeLanded, landedOf } from "./immediate-outcome";
 import { kanbanRiskCleared, touchedCards } from "./kanban-risk-state";
 import { executeProposal } from "./proposals";
-import { UNDO_REASON, type AgentUndo } from "./secretary/actions";
+import { undoReason, type AgentUndo } from "./secretary/actions";
 import { requestKey, toolCallRowId } from "./tool-call-key";
 
 type Obj = Record<string, unknown>;
@@ -324,7 +324,7 @@ export const agentUndoGate = (p: OAuthPrincipal) => async (row: UndoRow, log: { 
   const op = KANBAN_OPS.find((o) => o.id === (made ? "cards.archive" : "cards.move"))!;
   const app = await loadAppModule(MODULE);
   const appOp: AppOp | undefined = app ? appOpsOf(app).find((o) => o.id === op.id) : undefined;
-  const parsed = validateOpInput(op, made ? { reason: UNDO_REASON } : { toColumnId: was });
+  const parsed = validateOpInput(op, made ? { reason: undoReason() } : { toColumnId: was });
   if (!appOp || !parsed.ok) return UNDO_OFF;
 
   const safe = async (db: Prisma.TransactionClient = prisma as unknown as Prisma.TransactionClient): Promise<boolean> => {

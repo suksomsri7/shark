@@ -6,6 +6,8 @@ import { AppShell } from "@/components/app-shell/AppShell";
 import { AppMain } from "@/components/app-shell/AppMain";
 import { NavProgress } from "@/components/app-shell/NavProgress";
 import { ThemeRoot } from "@/components/app-shell/ThemeRoot";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
+import { OwnAiProvider } from "@/lib/ui/own-ai-context"; // H2 ◂
 // ธีมของร้าน (B3) + ค่าส่วนตัวของผู้ใช้ — โหลดที่ layout ที่เดียว แล้วส่งลงเป็น props
 import { getBrandingTokens } from "@/lib/branding/service";
 import { getUserPreferences } from "@/lib/core/user-preferences";
@@ -389,6 +391,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const showTeams = appSystems.some((x) => x.type === "CRM") && (auth.active.role === "OWNER" || crmCan(membershipOf(auth), "crm.team.manage"));
 
   return (
+    <OwnAiProvider on={ownAiEnabled()}>
     <div className="min-h-full">
       {/* โทเคนธีมที่ราก — ทุกหน้าใต้ /app อ่านสีผ่าน CSS var ชุดนี้ (ไม่มีใครรับสีเป็น prop) */}
       <ThemeRoot
@@ -424,5 +427,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         {children}
       </AppMain>
     </div>
+    </OwnAiProvider>
   );
 }

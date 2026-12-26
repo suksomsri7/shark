@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { formatThaiDateTime } from "@/lib/ui/date";
+import { isExternalProposalNotice } from "@/lib/ai/external-notice-id"; // H2-R1 ข้อ 7 (L7) ◂
 
 // ศูนย์แจ้งเตือนในแอป (WO-0026) — ปลายทางของ action NOTIFY + ปุ่มอ่านแล้ว
 export default async function NotificationsPage() {
@@ -50,6 +51,11 @@ export default async function NotificationsPage() {
                 <div className="text-xs text-[color:var(--color-muted)]">
                   {formatThaiDateTime(n.createdAt)}
                 </div>
+                {isExternalProposalNotice(n.id) && (
+                  <Link href="/app/ai-inbox" className="inline-flex min-h-[44px] items-center font-medium underline underline-offset-4" data-testid="notif-ai-inbox">
+                    ดูรายการรออนุมัติ
+                  </Link>
+                )}
               </div>
               {!n.readAt && (
                 <form action={markReadAction} className="shrink-0">

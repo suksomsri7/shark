@@ -11,6 +11,7 @@ import type { ConvCtx } from "../conversation-owner";
 import { listPendingProposals } from "../proposals";
 import { canConfirmerSeeConversation } from "../conversations";
 import { listPendingPlans } from "../plans";
+import { toPlanSteps } from "../pending-view"; // H2-R2 (M6) ◂
 import { actorCanConfirmKind, membershipCan } from "../tool-access";
 import { kindAccessOf } from "../kind-tables";
 import type { RoomCard } from "./rooms";
@@ -68,7 +69,8 @@ export async function pendingItemsFor(v: Viewer, conversationId: string) {
     const kinds = steps.map((s) => String(s?.kind ?? ""));
     let canApprove = !!access && kinds.length > 0 && kinds.every((k) => kindAllowedByAccess(access!, k).ok && actorCanConfirmKind(v.conv.actor, k));
     if (canApprove) canApprove = (await planApprovalGate(v.tenantId, v.m, p.conversationId, steps, v.userId)) === null;
-    plItems.push({ ...planDto(p), kinds, classes: classesOf(kinds), canApprove, approvers: approversOf(kinds) });
+    const real = canApprove ? (await toPlanSteps(v.tenantId, p.stepsJson)).map((s) => s.details) : undefined; // H2-R2 (M6) ▸ ค่าใน payload = คนที่อนุมัติได้เท่านั้น ◂
+    plItems.push({ ...planDto(p, real), kinds, classes: classesOf(kinds), canApprove, approvers: approversOf(kinds) });
   }
   return [...pItems, ...plItems].sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime());
 }

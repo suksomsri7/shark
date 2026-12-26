@@ -17,6 +17,7 @@ import { WebView } from "react-native-webview";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { api, apiErrorText, BASE_URL } from "@/src/api/client";
+import { getOwnAi } from "@/src/lib/own-ai";
 import { useAuth } from "@/src/lib/auth-context";
 import { C, R, S } from "@/src/theme";
 import { themePalette, useTheme } from "@/src/theme/index";
@@ -227,7 +228,7 @@ export default function DashboardScreen() {
                     router.navigate("/customers");
                   } else setHideOrb(false);
                 }
-                if (d.ev === "open-ai") void openAssistant(); // เมนูเว็บ "ผู้ช่วย AI" (แอปปิดเมนูสไลด์แล้ว 6 ก.ย.)
+                if (d.ev === "open-ai" && getOwnAi()) void openAssistant(); // ปิด AI ของเรา = ไม่ทำอะไร (ใบ H3) // เมนูเว็บ "ผู้ช่วย AI" (แอปปิดเมนูสไลด์แล้ว 6 ก.ย.)
                 // M3.11 — จอสมาชิกของพนักงาน (ค้น/สแกน QR · ประทับ PIN) · ฝั่งเว็บส่ง {ev:"open-member"} เมื่อพร้อม (หนี้ใน wo-notes)
                 if (d.ev === "open-member") router.push("/member");
               } catch {

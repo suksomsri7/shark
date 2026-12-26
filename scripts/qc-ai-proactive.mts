@@ -12,6 +12,7 @@
 //   cron: runDailyCron เพิ่ม field proactiveNudges (try/catch -1 · field เดิมห้ามหาย)
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-ai-proactive"); // 🔴 กัน prod: .env ดิบ = production · export env ของ .env.qc มาก่อน หรือ QC_ENV_FILE=.env.qc
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ตรวจพฤติกรรมของ AI ของเราเอง ◂
 const { prisma } = await import("@/lib/core/db");
 const sys = await import("@/lib/modules/system/service");
 type Sev = "CRITICAL" | "MAJOR" | "MINOR";

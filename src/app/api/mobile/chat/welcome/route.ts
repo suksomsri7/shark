@@ -4,7 +4,7 @@ import { requireMobile, mobileError } from "@/lib/mobile/auth";
 import { tenantDb } from "@/lib/core/db";
 import { onboardingChecklist } from "@/lib/platform/onboarding-drip";
 import { dnaFactsSummary } from "@/lib/ai/service";
-import { mobileDenied, mobileAiCtx, AI_CHAT } from "@/lib/mobile/guard";
+import { mobileDenied, mobileAiCtx, AI_CHAT, ownAiOff } from "@/lib/mobile/guard";
 import { canSeeConversationId, newConversationId, sightOf, visibleConversationWhere } from "@/lib/ai/conversation-owner";
 
 const WELCOME_TITLE = "เริ่มต้นกับผู้ช่วย AI";
@@ -22,6 +22,8 @@ export async function POST(req: Request) {
   if (!g.ok) return mobileError(g);
   const denied = mobileDenied(g, AI_CHAT); // C5.5-authz-sweep: same key as the web door (creates an AI room like POST conversations; web opens it via loadAiChatAction)
   if (denied) return denied;
+  const off = ownAiOff(); // H1 ◂
+  if (off) return off;
 
   const ctx = g.ctx;
   const db = tenantDb(ctx);

@@ -7,6 +7,7 @@
 //   W  ไม่มีการเขียนก่อนยืนยัน (นับแถวก่อน/หลัง)
 //   H  (ACC T7.9 Job C) พักการตามหนี้ — ข้อเสนอ → ยืนยัน · ตามหนี้ข้าม · อายุหนี้แสดง (ไม่ตัด) · REST · เลิกพัก
 process.env.SHARK_AI_MOCK = "1";
+process.env.LEKHA_OWN_AI ??= "1"; // H1 ▸ ชุดนี้ใช้โมเดลจำลองของ AI ของเราเอง ◂
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string }; pinQcAccountClock: () => Promise<Date> };
 accEnv.loadQcEnv();
 const NOW = await accEnv.pinQcAccountClock(); // 2026-09-30 12:00 ไทย

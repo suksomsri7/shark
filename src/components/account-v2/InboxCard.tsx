@@ -10,6 +10,7 @@
 // 🔴 import แบบ `import type` เท่านั้นจาก attachment.ts/inbox-ai.ts (ไฟล์ฝั่ง server ที่ลาก prisma) —
 //    ชนิดถูกลบตอน compile จึงไม่ลาก prisma เข้าเบราว์เซอร์ (บทเรียน attachment-shared.ts ของ WO 7.1)
 import { useState, useTransition } from "react";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { useRouter } from "next/navigation";
 import { formatDateTh } from "@/lib/ui/date";
 import { formatBaht } from "@/lib/ui/money";
@@ -112,6 +113,7 @@ export function InboxCard({
   /** เปิดแผ่นยืนยันทันทีตอนโหลดหน้า (ลิงก์ ?create=<id> จากหน้าคลังเอกสาร) */
   openCreate?: boolean;
 }) {
+  const ownAi = useOwnAi(); // H2 ◂
   const router = useRouter();
   const [preview, setPreview] = useState(false);
   const [attach, setAttach] = useState(false);
@@ -220,7 +222,8 @@ export function InboxCard({
         >
           <div className="mb-1.5 flex items-center gap-1.5">
             <AccountIcon name="spark" className="h-4 w-4 text-[color:var(--color-accent)]" />
-            <span className="text-sm font-semibold text-[color:var(--color-accent)]">AI อ่านได้</span>
+            <span className="text-sm font-semibold text-[color:var(--color-accent)]">{ownAi ? "AI อ่านได้" : "ข้อมูลที่อ่านไว้"}</span>
+            {ownAi && (
             <button
               type="button"
               onClick={() => readNow(true)}
@@ -230,6 +233,7 @@ export function InboxCard({
             >
               อ่านใหม่
             </button>
+            )}
             {/* มือถือ (g20): มุมขวาของแผงเป็นจุดความมั่นใจ ไม่ใช่ปุ่ม */}
             <span className="ml-auto md:hidden">
               <ConfidenceDots level={dotsOf(conf)} testId={`inbox-conf-${row.id}`} />
@@ -275,7 +279,7 @@ export function InboxCard({
             </p>
           )}
         </div>
-      ) : row.aiStatus === "FAILED" || row.aiStatus === "UNSUPPORTED" ? (
+      ) : !ownAi ? null : row.aiStatus === "FAILED" || row.aiStatus === "UNSUPPORTED" ? (
         <div
           className="flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed p-4 text-center"
           style={{ borderColor: "var(--color-line)" }}

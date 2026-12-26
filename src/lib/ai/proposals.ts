@@ -8,6 +8,8 @@
 // - ต้องเรียก service เดิมเท่านั้น (invSvc.receive / hrSvc.decideLeave / mktSvc.createCampaign) — ห้ามแตะ DB ข้าม service เพื่อ mutate
 // - AiProposal เป็น tenant-scoped → tenantDb({ tenantId }) inject tenantId ให้ทุก query (กันข้ามร้าน)
 
+import { safeCardSummary } from "@/lib/core/card-text"; // H2-R2 (M1) ◂
+import { opKindProblem } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { prisma, tenantDb } from "@/lib/core/db";
 import { assertCan, evaluate, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { Prisma as PrismaNs, type Prisma, type SystemType, type UnitType, type PosPayType } from "@prisma/client";
@@ -38,7 +40,8 @@ import * as automationSvc from "@/lib/automation/service";
 import { AUTOMATION_EVENTS, eventLabel } from "@/lib/automation/labels";
 import { createSystemAutoLink } from "@/lib/modules/system/service";
 import type { ConvCtx } from "./conversation-owner";
-import { CHAT_SEND_BODY_MAX, CHAT_SEND_SENDER_NAME, CHAT_SEND_SIGNATURE, chatSendClientMessageId } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
+import { CHAT_SEND_SENDER_NAME, chatSendBodyMax, chatSendClientMessageId, chatSendSignature } from "./secretary/chat-send"; // SEC S1.12 (pure) ◂
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 import type { DispatchOut } from "./secretary/actions"; // SEC S1.8 (type เท่านั้น — ไม่มีวงโหลด) ◂
 import { logOps } from "@/lib/core/ops";
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
@@ -89,6 +92,8 @@ import { DESTRUCTIVE_KINDS, KIND_ACCESS, isBatchBKind, kindAccessKeysOf, isKnown
 export type ProposalKind = StaticProposalKind | `account.${string}` | `kanban.${string}` | `member.${string}` | `crm.${string}` | `pos.${string}` | `hr.${string}`; // POS P3.9 ▸ + pos.* ◂ · HRAPI-0 ▸ + hr.* ◂
 
 type Ctx = { tenantId: string };
+/** H2-R1 ข้อ 6 ▸ ป้ายที่มาของแถวที่เกิดใหม่จากข้อเสนอ (หมายเหตุการเคลื่อนไหวสต็อก) ◂ */
+const aiDoerTh = () => (ownAiEnabled() ? "ผู้ช่วย AI" : " AI ภายนอก");
 
 const TTL_MS = 24 * 60 * 60 * 1000; // 24 ชม.
 
@@ -245,6 +250,8 @@ export async function createProposal(
   ctx: Ctx,
   input: { conversationId: string; kind: ProposalKind; summary: string; payload: Record<string, unknown>; risk?: "DESTRUCTIVE" },
 ): Promise<{ id: string }> {
+  const mismatch = opKindProblem(input.kind, input.payload); // H2-R2 (M5) ◂
+  if (mismatch) throw new Error(mismatch);
   const tcKey = currentToolCallKey();
   // ACC T7.6 ▸ ชุดข้อเสนอ: หลายใบ kind เดียวกันในเครื่องมือเดียว ⇒ ใส่ลำดับในชุดเข้ากุญแจ (ไม่มีชุด = กุญแจเดิมทุกไบต์) ◂
   const bt = fenceOf(input.payload)?.batch;
@@ -273,7 +280,7 @@ export async function createProposal(
       tenantId: ctx.tenantId,
       conversationId: input.conversationId,
       kind: input.kind,
-      summary: input.summary,
+      summary: safeCardSummary(input.summary, input.payload), // H2-R2 (M1) ▸ ตาข่ายสุดท้ายของทุกเครื่องมือ ◂
       payload: { ...input.payload, ...(request ? { _request: request.print } : {}) } as Prisma.InputJsonValue,
       // ลบ/void/ยกเลิก → DESTRUCTIVE (ยืนยัน 2 ชั้น) · อื่น ๆ NORMAL (ชั้นเดียว เหมือนเดิม)
       // ACC T7.6 ▸ ผู้สร้างยกระดับเป็นสองชั้นได้ (งานบัญชีที่กลับไม่ได้) — ลดระดับไม่ได้ ◂
@@ -306,10 +313,14 @@ export async function listPendingProposals(ctx: ConvCtx, conversationId: string)
   const conv = await findVisibleConversation(ctx, conversationId);
   if (!conv) return [];
   const since = conv.room ? await visibleSinceFor(ctx, conv.id) : null; // S1.6 R-S1.6a: สมาชิก seeHistory=false ไม่เห็นข้อเสนอก่อน addedAt
-  return tenantDb({ tenantId: ctx.tenantId }).aiProposal.findMany({
+  const rows = await tenantDb({ tenantId: ctx.tenantId }).aiProposal.findMany({
     where: { conversationId: conv.id, status: "PENDING", expiresAt: { gt: new Date() }, ...(since ? { createdAt: since } : {}) },
     orderBy: { createdAt: "asc" },
   });
+  // H2-R2 (M4) ▸ การ์ด CRM/สมาชิกแสดงเบอร์/อีเมลที่จะบันทึก — เฉพาะคนที่ยืนยันงานนี้ได้ · คนอื่นในห้องได้ฉบับปิด (ทุกจอของห้องผ่านฟังก์ชันนี้) ◂
+  if (!rows.some((r) => /^(crm|member)\./.test(r.kind))) return rows;
+  const [{ actorCanConfirmKind }, { maskedForNonConfirmer }] = await Promise.all([import("./tool-access"), import("./pii-view")]);
+  return rows.map((r) => (actorCanConfirmKind(ctx.actor, r.kind) ? r : maskedForNonConfirmer(r)));
 }
 
 // ── ยกเลิกข้อเสนอ — PENDING→REJECTED เท่านั้น (สถานะอื่น/ไม่พบ → false) ──
@@ -383,7 +394,7 @@ export async function executeProposal(
 
   // CRM C3.4 ▸ รีวิว S2: ใบที่ยังถูก "จองไว้ทำงาน" (`resultNote` = WORKING#<ms> — เนื้อยังไม่มา) ยืนยันไม่ได้ทุก kind ◂
   if (typeof row.resultNote === "string" && row.resultNote.startsWith("WORKING#")) {
-    return { ok: false, note: "ผู้ช่วย AI กำลังเตรียมข้อเสนอนี้อยู่ — รอสักครู่แล้วลองอีกครั้ง" };
+    return { ok: false, note: `${ownAiEnabled() ? "ผู้ช่วย AI " : ""}กำลังเตรียมข้อเสนอนี้อยู่ — รอสักครู่แล้วลองอีกครั้ง` };
   }
   // SEC S3a.1-S1 ▸ R-Z9: ห้องเลขาที่ปิดแล้ว ⇒ ปฏิเสธ (ใบคง PENDING จนหมดอายุ) ◂
   const closedNote = await closedRoomNote(ctx.tenantId, row.conversationId);
@@ -403,6 +414,10 @@ export async function executeProposal(
     });
     return { ok: false, note: "ข้อเสนอนี้หมดอายุแล้ว ลองสั่งใหม่อีกครั้งได้เลย" };
   }
+
+  // H2-R2 (M5) ▸ คำสั่งใน payload ไม่ใช่คำสั่งเดียวกับชื่องาน/สิทธิ์/ชั้นยืนยันของใบ ⇒ ไม่ลงมือ (ตีกลับได้) ◂
+  const mismatch = opKindProblem(row.kind, row.payload);
+  if (mismatch) return { ok: false, note: mismatch };
 
   // ตรวจสิทธิ์ของคนที่กดยืนยัน ณ ตอนนี้ — ไม่ผ่าน = คง PENDING (คนมีสิทธิ์มากดทีหลังได้)
   const access = KIND_ACCESS[row.kind as ProposalKind];
@@ -563,14 +578,22 @@ export async function executeProposalBatch(
   opts?: { confirm2x?: boolean; userId?: string | null; ackCodes?: Record<string, readonly string[]> },
 ): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; items: BatchItemResult[] }> {
   const rows = await listBatchProposals(ctx.tenantId, batchId);
-  if (rows.length === 0) return { ok: false, note: "ไม่พบชุดข้อเสนอนี้", items: [] };
-  const pending = rows.filter((r) => r.status === "PENDING");
+  // H2-R1 (L2) ▸ ใบที่คนกดมองไม่เห็น: ไม่ทำ ไม่คืนสรุป/รหัส/จำนวน · ยังนับเป็น "ยังไม่สำเร็จ" ให้ใบที่ขึ้นกับมัน (ไม่ข้ามลำดับ) ◂
+  const sight = new Map<string, boolean>();
+  for (const r of rows) {
+    const can =
+      (await canConfirmerSeeConversation(ctx.tenantId, m, opts?.userId ?? null, r.conversationId)) &&
+      withinSight(await visibleSinceForUser(ctx.tenantId, m.role, opts?.userId, r.conversationId), r.createdAt);
+    sight.set(r.id, can);
+  }
+  if (![...sight.values()].some(Boolean)) return { ok: false, note: "ไม่พบชุดข้อเสนอนี้", items: [] };
+  const pending = rows.filter((r) => r.status === "PENDING" && sight.get(r.id));
   const irreversible = pending.filter((r) => r.risk === "DESTRUCTIVE");
   if (irreversible.length > 0 && !opts?.confirm2x) {
     return {
       ok: false,
       needsSecondConfirm: true,
-      note: `ชุดนี้มี ${irreversible.length} รายการที่ย้อนกลับไม่ได้ (${irreversible.map((r) => fenceOf(r.payload)?.irreversible?.titleTh ?? r.summary).join(" · ")}) — กดยืนยันทั้งชุดอีกครั้งเพื่อทำจริง`,
+      note: `ชุดนี้มี ${irreversible.length} รายการที่ย้อนกลับไม่ได้ (${irreversible.map((r) => fenceOf(r.payload)?.irreversible?.titleTh ?? summaryHead(r.summary)).join(" · ")}) — กดยืนยันทั้งชุดอีกครั้งเพื่อทำจริง`,
       items: [],
     };
   }
@@ -581,7 +604,12 @@ export async function executeProposalBatch(
   for (const r of rows) {
     const f = fenceOf(r.payload)?.batch;
     const index = f?.index ?? 0;
-    byIndex.set(index, r.summary);
+    if (!sight.get(r.id)) {
+      byIndex.set(index, "รายการที่คุณไม่มีสิทธิ์ดู");
+      if (r.status !== "EXECUTED") notDone.add(index);
+      continue;
+    }
+    byIndex.set(index, summaryHead(r.summary));
     if (r.status !== "PENDING") {
       if (r.status !== "EXECUTED") notDone.add(index);
       items.push({ id: r.id, index, summary: r.summary, ok: r.status === "EXECUTED", note: r.status === "EXECUTED" ? "ทำไปแล้ว" : "ปิดไปแล้ว", skipped: true });
@@ -650,8 +678,10 @@ export async function runKind(
 ): Promise<string> {
   const access = KIND_ACCESS[kind];
   if (!access) throw new Error("ไม่รู้จักประเภทงานนี้");
+  const mismatch = opKindProblem(kind, payload); // H2-R2 (M5) ◂
+  if (mismatch) throw new Error(mismatch);
   // ACC T7c ▸ งานบัญชีไม่มีทางลัดนอกรั้ว: runKind ไม่มีด่านผู้สั่ง/วงเงิน/สองชั้น/คำเตือนของบัญชี ⇒ ปฏิเสธเสมอ (แผนปฏิเสธตั้งแต่ตอนสร้าง — นี่คือด่านสุดท้ายของแถวที่เขียนตรงลงฐาน) ◂
-  if (isAccountKind(kind)) throw new Error("ทำรายการบัญชีผ่านแผนงานไม่ได้ — ให้เลขาเสนอทีละรายการ (หรือเป็นชุดข้อเสนอของบัญชี) แล้วผู้มีสิทธิ์กดยืนยันเอง");
+  if (isAccountKind(kind)) throw new Error("ทำรายการบัญชีผ่านแผนงานไม่ได้ — ให้เสนอทีละรายการ (หรือเป็นชุดข้อเสนอของบัญชี) แล้วผู้มีสิทธิ์กดยืนยันเอง");
   try {
     assertKindAccess(m, kind, access);
   } catch (e) {
@@ -732,7 +762,7 @@ async function accessLevelGate(tenantId: string, kind: string, fallbackModule?: 
     if (fallbackModule && !kindAccessOf(kind)) return levelVerdict(access, fallbackModule, true);
     return kindAllowedByAccess(access, kind);
   } catch {
-    return { ok: false, reason: "ตรวจสิทธิ์ของเลขาไม่ได้ชั่วคราว ลองใหม่อีกครั้ง" };
+    return { ok: false, reason: `ตรวจสิทธิ์ของ${ownAiEnabled() ? "เลขา" : " AI ภายนอก"}ไม่ได้ชั่วคราว ลองใหม่อีกครั้ง` };
   }
 }
 
@@ -836,7 +866,7 @@ async function dispatch(
         sourceModule: "ai",
         refType: "AiProposal",
         refId: proposalId,
-        note: "รับเข้าโดยผู้ช่วย AI",
+        note: `รับเข้าโดย${aiDoerTh()}`,
       },
     );
     return `รับ ${qty} ${item.unitLabel} เข้าคลัง "${item.name}" เรียบร้อยแล้ว`;
@@ -945,7 +975,7 @@ async function dispatch(
         itemId: item.id,
         newQty,
         idempotencyKey: `ai-${proposalId}`, // execute ซ้ำ = กันโดยธรรมชาติ
-        note: p.note ? String(p.note).trim() : "ปรับสต็อกโดยผู้ช่วย AI",
+        note: p.note ? String(p.note).trim() : `ปรับสต็อกโดย${aiDoerTh()}`,
       },
     );
     return `ปรับสต็อก "${item.name}" เป็น ${newQty} ${item.unitLabel} เรียบร้อยแล้ว`;
@@ -1496,7 +1526,7 @@ async function dispatch(
         sourceModule: "AI",
         refType: "AiProposal",
         refId: proposalId,
-        note: p.note ? String(p.note).trim() : "ตัดออกโดยผู้ช่วย AI",
+        note: p.note ? String(p.note).trim() : `ตัดออกโดย${aiDoerTh()}`,
       },
     );
     return `ตัดสินค้า "${item.name}" ออก ${qty} ${item.unitLabel} เรียบร้อยแล้ว`;
@@ -1722,6 +1752,7 @@ async function dispatch(
 // ── SEC S1.12 ▸ chat.send — ข้อความถึงลูกค้าที่คนอนุมัติแล้ว ส่งผ่าน `sendReply` ของโมดูลแชท (ทางเดียวกับทีมพิมพ์ตอบ) ──
 // กติกา (R-K15 · แบบ §5 PDPA · §10 จุดเชื่อม 2):
 //   ผู้ส่ง = คนกดอนุมัติ (ไม่ใช่ผู้สั่ง) · ป้ายผู้ส่งที่ลูกค้าเห็น = "เลขา (ผู้ช่วย AI)" (เดิม "Shark" · 17 พ.ย.) ทับนามแฝงของร้าน (ลูกค้าต้องรู้ว่า AI เขียน)
+//     H1-R1 ▸ สวิตช์ AI ของเราเองปิด: ไม่มีป้าย/ลายเซ็น/meta `ai_*` — ส่งเหมือนพนักงานตอบเอง (senderUserId = คนอนุมัติ · ชื่อที่ลูกค้าเห็น = นามแฝงของร้าน) ◂
 //   เฉพาะผู้ติดต่อที่ผูกสมาชิก/CRM แล้ว (`ChatContact.customerId`) · ห้องต้องยังไม่ปิด · หน้าต่างตอบของช่องทาง (FB/IG/WA) ต้องยังเปิด
 //   ข้อความ ≤ 1,000 ตัวอักษร · ไม่มีไฟล์แนบในรุ่นแรก · `clientMessageId` = id ข้อเสนอ ⇒ ส่งซ้ำ = ไม่ส่งซ้ำ (unique ของแชท)
 //   ป้าย meta คีย์แบน `ai_roomId` `ai_proposalId` `ai_approvedBy` — S1.21 อ่านไปทำป้าย "ส่งโดย Shark · อนุมัติโดย X"
@@ -1748,11 +1779,13 @@ async function dispatchChatSend(
   out?: DispatchOut,
 ): Promise<string> {
   if (!m || !userId) throw new Error("ต้องรู้ตัวผู้กดอนุมัติก่อนจึงจะส่งข้อความถึงลูกค้าได้ — เปิดข้อเสนอจากแอปแล้วกดอนุมัติอีกครั้ง");
+  const ownAi = ownAiEnabled(); // H1-R1 ▸ ปิด = ส่งในนามร้านโดยคนที่อนุมัติ เหมือนพนักงานตอบเอง (ไม่มีชื่อ/ลายเซ็น/ป้ายของเลขา) ◂
+  const again = ownAi ? "สั่งเลขาใหม่อีกครั้ง" : "เสนอรายการใหม่อีกครั้ง";
   const conversationId = typeof payload.conversationId === "string" ? payload.conversationId.trim() : "";
   const body = typeof payload.body === "string" ? payload.body.trim() : "";
-  if (!conversationId) throw new Error("ข้อเสนอนี้ไม่ได้ระบุห้องแชทลูกค้า — สั่งเลขาใหม่อีกครั้ง");
-  if (!body) throw new Error("ข้อความถึงลูกค้าว่างอยู่ — สั่งเลขาเขียนข้อความใหม่");
-  if (body.length > CHAT_SEND_BODY_MAX) throw new Error(`ข้อความถึงลูกค้ายาวเกิน ${CHAT_SEND_BODY_MAX.toLocaleString("th-TH")} ตัวอักษร — ให้เลขาย่อข้อความแล้วเสนอใหม่`);
+  if (!conversationId) throw new Error(`ข้อเสนอนี้ไม่ได้ระบุห้องแชทลูกค้า — ${again}`);
+  if (!body) throw new Error(ownAi ? "ข้อความถึงลูกค้าว่างอยู่ — สั่งเลขาเขียนข้อความใหม่" : `ข้อความถึงลูกค้าว่างอยู่ — ${again}`);
+  if (body.length > chatSendBodyMax()) throw new Error(`ข้อความถึงลูกค้ายาวเกิน ${chatSendBodyMax().toLocaleString("th-TH")} ตัวอักษร — ${ownAi ? "ให้เลขาย่อข้อความแล้วเสนอใหม่" : "ย่อข้อความแล้วเสนอใหม่"}`);
   const conv = await prisma.chatConversation.findFirst({
     where: { id: conversationId, tenantId },
     select: { id: true, systemId: true, contactId: true, channel: true, status: true, replyWindowExpiresAt: true, contact: { select: { customerId: true, displayName: true } } },
@@ -1761,7 +1794,7 @@ async function dispatchChatSend(
     throw new Error("ไม่พบห้องแชทลูกค้านี้ (อาจถูกลบไปแล้ว)");
   }
   if (typeof payload.contactId === "string" && payload.contactId !== "" && payload.contactId !== conv.contactId) {
-    throw new Error("ลูกค้าในข้อเสนอไม่ตรงกับห้องแชท — สั่งเลขาใหม่อีกครั้ง");
+    throw new Error(`ลูกค้าในข้อเสนอไม่ตรงกับห้องแชท — ${again}`);
   }
   if (!conv.contact.customerId) throw new Error("ส่งได้เฉพาะลูกค้าที่ผูกกับสมาชิก/CRM แล้ว — ผูกลูกค้ารายนี้ในห้องแชทก่อน แล้วค่อยสั่งใหม่");
   if (conv.status === "RESOLVED") throw new Error("ห้องแชทนี้ปิดไปแล้ว จึงยังส่งข้อความไม่ได้ — เปิดห้องใหม่จากหน้าแชทลูกค้าก่อน");
@@ -1781,23 +1814,24 @@ async function dispatchChatSend(
     systemId: conv.systemId,
     conversationId: conv.id,
     senderUserId: userId,
-    senderName: CHAT_SEND_SENDER_NAME,
-    body: `${body}${docLine}${CHAT_SEND_SIGNATURE}`, // R-S1.12c ◂
+    ...(ownAi ? { senderName: CHAT_SEND_SENDER_NAME } : {}),
+    body: `${body}${docLine}${chatSendSignature()}`, // R-S1.12c ◂
     unitAccess: m.role === "OWNER" ? ["*"] : m.unitAccess,
-    meta: { ...(room ? { ai_roomId: room.id } : {}), ai_proposalId: proposalId, ai_approvedBy: userId },
+    // H1-R1 ▸ ปิด: คีย์คนละชุดกับ `ai_*` (จอทีมอ่าน `ai_proposalId` เป็น "ส่งโดยเลขา") — ยังตามรอยถึงข้อเสนอและคนอนุมัติได้ ◂
+    meta: ownAi ? { ...(room ? { ai_roomId: room.id } : {}), ai_proposalId: proposalId, ai_approvedBy: userId } : { ext_proposalId: proposalId, ext_approvedBy: userId },
     clientMessageId: chatSendClientMessageId(proposalId), // R-S1.12e ◂
   });
   if (!res.ok) {
     // SEC S3a.5 R-Z62 ▸ ออกใบไปแล้วในการอนุมัตินี้แต่ส่งข้อความล้ม ⇒ บอกให้ชัดว่าใบถูกออกแล้ว (ข้อเสนอใหม่จะไม่ออกซ้ำ) ◂
     const why = res.reason ? `: ${res.reason}` : "";
-    throw new Error(quote?.issuedNo ? `ออกใบ ${quote.issuedNo} แล้ว แต่ส่งข้อความถึงลูกค้าไม่สำเร็จ${why} — สั่งเลขาส่งใหม่ได้ (ใบจะไม่ถูกออกซ้ำ)` : `ส่งข้อความถึงลูกค้าไม่สำเร็จ${why}`);
+    throw new Error(quote?.issuedNo ? `ออกใบ ${quote.issuedNo} แล้ว แต่ส่งข้อความถึงลูกค้าไม่สำเร็จ${why} — ${ownAi ? "สั่งเลขาส่งใหม่ได้" : "เสนอส่งใหม่ได้"} (ใบจะไม่ถูกออกซ้ำ)` : `ส่งข้อความถึงลูกค้าไม่สำเร็จ${why}`);
   }
   // SEC S1.8 (R-S1.8a) ▸ log ชี้แถวข้อความที่ส่งจริง (ซ้ำ = แถวเดิม) · ไม่อยู่ใน UNDOABLE_KINDS ⇒ undoableUntil null ◂
   if (out && res.messageId) out.entity = { type: "chat.message", id: res.messageId };
   const { channelSentenceLabel } = await import("@/lib/modules/chat/channel-icon");
   const who = conv.contact.displayName?.trim() || "ลูกค้า";
   if (res.duplicate) return `ข้อความนี้ส่งถึง ${who} ไปแล้ว — ไม่ส่งซ้ำ`;
-  return `ส่งถึง ${who} ทาง ${channelSentenceLabel(conv.channel)} แล้ว (ลงชื่อ "เลขา (ผู้ช่วย AI)")`;
+  return `ส่งถึง ${who} ทาง ${channelSentenceLabel(conv.channel)} แล้ว${ownAi ? ' (ลงชื่อ "เลขา (ผู้ช่วย AI)")' : ""}`;
 }
 
 /** SEC S3a.1-R2 ▸ R-Z45: documentId ที่ข้อเสนอ chat.send อ้าง (`refs.documentId`) — ไม่มี = null */
@@ -1840,7 +1874,7 @@ async function resolveQuoteDoc(tenantId: string, conversationId: string, payload
   if (explicit) {
     if (!(await docLoggedInConversation(tenantId, conversationId, explicit))) throw new ChatSendNotReady(QUOTE_NOT_IN_ROOM_NOTE);
     row = await prisma.accountDocument.findFirst({ where: { id: explicit, tenantId }, select });
-    if (!row) throw new ChatSendNotReady("ไม่พบเอกสารที่ข้อความนี้อ้างถึง — สั่งเลขาใหม่อีกครั้ง");
+    if (!row) throw new ChatSendNotReady(ownAiEnabled() ? "ไม่พบเอกสารที่ข้อความนี้อ้างถึง — สั่งเลขาใหม่อีกครั้ง" : "ไม่พบเอกสารที่ข้อความนี้อ้างถึง — ให้เสนอใหม่อีกครั้ง");
   } else {
     const approved = await tenantDb({ tenantId }).aiProposal.findFirst({
       where: { conversationId, kind: "account.documents.create", status: "EXECUTED" },
@@ -1975,7 +2009,7 @@ async function dispatchBookingRefundDeposit(tenantId: string, payload: Record<st
   if (!appointmentId) throw new Error("ต้องระบุนัดหมายที่จะคืนมัดจำ");
   const appt = await prisma.appointment.findFirst({ where: { tenantId, id: appointmentId }, select: { unitId: true } });
   if (!appt) throw new Error("ไม่พบนัดหมายนี้");
-  const reason = typeof payload.reason === "string" && payload.reason.trim() ? payload.reason.trim() : "คืนมัดจำตามที่อนุมัติผ่านเลขา";
+  const reason = typeof payload.reason === "string" && payload.reason.trim() ? payload.reason.trim() : (ownAiEnabled() ? "คืนมัดจำตามที่อนุมัติผ่านเลขา" : "คืนมัดจำตามข้อเสนอที่อนุมัติแล้ว");
   const { refundDepositByShop } = await import("@/lib/modules/booking/deposit");
   const r = await refundDepositByShop({ tenantId, actorUserId: userId }, { unitId: appt.unitId, appointmentId, reason });
   if (r.ok === false) throw new Error(r.reason);

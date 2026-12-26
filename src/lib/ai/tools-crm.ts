@@ -13,7 +13,7 @@
 
 import { crmApi } from "@/lib/modules/crm";
 import { createProposal, type ProposalKind } from "./proposals";
-import { summaryHead } from "./summary-head";
+import { headForCaller } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { actorProblem, aiActorMembership, aiActorUserId, keyPermissions } from "./actor";
 import { hrHiddenFrom } from "./tools-hr"; // HRAPI-INT-3 (X1) ◂
@@ -53,7 +53,7 @@ export function crmTools(): AiTool[] {
         { tenantId: ctx.tenantId },
         { conversationId: ctx.conversationId, kind: outcome.kind as ProposalKind, summary: outcome.summary, payload: outcome.payload },
       );
-      return JSON.stringify({ proposalId: p.id, summary: summaryHead(outcome.summary), waiting: pendingConfirmation });
+      return JSON.stringify({ proposalId: p.id, summary: headForCaller(ctx, outcome), waiting: pendingConfirmation });
     },
     };
   });

@@ -5,6 +5,7 @@
 //   ในบทสนทนาของผู้ใช้ (หัวข้อคงที่ต่อเรื่อง) แล้วให้จอเปิดแผงผู้ช่วยดูการ์ด — ไม่มีอะไรลงบัญชีจนกว่าคนกดยืนยัน
 
 import { requireTenant } from "@/lib/core/context";
+import { ownAiEnabled, OWN_AI_OFF_TH } from "@/lib/core/own-ai"; // H2 ◂
 import { tenantDb } from "@/lib/core/db";
 import { assertCan } from "@/lib/core/rbac";
 import { aiMemberActor } from "./actor";
@@ -30,6 +31,7 @@ async function conversationFor(tenantId: string, actor: ReturnType<typeof aiMemb
 
 async function propose(systemId: string, tool: string, args: Record<string, unknown>, title: string): Promise<ScreenProposeResult> {
   const auth = await requireTenant();
+  if (!ownAiEnabled()) return { ok: false, note: OWN_AI_OFF_TH }; // H2 ▸ ปุ่ม "ให้เลขาทำ" ไม่มีบนจอแล้ว — ยิงตรงก็ไม่สร้างข้อเสนอ ◂
   assertCan({ role: auth.active.role, unitAccess: auth.active.unitAccess as string[], permissions: auth.active.permissions as Record<string, unknown> }, { module: "ai", action: "ai.chat.send" });
   const tenantId = auth.active.tenantId;
   const sys = await tenantDb({ tenantId }).appSystem.findFirst({ where: { id: systemId, type: "ACCOUNT" }, select: { id: true } });

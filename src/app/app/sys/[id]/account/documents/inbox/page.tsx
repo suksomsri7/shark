@@ -3,6 +3,7 @@
 // ไฟล์ที่ "ยังไม่ผูกเอกสาร" จาก 4 ทาง (อัปโหลด · อีเมล inbox@ · แชท/LINE · แอปถ่ายบิล) มาอยู่ที่นี่
 // พร้อมผลอ่านของ AI แล้วจบงานได้ใน 1 คลิก: สร้างบันทึกค่าใช้จ่าย / แนบกับเอกสารที่มี / ไม่ใช่เอกสารบัญชี
 // ข้อมูลมาจาก `listAttachmentsPaged` ตัวเดียวกับคลังเอกสาร (tab=unlinked) ตามที่ BLUEPRINT สั่ง
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import Link from "next/link";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
 import {
@@ -93,7 +94,7 @@ export default async function InboxPage({
           // g20 (มือถือ) ไม่มีปุ่มบนหัวเลย — ใช้ปุ่ม "ถ่ายบิล/อัปโหลดจากเครื่อง" เต็มความกว้างแทน
           // และการอ่านด้วย AI ทำได้จากปุ่มบนการ์ดแต่ละใบอยู่แล้ว ⇒ ซ่อนทั้งคู่บนจอแคบ
           <div className="hidden items-center gap-2 md:flex">
-            <InboxReadAllButton systemId={systemId} unreadCount={stats.unreadCount} />
+            {ownAiEnabled() && <InboxReadAllButton systemId={systemId} unreadCount={stats.unreadCount} />}
             <Link href={buildHref(pathname, spForHref, { upload: "1" })} className="btn btn-primary inline-flex items-center gap-1.5" data-testid="inbox-upload-btn">
               <AccountIcon name="upload" className="h-4 w-4" />
               อัปโหลด

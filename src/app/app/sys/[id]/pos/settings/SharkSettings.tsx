@@ -30,6 +30,7 @@ import { EtaxProviderSheet as EtaxProviderView, type EtaxProviderOption } from "
 import { getPosAiSettingsAction, updatePosAiSettingsAction } from "@/lib/modules/pos/ai-settings-actions";
 import type { PosAiSettings } from "@/lib/modules/pos/settings-shared";
 import { AiBriefSettings, type AiManagerOption } from "./AiBriefSheet";
+import { useOwnAi } from "@/lib/ui/own-ai-context"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 // POS P3.7U ▸ CD-P37U-2/3: การ์ดแชท — สวิตช์ 4 ตัวของเจ้าของร้าน + แผ่นชนิดสถานะ/พักบอท · คนอื่นอ่านอย่างเดียว · ค่าตั้งเริ่มจากหน้า server (posChatSettings) ◂
 import type { PosChatSettings } from "@/lib/modules/pos/chat-link-shared";
 import { ChatSettingsRows } from "./ChatSettingsCard";
@@ -87,6 +88,7 @@ function IconTile({ icon, accent }: { icon: RegisterIconName; accent?: boolean }
 }
 
 export function SharkSettings({ systemId, unitId, storefront, pay, canAddSystem, canManageChannels = false, canAcceptOrders = false, offline = null /* POS P3.4U ◂ */, ai = null /* POS P3.9U ◂ */, chat = null /* POS P3.7U ◂ */, etax = null /* POS P3-SKEL U ◂ */ }: Props) {
+  const ownAi = useOwnAi(); // H2 ◂
   const [etaxOpen, setEtaxOpen] = useState(false); // POS P3-SKEL U ▸ CD-SKELU-8 ◂
   const t = useTranslations("pos.settings");
   const tk = useTranslations("pos.settings.shark");
@@ -123,7 +125,7 @@ export function SharkSettings({ systemId, unitId, storefront, pay, canAddSystem,
       .catch(() => setReceipt(null));
   }, [load, systemId, unitId]);
   // POS P3.9U ▸ มติ 4 ◂
-  const aiOwner = ai?.isOwner === true;
+  const aiOwner = ownAi && ai?.isOwner === true;
   useEffect(() => {
     if (!aiOwner) return;
     void getPosAiSettingsAction(systemId)
@@ -422,7 +424,7 @@ export function SharkSettings({ systemId, unitId, storefront, pay, canAddSystem,
         <p className="text-[14px] text-[color:var(--color-muted)]">{t("loading")}</p>
       ) : (
         <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 md:gap-5 xl:grid-cols-3 xl:gap-[23px]">
-          {data.cards.map(card)}
+          {data.cards.filter((c) => ownAi || c.code !== "AI").map(card)}
           {receiptCard}
           <OfflineCard live={offline} /* POS P3.4U ▸ มติ 10 ◂ */ />
         </div>

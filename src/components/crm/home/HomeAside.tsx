@@ -46,7 +46,8 @@ export function HomeAside({
   stale,
   atRisk,
 }: {
-  ai: { staleCount: number; hotCount: number; hotThreshold: number };
+  /** null = AI ของเราเองปิด (H2) ⇒ ไม่มีการ์ดผู้ช่วย */
+  ai: { staleCount: number; hotCount: number; hotThreshold: number } | null;
   /** CRM C3.4 ▸ แผงดีลเสี่ยง (client component จาก `components/crm/ai`) — ไม่ส่ง = ปุ่มปิดแบบเดิม ◂ */
   atRisk?: ReactNode;
   sources: HomeSourceView[];
@@ -55,7 +56,8 @@ export function HomeAside({
   stale: { count: number; satang: number; href: string } | null;
 }) {
   return (
-    <aside className="flex min-w-0 flex-col gap-4" aria-label="ผู้ช่วยและที่มา lead">
+    <aside className="flex min-w-0 flex-col gap-4" aria-label={ai ? "ผู้ช่วยและที่มา lead" : "ที่มา lead"}>
+      {ai && (
       <section className="card flex min-w-0 flex-col gap-1 p-4">
         <h2 className="flex items-center gap-2 text-base font-semibold">
           <Svg d={SPARK} />
@@ -87,6 +89,7 @@ export function HomeAside({
         </ul>
         <p className={`text-xs ${muted}`}>{atRisk ? "ร่างอีเมลและสรุป lead ร้อนของหน้าแรกกำลังจะเปิดใช้ — ใช้ปุ่มผู้ช่วยในหน้าดีลและผู้ติดต่อได้แล้ววันนี้" : "ผู้ช่วย AI ของหน้าแรกกำลังจะเปิดใช้ — ปุ่มจะกดได้เมื่อพร้อม"}</p>
       </section>
+      )}
       {/* CRM C3.4 ▸ แผง "ดีลไหนเสี่ยงเดือนนี้" (client) — ส่งมาจาก crm/home.tsx เป็นช่อง ◂ */}
       {atRisk}
 

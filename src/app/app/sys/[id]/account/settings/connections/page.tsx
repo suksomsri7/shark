@@ -62,7 +62,7 @@ export default async function AccountConnectionsSettingsPage({
 }) {
   const { id } = await params;
   const { s: subRaw } = await searchParams;
-  const { tenantId, systemId, sys } = await requireAccountPage(id, "account.settings.manage");
+  const { auth, tenantId, systemId, sys, userId } = await requireAccountPage(id, "account.settings.manage");
   const base = `/app/sys/${id}/account`;
   const ctx = { tenantId, systemId };
 
@@ -103,7 +103,7 @@ export default async function AccountConnectionsSettingsPage({
     sub === "api" && keys.length
       ? new Set((await prisma.apiKey.findMany({ where: { tenantId, id: { in: keys.map((k) => k.id) }, mcpEnabledAt: { not: null } }, select: { id: true } })).map((k) => k.id))
       : new Set<string>();
-  const mcpPending = sub === "api" ? await pendingExternalProposals(tenantId, systemId) : [];
+  const mcpPending = sub === "api" ? await pendingExternalProposals({ userId, membership: { role: auth.active.role } }, tenantId, systemId) : { count: 0, hidden: false, items: [] };
   const origin = await publicOrigin().catch(() => "");
   const systemNameById = new Map<string, string>([[systemId, sys.name], ...otherSystems.map((x) => [x.id, x.name] as const)]);
 
@@ -165,7 +165,9 @@ export default async function AccountConnectionsSettingsPage({
             systemId={systemId}
             endpoint={`${origin}/api/v1/account/mcp`}
             keys={keys.filter((k) => k.systemId === systemId).map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, revoked: !!k.revokedAt, enabled: mcpOn.has(k.id), scopesCount: k.scopes.length }))}
-            pending={mcpPending.map((p) => ({ id: p.id, summary: p.summary, keyName: p.keyName, createdAt: formatDateTh(p.createdAt), destructive: p.risk === "DESTRUCTIVE" }))}
+            pendingCount={mcpPending.count}
+            pendingHidden={mcpPending.hidden}
+            pending={mcpPending.items.map((p) => ({ id: p.id, summary: p.summary, keyName: p.keyName, createdAt: formatDateTh(p.createdAt), destructive: p.risk === "DESTRUCTIVE" }))}
             setMcp={setKeyMcpAction}
           />
         ) : undefined

@@ -5,6 +5,7 @@
 //      กิจการที่ 2–3 ไปห้องแรก /secretary/room/<roomId> ถ้าเซิร์ฟเวอร์เปิดให้ ไม่งั้น /secretary
 //   เข้าจาก BusinessSwitcherSheet "+ เพิ่มกิจการ" (S2.1) และจากยามหน้าประตูหลังสมัครใหม่ที่ยังไม่มีร้าน (RESOLUTIONS R-S2.12a · ธงสลับในใบนี้)
 //   ผู้ที่มีคำเชิญค้างถึงเบอร์ตัวเอง เห็นการ์ด "คุณได้รับคำเชิญจาก <ร้าน>" ด้านบน (R-S1.25b · กดรับแทนการสร้างร้านใหม่)
+import { getOwnAi, secretaryHomeNow, useOwnAi } from "@/src/lib/own-ai";
 import { useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
@@ -37,6 +38,7 @@ const PRESET: Record<TenantType, string[]> = {
 };
 
 export default function BusinessNewScreen() {
+  const ownAi = useOwnAi();
   const { c } = useTheme();
   const t = useT();
   const router = useRouter();
@@ -58,7 +60,7 @@ export default function BusinessNewScreen() {
   const toggle = (s: string) =>
     setSystems((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : cur.length >= TENANT_SYSTEMS_MAX ? cur : [...cur, s]));
 
-  const close = () => (router.canGoBack() ? router.back() : router.replace("/secretary"));
+  const close = () => (router.canGoBack() ? router.back() : router.replace(secretaryHomeNow()));
 
   const submit = async () => {
     if (!nameOk || busyRef.current) return;
@@ -71,7 +73,10 @@ export default function BusinessNewScreen() {
       await switchTenant(r.tenant.id);
       resetSecretaryMe();
       // กิจการแรกของบัญชี = ตั้งชื่อเลขาก่อน (C1 ครั้งเดียว · ธงหลังสมัครหมดหน้าที่) · กิจการถัดไป = ห้องแรกที่เลขาเปิดให้
-      if (first) {
+      if (!getOwnAi()) {
+        if (first) clearSignedUp();
+        router.replace("/"); // ใบ H3: AI ของเราปิด = ไม่มีห้องเลขา/ตั้งชื่อเลขา
+      } else if (first) {
         clearSignedUp();
         router.replace("/secretary/onboarding/name");
       } else if (r.room?.roomId) router.replace(`/secretary/room/${r.room.roomId}`);
@@ -144,7 +149,7 @@ export default function BusinessNewScreen() {
         </View>
         <Text style={[styles.hint, { color: c.textMuted }]}>{t("biz.systemsMax", { n: TENANT_SYSTEMS_MAX, k: systems.length })}</Text>
         <Text testID="biz-new-explain" style={[styles.explain, { color: c.textMuted }]}>
-          {t("biz.explain")}
+          {t(ownAi ? "biz.explain" : "ownai.biz.explain")}
         </Text>
         {first ? (
           // R-S2.21d: สมัครใหม่ยังไม่มีกิจการ = ทางออกเดียวของจอนี้

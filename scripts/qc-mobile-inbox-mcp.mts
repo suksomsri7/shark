@@ -37,6 +37,7 @@
 // Run: bash scripts/iso.sh bash -c "set -a; . ./.env.qc.local; set +a; SHARK_AI_MOCK=1 bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-mobile-inbox-mcp.mts"
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
+process.env.SHARK_AI_MOCK = "1"; // C1b ใช้โมเดลจำลองเสมอ — เดิมขึ้นกับคนรันตั้งค่าให้ (ไม่ตั้ง = ไม่มีผู้ให้บริการ ⇒ แดงโดยไม่เกี่ยวกับโค้ด)
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
 accEnv.loadQcEnv();
 const { prisma } = await import("@/lib/core/db");
@@ -57,6 +58,18 @@ const R = {
   conv: (await import("../src/app/api/mobile/conversations/[id]/route.ts" as string)) as Any,
   legacyPlanConfirm: (await import("../src/app/api/mobile/plans/confirm/route.ts" as string)) as Any,
   edit: (await import("../src/app/api/mobile/secretary/proposals/[id]/edit/route.ts" as string)) as Any,
+};
+// H1 ▸ ข้อที่ตรวจประตูแชท AI ของเราเอง (C1 · C2) รันโดยเปิดสวิตช์เฉพาะคำขอนั้น — ข้ออื่นทั้งชุดรันเมื่อสวิตช์ปิด (ค่าเริ่มต้น) ◂
+const sendOn = async (r: Request): Promise<Response> => {
+  const keep = process.env.LEKHA_OWN_AI;
+  process.env.LEKHA_OWN_AI = "1";
+  try {
+    const res = (await R.send.POST(r)) as Response;
+    return new Response(await res.text(), { status: res.status, headers: res.headers });
+  } finally {
+    if (keep === undefined) delete process.env.LEKHA_OWN_AI;
+    else process.env.LEKHA_OWN_AI = keep;
+  }
 };
 type Sev = "CRITICAL" | "MAJOR" | "MINOR";
 const cks: { id: string; ok: boolean; sev: Sev }[] = [];
@@ -287,15 +300,15 @@ try {
 
   // C1 · ส่งข้อความเข้าห้องของคีย์ = 409 · ห้องปกติยังส่งได้
   const msgs0 = await P.aiMessage.count({ where: { tenantId: tid, conversationId: keyConv } });
-  const sr = await R.send.POST(req(owner, "POST", { conversationId: keyConv, text: "QC ทดสอบส่งเข้าห้องของคีย์" }));
+  const sr = await sendOn(req(owner, "POST", { conversationId: keyConv, text: "QC ทดสอบส่งเข้าห้องของคีย์" }));
   const sj = (await sr.json().catch(() => ({}))) as Any;
   const msgs1 = await P.aiMessage.count({ where: { tenantId: tid, conversationId: keyConv } });
   const sysConv = `s~qcjob~${TAG}`;
-  const sr2 = await R.send.POST(req(owner, "POST", { conversationId: sysConv, text: "QC งานภายใน" }));
+  const sr2 = await sendOn(req(owner, "POST", { conversationId: sysConv, text: "QC งานภายใน" }));
   await sr2.text().catch(() => "");
   chk("C1a", "เจ้าของส่งเข้าห้องของคีย์ = 409 system_room + ข้อความไทย · ไม่มีข้อความถูกเก็บ · ห้องงานภายใน s~ = 409", sr.status === 409 && sj.error === "system_room" && /ดูได้อย่างเดียว/.test(sj.message ?? "") && msgs0 === msgs1 && sr2.status === 409, "409", `${sr.status} ${JSON.stringify(sj).slice(0, 120)} ${msgs0}->${msgs1} s~=${sr2.status}`);
   const own0 = await P.aiMessage.count({ where: { tenantId: tid, conversationId: ownConv } });
-  const sr3 = await R.send.POST(req(owner, "POST", { conversationId: ownConv, text: "QC ห้องปกติ" }));
+  const sr3 = await sendOn(req(owner, "POST", { conversationId: ownConv, text: "QC ห้องปกติ" }));
   const body3 = await sr3.text();
   const own1 = await P.aiMessage.count({ where: { tenantId: tid, conversationId: ownConv } });
   chk("C1b", "ห้องปกติของตัวเองยังส่งได้ (200 SSE · ข้อความถูกเก็บ)", sr3.status === 200 && own1 > own0 && !/system_room/.test(body3), "200", `${sr3.status} ${own0}->${own1} ${body3.replace(/\s+/g, " ").slice(0, 120)}`, "MAJOR");
@@ -542,7 +555,7 @@ try {
   chk("LC1b", "POST /api/mobile/plans/confirm: แผนในห้องปกติ ไม่มี seenFull = needsFullView ยัง PENDING", lc1o.ok === false && lc1o.needsFullView === true && (await planStatus(planLegacyOwn.id)) === "PENDING", "refused", JSON.stringify(lc1o).slice(0, 200));
 
   // ═══ รอบแก้ 22 ธ.ค. · ห้องของแอปที่เชื่อม OAuth ดูอย่างเดียว ═══
-  const sendTo = (conversationId: string) => R.send.POST(req(owner, "POST", { conversationId, text: "QC ลองพิมพ์ต่อ" }, "http://qc.invalid/api/mobile/chat/send"));
+  const sendTo = (conversationId: string) => sendOn(req(owner, "POST", { conversationId, text: "QC ลองพิมพ์ต่อ" }, "http://qc.invalid/api/mobile/chat/send"));
   const g0 = await P.aiMessage.count({ where: { conversationId: { in: [gOk.conv, gRev.conv] } } });
   const gs1 = await sendTo(gOk.conv);
   const gs1j = (await gs1.json()) as Any;
@@ -581,6 +594,7 @@ try {
   const actor = aiMemberActor(tid, owner.id, { role: "OWNER", unitAccess: ["*"], permissions: {} });
   const tool = async (name: string, args: unknown) => JSON.parse(await runTool({ tenantId: tid, actor, conversationId: gOk.conv }, name, args)) as Any;
   const tShort = await tool("kb_create_article", { title: "QC T1 สั้น", body: "เนื้อหาสั้น QC", category: "ทั่วไป" });
+  const { cardText } = (await import("../src/lib/core/card-text.ts" as string)) as { cardText: (v: unknown) => string };
   const okBody = `${[1, 2, 3, 4, 5].map(para).join("\n\n")}\n\nQC-END-OF-TEXT`;
   const tLong = await tool("kb_create_article", { title: "QC T1 ยาว", body: okBody });
   const tOver = await tool("kb_create_article", { title: "QC T1 เกิน", body: "ก".repeat(1501) });
@@ -588,7 +602,7 @@ try {
   const tTel = [await tool("kb_create_article", { title: "QC T1 เบอร์", body: "ติดต่อคุณสมชาย โทร 081-234-5678" }), await tool("kb_create_article", { title: "ส่งที่ somchai@example.com", body: "x" }), await tool("kb_create_article", { title: "QC T1 หมวด", body: "x", category: "0812345678" })];
   chk("T1c", "เพิ่มบทความ: เกิน 1,500 ตัวอักษร = ปฏิเสธบอกให้แยก · พอดี 1,500 = เสนอได้ · ข้อมูลติดต่อในหัวข้อ/เนื้อหา/หมวด = ปฏิเสธ (แบบเดียวกับแก้บทความ)", /แยกเป็นหลายบทความ/.test(tOver.error ?? "") && !tOver.proposalId && !!tMax.proposalId && tTel.every((x) => !!x.error && !x.proposalId), "ปฏิเสธ", JSON.stringify([tOver, tMax.proposalId, tTel]).slice(0, 400));
   const tLongRow = await P.aiProposal.findUnique({ where: { id: tLong.proposalId }, select: { summary: true } });
-  chk("T1d", "คำตอบถึงโมเดล = หัวสั้นบรรทัดเดียว (≤200) · ข้อเสนอเก็บสรุปเต็ม", tLong.summary === 'เพิ่มบทความ "QC T1 ยาว" เข้าคลังความรู้' && tLongRow?.summary.includes(okBody), "หัวสั้น", JSON.stringify(tLong).slice(0, 300), "MAJOR");
+  chk("T1d", "คำตอบถึงโมเดล = หัวสั้นบรรทัดเดียว (≤200) · ข้อเสนอเก็บสรุปเต็ม", tLong.summary === 'เพิ่มบทความ "QC T1 ยาว" เข้าคลังความรู้' && tLongRow?.summary.includes(cardText(okBody)) /* ORACLE-EDIT (H2-R2 M1): เนื้อหาจากผู้เรียกครบทุกตัวอักษร แต่การขึ้นบรรทัดแสดงเป็น " ⏎ " (กันปลอมบรรทัดของเซิร์ฟเวอร์) ◂ */, "หัวสั้น", JSON.stringify(tLong).slice(0, 300), "MAJOR");
   const artT = await P.kbArticle.findFirst({ where: { tenantId: tid, title: "QC LC2 ปกติ" }, select: { id: true } });
   const tUpd = await tool("kb_update_article", { articleId: artT.id, body: `${para(1)}\n${para(2)}\nQC-UPD-END` });
   const ibT = (await (await R.inbox.GET(req(owner, "GET", undefined, `http://qc.invalid/api/mobile/secretary/inbox?tenantId=${tid}&take=100`))).json()) as Any;

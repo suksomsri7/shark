@@ -3,6 +3,8 @@
 // ไม่มี key = คืน null (ชั้นบนแจ้งสุภาพ) · SHARK_AI_MOCK=1 = MockProvider (oracle/dev)
 // AI_PROVIDER=anthropic = เรียก Anthropic ตรงด้วย SHARK_ANTHROPIC_KEY (คีย์ชื่อ "shark" เท่านั้น) · ปริยาย = OpenRouter
 
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1 ◂
+
 // นิยาม tool ที่ยื่นให้ LLM (JSON Schema ของ arguments) — ฝั่ง OpenAI-compatible
 export type AiToolDef = { name: string; description: string; parameters: object };
 // การเรียกเครื่องมือที่ LLM ขอ (args = อาร์กิวเมนต์ที่ parse แล้ว — เพี้ยน = {})
@@ -455,11 +457,13 @@ export class AnthropicProvider implements AiProvider {
 
 /**
  * เลือก provider จาก env ตาม tier (routing ชั้นที่ 2) — null = ยังไม่เปิดใช้ (ห้าม throw)
+ * - LEKHA_OWN_AI ไม่ใช่ "1" → null เสมอ (core/own-ai.ts)
  * - SHARK_AI_MODEL ตั้งไว้ → ใช้ตัวนั้นเสมอ (เจ้าของบังคับ — สอดคล้อง pickModel)
  * - ไม่งั้นใช้ constant ตาม tier · ไม่ส่ง tier = smart
  * - AI_PROVIDER=anthropic → AnthropicProvider (id ตรงจาก toAnthropicModelId) · อื่น ๆ = OpenRouter ทางเดิม
  */
 export function resolveProvider(tier: "fast" | "smart" = "smart"): AiProvider | null {
+  if (!ownAiEnabled()) return null; // H1 ▸ สวิตช์ AI ของเราเองปิด (ค่าเริ่มต้น) = ไม่มีผู้ให้บริการ — ก่อนทุกกรณี รวม SHARK_AI_MOCK ◂
   if (process.env.SHARK_AI_MOCK === "1") return new MockProvider();
   // S1.20: AI_PROVIDER=anthropic ⇒ ต้องมี SHARK_ANTHROPIC_KEY (ไม่มี = null · ไม่ตกไป OpenRouter)
   if (process.env.AI_PROVIDER === "anthropic") {

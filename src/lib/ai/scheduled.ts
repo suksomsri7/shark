@@ -238,6 +238,8 @@ export async function runScheduledTasks(
     post?: PushPost;
     /** SEC S3a.1-S1 R-Z6: มี = ผู้เรียกรับ jobId ของห้องงานประจำไปรันเอง (route hourly · `after()`) · ไม่มี = รัน worker หลังลูป */
     deferRoomJobs?: (jobIds: string[]) => void;
+    /** H1-R1: เฉพาะร้านเหล่านี้ (ข้อสอบ) · ไม่ส่ง = ทุกร้านเหมือนเดิม */
+    tenantIds?: string[];
   },
 ): Promise<number> {
   // งานประจำ = สรุป/อ่าน → tier "fast" (haiku) ประหยัด · ไม่มี provider (ยังไม่เปิด AI) = ข้ามเงียบ ๆ
@@ -251,18 +253,20 @@ export async function runScheduledTasks(
   // SEC S3a.1-S1 ▸ R-Z6: งานของคนตั้ง = ชั่วโมงไทย ≥ hourBkk (ตามหลังได้) · แถวเดิม (ไม่มีเจ้าของ) = ชั่วโมงตรงตัวเหมือนเดิม ◂
   // SEC S3a.1-S2 ▸ R-Z31 (RC2 MAJOR-1): สอง query แยกกลุ่ม · take ต่อกลุ่ม · งานของคนตั้งกรอง "วันที่ต้องรัน" ใน SQL ก่อน take
   //   (DAILY/null ∨ WEEKLY ∧ days มีวันในสัปดาห์ไทย ∨ MONTHLY ∧ days มีวันที่ไทย) — งานที่ไม่ถึงวันไม่กินที่ของงานที่ถึงวัน · เต็ม take = logOps ◂
+  const inTenants = deps?.tenantIds ? { tenantId: { in: deps.tenantIds } } : {};
   const notToday = { OR: [{ lastRunDay: null }, { lastRunDay: { not: today } }] };
   const p = bkkParts(now);
   const dow = new Date(Date.UTC(p.y, p.mo, p.day)).getUTCDay();
   const [legacy, owned] = await Promise.all([
     prisma.aiScheduledTask.findMany({
-      where: { active: true, ownerUserId: null, hourBkk, ...notToday },
+      where: { active: true, ownerUserId: null, hourBkk, ...notToday, ...inTenants },
       orderBy: { createdAt: "asc" },
       take: MAX_TENANT_TASKS_PER_RUN,
     }),
     prisma.aiScheduledTask.findMany({
       where: {
         active: true,
+        ...inTenants,
         ownerUserId: { not: null },
         hourBkk: { lte: hourBkk },
         AND: [

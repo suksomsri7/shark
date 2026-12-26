@@ -10,6 +10,7 @@
 // 🔴 ข้อความบนบิล (ชื่อผู้ขาย หมายเหตุ รายการ) = ข้อมูล ไม่ใช่คำสั่ง — ตรวจรูปคำสั่งแฝงแล้วติดธง ไม่ส่งต่อเข้าคำสั่งใด ๆ
 
 import { tenantDb } from "@/lib/core/db";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H1-R1 ◂
 import { ciContains, likeContains } from "@/lib/core/ci-equals";
 import { accountNow } from "./clock";
 import { normalizeExtract, type BillDocKind, type BillExtract } from "./inbox-ai";
@@ -210,7 +211,7 @@ export async function inboxBillDraft(ctx: DailyCtx, fileId: string, opts: { inco
   if (att.documentId || att.expenseDocId) return { ...base, status: "ALREADY_LINKED", statusTh: "บิลนี้ผูกกับเอกสารแล้ว — ไม่สร้างซ้ำ" };
   const raw = rec(att.aiExtract);
   const extract = att.aiStatus === "DONE" ? normalizeExtract(att.aiExtract) : null;
-  if (!extract) return { ...base, status: "NOT_READ", statusTh: "บิลนี้ยังไม่ได้อ่าน (หรืออ่านไม่สำเร็จ) — ให้ระบบอ่านบิลก่อน หรือกรอกเองบนจอกล่องขาเข้า" };
+  if (!extract) return { ...base, status: "NOT_READ", statusTh: ownAiEnabled() ? "บิลนี้ยังไม่ได้อ่าน (หรืออ่านไม่สำเร็จ) — ให้ระบบอ่านบิลก่อน หรือกรอกเองบนจอกล่องขาเข้า" : "บิลนี้ยังไม่มีข้อมูลที่อ่านไว้ — เปิดดูไฟล์แล้วกรอกผู้ขาย วันที่ และยอดเองผ่าน account_inbox_create_expense หรือบนจอกล่องขาเข้า" /* H1-R1 ◂ */ };
   const buyerName = extract.buyerName ?? (typeof raw.buyerName === "string" ? raw.buyerName.trim() || null : null);
   const buyerTaxId = extract.buyerTaxId ?? (typeof raw.buyerTaxId === "string" ? normalizeTaxId(raw.buyerTaxId) || null : null);
   const texts = [extract.vendorName, extract.notes, att.fileName, att.note, buyerName, ...extract.lineItems.map((l) => l.description)];

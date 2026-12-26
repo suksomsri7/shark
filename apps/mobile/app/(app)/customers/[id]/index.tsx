@@ -48,6 +48,7 @@ import {
 } from "@/src/api/inbox";
 import { LekaaFabSlot, LEKAA_SLOT_GAP } from "@/src/components/lekaa/core";
 import { useAuth } from "@/src/lib/auth-context";
+import { useOwnAi } from "@/src/lib/own-ai";
 import th from "@/src/i18n/th";
 import { useT, type I18nKey } from "@/src/i18n";
 import { F, glassStyle, useTheme } from "@/src/theme/index";
@@ -108,6 +109,9 @@ export default function CustomerRoomScreen({ embed }: { embed?: CustomerRoomEmbe
   const id = embed ? embed.id : typeof params.id === "string" ? params.id : "";
   const systemId = (embed ? embed.systemId : typeof params.s === "string" && params.s) || getCurrentSystem() || undefined;
   const { activeTenantId, user } = useAuth();
+  const ownAi = useOwnAi();
+  const ownAiRef = useRef(ownAi);
+  ownAiRef.current = ownAi;
   const myId = user?.id ?? null;
 
   const [thread, setThread] = useState<Thread | null>(null);
@@ -212,7 +216,7 @@ export default function CustomerRoomScreen({ embed }: { embed?: CustomerRoomEmbe
       }
       // การ์ดร่างของ Shark: ห้องมีร่างค้าง (aiDraft) + ผู้ใช้มีคีย์ chat.ai.suggest (can.aiSuggest ≠ false) ⇒ ขอครั้งเดียวต่อการเปิด
       //   ok:false (ร้านปิด AI แนะนำ · เครดิต/เพดาน · ไม่มีข้อความลูกค้า) / ล้ม = ไม่มีการ์ด · id ของตัวเลือกแรก = suggestionId ตอนส่ง
-      if (th.conversation.aiDraft && th.conversation.can?.aiSuggest !== false && !draftAsked.current) {
+      if (ownAiRef.current && th.conversation.aiDraft && th.conversation.can?.aiSuggest !== false && !draftAsked.current) { // AI ของเราปิด = ไม่ขอร่างเลย (ใบ H3)
         draftAsked.current = true;
         inboxPostId("inbox/conversations/[id]/ai-suggest", id, { systemId })
           .then((r) => {
@@ -375,9 +379,9 @@ export default function CustomerRoomScreen({ embed }: { embed?: CustomerRoomEmbe
   // S2.14: server บอกสิทธิ์ตอบของผู้ใช้คนนี้ในห้องนี้ (can.reply) — ไม่มีฟิลด์ = ตาม inbox/systems.canReply
   const canReplyHere = canReply && conv?.can?.reply !== false;
   // S3a.6: ปุ่มแปลขึ้นเมื่อ server บอกว่าแปลได้ (ไม่มีฟิลด์/false = ไม่มีปุ่ม) · แปลแล้วส่ง = ภาษาลูกค้าต่างจากภาษาพนักงาน
-  const canTranslate = conv?.can?.translate === true;
+  const canTranslate = ownAi && conv?.can?.translate === true;
   // B27: ปุ่ม ✨ = server บอกว่าขอร่างได้ (คีย์ ∧ ร้านเปิด) ∧ ตอบลูกค้าได้ — ไม่มีฟิลด์/false = ไม่มีปุ่ม (บันทึกภายใน/หน้าต่างปิด ตัดสินในช่องพิมพ์)
-  const canSuggest = conv?.can?.aiSuggest === true && canReplyHere;
+  const canSuggest = ownAi && conv?.can?.aiSuggest === true && canReplyHere;
   const translateTo = canTranslate && conv?.contactLang && conv?.staffLang && conv.contactLang.toLowerCase() !== conv.staffLang.toLowerCase() ? conv.contactLang : null;
   const name = thread?.contact.displayName ?? t("cust.noName");
   const windowH = conv ? replyWindowHours(conv.channel, msgs, nowMs) : null;
@@ -425,7 +429,7 @@ export default function CustomerRoomScreen({ embed }: { embed?: CustomerRoomEmbe
           </View>
           <View testID="cust-room-banner" style={[styles.banner, { backgroundColor: c.cust.bannerBg }]}>
             <Text style={[styles.bannerT, { color: c.cust.bannerFg }]} numberOfLines={2}>
-              {t("cust.room.banner")}
+              {t(ownAi ? "cust.room.banner" : "ownai.room.banner")}
             </Text>
           </View>
           {unassigned ? (
@@ -508,7 +512,7 @@ export default function CustomerRoomScreen({ embed }: { embed?: CustomerRoomEmbe
               })()}
             />
           ))}
-          {draft && canReplyHere ? (
+          {ownAi && draft && canReplyHere ? (
             <View testID="cust-draft-card" style={[glassStyle(c, radii.sugg), styles.draft, { borderLeftColor: c.cust.aiBorder }]}>
               <Text style={[styles.draftH, { color: c.text }]}>✨ {t("cust.draft.title")}</Text>
               <Text style={[styles.draftB, { color: c.textDim }]} selectable>

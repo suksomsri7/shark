@@ -7,6 +7,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { requireTenant } from "@/lib/core/context";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ◂
 import { prisma } from "@/lib/core/db";
 import { systemDef } from "@/lib/systems";
 import { posTabs } from "@/lib/modules/pos/tabs";
@@ -48,6 +49,7 @@ export default async function PosHelpPage({ params }: { params: Promise<{ id: st
   const t = await getTranslations("pos.help");
   const tPos = await getTranslations("pos");
   const base = `/app/sys/${id}/pos`;
+  const ownAi = ownAiEnabled(); // H2 ▸ ข้อที่พูดถึงผู้ช่วย AI ในคู่มือรายงาน (reports.p3) ◂
 
   return (
     <div className="flex w-full min-w-0 max-w-7xl flex-col gap-5" data-testid="pos-help-page">
@@ -90,7 +92,7 @@ export default async function PosHelpPage({ params }: { params: Promise<{ id: st
                   </div>
                   <p className="text-sm">{t(`tabs.${tab.key}.what`)}</p>
                   <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-[color:var(--color-ink-soft)]">
-                    {POINTS.map((p) => (
+                    {POINTS.filter((p) => ownAi || !(tab.key === "reports" && p === "p3")).map((p) => (
                       <li key={p}>{t(`tabs.${tab.key}.${p}`)}</li>
                     ))}
                   </ul>

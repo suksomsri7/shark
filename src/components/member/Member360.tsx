@@ -1,4 +1,5 @@
 // Member360.tsx — หน้าสมาชิก 360: หัว+ปุ่ม 5 · ตัวเลข 6 · แท็บ 5 · ส่วนตามเลย์เอาต์ · แถบขวา (M1.5 · ภาพ 02)
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import Link from "next/link";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { TierChip } from "./TierChip";
@@ -231,6 +232,7 @@ function Sidebar({ member, top }: { member: Member360; top?: React.ReactNode }) 
   return (
     <div className="flex w-full flex-col gap-3 lg:w-[300px] lg:shrink-0" data-testid="member-360-side">
       {top}
+      {ownAiEnabled() && (
       <div className="card flex flex-col gap-2 p-4">
         <span className="font-semibold">ผู้ช่วย AI</span>
         <button type="button" className="btn btn-ghost text-left text-sm" disabled title="เร็ว ๆ นี้ — M1.11">
@@ -240,6 +242,7 @@ function Sidebar({ member, top }: { member: Member360; top?: React.ReactNode }) 
           แนะนำ voucher ที่ควรให้
         </button>
       </div>
+      )}
 
       <div className="card flex flex-col gap-2 p-4">
         <span className="font-semibold">การเชื่อมต่อ</span>

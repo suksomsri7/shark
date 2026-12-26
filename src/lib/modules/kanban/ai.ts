@@ -15,6 +15,7 @@
 //
 // เพดาน token ขาออก 1500 ตามบทเรียน K3.2 (ไทยกิน token ~4 เท่า · 700 เคยตัด JSON กลางคัน)
 
+import { ownAiEnabled, OWN_AI_OFF_TH } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import { z } from "zod";
 import { resolveProvider, SMART_MODEL } from "@/lib/ai/provider";
 import { canSpend, chargeUsageSafe, spendRefusalMessage } from "@/lib/ai/credit";
@@ -66,7 +67,7 @@ export function isKanbanAiConfigured(): boolean {
 async function completionOf(ctx: KanbanCtx, deps?: KanbanAiDeps): Promise<(prompt: string) => Promise<string>> {
   if (deps?.complete) return deps.complete;
   const provider = resolveProvider("smart");
-  if (!provider) throw new Error(NO_AI_TH);
+  if (!provider) throw new Error(ownAiEnabled() ? NO_AI_TH : OWN_AI_OFF_TH);
   if (!(await canSpend(ctx.tenantId))) throw new Error(await spendRefusalMessage(ctx.tenantId, NO_AI_TH)); // R-S1.13e
   return async (prompt: string) => {
     const reply = await provider.chat([{ role: "user", content: prompt }], { maxTokens: MAX_TOKENS });

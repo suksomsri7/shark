@@ -232,7 +232,9 @@ try {
     chk("5.2", "ตัวเทียบ: สมาชิกสาขาตัวเอง และเจ้าของ ยังเสนอได้พร้อมชื่อ", !!okA.proposalId && okA.summary.includes("ลูกค้าสาขาเอ") && !!okO.proposalId && okO.summary.includes(`ลูกค้าลับ${rand}`), [okA, okO]);
     const kMem = await mkKey([...SC.MEMBER_SCOPE_KEYS], MEM);
     const kOut = await tool(kMem.raw, "member_set_tags", { customerId: b.id, add: ["x"] });
-    chk("5.3", "คีย์ API (เห็นทั้งร้าน) เหมือนเดิม", /proposalId/.test(kOut) && kOut.includes(`ลูกค้าลับ${rand}`), kOut);
+    // ORACLE-EDIT (รวมสาขาซ่อน AI · H2-R3b): คำตอบถึงคีย์ไม่มีชื่อที่ได้จากการค้นรหัส — ชื่ออยู่บนการ์ดที่เจ้าของร้านอ่าน
+    const kRow = await P.aiProposal.findFirst({ where: { tenantId: T, kind: "member.members.setTags", conversationId: { startsWith: "k~" } }, orderBy: { createdAt: "desc" } });
+    chk("5.3", "คีย์ API (เห็นทั้งร้าน) เสนอได้ · คำตอบไม่มีชื่อ · การ์ดมีชื่อ", /proposalId/.test(kOut) && !kOut.includes(`ลูกค้าลับ${rand}`) && kOut.includes(kRow?.id ?? "-") && kRow.summary.includes(`ลูกค้าลับ${rand}`), [kOut, kRow]);
 
     // บัญชี: คนที่ทำรายการได้แต่ดูเอกสาร/ผู้ติดต่อฝั่งนั้นไม่ได้
     const ACC = await mkSys("ACCOUNT");

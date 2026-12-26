@@ -4,7 +4,7 @@ import { mc } from "@/lib/modules/account/access";
 import { STAFF_ADMIN_ACTION } from "@/lib/staff/service";
 import {
   DEFAULT_PERMISSION_SUB,
-  PERMISSION_SETTINGS_SUBS,
+  permissionSettingsSubs,
   permissionSubLabel,
 } from "@/lib/modules/account/settings-nav";
 import { capLabel, getPermissionSettings, listAccountUsers } from "@/lib/modules/account/permissions-service";
@@ -41,7 +41,7 @@ export default async function AccountPermissionsSettingsPage({
   const base = `/app/sys/${id}/account`;
   const ctx = { tenantId, systemId };
 
-  const hasSub = !!subRaw && PERMISSION_SETTINGS_SUBS.some((x) => x.key === subRaw);
+  const hasSub = !!subRaw && permissionSettingsSubs().some((x) => x.key === subRaw);
   const sub = hasSub ? subRaw! : DEFAULT_PERMISSION_SUB;
 
   // ACC T7c ▸ หัวข้อ "วงเงินของเลขา" อ่านเฉพาะตอนเปิดหัวข้อนี้ ◂

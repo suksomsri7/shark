@@ -1,5 +1,6 @@
 "use server";
 // ACC T7.9 (Job C) — ⋯ "พักการตามหนี้" / "เลิกพัก" บนหน้าเอกสาร · สิทธิ์เดียวกับ "เตือนชำระ" (account.payment.record)
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2-R1 ▸ ข้อความตามสวิตช์ AI ของเราเอง ◂
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { loadAccountSystem } from "./guard";
@@ -22,7 +23,7 @@ export async function setCollectionHoldAction(formData: FormData) {
   revalidatePath(safeBack);
   redirect(
     res.ok
-      ? `${safeBack}?msg=${encodeURIComponent(hold ? "พักการตามหนี้ของใบนี้แล้ว — เลขาและการเตือนชำระจะไม่ทวง (อายุหนี้ยังแสดงยอด)" : "เลิกพักการตามหนี้แล้ว")}`
+      ? `${safeBack}?msg=${encodeURIComponent(hold ? `พักการตามหนี้ของใบนี้แล้ว — ${ownAiEnabled() ? "เลขาและ" : ""}การเตือนชำระจะไม่ทวง (อายุหนี้ยังแสดงยอด)` : "เลิกพักการตามหนี้แล้ว")}`
       : `${safeBack}?err=${encodeURIComponent(res.reason)}`,
   );
 }

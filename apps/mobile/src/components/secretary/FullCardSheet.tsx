@@ -16,6 +16,7 @@ import { Icon, Sheet, SysBadge } from "@/src/components/airy";
 import { textNeedsFullCard, type ApprovalItem } from "@/src/api/secretary";
 import { useKeyboardTop } from "@/src/lib/keyboard-top";
 import { useT } from "@/src/i18n";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { glassStyle, shadow, useTheme } from "@/src/theme/index";
 import { radii, size, spacing, type as T } from "@/src/theme/tokens";
 import { isNeutralTwoStep, kindLabel, originText } from "./labels";
@@ -125,6 +126,7 @@ export function FullCardSheet({
 }) {
   const { c } = useTheme();
   const t = useT();
+  const ownAi = useOwnAi();
   const insets = useSafeAreaInsets();
   /** จอเตี้ย (แนวนอน) = ชีตชิดขอบบน ให้ช่องอ่านสูงที่สุด */
   const win = useWindowDimensions();
@@ -240,7 +242,7 @@ export function FullCardSheet({
                 {text}
               </Text>
             )}
-            {item.type === "proposal" && item.kind === CHAT_SIGNATURE_KIND ? (
+            {ownAi && item.type === "proposal" && item.kind === CHAT_SIGNATURE_KIND ? (
               <View style={[styles.sig, { borderTopColor: c.divider }]}>
                 <Text style={[styles.sigL, { color: c.textMuted }]}>{t("sec.room.ap.sigLabel")}</Text>
                 <Text style={[styles.sigT, { color: c.textDim }]}>{t("sec.room.ap.signature")}</Text>

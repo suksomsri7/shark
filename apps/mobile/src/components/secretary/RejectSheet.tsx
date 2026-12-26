@@ -5,6 +5,7 @@ import { StyleSheet, View, Pressable } from "react-native";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { Sheet } from "@/src/components/airy";
 import { useT } from "@/src/i18n";
+import { useOwnAi } from "@/src/lib/own-ai";
 import { glassStyle, shadow, useTheme } from "@/src/theme/index";
 import { radii, size, spacing, type as T } from "@/src/theme/tokens";
 
@@ -35,11 +36,12 @@ export function RejectSheet({
 }) {
   const { c } = useTheme();
   const t = useT();
+  const ownAi = useOwnAi();
   const hasNote = note.trim().length > 0;
   return (
     <Sheet visible={visible} onClose={busy ? undefined : onClose} testID={testID} top={mode === "plan" ? 460 : 300}>
       <Text style={[styles.h, { color: c.text }]}>{t("sec.room.rj.title")}</Text>
-      <Text style={[styles.p, { color: c.textMuted }]}>{mode === "plan" ? t("sec.room.rj.planBody", { name }) : t("sec.room.rj.body", { name })}</Text>
+      <Text style={[styles.p, { color: c.textMuted }]}>{ownAi ? (mode === "plan" ? t("sec.room.rj.planBody", { name }) : t("sec.room.rj.body", { name })) : t(mode === "plan" ? "ownai.rj.planBody" : "ownai.rj.body")}</Text>
       {mode === "proposal" ? (
         <TextInput
           testID={`${testID}-note`}
@@ -54,7 +56,17 @@ export function RejectSheet({
       ) : null}
       {error ? <Text style={[styles.err, { color: c.warn.fg, backgroundColor: c.warn.bg }]}>{error}</Text> : null}
       <View style={styles.acts}>
-        {mode === "proposal" ? (
+        {mode === "proposal" && !ownAi ? (
+          <Pressable
+            testID={`${testID}-job`}
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => onPick("JOB")}
+            style={[styles.btn, styles.main, { backgroundColor: c.accent }, shadow(c.accentShadow)]}
+          >
+            <Text style={[styles.btnT, { color: c.onAccent }]}>{t("sec.inbox.reject")}</Text>
+          </Pressable>
+        ) : mode === "proposal" ? (
           <>
             <Pressable
               testID={`${testID}-job`}
@@ -88,7 +100,7 @@ export function RejectSheet({
           </Pressable>
         )}
       </View>
-      {mode === "proposal" && !hasNote ? <Text style={[styles.hint, { color: c.textMuted }]}>{t("sec.room.rj.ruleHint")}</Text> : null}
+      {mode === "proposal" && ownAi && !hasNote ? <Text style={[styles.hint, { color: c.textMuted }]}>{t("sec.room.rj.ruleHint")}</Text> : null}
     </Sheet>
   );
 }

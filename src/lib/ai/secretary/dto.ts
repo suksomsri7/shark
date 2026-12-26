@@ -7,13 +7,14 @@ import { attachmentsOf } from "./attachments-shared";
 import { pageContextDto } from "./page-context";
 import type { AiActionLog, AiLesson, AiMessage, AiPlan, AiProposal, AiScheduledTask } from "@prisma/client";
 import { classOfKind } from "./kind-class";
-import { kindLabelTh } from "../kind-labels";
-import { hrOpKindLabel } from "@/lib/modules/hr/api/tools"; // HRAPI-SYNC ◂
-import { kindAccessOf } from "../kind-tables";
+import { opKindLabelTh } from "../op-kind-label"; // H2-R1 ▸ ครบทุกทะเบียน (HRAPI-SYNC: hr.* · บัญชี · บอร์ดงาน · สมาชิก · CRM · POS) ◂
+import { DESTRUCTIVE_KINDS, kindAccessOf } from "../kind-tables";
+import { cardText } from "@/lib/core/card-text"; // H2-R2 ◂
+import type { DetailLine } from "../payload-detail";
 import type { ProposalOrigin } from "../key-room-pending";
 import { isAiModule, MODULE_LABEL_TH } from "./access-rules";
 import { FREE_PACK } from "./pack";
-import { CHAT_SEND_SIGNATURE } from "./chat-send";
+import { chatSendSignature } from "./chat-send";
 import type { RoomCard, RoomFailed, RoomStatus } from "./rooms";
 import type { RoomMemberRow } from "./members";
 import type { InboxItem } from "./inbox";
@@ -25,7 +26,7 @@ import type { SecretaryIdentity } from "./identity";
  */
 export function kindLabelsOf(kind: string | null | undefined): { kindLabel?: string; moduleLabel?: string } {
   if (!kind) return {};
-  const label = kindLabelTh(kind) ?? hrOpKindLabel(kind); // HRAPI-SYNC ▸ kind `hr.*` = ชื่องานของ op ◂
+  const label = opKindLabelTh(kind);
   const mod = kindAccessOf(kind)?.module ?? "";
   const ml = isAiModule(mod) ? MODULE_LABEL_TH[mod] : null;
   return { ...(label ? { kindLabel: label } : {}), ...(ml ? { moduleLabel: ml } : {}) };
@@ -153,7 +154,7 @@ export function proposalDto(p: Pick<AiProposal, "id" | "kind" | "risk" | "summar
     /** สัญญาจอ A3/A4 (ผู้คุม S2.4) — ชั้นที่การ์ดแสดงป้าย */
     classes: { money: k.money, customerFacing: k.customerFacing, destructive: k.destructive, cancels: k.cancels },
     /** chat.send: บรรทัดลงชื่อที่ระบบต่อท้ายตอนส่งจริง (R-S1.12c) — การ์ดแสดงให้ผู้อนุมัติเห็นทั้งฉบับ */
-    ...(p.kind === "chat.send" ? { signature: CHAT_SEND_SIGNATURE } : {}),
+    ...(p.kind === "chat.send" && chatSendSignature() ? { signature: chatSendSignature() } : {}), // H1-R1 ▸ สวิตช์ปิด = ไม่มีบรรทัดลงชื่อ ไม่ส่งช่องนี้ ◂
     /** เหตุผลไทยว่าทำไมต้องอนุมัติ (`whyApproval` + กฎของร้าน — ข้อความเดียวกับกล่องรวม) · ไม่ส่ง = ไม่มี */
     ...(why ? { why } : {}),
     /** แก้ก่อนอนุมัติได้ = kind ของทะเบียน op เท่านั้น (Q9) · chat.send / kind เขียนมือ = false */
@@ -165,12 +166,15 @@ export function proposalDto(p: Pick<AiProposal, "id" | "kind" | "risk" | "summar
   };
 }
 
-/** แผนหลายขั้นรออนุมัติ — ขั้นแสดงแค่ kind + summary (payload ของขั้นไม่ออก) */
-export function planDto(p: Pick<AiPlan, "id" | "title" | "hasDestructive" | "stepsJson" | "createdAt" | "expiresAt">) {
+/**
+ * แผนหลายขั้นรออนุมัติ — H2-R2 (M6): `summary` ของขั้นเป็นข้อความที่ AI เขียน ⇒ ส่งชื่องานจากเซิร์ฟเวอร์ (`kindLabel`) + ย้อนกลับไม่ได้ (`destructive`) ทุกคน ·
+ *   ค่าจริงจาก payload (`details`) เฉพาะเมื่อผู้เรียกส่งมา (= ผู้ดูอนุมัติได้) · ช่องใหม่ล้วน แอปรุ่นเดิมอ่าน kind + summary เหมือนเดิม
+ */
+export function planDto(p: Pick<AiPlan, "id" | "title" | "hasDestructive" | "stepsJson" | "createdAt" | "expiresAt">, details?: readonly (readonly DetailLine[])[]) {
   const steps = (Array.isArray(p.stepsJson) ? p.stepsJson : [])
-    .map((s) => obj(s))
+    .map((s, n) => ({ ...obj(s), n }) as Record<string, unknown> & { n: number })
     .filter((s) => typeof s.kind === "string" && typeof s.summary === "string")
-    .map((s) => ({ kind: s.kind as string, summary: s.summary as string }));
+    .map((s) => ({ kind: s.kind as string, summary: cardText(s.summary), kindLabel: opKindLabelTh(s.kind as string) ?? "งานที่ระบบไม่รู้จัก", destructive: DESTRUCTIVE_KINDS.has(s.kind as string), ...(details?.[s.n] ? { details: details[s.n] } : {}) }));
   return { id: p.id, type: "plan" as const, title: p.title, hasDestructive: p.hasDestructive, steps, createdAt: p.createdAt, expiresAt: p.expiresAt };
 }
 

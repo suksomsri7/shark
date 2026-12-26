@@ -69,6 +69,8 @@ export function NavDrawer({
   variant = "overlay",
   alwaysOverlay = false,
   showTeams = false,
+  ownAi = false,
+  approvals = 0,
 }: {
   open: boolean;
   /** ในแอปมือถือ (WebView UA SharkApp) ไม่มีแถบปักซ้ายให้ใช้ — overlay ต้องโผล่ทุกความกว้าง
@@ -100,6 +102,10 @@ export function NavDrawer({
   variant?: "overlay" | "pinned";
   /** CRM C1.7 ▸ แสดงลิงก์ "ทีมขาย" (ร้านมีระบบ CRM + เจ้าของร้าน/คีย์ crm.team.manage — layout ตัดสิน) ◂ */
   showTeams?: boolean;
+  /** H2 ▸ AI ของเราเองเปิดอยู่ไหม — ปิด = ไม่มีเมนู "ผู้ช่วย AI" / "เครดิต AI" ◂ */
+  ownAi?: boolean;
+  /** H2 ▸ จำนวนรายการจาก AI ภายนอกที่ผู้ใช้กดยืนยันได้ (เมนู "รออนุมัติ") ◂ */
+  approvals?: number;
 }) {
   const pathname = usePathname();
   // dropdown รายชื่อกิจการในหัว drawer — ปิดเมื่อกดสลับ/กดนอก
@@ -300,6 +306,12 @@ export function NavDrawer({
             <NavIcon emoji="🏠" />
             <span className="truncate">หน้าหลัก</span>
           </Link>
+          {/* H2 ▸ ข้อเสนอจาก AI ภายนอกที่คนต้องกดยืนยัน (คนละอย่างกับสายอนุมัติ /app/approvals) ◂ */}
+          <Link href="/app/ai-inbox" onClick={onClose} className={row(isActive("/app/ai-inbox"))} data-testid="nav-ai-inbox">
+            <NavIcon emoji="📥" />
+            <span className="min-w-0 truncate">รออนุมัติจาก AI</span>
+            <NavBadge n={approvals} />
+          </Link>
 
           {items.length > 0 && (
             <div className="px-2 pb-1 pt-3 text-xs" style={{ color: "var(--nav-fg2)" }}>
@@ -315,7 +327,7 @@ export function NavDrawer({
             </Link>
           ))}
 
-          {inApp && (
+          {ownAi && inApp && (
             <button
               type="button"
               onClick={() => {
@@ -338,13 +350,16 @@ export function NavDrawer({
             className="nav-row flex w-full items-center justify-between rounded-lg px-2 py-2 text-xs"
             style={{ color: "var(--nav-fg2)" }}
           >
-            <span>ตั้งค่า</span>
+            <span className="flex items-center gap-2">
+              ตั้งค่า
+              {!settingsOpen && <NavBadge n={badges?.notifications ?? 0} />}
+            </span>
             <span>{settingsOpen ? "▴" : "▾"}</span>
           </button>
           {settingsOpen && [
             // B2 (ledger/BRANDING-RUN.md) — เดิมเป็นหน้ากำพร้าไม่มีลิงก์ในเมนูเลย (แพตเทิร์นเดียวกับ webhooks/staff ที่เคยพลาด)
             { href: "/app/settings/branding", icon: "🎨", label: "ตราสินค้าและธีม" },
-            { href: "/app/settings/credit", icon: "⚡", label: "เครดิต AI" },
+            ...(ownAi ? [{ href: "/app/settings/credit", icon: "⚡", label: "เครดิต AI" }] : []),
             { href: "/app/marketplace", icon: "🧩", label: "ตลาดเทมเพลต" },
             { href: "/app/reports", icon: "📊", label: "รายงาน" },
             { href: "/app/forms", icon: "📝", label: "ฟอร์ม" },
@@ -377,6 +392,7 @@ export function NavDrawer({
             <Link key={s.href} href={s.href} onClick={onClose} className={row(isActive(s.href))}>
               <NavIcon emoji={s.icon} />
               <span className="truncate">{s.label}</span>
+              {s.href === "/app/notifications" && <NavBadge n={badges?.notifications ?? 0} />}
             </Link>
           ))}
 

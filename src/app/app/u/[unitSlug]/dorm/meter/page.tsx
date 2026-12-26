@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireUnit } from "@/lib/core/context";
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
 import { bkkYmd } from "@/lib/core/quiet-hours";
 import { dormAccess, meterAiStatus, meterEstimates, meterFlags, meterProposals, meterWalk } from "@/lib/modules/dorm";
 import MeterWalk from "@/components/dorm/MeterWalk";
@@ -40,8 +41,8 @@ export default async function DormMeterPage({
   const estimates = access.board ? await meterEstimates({ tenantId: auth.active.tenantId, actorUserId: auth.active.userId }, { unitId: unit.id, periodKey }) : null;
   // SVC D.14 ▸ สถานะระบบอ่านเลข (อ่านอย่างเดียว) + ข้อเสนอค้างของงวด (รีเฟรชแล้วไม่หาย) ◂
   const actorCtx = { tenantId: auth.active.tenantId, actorUserId: auth.active.userId };
-  const ai = await meterAiStatus(actorCtx, { unitId: unit.id });
-  const proposals = ai.enabled ? await meterProposals(actorCtx, { unitId: unit.id, periodKey }) : [];
+  const ai = ownAiEnabled() ? await meterAiStatus(actorCtx, { unitId: unit.id }) : null; // H2 ▸ ปิด = จอจดแบบ D.6 (ถ่ายรูปเก็บ + พิมพ์เลข) ◂
+  const proposals = ai?.enabled ? await meterProposals(actorCtx, { unitId: unit.id, periodKey }) : [];
   const roomNo = one(sp.roomNo);
   const roomByNo = roomNo ? walk.floors.flatMap((f) => f.rooms).find((r) => r.number === roomNo)?.roomId : undefined;
 
@@ -65,7 +66,7 @@ export default async function DormMeterPage({
         estimates={estimates}
         ai={ai}
         proposals={proposals}
-        propose={ai.enabled ? proposeMeterReadingAction.bind(null, unitSlug) : undefined}
+        propose={ai?.enabled ? proposeMeterReadingAction.bind(null, unitSlug) : undefined}
       />
     </div>
   );

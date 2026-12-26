@@ -1,3 +1,5 @@
+import { ownAiEnabled } from "@/lib/core/own-ai"; // H2 ▸ สวิตช์ AI ของเราเอง ◂
+import { redirect } from "next/navigation";
 import { requireTenant } from "@/lib/core/context";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AiCreditPanel } from "@/components/ai-credit-panel";
@@ -31,6 +33,7 @@ const SOURCE_LABEL: Record<string, string> = {
 };
 
 export default async function CreditPage() {
+  if (!ownAiEnabled()) redirect("/app"); // H2 ▸ ปิด AI ของเราเอง = ไม่มีหน้าเครดิต (ไม่เปิดกระเป๋า ไม่อ่านอะไร) ◂
   const auth = await requireTenant();
   const tenantId = auth.active.tenantId;
 
