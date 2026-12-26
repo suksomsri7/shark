@@ -1470,6 +1470,17 @@ try {
       const dn1 = [await warnsOf(dn.id, "giftcard-sale-post"), (await cardOf(dn.id)).vatTiming];
       chk("7.86", "ลดชนิดบัตรแล้วธุรกรรมล้มตอน commit → ไม่มี WARN และชนิดบัตรคงเดิม · ทำใหม่สำเร็จ = WARN หนึ่งแถว", dnUse.status === 200 && isDeepStrictEqual(dn0, [0, "SPECIFIED_SERVICE"]) && isDeepStrictEqual(dn1, [1, "MONEY_VALUE"]), "0 → 1", [sum(dnUse), dnErr, dn0, dn1]);
 
+      // ── รอบแก้ 7ข: "บัตรถูกใช้ไปแล้ว" เกิดก่อนการลองผูก ⇒ ต้องเตือนแม้ผูกไม่สำเร็จ แต่ไม่ออกซ้ำทุกรอบ ──
+      const tw = await halfSold();
+      // การใช้ที่เกิดก่อนการขายลงครบ (รุ่นก่อนรอบแก้ที่ห้ายอมให้ใช้ — รุ่นนี้ปฏิเสธ จึงใส่แถวตรง ๆ)
+      await P.giftCard.update({ where: { id: tw.id }, data: { balanceSatang: 40_000 } });
+      await P.giftCardTxn.create({ data: { tenantId: S.t, giftCardId: tw.id, type: "USE", satang: 10_000, vatSatang: 0, balanceAfter: 40_000, refType: "PosSale", refId: `ext-l7b-${rand}`, idempotencyKey: `giftcard-use-l7b-${rand}` } });
+      const dup = () => P.opsEvent.count({ where: { tenantId: S.t, level: "WARN", source: "giftcard-sale-post", detail: { contains: tw.id }, message: { contains: "ภาษีขายอาจถูกคิดซ้ำ" } } }) as Promise<number>;
+      const twErr = [await noDoc(() => consume(tw.id)), await dup(), await noDoc(() => consume(tw.id)), await dup(), !!(await cardOf(tw.id)).accountingDocId];
+      await consume(tw.id);
+      const twOk = [await dup(), await warnsOf(tw.id, "giftcard-sale-post"), (await ssState(tw.id)).bound];
+      chk("7.89", "บัตรถูกใช้ระหว่างที่การขายลงไม่ครบ: ลองผูกแล้วใบกำกับยังออกไม่ได้ → มี WARN \"ภาษีขายอาจถูกคิดซ้ำ\" ตั้งแต่ครั้งแรก · ลองซ้ำ/ผูกสำเร็จไม่ออกซ้ำ", /ใบกำกับ/.test(String(twErr[0])) && isDeepStrictEqual([twErr[1], twErr[3], twErr[4]], [1, 1, false]) && isDeepStrictEqual(twOk, [1, 1, true]), "1 แถว", [twErr, twOk]);
+
       // ── รอบแก้ที่เจ็ด: ชนค่าไม่ซ้ำ = ลองใหม่ได้ ──
       const Notes = (await import("@/lib/modules/giftcard/posting-notes" as string)) as Any;
       const known = (codeName: string) => Object.assign(new Error(`Unique constraint failed (qc ${codeName})`), { name: "PrismaClientKnownRequestError", code: codeName });
@@ -1494,7 +1505,17 @@ try {
       const lens = all.map(([k, m]) => [k, m.length] as const);
       console.log(`  ความยาวข้อความ 409: ${lens.map(([k, n]) => `${k}=${n}`).join(" · ")}`);
       console.log(`  ความยาวข้อความ 409 ที่ได้รับจริง: ${[...said].map((m) => m.length).join(" ")}`);
-      const wrong = all.filter(([, m]) => m.length > 240 || !NOT_CUT.test(m) || !/ให้|ลอง|เปิดงวด|ย้อน/.test(m.split("—").slice(1).join("—") + (m === Svc.SALE_POSTING_MSG ? "ลอง" : "")));
+      // ทางทำต่อของแต่ละแบบ: ใครทำ + ทำอะไร (คำว่า "ให้" ลอย ๆ ไม่นับ) · แบบใหม่ที่ไม่อยู่ในตาราง = ไม่ผ่าน
+      const RETRY = /ลองใช้บัตรใหม่อีกครั้ง/, BOOKKEEPER = /ให้ผู้ทำบัญชี(ตรวจ|ยืนยัน|ดูแล)/, REBIND = /ให้ผู้ดูแลบัตรผูกจุดขายกลับเล่มเดิม.*สั่งลง/, CONFIRM = /ให้ผู้ดูแลบัตรเปิดรายการ.*สั่งลง/, PERIOD = /เปิดงวด(แล้วสั่งลง|ก่อนแล้วใช้บัตรใหม่)/;
+      const NEXT: Record<string, RegExp> = {
+        "กำลังลงบัญชี": /ลองใหม่อีกครั้ง/,
+        "ขาย:old_book": REBIND, "ขาย:decide": CONFIRM, "ขาย:dismissed": /ให้ผู้ดูแลบัตรย้อนเครื่องหมายแล้วสั่งลง/, "ขาย:voided": /ให้ผู้ดูแลบัตรตรวจบิล/, "ขาย:never": /ให้คิดเงินด้วยบัตรใบนี้ที่หน้าขาย/,
+        "ขาย:ไม่มีแถวค้าง": RETRY, "ขาย:not_tried": RETRY, "ขาย:temporary": RETRY, "ขาย:waiting_sale": /แล้วระบบจะลงรายการนี้ให้เอง/, "ขาย:period_closed": PERIOD, "ขาย:legal_ack": BOOKKEEPER, "ขาย:book_unlinked": /เชื่อมแล้วสั่งลง/,
+        "ขาย:book_unlinked/เล่มเดิม": REBIND, "ขาย:rejected": BOOKKEEPER, "ขาย:needs_decision": CONFIRM, "ขาย:sale_excluded": BOOKKEEPER, "ขาย:dismissed_note": BOOKKEEPER,
+        "ใช้:ชั่วคราว": /ลองใหม่อีกครั้ง/, "ใช้:ชนค่าไม่ซ้ำ": /ลองใหม่อีกครั้ง/, "ใช้:งวดปิด": PERIOD, "ใช้:ไม่รับ": BOOKKEEPER, "ใช้:ไม่รับ/ยาวสุด": BOOKKEEPER, "ใช้:ยืนยันคำเตือน": BOOKKEEPER,
+      };
+      const nextOf = (k: string): RegExp | undefined => NEXT[k] ?? (k.startsWith("ขาย:dismissed/") ? NEXT["ขาย:dismissed_note"] : NEXT[k.split("/")[0]!]);
+      const wrong = all.filter(([k, m]) => m.length > 240 || !NOT_CUT.test(m) || !nextOf(k)?.test(m));
       chk("7.88", "ข้อความ 409 \"บัญชีของบัตรยังไม่ครบ\" ทุกแบบยาวไม่เกิน 240 ตัว (เพดานชุด 280 · เพดานระบบ 300) และบอกว่ายังไม่ได้ตัดยอด + ทางทำต่อ", !!M && wrong.length === 0 && said.size >= 6 && [...said].every((m) => m.length > 0 && m.length <= 280), "≤240", M ? [wrong, said.size] : "ยังไม่มีตัวสร้างข้อความกลาง");
 
       // ── ค: ลดบัตรแลกบริการเป็นมูลค่าเงิน ──
