@@ -200,11 +200,13 @@ try {
   const links = J(await tools.runTool({ tenantId: T, actor: ownerA }, "member_source_links", {}));
   note("8", "member_source_link_create", r8.r.ok && JSON.stringify(links).includes(lName), { r: r8.r, rows: linkRow.length });
   // 9 หมวดฟิลด์
+  await P.memberSection.deleteMany({ where: { tenantId: T, systemId: SYS, key: { startsWith: "qcaic_" }, label: { startsWith: "QC AIC aicm" } } });
   const secKey = `qcaic_${Date.now().toString(36).slice(-5)}`;
   const r9 = await proposeAndConfirm("member_field_section_create", { key: secKey, label: `QC AIC ${TAG}` });
   const layout = J(await tools.runTool({ tenantId: T, actor: ownerA }, "member_field_layout", {}));
   note("9", "member_field_section_create", r9.r.ok && JSON.stringify(layout).includes(secKey), r9.r);
-  cleanup.push(async () => { const secRows: Any[] = await (prisma as Any).$queryRawUnsafe(`SELECT id FROM "MemberFieldSection" WHERE "tenantId" = $1 AND key = $2`, T, secKey).catch(() => []); for (const s of secRows) await prisma.$executeRawUnsafe(`DELETE FROM "MemberFieldSection" WHERE id = $1`, s.id).catch(() => null); });
+  // เดิมอ้างตารางชื่อผิด (MemberFieldSection) + กลืนข้อผิดพลาด ⇒ หมวดค้างทุกรอบจนเต็มเพดาน 12 — ลบของชุดนี้เองเท่านั้น (คีย์ qcaic_ ของร้าน QC)
+  cleanup.push(() => P.memberSection.deleteMany({ where: { tenantId: T, systemId: SYS, key: secKey } }));
   // 10 · 11 สถานะสมาชิก: ระงับ → คืน
   const victim = await P.customer.findFirst({ where: { tenantId: T, memberSystemId: SYS, status: "ACTIVE" }, orderBy: { createdAt: "desc" }, select: { id: true } });
   const r10 = await proposeAndConfirm("member_set_status", { customerId: victim.id, status: "SUSPENDED", reason: `QC ${TAG}` });
@@ -376,7 +378,7 @@ try {
     const rule = (id: string) => ({ id, kind: "BASE", config: { satangPerPoint: 2500, base: "NET" } });
     // 1) ช่อง id ลอย ๆ (กฎแต้ม) ไม่ใช่ทางค้นชื่อของตารางอื่น
     for (const [l, id, n] of [["ระดับ", X.tr.id, X.tr.name], ["สาขา", X.unit.id, X.unit.name], ["สมาชิก", X.cust.id, X.cust.name], ["กลุ่ม", X.seg.id, X.seg.name], ["คูปอง", X.coup.id, X.coup.name], ["รางวัล", X.rew.id, X.rew.name], ["พนักงาน", X.u, "คนลับก"]] as const) await nameless(`กฎแต้ม id = ${l}`, n, "member_point_rule_save", rule(id));
-    chk("AICM-NT.1", "รหัสของแถวชนิดอื่นในช่อง id ของกฎแต้ม (7 ชนิด × คีย์/เจ้าของ): ไม่ได้ชื่อกลับ", wrong.length === 0 && saved.every((x) => !x.startsWith("ERR:")), "ไม่มีชื่อ", wrong.join(" | ") || saved.join(" | "), "BLOCKER");
+    chk("AICM-NT.1", "รหัสของแถวชนิดอื่นในช่อง id ของกฎแต้ม (7 ชนิด × คีย์/เจ้าของ): ไม่ได้ชื่อกลับ", wrong.length === 0 && saved.every((x) => !x.startsWith("ERR:")), "ไม่มีชื่อ", wrong.join(" | ") || saved.join(" | "), "CRITICAL");
     // 2) รหัสเดียวกันส่งสองช่อง: ชื่อที่หาได้จากช่องหนึ่งห้ามไปโผล่เป็นชื่อของอีกช่อง
     wrong.length = 0; saved.length = 0;
     const M = X.cust.id as string;
@@ -388,7 +390,7 @@ try {
       ["รหัสกลุ่มในช่องแบบ voucher", "campaign_update", { campaignId: X.camp.id, segmentId: X.seg.id, attachVoucherTemplateId: X.seg.id }, /attachVoucherTemplateId: กลุ่มลับ/],
     ];
     for (const [l, n, a, re] of cross) for (const w of [key, boss]) { const x = await seen(w, n, a); if (x.startsWith("ERR:") || re.test(x)) wrong.push(`${l}: ${x}`); }
-    chk("AICM-NT.2", "รหัสเดียวส่งสองช่อง: ชื่อของแถวชนิดหนึ่งไม่กลายเป็นชื่อสาขา/ระดับ/รางวัล/ผู้ดูแล", wrong.length === 0, "ไม่มี", wrong.join(" | "), "BLOCKER");
+    chk("AICM-NT.2", "รหัสเดียวส่งสองช่อง: ชื่อของแถวชนิดหนึ่งไม่กลายเป็นชื่อสาขา/ระดับ/รางวัล/ผู้ดูแล", wrong.length === 0, "ไม่มี", wrong.join(" | "), "CRITICAL");
     // 3) ชนิดผิด/ร้านอื่น/ระบบสมาชิกอื่น ในช่องที่บอกชนิด
     wrong.length = 0; saved.length = 0;
     const up = (x: Any) => ({ customerId: M, ...x });
@@ -399,13 +401,13 @@ try {
       ["ระดับของระบบสมาชิกอื่นในร้าน", X.tr2.name, "member_tier_set_manual", up({ tierDefId: X.tr2.id, reason: "ทดสอบ" })], ["กลุ่ม = คูปอง", X.coup.name, "segment_update", { segmentId: X.coup.id, name: "x" }], ["แคมเปญร้านอื่น", Y.camp.name, "campaign_update", { campaignId: Y.camp.id, name: "x" }],
       ["รางวัล = สาขา", X.unit.name, "member_reward_toggle", { rewardId: X.unit.id, active: false }], ["voucher ร้านอื่น", Y.cust.name, "member_voucher_cancel", { voucherId: Y.vou.id, reason: "ทดสอบ" }], ["รีวิวร้านอื่น", Y.cust.name, "review_hide", { reviewId: Y.rev.id, reason: "ทดสอบ" }],
     ] as [string, string, string, Any][]) await nameless(l, n, t, a);
-    chk("AICM-NT.3", "ช่องที่บอกชนิด: รหัสชนิดผิด/ร้านอื่น/ระบบสมาชิกอื่น (14 แบบ × คีย์/เจ้าของ) ไม่ได้ชื่อกลับ", wrong.length === 0, "ไม่มีชื่อ", wrong.join(" | "), "BLOCKER");
+    chk("AICM-NT.3", "ช่องที่บอกชนิด: รหัสชนิดผิด/ร้านอื่น/ระบบสมาชิกอื่น (14 แบบ × คีย์/เจ้าของ) ไม่ได้ชื่อกลับ", wrong.length === 0, "ไม่มีชื่อ", wrong.join(" | "), "CRITICAL");
     // 4) คนที่ถูกจำกัดสาขา
     wrong.length = 0;
     for (const [t, a] of [["member_set_tags", { customerId: M, add: ["x"] }], ["member_merge", { customerId: X.cust2.id, mergeId: M, reason: "ซ้ำกันจริง ๆ" }], ["member_voucher_cancel", { voucherId: X.vou.id, reason: "ทดสอบ" }], ["review_hide", { reviewId: X.rev.id, reason: "ทดสอบ" }], ["member_point_rule_save", rule(M)]] as [string, Any][]) await nameless(t, X.cust.name, t, a, [far]);
     const okUnit = await viewOf("member_update", up({ homeUnitId: X.unit.id }), boss);
     const okTag = await viewOf("member_set_tags", { customerId: M, add: ["x"] }, boss);
-    chk("AICM-NT.4", "คนจำกัดสาขา: ไม่ได้ชื่อสมาชิกนอกสาขาทางสมาชิก/รวม/voucher/รีวิว/กฎแต้ม · ตัวเทียบ: เจ้าของเห็นชื่อสมาชิกและสาขาจริงบนการ์ด แต่ AI ภายนอกไม่ได้ชื่อ", wrong.length === 0 && okUnit.head.includes(`กำหนดสาขาประจำ "${X.unit.name}"`) && okTag.head.includes(X.cust.name) && ![okUnit.pub, okTag.pub].some((x) => x.includes(X.unit.name) || x.includes(X.cust.name)), "ไม่มีชื่อ", `${wrong.join(" | ")} ${JSON.stringify([okUnit, okTag])}`, "BLOCKER");
+    chk("AICM-NT.4", "คนจำกัดสาขา: ไม่ได้ชื่อสมาชิกนอกสาขาทางสมาชิก/รวม/voucher/รีวิว/กฎแต้ม · ตัวเทียบ: เจ้าของเห็นชื่อสมาชิกและสาขาจริงบนการ์ด แต่ AI ภายนอกไม่ได้ชื่อ", wrong.length === 0 && okUnit.head.includes(`กำหนดสาขาประจำ "${X.unit.name}"`) && okTag.head.includes(X.cust.name) && ![okUnit.pub, okTag.pub].some((x) => x.includes(X.unit.name) || x.includes(X.cust.name)), "ไม่มีชื่อ", `${wrong.join(" | ")} ${JSON.stringify([okUnit, okTag])}`, "CRITICAL");
 
     // NO: ลำดับ — ทุกข้อความที่ผู้เรียกพิมพ์เอง (EVIL) ต้องอยู่หลังชื่อเป้าหมายจริง
     const EVIL = "EVIL พิมพ์เอง";
@@ -413,17 +415,17 @@ try {
       ["segment_update", X.seg.name, { segmentId: X.seg.id, name: EVIL }, ""], ["campaign_update", X.camp.name, { campaignId: X.camp.id, name: EVIL, content: { line: EVIL } }, ""], ["campaign_draft_message", X.seg.name, { name: EVIL, segmentId: X.seg.id, channels: ["LINE"], content: { line: EVIL } }, ""],
       ["review_reply", "4 ดาว", { reviewId: X.rev.id, body: EVIL }, ""], ["review_hide", "4 ดาว", { reviewId: X.rev.id, reason: EVIL }, ""], ["member_voucher_cancel", X.cust.name, { voucherId: X.vou.id, reason: EVIL }, ""], ["member_coupon_update", X.coup.name, { couponId: X.coup.id, name: EVIL }, ""],
       ["member_reward_update", X.rew.name, { rewardId: X.rew.id, name: EVIL, description: EVIL }, ""], ["member_tier_update", X.tr.name, { tierId: X.tr.id, name: EVIL }, ""], ["member_set_tags", X.cust.name, { customerId: M, add: [EVIL] }, ""], ["member_set_status", X.cust.name, { customerId: M, status: "SUSPENDED", reason: EVIL }, ""],
-      ["member_link_identity", X.cust.name, { customerId: M, channel: EVIL, externalId: EVIL }, ""], ["member_consent_set", X.cust.name, { customerId: M, channel: EVIL, granted: true }, ""], ["member_merge", X.cust2.name, { customerId: M, mergeId: X.cust2.id, reason: EVIL }, ""], ["member_tier_set_manual", X.tr.name, { customerId: M, tierDefId: X.tr.id, reason: EVIL }, ""],
+      ["member_link_identity", X.cust.name, { customerId: M, channel: EVIL, externalId: EVIL }, ""], ["member_consent_set", X.cust.name, { customerId: M, channel: EVIL, granted: true, source: "STAFF" }, ""], ["member_merge", X.cust2.name, { customerId: M, mergeId: X.cust2.id, reason: EVIL }, ""], ["member_tier_set_manual", X.tr.name, { customerId: M, tierDefId: X.tr.id, reason: EVIL }, ""],
       ["notification_template_set", "POINTS_EXPIRING", { key: "POINTS_EXPIRING", channels: { LINE: { body: EVIL } } }, ""], ["member_update", X.cust.name, { customerId: M, fields: { [EVIL]: EVIL }, tags: [EVIL] }, ""],
       ["member_voucher_template_update", "ไม่พบในร้าน", { templateId: "cmzzzzzzzz0000zzzzzzzzzz9", name: EVIL }, "รหัสไม่มีจริง"],
     ];
     const late: string[] = [];
     for (const [t, target, a, l] of order) { const v = await viewOf(t, a, boss); const [i, j] = [v.full.indexOf(target), v.full.indexOf("EVIL")]; if (v.full.startsWith("ERR:") || i < 0 || (j >= 0 && j < i)) late.push(`${t} ${l}: ${v.full}`); }
-    chk("AICM-NO.1", `ข้อความที่ผู้เรียกพิมพ์เองอยู่หลังเป้าหมายจริงจากเซิร์ฟเวอร์เสมอ (${order.length} เครื่องมือ)`, late.length === 0, "หลังเป้าหมาย", late.join(" | "), "BLOCKER");
+    chk("AICM-NO.1", `ข้อความที่ผู้เรียกพิมพ์เองอยู่หลังเป้าหมายจริงจากเซิร์ฟเวอร์เสมอ (${order.length} เครื่องมือ)`, late.length === 0, "หลังเป้าหมาย", late.join(" | "), "CRITICAL");
     const cons = await viewOf("member_register", { firstName: "ชื่อจริง", phone: TEL, source: "API", marketingConsent: true, consents: [{ channel: "EVIL ช่อง", granted: true, source: "EVIL ที่มา" }, { channel: "LINE", granted: false, source: "STAFF" }] }, key);
     const badKey = await viewOf("notification_template_set", { key: "EVIL เหตุการณ์", enabled: true }, key);
     const badTpl = await viewOf("segment_update", { segmentId: "EVIL สมาชิก", name: "x" }, key);
-    chk("AICM-NO.2", "บรรทัดความยินยอม/เป้าหมายประกอบจากค่าในทะเบียนเท่านั้น: ช่องทาง ที่มา เหตุการณ์ รหัส ที่พิมพ์เองไม่ขึ้นบรรทัดหัว · บรรทัดความยินยอมยังอยู่ใน 200 ตัวแรก", [cons, badKey, badTpl].every((v) => !v.full.startsWith("ERR:") && !`${v.head}${v.pub}`.includes("EVIL")) && cons.head.slice(0, 200).includes(`${ALL_ON} ยกเว้น ไลน์`) && cons.head.includes("พนักงานบันทึก"), "คำคงที่", JSON.stringify([cons, badKey, badTpl]), "BLOCKER");
+    chk("AICM-NO.2", "บรรทัดความยินยอม/เป้าหมายประกอบจากค่าในทะเบียนเท่านั้น: ช่องทาง ที่มา เหตุการณ์ รหัส ที่พิมพ์เองไม่ขึ้นบรรทัดหัว · บรรทัดความยินยอมยังอยู่ใน 200 ตัวแรก", [cons, badKey, badTpl].every((v) => !v.full.startsWith("ERR:") && !`${v.head}${v.pub}`.includes("EVIL")) && cons.head.slice(0, 200).includes(`${ALL_ON} ยกเว้น ไลน์`) && cons.head.includes("พนักงานบันทึก"), "คำคงที่", JSON.stringify([cons, badKey, badTpl]), "CRITICAL");
     // เลขบัตรของขวัญเต็ม · โค้ดเฉพาะคน
     const gift = [await viewOf("member_set_status", { customerId: M, status: "SUSPENDED", reason: "บัตร GC-12345678 หาย" }, boss), await viewOf("campaign_update", { campaignId: X.camp.id, couponCode: X.mine.code }, boss), await viewOf("campaign_update", { campaignId: X.camp.id, couponCode: X.coup.code }, boss)];
     chk("AICM-NO.3", "เลขบัตรของขวัญเต็มและโค้ดคูปองเฉพาะคนไม่ขึ้นการ์ดเลย · โค้ดสาธารณะแสดงได้", !`${gift[0]!.full}${gift[0]!.pub}`.includes("12345678") && gift[0]!.head.includes("5678") && !`${gift[1]!.full}${gift[1]!.pub}`.includes(X.mine.code) && gift[2]!.full.includes(X.coup.code), "ปิดบัง", JSON.stringify(gift), "MAJOR");
