@@ -21,8 +21,6 @@ import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { createHash, randomUUID } from "node:crypto";
 import { getChannel } from "@/lib/core/channels";
 import { tenantDb } from "@/lib/core/db";
-import { attrOf, parseAttrs, sanitizeWithPolicy } from "@/lib/core/html-allowlist";
-import { htmlToText } from "@/lib/core/sanitize";
 import type { MembershipCtx } from "@/lib/core/rbac";
 import { membershipFromScopes, type ApiActor } from "@/lib/api/actor";
 import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
@@ -33,7 +31,12 @@ import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
 import { latin, maskContactText, maskPhone, maskStrangerPhone } from "../contact-mask";
 import { CONSENT_SOURCE_LABELS } from "../member-source-labels";
 import { getNotifEvent } from "../notification-events";
+import { journeyPreset } from "../journey-presets";
+import type { JourneyAction } from "../journeys-shared";
 import { MEMBER_DENY_TH, memberApiRoleForScopes, memberScopesCan } from "./actor";
+import { couponsByCode, unknownCouponCode, UNKNOWN_COUPON_TH } from "./campaign-coupon";
+import { linkRanges, messageLinks, usesVar, type MessageVars } from "./card-links";
+import { CHANNEL_TH, contentMessages, journeyMessages, plainMessage, REVIEW_REQUEST_TEXT, templateMessages, type MessageLine } from "./card-messages";
 import { TEMPLATE_KEYS } from "./ops/fields";
 import { MEMBER_OPS } from "./registry";
 
@@ -403,6 +406,11 @@ function prepareCall(op: ApiOp, rawArgs: unknown): PrepareResult {
   for (const [k, v] of Object.entries(op.tool?.force ?? {})) rest[k] = v;
   const parsed = validateOpInput(op, rest);
   if (!parsed.ok) return { ok: false, error: detailsMessageTh(parsed.details) };
+  // บริการปฏิเสธที่มาที่ไม่อยู่ในรายการ (422) — บอกตั้งแต่ตอนเสนอ ไม่ให้คนกดยืนยันใบที่ล้มแน่ · ไม่ทวนค่าที่ส่งมา (อาจเป็นข้อมูลติดต่อ)
+  const consents = op.id === "members.create" && isRecord(parsed.input) && Array.isArray(parsed.input.consents) ? parsed.input.consents : [];
+  if (consents.some((c) => isRecord(c) && typeof c.source === "string" && !Object.hasOwn(CONSENT_SOURCE_LABELS, c.source.trim().toUpperCase()))) {
+    return { ok: false, error: `ที่มาของความยินยอม (consents.source) ไม่อยู่ในรายการของระบบ — ไม่ต้องส่งช่องนี้ หรือใช้ ${Object.keys(CONSENT_SOURCE_LABELS).join(", ")}` };
+  }
   return { ok: true, prepared: { op, input: parsed.input, params } };
 }
 
@@ -738,6 +746,7 @@ function memberExtraParts(body: Record<string, unknown>, edit: boolean): string[
  * เลขบัตรของขวัญเต็มในข้อความ → เหลือ 4 ตัวท้าย (ทุกบรรทัดของการ์ด) · รูปจริง = `GC-` + 8 หลัก (`nextNumber` ใน giftcard/service.ts)
  *   อ่านแบบ NFKC ทีละอักขระ (เต็มความกว้าง) + เลขไทย + ขีดทุกแบบ · คั่นได้ด้วย `GIFT_SEP` (รวมวงเล็บและ `⏎` ของ `cardBody`) · มีคำว่า "เลขที่/no." คั่นหน้าเลขได้
  *   ต้องขึ้นต้นคำ (`XGC2026` ไม่ใช่เลขบัตร) และครบ 8 หลักพอดี · ไม่ใช่เลขบัตร: วันที่ (`GC 2026 12 31`) · รหัสสั้นตามด้วยยอด (`GC 1234 5000 บาท`)
+ *   อยู่ในลิงก์เว็บ (`https://gc12345678.co/x`) = ไม่ปิด: คนอนุมัติต้องเห็นชื่อโดเมนจริง
  *   ขีดติด `GC` (`GC-1234 5678 บาท`) = เลขบัตรเสมอแม้ตามด้วยหน่วย: แยกจากรหัส+ยอดด้วยรูปไม่ได้ ปิดเกินดีกว่าเลขหลุด · เว้นยอดที่คั่นหลักพัน (`GC-1234 5,000 บาท`)
  */
 const GIFT_SEP = "[-\\s:#/,._⏎()\\[\\]{}=~]{0,4}";
@@ -754,9 +763,18 @@ function maskGiftNumbers(t: string): string {
   }).join("");
   let out = "";
   let last = 0;
+  let links: [number, number][] | null = null;
   for (const m of folded.matchAll(GIFT_NUMBER)) {
     const digits = m[2]!;
     const end = m.index + m[0].length;
+    // ตำแหน่งแบบนับอักขระ → แบบที่ `linkRanges` ใช้ (อิโมจินับสอง)
+    if (!links) {
+      const at = new Map<number, number>([[t.length, chars.length]]);
+      let unit = 0;
+      chars.forEach((c, i) => { at.set(unit, i); unit += c.length; });
+      links = linkRanges(t).map(([a, b]) => [at.get(a) ?? 0, at.get(b) ?? chars.length]);
+    }
+    if (links.some(([a, b]) => a < end && b > m.index)) continue;
     if (GIFT_LOOKALIKE.test(digits)) continue;
     if ((m[1] ? /[\s⏎]\d{1,3}(?:,\d{3})+$/ : /[\s⏎][\d,.]+$/).test(digits) && AMOUNT_AFTER.test(folded.slice(end))) continue;
     out += `${chars.slice(last, m.index).join("")}GC-****${chars.slice(m.index, end).filter((_c, i) => /\d/.test(m[0][i]!)).slice(-4).join("")}`;
@@ -767,9 +785,8 @@ function maskGiftNumbers(t: string): string {
 
 /** โค้ดคูปองที่แนบ: แสดงได้เฉพาะโค้ดสาธารณะของร้าน — โค้ดเฉพาะคน/โค้ดที่ไม่รู้จัก เหลือ 4 ตัวท้าย */
 async function couponCodeText(tenantId: string, systemId: string, code: string): Promise<string> {
-  const systems = await tenantDb({ tenantId }).appSystem.findMany({ where: { OR: [{ type: "COUPON" }, { id: systemId }] }, select: { id: true } });
-  const rows = (await Promise.all(systems.map((sys) => tenantDb({ tenantId, systemId: sys.id }).coupon.findMany({ where: { code: { in: [code, code.toUpperCase()] } }, select: { perMemberCode: true } })))).flat();
-  return rows.length > 0 && rows.every((r) => !r.perMemberCode) ? code : `${rows.length > 0 ? "โค้ดเฉพาะคน" : "ไม่ใช่โค้ดสาธารณะของร้าน"} (ลงท้าย ${code.slice(-4)})`;
+  const rows = await couponsByCode(tenantId, systemId, code);
+  return rows.length > 0 && rows.every((r) => !r.perMemberCode) ? rows[0]!.code : `${rows.length > 0 ? "โค้ดเฉพาะคน" : "ไม่ใช่โค้ดสาธารณะของร้าน"} (ลงท้าย ${code.slice(-4)})`;
 }
 
 /** ช่องใน input ที่ชี้เป้าหมายของงาน (ไม่ใช่ค่าที่จะบันทึก) — ขึ้นหัวก่อนข้อความที่ผู้เรียกพิมพ์ */
@@ -780,77 +797,132 @@ async function referrerOf(tenantId: string, systemId: string, code: string): Pro
   return (await tenantDb({ tenantId, systemId }).customer.findFirst({ where: { referralCode: code.toUpperCase() }, select: { id: true } }))?.id ?? null;
 }
 
-const CHANNEL_TH: Record<string, string> = { LINE: "LINE", EMAIL: "อีเมล", SMS: "SMS", PUSH: "แจ้งเตือนในแอป" };
-
-const LINKS_MAX = 5;
-/** ช่องของแท็กที่พาผู้อ่านออกไปที่อื่น (ลิงก์ · พื้นที่ในรูป · ปุ่ม/ฟอร์ม) */
-const LINK_ATTRS = ["href", "action", "formaction"];
-
-/** ปลายทางหนึ่งลิงก์ → โดเมน+เส้นทางจริง (ชื่อผู้ใช้หน้า `@` ตัดทิ้ง · โดเมนอักษรอื่นเป็นรูป xn-- · มีค่าต่อท้าย = `?…`) · ไม่ใช่เว็บ/อ่านไม่ออก = ค่าที่พิมพ์ · ไม่มีช่องว่างในผลเสมอ ⇒ แต่งตัวคั่นไม่ได้ */
-function linkTarget(raw: string): string {
-  let t = cardText(say(raw)).replace(/ /g, "%20");
-  try {
-    const u = new URL(raw);
-    if (u.protocol === "https:" || u.protocol === "http:") t = `${u.host}${u.pathname}${u.search ? "?…" : ""}`;
-  } catch {
-    // ลิงก์รูปแปลก — แสดงตามที่พิมพ์
-  }
-  return t.length > 200 ? `${t.slice(0, 200)}…` : t;
+/** journey ที่บันทึกไว้ (ร้าน + ระบบสมาชิกของผู้เรียกเท่านั้น) */
+async function storedJourneyActions(tenantId: string, systemId: string, id: string | undefined): Promise<unknown[] | null> {
+  if (!id) return null;
+  const row = await tenantDb({ tenantId }).automationRule.findFirst({ where: { id, memberSystemId: systemId, scope: "MEMBER_JOURNEY" }, select: { actions: true } });
+  return row && Array.isArray(row.actions) ? row.actions : null;
 }
 
-/** ปลายทางไม่ซ้ำของทุกลิงก์ในเนื้ออีเมล (อ่านจาก HTML เดิม เพราะ `htmlToText` เหลือแต่ข้อความบนลิงก์) · `null` = ไม่มีลิงก์ */
-function emailLinks(html: string): string | null {
-  const found = new Set<string>();
-  sanitizeWithPolicy(html, {
-    stripWithContent: new Set(),
-    unclosedStripDropsRest: false,
-    rewrite: (tag, closing, raw) => {
-      if (closing || tag === "link") return "";
-      const attrs = parseAttrs(raw);
-      for (const name of LINK_ATTRS) {
-        const v = attrOf(attrs, name)?.value?.trim();
-        if (v && !v.startsWith("#")) found.add(linkTarget(v));
-      }
-      return "";
-    },
-  });
-  if (found.size === 0) return null;
-  const more = found.size - LINKS_MAX;
-  return `${[...found].slice(0, LINKS_MAX).join(", ")}${more > 0 ? ` และอีก ${more} ลิงก์` : ""}`;
+type StoredCampaign = { content: unknown; variantB: unknown; couponCode: string | null; attachVoucherTemplateId: string | null };
+
+/** แคมเปญที่บันทึกไว้ — ระบบการตลาดตัวเดียวกับตอนลงมือ (`resolveCampaignCtx`) และต้องเป็นของระบบสมาชิกนี้ */
+async function storedCampaign(tenantId: string, systemId: string, id: string | undefined): Promise<StoredCampaign | null> {
+  if (!id) return null;
+  const home = await tenantDb({ tenantId }).appSystem.findFirst({ where: { type: "MARKETING" }, orderBy: { createdAt: "asc" }, select: { id: true } });
+  if (!home) return null;
+  const row = await tenantDb({ tenantId, systemId: home.id }).mktCampaign.findFirst({ where: { id }, select: { memberSystemId: true, content: true, variantB: true, couponCode: true, attachVoucherTemplateId: true } });
+  return row && (row.memberSystemId ?? systemId) === systemId ? row : null;
+}
+
+/** คำสั่งที่ข้อความมาจากขั้นของ journey */
+const JOURNEY_OPS = new Set(["journeys.create", "journeys.update", "journeys.toggle"]);
+const JOURNEY_PARAM_TH: Record<string, string> = { days: "จำนวนวันที่รอ", ifVoucherUnused: "ทำต่อเฉพาะเมื่อยังไม่ใช้ voucher", points: "แต้ม", expiresDays: "อายุแต้ม (วัน)", tag: "แท็ก", boardId: "บอร์ด", role: "กลุ่มพนักงาน" };
+/** ข้อความที่บันทึกไว้แล้ว (ผู้เสนอไม่ได้ส่งมา) แต่จะถูกส่งด้วยผลของคำสั่งนี้ */
+const STORED_TAG = " (ข้อความที่บันทึกไว้)";
+
+/**
+ * ขั้นของ journey ที่คำสั่งนี้ทำให้มีผล: ที่ส่งมา · ของสำเร็จรูป (`presetKey` ชนะขั้นที่ส่งมาเอง) · ที่บันทึกไว้ (แก้ช่องอื่น/เปิดใช้)
+ * `note` = สิ่งที่คนยืนยันต้องรู้เมื่อแสดงขั้นไม่ได้
+ */
+async function journeySteps({ op, input, params }: Prepared, tenantId: string, systemId: string): Promise<{ actions: unknown[]; note?: string }> {
+  const body = isRecord(input) ? input : {};
+  if (op.id === "journeys.create" && typeof body.presetKey === "string" && body.presetKey) {
+    const preset = journeyPreset(body.presetKey);
+    const templateId = typeof body.templateId === "string" && body.templateId ? { templateId: body.templateId } : {};
+    const fit = (list: readonly JourneyAction[]): JourneyAction[] => list.map((a) => (a.type === "ISSUE_VOUCHER" ? { type: a.type, params: templateId } : Array.isArray(a.params?.thenActions) ? { ...a, params: { ...a.params, thenActions: fit(a.params.thenActions as JourneyAction[]) } } : a));
+    return { actions: preset ? fit(preset.actions) : [], ...(preset ? (body.actions !== undefined ? { note: "ใช้ขั้นตอนของ journey สำเร็จรูป — ขั้นตอนที่ส่งมาเองไม่ถูกใช้" } : {}) : { note: "ไม่รู้จัก journey สำเร็จรูปนี้ — ทำไม่สำเร็จแน่นอน" }) };
+  }
+  if (op.id !== "journeys.toggle" && Array.isArray(body.actions)) return { actions: body.actions };
+  if (op.id === "journeys.create" || (op.id === "journeys.toggle" && body.enabled !== true)) return { actions: [] };
+  const stored = await storedJourneyActions(tenantId, systemId, params.id);
+  return stored && stored.length > 0 ? { actions: stored } : { actions: [], note: "ระบบอ่านขั้นตอนของ journey นี้ไม่ได้ — เปิดดูข้อความบนหน้าจอก่อนยืนยัน" };
+}
+
+/** คำอธิบายที่ลูกค้าอ่าน (ของรางวัล · บัตรสะสมตรา · ระดับ) อยู่บรรทัดหัวเต็มแล้ว — เหลือบอกว่ามีลิงก์ไปไหน */
+const descriptionLinks = (body: Record<string, unknown>): MessageLine[] => plainMessage("รายละเอียด", body.description).filter(([, label]) => label !== "รายละเอียด");
+
+/**
+ * ชื่อที่ตัวส่งเอาไปแทนในข้อความถึงลูกค้า ({ชื่อ} {ระดับ}) แล้วกลายเป็นลิงก์ได้ — เตือนตอนตั้งชื่อ
+ */
+function linkedNames(op: Prepared["op"], body: Record<string, unknown>): MessageLine[] {
+  const person = op.id === "members.create" || op.id === "members.update";
+  if (!person && op.id !== "tiers.create" && op.id !== "tiers.update") return [];
+  const from = person ? [body, isRecord(body.fields) ? body.fields : {}].flatMap((o) => [o.firstName, o.lastName, o.name]) : [body.name];
+  const to = messageLinks(from.filter((x) => typeof x === "string").join("\n"));
+  return to ? [["", "คำเตือน", `ชื่อนี้มีรูปเป็นลิงก์ (${to}) และระบบนำไปแทน ${person ? "{ชื่อ}" : "{ระดับ}"} ในข้อความถึงลูกค้า`]] : [];
+}
+
+/** ชื่อระดับของระบบสมาชิกนี้ที่มีรูปเป็นลิงก์ — เตือนเมื่อข้อความใช้ {ระดับ} */
+async function linkedTierNames(tenantId: string, systemId: string, used: boolean): Promise<MessageLine[]> {
+  if (!used) return [];
+  const rows = await tenantDb({ tenantId, systemId }).memberTierDef.findMany({ select: { name: true } });
+  const to = messageLinks(rows.map((r) => r.name).join("\n"));
+  return to ? [["", "คำเตือน", `ชื่อระดับบางระดับมีรูปเป็นลิงก์ (${to}) — จะอยู่ในข้อความที่ใช้ {ระดับ}`]] : [];
 }
 
 /**
- * ข้อความที่ลูกค้าจะได้รับ (แคมเปญ · แม่แบบแจ้งเตือน · ตอบรีวิว · ข้อความกับบัตรของขวัญ) — [ช่องทาง, ชื่อบรรทัด, ข้อความ]
- * 🔴 อ่านจาก `input` ดิบ ไม่ผ่าน `say`: คนยืนยันต้องเห็นเครื่องหมายตรงของจริง ⇒ อยู่บรรทัดของตัวเองท้ายการ์ดเท่านั้น ห้ามขึ้นหัว (ปลอมบรรทัดไม่ได้เพราะ `cardBody`)
+ * ทุกข้อความที่ลูกค้าจะได้รับจากคำสั่งนี้ — รวมข้อความที่บันทึกไว้แล้วซึ่งคำสั่งนี้ทำให้ถูกส่ง (เปิด journey · แก้แคมเปญบางช่อง · เปิดแม่แบบ · ทดสอบส่ง)
+ * 🔴 อ่านจากค่าดิบ ไม่ผ่าน `say`: คนยืนยันต้องเห็นเครื่องหมายตรงของจริง ⇒ อยู่บรรทัดของตัวเองท้ายการ์ดเท่านั้น ห้ามขึ้นหัว (ปลอมบรรทัดไม่ได้เพราะ `cardBody`)
  */
-function customerMessages(input: unknown): [string, string, string][] {
-  if (!isRecord(input)) return [];
-  const out: [string, string, string][] = [];
-  const add = (channel: string, label: string, v: unknown, tag = "") => {
-    if (typeof v === "string") out.push([`${channel}${tag}`, `${label}${tag}`, cardBody(v) || "(ว่าง)"]);
-  };
-  const titled = (channel: string, c: Record<string, unknown>, tag = "") => {
-    const th = CHANNEL_TH[channel] ?? say(channel);
-    if (channel !== "EMAIL" && channel !== "PUSH") return add(th, `ข้อความ ${th}`, c.body, tag);
-    add(th, `หัวข้อ${th}`, channel === "EMAIL" ? c.subject : c.title, tag);
-    add(th, `เนื้อหา${th}`, c.body, tag);
-  };
-  for (const [c, tag] of [[input.content, ""], [input.variantB, " (แบบ B)"]] as const) {
-    if (!isRecord(c)) continue;
-    titled("LINE", { body: c.line }, tag);
-    titled("SMS", { body: c.sms }, tag);
-    if (isRecord(c.email)) {
-      const html = String(c.email.body ?? "");
-      titled("EMAIL", { ...c.email, body: htmlToText(html) }, tag);
-      const links = emailLinks(html);
-      if (links) add(CHANNEL_TH.EMAIL!, "ลิงก์ในอีเมล", links, tag);
-    }
-    if (isRecord(c.push)) titled("PUSH", c.push, tag);
+async function customerMessages(prepared: Prepared, tenantId: string, systemId: string, steps: { actions: unknown[]; note?: string }, details: (params: Record<string, unknown>) => string): Promise<MessageLine[]> {
+  const { op, params } = prepared;
+  const input = isRecord(prepared.input) ? prepared.input : {};
+  if (JOURNEY_OPS.has(op.id)) {
+    const lines = journeyMessages(steps.actions, details);
+    return [...lines, ...(await linkedTierNames(tenantId, systemId, lines.some(([, , t]) => usesVar(t, "ระดับ")))), ...(steps.note ? [["", "ขั้นตอน", steps.note] as MessageLine] : [])];
   }
-  if (isRecord(input.channels)) for (const [ch, cfg] of Object.entries(input.channels)) if (isRecord(cfg)) titled(ch, cfg);
-  add("", "ข้อความ", input.body);
-  add("", "ข้อความ", input.message);
-  return out;
+  if (op.id === "campaigns.create" || op.id === "campaigns.update" || op.id === "campaigns.testSend") {
+    const cur = op.id === "campaigns.create" ? null : await storedCampaign(tenantId, systemId, params.id);
+    const template = input.attachVoucherTemplateId !== undefined ? input.attachVoucherTemplateId : cur?.attachVoucherTemplateId;
+    const typed = input.couponCode !== undefined ? input.couponCode : cur?.couponCode;
+    const raw = typeof typed === "string" ? typed.trim() : "";
+    const coupons = raw ? await couponsByCode(tenantId, systemId, raw) : [];
+    const code = coupons[0]?.code ?? raw; // บริการบันทึกโค้ดตามคูปองจริง (พิมพ์เล็กมา = ตัวใหญ่)
+    const unread = op.id !== "campaigns.create" && !cur && typed === undefined; // ไม่รู้ว่าแคมเปญนี้แนบอะไรไว้
+    // ตัวส่ง: `voucher?.code ?? couponCode ?? ""` — แนบแบบ voucher แล้วออกไม่ได้ = ไม่ส่งเลย ⇒ โค้ดคูปองไม่ถูกใช้
+    const vars: MessageVars = { ชื่อ: null, ระดับ: null, รหัสสมาชิก: null, voucher: op.id === "campaigns.testSend" ? "V-TEST01" : template || unread ? null : code };
+    const parts: [unknown, string][] = [
+      [input.content ?? cur?.content, input.content === undefined && cur ? STORED_TAG : ""],
+      [input.variantB !== undefined ? input.variantB : cur?.variantB, ` (แบบ B)${input.variantB === undefined && cur ? STORED_TAG : ""}`],
+    ];
+    const lines = parts.flatMap(([c, tag]) => contentMessages(c, tag, vars));
+    const uses = (name: string) => lines.some(([, , t]) => usesVar(t, name));
+    if (op.id !== "campaigns.testSend" && uses("voucher")) {
+      const value = unread && !template ? "ระบบอ่านค่าที่บันทึกไว้ไม่ได้" : template ? "รหัส voucher เฉพาะคนที่ระบบสร้างตอนส่ง" : code ? `${cardBody(await couponCodeText(tenantId, systemId, code))} (โค้ดคูปองของแคมเปญ)` : "ว่าง (ไม่ได้แนบ voucher หรือโค้ดคูปอง — คำนี้จะหายไปจากข้อความ)";
+      lines.push(["", "ตัวแปรในข้อความ", `เมื่อส่งจริง {voucher} = ${value}`]);
+    }
+    // บริการไม่บันทึกแคมเปญที่ถือโค้ดที่ไม่มีจริง แม้โค้ดนั้นค้างมาก่อนและครั้งนี้แก้ช่องอื่น
+    if (op.id === "campaigns.update" && code && input.couponCode === undefined && coupons.length === 0) lines.push(["", "จะไม่สำเร็จ", `โค้ดคูปองที่บันทึกไว้ในแคมเปญนี้ใช้ไม่ได้ — ${UNKNOWN_COUPON_TH}`]);
+    if (op.id !== "campaigns.create" && !cur && input.content === undefined) lines.push(["", "ข้อความ", "ระบบอ่านข้อความที่บันทึกไว้ของแคมเปญนี้ไม่ได้ — เปิดดูบนหน้าจอก่อนยืนยัน"]);
+    return [...lines, ...(await linkedTierNames(tenantId, systemId, uses("ระดับ")))];
+  }
+  if (op.id === "notifications.templates.set" || op.id === "notifications.testSend") {
+    const event = getNotifEvent((params.key ?? "").toUpperCase());
+    const vars: MessageVars = Object.fromEntries((event?.vars ?? []).map((v) => [v, null]));
+    const sent = isRecord(input.channels) ? input.channels : {};
+    const lines = templateMessages(sent, "", vars);
+    // เปิดใช้โดยไม่ส่งข้อความมา = ข้อความที่บันทึกไว้เริ่มถูกส่ง ⇒ ต้องแสดง · ทดสอบส่ง = ข้อความที่บันทึกไว้ของช่องทางนั้น
+    const test = op.id === "notifications.testSend";
+    const turnsOn = input.enabled === true || Object.values(sent).some((c) => isRecord(c) && c.enabled === true);
+    if (event && (test || turnsOn)) {
+      const cur = (await (await import("../notifications")).getNotificationSettings({ tenantId, systemId, actorUserId: null })).templates[event.key];
+      const rest = Object.entries(cur?.channels ?? {}).flatMap(([ch, c]): [string, Record<string, unknown>][] => {
+        const given = isRecord(sent[ch]) ? sent[ch] : {};
+        const on = test ? input.channel === ch : given.enabled === true || (input.enabled === true && given.enabled !== false && c.enabled);
+        return on ? [[ch, Object.fromEntries(Object.entries(c).filter(([k]) => given[k] === undefined))]] : [];
+      });
+      lines.push(...templateMessages(Object.fromEntries(rest), STORED_TAG, vars));
+    }
+    return [...lines, ...(await linkedTierNames(tenantId, systemId, lines.some(([, , t]) => usesVar(t, "ระดับ"))))];
+  }
+  if (op.id === "reviews.request") return [[CHANNEL_TH.LINE!, "ข้อความ LINE", REVIEW_REQUEST_TEXT]];
+  return [
+    ...plainMessage("ข้อความ", input.body),
+    ...plainMessage("ข้อความ", input.message),
+    ...plainMessage("ข้อความชวนเพื่อนที่สมาชิกส่งต่อ", input.shareText, { ร้าน: null, รางวัลเพื่อน: null, link: null }),
+    ...plainMessage("ข้อความตั้งต้นสำหรับตอบรีวิว", input.replyTemplate),
+  ];
 }
 
 /** ช่องที่บรรทัดหัวแสดงค่าเต็มแล้ว — ที่เหลือทุกช่องอยู่ในบรรทัดรายละเอียด (H2-R2 M4) */
@@ -881,7 +953,8 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   const own = Object.fromEntries(pathArgsOf(op).filter(({ param }) => params[param] !== undefined).map(({ arg, param }) => [arg in body ? param : arg, say(params[param]!)]));
   const refCode = create && typeof body.referralCode === "string" ? body.referralCode.trim() : "";
   const referrer = { referrerCustomerId: refCode ? await referrerOf(tenantId, systemId, refCode) : null };
-  const names = await visibleNames(tenantId, systemId, viewers, own, body, referrer);
+  const steps = JOURNEY_OPS.has(op.id) ? await journeySteps(prepared, tenantId, systemId) : { actions: [] };
+  const names = await visibleNames(tenantId, systemId, viewers, own, body, referrer, { actions: steps.actions });
   const nameAt = (key: string, id: unknown): string | null => (typeof id === "string" ? (names.nameFor(key, id) ?? null) : null);
   const shownIds = new Set<string>(); // ช่องที่หัวบอกชื่อแล้ว
   const who = own.customerId ? nameAt("customerId", own.customerId) : null;
@@ -940,8 +1013,9 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   if (Array.isArray(body.customerIds)) parts.push(`สมาชิก ${body.customerIds.length} คน`);
   // M3.10 — ชุดสาม: แคมเปญ/รีวิว/แจ้งเตือน ต้องบอกช่องทางและข้อความที่จะออกไปให้เห็นก่อนกดยืนยัน
   if (Array.isArray(body.channels) && body.channels.length > 0) parts.push(`ช่องทาง ${body.channels.join(", ")}`);
-  const messages = customerMessages(input);
-  if (messages.length > 0) {
+  const stepDetails = (p: Record<string, unknown>) => Object.entries(sayDeep(p) as Record<string, unknown>).flatMap(([k, v]) => names.lines({ [k]: v }).map((d) => `${JOURNEY_PARAM_TH[k] ?? d.label} ${d.value}`)).join(", ");
+  const messages = await customerMessages(prepared, tenantId, systemId, steps, stepDetails);
+  if (JOURNEY_OPS.has(op.id) ? messages.some(([ch]) => ch) : messages.length > 0) {
     const where = [...new Set(messages.map(([ch]) => ch).filter(Boolean))].join(", ");
     parts.push(`ข้อความถึงลูกค้าอยู่ในรายละเอียด${where ? `: ${where}` : ""}`);
   }
@@ -1044,6 +1118,8 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   const skip = new Set([...HEAD_KEYS, ...shownIds]);
   if (keyKnown) skip.add("key");
   if (op.id === "consents.set") skip.add("source");
+  for (const k of ["shareText", "replyTemplate"]) if (typeof body[k] === "string") skip.add(k); // บรรทัดข้อความเต็มของตัวเอง
+  if (JOURNEY_OPS.has(op.id)) skip.add("actions"); // แสดงทีละขั้นแล้ว
   if (body.channel !== undefined && !channelKnown) skip.delete("channel");
   if (Array.isArray(body.customerIds)) skip.add("customerIds"); // หัวบอกจำนวนแล้ว
   const coded = typeof body.couponCode === "string" && body.couponCode.trim() ? [`โค้ดคูปอง: ${cardBody(await couponCodeText(tenantId, systemId, body.couponCode.trim()))}`] : [];
@@ -1055,7 +1131,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string,
   }
   // ที่มาของความยินยอมที่ผู้เรียกอ้างไม่ถูกบันทึก ⇒ ไม่แสดง
   const shown = Array.isArray(body.consents) ? { ...body, consents: body.consents.map((c) => (isRecord(c) ? Object.fromEntries(Object.entries(c).filter(([k]) => k !== "source")) : c)) } : body;
-  const lines = [...names.lines({ ...own, ...shown }, skip).map((d) => `${d.label}: ${d.value}`), ...coded, ...messages.map(([, label, text]) => `${label}: ${text}`)].map(maskGiftNumbers);
+  const lines = [...names.lines({ ...own, ...shown }, skip).map((d) => `${d.label}: ${d.value}`), ...coded, ...[...messages, ...descriptionLinks(body), ...linkedNames(op, isRecord(input) ? input : {})].map(([, label, text]) => `${label}: ${text}`)].map(maskGiftNumbers);
   return { text: [head, ...lines].join("\n"), publicHead };
 }
 
@@ -1150,6 +1226,8 @@ export async function runMemberTool(
   if (needsProposal("member", prepared.op)) {
     // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด ไม่ใช่ตอนนี้)
     if (!(await seesTargets(target, prepared, tenantId, system.id))) return { mode: "error", error: "ไม่พบสมาชิกนี้" };
+    const badCoupon = prepared.op.id === "campaigns.create" || prepared.op.id === "campaigns.update" ? await unknownCouponCode(tenantId, system.id, prepared.input) : null;
+    if (badCoupon) return { mode: "error", error: badCoupon };
     const viewer = await viewerOf(target, tenantId);
     const { text: summary, publicHead } = await summarize(prepared, tenantId, system.id, viewer ? [viewer] : []);
     return {

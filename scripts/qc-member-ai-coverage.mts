@@ -315,7 +315,7 @@ try {
     "อีเมลอย่างเดียว": await reg0({ email: MAIL }),
     "ชื่อเป็นเบอร์": await reg0({ firstName: TEL, phone: TEL }),
     "ชื่อเต็มปนเบอร์/อีเมล": await reg0({ name: `สมชาย ${TEL} ${MAIL}`, phone: TEL }),
-    "ชื่อช่อง/ช่องทางเป็นเบอร์": await reg0({ firstName: "ก", phone: TEL, fields: { [TEL]: "x" }, consents: [{ channel: TEL, granted: true, source: MAIL }] }),
+    "ชื่อช่อง/ช่องทางเป็นเบอร์": await reg0({ firstName: "ก", phone: TEL, fields: { [TEL]: "x" }, consents: [{ channel: TEL, granted: true }] }),
     "แก้ไข: คีย์ช่องเป็นเบอร์": await viewOf("member_update", { customerId: someMember.id, fields: { [TEL]: "x", email: MAIL } }),
     "แท็กเป็นเบอร์": await viewOf("member_set_tags", { customerId: someMember.id, add: [TEL], remove: [MAIL] }),
     "เหตุผลมีเบอร์": await viewOf("member_set_status", { customerId: someMember.id, status: "SUSPENDED", reason: `โทร ${TEL} หรือ ${MAIL}` }),
@@ -483,10 +483,10 @@ try {
     const late: string[] = [];
     for (const [t, target, a, l] of order) { const v = await viewOf(t, a, boss); const [i, j] = [v.full.indexOf(target), v.full.indexOf("EVIL")]; if (v.full.startsWith("ERR:") || i < 0 || (j >= 0 && j < i)) late.push(`${t} ${l}: ${v.full}`); }
     chk("AICM-NO.1", `ข้อความที่ผู้เรียกพิมพ์เองอยู่หลังเป้าหมายจริงจากเซิร์ฟเวอร์เสมอ (${order.length} เครื่องมือ)`, late.length === 0, "หลังเป้าหมาย", late.join(" | "), "CRITICAL");
-    const cons = await viewOf("member_register", { firstName: "ชื่อจริง", phone: TEL, source: "API", marketingConsent: true, consents: [{ channel: "EVIL ช่อง", granted: true, source: "EVIL ที่มา" }, { channel: "LINE", granted: false, source: "STAFF" }] }, key);
+    const cons = await viewOf("member_register", { firstName: "ชื่อจริง", phone: TEL, source: "API", marketingConsent: true, consents: [{ channel: "EVIL ช่อง", granted: true }, { channel: "LINE", granted: false, source: "STAFF" }] }, key);
     const badKey = await viewOf("notification_template_set", { key: "EVIL เหตุการณ์", enabled: true }, key);
     const badTpl = await viewOf("segment_update", { segmentId: "EVIL สมาชิก", name: "x" }, key);
-    chk("AICM-NO.2", "บรรทัดความยินยอม/เป้าหมายประกอบจากค่าในทะเบียนเท่านั้น: ช่องทาง ที่มา เหตุการณ์ รหัส ที่พิมพ์เองไม่ขึ้นบรรทัดหัว · บรรทัดความยินยอมยังอยู่ใน 200 ตัวแรก", [cons, badKey, badTpl].every((v) => !v.full.startsWith("ERR:") && !`${v.head}${v.pub}`.includes("EVIL")) && cons.head.slice(0, 200).includes(`${ALL_ON} ยกเว้น ไลน์`) && cons.head.includes("ที่มาของความยินยอม: ผ่านระบบภายนอก") && !/EVIL ที่มา|พนักงานบันทึก/.test(cons.full), "คำคงที่", JSON.stringify([cons, badKey, badTpl]), "CRITICAL");
+    chk("AICM-NO.2", "บรรทัดความยินยอม/เป้าหมายประกอบจากค่าในทะเบียนเท่านั้น: ช่องทาง ที่มา เหตุการณ์ รหัส ที่พิมพ์เองไม่ขึ้นบรรทัดหัว · บรรทัดความยินยอมยังอยู่ใน 200 ตัวแรก", [cons, badKey, badTpl].every((v) => !v.full.startsWith("ERR:") && !`${v.head}${v.pub}`.includes("EVIL")) && cons.head.slice(0, 200).includes(`${ALL_ON} ยกเว้น ไลน์`) && cons.head.includes("ที่มาของความยินยอม: ผ่านระบบภายนอก") && !/พนักงานบันทึก/.test(cons.full), "คำคงที่", JSON.stringify([cons, badKey, badTpl]), "CRITICAL");
     // เลขบัตรของขวัญเต็ม · โค้ดเฉพาะคน
     const gift = [await viewOf("member_set_status", { customerId: M, status: "SUSPENDED", reason: "บัตร GC-12345678 หาย" }, boss), await viewOf("campaign_update", { campaignId: X.camp.id, couponCode: X.mine.code }, boss), await viewOf("campaign_update", { campaignId: X.camp.id, couponCode: X.coup.code }, boss)];
     chk("AICM-NO.3", "เลขบัตรของขวัญเต็มและโค้ดคูปองเฉพาะคนไม่ขึ้นการ์ดเลย · โค้ดสาธารณะแสดงได้", !`${gift[0]!.full}${gift[0]!.pub}`.includes("12345678") && gift[0]!.head.includes("5678") && !`${gift[1]!.full}${gift[1]!.pub}`.includes(X.mine.code) && gift[2]!.full.includes(X.coup.code), "ปิดบัง", JSON.stringify(gift), "MAJOR");
@@ -532,7 +532,7 @@ try {
     // N-6: ข้อความที่ลูกค้าจะได้รับจริง — เครื่องหมายตรงของจริง อยู่บรรทัดรายละเอียดของตัวเอง หลังเป้าหมาย ไม่ขึ้นหัว/publicHead
     const REAL = 'พิมพ์ “ลด 10%” · วันนี้ ● "ด่วน"', LONG = `${"ย".repeat(120)}ท้ายสุด`;
     const real: [string, View3, string[], string][] = [
-      ["แคมเปญ", await viewOf("campaign_update", { campaignId: X.camp.id, content: { line: REAL, sms: REAL, email: { subject: REAL, body: `<p>${REAL}</p>` }, push: { title: REAL, body: REAL } }, variantB: { line: REAL } }, boss), ["ข้อความ LINE", "ข้อความ SMS", "หัวข้ออีเมล", "เนื้อหาอีเมล", "หัวข้อแจ้งเตือนในแอป", "เนื้อหาแจ้งเตือนในแอป", "ข้อความ LINE (แบบ B)"], X.camp.name],
+      ["แคมเปญ", await viewOf("campaign_update", { campaignId: X.camp.id, content: { line: REAL, sms: REAL, email: { subject: REAL, body: REAL }, push: { title: REAL, body: REAL } }, variantB: { line: REAL } }, boss), ["ข้อความ LINE", "ข้อความ SMS", "หัวข้ออีเมล", "เนื้อหาอีเมล", "หัวข้อแจ้งเตือนในแอป", "เนื้อหาแจ้งเตือนในแอป", "ข้อความ LINE (แบบ B)"], X.camp.name],
       ["แม่แบบแจ้งเตือน", await viewOf("notification_template_set", { key: "POINTS_EXPIRING", channels: { LINE: { body: REAL }, EMAIL: { subject: REAL, body: REAL }, PUSH: { title: REAL, body: REAL } } }, boss), ["ข้อความ LINE", "หัวข้ออีเมล", "เนื้อหาอีเมล", "หัวข้อแจ้งเตือนในแอป", "เนื้อหาแจ้งเตือนในแอป"], "POINTS_EXPIRING"],
       ["ตอบรีวิว", await viewOf("review_reply", { reviewId: X.rev.id, body: REAL }, boss), ["ข้อความ"], "4 ดาว"], ["ข้อความกับบัตรของขวัญ", await viewOf("member_giftcards_sell", { ...sellTo(M, M), message: REAL }, boss), ["ข้อความ"], "ขาย"],
     ];
