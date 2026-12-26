@@ -416,7 +416,8 @@ async function summarize(p: Prepared, tenantId: string, systemId: string, viewer
   const publicHead = [...parts, ...free].map(cardBody).join(" · ");
   if (p.op.id === "commissions.approve" && target) return { text: [`${publicHead} · ${target}`, ...lines].join("\n"), publicHead };
   // ชื่อแถวของร้านอยู่บรรทัดที่สองเสมอ — บรรทัดหัวกลับไปถึง AI ที่เสนอ (คีย์ API ไม่มีคนให้ตัดสินการมองเห็น) ◂
-  if (targets.length > 0) return { text: [publicHead, ...targets.map(cardText), ...lines].join("\n"), publicHead };
+  // 🔴 คำสั่งที่บอกเป้าหมาย: ข้อเท็จจริงของเซิร์ฟเวอร์ → ชื่อเป้าหมายจริง → ค่าที่ผู้เรียกพิมพ์ (บรรทัดละค่า) — พิมพ์ชื่อปลอมในโน้ต/ผลสายให้ขึ้นก่อนชื่อจริงไม่ได้ ◂
+  if (targets.length > 0) return { text: [parts.map(cardBody).join(" · "), ...targets.map(cardText), ...free.map(cardBody), ...lines].join("\n"), publicHead };
   return { text: [publicHead, ...(target ? [`ของ: ${target}`] : []), ...lines].join("\n"), publicHead };
 }
 

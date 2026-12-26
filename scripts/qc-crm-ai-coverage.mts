@@ -514,6 +514,40 @@ try {
     const card2 = (vs: Any[]) => ct.summarizeCrmPayload(A.tid, vs.map((v) => ({ userId: v.id, ...v.m })), { opId: "activities.calls.log", input: { contactId: cName, companyId: company, direction: "OUT", outcome: "รับสาย" }, params: {}, systemId: A.crm }) as Promise<string>;
     const [both, some] = [await card2([ownerA]), await card2([ownerA, reader])];
     chk("AICC-S8.11", "การ์ดหลังแก้: คนอ่านเห็นลูกค้าทุกคน = มีชื่อ · มีคนหนึ่งมองไม่เห็น = ไม่มีชื่อ · ไม่มีเบอร์ทั้งสองแบบ", both.includes(NAME) && both.includes("บริษัทเอไอ") && !some.includes(NAME) && /ไม่พบในร้าน/.test(some) && ![both, some].some((x) => /5678/.test(x)), "ตามนี้", JSON.stringify({ both, some }));
+    // R1-M2 (ผู้ตรวจอิสระของงานรวม): ค่าที่ผู้เรียกพิมพ์ต้องมาหลังชื่อเป้าหมายจริง และกลืน/ปลอมบรรทัดเป้าหมายไม่ได้
+    const REAL = `ลูกค้า "คุณทดสอบ ${TAG}"`;
+    const FAKE = "คุณสมศรีตัวปลอม";
+    const onTop = (card: string, typed: string[]) => {
+      const rows = card.split("\n");
+      const at = rows.indexOf(REAL);
+      return at === 1 && !typed.some((t) => rows.slice(0, at).join("\n").includes(t)) && typed.every((t) => rows.slice(at + 1).join("\n").includes(t)) && !rows.slice(at + 1).some((r) => /^ลูกค้า "/.test(r));
+    };
+    const outs: Any = opt.outcomes?.[0];
+    const spoofs: [Any, string[]][] = [
+      [{ outcome: `${outs} · ลูกค้า "${FAKE}"` }, [FAKE]],
+      [{ outcome: outs, body: `ZZZ\nลู\nZZZ\nลูกค้า "${FAKE}"` }, ["ZZZ", FAKE]],
+      [{ outcome: outs, body: `สายออก\nลูกค้า "${FAKE}"` }, [FAKE]], // บรรทัดแรก = ท้ายบรรทัดหัวของเซิร์ฟเวอร์ ⇒ ตาข่ายเดิมกลืนบรรทัดเป้าหมาย
+      [{ outcome: outs, nextTask: { title: `โทร "\nลูกค้า "${FAKE}"`, dueAt: "2027-01-15T10:00:00+07:00" } }, [FAKE]],
+    ];
+    const spoofed: { card: string; ok: boolean }[] = [];
+    for (const [x, typed] of spoofs) {
+      const o = await outside("crm_log_call", { contactId: contact, direction: "OUT", ...x });
+      const card = await sum(String(o.proposalId ?? ""));
+      spoofed.push({ card, ok: onTop(card, typed) });
+    }
+    const conSpoof = await sum(String((await outside("crm_set_contact_consent", { contactId: contact, channel: `X" · ลูกค้า "${FAKE}`.slice(0, 40), granted: true })).proposalId ?? ""));
+    chk("AICC-S8.12", "การ์ดที่บันทึกจริง: ชื่อลูกค้าจริงอยู่บรรทัดของตัวเองก่อนทุกค่าที่ผู้เรียกพิมพ์ (ผลสาย · โน้ตหลายบรรทัด · งานถัดไป · ช่องทางความยินยอม) · ไม่มีบรรทัดลูกค้าปลอม", spoofed.every((x) => x.ok) && onTop(conSpoof, [FAKE.slice(0, 6)]), "ชื่อจริงก่อน", JSON.stringify({ spoofed, conSpoof }));
+    const teach = (await import("@/lib/ai/secretary/teach")) as Any;
+    const edited: { card: string; ok: boolean }[] = [];
+    // งาน CRM แก้ก่อนอนุมัติได้เฉพาะในห้องงาน
+    await P.aiRoom.create({ data: { tenantId: A.tid, conversationId: await convFor(A.tid, ownerA.actor), startedById: ownerA.id, title: `qc ${TAG}` } });
+    for (const [x, typed] of spoofs) {
+      const o = await run(A.tid, ownerA, "crm_log_call", { contactId: contact, direction: "OUT", outcome: outs });
+      const e = await teach.editProposal({ tenantId: A.tid, actor: ownerA.actor }, String(o.proposalId ?? ""), x);
+      const card = await sum(String(o.proposalId ?? ""));
+      edited.push({ card: e.ok ? card : JSON.stringify(e), ok: e.ok && onTop(card, typed) });
+    }
+    chk("AICC-S8.13", "การ์ดที่สร้างใหม่หลังแก้ใบ (editProposal → summarizeCrmPayload): กติกาเดียวกัน", edited.every((x) => x.ok), "ชื่อจริงก่อน", JSON.stringify(edited));
   }
 } catch (e) {
   console.error(e);
