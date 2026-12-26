@@ -1,6 +1,6 @@
 // ข้อสอบตรรกะของใบ K7c: ตัวสร้าง/แก้กฎอัตโนมัติ — ruleForm.ts · ruleFormStore.ts · ruleFormApi (api.ts) วิ่งกับโค้ดเซิร์ฟเวอร์จริง
 // รัน (จากรากรีโป): pnpm exec tsx apps/mobile/qc/kanban-k7c-logic.mjs   → JSON_SUMMARY · exit 1 เมื่อมีข้อแดง
-//   SERVER_ROOT=/root/projects/shark-native-kanban = ตรวจกับเซิร์ฟเวอร์รุ่นถัดไป (ไม่ใส่ = production = worktree นี้) · K5_SRC=<สำเนา src/features/kanban ที่ใส่บั๊กจงใจ> (ต้องแดง)
+//   TSX_TSCONFIG_PATH=/root/projects/shark-native-kanban/tsconfig.json SERVER_ROOT=/root/projects/shark-native-kanban = ตรวจกับเซิร์ฟเวอร์รุ่นถัดไป · 🔴 ต้องมีทั้งสองตัว (ไม่มี TSX_TSCONFIG_PATH = `@/…` ของทะเบียนไปโหลดจาก worktree นี้ ผสมสองรุ่น) (ไม่ใส่ = production = worktree นี้) · K5_SRC=<สำเนา src/features/kanban ที่ใส่บั๊กจงใจ> (ต้องแดง)
 //   🔴 คำตอบทุกตัวมาจากโค้ดเซิร์ฟเวอร์: automation.ts ตัวจริง (createRule · updateRule · listRules · dryRun · runAction) ถูก bundle ทั้งไฟล์ บนฐานจำลองในหน่วยความจำ
 //      หน้าด่านก่อนถึง = สคีมาของคำสั่งในทะเบียนจริง · ข้อผิดพลาดผ่าน mapError ตัวจริง · แอปคุยผ่าน fetch ด้วย ruleFormApi ตัวเดียวกับจอ
 import { createRequire } from "node:module";
@@ -34,7 +34,7 @@ await build({
 });
 // ───────── automation.ts ของเซิร์ฟเวอร์ทั้งไฟล์ — ของจริงทุกตัวที่เกี่ยวกับกฎ · โมดูลข้างเคียงที่เขียนการ์ดจริงเป็นตัวว่าง ─────────
 const AUTO_FILE = join(SERVER, "src/lib/modules/kanban/automation.ts");
-const REAL = ["lib/automation/labels", "lib/core/mask-url", "lib/modules/kanban/webhook-mask", "lib/modules/kanban/limits", "lib/modules/kanban/access", "lib/modules/kanban/people"].map((f) => join(SERVER, "src", f));
+const REAL = ["lib/core/own-ai", "lib/automation/labels", "lib/core/mask-url", "lib/modules/kanban/webhook-mask", "lib/modules/kanban/limits", "lib/modules/kanban/access", "lib/modules/kanban/people"].map((f) => join(SERVER, "src", f));
 const ANY = "const f = function () {}; const p = new Proxy(f, { get: (_, k) => (k === '__esModule' ? true : k === 'then' ? undefined : p), apply: () => p, construct: () => p }); module.exports = p;";
 await build({
   entryPoints: [AUTO_FILE], bundle: true, format: "esm", platform: "node", outfile: join(dir, "server.mjs"), logLevel: "error",

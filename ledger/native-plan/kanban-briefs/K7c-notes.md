@@ -68,6 +68,7 @@
 
 ## ข้อสอบ
 `apps/mobile/qc/kanban-k7c-logic.mjs` 27 ข้อ สองรุ่นเซิร์ฟเวอร์ · bundle `automation.ts` จริงทั้งไฟล์ (create/update/list/dryRun/runAction) + สคีมาทะเบียน + `mapError` จริง · บั๊กจงใจ 24 แบบแดงทุกแบบ (ข้อ "ปุ่มบนบอร์ดมีการ์ด" รอบแรกไม่แดง เพิ่มด่านแล้ว)
+🔴 รุ่นถัดไปต้องรันด้วย `TSX_TSCONFIG_PATH=/root/projects/shark-native-kanban/tsconfig.json SERVER_ROOT=/root/projects/shark-native-kanban pnpm exec tsx …` — สั่งด้วย `SERVER_ROOT` อย่างเดียว `@/…` ของทะเบียนไปโหลดจาก worktree นี้ (ผสมสองรุ่น) และตั้งแต่รุ่นถัดไปรวม main 26 ธ.ค. จะล้มเพราะหา `core/own-ai` ไม่พบ · ใช้กับ k7b (และชุดอื่นที่รับ `SERVER_ROOT`) ด้วย
 `kanban-k7b-logic.mjs`: เอาสองด่านที่ห้ามมีคำว่า สร้าง/แก้/ทดลอง ออก เพราะใบนี้เพิ่มความสามารถนั้น
 
 ## ยังไม่ได้ตรวจ
