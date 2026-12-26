@@ -19,6 +19,7 @@ export type {
   StaffCard,
   StaffBalanceDto,
   ReissuePinResult,
+  AfterCommit,
 } from "./service";
 
 export {
