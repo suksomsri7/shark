@@ -15,12 +15,13 @@
 // 🔴 ไฟล์นี้อยู่ในโมดูล จึงห้าม import `@/lib/ai/*` (จะกลายเป็นวงกลม + เส้นข้ามโมดูล)
 
 // 🔴 ใช้ `tenantDb` เท่านั้น (ผูก tenant ให้แล้ว) — โมดูลนี้ไม่ import `prisma` ดิบ (ด่าน F5)
-import { cardBody } from "@/lib/core/card-text"; // H2-R2 (M1) · H2-R3 ◂
+import { cardBody, cardText } from "@/lib/core/card-text"; // H2-R2 (M1) · H2-R3 ◂
 import { detailLines, idNamesWithin, IdNameMap, missingIds, type DetailLine } from "@/lib/api/payload-detail"; // H2-R2 (M4) ◂
 import { OP_KIND_MISMATCH_TH } from "@/lib/api/op-kind-match"; // H2-R2 (M5) ◂
 import { createHash, randomUUID } from "node:crypto";
 import { getChannel } from "@/lib/core/channels";
 import { tenantDb } from "@/lib/core/db";
+import { attrOf, parseAttrs, sanitizeWithPolicy } from "@/lib/core/html-allowlist";
 import { htmlToText } from "@/lib/core/sanitize";
 import type { MembershipCtx } from "@/lib/core/rbac";
 import { membershipFromScopes, type ApiActor } from "@/lib/api/actor";
@@ -459,14 +460,15 @@ const PERSON_KINDS = new Set(["customerId", "userId", ...COMPOSED]);
 
 /** อักขระที่อ่านเป็นเครื่องหมายคำพูดคู่ / ตัวคั่นของการ์ด — ตัวที่ NFKC ยุบเข้าหาตัวในชุดนี้ (＂ ･ U+0387) ไม่ต้องใส่ */
 const QUOTES = /["\u00ab\u00bb\u02ba\u02dd\u02ee\u05f4\u201c-\u201f\u2033-\u2037\u2057\u275d\u275e\u2e42\u3003\u301d-\u301f]/;
-const DOTS = /[\u00b7\u1427\u16eb\u2022\u2027\u2219\u22c5\u25cf\u2981\u2e30\u2e31\u2e33\u30fb\u318d\ua78f]/;
+/** จุด/วงกลม/สี่เหลี่ยมเล็กที่วางกลางบรรทัดแล้วอ่านเป็นตัวคั่น ` · ` — เรียงตามกลุ่ม: จุดกลางของอักษรต่าง ๆ · หัวข้อย่อย (bullet) · จุดคณิต · เหลี่ยม/วงกลมเล็ก · จุดท้ายประโยคกลางบรรทัด · จุดจีน/ญี่ปุ่น/เกาหลี · ชุดเสริม */
+const DOTS = /[\u00b7\u02d9\u1427\u16eb-\u16ed\u2022-\u2024\u2027\u2043\u204c\u204d\u2218\u2219\u22c4-\u22c6\u25aa\u25ab\u25cb\u25cf\u25d8\u25d9\u25e6\u25fb-\u25fe\u26aa\u26ab\u2981\u29be\u29bf\u2b1d\u2b1e\u2b24\u2b29\u2b2a\u2e30-\u2e33\u30fb\u318d\ua78f\u{10101}\u{1f784}-\u{1f790}]/u;
 
 /**
  * ค่าที่คนพิมพ์: ปิดเครื่องหมายคำพูดหรือสร้างตัวคั่น ` · ` ของการ์ดไม่ได้ (การขึ้นบรรทัด/อักขระซ่อน `cardBody`/`cardText` จัดการแล้ว) · ค่าที่บันทึกจริงไม่ถูกแตะ
  *   NFKC ใช้ตัดสินทีละอักขระเท่านั้น — ไม่ยุบทั้งข้อความ (สระอำจะแตกเป็นสองตัว · ยกกำลังกลายเป็นเลขธรรมดา)
  */
 const say = (v: string): string =>
-  v.replace(/["\u0080-\u0dff\u0e80-\uffff]/g, (c) => {
+  v.replace(/["\u0080-\u0dff\u0e80-\u{10ffff}]/gu, (c) => {
     const seen = c + c.normalize("NFKC");
     return QUOTES.test(seen) ? "'" : DOTS.test(seen) ? "-" : c;
   });
@@ -734,10 +736,12 @@ function memberExtraParts(body: Record<string, unknown>, edit: boolean): string[
 
 /**
  * เลขบัตรของขวัญเต็มในข้อความ → เหลือ 4 ตัวท้าย (ทุกบรรทัดของการ์ด) · รูปจริง = `GC-` + 8 หลัก (`nextNumber` ใน giftcard/service.ts)
- *   อ่านแบบ NFKC ทีละอักขระ (เต็มความกว้าง) + เลขไทย + ขีดทุกแบบ · คั่นกลางได้ด้วยขีด : # / , . _ ช่องว่าง หรือขึ้นบรรทัด (`⏎` ของ `cardBody`)
- *   ต้องขึ้นต้นคำ (`XGC2026` ไม่ใช่เลขบัตร) และครบ 8 หลักพอดี · ไม่ใช่เลขบัตร: วันที่ (`GC 2026 12 31`) · รหัสสั้นตามด้วยยอด (`GC-1234 5000 บาท`)
+ *   อ่านแบบ NFKC ทีละอักขระ (เต็มความกว้าง) + เลขไทย + ขีดทุกแบบ · คั่นได้ด้วย `GIFT_SEP` (รวมวงเล็บและ `⏎` ของ `cardBody`) · มีคำว่า "เลขที่/no." คั่นหน้าเลขได้
+ *   ต้องขึ้นต้นคำ (`XGC2026` ไม่ใช่เลขบัตร) และครบ 8 หลักพอดี · ไม่ใช่เลขบัตร: วันที่ (`GC 2026 12 31`) · รหัสสั้นตามด้วยยอด (`GC 1234 5000 บาท`)
+ *   ขีดติด `GC` (`GC-1234 5678 บาท`) = เลขบัตรเสมอแม้ตามด้วยหน่วย: แยกจากรหัส+ยอดด้วยรูปไม่ได้ ปิดเกินดีกว่าเลขหลุด · เว้นยอดที่คั่นหลักพัน (`GC-1234 5,000 บาท`)
  */
-const GIFT_NUMBER = /(?<![A-Za-z0-9])GC[-\s:#/,._⏎]{0,4}(\d(?:[-\s:#/,._⏎]{0,4}\d){7})(?!\d)/gi;
+const GIFT_SEP = "[-\\s:#/,._⏎()\\[\\]{}=~]{0,4}";
+const GIFT_NUMBER = new RegExp(`(?<![A-Za-z0-9])GC(-?)${GIFT_SEP}(?:(?:หมายเลข|เลขที่|เลข|number|no|№)${GIFT_SEP})?(\\d(?:${GIFT_SEP}\\d){7})(?!\\d)`, "gi");
 const GIFT_LOOKALIKE = /^(?:(?:19|2[0-6])\d\d\D+(?:0[1-9]|1[0-2])\D+(?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])\D+(?:0[1-9]|1[0-2])\D+(?:19|2[0-6])\d\d)$/;
 const AMOUNT_AFTER = /^\s?(?:บาท|฿|แต้ม|คะแนน|ใบ|คน|baht|thb)/i;
 
@@ -745,16 +749,16 @@ function maskGiftNumbers(t: string): string {
   const chars = [...t];
   // หนึ่งอักขระต่อหนึ่งตัวเสมอ ⇒ ตำแหน่งใน `folded` = ตำแหน่งใน `chars`
   const folded = chars.map((c) => {
-    const n = latin(c.normalize("NFKC"));
+    const n = c === "№" ? c : latin(c.normalize("NFKC"));
     return n.length !== 1 ? "\ufffd" : /[\u2010-\u2015\u2212]/.test(n) ? "-" : n;
   }).join("");
   let out = "";
   let last = 0;
   for (const m of folded.matchAll(GIFT_NUMBER)) {
-    const digits = m[1]!;
+    const digits = m[2]!;
     const end = m.index + m[0].length;
     if (GIFT_LOOKALIKE.test(digits)) continue;
-    if (/[\s⏎][\d,.]+$/.test(digits) && AMOUNT_AFTER.test(folded.slice(end))) continue;
+    if ((m[1] ? /[\s⏎]\d{1,3}(?:,\d{3})+$/ : /[\s⏎][\d,.]+$/).test(digits) && AMOUNT_AFTER.test(folded.slice(end))) continue;
     out += `${chars.slice(last, m.index).join("")}GC-****${chars.slice(m.index, end).filter((_c, i) => /\d/.test(m[0][i]!)).slice(-4).join("")}`;
     last = end;
   }
@@ -778,6 +782,43 @@ async function referrerOf(tenantId: string, systemId: string, code: string): Pro
 
 const CHANNEL_TH: Record<string, string> = { LINE: "LINE", EMAIL: "อีเมล", SMS: "SMS", PUSH: "แจ้งเตือนในแอป" };
 
+const LINKS_MAX = 5;
+/** ช่องของแท็กที่พาผู้อ่านออกไปที่อื่น (ลิงก์ · พื้นที่ในรูป · ปุ่ม/ฟอร์ม) */
+const LINK_ATTRS = ["href", "action", "formaction"];
+
+/** ปลายทางหนึ่งลิงก์ → โดเมน+เส้นทางจริง (ชื่อผู้ใช้หน้า `@` ตัดทิ้ง · โดเมนอักษรอื่นเป็นรูป xn-- · มีค่าต่อท้าย = `?…`) · ไม่ใช่เว็บ/อ่านไม่ออก = ค่าที่พิมพ์ · ไม่มีช่องว่างในผลเสมอ ⇒ แต่งตัวคั่นไม่ได้ */
+function linkTarget(raw: string): string {
+  let t = cardText(say(raw)).replace(/ /g, "%20");
+  try {
+    const u = new URL(raw);
+    if (u.protocol === "https:" || u.protocol === "http:") t = `${u.host}${u.pathname}${u.search ? "?…" : ""}`;
+  } catch {
+    // ลิงก์รูปแปลก — แสดงตามที่พิมพ์
+  }
+  return t.length > 200 ? `${t.slice(0, 200)}…` : t;
+}
+
+/** ปลายทางไม่ซ้ำของทุกลิงก์ในเนื้ออีเมล (อ่านจาก HTML เดิม เพราะ `htmlToText` เหลือแต่ข้อความบนลิงก์) · `null` = ไม่มีลิงก์ */
+function emailLinks(html: string): string | null {
+  const found = new Set<string>();
+  sanitizeWithPolicy(html, {
+    stripWithContent: new Set(),
+    unclosedStripDropsRest: false,
+    rewrite: (tag, closing, raw) => {
+      if (closing || tag === "link") return "";
+      const attrs = parseAttrs(raw);
+      for (const name of LINK_ATTRS) {
+        const v = attrOf(attrs, name)?.value?.trim();
+        if (v && !v.startsWith("#")) found.add(linkTarget(v));
+      }
+      return "";
+    },
+  });
+  if (found.size === 0) return null;
+  const more = found.size - LINKS_MAX;
+  return `${[...found].slice(0, LINKS_MAX).join(", ")}${more > 0 ? ` และอีก ${more} ลิงก์` : ""}`;
+}
+
 /**
  * ข้อความที่ลูกค้าจะได้รับ (แคมเปญ · แม่แบบแจ้งเตือน · ตอบรีวิว · ข้อความกับบัตรของขวัญ) — [ช่องทาง, ชื่อบรรทัด, ข้อความ]
  * 🔴 อ่านจาก `input` ดิบ ไม่ผ่าน `say`: คนยืนยันต้องเห็นเครื่องหมายตรงของจริง ⇒ อยู่บรรทัดของตัวเองท้ายการ์ดเท่านั้น ห้ามขึ้นหัว (ปลอมบรรทัดไม่ได้เพราะ `cardBody`)
@@ -798,7 +839,12 @@ function customerMessages(input: unknown): [string, string, string][] {
     if (!isRecord(c)) continue;
     titled("LINE", { body: c.line }, tag);
     titled("SMS", { body: c.sms }, tag);
-    if (isRecord(c.email)) titled("EMAIL", { ...c.email, body: htmlToText(String(c.email.body ?? "")) }, tag);
+    if (isRecord(c.email)) {
+      const html = String(c.email.body ?? "");
+      titled("EMAIL", { ...c.email, body: htmlToText(html) }, tag);
+      const links = emailLinks(html);
+      if (links) add(CHANNEL_TH.EMAIL!, "ลิงก์ในอีเมล", links, tag);
+    }
     if (isRecord(c.push)) titled("PUSH", c.push, tag);
   }
   if (isRecord(input.channels)) for (const [ch, cfg] of Object.entries(input.channels)) if (isRecord(cfg)) titled(ch, cfg);

@@ -819,9 +819,9 @@ function firstSentence(text: string): string {
 /** หมายเหตุสำหรับคนเขียนโค้ดเชื่อม — อยู่ในคู่มือเท่านั้น (ไม่ไปถึงคำอธิบายเครื่องมือของ AI ซึ่งห้ามชวนให้อ้างที่มาเอง) */
 const OP_NOTES: Record<string, string> = {
   "members.create":
-    "**Where consent came from.** Called with an API key or over MCP, every consent - in `consents[]`, or filled in by `marketingConsent: true` - is recorded with source `API` (shown to the shop as \"ผ่านระบบภายนอก\"). A `source` sent in `consents[]` is accepted but not used. A shop website or signup kiosk connected with an API key therefore always records `API` too.",
+    "**Where consent came from.** Called with an API key or over MCP, every consent - in `consents[]`, or filled in by `marketingConsent: true` - is recorded with source `API` (shown to the shop as \"ผ่านระบบภายนอก\"). You can leave `source` out of `consents[]`; a value from the list (`SIGNUP_FORM`, `LIFF`, `STAFF`, `IMPORT`, `API`, `CUSTOMER_SELF`) is accepted but not used, and any other value answers 422 with nothing written. A shop website or signup kiosk connected with an API key therefore always records `API` too.",
   "consents.set":
-    "**Where consent came from.** Called with an API key or over MCP, the answer is always recorded with source `API` (shown to the shop as \"ผ่านระบบภายนอก\"). Any other `source` is accepted but not used.",
+    "**Where consent came from.** Called with an API key or over MCP, the answer is always recorded with source `API` (shown to the shop as \"ผ่านระบบภายนอก\"). `source` can be left out; another listed value is accepted but not used, and a value outside the list answers 422 with nothing written.",
 };
 
 function signupSection(ops: ApiOp[]): string[] {

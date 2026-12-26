@@ -496,8 +496,10 @@ try {
       // รอบแก้ที่เก้า N-2 — ต้องปิด (รูปจริง = GC- + 8 หลัก)
       ["บัตร GC:12345678 หาย", "บัตร GC-****5678 หาย"], ["บัตร GC#12345678 หาย", "บัตร GC-****5678 หาย"], ["บัตร GC/1234/5678 หาย", "บัตร GC-****5678 หาย"], ["บัตร GC-1234,5678 หาย", "บัตร GC-****5678 หาย"], ["บัตร GC-1234.5678 หาย", "บัตร GC-****5678 หาย"], ["บัตร GC\u22121234\u22125678 หาย", "บัตร GC-****5678 หาย"],
       ["บัตร \uff27\uff23\uff0d\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18 หาย", "บัตร GC-****\uff15\uff16\uff17\uff18 หาย"], ["บัตร GC-1234\n5678 หาย", "บัตร GC-****5678 หาย"], ["บัตร GC\n12345678 หาย", "บัตร GC-****5678 หาย"], ["บัตร GC-1234 5678 หาย", "บัตร GC-****5678 หาย"], ["บัตร GC-12-34-56-78 หาย", "บัตร GC-****5678 หาย"], ["GC-12345678 5000 บาท", "GC-****5678 5000 บาท"], ["GC 12345678 บาท", "GC-****5678 บาท"],
+      // รอบแก้ที่สิบสอง — ขีดติด GC + ครบ 8 หลัก = เลขบัตรเสมอ แม้ตามด้วยหน่วย (ปิดเกินดีกว่าเลขหลุด) · ตารางเต็ม: qc-member-card-lines.mts
+      ["GC-1234 5678 บาท", "GC-****5678 บาท"], ["GC-1234 5000 บาท", "GC-****5000 บาท"], ["GC-(12345678)", "GC-****5678)"], ["GC=12345678", "GC-****5678"], ["GC~12345678", "GC-****5678"], ["GC เลขที่ 12345678", "GC-****5678"], ["GC no. 12345678", "GC-****5678"],
       // ต้องไม่ปิด
-      ...["แคมเปญ GC 2026 12 31", "แคมเปญ GC 31/12/2026", "GC-1234 5000 บาท", "GC-1234 5,000 บาท", "GC-1234567 หาย", "GC-123456789 หาย", "GC 2026"].map((t): [string, string] => [t, t])];
+      ...["แคมเปญ GC 2026 12 31", "แคมเปญ GC 31/12/2026", "GC 1234 5000 บาท", "GC-1234 5,000 บาท", "GC-1234567 หาย", "GC-123456789 หาย", "GC 2026"].map((t): [string, string] => [t, t])];
     const gcBad: string[] = [], gcRows: string[] = [];
     for (const [t, want] of gcs) { const h = await gcOf(t); gcRows.push(`${JSON.stringify(t)} → ${h.split(" · ").at(-1)}`); if (!h.includes(want) || (want.includes("*") && /1234[^0-9]?5678/.test(h))) gcBad.push(`${t} → ${h}`); }
     chk("AICM-NO.4", `เลขบัตรของขวัญมีตัวคั่น/ข้ามบรรทัด/เต็มความกว้าง เหลือ 4 ตัวท้ายจริง · ไม่แตะวันที่ ยอดเงิน หลักไม่ครบ หรือคำที่แค่มี GC ข้างใน (${gcs.length} แบบ)`, gcBad.length === 0, "ปิดบัง", gcBad.join(" | "), "MAJOR");
@@ -519,14 +521,14 @@ try {
     for (const [t, a] of forge) { const v = await viewOf(t, a, boss); forgeSample ||= v.full; if (v.full.startsWith("ERR:") || !/ปลอม|อมสาม/.test(v.full) || /["“”][^"\n]{0,3}[·・]\s*(ลูกค้าไม่ยินยอมปลอม|ปลอมสอง)|[·・]\s*(ลูกค้าไม่ยินยอมปลอม|ปลอมสอง)|\nสาขา: ปลอมสาม|ฮ["“”]/.test(`${others(v)}\n${v.pub}`) || /\nสาขา: ปลอมสาม/.test(v.full)) forged.push(`${t}: ${v.full}`); }
     chk("AICM-NO.5", `ข้อความที่ผู้เรียกพิมพ์ (ชื่อ แท็ก เหตุผล ช่องของร้าน ชื่อช่อง) ปิดเครื่องหมายคำพูดหรือสร้างตัวคั่น/บรรทัดของการ์ดไม่ได้ (${forge.length} คำสั่ง)`, forged.length === 0, "แต่งบรรทัดไม่ได้", forged.join(" | "), "MAJOR");
     // N-3: อักขระหน้าตาเหมือน — ทีละตัว ผ่านชื่อ เหตุผล และชื่อช่อง
-    const TWINS = { คั่น: "\u0387\u2e31\u318d\u25cf\u00b7\u2022\u2027\u2219\u22c5\u30fb\uff65\ua78f", คำพูด: "\u02ba\u2036\u275d\u275e\u301d\u301e\u201c\u201d\u2033\u3003\uff02\u00ab\u00bb" };
+    const TWINS = { คั่น: "\u0387\u2e31\u318d\u25cf\u00b7\u2022\u2027\u2219\u22c5\u30fb\uff65\ua78f\u2218\u25e6\u25aa\u2024", คำพูด: "\u02ba\u2036\u275d\u275e\u301d\u301e\u201c\u201d\u2033\u3003\uff02\u00ab\u00bb" };
     const twin: string[] = [];
     for (const [l, cs] of Object.entries(TWINS)) for (const c of cs) {
       const T1 = `ฮ${c} สาขา${c}กำหนดน้ำ`;
       for (const v of [await viewOf("member_register", { name: T1, phone: TEL, source: "API", fields: { [`ช่อง${c}`]: T1 } }, boss), await viewOf("member_set_status", { customerId: M, status: "SUSPENDED", reason: T1 }, boss)])
         if (v.full.startsWith("ERR:") || !v.full.includes("กำหนดน้ำ") || new RegExp(`ฮ${c}|สาขา${c}|ช่อง${c}`).test(`${v.full}\n${v.pub}`)) twin.push(`${l} U+${c.charCodeAt(0).toString(16)}: ${v.full}`);
     }
-    chk("AICM-NO.7", "ตัวคั่น/เครื่องหมายคำพูดหน้าตาเหมือน (25 ตัว) ในค่าที่ผู้เรียกพิมพ์ถูกแทนทุกตัว · สระอำไม่ถูกแตะ", twin.length === 0, "ถูกแทน", `${twin.length} จุด: ${twin.slice(0, 12).join(" | ")}`, "MAJOR");
+    chk("AICM-NO.7", "ตัวคั่น/เครื่องหมายคำพูดหน้าตาเหมือน (29 ตัว) ในค่าที่ผู้เรียกพิมพ์ถูกแทนทุกตัว · สระอำไม่ถูกแตะ", twin.length === 0, "ถูกแทน", `${twin.length} จุด: ${twin.slice(0, 12).join(" | ")}`, "MAJOR");
     // N-6: ข้อความที่ลูกค้าจะได้รับจริง — เครื่องหมายตรงของจริง อยู่บรรทัดรายละเอียดของตัวเอง หลังเป้าหมาย ไม่ขึ้นหัว/publicHead
     const REAL = 'พิมพ์ “ลด 10%” · วันนี้ ● "ด่วน"', LONG = `${"ย".repeat(120)}ท้ายสุด`;
     const real: [string, View3, string[], string][] = [
@@ -573,6 +575,16 @@ try {
     }
     chk("AICM-CS.4", "บันทึกความยินยอมรายช่อง: คีย์ตรง (6 ค่า) · ข้อเสนอจากคีย์ · ข้อเสนอในนามคน = บันทึก API เสมอ", Object.entries(sets).filter(([k]) => !k.startsWith("app")).every(([, x]) => x === "true:API") && Object.keys(sets).length === 14, "API", JSON.stringify(sets), "CRITICAL");
     chk("AICM-CS.5", "บันทึกความยินยอมรายช่อง: คนในแอป (แยกด้วยทางเข้าที่ระบบตั้งเอง) = ค่าที่จอส่ง", ["STAFF", "SIGNUP_FORM", "CUSTOMER_SELF", "LIFF", "IMPORT", "API"].every((v) => sets[`app ${v}`] === `true:${v}`), "ค่าเดิม", JSON.stringify(sets), "CRITICAL");
+    // รอบแก้ที่สิบสอง (E): ค่านอกรายการไม่ถูกเพิกเฉยเงียบ (422 · ไม่มีอะไรถูกเขียน) · บันทึกรายช่องไม่ต้องส่งที่มา
+    const { mapError } = (await import("@/lib/api/respond")) as Any;
+    const BAD = { consents: [{ channel: "LINE", granted: true, source: "MADE_UP" }] };
+    const badPhone = who(BAD);
+    const badRest = await runOpAsActor(createOp, restKey, { input: badPhone, params: {}, requestId: "qc-cs-bad" }).then(() => "ok", (e: Any) => `${mapError(e).status} ${mapError(e).message_th}`);
+    const noSrc: Record<string, string> = {};
+    { const id = await fresh(); await runOpAsActor(setOp, restKey, { input: { channel: "SMS", granted: true }, params: { id }, requestId: "qc-cs-none" }); noSrc.rest = await lineOf(id); }
+    { const id = await fresh(); const o = await run(X.t, mcpKey, "member_consent_set", { customerId: id, channel: "SMS", granted: true }); const e = o.proposalId ? await exec(X.t, bossM, X.u, String(o.proposalId)) : null; noSrc.key = e?.ok ? await lineOf(id) : `ERR:${JSON.stringify([o, e]).slice(0, 300)}`; }
+    const badOffer = await offered(mcpKey, BAD), badSet = await run(X.t, mcpKey, "member_consent_set", { customerId: X.cust.id, channel: "SMS", granted: true, source: "MADE_UP" });
+    chk("AICM-CS.6", "ที่มานอกรายการ: คีย์ตรง = 422 ไม่มีสมาชิกเกิด · ใบเสนอสมัครกดแล้วไม่สำเร็จ · เครื่องมือบันทึกรายช่องไม่รับ · ไม่ส่งที่มาตอนบันทึกรายช่อง = API", badRest.startsWith("422 ") && badRest.includes("MADE_UP") && (await rowsAt(badPhone.phone)) === "ไม่มีสมาชิก" && badOffer.startsWith("ERR:") && badOffer.includes("ที่มาของความยินยอม") && !!badSet.error && !badSet.proposalId && noSrc.rest === "true:API" && noSrc.key === "true:API", "422 / API", JSON.stringify({ badRest, badOffer, badSet, noSrc }), "CRITICAL");
     console.log(`  ตัวอย่างการ์ด (รอบแก้ที่แปด):\n${[["ขายบัตร ผู้ซื้อ=ผู้รับ", gsell], ["สมัคร+รหัสผู้แนะนำ+แท็ก", refOk], ["เดียวกัน คนจำกัดสาขา", refFar]].map(([l, v]: Any) => `    [${l}]\n      full: ${v.full.replace(/\n/g, "\n            ")}\n      publicHead: ${v.pub}`).join("\n")}\n    [ชื่อมีเครื่องหมายคำพูด+ตัวคั่น]\n      ${forgeSample.replace(/\n/g, "\n      ")}`);
   }
   const N4_M = ["review_get", "review_list", "referral_list", "segment_members"];

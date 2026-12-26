@@ -6,6 +6,7 @@
 // 🔴 "ลบ" = ทำให้ไม่ระบุตัวตน ไม่ใช่ DELETE แถว (บิล/แต้มเป็นหลักฐานทางบัญชี — ดู `privacy.ts`)
 
 import { z } from "zod";
+import { MemberInputError } from "../../errors";
 import * as privacy from "../../privacy";
 import { memberActorOf, memberCtxOf, recordedConsentSource } from "../actor";
 import { jsonSafe } from "../serialize";
@@ -50,13 +51,17 @@ const consentsSet = defineMemberOp({
       granted: z.boolean(),
       source: z
         .enum(["SIGNUP_FORM", "LIFF", "STAFF", "IMPORT", "API", "CUSTOMER_SELF"])
-        .describe("Send API. Called with an API key or by an AI, the answer is always recorded as API, whatever is sent here."),
+        .optional()
+        .describe("Leave it out. Called with an API key or by an AI, the answer is always recorded as API, whichever listed value is sent here."),
       policyVersion: z.coerce.number().int().min(1).nullish().describe("Privacy policy version the customer agreed to, when there is one."),
     })
     .strict(),
   test: "M1.11-S2.7",
   async handler({ actor, params, input }) {
-    const res = await privacy.setConsent(memberCtxOf(actor), memberActorOf(actor), requiredId(params.id), { ...input, source: recordedConsentSource(actor, input.source) });
+    const source = recordedConsentSource(actor, input.source);
+    // คนจริงที่ไม่ส่งที่มา: ทางนี้ไม่เคยมีค่าปริยาย (เดิมบังคับส่ง = 422) — ไม่เดาแทน เพราะเป็นหลักฐาน PDPA
+    if (!source) throw new MemberInputError("ระบุที่มาของความยินยอมด้วย");
+    const res = await privacy.setConsent(memberCtxOf(actor), memberActorOf(actor), requiredId(params.id), { ...input, source });
     return jsonSafe(res);
   },
 });
