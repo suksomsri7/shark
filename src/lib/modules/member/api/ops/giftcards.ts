@@ -18,7 +18,7 @@ import type { ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { memberActorOf } from "../actor";
 import { assertGiftReload, assertGiftSale, assertKnownCard, countCardLookup, giftKeys } from "../app-loyalty";
-import { retrySafe } from "../http-errors";
+import { releaseUnbooked, retrySafe } from "../http-errors";
 import { giftCardCtx, loyaltyCtx } from "../loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
@@ -161,13 +161,13 @@ const use = defineMemberOp({
     await unlessApp(actor, () => assertKnownCard(actor, number));
     const b = await loyaltyCtx(actor);
     return jsonSafe(
-      await giftcard.use(giftCardCtx(b), {
+      await releaseUnbooked(() => giftcard.use(giftCardCtx(b), {
         number,
         pin: input.pin,
         satang: input.satang,
         saleId: input.saleId,
         idempotencyKey: `api.giftcards.use:${idempotencyKey ?? `${number}:${input.saleId}`}`,
-      }),
+      })),
     );
   },
 });

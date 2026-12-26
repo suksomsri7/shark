@@ -36,6 +36,7 @@ import {
   GiftCardInputError,
   GiftCardNotFoundError,
   GiftCardStateError,
+  GiftCardUnbookedError,
   GiftCardTenderError, // POS P2.9 ◂
 } from "./errors";
 
@@ -1233,9 +1234,9 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
     // TAXOPT F1 ▸ ส่วนภาษีที่การใช้ครั้งนี้ปล่อย (ยอดก่อนตัด = after + satang · แถวถูกล็อกโดย updateMany แล้ว) ◂
     //   TAXOPT-REVIEW ข้อ 1+2 ▸ ตัวตัดสินเดียว อ่านจากแถวที่ล็อกแล้ว (ตาข่ายลงบัญชีขายตัดสินใต้ล็อกเดียวกัน) ◂
     const locked = await db.giftCard.findUniqueOrThrow({ where: { id: card.id }, select: { tenantId: true, saleId: true, vatTiming: true, saleVatSatang: true, accountingDocId: true, preRegUseVat: true } });
-    if (await saleHalfPosted(db, card.id, locked)) throw new GiftCardStateError(SALE_POSTING_MSG); // native M5b ▸ ใต้ล็อก ◂
+    if (await saleHalfPosted(db, card.id, locked)) throw new GiftCardUnbookedError(SALE_POSTING_MSG); // native M5b ▸ ใต้ล็อก ◂
     const unbooked = await unbookedSaleBlock(db, card.id, locked, settings.accountingLink, posSystemId);
-    if (unbooked) throw new GiftCardStateError(unbooked); // native M5b รอบแก้ที่หก ▸ ห้าม "ใช้สำเร็จแต่ไม่มีอะไรลงสมุด" ◂
+    if (unbooked) throw new GiftCardUnbookedError(unbooked); // native M5b รอบแก้ที่หก ▸ ห้าม "ใช้สำเร็จแต่ไม่มีอะไรลงสมุด" ◂
     if (preRegBlocked(locked, useRateBp)) throw new GiftCardStateError(PRE_REG_DECISION_MSG); // TAXOPT2 ▸ ใต้ล็อก ◂
     const noVatUse = useRateBp > 0 && preRegNoVat(locked); // TAXOPT2 ▸ ไม่มี VAT ตอนใช้ (Dr 2110 / Cr รายได้ เต็มยอด) ◂
     if (noVatUse && !preRegSameBook) throw new GiftCardStateError(SS_CROSS_BOOK_MSG); // TAXOPT2 REVIEW-FIX S1 ▸ ใต้ล็อก ◂
@@ -1277,22 +1278,25 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
       },
       systemId: ctx.systemId,
     });
-    // native M5b รอบแก้ที่หก ▸ บัตรที่พาภาษีขาย: ลงการใช้ในธุรกรรมเดียวกับการตัดยอด — ลงไม่ได้ = ไม่ตัดยอด (เดิมลงหลัง commit แล้วล้ม = ใช้ไปแล้วแต่ไม่มีในสมุดตลอดไป) ◂
+    // native M5b รอบแก้ที่หก ▸ บัตรที่พาภาษีขาย: ลงการใช้ในธุรกรรมเดียวกับการตัดยอด — ลงแล้วล้ม = ไม่ตัดยอด (เดิมลงหลัง commit แล้วล้ม = ใช้ไปแล้วแต่ไม่มีในสมุดตลอดไป)
+    //   จุดขายไม่ได้ผูกสมุดแล้ว = บัญชีไม่โยน แต่ไม่ลงอะไร (`unlinked`): การใช้ยังสำเร็จ และบันทึก WARN ท้ายฟังก์ชัน ◂
+    let posting: account.GiftCardPostResult | null = null;
     if (ssUse && settings.accountingLink && posSystemId) {
       try {
-        await account.postGiftCardUse({ tenantId: ctx.tenantId, sourceSystemId: posSystemId, refId: txn.id, occurredAt: now, satang, prepaidVatSatang: vatSatang }, db as Tx);
+        posting = await account.postGiftCardUse({ tenantId: ctx.tenantId, sourceSystemId: posSystemId, refId: txn.id, occurredAt: now, satang, prepaidVatSatang: vatSatang }, db as Tx);
       } catch (e) {
         const { reason, message } = classify(e);
         const why = reason === "temporary" ? "ระบบไม่ว่าง ลองใหม่อีกครั้ง" : reason === "period_closed" ? "งวดบัญชีของวันนี้ปิดแล้ว เปิดงวดก่อนแล้วใช้บัตรใหม่" : (message ?? "ให้ผู้ทำบัญชีตรวจ");
-        throw new GiftCardStateError(`ลงบัญชีการใช้บัตรใบนี้ไม่ได้ (ยังไม่ได้ตัดยอดบัตร) — ${why}`);
+        throw new GiftCardUnbookedError(`ลงบัญชีการใช้บัตรใบนี้ไม่ได้ (ยังไม่ได้ตัดยอดบัตร) — ${why}`);
       }
     }
-    return { txnId: txn.id, balanceAfter: after, ssUse, noVatUse, saleBooked: !!locked.accountingDocId };
+    return { txnId: txn.id, balanceAfter: after, ssUse, noVatUse, saleBooked: !!locked.accountingDocId, posting };
   });
 
   // บัญชี: รับรู้รายได้ตอน "ใช้" — เฉพาะบัตรที่ **ขายตอนสวิตช์เปิด** (มี accountingDocId) และสวิตช์ยังเปิดอยู่
+  let posting = res.posting;
   if (settings.accountingLink && res.saleBooked && !res.ssUse && posSystemId) { // native M5b ▸ ค่าใต้ล็อก (เดิมอ่านก่อนล็อก ⇒ การขายที่เพิ่งลงเสร็จพอดี = การใช้ไม่ลงบัญชี) ◂
-    await account.postGiftCardUse(
+    posting = await account.postGiftCardUse(
       {
         tenantId: ctx.tenantId,
         sourceSystemId: posSystemId,
@@ -1303,6 +1307,10 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
       },
       tx,
     );
+  }
+  // native M5b รอบแก้ที่หก ข ▸ การขายอยู่ในสมุดแต่การใช้ไม่ถูกลง ⇒ 2110 ค้างเกินจริง ไม่มีใครลงให้ย้อนหลัง — ต้องมีบันทึกให้ตามได้ (`posted-before` = ลงแล้ว หรือยอดสุทธิ 0) ◂
+  if (posting?.reason === "unlinked") {
+    await logOps("WARN", "giftcard-use-post", "บัตรกำนัลถูกใช้แล้วแต่ไม่ได้ลงบัญชีการใช้ เพราะจุดขายไม่ได้ผูกสมุดบัญชี — ให้ผู้ทำบัญชีลงรายการนี้เอง", { tenantId: ctx.tenantId, detail: `txnId=${res.txnId} giftCardId=${card.id} satang=${satang}` });
   }
   return { txnId: res.txnId, balanceAfter: res.balanceAfter };
 }

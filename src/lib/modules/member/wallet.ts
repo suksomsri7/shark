@@ -757,7 +757,7 @@ async function cartFromSale(ctx: MemberCtx, saleId: string, tx: Tx): Promise<Wal
  *    แล้วค่อยเรียกตัวนี้ · ถ้าตัดสิทธิ์ไม่ผ่านข้อใดข้อหนึ่ง จะไม่มีสิทธิ์ไหนถูกตัดเลย (rollback ทั้งก้อน)
  */
 export async function applyOnSaleStandalone(ctx: MemberCtx, input: ApplyOnSaleInput): Promise<ApplyOnSaleResult> {
-  return prisma.$transaction((tx) => applyOnSale(ctx, input, tx));
+  return prisma.$transaction((tx) => applyOnSale(ctx, input, tx), { timeout: 30_000, maxWait: 15_000 }); // เท่า `giftcard.use` ที่เปิดธุรกรรมเอง
 }
 
 export async function applyOnSale(ctx: MemberCtx, input: ApplyOnSaleInput, tx: Tx): Promise<ApplyOnSaleResult> {

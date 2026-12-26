@@ -26,6 +26,7 @@ export {
   GiftCardForbiddenError,
   GiftCardInputError,
   GiftCardStateError,
+  GiftCardUnbookedError, // native M5b ◂
   GiftCardTenderError, // POS P2.9 ◂
   type GiftCardTenderCode,
 } from "./errors";

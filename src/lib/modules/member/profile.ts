@@ -1491,7 +1491,7 @@ async function nameCandidates(ctx: MemberCtx, displayName: string | null | undef
  * กติกาจับคู่ **ตายตัว** (ห้ามสลับลำดับ): เบอร์ → อีเมล → id ช่องทางที่เคยผูก → ไม่ตรง = คืนรายชื่อให้เลือกเอง
  * ชนกัน (id นี้เป็นของคนหนึ่ง แต่เบอร์/อีเมลชี้อีกคน) → CONFLICT + บันทึกคู่ "อาจเป็นคนเดียวกัน"
  * ทางเข้าของระบบ (แชท/อีคอมเมิร์ซ/LIFF) ไม่มี actor — ด่านสิทธิ์อยู่ที่ผู้เรียก
- * native M5a รอบแก้ที่หก ▸ `viewer` = คนที่สั่ง (`members.resolve`): ถูกจำกัดสาขาแล้วกติกาจับคู่ชี้ไปที่คนสาขาอื่น = "ไม่ตรงกับใคร" และไม่ผูกอะไร
+ * native M5a รอบแก้ที่หก ▸ `viewer` = คนที่สั่ง (`members.resolve`): ถูกจำกัดสาขาแล้วเบอร์/อีเมล **หรือ** id ช่องทางเป็นของคนสาขาอื่น = "ไม่ตรงกับใคร" และไม่ผูกอะไร
  *   (ผูกช่องทาง = แก้ไขสมาชิก ⇒ เฉพาะสาขาตน ไม่ถามสวิตช์) · ลำดับจับคู่ไม่เปลี่ยน: เบอร์เป็นของคนสาขาอื่น = ไม่เลื่อนไปลองอีเมล/id ช่องทาง ◂
  */
 export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, viewer?: MemberActor): Promise<LinkIdentityResult> {
@@ -1512,8 +1512,11 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, vie
   const matchedBy: LinkIdentityResult["matchedBy"] = byPhone ? "PHONE" : byEmail ? "EMAIL" : existing ? "CHANNEL_ID" : null;
 
   if (viewer && isUnitScoped(viewer)) {
-    const hit = matched ?? (existing ? await prisma.customer.findFirst({ where: { id: existing.customerId, tenantId: ctx.tenantId }, select: { id: true, homeUnitId: true } }) : null);
-    if (hit && !(await inOwnBranches(ctx, viewer, hit))) return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName, viewer) };
+    // ตรวจทั้งคนที่เบอร์/อีเมลชี้ และเจ้าของ id ช่องทางเดิม ก่อนกติกาชนกันข้างล่าง (ซึ่งบอกว่ามีคนผูกอยู่และเขียนคู่ซ้ำ)
+    const holder = existing && existing.customerId !== matched?.id ? await prisma.customer.findFirst({ where: { id: existing.customerId, tenantId: ctx.tenantId }, select: { id: true, homeUnitId: true } }) : null;
+    for (const hit of [matched, holder]) {
+      if (hit && !(await inOwnBranches(ctx, viewer, hit))) return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName, viewer) };
+    }
   }
 
   // ชนกัน: id ช่องทางนี้เป็นของอีกคน — ระบบไม่เดา ให้คนตัดสิน (พร้อมคู่ "อาจเป็นคนเดียวกัน")

@@ -8,6 +8,7 @@
 
 import type { ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten, type ApiErrorDetail } from "@/lib/api/respond"; // CRM C5.5 ▸ RV-2 +nothingWritten ◂
+import { GiftCardUnbookedError } from "@/lib/modules/giftcard";
 import { isDbError } from "../db-errors";
 
 /** 400 `validation` พร้อมข้อความไทยที่ไม่โทษผู้ใช้ */
@@ -54,5 +55,17 @@ export async function retrySafe<T>(actor: ApiActor, fn: () => Promise<T>): Promi
   } catch (e) {
     if (actor.via !== "app" || !isDbError(e)) throw e;
     throw nothingWritten(new ApiError(503, "upstream_unavailable", "ระบบไม่ว่างชั่วคราว ยังยืนยันผลไม่ได้ — กดตรวจอีกครั้ง", "Temporarily unavailable; the result is not confirmed. Send the same request again with the same Idempotency-Key."));
+  }
+}
+
+/**
+ * native M5b — ใช้บัตรแล้วถูกปฏิเสธเพราะบัญชีของบัตรยังไม่ครบ (`GiftCardUnbookedError`): ธุรกรรมย้อนทั้งก้อน ⇒ ปล่อยแถวกันซ้ำ ให้แก้เหตุแล้วส่งรหัสเดิมได้
+ * 🔴 เฉพาะชนิดนี้ — 409 อื่นของบัตร (PIN ผิดครบ ฯลฯ) เขียนนอกธุรกรรมไปแล้ว ต้องเก็บคำตอบเดิม
+ */
+export async function releaseUnbooked<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    throw e instanceof GiftCardUnbookedError ? nothingWritten(e) : e;
   }
 }

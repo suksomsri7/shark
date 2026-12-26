@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { memberActorOf, memberCtxOf } from "../actor";
 import { countCardLookup } from "../app-loyalty";
+import { releaseUnbooked } from "../http-errors";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
 import { applyOnSaleStandalone, getWallet, quoteApply } from "../../wallet";
@@ -111,14 +112,14 @@ const apply = defineMemberOp({
   async handler({ actor, params, input }) {
     if (input.choices.giftCard) await countCardLookup(actor); // คำตอบบอกได้ว่าเลขบัตรมีจริงไหม — ถังเดียวกับ balance/use/reload
     return jsonSafe(
-      await applyOnSaleStandalone(memberCtxOf(actor), {
+      await releaseUnbooked(() => applyOnSaleStandalone(memberCtxOf(actor), {
         saleId: input.saleId,
         customerId: idOf(params.id),
         ...(input.unitId === undefined ? {} : { unitId: input.unitId }),
         cart: input.cart,
         choices: input.choices,
         giftCardAsTender: true, // audit 1214 RV2 (MF4) ▸ บัตรกำนัล = จ่ายด้วยบัตร (giftcard.use · VAT ตอนใช้ เท่า giftcards.use) ไม่ใช่ส่วนลด ◂
-      }),
+      })),
     );
   },
 });

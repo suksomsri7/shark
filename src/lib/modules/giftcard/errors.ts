@@ -40,6 +40,15 @@ export class GiftCardStateError extends Error {
   }
 }
 
+/**
+ * native M5b — ใช้บัตรไม่ได้เพราะบัญชีของบัตรยังไม่ครบ (การขายยังไม่อยู่ในสมุด · ใบสำคัญของการใช้ลงไม่ได้)
+ * โยนในธุรกรรมตัดยอดเท่านั้น ⇒ ทุกอย่างย้อนกลับหมด: แก้เหตุแล้วส่งรหัสกันซ้ำเดิมทำใหม่ได้ (`member/api/http-errors.ts` `releaseUnbooked`)
+ * 🔴 ห้ามใช้กับคำปฏิเสธที่เขียนอะไรไว้นอกธุรกรรม (เช่น ตัวนับ PIN ผิด) · `name` เท่าชนิดแม่โดยตั้งใจ (หน้าขายเทียบชื่อ)
+ */
+export class GiftCardUnbookedError extends GiftCardStateError {
+  readonly reason = "UNBOOKED";
+}
+
 // POS P2.9 ▸ บัตร/เครดิตร้านเป็น "วิธีชำระ" — ข้อผิดพลาดที่มีรหัสคงที่ (หน้าขาย/ใบคืนแปลงเป็นรหัสปฏิเสธของตัวเอง) ◂
 //   ใช้เฉพาะทางวิธีชำระ (prepare*/useTender/refundToCard/issueStoreCredit) — ทางเดิม (use/sell/reload/…) ยังโยนชนิดเดิมทุกตัว
 export type GiftCardTenderCode = "GIFT_CARD_NOT_FOUND" | "GIFT_CARD_PIN" | "GIFT_CARD_LOCKED" | "GIFT_CARD_CHANGED" | "STORE_CREDIT_NOT_OWNER" | "GIFT_CARD_DECISION_REQUIRED" /* TAXOPT2 ◂ */;
