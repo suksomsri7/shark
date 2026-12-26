@@ -82,7 +82,8 @@ export const OLD_BOOK_MESSAGE = "ใบสำคัญของการขา�
 /** ใบสำคัญลงแล้วแต่ออกใบกำกับไม่สำเร็จ (บัญชีไม่บอกเหตุกลับมา) — ระหว่างนี้บัตรใช้ไม่ได้ จึงห้ามบอกแค่ว่า "ระบบไม่ว่าง" */
 export const NO_INVOICE_MESSAGE = "ลงใบสำคัญการขายแล้ว แต่ยังออกใบกำกับภาษีอย่างย่อไม่สำเร็จ บัตรใบนี้จึงยังใช้ไม่ได้ — สั่งลงรายการนี้อีกครั้ง ถ้ายังไม่ผ่านให้ผู้ทำบัญชีตรวจสมุดบัญชี";
 
-function classify(e: unknown): { reason: PostReason; message: string | null } {
+/** ข้อผิดของบัญชี → เหตุ + ข้อความไทยที่ให้คนอ่านได้ */
+export function classify(e: unknown): { reason: PostReason; message: string | null } {
   const text = e instanceof Error ? e.message : "";
   const reason: PostReason = isDbError(e) ? "temporary" : isLegalAckRequiredError(e) ? "legal_ack" : /งวด.*(ปิด|ล็อก)/.test(text) ? "period_closed" : "rejected";
   // ข้อความของบัญชี (ไทย) บอกเหตุตรงกว่าข้อความกลาง · ข้อความเทคนิคของฐานห้ามหลุด

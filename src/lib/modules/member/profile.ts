@@ -24,8 +24,8 @@ import * as approval from "@/lib/modules/approval/service";
 import { systemForUnit, unitsForSystem } from "@/lib/modules/system/service";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { prisma } from "./db";
-import { canReadMember, coversUnit, hasMemberPerm, type MemberActor } from "./access";
-import { inOwnBranches, seesAllBranches } from "./visibility";
+import { canReadMember, coversUnit, hasMemberPerm, isUnitScoped, type MemberActor } from "./access";
+import { actorScopeWhere, inOwnBranches, seesAllBranches } from "./visibility";
 import { maskContactText, maskContactValue, maskIdentity, maskPhone, maskStrangerPhone } from "./contact-mask";
 import { MemberConflictError, MemberForbiddenError, MemberInputError, MemberNotFoundError, MemberRateLimitError } from "./errors";
 import * as fields from "./fields";
@@ -1462,15 +1462,17 @@ function assertChannel(channel: string): string {
   return key;
 }
 
-/** สมาชิกที่ชื่อคล้ายกับชื่อที่แสดงในช่องทางนั้น (ไว้ให้คนเลือกเองเมื่อระบบไม่กล้าเดา) */
-async function nameCandidates(ctx: MemberCtx, displayName: string | null | undefined): Promise<MemberBrief[]> {
+/** สมาชิกที่ชื่อคล้ายกับชื่อที่แสดงในช่องทางนั้น (ไว้ให้คนเลือกเองเมื่อระบบไม่กล้าเดา) · `viewer` ที่ถูกจำกัดสาขา = เฉพาะคนในสาขาตน (รายชื่อนี้มีไว้ผูก ไม่ใช่แค่ดู ⇒ ไม่ถามสวิตช์ "เห็นทุกสาขา") */
+async function nameCandidates(ctx: MemberCtx, displayName: string | null | undefined, viewer?: MemberActor): Promise<MemberBrief[]> {
   const q = (displayName ?? "").trim();
   if (q.length < 2) return [];
+  const own = viewer ? actorScopeWhere(viewer) : null;
   const rows = await prisma.customer.findMany({
     where: {
       tenantId: ctx.tenantId,
       memberSystemId: ctx.systemId,
       status: { not: "MERGED" },
+      ...(own ? { AND: [own] } : {}),
       OR: [
         { name: { contains: q, mode: "insensitive" } },
         { firstName: { contains: q, mode: "insensitive" } },
@@ -1488,9 +1490,11 @@ async function nameCandidates(ctx: MemberCtx, displayName: string | null | undef
  *
  * กติกาจับคู่ **ตายตัว** (ห้ามสลับลำดับ): เบอร์ → อีเมล → id ช่องทางที่เคยผูก → ไม่ตรง = คืนรายชื่อให้เลือกเอง
  * ชนกัน (id นี้เป็นของคนหนึ่ง แต่เบอร์/อีเมลชี้อีกคน) → CONFLICT + บันทึกคู่ "อาจเป็นคนเดียวกัน"
- * ไม่มี actor เพราะเป็นทางเข้าของระบบ (แชท/อีคอมเมิร์ซ/LIFF) — ด่านสิทธิ์อยู่ที่ผู้เรียก
+ * ทางเข้าของระบบ (แชท/อีคอมเมิร์ซ/LIFF) ไม่มี actor — ด่านสิทธิ์อยู่ที่ผู้เรียก
+ * native M5a รอบแก้ที่หก ▸ `viewer` = คนที่สั่ง (`members.resolve`): ถูกจำกัดสาขาแล้วกติกาจับคู่ชี้ไปที่คนสาขาอื่น = "ไม่ตรงกับใคร" และไม่ผูกอะไร
+ *   (ผูกช่องทาง = แก้ไขสมาชิก ⇒ เฉพาะสาขาตน ไม่ถามสวิตช์) · ลำดับจับคู่ไม่เปลี่ยน: เบอร์เป็นของคนสาขาอื่น = ไม่เลื่อนไปลองอีเมล/id ช่องทาง ◂
  */
-export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput): Promise<LinkIdentityResult> {
+export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput, viewer?: MemberActor): Promise<LinkIdentityResult> {
   const channel = assertChannel(input.channel);
   const externalId = String(input.externalId ?? "").trim();
   if (!externalId) throw new MemberInputError("ไม่มีรหัสผู้ใช้ของช่องทางนี้ส่งมา จึงผูกกับสมาชิกไม่ได้");
@@ -1507,6 +1511,11 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput): Pr
   const matched = byPhone ?? byEmail;
   const matchedBy: LinkIdentityResult["matchedBy"] = byPhone ? "PHONE" : byEmail ? "EMAIL" : existing ? "CHANNEL_ID" : null;
 
+  if (viewer && isUnitScoped(viewer)) {
+    const hit = matched ?? (existing ? await prisma.customer.findFirst({ where: { id: existing.customerId, tenantId: ctx.tenantId }, select: { id: true, homeUnitId: true } }) : null);
+    if (hit && !(await inOwnBranches(ctx, viewer, hit))) return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName, viewer) };
+  }
+
   // ชนกัน: id ช่องทางนี้เป็นของอีกคน — ระบบไม่เดา ให้คนตัดสิน (พร้อมคู่ "อาจเป็นคนเดียวกัน")
   if (existing && matched && matched.id !== existing.customerId) {
     const other = await prisma.customer.findFirst({ where: { id: existing.customerId, tenantId: ctx.tenantId } });
@@ -1521,7 +1530,7 @@ export async function linkIdentity(ctx: MemberCtx, input: LinkIdentityInput): Pr
 
   const customerId = matched?.id ?? existing?.customerId ?? null;
   if (!customerId) {
-    return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName) };
+    return { customerId: null, matchedBy: null, candidates: await nameCandidates(ctx, displayName, viewer) };
   }
 
   const now = new Date();

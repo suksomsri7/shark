@@ -34,6 +34,14 @@ export async function inOwnBranches(
   return seen > 0;
 }
 
+/** ขอบเขตสาขาของ actor (§6.1) — homeUnitId ในสิทธิ์ตน หรือเคยมีกิจกรรมที่สาขาตน
+ *  CRM C5.5-fix14 ▸ export ให้ `service.ts memberLinkScope` (การอ่านสมาชิกตาม Party จากโมดูลอื่น) ใช้ตัวตัดสินเดียวกับหน้ารายชื่อ ◂ */
+export function actorScopeWhere(actor: MemberActor): Prisma.CustomerWhereInput | null {
+  if (!isUnitScoped(actor)) return null;
+  // M3.7 — นับเฉพาะแถว "ซื้อ/จอง/ใช้บริการ" (VISIT_SCOPE_MODULES) ด่านเดียวกับ profile.assertVisible
+  return { OR: [{ homeUnitId: { in: actor.unitAccess } }, { activities: { some: { unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } } } }] };
+}
+
 /** ร้านเปิดให้พนักงานที่จำกัดสาขาเห็นสมาชิกทุกคนของระบบสมาชิกนี้ไหม */
 export async function seesAllBranches(ctx: Pick<Ctx, "tenantId" | "systemId">, db: Pick<Prisma.TransactionClient, "appSystem"> = prisma): Promise<boolean> {
   const sys = await db.appSystem.findFirst({ where: { id: ctx.systemId, tenantId: ctx.tenantId, type: "MEMBER" }, select: { settings: true } });

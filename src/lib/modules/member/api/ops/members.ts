@@ -558,7 +558,7 @@ const membersResolve = defineMemberOp({
     .strict(),
   test: "M1.11-S2.8",
   async handler({ actor, input }) {
-    const res = await profile.linkIdentity(memberCtxOf(actor), input);
+    const res = await profile.linkIdentity(memberCtxOf(actor), input, memberActorOf(actor));
     return jsonSafe(res);
   },
 });

@@ -27,7 +27,7 @@ import * as account from "@/lib/modules/account";
 import * as pos from "@/lib/modules/pos";
 import { hasMemberPerm, memberRefs, namesForViewer, type MemberActor } from "@/lib/modules/member";
 import { prisma } from "./db";
-import { NO_INVOICE_MESSAGE, OLD_BOOK_MESSAGE, clearNote, lockCard, noteFailure, noteOf, openNote, tellOwners, type PostReason } from "./posting-notes"; // native M5b ◂
+import { NO_INVOICE_MESSAGE, OLD_BOOK_MESSAGE, POST_MESSAGE, classify, clearNote, lockCard, noteFailure, noteOf, openNote, tellOwners, type PostReason } from "./posting-notes"; // native M5b ◂
 import { pendingReloads, pendingSales, postAutoSince, receiptEntry, receiptEntryId, salePostingOf } from "./pending"; // native M5b ◂
 import { recordLegalAckInTx } from "@/lib/core/legal-ack";
 import { LegalAckRequiredError, legalWarning, unacknowledged } from "@/lib/core/settings/legal/warnings";
@@ -113,7 +113,9 @@ const SS_SELECT = { tenantId: true, vatTiming: true, saleVatSatang: true, accoun
 // ───────────────────────── native M5b ▸ ใช้บัตรแลกบริการระหว่างที่การขายยังลงบัญชีไม่ครบ ─────────────────────────
 // ใบสำคัญการขาย (ภาษีขายอยู่ในสมุดแล้ว) กับการผูก `accountingDocId` มีช่วงห่าง (รอใบกำกับอย่างย่อ) — `carriesSaleVat` ยังเท็จ ⇒ ใช้ตอนนั้น = VAT ซ้ำ
 //   ก่อนเปิดธุรกรรมใช้บัตร: ลงการขายให้ครบหนึ่งครั้ง (`settleSaleBeforeUse`) · ใต้ล็อกแถวบัตร: ยังไม่ครบ = ปฏิเสธ ลองใหม่ได้ (`saleHalfPosted`)
-//   🔴 ปฏิเสธเฉพาะเมื่อลองใหม่แล้วสำเร็จได้: สถานะ `auto` และใบสำคัญอยู่เล่มที่จุดขายผูกอยู่ · ไม่มีใบสำคัญ · รอคนตัดสิน (รวมจุดขายย้ายสมุด) · ตัดการเชื่อมสมุด = ใช้แบบมูลค่าเงินตามเดิม
+//   `saleHalfPosted` (ทุกทางใช้บัตร รวมหน้าขาย): สถานะ `auto` และใบสำคัญอยู่เล่มที่จุดขายผูกอยู่
+//   `unbookedSaleBlock` (`use` เท่านั้น = giftcards.use · wallet.apply · รอบแก้ที่หก): การขายไม่อยู่ในสมุดไม่ว่าเพราะอะไร = การใช้ก็ไม่ถูกลง แล้วการขายจะถูกลงทีหลังแบบไม่มีภาษี ⇒ ภาษีหาย — จึงปฏิเสธ
+//     หน้าขายไม่เข้าด่านนี้: บิลลงภาษีและ 2110 ของตัวเองอยู่แล้ว (มูลค่าเงิน)
 export const SALE_POSTING_MSG = "กำลังลงบัญชีของบัตรใบนี้ ลองใหม่อีกครั้ง — ยังไม่ได้ตัดยอดบัตร";
 type SaleVatCard = { tenantId: string; saleId: string | null; vatTiming: GiftCardVatTiming; saleVatSatang: number; accountingDocId: string | null };
 /** บัตรที่มีภาษีขายแต่ยังไม่ผูกใบสำคัญ — บัตรปกติทุกใบจบที่นี่โดยไม่มี query */
@@ -140,6 +142,34 @@ async function settleSaleBeforeUse(giftCardId: string, c: SaleVatCard): Promise<
   if (free.length === 0) return false;
   await ensureGiftCardSalePosted(c.tenantId, giftCardId, { accountingLink: true }).catch(() => null);
   return true;
+}
+
+/**
+ * การขายบัตรแลกบริการที่มีภาษีขายยังไม่อยู่ในสมุด ทั้งที่ร้านเปิดลงบัญชีบัตรและจุดขายผูกสมุดที่จด VAT → เหตุ + ทางทำต่อ · ใช้ได้ตามเดิม = null
+ * อ่านใต้ล็อกแถวบัตร หลัง `settleSaleBeforeUse` ลองลงให้แล้ว · บัตรอื่นทุกใบจบที่บรรทัดแรกโดยไม่มี query
+ */
+async function unbookedSaleBlock(db: Db, giftCardId: string, c: SaleVatCard | null, link: boolean, usePosSystemId: string | null): Promise<string | null> {
+  if (!link || !saleUnbound(c)) return null;
+  const bill = await db.posSale.findUnique({ where: { id: c.saleId }, select: { systemId: true, status: true } });
+  const tills = [...new Set([bill?.systemId, usePosSystemId].filter((x): x is string => !!x))];
+  if (!(await Promise.all(tills.map((id) => account.posBookVatRateBp(c.tenantId, id)))).some((bp) => bp > 0)) return null;
+  const say = (why: string, next: string) => `การขายบัตรแลกบริการใบนี้${why} จึงยังใช้บัตรไม่ได้ (ยังไม่ได้ตัดยอดบัตร) — ${next}`;
+  const state = await salePostingOf(c.tenantId, giftCardId, db);
+  if (state === "auto") {
+    const sold = await db.giftCardTxn.findFirst({ where: { giftCardId, type: "SELL" }, select: { id: true } });
+    const note = sold ? await noteOf(c.tenantId, sold.id, db) : null;
+    return say(
+      "ยังลงบัญชีไม่ได้",
+      !note || note.reason === "temporary" || note.reason === "not_tried" ? "ระบบไม่ว่างตอนลงบัญชี ลองใช้บัตรใหม่อีกครั้ง ถ้ายังไม่ผ่านให้ผู้ดูแลบัตรดูเหตุในรายการบัตรที่ยังไม่ลงบัญชี" : (note.message ?? POST_MESSAGE[note.reason] ?? "ให้ผู้ทำบัญชีตรวจ"),
+    );
+  }
+  if (state === "decide") {
+    if ((await saleStuckInOldBook(c.tenantId, c.saleId)) === "stuck") return say("ยังลงบัญชีไม่ครบ", OLD_BOOK_MESSAGE);
+    return say("ยังไม่อยู่ในสมุดบัญชีและต้องมีคนยืนยันก่อน", "ให้ผู้ดูแลบัตรเปิดรายการบัตรที่ยังไม่ลงบัญชี ตรวจสมุดแล้วสั่งลงการขายของบัตรใบนี้ จากนั้นใช้บัตรได้เลย");
+  }
+  if (state === "dismissed") return say("ถูกทำเครื่องหมายว่าไม่ต้องลงบัญชี", "ให้ผู้ดูแลบัตรย้อนเครื่องหมายแล้วสั่งลงรายการนี้ จากนั้นใช้บัตรได้เลย");
+  if (bill?.status !== "PAID") return say("ถูกยกเลิกบิลแล้ว", "ให้ผู้ดูแลบัตรตรวจบิลขายของบัตรใบนี้");
+  return say("ไม่ได้ลงบัญชีไว้ตอนขาย", "ให้คิดเงินด้วยบัตรใบนี้ที่หน้าขายแทน (บิลที่หน้าขายลงภาษีให้เอง) หรือให้ผู้ทำบัญชีตรวจ");
 }
 
 // ───────────────────────── TAXOPT2 ▸ บัตรแลกบริการที่ขายตอนสมุดยังไม่จด VAT แล้วใช้ตอนจด VAT แล้ว ─────────────────────────
@@ -1204,6 +1234,8 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
     //   TAXOPT-REVIEW ข้อ 1+2 ▸ ตัวตัดสินเดียว อ่านจากแถวที่ล็อกแล้ว (ตาข่ายลงบัญชีขายตัดสินใต้ล็อกเดียวกัน) ◂
     const locked = await db.giftCard.findUniqueOrThrow({ where: { id: card.id }, select: { tenantId: true, saleId: true, vatTiming: true, saleVatSatang: true, accountingDocId: true, preRegUseVat: true } });
     if (await saleHalfPosted(db, card.id, locked)) throw new GiftCardStateError(SALE_POSTING_MSG); // native M5b ▸ ใต้ล็อก ◂
+    const unbooked = await unbookedSaleBlock(db, card.id, locked, settings.accountingLink, posSystemId);
+    if (unbooked) throw new GiftCardStateError(unbooked); // native M5b รอบแก้ที่หก ▸ ห้าม "ใช้สำเร็จแต่ไม่มีอะไรลงสมุด" ◂
     if (preRegBlocked(locked, useRateBp)) throw new GiftCardStateError(PRE_REG_DECISION_MSG); // TAXOPT2 ▸ ใต้ล็อก ◂
     const noVatUse = useRateBp > 0 && preRegNoVat(locked); // TAXOPT2 ▸ ไม่มี VAT ตอนใช้ (Dr 2110 / Cr รายได้ เต็มยอด) ◂
     if (noVatUse && !preRegSameBook) throw new GiftCardStateError(SS_CROSS_BOOK_MSG); // TAXOPT2 REVIEW-FIX S1 ▸ ใต้ล็อก ◂
@@ -1245,11 +1277,21 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
       },
       systemId: ctx.systemId,
     });
-    return { txnId: txn.id, balanceAfter: after, vatSatang, ssUse, noVatUse, saleBooked: !!locked.accountingDocId };
+    // native M5b รอบแก้ที่หก ▸ บัตรที่พาภาษีขาย: ลงการใช้ในธุรกรรมเดียวกับการตัดยอด — ลงไม่ได้ = ไม่ตัดยอด (เดิมลงหลัง commit แล้วล้ม = ใช้ไปแล้วแต่ไม่มีในสมุดตลอดไป) ◂
+    if (ssUse && settings.accountingLink && posSystemId) {
+      try {
+        await account.postGiftCardUse({ tenantId: ctx.tenantId, sourceSystemId: posSystemId, refId: txn.id, occurredAt: now, satang, prepaidVatSatang: vatSatang }, db as Tx);
+      } catch (e) {
+        const { reason, message } = classify(e);
+        const why = reason === "temporary" ? "ระบบไม่ว่าง ลองใหม่อีกครั้ง" : reason === "period_closed" ? "งวดบัญชีของวันนี้ปิดแล้ว เปิดงวดก่อนแล้วใช้บัตรใหม่" : (message ?? "ให้ผู้ทำบัญชีตรวจ");
+        throw new GiftCardStateError(`ลงบัญชีการใช้บัตรใบนี้ไม่ได้ (ยังไม่ได้ตัดยอดบัตร) — ${why}`);
+      }
+    }
+    return { txnId: txn.id, balanceAfter: after, ssUse, noVatUse, saleBooked: !!locked.accountingDocId };
   });
 
   // บัญชี: รับรู้รายได้ตอน "ใช้" — เฉพาะบัตรที่ **ขายตอนสวิตช์เปิด** (มี accountingDocId) และสวิตช์ยังเปิดอยู่
-  if (settings.accountingLink && res.saleBooked && posSystemId) { // native M5b ▸ ค่าใต้ล็อก (เดิมอ่านก่อนล็อก ⇒ การขายที่เพิ่งลงเสร็จพอดี = การใช้ไม่ลงบัญชี) ◂
+  if (settings.accountingLink && res.saleBooked && !res.ssUse && posSystemId) { // native M5b ▸ ค่าใต้ล็อก (เดิมอ่านก่อนล็อก ⇒ การขายที่เพิ่งลงเสร็จพอดี = การใช้ไม่ลงบัญชี) ◂
     await account.postGiftCardUse(
       {
         tenantId: ctx.tenantId,
@@ -1257,7 +1299,7 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
         refId: res.txnId,
         occurredAt: now,
         satang,
-        ...(res.ssUse ? { prepaidVatSatang: res.vatSatang } : res.noVatUse ? { prepaidVatSatang: 0 } : {}), // TAXOPT F1 ▸ ไม่มี VAT ตอนใช้ · ยอดสุทธิภาษี ◂ · TAXOPT-REVIEW ข้อ 2 ▸ เฉพาะบัตรที่พาภาษีขาย ◂ · TAXOPT2 ▸ NO_VAT = เต็มยอด ไม่มี 2200 ◂
+        ...(res.noVatUse ? { prepaidVatSatang: 0 } : {}), // TAXOPT F1 ▸ บัตรที่พาภาษีขาย = ลงในธุรกรรมข้างบนแล้ว ◂ · TAXOPT2 ▸ NO_VAT = เต็มยอด ไม่มี 2200 ◂
       },
       tx,
     );

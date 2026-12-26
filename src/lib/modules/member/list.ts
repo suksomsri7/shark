@@ -17,7 +17,7 @@ import { ciContains, ciEquals } from "@/lib/core/ci-equals";
 import { csvRow } from "@/lib/core/csv";
 import { prisma } from "./db";
 import { coversUnit, hasMemberPerm, isUnitScoped, canReadMember, VISIT_SCOPE_MODULES, type MemberActor } from "./access";
-import { inOwnBranches, seesAllBranches } from "./visibility";
+import { actorScopeWhere, inOwnBranches, seesAllBranches } from "./visibility";
 import { evaluateSensitiveAccess, logAccessMany, type MemberCtx, type SensitiveDecision, type SensitiveTarget } from "./privacy";
 import { MemberForbiddenError, MemberInputError, MemberNotFoundError } from "./errors";
 import * as fields from "./fields";
@@ -155,13 +155,7 @@ function displayNameOf(r: Pick<CustomerRow, "name" | "firstName" | "lastName" | 
   return r.name ?? ([r.firstName, r.lastName].filter(Boolean).join(" ") || r.memberCode || "");
 }
 
-/** ขอบเขตสาขาของ actor (§6.1) — homeUnitId ในสิทธิ์ตน หรือเคยมีกิจกรรมที่สาขาตน
- *  CRM C5.5-fix14 ▸ export ให้ `service.ts memberLinkScope` (การอ่านสมาชิกตาม Party จากโมดูลอื่น) ใช้ตัวตัดสินเดียวกับหน้ารายชื่อ ◂ */
-export function actorScopeWhere(actor: MemberActor): Prisma.CustomerWhereInput | null {
-  if (!isUnitScoped(actor)) return null;
-  // M3.7 — นับเฉพาะแถว "ซื้อ/จอง/ใช้บริการ" (VISIT_SCOPE_MODULES) ด่านเดียวกับ profile.assertVisible
-  return { OR: [{ homeUnitId: { in: actor.unitAccess } }, { activities: { some: { unitId: { in: actor.unitAccess }, module: { in: [...VISIT_SCOPE_MODULES] } } } }] };
-}
+export { actorScopeWhere };
 
 /** ขอบเขตที่ใช้กับ "การเห็นสมาชิก" ของระบบนี้ = `actorScopeWhere` เว้นแต่ร้านเปิดสวิตช์ให้เห็นทุกสาขา (`visibility.ts`) */
 async function visibleWhere(ctx: Pick<MemberCtx, "tenantId" | "systemId">, actor: MemberActor): Promise<Prisma.CustomerWhereInput | null> {

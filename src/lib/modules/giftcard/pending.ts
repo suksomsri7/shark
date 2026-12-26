@@ -76,7 +76,10 @@ const linkedBefore = (posSystemId: Prisma.Sql, at: Prisma.Sql) => Prisma.sql`
 const [ST, SN, T, N] = [Prisma.sql`st`, Prisma.sql`sn`, Prisma.sql`t`, Prisma.sql`n`];
 const [SALE_POS, POS] = [Prisma.sql`ss."systemId"`, Prisma.sql`s."systemId"`];
 
-/** สถานะการขายของบัตร `c` ที่ยังไม่ลงสมุด — ตัวตัดสินเดียว (null = จะไม่ถูกลง) */
+/**
+ * สถานะการขายของบัตร `c` ที่ยังไม่ลงสมุด — ตัวตัดสินเดียว (null = จะไม่ถูกลง)
+ * บัตรแลกบริการที่มีภาษีขาย: ภาษีบนบัตรคือหลักฐานว่าจุดขายเชื่อมสมุดที่จด VAT ตอนขาย ⇒ การเชื่อมถูกแก้ทีหลังก็ยังต้องขึ้นให้คนตัดสิน (บัตรใช้ไม่ได้จนกว่าจะลง ต้องมีทางสั่งลง)
+ */
 const saleState = (fresh = false) => Prisma.sql`(
   SELECT ${stateOf(SN, ST, SALE_POS, fresh)}
     FROM "GiftCardTxn" st
@@ -85,7 +88,7 @@ const saleState = (fresh = false) => Prisma.sql`(
    WHERE st."giftCardId" = c.id AND st.type = 'SELL' AND c.kind = 'GIFT'
      AND (sn.id IS NOT NULL OR (
        EXISTS (SELECT 1 FROM "OutboxEvent" e WHERE e."tenantId" = c."tenantId" AND e."idempotencyKey" = 'giftcard.sold#' || c.id AND e.payload->>'accountingLink' = 'true')
-       AND ${linkedBefore(SALE_POS, Prisma.sql`c."createdAt"`)}))
+       AND (${linkedBefore(SALE_POS, Prisma.sql`c."createdAt"`)} OR (c."vatTiming" = 'SPECIFIED_SERVICE' AND c."saleVatSatang" > 0))))
    LIMIT 1)`;
 
 /** การขายที่ค้าง (`scope` อ้างบัตร `c` / รายการ `t` / แถวช่วยจำ `n` · `tail` อ้างผลลัพธ์ `q`) */
