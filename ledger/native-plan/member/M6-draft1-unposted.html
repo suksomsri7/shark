@@ -1,0 +1,269 @@
+<title>ร่างจอ บัตรที่ยังไม่ลงบัญชี — Lekha</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+/* แนวจัดวาง: เอกสารทบทวนแบบ — หัวสั้น · ตารางจำนวนแตะ · แผงภาพจอเรียงเป็นแถว (จอย่อ 77%) · คำถามท้ายหน้า */
+:root{
+  --bg:#f6f5f8; --fg:#1d1d24; --dim:#6a6a74; --line:#e2e0e8; --panel:#ffffff; --mem:#c2375d; --mem-soft:#fbe9ee;
+  /* สีในจอ (ธีม Airy ของแอป) */
+  --p-bg:#fbfbfd; --p-s1:#d9f5e6; --p-s2:#fde3ec; --p-s3:#e1ecff; --p-card:rgba(255,255,255,.78); --p-bd:rgba(255,255,255,.95);
+  --p-sh:0 6px 18px rgba(120,120,170,.12); --p-tx:#1d1d24; --p-dim:#6e6e73; --p-faint:#9a9aab; --p-acc:#16161c; --p-on:#fff;
+  --p-fill:rgba(20,20,40,.055); --p-red:#d93a40; --p-ok:#1f8f5a; --p-warn:#a86a00; --p-scrim:rgba(20,20,30,.32); --p-sheet:#ffffff; --p-bezel:#1b1b22;
+  --font:"IBM Plex Sans Thai","Noto Sans Thai","Leelawadee UI",Thonburi,system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --bg:#121218; --fg:#f0f0f5; --dim:#a3a3b0; --line:#2b2b36; --panel:#1a1a22; --mem:#f0708f; --mem-soft:#3a1c26;
+  --p-bg:#0e0e15; --p-s1:rgba(60,170,120,.22); --p-s2:rgba(210,90,140,.20); --p-s3:rgba(80,120,230,.22); --p-card:rgba(255,255,255,.08); --p-bd:rgba(255,255,255,.13);
+  --p-sh:0 6px 18px rgba(0,0,0,.3); --p-tx:#f2f2f7; --p-dim:#a6a6b4; --p-faint:#7c7c8c; --p-acc:#f2f2f7; --p-on:#16161c;
+  --p-fill:rgba(255,255,255,.08); --p-red:#ff6b70; --p-ok:#4fd08f; --p-warn:#ffb84a; --p-scrim:rgba(0,0,0,.55); --p-sheet:#1c1c25; --p-bezel:#000;}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --bg:#121218; --fg:#f0f0f5; --dim:#a3a3b0; --line:#2b2b36; --panel:#1a1a22; --mem:#f0708f; --mem-soft:#3a1c26;
+  --p-bg:#0e0e15; --p-s1:rgba(60,170,120,.22); --p-s2:rgba(210,90,140,.20); --p-s3:rgba(80,120,230,.22); --p-card:rgba(255,255,255,.08); --p-bd:rgba(255,255,255,.13);
+  --p-sh:0 6px 18px rgba(0,0,0,.3); --p-tx:#f2f2f7; --p-dim:#a6a6b4; --p-faint:#7c7c8c; --p-acc:#f2f2f7; --p-on:#16161c;
+  --p-fill:rgba(255,255,255,.08); --p-red:#ff6b70; --p-ok:#4fd08f; --p-warn:#ffb84a; --p-scrim:rgba(0,0,0,.55); --p-sheet:#1c1c25; --p-bezel:#000;}
+/* ปุ่มสลับโหมดของภาพจอ (ทับเฉพาะสีในจอ) */
+.shots.f-light{--p-bg:#fbfbfd; --p-s1:#d9f5e6; --p-s2:#fde3ec; --p-s3:#e1ecff; --p-card:rgba(255,255,255,.78); --p-bd:rgba(255,255,255,.95);
+  --p-sh:0 6px 18px rgba(120,120,170,.12); --p-tx:#1d1d24; --p-dim:#6e6e73; --p-faint:#9a9aab; --p-acc:#16161c; --p-on:#fff;
+  --p-fill:rgba(20,20,40,.055); --p-red:#d93a40; --p-ok:#1f8f5a; --p-warn:#a86a00; --p-scrim:rgba(20,20,30,.32); --p-sheet:#ffffff; --p-bezel:#1b1b22;}
+.shots.f-dark{--p-bg:#0e0e15; --p-s1:rgba(60,170,120,.22); --p-s2:rgba(210,90,140,.20); --p-s3:rgba(80,120,230,.22); --p-card:rgba(255,255,255,.08); --p-bd:rgba(255,255,255,.13);
+  --p-sh:0 6px 18px rgba(0,0,0,.3); --p-tx:#f2f2f7; --p-dim:#a6a6b4; --p-faint:#7c7c8c; --p-acc:#f2f2f7; --p-on:#16161c;
+  --p-fill:rgba(255,255,255,.08); --p-red:#ff6b70; --p-ok:#4fd08f; --p-warn:#ffb84a; --p-scrim:rgba(0,0,0,.55); --p-sheet:#1c1c25; --p-bezel:#000;}
+
+body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:16px;line-height:1.6;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 64px}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:36px}
+h1{font-size:30px;line-height:1.25;margin:0;font-weight:700;text-wrap:balance}
+h2{font-size:21px;margin:0;font-weight:700;text-wrap:balance}
+p{margin:0;max-width:68ch}
+.eyebrow{font-size:13px;font-weight:600;color:var(--mem);letter-spacing:.02em}
+.lead{color:var(--dim)}
+header.top{display:flex;flex-direction:column;gap:10px}
+section{display:flex;flex-direction:column;gap:14px}
+.rules{display:flex;flex-wrap:wrap;gap:8px;padding:0;margin:0;list-style:none}
+.rules li{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 14px;font-size:14px}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;min-width:620px;font-size:15px}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--dim);font-weight:600}
+tr:last-child td{border-bottom:0}
+td.n{font-variant-numeric:tabular-nums;font-weight:700;font-size:18px;white-space:nowrap}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between}
+.tog{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px}
+.tog button{font:inherit;font-size:14px;border:0;background:none;color:var(--dim);padding:6px 16px;border-radius:999px;cursor:pointer}
+.tog button[aria-pressed="true"]{background:var(--fg);color:var(--bg);font-weight:600}
+.tog button:focus-visible{outline:2px solid var(--mem);outline-offset:2px}
+.grid{display:flex;flex-wrap:wrap;gap:28px 22px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px;width:300px;max-width:100%}
+figure.wide{width:660px}
+figcaption{font-size:14px;color:var(--dim);line-height:1.5}
+figcaption b{color:var(--fg);font-weight:600;display:block;font-size:15px}
+figcaption .main{color:var(--mem);font-weight:600}
+.qs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.q{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:15px;min-width:0}
+.q b{display:block;margin-bottom:4px}
+.q span{color:var(--dim)}
+
+/* ── โครงจอ ── */
+.ph{position:relative;width:300px;max-width:100%;min-height:610px;border-radius:38px;border:7px solid var(--p-bezel);overflow:hidden;
+  background:radial-gradient(240px 210px at 95% 4%,var(--p-s1),transparent 70%),radial-gradient(260px 260px at -5% 40%,var(--p-s2),transparent 70%),radial-gradient(260px 220px at 105% 78%,var(--p-s3),transparent 70%),var(--p-bg);
+  color:var(--p-tx);font-size:12.5px;line-height:1.45;display:flex;flex-direction:column}
+.tab{width:660px;max-width:100%;min-height:440px;border-radius:26px;flex-direction:row}
+.tabw{overflow-x:auto}
+.tab .lp{width:236px;flex:none;border-right:1px solid var(--p-fill);display:flex;flex-direction:column}
+.tab .rp{flex:1;min-width:380px;display:flex;flex-direction:column;position:relative}
+.sb{display:flex;justify-content:space-between;padding:9px 20px 2px;font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.tb{display:flex;align-items:center;gap:8px;padding:6px 14px}
+.ib{width:34px;height:34px;border-radius:50%;background:var(--p-card);border:1px solid var(--p-bd);box-shadow:var(--p-sh);display:grid;place-items:center;font-size:16px;flex:none}
+.tb .t{flex:1;font-weight:600;font-size:13.5px;text-align:center}
+.bd{flex:1;padding:4px 15px 14px;display:flex;flex-direction:column;gap:9px}
+.big{font-size:24px;font-weight:700;line-height:1.2;padding:2px 0 2px}
+.sec{font-size:10.5px;color:var(--p-faint);font-weight:600;margin-top:5px}
+.cd{background:var(--p-card);border:1px solid var(--p-bd);border-radius:19px;box-shadow:var(--p-sh);padding:11px 13px}
+.rw{display:flex;align-items:center;gap:10px}
+.rw .m{flex:1;min-width:0}
+.rw .m b{display:block;font-weight:600;font-size:12.5px}
+.rw .m span{color:var(--p-dim);font-size:11px}
+.tg{font-size:10.5px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--p-fill);white-space:nowrap}
+.tg.ok{color:var(--p-ok)} .tg.wn{color:var(--p-warn)} .tg.rd{color:var(--p-red)}
+.go{color:var(--p-faint);font-size:15px}
+.av{width:38px;height:38px;border-radius:50%;background:var(--p-fill);display:grid;place-items:center;font-weight:700;flex:none}
+.inp{background:var(--p-card);border:1px solid var(--p-bd);box-shadow:var(--p-sh);border-radius:24px;height:42px;padding:0 15px;display:flex;align-items:center;gap:8px;color:var(--p-faint)}
+.inp.v{color:var(--p-tx);font-weight:500}
+.lb{font-size:11px;color:var(--p-dim);margin:3px 0 -5px 4px}
+.cta{margin:auto 15px 16px;height:46px;border-radius:24px;background:var(--p-acc);color:var(--p-on);display:grid;place-items:center;font-weight:600;font-size:13.5px;box-shadow:0 10px 22px rgba(20,20,40,.2);flex:none}
+.cta.rd{background:var(--p-red);color:#fff}
+.b2{display:flex;gap:8px}
+.b2 div{flex:1;height:40px;border-radius:20px;background:var(--p-card);border:1px solid var(--p-bd);box-shadow:var(--p-sh);display:grid;place-items:center;font-weight:600;font-size:12px}
+.st{display:flex;gap:8px}
+.st div{flex:1;text-align:center;padding:9px 4px}
+.st b{display:block;font-size:19px;font-variant-numeric:tabular-nums;line-height:1.2}
+.st span{font-size:10.5px;color:var(--p-dim)}
+.sheetwrap{position:absolute;inset:0;background:var(--p-scrim);display:flex;flex-direction:column;justify-content:flex-end}
+.sheet{background:var(--p-sheet);border-radius:30px 30px 0 0;padding:8px 15px 0;display:flex;flex-direction:column;gap:9px}
+.sheet::before{content:"";width:36px;height:4px;border-radius:2px;background:var(--p-fill);align-self:center;margin-bottom:4px}
+.sheet .cta{margin:8px 0 16px}
+.sheet h4{margin:0;font-size:15px;font-weight:700}
+.mi{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--p-fill);font-weight:500}
+.mi:last-of-type{border-bottom:0}
+.mi.rd{color:var(--p-red)}
+.mi .go{margin-left:auto}
+.amt{font-size:34px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums;line-height:1.1}
+.note{font-size:11px;color:var(--p-dim)}
+.steps{display:flex;gap:5px}
+.steps i{flex:1;height:4px;border-radius:2px;background:var(--p-fill)}
+.steps i.on{background:var(--p-acc)}
+.dots{display:flex;gap:6px;flex-wrap:wrap}
+.dots i{width:26px;height:26px;border-radius:50%;border:1.5px dashed var(--p-faint);display:grid;place-items:center;font-style:normal;font-size:11px}
+.dots i.f{background:var(--p-acc);color:var(--p-on);border:0}
+.dots i.nw{border:2px solid var(--p-acc);font-weight:700}
+.sel{outline:2px solid var(--p-acc);outline-offset:-2px}
+@media (prefers-reduced-motion:no-preference){.tog button{transition:background .15s}}
+</style>
+<div class="wrap">
+<header class="top">
+  <span class="eyebrow">ใบ M6 · ร่าง 1 · 26 ธ.ค. 2569 · รอเจ้าของตรวจก่อนเขียนจอ</span>
+  <h1>ร่างจอ "บัตรของขวัญที่ยังไม่ลงบัญชี"</h1>
+  <p class="lead">จอแรกของงานหลังบ้านสมาชิก ใช้เมื่อร้านรับเงินค่าขายหรือเติมบัตรของขวัญแล้ว แต่รายการยังไม่เข้าสมุดบัญชี ผู้ดูแลบัตรเปิดดูเหตุผล แล้วเลือกว่าจะให้ระบบลงให้ หรือบอกระบบว่าลงเองแล้ว เห็นเฉพาะคนที่มีสิทธิ์จัดการบัตรของขวัญ พนักงานสาขาเห็นเฉพาะรายการของสาขาตัวเอง</p>
+  <ul class="rules"><li>หนึ่งจอ หนึ่งปุ่มหลัก</li><li>ไม่มีศัพท์บัญชีบนจอแรก</li><li>ลงบัญชี = ถามยืนยัน (ย้อนไม่ได้)</li><li>ทำเครื่องหมาย = ย้อนได้</li><li>AI ภายนอกเสนอได้ คนกดยืนยันในแอป</li></ul>
+</header>
+
+<section>
+  <h2>งานที่ทำบ่อย นับจำนวนแตะจากหน้าแรกของสมาชิก</h2>
+  <div class="tw"><table>
+    <tr><th>งาน</th><th>แตะ</th><th>เส้นทาง</th></tr>
+    <tr><td>ดูว่ามีรายการค้างไหม</td><td class="n">0</td><td>ขึ้นใน "ต้องทำวันนี้" ที่หน้าแรก เมื่อมีรายการที่ต้องมีคนดู</td></tr>
+    <tr><td>ดูเหตุผลของรายการหนึ่ง</td><td class="n">2</td><td>การ์ดที่หน้าแรก → แตะรายการ</td></tr>
+    <tr><td>ลงบัญชีรายการหนึ่ง</td><td class="n">5</td><td>การ์ด → รายการ → ลงบัญชีรายการนี้ → ติ๊กว่าตรวจสมุดแล้ว → ยืนยัน (เกิน 3 เพราะเป็นเรื่องเงินที่ย้อนไม่ได้)</td></tr>
+    <tr><td>บอกว่าลงเองแล้ว</td><td class="n">4</td><td>การ์ด → รายการ → ลงเองแล้ว / ไม่ต้องลง → ทำเครื่องหมาย (เหตุผลเลือกจากปุ่มได้)</td></tr>
+    <tr><td>ย้อนเครื่องหมาย</td><td class="n">4</td><td>การ์ด → ทำเครื่องหมายแล้ว → รายการ → เอาเครื่องหมายออก</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <div class="bar"><h2>ก. โทรศัพท์</h2><div class="tog" role="group" aria-label="โหมดสี"><button aria-pressed="true" data-m="">ตามเครื่อง</button><button aria-pressed="false" data-m="f-light">สว่าง</button><button aria-pressed="false" data-m="f-dark">มืด</button></div></div>
+  <div class="grid shots">
+  <figure><div class="ph"><div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">☰</div><div class="t">สมาชิก</div><div class="ib">⋯</div></div>
+    <div class="bd">
+      <div class="inp">⌕ ค้นชื่อ เบอร์ หรือรหัสบัตร</div>
+      <div class="sec">ต้องทำวันนี้</div>
+      <div class="cd rw"><div class="m"><b>รอรับของรางวัล</b><span>ลูกค้าแลกแล้ว ยังไม่ได้รับของ · 3 รายการ</span></div><span class="go">›</span></div>
+      <div class="cd rw sel"><div class="m"><b>บัตรของขวัญยังไม่ลงบัญชี</b><span>รับเงินแล้ว ต้องมีคนดู · 2 รายการ</span></div><span class="go">›</span></div>
+      <div class="sec">เปิดล่าสุด</div>
+      <div class="cd rw"><div class="av">ส</div><div class="m"><b>สมหญิง ใจดี</b><span>ระดับทอง · 1,240 แต้ม</span></div><span class="go">›</span></div>
+    </div>
+    <div class="cta">สแกนบัตรสมาชิก</div></div><figcaption><b>1 · ทางเข้า</b>การ์ดขึ้นที่หน้าแรกเฉพาะเมื่อมีรายการที่ต้องมีคนดู และเฉพาะคนที่มีสิทธิ์ · เข้าได้อีกทางจาก ☰ เมนู → บัตรของขวัญ</figcaption></figure>
+  <figure><div class="ph"><div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t">บัตรที่ยังไม่ลงบัญชี</div><div class="ib" style="visibility:hidden"></div></div>
+    <div class="bd">
+      <div class="b2"><div style="background:var(--p-acc);color:var(--p-on)">รอทำ 3</div><div>ทำเครื่องหมายแล้ว 1</div></div>
+      <div class="note">ร้านรับเงินแล้ว แต่รายการยังไม่เข้าสมุดบัญชี</div>
+      <div class="cd rw"><div class="m"><b>ขายบัตร · ฿1,000</b><span>GC-****4821 · 20 ธ.ค. · สาขาสยาม</span></div><span class="tg rd">ต้องมีคนดู</span><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>เติมเงิน · ฿300.50</b><span>GC-****4821 · 21 ธ.ค. · สาขาสยาม</span></div><span class="tg rd">ต้องมีคนดู</span><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>ขายบัตร · ฿500</b><span>GC-****7543 · วันนี้ · สาขาเชียงใหม่</span></div><span class="tg">ระบบจะลงให้เอง</span><span class="go">›</span></div>
+    </div></div><figcaption><b>2 · รายการ</b>เก่าสุดอยู่บน · แถวละ 3 ชิ้น: อะไร เท่าไร · บัตรไหน เมื่อไร ที่ไหน · ป้ายสถานะ · ป้ายแดงเฉพาะรายการที่ระบบทำต่อเองไม่ได้ · จอนี้ไม่มีปุ่มหลัก งานอยู่ในแต่ละรายการ</figcaption></figure>
+  <figure><div class="ph"><div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t">บัตรที่ยังไม่ลงบัญชี</div><div class="ib" style="visibility:hidden"></div></div>
+    <div class="bd" style="opacity:.5">
+      <div class="cd rw"><div class="m"><b>ขายบัตร · ฿1,000</b><span>GC-****4821 · 20 ธ.ค. · สาขาสยาม</span></div><span class="tg rd">ต้องมีคนดู</span><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>เติมเงิน · ฿300.50</b><span>GC-****4821 · 21 ธ.ค. · สาขาสยาม</span></div><span class="tg rd">ต้องมีคนดู</span><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>ขายบัตร · ฿500</b><span>GC-****7543 · วันนี้ · สาขาเชียงใหม่</span></div><span class="tg">ระบบจะลงให้เอง</span><span class="go">›</span></div></div>
+    <div class="sheetwrap"><div class="sheet">
+      <h4>ขายบัตร · GC-****4821</h4>
+      <div class="amt">฿1,000.00</div>
+      <div class="note">รับเงิน 20 ธ.ค. 14:05 · สาขาสยาม · เงินสด</div>
+      <div class="cd"><b style="font-size:12px">ทำไมยังไม่ลง</b><div class="note" style="margin-top:3px">รับเงินก่อนวันที่ระบบเริ่มลงบัญชีบัตรให้เอง ร้านอาจลงไว้เองแล้ว จึงรอให้คนตรวจสมุดก่อน</div></div>
+      <div class="b2" style="margin-top:2px"><div>ลงเองแล้ว / ไม่ต้องลง</div></div>
+      <div class="cta">ลงบัญชีรายการนี้</div>
+    </div></div></div><figcaption><b>3 · รายละเอียด</b>บอกเหตุผลเป็นภาษาคน (ข้อความมาจากเซิร์ฟเวอร์) <span class="main">ปุ่มหลัก: ลงบัญชีรายการนี้</span> ปุ่มรอง: ลงเองแล้ว / ไม่ต้องลง</figcaption></figure>
+  <figure><div class="ph"><div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t">บัตรที่ยังไม่ลงบัญชี</div><div class="ib" style="visibility:hidden"></div></div>
+    <div class="bd" style="opacity:.5">
+      <div class="cd rw"><div class="m"><b>ขายบัตร · ฿1,000</b><span>GC-****4821 · 20 ธ.ค. · สาขาสยาม</span></div><span class="tg rd">ต้องมีคนดู</span><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>เติมเงิน · ฿300.50</b><span>GC-****4821 · 21 ธ.ค. · สาขาสยาม</span></div><span class="tg rd">ต้องมีคนดู</span><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>ขายบัตร · ฿500</b><span>GC-****7543 · วันนี้ · สาขาเชียงใหม่</span></div><span class="tg">ระบบจะลงให้เอง</span><span class="go">›</span></div></div>
+    <div class="sheetwrap"><div class="sheet">
+      <h4>ลงบัญชีรายการนี้</h4>
+      <div class="cd" style="font-size:12px">ขายบัตร ฿1,000.00 · GC-****4821<br><span class="note">ลงในสมุด "บัญชีหลัก" ด้วยวันที่รับเงิน 20 ธ.ค.</span></div>
+      <div class="cd rw"><div class="dots"><i class="f">✓</i></div><div class="m"><b>ตรวจสมุดแล้วว่ายังไม่มีรายการนี้</b><span>ถ้าลงไว้เองแล้ว ยอดจะซ้ำ</span></div></div>
+      <div class="note">ลงแล้วย้อนจากจอนี้ไม่ได้ ต้องให้ผู้ทำบัญชีกลับรายการในสมุด</div>
+      <div class="b2"><div>ยกเลิก</div></div>
+      <div class="cta">ยืนยัน ลงบัญชี</div>
+    </div></div></div><figcaption><b>4 · ยืนยันก่อนลง</b>ต้องติ๊กว่าตรวจสมุดแล้วปุ่มยืนยันจึงกดได้ · บอกสมุดและวันที่ที่จะลง · บอกตรง ๆ ว่าย้อนจากจอนี้ไม่ได้ <span class="main">ปุ่มหลัก: ยืนยัน ลงบัญชี</span></figcaption></figure>
+  <figure><div class="ph"><div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t">บัตรที่ยังไม่ลงบัญชี</div><div class="ib" style="visibility:hidden"></div></div>
+    <div class="bd" style="opacity:.5">
+      <div class="cd rw"><div class="m"><b>ขายบัตร · ฿1,000</b><span>GC-****4821 · 20 ธ.ค. · สาขาสยาม</span></div><span class="tg rd">ต้องมีคนดู</span><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>เติมเงิน · ฿300.50</b><span>GC-****4821 · 21 ธ.ค. · สาขาสยาม</span></div><span class="tg rd">ต้องมีคนดู</span><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>ขายบัตร · ฿500</b><span>GC-****7543 · วันนี้ · สาขาเชียงใหม่</span></div><span class="tg">ระบบจะลงให้เอง</span><span class="go">›</span></div></div>
+    <div class="sheetwrap"><div class="sheet">
+      <h4>ลงเองแล้ว / ไม่ต้องลง</h4>
+      <div class="note">ระบบจะไม่ลงรายการนี้อีก · ย้อนได้ทุกเมื่อ</div>
+      <div class="lb">เหตุผล</div>
+      <div class="inp v">ผู้ทำบัญชีลงไว้เองแล้ว</div>
+      <div class="b2"><div style="background:var(--p-acc);color:var(--p-on)">ลงไว้เองแล้ว</div><div>ไม่ต้องลง</div></div>
+      <div class="note">เงินที่เติมเข้าบัตรใบนี้หลังจากนี้ ระบบก็จะไม่ลงให้ ผู้ทำบัญชีต้องลงเอง</div>
+      <div class="cta">ทำเครื่องหมาย</div>
+    </div></div></div><figcaption><b>5 · ลงเองแล้ว / ไม่ต้องลง</b>ต้องมีเหตุผล เลือกจากปุ่มหรือพิมพ์เอง · เตือนผลต่อการเติมเงินครั้งถัดไป · ทำแล้วมีแถบ "ย้อนกลับ" <span class="main">ปุ่มหลัก: ทำเครื่องหมาย</span></figcaption></figure>
+  <figure><div class="ph"><div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t">บัตรที่ยังไม่ลงบัญชี</div><div class="ib" style="visibility:hidden"></div></div>
+    <div class="bd">
+      <div class="b2"><div style="background:var(--p-acc);color:var(--p-on)">รอทำ 2</div><div>ทำเครื่องหมายแล้ว 1</div></div>
+      <div class="cd rw"><div class="m"><b>เติมเงิน · ฿300.50</b><span>GC-****4821 · 21 ธ.ค. · สาขาสยาม</span></div><span class="tg">ระบบจะลงให้เอง</span><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>ขายบัตร · ฿500</b><span>GC-****7543 · วันนี้ · สาขาเชียงใหม่</span></div><span class="tg">ระบบจะลงให้เอง</span><span class="go">›</span></div>
+      <div class="cd rw" style="margin-top:auto;background:var(--p-acc);color:var(--p-on)"><div class="m"><b>ลงบัญชีแล้ว · ขายบัตร ฿1,000</b></div><span>✕</span></div>
+    </div></div><figcaption><b>6 · หลังลงสำเร็จ</b>รายการหายจาก "รอทำ" · รายการเติมเงินของบัตรใบเดียวกันเปลี่ยนเป็น "ระบบจะลงให้เอง" · แถบแจ้งผลล่างจอ</figcaption></figure>
+  <figure><div class="ph"><div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t">บัตรที่ยังไม่ลงบัญชี</div><div class="ib" style="visibility:hidden"></div></div>
+    <div class="bd" style="opacity:.5">
+      <div class="cd rw"><div class="m"><b>ขายบัตร · ฿1,000</b><span>GC-****4821 · 20 ธ.ค. · สาขาสยาม</span></div><span class="tg rd">ต้องมีคนดู</span><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>เติมเงิน · ฿300.50</b><span>GC-****4821 · 21 ธ.ค. · สาขาสยาม</span></div><span class="tg rd">ต้องมีคนดู</span><span class="go">›</span></div>
+      <div class="cd rw"><div class="m"><b>ขายบัตร · ฿500</b><span>GC-****7543 · วันนี้ · สาขาเชียงใหม่</span></div><span class="tg">ระบบจะลงให้เอง</span><span class="go">›</span></div></div>
+    <div class="sheetwrap"><div class="sheet">
+      <h4>ขายบัตร · GC-****9034</h4>
+      <div class="amt">฿2,000.00</div>
+      <div class="note">รับเงิน 18 ธ.ค. · สาขาสยาม · บัตรแลกบริการ</div>
+      <div class="cd"><b style="font-size:12px;color:var(--p-red)">ยังลงไม่ได้ตอนนี้</b><div class="note" style="margin-top:3px">งวดบัญชีเดือนธันวาคมปิดแล้ว ให้ผู้ทำบัญชีเปิดงวดก่อน ระบบจะลองลงให้เองอีกครั้งพรุ่งนี้</div></div>
+      <div class="note">บัตรแลกบริการที่มีภาษีขาย ทำเครื่องหมาย "ไม่ต้องลง" ไม่ได้</div>
+      <div class="cta">ลองลงอีกครั้ง</div>
+    </div></div></div><figcaption><b>7 · ลงไม่ได้ตอนนี้</b>บอกเหตุและใครต้องทำอะไร · ระบบลองเองต่อ ไม่ต้องกดซ้ำ · บัตรแลกบริการที่มีภาษีขายไม่มีปุ่ม "ไม่ต้องลง"</figcaption></figure>
+  <figure><div class="ph"><div class="sb"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="tb"><div class="ib">‹</div><div class="t">บัตรที่ยังไม่ลงบัญชี</div><div class="ib" style="visibility:hidden"></div></div>
+    <div class="bd">
+      <div class="b2"><div>รอทำ 0</div><div>ทำเครื่องหมายแล้ว 1</div></div>
+      <div style="margin:auto;text-align:center;padding:0 18px"><div style="font-size:30px">✓</div><b>ลงบัญชีครบทุกรายการแล้ว</b><div class="note">ถ้าการขายหรือเติมบัตรครั้งไหนลงบัญชีไม่ได้ จะมาขึ้นที่นี่</div></div>
+    </div></div><figcaption><b>8 · ไม่มีรายการค้าง</b>จอว่างบอกว่าเรียบร้อย และบอกว่าอะไรจะมาขึ้นที่นี่</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h2>ข. แท็บเล็ต</h2>
+  <div class="grid shots">
+  <figure class="wide"><div class="tabw"><div class="ph tab">
+   <div class="lp" style="width:270px"><div class="tb" style="padding-top:14px"><div class="ib">‹</div><div class="t" style="text-align:left">บัตรที่ยังไม่ลงบัญชี</div></div>
+     <div class="bd"><div class="b2"><div style="background:var(--p-acc);color:var(--p-on)">รอทำ 3</div><div>ทำแล้ว 1</div></div>
+      <div class="cd rw sel"><div class="m"><b>ขายบัตร · ฿1,000</b><span>GC-****4821 · 20 ธ.ค.</span></div><span class="tg rd">ต้องมีคนดู</span></div>
+      <div class="cd rw"><div class="m"><b>เติมเงิน · ฿300.50</b><span>GC-****4821 · 21 ธ.ค.</span></div><span class="tg rd">ต้องมีคนดู</span></div>
+      <div class="cd rw"><div class="m"><b>ขายบัตร · ฿500</b><span>GC-****7543 · วันนี้</span></div><span class="tg">ระบบจะลงเอง</span></div></div></div>
+   <div class="rp" style="min-width:0"><div class="tb" style="padding-top:14px"><div class="ib">✕</div><div class="t"></div></div>
+     <div class="bd"><h4 style="margin:0;font-size:15px">ขายบัตร · GC-****4821</h4><div class="amt">฿1,000.00</div>
+      <div class="note">รับเงิน 20 ธ.ค. 14:05 · สาขาสยาม · เงินสด</div>
+      <div class="cd"><b style="font-size:12px">ทำไมยังไม่ลง</b><div class="note" style="margin-top:3px">รับเงินก่อนวันที่ระบบเริ่มลงบัญชีบัตรให้เอง ร้านอาจลงไว้เองแล้ว จึงรอให้คนตรวจสมุดก่อน</div></div>
+      <div class="b2" style="margin-top:auto"><div>ลงเองแล้ว / ไม่ต้องลง</div></div></div>
+     <div class="cta" style="margin-top:8px">ลงบัญชีรายการนี้</div></div>
+ </div></div><figcaption><b>9 · แท็บเล็ต</b>รายการเต็มจอก่อนแตะ · แตะรายการแล้วแผงรายละเอียดเลื่อนเข้าจากขวา (แบบเดียวกับจอสมาชิกและบอร์ดงาน) · แผ่นยืนยันเปิดกลางจอ</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h2>ขอให้เจ้าของตัดสิน</h2>
+  <div class="qs">
+    <div class="q"><b>1. การ์ดที่หน้าแรก</b><span>ให้ขึ้นใน "ต้องทำวันนี้" เมื่อมีรายการที่ต้องมีคนดู ผมแนะนำแบบนี้ เพราะถ้าซ่อนในเมนูจะไม่มีใครเปิดดู</span></div>
+    <div class="q"><b>2. ใครลงบัญชีได้</b><span>ตอนนี้ใช้สิทธิ์ "จัดการบัตรของขวัญ" สิทธิ์เดียว จะแยกเป็นสิทธิ์ของผู้ทำบัญชีไหม ผมแนะนำคงสิทธิ์เดียวไปก่อน</span></div>
+    <div class="q"><b>3. ชื่อจอ</b><span>"บัตรที่ยังไม่ลงบัญชี" หรือ "เงินบัตรของขวัญที่ยังไม่เข้าสมุด" ผมแนะนำชื่อแรก สั้นกว่า</span></div>
+  </div>
+</section>
+</div>
+<script>
+document.querySelectorAll('.tog button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tog button').forEach(x=>x.setAttribute('aria-pressed',x===b));document.querySelectorAll('.shots').forEach(s=>{s.classList.remove('f-light','f-dark');if(b.dataset.m)s.classList.add(b.dataset.m)})}));
+</script>
